@@ -1,0 +1,186 @@
+/* =============================================================================
+ * snapshot_health.js — 数据健康度判定（服务端 /api/health 与前端横幅共用）
+ *
+ * 解决什么问题：
+ *   快照失败、只只降级腾讯、日线缓存陈旧、历史存档覆盖不足——这些原先只写日志文件，
+ *   页面完全看不出来，你会以为"数字是今天的"。本模块把它们统一成一句话结论 + 等级。
+ *
+ * 等级：
+ *   ok    正常（数据新鲜、来源无降级）
+ *   warn  需要留意（部分降级 / 缓存偏旧 / 历史覆盖不全）
+ *   error 不可信（快照抓取大面积失败 / 服务端不可达 / 数据严重过期）
+ *
+ * 输入（与服务端 /api/health 返回同构，前端可直传）：
+ *   {
+ *     serverOk: true,                 // /api/health 是否可达
+ *     tradeTime: true,                // 服务端判断的当前是否交易时段
+ *     snapshot: { ts, ageSec, count, pool, source, fallbackCount, mergedFromPrev },
+ *     lastError: { ts, error, diag }, // market_snapshot_error.json（可能不存在）
+ *     failList: { at, count },        // snapshot_fail.txt
+ *     bars: { gen, last, codes, staleDays },
+ *     character: { gen, codes },
+ *     events: { gen, codes },
+ *     index: { gen, last, codes },     // 指数日线缓存（picks 的 vsIndex/theme 大盘基准）
+ *     sectors: { gen },                // 板块资金流 / 两融 / 北向（sectors_data.js）
+ *     night: { date },                 // 明日作战单的数据日（night_data.js meta.date）
+ *     history: [{ date, count, pool, partial }]
+ *   }
+ * ==========================================================================*/
+"use strict";
+(function () {
+  var SNAP_FRESH_SEC = 15 * 60;      // 交易时段内快照超过 15 分钟没更新 = 偏旧
+  var SNAP_STALE_SEC = 60 * 60;      // 超过 1 小时 = 不可信
+  var BARS_WARN_DAYS = 2;            // 日线缓存 2 个自然日未更新 = 偏旧
+  var BARS_ERR_DAYS = 5;
+  var BENCH_WARN_DAYS = 2;           // 指数基准（picks 大盘基准）2 个自然日未更新 = 偏旧
+  var BENCH_ERR_DAYS = 5;
+  var SECTORS_WARN_DAYS = 2;         // 板块资金流 2 个自然日未更新 = 偏旧
+
+  function num(v) { return (typeof v === "number" && isFinite(v)) ? v : null; }
+  /* 时间解析：兼容三种写法，避免把"刚刚生成"误判成"8 小时前"
+   *   ① "2026-09-15T09:49:59.123Z"   UTC（market_latest.json 的 ts）
+   *   ② "2026-09-15T17:49:59"        无时区后缀 → 按北京时间(UTC+8)解释
+   *      （character_fetch.js / events_fetch.js 用本地时间拼的 gen 字段）
+   *   ③ "2026-09-15 17:49:59"        同上，空格分隔
+   */
+  function parseTs(iso) {
+    if (!iso) return null;
+    var s = String(iso).trim();
+    if (/(Z|[+-]\d{2}:?\d{2})$/.test(s)) return new Date(s);
+    s = s.replace(" ", "T");
+    return new Date(s + "+08:00");
+  }
+  function daysBetween(isoA, isoB) {
+    if (!isoA) return null;
+    var a = parseTs(isoA);
+    var b = isoB ? new Date(isoB) : new Date();
+    if (!a || isNaN(a.getTime())) return null;
+    return Math.floor((b.getTime() - a.getTime()) / 86400000);
+  }
+  /* A股交易时段（与 snapshot_core.js 一致）：周一~五 09:25~11:30 / 13:00~15:05 */
+  function isWeekend(d) {
+    var day = (d instanceof Date) ? d.getDay() : new Date(String(d) + "T12:00:00").getDay();
+    return day === 0 || day === 6;
+  }
+  function isTradeTime(d) {
+    d = d || new Date();
+    if (d.getDay() === 0 || d.getDay() === 6) return false;
+    var m = d.getHours() * 60 + d.getMinutes();
+    return (m >= 9 * 60 + 25 && m <= 11 * 60 + 30) || (m >= 13 * 60 && m <= 15 * 60 + 5);
+  }
+
+  /* 主判定：返回 { level, headline, items:[{level,text}], lines:[string] } */
+  function assess(h, now) {
+    h = h || {};
+    var items = [];
+    var push = function (level, text) { items.push({ level: level, text: text }); };
+
+    /* ① 服务端健康接口是否可达 */
+    if (h.serverOk === false) {
+      push("error", "服务端健康接口不可达（离线或服务未启动）");
+    }
+
+    /* ② 快照新鲜度 */
+    var s = h.snapshot || null;
+    if (s && num(s.ageSec) != null) {
+      var mins = Math.round(s.ageSec / 60);
+      var stale = s.ageSec > (h.tradeTime === false ? 24 * 3600 : SNAP_FRESH_SEC);
+      if (s.ageSec > (h.tradeTime === false ? 3 * 24 * 3600 : SNAP_STALE_SEC)) push("error", "行情快照已 " + mins + " 分钟未更新（服务可能已停止）");
+      else if (stale) push("warn", "行情快照距今 " + mins + " 分钟（阈值 " + (h.tradeTime === false ? "24h" : "15min") + "）");
+      else push("ok", "行情快照 " + (mins < 1 ? "刚刚" : mins + " 分钟前") + "更新");
+      if (num(s.pool) && num(s.count) != null && s.count < s.pool) push(s.count < s.pool * 0.9 ? "error" : "warn", "快照覆盖 " + s.count + "/" + s.pool + " 只");
+      if (num(s.mergedFromPrev) > 0) push("warn", "有 " + s.mergedFromPrev + " 只用上一份快照补齐（stale 标记）");
+      if (s.source && String(s.source).indexOf("tencent") >= 0) push("warn", "东财限流，已降级腾讯行情" + (num(s.fallbackCount) ? "（" + s.fallbackCount + " 只）" : ""));
+    } else if (h.serverOk !== false) {
+      push("warn", "未读到行情快照元数据（market_latest.json 缺失）");
+    }
+
+    /* ③ 最近一次"全失败"记录 */
+    var e = h.lastError;
+    if (e && e.ts) {
+      var newer = !s || !s.ts || String(e.ts) > String(s.ts);
+      if (newer) push("error", "最近一次快照抓取失败（" + String(e.ts).slice(0, 16).replace("T", " ") + "）：" + (e.error || "未知原因"));
+      else push("warn", "历史上出现过抓取全失败（" + String(e.ts).slice(0, 16).replace("T", " ") + "），当前快照已恢复");
+      if (e.diag && e.diag.lastErrors && e.diag.lastErrors.length) push("warn", "错误样例：" + e.diag.lastErrors[0]);
+    }
+    /* ④ 未归档的失败清单（本轮部分失败） */
+    if (h.failList && num(h.failList.count) > 0) push("warn", "最近一轮有 " + h.failList.count + " 只未取到（snapshot_fail.txt）");
+
+    /* ⑤ 日线缓存 / 股性 / 事件陈旧 */
+    var b = h.bars || null;
+    if (b && b.gen) {
+      var bd = daysBetween(b.gen, now);
+      if (bd != null && bd >= BARS_ERR_DAYS) push("error", "日线缓存已 " + bd + " 天未更新（趋势/信号列会失真）");
+      else if (bd != null && bd >= BARS_WARN_DAYS) push("warn", "日线缓存 " + bd + " 天未更新（" + b.gen.slice(0, 10) + "）");
+      else push("ok", "日线缓存 " + String(b.gen).slice(0, 10) + "（" + (b.codes || "?") + " 只）");
+    } else {
+      push("warn", "日线缓存缺失（daily_bars.js 未加载，将回退实时 /api/kline）");
+    }
+    if (h.character && h.character.gen) {
+      var cd = daysBetween(h.character.gen, now);
+      if (cd != null && cd >= 7) push("warn", "股性数据 " + cd + " 天未更新");
+    }
+    if (h.events && h.events.gen) {
+      var ed = daysBetween(h.events.gen, now);
+      if (ed != null && ed >= 7) push("warn", "事件数据 " + ed + " 天未更新");
+    }
+    /* 指数基准（picks 的 vsIndex/theme 直接读它）。它必须与日线同拍：落后一天 =
+     * 拿昨日大盘比今日个股 → 对比失真。优先看「末根是否落后日线」，再看日历陈旧。 */
+    var ix = h.index || null;
+    if (ix && ix.gen) {
+      var b2 = h.bars || null;
+      var lag = (b2 && b2.last && ix.last) ? (ix.last < b2.last) : false;
+      if (lag) push("warn", "指数基准落后日线（末根 " + ix.last + " < 日线 " + b2.last + "）——大盘对比失真");
+      else {
+        var ixd = daysBetween(ix.gen, now);
+        if (ixd != null && ixd >= BENCH_ERR_DAYS) push("error", "指数基准已 " + ixd + " 天未更新（大盘对比会失真）");
+        else if (ixd != null && ixd >= BENCH_WARN_DAYS) push("warn", "指数基准 " + ixd + " 天未更新（" + ix.gen.slice(0, 10) + "）");
+        else push("ok", "指数基准 " + String(ix.gen).slice(0, 10) + (ix.last ? "（末根 " + ix.last + "）" : ""));
+      }
+    }
+    /* 板块资金流（sectors_data.js 每日收盘后重生成） */
+    var sec = h.sectors || null;
+    if (sec && sec.gen) {
+      var sd = daysBetween(sec.gen, now);
+      if (sd != null && sd >= SECTORS_WARN_DAYS) push("warn", "板块资金流 " + sd + " 天未更新（" + sec.gen.slice(0, 10) + "）");
+      else push("ok", "板块资金流 " + String(sec.gen).slice(0, 10));
+    }
+    /* 明日作战单（night_data.js）：数据日必须 = 最后交易日，落后 = 还在用上一交易日收盘出计划 */
+    var ng = h.night || null;
+    if (ng && ng.date) {
+      var barsRef = h.bars || null;
+      if (barsRef && barsRef.last && ng.date < barsRef.last) push("warn", "明日作战单落后（数据日 " + ng.date + " < 最后交易日 " + barsRef.last + "）");
+      else push("ok", "明日作战单数据日 " + ng.date);
+    }
+
+    /* ⑥ 历史存档覆盖（多日对比的前提） */
+    if (h.history && h.history.length) {
+      var bad = h.history.filter(function (x) { return x.partial || (num(x.pool) && num(x.count) != null && x.count < x.pool * 0.95); });
+      if (bad.length) push("warn", "历史存档 " + bad.length + "/" + h.history.length + " 天覆盖不足（多日对比会自动跳过这些日期）");
+      else push("ok", "历史存档 " + h.history.length + " 天覆盖完整");
+    }
+
+    var level = "ok";
+    items.forEach(function (x) { if (x.level === "error") level = "error"; else if (x.level === "warn" && level === "ok") level = "warn"; });
+    var problems = items.filter(function (x) { return x.level !== "ok"; });
+    var headline = level === "ok"
+      ? "数据健康：正常"
+      : (problems[0] ? problems[0].text : "数据健康：需留意") + (problems.length > 1 ? " 等 " + problems.length + " 项" : "");
+    return { level: level, headline: headline, items: items, lines: items.map(function (x) { return x.text; }) };
+  }
+
+  /* 前端便捷读取：拿不到（离线/未登录/服务未起）不抛错，返回 serverOk:false 的空壳 */
+  function fetchHealth(url, timeoutMs) {
+    if (typeof fetch !== "function") return Promise.resolve({ serverOk: false, reason: "no-fetch" });
+    var ctl = (typeof AbortController === "function") ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, timeoutMs || 8000) : null;
+    return fetch(url || "/api/health", { cache: "no-store", signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { return r.ok ? r.json() : { serverOk: false, reason: "HTTP " + r.status }; })
+      .then(function (j) { if (timer) clearTimeout(timer); j.serverOk = j.serverOk !== false; return j; })
+      .catch(function (e) { if (timer) clearTimeout(timer); return { serverOk: false, reason: String(e && e.message || e) }; });
+  }
+
+  var api = { assess: assess, fetchHealth: fetchHealth, isTradeTime: isTradeTime, isWeekend: isWeekend, daysBetween: daysBetween, parseTs: parseTs, SNAP_FRESH_SEC: SNAP_FRESH_SEC };
+  if (typeof window !== "undefined") window.SnapHealth = api;
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+})();

@@ -1,0 +1,17 @@
+{
+  "name": "产业链每日监控看板",
+  "short_name": "每日监控",
+  "description": "A股产业链每日监控：实时行情、资金流、趋势指标、隔夜美股雷达、联动预警",
+  "lang": "zh-CN",
+  "start_url": "./m",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0d1117",
+  "theme_color": "#0d1117",
+  "icons": [
+    { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "./icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

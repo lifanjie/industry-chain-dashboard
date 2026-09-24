@@ -1,0 +1,28 @@
+{
+  "file": "nginx-dashboard.conf",
+  "bytes": 9315,
+  "sha256": "2de1fc80ff2ef0fa417da403773320b792e653e65d892778cb8f1e713e172847",
+  "active_server_blocks": [
+    44,
+    122
+  ],
+  "active_listen_443": [
+    "45:listen 443 ssl;",
+    "46:listen [::]:443 ssl;"
+  ],
+  "active_listen_80": [
+    "123:listen 80;",
+    "124:listen [::]:80;"
+  ],
+  "active_ssl_certificate": [
+    "62:ssl_certificate     /etc/ssl/lifanjie.cn.pem;           # ← 证书（公钥，通常已含中间 CA 链）"
+  ],
+  "active_x_forwarded_proto_https": [
+    90
+  ],
+  "active_return_301": [
+    "126:return 301 https://$host$request_uri;"
+  ],
+  "comment_only_lines_mentioning_443": 3,
+  "https_enabled": true
+}

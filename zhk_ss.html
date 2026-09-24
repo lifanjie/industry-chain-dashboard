@@ -1,0 +1,914 @@
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+    <meta http-equiv="Content-Type" content="text/html; charset=gb2312" />
+    <title>
+        中核科技(000777)_股票行情_证券之星</title>
+    <meta name="keywords" content="中核科技(000777)股票行情,中核科技公司资料,中核科技资金流向,中核科技技术分析,中核科技财务,中核科技分红,中核科技股本,中核科技(000777)" />
+    <meta name="description" content="证券之星提供中核科技(000777)股票行情,实时分析,中核科技(000777)公司资料,新闻动态,资金流向,技术分析,财务分析,分红,股本等,中核科技(000777)个股资料全面解读尽在证券之星!" />
+    <link href='//j.ssajax.cn/css/quote2011/stockinfo/20150716/index.css' rel='stylesheet' type='text/css' />
+
+    <link href='//j.ssajax.cn/css/quote2011/stockinfo/20150716/stock_live.css' rel='stylesheet' type='text/css' />
+
+    <style type="text/css">
+      #zixungai li{float:left;width:64px;height: 23px;margin-left: 14px;border-radius: 2px;border: 1px solid #ccc;text-align: center;display: inline;  background-position: 0px -1105px;
+        border-right: 1px #cdcdcd solid;background-image: url(//i.ssimg.cn/images/quote2011/stockinfofull/20160318/icon.png);
+        background-repeat: repeat-y;}
+      #zixungai li a{line-height: 23px;text-align: center;color: #082686;}
+      #zixungai li a:hover{color: #c00;}
+      .main .title #guanggao:hover{color:#c00 !important;text-decoration:underline !important;}
+        /*清除浮动*/
+      .clearfix:before, .clearfix:after { content: ""; display: table; }
+      .clearfix:after { clear: both; }
+      /* IE 6/7 */
+      .clearfix { zoom: 1; 
+     /* *+ html #ViewBigImage1{margin-bottom: 4px!important;line-height: 12px;}*/
+    </style>
+    <script type="text/javascript">
+        var quotestock = {stockname : '中核科技',stockcode : '000777',markettype : 2,stocktype : 1,stocksmalltype : 101,haltstate : 0,state : 1,industrycode : 'C'};
+        var pageinfo = {pagename : 'stock'};
+        
+        function AddParametersForViewBigImage(bigImageType) {
+            var newUrl = "/realtime_000777.shtml?t=" + bigImageType;
+            $(".ViewBigImage").attr("href", newUrl);
+        }
+    </script>
+    <script src='//j.ssajax.cn/js/quote2011/jquery/20110711/jquery.js' type='text/javascript'></script>
+
+      <script type="text/javascript">if(typeof(pageinfo)=="undefined")pageinfo={};  </script><script src='//j.ssajax.cn/js/quote2011/stockinfofull/20161027/stockinfo.full-min.js' type='text/javascript'></script>
+
+    
+    <script src="//j.ssajax.cn/css/quote2011/stockinfo/20241111/quotecore_visitstock_path.js" type="text/javascript"></script>
+    <script charset="utf-8" src="//j.ssajax.cn/js/echarts/echarts.min.js"></script><script charset="utf-8" src="//j.ssajax.cn/js/echarts/echarts_gl.min.js"></script><script charset="utf-8" src="//j.ssajax.cn/js/quote2011/stockinfo/charts/Pie3DChart.js"></script><script charset="utf-8" src="//j.ssajax.cn/js/quote2011/stockinfo/charts/DualAxisChart.js"></script>
+    <script type="text/javascript">       	 	
+function getSize() {
+    return { width: 630, height: 262, msgWidth: 500, msgHeight: 220, leftRightBlank:105 };
+}
+function getStockInfo()
+{
+	var res = {};
+	res.code = quotestock.stockcode  ;
+
+	//1:股票 2:指数 3:股指期货 4:债券 6:权证
+	//获取类型,S表示个股，I表示指数, W表示权证,F表示股指期货
+	if(quotestock.stocktype==1){
+		res.type = "S";
+	}else if(quotestock.stocktype==2){
+		res.type = "I";	
+	}else if(quotestock.stocktype==3){
+		res.type = "F";	
+	}else if(quotestock.stocktype==4){
+		res.type = "O";	
+	}else if(quotestock.stocktype==6){
+		res.type = "W";	
+	}else{
+		res.type = "O";	
+	}
+
+	//获取市场类型 SZ-深圳 SH-上海
+	if(quotestock.markettype==1 ){
+	    res.marketType = "SH";
+	}else if(quotestock.markettype==2){
+	    res.marketType = "SZ";
+	}else{
+		res.marketType = "";
+	}
+
+	//获取名称
+	res.name = quotestock.stockname ;
+	res.fracNum = base.tool.decimal(quotestock);
+
+	//是否显示信息地雷
+	res.hasMsg = true;
+	//是否停牌
+	res.isStopped = (quotestock.haltstate == 0 ? false : true);
+	//上市状态
+	res.listStatus = quotestock.state;
+	//是否查看大图
+	res.showBig = true;
+	
+	return res;
+}
+
+//tab跳转逻辑，分别是
+//CurrentL-分时,DayK-日K, WeekK-周K, MonthK-月K
+function changeFlashTab(tabName) {
+    if (navigator.appName.indexOf("Microsoft") > -1) {
+        this.swfObj = window["FlashHQSmall"];
+    } else {
+        this.swfObj = document["FlashHQSmall"];
+    }
+	if(typeof(this.swfObj)!='undefined' && this.swfObj!=null){
+        try
+        {
+		    this.swfObj.ChangeTab(tabName);
+		}
+		catch(ex)
+		{
+		
+		}
+	}
+}
+</script>
+<script type="text/javascript">
+	// For version detection, set to min. required Flash Player version, or 0 (or 0.0.0), for no version detection. 
+	var swfVersionStr = "10.0.0";
+	// To use express install, set to playerProductInstall.swf, otherwise the empty string.
+	var xiSwfUrlStr = location.protocol + "//img.stockstar.com/flash/quote2011/playerProductInstall.swf";
+	//var flashvars = {first:"601857|S|0",siteid:"STOCKSTAR"};
+	var args = getStockInfo();          
+	var flashvars = {first:args.code+ "|"+args.type + "|0",siteid:"STOCKSTAR"};
+	var params = {};
+	params.quality = "high";
+	params.bgcolor = "#ffffff";
+	params.allowscriptaccess = "always";
+	params.allowfullscreen = "true";
+	params.wmode = "transparent";
+	var attributes = {};
+	attributes.id = "FlashHQSmall";
+	attributes.name = "FlashHQSmall";
+	attributes.align = "middle";
+	//attributes.wmode = "transparent";
+	var size = getSize();
+	var w = "" + size.width;
+	var h = "" + size.height;
+	swfobject.embedSWF(
+		location.protocol + "//img.stockstar.com/flash/quote2011/FlashHQSmall.swf", "flashContent", 
+		w, h, 
+		swfVersionStr, xiSwfUrlStr, 
+		flashvars, params, attributes);
+	// JavaScript enabled so display the flashContent div in case it is not replaced with a swf object.
+	swfobject.createCSS("#flashContent", "display:block;text-align:left;");
+</script>
+    <base target="_blank" />
+</head>
+<body>
+    <h1 class="h1_hidden">
+        中核科技(000777)</h1>
+    <div id="top">
+  <div class="w">
+    <div class="lf"><a href="https://www.stockstar.com">首页</a><a href="https://stock.stockstar.com/">股票</a><a href="https://quote.stockstar.com/">行情</a><a href="https://resource.stockstar.com/">数据</a><a href="https://stock.stockstar.com/report/">研报</a><a href="https://fund.stockstar.com/">基金</a><a href="https://bond.stockstar.com/">债券</a><a href="https://spif.stockstar.com/">期指</a><a href="https://futures.stockstar.com/">期货</a><a href="https://option.stockstar.com/">期权</a><a href="https://gold.stockstar.com/">黄金</a><a href="https://forex.stockstar.com/">外汇</a><a href="https://bank.stockstar.com/">银行</a>
+      </div>
+    <div class="login"></div>
+  </div>
+</div><div class="h_7"></div>
+<div id="head">
+  <div class="logo fl"><a href="//www.stockstar.com" title="证券之星">证券之星</a></div>
+  <div id="ad_1" class="ad fr">     
+  </div>
+</div>
+<div class="h_7"></div>
+<div id="sta_menu" class="menu">
+    <ul>
+        <li class="menu1"><a href="/000777.shtml" title="个股资料" target="_self"
+            class="cur"><span>个股资料</span></a></li>
+        <li class="menu2">
+            <a href="/info_000777.shtml" title="新闻动态" target="_self" >
+                <span>新闻动态</span></a>
+            <div class="childMenu" style="display: ;">
+                <a href="//news.stockstar.com/info/dstock_000777_c10.shtml">公司新闻</a> | 
+                <a href="//stock.quote.stockstar.com/info/notice_000777.shtml">交易提示</a> | 
+                <a href="//news.stockstar.com/info/dstock_000777_c76.shtml">最新公告</a> | 
+                <a href="//news.stockstar.com/info/dstock_000777_c2835.shtml">定期报告</a> | 
+                <a href="//news.stockstar.com/info/dstock_000777_c3491.shtml">研究报告</a> | 
+                
+                <a href="//stock.quote.stockstar.com/info/billboard_000777.shtml">龙虎榜单</a> | 
+                <a href="//stock.quote.stockstar.com/info/financing_000777.shtml">融资融券</a> | 
+                <a href="//stock.quote.stockstar.com/info/blocktrade_000777.shtml">大宗交易</a>
+            </div>
+        </li>
+        <li class="menu3">
+            <a href="/corp_000777.shtml" title="公司资料" target="_self" >
+                <span>公司资料</span></a>
+            <div class="childMenu" style="display: ;">
+                <a href="//stock.quote.stockstar.com/corp/brief_000777.shtml">
+                    公司简介</a> | <a href="//stock.quote.stockstar.com/corp/rating_000777.shtml">
+                        公司评级</a> | <a href="//stock.quote.stockstar.com/corp/rating_000777.shtml">
+                            行业评级</a> | <a href="//stock.quote.stockstar.com/corp/business_000777.shtml">
+                                主营业务</a> | <a href="//stock.quote.stockstar.com/corp/executives_000777.shtml">
+                                    公司高管</a> | <a href="//stock.quote.stockstar.com/corp/restructure_000777.shtml">
+                                        并购重组</a> | <a href="//news.stockstar.com/info/dstock_000777_c6477.shtml">
+                                            诉讼仲裁</a> | <a href="//stock.quote.stockstar.com/corp/sharetrade_000777.shtml"> 
+                                                股权投资</a>
+            </div>
+        </li>
+        <li class="menu4">
+            <a href="/dividend_000777.shtml" title="融资分红" target="_self"
+                ><span>融资分红</span></a>
+            <div class="childMenu" style="display: ;">
+                <div class="nspace">
+                    <a href="//stock.quote.stockstar.com/dividend/plan_000777.shtml">
+                        分配预案</a> | <a href="//stock.quote.stockstar.com/dividend/financing_000777.shtml">
+                            新股发行</a> | <a href="//stock.quote.stockstar.com/dividend/bonus_000777.shtml">
+                                分红送配</a> | <a href="//stock.quote.stockstar.com/dividend/financing_000777.shtml">
+                                    增发</a> | <a href="//stock.quote.stockstar.com/dividend/financing_000777.shtml">
+                                        转债</a>
+                </div>
+            </div>
+        </li>
+        <li class="menu5">
+            <a href="/share_000777.shtml" title="股本股东" target="_self" >
+                <span>股本股东</span></a>
+            <div class="childMenu" style="display: ;">
+                <div class="nspace">
+                    <a href="//stock.quote.stockstar.com/share/structure_000777.shtml">
+                        股本结构</a> | <a href="//stock.quote.stockstar.com/share/holdertop10_000777.shtml">
+                            十大股东</a> | <a href="//stock.quote.stockstar.com/share/circulate_000777.shtml">
+                                流通股东</a> | <a href="//stock.quote.stockstar.com/share/restricted_000777.shtml">
+                                    限售解禁</a> | <a href="//stock.quote.stockstar.com/share/fund_000777.shtml">
+                                        基金持仓</a> | <a href="//stock.quote.stockstar.com/share/ownership_000777.shtml">
+                                            高管持股</a>
+                </div>
+            </div>
+        </li>
+        <li class="menu6">
+            <a href="/finance_000777.shtml" title="财务分析" target="_self" >
+                <span>财务分析</span></a>
+            <div class="childMenu" style="display: ;">
+                <div class="nspace">
+                    <a href="//stock.quote.stockstar.com/finance/summary_000777.shtml">
+                        主要指标</a> | <a href="//stock.quote.stockstar.com/finance/profit_000777.shtml">
+                            利润表</a> | <a href="//stock.quote.stockstar.com/finance/balance_000777.shtml">
+                                资产负债表</a> | <a href="//stock.quote.stockstar.com/finance/cashflow_000777.shtml">
+                                    现金流量表</a> | <a href="//stock.quote.stockstar.com/finance/performance_000777.shtml">
+                                        业绩预告</a> | <a href="//stock.quote.stockstar.com/finance/predict_000777.shtml">
+                                            机构预测</a>
+                </div>
+            </div>
+        </li>
+        <!--去除后三个tab  update：ps 20191223 -->
+
+   
+    </ul>
+</div>
+
+<!--子菜单延时 显示显示 start-->
+  <script language="javascript">
+      (function($) {
+          $.fn.hoverDelay = function(options) {
+              var defaults = {
+                  hoverDuring: 200,
+                  outDuring: 200,
+                  hoverEvent: function() {
+                      $.noop();
+                  },
+                  outEvent: function() {
+                      $.noop();
+                  }
+              };
+              var sets = $.extend(defaults, options || {});
+              var hoverTimer, outTimer;
+              return $(this).each(function() {
+                  $(this).hover(function() {
+                      clearTimeout(outTimer);
+                      hoverTimer = setTimeout(sets.hoverEvent, sets.hoverDuring);
+                  },
+          function() {
+              clearTimeout(hoverTimer);
+              outTimer = setTimeout(sets.outEvent, sets.outDuring);
+          });
+              });
+          }
+      })(jQuery);
+      var $li = $("#sta_menu li");
+      var $this_cur_a;
+      $li.each(function() {
+          var $this = $(this);
+          if ($this.children("a").attr("class") == "cur") {
+              $this_cur_a = $this.children("a");
+          }
+          $this.hoverDelay({
+              outDuring: 200,
+              hoverDuring: 200,
+              hoverEvent: function() {
+                  $this.children("a").addClass("cur");
+                  $this.addClass("ShowChildMenu");
+              },
+              outEvent: function() {
+                  $this.removeClass("ShowChildMenu");
+                  if ($this_cur_a.html() != $this.children("a").html()) {
+                      $this.children("a").removeClass("cur");
+                  }
+              }
+          });
+      });
+  </script> 
+<!--子菜单延时 显示显示 start-->
+
+    <div id="sta_1" class="positionWrap">
+        <div class="position">
+            当前位置：<a href="//www.stockstar.com">首页</a> - <a href="//quote.stockstar.com">行情中心</a> - <a href="/000777.shtml">
+                中核科技(000777)</a> - <strong><a href="/000777.shtml">个股资料</a></strong>
+        </div>
+        <div class="link" id="newsIndex" style="display: none;">
+            <ul>
+                
+            </ul>
+        </div>
+        <div class="search" id="divSearchBox">
+            <!-- 股票搜索框-->
+            <div class="searchText"><input id="ajaxinput" class="text" type="text" /></div>
+<input id="ajaxinputquery" type="submit" class="newbtn redshbtn" value="查询" />
+<script type="text/javascript" src="//j.ssajax.cn/js/stock/lib/search.js"></script>
+<script type="text/javascript">
+    (function () {
+        new StockSuggest("ajaxinput", {
+            width: "205px",
+            autoSubmit: true,
+            className: 'ssajax_lib_suggest',
+            types: [101, 102, 103, 104, 105, 201, 300, 401, 403, 405, 501, 502, 503, 504],
+            status: [1, 2, 3, 4],
+            opacity: 1,
+            orderBy: 2,
+            text: '代码/名称/拼音',
+            header: {
+                show: true,
+                columns: [ /*"代码", */ "简称", "类型"]
+            },
+            evt: 'ajaxinputquery'
+        });
+    })();
+</script>
+        </div>
+    </div>
+    <!--行情信息-->
+    
+<!--行情报价_2026/8/18 17:57:35-->
+<div class="bom_bor w">
+    <div class="stockInfo">
+        <div class="name">
+            <h2>
+                中核科技</h2>
+            <h2 class="h1">
+                (000777)</h2>
+        </div>
+        
+        <div class="num">
+            <p id="stockclose" class="stock">
+                <span>
+                   
+                </span>
+            </p>
+            <p class="stock_num">
+                <span >
+                    
+                </span>&nbsp;&nbsp;<span></span></p>
+        </div>
+        <table border="0" cellspacing="0" cellpadding="0">
+            <tbody>
+                <tr><td>流通市值：<span id='stock_quoteinfo_ltsz'>67.25亿</span></td><td>&nbsp;</td><td>&nbsp;</td><td>总市值：<span id='stock_quoteinfo_zsz'>67.25亿</span></td></tr><tr><td>流通股本：<span id='stock_quoteinfo_ltgb'>3.83亿</span> </td><td>&nbsp;</td><td>&nbsp;</td><td>总股本：<span id='stock_quoteinfo_zgb'>3.83亿</span> </td></tr>
+            </tbody>
+        </table>
+        
+    </div>
+</div>
+<div class="h_7">
+</div>
+
+    <div id="sta_3" class="wrap warrantPage">
+        <div id="sta_3_L" class="main">
+            <div id="L_1" class="bom_bor quote skinBox skinBox2">
+                
+                
+                
+<style type="text/css">
+.left_list{
+	margin: 0 10px 20px;
+}
+.left_list a, a:active, a:hover {
+    text-decoration: none;
+    color: #262626;
+}
+.engage {
+    border-radius: 10px;
+    box-shadow: 0px 2px 12px 0px rgba(173, 173, 173, 0.6);
+    cursor: pointer;
+    margin-top: 30px;
+}
+.engage a {
+display: block;
+}
+.engage a:visited .engage_text {
+		color: #666666;
+}
+.engage_top {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding: 10px 15px 10px;
+    border-bottom: 1px solid #F0F0F0;
+}
+.engage_text {
+    color: #252525;
+    font-size: 16px;
+    font-weight: 700;
+    flex: 1;
+    /* overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis; */
+}
+.engage_time {
+    color: #A7A7A7;
+    font-size: 12px;
+    text-align: right;
+}
+.engage_wen {
+    padding: 10px 15px 10px 15px;
+    display: flex;
+    align-items: baseline;
+}
+.answer {
+    background-color: #F6F6F6;
+    padding: 10px 15px 15px 15px;
+    display: flex;
+    align-items: baseline;
+}
+.engage_wen p, .answer p {
+		flex: 1;
+		line-height: 22px;
+		font-size: 12px;
+}
+.engage_img {
+    width: 17px;
+    margin-right: 6px;
+    position: relative;
+    top: 2px;
+}
+.engage a:hover .engage_text {
+    color: #D93A03;
+}
+.wrap .main .quote .con img{
+	width: 16px;
+}
+</style>
+<div class="title" style="position: relative; "><div class="icon inner"><h3> 投资者互动</h3><a href="//stock.stockstar.com/QA/companytitle_sz000777.html" class="more">更多&gt;&gt;</a></div></div><div class="con conSpecial"><div class="left_list"><div class="engage"><a href="//stock.stockstar.com/QA/companyto_2255780469219237888.html"><div class="engage_top"><p class="engage_text">中核科技(000777)答投资者问</p><p class="engage_time">2026-05-11 17:45</p></div><div class="engage_wen"><div class="engage_img"><img src="//i.ssimg.cn/images/stock/ljcompany/wen.png"></div><p>十五五核电密集核准，请问公司核级阀门国产化进度，新建机组中标份额是否持续提升？</p></div><div class="answer"><div class="engage_img"><img src="//i.ssimg.cn/images/stock/ljcompany/wda.png"></div><p>您好，感谢您对公司的关注！作为国内核级阀门领域的核心企业，公司具备二代、三代核电机组阀门成套供货能力，具备四代核电机组关键阀门供货能力；公司一直积极关注与参与国内新建核电机组招投标，具备在新建机组中标份额保持稳定并持续提升的基础与潜力。后续公司将持续强化技术创新、产能保障与市场拓展，进一步巩固和提升核心竞争力与市场地位。</p></div></a></div><div class="engage"><a href="//stock.stockstar.com/QA/companyto_2255781070487367680.html"><div class="engage_top"><p class="engage_text">中核科技(000777)答投资者问</p><p class="engage_time">2026-05-11 17:44</p></div><div class="engage_wen"><div class="engage_img"><img src="//i.ssimg.cn/images/stock/ljcompany/wen.png"></div><p>一季度亏损为季节性交付因素，请问后续季度改善逻辑、今年降本增效落地情况？</p></div><div class="answer"><div class="engage_img"><img src="//i.ssimg.cn/images/stock/ljcompany/wda.png"></div><p>您好，感谢您对公司的关注！公司将持续抓实生产履约、质量管控与提质增效各项工作，合规稳健推进主业经营，切实维护全体投资者合法权益。相关经营数据请以公司后续披露的定期报告为准，敬请广大投资者理性投资、审慎决策。</p></div></a></div><div class="engage"><a href="//stock.stockstar.com/QA/companyto_2256494241244225536.html"><div class="engage_top"><p class="engage_text">中核科技(000777)答投资者问</p><p class="engage_time">2026-05-11 17:43</p></div><div class="engage_wen"><div class="engage_img"><img src="//i.ssimg.cn/images/stock/ljcompany/wen.png"></div><p>在十五五核电大规模开工、机组持续核准的背景下，公司作为中核集团旗下核级阀门核心配套企业，请问公司在新建核电机组的招投标、国产化替代份额方面，今年是否保持稳定提升？</p></div><div class="answer"><div class="engage_img"><img src="//i.ssimg.cn/images/stock/ljcompany/wda.png"></div><p>您好，感谢您对公司的关注！随着后续国内核电新项目有序核准开工、存量机组运维改造及各类配套工程持续释放需求，行业基本面仍有支撑。后续公司依托自身核级产品资质、技术储备及产能配套能力，紧跟行业项目投放节奏，稳健承接优质订单，核工程业务仍具备合理的增长空间。</p></div></a></div><div class="engage"><a href="//stock.stockstar.com/QA/companyto_2262488984769998848.html"><div class="engage_top"><p class="engage_text">中核科技(000777)答投资者问</p><p class="engage_time">2026-05-11 17:42</p></div><div class="engage_wen"><div class="engage_img"><img src="//i.ssimg.cn/images/stock/ljcompany/wen.png"></div><p>随着国家十五五核电建设布局全面提速，核电新建及后续运维市场空间持续扩容。请问公司在核电在运机组维保、更换阀门等后市场业务上，有没有中长期布局和业务拓展规划？</p></div><div class="answer"><div class="engage_img"><img src="//i.ssimg.cn/images/stock/ljcompany/wda.png"></div><p>您好，感谢您对公司的关注！公司已将核电在运机组维保、核电阀门检修更换、技术服务、备品备件供应等业务列为重点布局方向。目前，公司运维服务体系持续完善、市场拓展成效良好，相关业务稳步增长。</p></div></a></div><div class="engage"><a href="//stock.stockstar.com/QA/companyto_2262165651069313024.html"><div class="engage_top"><p class="engage_text">中核科技(000777)答投资者问</p><p class="engage_time">2026-05-11 17:41</p></div><div class="engage_wen"><div class="engage_img"><img src="//i.ssimg.cn/images/stock/ljcompany/wen.png"></div><p>贵公司目前业绩承压，技术力上面对同行的挑战，市场被蚕食。是否考虑重启与中核西仪的重组计划，增强市场竞争力，拓宽业绩增长渠道？</p></div><div class="answer"><div class="engage_img"><img src="//i.ssimg.cn/images/stock/ljcompany/wda.png"></div><p>您好，感谢您对公司的关注！后续若进行重大资产重组事项，公司将严格遵守中国证监会、深交所的相关法律法规，及时履行信息披露义务。</p></div></a></div></div></div>
+            </div>
+            <div class="h_7">
+            </div>
+                <div id="L_2" class="link">
+      <div class="list">
+        <div class="top"></div>
+        <dl class="con">
+          <dt><span class="bg">交易</span>必读</dt>
+          <dd> <a href="//stock.stockstar.com/list/6093.shtml">董秘互动</a></dd>
+          <dd class="last"> <a href="//stock.stockstar.com/daily/">每日必读</a></dd>
+          <dd> <a href="//stock.stockstar.com/list/6129.shtml">龙虎榜</a></dd>
+          <dd class="last"> <a href="//express.stockstar.com">快讯播报</a></dd>
+        </dl>
+        <div class="bot"></div>
+      </div>
+      <div class="list">
+        <div class="top"></div>
+        <dl class="con">
+          <dt class="name2"><span class="bg">产品</span>推荐</dt>
+          <dd> <a href="//quote.stockstar.com/BlockTrade/">大宗交易</a></dd>
+          <dd class="last"> <a href="//quote.stockstar.com/Comment/">千股千评</a></dd>
+          <dd> <a href="//stock.stockstar.com/list/6143.shtml">资金流向</a></dd>
+          <dd class="last"> <a href="//sns.vip.stockstar.com">问小巴</a></dd>
+        </dl>
+        <div class="bot"></div>
+      </div>
+      <div class="list last">
+        <div class="top"></div>
+        <dl class="con">
+          <dt class="name3"><span class="bg">相关</span>服务</dt>
+          <dd> <a href="//stock.stockstar.com/list/6281.shtml">机构调研</a></dd>
+          <dd class="last"> <a href="//stock.stockstar.com/list/share.htm">个股掘金</a></dd>
+          <dd> <a href="//stock.stockstar.com/list/live.htm">股市直击</a></dd>
+          <dd class="last"> <a href="//stock.stockstar.com/list/main.htm">主力研究</a></dd>
+        </dl>
+        <div class="bot"></div>
+      </div>
+    </div>
+            <div class="h_7">
+            </div>
+             <!-- 650*90 begin -->
+           
+            <div class="h_7">
+            </div>
+             <!-- 650*90 begin -->
+
+            <!-- 新闻资讯 begin -->
+            <div id="L_3" class="bom_bor skinBox">
+                <div class="title">
+                    <div class="inner">
+                        <h3 class="gszl">
+                            <a href="//stock.quote.stockstar.com/info_000777.shtml">新闻资讯</a></h3>
+                        <div class="lr">
+                            <div class="lr_wrap">
+                                <a href="//news.stockstar.com/info/dstock_000777_c10.shtml">公司新闻</a><a href="//stock.stockstar.com/list/3489.shtml">行业新闻</a>
+                                <a href="//news.stockstar.com/info/dstock_000777_c76.shtml">最新公告</a><a href="//news.stockstar.com/info/dstock_000777_c3491.shtml">研究报告</a>
+                                <a href="//news.stockstar.com/info/dstock_000777_c2835.shtml">定期报告</a><a href="//stock.quote.stockstar.com/info_000777.shtml"
+                                    class="more">更多>></a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="con">
+                    <div class="con_left">
+                        <h2 class="spe"><a href="//news.stockstar.com/info/dstock_000777.shtml">更多&gt;&gt;</a>公司新闻</h2><ul><li><span>08-18</span><a href="//stock.stockstar.com/RB2026081800024355.shtml">中核科技（000777）8月18日主力资金净卖出...</a></li><li><span>08-18</span><a href="//stock.stockstar.com/RB2026081800020098.shtml">中核科技中标：中国石化物资装备部（国际...</a></li><li><span>08-18</span><a href="//stock.stockstar.com/RB2026081800020097.shtml">中核科技中标：中国石化物资装备部（国际...</a></li><li><span>08-18</span><a href="//stock.stockstar.com/RB2026081800013938.shtml">中核科技：8月17日融资买入1242.07万元，...</a></li><li><span>08-17</span><a href="//stock.stockstar.com/RB2026081700032343.shtml">股票行情快报：中核科技（000777）8月17日...</a></li></ul>  
+                        
+<!--个股-新闻资讯--行业新闻-_Stock_News_IndustryNew_2026/8/18 17:55:01-->
+
+<h2><a href="//stock.stockstar.com/list/3489.shtml">更多&gt;&gt;</a>行业新闻</h2><ul><li><span>08-18</span><a href="//stock.stockstar.com/JC2026081800025347.shtml">PCB深度公司篇：AI促进PCB和CCL量价齐升，...</a></li><li><span>08-18</span><a href="//stock.stockstar.com/JC2026081800025333.shtml">计算机行业点评：阿里通义开源Qwen3.8-27...</a></li><li><span>08-18</span><a href="//stock.stockstar.com/JC2026081800025327.shtml">装备制造行业周报（8月第2周）：锂电池需求...</a></li><li><span>08-18</span><a href="//stock.stockstar.com/JC2026081800025323.shtml">医药生物行业周报（8月第2周）：检验类立项...</a></li><li><span>08-18</span><a href="//stock.stockstar.com/JC2026081800025320.shtml">商贸零售行业点评报告：7月社零同比+0.6%...</a></li></ul>  
+
+                    </div>
+                    <div class="con_right">
+                        <h2 class="spe"><a href="//news.stockstar.com/info/dstock_000777_c76.shtml">更多&gt;&gt;</a>最新公告</h2><ul><li><span>07-07</span><a href="//stock.stockstar.com/notice/SN2026070700037287.shtml">中核科技: 2025年度利润分配实施...</a></li><li><span>06-29</span><a href="//stock.stockstar.com/notice/SN2026062900040273.shtml">中核科技: 中核科技董事与高级管理人...</a></li><li><span>06-29</span><a href="//stock.stockstar.com/notice/SN2026062900038997.shtml">中核科技: 2026年第二次临时股东...</a></li><li><span>06-29</span><a href="//stock.stockstar.com/notice/SN2026062900038996.shtml">中核科技: 2026年第二次临时股东...</a></li><li><span>06-18</span><a href="//stock.stockstar.com/notice/SN2026061800000612.shtml">中核科技: 股票交易异常波动公告</a></li></ul>  
+                        <h2><a href="//news.stockstar.com/info/dstock_000777_c3491.shtml">更多&gt;&gt;</a>研究报告</h2><ul><li><span>04-18</span><a href="//stock.stockstar.com/JC2025042000002259.shtml">2024年报点评报告：业绩稳健增长，...</a></li><li><span>12-01</span><a href="//stock.stockstar.com/JC2023120100041287.shtml">公司首次覆盖报告：核级阀门国企龙头，...</a></li><li><span>07-17</span><a href="//stock.stockstar.com/JC2023072000000091.shtml">2023年半年业绩预告利润端大幅提升...</a></li><li><span>03-17</span><a href="//stock.stockstar.com/JC2017031700000945.shtml">应流股份:大国强基,航空核电第一标的...</a></li><li><span>03-30</span><a href="//stock.stockstar.com/JC2016033000003767.shtml">中核科技点评报告:2015年收入企稳...</a></li></ul>  
+                    </div>
+                </div>
+            </div>
+            <div class="h_7">
+            </div>
+            <!-- 新闻资讯 end --->
+            <!-- 公司资料 begin -->
+            
+<div id="L_3" class="bom_bor skinBox">
+    <style type="text/css">
+        .wrap .main .gszl_wrap .info .bg .fl{width:120px; float:left;}
+    </style>
+<!--公司资料_Stock_CompanyInfo_2026/8/18 17:57:35-->
+     <div class="title">
+        <div class="inner">
+          <h3 class="gszl"><a href="/corp_000777.shtml">公司资料</a></h3>
+          <div class="lr">
+            <div class="lr_wrap">
+            <a href="/corp/brief_000777.shtml">简介</a><a href="/corp/business_000777.shtml">主营</a><a href="/corp/executives_000777.shtml">高管</a><a href="/corp/restructure_000777.shtml">重组</a><a href="/corp/litigation_000777.shtml">诉讼</a><a href="/corp/sharetrade_000777.shtml">股权</a><a href="/corp/invest_000777.shtml" class="last">投资</a><a href="/corp_000777.shtml" class="more">更多>></a></div>
+          </div>
+        </div>
+      </div>
+      <div class="con gszl_wrap">
+        <div class="info">
+          <div class="lf">           
+            <p><b>公司名称：</b>中核苏阀科技实业股份有限公司</p><p><b>主营业务：</b><a href='/corp/brief_000777.shtml'>工业用阀门、设计、制造、销售;金属制品、电机产品的设计、制造、加工、销售;与... </a></p><p><b>公司网址：</b>www.chinasufa.com</p><p><b>所属板块：</b>新能源-中字头-核能核电-长江三角-融资融券-央国企改革-一带一路-深股通-氢能源-北交所概念-核污染防治-央企改革-可控核聚变-并购重组概念 </p><p><b>董事长：</b>马瀛</p><p><b>董秘：</b>匡小兰</p>           
+          </div>
+          <div class="lr bg">
+            <p><span class="fl">主营业务分布_产品</span><span class="fr">报告期2025年度</span></p><div class="table"><script id="zyywData" type="application/json">{"items":[{"name":"核工程阀门产品","value":57.3067,"income":99219.1665},{"name":"石油石化产品","value":23.4352,"income":40574.9869},{"name":"其他阀门","value":16.143,"income":27949.4736},{"name":"锻件","value":1.9942,"income":3452.7238},{"name":"其他业务","value":1.1209,"income":1940.6725}]}</script><div id="zyyw_echarts" style="width:100%; height:260px;"></div></div>
+          </div>
+        </div>
+            
+        <div class="clear"></div>
+        <div class="info2">
+       
+          <table width="285" border="1" cellspacing="0" cellpadding="0" bordercolor="#D7D6DB" class="trHover">
+            <thead>
+              <tr>
+                <td>报告时间</td>
+                <td>机构</td>
+                <td>观点</td>
+              </tr>
+            </thead>
+            <tr><td>2025-11-09 </td><td> 华金证券</td><td>买入</td></tr><tr><td>2025-10-17 </td><td> 国元证券</td><td>买入</td></tr><tr><td>2025-04-18 </td><td> 华龙证券</td><td>增持</td></tr><tr><td>2024-08-20 </td><td> 北京韬联科...</td><td></td></tr>
+          </table>            
+          <div class="fr pj">
+            <p>最新评级</p>            
+            近三个月该公司无评级	
+            <p>&nbsp;&nbsp;&nbsp;&nbsp; </p>
+          </div>          
+        </div>
+            
+      </div>      
+</div>
+<div class="h_7"></div>
+<script type="text/javascript">
+    document.addEventListener('DOMContentLoaded', function () {
+        var $data = document.getElementById('zyywData');
+        if (!$data) return;
+        var d = JSON.parse($data.textContent);
+        new Pie3DChart('zyyw_echarts', d.items, {
+            showLegend: false,
+            legendMaxLen: 0,           // 不截断汉字，让 CSS overflow 处理
+            legendTextWidth: 120,      // 文字块最大 120px，防止溢出容器
+            legendRight: '5%',         // 图例靠右 5%，在窄容器中给文字更多空间
+            legendTop: 30,             // 图例贴顶部，与标题对齐
+            tooltipFormatter: function (item) {
+                return item.name + '：' + item.value.toFixed(2) + '%' +
+                    (item.income ? '（' + (item.income / 10000).toFixed(2) + '万元）' : '');
+            }
+        });
+    });
+</script>
+      
+            <!-- 公司资料 end --->
+            
+            <!-- 融资分红 begin  -->
+            
+<div id="L_6" class="bom_bor skinBox">
+<!--融资分红_Stock_DivStat_2026/8/18 17:57:35-->
+      <div class="title">
+        <div class="inner">
+          <h3 class="rzfh"><a href="/dividend_000777.shtml">融资分红</a></h3>
+          <div class="lr">
+            <div class="lr_wrap"><a href="/dividend/plan_000777.shtml">预案</a><a href="/dividend/financing_000777.shtml">新股</a><a href="/dividend/bonus_000777.shtml">分红</a><a href="/dividend/bonus_000777.shtml">送股</a><a href="/dividend/financing_000777.shtml">增发</a><a class="last" href="/dividend/financing_000777.shtml">转债</a><a href="/dividend_000777.shtml" class="more">更多>></a></div>
+          </div>
+        </div>
+      </div>
+      <div class="con gbgd_wrap">
+        <div class="info2">        
+         
+          <!--<div class="lf">-->
+            <div class="black"> <span class="fl">历史发行分配记录</span></div>
+            <table width="100%"  border="1" cellspacing="0" cellpadding="0" bordercolor="#D7D6DB" class="trHover">
+              <thead>
+                <tr>
+                  <td align="center">除权日</td>
+                  <td align="center">分红(每10股)</td>
+                  <td align="center">送股(每10股)</td>
+                  <td align="center">转增股(每10股)</td>
+                </tr>
+              </thead>
+              <tbody class="tbody_right">
+              <tr><td class="align_center">2026-04-28</td><td>1.12</td><td>-</td><td>-</td></tr><tr><td class="align_center">2026-07-08</td><td>1.12</td><td>-</td><td>-</td></tr><tr><td class="align_center">2025-08-28</td><td>0.21</td><td>-</td><td>-</td></tr><tr><td class="align_center">2025-11-07</td><td>0.21</td><td>-</td><td>-</td></tr><tr><td class="align_center">2025-04-16</td><td>1.74</td><td>-</td><td>-</td></tr>
+              </tbody>
+            </table>
+            <div class="h_5"></div>
+                      
+          <!-- </div>  -->
+             
+          
+        </div>
+      </div>
+</div>
+<div class="h_7"></div>
+
+            <!-- 融资分红 end--->
+            <!-- 股本股东 begin -->
+            
+<div id="L_7" class="bom_bor skinBox">
+<!--股本股东_Stock_CapitalStockStruct_2026/8/18 17:57:35-->
+    <div class="title">
+        <div class="inner">
+          <h3 class="gbgd"><a href="/share_000777.shtml">股本股东</a></h3>
+          <div class="lr">
+            <div class="lr_wrap"><a href="/share/structure_000777.shtml">股本</a><a href="/share/holdertop10_000777.shtml">股东</a><a href="/share/restricted_000777.shtml">限售</a><a href="/share/fund_000777.shtml">基金持仓</a><a href="/share/ownership_000777.shtml" class="last">高管持股</a><a href="/share_000777.shtml" class="more">更多>></a></div>
+          </div>
+        </div>
+      </div>
+      <div class="con gbgd_wrap">
+           
+        <div class="info2">
+          <div class="black"><span class="fl">十大流通股东</span><span class="fr">报告期：2026-03-31</span> </div>
+          <table width="100%" border="1" cellspacing="0" cellpadding="0" bordercolor="#d7d6db" class="trHover">
+            <thead>
+              <tr class="tbody_right">
+                <td width="240" class="align_left">股东名称</td>
+                <td width="100">持股数量(万股)</td>
+                <td width="100">占总股本比例(%)</td>
+                <td width="120">上期持股变化(万股)</td>
+              </tr>
+            </thead>
+            <tbody class="tbody_right">
+            <tr><td class="name">中核苏州阀门有限公司</td><td>6871.54</td><td>17.92</td><td>0.00</td></tr><tr><td class="name">中国核电工程有限公司</td><td>3575.38</td><td>9.33</td><td>0.00</td></tr><tr><td class="name">张雪勇</td><td>579.07</td><td>1.51</td><td>-41.74</td></tr><tr><td class="name">吴林燕</td><td>349.05</td><td>0.91</td><td>-19.20</td></tr><tr><td class="name">梁敏</td><td>239.00</td><td>0.62</td><td>15.00</td></tr><tr><td class="name">香港中央结算有限公司</td><td>186.58</td><td>0.49</td><td>-489.70</td></tr><tr><td class="name">林伟</td><td>183.49</td><td>0.48</td><td>-9.16</td></tr><tr><td class="name">王富强</td><td>134.87</td><td>0.35</td><td>134.87</td></tr><tr><td class="name">梁宇</td><td>134.84</td><td>0.35</td><td>134.84</td></tr><tr><td class="name">刘祥飞</td><td>90.34</td><td>0.24</td><td>90.34</td></tr>
+            </tbody>
+          </table>
+          
+        </div>
+        
+      </div>
+</div>
+<div class="h_7"></div>
+
+            <!-- 股本股东 end--->
+            <!-- 财务分析 begin -->
+            
+            <!-- 财务分析 end--->
+            
+<div id="L_8" class="bom_bor skinBox">
+<!--财务分析_Stock_SimpleGuide_2026/8/18 17:57:35-->
+     <div class="title">
+        <div class="inner">
+          <h3 class="cwfx"><a href="/finance_000777.shtml">财务分析</a></h3>
+          <div class="lr">
+            <div class="lr_wrap"><a href="/finance/performance_000777.shtml">业绩预告</a><a href="/finance/summary_000777.shtml">主要指标</a><a href="/finance/balance_000777.shtml">负债表</a><a href="/finance/cashflow_000777.shtml">现金流量表</a><a href="/finance/profit_000777.shtml" class="last">利润表</a><a href="/finance_000777.shtml" class="more">更多>></a></div>
+          </div>
+        </div>
+      </div>
+      <div class="con cwfx_wrap">
+
+           <div class="info">
+               <div class="list lf">
+                    
+                  <script id="cwfxData1" type="application/json">{"xAxisData":["06-30","09-30","12-31","03-31"],"series":[{"name":"净利润(亿元)","type":"bar","data":[0.77,1.12,1.70,-0.11]},{"name":"每股收益(元)","type":"line","data":[0.20,0.29,0.44,-0.03]}]}</script>
+                  <div class="img"><div id="cwfx_echarts_1" style="width:100%; height:200px;"></div></div>
+                   
+                </div>
+                <div class="list lr">
+                     
+                  <script id="cwfxData2" type="application/json">{"xAxisData":["06-30","09-30","12-31","03-31"],"series":[{"name":"股东权益(亿元)","type":"bar","data":[22.72,22.88,24.68,24.57]},{"name":"未分配利润(亿元)","type":"line","data":[12.35,12.70,13.20,13.10]}]}</script>
+                  <div class="img"><div id="cwfx_echarts_2" style="width:100%; height:200px;"></div></div>
+                     
+                </div>
+               </div>
+        <div class="clear"></div>
+        <div class="info2">
+          <table width="100%" border="1" cellspacing="0" cellpadding="0" bordercolor="#d7d6db" class="trHover">
+            <thead><tr><td class="name">报告期</td><td >2026-03-31</td><td >2025-12-31</td><td >2025-09-30</td><td >2025-06-30</td></tr></thead><tr><td class="name">每股收益(元)</td><td>-0.03</td><td>0.44</td><td>0.29</td><td>0.20</td></tr><tr><td class="name">每股净资产(元)</td><td>6.41</td><td>6.44</td><td>5.97</td><td>5.93</td></tr><tr><td class="name">每股资本公积金(元)</td><td>0.70</td><td>0.70</td><td>0.69</td><td>0.69</td></tr><tr><td class="name">每股未分配利润(元)</td><td>3.42</td><td>3.44</td><td>3.31</td><td>3.22</td></tr><tr><td class="name">每股经营性现金流(元)</td><td>-0.68</td><td>0.49</td><td>-0.79</td><td>-0.80</td></tr><tr><td class="name">净资产收益率(%)</td><td>-0.43</td><td>7.67</td><td>5.16</td><td>3.47</td></tr><tr><td class="name">营业总收入(元)</td><td>1.21亿</td><td>17.31亿</td><td>10.83亿</td><td>7.04亿</td></tr><td class="name">营业总收入同比增长(%)</td><td>-49.21</td><td>-6.08</td><td>5.60</td><td>9.43</td></tr><tr><td class="name">归属净利润(元)</td><td>-1070.84万</td><td>1.70亿</td><td>1.12亿</td><td>7682.74万</td></tr><tr><td class="name">归属净利润同比增长(%)</td><td>-692.78</td><td>-25.92</td><td>-3.58</td><td>1.68</td></tr><tr><td class="name">扣非净利润(元)</td><td>-1499.77万</td><td>1.49亿</td><td>9706.37万</td><td>6548.75万</td></tr><tr><tr><td class="name">扣非净利润同比增长(%)</td><td>-6280.25</td><td>-29.41</td><td>-5.54</td><td>-3.40</td></tr><tr><td class="name">毛利率(%)</td><td>11.37</td><td>21.42</td><td>19.21</td><td>19.56</td></tr><tr><td class="name">净利率(%)</td><td>-8.86</td><td>9.81</td><td>10.31</td><td>10.91</td></tr><tr><td class="name">资产负债率(%)</td><td>33.49</td><td>36.12</td><td>38.23</td><td>39.48</td></tr><tr><td class="name">存货周转率(次)</td><td>0.17</td><td>2.27</td><td>1.31</td><td>0.85</td></tr>
+          </table>
+        </div>
+        <div class="h_5"></div>
+        
+      </div>
+</div>
+<script>
+    /**
+     * 财务分析双轴柱折图初始化
+     * 
+     * 【颜色说明】
+     * colors[0] = '#FAD25A'（黄色）→ 柱状图（净利润 / 股东权益）
+     * colors[1] = '#76A0EB'（蓝色）→ 折线图（每股收益 / 未分配利润）
+     * 
+     */
+    document.addEventListener('DOMContentLoaded', function () {
+        /* ===== 定义颜色色板 ===== */
+        var colors = ['#FAD25A', '#76A0EB'];
+
+        /* ===== 图表1：净利润(柱) + 每股收益(折) ===== */
+        var e1 = document.getElementById('cwfxData1');
+        if (e1) {
+            /* 解析后端 JSON 数据 */
+            var d1 = JSON.parse(e1.textContent || e1.innerText);
+            /* 创建 DualAxisChart 实例，自动渲染 */
+            new DualAxisChart('cwfx_echarts_1', {
+                xAxisData: d1.xAxisData,  /* X 轴标签数组，如 ["03-31","06-30","09-30","12-31"] */
+                series: d1.series,        /* 系列数据，[{name,type,data},{name,type,data}] */
+                colors: colors,            /* 柱状图黄色、折线图蓝色 */
+                smooth: true                // 折线变曲线
+            });
+        }
+
+        /* ===== 图表2：股东权益(柱) + 未分配利润(折) ===== */
+        var e2 = document.getElementById('cwfxData2');
+        if (e2) {
+            var d2 = JSON.parse(e2.textContent || e2.innerText);
+            new DualAxisChart('cwfx_echarts_2', {
+                xAxisData: d2.xAxisData,
+                series: d2.series,
+                colors: colors,
+                smooth: true         
+            });
+        }
+    });
+</script>
+
+            <!-- 权证 begin -->
+            
+            <!-- 权证 end--->
+        </div>
+        <div id="sta_3_R" class="slide">
+            <!-- 贵金属投资 -->
+            
+            <!-- end 贵金属投资 -->
+            <!--股市直播 begin -->
+            
+            <!-- 股市直播 end -->
+            <!--投顾视点 begin -->
+            
+            <!-- 投顾视点 end -->
+            
+            <!-- 所属行业-商业零售 begin -->
+            
+   <style type="text/css">
+    .file .text{ width:60px}
+   </style>
+<div id="R_2" class="bom_bor skinBox skinBox2">
+    <!--所属行业_Right_HangYe_2026/8/18 17:57:35-->
+    <div class="title">
+        <div class="icon inner">
+            <h3>
+                <a href="//quote.stockstar.com/stock/industry_c.shtml">
+                    所属行业</a></h3>
+            <a href="//quote.stockstar.com/stock/industry.shtml" class="more">更多&gt;&gt;</a>
+        </div>
+    </div>
+    <div class="con">
+        <div class="file">
+            <h2>
+                <div class="name"><a href="//quote.stockstar.com/stock/industry_C.shtml"><span id="stock_hangye_level1_name">制造业</span></a></div><div class="text">(共<a href="//quote.stockstar.com/stock/industry_C.shtml"><span id="stock_hangye_level1_js">2348</span></a>家)</div></h2>
+            <ul class="h2">
+              
+                <li>总市值：<span id="stock_hangye_level1_zsz">215090.24</span>亿元</li>
+               
+            </ul>
+        </div>
+        
+    </div>
+</div>
+<div class="h_7">
+</div>
+
+              
+            <!-- 所属行业-商业零售 end -->
+            <!-- 最近访问股和自选股 begin -->
+            <div id="R_3" class="bom_bor newsBox">
+                <div class="title">
+                    <ul>
+                        <li class="first" style="width: 80px;"><a style="text-decoration: none" href="javascript:void(0);" onmouseover="" onclick="return false;" id="news_menu_1" class="cur">最近访问股</a> </li>
+                       
+                    </ul>
+                </div>
+                <div class="con" style="padding: 0;">
+                    <div class="stock-list" id="news_con_1">
+                        <table id="stock_book_zjfwcon" border="0" cellpadding="0" cellspacing="0" width="100%">
+                            
+                        </table>
+                        <div id="stock_list_manage" class="stock-list-manage">
+                        </div>
+                        <div id="hotStockTitle" class="stock-list-tips" style="display:none">
+                            以下为热门股票
+                        </div>
+                        <table id="hotStockTable" border="0" cellpadding="0" cellspacing="0" width="100%">
+                        </table>
+                    </div>
+                    <div class="stock-list" id="news_con_2" style="display: none;">
+                        <table id="stock_book_zxgcon" border="0" cellpadding="0" cellspacing="0" width="100%">
+                            
+                        </table>
+                        <div class="stock-list-manage">
+                            <a href="//quote.stockstar.com/stock/fav/favorite.htm">管理我的自选股&gt;&gt;</a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="h_7">
+            </div>
+            <!-- 最近访问股和自选股 end -->
+            
+            <div id="ad_2" class="ad">
+            </div>
+            <!-- 深度导读  begin -->
+            <div class="h_10">
+            </div>
+            <div id="R_3" class="bom_bor newsBox">
+                <div class="title">
+                    <ul>
+                        <li class="first" style="width: 80px;"><a style="text-decoration: none" href="javascript:void(0);" onmouseover="" onclick="return false;" id="news_menu_1" class="cur">深度导读</a></li>
+                    </ul>
+                </div>
+                <div class="con" style="padding: 0;">
+                    <div class="stock-list" id="news_con_1" style="height:235px">
+                        <table id="stock_book_sddd" border="0" cellpadding="0" cellspacing="0" width="100%" style="text-align: left;">
+
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="h_7">
+            </div>
+            <!-- 深度导读  end -->
+            
+            <div id="ad_3" class="ad" style="display:none;">
+            </div>
+            <div class="h_10" style="display:none;">
+            </div>
+            
+          <iframe width="300" height="250" frameborder="0" scrolling="no" marginwidth="0" marginheight="0" src="//media.stockstar.com/api/?id=157&type=1" ></iframe>
+            
+            <div class="h_10">
+            </div>
+            <div class="bom_bor skinBox contactBox">
+                <div class="con">
+                    <p class="phoneNum">
+                        <strong>数据合作电话：</strong>021-50819999
+                    </p>
+                    <p class="email">
+                        <strong>意见反馈：</strong><a href="mailto:sslink@stockstar.com">sslink@stockstar.com</a>
+                    </p>
+                </div>
+            </div>
+            
+        </div>
+        <div class="h_10">
+        </div>
+    </div>
+    <!-- 底部 begin  -->
+<div id="bottom">
+  <a href="javascript:void(0);" onclick="window.scroll(0,0);" title="返回顶部" class="top" target="_self">TOP↑</a>
+  <div class="clear"></div>
+  <div id="foot">
+      <div><a target="_blank" href="https://www.stockstar.com/nav/map.html">网站导航</a> | <a target="_blank" href="//info.stockstar.com/aboutus">公司简介</a> | <a target="_blank" href="//info.stockstar.com/aboutus/disclaimer.htm">法律声明</a> | <a target="_blank" href="//info.stockstar.com/job/">诚聘英才</a> | <a target="_blank" href="//info.stockstar.com/aboutus/in.htm">征稿启事</a> | <a target="_blank" href="//info.stockstar.com/aboutus/lx.htm">联系我们</a> | <a target="_blank" href="//info.stockstar.com/aboutus/lx.htm#ad">广告服务</a> | <a target="_blank" href="//info.stockstar.com/aboutus/report.htm">举报专区</a> | <a target="_blank" href="//info.stockstar.com/aboutus/integrity.htm">信用承诺</a></div>
+    <div>欢迎访问证券之星！请<a target="_blank" href="//info.stockstar.com/aboutus/lx.htm">点此</a>与我们联系 版权所有：Copyright &copy; 1996-<script type="text/javascript">document.write(new Date().getFullYear());</script> </div>
+  </div>
+</div>
+<!-- 底部 end  -->
+<!--WebTCode Start-->
+<script type="text/javascript" src="https://www.stockstar.com/wt/SS_dcs_tag.js"></script>
+<!--WebTCode End-->
+
+
+    <!--点击热点图代码-->
+    <script type="text/javascript">
+        $(function () {
+            $.getJSON("//q.ssajax.cn/webhandler/stock_ddnews.ashx?fn=?", { source: "证券之星资讯" }, function (newsobj) {
+                if (newsobj.html.length > 0) {
+                    $('#stock_book_sddd').html(newsobj.html)
+                }
+            })
+        })
+    </script>
+    <!--end 点击热点图代码-->    
+    <!--2026-08-18 17:57:35-->
+    
+</body>
+</html>

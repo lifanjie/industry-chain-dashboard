@@ -1,0 +1,13 @@
+{
+ "ts": "2026-09-14T14:13:05.644Z",
+ "error": "抓取全部失败(0只)，已保留上次有效快照",
+ "diag": {
+  "ok": 0,
+  "fail": 20,
+  "lastErrors": [
+   "push2.eastmoney.com 网络:socket hang up",
+   "82.push2.eastmoney.com 网络:socket hang up",
+   "1.push2.eastmoney.com 网络:socket hang up"
+  ]
+ }
+}

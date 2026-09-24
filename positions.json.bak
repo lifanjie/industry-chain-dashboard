@@ -1,0 +1,27 @@
+{
+ "updated": "2026-09-21T08:12:30.989Z",
+ "accounts": {
+  "admin": [
+   {
+    "code": "603893",
+    "name": "瑞芯微",
+    "cost": 190.071,
+    "shares": 200,
+    "stop": null,
+    "target": null,
+    "buyDate": "20260921",
+    "note": ""
+   },
+   {
+    "code": "300058",
+    "name": "蓝色光标",
+    "cost": 13.875,
+    "shares": null,
+    "stop": null,
+    "target": null,
+    "buyDate": "20260921",
+    "note": ""
+   }
+  ]
+ }
+}

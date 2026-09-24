@@ -1,0 +1,95 @@
+{
+  "items": [
+    {
+      "code": "000999",
+      "name": "华润三九",
+      "date": "2026-09-21",
+      "kind": "policy",
+      "title": "国常会：部署实施医疗康复护理扩容提升工程、审议通过《中医药传统知识保护条例（草案）》、深入实施积极应对人口老龄化国家战略",
+      "source": "新华社/新华财经",
+      "url": "https://www.cnfin.com/gs-lb/detail/20260919/4472056_1.html",
+      "sentiment": "bull",
+      "impact": "mid",
+      "confidence": 0.7,
+      "note": "周末政策级催化，映射池内中药龙头华润三九（同族同仁堂 600085）；利好中药/康复护理/银发经济。政策传导到业绩有时滞，短期情绪催化，不改量化分。"
+    },
+    {
+      "code": "601238",
+      "name": "广汽集团",
+      "date": "2026-09-21",
+      "kind": "announcement",
+      "title": "筹划重大资产重组事项，股票继续停牌",
+      "source": "公司公告（金融界盘后公告）",
+      "url": "https://stock.jrj.com.cn/2026/09/19083358492570.shtml",
+      "sentiment": "neutral",
+      "impact": "mid",
+      "confidence": 0.6,
+      "note": "解释了左侧观察池里广汽集团 9/11 起日线停更（† 标记）：实为停牌筹划重组。方向未明，属 watch，不构成买卖依据。"
+    },
+    {
+      "code": "300394",
+      "name": "天孚通信",
+      "date": "2026-09-21",
+      "kind": "news",
+      "title": "拟使用不超 80 亿元闲置自有资金进行现金管理（购买安全性高、流动性好的理财产品）",
+      "source": "公司公告（新华财经）",
+      "url": "https://www.cnfin.com/gs-lb/detail/20260919/4472056_1.html",
+      "sentiment": "neutral",
+      "impact": "low",
+      "confidence": 0.5,
+      "note": "光模块龙头在手现金充裕的信号，非经营性催化。与华为昇腾 960 NPO / 光模块景气同链，但本条本身中性。"
+    },
+    {
+      "code": "600301",
+      "name": "华锡有色",
+      "date": "2026-09-21",
+      "kind": "announcement",
+      "title": "实控人将变更为中国五矿，股票 21 日起复牌",
+      "source": "公司公告（金融界盘后公告）",
+      "url": "https://stock.jrj.com.cn/2026/09/19083358492570.shtml",
+      "sentiment": "bull",
+      "impact": "mid",
+      "confidence": 0.6,
+      "note": "央企整合（五矿入主），锡/有色资源。复牌首日或有波动，属事件催化；估值与基本面未变，不承诺收益。"
+    },
+    {
+      "code": "301165",
+      "name": "锐捷网络",
+      "date": "2026-09-21",
+      "kind": "announcement",
+      "title": "拟募资不超 26 亿元用于面向大规模智算集群的高速互联网络系统研发及产业化项目",
+      "source": "公司公告（金融界盘后公告）",
+      "url": "https://stock.jrj.com.cn/2026/09/19083358492570.shtml",
+      "sentiment": "bull",
+      "impact": "mid",
+      "confidence": 0.6,
+      "note": "智算集群高速互联扩产，直接呼应华为昇腾 960 超节点 / AI 算力主线（交换芯片、先进封装、晶圆制造需求传导）。属题材+资本开支催化。"
+    },
+    {
+      "code": "002352",
+      "name": "顺丰控股",
+      "date": "2026-09-21",
+      "kind": "announcement",
+      "title": "8 月速运物流业务收入 184.06 亿元，同比下降 1.35%",
+      "source": "公司经营数据（金融界盘后公告）",
+      "url": "https://stock.jrj.com.cn/2026/09/19083358492570.shtml",
+      "sentiment": "neutral",
+      "impact": "low",
+      "confidence": 0.5,
+      "note": "经营数据微降，中性。顺丰在左侧观察池内（dev60 约 -4.8%），本条不构成买卖依据。"
+    },
+    {
+      "code": "002527",
+      "name": "新时达",
+      "date": "2026-09-21",
+      "kind": "announcement",
+      "title": "董事拟减持不超过 0.15% 公司股份",
+      "source": "公司公告（金融界盘后公告）",
+      "url": "https://stock.jrj.com.cn/2026/09/19083358492570.shtml",
+      "sentiment": "bear",
+      "impact": "low",
+      "confidence": 0.5,
+      "note": "小额减持、利空有限。新时达在左侧观察池内（整机），本条为弱利空，不单独构成交易信号。"
+    }
+  ]
+}

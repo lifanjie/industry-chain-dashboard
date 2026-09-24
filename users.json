@@ -1,0 +1,22 @@
+{
+ "updated": "2026-09-19T03:39:11.656Z",
+ "users": [
+  {
+   "name": "admin",
+   "salt": "1590ee332158e0dbf517fd39d5b762f5",
+   "pass": "46d78c665b973235560135742222d89d519c6b1120296812500692248f3ab168bef10b3dedfbc6aa3944da28f290703c599c20af445c1848a0f646c8908838e0",
+   "role": "admin",
+   "created": "2026-09-15T07:44:36.345Z",
+   "lastLogin": "2026-09-19T03:39:11.656Z",
+   "mustChange": false
+  },
+  {
+   "name": "liwei",
+   "salt": "cfc40d9524e72b83db127205c60e1b5b",
+   "pass": "dd391a38e1595402001f832c86d4303499c9052c012cc23876e3bba125534735157c2ea869eaecb65e0a0ccf6c6ad493fd5d1f502933052ad1854ee200816510",
+   "role": "user",
+   "created": "2026-09-15T07:47:30.393Z",
+   "lastLogin": "2026-09-15T07:47:30.393Z"
+  }
+ ]
+}

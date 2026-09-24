@@ -1,0 +1,88 @@
+{
+ "updated": "2026-09-23T18:01:03.308Z",
+ "accounts": {
+  "admin": {
+   "watch": {
+    "metal": [
+     "601899",
+     "600547",
+     "600489",
+     "600988",
+     "002155",
+     "000975",
+     "000426",
+     "000603",
+     "600531",
+     "000688",
+     "600362",
+     "000630",
+     "000878",
+     "603993",
+     "601600",
+     "000807",
+     "000933",
+     "600219",
+     "600111",
+     "000831",
+     "600392",
+     "300748",
+     "000970",
+     "000960",
+     "600497",
+     "002378",
+     "002428",
+     "600172",
+     "301071",
+     "300179",
+     "002046",
+     "002716",
+     "601212",
+     "601069",
+     "002532",
+     "601168",
+     "600259",
+     "600366",
+     "300224",
+     "600301"
+    ]
+   },
+   "usalerts": null,
+   "aacfg": null,
+   "cols": {
+    "name": true,
+    "price": true,
+    "chg": true,
+    "chgAmt": false,
+    "chg5": true,
+    "chg20": true,
+    "chg60": true,
+    "rsi": true,
+    "trend": true,
+    "open": false,
+    "high": false,
+    "low": false,
+    "amount": true,
+    "turnover": true,
+    "pe": true,
+    "character": true,
+    "mainFlow": true,
+    "mainPct": true,
+    "ytd": true,
+    "spark": true,
+    "mcap": false
+   },
+   "ui": {
+    "sort": "seg",
+    "search": "",
+    "filter": "全部"
+   },
+   "fs": 3,
+   "density": "0",
+   "preset": "ai",
+   "perm": {
+    "star": true,
+    "bj": false
+   }
+  }
+ }
+}

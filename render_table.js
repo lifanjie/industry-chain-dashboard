@@ -1,0 +1,951 @@
+/* =============================================================================
+ * render_table.js — 表格渲染与页面交互（从 storage_dashboard.html 内联脚本拆出）
+ *
+ * 内容：
+ *   指标与取数 ：trendInds / sparkSvg / segAgg / allAgg / buildRows
+ *   单元格与表头：finCells / cellHtml / renderHead / visibleCols
+ *   列管理     ：COL_PRESETS / renderColModal / applyColPreset / setShowFin / toggleCol / resetCols
+ *   状态栏文案 ：mktStatus / freshLineHtml
+ *   A股预警系统：aaCfg / loadAACfg / saveAACfg / setAACfg / resetAACfg / askNotify / aaPool /
+ *               AA_ORDER / evalAAlerts / aaNotified / aaMaybeNotify / renderAAlertModal / renderAAlerts
+ *   渲染主干   ：renderTableFull / segInnerFor / render / renderChips  ← 含 B 阶段差量渲染
+ *   自选编辑   ：renderWatchModal / toggleWatch / resetWatch
+ *   导出与 UI  ：exportCSV / saveUI / applyUI / setPreset / setFilter / setFreq / tick / hiddenPaused
+ *
+ * ⚠️ 以下**仍留在 HTML**（被多个模块共用，不属于表格私有）：
+ *   状态声明 state / watch / BASE_COLS / userColsCustom / MOBILE_COLS / timer / freq / refreshing /
+ *   rowSig（差量渲染缓存）；排名辅助 riskGrade / riskScore / riskBadge；列持久化 loadCols / saveCols /
+ *   defaultColsForViewport / isMobileView；字号与密度 applyFont / applyDensity；链辅助 chainNames 等。
+ *
+ * 依赖：ui_core.js（fmt/cls/esc）、alerts_core.js（AAlerts）、daily_bars.js（DAILY_BARS/BARS_META）、
+ *       quality.js+fin_data.js（QUAL/FIN）、presets.js、positions.js（positions/loadPositions）、
+ *       chart_view.js（openChart/openModal）、signals_view.js（sigPass/sigTagHtml）、market_data.js（loadSparks）。
+ *       内联段提供 state/watch 等运行时状态。经典 script 共享顶层作用域。
+ *
+ * 登记点（见 deploy.md）：HTML <script src> → sw.js SHELL → server.js STATIC_ALLOW
+ *   → pack_deploy.js FRONTEND → test_dashboard.js FRONTEND_JS（第 5 处最隐蔽）。
+ * 拆完务必：node test_dashboard.js + node test_split_modules.js <端口>
+ * ==========================================================================*/
+"use strict";
+
+/* ========== 渲染 ========== */
+/* 趋势指标：由日K(前复权30日收盘)计算 5日/20日涨幅、RSI(14)、MA5/MA20 与多空判定 */
+function trendInds(spark) {
+  if (!spark || !Array.isArray(spark.closes) || spark.closes.length < 20) return { chg5: null, chg20: null, chg60: null, rsi: null, ma5: null, ma20: null, trend: null };
+  const c = spark.closes, n = c.length;
+  const avg = arr => arr.reduce((s, v) => s + v, 0) / arr.length;
+  const chg5 = n >= 6 ? (c[n - 1] / c[n - 6] - 1) * 100 : null;
+  const chg20 = n >= 21 ? (c[n - 1] / c[n - 21] - 1) * 100 : null;
+  const chg60 = n >= 61 ? (c[n - 1] / c[n - 61] - 1) * 100 : null;
+  let gain = 0, loss = 0;
+  const per = Math.min(14, n - 1);
+  for (let i = n - per; i < n; i++) { const d = c[i] - c[i - 1]; if (d > 0) gain += d; else loss -= d; }
+  const rsi = (gain + loss) === 0 ? 50 : 100 - 100 / (1 + gain / loss);
+  const ma5 = avg(c.slice(-5)), ma20 = avg(c.slice(-20));
+  const trend = ma5 > ma20 ? "多" : (ma5 < ma20 ? "空" : "震荡");
+  return { chg5, chg20, chg60, rsi, ma5, ma20, trend };
+}
+function buildRows() {
+  const q = state.search.trim().toLowerCase();
+  const rows = [];
+  visibleStocks().forEach(st => {
+    if (state.filter !== "全部" && st.seg !== state.filter) return;
+    if (q && !(st.name.toLowerCase().includes(q) || st.code.includes(q))) return;
+    if (state.riskOnly && (riskGrade(st.code) === "A" || riskGrade(st.code) === "B" || riskGrade(st.code) === "Q")) return;
+    if (state.trendOnly) {
+      const _sp = state.spark[st.code] || null;
+      const _tr = trendInds(_sp);
+      if (_tr.trend !== "多") return;
+    }
+    if (state.posOnly && !(typeof positions !== "undefined" && positions.some(p => p.code === st.code))) return;
+    if (!sigPass(st.code)) return;
+    const d = state.map[st.code] || {};
+    const spark = state.spark[st.code] || null;
+    // f25=年初至今涨跌幅(%)，直接为百分数值
+    let ytd = d.f25 != null ? d.f25 : null;
+    if (ytd == null && spark && spark.firstClose && d.f2 != null && spark.firstClose > 0) ytd = (d.f2 / spark.firstClose - 1) * 100;
+    const tr = trendInds(spark);
+    // 背离判定：YTD 与 20日涨幅方向背离 → 反转/转弱信号
+    let diver = null;
+    if (ytd != null && tr.chg20 != null) {
+      if (ytd < 0 && tr.chg20 > 2) diver = "rev";      // YTD负但20日转正：底部反转
+      else if (ytd > 5 && tr.chg20 < 0) diver = "weak"; // YTD强但20日转负：高位转弱
+    }
+    // 量价信号：20日趋势 × 当日涨跌 × 主力资金
+    let qs = null;
+    if (tr.chg20 != null && d.f62 != null && d.f3 != null) {
+      if (tr.chg20 > 3 && d.f62 > 0 && d.f3 > 0) qs = "up";        // 量价齐升
+      else if (tr.chg20 > 5 && d.f62 < 0 && d.f3 < 0) qs = "div";  // 资金背离
+    }
+    if (state.qsOnly && qs !== "up") return;
+    /* 筹码（cyq_view.js 懒加载 cyq_data.js；未加载/未生成时为 null，列显示 "—" 并触发加载） */
+    const cq = (typeof cyqOf === "function") ? cyqOf(st.code) : null;
+    /* 股性：主口径 s（K 线版），无则退回历史快照版 hs；供「股性 ↓/↑」排序用（与 cell 渲染同一口径） */
+    const ch = (typeof CHARACTER !== "undefined" && CHARACTER) ? CHARACTER[st.code] : null;
+    /* 业绩：供「业绩列排序」用；q2 = 26H1 − 26Q1 单季净利，gradeScore = 质量评分（与 finCells 同口径） */
+    const f = (typeof FIN !== "undefined" && FIN) ? FIN[st.code] : null;
+    const g = (typeof QUAL !== "undefined" && QUAL && QUAL.grade) ? QUAL.grade(f) : null;
+    const q2 = (f && f.h1 != null && f.nq1 != null) ? (f.h1 - f.nq1) : null;
+    const chg30 = (spark && Array.isArray(spark.closes) && spark.closes.length > 1) ? (spark.closes[spark.closes.length - 1] / spark.closes[0] - 1) * 100 : null;
+    rows.push({
+      st, d, spark,
+      price: d.f2 ?? null, chg: d.f3 ?? null, chgAmt: d.f4 ?? null,
+      chg5: tr.chg5, chg20: tr.chg20, chg60: tr.chg60, rsi: tr.rsi, trend: tr.trend, ma5: tr.ma5, ma20: tr.ma20, diver, qs,
+      open: d.f17 ?? null, high: d.f15 ?? null, low: d.f16 ?? null,
+      amount: d.f6 != null ? d.f6 / 1e8 : null, turnover: d.f8 ?? null,
+      pe: d.f9 ?? null, ytd, chg30,
+      mainFlow: d.f62 != null ? d.f62 / 1e8 : null, mainPct: d.f184 ?? null,
+      /* 资金流**口径**来源（不是行情来源）：/api/ulist 降级路径的 f62 来自新浪，
+       * 与东财不可比。缺失 = 东财（正常路径），所以这里显式带上 d.flowSrc。 */
+      flowSrc: d.flowSrc || null,
+      mcap: d.f20 != null ? d.f20 / 1e8 : null,
+      cyq: cq,
+      cyqW: cq ? cq.w : null, cyqK: cq ? cq.k90 : null, cyqTW5: cq ? cq.tw5 : null,
+      charMain: ch ? (ch.s != null ? ch.s : ch.hs) : null,
+      r25: f ? (f.r25 ?? null) : null, n25: f ? (f.n25 ?? null) : null,
+      nq1: f ? (f.nq1 ?? null) : null, yq1: f ? (f.yq1 ?? null) : null,
+      h1: f ? (f.h1 ?? null) : null, h1yoy: f ? (f.h1yoy ?? null) : null,
+      q2, gm: f ? (f.gm ?? null) : null, roe: f ? (f.roe ?? null) : null,
+      gradeScore: g ? g.score : null
+    });
+  });
+  const k = state.sort;
+  /* 趋势是三分类的（多/震荡/空），排序 = 按「多→空」分组；多头优先把「多」排最前 */
+  const trendRank = t => t === "多" ? 2 : t === "震荡" ? 1 : t === "空" ? 0 : -1;
+  /* 数值排序键表：去掉 D/A 后缀 → 行字段。null 一律排到末尾（比老式 ?? 哨兵值更稳，不受字段量纲影响）。
+   * 特殊语义走显式分支：seg（按板块）、riskD（风险评分）、trendD/A（三分类）。 */
+  const NUM = {
+    chg: "chg", chg5: "chg5", chg20: "chg20", chg60: "chg60", rsi: "rsi", flow: "mainFlow", amt: "amount",
+    ytd: "ytd", pe: "pe", char: "charMain", cyq: "cyqW", cyqk: "cyqK", cyqtw5: "cyqTW5",
+    price: "price", chgAmt: "chgAmt", open: "open", high: "high", low: "low", turnover: "turnover",
+    mainPct: "mainPct", spark: "chg30", mcap: "mcap",
+    r25: "r25", n25: "n25", nq1: "nq1", yq1: "yq1", h1: "h1", h1yoy: "h1yoy", q2: "q2", gm: "gm", roe: "roe", quality: "gradeScore"
+  };
+  if (k === "riskD") {
+    rows.sort((a, b) => (riskScore(b.st.code) - riskScore(a.st.code)) || a.st.name.localeCompare(b.st.name));
+  } else if (k === "trendD" || k === "trendA") {
+    const dir = k === "trendA" ? 1 : -1;
+    rows.sort((a, b) => dir * (trendRank(a.trend) - trendRank(b.trend)));
+  } else if (k && k !== "seg" && NUM[k.slice(0, -1)]) {
+    const field = NUM[k.slice(0, -1)];
+    const dir = k.endsWith("A") ? 1 : -1;
+    rows.sort((a, b) => {
+      const A = a[field], B = b[field];
+      if (A == null && B == null) return 0;
+      if (A == null) return 1;
+      if (B == null) return -1;
+      return dir * (A - B);
+    });
+  } else {
+    rows.sort((a, b) => curPreset().segOrder.indexOf(a.st.seg) - curPreset().segOrder.indexOf(b.st.seg) || a.st.code.localeCompare(b.st.code));
+  }
+  return rows;
+}
+
+function sparkSvg(r) {
+  const sp = r.spark;
+  if (!sp || !Array.isArray(sp.closes) || sp.closes.length < 2) return '<span class="flat" style="font-size:calc(11px * var(--fs));">—</span>';
+  const c = sp.closes;
+  const up = c[c.length - 1] >= c[0];
+  const col = up ? "#f85149" : "#2ea043";
+  const w = 90, h = 26, pad = 2;
+  const mn = Math.min(...c), mx = Math.max(...c), span = (mx - mn) || 1;
+  const pts = c.map((v, i) => (pad + i / (c.length - 1) * (w - pad * 2)).toFixed(1) + "," + (pad + (mx - v) / span * (h - pad * 2)).toFixed(1)).join(" ");
+  const chg30 = (c[c.length - 1] / c[0] - 1) * 100;
+  const tr = trendInds(r.spark);
+  const tip = "近30日涨跌 " + fmt(chg30, 1, true) + "%" + (tr.trend ? " · MA5/MA20 " + (tr.trend === "多" ? "多头" : tr.trend === "空" ? "空头" : "纠缠") : "");
+  return `<svg width="${w}" height="${h}" style="vertical-align:middle;" viewBox="0 0 ${w} ${h}"><polyline fill="none" stroke="${col}" stroke-width="1.5" points="${pts}"/></svg><span class="code" title="${tip}">${fmt(chg30, 1, true)}%</span>`;
+}
+
+function segAgg(seg) {
+  let sum = 0, n = 0, flow = 0, upN = 0, dnN = 0;
+  visibleStocks().forEach(st => {
+    if (st.seg !== seg) return;
+    const d = state.map[st.code] || {};
+    const chg = d.f3;
+    /* 只在**有行情**时计数：原先 n++ 无条件执行、sum 只在有值时累加，
+     * 等于把"没拿到报价的标的"当成 0% 参与平均；而手机端是"没报价就排除"。
+     * 同一板块两个页面显示不同平均涨幅（实测差 0.05pp），现在统一为排除。 */
+    if (chg != null) { n++; sum += chg; if (chg > 0.0001) upN++; else if (chg < -0.0001) dnN++; }
+    const mf = d.f62; if (mf != null) flow += mf / 1e8;
+  });
+  return { avgChg: n ? sum / n : 0, flow, upN, dnN };
+}
+function allAgg() {
+  let sum = 0, n = 0, flow = 0, upN = 0, dnN = 0;
+  visibleStocks().forEach(st => {
+    const d = state.map[st.code] || {};
+    const chg = d.f3;
+    if (chg != null) { n++; sum += chg; if (chg > 0.0001) upN++; else if (chg < -0.0001) dnN++; }
+    const mf = d.f62; if (mf != null) flow += mf / 1e8;
+  });
+  return { avgChg: n ? sum / n : 0, flow, upN, dnN };
+}
+
+function finCells(r) {
+  const f = FIN[r.st.code];
+  const g = QUAL && QUAL.grade ? QUAL.grade(f) : null;
+  if (!f) return `<td class="fin flat" colspan="10">—</td>`;
+  const q2 = (f.h1 != null && f.nq1 != null) ? f.h1 - f.nq1 : null;
+  const q2tip = q2 != null
+    ? ("26Q2 = H1(" + (f.h1note || "") + ") - Q1(" + fmt(f.nq1, 2) + ") = " + fmt(q2, 2) + " 亿")
+    : (f.h1note ? "H1 数据：" + f.h1note + "（缺 Q1 无法算 Q2）" : "暂无 26H1 数据（中报未披露或无预告）");
+  const roeTip = "加权ROE：2025年报 " + (f.roe != null ? f.roe + "%" : "—") + " / 26H1 " + (f.roeH1 != null ? f.roeH1 + "%" : "—") +
+    (f.grH1 != null ? "\\n26H1 营收同比 " + fmt(f.grH1, 1, true) + "%" : "") +
+    (f.nd ? "\\n中报公告日 " + f.nd : "");
+  const gTip = "质量评级 " + g.grade + "（评分 " + g.score + "）" + (g.flags.length ? "：" + g.flags.join("、") : "");
+  const gCell = `<td class="fin"><span class="gbadge g${g.grade}" title="${esc(gTip)}">${g.grade}</span></td>`;
+  return `<td class="fin num">${f.r25 != null ? fmt(f.r25, 1) : "—"}</td>` +
+         `<td class="fin ${f.n25 != null ? cls(f.n25) : "flat"}">${f.n25 != null ? fmt(f.n25, 2, true) : "—"}</td>` +
+         `<td class="fin ${f.nq1 != null ? cls(f.nq1) : "flat"}">${f.nq1 != null ? fmt(f.nq1, 2, true) : "—"}</td>` +
+         `<td class="fin ${f.yq1 != null ? cls(f.yq1) : "flat"}">${f.yq1 != null ? fmt(f.yq1, 1, true) + "%" : "—"}</td>` +
+         `<td class="fin ${f.h1 != null ? cls(f.h1) : "flat"}">${f.h1 != null ? fmt(f.h1, 2, true) : "—"}</td>` +
+         `<td class="fin ${f.h1yoy != null ? cls(f.h1yoy) : "flat"}">${f.h1yoy != null ? fmt(f.h1yoy, 1, true) + "%" : "—"}</td>` +
+         `<td class="fin ${q2 != null ? cls(q2) : "flat"}" title="${esc(q2tip)}">${q2 != null ? fmt(q2, 2, true) : "—"}</td>` +
+         `<td class="fin num">${f.gm != null ? fmt(f.gm, 1) + "%" : "—"}</td>` +
+         `<td class="fin num" title="${esc(roeTip)}">${f.roe != null ? fmt(f.roe, 1) : (f.roeH1 != null ? fmt(f.roeH1, 1) : "—")}</td>` +
+         gCell;
+}
+
+function cellHtml(r, k) {
+  /* em 的含义是"这一行的资金流数据是否可信"，应由**数据**决定而不是由数据源标签决定：
+   * 本机代理 /api/ulist 的第二级兜底其实也带了 f62/f184（东财代理），却被标成 source=tencent，
+   * 结果整列主力净流入显示"—"，而排序/预警仍在用这些值 —— 页面自相矛盾（审计发现）。 */
+  const c = cls(r.chg), cf = cls(r.mainFlow), em = state.source === "eastmoney" || r.mainFlow != null;
+  /* ★ 口径标记：这一行的资金流是不是**新浪口径**（与东财不可比）。
+   *   /api/ulist 降级路径会给行带 flowSrc="sina"；东财正常路径不带（缺失即东财）。 */
+  const sinaFlow = r.flowSrc === "sina";
+  const flowTip = "主力净流入（亿元）" + (sinaFlow
+    ? "　⚠ 本行来自**新浪**口径（腾讯降级路径），与东财口径不可比：同日 |主力占比| 中位 8.34% vs 5.23%"
+    : "　口径：东方财富 f62");
+  switch (k) {
+    case "name": return `<td>${riskBadge(r.st.code)}${eventBadges(r.st.code)}${chainBadge(r.st.code)}${picksBadgeHtml(r.st.code)}${sigTagHtml(r.st.code)}<span class="name" title="${esc((r.st.note || "") + chainTip(r.st.code))}" onclick="event.stopPropagation();window.open('https://quote.eastmoney.com/${r.st.code.startsWith("6") ? "sh" : "sz"}${r.st.code}.html','_blank')">${esc(r.st.name)}</span>${r.diver === "rev" ? '<span class="dbadge drev" title="YTD 为负但 20 日涨幅转正：底部反转信号">🔄反转</span>' : ""}${r.diver === "weak" ? '<span class="dbadge dweak" title="YTD 仍正但 20 日涨幅转负：高位转弱信号">⚠️转弱</span>' : ""}${r.qs === "up" ? '<span class="dbadge drev" title="20日涨幅>3% 且当日上涨 且主力净流入>0：量价齐升">📈量价齐升</span>' : ""}${r.qs === "div" ? '<span class="dbadge dweak" title="20日涨幅>5% 但当日下跌且主力净流出：资金背离，警惕趋势转折">⚠️资金背离</span>' : ""}<span class="code">${r.st.code}</span></td>`;
+    case "price": return `<td class="${c}">${fmt(r.price)}</td>`;
+    case "chg": return `<td class="${c}">${fmt(r.chg, 2, true)}%</td>`;
+    case "chgAmt": return `<td class="${c}">${fmt(r.chgAmt, 2, true)}</td>`;
+    case "chg5": return `<td class="${cls(r.chg5)}">${fmt(r.chg5, 1, true)}%</td>`;
+    case "chg20": return `<td class="${cls(r.chg20)}">${fmt(r.chg20, 1, true)}%</td>`;
+    case "rsi": return `<td class="${r.rsi != null && r.rsi >= 70 ? "up" : (r.rsi != null && r.rsi <= 30 ? "down" : "num")}" title="RSI(14)：>70 超买，<30 超卖">${fmt(r.rsi, 0)}</td>`;
+    case "chg60": return `<td class="${cls(r.chg60)}">${fmt(r.chg60, 1, true)}%</td>`;
+    case "trend": return `<td class="${r.trend === "多" ? "up" : (r.trend === "空" ? "down" : "flat")}" style="cursor:pointer;" title="MA5=${fmt(r.ma5, 2)} / MA20=${fmt(r.ma20, 2)}（点击查看 MA 走势）" onclick="openMATrend('${r.st.code}')">${r.trend ? (r.trend === "多" ? "↑多头" : r.trend === "空" ? "↓空头" : "震荡") : "—"}</td>`;
+    case "open": return `<td class="num">${fmt(r.open)}</td>`;
+    case "high": return `<td class="num">${fmt(r.high)}</td>`;
+    case "low": return `<td class="num">${fmt(r.low)}</td>`;
+    case "amount": return `<td class="num">${fmt(r.amount)}</td>`;
+    case "turnover": return `<td class="num">${fmt(r.turnover)}%</td>`;
+    case "character": {
+      const ch = (typeof CHARACTER !== "undefined" && CHARACTER) ? CHARACTER[r.st.code] : null;
+      if (!ch) return `<td class="num flat" title="暂无股性数据（运行 node character_fetch.js 从历史K线生成，或累积 ≥3 个交易日快照后由 character.js 生成）">—</td>`;
+      const cMain = (ch.s != null) ? ch.s : ch.hs;   // 主口径；无K线数据时退回历史快照版
+      if (cMain == null) return `<td class="num flat" title="暂无股性数据">—</td>`;
+      const lvl = cMain >= 45 ? "up" : cMain >= 30 ? "num" : "flat";
+      const hasWin = (ch.s30 != null || ch.s60 != null || ch.s120 != null);
+      const winTxt = hasWin ? `\\n三窗口：30日 ${fmt(ch.s30, 1)} / 60日 ${fmt(ch.s60, 1)} / 120日 ${fmt(ch.s120, 1)}` : "";
+      const wTxt = (ch.w != null && hasWin)
+        ? `\\n稳定性 ${ch.w}/3：${ch.w === 3 ? "三窗口都活跃（弹性持续）" : ch.w === 2 ? "两窗口活跃" : ch.w === 1 ? "仅单一窗口活跃（可能是脉冲，谨慎）" : "各窗口均不活跃"}`
+        : "";
+      const ht = (ch.hs != null) ? `\\n历史快照版 ${ch.hs}（样本 ${ch.hd} 日，仅供盘中预览对照）` : "";
+      const tip = `股性评分 ${cMain}（主口径 ${ch.days} 日${ch.s30 == null ? "，历史快照版" : ""}）` + winTxt + wTxt +
+        `\\n波动σ ${ch.sigma}%\\n平均振幅 ${ch.amp}%` +
+        (ch.to != null ? `\\n平均换手 ${ch.to}%` : "") +
+        `\\n大涨(≥7%) ${ch.big} 次\\n涨停 ${ch.lu} 次\\n区间累计 ${ch.cum}%` + ht;
+      const dot = hasWin ? (ch.w === 3 ? `<span style="color:#22a06b;font-size:calc(9px * var(--fs));vertical-align:super;" title="30/60/120 日三窗口都活跃（弹性持续）">●</span>`
+        : ch.w === 2 ? `<span style="color:var(--sub);font-size:calc(9px * var(--fs));vertical-align:super;" title="两个窗口活跃">◐</span>`
+        : ch.w === 1 ? `<span style="color:#e0813a;font-size:calc(9px * var(--fs));vertical-align:super;" title="仅单一窗口活跃，可能是一波脉冲（谨慎）">○</span>`
+        : "") : "";
+      return `<td class="${lvl}" title="${esc(tip)}">${fmt(cMain, 1)}${dot}</td>`;
+    }
+    case "pe": return `<td class="num">${fmt(r.pe, 1)}</td>`;
+    case "cyq": return (typeof cyqCell === "function") ? cyqCell(r) : `<td class="num flat" title="筹码视图模块未加载（cyq_view.js）">—</td>`;
+    case "mainFlow": return `<td class="${cf}" title="${flowTip}">${em ? fmt(r.mainFlow, 2, true) + (sinaFlow ? '<sup style="color:var(--warn);cursor:help" title="新浪口径，与东财不可比">*</sup>' : "") : "—"}</td>`;
+    case "mainPct": return `<td class="${cf}" title="${flowTip}">${em ? fmt(r.mainPct, 2, true) + "%" : "—"}</td>`;
+    case "ytd": return `<td class="${cls(r.ytd)}">${fmt(r.ytd, 1, true)}%</td>`;
+    case "spark": return `<td style="text-align:left;">${sparkSvg(r)}</td>`;
+    case "mcap": return `<td class="num">${fmt(r.mcap)}</td>`;
+    default: return "";
+  }
+}
+/* 动态表头（列自定义用） */
+function renderHead() {
+  const ths = BASE_COLS.filter(c => state.cols[c.k]).map(c =>
+    `<th data-k="${c.k}" class="${c.trend ? "trendcol" : ""}"${c.tip ? ` title="${esc(c.tip)}"` : ""}>${c.l}</th>`).join("");
+  const fin = `<th class="fin" data-k="r25" title="2025 年报营业收入（亿元）">2025营收(亿)</th>` +
+    `<th class="fin" data-k="n25" title="2025 年报归母净利（亿元）">2025净利(亿)</th>` +
+    `<th class="fin" data-k="nq1" title="2026Q1 归母净利（亿元）">26Q1净利(亿)</th>` +
+    `<th class="fin" data-k="yq1" title="2026Q1 归母净利同比（%）">26Q1同比</th>` +
+    `<th class="fin" data-k="h1" title="2026H1 归母净利（亿元，中报披露值）">26H1净利(亿)</th>` +
+    `<th class="fin" data-k="h1yoy" title="2026H1 归母净利同比（%）">26H1同比</th>` +
+    `<th class="fin" data-k="q2" title="26Q2 单季净利 = 2026H1 − 26Q1">26Q2净利(亿)</th>` +
+    `<th class="fin" data-k="gm" title="2026H1 销售毛利率（%）">毛利率</th>` +
+    `<th class="fin" data-k="roe" title="加权 ROE（%）：2025 年报 / 2026H1">ROE</th>` +
+    `<th class="fin" data-k="quality" title="质量评级：A 优 / B 良好 / C 关注 / D 风险（考量亏损、中报同比、ROE、备注风险信号）">质量</th>`;
+  document.getElementById("tbl").querySelector("thead tr").innerHTML = ths + fin;
+}
+function visibleCols() { return BASE_COLS.filter(c => state.cols[c.k]); }
+/* 列自定义弹窗 */
+function renderColModal() {
+  document.getElementById("colList").innerHTML = BASE_COLS.map(c => {
+    const on = state.cols[c.k] !== false;
+    const lock = c.force ? ' disabled' : '';
+    return `<label class="${on ? "" : "off"}${c.force ? " locked" : ""}"><input type="checkbox" data-k="${c.k}"${lock} ${on ? "checked" : ""} onchange="toggleCol('${c.k}', this.checked)">${c.trend ? '<span class="tl">' + c.l + '</span>' : esc(c.l)}</label>`;
+  }).join("");
+  /* 一键列预设：按屏幕宽度快速取舍（宽屏全开，窄屏精简避免横向滚动） */
+  const box = document.getElementById("colPresets");
+  if (box) {
+    const nOn = BASE_COLS.filter(c => state.cols[c.k] !== false).length;
+    box.innerHTML = `<span class="aascope">一键预设：</span>` +
+      `<button onclick="applyColPreset('full')" title="显示全部 ${BASE_COLS.length} 列（宽屏推荐）">全列 ${BASE_COLS.length}</button>` +
+      `<button onclick="applyColPreset('std')" title="隐藏 涨跌额/今开/最高/最低/总市值 等次要列（1920px 推荐）">标准 ${BASE_COLS.length - COL_PRESETS.std.off.length}</button>` +
+      `<button onclick="applyColPreset('slim')" title="只留决策相关列并收起业绩列（1440px 笔记本推荐：一屏可见全部、无需横向滚动）">精简 ${COL_PRESETS.slim.on.length}</button>` +
+      `<span class="aascope">当前 ${nOn} 列</span>`;
+  }
+}
+const COL_PRESETS = {
+  std: { off: ["chgAmt", "open", "high", "low", "mcap"] },
+  slim: { on: ["name", "price", "chg", "chg5", "chg20", "chg60", "trend", "mainFlow", "character", "spark"] }
+};
+function applyColPreset(kind) {
+  userColsCustom = true;
+  if (kind === "full") BASE_COLS.forEach(c => { state.cols[c.k] = true; });
+  else if (kind === "std") BASE_COLS.forEach(c => { state.cols[c.k] = COL_PRESETS.std.off.indexOf(c.k) < 0; });
+  else if (kind === "slim") BASE_COLS.forEach(c => { state.cols[c.k] = COL_PRESETS.slim.on.indexOf(c.k) >= 0; });
+  state.cols.name = true;
+  setShowFin(kind !== "slim");   // 精简模式同时收起 10 列财务区 → 一屏内不再横向滚动
+  saveCols();
+  renderColModal();
+  renderHead();
+  render();
+}
+function setShowFin(on) {
+  state.showFin = !!on;
+  try { LS.setItem("dsh_showFin", on ? "1" : "0"); } catch(e){}
+  const sf = document.getElementById("showFin"); if (sf) sf.checked = !!on;
+}
+function toggleCol(k, on) {
+  userColsCustom = true;   // 用户主动改列 → 之后视口切换不再自动重置
+  state.cols[k] = on;
+  saveCols();
+  renderHead();
+  render();
+}
+function resetCols() {
+  userColsCustom = true;
+  BASE_COLS.forEach(c => state.cols[c.k] = true);
+  saveCols();
+  renderHead();
+  renderColModal();
+  render();
+}
+
+/* A股大盘交易时段状态灯（按北京时间） */
+function mktStatus() {
+  const now = new Date();
+  let parts;
+  try {
+    parts = Object.fromEntries(new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", hour12: false, weekday: "short", hour: "2-digit", minute: "2-digit" }).formatToParts(now).map(p => [p.type, p.value]));
+  } catch(e) {
+    parts = { weekday: "", hour: String(now.getHours()), minute: String(now.getMinutes()) };
+  }
+  const h = parseInt(parts.hour, 10), m = parseInt(parts.minute, 10);
+  const min = h * 60 + m, hm = h + ":" + String(m).padStart(2, "0");
+  const wd = parts.weekday || "";
+  if (wd.includes("六") || wd.includes("日")) return { cls: "closed", txt: "周末休市 · " + hm + "（周一 9:30 开盘）" };
+  if (min < 9 * 60 + 15) return { cls: "pre", txt: "未开盘 · " + hm };
+  if (min < 9 * 60 + 25) return { cls: "pre", txt: "集合竞价 9:15–9:25 · " + hm };
+  if (min < 9 * 60 + 30) return { cls: "pre", txt: "待开盘 9:25–9:30 · " + hm };
+  if (min < 11 * 60 + 30) return { cls: "open", txt: "交易中（上午）· " + hm };
+  if (min < 13 * 60) return { cls: "closed", txt: "午间休市 11:30–13:00 · " + hm };
+  if (min < 15 * 60) return { cls: "open", txt: "交易中（下午）· " + hm };
+  return { cls: "closed", txt: "已收盘 · " + hm };
+}
+/* 数据新鲜度分色：fresh项=绿，stale项=橙 */
+function freshLineHtml() {
+  const t = ts => ts ? new Date(ts).toLocaleTimeString("zh-CN", { hour12: false }) : "—";
+  const mk = (label, ts, maxAge) => {
+    const ok = ts > 0 && Date.now() - ts < maxAge;
+    return `<span class="${ok ? "ok" : "stale"}" title="${ok ? "较新" : "超过 " + Math.round(maxAge / 60000) + " 分钟未更新"}">${label} ${t(ts)}</span>`;
+  };
+  // 趋势列来源：本地日线缓存（秒开、零请求）或实时 API
+  const barsDate = (typeof BARS_META !== "undefined" && BARS_META && BARS_META.last) ? BARS_META.last : "";
+  const sparkLabel = state.sparkSrc === "bars" ? "日线缓存" + (barsDate ? " " + barsDate.slice(5) : "") : "趋势";
+  return mk("行情", state.lastOk, 90000) + " · " + mk(sparkLabel, state.lastSparkTs, 15 * 60000) + " · " + mk("汇率", state.lastFxTs, 15 * 60000);
+}
+
+
+/* ==================== A股预警系统 ====================
+ * 规则：涨跌幅 / 放量 / 主力资金异动 / MA20 突破跌破 / 涨跌停异动 / 持仓成本 ±% / 跌破止损位
+ * 扫描范围：当前产业链自选（默认）/ 持仓 / 全库
+ * 数据来源：实时行情（state.map）+ 本地日线缓存（DAILY_BARS，算均量与 MA20）+ 持仓（positions）
+ * 通知：页面顶部预警条（点击跳个股）+ 可选浏览器通知（同一标的同一规则 30 分钟内去重） */
+const AA_DEFAULT = (typeof AAlerts !== "undefined") ? AAlerts.DEFAULT : { on: true, scope: "watch", chgUp: 5, chgDown: 5, vol: 2.5, flow: 1, ma20: true, surge: true, cost: 5, stop: true, notify: false };
+let aaCfg = loadAACfg();
+function loadAACfg() { try { const v = JSON.parse(LS.getItem("dsh_aacfg") || "null"); return Object.assign({}, AA_DEFAULT, v || {}); } catch (e) { return Object.assign({}, AA_DEFAULT); } }
+function saveAACfg() { try { LS.setItem("dsh_aacfg", JSON.stringify(aaCfg)); } catch (e) { } syncPush("aacfg"); }
+function setAACfg(k, v) {
+  if (k === "on" || k === "ma20" || k === "surge" || k === "stop" || k === "notify") aaCfg[k] = !!v;
+  else if (k === "scope") aaCfg[k] = v;
+  else { const n = parseFloat(v); aaCfg[k] = isNaN(n) ? 0 : n; }
+  saveAACfg(); renderAAlerts();
+}
+function resetAACfg() { aaCfg = Object.assign({}, AA_DEFAULT); saveAACfg(); renderAAlertModal(); renderAAlerts(); }
+
+/* ---------- 期货异动阈值（与 A股预警同一份配置：aaCfg.fut） ----------
+ * 为什么并入 aacfg 而不是另开一份：aacfg 已经走 /api/sync 同步到服务端 memo.json，
+ * 而 alerts_server.futCfg() 正是从 memo.accounts[*].aacfg.fut 读阈值。
+ * 用同一个 key，就天然做到"界面上改的阈值 = 推送依据的阈值"，不需要另一条同步链路。
+ * 手机上读的也是 dsh_aacfg，所以手机端能立刻看到同一套阈值。 */
+function aaFutDefault() {
+  return (typeof AAlerts !== "undefined" && AAlerts.FUT_DEFAULT)
+    ? AAlerts.FUT_DEFAULT : { on: true, dir: "both", def: 2.5, pct: {} };
+}
+/* 有效配置 = 默认 ⊕ 用户覆盖（只存覆盖项，未改的品种不落冗余数据） */
+function aaFut() {
+  const d = aaFutDefault(), f = aaCfg.fut || {};
+  const def = parseFloat(f.def);
+  return {
+    on: f.on !== undefined ? !!f.on : d.on,
+    dir: f.dir || d.dir,
+    def: (isFinite(def) && def > 0) ? def : d.def,
+    pct: Object.assign({}, d.pct, f.pct || {})
+  };
+}
+function aaFutSet(k, v) {
+  aaCfg.fut = Object.assign({}, aaCfg.fut || {});
+  if (k === "on") aaCfg.fut.on = !!v;
+  else if (k === "dir") aaCfg.fut.dir = v;
+  else { const n = parseFloat(v); aaCfg.fut.def = (isNaN(n) || n <= 0) ? aaFutDefault().def : n; }
+  saveAACfg(); renderAAlertModal(); if (typeof futRender === "function") futRender();
+}
+function aaFutSetPct(code, v) {
+  const n = parseFloat(v), def = aaFutDefault().pct[code];
+  aaCfg.fut = Object.assign({}, aaCfg.fut || {});
+  aaCfg.fut.pct = Object.assign({}, aaCfg.fut.pct || {});
+  /* 留空或与默认相同 ⇒ 删掉覆盖项（保持配置精简，也便于"恢复默认"语义清晰） */
+  if (isNaN(n) || n <= 0 || (def !== undefined && Math.abs(n - def) < 1e-9)) delete aaCfg.fut.pct[code];
+  else aaCfg.fut.pct[code] = n;
+  saveAACfg(); renderAAlertModal(); if (typeof futRender === "function") futRender();
+}
+function aaFutReset() {
+  delete aaCfg.fut;
+  saveAACfg(); renderAAlertModal(); if (typeof futRender === "function") futRender();
+}
+/* 可调品种 = 期货看板当前观察的 ∪ futures_data 默认清单（保证"看得见的都能调"） */
+function aaFutList() {
+  const out = [], seen = {};
+  const push = (c, l) => { if (c && !seen[c]) { seen[c] = 1; out.push({ c: c, l: l || c }); } };
+  if (typeof futWatch !== "undefined" && futWatch) futWatch.forEach(x => push(x.c, x.l));
+  if (typeof FUT_DEFAULT !== "undefined" && FUT_DEFAULT) FUT_DEFAULT.forEach(x => push(x.c, x.l));
+  /* 用户手工加过阈值、但不在上面两个清单里的代码（加了又移除观察的情况） */
+  Object.keys((aaCfg.fut && aaCfg.fut.pct) || {}).forEach(c => push(c, c));
+  return out;
+}
+function aaFutQuote(code) {
+  try { if (typeof futQuote !== "undefined" && futQuote && futQuote[code]) return futQuote[code]; } catch (e) { }
+  return null;
+}
+/* 当前阈值下会命中几项 —— 改阈值时立刻看到后果，不用等下一轮推送 */
+function aaFutHitsNow() {
+  try {
+    if (typeof AAlerts === "undefined" || !AAlerts.evalFutures) return null;
+    if (typeof futQuote === "undefined" || !futQuote) return null;
+    const qs = Object.keys(futQuote).map(k => futQuote[k]);
+    if (!qs.length) return null;
+    return AAlerts.evalFutures(aaFut(), qs, (typeof FUT_MAP !== "undefined") ? FUT_MAP : null);
+  } catch (e) { return null; }
+}
+function aaFutSectionHtml() {
+  const f = aaFut(), list = aaFutList(), hits = aaFutHitsNow();
+  const hit = {};
+  (hits || []).forEach(x => { hit[x.code] = 1; });
+  const fn = (typeof fmt === "function") ? fmt : (v, d) => String(v);
+  const cl = (typeof cls === "function") ? cls : () => "";
+  const rows = list.map(it => {
+    const q = aaFutQuote(it.c);
+    const thr = (typeof AAlerts !== "undefined" && AAlerts.futThreshold) ? AAlerts.futThreshold(f, it.c) : f.def;
+    const defThr = aaFutDefault().pct[it.c];
+    const pctTxt = (q && q.pct !== null && q.pct !== undefined)
+      ? '<span class="aapct ' + cl(q.pct) + '">' + (q.pct >= 0 ? "+" : "") + fn(q.pct, 2) + "%</span>"
+      : '<span class="aapct" style="color:var(--sub);">未加载</span>';
+    const unit = (typeof futUnit === "function") ? futUnit(it.c) : "";
+    return '<label class="aarow' + (hit[it.c] ? " aaHit" : "") + '">' +
+      '<span class="aalab">' + esc(it.l) + (unit ? ' <span class="aatip">' + esc(unit) + "</span>" : "") + "</span>" +
+      '<input type="number" step="0.1" min="0" value="' + thr + '" title="' + esc(it.c) +
+      (defThr !== undefined ? "｜出厂默认 " + defThr + "%" : "｜出厂默认（未单列，取下方默认值）") +
+      '" onchange="aaFutSetPct(\'' + it.c + "', this.value)\">" +
+      '<span class="aunit">%</span>' + pctTxt +
+      (hit[it.c] ? '<span class="aaHitTag">⚡ 会推送</span>' : "") + "</label>";
+  }).join("");
+  return '<div class="aasec">期货异动阈值（外盘 / 国内商品夜盘）</div>' +
+    '<label class="aarow"><input type="checkbox" ' + (f.on ? "checked" : "") + ' onchange="aaFutSet(\'on\', this.checked)"> <b>启用期货异动告警</b>' +
+    '<span class="aatip">与 A股告警共用同一条推送链路（Web Push + Webhook），同一品种 30 分钟内只推一次</span></label>' +
+    '<label class="aarow"><span class="aalab">推送方向</span><select onchange="aaFutSet(\'dir\', this.value)">' +
+    [["both", "涨跌都推"], ["up", "只推上涨（找机会）"], ["down", "只推下跌（避险）"]].map(o =>
+      '<option value="' + o[0] + '"' + (f.dir === o[0] ? " selected" : "") + ">" + o[1] + "</option>").join("") +
+    '<span class="aatip">期货不受上面「只推风险类」限制：+4% 的原油对上游是利好、对下游是成本</span></select></label>' +
+    '<label class="aarow"><span class="aalab">未单列品种默认</span>' +
+    '<input type="number" step="0.5" min="0" value="' + f.def + '" onchange="aaFutSet(\'def\', this.value)">' +
+    '<span class="aunit">%</span><span class="aatip">逐品种阈值见下表；留空或改回默认值即删除该覆盖项</span></label>' +
+    (rows || '<div class="aatip">期货看板未加载观察列表 —— 打开一次期货面板（或刷新行情）后即可逐品种调整</div>') +
+    '<div class="aafoot"><button onclick="aaFutReset()">期货阈值恢复出厂</button>' +
+    '<span class="aastat">' + (hits === null ? "期货行情未加载，无法预览命中"
+      : ("按当前阈值会命中 <b>" + hits.length + "</b> 个品种" + (hits.length ? "：" + hits.slice(0, 4).map(x => esc(x.name)).join("、") + (hits.length > 4 ? " 等" : "") : ""))) +
+    "</span></div>";
+}
+function askNotify() {
+  if (typeof Notification === "undefined") { alert("当前浏览器不支持通知"); return; }
+  Notification.requestPermission().then(p => {
+    aaCfg.notify = (p === "granted");
+    saveAACfg(); renderAAlertModal(); renderAAlerts();
+    if (p !== "granted") alert("未授权浏览器通知（仍可在页面顶部看到预警条）");
+  });
+}
+
+function aaPool() {
+  if (aaCfg.scope === "all") return allStocks();
+  // 范围=持仓：即使持仓为空也返回空池（不能回退到自选，否则界面显示"持仓"却在扫自选）
+  if (aaCfg.scope === "pos") {
+    return (typeof positions !== "undefined" ? positions : []).map(p => ({ code: p.code, name: p.name || p.code }));
+  }
+  return visibleStocks();
+}
+const AA_ORDER = (typeof AAlerts !== "undefined") ? AAlerts.ORDER : {};
+
+function evalAAlerts() {
+  if (typeof AAlerts === "undefined") return [];     // alerts_core.js 未加载时静默降级
+  return AAlerts.eval({
+    map: state.map,
+    bars: (typeof DAILY_BARS !== "undefined") ? DAILY_BARS : null,
+    meta: (typeof BARS_META !== "undefined") ? BARS_META : null,
+    positions: (typeof positions !== "undefined") ? positions : [],
+    cfg: aaCfg,
+    today: todayStr(),
+    pool: aaPool()
+  });
+}
+
+let aaNotified = {};
+try { aaNotified = JSON.parse(LS.getItem("dsh_aa_notified") || "{}") || {}; } catch (e) { aaNotified = {}; }
+function aaMaybeNotify(list) {
+  if (!aaCfg.notify || typeof Notification === "undefined" || Notification.permission !== "granted") return;
+  const now = Date.now(), TTL = 30 * 60 * 1000;
+  let changed = false;
+  list.forEach(x => {
+    const key = x.code + "|" + x.rule;
+    if (aaNotified[key] && now - aaNotified[key] < TTL) return;
+    aaNotified[key] = now; changed = true;
+    try { new Notification("🔔 " + x.name + " " + x.msg, { tag: key }); } catch (e) { }
+  });
+  Object.keys(aaNotified).forEach(k => { if (now - aaNotified[k] > 86400000) delete aaNotified[k]; });
+  if (changed) { try { LS.setItem("dsh_aa_notified", JSON.stringify(aaNotified)); } catch (e) { } }
+}
+
+/* ---------- 连榜新进告警阈值（与期货同一份配置：aaCfg.pick，同样走 /api/sync） ---------- */
+function aaPickDefault() {
+  return (typeof AAlerts !== "undefined" && AAlerts.PICK_DEFAULT) ? AAlerts.PICK_DEFAULT : { on: true, minDays: 3, onlyNew: true };
+}
+function aaPick() {
+  const d = aaPickDefault(), p = aaCfg.pick || {};
+  const n = parseInt(p.minDays, 10);
+  return {
+    on: p.on !== undefined ? !!p.on : d.on,
+    minDays: (isFinite(n) && n > 0) ? n : d.minDays,
+    onlyNew: p.onlyNew !== undefined ? !!p.onlyNew : d.onlyNew
+  };
+}
+function aaPickSet(k, v) {
+  aaCfg.pick = Object.assign({}, aaCfg.pick || {});
+  if (k === "on" || k === "onlyNew") aaCfg.pick[k] = !!v;
+  else { const n = parseInt(v, 10); aaCfg.pick.minDays = (isNaN(n) || n < 1) ? aaPickDefault().minDays : n; }
+  saveAACfg(); renderAAlertModal();
+}
+function aaPickSectionHtml() {
+  const p = aaPick();
+  /* 用已加载的选股数据预览"会命中几只"，避免用户凭感觉定阈值。
+   * ★ 拆榜后连榜有两条轨道：预览必须**分开报**（短线/中线各自达标几只）——
+   *   否则用户以为阈值作用于一份名单，实际告警会从两榜各推一批。 */
+  const T = (typeof pkData !== "undefined" && pkData && pkData.tracks) ? pkData.tracks : null;
+  const one = (t) => {
+    const cur = ((t && t.streak) || []).filter(x => x.isCurrent);
+    return { n: cur.length, reach: cur.filter(x => x.streak >= p.minDays).length,
+      top: cur.length ? Math.max.apply(null, cur.map(x => x.streak)) : 0 };
+  };
+  const s = T ? one(T.short) : null, m = T ? one(T.mid) : null;
+  const stat = (!s) ? "选股数据未加载 —— 打开一次「📈 短线选股」或「🎯 中线选股」即可预览会命中几只"
+    : ("按当前设置会命中 <b>" + (s.reach + m.reach) + "</b> 只（📈 短线 " + s.reach + "/" + s.n +
+      " 只在榜，最长 " + s.top + " 天；🎯 中线 " + m.reach + "/" + m.n + " 只在榜，最长 " + m.top + " 天）");
+  return '<div class="aasec">连榜新进告警（每日选股连续入选 · 短线 / 中线两榜分别计）</div>' +
+    '<label class="aarow"><input type="checkbox" ' + (p.on ? "checked" : "") + ' onchange="aaPickSet(\'on\', this.checked)"> <b>连榜达标时推送</b>' +
+    '<span class="aatip">默认关闭——「连榜越长越值得建仓」已实测否证，本告警只当"入选记录"提醒、不当买点；开启后与 A股告警共用推送链路，告警会标明是哪一榜</span></label>' +
+    '<label class="aarow"><span class="aalab">连榜达到</span>' +
+    '<input type="number" step="1" min="1" value="' + p.minDays + '" onchange="aaPickSet(\'minDays\', this.value)">' +
+    '<span class="aunit">天</span></label>' +
+    '<label class="aarow"><input type="checkbox" ' + (p.onlyNew ? "checked" : "") + ' onchange="aaPickSet(\'onlyNew\', this.checked)"> 只在「刚够线」那天推' +
+    '<span class="aatip">勾掉＝每天提醒（靠 30 分钟去重兜底）</span></label>' +
+    '<div class="aafoot"><span class="aastat">' + stat + "</span></div>";
+}
+
+function renderAAlertModal() {
+  const box = document.getElementById("aaBody");
+  if (!box) return;
+  const chk = (k, label, tip) => `<label class="aarow"><input type="checkbox" ${aaCfg[k] ? "checked" : ""} onchange="setAACfg('${k}', this.checked)"> ${label}<span class="aatip">${tip}</span></label>`;
+  const num = (k, label, step, unit) => `<label class="aarow"><span class="aalab">${label}</span><input type="number" step="${step}" value="${aaCfg[k]}" onchange="setAACfg('${k}', this.value)"><span class="aunit">${unit}</span></label>`;
+  box.innerHTML =
+    `<label class="aarow"><input type="checkbox" ${aaCfg.on ? "checked" : ""} onchange="setAACfg('on', this.checked)"> <b>启用 A股预警</b></label>` +
+    `<label class="aarow"><span class="aalab">扫描范围</span>
+       <select onchange="setAACfg('scope', this.value)">
+         <option value="watch"${aaCfg.scope === "watch" ? " selected" : ""}>当前产业链自选</option>
+         <option value="pos"${aaCfg.scope === "pos" ? " selected" : ""}>仅持仓</option>
+         <option value="all"${aaCfg.scope === "all" ? " selected" : ""}>全库 792 只（条数多）</option>
+       </select></label>` +
+    `<div class="aasec">价格与资金</div>` +
+    num("chgUp", "涨幅 ≥", 0.5, "%") + num("chgDown", "跌幅 ≥", 0.5, "%") +
+    num("vol", "放量 ≥", 0.5, "倍均量") + num("flow", "主力净流入/流出 ≥", 0.5, "亿") +
+    `<div class="aasec">技术形态</div>` + chk("ma20", "MA20 突破 / 跌破", "用本地日线缓存的 20 日均线判定") +
+    chk("surge", "涨跌停异动", "当日涨跌幅绝对值 ≥ 9.5%") +
+    `<div class="aasec">持仓风控（需先录入持仓）</div>` + num("cost", "盈亏 ≥ ±", 1, "%") + chk("stop", "跌破止损位", "现价 ≤ 持仓里设置的止损价") +
+    `<div class="aasec">通知</div>` +
+    `<label class="aarow"><input type="checkbox" ${aaCfg.notify ? "checked" : ""} onchange="setAACfg('notify', this.checked)"> 浏览器通知<span class="aatip">同一标的同一规则 30 分钟内只提醒一次</span></label>` +
+    `<div class="aafoot"><button onclick="askNotify()">申请通知权限</button><button onclick="resetAACfg()">恢复默认</button>
+       <span class="aastat" id="aaStat"></span></div>` +
+    aaFutSectionHtml() +
+    aaPickSectionHtml();
+  const st = document.getElementById("aaStat");
+  if (st) {
+    const _l = evalAAlerts();
+    const _g = (typeof AAlerts !== "undefined" && AAlerts.group) ? AAlerts.group(_l) : _l;
+    const n = _g.length;
+    st.textContent = "当前触发 " + n + " 只标的（" + _l.length + " 条信号）" + (typeof Notification !== "undefined" ? "｜通知权限：" + Notification.permission : "｜浏览器不支持通知");
+  }
+}
+
+
+function renderAAlerts() {
+  const box = document.getElementById("aAlert");
+  if (!box) return;
+  const list = evalAAlerts();
+  /* 按股票聚合：同一只票只占一个位置，多条信号合并显示（避免"涨停 + 涨10%"这类重复观感） */
+  const groups = (typeof AAlerts !== "undefined" && AAlerts.group)
+    ? AAlerts.group(list)
+    : list.map(x => ({ code: x.code, name: x.name, level: x.level, items: [{ rule: x.rule, msg: x.msg, level: x.level }] }));
+  const btn = document.getElementById("aAlertBtn");
+  if (btn) btn.innerHTML = "🔔 预警" + (groups.length ? " <b>" + groups.length + "</b>" : "");
+  if (!groups.length) { box.style.display = "none"; box.innerHTML = ""; return; }
+  const scopeTxt = aaCfg.scope === "all" ? "全库" : (aaCfg.scope === "pos" ? "持仓" : "当前自选");
+  /* 同类限流：单一规则最多占 6 个位置，保证不同规则都能露头（全库扫描时"跌破MA20"可能几十只） */
+  const perRule = {}, picked = [];
+  const CAP = 6;
+  groups.forEach(g => {
+    const top = g.items[0].rule;
+    if ((perRule[top] || 0) >= CAP) return;
+    perRule[top] = (perRule[top] || 0) + 1;
+    if (picked.length < 14) picked.push(g);
+  });
+  const items = picked.map(g => {
+    const msgs = g.items.map(i => i.msg);
+    const shown = msgs.slice(0, 3).join(" · ") + (msgs.length > 3 ? " +" + (msgs.length - 3) : "");
+    const tip = g.name + "：" + g.items.map(i => (AAlerts.LABEL[i.rule] || i.rule) + " " + i.msg).join("；") + "（点击查看图表）";
+    return `<span class="aitem ${g.level}" onclick="openChart('${g.code}')" title="${esc(tip)}">${esc(g.name)} <b>${esc(shown)}</b></span>`;
+  }).join("");
+  /* 规则分布概览（提示还有哪些类型、各多少只） */
+  const ruleCnt = {};
+  groups.forEach(g => g.items.forEach(i => { ruleCnt[i.rule] = (ruleCnt[i.rule] || 0) + 1; }));
+  const distTxt = Object.keys(ruleCnt).sort((a, b) => ruleCnt[b] - ruleCnt[a])
+    .map(r => (AAlerts.LABEL[r] || r) + " " + ruleCnt[r]).join(" · ");
+  box.style.display = "";
+  box.innerHTML = `<button class="aaClose" onclick="document.getElementById('aAlert').style.display='none'" title="收起（下次刷新重新评估）">✕</button>` +
+    `🔔 <b>${groups.length} 只标的预警</b><span class="aascope">（${scopeTxt}，共 ${list.length} 条信号）</span>` + items +
+    (groups.length > picked.length ? `<span class="aitem more" title="${esc(distTxt)}">…另 ${groups.length - picked.length} 只（同类限流，悬停看分布）</span>` : "") +
+    `<button class="aaCfg" onclick="openModal('aAlertMask');renderAAlertModal()">⚙ 预警设置</button>`;
+  aaMaybeNotify(list);
+}
+
+/* 整表重建（首次渲染 / 结构变化 / 差量兜底都走这里）。
+ * 同时把结构签名与每行 HTML 记进 rowSig，供后续差量比对使用。 */
+function renderTableFull(tb, rows, vcols, span) {
+  let html = "", lastSeg = null;
+  const sigs = [];
+  rows.forEach(r => {
+    if (r.st.seg !== lastSeg) {
+      const inner = segInnerFor(r.st.seg, span);
+      html += `<tr class="seg">${inner}</tr>`;
+      sigs.push(inner);
+      lastSeg = r.st.seg;
+    }
+    const cells = vcols.map(c => cellHtml(r, c.k)).join("") + (state.showFin ? finCells(r) : "");
+    html += `<tr class="stock" onclick="openChart('${r.st.code}')" title="点击查看分时资金流曲线">${cells}</tr>`;
+    sigs.push(cells);
+  });
+  if (!rows.length) html = `<tr class="stock"><td colspan="${span}" style="text-align:center;color:var(--sub);padding:24px;">无匹配标的（可在“✎ 自选编辑”中添加）</td></tr>`;
+  tb.innerHTML = html;
+  rowSig.struct = rows.map(r => r.st.seg + "|" + r.st.code).join(",") + "#" + span + "#" + (state.showFin ? 1 : 0);
+  rowSig.map = sigs;
+  rowSig.lastSeg = lastSeg;
+}
+/* 分组行内容：与 render 内的 segInner 同义，但可在 render 之外调用（避免闭包耦合） */
+function segInnerFor(seg, span) {
+  const agg = segAgg(seg);
+  return `<td colspan="${span}">${esc(seg)}　·　平均涨幅 <b class="${cls(agg.avgChg)}">${fmt(agg.avgChg)}%</b>` +
+    (state.source === "eastmoney" ? `　·　主力净流入合计 <b class="${cls(agg.flow)}">${fmt(agg.flow)}亿</b>` : "") +
+    `　·　涨 ${agg.upN} / 跌 ${agg.dnN}</td>`;
+}
+
+function render() {
+  const live = state.lastOk > 0 && Date.now() - state.lastOk < 90000;
+  const dot = document.getElementById("liveDot");
+  dot.className = "dot" + (live ? " live" : "");
+  document.getElementById("liveTxt").textContent = state.source ? (live ? "实时" : "数据较旧") : "加载中…";
+  const src = document.getElementById("srcBadge");
+  /* ★ 四种状态都要有分支。此前只写了 eastmoney / tencent 两支，而**快照**混合源是
+   *   "eastmoney+tencent" → 两支都不命中，徽章会保持上一次的文字（显示过期文案）。
+   *   ⚠ 区分两种"腾讯"：
+   *     · state.source === "tencent" 只来自 loadTencent() 的 **JSONP 路径** ⇒ 真的没有任何资金流；
+   *     · /api/ulist 的腾讯降级是在 loadEastmoney() **内部**发生的 ⇒ 外层仍是 "eastmoney"，
+   *       但它补的资金流来自**新浪**（行上带 flowSrc="sina"）⇒ 由 fm.n 那一支负责说明。
+   *   把这两件事混成一句话就会写错（"资金流不可用"对 JSONP 成立、对 ulist 降级不成立，反之亦然）。 */
+  const fm = flowMixNote();
+  if (state.source === "eastmoney" && !fm.n) { src.textContent = "数据源：东方财富（行情+资金流）"; src.className = "badge ok"; }
+  else if (state.source === "eastmoney") { src.textContent = "数据源：东方财富 + 降级（" + fm.n + " 只资金流为新浪口径）"; src.className = "badge warn"; }
+  else if (state.source === "eastmoney+tencent") { src.textContent = "数据源：东财为主 + 腾讯降级 " + (state.fallbackCount || 0) + " 只（资金流口径混合）"; src.className = "badge warn"; }
+  else if (state.source === "tencent") { src.textContent = "数据源：腾讯行情（无资金流数据）"; src.className = "badge warn"; }
+  if (state.lastOk) document.getElementById("lastUpdate").textContent = new Date(state.lastOk).toLocaleTimeString("zh-CN", {hour12:false});
+  // 大盘状态灯 + 数据新鲜度
+  const mk = mktStatus();
+  const md = document.getElementById("mktDot");
+  if (md) md.className = "dot " + mk.cls;
+  const mt = document.getElementById("mktTxt");
+  if (mt) mt.textContent = "A股 " + mk.txt;
+  const fl = document.getElementById("freshLine");
+  if (fl) fl.innerHTML = freshLineHtml();
+  document.getElementById("stockCount").textContent = visibleStocks().length;
+  const pn = document.getElementById("presetName");
+  if (pn) pn.textContent = curPreset().label;
+  document.getElementById("tbl").classList.toggle("hidefin", !state.showFin);
+  applyDensity();
+  applyFont();       // 字号缩放（同步 A−/A+ 标签，保证 UI 与实际一致）
+  renderChips();
+  renderAAlerts();   // A股预警条（涨跌幅/放量/资金异动/MA20/持仓止损）
+  renderPosChip();   // 持仓盈亏按钮角标
+  renderSigBar();    // 今日信号（全库）：按钮计数 + 信号筛选项
+
+  const rows = buildRows();
+  const tb = document.getElementById("tbody");
+  const vcols = visibleCols();
+  const span = vcols.length + (state.showFin ? 10 : 0);
+  // 表格最小宽度按可见列数自适应（桌面保持 1420 下限，移动端精简列时收窄减少横向滚动）
+  try { document.getElementById("tbl").style.minWidth = Math.max(Math.min(span * 92, 3600), 600) + "px"; } catch(e){}
+
+  /* ---------- 差量渲染：只写内容变了的行 ----------
+   * 背景：原先每次 refresh（默认 15s）都 tb.innerHTML = 整表，实测（真实数据）
+   *   storage 预设 36 行/93KB → 中位 6.7ms；ai 预设 81 行+71 分组/211KB → 中位 15.2ms。
+   *   代价不只是毫秒：整表重建会丢掉滚动位置、文本选中与悬停状态，刷新瞬间有跳变。
+   * 收益（同一页面实测 DOM 写入）：10% 行变化时 10.7ms → 0.9ms（−92%）；
+   *   全部行都变时反而略慢（−8%），所以必须带"变化过多就回退全量"的兜底。
+   *
+   * 结构签名的作用：列集合/行顺序（筛选、排序、搜索、预设）一变，
+   * 逐行比对就失去意义（行会错位），必须整体重建。 */
+  const sig = rows.map(r => r.st.seg + "|" + r.st.code).join(",") + "#" + span + "#" + (state.showFin ? 1 : 0);
+  const sameStructure = sig === rowSig.struct && tb.children.length > 0 &&
+    tb.querySelectorAll("tr.stock").length === rows.length;
+
+  if (sameStructure) {
+    /* 逐行比对签名；只有变化的行才写 DOM */
+    const els = tb.children;
+    let changed = 0, i = 0;
+    const sigs = [];
+    for (const r of rows) {
+      if (r.st.seg !== rowSig.lastSeg) {              /* 分组行：聚合值随行情变，也要比对 */
+        const h = segInnerFor(r.st.seg, span);
+        sigs.push(h);                                  /* 分组行以"td 内容"作签名（短，够用） */
+        if (els[i] && rowSig.map[i] !== h) { els[i].innerHTML = h; changed++; }
+        i++;
+        rowSig.lastSeg = r.st.seg;
+      }
+      const cells = vcols.map(c => cellHtml(r, c.k)).join("") + (state.showFin ? finCells(r) : "");
+      sigs.push(cells);
+      if (els[i] && rowSig.map[i] !== cells) { els[i].innerHTML = cells; changed++; }
+      i++;
+    }
+    rowSig.map = sigs;
+    /* 兜底：变化行占比过高时，逐行写比整表重建还慢（实测最坏 −8%），改走全量 */
+    if (changed > rows.length * 0.5) {
+      rowSig.struct = "";                              /* 让下一次也走全量，避免抖动 */
+      renderTableFull(tb, rows, vcols, span);
+    }
+  } else {
+    renderTableFull(tb, rows, vcols, span);
+  }
+
+  // 排序高亮：当前排序列加底色 + 箭头
+  document.querySelectorAll("thead th").forEach(th => th.classList.remove("sorted", "asc", "desc"));
+  if (state.sort && state.sort !== "seg") {
+    const key = {chgD:"chg", chgA:"chg", chg5D:"chg5", chg5A:"chg5", chg20D:"chg20", chg20A:"chg20", chg60D:"chg60", chg60A:"chg60", rsiD:"rsi", rsiA:"rsi",
+                 amtD:"amount", amtA:"amount", flowD:"mainFlow", flowA:"mainFlow",
+                 ytdD:"ytd", ytdA:"ytd", peA:"pe", peD:"pe",
+                 charD:"character", charA:"character",
+                 trendD:"trend", trendA:"trend",
+                 cyqD:"cyq", cyqA:"cyq", cyqkA:"cyq", cyqkD:"cyq", cyqtw5D:"cyq",
+                 priceD:"price", priceA:"price", chgAmtD:"chgAmt", chgAmtA:"chgAmt", openD:"open", openA:"open", highD:"high", highA:"high", lowD:"low", lowA:"low",
+                 turnoverD:"turnover", turnoverA:"turnover", mainPctD:"mainPct", mainPctA:"mainPct", sparkD:"spark", sparkA:"spark", mcapD:"mcap", mcapA:"mcap",
+                 r25D:"r25", r25A:"r25", n25D:"n25", n25A:"n25", nq1D:"nq1", nq1A:"nq1", yq1D:"yq1", yq1A:"yq1", h1D:"h1", h1A:"h1", h1yoyD:"h1yoy", h1yoyA:"h1yoy",
+                 q2D:"q2", q2A:"q2", gmD:"gm", gmA:"gm", roeD:"roe", roeA:"roe", qualityD:"quality", qualityA:"quality"}[state.sort];
+    const th = document.querySelector('thead th[data-k="' + key + '"]');
+    if (th) { th.classList.add("sorted"); th.classList.add(state.sort.endsWith("A") ? "asc" : "desc"); }
+  }
+}
+
+/* ========== 资金流口径提示 ==========
+ * 为什么需要：主力净流入这一列在**降级路径**下会混入新浪口径（尺度约为东财的 1.6 倍），
+ * 同一列不可跨股票比较。以前页面完全不区分，只有抽样对照才能发现
+ * （实测踩过，见 资金流口径核查.md §二）。
+ * n 优先数**当前这一份 map**（实盘真相），其次用快照元数据 state.flowSources。 */
+function flowMixNote() {
+  let n = 0;
+  try {
+    const m = state.map || {};
+    Object.keys(m).forEach(k => { if (m[k] && m[k].flowSrc === "sina") n++; });
+  } catch (e) { n = 0; }
+  if (!n && state.flowSources && state.flowSources.sina) n = state.flowSources.sina;
+  return { n: n, note: n
+    ? "（其中 " + n + " 只为**新浪**口径，与东财不可比：|主力占比| 中位 8.34% vs 5.23%）" : "" };
+}
+
+function renderChips() {
+  const segs = ["全部"].concat(curPreset().segOrder.filter(s => visibleStocks().some(x => x.seg === s)));
+  /* 口径提示只挂一次（挂"全部"那张），避免每个产业链卡片都重复一遍 */
+  const fmc = flowMixNote();
+  let html = "";
+  segs.forEach(seg => {
+    const agg = seg === "全部" ? allAgg() : segAgg(seg);
+    const act = state.filter === seg ? "active" : "";
+    const mix = (seg === "全部" && fmc.n) ? '<div class="cnt" title="资金流口径混合：降级路径的 mainFlow 来自新浪，与东财不可比">⚠ ' + fmc.n + ' 只资金流为新浪口径</div>' : "";
+    html += `<div class="chip ${act}" onclick="setFilter('${seg}')">
+      <div class="t">${esc(seg)}</div>
+      <div class="v ${cls(agg.avgChg)}">${fmt(agg.avgChg)}%<small>　主力 <b>${state.source === "eastmoney" ? fmt(agg.flow) + "亿" + fmc.note : "—"}</b></small></div>
+      <div class="cnt">涨 ${agg.upN} / 跌 ${agg.dnN}</div>
+      ${mix}
+    </div>`;
+  });
+  document.getElementById("chips").innerHTML = html;
+}
+
+/* ========== 自选编辑 ========== */
+function renderWatchModal() {
+  const cur = visibleStocks();
+  document.getElementById("wcnt").textContent = cur.length;
+  const rb = document.getElementById("resetWatchBtn");
+  if (rb) rb.textContent = "恢复默认 " + curPreset().stocks.filter(s => s.def).length + " 只";
+  let h = "";
+  cur.forEach(s => {
+    h += `<div class="witem"><span class="wname">${esc(s.name)}</span><span class="wcode">${s.code}</span><span class="wseg">${esc(s.seg)}</span><button class="wdel" onclick="event.stopPropagation();toggleWatch('${s.code}')">移除</button></div>`;
+  });
+  document.getElementById("wlist").innerHTML = h || '<div class="wempty">暂无自选，从右侧添加</div>';
+  const q = document.getElementById("wsearch").value.trim().toLowerCase();
+  let p = "";
+  curPreset().stocks.forEach(s => {
+    if (watch.includes(s.code)) return;
+    if (q && !(s.name.toLowerCase().includes(q) || s.code.includes(q))) return;
+    p += `<div class="witem add" onclick="toggleWatch('${s.code}')"><span class="wname">${esc(s.name)}</span><span class="wcode">${s.code}</span><span class="wseg">${esc(s.seg)}</span><span class="wadd">＋ 添加</span></div>`;
+  });
+  document.getElementById("wpool").innerHTML = p || '<div class="wempty">无匹配标的</div>';
+}
+function toggleWatch(code) {
+  const i = watch.indexOf(code);
+  if (i >= 0) watch.splice(i, 1); else watch.push(code);
+  saveWatch(); renderWatchModal(); render(); loadSparks();
+}
+function resetWatch() {
+  watch = curPreset().stocks.filter(s => s.def).map(s => s.code);
+  saveWatch(); renderWatchModal(); render(); loadSparks();
+}
+
+/* ========== 导出当前表格为 CSV ========== */
+function exportCSV() {
+  const rows = buildRows();
+  if (!rows.length) return;
+  const csvv = (v, d) => (v === null || v === undefined || isNaN(v)) ? "" : Number(v).toFixed(d);
+  const esc = v => { const s = String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const headers = ["板块", "名称", "代码", "现价", "涨跌幅%", "涨跌额", "5日%", "20日%", "RSI", "今开", "最高", "最低", "成交额亿", "换手率%", "PE", "主力净流入亿", "主力占比%", "YTD%", "30日%", "总市值亿"];
+  if (state.showFin) headers.push("2025营收亿", "2025净利亿", "26Q1净利亿", "26Q1同比%", "26Q2净利亿", "质量");
+  const lines = [headers.join(",")];
+  rows.forEach(r => {
+    const sp = state.spark[r.st.code];
+    const chg30 = (sp && sp.closes && sp.closes.length > 1) ? (sp.closes[sp.closes.length - 1] / sp.closes[0] - 1) * 100 : null;
+    const row = [r.st.seg, r.st.name, r.st.code, csvv(r.price, 2), csvv(r.chg, 2), csvv(r.chgAmt, 2),
+      csvv(r.chg5, 1), csvv(r.chg20, 1), csvv(r.rsi, 0), csvv(r.open, 2), csvv(r.high, 2), csvv(r.low, 2),
+      csvv(r.amount, 2), csvv(r.turnover, 2), csvv(r.pe, 1), csvv(r.mainFlow, 2), csvv(r.mainPct, 1),
+      csvv(r.ytd, 1), csvv(chg30, 1), csvv(r.mcap, 0)];
+    if (state.showFin) {
+      const f = FIN[r.st.code];
+      const q2 = (f && f.h1 != null && f.nq1 != null) ? (f.h1 - f.nq1) : null;
+      row.push(f ? csvv(f.r25, 1) : "", f ? csvv(f.n25, 2) : "", f ? csvv(f.nq1, 2) : "", f ? csvv(f.yq1, 1) : "", q2 != null ? csvv(q2, 2) : "", riskGrade(r.st.code));
+    }
+    lines.push(row.map(esc).join(","));
+  });
+  const blob = new Blob(["\ufeff" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  const date = new Date().toISOString().slice(0, 10);
+  a.download = "看板_" + curPreset().label.replace(/[^\u4e00-\u9fa5A-Za-z0-9]/g, "") + "_" + date + ".csv";
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+/* ========== 排序/搜索/筛选 按预设记忆 ========== */
+function saveUI() {
+  try { LS.setItem("dsh_ui_" + state.preset, JSON.stringify({ sort: state.sort, search: state.search, filter: state.filter })); } catch(e){}
+  syncPush("ui");
+}
+function applyUI() {
+  try {
+    const v = JSON.parse(LS.getItem("dsh_ui_" + state.preset) || "null");
+    if (v) {
+      state.sort = v.sort || "seg";
+      state.search = v.search || "";
+      state.filter = v.filter || "全部";
+      const si = document.getElementById("search");
+      if (si) si.value = state.search;
+      const ss = document.getElementById("sortSel");
+      if (ss) ss.value = state.sort;
+    }
+  } catch(e){}
+}
+
+/* ========== 控件 ========== */
+function setPreset(p) {
+  if (p === state.preset) return;
+  state.preset = p;
+  try { LS.setItem("dsh_preset", p); } catch(e){}
+  watch = loadWatch();
+  applyUI();
+  render(); loadSparks(); refresh(); loadPositions();
+}
+function setFilter(f) { state.filter = f; saveUI(); render(); }
+function setFreq(f) {
+  freq = parseInt(f, 10);
+  clearInterval(timer); timer = null;
+  if (freq > 0) timer = setInterval(refresh, freq * 1000);
+  tick();
+}
+/* 页面隐藏时暂停自动刷新（省资源、降低被数据源限流概率），回到页面自动恢复 */
+let hiddenPaused = false;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    if (timer) { clearInterval(timer); timer = null; hiddenPaused = true; }
+  } else if (hiddenPaused) {
+    hiddenPaused = false;
+    if (freq > 0) timer = setInterval(refresh, freq * 1000);
+  }
+});
+function tick() {
+  const el = document.getElementById("countdown");
+  clearInterval(window.__cd);
+  if (!freq) { el.textContent = "已暂停"; return; }
+  el.textContent = freq;
+  let remain = freq;
+  window.__cd = setInterval(() => {
+    remain--;
+    if (remain < 0) remain = freq;
+    el.textContent = remain;
+  }, 1000);
+}
+
