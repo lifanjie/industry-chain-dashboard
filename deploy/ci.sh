@@ -69,6 +69,7 @@ if [ "$FAST" = "0" ]; then
   run "环路实跑回归"    node test/test_loop_regressions.js
   run "环路读数诚实性"  node test/test_loop_report.js
 run "环路 CLI 契约"   node test/test_loop_cli.js
+run "环路文档契约"    node test/test_loop_docs.js
   run "鉴权套件"        node test/test_auth.js
   run "事件委托套件"    node test/test_delegation.js
   run "筹码套件"        node test/test_cyq.js

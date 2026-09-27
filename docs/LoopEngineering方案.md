@@ -69,7 +69,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | R10 | **失败必须是失败**：`phase` 一律从 `executed` + **阶梯分档**派生，从不默认成功；清单共 8 个：`failed`/`blocked`/`deferred`/`nochange`/`unsafe`/`noop`/`verified`/`committed` | `loop_core` 的 phase 派生 | 「全部动作失败 ⇒ phase=failed 且 stop=true」+「phase 的初值不是 `"ok"`」+「`unsafe` 轮不提交」 |
 | R10b | **硬判据失败单独进退出码**：缺口未下降 / 存档可读天数减少 / 冒出新的 blocker ⇒ 退出码非 0，**即使代码侧过了全门并已提交** | `loop_verify` 的 `hard:true` 三条 + `ladder().dataHardOk` + CLI 的 `hardData` | 「硬判据失败 ⇒ dataHardOk=false」「软失败（某条 issue 没消失）⇒ ok=false 但 dataHardOk=true」+「退出码契约 1 / 4」 |
 | R11 | **"我修不了"不许说成"没事可做"** ——**两种形态都要挡住**：① 计划为空但有 blocker；② 计划非空但动作全被闸门挡下且仍有 blocker | `converged = plan 为空 && 无 blocker`；两种形态都记 `blocked`、退出码 **4** | 「计划为空 + blocker ⇒ blocked、converged=false」「动作全被挡下 + blocker ⇒ blocked（**不是 deferred**）」+「无 blocker 且只 pending 才是 deferred」 |
-| R12 | **参数取值不许静默回落默认值**：数值参数非数字/为空 ⇒ 退出码 **2**（旧实现 `NUM()` 回落默认值 —— `--budget=4O` 等于**关掉无人值守的时间闸门**、`--every=abc` 会立刻真跑一轮）。⚠ **N55 把这一条扩到"无意义取值"**：`0`/负数**是合法数字** ⇒ `--days=0`/`--recent-days=0` 被 `o.days || DEFAULT` 静默换回 30/7、`--budget=0` 让 `if (o.budget)` 为假 **照样关闸门**、`--rounds=0` 被 `Math.max(1, …)` 吃掉 ⇒ 现在按**每参数的合法下界**（`NUM_MIN`）一律 exit 2 | `scripts/loop.js` 的 `badNumbers()`（`validateValues()` 的第一道，早于任何执行/取健康面） | 「数值参数非数字 ⇒ 退出码 2」+「**一轮都没跑**（台账没被写出来、没打印轮次横幅）」+「合法数值照旧放行」（`test/test_loop_regressions.js`）+「`0`/负数 ⇒ 退出码 2 并说明下界，`--every=0` 仍合法」（`test/test_loop_report.js` §N55） |
+| R12 | **参数取值不许静默回落默认值**：数值参数非数字/为空 ⇒ 退出码 **2**（旧实现 `NUM()` 回落默认值 —— `--budget=4O` 等于**关掉无人值守的时间闸门**、`--every=abc` 会立刻真跑一轮）。⚠ **N55 把这一条扩到"无意义取值"**：`0`/负数**是合法数字** ⇒ `--days=0`/`--recent-days=0` 被 `o.days \|\| DEFAULT` 静默换回 30/7、`--budget=0` 让 `if (o.budget)` 为假 **照样关闸门**、`--rounds=0` 被 `Math.max(1, …)` 吃掉 ⇒ 现在按**每参数的合法下界**（`NUM_MIN`）一律 exit 2 | `scripts/loop.js` 的 `badNumbers()`（`validateValues()` 的第一道，早于任何执行/取健康面） | 「数值参数非数字 ⇒ 退出码 2」+「**一轮都没跑**（台账没被写出来、没打印轮次横幅）」+「合法数值照旧放行」（`test/test_loop_regressions.js`）+「`0`/负数 ⇒ 退出码 2 并说明下界，`--every=0` 仍合法」（`test/test_loop_report.js` §N55） |
 
 ## 三、观测面（OBSERVE）—— **不重复实现任何已有判定**
 
@@ -293,14 +293,16 @@ node scripts/loop.js --list-actions
 
 ## 九、测试与门禁（本方案自己不例外）
 
-- 守卫在**五套**里（共用 `test/_loop_fixtures.js` 的夹具与脚手架，**不各抄一份**；
+- 守卫在**六套**里（共用 `test/_loop_fixtures.js` 的夹具与脚手架，**不各抄一份**；
   ⚠ **项数不写死** —— 本仓纪律是"项数由套件自己打印"（它在这一节里漂过两次：103 → 111 → 128），
-  离线注入、不跑真 git / 真 npm / 真网络、< 1s；**只有最后一套真 spawn CLI**）：
+  离线注入、不跑真 git / 真 npm / 真网络、< 1s；**只有最后两套真 spawn CLI / 真读文档**）：
   `test/test_loop.js` 管四层单元，`test/test_loop_safety.js` 管跨层安全不变量，
   `test/test_loop_regressions.js` 管**只在实跑里现过形/此前零覆盖**的那几条（见下 N6–N15），
   `test/test_loop_report.js` 管**读数诚实性**（N24 起的一长串），
   `test/test_loop_cli.js` 管**CLI 对外契约**（退化输入 / JSON 面 / 退出码 / `--quiet`；见 §九 N61
-  —— 它是 2026-09-27 新开的**新文件**，原因写在那一节：report 那套已被两条棘轮夹死）。
+  —— 它是 2026-09-27 新开的**新文件**，原因写在那一节：report 那套已被两条棘轮夹死），
+  `test/test_loop_docs.js` 管**本文档自己的可核主张**（§二 红线表点名的守卫编号与实现符号必须真的存在，
+  见 §九 N68 —— 那张表的抬头写着"表里的符号都是真的"，此前**没有任何机器门**在核这句话）。
   （⚠ **项数不由本文复述** —— 权威是套件自己打印的那行与 `scripts/assert_counts.json` 的基线：
   这一节历史上写死过 103 / 111 / 128，还把 `test_loop_safety` 写成 **71** 而实际是 **73**，
   两次都是"加了断言没人回来改"；`AGENTS.md` §0c 也因此**不写**项数。）
@@ -892,6 +894,27 @@ node scripts/loop.js --list-actions
      这两块也交给 `say()`（`--quiet`/`--json` 下一条都不印；**报错照印** —— 参数错/内部错必须说清为什么退出非 0）。
   判据：`node test/test_loop_cli.js` ⇒ **11 项全通过**（真 spawn）；`npm run check` ⇒ **exit 0**（21 条命令、
   16 个套件、CI 一致性 ✓）。
+- **N68（§二 红线表写着"表里的符号都是真的"，而这句话**没有任何机器门在核**；2026-09-27）**：
+  §二 那张表是"改环路代码前必读"的一页，它的抬头自己写着"现在表里的符号都是真的，且每条都点名守它的那条断言"，
+  并交代**上一版有三个不存在的标识符**（`gitDirty` / `loop_core.revertRound` / `loop_core.commitRound`）：
+  "一张用来追责的红线表却指不到代码"。可这句话**只靠人维护** —— 改名 / 删断言之后，表会继续指着一个
+  不复存在的东西，而读它的人会照着它做判断（本仓同类主张都有机器守：`deploy.md` 的部署清单每行必须解析到真文件、
+  `AGENTS.md` 的数字必须等于实测）。
+  实测（探针）：45 个守卫编号（`§N…`/`§A…`）**当前全部能解析**、9 个实现符号**当前全部在** ⇒ 今天没有缺陷，
+  但**没有门**这件事本身就是缺口（"红线的守卫被删掉"正是最该报警的一类改动）。
+  新开 `test/test_loop_docs.js`（**新文件**，上限 800、零站点基线 —— 理由同 §N61：safety 581/582、
+  constraints 582/582 都贴死行数棘轮，塞不进去），四条判据：
+  ① 红线表 **≥18 行**、每行四格、「判据」列不许空（**删一条红线 = 悄悄放宽约束** ⇒ 棘轮式下限）；
+  ② 表里点名的**每一个守卫编号**都能在六套里找到（≥3 个的规模下限，防守卫空转）；
+  ③ 「实现处（真符号）」列的每个 `模块.符号` 都能解析（文件在 + 符号真在源码里），≥8 个的下限；
+  ④ **检查器自测**：喂一条含 `§N999` 与 `loop_git.noSuchFn` 的合成表必须**两个都被抓**，而只含真引用/真符号的
+  合成表必须干净（纯函数 + 注入读盘 ⇒ 负向用例不必改真文档）。
+  登记面四处：`package.json`（`check` / `test:all` / `test:loop`）、`deploy/ci.sh`（CI 一致性由约束门 ⑥ⓓ 自动核）。
+  ⚠ **它上线当轮就抓到一处真缺陷**：R12 那行的 `o.days || DEFAULT` 里是**裸竖线**（R2 那行写的是转义的 `\|\|`）⇒
+  **GFM 会把那一格切开**、表格列错位（我的解析器也是先数出"6 格"才发现的）⇒ 已改成 `\|\|`。
+  ⚠ 顺带记一条**解析纪律**：表格按 `|` 切列必须只认**未转义**的竖线（`split(/(?<!\\)\|/)`），
+  裸 `split("|")` 会把 `\|\|` 当分隔符。
+  判据：`node test/test_loop_docs.js` ⇒ **4 项全通过**；`npm run check` ⇒ exit 0（**17 个套件**、CI 覆盖 17 个）。
 - **N67（聚合那句"回滚前留了证"替不存在的副本背书：3 轮里 2 轮是假的；2026-09-27）**：
   §N47 把 `--status` 的**明细**做诚实了（逐条真看磁盘：文件还在 / 已不在 / 留证失败），
   §N63 又把这三类事实搬进了机器面 —— 唯独**聚合那一句**一直按台账字段猜：
