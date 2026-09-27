@@ -294,7 +294,7 @@
 
 `node scripts/loop.js` 是**唯一的自主入口**，一轮 = 观测 → 诊断 → 行动 → 验证 → 记账。
 方案与"不建议做"清单在 `docs/LoopEngineering方案.md`；守卫在 `test/test_loop.js`
-（**103 项，已在 `npm run check` 与 `deploy/ci.sh` 里**）。核心纪律五条：
+（**111 项，已在 `npm run check` 与 `deploy/ci.sh` 里**）。核心纪律五条：
 
 - **观测面不重复实现任何已有判定**：数据健康走 `GET /api/health`（唯一实现仍是 `snapshot_health.js`），
   链产物清单走 `close_chain.js` 的 `STEPS` 表。只有「历史存档 `mainFlow` 为空 / 搬移口径」是循环自己算的
@@ -310,9 +310,13 @@
 - **红线**（`test/test_loop.js` 逐条断言）：绝不 `push`/`--force`/`reset --hard`；起点不干净**或
   `git status` 读不到**都禁用代码动作；`git status --porcelain` 的**八进制转义必须还原**（本仓文档全是中文路径，
   不还原则提交必然 `fatal: Invalid path`）；清理未跟踪文件**绝不用 `-x`**；每轮一个提交、可逐个 `git revert`。
-- **失败必须是失败**：`phase` 一律从 `executed` 派生（`failed`/`blocked`/`deferred`/`nochange`/`noop`），
-  **退出码 4 = `blocked`**（有 blocker 但没有可用动作 —— 那是"我修不了"，**不是收敛**）。
+- **失败必须是失败**：`phase` 一律从 `executed` + 阶梯的**分档**结论派生
+  （`failed`/`blocked`/`deferred`/`nochange`/`unsafe`/`noop`），**退出码 4 = `blocked`**
+  （有 blocker 但没有可用动作 —— 那是"我修不了"，**不是收敛**）；`unsafe` = git 中途读不到、
+  改了什么无法确认（不提交、不回滚，要人看）。
   `converged = 计划为空 && 无 blocker`；`stop` 是独立判据（否则 `--rounds=5` 会把上游很重的动作重打 5 遍）。
+  ⚠ **阶梯分 `codeOk`/`dataOk`**：决定回不回滚只看 `codeOk` —— 数据侧没复核成功
+  **绝不该**回滚已过 `npm run check` 的代码（这是审计 A3 的残留形态）。
 
 台账 `data/loop_log.json` + 证据包 `data/loop_briefs/round-N.md`（都在数据根、不入版本，与 `picks_log.json` 同一处置）。
 台账在**提交之后**写（记账不该被提交失败连累），所以别把它挪到提交之前去追"提交后工作区全干净"。

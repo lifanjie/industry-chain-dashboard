@@ -188,7 +188,7 @@ async function runRound(opts) {
     unknownActions: unknowns, gitUsable: gitUsable, healthRefreshed: false,
     executed: [], verify: null, ledger: null,
     git: { head: git.head, branch: git.branch, dirty: git.dirty, ok: git.ok, committed: false, sha: null, reverted: false },
-    brief: briefPath, converged: false, stop: false,
+    brief: briefPath, converged: false, stop: false, needsHuman: false, dataUnverified: false,
     unactionableBlockers: diag.counts.blocker, ms: 0
   };
 
@@ -237,9 +237,17 @@ async function runRound(opts) {
 
   /* ---- 改动面：从 git status 反推（agent 改了哪些文件由这里得到，不猜） ---- */
   const changed = gitUsable ? gitMod.changedSince(root, run) : { ok: false, files: [], dirty: null };
+  /* ★ A2 残留：git **轮首正常、动作后读不到**时，旧逻辑把 `changed.ok=false` 当成"空改动集"
+   *   ⇒ `codeTouched=false` ⇒ 整轮不跑门、也不提交，改动**静默**留在工作区（而台账说这轮干净）。
+   *   现在记成"状态未知"：保守按"可能有代码改动"跑全门，但**绝不提交、绝不自动回滚**
+   *   （回滚同样依赖 git，此刻它已经不可靠），并把本轮记成 `unsafe` 请人看一眼。 */
+  const gitLostMidRound = gitUsable && !changed.ok;
+  if (gitLostMidRound) {
+    log("  ✗ git 状态**中途读不到** ⇒ 本轮按「状态未知」处理：跑全门但不提交、不自动回滚（回滚同样依赖 git）");
+  }
   const touched = changed.ok ? changed.files : Object.keys(touchedSet);
   const codeTouched = !!(changed.ok && changed.dirty) || Object.keys(touchedSet).length > 0;
-  const need = codeTouched ? "code" : (actedData ? "data" : "none");
+  const need = (codeTouched || gitLostMidRound) ? "code" : (actedData ? "data" : "none");
 
   /* ---- 验证（A3：健康面**重新取**，取到了才允许健康驱动的动作被执行过） ---- */
   let healthAfter = null;
@@ -257,10 +265,13 @@ async function runRound(opts) {
     executed: result.executed, healthRefreshed: result.healthRefreshed,
     deep: o.deep, gateCmd: o.gateCmd, gateTimeoutMs: o.gateTimeoutMs, runGate: o.runGate
   });
-  result.verify = { ok: v.ok, level: v.level, checks: v.checks };
+  result.verify = { ok: v.ok, codeOk: v.codeOk, dataOk: v.dataOk, level: v.level, checks: v.checks };
   v.checks.forEach(c => log("    " + (c.ok ? "✓" : "✗") + " " + c.name + " —— " + c.detail));
 
-  /* ---- phase 一律从 executed 派生（审计 A1：旧实现的默认 "ok" 会让全失败看起来成功） ---- */
+  /* ---- phase 一律从 executed + 阶梯的**分档**结论派生
+   *   （审计 A1：旧实现的默认 "ok" 会让全失败看起来成功） ---- */
+  const codeFailed = need === "code" && v.codeOk === false;
+  const dataFailed = need !== "none" && v.dataOk === false;
   let hint = "";
   if (!okActs.length) {
     result.phase = errActs.length ? "failed" : "deferred";
@@ -268,47 +279,65 @@ async function runRound(opts) {
     log(errActs.length
       ? "  ✗ " + errActs.length + " 个动作全部失败 ⇒ 本轮 `failed`（旧实现这里会报 ok / 退出码 0）"
       : "  · 没有动作真正执行（" + deferredActs.length + " 个 deferred/pending/skipped）⇒ 本轮 `deferred`，不算成功");
+  } else if (gitLostMidRound) {
+    result.phase = "unsafe";
+    result.stop = true;
+    result.needsHuman = true;
+    log("  ⚠ 本轮记 `unsafe`：git 中途读不到 ⇒ **改了什么无法确认**（已跑的门禁" + (v.codeOk ? "通过" : "未过") +
+      "）⇒ 请人工 `git status` 看一眼工作区再决定");
   } else if (need === "none") {
     result.phase = "nochange";
     result.stop = true;
     log("  · 动作成功但**没有产生任何文件改动**（也无数据变动需要复验）⇒ 本轮 `nochange`，不做提交、不再重复");
-  } else if (!v.ok) {
-    if (need === "code") {
-      const rv = gitMod.revert(root, run, { untracked: !!o.revertUntracked });
-      result.git.reverted = rv.ok;
-      log("  ✗ 验证未过 ⇒ 回滚：" + rv.detail);
-    } else {
-      log("  ✗ 数据复验未过（数据动作无需回滚，但**本轮不算成功**）");
-    }
+  } else if (codeFailed) {
+    const rv = gitMod.revert(root, run, { untracked: !!o.revertUntracked });
+    result.git.reverted = rv.ok;
     result.phase = "failed";
     result.stop = true;
-  } else if (need === "code") {
-    /* ★ A5：提交清单必须在**门禁跑完之后**再取一次 —— `npm run check` 自己会重写
-     * `docs/结构体检报告.md`，用跑之前的快照当 pathspec 会漏掉它、提交后工作区仍然是脏的。 */
-    const post = gitUsable ? gitMod.changedSince(root, run) : { ok: false, files: [] };
-    const paths = post.ok ? post.files : touched;
-    if (o.autoCommit && gitUsable && !git.dirty) {
-      const c = gitMod.commit(root, run, {
-        round: n, head: git.head,
-        message: paths.length ? "自动环路：" + paths.slice(0, 4).join("、") + (paths.length > 4 ? " 等 " + paths.length + " 个文件" : "") : "自动环路改动",
-        why: okActs.map(x => x.action + "：" + String(x.detail || "").slice(0, 120)), paths: paths
-      });
-      result.git.committed = c.ok;
-      result.git.sha = c.sha || null;
-      result.phase = c.ok ? "committed" : "failed";
-      log("  " + (c.ok ? "✓" : "✗") + " " + c.detail);
-      hint = c.ok ? gitMod.revertHint(c.sha) : "";
-      if (c.ok) {
-        const leftover = gitMod.changedSince(root, run);
-        if (leftover.ok && leftover.dirty) log("  ⚠ 提交后工作区仍不干净：" + leftover.files.slice(0, 5).join("、") + "（提交清单可能漏了东西）");
+    log("  ✗ 代码侧门禁未过 ⇒ 回滚：" + rv.detail);
+  } else if (dataFailed && need !== "code") {
+    result.phase = "failed";
+    result.stop = true;
+    log("  ✗ 数据复验未过（数据动作无需回滚，但**本轮不算成功**）");
+  } else {
+    /* 走到这里 = 代码侧过了全门（或本轮只有数据动作且复验通过）。
+     * ★ A3 残留的修法：`need==="code"` 时若**只有数据侧**没通过/无法复验，
+     *   **绝不该回滚已经过 `npm run check` 的代码改动** —— 那正是原缺陷的形态
+     *   （一条 HTTP 健康探测返回 null 就会把同轮的代码活一起丢掉）。
+     *   数据侧的事实如实记在 verify 里，并在汇总里点出来。 */
+    if (dataFailed) {
+      result.dataUnverified = true;
+      log("  ⚠ 数据侧未复验通过（" + v.checks.filter(c => !c.ok).map(c => c.name).join("、") +
+        "）—— 代码侧已过全门，**不回滚**；这两件事分开记（旧实现会把代码一起回滚）");
+    }
+    if (need === "code") {
+      /* ★ A5：提交清单必须在**门禁跑完之后**再取一次 —— `npm run check` 自己会重写
+       * `docs/结构体检报告.md`，用跑之前的快照当 pathspec 会漏掉它、提交后工作区仍然是脏的。 */
+      const post = gitUsable ? gitMod.changedSince(root, run) : { ok: false, files: [] };
+      const paths = post.ok ? post.files : touched;
+      if (o.autoCommit && gitUsable && !git.dirty) {
+        const c = gitMod.commit(root, run, {
+          round: n, head: git.head,
+          message: paths.length ? "自动环路：" + paths.slice(0, 4).join("、") + (paths.length > 4 ? " 等 " + paths.length + " 个文件" : "") : "自动环路改动",
+          why: okActs.map(x => x.action + "：" + String(x.detail || "").slice(0, 120)), paths: paths
+        });
+        result.git.committed = c.ok;
+        result.git.sha = c.sha || null;
+        result.phase = c.ok ? "committed" : "failed";
+        log("  " + (c.ok ? "✓" : "✗") + " " + c.detail);
+        hint = c.ok ? gitMod.revertHint(c.sha) : "";
+        if (c.ok) {
+          const leftover = gitMod.changedSince(root, run);
+          if (leftover.ok && leftover.dirty) log("  ⚠ 提交后工作区仍不干净：" + leftover.files.slice(0, 5).join("、") + "（提交清单可能漏了东西）");
+        }
+      } else {
+        result.phase = "verified";
+        log("  ✓ 验证通过（" + (gitUsable ? "未开 --auto-commit" : "git 不可用") + " ⇒ 改动留在工作区，请人工审阅后提交）");
       }
     } else {
       result.phase = "verified";
-      log("  ✓ 验证通过（" + (gitUsable ? "未开 --auto-commit" : "git 不可用") + " ⇒ 改动留在工作区，请人工审阅后提交）");
+      log("  ✓ 数据动作复验通过");
     }
-  } else {
-    result.phase = "verified";
-    log("  ✓ 数据动作复验通过");
   }
   if (hint) log("  " + hint);
   result.revertHint = hint;

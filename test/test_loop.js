@@ -456,6 +456,23 @@ const CTX_OK = { gates: { ok: true, violations: [] }, git: { ok: true, dirty: fa
     diagBefore: { issues: [{ id: "health.warn", level: "warn" }] }, diagAfter: { issues: [] },
     obsBefore: {}, obsAfter: {}, healthRefreshed: true
   }).ok === true);
+  chk("★ 验证阶梯分档：need=code 且门禁绿 ⇒ codeOk=true", (() => {
+    const v = VF.ladder({ need: "code", root: ".", touched: [], run: memRun([{ has: "npm run check", res: { code: 0, out: "✓" } }]) });
+    return v.codeOk === true && v.dataOk === true;
+  })());
+  chk("★ 验证阶梯分档：门禁红 ⇒ codeOk=false（编排层据此才回滚）", (() => {
+    const v = VF.ladder({ need: "code", root: ".", touched: [], run: memRun([{ has: "npm run check", res: { code: 1, out: "✗" } }]) });
+    return v.codeOk === false && v.ok === false;
+  })());
+  chk("★ 验证阶梯分档：数据侧不过但代码侧过 ⇒ dataOk=false 而 codeOk=true（两件事分开）", (() => {
+    const v = VF.ladder({
+      need: "code", root: ".", touched: [], run: memRun([{ has: "npm run check", res: { code: 0, out: "✓" } }]),
+      executed: [{ action: "data.chain-step", args: { step: "sectors" }, status: "ok", from: "health.warn", freshRequired: true }],
+      diagBefore: { issues: [{ id: "health.warn", level: "warn" }] }, diagAfter: { issues: [{ id: "health.warn", level: "warn" }] },
+      obsBefore: {}, obsAfter: {}, healthRefreshed: false
+    });
+    return v.dataOk === false && v.codeOk === true && v.ok === false;
+  })());
   chk("无 data 动作 ⇒ 复验标 applicable:false（不是假通过）", VF.verifyData({ executed: [] }).applicable === false);
   chk("L2 只对改动过的 .js 跑 node --check；文件不存在时**不当成语法错**", (() => {
     const run = memRun([{ has: "--check", res: { code: 1, out: "Error: Cannot find module 'x'" } }]);
@@ -610,6 +627,45 @@ const CTX_OK = { gates: { ok: true, violations: [] }, git: { ok: true, dirty: fa
      * 真实仓库里被 .gitignore 覆盖，所以不影响）。这里只看 A5 那两个文件。 */
     return !d.some(p => /结构体检报告/.test(p)) && !d.some(p => /agent_touched/.test(p));
   })(), JSON.stringify(v5.run.dirtyNow()));
+
+  const vA3 = dataRepo({});
+  const rA3 = await CO.runRound(runOpts(vA3, {
+    health: healthWarn, fetchHealth: async () => null, autoCommit: true,
+    run: ((inner) => (cmd, args, opts) => {
+      if ((args || []).join(" ").indexOf("history_backfill.js") >= 0) {
+        vA3.fx._files["src/agent_touched.js"] = "// agent 改的";
+        vA3.fx._files[HF("20260924")] = snap(0, 0, 4);
+        return { code: 0, out: "[flow-gap] 已补齐" };
+      }
+      return inner(cmd, args, opts);
+    })(vA3.run)
+  }));
+  chk("★ A3 残留：健康面重取失败（返回 null）时，代码改动**没有被回滚**",
+    rA3.git.reverted === false && rA3.dataUnverified === true &&
+    (rA3.phase === "committed" || rA3.phase === "verified"),
+    "phase=" + rA3.phase + " reverted=" + rA3.git.reverted + " dataUnverified=" + rA3.dataUnverified);
+  chk("★ A3 残留：代码侧要通过全门才会走到这一步（verify 分档字段存在）",
+    rA3.verify && rA3.verify.codeOk === true && rA3.verify.dataOk === false,
+    "codeOk=" + (rA3.verify && rA3.verify.codeOk) + " dataOk=" + (rA3.verify && rA3.verify.dataOk));
+
+  /* ★ A2 残留：git 轮首正常、动作后读不到 ⇒ 不许静默放过 */
+  const vA2b = dataRepo({});
+  let statusCalls = 0;
+  const runA2b = (cmd, args, opts) => {
+    const sub = args && args[0] === "-c" ? args[2] : (args || [])[0];
+    if (cmd === "git" && sub === "status") {
+      statusCalls++;
+      if (statusCalls > 1) return { code: 128, out: "fatal: index.lock 存在" };
+    }
+    return vA2b.run(cmd, args, opts);
+  };
+  const rA2b = await CO.runRound(runOpts(vA2b, { focus: ["data"], autoCommit: true, run: runA2b }));
+  chk("★ A2 残留：git 中途读不到 ⇒ 记 `unsafe`、needsHuman、**不提交**",
+    rA2b.phase === "unsafe" && rA2b.needsHuman === true && rA2b.git.committed === false,
+    "phase=" + rA2b.phase + " calls=" + statusCalls);
+  chk("★ A2 残留：状态未知时仍然**跑了全门**（否则就是静默放过）",
+    vA2b.run.calls.some(c => /npm run check/.test(c.cmd)));
+  chk("★ A2 残留：unsafe 轮**一次 git add 都没发生**", !vA2b.run.addedPaths());
 
   /* A7：计划为空但有 blocker ⇒ blocked（不是收敛），且 stop 仍为真 */
   const v7 = dataRepo({});

@@ -1149,3 +1149,29 @@ dashboard / ai / futures 全崩、cyq 197→134（且 exit 1）。所以"项数�
 - **`test_loop.js` 的单文件容量见 §D.2**：694/800，且棘轮结构上禁止拆分 —— 需要一次有意的门禁设计变更。
 - 真实无人值守仍未启用：没有 cron/systemd timer 在跑 `scripts/loop.js`。要开之前建议先跑几轮
   `--once --auto-commit` 人工看台帐。
+
+### G. 复核前自查：我自己先中了两条"残留"（2026-09-27 同轮）
+
+派出的独立复核还没回来，我按"证伪自己"的方式先读了一遍代码，抓到**两条原缺陷的残留形态**
+（都恰好写在我给复核者的提问里）：
+
+- **A3 残留**：`fetchHealth` **存在但返回 `null`**（服务中途挂掉/超时）时，`freshRequired` 动作
+  **不会**被剔除（剔除条件写的是"没有 fetchHealth 函数"）⇒ 动作照执行 ⇒ 复验必败 ⇒ `ladder.ok=false`
+  ⇒ 若同轮有代码改动，**照样回滚已过 `npm run check` 的代码**。这正是 A3 的形态，只是触发条件从
+  "没给 --health-url"变成"给了但服务那时不可用"。
+  修法：验证阶梯**分档** —— `ladder()` 返回 `codeOk` / `dataOk`（不再只有单一的 `ok`），
+  编排层决定回不回滚**只看 `codeOk`**；`need==="code"` 而只有数据侧没通过时，记 `dataUnverified:true`、
+  在汇总里点出来，**不回滚代码**。
+- **A2 残留**：git **轮首正常、动作后读不到**时，`changedSince` 返回 `ok:false`，而 `codeTouched`
+  用 `changed.ok && changed.dirty` 算 ⇒ 假；`agent.dossier` 又不声明 `touched` ⇒ `touched` 为空 ⇒
+  `need` 落到 `data`/`none` ⇒ **整轮不跑门、也不提交**，改动**静默**留在工作区（台账却显示这轮干净）。
+  修法：新增 `gitLostMidRound` 判据 ⇒ 保守按"可能有代码改动"跑全门，但**不提交、不自动回滚**
+  （回滚同样依赖 git，此刻它已不可靠），记 **`phase:"unsafe"`** + `needsHuman`，退出码 1。
+
+两条都补了负向用例（`test_loop.js` 103 → **111** 项）：A3 残留那条断言 `phase=committed / reverted=false /
+dataUnverified=true`；A2 残留那条断言 `unsafe + needsHuman + 一次 git add 都没发生 + 仍然跑了全门`。
+
+⚠ 长度棘轮**第二次**留痕放宽（`loop_core` 376→405、`loop_verify` 192→200、`test_loop` 694→**750**）。
+`test_loop.js` 距新文件硬上限 800 只剩 50 行 —— **这个容量问题现在是硬约束了**：
+再要加超过 50 行的用例，就必须先解决"断言站点棘轮按文件记 ⇒ 拆分=单文件计数下降"这个结构性冲突
+（建议改法：棘轮按**套件名集合**记，而不是按文件记）。这是改门禁的决定，仍留给用户拍板。

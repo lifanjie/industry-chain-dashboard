@@ -167,21 +167,29 @@ function verifyDeep(ctx) {
 /**
  * 完整阶梯。
  * @param ctx { need:"none"|"data"|"code"|"agent", touched, ... }
+ * @returns { ok, codeOk, dataOk, level, checks, gateOut }
+ *   ⚠ **必须分档**：`ok` 是"全都过了"，但编排层决定「回不回滚」时要看的是 `codeOk`
+ *     —— 一条 HTTP 健康探测没复核成功（`dataOk=false`）**绝不该**推翻已经过 `npm run check`
+ *     的代码改动。这就是 A3 的残留形态：旧实现只有单一的 `ok`，于是数据侧的结论能触发代码回滚。
  */
 function ladder(ctx) {
   const c = ctx || {};
   const need = c.need || "none";
   const parts = [];
-  if (need === "data" || need === "code" || need === "agent") parts.push(verifyData(c));
+  let dataPart = null;
+  const codeParts = [];
+  if (need === "data" || need === "code" || need === "agent") { dataPart = verifyData(c); parts.push(dataPart); }
   if (need === "code" || need === "agent") {
-    parts.push(verifySyntax(c));
-    if (c.runGate !== false) parts.push(verifyGate(c));
-    parts.push(verifyDeep(c));
+    const syn = verifySyntax(c); parts.push(syn); codeParts.push(syn);
+    if (c.runGate !== false) { const g = verifyGate(c); parts.push(g); codeParts.push(g); }
+    const dp = verifyDeep(c); parts.push(dp); codeParts.push(dp);
   }
   if (!parts.length) parts.push({ ok: true, checks: [check("验证阶梯", true, "本轮没有需要验证的动作")], applicable: false });
   const gatePart = parts.filter(p => p.out !== undefined)[0];
   return {
     ok: parts.every(p => p.ok),
+    codeOk: codeParts.length ? codeParts.every(p => p.ok) : true,
+    dataOk: dataPart ? dataPart.ok : true,
     level: need,
     checks: parts.reduce((a, p) => a.concat(p.checks), []),
     gateOut: (gatePart && gatePart.out) || ""
