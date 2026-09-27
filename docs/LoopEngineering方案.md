@@ -478,6 +478,20 @@ node scripts/loop.js --list-actions
   判据：`test/test_loop_report.js` §N30 四条（身份同一 / 零依赖无环 / 宿主不再持有该实现且 ≤350 行 /
   四个小节与 N28 修过的计数行都还在）；`node scripts/check_requires.js` ⇒ 198 文件 / 334 处全指向真实文件；
   `structure_audit --check` ⇒ "测试文件里完全没提到的 src 模块（0/**82**）"。
+- **N31（台账**形状**不对不许抛栈：A13 的另一半；2026-09-27 对抗式探针抓到）**：A13 治的是"台账**读不出来**"
+  （非法 JSON ⇒ 改名 `.corrupt-<ts>` 留证 + 返回空台账），但**JSON 合法、字段类型错**没治 ——
+  探针实测（临时数据根，`rounds:[{n:1,issues:"x"},{issues:null},{n:3}]`）：
+  `loop_diag.repeats()` 在 `(r.issues || []).forEach` 上抛 `TypeError` ⇒ `--status` 与**每一轮**都 **退出码 3**、
+  无人值守的人只看到一段栈（`(r.issues || [])` 只挡住 `null`/`undefined`，挡不住字符串这类真值非数组）。
+  现在按**最小骨架**读：只把循环**确实按数组消费**的两个字段（`issues` / `executed`）换成 `[]`、其余字段原样保留，
+  并把**轮数报出来**（`--status` 与轮次日志都印"⚠ 台账里有 N 轮形状不对 ⇒ 已按最小骨架读，原件另存 `loop_log.json.shapes-bad`"）。
+  ⚠ 留证**只做一次**（固定名 `.shapes-bad`）：每轮都复制会在数据根里堆出一串同名副本；
+  ⚠ 与 A13 的区别：A13 是**改名**（整份不可读），这里是**另存**（部分可读，原文件继续用）。
+  这次顺手把台账读写整段拆成 `src/core/loop_ledger.js`（N30 的同一个理由：`loop_core` 也贴死棘轮，
+  450 → **411 行**），`loop_core` 再导出 `loadLedger/saveLedger/ledgerPath/LEDGER_NAME/LEDGER_CAP` ⇒
+  `scripts/loop.js --status`、`runRound`、`test_loop_regressions` §N7 的调用点一行都没改。
+  判据：`test/test_loop_report.js` §N31 六条（最小骨架 + 留证一次 + `repeats()` 不抛栈 + 负向正常台账不写留证 +
+  宿主再导出且新模块不许 require 回宿主 + **端到端** `--status` 在畸形台账上 exit 0 并说明问题）。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里

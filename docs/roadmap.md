@@ -924,3 +924,48 @@ DG.dossier === LB.dossier ⇒ true        （loop_core 与各套件的调用点�
 `loop_core`（450 行 = 编排 + 台账读写 + 手工命令，台账那一段可独立成 `loop_ledger`），本轮**没动**；
 ③ 真·缺文件日那个信号仍然哪里都不报（§二百三十六 ②，属下一个决定）；④ 仍建议带健康凭据跑一轮
 点亮 `健康 warn` 路径（会触发一次 28s 强制重取，限流期间不值得）。
+
+## 二百三十八、台账**形状**不对不许抛栈（A13 的另一半）+ 台账读写独立成 `loop_ledger.js`（2026-09-27）
+
+这一轮先做**对抗式探针**（临时数据根，不碰真台账），三条里两条正常、一条是真缺陷：
+
+```
+P1 台账是非法 JSON      ⇒ --status exit 0，印「⚠ 上一份台账损坏，已留证改名 loop_log.json.corrupt-<ts>」✓（A13 的功劳）
+P3 --dir 指向不存在的目录 ⇒ exit 0，说「（空：还没跑过任何一轮）」，且**不创建目录** ✓
+P2 JSON 合法、字段类型错  ⇒ **exit 3** + `TypeError: (r.issues || []).forEach is not a function`
+   （临时台账 rounds=[{n:1,issues:"x"},{issues:null},{n:3}]）—— `--status` 与**每一轮**都崩，栈指向 loop_diag.js
+```
+
+**根因**：A13 治的是"台账**读不出来**"（非法 JSON ⇒ 改名留证 + 当空台账继续），但"**读得出来、形状不对**"没治 ——
+`(r.issues || [])` 只挡住 `null`/`undefined`，**挡不住字符串这类真值非数组**。而且崩溃点不在读台账那一步、
+而在**消费**它的地方（`repeats()` 发现窗口、`--status` 的 `(r.executed || []).filter`），所以修在读方不如修在**入口**。
+
+**做了什么**（两件事，都是同一段代码）：
+
+- 台账读写整段拆成 `src/core/loop_ledger.js`（N30 的同一个理由：`loop_core` 也贴死棘轮）：
+  `loop_core` **450 → 411 行**（还回 39 行），`loop_ledger.js` 84 行；宿主再导出
+  `loadLedger/saveLedger/ledgerPath/LEDGER_NAME/LEDGER_CAP` ⇒ `scripts/loop.js --status`、`runRound`、
+  `test_loop_regressions` §N7 的调用点**一行都没改**（`CO.loadLedger === LL.loadLedger`、`LEDGER_CAP` 仍是宿主读到的 200
+  —— `loop-ledger-cap` 那条 claim 继续成立）。
+- `loadLedger` 里加**形状容忍 + 报数 + 留证一次**：只把循环按数组消费的两个字段（`issues`/`executed`）换成 `[]`，
+  其余字段原样保留；`badRounds>0` 时把原件另存 `loop_log.json.shapes-bad`（**固定名、只存第一次**，否则每轮堆一份），
+  并在 `--status` 与轮次日志里明说"⚠ 台账里有 N 轮形状不对 ⇒ 已按最小骨架读，原件另存 …；请人工看一眼"。
+
+**真跑复核（临时数据根，改前/改后同一条命令）**：
+
+```
+改前：--status ⇒ exit 3 + TypeError 栈
+改后：--status ⇒ exit 0
+      ⚠ 台账里有 2 轮**形状不对**（`issues`/`executed` 不是数组）⇒ 已按最小骨架读，原件另存 loop_log.json.shapes-bad；请人工看一眼这份台账
+      --once --dry 同样 exit 0、同样印这句；留证文件**只 1 份**（连跑两次仍 1 份）
+```
+
+**判据**：`node test/test_loop_report.js` ⇒ **33 项全通过**（新增 §N31 六条）；`test_loop` 56 ·
+`test_loop_safety` 73 · `test_loop_regressions` 98 不变；`node scripts/check_requires.js` ⇒ 199 文件 / 335 处全解析；
+`structure_audit --check` ⇒ 测试未提到的 src 模块 **0/83**；`npm run check` ⇒ **exit 0**。
+文档同步：`AGENTS.md`（82→**83** 运行模块 · `src/core` 43→**44** · 七件→**八件**）、
+`docs/工程化改造方案.md` §14、本方案 §九 N31。
+
+**还剩什么**：① 运行期断言棘轮基线仍没有 `regressions 98 / report 33`（要 `assert-counts --update`，按红线**先问人**）；
+② 另四个环路文件仍有 0 行余量（`loop_act` 316/311 · `loop_git` 237/232 · `loop_observe` 241/236；
+  `loop_diag` 已是 340/378 ✓ 松开）；③ 真·缺文件日那个信号仍然哪里都不报；④ 仍建议带健康凭据跑一轮点亮 `健康 warn` 路径。

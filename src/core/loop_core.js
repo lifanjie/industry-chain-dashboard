@@ -39,11 +39,10 @@ const actMod = require("./loop_act.js");
 const verifyMod = require("./loop_verify.js");
 const gitMod = require("./loop_git.js");
 
-const LEDGER_NAME = "loop_log.json";
-const LEDGER_CAP = 200;
+/* 台账读写拆到了 `loop_ledger.js`（`loop_core` 贴死文件长度棘轮：见该文件头部），这里**再导出** ⇒ 调用点不变 */
+const { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger } = require("./loop_ledger.js");
 const BRIEF_DIR = "loop_briefs";
 const NODE = process.execPath;
-
 /** 数据根在仓库内时，判"**循环要写的文件**会不会被 git 忽略"；不在仓库内返回 null。
  *  ⚠ 判据必须是写入物而不是目录本身：本仓 `.gitignore` 是**内容级** `data/*` ⇒
  *  `git check-ignore -q -- D:\dsh\data` 实测退出 **1**（目录不算被忽略），而 `data/loop_log.json`
@@ -55,44 +54,6 @@ function dataWrittenIgnored(root, dir, run) {
   const probes = [path.join(rel, LEDGER_NAME), path.join(rel, BRIEF_DIR, "round-1.md")];
   const ignored = probes.every(p => run("git", ["check-ignore", "-q", "--", p], { cwd: root, timeoutMs: 30000 }).code === 0);
   return { rel: rel, probes: probes, ignored: ignored };
-}
-
-/* =============================================================================
- * 台账（只增；超上限从头截断 —— 保留"最近"的轮次）
- * ==========================================================================*/
-function ledgerPath(dir) { return path.join(dir, LEDGER_NAME); }
-/** 读台账。**损坏时必须留证**：改名为 `.corrupt-<ts>` 再返回空台账（审计 A13）。 */
-function loadLedger(dir, deps) {
-  const fsx = (deps && deps.fs) || fs;
-  const p = ledgerPath(dir);
-  let text = null;
-  try { text = fsx.readFileSync(p, "utf8"); }
-  catch (e) { return { version: 1, rounds: [], quarantined: null, error: null }; }
-  try {
-    const j = JSON.parse(text);
-    return { version: j.version || 1, rounds: Array.isArray(j.rounds) ? j.rounds : [], quarantined: null, error: null, detailFrom: j.detailFrom || null };
-  } catch (e) {
-    const bad = p + ".corrupt-" + new Date().toISOString().replace(/[:.]/g, "-"); try { fsx.renameSync(p, bad); } catch (e2) { /* 留证失败也要能继续 */ }
-    return { version: 1, rounds: [], quarantined: bad, error: "台账损坏（" + String(e.message).slice(0, 80) + "）" };
-  }
-}
-/** 写台账：先写 .tmp 再改名；返回 {ok, error}，失败**不许静默**（审计 A14） */
-function saveLedger(dir, ledger, deps) {
-  const fsx = (deps && deps.fs) || fs;
-  const cap = (deps && deps.cap) || LEDGER_CAP;
-  const rounds = ledger.rounds.slice(-cap);
-  /* ★ `detailFrom` = 本台账第一个带 `issueDetail` 的轮号（老轮次没这字段）⇒ 下游读一个数即可，不必逐轮判 */
-  const detailFrom = (rounds.filter(r => Array.isArray(r.issueDetail))[0] || {}).n || null;
-  const body = JSON.stringify({ version: 1, detailFrom: detailFrom, note: "Loop Engineering 台账（运行期状态；解释见 docs/LoopEngineering方案.md）", rounds: rounds }, null, 1);
-  const tmp = ledgerPath(dir) + ".tmp";
-  try {
-    fsx.mkdirSync(dir, { recursive: true });
-    fsx.writeFileSync(tmp, body, "utf8");               /* 先写 .tmp 再改名：半截文件不会被读方当成台账 */
-    fsx.renameSync(tmp, ledgerPath(dir));
-    return { ok: true, error: null, rounds: rounds.length };
-  } catch (e) {
-    return { ok: false, error: String((e && e.message) || e), rounds: 0 };
-  }
 }
 
 /* =============================================================================
@@ -135,6 +96,9 @@ async function runRound(opts) {
   const fsx = o.fs || fs;
 
   const led = o.ledger || loadLedger(dir, deps);
+  /* ★ N31：形状不对的轮次**要报出来**（光容忍不报 = 把一次真异常吃成静默；留证文件是 `.shapes-bad`） */
+  if (led.badRounds) log("  ⚠ 台账里有 " + led.badRounds + " 轮**形状不对**（`issues`/`executed` 不是数组）⇒ 已按最小骨架读" +
+    (led.shapeEvidence ? "，原件另存 " + path.basename(led.shapeEvidence) : "") + "；请人工看一眼这份台账");
   const n = o.round || (led.rounds.length + 1);
   const deadline = o.budgetMs ? now + o.budgetMs : null;
   const budget = { ms: o.budgetMs || null, leftMs: () => (deadline ? deadline - Date.now() : Infinity) };

@@ -1,0 +1,83 @@
+/* =============================================================================
+ * loop_ledger.js — Loop Engineering 的**台账读写**（`data/loop_log.json`，运行期状态、不入版本）
+ *
+ * 为什么单列一个模块：`loop_core.js` 贴死 `lint.js` 的文件长度棘轮（445 + 容差 5 = 450 行，余量 0），
+ *   而台账这一段是"读 → 判定形状 → 留证 → 写（先 .tmp 再改名）"自成一块的**唯一实现**
+ *   （`scripts/loop.js --status`、`loop_core.runRound`、`test_loop_regressions` §N7 都从宿主拿它）。
+ *   按仓里做法拆（N30 拆证据包渲染、`picks_core` 拆 22 个模块，同一个理由）。
+ *   ⚠ 拆出来的模块**不许 require 回** `loop_core`（会成环、并静默拿到半成品 exports）：本模块零依赖宿主。
+ *
+ * 两条纪律（都是审计修出来的，别再弄丢）：
+ *   **A13** 台账**读不出来**时不许当成"空台账"悄悄继续 —— 先改名 `.corrupt-<ts>` **留证**，再返回空台账。
+ *   **N31** 台账**形状不对**（JSON 合法、但某轮的 `issues` / `executed` 不是数组）同样**不许抛栈**：
+ *        实测 `loop_diag.repeats()` 会在 `(r.issues || []).forEach` 上抛 `TypeError` ⇒ 整个循环退出码 3、
+ *        无人值守的人只看到一段栈。现在按**最小骨架**读（只修这两个字段），把原件另存一份
+ *        `.shapes-bad`（**只存第一次**，免得每轮都复制一遍），并把轮数报给 `--status` 与轮次日志。
+ *   **A14** 写失败**不许静默**（`result.ledger = {ok, error}`）。
+ * ==========================================================================*/
+"use strict";
+const fs = require("fs"), path = require("path");
+
+const LEDGER_NAME = "loop_log.json";
+const LEDGER_CAP = 200;
+
+function ledgerPath(dir) { return path.join(dir, LEDGER_NAME); }
+
+/** 只读判"文件在不在"：真实 fs 与夹具 memFs 都吃这一套（memFs 没有 existsSync） */
+function probeable(fsx, p) { try { fsx.readFileSync(p); return true; } catch (e) { return false; } }
+
+/** ★ N31：循环**确实按数组消费**的两个字段 —— 形状不对就换最小骨架，并标出这一轮"动过" */
+function normalizeRound(r) {
+  const o = (r && typeof r === "object") ? r : {};
+  const issuesBad = !Array.isArray(o.issues);
+  const execBad = o.executed != null && !Array.isArray(o.executed);
+  if (!issuesBad && !execBad) return { round: o, bad: false };
+  const out = Object.assign({}, o);
+  if (issuesBad) out.issues = [];
+  if (execBad) out.executed = [];
+  return { round: out, bad: true };
+}
+
+/** 读台账。**损坏必须留证**（A13 改名 / N31 另存）后再按可读的部分继续。 */
+function loadLedger(dir, deps) {
+  const fsx = (deps && deps.fs) || fs;
+  const p = ledgerPath(dir);
+  let text = null;
+  try { text = fsx.readFileSync(p, "utf8"); }
+  catch (e) { return { version: 1, rounds: [], quarantined: null, shapeEvidence: null, badRounds: 0, error: null }; }
+  let j = null;
+  try { j = JSON.parse(text); }
+  catch (e) {
+    const bad = p + ".corrupt-" + new Date().toISOString().replace(/[:.]/g, "-"); try { fsx.renameSync(p, bad); } catch (e2) { /* 留证失败也要能继续 */ }
+    return { version: 1, rounds: [], quarantined: bad, shapeEvidence: null, badRounds: 0, error: "台账损坏（" + String(e.message).slice(0, 80) + "）" };
+  }
+  const raw = Array.isArray(j.rounds) ? j.rounds : [];
+  const fixed = raw.map(normalizeRound);
+  const badRounds = fixed.filter(x => x.bad).length;
+  /* ★ 留证**只做一次**（固定名）：每轮都复制会在数据根里堆出一串同名副本 */
+  let shapeEvidence = null;
+  if (badRounds) { shapeEvidence = p + ".shapes-bad"; try { if (!probeable(fsx, shapeEvidence)) fsx.writeFileSync(shapeEvidence, text, "utf8"); } catch (e) { shapeEvidence = null; } }
+  return { version: j.version || 1, rounds: fixed.map(x => x.round), quarantined: null, shapeEvidence: shapeEvidence,
+    badRounds: badRounds, error: null, detailFrom: j.detailFrom || null };
+}
+
+/** 写台账：先写 .tmp 再改名；返回 {ok, error}，失败**不许静默**（审计 A14） */
+function saveLedger(dir, ledger, deps) {
+  const fsx = (deps && deps.fs) || fs;
+  const cap = (deps && deps.cap) || LEDGER_CAP;
+  const rounds = ledger.rounds.slice(-cap);
+  /* ★ `detailFrom` = 本台账第一个带 `issueDetail` 的轮号（老轮次没这字段）⇒ 下游读一个数即可，不必逐轮判 */
+  const detailFrom = (rounds.filter(r => Array.isArray(r.issueDetail))[0] || {}).n || null;
+  const body = JSON.stringify({ version: 1, detailFrom: detailFrom, note: "Loop Engineering 台账（运行期状态；解释见 docs/LoopEngineering方案.md）", rounds: rounds }, null, 1);
+  const tmp = ledgerPath(dir) + ".tmp";
+  try {
+    fsx.mkdirSync(dir, { recursive: true });
+    fsx.writeFileSync(tmp, body, "utf8");               /* 先写 .tmp 再改名：半截文件不会被读方当成台账 */
+    fsx.renameSync(tmp, ledgerPath(dir));
+    return { ok: true, error: null, rounds: rounds.length };
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e), rounds: 0 };
+  }
+}
+
+module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger };

@@ -182,6 +182,9 @@ function showStatus(o) {
   const shown = led.rounds.length > 10 ? "下表只显示最后 10 轮，全量请读文件" : "下表全部 " + led.rounds.length + " 轮";
   console.log("台账：" + core.ledgerPath(o.dir) + "（共 " + led.rounds.length + " 轮；" + shown + "）");
   if (led.quarantined) console.log("  ⚠ 上一份台账损坏，已留证改名：" + path.basename(led.quarantined));
+  /* ★ N31：形状不对的轮次**要报出来**（旧行为：`(r.issues || []).forEach` 抛 TypeError ⇒ 退出码 3、只剩一段栈） */
+  if (led.badRounds) console.log("  ⚠ 台账里有 " + led.badRounds + " 轮**形状不对**（`issues`/`executed` 不是数组）⇒ 已按最小骨架读" +
+    (led.shapeEvidence ? "，原件另存 " + path.basename(led.shapeEvidence) : "") + "；请人工看一眼这份台账");
   /* ★ 下游（含人）读一个数就知道"结构化字段从哪轮起可信"，不必逐轮判 `Array.isArray`。
    *   空串不代表这轮没问题：老轮次**就是没有**该字段，别把缺失当成"0 条"。 */
   if (led.detailFrom) console.log("  `issueDetail` 自第 " + led.detailFrom + " 轮起每轮都有（更早的轮次只当 id 数组用）");

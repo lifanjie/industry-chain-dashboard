@@ -148,4 +148,34 @@ chk("★ N30：宿主已不再持有那段实现，且行数降到 ≤350（383 
 chk("★ N30：搬迁不是改写 —— 渲染出来的四个小节都在（含 N28 修过的计数行）",
   (() => { const pk = LB.dossier(F.dayObs({ health: null }), DG.diagnose(F.dayObs({ health: null }), F.CTX_OK), { round: 1 }); return ["## 一、", "## 二、", "## 三、", "## 四、"].every(s => pk.indexOf(s) >= 0) && /- 历史存档：\d+ 天/.test(pk); })());
 
+/* ---------------- N31. 台账形状不对不许抛栈（A13 的另一半）+ 台账读写独立成模块 ---------------- */
+sec("N31 · 台账**形状**不对（JSON 合法、字段类型错）⇒ 最小骨架 + 报数 + 留证一次（旧行为：抛栈、退出码 3）");
+const CO = require(P("src", "core", "loop_core.js"));
+const LL = require(P("src", "core", "loop_ledger.js"));
+const ledName31 = path.join(F.DIR, "loop_log.json");
+const badLed31 = JSON.stringify({ version: 1, rounds: [{ n: 1, issues: "x" }, { n: 2, issues: ["flow.missing-old"], executed: "nope" }, { n: 3, issues: ["repo.clean"] }] });
+const memBad31 = F.memFs([{ p: ledName31, content: badLed31 }]);
+const loaded31 = LL.loadLedger(F.DIR, { fs: memBad31 });
+chk("★ N31：形状不对的轮次换成最小骨架（`issues`/`executed` → `[]`）、好轮次原样保留，并报出 `badRounds`",
+  loaded31.badRounds === 2 && Array.isArray(loaded31.rounds[0].issues) && loaded31.rounds[1].issues.length === 1 && loaded31.rounds[1].executed.length === 0 && loaded31.rounds[2].issues[0] === "repo.clean",
+  "badRounds=" + loaded31.badRounds);
+chk("★ N31：原件**留证一次**（`.shapes-bad`）—— 不许每轮都复制一堆同名副本",
+  !!loaded31.shapeEvidence && !!memBad31._files[loaded31.shapeEvidence] && LL.loadLedger(F.DIR, { fs: memBad31 }).shapeEvidence === loaded31.shapeEvidence);
+chk("★ N31：`repeats()` 在规范化后的台账上不再抛栈（旧实现 `(r.issues || []).forEach` ⇒ TypeError ⇒ 整轮 exit 3）",
+  (() => { try { DG.repeats({}, { ledger: loaded31 }); return true; } catch (e) { return false; } })());
+chk("★ N31 负向（守卫不许空转）：正常台账 ⇒ `badRounds=0`、不写留证文件",
+  (() => { const ok = F.memFs([{ p: ledName31, content: JSON.stringify({ version: 1, rounds: [{ n: 1, issues: ["repo.clean"], executed: [] }] }) }]); const l = LL.loadLedger(F.DIR, { fs: ok }); return l.badRounds === 0 && !l.shapeEvidence; })());
+chk("★ N31：宿主再导出（`loop_core.loadLedger === loop_ledger.loadLedger`、`LEDGER_CAP` 仍取自宿主）且新模块不许 require 回**宿主**（会成环；`fs`/`path` 是正常的）",
+  CO.loadLedger === LL.loadLedger && CO.ledgerPath === LL.ledgerPath && CO.LEDGER_CAP === 200 && !/require\(["'][^"']*loop_core/.test(fs.readFileSync(P("src", "core", "loop_ledger.js"), "utf8")));
+const tmp31 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep31-"));
+try {
+  const d31 = path.join(tmp31, "data"); fs.mkdirSync(d31, { recursive: true });
+  fs.writeFileSync(path.join(d31, "loop_log.json"), badLed31, "utf8");
+  let out31 = "", code31 = 0;
+  try { out31 = execFileSync(process.execPath, [P("scripts", "loop.js"), "--status", "--dir=" + d31], { encoding: "utf8" }); }
+  catch (e) { out31 = String((e.stdout || "") + (e.stderr || "")); code31 = e.status == null ? 1 : e.status; }
+  chk("★ N31（端到端）：`--status` 遇到形状不对的台账 ⇒ **exit 0** 且把问题说出来（旧行为：TypeError 栈、退出码 3）",
+    code31 === 0 && /形状不对/.test(out31) && /shapes-bad/.test(out31), "exit " + code31);
+} finally { try { fs.rmSync(tmp31, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ } }
+
 H.done();
