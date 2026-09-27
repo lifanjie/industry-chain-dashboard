@@ -16,6 +16,10 @@
  *         旧行为：只有配了 `--agent-cmd` 才有动作 ⇒ 没配时它是个**没有动作的 warn**，
  *         计划为空 ⇒ 整轮被报成「收敛」（实测 `loop.repeat:health.warn` 连续 5 轮那阵子就是这一格）。
  *         这和 R11「我修不了不许说成没事可做」是同一条纪律的两个面。
+ *   N26 · 自省的「连续」按**观测到的轮次**数，不是按台账行数 —— `freshRequired` 类（判据只在健康面里）
+ *         在"健康面取不到"的那一轮**缺席 = 不知道**，不是"好了"。实测生产台账：`health.warn` 第 16–20 轮
+ *         连续命中 5 轮，第 21/22 轮取不到健康面 ⇒ 旧实现把它报成 **0 轮**（一次观测不到就清零 5 轮），
+ *         于是 N22 的 `force` 门永远不生效、那个 28s 的强制重取会隔轮一直打。
  * ========================================================================== */
 "use strict";
 const fs = require("fs"), os = require("os"), path = require("path");
@@ -68,5 +72,17 @@ chk("★ N25：`health.warn` 连续 3 轮 + 本轮健康面取不到 ⇒ 合成�
   JSON.stringify(DG.plan(dSyn.issues, {}).map(p => p.action)) + " ｜ " + String(syn.id));
 chk("★ N25 负向（守卫不许空转）：只连续 2 轮 ⇒ 不合成、也没有任何 `loop.repeat:*`",
   DG.diagnose(F.dayObs({ health: null }), Object.assign({}, F.CTX_OK, { ledger: repLed(2) })).issues.every(i => !/^loop\.repeat:/.test(i.id)));
+
+/* ---------------- N26. 「连续」要按**观测到的轮次**数 ---------------- */
+sec("N26 · `freshRequired` 类的「连续」按观测到的轮次数 —— 一次观测不到不清零，不观测就照旧清零");
+const W = ["health.warn"], U = ["health.unobserved"];
+const rep = (rounds) => DG.repeats({}, { ledger: { rounds: rounds.map(issues => ({ issues: issues })) } }).map(x => x.id + "×" + x.rounds);
+chk("★ N26：3 轮命中 + 2 轮取不到健康面 ⇒ 仍报 `health.warn×3`（生产台账第 16–20/21–22 轮的真实形状；旧实现报 0）",
+  rep([W, W, W, U, U]).join() === "health.warn×3", JSON.stringify(rep([W, W, W, U, U])));
+chk("★ N26 负向：3 轮命中 + 一轮**观测到了但没命中** ⇒ 照样归零（缺席 = 好了，不是「永不清零」）",
+  rep([W, W, W, ["flow.missing-old"]]).length === 0, JSON.stringify(rep([W, W, W, ["flow.missing-old"]])));
+chk("★ N26 负向：只 2 轮命中 + 观测不到 ⇒ 不够 3 轮，不升级（守卫不许空转）", rep([W, W, U]).length === 0);
+chk("★ N26 负向：**非** `freshRequired` 的 id（`flow.missing-old`）夹着观测不到的一轮 ⇒ 照旧归零（桥接只给健康面判据）",
+  rep([["flow.missing-old"], ["flow.missing-old"], ["flow.missing-old"], U]).length === 0);
 
 H.done();

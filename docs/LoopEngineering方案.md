@@ -120,7 +120,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | 14 | `git.dirty` | gate | warn | 工作区有改动（或 `git status` 读不到） | 无（并触发 R2/R2b 的过滤） |
 | 15 | `repo.clean` | gate | info | 门禁探针全绿且工作区干净 | 无 |
 | 16 | `picks.dossier` | picks | info | 每轮（`--focus` 含 picks 时）固定产出 | `agent.dossier`（仅当配了 `--agent-cmd`） |
-| 合 | `loop.repeat` | robust | warn | 同一 issue **连续 ≥3 轮**未消 ⇒ 自动修复无效 | **在位**分支：升级该 issue 并**撤下它的 `force` 动作**（N22）⇒ 改出 `agent.dossier`；**合成**分支（本轮未命中）：`agent.dossier`（**总是**给 —— N25：否则它会是个没有动作的 warn，整轮被报成「收敛」） |
+| 合 | `loop.repeat` | robust | warn | 同一 issue **连续 ≥3 轮**未消 ⇒ 自动修复无效；⚠ `steady` 类不计（N23）；`freshRequired` 类的"连续"**只数观测到的轮次**（N26：健康面取不到的那轮缺席 = 不知道，不是"好了"） | **在位**分支：升级该 issue 并**撤下它的 `force` 动作**（N22）⇒ 改出 `agent.dossier`；**合成**分支（本轮未命中）：`agent.dossier`（**总是**给 —— N25：否则它会是个没有动作的 warn，整轮被报成「收敛」） |
 
 **`loop.repeat` 是这套东西的"自省"**：没有它，循环会永远重复同一件无效的事，并且每轮都"成功"。
 ⚠ 这句话在 2026-09-27 之前**代码上并不成立**：升级只改等级、动作照发（实测第 17/18/19 轮连打三次
@@ -416,6 +416,18 @@ node scripts/loop.js --list-actions
   `lint.js` 对新文件的 800 行硬上限（实测 800/800）⇒ 按关注点拆（与当初从 `test_loop_safety.js` 拆出
   regressions 同一个理由）。⚠ 拆出来**不需要动任何基线**：门禁棘轮只拦"移除"，新套件在运行期断言棘轮里
   是 note"未入基线"；只需 `package.json` 的 check/test:all + `deploy/ci.sh` 两处登记（漏登记会被 CI 一致性判违例）。
+- **N26（"连续"要按**观测到的轮次**数，不是按台账行数；2026-09-27 运维自查从台账实测抓到）**：
+  上一轮留下的话是"`repeats()` 数的是连续轮数，而间歇可观测的 issue 会被一次观测不到清零"。
+  台账实测形状：`health.warn` **第 16–20 轮连续命中 5 轮**，第 21/22 轮健康面取不到（那两轮的 issues 里是
+  `health.unobserved`）⇒ 旧实现把 `health.warn` 报成 **0 轮**（累计命中其实是 5/22 轮）。两个后果都是真的：
+  ① 没配健康凭据时它**永远进不了自省**（连续数到不了 3）；② **隔轮能观测**时 N22 的门（"连续 ≥3 轮才撤下 `force`"）
+  永远不生效 ⇒ 那个 28s 的强制重取会隔轮一直打上游（R6）。根因是一句语义合流：缺席被当成"好了"，
+  而 `freshRequired` 类（判据**只在健康面里**）的缺席有两种意思 —— "这一轮没观测到"与"观测到了、已经好了"。
+  修法：`repeats()` 里对 `freshRequired` 的 id，**跳过**"那一轮没观测到健康面"的轮次（既不计数也不清零）；
+  观测到却没命中 ⇒ **照旧清零**（"好了"必须归零，否则自省会变成"永不归零"）。
+  ⚠ 桥接**只给**健康面判据（`freshRequired`）：其余 id 仍按严格连续 —— N8 的反面用例（断了就不算连续）原样保留。
+  判据：`test/test_loop_report.js` §N26 四条（生产台账的真实形状 + 三条负向：观测到即归零 / 不够 3 轮不升级 /
+  非 `freshRequired` 的 id 不许沾光）。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里

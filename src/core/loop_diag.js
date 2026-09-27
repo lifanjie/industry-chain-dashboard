@@ -271,13 +271,16 @@ function repeats(obs, ctx) {
   rounds.slice(-8).forEach(r => (r.issues || []).forEach(i => ids.add(i)));
   const out = [];
   ids.forEach(id => {
-    /* ★ 常态/成功类（`steady`）**不进自省** —— 它们的"连续轮数"不含信息（实测 `[warn] repo.clean —— 门禁探针全绿、工作区干净`）；
-     *   唯一实现在这里 ⇒ `--status` 连续视图同源一起干净。条件类 info（`health.unobserved`）照旧升级（N16）。 */
-    if ((RULES.filter(x => x.id === id)[0] || {}).steady) return;
+    const rule = RULES.filter(x => x.id === id)[0] || {};
+    /* ★ N23：`steady`（常态/成功类）不进自省 —— "连续轮数"不含信息（实测 `[warn] repo.clean —— 全绿、干净`）。
+     * ★ N26：`freshRequired` 类（判据只在健康面里）的"连续"按**观测到的轮次**数 —— 健康面取不到的那一轮，
+     *   issue 缺席是"**不知道**"、不是"好了"（旧实现按台账行数 ⇒ 一次观测不到就把 5 轮的连续清零）。 */
+    if (rule.steady) return;
     let n = 0;
     for (let i = rounds.length - 1; i >= 0; i--) {
-      const has = (rounds[i].issues || []).indexOf(id) >= 0;
-      if (!has) break;
+      const rr = rounds[i];
+      if (rule.freshRequired && (rr.issues || []).indexOf("health.unobserved") >= 0) continue;
+      if ((rr.issues || []).indexOf(id) < 0) break;
       n++;
     }
     if (n >= 3) out.push({ id: id, rounds: n });
@@ -310,12 +313,9 @@ function plan(issues, opts) {
 }
 
 /**
- * ★ A8：多个 close_chain 步骤**必须按 `STEPS` 表的下标顺序执行**。
- *   旧实现只按"问题等级 + id"排序 ⇒ `index`（blocker）会排在 `bars`（warn）前面，
- *   于是拿昨日大盘比今日个股 —— 正是 `close_chain.js` 文件头警告的
- *   "顺序错了不会报错，只会**静默产出错数据**"。
- *   这里保持每条动作在列表里的**槽位**不变，只把 chain-step 之间按 STEPS 下标重排
- *   （槽位不变是因为调用方还要用 `level` 决定"先修哪个"，不该被这次重排打乱）。
+ * ★ A8：多个 close_chain 步骤**必须按 `STEPS` 表下标执行**（旧实现按"等级+id"排 ⇒ `index` 会排在 `bars` 前，
+ *   拿昨日大盘比今日个股：不报错、只**静默产错数据**）。这里只重排 chain-step，**槽位不动**（调用方还要用
+ *   `level` 决定先修哪个）。判据与负向用例见方案 §四 A8。
  */
 function orderChainSteps(list, steps) {
   if (!steps || !steps.length) return list;
