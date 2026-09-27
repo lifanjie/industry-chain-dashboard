@@ -80,10 +80,24 @@ function loadLedger(dir, deps) {
   const raw = Array.isArray(j.rounds) ? j.rounds : [];
   const fixed = raw.map(normalizeRound);
   const badRounds = fixed.filter(x => x.bad).length;
-  /* ★ 留证**只做一次**（固定名）：每轮都复制会在数据根里堆出一串同名副本 */
-  let shapeEvidence = null;
-  if (badRounds) { shapeEvidence = p + ".shapes-bad"; try { if (!probeable(fsx, shapeEvidence)) fsx.writeFileSync(shapeEvidence, text, "utf8"); } catch (e) { shapeEvidence = null; } }
+  /* ★ N31：留证**只做一次**（固定名）：每轮都复制会在数据根里堆出一串同名副本。
+   *   ★ N72：但"只做一次"有两个后果**必须如实说出来**，否则两个视图都在替它背书：
+   *     ① **另存失败**（只读卷/被占用/同名目录占位）时旧实现只把 `shapeEvidence` 置 null ⇒
+   *        人看那面**一个字都不说**（"原件另存 X"整段消失），读者以为原件已经留好了 —— 与 §N71 同一条纪律；
+   *     ② 命中**早先留下的那份**时旧实现直接把它当成本次的留证 ⇒ 人看那面印「原件另存 X」，
+   *        而 X 里根本**不是这一份**台账（实测：内容与当前 `loop_log.json` 逐字节不同）。
+   *   ⇒ 多返回三个事实：`shapeEvidenceFresh`（本轮新存）· `shapeEvidenceStale`（用的是早先那份）·
+   *     `shapeEvidenceError`（另存失败的原因，此时 `shapeEvidence` 为 null）。 */
+  let shapeEvidence = null, shapeEvidenceFresh = false, shapeEvidenceStale = false, shapeEvidenceError = null;
+  if (badRounds) {
+    const target = p + ".shapes-bad";
+    try {
+      if (probeable(fsx, target)) { shapeEvidence = target; shapeEvidenceStale = true; }
+      else { fsx.writeFileSync(target, text, "utf8"); shapeEvidence = target; shapeEvidenceFresh = true; }
+    } catch (e) { shapeEvidenceError = String((e && e.message) || e); shapeEvidence = null; }
+  }
   return { version: j.version || 1, rounds: fixed.map(x => x.round), quarantined: null, shapeEvidence: shapeEvidence,
+    shapeEvidenceFresh: shapeEvidenceFresh, shapeEvidenceStale: shapeEvidenceStale, shapeEvidenceError: shapeEvidenceError,
     badRounds: badRounds, error: null, detailFrom: j.detailFrom || null, firstRound: j.firstRound || (fixed[0] ? fixed[0].round.n : null) };
 }
 

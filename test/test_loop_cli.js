@@ -56,7 +56,8 @@ chk("★ N61：`--dry --json` ⇒ stdout **整体**可解析成 JSON（不是「
   "exit " + rDj.status + " / 顶层键 " + (jDj ? Object.keys(jDj).join(",") : "（解析失败）"));
 const rSj = run(["--status", "--json", "--dir=" + dEmpty]), jSj = parseJson(rSj.stdout);
 const NEED = ["ledger", "rounds", "firstRound", "detailFrom", "quarantined", "badRounds", "conflicts", "lastRound", "waits", "attention", "needsHuman", "note",
-  "shapeEvidence", "ledgerError", "rollback", "revertedNoEvidence", "ledgerNotWritten", "quarantineError"];   /* ★ N63 追加 5 个（留证/没写成的轮号）+ ★ N71 追加 quarantineError */
+  "shapeEvidence", "ledgerError", "rollback", "revertedNoEvidence", "ledgerNotWritten", "quarantineError",
+  "shapeEvidenceFresh", "shapeEvidenceError"];   /* ★ N63 追加 5 个（留证/没写成的轮号）+ ★ N71 quarantineError + ★ N72 另存的两个事实 */
 chk("★ N61：`--status --json` ⇒ 整体可解析，且**必需键一个不少**（下游脚本就按这些键读）",
   rSj.status === 0 && !!jSj && NEED.every(k => Object.prototype.hasOwnProperty.call(jSj, k)),
   "缺：" + (jSj ? (NEED.filter(k => !Object.prototype.hasOwnProperty.call(jSj, k)).join(",") || "无") : "（解析失败）"));
@@ -364,6 +365,35 @@ chk("★ N71（端到端，真改名）：人看那面点名被搬走的文件�
   /已留证改名：loop_log\.json\.corrupt-/.test(h15) && !!j15 && typeof j15.quarantined === "string" && fs.existsSync(j15.quarantined) &&
   j15.quarantineError === null && j15.rounds === 0 && j15.attention.some(x => /一轮都没有/.test(x)),
   "JSON.quarantined=" + (j15 && path.basename(j15.quarantined || "")) + " / 存在=" + (j15 && j15.quarantined ? fs.existsSync(j15.quarantined) : "（null）"));
+
+/* ---------------- 16. §N31 的"另存"要说准：本轮新存 / 早先那份（不是这一份）/ 另存失败 ---------------- */
+sec("16. `loop_log.json.shapes-bad` 的三种情形必须分辨得出来（旧实现在失败时**一个字都不说**、在命中早先那份时**谎称是这一份**）");
+const badLed16 = JSON.stringify({ version: 1, rounds: [{ n: 1, at: "T1", phase: "noop", issues: "坏掉了", executed: [] }] });
+const mkSb = (tag, pre) => {
+  const d = path.join(tmp, "d16-" + tag); fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(d, "loop_log.json"), badLed16, "utf8");
+  if (pre === "dir") fs.mkdirSync(path.join(d, "loop_log.json.shapes-bad"), { recursive: true });
+  if (pre === "stale") fs.writeFileSync(path.join(d, "loop_log.json.shapes-bad"), "{ 上一份台账 }\n", "utf8");
+  return d;
+};
+const sb16 = (tag, pre) => { const d = mkSb(tag, pre); return { d: d, h: txt(run(["--status", "--dir=" + d])), j: parseJson(run(["--status", "--json", "--dir=" + d]).stdout) }; };
+/* ⚠ "本轮新存"这条**必须每个视图一个全新目录**：人看那面会真的把副本写出来 ⇒ 同一个目录上再跑 JSON
+ *   就变成"命中早先那份"（`fresh=false`）。这个坑 §N63/§N65/§N71 各踩过一次，本轮**守卫自己也踩了一次**。 */
+const freshH = txt(run(["--status", "--dir=" + mkSb("freshH", null)]));
+const freshJ = parseJson(run(["--status", "--json", "--dir=" + mkSb("freshJ", null)]).stdout);
+const stale16 = sb16("stale", "stale"), fail16 = sb16("fail", "dir");
+chk("★ N72：本轮新存 ⇒ 人看印「**本轮新存**」、机器面 `shapeEvidenceFresh:true`，且那份副本的内容**就是这一份**台账（逐字节相等）",
+  /本轮新存/.test(freshH) && freshJ && freshJ.shapeEvidenceFresh === true && freshJ.shapeEvidenceError === null &&
+  fs.readFileSync(freshJ.shapeEvidence, "utf8") === badLed16,
+  "fresh=" + JSON.stringify(freshJ && freshJ.shapeEvidenceFresh));
+chk("★ N72：命中**早先**留下的那份 ⇒ 人看必须说「**不是这一份**」（实测那份内容与当前台账**不相等**），机器面 `shapeEvidenceFresh:false` —— 旧实现直接印「原件另存 X」，替一份旧快照背书",
+  /不是这一份/.test(stale16.h) && stale16.j && stale16.j.shapeEvidenceFresh === false &&
+  fs.readFileSync(stale16.j.shapeEvidence, "utf8") !== badLed16 && !/本轮新存/.test(stale16.h),
+  "stale fresh=" + JSON.stringify(stale16.j && stale16.j.shapeEvidenceFresh) + " / 内容不等=" + (fs.readFileSync(stale16.j.shapeEvidence, "utf8") !== badLed16));
+chk("★ N72：另存**失败**（同名目录占位）⇒ 人看必须说「**另存也没成功**」且**不许**出现「原件另存」，机器面 `shapeEvidence:null` + `shapeEvidenceError` 非空（旧实现这条信息整个消失，读者以为原件已留）",
+  /另存也没成功/.test(fail16.h) && !/原件另存/.test(fail16.h) && fail16.j && fail16.j.shapeEvidence === null &&
+  typeof fail16.j.shapeEvidenceError === "string" && fail16.j.shapeEvidenceError.length > 0 && fail16.j.badRounds === 1,
+  "fail=" + JSON.stringify(fail16.j && String(fail16.j.shapeEvidenceError).slice(0, 40)));
 
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 H.done();

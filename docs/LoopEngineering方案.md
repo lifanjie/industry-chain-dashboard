@@ -894,6 +894,27 @@ node scripts/loop.js --list-actions
      这两块也交给 `say()`（`--quiet`/`--json` 下一条都不印；**报错照印** —— 参数错/内部错必须说清为什么退出非 0）。
   判据：`node test/test_loop_cli.js` ⇒ **11 项全通过**（真 spawn）；`npm run check` ⇒ **exit 0**（21 条命令、
   16 个套件、CI 一致性 ✓）。
+- **N72（§N31 的"另存"两个盲点：失败时**一声不吭**、命中旧副本时**谎称是这一份**；2026-09-27）**：
+  `loadLedger()` 的 `.shapes-bad` 另存是"**只存第一次**"（固定名，免得每轮堆一串同名副本）。探针（临时目录，三种形态）实测：
+  ① **另存失败**（把 `loop_log.json.shapes-bad` 做成一个**目录** ⇒ `writeFileSync` 抛 EISDIR；只读卷/被占用同理）：
+     旧实现只把 `shapeEvidence` 置 null ⇒ 人看那面的「原件另存 X」整段**消失**，读者以为原件已经留好；
+     机器面 `shapeEvidence: null` 也分不清"没坏"与"想留没留下"（`badRounds` 只说坏了几轮）；
+  ② **命中早先留下的那份**（同名副本已存在）⇒ 旧实现直接把它当成本次的留证，人看印「原件另存 X」，
+     而实测 **X 的内容与当前 `loop_log.json` 不相等**（是**上一份**台账的快照）⇒ 替一份旧快照背书
+     （运维 agent 照它去查"这一轮坏成什么样"，查到的是别的东西）。
+  同一条纪律（先核实再声称，§N71 的直接续集），修法（不碰任何基线）：`loadLedger` 多返回
+  `shapeEvidenceFresh`（本轮新存）· `shapeEvidenceStale`（用的是早先那份）· `shapeEvidenceError`（失败原因，此时 `shapeEvidence: null`）；
+  人看那面按三种情形分别措辞（「（**本轮新存**）」/「⚠ 但那是**早先**留下的那份副本、**不是这一份**台账」/
+  「⚠ **另存也没成功**（原因）⇒ 这一份的原件**没留下**，别再动它」）；`--status --json` 增两个键
+  `shapeEvidenceFresh` / `shapeEvidenceError`（"早先那份"可由 `shapeEvidence 非空 && !fresh` 推出）。
+  判据（`test/test_loop_cli.js` §16，3 项，全部真 spawn + 逐字节比对副本内容）：
+  新存 ⇒ 人看印「本轮新存」+ 机器面 `fresh:true` + **副本内容 == 当前台账**；
+  旧副本 ⇒ 人看必须说「**不是这一份**」+ `fresh:false` + **副本内容 ≠ 当前台账**；
+  失败 ⇒ 人看说「另存也没成功」且**不许**出现「原件另存」+ 机器面 `shapeEvidence:null` + `shapeEvidenceError` 非空。
+  ⚠ **守卫自己又踩了一次那个坑**：第一版在**同一个目录**上先跑人看、再跑 JSON ⇒ 人看那面已经把副本写出来了，
+  JSON 那次就变成"命中早先那份"（`fresh:false`）⇒ 误报红。**"新存"类判据必须每个视图一个全新目录**
+  （§N63/§N65/§N71 已经各踩过一次，这是第 4 次 —— 已写进守卫注释）。
+  判据：`node test/test_loop_cli.js` ⇒ **42 项全通过**；`test_loop_report.js` §N31 的行为不变（仍是"把问题说出来 + exit 0"）。
 - **N71（A13 的"已留证改名"**没核实过**：改名失败时它报的是一份**不存在的**留证；2026-09-27）**：
   `loadLedger()` 的损坏分支是 `try { renameSync(p, bad) } catch (e2) {}` 然后**无条件**返回 `quarantined: bad`。
   注入 fs（`renameSync` 抛 EPERM —— 只读卷 / 文件被占用 / 权限不足，都是真实故障）实测：

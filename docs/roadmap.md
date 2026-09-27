@@ -1099,3 +1099,39 @@ AGENTS.md §0c 与方案 §九 的"守卫在**五套**"同步改成**六套**。
 ⑥ 下一轮候选：**同类"声称了却没核实"的第三处** —— `.shapes-bad`（§N31 的另存）也只在 `badRounds` 时写一次，
 它失败时 `shapeEvidence` 被置 null（这个分支已有），但 `--status`/`--json` 有没有把"另存失败"说出来值得一查；
 以及 `cleanup.js` 的 `dist-zips` 档与 `loop_verify` 在"留证失败"时的分级。
+
+## 二百七十八、§N31 的"另存"两个盲点（N72）（2026-09-27）
+
+**靶子**：上一轮（§二百七十七）修的是"**声称了却没核实**"（A13 的改名）；顺着同一条线问 §N31 的
+`.shapes-bad` 另存 —— 它是"**只存第一次**"（固定名，免得每轮堆一串同名副本）。三种形态实测（临时目录）：
+
+| 形态 | 旧行为（实测） | 现在 |
+|---|---|---|
+| 本轮新存 | 人看「原件另存 X」✓ | 加印「（**本轮新存**）」+ 机器面 `shapeEvidenceFresh:true` |
+| **早先那份还在** | 人看印「原件另存 X」，而实测 **X 的内容与当前台账不相等**（是上一份的快照）⇒ **替旧快照背书** | 人看说「⚠ 但那是**早先**留下的那份副本、**不是这一份**台账」+ `fresh:false` |
+| **另存失败**（同名目录占位 ⇒ EISDIR） | 人看那面「原件另存 X」整段**消失**、一个字不说 ⇒ 读者以为原件已留；机器面只剩 `shapeEvidence:null` | 人看说「⚠ **另存也没成功**（原因）⇒ 这一份的原件**没留下**，别再动它」+ `shapeEvidenceError` |
+
+⚠ "早先那份"这条最阴：它**看起来**是正常的成功输出（有路径、有文件名），只有内容比对才露馅 ——
+运维 agent 照它去查"这一轮坏成什么样"，查到的是**别的东西**。
+
+**做了什么**（不碰任何基线）：`loadLedger` 多返回 `shapeEvidenceFresh` / `shapeEvidenceStale` / `shapeEvidenceError`
+（失败时 `shapeEvidence` 仍是 null）；人看按三种情形分别措辞；`--status --json` 增 `shapeEvidenceFresh` 与
+`shapeEvidenceError` 两个键（"早先那份"可由 `shapeEvidence 非空 && !fresh` 推出）。
+
+**守卫**（`test/test_loop_cli.js` §16，3 项，真 spawn + **逐字节比对副本内容**）：新存 ⇒ 「本轮新存」+ `fresh:true` +
+副本内容 **==** 当前台账；旧副本 ⇒ 「不是这一份」+ `fresh:false` + 内容 **≠** 当前台账；失败 ⇒ 「另存也没成功」
+且**不许**出现「原件另存」+ `shapeEvidenceError` 非空。
+
+**实测**：`node test/test_loop_cli.js` ⇒ **42 项全通过**（39 → 42）。
+⚠ **守卫自己又踩了一次那个坑**：第一版在**同一个目录**上先跑人看再跑 JSON ⇒ 人看那面已把副本写出来，
+JSON 那次就变成"命中早先那份"（`fresh:false`）⇒ 误报红。**"新存"类判据必须每个视图一个全新目录**
+（§N63/§N65/§N71 各踩过一次，这是**第 4 次** —— 已写进守卫注释）。
+
+**判据命令**：`node test/test_loop_cli.js`（看"第 16 节"三行）· `node scripts/loop.js --status --dir=<形状坏台账目录>` · `npm run check`。
+
+**还剩什么**：① **记基线**仍在（`test_loop_cli.js` 运行期项数 39 → 42，基线没动；`--update` 要你点头）；
+② **加锁**（真互斥）仍等你拍板；③ 假红门仍未复现；④ `health.unobserved` 连续 10 轮（要凭据才能点亮）；
+⑤ `loop_core.js` **顶格 450/450**（lint 口径）⇒ 下次改它必须先拆或省行；
+⑥ 下一轮候选：`cleanup.js` 的 `dist-zips` 档（"只留最新一个 zip"，mtime 相同/不可读时留哪一个？）、
+`loop_verify` 在"留证失败"时的分级，以及"**声称了却没核实**"这条线还剩下的地方 ——
+`mergeConflict`/`.conflict-<ts>` 的另存（写入失败时 `saved=null` + 文案已有，但**没有**守卫在钉它）。

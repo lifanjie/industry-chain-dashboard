@@ -258,7 +258,7 @@ function statusJson(o) {
      *   此前机器面一件都没有，agent 只能看到"有 3 轮回滚留了证"这种**没有下一步**的句子。
      *   `ledgerNotWritten` 与表格、`attentionItems()` **同窗**（最近 10 轮），不是"全台账"：
      *   窗口外那 190 轮的老失败在台账里仍然查得到，但不该让这一行**永远在报警**（见 §N58）。 */
-    shapeEvidence: led.shapeEvidence || null, ledgerError: led.error || null,
+    shapeEvidence: led.shapeEvidence || null, shapeEvidenceFresh: led.shapeEvidenceFresh === true, shapeEvidenceError: led.shapeEvidenceError || null, ledgerError: led.error || null,
     rollback: rbFacts,
     revertedNoEvidence: led.rounds.filter(r => r.git && r.git.reverted && !r.botched).length,
     ledgerNotWritten: led.rounds.slice(-10).filter(r => r.ledger && r.ledger.ok === false).map(roundNo),
@@ -290,9 +290,14 @@ function showStatus(o) {
    *   而"台账损坏 + 没有留证 + 原件还在原地 + 本轮从空台账开始"比"已留证"更需要人看。 */
   else if (led.quarantineError) console.log("  ⚠ 上一份台账损坏且**留证失败**（" + led.quarantineError + "）：原件仍在 " +
     core.LEDGER_NAME + "（没被搬走）⇒ 本轮从空台账开始，请人工处理（别以为历史已经存好了）");
-  /* ★ N31：形状不对的轮次**要报出来**（旧行为：`(r.issues || []).forEach` 抛 TypeError ⇒ 退出码 3、只剩一段栈） */
+  /* ★ N31：形状不对的轮次**要报出来**（旧行为：`(r.issues || []).forEach` 抛 TypeError ⇒ 退出码 3、只剩一段栈）
+   *   ★ N72：另存这件事必须**说准** —— 失败（原件没留下）/ 用的是早先那份（不是这一份）/ 本轮新存，三种情形读者要能分辨。 */
   if (led.badRounds) console.log("  ⚠ 台账里有 " + led.badRounds + " 轮**形状不对**（`issues`/`executed` 不是数组）⇒ 已按最小骨架读" +
-    (led.shapeEvidence ? "，原件另存 " + path.basename(led.shapeEvidence) : "") + "；请人工看一眼这份台账");
+    (led.shapeEvidence
+      ? "，原件另存 " + path.basename(led.shapeEvidence) + (led.shapeEvidenceFresh ? "（**本轮新存**）"
+        : "，⚠ 但那是**早先**留下的那份副本、**不是这一份**台账（§N31 只存第一次）⇒ 想要这一份的原件请先自己备份")
+      : "，⚠ **另存也没成功**（" + (led.shapeEvidenceError || "原因未知") + "）⇒ 这一份的原件**没留下**，别再动它") +
+    "；请人工看一眼这份台账");
   /* ★ 下游（含人）读一个数就知道"结构化字段从哪轮起可信"，不必逐轮判 `Array.isArray`。
    *   空串不代表这轮没问题：老轮次**就是没有**该字段，别把缺失当成"0 条"。 */
   if (led.detailFrom) console.log("  `issueDetail` 自第 " + led.detailFrom + " 轮起每轮都有（更早的轮次只当 id 数组用）");
