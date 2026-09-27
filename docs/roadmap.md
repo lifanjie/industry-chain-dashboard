@@ -1332,5 +1332,36 @@ phase=dry · issues(ids)=["flow.carried","flow.missing-old",…,"picks.dossier"]
 新字段挂在已有那行上）· `test_loop.js` 261 → **266**（正好上限）· `regressions` 467 → **479**（未入棘轮）。
 `npm run check` **exit 0**（19 条命令）。
 
+## 二百一十五、`issueDetail` 落进台账：只读 `data/loop_log.json` 的下游也能用（2026-09-27，用户点名）
+
+上一节把字段加进了 `result`（`--json` 直接受益），用户追问的是**台账这条路** —— 只读
+`data/loop_log.json` 的下游脚本也必须拿得到，不能"只有 `--json` 有"。结论：**本来就已经落在台账里**
+（`record()` 存的就是整个 `result`），但**没验过就不算数**，所以本轮补两件事：
+
+**① 落盘实测**（跑**真一轮** `node scripts/loop.js --once --json`，exit 0）：
+
+```
+台账 version=1 · 轮数=14 · 大小=26807 字节
+带 issueDetail 的轮次=1/14（第 14 轮）
+末轮 n=14 phase=noop →
+  {"id":"flow.carried","level":"warn","baseLevel":"info","escalated":true,"repeated":13,"actions":0}
+  {"id":"git.dirty","level":"warn","baseLevel":"warn","escalated":false,"repeated":0,"actions":0}   ← 唯一新鲜告警
+  …（共 7 条）
+```
+
+**② 边界（老轮次没有这个字段）**：字段上线前写的 **13 轮**没有 `issueDetail`。这不是缺陷、
+是**不可事后重建**：`baseLevel` 依赖当时的观测（`levelOf` 里 `flow.carried` 只有非交易日才降到 info），
+凭 id 反推出来的只是伪造。所以契约写成：
+
+- 下游必须 `Array.isArray(round.issueDetail)` 再读；缺字段就当普通 id 数组用，**不许推断原等级**；
+- 台账上限 200 轮 ⇒ 这个边界**自己会老化掉**，不需要人工回填（改台账文件也正是红线）。
+  已写进 `docs/LoopEngineering方案.md` 的"每轮记录"字段表。
+
+**判据**（本仓纪律：判据是**写入物**）：`test_loop_regressions.js` §N16 再加一条
+（**59 → 60 项**）——从内存文件系统里把 `data/loop_log.json` **当外部文件读回来**，
+断言末轮 `issueDetail` 与 `result.issueDetail` **逐字节一致**、且其中含
+`escalated:true && baseLevel:"info"` 的条目。`npm run check` **exit 0**（19 条命令）。
+
+
 
 

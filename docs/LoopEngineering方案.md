@@ -179,6 +179,11 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   要看结构化字段就读 `issueDetail`（与 `--json` 是**同一个对象**，因为 `--json` 打的就是 `rounds: results`）。
   例：`{"id":"flow.carried","level":"warn","baseLevel":"info","escalated":true,"repeated":13,"actions":0}`
   ⇒ 下游脚本据此区分「**稳态沉淀**（`escalated:true`）」与「**新鲜告警**（`escalated:false`，此时 `baseLevel===level`）」。
+  ⚠ **该字段按轮可选**：字段上线（**第 14 轮**，2026-09-27）之前写的轮次**没有** `issueDetail`。
+  只读 `data/loop_log.json` 的下游必须 `Array.isArray(round.issueDetail)` 再读，**缺字段时只当 id 数组用、
+  绝不许推断原等级**（原等级不可事后重建：`levelOf` 依赖当时的观测，例如 `flow.carried` 非交易日才降 info）。
+  台账上限 200 轮 ⇒ 这个边界**自己会老化掉**，不需要人工回填（回填等于伪造历史）。
+  实测（2026-09-27 真一轮后）：`14 轮 / 26,807 字节`，其中带 `issueDetail` 的 **1/14**（第 14 轮）。
 - 证据包：`data/loop_briefs/round-<N>.md`（同样在数据根，含**待人工命令**一节）。
 - **`phase` 的取值与含义**（R10：一律从 `executed` 派生，从不默认成功）：
 

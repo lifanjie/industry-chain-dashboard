@@ -474,5 +474,13 @@ chk("★ N15：`revert({startDirty:true})` 记 skipped，且**一个 git 命令�
     pay.every(x => typeof x.id === "string" && typeof x.actions === "number"),
     JSON.stringify(pay.filter(x => !x.escalated).map(x => x.id + ":" + x.level + "/" + x.baseLevel)));
 
+  /* ★ 落盘判据（本仓纪律：判据是**写入物**）：只读 `data/loop_log.json` 的下游也必须拿到这个字段。
+   *   老轮次（字段上线前写的）没有它 ⇒ 下游要判 `Array.isArray`，不许推断原等级 —— 这条也在文档里。 */
+  const ledFile = JSON.parse(String(fsE.readFileSync(path.join(F.DIR, "loop_log.json"))));
+  const lastRound = ledFile.rounds[ledFile.rounds.length - 1];
+  chk("★ N16：台账**写入物**里也有 `issueDetail`（只读 `data/loop_log.json` 的下游同样能用）",
+    JSON.stringify(lastRound.issueDetail) === JSON.stringify(rE.issueDetail) && lastRound.issueDetail.some(x => x.escalated === true && x.baseLevel === "info"),
+    "台账末轮 issueDetail=" + JSON.stringify(lastRound.issueDetail).slice(0, 120));
+
   H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });
