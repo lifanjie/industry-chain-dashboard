@@ -107,11 +107,6 @@
   **CSP 已于 2026-09-25 从 Report-Only 收紧为强制**（`server.js` 的 `Content-Security-Policy`，`script-src` 无
   `unsafe-inline`/`unsafe-eval`）—— 前提是内联 `<script>` 与内联 `on*` 双双为 0，由 `npm run lint` ⑤ 与
   `test/test_delegation.js` 静态门把守；回退只需把头名加回 `-Report-Only`。
-  - 转换用 `node tools/inline_events_to_delegation.js`（默认 dry-run，`--only=<动作/函数>` 分批，`--apply` 落盘；
-    `--list-manual` 先看"需人工"的**模式频次**，`--probe='<属性体>'`（键盘写 `keydown:if(event.key===…)`）
-    单独跑一条看"判定 + 参数切分 + 翻译"）。扫描面 = 三个页面 + `public/js/*.js`
-    （内联 `on*` 大多写在 JS 拼 HTML 的字符串里：只扫页面会漏掉九成）。
-    转换器会**延用原属性引号**、**跳过注释里的 `on*=`**；拼接参数（`\'' + key + '\'`）原样保留拼接、渲染时才求值。
   - **内置动作**（零参数不写 `data-arg`）：`@stop`（截断整链）· `@hideSelf`（`this.style.display='none'`）·
     `@hideParent`（`this.parentNode.style.display='none'`）· `@hideById`（`getElementById('x').style.display='none'`）·
     `@open`（`openModal(x);renderY()`）· `@seq`（通用顺序动作 `[[函数名,[槽位…]],…]`，末步可写 `["@stop",[]]` 表达旧的 `;return false`）。
@@ -200,21 +195,9 @@
     加排序字段只改 `REG` 一处；两端行字段名不同（`mainFlow/amount` vs `flow/amt`）由 `mob` 列显式写出。
   - 改页面接线后，若某测试断言写死了 `onclick="X()"` 的**具体写法**，把它改成"内联或 `data-act` 两种都接受" ——
     断言该看"接到哪个函数"，不是"用什么语法接"。
-  - **内联 `<script>` 已全部外链化**（`dashboard_boot/app.js`、`mobile_boot/app.js`、`auth_app.js`，共 3568 行）：
-    搬运用 `node tools/extract_inline_script.js --page=… --index=N --name=X.js --apply`（**原地替换**，不挪位置），
-    再 `node tools/frontend_register.js --add=X.js --no-page --apply`。
-  - **页面 `<style>` 也已外链化**（`public/css/dashboard.css`/`mobile.css`/`auth.css`，三页共 **656 行标记 → 0**；
-    页面 846/481/105 → **408/202/75** 行）。URL 仍扁平（`/dashboard.css`），登记面：页面 `<link rel="stylesheet">`
+  - **页面 `<style>` 也已外链化**（`public/css/*.css`）。URL 仍扁平（`/dashboard.css`），登记面：页面 `<link rel="stylesheet">`
     → `sw.js` SHELL（**并升 `CACHE` 版本**）→ `server.js` STATIC_ALLOW → `pack_deploy` FRONTEND；
     `static_paths.js` 的 `STATIC_ROOTS` 多了 `public/css`。
-    ⚠ **"页面还要不要再拆"已经有数字了，别再重新论证**（`archive/dev-scripts/_frontend_split_audit.js`）：
-    三页 **685 行 = 空 59 / 注释 51 / 外链登记 58 / 空挂载点 59 / 真标记 458**，其中**重复标记 0 处** ⇒
-    再拆只能"把真标记搬进 JS 字符串"（失去静态可检查性）或"分段拉取"（多请求 + 首屏布局抖动），**维持不再拆**。
-    ⚠ 两个教训：① 只扫 `<script src>` 的核对脚本会把 CSS 误报成"白名单里没人引用"（`pack_deploy --check` 已扫 `<link>`）；
-    ② **外链后所有"读页面拿样式"的断言都会静默变味**（`indexOf("<style>")`=−1 ⇒ `slice(-1,-1)` 空串 ⇒ 假绿），
-    本轮就因此抓到两条（`--fs`/`font-size` 与 `tbody td:first-child`）并顺带修掉一条**一直靠巧合通过**的断言
-    （`/api/health` 当时只出现在页面 `<style>` 的注释里，检源一直是错的）。真正的证据在浏览器：
-    `test_render_diff` 第 8 节读 `document.styleSheets` 确认三张表都真的被解析（规则数达标）。
     ⚠ 各套件的静态断言要查 JS/CSS 内容时必须用 **`test/_frontend_source.js`** 的 `DESKTOP_SRC()/MOBILE_SRC()`
     （页面标记 + 它加载的脚本 + 它 `<link>` 的样式表；**唯一实现** —— `test_dashboard` 以前自己又写了一份
     `srcPlus`，本轮就因为那份没同步而红了 7 条）；**纯标记**断言用 `htmlMarkup`/`mobMarkup`
