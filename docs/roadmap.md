@@ -1421,3 +1421,50 @@ node scripts/loop.js --once --dry --focus=data --dir=<同一个根>
 **还剩什么**：① 记基线那条残留（等一句"可以"—— 现在它会连 98/76 两个新套件一起记）；② 同类的"口径没讲全"还有一处没查：
 `--skip` 把某类**已有动作**排除掉时，汇总只说"执行 N 个"，不区分"这类本来就没有动作"；
 ③ 假红门仍未复现；④ 生产服务上的"数据面真被修"仍未做。
+
+## 二百五十一、"没有可用动作"的第二个歧义源：`--skip`（N45）（2026-09-27）
+
+**上一节那句"还剩什么 ②"里猜错了口径**（写成"`--skip` 把某类排除掉"，其实 `--skip` 收的是**动作 id**：
+`--skip=data` 会被 A12 直接拒收，`✗ --skip 取值不是已登记的动作 id：data` + **exit 2**）。于是照动作粒度实测：
+
+```
+node scripts/loop.js --once --dry --skip=data.chain-step --dir=<空数据根>
+  [dry] 计划 0 个动作（data 0 / code 0 / agent 0）
+  [dry] ⚠ 有 1 条 blocker 但**没有可用动作** —— 这不是收敛
+```
+
+这条 blocker（`chain.product-missing`）**有** 13 个动作（`data.chain-step` × 13 个步骤），全被 `--skip` 排除 ⇒
+输出与"它压根没有可自动修的动作"**逐字相同**。同一个病灶、另一个入口，与 N44 是同一条纪律。
+
+**改了什么**（分两半，都在小文件里）：
+① `loop_diag.issueDetailOf()` 多一个 **`actionIds`**（`actions` 仍是**条数**，两者同一次映射）——
+   只给条数，下游分不清"本来没动作"与"动作被 skip 排除"；这也是台账/`--json` 的字段，老轮次没有它 ⇒ 下游按 `|| []` 读；
+② 新增**纯函数** `loop_diag.skippedBlockers(issueDetail, {skip, focus})`：报出"动作**一个不剩地**全在 skip 里"的 blocker，
+   `scripts/loop.js` 的汇总据此印一行并给出出路（`去掉 --skip（或换个 focus）再跑一轮就有动作`）。
+   三条边界全部落在纯函数里、**零 spawn** 地单测：**部分跳过不提**（不影响计划，提它是噪音）·
+   **没有动作的不提**（那种"没有可用动作"本来就是实话）· **落在 `--focus` 外的不提**（那是 N44 那行的职责）。
+
+**判据**：`test/test_loop_report.js` §N45 四条（三条正向 + 双向的端到端），实测：
+
+```
+✓ issueDetailOf 发 actionIds：有动作 ⇒ ["data.chain-step"]、无动作 ⇒ []
+✓ skippedBlockers 只报全跳：focus=data ⇒ ["b1"]；skip 再加两条 id ⇒ ["b1","b2"]；不给 focus（= 全部类别）⇒ ["b1","g1"]
+✓ 三条边界：空 skip ⇒ [] · 缺 actionIds ⇒ [] · focus=gate ⇒ 只剩 ["g1"]（data 类的不越界）
+✓ 端到端 --skip=data.chain-step ⇒ 点名「chain.product-missing（动作 data.chain-step）被本轮 `--skip` 全部排除」
+✓ 负向（同一条命令不给 --skip）⇒ 这句不出现
+```
+
+**两个实测教训**（都是本轮踩到的，已写进方案 §九）：
+① **夹具的 blocker 集合依赖整仓门禁状态**：我先把 `test/test_loop.js` 加长到 **283** 行（基线 **261** + 容差 **5**）⇒
+   `npm run check` 真红了（`✗ test/test_loop.js 从 261 行涨到 283 行（+ 22 > 容差 5）`），而**空数据根上凭空多出一条
+   `gate.red`** ⇒ N44 那句"场上只有一条 blocker"的假设当场失效（**代码没错、夹具假设错了**）。断言改成只问
+   "**这条** blocker 有没有被点名"，两个方向都不再依赖门禁状态。
+② `test/test_loop.js` **恰好顶在棘轮上限**（HEAD 实测 **266** = 261 + 5）⇒ 那边**一行都加不得**：
+   新用例只能进 `test_loop_report.js`（无基线、硬上限 800）。这就是"只许拆分、不许加长"在实践里的样子。
+
+**判据总账**：`node test/test_loop_report.js` ⇒ **81 项全通过**（**14.9s**，只比上一节多 1 次 spawn）；
+`test_loop` 56 / `test_loop_safety` 74 / `test_loop_regressions` 98 不变；`npm run check` ⇒ **exit 0**；
+`loop_diag` 355 → **370/378 行**（棘轮内），`scripts/loop.js` 不在长度棘轮范围内。
+
+**还剩什么**：① 记基线那条残留（等一句"可以"）；② 假红门仍未复现；③ 生产服务上的"数据面真被修"仍未做；
+④ `test/test_loop.js` 已顶到上限 ⇒ 下一轮若要动它，得先想清楚往哪拆（不是抬基线）。

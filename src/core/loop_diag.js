@@ -274,8 +274,23 @@ function diagnose(obs, ctx) {
   FOCUS.forEach(f => { focusCounts[f] = issues.filter(i => i.focus === f).length; });
   return { issues: issues, counts: counts, focusCounts: focusCounts };
 }
-/* ★ 给下游脚本的**结构化**诊断（`--json` 与台账同源）：只发 id 的话，"原生告警 vs 自省升级的稳态"下游分不清 */
-const issueDetailOf = (issues) => (issues || []).map(i => ({ id: i.id, focus: i.focus, level: i.level, baseLevel: i.baseLevel || i.level, escalated: !!i.escalated, repeated: i.repeated || 0, actions: (i.actions || []).length }));
+/* ★ 给下游脚本的**结构化**诊断（`--json` 与台账同源）：只发 id 的话，"原生告警 vs 自省升级的稳态"下游分不清。
+ *   ★ N45：`actionIds` 也一样 —— 只给 `actions` 的**条数**，下游分不清"这条 blocker 本来就没有动作"与
+ *   "它的动作被本轮 `--skip` 排除掉了"（`scripts/loop.js` 的汇总要用这个区分，实测见方案 §九 N45）。 */
+const issueDetailOf = (issues) => (issues || []).map(i => ({ id: i.id, focus: i.focus, level: i.level, baseLevel: i.baseLevel || i.level, escalated: !!i.escalated, repeated: i.repeated || 0, actions: (i.actions || []).length, actionIds: (i.actions || []).map(a => a.action) }));
+/** ★ N45：哪些 blocker 的可用动作**一个不剩地全被 `--skip` 排除**了 —— `scripts/loop.js` 的汇总靠它把
+ *   "真的没有可用动作" 与 "有动作、但**人自己**跳过了" 分开（实测：空数据根上 13 个动作全被
+ *   `--skip=data.chain-step` 排除 ⇒ 旧输出照样说"没有可用动作"）。放这里是为了**能单测边界**：
+ *   部分跳过（不影响计划）不提、没有动作的不提、落在 `focus` 外的不提（那是 N44 那行的职责）。 */
+function skippedBlockers(issueDetail, opts) {
+  const o = opts || {}, skip = o.skip || [], focus = o.focus && o.focus.length ? o.focus : null, out = [];
+  (issueDetail || []).forEach(i => {
+    if (i.level !== "blocker" || (focus && focus.indexOf(i.focus) < 0)) return;
+    const ids = i.actionIds || [];
+    if (ids.length && ids.every(a => skip.indexOf(a) >= 0)) out.push({ id: i.id, actionIds: Array.from(new Set(ids)) });
+  });
+  return out;
+}
 function safe(fn, obs, ctx, id) {
   try { return String(fn(obs, ctx)); } catch (e) { return "（规则 " + id + " 的证据渲染失败：" + e.message + "）"; }
 }
@@ -351,4 +366,4 @@ function orderChainSteps(list, steps) {
 /** 证据包渲染搬到了 `loop_brief.js`（文件长度棘轮：六个环路文件都是 0 行余量 ⇒ 按仓里做法拆），此处**再导出**，调用点不变 */
 const { dossier } = require("./loop_brief.js");
 
-module.exports = { RULES, FOCUS, LEVEL_RANK, diagnose, plan, orderChainSteps, dossier, repeats, recently, healthActions, gateActions, issueDetailOf };
+module.exports = { RULES, FOCUS, LEVEL_RANK, diagnose, plan, orderChainSteps, dossier, repeats, recently, healthActions, gateActions, issueDetailOf, skippedBlockers };

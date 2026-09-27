@@ -500,27 +500,56 @@ chk("★ N43：留证必须发生在回滚**之前**（命令序里 `git diff` �
   calls43.filter(c => /^git (diff|reset|checkout)/.test(c)).join(" → "));
 try { fs.rmSync(tmp43, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
-/* ---------------- N44. 「没有可用动作」与「被 `--focus` 挡在外面」必须分得清 ---------------- */
+/* ---------------- N44 / N45. 「没有可用动作」的两种"被挡住"（focus / skip）都必须说清 ---------------- */
 sec("N44 · blocker 落在本轮 `--focus` 之外时单独点名（否则「没有可用动作」会被读成「循环修不了数据」）");
 const tmp44 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep44-"));
-/* 三次真跑（各 ~1.6s，代价换的是**双向**判据）：同一个空数据根（只有 data 类 blocker），
- * 只改 `--focus` 的取值，看这句点名出现/消失 —— 单侧断言分不清"没印"是"不该印"还是"代码没走到"。 */
-const cli44 = (focus) => {
+/* 四次真跑（各 ~1.6s，代价换的是**双向**判据）：同一个空数据根（只有一条 data blocker），
+ * 只改 `--focus` / `--skip` 的取值，看这两句点名出现/消失 —— 单侧断言分不清"没印"是"不该印"还是"代码没走到"。
+ * ⚠ 夹具的诚实边界：这个根上**只有** `chain.product-missing`，但**整仓的门禁状态**会额外造出 `gate.red`
+ *   （工作区里有超长热文件时 lint 就是红的 —— 本轮运维自己撞上过一次，见 roadmap §二百五十一）
+ *   ⇒ 断言只问"**这条** blocker 有没有被点名"，绝不假设"全场只剩它一条"。 */
+const cli44 = (focus, skip) => {
   fs.mkdirSync(path.join(tmp44, "data"), { recursive: true });
   const args = [P("scripts", "loop.js"), "--once", "--dry", "--dir=" + path.join(tmp44, "data")];
   if (focus) args.push("--focus=" + focus);
+  if (skip) args.push("--skip=" + skip);
   try { return execFileSync(process.execPath, args, { encoding: "utf8" }); }
   catch (e) { return String((e.stdout || "") + (e.stderr || "")); }
 };
-const out44gate = cli44("gate"), out44data = cli44("data"), out44none = cli44("");
-const line44 = (s) => (s.split("\n").filter(l => /落在本轮/.test(l))[0] || "").trim();
-chk("★ N44（端到端）：`--focus=gate` 而下一条 blocker 是 data 类 ⇒ 汇总里**点名**「落在本轮 `--focus=gate` **之外**」并给出出路",
+const out44gate = cli44("gate"), out44data = cli44("data"), out44none = cli44(""), out45skip = cli44("", "data.chain-step");
+const line44 = (s, re) => (s.split("\n").filter(l => (re || /落在本轮/).test(l))[0] || "").trim();
+chk("★ N44（端到端）：`--focus=gate` 而那条 data blocker 落在 focus 外 ⇒ 汇总**点名**它并给出出路",
   /落在本轮 `--focus=gate` \*\*之外\*\*/.test(out44gate) && /chain\.product-missing（data）/.test(out44gate) && /用对应的 --focus 再跑一轮/.test(out44gate),
   line44(out44gate).slice(0, 130) || "（没有这一行）");
-chk("★ N44 负向：同一根上换成 `--focus=data`（blocker **就在** focus 内）⇒ 不许点名",
-  !/落在本轮 `--focus=/.test(out44data), "点名行=" + JSON.stringify(line44(out44data)));
-chk("★ N44 负向：不给 `--focus`（= 全部）⇒ 也不许点名（空 focus 数组会让 `indexOf<0` 把**所有** blocker 都算成「之外」）",
+chk("★ N44 负向：同一根上换成 `--focus=data`（它**在** focus 内）⇒ 这句里不许出现它（可以提到别的类，比如 `gate.red`）",
+  !/chain\.product-missing/.test(line44(out44data)), "点名行=" + JSON.stringify(line44(out44data).slice(0, 110)));
+chk("★ N44 负向：不给 `--focus`（= 全部）⇒ 整句都不出现（空 focus 数组会让 `indexOf<0` 把**所有** blocker 都算成「之外」）",
   !/落在本轮 `--focus=/.test(out44none), "点名行=" + JSON.stringify(line44(out44none)));
+
+/* ★ N45 的**边界**走纯函数（不 spawn）：那是 `loop_diag.skippedBlockers()` 的职责，放这里才测得到"部分跳过"这种形态 */
+const idf45 = DG.issueDetailOf([{ id: "a", focus: "data", level: "blocker", actions: [{ action: "data.chain-step" }] }, { id: "b", focus: "data", level: "blocker", actions: [] }]);
+chk("★ N45：`issueDetailOf` 发 `actionIds`（只给**条数**的话，下游分不清「本来没动作」与「动作被 `--skip` 排除」）",
+  JSON.stringify(idf45.map(x => x.actionIds)) === '[["data.chain-step"],[]]' && idf45[0].actions === 1 && idf45[1].actions === 0, JSON.stringify(idf45.map(x => x.actionIds)));
+const DET45 = [{ id: "b1", focus: "data", level: "blocker", actionIds: ["data.chain-step"] },
+  { id: "b2", focus: "data", level: "blocker", actionIds: ["agent.dossier", "data.flow-gap"] },
+  { id: "b3", focus: "data", level: "blocker", actionIds: [] },
+  { id: "w1", focus: "data", level: "warn", actionIds: ["data.chain-step"] },
+  { id: "g1", focus: "gate", level: "blocker", actionIds: ["data.chain-step"] }];
+const sk45 = (o) => DG.skippedBlockers(DET45, o).map(x => x.id);
+chk("★ N45：`skippedBlockers` 只报动作**一个不剩、全**被 `--skip` 排除的 blocker（部分跳过不影响计划 ⇒ 提它是噪音）",
+  JSON.stringify(sk45({ skip: ["data.chain-step"], focus: ["data"] })) === '["b1"]' &&
+  JSON.stringify(sk45({ skip: ["data.chain-step", "agent.dossier", "data.flow-gap"], focus: ["data"] })) === '["b1","b2"]' &&
+  JSON.stringify(sk45({ skip: ["data.chain-step"] })) === '["b1","g1"]',                       /* 不给 focus = 全部类别都在范围内 */
+  JSON.stringify(sk45({ skip: ["data.chain-step"], focus: ["data"] })) + " / " + JSON.stringify(sk45({ skip: ["data.chain-step", "agent.dossier", "data.flow-gap"], focus: ["data"] })) + " / 无 focus=" + JSON.stringify(sk45({ skip: ["data.chain-step"] })));
+chk("★ N45 三条边界：没有动作的（`[]` / 缺字段）不提 · warn 不提 · 落在 `--focus` 外的不提（那是 N44 那行的事）· `--skip` 为空/不给都不提",
+  sk45({ skip: ["data.chain-step"], focus: ["data"] }).join() === "b1" && sk45({ skip: [] }).length === 0 && sk45({}).length === 0 &&
+  sk45({ skip: ["data.chain-step"], focus: ["gate"] }).join() === "g1" && DG.skippedBlockers([], { skip: ["data.chain-step"] }).length === 0,
+  JSON.stringify({ focusData: sk45({ skip: ["data.chain-step"], focus: ["data"] }), 空skip: sk45({ skip: [] }), focusGate: sk45({ skip: ["data.chain-step"], focus: ["gate"] }) }));
+chk("★ N45（端到端）：`--skip=data.chain-step`（该 blocker 的动作全在里面）⇒ 点名「被本轮 `--skip` 全部排除」并给出出路",
+  /可用动作\*\*被本轮 `--skip` 全部排除\*\*/.test(out45skip) && /chain\.product-missing（动作 data\.chain-step）/.test(out45skip) && /去掉 `--skip`/.test(out45skip),
+  line44(out45skip, /被本轮 `--skip`/).slice(0, 130) || "（没有这一行）");
+chk("★ N45 负向：同一条命令**不给** `--skip` ⇒ 这句不出现（二者互为判据：只看单侧分不清「没印」与「没走到」）",
+  !/被本轮 `--skip` 全部排除/.test(out44none), "点名行=" + JSON.stringify(line44(out44none, /--skip/)));
 try { fs.rmSync(tmp44, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
 H.done();

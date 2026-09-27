@@ -370,6 +370,18 @@ async function main() {
     if (uniq.length) console.log("  ⚠ 有 " + uniq.length + " 条 blocker 落在本轮 `--focus=" + focused.join(",") + "` **之外**：" +
       uniq.join("、") + " ⇒ 「没有可用动作 / 这不是收敛」可能只是被 focus 挡在外面（用对应的 --focus 再跑一轮就有动作）");
   }
+  /* ★ N45：同一句话的第二个歧义源 —— `--skip`。实测（2026-09-27）：空数据根上 blocker `chain.product-missing`
+   *   的 13 个动作**全被** `--skip=data.chain-step` 排除 ⇒ 照样印"没有可用动作"，而它其实**有**动作、是人自己跳过的。
+   *   判据（含"部分跳过不提 / 没有动作不提 / focus 外不提"三条边界）在 `loop_diag.skippedBlockers()` 里，可单测。 */
+  if (o.skip && o.skip.length) {
+    const by = diagMod.skippedBlockers(results.reduce((a, r) => a.concat(r.issueDetail || []), []), o);
+    const byId = {};
+    by.forEach(x => { byId[x.id] = x; });
+    const uniqS = Object.keys(byId).map(k => byId[k]);
+    if (uniqS.length) console.log("  ⚠ 有 " + uniqS.length + " 条 blocker 的可用动作**被本轮 `--skip` 全部排除**：" +
+      uniqS.map(x => x.id + "（动作 " + x.actionIds.join("/") + "）").join("、") +
+      " ⇒ 去掉 `--skip`（或换个 focus）再跑一轮就有动作，别把它读成「循环修不了」");
+  }
   if (unsafe.length) console.log("  ✗ " + unsafe.length + " 轮 `unsafe`：git 中途读不到 ⇒ 改了什么无法确认，**别当成功**，请人工看一眼工作区");
   if (dataUnverified.length) console.log("  ⚠ " + dataUnverified.length + " 轮：数据侧未复验通过，但代码侧过了全门 ⇒ 只提交了代码，**没有回滚它**（两件事分开记）");
   if (hardData.length) console.log("  ✗ " + hardData.length + " 轮踩了**数据硬判据**（缺口未下降 / 存档可读天数减少 / 冒出新的 blocker）⇒ 退出码非 0");

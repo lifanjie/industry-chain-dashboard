@@ -185,11 +185,14 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 - 台账：`data/loop_log.json`（**在数据根、被 `.gitignore` 覆盖**，属运行期状态，不入版本，
   与 `picks_log.json` / `walkforward.json` 同一处置）。保留最近 200 轮。
   表头 = `{version, detailFrom, note, rounds}`：`detailFrom` 给下游"结构化字段从哪轮起可信"（见下）。
-- 每轮记录：`{n, at, phase, issues:[id], issueDetail:[{id, focus, level, baseLevel, escalated, repeated, actions}], counts, plan, risk, executed:[{action, status, detail, touched}], verify, git:{head, committed, sha, reverted}, ledger:{ok,error}, botched:{ok, dir, patch, bytes, untracked}, stop, converged, ms}`。
+- 每轮记录：`{n, at, phase, issues:[id], issueDetail:[{id, focus, level, baseLevel, escalated, repeated, actions, actionIds}], counts, plan, risk, executed:[{action, status, detail, touched}], verify, git:{head, committed, sha, reverted}, ledger:{ok,error}, botched:{ok, dir, patch, bytes, untracked}, stop, converged, ms}`。
   ⚠ `issues` 仍是 **id 数组**（`repeats()` 的连续轮次统计按 id 相减、13 轮历史台账也是这个形状）⇒ **不许改成对象**；
   要看结构化字段就读 `issueDetail`（与 `--json` 是**同一个对象**，因为 `--json` 打的就是 `rounds: results`）。
-  例：`{"id":"flow.carried","level":"warn","baseLevel":"info","escalated":true,"repeated":13,"actions":0}`
+  例：`{"id":"flow.carried","level":"warn","baseLevel":"info","escalated":true,"repeated":13,"actions":0,"actionIds":[]}`
   ⇒ 下游脚本据此区分「**稳态沉淀**（`escalated:true`）」与「**新鲜告警**（`escalated:false`，此时 `baseLevel===level`）」。
+  ⚠ **`actionIds` 是 N45 新增的（2026-09-27）**、与 `actions` 是**同一次映射**（`actions` = 条数，`actionIds` = id 数组）：
+  只给条数，下游分不清"这条 blocker **本来就没有**可用动作"与"它的动作**被 `--skip` 排除**了"——
+  `scripts/loop.js` 的汇总正是靠它把这两种情形分开说（见 §九 N45）。老轮次没有这个键 ⇒ 下游按 `|| []` 读。
   `verify` = `{ok, codeOk, dataOk, level, applicable, checks}`：⚠ **`applicable` 是本轮新增（N24）**，
   `false` = 阶梯跑了但**一条判据都不适用**（这一轮没有可验的东西）—— `--status` 的 `验证=` 因此有三格：
   `通过` / `未过` / **`无需`**（老台账没有该字段 ⇒ 照旧按 `ok` 印，**不**误判成「无需」）。
@@ -649,6 +652,21 @@ node scripts/loop.js --list-actions
   判据：`test/test_loop_report.js` §N44 三条（**双向**，同一个空数据根只改 `--focus`）——
   ① `--focus=gate` ⇒ 点名 `chain.product-missing（data）`；② `--focus=data`（在 focus 内）⇒ 不点名；
   ③ 不给 `--focus` ⇒ 不点名。代价：报告套件 **73 → 76 项**、**8s → 13.6s**（三次真 spawn，各 1.6s）。
+- **N45（同一句话的第二个"被挡住"：`--skip`；2026-09-27 顺着 N44 的线索实测出来的）**：N44 只讲了 `--focus`。
+  实测：`--skip=data.chain-step` 把空数据根上 `chain.product-missing` 的 **13 个动作全排除** ⇒ 汇总照样印
+  「有 1 条 blocker 但**没有可用动作**」，而这条 blocker **有**动作 —— 是**人自己**跳掉的。
+  修法分两半：① `loop_diag.issueDetailOf()` 多一个 `actionIds`（只给 `actions` 的**条数**，下游分不清
+  "本来没动作"与"动作被 skip 排除"）；② `loop_diag.skippedBlockers(issueDetail, {skip, focus})` **纯函数**判定
+  "哪些 blocker 的动作**一个不剩地**全在 skip 里"，`scripts/loop.js` 据此多印一行。
+  ⚠ 三条边界写进纯函数、**零 spawn** 地单测：**部分跳过**不提（不影响计划，提它是噪音）· 没有动作的（`[]`/缺字段）不提
+  （那种「没有可用动作」本来就是实话）· 落在 `--focus` 外的别提（那是 N44 那行的职责，否则同一个 blocker 被两行各说一遍）。
+  ⚠ 夹具陷阱（本轮真踩）：**空数据根的 blocker 集合依赖整仓的门禁状态** —— 运维这一轮把
+  `test/test_loop.js` 加长到 283 行（基线 261 + 容差 5 ⇒ **lint 变红**）⇒ 空根上凭空多出一条 `gate.red`，
+  N44 那句"场上只有一条 blocker"的假设当场失效。**代码没错、夹具假设错了** ⇒ 断言改成只问
+  "**这条** blocker 有没有被点名"。同一件事的第二个教训：`test/test_loop.js` **恰好顶在棘轮上限**
+  （266 = 基线 261 + 容差 5）⇒ 那边**一行都加不得**，新用例只能进 `test_loop_report.js`（无基线、上限 800）。
+  判据：`test/test_loop_report.js` §N45 四条（`actionIds` 映射 + `skippedBlockers` 全跳与三条边界 + 端到端
+  `--skip=data.chain-step` 点名 + 不给 `--skip` 不出现）；报告套件 **76 → 81 项**、13.6s → **14.9s**（只多 1 次 spawn）。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里
