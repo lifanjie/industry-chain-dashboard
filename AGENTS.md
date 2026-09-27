@@ -1,7 +1,7 @@
 # AGENTS.md — 产业链每日监控看板（给 AI 助手的工作区约定）
 
 > 这份文件由 DSH 自动加载进每一轮上下文。目的只有一个：**别把时间花在噪音文件上**。
-> 工作树（**不含** `.git` / `node_modules`）实测 **769** 个文件 / **160** MB，其中 **96**% 的体积落在
+> 工作树（**不含** `.git` / `node_modules`）实测 **779** 个文件 / **160** MB，其中 **96**% 的体积落在
 > `data/`+`archive/`+`backups/`+`dist/`+`history_quarantine/`；真正的源码/配置/测试/文档只有 **6** MB。
 > ⚠ 这组数**每天都在变**（`data/` 逐日追加、停车区随归档增删）⇒ **唯一实现是 `node scripts/ws_size.js`**，
 > 正文只引用它的输出；门禁按**带宽**盯着"量级跑偏或口径被悄悄换掉"（带宽写在 `scripts/constraints.js`
@@ -40,7 +40,7 @@
   名字被任何代码文件**消费**就不搬（只被写入的输出/日志才允许搬）。
   但它改不了**别人对它的引用**（`path.join(DIR, "x.js")`、`execFileSync(..., ["x.js"])`、文档里的命令）——
   那些按 `--apply` 末尾打印的"引用点清单"逐条同步（P2 的做法见 `tools/dev/_p2_fix_refs.js`）。
-- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 188 个文件 / 310 处；
+- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 195 个文件 / 329 处；
   `archive/` 有意排除在外 —— 那里面是历史脚本，不再随重构维护）：每搬一步都要跑。
 - **拆大文件的验证链（P2，改 `picks_core.js` 前必读）**：`docs/P2_拆分与逐字节验证.md`。三条固定动作：
   ① 用 **`DSH_DATA_DIR`** 指向**冻结的数据副本**再跑 `--reexport`（产物依赖 `data/` 里逐日增长的存档，
@@ -365,15 +365,15 @@
 
 | 文件 | 大小 | 说明 |
 |---|---|---|
-| `data/daily_bars_long.js` / `data/daily_bars.js` | 9.0MB / 0.4MB | 日线长/短历史，`bars_fetch.js` 生成 |
+| `data/daily_bars_long.js` / `data/daily_bars.js` | **≈17MB / 0.5MB** | 日线长/短历史，`bars_fetch.js` 生成。⚠ **逐日增长**，量级以 `node scripts/ws_size.js` 为准（别再往这一页抄精确值） |
 | `data/flows_long.js` | 7.7MB（**12 行**） | 资金流长历史，一行 ~650KB，**读一行就废掉一段上下文** |
-| `data/cyq_bars_long.js` / `data/cyq_data.js` / `data/cyq_trend.js` / `data/cyq_hist.js` | 2.3MB+ | 筹码长历史与快照，`cyq_fetch.js` 生成 |
-| `data/index_bars.js`、`data/events_data.js`、`data/character_data.js`、`data/fin_data.js`、`data/h1_data.js`、`data/sectors_data.js`、`data/history_recent.js`、`data/picks_data.js`、`data/night_data.js` | 0.1–0.5MB | 收盘链生成 |
-| `data/picks_log.json`（**单行 0.6MB**）、`data/market_latest.json`、`data/alerts_log.json`、`data/leftside_watch.json`、`data/walkforward.json` | | 运行期状态/台账（P4 起都在 `data/`） |
-| `dist/dashboard-deploy.zip` | 6.5MB | 部署包产物（`node tools/pack_deploy.js` 可重生成） |
-| `archive/research/` 下的 `art_*.html`、`jk*.html`、`sina_*.html`、`jsst_*.html`、`zhk_ss.html`、`rf_*.html/txt`、`ls_*.txt`、`qt.txt` | 2.4MB | 2026-08 抓取的文章/财报原始原料，**无代码引用**，只作人工参考（P1 已归档，勿再放回根目录） |
-| `archive/dev-out/` 下的 `_*.txt` / `*.log` | 0.2MB | 开发期一次性脚本的历史输出与日志，可重生成（P1 已归档） |
-| `backups/`、`history_quarantine/`、`*.bak`、`*.pre400` | ~11MB | 备份与迁移前副本，**不是源码** |
+| `data/cyq_bars_long.js` / `data/cyq_data.js` / `data/cyq_trend.js` / `data/cyq_hist.js` | ≈4.9MB（合计） | 筹码长历史与快照，`cyq_fetch.js` 生成 |
+| `data/index_bars.js`、`data/events_data.js`、`data/character_data.js`、`data/fin_data.js`、`data/h1_data.js`、`data/sectors_data.js`、`data/history_recent.js`、`data/picks_data.js`、`data/night_data.js` | 0.06–0.78MB | 收盘链生成 |
+| `data/picks_log.json`（**单行 0.7MB**）、`data/market_latest.json`、`data/alerts_log.json`、`data/leftside_watch.json`、`data/walkforward.json` | | 运行期状态/台账（P4 起都在 `data/`） |
+| `dist/dashboard-deploy.zip` | **≈12MB**（`--slim` ≈3.3MB） | 部署包产物（`node tools/pack_deploy.js` 可重生成；大小随打包清单变，以它的输出为准） |
+| `archive/research/` 下的 `art_*.html`、`jk*.html`、`sina_*.html`、`jsst_*.html`、`zhk_ss.html`、`rf_*.html/txt`、`ls_*.txt`、`qt.txt` | 2.5MB | 2026-08 抓取的文章/财报原始原料，**无代码引用**，只作人工参考（P1 已归档，勿再放回根目录） |
+| `archive/dev-out/` 下的 `_*.txt` / `*.log` | 2.2MB | 开发期一次性脚本的历史输出与日志，可重生成（P1 已归档） |
+| `backups/`、`history_quarantine/`、`*.bak`、`*.pre400` | **≈93MB**（`longhist/` 44.3 + `pre_p2_data/` 40.8 + `root-cleanup/` 1.5 + `*.pre400` 5.2 + `*.tar.gz` 1.0，另 `history_quarantine/` 0.5） | 备份与迁移前副本，**不是源码**。⚠ 逐清理周期变化 ⇒ 明细与退役判据看 `node scripts/cleanup.js` / `docs/停车区清理方案.md` |
 
 **规则**：这些文件只允许"被程序读"，不允许手改；要改内容就改生成器（`*_fetch.js` / `*_core.js`）后重跑。
 需要看它们的结构时，用 `node -e` 打印摘要，不要整文件读进来。
@@ -550,5 +550,5 @@ node tools/dev/_perf_picks.js --fast          # 只量便宜项（约 1 分钟�
   · 「停车区在哪/什么算停着的季度文件/季度结束多少天/能否从 git 取回」的**唯一真相源在归档器**：
     `node scripts/archive_roadmap.js --list-park`（JSON），`cleanup.js` 问它、不另抄正则。
 `docs/roadmap/` 是**归档区**：里面的内容不要再改（要改就改主文件的新节；**分片是搬家，不是改写**）。
-同类：`docs/deploy.md` 103KB、`docs/methodology.md` 98KB。
+同类：`docs/deploy.md` 147KB、`docs/methodology.md` 100KB。
 写完改动后：在 `docs/roadmap.md` 追加本轮小节（含实测数字），必要时同步 `docs/deploy.md` 的变更清单。
