@@ -202,6 +202,32 @@ function listActions() {
   console.log("\n观测面 / 诊断规则见 docs/LoopEngineering方案.md");
   return EXIT.OK;
 }
+/* ★ N63：**"要读盘才能说真话"的事实只有一份实现** —— 此前两个视图各写一份，机器面还漏搬了一半：
+ *   ① 并发留证清单（`loop_log.json.conflict-*`）：两处各写了一遍 `readdirSync + 正则`；
+ *   ② 回滚留证（`loop_botched/round-N.patch`）：人看的那面**真去磁盘看文件在不在**，而机器面
+ *      **一个字段都没有** ⇒ agent 读到 `badRounds:1` 拿不到留给它的原件路径（`shapeEvidence` 同病）、
+ *      读到"回滚前留了证"也不知道那份 patch **还在不在** —— 那正是 §N47 的纪律
+ *      （"说留了证却不看文件在不在 = 假话"）在**第二个视图**上重演。
+ *   ⇒ 事实在这里算一次，人看 / 机器读两面都从这里取（`exists` 已经过真实 fs 判定，
+ *     机器面不必再猜"该信台账还是信磁盘"）。 */
+function scanConflicts(dir) { try { return fs.readdirSync(dir).filter(f => /^loop_log\.json\.conflict-/.test(f)).sort(); } catch (e) { return []; } }
+/** 等着的动作（`pending`/`deferred`）：**窗口 = 最近 10 轮**，与 `attentionItems()` 和 `--status` 的表格同窗。 */
+function waitFacts(led) {
+  const waits = [];
+  led.rounds.slice(-10).forEach(r => (r.executed || []).forEach(x => { if (x.status === "pending" || x.status === "deferred") waits.push({ n: r.n, action: x.action, detail: String(x.detail || "") }); }));
+  return waits;
+}
+/** 回滚留证：`ok:false` 的轮次**没有副本**；`ok:true` 的轮次按"台账记的路径 → 数据根下同名文件"逐条真看磁盘。
+ *   `patch` 一律给出**可用于 `git apply` 的路径**：还在就是解析出来的那个，不在就是台账记的那个（别让人照着一个不存在的路径敲）。 */
+function rollbackFacts(dir, rounds) {
+  return (rounds || []).filter(r => r.botched).map(r => {
+    const base = { n: r.n, bytes: r.botched.bytes || 0, untracked: r.botched.untracked || 0 };
+    if (!r.botched.ok) return Object.assign(base, { ok: false, patch: null, exists: false, error: String(r.botched.error || "") });
+    const p = String(r.botched.patch || ""), alt = path.join(dir, "loop_botched", path.basename(p));
+    const here = !p ? null : (fs.existsSync(p) ? p : (fs.existsSync(alt) ? alt : null));
+    return Object.assign(base, { ok: true, patch: here || p, exists: !!here, error: null });
+  });
+}
 /* ★ N60：`--status --json` —— **给脚本/运维 agent 的那一面**（此前 `--json` 被静默忽略，照样印人看的表）。
  *   它只是同一批纯函数（`loadLedger` / `attentionItems` / `repeats`）的**第二个视图**，所以不碰 `showStatus`：
  *   那边的分支/顺序（尤其"空台账先返回"那条，见 §N59）一行都不动。
@@ -209,18 +235,26 @@ function listActions() {
 function statusJson(o) {
   const core = require("../src/core/loop_core.js");
   const led = core.loadLedger(o.dir, {});
-  const conflict = (() => { try { return fs.readdirSync(o.dir).filter(f => /^loop_log\.json\.conflict-/.test(f)).sort(); } catch (e) { return []; } })();
+  const conflict = scanConflicts(o.dir);
   const rep = require("../src/core/loop_diag.js").repeats(null, { ledger: led });
   const attention = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: conflict.length, repeats: rep });
-  const waits = [];
-  led.rounds.slice(-10).forEach(r => (r.executed || []).forEach(x => { if (x.status === "pending" || x.status === "deferred") waits.push({ round: r.n, action: x.action, detail: String(x.detail || "").slice(0, 200) }); }));
+  const waits = waitFacts(led).map(x => ({ round: x.n, action: x.action, detail: x.detail.slice(0, 200) }));
   const last = led.rounds[led.rounds.length - 1] || null;
   console.log(JSON.stringify({
     ledger: core.ledgerPath(o.dir), rounds: led.rounds.length, firstRound: led.firstRound || null, detailFrom: led.detailFrom || null,
     quarantined: led.quarantined || null, badRounds: led.badRounds || 0, conflicts: conflict,
+    /* ★ N63：留证事实（原件路径 / 台账读不出来的原因 / 回滚副本在不在 / 台账没写成的轮号）——
+     *   此前机器面一件都没有，agent 只能看到"有 3 轮回滚留了证"这种**没有下一步**的句子。
+     *   `ledgerNotWritten` 与表格、`attentionItems()` **同窗**（最近 10 轮），不是"全台账"：
+     *   窗口外那 190 轮的老失败在台账里仍然查得到，但不该让这一行**永远在报警**（见 §N58）。 */
+    shapeEvidence: led.shapeEvidence || null, ledgerError: led.error || null,
+    rollback: rollbackFacts(o.dir, led.rounds),
+    revertedNoEvidence: led.rounds.filter(r => r.git && r.git.reverted && !r.botched).length,
+    ledgerNotWritten: led.rounds.slice(-10).filter(r => r.ledger && r.ledger.ok === false).map(r => r.n),
     lastRound: last ? { n: last.n, at: last.at || null, phase: last.phase || null } : null,
     waits: waits, attention: attention, needsHuman: attention.length > 0,
-    note: "attention/needsHuman **只看台账**；数据面请另跑 `--dry` 看诊断（见 docs/LoopEngineering方案.md §九 N60）"
+    note: "attention/needsHuman **只看台账**；数据面请另跑 `--dry` 看诊断（见 docs/LoopEngineering方案.md §九 N60）；" +
+      "`rollback`/`revertedNoEvidence`/`shapeEvidence`/`ledgerError` 是全台账、`ledgerNotWritten` 与 `waits` 是最近 10 轮（§N63）"
   }, null, 2));
   return EXIT.OK;
 }
@@ -252,7 +286,7 @@ function showStatus(o) {
    *   这里只是给它补上两个"要读盘/要唯一实现"的入参，再照实报"最近一轮到现在多久"。
    *   ⚠ **必须在"空台账就返回"之后**（N59）：这段要读 `rounds[length-1].at`，排在前面时
    *   `--status --dir=<空目录>` 会 `TypeError: … reading 'at'` ⇒ **退出码 3**（而 `node --check` 是绿的）。 */
-  const conflict = (() => { try { return fs.readdirSync(o.dir).filter(f => /^loop_log\.json\.conflict-/.test(f)).sort(); } catch (e) { return []; } })();
+  const conflict = scanConflicts(o.dir);
   const rep = require("../src/core/loop_diag.js").repeats(null, { ledger: led });
   const need = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: conflict.length, repeats: rep });
   const lastR = led.rounds[led.rounds.length - 1], lastMs = Date.parse(String(lastR.at || ""));
@@ -284,17 +318,15 @@ function showStatus(o) {
   /* ★ N47：**回滚了，但活留下了** —— 上面那行只印「已回滚」会让人以为那一轮白干了（N43 留的 patch 谁都没提，
    *   `--status` 里一个字都没有）；反过来，"说留了证"却**不看文件在不在**同样是假话：patch 可能被清理、
    *   或数据根换过位置 ⇒ 逐条真 `existsSync` 再说"还在"。留证**失败**的轮次更要人看（那一轮真的没副本）。 */
-  const bot = led.rounds.filter(r => r.botched), revNoEv = led.rounds.filter(r => r.git && r.git.reverted && !r.botched);
+  const bot = rollbackFacts(o.dir, led.rounds), revNoEv = led.rounds.filter(r => r.git && r.git.reverted && !r.botched);
   if (bot.length) {
-    const badN = bot.filter(r => !r.botched.ok).length;
+    const badN = bot.filter(r => !r.ok).length;
     console.log("  · 有 " + bot.length + " 轮在回滚前**留了证**（成功 " + (bot.length - badN) + (badN ? "、失败 " + badN : "") + "）：");
-    bot.forEach(r => {
-      if (!r.botched.ok) { console.log("      · 第 " + String(r.n).padStart(3) + " 轮  留证**失败**：" + (r.botched.error || "（没记原因）") + " ⇒ 这一轮的改动**没有副本**，别当它还在"); return; }
-      const p = String(r.botched.patch || ""), alt = path.join(o.dir, "loop_botched", path.basename(p));
-      const here = !p ? null : (fs.existsSync(p) ? p : (fs.existsSync(alt) ? alt : null));
-      console.log("      · 第 " + String(r.n).padStart(3) + " 轮  " + path.basename(p) + "（" + (r.botched.bytes || 0) + " 字节" +
-        (r.botched.untracked ? "，另有 " + r.botched.untracked + " 个未跟踪文件只列了名字" : "") + "）—— " +
-        (here ? "文件**还在**：" + here + "　取活：`git apply " + here + "`" : "⚠ **文件已不在**（台账记的路径：" + p + "）"));
+    bot.forEach(f => {
+      if (!f.ok) { console.log("      · 第 " + String(f.n).padStart(3) + " 轮  留证**失败**：" + (f.error || "（没记原因）") + " ⇒ 这一轮的改动**没有副本**，别当它还在"); return; }
+      console.log("      · 第 " + String(f.n).padStart(3) + " 轮  " + path.basename(f.patch) + "（" + f.bytes + " 字节" +
+        (f.untracked ? "，另有 " + f.untracked + " 个未跟踪文件只列了名字" : "") + "）—— " +
+        (f.exists ? "文件**还在**：" + f.patch + "　取活：`git apply " + f.patch + "`" : "⚠ **文件已不在**（台账记的路径：" + f.patch + "）"));
     });
   }
   if (revNoEv.length) console.log("  · 另有 " + revNoEv.length + " 轮 `已回滚`但**没有留证记录**（多为 N43 之前的轮次）⇒ 那些轮次的改动**取不回**，别在 `loop_botched/` 里找");  /* ★ N52：**并发留证**（`loop_log.json.conflict-<ts>`）也要看得见 —— 那是在"别的实例正在写台账"时
@@ -306,8 +338,7 @@ function showStatus(o) {
    *   而 `--status` 那十行长得一模一样 ⇒ 运维看不出"这六轮为什么什么都没做"。
    *   这里把"在等什么"摆出来：动作名 + **台账记的原因**（照抄，不另算）+ 解除办法（取自 `loop_act.manualCommands()`
    *   —— **唯一实现**，CLI 不另写一份）。 */
-  const waits = [];   /* 明细要 `detail`/`n`，所以这里再取一遍（**判定**在 `attentionItems()` 里，那份是唯一实现） */
-  led.rounds.slice(-10).forEach(r => (r.executed || []).forEach(x => { if (x.status === "pending" || x.status === "deferred") waits.push({ n: r.n, action: x.action, detail: String(x.detail || "") }); }));
+  const waits = waitFacts(led);   /* 明细要 `detail`/`n`，所以这里再取一遍（**判定**在 `attentionItems()` 里，那份是唯一实现） */
   if (waits.length) {
     const acts = Array.from(new Set(waits.map(x => x.action)));
     console.log("  · 最近 " + Array.from(new Set(waits.map(x => x.n))).length + " 轮里有动作**一直没跑**（" + waits.length + " 个：等开闸 / 等 agent）：" + acts.join("、"));

@@ -892,6 +892,28 @@ node scripts/loop.js --list-actions
      这两块也交给 `say()`（`--quiet`/`--json` 下一条都不印；**报错照印** —— 参数错/内部错必须说清为什么退出非 0）。
   判据：`node test/test_loop_cli.js` ⇒ **11 项全通过**（真 spawn）；`npm run check` ⇒ **exit 0**（21 条命令、
   16 个套件、CI 一致性 ✓）。
+- **N63（"留了证"在机器面上等于没留：`--status --json` 缺 `shapeEvidence` / 回滚 patch / 没写成的轮号；2026-09-27）**：
+  从"**运维 agent 到底靠什么读这份台账**"出发把三个来源对账（人看的 `--status` · 机器读的 `--status --json` ·
+  台账原始文件 + 磁盘），实测两处：
+  ① **缺陷**：`loadLedger()` 明明返回 `shapeEvidence`（`.shapes-bad` 原件路径）与人看视图要用的那一切，
+     而 `statusJson()` **只搬了台账字段** ⇒ agent 读到 `badRounds:1` 却**拿不到留给它的原件路径**；
+     更糟的是回滚留证：人看的那面**逐条真看磁盘**（"文件**还在**：… 取活：`git apply …`" / "⚠ 文件已不在"），
+     机器面**一个字段都没有** ⇒ 只能读一句"3 轮**回滚前留了证**"—— **没有下一步**。这正是 §N47 的纪律
+     （"说留了证却不看文件在不在 = 假话"）在**第二个视图**上重演，也是本仓第 4 次"判据/视图只看了一半"。
+  ② **重复实现**：`conflict` 扫描（`readdirSync` + 正则）与"等着的动作"筛选在两个视图里**各写了一份** ——
+     同一事实两处代码，正是漂移的温床。⇒ 抽成 `scanConflicts()` / `waitFacts()` / `rollbackFacts()`
+     （**唯一实现**：`exists` 已过真实 fs，`patch` 一律给出**可用于 `git apply` 的路径**），两面都从这里取，
+     人看视图的**输出逐字不变**（由 `test_loop_report.js` 的 N43/N47/N52/N53 与真台账对拍复核）。
+  `--status --json` 新增 5 键：`shapeEvidence` · `ledgerError`（台账损坏的原因，此前**两个视图**都不说）·
+  `rollback[]`（`{n, ok, exists, patch, bytes, untracked, error}`）· `revertedNoEvidence`（全台账）·
+  `ledgerNotWritten[]`（**最近 10 轮**，与表格和 `attentionItems()` 同窗，免得窗口外的老失败让这一行永远报警）。
+  `note` 里写明各自的窗口口径 —— **窗口不一致本身就会变成新的假读数**。
+  判据（`test/test_loop_cli.js` §8，真 spawn）：合成台账里造齐"在 / 丢 / 留证失败"三类回滚副本 + 1 轮台账没写成 +
+  1 轮无留证回滚 + 2 个等着的动作 + `detailFrom` + 并发留证 ⇒ **机器面与人看的那面同数同值**，
+  且 `rollback[].exists` 与**磁盘**逐条一致、`shapeEvidence` 指向的文件**真的存在**（守卫不许空转：
+  三类各断言了一个）。⚠ 一处**探针自己的坑**值得记：起初把"损坏台账"的人看/JSON 两次运行**跑在同一个目录**上，
+  于是第二次读到的已经是被人看那面**改名留证过**的空目录 ⇒ 报出假缺陷"`quarantined` 在 JSON 里是 null"。
+  **一次性留证的场景必须每个视图一个全新目录**（已写进探针注释）。
 - **N62（"`--dry` 不写任何文件、不执行"这句承诺，此前**五套守卫一条都没查过**；2026-09-27）**：
   `--help` / 方案里都写着 `--dry` = 只看诊断与计划、不落盘、不执行动作，而**所有守卫只查过它的退出码与
   stdout 形状**（`test_loop_regressions.js` 查过"数据根被忽略"的判据是**写入物**，但靶子是**真跑**那一轮）

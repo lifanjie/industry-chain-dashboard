@@ -55,7 +55,8 @@ chk("★ N61：`--dry --json` ⇒ stdout **整体**可解析成 JSON（不是「
   rDj.status === 0 && !!jDj && Array.isArray(jDj.rounds) && typeof jDj.blocked === "number" && typeof jDj.failed === "number",
   "exit " + rDj.status + " / 顶层键 " + (jDj ? Object.keys(jDj).join(",") : "（解析失败）"));
 const rSj = run(["--status", "--json", "--dir=" + dEmpty]), jSj = parseJson(rSj.stdout);
-const NEED = ["ledger", "rounds", "firstRound", "detailFrom", "quarantined", "badRounds", "conflicts", "lastRound", "waits", "attention", "needsHuman", "note"];
+const NEED = ["ledger", "rounds", "firstRound", "detailFrom", "quarantined", "badRounds", "conflicts", "lastRound", "waits", "attention", "needsHuman", "note",
+  "shapeEvidence", "ledgerError", "rollback", "revertedNoEvidence", "ledgerNotWritten"];   /* ★ N63 追加 5 个（留证/没写成的轮号） */
 chk("★ N61：`--status --json` ⇒ 整体可解析，且**必需键一个不少**（下游脚本就按这些键读）",
   rSj.status === 0 && !!jSj && NEED.every(k => Object.prototype.hasOwnProperty.call(jSj, k)),
   "缺：" + (jSj ? (NEED.filter(k => !Object.prototype.hasOwnProperty.call(jSj, k)).join(",") || "无") : "（解析失败）"));
@@ -109,6 +110,44 @@ const rReal7 = run(["--once", "--focus=data", "--skip=data.chain-step", "--dir="
 const real7 = snapTree(dReal7);
 chk("★ N62 对照（守卫不许空转）：同参数**去掉 `--dry`** ⇒ 真的写出 `loop_log.json` 与 `loop_briefs/round-1.md`（证明上面那套快照法确实看得见写入）",
   real7.some(p => /^loop_log\.json:/.test(p)) && real7.some(p => /loop_briefs\//.test(p)), "非 dry 写入：" + JSON.stringify(real7));
+
+/* ---------------- 8. 留证事实：机器面必须指得到文件，并与「人看的那面」「磁盘」对上 ---------------- */
+sec("8. `--status --json` 的留证字段要能**指到文件**（回滚 patch 在不在 / 形状不对的原件路径 / 没写成的轮号）");
+const dEv = path.join(tmp, "data-ev"); fs.mkdirSync(path.join(dEv, "loop_botched"), { recursive: true });
+const EV = [];
+for (let n = 1; n <= 12; n++) {
+  const r = { n, at: "2026-09-28T0" + (n % 10) + ":00:00Z", phase: n === 11 ? "failed" : (n === 12 ? "unsafe" : "nochange"), issues: [{ id: "flow.carried", level: "info" }], executed: [], verify: { applicable: false } };
+  if (n >= 4) r.issueDetail = [{ id: "flow.carried", level: "info" }];            /* ⇒ detailFrom=4 */
+  if (n === 5) r.ledger = { ok: false, error: "ENOSPC" };                          /* ⇒ 台账未写成（最近 10 轮内） */
+  if (n === 6) { r.botched = { ok: true, patch: path.join(dEv, "loop_botched", "round-6.patch"), bytes: 1234 }; r.git = { sha: "aaaabbbb", reverted: true }; }
+  if (n === 7) { r.botched = { ok: true, patch: path.join(dEv, "loop_botched", "round-7.patch"), bytes: 99, untracked: 2 }; r.git = { sha: "ccccdddd", reverted: true }; }
+  if (n === 8) { r.botched = { ok: false, error: "磁盘满" }; r.git = { sha: "eeeeffff", reverted: true }; }
+  if (n === 9) r.git = { sha: "11223344", reverted: true };                        /* 回滚了但没留证 */
+  if (n >= 11) r.executed = [{ action: "agent.dossier", status: n === 11 ? "pending" : "deferred", detail: "未配置 --agent-cmd" }];
+  EV.push(r);
+}
+fs.writeFileSync(path.join(dEv, "loop_log.json"), JSON.stringify({ version: 1, detailFrom: 4, firstRound: 1, rounds: EV }, null, 1), "utf8");
+fs.writeFileSync(path.join(dEv, "loop_botched", "round-6.patch"), "diff --git a/x b/x\n", "utf8");   /* 第 6 轮：在 */
+fs.writeFileSync(path.join(dEv, "loop_log.json.conflict-20260928T010000.json"), "{}", "utf8");        /* 并发留证 1 份 */
+const evH = txt(run(["--status", "--dir=" + dEv])), evJ = parseJson(run(["--status", "--json", "--dir=" + dEv]).stdout);
+const evRb = (evJ && evJ.rollback) || [], evTag = evRb.map(f => f.n + ":" + (f.ok ? (f.exists ? "在" : "丢") : "失败"));
+chk("★ N63：`rollback` 逐条与**磁盘**对上（在 / 丢 / 留证失败三类各一），且人看的那面说同样的话 —— 此前机器面**一个字段都没有**（agent 只好猜那几份 patch 还在不在）",
+  !!evJ && JSON.stringify(evTag) === JSON.stringify(["6:在", "7:丢", "8:失败"]) && evRb.filter(f => f.exists).length === 1 &&
+  (evH.match(/文件\*\*还在\*\*/g) || []).length === 1 && (evH.match(/文件已不在/g) || []).length === 1 &&
+  evRb.find(f => !f.ok).patch === null && /git apply/.test(evH),
+  "JSON=" + JSON.stringify(evTag) + " / 人看 还在=" + (evH.match(/文件\*\*还在\*\*/g) || []).length + " 已不在=" + (evH.match(/文件已不在/g) || []).length);
+chk("★ N63：`ledgerNotWritten` / `revertedNoEvidence` / `conflicts` / `waits` / `detailFrom` 与**同一份台账的人看视图**同数同值（两个视图不许各说各话）",
+  !!evJ && JSON.stringify(evJ.ledgerNotWritten) === JSON.stringify([5]) && evJ.revertedNoEvidence === 1 && evJ.conflicts.length === 1 &&
+  evJ.waits.length === 2 && evJ.detailFrom === 4 &&
+  /台账未写成/.test(evH) && /另有 1 轮/.test(evH) && /有 1 份\*\*并发留证/.test(evH) && /没跑\*\*（2 个/.test(evH) && /`issueDetail` 自第 4 轮起/.test(evH),
+  "JSON=" + JSON.stringify({ nw: evJ && evJ.ledgerNotWritten, rev: evJ && evJ.revertedNoEvidence, cf: evJ && evJ.conflicts.length, w: evJ && evJ.waits.length, df: evJ && evJ.detailFrom }));
+const dBad = path.join(tmp, "data-shape"); fs.mkdirSync(dBad, { recursive: true });
+fs.writeFileSync(path.join(dBad, "loop_log.json"), JSON.stringify({ version: 1, rounds: [{ n: 1, at: "2026-09-28T01:00:00Z", phase: "nochange", issues: "坏掉了", executed: [] }] }), "utf8");
+const badH = txt(run(["--status", "--dir=" + dBad])), badJ = parseJson(run(["--status", "--json", "--dir=" + dBad]).stdout);
+chk("★ N63：形状不对的台账 ⇒ 机器面给出 `shapeEvidence` 路径，且**那个文件真的在磁盘上**（人看的那面报同一个文件名）",
+  !!badJ && badJ.badRounds === 1 && typeof badJ.shapeEvidence === "string" && fs.existsSync(badJ.shapeEvidence) &&
+  /形状不对/.test(badH) && badH.indexOf(path.basename(badJ.shapeEvidence)) >= 0,
+  "badRounds=" + (badJ && badJ.badRounds) + " / shapeEvidence=" + (badJ && badJ.shapeEvidence));
 
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 H.done();
