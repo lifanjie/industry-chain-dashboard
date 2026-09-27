@@ -1391,3 +1391,38 @@ node scripts/loop.js --status              # N8：末尾点名「连续 ≥3 轮
 node test/test_loop_regressions.js         # 17 项
 npm run check                              # 全门禁
 ```
+
+## 二百零五、把 `docs/LoopEngineering方案.md` 的数字也纳入 claim 门（2026-09-27，用户点名）
+
+**起因**：上一节 §二百零四·⑤ 留下的缺口 —— `scripts/constraints.js` 的 `DOC_CLAIMS` 只盖 `AGENTS.md` 与
+`docs/deploy.md`，**环路方案的可核数字无人守**（"71 vs 73"那种漂移只能靠人读出来）。用户点名把这份文档也纳入。
+
+**做了什么**：5 条新 claim，正则在**方案文档**里找、实测值从**唯一真相源取**（require 真模块 / 读真源码，不另抄数字）：
+
+| claim id | 文档里那句话 | 真相源 | 实测 |
+|---|---|---|---|
+| `loop-rules` | §四「**表里就是这 16 条**」 | `loop_diag.RULES.length` | **16** |
+| `loop-phases` | R10「清单共 **8** 个」 | `loop_core` 里 `result.phase = …` 出现过的 phase 名，去掉只在 CLI 侧的 `dry` | **8** |
+| `loop-chain-steps` | §一「（**13** 步收盘链）」 | `close_chain.STEPS.length` | **13** |
+| `loop-ledger-cap` | §七「保留最近 **200** 轮」 | `loop_core.LEDGER_CAP` | **200** |
+| `loop-recent-days` | R6「`--recent-days`（默认 **7**）」 | `loop_observe.DEFAULT_RECENT` | **7** |
+
+- 5 个 `expect()` **一律 try/catch 返回 `null`** ⇒ 取不到真值时判语是"**门禁自身的故障**"，**不许静默放行**（复用既有语义）。
+- **只收结构性数字**：行数这类"每改必变"的**不进** claim（盯行数的是 ② 的长度棘轮，基线 `scripts/lint_baseline.json`）。
+  顺带把上一节我在方案 §九 里写进去的"新文件 150 行"换成指向基线的说法 —— 不能一边讲"别复述数字"、一边自己复述。
+- ⚠ `loop-phases` 是**词法**扫描：`result.phase` 的赋值改成常量表之类，这个数字会掉下来 ⇒ **响亮报错**（文档写 8、实测 N），
+  不是静默放过；改写法时同步改 `constraints.js` 里那个函数（注释里写明了）。
+- **负向用例**：`test/test_constraints.js` §2 逐条喂假数字（`99 条` / `9 个` / `12 步` / `999 轮` / `默认 8`）**必须全部报错**；
+  该套件 **128 → 133 项**（+5），文件 577 → 580 行（长度棘轮容差 5 之内，**没有动基线**）。
+- **门禁变强而不是放宽**：`--check` 输出从"文档数字 9 条"变 **14 条**；`constraints_baseline.json` 的 `checks`
+  **不需要改** —— 那条只拦"基线里记过的项不再运行"，**新增项是 note**（实测：跑完 `--check`/`--lint` 全绿，基线文件零改动）。
+- AGENTS.md 同步三处：⑥ 增 **ⓖ**（含"加这套 claim 当天就抓到 71 vs 73"）· §4 的 `constraints --check` 触发行加上这份文档 ·
+  §0c「两套套件」改「三套」（上一节漏改的一处）。
+
+**判据命令**：
+```bash
+node scripts/constraints.js --check   # 文档数字 14 条全部与实测一致（loop-* 5 条在内）
+node test/test_constraints.js         # 133 项（含 5 条环路文档 claim 的负向用例）
+npm run lint                          # 六条规则全绿（② 长度棘轮：test_constraints.js 577→580）
+git diff --stat scripts/constraints_baseline.json   # 应为空：没有写任何基线
+```

@@ -84,6 +84,11 @@
      ⓕ **deploy.md 的可核数字**（与 AGENTS.md 同一套 claim 机制）：`presets` 的 32 套/1106 条/929 只、
        `futures_data` 的 8 分组/45 品种/190 条联动、`engines.node` 下限 —— ⚠ 加这条 claim 时**当场抓到一处真漂移**：
        文档写着"7 分组 / 37 个默认品种 / 179 条"，实测 **8 / 45 / 190**（期货扩到三族后没人回来改部署文档）。
+     ⓖ **环路方案的可核数字**（2026-09-27 用户点名追加）：`docs/LoopEngineering方案.md` 里的
+       **结构性数字**也进了同一套 claim —— `loop-rules`（"16 条"规则）· `loop-phases`（R10 的"8 个"phase）·
+       `loop-chain-steps`（"13 步"收盘链）· `loop-ledger-cap`（台账"200 轮"上限）· `loop-recent-days`（R6"默认 7"）。
+       ⚠ 加这套 claim 的**当天就抓到一处真漂移**：那份文档写着 `test_loop_safety（71 项）` 而 `assert_counts`
+       基线记的是 **73**。行数这类"每改必变"的数字**不进** claim（盯行数的是 ② 的长度棘轮）。
      改 `sw.js` 的 CACHE 或 SHELL 后跑 **`npm run constraints:update`** 同步基线（拒绝绕过那条除外）。
   ⑦ **运行期断言数棘轮**（= `node scripts/assert_counts.js`；**不进 lint，只进 `npm run check`**）——
      ⑥ 的"断言站点棘轮"数的是**源码里的 `chk(` 次数**，拦不住 `if (false) chk(...)` / 提前 `return` /
@@ -310,7 +315,7 @@
 - **验证判据是"问题消失"，不是"命令退出码 0"**：`history_backfill --flow-gap` 在无缺口时同样退出 0，
   拿退出码当判据会让循环每轮都"成功"却什么都没修。代码动作一律过 `npm run check`，红了按 R3 自动回滚。
   L1 另有三条硬判据：缺口行数必须下降、**存档可读天数不得减少**、**after 不得出现新的 blocker**。
-- **红线**（两套套件逐条断言）：绝不 `push`/`--force`/`reset --hard`；起点不干净**或
+- **红线**（三套套件逐条断言）：绝不 `push`/`--force`/`reset --hard`；起点不干净**或
   `git status` 读不到**都禁用代码动作；`git status --porcelain` 的**八进制转义必须还原**（本仓文档全是中文路径，
   不还原则提交必然 `fatal: Invalid path`）；清理未跟踪文件**绝不用 `-x`**；每轮一个提交、可逐个 `git revert`。
 - **失败必须是失败**：`phase` 一律从 `executed` + 阶梯的**分档**结论派生
@@ -390,7 +395,7 @@
 | `node test/test_sectors_verify.js` | <1s | 改 `src/fetch/sectors_verify.js`（两融官方第二源）后（纯函数 + 注入 HTTP，零网络） |
 | `node test/test_sina_flow.js` | **< 1s** | 改 `src/shared/sina_flow.js` 或**任何抓新浪日级资金流的地方**后（URL 参数 / 缓存 / 失败回退 + **静态守卫**：全仓只许该模块持有接口字面 URL）。⚠ 新浪那个接口**会忽略 `num`**：漏 `page=1&sort=opendate&asc=0` 就回 4020 天 / **1067KB**（实测 `server.js` 两处 + `snapshot_core` 一处都漏过）⇒ 手机页每 15 秒轮询一次、每只票白下 1MB |
 | `node test/test_constraints.js` | <1s | 改 `scripts/constraints.js` 或它的基线后（含**负向用例**：喂坏数据必须报错） |
-| `node scripts/constraints.js --check` | <1s | 改 `AGENTS.md` **或 `docs/deploy.md`** 的**数字/清单** / `sw.js` 的 SHELL 或 CACHE / `package.json` 的 check / 增删测试文件后（`npm run lint` 的 ⑥ 已含它；`--list` 只看现状，`--update --reason=` 重设基线） |
+| `node scripts/constraints.js --check` | <1s | 改 `AGENTS.md` / `docs/deploy.md` / **`docs/LoopEngineering方案.md`** 的**数字/清单** / `sw.js` 的 SHELL 或 CACHE / `package.json` 的 check / 增删测试文件后（`npm run lint` 的 ⑥ 已含它；`--list` 只看现状，`--update --reason=` 重设基线） |
 | `npm run assert-counts` | **~13s** | 改任何测试套件后（**已在 `npm run check` 里**）——真跑全部套件、核对**运行期**项数未下降（防 `if (false) chk(...)` 这类运行期空转；`--update` 拒绝记低） |
 | `npm run acceptance` | **1s** | 动**目录结构 / 拆分面 / 根目录文件 / CI 清单**后（16 项结构不变量；**已在 `npm run check` 里**，判据见 `docs/工程优化验收清单.md`） |
 | `node tools/pack_deploy.js --check` | 数秒 | 加/删文件、改 `STATIC_ALLOW` / 打包清单后 |

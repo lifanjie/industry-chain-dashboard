@@ -86,6 +86,37 @@ function requireCounts() {
 }
 /** `check` / `test:all` 这类复合命令拆成单条（按 && 切） */
 function splitCmds(s) { return String(s || "").split("&&").map(x => x.trim()).filter(Boolean); }
+
+/* ---------- 环路方案（`docs/LoopEngineering方案.md`）的可核数字 ----------
+ * 每一处都**从唯一真相源取**（require 真模块 / 读真源码），不另抄一份数字。
+ * ⚠ 这些 expect() 一律 try/catch 返回 `null`：`checkDocClaims` 对 null 的判语是
+ *   "这是门禁自身的故障，不是文档的问题" —— 取不到真值时**不许静默通过**。
+ * 只收"结构性数字"（规则数 / phase 数 / 链步数 / 台账上限 / 缺口窗口）：
+ * 行数这类**每改必变**的不进 claim（要盯行数的是 lint 的文件长度棘轮）。 */
+function loopRules() {
+  try { return require(path.join(ROOT, "src", "core", "loop_diag.js")).RULES.length; } catch (e) { return null; }
+}
+function loopChainSteps() {
+  try { return require(path.join(ROOT, "src", "server", "close_chain.js")).STEPS.length; } catch (e) { return null; }
+}
+function loopLedgerCap() {
+  try { return require(path.join(ROOT, "src", "core", "loop_core.js")).LEDGER_CAP; } catch (e) { return null; }
+}
+function loopRecentDays() {
+  try { return require(path.join(ROOT, "src", "core", "loop_observe.js")).DEFAULT_RECENT; } catch (e) { return null; }
+}
+/** `loop_core` 里出现过的 phase 名（`result.phase = …` 那些行）去掉只在 CLI 侧的 `dry`。
+ *  ⚠ 词法扫描：`result.phase` 的赋值**改了写法**（例如常量表）会让这个数字掉下来 ——
+ *  那是**响亮地报错**（文档写 8、实测 N），不是静默放过；改写法时同步改这里。 */
+function loopPhases() {
+  try {
+    const names = new Set();
+    read(path.join("src", "core", "loop_core.js")).split("\n").filter(l => /result\.phase\s*=/.test(l))
+      .forEach(l => (l.match(/"([a-z]+)"/g) || []).forEach(q => names.add(q.slice(1, -1))));
+    names.delete("dry");
+    return names.size;
+  } catch (e) { return null; }
+}
 /** 每个测试文件里的断言站点数（`chk(` 调用）—— 防"删断言让门变绿" */
 function assertSites() {
   const dir = path.join(ROOT, "test");
@@ -97,7 +128,10 @@ function assertSites() {
 }
 
 /* =============================================================================
- * ① 文档数字自检 —— AGENTS.md 里的可核数字必须等于实测
+ * ① 文档数字自检 —— 三份"说明书"里的可核数字必须等于实测：
+ *   `AGENTS.md`（每轮注入 AI 的上下文）· `docs/deploy.md`（照它部署的人）·
+ *   `docs/LoopEngineering方案.md`（环路自己的契约）。三份都只收**结构性数字**，
+ *   高波动的给 `tol` 带宽，历史快照位写 `null`（不核）。
  *   `expect` 返回数组，与正则捕获组**位置对应**；某一位写 `null` = 该数字是历史快照，不核。
  * ==========================================================================*/
 const DOC_CLAIMS = [
@@ -129,7 +163,26 @@ const DOC_CLAIMS = [
   /* ★ 这条是"加了 claim 才发现的漂移"：上线时文档写 7 分组 / 37 品种 / 179 条，
    *   实测 **8 / 45 / 190**（期货扩到三族后没人回来改部署文档）—— 已按实测更正并锁住。 */
   { id: "deploy-futures", file: "docs/deploy.md", re: /（(\d+)\s*分组\s*\/\s*(\d+)\s*个默认品种\s*\/\s*期货→A股联动\s*(\d+)\s*条/g,
-    what: "futures_data.js 的「分组数 / 默认品种数 / 联动条目数」", expect: () => futuresCounts() }
+    what: "futures_data.js 的「分组数 / 默认品种数 / 联动条目数」", expect: () => futuresCounts() },
+  /* ★ 2026-09-27（用户点名）：`docs/LoopEngineering方案.md` 也纳入文档数字门。
+   *   为什么它值得：这份方案是环路自己的**契约**，读它的人（与人喂给 AI 的上下文）会照着它的数字做判断；
+   *   而 §九 自己那一节讲的就是"别再让文档说假话"。**纳入当天就抓到一处真漂移**：
+   *   它写着 `test_loop_safety（71 项）`，而 `scripts/assert_counts.json` 的基线里记的是 **73**（reason 就写着「71→73」）。 */
+  { id: "loop-rules", file: "docs/LoopEngineering方案.md", re: /\*\*表里就是这\s*(\d+)\s*条\*\*/g,
+    what: "loop_diag.RULES 的条数（加规则必须同时加覆盖用例）",
+    expect: () => { const n = loopRules(); return n == null ? null : [n]; } },
+  { id: "loop-phases", file: "docs/LoopEngineering方案.md", re: /清单共\s*(\d+)\s*个/g,
+    what: "loop_core 的 phase 个数（R10 那 8 个；CLI 侧的 dry 不算）",
+    expect: () => { const n = loopPhases(); return n == null ? null : [n]; } },
+  { id: "loop-chain-steps", file: "docs/LoopEngineering方案.md", re: /（(\d+)\s*步收盘链）/g,
+    what: "close_chain.STEPS 的步数",
+    expect: () => { const n = loopChainSteps(); return n == null ? null : [n]; } },
+  { id: "loop-ledger-cap", file: "docs/LoopEngineering方案.md", re: /保留最近\s*(\d+)\s*轮/g,
+    what: "loop_core.LEDGER_CAP（台账保留轮数）",
+    expect: () => { const n = loopLedgerCap(); return n == null ? null : [n]; } },
+  { id: "loop-recent-days", file: "docs/LoopEngineering方案.md", re: /`--recent-days`（默认\s*(\d+)\s*）/g,
+    what: "loop_observe.DEFAULT_RECENT（R6 的缺口窗口）",
+    expect: () => { const n = loopRecentDays(); return n == null ? null : [n]; } }
 ];
 
 /* =============================================================================
@@ -535,6 +588,7 @@ function main() {
 }
 
 module.exports = { walkJs, requireCounts, splitCmds, assertSites, checkDocClaims, checkDocPaths, extractTableNames,
+  loopRules, loopPhases, loopChainSteps, loopLedgerCap, loopRecentDays,
   makeDocPathResolver, presetsCounts, PATH_CLAIMS, roadmapState, compareRoadmap, DEFAULT_ROADMAP_CAP, SHELL_RULE,
   compareShell, compareGates, compareCi,
   gateWeakening, checksWeakening, readShell, shellState, gateState, readBase, DOC_CLAIMS };

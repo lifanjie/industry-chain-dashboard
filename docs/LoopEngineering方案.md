@@ -248,7 +248,7 @@ node scripts/loop.js --list-actions
   `constraints` / `assert_counts` 的基线各自用留痕开关记录了一次**内容重分布**（不是放宽）。
   ⚠ **第二次拆分（2026-09-27，同样没有抬高任何棘轮）**：N6/N7/N8/N9 的回归要加 17 条断言，
   而 `test_loop_safety.js` 已贴着长度棘轮（基线 576，容差 5 行）—— 棘轮的设计意图就是"真需要更长就**拆分**"，
-  于是第三条套件独立成 `test/test_loop_regressions.js`（新文件 150 行，未入长度基线）；
+  于是第三条套件独立成 `test/test_loop_regressions.js`（未入长度基线，行数以 `scripts/lint_baseline.json` 为准）；
   同时 `loop_core.js` 那处改动靠**把逻辑抽成纯函数 `dataWrittenIgnored()`** 压到 **+5 行**（正好在容差内）。
   `check` / `test:all` / `deploy/ci.sh` 三处同步登记（CI 一致性由 ⑥ 的 ⓓ 守着）。
   · 16 条诊断规则**逐条**用夹具触发（审计 A17.4 抓过这条：旧文档写"逐条验"，实测只覆盖 5/16）；
@@ -281,6 +281,14 @@ node scripts/loop.js --list-actions
     现在三条：`{brief}` 必须被替换成证据包路径（不许把占位符原样交给 shell）、
     agent 退出码非 0 ⇒ 动作状态是 `error`（**不许把外部 agent 的失败记成成功**）、
     命令里没写 `{brief}` ⇒ 追加在末尾（绝不能把证据包丢了）。
+- **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
+  原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
+  `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里
+  `result.phase` 出现过的 phase 名去掉 CLI 侧的 `dry`）· `loop-chain-steps`（§一的"13 步"↔ `close_chain.STEPS.length`）·
+  `loop-ledger-cap`（§七的"200 轮"↔ `loop_core.LEDGER_CAP`）· `loop-recent-days`（R6 的"默认 7"↔ `loop_observe.DEFAULT_RECENT`）。
+  ⚠ 只收**结构性数字**：行数、"第几步"、"实测分布"这类**每改必变/是历史快照**的不进 claim
+  （要盯行数的是 `npm run lint` 的文件长度棘轮；基线在 `scripts/lint_baseline.json`）。
+  负向用例在 `test/test_constraints.js` §2（逐条喂假数字必须报错），判据命令 `node scripts/constraints.js --check`。
 - 另有一条**不进程 `npm run check`** 的真 git 守卫：`scripts/loop_a4_selfcheck.js`（`npm run loop:a4`，
   已登记进 `deploy/ci.sh`）。它跑真 git，验"git 的字节 → 还原 → 再交给 git"这条往返，
   含**反向对照**（把旧的错误输入喂给 git，确认它真的失败）与**重命名方向**（文本 vs `-z` 相反）。
