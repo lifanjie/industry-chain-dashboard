@@ -725,6 +725,32 @@ chk("★ N88 边界：两个 zip 的 mtime **一模一样**时也要**留下恰�
   fs.readdirSync(d28b).filter(f => /\.zip$/.test(f)).length === 1,
   "剩 " + JSON.stringify(fs.readdirSync(d28b).sort()));
 
+/* ---------------- 29. 健康面的**等级词表**：看板能报的每一档，环路的诊断都必须接得住（N89） ---------------- */
+sec("29. `snapshot_health` 能报出的每一档 `level`，`loop_diag` 都要有规则接住（跨模块词表对齐；新加一档不许静默漏过）");
+const DG29 = require(P("src", "core", "loop_diag.js"));
+const SH_SRC29 = fs.readFileSync(P("src", "core", "snapshot_health.js"), "utf8");
+/* 词表从**看板自己的源码**里取（`push("x", …)` 与 `level === "x"` 两处），不另抄一份 */
+const LEVELS29 = [...new Set([].concat(
+  [...SH_SRC29.matchAll(/push\("([a-z]+)"/g)].map(m => m[1]),
+  [...SH_SRC29.matchAll(/x\.level === "([a-z]+)"/g)].map(m => m[1]),
+  [...SH_SRC29.matchAll(/level = "([a-z]+)"/g)].map(m => m[1])
+))].filter(x => /^[a-z]+$/.test(x)).sort();
+const healthIssues29 = (lvl) => {
+  const d = DG29.diagnose(F.dayObs({ health: { level: lvl, headline: "合成健康面", items: [] } }), F.CTX_OK);
+  return d.issues.map(i => i.id);
+};
+const covered29 = {};
+LEVELS29.forEach(l => { covered29[l] = healthIssues29(l); });
+chk("★ N89：词表来自 `snapshot_health` 源码（实测 `[" + LEVELS29.join(",") + "]`，≥3 档 ⇒ 不许空转）；每一档都有对应的诊断结论 —— `error` ⇒ **blocker**、`warn` ⇒ warn、`ok` ⇒ 一条健康问题都不报（级别语义不许漂）",
+  LEVELS29.length >= 3 && LEVELS29.indexOf("error") >= 0 && LEVELS29.indexOf("warn") >= 0 && LEVELS29.indexOf("ok") >= 0 &&
+  covered29.error.indexOf("health.error") >= 0 && covered29.warn.indexOf("health.warn") >= 0 &&
+  covered29.ok.every(id => !/^health\.(error|warn)$/.test(id)) &&
+  (() => { const lv = {}; DG29.RULES.forEach(r => { if (r.id === "health.error") lv.error = r.level; if (r.id === "health.warn") lv.warn = r.level; }); return lv.error === "blocker" && lv.warn === "warn"; })(),
+  "词表=" + JSON.stringify(LEVELS29) + " / 各自结论=" + JSON.stringify(covered29));
+chk("★ N89：看板报 `error` 时该规则必须带 `freshRequired`（A3：判据只在健康面里 ⇒ 取不到重取的健康面时记「无法复验」，不许据此回滚代码）",
+  (() => { const r = DG29.RULES.filter(x => x.id === "health.error")[0]; return !!r && r.freshRequired === true && typeof r.actions === "function"; })(),
+  "health.error 的 freshRequired=" + (DG29.RULES.filter(x => x.id === "health.error")[0] || {}).freshRequired);
+
 (async () => {
   /* ★ N80：**记录里要有侧文件路径**（此前只在 `error` 的散文里 ⇒ 机器面得靠字符串解析才找得到自己那份）。
    *   走真 `runRound`（内存里给一份**过期**视图 ⇒ 必然并发）：临时数据根 + 只读地看一眼真仓库的 git 状态，

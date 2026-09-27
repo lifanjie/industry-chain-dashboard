@@ -1111,3 +1111,39 @@ error="…⇒ **没有覆盖它**，本轮记录另存也失败了（ENOSPC: no 
 （**受结构性限制**：需注入式 harness，而 safety 581/582、regressions 800/800 都顶格 ⇒ 要动就得先拆或新开套件）、
 `cleanup.js` 的 `backups/`/`archive/dev-out` 两档（同 dist-zips：都用 `ROOT`，但**没有**可重定向的根 ⇒
 要不要统一给它们一个（`DSH_*` 或一个 `--root`）属**先问人**的事），以及门禁耗时（套件 46s）。
+
+## 二百九十三、健康面的**等级词表**没人对齐（N89）（2026-09-27）
+
+**靶子**：`/api/health` 是观测面的**唯一实现**（§三），环路只**消费**它的结论。
+但"看板能报哪几档 `level`"与"环路接得住哪几档"是**两个模块各自的字符串** ——
+看板哪天加一档（比如给数据中断单列 `critical`），环路这边没有规则匹配它，于是：
+**健康面已被观测到**（不是 `health.unobserved`）、**却一条问题都不报** ⇒ 诊断看起来是干净的。
+这正是"跨模块词表漂移"的静默形态（同 §N32 的 `DSH_HEALTH_*` 点名守卫）。
+
+**先查证两处易错点（都**没有问题**，记下来免得别人再查一遍）**：
+① 门禁探针**崩掉**（`lint` 非 0 但没有可解析的违例）⇒ `gate.red` 的判据是 `gates.ok === false`
+（**看退出码**，不是看违例条数）⇒ 照样是 **blocker**；`repo.clean` 又要求 `gates.ok` 为真
+⇒ **不会把崩掉的门禁读成绿的**；
+② 词表实测就是 `["error","ok","warn"]`（`snapshot_health` 的 `push(...)` 与聚合比较两处），
+而 `health.error`(blocker) / `health.warn`(warn) / `health.unobserved`(info) 正好覆盖非 `ok` 的两档 ✓。
+
+**做了什么**（不碰任何基线）：把这条**对齐**变成机器判据 —— `test_loop_cli.js` §29 **从看板源码里取词表**
+（`push("x", …)` / `x.level === "x"` / `level = "x"` 三处正则，**不另抄一份**），再**行为式**地喂给
+`loop_diag.diagnose()`：每一档都必须给出对应结论（`error` ⇒ 含 `health.error` 且级别为 **blocker**、
+`warn` ⇒ `health.warn`、`ok` ⇒ 一条健康问题都不报），另钉 `health.error` 必须带 `freshRequired`（A3：
+判据只在健康面里 ⇒ 取不到重取的健康面时记「无法复验」，不许据此回滚代码）。
+
+**实测**：词表 `["error","ok","warn"]`（3 档）；各自结论 `{"error":["health.error","repo.clean"],"ok":["repo.clean"],"warn":["health.warn","repo.clean"]}`；
+`node test/test_loop_cli.js` ⇒ **76 项全通过**（74 → 76）。
+
+**判据命令**：`node test/test_loop_cli.js`（看"第 29 节"两行）· `npm run check`。
+
+**还剩什么**：① **记基线**仍在（`test_loop_cli.js` 运行期项数 74 → 76，基线没动；`--update` 要你点头）；
+② **加锁**（真互斥）：**有量化依据**的待决项（台账 8/8 不丢，代价是并发轮次停在侧文件里）；
+③ 假红门仍未复现；④ `health.unobserved` 连续 10 轮（要凭据才能点亮）；
+⑤ `loop_core.js` **顶格 450/450**（lint 口径）⇒ 下次改它必须**先拆或省行**；
+⑥ 下一轮候选：**并回命令**仍等你拍板（信息已在 §二百八十四备齐）；另有 `loop_verify` 在"留证失败"时的分级
+（**受结构性限制**）、`cleanup.js` 的 `backups/`/`archive/dev-out` 两档（同 dist-zips 都用 `ROOT` 且无可重定向的根 ⇒
+要不要统一给一个根属**先问人**的事）、门禁耗时（套件 46.8s），以及**同样的"跨模块词表"核对**还能扩到别处
+（本轮已核 `snapshot_health`→`loop_diag`；`loop_act` 的动作 `kind`/`risk` 与 `loop_diag` 的动作引用早由 §3 的
+"跨表不变量"盯着 ✓）。

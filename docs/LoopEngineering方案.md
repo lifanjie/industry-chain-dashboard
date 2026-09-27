@@ -917,6 +917,21 @@ node scripts/loop.js --list-actions
      这两块也交给 `say()`（`--quiet`/`--json` 下一条都不印；**报错照印** —— 参数错/内部错必须说清为什么退出非 0）。
   判据：`node test/test_loop_cli.js` ⇒ **11 项全通过**（真 spawn）；`npm run check` ⇒ **exit 0**（21 条命令、
   16 个套件、CI 一致性 ✓）。
+- **N89（健康面的**等级词表**没人对齐：看板新加一档，环路会静默漏过；2026-09-27）**：
+  `/api/health` 是观测面的**唯一实现**（§三），环路只**消费**它的结论。但"看板能报哪几档 level"
+  与"环路接得住哪几档"是**两个模块各自的字符串** —— 看板哪天加一档（比如给数据中断单列 `critical`），
+  环路这边没有规则匹配它，于是：**健康面已被观测到**（不是 `health.unobserved`）、**却一条问题都不报**
+  ⇒ 诊断看起来是干净的。这正是"跨模块词表漂移"的静默形态（同 §N32 的 `DSH_HEALTH_*` 点名守卫）。
+  先查证两件容易出事的地方（都**没有问题**，记下来免得别人再查一遍）：
+  ① 门禁探针**崩掉**（lint 非 0 但没有可解析的违例）⇒ `gate.red` 的判据是 `gates.ok === false`（**看退出码**，
+     不是看违例条数）⇒ 照样是 **blocker**；`repo.clean` 又要求 `gates.ok` 为真 ⇒ **不会把崩掉的门禁读成绿的**。
+  ② 词表实测就是 `["error","ok","warn"]`（`snapshot_health` 的 `push(...)` 与聚合比较两处），
+     而 `health.error`(blocker)/`health.warn`(warn)/`health.unobserved`(info) 正好覆盖非 `ok` 两档 ✓。
+  修法（不碰任何基线）：把这条**对齐**变成机器判据 —— `test_loop_cli.js` §29 **从看板源码里取词表**
+  （`push("x", …)` / `x.level === "x"` / `level = "x"` 三处正则，不另抄一份），再**行为式**地喂给
+  `loop_diag.diagnose()`：每一档都必须给出对应结论（`error` ⇒ 含 `health.error` 且级别为 **blocker**、
+  `warn` ⇒ `health.warn`、`ok` ⇒ 一条健康问题都不报），另钉 `health.error` 必须带 `freshRequired`（A3）。
+  判据：`node test/test_loop_cli.js` ⇒ **76 项全通过**（74 → 76）。
 - **N88（`dist-zips` 档**从来没有守卫**，而且它的 `.sha256` 判据是**前缀**匹配；2026-09-27）**：
   这一档会去删 `<仓库>/dist` 里的旧部署包 —— 而它**用 `ROOT` 而不是数据根** ⇒ 想写判据就得动**真** `dist/`
   （实测那儿躺着 11.8MB 的发布包）⇒ 这就是它长期没有守卫的原因（也是"**判据写不出来 = 等于没判据**"的又一例）。
