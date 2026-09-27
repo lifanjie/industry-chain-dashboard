@@ -133,11 +133,11 @@ const chk = H.chk, sec = H.sec;
   chk("连续 3 轮命中 ⇒ 升级", DG.repeats({}, { ledger: { rounds: [{ issues: ["x"] }, { issues: ["x"] }, { issues: ["x"] }] } })[0].rounds === 3);
   chk("★ 负向：只连续 2 轮**不**升级", DG.repeats({}, { ledger: { rounds: [{ issues: ["x"] }, { issues: ["x"] }] } }).length === 0);
   chk("★ 中断即归零", DG.repeats({}, { ledger: { rounds: [{ issues: ["x"] }, { issues: ["x"] }, { issues: ["x"] }, { issues: [] }] } }).length === 0);
-  chk("升级标记落在原 issue 上（escalated + repeated）", (() => {
+  chk("升级标记落在原 issue 上（escalated + repeated + **原等级 baseLevel**，否则读者会当成原生 warn）", (() => {
     const d = DG.diagnose(dayObs(), { gates: { ok: true, violations: [] }, git: { ok: true, dirty: false },
       ledger: { rounds: [{ issues: ["health.unobserved"] }, { issues: ["health.unobserved"] }, { issues: ["health.unobserved"] }] } });
     const i = d.issues.filter(x => x.id === "health.unobserved")[0];
-    return i && i.escalated === true && i.repeated === 3;
+    return i && i.escalated === true && i.repeated === 3 && i.level === "warn" && i.baseLevel === "info";
   })());
 
   /* ---------------- 7. 计划 ---------------- */

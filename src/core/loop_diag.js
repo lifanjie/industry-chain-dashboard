@@ -248,8 +248,10 @@ function diagnose(obs, ctx) {
   const repeat = repeats(obs, c);
   repeat.forEach(x => {
     const base = issues.filter(i => i.id === x.id)[0];
-    if (base) { base.repeated = x.rounds; base.level = base.level === "blocker" ? "blocker" : "warn"; base.escalated = true; }
-    else issues.push({ id: "loop.repeat:" + x.id, focus: "robust", level: "warn", repeated: x.rounds, escalated: true,
+    /* ★ 记下**升级前**的等级：不记的话，读的人会把"自省升上来的 warn"当成原生 warn
+     *   （实测 2026-09-27：稳态 6 条 warn 里 5 条都是这么来的，运维自己都误读过一次）。 */
+    if (base) { base.repeated = x.rounds; base.baseLevel = base.level; base.level = base.level === "blocker" ? "blocker" : "warn"; base.escalated = true; }
+    else issues.push({ id: "loop.repeat:" + x.id, focus: "robust", level: "warn", repeated: x.rounds, escalated: true, baseLevel: "info",
       title: "`" + x.id + "` 已连续 " + x.rounds + " 轮未消（自动修复无效）",
       evidence: "台账里最近 " + x.rounds + " 轮都命中同一条 ⇒ 升级为人工/agent 处理，别再加一轮同样的动作",
       actions: c.agentCmd ? [{ action: "agent.dossier", args: { topic: "repeat:" + x.id }, why: "自动修复已被证明无效" }] : [] });
@@ -354,7 +356,7 @@ function dossier(obs, diag, meta) {
   L.push("");
   if (!diag.issues.length) L.push("（无）");
   diag.issues.forEach(i => {
-    L.push("### [" + i.level + "] `" + i.id + "`（" + i.focus + "）" + (i.escalated ? " ⇧ 已升级（连续 " + i.repeated + " 轮）" : ""));
+    L.push("### [" + i.level + "] `" + i.id + "`（" + i.focus + "）" + (i.escalated ? " ⇧ 已升级：原等级 " + (i.baseLevel || "info") + " → " + i.level + "（连续 " + i.repeated + " 轮未消）" : ""));
     L.push("");
     L.push("- " + i.title);
     L.push("- 证据：" + i.evidence);

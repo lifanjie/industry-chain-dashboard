@@ -1259,3 +1259,32 @@ R2 的"起点必须干净"只拦 code/agent **动作**，**拦不住回滚** —
 `test_loop_safety.js` 只剩 **2 行**余量（基线 576 + 5 vs 实测 579），所以那里一条都塞不下。
 `npm run check` **exit 0**（19 条命令；`⑥` 文档数字 16 条、`⑦` 运行期断言棘轮未降）。
 
+## 二百一十三、控制台把"自省升级"说出来，并带上升级前的等级（2026-09-27，用户点名）
+
+上一节 ④ 里我提的那件事，用户拍板做：`loop.repeat` 会把连续 ≥3 轮的 issue 一律 `info → warn`，
+而 stdout 只印"（已连续 N 轮未消）"、**不印原等级** ⇒ 稳态的 6 条 warn 里有 5 条其实是这么来的，
+**我自己上一轮就按"原生 warn"写进了汇报与文档**。改法三处（都不加功能，只把已有判定说清楚）：
+
+- `diagnose` 升级时记下 `baseLevel`（原来是 `base.level` 被直接覆盖掉，原等级**从此丢失**）；
+  兜底那条 `loop.repeat:<id>`（原 issue 本轮没命中）也标 `baseLevel:"info"`。
+- 控制台与证据包打印**同一句话**：`⇧ 已升级：原等级 info → warn（连续 N 轮未消）`。
+  原生 warn 升级后显示 `warn → warn` —— **如实不修饰**，不假装它降过级。
+
+实测（真台账 13 轮，`node scripts/loop.js --once --dry`，**exit 0**）：
+
+```
+诊断：7 条（blocker 0 / warn 7 / info 0）
+  [warn]（⇧ 已升级：原等级 info → warn，连续 13 轮未消） flow.carried —— …（非交易日快照 ⇒ 正常）
+  [warn]（⇧ 已升级：原等级 warn → warn，连续 13 轮未消） flow.missing-old —— …
+  [warn] git.dirty —— 工作区不干净（5 个文件有改动）⇒ 本轮**禁用代码动作**      ← 原生 warn，不带 ⇧
+  [warn]（⇧ 已升级：原等级 info → warn，连续 4 轮未消） loop.repeat:repo.clean —— …
+```
+
+**判据**（`test_loop_regressions.js` §N16 四条，套件 **53 → 57 项**；`test_loop.js` 那条升级断言的
+同一行补上 `baseLevel === "info"`，**行数不变**）：升级后 `level=warn` 而 `baseLevel=info` ·
+控制台那行必须命中 `[warn]（⇧ 已升级：原等级 info → warn，连续 3 轮未消） health.unobserved` ·
+证据包里是**同一句话** · **反面：只有升级过的那条印「已升级」**（没升级的不许跟着沾）。
+`test_loop_regressions.js` 439 → **467** 行（未入长度基线）；`loop_diag.js` 381 → **383**（正好容差上限）、
+`loop_core.js` 仍 **450**（净 0）。`npm run check` **exit 0**（14 个套件运行期项数未下降）。
+
+

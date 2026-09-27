@@ -296,8 +296,12 @@ node scripts/loop.js --list-actions
     命中 warn 并请一次 agent**（实测 0925 929/929、0926 679/929、0927 929/929 carried）。
     现在 `loop_observe.dayStats` 多带 `nonTrade`/`snapDate`（两个信号任一），`flow.carried` 降到 **info 且零动作**，
     标题点名"非交易日快照 ⇒ 正常"；真交易日却大面积搬移**照样 warn + 请 agent**（有反面用例）。
-    ⚠ `loop.repeat` 的升级会把连续 ≥3 轮的 info 抬成 warn，所以周末那两条在 stdout 里仍显示 `[warn]`，
-    但**动作数为 0、不进计划** —— 关键就在这一点（不花上游/agent 预算）。
+    ⚠ `loop.repeat` 的升级会把连续 ≥3 轮的 info 抬成 warn —— stdout 现在**自己写明**这件事：
+    `[warn]（⇧ 已升级：原等级 info → warn，连续 N 轮未消）`。**2026-09-27 之前只印「已连续 N 轮未消」**，
+    不印原等级 ⇒ 读的人（含写这段文档的人）会把**稳态**误读成告警 —— 那次运维自查就是这么写错的。
+    `diagnose` 因此在升级时把原等级记进 `baseLevel`（证据包与 stdout 打印**同一份判定**，
+    原生 warn 升级后显示 `warn → warn`，如实不修饰）。这类条目的**动作数为 0、不进计划**
+    —— 关键就在这一点（不花上游/agent 预算）。
   · **N12（非交易日的判据改用**独立交易日历**）**：N11 只信**存档自己打的标**，而那份标是**写它的人按"周末"判的** ——
     实测 2026-09-25（中秋，周五）**没有** `nonTrade`，于是节假日仍会误报。现在新增
     `src/shared/trading_days.js`：唯一真相源 = `daily_bars_long.js` 的 `DATES_LONG`（`bars_fetch` 由各股真实日期

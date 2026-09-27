@@ -434,5 +434,33 @@ chk("★ N15：`revert({startDirty:true})` 记 skipped，且**一个 git 命令�
   chk("★ N15 反面（守卫不许空转）：起点干净、本轮自己弄脏 + 门红 ⇒ **必须回滚**",
     rC.git.reverted === true && runC.cmds.some(c => /^git reset/.test(c)) && runC.cmds.some(c => /^git checkout/.test(c)),
     "phase=" + rC.phase + " reverted=" + rC.git.reverted);
+  /* =======================================================================
+   * N16. 自省升级要**在控制台说出来**，并带上**升级前**的等级
+   *   实测背景（2026-09-27 运维自查）：稳态 6 条 warn 里 **5 条是 `diagnose` 自省出来的**
+   *   （`info → warn`），而控制台只印"（已连续 N 轮未消）"、不印原等级 ⇒ **写文档的人自己都把
+   *   稳态误读成告警**（我上一轮就写错了）。证据包里一直有 `⇧ 已升级`，控制台是另一处打印。
+   * ======================================================================= */
+  sec("N16 · 「⇧ 已升级」要连**原等级**一起印（控制台 + 证据包，同一份判定）");
+  const LED = { version: 1, rounds: [{ issues: ["health.unobserved"] }, { issues: ["health.unobserved"] }, { issues: ["health.unobserved"] }] };
+  const dE = DG.diagnose(F.dayObs(), Object.assign({}, F.CTX_OK, { ledger: LED, withPicks: false }));
+  const iE = dE.issues.filter(i => i.id === "health.unobserved")[0];
+  chk("★ N16：升级后 `level` 是 warn，但**原等级留在 `baseLevel`**（不记就会被当成原生 warn）",
+    !!iE && iE.escalated === true && iE.level === "warn" && iE.baseLevel === "info" && iE.repeated === 3,
+    iE && "level=" + iE.level + " baseLevel=" + iE.baseLevel + " repeated=" + iE.repeated);
+
+  const fsE = mkFs();
+  const logsE = [];
+  await CO.runRound(Object.assign(opts(mkRun("dirtyStart"), fsE), { log: (s) => logsE.push(String(s)), ledger: LED }));
+  const lineE = logsE.filter(s => /health\.unobserved/.test(s))[0] || "";
+  chk("★ N16：控制台那行印 `⇧ 已升级：原等级 info → warn`（旧文案只有「已连续 N 轮未消」）",
+    /\[warn\]（⇧ 已升级：原等级 info → warn，连续 3 轮未消） health\.unobserved/.test(lineE), JSON.stringify(lineE.trim()));
+  const briefE = String(fsE.readFileSync(path.join(F.DIR, "loop_briefs", "round-1.md")));
+  chk("★ N16：证据包里是同一句话（判定只有 `diagnose` 一份，两处打印不许各说各的）",
+    /⇧ 已升级：原等级 info → warn（连续 3 轮未消）/.test(briefE),
+    briefE.split("\n").filter(l => /已升级/.test(l))[0] || "（没找到）");
+  chk("★ N16 反面：**只有**升级过的那条印「已升级」（没升级的不许跟着沾）",
+    logsE.filter(s => /已升级/.test(s)).length === 1 && /health\.unobserved/.test(logsE.filter(s => /已升级/.test(s))[0] || ""),
+    JSON.stringify(logsE.filter(s => /已升级/.test(s)).map(s => s.trim().slice(0, 44))));
+
   H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });
