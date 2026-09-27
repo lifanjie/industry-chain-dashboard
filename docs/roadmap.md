@@ -985,3 +985,37 @@ for (… ) { if (i > 0 && o.gapMs) sleepSync(o.gapMs); … }        // ← 睡�
 
 **还剩什么**：① **记基线**（两层理由同上：新套件未入基线 + 报告套件贴死上限）；② **加锁**仍等你拍板；
 ③ 假红门仍未复现（它是**红一次就留证**的设计，只能等它自己再出现）。
+
+## 二百六十二、§2 的"逐条点名"要真的对得上（N56）（2026-09-27）
+
+**怎么发现的**：读 §2 红线表时顺手把每一行"守在哪"列的**符号**拿去源码里查了一遍（这是那张表的承诺：
+"逐条点名守着它的断言"）。12 个符号**全都存在** ✓ —— 但 **R1 那一行的"理由"是错的**：
+
+```
+| R1 | 绝不 git push … | loop_git.js 只导出 status/changedSince/commit/revert | … |
+node -e "Object.keys(require('./src/core/loop_git.js')).join(', ')"
+⇒ CLEAN_EXCLUDES, CFG, unquotePath, splitRename, parsePorcelain, parsePorcelainZ, status, changedSince, commit, revert, revertHint   （11 个）
+```
+
+那句"只导出 4 个"正是 R1"绝不 push"的**论据**，而它早就漂了（后来加了常量和两个 `porcelain` 解析器）。
+**R1 的守卫本身是真的**（`test/test_loop_safety.js:70`："任何 git 调用都不含 push/remote/--force/reset --hard"
+—— 行为断言，逐条扫 argv，且带 `gitCalls.length >= 6` 的不空转守卫 ✓），所以这不是"缺守卫"，而是
+**"文档拿一句已经假的理由去背书一条真规则"** —— 本仓最忌讳的那一类。
+
+**改了什么**：① R1 那行的理由改成**真实且可检**的（能改仓库状态的只有 `commit`/`revert`，其余是常量
+`CFG`/`CLEAN_EXCLUDES` 与纯解析器；两条写路径的 argv 由固定白名单拼装），并写明"**别再写'只导出 status/
+changedSince/commit/revert'**"；② 加一条**入口级静态守卫**（§N56）：`loop_git` 源码**先剥注释**后不许出现
+`push`/`remote`/`fetch`/`-x`/`--force`/`--hard`/`--no-verify` 字面量，且必须扫到 **≥6 个** `run("git"` 调用点
+（实测 **9 个** ⇒ 守卫不空转）。剥注释这步是必须的（文件注释里就有"绝不用 `-x`"这类说明文字，不剥会假红）。
+
+**判据**：`test/test_loop_report.js` §N56（1 条静态，实测"git 调用点 9 个 / 越界开关 无 ✓"）
++ `test_loop_safety.js:70` 的行为断言（原有）⇒ 报告套件 **118 → 119 项**、`npm run check` ⇒ **exit 0**。
+
+**⚠ 同一轮里还修了两处我自己的账**：① 上一轮的 R12 行被我的插入**拆成了三行**（markdown 表格破了）⇒
+合回一行（用探针验证 `| R1 |`/`| R5 |`/`| R12 |` 三行都以 `|` 收尾 ✓）；② 报告套件**贴死 800 行**这件事
+本轮顺手解决：删掉 **28 行与紧随其后的 `sec("Nxx · …")` 标题完全重复**的分节注释（`/* ---- N26. … */` 那类），
+**报告套件 797 → 774 行**（留出 26 行余量），断言一条未动、项数照旧（119）。
+于是"每加一条断言就得先删别处"的窘境**暂时解除**（但根治仍要记基线，见"还剩什么①"）。
+
+**还剩什么**：① **记基线**（`npm run lint:baseline` + `assert_counts --update`）—— 余量有了，但两个新套件
+仍未入基线、断言站点棘轮仍只许增不许减；② **加锁**仍等你拍板；③ 假红门仍未复现。

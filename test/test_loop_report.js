@@ -36,7 +36,6 @@ const chk = H.chk, sec = H.sec;
 (async () => {
 H.begin();
 
-/* ---------------- N24. `验证=` 的第三个取值 ---------------- */
 sec("N24 · `验证=` 不许把「没有可验的东西」印成「通过」（判据 `ladder().applicable` 一路进台账）");
 const lad = (over) => V.ladder(Object.assign({ need: "data", executed: [], diagBefore: { issues: [] }, diagAfter: { issues: [] }, obsBefore: null, obsAfter: null }, over || {}));
 chk("★ N24：本轮无动作（need=none）⇒ `applicable=false` 而 `ok=true` —— 正是旧实现印「通过」的那一格",
@@ -64,7 +63,6 @@ try {
   chk("N24：`applicable=true` 且 `ok` ⇒ 仍印 `通过`（三格都验到）", /验证=通过/.test(line(3)), line(3).trim().slice(0, 90));
 } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ } }
 
-/* ---------------- N25. 自省的合成分支必须给动作 ---------------- */
 sec("N25 · 自省的合成分支（本轮观测不到那个 issue）也必须给动作，否则整轮会被报成「收敛」");
 const repLed = (n) => ({ rounds: Array.from({ length: n }, () => ({ issues: ["health.warn"] })) });
 const dSyn = DG.diagnose(F.dayObs({ health: null }), Object.assign({}, F.CTX_OK, { ledger: repLed(3) }));
@@ -75,7 +73,6 @@ chk("★ N25：`health.warn` 连续 3 轮 + 本轮健康面取不到 ⇒ 合成�
 chk("★ N25 负向（守卫不许空转）：只连续 2 轮 ⇒ 不合成、也没有任何 `loop.repeat:*`",
   DG.diagnose(F.dayObs({ health: null }), Object.assign({}, F.CTX_OK, { ledger: repLed(2) })).issues.every(i => !/^loop\.repeat:/.test(i.id)));
 
-/* ---------------- N26. 「连续」要按**观测到的轮次**数 ---------------- */
 sec("N26 · `freshRequired` 类的「连续」按观测到的轮次数 —— 一次观测不到不清零，不观测就照旧清零");
 const W = ["health.warn"], U = ["health.unobserved"];
 const rep = (rounds) => DG.repeats({}, { ledger: { rounds: rounds.map(issues => ({ issues: issues })) } }).map(x => x.id + "×" + x.rounds);
@@ -87,7 +84,6 @@ chk("★ N26 负向：只 2 轮命中 + 观测不到 ⇒ 不够 3 轮，不升�
 chk("★ N26 负向：**非** `freshRequired` 的 id（`flow.missing-old`）夹着观测不到的一轮 ⇒ 照旧归零（桥接只给健康面判据）",
   rep([["flow.missing-old"], ["flow.missing-old"], ["flow.missing-old"], U]).length === 0);
 
-/* ---------------- N27. 自省只计数，不改规则给的等级 ---------------- */
 sec("N27 · 自省只**计数**、不改规则给的等级（只有显式 `escalateOnRepeat` 的才抬；旧实现一律 info→warn）");
 const led3 = (id) => ({ rounds: [1, 2, 3].map(() => ({ issues: [id] })) });
 const lvlOf = (obs, id) => DG.diagnose(obs, Object.assign({}, F.CTX_OK, { ledger: led3(id) })).issues.filter(i => i.id === id)[0] || {};
@@ -104,7 +100,6 @@ chk("★ N27 负向：显式声明 `escalateOnRepeat` 的 `health.unobserved` **
 chk("★ N27 负向：连续的事实不丢 —— 未升级的条目 `repeated` 仍记着，`repeats()` 仍返回它（`--status` 连续视图不空）",
   c27.repeated === 3 && DG.repeats({}, { ledger: led3("flow.carried") }).some(x => x.id === "flow.carried"));
 
-/* ---------------- N28. 读数与事实不符的三处（stdout 的「缺 N 天」+ 证据包两处） ---------------- */
 sec("N28 · stdout 的「缺 N 天」口径错位 + 证据包（交给外部 agent 的那份）的两处硬伤");
 const brf = DG.dossier(F.dayObs({ health: null }), DG.diagnose(F.dayObs({ health: null }), F.CTX_OK),
   { round: 9, git: { dirty: false, head: "abc12345", branch: "master" }, gates: { ok: true, violations: [] } });
@@ -124,7 +119,6 @@ try {
     /资金流缺口 \d+ 天/.test(line28) && !/，缺 \d+ 天/.test(line28), line28.trim().slice(0, 110));
 } finally { try { fs.rmSync(tmp28, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ } }
 
-/* ---------------- N29. 自省自己的产物不许再自省（套娃） ---------------- */
 sec("N29 · 自省自己的产物（`loop.repeat:*`）不许再被自省 —— 否则套娃成 `loop.repeat:loop.repeat:*`");
 const ledNest = { rounds: Array.from({ length: 8 }, () => ({ issues: ["health.unobserved", "loop.repeat:health.warn"] })) };
 const obsH = F.dayObs({ health: { level: "warn", headline: "留意", items: [{ level: "warn", text: "板块资金流本次未取到" }] } });
@@ -136,7 +130,6 @@ chk("★ N29：`repeats()` 也不许把派生 id 当「连续命中」返回（�
 chk("★ N29 负向（守卫不许空转）：**合法**的合成（基础 id 本轮未命中但台账里连续 ≥3 轮）照旧给动作 —— N25 不许被这条改掉",
   dNest.issues.some(i => i.id === "loop.repeat:health.unobserved" && (i.actions || []).length > 0));
 
-/* ---------------- N30. 文件长度棘轮到顶 ⇒ 按仓里做法拆分（证据包渲染独立） ---------------- */
 sec("N30 · 六个环路文件都是 0 行余量 ⇒ 拆出证据包渲染（调用点不变、零依赖、不许成环）");
 const LB = require(P("src", "core", "loop_brief.js"));
 const briefPath = P("src", "core", "loop_brief.js"), diagPath = P("src", "core", "loop_diag.js");
@@ -150,7 +143,6 @@ chk("★ N30：宿主已不再持有那段实现（拆分不许被**静默撤回
 chk("★ N30：搬迁不是改写 —— 渲染出来的四个小节都在（含 N28 修过的计数行）",
   (() => { const pk = LB.dossier(F.dayObs({ health: null }), DG.diagnose(F.dayObs({ health: null }), F.CTX_OK), { round: 1 }); return ["## 一、", "## 二、", "## 三、", "## 四、"].every(s => pk.indexOf(s) >= 0) && /- 历史存档：\d+ 天/.test(pk); })());
 
-/* ---------------- N31. 台账形状不对不许抛栈（A13 的另一半）+ 台账读写独立成模块 ---------------- */
 sec("N31 · 台账**形状**不对（JSON 合法、字段类型错）⇒ 最小骨架 + 报数 + 留证一次（旧行为：抛栈、退出码 3）");
 const CO = require(P("src", "core", "loop_core.js"));
 const LL = require(P("src", "core", "loop_ledger.js"));
@@ -180,7 +172,6 @@ try {
     code31 === 0 && /形状不对/.test(out31) && /shapes-bad/.test(out31), "exit " + code31);
 } finally { try { fs.rmSync(tmp31, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ } }
 
-/* ---------------- N32. `health.unobserved` 要**可行动**（光说「没观测到」没用） ---------------- */
 sec("N32 · 盲飞那条告警要说清**怎么点亮健康面**（否则运维只能看见一句「未观测到」）");
 const TD = require(P("src", "shared", "trading_days.js"));
 const AC = require(P("src", "core", "loop_act.js"));
@@ -193,7 +184,6 @@ chk("★ N32：点名变量**不许漂移** —— 证据里出现的每个 `DSH
   (() => { const named = Array.from(new Set((hUn.evidence + hUn.title).match(/DSH_HEALTH_[A-Z]+/g) || [])); return named.length >= 3 && named.every(n => AC.SECRET_ENV.indexOf(n) >= 0); })(),
   JSON.stringify(AC.SECRET_ENV));
 
-/* ---------------- N33. 交易日覆盖：唯一日历判「该有几天、缺哪天」 ---------------- */
 sec("N33 · 交易日覆盖（唯一日历 = trading_days）：缺的交易日点名，日历外的**判不了不算缺**");
 const trading = TD.dates().map(d => TD.ymd(d)).filter(d => TD.isTradingDay(d) === true);
 const tail3 = trading.slice(-3);
@@ -224,7 +214,6 @@ try {
     /交易日覆盖 25\/26（\*\*缺 \d{8}\*\*）/.test(line33), line33.trim().slice(0, 130));
 } finally { try { fs.rmSync(tmp33, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ } }
 
-/* ---------------- N34. 整天没有存档的交易日：看得见，也要**诊断得到** ---------------- */
 sec("N34 · `flow.archive-missing`：整天缺一份存档要报出来（但日历判不了的日子不算缺、且不给自动动作）");
 const covOf = (over) => ({ days: 20, trading: 15, covered: 14, missing: [], beyond: 0, nonTrade: 5, ...over });
 const d34miss = DG.diagnose(F.dayObs({ history: Object.assign({}, F.dayObs().history, { coverage: covOf({ missing: ["20260921"] }) }) }), F.CTX_OK);
@@ -237,7 +226,6 @@ chk("★ N34 负向（N12 的纪律）：只有「日历判不了」的日子（
   DG.diagnose(F.dayObs({ history: Object.assign({}, F.dayObs().history, { coverage: covOf({ beyond: 3 }) }) }), F.CTX_OK).issues.every(i => i.id !== "flow.archive-missing"));
 chk("★ N34 负向：观测里根本没有 coverage（老夹具 / 别的调用方）⇒ 不许误报", DG.diagnose(F.dayObs(), F.CTX_OK).issues.every(i => i.id !== "flow.archive-missing"));
 
-/* ---------------- N36. 证据包路径必须**当一个参数**交给外部 agent ---------------- */
 sec("N36 · `--agent-cmd` 里的证据包路径：含空格时旧实现切成 4 段 argv，而退出码仍是 0 ⇒ 静默错参");
 const ABA = require(P("src", "core", "loop_brief.js")).agentBriefArg;
 const AC36 = require(P("src", "core", "loop_act.js"));
@@ -261,7 +249,6 @@ chk("★ N36（端到端，真 spawn）：recorder 打印自己的 argv ⇒ brie
     } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ } }
   })());
 
-/* ---------------- N37. 动作**真正会跑的命令**必须指向真实存在的脚本 / npm script ---------------- */
 sec("N37 · 每个动作会跑的命令 + 打印的人工命令，都要指向**真实存在**的脚本与 npm script（重构最容易把它搬到别处）");
 const PKG37 = require(P("package.json"));
 const checkCmds = (src, cmd) => {
@@ -306,7 +293,6 @@ const bad37 = (() => {
 chk("★ N37：所有动作的命令行 + 人工命令都指向真实脚本/npm script（重构搬走文件时这条会先响，而不是等它真被触发）",
   bad37.length === 0, bad37.join(" ｜ ").slice(0, 300));
 
-/* ---------------- N38. 规则表的**渲染面**：命中时不许抛、不许出现「证据渲染失败」 ---------------- */
 sec("N38 · 17 条规则的 title/evidence/actions 在**命中**时不许抛 —— `diagnose` 的 safe() 会把抛错吞成「证据渲染失败」，而没有任何测试断言这件事");
 const OB38 = require(P("src", "core", "loop_observe.js"));
 const STEPS38 = require(P("src", "server", "close_chain.js")).STEPS;
@@ -349,7 +335,6 @@ chk("★ N38：夹具路径上命中的规则，title/evidence/actions **一律�
 chk("★ N38：**真观测**上命中的那几条同样干净（真数据的形状与夹具不一样，这一格就是防「夹具绿、真数据炸」）",
   rReal.bad.length === 0, "真观测命中 " + rReal.hits.length + " 条 ｜ " + rReal.bad.join(" ｜ ").slice(0, 200));
 
-/* ---------------- N39. 门红时必须**说出是哪条断言红的**（否则"红门"只有一句 exit 1） ---------------- */
 sec("N39 · `assert_counts` 遇到红的套件要把**失败证据**打出来（R3 会按整棵树回滚 ⇒ 假红也毁活，得先能定位）");
 const AC39 = require(P("scripts", "assert_counts.js"));
 const src39 = fs.readFileSync(P("scripts", "assert_counts.js"), "utf8");
@@ -363,7 +348,6 @@ chk("★ N39：守卫不许空转 —— 两种输入都必须给出**非空**�
 chk("★ N39：静态锁 —— 运行器**真的调用**了它（本仓踩过「函数写了没人调」，如 A17.6 的 manualCommands）",
   /failEvidence\(out, code\)/.test(src39));
 
-/* ---------------- N40. 真 server.js 上的"凭据自持"整链（N19 用的是假服务器，这条补真端点） ---------------- */
 sec("N40 · 循环 ↔ **真** `server.js`：账号登录换会话 / 错口令如实报且不重试 / 口令与 cookie 都不打印");
 const httpMod = require("http");
 const freePort = () => new Promise(res => { const s = httpMod.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); }); });
@@ -407,7 +391,6 @@ chk("★ N40：给错口令 ⇒ 如实报「登录失败 + HTTP 401」且**不�
   /凭据登录失败/.test(outBad) && /健康观测：取不到/.test(outBad) && /health\.unobserved/.test(outBad),
   (outBad.split("\n").filter(l => /健康观测|凭据/.test(l))[0] || "").trim().slice(0, 110));
 
-/* ---------------- N41. CLI 的"已接受参数"与 `--help` 必须一一对应 ---------------- */
 sec("N41 · `--help` 必须覆盖**全部已接受参数**（本仓对文档清单的纪律：每一条都要对得上）");
 const cliSrc = fs.readFileSync(P("scripts", "loop.js"), "utf8");
 const knownFlags = ((cliSrc.match(/const KNOWN = \[([\s\S]*?)\];/) || [, ""])[1].match(/"--[a-z-]+"/g) || []).map(s => s.replace(/"/g, ""));
@@ -432,7 +415,6 @@ chk("★ N41：守卫不许空转 —— 两侧都必须非空且规模合理（
 chk("★ N41：`--list-actions` 的标题不许把缺参数印成 `?`（清单视图要给它一份样例 args）",
   (() => { let la = ""; try { la = execFileSync(process.execPath, [P("scripts", "loop.js"), "--list-actions"], { encoding: "utf8" }); } catch (e) { la = ""; } return la.indexOf("步骤 `?`") < 0 && /步骤 `<step>`/.test(la); })());
 
-/* ---------------- N42. 台账的**跨字段不变量**（真台账；字段之间必须讲同一个故事） ---------------- */
 sec("N42 · 真台账的跨字段不变量：计划/执行/等级/phase 之间不许互相矛盾（读了 28 轮，全过）");
 /* 文档 R10 列的 8 个 phase + CLI 侧的 `dry`（方案 §七 的两处清单合起来就是这 9 个） */
 const PHASES42 = ["noop", "blocked", "deferred", "nochange", "unsafe", "failed", "verified", "committed", "dry"];
@@ -461,7 +443,6 @@ chk("★ N42：守卫不许空转 —— 台账里必须有 ≥20 轮、且至�
   !!led42 && led42.rounds.length >= 20 && led42.rounds.some(r => (r.plan || []).length > 0),
   led42 ? led42.rounds.length + " 轮 / " + led42.rounds.filter(r => (r.plan || []).length > 0).length + " 轮有计划" : "（没有台账）");
 
-/* ---------------- N43. 红了回滚**之前**先留证（假红门不会再销毁一整轮的活） ---------------- */
 sec("N43 · 真 git 临时仓库上跑一轮「代码改动 + 门红」：树回起点，但 patch 里留着这一轮的活");
 const tmp43 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep43-"));
 let r43 = null; const calls43 = []; const repo43 = path.join(tmp43, "repo");
@@ -500,7 +481,6 @@ chk("★ N43：留证必须发生在回滚**之前**（命令序里 `git diff` �
   calls43.filter(c => /^git (diff|reset|checkout)/.test(c)).join(" → "));
 try { fs.rmSync(tmp43, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
-/* ---------------- N44 / N45. 「没有可用动作」的两种"被挡住"（focus / skip）都必须说清 ---------------- */
 sec("N44 · blocker 落在本轮 `--focus` 之外时单独点名（否则「没有可用动作」会被读成「循环修不了数据」）");
 const tmp44 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep44-"));
 /* ⚠ 夹具的诚实边界：这个根上**只有** `chain.product-missing`，但**整仓的门禁状态**会额外造出 `gate.red`
@@ -551,7 +531,6 @@ chk("★ N45（端到端）：`--skip=data.chain-step`（该 blocker 的动作�
 chk("★ N45 负向：同一条命令**不给** `--skip` ⇒ 这句不出现（二者互为判据：只看单侧分不清「没印」与「没走到」）",
   !/被本轮 `--skip` 全部排除/.test(out44none), "点名行=" + JSON.stringify(line44(out44none, /--skip/)));
 
-/* ---------------- N46. `--dry` 的退出码也必须走同一份"blocked"判断 ---------------- */
 sec("N46 · `--dry` 的退出码：**计划为空 + 有 blocker ⇒ 4**（旧行为：dry 自己印着「这不是收敛」却退出 0）");
 /* 为什么这条是运维级的：`--help` 与方案写着「4 = blocked」，而 `docs/deploy.md` 给的首发 systemd unit **就是** `--dry`
  * ⇒ systemd / 监控读的只有退出码。用 `--focus=data --skip=data.chain-step` 是**故意**的：它把 `gate.red`（整仓 lint
@@ -568,7 +547,6 @@ chk("★ N46 负向：dry 但计划**非空**（`--focus=data` 那条有 13 个�
   R44data.code === 0, "focus=data exit " + R44data.code);
 try { fs.rmSync(tmp44, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
-/* ---------------- N47. `--status` 必须报出 loop_botched/ 的留证（N43 存了副本，这页却一个字没提） ---------------- */
 sec("N47 · `--status`：**回滚了但活留下了**要说清（只印「已回滚」会让人以为那一轮白干了）");
 const tmp47 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep47-"));
 const d47 = path.join(tmp47, "data"), botDir47 = path.join(d47, "loop_botched");
@@ -605,7 +583,6 @@ chk("★ N47 负向：没有任何留证记录 ⇒ 那三句都不出现（守�
   !/留了证/.test(out47b) && !/没有留证记录/.test(out47b) && !/文件\*\*还在\*\*/.test(out47b), "out=" + JSON.stringify(out47b.split("\n").slice(-3).join(" | ").slice(0, 120)));
 try { fs.rmSync(tmp47, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
-/* ---------------- N48. `cleanup.js` 的清理报告要认识第三处留证（loop_botched/） ---------------- */
 sec("N48 · 清理报告要认识 `loop_botched/`（N47 让 `--status` 看得见它，清理报告这边一直是隐形的）");
 const tmp48 = fs.mkdtempSync(path.join(os.tmpdir(), "loopbotched-"));
 /* 夹具照 N17 的做法：把**真** `cleanup.js` 复制进临时目录（它的 `ROOT` 就是临时目录 ⇒ 绝不碰真仓库的 data/） */
@@ -642,7 +619,6 @@ chk("★ N48：目录不存在时**明说**（还没红过门），而不是印�
   /\*\*不存在\*\*（还没有轮次因门红回滚过）/.test(out48b), line48(out48b).slice(0, 120));
 try { fs.rmSync(tmp48, { recursive: true, force: true }); fs.rmSync(tmp48b, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
-/* ---------------- N49. `--status` 的时间必须是**本地时间 + 显式偏移**（旧输出把 UTC 切了 Z 当本地印） ---------------- */
 sec("N49 · 台账视图的时钟：`at` 存的是 UTC ISO，旧输出连 `Z` 都切掉 ⇒ 看着就是本地时间（实测差 8 小时）");
 const tmp49 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep49-")), d49 = path.join(tmp49, "data"); fs.mkdirSync(d49, { recursive: true });
 const R49 = (over) => Object.assign({ phase: "deferred", issues: [], executed: [], counts: { blocker: 0, warn: 0, info: 0 }, ledger: { ok: true, error: null }, git: {} }, over || {});
@@ -670,7 +646,6 @@ chk("★ N49（负向）：`at` 是坏值 / 缺字段 ⇒ **不许**印出 `NaN`
   "第 2 轮行=" + JSON.stringify(row49(out49, 2).slice(0, 60)) + " / 第 3 轮行=" + JSON.stringify(row49(out49, 3).slice(0, 60)));
 try { fs.rmSync(tmp49, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
-/* ---------------- N50. 台账到 200 轮上限之后，轮号必须继续单调（旧实现每轮都退回同一个号） ---------------- */
 sec("N50 · 台账上限之后：轮号要**靠最大轮号**推进（旧实现 `rounds.length + 1` ⇒ 到顶后每轮都叫 201）");
 const LL50 = require(P("src", "core", "loop_ledger.js"));
 const cap50 = Array.from({ length: 200 }, (_, i) => ({ n: i + 2 }));       /* 到顶的台账：n = 2..201（最早的 1 已被裁掉） */
@@ -698,7 +673,6 @@ chk("★ N50（端到端，到顶台账上真跑两轮）：轮号 202/203、台
   "轮号 " + JSON.stringify(nums50) + " / 台账 " + n50.length + " 轮 / 末尾 " + JSON.stringify(n50.slice(-4)) + " / 重复 " + JSON.stringify(dup50));
 try { fs.rmSync(tmp50, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
-/* ---------------- N51. 台账到上限后的**裁剪要说出来**（"共 200 轮"不是全部历史） ---------------- */
 sec("N51 · 台账裁剪不许静默：`firstRound` 记进文件、`--status` 说明「最早的 1..N 轮已被裁掉」");
 const LL51 = require(P("src", "core", "loop_ledger.js"));const tmp51 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep51-"));
 const d51 = path.join(tmp51, "data");
@@ -742,7 +716,6 @@ chk("★ N51（端到端，进程内真跑两轮 / 上限注入 2）：轮次日
   "裁剪日志 " + JSON.stringify(trimmed51.map(s => s.trim().slice(0, 40))) + " / firstRound=" + CO.loadLedger(d51r, {}).firstRound);
 try { fs.rmSync(tmp51, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
-/* ---------------- N52. 并发写台账：**不覆盖、不静默**（对方那一轮必须还在，我们那轮另存） ---------------- */
 sec("N52 · 并发写台账：开工之后别人写过 ⇒ **不覆盖** + 本轮另存 `.conflict-<ts>` + `ledger.ok=false`");
 const tmp52 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep52-")), d52 = path.join(tmp52, "data");
 const mk52 = (n, at) => ({ n: n, at: at, phase: "noop", issues: [], executed: [], counts: { blocker: 0, warn: 0, info: 0 }, verify: null, ledger: { ok: true, error: null }, git: {} });
@@ -770,7 +743,6 @@ chk("★ N52（端到端）：`--status` 报出并发留证（否则那份记录
 chk("★ N52 负向：没有并发留证 ⇒ 这句不出现（不吓人）", !/并发留证/.test(st52(d52b)));
 try { fs.rmSync(tmp52, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
-/* ---------------- N53. `--status` 要说清「这些轮在等什么」（deferred 行只印「动作=0」看不出在等谁） ---------------- */
 sec("N53 · `--status` 要看出在等谁：动作名 + **台账记的原因** + 解除办法（取自 `manualCommands()` 唯一实现）");
 const tmp53 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep53-")), d53 = path.join(tmp53, "data"); fs.mkdirSync(d53, { recursive: true });
 const mkR53 = (over) => Object.assign({ at: "2026-09-01T00:00:00.000Z", phase: "deferred", issues: [], executed: [], counts: { blocker: 0, warn: 0, info: 0 }, verify: null, ledger: { ok: true }, git: {} }, over || {});
@@ -791,6 +763,11 @@ chk("★ N54：剩余预算不够一个间隔 ⇒ **不睡、直接停**；够 �
 chk("★ N55：数值参数的**无意义取值**一律 exit 2（`0`/负数是**合法数字**，旧实现静默换回默认或悄悄关闸门：`--days=0`→30、`--recent-days=0`→7、`--budget=0`=关闸门、`--rounds=0`→1）",
   ["--days=0", "--days=-1", "--recent-days=0", "--rounds=0", "--budget=0"].every(a => { const r = require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--once", "--dry", a, "--dir=" + os.tmpdir()], { encoding: "utf8" }); return r.status === 2 && /必须 ≥/.test(String(r.stdout || "") + (r.stderr || "")); }) && ["--every=0", "--days=7"].every(a => { const r = require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--once", "--dry", a, "--dir=" + os.tmpdir()], { encoding: "utf8" }); return r.status !== 2; }),
   "5 个非法值必须 exit 2 + 说明下界；`--every=0` / `--days=7` 必须仍合法（合法数值照旧放行见 §N6）");
+
+const gitSrc56 = require(P("test", "_frontend_source.js")).stripComments(fs.readFileSync(P("src", "core", "loop_git.js"), "utf8"));
+const BAD56 = /["']\s*(?:push|remote|fetch|-x|--force|--hard|--no-verify)\s*["']/, gitCalls56 = (gitSrc56.match(/run\("git"/g) || []).length;
+chk("★ N56：`loop_git` 源码里**没有**任何越界 git 动词/开关（`push`/`remote`/`fetch`/`-x`/`--force`/`--hard`/`--no-verify`，**注释先剥掉**）—— R1（绝不 push/force）与 R5（绝不用 -x）的**入口级**守卫，且扫到足够多调用点（守卫不许空转）",
+  !BAD56.test(gitSrc56) && gitCalls56 >= 6, "git 调用点 " + gitCalls56 + " 个 / 越界开关 " + (BAD56.test(gitSrc56) ? "有 ✗" : "无 ✓"));
 
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

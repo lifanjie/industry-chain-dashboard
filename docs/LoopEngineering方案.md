@@ -52,7 +52,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 <!-- ⚠ 下面"判据"列里写 `test/test_loop.js` 的断言，**跨层那些**（R1/R2*/R3*/R5/R7/R10*/R11）实际在
      姊妹套件 `test/test_loop_safety.js`（§9–§12）里 —— 两套按关注点拆开、共用 `_loop_fixtures.js`，
      表里不再逐个改文件名，只在此交代一次。 -->
-| R1 | **绝不 `git push`**、绝不改远端、绝不 force / `reset --hard` | `loop_git.js` 只导出 `status/changedSince/commit/revert` | 「git 的每一次调用都不含 push/remote/--force/reset --hard」——**行为断言**，逐条扫 argv |
+| R1 | **绝不 `git push`**、绝不改远端、绝不 force / `reset --hard` | `loop_git.js` 里**能改仓库状态**的只有 `commit` / `revert`（其余导出是常量 `CFG`/`CLEAN_EXCLUDES` 与纯解析器 `unquotePath`/`splitRename`/`parsePorcelain*`；⚠ **别再写"只导出 status/changedSince/commit/revert"** —— 实测是 **11 个**导出，那句话早就漂了，见 §九 N56），且这两条的 argv 由固定白名单拼装 | 「git 的每一次调用都不含 push/remote/--force/reset --hard」——**行为断言**，逐条扫 argv；另加**入口级静态守卫**：`loop_git` 源码里不许出现 `push`/`remote`/`fetch`/`-x`/`--force`/`--hard`/`--no-verify` 字面量（§N56） |
 | R2 | **起点必须干净**：有未提交改动 ⇒ 禁用代码动作（数据动作仍可做），**并且绝不许回滚** —— 回滚按**整棵树**还原（`reset` + `checkout -- .`），脏起点意味着树上还有别人的活 | `loop_core.runRound` 的 `if (!gitUsable \|\| git.dirty)` 过滤 `kind∈{code,agent}`；`codeTouched` 从"当前是否脏"里**减掉起点的脏**；`loop_git.revert({startDirty})` 直接拒绝（一个 git 命令都不发） | 「丢弃全部 code/agent 动作、不提交」+「起点就脏 + 门红 ⇒ **不回滚**、`reset`/`checkout` 一次都没发、也不跑全门」（`§N15`） |
 | R2b | **「读不到」不等于「干净」**：`git status` 失败 ⇒ 同样禁用代码动作**并禁止提交** | `loop_core` 的 `gitUsable = git.ok === true` | 「git 读不到时**一次 `git add` 都没发生**」 |
 | R2c | **中途读不到 ⇒ 状态未知**：轮首正常、动作后读不到 ⇒ 跑全门但**不提交、不回滚**，记 `unsafe` + `needsHuman` | `loop_core` 的 `gitLostMidRound`（且要求**轮首是干净的** —— 轮首就脏时本轮从未允许过代码动作，那是假警报） | 「git 中途读不到 ⇒ `unsafe`、needsHuman、不提交」+「仍跑了全门」 |
@@ -69,9 +69,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | R10 | **失败必须是失败**：`phase` 一律从 `executed` + **阶梯分档**派生，从不默认成功；清单共 8 个：`failed`/`blocked`/`deferred`/`nochange`/`unsafe`/`noop`/`verified`/`committed` | `loop_core` 的 phase 派生 | 「全部动作失败 ⇒ phase=failed 且 stop=true」+「phase 的初值不是 `"ok"`」+「`unsafe` 轮不提交」 |
 | R10b | **硬判据失败单独进退出码**：缺口未下降 / 存档可读天数减少 / 冒出新的 blocker ⇒ 退出码非 0，**即使代码侧过了全门并已提交** | `loop_verify` 的 `hard:true` 三条 + `ladder().dataHardOk` + CLI 的 `hardData` | 「硬判据失败 ⇒ dataHardOk=false」「软失败（某条 issue 没消失）⇒ ok=false 但 dataHardOk=true」+「退出码契约 1 / 4」 |
 | R11 | **"我修不了"不许说成"没事可做"** ——**两种形态都要挡住**：① 计划为空但有 blocker；② 计划非空但动作全被闸门挡下且仍有 blocker | `converged = plan 为空 && 无 blocker`；两种形态都记 `blocked`、退出码 **4** | 「计划为空 + blocker ⇒ blocked、converged=false」「动作全被挡下 + blocker ⇒ blocked（**不是 deferred**）」+「无 blocker 且只 pending 才是 deferred」 |
-| R12 | **参数取值不许静默回落默认值**：数值参数非数字/为空 ⇒ 退出码 **2**（旧实现 `NUM()` 回落默认值 —— `--budget=4O` 等于**关掉无人值守的时间闸门**、`--every=abc` 会立刻真跑一轮）。⚠ **N55 把这一条扩到"无意义取值"**：`0`/负数**是合法数字** ⇒
-`--days=0`/`--recent-days=0` 被 `o.days || DEFAULT` 静默换回 30/7、`--budget=0` 让 `if (o.budget)` 为假
-**照样关闸门**、`--rounds=0` 被 `Math.max(1, …)` 吃掉 ⇒ 现在按**每参数的合法下界**（`NUM_MIN`）一律 exit 2） | `scripts/loop.js` 的 `badNumbers()`（`validateValues()` 的第一道，早于任何执行/取健康面） | 「数值参数非数字 ⇒ 退出码 2」+「**一轮都没跑**（台账没被写出来、没打印轮次横幅）」+「合法数值照旧放行」（`test/test_loop_regressions.js`） |
+| R12 | **参数取值不许静默回落默认值**：数值参数非数字/为空 ⇒ 退出码 **2**（旧实现 `NUM()` 回落默认值 —— `--budget=4O` 等于**关掉无人值守的时间闸门**、`--every=abc` 会立刻真跑一轮）。⚠ **N55 把这一条扩到"无意义取值"**：`0`/负数**是合法数字** ⇒ `--days=0`/`--recent-days=0` 被 `o.days || DEFAULT` 静默换回 30/7、`--budget=0` 让 `if (o.budget)` 为假 **照样关闸门**、`--rounds=0` 被 `Math.max(1, …)` 吃掉 ⇒ 现在按**每参数的合法下界**（`NUM_MIN`）一律 exit 2 | `scripts/loop.js` 的 `badNumbers()`（`validateValues()` 的第一道，早于任何执行/取健康面） | 「数值参数非数字 ⇒ 退出码 2」+「**一轮都没跑**（台账没被写出来、没打印轮次横幅）」+「合法数值照旧放行」（`test/test_loop_regressions.js`）+「`0`/负数 ⇒ 退出码 2 并说明下界，`--every=0` 仍合法」（`test/test_loop_report.js` §N55） |
 
 ## 三、观测面（OBSERVE）—— **不重复实现任何已有判定**
 
@@ -813,6 +811,18 @@ node scripts/loop.js --list-actions
   「取值**不是数字**」改成「取值**不合法**」（对 `--days=0` 说"不是数字"本身是假话），
   `test_loop_regressions.js` §N6 里的同一条正则**原地改**（不占新行）。
   判据：`test/test_loop_report.js` §N55（5 个非法值 ⇒ exit 2 且说明下界；`--every=0` / `--days=7` ⇒ 仍放行）。
+- **N56（§2 的守卫表"逐条点名"要真的对得上；2026-09-27 逐行核对时抓到的）**：§2 那张红线表每一行都写着
+  "守在哪"，本轮把**每个被点名的符号**都拿去源码里查了一遍（`gitUsable` / `gitLostMidRound` / `restored` /
+  `CLEAN_EXCLUDES` / `GATE_LOOSENING_ENV` / `childEnv` / `writesBaseline` / `sideEffectsOf` / `dataHardOk` /
+  `revertHint` / `converged` / `nextRound` ⇒ **全都存在** ✓），但 **R1 那一行的理由本身是错的**：
+  原文写「`loop_git.js` **只导出** `status/changedSince/commit/revert`」，实测**导出 11 个键**
+  （另有 `CLEAN_EXCLUDES`/`CFG`/`unquotePath`/`splitRename`/`parsePorcelain`/`parsePorcelainZ`/`revertHint`）
+  —— 拆分与解析器是后来加的，"只导出 4 个"早就漂了，而它正是 R1"绝不 push"的**论据**。
+  修法：① R1 那行改成**真实且可检**的理由（能改仓库状态的只有 `commit`/`revert`，其余是常量与纯解析器；
+  两条写路径的 argv 由固定白名单拼装）；② 加一条**入口级静态守卫** §N56 —— `loop_git` 源码（**先剥注释**，
+  免得命中"绝不用 `-x`"这类说明文字）里不许出现 `push`/`remote`/`fetch`/`-x`/`--force`/`--hard`/`--no-verify`
+  字面量，且必须扫到 **≥6 个** `run("git"` 调用点（守卫不许空转；实测 **9 个**）。
+  判据：`test/test_loop_report.js` §N56（一条，静态）。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里
