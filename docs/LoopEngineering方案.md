@@ -894,6 +894,22 @@ node scripts/loop.js --list-actions
      这两块也交给 `say()`（`--quiet`/`--json` 下一条都不印；**报错照印** —— 参数错/内部错必须说清为什么退出非 0）。
   判据：`node test/test_loop_cli.js` ⇒ **11 项全通过**（真 spawn）；`npm run check` ⇒ **exit 0**（21 条命令、
   16 个套件、CI 一致性 ✓）。
+- **N80（并发留证的**路径**不在记录里：机器面只能靠解析 error 的散文去找自己那份；2026-09-27）**：
+  探针两问：① **侧文件写不成**时 `saveLedger` 说什么？② 真跑一轮 `runRound` 后，**本轮记录**里有没有侧文件路径？
+  ① 实测（注入 fs，`writeFileSync` 抛 ENOSPC）：`ok:false` · `conflict:null` · `alien:[2]` ·
+  `error` = 「…**没有覆盖它**，本轮记录另存也失败了（ENOSPC: no space left on device）」⇒ **它本身是诚实的**
+  （"没覆盖 + 另存失败"两句都在），但**这一分支此前没有任何守卫**在钉（"简化"掉那半句不会有任何门报警）。
+  ② 实测（临时数据根 + 内存里给一份**过期**视图 ⇒ 必然并发）：盘上确实写出了
+  `loop_log.json.conflict-<ts>`，而 `result.ledger` 的键只有 `ok,error,rounds,firstRound`
+  —— **路径只在 error 的散文里**，机器面（agent/脚本）要找到"我自己那份记录"得**字符串解析**（正是本仓反复吃过的亏：
+  散文不是接口）。
+  修法（不碰任何基线）：`loop_core.record()` 把 `conflict`（侧文件路径）与 `alien`（对方轮次）一并放进本轮记录
+  （**原地改写那一行**，不增行数 —— `loop_core.js` 顶格 450/450；改完仍 449）。
+  判据（`test/test_loop_cli.js` §23，3 项）：写不成 ⇒ `conflict:null` + error 含「没有覆盖/另存也失败了/原因」；
+  写成功 ⇒ `conflict` 是**真实存在**的文件且内容是**我们那轮**（§N71/§N72 同一条纪律：声称留了证就要能指到文件）；
+  **端到端**（真 `runRound`，`focus=data` + `skip=data.chain-step` ⇒ 不执行动作、不碰真仓库）⇒
+  记录的键恰为 `ok,error,rounds,firstRound,conflict,alien` 且 `conflict` 指向真实存在的侧文件。
+  判据：`node test/test_loop_cli.js` ⇒ **63 项全通过**。
 - **N79（只说"缺 N 轮"，不说"**能不能安全追加**"：撞号信息缺失；2026-09-27）**：
   §N77/§N78 之后，三处都会报"并发留证里停着 M 轮 ⇒ 台账不完整"，但**没有一处说得出并回是否安全**。
   探针实测（台账 1..3；侧文件 A=[1,2]、B=[4]）：修前只有"共 3 轮"三个字 —— 而 N75 量过**并发实例算出的轮号都是 n=1**，

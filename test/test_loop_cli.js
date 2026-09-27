@@ -566,5 +566,41 @@ chk("★ N79 负向：没有侧文件 ⇒ 两个数组都为空、`parkedRounds:
   !!j22c && j22c.parkedNumbers.length === 0 && j22c.collisionNumbers.length === 0 && j22c.parkedRounds === 0,
   "JSON=" + JSON.stringify({ nums: j22c && j22c.parkedNumbers, col: j22c && j22c.collisionNumbers }));
 
-try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
-H.done();
+/* ---------------- 23. 并发留证的**写入成败**都要说准，且侧文件路径要进本轮记录（N80） ---------------- */
+sec("23. `saveLedger` 并发分支：写成功⇒给出真路径 / 写失败⇒明说「另存也失败了」；`runRound` 的记录要带 `conflict` 路径");
+const LL23 = require(P("src", "core", "loop_ledger.js"));
+const stale23 = { version: 1, rounds: [{ n: 1, at: "T1" }] };
+const ours23 = { version: 1, rounds: stale23.rounds.concat([{ n: 2, at: "T2-ours" }]) };
+const disk23 = JSON.stringify({ version: 1, rounds: [{ n: 1, at: "T1" }, { n: 2, at: "T2-theirs" }] });
+const fsFail23 = { readFileSync: () => disk23, writeFileSync: () => { const e = new Error("ENOSPC: no space left on device"); e.code = "ENOSPC"; throw e; }, renameSync: () => { }, existsSync: () => false, mkdirSync: () => { } };
+const wFail23 = LL23.saveLedger("V\\data", ours23, { fs: fsFail23 });
+const d23 = path.join(tmp, "d23"); fs.mkdirSync(d23, { recursive: true });
+LL23.saveLedger(d23, stale23, {});
+LL23.saveLedger(d23, { version: 1, rounds: stale23.rounds.concat([{ n: 2, at: "T2-theirs" }]) }, {});
+const wOk23 = LL23.saveLedger(d23, ours23, {});
+chk("★ N80：侧文件**写不成**时 `conflict` 必须是 null、`error` 要写明「没有覆盖它 + **另存也失败了**（原因）」（这一分支此前**没有任何守卫**在钉；实测它本身是对的，钉住它免得被「简化」掉）",
+  wFail23.ok === false && wFail23.conflict === null && JSON.stringify(wFail23.alien) === "[2]" &&
+  /没有覆盖/.test(wFail23.error) && /另存也失败了/.test(wFail23.error) && /ENOSPC/.test(wFail23.error),
+  "conflict=" + JSON.stringify(wFail23.conflict) + " / error=" + String(wFail23.error).slice(-50));
+chk("★ N80：侧文件**写成功**时 `conflict` 指向**真实存在**的那份，且里面是我们那轮（`T2-ours`）—— 与 §N71/§N72 同一条纪律：声称留了证就要能指到文件",
+  wOk23.ok === false && !!wOk23.conflict && fs.existsSync(wOk23.conflict) &&
+  fs.readFileSync(wOk23.conflict, "utf8").indexOf("T2-ours") >= 0,
+  "conflict=" + (wOk23.conflict ? path.basename(wOk23.conflict) : "null") + " / 存在=" + (wOk23.conflict ? fs.existsSync(wOk23.conflict) : "-"));
+
+(async () => {
+  /* ★ N80：**记录里要有侧文件路径**（此前只在 `error` 的散文里 ⇒ 机器面得靠字符串解析才找得到自己那份）。
+   *   走真 `runRound`（内存里给一份**过期**视图 ⇒ 必然并发）：临时数据根 + 只读地看一眼真仓库的 git 状态，
+   *   `focus=data` + `skip=data.chain-step` ⇒ 不执行任何动作、不碰真仓库。 */
+  const CO23 = require(P("src", "core", "loop_core.js"));
+  const d23b = path.join(tmp, "d23b"); fs.mkdirSync(d23b, { recursive: true });
+  LL23.saveLedger(d23b, stale23, {});
+  const staleView23 = LL23.loadLedger(d23b, {});
+  LL23.saveLedger(d23b, { version: 1, rounds: staleView23.rounds.concat([{ n: 2, at: "T2-theirs", phase: "noop", issues: [], executed: [] }]) }, {});
+  const r23 = await CO23.runRound({ root: ROOT, dir: d23b, probe: false, quiet: true, focus: ["data"], skip: ["data.chain-step"], ledger: staleView23, log: () => { } });
+  chk("★ N80（端到端）：并发轮次的记录里 `ledger.conflict` 是**真实存在的侧文件路径**、`alien` 点名对方轮次、`ok:false`（此前记录里只有 `ok/error/rounds/firstRound` 四个键，路径只在 error 文字里）",
+    r23.ledger.ok === false && typeof r23.ledger.conflict === "string" && fs.existsSync(r23.ledger.conflict) &&
+    JSON.stringify(r23.ledger.alien) === "[2]" && Object.keys(r23.ledger).join(",") === "ok,error,rounds,firstRound,conflict,alien",
+    "keys=" + Object.keys(r23.ledger).join(",") + " / conflict=" + (r23.ledger.conflict ? path.basename(r23.ledger.conflict) : "null"));
+  try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+  H.done();
+})();
