@@ -267,7 +267,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   `{n, at, dir, phase, issues, counts, issueDetail, plan, risk, manual, droppedByDirty, droppedGitUnsafe,
   droppedFreshHealth, unknownActions, gitUsable, healthRefreshed, dataDirInRepo, executed, verify, ledger,
   git, brief, briefWrite, converged, stop, needsHuman, dataUnverified, dataHardFail, unactionableBlockers, ms,
-  botched?}`
+  obs, botched?}`
   ⚠ **两条读法**（都有实测依据，别当成"字段没值 = false"）：
   ① `briefWrite` 是 §N66（2026-09-27）才加的 ⇒ **比它早的轮次没有这个字段**（实测：真台账第 **30** 轮的记录
      里没有 `briefWrite`，而同一份代码在临时根上真跑一轮就有 30 个字段）。缺字段 = **老轮次**，
@@ -279,7 +279,17 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   `flow.carried` **这个名字**，却不知道这条规则自己写着「**非交易日快照 ⇒ 正常，不是数据问题**」
   ⇒ 会去修一个不是问题的问题）：
   `{id, focus, level, baseLevel, escalated, repeated, actions, actionIds, title}`
-  ⚠ 改这里的字段要同时改这一行（`test/test_loop_cleanup.js` §6 拿真跑的 `--once --dry --json` 逐条核）。
+  ⚠ **嵌套的 `obs` = 诊断的输入**（★ N96：人看那一行「观测：存档 N 天（a → b，资金流缺口 k 天）· 产物 M 步 ·
+  健康 …」此前**一个字都没进机器面**；`obs` 是同一份 `loop_observe.observe()` 的**投影**，不另写判定）：
+  `{at, recentDays, history{dates, first, last, scanned, coverage{days, trading, covered, nonTrade, missing}},
+  flow{dates, scanned, maxRows, gaps, errors, daysWithGaps[{date, rows, missing, carried, nonTrade, calSrc}], gapDates, errorDates},
+  latest{date, rows, missing, carried, nonTrade, calSrc}|null,
+  products{steps, items[{key, label, ageDays, lagDays, newest}], missing, stale, lagging},
+  live{marketLatest{ageSec, size}, snapshotFail{count}}, health{level, headline}|null, thresholds}`
+  ⚠ 只装**有缺口**的天（`flow.days` 在真数据根上是 19 条 ≈5.1KB，整段灌进台账会把每轮记录顶大一倍）：
+  实测投影 **944B**（全量 7458B）、空数据根 **1934B**。
+  ⚠ 改这里的字段要同时改这两行（`test/test_loop_docs.js` §6 核**顶层**轮字段；
+  `test/test_loop_cleanup.js` §6/§7 核 `issueDetail[]` 与 `obs` 两条嵌套契约）。
 
 ## 八、怎么跑
 
@@ -338,7 +348,8 @@ node scripts/loop.js --list-actions
   于是按"同一套机制就拆出去"的纪律第三次拆分：**只搬不移除**，N69/N70/N88 的断言一条不少）
   **+ 载荷 ↔ 聚合面的逐事实核对**（见 §九 N93 —— 这一类缺陷两次都是手工铺出来的，现在有常驻判据）
   **+ 人看面 ↔ 机器面的同源核对**（见 §九 N94 —— 连续未消的**明细**此前只有人看得到）
-  **+ 轮内诊断的**可读结论**（`title`）必须进机器面**（见 §九 N95 —— 此前 `issueDetail[]` 只有 id）,
+  **+ 轮内诊断的**可读结论**（`title`）必须进机器面**（见 §九 N95 —— 此前 `issueDetail[]` 只有 id）
+  **+ 诊断的**输入**（观测段 `obs`）必须进机器面**（见 §九 N96 —— 此前存档天数/缺口/产物步数只在人看面）,
   `test/test_loop_docs.js` 管**本文档自己的可核主张**（§二 红线表点名的守卫编号与实现符号必须真的存在，
   见 §九 N68 —— 那张表的抬头写着"表里的符号都是真的"，此前**没有任何机器门**在核这句话）。
   （⚠ **项数不由本文复述** —— 权威是套件自己打印的那行与 `scripts/assert_counts.json` 的基线：
@@ -972,8 +983,34 @@ node scripts/loop.js --list-actions
   ⚠ 夹具要显式给 `flowLatest.nonTrade = true`，否则命中的是另一分支「mainFlow 来自更早的日期」——
   这里第一次写成了宽松断言（"没命中就算过"），靠"判据不许空转"改回真判据）；③ 对照：各条 `title`
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
-  判据：`node test/test_loop_cleanup.js` ⇒ **21 项全通过**（18 → 21）；`node test/test_loop_cli.js` ⇒ **74 项全通过**；
+  判据：`node test/test_loop_cleanup.js` ⇒ **25 项全通过**（18 → 21，N96 再加 4 条 → 25）；`node test/test_loop_cli.js` ⇒ **74 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N96（诊断的**输入**（观测段）一个字都没进机器面：整份 `--once --dry --json` 里读不到存档天数 / 缺口日期 / 产物步数 / 阈值；2026-09-28）**：
+  接着 N95 往同一对视图上走。人看那一行写着
+  「观测：存档 **19** 天（20260906 → 20260927，资金流缺口 **3** 天）· 产物 **13** 步 · 健康 未观测 · 交易日覆盖 **14/14**」，
+  而把整份 `--once --dry --json` 当字符串搜一遍：`dates`/`trading`/`nonTrade`/`gaps`/`products`/`thresholds`
+  **全部 0 命中**（`health` 与"未观测"只是碰巧撞上了别的字面量）。后果：只读机器面的 agent 知道**有哪些问题**
+  （`issueDetail`），却**看不到诊断的输入** —— 既不能复核规则为什么命中，也不能把"我看的是什么数据"写进后续轮次的理由。
+  证据包里那几行数据面事实只供人读，**没有任何机器消费者**。
+  修法（不碰任何基线）：`loop_obs_facts.obsFacts()` —— `loop_observe.observe()` 的**投影**（每个数原样搬，
+  不另写判定），`loop_core` 在轮记录里挂一格 `obs`。⚠ **它最终落在新模块 `src/core/loop_obs_facts.js`**：
+  这段先是加在 `loop_diag.js` 里的，`npm run lint` **当场**判违例
+  （`✗ src/core/loop_diag.js 从 378 行涨到 408 行（+ 30 > 容差 5）：热点文件只许拆分、不许加长`）——
+  `loop_diag` 也在长度棘轮里（基线 378 + 容差 5），**"贴死棘轮就往别处放/拆出去"**是本仓的既有纪律
+  （本轮已按同一条拆过第三次套件），于是照办。⚠ 两处**投射**是为了不让台账膨胀：`flow.days`（真数据根
+  **19 条 ≈5.1KB**）只留有缺口的天；`products.items` 只留 `key/label/ageDays/lagDays/newest`
+  （`products` 是步骤表里的静态文件名、`missing` 上面已有整段 —— 逐条全发实测 **2676B**，裁剪后 **1277B**）。
+  **投影实测 944B**（真数据根）/ **1934B**（空根），全量分别是 7458B / 687B ⇒ 每轮记录只多约 1.9KB。
+  ⚠ `loop_core.js` **顶格 449/450**（lint 基线 445 + 容差 5）⇒ 这一挂**写成原地追加**（不新增行），
+  投影本体放在**不设行数上限**的 `loop_diag.js` 里 —— 这正是"贴死棘轮就往别处放"的既有做法。
+  常驻化：`test/test_loop_cleanup.js` §7（4 项）—— ① `--dry --json` 有 `obs`，且**人看那一行的四个数逐一对得上**
+  （存档天数 / 首末日期 / 缺口天数 / 产物步数；两面各报一个数 = 迟早漂）；② 形态齐全且自洽
+  （`gapDates` 与 `daysWithGaps` 同长、后者只装有缺口的天、`items` 里没有 `products`/`missing` 冗余键）；
+  ③ **对照：`obs` 是从真磁盘观测的、不是常量模板**（换真数据根 ⇒ 天数与首末日期跟着变，且末日那天在
+  `history/` 里真有文件）；④ **真跑一轮写进台账**的那一格也带 `obs`（空数据根上有 blocker ⇒ 退出码 4 属正常，
+  这里只看写下来的记录）。
+  判据：`node test/test_loop_cleanup.js` ⇒ **25 项全通过**（21 → 25）；`node test/test_loop_docs.js` ⇒ **8 项全通过**
+  （轮字段契约补 `obs` 后 §6 仍零遗漏）；`npm run check` ⇒ exit 0。
 - **N93（把 N90/N91 的手工核对**变成常驻判据**：16 个单一事实逐条过载荷 ↔ 聚合；2026-09-28）**：
   N90（证据包缺失）与 N91（损坏 / 形状不对 / 无留证回滚）都是"**同一个事实在载荷里有、聚合面没收**"，
   可两次都是**手工铺开**的 —— 修完就没有任何东西再看着这一类。这一轮把它机器化：

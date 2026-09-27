@@ -230,8 +230,55 @@ chk("★ N95 对照（守卫不许空转）：`title` 不许是**空壳**——�
   det95.length < 2 || (new Set(det95.map(x => x.title)).size === det95.length && det95.every(x => x.title.length >= 6)),
   "各条 title 长度 " + JSON.stringify(det95.map(x => x.title.length)));
 
-/* ---------------- 7. 这三节**只许在重定向过的目录里删东西**（守卫不许把真 data/ 真 dist/ 当靶子） ---------------- */
-sec("7. 删除类用例的**靶子**必须是重定向过的临时目录（真 `data/` / 真 `dist/` 一个文件都不许少）");
+/* ---------------- 7. 观测段必须进机器面（N96：人看那一行的每个数都要能在 JSON 里读到） ---------------- */
+sec("7. `--dry --json` 的 `obs`：人看面「观测：存档 N 天（a → b，资金流缺口 k 天）· 产物 M 步 · 健康 …」的**每个数**都要能在机器面读到（此前整份 JSON 里 `dates`/`trading`/`gaps`/`products`/`thresholds` 全 0 命中）");
+const d96 = path.join(tmp, "d96");
+const dryH96 = txt(spawnSync(process.execPath, [P("scripts", "loop.js"), "--once", "--dry", "--dir=" + d96], { encoding: "utf8", timeout: 180000 }));
+const dryJ96 = (() => { const r = spawnSync(process.execPath, [P("scripts", "loop.js"), "--once", "--dry", "--json", "--dir=" + d96], { encoding: "utf8", timeout: 180000 }); try { return JSON.parse(String(r.stdout).trim()); } catch (e) { return null; } })();
+const obs96 = (dryJ96 && dryJ96.rounds && dryJ96.rounds[0] && dryJ96.rounds[0].obs) || null;
+chk("★ N96：`--dry --json` 的本轮记录里**有 `obs` 段**，且人看那一行的四个数（存档天数 / 首末日期 / 缺口天数 / 产物步数）逐一对得上（同一份 `loop_observe.observe()`；两面各报一个数 = 迟早漂）",
+  (() => {
+    if (!obs96) return false;
+    const m = dryH96.match(/观测：存档\s*(\d+)\s*天（(\S+)\s*→\s*(\S+)，资金流缺口\s*(\d+)\s*天）·\s*产物\s*(\d+)\s*步/);
+    if (!m) return false;
+    return Number(m[1]) === obs96.history.dates && m[2] === (obs96.history.first || "—") && m[3] === (obs96.history.last || "—") &&
+      Number(m[4]) === obs96.flow.gaps && Number(m[5]) === obs96.products.steps;
+  })(),
+  (() => { const m = dryH96.match(/观测：([^\n]*)/); return "人看=" + (m ? m[1].slice(0, 70) : "（无）") + " / 机器=" + (obs96 ? JSON.stringify({ dates: obs96.history.dates, first: obs96.history.first, last: obs96.history.last, gaps: obs96.flow.gaps, steps: obs96.products.steps }) : "（没有 obs 段）"); })());
+chk("★ N96：`obs` 的**形态**齐全且自洽：`at`/`recentDays`/`history.coverage`/`flow`/`latest`/`products`/`live`/`health`/`thresholds` 都在；`gapDates` 与 `daysWithGaps` **同长**、且后者只装有缺口的天（防「整段 flow.days 灌进台账」——真数据根上那是 19 条 ≈5.1KB）",
+  !!obs96 && ["at", "recentDays", "history", "flow", "latest", "products", "live", "health", "thresholds"].every(k => Object.prototype.hasOwnProperty.call(obs96, k)) &&
+  Array.isArray(obs96.flow.gapDates) && obs96.flow.gapDates.length === obs96.flow.daysWithGaps.length &&
+  obs96.flow.daysWithGaps.every(d => (d.missing || 0) > 0) &&
+  obs96.products.items.every(it => it.products === undefined && it.missing === undefined) &&
+  !!obs96.history.coverage && typeof obs96.history.coverage.trading === "number",
+  obs96 ? "flow 摘要=" + JSON.stringify({ dates: obs96.flow.dates, gaps: obs96.flow.gaps, daysWithGaps: obs96.flow.daysWithGaps.length }) + " / 投影字节 " + JSON.stringify(obs96).length : "（没有 obs 段）");
+chk("★ N96 对照（守卫不许空转）：`obs` 是**从真磁盘观测的**、不是常量模板 —— 换一个**有存档**的数据根，`history.dates` 与首末日期必须跟着变（拿真数据根对照：它 19 天、且末日在 `history/` 里真的有那份文件）",
+  (() => {
+    const OB = require(P("src", "core", "loop_observe.js")), OF = require(P("src", "core", "loop_obs_facts.js"));   /* ★ N96：投影的**唯一实现**（拆出 loop_diag 的动机见该文件头） */
+    const real = OF.obsFacts(OB.observe({ dir: REAL_DATA, root: path.dirname(REAL_DATA), recentDays: 7, now: Date.now() }, {}), { length: 13 });
+    const empty = obs96;
+    if (!real || !empty) return false;
+    const realLast = String(real.history.last || "");
+    return real.history.dates >= 1 && real.history.dates !== empty.history.dates && realLast.length === 8 &&
+      fs.existsSync(path.join(REAL_DATA, "history", realLast + ".json"));
+  })(),
+  (() => { try { const OB = require(P("src", "core", "loop_observe.js")), OF = require(P("src", "core", "loop_obs_facts.js"));
+    const real = OF.obsFacts(OB.observe({ dir: REAL_DATA, root: path.dirname(REAL_DATA), recentDays: 7, now: Date.now() }, {}), { length: 13 });
+    return "真数据根 " + real.history.dates + " 天（" + real.history.first + " → " + real.history.last + "）· 缺口 " + real.flow.gaps + " 天 · 产物 " + real.products.steps + " 步 · 投影 " + JSON.stringify(real).length + "B";
+  } catch (e) { return "（真数据根观测失败：" + e.message + "）"; } })());
+chk("★ N96：这一格**真的进了台账**（不只是 `--dry` 的内存记录）—— 真跑一轮（`focus=data` + `skip=data.chain-step` ⇒ 不执行任何动作）后，`loop_log.json` 里那一轮带着 `obs`（空数据根上有 blocker ⇒ 退出码 4 属正常，这里只看写下来的记录）",
+  (() => {
+    const dl = path.join(tmp, "d96l");
+    spawnSync(process.execPath, [P("scripts", "loop.js"), "--once", "--focus=data", "--skip=data.chain-step", "--quiet", "--dir=" + dl], { encoding: "utf8", timeout: 180000 });
+    let led = null; try { led = JSON.parse(fs.readFileSync(path.join(dl, "loop_log.json"), "utf8")); } catch (e) { return false; }
+    const rd = (led.rounds || [])[0] || {};
+    return !!rd.obs && !!rd.obs.history && rd.obs.history.dates === 0 && rd.obs.products.steps >= 10 &&
+      Array.isArray(rd.obs.flow.daysWithGaps) && !!(rd.obs.thresholds && rd.obs.thresholds.staleWarnDays > 0);
+  })(),
+  "（真跑一轮后台账里的 `obs` 存在、`products.steps` ≥10、阈值也带上了）");
+
+/* ---------------- 8. 这三节**只许在重定向过的目录里删东西**（守卫不许把真 data/ 真 dist/ 当靶子） ---------------- */
+sec("8. 删除类用例的**靶子**必须是重定向过的临时目录（真 `data/` / 真 `dist/` 一个文件都不许少）");
 const realAfter = { briefs: snapDir(REAL_BRIEFS), dist: snapDir(REAL_DIST) };
 chk("★ N92：本套件跑完，真 `data/loop_briefs/` 与真 `dist/` 的**文件名集合逐字未变**（所有 `--apply` 都只落在 `DSH_*_DIR` 指向的临时目录里）",
   realBefore.briefs === realAfter.briefs && realBefore.dist === realAfter.dist &&

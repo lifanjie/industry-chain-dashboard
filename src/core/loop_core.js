@@ -197,7 +197,7 @@ async function runRound(opts) {
     executed: [], verify: null, ledger: null,
     git: { head: git.head, branch: git.branch, dirty: git.dirty, ok: git.ok, committed: false, sha: null, reverted: false },
     brief: bw && bw.ok ? bw.path : briefPath, briefWrite: bw, converged: false, stop: false, needsHuman: false, dataUnverified: false, dataHardFail: false,
-    unactionableBlockers: diag.counts.blocker, ms: 0
+    unactionableBlockers: diag.counts.blocker, ms: 0, obs: require("./loop_obs_facts.js").obsFacts(obs, o.steps)
   };
 
   if (o.dryRun) {
