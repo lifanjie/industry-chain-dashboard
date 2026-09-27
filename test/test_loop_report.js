@@ -259,4 +259,49 @@ chk("★ N36（端到端，真 spawn）：recorder 打印自己的 argv ⇒ brie
     } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ } }
   })());
 
+/* ---------------- N37. 动作**真正会跑的命令**必须指向真实存在的脚本 / npm script ---------------- */
+sec("N37 · 每个动作会跑的命令 + 打印的人工命令，都要指向**真实存在**的脚本与 npm script（重构最容易把它搬到别处）");
+const PKG37 = require(P("package.json"));
+const checkCmds = (src, cmd) => {
+  const bad = [];
+  (String(cmd).match(/[\w./-]+\.js/g) || []).forEach(p => { if (!fs.existsSync(path.join(ROOT, p))) bad.push(src + " → 脚本不存在：" + p); });
+  (String(cmd).match(/npm run [a-z0-9:_-]+/g) || []).forEach(m => { const n = m.replace("npm run ", ""); if (!PKG37.scripts[n]) bad.push(src + " → npm script 不存在：" + n); });
+  return bad;
+};
+const ITEMS37 = [
+  { action: "data.flow-gap", args: { days: 7 } },
+  { action: "data.chain-step", args: { step: "bars" } },
+  { action: "data.chain-step", args: { step: "alerts", force: true } },      /* 顺带盖住带副作用那条人工命令 */
+  { action: "fixer.shell-cache-bump", args: {} },
+  { action: "fixer.roadmap-archive", args: { keep: 15 } },
+  { action: "fixer.baseline-record", args: { which: "constraints", reason: "r" } },
+  { action: "fixer.baseline-record", args: { which: "lint", reason: "r" } },
+  { action: "fixer.baseline-record", args: { which: "assert", reason: "r" } },
+  { action: "agent.dossier", args: { topic: "t" } }
+];
+chk("★ N37：这条守卫必须**覆盖全部已登记动作**（新增动作不补夹具 ⇒ 判失败，守卫不许空转）",
+  Object.keys(AC.ACTIONS).every(id => ITEMS37.some(it => it.action === id)),
+  "登记动作 " + Object.keys(AC.ACTIONS).length + " 个 / 夹具 " + new Set(ITEMS37.map(i => i.action)).size + " 个");
+chk("★ N37 反面：检查器自己不许空转（喂假脚本、假 npm script 必须被抓）",
+  checkCmds("x", "node scripts/__definitely_missing__.js").length > 0 && checkCmds("x", "npm run __definitely_missing__").length > 0);
+const bad37 = (() => {
+  const bad = [];
+  ITEMS37.forEach(it => {
+    const calls = [];
+    const mem = F.memFs([{ p: path.join(ROOT, "public", "sw.js"), content: 'const CACHE = "dsh-shell-v62";' }]);
+    const run = (cmd, args) => { calls.push([cmd].concat(args || []).join(" ")); return { code: 0, out: "" }; };
+    try {
+      AC.executeOne(it, { root: ROOT, dir: path.join(ROOT, "data"), run: run, log: () => { }, fs: mem,
+        brief: path.join(ROOT, "data", "b.md"), agentCmd: "node rec.js {brief}",
+        allowBaselineUpdate: true, allowPush: true, round: 1, budget: { leftMs: () => 999999 } });
+    } catch (e) { bad.push(it.action + " → 抛错：" + e.message); }
+    /* `agent.dossier` 的那条命令是**用户自己**给的字符串（不是循环持有的引用）⇒ 不核 */
+    if (it.action !== "agent.dossier") calls.forEach(c => bad.push.apply(bad, checkCmds(it.action + "（会跑的）", c)));
+    AC.manualCommands([it]).forEach(m => bad.push.apply(bad, checkCmds(it.action + "（人工命令）", m.cmd)));
+  });
+  return bad;
+})();
+chk("★ N37：所有动作的命令行 + 人工命令都指向真实脚本/npm script（重构搬走文件时这条会先响，而不是等它真被触发）",
+  bad37.length === 0, bad37.join(" ｜ ").slice(0, 300));
+
 H.done();

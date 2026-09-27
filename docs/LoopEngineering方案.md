@@ -550,6 +550,19 @@ node scripts/loop.js --list-actions
   ⚠ 契约：**别自己给 `{brief}` 加引号**（循环会按需加），文档示例保持 `dsh exec -p {brief}` 不变。
   判据：`test/test_loop_report.js` §N36 六条（加引号 / 不乱加 / 用户已引号时不双包 / 没占位符时追加 /
   含 `"` 时拒绝执行 / **端到端真 spawn 一个 recorder 断言 argv 只有一段**）。
+- **N37（动作**会跑的命令**也要指向真实脚本：重构最容易把它们搬到别处；2026-09-27 用一次性探针量出来的）**：
+  方案 §五那张动作表里的命令**是循环自己拼的**（`node src/server/close_chain.js --only=…` /
+  `node scripts/archive_roadmap.js …` / `node scripts/*_counts.js --update …`），而仓里已有的三条"引用必须解析得到"
+  的机器门**都不管它**：`check_requires` 只管 `require`，lint ④ 只管 `package.json` 里引用的 `*.js`，
+  约束门的部署清单只管 `docs/deploy.md`。⇒ 某次重构把脚本搬走/改名之后，**循环的"急救命令"会悄悄指向不存在的文件**，
+  而且要等它真被需要（违规现场）才暴露。本轮先量：一次性探针把 6 个动作的**会跑的命令 + 打印的人工命令**全收集起来逐个核 ——
+  **当前没有漂移**（全部解析得到）；`agent.dossier` 那条命中的"rec.js 不存在"是探针自己编的假 agent 命令，
+  不是循环持有的引用。
+  修法：把探针变成**常驻守卫**（`test/test_loop_report.js` §N37 三条）：① 守卫必须覆盖**全部已登记动作**
+  （新增动作不补夹具就判失败 ⇒ 不许空转，实测 6/6）；② 检查器自己的反面（喂假脚本/假 npm script 必须被抓）；
+  ③ 逐个动作核"会跑的命令行 + `manualCommands` 打印的人工命令"里的每个 `*.js` 与 `npm run <script>`（含
+  `constraints:update` / `lint:baseline` / `assert-counts:update` 三个 npm 名字）**都真实存在**，失败时把**哪条命令**打出来。
+  判据：`test/test_loop_report.js` §N37 三条；`npm run check` ⇒ exit 0。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里

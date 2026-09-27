@@ -1125,3 +1125,44 @@ argv 只有一段）；`test_loop` 56 · `test_loop_safety` 74 · `test_loop_reg
 
 **还剩什么**：① 上一条残留（记基线等一句"可以"）；② 规则表 17 条里 9 条从未触发；
 ③ `loop_act`（315/316）· `loop_git`（237/237）· `loop_observe`（241/241）仍在棘轮边上；④ 仍建议带健康凭据跑一轮。
+
+## 二百四十三、动作**会跑的命令**没人盯：量完后补一条"引用必须解析得到"的常驻守卫（N37）（2026-09-27）
+
+上一轮修完 agent 路径的引号，顺着"命令是怎么拼出来的"往下看了一层：**动作表里的命令是循环自己拼的**，
+而仓里三条"引用必须解析得到"的机器门**都不管它** ——
+
+```
+check_requires.js     只管 require
+lint ④                只管 package.json 里引用的 *.js
+约束门的部署清单        只管 docs/deploy.md 里的文件
+loop_act 的动作命令     node src/server/close_chain.js --only=… / node scripts/*.js …      ← **没有门**
+```
+
+⇒ 某次重构把脚本搬走/改名之后，循环的"**急救命令**"会悄悄指向不存在的文件，而且要**等它真被需要**（违规现场）才暴露。
+
+**先量后动（一次性探针，6 个动作全收集）**：
+
+```
+data.flow-gap        ⇒ node --max-old-space-size=4096 src/server/history_backfill.js --flow-gap --days=7 --conc=2 --pace=400
+data.chain-step      ⇒ node --expose-gc --max-old-space-size=4096 src/server/close_chain.js --only=bars
+fixer.shell-cache-bump ⇒ （不起子进程：直接改 public/sw.js 的 CACHE）+ 人工命令 npm run constraints:update
+fixer.roadmap-archive ⇒ node scripts/archive_roadmap.js --keep=15 --apply
+fixer.baseline-record ⇒ node scripts/assert_counts.js --update --reason=r
+agent.dossier        ⇒ 用户自己给的字符串（不是循环持有的引用）
+结论：**当前没有漂移**（全部解析得到）；唯一命中的"rec.js 不存在"是探针自己编的假 agent 命令。
+```
+
+**做了什么**：把探针变成**常驻守卫**（`test/test_loop_report.js` §N37 三条）：
+
+1. 守卫必须覆盖**全部已登记动作**（新增动作不补夹具 ⇒ 判失败；实测 **6/6**，不许空转）；
+2. 检查器自己的**反面**（喂假脚本 / 假 npm script 必须被抓）；
+3. 逐个动作核"**会跑的命令行** + `manualCommands` 打印的**人工命令**"里的每个 `*.js` 与
+   `npm run <script>`（含 `constraints:update` / `lint:baseline` / `assert-counts:update` 三个 npm 名字）都真实存在，
+   失败时**把是哪条命令打出来**。`agent.dossier` 那条**不核**（那是用户给的字符串，见 N36 只管它的引号）。
+
+**判据**：`node test/test_loop_report.js` ⇒ **53 项全通过**（§N37 三条）；`test_loop` 56 · `test_loop_safety` 74 ·
+`test_loop_regressions` 98 不变；`npm run check` ⇒ **exit 0**。方案同步 §九 N37。
+
+**还剩什么**：① 记基线那条残留（等一句"可以"）；② 规则表 17 条里 9 条从未触发；
+③ `loop_act`（315/316）· `loop_git`（237/237）· `loop_observe`（241/241）仍在棘轮边上；
+④ 仍建议带健康凭据跑一轮点亮 `健康 warn`；⑤ 一次性探针用完即删（`archive/dev-out/_probe_*.js` 不留）。
