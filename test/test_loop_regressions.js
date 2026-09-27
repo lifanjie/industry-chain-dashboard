@@ -402,6 +402,50 @@ chk("★ N14（真数据）：把 chg 人为拧偏 0.5pp（模拟盘中口径）
   smSim && smSim.rate > IR.BAD_RATE, smSim ? smSim.bad + "/" + smSim.n : "null");
 
 /* =========================================================================
+ * N17. 证据包（`data/loop_briefs/`）的回收约定：**默认永不删**，孤儿只由显式档位清
+ *   实测背景（2026-09-27 用户点名）：台账有 200 轮上限，证据包**一直没有回收** ——
+ *   实测 15 个 / 53KB（≈3.6KB/轮）⇒ 200 轮后 ≈730KB，而且没人说得清"谁清、留多少"。
+ *   约定：与台账**同寿命**；孤儿 = 轮次已不在台账里；只由
+ *   `cleanup.js --only=briefs --days=N --apply` 清（默认路径**含 --apply 都不删**）。
+ *   夹具把真 `cleanup.js` 复制进临时目录（`ROOT` = 临时目录）⇒ **绝不碰真仓库的 data/**。
+ * ======================================================================= */
+sec("N17 · 孤儿证据包：只能显式档位清（默认含 --apply 都不删）");
+const tmpB = fs.mkdtempSync(path.join(os.tmpdir(), "loopbrief-"));
+try {
+  fs.mkdirSync(path.join(tmpB, "scripts"), { recursive: true });
+  fs.copyFileSync(P("scripts", "cleanup.js"), path.join(tmpB, "scripts", "cleanup.js"));
+  const bd = path.join(tmpB, "data", "loop_briefs");
+  fs.mkdirSync(bd, { recursive: true });
+  const FIVE = "round-1.md,round-2.md,round-3.md,round-4.md,round-5.md";
+  fs.writeFileSync(path.join(tmpB, "data", "loop_log.json"), JSON.stringify({ version: 1, detailFrom: 3, rounds: [{ n: 3 }, { n: 4 }] }), "utf8");
+  [1, 2, 3, 4, 5].forEach(n => fs.writeFileSync(path.join(bd, "round-" + n + ".md"), "证据 " + n, "utf8"));
+  const old = new Date(Date.now() - 400 * 86400000);                  /* 孤儿要"到期"才进计划 */
+  [1, 2, 5].forEach(n => fs.utimesSync(path.join(bd, "round-" + n + ".md"), old, old));
+  const cleanB = (a) => {
+    try { return { code: 0, out: execFileSync(process.execPath, ["scripts/cleanup.js"].concat(a), { cwd: tmpB, encoding: "utf8" }) }; }
+    catch (e) { return { code: e.status == null ? 1 : e.status, out: String(e.stdout || "") + String(e.stderr || "") }; }
+  };
+  const briefsNow = () => fs.readdirSync(bd).sort().join(",");
+  const r1 = cleanB([]);
+  chk("★ N17：默认只报 —— 印出「证据包 N 个 / 孤儿 M 个」，一个都没删",
+    /孤儿 3 个/.test(r1.out) && briefsNow() === FIVE,
+    (r1.out.split("\n").filter(l => /证据包/.test(l))[0] || "（没印）").trim().slice(0, 130));
+  cleanB(["--apply"]);
+  chk("★ N17：默认路径**连 --apply 都不删**孤儿（不可重生成的证据，与停车区同一约定）", briefsNow() === FIVE);
+  const r3 = cleanB(["--only=briefs", "--days=30", "--apply"]);
+  chk("★ N17：显式 `--only=briefs --days=30 --apply` ⇒ 只删**又孤儿又到期**的 1/2/5，在册的 3/4 一个不动",
+    briefsNow() === "round-3.md,round-4.md",
+    briefsNow() + " ｜ " + (r3.out.split("\n").filter(l => /证据包：孤儿/.test(l))[0] || "").trim());
+  fs.writeFileSync(path.join(bd, "round-6.md"), "证据 6", "utf8");
+  fs.utimesSync(path.join(bd, "round-6.md"), old, old);
+  fs.writeFileSync(path.join(tmpB, "data", "loop_log.json"), "{坏 JSON", "utf8");
+  const r4 = cleanB(["--only=briefs", "--days=30", "--apply"]);
+  chk("★ N17 负向：台账**读不出来** ⇒ 判不了孤儿 ⇒ **一个都不删**（「判不了」不等于「都是孤儿」）",
+    /判不了孤儿/.test(r4.out) && fs.existsSync(path.join(bd, "round-6.md")),
+    (r4.out.split("\n").filter(l => /判不了孤儿/.test(l))[0] || "（没印）").trim().slice(0, 90));
+} finally { try { fs.rmSync(tmpB, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ } }
+
+/* =========================================================================
  * N15. 起点就脏 ⇒ **绝不回滚**；起点干净 ⇒ 该回滚的照回滚（两个方向都要钉）
  *   实测（2026-09-27 运维自查）：`loop_git.revert()` = `reset` → `checkout -- .`，作用面是**整棵树**，
  *   而 R2 的"起点必须干净"只拦 code/agent **动作**、不拦回滚。旧实现里 `need` 由"工作区**当前**是否脏"

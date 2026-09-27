@@ -147,8 +147,33 @@ console.log("");
 plan.slice(0, 12).forEach(x => console.log("  · [" + x.cat + "] " + path.relative(ROOT, x.p) + "（" + mb(x.bytes) + "，" + x.why + "）"));
 if (plan.length > 12) console.log("  … 其余 " + (plan.length - 12) + " 个同理");
 
+/* ---- 证据包（`data/loop_briefs/round-N.md`）：与台账**同寿命**。孤立 = 轮次已不在台账里。
+ *   ⚠ 与停车区同一约定：**默认永不删**（它是那一轮的**唯一**诊断证据，删了不可重生成）；
+ *   只有显式 `--only=briefs --days=N` 才进计划，且**台账读不出来时一律不删**（判不了就不许动）。 */
+let BRIEFS = { all: [], orphans: [], bytes: 0, note: null };
+(function () {
+  let DATA = path.join(ROOT, "data");
+  try { DATA = require("../data_root.js").DATA; } catch (e) { /* 临时夹具没有 data_root.js ⇒ 退回 ROOT/data */ }
+  const dir = path.join(DATA, "loop_briefs");
+  if (!fs.existsSync(dir)) { BRIEFS.note = "还没跑过任何一轮（目录不存在）"; return; }
+  BRIEFS.all = fs.readdirSync(dir).filter(f => /^round-\d+\.md$/.test(f)).map(f => path.join(dir, f));
+  BRIEFS.bytes = BRIEFS.all.reduce((s, p) => s + fs.statSync(p).size, 0);
+  const lp = path.join(DATA, "loop_log.json");
+  if (!fs.existsSync(lp)) { BRIEFS.note = "⚠ 台账不存在 ⇒ **判不了孤儿**（本次一个都不删）"; return; }
+  let kept = null;
+  try { kept = new Set((JSON.parse(fs.readFileSync(lp, "utf8")).rounds || []).map(r => r.n)); }
+  catch (e) { BRIEFS.note = "⚠ 台账读不出来（" + String(e.message).slice(0, 60) + "）⇒ **判不了孤儿**（本次一个都不删）"; return; }
+  BRIEFS.orphans = BRIEFS.all.filter(p => !kept.has(Number(/^round-(\d+)\.md$/.exec(path.basename(p))[1])));
+  BRIEFS.keptN = kept.size;
+})();
+
 /* ---- 报告部分：默认**不进删除计划**（停车区只有显式 --only=park 才可能被删）---- */
 console.log("\n报告（默认不进删除计划）：");
+console.log("  · 证据包 data/loop_briefs/：" + BRIEFS.all.length + " 个 / " + mb(BRIEFS.bytes) +
+  (BRIEFS.note ? "（" + BRIEFS.note + "）" : "；孤儿 " + BRIEFS.orphans.length + " 个（轮次已不在台账里，台账还剩 " + BRIEFS.keptN + " 轮）") +
+  " —— " + (ONLY.indexOf("briefs") >= 0 ? "本次**在计划里**" : "只报不做（加 `--only=briefs` 才会删）"));
+console.log("      ⚠ 证据包与台账**同寿命**、且是那一轮的**唯一**诊断证据（不可重生成）⇒ 默认**永不删**；" +
+  "清孤儿要显式 `--only=briefs --days=N --apply`（按 mtime 年龄，且台账读不出来时一律不删）");
 if (PARK.error) console.log("  · 停车区：读不出来（" + PARK.error + "）");
 else if (!PARK.exists) console.log("  · 停车区 backups/roadmap-archive/：**不存在**（保留期还没移出过任何季度）");
 else console.log("  · 停车区 backups/roadmap-archive/：" + PARK.quarters.length + " 季 / " + PARK.all.length + " 个文件 / " +
@@ -186,8 +211,18 @@ if (ONLY.indexOf("park") >= 0) {
     parkBlocked.slice(0, 4).map(x => path.basename(x.p)).join("、") + (parkBlocked.length > 4 ? " …" : ""));
   parkPlan.filter(x => x.inGit || FORCE).forEach(x => selected.push(x));
 }
+if (ONLY.indexOf("briefs") >= 0) {
+  /* 台账读不出来 ⇒ `note` 非空 ⇒ **一个都不删**（"判不了"不等于"都是孤儿"）。 */
+  if (BRIEFS.note) console.log("\n" + BRIEFS.note);
+  else {
+    const due = BRIEFS.orphans.filter(p => ageDays(p) > DAYS);
+    due.forEach(p => selected.push({ cat: "briefs", p: p, bytes: fs.statSync(p).size, why: "孤儿证据包（轮次已不在台账里，> " + DAYS + " 天）" }));
+    console.log("\n证据包：孤儿 " + BRIEFS.orphans.length + " 个，其中 > " + DAYS + " 天的 " + due.length + " 个" +
+      (due.length ? " ⇒ **本次在计划里**" : "（都还年轻，不动）"));
+  }
+}
 if (!APPLY) {
-  console.log("\n（dry-run：什么都没删。确认后加 --apply；只想清一类用 --only=" + Object.keys(cats).concat("park").join(",") + "）");
+  console.log("\n（dry-run：什么都没删。确认后加 --apply；只想清一类用 --only=" + Object.keys(cats).concat(["park", "briefs"]).join(",") + "）");
   process.exit(0);
 }
 let freed = 0, failed = 0;

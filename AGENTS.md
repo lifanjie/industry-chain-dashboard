@@ -350,6 +350,8 @@
   **绝不该**回滚已过 `npm run check` 的代码（这是审计 A3 的残留形态）。
 
 台账 `data/loop_log.json` + 证据包 `data/loop_briefs/round-N.md`（都在数据根、不入版本，与 `picks_log.json` 同一处置）。
+证据包与台账**同寿命**：更早轮次的证据包是**孤儿**（不可重生成的唯一证据）⇒ `cleanup.js` **默认永不删**（含 `--apply`），
+清孤儿要显式 `node scripts/cleanup.js --only=briefs --days=N --apply`，且**台账读不出来时一律不删**。
 台账在**提交之后**写（记账不该被提交失败连累），所以别把它挪到提交之前去追"提交后工作区全干净"。
 常用：`npm run loop:dry`（只看诊断与计划，不写任何文件）· `npm run loop:status`（看台账）·
 `npm run loop -- --once --auto-commit --health-url=http://127.0.0.1:8008/api/health`（全自主一轮）。
