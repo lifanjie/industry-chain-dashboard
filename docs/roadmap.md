@@ -881,3 +881,46 @@ repeats() ⇒ [health.unobserved×8, loop.repeat:health.warn×8]
 
 **判据**：`node test/test_loop_report.js` ⇒ **23 项全通过**（§N29 三条）；`test_loop` 56 · `test_loop_safety` 73 ·
 `test_loop_regressions` 98 不变；`npm run check` ⇒ **exit 0**。方案同步 §九 N29。
+
+## 二百三十七、环路子系统撞上文件长度棘轮：按仓里做法**拆**（证据包渲染独立成 `loop_brief.js`）（2026-09-27）
+
+这一轮**先量后动**：动手前把环路六个文件的行数余量列出来 —— 结果全是 **0**。
+
+```
+0 行余量  src/core/loop_act.js     基线311 实际316
+0 行余量  src/core/loop_core.js    基线445 实际450
+0 行余量  src/core/loop_diag.js    基线378 实际383
+0 行余量  src/core/loop_git.js     基线232 实际237
+0 行余量  src/core/loop_observe.js 基线236 实际241
+2 行余量  src/core/loop_verify.js  基线207 实际210
+```
+
+即：N22→N29 那一串"读数诚实"的改动（第 1–6 轮）**每一处都是靠压缩注释换来的空间**（文件头、A3 注释、
+A8 注释、diagnose 的 JSDoc…），再往下就得**为行数牺牲功能**。本仓对"热点文件只许拆分、不许加长"的
+既定做法就是**拆**（`picks_core` 6676 → 372 行、拆出 22 个模块，同一个理由）。
+
+**拆的是什么**：`loop_diag.js` 里的 `dossier()` —— 证据包（Markdown）渲染，45 行，**纯渲染**
+（只读 obs/diag/meta，不做任何判定；方案 §六：证据包"不含任何判定权"）。搬家，不是改写：
+
+```
+src/core/loop_brief.js   新文件 65 行，**零依赖**（全文没有一个 require）
+src/core/loop_diag.js    383 → **340 行**（还回 43 行预算）；dossier 由 module.exports **再导出**
+DG.dossier === LB.dossier ⇒ true        （loop_core 与各套件的调用点一行都没改）
+渲染结果逐字节一致（四个小节 + N28 修过的计数行都在）
+```
+
+⚠ 拆分纪律：本仓踩过"拆出来的模块 require 回宿主 ⇒ 成环 + 静默拿到半成品 exports"——
+§N30 有一条静态守卫**直接禁掉本文件出现 `require(`**。
+
+**判据**：`node test/test_loop_report.js` ⇒ **27 项全通过**（新增 §N30 四条）；`test_loop` 56 ·
+`test_loop_safety` 73 · `test_loop_regressions` 98 不变；`node scripts/check_requires.js` ⇒
+**198 个文件 / 334 处**全指向真实文件；`structure_audit --check` ⇒ 「测试文件里完全没提到的 src 模块（0/**82**）」
+（新模块被 §N30 require 到 ⇒ 覆盖不为 0）；`npm run check` ⇒ **exit 0**（20 条命令 / 15 个套件）。
+文档同步：`AGENTS.md`（81→**82** 个运行模块、`src/core` 42→**43**、Loop Engineering 六件→**七件**）、
+`docs/工程化改造方案.md` §14 的逐模块清单、本方案 §九 N30。
+
+**还剩什么**：① 运行期断言棘轮基线仍没有 `regressions 98 / report 27`（要 `assert-counts --update`，
+按红线**先问人** —— 这条已经挂了 5 轮）；② **其余五个环路文件仍是 0 行余量**：下一处需要空间时的拆分候选是
+`loop_core`（450 行 = 编排 + 台账读写 + 手工命令，台账那一段可独立成 `loop_ledger`），本轮**没动**；
+③ 真·缺文件日那个信号仍然哪里都不报（§二百三十六 ②，属下一个决定）；④ 仍建议带健康凭据跑一轮
+点亮 `健康 warn` 路径（会触发一次 28s 强制重取，限流期间不值得）。

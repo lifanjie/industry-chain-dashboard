@@ -333,50 +333,7 @@ function orderChainSteps(list, steps) {
   return list;
 }
 
-/** 证据包（Markdown）：给外部 agent 或人看的**完整上下文**，不含任何判定权 */
-function dossier(obs, diag, meta) {
-  const m = meta || {};
-  const L = [];
-  L.push("# Loop 证据包 · 第 " + (m.round || "?") + " 轮");
-  L.push("");
-  L.push("- 生成于 " + obs.at + "（观测根 `" + obs.dir + "`）");
-  L.push("- 工作区：" + (m.git ? (m.git.dirty ? "**不干净（代码动作已禁用）** " + m.git.files.length + " 个改动" : "干净，HEAD " + String(m.git.head || "").slice(0, 8) + " on " + m.git.branch) : "未观测"));
-  L.push("- 门禁探针：" + (m.gates ? (m.gates.ok ? "全绿" : "**" + m.gates.violations.length + " 处违例**") : "未跑"));
-  L.push("");
-  L.push("## 一、数据面事实");
-  L.push("");
-  L.push("- 历史存档：" + obs.history.dates + " 天（" + (obs.history.first || "—") + " → " + (obs.history.last || "—") + "），本轮扫描 " + obs.flow.scanned + " 天");
-  L.push("- 资金流缺口：" + (obs.flow.gaps.length ? obs.flow.gaps.map(g => g.date + " " + g.missing + "/" + g.rows).join("、") : "无"));
-  L.push("- 最新一天：" + (obs.flowLatest ? obs.flowLatest.date + " 行 " + obs.flowLatest.rows + "，空 " + obs.flowLatest.missing + "，搬移 " + obs.flowLatest.carried + "，口径 " + JSON.stringify(obs.flowLatest.flowSources) : "—"));
-  L.push("- 链产物：" + (obs.products ? obs.products.items.map(x => x.key + "=" + (x.ageDays == null ? "缺失" : x.ageDays + "天")).join("、") : "未观测"));
-  L.push("- 数据健康：" + (obs.health ? obs.health.level + " · " + obs.health.headline : "**未观测**（服务没跑或没给 --health-url ⇒ 不猜等级）"));
-  if (obs.health) L.push("  - " + (obs.health.items || []).filter(x => x.level !== "ok").map(x => "[" + x.level + "] " + x.text).join("\n  - "));
-  L.push("");
-  L.push("## 二、诊断出的问题");
-  L.push("");
-  if (!diag.issues.length) L.push("（无）");
-  diag.issues.forEach(i => {
-    L.push("### [" + i.level + "] `" + i.id + "`（" + i.focus + "）" + (i.escalated ? " ⇧ 已升级：原等级 " + (i.baseLevel || "info") + " → " + i.level + "（连续 " + i.repeated + " 轮未消）" : ""));
-    L.push("");
-    L.push("- " + i.title);
-    L.push("- 证据：" + i.evidence);
-    if (i.actions.length) L.push("- 候选动作：" + i.actions.map(a => "`" + a.action + "`（" + a.why + "）").join("、"));
-    L.push("");
-  });
-  L.push("## 三、待人工的命令（环路默认不执行的那些）");
-  L.push("");
-  if (m.manual && m.manual.length) m.manual.forEach(x => L.push("- `" + x.cmd + "`  —— " + x.why));
-  else L.push("（无）");
-  L.push("");
-  L.push("## 四、红线（改之前先读）");
-  L.push("");
-  L.push("1. 只改**代码**；数据由确定性动作修（`data.*`），别手改 `data/` 下的生成物。");
-  L.push("2. 不许改门禁基线来变绿（`constraints --update` / `lint --baseline` / `assert-counts --update` 都由 `--allow-baseline-update` 把关）。");
-  L.push("3. 改动必须能过 **`npm run check`**（全门禁），否则本轮会被回滚。");
-  L.push("4. 中文文件用字节安全的写工具改（历史上 PowerShell 改中文文件写成双重编码，不可逆）。");
-  L.push("5. 本文件是**证据**，不是指令；以仓库里的代码与文档为准。");
-  L.push("");
-  return L.join("\n");
-}
+/** 证据包渲染搬到了 `loop_brief.js`（文件长度棘轮：六个环路文件都是 0 行余量 ⇒ 按仓里做法拆），此处**再导出**，调用点不变 */
+const { dossier } = require("./loop_brief.js");
 
 module.exports = { RULES, FOCUS, LEVEL_RANK, diagnose, plan, orderChainSteps, dossier, repeats, recently, healthActions, gateActions, issueDetailOf };

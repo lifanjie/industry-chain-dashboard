@@ -134,4 +134,18 @@ chk("★ N29：`repeats()` 也不许把派生 id 当「连续命中」返回（�
 chk("★ N29 负向（守卫不许空转）：**合法**的合成（基础 id 本轮未命中但台账里连续 ≥3 轮）照旧给动作 —— N25 不许被这条改掉",
   dNest.issues.some(i => i.id === "loop.repeat:health.unobserved" && (i.actions || []).length > 0));
 
+/* ---------------- N30. 文件长度棘轮到顶 ⇒ 按仓里做法拆分（证据包渲染独立） ---------------- */
+sec("N30 · 六个环路文件都是 0 行余量 ⇒ 拆出证据包渲染（调用点不变、零依赖、不许成环）");
+const LB = require(P("src", "core", "loop_brief.js"));
+const briefPath = P("src", "core", "loop_brief.js"), diagPath = P("src", "core", "loop_diag.js");
+chk("★ N30：`DG.dossier` 与 `loop_brief.dossier` 是**同一个函数**（宿主再导出 ⇒ loop_core 与各套件的调用点一行都不用改）",
+  DG.dossier === LB.dossier);
+chk("★ N30：拆出来的模块**零依赖**、不许 require 回 `loop_diag`（本仓踩过：回 require 会成环、并静默拿到半成品 exports）",
+  !/require\(/.test(fs.readFileSync(briefPath, "utf8")));
+chk("★ N30：宿主已不再持有那段实现，且行数降到 ≤350（383 → 还回**行数预算**，否则下一处改动又只能靠压注释换空间）",
+  !/function dossier\(/.test(fs.readFileSync(diagPath, "utf8")) && fs.readFileSync(diagPath, "utf8").split("\n").length <= 350,
+  "loop_diag 现在 " + fs.readFileSync(diagPath, "utf8").split("\n").length + " 行");
+chk("★ N30：搬迁不是改写 —— 渲染出来的四个小节都在（含 N28 修过的计数行）",
+  (() => { const pk = LB.dossier(F.dayObs({ health: null }), DG.diagnose(F.dayObs({ health: null }), F.CTX_OK), { round: 1 }); return ["## 一、", "## 二、", "## 三、", "## 四、"].every(s => pk.indexOf(s) >= 0) && /- 历史存档：\d+ 天/.test(pk); })());
+
 H.done();

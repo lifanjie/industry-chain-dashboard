@@ -464,6 +464,20 @@ node scripts/loop.js --list-actions
   修法一行：`repeats()` 对 `loop.repeat:` 前缀的 id 直接跳过（与 N23 的 `steady` 同一个 return）。
   ⚠ 负向守卫钉住"合法合成不受影响"：基础 id 本轮未命中、台账里连续 ≥3 轮 ⇒ 仍按 N25 合成并带动作。
   判据：`test/test_loop_report.js` §N29 三条（套娃不出现 / `repeats()` 不返回派生 id / 负向合法合成照旧）。
+- **N30（文件长度棘轮到顶 ⇒ 按仓里做法**拆**：证据包渲染独立成 `loop_brief.js`；2026-09-27 动手前量出来的）**：
+  实测**环路六个文件的行数余量全是 0**（`loop_act` 316/311 · `loop_core` 450/445 · `loop_diag` 383/378 ·
+  `loop_git` 237/232 · `loop_observe` 241/236 · `loop_verify` 210/207 —— 都是"基线 + 容差 5"的上限），
+  而 N22→N29 这一串"读数诚实"的改动**每一处都是靠压缩注释换来的空间**；再往下就得为行数牺牲功能。
+  本仓对"热点文件只许拆分、不许加长"的既定做法就是**拆**（`picks_core` 拆出 22 个模块是同一个理由）。
+  拆的是**纯渲染**：`dossier()`（证据包 Markdown，45 行）只读 obs/diag/meta、不做任何判定 ⇒ 独立成
+  `src/core/loop_brief.js`，**零依赖**，`loop_diag` 用 `module.exports` 里的 `dossier` **再导出**它 ⇒
+  `loop_core` 与各套件的调用点一行都不用改（`DG.dossier === LB.dossier`）。
+  结果：`loop_diag.js` **383 → 340 行**（还回 43 行预算），`loop_brief.js` 65 行。
+  ⚠ 拆分纪律（本仓踩过）：拆出来的模块**不许 require 回宿主**（会成环、并静默拿到半成品 exports）——
+  §N30 有一条静态守卫直接禁掉 `require(`。
+  判据：`test/test_loop_report.js` §N30 四条（身份同一 / 零依赖无环 / 宿主不再持有该实现且 ≤350 行 /
+  四个小节与 N28 修过的计数行都还在）；`node scripts/check_requires.js` ⇒ 198 文件 / 334 处全指向真实文件；
+  `structure_audit --check` ⇒ "测试文件里完全没提到的 src 模块（0/**82**）"。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里

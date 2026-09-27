@@ -200,8 +200,8 @@
     （页面标记 + 它加载的脚本 + 它 `<link>` 的样式表；**唯一实现** —— `test_dashboard` 以前自己又写了一份
     `srcPlus`，本轮就因为那份没同步而红了 7 条）；**纯标记**断言用 `htmlMarkup`/`mobMarkup`
     —— 混用会误判负向断言与"内联 `on*` 计数"。
-- **源码分层（P5+P7，已完成）**：**81** 个运行模块在 `src/`，按职责分四层 ——
-  `src/core/`（42：各 `*_core` + `quality`/`snapshot_health`/`futures_core` + **Loop Engineering 六件**（`scripts/loop.js` 是唯一入口）
+- **源码分层（P5+P7，已完成）**：**82** 个运行模块在 `src/`，按职责分四层 ——
+  `src/core/`（43：各 `*_core` + `quality`/`snapshot_health`/`futures_core` + **Loop Engineering 七件**（`scripts/loop.js` 是唯一入口）
   + **从 `picks_core` 拆出的 22 个**）· `src/fetch/`（18：各 `*_fetch` + 期货日线归档 + character/news/cross/sentiment 存档 + **boards_fallback 板块第二源**）·
   `src/server/`（15：close_chain · auth_core+auth_sessions · alerts_server · push · ai_api+ai_export · snapshot* · history_* · news_measure · leftside_watch · **intraday_repair**）·
   `src/shared/`（6：fresh_require · tz · **req_body**（请求体读取的**唯一实现**）· **sina_flow**（新浪资金流的唯一实现）·
