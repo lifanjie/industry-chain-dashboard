@@ -109,7 +109,28 @@ function nonTradeOf(date, snap, root) {
   return { nonTrade: arch, src: arch ? "日历不可用 ⇒ 存档自标" : "日历不可用 ⇒ 无标记" };
 }
 
+/** 存档日列表对**交易日历**的覆盖 —— 唯一日历就是本模块，所以"哪几天该有存档"只在这里判一次。
+ *  · `trading/covered/missing`：从**首个存档日**到**日历末日**之间的交易日（`isTradingDay === true`）里，
+ *    有几个有存档、哪几天**没有**（链停了几天的情形因此可见，而不是只剩"存档 N 天"这种看不出口径的数）；
+ *  · `beyond`：`isTradingDay === null`（超出日历知识边界）⇒ **判不了**，**绝不算进 `missing`**（N12 的老纪律）；
+ *  · `nonTrade`：有存档、日历判为**非交易日**的（周末/节假日的搬移快照 —— 正常，不是缺）。
+ *  @param list 存档日期数组（`YYYYMMDD` 或 `YYYY-MM-DD` 都收）@param root 数据根 */
+function coverage(list, root) {
+  const days = (list || []).map(d => ymd(d)).filter(Boolean).sort();
+  const out = { days: days.length, trading: 0, covered: 0, missing: [], beyond: 0, nonTrade: 0 };
+  if (!days.length) return out;
+  const have = new Set(days);
+  (dates(root) || []).map(d => ymd(d)).forEach(d => {
+    if (d < days[0] || isTradingDay(d, root) !== true) return;
+    out.trading++;
+    if (have.has(d)) out.covered++; else out.missing.push(d);
+  });
+  days.forEach(d => { const t = isTradingDay(d, root); if (t === null) out.beyond++; else if (t === false) out.nonTrade++; });
+  return out;
+}
+
 module.exports = {
   load: load, isTradingDay: isTradingDay, last: last, dates: dates, nonTradeOf: nonTradeOf, isBeforeClose: isBeforeClose,
+  coverage: coverage,
   ymd: ymd, iso: iso, FILE: FILE, HEAD_BYTES: HEAD_BYTES
 };

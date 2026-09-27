@@ -127,9 +127,15 @@ async function runRound(opts) {
 
   const obs = observeMod.observe({ dir: dir, steps: o.steps, now: now, days: o.days, recentDays: o.recentDays, health: o.health },
     { fs: o.fs, steps: o.steps });
+  /* ★ N33：交易日覆盖 —— 别让"存档 N 天"成为唯一口径（那里面混着周末快照）。缺的交易日要**点名**，
+   *   日历**判不了**的日子（`isTradingDay === null`）只报"判不了"，绝不混进"缺"里（N12 的老纪律）。
+   *   事实由观测层算（`obs.history.coverage`，唯一日历是 `trading_days`），这里只渲染。 */
+  const cov = obs.history.coverage || {};
   log("  观测：存档 " + obs.history.dates + " 天（" + (obs.history.first || "—") + " → " + (obs.history.last || "—") +
     "，资金流缺口 " + obs.flow.gaps.length + " 天）· 产物 " + (obs.products ? obs.products.items.length + " 步" : "未观测") +
-    " · 健康 " + (obs.health ? obs.health.level : "未观测"));
+    " · 健康 " + (obs.health ? obs.health.level : "未观测") +
+    (cov.days ? " · 交易日覆盖 " + cov.covered + "/" + cov.trading + (cov.missing.length ? "（**缺 " + cov.missing.join("、") + "**）" : "") +
+      (cov.beyond ? "（另有 " + cov.beyond + " 天在日历外、判不了）" : "") : ""));
 
   const focus = o.focus && o.focus.length ? o.focus : diagMod.FOCUS.slice();
   const dctx = { gates: gates, git: git, ledger: led, agentCmd: o.agentCmd, withPicks: focus.indexOf("picks") >= 0 };

@@ -178,4 +178,48 @@ try {
     code31 === 0 && /形状不对/.test(out31) && /shapes-bad/.test(out31), "exit " + code31);
 } finally { try { fs.rmSync(tmp31, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ } }
 
+/* ---------------- N32. `health.unobserved` 要**可行动**（光说「没观测到」没用） ---------------- */
+sec("N32 · 盲飞那条告警要说清**怎么点亮健康面**（否则运维只能看见一句「未观测到」）");
+const TD = require(P("src", "shared", "trading_days.js"));
+const AC = require(P("src", "core", "loop_act.js"));
+const dH = DG.diagnose(F.dayObs({ health: null }), F.CTX_OK);
+const hUn = dH.issues.filter(i => i.id === "health.unobserved")[0] || {};
+chk("★ N32：标题与证据都给出点亮方式（环境变量 / 会话 cookie / 命令行旗标）",
+  /DSH_HEALTH_USER/.test(hUn.title) && /--health-url/.test(hUn.title) && /DSH_HEALTH_PASS/.test(hUn.evidence) && /DSH_HEALTH_COOKIE/.test(hUn.evidence),
+  String(hUn.title).slice(0, 90));
+chk("★ N32：点名变量**不许漂移** —— 证据里出现的每个 `DSH_HEALTH_*` 都必须是 `loop_act.SECRET_ENV` 里真实存在的那几个（唯一真相源）",
+  (() => { const named = Array.from(new Set((hUn.evidence + hUn.title).match(/DSH_HEALTH_[A-Z]+/g) || [])); return named.length >= 3 && named.every(n => AC.SECRET_ENV.indexOf(n) >= 0); })(),
+  JSON.stringify(AC.SECRET_ENV));
+
+/* ---------------- N33. 交易日覆盖：唯一日历判「该有几天、缺哪天」 ---------------- */
+sec("N33 · 交易日覆盖（唯一日历 = trading_days）：缺的交易日点名，日历外的**判不了不算缺**");
+const trading = TD.dates().map(d => TD.ymd(d)).filter(d => TD.isTradingDay(d) === true);
+const tail3 = trading.slice(-3);
+const covFull = TD.coverage(tail3, "data"), covDrop = TD.coverage(tail3.slice(0, 2), "data"), covBeyond = TD.coverage(tail3.concat(["20990101"]), "data");
+chk("★ N33：连续 3 个交易日都有存档 ⇒ `3/3`、`missing` 为空", covFull.covered === 3 && covFull.trading === 3 && covFull.missing.length === 0, JSON.stringify(covFull));
+chk("★ N33：丢掉其中一个 ⇒ **点名**那一个（「存档 N 天」这个口径看不出来的正是这件事）", covDrop.missing.join() === tail3[2] && covDrop.covered === 2, JSON.stringify(covDrop.missing));
+chk("★ N33（N12 的老纪律）：日历**判不了**的日子（`isTradingDay === null`）只计 `beyond`，**绝不算进 `missing`**",
+  covBeyond.beyond === 1 && covBeyond.missing.length === 0, JSON.stringify({ beyond: covBeyond.beyond, missing: covBeyond.missing }));
+const obsCov = F.dayObs(); obsCov.history = Object.assign({}, obsCov.history, { coverage: { days: 19, trading: 14, covered: 13, missing: ["20260924"], beyond: 3, nonTrade: 5 } });
+const pkCov = LB.dossier(obsCov, DG.diagnose(obsCov, F.CTX_OK), { round: 1 });
+chk("★ N33：证据包（交给 agent 的那份）带「交易日覆盖」行，缺的日子在行里点名",
+  /- 交易日覆盖：13\/14，\*\*缺 20260924\*\*（另有 3 天在日历外、判不了）；非交易日快照 5 天/.test(pkCov),
+  (pkCov.split("\n").filter(l => /交易日覆盖/.test(l))[0] || "").slice(0, 110));
+const tmp33 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep33-"));
+try {
+  const d33 = path.join(tmp33, "data"); fs.mkdirSync(path.join(d33, "history"), { recursive: true });
+  const cal = trading.slice(-26);                                                /* ≥ MIN_DAYS(20)：让伪造日历真的可用 */
+  /* ⚠ 伪造日历必须与**真文件同格式**（`DATES_LONG` 里是 ISO `YYYY-MM-DD`）：混用紧凑格式会让
+   *   `isTradingDay` 的三段比较按字符串比出"早于日历起点" ⇒ 全判 null（本轮踩过，见 roadmap §二百三十九）。 */
+  fs.writeFileSync(path.join(d33, "daily_bars_long.js"), "const DATES_LONG = [" + cal.map(d => "\"" + TD.iso(d) + "\"").join(",") + "];\n", "utf8");
+  const dropped = cal[10];
+  cal.filter(d => d !== dropped).forEach(d => fs.writeFileSync(path.join(d33, "history", d + ".json"), JSON.stringify({ date: TD.iso(d), rows: 3, stocks: [] }), "utf8"));
+  let out33 = "";
+  try { out33 = execFileSync(process.execPath, [P("scripts", "loop.js"), "--once", "--dry", "--dir=" + d33], { encoding: "utf8" }); }
+  catch (e) { out33 = String((e.stdout || "") + (e.stderr || "")); }
+  const line33 = out33.split("\n").filter(l => /观测：存档/.test(l))[0] || "";
+  chk("★ N33（端到端）：伪造日历 + 25 个存档日（故意缺 1 个交易日）⇒ stdout 那行报 `25/26（**缺 …）`",
+    /交易日覆盖 25\/26（\*\*缺 \d{8}\*\*）/.test(line33), line33.trim().slice(0, 130));
+} finally { try { fs.rmSync(tmp33, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ } }
+
 H.done();

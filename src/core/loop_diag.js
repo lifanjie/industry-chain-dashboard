@@ -128,9 +128,11 @@ const RULES = [
   {
     id: "health.unobserved", focus: "robust", level: "info", escalateOnRepeat: true,
     when: (obs) => !obs.health,
-    title: () => "本轮**未观测到** /api/health（服务没在跑或没给 --health-url）",
+    title: () => "本轮**未观测到** /api/health（服务没在跑或没给凭据）⇒ 给 `DSH_HEALTH_USER`/`DSH_HEALTH_PASS` 或 `--health-url` 即可点亮",
     evidence: (obs) => "最新快照文件 " + (obs.live.marketLatest.mtime ? obs.live.marketLatest.ageSec + " 秒前" : "**不存在**") +
-      "；未归档失败清单 " + obs.live.snapshotFail.count + " 条 —— ⚠ 不猜等级：宁可记「未观测」，也不自己抄一份判定（抄了必漂移）",
+      "；未归档失败清单 " + obs.live.snapshotFail.count + " 条 —— ⚠ 不猜等级：宁可记「未观测」，也不自己抄一份判定（抄了必漂移）。" +
+      "**点亮方式**（N32：光说「没观测到」不可行动）：`DSH_HEALTH_USER` / `DSH_HEALTH_PASS`（循环自己 POST /api/auth/login 换会话、过期自动重登一次）" +
+      "或现成会话 `DSH_HEALTH_COOKIE='dsh_sid=…'`（`data/sessions.json` 取）；命令行走 `--health-url` / `--health-user` / `--health-pass`。见 AGENTS.md §0c",
     actions: () => []
   },
 

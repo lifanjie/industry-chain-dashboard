@@ -115,7 +115,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | 9 | `chain.step-lag` | robust | warn | 某步产物落后"最新产物" > 1.5 天 ⇒ 链内有步骤掉队 | `data.chain-step:<key>` |
 | 10 | `health.error` | data | blocker | `/api/health` 等级 error（**`freshRequired`**） | 由 health 明细映射（板块陈旧→`data.chain-step:sectors` 等） |
 | 11 | `health.warn` | data | warn | 等级 warn（含 `boardsStale` / 腾讯降级源 / 两融复核不一致）（**`freshRequired`**） | 同上 |
-| 12 | `health.unobserved` | robust | info | 本轮没取到 `/api/health` | 无（**不猜等级**） |
+| 12 | `health.unobserved` | robust | info | 本轮没取到 `/api/health` | 无（**不猜等级**）；N32：说明里必须给出**点亮方式**，否则这条告警不可行动 |
 | 13 | `gate.red` | gate | blocker | `scripts/lint.js` 退出码非 0 | 按违例文本映射：壳缓存→`fixer.shell-cache-bump`、roadmap 体量→`fixer.roadmap-archive`、门禁棘轮→`fixer.baseline-record`，其余 `agent.dossier` |
 | 14 | `git.dirty` | gate | warn | 工作区有改动（或 `git status` 读不到） | 无（并触发 R2/R2b 的过滤） |
 | 15 | `repo.clean` | gate | info | 门禁探针全绿且工作区干净 | 无 |
@@ -492,6 +492,23 @@ node scripts/loop.js --list-actions
   `scripts/loop.js --status`、`runRound`、`test_loop_regressions` §N7 的调用点一行都没改。
   判据：`test/test_loop_report.js` §N31 六条（最小骨架 + 留证一次 + `repeats()` 不抛栈 + 负向正常台账不写留证 +
   宿主再导出且新模块不许 require 回宿主 + **端到端** `--status` 在畸形台账上 exit 0 并说明问题）。
+- **N32（告警要**可行动**，不只是诊断；2026-09-27 运维自查）**：`health.unobserved`（"本轮没观测到 `/api/health`"）
+  已在生产台账里**连续告警 8 轮以上**，而文案只说"服务没在跑或没给 `--health-url`" —— **知道病了，不知道吃什么药**。
+  现在标题与证据都写明点亮方式（`DSH_HEALTH_USER`/`DSH_HEALTH_PASS`、现成会话 `DSH_HEALTH_COOKIE`、
+  命令行的 `--health-url`/`--health-user`/`--health-pass`，并指到 AGENTS.md §0c）。
+  ⚠ 守卫：点名的变量**不许漂移** —— §N32 有一条断言，把证据/标题里出现的每个 `DSH_HEALTH_*`
+  与 `loop_act.SECRET_ENV`（那三个名字的唯一真相源）对表，多一个少一个都判失败。
+- **N33（交易日覆盖：让"存档 N 天"不再是唯一口径；同上）**：观测行一直只印 `存档 19 天（…，资金流缺口 3 天）`
+  —— 这两个数都**看不出交易日有没有缺**（19 天里混着 5 个周末/节假日的搬移快照）。现在唯一日历
+  （`trading_days.coverage()`）把三件事分开算：**判得出来的交易日** 里有几天有存档（`14/14`）、
+  **缺的交易日点名**（链停一天的形态因此可见）、日历**判不了**的日子（`isTradingDay === null`）
+  只计 `beyond`——**绝不算进"缺"**（N12 的老纪律）。事实在**观测层**算（`obs.history.coverage`），
+  stdout 与证据包都渲染它（渲染处不重算，避免第二份口径）。
+  判据：`test/test_loop_report.js` §N33 五条（3/3 全有 / 丢一个要点名 / 日历外只计 beyond 且不进 missing /
+  证据包那行 / **端到端**：伪造一份 ≥20 天的日历 + 25 个存档日（故意缺 1 个交易日）⇒ stdout 印 `25/26（**缺 …）`）。
+  ⚠ 那次端到端**第一版是红的**，原因值得记：伪造日历写成了**紧凑格式**（`20260820`）而真文件是 **ISO**
+  （`2026-08-20`）⇒ `isTradingDay` 的三段比较按字符串比出"早于日历起点"，全部判 `null`（`0/0（另有 25 天在日历外）`）。
+  夹具必须与真文件同格式 —— 这条教训已写进测试注释。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里

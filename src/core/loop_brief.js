@@ -28,6 +28,10 @@ function dossier(obs, diag, meta) {
   L.push("## 一、数据面事实");
   L.push("");
   L.push("- 历史存档：" + obs.history.dates + " 天（" + (obs.history.first || "—") + " → " + (obs.history.last || "—") + "），本轮扫描 " + obs.flow.scanned + " 天");
+  /* ★ N33：给 agent/人一个**可核的覆盖口径**（"存档 19 天"里混着周末快照，看不出交易日有没有缺） */
+  const cov = (obs.history && obs.history.coverage) || {};
+  L.push("- 交易日覆盖：" + (cov.days ? cov.covered + "/" + cov.trading + (cov.missing.length ? "，**缺 " + cov.missing.join("、") + "**" : "") +
+    (cov.beyond ? "（另有 " + cov.beyond + " 天在日历外、判不了）" : "") + "；非交易日快照 " + cov.nonTrade + " 天" : "（本轮没有存档日）"));
   L.push("- 资金流缺口：" + (obs.flow.gaps.length ? obs.flow.gaps.map(g => g.date + " " + g.missing + "/" + g.rows).join("、") : "无"));
   L.push("- 最新一天：" + (obs.flowLatest ? obs.flowLatest.date + " 行 " + obs.flowLatest.rows + "，空 " + obs.flowLatest.missing + "，搬移 " + obs.flowLatest.carried + "，口径 " + JSON.stringify(obs.flowLatest.flowSources) : "—"));
   L.push("- 链产物：" + (obs.products ? obs.products.items.map(x => x.key + "=" + (x.ageDays == null ? "缺失" : x.ageDays + "天")).join("、") : "未观测"));

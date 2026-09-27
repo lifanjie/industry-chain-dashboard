@@ -182,7 +182,7 @@ function observe(opts, deps) {
     dir: dir,
     now: now,
     recentDays: o.recentDays || DEFAULT_RECENT,
-    history: { dates: flow.dates.length, first: flow.first, last: flow.last, scanned: flow.scanned },
+    history: { dates: flow.dates.length, first: flow.first, last: flow.last, scanned: flow.scanned, coverage: TD.coverage(flow.dates, dir) },
     flow: flow,
     products: products,
     live: live,
