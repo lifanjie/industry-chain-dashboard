@@ -769,5 +769,25 @@ const BAD56 = /["']\s*(?:push|remote|fetch|-x|--force|--hard|--no-verify)\s*["']
 chk("★ N56：`loop_git` 源码里**没有**任何越界 git 动词/开关（`push`/`remote`/`fetch`/`-x`/`--force`/`--hard`/`--no-verify`，**注释先剥掉**）—— R1（绝不 push/force）与 R5（绝不用 -x）的**入口级**守卫，且扫到足够多调用点（守卫不许空转）",
   !BAD56.test(gitSrc56) && gitCalls56 >= 6, "git 调用点 " + gitCalls56 + " 个 / 越界开关 " + (BAD56.test(gitSrc56) ? "有 ✗" : "无 ✓"));
 
+sec("N57 · L4 深验（`--deep`）：只有**动到选股链**才跑 `test_picks --fast`，且它红了算**代码侧**红（不许提交）");
+const VV57 = require(P("src", "core", "loop_verify.js"));
+const stub57 = (codePicks) => { const calls = []; return { calls: calls, run: (cmd, args) => { const line = [cmd].concat(args || []).join(" "); calls.push(line); return { code: /test_picks/.test(line) ? codePicks : 0, out: "" }; } }; };
+const sOff57 = stub57(0), dOff57 = VV57.verifyDeep({ deep: false, touched: ["src/core/picks_core.js"], run: sOff57.run });
+const sNo57 = stub57(0), dNo57 = VV57.verifyDeep({ deep: true, touched: ["public/js/x.js"], run: sNo57.run });
+const sHit57 = stub57(0), dHit57 = VV57.verifyDeep({ deep: true, touched: ["src/core/picks_core.js"], run: sHit57.run });
+chk("★ N57：`--deep` 没开 ⇒ 跳过且 `applicable:false`、**一次都不跑**（关了就不该花钱）；开了但没碰选股链 ⇒ 也不跑，并点名碰了哪些文件",
+  dOff57.applicable === false && sOff57.calls.length === 0 && /跳过/.test(JSON.stringify(dOff57.checks)) &&
+  dNo57.applicable === false && sNo57.calls.length === 0 && /public\/js\/x\.js/.test(JSON.stringify(dNo57.checks)),
+  "off.calls=" + sOff57.calls.length + " / noHit.calls=" + sNo57.calls.length);
+chk("★ N57：开了且碰到 `src/core/picks_*.js` ⇒ 跑**恰好一次** `test_picks.js --fast`、`applicable:true`",
+  dHit57.applicable === true && sHit57.calls.length === 1 && /test_picks\.js --fast/.test(sHit57.calls[0]), JSON.stringify(sHit57.calls));
+chk("★ N57：它红了 ⇒ 记为 `L4 test_picks --fast` 那条**代码侧**检查失败（`ladder().codeOk=false`）—— 选股链改动绕不过选股套件（假 run：只有 test_picks 返回 1）",
+  (() => { const b = stub57(1), l = lad({ need: "code", deep: true, touched: ["src/core/picks_core.js"], run: b.run, runGate: false, root: ROOT });
+    return l.codeOk === false && l.ok === false && l.checks.some(c => /L4 test_picks --fast/.test(c.name) && c.ok === false); })(),
+  "同样的阶梯里 test_picks 返回 1 ⇒ codeOk=false");
+chk("★ N57 负向（不许误伤）：同一份阶梯里 `test_picks` 返回 0 ⇒ `codeOk=true`（红的只有它时才拦）",
+  (() => { const g = stub57(0), l = lad({ need: "code", deep: true, touched: ["src/core/picks_core.js"], run: g.run, runGate: false, root: ROOT });
+    return l.codeOk === true && l.ok === true; })(), "test_picks 返回 0 ⇒ codeOk=true");
+
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

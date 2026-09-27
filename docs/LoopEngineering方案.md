@@ -823,6 +823,23 @@ node scripts/loop.js --list-actions
   免得命中"绝不用 `-x`"这类说明文字）里不许出现 `push`/`remote`/`fetch`/`-x`/`--force`/`--hard`/`--no-verify`
   字面量，且必须扫到 **≥6 个** `run("git"` 调用点（守卫不许空转；实测 **9 个**）。
   判据：`test/test_loop_report.js` §N56（一条，静态）。
+- **N57（L4 深验 `--deep` 此前**零覆盖**；2026-09-27 查"文档承诺的守卫是否存在"时抓到的）**：
+  `--help` 写着「`--deep` 改动落到选股链时加跑 `test_picks --fast`」，`loop_verify.verifyDeep()` 也实现得好好的，
+  但**四套守卫里没有一条提到它**（`grep -n "verifyDeep|--deep" test/*.js` ⇒ 0 命中）⇒ 一旦有人把
+  `ladder` 里那行 `codeParts.push(dp)` 拆掉、或把命中条件改宽/改窄，**没有任何东西会红**：
+  选股链改动会在**没跑选股套件**的情况下被提交（而 L4 的本意正是"选股链改动绕不过选股套件"）。
+  ⚠ 这条比"缺个用例"更值钱的一点：L4 的结果进了 **`codeParts`** ⇒ 它红了 `codeOk=false` ⇒ 编排层
+  **不回滚也不提交**（R3b 的分档）；这条链此前同样没被钉住。
+  判据：`test/test_loop_report.js` §N57 四条（都用**注入的假 run**，零真实开销）：
+  ① `--deep` 没开 ⇒ `applicable:false`、"跳过"、**假 run 一次都没被调用**；
+  ② 开了但只碰 `public/js/x.js` ⇒ 不跑并点名碰过的文件；
+  ③ 开了且碰 `src/core/picks_core.js` ⇒ **恰好一次** `test_picks.js --fast`、`applicable:true`；
+  ④ 双向：同一份阶梯里只有 `test_picks` 返回 1 ⇒ `codeOk=false` 且失败项名为 `L4 test_picks --fast`；
+  返回 0 ⇒ `codeOk=true`（红的只有它时才拦）。
+  ⚠ **一条死路（记下来免得下次再走）**：本轮先试过"把 §2 表里每一句引号断言拿去测试里做子串匹配，找不到就算缺守卫"
+  —— **判据本身是错的**：文档是**复述**，测试是**自己的措辞**（实测把"alerts 默认不执行，要 --allow-push"
+  报成"找不到"，而那条断言就在 `test_loop_safety.js` 里）。查"符号是否存在"可行（N56），
+  查"复述句子是否存在"不可行。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里
