@@ -1159,3 +1159,50 @@ attention = []        needsHuman = false        ← ✗
 `loop_diag.js` 375/383、`test_loop_cleanup.js` 340/800、`loop_ledger.js` 361/无上限（未入基线）；
 ④ 下一轮**第一件事应当是拆 `test_loop_cli.js`**（按"同一类机制"切：视图同源 / 留证事实 / 并发留证 …），
 否则任何 CLI 判据都无处可放。
+
+## 三百零三、按上轮定下的计划拆 `test_loop_cli.js`：794/800 只剩 6 行 ⇒ 拆出「台账事实」套件（N99）（2026-09-28）
+
+**先观测**：`git log -1` = `3c0cdae`、`git status --porcelain` **空**；`node scripts/loop.js --once --dry`
+⇒ 第 **31** 轮、诊断 **7** 条（blocker **0** / warn 3 / info 4）、计划 **5 个 `data.chain-step`**
+（`chain.step-lag`：5 个步骤落后最新产物 >1.5 天）、**exit 0**（dry 不执行）。工作区干净 ⇒ 可以动代码。
+
+**做法**（上一次的"还剩什么"已经点名"下一轮第一件事应当是拆"）：先用一次性脚本**机械分析每个小节的
+定义/依赖**（198 个顶层声明、31 个小节的交叉引用），再按**同一类机制**切：
+
+| | 留在 `test_loop_cli.js`（命令面） | 搬到新套件（从盘上读到的事实） |
+|---|---|---|
+| 小节 | §1 退化输入 / §2 纯读命令 / §3 JSON 面必需键 / §4 视图同源 + N97·N98 / §5 `--quiet` / §6 坏字段不印 `undefined` / §7 `--dry` 红线 / §21 `--once` 汇总 / §26 `note` 键索引 / §29 健康词表 | §8 留证事实 / §9 坏字段 / §10 证据包三面 / §11 写失败可见性 / §12 回滚留证三类 / §15 台账隔离 / §16 shapes-bad 三态 / §17 陈旧 / §18 根不一致 / §19 证据包撞名 / §20 并发留证规模 / §22 撞号 / §23 `saveLedger` 并发分支 / §24 读命令只读 / §25 `fieldFrom` / §27 只读矩阵 / §30 证据包缺失进聚合 / §31 三类进聚合 + N80 端到端 |
+| 行数 | 794 → **240** | **641** |
+
+⚠ **只搬不移除**：逐字节照搬、只重编号节标题（`/^\/\* -+ \d+\./` 与 `sec("N.`），原文件原位留"已搬走"注释。
+**校验**（独立脚本，不靠人眼）：断言标题集合 **原 79 条 → 新两套 80 条匹配、丢失 0 条、新增 0 条** ✓；
+站点数 79 → 24 + 56 = **80**（合并时把 §4 的 `--list-actions` 那条**就地并入 §5**）。
+⚠ 一处**机械分析漏掉的依赖**：§24/§27 用了 §7 定义的 `snapTree`（探针只按"顶层 const 名字"匹配，
+`snapTree` 在第一版输出里被算成"§7 定义"而没提醒跨文件）⇒ 新套件里补一个**同名同实现**并注明
+"那里测 `--dry` 不写文件、这里测读命令不写文件，判据不同、口径相同"；跑起来立刻 `ReferenceError` 暴露。
+⚠ `test_loop_cli.js` 的 §13/§28 是上一轮留下的"已搬走"注释块（不是 `sec` 小节），本次搬迁脚本按
+`/* ---- N.` 切分所以它们原样留在了 CLI 那套里 —— 顺手把 N99 的注释一并写清。
+
+**登记面（六处，N92/N35 那套纪律）**：`package.json`（`check`/`test:all`/`test:loop`）、`deploy/ci.sh`（+ 报告头一行）、
+`test_loop_safety.js` §N35（**八套** + `cli ≥24 / ledger_facts ≥56 / cleanup ≥25` 的站点下限）、
+`test_loop_docs.js` 的 `SUITES`（守卫编号闭合面）、`AGENTS.md` §0c（七套 → **八套**）、
+方案 §九（七套 → 八套 + 这条 N99）。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_ledger_facts.js` | **55 项全通过**（新文件 641 行） |
+| `node test/test_loop_cli.js` | **24 项全通过**（240 行） |
+| 断言标题守恒 | 原 79 条 → 现两套 **丢失 0 / 新增 0** ✓ |
+| `node test/test_loop_safety.js` / `test_loop_docs.js` | 各 **74 / 8 项全通过** |
+| `npm run check` | **exit 0** —— lint 6 条全绿、验收 16 项、`assert-counts` **20 个套件**全部未下降 |
+
+**判据命令**：`node test/test_loop_ledger_facts.js` · `node test/test_loop_cli.js` · `npm run check`。
+
+**还剩什么**：① **记基线**仍等你点头（现在有 4 套未入 `assert_counts`：`test_loop_cli.js` 24、
+`test_loop_ledger_facts.js` 55、`test_loop_cleanup.js` 28、`test_loop_docs.js` 8）；② **加锁**、**并回命令** 仍等你拍板；
+**那 5 个 `chain.step-lag` 动作要不要现在真跑**也请你定；③ 长度：`test_loop_ledger_facts.js` **641/800**、
+`test_loop_cli.js` 240/800（两套都有余量了）、`loop_core.js` 449/450、`test_loop_safety.js` 580/582、
+`test_loop_regressions.js` 800/800、`test_loop_report.js` 800/800；④ 下一轮候选回到内容：
+`--status --json` 只给"最近 10 轮汇总"（逐轮相位只有 `lastRound` 一格），是否补"最近 N 轮相位序列"仍**先量再建**。

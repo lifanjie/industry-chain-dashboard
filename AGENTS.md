@@ -40,7 +40,7 @@
   名字被任何代码文件**消费**就不搬（只被写入的输出/日志才允许搬）。
   但它改不了**别人对它的引用**（`path.join(DIR, "x.js")`、`execFileSync(..., ["x.js"])`、文档里的命令）——
   那些按 `--apply` 末尾打印的"引用点清单"逐条同步（P2 的做法见 `tools/dev/_p2_fix_refs.js`）。
-- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 200 个文件 / 348 处；
+- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 204 个文件 / 356 处；
   `archive/` 有意排除在外 —— 那里面是历史脚本，不再随重构维护）：每搬一步都要跑。
 - **拆大文件的验证链（P2，改 `picks_core.js` 前必读）**：`docs/P2_拆分与逐字节验证.md`。三条固定动作：
   ① 用 **`DSH_DATA_DIR`** 指向**冻结的数据副本**再跑 `--reexport`（产物依赖 `data/` 里逐日增长的存档，
@@ -243,10 +243,11 @@
 ## 0c. Loop Engineering（自主环路：自己观测 / 自愈 / 验证 / 记账）
 
 `node scripts/loop.js` 是**唯一的自主入口**，一轮 = 观测 → 诊断 → 行动 → 验证 → 记账。
-方案与"不建议做"清单在 `docs/LoopEngineering方案.md`；守卫在**七套**（共用 `test/_loop_fixtures.js` 的夹具）：
+方案与"不建议做"清单在 `docs/LoopEngineering方案.md`；守卫在**八套**（共用 `test/_loop_fixtures.js` 的夹具）：
 `test/test_loop.js`（§1–§8 观测/诊断/计划/白名单）+ `test/test_loop_safety.js`（§9–§12 git/验证/编排/CLI）
 + `test/test_loop_regressions.js`（实跑回归：数值参数必须 exit 2 / 数据根"被忽略"的判据是**写入物**）
 + `test/test_loop_report.js`（读数诚实性）+ `test/test_loop_cli.js`（CLI 对外契约：退化输入/JSON 面/`--quiet`，真 spawn）
++ `test/test_loop_ledger_facts.js`（**台账事实**契约：留证/坏字段/证据包/并发留证/聚合面 —— 与人看面和磁盘对得上，真 spawn；N99 从 CLI 那套拆出，因为后者到了 794/800）
 + `test/test_loop_cleanup.js`（**清理器**对外契约：唯一会真删东西的入口 —— 判不了不许动 / 坏参数不许静默变松，真 spawn）
 + `test/test_loop_docs.js`（方案 §二 红线表点名的守卫编号与实现符号**必须真的存在** —— 那张表写着"表里的符号都是真的"，此前无人核），
 **都已在 `npm run check` 与 `deploy/ci.sh` 里**（⚠ **项数不写在这里**：它漂过三次——
@@ -264,7 +265,7 @@
 - **验证判据是"问题消失"，不是"命令退出码 0"**：`history_backfill --flow-gap` 在无缺口时同样退出 0，
   拿退出码当判据会让循环每轮都"成功"却什么都没修。代码动作一律过 `npm run check`，红了按 R3 自动回滚。
   L1 另有三条硬判据：缺口行数必须下降、**存档可读天数不得减少**、**after 不得出现新的 blocker**。
-- **红线**（七套套件里逐条断言）：绝不 `push`/`--force`/`reset --hard`；起点不干净**或
+- **红线**（八套套件里逐条断言）：绝不 `push`/`--force`/`reset --hard`；起点不干净**或
   `git status` 读不到**都禁用代码动作；**起点不干净还必须禁用回滚** —— `revert()` 是 `reset` +
   `checkout -- .`，按**整棵树**还原，会连别人未提交的活一起销毁（2026-09-27 运维自查抓到过：
   脏起点照样跑全门、门红就走回滚；守卫 `§N15` 正反两向都钉着）；`git status --porcelain` 的**八进制转义必须还原**（本仓文档全是中文路径，

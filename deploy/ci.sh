@@ -18,6 +18,7 @@
 #   test_loop_regressions 环路**实跑回归**：数值参数必须 exit 2 / 数据根"被忽略"的判据是写入物（< 1s）
 #   test_loop_report 环路**读数诚实性**：`验证=` 的第三格（无动作 ≠ 通过）/ 自省的合成分支必须给动作（< 1s）
 #   test_loop_cli 环路**CLI 对外契约**：退化输入不许 exit 3 / JSON 面必须能直接 parse / --quiet 只压进度（真 spawn，~3s）
+#   test_loop_ledger_facts 环路**台账事实契约**：留证 / 坏字段 / 证据包 / 并发留证 / 聚合面 —— 与人看面和磁盘对得上（真 spawn，~4s）
 #   test_loop_cleanup 环路**清理器契约**：唯一会真删东西的入口 —— 判不了不许动 / 坏参数不许静默变松（真 spawn cleanup.js，~1s）
 #   loop_a4_selfcheck  ★ A4 的**真 git**往返（离线套件不跑真 git；这条补上"git 的字节能不能还原"）
 #   check_requires  全仓静态 require 路径完整性
@@ -70,6 +71,7 @@ if [ "$FAST" = "0" ]; then
   run "环路实跑回归"    node test/test_loop_regressions.js
   run "环路读数诚实性"  node test/test_loop_report.js
   run "环路 CLI 契约"   node test/test_loop_cli.js
+  run "环路台账事实"    node test/test_loop_ledger_facts.js
   run "环路清理器契约"  node test/test_loop_cleanup.js
   run "环路文档契约"    node test/test_loop_docs.js
   run "鉴权套件"        node test/test_auth.js
