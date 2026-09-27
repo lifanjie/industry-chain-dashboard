@@ -264,16 +264,25 @@ async function main() {
   let healthFail = null;
   const onFail = (why) => { healthFail = why; };
   const fetchOnce = () => observeMod.fetchHealth(o.healthUrl, { timeoutMs: 8000, cookie: healthCookie, onFail: onFail });
+  /* ⚠ **连接层**的一次性失败要重试一次（2026-09-27 实测）：数据动作跑完 25–36s 后，**第一次**连接会拿到
+   *   `ECONNRESET`（实测 2ms），400ms 后同一进程同一 cookie 立刻 200（监听 pid 没变、服务没重启）。
+   *   不重试的后果：复验那次取不到 ⇒ 记「无法复验：health.warn」⇒ 整轮 failed（连续两轮复现）。
+   *   只重试**连接层**（`连接失败`）；HTTP 状态码与"形状不像健康面"**不重试** —— 那是服务器给出的判断。 */
+  const fetchOnceRetry = async () => {
+    let h = await fetchOnce();                 /* ⚠ 这里必须调**原始**那个：调自己会无限递归 */
+    if (!h && /连接失败/.test(healthFail || "")) { await new Promise(r => setTimeout(r, 600)); h = await fetchOnce(); }
+    return h;
+  };
   const fetchHealth = o.healthUrl ? async () => {
     healthFail = null;
     await ensureCookie();
     const used = healthCookie;                     /* 本次是否**带着会话**去取（决定要不要换会话重试） */
-    let h = await fetchOnce();
+    let h = await fetchOnceRetry();
     /* ⚠ 只在"**本来有会话**、却被服务端拒了"时才换会话重试：否则口令错会连试两次
      *   （服务端按 IP 计失败次数，5 次锁 5 分钟）—— 这是测试 N19 抓到的真缺陷。 */
     if (!h && used && /HTTP 401/.test(healthFail || "") && relogin > 0 && o.healthUser && o.healthPass) {
       relogin--; healthCookie = null; loginTried = false;             /* 会话过期 ⇒ 换一次并重取 */
-      if (await ensureCookie()) { healthFail = null; h = await fetchOnce(); }
+      if (await ensureCookie()) { healthFail = null; h = await fetchOnceRetry(); }
     }
     return h;
   } : null;

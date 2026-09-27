@@ -734,5 +734,39 @@ chk("★ N20：收盘链 sectors 步骤把 `o.force` 透给生成器（`refresh(
 chk("★ N20：收盘链 CLI 也认识 `--refetch`（人工命令与循环走同一条路；`--force` 保留为旧名/别名）",
   /"--refetch"/.test(fs.readFileSync(P("src", "server", "close_chain.js"), "utf8")) && /HAS\("--force"\) \|\| HAS\("--refetch"\)/.test(fs.readFileSync(P("src", "server", "close_chain.js"), "utf8")));
 
+/* =========================================================================
+ * N21. 健康面：**连接层**一次性失败必须重试一次（否则整轮被记成「无法复验」）
+ *   实测背景（2026-09-27 §二百三十）：数据动作跑完 25–36s 后，**第一次**连接拿到 `ECONNRESET`（2ms），
+ *   400ms 后同一 cookie 同一进程立刻 200（服务没重启、pid 没变）⇒ 连续两轮 verify 那次取不到、
+ *   整轮 failed（原因写成「无法复验：health.warn」而不是真原因）。修法：只对**连接层**失败重试一次，
+ *   HTTP 状态码与"形状不像健康面"**不重试**（那是服务器给出的判断）。
+ * ======================================================================= */
+sec("N21 · 健康面连接层抖动：第一次 ECONNRESET ⇒ 重试一次就拿到（HTTP 状态码不重试）");
+let rsHits = 0;
+const rsrv = require("http").createServer((rq, rs) => {
+  rsHits++;
+  if (rsHits === 1) { rq.socket.destroy(); return; }        /* 第一次直接掐断（复刻实测的 ECONNRESET） */
+  rs.writeHead(200, { "Content-Type": "application/json" });
+  rs.end(JSON.stringify({ level: "warn", headline: "测试健康面", items: [] }));
+});
+await new Promise(r => rsrv.listen(0, "127.0.0.1", r));
+const rbase = "http://127.0.0.1:" + rsrv.address().port;
+const rTmp = fs.mkdtempSync(path.join(os.tmpdir(), "looprt-"));
+const rOut = await new Promise(res => {
+  const ps = require("child_process").spawn(process.execPath,
+    [P("scripts", "loop.js"), "--once", "--dry", "--health-url=" + rbase + "/api/health", "--dir=" + rTmp],
+    { cwd: ROOT, env: Object.assign({}, process.env, { DSH_HEALTH_COOKIE: "dsh_sid=good" }) });
+  let out = "";
+  ps.stdout.on("data", d => { out += d; });
+  ps.stderr.on("data", d => { out += d; });
+  ps.on("close", code => res({ code: code == null ? 1 : code, out: out }));
+});
+try { fs.rmSync(rTmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+chk("★ N21：第一次连接被掐断 ⇒ **重试一次**后照旧读到健康面（旧行为：记「无法复验」、整轮 failed）",
+  /健康观测：warn · 测试健康面/.test(rOut.out) && rsHits >= 2,
+  "服务端请求数 " + rsHits + " ｜ " + (rOut.out.split("\n").filter(x => /健康观测/.test(x))[0] || "").trim());
+chk("N21：只重试一次（不是重试风暴）—— 两次请求内解决", rsHits <= 3, "服务端请求数 " + rsHits);
+rsrv.close();
+
   H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });
