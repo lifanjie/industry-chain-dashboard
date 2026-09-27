@@ -122,4 +122,27 @@ function saveLedger(dir, ledger, deps) {
   }
 }
 
-module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, nextRound };
+/** ★ N58：台账里"**需要人看**"的信号 → 聚合成几条**可读的项**（只搬运**已记录的事实**，不新增任何判定）。
+ *   ⚠ 相位/写失败**只数最近 `windowSize`（默认 10）轮**：台账有 200 轮上限，把三个月前那次失败一直算成
+ *   "需要人看"会让这一行**永远在报警** ⇒ 人就学会忽略它了（比没有更糟）；更早的失败仍在表格与台账里。
+ *   实测（真台账 30 轮，最近 10 轮全是 noop/deferred、而全台账有 10 轮 failed）：
+ *   不设窗口时这一行报「10 轮 failed」（假警报），设窗口后正确地不再提它。
+ *   `conflictCount`（并发留证，要读盘）与 `repeats`（连续未消，`loop_diag.repeats()` 是唯一实现）由调用方给。 */
+function attentionItems(led, opts) {
+  const o = opts || {}, rounds = (led && led.rounds) || [], win = rounds.slice(-(o.windowSize || 10));
+  const need = [];
+  const bad = win.filter(r => r.phase === "failed" || r.phase === "unsafe");
+  const ledBad = win.filter(r => r.ledger && r.ledger.ok === false);
+  const bot = rounds.filter(r => r.botched);
+  const waits = [];
+  win.forEach(r => (r.executed || []).forEach(x => { if (x.status === "pending" || x.status === "deferred") waits.push(x.action); }));
+  if (bad.length) need.push("最近 " + win.length + " 轮里 " + bad.length + " 轮 `failed`/`unsafe`（最近第 " + bad[bad.length - 1].n + " 轮）");
+  if (ledBad.length) need.push("最近 " + win.length + " 轮里 " + ledBad.length + " 轮**台账没写成**");
+  if (bot.length) need.push(bot.length + " 轮**回滚前留了证**（活还在 `loop_botched/`，核对后可自己删）");
+  if (o.conflictCount) need.push(o.conflictCount + " 份**并发留证**（`.conflict-*`）");
+  if (waits.length) need.push("最近 " + win.length + " 轮里有 " + waits.length + " 个动作**一直没跑**（等开闸 / 等 agent）");
+  if ((o.repeats || []).length) need.push(o.repeats.length + " 项**连续 ≥3 轮未消**（自动修复已证明无效）");
+  return need;
+}
+
+module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, nextRound, attentionItems };

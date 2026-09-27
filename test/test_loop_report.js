@@ -32,7 +32,6 @@ const V = require(P("src", "core", "loop_verify.js"));
 const H = F.makeHarness("Loop Engineering · 读数诚实性（验证= 的第三格 / 自省的合成分支）");
 const chk = H.chk, sec = H.sec;
 
-/* ★ N40 需要真起一个 `server.js`（等它就绪、注册账号）⇒ 全套装进 async IIFE（与姊妹套件 test_loop_regressions 同一形态） */
 (async () => {
 H.begin();
 
@@ -55,7 +54,7 @@ try {
     row(3, "verified", { ok: true, codeOk: true, dataOk: true, level: "data", applicable: true, checks: [] })
   ] }), "utf8");
   const st = execFileSync(process.execPath, [P("scripts", "loop.js"), "--status", "--dir=" + d], { encoding: "utf8" });
-  const line = (n) => st.split("\n").filter(l => new RegExp("第\\s+" + n + " 轮").test(l))[0] || "";
+  const line = (n) => st.split("\n").filter(l => new RegExp("^\\s+第\\s+" + n + " 轮").test(l))[0] || "";   /* ⚠ 锚在**表格行**：N58 之后 `--status` 顶部还有一行小结，也含「第 N 轮」 */
   chk("★ N24（端到端）：`--status` 把 `applicable=false` 的那轮印成 `验证=无需`（实测第 20 轮就是这一格）",
     /验证=无需/.test(line(1)), line(1).trim().slice(0, 90));
   chk("★ N24 负向：**老台账**（没存 `applicable`）不许被误判成「无需」—— 仍按 `ok` 印 `未过`",
@@ -506,7 +505,6 @@ chk("★ N44 负向：同一根上换成 `--focus=data`（它**在** focus 内�
 chk("★ N44 负向：不给 `--focus`（= 全部）⇒ 整句都不出现（空 focus 数组会让 `indexOf<0` 把**所有** blocker 都算成「之外」）",
   !/落在本轮 `--focus=/.test(out44none), "点名行=" + JSON.stringify(line44(out44none)));
 
-/* ★ N45 的**边界**走纯函数（不 spawn）：那是 `loop_diag.skippedBlockers()` 的职责，放这里才测得到"部分跳过" */
 const idf45 = DG.issueDetailOf([{ id: "a", focus: "data", level: "blocker", actions: [{ action: "data.chain-step" }] }, { id: "b", focus: "data", level: "blocker", actions: [] }]);
 chk("★ N45：`issueDetailOf` 发 `actionIds`（只给**条数**的话，下游分不清「本来没动作」与「动作被 `--skip` 排除」）",
   JSON.stringify(idf45.map(x => x.actionIds)) === '[["data.chain-step"],[]]' && idf45[0].actions === 1 && idf45[1].actions === 0, JSON.stringify(idf45.map(x => x.actionIds)));
@@ -788,6 +786,14 @@ chk("★ N57：它红了 ⇒ 记为 `L4 test_picks --fast` 那条**代码侧**�
 chk("★ N57 负向（不许误伤）：同一份阶梯里 `test_picks` 返回 0 ⇒ `codeOk=true`（红的只有它时才拦）",
   (() => { const g = stub57(0), l = lad({ need: "code", deep: true, touched: ["src/core/picks_core.js"], run: g.run, runGate: false, root: ROOT });
     return l.codeOk === true && l.ok === true; })(), "test_picks 返回 0 ⇒ codeOk=true");
+
+const A58 = require(P("src", "core", "loop_ledger.js")).attentionItems, mk58 = (n, over) => Object.assign({ n: n, at: "T" + n, phase: "noop", issues: [], executed: [], ledger: { ok: true } }, over || {});
+const oldF58 = { rounds: Array.from({ length: 12 }, (_, i) => mk58(i + 1, i === 0 ? { phase: "failed" } : {})) }, recF58 = { rounds: [mk58(1, { phase: "failed" }), mk58(2, { executed: [{ action: "agent.dossier", status: "pending" }] })] };
+chk("★ N58：`attentionItems()` 把台账事实聚合成「需要人看」的项（最近 10 轮里的 failed/写失败 · 回滚留证 · 并发留证 · 一直没跑 · 连续未消 各自成条）",
+  A58(recF58, {}).length === 2 && /最近第 1 轮/.test(A58(recF58, {})[0]) && A58(recF58, { conflictCount: 1, repeats: [{}] }).length === 4, JSON.stringify(A58(recF58, { conflictCount: 1, repeats: [{}] })));
+chk("★ N58：**窗口语义** —— 第 1 轮的 `failed` 落在最近 10 轮之外 ⇒ 一条都不报（否则这一行永远在报警，人就学会忽略它了）",
+  A58(oldF58, {}).length === 0 && A58(oldF58, { conflictCount: 0, repeats: [] }).length === 0, JSON.stringify(A58(oldF58, {})));
+chk("★ N58：CLI 真把它接到 `--status` 上（静态锁：`scripts/loop.js` 里有 `attentionItems(` 调用）", /attentionItems\(/.test(fs.readFileSync(P("scripts", "loop.js"), "utf8")));
 
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

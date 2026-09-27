@@ -212,6 +212,18 @@ function showStatus(o) {
   /* ★ 下游（含人）读一个数就知道"结构化字段从哪轮起可信"，不必逐轮判 `Array.isArray`。
    *   空串不代表这轮没问题：老轮次**就是没有**该字段，别把缺失当成"0 条"。 */
   if (led.detailFrom) console.log("  `issueDetail` 自第 " + led.detailFrom + " 轮起每轮都有（更早的轮次只当 id 数组用）");
+  /* ★ N58：**先把"要不要人看"摆出来** —— 这一页此前列了一堆事实（failed / 回滚留证 / 并发留证 / 一直没跑 /
+   *   连续未消），但"**我到底要不要动手**"这个第一问题没有答案。聚合逻辑在 `loop_ledger.attentionItems()`
+   *   （纯函数、可单测：只搬运台账里已记的事实，**相位/写失败只数最近 10 轮**，免得老失败永久报警），
+   *   这里只是给它补上两个"要读盘/要唯一实现"的入参，再照实报"最近一轮到现在多久"。 */
+  const conflict = (() => { try { return fs.readdirSync(o.dir).filter(f => /^loop_log\.json\.conflict-/.test(f)).sort(); } catch (e) { return []; } })();
+  const rep = require("../src/core/loop_diag.js").repeats(null, { ledger: led });
+  const need = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: conflict.length, repeats: rep });
+  const lastR = led.rounds[led.rounds.length - 1], lastMs = Date.parse(String(lastR.at || ""));
+  const ageText = !isFinite(lastMs) ? "时间读不出来" : (function () { const h = (Date.now() - lastMs) / 3600000; return (h >= 48 ? (h / 24).toFixed(1) + " 天" : h.toFixed(1) + " 小时") + "前"; })();
+  console.log("  " + (need.length ? "⚠ **需要人工确认 " + need.length + " 项**：" + need.join("；")
+    : "· **台账里没有需要人工确认的信号**（无 failed/unsafe、无写失败、无留证、无等待、无连续未消）") +
+    "（最近一轮：第 " + lastR.n + " 轮，" + ageText + "。⚠ 这只说**台账**，数据面请另跑 `node scripts/loop.js --dry` 看诊断）");
   if (!led.rounds.length) { console.log("  （空：还没跑过任何一轮）"); return EXIT.OK; }
   /* ★ N49：台账里存的是 **UTC 的 ISO**（`toISOString()`），而本仓其它一切（systemd timer、部署文档、存档命名、
    *   `tz.js` 的约定）都按**本地时间**说话。旧输出把 `at` 一切了事（**连 Z 都切掉**）⇒ 看着就是本地时间：
@@ -237,7 +249,7 @@ function showStatus(o) {
   /* ★ N47：**回滚了，但活留下了** —— 上面那行只印「已回滚」会让人以为那一轮白干了（N43 留的 patch 谁都没提，
    *   `--status` 里一个字都没有）；反过来，"说留了证"却**不看文件在不在**同样是假话：patch 可能被清理、
    *   或数据根换过位置 ⇒ 逐条真 `existsSync` 再说"还在"。留证**失败**的轮次更要人看（那一轮真的没副本）。 */
-  const bot = led.rounds.filter(r => r.botched);
+  const bot = led.rounds.filter(r => r.botched), revNoEv = led.rounds.filter(r => r.git && r.git.reverted && !r.botched);
   if (bot.length) {
     const badN = bot.filter(r => !r.botched.ok).length;
     console.log("  · 有 " + bot.length + " 轮在回滚前**留了证**（成功 " + (bot.length - badN) + (badN ? "、失败 " + badN : "") + "）：");
@@ -250,11 +262,8 @@ function showStatus(o) {
         (here ? "文件**还在**：" + here + "　取活：`git apply " + here + "`" : "⚠ **文件已不在**（台账记的路径：" + p + "）"));
     });
   }
-  const revNoEv = led.rounds.filter(r => r.git && r.git.reverted && !r.botched);
-  if (revNoEv.length) console.log("  · 另有 " + revNoEv.length + " 轮 `已回滚`但**没有留证记录**（多为 N43 之前的轮次）⇒ 那些轮次的改动**取不回**，别在 `loop_botched/` 里找");
-  /* ★ N52：**并发留证**（`loop_log.json.conflict-<ts>`）也要看得见 —— 那是在"别的实例正在写台账"时
+  if (revNoEv.length) console.log("  · 另有 " + revNoEv.length + " 轮 `已回滚`但**没有留证记录**（多为 N43 之前的轮次）⇒ 那些轮次的改动**取不回**，别在 `loop_botched/` 里找");  /* ★ N52：**并发留证**（`loop_log.json.conflict-<ts>`）也要看得见 —— 那是在"别的实例正在写台账"时
    *   本轮的**完整记录**（没进台账、也没覆盖对方）⇒ 不看这一行，那份记录就等于不存在。 */
-  const conflict = (() => { try { return fs.readdirSync(o.dir).filter(f => /^loop_log\.json\.conflict-/.test(f)).sort(); } catch (e) { return []; } })();
   if (conflict.length) console.log("  ⚠ 有 " + conflict.length + " 份**并发留证** `loop_log.json.conflict-*`（最新 " + conflict[conflict.length - 1] + "）：" +
     "那时**别的实例**正在写台账，本轮记录没进台账、也没覆盖对方 ⇒ 人工核对后自己删（`cleanup.js` 不动它）");
   /* ★ N53：`deferred` 行只印「动作=0」**看不出在等谁** —— 而台账里明明记着（`executed[].status=pending/deferred` + `detail`）。
@@ -262,7 +271,7 @@ function showStatus(o) {
    *   而 `--status` 那十行长得一模一样 ⇒ 运维看不出"这六轮为什么什么都没做"。
    *   这里把"在等什么"摆出来：动作名 + **台账记的原因**（照抄，不另算）+ 解除办法（取自 `loop_act.manualCommands()`
    *   —— **唯一实现**，CLI 不另写一份）。 */
-  const waits = [];
+  const waits = [];   /* 明细要 `detail`/`n`，所以这里再取一遍（**判定**在 `attentionItems()` 里，那份是唯一实现） */
   led.rounds.slice(-10).forEach(r => (r.executed || []).forEach(x => { if (x.status === "pending" || x.status === "deferred") waits.push({ n: r.n, action: x.action, detail: String(x.detail || "") }); }));
   if (waits.length) {
     const acts = Array.from(new Set(waits.map(x => x.action)));
@@ -275,7 +284,6 @@ function showStatus(o) {
    *   台账视图里六行长得一模一样，读的人得自己逐行 diff。这里用**唯一实现** `loop_diag.repeats()`
    *   从台账重算一次（不另写一份"连续几轮"的逻辑），把自省结论摆到 `--status` 这一面。
    *   实测起点（7 轮台账）：flow.missing-recent 等 4 条已连续 7 轮、picks.dossier 6 轮、repo.clean 4 轮。 */
-  const rep = require("../src/core/loop_diag.js").repeats(null, { ledger: led });
   if (rep.length) {
     console.log("  ⚠ 连续 ≥3 轮未消（`loop.repeat` · 自动修复已被证明无效，别再重打同一轮）：");
     rep.forEach(x => console.log("      · " + x.id + " —— 连续 " + x.rounds + " 轮"));
