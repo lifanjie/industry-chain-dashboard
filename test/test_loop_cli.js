@@ -395,5 +395,37 @@ chk("★ N72：另存**失败**（同名目录占位）⇒ 人看必须说「**�
   typeof fail16.j.shapeEvidenceError === "string" && fail16.j.shapeEvidenceError.length > 0 && fail16.j.badRounds === 1,
   "fail=" + JSON.stringify(fail16.j && String(fail16.j.shapeEvidenceError).slice(0, 40)));
 
+/* ---------------- 17. 「还有没有人在看」：台账多久没动了（N73；时钟由调用方给，防时间炸弹） ---------------- */
+sec("17. 最后一轮有多久没跑：超过阈值要成条「需要人看」（实测 30 天没跑的台账此前 `needsHuman=false`、`attention=[]`）");
+const ATT17 = require(P("src", "core", "loop_ledger.js")).attentionItems;
+const led17 = (days, at) => ({ rounds: [{ n: 2, at: at != null ? at : new Date(Date.now() - days * 86400000).toISOString(), phase: "noop", issues: [], executed: [], ledger: { ok: true } }] });
+const NOW17 = Date.now();
+const stale17 = (days, opts) => ATT17(led17(days), Object.assign({ now: NOW17 }, opts || {}));
+chk("★ N73：30 天没跑 ⇒ 成条，且**说清年龄 + 阈值 + 依据**（timer 是 `Mon..Fri 15:40`、正常最长空档 3 天）；1 小时前 ⇒ **不许**有这条（不许假报）",
+  stale17(30).length === 1 && /30\.0 天前/.test(stale17(30)[0]) && /5 天没跑/.test(stale17(30)[0]) && /Mon\.\.Fri 15:40/.test(stale17(30)[0]) &&
+  stale17(1 / 24).length === 0,
+  "30 天=" + JSON.stringify(stale17(30).length) + " / 1 小时=" + JSON.stringify(stale17(1 / 24).length));
+chk("★ N73：阈值两侧都要对（4.9 天不算、5.1 天算），且阈值可由 `opts.staleDays` 覆盖（**不是** CLI 旗标）；`at` 读不出来 ⇒ **不判**（不许凭空编一个年龄）",
+  stale17(4.9).length === 0 && stale17(5.1).length === 1 && stale17(30, { staleDays: 60 }).length === 0 &&
+  ATT17(led17(0, "not-a-time"), { now: NOW17 }).length === 0,
+  "4.9=" + stale17(4.9).length + " / 5.1=" + stale17(5.1).length + " / staleDays=60=" + stale17(30, { staleDays: 60 }).length);
+chk("★ N73：**不给时钟就不判**（`opts.now` 缺省 ⇒ 不出这条）—— 这是给固定 `at` 夹具留的活路：否则那些夹具会随真实日期推移莫名其妙多出一条报警（§N72 见过的「时间炸弹」）",
+  ATT17(led17(30), {}).length === 0 && ATT17(led17(30), { conflictCount: 0, repeats: [] }).length === 0,
+  "不给时钟=" + JSON.stringify(ATT17(led17(30), {}).length));
+const oldRoot17 = path.join(tmp, "d17-old"), freshRoot17 = path.join(tmp, "d17-fresh");
+const mkRoot17 = (d, days) => {
+  fs.mkdirSync(d, { recursive: true });
+  const at = new Date(Date.now() - days * 86400000).toISOString();
+  fs.writeFileSync(path.join(d, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: [
+    { n: 1, at: at, phase: "noop", issues: [], executed: [], ledger: { ok: true }, git: { sha: "a" } }] }), "utf8");
+};
+mkRoot17(oldRoot17, 30); mkRoot17(freshRoot17, 1 / 24);
+const oh17 = txt(run(["--status", "--dir=" + oldRoot17])), oj17 = parseJson(run(["--status", "--json", "--dir=" + oldRoot17]).stdout);
+const fh17 = txt(run(["--status", "--dir=" + freshRoot17])), fj17 = parseJson(run(["--status", "--json", "--dir=" + freshRoot17]).stdout);
+chk("★ N73（端到端）：老台账两个视图都说「定时那一环可能已经停了」且 `needsHuman:true`；新台账两个视图都**不报**（`needsHuman:false`、`attention` 为空）",
+  /定时那一环可能已经停了/.test(oh17) && !!oj17 && oj17.needsHuman === true && oj17.attention.some(x => /没跑/.test(x)) &&
+  !/定时那一环可能已经停了/.test(fh17) && !!fj17 && fj17.needsHuman === false && fj17.attention.length === 0,
+  "老 needsHuman=" + (oj17 && oj17.needsHuman) + " / 新 needsHuman=" + (fj17 && fj17.needsHuman));
+
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 H.done();

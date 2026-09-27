@@ -247,7 +247,7 @@ function statusJson(o) {
   const conflict = scanConflicts(o.dir);
   const rep = require("../src/core/loop_diag.js").repeats(null, { ledger: led });
   const rbFacts = rollbackFacts(o.dir, led.rounds);   /* ★ N67：留证事实只算一次，聚合那句与明细那段共用 */
-  const attention = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: conflict.length, repeats: rep, rollback: rbFacts });
+  const attention = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: conflict.length, repeats: rep, rollback: rbFacts, now: Date.now() });
   const waits = waitFacts(led).map(x => ({ round: roundNo(x), action: x.action, detail: x.detail.slice(0, 200) }));
   const last = led.rounds[led.rounds.length - 1] || null;
   const briefs = briefFacts(o.dir, led.rounds);
@@ -313,7 +313,7 @@ function showStatus(o) {
   /* ★ N67：留证事实要**先算**（聚合那句与下面的明细共用同一份；此前明细在聚合之后才算 ⇒
    *   聚合只能按台账字段猜"活还在"，实测 3 轮夹具里 2/3 是假的）。 */
   const rbFacts = rollbackFacts(o.dir, led.rounds);
-  const need = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: conflict.length, repeats: rep, rollback: rbFacts });
+  const need = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: conflict.length, repeats: rep, rollback: rbFacts, now: Date.now() });
   const lastR = led.rounds[led.rounds.length - 1], lastMs = Date.parse(String(lastR.at || ""));
   /* ★ N64：**未来时间戳不许印成负数年龄**。实测（探针 L3，`at` 超前一年）人看的那页写着
    *   「最近一轮：第 1 轮，**-2284.9 小时前**」—— 对着这句话读不出"到底什么时候跑的"：

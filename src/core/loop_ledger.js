@@ -182,6 +182,27 @@ function briefFacts(dir, rounds, deps) {
   });
 }
 
+/** ★ N73：**"定时那一环停了没有"** —— 台账里最后一轮有多久没动了？
+ *   实测（2026-09-27）：一份**最后一轮在 30 天前**的台账，`needsHuman=false`、`attention=[]` ——
+ *   机器面说"没人需要看"，而人看那行只是顺带写着"最近一轮：… 30.0 天前"。对无人值守的运维来说这正好是
+ *   最该报警的一件：**没有任何东西在看这个看板了**，而 agent 只读 `needsHuman` 就会得出"一切正常"。
+ *   判据要用**时钟**，所以与 `conflictCount`/`repeats`/`rollback` 同一处置：**由调用方给**（`opts.now`）。
+ *   不给时钟 = **不判、不出这条** —— 这一条不是洁癖：本仓用过固定 `at` 的夹具（如 §N47 的 `2026-09-27`），
+ *   若这里偷偷读挂钟，那些夹具会随着真实日期推移**莫名其妙多出一条报警**（§N72 刚见过的"时间炸弹"形态：
+ *   写死的日期会随时间变成未来/过期）。时钟由 `--status` 两面显式传入 ⇒ 真环境里它照常工作。
+ *   阈值依据（可核）：部署给的 timer 是 `OnCalendar=Mon..Fri 15:40`（`docs/deploy.md` §A）⇒
+ *   正常最长空档是**周末那 3 天**，所以默认 5 天（3 + 2 天余量）才算"停了"。
+ *   `at` 读不出来 ⇒ **不判**（不许凭空编一个年龄；人看那面本来就会说"时间读不出来"）。 */
+function stalenessItem(rounds, now, staleDays) {
+  if (!isFinite(now) || !rounds.length) return null;
+  const t = Date.parse(String((rounds[rounds.length - 1] || {}).at || ""));
+  if (!isFinite(t)) return null;
+  const days = (now - t) / 86400000;
+  if (days <= staleDays) return null;
+  return "最近一轮在 " + days.toFixed(1) + " 天前（> " + staleDays + " 天没跑）⇒ **定时那一环可能已经停了**" +
+    "（`docs/deploy.md` 的 timer 是 `Mon..Fri 15:40`，正常最长空档是周末那 3 天）";
+}
+
 /** 台账里"**需要人看**"的信号 → 聚合成几条**可读的项**（只搬运**已记录的事实**，不新增任何判定）。
  *   ⚠ 相位/写失败**只数最近 `windowSize`（默认 10）轮**：台账有 200 轮上限，把三个月前那次失败一直算成
  *   "需要人看"会让这一行**永远在报警** ⇒ 人就学会忽略它了（比没有更糟）；更早的失败仍在表格与台账里。
@@ -195,6 +216,9 @@ function attentionItems(led, opts) {
   /* ★ N60：**一轮都没有**也要报 —— 空台账的真话是"循环从来没跑过 / 数据根指错了"，
    *   而 `attentionItems([])` 返回空数组会被下游读成"一切正常"（给脚本用的 `needsHuman:false` 尤其危险）。 */
   if (!rounds.length) return ["台账里**一轮都没有**（循环从没跑过，或者数据根指错了）"];
+  /* ★ N73：**先答"还有没有人在看"**（调用方给了时钟才算；见 `stalenessItem()` 的注释）。 */
+  const stale = stalenessItem(rounds, Number(o.now), Number(o.staleDays) || 5);
+  if (stale) need.push(stale);
   const bad = win.filter(r => r.phase === "failed" || r.phase === "unsafe");
   const ledBad = win.filter(r => r.ledger && r.ledger.ok === false);
   /* ★ N66：**证据包没写成**（那一轮的诊断证据丢了、且不可重生成）也是"要人看"的 —— 与台账写失败同窗同权。 */

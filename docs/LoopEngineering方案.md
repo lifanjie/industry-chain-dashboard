@@ -894,6 +894,23 @@ node scripts/loop.js --list-actions
      这两块也交给 `say()`（`--quiet`/`--json` 下一条都不印；**报错照印** —— 参数错/内部错必须说清为什么退出非 0）。
   判据：`node test/test_loop_cli.js` ⇒ **11 项全通过**（真 spawn）；`npm run check` ⇒ **exit 0**（21 条命令、
   16 个套件、CI 一致性 ✓）。
+- **N73（"还有没有人在看"没有信号：30 天没跑的台账，`needsHuman` 仍是 **false**；2026-09-27）**：
+  同一类盲区的又一个方向。实测（临时数据根，最后一轮在 **30 天前**、无 failed/写失败/等待/重复）：
+  `--status --json` ⇒ **`needsHuman:false`、`attention:[]`** —— 机器面说"没人需要看"，
+  而人看那行只是**顺带**写着"最近一轮：… 30.0 天前"。对无人值守的运维/agent 来说这恰好是最该报警的一件事：
+  **没有任何东西在看这个看板了**（`docs/deploy.md` §A 的 timer 是 `OnCalendar=Mon..Fri 15:40`，
+  正常最长空档就是周末那 3 天）—— 只读 `needsHuman` 的 agent 会得出"一切正常"。
+  修法（不碰任何基线）：`loop_ledger.stalenessItem(rounds, now, staleDays)` + `attentionItems(led, {now})`；
+  **时钟由调用方给**（与 `conflictCount`/`repeats`/`rollback` 同一处置），**缺省 = 不判、不出这条** ——
+  这一点不是洁癖：本仓有固定 `at` 的夹具（如 §N47 的 `2026-09-27`），若这里偷偷读挂钟，
+  那些夹具会随真实日期推移**莫名其妙多出一条报警**（§N72 刚见过的"时间炸弹"）。
+  `--status` / `--status --json` 两面显式传 `now: Date.now()` ⇒ 真环境照常工作；
+  阈值默认 **5 天**（3 天周末 + 2 天余量），可由 `opts.staleDays` 覆盖；`at` 读不出来 ⇒ **不判**（不许凭空编年龄）；
+  条目里写明年龄、阈值与依据，读者可自己判断。
+  判据（`test/test_loop_cli.js` §17，4 项）：30 天 ⇒ 成条且说清年龄/阈值/依据、1 小时 ⇒ 不报；
+  阈值两侧（4.9 不算 / 5.1 算）+ `opts.staleDays` 覆盖 + 坏 `at` 不判；**不给时钟就不判**；
+  端到端：老台账两面都报且 `needsHuman:true`，新台账两面都不报（`needsHuman:false`、`attention` 空）。
+  判据：`node test/test_loop_cli.js` ⇒ **46 项全通过**。
 - **N72（§N31 的"另存"两个盲点：失败时**一声不吭**、命中旧副本时**谎称是这一份**；2026-09-27）**：
   `loadLedger()` 的 `.shapes-bad` 另存是"**只存第一次**"（固定名，免得每轮堆一串同名副本）。探针（临时目录，三种形态）实测：
   ① **另存失败**（把 `loop_log.json.shapes-bad` 做成一个**目录** ⇒ `writeFileSync` 抛 EISDIR；只读卷/被占用同理）：
