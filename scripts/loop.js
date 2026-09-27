@@ -164,7 +164,7 @@ async function main() {
   const committed = results.filter(r => r.git && r.git.committed);
   console.log("");
   console.log("=== 汇总 ===");
-  console.log("  轮次 " + results.length + "（" + results.map(r => r.phase).join(" / ") + "）");
+  console.log("  本轮跑 " + results.length + " 轮（台账第 " + results.map(r => r.n).join("、") + " 轮）：" + results.map(r => r.phase).join(" / "));
   console.log("  问题 " + results.reduce((s, r) => s + (r.issues || []).length, 0) + " 条；执行动作 " +
     results.reduce((s, r) => s + (r.executed || []).filter(x => x.status === "ok").length, 0) + " 个");
   if (committed.length) console.log("  已提交 " + committed.length + " 个：回滚用 `git revert " +
