@@ -188,4 +188,44 @@ chk("★ N10（真数据）：生产存档 3 天各缺 1 只（000627 停牌）�
   realBroad || !realIssue || realIssue.level !== "blocker",
   "真实最近缺口 " + (realGaps.map(g => g.missing + "/" + g.rows).join("、") || "无") + (realBroad ? "（有成规模缺口 ⇒ 本行自动放宽）" : ""));
 
+/* =========================================================================
+ * N11. 非交易日快照的"搬移口径"是正常的（存档自己就标了）
+ *   实测背景（2026-09-27）：`flow.carried` 只看"最新存档日 >50% 行是搬移" ⇒ **每个周末/节假日必命中**。
+ *   实测 0925（中秋）/0926（周六）/0927（周日）都是 929/929 carried，而 0926/0927 的存档**自己**就写了
+ *   `nonTrade:true` + `partialReason:"非交易日快照（周末）"`；0925 是自报 `date:"2026-09-24"`（早于文件名）。
+ *   即"光打标没人读等于没有"的又一例：**唯一真相源在存档里**，规则不该自己猜。
+ * ======================================================================= */
+sec("N11 · 非交易日快照的搬移是正常的（存档自标 `nonTrade` / 自报 date 早于文件名）");
+const carriedObs = (over) => F.dayObs({
+  flow: Object.assign(F.dayObs().flow, {
+    latest: Object.assign({ date: "20260927", rows: 929, missing: 0, carried: 929, flowSources: { none: 929 } }, over || {})
+  })
+});
+const carriedIssue = (obs) => DG.diagnose(obs, Object.assign({}, F.CTX_OK, { withPicks: false })).issues.filter(i => i.id === "flow.carried")[0];
+const nt = carriedIssue(carriedObs({ nonTrade: true }));
+chk("★ N11：非交易日快照 ⇒ 不是 warn 且有**零动作**（旧实现每周末都请一次 agent）",
+  nt && nt.level !== "warn" && nt.actions.length === 0, nt && nt.level + " / 动作 " + nt.actions.length);
+chk("★ N11：标题要点明「非交易日快照 ⇒ 正常」", nt && /非交易日快照/.test(nt.title), nt && nt.title);
+const trade = carriedIssue(carriedObs({ nonTrade: false }));
+chk("★ N11 反面：交易日却 >50% 搬移 ⇒ 仍是 warn + `agent.dossier`（真问题不许被放过）",
+  trade && trade.level === "warn" && trade.actions.length === 1, trade && trade.level + " / 动作 " + trade.actions.length);
+/* 观测层：两个信号都要认（`dayStats` 是唯一实现） */
+const stFs = F.memFs([
+  { p: path.join("V", "data", "history", "20260925.json"), content: JSON.stringify({ date: "2026-09-24", stocks: { A: { mainFlow: 0, mainFlowCarriedFrom: "20260924" } } }) },
+  { p: path.join("V", "data", "history", "20260926.json"), content: JSON.stringify({ nonTrade: true, stocks: { A: { mainFlow: 0, mainFlowCarriedFrom: "20260924" } } }) },
+  { p: path.join("V", "data", "history", "20260924.json"), content: JSON.stringify({ stocks: { A: { mainFlow: 1.5, mainFlowSrc: "eastmoney" } } }) }
+]);
+const d25 = OB.dayStats(path.join("V", "data"), "20260925", { fs: stFs });
+const d26 = OB.dayStats(path.join("V", "data"), "20260926", { fs: stFs });
+const d24 = OB.dayStats(path.join("V", "data"), "20260924", { fs: stFs });
+chk("★ N11：自报 `date` 早于文件名（中秋 0925 那种）⇒ nonTrade=true", d25.nonTrade === true && d25.snapDate === "2026-09-24");
+chk("★ N11：周末快照自标 `nonTrade` ⇒ true；真交易日（两个信号都没有）⇒ false",
+  d26.nonTrade === true && d24.nonTrade === false);
+/* 真数据兜底：最新存档日若自标非交易日，就不许再报 warn / 带动作 */
+const realObs2 = OB.observe({ dir: DATA, days: 30, recentDays: 7, now: Date.now() }, {});
+const realCarried = DG.diagnose(realObs2, Object.assign({}, F.CTX_OK, { withPicks: false })).issues.filter(i => i.id === "flow.carried")[0];
+chk("★ N11（真数据）：最新存档日是**非交易日快照** ⇒ `flow.carried` 不许是 warn、不许带动作",
+  !(realObs2.flowLatest && realObs2.flowLatest.nonTrade) || !realCarried || (realCarried.level !== "warn" && realCarried.actions.length === 0),
+  "最新存档日 " + (realObs2.flowLatest || {}).date + " · nonTrade=" + !!((realObs2.flowLatest || {}).nonTrade));
+
 H.done();

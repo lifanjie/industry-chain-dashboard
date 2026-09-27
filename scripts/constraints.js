@@ -185,17 +185,18 @@ const DOC_CLAIMS = [
     what: "loop_observe.DEFAULT_RECENT（R6 的缺口窗口）",
     expect: () => { const n = loopRecentDays(); return n == null ? null : [n]; } },
   /* ★ 2026-09-27（用户点名）：**高波动数字**也要进 claim —— 用**带宽**，不是写死。
-   *   口径的唯一实现是 `scripts/ws_size.js`（正文那句"工作树（不含 .git / node_modules）"就是它），
-   *   带宽按"每天的正常增长"给（data/ 逐日追加、停车区随归档增删）：文件 ±40 / MB ±15 / 占比 ±5 点。
+   *   口径的唯一实现是 `scripts/ws_size.js`（正文那句"工作树（不含 .git / node_modules）"就是它）。
+   *   带宽（用户 2026-09-27 拍板"折中档"）：文件 ±25 / MB ±10 / 占比 ±3 点 / 源码 MB ±1。
+   *   依据：`data/` 每天 +1~2 文件、+0.35MB ⇒ 约 2–3 周余量；每跑一轮 loop 还会多一个 `loop_briefs/round-N.md`。
    *   它抓的是**量级跑偏或口径被悄悄换掉**（例如把 `backups/` 排除出去会让占比从 96% 掉到 3%），
    *   不抓"今天比昨天多了两个存档"——那正是 §4 开头那句"规矩不能退化成流程噪音"。 */
   { id: "ws-size", file: "AGENTS.md",
     re: /工作树（\*\*不含\*\* `\.git` \/ `node_modules`）实测 \*\*(\d+)\*\* 个文件 \/ \*\*(\d+)\*\* MB，其中 \*\*(\d+)\*\*%/g,
-    what: "工作树的「文件数 / 体积 MB / 非源码体积占比」（**高波动** ⇒ 带宽 ±40 / ±15 / ±5）",
-    tol: [40, 15, 5],
+    what: "工作树的「文件数 / 体积 MB / 非源码体积占比」（**高波动** ⇒ 带宽 ±25 / ±10 / ±3）",
+    tol: [25, 10, 3],
     expect: () => { const c = WS.compose(ROOT); return [c.files, Math.round(c.mb), c.noisePct]; } },
   { id: "ws-code-mb", file: "AGENTS.md", re: /真正的源码\/配置\/测试\/文档只有 \*\*(\d+)\*\* MB/g,
-    what: "非体积目录的体积 MB（同一口径；**高波动** ⇒ 带宽 ±2）", tol: [2],
+    what: "非体积目录的体积 MB（同一口径；**高波动** ⇒ 带宽 ±1）", tol: [1],
     expect: () => { const c = WS.compose(ROOT); return [Math.round(c.codeMb)]; } }
 ];
 

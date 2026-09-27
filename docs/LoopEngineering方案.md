@@ -98,7 +98,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 |---|---|---|---|---|---|
 | 1 | `flow.missing-recent` | data | blocker / **info**（按规模） | 最近 `recentDays` 个存档日内有 `mainFlow` 为空；**成规模**（≥20 只 **或** ≥5% 行）才是 blocker，个别票（停牌、`amount=0`）降为 **info 且不给动作** | `data.flow-gap`（**仅成规模时**） |
 | 2 | `flow.missing-old` | data | warn | 更早的存档日有空缺 | **无**（R6：只出人工命令，不自动抓） |
-| 3 | `flow.carried` | data | warn | 最新存档日 >50% 行是搬移口径（`mainFlowCarriedFrom`） | `agent.dossier` |
+| 3 | `flow.carried` | data | warn / **info**（非交易日） | 最新存档日 >50% 行是搬移口径（`mainFlowCarriedFrom`）；**非交易日快照**（存档自标 `nonTrade`／自报 `date` 早于文件名）降为 **info 且不给动作** | `agent.dossier`（**仅交易日**） |
 | 4 | `flow.coverage` | data | warn | 最新存档日行数 < 历史最大行数 × 0.95 | `agent.dossier` |
 | 5 | `flow.unreadable` | data | blocker | 有存档日**读不出来**（JSON 解析失败） | `agent.dossier` |
 | 6 | `chain.product-missing` | data | blocker | `STEPS` 里某步的产物一个都不存在 | `data.chain-step:<key>` |
@@ -289,6 +289,14 @@ node scripts/loop.js --list-actions
     真故障的量级是 916/917、778/929，与 1/929 之间是一整片空白带），个别票降为 **info、不给动作**，
     标题直接点名"停牌：`amount=0`，无数据可补"。负向用例：`1/929` 必须是 info 且 `data.flow-gap` **一次都不发**；
     反面 `779/929` 必须仍是 blocker 且进计划；另有"绝对量 30/5000 也认"与"真数据兜底"两条。
+  · **N11（`flow.carried` 按"交易日"收窄：真相源就在存档里）**：0926/0927 的 `data/history/*.json`
+    **自己写着** `nonTrade:true` + `partialReason:"非交易日快照（周末）"`，0925（中秋）则是自报 `date:"2026-09-24"`
+    （早于文件名）—— 又是"光打标没人读等于没有"。旧判据只看"最新存档日 >50% 搬移" ⇒ **每个周末/节假日必然
+    命中 warn 并请一次 agent**（实测 0925 929/929、0926 679/929、0927 929/929 carried）。
+    现在 `loop_observe.dayStats` 多带 `nonTrade`/`snapDate`（两个信号任一），`flow.carried` 降到 **info 且零动作**，
+    标题点名"非交易日快照 ⇒ 正常"；真交易日却大面积搬移**照样 warn + 请 agent**（有反面用例）。
+    ⚠ `loop.repeat` 的升级会把连续 ≥3 轮的 info 抬成 warn，所以周末那两条在 stdout 里仍显示 `[warn]`，
+    但**动作数为 0、不进计划** —— 关键就在这一点（不花上游/agent 预算）。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里

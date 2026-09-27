@@ -77,7 +77,10 @@ function dayStats(dir, date, deps) {
     flowSources: (j && j.flowSources) || null,
     /* `/api/health` 那一层用的"部分覆盖"标记，顺手带出来供诊断引用（不重算） */
     partial: (j && j.partial === true),
-    coverage: (j && j.coverage) || null
+    coverage: (j && j.coverage) || null,
+    /* ★ N11：该存档日**有没有当天的新报价** —— 存档自己就说了：`nonTrade:true`（周末/节假日快照），
+     *   或它自报的 `date` 早于文件名（如 0925 中秋：date=09-24）。没有新报价 ⇒ 资金流只能是搬移口径。 */
+    nonTrade: !!((j && j.nonTrade === true) || (j && j.date && j.date !== date)), snapDate: (j && j.date) || null
   };
 }
 

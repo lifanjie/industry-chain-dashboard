@@ -4,8 +4,8 @@
 > 工作树（**不含** `.git` / `node_modules`）实测 **769** 个文件 / **160** MB，其中 **96**% 的体积落在
 > `data/`+`archive/`+`backups/`+`dist/`+`history_quarantine/`；真正的源码/配置/测试/文档只有 **6** MB。
 > ⚠ 这组数**每天都在变**（`data/` 逐日追加、停车区随归档增删）⇒ **唯一实现是 `node scripts/ws_size.js`**，
-> 正文只引用它的输出；门禁用**带宽**（±40 文件 / ±15 MB / ±5 个百分点）盯"量级跑偏或口径被悄悄换掉"，
-> 不抓每天的正常增长。改造前 P0 那份**按文件名分类**的快照（269 文件 / 45.8MB / 非源码 85%）在
+> 正文只引用它的输出；门禁按**带宽**盯着"量级跑偏或口径被悄悄换掉"（带宽写在 `scripts/constraints.js`
+> 的 `ws-size` / `ws-code-mb` 两条 claim 的 `tol` 里 —— 别再往这一页抄一份数字），不抓每天的正常增长。改造前 P0 那份**按文件名分类**的快照（269 文件 / 45.8MB / 非源码 85%）在
 > `docs/AI改码效率核查.md` §3.1 —— 那是**历史**，别再拿它当现状。
 > ⚠ **工程化改造已完成（分层目录）**：方案见 `docs/工程化改造方案.md`，逐文件分类见 `docs/仓库清单.md`，
 >   **结构评估与后续优化**见 `docs/工程结构评估与优化方案.md`，量化基线见 `node scripts/structure_audit.js --write`。
@@ -310,7 +310,8 @@
 
 - **观测面不重复实现任何已有判定**：数据健康走 `GET /api/health`（唯一实现仍是 `snapshot_health.js`），
   链产物清单走 `close_chain.js` 的 `STEPS` 表。只有「历史存档 `mainFlow` 为空 / 搬移口径」是循环自己算的
-  —— `/api/health` 在这一层只看得到"存档行数"，看不到这两件事（实测 0923 空 917/917、0925–0927 几乎全是 carried）。
+  —— `/api/health` 在这一层只看得到"存档行数"，看不到这两件事（实测 0923 空 917/917、0925–0927 几乎全是 carried；
+  ⚠ 其中**非交易日**的搬移是正常的：存档自标 `nonTrade`／自报 date 早于文件名，规则按 N11 降为 info 且不给动作）。
 - **动作是白名单**（`loop_act.js`）：白名单外的动作 id **拒执行**；会**写门禁基线**的动作
   （`constraints --update` / `lint --update-baseline` / `assert-counts --update`）默认只出人工命令，
   要显式 `--allow-baseline-update`；有**外部副作用**的动作（收盘链 `alerts` 会真推送告警）要 `--allow-push`。
