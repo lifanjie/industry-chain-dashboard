@@ -167,6 +167,23 @@ let BRIEFS = { all: [], orphans: [], bytes: 0, note: null };
   BRIEFS.keptN = kept.size;
 })();
 
+/* ---- 第三处留证（`<数据根>/loop_botched/round-N.patch`，N43 起）：**回滚前唯一的一份副本** ⇒ 只报不删。
+ *   N47 已经把它摆进 `npm run loop:status`；这里让**清理报告**也认识它 —— 否则它和下面那些
+ *   "判据碰不到的字节"一样，永远是隐形的（而它恰恰是"那一轮没白干"的唯一凭据）。 */
+const BOTCHED = (function () {
+  let DATA = path.join(ROOT, "data");
+  try { DATA = require("../data_root.js").DATA; } catch (e) { /* 临时夹具没有 data_root.js ⇒ 退回 ROOT/data */ }
+  const dir = path.join(DATA, "loop_botched");
+  if (!fs.existsSync(dir)) return { exists: false, dir: dir, patches: [], metas: [], bytes: 0, newest: null, newestAge: null };
+  const all = fs.readdirSync(dir).map(f => path.join(dir, f));
+  const patches = all.filter(p => /^round-\d+\.patch$/.test(path.basename(p)));
+  const metas = all.filter(p => /^round-\d+\.json$/.test(path.basename(p)));
+  const nums = patches.map(p => Number(/^round-(\d+)\.patch$/.exec(path.basename(p))[1])).sort((a, b) => a - b);
+  return { exists: true, dir: dir, patches: patches, metas: metas, bytes: all.reduce((s, p) => s + fs.statSync(p).size, 0),
+    newest: nums.length ? nums[nums.length - 1] : null,
+    newestAge: patches.length ? patches.map(ageDays).sort((a, b) => a - b)[0] : null };
+})();
+
 /* ---- 报告部分：默认**不进删除计划**（停车区只有显式 --only=park 才可能被删）---- */
 console.log("\n报告（默认不进删除计划）：");
 console.log("  · 证据包 data/loop_briefs/：" + BRIEFS.all.length + " 个 / " + mb(BRIEFS.bytes) +
@@ -174,6 +191,13 @@ console.log("  · 证据包 data/loop_briefs/：" + BRIEFS.all.length + " 个 / 
   " —— " + (ONLY.indexOf("briefs") >= 0 ? "本次**在计划里**" : "只报不做（加 `--only=briefs` 才会删）"));
 console.log("      ⚠ 证据包与台账**同寿命**、且是那一轮的**唯一**诊断证据（不可重生成）⇒ 默认**永不删**；" +
   "清孤儿要显式 `--only=briefs --days=N --apply`（按 mtime 年龄，且台账读不出来时一律不删）");
+console.log("  · 回滚留证 data/loop_botched/：" + (BOTCHED.exists
+  ? BOTCHED.patches.length + " 个 patch / " + BOTCHED.metas.length + " 个 meta / " + mb(BOTCHED.bytes) +
+    (BOTCHED.newest ? "（最新 round-" + BOTCHED.newest + "，" + Math.floor(BOTCHED.newestAge) + " 天前）" : "") +
+    (BOTCHED.patches.length === BOTCHED.metas.length ? "" : "；⚠ patch 与 meta **数量不一致**（可能只写了一半）")
+  : "**不存在**（还没有轮次因门红回滚过）") + " —— 只报不删（本项**没有**删除档位）");
+console.log("      ⚠ 那是**回滚前唯一的一份副本**（N43）：取回用 `git apply <patch>`；`npm run loop:status` 也逐条列它、" +
+  "并**真去磁盘看还在不在** ⇒ 要清只能人工确认已取回之后自己删（本脚本不代劳）");
 if (PARK.error) console.log("  · 停车区：读不出来（" + PARK.error + "）");
 else if (!PARK.exists) console.log("  · 停车区 backups/roadmap-archive/：**不存在**（保留期还没移出过任何季度）");
 else console.log("  · 停车区 backups/roadmap-archive/：" + PARK.quarters.length + " 季 / " + PARK.all.length + " 个文件 / " +

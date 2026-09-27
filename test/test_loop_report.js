@@ -613,5 +613,42 @@ chk("★ N47 负向：没有任何留证记录 ⇒ 那三句都不出现（守�
   !/留了证/.test(out47b) && !/没有留证记录/.test(out47b) && !/文件\*\*还在\*\*/.test(out47b), "out=" + JSON.stringify(out47b.split("\n").slice(-3).join(" | ").slice(0, 120)));
 try { fs.rmSync(tmp47, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
+/* ---------------- N48. `cleanup.js` 的清理报告要认识第三处留证（loop_botched/） ---------------- */
+sec("N48 · 清理报告要认识 `loop_botched/`（N47 让 `--status` 看得见它，清理报告这边一直是隐形的）");
+const tmp48 = fs.mkdtempSync(path.join(os.tmpdir(), "loopbotched-"));
+/* 夹具照 N17 的做法：把**真** `cleanup.js` 复制进临时目录（它的 `ROOT` 就是临时目录 ⇒ 绝不碰真仓库的 data/） */
+fs.mkdirSync(path.join(tmp48, "scripts"), { recursive: true });
+fs.copyFileSync(P("scripts", "cleanup.js"), path.join(tmp48, "scripts", "cleanup.js"));
+const bd48 = path.join(tmp48, "data", "loop_botched");
+fs.mkdirSync(bd48, { recursive: true });
+fs.writeFileSync(path.join(bd48, "round-1.patch"), "--- a/x\n+++ b/x\n+" + "y".repeat(4000) + "\n", "utf8");
+fs.writeFileSync(path.join(bd48, "round-1.json"), "{}", "utf8");
+fs.writeFileSync(path.join(bd48, "round-9.patch"), "--- a/x\n", "utf8");   /* 故意**没有** .json ⇒ 数量不一致要报 */
+const clean48 = (a, cwd) => {
+  try { return { code: 0, out: execFileSync(process.execPath, ["scripts/cleanup.js"].concat(a || []), { cwd: cwd || tmp48, encoding: "utf8" }) }; }
+  catch (e) { return { code: e.status == null ? 1 : e.status, out: String(e.stdout || "") + String(e.stderr || "") }; }
+};
+const out48 = clean48([]);
+const line48 = (out) => (out.split("\n").filter(l => /loop_botched\//.test(l))[0] || "").trim();
+chk("★ N48（端到端）：报告点名 `loop_botched/` 的 patch 数 / meta 数 / 体积 / 最新轮次，并说清「只报不删」",
+  /2 个 patch \/ 1 个 meta \/ \d+\.\d\d MB（最新 round-9，0 天前）/.test(out48.out) && /只报不删（本项\*\*没有\*\*删除档位）/.test(out48.out),
+  line48(out48.out).slice(0, 150) || "（报告里没有这一行）");
+chk("★ N48：patch 与 meta **数量不一致**（写了一半）要报出来（不然读者以为两份都完整）",
+  /patch 与 meta \*\*数量不一致\*\*/.test(out48.out));
+chk("★ N48：说明「取回用 `git apply` + `--status` 也列它」，并点明它是**回滚前唯一的副本**",
+  /回滚前唯一的一份副本/.test(out48.out) && /git apply/.test(out48.out) && /loop:status/.test(out48.out));
+const ap48 = clean48(["--apply"]);
+chk("★ N48（负向）：**`--apply` 也不许删它**（进了删除计划就是丢唯一副本）—— 报告照印、文件仍在、也不该出现在删除清单里",
+  fs.existsSync(path.join(bd48, "round-1.patch")) && fs.existsSync(path.join(bd48, "round-9.patch")) && /loop_botched\//.test(ap48.out) &&
+  !/^\s*·\s*\[.*loop_botched/m.test(ap48.out), "exit " + ap48.code + " / 删除清单里出现 loop_botched=" + /^\s*·\s*\[.*loop_botched/m.test(ap48.out));
+const tmp48b = fs.mkdtempSync(path.join(os.tmpdir(), "loopbotched-b-"));
+fs.mkdirSync(path.join(tmp48b, "scripts"), { recursive: true });
+fs.copyFileSync(P("scripts", "cleanup.js"), path.join(tmp48b, "scripts", "cleanup.js"));
+fs.mkdirSync(path.join(tmp48b, "data"), { recursive: true });
+const out48b = clean48([], tmp48b).out;
+chk("★ N48：目录不存在时**明说**（还没红过门），而不是印「0 个」让人以为是空的",
+  /\*\*不存在\*\*（还没有轮次因门红回滚过）/.test(out48b), line48(out48b).slice(0, 120));
+try { fs.rmSync(tmp48, { recursive: true, force: true }); fs.rmSync(tmp48b, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });
