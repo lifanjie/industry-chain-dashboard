@@ -20,7 +20,8 @@ const fmtList = (a, n) => (a.length <= (n || 4) ? a.join("、") : a.slice(0, n |
 
 /* =============================================================================
  * 规则表：每条规则 { id, focus, level, when, title, evidence, actions }；`actions` 返回 [{action, args, why}]，
- *   白名单在 loop_act.js（未知 id 拒执行）；`steady:true` = 常态/成功类（设计上每轮都该命中 ⇒ 不进自省）。
+ *   白名单在 loop_act.js（未知 id 拒执行）；`steady:true` = 常态/成功类（设计上每轮都该命中 ⇒ 不进自省）；
+ *   `escalateOnRepeat:true` = "未消本身就是坏消息"（N27 ⇒ 自省允许把它的连续未消抬成 warn，今仅 `health.unobserved`）。
  * ==========================================================================*/
 const RULES = [
   /* ---------------- 数据新鲜度：历史存档资金流 ---------------- */
@@ -125,7 +126,7 @@ const RULES = [
     actions: (obs) => healthActions(obs)
   },
   {
-    id: "health.unobserved", focus: "robust", level: "info",
+    id: "health.unobserved", focus: "robust", level: "info", escalateOnRepeat: true,
     when: (obs) => !obs.health,
     title: () => "本轮**未观测到** /api/health（服务没在跑或没给 --health-url）",
     evidence: (obs) => "最新快照文件 " + (obs.live.marketLatest.mtime ? obs.live.marketLatest.ageSec + " 秒前" : "**不存在**") +
@@ -235,11 +236,12 @@ function diagnose(obs, ctx) {
   const repeat = repeats(obs, c);
   repeat.forEach(x => {
     const base = issues.filter(i => i.id === x.id)[0];
-    /* ★ 记下**升级前**的等级（不记则读的人会把"自省升上来的 warn"当成原生 warn：实测稳态 6 条 warn 里 5 条如此） */
+    /* ★ N27：自省只**计数**、不改规则给的等级；只有规则显式声明 `escalateOnRepeat`（今仅 `health.unobserved`）才抬（§四等级语义）。 */
     if (base) {
-      base.repeated = x.rounds; base.baseLevel = base.level; base.level = base.level === "blocker" ? "blocker" : "warn"; base.escalated = true;
-      /* ★ 自省的**动作面**（方案 §四 N22）：升级后撤下 `force` 动作 —— 它按定义就是"按下幂等守卫、再打一次上游"，
-       *   实测第 17/18/19 轮连打三次全量重取 sectors（27.7/28.6/29.2s、输出逐字相同）而 issue 不消、上游正限流（R6）。幂等动作照发。 */
+      base.repeated = x.rounds; base.baseLevel = base.level;
+      if ((RULES.filter(r => r.id === x.id)[0] || {}).escalateOnRepeat) { base.level = base.level === "blocker" ? "blocker" : "warn"; base.escalated = true; }
+      /* ★ 自省的**动作面**（方案 §四 N22）：升级后撤下 `force` 动作（它按定义就是"按下幂等守卫、再打一次上游"，
+       *   实测第 17/18/19 轮连打三次、输出逐字相同）；幂等动作照发。 */
       const acts = base.actions || [], kept = acts.filter(a => !(a.args && a.args.force === true));
       if (kept.length !== acts.length) {
         base.actions = kept.concat([{ action: "agent.dossier", args: { topic: "repeat-force:" + base.id }, why: "`force` 动作连续 " + x.rounds + " 轮无效 ⇒ 不再重打上游（R6）；未配 --agent-cmd 时它是 `pending`（不算成功，也不叫收敛）" }]);
@@ -273,8 +275,7 @@ function repeats(obs, ctx) {
   ids.forEach(id => {
     const rule = RULES.filter(x => x.id === id)[0] || {};
     /* ★ N23：`steady`（常态/成功类）不进自省 —— "连续轮数"不含信息（实测 `[warn] repo.clean —— 全绿、干净`）。
-     * ★ N26：`freshRequired` 类（判据只在健康面里）的"连续"按**观测到的轮次**数 —— 健康面取不到的那一轮，
-     *   issue 缺席是"**不知道**"、不是"好了"（旧实现按台账行数 ⇒ 一次观测不到就把 5 轮的连续清零）。 */
+     * ★ N26：`freshRequired` 类（判据只在健康面里）的"连续"按**观测到的轮次**数 —— 健康面取不到的那一轮，issue 缺席是"**不知道**"。 */
     if (rule.steady) return;
     let n = 0;
     for (let i = rounds.length - 1; i >= 0; i--) {

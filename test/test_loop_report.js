@@ -85,4 +85,21 @@ chk("★ N26 负向：只 2 轮命中 + 观测不到 ⇒ 不够 3 轮，不升�
 chk("★ N26 负向：**非** `freshRequired` 的 id（`flow.missing-old`）夹着观测不到的一轮 ⇒ 照旧归零（桥接只给健康面判据）",
   rep([["flow.missing-old"], ["flow.missing-old"], ["flow.missing-old"], U]).length === 0);
 
+/* ---------------- N27. 自省只计数，不改规则给的等级 ---------------- */
+sec("N27 · 自省只**计数**、不改规则给的等级（只有显式 `escalateOnRepeat` 的才抬；旧实现一律 info→warn）");
+const led3 = (id) => ({ rounds: [1, 2, 3].map(() => ({ issues: [id] })) });
+const lvlOf = (obs, id) => DG.diagnose(obs, Object.assign({}, F.CTX_OK, { ledger: led3(id) })).issues.filter(i => i.id === id)[0] || {};
+const obsCarried = (() => { const o = F.dayObs(); o.flow.latest.carried = 3; o.flow.latest.rows = 3; o.flow.latest.nonTrade = true; return o; })();
+const c27 = lvlOf(obsCarried, "flow.carried");
+chk("★ N27：规则自己判 info、标题写着「正常，不是数据问题」的条目，连续 3 轮**仍是 info**（实测第 24 轮它被抬成 warn）",
+  c27.level === "info" && !c27.escalated && c27.repeated === 3, "level=" + c27.level + " repeated=" + c27.repeated);
+const i27 = lvlOf(F.dayObs({ flow: Object.assign({}, F.dayObs().flow, { gaps: [{ date: "20260925", rows: 929, missing: 1, carried: 0 }] }) }), "flow.missing-recent");
+chk("★ N27：个别票缺口（info「无数据可补」）同理仍是 info；原生 warn（`flow.missing-old`）仍由规则自己定",
+  i27.level === "info" && !i27.escalated && lvlOf(F.dayObs({ flow: Object.assign({}, F.dayObs().flow, { gaps: [{ date: "20260101", rows: 4, missing: 3, carried: 0 }] }) }), "flow.missing-old").level === "warn",
+  "missing-recent=" + i27.level);
+chk("★ N27 负向：显式声明 `escalateOnRepeat` 的 `health.unobserved` **照旧** info→warn（N16 的判据不许被这条改掉）",
+  (() => { const h = lvlOf(F.dayObs({ health: null }), "health.unobserved"); return h.level === "warn" && h.escalated === true && h.baseLevel === "info" && h.repeated === 3; })());
+chk("★ N27 负向：连续的事实不丢 —— 未升级的条目 `repeated` 仍记着，`repeats()` 仍返回它（`--status` 连续视图不空）",
+  c27.repeated === 3 && DG.repeats({}, { ledger: led3("flow.carried") }).some(x => x.id === "flow.carried"));
+
 H.done();

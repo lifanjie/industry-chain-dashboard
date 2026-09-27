@@ -120,7 +120,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | 14 | `git.dirty` | gate | warn | 工作区有改动（或 `git status` 读不到） | 无（并触发 R2/R2b 的过滤） |
 | 15 | `repo.clean` | gate | info | 门禁探针全绿且工作区干净 | 无 |
 | 16 | `picks.dossier` | picks | info | 每轮（`--focus` 含 picks 时）固定产出 | `agent.dossier`（仅当配了 `--agent-cmd`） |
-| 合 | `loop.repeat` | robust | warn | 同一 issue **连续 ≥3 轮**未消 ⇒ 自动修复无效；⚠ `steady` 类不计（N23）；`freshRequired` 类的"连续"**只数观测到的轮次**（N26：健康面取不到的那轮缺席 = 不知道，不是"好了"） | **在位**分支：升级该 issue 并**撤下它的 `force` 动作**（N22）⇒ 改出 `agent.dossier`；**合成**分支（本轮未命中）：`agent.dossier`（**总是**给 —— N25：否则它会是个没有动作的 warn，整轮被报成「收敛」） |
+| 合 | `loop.repeat` | robust | warn | 同一 issue **连续 ≥3 轮**未消 ⇒ 自动修复无效；⚠ `steady` 类不计（N23）；`freshRequired` 类的"连续"**只数观测到的轮次**（N26：健康面取不到的那轮缺席 = 不知道，不是"好了"）；**等级默认不改**（N27：只有规则显式声明 `escalateOnRepeat` 的才抬，今仅 `health.unobserved`） | **在位**分支：升级该 issue 并**撤下它的 `force` 动作**（N22）⇒ 改出 `agent.dossier`；**合成**分支（本轮未命中）：`agent.dossier`（**总是**给 —— N25：否则它会是个没有动作的 warn，整轮被报成「收敛」） |
 
 **`loop.repeat` 是这套东西的"自省"**：没有它，循环会永远重复同一件无效的事，并且每轮都"成功"。
 ⚠ 这句话在 2026-09-27 之前**代码上并不成立**：升级只改等级、动作照发（实测第 17/18/19 轮连打三次
@@ -428,6 +428,17 @@ node scripts/loop.js --list-actions
   ⚠ 桥接**只给**健康面判据（`freshRequired`）：其余 id 仍按严格连续 —— N8 的反面用例（断了就不算连续）原样保留。
   判据：`test/test_loop_report.js` §N26 四条（生产台账的真实形状 + 三条负向：观测到即归零 / 不够 3 轮不升级 /
   非 `freshRequired` 的 id 不许沾光）。
+- **N27（自省只**计数**、不改规则给的等级；2026-09-27 运维自查从稳态读数抓到）**：§四 的等级定义是
+  "info = 观察项 / warn = 需要留意"，而 `loop.repeat` 旧实现把**连续 ≥3 轮的 info 一律抬成 warn** ——
+  等于自省**替规则改判**。实测代价（第 24 轮 dry，`warn 5`）：其中 **2 条**是规则自己写着
+  "（非交易日快照 ⇒ **正常，不是数据问题**）"与"（停牌：amount=0，**无数据可补**）"的 info 条目；
+  N16 当时记过"稳态 6 条 warn 里 5 条是自省来的"，只修了**印刷**（印原等级），没修**该不该抬**。
+  现在分成两件独立的事：**计数照旧**（`repeated` 仍记进台账与 `--status` 连续视图 —— N8 要的那一面不丢），
+  **等级不动**；唯一例外是新字段 `escalateOnRepeat: true`（"未消本身就是坏消息"），今只有
+  `health.unobserved`（观测不到健康面 = 循环在**盲飞**，那确实该让人留意）。⚠ 这**不是**把自省关小：
+  N16 那条断言（health.unobserved info→warn、印原等级）原样保留，正是本条的负向守卫。
+  判据：`test/test_loop_report.js` §N27 四条（非交易日搬移 / 个别票缺口 / 原生 warn 都保持规则给的原等级 +
+  负向 `health.unobserved` 照旧升级 + 负向"`repeated` 与 `repeats()` 不丢"）。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里
