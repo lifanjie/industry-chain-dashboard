@@ -986,6 +986,99 @@ Environment=TRUSTED_PROXY=127.0.0.1
 # 如需临时关闭登录：Environment=AUTH_OFF=1
 ```
 
+### 循环（`scripts/loop.js`）的凭据：用 `EnvironmentFile=`（权限 600）
+
+`node scripts/loop.js` 要读 `GET /api/health` 当观测输入，而**该接口需要登录**（守卫跑在静态服务之前，
+匿名请求回 401 JSON）。所以跑循环的那个进程必须有凭据：
+`DSH_HEALTH_USER` / `DSH_HEALTH_PASS`（循环自己 `POST /api/auth/login` 换会话，**会话过期会自动重登一次**），
+或直接给现成会话 `DSH_HEALTH_COOKIE='dsh_sid=…'`。
+
+**别把口令写在命令行上**（会进 `ps`/`systemctl status` 的输出，也会进 shell 历史）；也**不建议写进 unit 文件本身**
+（unit 是 644、`systemctl show` 能打印出来）。把它放进一个只有 root 能读的 env 文件：
+
+```bash
+# ① 建目录与文件（0600 / root 所有；跑循环的用户若不是 root，把属主改成它）
+sudo install -d -m 700 /etc/dsh
+sudo install -m 600 /dev/null /etc/dsh/loop.env
+sudo tee /etc/dsh/loop.env >/dev/null <<'EOF'
+# systemd 的 EnvironmentFile 语法：KEY=value 一行一条；
+#   · 不写 export、不做 shell 展开（${VAR} 不会被替换）
+#   · 值里要带空格或 # 就用双引号包起来
+DSH_HEALTH_USER=admin
+DSH_HEALTH_PASS=换成你的口令
+# 也可以改为给现成会话（与账号二选一，账号优先自愈）：
+# DSH_HEALTH_COOKIE=dsh_sid=…
+EOF
+sudo chown root:root /etc/dsh/loop.env && sudo chmod 600 /etc/dsh/loop.env
+sudo ls -l /etc/dsh/loop.env        # 期望：-rw------- 1 root root
+```
+
+**② 让跑循环的那个 unit 读它**（两种用法，选一种）：
+
+```bash
+# 用法 A（推荐）：给循环单独一个 unit + timer，凭据只进这一个进程
+sudo tee /etc/systemd/system/dashboard-loop.service >/dev/null <<'EOF'
+[Unit]
+Description=产业链看板 · Loop Engineering（一轮：观测→诊断→动作→验证→记账）
+After=network-online.target dashboard.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/dashboard
+# 前缀 `-` = 文件不存在也不报错（否则 unit 直接起不来 —— 这个坑很常见）
+EnvironmentFile=-/etc/dsh/loop.env
+# 收盘链与门禁都会跑，堆给足；--dry 换成真跑时把 --dry 去掉
+ExecStart=/usr/bin/node scripts/loop.js --once --dry --health-url=http://127.0.0.1:8008/api/health
+EOF
+# 每个交易日 15:40 跑一轮（想更勤就改 OnCalendar；先 `systemctl list-timers` 核对时间）
+sudo tee /etc/systemd/system/dashboard-loop.timer >/dev/null <<'EOF'
+[Unit]
+Description=每个交易日 15:40 触发一轮 Loop Engineering
+[Timer]
+OnCalendar=Mon..Fri 15:40
+Persistent=true
+[Install]
+WantedBy=timers.target
+EOF
+
+# 用法 B：临时/手动跑（不改 unit）——在 shell 里把它读进环境，子进程不会继承（见下）
+# set -a; . /etc/dsh/loop.env; set +a
+# node scripts/loop.js --once --dry --health-url=http://127.0.0.1:8008/api/health
+```
+
+**③ 生效与验证**（改 unit / 新建 unit 都必须 `daemon-reload`，否则 systemd 还用旧的）：
+
+```bash
+sudo systemctl daemon-reload          # 改了 unit 或新建 unit 后必跑
+sudo systemctl start dashboard-loop   # 立刻试跑一次（用法 A）
+systemctl status dashboard-loop --no-pager
+sudo systemctl enable --now dashboard-loop.timer   # 打开定时（用法 A）
+systemctl list-timers dashboard-loop.timer --no-pager
+```
+
+**④ 判据（都能照抄）**：
+
+```bash
+# ① 凭据文件真的挂到了这个 unit 上（打印的是**路径**，不是内容）
+systemctl show dashboard-loop -p EnvironmentFiles
+#   ↑ 期望：EnvironmentFiles=/etc/dsh/loop.env；看不到它 ⇒ 路径写错、或忘了 sudo systemctl daemon-reload
+
+# ② 循环自己报的健康观测（带凭据时应打印健康等级 + 「凭据登录成功」，而不是「取不到（…HTTP 401…）」）
+journalctl -u dashboard-loop -n 30 --no-pager | grep -E "健康观测|凭据登录"
+
+# ③ 退出码（无人值守要会读）：0 正常 / 1 有轮次 failed·unsafe 或台账没写成 / 2 参数错 / 3 内部错 / 4 blocked（要人看）
+sudo systemctl show dashboard-loop -p ExecMainStatus
+```
+
+⚠ **别用 `systemctl show -p Environment` 去核对这条**：那一条只打印 unit 里**字面量** `Environment=` 的键值，
+`EnvironmentFile=` 的值不在其中（所以"看不到"不代表没生效，判据是上面的 `EnvironmentFiles` + 日志）。
+
+⚠ **凭据不会被带进循环的子进程**：`src/core/loop_act.js` 的 `SECRET_ENV` 会在派生子进程前删掉
+`DSH_HEALTH_USER` / `DSH_HEALTH_PASS` / `DSH_HEALTH_COOKIE`（与"三个把门禁改松的开关"同一处）。
+所以 npm / git / 收盘链步骤 / 交给外部 agent 的命令**都拿不到口令**；代价是**子进程里再起一个循环要自己再给一次凭据**。
+⚠ 登录失败**不会重试**（服务端按 IP 计失败次数，5 次锁 5 分钟）⇒ 口令写错时日志里是一次
+`凭据登录失败：HTTP 401 用户名或密码错误`，然后把健康面记成"未观测"，不会把你自己锁在门外。
+
 ### 常见问题
 
 | 现象 | 原因/解决 |

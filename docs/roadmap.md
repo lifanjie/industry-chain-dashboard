@@ -1198,5 +1198,33 @@ CLI 认识新参数。全部 hermetic（测试内起 `/api/auth/login` 与 `/api
 用法说明同步进 `docs/LoopEngineering方案.md`（凭据行）与 AGENTS §0c；
 `npm run check` ⇒ **exit 0**。
 
+## 二百二十七、`docs/deploy.md` 补「循环凭据用 `EnvironmentFile=`」（含 600 权限与 daemon-reload）（2026-09-27，用户点名）
+
+用户点名的收尾：把"凭据交给循环进程的干净做法"写进运维文档。位置选在**附录 C·2 的「systemd 配置示例」之后**
+（那份文档此前**一个字都没提过 `scripts/loop.js`** —— 实测 `grep loop.js docs/deploy.md` = 0 命中）。
+
+新增小节写了四件事（都是可照抄的命令，不是原则）：
+- **建文件**：`install -d -m 700 /etc/dsh` + `install -m 600 /dev/null /etc/dsh/loop.env` + `tee` 写入
+  `DSH_HEALTH_USER` / `DSH_HEALTH_PASS`（或 `DSH_HEALTH_COOKIE`），再 `chown root:root && chmod 600`，
+  判据 `ls -l` 期望 `-rw-------`；并写明 systemd 的 `EnvironmentFile` 语法（不写 `export`、不做 shell 展开、值带空格要引号）。
+- **让 unit 读它**：用法 A（推荐）给循环单独一个 `dashboard-loop.service` + `dashboard-loop.timer`
+  （`OnCalendar=Mon..Fri 15:40`，凭据只进这一个进程），用法 B 是手动 `set -a; . /etc/dsh/loop.env; set +a`。
+  ⚠ 写清 **`EnvironmentFile=-…` 的减号 = 文件不存在也不报错**（不加则 unit 直接起不来）。
+- **生效与验证**：`systemctl daemon-reload`（新建/改 unit 必跑）→ `systemctl start` / `enable --now …timer` /
+  `list-timers` 核对时间。
+- **三条判据**：`systemctl show dashboard-loop -p EnvironmentFiles`（期望列出 `/etc/dsh/loop.env`）·
+  `journalctl -u dashboard-loop | grep -E "健康观测|凭据登录"` · `ExecMainStatus` 的退出码口径
+  （0 正常 / 1 有轮次 failed·unsafe 或台账没写成 / 2 参数错 / 3 内部错 / **4 blocked 要人看**）。
+  ⚠ 专门写了一条**反向提醒**：**别用 `systemctl show -p Environment` 核对** —— 那一条只打印 unit 里字面量
+  `Environment=` 的键值，`EnvironmentFile=` 的值不在其中，"看不到"≠"没生效"。
+
+⚠ 两条边界也照实写进文档：① 循环**子进程**拿不到凭据（`loop_act.SECRET_ENV`，上一节做的），
+子进程里再起一个 loop 要自己再给；② 登录失败**不重试**（服务端按 IP 计失败次数，5 次锁 5 分钟），
+口令写错时日志里是一次 `凭据登录失败：HTTP 401 用户名或密码错误`，健康面记"未观测"，不会把人锁在门外。
+
+**判据**：`docs/deploy.md` **150252 → 155258 字节**（+5006，146.7 → 151.6 KB）；`npm run check` ⇒ **exit 0**
+（16 条 claim 一致 / 16 项结构不变量 / `deploy-filelist` 的 48 行仍全部指向真实文件 / lint 6 条规则）——
+⚠ 我加的小节在**部署文件清单之外**，动它不会牵动 ⑥ⓔ 那条 claim。
+
 
 
