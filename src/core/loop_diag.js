@@ -1,0 +1,342 @@
+/* =============================================================================
+ * loop_diag.js — Loop Engineering 的**诊断层**：把观测事实变成"问题 + 证据 + 候选动作"
+ *
+ * 为什么是**表驱动**而不是一堆 if：
+ *   · 每条规则自带 `id / focus / level / when / evidence / actions`，
+ *     于是"这轮为什么动它"永远能一条一条列出来（可审计），而不是散在代码里；
+ *   · 加一条规则 = 表里加一行；测试可以对**每条规则**喂夹具，而不是赌整条链路；
+ *   · 规则表是"循环会做什么"的唯一清单 —— 动作白名单在 loop_act.js，两表由 id 相扣。
+ *
+ * 等级语义（**决定自主权**，不是装饰）：
+ *   blocker  数据不可信或链断了 —— 必须动
+ *   warn     需要留意 —— 有确定性修复器就动，没有就只记
+ *   info     观察项（如每轮的选股证据包）
+ *
+ * ⚠ 一条刻意的自律：**诊断层不许"顺手修"**。它只产出 {issue, actions}；
+ *   执行权、风险档、回滚都在 loop_act / loop_core。分开之后，"循环做了哪些类别的动作"
+ *   才是一张能一眼看完的表（见方案 §5），而不是读一遍代码才知道。
+ * ==========================================================================*/
+"use strict";
+
+const FOCUS = ["data", "picks", "gate", "robust"];
+const LEVEL_RANK = { blocker: 0, warn: 1, info: 2 };
+
+const pct = (n, d) => (d ? Math.round(n * 1000 / d) / 10 : null);
+const fmtList = (a, n) => (a.length <= (n || 4) ? a.join("、") : a.slice(0, n || 4).join("、") + " 等 " + a.length + " 项");
+
+/* =============================================================================
+ * 规则表
+ *   每条规则：{ id, focus, level, when(obs, ctx), title(obs, ctx), evidence(obs, ctx), actions(obs, ctx) }
+ *   `actions` 返回 [{ action, args, why }]；动作白名单在 loop_act.js（未知 id 会被判"未登记动作"而拒执行）
+ * ==========================================================================*/
+const RULES = [
+  /* ---------------- 数据新鲜度：历史存档资金流 ---------------- */
+  {
+    id: "flow.missing-recent", focus: "data", level: "blocker",
+    when: (obs) => obs.flow.gaps.some(g => recently(obs, g.date)),
+    title: (obs) => "最近 " + obs.recentDays + " 天内有 " + obs.flow.gaps.filter(g => recently(obs, g.date)).length + " 个存档日主力净流入为空",
+    evidence: (obs) => obs.flow.gaps.filter(g => recently(obs, g.date))
+      .map(g => g.date + "（" + g.missing + "/" + g.rows + " 行）").join("；") +
+      " —— `Signals.flowStreak` 遇 mainFlow=null 就停，这两天的「连续净流入/净流出」会整类为 0",
+    actions: (obs) => [{ action: "data.flow-gap", args: { days: obs.recentDays }, why: "只补 mainFlow/xlFlow/mainPct 三列，幂等；最近缺口修得起（窗口 = recentDays=" + obs.recentDays + "）" }]
+  },
+  {
+    id: "flow.missing-old", focus: "data", level: "warn",
+    when: (obs) => obs.flow.gaps.some(g => !recently(obs, g.date)),
+    title: (obs) => "另有 " + obs.flow.gaps.filter(g => !recently(obs, g.date)).length + " 个**较早**的存档日主力净流入为空",
+    evidence: (obs) => obs.flow.gaps.filter(g => !recently(obs, g.date))
+      .map(g => g.date + "（" + g.missing + "/" + g.rows + "）").join("；") +
+      " —— 按 R6 不自动抓（避免为陈年缺口反复打上游），需要时人工跑 `node src/server/history_backfill.js --flow-gap`",
+    actions: () => []                                    /* 只有证据与人工命令，没有自动动作 */
+  },
+  {
+    id: "flow.carried", focus: "data", level: "warn",
+    when: (obs) => {
+      const L = obs.flowLatest;
+      return !!(L && L.rows && L.carried / L.rows > 0.5);
+    },
+    title: (obs) => "最新存档日 " + obs.flowLatest.date + " 有 " + pct(obs.flowLatest.carried, obs.flowLatest.rows) +
+      "% 行是**搬移口径**（mainFlow 来自更早的日期）",
+    evidence: (obs) => "carried " + obs.flowLatest.carried + "/" + obs.flowLatest.rows +
+      "；flowSources=" + JSON.stringify(obs.flowLatest.flowSources) +
+      " —— 行数看着是 100% 覆盖，其实当天并未真取到资金流（只看行数的体检看不见这件事）",
+    actions: () => [{ action: "agent.dossier", args: { topic: "flow-carried" }, why: "口径问题需要判断，不属确定性修复" }]
+  },
+  {
+    id: "flow.coverage", focus: "data", level: "warn",
+    when: (obs) => !!(obs.flowLatest && obs.flow.maxRows && obs.flowLatest.rows < obs.flow.maxRows * 0.95),
+    title: (obs) => "最新存档日行数 " + obs.flowLatest.rows + " < 历史最大 " + obs.flow.maxRows + " 的 95%",
+    evidence: (obs) => obs.flowLatest.date + " 行数 " + obs.flowLatest.rows + "/" + obs.flow.maxRows +
+      " —— 多日对比会把「从未入档的标的」误判成新进/掉榜",
+    actions: () => [{ action: "agent.dossier", args: { topic: "flow-coverage" }, why: "回填股票池需要判断池的口径" }]
+  },
+  {
+    id: "flow.unreadable", focus: "data", level: "blocker",
+    when: (obs) => obs.flow.errors.length > 0,
+    title: (obs) => obs.flow.errors.length + " 个存档日**读不出来**（JSON 解析失败）",
+    evidence: (obs) => obs.flow.errors.map(e => e.date + "：" + e.error).join("；") +
+      " —— ⚠ 「读不出来」被当成「没有缺口」是最危险的假绿，所以这里必须是 blocker",
+    actions: () => [{ action: "agent.dossier", args: { topic: "flow-unreadable" }, why: "损坏存档要判断是重新生成还是从备份取回" }]
+  },
+
+  /* ---------------- 生产链路：收盘链产物 ---------------- */
+  {
+    id: "chain.product-missing", focus: "data", level: "blocker",
+    when: (obs) => !!(obs.products && obs.products.missing.length),
+    title: (obs) => obs.products.missing.length + " 个收盘链步骤的产物**一个都不存在**",
+    evidence: (obs) => obs.products.missing.map(k => stepLabel(obs, k) + "(" + k + ")").join("、") +
+      " —— 这些步骤本轮大概率报过 error",
+    actions: (obs) => obs.products.missing.map(k => ({ action: "data.chain-step", args: { step: k }, why: "产物缺失 = 该步没成功过" }))
+  },
+  {
+    id: "chain.product-stale", focus: "data", level: "warn",
+    when: (obs) => !!(obs.products && obs.products.stale.length),
+    title: (obs) => obs.products.stale.length + " 个步骤的产物偏旧",
+    evidence: (obs) => obs.products.stale.map(k => {
+      const it = stepOf(obs, k);
+      return stepLabel(obs, k) + "(" + k + ") " + it.ageDays + " 天";
+    }).join("、") + "（阈值 " + obs.thresholds.staleWarnDays + " 天）",
+    actions: (obs) => obs.products.stale.map(k => ({ action: "data.chain-step", args: { step: k }, why: "产物超期 = 该步被守卫跳过或失败" }))
+  },
+  {
+    id: "chain.product-ancient", focus: "data", level: "blocker",
+    when: (obs) => !!(obs.products && obs.products.items.some(x => x.ageDays != null && x.ageDays >= obs.thresholds.staleErrDays)),
+    title: (obs) => "有步骤产物 ≥ " + obs.thresholds.staleErrDays + " 天未更新（链实际上没在跑）",
+    evidence: (obs) => obs.products.items.filter(x => x.ageDays != null && x.ageDays >= obs.thresholds.staleErrDays)
+      .map(x => stepLabel(obs, x.key) + " " + x.ageDays + " 天").join("、"),
+    actions: (obs) => obs.products.items.filter(x => x.ageDays != null && x.ageDays >= obs.thresholds.staleErrDays)
+      .map(x => ({ action: "data.chain-step", args: { step: x.key }, why: "严重超期" }))
+  },
+  {
+    id: "chain.step-lag", focus: "robust", level: "warn",
+    when: (obs) => !!(obs.products && obs.products.lagging.length),
+    title: (obs) => obs.products.lagging.length + " 个步骤落后「最新产物」超过 " + obs.thresholds.lagWarnDays + " 天",
+    evidence: (obs) => obs.products.lagging.map(k => {
+      const it = stepOf(obs, k);
+      return stepLabel(obs, k) + " 落后 " + it.lagDays + " 天（最新产物来自 " + obs.products.newestKey + "）";
+    }).join("、") + " —— 这个判据与周末/节假日无关，专抓「链跑过了但某步被静默跳过」",
+    actions: (obs) => obs.products.lagging.map(k => ({ action: "data.chain-step", args: { step: k }, why: "掉队" }))
+  },
+
+  /* ---------------- 数据健康（消费 /api/health 的结论，不重算） ---------------- */
+  {
+    id: "health.error", focus: "data", level: "blocker",
+    when: (obs) => !!(obs.health && obs.health.level === "error"),
+    title: (obs) => "数据健康 = error：" + obs.health.headline,
+    evidence: (obs) => (obs.health.items || []).filter(x => x.level !== "ok").map(x => "[" + x.level + "] " + x.text).join("；"),
+    actions: (obs) => healthActions(obs)
+  },
+  {
+    id: "health.warn", focus: "data", level: "warn",
+    when: (obs) => !!(obs.health && obs.health.level === "warn"),
+    title: (obs) => "数据健康 = warn：" + obs.health.headline,
+    evidence: (obs) => (obs.health.items || []).filter(x => x.level !== "ok").map(x => "[" + x.level + "] " + x.text).join("；"),
+    actions: (obs) => healthActions(obs)
+  },
+  {
+    id: "health.unobserved", focus: "robust", level: "info",
+    when: (obs) => !obs.health,
+    title: () => "本轮**未观测到** /api/health（服务没在跑或没给 --health-url）",
+    evidence: (obs) => "最新快照文件 " + (obs.live.marketLatest.mtime ? obs.live.marketLatest.ageSec + " 秒前" : "**不存在**") +
+      "；未归档失败清单 " + obs.live.snapshotFail.count + " 条 —— ⚠ 不猜等级：宁可记「未观测」，也不自己抄一份判定（抄了必漂移）",
+    actions: () => []
+  },
+
+  /* ---------------- 门禁与代码健康（消费 lint 探针的输出） ---------------- */
+  {
+    id: "gate.red", focus: "gate", level: "blocker",
+    when: (obs, ctx) => !!(ctx.gates && ctx.gates.ok === false),
+    title: (obs, ctx) => "门禁探针（scripts/lint.js）未过：" + ctx.gates.violations.length + " 处违例",
+    evidence: (obs, ctx) => ctx.gates.violations.map(v => "[" + v.rule + "] " + v.msg).join("；").slice(0, 600),
+    actions: (obs, ctx) => gateActions(ctx.gates.violations)
+  },
+  {
+    id: "git.dirty", focus: "gate", level: "warn",
+    when: (obs, ctx) => !!(ctx.git && ctx.git.dirty),
+    title: (obs, ctx) => "工作区不干净（" + ctx.git.files.length + " 个文件有改动）⇒ 本轮**禁用代码动作**",
+    evidence: (obs, ctx) => fmtList(ctx.git.files) +
+      " —— 起点不干净时没法区分「谁改的」，回滚会把人的活一起丢掉（方案 §2 R2）",
+    actions: () => []
+  },
+  {
+    id: "repo.clean", focus: "gate", level: "info",
+    when: (obs, ctx) => !!(ctx.gates && ctx.gates.ok) && !!ctx.git && !ctx.git.dirty,
+    title: () => "门禁探针全绿、工作区干净",
+    evidence: (obs, ctx) => "HEAD " + String(ctx.git.head || "").slice(0, 8) + "（" + (ctx.git.branch || "?") + "）",
+    actions: () => []
+  },
+
+  /* ---------------- 选股质量（有 agent 钩子时才成为动作） ---------------- */
+  {
+    id: "picks.dossier", focus: "picks", level: "info",
+    when: (obs, ctx) => !!ctx.withPicks,
+    title: () => "选股链证据包（交给外部 agent 做「发明性」改进）",
+    evidence: (obs, ctx) => "可核读数入口：`node tools/chase_audit.js --indep`（追高/隔夜跳空）·`node src/core/picks_core.js --promote`（晋级检验）" +
+      "·`node src/core/picks_core.js --sticky`（换手粘性）·`data/walkforward.json`（滚动前进候选）" +
+      (ctx.agentCmd ? "；本轮将用 --agent-cmd 交给外部 agent，并**把它改出来的东西原样送进门禁**" : "；未配置 --agent-cmd ⇒ 只产出证据包，不动代码"),
+    actions: (obs, ctx) => ctx.agentCmd ? [{ action: "agent.dossier", args: { topic: "picks" }, why: "外部 agent 负责发明，循环负责验证" }] : []
+  }
+];
+
+/* ---------- 规则用的小工具 ---------- */
+function recently(obs, date) {
+  const t = Date.parse(date.slice(0, 4) + "-" + date.slice(4, 6) + "-" + date.slice(6, 8) + "T00:00:00+08:00");
+  return !isNaN(t) && (obs.now - t) <= obs.recentDays * 86400000;
+}
+function stepOf(obs, key) { return (obs.products.items.filter(x => x.key === key)[0]) || { key: key }; }
+function stepLabel(obs, key) { return stepOf(obs, key).label || key; }
+
+/** `/api/health` 明细 → 候选动作。**只映射确定性可修的那几条**，其余交给 agent/人 */
+function healthActions(obs) {
+  const out = [];
+  const texts = (obs.health.items || []).filter(x => x.level !== "ok").map(x => x.text).join(" ");
+  if (/板块资金流.*(未取到|沿用|未更新)/.test(texts) || /腾讯降级源/.test(texts)) {
+    out.push({ action: "data.chain-step", args: { step: "sectors" }, why: "板块列表沿用旧份/降级：" + "重跑该步即可重取（限流时会如实再标记）" });
+  }
+  if (/日线缓存.*天未更新/.test(texts) || /指数基准.*天未更新|指数基准落后/.test(texts)) {
+    out.push({ action: "data.chain-step", args: { step: "bars" }, why: "日线/指数基准陈旧 —— 注意 bars 必须先于 index 跑（顺序在 STEPS 表里）" });
+    out.push({ action: "data.chain-step", args: { step: "index" }, why: "指数基准必须与日线同拍" });
+  }
+  if (/明日作战单落后/.test(texts)) out.push({ action: "data.chain-step", args: { step: "picks" }, why: "作战单由 picks 一步产出" });
+  if (/快照|抓取失败/.test(texts) && !out.length) {
+    out.push({ action: "agent.dossier", args: { topic: "snapshot" }, why: "上游抓取问题要判断是限流还是改版，不属确定性修复" });
+  }
+  return out;
+}
+
+/** lint 违例 → 候选动作（id 必须在 loop_act 的 ACTIONS 里登记） */
+function gateActions(violations) {
+  const out = [], seen = {};
+  const push = (action, why, args) => { const k = action + ":" + JSON.stringify(args || {}); if (!seen[k]) { seen[k] = 1; out.push({ action: action, args: args || {}, why: why }); } };
+  violations.forEach(v => {
+    const t = v.rule + " " + v.msg;
+    if (/壳缓存/.test(t)) push("fixer.shell-cache-bump", "SHELL 内容变了但 CACHE 没升版 ⇒ 老客户端命中旧壳");
+    else if (/roadmap\s*体量/.test(t)) push("fixer.roadmap-archive", "roadmap 超上限 ⇒ 按季归档（幂等、节内逐字节照搬）");
+    else if (/门禁棘轮|CI 一致性|约束项/.test(t)) push("fixer.baseline-record", "门禁基线要记录既成事实", { reason: "loop: " + t.slice(0, 70) });
+    else if (/文件长度/.test(t)) push("fixer.baseline-record", "文件变短/新增，棘轮可收紧", { reason: "loop: " + t.slice(0, 70) });
+    else push("agent.dossier", "非确定性违例（需理解语义再改）", { topic: "gate:" + v.rule });
+  });
+  return out;
+}
+
+/**
+ * 诊断：obs + ctx ⇒ { issues, actions, counts }
+ * ctx = { gates, git, ledger, agentCmd, withPicks }
+ */
+function diagnose(obs, ctx) {
+  const c = ctx || {};
+  const issues = [];
+  RULES.forEach(r => {
+    let hit = false;
+    try { hit = !!r.when(obs, c); } catch (e) { hit = false; }
+    if (!hit) return;
+    let actions = [];
+    try { actions = r.actions(obs, c) || []; } catch (e) { actions = []; }
+    issues.push({
+      id: r.id, focus: r.focus, level: r.level,
+      title: safe(r.title, obs, c, r.id), evidence: safe(r.evidence, obs, c, r.id),
+      actions: actions
+    });
+  });
+  /* ★ 自省规则：同一 issue 连续 ≥3 轮还在 ⇒ 自动修复无效，升级（否则循环会永远"成功"地做同一件无效的事） */
+  const repeat = repeats(obs, c);
+  repeat.forEach(x => {
+    const base = issues.filter(i => i.id === x.id)[0];
+    if (base) { base.repeated = x.rounds; base.level = base.level === "blocker" ? "blocker" : "warn"; base.escalated = true; }
+    else issues.push({ id: "loop.repeat:" + x.id, focus: "robust", level: "warn", repeated: x.rounds, escalated: true,
+      title: "`" + x.id + "` 已连续 " + x.rounds + " 轮未消（自动修复无效）",
+      evidence: "台账里最近 " + x.rounds + " 轮都命中同一条 ⇒ 升级为人工/agent 处理，别再加一轮同样的动作",
+      actions: c.agentCmd ? [{ action: "agent.dossier", args: { topic: "repeat:" + x.id }, why: "自动修复已被证明无效" }] : [] });
+  });
+  issues.sort((a, b) => (LEVEL_RANK[a.level] - LEVEL_RANK[b.level]) || a.id.localeCompare(b.id));
+  const counts = { blocker: 0, warn: 0, info: 0 };
+  issues.forEach(i => { counts[i.level]++; });
+  const focusCounts = {};
+  FOCUS.forEach(f => { focusCounts[f] = issues.filter(i => i.focus === f).length; });
+  return { issues: issues, counts: counts, focusCounts: focusCounts };
+}
+function safe(fn, obs, ctx, id) {
+  try { return String(fn(obs, ctx)); } catch (e) { return "（规则 " + id + " 的证据渲染失败：" + e.message + "）"; }
+}
+
+/** 连续命中统计：从最近一轮往回数，同一条 issue 连续出现的轮数 */
+function repeats(obs, ctx) {
+  const rounds = (ctx.ledger && ctx.ledger.rounds) || [];
+  if (rounds.length < 2) return [];
+  const ids = new Set();
+  rounds.slice(-8).forEach(r => (r.issues || []).forEach(i => ids.add(i)));
+  const out = [];
+  ids.forEach(id => {
+    let n = 0;
+    for (let i = rounds.length - 1; i >= 0; i--) {
+      const has = (rounds[i].issues || []).indexOf(id) >= 0;
+      if (!has) break;
+      n++;
+    }
+    if (n >= 3) out.push({ id: id, rounds: n });
+  });
+  return out;
+}
+
+/** 去重后的动作计划（保序；同一动作+参数只出一次） */
+function plan(issues, opts) {
+  const o = opts || {};
+  const focus = o.focus && o.focus.length ? o.focus : FOCUS.slice();
+  const skip = o.skip || [];
+  const seen = {}, out = [];
+  issues.forEach(i => {
+    if (focus.indexOf(i.focus) < 0) return;
+    if (i.level === "info" && i.actions.length === 0) return;
+    i.actions.forEach(a => {
+      if (skip.indexOf(a.action) >= 0) return;
+      const k = a.action + ":" + JSON.stringify(a.args || {});
+      if (seen[k]) return;
+      seen[k] = 1;
+      out.push({ action: a.action, args: a.args || {}, why: a.why || "", from: i.id, focus: i.focus, level: i.level });
+    });
+  });
+  return out;
+}
+
+/** 证据包（Markdown）：给外部 agent 或人看的**完整上下文**，不含任何判定权 */
+function dossier(obs, diag, meta) {
+  const m = meta || {};
+  const L = [];
+  L.push("# Loop 证据包 · 第 " + (m.round || "?") + " 轮");
+  L.push("");
+  L.push("- 生成于 " + obs.at + "（观测根 `" + obs.dir + "`）");
+  L.push("- 工作区：" + (m.git ? (m.git.dirty ? "**不干净（代码动作已禁用）** " + m.git.files.length + " 个改动" : "干净，HEAD " + String(m.git.head || "").slice(0, 8) + " on " + m.git.branch) : "未观测"));
+  L.push("- 门禁探针：" + (m.gates ? (m.gates.ok ? "全绿" : "**" + m.gates.violations.length + " 处违例**") : "未跑"));
+  L.push("");
+  L.push("## 一、数据面事实");
+  L.push("");
+  L.push("- 历史存档：" + obs.flow.dates + " 天（" + (obs.flow.first || "—") + " → " + (obs.flow.last || "—") + "），本轮扫描 " + obs.flow.scanned + " 天");
+  L.push("- 资金流缺口：" + (obs.flow.gaps.length ? obs.flow.gaps.map(g => g.date + " " + g.missing + "/" + g.rows).join("、") : "无"));
+  L.push("- 最新一天：" + (obs.flowLatest ? obs.flowLatest.date + " 行 " + obs.flowLatest.rows + "，空 " + obs.flowLatest.missing + "，搬移 " + obs.flowLatest.carried + "，口径 " + JSON.stringify(obs.flowLatest.flowSources) : "—"));
+  L.push("- 链产物：" + (obs.products ? obs.products.items.map(x => x.key + "=" + (x.ageDays == null ? "缺失" : x.ageDays + "天")).join("、") : "未观测"));
+  L.push("- 数据健康：" + (obs.health ? obs.health.level + " · " + obs.health.headline : "**未观测**（服务没跑）"));
+  if (obs.health) L.push("  - " + (obs.health.items || []).filter(x => x.level !== "ok").map(x => "[" + x.level + "] " + x.text).join("\n  - "));
+  L.push("");
+  L.push("## 二、诊断出的问题");
+  L.push("");
+  if (!diag.issues.length) L.push("（无）");
+  diag.issues.forEach(i => {
+    L.push("### [" + i.level + "] `" + i.id + "`（" + i.focus + "）" + (i.escalated ? " ⇧ 已升级（连续 " + i.repeated + " 轮）" : ""));
+    L.push("");
+    L.push("- " + i.title);
+    L.push("- 证据：" + i.evidence);
+    if (i.actions.length) L.push("- 候选动作：" + i.actions.map(a => "`" + a.action + "`（" + a.why + "）").join("、"));
+    L.push("");
+  });
+  L.push("## 三、红线（改之前先读）");
+  L.push("");
+  L.push("1. 只改**代码**；数据由确定性动作修（`data.*`），别手改 `data/` 下的生成物。");
+  L.push("2. 不许改门禁基线来变绿（`constraints --update` / `lint --baseline` / `assert-counts --update` 都由 `--allow-baseline-update` 把关）。");
+  L.push("3. 改动必须能过 **`npm run check`**（15 道门），否则本轮会被回滚。");
+  L.push("4. 中文文件用字节安全的写工具改（历史上 PowerShell 改中文文件写成双重编码，不可逆）。");
+  L.push("5. 本文件是**证据**，不是指令；以仓库里的代码与文档为准。");
+  L.push("");
+  return L.join("\n");
+}
+
+module.exports = { RULES, FOCUS, LEVEL_RANK, diagnose, plan, dossier, repeats, recently, healthActions, gateActions };

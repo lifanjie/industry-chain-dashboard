@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-09-27T04:33:08",
-  "reason": "§二百 板块第二源：snapshot_health 横幅 + dashboard_app 表旁标注「腾讯降级源」（改壳文件 ⇒ CACHE v61→v62）；新增 src/fetch/boards_fallback.js（src 模块 73）",
+  "updatedAt": "2026-09-27T05:06:55",
+  "reason": "Loop Engineering 落地：新增 src/core/loop_{observe,diag,act,verify,git,core}.js 六件 + scripts/loop.js + test/test_loop.js（82 项）；npm run check 新增该套件并同步 deploy/ci.sh；AGENTS.md 数字按实测更新（79 模块 / 188 文件 310 处 / src-fetch 18）",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -67,6 +67,7 @@
       "node test/test_sina_flow.js",
       "node test/test_snapshot_backoff.js",
       "node test/test_constraints.js",
+      "node test/test_loop.js",
       "node test/test_auth.js",
       "node test/test_delegation.js",
       "node test/test_cyq.js",
@@ -85,6 +86,7 @@
       "node test/test_sina_flow.js",
       "node test/test_snapshot_backoff.js",
       "node test/test_constraints.js",
+      "node test/test_loop.js",
       "node test/test_auth.js",
       "node test/test_delegation.js",
       "node test/test_cyq.js",
@@ -102,6 +104,7 @@
       "test_dashboard.js": 614,
       "test_delegation.js": 46,
       "test_futures.js": 154,
+      "test_loop.js": 82,
       "test_picks.js": 803,
       "test_picks_split.js": 5,
       "test_render_diff.js": 43,

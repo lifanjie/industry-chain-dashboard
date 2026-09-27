@@ -13,6 +13,7 @@
 #   test_delegation 事件委托层语义（内联 on* 清零后的接线契约）
 #   test_cyq/ai/futures   三条专项链
 #   test_picks_split  P2 拆出的 9 个 core 模块的接线自检（导出面 / 别名同源 / init 守卫，< 1s）
+#   test_loop        Loop Engineering 的自主权红线（动作白名单 / 回滚面 / 验证阶梯 / 收敛判据，< 1s）
 #   check_requires  全仓静态 require 路径完整性
 #   pack_deploy --check   前端标签 ↔ 白名单 ↔ 后端依赖闭包 ↔ 隐私排除
 #   lint（P3）       自研规则集：数据根纪律 / 文件长度棘轮 / 层依赖门禁 / npm scripts 路径
@@ -57,6 +58,7 @@ if [ "$FAST" = "0" ]; then
   run "新浪资金流契约"  node test/test_sina_flow.js
   run "上游限流止损"    node test/test_snapshot_backoff.js
   run "约束门套件"      node test/test_constraints.js
+  run "环路套件"        node test/test_loop.js
   run "鉴权套件"        node test/test_auth.js
   run "事件委托套件"    node test/test_delegation.js
   run "筹码套件"        node test/test_cyq.js

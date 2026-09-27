@@ -1,0 +1,235 @@
+/* =============================================================================
+ * loop_observe.js — Loop Engineering 的**观测面**（只读、零副作用、全可注入）
+ *
+ * 这个模块只回答一个问题：**"看板现在到底什么状态"**，并把答案变成结构化事实。
+ * 它**不做判定**、**不修东西**、**不重复实现任何已有逻辑** —— 这是本设计最要紧的纪律：
+ *
+ *   · 数据健康等级 ⇒ **不用本模块算**，走 `GET /api/health`（唯一实现在
+ *     `src/core/snapshot_health.js` + `server.js`）。抄一份必然漂移，
+ *     而且会让"循环看到的"与"用户看到的"分叉。（服务没跑时该项记 null，不猜。）
+ *   · 链产物清单 ⇒ **不用本模块列**，读 `src/server/close_chain.js` 的 `STEPS` 表。
+ *     那张表是"哪一步产出哪些文件"的唯一权威；另抄一份必漂移。
+ *   · 历史存档资金流缺口 ⇒ 这是**唯一**由本模块自己算的东西，因为 `/api/health`
+ *     在这一层只看"存档行数覆盖"，看不到 `mainFlow` 为空、也看不到"搬移口径"。
+ *
+ * 为什么缺口的判据是 `mainFlow` 而不是行数：
+ *   实测（2026-09-27，本仓 `data/history/`）：
+ *     20260923  917/917 行 mainFlow 为空   → 连续资金流两类信号全 0（§一百六十九 记的真实故障）
+ *     20260924  779/929 行 mainFlow 为空
+ *     20260925/26/27  0 行空，但 929/929、679/929、929/929 行是 **carried**（搬移口径，
+ *                     `mainFlowCarriedFrom` 非空、`flowSources.none` 记着它们并未真取到）
+ *   只看行数这三天的"覆盖"都是 100%，问题完全不可见。
+ *
+ * 用法（编排侧由 loop_core 调用；测试用 deps 注入夹具，不读真 data/）：
+ *   observe({ dir, days, recentDays, now, steps }, { fs })
+ * ==========================================================================*/
+"use strict";
+const fsDefault = require("fs");
+const path = require("path");
+const DATA = require("../../data_root.js").DATA;
+
+const DEFAULT_DAYS = 30;        /* 资金流扫描窗口（存档是逐日追加的，30 天足够看出断层） */
+const DEFAULT_RECENT = 7;       /* "还能便宜地修"的窗口：更老的缺口只出人工命令（见方案 §5.1 R6） */
+const STALE_WARN_DAYS = 3;      /* 产物 mtime 超过 3 天 = 偏旧 */
+const STALE_ERR_DAYS = 7;       /* 超过 7 天 = 链实际上没在跑 */
+const LAG_WARN_DAYS = 1.5;      /* 落后"最新产物"超过 1.5 天 = 链内有步骤掉队（与周末无关的判据） */
+
+const DAY_MS = 86400000;
+const iso = (t) => new Date(t).toISOString().slice(0, 19) + "Z";
+const round1 = (n) => (n == null || !isFinite(n)) ? null : Math.round(n * 10) / 10;
+const dateOf = (d) => (d instanceof Date ? d : new Date(d));
+
+/* ---------- 纯工具 ---------- */
+
+/** 存档日期列表（`data/history/YYYYMMDD.json`），升序。目录不存在 = 空数组（新克隆仓库） */
+function historyDates(dir, deps) {
+  const fsx = (deps && deps.fs) || fsDefault;
+  try {
+    return fsx.readdirSync(path.join(dir, "history"))
+      .filter(f => /^\d{8}\.json$/.test(f))
+      .map(f => f.slice(0, 8))
+      .sort();
+  } catch (e) { return []; }
+}
+
+/** 一天的存档统计：行数 / mainFlow 空 / 搬移口径 / 各口径分布。解析失败**必须冒泡**（见 test 的负向用例） */
+function dayStats(dir, date, deps) {
+  const fsx = (deps && deps.fs) || fsDefault;
+  const fp = path.join(dir, "history", date + ".json");
+  const j = JSON.parse(fsx.readFileSync(fp, "utf8"));
+  const st = (j && j.stocks) || {};
+  const rows = Array.isArray(st) ? st : Object.keys(st).map(k => st[k]);
+  let missing = 0, carried = 0;
+  const src = {};
+  rows.forEach(r => {
+    if (!r) { missing++; return; }
+    if (r.mainFlow == null) missing++;
+    if (r.mainFlowCarriedFrom != null) carried++;
+    const k = r.mainFlowSrc || "?";
+    src[k] = (src[k] || 0) + 1;
+  });
+  return {
+    date: date,
+    rows: rows.length,
+    missing: missing,
+    carried: carried,
+    src: src,
+    flowSources: (j && j.flowSources) || null,
+    /* `/api/health` 那一层用的"部分覆盖"标记，顺手带出来供诊断引用（不重算） */
+    partial: (j && j.partial === true),
+    coverage: (j && j.coverage) || null
+  };
+}
+
+/**
+ * 扫描窗口内每天的存档统计。
+ * ⚠ 单日解析失败**不吞掉**：`errors` 里逐条点名，由诊断规则判成 blocker。
+ *   "读不出来"与"没有缺口"在运维上是两回事，静默当成 0 缺口正好是最危险的那种假绿。
+ */
+function scanFlow(dir, opts, deps) {
+  const o = opts || {};
+  const dates = historyDates(dir, deps);
+  const take = dates.slice(-(o.days || DEFAULT_DAYS));
+  const days = [], errors = [];
+  take.forEach(d => {
+    try { days.push(dayStats(dir, d, deps)); }
+    catch (e) { errors.push({ date: d, error: String((e && e.message) || e) }); }
+  });
+  const maxRows = days.reduce((m, x) => Math.max(m, x.rows), 0);
+  const gaps = days.filter(x => x.missing > 0);
+  return {
+    dates: dates,
+    first: dates[0] || null,
+    last: dates[dates.length - 1] || null,
+    scanned: take.length,
+    maxRows: maxRows,
+    days: days,
+    gaps: gaps,
+    errors: errors,
+    latest: days[days.length - 1] || null
+  };
+}
+
+/** 产物新鲜度：mtime 是唯一读数（**不加载文件内容** —— daily_bars.js 有 9MB） */
+function scanProducts(dir, steps, opts, deps) {
+  const o = opts || {};
+  const fsx = (deps && deps.fs) || fsDefault;
+  const now = o.now || Date.now();
+  const list = (steps || []).map(st => {
+    const items = (st.products || []).map(name => {
+      let mt = null;
+      try { mt = fsx.statSync(path.join(dir, name)).mtimeMs; } catch (e) { mt = null; }
+      return { name: name, mtime: mt };
+    });
+    const exists = items.filter(x => x.mtime != null);
+    const newest = exists.reduce((m, x) => Math.max(m, x.mtime), 0);
+    return {
+      key: st.key,
+      label: st.label,
+      products: items,
+      missing: items.filter(x => x.mtime == null).map(x => x.name),
+      newest: exists.length ? newest : null,
+      ageDays: exists.length ? round1((now - newest) / DAY_MS) : null
+    };
+  });
+  const allNewest = list.reduce((m, x) => Math.max(m, x.newest || 0), 0);
+  list.forEach(x => {
+    x.lagDays = (x.newest && allNewest) ? round1((allNewest - x.newest) / DAY_MS) : null;
+  });
+  return {
+    newest: allNewest || null,
+    newestKey: (list.filter(x => x.newest === allNewest)[0] || {}).key || null,
+    items: list,
+    /* 一个产物都不在 = 这一步从没成功过（新克隆仓库里 data/ 为空时全会命中，属预期） */
+    missing: list.filter(x => x.newest == null).map(x => x.key),
+    stale: list.filter(x => x.ageDays != null && x.ageDays >= STALE_WARN_DAYS).map(x => x.key),
+    lagging: list.filter(x => x.lagDays != null && x.lagDays >= LAG_WARN_DAYS).map(x => x.key)
+  };
+}
+
+/** 实时快照面的**事实**（不判定新鲜度 —— 那是 `/api/health` 的活） */
+function scanLiveFiles(dir, deps) {
+  const fsx = (deps && deps.fs) || fsDefault;
+  const now = deps && deps.now ? deps.now : Date.now();
+  const stat = (name) => {
+    try {
+      const st = fsx.statSync(path.join(dir, name));
+      return { name: name, mtime: st.mtimeMs, ageSec: Math.round((now - st.mtimeMs) / 1000), size: st.size };
+    } catch (e) { return { name: name, mtime: null, ageSec: null, size: null }; }
+  };
+  let failCount = 0;
+  try {
+    const txt = String(fsx.readFileSync(path.join(dir, "snapshot_fail.txt"), "utf8")).trim();
+    failCount = txt ? txt.split("\n").filter(Boolean).length : 0;
+  } catch (e) { failCount = 0; }
+  return { marketLatest: stat("market_latest.json"), snapshotFail: Object.assign(stat("snapshot_fail.txt"), { count: failCount }) };
+}
+
+/**
+ * 观测总入口。
+ * @param opts { dir, days, recentDays, now, steps, health }  steps = close_chain.STEPS；health = 已取到的 /api/health JSON（可空）
+ * @param deps { fs, steps }  注入点（测试用夹具；不注入就读真 data/ 与真 STEPS）
+ */
+function observe(opts, deps) {
+  const o = opts || {};
+  const d = deps || {};
+  const dir = o.dir || d.dir || DATA;
+  const now = o.now || d.now || Date.now();
+  const steps = o.steps || d.steps || null;
+  const flow = scanFlow(dir, { days: o.days || DEFAULT_DAYS }, d);
+  const products = steps ? scanProducts(dir, steps, { now: now }, d) : null;
+  const live = scanLiveFiles(dir, { fs: d.fs, now: now });
+  const health = o.health || d.health || null;
+  return {
+    at: iso(now),
+    dir: dir,
+    now: now,
+    recentDays: o.recentDays || DEFAULT_RECENT,
+    history: { dates: flow.dates.length, first: flow.first, last: flow.last, scanned: flow.scanned },
+    flow: flow,
+    products: products,
+    live: live,
+    health: health,                                  /* 原样带过：判定权在 snapshot_health */
+    /* 只看"最新一天"的两条，诊断规则最常用（省得每条规则各自取） */
+    flowLatest: flow.latest,
+    thresholds: { staleWarnDays: STALE_WARN_DAYS, staleErrDays: STALE_ERR_DAYS, lagWarnDays: LAG_WARN_DAYS }
+  };
+}
+
+/** "某日期是否落在最近 N 天内"（按存档日字符串解析，用注入时钟） */
+function withinRecent(dateStr, nowMs, days) {
+  const t = Date.parse(dateStr.slice(0, 4) + "-" + dateStr.slice(4, 6) + "-" + dateStr.slice(6, 8) + "T00:00:00+08:00");
+  if (isNaN(t)) return false;
+  return (nowMs - t) <= days * DAY_MS;
+}
+
+/**
+ * 取一次 `/api/health`（观测输入之一）。
+ * ⚠ 取不到一律返回 **null**，绝不编一个默认等级出来：宁可诊断里记「未观测」，
+ *   也不要让循环基于一个假想的"正常"去做决定（这与"读不出来的存档必须报错"是同一条纪律）。
+ */
+function fetchHealth(url, deps) {
+  const o = deps || {};
+  if (o.httpGet) return Promise.resolve(o.httpGet(url));
+  return new Promise((resolve) => {
+    let lib = null;
+    try { lib = /^https:/.test(url) ? require("https") : require("http"); }
+    catch (e) { resolve(null); return; }
+    let req = null;
+    try {
+      req = lib.get(url, { timeout: o.timeoutMs || 8000 }, (res) => {
+        let b = "";
+        res.setEncoding("utf8");
+        res.on("data", (d) => { b += d; });
+        res.on("end", () => { try { resolve(JSON.parse(b)); } catch (e) { resolve(null); } });
+      });
+    } catch (e) { resolve(null); return; }
+    req.on("timeout", () => { try { req.destroy(); } catch (e) { /* 已关 */ } resolve(null); });
+    req.on("error", () => resolve(null));
+  });
+}
+
+module.exports = {
+  observe, scanFlow, scanProducts, scanLiveFiles, historyDates, dayStats, withinRecent, fetchHealth,
+  DEFAULT_DAYS, DEFAULT_RECENT, STALE_WARN_DAYS, STALE_ERR_DAYS, LAG_WARN_DAYS
+};

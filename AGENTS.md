@@ -36,7 +36,7 @@
   名字被任何代码文件**消费**就不搬（只被写入的输出/日志才允许搬）。
   但它改不了**别人对它的引用**（`path.join(DIR, "x.js")`、`execFileSync(..., ["x.js"])`、文档里的命令）——
   那些按 `--apply` 末尾打印的"引用点清单"逐条同步（P2 的做法见 `tools/dev/_p2_fix_refs.js`）。
-- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 172 个文件 / 289 处；
+- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 188 个文件 / 310 处；
   `archive/` 有意排除在外 —— 那里面是历史脚本，不再随重构维护）：每搬一步都要跑。
 - **拆大文件的验证链（P2，改 `picks_core.js` 前必读）**：`docs/P2_拆分与逐字节验证.md`。三条固定动作：
   ① 用 **`DSH_DATA_DIR`** 指向**冻结的数据副本**再跑 `--reexport`（产物依赖 `data/` 里逐日增长的存档，
@@ -209,8 +209,11 @@
     （页面标记 + 它加载的脚本 + 它 `<link>` 的样式表；**唯一实现** —— `test_dashboard` 以前自己又写了一份
     `srcPlus`，本轮就因为那份没同步而红了 7 条）；**纯标记**断言用 `htmlMarkup`/`mobMarkup`
     —— 混用会误判负向断言与"内联 `on*` 计数"。
-- **源码分层（P5+P7，已完成）**：**73** 个运行模块在 `src/`，按职责分四层 ——
-  `src/core/`（36：picks/backtest/signals/alerts/cyq/cross/night/leftside/history 各 core + quality/snapshot_health/futures_core
+- **源码分层（P5+P7，已完成）**：**79** 个运行模块在 `src/`，按职责分四层 ——
+  `src/core/`（42：picks/backtest/signals/alerts/cyq/cross/night/leftside/history 各 core + quality/snapshot_health/futures_core
+  + **Loop Engineering 六件**（`scripts/loop.js` 是唯一入口）：`loop_observe` 观测面 ·
+  `loop_diag` 诊断规则表 + 证据包 · `loop_act` 动作**白名单** · `loop_verify` 验证阶梯 ·
+  `loop_git` git 事务 · `loop_core` 编排 + 台账 + 收敛判据
   + **P2 从 picks_core 拆出的 22 个**：`picks_cfg` **配置表 CFG（344 行纯数据，②/③/③b 全 0）** · `picks_cli` **命令行入口（812 行正文；
   唯一由宿主"把宿主交出去"的模块）** · `picks_regime` 宽度/风格措辞 · `picks_stats` 统计与均线叶子（round/round1/round2）· `picks_ledger` 方法论台账 ·
   `picks_screen` 候选筛选/正交化 · `picks_log` 日志台账工具 · `picks_factors` 候选因子与 IC ·
@@ -241,7 +244,7 @@
   `picks_cli` **命令行入口**（812 行正文：所有 `--xxx` 子命令的解析与打印。**交接方式与其它 21 个相反** ——
   由 `picks_core` 在 `require.main === module` 时 `main(module.exports)` **把宿主交出去**，
   所以它不 require 回 `picks_core`（否则层门禁判环）；33 个符号解构自宿主、`DATA`/`DIR`/`round1` 自取））、
-  `src/fetch/`（16：各 `*_fetch` + **futures_bars_fetch 期货日线归档** + character + news/cross/sentiment 存档 +
+  `src/fetch/`（18：各 `*_fetch` + **futures_bars_fetch 期货日线归档** + character + news/cross/sentiment 存档 +
   **boards_fallback 板块第二源**（腾讯板块排行：`zljlr` 万元→亿元 + 净占比自算；⚠ 覆盖与口径与东财不同
     （行业 31 vs 约 300）⇒ 逐条 `flowSrc:"tencent"` + `SECTORS_META.boardsSrc` + 横幅/表旁都标注；
     用户点名评估的 `datacenter-web` **没有**这个报表（6 个候选 reportName 全 9501，见 roadmap §二百）））、
@@ -286,6 +289,30 @@
 `public/storage_dashboard.html`（桌面）与 `public/mobile.html`（手机）→ 计算核心 `picks_core.js`（选股/IC/四关/留出）、
 `cyq_core.js`、`signals_core.js`、`alerts_core.js`、`night_core.js`、`cross_core.js`、`backtest_core.js`。
 文档入口：`docs/deploy.md`（部署与变更）、`docs/roadmap.md`（逐轮日志）、`docs/methodology.md`（方法与规律）。
+
+## 0c. Loop Engineering（自主环路：自己观测 / 自愈 / 验证 / 记账）
+
+`node scripts/loop.js` 是**唯一的自主入口**，一轮 = 观测 → 诊断 → 行动 → 验证 → 记账。
+方案与"不建议做"清单在 `docs/LoopEngineering方案.md`；守卫在 `test/test_loop.js`
+（**已在 `npm run check` 与 `deploy/ci.sh` 里**）。核心纪律四条：
+
+- **观测面不重复实现任何已有判定**：数据健康走 `GET /api/health`（唯一实现仍是 `snapshot_health.js`），
+  链产物清单走 `close_chain.js` 的 `STEPS` 表。只有「历史存档 `mainFlow` 为空 / 搬移口径」是循环自己算的
+  —— `/api/health` 在这一层只看得到"存档行数"，看不到这两件事（实测 0923 空 917/917、0925–0927 几乎全是 carried）。
+- **动作是白名单**（`loop_act.js`）：白名单外的动作 id **拒执行**；`risk:"baseline"` 的动作
+  （`constraints --update` / `lint:baseline` / `assert-counts --update`）默认只出人工命令，
+  要显式 `--allow-baseline-update` —— **不许循环把门禁改松来变绿**。
+- **验证判据是"问题消失"，不是"命令退出码 0"**：`history_backfill --flow-gap` 在无缺口时同样退出 0，
+  拿退出码当判据会让循环每轮都"成功"却什么都没修。代码动作一律过 `npm run check`，红了按 R3 自动回滚。
+- **红线**（`test/test_loop.js` 逐条断言）：绝不 `push`/`--force`；起点工作区不干净就禁用代码动作；
+  清理未跟踪文件**绝不用 `-x`**（`data/`、`dist/`、`backups/` 一个字节都不碰）；每轮一个提交、可逐个 `git revert`。
+
+台账 `data/loop_log.json` + 证据包 `data/loop_briefs/round-N.md`（都在数据根、不入版本，与 `picks_log.json` 同一处置）。
+常用：`npm run loop:dry`（只看诊断与计划，不写任何文件）· `npm run loop:status`（看台账）·
+`npm run loop -- --once --auto-commit --health-url=http://127.0.0.1:8008/api/health`（全自主一轮）。
+
+⚠ **确定性修复器库之外的改进靠 `--agent-cmd`**：循环提供的是可信执行外壳（干净起点 → 证据包 → 门外验证 →
+绿了提交 / 红了回滚），它**不自称能发明因子**（那属方法论证伪）。
 
 ## 1. 别读、别手改的文件（生成物）
 
