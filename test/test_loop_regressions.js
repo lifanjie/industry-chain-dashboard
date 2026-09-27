@@ -288,4 +288,48 @@ chk("★ N13（真数据）：中秋 09-25 已标成非交易日快照（`nonTra
   h925.nonTrade === true && h925.partial === true && /非交易日快照/.test(String(h925.partialReason || "")),
   String(h925.partialReason || "（无）"));
 
+/* =========================================================================
+ * N14. 盘中抓取：判据（ts 早于收盘）+ 用**本地 K 线**修复（0 上游请求）
+ *   实测 2026-09-24：快照 12:27 落盘（`ts`），收盘后没抓到更好的截面 ⇒ 存档里 price/chg 是**盘中值**，
+ *   却又因为 929/929 行被当成"完整交易日"。修复前只有 **4.7%**（44/928）的 price 等于当日 K 线收盘
+ *   （|差| 中位 0.11 / 均值 0.397 / 最大 11.25）—— 现在按 K 线修成收盘口径（实测修后 **100%**）。
+ * ======================================================================= */
+sec("N14 · 盘中抓取：`isBeforeClose` 判据 + 本地 K 线修复（修不了才标 partial）");
+const IR = require(P("src", "server", "intraday_repair.js"));
+chk("★ N14：`isBeforeClose` —— 12:27 落盘=盘中、22:25/15:11=收盘后、**ts 缺失=不判**",
+  TD.isBeforeClose("20260924", "2026-09-24T04:27:33.200Z") === true &&
+  TD.isBeforeClose("20260923", "2026-09-23T14:25:59.135Z") === false &&
+  TD.isBeforeClose("20260925", "2026-09-25T07:11:46.608Z") === false &&
+  TD.isBeforeClose("20260924", undefined) === false);
+/* 离线注入合成 K 线：不动真数据也能验"修什么、不修什么" */
+const fakeBars = { DATES_LONG: ["2026-09-23", "2026-09-24"], DAILY_BARS_LONG: { "600000": { c: [10, 11], o: [9.9, 10.9], h: [10.1, 11.1], l: [9.8, 10.8] } } };
+const mkSnap = (ts) => ({ ts: ts, stocks: { "600000": { name: "x", price: 10.5, chg: 3.3, chgAmt: 0.3, open: 10.4, high: 10.6, low: 10.3, prevClose: 10.2, vol: 5, amount: 5, turnover: 1, pe: 1, mcap: 1 } } });
+const s1 = mkSnap("2026-09-24T04:27:33.200Z");
+chk("★ N14：盘中快照 ⇒ 按本地 K 线修成收盘（price/chg/chgAmt/open/high/low/prevClose）",
+  IR.markIntraday(s1, "/x/20260924.json", { bars: fakeBars }) === false &&
+  s1.stocks["600000"].price === 11 && s1.stocks["600000"].chg === 10 &&
+  s1.stocks["600000"].prevClose === 10 && s1.stocks["600000"].open === 10.9 &&
+  !!s1._priceFix && s1.intraday === undefined,
+  JSON.stringify(s1.stocks["600000"]));
+chk("★ N14：本地 K 线**没有的字段不修**（vol/amount/turnover/pe/mcap 仍是原值，记账在 `_priceFix.note`）",
+  s1.stocks["600000"].vol === 5 && s1.stocks["600000"].amount === 5 && s1.stocks["600000"].turnover === 1 &&
+  /vol\/amount\/turnover/.test(String(s1._priceFix.note)));
+const s2 = mkSnap("2026-09-24T07:30:00Z");            /* 15:30 +08 = 收盘后 */
+chk("★ N14 反面：**收盘后落盘的快照一个字都不许动**",
+  IR.markIntraday(s2, "/x/20260924.json", { bars: fakeBars }) === false &&
+  s2.stocks["600000"].price === 10.5 && s2._priceFix === undefined && s2.intraday === undefined);
+const s3 = mkSnap("2026-09-24T04:27:33.200Z");        /* 盘中，但 K 线里没有这一天 */
+chk("★ N14：修不了 ⇒ 返回 true 并留 `intraday` 标（由 writeCoverage 标 partial）",
+  IR.markIntraday(s3, "/x/20260924.json", { bars: { DATES_LONG: [], DAILY_BARS_LONG: {} } }) === true &&
+  s3.intraday === true && s3.stocks["600000"].price === 10.5);
+/* 真数据端到端：0924 已被修成正收盘口径（修复前只有 4.7% 吻合） */
+const barsReal = require(P("data", "daily_bars_long.js"));
+const i924 = barsReal.DATES_LONG.indexOf("2026-09-24");
+const j924 = JSON.parse(fs.readFileSync(path.join(DATA, "history", "20260924.json"), "utf8"));
+const cmp = Object.keys(j924.stocks).filter(c => barsReal.DAILY_BARS_LONG[c] && barsReal.DAILY_BARS_LONG[c].c[i924] != null);
+const hit = cmp.filter(c => Math.abs(j924.stocks[c].price - barsReal.DAILY_BARS_LONG[c].c[i924]) < 0.005).length;
+chk("★ N14（真数据）：0924 的 price 与当日 K 线收盘**逐只一致**（" + hit + "/" + cmp.length + "）",
+  cmp.length > 800 && hit === cmp.length && j924.partial !== true && !!j924._priceFix,
+  "fixed=" + ((j924._priceFix || {}).fixed) + " · partial=" + !!j924.partial);
+
 H.done();

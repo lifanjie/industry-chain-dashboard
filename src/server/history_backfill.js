@@ -265,8 +265,9 @@ const isWeekend = (() => {
   try { return require("../core/snapshot_health.js").isWeekend; }
   catch (e) { return dateStr => { const d = new Date(dateStr + "T12:00:00"); return d.getDay() === 0 || d.getDay() === 6; }; }
 })();
-/* 非交易日：**日历优先**（含节假日），日历判不了才退回周末 —— 中秋 2026-09-25 是周五，只认周末会漏标它 */
+/* 非交易日：**日历优先**（含节假日），日历判不了才退回周末 */
 const TD = (() => { try { return require("../shared/trading_days.js"); } catch (e) { return null; } })();
+const IR = require("./intraday_repair.js");
 function isNonTradeDay(date) { const t = TD ? TD.isTradingDay(date) : null; return t == null ? isWeekend(date) : !t; }
 /* 统计"有行但 mainFlow 为空"的只数。
  * 与 partial **无关**：partial 只管"价格行覆盖是否够做排行"，资金流是否齐全
@@ -306,11 +307,11 @@ function writeCoverage(fp, snap, pool, opts) {
     flowMissing: countFlowMissing(stocks),
     flowSina: countFlowSina(stocks)
   });
-  if (o.nonTrade) {
-    snap.partial = true;
-    snap.nonTrade = true;
-    snap.partialReason = "非交易日快照（周末/节假日），不代表完整交易日截面";
-  } else if (o.stillFailed != null) {
+  /* ★ N14：盘中抓取（ts 早于 15:00 收盘）—— 能按本地 K 线修就修，修不了才标 partial（判据/修复见 intraday_repair.js） */
+  const intra = !o.nonTrade && IR.markIntraday(snap, fp);
+  if (o.nonTrade) { snap.partial = true; snap.nonTrade = true; snap.partialReason = "非交易日快照（周末/节假日），不代表完整交易日截面"; }
+  else if (intra) { snap.partial = true; snap.partialReason = "盘中快照（ts 早于当日 15:00 收盘，且本地 K 线补不了）：price/chg 是盘中值"; }
+  else if (o.stillFailed != null) {
     /* noData（当日无K线＝停牌/退市）不参与 partial 判定——这正是 buildRow 里
      * 第 349 行注释写明的口径，此前实现却把它算了进来。
      * 后果很具体：791/792 只齐全的交易日，仅因 000627 天茂集团停牌就被判 partial，

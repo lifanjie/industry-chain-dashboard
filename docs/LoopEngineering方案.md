@@ -312,6 +312,13 @@ node scripts/loop.js --list-actions
     现在 `isNonTradeDay(date)` = 日历优先、判不了才退回周末；三处调用点统一，`partialReason` 文案也跟着改。
     已对 0925/0926/0927 各跑一次既有生成器（**无缺口 ⇒ 零上游请求**）把数据矫正，全部 19 天与日历逐日一致。
     下游 `history_compare` / `signals_core` / 界面读的都是同一个 `partial` 标记 ⇒ 一次矫正三处同时正确。
+  · **N14（盘中抓取：判据 + 用本地 K 线修价，0 上游请求）**：快照可能在**盘中**落盘（实测 2026-09-24 的
+    `ts=12:27`），收盘后若没抓到更好的截面，那天的 `price/chg` 就是**盘中值** —— 却因行数满被当成完整交易日
+    （实测只有 **4.7%** 的 `price` 等于当日 K 线收盘，最大差 11.25 元）。
+    判据 `trading_days.isBeforeClose(date, ts)`（早于 15:00；**`ts` 缺失=不判**），修复在 `src/server/intraday_repair.js`
+    （`writeCoverage` 唯一调用点）：按本地 `daily_bars_long` 的 `DATES_LONG + c/o/h/l` 换成收盘口径，
+    `vol/amount/turnover/pe/mcap/fcap` 本地没有 ⇒ 不修、只记 `_priceFix`；修不了才标 `partial` + `intraday`。
+    实测修后 **928/928 = 100%** 与 K 线收盘一致，且这一天仍然是可用的完整交易日（`close_chain` 每天自动跑）。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里

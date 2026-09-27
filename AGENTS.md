@@ -218,7 +218,7 @@
     （页面标记 + 它加载的脚本 + 它 `<link>` 的样式表；**唯一实现** —— `test_dashboard` 以前自己又写了一份
     `srcPlus`，本轮就因为那份没同步而红了 7 条）；**纯标记**断言用 `htmlMarkup`/`mobMarkup`
     —— 混用会误判负向断言与"内联 `on*` 计数"。
-- **源码分层（P5+P7，已完成）**：**80** 个运行模块在 `src/`，按职责分四层 ——
+- **源码分层（P5+P7，已完成）**：**81** 个运行模块在 `src/`，按职责分四层 ——
   `src/core/`（42：picks/backtest/signals/alerts/cyq/cross/night/leftside/history 各 core + quality/snapshot_health/futures_core
   + **Loop Engineering 六件**（`scripts/loop.js` 是唯一入口）：`loop_observe` 观测面 ·
   `loop_diag` 诊断规则表 + 证据包 · `loop_act` 动作**白名单** · `loop_verify` 验证阶梯 ·
@@ -257,7 +257,12 @@
   **boards_fallback 板块第二源**（腾讯板块排行：`zljlr` 万元→亿元 + 净占比自算；⚠ 覆盖与口径与东财不同
     （行业 31 vs 约 300）⇒ 逐条 `flowSrc:"tencent"` + `SECTORS_META.boardsSrc` + 横幅/表旁都标注；
     用户点名评估的 `datacenter-web` **没有**这个报表（6 个候选 reportName 全 9501，见 roadmap §二百）））、
-  `src/server/`（14：close_chain 收盘链 / **auth_core 账号与路由 + auth_sessions 会话台账** / alerts_server / push / ai_api+ai_export / snapshot* / history_* / news_measure / leftside_watch）、
+  `src/server/`（15：close_chain 收盘链 / **auth_core 账号与路由 + auth_sessions 会话台账** / alerts_server / push / ai_api+ai_export / snapshot* / history_* / news_measure / leftside_watch /
+  **intraday_repair**（**盘中快照按本地 K 线修价**：判据 `trading_days.isBeforeClose(date, ts)`（早于 15:00 收盘），
+    能修就按 `daily_bars_long.DATES_LONG+c/o/h/l` 把 price/chg/chgAmt/open/high/low/prevClose 换成收盘口径
+    —— **0 上游请求**；`vol/amount/turnover/pe/mcap/fcap` 本地 K 线没有 ⇒ 不修、只记 `_priceFix`；
+    修不了才让 `writeCoverage` 标 `partial`+`intraday`。实测 2026-09-24（12:27 落盘）修复前只有 4.7% 的价格
+    与当日收盘一致，修后 **928/928 = 100%**；守卫见 `test/test_loop_regressions.js` §N14））、
   `src/shared/`（6：fresh_require、tz、**req_body**（请求体 JSON 读取的**唯一实现**：`server.js` 与 `auth_core.js` 共用；415/413/400/408 与上限都由 `opts` 给）、
   **sina_flow**（新浪日级资金流的**唯一实现**：URL 参数组合 / 取数 / 5 分钟缓存 —— ⚠ 那个接口**会忽略 `num`**，
     漏 `page=1&sort=opendate&asc=0` 就回全部历史 1067KB/只，实测 `server.js` 两处 + `snapshot_core` 一处漏过；

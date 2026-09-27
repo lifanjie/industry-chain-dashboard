@@ -1130,3 +1130,40 @@ node src/server/history_compare.js | Select-String "====="        # 选的应是
 node test/test_loop_regressions.js                               # 38 项（N13 三条）
 npm run check                                                     # 全门禁
 ```
+
+## 二百一十、盘中抓取的那一天：判据 + 用**本地 K 线**修价（0 上游请求）（2026-09-27，用户点名）
+
+**场景（实测 2026-09-24）**：快照 **12:27** 落盘（`ts=2026-09-24T04:27:33Z`），收盘后没抓到更好的截面
+（`snapshot_core` 有"不拿更差的覆盖"的保护）⇒ 那天的 `price/chg/…` 是**盘中值**，却因为行数 929/929 被标成
+"完整交易日"，参与排行与多日对比。量化：929 只里只有 **4.7%（44/928）**的 `price` 等于当日 K 线收盘
+（|差| 中位 0.11 / 均值 0.397 / **最大 11.25 元**）。它是当时**唯一** `partial=false` 的交易日。
+
+**判据（用户拍板两选一，两个都落地）**：
+- `trading_days.isBeforeClose(date, ts)` —— 落盘时刻早于该日 **15:00（+08）**收盘。⚠ `ts` 缺失/不可解析 ⇒ **不判**
+  （绝不因为"时钟读不到"就宣称它是盘中快照）；实测 0924 12:27=盘中、0923 22:25 / 0925 15:11=收盘后。
+- K 线对拍（用户给的第二个判据）作为**验证**：修复后 0928 只全部与 `DATES_LONG[639]` 的收盘一致。
+
+**修复（新模块 `src/server/intraday_repair.js`，`history_backfill.writeCoverage` 唯一调用点）**：
+按本地 `daily_bars_long` 的 `DATES_LONG + c/o/h/l` 把 `price/chg/chgAmt/open/high/low/prevClose` 换成收盘口径
+（与 `buildRow` 同一批字段、同一套两位小数规则；前收 = 同一条对齐序列的上一交易日收盘）。
+- **0 上游请求**；`fresh_require` 取数（日线重生成后自动刷新）。
+- **不修**本地 K 线里没有的 `vol/amount/turnover/pe/mcap/fcap` —— 保持原值（它们彼此仍是同一份盘中口径），
+  并在文件里留 `_priceFix{at,date,fixed,skipped,from,note}` 记账。
+- 修成功 ⇒ 这一天**仍是完整交易日**（不标 partial）；修不了（K 线没有那天）⇒ 返回 true，由 `writeCoverage`
+  标 `partial` + `intraday` + 原因"盘中快照…"。**自动生效**：`close_chain` 每天都跑 backfill，无需人工步骤。
+
+**实测（走既有生成器 `history_backfill --flow-gap --file 20260924.json`）**：`_priceFix.fixed=928 / skipped=1`（`000627` 停牌无 K 线），
+修复后 `price` 与当日 K 线收盘 **928/928 = 100%** 一致（最大差 0.000），`partial` 仍为 false（这天可用了）。
+其它交易日一个字段都没动（0923/0925 的 `_priceFix` 仍为空）。
+
+**回归 6 条**（`test/test_loop_regressions.js` §N14）：`isBeforeClose` 四种取值 ·
+盘中快照按注入的合成 K 线修对（price/chg/chgAmt/open/high/low/prevClose）· **本地没有的字段不修** ·
+**反面：收盘后落盘的快照一个字都不许动** · 修不了 ⇒ 返回 true 并留 `intraday` 标 · 真数据 0924 与 K 线逐只一致。
+门禁顺手点到两处该同步的：`src-modules` claim 80 → **81**、层门禁要求新模块被测试提到（补 §N14 后转绿）。
+
+```bash
+node -e "const TD=require('./src/shared/trading_days.js');console.log(TD.isBeforeClose('20260924','2026-09-24T04:27:33.200Z'))"   # true
+node -e "const R=require('./src/server/intraday_repair.js');console.log(R.loadBars? 'ok':'')"
+node test/test_loop_regressions.js      # 44 项（N14 六条）
+node src/server/history_backfill.js --flow-gap --file 20260924.json   # 幂等：再跑一次仍 928/928
+```

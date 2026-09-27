@@ -88,7 +88,13 @@ function isTradingDay(date, root) {
 }
 
 function last(root) { const c = load(false, root); return c ? c.dates[c.dates.length - 1] : null; }
-function dates(root) { const c = load(false, root); return c ? c.dates.slice() : null; }
+/** 落盘时刻是否**早于该日收盘**（A 股 15:00 +08）—— 早于 ⇒ 这份快照的 `price/chg` 是**盘中值**。
+ *  ⚠ `ts` 缺失/不可解析 ⇒ **`false`（不判）**：绝不因为"时钟读不到"就宣称它是盘中快照。 */
+function isBeforeClose(date, ts) {
+  const s = iso(date);
+  const t = Date.parse(ts);
+  return s != null && isFinite(t) && t < Date.parse(s + "T15:00:00+08:00");
+}function dates(root) { const c = load(false, root); return c ? c.dates.slice() : null; }
 
 /** 存档日"**没有当天新报价**"的判定 —— **以日历为准**，日历不可用才退回存档自己的标记。
  *  @param date 存档文件名里的日期（YYYYMMDD）
@@ -104,6 +110,6 @@ function nonTradeOf(date, snap, root) {
 }
 
 module.exports = {
-  load: load, isTradingDay: isTradingDay, last: last, dates: dates, nonTradeOf: nonTradeOf,
+  load: load, isTradingDay: isTradingDay, last: last, dates: dates, nonTradeOf: nonTradeOf, isBeforeClose: isBeforeClose,
   ymd: ymd, iso: iso, FILE: FILE, HEAD_BYTES: HEAD_BYTES
 };
