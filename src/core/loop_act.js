@@ -6,15 +6,24 @@
  *   今天为修 A 加一条 `git reset --hard`，明天为修 B 加一条 `--force`，没人看得住。
  *   所以这里把"循环会执行的每一类动作"写成一张**可以一眼看完**的表：
  *     · 表里没有的动作 id ⇒ **拒绝执行**（不是"尽力而为"）；
- *     · 每个动作声明 `kind`（data / code / agent）与 `risk`（normal / baseline）；
- *     · `risk:"baseline"` 的动作**默认不执行**（方案 §2 R4）——门禁基线只许人手动；
+ *     · 每个动作声明 `kind`（data / code / agent）与风险档；
+ *     · **写门禁基线的动作默认不执行**（`risk:"baseline"` 或 `writesBaseline`）—— 门禁基线只许人手动；
+ *     · 有**外部副作用**的动作（如收盘链的 alerts 会真推送）默认不执行，要显式开闸；
  *     · 每个动作声明 `touched`（改动哪些文件），代码动作的改动面**必须是可枚举的**，
  *       这样 VERIFY 才知道该 `node --check` 哪些文件、该提交哪些路径。
  *
- * 红线（由 test/test_loop.js 逐条断言）：
- *   · 全模块不含 `push` / `remote` / `--force` / `reset --hard` 这类字面量；
- *   · `data.*` 只调用本仓**已有的**生成器/回填器，不自己写第二条数据路径；
- *   · 动作缺 `run` 实现 ⇒ 判"未登记"，绝不退化成 shell 拼串。
+ * ⚠ 2026-09-27 对抗审计修掉的四条：
+ *   **A6** `fixer.shell-cache-bump` 旧实现顺手跑了 `constraints --update` —— 那是 R4 明令禁止的
+ *        基线写入，等于"修门禁违例"的动作自己先把门禁改了。现在它**只升 CACHE、不写基线**；
+ *        记基线是另一个动作（`fixer.baseline-record`，默认不执行），并打印人工命令。
+ *        同时 `defaultRunner` 会**剔掉三个 `*_ALLOW_*` 环境变量** —— 否则启动环境里只要残留一个
+ *        `CONSTRAINTS_ALLOW_GATE_WEAKEN=1`，循环就成了"把门禁改松"的洗白通道。
+ *   **A10** `risk:"baseline"` 的拦截原来放在**动作自己的 run 首行** ⇒ 以后新增一个基线动作、
+ *        忘写那行就会被执行。现在拦截在 `executeOne` **调用 run 之前**。
+ *   **A11** agent 没配 `--agent-cmd` 时旧实现返回 `ok:true, pending:true` ⇒ 被记成"执行成功"。
+ *        现在 `pending` 是独立状态，不计入成功。
+ *   **A16** `data.chain-step: alerts` 会经 `alerts_server` **真推送告警**，方案里却当它是纯数据动作。
+ *        现在带外部副作用的动作要 `--allow-push` 才执行。
  * ==========================================================================*/
 "use strict";
 const fs = require("fs");
@@ -23,8 +32,19 @@ const { execFileSync, execSync } = require("child_process");
 
 const NODE = process.execPath;
 
+/* 循环派生的子进程**一律不许**继承这三个"把门禁改松"的开关。
+ * 理由：`constraints.js` / `lint.js` / `assert_counts.js` 都用它们表达"我确认这次松绑"，
+ * 而循环永远没有资格替人做这个确认。启动环境里残留一个就会变成洗白通道（审计 A6）。 */
+const GATE_LOOSENING_ENV = ["CONSTRAINTS_ALLOW_GATE_WEAKEN", "LINT_BASELINE_ALLOW_GROWTH", "ASSERT_COUNTS_ALLOW_WEAKEN"];
+
+function childEnv(extra) {
+  const env = Object.assign({}, process.env, extra || {});
+  GATE_LOOSENING_ENV.forEach(k => { delete env[k]; });
+  return env;
+}
+
 /* =============================================================================
- * 默认执行器：**永不抛**（统一成 {code, out, ms}），带超时。
+ * 默认执行器：**永不抛**（统一成 {code, out, ms}），带超时、剔掉洗白开关。
  * 注入点：测试传自己的 run，一行命令都不真跑。
  * ⚠ `opts.shell` 只在"给了外部 agent 命令行"时用（那条命令的形态由用户决定，
  *   循环无法也不该替它拆 argv）；本仓自己的动作一律走 execFileSync + argv 数组。
@@ -32,14 +52,14 @@ const NODE = process.execPath;
 function defaultRunner(cmd, args, opts) {
   const o = opts || {};
   const t0 = Date.now();
+  const env = childEnv(o.env);
   try {
     const out = o.shell
       ? execSync(cmd, { cwd: o.cwd, encoding: "utf8", timeout: o.timeoutMs || 10 * 60 * 1000,
-          maxBuffer: o.maxBuffer || (1 << 26), env: Object.assign({}, process.env, o.env || {}), stdio: ["ignore", "pipe", "pipe"] })
+          maxBuffer: o.maxBuffer || (1 << 26), env: env, stdio: ["ignore", "pipe", "pipe"] })
       : execFileSync(cmd, args, {
           cwd: o.cwd, encoding: "utf8", timeout: o.timeoutMs || 10 * 60 * 1000,
-          maxBuffer: o.maxBuffer || (1 << 26), env: Object.assign({}, process.env, o.env || {}),
-          stdio: ["ignore", "pipe", "pipe"]
+          maxBuffer: o.maxBuffer || (1 << 26), env: env, stdio: ["ignore", "pipe", "pipe"]
         });
     return { code: 0, out: String(out), ms: Date.now() - t0 };
   } catch (e) {
@@ -53,8 +73,8 @@ function defaultRunner(cmd, args, opts) {
 
 /* =============================================================================
  * 动作表
- *   run(a, ctx) ⇒ { ok, detail, touched?:[路径], cmds?:[命令串] }
- *   ctx = { root, dir, run, log, allowBaselineUpdate, agentCmd, round, budget, brief }
+ *   run(a, ctx) ⇒ { ok, detail, touched?:[路径], cmds?:[命令串], pending?:bool }
+ *   ctx = { root, dir, run, log, allowBaselineUpdate, allowPush, agentCmd, round, budget, brief }
  * ==========================================================================*/
 const ACTIONS = {
 
@@ -75,6 +95,9 @@ const ACTIONS = {
   "data.chain-step": {
     kind: "data", risk: "normal",
     title: (a) => "重跑收盘链步骤 `" + ((a.args && a.args.step) || "?") + "`",
+    /* `alerts` 一步会经 `alerts_server` **真推送**告警（审计 A16）——
+     * 这不是"读数据"，是有外部后果的动作，所以它要 `--allow-push` 才执行。 */
+    sideEffects: (a) => ((a.args && a.args.step) === "alerts" ? ["push"] : []),
     /* 复用收盘链的**顺序、守卫、重试与串行锁**（不新增第二条执行路径）。
      * `--only` 仍按 STEPS 表内顺序执行；未到收盘/当天已生成会被如实记为 skipped —— 这是幂等，不是失败。 */
     run: (a, ctx) => {
@@ -92,26 +115,26 @@ const ACTIONS = {
 
   /* ---------------- 代码动作：改动面可枚举，必须过 VERIFY ---------------- */
   "fixer.shell-cache-bump": {
-    kind: "code", risk: "normal",
+    kind: "code", risk: "normal", writesBaseline: false,
     title: () => "壳缓存指纹对齐：SHELL 内容变了 ⇒ 升 public/sw.js 的 CACHE 版本",
-    /* 这条正是 `constraints.js` 要求的动作（它自己会拒绝"内容变了但 CACHE 没升"的 --update）。
-     * 所以本动作的顺序必须是：**先升版本，再 --update**，反过来会被门禁挡住。 */
+    /* ★ A6 修法：**只升版本，不碰基线**。
+     * `constraints.js` 的违例判据是"内容变了但 CACHE 没升"，所以升完版本违例就消失了，
+     * 不需要（也绝不允许自动）写基线。基线里那个 digest 由人工跑 `npm run constraints:update` 记录 ——
+     * 本动作把这条命令打印出来，而不是替人执行。 */
     run: (a, ctx) => {
+      const fsx = ctx.fs || fs;                          /* 可注入：测试要断言"它只改 sw.js、不起子进程" */
       const sw = path.join(ctx.root, "public", "sw.js");
       let text = "";
-      try { text = fs.readFileSync(sw, "utf8"); }
+      try { text = fsx.readFileSync(sw, "utf8"); }
       catch (e) { return { ok: false, detail: "读不到 public/sw.js：" + e.message }; }
       const m = text.match(/const CACHE = "([^"]*?)(\d+)";/);
       if (!m) return { ok: false, detail: "public/sw.js 里找不到 `const CACHE = \"…<数字>\";`，拒绝瞎改" };
       const from = parseInt(m[2], 10), to = from + 1;
-      const next = text.replace(m[0], 'const CACHE = "' + m[1] + to + '";');
-      fs.writeFileSync(sw, next, "utf8");
-      const r = ctx.run(NODE, ["scripts/constraints.js", "--update", "--reason=loop: SHELL 内容变化 ⇒ CACHE " + from + " → " + to],
-        { cwd: ctx.root, timeoutMs: 120000 });
+      fsx.writeFileSync(sw, text.replace(m[0], 'const CACHE = "' + m[1] + to + '";'), "utf8");
       return {
-        ok: r.code === 0, touched: ["public/sw.js", "scripts/constraints_baseline.json"],
-        detail: "CACHE " + from + " → " + to + "；constraints --update exit " + r.code + "；" + tail(r.out, 2),
-        cmds: ["node scripts/constraints.js --update --reason=\"loop: CACHE " + from + " → " + to + "\""]
+        ok: true, touched: ["public/sw.js"],
+        detail: "CACHE " + from + " → " + to + "（未动基线）",
+        cmds: ["npm run constraints:update   # ← 由人确认后记录新指纹"]
       };
     }
   },
@@ -128,10 +151,9 @@ const ACTIONS = {
   },
 
   "fixer.baseline-record": {
-    kind: "code", risk: "baseline",            /* ★ 默认不执行（方案 §2 R4） */
+    kind: "code", risk: "baseline", writesBaseline: true,   /* ★ 默认不执行 */
     title: (a) => "记录门禁基线的既成事实（" + ((a.args && a.args.which) || "constraints") + "）—— 需 --allow-baseline-update",
     run: (a, ctx) => {
-      if (!ctx.allowBaselineUpdate) return { ok: false, deferred: true, detail: "risk=baseline：默认不自动执行（怕把门禁改松）。确需记录请人工跑，或加 --allow-baseline-update" };
       const which = (a.args && a.args.which) || "constraints";
       const reason = (a.args && a.args.reason) || "loop: 记录既成事实";
       const map = {
@@ -170,38 +192,73 @@ function tail(s, n) {
 /** 动作是否已登记（未登记 ⇒ 调用方必须拒执行，而不是尽力而为） */
 function isRegistered(id) { return Object.prototype.hasOwnProperty.call(ACTIONS, id); }
 
-/** 计划的"风险档"汇总：给 --dry 打印用，也是"这轮会不会动基线"的唯一判据 */
+/** 某条计划的外部副作用清单（决定要不要开闸；空数组 = 纯本地） */
+function sideEffectsOf(item) {
+  const a = ACTIONS[item && item.action];
+  if (!a || typeof a.sideEffects !== "function") return [];
+  try { return a.sideEffects(item) || []; } catch (e) { return ["unknown"]; }
+}
+
+/** 某条计划会不会写门禁基线（`--dry` 的"这轮会不会动基线"的**唯一**判据） */
+function writesBaseline(item) {
+  const a = ACTIONS[item && item.action];
+  return !!(a && (a.risk === "baseline" || a.writesBaseline === true));
+}
+
+/** 计划的"风险档"汇总：给 --dry 打印用 */
 function planRisk(plan) {
-  const out = { data: 0, code: 0, agent: 0, baseline: 0, unknown: [] };
+  const out = { data: 0, code: 0, agent: 0, baseline: 0, sideEffects: [], unknown: [] };
   (plan || []).forEach(p => {
     const a = ACTIONS[p.action];
     if (!a) { out.unknown.push(p.action); return; }
     out[a.kind]++;
-    if (a.risk === "baseline") out.baseline++;
+    if (writesBaseline(p)) out.baseline++;
+    sideEffectsOf(p).forEach(s => { if (out.sideEffects.indexOf(s) < 0) out.sideEffects.push(s); });
   });
   return out;
 }
 
 /**
  * 执行一条计划。
- * ⚠ 未登记 / risk=baseline 未授权 / 超过预算 ⇒ **不执行**，如实记 skipped（绝不退化成"试试看"）。
+ * ⚠ 未登记 / 需写基线而未授权 / 有外部副作用而未开闸 / 超预算 ⇒ **不执行**，
+ *   如实记 skipped|deferred（绝不退化成"试试看"）。
+ *   ★ A10：拦截**全部在 `a.run` 之前**，不依赖动作自己的首行自觉。
  */
 function executeOne(item, ctx) {
   const a = ACTIONS[item.action];
   if (!a) return Object.assign({}, item, { status: "skipped", detail: "未登记的动作 id —— 白名单里没有就绝不执行" });
-  if (a.risk === "baseline" && !ctx.allowBaselineUpdate) {
-    const manual = a.run(item, Object.assign({}, ctx, { allowBaselineUpdate: false }));
-    return Object.assign({}, item, { status: "deferred", detail: manual.detail, cmds: manual.cmds || [] });
+
+  if (writesBaseline(item) && !ctx.allowBaselineUpdate) {
+    return Object.assign({}, item, {
+      status: "deferred",
+      detail: "会写门禁基线（" + (a.risk === "baseline" ? "risk=baseline" : "writesBaseline") +
+        "）：默认不自动执行。要记录请人工跑，或加 --allow-baseline-update",
+      cmds: manualCommands([item]).map(x => x.cmd)
+    });
   }
+
+  const fx = sideEffectsOf(item);
+  if (fx.length && !ctx.allowPush) {
+    return Object.assign({}, item, {
+      status: "deferred",
+      detail: "有外部副作用 [" + fx.join("、") + "]（例如 alerts 会真的推送告警）：默认不自动执行。确需执行加 --allow-push",
+      cmds: manualCommands([item]).map(x => x.cmd)
+    });
+  }
+
   if (ctx.budget && ctx.budget.leftMs() <= 60000) {
     return Object.assign({}, item, { status: "skipped", detail: "本轮预算不足 1 分钟 ⇒ 不启动新动作" });
   }
+
   let r;
   try { r = a.run(item, ctx); }
   catch (e) { r = { ok: false, detail: "动作抛错：" + String((e && e.message) || e) }; }
-  const status = r.ok ? "ok" : (r.deferred ? "deferred" : "error");
+  /* ★ A11：`pending` 是独立状态，**不计入成功** —— 旧实现返回 ok:true 会让"什么都没做"被记成"做成了"。 */
+  const status = r.pending ? "pending" : (r.ok ? "ok" : (r.deferred ? "deferred" : "error"));
   ctx.log("    · [" + a.kind + "] " + item.action + " → " + status + "：" + String(r.detail || "").slice(0, 200));
-  return Object.assign({}, item, { status: status, detail: r.detail, touched: r.touched || [], cmds: r.cmds || [], pending: !!r.pending });
+  return Object.assign({}, item, {
+    status: status, detail: r.detail, touched: r.touched || [], cmds: r.cmds || [], pending: !!r.pending
+  });
 }
 
 /** 顺序执行一份计划（数据动作在前：先让数据可读，再谈改代码） */
@@ -216,15 +273,38 @@ function executePlan(plan, ctx) {
   return out;
 }
 
-/** 待人工的命令清单（`--dry` 与"默认不动基线"时都靠它把话说明白） */
+/**
+ * 待人工的命令清单（**可照抄**）。
+ * ★ A17.6：旧实现是个只定义、只导出、从没被调用的死函数，于是 R4 承诺的
+ *   "打印人工命令"从未发生。现在它产出真正能跑的命令，并被 --dry 与 deferred 分支使用。
+ */
 function manualCommands(plan) {
   const out = [];
   (plan || []).forEach(p => {
     const a = ACTIONS[p.action];
     if (!a) { out.push({ action: p.action, cmd: "（未登记，无命令）", why: "白名单里没有" }); return; }
-    if (a.risk === "baseline") out.push({ action: p.action, cmd: "（risk=baseline）见方案 §5.2", why: p.why });
+    const which = (p.args && p.args.which) || "constraints";
+    if (writesBaseline(p)) {
+      const map = {
+        constraints: "LINT_BASELINE_ALLOW_GROWTH=0 npm run constraints:update -- --reason=\"人工确认：…\"",
+        lint: "npm run lint:baseline -- --reason=\"人工确认：…\"",
+        assert: "npm run assert-counts:update -- --reason=\"人工确认：…\""
+      };
+      out.push({ action: p.action, cmd: map[which] || map.constraints, why: p.why || "写门禁基线必须人工确认" });
+      return;
+    }
+    const fx = sideEffectsOf(p);
+    if (fx.length) {
+      out.push({ action: p.action, cmd: "node src/server/close_chain.js --only=" + ((p.args && p.args.step) || "?") +
+        "   # ← 有外部副作用 [" + fx.join("、") + "]，人工看着跑", why: p.why || "" });
+      return;
+    }
+    if (a.kind === "agent") out.push({ action: p.action, cmd: "（配置 --agent-cmd 后由环路自动执行）", why: p.why || "" });
   });
   return out;
 }
 
-module.exports = { ACTIONS, NODE, defaultRunner, isRegistered, planRisk, executeOne, executePlan, manualCommands, tail };
+module.exports = {
+  ACTIONS, NODE, GATE_LOOSENING_ENV, childEnv, defaultRunner,
+  isRegistered, sideEffectsOf, writesBaseline, planRisk, executeOne, executePlan, manualCommands, tail
+};

@@ -17,6 +17,7 @@
  *   才是一张能一眼看完的表（见方案 §5），而不是读一遍代码才知道。
  * ==========================================================================*/
 "use strict";
+const OB = require("./loop_observe.js");   /* 「最近 N 天」的唯一实现（A18：本文件以前又抄了一份） */
 
 const FOCUS = ["data", "picks", "gate", "robust"];
 const LEVEL_RANK = { blocker: 0, warn: 1, info: 2 };
@@ -118,16 +119,19 @@ const RULES = [
     actions: (obs) => obs.products.lagging.map(k => ({ action: "data.chain-step", args: { step: k }, why: "掉队" }))
   },
 
-  /* ---------------- 数据健康（消费 /api/health 的结论，不重算） ---------------- */
+  /* ---------------- 数据健康（消费 /api/health 的结论，不重算） ----------------
+   * ★ A3：这两条规则的判据**只存在于 `/api/health` 的返回值里**，而那一份是轮首取的快照。
+   *   所以它们的动作标 `freshRequired` —— 只有 VERIFY 能重新取到健康面时才允许自动执行，
+   *   否则就会"必然判失败"（更糟的是把同轮已过门的代码改动一起回滚）。 */
   {
-    id: "health.error", focus: "data", level: "blocker",
+    id: "health.error", focus: "data", level: "blocker", freshRequired: true,
     when: (obs) => !!(obs.health && obs.health.level === "error"),
     title: (obs) => "数据健康 = error：" + obs.health.headline,
     evidence: (obs) => (obs.health.items || []).filter(x => x.level !== "ok").map(x => "[" + x.level + "] " + x.text).join("；"),
     actions: (obs) => healthActions(obs)
   },
   {
-    id: "health.warn", focus: "data", level: "warn",
+    id: "health.warn", focus: "data", level: "warn", freshRequired: true,
     when: (obs) => !!(obs.health && obs.health.level === "warn"),
     title: (obs) => "数据健康 = warn：" + obs.health.headline,
     evidence: (obs) => (obs.health.items || []).filter(x => x.level !== "ok").map(x => "[" + x.level + "] " + x.text).join("；"),
@@ -179,10 +183,9 @@ const RULES = [
 ];
 
 /* ---------- 规则用的小工具 ---------- */
-function recently(obs, date) {
-  const t = Date.parse(date.slice(0, 4) + "-" + date.slice(4, 6) + "-" + date.slice(6, 8) + "T00:00:00+08:00");
-  return !isNaN(t) && (obs.now - t) <= obs.recentDays * 86400000;
-}
+/* 「某存档日是否落在最近 N 天内」——**唯一实现在 `loop_observe.withinRecent`**。
+ * A18：这里以前又抄了一份同样的日期解析 —— 正是本仓最忌讳的"同一规则两份实现必然漂移"。 */
+function recently(obs, date) { return OB.withinRecent(date, obs.now, obs.recentDays); }
 function stepOf(obs, key) { return (obs.products.items.filter(x => x.key === key)[0]) || { key: key }; }
 function stepLabel(obs, key) { return stepOf(obs, key).label || key; }
 
@@ -233,7 +236,7 @@ function diagnose(obs, ctx) {
     let actions = [];
     try { actions = r.actions(obs, c) || []; } catch (e) { actions = []; }
     issues.push({
-      id: r.id, focus: r.focus, level: r.level,
+      id: r.id, focus: r.focus, level: r.level, freshRequired: !!r.freshRequired,
       title: safe(r.title, obs, c, r.id), evidence: safe(r.evidence, obs, c, r.id),
       actions: actions
     });
@@ -278,7 +281,7 @@ function repeats(obs, ctx) {
   return out;
 }
 
-/** 去重后的动作计划（保序；同一动作+参数只出一次） */
+/** 去重后的动作计划（保序；同一动作+参数只出一次；chain-step 之间按 STEPS 顺序） */
 function plan(issues, opts) {
   const o = opts || {};
   const focus = o.focus && o.focus.length ? o.focus : FOCUS.slice();
@@ -292,10 +295,37 @@ function plan(issues, opts) {
       const k = a.action + ":" + JSON.stringify(a.args || {});
       if (seen[k]) return;
       seen[k] = 1;
-      out.push({ action: a.action, args: a.args || {}, why: a.why || "", from: i.id, focus: i.focus, level: i.level });
+      out.push({
+        action: a.action, args: a.args || {}, why: a.why || "",
+        from: i.id, focus: i.focus, level: i.level,
+        freshRequired: !!i.freshRequired      /* A3：判据只在健康面里的动作，必须能重新取到健康面 */
+      });
     });
   });
-  return out;
+  return orderChainSteps(out, o.steps);
+}
+
+/**
+ * ★ A8：多个 close_chain 步骤**必须按 `STEPS` 表的下标顺序执行**。
+ *   旧实现只按"问题等级 + id"排序 ⇒ `index`（blocker）会排在 `bars`（warn）前面，
+ *   于是拿昨日大盘比今日个股 —— 正是 `close_chain.js` 文件头警告的
+ *   "顺序错了不会报错，只会**静默产出错数据**"。
+ *   这里保持每条动作在列表里的**槽位**不变，只把 chain-step 之间按 STEPS 下标重排
+ *   （槽位不变是因为调用方还要用 `level` 决定"先修哪个"，不该被这次重排打乱）。
+ */
+function orderChainSteps(list, steps) {
+  if (!steps || !steps.length) return list;
+  const idxOf = (item) => {
+    const step = item.args && item.args.step;
+    for (let i = 0; i < steps.length; i++) if (steps[i].key === step) return i;
+    return steps.length;                       /* 未知步骤排最后 */
+  };
+  const slots = [];
+  list.forEach((x, i) => { if (x.action === "data.chain-step") slots.push(i); });
+  if (slots.length < 2) return list;
+  const items = slots.map(i => list[i]).sort((a, b) => idxOf(a) - idxOf(b));
+  slots.forEach((pos, k) => { list[pos] = items[k]; });
+  return list;
 }
 
 /** 证据包（Markdown）：给外部 agent 或人看的**完整上下文**，不含任何判定权 */
@@ -328,7 +358,12 @@ function dossier(obs, diag, meta) {
     if (i.actions.length) L.push("- 候选动作：" + i.actions.map(a => "`" + a.action + "`（" + a.why + "）").join("、"));
     L.push("");
   });
-  L.push("## 三、红线（改之前先读）");
+  L.push("## 三、待人工的命令（环路默认不执行的那些）");
+  L.push("");
+  if (m.manual && m.manual.length) m.manual.forEach(x => L.push("- `" + x.cmd + "`  —— " + x.why));
+  else L.push("（无）");
+  L.push("");
+  L.push("## 四、红线（改之前先读）");
   L.push("");
   L.push("1. 只改**代码**；数据由确定性动作修（`data.*`），别手改 `data/` 下的生成物。");
   L.push("2. 不许改门禁基线来变绿（`constraints --update` / `lint --baseline` / `assert-counts --update` 都由 `--allow-baseline-update` 把关）。");
@@ -339,4 +374,4 @@ function dossier(obs, diag, meta) {
   return L.join("\n");
 }
 
-module.exports = { RULES, FOCUS, LEVEL_RANK, diagnose, plan, dossier, repeats, recently, healthActions, gateActions };
+module.exports = { RULES, FOCUS, LEVEL_RANK, diagnose, plan, orderChainSteps, dossier, repeats, recently, healthActions, gateActions };

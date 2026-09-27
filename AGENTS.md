@@ -294,25 +294,37 @@
 
 `node scripts/loop.js` 是**唯一的自主入口**，一轮 = 观测 → 诊断 → 行动 → 验证 → 记账。
 方案与"不建议做"清单在 `docs/LoopEngineering方案.md`；守卫在 `test/test_loop.js`
-（**已在 `npm run check` 与 `deploy/ci.sh` 里**）。核心纪律四条：
+（**103 项，已在 `npm run check` 与 `deploy/ci.sh` 里**）。核心纪律五条：
 
 - **观测面不重复实现任何已有判定**：数据健康走 `GET /api/health`（唯一实现仍是 `snapshot_health.js`），
   链产物清单走 `close_chain.js` 的 `STEPS` 表。只有「历史存档 `mainFlow` 为空 / 搬移口径」是循环自己算的
   —— `/api/health` 在这一层只看得到"存档行数"，看不到这两件事（实测 0923 空 917/917、0925–0927 几乎全是 carried）。
-- **动作是白名单**（`loop_act.js`）：白名单外的动作 id **拒执行**；`risk:"baseline"` 的动作
-  （`constraints --update` / `lint:baseline` / `assert-counts --update`）默认只出人工命令，
-  要显式 `--allow-baseline-update` —— **不许循环把门禁改松来变绿**。
+- **动作是白名单**（`loop_act.js`）：白名单外的动作 id **拒执行**；会**写门禁基线**的动作
+  （`constraints --update` / `lint --update-baseline` / `assert-counts --update`）默认只出人工命令，
+  要显式 `--allow-baseline-update`；有**外部副作用**的动作（收盘链 `alerts` 会真推送告警）要 `--allow-push`。
+  拦截点在 `executeOne` **调用 run 之前**，不靠动作自己的首行自觉；派生子进程前还会**删掉三个
+  `*_ALLOW_*` 环境变量**（否则启动环境里残留一个就成了"把门禁改松"的洗白通道）。
 - **验证判据是"问题消失"，不是"命令退出码 0"**：`history_backfill --flow-gap` 在无缺口时同样退出 0，
   拿退出码当判据会让循环每轮都"成功"却什么都没修。代码动作一律过 `npm run check`，红了按 R3 自动回滚。
-- **红线**（`test/test_loop.js` 逐条断言）：绝不 `push`/`--force`；起点工作区不干净就禁用代码动作；
-  清理未跟踪文件**绝不用 `-x`**（`data/`、`dist/`、`backups/` 一个字节都不碰）；每轮一个提交、可逐个 `git revert`。
+  L1 另有三条硬判据：缺口行数必须下降、**存档可读天数不得减少**、**after 不得出现新的 blocker**。
+- **红线**（`test/test_loop.js` 逐条断言）：绝不 `push`/`--force`/`reset --hard`；起点不干净**或
+  `git status` 读不到**都禁用代码动作；`git status --porcelain` 的**八进制转义必须还原**（本仓文档全是中文路径，
+  不还原则提交必然 `fatal: Invalid path`）；清理未跟踪文件**绝不用 `-x`**；每轮一个提交、可逐个 `git revert`。
+- **失败必须是失败**：`phase` 一律从 `executed` 派生（`failed`/`blocked`/`deferred`/`nochange`/`noop`），
+  **退出码 4 = `blocked`**（有 blocker 但没有可用动作 —— 那是"我修不了"，**不是收敛**）。
+  `converged = 计划为空 && 无 blocker`；`stop` 是独立判据（否则 `--rounds=5` 会把上游很重的动作重打 5 遍）。
 
 台账 `data/loop_log.json` + 证据包 `data/loop_briefs/round-N.md`（都在数据根、不入版本，与 `picks_log.json` 同一处置）。
+台账在**提交之后**写（记账不该被提交失败连累），所以别把它挪到提交之前去追"提交后工作区全干净"。
 常用：`npm run loop:dry`（只看诊断与计划，不写任何文件）· `npm run loop:status`（看台账）·
 `npm run loop -- --once --auto-commit --health-url=http://127.0.0.1:8008/api/health`（全自主一轮）。
 
 ⚠ **确定性修复器库之外的改进靠 `--agent-cmd`**：循环提供的是可信执行外壳（干净起点 → 证据包 → 门外验证 →
 绿了提交 / 红了回滚），它**不自称能发明因子**（那属方法论证伪）。
+
+⚠ **来历**：这套东西上线当天就被一次对抗性审计打出 **18 条确证缺陷（4 条高危）**，R2/R3/R4/R6/R7 全部有漏洞；
+18 条现已全修并各带负向用例。**改 `loop_*.js` 之前先把 `docs/LoopEngineering方案.md` §2 的红线表读一遍**——
+那张表逐条点名守着它的断言，别再让"文档说成立、代码不成立"重演。
 
 ## 1. 别读、别手改的文件（生成物）
 

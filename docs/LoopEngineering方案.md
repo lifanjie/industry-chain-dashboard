@@ -36,18 +36,31 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 ## 二、自主权边界（用户 2026-09-27 拍板：**全自主 + 自动提交**）
 
 选的是最强档：循环可以自己改代码、自己跑门、绿了自己 `git commit`。
-因此下面的红线是**这套设计成立的前提**，不是建议：
+因此下面的红线是**这套设计成立的前提**，不是建议。
 
-| # | 红线 | 实现处 | 判据 |
+> ⚠ **这张表被一次对抗性审计逐条打过（2026-09-27）**：当时确证 18 条缺陷，R2/R3/R4/R6/R7 **全部有漏洞**。
+> 最狠的一条：`git status` 读不到时，旧实现把**「读不到」当成了「干净」** —— 代码动作照跑、
+> 走 `git add -A` 可能把你的未提交工作一起提交，验证不过时 `git checkout -- .` 再**不可恢复地删掉它**。
+> 另一条同级的：`git status --porcelain` 的八进制转义没还原 ⇒ 含**中文路径**的提交必然
+> `fatal: Invalid path` 且不回滚（本仓文档几乎全是中文路径）。
+> **上一版这张表有三个不存在的标识符**（`gitDirty` / `loop_core.revertRound` / `loop_core.commitRound`）——
+> 一张用来追责的红线表却指不到代码。现在表里的符号都是真的，且每条都点名守它的那条断言。
+
+| # | 红线 | 实现处（真符号） | 判据（哪条断言守着它） |
 |---|---|---|---|
-| R1 | **绝不 `git push`**、绝不改远端、绝不 force | `loop_git.js` 只暴露 `status/commit/revert` | 全模块不含 `push`/`remote`/`--force` |
-| R2 | **起点必须干净**：工作区有未提交改动 ⇒ 禁用代码动作（数据动作仍可做） | `loop_observe`/`loop_core` 的 `gitDirty` 判定 | `git status --porcelain` 非空即 `codeActionsDisabled` |
-| R3 | **红了必回滚**：代码动作后 `verify` 未过 ⇒ `git checkout -- .` + 可选清理**本轮新增**的未跟踪文件 | `loop_core.revertRound` | 回滚后 `git status` 回到本轮起点 |
-| R4 | **绝不自动改门禁基线**（`constraints --update` / `lint:baseline` / `assert-counts --update`）——除非显式 `--allow-baseline-update` | `loop_act.js` 的 `risk:"baseline"` 动作 | 默认计划里这些动作只出"人工命令"，不执行 |
-| R5 | **绝不动 `data/` 之外的数据、绝不动 `backups/`**：清理未跟踪文件时 `-e data -e dist -e backups -e archive` | `loop_git.revert` | `git clean` 参数逐条断言在 `test_loop.js` 里 |
-| R6 | **上游不许被打**：数据动作只对**最近 `--recent-days`（默认 7）天**的缺口出手 | `loop_diag` 的 `flow.missing-recent` 规则 | 更老的缺口只出"人工命令"，不自动抓 |
-| R7 | **每轮一个提交、可逐个 `revert`**：提交信息带轮次与证据，并在 stdout 打印回滚命令 | `loop_core.commitRound` | 提交信息前缀 `loop(round-N):` |
-| R8 | **不确定的事不自动做**：需要"发明代码"的改进（选股质量迭代）走 `--agent-cmd` 钩子，产出**证据包**交给外部 agent，循环只负责把它验回来 | `loop_act` 的 `agent.dossier` | 未配置 agent 时该动作记 `pending`，不改任何文件 |
+| R1 | **绝不 `git push`**、绝不改远端、绝不 force / `reset --hard` | `loop_git.js` 只导出 `status/changedSince/commit/revert` | 「git 的每一次调用都不含 push/remote/--force/reset --hard」——**行为断言**，逐条扫 argv |
+| R2 | **起点必须干净**：有未提交改动 ⇒ 禁用代码动作（数据动作仍可做） | `loop_core.runRound` 的 `if (!gitUsable \|\| git.dirty)` 过滤 `kind∈{code,agent}` | 「丢弃全部 code/agent 动作、不提交」 |
+| R2b | **「读不到」不等于「干净」**：`git status` 失败 ⇒ 同样禁用代码动作**并禁止提交** | `loop_core` 的 `gitUsable = git.ok === true` | 「git 读不到时**一次 `git add` 都没发生**」 |
+| R3 | **红了必回滚，且回滚后复验回到起点** | `loop_git.revert()`：`reset` → `checkout -- .` → **再读一次 `status()`** 判 `restored` | 「回滚后复验工作区已回到起点」+ 负向「checkout 没真还原时 `restored:false`」 |
+| R4 | **绝不自动写门禁基线**（`constraints --update` / `lint --update-baseline` / `assert-counts --update`）——除非显式 `--allow-baseline-update` | `loop_act.writesBaseline()`；拦截在 `executeOne` **调用 `run` 之前** | 「写基线的动作在调用 run 之前就被拦下」（不依赖动作首行自觉）+「`fixer.shell-cache-bump` 不写基线」 |
+| R4b | **不继承会放宽门禁的环境变量**：三个 `*_ALLOW_*` 在派生子进程前删掉 | `loop_act.childEnv()` / `GATE_LOOSENING_ENV` | 「`defaultRunner` 会剔掉三个会把门禁改松的环境变量」 |
+| R5 | **绝不动 `data/`、`dist/`、`backups/`**：清理未跟踪文件默认关闭；开了也必须带 `-e` 且**绝不用 `-x`** | `loop_git.CLEAN_EXCLUDES` + `revert({untracked})` | 「必须带 -e data/dist/backups 且绝不用 -x」 |
+| R6 | **上游不许被打**：只对**最近 `--recent-days`（默认 7）个存档日**内的缺口出手 | `loop_diag` 的 `flow.missing-recent`（`args.days = recentDays`）；`flow.missing-old` **没有自动动作** | 「老缺口只有证据、没有自动动作」 |
+| R7 | **每轮一个提交、可逐个 `revert`**：提交信息带轮次前缀，stdout 打印回滚命令 | `loop_git.commit()` + `loop_core` 的 `revertHint` | 「提交信息带轮次前缀与回滚命令；只 add 明确给出的路径」+「提交清单在门禁跑完之后重取」 |
+| R8 | **不确定的事不自动做**：需要"发明代码"的改进走 `--agent-cmd`，产物必过门禁 | `loop_act.ACTIONS["agent.dossier"]` | 「`pending` 是独立状态，**不计入成功**」 |
+| R9 | **有外部副作用的动作默认不执行**（`alerts` 会经 `alerts_server` 真推送告警） | `loop_act.sideEffectsOf()` + `data.chain-step` 的 `sideEffects`；要 `--allow-push` | 「alerts 默认不执行，要 --allow-push」 |
+| R10 | **失败必须是失败**：`phase` 一律从 `executed` 派生，从不默认成功 | `loop_core` 的 phase 派生（`failed`/`blocked`/`deferred`/`nochange`/`noop`/`verified`/`committed`） | 「全部动作失败 ⇒ phase=failed 且 stop=true」+「phase 的初值不是 `"ok"`」 |
+| R11 | **"我修不了"不许说成"没事可做"** | `converged = plan 为空 && 无 blocker`；有 blocker 记 `blocked`、退出码 **4** | 「有 blocker 但无可用动作 ⇒ blocked、converged=false」「真的没事时才叫 noop/converged」 |
 
 ## 三、观测面（OBSERVE）—— **不重复实现任何已有判定**
 
@@ -58,7 +71,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 |---|---|---|
 | 数据健康等级与逐条结论 | **HTTP `GET /api/health`**（推荐同轮带上 `--health-url`） | 服务在跑时，循环看到的和用户看到的**是同一份结论**；服务没跑时该项记 `未观测`，不猜 |
 | 链产物新鲜度/缺失 | `close_chain.js` 的 **`STEPS` 表**（`products` 字段） | 产物的唯一权威清单就是那张表；另抄一份必然漂移 |
-| 最近一次链结果 | `data/loop_log.json` 上一轮台账（链结果由 `data.chain-step` 动作回填） | 没有中间态：台账就是链结果的落地处 |
+| 上轮/连续命中情况 | `data/loop_log.json`（由 `loop_core` 读出来当 `diagnose` 的 `ctx.ledger`） | **`loop_observe` 不读台账**（审计抓过这条：旧文档写它读，实际全文不出现 `ledger`）；台账只服务自省规则 `loop.repeat` |
 | 历史存档资金流缺口 | `data/history/YYYYMMDD.json` 的 `mainFlow` / `mainFlowCarriedFrom` / `flowSources` | 这是"连续资金流归零"的根因面，`/api/health` **只覆盖到"存档覆盖行数"**层 |
 | 门禁现状 | `node scripts/lint.js --quiet`（快，含结构门/约束门） | 便宜探针；完整 `npm run check` 放在 VERIFY，一轮只跑一次 |
 | 工作区/HEAD | `git status --porcelain` / `rev-parse` | R2 的判据 |
@@ -69,25 +82,36 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 四类 focus 与用户勾选的四项一一对应：`data`（数据新鲜度自愈）、`picks`（选股质量迭代）、
 `gate`（代码与门禁健康）、`robust`（生产链路健壮性）。
 
-| id | focus | level | 触发 | 映射动作 |
-|---|---|---|---|---|
-| `flow.missing-recent` | data | blocker | 最近 `recentDays` 天内有存档日 `mainFlow` 为空 | `data.flow-gap` |
-| `flow.missing-old` | data | warn | 更早的存档日有空缺 | `agent.dossier`（附人工命令） |
-| `flow.carried` | data | warn | 最新存档日 >50% 行是搬移口径（`mainFlowCarriedFrom`） | `agent.dossier` |
-| `flow.coverage` | data | warn | 存档行数 < 历史最大行数 × 0.95 | `data.flow-gap`? 否 —— `agent.dossier` |
-| `chain.product-missing` | data | blocker | `STEPS` 里某步的产物一个都不存在 | `data.chain-step:<key>` |
-| `chain.product-stale` | data | warn/blocker | 产物 mtime ≥ 3 天（warn）/ ≥ 7 天（blocker） | `data.chain-step:<key>` |
-| `chain.step-lag` | robust | warn | 某步产物落后"最新产物" > 1.5 天 ⇒ 链内有步骤掉队 | `data.chain-step:<key>` |
-| `health.error` | data | blocker | `/api/health` 等级 error | 由 health 明细映射（`sectors` 陈旧→`data.chain-step:sectors`），映射不到就 `agent.dossier` |
-| `health.warn` | data | warn | 等级 warn（含 `boardsStale` / 腾讯降级源 / 两融复核不一致） | 同上 |
-| `gate.red` | gate | blocker | `scripts/lint.js` 退出码非 0 | 按违例文本映射 fixer，映射不到就 `agent.dossier` |
-| `gate.shell-cache` | gate | warn | 违例里出现"壳缓存" | `fixer.shell-cache-bump` |
-| `gate.roadmap-bloat` | gate | warn | 违例里出现"roadmap 体量" | `fixer.roadmap-archive` |
-| `gate.baseline-drift` | gate | warn | 违例里出现"未入基线/断言站点/文件长度" | `fixer.baseline-record`（**risk=baseline，默认不自动执行**） |
-| `picks.dossier` | picks | info | 每轮固定产出 | `agent.dossier` |
-| `loop.repeat` | robust | warn | 同一 issue 连续 ≥3 轮未消 ⇒ 自动修复无效，升级 | `agent.dossier` |
+**表里就是这 16 条**（`loop_diag.RULES` 的长度被断言钉住：加规则必须同时加覆盖用例），
+外加一条**运行时合成**的 `loop.repeat`：
+
+| # | id | focus | level | 触发 | 映射动作 |
+|---|---|---|---|---|---|
+| 1 | `flow.missing-recent` | data | blocker | 最近 `recentDays` 个存档日内有 `mainFlow` 为空 | `data.flow-gap` |
+| 2 | `flow.missing-old` | data | warn | 更早的存档日有空缺 | **无**（R6：只出人工命令，不自动抓） |
+| 3 | `flow.carried` | data | warn | 最新存档日 >50% 行是搬移口径（`mainFlowCarriedFrom`） | `agent.dossier` |
+| 4 | `flow.coverage` | data | warn | 最新存档日行数 < 历史最大行数 × 0.95 | `agent.dossier` |
+| 5 | `flow.unreadable` | data | blocker | 有存档日**读不出来**（JSON 解析失败） | `agent.dossier` |
+| 6 | `chain.product-missing` | data | blocker | `STEPS` 里某步的产物一个都不存在 | `data.chain-step:<key>` |
+| 7 | `chain.product-stale` | data | warn | 产物 mtime ≥ 3 天 | `data.chain-step:<key>` |
+| 8 | `chain.product-ancient` | data | blocker | 产物 mtime ≥ 7 天（链实际上没在跑） | `data.chain-step:<key>` |
+| 9 | `chain.step-lag` | robust | warn | 某步产物落后"最新产物" > 1.5 天 ⇒ 链内有步骤掉队 | `data.chain-step:<key>` |
+| 10 | `health.error` | data | blocker | `/api/health` 等级 error（**`freshRequired`**） | 由 health 明细映射（板块陈旧→`data.chain-step:sectors` 等） |
+| 11 | `health.warn` | data | warn | 等级 warn（含 `boardsStale` / 腾讯降级源 / 两融复核不一致）（**`freshRequired`**） | 同上 |
+| 12 | `health.unobserved` | robust | info | 本轮没取到 `/api/health` | 无（**不猜等级**） |
+| 13 | `gate.red` | gate | blocker | `scripts/lint.js` 退出码非 0 | 按违例文本映射：壳缓存→`fixer.shell-cache-bump`、roadmap 体量→`fixer.roadmap-archive`、门禁棘轮→`fixer.baseline-record`，其余 `agent.dossier` |
+| 14 | `git.dirty` | gate | warn | 工作区有改动（或 `git status` 读不到） | 无（并触发 R2/R2b 的过滤） |
+| 15 | `repo.clean` | gate | info | 门禁探针全绿且工作区干净 | 无 |
+| 16 | `picks.dossier` | picks | info | 每轮（`--focus` 含 picks 时）固定产出 | `agent.dossier`（仅当配了 `--agent-cmd`） |
+| 合 | `loop.repeat` | robust | warn | 同一 issue **连续 ≥3 轮**未消 ⇒ 自动修复无效 | `agent.dossier`（仅当配了 `--agent-cmd`） |
 
 **`loop.repeat` 是这套东西的"自省"**：没有它，循环会永远重复同一件无效的事，并且每轮都"成功"。
+**`freshRequired` 是 A3 的修法**：判据只存在于 `/api/health` 返回值里的动作，只有在"动作后能重新取到
+健康面"时才允许执行 —— 否则它必然判失败，还会把同轮已过门的代码改动一起回滚。
+
+**chain-step 的顺序由 `loop_diag.orderChainSteps()` 保证**（A8）：多个收盘链步骤同时要跑时，
+按 `STEPS` 表下标重排，而不是按"问题严重度"排 —— 后者会把 `index`（blocker）排在 `bars`（warn）前面，
+于是拿昨日大盘比今日个股，**不报错、只静默产错数据**。
 
 ## 五、动作白名单（ACT）
 
@@ -98,15 +122,15 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | id | 实际命令 | 为什么安全 |
 |---|---|---|
 | `data.flow-gap` | `node src/server/history_backfill.js --flow-gap --days=<D>` | 只补 `mainFlow/xlFlow/mainPct` 三列、幂等、自带新浪限流退避（`--pace/--conc`）；且 R6 限定只对最近 N 天出手 |
-| `data.chain-step` | `node --expose-gc --max-old-space-size=4096 src/server/close_chain.js --only=<key>` | 复用收盘链的**顺序与守卫**（未到收盘/当天已生成会自动 skipped）；不新增第二条执行路径 |
+| `data.chain-step` | `node --expose-gc --max-old-space-size=4096 src/server/close_chain.js --only=<key>` | 复用收盘链的**顺序与守卫**（未到收盘/当天已生成会自动 skipped）；不新增第二条执行路径。⚠ `step=alerts` 会经 `alerts_server` **真推送告警** ⇒ 它带 `sideEffects:["push"]`，默认不执行（R9，要 `--allow-push`） |
 
 ### 5.2 代码动作（`kind:"code"`，必须过 VERIFY 才提交）
 
 | id | 做什么 | 风险档 |
 |---|---|---|
-| `fixer.shell-cache-bump` | `public/sw.js` 的 `SHELL` 内容变了但 `CACHE` 没升 ⇒ 升一版，再 `constraints --update` | 安全（这正是 `constraints` 要求的动作；`--update` 自己拒绝任何"改松"） |
+| `fixer.shell-cache-bump` | `public/sw.js` 的 `SHELL` 内容变了但 `CACHE` 没升 ⇒ **只升 CACHE 版本**（不碰基线；升完 `constraints` 的违例就消失了，基线里的 digest 由人工 `npm run constraints:update` 记录，本动作把那行命令打印出来） | 安全（A6 修法：旧实现顺手跑了 `constraints --update`，那正是 R4 禁止的基线写入） |
 | `fixer.roadmap-archive` | `node scripts/archive_roadmap.js --keep=15 --apply`（幂等，节内逐字节照搬） | 安全 |
-| `fixer.baseline-record` | `constraints --update` / `lint --update-baseline` / `assert-counts --update` | **risk=baseline ⇒ 默认只出人工命令**（R4） |
+| `fixer.baseline-record` | `constraints --update` / `lint --update-baseline` / `assert-counts --update` | **`writesBaseline:true` ⇒ 默认只出人工命令**（R4），且拦截发生在调用 `run` 之前 |
 
 ### 5.3 证据动作（`kind:"agent"`）
 
@@ -123,22 +147,43 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 
 | 档 | 判据 | 何时 |
 |---|---|---|
-| L1 数据复验 | **重跑观测器**，要求触发该动作的 issue **消失**（不是"命令退出码 0"） | 有数据动作后 |
-| L2 语法 | `node --check <每个改动文件>` | 有代码动作后 |
-| L3 门禁全体 | **`npm run check`**（15 道门）全绿 | 有代码动作后（这是唯一被认可的"代码级通过"） |
+| L1 数据复验 | **重跑观测器 + 重跑诊断**，要求触发该动作的 issue **消失**或等级下降 | 有数据动作后 |
+| L2 语法 | `node --check <每个改动文件>`（文件不存在时报"路径问题"而不是"语法错"） | 有代码动作后 |
+| L3 门禁全体 | **`npm run check`**（**17 条命令**）全绿 | 有代码动作后（这是唯一被认可的"代码级通过"） |
 | L4 深验 | `node test/test_picks.js --fast` | 只有改动落在 `src/core/picks_*` 时（`--deep` 开） |
+
+**L1 有三条"不只是看 issue 消失"的硬判据**（都是审计逼出来的）：
+① 资金流缺口的**空行总数必须下降**；② 存档**可读天数不得减少**（否则"把存档写坏"会让缺口数字变好看）；
+③ **after 不得出现 before 没有的 blocker**（旧实现只查 `from` 那几条，新冒出来的问题从不参与判定）。
 
 **为什么不认"命令退出码 0"当数据验证**：`history_backfill --flow-gap` 在没有缺口时也会退出 0。
 判据必须是**问题消失**，否则循环会"每轮都成功、什么都没修"。
+**为什么不认动作自报的 `skipped` 当通过**：跳过说明产物根本没动，而复验要回答的正是"产物更新了吗"。
 
 ## 七、台账与收敛（RECORD）
 
 - 台账：`data/loop_log.json`（**在数据根、被 `.gitignore` 覆盖**，属运行期状态，不入版本，
   与 `picks_log.json` / `walkforward.json` 同一处置）。保留最近 200 轮。
-- 每轮记录：`{n, at, phase, focus, issues:[id], acts:[{id, kind, ok, ms}], verify:{...}, git:{head, committed, sha, reverted}, ms}`。
-- 证据包：`data/loop_briefs/round-<N>.md`（同样在数据根）。
-- **收敛判据**（停止 `--rounds=N` 循环）：本轮**没有任何动作被执行**且**没有新 issue** ⇒ `converged:true`。
-  即"无事可做"才是收敛，而不是"跑满 N 轮"。
+- 每轮记录：`{n, at, phase, issues:[id], counts, plan, risk, executed:[{action, status, detail, touched}], verify, git:{head, committed, sha, reverted}, ledger:{ok,error}, stop, converged, ms}`。
+- 证据包：`data/loop_briefs/round-<N>.md`（同样在数据根，含**待人工命令**一节）。
+- **`phase` 的取值与含义**（R10：一律从 `executed` 派生，从不默认成功）：
+
+  | phase | 含义 | `stop` |
+  |---|---|---|
+  | `dry` | 只诊断与出计划，未执行 | 是 |
+  | `noop` | 计划为空**且无 blocker** ⇒ 真收敛 | 是 |
+  | `blocked` | 计划为空**但有 blocker** ⇒ "我修不了"，**不是收敛**（退出码 4） | 是 |
+  | `deferred` | 有动作，但全部被闸门挡下（写基线未授权 / 有副作用未开闸 / agent 未配） | 是 |
+  | `nochange` | 动作成功但**没有任何文件改动**、也无数据变动需复验 | 是 |
+  | `verified` | 数据动作复验通过，或代码验证通过但未开 `--auto-commit` | 否 |
+  | `committed` | 代码验证通过且已提交 | 否 |
+  | `failed` | 验证未过（代码轮已回滚）／全部动作失败／提交失败 | 是 |
+
+- **收敛判据**（R11）：`converged = 计划为空 && 无 blocker`。相比之下**停止判据**是独立的 `stop`
+  （`noop`/`blocked`/`deferred`/`nochange`/`failed` 都停）—— 这两件事必须分开：
+  旧实现把"我修不了"当成"没事可做"，于是 `--rounds=5` 会把同一批上游很重的数据动作重打 5 遍
+  （正撞仓里记录的"越重试越封"）。
+- **退出码**：`0` 正常 / `1` 有轮次 `failed` 或台账没写成 / `2` 参数错 / `3` 内部错 / `4` `blocked`。
 
 ## 八、怎么跑
 
@@ -158,20 +203,34 @@ node scripts/loop.js --rounds=5 --every=30 --auto-commit --budget=40
 # ⑤ 接上外部 agent 做"发明性"改进（选股迭代那一类）
 node scripts/loop.js --once --auto-commit --agent-cmd="dsh exec -p {brief}"
 
-# ⑥ 看台账 / 看动作清单
+# ⑥ 看台账 / 看动作清单（清单里会标出"写基线 / 有副作用"两道闸门）
 node scripts/loop.js --status
 node scripts/loop.js --list-actions
 ```
 
 **每轮结束后 stdout 会打印这轮回滚命令**（`git revert <sha>` 或 `git checkout -- .`），照抄即可。
+**退出码**：`0` 正常 / `1` 有轮次 `failed` 或台账没写成 / `2` 参数错 / `3` 内部错 /
+**`4` `blocked`**（有 blocker 但没有可用动作 —— 无人值守的 cron 应当把 4 当成"要人来看"，
+而不是当成"一切正常"）。
+
+两个"开闸"开关的语义（都在方案 §2 的红线里）：
+`--allow-baseline-update` 允许**写门禁基线**；`--allow-push` 允许**有外部副作用的动作**
+（目前只有收盘链的 `alerts`，它会真推送告警）。默认都不开。
 
 ## 九、测试与门禁（本方案自己不例外）
 
-- `test/test_loop.js`：诊断规则**逐条**用**真夹具**验（含负向：喂坏 JSON 必须报错而不是静默 0 缺口）、
-  动作白名单的红线（不含 `push`、`risk:baseline` 默认不执行）、
-  git 事务的 `git clean` 参数逐条断言、收敛判据、台账保留上限。
+- `test/test_loop.js`（**103 项**，离线注入、不跑真 git / 真 npm / 真网络、< 1s）：
+  · 16 条诊断规则**逐条**用夹具触发（审计 A17.4 抓过这条：旧文档写"逐条验"，实测只覆盖 5/16）；
+  · 观测的负向用例（坏 JSON 必须报错而不是静默 0 缺口 / 读不出来的日期不算缺口）；
+  · 动作白名单的四道闸门（未登记拒执行、写基线默认不动、有副作用默认不动、`pending` 不算成功）；
+  · git 事务（八进制路径还原、回滚面、`-x` 禁用、回滚后复验）；
+  · 验证阶梯的负向用例（判据只在健康面里 / 新冒出的 blocker / skipped 不算通过）；
+  · **整轮编排的安全不变量**（用一个"虚拟仓库"注入：已提交内容与工作区内容分开记，
+    `git status` 按两者之差算出来）——A1 全失败、A2 git 读不到、A3 无健康面、A5 提交面、
+    A7 blocked、A11 stop、A13 台账留证、A14 台账结果；
+  · CLI 的参数**与取值**白名单、退出码语义。
 - 已登记：`npm run check`（含 `test/test_loop.js`）→ `deploy/ci.sh` → `constraints` 基线。
-- 本文件里的"实测数字"（9 天缺口分布等）来自 `data/history/` 实测，可随时用
+- 本文件里的"实测数字"（缺口分布等）来自 `data/history/` 实测，可随时用
   `node scripts/loop.js --once --dry --json` 复核。
 
 ## 十、不做什么（明确的"不建议做"清单）
@@ -182,3 +241,7 @@ node scripts/loop.js --list-actions
 4. **不把循环挂在 `server.js` 里**：循环会改代码并提交，它必须是**开发机/检出目录**里的工具，
    而不是生产进程的一部分（生产进程 OOM 会连带把提交中的循环杀掉）。
 5. **不自动改 `package.json` 的 `check` 命令集合**：那是 R4 的一部分。
+6. **不做"提交后工作区必须全干净"这类表面判据**：台账是在提交**之后**写的（记账不该被提交失败连累），
+   而它在真实仓库里被 `.gitignore` 覆盖。判据要盯"门禁写的文件进没进提交"（A5），不是"目录里有没有刚写的东西"。
+7. **不手写 `data/loop_log.json` / `data/loop_briefs/`**：它们是循环的运行期产物；
+   要改行为就改 `src/core/loop_*.js`。

@@ -320,7 +320,14 @@ function writeCoverage(fp, snap, pool, opts) {
     snap.partial = snap.count < pool.length * 0.95;
     if (snap.partial) snap.partialReason = "覆盖不足股票池 95%，不适合参与排行对比";
   }
-  fs.writeFileSync(fp, JSON.stringify(snap), "utf8");
+  /* ★ 原子落盘（2026-09-27 审计 A9）：这里写的是**逐日存档的正本**，而 `--flow-gap` 一步
+   *   可能被环路以 20 分钟超时杀掉。非原子写 + 中途被杀 = 半截 JSON ⇒ 该日解析失败
+   *   ⇒ 该日从"资金流缺口"里消失（看起来像修好了）而存档其实是坏的。
+   *   先写同目录 `.tmp` 再 rename：同目录 rename 是原子的，读方永远看不到半截文件；
+   *   残留的 `.tmp` 不会被 `listDates()` 的 `^\d{8}\.json$` 当成存档日。 */
+  const tmp = fp + ".tmp";
+  fs.writeFileSync(tmp, JSON.stringify(snap), "utf8");
+  fs.renameSync(tmp, fp);
 }
 
 function listDates() {

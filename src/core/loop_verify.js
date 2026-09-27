@@ -6,28 +6,47 @@
  *   同样退出 0、同样打印"补齐 0 处"。若循环拿退出码当判据，它会**每轮都成功、什么都没修**，
  *   而且台账上一片绿 —— 这种"假绿循环"比不修更糟，因为它把"没人管"伪装成"已自动化"。
  *
- * 所以四级阶梯，判据逐级变强：
+ * 四级阶梯，判据逐级变强：
  *   L1 数据复验：**重跑观测器 + 重跑诊断**，要求触发该动作的 issue **消失**（或等级下降）
  *   L2 语法：`node --check` 每个被改动的 .js
- *   L3 门禁全体：`npm run check`（15 道门）—— 代码级通过的**唯一**判据
+ *   L3 门禁全体：`npm run check`（17 条命令）—— 代码级通过的**唯一**判据
  *   L4 深验（可选）：改动落在 `src/core/picks_*` 时加跑 `node test/test_picks.js --fast`
  *
- * ⚠ L1 的实现刻意"昂贵"（多跑一次观测与诊断）：便宜的替代是让动作自己报成功，
- *   而那正是上面那个反例。宁可慢 0.3 秒，也不要一个自我认证的循环。
+ * ⚠ 2026-09-27 对抗审计修掉的三条：
+ *   **A3** `/api/health` 派生的动作，判据**只存在于健康面里**。健康面每轮只取一次的话，
+ *        复验必然"issue 仍在" ⇒ 必然判失败 ⇒ 还会把同轮已过门的代码改动一起回滚。
+ *        现在这类动作标 `freshRequired`：拿不到**重新取过**的健康面就记"无法复验"，
+ *        明确地**不算通过**，也不去回滚别的东西。
+ *   **A9** 旧实现只查 `executed[].from` 那几条 issue 是否消失，**完全不看新冒出来的问题**。
+ *        于是"存档被写坏 ⇒ 该日从 gaps 消失 ⇒ 复验报 issue 已消失 ⇒ 记 verified"
+ *        同时新出现的 `flow.unreadable`(blocker) 无人过问。现在多一条硬判据：
+ *        **after 不得出现 before 没有的 blocker**；存档读不出数的天数也不得增加。
+ *   **A15** 旧实现把动作自报的 `skipped` 当通过（`/skipped/.test(detail)`）⇒
+ *        close_chain 因守卫记 skipped、产物根本没更新时，复验照样通过。现在 skipped **不算通过**。
  * ==========================================================================*/
 "use strict";
 const NODE = process.execPath;
 
 const check = (name, ok, detail) => ({ name: name, ok: !!ok, detail: String(detail == null ? "" : detail).slice(0, 400) });
+const idsOf = (diag) => ((diag && diag.issues) || []).map(i => i.id);
+const blockersOf = (diag) => ((diag && diag.issues) || []).filter(i => i.level === "blocker");
 
 /* =============================================================================
  * L1 数据复验：问题消失，而不是命令成功
- * @param ctx { diagBefore, diagAfter, executed:[{action, args, from, status}], obsBefore, obsAfter }
+ * @param ctx { diagBefore, diagAfter, obsBefore, obsAfter, executed, healthRefreshed }
  * ==========================================================================*/
 function verifyData(ctx) {
   const checks = [];
   const done = (ctx.executed || []).filter(x => x.status === "ok" && /^data\./.test(x.action));
   if (!done.length) return { ok: true, checks: [check("L1 数据复验", true, "本轮无成功的 data 动作 ⇒ 无需复验")], applicable: false };
+
+  /* ★ A3：判据只在健康面里的动作，必须先能重新取到健康面 */
+  const fresh = !!ctx.healthRefreshed;
+  const blocked = done.filter(x => x.freshRequired && !fresh);
+  blocked.forEach(x => checks.push(check("无法复验：" + x.from, false,
+    "该 issue 的判据只在 `/api/health` 的返回值里，而本轮**没有重新取**健康面 ⇒ 记「无法复验」，不算通过" +
+    "（旧实现会因此必然判失败，并回滚同轮已过门的代码改动）")));
+  const verifiable = done.filter(x => !(x.freshRequired && !fresh));
 
   const afterById = {};
   ((ctx.diagAfter && ctx.diagAfter.issues) || []).forEach(i => { afterById[i.id] = i; });
@@ -38,7 +57,7 @@ function verifyData(ctx) {
   /* ⚠ 不许写 `RANK[x] || 9`：blocker 的**值就是 0**（falsy），会被兜底成 9 ⇒
    *   "blocker → warn 的改善"被判成"没有改善"。这条 bug 是 test_loop 的夹具抓到的。 */
   const rankOf = (lv) => (RANK[lv] == null ? 9 : RANK[lv]);
-  done.forEach(x => {
+  verifiable.forEach(x => {
     const id = x.from;
     const before = beforeById[id], after = afterById[id];
     if (!before) { checks.push(check("issue 消失：" + id, true, "该 issue 触发它的动作已不在本轮诊断里（可能是重复计划）")); return; }
@@ -56,21 +75,41 @@ function verifyData(ctx) {
     checks.push(check("资金流缺口行数下降", after < before, before + " 行 → " + after + " 行（空 mainFlow 的总行数）"));
   }
 
-  /* 链产物：要求该步的产物 mtime **前进**（不是"命令 exit 0"）
+  /* ★ A9：存档**读不出来**的天数不许增加。
+   *   这条与下面的"新 blocker"互补：读不出来的那一天的缺口会从 gaps 里消失，
+   *   于是"issue 已消失"会成立 —— 必须有另一条判据把这件事抓住。 */
+  if (bFlow && aFlow) {
+    checks.push(check("存档可读天数不减少", aFlow.errors.length <= bFlow.errors.length,
+      "不可读 " + bFlow.errors.length + " → " + aFlow.errors.length + " 天" +
+      (aFlow.errors.length > bFlow.errors.length ? "：" + aFlow.errors.map(e => e.date).join("、") : "")));
+  }
+
+  /* ★ A9：**after 不得出现 before 没有的 blocker**（新增的问题从来没参与过判定） */
+  const beforeIds = idsOf(ctx.diagBefore);
+  const newBlockers = blockersOf(ctx.diagAfter).filter(i => beforeIds.indexOf(i.id) < 0);
+  checks.push(check("没有新出现的 blocker", newBlockers.length === 0,
+    newBlockers.length ? "新冒出来：" + newBlockers.map(i => i.id + "（" + i.title + "）").join("；")
+      : "before " + blockersOf(ctx.diagBefore).length + " 条 → after " + blockersOf(ctx.diagAfter).length + " 条，无新增"));
+
+  /* 链产物：要求该步的产物 mtime **前进**
+   * ★ A15：**不接受**该步自报的 `skipped` 当通过 —— 守卫命中说明这一步根本没动产物，
+   *   而复验要回答的是"产物更新了吗"。skipped 会在这里如实记成不通过，并在 detail 里说明原因。
    * ⚠ 这两段判据必须**彼此独立**：早先写成共享一个 `b && a` 前置，于是"没有 flow 观测"
-   *   会把产物复验一起跳过 ⇒ 一个本该红的轮次静默变绿。夹具里正是这么抓到的。 */
+   *   会把产物复验一起跳过 ⇒ 一个本该红的轮次静默变绿。 */
   const bPr = ctx.obsBefore && ctx.obsBefore.products, aPr = ctx.obsAfter && ctx.obsAfter.products;
   if (bPr && aPr) {
     const beforeMt = {};
     bPr.items.forEach(i => { beforeMt[i.key] = i.newest; });
-    done.filter(x => x.action === "data.chain-step").forEach(x => {
+    verifiable.filter(x => x.action === "data.chain-step").forEach(x => {
       const step = (x.args && x.args.step) || "";
       const now = (aPr.items.filter(i => i.key === step)[0] || {});
       if (!step) { checks.push(check("产物前进：" + x.action, false, "计划里没有 step 参数")); return; }
-      const advanced = now.newest && (!beforeMt[step] || now.newest > beforeMt[step]);
-      const skipped = /skipped/.test(String(x.detail || ""));
-      checks.push(check("产物前进：" + step, advanced || skipped,
-        advanced ? "mtime 前进到 " + new Date(now.newest).toISOString() : (skipped ? "该步如实记为 skipped（守卫命中的幂等行为，不算失败）" : "⚠ 产物 mtime 未前进，也没报 skipped")));
+      const advanced = !!(now.newest && (!beforeMt[step] || now.newest > beforeMt[step]));
+      const said = /skipped/.test(String(x.detail || ""));
+      checks.push(check("产物前进：" + step, advanced,
+        advanced ? "mtime 前进到 " + new Date(now.newest).toISOString()
+          : (said ? "⚠ 该步自报 skipped（守卫命中）⇒ 产物没动，不算通过：连续重跑同一个被守卫挡住的动作是无效循环"
+            : "⚠ 产物 mtime 未前进")));
     });
   }
 
@@ -79,13 +118,18 @@ function verifyData(ctx) {
 
 /* =============================================================================
  * L2 语法：只对**被改动的**文件跑（改动面来自 git status，不是猜）
- * ==========================================================================*/
+ * =============================================================================*/
 function verifySyntax(ctx) {
   const files = (ctx.touched || []).filter(f => /\.js$/.test(f));
   if (!files.length) return { ok: true, checks: [check("L2 语法", true, "本轮无 .js 改动")], applicable: false };
   const checks = files.map(f => {
     const r = ctx.run(NODE, ["--check", f], { cwd: ctx.root, timeoutMs: 60000 });
-    return check("node --check " + f, r.code === 0, r.code === 0 ? "通过" : String(r.out || r.error || "").split("\n").slice(0, 3).join(" ｜ "));
+    const out = String(r.out || r.error || "");
+    /* 路径本身不存在时 node --check 也非 0 —— 那是**路径错了**，不是语法错。
+     * 分开报，免得把"路径没还原对"误诊成"代码有语法错"（审计 A4 的连带影响）。 */
+    const missing = /Cannot find module|ENOENT|no such file/i.test(out);
+    return check("node --check " + f, r.code === 0,
+      r.code === 0 ? "通过" : (missing ? "⚠ 文件不存在（路径问题，不是语法问题）：" + f : out.split("\n").slice(0, 3).join(" ｜ ")));
   });
   return { ok: checks.every(c => c.ok), checks: checks, applicable: true };
 }
@@ -111,7 +155,7 @@ function verifyGate(ctx) {
 
 /* =============================================================================
  * L4 深验：改动落在选股链时加跑（`--deep` 才开；`--fast` 约 20s）
- * ==========================================================================*/
+ * =============================================================================*/
 function verifyDeep(ctx) {
   const hit = (ctx.touched || []).filter(f => /src\/core\/picks_/.test(f) || /src\/fetch\/.*fetch/.test(f));
   if (!ctx.deep) return { ok: true, checks: [check("L4 深验", true, "--deep 未开 ⇒ 跳过")], applicable: false };
@@ -122,7 +166,7 @@ function verifyDeep(ctx) {
 
 /**
  * 完整阶梯。
- * @param ctx { kind:"none"|"data"|"code"|"agent", touched, ... } —— 由 loop_core 判定该跑到哪一级
+ * @param ctx { need:"none"|"data"|"code"|"agent", touched, ... }
  */
 function ladder(ctx) {
   const c = ctx || {};

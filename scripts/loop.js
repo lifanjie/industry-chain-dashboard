@@ -3,12 +3,14 @@
  * scripts/loop.js — Loop Engineering 的命令行入口（自主更新与完善看板的那台发动机）
  *
  * 它做的一件事：**把"看板现在哪里不对"变成"改了什么、验过没有、记账在哪"**。
- * 设计契约见 `docs/LoopEngineering方案.md`（观测面 / 诊断规则 / 动作白名单 /
- * 验证阶梯 / 自主权红线 / 收敛判据）。这个文件只负责三件事：
+ * 设计契约见 `docs/LoopEngineering方案.md`。这个文件只负责四件事：
  *
- *   ① 解析参数（并**拒绝**不认识的参数 —— 静默忽略拼错的参数是自动化最阴的坑）；
- *   ② 取一次 `/api/health`（可选）与 `close_chain` 的 STEPS 表当观测输入；
- *   ③ 调 `src/core/loop_core.js` 跑轮，打印人看的摘要或 `--json` 给机器。
+ *   ① 解析参数（并**拒绝**不认识的**值** —— 静默忽略拼错的参数是自动化最阴的坑）；
+ *   ② 取 `/api/health`（可选）与 `close_chain` 的 STEPS 表当观测输入；给了 URL 就交一个
+ *      **可重取**的回调给 core（审计 A3：健康驱动的动作必须能用"重取的健康面"复验）；
+ *   ③ 调 `src/core/loop_core.js` 跑轮（async），打印人看的摘要或 `--json` 给机器；
+ *   ④ 退出码说实话：0 正常 / 1 失败或台账没写成 / 2 参数错 / 3 内部错 /
+ *      **4 `blocked`**（有 blocker 但没有可用动作 —— 旧实现把它混进了"收敛、退出 0"）。
  *
  * 常用：
  *   node scripts/loop.js --once --dry                       # 只看诊断与计划（不写任何文件）
@@ -35,9 +37,11 @@ const NUM = (n, d) => { const v = VAL(n, null); if (v == null) return d; const x
 
 /* ---------- 认识的参数（其余一律拒绝） ---------- */
 const KNOWN = ["--once", "--rounds", "--every", "--budget", "--dry", "--auto-commit",
-  "--focus", "--skip", "--agent-cmd", "--allow-baseline-update", "--revert-untracked",
+  "--focus", "--skip", "--agent-cmd", "--allow-baseline-update", "--allow-push", "--revert-untracked",
   "--health-url", "--deep", "--json", "--status", "--list-actions", "--dir", "--days",
   "--recent-days", "--quiet", "--help", "-h"];
+
+const EXIT = { OK: 0, FAILED: 1, ARGS: 2, INTERNAL: 3, BLOCKED: 4 };
 
 function parse() {
   const o = {
@@ -46,7 +50,7 @@ function parse() {
     focus: (VAL("--focus", "") || "").split(",").map(s => s.trim()).filter(Boolean),
     skip: (VAL("--skip", "") || "").split(",").map(s => s.trim()).filter(Boolean),
     agentCmd: VAL("--agent-cmd", null), allowBaselineUpdate: HAS("--allow-baseline-update"),
-    revertUntracked: HAS("--revert-untracked"),
+    allowPush: HAS("--allow-push"), revertUntracked: HAS("--revert-untracked"),
     healthUrl: VAL("--health-url", null), json: HAS("--json"), quiet: HAS("--quiet"),
     dir: VAL("--dir", DATA), days: NUM("--days", null), recentDays: NUM("--recent-days", null)
   };
@@ -65,83 +69,127 @@ function rejectUnknown() {
   return false;
 }
 
+/**
+ * ★ A12：校验 `--focus` / `--skip` 的**取值**。
+ *   旧实现只把 `--focus` 按逗号切开就直接用来过滤 ⇒ `--focus=dat`（拼错）会让每一条 issue
+ *   都被丢掉 ⇒ 计划为空 ⇒ 打印"无事可做 ⇒ 本轮收敛"、**退出码 0**。
+ *   这跟本文件开头那句"拼错的参数不会被静默忽略"是正面冲突的，所以取值也进白名单。
+ */
+function validateValues(o, diagMod, actMod) {
+  const badFocus = o.focus.filter(f => diagMod.FOCUS.indexOf(f) < 0);
+  if (badFocus.length) {
+    console.log("✗ --focus 取值不认识：" + badFocus.join("、") + "（可用：" + diagMod.FOCUS.join(",") + "）");
+    return false;
+  }
+  const badSkip = o.skip.filter(s => !actMod.isRegistered(s));
+  if (badSkip.length) {
+    console.log("✗ --skip 取值不是已登记的动作 id：" + badSkip.join("、") +
+      "（可用：node scripts/loop.js --list-actions）");
+    return false;
+  }
+  return true;
+}
+
 function help() {
   console.log([
     "node scripts/loop.js [选项]",
     "",
     "  --once                  跑一轮（默认就是一轮）",
-    "  --rounds=N              最多跑 N 轮（收敛即提前结束）",
+    "  --rounds=N              最多跑 N 轮（无事可做 / 状态没变即提前结束）",
     "  --every=MIN             多轮之间等待的分钟数",
     "  --budget=MIN            总预算（分钟）；不足即停",
     "  --dry                   只诊断与出计划，**不写任何文件、不执行**",
-    "  --focus=data,picks,gate,robust   只处理这几类（默认全部）",
-    "  --skip=动作id[,…]       计划里跳过这些动作",
+    "  --focus=data,picks,gate,robust   只处理这几类（默认全部；取值进白名单）",
+    "  --skip=动作id[,…]       计划里跳过这些动作（取值必须是已登记的动作 id）",
     "  --auto-commit           验证全绿后自动 git commit（每轮一个提交、可逐个 revert）",
-    "  --allow-baseline-update 允许执行 risk=baseline 的动作（默认只出人工命令，见方案 §2 R4）",
+    "  --allow-baseline-update 允许执行会写门禁基线的动作（默认只出人工命令）",
+    "  --allow-push            允许执行有外部副作用的动作（收盘链的 alerts 会真推送告警）",
     "  --revert-untracked      回滚时连**本轮新增**的未跟踪文件一起清理（绝不用 -x，绝不动 data/dist/backups）",
     "  --agent-cmd=CMD         证据包交给外部 agent；CMD 里可用 {brief} 占位（不给则只产出证据包）",
-    "  --health-url=URL        取 /api/health 当观测输入（强烈建议给；不给则该项记「未观测」）",
+    "  --health-url=URL        取 /api/health 当观测输入；给了它，健康驱动的动作才能在动作后**重取**复验",
     "  --deep                  改动落到选股链时加跑 test_picks --fast",
     "  --json                  机器可读输出",
     "  --status                打印台账摘要后退出",
     "  --list-actions          打印动作白名单与风险档后退出",
-    "  --dir=DIR  --days=N  --recent-days=N   观测参数（默认数据根 / 30 / 7）"
+    "  --dir=DIR  --days=N  --recent-days=N   观测参数（默认数据根 / 30 / 7）",
+    "",
+    "退出码：0 正常 / 1 有轮次 failed 或台账没写成 / 2 参数错 / 3 内部错 /",
+    "        4 blocked（有 blocker 但没有可用动作 —— **不是收敛**）"
   ].join("\n"));
-  return 0;
+  return EXIT.OK;
 }
 
 /* ---------- --list-actions / --status ---------- */
 function listActions() {
   const A = require("../src/core/loop_act.js").ACTIONS;
+  const writesBaseline = require("../src/core/loop_act.js").writesBaseline;
+  const sideEffectsOf = require("../src/core/loop_act.js").sideEffectsOf;
   console.log("动作白名单（未登记的动作一律拒执行）：\n");
   Object.keys(A).forEach(id => {
     const a = A[id];
+    const item = { action: id, args: {} };
+    const flags = [];
+    if (writesBaseline(item)) flags.push("写门禁基线·默认关闭（需 --allow-baseline-update）");
+    /* 用**函数是否存在**判断，而不是某一次具体调用：`data.chain-step` 只在 step=alerts 时
+     * 才有副作用，只看 `args:{}` 会把这道闸门从清单里漏掉。 */
+    if (typeof a.sideEffects === "function") flags.push("可能有外部副作用（需 --allow-push，例如 alerts 会真推送）");
     console.log("  " + id.padEnd(26) + " kind=" + a.kind.padEnd(6) + " risk=" + (a.risk || "normal") +
-      (a.risk === "baseline" ? "  ← 默认不执行（需 --allow-baseline-update）" : ""));
-    console.log("      " + String((typeof a.title === "function" ? a.title({ args: {} }) : a.title) || "").slice(0, 120));
+      (flags.length ? "  ← " + flags.join("；") : ""));
+    console.log("      " + String((typeof a.title === "function" ? a.title(item) : a.title) || "").slice(0, 120));
   });
   console.log("\n观测面 / 诊断规则见 docs/LoopEngineering方案.md");
-  return 0;
+  return EXIT.OK;
 }
 function showStatus(o) {
   const core = require("../src/core/loop_core.js");
   const led = core.loadLedger(o.dir, {});
   console.log("台账：" + core.ledgerPath(o.dir) + "（共 " + led.rounds.length + " 轮）");
-  if (!led.rounds.length) { console.log("  （空：还没跑过任何一轮）"); return 0; }
+  if (led.quarantined) console.log("  ⚠ 上一份台账损坏，已留证改名：" + path.basename(led.quarantined));
+  if (!led.rounds.length) { console.log("  （空：还没跑过任何一轮）"); return EXIT.OK; }
   led.rounds.slice(-10).forEach(r => {
     console.log("  第 " + String(r.n).padStart(3) + " 轮  " + String(r.at).slice(0, 19).replace("T", " ") +
       "  " + String(r.phase).padEnd(10) +
       " issues=" + (r.issues || []).length + "  动作=" + ((r.executed || []).filter(x => x.status === "ok").length) +
       "  验证=" + (r.verify ? (r.verify.ok ? "通过" : "未过") : "—") +
       (r.git && r.git.sha ? "  sha=" + String(r.git.sha).slice(0, 8) : "") +
-      (r.git && r.git.reverted ? "  **已回滚**" : ""));
+      (r.git && r.git.reverted ? "  **已回滚**" : "") +
+      (r.ledger && r.ledger.ok === false ? "  **台账未写成**" : ""));
   });
-  return 0;
+  return EXIT.OK;
 }
 
 /* ---------- 主流程 ---------- */
 async function main() {
   if (HAS("--help") || HAS("-h")) return help();
-  if (rejectUnknown()) return 2;
+  if (rejectUnknown()) return EXIT.ARGS;
   const o = parse();
   if (HAS("--list-actions")) return listActions();
   if (HAS("--status")) return showStatus(o);
 
   const core = require("../src/core/loop_core.js");
+  const diagMod = require("../src/core/loop_diag.js");
+  const actMod = require("../src/core/loop_act.js");
   const observeMod = require("../src/core/loop_observe.js");
-  const steps = require("../src/server/close_chain.js").STEPS;
-  const log = o.json ? () => {} : (o.quiet ? () => {} : (s) => console.log(s));
+  if (!validateValues(o, diagMod, actMod)) return EXIT.ARGS;
 
-  /* 观测输入之一：/api/health。取不到就记"未观测"——**不猜等级**（方案 §3）。 */
+  const steps = require("../src/server/close_chain.js").STEPS;
+  const log = o.json ? () => { } : (o.quiet ? () => { } : (s) => console.log(s));
+
+  /* 轮首的观测输入之一：/api/health。取不到就记"未观测"——**不猜等级**。 */
+  const fetchHealth = o.healthUrl
+    ? () => observeMod.fetchHealth(o.healthUrl, { timeoutMs: 8000 })
+    : null;
   let health = null;
-  if (o.healthUrl) {
-    health = await observeMod.fetchHealth(o.healthUrl, { timeoutMs: 8000 });
+  if (fetchHealth) {
+    health = await fetchHealth();
     if (!o.json) console.log("健康观测：" + (health ? (health.level || "?") + " · " + health.headline : "取不到（" + o.healthUrl + "）"));
   }
 
   const common = {
-    root: ROOT, dir: o.dir, steps: steps, health: health, focus: o.focus, skip: o.skip,
-    agentCmd: o.agentCmd, allowBaselineUpdate: o.allowBaselineUpdate, revertUntracked: o.revertUntracked,
+    root: ROOT, dir: o.dir, steps: steps, health: health, fetchHealth: fetchHealth,
+    focus: o.focus, skip: o.skip,
+    agentCmd: o.agentCmd, allowBaselineUpdate: o.allowBaselineUpdate, allowPush: o.allowPush,
+    revertUntracked: o.revertUntracked,
     dryRun: o.dry, autoCommit: o.autoCommit, deep: o.deep, days: o.days, recentDays: o.recentDays,
     log: log
   };
@@ -155,25 +203,42 @@ async function main() {
   }
 
   const results = o.rounds > 1
-    ? core.runLoop(Object.assign({}, common, { rounds: o.rounds, gapMs: o.every * 60000 }))
-    : [core.runRound(common)];
-
-  if (o.json) { console.log(JSON.stringify({ rounds: results }, null, 2)); return results.some(r => r.phase === "failed") ? 1 : 0; }
+    ? await core.runLoop(Object.assign({}, common, { rounds: o.rounds, gapMs: o.every * 60000 }))
+    : [await core.runRound(common)];
 
   const failed = results.filter(r => r.phase === "failed");
+  const blocked = results.filter(r => r.phase === "blocked");
+  const ledgerBad = results.filter(r => r.ledger && r.ledger.ok === false);
   const committed = results.filter(r => r.git && r.git.committed);
+
+  if (o.json) {
+    console.log(JSON.stringify({ rounds: results, blocked: blocked.length, failed: failed.length }, null, 2));
+    if (failed.length || ledgerBad.length) return EXIT.FAILED;
+    return blocked.length ? EXIT.BLOCKED : EXIT.OK;
+  }
+
   console.log("");
   console.log("=== 汇总 ===");
   console.log("  本轮跑 " + results.length + " 轮（台账第 " + results.map(r => r.n).join("、") + " 轮）：" + results.map(r => r.phase).join(" / "));
-  console.log("  问题 " + results.reduce((s, r) => s + (r.issues || []).length, 0) + " 条；执行动作 " +
+  console.log("  问题 " + results.reduce((s, r) => s + (r.issues || []).length, 0) + " 条；执行成功动作 " +
     results.reduce((s, r) => s + (r.executed || []).filter(x => x.status === "ok").length, 0) + " 个");
   if (committed.length) console.log("  已提交 " + committed.length + " 个：回滚用 `git revert " +
     String(committed[0].git.sha).slice(0, 8) + "^..HEAD`（逐轮 revert 亦可）");
-  if (failed.length) console.log("  ⚠ " + failed.length + " 轮未过验证（数据轮不回滚，代码轮已按 R3 回滚）");
-  const unact = results.reduce((a, r) => a.concat((r.executed || []).filter(x => x.status === "deferred" || x.pending).map(x => x.action)), []);
-  if (unact.length) console.log("  待人工/待 agent：" + Array.from(new Set(unact)).join("、") + "（方案 §5.2 / §5.3）");
+  const manual = results.reduce((a, r) => a.concat(r.manual || []), []);
+  if (manual.length) {
+    console.log("  待人工的命令（环路默认不执行这些）：");
+    const seen = {};
+    manual.forEach(x => { if (!seen[x.cmd]) { seen[x.cmd] = 1; console.log("    · " + x.cmd + "   —— " + x.why); } });
+  }
+  const deferred = results.reduce((a, r) => a.concat((r.executed || [])
+    .filter(x => x.status === "deferred" || x.status === "pending").map(x => x.action)), []);
+  if (deferred.length) console.log("  待开闸/待 agent：" + Array.from(new Set(deferred)).join("、"));
+  if (blocked.length) console.log("  ⚠ " + blocked.length + " 轮 `blocked`：**有 blocker 但没有可用动作** —— 这不是收敛，需要人来判断");
+  if (failed.length) console.log("  ⚠ " + failed.length + " 轮未过验证（数据轮不回滚，代码轮已回滚）");
+  if (ledgerBad.length) console.log("  ✗ " + ledgerBad.length + " 轮的台账没写成：" + ledgerBad.map(r => r.ledger.error).join("；"));
   console.log("");
-  return failed.length ? 1 : 0;
+  if (failed.length || ledgerBad.length) return EXIT.FAILED;
+  return blocked.length ? EXIT.BLOCKED : EXIT.OK;
 }
 
-main().then(code => process.exit(code)).catch(e => { console.error("loop 自身抛错：" + (e && e.stack || e)); process.exit(3); });
+main().then(code => process.exit(code)).catch(e => { console.error("loop 自身抛错：" + (e && e.stack || e)); process.exit(EXIT.INTERNAL); });

@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-09-27T05:06:55",
-  "reason": "Loop Engineering 落地：新增 src/core/loop_{observe,diag,act,verify,git,core}.js 六件 + scripts/loop.js + test/test_loop.js（82 项）；npm run check 新增该套件并同步 deploy/ci.sh；AGENTS.md 数字按实测更新（79 模块 / 188 文件 310 处 / src-fetch 18）",
+  "updatedAt": "2026-09-27T05:42:47",
+  "reason": "Loop 18 条缺陷修复：test_loop.js 断言站点 82→103（新增负向用例）；无新增/移除套件，check 命令集不变",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -104,7 +104,7 @@
       "test_dashboard.js": 614,
       "test_delegation.js": 46,
       "test_futures.js": 154,
-      "test_loop.js": 82,
+      "test_loop.js": 103,
       "test_picks.js": 803,
       "test_picks_split.js": 5,
       "test_render_diff.js": 43,
