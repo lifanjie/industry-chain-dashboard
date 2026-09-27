@@ -345,11 +345,11 @@ function dossier(obs, diag, meta) {
   L.push("");
   L.push("## 一、数据面事实");
   L.push("");
-  L.push("- 历史存档：" + obs.flow.dates + " 天（" + (obs.flow.first || "—") + " → " + (obs.flow.last || "—") + "），本轮扫描 " + obs.flow.scanned + " 天");
+  L.push("- 历史存档：" + obs.history.dates + " 天（" + (obs.history.first || "—") + " → " + (obs.history.last || "—") + "），本轮扫描 " + obs.flow.scanned + " 天");
   L.push("- 资金流缺口：" + (obs.flow.gaps.length ? obs.flow.gaps.map(g => g.date + " " + g.missing + "/" + g.rows).join("、") : "无"));
   L.push("- 最新一天：" + (obs.flowLatest ? obs.flowLatest.date + " 行 " + obs.flowLatest.rows + "，空 " + obs.flowLatest.missing + "，搬移 " + obs.flowLatest.carried + "，口径 " + JSON.stringify(obs.flowLatest.flowSources) : "—"));
   L.push("- 链产物：" + (obs.products ? obs.products.items.map(x => x.key + "=" + (x.ageDays == null ? "缺失" : x.ageDays + "天")).join("、") : "未观测"));
-  L.push("- 数据健康：" + (obs.health ? obs.health.level + " · " + obs.health.headline : "**未观测**（服务没跑）"));
+  L.push("- 数据健康：" + (obs.health ? obs.health.level + " · " + obs.health.headline : "**未观测**（服务没跑或没给 --health-url ⇒ 不猜等级）"));
   if (obs.health) L.push("  - " + (obs.health.items || []).filter(x => x.level !== "ok").map(x => "[" + x.level + "] " + x.text).join("\n  - "));
   L.push("");
   L.push("## 二、诊断出的问题");

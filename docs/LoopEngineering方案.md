@@ -439,6 +439,19 @@ node scripts/loop.js --list-actions
   N16 那条断言（health.unobserved info→warn、印原等级）原样保留，正是本条的负向守卫。
   判据：`test/test_loop_report.js` §N27 四条（非交易日搬移 / 个别票缺口 / 原生 warn 都保持规则给的原等级 +
   负向 `health.unobserved` 照旧升级 + 负向"`repeated` 与 `repeats()` 不丢"）。
+- **N28（读数与事实不符的三处：stdout 的「缺 N 天」+ 证据包两处；2026-09-27 逐字读证据包时抓到）**：
+  证据包（`loop_diag.dossier()`，**交给外部 agent 的那一份**）有两处硬伤 ——
+  ① `- 历史存档：` 拼的是 `obs.flow.dates`（**数组**）而不是计数 ⇒ 实际印出 `20260906,20260907,… 天`
+  （19 个日期后跟一个"天"字）；计数在 `obs.history.dates`（`loop_observe` 里就是 `flow.dates.length`，
+  stdout 那行用的也是它 —— 同一份事实两处写法不一致）。
+  ② `- 数据健康：**未观测**（服务没跑）` **断言了一个没验证过的因果** —— 实测当时服务好好地在跑（pid 19908），
+  只是本轮没给 `--health-url`；规则标题写的是诚实的二选一"服务没在跑或没给 `--health-url`"。
+  第三处在 **stdout**（`loop_core` 每轮的观测行）：`存档 19 天（…，缺 3 天）` 里的"缺 3 天"数的是
+  `obs.flow.gaps.length`（**有资金流缺口**的存档日），却被放在"存档 …天"的语境里读成"存档缺了 3 天"；
+  实测这两个数当时**恰好都是 3**（缺口日 0915/0923/0924 vs 真缺文件日 0912/0913/0920 —— 完全不同的日子），
+  所以标签错了也看不出来。三处都改成写清楚自己统计的是什么（`资金流缺口 N 天` / 计数 / 二选一）。
+  判据：`test/test_loop_report.js` §N28 三条（证据包计数行 + 未观测不许断言因果 + **端到端**跑真 CLI 断言
+  stdout 那行写的是 `资金流缺口 N 天`、且旧标签「，缺 N 天」不再出现）。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里

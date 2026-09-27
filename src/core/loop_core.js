@@ -164,7 +164,7 @@ async function runRound(opts) {
   const obs = observeMod.observe({ dir: dir, steps: o.steps, now: now, days: o.days, recentDays: o.recentDays, health: o.health },
     { fs: o.fs, steps: o.steps });
   log("  观测：存档 " + obs.history.dates + " 天（" + (obs.history.first || "—") + " → " + (obs.history.last || "—") +
-    "，缺 " + obs.flow.gaps.length + " 天）· 产物 " + (obs.products ? obs.products.items.length + " 步" : "未观测") +
+    "，资金流缺口 " + obs.flow.gaps.length + " 天）· 产物 " + (obs.products ? obs.products.items.length + " 步" : "未观测") +
     " · 健康 " + (obs.health ? obs.health.level : "未观测"));
 
   const focus = o.focus && o.focus.length ? o.focus : diagMod.FOCUS.slice();

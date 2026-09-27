@@ -102,4 +102,24 @@ chk("★ N27 负向：显式声明 `escalateOnRepeat` 的 `health.unobserved` **
 chk("★ N27 负向：连续的事实不丢 —— 未升级的条目 `repeated` 仍记着，`repeats()` 仍返回它（`--status` 连续视图不空）",
   c27.repeated === 3 && DG.repeats({}, { ledger: led3("flow.carried") }).some(x => x.id === "flow.carried"));
 
+/* ---------------- N28. 读数与事实不符的三处（stdout 的「缺 N 天」+ 证据包两处） ---------------- */
+sec("N28 · stdout 的「缺 N 天」口径错位 + 证据包（交给外部 agent 的那份）的两处硬伤");
+const brf = DG.dossier(F.dayObs({ health: null }), DG.diagnose(F.dayObs({ health: null }), F.CTX_OK),
+  { round: 9, git: { dirty: false, head: "abc12345", branch: "master" }, gates: { ok: true, violations: [] } });
+chk("★ N28：证据包「历史存档」行是**计数**（旧实现把 `flow.dates` **数组**拼进去 ⇒ 印出 19 个日期再跟一个「天」）",
+  /^- 历史存档：\d+ 天（/m.test(brf) && !/^- 历史存档：\d{8},/m.test(brf),
+  (brf.split("\n").filter(l => /历史存档/.test(l))[0] || "").slice(0, 90));
+chk("★ N28：证据包的「未观测」不许断言**没验证过的因果**（旧文案「（服务没跑）」—— 真实情况常常是没给 `--health-url`）",
+  /数据健康：\*\*未观测\*\*（[^）]*没给 --health-url[^）]*）/.test(brf) && !/数据健康：\*\*未观测\*\*（服务没跑）/.test(brf));
+const tmp28 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep28-"));
+try {
+  const d28 = path.join(tmp28, "data"); fs.mkdirSync(d28, { recursive: true });
+  let out28 = "";
+  try { out28 = execFileSync(process.execPath, [P("scripts", "loop.js"), "--once", "--dry", "--dir=" + d28], { encoding: "utf8" }); }
+  catch (e) { out28 = String((e.stdout || "") + (e.stderr || "")); }
+  const line28 = out28.split("\n").filter(l => /观测：存档/.test(l))[0] || "";
+  chk("★ N28（端到端）：stdout 那行把**真正统计的东西**写清楚 —— `资金流缺口 N 天`（旧标签「缺 N 天」读起来像「存档缺日」，而它数的是有资金流缺口的存档日）",
+    /资金流缺口 \d+ 天/.test(line28) && !/，缺 \d+ 天/.test(line28), line28.trim().slice(0, 110));
+} finally { try { fs.rmSync(tmp28, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ } }
+
 H.done();
