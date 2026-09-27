@@ -1087,3 +1087,41 @@ scripts/assert_counts.json（运行期项数棘轮）：**一个环路套件都�
 
 **还剩什么**：① 上面那条残留（等一句"可以记基线"就能闭环）；② 规则表 17 条里 9 条从未触发（加规则前先问"它今天能响吗"）；
 ③ `loop_act` / `loop_git` / `loop_observe` 仍 0 行余量；④ 仍建议带健康凭据跑一轮点亮 `健康 warn`。
+
+## 二百四十二、证据包路径含空格 ⇒ agent 收到 4 段 argv，而动作记 `ok`（N36）（2026-09-27）
+
+`--agent-cmd` 那条通道十一轮里**从没在真进程上跑过**（离线套件用注入的假 runner）。本轮先跑两条独立的真东西：
+
+```
+npm run loop:a4  ⇒ ✓ A4 真 git 自检通过（8 项），八进制中文路径 / 含空格 + 中文嵌套路径 / 重命名两个方向都过
+deploy/ci.sh     ⇒ 第 53 行确实在跑它（文档那句"已登记"为真）
+```
+
+然后给 `--agent-cmd` 写了个真 recorder 探针（路径故意带空格），**当场抓到静默错参**：
+
+```
+探针：--agent-cmd = node "…/rec.js" {brief}      brief = …/data dir with space/round-1.md
+结果：status = ok
+      detail = agent exit 0；["…\\Temp\\agsp-4qIGbT\\data","dir","with","space\\round-1.md"]   ← 路径被切成 4 段
+```
+
+**后果比"没调用"更糟**：agent 拿到一个不存在的路径、退出码 0，而循环记 `ok`（若它真去改代码，改的东西**不在**证据包语境里）。
+N9 那三条断言（占位符要替换 / 退出码要如实 / 没写占位符要追加）**都没碰"路径本身要不要引号"**。
+⚠ 本仓尤其中招：文档与数据路径**中文/空格都常见**，A4 那条真 git 自检专门拿"含空格 + 中文的嵌套路径"当靶子。
+
+**做了什么**：helper `agentBriefArg(template, brief)` 落在 `loop_brief.js`（`loop_act` 贴死长度棘轮 0 行余量 ⇒
+用它**内联 require**，并把 `loop_act` 头部三段注释压缩 4 行腾出空间；那三段内容都在方案 §2/§九 里有）：
+
+- 路径含空白或 shell 元字符 ⇒ 加双引号（`cmd.exe` 与 `sh` 都认）；
+- 用户**自己**已把 `{brief}` 用引号包住 ⇒ **不再加**第二层（避免双重引号）；
+- 含 `"` 的极端路径 ⇒ **拒绝执行**（宁可报错，不许静默错参）；
+- 模板里没写 `{brief}` ⇒ 追加在末尾（同样按需加引号）—— 守住 N9 那条"绝不能把证据包丢了"。
+
+契约（写进方案 §九）：**别自己给 `{brief}` 加引号**，循环会按需加；示例 `dsh exec -p {brief}` 不变。
+
+**判据**：`node test/test_loop_report.js` ⇒ **50 项全通过**（§N36 六条，含**真 spawn** 一个 recorder 断言
+argv 只有一段）；`test_loop` 56 · `test_loop_safety` 74 · `test_loop_regressions` 98 不变；`npm run check` ⇒ **exit 0**。
+真跑复核（同一探针、改后）：`detail = agent exit 0；["…\\data dir with space\\round-1.md"]` —— **一段** ✓。
+
+**还剩什么**：① 上一条残留（记基线等一句"可以"）；② 规则表 17 条里 9 条从未触发；
+③ `loop_act`（315/316）· `loop_git`（237/237）· `loop_observe`（241/241）仍在棘轮边上；④ 仍建议带健康凭据跑一轮。

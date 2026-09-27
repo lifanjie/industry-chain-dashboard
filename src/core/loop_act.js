@@ -13,11 +13,9 @@
  *       这样 VERIFY 才知道该 `node --check` 哪些文件、该提交哪些路径。
  *
  * ⚠ 2026-09-27 对抗审计修掉的四条：
- *   **A6** `fixer.shell-cache-bump` 旧实现顺手跑了 `constraints --update` —— 那是 R4 明令禁止的
- *        基线写入，等于"修门禁违例"的动作自己先把门禁改了。现在它**只升 CACHE、不写基线**；
- *        记基线是另一个动作（`fixer.baseline-record`，默认不执行），并打印人工命令。
- *        同时 `defaultRunner` 会**剔掉三个 `*_ALLOW_*` 环境变量** —— 否则启动环境里只要残留一个
- *        `CONSTRAINTS_ALLOW_GATE_WEAKEN=1`，循环就成了"把门禁改松"的洗白通道。
+ *   **A6** `fixer.shell-cache-bump` 旧实现顺手跑了 `constraints --update`（R4 明令禁止的基线写入）——
+ *        现在**只升 CACHE、不写基线**，记基线走另一个默认不执行的动作；`defaultRunner` 同时**剔掉三个
+ *        `*_ALLOW_*` 环境变量**（否则启动环境里残留一个就成了"把门禁改松"的洗白通道）。详见方案 §2 R4。
  *   **A10** `risk:"baseline"` 的拦截原来放在**动作自己的 run 首行** ⇒ 以后新增一个基线动作、
  *        忘写那行就会被执行。现在拦截在 `executeOne` **调用 run 之前**。
  *   **A11** agent 没配 `--agent-cmd` 时旧实现返回 `ok:true, pending:true` ⇒ 被记成"执行成功"。
@@ -32,13 +30,10 @@ const { execFileSync, execSync } = require("child_process");
 
 const NODE = process.execPath;
 
-/* 循环派生的子进程**一律不许**继承这三个"把门禁改松"的开关。理由：`constraints.js` / `lint.js` /
- * `assert_counts.js` 都用它们表达"我确认这次松绑"，而循环永远没有资格替人做这个确认（审计 A6）。 */
+/* 循环派生的子进程**一律不许**继承这三个"把门禁改松"的开关：循环没有资格替人确认松绑（审计 A6）。 */
 const GATE_LOOSENING_ENV = ["CONSTRAINTS_ALLOW_GATE_WEAKEN", "LINT_BASELINE_ALLOW_GROWTH", "ASSERT_COUNTS_ALLOW_WEAKEN"];
-/* ★ **凭据类**环境变量（2026-09-27）：`DSH_HEALTH_*` 是取 `/api/health` 的账号/会话凭据。循环自己要用，
- * 但**子进程一律不需要**（npm / git / 收盘链步骤 / 外部 agent）⇒ 不能随 `process.env` 漏下去：
- * 一次 `export` 会把它带进构建工具、日志与外部 agent 的整个进程树。
- * ⚠ 代价（有意）：子进程里再起一个 loop 拿不到健康面 —— 要健康观测就自己再给一次凭据。 */
+/* ★ **凭据类**环境变量：`DSH_HEALTH_*` 循环自己要用，但**子进程一律不需要**（npm / git / 收盘链 / 外部 agent）
+ * ⇒ 不能随 `process.env` 漏进构建工具、日志与 agent 进程树；代价（有意）是子进程里再起 loop 要自己再给凭据。 */
 const SECRET_ENV = ["DSH_HEALTH_USER", "DSH_HEALTH_PASS", "DSH_HEALTH_COOKIE"];
 
 function childEnv(extra) {
@@ -182,7 +177,11 @@ const ACTIONS = {
       const brief = ctx.brief;
       if (!brief) return { ok: false, detail: "没有证据包可写（缺 brief）" };
       if (!ctx.agentCmd) return { ok: true, pending: true, detail: "未配置 --agent-cmd ⇒ 只产出证据包 " + brief + "，代码零改动" };
-      const cmdline = ctx.agentCmd.indexOf("{brief}") >= 0 ? ctx.agentCmd.split("{brief}").join(brief) : ctx.agentCmd + " " + brief;
+      /* ★ N36：路径必须**加引号**再拼 shell 行（否则含空格时 agent 收到被切开的 argv，而退出码仍是 0）。
+       *   helper 放 `loop_brief.js`（本文件贴着长度棘轮 0 余量）；这里**内联 require** 同样是为了不多占一行。 */
+      const built = require("./loop_brief.js").agentBriefArg(ctx.agentCmd, brief);
+      if (built.error) return { ok: false, detail: "拒绝把证据包路径交给 agent：" + built.error };
+      const cmdline = built.cmd;
       const r = ctx.run(cmdline, [], { cwd: ctx.root, shell: true, timeoutMs: 60 * 60 * 1000 });
       return { ok: r.code === 0, detail: "agent exit " + r.code + "；" + tail(r.out, 3), cmds: [cmdline] };
     }

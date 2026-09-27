@@ -318,6 +318,7 @@ node scripts/loop.js --list-actions
     现在三条：`{brief}` 必须被替换成证据包路径（不许把占位符原样交给 shell）、
     agent 退出码非 0 ⇒ 动作状态是 `error`（**不许把外部 agent 的失败记成成功**）、
     命令里没写 `{brief}` ⇒ 追加在末尾（绝不能把证据包丢了）。
+    ⚠ 那三条**都没碰"路径要不要加引号"**：N36（2026-09-27）实测出下面这个洞。
   · **N10（缺口要看**规模**：个别停牌票 ≠ 整天全空）**：生产存档里 3 个"缺口日"各只缺 **1 行**，
     且**都是同一只 `000627` 天茂集团**（`amount=0`、价格静止 1.58 ⇒ 停牌，本来就没有资金流数据）。
     旧判据"任意一天有 `mainFlow` 为空"把它当成 §一 记的"整天 917/917 全空" ⇒ 循环**连续 5 轮 `failed`**：
@@ -537,6 +538,18 @@ node scripts/loop.js --list-actions
   该守卫立刻 `✗`（套件 1 项失败），恢复后逐字节还原（`git diff` 无输出）。
   ⚠ **残留（如实记）**：守卫**自己**还没进棘轮基线（`test_loop_safety.js` 基线 73、现在 74）⇒ 删掉它不会报；
   要真正闭环得把两条基线记上（`constraints --update` / `assert-counts --update`）—— 按红线**先问人**，本轮没做。
+- **N36（证据包路径必须**当一个参数**交给 agent：含空格时旧实现静默错参；2026-09-27 主动探针抓到）**：
+  N9 测了"占位符要替换 / 退出码要如实 / 没写占位符要追加"，**没测路径本身**。本轮用一个真 recorder 探针实测：
+  证据包路径含空格时（`…\data dir with space\round-1.md`），`--agent-cmd="node rec.js {brief}"` 交给 agent 的是
+  **被切开的 4 段 argv**（`["…\data","dir","with","space\round-1.md"]`），而 recorder 退出码仍是 0 ⇒ 动作记 `ok` ——
+  **静默错参**：agent 会去读一个不存在的路径，而循环说"成功了"。这在本仓尤其要紧（文档与数据路径**中文/空格都常见**，
+  A4 那条真 git 自检专门拿"含空格 + 中文的嵌套路径"当靶子）。
+  修法（helper 落在 `loop_brief.js`，`loop_act` 内联 require 以不占它那 0 行余量）：
+  路径含空白或 shell 元字符 ⇒ 加双引号（`cmd.exe` 与 `sh` 都认）；用户**自己**已把 `{brief}` 用引号包住 ⇒ **不再加**第二层；
+  含 `"` 的极端路径 ⇒ **拒绝执行**（宁可报错，不许静默错参）。
+  ⚠ 契约：**别自己给 `{brief}` 加引号**（循环会按需加），文档示例保持 `dsh exec -p {brief}` 不变。
+  判据：`test/test_loop_report.js` §N36 六条（加引号 / 不乱加 / 用户已引号时不双包 / 没占位符时追加 /
+  含 `"` 时拒绝执行 / **端到端真 spawn 一个 recorder 断言 argv 只有一段**）。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里

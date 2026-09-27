@@ -235,4 +235,28 @@ chk("★ N34 负向（N12 的纪律）：只有「日历判不了」的日子（
   DG.diagnose(F.dayObs({ history: Object.assign({}, F.dayObs().history, { coverage: covOf({ beyond: 3 }) }) }), F.CTX_OK).issues.every(i => i.id !== "flow.archive-missing"));
 chk("★ N34 负向：观测里根本没有 coverage（老夹具 / 别的调用方）⇒ 不许误报", DG.diagnose(F.dayObs(), F.CTX_OK).issues.every(i => i.id !== "flow.archive-missing"));
 
+/* ---------------- N36. 证据包路径必须**当一个参数**交给外部 agent ---------------- */
+sec("N36 · `--agent-cmd` 里的证据包路径：含空格时旧实现切成 4 段 argv，而退出码仍是 0 ⇒ 静默错参");
+const ABA = require(P("src", "core", "loop_brief.js")).agentBriefArg;
+const AC36 = require(P("src", "core", "loop_act.js"));
+chk("★ N36：路径含空白 ⇒ 加引号（`cmd.exe` 与 `sh` 都认）",
+  ABA("node rec.js {brief}", "C:\\a b\\r1.md").cmd === 'node rec.js "C:\\a b\\r1.md"', ABA("node rec.js {brief}", "C:\\a b\\r1.md").cmd);
+chk("★ N36：不需要引号时**不许乱加**（argv 里出现多余引号同样会错参）", ABA("node rec.js {brief}", "C:\\ab\\r1.md").cmd === "node rec.js C:\\ab\\r1.md");
+chk("★ N36：用户**自己**包了引号 ⇒ 不再加第二层（否则变双重引号）", ABA('node rec.js "{brief}"', "C:\\a b\\r1.md").cmd === 'node rec.js "C:\\a b\\r1.md"');
+chk("★ N36：模板里没写 `{brief}` ⇒ 追加在末尾（且同样加引号）", ABA("node rec.js", "C:\\a b\\r1.md").cmd === 'node rec.js "C:\\a b\\r1.md"');
+chk("★ N36：路径含 `\"` 这种没法安全拼的 ⇒ **拒绝执行**（宁可报错，不许静默错参）", String(ABA("node {brief}", 'C:\\a"b.md').error || "").indexOf("双引号") >= 0);
+chk("★ N36（端到端，真 spawn）：recorder 打印自己的 argv ⇒ brief 路径是**一个**参数（旧实现是 4 段）",
+  (() => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "looprep36-"));
+    try {
+      const d36 = path.join(tmp, "data dir with space"); fs.mkdirSync(d36, { recursive: true });
+      const rec = path.join(d36, "rec.js"); fs.writeFileSync(rec, "console.log(JSON.stringify(process.argv.slice(2)))", "utf8");
+      const brief = path.join(d36, "round-1.md"); fs.writeFileSync(brief, "# b", "utf8");
+      const r = AC36.executeOne({ action: "agent.dossier", args: { topic: "t" } },
+        { root: ROOT, dir: d36, run: AC36.defaultRunner, log: () => { }, agentCmd: "node \"" + rec + "\" {brief}", brief: brief, round: 1 });
+      const argv = JSON.parse(String(r.detail).replace(/^agent exit \d+；/, "").trim());
+      return r.status === "ok" && argv.length === 1 && argv[0] === brief;
+    } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ } }
+  })());
+
 H.done();

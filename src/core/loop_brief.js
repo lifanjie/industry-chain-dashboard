@@ -65,4 +65,25 @@ function dossier(obs, diag, meta) {
   return L.join("\n");
 }
 
-module.exports = { dossier };
+/**
+ * ★ N36：把**证据包路径**拼进外部 agent 的命令行时，必须让它成为**一个参数**。
+ *   实测（本轮探针）：路径含空格时 `--agent-cmd="node rec.js {brief}"` 会让 agent 收到被切开的 4 段 argv
+ *   （`["…\data","dir","with","space\round-1.md"]`），而它的退出码仍是 0 ⇒ 动作记 `ok` ——
+ *   一次**静默错参**，比不调用更糟（agent 会去读一个不存在的路径）。永久判据在 §N36（真 spawn 一个记录器）。
+ *   规则：路径含空白或 shell 元字符 ⇒ 加双引号（cmd.exe 与 sh 都认）；用户**自己**已经把 `{brief}`
+ *   用引号包住时**不再加**（否则变双重引号）；路径里带 `"` 的极端情形**拒绝执行**（宁可报错，不许静默错参）。
+ *   @returns {{cmd:string}|{error:string}} */
+function agentBriefArg(template, brief) {
+  const b = String(brief == null ? "" : brief);
+  if (!b) return { error: "证据包路径为空" };
+  if (b.indexOf('"') >= 0) return { error: "证据包路径含双引号，无法安全拼进 shell 行：" + b };
+  const needQuote = /[\s&|<>^;()$`]/.test(b);
+  const quoted = needQuote ? '"' + b + '"' : b;
+  const at = String(template || "").indexOf("{brief}");
+  if (at < 0) return { cmd: String(template || "") + " " + quoted };
+  const before = String(template).charAt(at - 1), after = String(template).charAt(at + "{brief}".length);
+  const userQuoted = (before === '"' && after === '"') || (before === "'" && after === "'");
+  return { cmd: String(template).split("{brief}").join(userQuoted ? b : quoted) };
+}
+
+module.exports = { dossier, agentBriefArg };
