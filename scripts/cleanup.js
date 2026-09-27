@@ -160,9 +160,29 @@ let BRIEFS = { all: [], orphans: [], bytes: 0, note: null };
   BRIEFS.bytes = BRIEFS.all.reduce((s, p) => s + fs.statSync(p).size, 0);
   const lp = path.join(DATA, "loop_log.json");
   if (!fs.existsSync(lp)) { BRIEFS.note = "⚠ 台账不存在 ⇒ **判不了孤儿**（本次一个都不删）"; return; }
-  let kept = null, rounds = null;
-  try { rounds = (JSON.parse(fs.readFileSync(lp, "utf8")).rounds || []); kept = new Set(rounds.map(r => r.n)); }
+  let kept = null, rounds = null, badN = 0;
+  try {
+    rounds = (JSON.parse(fs.readFileSync(lp, "utf8")).rounds || []);
+    kept = new Set();
+    rounds.forEach(r => {
+      const v = r && r.n;
+      if (typeof v === "number" && isFinite(v)) kept.add(v);
+      else if (/^\d+$/.test(String(v == null ? "" : v))) kept.add(Number(v));
+      else badN++;                                   /* 缺 `n` / `null` / 非数字 —— 判不了它是哪一轮 */
+    });
+  }
   catch (e) { BRIEFS.note = "⚠ 台账读不出来（" + String(e.message).slice(0, 60) + "）⇒ **判不了孤儿**（本次一个都不删）"; return; }
+  /* ★ N69：**轮号坏掉就不许判孤儿**。`kept` 变成 `{undefined}`/空集时，**每一份**证据包都看起来是孤儿 ⇒
+   *   显式删档位（`--only=briefs --days=N --apply`）会把它们**全删掉**，而证据包不可重生成。
+   *   实测（2026-09-27 探针，临时数据根）：台账 2 轮的 `n` 缺失 ⇒ 报「孤儿 2 个」并**真的删光**、退出码 0
+   *   （同一条台账在 `--status` 里只是"形状不对，按最小骨架读"，没人会想到它会让清理删光证据）。
+   *   与"台账读不出来时一律不删"同一条纪律：**判不了就不许动**。 */
+  if (badN) { BRIEFS.note = "⚠ 台账里有 " + badN + " 轮**轮号坏掉/缺失**（共 " + rounds.length + " 轮）⇒ **判不了孤儿**（本次一个都不删）"; return; }
+  /* ★ N69 第二种形态：**台账里一轮都没有，盘上却还有证据包** —— 这时"每份都是孤儿"同样是**误判**：
+   *   台账可能是被重置/搬走/刚隔离过（`rounds:[]` 是合法 JSON，前面的"读不出来才不删"挡不住它）。
+   *   实测（2026-09-27 探针）：`{rounds:[]}` + 2 份 10 天前的证据包 ⇒ 报「孤儿 2 个（…台账还剩 0 轮）」
+   *   并**全删**、退出码 0。⇒ 判不了就不动（与上一条同一条纪律）。 */
+  if (!rounds.length && BRIEFS.all.length) { BRIEFS.note = "⚠ 台账里**一轮都没有**，盘上却有 " + BRIEFS.all.length + " 份证据包 ⇒ **判不了孤儿**（本次一个都不删；先确认台账是否被重置/搬走/刚隔离过）"; return; }
   BRIEFS.orphans = BRIEFS.all.filter(p => !kept.has(Number(/^round-(\d+)\.md$/.exec(path.basename(p))[1])));
   BRIEFS.keptN = kept.size;
   /* ★ N65：**反方向** —— 台账里有、磁盘上没有的那些。此前这里只数「孤儿」（台账里没有的），
@@ -193,7 +213,7 @@ const BOTCHED = (function () {
 console.log("\n报告（默认不进删除计划）：");
 console.log("  · 证据包 data/loop_briefs/：" + BRIEFS.all.length + " 个 / " + mb(BRIEFS.bytes) +
   (BRIEFS.note ? "（" + BRIEFS.note + "）" : "；孤儿 " + BRIEFS.orphans.length + " 个（轮次已不在台账里，台账还剩 " + BRIEFS.keptN + " 轮）") +
-  " —— " + (ONLY.indexOf("briefs") >= 0 ? "本次**在计划里**" : "只报不做（加 `--only=briefs` 才会删）"));
+  " —— " + (BRIEFS.note ? "**判不了 ⇒ 本次一个都不动**" : (ONLY.indexOf("briefs") >= 0 ? "本次**在计划里**" : "只报不做（加 `--only=briefs` 才会删）")));
 console.log("      ⚠ 证据包与台账**同寿命**、且是那一轮的**唯一**诊断证据（不可重生成）⇒ 默认**永不删**；" +
   "清孤儿要显式 `--only=briefs --days=N --apply`（按 mtime 年龄，且台账读不出来时一律不删）");
 if (BRIEFS.missing && BRIEFS.missing.length) console.log("      ⚠ **反过来看**：台账里有 " + BRIEFS.missing.length + " 轮**找不到证据包**（第 " +

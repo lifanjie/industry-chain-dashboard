@@ -276,5 +276,47 @@ chk("★ N67 对照（守卫不许空转）：只有一份**确实在磁盘上**
     return noDisk.some(x => /没读盘核对/.test(x)) && !noDisk.some(x => /都在|活还在/.test(x)); })(),
   "正向=" + /都在/.test(okH12) + " / 不谎报不可用=" + !/不可用/.test(okH12));
 
+/* ---------------- 13. 清理器删证据包：**判不了就不许动**（坏轮号曾让"每一份都是孤儿" ⇒ 全删） ---------------- */
+sec("13. `cleanup.js --only=briefs --apply` 的孤儿判定：轮号坏掉时必须**拒判**（此前会把全部证据包当孤儿删光）");
+const OLD13 = new Date(Date.now() - 10 * 86400000);
+const mkBriefRoot = (tag, rounds, nums) => {
+  const d = path.join(tmp, "d13-" + tag), bd = path.join(d, "loop_briefs");
+  fs.mkdirSync(bd, { recursive: true });
+  nums.forEach(n => { const p = path.join(bd, "round-" + n + ".md"); fs.writeFileSync(p, "# 第 " + n + " 轮\n", "utf8"); fs.utimesSync(p, OLD13, OLD13); });
+  fs.writeFileSync(path.join(d, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: rounds }, null, 1), "utf8");
+  return d;
+};
+const R13 = (n) => ({ n: n, at: "T" + n, phase: "noop", issues: [], executed: [] });
+const left13 = (d) => fs.readdirSync(path.join(d, "loop_briefs")).sort();
+const clean13 = (d, args) => spawnSync(process.execPath, [P("scripts", "cleanup.js")].concat(args), { encoding: "utf8", timeout: 120000, env: Object.assign({}, process.env, { DSH_DATA_DIR: d }) });
+const dBadN = mkBriefRoot("badn", [{ at: "T1", phase: "noop", issues: [], executed: [] }, { at: "T2", phase: "noop", issues: [], executed: [] }], [1, 2]);
+const bad13 = txt(clean13(dBadN, ["--only=briefs", "--days=1", "--apply"]));
+chk("★ N69：台账轮号坏掉（缺 `n`）⇒ 清理器**拒判孤儿**、一份都不删（实测旧实现报「孤儿 2 个」并**真的删光**、退出码 0 —— 证据包不可重生成）",
+  /轮号坏掉\/缺失/.test(bad13) && /判不了孤儿/.test(bad13) && /判不了 ⇒ 本次一个都不动/.test(bad13) &&
+  JSON.stringify(left13(dBadN)) === JSON.stringify(["round-1.md", "round-2.md"]),
+  "剩 " + JSON.stringify(left13(dBadN)) + " / 报告含拒判=" + /判不了孤儿/.test(bad13));
+chk("★ N69 对照（守卫不许空转）：轮号正常 + 一份**真孤儿**（第 9 轮，10 天前）⇒ 照旧只删那一份（修复不许把正常的删除档位一起关掉）",
+  (() => {
+    const d = mkBriefRoot("ok", [R13(1), R13(2), R13(3)], [1, 2, 3, 9]);
+    const dry = txt(clean13(d, ["--only=briefs", "--days=1"]));
+    const app = txt(clean13(d, ["--only=briefs", "--days=1", "--apply"]));
+    return /孤儿 1 个/.test(dry) && /本次在计划里/.test(dry) && /已删除 1 个/.test(app) && JSON.stringify(left13(d)) === JSON.stringify(["round-1.md", "round-2.md", "round-3.md"]);
+  })(),
+  "（正常台账上孤儿仍按计划删掉，且只删那一份）");
+chk("★ N69：台账**合法但一轮都没有**（`{rounds:[]}`，例如刚被重置/搬走/隔离过）⇒ 同样**拒判**、一份都不删（实测旧实现报「孤儿 2 个（…台账还剩 0 轮）」并**全删**）",
+  (() => {
+    const d = mkBriefRoot("empty", [], [1, 2]);
+    const out = txt(clean13(d, ["--only=briefs", "--days=1", "--apply"]));
+    return /一轮都没有/.test(out) && /判不了孤儿/.test(out) && JSON.stringify(left13(d)) === JSON.stringify(["round-1.md", "round-2.md"]);
+  })(),
+  "（空台账 ⇒ 报告说「判不了孤儿」，两份证据包都还在）");
+chk("★ N69：轮号正常且**没有**孤儿 ⇒ 报告里必须有「孤儿 0 个」与「只报不做」（不能因为加了拒判就把这句常态报告吞掉）",
+  (() => {
+    const d = mkBriefRoot("none", [R13(1), R13(2)], [1, 2]);
+    const out = txt(clean13(d, []));
+    return /孤儿 0 个/.test(out) && /只报不做/.test(out) && JSON.stringify(left13(d)) === JSON.stringify(["round-1.md", "round-2.md"]);
+  })(),
+  "（常态报告仍在，且一份都没动）");
+
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 H.done();
