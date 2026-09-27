@@ -76,6 +76,8 @@ const chk = H.chk, sec = H.sec;
     ["flow.carried", dayObs({ flow: Object.assign(dayObs().flow, { latest: { date: "20260925", rows: 4, missing: 0, carried: 3, flowSources: { none: 3 } } }) })],
     ["flow.coverage", dayObs({ flow: Object.assign(dayObs().flow, { maxRows: 100, latest: { date: "20260925", rows: 10, missing: 0, carried: 0 } }) })],
     ["flow.unreadable", dayObs({ flow: Object.assign(dayObs().flow, { errors: [{ date: "20260924", error: "boom" }] }) })],
+    /* ★ N34：整天没有存档（判据来自 N33 的 `trading_days.coverage`） */
+    ["flow.archive-missing", dayObs({ history: Object.assign({}, dayObs().history, { coverage: { days: 3, trading: 3, covered: 2, missing: ["20260924"], beyond: 0, nonTrade: 1 } }) })],
     ["chain.product-missing", dayObs({ products: Object.assign(dayObs().products, { missing: ["bars"] }) })],
     ["chain.product-stale", dayObs({ products: Object.assign(dayObs().products, { stale: ["sectors"] }) })],
     ["chain.product-ancient", dayObs({ products: (() => { const p = dayObs().products; p.items = p.items.map(x => x.key === "sectors" ? Object.assign({}, x, { ageDays: 9 }) : x); return p; })() })],
@@ -94,8 +96,8 @@ const chk = H.chk, sec = H.sec;
     if (got.indexOf(id) < 0) missingRules.push(id);
   });
   chk("★ 16 条规则**逐条**都能被触发（夹具驱动，不是只看表里有名字）",
-    RULE_CASES.length === 16 && missingRules.length === 0, "未触发：" + (missingRules.join("、") || "无"));
-  chk("规则表条数 = 16（加规则要同时加覆盖用例）", DG.RULES.length === 16, String(DG.RULES.length));
+    RULE_CASES.length === 17 && missingRules.length === 0, "未触发：" + (missingRules.join("、") || "无"));
+  chk("规则表条数 = 17（加规则要同时加覆盖用例）", DG.RULES.length === 17, String(DG.RULES.length));
 
   /* ---------------- 4. 诊断：真夹具下的定级与映射 ---------------- */
   sec("4. 诊断 · 真夹具下的定级与动作映射");
@@ -147,10 +149,8 @@ const chk = H.chk, sec = H.sec;
 
   /* ---------------- 7. 计划 ---------------- */
   sec("7. 计划 · focus / skip / 去重 / ★ chain-step 必须按 STEPS 下标排");
-  /* ⚠ 这两条断言必须带**非空守卫**：`[].every(...)` 恒真 —— 计划为空时它们会静默变绿。
-   *   （复核者抓到：上一版有 `plan7.length > 0`，重写时被我弄丢了。）
-   *   注意 skip 那条不能写成"跳过之后还非空"（d4 的计划本来就只有一个动作），
-   *   要断言的是"**基数非空 + 跳过的确实少了**"。 */
+  /* ⚠ 这两条断言必须带**非空守卫**：`[].every(...)` 恒真 —— 计划为空时它们会静默变绿（复核者抓到过）。
+   *   注意 skip 那条不能写成"跳过之后还非空"：要断言的是"**基数非空 + 跳过的确实少了**"。 */
   const planData = DG.plan(d4.issues, { focus: ["data"] });
   chk("focus 过滤：只剩 data 类（且计划非空 ⇒ 断言不空转）", planData.length > 0 && planData.every(p => p.focus === "data"), planData.length + " 条");
   const planBase = DG.plan(d4.issues, {});

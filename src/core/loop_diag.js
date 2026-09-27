@@ -70,6 +70,19 @@ const RULES = [
     actions: () => [{ action: "agent.dossier", args: { topic: "flow-unreadable" }, why: "损坏存档要判断是重新生成还是从备份取回" }]
   },
 
+  {
+    /* ★ N34：**整天**没有存档（不是某列缺数据）—— 这是"看不见的数据洞"：多日对比与 `Signals.flowStreak`
+     *   会**静默跳过**这一天（界面只会说"今天没有"），而它**无法追溯重建**（快照只能当天抓）。
+     *   判据用 N33 的 `trading_days.coverage`：日历**判不了**的日子（`isTradingDay === null`）不算缺。 */
+    id: "flow.archive-missing", focus: "data", level: "warn",
+    when: (obs) => !!(obs.history && obs.history.coverage && obs.history.coverage.missing.length),
+    title: (obs) => obs.history.coverage.missing.length + " 个**交易日**整天没有存档（不是缺某一列，是缺整天）",
+    evidence: (obs) => "缺：" + obs.history.coverage.missing.join("、") + "（判据 = 交易日历 `trading_days.coverage`；日历判不了的日子不算缺）" +
+      " —— ⚠ **无法追溯重建**：快照只能当天抓，`history_backfill --flow-gap` 只补**已存在**存档里的 mainFlow；" +
+      "后果是多日对比与 `Signals.flowStreak` 会**静默跳过**这一天（不是算错，是看不见）",
+    actions: () => []                        /* R6 的老纪律：没有可追溯重建的办法 ⇒ 不给自动动作，只留证 */
+  },
+
   /* ---------------- 生产链路：收盘链产物 ---------------- */
   {
     id: "chain.product-missing", focus: "data", level: "blocker",

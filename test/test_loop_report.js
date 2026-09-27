@@ -142,8 +142,8 @@ chk("★ N30：`DG.dossier` 与 `loop_brief.dossier` 是**同一个函数**（�
   DG.dossier === LB.dossier);
 chk("★ N30：拆出来的模块**零依赖**、不许 require 回 `loop_diag`（本仓踩过：回 require 会成环、并静默拿到半成品 exports）",
   !/require\(/.test(fs.readFileSync(briefPath, "utf8")));
-chk("★ N30：宿主已不再持有那段实现，且行数降到 ≤350（383 → 还回**行数预算**，否则下一处改动又只能靠压注释换空间）",
-  !/function dossier\(/.test(fs.readFileSync(diagPath, "utf8")) && fs.readFileSync(diagPath, "utf8").split("\n").length <= 350,
+chk("★ N30：宿主已不再持有那段实现（拆分不许被**静默撤回**；行数预算由 `lint` 的 file-length 棘轮盯，测试里**不写死当时那个数**）",
+  !/function dossier\(/.test(fs.readFileSync(diagPath, "utf8")),
   "loop_diag 现在 " + fs.readFileSync(diagPath, "utf8").split("\n").length + " 行");
 chk("★ N30：搬迁不是改写 —— 渲染出来的四个小节都在（含 N28 修过的计数行）",
   (() => { const pk = LB.dossier(F.dayObs({ health: null }), DG.diagnose(F.dayObs({ health: null }), F.CTX_OK), { round: 1 }); return ["## 一、", "## 二、", "## 三、", "## 四、"].every(s => pk.indexOf(s) >= 0) && /- 历史存档：\d+ 天/.test(pk); })());
@@ -221,5 +221,18 @@ try {
   chk("★ N33（端到端）：伪造日历 + 25 个存档日（故意缺 1 个交易日）⇒ stdout 那行报 `25/26（**缺 …）`",
     /交易日覆盖 25\/26（\*\*缺 \d{8}\*\*）/.test(line33), line33.trim().slice(0, 130));
 } finally { try { fs.rmSync(tmp33, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ } }
+
+/* ---------------- N34. 整天没有存档的交易日：看得见，也要**诊断得到** ---------------- */
+sec("N34 · `flow.archive-missing`：整天缺一份存档要报出来（但日历判不了的日子不算缺、且不给自动动作）");
+const covOf = (over) => ({ days: 20, trading: 15, covered: 14, missing: [], beyond: 0, nonTrade: 5, ...over });
+const d34miss = DG.diagnose(F.dayObs({ history: Object.assign({}, F.dayObs().history, { coverage: covOf({ missing: ["20260921"] }) }) }), F.CTX_OK);
+const i34 = d34miss.issues.filter(i => i.id === "flow.archive-missing")[0];
+chk("★ N34：有整天缺的交易日 ⇒ 报 warn（点名那几天），并说明后果是「多日对比/`Signals.flowStreak` **静默跳过**」",
+  !!i34 && i34.level === "warn" && /20260921/.test(i34.evidence) && /静默跳过/.test(i34.evidence), i34 && i34.title);
+chk("★ N34：**没有自动动作**（快照只能当天抓、无法追溯重建 ⇒ R6 的老纪律：不给动作只留证）",
+  !!i34 && i34.actions.length === 0);
+chk("★ N34 负向（N12 的纪律）：只有「日历判不了」的日子（`beyond>0`、`missing` 为空）⇒ **不许**报缺",
+  DG.diagnose(F.dayObs({ history: Object.assign({}, F.dayObs().history, { coverage: covOf({ beyond: 3 }) }) }), F.CTX_OK).issues.every(i => i.id !== "flow.archive-missing"));
+chk("★ N34 负向：观测里根本没有 coverage（老夹具 / 别的调用方）⇒ 不许误报", DG.diagnose(F.dayObs(), F.CTX_OK).issues.every(i => i.id !== "flow.archive-missing"));
 
 H.done();

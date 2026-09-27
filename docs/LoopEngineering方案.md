@@ -99,7 +99,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 四类 focus 与用户勾选的四项一一对应：`data`（数据新鲜度自愈）、`picks`（选股质量迭代）、
 `gate`（代码与门禁健康）、`robust`（生产链路健壮性）。
 
-**表里就是这 16 条**（`loop_diag.RULES` 的长度被断言钉住：加规则必须同时加覆盖用例），
+**表里就是这 17 条**（`loop_diag.RULES` 的长度被断言钉住：加规则必须同时加覆盖用例），
 外加一条**运行时合成**的 `loop.repeat`：
 
 | # | id | focus | level | 触发 | 映射动作 |
@@ -109,6 +109,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | 3 | `flow.carried` | data | warn / **info**（非交易日） | 最新存档日 >50% 行是搬移口径（`mainFlowCarriedFrom`）；**非交易日**由**独立交易日历**判（`trading_days.js`，含节假日），降为 **info 且不给动作** | `agent.dossier`（**仅交易日**） |
 | 4 | `flow.coverage` | data | warn | 最新存档日行数 < 历史最大行数 × 0.95 | `agent.dossier` |
 | 5 | `flow.unreadable` | data | blocker | 有存档日**读不出来**（JSON 解析失败） | `agent.dossier` |
+| 5b | `flow.archive-missing` | data | warn | 有**整天**没有存档的**交易日**（判据 = `trading_days.coverage`；日历**判不了**的日子不算缺，**无自动动作**：快照只能当天抓，无法追溯重建 ⇒ 只留证） | 无（R6 的老纪律） |
 | 6 | `chain.product-missing` | data | blocker | `STEPS` 里某步的产物一个都不存在 | `data.chain-step:<key>` |
 | 7 | `chain.product-stale` | data | warn | 产物 mtime ≥ 3 天 | `data.chain-step:<key>` |
 | 8 | `chain.product-ancient` | data | blocker | 产物 mtime ≥ 7 天（链实际上没在跑） | `data.chain-step:<key>` |
@@ -509,6 +510,19 @@ node scripts/loop.js --list-actions
   ⚠ 那次端到端**第一版是红的**，原因值得记：伪造日历写成了**紧凑格式**（`20260820`）而真文件是 **ISO**
   （`2026-08-20`）⇒ `isTradingDay` 的三段比较按字符串比出"早于日历起点"，全部判 `null`（`0/0（另有 25 天在日历外）`）。
   夹具必须与真文件同格式 —— 这条教训已写进测试注释。
+- **N34（整天没有存档的交易日：从"看得见"到"诊断得到"；2026-09-27，接 N33 的 ②）**：
+  N33 让覆盖**可见**了，但没人**定级**：一整天没有存档是"看不见的数据洞" —— 多日对比与
+  `Signals.flowStreak` 会**静默跳过**这一天（界面只会说"今天没有"），而且**无法追溯重建**
+  （快照只能当天抓，`history_backfill --flow-gap` 只补**已存在**存档里的 mainFlow）。
+  现在它是规则表第 17 条 `flow.archive-missing`（`data` / **warn** / **无动作** —— R6 的老纪律：没有可追溯重建的办法就不给自动动作）。
+  判据直接吃 N33 的 `trading_days.coverage`：`missing.length > 0` 才算，**日历判不了的日子（`beyond`）不算缺**（N12 的纪律）。
+  ⚠ 加规则要同时改三处：`loop_diag.RULES`（+1 行规则）、`test/test_loop.js` §3 的 `RULE_CASES`（+1 行夹具）与
+  两处条数断言、以及 §四 的"表里就是这 **17** 条"（这条数字在约束门里有 claim）。
+  判据：`test/test_loop_report.js` §N34 四条（报 warn 且点名 / 无动作 / 只有 `beyond` 时**不报** / 没有 coverage 时不误报）；
+  `test_loop` §3 的"逐条都能被触发"从 16 → **17**。
+  ⚠ 同一轮还修掉一条**我自己写歪的守卫**：N30 里那句"宿主行数 ≤350"是**当时的快照**，本轮加一条规则
+  （`loop_diag` 340 → 355 行）就把它弄红了 —— 断言要盯**不变量**（"宿主不再持有那段实现"），
+  别盯"当时的行数"（行数有 `lint` 的 file-length 棘轮盯）。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里
