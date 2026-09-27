@@ -1424,5 +1424,43 @@ data/loop_log.json 第 16 轮  data.chain-step {"step":"sectors"}           → 
 与 N16 那条"真正的 info 条件（如 `health.unobserved`）被抬成 warn 要在印刷上说清"是两件事：
 前者应当**从自省的范围里排除**（判据：常态命中项不许进 repeats/不许升级），后者保持现状。要不要动是下一个决定。
 
+## 二百三十二、自省要管**范围**：常态/成功类（`steady`）不进自省（上一节 ③ 的那条线索）（2026-09-27）
+
+上一节 ③ 留的线索，本轮直接兑现 —— 它不只是"印刷难看"，是**范畴错误**。
+
+**观测到的数字**（`node scripts/loop.js --once --dry`，本轮起点 HEAD 748d152、工作区干净）：
+
+```
+诊断：7 条（blocker 0 / warn 5 / info 2）      ← 其中第 5 条是：
+[warn]（⇧ 已升级：原等级 info → warn，连续 3 轮未消） repo.clean —— 门禁探针全绿、工作区干净
+npm run loop:status 的连续视图：· repo.clean —— 连续 3 轮
+（同一份诊断里另外 3 条 warn 也是自省把刻意降级的 info 抬上来的：flow.carried「正常，不是数据问题」、
+  flow.missing-recent「无数据可补」、flow.missing-old（本来就没有自动动作））
+```
+
+**根因**：自省（`repeats()`）默认"每条 issue 都是待修的问题"。而 `repo.clean`（门禁全绿/工作区干净）与
+`picks.dossier`（每轮固定产出的证据包）是**常态/成功类**：它们按设计**每轮都该命中**，
+"连续 3 轮"不含任何信息 ⇒ 把一条成功报告抬成 warn，还污染了"诊断 N 条 warn"这个运维读数
+（方案 N16 早就记过"稳态 6 条 warn 里 5 条是自省出来的"，当时只修了**印刷**，没修**范围**）。
+
+**做了什么**（`src/core/loop_diag.js`，仍是唯一的自省实现；行数 383 → **382**，**未动基线**）：
+
+- 规则表加可选字段 `steady: true`（只 `repo.clean` / `picks.dossier` 两条，写在规则自己那一行 ⇒ 改名时标记跟着走，不会像另一份 id 清单那样静默漂移）；
+- 过滤点放在**唯一实现** `repeats()` 里 ⇒ `diagnose` 的升级与 `--status` 的连续视图**同源一起干净**（不是两处各修一遍）；
+- **没有把自省关小**：条件类 info（`health.unobserved`"本轮没观测到健康面"、`flow.carried` 的非交易日降级）照旧 3 轮后升级 —— N16 那条断言原样保留，正好当负向守卫。
+
+**判据**：`node test/test_loop_regressions.js` ⇒ **98 项全通过**（新增 §N23 三条：`repo.clean` / `picks.dossier`
+连续 3 轮仍是 `info` 且 `repeats()` 不返回它 / **负向** `health.unobserved` 照旧 `warn ← info ×3`）；
+`node test/test_loop.js` 56 项 · `test_loop_safety.js` 73 项不变（N16 撞的就是它们）；
+`npm run check` ⇒ **exit 0**（19 条命令，含运行期断言棘轮"未下降"）。方案同步：§四（规则字段 `steady` + N23 小节）。
+
+**还剩什么**：① 合成分支（本轮**未命中**却连续 ≥3 轮的 issue）仍只在配了 `--agent-cmd` 时给动作（上一节 ①，本轮未动）；
+② `--status` 把"本轮**没有可验证的东西**"也印成 `验证=通过`（实测第 20 轮：`deferred` + 动作 0 ⇒
+`verify.ok=true` 是因为阶梯 `applicable:false`，而 `loop_core` 的台账只存 `{ok, codeOk, dataOk, level, checks}`、
+**没存 `applicable`**）—— 下一步要么补这个字段，要么在状态视图里按"本轮无成功动作"判 `—`；
+③ **容量**：`test/test_loop_regressions.js` 已到 `lint.js` 的硬上限 **800/800**（本轮是压缩了 N22 的表头才塞进 §N23）
+⇒ 下一条环路断言要**另起套件**；已核实这**不需要动任何基线**（`constraints` 的门禁棘轮只拦"移除"；
+新套件在 `assert_counts` 里是 note"未入基线"，不是违例），只需 `package.json` 的 check/test:all + `deploy/ci.sh` 三处登记。
+
 
 

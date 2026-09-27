@@ -19,9 +19,8 @@ const pct = (n, d) => (d ? Math.round(n * 1000 / d) / 10 : null);
 const fmtList = (a, n) => (a.length <= (n || 4) ? a.join("、") : a.slice(0, n || 4).join("、") + " 等 " + a.length + " 项");
 
 /* =============================================================================
- * 规则表
- *   每条规则：{ id, focus, level, when(obs, ctx), title(obs, ctx), evidence(obs, ctx), actions(obs, ctx) }
- *   `actions` 返回 [{ action, args, why }]；动作白名单在 loop_act.js（未知 id 会被判"未登记动作"而拒执行）
+ * 规则表：每条规则 { id, focus, level, when, title, evidence, actions }；`actions` 返回 [{action, args, why}]，
+ *   白名单在 loop_act.js（未知 id 拒执行）；`steady:true` = 常态/成功类（设计上每轮都该命中 ⇒ 不进自省）。
  * ==========================================================================*/
 const RULES = [
   /* ---------------- 数据新鲜度：历史存档资金流 ---------------- */
@@ -151,7 +150,7 @@ const RULES = [
     actions: () => []
   },
   {
-    id: "repo.clean", focus: "gate", level: "info",
+    id: "repo.clean", focus: "gate", level: "info", steady: true,
     when: (obs, ctx) => !!(ctx.gates && ctx.gates.ok) && !!ctx.git && !ctx.git.dirty,
     title: () => "门禁探针全绿、工作区干净",
     evidence: (obs, ctx) => "HEAD " + String(ctx.git.head || "").slice(0, 8) + "（" + (ctx.git.branch || "?") + "）",
@@ -160,7 +159,7 @@ const RULES = [
 
   /* ---------------- 选股质量（有 agent 钩子时才成为动作） ---------------- */
   {
-    id: "picks.dossier", focus: "picks", level: "info",
+    id: "picks.dossier", focus: "picks", level: "info", steady: true,
     when: (obs, ctx) => !!ctx.withPicks,
     title: () => "选股链证据包（交给外部 agent 做「发明性」改进）",
     evidence: (obs, ctx) => "可核读数入口：`node tools/chase_audit.js --indep`（追高/隔夜跳空）·`node src/core/picks_core.js --promote`（晋级检验）" +
@@ -216,10 +215,7 @@ function gateActions(violations) {
   return out;
 }
 
-/**
- * 诊断：obs + ctx ⇒ { issues, actions, counts }
- * ctx = { gates, git, ledger, agentCmd, withPicks }
- */
+/** 诊断：obs + ctx ⇒ { issues, actions, counts }；ctx = { gates, git, ledger, agentCmd, withPicks } */
 function diagnose(obs, ctx) {
   const c = ctx || {};
   const issues = [];
@@ -275,6 +271,9 @@ function repeats(obs, ctx) {
   rounds.slice(-8).forEach(r => (r.issues || []).forEach(i => ids.add(i)));
   const out = [];
   ids.forEach(id => {
+    /* ★ 常态/成功类（`steady`）**不进自省** —— 它们的"连续轮数"不含信息（实测 `[warn] repo.clean —— 门禁探针全绿、工作区干净`）；
+     *   唯一实现在这里 ⇒ `--status` 连续视图同源一起干净。条件类 info（`health.unobserved`）照旧升级（N16）。 */
+    if ((RULES.filter(x => x.id === id)[0] || {}).steady) return;
     let n = 0;
     for (let i = rounds.length - 1; i >= 0; i--) {
       const has = (rounds[i].issues || []).indexOf(id) >= 0;

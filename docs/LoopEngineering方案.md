@@ -94,6 +94,8 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 ## 四、诊断规则（DIAGNOSE）
 
 规则是**表驱动**（`loop_diag.js` 的 `RULES`），每条含 `focus / level / when / evidence / actions`。
+⚠ 另有可选的 `steady: true` = **常态/成功类**（`repo.clean` / `picks.dossier`：设计上每轮都该命中）——
+它们**不进自省**（N23）：常态命中的"连续轮数"不含信息，把"门禁探针全绿、工作区干净"升成 warn 是范畴错误。
 四类 focus 与用户勾选的四项一一对应：`data`（数据新鲜度自愈）、`picks`（选股质量迭代）、
 `gate`（代码与门禁健康）、`robust`（生产链路健壮性）。
 
@@ -381,6 +383,16 @@ node scripts/loop.js --list-actions
   **未升级（<3 轮）也照发** —— 否则"第一次限流以后就再也不试"。升级事实在 stdout 与 `--status` 都看得见。
   判据：`test/test_loop_regressions.js` §N22 四条，两个方向都钉（升级撤下 + `repeat-force:` 路口 /
   未升级仍带 force + 升级后幂等动作仍在）。
+- **N23（自省也要管**范围**：常态/成功类不进自省；2026-09-27 运维自查从 `--status` 看出来抓到）**：
+  上一轮给 N22 留的线索成了本条 —— `--status` 的连续视图里出现了 `repo.clean —— 连续 3 轮`，
+  下一轮 dry 就实测印出 `[warn]（⇧ 已升级：原等级 info → warn，连续 3 轮未消） repo.clean —— 门禁探针全绿、工作区干净`：
+  **一条"成功报告"被自省抬成了告警**，诊断计数因此从 warn 4 变 warn 5。根因是自省默认"每条 issue 都是问题"，
+  而 `repo.clean`（全绿）与 `picks.dossier`（每轮固定产出的证据包）是**常态/成功类**：它们的"连续"按设计永远成立、
+  不含任何信息。修法是给规则表加可选字段 `steady: true`（只这两条），并在**唯一实现** `repeats()` 里过滤 ——
+  于是 `--status` 的连续视图同源一起干净。⚠ **不是**把自省关小：**条件类** info（`health.unobserved`
+  "本轮没观测到健康面"、`flow.carried` 的非交易日降级）照旧在 3 轮后升级（N16 那条判据原样保留、仍是负向守卫）。
+  判据：`test/test_loop_regressions.js` §N23 三条（`repo.clean` / `picks.dossier` 连续 3 轮仍是 info
+  且 `repeats()` 不返回 / 负向 `health.unobserved` 照旧 `warn ← info ×3`）。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里
