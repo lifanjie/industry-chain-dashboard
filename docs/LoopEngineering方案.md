@@ -185,7 +185,11 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 - 台账：`data/loop_log.json`（**在数据根、被 `.gitignore` 覆盖**，属运行期状态，不入版本，
   与 `picks_log.json` / `walkforward.json` 同一处置）。保留最近 200 轮。
   表头 = `{version, detailFrom, note, rounds}`：`detailFrom` 给下游"结构化字段从哪轮起可信"（见下）。
-- 每轮记录：`{n, at, phase, issues:[id], issueDetail:[{id, focus, level, baseLevel, escalated, repeated, actions, actionIds}], counts, plan, risk, executed:[{action, status, detail, touched}], verify, git:{head, committed, sha, reverted}, ledger:{ok,error}, botched:{ok, dir, patch, bytes, untracked}, stop, converged, ms}`。
+   ⚠ **`n`（轮号）靠"**已有最大轮号 + 1**"推进（`loop_ledger.nextRound()`），**不是** `rounds.length + 1`**：
+   台账有 **200 轮**上限，到顶后 `slice(-cap)` 会裁掉最早的 ⇒ `length` 恒等于 200 而最大轮号继续涨，
+   用 length 会让**之后每一轮都拿到同一个号**（实测：200 轮夹具连跑 3 轮 ⇒ 末尾轮号 `[199,200,201,201,201]`，
+   201 出现 3 次 ⇒ `--status` 一串同号行、`cleanup` 的孤儿判定（按轮号比）也糊掉）。见 §九 N50。
+   每轮记录：`{n, at, phase, issues:[id], issueDetail:[{id, focus, level, baseLevel, escalated, repeated, actions, actionIds}], counts, plan, risk, executed:[{action, status, detail, touched}], verify, git:{head, committed, sha, reverted}, ledger:{ok,error}, botched:{ok, dir, patch, bytes, untracked}, stop, converged, ms}`。
   ⚠ `issues` 仍是 **id 数组**（`repeats()` 的连续轮次统计按 id 相减、13 轮历史台账也是这个形状）⇒ **不许改成对象**；
   要看结构化字段就读 `issueDetail`（与 `--json` 是**同一个对象**，因为 `--json` 打的就是 `rounds: results`）。
   例：`{"id":"flow.carried","level":"warn","baseLevel":"info","escalated":true,"repeated":13,"actions":0,"actionIds":[]}`
@@ -720,6 +724,19 @@ node scripts/loop.js --list-actions
   判据：`test/test_loop_report.js` §N49 四条，且**与时区无关**：① 每行都带显式偏移、且不再是"没有钟"的写法；
   ② `Date.parse(打印值) === Date.parse(台账的 at)`（**同一个瞬间** ⇒ 既不是把 UTC 数字当本地、也不是凭空加 8 小时）；
   ③ 标题说明了是哪个钟；④ 坏值/缺字段不印 `NaN`、也不因一行坏崩掉整个视图。
+- **N50（台账到 200 轮上限之后，轮号必须继续单调；2026-09-27 从 `record()` 那一行读出来的）**：
+  `runLoop`/`runRound` 原先用 `led.rounds.length + 1` 定轮号 —— 台账**没到顶**时它等于"最大轮号 + 1"，
+  一到顶就错：`saveLedger` 的 `slice(-LEDGER_CAP)` 开始裁掉最早的轮次 ⇒ `length` **恒等于 200**，而最大轮号
+  还在涨 ⇒ **之后每一轮都拿到同一个号**。实测（200 轮夹具 n=1..200，连跑 3 轮）：
+  末尾轮号 `[199,200,201,201,201]`、轮号 **201 出现 3 次** ⇒ `--status` 一串同号行（分不清哪条是哪一轮）、
+  `cleanup.js` 的孤儿判定（按轮号比）跟着糊、台账的"审计链"丢掉身份。**这是"到顶那天才发作"的潜伏缺陷**。
+  修法：`loop_ledger.nextRound(rounds)` = **已有最大轮号 + 1**（本模块同时管 `LEDGER_CAP` 与裁剪 ⇒ 放这里才叫唯一实现），
+  两个调用点（`runRound` 的兜底、`runLoop` 的显式轮号）各改一行（`loop_core` 顶在长度棘轮上限，**一行都不许加**）。
+  ⚠ 顺手防住一个新风险：`Math.max(m, r.n)` 遇到坏 `n`（`normalizeRound` 只修 `issues`/`executed`，`n:"x"` 能活到这儿）
+  会返回 **NaN** ⇒ 轮号写成 "NaN"，比旧的 `length + 1` 还糟 ⇒ 非有限数一律忽略（有断言）。
+  判据：`test/test_loop_report.js` §N50 三条 —— 纯函数（含"这个夹具上 `length+1` 与 `nextRound` **必须不同**"的
+  不空转守卫 + 坏 `n` 免疫）+ **端到端在 200 轮夹具上进程内真跑两轮**（`probe:false`，两轮合计 ~0.5s，
+  与真实现同一条 `runRound → record → saveLedger` 链）：轮号 202/203、台账仍是 200 轮、**零重复**。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里

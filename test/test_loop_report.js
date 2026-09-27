@@ -682,5 +682,34 @@ chk("★ N49（负向）：`at` 是坏值 / 缺字段 ⇒ **不许**印出 `NaN`
   "第 2 轮行=" + JSON.stringify(row49(out49, 2).slice(0, 60)) + " / 第 3 轮行=" + JSON.stringify(row49(out49, 3).slice(0, 60)));
 try { fs.rmSync(tmp49, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
+/* ---------------- N50. 台账到 200 轮上限之后，轮号必须继续单调（旧实现每轮都退回同一个号） ---------------- */
+sec("N50 · 台账上限之后：轮号要**靠最大轮号**推进（旧实现 `rounds.length + 1` ⇒ 到顶后每轮都叫 201）");
+const LL50 = require(P("src", "core", "loop_ledger.js"));
+const cap50 = Array.from({ length: 200 }, (_, i) => ({ n: i + 2 }));       /* 到顶的台账：n = 2..201（最早的 1 已被裁掉） */
+chk("★ N50：下一轮轮号 = **最大轮号 + 1**（不是 `length + 1`）—— 守卫不许空转：这个夹具上两者**必须不同**",
+  LL50.nextRound([]) === 1 && LL50.nextRound([{ n: 1 }, { n: 7 }]) === 8 &&
+  cap50.length + 1 !== LL50.nextRound(cap50) && LL50.nextRound(cap50) === 202,
+  "nextRound(到顶夹具)=" + LL50.nextRound(cap50) + " vs 旧的 length+1=" + (cap50.length + 1));
+chk("★ N50：坏 `n`（`normalizeRound` 不管它）不许把轮号毒成 `NaN` —— 非有限数忽略掉继续数",
+  LL50.nextRound([{ n: "x" }, { n: 3 }, null, {}]) === 4 && isFinite(LL50.nextRound([{ n: null }])),
+  "nextRound([{n:'x'},{n:3}])=" + LL50.nextRound([{ n: "x" }, { n: 3 }]));
+const tmp50 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep50-"));
+const d50 = path.join(tmp50, "data");
+fs.mkdirSync(d50, { recursive: true });
+CO.saveLedger(d50, { version: 1, rounds: cap50.map(x => Object.assign({ at: "2026-09-01T00:00:00.000Z", phase: "noop",
+  issues: [], executed: [], counts: { blocker: 0, warn: 0, info: 0 }, verify: null, ledger: { ok: true, error: null }, git: {} }, x)) }, {});
+/* 端到端用**进程内**真跑（`probe:false` ⇒ 不跑门禁探针，两轮合计 0.5s）：夹具与真实现同一条 `runRound` → `record` → `saveLedger` 链 */
+const nums50 = [];
+for (let i = 0; i < 2; i++) {
+  const r50 = await CO.runRound({ root: ROOT, dir: d50, probe: false, focus: ["data"], skip: ["data.chain-step"], ledger: CO.loadLedger(d50, {}), log: () => { } });
+  nums50.push(r50.n);
+}
+const n50 = CO.loadLedger(d50, {}).rounds.map(r => r.n);
+const dup50 = n50.filter((n, i) => n50.indexOf(n) !== i);
+chk("★ N50（端到端，到顶台账上真跑两轮）：轮号 202/203、台账仍是 200 轮、**零重复**（旧实现是 201/201、201 出现 3 次）",
+  JSON.stringify(nums50) === "[202,203]" && n50.length === 200 && Math.max.apply(null, n50) === 203 && dup50.length === 0,
+  "轮号 " + JSON.stringify(nums50) + " / 台账 " + n50.length + " 轮 / 末尾 " + JSON.stringify(n50.slice(-4)) + " / 重复 " + JSON.stringify(dup50));
+try { fs.rmSync(tmp50, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

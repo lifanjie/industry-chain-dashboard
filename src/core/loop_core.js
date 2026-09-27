@@ -40,7 +40,7 @@ const verifyMod = require("./loop_verify.js");
 const gitMod = require("./loop_git.js");
 
 /* 台账读写拆到了 `loop_ledger.js`（`loop_core` 贴死文件长度棘轮：见该文件头部），这里**再导出** ⇒ 调用点不变 */
-const { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger } = require("./loop_ledger.js");
+const { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, nextRound } = require("./loop_ledger.js");
 const BRIEF_DIR = "loop_briefs";
 const NODE = process.execPath;
 /** 数据根在仓库内时，判"**循环要写的文件**会不会被 git 忽略"；不在仓库内返回 null。
@@ -121,7 +121,7 @@ async function runRound(opts) {
   /* ★ N31：形状不对的轮次**要报出来**（光容忍不报 = 把一次真异常吃成静默；留证文件是 `.shapes-bad`） */
   if (led.badRounds) log("  ⚠ 台账里有 " + led.badRounds + " 轮**形状不对**（`issues`/`executed` 不是数组）⇒ 已按最小骨架读" +
     (led.shapeEvidence ? "，原件另存 " + path.basename(led.shapeEvidence) : "") + "；请人工看一眼这份台账");
-  const n = o.round || (led.rounds.length + 1);
+  const n = o.round || nextRound(led.rounds);
   const deadline = o.budgetMs ? now + o.budgetMs : null;
   const budget = { ms: o.budgetMs || null, leftMs: () => (deadline ? deadline - Date.now() : Infinity) };
 
@@ -421,7 +421,7 @@ async function runLoop(opts) {
   let led = loadLedger(o.dir || DATA, { fs: o.fs });
   for (let i = 0; i < rounds; i++) {
     if (i > 0 && o.gapMs) sleepSync(o.gapMs);
-    const r = await runRound(Object.assign({}, o, { ledger: led, round: led.rounds.length + 1 }));
+    const r = await runRound(Object.assign({}, o, { ledger: led, round: nextRound(led.rounds) }));
     out.push(r);
     led = { version: 1, rounds: led.rounds.concat([r]) };
     if (r.stop) {

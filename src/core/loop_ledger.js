@@ -23,6 +23,17 @@ const LEDGER_CAP = 200;
 
 function ledgerPath(dir) { return path.join(dir, LEDGER_NAME); }
 
+/** ★ N50：下一轮的轮号 = **已有最大轮号 + 1**（**不是** `rounds.length + 1`）。
+ *   台账有 `LEDGER_CAP`（200）上限 ⇒ 到顶后 `slice(-cap)` 开始裁掉最早的轮次：`length` 从此**恒等于 200**，
+ *   而最大轮号还在涨 ⇒ 用 length 会让**之后每一轮都拿到同一个号**。实测（2026-09-27，200 轮夹具跑 3 轮）：
+ *   末尾轮号 `[199,200,201,201,201]` —— 轮号 201 出现 **3 次** ⇒ 台账里分不清哪条是哪一轮，
+ *   `--status` 印出一串同号行，`cleanup.js` 的孤儿判定（按轮号比）也跟着糊。 */
+function nextRound(rounds) {
+  /* ⚠ 必须对**坏 `n` 免疫**：`normalizeRound`（N31）只修 `issues`/`executed`，一个 `n:"x"` 能活到这儿，
+   *   而 `Math.max(m, "x")` = **NaN** ⇒ 轮号会写成 "NaN"（比旧的 `length + 1` 还糟）。非有限数一律忽略。 */
+  return (rounds || []).reduce((m, r) => { const v = Number(r && r.n); return isFinite(v) ? Math.max(m, v) : m; }, 0) + 1;
+}
+
 /** 只读判"文件在不在"：真实 fs 与夹具 memFs 都吃这一套（memFs 没有 existsSync） */
 function probeable(fsx, p) { try { fsx.readFileSync(p); return true; } catch (e) { return false; } }
 
@@ -80,4 +91,4 @@ function saveLedger(dir, ledger, deps) {
   }
 }
 
-module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger };
+module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, nextRound };
