@@ -266,7 +266,7 @@ function briefFacts(dir, rounds) { return require("../src/core/loop_ledger.js").
  *   `needsHuman` = `attention` 非空 —— 就是"要不要人来看"的机器可读版；⚠ 它**只看台账**，数据面另跑 `--dry`。 */
 function statusJson(o) {
   const core = require("../src/core/loop_core.js");
-  const led = core.loadLedger(o.dir, {});
+  const led = core.loadLedger(o.dir, { readOnly: true });   /* ★ N81：`--status` 是**看**台账 ⇒ 不许动文件（含 A13/N31 的改名/另存） */
   const cf = conflictFacts(o.dir, led.rounds);
   const rep = require("../src/core/loop_diag.js").repeats(null, { ledger: led });
   const rbFacts = rollbackFacts(o.dir, led.rounds);   /* ★ N67：留证事实只算一次，聚合那句与明细那段共用 */
@@ -278,7 +278,8 @@ function statusJson(o) {
   const briefs = briefFacts(o.dir, led.rounds);
   console.log(JSON.stringify({
     ledger: core.ledgerPath(o.dir), rounds: led.rounds.length, firstRound: led.firstRound || null, detailFrom: led.detailFrom || null,
-    quarantined: led.quarantined || null, quarantineError: led.quarantineError || null, badRounds: led.badRounds || 0, conflicts: cf.files,
+    quarantined: led.quarantined || null, quarantineError: led.quarantineError || null, quarantinePending: led.quarantinePending || null,
+    shapeEvidencePending: led.shapeEvidencePending === true, badRounds: led.badRounds || 0, conflicts: cf.files,
     /* ★ N77：并发留证的**规模**（几份、里面停着几轮、有没有坏 JSON）—— "台账因此缺了几轮"必须能直接读到。 */
     parkedRounds: cf.rounds, unreadableConflicts: cf.unreadable, parkedNumbers: cf.numbers, collisionNumbers: cf.collisions,
     /* ★ N63：留证事实（原件路径 / 台账读不出来的原因 / 回滚副本在不在 / 台账没写成的轮号）——
@@ -301,7 +302,7 @@ function statusJson(o) {
 }
 function showStatus(o) {
   const core = require("../src/core/loop_core.js");
-  const led = core.loadLedger(o.dir, {});
+  const led = core.loadLedger(o.dir, { readOnly: true });   /* ★ N81：`--status` 是**看**台账 ⇒ 不许动文件（含 A13/N31 的改名/另存） */
   /* ★ 说清"看到的是几轮"：旧输出只有"共 N 轮"，而下面只打**尾部 10 行** ——
    *   2026-09-27 运维自检就因为这一句把「failed 6 条」读成了「4 条」。 */
   const shown = led.rounds.length > 10 ? "下表只显示最后 10 轮，全量请读文件" : "下表全部 " + led.rounds.length + " 轮";
@@ -315,16 +316,20 @@ function showStatus(o) {
     "`cleanup.js` 会把它们当**孤儿**（要删得显式 `--only=briefs --days=N --apply`）⇒ 删之前先想清楚。");
   if (led.quarantined) console.log("  ⚠ 上一份台账损坏，已留证改名：" + path.basename(led.quarantined));
   /* ★ N71：改名**失败**时旧实现一个字都不说（`quarantined` 那次会谎报、这条分支根本没有）——
-   *   而"台账损坏 + 没有留证 + 原件还在原地 + 本轮从空台账开始"比"已留证"更需要人看。 */
+   *   而"台账损坏 + 没有留证 + 原件还在原地 + 本轮从空台账开始"比"已留证"更需要人看。
+   *   ★ N81：`--status`/`--dry` 是**只读**命令 ⇒ 改成"没动文件 + 真跑会改名留证"（不许替人做写操作）。 */
+  else if (led.quarantinePending) console.log("  ⚠ 上一份台账损坏；**只读命令没动文件**（真跑会把它改名为 " + path.basename(led.quarantinePending) +
+    " 留证，然后从空台账开始）⇒ 想看诊断请用真跑，或先手动备份这份 " + core.LEDGER_NAME);
   else if (led.quarantineError) console.log("  ⚠ 上一份台账损坏且**留证失败**（" + led.quarantineError + "）：原件仍在 " +
     core.LEDGER_NAME + "（没被搬走）⇒ 本轮从空台账开始，请人工处理（别以为历史已经存好了）");
   /* ★ N31：形状不对的轮次**要报出来**（旧行为：`(r.issues || []).forEach` 抛 TypeError ⇒ 退出码 3、只剩一段栈）
    *   ★ N72：另存这件事必须**说准** —— 失败（原件没留下）/ 用的是早先那份（不是这一份）/ 本轮新存，三种情形读者要能分辨。 */
   if (led.badRounds) console.log("  ⚠ 台账里有 " + led.badRounds + " 轮**形状不对**（`issues`/`executed` 不是数组）⇒ 已按最小骨架读" +
     (led.shapeEvidence
-      ? "，原件另存 " + path.basename(led.shapeEvidence) + (led.shapeEvidenceFresh ? "（**本轮新存**）"
+      ? "，原件另存 " + path.basename(led.shapeEvidence) + (led.shapeEvidenceFresh ? "（**与当前台账逐字节相同** ⇒ 就是这一份）"
         : "，⚠ 但那是**早先**留下的那份副本、**不是这一份**台账（§N31 只存第一次）⇒ 想要这一份的原件请先自己备份")
-      : "，⚠ **另存也没成功**（" + (led.shapeEvidenceError || "原因未知") + "）⇒ 这一份的原件**没留下**，别再动它") +
+      : (led.shapeEvidencePending ? "，**只读命令没另存**（真跑会另存 " + path.basename(String(led.shapeEvidence || "loop_log.json.shapes-bad")) +
+        "，那份才是这一份台账的原件）" : "，⚠ **另存也没成功**（" + (led.shapeEvidenceError || "原因未知") + "）⇒ 这一份的原件**没留下**，别再动它")) +
     "；请人工看一眼这份台账");
   /* ★ 下游（含人）读一个数就知道"结构化字段从哪轮起可信"，不必逐轮判 `Array.isArray`。
    *   空串不代表这轮没问题：老轮次**就是没有**该字段，别把缺失当成"0 条"。 */
@@ -576,7 +581,7 @@ async function main() {
   /* ★ N78：**这一轮跑完，台账是不是完整的？** —— 并发留证里停着的轮次没进主台账（N75 量过：8 个并发进程
    *   有 7 轮只在侧文件里）。`--once` 是任何人/agent 跑的第一条命令，它的汇总与 `--json` 都该说这件事，
    *   否则"读台账的人"会把一份**缺轮**的运行历史当成全部（§N77 只在 `--status` 那一面说了）。 */
-  const cfNow = conflictFacts(o.dir, core.loadLedger(o.dir, {}).rounds);
+  const cfNow = conflictFacts(o.dir, core.loadLedger(o.dir, { readOnly: true }).rounds);   /* ★ N81：汇总只为读数 ⇒ 只读 */
 
   if (o.json) {
     console.log(JSON.stringify({

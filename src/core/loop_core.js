@@ -108,7 +108,7 @@ async function runRound(opts) {
   const run = o.run || actMod.defaultRunner;
   const log = o.log || console.log;
   const now = o.now || t0;
-  const deps = { fs: o.fs, steps: o.steps, cap: o.ledgerCap };
+  const deps = { fs: o.fs, steps: o.steps, cap: o.ledgerCap, readOnly: !!o.dryRun };   /* ★ N81：`--dry` 不写任何文件（含 A13/N31 的改名/另存）⇒ 只读读台账；真跑照旧留证 */
   const fsx = o.fs || fs;
 
   const led = o.ledger || loadLedger(dir, deps);
@@ -120,7 +120,7 @@ async function runRound(opts) {
   const budget = { ms: o.budgetMs || null, leftMs: () => (deadline ? deadline - Date.now() : Infinity) };
 
   log("──── 第 " + n + " 轮 ────");
-  if (led.quarantined || led.quarantineError) log(led.quarantined ? "  ⚠ 台账损坏，已留证改名：" + path.basename(led.quarantined) + "（" + led.error + "）⇒ 本轮从空台账开始" : "  ⚠ 台账损坏且**留证失败**（" + led.quarantineError + "）⇒ 原件仍在，本轮从空台账开始（别以为历史已经存好了）");
+  if (led.quarantined || led.quarantineError || led.quarantinePending) log(led.quarantined ? "  ⚠ 台账损坏，已留证改名：" + path.basename(led.quarantined) + "（" + led.error + "）⇒ 本轮从空台账开始" : (led.quarantinePending ? "  ⚠ 台账损坏；**这是 dry 轮 ⇒ 不动文件**（真跑会把它改为 " + path.basename(led.quarantinePending) + " 留证）⇒ 本轮按空台账诊断" : "  ⚠ 台账损坏且**留证失败**（" + led.quarantineError + "）⇒ 原件仍在，本轮从空台账开始（别以为历史已经存好了）"));
 
   /* ---- git：`ok:false` 是"读不到"，必须与"干净"分开（审计 A2） ---- */
   const git = gitMod.status(root, run);

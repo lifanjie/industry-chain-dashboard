@@ -49,13 +49,20 @@ function normalizeRound(r) {
   return { round: out, bad: true };
 }
 
-/** 读台账。**损坏必须留证**（A13 改名 / N31 另存）后再按可读的部分继续。 */
+/** 读台账。**损坏必须留证**（A13 改名 / N31 另存）后再按可读的部分继续。
+ *   ★ N81：`deps.readOnly`（`--dry` 与 `--status` 传）⇒ **一个文件都不许动**。实测（2026-09-27）：
+ *   这两个命令在**损坏**或**形状不对**的台账上会真的改数据根（改名 / 另存），而文档写着
+ *   `npm run loop:dry` = "只看诊断与计划，**不写任何文件**"、`--status` 也只是"看台账"——
+ *   最先被跑的命令却会动文件（且 dry 常常正是运维上手的第一条）。只读时**照旧如实报**"这里有损坏、
+ *   真跑会改名为 X 留证"（`quarantinePending` / `shapeEvidencePending`），只是**不替人做那个写操作**；
+ *   留证由**真跑**（`runRound`，不传 readOnly）照旧完成 ⇒ A13/N31 的证据链不变。 */
 function loadLedger(dir, deps) {
   const fsx = (deps && deps.fs) || fs;
+  const ro = !!(deps && deps.readOnly);
   const p = ledgerPath(dir);
   let text = null;
   try { text = fsx.readFileSync(p, "utf8"); }
-  catch (e) { return { version: 1, rounds: [], quarantined: null, shapeEvidence: null, badRounds: 0, error: null }; }
+  catch (e) { return { version: 1, rounds: [], quarantined: null, shapeEvidence: null, badRounds: 0, error: null, readOnly: ro }; }
   let j = null;
   try { j = JSON.parse(text); }
   catch (e) {
@@ -66,12 +73,17 @@ function loadLedger(dir, deps) {
      *   原件还留在 `loop_log.json`（下一轮再来一次，每次一个新时间戳）。这正是 §N47/§N63 那条纪律
      *   （"说留了证却不看文件在不在 = 假话"）在**隔离路径**上的第三次重演。 */
     let saved = null, why = null;
+    if (ro) {
+      return { version: 1, rounds: [], quarantined: null, shapeEvidence: null, badRounds: 0, readOnly: true,
+        quarantinePending: bad, quarantineError: null,
+        error: "台账损坏（" + String(e.message).slice(0, 60) + "）**（只读命令没动文件；真跑会把它改名为 " + path.basename(bad) + " 留证）**" };
+    }
     try {
       fsx.renameSync(p, bad);
       if (typeof fsx.existsSync !== "function" || fsx.existsSync(bad)) saved = bad;
     } catch (e2) { why = String((e2 && e2.message) || e2); }
     const reason = String(e.message).slice(0, 80);
-    return { version: 1, rounds: [], quarantined: saved, shapeEvidence: null, badRounds: 0,
+    return { version: 1, rounds: [], quarantined: saved, shapeEvidence: null, badRounds: 0, readOnly: false,
       quarantineError: saved ? null : (why || "改名后没看到留证文件"),
       error: saved ? ("台账损坏（" + reason + "）")
         : ("台账损坏（" + String(e.message).slice(0, 60) + "）且**留证失败**（" + (why || "改名后没看到留证文件") +
@@ -88,16 +100,32 @@ function loadLedger(dir, deps) {
    *        而 X 里根本**不是这一份**台账（实测：内容与当前 `loop_log.json` 逐字节不同）。
    *   ⇒ 多返回三个事实：`shapeEvidenceFresh`（本轮新存）· `shapeEvidenceStale`（用的是早先那份）·
    *     `shapeEvidenceError`（另存失败的原因，此时 `shapeEvidence` 为 null）。 */
-  let shapeEvidence = null, shapeEvidenceFresh = false, shapeEvidenceStale = false, shapeEvidenceError = null;
+  let shapeEvidence = null, shapeEvidenceFresh = false, shapeEvidenceStale = false, shapeEvidenceError = null, shapeEvidencePending = false;
   if (badRounds) {
     const target = p + ".shapes-bad";
-    try {
+    /* ★ N81：只读命令（`--dry` / `--status`）**不许动文件**。但"有没有副本、那副本是不是这一份"仍然要能报——
+     *   ⇒ 只读时把判据从"本轮是不是我写的"换成**内容比对**（`副本内容 === 当前台账文本` 才算"就是这一份"）；
+     *   写路径照旧（刚写完必然是这一份）。这样只读也能给出三种真话：就是这一份 / 早先那份（不是这一份）/
+     *   根本没有副本（只读不会去写，真跑会另存）。 */
+    if (ro) {
+      try {
+        if (probeable(fsx, target)) {
+          shapeEvidence = target;
+          let same = false;
+          try { same = String(fsx.readFileSync(target, "utf8")) === text; } catch (e2) { same = false; }
+          shapeEvidenceFresh = same; shapeEvidenceStale = !same;
+        } else if (typeof fsx.existsSync === "function" && fsx.existsSync(target)) {
+          shapeEvidenceError = "同名路径存在但不是可读文件（另存不可能成功）";
+        } else shapeEvidencePending = true;
+      } catch (e) { shapeEvidencePending = true; }
+    } else try {
       if (probeable(fsx, target)) { shapeEvidence = target; shapeEvidenceStale = true; }
       else { fsx.writeFileSync(target, text, "utf8"); shapeEvidence = target; shapeEvidenceFresh = true; }
     } catch (e) { shapeEvidenceError = String((e && e.message) || e); shapeEvidence = null; }
   }
   return { version: j.version || 1, rounds: fixed.map(x => x.round), quarantined: null, shapeEvidence: shapeEvidence,
     shapeEvidenceFresh: shapeEvidenceFresh, shapeEvidenceStale: shapeEvidenceStale, shapeEvidenceError: shapeEvidenceError,
+    shapeEvidencePending: shapeEvidencePending, readOnly: ro,
     badRounds: badRounds, error: null, detailFrom: j.detailFrom || null, firstRound: j.firstRound || (fixed[0] ? fixed[0].round.n : null) };
 }
 

@@ -143,7 +143,10 @@ chk("★ N63：`ledgerNotWritten` / `revertedNoEvidence` / `conflicts` / `waits`
   /台账未写成/.test(evH) && /另有 1 轮/.test(evH) && /有 1 份\*\*并发留证/.test(evH) && /没跑\*\*（2 个/.test(evH) && /`issueDetail` 自第 4 轮起/.test(evH),
   "JSON=" + JSON.stringify({ nw: evJ && evJ.ledgerNotWritten, rev: evJ && evJ.revertedNoEvidence, cf: evJ && evJ.conflicts.length, w: evJ && evJ.waits.length, df: evJ && evJ.detailFrom }));
 const dBad = path.join(tmp, "data-shape"); fs.mkdirSync(dBad, { recursive: true });
-fs.writeFileSync(path.join(dBad, "loop_log.json"), JSON.stringify({ version: 1, rounds: [{ n: 1, at: "2026-09-28T01:00:00Z", phase: "nochange", issues: "坏掉了", executed: [] }] }), "utf8");
+const badLedText = JSON.stringify({ version: 1, rounds: [{ n: 1, at: "2026-09-28T01:00:00Z", phase: "nochange", issues: "坏掉了", executed: [] }] });
+fs.writeFileSync(path.join(dBad, "loop_log.json"), badLedText, "utf8");
+/* ★ N81 之后 `--status` 是只读的、不会自己去写副本 ⇒ 这里**预置**一份内容相同的副本（= "那份就是这一份台账"）。 */
+fs.writeFileSync(path.join(dBad, "loop_log.json.shapes-bad"), badLedText, "utf8");
 const badH = txt(run(["--status", "--dir=" + dBad])), badJ = parseJson(run(["--status", "--json", "--dir=" + dBad]).stdout);
 chk("★ N63：形状不对的台账 ⇒ 机器面给出 `shapeEvidence` 路径，且**那个文件真的在磁盘上**（人看的那面报同一个文件名）",
   !!badJ && badJ.badRounds === 1 && typeof badJ.shapeEvidence === "string" && fs.existsSync(badJ.shapeEvidence) &&
@@ -361,9 +364,10 @@ chk("★ N71 对照（守卫不许空转）：改名**成功** ⇒ `quarantined`
 const corrupt15 = () => { const d = path.join(tmp, "d15-" + Math.random().toString(36).slice(2, 8)); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, "loop_log.json"), badJson15, "utf8"); return d; };
 const d15h = corrupt15(), d15j = corrupt15();
 const h15 = txt(run(["--status", "--dir=" + d15h])), j15 = parseJson(run(["--status", "--json", "--dir=" + d15j]).stdout);
-chk("★ N71（端到端，真改名）：人看那面点名被搬走的文件、机器面 `quarantined` 非空且**那个文件真在磁盘上**、`quarantineError` 为 null（此前机器面这一格没有任何「文件在不在」的核实）",
-  /已留证改名：loop_log\.json\.corrupt-/.test(h15) && !!j15 && typeof j15.quarantined === "string" && fs.existsSync(j15.quarantined) &&
-  j15.quarantineError === null && j15.rounds === 0 && j15.attention.some(x => /一轮都没有/.test(x)),
+chk("★ N71（端到端；★N81 起 `--status` 是**只读**的）：损坏台账上人看说「**只读命令没动文件**」并给出真跑会用的改名；机器面 `quarantined:null` + `quarantinePending` 指向 `*.corrupt-*`；**原件仍在原地**（`--status` 不再替人搬文件）",
+  /只读命令没动文件/.test(h15) && /真跑会把它改名为 loop_log\.json\.corrupt-/.test(h15) && !!j15 &&
+  j15.quarantined === null && typeof j15.quarantinePending === "string" && /\.corrupt-/.test(j15.quarantinePending) &&
+  fs.existsSync(path.join(d15h, "loop_log.json")) && j15.rounds === 0 && j15.attention.some(x => /一轮都没有/.test(x)),
   "JSON.quarantined=" + (j15 && path.basename(j15.quarantined || "")) + " / 存在=" + (j15 && j15.quarantined ? fs.existsSync(j15.quarantined) : "（null）"));
 
 /* ---------------- 16. §N31 的"另存"要说准：本轮新存 / 早先那份（不是这一份）/ 另存失败 ---------------- */
@@ -374,21 +378,23 @@ const mkSb = (tag, pre) => {
   fs.writeFileSync(path.join(d, "loop_log.json"), badLed16, "utf8");
   if (pre === "dir") fs.mkdirSync(path.join(d, "loop_log.json.shapes-bad"), { recursive: true });
   if (pre === "stale") fs.writeFileSync(path.join(d, "loop_log.json.shapes-bad"), "{ 上一份台账 }\n", "utf8");
+  if (pre === "same") fs.writeFileSync(path.join(d, "loop_log.json.shapes-bad"), badLed16, "utf8");
   return d;
 };
 const sb16 = (tag, pre) => { const d = mkSb(tag, pre); return { d: d, h: txt(run(["--status", "--dir=" + d])), j: parseJson(run(["--status", "--json", "--dir=" + d]).stdout) }; };
-/* ⚠ "本轮新存"这条**必须每个视图一个全新目录**：人看那面会真的把副本写出来 ⇒ 同一个目录上再跑 JSON
- *   就变成"命中早先那份"（`fresh=false`）。这个坑 §N63/§N65/§N71 各踩过一次，本轮**守卫自己也踩了一次**。 */
-const freshH = txt(run(["--status", "--dir=" + mkSb("freshH", null)]));
-const freshJ = parseJson(run(["--status", "--json", "--dir=" + mkSb("freshJ", null)]).stdout);
+/* ⚠ §N81 之后判据改成**内容比对**（"那份副本是不是这一份"），不再看"谁写的"：
+ *   只读命令（`--status`/`--dry`）不写文件，所以"本轮新存"要先由**真跑**把副本写出来，再读。 */
+const freshD16 = mkSb("freshSame", "same");   /* ★ N81：副本预置成**与台账逐字节相同**（只读命令不写文件，靠内容比对判"就是这一份"） */
+const freshH = txt(run(["--status", "--dir=" + freshD16]));
+const freshJ = parseJson(run(["--status", "--json", "--dir=" + freshD16]).stdout);
 const stale16 = sb16("stale", "stale"), fail16 = sb16("fail", "dir");
-chk("★ N72：本轮新存 ⇒ 人看印「**本轮新存**」、机器面 `shapeEvidenceFresh:true`，且那份副本的内容**就是这一份**台账（逐字节相等）",
-  /本轮新存/.test(freshH) && freshJ && freshJ.shapeEvidenceFresh === true && freshJ.shapeEvidenceError === null &&
+chk("★ N72：副本**与当前台账逐字节相同** ⇒ 人看说「就是这一份」、机器面 `shapeEvidenceFresh:true`（判据是**内容比对**：只读命令不写文件，仍能判断「这份副本是不是这一份」）",
+  /与当前台账逐字节相同/.test(freshH) && freshJ && freshJ.shapeEvidenceFresh === true && freshJ.shapeEvidenceError === null &&
   fs.readFileSync(freshJ.shapeEvidence, "utf8") === badLed16,
   "fresh=" + JSON.stringify(freshJ && freshJ.shapeEvidenceFresh));
 chk("★ N72：命中**早先**留下的那份 ⇒ 人看必须说「**不是这一份**」（实测那份内容与当前台账**不相等**），机器面 `shapeEvidenceFresh:false` —— 旧实现直接印「原件另存 X」，替一份旧快照背书",
   /不是这一份/.test(stale16.h) && stale16.j && stale16.j.shapeEvidenceFresh === false &&
-  fs.readFileSync(stale16.j.shapeEvidence, "utf8") !== badLed16 && !/本轮新存/.test(stale16.h),
+  fs.readFileSync(stale16.j.shapeEvidence, "utf8") !== badLed16 && !/逐字节相同/.test(stale16.h),
   "stale fresh=" + JSON.stringify(stale16.j && stale16.j.shapeEvidenceFresh) + " / 内容不等=" + (fs.readFileSync(stale16.j.shapeEvidence, "utf8") !== badLed16));
 chk("★ N72：另存**失败**（同名目录占位）⇒ 人看必须说「**另存也没成功**」且**不许**出现「原件另存」，机器面 `shapeEvidence:null` + `shapeEvidenceError` 非空（旧实现这条信息整个消失，读者以为原件已留）",
   /另存也没成功/.test(fail16.h) && !/原件另存/.test(fail16.h) && fail16.j && fail16.j.shapeEvidence === null &&
@@ -586,6 +592,47 @@ chk("★ N80：侧文件**写成功**时 `conflict` 指向**真实存在**的那
   wOk23.ok === false && !!wOk23.conflict && fs.existsSync(wOk23.conflict) &&
   fs.readFileSync(wOk23.conflict, "utf8").indexOf("T2-ours") >= 0,
   "conflict=" + (wOk23.conflict ? path.basename(wOk23.conflict) : "null") + " / 存在=" + (wOk23.conflict ? fs.existsSync(wOk23.conflict) : "-"));
+
+/* ---------------- 24. `--dry`/`--status` 在**坏台账**上也不许动文件（N81；§N62 只测了空根） ---------------- */
+sec("24. `--dry` / `--status` 是读命令：坏台账/形状不对的台账上**一个文件都不许动**（此前会改名 / 另存）；真跑照旧留证");
+const mkBad24 = (tag, kind) => {
+  const d = path.join(tmp, "d24-" + tag); fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(d, "loop_log.json"), kind === "corrupt" ? "{ 这不是 JSON" :
+    JSON.stringify({ version: 1, rounds: [{ n: 1, at: "T1", phase: "noop", issues: "坏掉了", executed: [] }] }), "utf8");
+  return d;
+};
+const RUN24 = "--focus=data --skip=data.chain-step";
+const c24h = mkBad24("ch", "corrupt"), before24ch = snapTree(c24h);
+const h24c = txt(run(["--status", "--dir=" + c24h])), c24hAfter = snapTree(c24h);
+const c24j = parseJson(run(["--status", "--json", "--dir=" + mkBad24("cj", "corrupt")]).stdout);
+const c24d = mkBad24("cd", "corrupt"), before24cd = snapTree(c24d);
+run(["--once", "--dry"].concat(RUN24.split(" ")).concat(["--dir=" + c24d]));
+chk("★ N81：**损坏**的台账上：`--status` 与 `--once --dry` 之后数据根**逐字未变**（此前前者会改名、后者也会改名 —— 而文档写着 dry「不写任何文件」），且两面都明说「只读命令没动文件 + 真跑会改名留证」",
+  JSON.stringify(before24ch) === JSON.stringify(c24hAfter) && c24hAfter.length === 1 && !/corrupt-/.test(c24hAfter.join(",")) &&
+  JSON.stringify(before24cd) === JSON.stringify(snapTree(c24d)) &&
+  /只读命令没动文件/.test(h24c) && /真跑会把它改名为 loop_log\.json\.corrupt-/.test(h24c) &&
+  !!c24j && c24j.quarantined === null && typeof c24j.quarantinePending === "string" && /\.corrupt-/.test(c24j.quarantinePending),
+  "status 后目录=" + JSON.stringify(c24hAfter) + " / dry 后目录=" + JSON.stringify(snapTree(c24d)));
+const s24 = mkBad24("sh", "shape"), before24s = snapTree(s24);
+const h24s = txt(run(["--status", "--dir=" + s24])), s24d = mkBad24("sd", "shape");
+run(["--once", "--dry"].concat(RUN24.split(" ")).concat(["--dir=" + s24d]));
+const s24j = parseJson(run(["--status", "--json", "--dir=" + mkBad24("sj", "shape")]).stdout);
+chk("★ N81：**形状不对**的台账上：`--status` 与 `--dry` 都不另存（目录里不许出现 `.shapes-bad`）—— 但 `badRounds` 照旧报、两面都说「只读命令没另存 + 真跑会另存」",
+  JSON.stringify(before24s) === JSON.stringify(snapTree(s24)) && JSON.stringify(snapTree(s24d)).indexOf("shapes-bad") < 0 &&
+  /只读命令没另存/.test(h24s) && /真跑会另存 loop_log\.json\.shapes-bad/.test(h24s) &&
+  !!s24j && s24j.badRounds === 1 && s24j.shapeEvidencePending === true && s24j.shapeEvidence === null,
+  "status 后目录=" + JSON.stringify(snapTree(s24)) + " / dry 后目录=" + JSON.stringify(snapTree(s24d)));
+const c24r = mkBad24("cr", "corrupt");
+run(["--once"].concat(RUN24.split(" ")).concat(["--dir=" + c24r]));
+const r24files = snapTree(c24r);
+chk("★ N81 对照（守卫不许空转）：**真跑**照旧留证（损坏 ⇒ 目录里出现 `loop_log.json.corrupt-*`；形状不对 ⇒ 出现 `.shapes-bad`）—— 只读化**不许**把 A13/N31 的证据链一起关掉",
+  r24files.some(f => /loop_log\.json\.corrupt-/.test(f)),
+  "真跑后目录=" + JSON.stringify(r24files));
+const s24r = mkBad24("sr", "shape");
+run(["--once"].concat(RUN24.split(" ")).concat(["--dir=" + s24r]));
+chk("★ N81 对照（形状不对那一半）：真跑后 `.shapes-bad` 真的写出来了（A13 的另一半同理）",
+  snapTree(s24r).some(f => /loop_log\.json\.shapes-bad/.test(f)),
+  "真跑后目录=" + JSON.stringify(snapTree(s24r)));
 
 (async () => {
   /* ★ N80：**记录里要有侧文件路径**（此前只在 `error` 的散文里 ⇒ 机器面得靠字符串解析才找得到自己那份）。
