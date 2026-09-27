@@ -56,7 +56,7 @@ chk("★ N61：`--dry --json` ⇒ stdout **整体**可解析成 JSON（不是「
   "exit " + rDj.status + " / 顶层键 " + (jDj ? Object.keys(jDj).join(",") : "（解析失败）"));
 const rSj = run(["--status", "--json", "--dir=" + dEmpty]), jSj = parseJson(rSj.stdout);
 const NEED = ["ledger", "rounds", "firstRound", "detailFrom", "quarantined", "badRounds", "conflicts", "lastRound", "waits", "attention", "needsHuman", "note",
-  "shapeEvidence", "ledgerError", "rollback", "revertedNoEvidence", "ledgerNotWritten"];   /* ★ N63 追加 5 个（留证/没写成的轮号） */
+  "shapeEvidence", "ledgerError", "rollback", "revertedNoEvidence", "ledgerNotWritten", "quarantineError"];   /* ★ N63 追加 5 个（留证/没写成的轮号）+ ★ N71 追加 quarantineError */
 chk("★ N61：`--status --json` ⇒ 整体可解析，且**必需键一个不少**（下游脚本就按这些键读）",
   rSj.status === 0 && !!jSj && NEED.every(k => Object.prototype.hasOwnProperty.call(jSj, k)),
   "缺：" + (jSj ? (NEED.filter(k => !Object.prototype.hasOwnProperty.call(jSj, k)).join(",") || "无") : "（解析失败）"));
@@ -335,6 +335,35 @@ chk("★ N70 对照（守卫不许空转）：合法参数照旧 exit 0（默认
   clean14([]).status === 0 && clean14(["--days=30"]).status === 0 && clean14(["--only=dist-zips"]).status === 0 &&
   /报告（默认不进删除计划）/.test(txt(clean14([]))) && /证据包/.test(txt(clean14([]))),
   "exit " + [clean14([]).status, clean14(["--days=30"]).status, clean14(["--only=dist-zips"]).status].join("/"));
+
+/* ---------------- 15. 台账隔离：**声称"已留证改名"之前必须先核实它发生了**（N71） ---------------- */
+sec("15. 台账损坏的隔离（A13）：改名成功才许说「已留证改名」；改名失败必须说「留证失败、原件还在」");
+const LL15 = require(P("src", "core", "loop_ledger.js"));
+const badJson15 = "{ 这不是 JSON";
+const mem15 = (renameFails) => {
+  const files = { "V\\data\\loop_log.json": badJson15 };
+  return {
+    _files: files,
+    readFileSync: (p) => { if (files[p] == null) { const e = new Error("ENOENT " + p); e.code = "ENOENT"; throw e; } return files[p]; },
+    renameSync: (a, b) => { if (renameFails) { const e = new Error("EPERM: operation not permitted, rename"); e.code = "EPERM"; throw e; } files[b] = files[a]; delete files[a]; },
+    existsSync: (p) => files[p] != null, writeFileSync: () => { }, mkdirSync: () => { }
+  };
+};
+const fail15 = LL15.loadLedger("V\\data", { fs: mem15(true) });
+const ok15 = LL15.loadLedger("V\\data", { fs: mem15(false) });
+chk("★ N71：改名**失败** ⇒ `quarantined` 必须是 **null**（不是一份不存在的路径），且 `error` 要说清「留证失败 + 原件仍在」（实测旧实现无条件返回那个路径 ⇒ 两个视图照念「已留证改名：<不存在>」）",
+  fail15.quarantined === null && /留证失败/.test(fail15.error) && /原件仍在/.test(fail15.error) && typeof fail15.quarantineError === "string" && fail15.rounds.length === 0,
+  "quarantined=" + JSON.stringify(fail15.quarantined) + " / error=" + String(fail15.error).slice(-60));
+chk("★ N71 对照（守卫不许空转）：改名**成功** ⇒ `quarantined` 指向真留下的那份、`quarantineError` 为 null（正常路径不许被这条修复挡掉）",
+  !!ok15.quarantined && /\.corrupt-/.test(ok15.quarantined) && ok15.quarantineError === null && ok15.rounds.length === 0,
+  "quarantined=" + JSON.stringify(ok15.quarantined));
+const corrupt15 = () => { const d = path.join(tmp, "d15-" + Math.random().toString(36).slice(2, 8)); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, "loop_log.json"), badJson15, "utf8"); return d; };
+const d15h = corrupt15(), d15j = corrupt15();
+const h15 = txt(run(["--status", "--dir=" + d15h])), j15 = parseJson(run(["--status", "--json", "--dir=" + d15j]).stdout);
+chk("★ N71（端到端，真改名）：人看那面点名被搬走的文件、机器面 `quarantined` 非空且**那个文件真在磁盘上**、`quarantineError` 为 null（此前机器面这一格没有任何「文件在不在」的核实）",
+  /已留证改名：loop_log\.json\.corrupt-/.test(h15) && !!j15 && typeof j15.quarantined === "string" && fs.existsSync(j15.quarantined) &&
+  j15.quarantineError === null && j15.rounds === 0 && j15.attention.some(x => /一轮都没有/.test(x)),
+  "JSON.quarantined=" + (j15 && path.basename(j15.quarantined || "")) + " / 存在=" + (j15 && j15.quarantined ? fs.existsSync(j15.quarantined) : "（null）"));
 
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 H.done();

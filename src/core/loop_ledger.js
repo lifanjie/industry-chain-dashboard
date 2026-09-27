@@ -59,8 +59,23 @@ function loadLedger(dir, deps) {
   let j = null;
   try { j = JSON.parse(text); }
   catch (e) {
-    const bad = p + ".corrupt-" + new Date().toISOString().replace(/[:.]/g, "-"); try { fsx.renameSync(p, bad); } catch (e2) { /* 留证失败也要能继续 */ }
-    return { version: 1, rounds: [], quarantined: bad, shapeEvidence: null, badRounds: 0, error: "台账损坏（" + String(e.message).slice(0, 80) + "）" };
+    const bad = p + ".corrupt-" + new Date().toISOString().replace(/[:.]/g, "-");
+    /* ★ N71：**声称留证之前先核实它真的发生了**。旧实现 `try { renameSync } catch {}` 之后**无条件**
+     *   返回 `quarantined: bad` —— 改名失败（只读卷 / 文件被占用 / 权限不足，都是真实故障）时，
+     *   这一份"留证"**根本不存在**，而两个视图都会照念「已留证改名：<不存在的文件名>」、
+     *   原件还留在 `loop_log.json`（下一轮再来一次，每次一个新时间戳）。这正是 §N47/§N63 那条纪律
+     *   （"说留了证却不看文件在不在 = 假话"）在**隔离路径**上的第三次重演。 */
+    let saved = null, why = null;
+    try {
+      fsx.renameSync(p, bad);
+      if (typeof fsx.existsSync !== "function" || fsx.existsSync(bad)) saved = bad;
+    } catch (e2) { why = String((e2 && e2.message) || e2); }
+    const reason = String(e.message).slice(0, 80);
+    return { version: 1, rounds: [], quarantined: saved, shapeEvidence: null, badRounds: 0,
+      quarantineError: saved ? null : (why || "改名后没看到留证文件"),
+      error: saved ? ("台账损坏（" + reason + "）")
+        : ("台账损坏（" + String(e.message).slice(0, 60) + "）且**留证失败**（" + (why || "改名后没看到留证文件") +
+           "）⇒ 原件仍在 " + LEDGER_NAME + "，请人工处理") };
   }
   const raw = Array.isArray(j.rounds) ? j.rounds : [];
   const fixed = raw.map(normalizeRound);

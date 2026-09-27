@@ -253,7 +253,7 @@ function statusJson(o) {
   const briefs = briefFacts(o.dir, led.rounds);
   console.log(JSON.stringify({
     ledger: core.ledgerPath(o.dir), rounds: led.rounds.length, firstRound: led.firstRound || null, detailFrom: led.detailFrom || null,
-    quarantined: led.quarantined || null, badRounds: led.badRounds || 0, conflicts: conflict,
+    quarantined: led.quarantined || null, quarantineError: led.quarantineError || null, badRounds: led.badRounds || 0, conflicts: conflict,
     /* ★ N63：留证事实（原件路径 / 台账读不出来的原因 / 回滚副本在不在 / 台账没写成的轮号）——
      *   此前机器面一件都没有，agent 只能看到"有 3 轮回滚留了证"这种**没有下一步**的句子。
      *   `ledgerNotWritten` 与表格、`attentionItems()` **同窗**（最近 10 轮），不是"全台账"：
@@ -286,6 +286,10 @@ function showStatus(o) {
     "（现存从第 " + led.firstRound + " 轮起）。那些轮次的记录只剩 `data/loop_briefs/round-N.md` —— " +
     "`cleanup.js` 会把它们当**孤儿**（要删得显式 `--only=briefs --days=N --apply`）⇒ 删之前先想清楚。");
   if (led.quarantined) console.log("  ⚠ 上一份台账损坏，已留证改名：" + path.basename(led.quarantined));
+  /* ★ N71：改名**失败**时旧实现一个字都不说（`quarantined` 那次会谎报、这条分支根本没有）——
+   *   而"台账损坏 + 没有留证 + 原件还在原地 + 本轮从空台账开始"比"已留证"更需要人看。 */
+  else if (led.quarantineError) console.log("  ⚠ 上一份台账损坏且**留证失败**（" + led.quarantineError + "）：原件仍在 " +
+    core.LEDGER_NAME + "（没被搬走）⇒ 本轮从空台账开始，请人工处理（别以为历史已经存好了）");
   /* ★ N31：形状不对的轮次**要报出来**（旧行为：`(r.issues || []).forEach` 抛 TypeError ⇒ 退出码 3、只剩一段栈） */
   if (led.badRounds) console.log("  ⚠ 台账里有 " + led.badRounds + " 轮**形状不对**（`issues`/`executed` 不是数组）⇒ 已按最小骨架读" +
     (led.shapeEvidence ? "，原件另存 " + path.basename(led.shapeEvidence) : "") + "；请人工看一眼这份台账");

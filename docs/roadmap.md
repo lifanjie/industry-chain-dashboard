@@ -1064,3 +1064,38 @@ AGENTS.md §0c 与方案 §九 的"守卫在**五套**"同步改成**六套**。
 ⑤ `loop_core.js` **顶格 450/450**（lint 口径）⇒ 下次改它必须先拆或省行；
 ⑥ 下一轮候选：`cleanup.js` 的 `dist-zips` 档（"只留最新一个 zip"，判据是 mtime 排序 —— mtime 相同/不可读时留哪一个？）
 与"判据碰不到的字节"那段的退役判据；以及 `loop_verify` 阶梯在"留证失败"时给出的 `phase` 是否如实。
+
+## 二百七十七、A13 的"已留证改名"从没核实过（N71）（2026-09-27）
+
+**靶子**：`loadLedger()` 的损坏分支（A13）是 `try { renameSync(p, bad) } catch (e2) {}` 然后**无条件**返回
+`quarantined: bad`。用**注入 fs**（`renameSync` 抛 EPERM —— 只读卷 / 文件被占用 / 权限不足，都是真实故障）实测：
+`quarantined` 仍是一份**根本不存在**的路径、`error` 只说"台账损坏"。于是三处消费者都在照念假话：
+`loop_core` 的轮次日志、`--status`（「上一份台账损坏，已留证改名：X」）、`--status --json` 的 `quarantined`。
+**真正的后果**：原件**还留在 `loop_log.json`**（下一轮再来一次、每次一个新时间戳），而读的人以为历史已存好。
+
+这是 §N47/§N63 那条纪律（"说留了证却不看文件在不在 = 假话"）在**隔离路径**上的第三次重演，同一类盲区第 **7** 次。
+
+**做了什么**（不碰任何基线）：`renameSync` 之后**核实**（`existsSync(bad)`；注入 fs 没实现 `existsSync` 时按成功计）；
+成功才给 `quarantined`；失败则 `quarantined: null` + 新字段 `quarantineError`，并把 `error` 写成
+「台账损坏（原因）**且留证失败**（原因）⇒ 原件仍在 `loop_log.json`，请人工处理」。三处消费者同步：
+`loop_core` 的日志分支（**同一行内三元**，不增行数 —— 该文件**顶格 450/450**）、`--status` 新增一条
+「上一份台账损坏且**留证失败**（…）：原件仍在 `loop_log.json`（没被搬走）⇒ 本轮从空台账开始，请人工处理」、
+`--status --json` 新增第 **18** 个键 `quarantineError`。
+
+**守卫**（`test/test_loop_cli.js` §15，3 项）：注入 fs 改名失败 ⇒ `quarantined === null` + `error` 含「留证失败/原件仍在」；
+**对照**：改名成功 ⇒ `quarantined` 指向真留下的那份、`quarantineError` 为 null；
+**端到端**（⚠ 两个视图各一个**全新**损坏目录 —— 人看那面会真的把文件搬走，这个坑 §N63/§N65 各踩过一次）：
+人看点名 + 机器面 `quarantined` 非空且**该文件真在磁盘上** + `quarantineError` 为 null + `attention` 报「一轮都没有」。
+
+**实测**：改名失败 ⇒ `quarantined=null`、`error` 尾部「…⇒ 原件仍在 loop_log.json，请人工处理」；
+真改名 ⇒ 磁盘上确实多出 `loop_log.json.corrupt-<ts>`、JSON 那一格指向**存在的**文件、第二次读为 null（幂等、不重复谎报）；
+`node test/test_loop_cli.js` ⇒ **39 项全通过**（36 → 39）。
+
+**判据命令**：`node test/test_loop_cli.js`（看"第 15 节"三行）· `node scripts/loop.js --status --dir=<坏台账目录>` · `npm run check`。
+
+**还剩什么**：① **记基线**仍在（`test_loop_cli.js` 运行期项数 36 → 39，基线没动；`--update` 要你点头）；
+② **加锁**（真互斥）仍等你拍板；③ 假红门仍未复现；④ `health.unobserved` 连续 10 轮（要凭据才能点亮）；
+⑤ `loop_core.js` **顶格 450/450**（lint 口径）⇒ 下次改它必须先拆或省行；
+⑥ 下一轮候选：**同类"声称了却没核实"的第三处** —— `.shapes-bad`（§N31 的另存）也只在 `badRounds` 时写一次，
+它失败时 `shapeEvidence` 被置 null（这个分支已有），但 `--status`/`--json` 有没有把"另存失败"说出来值得一查；
+以及 `cleanup.js` 的 `dist-zips` 档与 `loop_verify` 在"留证失败"时的分级。

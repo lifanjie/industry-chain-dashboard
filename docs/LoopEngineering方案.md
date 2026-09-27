@@ -894,6 +894,25 @@ node scripts/loop.js --list-actions
      这两块也交给 `say()`（`--quiet`/`--json` 下一条都不印；**报错照印** —— 参数错/内部错必须说清为什么退出非 0）。
   判据：`node test/test_loop_cli.js` ⇒ **11 项全通过**（真 spawn）；`npm run check` ⇒ **exit 0**（21 条命令、
   16 个套件、CI 一致性 ✓）。
+- **N71（A13 的"已留证改名"**没核实过**：改名失败时它报的是一份**不存在的**留证；2026-09-27）**：
+  `loadLedger()` 的损坏分支是 `try { renameSync(p, bad) } catch (e2) {}` 然后**无条件**返回 `quarantined: bad`。
+  注入 fs（`renameSync` 抛 EPERM —— 只读卷 / 文件被占用 / 权限不足，都是真实故障）实测：
+  `quarantined` 仍是一份**根本不存在**的路径、`error` 只说"台账损坏"，于是三处消费者都会照念假话 ——
+  `loop_core` 的轮次日志（"已留证改名：X ⇒ 本轮从空台账开始"）、`--status`（"上一份台账损坏，已留证改名：X"）、
+  `--status --json` 的 `quarantined`。真正的后果是：**原件还留在 `loop_log.json`**（下一轮再来一次、每次一个新时间戳），
+  而读的人以为历史已经存好了 —— 这是 §N47/§N63 那条纪律（"说留了证却不看文件在不在 = 假话"）
+  在**隔离路径**上的第三次重演，也是同一类盲区第 7 次。
+  修法（不碰任何基线）：`renameSync` 之后**核实**（`existsSync(bad)`，注入 fs 没实现时按成功计）；
+  成功才给 `quarantined`，失败则 `quarantined: null` + 新的 `quarantineError`，并把 `error` 写成
+  「台账损坏（原因）且**留证失败**（原因）⇒ 原件仍在 `loop_log.json`，请人工处理」。三处消费者同步：
+  `loop_core` 的日志分支（同一行内三元，不增行数 —— 该文件**顶格 450/450**）、`--status` 新增一条
+  「上一份台账损坏且**留证失败**（…）：原件仍在 loop_log.json（没被搬走）⇒ 本轮从空台账开始，请人工处理」、
+  `--status --json` 新增第 18 个键 `quarantineError`。
+  判据（`test/test_loop_cli.js` §15，3 项）：注入 fs 让改名失败 ⇒ `quarantined === null` + `error` 含「留证失败/原件仍在」；
+  **对照**：改名成功 ⇒ `quarantined` 指向真留下的那份、`quarantineError` 为 null；
+  **端到端**（两个视图各一个全新损坏目录 —— 人看那面会真的把文件搬走，这个坑 §N63/§N65 各踩过一次）：
+  人看点名 + 机器面 `quarantined` 非空且**该文件真在磁盘上** + `quarantineError` 为 null + `attention` 报「一轮都没有」。
+  判据：`node test/test_loop_cli.js` ⇒ **39 项全通过**；`test_loop_safety.js` §A13（正常的损坏-留证回归）行为不变。
 - **N70（唯一会真删东西的入口，删档参数却是"往宽里猜"：`--days=` 空串 = 全都到期；2026-09-27）**：
   `cleanup.js` 的窗口参数是 `Number(("--days=").slice(7))` ⇒ 探针实测（**只 dry-run**，目标在真实仓库里）：
   ① `--days=`（空串）⇒ `Number("")` = **0** ⇒ 「保留 30 天」变成「**全都到期**」：

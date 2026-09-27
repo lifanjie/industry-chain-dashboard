@@ -120,7 +120,7 @@ async function runRound(opts) {
   const budget = { ms: o.budgetMs || null, leftMs: () => (deadline ? deadline - Date.now() : Infinity) };
 
   log("──── 第 " + n + " 轮 ────");
-  if (led.quarantined) log("  ⚠ 台账损坏，已留证改名：" + path.basename(led.quarantined) + "（" + led.error + "）⇒ 本轮从空台账开始");
+  if (led.quarantined || led.quarantineError) log(led.quarantined ? "  ⚠ 台账损坏，已留证改名：" + path.basename(led.quarantined) + "（" + led.error + "）⇒ 本轮从空台账开始" : "  ⚠ 台账损坏且**留证失败**（" + led.quarantineError + "）⇒ 原件仍在，本轮从空台账开始（别以为历史已经存好了）");
 
   /* ---- git：`ok:false` 是"读不到"，必须与"干净"分开（审计 A2） ---- */
   const git = gitMod.status(root, run);
