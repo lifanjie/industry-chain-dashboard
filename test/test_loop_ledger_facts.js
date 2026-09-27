@@ -662,24 +662,26 @@ chk("★ N91 对照（守卫不许空转）：干净台账 ⇒ 三类条**一条
   !!j31ok && j31ok.needsHuman === false && !j31ok.attention.some(x => /损坏|形状不对|没有留证记录/.test(x)),
   "attention=" + JSON.stringify(j31ok && j31ok.attention));
 
-(async () => {
-  /* ★ N80：**记录里要有侧文件路径**（此前只在 `error` 的散文里 ⇒ 机器面得靠字符串解析才找得到自己那份）。
-   *   走真 `runRound`（内存里给一份**过期**视图 ⇒ 必然并发）：临时数据根 + 只读地看一眼真仓库的 git 状态，
-   *   `focus=data` + `skip=data.chain-step` ⇒ 不执行任何动作、不碰真仓库。 */
-  const CO23 = require(P("src", "core", "loop_core.js"));
-  const d23b = path.join(tmp, "d23b"); fs.mkdirSync(d23b, { recursive: true });
-  LL23.saveLedger(d23b, stale23, {});
-  const staleView23 = LL23.loadLedger(d23b, {});
-  LL23.saveLedger(d23b, { version: 1, rounds: staleView23.rounds.concat([{ n: 2, at: "T2-theirs", phase: "noop", issues: [], executed: [] }]) }, {});
-  const r23 = await CO23.runRound({ root: ROOT, dir: d23b, probe: false, quiet: true, focus: ["data"], skip: ["data.chain-step"], ledger: staleView23, log: () => { } });
-  chk("★ N80（端到端）：并发轮次的记录里 `ledger.conflict` 是**真实存在的侧文件路径**、`alien` 点名对方轮次、`ok:false`（此前记录里只有 `ok/error/rounds/firstRound` 四个键，路径只在 error 文字里）",
-    r23.ledger.ok === false && typeof r23.ledger.conflict === "string" && fs.existsSync(r23.ledger.conflict) &&
-    JSON.stringify(r23.ledger.alien) === "[2]" && Object.keys(r23.ledger).join(",") === "ok,error,rounds,firstRound,conflict,alien",
-    "keys=" + Object.keys(r23.ledger).join(",") + " / conflict=" + (r23.ledger.conflict ? path.basename(r23.ledger.conflict) : "null"));
-  try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
-  H.done();
-})();
-
+/* ---------------- 19. 门禁工具自己的一条**静默变绿**路径（N101：`assert_counts` 的运行期棘轮） ---------------- */
+sec("19. `scripts/assert_counts.js`：**套件没跑通（退出码非 0）必须判违例**（它是「套件崩了」唯一的机器判据）");
+const AC101 = require(P("scripts", "assert_counts.js"));
+const rb101 = { "test/a.js": 10 };
+chk("★ N101：**没跑通 ⇒ 违例**，且排在数值比较**之前**（崩了的套件其项数不可信）；不传 `badExit` / 传空数组 ⇒ 无违例（不许把常态判红）",
+  AC101.compareRuntime(rb101, { "test/a.js": 10 }, ["test/a.js"]).violations.some(v => /没跑通/.test(v)) &&
+  AC101.compareRuntime(rb101, { "test/a.js": 10, "test/b.js": 5 }, ["test/a.js"]).violations[0].indexOf("test/a.js") === 0 &&
+  AC101.compareRuntime(rb101, { "test/a.js": 10 }).violations.length === 0 &&
+  AC101.compareRuntime(rb101, { "test/a.js": 10 }, []).violations.length === 0,
+  "坏退出 ⇒ " + AC101.compareRuntime(rb101, { "test/a.js": 10 }, ["test/a.js"]).violations.length + " 条违例；不传 ⇒ 0 条");
+chk("★ N101：`main()` 在**两个分支都用上**它（旧实现只在 `--update` 那一支检查，门禁模式压根没用 ⇒ 那条路径整条走得通）",
+  /compareRuntime\(base \? base\.counts : null, cur, badExit\)/.test(fs.readFileSync(P("scripts", "assert_counts.js"), "utf8")),
+  "（源码里那次调用带第三个实参）");
+/* ⚠ 这一节的来历（实测，2026-09-28）：一次性工作树里把套件跑到"**摘要行打印之后再抛错**"⇒ 那个套件
+ *   **退出码 1 却打印出完整摘要**、项数恰好等于基线 ⇒ 旧实现只比"解析出来的数" ⇒ **门禁判绿**；
+ *   同口径在一次**缺 `data/`** 的工作树上跑：旧版报 **4** 处违例、**一个字不提**"没跑通"；
+ *   新版报 **13** 处、点名 **9** 个崩掉的套件。
+ *   ⚠ 它为什么住这里、不住 `test/test_constraints.js` 的 assert_counts 一节：**那个文件已贴着长度棘轮**
+ *   （577 + 容差 5），加 14 行当场被 lint 判"热点文件只许拆分、不许加长" —— 而"该拆就拆、判据搬去有余量
+ *   的那一套"正是本仓既有纪律（N92/N99 都这么办的）。 */
 
 (async () => {
   /* ★ N80：**记录里要有侧文件路径**（此前只在 `error` 的散文里 ⇒ 机器面得靠字符串解析才找得到自己那份）。

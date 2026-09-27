@@ -50,10 +50,16 @@ function suiteListFrom(pkg) {
     .map(c => (c.match(/test\/[\w.]+\.js/) || [])[0]);
 }
 
-/** 纯比较（可离线单测）：base/cur 都是 { 套件: 项数 } */
-function compareRuntime(base, cur) {
-  const v = [], n = [];
+/** 纯比较（可离线单测）：base/cur 都是 { 套件: 项数 }；`badExit` = 退出码非 0 的套件名数组。
+ *  ★ N101：**退出码非 0 必须算违例** —— 实测（一次性工作树里注入 "摘要行打印之后再抛错"）：
+ *   被注入的套件**退出码 1、却打印出了完整摘要**（"✓ 全部通过（56 项）"）⇒ 旧实现只比"解析出来的数"
+ *   ⇒ 那个数与基线**正好相等** ⇒ **门禁判绿**。而 `main()` 里 `badExit` 只在 `--update` 那一支被检查，
+ *   门禁模式压根没用它 ⇒ 「套件崩了但基线数没降」这条路能整条走过去（本仓最忌讳的"静默变绿"）。
+ *   ⚠ 顺序要紧：这条要排在数值比较**之前**（崩了的套件其项数不可信，先说崩了再说项数）。 */
+function compareRuntime(base, cur, badExit) {
+  const v = [], n = [], bad = (badExit || []).slice();
   if (!base) return { violations: ["尚未建立运行期断言数基线：跑 node scripts/assert_counts.js --update --reason=\"首次建立\""], notes: [] };
+  bad.forEach(b => v.push(b + " 这次**没跑通**（退出码非 0）—— 它的项数不可信，不许当成'没下降'放过去"));
   Object.keys(base).forEach(s => {
     const now = cur[s];
     if (now == null) { v.push(s + " 这次**没解析出运行期项数**（套件崩了或摘要行改了）—— 不许静默跳过"); return; }
@@ -130,7 +136,7 @@ function main() {
     return 0;
   }
 
-  const cmp = compareRuntime(base ? base.counts : null, cur);
+  const cmp = compareRuntime(base ? base.counts : null, cur, badExit);
   cmp.notes.forEach(x => console.log("  · " + x));
   if (cmp.violations.length) {
     console.log("\n✗ 运行期断言数未过：" + cmp.violations.length + " 处违例");

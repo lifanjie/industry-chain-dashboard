@@ -1311,3 +1311,51 @@ max(日历末日, gen 那天)`（拿不到 ⇒ 返回**空串**，调用方据�
 （跑一次日历就会前进，这条判据才真正"上膛"）；③ 长度：`test_loop_ledger_facts.js` **716/800**
 （下次加料前要看一眼）、`test_loop_cli.js` 240/800、`loop_core.js` 449/450、`test_loop_safety.js` 580/582、
 `test_loop_regressions.js` 800/800、`test_loop_report.js` 800/800。
+
+## 三百零六、门禁工具自己的一条**静默变绿**路径：套件崩了但基线数没降 ⇒ `assert_counts` 判绿（N101）（2026-09-28）
+
+**先观测**：`git log -1` = `078684e`、`git status --porcelain` **空**；`node scripts/loop.js --once --dry`
+⇒ 第 **31** 轮、诊断 **7** 条（blocker **0** / warn 3 / info 4）、计划 **5 个 `data.chain-step`**、**exit 0**。
+
+**动机**：这一轮不再找环路自身的缺陷，而是核**"门禁工具自己有没有骗人"** —— `scripts/assert_counts.js`
+是"**套件崩了**"这件事的**唯一机器判据**（`npm run check` 的最后一条命令），而它只比"从输出里解析出来的项数"。
+
+**实测（一次性 `git worktree`，不碰主工作区）**：把某个套件跑到"**摘要行打印之后再抛错**"⇒ 那个套件
+**退出码 1、却已经打印出完整摘要**（`✓ 全部通过（N 项）`）⇒ 解析出来的数与基线**恰好相等** ⇒ **旧实现判绿**。
+根因很具体：`main()` 里的 `badExit`（退出码非 0 的套件）**只在 `--update` 那一支**被检查，**门禁模式压根没用它**。
+同口径对照（工作树里没有 `data/` ⇒ 多个套件真崩）：
+
+| | 旧实现（HEAD） | 修复后 |
+|---|---|---|
+| `assert_counts` 退出码 | 1（靠别的违例） | 1 |
+| 「运行期断言数未过」处数 | **4** | **13** |
+| 点名「没跑通」的套件 | **一个都没有** | **9** 个 |
+
+**做了什么**（不碰任何基线）：`compareRuntime(base, cur, badExit)` —— "退出码非 0"算违例，且**排在数值比较
+之前**（崩了的套件其项数不可信）；`main()` 门禁模式把 `badExit` 传进去（旧两参调用仍兼容）。
+判据落在 `test/test_loop_ledger_facts.js` §19：**不是** `test_constraints.js` 的 assert_counts 一节 ——
+那个文件贴着长度棘轮（577 + 容差 5），加 14 行当场被 lint 判"热点文件只许拆分、不许加长"，
+照它的指引把判据**搬去有余量的那一套**（`test_constraints.js` 里只留一行指针）。
+
+**⚠ 同轮清掉一处 N99 的拆分遗留**：拆 `test_loop_cli.js` 时**尾巴块被写了两遍**（第二个 `(async () => …)()`
+永远不执行 —— 第一个里就 `H.done()` 了）。当时那条"标题守恒"校验只比**集合**，把"同一个标题出现两次"
+当成 0 新增 ⇒ 现在补上**逐个计数**；两套如今都是 `H.done()` ×1、端到端块 ×1（`ledger_facts` 700 → 681 行）。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_ledger_facts.js` | **62 项全通过**（60 → 62；站点 62） |
+| `node test/test_constraints.js`（护栏未破） | 140 项通过 / 1 项失败 —— 失败项是当时的 `root-files` 计数（探针文件在根目录，已清） |
+| `npm run check` | **exit 0**，**230.6s** —— lint 6 条全绿、验收 16 项、`assert-counts` **20 套件**全未下降 |
+
+**判据命令**：`node test/test_loop_ledger_facts.js` · `npm run check`。
+
+**还剩什么**：① **记基线**仍等你点头（4 套未入 `assert_counts`：`test_loop_cli.js` 24、
+`test_loop_ledger_facts.js` 62、`test_loop_cleanup.js` 28、`test_loop_docs.js` 8）；
+② **加锁**、**并回命令** 仍等你拍板；**那 5 个 `chain.step-lag` 动作要不要现在真跑**也请你定
+（跑一次日历才前进，N100 那条判据才真正"上膛"）；③ 长度：**`test_constraints.js` 581/582（贴着棘轮）**、
+`test_loop_ledger_facts.js` 702/800、`test_loop_cli.js` 240/800、`loop_core.js` 449/450、
+`test_loop_safety.js` 580/582、`test_loop_regressions.js` 800/800、`test_loop_report.js` 800/800；
+④ 下一轮候选：`test_constraints.js` 已到 581/582 ⇒ 任何新约束类判据都得先拆它
+（`assert_counts` 那一节就是现成的第一块）。
