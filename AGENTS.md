@@ -220,73 +220,15 @@
     `srcPlus`，本轮就因为那份没同步而红了 7 条）；**纯标记**断言用 `htmlMarkup`/`mobMarkup`
     —— 混用会误判负向断言与"内联 `on*` 计数"。
 - **源码分层（P5+P7，已完成）**：**81** 个运行模块在 `src/`，按职责分四层 ——
-  `src/core/`（42：picks/backtest/signals/alerts/cyq/cross/night/leftside/history 各 core + quality/snapshot_health/futures_core
-  + **Loop Engineering 六件**（`scripts/loop.js` 是唯一入口）：`loop_observe` 观测面 ·
-  `loop_diag` 诊断规则表 + 证据包 · `loop_act` 动作**白名单** · `loop_verify` 验证阶梯 ·
-  `loop_git` git 事务 · `loop_core` 编排 + 台账 + 收敛判据
-  + **P2 从 picks_core 拆出的 22 个**：`picks_cfg` **配置表 CFG（344 行纯数据，②/③/③b 全 0）** · `picks_cli` **命令行入口（812 行正文；
-  唯一由宿主"把宿主交出去"的模块）** · `picks_regime` 宽度/风格措辞 · `picks_stats` 统计与均线叶子（round/round1/round2）· `picks_ledger` 方法论台账 ·
-  `picks_screen` 候选筛选/正交化 · `picks_log` 日志台账工具 · `picks_factors` 候选因子与 IC ·
-  `picks_plans` 仓位/成本/粘性方案族（costPlan/shortHoldGate/stickyPlan/capPlan；**注入 12 项**）·
-  `picks_tools` 运行时/文案工具（GC 回收点·门槛措辞·日志 restamp·wfStats·verifyOut·buildText）·
-  `picks_admit` 环节/准入/路由（主基准·连续资金流集合·涨跌停·中线四条·环节强度·族名·建议仓位·状态路由）·
-  `picks_load` 数据装载 + **ctx 装配**（9 个 loader + `buildCtx`；`DIR` = **数据根**）·
-  `picks_gates` 门槛层（`hasOHLC`/`lockedAt`/`entryOpenAt`/`gatesOf`/`passes`：硬性剔除 + 可成交性）·
-  `picks_env` 环境层（`marketRegime` 大盘量能 · `breadthAt` 当日宽度方向 · 市值分档与指数口径交叉核对；**注入 5 项**）·
-  `picks_track` 轨道读数族（`trackOf`/`listFieldOf` 轨道解析 · `listDays` 可测量日志日 · `streaks` 连榜 ·
-  `verify` 前瞻验证 · `trackMetaOf`/`trackPack` 单轨完整读数；**注入 2 项**）·
-  `picks_boards` 作战板方案族（`shortPlan`/`midPlan`/`boardsPlan` + `fmtPctAny` + `REAL_MID_SORT`；
-  **注入 2 项，`panelReport` 与 `shortPlan` 都要在 memo 接线后补注**）·
-  `picks_engine` 打分与面板引擎族（`scoreAt` 记分卡 · `varKey`/`varOf` 口径 · `selectTop` 选择逻辑 ·
-  `pickDay` · `profileOf` 档位表 · `exitOutcome` · `panelDays` 面板；**②=0，只注入 `CFG`**）·
-  `picks_panel` 面板与检验族（`SPLIT_H`/`SPLIT_DEFS`/`SPLIT_GROUPS` 面板口径 · `winNetOf` · `panelReport` ·
-  `screenPortfolio` · `promotionCheck`；**注入 `CFG` + `factorIC`，后者 memo 接线后补注**）·
-  `picks_run` 运行入口 + 台账落盘（`pickBothTracks` 一日两榜的**唯一**入口 · `runToday` · `backfill` ·
-  `logPath`/`loadLog`/`saveLog` + `LOG_NAME`）·
-  `picks_wf` 滚动前进协议（`WF_NAME`/`wfPath` · `loadWalkforward`/`saveWalkforward` · `wfSeries` ·
-  `walkforward`/`walkforwardAll`）·
-  `picks_memo` 结果级 memo + 内存探针（`MEMO`/`MEMO_SEP` · `memoCfgDigest`/`memoCtxSig` · `memoWrap` ·
-  `memoStats`/`memoClear`/`memoConfig` · `_MT`/`_mt`；三个模块都**只注入 `CFG`**——连同上面两块，
-  宿主仍在 memo 接线处把 `panelReport`/`factorIC`/`screenPortfolio`/`shortPlan` 换成包装版）·
-  `picks_build` **总装层**（`buildPack` 数据包装配 · `exportData` 写盘 · `doneDay`+`refresh` 收盘后自动跑；
-  ③b 词法判据后 36 个符号全部自取，**注入 5 项** = `CFG` + **四个被 memoWrap 重新赋值的函数**
-  —— 这四个是"两阶段注入"的**第 4 个应用点**，`injected()` 探针专门盯它）·
-  `picks_cli` **命令行入口**（812 行正文：所有 `--xxx` 子命令的解析与打印。**交接方式与其它 21 个相反** ——
-  由 `picks_core` 在 `require.main === module` 时 `main(module.exports)` **把宿主交出去**，
-  所以它不 require 回 `picks_core`（否则层门禁判环）；33 个符号解构自宿主、`DATA`/`DIR`/`round1` 自取））、
-  `src/fetch/`（18：各 `*_fetch` + **futures_bars_fetch 期货日线归档** + character + news/cross/sentiment 存档 +
-  **boards_fallback 板块第二源**（腾讯板块排行：`zljlr` 万元→亿元 + 净占比自算；⚠ 覆盖与口径与东财不同
-    （行业 31 vs 约 300）⇒ 逐条 `flowSrc:"tencent"` + `SECTORS_META.boardsSrc` + 横幅/表旁都标注；
-    用户点名评估的 `datacenter-web` **没有**这个报表（6 个候选 reportName 全 9501，见 roadmap §二百）））、
-  `src/server/`（15：close_chain 收盘链 / **auth_core 账号与路由 + auth_sessions 会话台账** / alerts_server / push / ai_api+ai_export / snapshot* / history_* / news_measure / leftside_watch /
-  **intraday_repair**（**"不是收盘口径"的存档按本地 K 线修价**，**0 上游请求**）：**两条判据** ——
-    ① `trading_days.isBeforeClose(date, ts)`（落盘早于 15:00 收盘；`ts` 缺失=不判）；
-    ② **抽样对拍**：均匀取 30 只比**当日涨跌幅**（⚠ 用 `chg` 不用绝对价：日记是**前复权**的，除权会平移价格而 chg 不受影响），
-    单只 >0.10pp 算超差、超差占比 >20% 判"非收盘口径"（可比样本 <5 一律**判不了**）。
-    实测分离度（19 天全档）：收盘口径的日子超差 **0.0%**、盘中抓取的日子 **83–90%** ⇒ 阈值有约 40 倍余量。
-    能修就按 `daily_bars_long.DATES_LONG+c/o/h/l` 把 price/chg/chgAmt/open/high/low/prevClose 换成收盘口径并记
-    `_priceFix{...,reason}`；`vol/amount/turnover/pe/mcap/fcap` 本地 K 线没有 ⇒ 不修只记账；
-    修不了才让 `writeCoverage` 标 `partial`+`intraday`。实测 2026-09-24（12:27 落盘）修复前只有 4.7% 的价格对得上，
-    修后 **928/928 = 100%**；全档 14 个交易日现已是 **0.0% 超差**。开销 **+≈0.5s / 轮**（17MB 日记每进程只载一次）。
-    守卫见 `test/test_loop_regressions.js` §N14（含"收盘后落盘 + chg 对得上 ⇒ 一个字都不许动"的反面用例））、
-  `src/shared/`（6：fresh_require、tz、**req_body**（请求体 JSON 读取的**唯一实现**：`server.js` 与 `auth_core.js` 共用；415/413/400/408 与上限都由 `opts` 给）、
-  **sina_flow**（新浪日级资金流的**唯一实现**：URL 参数组合 / 取数 / 5 分钟缓存 —— ⚠ 那个接口**会忽略 `num`**，
-    漏 `page=1&sort=opendate&asc=0` 就回全部历史 1067KB/只，实测 `server.js` 两处 + `snapshot_core` 一处漏过；
-    `test/test_sina_flow.js` 有静态守卫：全仓只许它持有该接口的字面 URL）、
-  **upstream_backoff**（上游限流「止损 + 指数退避」的**唯一实现**：`isConnFail` 把**连接层失败**（ECONNRESET/超时）
-    与 HTTP 5xx 分开、`createBackoff({baseMs,maxMs})` 管"失败退避 / 冷却期零请求 / 成功即归零"；
-    ⚠ 实测东财 push2 是**按连接**限流（静默 90s 后第 1 发成、第 2 发立刻被 RST）⇒ 越重试越封，
-    `snapshot_core`（15min→2h）与 `server.js` 的 `/api/ulist`（2min→15min）共用它；守卫见 `test/test_snapshot_backoff.js`）、
-  **trading_days**（**真实交易日历的唯一实现**：读 `data/daily_bars_long.js` 的 `DATES_LONG`（bars_fetch 由各股
-    真实日期并集生成、只留覆盖 ≥50% 标的的日期）—— ⚠ **只读文件头 512KB**：日历在第 8 行，`require` 整个
-    16.9MB 实测 **362ms / +89MB RSS**，读头解析 **5ms**；`isTradingDay()` 有**三段判据**（日历范围内=权威、
-    含节假日；`(末日, 日线生成日]` 内=确实没开市；**再往外一律返回 `null`=判不了，绝不假装"不是交易日"**）。
-    `nonTradeOf()` 供观测层用：**日历优先，判不了才退回存档自标** —— 2026-09-25 中秋就是存档那份
-    "只认周末"的标漏掉的，日历能判对；守卫见 `test/test_loop_regressions.js` §N12）。
-  ⚠ 目录数会随拆分增长（脚本口径：`docs/结构体检报告.md` 的"测试文件里完全没提到的 src 模块（0/N）"那句里的 N）；
-  改完目录结构请顺手核对本节数字，否则这里会变成假话。
-  根目录只留 **入口 `server.js`**（部署契约：systemd / `deploy/setup.sh` / 文档都按它启动）与 `data_root.js`、`static_paths.js`。
-  `static_paths.js` 的 URL 根逐个列出 `src/<子目录>`（`alerts_core.js` / `signals_core.js` 这类"浏览器也要的共享逻辑"仍按扁平 URL 取）。
+  `src/core/`（42：各 `*_core` + `quality`/`snapshot_health`/`futures_core` + **Loop Engineering 六件**（`scripts/loop.js` 是唯一入口）
+  + **从 `picks_core` 拆出的 22 个**）· `src/fetch/`（18：各 `*_fetch` + 期货日线归档 + character/news/cross/sentiment 存档 + **boards_fallback 板块第二源**）·
+  `src/server/`（15：close_chain · auth_core+auth_sessions · alerts_server · push · ai_api+ai_export · snapshot* · history_* · news_measure · leftside_watch · **intraday_repair**）·
+  `src/shared/`（6：fresh_require · tz · **req_body**（请求体读取的**唯一实现**）· **sina_flow**（新浪资金流的唯一实现）·
+  **upstream_backoff**（上游限流的唯一实现）· **trading_days**（交易日历的唯一实现））。
+  ⚠ **逐模块职责 / 注入面 / 各「唯一实现」的坑与守卫见 `docs/工程化改造方案.md` §14**（2026-09-27 从此处搬出，原文照搬）。
+  目录数会随拆分增长（口径：`docs/结构体检报告.md` 的「测试文件里完全没提到的 src 模块（0/N）」里的 N）；改完目录结构顺手核对。
+  根目录只留 **入口 `server.js`**（部署契约：systemd / `deploy/setup.sh` 都按它启动）与 `data_root.js`、`static_paths.js`。
+  `static_paths.js` 的 URL 根逐个列出 `src/<子目录>`（`alerts_core.js` / `signals_core.js` 这类「浏览器也要的共享逻辑」仍按扁平 URL 取）。
   ⚠ 红线：**跨目录引用要按目标算相对路径**（`require("../core/x.js")`、`path.join(__dirname, "../fetch/y.js")`）——
   跨目录搬迁用 `noRewrite` 模式，路径由 `tools/dev/_src_split_refs.js` 精确重算并事后自证；
   `close_chain.js` 的步骤表模块名是**相对它自己**（`../fetch/character.js`）。
