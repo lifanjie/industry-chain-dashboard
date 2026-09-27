@@ -407,5 +407,30 @@ chk("★ N40：给错口令 ⇒ 如实报「登录失败 + HTTP 401」且**不�
   /凭据登录失败/.test(outBad) && /健康观测：取不到/.test(outBad) && /health\.unobserved/.test(outBad),
   (outBad.split("\n").filter(l => /健康观测|凭据/.test(l))[0] || "").trim().slice(0, 110));
 
+/* ---------------- N41. CLI 的"已接受参数"与 `--help` 必须一一对应 ---------------- */
+sec("N41 · `--help` 必须覆盖**全部已接受参数**（本仓对文档清单的纪律：每一条都要对得上）");
+const cliSrc = fs.readFileSync(P("scripts", "loop.js"), "utf8");
+const knownFlags = ((cliSrc.match(/const KNOWN = \[([\s\S]*?)\];/) || [, ""])[1].match(/"--[a-z-]+"/g) || []).map(s => s.replace(/"/g, ""));
+let helpOut = "";
+try { helpOut = execFileSync(process.execPath, [P("scripts", "loop.js"), "--help"], { encoding: "utf8" }); }
+catch (e) { helpOut = String((e.stdout || "") + (e.stderr || "")); }
+/* ⚠ 只认**用法行**（行首就是 `--flag`），且只数**行首连续的旗标**（描述文字一开始就停）——
+ *   否则会把帮助正文里提到别的工具的旗标（如 `… 加跑 test_picks --fast`）误判成"写了却不接受"（本轮踩过）。 */
+const helpFlags = [];
+helpOut.split("\n").forEach(l => {
+  if (!/^\s+--/.test(l)) return;
+  for (const tok of l.trim().split(/\s+/)) {
+    if (tok.slice(0, 2) !== "--") break;
+    const m = tok.match(/^--[a-z-]+/); if (m) helpFlags.push(m[0]);
+  }
+});
+const undoc = knownFlags.filter(f => helpFlags.indexOf(f) < 0), ghost = helpFlags.filter(f => knownFlags.indexOf(f) < 0);
+chk("★ N41：每条**已接受**的参数都写在 `--help` 里（实测踩过：`--quiet` 能用、帮助里找不到 ⇒ 运维看不见它）",
+  undoc.length === 0, "未文档化：" + (undoc.join(" ") || "无"));
+chk("★ N41 反面：`--help` 里**写着**的参数也必须真被接受（不许写着却拒收）", ghost.length === 0, "写了不吃：" + (ghost.join(" ") || "无"));
+chk("★ N41：守卫不许空转 —— 两侧都必须非空且规模合理（≥20）", knownFlags.length >= 20 && helpFlags.length >= 20, "KNOWN " + knownFlags.length + " / help " + helpFlags.length);
+chk("★ N41：`--list-actions` 的标题不许把缺参数印成 `?`（清单视图要给它一份样例 args）",
+  (() => { let la = ""; try { la = execFileSync(process.execPath, [P("scripts", "loop.js"), "--list-actions"], { encoding: "utf8" }); } catch (e) { la = ""; } return la.indexOf("步骤 `?`") < 0 && /步骤 `<step>`/.test(la); })());
+
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

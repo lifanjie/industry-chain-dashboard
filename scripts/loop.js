@@ -143,8 +143,10 @@ function help() {
     "                          登录失败**不重试**（服务端按 IP 计失败次数，5 次锁 5 分钟）",
     "  --deep                  改动落到选股链时加跑 test_picks --fast",
     "  --json                  机器可读输出",
+    "  --quiet                 不打印进度输出（**只留退出码**，给 cron / 测试用；`--json` 也静默）",
     "  --status                打印台账摘要后退出",
     "  --list-actions          打印动作白名单与风险档后退出",
+    "  --help, -h              打印这份用法后退出",
     "  --dir=DIR  --days=N  --recent-days=N   观测参数（默认数据根 / 30 / 7）",
     "",
     "退出码：0 正常 / 1 有轮次 failed、unsafe、硬判据失败或台账没写成 / 2 参数错 / 3 内部错 /",
@@ -161,7 +163,9 @@ function listActions() {
   console.log("动作白名单（未登记的动作一律拒执行）：\n");
   Object.keys(A).forEach(id => {
     const a = A[id];
-    const item = { action: id, args: {} };
+    /* ★ N41：给一份**样例 args** ⇒ 标题里的占位符不会印成 `?`（`data.chain-step` 的标题读 `args.step`）。
+     *   这里只影响这一份"清单视图"，不影响执行路径（执行路径用的是诊断真给的 args）。 */
+    const item = { action: id, args: { step: "<step>", which: "constraints", days: 7, keep: 15, reason: "…" } };
     const flags = [];
     if (writesBaseline(item)) flags.push("写门禁基线·默认关闭（需 --allow-baseline-update）");
     /* 用**函数是否存在**判断，而不是某一次具体调用：`data.chain-step` 只在 step=alerts 时
