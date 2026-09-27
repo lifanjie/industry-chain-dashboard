@@ -777,6 +777,16 @@ node scripts/loop.js --list-actions
   判据：`test/test_loop_report.js` §N52 六条 —— 两条负向（同实例接着写下一轮 ⇒ 照旧 ok；**到顶 + 多轮** ⇒
   两轮都 `ok:true`、不生成 conflict 文件）+ 并发正撞（`alien=[2]`、盘上仍是对方的 `T2-theirs`、我们那轮
   在另存文件里 `T2-ours`）+ `--status` 端到端（报出并发留证 / 没有则不出现）。
+- **N53（`deferred` 行要说清"在等谁"；2026-09-27 从真台账里看出来的）**：`--status` 的表格只有
+  `动作=0 验证=无需`，**看不出这些轮为什么什么都没做**。而真台账里**连续 7 轮**都是
+  `executed=[{action:"agent.dossier", status:"pending", detail:"未配置 --agent-cmd ⇒ 只产出证据包 …"}]`
+  ⇒ 十行长得一模一样，"为什么最近什么都没干"这个**首要运维问题**在页面上没有答案（答案只在台账 JSON 与
+  那一轮的 stdout 里）。与 N8（自省结论只在证据包看得到）是同一类：**算出来了，但人看的那一面没有**。
+  修法（`scripts/loop.js` 的 `showStatus`）：把最近 10 轮里 `executed[].status ∈ {pending, deferred}` 的动作
+  汇总成一行，并**照抄台账记的 `detail`**（不另算原因）+ 解除办法 —— 解除办法取自
+  `loop_act.manualCommands()`（**唯一实现**，CLI 不另抄一份）。没有这类动作时**一句都不出现**。
+  判据：`test/test_loop_report.js` §N53 两条（端到端：点名动作 + 台账原因 + 解除办法与 `manualCommands()`
+  **逐字一致**；负向：动作都跑完的台账不出现这句）。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里

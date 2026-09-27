@@ -246,6 +246,20 @@ function showStatus(o) {
   const conflict = (() => { try { return fs.readdirSync(o.dir).filter(f => /^loop_log\.json\.conflict-/.test(f)).sort(); } catch (e) { return []; } })();
   if (conflict.length) console.log("  ⚠ 有 " + conflict.length + " 份**并发留证** `loop_log.json.conflict-*`（最新 " + conflict[conflict.length - 1] + "）：" +
     "那时**别的实例**正在写台账，本轮记录没进台账、也没覆盖对方 ⇒ 人工核对后自己删（`cleanup.js` 不动它）");
+  /* ★ N53：`deferred` 行只印「动作=0」**看不出在等谁** —— 而台账里明明记着（`executed[].status=pending/deferred` + `detail`）。
+   *   实测真台账第 23–28 轮连续六轮都是 `agent.dossier:pending`、detail 写着"未配置 --agent-cmd ⇒ 只产出证据包"，
+   *   而 `--status` 那十行长得一模一样 ⇒ 运维看不出"这六轮为什么什么都没做"。
+   *   这里把"在等什么"摆出来：动作名 + **台账记的原因**（照抄，不另算）+ 解除办法（取自 `loop_act.manualCommands()`
+   *   —— **唯一实现**，CLI 不另写一份）。 */
+  const waits = [];
+  led.rounds.slice(-10).forEach(r => (r.executed || []).forEach(x => { if (x.status === "pending" || x.status === "deferred") waits.push({ n: r.n, action: x.action, detail: String(x.detail || "") }); }));
+  if (waits.length) {
+    const acts = Array.from(new Set(waits.map(x => x.action)));
+    console.log("  · 最近 " + Array.from(new Set(waits.map(x => x.n))).length + " 轮里有动作**一直没跑**（" + waits.length + " 个：等开闸 / 等 agent）：" + acts.join("、"));
+    require("../src/core/loop_act.js").manualCommands(acts.map(a => ({ action: a }))).forEach(x => console.log("      → " + x.action + "：" + x.cmd + (x.why ? "（" + x.why + "）" : "")));
+    const lastWait = waits[waits.length - 1];
+    if (lastWait.detail) console.log("      台账记的原因（第 " + lastWait.n + " 轮）：" + lastWait.detail.slice(0, 140));
+  }
   /* ★ N8：`loop.repeat`（同一 issue 连续 ≥3 轮未消 ⇒ 自动修复无效）**算出来了却只有证据包看得到** ——
    *   台账视图里六行长得一模一样，读的人得自己逐行 diff。这里用**唯一实现** `loop_diag.repeats()`
    *   从台账重算一次（不另写一份"连续几轮"的逻辑），把自省结论摆到 `--status` 这一面。

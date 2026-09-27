@@ -503,9 +503,7 @@ try { fs.rmSync(tmp43, { recursive: true, force: true }); } catch (e) { /* 清�
 /* ---------------- N44 / N45. 「没有可用动作」的两种"被挡住"（focus / skip）都必须说清 ---------------- */
 sec("N44 · blocker 落在本轮 `--focus` 之外时单独点名（否则「没有可用动作」会被读成「循环修不了数据」）");
 const tmp44 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep44-"));
-/* 四次真跑（各 ~1.6s，代价换的是**双向**判据）：同一个空数据根（只有一条 data blocker），
- * 只改 `--focus` / `--skip` 的取值，看这两句点名出现/消失 —— 单侧断言分不清"没印"是"不该印"还是"代码没走到"。
- * ⚠ 夹具的诚实边界：这个根上**只有** `chain.product-missing`，但**整仓的门禁状态**会额外造出 `gate.red`
+/* ⚠ 夹具的诚实边界：这个根上**只有** `chain.product-missing`，但**整仓的门禁状态**会额外造出 `gate.red`
  *   （工作区里有超长热文件时 lint 就是红的 —— 本轮运维自己撞上过一次，见 roadmap §二百五十一）
  *   ⇒ 断言只问"**这条** blocker 有没有被点名"，绝不假设"全场只剩它一条"。 */
 const cli44 = (focus, skip, extra) => {
@@ -513,7 +511,8 @@ const cli44 = (focus, skip, extra) => {
   const args = [P("scripts", "loop.js"), "--once", "--dir=" + path.join(tmp44, "data")].concat(extra || ["--dry"]);
   if (focus) args.push("--focus=" + focus);
   if (skip) args.push("--skip=" + skip);
-  const r = require("child_process").spawnSync(process.execPath, args, { encoding: "utf8" });   /* spawnSync：非 0 退出**不抛**（N46 要读退出码） */
+  /* spawnSync：非 0 退出**不抛**（N46 要读退出码） */
+  const r = require("child_process").spawnSync(process.execPath, args, { encoding: "utf8" });
   return { code: r.status, out: String((r.stdout || "") + (r.stderr || "")) };
 };
 const R44gate = cli44("gate"), R44data = cli44("data"), R44none = cli44(""), R45skip = cli44("", "data.chain-step");
@@ -527,7 +526,7 @@ chk("★ N44 负向：同一根上换成 `--focus=data`（它**在** focus 内�
 chk("★ N44 负向：不给 `--focus`（= 全部）⇒ 整句都不出现（空 focus 数组会让 `indexOf<0` 把**所有** blocker 都算成「之外」）",
   !/落在本轮 `--focus=/.test(out44none), "点名行=" + JSON.stringify(line44(out44none)));
 
-/* ★ N45 的**边界**走纯函数（不 spawn）：那是 `loop_diag.skippedBlockers()` 的职责，放这里才测得到"部分跳过"这种形态 */
+/* ★ N45 的**边界**走纯函数（不 spawn）：那是 `loop_diag.skippedBlockers()` 的职责，放这里才测得到"部分跳过" */
 const idf45 = DG.issueDetailOf([{ id: "a", focus: "data", level: "blocker", actions: [{ action: "data.chain-step" }] }, { id: "b", focus: "data", level: "blocker", actions: [] }]);
 chk("★ N45：`issueDetailOf` 发 `actionIds`（只给**条数**的话，下游分不清「本来没动作」与「动作被 `--skip` 排除」）",
   JSON.stringify(idf45.map(x => x.actionIds)) === '[["data.chain-step"],[]]' && idf45[0].actions === 1 && idf45[1].actions === 0, JSON.stringify(idf45.map(x => x.actionIds)));
@@ -554,11 +553,10 @@ chk("★ N45 负向：同一条命令**不给** `--skip` ⇒ 这句不出现（�
 
 /* ---------------- N46. `--dry` 的退出码也必须走同一份"blocked"判断 ---------------- */
 sec("N46 · `--dry` 的退出码：**计划为空 + 有 blocker ⇒ 4**（旧行为：dry 自己印着「这不是收敛」却退出 0）");
-/* 为什么这条是运维级的：`--help` 与方案写着「4 = blocked」，而 `docs/deploy.md` 给的首发 systemd unit
- * **就是** `--dry` —— systemd / 监控读的只有退出码。用 `--focus=data --skip=data.chain-step` 是**故意**的：
- * 它把 `gate.red`（整仓 lint 红时才出现）连同数据动作一起挡在外面 ⇒ 这一轮"计划为空 + 有 blocker"与仓库状态**无关**。
- * ⚠ 故意**不**断言 `--focus=gate` 那条的退出码：lint 红时它有计划动作（fixer）⇒ 0，绿时计划为空 ⇒ 4 —— 那是仓库状态，
- *   不是被测语义（上一轮就栽在"夹具依赖整仓门禁状态"上，见 roadmap §二百五十一）。 */
+/* 为什么这条是运维级的：`--help` 与方案写着「4 = blocked」，而 `docs/deploy.md` 给的首发 systemd unit **就是** `--dry`
+ * ⇒ systemd / 监控读的只有退出码。用 `--focus=data --skip=data.chain-step` 是**故意**的：它把 `gate.red`（整仓 lint
+ * 红时才出现）连同数据动作一起挡在外面 ⇒ 这一轮"计划为空 + 有 blocker"与仓库状态**无关**（也因此**不**断言
+ * `--focus=gate` 那条：lint 红时它有计划动作 ⇒ 0，绿时计划为空 ⇒ 4 —— 那是仓库状态，不是被测语义）。 */
 const R46dry = cli44("data", "data.chain-step");
 const R46real = cli44("data", "data.chain-step", []);                       /* 同根同参的**真跑**（不写 --dry）；计划为空 ⇒ 什么都不会执行 */
 chk("★ N46（端到端）：`--dry` 遇到「计划为空 + 有 blocker」⇒ 退出码 **4**，且汇总说明这是 **dry 的预判**",
@@ -578,17 +576,12 @@ fs.mkdirSync(botDir47, { recursive: true });
 const patch47 = path.join(botDir47, "round-1.patch");
 fs.writeFileSync(patch47, "--- a/x\n+++ b/x\n", "utf8");
 const gone47 = path.join(botDir47, "round-2.patch");                 /* 台账说有、磁盘上**故意**没有 */
-const st47 = (dir) => {
-  const r = require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--status", "--dir=" + dir], { encoding: "utf8" });
-  return String((r.stdout || "") + (r.stderr || ""));
-};
+const st47 = (dir) => { const r = require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--status", "--dir=" + dir], { encoding: "utf8" }); return String((r.stdout || "") + (r.stderr || "")); };
 const R47 = (over) => Object.assign({ at: "2026-09-27T00:00:00.000Z", phase: "failed", issues: [], executed: [],
   counts: { blocker: 0, warn: 0, info: 0 }, verify: null, ledger: { ok: true, error: null }, git: { reverted: true } }, over || {});
 CO.saveLedger(d47, { version: 1, rounds: [
-  R47({ n: 1, botched: { ok: true, dir: botDir47, patch: patch47, bytes: 185, untracked: 1 } }),
-  R47({ n: 2, botched: { ok: true, dir: botDir47, patch: gone47, bytes: 0, untracked: 0 } }),
-  R47({ n: 3, botched: { ok: false, error: "EACCES: 拒绝访问" } }),
-  R47({ n: 4 })                                                      /* 老轮次：回滚了，但台账里没有留证记录 */
+  R47({ n: 1, botched: { ok: true, dir: botDir47, patch: patch47, bytes: 185, untracked: 1 } }), R47({ n: 2, botched: { ok: true, dir: botDir47, patch: gone47, bytes: 0, untracked: 0 } }),
+  R47({ n: 3, botched: { ok: false, error: "EACCES: 拒绝访问" } }), R47({ n: 4 })      /* 第 4 轮=老轮次：回滚了，但台账里没有留证记录 */
 ] }, {});
 const out47 = st47(d47);
 chk("★ N47（端到端）：留证成功的轮次报出 patch 名/字节/未跟踪数，并**真去磁盘看**它还在（打印可直接 `git apply` 的路径）",
@@ -652,15 +645,11 @@ try { fs.rmSync(tmp48, { recursive: true, force: true }); fs.rmSync(tmp48b, { re
 
 /* ---------------- N49. `--status` 的时间必须是**本地时间 + 显式偏移**（旧输出把 UTC 切了 Z 当本地印） ---------------- */
 sec("N49 · 台账视图的时钟：`at` 存的是 UTC ISO，旧输出连 `Z` 都切掉 ⇒ 看着就是本地时间（实测差 8 小时）");
-const tmp49 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep49-"));
-const d49 = path.join(tmp49, "data");
-fs.mkdirSync(d49, { recursive: true });
-const R49 = (over) => Object.assign({ phase: "deferred", issues: [], executed: [], counts: { blocker: 0, warn: 0, info: 0 },
-  ledger: { ok: true, error: null }, git: {} }, over || {});
+const tmp49 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep49-")), d49 = path.join(tmp49, "data"); fs.mkdirSync(d49, { recursive: true });
+const R49 = (over) => Object.assign({ phase: "deferred", issues: [], executed: [], counts: { blocker: 0, warn: 0, info: 0 }, ledger: { ok: true, error: null }, git: {} }, over || {});
 CO.saveLedger(d49, { version: 1, rounds: [
   R49({ n: 1, at: "2026-09-27T00:00:00.000Z" }),      /* 一个**确定的瞬间**：本地是几点由跑测试的机器决定 */
-  R49({ n: 2, at: "not-a-time" }),                    /* 坏值：不许印成 NaN-NaN-NaN */
-  R49({ n: 3 })                                       /* 缺字段：同上 */
+  R49({ n: 2, at: "not-a-time" }), R49({ n: 3 })      /* 坏值 / 缺字段：都不许印成 NaN-NaN-NaN */
 ] }, {});
 const out49 = (() => {
   const r = require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--status", "--dir=" + d49], { encoding: "utf8" });
@@ -776,11 +765,9 @@ const w52b = LL52.saveLedger(d52, { version: 1, rounds: stale52.rounds.concat([m
 const rd52 = (p) => JSON.parse(fs.readFileSync(p, "utf8")).rounds.map(r => r.n + "@" + r.at);
 const disk52 = rd52(path.join(d52, "loop_log.json")), side52 = w52b.conflict && fs.existsSync(w52b.conflict) ? rd52(w52b.conflict) : [];
 chk("★ N52：并发 ⇒ `ok:false` + 点名「我们没见过的那一轮」 + **没覆盖对方**（盘上仍是 `T2-theirs`）+ 我们那轮另存（`T2-ours`）",
-  w52b.ok === false && JSON.stringify(w52b.alien) === "[2]" && /没有覆盖/.test(w52b.error) && disk52.indexOf("2@T2-theirs") >= 0 && side52.indexOf("2@T2-ours") >= 0,
-  "alien=" + JSON.stringify(w52b.alien) + " / 盘上 " + JSON.stringify(disk52) + " / 另存 " + JSON.stringify(side52));
+  w52b.ok === false && JSON.stringify(w52b.alien) === "[2]" && /没有覆盖/.test(w52b.error) && disk52.indexOf("2@T2-theirs") >= 0 && side52.indexOf("2@T2-ours") >= 0, "alien=" + JSON.stringify(w52b.alien) + " / 盘上 " + JSON.stringify(disk52) + " / 另存 " + JSON.stringify(side52));
 chk("★ N52：判据是**轮次身份（轮号 + `at`）**不是轮号 —— 这个夹具两边轮号都是 2，只比轮号会漏", disk52.filter(x => /^2@/.test(x)).length === 2, JSON.stringify(disk52));
-/* 最像 `runLoop` 的路径：内存 rounds 一路增长 + 文件被裁剪 ⇒ 尤其不许误报 */
-const d52b = path.join(tmp52, "data-multi"); fs.mkdirSync(d52b, { recursive: true });
+const d52b = path.join(tmp52, "data-multi"); fs.mkdirSync(d52b, { recursive: true });   /* 最像 `runLoop` 的路径：内存 rounds 增长 + 文件被裁剪 ⇒ 尤其不许误报 */
 LL52.saveLedger(d52b, { version: 1, rounds: [1, 2, 3].map(n => mk52(n, "T" + n)) }, {});
 const oks52 = [];
 for (let i = 0; i < 2; i++) oks52.push((await CO.runRound({ root: ROOT, dir: d52b, probe: false, focus: ["data"], skip: ["data.chain-step"], ledgerCap: 3, ledger: CO.loadLedger(d52b, {}), log: () => { } })).ledger.ok);
@@ -790,5 +777,19 @@ chk("★ N52（端到端）：`--status` 报出并发留证（否则那份记录
 chk("★ N52 负向：没有并发留证 ⇒ 这句不出现（不吓人）", !/并发留证/.test(st52(d52b)));
 try { fs.rmSync(tmp52, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
+/* ---------------- N53. `--status` 要说清「这些轮在等什么」（deferred 行只印「动作=0」看不出在等谁） ---------------- */
+sec("N53 · `--status` 要看出在等谁：动作名 + **台账记的原因** + 解除办法（取自 `manualCommands()` 唯一实现）");
+const tmp53 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep53-")), d53 = path.join(tmp53, "data"); fs.mkdirSync(d53, { recursive: true });
+const mkR53 = (over) => Object.assign({ at: "2026-09-01T00:00:00.000Z", phase: "deferred", issues: [], executed: [], counts: { blocker: 0, warn: 0, info: 0 }, verify: null, ledger: { ok: true }, git: {} }, over || {});
+CO.saveLedger(d53, { version: 1, rounds: [mkR53({ n: 1, executed: [{ action: "agent.dossier", status: "pending", detail: "未配置 --agent-cmd ⇒ 只产出证据包 round-1.md，代码零改动" }] })] }, {});
+const how53 = require(P("src", "core", "loop_act.js")).manualCommands([{ action: "agent.dossier" }])[0].cmd;
+const st53 = (dir) => { const r = require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--status", "--dir=" + dir], { encoding: "utf8" }); return String((r.stdout || "") + (r.stderr || "")); };
+const o53 = st53(d53);
+chk("★ N53（端到端）：`--status` 点名「一直没跑」的动作 + 台账记的原因 + 解除办法（与 `manualCommands()` **逐字一致**，CLI 不另抄一份）",
+  /一直没跑/.test(o53) && o53.indexOf("agent.dossier") >= 0 && o53.indexOf(how53) >= 0 && /未配置 --agent-cmd ⇒ 只产出证据包/.test(o53), (o53.split("\n").filter(l => /一直没跑|台账记的原因/.test(l)).join(" ｜ ") || "").slice(0, 110));
+const d53b = path.join(tmp53, "data-ok"); fs.mkdirSync(d53b, { recursive: true });
+CO.saveLedger(d53b, { version: 1, rounds: [mkR53({ n: 1, phase: "verified", executed: [{ action: "data.flow-gap", status: "ok" }] })] }, {});
+chk("★ N53 负向：动作都跑完的台账 ⇒ 这句不出现（不空转、不吓人）", !/一直没跑/.test(st53(d53b)));
+try { fs.rmSync(tmp53, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });
