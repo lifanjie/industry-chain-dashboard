@@ -122,7 +122,19 @@ function saveLedger(dir, ledger, deps) {
   }
 }
 
-/** ★ N58：台账里"**需要人看**"的信号 → 聚合成几条**可读的项**（只搬运**已记录的事实**，不新增任何判定）。
+/** ★ N64：**坏 `n` 不许印成一句看着像话的话**。`normalizeRound`（N31）只修 `issues`/`executed` 两个字段，
+ *   所以 `n: null` / 缺 `n` / `n: "3"` 这类**可解析但坏掉**的台账能一路走到显示层 —— 实测（2026-09-27 探针）：
+ *   人看的那一页印出 **「第 undefined 轮」**「第 null 轮」「最近一轮：第 undefined 轮」，
+ *   而退出码是 **0**、`node --check` 与全门都是绿的（同一类盲区第 5 次：**判据只覆盖了"好台账"**）。
+ *   ⇒ 轮号只有**真数字**（或纯数字串）才照印，其余一律 `?`（读者一眼就知道"这个字段坏了"，而不是读到一轮假轮次）。
+ *   ⚠ 与 `nextRound()` 同一条纪律：对坏 `n` 免疫 —— 那边忽略它（不写 `NaN` 轮号），这边**不许把它印成人话**。 */
+function roundLabel(r) {
+  const v = r && r.n;
+  if (typeof v === "number" && isFinite(v)) return String(v);
+  return /^\d+$/.test(String(v == null ? "" : v)) ? String(v) : "?";
+}
+
+/** 台账里"**需要人看**"的信号 → 聚合成几条**可读的项**（只搬运**已记录的事实**，不新增任何判定）。
  *   ⚠ 相位/写失败**只数最近 `windowSize`（默认 10）轮**：台账有 200 轮上限，把三个月前那次失败一直算成
  *   "需要人看"会让这一行**永远在报警** ⇒ 人就学会忽略它了（比没有更糟）；更早的失败仍在表格与台账里。
  *   实测（真台账 30 轮，最近 10 轮全是 noop/deferred、而全台账有 10 轮 failed）：
@@ -139,7 +151,7 @@ function attentionItems(led, opts) {
   const bot = rounds.filter(r => r.botched);
   const waits = [];
   win.forEach(r => (r.executed || []).forEach(x => { if (x.status === "pending" || x.status === "deferred") waits.push(x.action); }));
-  if (bad.length) need.push("最近 " + win.length + " 轮里 " + bad.length + " 轮 `failed`/`unsafe`（最近第 " + bad[bad.length - 1].n + " 轮）");
+  if (bad.length) need.push("最近 " + win.length + " 轮里 " + bad.length + " 轮 `failed`/`unsafe`（最近第 " + roundLabel(bad[bad.length - 1]) + " 轮）");
   if (ledBad.length) need.push("最近 " + win.length + " 轮里 " + ledBad.length + " 轮**台账没写成**");
   if (bot.length) need.push(bot.length + " 轮**回滚前留了证**（活还在 `loop_botched/`，核对后可自己删）");
   if (o.conflictCount) need.push(o.conflictCount + " 份**并发留证**（`.conflict-*`）");
@@ -148,4 +160,4 @@ function attentionItems(led, opts) {
   return need;
 }
 
-module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, nextRound, attentionItems };
+module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, nextRound, attentionItems, roundLabel };

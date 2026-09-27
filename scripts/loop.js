@@ -211,17 +211,23 @@ function listActions() {
  *   ⇒ 事实在这里算一次，人看 / 机器读两面都从这里取（`exists` 已经过真实 fs 判定，
  *     机器面不必再猜"该信台账还是信磁盘"）。 */
 function scanConflicts(dir) { try { return fs.readdirSync(dir).filter(f => /^loop_log\.json\.conflict-/.test(f)).sort(); } catch (e) { return []; } }
-/** 等着的动作（`pending`/`deferred`）：**窗口 = 最近 10 轮**，与 `attentionItems()` 和 `--status` 的表格同窗。 */
+/** 等着的动作（`pending`/`deferred`）：**窗口 = 最近 10 轮**，与 `attentionItems()` 和 `--status` 的表格同窗。
+ *   ★ N64：`action` 缺失时给**空串**（不是 `undefined`）—— `JSON.stringify` 会把 `undefined` 的键**整个丢掉**，
+ *   于是机器面读到"一个没有名字的等待"，人看的那面印 `→ undefined：（未登记，无命令）`（实测探针 L4）。 */
 function waitFacts(led) {
   const waits = [];
-  led.rounds.slice(-10).forEach(r => (r.executed || []).forEach(x => { if (x.status === "pending" || x.status === "deferred") waits.push({ n: r.n, action: x.action, detail: String(x.detail || "") }); }));
+  led.rounds.slice(-10).forEach(r => (r.executed || []).forEach(x => {
+    if (x.status === "pending" || x.status === "deferred") waits.push({ n: r.n, action: (x.action == null ? "" : String(x.action)), detail: String(x.detail || "") });
+  }));
   return waits;
 }
+/** 机器面里的轮号一律**数字或 `null`**：实测 `n: "3"`（字符串）会原样进 JSON ⇒ 下游 `n + 1` 得到 `"31"`（静默错算）。 */
+function roundNo(r) { const v = r && r.n; if (typeof v === "number" && isFinite(v)) return v; return /^\d+$/.test(String(v == null ? "" : v)) ? Number(v) : null; }
 /** 回滚留证：`ok:false` 的轮次**没有副本**；`ok:true` 的轮次按"台账记的路径 → 数据根下同名文件"逐条真看磁盘。
  *   `patch` 一律给出**可用于 `git apply` 的路径**：还在就是解析出来的那个，不在就是台账记的那个（别让人照着一个不存在的路径敲）。 */
 function rollbackFacts(dir, rounds) {
   return (rounds || []).filter(r => r.botched).map(r => {
-    const base = { n: r.n, bytes: r.botched.bytes || 0, untracked: r.botched.untracked || 0 };
+    const base = { n: roundNo(r), bytes: r.botched.bytes || 0, untracked: r.botched.untracked || 0 };
     if (!r.botched.ok) return Object.assign(base, { ok: false, patch: null, exists: false, error: String(r.botched.error || "") });
     const p = String(r.botched.patch || ""), alt = path.join(dir, "loop_botched", path.basename(p));
     const here = !p ? null : (fs.existsSync(p) ? p : (fs.existsSync(alt) ? alt : null));
@@ -238,7 +244,7 @@ function statusJson(o) {
   const conflict = scanConflicts(o.dir);
   const rep = require("../src/core/loop_diag.js").repeats(null, { ledger: led });
   const attention = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: conflict.length, repeats: rep });
-  const waits = waitFacts(led).map(x => ({ round: x.n, action: x.action, detail: x.detail.slice(0, 200) }));
+  const waits = waitFacts(led).map(x => ({ round: roundNo(x), action: x.action, detail: x.detail.slice(0, 200) }));
   const last = led.rounds[led.rounds.length - 1] || null;
   console.log(JSON.stringify({
     ledger: core.ledgerPath(o.dir), rounds: led.rounds.length, firstRound: led.firstRound || null, detailFrom: led.detailFrom || null,
@@ -250,8 +256,8 @@ function statusJson(o) {
     shapeEvidence: led.shapeEvidence || null, ledgerError: led.error || null,
     rollback: rollbackFacts(o.dir, led.rounds),
     revertedNoEvidence: led.rounds.filter(r => r.git && r.git.reverted && !r.botched).length,
-    ledgerNotWritten: led.rounds.slice(-10).filter(r => r.ledger && r.ledger.ok === false).map(r => r.n),
-    lastRound: last ? { n: last.n, at: last.at || null, phase: last.phase || null } : null,
+    ledgerNotWritten: led.rounds.slice(-10).filter(r => r.ledger && r.ledger.ok === false).map(roundNo),
+    lastRound: last ? { n: roundNo(last), at: last.at || null, phase: last.phase || null } : null,
     waits: waits, attention: attention, needsHuman: attention.length > 0,
     note: "attention/needsHuman **只看台账**；数据面请另跑 `--dry` 看诊断（见 docs/LoopEngineering方案.md §九 N60）；" +
       "`rollback`/`revertedNoEvidence`/`shapeEvidence`/`ledgerError` 是全台账、`ledgerNotWritten` 与 `waits` 是最近 10 轮（§N63）"
@@ -290,10 +296,17 @@ function showStatus(o) {
   const rep = require("../src/core/loop_diag.js").repeats(null, { ledger: led });
   const need = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: conflict.length, repeats: rep });
   const lastR = led.rounds[led.rounds.length - 1], lastMs = Date.parse(String(lastR.at || ""));
-  const ageText = !isFinite(lastMs) ? "时间读不出来" : (function () { const h = (Date.now() - lastMs) / 3600000; return (h >= 48 ? (h / 24).toFixed(1) + " 天" : h.toFixed(1) + " 小时") + "前"; })();
+  /* ★ N64：**未来时间戳不许印成负数年龄**。实测（探针 L3，`at` 超前一年）人看的那页写着
+   *   「最近一轮：第 1 轮，**-2284.9 小时前**」—— 对着这句话读不出"到底什么时候跑的"：
+   *   多半是**台账来自另一台时钟不一致的机器**（或备份还原），而这恰好是运维第一眼要判的事。 */
+  const ageText = !isFinite(lastMs) ? "时间读不出来" : (function () {
+    const h = (Date.now() - lastMs) / 3600000, fmt = (x) => (x >= 48 ? (x / 24).toFixed(1) + " 天" : x.toFixed(1) + " 小时");
+    return h < 0 ? "**时间在未来**（超前 " + fmt(-h) + "，多半是机器时钟不一致）" : fmt(h) + "前";
+  })();
+  const RL = require("../src/core/loop_ledger.js").roundLabel;
   console.log("  " + (need.length ? "⚠ **需要人工确认 " + need.length + " 项**：" + need.join("；")
     : "· **台账里没有需要人工确认的信号**（无 failed/unsafe、无写失败、无留证、无等待、无连续未消）") +
-    "（最近一轮：第 " + lastR.n + " 轮，" + ageText + "。⚠ 这只说**台账**，数据面请另跑 `node scripts/loop.js --dry` 看诊断）");
+    "（最近一轮：第 " + RL(lastR) + " 轮，" + ageText + "。⚠ 这只说**台账**，数据面请另跑 `node scripts/loop.js --dry` 看诊断）");
   /* ★ N49：台账里存的是 **UTC 的 ISO**（`toISOString()`），而本仓其它一切（systemd timer、部署文档、存档命名、
    *   `tz.js` 的约定）都按**本地时间**说话。旧输出把 `at` 一切了事（**连 Z 都切掉**）⇒ 看着就是本地时间：
    *   实测 2026-09-27 那一轮台账记 `15:34:10Z`、本地其实是 **23:34:10**（差 8 小时）—— 而"上一轮到底什么时候
@@ -305,10 +318,14 @@ function showStatus(o) {
   console.log("  （下表的时间是**本地时间**、带 UTC 偏移；台账里存的是 UTC 的 ISO。现在：" +
     TZ.isoLocal().slice(0, 19).replace("T", " ") + " " + TZ.isoLocal().slice(19) + "）");
   led.rounds.slice(-10).forEach(r => {
-    console.log("  第 " + String(r.n).padStart(3) + " 轮  " + stamp(r.at) +
-      "  " + String(r.phase || "—").padEnd(10) +   /* ★ N61：老/极简台账没有 `phase` 时旧实现印字面量 `undefined` */
+    console.log("  第 " + RL(r).padStart(3) + " 轮  " + stamp(r.at) +
+      /* ★ N64：`phase` **不是字符串**时不许印 `[object Object]`（实测 `phase:{x:1}` ⇒ 表格里那一格就是它）——
+       *   它不是"看着像话的话"里最像的那一类，却是最容易被当成正常输出的一类。空串同样算坏值。 */
+      "  " + (typeof r.phase === "string" && r.phase ? r.phase : (r.phase == null ? "—" : "?")).padEnd(10) +   /* ★ N61：老/极简台账没有 `phase` 时旧实现印字面量 `undefined` */
       " issues=" + (r.issues || []).length + "  动作=" + ((r.executed || []).filter(x => x.status === "ok").length) +
-      "  验证=" + (r.verify ? (r.verify.applicable === false ? "无需" : (r.verify.ok ? "通过" : "未过")) : "—") +
+      /* ★ N64：`verify` **不是对象**（坏字段）时不许猜结论 —— 旧实现 `r.verify.ok` 取到 undefined ⇒ 印「未过」
+       *   （让人去追一场根本不存在的验证失败）；三格（通过/未过/无需）仍然只对**正常对象**生效。 */
+      "  验证=" + (r.verify && typeof r.verify === "object" ? (r.verify.applicable === false ? "无需" : (r.verify.ok ? "通过" : "未过")) : (r.verify == null ? "—" : "?")) +
       (r.git && r.git.sha ? "  sha=" + String(r.git.sha).slice(0, 8) : "") +
       (r.botched
         ? (r.botched.ok ? (r.git && r.git.reverted ? "  **已回滚·有留证**" : "  **留证了但没回滚**") : "  **回滚·留证失败**")
@@ -323,8 +340,8 @@ function showStatus(o) {
     const badN = bot.filter(r => !r.ok).length;
     console.log("  · 有 " + bot.length + " 轮在回滚前**留了证**（成功 " + (bot.length - badN) + (badN ? "、失败 " + badN : "") + "）：");
     bot.forEach(f => {
-      if (!f.ok) { console.log("      · 第 " + String(f.n).padStart(3) + " 轮  留证**失败**：" + (f.error || "（没记原因）") + " ⇒ 这一轮的改动**没有副本**，别当它还在"); return; }
-      console.log("      · 第 " + String(f.n).padStart(3) + " 轮  " + path.basename(f.patch) + "（" + f.bytes + " 字节" +
+      if (!f.ok) { console.log("      · 第 " + RL(f).padStart(3) + " 轮  留证**失败**：" + (f.error || "（没记原因）") + " ⇒ 这一轮的改动**没有副本**，别当它还在"); return; }
+      console.log("      · 第 " + RL(f).padStart(3) + " 轮  " + path.basename(f.patch) + "（" + f.bytes + " 字节" +
         (f.untracked ? "，另有 " + f.untracked + " 个未跟踪文件只列了名字" : "") + "）—— " +
         (f.exists ? "文件**还在**：" + f.patch + "　取活：`git apply " + f.patch + "`" : "⚠ **文件已不在**（台账记的路径：" + f.patch + "）"));
     });
@@ -340,7 +357,7 @@ function showStatus(o) {
    *   —— **唯一实现**，CLI 不另写一份）。 */
   const waits = waitFacts(led);   /* 明细要 `detail`/`n`，所以这里再取一遍（**判定**在 `attentionItems()` 里，那份是唯一实现） */
   if (waits.length) {
-    const acts = Array.from(new Set(waits.map(x => x.action)));
+    const acts = Array.from(new Set(waits.map(x => x.action || "（没记动作名）")));
     console.log("  · 最近 " + Array.from(new Set(waits.map(x => x.n))).length + " 轮里有动作**一直没跑**（" + waits.length + " 个：等开闸 / 等 agent）：" + acts.join("、"));
     require("../src/core/loop_act.js").manualCommands(acts.map(a => ({ action: a }))).forEach(x => console.log("      → " + x.action + "：" + x.cmd + (x.why ? "（" + x.why + "）" : "")));
     const lastWait = waits[waits.length - 1];

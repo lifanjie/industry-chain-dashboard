@@ -149,5 +149,40 @@ chk("★ N63：形状不对的台账 ⇒ 机器面给出 `shapeEvidence` 路径�
   /形状不对/.test(badH) && badH.indexOf(path.basename(badJ.shapeEvidence)) >= 0,
   "badRounds=" + (badJ && badJ.badRounds) + " / shapeEvidence=" + (badJ && badJ.shapeEvidence));
 
+/* ---------------- 9. 坏字段不许被印成一句看着像话的话（N31 只修了 issues/executed 两个字段） ---------------- */
+sec("9. **可解析但字段坏掉**的台账：轮号坏 / `at` 在未来 / `action` 缺失 ⇒ 不许印 `undefined`/`null`/负数年龄");
+let seq9 = 0;
+const mkLed = (rounds) => { const d = path.join(tmp, "d9-" + (++seq9)); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, "loop_log.json"), JSON.stringify({ version: 1, rounds }), "utf8"); return d; };
+const PAST9 = new Date(Date.now() - 3600000).toISOString();   /* ⚠ 别写死日期：写死的"过去"会随时间变成未来（本轮守卫自己先踩了一次） */
+const BAD9 = [
+  ["缺 n", [{ at: PAST9, phase: "noop", issues: [], executed: [] }]],
+  ["n 是 null", [{ n: null, at: PAST9, phase: "noop", issues: [], executed: [] }]],
+  ["n 是字符串 3", [{ n: "3", at: PAST9, phase: "noop", issues: [], executed: [] }]],
+  ["at 在未来", [{ n: 1, at: "2099-01-01T00:00:00Z", phase: "noop", issues: [], executed: [] }]],
+  ["executed 缺 action", [{ n: 1, at: PAST9, phase: "noop", issues: [], executed: [{ status: "pending" }] }]],
+  ["verify 是字符串", [{ n: 1, at: PAST9, phase: "noop", issues: [], executed: [], verify: "ok" }]],
+  ["phase 是对象", [{ n: 1, at: PAST9, phase: { x: 1 }, issues: [], executed: [] }]]
+];
+const bad9 = BAD9.map(([t, rounds]) => { const d = mkLed(rounds), h = run(["--status", "--dir=" + d]); return { t, st: h.status, s: txt(h), j: parseJson(run(["--status", "--json", "--dir=" + d]).stdout) }; });
+const DIRTY = /undefined|null|NaN|\[object Object\]|-[\d.]+ ?(小时|天)前/;
+chk("★ N64：七种坏字段下 `--status` 都 exit 0，且**不许**出现 `undefined`/`null`/`NaN`/`[object Object]`、**不许**出现负数年龄（旧实现实测印「第 undefined 轮」「最近一轮：第 undefined 轮，-2284.9 小时前」）",
+  bad9.every(x => x.st === 0) && bad9.every(x => !DIRTY.test(x.s)),
+  bad9.filter(x => DIRTY.test(x.s)).map(x => x.t).join(" / ") || (bad9.length + " 组干净：exit " + bad9.map(x => x.st).join(",")));
+const phRow9 = (bad9[6].s.split("\n").find(l => /^\s{2}第\s+1 轮/.test(l)) || "");
+chk("★ N64：坏轮号印成 `?`、未来时间戳**明说**「时间在未来」、坏 `verify`/`phase` 印 `?` —— 断言的是「坏字段被如实标出」，不是「把话说没了」",
+  bad9.filter(x => /第\s+\? 轮/.test(x.s)).length === 2 && bad9.filter(x => /时间在未来/.test(x.s)).length === 1 && bad9.filter(x => /验证=\?/.test(x.s)).length === 1 &&
+  /\?\s+issues=0/.test(phRow9),
+  "? 轮 " + bad9.filter(x => /第\s+\? 轮/.test(x.s)).map(x => x.t).join("+") + " / 未来 " + bad9.filter(x => /时间在未来/.test(x.s)).map(x => x.t).join("+") + " / 验证=? " + bad9.filter(x => /验证=\?/.test(x.s)).map(x => x.t).join("+") + " / phase 格=" + JSON.stringify(phRow9.trim().slice(0, 80)));
+chk("★ N64：机器面类型也安全 —— `lastRound.n` 只许数字或 `null`、`waits[].action` 必须是**存在的字符串**（`undefined` 会被 JSON 丢掉 ⇒ agent 读到一个没有名字的等待），字符串 `n` 要归一成数字",
+  bad9.every(x => !!x.j && x.j.lastRound && (x.j.lastRound.n === null || typeof x.j.lastRound.n === "number")) &&
+  bad9.every(x => x.j.waits.every(w => "action" in w && typeof w.action === "string")) &&
+  bad9.filter(x => x.t === "n 是字符串 3").every(x => x.j.lastRound.n === 3),
+  bad9.map(x => x.t + "→n=" + JSON.stringify(x.j && x.j.lastRound && x.j.lastRound.n)).join(" | ") + " / waits.action=" + JSON.stringify(bad9[4].j && bad9[4].j.waits));
+const ok9 = mkLed([{ n: 7, at: new Date(Date.now() - 3600000).toISOString(), phase: "noop", issues: [], executed: [], verify: { applicable: true, ok: true } }]);
+const ok9s = txt(run(["--status", "--dir=" + ok9]));
+chk("★ N64 对照（守卫不许空转）：**好台账**上不许出现 `?` 轮号 / 「时间在未来」/ `验证=?`（否则上面三条会被「少印字」骗过）",
+  !/第\s+\? 轮/.test(ok9s) && !/时间在未来/.test(ok9s) && !/验证=\?/.test(ok9s) && /第   7 轮/.test(ok9s) && /验证=通过/.test(ok9s),
+  (ok9s.split("\n").find(l => /第\s+7 轮/.test(l)) || "").trim().slice(0, 90));
+
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 H.done();
