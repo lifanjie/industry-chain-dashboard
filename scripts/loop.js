@@ -246,7 +246,8 @@ function statusJson(o) {
   const led = core.loadLedger(o.dir, {});
   const conflict = scanConflicts(o.dir);
   const rep = require("../src/core/loop_diag.js").repeats(null, { ledger: led });
-  const attention = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: conflict.length, repeats: rep });
+  const rbFacts = rollbackFacts(o.dir, led.rounds);   /* ★ N67：留证事实只算一次，聚合那句与明细那段共用 */
+  const attention = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: conflict.length, repeats: rep, rollback: rbFacts });
   const waits = waitFacts(led).map(x => ({ round: roundNo(x), action: x.action, detail: x.detail.slice(0, 200) }));
   const last = led.rounds[led.rounds.length - 1] || null;
   const briefs = briefFacts(o.dir, led.rounds);
@@ -258,7 +259,7 @@ function statusJson(o) {
      *   `ledgerNotWritten` 与表格、`attentionItems()` **同窗**（最近 10 轮），不是"全台账"：
      *   窗口外那 190 轮的老失败在台账里仍然查得到，但不该让这一行**永远在报警**（见 §N58）。 */
     shapeEvidence: led.shapeEvidence || null, ledgerError: led.error || null,
-    rollback: rollbackFacts(o.dir, led.rounds),
+    rollback: rbFacts,
     revertedNoEvidence: led.rounds.filter(r => r.git && r.git.reverted && !r.botched).length,
     ledgerNotWritten: led.rounds.slice(-10).filter(r => r.ledger && r.ledger.ok === false).map(roundNo),
     briefNotWritten: led.rounds.slice(-10).filter(r => r.briefWrite && r.briefWrite.ok === false).map(roundNo),
@@ -300,7 +301,10 @@ function showStatus(o) {
    *   `--status --dir=<空目录>` 会 `TypeError: … reading 'at'` ⇒ **退出码 3**（而 `node --check` 是绿的）。 */
   const conflict = scanConflicts(o.dir);
   const rep = require("../src/core/loop_diag.js").repeats(null, { ledger: led });
-  const need = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: conflict.length, repeats: rep });
+  /* ★ N67：留证事实要**先算**（聚合那句与下面的明细共用同一份；此前明细在聚合之后才算 ⇒
+   *   聚合只能按台账字段猜"活还在"，实测 3 轮夹具里 2/3 是假的）。 */
+  const rbFacts = rollbackFacts(o.dir, led.rounds);
+  const need = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: conflict.length, repeats: rep, rollback: rbFacts });
   const lastR = led.rounds[led.rounds.length - 1], lastMs = Date.parse(String(lastR.at || ""));
   /* ★ N64：**未来时间戳不许印成负数年龄**。实测（探针 L3，`at` 超前一年）人看的那页写着
    *   「最近一轮：第 1 轮，**-2284.9 小时前**」—— 对着这句话读不出"到底什么时候跑的"：
@@ -343,7 +347,7 @@ function showStatus(o) {
   /* ★ N47：**回滚了，但活留下了** —— 上面那行只印「已回滚」会让人以为那一轮白干了（N43 留的 patch 谁都没提，
    *   `--status` 里一个字都没有）；反过来，"说留了证"却**不看文件在不在**同样是假话：patch 可能被清理、
    *   或数据根换过位置 ⇒ 逐条真 `existsSync` 再说"还在"。留证**失败**的轮次更要人看（那一轮真的没副本）。 */
-  const bot = rollbackFacts(o.dir, led.rounds), revNoEv = led.rounds.filter(r => r.git && r.git.reverted && !r.botched);
+  const bot = rbFacts, revNoEv = led.rounds.filter(r => r.git && r.git.reverted && !r.botched);
   if (bot.length) {
     const badN = bot.filter(r => !r.ok).length;
     console.log("  · 有 " + bot.length + " 轮在回滚前**留了证**（成功 " + (bot.length - badN) + (badN ? "、失败 " + badN : "") + "）：");

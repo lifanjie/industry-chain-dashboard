@@ -158,7 +158,8 @@ function briefFacts(dir, rounds, deps) {
  *   "需要人看"会让这一行**永远在报警** ⇒ 人就学会忽略它了（比没有更糟）；更早的失败仍在表格与台账里。
  *   实测（真台账 30 轮，最近 10 轮全是 noop/deferred、而全台账有 10 轮 failed）：
  *   不设窗口时这一行报「10 轮 failed」（假警报），设窗口后正确地不再提它。
- *   `conflictCount`（并发留证，要读盘）与 `repeats`（连续未消，`loop_diag.repeats()` 是唯一实现）由调用方给。 */
+ *   `conflictCount`（并发留证，要读盘）、`repeats`（连续未消，`loop_diag.repeats()` 是唯一实现）与
+ *   `rollback`（回滚留证明细，要读盘看文件在不在 —— §N67）由调用方给。 */
 function attentionItems(led, opts) {
   const o = opts || {}, rounds = (led && led.rounds) || [], win = rounds.slice(-(o.windowSize || 10));
   const need = [];
@@ -169,13 +170,29 @@ function attentionItems(led, opts) {
   const ledBad = win.filter(r => r.ledger && r.ledger.ok === false);
   /* ★ N66：**证据包没写成**（那一轮的诊断证据丢了、且不可重生成）也是"要人看"的 —— 与台账写失败同窗同权。 */
   const briefBad = win.filter(r => r.briefWrite && r.briefWrite.ok === false);
-  const bot = rounds.filter(r => r.botched);
+  /* ★ N67：回滚留证必须**分三类说** —— 「留了证（都在，可自己删）」/「文件已不在」/「当时就写失败」。
+   *   实测（3 轮夹具：1 份在磁盘上、1 份已不在、1 份当时就写失败）：旧实现一句话把三件事都说成
+   *   「3 轮**回滚前留了证**（活还在 `loop_botched/`，核对后可自己删）」—— **其中 2/3 是假的**，
+   *   而且给的建议正好相反（那两轮根本没有副本可删，需要的是人来看）。`--status` 的明细一直是对的（§N47），
+   *   错的偏偏是**聚合那一句**，而它又是唯一进 `attention` / `needsHuman` 的那句（机器面只读它）。
+   *   `opts.rollback`（`loop.js` 的 `rollbackFacts()` 是唯一实现，含**真读盘**的 `exists`）由调用方给；
+   *   不给就只按台账字段判，且措辞**不许**声称"还在"（没读盘就不许替文件背书）。 */
+  const rbFacts = Array.isArray(o.rollback) ? o.rollback
+    : rounds.filter(r => r.botched).map(r => ({ n: r.n, ok: r.botched.ok === true, exists: null }));
+  const usable = rbFacts.filter(f => f.ok && f.exists !== false);
+  const gone = rbFacts.filter(f => f.ok && f.exists === false);
+  const writeFail = rbFacts.filter(f => !f.ok);
+  const lost = gone.length + writeFail.length;
   const waits = [];
   win.forEach(r => (r.executed || []).forEach(x => { if (x.status === "pending" || x.status === "deferred") waits.push(x.action); }));
   if (bad.length) need.push("最近 " + win.length + " 轮里 " + bad.length + " 轮 `failed`/`unsafe`（最近第 " + roundLabel(bad[bad.length - 1]) + " 轮）");
   if (ledBad.length) need.push("最近 " + win.length + " 轮里 " + ledBad.length + " 轮**台账没写成**");
   if (briefBad.length) need.push("最近 " + win.length + " 轮里 " + briefBad.length + " 轮**证据包没写成**（那一轮的诊断证据丢了，不可重生成）");
-  if (bot.length) need.push(bot.length + " 轮**回滚前留了证**（活还在 `loop_botched/`，核对后可自己删）");
+  if (usable.length) need.push(usable.length + " 轮**回滚前留了证**（" +
+    (Array.isArray(o.rollback) ? "`loop_botched/` 里**都在**，核对后可自己删" : "台账记着路径，本轮**没读盘核对**") + "）");
+  if (lost) need.push(lost + " 轮**回滚留证不可用**（" +
+    [writeFail.length ? writeFail.length + " 轮当时就写失败" : "", gone.length ? gone.length + " 轮文件已不在" : ""].filter(Boolean).join("、") +
+    "）⇒ 那些轮次的改动**取不回**、需人来看（别当 `loop_botched/` 里还有）");
   if (o.conflictCount) need.push(o.conflictCount + " 份**并发留证**（`.conflict-*`）");
   if (waits.length) need.push("最近 " + win.length + " 轮里有 " + waits.length + " 个动作**一直没跑**（等开闸 / 等 agent）");
   if ((o.repeats || []).length) need.push(o.repeats.length + " 项**连续 ≥3 轮未消**（自动修复已证明无效）");

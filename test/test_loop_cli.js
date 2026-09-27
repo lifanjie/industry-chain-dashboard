@@ -133,9 +133,9 @@ const evH = txt(run(["--status", "--dir=" + dEv])), evJ = parseJson(run(["--stat
 const evRb = (evJ && evJ.rollback) || [], evTag = evRb.map(f => f.n + ":" + (f.ok ? (f.exists ? "在" : "丢") : "失败"));
 chk("★ N63：`rollback` 逐条与**磁盘**对上（在 / 丢 / 留证失败三类各一），且人看的那面说同样的话 —— 此前机器面**一个字段都没有**（agent 只好猜那几份 patch 还在不在）",
   !!evJ && JSON.stringify(evTag) === JSON.stringify(["6:在", "7:丢", "8:失败"]) && evRb.filter(f => f.exists).length === 1 &&
-  (evH.match(/文件\*\*还在\*\*/g) || []).length === 1 && (evH.match(/文件已不在/g) || []).length === 1 &&
+  (evH.match(/文件\*\*还在\*\*：/g) || []).length === 1 && (evH.match(/⚠ \*\*文件已不在\*\*（台账记的路径：/g) || []).length === 1 &&
   evRb.find(f => !f.ok).patch === null && /git apply/.test(evH),
-  "JSON=" + JSON.stringify(evTag) + " / 人看 还在=" + (evH.match(/文件\*\*还在\*\*/g) || []).length + " 已不在=" + (evH.match(/文件已不在/g) || []).length);
+  "JSON=" + JSON.stringify(evTag) + " / 人看 还在=" + (evH.match(/文件\*\*还在\*\*：/g) || []).length + " 已不在=" + (evH.match(/⚠ \*\*文件已不在\*\*（台账记的路径：/g) || []).length);
 chk("★ N63：`ledgerNotWritten` / `revertedNoEvidence` / `conflicts` / `waits` / `detailFrom` 与**同一份台账的人看视图**同数同值（两个视图不许各说各话）",
   !!evJ && JSON.stringify(evJ.ledgerNotWritten) === JSON.stringify([5]) && evJ.revertedNoEvidence === 1 && evJ.conflicts.length === 1 &&
   evJ.waits.length === 2 && evJ.detailFrom === 4 &&
@@ -239,6 +239,42 @@ chk("★ N66 对照（守卫不许空转）：正常数据根上 `briefWrite.ok 
   !/证据包写入失败/.test(txt(run(["--once", "--focus=data", "--skip=data.chain-step", "--quiet", "--dir=" + dOk11]))) &&
   parseJson(run(["--status", "--json", "--dir=" + dOk11]).stdout).briefNotWritten.length === 0,
   "briefWrite=" + JSON.stringify(jOk11 && jOk11.rounds[0].briefWrite));
+
+/* ---------------- 12. 回滚留证的**聚合那句**不许替不存在的副本背书（N47 只管明细，聚合一直是假的） ---------------- */
+sec("12. 回滚留证要分三类说：在 / 文件已不在 / 当时就写失败（旧聚合把三件事都说成「留了证（活还在，可自己删）」）");
+const dRb = path.join(tmp, "d12"), rbDir = path.join(dRb, "loop_botched");
+fs.mkdirSync(rbDir, { recursive: true });
+const PAST12 = (i) => new Date(Date.now() - i * 3600000).toISOString();
+const mkR12 = (n, botched) => ({ n: n, at: PAST12(4 - n), phase: "failed", issues: [], executed: [], git: { sha: "abc" + n, reverted: true }, botched: botched });
+fs.writeFileSync(path.join(dRb, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: [
+  mkR12(1, { ok: true, patch: path.join(rbDir, "round-1.patch"), bytes: 100 }),   /* 在磁盘上 */
+  mkR12(2, { ok: true, patch: path.join(rbDir, "round-2.patch"), bytes: 200 }),   /* 文件已不在 */
+  mkR12(3, { ok: false, error: "磁盘满" })                                        /* 当时就写失败 */
+] }, null, 1), "utf8");
+fs.writeFileSync(path.join(rbDir, "round-1.patch"), "diff --git a/x b/x\n", "utf8");
+const rbH = txt(run(["--status", "--dir=" + dRb])), rbJ = parseJson(run(["--status", "--json", "--dir=" + dRb]).stdout);
+const rbAtt = (rbJ && rbJ.attention) || [];
+chk("★ N67：聚合那句**分三类**说清（1 轮都在 / 1 轮文件已不在 / 1 轮当时就写失败）—— 实测旧聚合是「3 轮**回滚前留了证**（活还在 `loop_botched/`，核对后可自己删）」，**2/3 是假的**，且给的建议与事实相反",
+  /1 轮\*\*回滚前留了证\*\*/.test(rbH) && /2 轮\*\*回滚留证不可用\*\*/.test(rbH) && /1 轮当时就写失败/.test(rbH) && /1 轮文件已不在/.test(rbH) &&
+  !/3 轮\*\*回滚前留了证\*\*/.test(rbH) && !/活还在/.test(rbH) && rbAtt.some(x => /不可用/.test(x)) && rbAtt.some(x => /留了证/.test(x)),
+  "聚合句=" + JSON.stringify(rbAtt));
+chk("★ N67：机器面的 `rollback` 三类事实与聚合句**同一份来源**（`ok`/`exists` 逐条对上），detail 段仍照 §N47 说真话",
+  !!rbJ && JSON.stringify(rbJ.rollback.map(f => [f.n, f.ok, f.exists])) === JSON.stringify([[1, true, true], [2, true, false], [3, false, false]]) &&
+  rbJ.rollback.every(f => f.ok === (f.n !== 3)) && /文件\*\*还在\*\*/.test(rbH) && /文件已不在/.test(rbH),
+  "rollback=" + JSON.stringify(rbJ && rbJ.rollback.map(f => f.n + ":" + f.ok + "/" + f.exists)));
+const dRbOk = path.join(tmp, "d12ok"), rbDirOk = path.join(dRbOk, "loop_botched");
+fs.mkdirSync(rbDirOk, { recursive: true });
+fs.writeFileSync(path.join(dRbOk, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: [
+  (() => { const r = mkR12(1, { ok: true, patch: path.join(rbDirOk, "round-1.patch"), bytes: 10 }); r.phase = "failed"; return r; })()
+] }, null, 1), "utf8");
+fs.writeFileSync(path.join(rbDirOk, "round-1.patch"), "diff --git a/x b/x\n", "utf8");
+const okH12 = txt(run(["--status", "--dir=" + dRbOk]));
+chk("★ N67 对照（守卫不许空转）：只有一份**确实在磁盘上**的留证 ⇒ 说「都在、核对后可自己删」，且**不许**出现「不可用」；盘上没读到时也不许替它背书",
+  /1 轮\*\*回滚前留了证\*\*/.test(okH12) && /都在/.test(okH12) && !/不可用/.test(okH12) && !/活还在/.test(okH12) &&
+  (() => { const A = require(P("src", "core", "loop_ledger.js")).attentionItems;
+    const noDisk = A({ rounds: [{ n: 1, phase: "failed", issues: [], executed: [], botched: { ok: true, patch: "p" } }] }, {});
+    return noDisk.some(x => /没读盘核对/.test(x)) && !noDisk.some(x => /都在|活还在/.test(x)); })(),
+  "正向=" + /都在/.test(okH12) + " / 不谎报不可用=" + !/不可用/.test(okH12));
 
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 H.done();
