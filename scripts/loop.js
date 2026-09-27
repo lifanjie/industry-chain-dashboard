@@ -234,6 +234,9 @@ function rollbackFacts(dir, rounds) {
     return Object.assign(base, { ok: true, patch: here || p, exists: !!here, error: null });
   });
 }
+/** ★ N65：证据包在不在（`loop_briefs/round-N.md`）—— 台账里**每一轮**都记着它的路径，
+ *   而它是那一轮**唯一、不可重生成**的诊断证据（`cleanup.js` 只报"孤儿"= 台账里没有的那些，**这个方向没人看**）。 */
+function briefFacts(dir, rounds) { return require("../src/core/loop_ledger.js").briefFacts(dir, rounds); }
 /* ★ N60：`--status --json` —— **给脚本/运维 agent 的那一面**（此前 `--json` 被静默忽略，照样印人看的表）。
  *   它只是同一批纯函数（`loadLedger` / `attentionItems` / `repeats`）的**第二个视图**，所以不碰 `showStatus`：
  *   那边的分支/顺序（尤其"空台账先返回"那条，见 §N59）一行都不动。
@@ -246,6 +249,7 @@ function statusJson(o) {
   const attention = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: conflict.length, repeats: rep });
   const waits = waitFacts(led).map(x => ({ round: roundNo(x), action: x.action, detail: x.detail.slice(0, 200) }));
   const last = led.rounds[led.rounds.length - 1] || null;
+  const briefs = briefFacts(o.dir, led.rounds);
   console.log(JSON.stringify({
     ledger: core.ledgerPath(o.dir), rounds: led.rounds.length, firstRound: led.firstRound || null, detailFrom: led.detailFrom || null,
     quarantined: led.quarantined || null, badRounds: led.badRounds || 0, conflicts: conflict,
@@ -257,10 +261,11 @@ function statusJson(o) {
     rollback: rollbackFacts(o.dir, led.rounds),
     revertedNoEvidence: led.rounds.filter(r => r.git && r.git.reverted && !r.botched).length,
     ledgerNotWritten: led.rounds.slice(-10).filter(r => r.ledger && r.ledger.ok === false).map(roundNo),
+    briefs: { checked: briefs.length, missing: briefs.filter(f => !f.exists).map(f => ({ n: f.n, label: f.label, path: f.path, recorded: f.recorded })) },
     lastRound: last ? { n: roundNo(last), at: last.at || null, phase: last.phase || null } : null,
     waits: waits, attention: attention, needsHuman: attention.length > 0,
     note: "attention/needsHuman **只看台账**；数据面请另跑 `--dry` 看诊断（见 docs/LoopEngineering方案.md §九 N60）；" +
-      "`rollback`/`revertedNoEvidence`/`shapeEvidence`/`ledgerError` 是全台账、`ledgerNotWritten` 与 `waits` 是最近 10 轮（§N63）"
+      "`rollback`/`revertedNoEvidence`/`shapeEvidence`/`ledgerError`/`briefs` 是全台账、`ledgerNotWritten` 与 `waits` 是最近 10 轮（§N63/N65）"
   }, null, 2));
   return EXIT.OK;
 }
@@ -346,7 +351,16 @@ function showStatus(o) {
         (f.exists ? "文件**还在**：" + f.patch + "　取活：`git apply " + f.patch + "`" : "⚠ **文件已不在**（台账记的路径：" + f.patch + "）"));
     });
   }
-  if (revNoEv.length) console.log("  · 另有 " + revNoEv.length + " 轮 `已回滚`但**没有留证记录**（多为 N43 之前的轮次）⇒ 那些轮次的改动**取不回**，别在 `loop_botched/` 里找");  /* ★ N52：**并发留证**（`loop_log.json.conflict-<ts>`）也要看得见 —— 那是在"别的实例正在写台账"时
+  if (revNoEv.length) console.log("  · 另有 " + revNoEv.length + " 轮 `已回滚`但**没有留证记录**（多为 N43 之前的轮次）⇒ 那些轮次的改动**取不回**，别在 `loop_botched/` 里找");
+  /* ★ N65：**每一轮的证据包在不在** —— 这一页此前只报"回滚留证"（patch），而**主证据**（`loop_briefs/round-N.md`
+   *   那一轮的完整诊断）**一个字都不说**：实测 3 轮台账、磁盘只剩 2 个证据包时，这一页照样说
+   *   「台账里没有需要人工确认的信号」。它是**不可重生成**的 ⇒ 必须在**两个方向**都说清（在 / 不在）。
+   *   ⚠ 都在时**也要印一行**：沉默读起来是"没查"，不是"都在"（本仓"判据看着在、靶子错了"的教训）。 */
+  const bf = briefFacts(o.dir, led.rounds), bfMiss = bf.filter(f => !f.exists);
+  if (bfMiss.length) console.log("  ⚠ 台账里有 " + bfMiss.length + " 轮**找不到证据包**（第 " + bfMiss.map(f => f.label).join("、") + " 轮）：" +
+    bfMiss.map(f => path.basename(f.path)).join("、") + " —— 那是那些轮**唯一**、**不可重生成**的诊断证据" +
+    "（`cleanup.js` 只报「孤儿」= 台账里没有的那些，**这个方向以前没人看**）⇒ 核对数据根是否搬过家 / 被显式清理过。");
+  else console.log("  · 证据包：台账 " + bf.length + " 轮**逐轮都在**（`loop_briefs/`）。");  /* ★ N52：**并发留证**（`loop_log.json.conflict-<ts>`）也要看得见 —— 那是在"别的实例正在写台账"时
    *   本轮的**完整记录**（没进台账、也没覆盖对方）⇒ 不看这一行，那份记录就等于不存在。 */
   if (conflict.length) console.log("  ⚠ 有 " + conflict.length + " 份**并发留证** `loop_log.json.conflict-*`（最新 " + conflict[conflict.length - 1] + "）：" +
     "那时**别的实例**正在写台账，本轮记录没进台账、也没覆盖对方 ⇒ 人工核对后自己删（`cleanup.js` 不动它）");

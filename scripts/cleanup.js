@@ -160,11 +160,16 @@ let BRIEFS = { all: [], orphans: [], bytes: 0, note: null };
   BRIEFS.bytes = BRIEFS.all.reduce((s, p) => s + fs.statSync(p).size, 0);
   const lp = path.join(DATA, "loop_log.json");
   if (!fs.existsSync(lp)) { BRIEFS.note = "⚠ 台账不存在 ⇒ **判不了孤儿**（本次一个都不删）"; return; }
-  let kept = null;
-  try { kept = new Set((JSON.parse(fs.readFileSync(lp, "utf8")).rounds || []).map(r => r.n)); }
+  let kept = null, rounds = null;
+  try { rounds = (JSON.parse(fs.readFileSync(lp, "utf8")).rounds || []); kept = new Set(rounds.map(r => r.n)); }
   catch (e) { BRIEFS.note = "⚠ 台账读不出来（" + String(e.message).slice(0, 60) + "）⇒ **判不了孤儿**（本次一个都不删）"; return; }
   BRIEFS.orphans = BRIEFS.all.filter(p => !kept.has(Number(/^round-(\d+)\.md$/.exec(path.basename(p))[1])));
   BRIEFS.keptN = kept.size;
+  /* ★ N65：**反方向** —— 台账里有、磁盘上没有的那些。此前这里只数「孤儿」（台账里没有的），
+   *   于是"某一轮唯一的证据已经没了"在**所有**面上都看不出来（`--status` 也不说）。
+   *   同一个事实只算一次：`loop_ledger.briefFacts()` 是唯一实现（`--status` 那一面也用它）。 */
+  try { BRIEFS.missing = require("../src/core/loop_ledger.js").briefFacts(DATA, rounds).filter(f => !f.exists); }
+  catch (e) { BRIEFS.missing = null; }
 })();
 
 /* ---- 第三处留证（`<数据根>/loop_botched/round-N.patch`，N43 起）：**回滚前唯一的一份副本** ⇒ 只报不删。
@@ -191,6 +196,9 @@ console.log("  · 证据包 data/loop_briefs/：" + BRIEFS.all.length + " 个 / 
   " —— " + (ONLY.indexOf("briefs") >= 0 ? "本次**在计划里**" : "只报不做（加 `--only=briefs` 才会删）"));
 console.log("      ⚠ 证据包与台账**同寿命**、且是那一轮的**唯一**诊断证据（不可重生成）⇒ 默认**永不删**；" +
   "清孤儿要显式 `--only=briefs --days=N --apply`（按 mtime 年龄，且台账读不出来时一律不删）");
+if (BRIEFS.missing && BRIEFS.missing.length) console.log("      ⚠ **反过来看**：台账里有 " + BRIEFS.missing.length + " 轮**找不到证据包**（第 " +
+  BRIEFS.missing.map(f => f.label).join("、") + " 轮）—— 那是那些轮唯一的诊断证据，**删了就重生成不了**" +
+  "（上面那行只数「孤儿」= 台账里没有的，这个方向 §N65 才补上）");
 console.log("  · 回滚留证 data/loop_botched/：" + (BOTCHED.exists
   ? BOTCHED.patches.length + " 个 patch / " + BOTCHED.metas.length + " 个 meta / " + mb(BOTCHED.bytes) +
     (BOTCHED.newest ? "（最新 round-" + BOTCHED.newest + "，" + Math.floor(BOTCHED.newestAge) + " 天前）" : "") +

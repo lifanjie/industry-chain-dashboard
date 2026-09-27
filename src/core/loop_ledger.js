@@ -134,6 +134,25 @@ function roundLabel(r) {
   return /^\d+$/.test(String(v == null ? "" : v)) ? String(v) : "?";
 }
 
+/** ★ N65：**每一轮的证据包在不在**。台账里记着 `brief`（那一轮的完整诊断，`loop_briefs/round-N.md`）——
+ *   它是**不可重生成**的唯一证据（`cleanup.js` 的抬头就写着这句），但**两个视图此前都不看这个方向**：
+ *   实测（2026-09-27 探针：3 轮台账、磁盘上只剩 2 个证据包）`--status` 说「台账里没有需要人工确认的信号」、
+ *   `--status --json` 里连 `round-2` 三个字都不出现、`cleanup.js` 只报「2 个 / 孤儿 0 个」
+ *   （它数的是**台账里没有的**，正反两个方向只看了一个）。这与"只问退出码、不问问题消没消"是同一种盲区。
+ *   缺失一律**真看磁盘**（台账记的路径 → 数据根下同名文件兜底）；老台账没记 `brief` 就走命名约定，
+ *   并用 `recorded` 如实标出"这个路径是台账记来的，还是按约定猜的"（猜的不许冒充事实）。 */
+function briefFacts(dir, rounds, deps) {
+  const fsx = (deps && deps.fs) || fs;
+  return (rounds || []).map(r => {
+    const recorded = String((r && r.brief) || "");
+    const n = roundLabel(r);
+    const p = recorded || path.join(dir, "loop_briefs", "round-" + n + ".md");
+    let exists = false;
+    try { exists = !!fsx.existsSync(p) || !!fsx.existsSync(path.join(dir, "loop_briefs", path.basename(p))); } catch (e) { exists = false; }
+    return { n: (typeof (r && r.n) === "number" && isFinite(r.n)) ? r.n : null, label: n, path: p, exists: exists, recorded: !!recorded };
+  });
+}
+
 /** 台账里"**需要人看**"的信号 → 聚合成几条**可读的项**（只搬运**已记录的事实**，不新增任何判定）。
  *   ⚠ 相位/写失败**只数最近 `windowSize`（默认 10）轮**：台账有 200 轮上限，把三个月前那次失败一直算成
  *   "需要人看"会让这一行**永远在报警** ⇒ 人就学会忽略它了（比没有更糟）；更早的失败仍在表格与台账里。
@@ -160,4 +179,4 @@ function attentionItems(led, opts) {
   return need;
 }
 
-module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, nextRound, attentionItems, roundLabel };
+module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, nextRound, attentionItems, roundLabel, briefFacts };

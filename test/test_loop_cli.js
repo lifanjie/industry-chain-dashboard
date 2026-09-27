@@ -184,5 +184,34 @@ chk("★ N64 对照（守卫不许空转）：**好台账**上不许出现 `?` �
   !/第\s+\? 轮/.test(ok9s) && !/时间在未来/.test(ok9s) && !/验证=\?/.test(ok9s) && /第   7 轮/.test(ok9s) && /验证=通过/.test(ok9s),
   (ok9s.split("\n").find(l => /第\s+7 轮/.test(l)) || "").trim().slice(0, 90));
 
+/* ---------------- 10. 证据包（每轮唯一、不可重生成的诊断证据）**两个方向**都要说清 ---------------- */
+sec("10. 台账里每一轮的证据包在不在：`--status` / `--status --json` / `cleanup.js` 三面都要说（此前只数「孤儿」= 反方向没人看）");
+const PAST10 = new Date(Date.now() - 3600000).toISOString();
+const dBr = path.join(tmp, "d10"), bdir = path.join(dBr, "loop_briefs");
+fs.mkdirSync(bdir, { recursive: true });
+const mkR10 = (n) => ({ n: n, at: PAST10, phase: "noop", issues: [], executed: [], brief: path.join(bdir, "round-" + n + ".md") });
+fs.writeFileSync(path.join(dBr, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: [mkR10(1), mkR10(2), mkR10(3)] }), "utf8");
+[1, 3].forEach(n => fs.writeFileSync(path.join(bdir, "round-" + n + ".md"), "# 第 " + n + " 轮\n", "utf8"));   /* 第 2 轮**故意缺** */
+const bH = txt(run(["--status", "--dir=" + dBr])), bJ = parseJson(run(["--status", "--json", "--dir=" + dBr]).stdout);
+chk("★ N65：证据包缺失时人看的那面**点名到轮**、并说清它不可重生成；机器面给 `briefs.missing`（实测 3 轮台账 / 磁盘只剩 2 个时，两面此前一个字都不说）",
+  /找不到证据包/.test(bH) && /第 2 轮/.test(bH) && /不可重生成/.test(bH) && /round-2\.md/.test(bH) &&
+  !!bJ && bJ.briefs.checked === 3 && JSON.stringify(bJ.briefs.missing.map(f => f.n)) === "[2]" && bJ.briefs.missing[0].recorded === true,
+  "JSON=" + JSON.stringify(bJ && bJ.briefs) + " / 人看含点名=" + /第 2 轮/.test(bH));
+const dBrOk = path.join(tmp, "d10ok"), bdirOk = path.join(dBrOk, "loop_briefs");
+fs.mkdirSync(bdirOk, { recursive: true });
+const mkR10b = (n) => ({ n: n, at: PAST10, phase: "noop", issues: [], executed: [], brief: path.join(bdirOk, "round-" + n + ".md") });
+fs.writeFileSync(path.join(dBrOk, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: [mkR10b(1), mkR10b(2)] }), "utf8");
+[1, 2].forEach(n => fs.writeFileSync(path.join(bdirOk, "round-" + n + ".md"), "# 第 " + n + " 轮\n", "utf8"));
+const ok10 = txt(run(["--status", "--dir=" + dBrOk])), ok10J = parseJson(run(["--status", "--json", "--dir=" + dBrOk]).stdout);
+chk("★ N65 对照（守卫不许空转）：都在时也要**明说「逐轮都在」**（沉默读起来是「没查」而不是「都在」），且 `missing` 为空、不许同时报缺失",
+  ok10J && ok10J.briefs.checked === 2 && ok10J.briefs.missing.length === 0 && /逐轮都在/.test(ok10) && !/找不到证据包/.test(ok10) &&
+  /找不到证据包/.test(bH) && !/逐轮都在/.test(bH),
+  "JSON=" + JSON.stringify(ok10J && ok10J.briefs) + " / 正向行=" + /逐轮都在/.test(ok10) + " / 缺的那份未印正向行=" + !/逐轮都在/.test(bH));
+const cEnv = (dir) => spawnSync(process.execPath, [P("scripts", "cleanup.js")], { encoding: "utf8", timeout: 120000, env: Object.assign({}, process.env, { DSH_DATA_DIR: dir }) });
+const cBad = txt(cEnv(dBr)), cOk = txt(cEnv(dBrOk));
+chk("★ N65：清理报告也看**反方向**（它此前只报「孤儿 0 个」—— 数的是台账里没有的那些，于是「某一轮唯一的证据没了」在任何面都看不出来）；都在时不许误报",
+  /反过来看/.test(cBad) && /第 2 轮/.test(cBad) && !/反过来看/.test(cOk),
+  "缺证据包时含「反过来看」=" + /反过来看/.test(cBad) + " / 都在时含=" + /反过来看/.test(cOk));
+
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 H.done();
