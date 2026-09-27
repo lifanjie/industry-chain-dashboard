@@ -318,5 +318,23 @@ chk("★ N69：轮号正常且**没有**孤儿 ⇒ 报告里必须有「孤儿 0
   })(),
   "（常态报告仍在，且一份都没动）");
 
+/* ---------------- 14. 清理器的**删档参数**不许静默变松（唯一会真删东西的入口） ---------------- */
+sec("14. `cleanup.js` 的 `--days` / `--only`：坏取值必须 exit 2 且**不进任何计划**（旧实现空串当 0 天 = 全都到期）");
+const clean14 = (a) => spawnSync(process.execPath, [P("scripts", "cleanup.js")].concat(a), { encoding: "utf8", timeout: 120000 });
+const PLANMARK = /\[(dist-zips|backups|cutbak|devout|park|briefs)\]/;
+const BAD14 = [
+  ["--days=", /必须是 ≥1 的整数/], ["--days=abc", /必须是 ≥1 的整数/],
+  ["--days=-5", /必须是 ≥1 的整数|必须 ≥1/], ["--days=0", /必须 ≥1/],
+  ["--days=1.5", /必须是 ≥1 的整数/], ["--only=nonsense", /不认识的类别/], ["--day=30", /不认识的参数/]
+];
+const bad14 = BAD14.map(([a, re]) => { const r = clean14([a]), s = txt(r); return { a: a, code: r.status, said: re.test(s), planned: PLANMARK.test(s) }; });
+chk("★ N70：七种坏取值一律 exit 2、说清为什么、且**一份都不进计划**（实测旧实现：`--days=` 与 `--days=-5` 把 0.41MB 的 `backups/daily_bars.js.pre400` 当场列进计划、退出码 0；`--days=abc` 则是静默什么都不清）",
+  bad14.every(x => x.code === 2 && x.said && !x.planned),
+  bad14.filter(x => !(x.code === 2 && x.said && !x.planned)).map(x => x.a + "→exit" + x.code + (x.said ? "" : "/没说原因") + (x.planned ? "/**还进了计划**" : "")).join(" / ") || (bad14.length + " 组全部 exit 2 且无计划"));
+chk("★ N70 对照（守卫不许空转）：合法参数照旧 exit 0（默认 / `--days=30` / `--only=dist-zips`），报告段仍在（不能因为加了校验把常态路径一起挡掉）",
+  clean14([]).status === 0 && clean14(["--days=30"]).status === 0 && clean14(["--only=dist-zips"]).status === 0 &&
+  /报告（默认不进删除计划）/.test(txt(clean14([]))) && /证据包/.test(txt(clean14([]))),
+  "exit " + [clean14([]).status, clean14(["--days=30"]).status, clean14(["--only=dist-zips"]).status].join("/"));
+
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 H.done();

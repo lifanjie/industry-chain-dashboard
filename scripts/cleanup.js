@@ -31,12 +31,47 @@
  *   node scripts/cleanup.js --only=dist-zips   # 只清某一类（逗号分隔）
  *   node scripts/cleanup.js --only=park --apply          # 真删停车区（默认只看；只删 git 里取的回的）
  *   node scripts/cleanup.js --only=park --apply --force  # 连「git 里取不回」的也删（不可逆，慎用）
+ *
+ * ⚠ 参数契约（§N70）：`--days` 必须是 **≥1 的整数**（空串 / 负数 / 非数字 ⇒ 退出码 **2**，**不进任何计划**）；
+ *   `--only` 只认上面那几类（写错的类别 ⇒ 退出码 2，不许静默变空计划）；不认识的参数同样退出码 2。
+ *   理由：这是唯一会真删东西的入口，"往宽里猜"（空串当 0 天）与"悄悄不干活"（拼错当成默认）都是事故形态。
  * ==========================================================================*/
 const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
 const ROOT = path.resolve(__dirname, "..");
 const args = process.argv.slice(2);
+/* ★ N70：**删档参数不许静默变松**。旧实现 `Number(("--days=").slice(7))` ⇒
+ *   ① `--days=`（空串）被 `Number("")` 变成 **0** ⇒ "保留 30 天"变成"全都到期"（实测 0.41MB 的
+ *      `backups/daily_bars.js.pre400` 当场进了删除计划）；② `--days=-5` 同理（连新文件都算到期）；
+ *   ③ `--days=abc` 变 `NaN` ⇒ 一律不算到期（**静默地什么都不清**，读的人以为"没什么可清的"）；
+ *   ④ `--only=<没这类>` 变成空计划、退出 0（以为清了 X，其实一个都没碰）；⑤ `--day=30` 这种拼错**静默用默认 30**。
+ *   这与环路 CLI 的同一条纪律（R12 / §N55：**参数取值不许静默回落默认值**，`--days=` 空串必须 exit 2）一致 ——
+ *   清理器是唯一会**真删东西**的入口，参数坏了必须**当场报错**，不许"往宽里猜"也不许"悄悄不干活"。 */
+const CATS = ["dist-zips", "backups", "cutbak", "devout", "park", "briefs"];
+const KNOWN_FLAGS = ["--apply", "--force"];
+function badArg(msg) {
+  console.log("✗ " + msg);
+  console.log("  用法：node scripts/cleanup.js [--apply] [--days=N（≥1 的整数，默认 30）] [--only=" + CATS.join("|") + "] [--force]");
+  process.exit(2);
+}
+args.forEach(a => {
+  if (KNOWN_FLAGS.indexOf(a) >= 0) return;
+  if (a.indexOf("--days=") === 0) {
+    const raw = a.slice(7);
+    if (!/^\d+$/.test(raw)) badArg("`--days` 必须是 ≥1 的整数，收到 " + JSON.stringify(raw) + "（空串/负数/非数字一律拒绝：旧实现把空串当 0 = 全都到期）");
+    if (Number(raw) < 1) badArg("`--days` 必须 ≥1，收到 " + JSON.stringify(raw) + "（0 等于「什么都算旧」）");
+    return;
+  }
+  if (a.indexOf("--only=") === 0) {
+    const list = a.slice(7).split(",").filter(Boolean);
+    if (!list.length) badArg("`--only=` 后面没有类别");
+    const unknown = list.filter(x => CATS.indexOf(x) < 0);
+    if (unknown.length) badArg("`--only` 里有不认识的类别：" + unknown.join("、") + "（认得的只有 " + CATS.join("、") + "）");
+    return;
+  }
+  badArg("不认识的参数：" + JSON.stringify(a));
+});
 const APPLY = args.indexOf("--apply") >= 0;
 const DAYS = Number((args.find(a => a.indexOf("--days=") === 0) || "--days=30").slice(7));
 const ONLY = (args.find(a => a.indexOf("--only=") === 0) || "").slice(7).split(",").filter(Boolean);
