@@ -319,6 +319,10 @@ node scripts/loop.js --list-actions
     （`writeCoverage` 唯一调用点）：按本地 `daily_bars_long` 的 `DATES_LONG + c/o/h/l` 换成收盘口径，
     `vol/amount/turnover/pe/mcap/fcap` 本地没有 ⇒ 不修、只记 `_priceFix`；修不了才标 `partial` + `intraday`。
     实测修后 **928/928 = 100%** 与 K 线收盘一致，且这一天仍然是可用的完整交易日（`close_chain` 每天自动跑）。
+    **判据①只看 `ts` 会漏"ts 正常、行情其实是上午的"** ⇒ 常驻守卫**判据②**：抽样 30 只比**当日涨跌幅**
+    （⚠ 用 `chg` 不用绝对价 —— 日记是**前复权**的，除权会平移绝对价而 chg 不受影响），
+    单只 >0.10pp、超差占比 >20% 判"非收盘口径"，样本 <5 ⇒ **判不了**。
+    实测分离度：收盘口径 **0.0%** vs 盘中抓取 **83–90%**（约 40 倍余量）；全档 14 个交易日现已全部 0.0% 超差。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里

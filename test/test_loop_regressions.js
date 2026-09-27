@@ -305,23 +305,48 @@ chk("★ N14：`isBeforeClose` —— 12:27 落盘=盘中、22:25/15:11=收盘�
 const fakeBars = { DATES_LONG: ["2026-09-23", "2026-09-24"], DAILY_BARS_LONG: { "600000": { c: [10, 11], o: [9.9, 10.9], h: [10.1, 11.1], l: [9.8, 10.8] } } };
 const mkSnap = (ts) => ({ ts: ts, stocks: { "600000": { name: "x", price: 10.5, chg: 3.3, chgAmt: 0.3, open: 10.4, high: 10.6, low: 10.3, prevClose: 10.2, vol: 5, amount: 5, turnover: 1, pe: 1, mcap: 1 } } });
 const s1 = mkSnap("2026-09-24T04:27:33.200Z");
-chk("★ N14：盘中快照 ⇒ 按本地 K 线修成收盘（price/chg/chgAmt/open/high/low/prevClose）",
-  IR.markIntraday(s1, "/x/20260924.json", { bars: fakeBars }) === false &&
+chk("★ N14：判据①（ts 早于收盘）⇒ 按本地 K 线修成收盘（price/chg/chgAmt/open/high/low/prevClose）",
+  IR.ensureCloseBasis(s1, "/x/20260924.json", { bars: fakeBars }) === false &&
   s1.stocks["600000"].price === 11 && s1.stocks["600000"].chg === 10 &&
   s1.stocks["600000"].prevClose === 10 && s1.stocks["600000"].open === 10.9 &&
-  !!s1._priceFix && s1.intraday === undefined,
+  !!s1._priceFix && /判据①/.test(s1._priceFix.reason) && s1.intraday === undefined,
   JSON.stringify(s1.stocks["600000"]));
 chk("★ N14：本地 K 线**没有的字段不修**（vol/amount/turnover/pe/mcap 仍是原值，记账在 `_priceFix.note`）",
   s1.stocks["600000"].vol === 5 && s1.stocks["600000"].amount === 5 && s1.stocks["600000"].turnover === 1 &&
   /vol\/amount\/turnover/.test(String(s1._priceFix.note)));
 const s2 = mkSnap("2026-09-24T07:30:00Z");            /* 15:30 +08 = 收盘后 */
-chk("★ N14 反面：**收盘后落盘的快照一个字都不许动**",
-  IR.markIntraday(s2, "/x/20260924.json", { bars: fakeBars }) === false &&
+chk("★ N14 反面：**收盘后落盘且涨跌幅对得上 K 线**⇒ 一个字都不许动",
+  IR.ensureCloseBasis(s2, "/x/20260924.json", { bars: fakeBars }) === false &&
   s2.stocks["600000"].price === 10.5 && s2._priceFix === undefined && s2.intraday === undefined);
 const s3 = mkSnap("2026-09-24T04:27:33.200Z");        /* 盘中，但 K 线里没有这一天 */
 chk("★ N14：修不了 ⇒ 返回 true 并留 `intraday` 标（由 writeCoverage 标 partial）",
-  IR.markIntraday(s3, "/x/20260924.json", { bars: { DATES_LONG: [], DAILY_BARS_LONG: {} } }) === true &&
+  IR.ensureCloseBasis(s3, "/x/20260924.json", { bars: { DATES_LONG: [], DAILY_BARS_LONG: {} } }) === true &&
   s3.intraday === true && s3.stocks["600000"].price === 10.5);
+/* ---- 判据②：抽样对拍（抓"ts 看着正常、行情其实不是收盘"的那类） ---- */
+const barN = (n) => {
+  const B = {}, codes = {};
+  for (let i = 0; i < n; i++) { const c = "6000" + String(10 + i).padStart(2, "0"); B[c] = { c: [10, 10.5] }; codes[c] = { price: 10.4, chg: 1.0 }; }
+  return { bars: { DATES_LONG: ["2026-09-23", "2026-09-24"], DAILY_BARS_LONG: B }, codes: codes };
+};
+const g1 = barN(8);                                   /* K 线 chg=+5.00pp，快照 chg=1.00 ⇒ 全部超差 */
+const s4 = { ts: "2026-09-24T07:30:00Z", stocks: g1.codes };
+const sm4 = IR.sampleMismatch(s4, "20260924", { bars: g1.bars });
+chk("★ N14：**判据②** 抽样对拍 —— ts 正常但 chg 与 K 线不符 ⇒ 判为「非收盘口径」并修复",
+  sm4 && sm4.n === 8 && sm4.rate === 1 && sm4.rate > IR.BAD_RATE &&
+  IR.ensureCloseBasis(s4, "/x/20260924.json", { bars: g1.bars }) === false &&
+  s4.stocks["600010"].price === 10.5 && /判据②/.test(s4._priceFix.reason),
+  sm4 ? sm4.bad + "/" + sm4.n : "null");
+const g2 = barN(8);                                   /* 把 chg 改成与 K 线一致（+5.00pp）⇒ 判据②不该触发 */
+Object.keys(g2.codes).forEach(c => { g2.codes[c].chg = 5; });
+const s5 = { ts: "2026-09-24T07:30:00Z", stocks: g2.codes };
+chk("★ N14 反面：chg 与 K 线一致 ⇒ **不修、不标**（防误伤收盘口径的正常日子）",
+  IR.sampleMismatch(s5, "20260924", { bars: g2.bars }).bad === 0 &&
+  IR.ensureCloseBasis(s5, "/x/20260924.json", { bars: g2.bars }) === false &&
+  s5._priceFix === undefined && s5.intraday === undefined);
+const g3 = barN(2);                                   /* 可比样本只有 2 只 < MIN_N ⇒ 判不了 */
+chk("★ N14：可比样本 < " + IR.MIN_N + " ⇒ **判不了**（返回 null），不许据此改数据",
+  IR.sampleMismatch({ stocks: g3.codes }, "20260924", { bars: g3.bars }) === null &&
+  IR.ensureCloseBasis({ ts: "2026-09-24T07:30:00Z", stocks: g3.codes }, "/x/20260924.json", { bars: g3.bars }) === false);
 /* 真数据端到端：0924 已被修成正收盘口径（修复前只有 4.7% 吻合） */
 const barsReal = require(P("data", "daily_bars_long.js"));
 const i924 = barsReal.DATES_LONG.indexOf("2026-09-24");
@@ -331,5 +356,22 @@ const hit = cmp.filter(c => Math.abs(j924.stocks[c].price - barsReal.DAILY_BARS_
 chk("★ N14（真数据）：0924 的 price 与当日 K 线收盘**逐只一致**（" + hit + "/" + cmp.length + "）",
   cmp.length > 800 && hit === cmp.length && j924.partial !== true && !!j924._priceFix,
   "fixed=" + ((j924._priceFix || {}).fixed) + " · partial=" + !!j924.partial);
+/* 真数据：**凡是 partial=false 的交易日，抽样对拍必须是 0 超差**（"完整"就必须真的是收盘口径） */
+const badComplete = histFiles.filter(f => {
+  const j = JSON.parse(fs.readFileSync(path.join(DATA, "history", f), "utf8"));
+  if (j.partial === true || j.nonTrade === true) return false;
+  const sm = IR.sampleMismatch(j, f.replace(/\.json$/, ""));
+  return sm != null && sm.rate > IR.BAD_RATE;
+});
+chk("★ N14（真数据）：**没有「标成完整、抽样却对不上」的日子**（判据②的常驻守卫）",
+  badComplete.length === 0, badComplete.join("、") || "全部一致");
+/* 判据②在真数据上有牙：把某天真档案的 chg 人为拧偏 0.5pp（模拟"盘中口径"），必须被判出来。
+ *   ⚠ 不能用"0908/0918 这些历史盘中抓取"当靶子 —— 它们已经被本轮修好了（超差 0.0%），
+ *   守卫不该因为"病治好了"而变成空转，所以这里用"在真档案上重新制造病灶"的办法证它有牙。 */
+const jSim = JSON.parse(JSON.stringify(j924));
+Object.keys(jSim.stocks).forEach(c => { if (jSim.stocks[c].chg != null) jSim.stocks[c].chg = Math.round((jSim.stocks[c].chg - 0.5) * 100) / 100; });
+const smSim = IR.sampleMismatch(jSim, "20260924");
+chk("★ N14（真数据）：把 chg 人为拧偏 0.5pp（模拟盘中口径）⇒ 判据②必须判出来（守卫不空转）",
+  smSim && smSim.rate > IR.BAD_RATE, smSim ? smSim.bad + "/" + smSim.n : "null");
 
 H.done();

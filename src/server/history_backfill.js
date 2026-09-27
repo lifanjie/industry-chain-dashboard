@@ -308,7 +308,7 @@ function writeCoverage(fp, snap, pool, opts) {
     flowSina: countFlowSina(stocks)
   });
   /* ★ N14：盘中抓取（ts 早于 15:00 收盘）—— 能按本地 K 线修就修，修不了才标 partial（判据/修复见 intraday_repair.js） */
-  const intra = !o.nonTrade && IR.markIntraday(snap, fp);
+  const intra = !o.nonTrade && IR.ensureCloseBasis(snap, fp);
   if (o.nonTrade) { snap.partial = true; snap.nonTrade = true; snap.partialReason = "非交易日快照（周末/节假日），不代表完整交易日截面"; }
   else if (intra) { snap.partial = true; snap.partialReason = "盘中快照（ts 早于当日 15:00 收盘，且本地 K 线补不了）：price/chg 是盘中值"; }
   else if (o.stillFailed != null) {
