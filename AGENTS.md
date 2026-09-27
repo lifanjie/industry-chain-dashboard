@@ -5,7 +5,8 @@
 > `data/`+`archive/`+`backups/`+`dist/`+`history_quarantine/`；真正的源码/配置/测试/文档只有 **6** MB。
 > ⚠ 这组数**每天都在变**（`data/` 逐日追加、停车区随归档增删）⇒ **唯一实现是 `node scripts/ws_size.js`**，
 > 正文只引用它的输出；门禁按**带宽**盯着"量级跑偏或口径被悄悄换掉"（带宽写在 `scripts/constraints.js`
-> 的 `ws-size` / `ws-code-mb` 两条 claim 的 `tol` 里 —— 别再往这一页抄一份数字），不抓每天的正常增长。改造前 P0 那份**按文件名分类**的快照（269 文件 / 45.8MB / 非源码 85%）在
+> 的 `ws-size` / `ws-code-mb` 两条 claim 的 `tol` 里（±12/±2/±1，**只许收窄**）—— 别再往这一页抄一份数字），不抓每天的正常增长。
+> 改造前 P0 那份**按文件名分类**的快照（269 文件 / 45.8MB / 非源码 85%）在
 > `docs/AI改码效率核查.md` §3.1 —— 那是**历史**，别再拿它当现状。
 > ⚠ **工程化改造已完成（分层目录）**：方案见 `docs/工程化改造方案.md`，逐文件分类见 `docs/仓库清单.md`，
 >   **结构评估与后续优化**见 `docs/工程结构评估与优化方案.md`，量化基线见 `node scripts/structure_audit.js --write`。
@@ -40,7 +41,7 @@
   名字被任何代码文件**消费**就不搬（只被写入的输出/日志才允许搬）。
   但它改不了**别人对它的引用**（`path.join(DIR, "x.js")`、`execFileSync(..., ["x.js"])`、文档里的命令）——
   那些按 `--apply` 末尾打印的"引用点清单"逐条同步（P2 的做法见 `tools/dev/_p2_fix_refs.js`）。
-- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 195 个文件 / 329 处；
+- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 195 个文件 / 330 处；
   `archive/` 有意排除在外 —— 那里面是历史脚本，不再随重构维护）：每搬一步都要跑。
 - **拆大文件的验证链（P2，改 `picks_core.js` 前必读）**：`docs/P2_拆分与逐字节验证.md`。三条固定动作：
   ① 用 **`DSH_DATA_DIR`** 指向**冻结的数据副本**再跑 `--reexport`（产物依赖 `data/` 里逐日增长的存档，
@@ -375,7 +376,7 @@
 | `dist/dashboard-deploy.zip` | **≈12MB**（`--slim` ≈3.3MB） | 部署包产物（`node tools/pack_deploy.js` 可重生成；大小随打包清单变，以它的输出为准） |
 | `archive/research/` 下的 `art_*.html`、`jk*.html`、`sina_*.html`、`jsst_*.html`、`zhk_ss.html`、`rf_*.html/txt`、`ls_*.txt`、`qt.txt` | 2.5MB | 2026-08 抓取的文章/财报原始原料，**无代码引用**，只作人工参考（P1 已归档，勿再放回根目录） |
 | `archive/dev-out/` 下的 `_*.txt` / `*.log` | 2.2MB | 开发期一次性脚本的历史输出与日志，可重生成（P1 已归档） |
-| `backups/`、`history_quarantine/`、`*.bak`、`*.pre400` | **≈93MB**（`longhist/` 44.3 + `pre_p2_data/` 40.8 + `root-cleanup/` 1.5 + `*.pre400` 5.2 + `*.tar.gz` 1.0，另 `history_quarantine/` 0.5） | 备份与迁移前副本，**不是源码**。⚠ 逐清理周期变化 ⇒ 明细与退役判据看 `node scripts/cleanup.js` / `docs/停车区清理方案.md` |
+| `backups/`、`history_quarantine/`、`*.bak`、`*.pre400` | **≈93MB** | 备份与迁移前副本，**不是源码**。⚠ 逐清理周期变化 ⇒ 明细看 `node scripts/cleanup.js` |
 
 **规则**：这些文件只允许"被程序读"，不允许手改；要改内容就改生成器（`*_fetch.js` / `*_core.js`）后重跑。
 需要看它们的结构时，用 `node -e` 打印摘要，不要整文件读进来。
