@@ -57,7 +57,7 @@ chk("★ N61：`--dry --json` ⇒ stdout **整体**可解析成 JSON（不是「
 const rSj = run(["--status", "--json", "--dir=" + dEmpty]), jSj = parseJson(rSj.stdout);
 const NEED = ["ledger", "rounds", "firstRound", "detailFrom", "quarantined", "badRounds", "conflicts", "lastRound", "waits", "attention", "needsHuman", "note",
   "shapeEvidence", "ledgerError", "rollback", "revertedNoEvidence", "ledgerNotWritten", "quarantineError",
-  "shapeEvidenceFresh", "shapeEvidenceError"];   /* ★ N63 追加 5 个（留证/没写成的轮号）+ ★ N71 quarantineError + ★ N72 另存的两个事实 */
+  "shapeEvidenceFresh", "shapeEvidenceError", "rootMismatch"];   /* ★ N63 追加 5 个 + ★ N71 quarantineError + ★ N72 另存两个事实 + ★ N74 rootMismatch */
 chk("★ N61：`--status --json` ⇒ 整体可解析，且**必需键一个不少**（下游脚本就按这些键读）",
   rSj.status === 0 && !!jSj && NEED.every(k => Object.prototype.hasOwnProperty.call(jSj, k)),
   "缺：" + (jSj ? (NEED.filter(k => !Object.prototype.hasOwnProperty.call(jSj, k)).join(",") || "无") : "（解析失败）"));
@@ -426,6 +426,38 @@ chk("★ N73（端到端）：老台账两个视图都说「定时那一环可�
   /定时那一环可能已经停了/.test(oh17) && !!oj17 && oj17.needsHuman === true && oj17.attention.some(x => /没跑/.test(x)) &&
   !/定时那一环可能已经停了/.test(fh17) && !!fj17 && fj17.needsHuman === false && fj17.attention.length === 0,
   "老 needsHuman=" + (oj17 && oj17.needsHuman) + " / 新 needsHuman=" + (fj17 && fj17.needsHuman));
+
+/* ---------------- 18. 「我看的是不是这一份台账」：轮次记的 dir 与当前数据根不一致（N74） ---------------- */
+sec("18. 台账轮次来自**另一个数据根** ⇒ 必须明说（陈旧/搬家副本此前一路静默通过：needsHuman=false、一个字不提）");
+const LL18 = require(P("src", "core", "loop_ledger.js"));
+const ATT18 = LL18.attentionItems;
+const R18 = (n, dir) => { const r = { n: n, at: new Date().toISOString(), phase: "noop", issues: [], executed: [], ledger: { ok: true } }; if (dir) r.dir = dir; return r; };
+const other18 = LL18.rootMismatch([R18(1, "D:\\other\\data"), R18(2, "D:\\other\\data"), R18(3)], "D:\\dsh\\data");
+chk("★ N74：有轮次记着别的数据根 ⇒ 事实里有 `recorded`/`count`，且**没记 `dir` 的老轮次算「未核」而不是「不一致」**（判不了 ≠ 搬家）",
+  !!other18 && other18.recorded === "D:\\other\\data" && other18.count === 2 && other18.checked === 2 && other18.unchecked === 1 &&
+  LL18.rootMismatch([R18(1)], "D:\\dsh\\data") === null &&
+  LL18.rootMismatch([R18(1, "D:\\dsh\\data"), R18(2, "d:/DSH/data")], "D:\\dsh\\data") === null,
+  "other=" + JSON.stringify(other18) + " / 全未核=" + JSON.stringify(LL18.rootMismatch([R18(1)], "D:\\dsh\\data")) + " / 大小写+分隔符=" + JSON.stringify(LL18.rootMismatch([R18(2, "d:/DSH/data")], "D:\\dsh\\data")));
+chk("★ N74：成条时**两个路径都要出现**（读者要能一眼看出「我在看哪一份」），且提示可能的成因（备份/搬家/`--dir`/`DSH_DATA_DIR`）",
+  (() => {
+    const need = ATT18({ rounds: [R18(1, "D:\\other\\data")] }, { rootMismatch: LL18.rootMismatch([R18(1, "D:\\other\\data")], "D:\\dsh\\data"), dir: "D:\\dsh\\data" });
+    return need.length === 1 && /D:\\other\\data/.test(need[0]) && /D:\\dsh\\data/.test(need[0]) && /备份/.test(need[0]) && /DSH_DATA_DIR/.test(need[0]);
+  })(),
+  "（两个路径 + 成因都在同一条里）");
+const root18 = (tag, dir) => {
+  const d = path.join(tmp, "d18-" + tag); fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(d, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: [R18(1, dir)] }), "utf8");
+  return d;
+};
+const sameDir18 = path.join(tmp, "d18-same"); fs.mkdirSync(sameDir18, { recursive: true });
+fs.writeFileSync(path.join(sameDir18, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: [R18(1, sameDir18)] }), "utf8");
+const badRoot18 = root18("other", "D:\\somewhere\\else");
+const hSame18 = txt(run(["--status", "--dir=" + sameDir18])), jSame18 = parseJson(run(["--status", "--json", "--dir=" + sameDir18]).stdout);
+const hBad18 = txt(run(["--status", "--dir=" + badRoot18])), jBad18 = parseJson(run(["--status", "--json", "--dir=" + badRoot18]).stdout);
+chk("★ N74（端到端）：轮次记的 dir 与当前数据根一致 ⇒ 两面都**不报**（`rootMismatch:null`）；不一致 ⇒ 人看明说「另一个数据根」+ 机器面 `rootMismatch.recorded` 非空 + `needsHuman:true`",
+  !/另一个数据根/.test(hSame18) && !!jSame18 && jSame18.rootMismatch === null && jSame18.needsHuman === false &&
+  /另一个数据根/.test(hBad18) && !!jBad18 && !!jBad18.rootMismatch && jBad18.rootMismatch.recorded === "D:\\somewhere\\else" && jBad18.needsHuman === true,
+  "同根=" + JSON.stringify(jSame18 && jSame18.rootMismatch) + " / 异根=" + JSON.stringify(jBad18 && jBad18.rootMismatch && jBad18.rootMismatch.recorded));
 
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 H.done();

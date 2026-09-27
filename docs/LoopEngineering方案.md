@@ -894,6 +894,21 @@ node scripts/loop.js --list-actions
      这两块也交给 `say()`（`--quiet`/`--json` 下一条都不印；**报错照印** —— 参数错/内部错必须说清为什么退出非 0）。
   判据：`node test/test_loop_cli.js` ⇒ **11 项全通过**（真 spawn）；`npm run check` ⇒ **exit 0**（21 条命令、
   16 个套件、CI 一致性 ✓）。
+- **N74（"我看的是不是这一份台账"：陈旧/搬家副本一路静默通过；2026-09-27）**：
+  每一轮记录里都写着当时的 `dir`（`loop_core` 写的），但**没有任何地方拿它跟当前数据根比**。探针实测（临时目录）：
+  一份轮次记着 `D:\other\data` 的台账，在**当前**数据根上跑 `--status` ⇒ `needsHuman=false`、`attention=[]`、
+  人看那面**一个字不提** —— 而空台账那条只说"循环从没跑过，或者**数据根指错了**"，对**有轮次**的陈旧副本毫无办法。
+  运维/agent 由此会把一份**备份或搬过家**的台账当成当前事实（`backups/pre_p2_data/` 里就有老数据；
+  `DSH_DATA_DIR` / `--dir` 也可能指错），而它看起来**完全正常**（有轮次、有时间、没有坏消息）——
+  这是本仓第 N 次"看着像正常输出"的坑，但对 agent 尤其致命：它读的正是这份面。
+  修法（不碰任何基线）：`loop_ledger.rootMismatch(rounds, dir)` —— 只比**记了 `dir` 的**轮次
+  （老台账没这字段 ⇒ **不判**，如实报"另有 N 轮没记 `dir`，判不了"），路径按 `path.resolve` 归一后**忽略大小写**
+  （Windows 盘符/大小写/分隔符不该算搬家）；`attentionItems(led, {rootMismatch, dir})` 成条，
+  两个路径都摆出来 + 点明可能成因；`--status --json` 增键 `rootMismatch`（一致/判不了时为 `null`）。
+  判据（`test/test_loop_cli.js` §18，3 项）：单元（`recorded`/`count`/`checked`/`unchecked` 各自对；
+  全未核 ⇒ null；`d:/DSH/data` vs `D:\dsh\data` ⇒ null）+ 成条时两个路径与成因都在 +
+  端到端（同根两面不报、异根两面都报且 `needsHuman:true`）。
+  判据：`node test/test_loop_cli.js` ⇒ **49 项全通过**；真数据根（末轮 `dir` 与当前 `data` 一致）⇒ **不报**（无误报）。
 - **N73（"还有没有人在看"没有信号：30 天没跑的台账，`needsHuman` 仍是 **false**；2026-09-27）**：
   同一类盲区的又一个方向。实测（临时数据根，最后一轮在 **30 天前**、无 failed/写失败/等待/重复）：
   `--status --json` ⇒ **`needsHuman:false`、`attention:[]`** —— 机器面说"没人需要看"，

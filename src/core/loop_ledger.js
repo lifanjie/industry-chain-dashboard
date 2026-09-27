@@ -203,6 +203,23 @@ function stalenessItem(rounds, now, staleDays) {
     "（`docs/deploy.md` 的 timer 是 `Mon..Fri 15:40`，正常最长空档是周末那 3 天）";
 }
 
+/** ★ N74：**"我看的是不是这一份台账？"** —— 每一轮都记着自己当时的 `dir`（`loop_core` 写进记录）。
+ *   实测（2026-09-27 探针）：一份轮次记着 `D:\other\data` 的台账，在**当前**数据根上跑 `--status` 一路静默通过
+ *   （`needsHuman=false`、`attention=[]`、人看那面也一个字不提）—— 而空台账那条只说"或者数据根指错了"，
+ *   对**有轮次**的陈旧/搬家副本毫无办法。运维/agent 由此会把一份**备份或搬过家**的台账当成当前事实
+ *   （`backups/pre_p2_data/` 里就有老数据；`DSH_DATA_DIR` / `--dir` 也可能指错）。
+ *   口径：① 只比较**记了 `dir` 的**那些轮次（老台账没这个字段 ⇒ **不判**，如实报"未核 N 轮"）；
+ *   ② 路径按 `path.resolve` 归一后**忽略大小写**比（Windows 盘符/大小写不该算搬家）。
+ *   @returns {null|{recorded:string, count:number, checked:number, unchecked:number}} 一致/判不了时为 null */
+function rootMismatch(rounds, dir) {
+  const norm = (p) => { try { return path.resolve(String(p || "")).toLowerCase(); } catch (e) { return String(p || "").toLowerCase(); } };
+  const want = norm(dir);
+  const withDir = (rounds || []).filter(r => r && r.dir);
+  const bad = withDir.filter(r => norm(r.dir) !== want);
+  if (!bad.length) return null;
+  return { recorded: String(bad[bad.length - 1].dir), count: bad.length, checked: withDir.length, unchecked: (rounds || []).length - withDir.length };
+}
+
 /** 台账里"**需要人看**"的信号 → 聚合成几条**可读的项**（只搬运**已记录的事实**，不新增任何判定）。
  *   ⚠ 相位/写失败**只数最近 `windowSize`（默认 10）轮**：台账有 200 轮上限，把三个月前那次失败一直算成
  *   "需要人看"会让这一行**永远在报警** ⇒ 人就学会忽略它了（比没有更糟）；更早的失败仍在表格与台账里。
@@ -219,6 +236,10 @@ function attentionItems(led, opts) {
   /* ★ N73：**先答"还有没有人在看"**（调用方给了时钟才算；见 `stalenessItem()` 的注释）。 */
   const stale = stalenessItem(rounds, Number(o.now), Number(o.staleDays) || 5);
   if (stale) need.push(stale);
+  /* ★ N74：**这份台账的轮次不是在这个数据根上跑出来的** —— 上面所有结论都不代表当前这份（由调用方给事实）。 */
+  if (o.rootMismatch) need.push("台账里有 " + o.rootMismatch.count + " 轮的记录来自**另一个数据根**（`" + o.rootMismatch.recorded +
+    "` ≠ 当前 `" + String(o.dir || "") + "`）⇒ **你可能在看一份备份/搬过家的台账**（或者 `--dir` / `DSH_DATA_DIR` 指错了）——" +
+    "上面的每一条结论都不代表当前这份" + (o.rootMismatch.unchecked ? "（另有 " + o.rootMismatch.unchecked + " 轮没记 `dir`，判不了）" : ""));
   const bad = win.filter(r => r.phase === "failed" || r.phase === "unsafe");
   const ledBad = win.filter(r => r.ledger && r.ledger.ok === false);
   /* ★ N66：**证据包没写成**（那一轮的诊断证据丢了、且不可重生成）也是"要人看"的 —— 与台账写失败同窗同权。 */
@@ -252,4 +273,4 @@ function attentionItems(led, opts) {
   return need;
 }
 
-module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, nextRound, attentionItems, roundLabel, briefFacts };
+module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, nextRound, attentionItems, roundLabel, briefFacts, rootMismatch };

@@ -1171,3 +1171,37 @@ JSON 那次就变成"命中早先那份"（`fresh:false`）⇒ 误报红。**"�
 ⑥ 下一轮候选：同样的"时间"方向还有一处 —— **间隔配置**：timer 写的是每天 15:40，而台账里看不出"上一轮是几点跑的"
 与"期望几点跑"的差（`--every` 只在单进程多轮时有意义）；以及 `.conflict-<ts>` 另存失败的守卫、
 `cleanup.js` 的 `dist-zips` 档、`loop_verify` 在"留证失败"时的分级。
+
+## 二百八十、"我看的是不是这一份台账"没人问（N74）（2026-09-27）
+
+**靶子**：上一轮补的是"**还有没有人在看**"（时间方向）。这一轮问另一个方向：**看的是不是这一份**。
+每轮记录里都写着当时的 `dir`（`loop_core` 写的），但**没有任何地方拿它跟当前数据根比**。探针实测（临时目录）：
+一份轮次记着 `D:\other\data` 的台账，在当前数据根上跑 `--status` ⇒
+
+```
+needsHuman: false,  attention: []      人看那面也一个字不提
+（唯一提到"数据根"的地方是那句固定尾巴「数据面请另跑 …」）
+```
+
+而空台账那条只说"循环从没跑过，**或者数据根指错了**" ⇒ 对**有轮次**的陈旧/搬家副本毫无办法。
+运维/agent 由此会把一份**备份或搬过家**的台账当成当前事实（`backups/pre_p2_data/` 里就有老数据；
+`DSH_DATA_DIR` / `--dir` 也可能指错），而它看起来**完全正常**：有轮次、有时间、没有坏消息。
+
+**做了什么**（不碰任何基线）：`loop_ledger.rootMismatch(rounds, dir)` —— 只比**记了 `dir` 的**轮次
+（老台账没这字段 ⇒ **不判**，并如实报"另有 N 轮没记 `dir`，判不了"）；路径 `path.resolve` 归一后**忽略大小写**、
+分隔符统一（`d:/DSH/data` vs `D:\dsh\data` **不算**搬家）；`attentionItems(led, {rootMismatch, dir})` 成条，
+**两个路径都摆出来**并点明可能成因（备份/搬家/`--dir`/`DSH_DATA_DIR`）；`--status --json` 增键 `rootMismatch`
+（一致或判不了时为 `null`）。
+
+**守卫**（`test/test_loop_cli.js` §18，3 项）：单元（`recorded`/`count`/`checked`/`unchecked` 各自对 + 全未核 ⇒ null +
+大小写/分隔符 ⇒ null）；成条时两个路径与成因都在；端到端（同根两面都不报、异根两面都报且 `needsHuman:true`）。
+
+**实测**：`node test/test_loop_cli.js` ⇒ **49 项全通过**（46 → 49）；真数据根（末轮 `dir` 与当前 `data` 一致）⇒ **不报**（无误报）。
+
+**判据命令**：`node test/test_loop_cli.js`（看"第 18 节"三行）· `node scripts/loop.js --status --json --dir=data` · `npm run check`。
+
+**还剩什么**：① **记基线**仍在（`test_loop_cli.js` 运行期项数 46 → 49，基线没动；`--update` 要你点头）；
+② **加锁**（真互斥）仍等你拍板；③ 假红门仍未复现；④ `health.unobserved` 连续 10 轮（要凭据才能点亮）；
+⑤ `loop_core.js` **顶格 450/450**（lint 口径）⇒ 下次改它必须先拆或省行；
+⑥ 下一轮候选：`.conflict-<ts>` 另存失败的分支（文案已有、**没有守卫在钉**）、`cleanup.js` 的 `dist-zips` 档、
+`loop_verify` 在"留证失败"时的分级，以及 timer 期望时间 vs 实际（台账里看不出"上一轮几点跑的"对不对得上 `Mon..Fri 15:40`）。
