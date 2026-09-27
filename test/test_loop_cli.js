@@ -280,65 +280,7 @@ chk("★ N67 对照（守卫不许空转）：只有一份**确实在磁盘上**
     return noDisk.some(x => /没读盘核对/.test(x)) && !noDisk.some(x => /都在|活还在/.test(x)); })(),
   "正向=" + /都在/.test(okH12) + " / 不谎报不可用=" + !/不可用/.test(okH12));
 
-/* ---------------- 13. 清理器删证据包：**判不了就不许动**（坏轮号曾让"每一份都是孤儿" ⇒ 全删） ---------------- */
-sec("13. `cleanup.js --only=briefs --apply` 的孤儿判定：轮号坏掉时必须**拒判**（此前会把全部证据包当孤儿删光）");
-const OLD13 = new Date(Date.now() - 10 * 86400000);
-const mkBriefRoot = (tag, rounds, nums) => {
-  const d = path.join(tmp, "d13-" + tag), bd = path.join(d, "loop_briefs");
-  fs.mkdirSync(bd, { recursive: true });
-  nums.forEach(n => { const p = path.join(bd, "round-" + n + ".md"); fs.writeFileSync(p, "# 第 " + n + " 轮\n", "utf8"); fs.utimesSync(p, OLD13, OLD13); });
-  fs.writeFileSync(path.join(d, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: rounds }, null, 1), "utf8");
-  return d;
-};
-const R13 = (n) => ({ n: n, at: "T" + n, phase: "noop", issues: [], executed: [] });
-const left13 = (d) => fs.readdirSync(path.join(d, "loop_briefs")).sort();
-const clean13 = (d, args) => spawnSync(process.execPath, [P("scripts", "cleanup.js")].concat(args), { encoding: "utf8", timeout: 120000, env: Object.assign({}, process.env, { DSH_DATA_DIR: d }) });
-const dBadN = mkBriefRoot("badn", [{ at: "T1", phase: "noop", issues: [], executed: [] }, { at: "T2", phase: "noop", issues: [], executed: [] }], [1, 2]);
-const bad13 = txt(clean13(dBadN, ["--only=briefs", "--days=1", "--apply"]));
-chk("★ N69：台账轮号坏掉（缺 `n`）⇒ 清理器**拒判孤儿**、一份都不删（实测旧实现报「孤儿 2 个」并**真的删光**、退出码 0 —— 证据包不可重生成）",
-  /轮号坏掉\/缺失/.test(bad13) && /判不了孤儿/.test(bad13) && /判不了 ⇒ 本次一个都不动/.test(bad13) &&
-  JSON.stringify(left13(dBadN)) === JSON.stringify(["round-1.md", "round-2.md"]),
-  "剩 " + JSON.stringify(left13(dBadN)) + " / 报告含拒判=" + /判不了孤儿/.test(bad13));
-chk("★ N69 对照（守卫不许空转）：轮号正常 + 一份**真孤儿**（第 9 轮，10 天前）⇒ 照旧只删那一份（修复不许把正常的删除档位一起关掉）",
-  (() => {
-    const d = mkBriefRoot("ok", [R13(1), R13(2), R13(3)], [1, 2, 3, 9]);
-    const dry = txt(clean13(d, ["--only=briefs", "--days=1"]));
-    const app = txt(clean13(d, ["--only=briefs", "--days=1", "--apply"]));
-    return /孤儿 1 个/.test(dry) && /本次在计划里/.test(dry) && /已删除 1 个/.test(app) && JSON.stringify(left13(d)) === JSON.stringify(["round-1.md", "round-2.md", "round-3.md"]);
-  })(),
-  "（正常台账上孤儿仍按计划删掉，且只删那一份）");
-chk("★ N69：台账**合法但一轮都没有**（`{rounds:[]}`，例如刚被重置/搬走/隔离过）⇒ 同样**拒判**、一份都不删（实测旧实现报「孤儿 2 个（…台账还剩 0 轮）」并**全删**）",
-  (() => {
-    const d = mkBriefRoot("empty", [], [1, 2]);
-    const out = txt(clean13(d, ["--only=briefs", "--days=1", "--apply"]));
-    return /一轮都没有/.test(out) && /判不了孤儿/.test(out) && JSON.stringify(left13(d)) === JSON.stringify(["round-1.md", "round-2.md"]);
-  })(),
-  "（空台账 ⇒ 报告说「判不了孤儿」，两份证据包都还在）");
-chk("★ N69：轮号正常且**没有**孤儿 ⇒ 报告里必须有「孤儿 0 个」与「只报不做」（不能因为加了拒判就把这句常态报告吞掉）",
-  (() => {
-    const d = mkBriefRoot("none", [R13(1), R13(2)], [1, 2]);
-    const out = txt(clean13(d, []));
-    return /孤儿 0 个/.test(out) && /只报不做/.test(out) && JSON.stringify(left13(d)) === JSON.stringify(["round-1.md", "round-2.md"]);
-  })(),
-  "（常态报告仍在，且一份都没动）");
-
-/* ---------------- 14. 清理器的**删档参数**不许静默变松（唯一会真删东西的入口） ---------------- */
-sec("14. `cleanup.js` 的 `--days` / `--only`：坏取值必须 exit 2 且**不进任何计划**（旧实现空串当 0 天 = 全都到期）");
-const clean14 = (a) => spawnSync(process.execPath, [P("scripts", "cleanup.js")].concat(a), { encoding: "utf8", timeout: 120000 });
-const PLANMARK = /\[(dist-zips|backups|cutbak|devout|park|briefs)\]/;
-const BAD14 = [
-  ["--days=", /必须是 ≥1 的整数/], ["--days=abc", /必须是 ≥1 的整数/],
-  ["--days=-5", /必须是 ≥1 的整数|必须 ≥1/], ["--days=0", /必须 ≥1/],
-  ["--days=1.5", /必须是 ≥1 的整数/], ["--only=nonsense", /不认识的类别/], ["--day=30", /不认识的参数/]
-];
-const bad14 = BAD14.map(([a, re]) => { const r = clean14([a]), s = txt(r); return { a: a, code: r.status, said: re.test(s), planned: PLANMARK.test(s) }; });
-chk("★ N70：七种坏取值一律 exit 2、说清为什么、且**一份都不进计划**（实测旧实现：`--days=` 与 `--days=-5` 把 0.41MB 的 `backups/daily_bars.js.pre400` 当场列进计划、退出码 0；`--days=abc` 则是静默什么都不清）",
-  bad14.every(x => x.code === 2 && x.said && !x.planned),
-  bad14.filter(x => !(x.code === 2 && x.said && !x.planned)).map(x => x.a + "→exit" + x.code + (x.said ? "" : "/没说原因") + (x.planned ? "/**还进了计划**" : "")).join(" / ") || (bad14.length + " 组全部 exit 2 且无计划"));
-chk("★ N70 对照（守卫不许空转）：合法参数照旧 exit 0（默认 / `--days=30` / `--only=dist-zips`），报告段仍在（不能因为加了校验把常态路径一起挡掉）",
-  clean14([]).status === 0 && clean14(["--days=30"]).status === 0 && clean14(["--only=dist-zips"]).status === 0 &&
-  /报告（默认不进删除计划）/.test(txt(clean14([]))) && /证据包/.test(txt(clean14([]))),
-  "exit " + [clean14([]).status, clean14(["--days=30"]).status, clean14(["--only=dist-zips"]).status].join("/"));
+/* ---------------- 13. 清理器的两类删档判据已搬到 `test/test_loop_cleanup.js` §1/§2（N92：CLI 套件曾 834 行越过 800 上限） ---------------- */
 
 /* ---------------- 15. 台账隔离：**声称"已留证改名"之前必须先核实它发生了**（N71） ---------------- */
 sec("15. 台账损坏的隔离（A13）：改名成功才许说「已留证改名」；改名失败必须说「留证失败、原件还在」");
@@ -367,8 +309,8 @@ const h15 = txt(run(["--status", "--dir=" + d15h])), j15 = parseJson(run(["--sta
 chk("★ N71（端到端；★N81 起 `--status` 是**只读**的）：损坏台账上人看说「**只读命令没动文件**」并给出真跑会用的改名；机器面 `quarantined:null` + `quarantinePending` 指向 `*.corrupt-*`；**原件仍在原地**（`--status` 不再替人搬文件）",
   /只读命令没动文件/.test(h15) && /真跑会把它改名为 loop_log\.json\.corrupt-/.test(h15) && !!j15 &&
   j15.quarantined === null && typeof j15.quarantinePending === "string" && /\.corrupt-/.test(j15.quarantinePending) &&
-  fs.existsSync(path.join(d15h, "loop_log.json")) && j15.rounds === 0 && j15.attention.some(x => /一轮都没有/.test(x)),
-  "JSON.quarantined=" + (j15 && path.basename(j15.quarantined || "")) + " / 存在=" + (j15 && j15.quarantined ? fs.existsSync(j15.quarantined) : "（null）"));
+  fs.existsSync(path.join(d15h, "loop_log.json")) && j15.rounds === 0 && j15.attention.some(x => /损坏/.test(x) && /不代表循环没跑过/.test(x)),   /* ★ N91：损坏台账的聚合口径改成「损坏」而不是「一轮都没有/数据根指错了」 */
+  "JSON.quarantined=" + (j15 && path.basename(j15.quarantined || "")) + " / pending=" + (j15 && path.basename(j15.quarantinePending || "")) + " / attention=" + JSON.stringify(j15 && j15.attention));
 
 /* ---------------- 16. §N31 的"另存"要说准：本轮新存 / 早先那份（不是这一份）/ 另存失败 ---------------- */
 sec("16. `loop_log.json.shapes-bad` 的三种情形必须分辨得出来（旧实现在失败时**一个字都不说**、在命中早先那份时**谎称是这一份**）");
@@ -700,30 +642,7 @@ chk("★ N87：9 个组合（`--help` / `--list-actions --json` / `--status --js
   dirty27.length === 0,
   dirty27.length ? "动了文件的组合：" + dirty27.join("、") : "9/9 干净");
 
-/* ---------------- 28. `dist-zips` 档（此前无任何守卫：它会去动真 dist/，只能靠 DSH_DIST_DIR 重定向来测） ---------------- */
-sec("28. 部署包只留最新一个 zip + 它自己的 `.sha256`（N88：旧判据是**前缀**匹配 ⇒ `-slim.zip.sha256` 永远清不掉）");
-const mkDist28 = (tag, spec) => {
-  const d = path.join(tmp, "dist28-" + tag); fs.mkdirSync(d, { recursive: true });
-  spec.forEach(([name, bytes, ageMs]) => { const p = path.join(d, name); fs.writeFileSync(p, "x".repeat(bytes)); const t = new Date(Date.now() - ageMs); fs.utimesSync(p, t, t); });
-  return d;
-};
-const clean28 = (d, args) => txt(spawnSync(process.execPath, [P("scripts", "cleanup.js")].concat(args), { encoding: "utf8", timeout: 120000, env: Object.assign({}, process.env, { DSH_DIST_DIR: d }) }));
-/* 真 dist/ 里就是这组名字：`dashboard-deploy` 是 `dashboard-deploy-slim` 的**前缀** ⇒ 旧判据放它一马 */
-const d28 = mkDist28("pre", [
-  ["dashboard-deploy.zip", 100, 0], ["dashboard-deploy-slim.zip", 50, 86400000],
-  ["dashboard-deploy.zip.sha256", 10, 3600000], ["dashboard-deploy-slim.zip.sha256", 10, 86400000]
-]);
-const dry28 = clean28(d28, ["--only=dist-zips"]);
-chk("★ N88：计划只动**非最新**的那对（`-slim.zip` + **它自己的** `-slim.zip.sha256`），最新那份与它的 `.sha256` 一个字都不许提；`--apply` 后目录里只剩最新那一对",
-  /\[dist-zips\][^\n]*dashboard-deploy-slim\.zip（/.test(dry28) && /\[dist-zips\][^\n]*dashboard-deploy-slim\.zip\.sha256（/.test(dry28) &&
-  !/\[dist-zips\][^\n]*dashboard-deploy\.zip（/.test(dry28) &&
-  (clean28(d28, ["--only=dist-zips", "--apply"]), JSON.stringify(fs.readdirSync(d28).sort()) === JSON.stringify(["dashboard-deploy.zip", "dashboard-deploy.zip.sha256"])),
-  "计划含 slim 两份=" + /dashboard-deploy-slim\.zip\.sha256（/.test(dry28) + " / 剩=" + JSON.stringify(fs.readdirSync(d28).sort()));
-const d28b = mkDist28("tie", [["a-old.zip", 10, 3600000], ["b-old.zip", 10, 3600000]]);   /* mtime **完全相同** */
-clean28(d28b, ["--only=dist-zips", "--apply"]);
-chk("★ N88 边界：两个 zip 的 mtime **一模一样**时也要**留下恰好一个**（≥1 条不变量：绝不许把部署包清空 —— `zips.slice(1)` 的语义）",
-  fs.readdirSync(d28b).filter(f => /\.zip$/.test(f)).length === 1,
-  "剩 " + JSON.stringify(fs.readdirSync(d28b).sort()));
+/* ---------------- 28. `dist-zips` 档的判据已搬到 `test/test_loop_cleanup.js` §3（N92：同上） ---------------- */
 
 /* ---------------- 29. 健康面的**等级词表**：看板能报的每一档，环路的诊断都必须接得住（N89） ---------------- */
 sec("29. `snapshot_health` 能报出的每一档 `level`，`loop_diag` 都要有规则接住（跨模块词表对齐；新加一档不许静默漏过）");
@@ -771,6 +690,48 @@ chk("★ N90：证据包不在 ⇒ `needsHuman:true` 且 `attention` 里有「�
 chk("★ N90 对照（守卫不许空转）：同一份台账、证据包**在** ⇒ 不许出现这条、`needsHuman:false`（别把「都在」也报成要人看）",
   !!j30ok && j30ok.briefs.missing.length === 0 && j30ok.needsHuman === false && !j30ok.attention.some(x => /证据包/.test(x)) && !/找不到证据包/.test(txt(run(["--status", "--dir=" + d30ok]))),
   "needsHuman=" + (j30ok && j30ok.needsHuman) + " / attention=" + JSON.stringify(j30ok && j30ok.attention));
+
+/* ---------------- 31. 台账自身的毛病也要进聚合：损坏（别归错因）/ 形状不对 / 无留证回滚（N91） ---------------- */
+sec("31. 损坏 / 形状不对 / 无留证回滚 三类事实必须进 `attention`（N91：系统性核过一遍 payload ↔ 聚合面）");
+const mk31 = (tag, files) => {
+  const d = path.join(tmp, "d31-" + tag); fs.mkdirSync(d, { recursive: true });
+  if (files.corrupt) fs.writeFileSync(path.join(d, "loop_log.json"), "{ 这不是 JSON", "utf8");
+  if (files.rounds) fs.writeFileSync(path.join(d, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: files.rounds }), "utf8");
+  return d;
+};
+const R31 = (d, n, over) => Object.assign({ n: n, at: new Date(Date.now() - 3600000).toISOString(), dir: d, phase: "noop", issues: [], executed: [], ledger: { ok: true }, git: {} }, over || {});
+const d31c = mk31("corrupt", { corrupt: true });
+const j31c = parseJson(run(["--status", "--json", "--dir=" + d31c]).stdout);
+chk("★ N91：台账**损坏** ⇒ 聚合面必须说「损坏 + 这不代表循环没跑过」，**不许**说「循环从没跑过 / 数据根指错了」（实测旧文案正是后者 —— 归错因会让人去重跑或改 `--dir`，而真相是去看 `.corrupt-*`）",
+  !!j31c && j31c.needsHuman === true && j31c.attention.some(x => /损坏/.test(x) && /不代表循环没跑过/.test(x)) &&
+  !j31c.attention.some(x => /从没跑过/.test(x)),
+  "attention=" + JSON.stringify(j31c && j31c.attention));
+const d31s = mk31("shape", {});
+fs.writeFileSync(path.join(d31s, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: [R31(d31s, 1, { issues: "坏掉了" }), R31(d31s, 2)] }), "utf8");
+const j31s = parseJson(run(["--status", "--json", "--dir=" + d31s]).stdout);
+chk("★ N91：台账里有**形状不对**的轮次 ⇒ 聚合面成条（「那几轮的细节**不可信**」+ 有没有副本），且 `badRounds` 与聚合条**同数**",
+  !!j31s && j31s.badRounds === 1 && j31s.needsHuman === true && j31s.attention.some(x => /形状不对/.test(x) && /不可信/.test(x)),
+  "badRounds=" + (j31s && j31s.badRounds) + " / attention=" + JSON.stringify(j31s && j31s.attention.filter(x => /形状不对/.test(x))));
+const d31r = mk31("rev", { rounds: [R31("D", 1, { phase: "failed", git: { reverted: true, sha: "a" } })] });
+/* 让 dir 与数据根一致（否则 rootMismatch 那条会来插一脚，测不准） */
+fs.writeFileSync(path.join(d31r, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: [R31(d31r, 1, { phase: "failed", git: { reverted: true, sha: "a" } })] }), "utf8");
+const j31r = parseJson(run(["--status", "--json", "--dir=" + d31r]).stdout);
+const oldRows31 = [];   /* 第 1 轮无留证回滚 + 后面 11 轮正常 ⇒ 那一条落在**最近 10 轮窗口之外** */
+oldRows31.push(R31("D", 1, { phase: "failed", git: { reverted: true, sha: "a" } }));
+for (let i = 2; i <= 12; i++) oldRows31.push(R31("D", i));
+const d31o = mk31("old", {});
+fs.writeFileSync(path.join(d31o, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: oldRows31.map(r => Object.assign({}, r, { dir: d31o })) }), "utf8");
+const j31o = parseJson(run(["--status", "--json", "--dir=" + d31o]).stdout);
+chk("★ N91：**最近 10 轮里**的无留证回滚 ⇒ 成条；**窗口之外**的同类轮次 ⇒ **不许**成条（§N58 的窗口纪律：老台账里 §N43 之前的轮次天然没有留证记录，全算进来会永久报警）",
+  !!j31r && j31r.attention.some(x => /没有留证记录/.test(x) && /取不回/.test(x)) &&
+  !!j31o && j31o.revertedNoEvidence === 1 && !j31o.attention.some(x => /没有留证记录/.test(x)),
+  "窗口内=" + JSON.stringify((j31r && j31r.attention.filter(x => /没有留证记录/.test(x))) || []) + " / 窗口外=" + JSON.stringify(j31o && j31o.attention.filter(x => /没有留证记录/.test(x))));
+const d31ok = mk31("clean", { rounds: [R31("D", 1), R31("D", 2)] });
+fs.writeFileSync(path.join(d31ok, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: [R31(d31ok, 1), R31(d31ok, 2)] }), "utf8");
+const j31ok = parseJson(run(["--status", "--json", "--dir=" + d31ok]).stdout);
+chk("★ N91 对照（守卫不许空转）：干净台账 ⇒ 三类条**一条都不许有**、`needsHuman:false`（别把正常台账也报成要人看）",
+  !!j31ok && j31ok.needsHuman === false && !j31ok.attention.some(x => /损坏|形状不对|没有留证记录/.test(x)),
+  "attention=" + JSON.stringify(j31ok && j31ok.attention));
 
 (async () => {
   /* ★ N80：**记录里要有侧文件路径**（此前只在 `error` 的散文里 ⇒ 机器面得靠字符串解析才找得到自己那份）。

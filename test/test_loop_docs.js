@@ -20,7 +20,10 @@ const H = F.makeHarness("Loop Engineering · 方案文档的可核主张（红�
 const chk = H.chk, sec = H.sec;
 
 const DOC = "docs/LoopEngineering方案.md";
-const SUITES = ["test_loop.js", "test_loop_safety.js", "test_loop_regressions.js", "test_loop_report.js", "test_loop_cli.js"];
+/* ⚠ 这份清单要**跟着套件面走**（N92 拆出 `test_loop_cleanup.js` 时就漏登记过一次：新套件里的守卫编号
+ *   会"找不到"却没人知道是清单旧了）。判据 ② 的闭合面 = **六个不读本文档的环路套件**（`test_loop_docs.js`
+ *   自己不列 —— 它在读的就是本文档，列进来等于自证）。 */
+const SUITES = ["test_loop.js", "test_loop_safety.js", "test_loop_regressions.js", "test_loop_report.js", "test_loop_cli.js", "test_loop_cleanup.js"];
 
 /** **唯一实现**：从 §二 红线表抽出「守卫编号」与「实现符号」，逐个回套件 / 源码里核。
  *   纯函数（读盘与"文件在不在"都从参数注入）⇒ **负向用例可以喂合成的表**，不必改真文档。 */
@@ -57,8 +60,8 @@ chk("★ N68：红线表 ≥18 行、每行四格、且「判据」列不为空�
   "行数 " + R.rows + " / 每行格数 " + JSON.stringify([...new Set(R.cells.map(c => c.length))]) + " / 判据列为空的行 " + JSON.stringify(R.cells.filter(c => !c[3]).map(c => c[0])));
 
 /* ---------------- 2. 点名的断言必须真的存在（五套环路套件里能找到那个 §N/§A 编号） ---------------- */
-sec("2. 表里点名的守卫编号（§N…/§A…）必须在**五套环路套件**里找得到（改号/删断言后不许继续指着一个空号）");
-chk("★ N68：红线表点名的每一个守卫编号都能在五套里找到，且至少点名 3 个（守卫不许空转）",
+sec("2. 表里点名的守卫编号（§N…/§A…）必须在**六个不读本文档的环路套件**里找得到（改号/删断言后不许继续指着一个空号）");
+chk("★ N68：红线表点名的每一个守卫编号都能在六套里找到，且至少点名 3 个（守卫不许空转）",
   R.danglingRefs.length === 0 && R.refs.length >= 3,
   "点名 " + R.refs.length + " 个：" + R.refs.join(" ") + (R.danglingRefs.length ? " / 找不到：" + R.danglingRefs.join(" ") : ""));
 

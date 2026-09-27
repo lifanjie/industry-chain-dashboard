@@ -1,0 +1,143 @@
+/* =============================================================================
+ * test_loop_cleanup.js — 环路**唯一会真删东西的入口**（`scripts/cleanup.js`）的对外契约
+ *
+ * 为什么单列一套（2026-09-27，N92）：这三节的判据原先寄在 `test_loop_cli.js` 里，而那一套
+ *   **越过了 lint 对新文件定的 800 行硬上限**（实测 834 行）⇒ `npm run check` 的 lint 直接红。
+ *   与 §N61 同一个理由：**新文件零站点基线**，把"清理器这一类"的判据集中过来，CLI 那套回到职责上。
+ *
+ * 为什么这一类值得单独一套：`cleanup.js` 是全仓**唯一会真删文件**的入口（证据包、部署包、停车区），
+ *   而它的每一档"删"都必须**显式点名**才允许（默认只报不做）。这里钉的是"**判不了就不许动**"
+ *   与"**坏参数不许静默变松**"两件事 —— 都是**不可逆**的。
+ *
+ * 判据风格：**全部真 spawn `cleanup.js`**，且一律**先重定向数据根 / 部署包目录**（`DSH_DATA_DIR` /
+ *   `DSH_DIST_DIR`）—— 绝不在真 `data/`、真 `dist/` 上做删除用例。
+ * ==========================================================================*/
+"use strict";
+const fs = require("fs"), os = require("os"), path = require("path");
+const { spawnSync } = require("child_process");
+const ROOT = path.resolve(__dirname, "..");
+const P = (...a) => path.join(ROOT, ...a);
+const F = require("./_loop_fixtures.js");
+const H = F.makeHarness("Loop Engineering · 清理器契约（判不了不许动 / 坏参数不许变松）");
+const chk = H.chk, sec = H.sec;
+
+const txt = (r) => String((r.stdout || "") + (r.stderr || ""));
+const CLEANUP = P("scripts", "cleanup.js");
+/** 真 spawn 清理器；`env` 用来重定向数据根 / 部署包目录（**唯一**允许它碰的目录） */
+const clean = (args, env) => spawnSync(process.execPath, [CLEANUP].concat(args), { encoding: "utf8", timeout: 120000, env: Object.assign({}, process.env, env || {}) });
+const cleanTxt = (args, env) => txt(clean(args, env));
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "loopclean-"));
+/* ⚠ 真靶子的**起点**必须在**任何**子进程之前拍（§4 的 N92 判据要的是"跑完逐字未变"，
+ *   在末尾才拍前后两张快照等于把自己和自己比 —— 那种守卫**必然绿**，等于没有）。 */
+const REAL_BRIEFS = path.join(ROOT, "data", "loop_briefs");
+const REAL_DIST = path.join(ROOT, "dist");
+const snapDir = (p) => fs.existsSync(p) ? fs.readdirSync(p).sort().join(",") : "(不存在)";
+const realBefore = { briefs: snapDir(REAL_BRIEFS), dist: snapDir(REAL_DIST) };
+/* ⚠ `backups/` 与 `archive/dev-out/` 两档**没有重定向开关**（`ROOT` 写死，见 `cleanup.js`）⇒
+ *   本节第 2 组只能跑 `cleanup.js` 的**默认（只报不做）**与 `--only=dist-zips`。用"真 `backups/` 的
+ *   文件名集合逐字未变"把这件事钉住：谁哪天给那两档加了 `--apply`，这里会红。 */
+const REAL_BACKUPS = path.join(ROOT, "backups");
+const backupsBefore = snapDir(REAL_BACKUPS);
+
+/* ---------------- 1. 清理器删证据包：**判不了就不许动**（坏轮号曾让"每一份都是孤儿" ⇒ 全删） ---------------- */
+sec("1. `cleanup.js --only=briefs --apply` 的孤儿判定：轮号坏掉时必须**拒判**（此前会把全部证据包当孤儿删光）");
+const OLD13 = new Date(Date.now() - 10 * 86400000);
+const mkBriefRoot = (tag, rounds, nums) => {
+  const d = path.join(tmp, "d1-" + tag), bd = path.join(d, "loop_briefs");
+  fs.mkdirSync(bd, { recursive: true });
+  nums.forEach(n => { const p = path.join(bd, "round-" + n + ".md"); fs.writeFileSync(p, "# 第 " + n + " 轮\n", "utf8"); fs.utimesSync(p, OLD13, OLD13); });
+  fs.writeFileSync(path.join(d, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: rounds }, null, 1), "utf8");
+  return d;
+};
+const R13 = (n) => ({ n: n, at: "T" + n, phase: "noop", issues: [], executed: [] });
+const left13 = (d) => fs.readdirSync(path.join(d, "loop_briefs")).sort();
+const dBadN = mkBriefRoot("badn", [{ at: "T1", phase: "noop", issues: [], executed: [] }, { at: "T2", phase: "noop", issues: [], executed: [] }], [1, 2]);
+const bad13 = cleanTxt(["--only=briefs", "--days=1", "--apply"], { DSH_DATA_DIR: dBadN });
+chk("★ N69：台账轮号坏掉（缺 `n`）⇒ 清理器**拒判孤儿**、一份都不删（实测旧实现报「孤儿 2 个」并**真的删光**、退出码 0 —— 证据包不可重生成）",
+  /轮号坏掉\/缺失/.test(bad13) && /判不了孤儿/.test(bad13) && /判不了 ⇒ 本次一个都不动/.test(bad13) &&
+  JSON.stringify(left13(dBadN)) === JSON.stringify(["round-1.md", "round-2.md"]),
+  "剩 " + JSON.stringify(left13(dBadN)) + " / 报告含拒判=" + /判不了孤儿/.test(bad13));
+chk("★ N69 对照（守卫不许空转）：轮号正常 + 一份**真孤儿**（第 9 轮，10 天前）⇒ 照旧只删那一份（修复不许把正常的删除档位一起关掉）",
+  (() => {
+    const d = mkBriefRoot("ok", [R13(1), R13(2), R13(3)], [1, 2, 3, 9]);
+    const dry = cleanTxt(["--only=briefs", "--days=1"], { DSH_DATA_DIR: d });
+    const app = cleanTxt(["--only=briefs", "--days=1", "--apply"], { DSH_DATA_DIR: d });
+    return /孤儿 1 个/.test(dry) && /本次在计划里/.test(dry) && /已删除 1 个/.test(app) && JSON.stringify(left13(d)) === JSON.stringify(["round-1.md", "round-2.md", "round-3.md"]);
+  })(),
+  "（正常台账上孤儿仍按计划删掉，且只删那一份）");
+chk("★ N69：台账**合法但一轮都没有**（`{rounds:[]}`，例如刚被重置/搬走/隔离过）⇒ 同样**拒判**、一份都不删（实测旧实现报「孤儿 2 个（…台账还剩 0 轮）」并**全删**）",
+  (() => {
+    const d = mkBriefRoot("empty", [], [1, 2]);
+    const out = cleanTxt(["--only=briefs", "--days=1", "--apply"], { DSH_DATA_DIR: d });
+    return /一轮都没有/.test(out) && /判不了孤儿/.test(out) && JSON.stringify(left13(d)) === JSON.stringify(["round-1.md", "round-2.md"]);
+  })(),
+  "（空台账 ⇒ 报告说「判不了孤儿」，两份证据包都还在）");
+chk("★ N69：轮号正常且**没有**孤儿 ⇒ 报告里必须有「孤儿 0 个」与「只报不做」（不能因为加了拒判就把这句常态报告吞掉）",
+  (() => {
+    const d = mkBriefRoot("none", [R13(1), R13(2)], [1, 2]);
+    const out = cleanTxt([], { DSH_DATA_DIR: d });
+    return /孤儿 0 个/.test(out) && /只报不做/.test(out) && JSON.stringify(left13(d)) === JSON.stringify(["round-1.md", "round-2.md"]);
+  })(),
+  "（常态报告仍在，且一份都没动）");
+
+/* ---------------- 2. 清理器的**删档参数**不许静默变松（唯一会真删东西的入口） ---------------- */
+sec("2. `cleanup.js` 的 `--days` / `--only`：坏取值必须 exit 2 且**不进任何计划**（旧实现空串当 0 天 = 全都到期）");
+const PLANMARK = /\[(dist-zips|backups|cutbak|devout|park|briefs)\]/;
+const BAD14 = [
+  ["--days=", /必须是 ≥1 的整数/], ["--days=abc", /必须是 ≥1 的整数/],
+  ["--days=-5", /必须是 ≥1 的整数|必须 ≥1/], ["--days=0", /必须 ≥1/],
+  ["--days=1.5", /必须是 ≥1 的整数/], ["--only=nonsense", /不认识的类别/], ["--day=30", /不认识的参数/]
+];
+const bad14 = BAD14.map(([a, re]) => { const r = clean([a]), s = txt(r); return { a: a, code: r.status, said: re.test(s), planned: PLANMARK.test(s) }; });
+chk("★ N70：七种坏取值一律 exit 2、说清为什么、且**一份都不进计划**（实测旧实现：`--days=` 与 `--days=-5` 把 0.41MB 的 `backups/daily_bars.js.pre400` 当场列进计划、退出码 0；`--days=abc` 则是静默什么都不清）",
+  bad14.every(x => x.code === 2 && x.said && !x.planned),
+  bad14.filter(x => !(x.code === 2 && x.said && !x.planned)).map(x => x.a + "→exit" + x.code + (x.said ? "" : "/没说原因") + (x.planned ? "/**还进了计划**" : "")).join(" / ") || (bad14.length + " 组全部 exit 2 且无计划"));
+chk("★ N70 对照（守卫不许空转）：合法参数照旧 exit 0（默认 / `--days=30` / `--only=dist-zips`），报告段仍在（不能因为加了校验把常态路径一起挡掉）",
+  clean([]).status === 0 && clean(["--days=30"]).status === 0 && clean(["--only=dist-zips"]).status === 0 &&
+  /报告（默认不进删除计划）/.test(cleanTxt([])) && /证据包/.test(cleanTxt([])),
+  "exit " + [clean([]).status, clean(["--days=30"]).status, clean(["--only=dist-zips"]).status].join("/"));
+
+/* ---------------- 3. `dist-zips` 档（此前无任何守卫：它会去动真 dist/，只能靠 DSH_DIST_DIR 重定向来测） ---------------- */
+sec("3. 部署包只留最新一个 zip + 它自己的 `.sha256`（N88：旧判据是**前缀**匹配 ⇒ `-slim.zip.sha256` 永远清不掉）");
+const mkDist28 = (tag, spec) => {
+  const d = path.join(tmp, "dist3-" + tag); fs.mkdirSync(d, { recursive: true });
+  spec.forEach(([name, bytes, ageMs]) => { const p = path.join(d, name); fs.writeFileSync(p, "x".repeat(bytes)); const t = new Date(Date.now() - ageMs); fs.utimesSync(p, t, t); });
+  return d;
+};
+const clean28 = (d, args) => cleanTxt(args, { DSH_DIST_DIR: d });
+/* 真 dist/ 里就是这组名字：`dashboard-deploy` 是 `dashboard-deploy-slim` 的**前缀** ⇒ 旧判据放它一马 */
+const d28 = mkDist28("pre", [
+  ["dashboard-deploy.zip", 100, 0], ["dashboard-deploy-slim.zip", 50, 86400000],
+  ["dashboard-deploy.zip.sha256", 10, 3600000], ["dashboard-deploy-slim.zip.sha256", 10, 86400000]
+]);
+const dry28 = clean28(d28, ["--only=dist-zips"]);
+chk("★ N88：计划只动**非最新**的那对（`-slim.zip` + **它自己的** `-slim.zip.sha256`），最新那份与它的 `.sha256` 一个字都不许提；`--apply` 后目录里只剩最新那一对",
+  /\[dist-zips\][^\n]*dashboard-deploy-slim\.zip（/.test(dry28) && /\[dist-zips\][^\n]*dashboard-deploy-slim\.zip\.sha256（/.test(dry28) &&
+  !/\[dist-zips\][^\n]*dashboard-deploy\.zip（/.test(dry28) &&
+  (clean28(d28, ["--only=dist-zips", "--apply"]), JSON.stringify(fs.readdirSync(d28).sort()) === JSON.stringify(["dashboard-deploy.zip", "dashboard-deploy.zip.sha256"])),
+  "计划含 slim 两份=" + /dashboard-deploy-slim\.zip\.sha256（/.test(dry28) + " / 剩=" + JSON.stringify(fs.readdirSync(d28).sort()));
+const d28b = mkDist28("tie", [["a-old.zip", 10, 3600000], ["b-old.zip", 10, 3600000]]);   /* mtime **完全相同** */
+clean28(d28b, ["--only=dist-zips", "--apply"]);
+chk("★ N88 边界：两个 zip 的 mtime **一模一样**时也要**留下恰好一个**（≥1 条不变量：绝不许把部署包清空 —— `zips.slice(1)` 的语义）",
+  fs.readdirSync(d28b).filter(f => /\.zip$/.test(f)).length === 1,
+  "剩 " + JSON.stringify(fs.readdirSync(d28b).sort()));
+
+/* ---------------- 4. 这三节**只许在重定向过的目录里删东西**（守卫不许把真 data/ 真 dist/ 当靶子） ---------------- */
+sec("4. 删除类用例的**靶子**必须是重定向过的临时目录（真 `data/` / 真 `dist/` 一个文件都不许少）");
+const realAfter = { briefs: snapDir(REAL_BRIEFS), dist: snapDir(REAL_DIST) };
+chk("★ N92：本套件跑完，真 `data/loop_briefs/` 与真 `dist/` 的**文件名集合逐字未变**（所有 `--apply` 都只落在 `DSH_*_DIR` 指向的临时目录里）",
+  realBefore.briefs === realAfter.briefs && realBefore.dist === realAfter.dist &&
+  realBefore.briefs !== "(不存在)" && realBefore.dist !== "(不存在)",
+  "loop_briefs=" + realAfter.briefs.split(",").length + " 项 / dist=" + realAfter.dist.split(",").length + " 项（逐字未变）");
+chk("★ N92 对照（守卫不许空转）：临时靶子**确实被删过**（否则上面那条在「什么都没跑」时也能绿）—— 拒判那组一份没少、正常那组只剩 3 份",
+  JSON.stringify(left13(dBadN)) === JSON.stringify(["round-1.md", "round-2.md"]) &&
+  fs.existsSync(path.join(tmp, "d1-ok", "loop_briefs")) &&
+  JSON.stringify(fs.readdirSync(path.join(tmp, "d1-ok", "loop_briefs")).sort()) === JSON.stringify(["round-1.md", "round-2.md", "round-3.md"]),
+  "拒判靶子 2 份仍在 / 正常靶子剩 " + JSON.stringify(fs.readdirSync(path.join(tmp, "d1-ok", "loop_briefs")).sort()));
+chk("★ N92：第 2 组的两次默认跑（无法重定向，`backups/` 走的是真仓库根）**只报不做** —— 真 `backups/` 的文件名集合逐字未变（那两档没有 `DSH_*_DIR` 开关，这就是「没写 `--apply`」的机器判据）",
+  backupsBefore === snapDir(REAL_BACKUPS) && backupsBefore !== "(不存在)",
+  "backups=" + snapDir(REAL_BACKUPS).split(",").length + " 项（逐字未变）");
+
+try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+H.done();

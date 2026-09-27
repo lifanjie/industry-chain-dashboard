@@ -270,8 +270,16 @@ function attentionItems(led, opts) {
   const o = opts || {}, rounds = (led && led.rounds) || [], win = rounds.slice(-(o.windowSize || 10));
   const need = [];
   /* ★ N60：**一轮都没有**也要报 —— 空台账的真话是"循环从来没跑过 / 数据根指错了"，
-   *   而 `attentionItems([])` 返回空数组会被下游读成"一切正常"（给脚本用的 `needsHuman:false` 尤其危险）。 */
-  if (!rounds.length) return ["台账里**一轮都没有**（循环从没跑过，或者数据根指错了）"];
+   *   而 `attentionItems([])` 返回空数组会被下游读成"一切正常"（给脚本用的 `needsHuman:false` 尤其危险）。
+   *   ★ N91：但**损坏**的台账也会读成"空"—— 那时说"从没跑过 / 数据根指错了"是**归错因**（实测）：
+   *   真相是"这份台账读不出来、已按空台账读"，人该去看 `.corrupt-*` / 原件，而不是去重跑或改 `--dir`。
+   *   `opts.ledgerTrouble.corrupt`（由调用方给）非空 ⇒ 换成损坏口径（并且**不再**说"从没跑过"）。 */
+  if (!rounds.length) {
+    const t = o.ledgerTrouble || {};
+    return [t.corrupt
+      ? "台账**损坏**（" + t.corrupt + "）⇒ 本轮按**空台账**读，**这不代表循环没跑过**（别据此重跑或改数据根）——去看原件 / `.corrupt-*` 留证"
+      : "台账里**一轮都没有**（循环从没跑过，或者数据根指错了）"];
+  }
   /* ★ N73：**先答"还有没有人在看"**（调用方给了时钟才算；见 `stalenessItem()` 的注释）。 */
   const stale = stalenessItem(rounds, Number(o.now), Number(o.staleDays) || 5);
   if (stale) need.push(stale);
@@ -281,6 +289,12 @@ function attentionItems(led, opts) {
     "上面的每一条结论都不代表当前这份" + (o.rootMismatch.unchecked ? "（另有 " + o.rootMismatch.unchecked + " 轮没记 `dir`，判不了）" : ""));
   const bad = win.filter(r => r.phase === "failed" || r.phase === "unsafe");
   const ledBad = win.filter(r => r.ledger && r.ledger.ok === false);
+  /* ★ N91：另外两类"载荷里有、聚合面却没收"的事实（系统性核了一遍 payload ↔ attention）：
+   *   ① **形状不对**（`badRounds`）—— 台账文件本身坏了几轮 ⇒ 那几轮的细节**不可信**（现在按最小骨架读）；
+   *   ② **回滚了但没留证**（`revertedNoEvidence`）—— 那些轮次的改动**取不回**。⚠ 只数**最近 10 轮**：
+   *      老台账里 N43 之前的轮次天然没有留证记录，全算进来会让这一行**永远在报警**（§N58 的窗口教训）。 */
+  const shapeBad = Number((o.ledgerTrouble || {}).badRounds) || 0;
+  const revNoEv = win.filter(r => r.git && r.git.reverted && !r.botched).length;
   /* ★ N66：**证据包没写成**（那一轮的诊断证据丢了、且不可重生成）也是"要人看"的 —— 与台账写失败同窗同权。 */
   const briefBad = win.filter(r => r.briefWrite && r.briefWrite.ok === false);
   /* ★ N67：回滚留证必须**分三类说** —— 「留了证（都在，可自己删）」/「文件已不在」/「当时就写失败」。
@@ -299,6 +313,9 @@ function attentionItems(led, opts) {
   const waits = [];
   win.forEach(r => (r.executed || []).forEach(x => { if (x.status === "pending" || x.status === "deferred") waits.push(x.action); }));
   if (bad.length) need.push("最近 " + win.length + " 轮里 " + bad.length + " 轮 `failed`/`unsafe`（最近第 " + roundLabel(bad[bad.length - 1]) + " 轮）");
+  if (shapeBad) need.push("台账里有 " + shapeBad + " 轮**形状不对**（`issues`/`executed` 不是数组）⇒ 已按**最小骨架**读：那几轮的细节**不可信**" +
+    ((o.ledgerTrouble || {}).shapeEvidence ? "（原件另存 " + String((o.ledgerTrouble || {}).shapeEvidence) + "）" : "（原件**没有**副本，别再动它）"));
+  if (revNoEv) need.push("最近 " + win.length + " 轮里有 " + revNoEv + " 轮 `已回滚`但**没有留证记录** ⇒ 那些轮次的改动**取不回**（多为 §N43 之前的轮次）；更早的同类轮次只在台账表格里");
   if (ledBad.length) need.push("最近 " + win.length + " 轮里 " + ledBad.length + " 轮**台账没写成**");
   if (briefBad.length) need.push("最近 " + win.length + " 轮里 " + briefBad.length + " 轮**证据包没写成**（那一轮的诊断证据丢了，不可重生成）");
   if (usable.length) need.push(usable.length + " 轮**回滚前留了证**（" +
