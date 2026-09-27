@@ -917,6 +917,14 @@ node scripts/loop.js --list-actions
      这两块也交给 `say()`（`--quiet`/`--json` 下一条都不印；**报错照印** —— 参数错/内部错必须说清为什么退出非 0）。
   判据：`node test/test_loop_cli.js` ⇒ **11 项全通过**（真 spawn）；`npm run check` ⇒ **exit 0**（21 条命令、
   16 个套件、CI 一致性 ✓）。
+- **N87（读命令"只读"的全矩阵扫尾：7 命令 × 8 状态 = 56 组合，全部干净；2026-09-27）**：
+  §N81 只测了 **2 种输入 × 2 个命令**（损坏 / 形状不对 × `--status` / `--dry`）。这一轮把矩阵铺开扫一遍：
+  命令 = `--help` · `--list-actions`(±`--json`) · `--status`(±`--json`) · `--once --dry`(±`--json`)；
+  状态 = 空目录 / 正常台账 / 损坏 / 形状不对 / 并发留证在场 / 证据包+回滚留证在场 / 数据根**是个文件** / 目录不存在。
+  判据：**跑完数据根的快照逐字未变**。实测 **56/56 全部干净** ⇒ ① §N81 的只读化在更宽的矩阵上成立；
+  ② **没有别的读命令会写文件**（这条线可以收了）。判据留在 `test/test_loop_cli.js` §27（只钉 §24 没覆盖的
+  9 个组合：3 个轻命令 × 3 个状态 —— 全矩阵 56 个跑一遍要约 8s，**为省门禁时间只钉增量**，全矩阵的量法写在这里）。
+  判据：`node test/test_loop_cli.js` ⇒ **72 项全通过**。
 - **N86（载荷内的 `note` 只提了 10/29 个键：只读 JSON 的 agent 靠猜窗口口径；2026-09-27）**：
   实测（临时根）：`note` 里点名了 **10** 个键，而顶层有 **29** 个 —— 19 个（含后来加的全部窗口敏感键：
   `parkedRounds`/`unreadableConflicts`/`parkedNumbers`/`collisionNumbers`/`ledgerError`/`fieldFrom`/`briefNotWritten`…）

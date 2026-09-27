@@ -672,6 +672,34 @@ chk("★ N86 自测（守卫不许空转）：拿一份**只提一两个键**的
   (() => { const fake = "口径索引：只提了 ledger 与 attention 两个键"; return keys26.filter(k => fake.indexOf(k) < 0).length >= 25; })(),
   "（合成 note 下「漏掉」的键数 ≥25 ⇒ 上面那条不是恒真）");
 
+/* ---------------- 27. 读命令的"只读"扫尾：证据文件在场 / 数据根是文件 等状态也不许写（N87） ---------------- */
+sec("27. 读命令在**更多状态**下也不许写（N87 的全矩阵扫描 56/56 干净；这里钉住 §24 没覆盖的那几个状态）");
+const SNAP27 = (p) => { try { if (fs.statSync(p).isFile()) return "（是个文件）"; return fs.readdirSync(p).sort().join("|"); } catch (e) { return "（不存在）"; } };
+const mkState27 = (tag, kind) => {
+  const d = path.join(tmp, "d27-" + tag); fs.mkdirSync(d, { recursive: true });
+  const ok = JSON.stringify({ version: 1, firstRound: 1, rounds: [{ n: 1, at: PAST9, phase: "noop", issues: [], executed: [], ledger: { ok: true }, git: {} }] });
+  if (kind === "conflict") { fs.writeFileSync(path.join(d, "loop_log.json"), ok, "utf8"); fs.writeFileSync(path.join(d, "loop_log.json.conflict-20260927T100000"), ok, "utf8"); }
+  if (kind === "briefs") {
+    fs.writeFileSync(path.join(d, "loop_log.json"), ok, "utf8");
+    fs.mkdirSync(path.join(d, "loop_briefs")); fs.writeFileSync(path.join(d, "loop_briefs", "round-1.md"), "x", "utf8");
+    fs.mkdirSync(path.join(d, "loop_botched")); fs.writeFileSync(path.join(d, "loop_botched", "round-1.patch"), "d", "utf8");
+  }
+  if (kind === "asFile") { fs.writeFileSync(path.join(tmp, "d27-file"), "x", "utf8"); return path.join(tmp, "d27-file"); }
+  return d;
+};
+const STATES27 = [["conflict", "conflict"], ["briefs", "briefs"], ["asFile", "asFile"]];
+const CMDS27 = [["--help", ["--help"]], ["--list-actions --json", ["--list-actions", "--json"]], ["--status --json", ["--status", "--json"]]];
+const dirty27 = [];
+CMDS27.forEach(([cl, cargs]) => STATES27.forEach(([sl, kind]) => {
+  const d = mkState27(cl.replace(/\W/g, "") + sl, kind);
+  const before = SNAP27(d);
+  spawnSync(process.execPath, [P("scripts", "loop.js")].concat(cargs.concat(["--dir=" + d])), { encoding: "utf8", timeout: 120000 });
+  if (SNAP27(d) !== before) dirty27.push(cl + "×" + sl);
+}));
+chk("★ N87：9 个组合（`--help` / `--list-actions --json` / `--status --json` × 并发留证在场 / 证据包与留证在场 / 数据根是文件）跑完**目录逐字未变**（全矩阵 7 命令 × 8 状态实测 56/56 干净，这里只钉 §24 没覆盖的状态）",
+  dirty27.length === 0,
+  dirty27.length ? "动了文件的组合：" + dirty27.join("、") : "9/9 干净");
+
 (async () => {
   /* ★ N80：**记录里要有侧文件路径**（此前只在 `error` 的散文里 ⇒ 机器面得靠字符串解析才找得到自己那份）。
    *   走真 `runRound`（内存里给一份**过期**视图 ⇒ 必然并发）：临时数据根 + 只读地看一眼真仓库的 git 状态，
