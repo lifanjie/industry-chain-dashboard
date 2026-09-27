@@ -210,7 +210,19 @@ function listActions() {
  *      （"说留了证却不看文件在不在 = 假话"）在**第二个视图**上重演。
  *   ⇒ 事实在这里算一次，人看 / 机器读两面都从这里取（`exists` 已经过真实 fs 判定，
  *     机器面不必再猜"该信台账还是信磁盘"）。 */
-function scanConflicts(dir) { try { return fs.readdirSync(dir).filter(f => /^loop_log\.json\.conflict-/.test(f)).sort(); } catch (e) { return []; } }
+/** 并发留证（`loop_log.json.conflict-*`）的**事实**：几份、里面**停着几轮**、有没有读不出来的。
+ *   ★ N77：此前只数**文件个数** ⇒ 读者不知道"台账因此缺了几轮"，也不知道某一份是**坏 JSON**
+ *   （那时它的轮数无从可知，但文件本身还在）。这三件事由这里算一次，两个视图与 `attention` 共用。 */
+function conflictFacts(dir) {
+  let files = [];
+  try { files = fs.readdirSync(dir).filter(f => /^loop_log\.json\.conflict-/.test(f)).sort(); } catch (e) { return { files: [], rounds: 0, unreadable: [], newest: null }; }
+  let rounds = 0; const unreadable = [];
+  files.forEach(f => {
+    try { const j = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")); if (Array.isArray(j.rounds)) rounds += j.rounds.length; }
+    catch (e) { unreadable.push(f); }
+  });
+  return { files: files, rounds: rounds, unreadable: unreadable, newest: files.length ? files[files.length - 1] : null };
+}
 /** 等着的动作（`pending`/`deferred`）：**窗口 = 最近 10 轮**，与 `attentionItems()` 和 `--status` 的表格同窗。
  *   ★ N64：`action` 缺失时给**空串**（不是 `undefined`）—— `JSON.stringify` 会把 `undefined` 的键**整个丢掉**，
  *   于是机器面读到"一个没有名字的等待"，人看的那面印 `→ undefined：（未登记，无命令）`（实测探针 L4）。 */
@@ -244,18 +256,20 @@ function briefFacts(dir, rounds) { return require("../src/core/loop_ledger.js").
 function statusJson(o) {
   const core = require("../src/core/loop_core.js");
   const led = core.loadLedger(o.dir, {});
-  const conflict = scanConflicts(o.dir);
+  const cf = conflictFacts(o.dir);
   const rep = require("../src/core/loop_diag.js").repeats(null, { ledger: led });
   const rbFacts = rollbackFacts(o.dir, led.rounds);   /* ★ N67：留证事实只算一次，聚合那句与明细那段共用 */
   /* ★ N74：**这份台账是不是在这个数据根上跑出来的**（轮次里记着当时的 `dir`）—— 事实给一次，两面共用。 */
   const rmF = require("../src/core/loop_ledger.js").rootMismatch(led.rounds, o.dir);
-  const attention = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: conflict.length, repeats: rep, rollback: rbFacts, now: Date.now(), rootMismatch: rmF, dir: o.dir });
+  const attention = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: cf.files.length, conflictRounds: cf.rounds, conflictUnreadable: cf.unreadable.length, repeats: rep, rollback: rbFacts, now: Date.now(), rootMismatch: rmF, dir: o.dir });
   const waits = waitFacts(led).map(x => ({ round: roundNo(x), action: x.action, detail: x.detail.slice(0, 200) }));
   const last = led.rounds[led.rounds.length - 1] || null;
   const briefs = briefFacts(o.dir, led.rounds);
   console.log(JSON.stringify({
     ledger: core.ledgerPath(o.dir), rounds: led.rounds.length, firstRound: led.firstRound || null, detailFrom: led.detailFrom || null,
-    quarantined: led.quarantined || null, quarantineError: led.quarantineError || null, badRounds: led.badRounds || 0, conflicts: conflict,
+    quarantined: led.quarantined || null, quarantineError: led.quarantineError || null, badRounds: led.badRounds || 0, conflicts: cf.files,
+    /* ★ N77：并发留证的**规模**（几份、里面停着几轮、有没有坏 JSON）—— "台账因此缺了几轮"必须能直接读到。 */
+    parkedRounds: cf.rounds, unreadableConflicts: cf.unreadable,
     /* ★ N63：留证事实（原件路径 / 台账读不出来的原因 / 回滚副本在不在 / 台账没写成的轮号）——
      *   此前机器面一件都没有，agent 只能看到"有 3 轮回滚留了证"这种**没有下一步**的句子。
      *   `ledgerNotWritten` 与表格、`attentionItems()` **同窗**（最近 10 轮），不是"全台账"：
@@ -311,12 +325,12 @@ function showStatus(o) {
    *   这里只是给它补上两个"要读盘/要唯一实现"的入参，再照实报"最近一轮到现在多久"。
    *   ⚠ **必须在"空台账就返回"之后**（N59）：这段要读 `rounds[length-1].at`，排在前面时
    *   `--status --dir=<空目录>` 会 `TypeError: … reading 'at'` ⇒ **退出码 3**（而 `node --check` 是绿的）。 */
-  const conflict = scanConflicts(o.dir);
+  const cf = conflictFacts(o.dir);
   const rep = require("../src/core/loop_diag.js").repeats(null, { ledger: led });
   /* ★ N67：留证事实要**先算**（聚合那句与下面的明细共用同一份；此前明细在聚合之后才算 ⇒
    *   聚合只能按台账字段猜"活还在"，实测 3 轮夹具里 2/3 是假的）。 */
   const rbFacts = rollbackFacts(o.dir, led.rounds);
-  const need = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: conflict.length, repeats: rep, rollback: rbFacts, now: Date.now(), rootMismatch: require("../src/core/loop_ledger.js").rootMismatch(led.rounds, o.dir), dir: o.dir });
+  const need = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: cf.files.length, conflictRounds: cf.rounds, conflictUnreadable: cf.unreadable.length, repeats: rep, rollback: rbFacts, now: Date.now(), rootMismatch: require("../src/core/loop_ledger.js").rootMismatch(led.rounds, o.dir), dir: o.dir });
   const lastR = led.rounds[led.rounds.length - 1], lastMs = Date.parse(String(lastR.at || ""));
   /* ★ N64：**未来时间戳不许印成负数年龄**。实测（探针 L3，`at` 超前一年）人看的那页写着
    *   「最近一轮：第 1 轮，**-2284.9 小时前**」—— 对着这句话读不出"到底什么时候跑的"：
@@ -381,8 +395,12 @@ function showStatus(o) {
     "（`cleanup.js` 只报「孤儿」= 台账里没有的那些，**这个方向以前没人看**）⇒ 核对数据根是否搬过家 / 被显式清理过。");
   else console.log("  · 证据包：台账 " + bf.length + " 轮**逐轮都在**（`loop_briefs/`）。");  /* ★ N52：**并发留证**（`loop_log.json.conflict-<ts>`）也要看得见 —— 那是在"别的实例正在写台账"时
    *   本轮的**完整记录**（没进台账、也没覆盖对方）⇒ 不看这一行，那份记录就等于不存在。 */
-  if (conflict.length) console.log("  ⚠ 有 " + conflict.length + " 份**并发留证** `loop_log.json.conflict-*`（最新 " + conflict[conflict.length - 1] + "）：" +
-    "那时**别的实例**正在写台账，本轮记录没进台账、也没覆盖对方 ⇒ 人工核对后自己删（`cleanup.js` 不动它）");
+  if (cf.files.length) console.log("  ⚠ 有 " + cf.files.length + " 份**并发留证** `loop_log.json.conflict-*`（最新 " + cf.newest + "）：" +
+    "那时**别的实例**正在写台账，本轮记录没进台账、也没覆盖对方" +
+    /* ★ N77：**说清规模** —— "几份文件"读不出"台账因此缺了几轮"，而"缺几轮"才是判断历史完不完整的依据。 */
+    (cf.rounds ? "（里面**停着 " + cf.rounds + " 轮** ⇒ 这份台账**不完整**、缺这 " + cf.rounds + " 轮）" : "（里面没有可读的轮次）") +
+    (cf.unreadable.length ? "；⚠ 其中 " + cf.unreadable.length + " 份**读不出来**（坏 JSON）：" + cf.unreadable.map(f => path.basename(f)).join("、") : "") +
+    " ⇒ 人工核对后把要留的并回来、其余自己删（`cleanup.js` 不动它）");
   /* ★ N53：`deferred` 行只印「动作=0」**看不出在等谁** —— 而台账里明明记着（`executed[].status=pending/deferred` + `detail`）。
    *   实测真台账第 23–28 轮连续六轮都是 `agent.dossier:pending`、detail 写着"未配置 --agent-cmd ⇒ 只产出证据包"，
    *   而 `--status` 那十行长得一模一样 ⇒ 运维看不出"这六轮为什么什么都没做"。

@@ -267,7 +267,10 @@ function attentionItems(led, opts) {
   if (lost) need.push(lost + " 轮**回滚留证不可用**（" +
     [writeFail.length ? writeFail.length + " 轮当时就写失败" : "", gone.length ? gone.length + " 轮文件已不在" : ""].filter(Boolean).join("、") +
     "）⇒ 那些轮次的改动**取不回**、需人来看（别当 `loop_botched/` 里还有）");
-  if (o.conflictCount) need.push(o.conflictCount + " 份**并发留证**（`.conflict-*`）");
+  /* ★ N77：说清**规模**：几份文件 + **里面停着几轮**（= 台账因此缺几轮）+ 有没有读不出来的。 */
+  if (o.conflictCount) need.push(o.conflictCount + " 份**并发留证**（`.conflict-*`" +
+    (o.conflictRounds ? "，共 " + o.conflictRounds + " 轮没进台账 ⇒ **台账不完整**、缺这 " + o.conflictRounds + " 轮" : "") +
+    (o.conflictUnreadable ? "；其中 " + o.conflictUnreadable + " 份**读不出来**" : "") + "）");
   if (waits.length) need.push("最近 " + win.length + " 轮里有 " + waits.length + " 个动作**一直没跑**（等开闸 / 等 agent）");
   if ((o.repeats || []).length) need.push(o.repeats.length + " 项**连续 ≥3 轮未消**（自动修复已证明无效）");
   return need;

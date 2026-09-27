@@ -57,7 +57,7 @@ chk("★ N61：`--dry --json` ⇒ stdout **整体**可解析成 JSON（不是「
 const rSj = run(["--status", "--json", "--dir=" + dEmpty]), jSj = parseJson(rSj.stdout);
 const NEED = ["ledger", "rounds", "firstRound", "detailFrom", "quarantined", "badRounds", "conflicts", "lastRound", "waits", "attention", "needsHuman", "note",
   "shapeEvidence", "ledgerError", "rollback", "revertedNoEvidence", "ledgerNotWritten", "quarantineError",
-  "shapeEvidenceFresh", "shapeEvidenceError", "rootMismatch"];   /* ★ N63 追加 5 个 + ★ N71 quarantineError + ★ N72 另存两个事实 + ★ N74 rootMismatch */
+  "shapeEvidenceFresh", "shapeEvidenceError", "rootMismatch", "parkedRounds", "unreadableConflicts"];   /* ★ N63 追加 5 个 + ★ N71 quarantineError + ★ N72 另存两个事实 + ★ N74 rootMismatch + ★ N77 并发留证的规模 */
 chk("★ N61：`--status --json` ⇒ 整体可解析，且**必需键一个不少**（下游脚本就按这些键读）",
   rSj.status === 0 && !!jSj && NEED.every(k => Object.prototype.hasOwnProperty.call(jSj, k)),
   "缺：" + (jSj ? (NEED.filter(k => !Object.prototype.hasOwnProperty.call(jSj, k)).join(",") || "无") : "（解析失败）"));
@@ -486,6 +486,36 @@ chk("★ N76：清理器的证据包清单**认**这种撞名文件（把它们�
     return /证据包 data\/loop_briefs\/：2 个/.test(out) && /孤儿 0 个/.test(out);
   })(),
   "（清单认 2 个：round-1.md + round-1.conflict-…）");
+
+/* ---------------- 20. 并发留证的**规模**：几份、停着几轮（= 台账缺几轮）、有没有坏 JSON ---------------- */
+sec("20. `.conflict-*` 侧文件要说清「台账因此缺了几轮」（此前只有文件个数 ⇒ 读不出历史完不完整）");
+const d20 = path.join(tmp, "d20"), at20 = new Date(Date.now() - 3600000).toISOString();
+fs.mkdirSync(d20, { recursive: true });
+const R20 = (n) => ({ n: n, at: at20, dir: d20, phase: "noop", issues: [], executed: [], ledger: { ok: true }, git: { sha: "a" } });
+fs.writeFileSync(path.join(d20, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: [R20(1)] }), "utf8");
+fs.writeFileSync(path.join(d20, "loop_log.json.conflict-2026-09-27T10-00-00-000Z"), JSON.stringify({ version: 1, rounds: [R20(1), R20(2)] }), "utf8");
+fs.writeFileSync(path.join(d20, "loop_log.json.conflict-2026-09-27T11-00-00-000Z"), "{ 这不是 JSON", "utf8");
+const h20 = txt(run(["--status", "--dir=" + d20])), j20 = parseJson(run(["--status", "--json", "--dir=" + d20]).stdout);
+chk("★ N77：人看说「**停着 2 轮** ⇒ 台账**不完整**」并点名**读不出来**的那份；机器面 `parkedRounds:2` + `unreadableConflicts` 恰好一份（`conflicts` 仍是文件清单，不改语义）",
+  /停着 2 轮/.test(h20) && /台账\*\*不完整\*\*/.test(h20) && /1 份\*\*读不出来\*\*/.test(h20) && /conflict-2026-09-27T11-00-00-000Z/.test(h20) &&
+  !!j20 && j20.conflicts.length === 2 && j20.parkedRounds === 2 && j20.unreadableConflicts.length === 1 &&
+  j20.attention.some(x => /不完整/.test(x)) && j20.needsHuman === true,
+  "JSON=" + JSON.stringify({ c: j20 && j20.conflicts.length, parked: j20 && j20.parkedRounds, bad: j20 && j20.unreadableConflicts.length }));
+const d20b = path.join(tmp, "d20b"); fs.mkdirSync(d20b, { recursive: true });
+fs.writeFileSync(path.join(d20b, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: [R20(1)] }), "utf8");
+fs.writeFileSync(path.join(d20b, "loop_log.json.conflict-2026-09-27T10-00-00-000Z"), "{}", "utf8");
+const h20b = txt(run(["--status", "--dir=" + d20b])), j20b = parseJson(run(["--status", "--json", "--dir=" + d20b]).stdout);
+chk("★ N77 对照（守卫不许空转）：侧文件里**没有可读轮次**（`{}`）⇒ 仍报「有 1 份并发留证」，但**不许**说「不完整」（`parkedRounds:0`）—— 只有真停着轮次才谈得上缺",
+  /1 份\*\*并发留证\*\*/.test(h20b) && /里面没有可读的轮次/.test(h20b) && !/不完整/.test(h20b) &&
+  !!j20b && j20b.parkedRounds === 0 && j20b.unreadableConflicts.length === 0 && !j20b.attention.some(x => /不完整/.test(x)),
+  "parked=" + (j20b && j20b.parkedRounds) + " / 提到不完整=" + /不完整/.test(h20b));
+const d20c = path.join(tmp, "d20c"); fs.mkdirSync(d20c, { recursive: true });
+fs.writeFileSync(path.join(d20c, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: [R20(1)] }), "utf8");
+const h20c = txt(run(["--status", "--dir=" + d20c])), j20c = parseJson(run(["--status", "--json", "--dir=" + d20c]).stdout);
+chk("★ N77 负向：**没有**侧文件 ⇒ 这句一个字都不出现、`parkedRounds:0`、`unreadableConflicts` 为空（不吓人）",
+  !/并发留证/.test(h20c) && !!j20c && j20c.conflicts.length === 0 && j20c.parkedRounds === 0 && j20c.unreadableConflicts.length === 0 &&
+  !j20c.attention.some(x => /并发留证/.test(x)),
+  "conflicts=" + (j20c && j20c.conflicts.length));
 
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 H.done();
