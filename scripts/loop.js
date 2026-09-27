@@ -21,6 +21,7 @@
  *   node scripts/loop.js --list-actions                     # 看动作白名单与风险档
  * ==========================================================================*/
 "use strict";
+const fs = require("fs");
 const path = require("path");
 const ROOT = require("../data_root.js").ROOT;
 const DATA = require("../data_root.js").DATA;
@@ -200,9 +201,29 @@ function showStatus(o) {
       " issues=" + (r.issues || []).length + "  动作=" + ((r.executed || []).filter(x => x.status === "ok").length) +
       "  验证=" + (r.verify ? (r.verify.applicable === false ? "无需" : (r.verify.ok ? "通过" : "未过")) : "—") +
       (r.git && r.git.sha ? "  sha=" + String(r.git.sha).slice(0, 8) : "") +
-      (r.git && r.git.reverted ? "  **已回滚**" : "") +
+      (r.botched
+        ? (r.botched.ok ? (r.git && r.git.reverted ? "  **已回滚·有留证**" : "  **留证了但没回滚**") : "  **回滚·留证失败**")
+        : (r.git && r.git.reverted ? "  **已回滚**" : "")) +
       (r.ledger && r.ledger.ok === false ? "  **台账未写成**" : ""));
   });
+  /* ★ N47：**回滚了，但活留下了** —— 上面那行只印「已回滚」会让人以为那一轮白干了（N43 留的 patch 谁都没提，
+   *   `--status` 里一个字都没有）；反过来，"说留了证"却**不看文件在不在**同样是假话：patch 可能被清理、
+   *   或数据根换过位置 ⇒ 逐条真 `existsSync` 再说"还在"。留证**失败**的轮次更要人看（那一轮真的没副本）。 */
+  const bot = led.rounds.filter(r => r.botched);
+  if (bot.length) {
+    const badN = bot.filter(r => !r.botched.ok).length;
+    console.log("  · 有 " + bot.length + " 轮在回滚前**留了证**（成功 " + (bot.length - badN) + (badN ? "、失败 " + badN : "") + "）：");
+    bot.forEach(r => {
+      if (!r.botched.ok) { console.log("      · 第 " + String(r.n).padStart(3) + " 轮  留证**失败**：" + (r.botched.error || "（没记原因）") + " ⇒ 这一轮的改动**没有副本**，别当它还在"); return; }
+      const p = String(r.botched.patch || ""), alt = path.join(o.dir, "loop_botched", path.basename(p));
+      const here = !p ? null : (fs.existsSync(p) ? p : (fs.existsSync(alt) ? alt : null));
+      console.log("      · 第 " + String(r.n).padStart(3) + " 轮  " + path.basename(p) + "（" + (r.botched.bytes || 0) + " 字节" +
+        (r.botched.untracked ? "，另有 " + r.botched.untracked + " 个未跟踪文件只列了名字" : "") + "）—— " +
+        (here ? "文件**还在**：" + here + "　取活：`git apply " + here + "`" : "⚠ **文件已不在**（台账记的路径：" + p + "）"));
+    });
+  }
+  const revNoEv = led.rounds.filter(r => r.git && r.git.reverted && !r.botched);
+  if (revNoEv.length) console.log("  · 另有 " + revNoEv.length + " 轮 `已回滚`但**没有留证记录**（多为 N43 之前的轮次）⇒ 那些轮次的改动**取不回**，别在 `loop_botched/` 里找");
   /* ★ N8：`loop.repeat`（同一 issue 连续 ≥3 轮未消 ⇒ 自动修复无效）**算出来了却只有证据包看得到** ——
    *   台账视图里六行长得一模一样，读的人得自己逐行 diff。这里用**唯一实现** `loop_diag.repeats()`
    *   从台账重算一次（不另写一份"连续几轮"的逻辑），把自省结论摆到 `--status` 这一面。

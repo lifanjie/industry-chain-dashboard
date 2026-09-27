@@ -570,5 +570,48 @@ chk("★ N46 负向：dry 但计划**非空**（`--focus=data` 那条有 13 个�
   R44data.code === 0, "focus=data exit " + R44data.code);
 try { fs.rmSync(tmp44, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
+/* ---------------- N47. `--status` 必须报出 loop_botched/ 的留证（N43 存了副本，这页却一个字没提） ---------------- */
+sec("N47 · `--status`：**回滚了但活留下了**要说清（只印「已回滚」会让人以为那一轮白干了）");
+const tmp47 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep47-"));
+const d47 = path.join(tmp47, "data"), botDir47 = path.join(d47, "loop_botched");
+fs.mkdirSync(botDir47, { recursive: true });
+const patch47 = path.join(botDir47, "round-1.patch");
+fs.writeFileSync(patch47, "--- a/x\n+++ b/x\n", "utf8");
+const gone47 = path.join(botDir47, "round-2.patch");                 /* 台账说有、磁盘上**故意**没有 */
+const st47 = (dir) => {
+  const r = require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--status", "--dir=" + dir], { encoding: "utf8" });
+  return String((r.stdout || "") + (r.stderr || ""));
+};
+const R47 = (over) => Object.assign({ at: "2026-09-27T00:00:00.000Z", phase: "failed", issues: [], executed: [],
+  counts: { blocker: 0, warn: 0, info: 0 }, verify: null, ledger: { ok: true, error: null }, git: { reverted: true } }, over || {});
+CO.saveLedger(d47, { version: 1, rounds: [
+  R47({ n: 1, botched: { ok: true, dir: botDir47, patch: patch47, bytes: 185, untracked: 1 } }),
+  R47({ n: 2, botched: { ok: true, dir: botDir47, patch: gone47, bytes: 0, untracked: 0 } }),
+  R47({ n: 3, botched: { ok: false, error: "EACCES: 拒绝访问" } }),
+  R47({ n: 4 })                                                      /* 老轮次：回滚了，但台账里没有留证记录 */
+] }, {});
+const out47 = st47(d47);
+chk("★ N47（端到端）：留证成功的轮次报出 patch 名/字节/未跟踪数，并**真去磁盘看**它还在（打印可直接 `git apply` 的路径）",
+  /有 3 轮在回滚前\*\*留了证\*\*（成功 2、失败 1）/.test(out47) &&
+  /round-1\.patch（185 字节，另有 1 个未跟踪文件只列了名字）—— 文件\*\*还在\*\*/.test(out47) && out47.indexOf(patch47) >= 0,
+  (out47.split("\n").filter(l => /round-1\.patch/.test(l))[0] || "（没有 round-1 那行）").trim().slice(0, 150));
+chk("★ N47：台账说有、磁盘上**没有** ⇒ 必须说「文件已不在」（否则是替一个不存在的副本背书）",
+  /round-2\.patch（0 字节）—— ⚠ \*\*文件已不在\*\*/.test(out47), (out47.split("\n").filter(l => /round-2/.test(l))[0] || "").trim().slice(0, 130));
+chk("★ N47：留证**失败**的轮次单独点名（那一轮真的**没有副本**）",
+  /留证\*\*失败\*\*：EACCES/.test(out47) && /没有副本\*\*，别当它还在/.test(out47),
+  (out47.split("\n").filter(l => /留证\*\*失败\*\*/.test(l))[0] || "（没有失败那行）").trim().slice(0, 140));
+chk("★ N47：表格那两行也要能一眼扫出来（`已回滚·有留证` / `回滚·留证失败`），而不是只印「已回滚」",
+  /\*\*已回滚·有留证\*\*/.test(out47) && /\*\*回滚·留证失败\*\*/.test(out47));
+chk("★ N47：老轮次（回滚了但没留证记录）单独说明 ⇒ 别让人去 `loop_botched/` 里找一个不存在的副本",
+  /另有 1 轮 `已回滚`但\*\*没有留证记录\*\*/.test(out47), (out47.split("\n").filter(l => /另有/.test(l))[0] || "").trim().slice(0, 130));
+/* 负向：台账里一条留证记录都没有 ⇒ 这几句**一句都不许出现**（不许凭空说"留了证"） */
+const d47b = path.join(tmp47, "data-b");
+fs.mkdirSync(d47b, { recursive: true });
+CO.saveLedger(d47b, { version: 1, rounds: [R47({ n: 1, phase: "verified", git: { reverted: false, committed: true, sha: "0".repeat(40) } })] }, {});
+const out47b = st47(d47b);
+chk("★ N47 负向：没有任何留证记录 ⇒ 那三句都不出现（守卫不许空转：同一段代码在上面的台账里**全都出现过**）",
+  !/留了证/.test(out47b) && !/没有留证记录/.test(out47b) && !/文件\*\*还在\*\*/.test(out47b), "out=" + JSON.stringify(out47b.split("\n").slice(-3).join(" | ").slice(0, 120)));
+try { fs.rmSync(tmp47, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });
