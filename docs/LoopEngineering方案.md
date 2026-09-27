@@ -894,6 +894,17 @@ node scripts/loop.js --list-actions
      这两块也交给 `say()`（`--quiet`/`--json` 下一条都不印；**报错照印** —— 参数错/内部错必须说清为什么退出非 0）。
   判据：`node test/test_loop_cli.js` ⇒ **11 项全通过**（真 spawn）；`npm run check` ⇒ **exit 0**（21 条命令、
   16 个套件、CI 一致性 ✓）。
+- **N78（`--once` 跑完不说"这份台账不完整"：缺轮只在 `--status` 那一面看得出；2026-09-27）**：
+  §N77 让 `--status` 说清了"并发留证里停着几轮 ⇒ 台账不完整"，但**第一条被跑的命令不是 `--status`**：
+  运维/agent 上手机先跑的是 `node scripts/loop.js --once --dry`（`docs/deploy.md` 的首发 systemd unit 也是 `--dry`），
+  而它的汇总与 `--json` 对"台账缺轮"**一个字都没有**。探针实测（临时根，1 份侧文件含 2 轮）：
+  修前汇总只报本轮那几行、`--dry --json` 的顶层只有 `rounds/blocked/unsafe/failed/hardDataFail`。
+  修法（不碰任何基线，`scripts/loop.js` 本就无长度棘轮）：跑完一轮后用**同一份** `conflictFacts()` 取事实 ——
+  人看汇总加一行「⚠ 另有 N 份**并发留证**里停着 M 轮（这份台账**不完整**、缺这 M 轮）⇒ `npm run loop:status` 看明细
+  （其中 K 份读不出来）」；`--dry --json` / 真跑 `--json` 的顶层加 `parkedRounds` 与 `conflicts`。
+  判据（`test/test_loop_cli.js` §21，2 项）：有侧文件（2 轮）⇒ 汇总含"停着 2 轮/不完整/指路"且 JSON `parkedRounds:2 conflicts:1`；
+  **对照**：没有侧文件 ⇒ 这句一个字都不出现、两个键为 0（不吓人）。
+  判据：`node test/test_loop_cli.js` ⇒ **57 项全通过**。
 - **N77（并发留证只说"几份文件"，不说"台账因此缺了几轮"；2026-09-27）**：
   §N52 让冲突记录不丢（另存 `.conflict-<ts>`），§N76 让证据包也不互相覆盖 —— 但**读的人**拿到的仍是
   「有 N 份**并发留证**」这种**只有文件个数**的说法。探针实测（2 份侧文件：一份含 2 轮、一份是坏 JSON）：

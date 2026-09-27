@@ -557,10 +557,16 @@ async function main() {
    *   否则"存档被改坏了但同轮代码过门"会以 0 退出，cron 永远看不出。 */
   const hardData = results.filter(r => r.dataHardFail);
 
+  /* ★ N78：**这一轮跑完，台账是不是完整的？** —— 并发留证里停着的轮次没进主台账（N75 量过：8 个并发进程
+   *   有 7 轮只在侧文件里）。`--once` 是任何人/agent 跑的第一条命令，它的汇总与 `--json` 都该说这件事，
+   *   否则"读台账的人"会把一份**缺轮**的运行历史当成全部（§N77 只在 `--status` 那一面说了）。 */
+  const cfNow = conflictFacts(o.dir);
+
   if (o.json) {
     console.log(JSON.stringify({
       rounds: results, blocked: blocked.length, unsafe: unsafe.length,
-      failed: failed.length, hardDataFail: hardData.length
+      failed: failed.length, hardDataFail: hardData.length,
+      parkedRounds: cfNow.rounds, conflicts: cfNow.files.length
     }, null, 2));
     if (failed.length || ledgerBad.length || unsafe.length || hardData.length) return EXIT.FAILED;
     return blocked.length ? EXIT.BLOCKED : EXIT.OK;
@@ -573,6 +579,9 @@ async function main() {
     results.reduce((s, r) => s + (r.executed || []).filter(x => x.status === "ok").length, 0) + " 个");
   if (committed.length) say("  已提交 " + committed.length + " 个：回滚用 `git revert " +
     String(committed[0].git.sha).slice(0, 8) + "^..HEAD`（逐轮 revert 亦可）");
+  /* ★ N78：**"这份台账不完整"要在跑完时就说**（不是等谁想起来去跑 `--status`）——见上面 cfNow 的注释。 */
+  if (cfNow.rounds) say("  ⚠ 另有 " + cfNow.files.length + " 份**并发留证**里停着 " + cfNow.rounds + " 轮（这份台账**不完整**、缺这 " +
+    cfNow.rounds + " 轮）⇒ `npm run loop:status` 看明细" + (cfNow.unreadable.length ? "；其中 " + cfNow.unreadable.length + " 份读不出来" : ""));
   const manual = results.reduce((a, r) => a.concat(r.manual || []), []);
   if (manual.length) {
     say("  待人工的命令（环路默认不执行这些）：");

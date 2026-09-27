@@ -517,5 +517,26 @@ chk("★ N77 负向：**没有**侧文件 ⇒ 这句一个字都不出现、`par
   !j20c.attention.some(x => /并发留证/.test(x)),
   "conflicts=" + (j20c && j20c.conflicts.length));
 
+/* ---------------- 21. 跑完一轮就说「这份台账不完整」（`--once` 是第一条命令，别等谁想起去跑 --status） ---------------- */
+sec("21. `--once` 的汇总与 `--json` 也要报「并发留证里停着几轮」（§N77 只在 `--status` 那一面说了）");
+const d21 = path.join(tmp, "d21"), at21 = new Date(Date.now() - 3600000).toISOString();
+fs.mkdirSync(d21, { recursive: true });
+const R21 = (n) => ({ n: n, at: at21, dir: d21, phase: "noop", issues: [], executed: [], ledger: { ok: true }, git: { sha: "a" } });
+fs.writeFileSync(path.join(d21, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: [R21(1)] }), "utf8");
+fs.writeFileSync(path.join(d21, "loop_log.json.conflict-2026-09-27T10-00-00-000Z"), JSON.stringify({ version: 1, rounds: [R21(1), R21(2)] }), "utf8");
+const h21 = txt(run(["--once", "--dry", "--focus=data", "--skip=data.chain-step", "--dir=" + d21]));
+const j21 = parseJson(run(["--once", "--dry", "--json", "--focus=data", "--skip=data.chain-step", "--dir=" + d21]).stdout);
+chk("★ N78：`--once` 的汇总要写「停着 2 轮 ⇒ 台账**不完整**」并指路 `npm run loop:status`；`--dry --json` 的顶层带 `parkedRounds:2` 与 `conflicts:1`（机器读那一面同样看得见）",
+  /停着 2 轮/.test(h21) && /不完整/.test(h21) && /loop:status/.test(h21) &&
+  !!j21 && j21.parkedRounds === 2 && j21.conflicts === 1 && Array.isArray(j21.rounds),
+  "人看含那句=" + /停着 2 轮/.test(h21) + " / JSON=" + JSON.stringify({ parked: j21 && j21.parkedRounds, conflicts: j21 && j21.conflicts }));
+const d21b = path.join(tmp, "d21b"); fs.mkdirSync(d21b, { recursive: true });
+fs.writeFileSync(path.join(d21b, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: [R21(1)] }), "utf8");
+const h21b = txt(run(["--once", "--dry", "--focus=data", "--skip=data.chain-step", "--dir=" + d21b]));
+const j21b = parseJson(run(["--once", "--dry", "--json", "--focus=data", "--skip=data.chain-step", "--dir=" + d21b]).stdout);
+chk("★ N78 对照（守卫不许空转）：没有侧文件 ⇒ 汇总里**不许**出现这句、`parkedRounds:0`、`conflicts:0`（不吓人）",
+  !/并发留证/.test(h21b) && !!j21b && j21b.parkedRounds === 0 && j21b.conflicts === 0,
+  "人看提到=" + /并发留证/.test(h21b) + " / JSON=" + JSON.stringify({ parked: j21b && j21b.parkedRounds }));
+
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 H.done();

@@ -1289,3 +1289,32 @@ JSON `parkedRounds:2` + `unreadableConflicts:[1]`、`attention` 同句；
 ⑥ 下一轮候选：**把侧文件里的轮次并回主台账**（现在只能人工；N77 已让"欠几轮"看得见，下一步是给出安全的并回路径 ——
 要么一个显式 CLI，要么至少给"并回前先备份"的判据）、侧文件**写入失败**的分支守卫、`cleanup.js` 的 `dist-zips` 档、
 `loop_verify` 在"留证失败"时的分级。
+
+## 二百八十三、`--once` 跑完不说"这份台账不完整"（N78）（2026-09-27）
+
+**靶子**：上一轮（§二百八十二）让 `--status` 说清了"并发留证里停着几轮 ⇒ 台账不完整"。
+可**第一条被跑的命令不是 `--status`** —— 运维/agent 上手先跑的是 `node scripts/loop.js --once --dry`
+（`docs/deploy.md` 的首发 systemd unit 也是 `--dry`），而它的汇总与 `--json` 对"台账缺轮"**一个字都没有**。
+探针实测（临时根，1 份侧文件含 **2 轮**）：修前汇总只报本轮那几行、`--dry --json` 顶层只有
+`rounds/blocked/unsafe/failed/hardDataFail`。
+
+**做了什么**（不碰任何基线；`scripts/loop.js` 本就无长度棘轮）：跑完一轮后用**同一份** `conflictFacts()` 取事实 ——
+人看汇总加一行「⚠ 另有 N 份**并发留证**里停着 M 轮（这份台账**不完整**、缺这 M 轮）⇒ `npm run loop:status` 看明细
+（其中 K 份读不出来）」；`--dry --json` 与真跑 `--json` 的顶层加 `parkedRounds` 与 `conflicts`。
+
+**守卫**（`test/test_loop_cli.js` §21，2 项）：有侧文件（2 轮）⇒ 汇总含「停着 2 轮 / 不完整 / 指路」且 JSON
+`parkedRounds:2 conflicts:1`；**对照**：没有侧文件 ⇒ 这句一个字都不出现、两个键为 0（不吓人）。
+
+**实测**：修后汇总那行 =「⚠ 另有 1 份**并发留证**里停着 2 轮（这份台账**不完整**、缺这 2 轮）⇒ `npm run loop:status` 看明细」；
+`--dry --json` ⇒ `parkedRounds=2 conflicts=1`；`node test/test_loop_cli.js` ⇒ **57 项全通过**（55 → 57）；
+真数据根（0 份侧文件）⇒ 汇总不出现这句、两个键为 0。
+
+**判据命令**：`node test/test_loop_cli.js`（看"第 21 节"两行）· `node scripts/loop.js --once --dry --json` · `npm run check`。
+
+**还剩什么**：① **记基线**仍在（`test_loop_cli.js` 运行期项数 55 → 57，基线没动；`--update` 要你点头）；
+② **加锁**（真互斥）：**有量化依据**的待决项（台账 8/8 不丢，代价是并发轮次停在侧文件里）；
+③ 假红门仍未复现；④ `health.unobserved` 连续 10 轮（要凭据才能点亮）；
+⑤ `loop_core.js` **顶格 450/450**（lint 口径）⇒ 下次改它必须先拆或省行；
+⑥ 下一轮候选：**安全的并回路径**（现在三处都只说"缺 N 轮"，没有任何一处给出"怎么并"；这是本轮之后最缺的一环 ——
+要么一个显式 CLI、要么至少在 `--status` 里给"先备份再并"的判据）、侧文件**写入失败**的分支守卫、
+`cleanup.js` 的 `dist-zips` 档、`loop_verify` 在"留证失败"时的分级。
