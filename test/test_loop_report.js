@@ -500,5 +500,28 @@ chk("★ N43：留证必须发生在回滚**之前**（命令序里 `git diff` �
   calls43.filter(c => /^git (diff|reset|checkout)/.test(c)).join(" → "));
 try { fs.rmSync(tmp43, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
+/* ---------------- N44. 「没有可用动作」与「被 `--focus` 挡在外面」必须分得清 ---------------- */
+sec("N44 · blocker 落在本轮 `--focus` 之外时单独点名（否则「没有可用动作」会被读成「循环修不了数据」）");
+const tmp44 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep44-"));
+/* 三次真跑（各 ~1.6s，代价换的是**双向**判据）：同一个空数据根（只有 data 类 blocker），
+ * 只改 `--focus` 的取值，看这句点名出现/消失 —— 单侧断言分不清"没印"是"不该印"还是"代码没走到"。 */
+const cli44 = (focus) => {
+  fs.mkdirSync(path.join(tmp44, "data"), { recursive: true });
+  const args = [P("scripts", "loop.js"), "--once", "--dry", "--dir=" + path.join(tmp44, "data")];
+  if (focus) args.push("--focus=" + focus);
+  try { return execFileSync(process.execPath, args, { encoding: "utf8" }); }
+  catch (e) { return String((e.stdout || "") + (e.stderr || "")); }
+};
+const out44gate = cli44("gate"), out44data = cli44("data"), out44none = cli44("");
+const line44 = (s) => (s.split("\n").filter(l => /落在本轮/.test(l))[0] || "").trim();
+chk("★ N44（端到端）：`--focus=gate` 而下一条 blocker 是 data 类 ⇒ 汇总里**点名**「落在本轮 `--focus=gate` **之外**」并给出出路",
+  /落在本轮 `--focus=gate` \*\*之外\*\*/.test(out44gate) && /chain\.product-missing（data）/.test(out44gate) && /用对应的 --focus 再跑一轮/.test(out44gate),
+  line44(out44gate).slice(0, 130) || "（没有这一行）");
+chk("★ N44 负向：同一根上换成 `--focus=data`（blocker **就在** focus 内）⇒ 不许点名",
+  !/落在本轮 `--focus=/.test(out44data), "点名行=" + JSON.stringify(line44(out44data)));
+chk("★ N44 负向：不给 `--focus`（= 全部）⇒ 也不许点名（空 focus 数组会让 `indexOf<0` 把**所有** blocker 都算成「之外」）",
+  !/落在本轮 `--focus=/.test(out44none), "点名行=" + JSON.stringify(line44(out44none)));
+try { fs.rmSync(tmp44, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

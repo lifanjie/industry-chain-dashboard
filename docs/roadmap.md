@@ -1378,3 +1378,46 @@ unactionableBlockers：0 → 21 轮 · 1 → 1 轮 · **undefined → 6 轮**（
 **还剩什么**：① 记基线那条残留（等一句"可以"）；② 假红门仍未被复现（下次再红 `assert_counts` 会点名，
 而这一轮的 patch 会留在 `loop_botched/` ⇒ 两条证据一起到手）；③ `loop_act`（315/316）· `loop_git`（237/237）·
 `loop_observe`（241/241）仍在棘轮边上；④ 生产服务上的"数据面真被修"那次仍未做（需要 28s 强制重取）。
+
+## 二百五十、"没有可用动作"要分清「真的没有」与「被 `--focus` 挡在外面」（N44）（2026-09-27）
+
+**怎么发现的**：拿一个**空数据根**（只有 `data/` 空目录）跑同一份命令，只换 `--focus`：
+
+```
+node scripts/loop.js --once --dry --focus=gate --dir=<空数据根>
+  [dry] 计划 0 个动作（data 0 / code 0 / agent 0）
+  [dry] ⚠ 有 1 条 blocker 但**没有可用动作** —— 这不是收敛
+node scripts/loop.js --once --dry --focus=data --dir=<同一个根>
+  [dry] 计划 13 个动作（data 13 / code 0 / agent 0 / **副作用 [push]**）
+```
+
+唯一的 blocker 是 `chain.product-missing`（**data 类**）。第一句"没有可用动作"技术上没错（本轮 focus 下确实没有），
+但**读起来是"循环修不了这个"** —— 而同一个根换一个 focus 立刻拿出 13 个动作。这句误导把"聚焦"讲成了"没救"。
+
+**改了什么**：`scripts/loop.js` 的汇总多一行（+11 行，`scripts/` **不在长度棘轮范围**内 ⇒ 不必动 450/450 的 `loop_core`）：
+
+```
+⚠ 有 1 条 blocker 落在本轮 `--focus=gate` **之外**：chain.product-missing（data）
+  ⇒ 「没有可用动作 / 这不是收敛」可能只是被 focus 挡在外面（用对应的 --focus 再跑一轮就有动作）
+```
+
+判据取自**本轮实际诊断**的 `issueDetail[].focus` 与 `o.focus` 求差（不另算规则），
+且**只在给了 `--focus` 时**才算 —— `focused` 为空数组会让 `indexOf(...) < 0` 把**所有** blocker 都算成"之外"：
+那正好是"默认全跑"的日常形态，误报会天天出现，所以那一位是**有 CI 的**（下面的负向 ③）。
+
+**判据**：`test/test_loop_report.js` §N44 三条（**双向**：同一个空根，只改 `--focus`）：
+
+```
+✓ --focus=gate ⇒ 点名"落在本轮 `--focus=gate` **之外**：chain.product-missing（data）"并给出出路
+✓ --focus=data（blocker 就在 focus 内）⇒ 点名行 = ""    ← 防"无条件打印"
+✓ 不给 --focus（= 全部）⇒ 点名行 = ""                    ← 防"空 focus 数组 ⇒ 全算之外"
+```
+
+**实测代价**：报告套件 **73 → 76 项**，耗时 **8s → 13.6s**（三次真 spawn，各 1.6s；单侧断言分不清
+"没印"是"不该印"还是"代码没走到"，这 5s 是买双向的）。`npm run check` ⇒ **exit 0**；
+`node scripts/assert_counts.js` ⇒ `test/test_loop_report.js 13.6s 76 项`、`test_loop` 56 · `test_loop_safety` 74 ·
+`test_loop_regressions` 98 不变、"运行期项数：13 个套件全部未下降"。
+
+**还剩什么**：① 记基线那条残留（等一句"可以"—— 现在它会连 98/76 两个新套件一起记）；② 同类的"口径没讲全"还有一处没查：
+`--skip` 把某类**已有动作**排除掉时，汇总只说"执行 N 个"，不区分"这类本来就没有动作"；
+③ 假红门仍未复现；④ 生产服务上的"数据面真被修"仍未做。

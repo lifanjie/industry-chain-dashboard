@@ -359,6 +359,17 @@ async function main() {
     .filter(x => x.status === "deferred" || x.status === "pending").map(x => x.action)), []);
   if (deferred.length) console.log("  待开闸/待 agent：" + Array.from(new Set(deferred)).join("、"));
   if (blocked.length) console.log("  ⚠ " + blocked.length + " 轮 `blocked`：**有 blocker 但没有可用动作** —— 这不是收敛，需要人来判断");
+  /* ★ N44：那句"没有可用动作 / 这不是收敛"必须分清"**真的没有**"与"**被 `--focus` 挡在外面**"。
+   *   实测（2026-09-27）：`--focus=gate` 在一个只有 data blocker 的数据根上印"没有可用动作"，
+   *   同一条命令改成 `--focus=data` 立刻计划出 **13** 个动作 ⇒ 不说清这句会让人以为"循环修不了数据"。 */
+  const focused = o.focus && o.focus.length ? o.focus : null;
+  if (focused) {
+    const outside = [];
+    results.forEach(r => (r.issueDetail || []).forEach(i => { if (i.level === "blocker" && focused.indexOf(i.focus) < 0) outside.push(i.id + "（" + i.focus + "）"); }));
+    const uniq = Array.from(new Set(outside));
+    if (uniq.length) console.log("  ⚠ 有 " + uniq.length + " 条 blocker 落在本轮 `--focus=" + focused.join(",") + "` **之外**：" +
+      uniq.join("、") + " ⇒ 「没有可用动作 / 这不是收敛」可能只是被 focus 挡在外面（用对应的 --focus 再跑一轮就有动作）");
+  }
   if (unsafe.length) console.log("  ✗ " + unsafe.length + " 轮 `unsafe`：git 中途读不到 ⇒ 改了什么无法确认，**别当成功**，请人工看一眼工作区");
   if (dataUnverified.length) console.log("  ⚠ " + dataUnverified.length + " 轮：数据侧未复验通过，但代码侧过了全门 ⇒ 只提交了代码，**没有回滚它**（两件事分开记）");
   if (hardData.length) console.log("  ✗ " + hardData.length + " 轮踩了**数据硬判据**（缺口未下降 / 存档可读天数减少 / 冒出新的 blocker）⇒ 退出码非 0");

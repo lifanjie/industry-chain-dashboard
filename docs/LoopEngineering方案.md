@@ -637,6 +637,18 @@ node scripts/loop.js --list-actions
   ⚠ 夹具两个坑（都当场踩过并记进注释）：`core.autocrlf=false` **必须写进仓库本地配置**（循环自己的 git 调用
   不带 `-c`，否则行尾归一化会让轮首 `dirty`、R2 直接禁用代码动作）；让探针报违例时**必须同时返回 `code:1`**
   （只给违例文本而 code 仍是 0 ⇒ `gates.ok` 为真 ⇒ `gate.red` 根本不触发）。
+- **N44（"没有可用动作"要分清「真的没有」与「被 `--focus` 挡在外面」；2026-09-27 从一份
+  `--focus=gate` 的 dry 输出里看出来的）**：唯一一条 blocker 是 `chain.product-missing`（**data 类**）时，
+  `--focus=gate` 印「有 1 条 blocker 但**没有可用动作** —— 这不是收敛」，而**同一个根** `--focus=data` 立刻
+  计划出 **13** 个动作 ⇒ 那句话会被读成"循环修不了这个"，其实只是本轮聚焦在别处。
+  修法在 **CLI 侧**（`scripts/loop.js` 的汇总，+11 行）：按本轮实际 `issueDetail[].focus` 与 `o.focus` 求差，
+  多印一行「有 K 条 blocker 落在本轮 `--focus=…` **之外**：<id>（<focus>）⇒ …用对应的 --focus 再跑一轮就有动作」。
+  ⚠ 两处细节：① 放 CLI 而不是 `loop_core` —— 后者 **450/450**（长度棘轮边上），而 `scripts/` **不在棘轮范围**；
+  ② **只在给了 `--focus` 时才算**：`focused` 若是空数组，`indexOf(...) < 0` 会把**所有** blocker 都算成"之外"，
+  而那正是"默认全跑"的日常形态 ⇒ 误报天天出现。
+  判据：`test/test_loop_report.js` §N44 三条（**双向**，同一个空数据根只改 `--focus`）——
+  ① `--focus=gate` ⇒ 点名 `chain.product-missing（data）`；② `--focus=data`（在 focus 内）⇒ 不点名；
+  ③ 不给 `--focus` ⇒ 不点名。代价：报告套件 **73 → 76 项**、**8s → 13.6s**（三次真 spawn，各 1.6s）。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里
