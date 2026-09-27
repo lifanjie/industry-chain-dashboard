@@ -304,4 +304,47 @@ const bad37 = (() => {
 chk("★ N37：所有动作的命令行 + 人工命令都指向真实脚本/npm script（重构搬走文件时这条会先响，而不是等它真被触发）",
   bad37.length === 0, bad37.join(" ｜ ").slice(0, 300));
 
+/* ---------------- N38. 规则表的**渲染面**：命中时不许抛、不许出现「证据渲染失败」 ---------------- */
+sec("N38 · 17 条规则的 title/evidence/actions 在**命中**时不许抛 —— `diagnose` 的 safe() 会把抛错吞成「证据渲染失败」，而没有任何测试断言这件事");
+const OB38 = require(P("src", "core", "loop_observe.js"));
+const STEPS38 = require(P("src", "server", "close_chain.js")).STEPS;
+const render = (obs, ctx) => {
+  const out = { hits: [], bad: [] };
+  DG.RULES.forEach(r => {
+    let hit = false;
+    try { hit = !!r.when(obs, ctx || F.CTX_OK); } catch (e) { out.bad.push(r.id + ".when → 抛错：" + e.message); }
+    if (!hit) return;                                   /* ⚠ 生产里也是"只在命中时"才渲染（diagnose: if (!hit) return） */
+    out.hits.push(r.id);
+    ["title", "evidence"].forEach(k => {
+      try { const v = String(r[k](obs, ctx || F.CTX_OK)); if (v.indexOf("渲染失败") >= 0) out.bad.push(r.id + "." + k + " → 渲染失败：" + v.slice(0, 60)); if (!v.trim()) out.bad.push(r.id + "." + k + " → 空串"); }
+      catch (e) { out.bad.push(r.id + "." + k + " → 抛错：" + e.message); }
+    });
+    try { const a = r.actions(obs, ctx || F.CTX_OK); if (!Array.isArray(a)) out.bad.push(r.id + ".actions → 不是数组"); } catch (e) { out.bad.push(r.id + ".actions → 抛错：" + e.message); }
+  });
+  return out;
+};
+/* 三个"什么都坏"的 obs 合起来应当命中**全部 17 条**（互斥的几组分成不同变体） */
+const gapNow = { date: "20260925", rows: 4, missing: 2, carried: 0 }, gapOld = { date: "20260101", rows: 4, missing: 3, carried: 0 };
+const broken = (over) => F.dayObs(Object.assign({
+  flow: Object.assign({}, F.dayObs().flow, { maxRows: 100, gaps: [gapNow, gapOld], errors: [{ date: "20260924", error: "boom" }],
+    latest: { date: "20260925", rows: 10, missing: 0, carried: 9, flowSources: { none: 9 } } }),
+  products: Object.assign({}, F.dayObs().products, { missing: ["bars"], stale: ["sectors"], lagging: ["sectors"],
+    items: F.dayObs().products.items.map(x => Object.assign({}, x, { ageDays: 9 })) }),
+  history: Object.assign({}, F.dayObs().history, { coverage: { days: 3, trading: 3, covered: 2, missing: ["20260924"], beyond: 0, nonTrade: 1 } }),
+  health: { level: "error", headline: "坏了", items: [{ level: "error", text: "日线缓存 9 天未更新" }] }
+}, over || {}));
+const ctxRed = Object.assign({}, F.CTX_OK, { gates: { ok: false, violations: [{ rule: "layers", msg: "结构门禁未过" }] }, git: { ok: true, dirty: true, files: ["a.js"], head: "x", branch: "main" }, withPicks: true });
+const r1 = render(broken(), ctxRed);
+const r2 = render(broken({ health: { level: "warn", headline: "留意", items: [{ level: "warn", text: "板块资金流本次未取到" }] } }), ctxRed);
+const r3 = render(broken({ flow: F.dayObs().flow, products: F.dayObs().products, history: F.dayObs().history, health: null }), Object.assign({}, F.CTX_OK, { withPicks: true }));
+const hits = new Set([].concat(r1.hits, r2.hits, r3.hits));
+let obs38 = null; try { obs38 = OB38.observe({ dir: path.join(ROOT, "data"), steps: STEPS38, now: Date.now(), recentDays: 7, days: 30 }, {}); } catch (e) { /* 真数据读不到就只跑夹具 */ }
+const rReal = obs38 ? render(obs38) : { hits: [], bad: ["（真观测读不到）"] };
+chk("★ N38：守卫**不许空转** —— 三个变体加起来必须命中全部 17 条规则",
+  hits.size === DG.RULES.length, "命中 " + hits.size + "/" + DG.RULES.length + "，缺：" + DG.RULES.map(r => r.id).filter(id => !hits.has(id)).join("、"));
+chk("★ N38：夹具路径上命中的规则，title/evidence/actions **一律不许抛错或渲染失败**（`safe()` 会把抛错吞成一句「证据渲染失败」）",
+  r1.bad.concat(r2.bad, r3.bad).length === 0, r1.bad.concat(r2.bad, r3.bad).join(" ｜ ").slice(0, 300));
+chk("★ N38：**真观测**上命中的那几条同样干净（真数据的形状与夹具不一样，这一格就是防「夹具绿、真数据炸」）",
+  rReal.bad.length === 0, "真观测命中 " + rReal.hits.length + " 条 ｜ " + rReal.bad.join(" ｜ ").slice(0, 200));
+
 H.done();

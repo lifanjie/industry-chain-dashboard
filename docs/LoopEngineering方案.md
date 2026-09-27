@@ -563,6 +563,18 @@ node scripts/loop.js --list-actions
   ③ 逐个动作核"会跑的命令行 + `manualCommands` 打印的人工命令"里的每个 `*.js` 与 `npm run <script>`（含
   `constraints:update` / `lint:baseline` / `assert-counts:update` 三个 npm 名字）**都真实存在**，失败时把**哪条命令**打出来。
   判据：`test/test_loop_report.js` §N37 三条；`npm run check` ⇒ exit 0。
+- **N38（规则的**渲染面**：命中时不许抛、不许出现「证据渲染失败」；2026-09-27 用真观测探针量出来的）**：
+  `diagnose` 里有一层 `safe()`：`title/evidence` 抛错会被吞成一句"（规则 X 的证据渲染失败：…）"——
+  也就是说**渲染面坏了不会崩、只会印在一行里**，而现有测试只断言"该 id 出现了"（§3 的 `RULE_CASES`），
+  **没有任何断言看那句话**；更要紧的是：离线夹具是**照规则自己读的字段手写**的 ⇒ 夹具全绿**证明不了**
+  "观测层真的提供那些字段"（真数据的形状与夹具不是一回事）。
+  本轮先量：一次性探针把 17 条规则在**真观测**上逐条跑 —— 命中 **6** 条、**没有**任何一条抛错或渲染失败。
+  ⚠ 探针**第一版是错的**并报了一堆假阳性（`health.error.title 抛错：Cannot read properties of null` 之类）：
+  它在**未命中**的规则上也调了 `title/evidence/actions`，而生产里是 `if (!hit) return`（只在命中时渲染）。
+  修法：把探针变成常驻守卫（§N38 三条）：① 三个"什么都坏"的合成 obs 合起来必须命中**全部 17 条**
+  （实测 17/17 ⇒ 守卫不空转）；② 夹具路径上命中的规则，`title/evidence/actions` **一律不许抛错或渲染失败**；
+  ③ **真观测**上命中的那几条同样干净（防"夹具绿、真数据炸"）。
+  判据：`test/test_loop_report.js` §N38 三条；`npm run check` ⇒ exit 0。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里
