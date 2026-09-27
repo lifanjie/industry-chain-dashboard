@@ -1,0 +1,23 @@
+# =============================================================================
+# .editorconfig — 跨编辑器的最小一致约定（工程化 P1，2026-09-25）
+# 与 .gitattributes 配套：那边管 git 里的行尾，这边管编辑器写盘时的缩进/行尾。
+# 本仓是零依赖 Node 项目，没有 formatter；这份约定 + `node --check` 就是"格式门"。
+# =============================================================================
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false     # 中文文档里行尾空格偶作换行标记，别动它
+
+[*.{sh,service,conf}]
+indent_size = 2
+
+[*.ps1]
+end_of_line = crlf                   # Windows PowerShell 5.1 的老实做法

@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# =============================================================================
+# deploy/ci.sh — 极简离线 CI（工程化 P1）
+#
+# 为什么是 shell + node 而不是 GitHub Actions 专属写法：
+#   本仓零 npm 依赖、全部检查都是"跑几个 node 脚本"，所以同一份脚本可以
+#   ① 在 GitHub/Gitee CI 里跑；② 在服务器上手工跑（部署后自检）；③ 在开发机 pre-push 跑。
+#   换 CI 平台不用改一行检查逻辑。
+#
+# 跑什么（全部离线、不需要 data/ 之外的东西；`data/` 缺失时相关断言自动跳过）：
+#   test_dashboard  静态一致性 + 前端/数据健康 + 打包链
+#   test_auth       鉴权/会话（自带临时数据目录与 HTTP 服务，**不需要服务在跑**）
+#   test_delegation 事件委托层语义（内联 on* 清零后的接线契约）
+#   test_cyq/ai/futures   三条专项链
+#   test_picks_split  P2 拆出的 9 个 core 模块的接线自检（导出面 / 别名同源 / init 守卫，< 1s）
+#   check_requires  全仓静态 require 路径完整性
+#   pack_deploy --check   前端标签 ↔ 白名单 ↔ 后端依赖闭包 ↔ 隐私排除
+#   lint（P3）       自研规则集：数据根纪律 / 文件长度棘轮 / 层依赖门禁 / npm scripts 路径
+#   structure_audit       结构体检报告（人看的；门禁判据已并入 lint 的 layers 规则）
+#
+# ⚠ 不含 `test/test_picks.js`（全套约 24 分钟、峰值 2.8GB）—— 那条留在提交前手工跑：
+#     node --max-old-space-size=8192 test/test_picks.js
+#
+# 用法：bash deploy/ci.sh            # 全跑，任一失败即非零退出
+#       bash deploy/ci.sh --fast     # 只跑最便宜的三条（约 3 秒）
+# =============================================================================
+set -u
+cd "$(dirname "$0")/.." || exit 1
+
+FAST=0
+[ "${1:-}" = "--fast" ] && FAST=1
+
+pass=0
+fail=0
+run() {
+  local label="$1"; shift
+  printf '=== %s ===\n' "$label"
+  if "$@"; then
+    printf '  ✓ %s\n' "$label"
+    pass=$((pass + 1))
+  else
+    printf '  ✗ %s（退出码 %s）\n' "$label" "$?"
+    fail=$((fail + 1))
+  fi
+}
+
+run "require 路径完整性" node scripts/check_requires.js
+run "部署包完整性"      node tools/pack_deploy.js --check
+run "lint 规则集"        node scripts/lint.js
+run "约束门"            node scripts/constraints.js --check
+run "结构不变量"        node scripts/acceptance.js
+run "结构体检"          node scripts/structure_audit.js --check
+
+if [ "$FAST" = "0" ]; then
+  run "看板套件"        node test/test_dashboard.js
+  run "两融复核套件"    node test/test_sectors_verify.js
+  run "新浪资金流契约"  node test/test_sina_flow.js
+  run "上游限流止损"    node test/test_snapshot_backoff.js
+  run "约束门套件"      node test/test_constraints.js
+  run "鉴权套件"        node test/test_auth.js
+  run "事件委托套件"    node test/test_delegation.js
+  run "筹码套件"        node test/test_cyq.js
+  run "期货套件"        node test/test_futures.js
+  run "AI 接口套件"     node test/test_ai.js
+  run "拆分接线套件"    node test/test_picks_split.js
+  run "运行期断言数"    node scripts/assert_counts.js
+fi
+
+printf '\n===== CI 汇总：%s 通过 / %s 失败 =====\n' "$pass" "$fail"
+[ "$fail" -eq 0 ] || exit 1
+printf '提示：提交前请补一次全套 `node --max-old-space-size=8192 test/test_picks.js`（CI 不跑，约 24 分钟）。\n'

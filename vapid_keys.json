@@ -1,6 +1,0 @@
-{
- "publicKey": "BFfEiI8i7F-Ttye3ZY8whBYjBURcBiCuRMHukFSn_XnHEhQKh1AheWHNOlqTXFTqvQc48MLOPUH8d_xpelAO_NM",
- "privateKey": "as_TyrmdEJR5x-U-pTtJuctV-YSDJo5TJ_ETNjTmnZg",
- "gen": "2026-09-15T11:39:51.177Z",
- "note": "Web Push VAPID 密钥（勿泄露私钥；删除后所有订阅需重新订阅）"
-}

@@ -1,0 +1,133 @@
+#!/usr/bin/env node
+/* =============================================================================
+ * assert_counts.js — **运行期**断言数棘轮（补静态棘轮看不见的那一半）
+ *
+ * 为什么需要它（静态棘轮的盲区）：
+ *   `constraints.js` 的"断言站点棘轮"数的是**源码里的 `chk(` 调用次数**，它拦得住"把断言删掉"，
+ *   但**拦不住"断言还在、运行期不跑"**：
+ *     · `if (false) chk(...)` / 条件被改成恒假；
+ *     · 某节被 `return` / 提前 `process.exit(0)` 短路；
+ *     · `try { … } catch { }` 把整节吞掉。
+ *   这三类都是**静默变绿**，而它们恰好是"为了让门禁变绿"最容易顺手做的事。
+ *   本脚本把每个套件**真跑一遍**、解析它自己打印的"实际跑了多少项"，与基线比 —— 只许不降。
+ *
+ * ⚠ 代价与取舍（实测 2026-09-26）：套件合计 **12.7s**，而 `npm run check` 本身约 15.5s
+ *   ⇒ 加进来后**约 28s**（等于套件跑两遍）。换来的是"运行期空转"也被拦住，值。
+ *   若嫌慢，可把 `check` 里的 9 条套件命令收成"只跑本脚本"一条（本脚本已在跑它们）——
+ *   但那属于**改 `check` 的命令集合**，会被 `constraints.js` 的"门禁只许变强"守卫判为变松，
+ *   需要显式带 `CONSTRAINTS_ALLOW_GATE_WEAKEN=1`；这个取舍留给人工决定，本轮不动。
+ *
+ * ⚠ 假阳性风险已实测排除：数据缺失时套件不是"少跑几项"而是**直接崩**（exit 1），
+ *   所以"运行期项数下降"不会因为 `data/` 不在而误报（实测空数据根：dashboard/ai/futures 全崩、cyq 197→134）。
+ *
+ * 用法：
+ *   node scripts/assert_counts.js                 # 门禁模式（违例 exit 1）
+ *   node scripts/assert_counts.js --update --reason="…"   # 记录基线（**拒绝记低**）
+ * ==========================================================================*/
+"use strict";
+const fs = require("fs"), path = require("path"), { execFileSync } = require("child_process");
+const ROOT = path.resolve(__dirname, "..");
+const BASE_FILE = path.join(__dirname, "assert_counts.json");
+const rel = p => path.relative(ROOT, p).split(path.sep).join("/");
+
+/** 从套件输出里解析"实际跑了多少项"（纯函数，可离线单测）。
+ *  三套历史写法都要认：`✓ 39 项通过` / `✓ 全部通过（578 项）` / `✓ 通过 197 项（全部通过）`。
+ *  ⚠ 取**最后一条**"含'项'且带 ✓/通过"的行 —— 摘要总在末尾，前面的分节行不能当结论。 */
+function parseCount(out) {
+  const lines = String(out || "").split("\n").filter(l => /项/.test(l) && /✓|通过/.test(l));
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const l = lines[i];
+    const m = l.match(/通过\s*(\d+)\s*项/) || l.match(/(\d+)\s*项通过/) || l.match(/全部通过（\s*(\d+)\s*项/);
+    if (m) return parseInt(m[1], 10);
+  }
+  return null;
+}
+
+/** 套件清单 = `npm run check` 里的 `node test/*.js`（**单一真相源**，不另抄一份清单去漂移） */
+function suiteListFrom(pkg) {
+  return String(((pkg || {}).scripts || {}).check || "").split("&&").map(s => s.trim())
+    .filter(c => /test\/[\w.]+\.js$/.test(c))
+    .map(c => (c.match(/test\/[\w.]+\.js/) || [])[0]);
+}
+
+/** 纯比较（可离线单测）：base/cur 都是 { 套件: 项数 } */
+function compareRuntime(base, cur) {
+  const v = [], n = [];
+  if (!base) return { violations: ["尚未建立运行期断言数基线：跑 node scripts/assert_counts.js --update --reason=\"首次建立\""], notes: [] };
+  Object.keys(base).forEach(s => {
+    const now = cur[s];
+    if (now == null) { v.push(s + " 这次**没解析出运行期项数**（套件崩了或摘要行改了）—— 不许静默跳过"); return; }
+    if (now < base[s]) v.push(s + " 的运行期项数从 " + base[s] + " 降到 " + now + "（静态棘轮看不见的'运行期空转'）");
+  });
+  Object.keys(cur).forEach(s => { if (base[s] == null && cur[s] != null) n.push("新套件 " + s + " = " + cur[s] + " 项（未入基线）"); });
+  if (!v.length) n.push("运行期项数：" + Object.keys(base).length + " 个套件全部未下降");
+  return { violations: v, notes: n };
+}
+
+/** `--update` 会让这条棘轮**变松**的地方 */
+function countWeakening(base, cur) {
+  const out = [];
+  if (!base) return out;
+  Object.keys(base).forEach(s => {
+    if (cur[s] == null) out.push(s + " 没能解析出项数（原 " + base[s] + "）");
+    else if (cur[s] < base[s]) out.push(s + " 项数 " + base[s] + " → " + cur[s]);
+  });
+  return out;
+}
+
+function main() {
+  const args = process.argv.slice(2);
+  const UPDATE = args.indexOf("--update") >= 0;
+  const REASON = (args.find(a => a.indexOf("--reason=") === 0) || "--reason=（未写原因）").slice(9);
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  const suites = suiteListFrom(pkg);
+  if (!suites.length) { console.log("✗ 没能从 npm run check 里解析出任何测试套件（check 被改过？）"); return 1; }
+
+  const cur = {}, badExit = [];
+  console.log("=== 运行期断言数（逐套件真跑一遍，解析它自己打印的摘要）===");
+  for (const s of suites) {
+    const t0 = Date.now();
+    let out = "", code = 0;
+    try { out = execFileSync(process.execPath, [s], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 26 }); }
+    catch (e) { code = e.status == null ? 1 : e.status; out = String(e.stdout || "") + String(e.stderr || ""); }
+    cur[s] = parseCount(out);
+    if (code) badExit.push(s + "（退出码 " + code + "）");
+    console.log("  " + (code ? "✗" : "·") + " " + s.padEnd(28) + ((Date.now() - t0) / 1000).toFixed(1).padStart(6) + "s  " +
+      (cur[s] == null ? "★ 解析不出项数" : cur[s] + " 项") + (code ? "  ← 退出码 " + code : ""));
+  }
+
+  const base = fs.existsSync(BASE_FILE) ? JSON.parse(fs.readFileSync(BASE_FILE, "utf8")) : null;
+
+  if (UPDATE) {
+    const weak = countWeakening(base ? base.counts : null, cur);
+    if (badExit.length) { console.log("\n✗ 拒绝更新基线：有套件没跑通（" + badExit.join("、") + "）—— 先修好再记录"); return 1; }
+    if (weak.length && process.env.ASSERT_COUNTS_ALLOW_WEAKEN !== "1") {
+      console.log("\n✗ 拒绝更新基线：" + weak.length + " 处会让棘轮**变松**（只许不降）：");
+      weak.forEach(w => console.log("    · " + w));
+      console.log("  确需松绑：ASSERT_COUNTS_ALLOW_WEAKEN=1 npm run assert-counts:update -- --reason=\"…\"");
+      return 1;
+    }
+    const next = {
+      note: "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
+      updatedAt: new Date().toISOString().slice(0, 19),
+      reason: REASON,
+      counts: cur
+    };
+    fs.writeFileSync(BASE_FILE, JSON.stringify(next, null, 2) + "\n", "utf8");
+    console.log("\n→ 已更新 " + rel(BASE_FILE) + "（" + Object.keys(cur).length + " 个套件；原因：" + REASON + "）");
+    return 0;
+  }
+
+  const cmp = compareRuntime(base ? base.counts : null, cur);
+  cmp.notes.forEach(x => console.log("  · " + x));
+  if (cmp.violations.length) {
+    console.log("\n✗ 运行期断言数未过：" + cmp.violations.length + " 处违例");
+    cmp.violations.forEach(v => console.log("  - " + v));
+    return 1;
+  }
+  console.log("✓ 运行期断言数未下降（" + Object.keys(cur).length + " 个套件；静态棘轮之外又挡了一层'运行期空转'）");
+  return 0;
+}
+
+module.exports = { parseCount, suiteListFrom, compareRuntime, countWeakening };
+if (require.main === module) process.exit(main());

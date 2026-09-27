@@ -1,0 +1,22 @@
+[Unit]
+Description=A-share Industry Chain Dashboard
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/dashboard
+# ★ --expose-gc 与 --max-old-space-size 必须留着：收盘链的 doPicks 是**同进程**跑
+# picksCore.refresh。加面板缓存 LRU 上限之前股票池 929 只时峰值 3.6–4.1GB（默认堆约 4.3GB
+# 不够）；现在实测峰值约 2.5–2.9GB，再带 --expose-gc（picks 在安全点主动回收）约 1.8GB。
+# V8 的 OOM 是 FATAL ERROR、catch 不住 —— 不是"选股那一步失败"，而是**整个看板进程退出**。
+ExecStart=/usr/bin/node --expose-gc --max-old-space-size=4096 /opt/dashboard/server.js 8008
+Restart=always
+RestartSec=3
+Environment=NODE_ENV=production
+# 只监听回环：公网一律经 nginx(443) 反代。
+# server.js 的默认值是 0.0.0.0，不设这一行就等于把 8008 暴露到全网卡
+# （实测：本机 8008 会出现在 0.0.0.0，局域网可直接访问），
+# 一旦云安全组放宽就绕过了 HTTPS 与证书。
+Environment=HOST=127.0.0.1
+
+[Install]
+WantedBy=multi-user.target

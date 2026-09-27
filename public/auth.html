@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>登录 · 产业链每日监控看板</title>
+<meta name="theme-color" content="#0d1117">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="auth.css">
+</head>
+<body>
+<div class="card">
+  <div class="hd">
+    <button id="thBtn" class="themebtn" type="button" data-act="toggleTheme" data-arg="[]">☀️ 浅色</button>
+    <h1>📈 产业链每日监控看板</h1>
+    <p>登录后可使用你自己的自选、持仓与预警设置（持仓按账号隔离存储）</p>
+  </div>
+
+  <div class="tabs" role="tablist" aria-label="登录或注册">
+    <button id="tabLogin" class="on" type="button" role="tab" aria-selected="true" aria-controls="loginPane" data-act="switchTab" data-arg="[&quot;login&quot;]">登录</button>
+    <button id="tabReg" type="button" role="tab" aria-selected="false" aria-controls="regPane" data-act="switchTab" data-arg="[&quot;reg&quot;]">注册</button>
+  </div>
+
+  <!-- 登录与注册是**两个独立表单**：Enter 与点按钮都走原生 submit（同一条路），
+       密码管理器也能按 autocomplete 分清"当前口令 / 新口令"。 -->
+  <form class="body" id="loginPane" novalidate>
+    <label for="loginName">用户名</label>
+    <input id="loginName" name="username" autocomplete="username" placeholder="2~20 位：中文 / 字母 / 数字 / _ / -" required>
+    <label for="loginPass">密码</label>
+    <div class="pwwrap">
+      <input id="loginPass" name="password" type="password" autocomplete="current-password" placeholder="至少 8 位" required>
+      <button class="pwbtn" id="loginPwBtn" type="button" aria-label="显示密码" aria-pressed="false" data-act="togglePw" data-arg="[&quot;loginPass&quot;,&quot;loginPwBtn&quot;]">👁 显示</button>
+    </div>
+    <div class="caps" id="capsHint" role="status">⚠ 大写锁定（Caps Lock）已开启</div>
+    <label class="chk" for="remember"><input type="checkbox" id="remember" name="remember"> 记住我（本机 30 天免登录）</label>
+    <div class="row">
+      <button class="btn" id="loginBtn" type="submit">登 录</button>
+    </div>
+    <div class="msg" id="loginMsg" role="status" aria-live="polite"></div>
+  </form>
+
+  <form class="body hide" id="regPane" novalidate>
+    <label for="regName">用户名</label>
+    <input id="regName" name="username" autocomplete="username" placeholder="2~20 位：中文 / 字母 / 数字 / _ / -" required>
+    <label for="regPass">密码</label>
+    <div class="pwwrap">
+      <input id="regPass" name="password" type="password" autocomplete="new-password" placeholder="至少 8 位，别用纯数字" required>
+      <button class="pwbtn" id="regPwBtn" type="button" aria-label="显示密码" aria-pressed="false" data-act="togglePw" data-arg="[&quot;regPass&quot;,&quot;regPwBtn&quot;]">👁 显示</button>
+    </div>
+    <div class="pwhint" id="pwhint" role="status" aria-live="polite"></div>
+    <label for="regPass2">确认密码</label>
+    <input id="regPass2" name="password2" type="password" autocomplete="new-password" placeholder="再输入一次" required>
+    <div class="pwhint" id="pwhint2" role="status" aria-live="polite"></div>
+    <div class="row">
+      <button class="btn" id="regBtn" type="submit">注 册</button>
+    </div>
+    <div class="msg" id="regMsg" role="status" aria-live="polite"></div>
+  </form>
+
+  <div class="note" id="hint">
+    · 默认管理员账号：<code>admin</code> / <code>admin</code>（<b>首次登录后请立即在「👤 用户」里修改密码</b>）<br>
+    · 新注册账号为普通用户，自选/持仓/预警配置独立保存，互不可见<br>
+    · 密码至少 8 位，且不能是纯数字 / 常见弱口令 / 与用户名相同<br>
+    · 不勾「记住我」登录状态保存 7 天，勾了保存 30 天；换设备需重新登录
+  </div>
+</div>
+
+<!-- 委托层必须在 auth_app.js 之前：标签页与「显示密码」按钮都是 data-act，
+     没有它点了完全没反应（CSP 已禁止内联 on*）。test_delegation 有门禁盯这一条。 -->
+<script src="event_delegate.js"></script>
+<script src="pw_policy.js"></script>
+<script src="auth_app.js"></script>
+</body>
+</html>

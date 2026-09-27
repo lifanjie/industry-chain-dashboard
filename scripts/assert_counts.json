@@ -1,0 +1,18 @@
+{
+  "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
+  "updatedAt": "2026-09-27T04:33:40",
+  "reason": "§二百 板块第二源：test_sectors_verify 39→60 项（新增 §7 映射/合并/翻页 与 §6 接线守卫、§5 横幅断言）",
+  "counts": {
+    "test/test_dashboard.js": 583,
+    "test/test_sectors_verify.js": 60,
+    "test/test_sina_flow.js": 28,
+    "test/test_snapshot_backoff.js": 42,
+    "test/test_constraints.js": 128,
+    "test/test_auth.js": 117,
+    "test/test_delegation.js": 48,
+    "test/test_cyq.js": 197,
+    "test/test_futures.js": 112,
+    "test/test_ai.js": 83,
+    "test/test_picks_split.js": 66
+  }
+}

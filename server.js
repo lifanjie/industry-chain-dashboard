@@ -1,3 +1,4 @@
+const DATA = require("./data_root.js").DATA;   /* 工程化 P4：生成数据在 data/（URL 名不变，磁盘位置变了） */
 /**
  * 存储产业链监控看板 · 本地静态服务器 + 数据代理
  * 用法：node server.js [端口]   默认 8008，监听 0.0.0.0（局域网可访问）
@@ -11,6 +12,14 @@ const fs = require("fs");
 const path = require("path");
 
 const ROOT = __dirname;
+/* 工程化 P3：静态资源已分层（public/ + public/js/），URL 仍保持扁平 —— URL→文件 的映射在
+ * static_paths.js 里（与 test_dashboard 的"白名单条目都有文件"断言、打包器核对共用同一份定义）。 */
+const SP = require("./static_paths.js");
+const reqBody = require("./src/shared/req_body.js");
+/* 新浪日级资金流的**唯一实现**（URL 参数 / 取数 / 5 分钟缓存）—— 见该文件头部的"静默坑" */
+const sinaFlow = require("./src/shared/sina_flow.js");
+/* 上游限流「止损 + 指数退避」的**唯一实现**（与 snapshot_core 共用同一套纪律与错误分类） */
+const upstreamBackoff = require("./src/shared/upstream_backoff.js");
 const PORT = parseInt(process.argv[2] || process.env.PORT || "8008", 10);
 const HOST = process.env.HOST || "0.0.0.0";
 
@@ -28,7 +37,7 @@ const MIME = {
   ".txt": "text/plain; charset=utf-8"
 };
 
-function proxyEastmoney(res, targetUrl, retries, onFail) {
+function proxyEastmoney(res, targetUrl, retries, onFail, onOk) {
   const attempts = retries || 1;
   /* 响应只允许写一次：重试与失败分支都可能在上游"回了头之后又断流"时被调用，
    * 二次 writeHead 会抛 ERR_HTTP_HEADERS_SENT（在 I/O 回调里抛 = 进程退出）。 */
@@ -53,6 +62,7 @@ function proxyEastmoney(res, targetUrl, retries, onFail) {
       if (bad && left > 0) { r.resume(); setTimeout(() => tryOnce(left - 1), 400); return; }
       if (bad) { r.resume(); fail(new Error("upstream " + r.statusCode)); return; }
       if (res.headersSent || res.writableEnded) { r.resume(); return; }
+      if (onOk) { try { onOk(); } catch (e) { } }
       res.writeHead(r.statusCode || 200, {
         "Content-Type": "application/json; charset=utf-8",
         "Access-Control-Allow-Origin": "*",
@@ -62,7 +72,9 @@ function proxyEastmoney(res, targetUrl, retries, onFail) {
     });
     req.on("timeout", () => { req.destroy(new Error("upstream timeout")); });
     req.on("error", e => {
-      if (left > 0) { setTimeout(() => tryOnce(left - 1), 400); return; }
+      /* ★ 连接层失败（ECONNRESET/超时…）**不重试**：东财按连接限流，立刻重试只会把限流喂得更牢；
+       *   HTTP 层 5xx 仍保留退避重试（多半是瞬时抖动）。分类的唯一实现在 shared/upstream_backoff.js。 */
+      if (left > 0 && !upstreamBackoff.isConnFail(String(e.message))) { setTimeout(() => tryOnce(left - 1), 400); return; }
       fail(e);
     });
   };
@@ -93,7 +105,10 @@ function proxyTencent(res, targetUrl) {
 const klineCache = {};          // secid -> {ts, firstClose, closes[]}
 const KLINE_TTL = 300000;       // 5 分钟缓存
 let lastPush2hisFail = 0;       // push2his 失败熔断时间戳
-let lastUlistFail = 0;          // push2 ulist 失败熔断时间戳
+/* ★ 上游限流熔断（2026-09-27）：东财 push2 按**连接**限流（静默 90s 后第 1 发成、第 2 发立刻 ECONNRESET），
+ *   "固定 2 分钟再探 5 次"只会把限流喂成长期封禁 ⇒ 改**指数退避** 2min→封顶 15min，成功即归零（纪律见 shared/upstream_backoff.js）。 */
+const ulistBackoff = upstreamBackoff.createBackoff({ baseMs: 120000, maxMs: 15 * 60000 });
+const ulistCooling = () => ulistBackoff.cooling();
 
 /* 市场前缀：北证（920xxx/8xxxxx/4xxxxx）必须用 bj。
  * 原先只判 startsWith("6")→sh、其余→sz，北证会被当成**深市**去请求 ⇒ 实时行情/资金流静默取不到。
@@ -324,18 +339,16 @@ function ulistFallback(res, secids) {
     const worker = () => {
       if (i >= n) return;
       const idx = i++, code = codes[idx];
-      fetchUrl("https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/MoneyFlow.ssl_qsfx_zjlrqs?daima=" + mktOf(code) + code + "&num=1")
-        .then(r => {
+      /* ★ 走共享实现：URL 必须带 page/sort/asc，否则新浪忽略 num 回**全部历史**
+       *   （实测 1067.4KB / 518ms vs 0.3KB / 159ms，首行数值逐字段相同）。
+       *   这条路径每 15 秒被手机页轮询、且逐只调用 ⇒ 漏参数 = 每次刷新白下 52–93MB。 */
+      sinaFlow.rows(mktOf(code) + code, 1)
+        .then(a => {
           let f62 = null, f184 = null, f66 = null;
-          if (r.status === 200) {
-            try {
-              const a = JSON.parse(r.buf.toString("utf8"));
-              if (Array.isArray(a) && a[0]) {
-                f62 = parseFloat(a[0].netamount) || null;
-                f184 = a[0].ratioamount != null ? parseFloat(a[0].ratioamount) * 100 : null;
-                f66 = parseFloat(a[0].r0_net) || null;
-              }
-            } catch (e) { /* 单只失败忽略 */ }
+          if (a[0]) {
+            f62 = parseFloat(a[0].netamount) || null;
+            f184 = a[0].ratioamount != null ? parseFloat(a[0].ratioamount) * 100 : null;
+            f66 = parseFloat(a[0].r0_net) || null;
           }
           diff[idx] = makeDiffEntry(code, qmap[code], f62, f184, f66);
         })
@@ -349,26 +362,14 @@ function ulistFallback(res, secids) {
   });
 }
 
-/* ---------- /api/sflow：新浪日级资金流代理（东财 fflow 限流时的兜底，无CORS需服务端） ---------- */
-const sflowCache = {};
-const SFLOW_TTL = 300000;
-
+/* ---------- /api/sflow：新浪日级资金流代理（东财 fflow 限流时的兜底，无CORS需服务端） ----------
+ * 只要**最近 30 天**：两个前端消费者（market_data / mobile_app 的 fetchFFlowKline）都做
+ * `list.slice(0,30)`。取数 + URL 参数 + 5 分钟缓存全在 `src/shared/sina_flow.js`（唯一实现）——
+ * 原先这里自己拼 URL 且**漏了 page/sort/asc**，于是每次回 4020 天 / 1067KB（实际只用 30 天）。 */
 function serveSflow(res, code) {
-  const now = Date.now();
-  const hit = sflowCache[code];
-  if (hit && now - hit.ts < SFLOW_TTL) {
-    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" });
-    res.end(JSON.stringify({ list: hit.list, src: "sina" }));
-    return;
-  }
-  const pref = mktOf(code);
-  fetchUrl("https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/MoneyFlow.ssl_qsfx_zjlrqs?daima=" + pref + code)
-    .then(r => {
-      if (r.status !== 200) throw new Error("sina flow " + r.status);
-      const a = JSON.parse(r.buf.toString("utf8"));
-      if (!Array.isArray(a) || !a.length) throw new Error("sina flow empty");
+  sinaFlow.rows(mktOf(code) + code, 30)
+    .then(a => {
       const list = a.map(o => ({ t: o.opendate, main: parseFloat(o.netamount) || null, super: parseFloat(o.r0_net) || null }));
-      sflowCache[code] = { ts: Date.now(), list };
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" });
       res.end(JSON.stringify({ list, src: "sina" }));
     })
@@ -418,8 +419,27 @@ function serveFx(res, fresh) {
  * 就等于把服务器变成任意 URL 跳板。只放行 ^(hf|nf)_[A-Za-z0-9]{1,14}$，并限 60 个。
  * 字段解析一律交给 futures_core.js（外盘/国内商品两套已验证布局 + 中金所明确不支持），
  * 本函数不自己拆字段 —— 拆错会产出 "+2991%" 这种垃圾涨跌幅。 */
-const FuturesCore = require("./futures_core.js");
-const FuturesFetch = require("./futures_fetch.js");
+const FuturesCore = require("./src/core/futures_core.js");
+const FuturesFetch = require("./src/fetch/futures_fetch.js");
+const FuturesBars = require("./src/fetch/futures_bars_fetch.js");
+
+/* ---------- 期货日线归档（data/futures_bars.js，收盘链 futuresBars 步骤的产物） ----------
+ * 只用来给面板补「日线上下文」：20 日新低/新高、连涨连跌几天。**不参与排序**（cross_core 的既有定位）。
+ * ⚠️ 用 readFileSync + mtime 缓存，**不用 require**：require 会缓存模块对象，
+ *    收盘链当天重写后同进程读到的还是昨天那份（"先写后读静默拿到旧数据"的老坑）。 */
+let futHist = { mtime: 0, bars: null, meta: null };
+function futuresHist() {
+  try {
+    const p = path.join(DATA, "futures_bars.js");
+    const st = fs.statSync(p);
+    if (st.mtimeMs === futHist.mtime) return futHist;
+    const txt = fs.readFileSync(p, "utf8");
+    const m = txt.match(/const FUTURES_BARS\s*=\s*(\{[\s\S]*?\n\});/);
+    const mm = txt.match(/const FUTURES_BARS_META\s*=\s*(\{.*?\});/);
+    futHist = { mtime: st.mtimeMs, bars: m ? JSON.parse(m[1]) : null, meta: mm ? JSON.parse(mm[1]) : null };
+  } catch (e) { futHist = { mtime: 0, bars: null, meta: null }; }   /* 归档还没生成 → 上下文为空，不影响行情 */
+  return futHist;
+}
 
 function futuresCodes(raw) {
   const seen = Object.create(null), out = [];
@@ -446,8 +466,22 @@ function serveFutures(res, fresh, raw) {
       if (!data.ok) { send({ error: data.error || "upstream failed" }, 502); return; }
       /* 阈值随响应下发：面板的 ⚠ 标记与推送依据的就是同一组阈值 */
       let cfg = null;
-      try { cfg = require("./alerts_server.js").futCfg(); } catch (e) { /* 告警模块缺失不影响行情 */ }
-      send(cfg ? Object.assign({}, data, { alerts: { on: cfg.on, dir: cfg.dir, def: cfg.def, pct: cfg.pct } }) : data);
+      try { cfg = require("./src/server/alerts_server.js").futCfg(); } catch (e) { /* 告警模块缺失不影响行情 */ }
+      const out = cfg ? Object.assign({}, data, { alerts: { on: cfg.on, dir: cfg.dir, def: cfg.def, pct: cfg.pct } }) : data;
+      /* 日线上下文（归档缺失时 ctx 为空对象，面板照常显示，只是没有"20日新低"这类标注） */
+      try {
+        const h = futuresHist();
+        if (h.bars) {
+          const ctx = {};
+          (data.items || []).forEach(it => {
+            const c = FuturesBars.histCtx(h.bars, it.c, it.price, it.date);
+            if (c) ctx[it.c] = c;
+          });
+          out.ctx = ctx;
+          out.hist = { last: h.meta ? h.meta.last : null, n: h.meta ? h.meta.n : null };
+        }
+      } catch (e) { /* 上下文是增强项：算不出来不能影响行情本身 */ }
+      send(out);
     })
     .catch(e => send({ error: e.message }, 502));
 }
@@ -513,7 +547,13 @@ function serveUSKlines(res, symbols, fresh) {
  * GET  → {positions:[...]}（仅当前登录账号的）
  * POST → 覆盖保存当前账号的持仓
  * 权限：必须登录（未登录 401） */
-const POS_PATH = path.join(process.env.SNAPSHOT_DIR || ROOT, "positions.json");
+/* ★ P3 lint（`check_data_paths` 放宽到"`path.join(<…含 ROOT 的表达式>, <数据文件>)`"之后）抓出的**真缺陷**：
+ *   持仓台账与多端同步台账原来都是 `process.env.SNAPSHOT_DIR || ROOT` —— 而 `SNAPSHOT_DIR` **默认就是缺省的**
+ *   ⇒ 默认路径下这两个文件落在**项目根**，而读取方（`alerts_server` 的 `DATA/memo.json`、
+ *   `static_paths` 的 data 根、测试的 `SP.resolveStatic("positions.json")`）都在 `data/` 找：
+ *   表现为"前端改了预警阈值、推送却按旧阈值走"（实测：`test_futures --browser` 的两条断言因此红）与
+ *   "持仓列表看着是空的"。**写入方与读取方必须同一个根** —— 默认值改成 DATA，`SNAPSHOT_DIR` 仍是显式覆盖。 */
+const POS_PATH = path.join(process.env.SNAPSHOT_DIR || DATA, "positions.json");
 function readPosStore() {
   try {
     const j = JSON.parse(fs.readFileSync(POS_PATH, "utf8"));
@@ -556,30 +596,13 @@ function cleanPositions(list) {
   });
   return out;
 }
-function readBody(req, res, cb) {
-  /* 兼容两种调用：readBody(req, cb) 与 readBody(req, res, cb) */
-  if (typeof res === "function") { cb = res; res = req.__res; }
-  let d = "";
-  let tooBig = false;
-  /* 超限时原先直接 req.destroy() —— 既不触发 end 也不触发 error，回调永不执行，
-   * 客户端只看到连接被重置、拿不到任何状态码（实测：2MB 请求无响应）。改成先回 413 再销毁。 */
-  req.on("data", c => {
-    if (tooBig) return;
-    d += c;
-    if (d.length > 1048576) {
-      tooBig = true;
-      try {
-        if (res && !res.headersSent) {
-          res.writeHead(413, { "Content-Type": "application/json; charset=utf-8" });
-          res.end('{"error":"payload too large","max":1048576}');
-        }
-      } catch (e) { }
-      req.destroy();
-    }
-  });
-  req.on("end", () => { if (!tooBig) cb(d); });
-  req.on("error", () => { if (!tooBig) cb(""); });
-}
+/* ---------- 请求体读取 ----------
+ * 已收口到 `src/shared/req_body.js`（与 `auth_core.js` 共用同一实现）：原先本文件那份
+ * 上限 1MB、不校验 Content-Type、没有超时、回调给字符串（5 个调用点各自 parse + 各自回 400），
+ * 而 auth_core 那份是 64KB / 415 / 408 / 给已解析对象 —— 同一份错误请求两边行为都不一样。
+ * 这里保留"大请求体"这条差异：本文件的接口本来就是大载荷（持仓、AI 消息面…）。 */
+const BODY_MAX_SERVER = 1024 * 1024;
+const readJsonBody = (req, res, cb, extra) => reqBody.readJsonBody(req, res, cb, Object.assign({ max: BODY_MAX_SERVER }, extra || {}));
 
 /* ---------- 静态资源白名单：只暴露浏览器真正需要的文件 ----------
  * 服务器目录里还有 users.json（密码哈希）、positions.json（持仓）、server.js（源码）等，
@@ -609,9 +632,13 @@ function gzCachePut(file, size, mtime, enc, buf) {
   gzCache.set(file + "|" + enc, { buf: buf, size: size, mtime: mtime, enc: enc });
 }
 
+/* 静态白名单：**URL 名（扁平）**，不是磁盘路径 —— 磁盘位置由 static_paths.js 决定：
+ *   页面/sw/manifest → public/　脚本 → public/js/　**样式 → public/css/**　图标 → public/icons/　生成数据 → 项目根（P4 进 data/）。
+ * 这样 URL 空间不变（PWA 壳缓存/书签/nginx 缓存键都不受影响），分层只发生在磁盘上。 */
 const STATIC_ALLOW = new Set([  "storage_dashboard.html", "mobile.html", "auth.html",
+  "dashboard.css", "mobile.css", "auth.css",
   "manifest.webmanifest", "sw.js", "favicon.ico",
-  "ui_core.js", "market_data.js", "chart_view.js", "positions.js", "signals_view.js", "render_table.js",
+  "ui_core.js", "auth_app.js", "mobile_app.js", "mobile_boot.js", "dashboard_app.js", "dashboard_boot.js", "event_delegate.js", "pw_policy.js", "sort_registry.js", "market_data.js", "chart_view.js", "positions.js", "signals_view.js", "render_table.js",
   "presets.js", "fin_data.js", "h1_data.js", "quality.js", "us_data.js",
   "futures_core.js", "futures_data.js", "futures_view.js",
   "picks_view.js", "picks_data.js", "night_data.js",
@@ -622,8 +649,8 @@ const STATIC_ALLOW = new Set([  "storage_dashboard.html", "mobile.html", "auth.h
 
 /* ---------- 账号鉴权（AUTH_OFF=1 可关闭，单机自用模式） ---------- */
 const AUTH_ON = process.env.AUTH_OFF !== "1";
-const auth = require("./auth_core.js");
-if (AUTH_ON) auth.init(ROOT); else console.log("[auth] AUTH_OFF=1，登录校验已关闭（任何人均可访问）");
+const auth = require("./src/server/auth_core.js");
+if (AUTH_ON) auth.init(DATA); else console.log("[auth] AUTH_OFF=1，登录校验已关闭（任何人均可访问）");
 
 /* ---------- 安全响应头（统一注入） ----------
  * 为什么在 createServer 里集中注入、而不是逐个 writeHead 加：
@@ -631,17 +658,20 @@ if (AUTH_ON) auth.init(ROOT); else console.log("[auth] AUTH_OFF=1，登录校验
  * 逐个加必然漏。这里包一层 writeHead，任何出口（静态/API/鉴权/404/异常）
  * 都自动带上这些头。
  *
- * CSP 只以 **Report-Only** 上线：storage_dashboard.html 有 2 个内联 script 与 158 处
- * on* 属性（mobile 1 + 49，auth 1 + 3），强制 script-src 'self' 会直接打断页面。
- * 等前端拆分并把 on* 换成事件委托之后，再收紧为强制策略。 */
+ * CSP：**策略已收紧**（`script-src` 只留 `'self'` + 腾讯行情，去掉 `'unsafe-inline'`/`'unsafe-eval'`），
+ * 因为两件前置都已清零（P2 #9）：内联 `<script>` 0 处（3568 行外链化）、内联 `on*` 0 处
+ * （页面与合并源口径都是 0，由 `npm run lint` ⑤ 当门禁拦）。前端也确认无 `eval`/`new Function`，
+ * 动态脚本只有自家数据文件与 `https://qt.gtimg.cn`（新浪行情走服务端代理，见 futures_view.js 头注）。
+ * 收紧前先以 Report-Only 跑过一轮：`node test_render_diff.js <端口>` 第 8 节逐页扫浏览器 security 日志、
+ * 三个页面 0 条违规，才把策略从 Report-Only 改成强制（要回退只需把头名加回 -Report-Only）。 */
 const SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",          // 阻止浏览器把 .js 当 HTML 等嗅探执行
   "X-Frame-Options": "DENY",                    // 防点击劫持（页面无合法 iframe 用途）
   "Referrer-Policy": "no-referrer",             // 不外泄带 next= 的完整路径
   "Permissions-Policy": "geolocation=(), microphone=(), camera=()",
-  "Content-Security-Policy-Report-Only":
+  "Content-Security-Policy":
     "default-src 'self'; " +
-    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://qt.gtimg.cn https://web.ifzq.gtimg.cn; " +
+    "script-src 'self' https://qt.gtimg.cn https://web.ifzq.gtimg.cn; " +
     "style-src 'self' 'unsafe-inline'; " +
     "img-src 'self' data:; " +
     "connect-src 'self' https://push2.eastmoney.com https://push2his.eastmoney.com https://push2delay.eastmoney.com https://qt.gtimg.cn https://web.ifzq.gtimg.cn https://vip.stock.finance.sina.com.cn https://stock.finance.sina.com.cn https://hq.sinajs.cn; " +
@@ -684,7 +714,6 @@ const server = http.createServer((req, res) => {
 });
 
 function handleRequest(req, res) {
-  req.__res = res;      // readBody 在超限时需要它来发 413
   /* Host 头畸形（"Host: ["）会让 new URL 抛 ERR_INVALID_URL —— 首行即崩，且在任何鉴权之前 */
   let u;
   try { u = new URL(req.url, "http://" + (req.headers.host || "localhost")); }
@@ -723,7 +752,8 @@ function handleRequest(req, res) {
   }
 
   if (p === "/login" || p === "/register" || p === "/auth.html") {
-    const f = path.join(ROOT, "auth.html");
+    const f = SP.resolveStatic("auth.html");
+    if (!f) { res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }); res.end("404 auth.html 缺失"); return; }
     fs.readFile(f, (err, data) => {
       if (err) { res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }); res.end("404 auth.html 缺失"); return; }
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" });
@@ -741,10 +771,9 @@ function handleRequest(req, res) {
       return;
     }
     if (req.method === "POST") {
-      readBody(req, res, body => {
-        let list = [];
-        try { const j = JSON.parse(body || "{}"); list = cleanPositions(Array.isArray(j) ? j : j.positions); } catch (e) { list = null; }
-        if (list === null) { res.writeHead(400, { "Content-Type": "application/json" }); res.end('{"error":"bad json"}'); return; }
+      readJsonBody(req, res, j => {
+        if (!j) return;                                  // 坏 JSON/超限/超时：模块已回 400/413/408
+        const list = cleanPositions(Array.isArray(j) ? j : j.positions);
         try {
           store.accounts[me.name] = list;
           writePosStore(store);
@@ -754,7 +783,7 @@ function handleRequest(req, res) {
           res.writeHead(500, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ error: e.message }));
         }
-      });
+      }, { allowArray: true });                          // 持仓允许裸数组（老客户端/脚本用过这种形状）
       return;
     }
     res.writeHead(405); res.end("405"); return;
@@ -765,7 +794,9 @@ function handleRequest(req, res) {
      * 只接受白名单 key 与 JSON 值，单账号上限 64KB —— 不接收任意键，避免变成通用文件存储 */
     const me = auth.currentUser(req) || { name: "admin" };
     const SKEY = new Set(["watch", "usalerts", "aacfg", "cols", "ui", "fs", "density", "posonly", "showfin", "riskonly", "trendonly", "qsonly", "sort", "preset", "perm"]);
-    const MEMO_PATH = path.join(process.env.SNAPSHOT_DIR || ROOT, "memo.json");
+    /* ⚠ 这里原来也是 `|| ROOT`（同 POS_PATH）：写进项目根 memo.json，而 `alerts_server.futCfg()` 读的是
+     * `DATA/memo.json` ⇒ 前端调完阈值，推送仍按旧阈值判定（`test_futures --browser` 的两条断言实测红）。 */
+    const MEMO_PATH = path.join(process.env.SNAPSHOT_DIR || DATA, "memo.json");
     const readMemo = () => { try { const j = JSON.parse(fs.readFileSync(MEMO_PATH, "utf8")); return (j && j.accounts && typeof j.accounts === "object") ? j : { accounts: {} }; } catch (e) { return { accounts: {} }; } };
     if (req.method === "GET") {
       const store = readMemo();
@@ -775,9 +806,9 @@ function handleRequest(req, res) {
       return;
     }
     if (req.method === "POST") {
-      readBody(req, res, body => {
-        let patch = null;
-        try { const j = JSON.parse(body || "{}"); patch = j && j.data ? j.data : j; } catch (e) { patch = null; }
+      readJsonBody(req, res, j => {
+        if (!j) return;
+        const patch = j && j.data ? j.data : j;
         if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
           res.writeHead(400, { "Content-Type": "application/json" }); res.end('{"error":"bad json"}'); return;
         }
@@ -809,20 +840,20 @@ function handleRequest(req, res) {
     /* Web Push 订阅管理 + 服务端告警查询（E4-4 / E2-5） */
     const me = auth.currentUser(req) || { name: "admin" };
     let alertsApi = null;
-    try { alertsApi = require("./alerts_server.js"); } catch (e) { }
+    try { alertsApi = require("./src/server/alerts_server.js"); } catch (e) { }
     if (!alertsApi) { res.writeHead(500, { "Content-Type": "application/json" }); res.end('{"error":"alerts_server.js 未加载"}'); return; }
 
     if (p === "/api/push/key" && req.method === "GET") {
       let pub = null;
-      try { const pc = require("./push_core.js"); pc.init(ROOT); pub = pc.publicKey(); } catch (e) { }
+      try { const pc = require("./src/server/push_core.js"); pc.init(DATA); pub = pc.publicKey(); } catch (e) { }
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
       res.end(JSON.stringify({ publicKey: pub, supported: !!pub, subs: alertsApi.readSubs().subs.length }));
       return;
     }
     if (p === "/api/push/subscribe" && req.method === "POST") {
-      readBody(req, res, body => {
-        let sub = null;
-        try { const j = JSON.parse(body || "{}"); sub = j.subscription || j; } catch (e) { }
+      readJsonBody(req, res, j => {
+        if (!j) return;
+        const sub = j.subscription || j;
         const r = alertsApi.addSub(sub, me.name);
         res.writeHead(r.error ? 400 : 200, { "Content-Type": "application/json" });
         res.end(JSON.stringify(r));
@@ -831,9 +862,9 @@ function handleRequest(req, res) {
       return;
     }
     if (p === "/api/push/unsubscribe" && req.method === "POST") {
-      readBody(req, res, body => {
-        let ep = null;
-        try { const j = JSON.parse(body || "{}"); ep = j.endpoint || (j.subscription && j.subscription.endpoint); } catch (e) { }
+      readJsonBody(req, res, j => {
+        if (!j) return;
+        const ep = j.endpoint || (j.subscription && j.subscription.endpoint);
         const r = alertsApi.removeSub(ep);
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify(r));
@@ -870,9 +901,9 @@ function handleRequest(req, res) {
      * 由 snapshot_health.js 统一判定，前端横幅与 test_dashboard.js --server 共用同一结论 */
     const out = { serverOk: true, now: new Date().toISOString(), tradeTime: null };
     try {
-      const health = require("./snapshot_health.js");
+      const health = require("./src/core/snapshot_health.js");
       /* 交易时段判断：优先用 snapshot_core 的实现，缺失时按同一口径本地判断（周一~五 09:25~11:30 / 13:00~15:05） */
-      const snapcore = require("./snapshot_core.js");
+      const snapcore = require("./src/server/snapshot_core.js");
       const localTrade = () => {
         const d = new Date();
         if (d.getDay() === 0 || d.getDay() === 6) return false;
@@ -882,8 +913,12 @@ function handleRequest(req, res) {
       out.tradeTime = (snapcore && typeof snapcore.isTradeTime === "function") ? snapcore.isTradeTime()
         : (snapcore && typeof snapcore.inTradingWindow === "function" ? snapcore.inTradingWindow(new Date()) : localTrade());
       /* 快照元数据（只取元信息，不回传 792 只明细） */
+      /* ★ P3 lint（check_data_paths）抓出的**P4 漏网点**：这三处（含下面的 genOf）原来读 `ROOT`，
+       *   而工程化 P4 之后 `market_latest.json` / `market_snapshot_error.json` / `snapshot_fail.txt`
+       *   以及 daily_bars/character/events/index/sectors 全在 `data/` —— 于是数据健康面板在**一切正常**的
+       *   部署上也会报"快照 null / 无失败清单"，而且不报错、只是显示为空。读取方必须走数据根。 */
       try {
-        const j = JSON.parse(fs.readFileSync(path.join(ROOT, "market_latest.json"), "utf8"));
+        const j = JSON.parse(fs.readFileSync(path.join(DATA, "market_latest.json"), "utf8"));
         const tsMs = Date.parse(j.ts);
         out.snapshot = {
           ts: j.ts, count: j.count, source: j.source,
@@ -891,22 +926,29 @@ function handleRequest(req, res) {
           /* 资金流口径分布：{eastmoney, sina, none}。降级行的 mainFlow 来自新浪，
            * 与东财不可比 —— 前端据此给"主力净流入"列加注（资金流口径核查.md §二）。 */
           flowSources: j.flowSources || null,
+          /* ★ 上游限流止损（2026-09-27）：本轮东财连续连接层失败 ⇒ 提前退出并进冷却。
+           *   写进 meta 是为了让界面能说清"为什么现在是降级数据、什么时候会再试"。 */
+          blocked: j.blocked === true,
+          blockedUntil: j.blockedUntil || null,
           ageSec: isNaN(tsMs) ? null : Math.max(0, Math.round((Date.now() - tsMs) / 1000))
         };
       } catch (e) { out.snapshot = null; }
+      /* ★ 实时行情那条路的**当前**熔断状态（不是快照的历史值）：/api/ulist 用指数退避冷却，
+       *   冷却期内直接走腾讯+新浪。前端据此说明"现在这一列是什么口径"。 */
+      out.upstream = { quoteCooldownMs: ulistBackoff.remainingMs(), quoteFailAgoSec: ulistBackoff.sinceFailSec() };
       /* 最近一次全失败记录 + 未归档失败清单 */
       try {
-        const e1 = JSON.parse(fs.readFileSync(path.join(ROOT, "market_snapshot_error.json"), "utf8"));
+        const e1 = JSON.parse(fs.readFileSync(path.join(DATA, "market_snapshot_error.json"), "utf8"));
         out.lastError = { ts: e1.ts, error: e1.error, diag: e1.diag || null };
       } catch (e) { out.lastError = null; }
       try {
-        const txt = fs.readFileSync(path.join(ROOT, "snapshot_fail.txt"), "utf8").trim();
-        out.failList = txt ? { at: fs.statSync(path.join(ROOT, "snapshot_fail.txt")).mtime.toISOString(), count: txt.split("\n").filter(Boolean).length } : null;
+        const txt = fs.readFileSync(path.join(DATA, "snapshot_fail.txt"), "utf8").trim();
+        out.failList = txt ? { at: fs.statSync(path.join(DATA, "snapshot_fail.txt")).mtime.toISOString(), count: txt.split("\n").filter(Boolean).length } : null;
       } catch (e) { out.failList = null; }
       /* 静态数据文件的生成时间与规模（从文件头 meta 里读，不加载整份文件） */
       const genOf = (file, re, extra) => {
         try {
-          const head = fs.readFileSync(path.join(ROOT, file), "utf8").slice(0, 600);
+          const head = fs.readFileSync(path.join(DATA, file), "utf8").slice(0, 600);
           const m = head.match(re);
           const r = { gen: m ? m[1] : null };
           if (extra) Object.assign(r, extra(head));
@@ -925,18 +967,27 @@ function handleRequest(req, res) {
         return { last: n ? n[1] : null };
       });
       out.sectors = genOf("sectors_data.js", /于\s*([0-9T:\-\.+Z ]+?)\s*生成/);
+      /* ★ 板块本次没抓到会标 boardsStale/boardsFrom；两融官方复核结论 marginVerify —— 都在文件尾的 SECTORS_META 里 */
+      try {
+        const t = fs.readFileSync(path.join(DATA, "sectors_data.js"), "utf8").slice(-1600);
+        if (out.sectors) {
+          out.sectors.boardsStale = /"boardsStale":true/.test(t); out.sectors.boardsFrom = (t.match(/"boardsFrom":"([^"]*)"/) || [])[1] || null;
+          out.sectors.boardsSrc = (t.match(/"boardsSrc":"([^"]*)"/) || [])[1] || null;   /* ★ 数据来源：eastmoney / tencent（腾讯为降级源） */
+          out.sectors.marginVerify = /"marginVerify":true/.test(t) ? true : (/"marginVerify":false/.test(t) ? false : null);
+        }
+      } catch (e) { }
       /* 明日作战单（night_data.js）：读 meta.date（它基于哪个交易日收盘生成，落后 = 还在用上一交易日出计划）。
        * meta 在文件头注释之后约 475 字节处，slice 要够长。 */
       out.night = (() => {
         try {
-          const h = fs.readFileSync(path.join(ROOT, "night_data.js"), "utf8").slice(0, 800);
+          const h = fs.readFileSync(path.join(DATA, "night_data.js"), "utf8").slice(0, 800);
           const m = h.match(/"date":"(\d{4}-\d{2}-\d{2})"/);
           return m ? { date: m[1] } : null;
         } catch (e) { return null; }
       })();
       /* 历史存档覆盖（只看最近 30 天，只回传统计不返回明细） */
       try {
-        const hdir = path.join(ROOT, "history");
+        const hdir = path.join(DATA, "history");
         const files = fs.readdirSync(hdir).filter(f => /^\d{8}\.json$/.test(f)).sort().slice(-30);
         out.history = files.map(f => {
           try {
@@ -965,7 +1016,7 @@ function handleRequest(req, res) {
    * 离线（AI 直接读文件、不起服务）用 `node ai_export.js` 生成的 ai_bundle.json。 */
   if (p === "/api/ai" || p.indexOf("/api/ai/") === 0) {
     let AI = null;
-    try { AI = require("./ai_api.js"); } catch (e) {
+    try { AI = require("./src/server/ai_api.js"); } catch (e) {
       res.writeHead(501, { "Content-Type": "application/json; charset=utf-8" });
       res.end(JSON.stringify({ error: "ai_api.js 缺失：" + e.message }));
       return;
@@ -974,15 +1025,15 @@ function handleRequest(req, res) {
     const me = auth.currentUser(req) || { name: "admin" };
     /* 写入消息面（唯一允许的写操作；只写 ai_news.json，不碰记分卡与榜单） */
     if (sub === "news" && req.method === "POST") {
-      readBody(req, res, body => {
-        let items = null;
-        try { const j = JSON.parse(body || "{}"); items = Array.isArray(j) ? j : j.items; } catch (e) { items = null; }
+      readJsonBody(req, res, j => {
+        if (!j) return;
+        const items = Array.isArray(j) ? j : j.items;
         if (!Array.isArray(items)) { res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" }); res.end('{"error":"body 需要 {\"items\":[...]}"}'); return; }
         if (items.length > 200) { res.writeHead(413, { "Content-Type": "application/json; charset=utf-8" }); res.end('{"error":"单次最多 200 条"}'); return; }
-        const r = AI.addNews(ROOT, items, { by: me.name });
+        const r = AI.addNews(DATA, items, { by: me.name });
         res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
         res.end(JSON.stringify(r));
-      });
+      }, { allowArray: true });                          // AI 消息面同样接受裸数组（`[{...}]` 或 `{items:[...]}`）
       return;
     }
     if (req.method !== "GET") {
@@ -993,7 +1044,7 @@ function handleRequest(req, res) {
     /* 看板「消息面」面板：轻量只读，不触发下面的 ctxFor（那会装 792 只长历史上下文） */
     if (sub === "news-board") {
       let NA = null;
-      try { NA = require("./news_archive.js"); } catch (e) { NA = null; }
+      try { NA = require("./src/fetch/news_archive.js"); } catch (e) { NA = null; }
       if (!NA) { res.writeHead(501, { "Content-Type": "application/json; charset=utf-8" }); res.end('{"error":"news_archive.js 缺失"}'); return; }
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
       res.end(JSON.stringify(NA.boardPayload(ROOT)));
@@ -1008,7 +1059,7 @@ function handleRequest(req, res) {
       const aiOpts = { fresh: q.get("fresh") === "1" };
       if (q.get("live") === "1") aiOpts.live = true;
       else if (q.get("live") === "0") aiOpts.live = false;
-      const ctx = AI.ctxFor(ROOT, aiOpts);
+      const ctx = AI.ctxFor(DATA, aiOpts);
       if (q.get("date")) {
         const dd = AI.resolveDay(ctx, q.get("date"));
         if (dd.error) { res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" }); res.end(JSON.stringify(dd)); return; }
@@ -1048,9 +1099,11 @@ function handleRequest(req, res) {
     // 含字母 = 全球市场 secid（如 100.KRX000660 韩股、105.AAPL 美股）：腾讯/新浪降级仅适用于 A 股
     const isGlobal = /[A-Za-z]/.test(secids);
     const forceFallback = u.searchParams.get("fallback") === "1";
-    if (!isGlobal && (forceFallback || Date.now() - lastUlistFail < 120000)) { ulistFallback(res, secids); return; }
+    if (!isGlobal && (forceFallback || ulistCooling())) { ulistFallback(res, secids); return; }
     const fields = "f2,f3,f4,f5,f6,f7,f8,f9,f12,f14,f15,f16,f17,f18,f20,f21,f25,f62,f66,f69,f72,f75,f78,f81,f84,f87,f184";
-    proxyEastmoney(res, "https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&secids=" + encodeURIComponent(secids) + "&fields=" + fields, 5, isGlobal ? null : () => { lastUlistFail = Date.now(); ulistFallback(res, secids); });
+    proxyEastmoney(res, "https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&secids=" + encodeURIComponent(secids) + "&fields=" + fields, 5,
+      isGlobal ? null : () => { ulistBackoff.fail(); ulistFallback(res, secids); },
+      isGlobal ? null : () => { ulistBackoff.ok(); });
     return;
   }
   if (p === "/api/txmin") {
@@ -1126,8 +1179,13 @@ function handleRequest(req, res) {
     res.end("404 Not Found: " + fp);
     return;
   }
-  const file = path.normalize(path.join(ROOT, fp));
-  if (!file.startsWith(ROOT)) { res.writeHead(403); res.end("403"); return; }
+  const file = SP.resolveStatic(rel);
+  if (file && !file.startsWith(ROOT)) { res.writeHead(403); res.end("403"); return; }
+  if (!file) {
+    res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end("404 Not Found: " + fp);
+    return;
+  }
   fs.stat(file, (serr, st) => {
     if (serr || !st.isFile()) {
       res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
@@ -1172,254 +1230,96 @@ function handleRequest(req, res) {
 
 server.listen(PORT, HOST, () => {
   console.log("storage dashboard server: http://127.0.0.1:" + PORT + "/storage_dashboard.html");
+  /* ★ 堆上限自检（2026-09-25 补，同日随 panel LRU 下调门槛）。
+   * 为什么要在启动时喊一声：收盘链的 `picks` 一步是**同进程同步**调用 `picksCore.refresh()`，
+   * 它内含 buildPack/panelDays。2026-09-25 之前峰值 3.6–4.1GB（面板缓存无上限，十来份面板同时驻留），
+   * 默认堆（约 4.3GB）在股票池扩到 929 只后已经不够 —— 而且 V8 的 OOM 是 `FATAL ERROR`，
+   * **catch 不住、整个看板会一起挂**，不是"选股那一步失败"这么轻。
+   * 现在面板缓存是 Map + LRU 上限（`CFG.PANEL_CACHE_MAX`，默认 2 份），实测峰值降到 **约 2.5–2.9GB**
+   * （`picks_core.js --export` / `--reexport` 在 3072MB 堆下跑通）；`picks_core` 里还有一组
+   * **主动回收点**（`gcPoint`，只在带 `--expose-gc` 时生效），带上它峰值降到 **约 1.8GB**
+   * —— 所以启动命令推荐 `--expose-gc --max-old-space-size=4096`。
+   * 这里只报告，不擅自改运行参数（改堆上限只能在进程启动前，运行期设不了）。 */
+  try {
+    const v8 = require("v8");
+    const mb = Math.round(v8.getHeapStatistics().heap_size_limit / 1048576);
+    const NEED = 3072;
+    if (mb < NEED) {
+      console.log("[server] ⚠ 堆上限 " + mb + "MB < 建议 " + NEED + "MB：" +
+        "收盘链的 picks 一步（同进程 picksCore.refresh）实测峰值约 2.5–2.9GB，再小的堆下会 OOM 且**整个进程退出**。" +
+        "请用 `node --expose-gc --max-old-space-size=4096 server.js " + PORT + "` 启动" +
+        "（setup.sh 生成的 systemd 单元已带该参数；--expose-gc 能让 picks 主动回收，峰值再降到约 1.8GB）。");
+    } else if (typeof global.gc !== "function") {
+      console.log("[server] 堆上限 " + mb + "MB（≥" + NEED + "MB，收盘链内存充足）" +
+        "；建议加 `--expose-gc`：picks 会在安全点主动回收，峰值约 2.5GB → 约 1.8GB");
+    } else {
+      console.log("[server] 堆上限 " + mb + "MB（≥" + NEED + "MB）、已开 --expose-gc（收盘链内存充足）");
+    }
+  } catch (e) { /* 自检失败不影响服务 */ }
 });
 
 /* ---------- 行情快照定时器（与看板刷新结合：服务运行期间，交易时段自动落盘） ----------
- * 默认：每 5 分钟写一次 <server.js所在目录>/market_latest.json（本机模式 = D:\dsh\market_latest.json）
- * 环境变量可调：SNAPSHOT_INTERVAL（分钟，默认 5）/ SNAPSHOT_DIR（默认当前目录）/ SNAPSHOT_OFF=1 关闭
+ * 默认：每 5 分钟写一次 <数据根>/market_latest.json（本机 = D:\dsh\data\market_latest.json，见 data_root.js）
+ * 环境变量可调：SNAPSHOT_INTERVAL（分钟，默认 5）/ SNAPSHOT_DIR（默认数据根 data/，可用 DSH_DATA_DIR 整体重定向）/ SNAPSHOT_OFF=1 关闭
  */
 try {
   if (process.env.SNAPSHOT_OFF !== "1") {
-    const snap = require("./snapshot_core.js");
+    const snap = require("./src/server/snapshot_core.js");
     const interval = parseInt(process.env.SNAPSHOT_INTERVAL || "5", 10);
-    const dir = process.env.SNAPSHOT_DIR || ROOT; // 默认即 D:\dsh（server.js 所在目录）
-    const histDir = path.join(dir, "history");
-    let character = null;
-    try { character = require("./character.js"); } catch (e) { console.log("[character] 模块未找到：" + e.message); }
-    let bars = null;
-    try { bars = require("./bars_fetch.js"); } catch (e) { console.log("[bars] 模块未找到：" + e.message); }
-    let events = null;
-    try { events = require("./events_fetch.js"); } catch (e) { console.log("[events] 模块未找到：" + e.message); }
-    let historyExport = null;
-    try { historyExport = require("./history_export.js"); } catch (e) { console.log("[history] 模块未找到：" + e.message); }
-    let backtest = null;
-    try { backtest = require("./backtest_core.js"); } catch (e) { console.log("[backtest] 模块未找到：" + e.message); }
-    let sectors = null;
-    try { sectors = require("./fetch_sectors.js"); } catch (e) { console.log("[sectors] 模块未找到：" + e.message); }
-    let picksCore = null;
-    try { picksCore = require("./picks_core.js"); } catch (e) { console.log("[picks] 模块未找到：" + e.message); }
-    /* 左侧清单：算法在 leftside_core.js（CLI / 收盘链 / 数据包三处共用同一份实现） */
-    let leftsideCore = null;
-    try { leftsideCore = require("./leftside_core.js"); } catch (e) { console.log("[leftside] 模块未找到：" + e.message); }
-    let indexer = null;
-    try { indexer = require("./index_fetch.js"); } catch (e) { console.log("[index] 模块未找到：" + e.message); }
-    let sentiment = null;
-    try { sentiment = require("./sentiment_archive.js"); } catch (e) { console.log("[sentiment] 模块未找到：" + e.message); }
-    let cyq = null;
-    try { cyq = require("./cyq_fetch.js"); } catch (e) { console.log("[cyq] 模块未找到：" + e.message); }
-    /* 就绪日志：守卫命中时 doPicks 是静默跳过的，没有这行就分不清
+    /* ★ P3 lint 抓出的**潜伏缺陷**（2026-09-25）：这里原来是 `|| ROOT`。
+     *   工程化 P4 之后数据根是 `data/`，而 SNAPSHOT_DIR **默认就是缺省的** —— 于是默认路径下
+     *   这个定时器会把 `market_latest.json` 写进**项目根**，而所有读取方（static_paths 的 data 根、
+     *   fresh_require、health 判定）都在 `data/` 找 ⇒ 典型的"写入方与读取方各在一处、还不报错"。
+     *   `DSH_DATA_DIR` 可整体重定向（见 data_root.js），这里只补上正确的默认值。 */
+    const dir = process.env.SNAPSHOT_DIR || DATA;
+    /* ★ 收盘链现在**只有一份顺序定义**（2026-09-25 工程化）。
+     *   原来 12 个 doXxx() 闭包 + 顺序列表长在这里，close_chain.js 的 CLI 又有一份，
+     *   两处靠测试比对来防漂移。现在 server 直接消费 close_chain 的 `STEPS` 表：
+     *   顺序、依赖、产物、以及"哪几步要重试"（bars/index/events/sectors/cyq 的 retry 标记）全在表里。
+     * ★ 顺带修掉一个真 bug：原来是 12 个闭包**同时 fire-and-forget**，只有相邻的同步步骤之间才有顺序，
+     *   异步步骤（bars/index/events/sectors/cyq）会和同步的 picks 抢跑 ——
+     *   注释写着"index 必须早于 picks"，实际是"index 刚启动，picks 就开跑"。
+     *   现在由 close_chain 统一**串行 await**，上一轮没跑完就跳过本次触发。 */
+    const chain = require("./src/server/close_chain.js");
+    /* 就绪日志：守卫命中时是静默跳过的，没有这行就分不清
      * "模块没挂上" 和 "还没到收盘"（实测排查时踩过这个歧义）。 */
-    if (picksCore) console.log("[picks] 每日选股已接入收盘链：收盘后选 top" + picksCore.CFG.top +
+    console.log("[chain] 收盘链已接入：" + chain.KEYS.length + " 步（" + chain.KEYS.slice(0, 3).join(" → ") +
+      " → … → " + chain.KEYS[chain.KEYS.length - 1] + "）；顺序定义在 close_chain.js 的 STEPS 表");
+    console.log("[picks] 每日选股已接入收盘链：收盘后选 top" + require("./src/core/picks_core.js").CFG.top +
       " 写入 picks_log.json 并导出 picks_data.js");
-    if (leftsideCore) console.log("[leftside] 左侧清单已接入收盘链：收盘后重写 leftside_watch.json" +
-      "（次日开盘前预挂限价的输入）");
+    console.log("[leftside] 左侧清单已接入收盘链：收盘后重写 leftside_watch.json（次日开盘前预挂限价的输入）");
 
-    /* 异步生成器失败重试：bars/index/events/sectors/cyq 在收盘链里是 fire-and-forget，
-     * 失败只打日志不重试 → 服务重启或周末会漏掉当天数据（§六十七/六十九 的 09-18 陈旧：
-     * bars/cyq/picks 到了 09-18，index/events/sectors/night/sentiment/cross 却停在 09-17）。
-     * 给这几个异步件加有限重试：只在「失败（error 且非 saved/skipped）」时重试，守卫命中不重试。 */
-    function retryGen(label, fn, attempts, delayMs) {
-      const max = attempts || 3, wait = delayMs || 30000;
-      let n = 0;
-      const go = () => Promise.resolve(fn()).then(r => {
-        const failed = !r || (r.error && !r.saved && !r.skipped);
-        if (!failed) return r;
-        if (++n < max) {
-          console.log("[retry] " + label + " 失败，第 " + n + "/" + max + " 次重试，等 " + Math.round(wait / 1000) +
-            "s（错误：" + (r.error || "未知") + "）");
-          return new Promise(res => setTimeout(res, wait)).then(go);
-        }
-        return r;
-      });
-      return go();
-    }
-
-    const doCharacter = function () {
-      if (!character) return;
-      const r = character.refresh(histDir, dir);
-      if (r && r.error) { console.log("[character] 股性计算失败：" + r.error); return; }
-      if (r && r.skipped) { console.log("[character] 股性跳过（" + r.reason + "）"); return; }
-      console.log("[character] 股性已更新" + (r.close ? "（收盘最终版）" : "（盘中预览版）") + "：" + r.count + " 只，" + r.days + " 日样本" +
-        (r.dates && r.dates.length ? "（" + r.dates[0] + "~" + r.dates[r.dates.length - 1] + "）" : ""));
+    /* 两种触发（快照后 / 启动补算）都走这里；串行与重入锁由 close_chain 负责。
+     * 不 await：这是收尾工作，不该挡住快照回路。 */
+    const runChain = function (why) {
+      const t0 = Date.now();
+      return chain.run(dir, { log: console.log, label: why })
+        .then(r => {
+          if (r.locked) return r;
+          console.log("[chain] " + why + " 结束：成功 " + r.counts.ok + " / 跳过 " + r.counts.skipped +
+            " / 失败 " + r.counts.error + "（" + ((Date.now() - t0) / 1000).toFixed(1) + "s）");
+          return r;
+        })
+        .catch(e => { console.log("[chain] 异常：" + e.message); });
     };
 
-    /* 日线缓存：收盘后每天生成一次 daily_bars.js（看板秒开的本地序列基础） */
-    let barBusy = false;
-    const doBars = function () {
-      if (!bars || barBusy) return;
-      barBusy = true;
-      retryGen("[bars]", () => bars.refresh(dir)).then(r => {
-        barBusy = false;
-        if (!r || r.saved) {
-          if (r && r.saved) console.log("[bars] 日线缓存已生成：" + r.count + " 只 → daily_bars.js");
-          else if (r && r.error) console.log("[bars] 生成失败（已重试）：" + r.error);
-        }
-        // r.skipped 静默（未到收盘/当天已生成）
-      }).catch(e => { barBusy = false; console.log("[bars] 异常：" + e.message); });
-    };
+    /* （原 doCharacter / doBars / doSentiment / doIndex / doEvents / doHistory 六个闭包已移入
+     *   close_chain.js 的 STEPS 表 —— 每条的顺序约束写在表里的 why 字段，此处不再重复。） */
 
-    /* 情绪/资金面逐日存档：收盘后冻结当天截面 → sentiment/YYYYMMDD.json。
-     * 排在 doPicks 之后（它读 sectors_data.js，而 doSectors 在 doPicks 之后；
-     * 但 sectors_data.js 是上一轮的也无妨 —— 它冻的是"当天截面"，并且它有自己的一天一写守卫）。 */
-    let sentBusy = false;
-    const doSentiment = function () {
-      if (!sentiment || sentBusy) return;
-      sentBusy = true;
-      try {
-        const r = sentiment.refresh(dir, {});
-        if (r && r.saved) console.log("[sentiment] 情绪面已存档 " + r.date + "（" + Math.round((r.bytes || 0) / 1024) +
-          " KB）| 累计 " + r.days + " 天（" + r.from + " ~ " + r.to + "）→ sentiment/");
-        else if (r && r.error) console.log("[sentiment] 存档失败：" + r.error);
-      } catch (e) { console.log("[sentiment] 异常：" + e.message); }
-      sentBusy = false;
-    };
-
-    /* 指数日线（服务端专用 index_bars.js）：选股面板的大盘基准。
-     * ★ 必须排在 doPicks **之前** —— picks 的 vsIndex / theme 直接读这个文件；
-     *   它只有 6 个请求（约 2 秒），远快于 doBars（实测 792 只腾讯日K约 30 秒，旧注释写 5 分钟已过时十倍），
-     *   同一轮里就能就绪。
-     *   若两者末根日期不一致，面板会把 theme 如实降级为不可用（不会错位算）。 */
-    let ixBusy = false;
-    const doIndex = function () {
-      if (!indexer || ixBusy) return;
-      ixBusy = true;
-      retryGen("[index]", () => indexer.refresh(dir)).then(r => {
-        ixBusy = false;
-        if (r && r.saved) console.log("[index] 指数基准已生成：" + r.count + " 个指数，末根 " + r.last + " → index_bars.js");
-        else if (r && r.error) console.log("[index] 生成失败（已重试）：" + r.error);
-      }).catch(e => { ixBusy = false; console.log("[index] 异常：" + e.message); });
-    };
-
-    /* 事件与催化：收盘后每天生成一次 events_data.js（解禁/披露/预告/龙虎榜/调研/大宗/融资） */
-    let evBusy = false;
-    const doEvents = function () {
-      if (!events || evBusy) return;
-      evBusy = true;
-      retryGen("[events]", () => events.refresh(dir)).then(r => {
-        evBusy = false;
-        if (r && r.saved) console.log("[events] 事件数据已更新：" + r.count + " 只 → events_data.js");
-        else if (r && r.error) console.log("[events] 生成失败（已重试）：" + r.error);
-      }).catch(e => { evBusy = false; console.log("[events] 异常：" + e.message); });
-    };
-
-    /* 多日对比数据包：收盘后每天生成一次 history_recent.js（看板「多日对比」懒加载它）
-     * 必须晚于日线缓存/事件——用当天最新存档生成，否则对比榜会停在手动导出的那天 */
-    let histBusy = false;
-    const doHistory = function () {
-      if (!historyExport || histBusy) return;
-      histBusy = true;
-      try {
-        const r = historyExport.refresh(dir);
-        if (r && r.saved) console.log("[history] 多日对比数据包已生成：" + r.days + " 日（" + r.dates[0] + "~" + r.dates[r.dates.length - 1] + "） → history_recent.js");
-        else if (r && r.error) console.log("[history] 生成失败：" + r.error);
-        else if (r && r.reason && r.reason !== "未到收盘时间" && r.reason !== "当天已生成" && r.reason !== "当天文件已是最新") console.log("[history] 跳过：" + r.reason);
-      } catch (e) { console.log("[history] 异常：" + e.message); }
-      histBusy = false;
-    };
-
-    /* 每日选股 + 连榜：收盘后写入 picks_log.json 并导出 picks_data.js
-     * （看板「📈 选股连榜」懒加载它）。必须晚于 doHistory —— 选股的资金项要用当天
-     * 已重生成的 history_recent.js 判"连续净流入"。 */
-    let pkBusy = false;
-    const doPicks = function () {
-      if (!picksCore || pkBusy) return;
-      pkBusy = true;
-      try {
-        const r = picksCore.refresh(dir, {});
-        if (r && r.saved) console.log("[picks] 今日入选 " + r.picks + " 只（" + r.date + "，" +
-          (r.flowOk ? "含资金确认" : "无资金确认") + "）| 连榜≥3 天 " + r.streak3 + " 只 | 日志 " + r.logDays +
-          " 日 → picks_data.js（" + Math.round((r.bytes || 0) / 1024) + " KB）");
-        else if (r && r.error) console.log("[picks] 生成失败：" + r.error);
-        else if (r && r.reason && r.reason !== "未到收盘时间" && r.reason !== "当天已生成") console.log("[picks] 跳过：" + r.reason);
-      } catch (e) { console.log("[picks] 异常：" + e.message); }
-      pkBusy = false;
-    };
-
-    /* 左侧「低位观察池 + 预告」：收盘后重写 leftside_watch.json（+ 进 picks_data.js 的 pack.leftside）。
-     * 为什么必须自动跑：这份清单的**唯一有效用法是次日开盘前预挂限价**（实测转折日开盘仅高于
-     * 前收盘 0.37%、等确认再买贵约 11%），手跑会忘、忘了就是过期清单 —— 过期清单比没有更糟。
-     * 必须晚于 doPicks：pack.leftside 由 exportData 写进 picks_data.js，而本步骤只负责刷 json。 */
-    let lsBusy = false;
-    const doLeftside = function () {
-      if (!leftsideCore || lsBusy) return;
-      lsBusy = true;
-      try {
-        const r = leftsideCore.refresh(dir, {});
-        if (r && r.saved) console.log("[leftside] 左侧清单已更新：观察池 " + r.counts.pool + " 只 · 预告 " +
-          r.counts.turn + " 只（停更 " + r.counts.stale + "）→ leftside_watch.json");
-        else if (r && r.error) console.log("[leftside] 生成失败：" + r.error);
-        else if (r && r.reason && r.reason !== "未到收盘时间" && r.reason !== "当天已生成") console.log("[leftside] 跳过：" + r.reason);
-      } catch (e) { console.log("[leftside] 异常：" + e.message); }
-      lsBusy = false;
-    };
-
-    /* 信号体检：收盘后刷新 backtest_data.js（看板「🧪 信号体检」懒加载；回测与实盘共用 signals_core） */
-    let btBusy = false;
-    const doBacktest = function () {
-      if (!backtest || btBusy) return;
-      btBusy = true;
-      try {
-        const r = backtest.exportData(dir);
-        if (r && r.saved) console.log("[backtest] 信号体检数据已更新：窗口 " + r.window + " 日 → backtest_data.js（" + Math.round(r.bytes / 1024) + " KB）");
-        else if (r && r.error) console.log("[backtest] 生成失败：" + r.error);
-      } catch (e) { console.log("[backtest] 异常：" + e.message); }
-      btBusy = false;
-    };
-
-    /* 板块资金流/两融/北向/温度计：收盘后刷新 sectors_data.js（看板「🌐 板块资金流」懒加载） */
-    let secBusy = false;
-    const doSectors = function () {
-      if (!sectors || secBusy) return;
-      secBusy = true;
-      retryGen("[sectors]", () => sectors.refresh(dir)).then(r => {
-        secBusy = false;
-        if (r && r.saved) console.log("[sectors] 数据已更新：" + JSON.stringify(r.meta) + " → sectors_data.js");
-        else if (r && r.error) console.log("[sectors] 生成失败（已重试）：" + r.error);
-      }).catch(e => { secBusy = false; console.log("[sectors] 异常：" + e.message); });
-    };
-
-    /* 筹码分布（cyq_fetch.js）：要等日线走完（收盘后）才有意义 —— 盘中那根K线的换手率没走完，
-     * 当日筹码增量偏小。所以它自带"≥15:05 且当天未生成"的守卫，跑在收盘链里即可。
-     * 依赖 cyq_core.js（纯算法，无外网），数据源与 bars_fetch 同为腾讯前复权日K。 */
-    let cyqBusy = false;
-    const doCyq = function () {
-      if (!cyq || cyqBusy) return;
-      cyqBusy = true;
-      retryGen("[cyq]", () => cyq.refresh(dir)).then(r => {
-        cyqBusy = false;
-        if (r && r.saved) console.log("[cyq] 筹码数据已更新：覆盖 " + r.count + " 只 / 窗口 " + (r.meta ? r.meta.range : "?") +
-          " 根 → cyq_data.js + cyq_trend.js（窗口累计换手不足 " + (r.meta ? r.meta.lowTurnover : "?") + " 只）");
-        else if (r && r.error) console.log("[cyq] 生成失败（已重试）：" + r.error);
-      }).catch(e => { cyqBusy = false; console.log("[cyq] 异常：" + e.message); });
-    };
-
-    /* 服务端主动告警（E2-5）+ 推送投递（E4-4）：快照后按同一套 alerts_core 规则评估
-     * 范围默认 = 持仓（pos）；同一标的同一规则 30 分钟内只推一次（去重写在 alerts_server） */
-    let alertsSrv = null;
-    try { alertsSrv = require("./alerts_server.js"); } catch (e) { console.log("[alerts] 模块未找到：" + e.message); }
-    let alertBusy = false;
-    const doAlerts = function () {
-      if (!alertsSrv || alertBusy) return;
-      alertBusy = true;
-      alertsSrv.refresh(dir, {}).then(r => {
-        alertBusy = false;
-        if (!r || r.skipped) return;
-        if (r.error) { console.log("[alerts] 评估失败：" + r.error); return; }
-        if (r.fresh) {
-          console.log("[alerts] 新告警 " + r.fresh + " 条（范围 " + alertsSrv.CFG.scope + "，去重 " + r.deduped + " 条）→ 推送 " + (r.push || "-") + " / webhook " + (r.webhook || "-"));
-        }
-      }).catch(e => { alertBusy = false; console.log("[alerts] 异常：" + e.message); });
-    };
+    /* （原 doPicks / doLeftside / doBacktest / doSectors / doCyq / doAlerts 六个闭包同样已移入
+     *   close_chain.js 的 STEPS 表。顺序约束读表里的 why：picks 必须晚于 bars/index/history，
+     *   leftside 必须晚于 picks，sectors 必须早于 sentiment。） */
 
     snap.startServerSnapshot({
       intervalMin: interval, dir, keep: true, silent: false,
-      // 每次快照成功后自动更新股性（盘中算一次预览；收盘后强制覆盖为收盘最终版）
-      // + 收盘后生成日线缓存、事件数据、多日对比包、信号体检、板块资金流；每轮快照后评估告警并推送
-      onAfterSave: function () { doCharacter(); doBars(); doIndex(); doEvents(); doHistory(); doPicks(); doLeftside(); doBacktest(); doSectors(); doSentiment(); doCyq(); doAlerts(); }
+      /* 每次快照成功后跑一遍收盘链。各步自带的守卫会让"未到收盘/当天已生成"的步骤秒过，
+       * 所以盘中每 5 分钟触发一次几乎无开销；收盘后的第一次触发才真正干活。
+       * 整条链要跑几分钟，串行锁保证不会被下一次快照触发重入。 */
+      onAfterSave: function () { runChain("快照后"); }
     });
 
     // 服务启动补算：若当天已过收盘但尚未算收盘版（如盘中未运行），这里补齐
-    setTimeout(function () { doCharacter(); doBars(); doIndex(); doEvents(); doHistory(); doPicks(); doLeftside(); doBacktest(); doSectors(); doSentiment(); doCyq(); doAlerts(); }, 8000);
+    setTimeout(function () { runChain("启动补算"); }, 8000);
   } else {
     console.log("[snapshot] SNAPSHOT_OFF=1，行情快照已关闭");
   }
@@ -1441,17 +1341,22 @@ try {
 (function startNightPlan() {
   if (process.env.NIGHT_OFF === "1") { console.log("[night] NIGHT_OFF=1，明日作战单关闭"); return; }
   let nc = null;
-  try { nc = require("./night_core.js"); } catch (e) { console.log("[night] 模块未找到：" + e.message); return; }
+  try { nc = require("./src/core/night_core.js"); } catch (e) { console.log("[night] 模块未找到：" + e.message); return; }
   /* 隔夜跨市场逐日存档：与作战单同节拍（23:00 后当天一次，cross_archive 自己还有 23:00 守卫）。
    * 它只是把美股/期货快照**冻结**，为将来积累可回放样本；不参与名单/分数/权重。
    * 少它只是不积累样本，不影响作战单本身。 */
   let ca = null;
-  try { ca = require("./cross_archive.js"); } catch (e) { console.log("[cross-archive] 模块未找到：" + e.message); }
+  try { ca = require("./src/fetch/cross_archive.js"); } catch (e) { console.log("[cross-archive] 模块未找到：" + e.message); }
   let busy = false;
   const tick = function () {
     if (busy) return;
     busy = true;
-    Promise.resolve(nc.refresh(__dirname, {})).then(r => {
+    /* 工程化 P8：夜间作战单需要"隔夜跨市场"数据 —— 抓取器在这里（server 层）注入，
+     * 于是 core（night_core / cross_core）不再直接依赖 fetch 层。 */
+    Promise.resolve(nc.refresh(DATA, {
+      usFetch: require("./src/fetch/us_fetch.js"),
+      futFetch: require("./src/fetch/futures_fetch.js")
+    })).then(r => {
       busy = false;
       if (!r || !r.saved) {
         /* "未到 22:00 / 当天已生成"是正常跳过，只在真出错时吭声 */
@@ -1463,7 +1368,7 @@ try {
       }
       /* 复用刚抓过的那份 30s 缓存，把隔夜环境冻成 cross/YYYYMMDD.json */
       if (ca) {
-        ca.refresh(__dirname, {}).then(ar => {
+        ca.refresh(DATA, {}).then(ar => {
           if (ar && ar.saved) console.log("[cross-archive] 隔夜环境已存档 " + ar.date + "（档位 " + ar.regime +
             "，" + Math.round((ar.bytes || 0) / 1024) + " KB）| 累计 " + ar.days + " 天（" + ar.from + " ~ " + ar.to + "）→ cross/");
           else if (ar && ar.error) console.log("[cross-archive] 存档失败：" + ar.error);
@@ -1487,7 +1392,7 @@ try {
 (function startNewsScan() {
   if (process.env.NEWS_SCAN_OFF === "1") { console.log("[news-scan] NEWS_SCAN_OFF=1，候选清单扫描关闭"); return; }
   let ns = null;
-  try { ns = require("./news_scan.js"); } catch (e) { console.log("[news-scan] 模块未找到：" + e.message); return; }
+  try { ns = require("./src/fetch/news_scan.js"); } catch (e) { console.log("[news-scan] 模块未找到：" + e.message); return; }
   let doneDay = null;
   const tick = function () {
     const now = new Date();
@@ -1512,13 +1417,13 @@ try {
  * ==========================================================================*/
 (function startNewsArchive() {
   let na = null;
-  try { na = require("./news_archive.js"); } catch (e) { console.log("[news-archive] 模块未找到：" + e.message); return; }
+  try { na = require("./src/fetch/news_archive.js"); } catch (e) { console.log("[news-archive] 模块未找到：" + e.message); return; }
   let busy = false;
   const tick = function () {
     if (busy) return;
     busy = true;
     try {
-      const r = na.refresh(__dirname, {});
+      const r = na.refresh(DATA, {});
       if (r && r.saved) console.log("[news-archive] 消息面已存档 " + r.date + "（" + r.n + " 条，" +
         Math.round((r.bytes || 0) / 1024) + " KB）| 累计 " + r.days + " 天（" + r.from + " ~ " + r.to + "）→ news/");
       else if (r && r.error) console.log("[news-archive] 存档失败：" + r.error);
@@ -1544,13 +1449,13 @@ try {
   if (process.env.ALERT_FUT === "0") { console.log("[fut-alerts] ALERT_FUT=0，期货告警关闭"); return; }
   if (process.env.ALERT_FUT_MIN === "0") { console.log("[fut-alerts] ALERT_FUT_MIN=0，期货仅跟随快照评估（夜间时段不覆盖）"); return; }
   let srv = null;
-  try { srv = require("./alerts_server.js"); } catch (e) { console.log("[fut-alerts] 模块未找到：" + e.message); return; }
+  try { srv = require("./src/server/alerts_server.js"); } catch (e) { console.log("[fut-alerts] 模块未找到：" + e.message); return; }
   const min = Math.max(3, parseInt(process.env.ALERT_FUT_MIN || "15", 10));
   let busy = false;
   const tick = function () {
     if (busy) return;                       // 上游慢时不要叠加请求
     busy = true;
-    srv.refreshFutures(__dirname, {}).then(r => {
+    srv.refreshFutures(DATA, {}).then(r => {
       busy = false;
       if (!r || r.skipped) return;
       if (r.error) { console.log("[fut-alerts] 评估失败：" + r.error); return; }

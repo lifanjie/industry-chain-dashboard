@@ -1,0 +1,81 @@
+# =============================================================================
+# .gitignore — 产业链每日监控看板（工程化 P0，2026-09-26 引入）
+#
+# 原则：**仓库里只留"人写的代码/配置/文档"**。
+#   生成的数据、运行期台账、私密文件、备份副本、日志、抓取原料一律不进仓。
+# 注意：本文件对**已跟踪**的历史文件不生效（git 只忽略未跟踪文件）。
+#   存量清理需要 `git rm --cached <file>`，见 docs/工程化改造方案.md 的 P6。
+# =============================================================================
+
+# ---- 归档：抓取原料与开发期输出（P1 归档；只作人工参考，不进仓）----
+archive/research/
+archive/dev-out/
+
+# ---- 根目录的开发期残留（一次性脚本的输入/输出；`tools/dev/_*.js` 是源码，不受影响）----
+/_*.json
+/_*.txt
+/_*.log
+
+# ---- 依赖与构建产物 ----
+node_modules/
+dist/
+dashboard-deploy*.zip
+*.zip.sha256
+.pack_info.txt
+*.tsbuildinfo
+
+# ---- 运行期状态 / 私密数据（服务器上各自生成；pack_deploy 的 NEVER 清单同源）----
+# ⚠️ 必须写成 `data/*` 而**不是** `data/`：目录级忽略会让下面的 `!data/x.js` **失效**
+#    （git 不会进入被忽略的目录，否定规则无从生效 —— 这是本条修法的关键）。
+# 为什么要这些否定：P4 把**手工维护的常量**搬进了 data/，而 data/ 整体被忽略
+#    ⇒ 它们**失去版本控制**（实测：presets.js / us_data.js / futures_data.js 在 HEAD 里存在，现在 tracked=false）；
+#    后果是"改股票池 / 改期货·美股常量映射"变成**不可追溯**的操作。2026-09-25 修复，只放回手工维护的四个；
+#    **生成物**（daily_bars* / cyq_* / fin_data* / events_data / sectors_data / picks_data / index_bars /
+#    history_recent / night_data / flows_long / character_* / futures_bars …）与运行期台账
+#    （market_latest / picks_log / users / sessions / positions / memo / vapid_keys / alerts_log / ai_* …）**继续忽略**。
+data/*
+!data/presets.js
+!data/us_data.js
+!data/futures_data.js
+!data/sectors_match.json
+users.json
+sessions.json
+positions.json
+positions.json.bak
+memo.json
+vapid_keys.json
+push_subs.json
+_push_cred.json
+alerts_log.json
+ai_news.json
+ai_bundle.json
+news_pending.json
+market_latest.json
+market_prev.json
+market_snapshot_error.json
+leftside_watch.json
+walkforward.json
+*_fail.txt
+
+# ---- 备份与迁移副本（不是源码；历史副本已在 backups/ 与 history_quarantine/）----
+backups/
+history_quarantine/
+*.bak
+*.bak-*
+*.mem_base
+*.pre400
+*.orig
+*.rej
+
+# ---- 日志与开发期产物 ----
+*.log
+logs/
+archive/dev-out/
+
+# ---- 编辑器 / 操作系统噪音 ----
+.vscode/
+.idea/
+*.swp
+*~
+Thumbs.db
+Desktop.ini

@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>📱 每日监控看板 · 移动端</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="每日监控">
+<meta name="theme-color" content="#0d1117">
+<link rel="stylesheet" href="mobile.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <h1>📈 每日监控 <span class="pn" id="presetName">存储产业链</span><button id="refreshBtn" title="立即刷新">↻</button></h1>
+    <div class="status-line">
+      <span><span class="dot" id="mktDot"></span><span id="mktTxt">…</span></span>
+      <span class="fresh" id="freshLine"></span>
+    </div>
+  </header>
+
+  <div class="maintabs">
+    <button id="tabA" class="active" data-act="switchTab" data-arg="[&quot;A&quot;]">🇨🇳 A股行情</button>
+    <button id="tabUS" data-act="switchTab" data-arg="[&quot;US&quot;]">🇺🇸 美股雷达</button>
+    <button id="tabFUT" data-act="switchTab" data-arg="[&quot;FUT&quot;]">🌐 期货</button>
+    <button id="tabPICKS" data-act="switchTab" data-arg="[&quot;PICKS&quot;]">📈 选股</button>
+  </div>
+
+  <!-- ===== A 股视图 ===== -->
+  <div id="viewA">
+    <div class="pullhint" id="pullHint">↓ 下拉刷新</div>
+    <div id="aaBar" class="aabar" style="display:none;"></div>
+    <div id="sigBarM" class="sigbar" style="display:none;"></div>
+    <div class="mchips">
+      <button class="mchip" data-act="openChainM" data-arg="[]" title="31 条产业链的今日/5日/20日强弱与资金流（本地计算，零请求）">🔗 链级轮动</button>
+      <button class="mchip" data-act="openEventsM" data-arg="[]" title="近 30 天事件：解禁/披露/业绩预告/龙虎榜">📅 事件日历</button>
+      <button class="mchip" data-act="openNewsM" data-arg="[]" title="消息面：AI 写的新闻/公告/政策判断（E0 并列层，不进分不改榜）">📰 消息面</button>
+      <button class="mchip" data-act="openCyqM" data-arg="[]" title="筹码分布：31 条产业链的筹码画像（中位获利盘 / 90% 成本集中度 / 20 日收敛发散）+ 当前链个股筹码榜。数据按需加载（cyq_data.js）">🧱 筹码</button>
+    </div>
+    <div id="userBar" style="font-size:calc(11.5px * var(--fs)); color:var(--sub); padding:0 2px 6px;">👤 <b id="userNameM">…</b> <a href="#" data-act="@seq" data-arg="[[&quot;doLogoutM&quot;,[]],[&quot;@stop&quot;,[]]]" style="color:#79c0ff; margin-left:6px;">退出登录</a> <span style="margin-left:10px; white-space:nowrap;">字号 <a href="#" data-act="@seq" data-arg="[[&quot;stepFontM&quot;,[-1]],[&quot;@stop&quot;,[]]]" style="color:#c9d6e4;">A−</a> <b id="fsLabelM" data-act="@seq" data-arg="[[&quot;resetFontM&quot;,[]],[&quot;@stop&quot;,[]]]" style="color:#58a6ff;">100%</b> <a href="#" data-act="@seq" data-arg="[[&quot;stepFontM&quot;,[1]],[&quot;@stop&quot;,[]]]" style="color:#c9d6e4;">A+</a></span><span style="margin-left:10px; white-space:nowrap;"><a href="#" data-act="@seq" data-arg="[[&quot;toggleHCM&quot;,[]],[&quot;@stop&quot;,[]]]" id="hcLinkM" style="color:#c9d6e4;">高对比</a></span><span style="margin-left:10px; white-space:nowrap;"><a href="#" data-act="@seq" data-arg="[[&quot;toggleThemeM&quot;,[]],[&quot;@stop&quot;,[]]]" id="thLinkM" style="color:#c9d6e4;">浅色</a></span><span style="margin-left:10px; white-space:nowrap;"><a href="#" data-act="@seq" data-arg="[[&quot;toggleStarPermM&quot;,[]],[&quot;@stop&quot;,[]]]" id="starPermM" style="color:#c9d6e4;" title="交易权限（按用户隔离）：显示科创板(688/689)标的">科创板</a></span><span style="margin-left:10px; white-space:nowrap;"><a href="#" data-act="@seq" data-arg="[[&quot;toggleBjPermM&quot;,[]],[&quot;@stop&quot;,[]]]" id="bjPermM" style="color:#c9d6e4;" title="交易权限（按用户隔离）：显示北证(4xx/8xx/920)标的">北证</a></span></div>
+    <div class="presets" id="presetBar"></div>
+    <div class="segs" id="segBar"></div>
+    <div class="ctrl">
+      <input id="search" placeholder="搜索名称/代码…">
+      <!-- 排序选项由 SortReg.fillSelect() 生成（public/js/sort_registry.js 是唯一真相源） -->
+      <select id="sortSel"></select>
+    </div>
+    <div class="hb" id="healthBox" title="数据健康：点击收起"></div>
+    <div class="err" id="errBox"></div>
+    <div class="cards" id="scrollView"><div id="cardList"></div></div>
+  </div>
+
+  <!-- ===== 美股视图 ===== -->
+  <div id="viewUS" style="display:none;">
+    <div class="usstrip" id="usStrip"><span class="uslabel">🇺🇸 隔夜美股</span><span class="usitem"><span class="n">加载中…</span></span></div>
+    <div id="usAlertBox"></div>
+    <div class="ustheme" id="usTheme"></div>
+    <div class="note">🇺🇸 美股雷达：点指数/标的查看影响 A 股映射；🚨 预警条点击直接跳转对应 A 股；⚙ 可配置预警标的与阈值；✎ 可增删观察标的（支持东财 105.USSKHY 等 OTC 代码）。行情刷新跟随主循环，切回本页自动更新。</div>
+  </div>
+
+  <!-- ===== 期货视图 =====
+       面板由 futures_view.js 自包含渲染：容器 id 是挂载点，加不加这段决定移动端是否出现期货面板。
+       行情走 /api/futures（服务端代理新浪，浏览器直连会被 Referer 防盗链拒绝）。 -->
+  <div id="viewFUT" style="display:none;">
+    <div class="futstrip" id="futStrip"><span class="futlabel">🌐 期货看板</span><span class="futitem"><span class="n">加载中…</span></span></div>
+    <div class="futtheme" id="futTheme"></div>
+    <div class="note">🌐 期货看板：外盘（A50/道指/标普/纳指/日经期货、原油、贵金属、有色）+ 国内商品夜盘（黑色/化工/新能源材料/农产品）。<b>点任一品种</b>看它影响的 A 股（▲利好 / ▼成本承压）；✎ 可增删观察品种。A50 是A股最直接的隔夜先行指标。<br>⛔ 中金所股指/国债期货（IF/IC/IM/IH、T/TF/TS）因字段布局未经验证，已主动不收录——宁可不出数据也不出错数据。</div>
+  </div>
+
+  <!-- ===== 每日选股 + 连榜视图 =====
+       面板由 picks_view.js 自包含渲染（容器 id 是挂载点）；数据 picks_data.js 由服务端收盘后生成。 -->
+  <div id="viewPICKS" style="display:none;">
+    <div id="picksView"></div>
+    <div class="note">📈 <b>每日选股与连榜</b>：收盘后按同一套规则选出 top10 并逐日记录，连续被选中的天数只是<b>入选记录</b>——天数多不代表更值得建仓（该假设已实测否证）。<br><b>连榜是入选记录，不是收益预测</b>——面板里的「连榜档位 × 前瞻收益」才是对它的实测验证。局限：股性/质量为当前快照（前视偏差）、股票池含幸存者偏差、前瞻收益未计交易成本。</div>
+  </div>
+
+  <div class="note" id="footNote">📱 移动端看板：行情+资金流+趋势指标。点卡片看资金流曲线与业绩；长按卡片看更多指标；顶部下拉刷新。数据源：东方财富（限流自动转腾讯+新浪）。仅作研究参考，不构成投资建议。</div>
+</div>
+
+<!-- 详情抽屉 -->
+<div class="dmask" id="dmask" data-act="closeDrawer" data-arg="[]"></div>
+<div class="drawer" id="drawer">
+  <div class="dh"><span id="dTitle">…</span><button data-act="closeDrawer" data-arg="[]">✕</button></div>
+  <div class="tabs">
+    <button id="tabMin" class="active" data-act="chartTab" data-arg="[&quot;min&quot;]">分时资金流</button>
+    <button id="tabDay" data-act="chartTab" data-arg="[&quot;day&quot;]">近30日资金流</button>
+    <button id="tabFin" data-act="chartTab" data-arg="[&quot;fin&quot;]">业绩/质量</button>
+  </div>
+  <canvas id="chart"></canvas>
+  <div id="finStats" style="display:none;"></div>
+  <div class="dstats" id="dStats"></div>
+  <div class="dinfo" id="dInfo"></div>
+</div>
+
+<!-- 美股映射抽屉 -->
+<div class="dmask" id="usmapMask" data-act="closeModal" data-arg="[&quot;@this&quot;]"></div>
+<div class="drawer" id="usmapDrawer">
+  <div class="dh"><span id="usmapTitle">→ 影响 A 股</span><button data-act="closeModal" data-arg="[&quot;@el:usmapMask&quot;]">✕</button></div>
+  <div class="wlist" id="usmapList" style="max-height:50vh;"></div>
+</div>
+
+<!-- 美股观察编辑抽屉 -->
+<div class="dmask" id="useditMask" data-act="closeModal" data-arg="[&quot;@this&quot;]"></div>
+<div class="drawer" id="useditDrawer">
+  <div class="dh"><span>✎ 编辑美股观察</span><button data-act="closeModal" data-arg="[&quot;@el:useditMask&quot;]">✕</button></div>
+  <div class="wsearch">
+    <input id="usAddCode" placeholder="腾讯代码 usNVDA，或东财 105.USSKHY">
+    <input id="usAddLabel" placeholder="名称">
+    <select id="usAddGroup">
+      <option value="ai">🤖 AI算力</option>
+      <option value="mem">💾 存储</option>
+      <option value="sem">🔧 设备/材料</option>
+      <option value="bot">🦾 机器人</option>
+      <option value="idx">📊 指数</option>
+    </select>
+    <button data-act="addUSItem" data-arg="[]">＋ 添加</button>
+    <button id="usResetBtn" data-act="resetUSWatch" data-arg="[]">恢复默认</button>
+  </div>
+  <div class="wlist" id="usList" style="max-height:40vh;"></div>
+</div>
+
+<!-- 预警设置抽屉 -->
+<div class="dmask" id="usalertMask" data-act="closeModal" data-arg="[&quot;@this&quot;]"></div>
+<div class="drawer" id="usalertDrawer">
+  <div class="dh"><span>🚨 联动预警设置</span><button data-act="closeModal" data-arg="[&quot;@el:usalertMask&quot;]">✕</button></div>
+  <div class="wsearch">
+    <input id="alAddCode" placeholder="代码，如 usMU / usSKHY">
+    <input id="alAddLabel" placeholder="名称">
+    <input id="alAddTh" placeholder="阈值%，如 -8" style="max-width:90px;">
+    <button data-act="addUSAlert" data-arg="[]">＋ 添加</button>
+    <button id="usAlertResetBtn" data-act="resetUSAlerts" data-arg="[]">恢复默认</button>
+  </div>
+  <div class="wlist" id="alList" style="max-height:38vh;"></div>
+  <div class="dinfo" style="margin-top:6px;">预警标的需在 ✎ 观察列表内才生效</div>
+</div>
+
+<!-- 自选编辑抽屉 -->
+<div class="dmask" id="watchMask" data-act="closeModal" data-arg="[&quot;@this&quot;]"></div>
+<div class="drawer" id="watchDrawer">
+  <div class="dh"><span>✎ 自选股编辑（<span id="wcnt">0</span>）</span><button data-act="closeModal" data-arg="[&quot;@el:watchMask&quot;]">✕</button></div>
+  <div class="wsearch">
+    <input id="wsearch" placeholder="搜索备选池…" data-act="renderWatchModal" data-arg="[]">
+    <button id="watchAllBtn" data-act="watchAddAll" data-arg="[]" title="把当前产业链的备选池全部加入自选">＋ 全部</button>
+    <button id="watchAllChainsBtn" data-act="watchAddAllChains" data-arg="[]" title="32 条产业链一起放">🌐 全链</button>
+    <button data-act="resetWatch" data-arg="[]">恢复默认</button>
+  </div>
+  <div class="wcols">
+    <div class="wcol"><h4>当前自选</h4><div class="wlist" id="wlist" style="max-height:30vh;"></div></div>
+    <div class="wcol"><h4>备选池（点击添加）</h4><div class="wlist" id="wpool" style="max-height:30vh;"></div></div>
+  </div>
+</div>
+
+<!-- 链级轮动 / 事件日历 抽屉（与桌面端同源数据，本地计算） -->
+<div class="dmask" id="toolMask" data-act="closeModal" data-arg="[&quot;@this&quot;]"></div>
+<div class="drawer" id="toolDrawer">
+  <div class="dh"><span id="toolTitle">明细</span><button data-act="closeModal" data-arg="[&quot;@el:toolMask&quot;]">✕</button></div>
+  <div id="toolBody"></div>
+</div>
+
+<!-- 更多指标面板 -->
+<div class="dmask" id="moreMask" data-act="closeModal" data-arg="[&quot;@this&quot;]"></div>
+<div class="drawer" id="moreDrawer">
+  <div class="dh"><span id="moreTitle">更多指标</span><button data-act="closeModal" data-arg="[&quot;@el:moreMask&quot;]">✕</button></div>
+  <div id="moreBody"></div>
+  <div class="wsearch" style="margin-top:10px;">
+    <button style="flex:1;" data-act="openDrawerFromMore" data-arg="[]">📈 查看资金流曲线</button>
+    <button style="flex:1;" data-act="openFinFromMore" data-arg="[]">📊 查看业绩/质量</button>
+  </div>
+</div>
+
+<script src="presets.js"></script>
+<script src="event_delegate.js"></script>
+<script src="sort_registry.js"></script>
+<script src="mobile_boot.js"></script>
+<script src="character_data.js"></script>
+<script src="daily_bars.js"></script>
+<script src="alerts_core.js"></script>
+<script src="signals_core.js"></script>
+<script src="events_data.js"></script>
+<script src="snapshot_health.js"></script>
+<script src="history_core.js"></script>
+<script src="us_data.js"></script>
+<script src="quality.js"></script>
+<script src="fin_data.js"></script>
+<script src="h1_data.js"></script>
+<!-- 期货看板：core 供前端校验代码，data 是分组/默认清单/联动表，view 自带挂载与渲染。
+     新增这些文件时，五处要同步：此处 / sw.js SHELL / server.js STATIC_ALLOW
+     / test_dashboard.js FRONTEND_JS / pack_deploy.js 的打包清单。 -->
+<script src="futures_core.js"></script>
+<script src="futures_data.js"></script>
+<script src="futures_view.js"></script>
+<script src="picks_view.js"></script>
+<script src="cyq_view.js"></script>
+
+<script src="mobile_app.js"></script>
+</body>
+</html>

@@ -1,0 +1,542 @@
+#!/usr/bin/env node
+/* =============================================================================
+ * constraints.js — 「AI 工程化约束门」：把四类**最容易绕过**的规矩变成机器门
+ *
+ * 为什么还需要这一层（lint 已有 5 条规则，为什么不够）：
+ *   lint 管的是"**代码写成什么样**"（数据根 / 行长 / 分层 / npm scripts / 内联）。
+ *   但 AI 改代码时真正危险的是**另外四类**，它们都不在 lint 里，且**失败时全是静默的**：
+ *
+ *   ① **文档数字漂移** —— `AGENTS.md` 是被 DSH **注入每一轮上下文**的说明书。
+ *      里面的可核数字（模块数 / require 处数 / 根目录文件数 …）**没有任何东西核对**。
+ *      实测 2026-09-26：它在同一时刻写着"68 个运行模块"（真实 70）、"149 个文件 / 204 处"
+ *      （真实 170 / 289）。**AI 会照着假数字做判断** —— 这比代码错更贵。
+ *      （文档里的 `node xxx.js` 命令早就有测试守着了，`test_dashboard` 抽出来查文件是否存在；
+ *       数字是这条纪律缺的另一半。）
+ *   ② **"把门禁改松"以变绿** —— AI 最危险的失败模式：测试红了删断言、棘轮红了抬基线、
+ *      门禁烦了从 `check` 里摘掉。**lint 自己不会发现自己的规则被删**。
+ *   ③ **壳文件改了不升 `sw.js` 的 CACHE** —— 规矩写在 AGENTS.md 里，但测试只断言
+ *      "版本号 ≥ 基线"，于是**任何**版本号都过 ⇒ 改壳不 bump 无人拦（老客户端静默用旧壳）。
+ *   ④ **新套件忘了登记进 CI** —— `deploy/ci.sh` 里那份套件清单是手写的
+ *      （实测 2026-09-26：`test_sectors_verify.js` 就漏在里面，本机绿、CI 假绿）。
+ *
+ * 设计原则（与 lint 的棘轮一致）：
+ *   · **数据驱动**：能推导的一律推导（数字从实测来、CI 清单从 `check` 来），
+ *     存进基线的只有"必须冻结的事实"（壳指纹、门禁清单、断言数）。
+ *   · **`--update` 不能用来绕过规则**：它只负责"记录既成事实"，
+ *     壳内容变了却没升 CACHE 时，`--update` 会**拒绝执行**（"抬基线"那条路走不通）。
+ *   · **句子/条目消失也算失败**：claim 的正则匹配不到、约束项不在本次运行里 —— 一律判违规，
+ *     否则"删掉那句话"就成了最省事的过门方式。
+ *
+ * 用法：
+ *   node scripts/constraints.js --check                     # 门禁模式（默认；违例 exit 1）
+ *   node scripts/constraints.js --list                      # 只打印现状（不改、不判）
+ *   node scripts/constraints.js --update --reason="…"        # 重设基线（壳指纹 / 门禁清单 / 断言数）
+ * ==========================================================================*/
+"use strict";
+const fs = require("fs"), path = require("path"), crypto = require("crypto");
+const { execFileSync } = require("child_process");
+
+const ROOT = path.resolve(__dirname, "..");
+const BASE_FILE = path.join(__dirname, "constraints_baseline.json");
+const rel = p => path.relative(ROOT, p).split(path.sep).join("/");
+const read = p => fs.readFileSync(path.join(ROOT, p), "utf8");
+const exists = p => fs.existsSync(path.join(ROOT, p));
+const readBase = () => (exists("scripts/constraints_baseline.json") ? JSON.parse(read("scripts/constraints_baseline.json")) : {});
+
+/* ---------------- 通用小工具（纯函数，便于离线单测） ---------------- */
+function walkJs(dir) {
+  const out = [];
+  (function rec(d) {
+    let ents;
+    try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { return; }
+    for (const e of ents) {
+      if (e.name === "node_modules" || e.name === ".git") continue;
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) rec(p);
+      else if (e.name.endsWith(".js")) out.push(p);
+    }
+  })(path.join(ROOT, dir));
+  return out;
+}
+function lineCount(relPath) { return read(relPath).split("\n").length; }
+/** `data/presets.js` 的「链数 / 条目数 / 唯一标的数」——deploy.md 里那段可核数字的真相源 */
+function presetsCounts() {
+  const vm = require("vm");
+  const sb = {}; vm.createContext(sb);
+  vm.runInContext(read("data/presets.js") +
+    "\n;this.__c={n:Object.keys(PRESETS).length,e:0,u:{}};" +
+    "for(const k of Object.keys(PRESETS)){PRESETS[k].stocks.forEach(s=>{this.__c.e++;this.__c.u[s.code]=1})}", sb);
+  return [sb.__c.n, sb.__c.e, Object.keys(sb.__c.u).length];
+}
+/** `data/futures_data.js` 的「分组数 / 默认品种数 / 联动条目数」——deploy.md 那段的真相源 */
+function futuresCounts() {
+  const vm = require("vm");
+  const sb = {}; vm.createContext(sb);
+  vm.runInContext(read("data/futures_data.js") +
+    "\n;this.__f={g:FUT_GROUPS.length,d:(FUT_DEFAULT||[]).length," +
+    "t:Object.keys(FUT_MAP||{}).reduce((a,k)=>a+((((FUT_MAP[k]||{}).items)||[]).length),0)};", sb);
+  return [sb.__f.g, sb.__f.d, sb.__f.t];
+}
+/** 从 `check_requires.js` 的真实输出里取「多少个文件 / 多少处」——文档数字的**唯一真相源** */
+function requireCounts() {
+  const out = execFileSync(process.execPath, [path.join(ROOT, "scripts", "check_requires.js")], { cwd: ROOT, encoding: "utf8" });
+  const m = out.match(/扫描\s*(\d+)\s*个\s*\.js\s*文件[，,]\s*检查\s*(\d+)\s*处/);
+  if (!m) return null;
+  return { files: parseInt(m[1], 10), refs: parseInt(m[2], 10) };
+}
+/** `check` / `test:all` 这类复合命令拆成单条（按 && 切） */
+function splitCmds(s) { return String(s || "").split("&&").map(x => x.trim()).filter(Boolean); }
+/** 每个测试文件里的断言站点数（`chk(` 调用）—— 防"删断言让门变绿" */
+function assertSites() {
+  const dir = path.join(ROOT, "test");
+  const out = {};
+  for (const f of fs.readdirSync(dir).filter(n => n.endsWith(".js")).sort()) {
+    out[f] = (fs.readFileSync(path.join(dir, f), "utf8").match(/\bchk\s*\(/g) || []).length;
+  }
+  return out;
+}
+
+/* =============================================================================
+ * ① 文档数字自检 —— AGENTS.md 里的可核数字必须等于实测
+ *   `expect` 返回数组，与正则捕获组**位置对应**；某一位写 `null` = 该数字是历史快照，不核。
+ * ==========================================================================*/
+const DOC_CLAIMS = [
+  { id: "src-modules", file: "AGENTS.md", re: /\*\*(\d+)\*\* 个运行模块在 `src\/`/g,
+    what: "src/ 下的运行模块数", expect: () => [walkJs("src").length] },
+  { id: "requires", file: "AGENTS.md", re: /当前\s*(\d+)\s*个文件\s*\/\s*(\d+)\s*处/g,
+    what: "check_requires 的「文件数 / 处数」（**高波动**，给 ±10 / ±25 带宽）",
+    /* 这个数字每加一个 .js 就会变 ⇒ 给带宽，只抓"真的长期没跟着更新"（原缺陷 149 vs 168 差 19） */
+    tol: [10, 25],
+    expect: () => { const c = requireCounts(); return c ? [c.files, c.refs] : null; } },
+  { id: "root-files", file: "AGENTS.md", re: /根目录\s*(\d+)\s*→\s*(\d+)\s*个文件/g,
+    what: "根目录文件数（第 1 位是历史快照，不核）",
+    expect: () => [null, fs.readdirSync(ROOT).filter(f => fs.statSync(path.join(ROOT, f)).isFile()).length] },
+  { id: "tools-dev", file: "AGENTS.md", re: /`tools\/dev`\s*(\d+)\s*→\s*(\d+)/g,
+    what: "tools/dev 的脚本数（第 1 位是历史快照，不核）", expect: () => [null, walkJs("tools/dev").length] },
+  { id: "picks-core-lines", file: "AGENTS.md", re: /`picks_core\.js`\s*(\d+)\s*→\s*\*\*(\d+)\*\*\s*行/g,
+    what: "picks_core.js 行数（第 1 位是历史快照，不核）", expect: () => [null, lineCount("src/core/picks_core.js")] },
+  { id: "picks-split-modules", file: "AGENTS.md", re: /拆出\s*\*\*(\d+)\*\*\s*个模块/g,
+    what: "从 picks_core 拆出的模块数",
+    expect: () => [fs.readdirSync(path.join(ROOT, "src", "core"))
+      .filter(f => /^picks_.*\.js$/.test(f) && f !== "picks_core.js").length] },
+  /* ★ deploy.md 也纳入"文档数字"（2026-09-26 用户点名）：这两处是部署说明书里最容易悄悄过期、
+   *   又最容易被照着信的（链数变了/条目变了，部署的人不会知道） */
+  { id: "deploy-presets", file: "docs/deploy.md", re: /(\d+)\s*套\s*\/\s*(\d+)\s*条记录\s*\/\s*(\d+)\s*只唯一标的/g,
+    what: "presets.js 的「链数 / 条目数 / 唯一标的数」", expect: () => presetsCounts() },
+  { id: "deploy-node", file: "docs/deploy.md", re: /Node\.js（≥(\d+)）/g,
+    what: "package.json 的 engines.node 下限",
+    expect: () => [parseInt(String(JSON.parse(read("package.json")).engines.node).replace(/\D/g, ""), 10)] },
+  /* ★ 这条是"加了 claim 才发现的漂移"：上线时文档写 7 分组 / 37 品种 / 179 条，
+   *   实测 **8 / 45 / 190**（期货扩到三族后没人回来改部署文档）—— 已按实测更正并锁住。 */
+  { id: "deploy-futures", file: "docs/deploy.md", re: /（(\d+)\s*分组\s*\/\s*(\d+)\s*个默认品种\s*\/\s*期货→A股联动\s*(\d+)\s*条/g,
+    what: "futures_data.js 的「分组数 / 默认品种数 / 联动条目数」", expect: () => futuresCounts() }
+];
+
+/* =============================================================================
+ * ② 文档**清单**自检 —— `docs/deploy.md` 的「部署文件清单」每一行都必须能解析到真实文件
+ *   为什么值得一条门禁：P1–P7 把文件全搬进了 `src/*`、`public/*`、`data/`，而 deploy.md 的清单写的是
+ *   **扁平 URL 名**（`picks_core.js` / `presets.js`…）—— 那种"文档列着、文件早改名/搬走"的漂移
+ *   不会让任何测试变红，只会让照文档部署的人在服务器上撞墙（与 AGENTS.md 的 `node xxx.js` 门禁同一类）。
+ *   ⚠ 解析规则：URL 名走 `static_paths.resolveStatic`（与 server.js/打包器同一份真相源），
+ *     再退到"仓库根 / data/ / public/js/ / src 各子目录"，最后才判失败。
+ * ==========================================================================*/
+const PATH_CLAIMS = [
+  { id: "deploy-filelist", file: "docs/deploy.md", heading: /^##\s*一、部署文件清单/,
+    what: "deploy.md「部署文件清单」的每一行" }
+];
+
+/** 从某标题下的**表格**里抽第一列的反引号名字（纯函数） */
+function extractTableNames(text, headingRe) {
+  const lines = String(text || "").split("\n");
+  let i = lines.findIndex(l => headingRe.test(l));
+  if (i < 0) return null;                       /* 标题都没了 ⇒ 由调用方判失败 */
+  const names = [];
+  for (i++; i < lines.length; i++) {
+    const l = lines[i];
+    const m = l.match(/^\|\s*`([^`]+)`\s*\|/);
+    if (m) { names.push(m[1]); continue; }
+    if (names.length && !/^\s*\|/.test(l)) break;   /* 表格结束 */
+  }
+  return names;
+}
+
+/** 逐行核对"能否解析到真实文件" → [{id, ok, detail}]（resolver 由调用方注入，故可离线单测） */
+function checkDocPaths(docs, specs, resolve) {
+  const out = [];
+  for (const s of specs) {
+    const text = docs[s.file];
+    if (text == null) { out.push({ id: s.id, ok: false, detail: s.file + " 不存在" }); continue; }
+    const names = extractTableNames(text, s.heading);
+    if (names == null) { out.push({ id: s.id, ok: false, detail: s.file + " 里找不到标题 " + s.heading.source + "（标题被删也算违例）" }); continue; }
+    if (!names.length) { out.push({ id: s.id, ok: false, detail: s.file + " 的「" + s.what + "」一行都没抽到（表格被删/改格式？）" }); continue; }
+    const miss = names.filter(n => !resolve(n));
+    out.push({ id: s.id, ok: !miss.length, detail: miss.length
+      ? s.what + "：**" + miss.length + "/" + names.length + " 行指向的文件不存在** —— " + miss.join("、")
+      : s.what + " " + names.length + " 行全部指向真实文件" });
+  }
+  return out;
+}
+
+/** 生产用的解析器：URL 名 → 真实文件（与 server.js / 打包器共用 static_paths） */
+function makeDocPathResolver(SP) {
+  const DIRS = ["", "data", "public", "public/js", "public/css", "src/core", "src/fetch", "src/server", "src/shared"];
+  return name => {
+    if (DIRS.some(d => fs.existsSync(path.join(ROOT, d, name)))) return true;
+    try { return !!SP.resolveStatic(name); } catch (e) { return false; }
+  };
+}
+
+/* =============================================================================
+ * ③ roadmap 体量门禁 —— 逐轮日志是**只追加**的，所以它天然会无限膨胀
+ *   实测 2026-09-26：`roadmap.md` **4036 行 / 307KB / 61 节**，归档区 `2026-Q3.md` **7069 行 / 556KB**
+ *   （归档区比主文件还大）。而 AGENTS.md §6 早写着"主文件只留最近 40 节（约 185KB）"——
+ *   **规则失效了**，因为归档是**手动**的（`archive_roadmap.js` 没人跑）。
+ *   这一条就是补上那个"没人跑"：给主文件一个**硬上限**，超了必须先归档再追加。
+ *   ⚠ 上限只许**调低**（与其它棘轮同一个道理），调高要显式带环境变量。
+ * ==========================================================================*/
+const DEFAULT_ROADMAP_CAP = 4500;
+const DEFAULT_SHARD_CAP = 2500;      /* 单个归档分片的上限，与 archive_roadmap.js 的 --max-lines 默认值一致 */
+const DEFAULT_MAX_QUARTERS = 4;      /* 归档区保留期（季），与 archive_roadmap.js 的 --keep-quarters 默认值一致 */
+function roadmapState() {
+  const main = read("docs/roadmap.md");
+  const ml = main.split("\n");
+  const arch = [];
+  let archLines = 0;
+  const dir = path.join(ROOT, "docs", "roadmap");
+  try {
+    for (const f of fs.readdirSync(dir).filter(n => n.endsWith(".md")).sort()) {
+      const t = read("docs/roadmap/" + f);
+      const n = t.split("\n").length;
+      archLines += n;
+      arch.push({ f: f, lines: n, sections: (t.match(/^##\s/gm) || []).length });
+    }
+  } catch (e) { /* 归档区不存在也合法（还没归档过） */ }
+  return { lines: ml.length, sections: ml.filter(l => /^##\s/.test(l)).length,
+    kb: Math.round(main.length / 1024), archLines: archLines, arch: arch,
+    quarters: [...new Set(arch.map(x => x.f.replace(/-\d+\.md$/, "").replace(/\.md$/, "")))].sort() };
+}
+function compareRoadmap(cur, base) {
+  const v = [], n = [];
+  const cap = (base && base.maxLines) || DEFAULT_ROADMAP_CAP;
+  const shardCap = (base && base.maxShardLines) || DEFAULT_SHARD_CAP;
+  const maxQ = (base && base.maxQuarters != null) ? base.maxQuarters : DEFAULT_MAX_QUARTERS;
+  const realQ = (cur.quarters || []).filter(q => /^\d{4}-Q\d$/.test(q));   /* `unknown` 不算季度、不参与保留期 */
+  n.push("roadmap.md " + cur.lines + " 行 / " + cur.sections + " 节 / " + cur.kb + "KB（上限 " + cap + "）" +
+    " ｜ 归档区 " + cur.archLines + " 行 / " + cur.arch.length + " 片 / " + realQ.length + " 季（单片上限 " + shardCap +
+    "、保留期 " + maxQ + " 季）" + (cur.arch.length ? "：" + cur.arch.map(x => x.f + " " + x.lines).join("、") : ""));
+  if (cur.lines > cap) {
+    v.push("roadmap.md 已 " + cur.lines + " 行 > 上限 " + cap + "：**先归档再追加** —— " +
+      "`node scripts/archive_roadmap.js --keep=40` 看将搬哪些节，加 `--apply` 执行（节内文字逐字节照搬）；" +
+      "做法与取舍见 `docs/roadmap瘦身方案.md`");
+  }
+  /* 归档区自己也会长成胖子：单片超限就要分片（否则"主文件瘦了、归档区胖了"只是搬家） */
+  const over = cur.arch.filter(x => x.lines > shardCap);
+  if (over.length) {
+    v.push("归档区有 " + over.length + " 片超过 " + shardCap + " 行（" + over.map(x => x.f + " " + x.lines + " 行").join("、") +
+      "）：跑 `node scripts/archive_roadmap.js --rebalance --apply --max-lines=" + shardCap + "` 按整节重新分片（节内逐字节照搬）");
+  }
+  /* 保留期：归档区只留最近 N 季，更早的**移出**到 backups/roadmap-archive/（只移不删，永不删审计链） */
+  if (realQ.length > maxQ) {
+    v.push("归档区有 " + realQ.length + " 个季度 > 保留期 " + maxQ + " 季（" + realQ.join("、") +
+      "）：跑 `node scripts/archive_roadmap.js --keep-quarters=" + maxQ + " --apply` —— 更早的季度会**移出**到 " +
+      "`backups/roadmap-archive/`（`backups/` 在 .gitignore 里 ⇒ 离开版控但**仍在磁盘上**，脚本从不删除）");
+  }
+  return { violations: v, notes: n };
+}
+
+/** 逐条 claim 求值 → [{id, ok, detail}]（纯逻辑：doc 文本由调用方给，故可离线喂假数据单测） */
+function checkDocClaims(docs, claims) {
+  const out = [];
+  for (const c of claims) {
+    const text = docs[c.file];
+    if (text == null) { out.push({ id: c.id, ok: false, detail: c.file + " 不存在（无法核对「" + c.what + "」）" }); continue; }
+    const want = c.expect();
+    if (want == null) { out.push({ id: c.id, ok: false, detail: "无法取得实测值（" + c.what + "）——这是门禁自身的故障，不是文档的问题" }); continue; }
+    const re = new RegExp(c.re.source, c.re.flags);
+    const hits = [];
+    let m;
+    while ((m = re.exec(text))) { hits.push(m); if (m.index === re.lastIndex) re.lastIndex++; /* 防零宽匹配死循环 */ }
+    if (!hits.length) {
+      out.push({ id: c.id, ok: false, detail: "在 " + c.file + " 里找不到「" + c.what + "」那句话（正则 " + c.re.source + " 不匹配）——删掉句子不算过门" });
+      continue;
+    }
+    const bads = [];
+    hits.forEach(mm => want.forEach((w, i) => {
+      if (w == null) return;
+      const got = parseInt(mm[i + 1], 10);
+      /* ★ 容差：**高波动**的数字（如 require 处数——每加一个 .js 就变）必须给带宽，
+       *   否则"每加一个文件就要改一次文档"⇒ 规矩退化成流程噪音（与 lint 的 TOLERANCE=5 同一个道理）。
+       *   带宽只放宽"轻微滞后"，**真正的陈旧照样抓得住**：原缺陷是文档写 149、实测 168（差 19 > 10）。 */
+      const tol = Array.isArray(c.tol) ? (c.tol[i] || 0) : (c.tol || 0);
+      if (Math.abs(got - w) > tol) bads.push(c.file + " 写 " + got + "，实测 " + w + (tol ? "（超出容差 ±" + tol + "）" : ""));
+    }));
+    out.push({ id: c.id, ok: !bads.length, detail: bads.length ? bads.join("；") : (c.what + " 一致（" + want.filter(x => x != null).join(" / ") + "）") });
+  }
+  return out;
+}
+
+/* =============================================================================
+ * ② 壳缓存指纹 —— `sw.js` 的 SHELL 文件内容变了，CACHE 版本就必须变
+ *   为什么用指纹而不是"版本号变大"：`CACHE = "dsh-shell-v999"` 也能过"≥基线"的断言，
+ *   而**忘记 bump** 与"bump 了但没改文件"在版本号上完全一样 —— 指纹才分得清。
+ *   ⚠ 已知不可解析的 SHELL 条目要**入基线**：`./m` 是服务端的移动端短链
+ *     （`server.js` 里 `/m` → `/mobile.html`），静态解析当然解析不到，不是坏条目。
+ *     集合与基线不一致（新增/删除）就报错，避免"真正的拼错"藏在 note 里没人看。
+ * ==========================================================================*/
+/** 壳指纹规则版本 —— 规则本身变了（例如把生成数据排除出去）时，旧基线**不可比**，
+ *  必须显式重建而不是当成"内容变了"。没有这个标记，一次静默的规则修正会把自己误报成 CACHE 没升。 */
+const SHELL_RULE = "code-only-v2";
+function readShell() {
+  const sw = read("public/sw.js");
+  const cache = (sw.match(/const CACHE = "([^"]+)"/) || [])[1] || null;
+  const block = (sw.match(/const SHELL = \[([\s\S]*?)\];/) || [])[1] || "";
+  const entries = [...block.matchAll(/"\.\/([^"]*)"/g)].map(m => m[1]);
+  return { cache, entries };
+}
+function shellState(SP) {
+  const { cache, entries } = readShell();
+  const files = {}, unresolved = [], dataEntries = [];
+  for (const e of entries) {
+    const p = SP.resolveStatic(e);
+    if (!p || !fs.existsSync(p)) { unresolved.push(e); continue; }
+    /* ★ 排除**生成数据**（SHELL 里有 8 个解析到 `data/`：presets / daily_bars / character_data /
+     *   events / fin / h1 / us / futures_data）。它们每天由收盘链重写，而且**同时**登记在 `sw.js` 的
+     *   `DATA_FILES` 里（network-first，本就不靠 CACHE 失效）⇒ 把它们算进指纹，数据一刷新就会误报
+     *   "壳文件变了但 CACHE 没升"。实测 2026-09-26 误报过一次：character_data / daily_bars / events_data
+     *   当天 12:02–12:04 被收盘链重写，指纹就变了。CACHE 该管的是**壳代码**（AGENTS.md 的原话也是
+     *   "页面 / render_table.js / mobile_app.js 这些壳文件"）。 */
+    if (path.relative(ROOT, p).split(path.sep)[0] === "data") { dataEntries.push(e); continue; }
+    files[e] = crypto.createHash("sha1").update(fs.readFileSync(p)).digest("hex").slice(0, 12);
+  }
+  const digest = crypto.createHash("sha1")
+    .update(Object.keys(files).sort().map(k => k + ":" + files[k]).join("\n")).digest("hex").slice(0, 12);
+  return { cache, count: entries.length, digest, files, unresolved: unresolved.slice().sort(), dataEntries: dataEntries.sort() };
+}
+/** 纯比较逻辑（可离线单测）：返回 {violations:[], notes:[]} */
+function compareShell(cur, base) {
+  const v = [], n = [];
+  if (!base) return { violations: ["尚未建立壳指纹基线：跑 node scripts/constraints.js --update --reason=\"首次建立\""], notes: [] };
+  if (base.rule !== SHELL_RULE) {
+    return { violations: ["壳指纹规则已升级到 " + SHELL_RULE + "（旧基线把 SHELL 里 " + (cur.dataEntries || []).length +
+      " 个**生成数据**条目也算进了指纹 ⇒ 数据一刷新就误报）：跑 node scripts/constraints.js --update --reason=\"壳指纹规则升级\" 重建基线"], notes: [] };
+  }
+  if (JSON.stringify(cur.unresolved) !== JSON.stringify(base.unresolved || [])) {
+    v.push("SHELL 里**无法静态解析**的条目变了（基线 [" + (base.unresolved || []).join(", ") + "] ⇒ 现在 [" + cur.unresolved.join(", ") + "]）：" +
+      "新增的多半是拼错的路径；若确实是服务端路由别名，跑 --update 记进基线并写清原因");
+  }
+  const contentChanged = cur.digest !== base.digest;
+  const cacheChanged = cur.cache !== base.cache;
+  if (contentChanged && !cacheChanged) {
+    v.push("壳文件内容变了但 public/sw.js 的 CACHE 仍是 " + cur.cache + "（老客户端会一直命中旧壳）：先升 CACHE，再跑 --update");
+  } else if (cacheChanged) {
+    v.push("CACHE 已从 " + base.cache + " 变为 " + cur.cache + "，但基线指纹还是旧的 —— " +
+      "跑 node scripts/constraints.js --update --reason=\"…\" 让它同步（不同步这条门禁就失效了）");
+  } else {
+    n.push("壳代码 " + Object.keys(cur.files || {}).length + " 个条目 / 指纹 " + cur.digest + " 与 CACHE " + cur.cache + " 同步" +
+      "（另 " + (cur.dataEntries || []).length + " 个生成数据条目不参与指纹）");
+  }
+  return { violations: v, notes: n };
+}
+
+/* =============================================================================
+ * ③ 门禁只许变强 —— 命令集合 / lint 规则数 / 断言站点数
+ * ==========================================================================*/
+function gateState() {
+  const pkg = JSON.parse(read("package.json"));
+  const lint = read("scripts/lint.js");
+  const checkCmds = splitCmds(pkg.scripts && pkg.scripts.check);
+  return {
+    checkCmds,
+    testAllCmds: splitCmds(pkg.scripts && pkg.scripts["test:all"]),
+    lintRules: (lint.match(/log\("[①-⑩]/g) || []).length,
+    asserts: assertSites(),
+    suites: checkCmds.filter(c => /test\/[\w.]+\.js$/.test(c)).map(c => (c.match(/test\/[\w.]+\.js/) || [])[0])
+  };
+}
+/** 纯比较逻辑（可离线单测） */
+function compareGates(cur, base) {
+  const v = [], n = [];
+  if (!base) return { violations: ["尚未建立门禁基线：跑 node scripts/constraints.js --update --reason=\"首次建立\""], notes: [] };
+  const miss = (arr, baseArr, label) => {
+    const set = new Set(arr);
+    (baseArr || []).forEach(c => { if (!set.has(c)) v.push(label + " 里的 `" + c + "` 被移除了（门禁只许变强：要摘必须改基线并写清原因）"); });
+  };
+  miss(cur.checkCmds, base.checkCmds, "scripts.check");
+  miss(cur.testAllCmds, base.testAllCmds, "scripts.test:all");
+  if (cur.lintRules < (base.lintRules || 0)) v.push("lint 规则数从 " + base.lintRules + " 降到 " + cur.lintRules + "（不许删规则）");
+  else n.push("lint 规则 " + cur.lintRules + " 条（基线 " + base.lintRules + "）");
+  let dropped = 0;
+  Object.keys(base.asserts || {}).forEach(f => {
+    const now = cur.asserts[f];
+    if (now == null) { dropped++; v.push("测试文件 test/" + f + " 不见了（基线里有 " + base.asserts[f] + " 个断言站点）"); return; }
+    if (now < base.asserts[f]) { dropped++; v.push("test/" + f + " 的断言站点从 " + base.asserts[f] + " 降到 " + now + "（删断言让门变绿是最危险的改法）"); }
+  });
+  n.push("断言站点棘轮覆盖 " + Object.keys(base.asserts || {}).length + " 个测试文件" + (dropped ? "" : "，全部未减少"));
+  return { violations: v, notes: n };
+}
+/** CI 一致性：`check` 跑的**每一个**测试套件都必须在 deploy/ci.sh 里也跑（新套件忘登记 = CI 假绿；
+ *  实测上线当天就抓到 `test_sectors_verify.js` 漏在 ci.sh 里 —— 本机绿、CI 假绿） */
+function compareCi(cur, ciText) {
+  const v = [], n = [];
+  const missing = (cur.suites || []).filter(s => String(ciText).indexOf(s) < 0);
+  if (missing.length) v.push("deploy/ci.sh 没有跑 " + missing.join("、") + "（它们在 npm run check 里跑 ⇒ CI 与本机门禁不一致，新套件必须同步登记）");
+  else n.push("deploy/ci.sh 覆盖 check 的全部 " + (cur.suites || []).length + " 个套件");
+  return { violations: v, notes: n };
+}
+/** ★ `--update` 会让门禁**变松**的地方（纯逻辑，可离线单测）。
+ *  与 `compareGates` 的区别：那个是**门禁模式**（判"当前是否弱于基线"），
+ *  这个是**更新模式**（判"把当前记成新基线"会不会把门关小）。
+ *  只有前者拦不住"删完再 --update 洗白"—— 实测过：删掉一个断言 → `--check` 报 ✗
+ *  → 跑 `constraints --update` → 再 `--check` 就**全绿**了（漏洞已由这条守卫关掉）。 */
+function gateWeakening(base, cur) {
+  const out = [];
+  if (!base) return out;
+  const miss = (arr, baseArr, label) => {
+    const set = new Set(arr || []);
+    (baseArr || []).forEach(c => { if (!set.has(c)) out.push(label + " 少了 `" + c + "`"); });
+  };
+  miss(cur.checkCmds, base.checkCmds, "scripts.check");
+  miss(cur.testAllCmds, base.testAllCmds, "scripts.test:all");
+  if ((base.lintRules || 0) > (cur.lintRules || 0)) out.push("lint 规则数 " + base.lintRules + " → " + cur.lintRules);
+  Object.keys(base.asserts || {}).forEach(f => {
+    const now = cur.asserts[f];
+    if (now == null) out.push("test/" + f + " 消失（原 " + base.asserts[f] + " 个断言站点）");
+    else if (now < base.asserts[f]) out.push("test/" + f + " 断言站点 " + base.asserts[f] + " → " + now);
+  });
+  return out;
+}
+/** 基线里记过的约束项，本次**没有运行**的（改名/删除都落在这里） */
+function checksWeakening(base, evaluated) {
+  return (base || []).filter(id => (evaluated || []).indexOf(id) < 0).map(id => "约束项 `" + id + "` 不再运行");
+}
+
+/* =============================================================================
+ * 主流程（**只在直接运行时执行** —— 被 require 时只导出纯函数，否则测试没法单测）
+ *   ⚠ 检查**永远全跑**（`--update` 也跑），这样基线里的 `checks` 清单记的是"真的还在运行"的项，
+ *     而不是一份手抄的名字表 —— 删掉一项检查会在下次 `--check` 时被点名。
+ * ==========================================================================*/
+function main() {
+  const args = process.argv.slice(2);
+  const UPDATE = args.indexOf("--update") >= 0;
+  const LIST = args.indexOf("--list") >= 0;
+  const REASON = (args.find(a => a.indexOf("--reason=") === 0) || "--reason=（未写原因）").slice(9);
+  const SP = require("../static_paths.js");
+  const violations = [], notes = [], evaluated = [];
+  const baseOld = readBase();
+
+  /* ① 文档数字 */
+  const docs = {};
+  [...new Set(DOC_CLAIMS.map(c => c.file))].forEach(f => { if (exists(f)) docs[f] = read(f); });
+  const docRes = checkDocClaims(docs, DOC_CLAIMS);
+  let docBad = 0;
+  docRes.forEach(r => {
+    evaluated.push("doc:" + r.id);
+    if (r.ok) notes.push("文档数字 " + r.id + " ✓ " + r.detail);
+    else { docBad++; violations.push("[文档数字/" + r.id + "] " + r.detail); }
+  });
+  if (!docBad) notes.push("文档数字自检 " + docRes.length + " 条全部与实测一致");
+
+  /* ①b 文档清单（deploy.md 的部署文件清单：每一行都要能解析到真实文件） */
+  const pathRes = checkDocPaths(docs, PATH_CLAIMS, makeDocPathResolver(SP));
+  pathRes.forEach(r => {
+    evaluated.push("docpath:" + r.id);
+    if (r.ok) notes.push("文档清单 " + r.id + " ✓ " + r.detail);
+    else violations.push("[文档清单/" + r.id + "] " + r.detail);
+  });
+
+  /* ①c roadmap 体量（只追加的日志必须有人按上限回收） */
+  evaluated.push("roadmap-bloat");
+  const roadRes = compareRoadmap(roadmapState(), baseOld.roadmap);
+  roadRes.notes.forEach(x => notes.push(x));
+  roadRes.violations.forEach(x => violations.push("[roadmap 体量] " + x));
+
+  /* ② 壳缓存指纹（`--update` 时先执行"拒绝绕过"守卫，再照常比较以便打印） */
+  evaluated.push("shell-cache");
+  const shellCur = shellState(SP);
+  if (UPDATE && baseOld.shell && baseOld.shell.rule === SHELL_RULE && shellCur.digest !== baseOld.shell.digest && shellCur.cache === baseOld.shell.cache) {
+    console.log("✗ 拒绝更新基线：SHELL 文件内容已变，但 public/sw.js 的 CACHE 仍是 " + shellCur.cache + "。");
+    console.log("  先把 CACHE 升一个版本（否则老客户端一直命中旧壳），再跑 --update。");
+    process.exit(1);
+  }
+  const shellRes = compareShell(shellCur, baseOld.shell);
+  shellRes.violations.forEach(x => violations.push("[壳缓存] " + x));
+  shellRes.notes.forEach(x => notes.push(x));
+
+  /* ③ 门禁棘轮 + CI 一致性 + 约束项清单自检 */
+  evaluated.push("gate-ratchet", "ci-parity");
+  const gateCur = gateState();
+  const gateRes = compareGates(gateCur, baseOld.gates);
+  gateRes.violations.forEach(x => violations.push("[门禁棘轮] " + x));
+  gateRes.notes.forEach(x => notes.push(x));
+  const ciRes = compareCi(gateCur, read("deploy/ci.sh"));
+  ciRes.violations.forEach(x => violations.push("[CI 一致性] " + x));
+  ciRes.notes.forEach(x => notes.push(x));
+  (baseOld.checks || []).filter(id => evaluated.indexOf(id) < 0).forEach(id =>
+    violations.push("[约束项] 基线里记过的约束 `" + id + "` 这次没有运行（被删掉了？）"));
+
+  /* ---------- 输出 / 落盘 ---------- */
+  if (UPDATE) {
+    /* ★★ `--update` 只许"记录既成事实"，**不许把门禁改松**（与前面壳缓存的守卫同一个道理）。
+     *   没有这条，前面所有棘轮都形同虚设：删完断言再 `--update` 一次就洗白了（实测过）。
+     *   确需松绑（例如真的有测试被合并）必须显式带环境变量，让这次松绑在命令历史里留痕。 */
+    const weak = gateWeakening(baseOld.gates, gateCur).concat(checksWeakening(baseOld.checks, evaluated));
+    /* roadmap 上限：只许调低。调高 = 把"日志无限膨胀"的门再打开 ⇒ 与其它棘轮同一条纪律。 */
+    /* ⚠ **不要手写 `slice` 下标**：实测踩过 —— `--roadmap-max-quarters=` 是 23 字符，写成 `slice(22)`
+     *   得到 `"=4"` ⇒ `NaN` ⇒ 基线写下 `null`，**而且因为 NaN 比较恒为 false，"调高保留期"的守卫被绕过**。 */
+    const argOf = name => { const a = args.find(x => x.indexOf(name + "=") === 0); return a == null ? null : a.slice(name.length + 1); };
+    const numOf = (name, dflt) => {
+      const s = argOf(name);
+      if (s == null) return dflt;
+      if (!/^\d+$/.test(s)) { console.log("✗ " + name + " 的值必须是 ≥0 的整数，收到 " + JSON.stringify(s)); return null; }
+      return Number(s);
+    };
+    const oldCap = (baseOld.roadmap && baseOld.roadmap.maxLines) || DEFAULT_ROADMAP_CAP;
+    const oldShard = (baseOld.roadmap && baseOld.roadmap.maxShardLines) || DEFAULT_SHARD_CAP;
+    const oldQ = (baseOld.roadmap && baseOld.roadmap.maxQuarters != null) ? baseOld.roadmap.maxQuarters : DEFAULT_MAX_QUARTERS;
+    const newCap = numOf("--roadmap-cap", oldCap), newShard = numOf("--roadmap-shard-cap", oldShard), newQ = numOf("--roadmap-max-quarters", oldQ);
+    if (newCap == null || newShard == null || newQ == null) return 1;
+    if (newCap > oldCap) weak.push("roadmap 行数上限 " + oldCap + " → " + newCap + "（调高＝放任日志膨胀）");
+    if (newShard > oldShard) weak.push("归档单片上限 " + oldShard + " → " + newShard + "（调高＝放任归档区膨胀）");
+    if (newQ > oldQ) weak.push("归档保留期 " + oldQ + " → " + newQ + " 季（调高＝旧季度越留越多）");
+    if (weak.length && process.env.CONSTRAINTS_ALLOW_GATE_WEAKEN !== "1") {
+      console.log("✗ 拒绝更新基线：" + weak.length + " 处会把门禁**改松**（门禁只许变强）：");
+      weak.slice(0, 10).forEach(w => console.log("    · " + w));
+      if (weak.length > 10) console.log("    …… 另有 " + (weak.length - 10) + " 处");
+      console.log("  确需松绑：CONSTRAINTS_ALLOW_GATE_WEAKEN=1 npm run constraints:update -- --reason=\"…\"");
+      return 1;
+    }
+    const next = {
+      note: "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
+      updatedAt: new Date().toISOString().slice(0, 19),
+      reason: REASON,
+      roadmap: { maxLines: newCap, maxShardLines: newShard, maxQuarters: newQ },
+      shell: { rule: SHELL_RULE, cache: shellCur.cache, digest: shellCur.digest, count: shellCur.count,
+        unresolved: shellCur.unresolved, dataEntries: shellCur.dataEntries, files: shellCur.files },
+      gates: { checkCmds: gateCur.checkCmds, testAllCmds: gateCur.testAllCmds, lintRules: gateCur.lintRules, asserts: gateCur.asserts },
+      checks: evaluated.slice().sort()
+    };
+    fs.writeFileSync(BASE_FILE, JSON.stringify(next, null, 2) + "\n", "utf8");
+    console.log("→ 已更新 " + rel(BASE_FILE) + "（壳 " + shellCur.cache + " 指纹 " + shellCur.digest +
+      "；check 命令 " + gateCur.checkCmds.length + " 条；断言站点 " + Object.keys(gateCur.asserts).length + " 个文件；原因：" + REASON + "）");
+    if (violations.length) console.log("⚠ 顺带记下本次仍有 " + violations.length + " 处违例（基线只冻结事实，不会替你修）：\n  - " + violations.join("\n  - "));
+    return 0;
+  }
+
+  console.log("=== " + (LIST ? "约束门现状" : "AI 工程化约束门") + " ===");
+  notes.forEach(x => console.log("  · " + x));
+  if (LIST) return 0;
+  if (violations.length) {
+    console.log("\n✗ 约束门未过：" + violations.length + " 处违例");
+    violations.forEach(v => console.log("  - " + v));
+    return 1;
+  }
+  console.log("✓ 约束门通过（文档数字 " + docRes.length + " 条 / 壳缓存指纹 / 门禁棘轮 / CI 一致性）");
+  return 0;
+}
+
+module.exports = { walkJs, requireCounts, splitCmds, assertSites, checkDocClaims, checkDocPaths, extractTableNames,
+  makeDocPathResolver, presetsCounts, PATH_CLAIMS, roadmapState, compareRoadmap, DEFAULT_ROADMAP_CAP, SHELL_RULE,
+  compareShell, compareGates, compareCi,
+  gateWeakening, checksWeakening, readShell, shellState, gateState, readBase, DOC_CLAIMS };
+
+if (require.main === module) process.exit(main());

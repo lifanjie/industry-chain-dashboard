@@ -1,0 +1,652 @@
+#!/usr/bin/env node
+const DROOT = require("../data_root.js").DATA;   /* 工程化 P4：生成数据在 data/（与下面的 DATA 清单区分开） */
+/* =============================================================================
+ * pack_deploy.js — 生成阿里云/腾讯云部署包（dashboard-deploy.zip）
+ *
+ * 为什么需要它（而不是手敲 Compress-Archive）：
+ *   这个看板的部署面很大 —— 后端有 11 个模块、前端有 2 个页面 + 13 个脚本标签
+ *   + 3 个懒加载数据包 + 1 个静态白名单。**漏一个文件不会报错，只会静默降级**
+ *   （服务起得来，但某个功能悄悄不工作）。所以打包前先做完整性校验：
+ *     ① server.js 的 STATIC_ALLOW 与前端 <script src> 双向核对
+ *     ② 后端 require("../x") 的模块清单必须都在包里
+ *     ③ 报告"哪些文件在服务器上运行时生成"，避免把本机数据当必需文件
+ *
+ * 用法：
+ *   node tools/pack_deploy.js                 # 校验 + 打包 + 打印清单
+ *   node tools/pack_deploy.js --check         # 只校验，不打包
+ *   node tools/pack_deploy.js --out D:\x.zip  # 指定输出
+ *   node tools/pack_deploy.js --slim          # **瘦身包**：不带服务端长历史（daily_bars_long / cyq_bars_long /
+ *                                       #   index_bars），体积 ≈1/3；服务器首次跑 `close_chain.js` 补上
+ *   node tools/pack_deploy.js --with-test     # 额外带上 3 个审计工具
+ * ==========================================================================*/
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+const { execFileSync } = require("child_process");
+
+const DIR = path.resolve(__dirname, "..");
+const SP = require("../static_paths.js");   /* 工程化 P3：URL 名 → 真实文件（public/ | public/js/ | 根） */
+const args = process.argv.slice(2);
+const HAS = n => args.indexOf(n) >= 0;
+const OUT = (() => { const i = args.indexOf("--out"); return i >= 0 ? args[i + 1] : path.join(DIR, "dist", "dashboard-deploy.zip"); })();
+const CHECK_ONLY = HAS("--check");
+const WITH_TEST = HAS("--with-test");
+const SLIM = HAS("--slim");
+
+/* ---------- 包内容分类（改代码时同步改这里） ---------- */
+/* ① 后端运行必需 */
+const BACKEND = [
+  "server.js", "src/server/auth_core.js", "src/server/auth_sessions.js", "src/server/alerts_server.js", "src/server/push_core.js",
+  "src/server/snapshot_core.js", "src/server/snapshot.js", "src/fetch/character.js", "src/fetch/character_fetch.js",
+  "src/fetch/bars_fetch.js", "src/fetch/bars_len.js", "src/fetch/events_fetch.js", "src/fetch/fetch_fin.js",
+  /* 指数日线抓取：选股面板的**大盘基准**（此前全项目一个指数都没有，只有"池内相对"超额） */
+  "src/fetch/index_fetch.js",
+  /* 情绪/资金面**逐日存档**：把这些"只有当前截面"的输入冻结下来，为将来积累可回放样本。
+   * 它现在不被选股/预警消费（没有历史就没有验证）。 */
+  "src/fetch/sentiment_archive.js",
+  /* 隔夜跨市场（美股+期货）与「明日作战单」：22:00 后的独立计时器调用 */
+  "src/fetch/us_fetch.js", "src/core/cross_core.js", "src/core/night_core.js",
+  /* 隔夜跨市场**逐日存档**：把美股/期货快照冻结成 cross/YYYYMMDD.json，为验证
+   * 「隔夜美股涨跌 → 次日 A 股」积累可回放样本。与 night_core 同节拍，不参与名单/分数。 */
+  "src/fetch/cross_archive.js",
+  /* 消息面**候选清单扫描**：半自动策划第一步，21:30 后读快照+events 产出 news_pending.json，
+   * 供 AI 按 ai_news_agent.md 结构化写入 ai_news.json；只读不写业务数据、不改分不改榜。 */
+  "src/fetch/news_scan.js",
+  /* 消息面**逐日存档**：把 ai_news.json（AI 写的并列层）冻结成 news/YYYYMMDD.json，为验证
+   * 「消息面 → 收益」积累可回放样本。由 server.js 的独立计时器 23:00 后调用，不参与名单/分数。 */
+  "src/fetch/news_archive.js",
+  /* 消息面 → 收益 **测量台**（E0 因子，先测量、再上线）：读 news/ 逐日存档 + daily_bars_long，
+   * 量信号（sentiment/impact/confidence）与后续收益的 rankIC / 方向 / 显著性。攒够 60 天后一条命令出结论；
+   * 它**只测量**，不改任何分数/名单。随包是为让服务器上也能直接跑 `node news_measure.js`。 */
+  "src/server/news_measure.js",
+  "src/fetch/fetch_sectors.js", "src/fetch/sectors_verify.js", "src/core/backtest_core.js", "src/server/history_export.js",
+  "src/core/history_core.js", "src/server/history_compare.js", "src/server/history_backfill.js", "src/shared/tz.js",
+  /* 期货解析：server.js 的 /api/futures 直接 require 它（同 history_core.js 的双用模式） */
+  "src/core/futures_core.js",
+  /* 期货抓取：server.js 与 alerts_server.js 共用同一份行情与缓存（面板/告警不能各抓一份） */
+  "src/fetch/futures_fetch.js",
+  /* 期货**日线归档**（收盘链第 12 步 `futuresBars` 的产物 = data/futures_bars.js 的生成器）：
+   * server.js 的期货日线上下文读它，`close_chain.js` 的步骤表也调它。
+   * 少它 ⇒ 收盘链第 12 步直接 error（期货异动只剩当日涨跌、没有日线上下文）。 */
+  "src/fetch/futures_bars_fetch.js",
+  /* 每日选股 + 连榜：server.js 的 doPicks 在收盘链里 require 它 */
+  "src/core/picks_core.js",
+  /* ★ P1/P2 从大模块里**拆出来**的 core 小模块（登记在此只为让 `--check` 不再提示；
+   *   打包器本来就会按 require 闭包自动并入 —— 但"自动带上"不等于"有人知道它为什么在包里"）：
+   *   `history_index`（读 history/ 存档 → 索引，原在 server/history_export，core 不该反向依赖 server）
+   *   `sentiment_ledger`（情绪存档台账，原在 fetch/sentiment_archive）
+   *   `picks_regime`（宽度档位/风格裁决/量能建议的措辞口径，从 picks_core 拆出，CFG 由宿主注入）
+   *   `picks_stats`（统计与均线叶子：fitOLS/rankIC/avgRanks/volumeStates/lerpScore/maAt/chgNAt，从 picks_core 拆出）
+   *   `picks_ledger`（方法论：门槛表 MC / 证据台账 LEDGER_DEF / evidenceGrade / defsConsistent，零依赖叶子）
+   *   `picks_screen`（候选筛选与正交化：SCREEN / chainStrengthAt / residualize / screenIC / OPEN_GATE / shortOpenGate，CFG 由宿主注入）
+   *   `picks_log`（日志台账工具：mergeDays / trimLegacy，纯数据变换）
+   *   `picks_factors`（候选因子与 IC：charAt/EXTRA_FACTORS/extraFactors/IC_FACTORS/verdictIC/factorIC/
+   *                   charCheck/compositeIC，从 picks_core 拆出；CFG/panelDays/hasOHLC 由宿主注入）
+   *   `picks_plans`（仓位/成本/粘性方案族：costPlan/shortHoldGate/stickyPlan/capPlan，从 picks_core 拆出；
+   *                 注入 11 项＝CFG/panelDays/panelReport/scoreAt/lockedAt/gatesOf/selectTop/profileOf/
+   *                 midAdmission/chainFamilyOf/round2/fmtPctAny 里的 12 项，其中 panelReport 在 memo 接线后补注一次）
+   *   `picks_tools`（运行时/文案工具：GC_STAT/gcPoint/gcStats/gateReasonText/restampAgo/wfStats/verifyOut/buildText，
+   *                  从 picks_core 拆出；只有 CFG 一个注入项）
+   *   `picks_admit`（环节识别/准入/路由：indexPrimaryFor/flowInSet/limitOf/midAdmission/segFor/chainFamilyOf/
+   *                  suggestWeights/autoRoute，从 picks_core 拆出；只有 CFG 一个注入项）
+   *   `picks_load`（数据/台账装载族：loadBars/loadStocks/loadGrades/loadFin/loadChar/loadCyq/loadIndex/
+   *                  loadSnap/loadFlowHist，从 picks_core 拆出；DIR=数据根，注入 flowInSet 一项）
+   *   `picks_gates`（门槛层：hasOHLC/lockedAt/entryOpenAt/gatesOf/passes，从 picks_core 拆出；
+   *                  注入 CFG + limitOf 两项）
+   *   `picks_env`（环境层：marketRegime 大盘量能 / breadthAt 当日宽度方向 / sizeBandsOf + diffSmallBig +
+   *                INDEX_NAME + indexContextAt 指数口径交叉核对，从 picks_core 拆出；注入 5 项）
+   *   `picks_track`（轨道读数族：trackOf/listFieldOf 轨道解析 / listDays 可测量日志日 / streaks 连榜 /
+   *                  verify 前瞻验证 / trackMetaOf 元信息 / trackPack 单轨完整读数；注入 2 项）
+   *   `picks_boards`（作战板方案族：shortPlan 短线板 / midPlan 中线板 / boardsPlan 两板对照 + 路由表 /
+   *                   fmtPctAny / REAL_MID_SORT；注入 2 项，panelReport 与 shortPlan 在 memo 接线后**补注**）
+   *   `picks_engine`（打分与面板引擎族：scoreAt 单票记分卡 / varKey+varOf 口径 / selectTop 选择逻辑 /
+   *                   pickDay 某日选股 / profileOf 档位表 / exitOutcome 离场归因 / panelDays 逐日面板；
+   *                   注入 1 项 CFG，其余依赖全部来自兄弟拆分模块）
+   *   `picks_panel`（面板与检验族：SPLIT_H/SPLIT_DEFS/SPLIT_GROUPS 面板口径 + winNetOf + panelReport
+   *                  两假设拆分面板 + screenPortfolio 组合筛查 + promotionCheck 晋级检验；
+   *                  注入 CFG + factorIC（后者在 memo 接线后**补注**））
+   *   `picks_load` 同时承载 `buildCtx`（ctx 装配：它调用的就是那 9 个 loader））
+   *   `picks_run`（运行入口 + 台账落盘：pickBothTracks 一日两榜的唯一入口 / runToday / backfill /
+   *               logPath + loadLog + saveLog + LOG_NAME；注入 1 项 CFG）
+   *   `picks_wf`（滚动前进协议：WF_NAME / wfPath / loadWalkforward / saveWalkforward / wfSeries /
+   *              walkforward / walkforwardAll；注入 1 项 CFG）
+   *   `picks_memo`（结果级 memo + 内存探针：MEMO / memoCfgDigest / memoCtxSig / memoWrap /
+   *                memoStats + memoClear + memoConfig / _MT + _mt；注入 1 项 CFG。宿主仍在 memo
+   *                接线处重新赋值 panelReport/factorIC/screenPortfolio/shortPlan）
+   *   `picks_cfg`（**配置表 CFG**（344 行纯数据）+ 两条派生常量；②/③/③b 全为 0，不 require 任何东西，
+   *               由 picks_core require 并用同名别名转发；19 个模块拿的都是这个对象本身）
+   *   `picks_build`（**总装层**：buildPack 数据包装配 + exportData 写盘 + doneDay/refresh 收盘后自动跑，
+   *                  418 行；③b 词法判据后 36 个符号 / 17 个模块全部自己 require；
+   *                  **注入 5 项** = CFG + 四个被 memoWrap 重新赋值的函数（接线后**补注**））
+   *   `picks_cli`（**命令行入口**：812 行正文（所有 `--xxx` 子命令的解析与打印）——
+   *                与其它模块相反，它由 picks_core **把宿主交出去**（`main(module.exports)`），
+   *                所以它**不 require picks_core**（否则层门禁判环）；33 个符号解构自宿主，
+   *                `DATA`/`DIR`/`round1` 自己 require） */
+  "src/core/history_index.js", "src/core/sentiment_ledger.js", "src/core/picks_regime.js", "src/core/picks_stats.js",
+  "src/core/picks_ledger.js", "src/core/picks_screen.js", "src/core/picks_log.js", "src/core/picks_factors.js",
+  "src/core/picks_plans.js", "src/core/picks_tools.js", "src/core/picks_admit.js",
+  "src/core/picks_load.js", "src/core/picks_gates.js", "src/core/picks_env.js", "src/core/picks_track.js",
+  "src/core/picks_boards.js", "src/core/picks_engine.js", "src/core/picks_panel.js",
+  "src/core/picks_run.js", "src/core/picks_wf.js", "src/core/picks_memo.js", "src/core/picks_cfg.js",
+  "src/core/picks_build.js", "src/core/picks_cli.js",
+  /* 收盘链**一键 CLI**：顺序、依赖、产物的唯一来源（server.js 的 doXxx 调用列表由测试与它比对）。
+   * 随包的理由：服务器上补跑一次收盘链（换机/重启/漏了一天）过去只能凭记忆按顺序敲十条命令，
+   * 顺序错了不报错、只静默产出错数据。 */
+  "src/server/close_chain.js",
+  /* 左侧「低位观察池 + 预告 + 预挂限价」：算法唯一实现。
+   * 为什么必须随包：① server.js 的 doLeftside 在收盘链里调它（少它则清单永不刷新、只会过期）；
+   * ② picks_core.js 的 buildPack 调它填 pack.leftside（少它则看板那一栏显示"不可用"）；
+   * ③ 它是 CLI `node leftside_watch.js` 的计算核心。三处任一缺了都会静默降级。 */
+  "src/core/leftside_core.js", "src/server/leftside_watch.js",
+  /* 筹码分布（CYQ）：cyq_core.js 是纯算法内核（浏览器/服务端/测试三用），
+   * cyq_fetch.js 抓腾讯前复权日K（含换手率）并本地递推 → cyq_data.js + cyq_trend.js。
+   * 为什么必须随包：筹码分布**没有公开查询接口**，不随包则新部署的看板永远没有这一维度。 */
+  "src/core/cyq_core.js", "src/fetch/cyq_fetch.js",
+  /* 数据文件的"新鲜读取"（指纹缓存）：picks_core / backtest_core / fetch_sectors / cyq_fetch 共用。
+   * 为什么必须随包：收盘链是**同进程先写后读**，裸 require 会静默拿到前一天的数据
+   * （实测过一次：连榜从此不再增长）。少了它这四个模块都会直接抛"模块未找到"。 */
+  "src/shared/fresh_require.js",
+  /* 请求体 JSON 读取的**唯一实现**（server.js 与 auth_core.js 共用；415/413/400/408 与上限都由 opts 给）。
+   * 少它 ⇒ 登录/注册/所有 POST 一律 `MODULE_NOT_FOUND`（服务起不来）。 */
+  "src/shared/req_body.js",
+  /* 新浪日级资金流的**唯一实现**（URL 参数 / 取数 / 5 分钟缓存）。
+   * 少它 ⇒ server.js 与 snapshot_core 都 `MODULE_NOT_FOUND`（服务起不来）；
+   * ⚠ 该接口会**忽略 `num`**，参数组合必须走它的 `url()`（见模块头部与 test/test_sina_flow.js）。 */
+  "src/shared/sina_flow.js",
+  /* 上游限流「止损 + 指数退避」的**唯一实现**（server.js 的 /api/ulist 与 snapshot_core 共用）。
+   * 少它 ⇒ 服务起不来；且"连接层失败不重试 / 冷却期零请求"这条纪律会失效 ⇒ 又一次把 IP 喂进封禁。 */
+  "src/shared/upstream_backoff.js",
+  /* 板块资金流的**第二源**（腾讯板块排行；东财 push2 被限流时兜底）。
+   * 少它 ⇒ fetch_sectors 直接 MODULE_NOT_FOUND（收盘链的 sectors 步骤起不来）。 */
+  "src/fetch/boards_fallback.js",
+  /* ★ 静态资源的 URL→文件 映射（工程化 P3）：server.js require 它，测试与打包器也用同一份 ——
+   *   少它 server.js 起不来，且"白名单条目都有文件"的断言会退化成各自 glob 一遍。 */
+  "static_paths.js", "data_root.js",
+  /* 给 AI 助手的数据与公式接口（ai_api.js 是唯一实现；ai_export.js 是它的离线导出 CLI）。
+   * 为什么必须随包：AI 助手（DeepSeek Harness 等）要在**服务器上**读这份口径与截面，
+   * 少一个文件 /api/ai/* 全部 501。 */
+  "src/server/ai_api.js", "src/server/ai_export.js",
+  "deploy/setup.sh", "deploy/dashboard.service", "deploy/backup.sh",
+  /* nginx 部署配置与自检：服务器上直接可用，不用回开发机取 */
+  "deploy/nginx-dashboard.conf", "deploy/nginx-dashboard-subpath.conf"
+];
+/* ② 前端页面与壳 */
+const FRONTEND = [
+  "public/storage_dashboard.html", "public/mobile.html", "public/auth.html",
+  "public/manifest.webmanifest", "public/sw.js",
+  /* P2 前端拆分：页面 <style> 外链成的样式表（URL 扁平：/dashboard.css 等，磁盘在 public/css/） */
+  "public/css/dashboard.css", "public/css/mobile.css", "public/css/auth.css",
+  /* C 阶段拆出的前端脚本（顺序与 HTML 里的 <script src> 一致） */
+  "public/js/ui_core.js", "public/js/auth_app.js", "public/js/mobile_app.js", "public/js/mobile_boot.js", "public/js/dashboard_app.js", "public/js/dashboard_boot.js", "public/js/event_delegate.js", "public/js/pw_policy.js", "public/js/sort_registry.js", "public/js/market_data.js", "public/js/chart_view.js", "public/js/positions.js", "public/js/signals_view.js", "public/js/render_table.js",
+  /* 期货看板渲染（自包含：自带挂载/弹窗/刷新） */
+  "public/js/futures_view.js",
+  /* 选股连榜面板渲染（同上；并给主表名称列提供连榜徽章） */
+  "public/js/picks_view.js",
+  /* 筹码分布视图（同上：自带样式与懒加载；提供主表「获利盘%」列、个股详情筹码块、链级筹码面板） */
+  "public/js/cyq_view.js"
+];
+/* ③ 说明文档（随包一份，服务器上可直接查）
+ * ai_api.md 是**给 AI 助手看的使用说明**（端点、curl 示例、口径与纪律）：AI 在服务器上读它就能上手。 */
+const DOCS = ["docs/deploy.md", "docs/ai_api.md",
+  /* 消息面的写入约定 + agent 每日工作流（读周末/盘中新闻 → 结构化写入 → 并列调整名单） */
+  "docs/ai_news_agent.md",
+  /* 四条选股逻辑的结构审计（2026-09-25）：记分卡 52% 的分压在负 IC 因子上、短线与中线最优口径相反、
+   * 短线的真实对手是成本 —— 它是 `_sel_audit.js` 的结论版，随包一份便于在服务器上直接查。 */
+  "docs/选股逻辑审计_四条_20260925.md"];
+/* ③·B 自检工具：deploy.md 与包内说明都让你在服务器上跑它，所以**必须随包**
+ *      （500 行离线套件，零依赖；漏掉它会让"部署后自检"这一步直接失败 —— 实测踩过） */
+const TOOLS = ["test/test_dashboard.js", "tools/nginx_lint.js", "tools/nginx_guard_test.js", "tools/nginx_sim_test.js", "tools/nginx_vercheck.js",
+  /* 渲染相关的诊断/基准（B 阶段）。它们需要本机有 Chrome/Edge 并设置 CHROME_PATH，
+   * 服务器上没有浏览器时会自动跳过，不影响其它检查。 */
+  "test/test_render_diff.js", "tools/perf_render.js", "tools/perf_write.js", "test/test_split_modules.js",
+  /* 期货看板专项测试（离线 / --server / --browser 三层；解析布局错位是静默错误，必须有回归） */
+  "test/test_futures.js",
+  /* 选股连榜专项测试（同上三层；连榜语义与前瞻收益验证必须有回归） */
+  "test/test_picks.js",
+  /* P2 拆分模块的**接线自检**（9 个 core 模块的导出面 / 别名同源 / init 守卫；< 1s，不重算） */
+  "test/test_picks_split.js",
+  /* 筹码分布专项测试（离线 + --server；算法基准/无前视/数据包/不越界四条主线） */
+  "test/test_cyq.js",
+  /* AI 接口专项测试（离线 + --server；公式与代码同源 / 端点之间分数一致 / 消息面不许改分） */
+  "test/test_ai.js",
+  /* 前端拆分辅助工具（拆前体检 + 安全提取）。**留仓工具**，删过两次每次重写，
+   * 它承担的边界校验正是"内容丢失"事故的防线，随包一份便于在服务器上继续拆。 */
+  "tools/frontend_split.js",
+  /* ★ 打包器**自己**也随包：这样服务器解压后能跑 `node tools/pack_deploy.js --check`
+   * 复核"该有的文件是不是都到了、上传/解压有没有丢文件"—— 这是"避免打包到服务器丢文件"
+   * 的最后一环（此前服务器上没有任何办法做这份完整性校验，只能靠 ls 人工数）。 */
+  "tools/pack_deploy.js"];
+/* ③ 股票池与静态数据（部署后即可用，不必等抓取）。
+ * 工程化 P4：**生成数据在 `data/`**；四个"看着像数据、实为共享逻辑模块"的
+ * （quality / alerts_core / signals_core / snapshot_health）仍在项目根，P5 再进 `src/`。 */
+const DATA = [
+  "data/presets.js", "data/us_data.js", "data/futures_data.js", "src/core/quality.js",
+  "data/fin_data.js", "data/h1_data.js", "data/character_data.js",
+  "data/daily_bars.js", "data/events_data.js", "src/core/alerts_core.js", "src/core/signals_core.js",
+  "src/core/snapshot_health.js", "data/sectors_data.js",
+  /* 筹码快照（首屏按需加载的「获利盘%」列数据源）。cyq_trend.js 体积更大且只在
+   * 打开筹码面板/个股详情时才用 → 归入 RUNTIME_OPTIONAL，不随包也能在收盘后自动生成。 */
+  "data/cyq_data.js"
+];
+/* ④ 运行时可再生成的包（有则带，缺则服务器首次收盘自动生成 / 手动跑脚本） */
+const RUNTIME_OPTIONAL = ["data/history_recent.js", "data/backtest_data.js", "data/picks_data.js", "data/night_data.js", "data/picks_log.json",
+  /* 筹码趋势序列（近 21 日获利比例/集中度）与筹码峰直方图（50 桶 × 792 只）：
+   * 与 cyq_data.js 同一次运行生成，缺了只是详情里少了走势线与直方图 */
+  "data/cyq_trend.js", "data/cyq_hist.js",
+  /* 滚动前进协议记录：小文件，缺了界面会提示重跑 --walkforward，不影响其它链路 */
+  "data/walkforward.json",
+  /* ★ 左侧「低位观察池 + 预挂限价」清单（收盘链 `leftside` 步骤的产物，约 300KB）：
+   *   `leftside_core` 读它出面板、`night_core` 的「🌅 左侧预挂单」也同源，缺了界面显示"不可用"
+   *   （服务端首次收盘会自动重生成 ⇒ 属"有则带、缺则补"这一类，与 picks_log.json 同性质）。
+   *   ⚠ 2026-09-26 系统性审计（`archive/dev-scripts/_audit_data_pack_coverage.js`）抓到它当时
+   *   **不在任何清单里** —— 与 `data/futures_bars.js` 同一类静默缺口（数据文件不在 require 闭包里，
+   *   漏登记就是包里没有、功能少一块且不报错）。
+   * ⚠⚠ **这一数组里的路径必须带 `data/` 前缀**：`picks_log.json` / `walkforward.json` 三条原来是
+   *   裸文件名（P4 数据搬进 `data/` 之前的写法）⇒ `push()` 去仓库根找、找不到就**静默跳过**，
+   *   于是这三个文件从来没进过部署包（而注释和文档都以为"有则带"）。同批已改成 `data/…`，
+   *   并在 audit() 里加了一条 note（见下）专门盯"清单里写了但磁盘上没有"的路径。 */
+  "data/leftside_watch.json"];
+/* ④·B 服务端专用日线长历史（picks/backtest 的回放基础，长度见 bars_fetch.js 的 LONG_C/LONG_V，当前 600+600）。
+ * **故意不进 STATIC_ALLOW**：它不该被浏览器拉到 —— 浏览器只用 61/21 的 daily_bars.js。
+ * cyq_bars_long.js 同理：筹码逐日长历史（600 天、与 DATES_LONG 按位对齐），只给 picks/backtest 回放用；
+ * 浏览器要的筹码数据是 cyq_data.js（快照）与 cyq_trend.js（近 21 日），它们在 DATA / RUNTIME_OPTIONAL 里。 */
+const BACKEND_DATA = ["data/daily_bars_long.js", "data/index_bars.js", "data/cyq_bars_long.js",
+  /* ★ 期货日线归档（收盘链第 12 步的产物；server.js 读它算期货日线上下文）：
+   *   **服务端专用** —— 文件头与 close_chain 的步骤说明都写着"不进 sw.js 壳缓存、不进 STATIC_ALLOW"。
+   *   不登记进任何清单时**打包会静默漏掉它**（它不是 require 闭包的一部分：只是一份被 readFileSync 的数据），
+   *   部署后期货那一栏少日线上下文且不报错 —— 这正是本文件里"清单驱动"要防的那类静默降级。
+   *   与上面三份一样属于"服务器可自行重抓/重生成"，所以 `--slim` 包里同样不带（首次启动跑
+   *   `node close_chain.js --only=futuresBars` 或整链即可补齐）。 */
+  "data/futures_bars.js"];
+/* ⑤ 目录 */
+const DIRS = ["public/icons"];
+/* ⑥ 历史存档（股性/多日对比/回测的基础；带上是建议）。工程化 P4：四个存档目录都进了 data/ */
+const HISTORY_DIR = "data/history";
+/* ⑥·B 情绪面逐日存档（积累可回放样本用；同样只带 YYYYMMDD.json，不带 .bak） */
+const SENTIMENT_DIR = "data/sentiment";
+/* ⑥·C 隔夜跨市场逐日存档（美股+期货，积累可回放样本用；只带 YYYYMMDD.json） */
+const CROSS_DIR = "data/cross";
+/* ⑥·D 消息面逐日存档（ai_news.json 的消息面，积累可回放样本用；只带 YYYYMMDD.json） */
+const NEWS_DIR = "data/news";
+/* ⑦ 明确不带（含隐私或与部署无关）
+ * ⚠ 这里的另一层作用：`pack()` 末尾会**回读 zip 再核一遍**"包内不得出现 NEVER 里的任何名字" ——
+ *   所以凡是"机器相关/研究产物/运行期失败标记"，即使当下没被任何清单收录，也应当登记进来：
+ *   它既是文档（写清"为什么这东西不进包"），也是防"以后有人误加进 DATA/BACKEND"的安全网。 */
+const NEVER = ["users.json", "sessions.json", "positions.json", "memo.json", "alerts_log.json", "push_subs.json",
+  "vapid_keys.json", "market_latest.json", "market_prev.json", "market_snapshot_error.json",
+  "snapshot_fail.txt", "fetch_fail.txt", "bars_fail.txt", "history_backfill_fail.txt",
+  /* 抓取/回填的**失败标记**（与上面四个同性质：机器状态，服务器自己会重写） */
+  "cyq_fail.txt", "history_flowgap_fail.txt",
+  /* nginx 自检状态（`tools/nginx_status.js` 输出的机器状态；2026-09-26 起写到
+   * `archive/dev-out/nginx_status.json` —— 归档区本来就不进包，这两条是防御性登记：
+   * 防"哪天有人把它写回根目录/被别的清单误收"）。 */
+  ".nginx_conf_status.json", "nginx_status.json",
+  /* 研究/开发期产物：它们**不是**生产链路的输入（逐条核过引用点）——
+   *   flows_long.js      7.9MB 资金流长历史：生产模块里只在台账**说明文字**里被提到，真正的读取方是
+   *                      `tools/dev/_lead_timing.js`（研究脚本）与 `test/test_ai.js`（注释口径断言）；
+   *   character_60/120.js  `character_fetch.js --days N --out` 的多窗口对比产物（对比完即可删）；
+   *   fin_data_add.js    `fetch_fin.js` 的**预览**输出（0 字节时表示还没跑过 / 已合并）；
+   *   lead_timing.json   `_lead_timing.js` 的研究结论快照（docs/deploy.md 明写"删掉不影响看板任何功能"）。
+   * 注意：登记进 NEVER **只影响打包**，本机文件一个都不删（`test_ai.js` 仍会就地读 flows_long.js）。 */
+  "flows_long.js", "character_60.js", "character_120.js", "fin_data_add.js", "lead_timing.json",
+  /* AI 那一层：消息面叠加层与离线单文件包都是**本机运行时产物**（各自环境里现生成），
+   * 不进部署包 —— ai_news.json 还含使用者自己写的判断，属于机器相关数据。
+   * news_pending.json 是 news_scan.js 的候选清单（机器产物，运行时现生成），同样不进包。 */
+  "ai_news.json", "ai_bundle.json", "news_pending.json"];
+
+const NODE_MODULES_HINT = "依赖：零 npm 依赖（只用 Node 内置模块：http/https/crypto/zlib/fs/vm/path）";
+
+/* ---------- 完整性校验 ---------- */
+function audit() {
+  const problems = [], notes = [];
+  const srv = fs.readFileSync(path.join(DIR, "server.js"), "utf8");
+
+  /* 1. STATIC_ALLOW ↔ 前端脚本/样式标签 双向核对
+   *   ★ P2：页面 `<style>` 已外链成 `public/css/*.css`（`<link rel="stylesheet" href="x.css">`）——
+   *   只扫 `<script src>` 会把这些 CSS 判成"白名单里存在但前端未引用"（假提示）；
+   *   样式漏登记却会**静默无样式**（页面能开、布局全乱），所以两个方向都要扫。 */
+  const allowBlock = (srv.match(/const STATIC_ALLOW = new Set\(\[([\s\S]*?)\]\)/) || [])[1] || "";
+  const allow = [...allowBlock.matchAll(/"([^"]+)"/g)].map(m => m[1]);
+  const tags = [];
+  ["storage_dashboard.html", "mobile.html", "auth.html"].forEach(h => {
+    const t = fs.readFileSync(SP.resolveStatic(h), "utf8");
+    [...t.matchAll(/<script src="([^"]+)"/g)].forEach(m => { if (tags.indexOf(m[1]) < 0) tags.push(m[1]); });
+    [...t.matchAll(/\.src\s*=\s*"([A-Za-z0-9_.-]+\.js)/g)].forEach(m => { if (tags.indexOf(m[1]) < 0) tags.push(m[1]); });
+    [...t.matchAll(/<link[^>]*rel=["']stylesheet["'][^>]*href=["']([^"']+)["']/g)].forEach(m => { if (tags.indexOf(m[1]) < 0) tags.push(m[1]); });
+  });
+  const notAllowed = tags.filter(t => allow.indexOf(t) < 0);
+  if (notAllowed.length) problems.push("前端引用了但不在 STATIC_ALLOW（会 404）：" + notAllowed.join(", "));
+  /* ★ 工程化 P4：清单里现在是**磁盘路径**（`data/xxx.js`），而 STATIC_ALLOW / 标签是 **URL 名**（扁平）。
+   *   两边必须按 basename 比，否则这两条安全校验会"看起来通过、实际失效"。 */
+  const base = f => f.split("/").pop();
+  const runtimeNames = RUNTIME_OPTIONAL.map(base);
+  const notUsed = allow.filter(a => a.indexOf(".html") < 0 && a !== "favicon.ico" && tags.indexOf(a) < 0 && runtimeNames.indexOf(a) < 0);
+  if (notUsed.length) notes.push("STATIC_ALLOW 里存在但前端未引用（可能是懒加载或历史遗留）：" + notUsed.join(", "));
+
+  /* 1b. 服务端专用数据**不得**进入 STATIC_ALLOW —— 进了就等于把长历史/指数原始序列
+   *     暴露给浏览器（daily_bars_long.js 5MB、index_bars.js 64KB）。
+   *     这条以前靠人记，现在是清单驱动的硬校验。 */
+  const leaked = BACKEND_DATA.map(base).filter(f => allow.indexOf(f) >= 0);
+  if (leaked.length) problems.push("服务端专用数据出现在 STATIC_ALLOW（会被浏览器拉到）：" + leaked.join(", "));
+
+  /* 2. 后端 require("../x") 依赖闭包 */
+  const need = new Set();
+  const scan = f => {
+    let t; try { t = fs.readFileSync(path.join(DIR, f), "utf8"); } catch (e) { return; }
+    [...t.matchAll(/require\("\.\/([A-Za-z0-9_./-]+)"\)/g)].forEach(m => {
+      /* ★ 工程化 P5：模块进了 src/ —— 相对 require 要**相对本文件**解析，不能再当成根目录文件名 */
+      const dep = path.posix.join(path.posix.dirname(f), m[1]);
+      if (!need.has(dep)) { need.add(dep); scan(dep); }
+    });
+  };
+  BACKEND.forEach(scan);
+  const missDep = [...need].filter(f => !fs.existsSync(path.join(DIR, f)));
+  if (missDep.length) problems.push("后端 require 的模块在磁盘上不存在：" + missDep.join(", "));
+  /* ★ 漏登记不再是"打包会漏文件"，而是**提示**：pack() 会把闭包里未登记的模块自动并进来。
+   *   原来这条是 problem（拦住打包）—— 拦是拦住了，但每次都要人手改数组；
+   *   现在改成"机器保证不漏 + 提示去登记"，维护成本从"记得改"变成"看到提示再补"。 */
+  const notPacked = [...need].filter(f => BACKEND.indexOf(f) < 0 && FRONTEND.indexOf(f) < 0 && DATA.indexOf(f) < 0);
+  if (notPacked.length) notes.push("后端依赖但未登记进 BACKEND（**已自动并入本次打包**，建议补登记）：" + notPacked.join(", "));
+
+  /* 3. 清单里的文件是否都在 */
+  const missing = [...BACKEND, ...FRONTEND, ...DATA, ...BACKEND_DATA, ...DOCS, ...TOOLS].filter(f => !fs.existsSync(path.join(DIR, f)));
+  if (missing.length) problems.push("打包清单里缺失的文件：" + missing.join(", "));
+  DIRS.forEach(d => { if (!fs.existsSync(path.join(DIR, d))) problems.push("缺少目录：" + d); });
+  if (!fs.existsSync(path.join(DIR, HISTORY_DIR))) notes.push("没有 " + HISTORY_DIR + "/（部署后股性/多日对比要等几天积累）");
+  /* 3b. ★ RUNTIME_OPTIONAL 不能按上面那样当 problem 判（它本来就是"有则带、缺则服务器重生成"），
+   *     但**路径写错**和"还没生成"在现象上一样（都进不了包）—— 2026-09-26 实测踩过：
+   *     其中三条是 P4 之前的裸文件名（`picks_log.json` / `walkforward.json` / 新加的 `leftside_watch.json`），
+   *     `push()` 去仓库根找不到就静默跳过 ⇒ **这三个文件从来没进过部署包**，而注释写着"有则带"。
+   *     所以这里对"清单里写了、磁盘上（按写下的相对路径）没有"的条目出 note，并把数据根的真实位置点出来。 */
+  const roMissing = RUNTIME_OPTIONAL.filter(f => !fs.existsSync(path.join(DIR, f)));
+  if (roMissing.length) notes.push("RUNTIME_OPTIONAL 里这些路径当前不存在（本机还没生成属正常；" +
+    "但若**数据在 data/ 而写成了裸文件名**，它会永远静默不进包）：" + roMissing.join(", "));
+
+  /* 4. 隐私文件必须在 NEVER 里 */
+  const risky = ["users.json", "sessions.json", "positions.json", "memo.json", "vapid_keys.json"].filter(f => NEVER.indexOf(f) < 0);
+  if (risky.length) problems.push("隐私文件未被排除：" + risky.join(", "));
+
+  return { problems, notes, tags, allow, need: [...need] };
+}
+
+/* ---------- 极简 ZIP 写入器（store/deflate 均可读，UTF-8 文件名） ----------
+ * 为什么不用 tar/Compress-Archive：实测 Windows 自带 bsdtar 打出的这个包
+ * 用 tar -tf 回读会报 "ZIP decompression failed (-5)"（包是坏的，解压可能失败）。
+ * 这里直接按 ZIP 规范写，能自己回读校验，也就能在打包阶段发现问题。 */
+const zlib = require("zlib");
+const crcTable = (() => {
+  const t = new Int32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    t[n] = c;
+  }
+  return t;
+})();
+function crc32(buf) {
+  let c = 0 ^ (-1);
+  for (let i = 0; i < buf.length; i++) c = (c >>> 8) ^ crcTable[(c ^ buf[i]) & 0xFF];
+  return (c ^ (-1)) >>> 0;
+}
+function zipWrite(outPath, entries) {
+  const chunks = [], central = [];
+  let offset = 0;
+  const dosTime = (() => { const d = new Date(); return { t: (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), d: ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate() }; })();
+  entries.forEach(e => {
+    const name = Buffer.from(e.name, "utf8");
+    const raw = fs.readFileSync(e.file);
+    const deflated = zlib.deflateRawSync(raw, { level: 6 });
+    const useDeflate = deflated.length < raw.length;
+    const data = useDeflate ? deflated : raw;
+    const method = useDeflate ? 8 : 0;
+    const crc = crc32(raw);
+    const lh = Buffer.alloc(30);
+    lh.writeUInt32LE(0x04034b50, 0);
+    lh.writeUInt16LE(20, 4);          // version needed
+    lh.writeUInt16LE(0x0800, 6);      // flags: UTF-8 文件名
+    lh.writeUInt16LE(method, 8);
+    lh.writeUInt16LE(dosTime.t, 10);
+    lh.writeUInt16LE(dosTime.d, 12);
+    lh.writeUInt32LE(crc, 14);
+    lh.writeUInt32LE(data.length, 18);
+    lh.writeUInt32LE(raw.length, 22);
+    lh.writeUInt16LE(name.length, 26);
+    lh.writeUInt16LE(0, 28);
+    chunks.push(lh, name, data);
+    const ch = Buffer.alloc(46);
+    ch.writeUInt32LE(0x02014b50, 0);
+    ch.writeUInt16LE(20, 4);
+    ch.writeUInt16LE(20, 6);
+    ch.writeUInt16LE(0x0800, 8);
+    ch.writeUInt16LE(method, 10);
+    ch.writeUInt16LE(dosTime.t, 12);
+    ch.writeUInt16LE(dosTime.d, 14);
+    ch.writeUInt32LE(crc, 16);
+    ch.writeUInt32LE(data.length, 20);
+    ch.writeUInt32LE(raw.length, 24);
+    ch.writeUInt16LE(name.length, 28);
+    ch.writeUInt16LE(0, 30); ch.writeUInt16LE(0, 32); ch.writeUInt16LE(0, 34);
+    ch.writeUInt16LE(0, 36);
+    ch.writeUInt32LE(0, 38);
+    ch.writeUInt32LE(offset, 42);
+    central.push(ch, name);
+    offset += lh.length + name.length + data.length;
+  });
+  const cdStart = offset;
+  const cd = Buffer.concat(central);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(cd.length, 12);
+  eocd.writeUInt32LE(cdStart, 16);
+  fs.writeFileSync(outPath, Buffer.concat([Buffer.concat(chunks), cd, eocd]));
+  return { count: entries.length, bytes: fs.statSync(outPath).size };
+}
+/* 回读校验：解析中央目录，逐条核对大小与 CRC（打包阶段就把坏包挡掉） */
+function zipVerify(p) {
+  const b = fs.readFileSync(p);
+  let eocd = -1;
+  for (let i = b.length - 22; i >= 0 && i > b.length - 66000; i--) { if (b.readUInt32LE(i) === 0x06054b50) { eocd = i; break; } }
+  if (eocd < 0) return { ok: false, error: "找不到中央目录（EOCD）" };
+  const count = b.readUInt16LE(eocd + 10), cdSize = b.readUInt32LE(eocd + 12), cdOff = b.readUInt32LE(eocd + 16);
+  let p2 = cdOff, bad = [], n = 0;
+  for (let k = 0; k < count; k++) {
+    if (b.readUInt32LE(p2) !== 0x02014b50) return { ok: false, error: "第 " + k + " 条中央目录签名错误" };
+    const method = b.readUInt16LE(p2 + 10), crc = b.readUInt32LE(p2 + 16);
+    const csize = b.readUInt32LE(p2 + 20), usize = b.readUInt32LE(p2 + 24);
+    const nlen = b.readUInt16LE(p2 + 28), elen = b.readUInt16LE(p2 + 30), clen = b.readUInt16LE(p2 + 32);
+    const name = b.slice(p2 + 46, p2 + 46 + nlen).toString("utf8");
+    const lo = b.readUInt32LE(p2 + 42);
+    if (b.readUInt32LE(lo) === 0x04034b50) {
+      const lnlen = b.readUInt16LE(lo + 26), lelen = b.readUInt16LE(lo + 28);
+      const start = lo + 30 + lnlen + lelen;
+      const data = b.slice(start, start + csize);
+      const raw = method === 8 ? zlib.inflateRawSync(data) : data;
+      if (raw.length !== usize) bad.push(name + "(大小 " + raw.length + "≠" + usize + ")");
+      else if (crc32(raw) !== crc) bad.push(name + "(CRC 不符)");
+      n++;
+    } else bad.push(name + "(本地头签名错误)");
+    p2 += 46 + nlen + elen + clen;
+  }
+  return { ok: bad.length === 0 && n === count, count: n, bad: bad, cdSize: cdSize };
+}
+function pack() {
+  const aud = audit();
+  /* ★（工程化 2026-09-25）后端清单**自动补齐**：少登记一个模块原来只靠 audit() 拦，
+   *   现在直接把 require 闭包里未登记的模块并进来 —— "记得改数组"变成"机器保证不漏"。 */
+  const autoBackend = aud.need.filter(f => BACKEND.indexOf(f) < 0 && FRONTEND.indexOf(f) < 0 && DATA.indexOf(f) < 0);
+  const backendAll = BACKEND.concat(autoBackend);
+  /* ★ --slim：服务端长历史可由服务器自己抓（close_chain 的 bars/cyq/index 三步），
+   *   它们占了包体积的 ~2/3（daily_bars_long 16.9MB + cyq_bars_long 4.3MB）。 */
+  const backendData = SLIM ? [] : BACKEND_DATA.slice();
+  const list = [];
+  const entriesForZip = [];
+  const push = rel => {
+    const p = path.join(DIR, rel);
+    if (!fs.existsSync(p)) return;
+    const st = fs.statSync(p);
+    if (st.isDirectory()) fs.readdirSync(p).forEach(f => push(path.join(rel, f)));
+    else {
+      const name = rel.replace(/\\/g, "/");      // zip 内统一用正斜杠，否则 Linux 解压会得到怪名字
+      list.push(name);
+      entriesForZip.push({ name: name, file: p });
+    }
+  };
+  backendAll.forEach(f => push(f));
+  FRONTEND.forEach(f => push(f));
+  DATA.forEach(f => push(f));
+  backendData.forEach(f => push(f));
+  RUNTIME_OPTIONAL.forEach(f => push(f));
+  DOCS.forEach(f => push(f));
+  TOOLS.forEach(f => push(f));
+  DIRS.forEach(d => push(d));
+  /* history：只带 YYYYMMDD.json，不要 .prebak / .bak 之类的临时副本 */
+  if (fs.existsSync(path.join(DIR, HISTORY_DIR))) {
+    fs.readdirSync(path.join(DIR, HISTORY_DIR))
+      .filter(f => /^\d{8}\.json$/.test(f))
+      .sort()
+      .forEach(f => push(path.join(HISTORY_DIR, f)));
+  }
+  /* sentiment：同上，只带 YYYYMMDD.json */
+  if (fs.existsSync(path.join(DIR, SENTIMENT_DIR))) {
+    fs.readdirSync(path.join(DIR, SENTIMENT_DIR))
+      .filter(f => /^\d{8}\.json$/.test(f))
+      .sort()
+      .forEach(f => push(path.join(SENTIMENT_DIR, f)));
+  }
+  /* cross：同上，只带 YYYYMMDD.json（隔夜美股+期货逐日快照） */
+  if (fs.existsSync(path.join(DIR, CROSS_DIR))) {
+    fs.readdirSync(path.join(DIR, CROSS_DIR))
+      .filter(f => /^\d{8}\.json$/.test(f))
+      .sort()
+      .forEach(f => push(path.join(CROSS_DIR, f)));
+  }
+  /* news：同上，只带 YYYYMMDD.json（消息面逐日快照，ai_news.json 的冻结） */
+  if (fs.existsSync(path.join(DIR, NEWS_DIR))) {
+    fs.readdirSync(path.join(DIR, NEWS_DIR))
+      .filter(f => /^\d{8}\.json$/.test(f))
+      .sort()
+      .forEach(f => push(path.join(NEWS_DIR, f)));
+  }
+  if (WITH_TEST) ["tools/dev/_audit_smoke.js", "tools/dev/_audit_crash.js", "tools/dev/_perf_audit.js"].forEach(f => push(f));
+
+  /* 包内生成一份说明，部署后能直接对照（含**版本指纹**、数据交易日、分类清单）
+   * 注意：清单里要**先算上 .pack_info.txt 自己**，否则文件数会少 1（实测踩过） */
+  const infoName = ".pack_info.txt";
+  const total = list.length + 1;
+  /* ★ 版本指纹（工程化 2026-09-25）：原来包里只有"生成时间"，无法回答
+   *   "服务器上跑的是哪一版代码 / 两次打包差在哪"。指纹 = 代码类文件的 (相对路径+字节数+内容 sha1) 排序后 sha1。
+   *   只算代码不算是数据（数据每天变，否则指纹天天不一样，就失去"标识某一版代码"的意义）。 */
+  const codeFp = (function () {
+    const h = crypto.createHash("sha1");
+    const codeCat = ["BACKEND", "FRONTEND", "DOCS", "TOOLS"];
+    const set = {};
+    backendAll.forEach(f => set[f] = 1); FRONTEND.forEach(f => set[f] = 1);
+    DOCS.forEach(f => set[f] = 1); TOOLS.forEach(f => set[f] = 1);
+    Object.keys(set).sort().forEach(f => {
+      const p = path.join(DIR, f);
+      if (!fs.existsSync(p) || fs.statSync(p).isDirectory()) return;
+      const b = fs.readFileSync(p);
+      h.update(f + ":" + b.length + ":" + crypto.createHash("sha1").update(b).digest("hex") + "\n");
+    });
+    return h.digest("hex").slice(0, 12);
+  })();
+  /* 数据交易日与票池：让"这个包的数据到哪天"一眼可见（过去只能去翻 daily_bars.js） */
+  const dataInfo = (function () {
+    let barsLast = null, codes = null, chains = null;
+    /* daily_bars.js 是**收盘链会重写的文件** → 必须走 FR.freshRequire（§四十四外审的硬约束：
+     * 裸 require 会让同进程"先写后读"静默拿到旧数据；这里只读 meta，但规矩一样适用）。 */
+    try { const m = require("../src/shared/fresh_require.js").freshRequire(path.join(DROOT, "daily_bars.js")); barsLast = m.BARS_META.last; codes = m.BARS_META.codes; } catch (e) { }
+    try {
+      const vm = require("vm"); const sb = {}; vm.createContext(sb);
+      vm.runInContext(fs.readFileSync(path.join(DROOT, "presets.js"), "utf8") + ";this.P=PRESETS;", sb);
+      chains = Object.keys(sb.P || {}).length;
+    } catch (e) { }
+    const md5cat = f => { try { return fs.statSync(path.join(DIR, f)).mtime.toISOString().slice(0, 10); } catch (e) { return "—"; } };
+    return { barsLast: barsLast, codes: codes, chains: chains,
+      charDate: md5cat("character_data.js"), evDate: md5cat("events_data.js"), pickDate: md5cat("picks_data.js") };
+  })();
+  const cat = (label, arr) => "    " + label.padEnd(12) + arr.length + " 个";
+  const info = [
+    "产业链每日监控看板 · 部署包",
+    "",
+    "★ 版本指纹（代码）：" + codeFp,
+    "  数据交易日：" + (dataInfo.barsLast || "—") + "　日线覆盖 " + (dataInfo.codes || "—") + " 只 / " + (dataInfo.chains || "—") + " 条链",
+    "  数据文件日期：股性 " + dataInfo.charDate + " · 事件 " + dataInfo.evDate + " · 连榜 " + dataInfo.pickDate,
+    "  生成时间：" + require("../src/shared/tz.js").isoLocal() + (SLIM ? "　【瘦身包 --slim】" : ""),
+    "  文件数：" + total + "（history/ " + list.filter(f => f.startsWith("history/")).length + " 份" +
+      "、sentiment/ " + list.filter(f => f.startsWith("sentiment/")).length + " 份" +
+      "、cross/ " + list.filter(f => f.startsWith("cross/")).length + " 份" +
+      "、news/ " + list.filter(f => f.startsWith("news/")).length + " 份存档）",
+    "",
+    "  分类清单：" + cat("后端模块", backendAll) + "，" + cat("前端", FRONTEND) + "，" +
+      cat("静态数据", DATA) + "，" + cat("服务端数据", backendData) + "，" + cat("文档", DOCS) + "，" + cat("自检工具", TOOLS),
+    (autoBackend.length ? "  ⚠ 自动并入的后端模块（未登记进 BACKEND 数组，建议补登记）：" + autoBackend.join(", ") : ""),
+    "",
+    "Node：>= 18（开发与验证用 v25）；零 npm 依赖，只用内置模块",
+    "",
+    "部署：见 docs/deploy.md（附录 C 是阿里云 ECS 逐步清单）",
+    "启动：node --expose-gc --max-old-space-size=4096 server.js 8008   或   ./deploy/setup.sh（systemd 常驻，已带这两个参数）",
+    "      ⚠ 两个参数都留着：收盘链 doPicks 同进程跑 picksCore.refresh（面板缓存加 LRU 前峰值 3.6–4.1GB；",
+    "        现在约 2.5–2.9GB，带 --expose-gc 主动回收后约 1.8GB）。OOM 是 FATAL ERROR，会让**整个看板进程退出**。",
+    "自检：node test/test_dashboard.js（离线） / --server 8008 / --deploy 8008",
+    "完整性：node tools/pack_deploy.js --check（解压后复核有没有丢文件）",
+    "收盘链：node --expose-gc --max-old-space-size=4096 src/server/close_chain.js [--list|--only=|--skip=|--from=]",
+    (SLIM ? "      ★ 本包为瘦身包：不含 daily_bars_long.js / cyq_bars_long.js / index_bars.js。" +
+      "首次启动请先跑 `node close_chain.js --only=index,bars,cyq` 补齐（否则选股/回放/大盘基准不可用）。" : ""),
+    "备份：./deploy/backup.sh（cron 示例见脚本头部）",
+    "",
+    "本包不含（隐私/机器相关）：users.json sessions.json positions.json memo.json vapid_keys.json push_subs.json alerts_log.json",
+    "首次启动会重建 admin/admin，登录后请立即改密。"
+  ].filter(x => x !== "").join("\n");
+  fs.writeFileSync(path.join(DIR, infoName), info, "utf8");
+  list.push(infoName);
+  entriesForZip.push({ name: infoName, file: path.join(DIR, infoName) });
+  if (fs.existsSync(OUT)) fs.unlinkSync(OUT);
+  const res = zipWrite(OUT, entriesForZip);
+  const ver = zipVerify(OUT);
+  try { fs.unlinkSync(path.join(DIR, infoName)); } catch (e) { }
+  if (!ver.ok) throw new Error("生成的 zip 自检失败：" + (ver.error || (ver.bad || []).join(", ")));
+  console.log("  zip 回读校验：✓ " + ver.count + " 条中央目录记录，CRC 全部匹配");
+  return list;
+}
+
+/* ---------- 主流程 ---------- */
+const a = audit();
+console.log("=== 部署包完整性校验 ===");
+console.log("前端脚本标签 " + a.tags.length + " 个：" + a.tags.join(", "));
+console.log("后端依赖闭包 " + a.need.length + " 个模块");
+console.log(NODE_MODULES_HINT);
+if (a.notes.length) { console.log("\n提示："); a.notes.forEach(n => console.log("  · " + n)); }
+if (a.problems.length) {
+  console.log("\n✗ 发现 " + a.problems.length + " 个问题（打包中止）：");
+  a.problems.forEach(p => console.log("  ✗ " + p));
+  process.exit(1);
+}
+console.log("\n✓ 完整性校验通过（前端引用/白名单/后端依赖/隐私排除 四项一致）");
+if (CHECK_ONLY) process.exit(0);
+
+console.log("\n=== 打包 ===");
+const files = pack();
+/* ★ 打包后硬校验：逐条核对最终 zip 的**文件名**，任何隐私/用户数据文件混进包都直接中止。
+ * 这是「覆盖部署不冲掉用户数据」的最后一道闸：NEVER 是"打包时排除"的清单，这里再回读一次，
+ * 防的是以后有人把 users.json/positions.json/memo.json 误加进 DATA/BACKEND 或某个目录遍历里，
+ * 而 unzip -o 覆盖部署时不会问 —— 进包即被覆盖。 */
+const NEVER_SET = new Set(NEVER);
+const leaked = files.filter(f => NEVER_SET.has(path.basename(f)));
+if (leaked.length) {
+  console.error("\n✗ 打包中止：包内混入了隐私/用户数据文件（覆盖部署会冲掉服务器上的账号/持仓/自选/配置）：");
+  leaked.forEach(f => console.error("    ✗ " + f));
+  try { fs.unlinkSync(OUT); } catch (e) { }
+  process.exit(1);
+}
+console.log("  ✓ 隐私/用户数据校验：包内不含 " + NEVER_SET.size + " 类排除项中的任何一个");
+const st = fs.statSync(OUT);
+console.log("→ " + OUT);
+console.log("  " + files.length + " 个文件（含 " + (fs.existsSync(path.join(DIR, HISTORY_DIR)) ? fs.readdirSync(path.join(DIR, HISTORY_DIR)).filter(f => /^\d{8}\.json$/.test(f)).length : 0) + " 份历史存档），" + (st.size / 1024 / 1024).toFixed(2) + " MB");
+console.log("\n包内文件：");
+files.filter(f => !f.startsWith("history/")).forEach(f => console.log("  " + f));
+console.log("  history/*.json（" + files.filter(f => f.startsWith("history/")).length + " 份）");
+console.log("\n明确排除（含隐私，勿上传）：" + NEVER.join(", "));

@@ -1,0 +1,50 @@
+{
+  "name": "industry-chain-dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "type": "commonjs",
+  "description": "产业链每日监控看板 —— 零 npm 依赖的 Node 单进程看板（HTTP + 静态 + 代理 + 收盘链）",
+  "keywords": [
+    "dashboard",
+    "a-share",
+    "stock-screening",
+    "zero-dependency"
+  ],
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=18"
+  },
+  "main": "server.js",
+  "scripts": {
+    "start": "node --expose-gc --max-old-space-size=4096 server.js 8008",
+    "serve": "node server.js 8008",
+    "chain": "node --expose-gc --max-old-space-size=4096 src/server/close_chain.js",
+    "chain:list": "node src/server/close_chain.js --list",
+    "test": "node test/test_dashboard.js",
+    "test:auth": "node test/test_auth.js",
+    "test:auth:browser": "node test/test_auth.js --browser",
+    "test:delegation": "node test/test_delegation.js",
+    "test:unit": "node test/test_cyq.js && node test/test_futures.js && node test/test_ai.js",
+    "test:split": "node test/test_picks_split.js",
+    "test:sectors": "node test/test_sectors_verify.js",
+    "test:constraints": "node test/test_constraints.js",
+    "test:all": "node test/test_dashboard.js && node test/test_sectors_verify.js && node test/test_sina_flow.js && node test/test_snapshot_backoff.js && node test/test_constraints.js && node test/test_auth.js && node test/test_delegation.js && node test/test_cyq.js && node test/test_futures.js && node test/test_ai.js && node test/test_picks_split.js",
+    "test:picks": "node --max-old-space-size=8192 test/test_picks.js",
+    "test:picks:fast": "node test/test_picks.js --fast",
+    "pack": "node tools/pack_deploy.js",
+    "pack:check": "node tools/pack_deploy.js --check",
+    "pack:slim": "node tools/pack_deploy.js --slim",
+    "audit": "node scripts/structure_audit.js --write",
+    "audit:check": "node scripts/structure_audit.js --check",
+    "acceptance": "node scripts/acceptance.js",
+    "assert-counts": "node scripts/assert_counts.js",
+    "assert-counts:update": "node scripts/assert_counts.js --update --reason=\"手工重设（应只用于记录既成事实）\"",
+    "lint": "node scripts/lint.js",
+    "lint:baseline": "node scripts/lint.js --update-baseline --reason=\"§一百九十七 入场计划价标记：新增 picks_gates.entryRiskOf + picks_track.enrichRisk（服务时补，因日志逐日写入、历史行不回放）；pmom 候选登记（picks_cfg VARIANTS/WALKFORWARD + picks_engine mom1 项）\"",
+    "constraints": "node scripts/constraints.js --check",
+    "constraints:update": "node scripts/constraints.js --update --reason=\"手工重设（应只用于记录既成事实：升过 CACHE / 新增了套件）\"",
+    "check": "node test/test_dashboard.js && node test/test_sectors_verify.js && node test/test_sina_flow.js && node test/test_snapshot_backoff.js && node test/test_constraints.js && node test/test_auth.js && node test/test_delegation.js && node test/test_cyq.js && node test/test_futures.js && node test/test_ai.js && node test/test_picks_split.js && node scripts/assert_counts.js && node scripts/acceptance.js && node scripts/check_requires.js && node tools/pack_deploy.js --check && node scripts/lint.js",
+    "inventory": "node scripts/repo_inventory.js",
+    "organize": "node scripts/organize.js"
+  }
+}
