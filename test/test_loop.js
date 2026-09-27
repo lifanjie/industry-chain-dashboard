@@ -139,6 +139,11 @@ const chk = H.chk, sec = H.sec;
     const i = d.issues.filter(x => x.id === "health.unobserved")[0];
     return i && i.escalated === true && i.repeated === 3 && i.level === "warn" && i.baseLevel === "info";
   })());
+  /* ★ 下游脚本的接口（用户点名 2026-09-27）：`--json`/台账里的 `issueDetail` 由这个函数**唯一**产出 */
+  const idf = DG.issueDetailOf([{ id: "a", focus: "gate", level: "info" }, { id: "b", focus: "data", level: "warn", baseLevel: "info", escalated: true, repeated: 4, actions: [{}] }]);
+  chk("★ `issueDetailOf`：没升级的 `baseLevel===level`，升级的保留原等级，动作数如实",
+    idf[0].baseLevel === "info" && idf[0].escalated === false && idf[0].repeated === 0 && idf[0].actions === 0 && idf[1].baseLevel === "info" && idf[1].level === "warn" && idf[1].escalated === true && idf[1].repeated === 4 && idf[1].actions === 1,
+    JSON.stringify(idf));
 
   /* ---------------- 7. 计划 ---------------- */
   sec("7. 计划 · focus / skip / 去重 / ★ chain-step 必须按 STEPS 下标排");

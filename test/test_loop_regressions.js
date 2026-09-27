@@ -450,7 +450,7 @@ chk("★ N15：`revert({startDirty:true})` 记 skipped，且**一个 git 命令�
 
   const fsE = mkFs();
   const logsE = [];
-  await CO.runRound(Object.assign(opts(mkRun("dirtyStart"), fsE), { log: (s) => logsE.push(String(s)), ledger: LED }));
+  const rE = await CO.runRound(Object.assign(opts(mkRun("dirtyStart"), fsE), { log: (s) => logsE.push(String(s)), ledger: LED }));
   const lineE = logsE.filter(s => /health\.unobserved/.test(s))[0] || "";
   chk("★ N16：控制台那行印 `⇧ 已升级：原等级 info → warn`（旧文案只有「已连续 N 轮未消」）",
     /\[warn\]（⇧ 已升级：原等级 info → warn，连续 3 轮未消） health\.unobserved/.test(lineE), JSON.stringify(lineE.trim()));
@@ -461,6 +461,18 @@ chk("★ N15：`revert({startDirty:true})` 记 skipped，且**一个 git 命令�
   chk("★ N16 反面：**只有**升级过的那条印「已升级」（没升级的不许跟着沾）",
     logsE.filter(s => /已升级/.test(s)).length === 1 && /health\.unobserved/.test(logsE.filter(s => /已升级/.test(s))[0] || ""),
     JSON.stringify(logsE.filter(s => /已升级/.test(s)).map(s => s.trim().slice(0, 44))));
+
+  /* ★ 下游脚本的接口（用户点名）：`--json` 打的就是这个对象（`JSON.stringify({rounds: results})`），
+   *   所以"过了 JSON 往返还在"就是它的判据；`baseLevel` 对没升级的条目必须等于 `level`。 */
+  const pay = JSON.parse(JSON.stringify({ rounds: [rE] })).rounds[0].issueDetail;
+  const pE = (pay || []).filter(x => x.id === "health.unobserved")[0] || {};
+  chk("★ N16：`--json` 的 `issueDetail` 带 `escalated`/`baseLevel`（下游不必再自己判稳态 vs 告警）",
+    !!pay && pay.length === rE.issues.length && pE.escalated === true && pE.baseLevel === "info" && pE.level === "warn" && pE.repeated === 3,
+    JSON.stringify(pE));
+  chk("★ N16：没升级的条目 `baseLevel === level`（读的人不必先看 `escalated` 才知道原等级）",
+    !!pay && pay.every(x => x.escalated ? x.baseLevel !== x.level || x.level === "warn" : x.baseLevel === x.level) &&
+    pay.every(x => typeof x.id === "string" && typeof x.actions === "number"),
+    JSON.stringify(pay.filter(x => !x.escalated).map(x => x.id + ":" + x.level + "/" + x.baseLevel)));
 
   H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

@@ -174,7 +174,11 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 
 - 台账：`data/loop_log.json`（**在数据根、被 `.gitignore` 覆盖**，属运行期状态，不入版本，
   与 `picks_log.json` / `walkforward.json` 同一处置）。保留最近 200 轮。
-- 每轮记录：`{n, at, phase, issues:[id], counts, plan, risk, executed:[{action, status, detail, touched}], verify, git:{head, committed, sha, reverted}, ledger:{ok,error}, stop, converged, ms}`。
+- 每轮记录：`{n, at, phase, issues:[id], issueDetail:[{id, focus, level, baseLevel, escalated, repeated, actions}], counts, plan, risk, executed:[{action, status, detail, touched}], verify, git:{head, committed, sha, reverted}, ledger:{ok,error}, stop, converged, ms}`。
+  ⚠ `issues` 仍是 **id 数组**（`repeats()` 的连续轮次统计按 id 相减、13 轮历史台账也是这个形状）⇒ **不许改成对象**；
+  要看结构化字段就读 `issueDetail`（与 `--json` 是**同一个对象**，因为 `--json` 打的就是 `rounds: results`）。
+  例：`{"id":"flow.carried","level":"warn","baseLevel":"info","escalated":true,"repeated":13,"actions":0}`
+  ⇒ 下游脚本据此区分「**稳态沉淀**（`escalated:true`）」与「**新鲜告警**（`escalated:false`，此时 `baseLevel===level`）」。
 - 证据包：`data/loop_briefs/round-<N>.md`（同样在数据根，含**待人工命令**一节）。
 - **`phase` 的取值与含义**（R10：一律从 `executed` 派生，从不默认成功）：
 

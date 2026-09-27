@@ -1287,4 +1287,50 @@ R2 的"起点必须干净"只拦 code/agent **动作**，**拦不住回滚** —
 `test_loop_regressions.js` 439 → **467** 行（未入长度基线）；`loop_diag.js` 381 → **383**（正好容差上限）、
 `loop_core.js` 仍 **450**（净 0）。`npm run check` **exit 0**（14 个套件运行期项数未下降）。
 
+## 二百一十四、`issueDetail`：把 `escalated`/`baseLevel` 交给下游脚本（2026-09-27，用户点名）
+
+上一节只解决了"人读得到"（stdout + 证据包）；**机器读不到** —— `--json` 与台账里每轮只有
+`issues:[id]`（id 数组），下游脚本**无法区分**"原生告警"与"自省升上来的稳态"（唯一那条 warn 与
+连续 13 轮的稳态长得一模一样）。用户点名补上。
+
+**做法**（`loop_diag.issueDetailOf()` 是唯一实现，`diagnose` 与 `loop_core` 都不另算一份）：
+
+```json
+{"id":"flow.carried","focus":"data","level":"warn","baseLevel":"info","escalated":true,"repeated":13,"actions":0}
+```
+
+- `issues` **保持 id 数组不动** —— `repeats()` 的连续轮次统计按 id 相减、13 轮历史台账也是这形状，
+  改成对象就是破坏下游（接口只加不改）。
+- `baseLevel` 对**没升级**的条目就等于 `level` ⇒ 读的人不必先看 `escalated` 才知道原等级。
+- `--json` 打的就是 `rounds: results`，与台账条目**同一个对象** ⇒ 两处天然一致，不需要同步。
+
+**实测**（`node scripts/loop.js --once --dry --json`，exit 0，下游脚本的消费方式）：
+
+```
+顶层键=["rounds","blocked","unsafe","failed","hardDataFail"]
+phase=dry · issues(ids)=["flow.carried","flow.missing-old",…,"picks.dossier"]
+{"id":"flow.carried",       "level":"warn","baseLevel":"info","escalated":true, "repeated":13,"actions":0}
+{"id":"flow.missing-old",   "level":"warn","baseLevel":"warn","escalated":true, "repeated":13,"actions":0}
+{"id":"git.dirty",          "level":"warn","baseLevel":"warn","escalated":false,"repeated":0, "actions":0}
+升级条目 6 条 / 共 7 条 → flow.carried(info→warn,连续13) · … · picks.dossier(info→warn,连续12)
+```
+
+**唯一那条 `escalated:false` 正是当轮新冒出来的 `git.dirty`**（工作区有未提交改动）——
+"新鲜告警 vs 稳态沉淀"一眼可分，这就是这个字段要买的性质。
+
+**判据**：`test_loop_regressions.js` §N16 **57 → 59 项**（`--json` 载荷过一遍 `JSON.parse(JSON.stringify())`：
+`issueDetail` 条数 === `issues` 条数、升级条目 `baseLevel=info/escalated=true/repeated=3`、
+未升级条目 `baseLevel===level`、`id` 是字符串、`actions` 是数字）；`test_loop.js` **55 → 56 项**
+（`issueDetailOf` 纯函数的正反两例：未升级 `baseLevel===level/repeated=0`、升级保留原等级、动作数如实）。
+
+**代价（实测）**：一条 `issueDetail`（7 项）= **827 字节**；台账上限 200 轮 ⇒ **最多 +≈162KB**
+（当前台账 24,376 字节 / 13 轮）—— 每轮 `loadLedger` 只多解析这点量，可接受；真嫌大时的退路是
+把它改成 `--json` 独有（**台账不记**），但那会让"只读台账的下游"瞎掉，**没做**。
+
+**预算**：`loop_diag.js` 381 → **383**（= 基线 378 + 容差 5，正好上限：新增一行箭头函数，
+靠把 `counts`/`forEach` 合成一行、压缩两处注释腾出空间）· `loop_core.js` 仍 **450**（净 0，
+新字段挂在已有那行上）· `test_loop.js` 261 → **266**（正好上限）· `regressions` 467 → **479**（未入棘轮）。
+`npm run check` **exit 0**（19 条命令）。
+
+
 

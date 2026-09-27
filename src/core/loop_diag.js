@@ -248,8 +248,7 @@ function diagnose(obs, ctx) {
   const repeat = repeats(obs, c);
   repeat.forEach(x => {
     const base = issues.filter(i => i.id === x.id)[0];
-    /* ★ 记下**升级前**的等级：不记的话，读的人会把"自省升上来的 warn"当成原生 warn
-     *   （实测 2026-09-27：稳态 6 条 warn 里 5 条都是这么来的，运维自己都误读过一次）。 */
+    /* ★ 记下**升级前**的等级（不记则读的人会把"自省升上来的 warn"当成原生 warn：实测稳态 6 条 warn 里 5 条如此） */
     if (base) { base.repeated = x.rounds; base.baseLevel = base.level; base.level = base.level === "blocker" ? "blocker" : "warn"; base.escalated = true; }
     else issues.push({ id: "loop.repeat:" + x.id, focus: "robust", level: "warn", repeated: x.rounds, escalated: true, baseLevel: "info",
       title: "`" + x.id + "` 已连续 " + x.rounds + " 轮未消（自动修复无效）",
@@ -257,12 +256,13 @@ function diagnose(obs, ctx) {
       actions: c.agentCmd ? [{ action: "agent.dossier", args: { topic: "repeat:" + x.id }, why: "自动修复已被证明无效" }] : [] });
   });
   issues.sort((a, b) => (LEVEL_RANK[a.level] - LEVEL_RANK[b.level]) || a.id.localeCompare(b.id));
-  const counts = { blocker: 0, warn: 0, info: 0 };
-  issues.forEach(i => { counts[i.level]++; });
+  const counts = { blocker: 0, warn: 0, info: 0 }; issues.forEach(i => { counts[i.level]++; });
   const focusCounts = {};
   FOCUS.forEach(f => { focusCounts[f] = issues.filter(i => i.focus === f).length; });
   return { issues: issues, counts: counts, focusCounts: focusCounts };
 }
+/* ★ 给下游脚本的**结构化**诊断（`--json` 与台账同源）：只发 id 的话，"原生告警 vs 自省升级的稳态"下游分不清 */
+const issueDetailOf = (issues) => (issues || []).map(i => ({ id: i.id, focus: i.focus, level: i.level, baseLevel: i.baseLevel || i.level, escalated: !!i.escalated, repeated: i.repeated || 0, actions: (i.actions || []).length }));
 function safe(fn, obs, ctx, id) {
   try { return String(fn(obs, ctx)); } catch (e) { return "（规则 " + id + " 的证据渲染失败：" + e.message + "）"; }
 }
@@ -379,4 +379,4 @@ function dossier(obs, diag, meta) {
   return L.join("\n");
 }
 
-module.exports = { RULES, FOCUS, LEVEL_RANK, diagnose, plan, orderChainSteps, dossier, repeats, recently, healthActions, gateActions };
+module.exports = { RULES, FOCUS, LEVEL_RANK, diagnose, plan, orderChainSteps, dossier, repeats, recently, healthActions, gateActions, issueDetailOf };

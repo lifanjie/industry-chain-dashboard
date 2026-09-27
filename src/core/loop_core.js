@@ -203,7 +203,7 @@ async function runRound(opts) {
 
   const result = {
     n: n, at: new Date(now).toISOString(), dir: dir,
-    phase: "unknown", issues: diag.issues.map(i => i.id), counts: diag.counts,
+    phase: "unknown", issues: diag.issues.map(i => i.id), counts: diag.counts, issueDetail: diagMod.issueDetailOf(diag.issues),
     plan: plan.map(p => p.action + (p.args && p.args.step ? ":" + p.args.step : "")),
     risk: risk, manual: manual,
     droppedByDirty: dropped, droppedGitUnsafe: droppedGit, droppedFreshHealth: droppedFresh,
