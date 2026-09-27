@@ -1449,6 +1449,17 @@ npm run loop:status 的连续视图：· repo.clean —— 连续 3 轮
 - 过滤点放在**唯一实现** `repeats()` 里 ⇒ `diagnose` 的升级与 `--status` 的连续视图**同源一起干净**（不是两处各修一遍）；
 - **没有把自省关小**：条件类 info（`health.unobserved`"本轮没观测到健康面"、`flow.carried` 的非交易日降级）照旧 3 轮后升级 —— N16 那条断言原样保留，正好当负向守卫。
 
+**真跑复核（同一条命令、同一份真台账，改动已提交 ⇒ 树干净 —— 改前/改后对照）**：
+
+```
+改前（HEAD 748d152）：诊断 7 条（warn 5 / info 2）
+  [warn]（⇧ 已升级：原等级 info → warn，连续 3 轮未消） repo.clean —— 门禁探针全绿、工作区干净
+  npm run loop:status：· repo.clean —— 连续 3 轮
+改后（HEAD 0059556）：诊断 7 条（warn 4 / info 3）
+  [info] repo.clean —— 门禁探针全绿、工作区干净          （⇧ 与 warn 都没了）
+  npm run loop:status：连续 ≥3 轮只剩 flow.carried / flow.missing-old / flow.missing-recent / health.warn
+```
+
 **判据**：`node test/test_loop_regressions.js` ⇒ **98 项全通过**（新增 §N23 三条：`repo.clean` / `picks.dossier`
 连续 3 轮仍是 `info` 且 `repeats()` 不返回它 / **负向** `health.unobserved` 照旧 `warn ← info ×3`）；
 `node test/test_loop.js` 56 项 · `test_loop_safety.js` 73 项不变（N16 撞的就是它们）；
