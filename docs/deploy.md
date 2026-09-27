@@ -1028,6 +1028,8 @@ WorkingDirectory=/opt/dashboard
 # 前缀 `-` = 文件不存在也不报错（否则 unit 直接起不来 —— 这个坑很常见）
 EnvironmentFile=-/etc/dsh/loop.env
 # 收盘链与门禁都会跑，堆给足；--dry 换成真跑时把 --dry 去掉
+# ⚠ `--dry` **也按同一份判断退出码**：`plan 为空 + 有 blocker` ⇒ 退出 **4**（blocked ⇒ systemd 记 failed，那是"要人来看"，
+#   不是 unit 坏了）；计划非空（还能自动修）时仍退 0。见 `docs/LoopEngineering方案.md` §九 N46。
 ExecStart=/usr/bin/node scripts/loop.js --once --dry --health-url=http://127.0.0.1:8008/api/health
 EOF
 # 每个交易日 15:40 跑一轮（想更勤就改 OnCalendar；先 `systemctl list-timers` 核对时间）

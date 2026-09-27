@@ -277,7 +277,7 @@
 证据包与台账**同寿命**：更早轮次的证据包是**孤儿**（不可重生成的唯一证据）⇒ `cleanup.js` **默认永不删**（含 `--apply`），
 清孤儿要显式 `node scripts/cleanup.js --only=briefs --days=N --apply`，且**台账读不出来时一律不删**。
 台账在**提交之后**写（记账不该被提交失败连累），所以别把它挪到提交之前去追"提交后工作区全干净"。
-常用：`npm run loop:dry`（只看诊断与计划，不写任何文件）· `npm run loop:status`（看台账）·
+常用：`npm run loop:dry`（只看诊断与计划，不写任何文件；⚠ **退出码与真跑同判**：计划为空 + 有 blocker 也退 **4**）· `npm run loop:status`（看台账）·
 `npm run loop -- --once --auto-commit --health-url=http://127.0.0.1:8008/api/health`（全自主一轮）。
 ⚠ **健康面要登录**：`/api/health` 在守卫之后（匿名 401）⇒ 给**账号** `DSH_HEALTH_USER` / `DSH_HEALTH_PASS`
 （无人值守用这个：循环自己 POST `/api/auth/login` 换会话，**会话过期会自动重登一次**），或给现成会话

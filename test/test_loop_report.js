@@ -508,15 +508,16 @@ const tmp44 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep44-"));
  * ⚠ 夹具的诚实边界：这个根上**只有** `chain.product-missing`，但**整仓的门禁状态**会额外造出 `gate.red`
  *   （工作区里有超长热文件时 lint 就是红的 —— 本轮运维自己撞上过一次，见 roadmap §二百五十一）
  *   ⇒ 断言只问"**这条** blocker 有没有被点名"，绝不假设"全场只剩它一条"。 */
-const cli44 = (focus, skip) => {
+const cli44 = (focus, skip, extra) => {
   fs.mkdirSync(path.join(tmp44, "data"), { recursive: true });
-  const args = [P("scripts", "loop.js"), "--once", "--dry", "--dir=" + path.join(tmp44, "data")];
+  const args = [P("scripts", "loop.js"), "--once", "--dir=" + path.join(tmp44, "data")].concat(extra || ["--dry"]);
   if (focus) args.push("--focus=" + focus);
   if (skip) args.push("--skip=" + skip);
-  try { return execFileSync(process.execPath, args, { encoding: "utf8" }); }
-  catch (e) { return String((e.stdout || "") + (e.stderr || "")); }
+  const r = require("child_process").spawnSync(process.execPath, args, { encoding: "utf8" });   /* spawnSync：非 0 退出**不抛**（N46 要读退出码） */
+  return { code: r.status, out: String((r.stdout || "") + (r.stderr || "")) };
 };
-const out44gate = cli44("gate"), out44data = cli44("data"), out44none = cli44(""), out45skip = cli44("", "data.chain-step");
+const R44gate = cli44("gate"), R44data = cli44("data"), R44none = cli44(""), R45skip = cli44("", "data.chain-step");
+const out44gate = R44gate.out, out44data = R44data.out, out44none = R44none.out, out45skip = R45skip.out;
 const line44 = (s, re) => (s.split("\n").filter(l => (re || /落在本轮/).test(l))[0] || "").trim();
 chk("★ N44（端到端）：`--focus=gate` 而那条 data blocker 落在 focus 外 ⇒ 汇总**点名**它并给出出路",
   /落在本轮 `--focus=gate` \*\*之外\*\*/.test(out44gate) && /chain\.product-missing（data）/.test(out44gate) && /用对应的 --focus 再跑一轮/.test(out44gate),
@@ -550,6 +551,23 @@ chk("★ N45（端到端）：`--skip=data.chain-step`（该 blocker 的动作�
   line44(out45skip, /被本轮 `--skip`/).slice(0, 130) || "（没有这一行）");
 chk("★ N45 负向：同一条命令**不给** `--skip` ⇒ 这句不出现（二者互为判据：只看单侧分不清「没印」与「没走到」）",
   !/被本轮 `--skip` 全部排除/.test(out44none), "点名行=" + JSON.stringify(line44(out44none, /--skip/)));
+
+/* ---------------- N46. `--dry` 的退出码也必须走同一份"blocked"判断 ---------------- */
+sec("N46 · `--dry` 的退出码：**计划为空 + 有 blocker ⇒ 4**（旧行为：dry 自己印着「这不是收敛」却退出 0）");
+/* 为什么这条是运维级的：`--help` 与方案写着「4 = blocked」，而 `docs/deploy.md` 给的首发 systemd unit
+ * **就是** `--dry` —— systemd / 监控读的只有退出码。用 `--focus=data --skip=data.chain-step` 是**故意**的：
+ * 它把 `gate.red`（整仓 lint 红时才出现）连同数据动作一起挡在外面 ⇒ 这一轮"计划为空 + 有 blocker"与仓库状态**无关**。
+ * ⚠ 故意**不**断言 `--focus=gate` 那条的退出码：lint 红时它有计划动作（fixer）⇒ 0，绿时计划为空 ⇒ 4 —— 那是仓库状态，
+ *   不是被测语义（上一轮就栽在"夹具依赖整仓门禁状态"上，见 roadmap §二百五十一）。 */
+const R46dry = cli44("data", "data.chain-step");
+const R46real = cli44("data", "data.chain-step", []);                       /* 同根同参的**真跑**（不写 --dry）；计划为空 ⇒ 什么都不会执行 */
+chk("★ N46（端到端）：`--dry` 遇到「计划为空 + 有 blocker」⇒ 退出码 **4**，且汇总说明这是 **dry 的预判**",
+  R46dry.code === 4 && /没有可用动作/.test(R46dry.out) && /`--dry` 的\*\*预判\*\*/.test(R46dry.out),
+  "exit " + R46dry.code);
+chk("★ N46：与**真跑**同一个答案（同根同参 ⇒ 真跑记 `blocked`、exit 4）—— 证明 dry 的 4 不是自己乱报，两边不会各说各话",
+  R46real.code === 4 && /记 `blocked`/.test(R46real.out), "真跑 exit " + R46real.code);
+chk("★ N46 负向：dry 但计划**非空**（`--focus=data` 那条有 13 个动作）⇒ 仍然 0（dry 不执行 ⇒ 只有「计划为空」这一种情形可判定）",
+  R44data.code === 0, "focus=data exit " + R44data.code);
 try { fs.rmSync(tmp44, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
 H.done();

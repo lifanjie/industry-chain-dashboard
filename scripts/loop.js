@@ -127,7 +127,8 @@ function help() {
     "  --rounds=N              最多跑 N 轮（无事可做 / 状态没变即提前结束）",
     "  --every=MIN             多轮之间等待的分钟数",
     "  --budget=MIN            总预算（分钟）；不足即停",
-    "  --dry                   只诊断与出计划，**不写任何文件、不执行**",
+    "  --dry                   只诊断与出计划，**不写任何文件、不执行**（⚠ 退出码按**同一份判断**：\n" +
+    "                          `plan 为空 + 有 blocker` 也退出 4（blocked）—— 首发 systemd unit 就是 --dry，读的只有退出码）",
     "  --focus=data,picks,gate,robust   只处理这几类（默认全部；取值进白名单）",
     "  --skip=动作id[,…]       计划里跳过这些动作（取值必须是已登记的动作 id）",
     "  --auto-commit           验证全绿后自动 git commit（每轮一个提交、可逐个 revert）",
@@ -324,7 +325,15 @@ async function main() {
     : [await core.runRound(common)];
 
   const failed = results.filter(r => r.phase === "failed");
-  const blocked = results.filter(r => r.phase === "blocked");
+  /* ★ N46：`--dry` 轮次的 `phase` 被写成 `"dry"`（`loop_core` 的 dry 分支）⇒ "计划为空但有 blocker" 这条
+   *   **判断**在这份过滤里丢掉了，于是那一轮**退出码 0**（实测 2026-09-27：`--dry --focus=data --skip=data.chain-step`
+   *   印着"没有可用动作 —— 这不是收敛"、退出码 0；同一条命令去掉 `--dry` ⇒ 真跑 `blocked`、退出码 4）。
+   *   矛盾的两头都是"给人看的"：`--help` 与方案写着「4 = blocked」，而 `docs/deploy.md` 给的首发 systemd unit
+   *   **正是** `--dry` —— systemd 与监控读的偏偏只有退出码。这里按 **R11 ① 的同一条形状**（计划为空 && 有 blocker）
+   *   把 dry 轮补进 `blocked`：dry 不执行 ⇒ "真跑会 blocked"只有这一种情形可判定（有动作的那些要跑完才知道，
+   *   所以 dry **不**会因为"计划非空"就退出 4）。 */
+  const dryWouldBlock = r => r.phase === "dry" && (r.plan || []).length === 0 && (r.counts || {}).blocker > 0;
+  const blocked = results.filter(r => r.phase === "blocked" || dryWouldBlock(r));
   const unsafe = results.filter(r => r.phase === "unsafe");
   const ledgerBad = results.filter(r => r.ledger && r.ledger.ok === false);
   const committed = results.filter(r => r.git && r.git.committed);
@@ -358,7 +367,8 @@ async function main() {
   const deferred = results.reduce((a, r) => a.concat((r.executed || [])
     .filter(x => x.status === "deferred" || x.status === "pending").map(x => x.action)), []);
   if (deferred.length) console.log("  待开闸/待 agent：" + Array.from(new Set(deferred)).join("、"));
-  if (blocked.length) console.log("  ⚠ " + blocked.length + " 轮 `blocked`：**有 blocker 但没有可用动作** —— 这不是收敛，需要人来判断");
+  if (blocked.length) console.log("  ⚠ " + blocked.length + " 轮 `blocked`：**有 blocker 但没有可用动作** —— 这不是收敛，需要人来判断" +
+    (blocked.filter(r => r.phase === "dry").length ? "（其中 " + blocked.filter(r => r.phase === "dry").length + " 轮是 `--dry` 的**预判**：dry 也按同一份判断退出 4）" : ""));
   /* ★ N44：那句"没有可用动作 / 这不是收敛"必须分清"**真的没有**"与"**被 `--focus` 挡在外面**"。
    *   实测（2026-09-27）：`--focus=gate` 在一个只有 data blocker 的数据根上印"没有可用动作"，
    *   同一条命令改成 `--focus=data` 立刻计划出 **13** 个动作 ⇒ 不说清这句会让人以为"循环修不了数据"。 */

@@ -267,6 +267,10 @@ node scripts/loop.js --list-actions
 **退出码**：`0` 正常 / `1` 有轮次 `failed`、`unsafe` 或台账没写成 / `2` 参数错 / `3` 内部错 /
 **`4` `blocked`**（有 blocker 但没有可用动作 —— 无人值守的 cron 应当把 4 当成"要人来看"，
 而不是当成"一切正常"）。`unsafe` 同样要人看：那是"git 中途读不到、改了什么无法确认"。
+⚠ **`--dry` 也走同一份判断**（N46，2026-09-27）：dry 轮的 `phase` 记 `dry`，但"计划为空 + 有 blocker"这一种情形
+**是可判定的**（dry 不执行 ⇒ 有动作的那些要跑完才知道）⇒ `--dry` 同样退出 **4**。
+这条不是洁癖：`docs/deploy.md` 给的**首发 systemd unit 就是 `--dry`**，而 systemd 与监控读的只有退出码
+—— 旧实现印着"这不是收敛"却退出 0，等于把"要人来看"报成了"一切正常"（`--focus=data` 计划出 13 个动作时仍是 0）。
 
 两个"开闸"开关的语义（都在方案 §2 的红线里）：
 `--allow-baseline-update` 允许**写门禁基线**；`--allow-push` 允许**有外部副作用的动作**
@@ -667,6 +671,19 @@ node scripts/loop.js --list-actions
   （266 = 基线 261 + 容差 5）⇒ 那边**一行都加不得**，新用例只能进 `test_loop_report.js`（无基线、上限 800）。
   判据：`test/test_loop_report.js` §N45 四条（`actionIds` 映射 + `skippedBlockers` 全跳与三条边界 + 端到端
   `--skip=data.chain-step` 点名 + 不给 `--skip` 不出现）；报告套件 **76 → 81 项**、13.6s → **14.9s**（只多 1 次 spawn）。
+- **N46（`--dry` 的退出码也必须走同一份 `blocked` 判断；2026-09-27 顺着"cron 唯一读的维度"查出来的）**：
+  dry 轮的 `phase` 被写成 `"dry"` ⇒ CLI 里 `results.filter(r => r.phase === "blocked")` **永远为空** ⇒
+  实测：`--dry --focus=data --skip=data.chain-step`（空数据根）印着"有 1 条 blocker 但**没有可用动作** —— 这不是收敛"，
+  **退出码 0**；同一条命令去掉 `--dry` ⇒ 真跑记 `blocked`、**退出码 4**。两处输出**互相矛盾**，而且矛盾的两头
+  都是"给人看的"：`--help` 与 §一写着「4 = blocked」，`docs/deploy.md` 给的**首发 systemd unit 正是 `--dry`**
+  —— systemd 与监控读的偏偏只有退出码（`AGENTS.md` 也点明"无人值守必须会读退出码"）。
+  修法：CLI 按 **R11 ① 的同一条形状**（计划为空 && 有 blocker）把 dry 轮补进 `blocked`：
+  `dryWouldBlock = r => r.phase === "dry" && r.plan.length === 0 && r.counts.blocker > 0`。
+  ⚠ **只补这一种情形**：dry 不执行 ⇒ "有动作的那些"要跑完才知道（`deferred`/`verified`/`failed` 不可预判），
+  所以计划非空时 dry **照旧退 0**；汇总那行会注明"（其中 N 轮是 `--dry` 的**预判**）"，不冒充真跑。
+  判据：`test/test_loop_report.js` §N46 三条（dry 计划空 + blocker ⇒ **4** 且说明是预判 /
+  **同根同参的真跑也是 blocked+4**（证明 dry 的 4 不是自己乱报）/ dry 但计划非空 ⇒ 仍 **0**）。
+  顺带把 `--help` 与 `AGENTS.md` 的一句话、`docs/deploy.md` 的 systemd 注释补上（这条契约以前只在"退出码"那行里）。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里
