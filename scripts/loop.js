@@ -190,7 +190,7 @@ function showStatus(o) {
     console.log("  第 " + String(r.n).padStart(3) + " 轮  " + String(r.at).slice(0, 19).replace("T", " ") +
       "  " + String(r.phase).padEnd(10) +
       " issues=" + (r.issues || []).length + "  动作=" + ((r.executed || []).filter(x => x.status === "ok").length) +
-      "  验证=" + (r.verify ? (r.verify.ok ? "通过" : "未过") : "—") +
+      "  验证=" + (r.verify ? (r.verify.applicable === false ? "无需" : (r.verify.ok ? "通过" : "未过")) : "—") +
       (r.git && r.git.sha ? "  sha=" + String(r.git.sha).slice(0, 8) : "") +
       (r.git && r.git.reverted ? "  **已回滚**" : "") +
       (r.ledger && r.ledger.ok === false ? "  **台账未写成**" : ""));

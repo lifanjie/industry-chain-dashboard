@@ -249,7 +249,7 @@ function diagnose(obs, ctx) {
     else issues.push({ id: "loop.repeat:" + x.id, focus: "robust", level: "warn", repeated: x.rounds, escalated: true, baseLevel: "info",
       title: "`" + x.id + "` 已连续 " + x.rounds + " 轮未消（自动修复无效）",
       evidence: "台账里最近 " + x.rounds + " 轮都命中同一条 ⇒ 升级为人工/agent 处理，别再加一轮同样的动作",
-      actions: c.agentCmd ? [{ action: "agent.dossier", args: { topic: "repeat:" + x.id }, why: "自动修复已被证明无效" }] : [] });
+      actions: [{ action: "agent.dossier", args: { topic: "repeat:" + x.id }, why: "自动修复已被证明无效 ⇒ 交出去；**不许**因为「这一轮恰好没观测到它」就变成没有动作的「收敛」" }] });
   });
   issues.sort((a, b) => (LEVEL_RANK[a.level] - LEVEL_RANK[b.level]) || a.id.localeCompare(b.id));
   const counts = { blocker: 0, warn: 0, info: 0 }; issues.forEach(i => { counts[i.level]++; });

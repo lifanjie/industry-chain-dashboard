@@ -1,0 +1,72 @@
+#!/usr/bin/env node
+/* =============================================================================
+ * test_loop_report.js — Loop Engineering 的**读数诚实性**（第四套，2026-09-27 新开）
+ *
+ * 为什么另起一套：`test_loop_regressions.js` 已顶到 `lint.js` 对新文件的 **800 行硬上限**
+ *   （实测 800/800，上一轮是压缩表头才塞进去的），而"运维读到的字不许比事实乐观"这一族断言
+ *   与它原来的题材（实跑回归 N6/N7/N15–N23）不同 ⇒ 按关注点拆（与当初从 `test_loop_safety.js`
+ *   拆出 regressions 同一个理由，见 `_loop_fixtures.js` 头部）。共享件仍是 `_loop_fixtures.js`。
+ *
+ * 本套守的两件事，都是**读数**问题（不是新能力）：
+ *   N24 · `--status` 的「验证=」不许把"这一轮**根本没有可验的东西**"印成「通过」。
+ *         实测台账第 20 轮：`deferred` + 动作 0，状态表却印 `验证=通过`（旧实现只有
+ *         "verify 存在 ⇒ ok ? 通过 : 未过"，而 `verify.ok=true` 是因为阶梯 `applicable:false`
+ *         —— 台账**没存**这个字段）。判据 = `loop_verify.ladder().applicable`，一路存进台账。
+ *   N25 · 自省的**合成分支**（台账里连续 ≥3 轮、但**本轮恰好观测不到**那个 issue）也必须给动作。
+ *         旧行为：只有配了 `--agent-cmd` 才有动作 ⇒ 没配时它是个**没有动作的 warn**，
+ *         计划为空 ⇒ 整轮被报成「收敛」（实测 `loop.repeat:health.warn` 连续 5 轮那阵子就是这一格）。
+ *         这和 R11「我修不了不许说成没事可做」是同一条纪律的两个面。
+ * ========================================================================== */
+"use strict";
+const fs = require("fs"), os = require("os"), path = require("path");
+const { execFileSync } = require("child_process");
+const ROOT = path.resolve(__dirname, "..");
+const P = (...a) => path.join(ROOT, ...a);
+const F = require("./_loop_fixtures.js");
+const DG = require(P("src", "core", "loop_diag.js"));
+const V = require(P("src", "core", "loop_verify.js"));
+const H = F.makeHarness("Loop Engineering · 读数诚实性（验证= 的第三格 / 自省的合成分支）");
+const chk = H.chk, sec = H.sec;
+
+H.begin();
+
+/* ---------------- N24. `验证=` 的第三个取值 ---------------- */
+sec("N24 · `验证=` 不许把「没有可验的东西」印成「通过」（判据 `ladder().applicable` 一路进台账）");
+const lad = (over) => V.ladder(Object.assign({ need: "data", executed: [], diagBefore: { issues: [] }, diagAfter: { issues: [] }, obsBefore: null, obsAfter: null }, over || {}));
+chk("★ N24：本轮无动作（need=none）⇒ `applicable=false` 而 `ok=true` —— 正是旧实现印「通过」的那一格",
+  V.ladder({ need: "none" }).applicable === false && V.ladder({ need: "none" }).ok === true);
+chk("★ N24：有计划但**一个动作都没成功**（动作 0）⇒ 同样 `applicable=false`", lad().applicable === false && lad().ok === true);
+chk("★ N24 负向（守卫不许空转）：有成功的 data 动作 ⇒ `applicable=true`（这轮真的验过东西）",
+  lad({ executed: [{ action: "data.chain-step", status: "ok", args: { step: "sectors" } }] }).applicable === true);
+chk("★ N24：`loop_core` 真的把 `applicable` 写进台账（加了字段没人读 = 本仓点过名的「光打标没人读」）",
+  /applicable: v\.applicable/.test(fs.readFileSync(P("src", "core", "loop_core.js"), "utf8")));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "looprep-"));
+try {
+  const d = path.join(tmp, "data"); fs.mkdirSync(d, { recursive: true });
+  const row = (n, phase, verify) => ({ n: n, at: "2026-09-27T00:0" + n + ":00.000Z", phase: phase, issues: ["flow.missing-old"], issueDetail: [], executed: [], verify: verify, git: {} });
+  fs.writeFileSync(path.join(d, "loop_log.json"), JSON.stringify({ version: 1, rounds: [
+    row(1, "deferred", { ok: true, codeOk: true, dataOk: true, level: "none", applicable: false, checks: [] }),
+    row(2, "failed", { ok: false, codeOk: true, dataOk: false, level: "data", checks: [] }),   /* 老台账：没有 applicable 字段 */
+    row(3, "verified", { ok: true, codeOk: true, dataOk: true, level: "data", applicable: true, checks: [] })
+  ] }), "utf8");
+  const st = execFileSync(process.execPath, [P("scripts", "loop.js"), "--status", "--dir=" + d], { encoding: "utf8" });
+  const line = (n) => st.split("\n").filter(l => new RegExp("第\\s+" + n + " 轮").test(l))[0] || "";
+  chk("★ N24（端到端）：`--status` 把 `applicable=false` 的那轮印成 `验证=无需`（实测第 20 轮就是这一格）",
+    /验证=无需/.test(line(1)), line(1).trim().slice(0, 90));
+  chk("★ N24 负向：**老台账**（没存 `applicable`）不许被误判成「无需」—— 仍按 `ok` 印 `未过`",
+    /验证=未过/.test(line(2)), line(2).trim().slice(0, 90));
+  chk("N24：`applicable=true` 且 `ok` ⇒ 仍印 `通过`（三格都验到）", /验证=通过/.test(line(3)), line(3).trim().slice(0, 90));
+} finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ } }
+
+/* ---------------- N25. 自省的合成分支必须给动作 ---------------- */
+sec("N25 · 自省的合成分支（本轮观测不到那个 issue）也必须给动作，否则整轮会被报成「收敛」");
+const repLed = (n) => ({ rounds: Array.from({ length: n }, () => ({ issues: ["health.warn"] })) });
+const dSyn = DG.diagnose(F.dayObs({ health: null }), Object.assign({}, F.CTX_OK, { ledger: repLed(3) }));
+const syn = dSyn.issues.filter(i => /^loop\.repeat:/.test(i.id))[0] || {};
+chk("★ N25：`health.warn` 连续 3 轮 + 本轮健康面取不到 ⇒ 合成的 `loop.repeat:health.warn` 带动作，计划不再为空（不再「收敛」）",
+  !!syn.id && (syn.actions || []).length > 0 && DG.plan(dSyn.issues, {}).length > 0,
+  JSON.stringify(DG.plan(dSyn.issues, {}).map(p => p.action)) + " ｜ " + String(syn.id));
+chk("★ N25 负向（守卫不许空转）：只连续 2 轮 ⇒ 不合成、也没有任何 `loop.repeat:*`",
+  DG.diagnose(F.dayObs({ health: null }), Object.assign({}, F.CTX_OK, { ledger: repLed(2) })).issues.every(i => !/^loop\.repeat:/.test(i.id)));
+
+H.done();

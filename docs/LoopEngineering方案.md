@@ -120,7 +120,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | 14 | `git.dirty` | gate | warn | 工作区有改动（或 `git status` 读不到） | 无（并触发 R2/R2b 的过滤） |
 | 15 | `repo.clean` | gate | info | 门禁探针全绿且工作区干净 | 无 |
 | 16 | `picks.dossier` | picks | info | 每轮（`--focus` 含 picks 时）固定产出 | `agent.dossier`（仅当配了 `--agent-cmd`） |
-| 合 | `loop.repeat` | robust | warn | 同一 issue **连续 ≥3 轮**未消 ⇒ 自动修复无效 | **在位**分支：升级该 issue 并**撤下它的 `force` 动作**（N22）⇒ 改出 `agent.dossier`；**合成**分支（本轮未命中）：`agent.dossier`（仅当配了 `--agent-cmd`） |
+| 合 | `loop.repeat` | robust | warn | 同一 issue **连续 ≥3 轮**未消 ⇒ 自动修复无效 | **在位**分支：升级该 issue 并**撤下它的 `force` 动作**（N22）⇒ 改出 `agent.dossier`；**合成**分支（本轮未命中）：`agent.dossier`（**总是**给 —— N25：否则它会是个没有动作的 warn，整轮被报成「收敛」） |
 
 **`loop.repeat` 是这套东西的"自省"**：没有它，循环会永远重复同一件无效的事，并且每轮都"成功"。
 ⚠ 这句话在 2026-09-27 之前**代码上并不成立**：升级只改等级、动作照发（实测第 17/18/19 轮连打三次
@@ -189,6 +189,9 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   要看结构化字段就读 `issueDetail`（与 `--json` 是**同一个对象**，因为 `--json` 打的就是 `rounds: results`）。
   例：`{"id":"flow.carried","level":"warn","baseLevel":"info","escalated":true,"repeated":13,"actions":0}`
   ⇒ 下游脚本据此区分「**稳态沉淀**（`escalated:true`）」与「**新鲜告警**（`escalated:false`，此时 `baseLevel===level`）」。
+  `verify` = `{ok, codeOk, dataOk, level, applicable, checks}`：⚠ **`applicable` 是本轮新增（N24，第 22 轮起）**，
+  `false` = 阶梯跑了但**一条判据都不适用**（这一轮没有可验的东西）—— `--status` 的 `验证=` 因此有三格：
+  `通过` / `未过` / **`无需`**（老台账没有该字段 ⇒ 照旧按 `ok` 印，**不**误判成「无需」）。
   ⚠ **该字段按轮可选**：字段上线（**第 14 轮**，2026-09-27）之前写的轮次**没有** `issueDetail`。
   只读 `data/loop_log.json` 的下游**先读台账头的 `detailFrom`**（= 本台账里第一个带该字段的轮号；
   一轮都没有 ⇒ `null`）⇒ `round.n >= detailFrom` 才有结构化字段；缺字段时只当 id 数组用、
@@ -393,6 +396,25 @@ node scripts/loop.js --list-actions
   "本轮没观测到健康面"、`flow.carried` 的非交易日降级）照旧在 3 轮后升级（N16 那条判据原样保留、仍是负向守卫）。
   判据：`test/test_loop_regressions.js` §N23 三条（`repo.clean` / `picks.dossier` 连续 3 轮仍是 info
   且 `repeats()` 不返回 / 负向 `health.unobserved` 照旧 `warn ← info ×3`）。
+- **N24（`验证=` 的第三格：**没有可验的东西 ≠ 通过**；2026-09-27 运维自查看到台账视图抓到）**：
+  `--status` 的台账表把第 20 轮印成 `deferred … 动作=0 … 验证=通过` —— 那一轮**一个动作都没执行**，
+  `verify.ok=true` 只是因为阶梯的 `applicable:false`（"本轮没有需要验证的动作"），而 `loop_core` 存台账时
+  **把这个字段丢了**（只存 `{ok, codeOk, dataOk, level, checks}`）⇒ 视图只剩"通过/未过"两格可印。
+  修法是把**阶梯自己的判断**（不是另算一个"有没有动作"的代理判据）存进台账：`ladder()` 多返回
+  `applicable = parts.some(p => p.applicable)`，`loop_core` 原样记，`--status` 印 `无需`。
+  ⚠ **老台账不误判**：字段之前的轮次按 `ok` 照旧印（判据用 `=== false` 严格比，不是 falsy）。
+  判据：`test/test_loop_report.js` §N24 七条（三种取值 + 端到端三格 + "`loop_core` 真的写进台账"的静态守卫）。
+- **N25（自省的**合成分支**也必须给动作；同上）**：自省有两条分支 —— 在位（本轮仍命中）与合成（台账里连续 ≥3 轮、
+  但**本轮恰好观测不到**那个 issue，例：健康面这一轮取不到时的 `health.warn`）。N22 之后在位分支总会给动作，
+  合成分支却仍是"仅当配了 `--agent-cmd`" ⇒ 没配时它是一个**没有动作的 warn**，计划为空 ⇒
+  整轮被报成 **`noop`（收敛）**。这与 R11"我修不了不许说成没事可做"直接冲突（实测：`loop.repeat:health.warn`
+  连续 5 轮那阵子，dry 的输出就是"无事可做 ⇒ 收敛"）。修法：合成分支**总是**给 `agent.dossier`
+  （未配 `--agent-cmd` 时它是 `pending` ⇒ 这轮记 `deferred`"不算成功"）。
+  判据：`test/test_loop_report.js` §N25 两条（合成必带动作 + 负向"只连续 2 轮不合成"）。
+- **新套件 `test/test_loop_report.js`（第四套，N24/N25 的落脚点）**：`test_loop_regressions.js` 已顶到
+  `lint.js` 对新文件的 800 行硬上限（实测 800/800）⇒ 按关注点拆（与当初从 `test_loop_safety.js` 拆出
+  regressions 同一个理由）。⚠ 拆出来**不需要动任何基线**：门禁棘轮只拦"移除"，新套件在运行期断言棘轮里
+  是 note"未入基线"；只需 `package.json` 的 check/test:all + `deploy/ci.sh` 两处登记（漏登记会被 CI 一致性判违例）。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里

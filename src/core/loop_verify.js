@@ -175,7 +175,7 @@ function verifyDeep(ctx) {
 /**
  * 完整阶梯。
  * @param ctx { need:"none"|"data"|"code"|"agent", touched, ... }
- * @returns { ok, codeOk, dataOk, level, checks, gateOut }
+ * @returns { ok, codeOk, dataOk, applicable, level, checks, gateOut }
  *   ⚠ **必须分档**：`ok` 是"全都过了"，但编排层决定「回不回滚」时要看的是 `codeOk`
  *     —— 一条 HTTP 健康探测没复核成功（`dataOk=false`）**绝不该**推翻已经过 `npm run check`
  *     的代码改动。这就是 A3 的残留形态：旧实现只有单一的 `ok`，于是数据侧的结论能触发代码回滚。
@@ -199,6 +199,7 @@ function ladder(ctx) {
     codeOk: codeParts.length ? codeParts.every(p => p.ok) : true,
     dataOk: dataPart ? dataPart.ok : true,
     dataHardOk: dataPart ? dataPart.hardOk !== false : true,   /* N2：硬判据单独一档，进退出码 */
+    applicable: parts.some(p => p.applicable),   /* N24：这一轮**到底有没有可验的东西**（false = 阶梯跑了但一条判据都不适用） */
     level: need,
     checks: parts.reduce((a, p) => a.concat(p.checks), []),
     gateOut: (gatePart && gatePart.out) || ""

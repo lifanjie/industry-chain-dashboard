@@ -16,6 +16,7 @@
 #   test_loop        Loop Engineering 的观测/诊断/计划/白名单（离线、< 1s）
 #   test_loop_safety 环路**跨层安全不变量**：git 事务 / 验证阶梯 / 整轮编排 / 退出码契约（< 1s）
 #   test_loop_regressions 环路**实跑回归**：数值参数必须 exit 2 / 数据根"被忽略"的判据是写入物（< 1s）
+#   test_loop_report 环路**读数诚实性**：`验证=` 的第三格（无动作 ≠ 通过）/ 自省的合成分支必须给动作（< 1s）
 #   loop_a4_selfcheck  ★ A4 的**真 git**往返（离线套件不跑真 git；这条补上"git 的字节能不能还原"）
 #   check_requires  全仓静态 require 路径完整性
 #   pack_deploy --check   前端标签 ↔ 白名单 ↔ 后端依赖闭包 ↔ 隐私排除
@@ -65,6 +66,7 @@ if [ "$FAST" = "0" ]; then
   run "环路套件"        node test/test_loop.js
   run "环路安全套件"    node test/test_loop_safety.js
   run "环路实跑回归"    node test/test_loop_regressions.js
+  run "环路读数诚实性"  node test/test_loop_report.js
   run "鉴权套件"        node test/test_auth.js
   run "事件委托套件"    node test/test_delegation.js
   run "筹码套件"        node test/test_cyq.js

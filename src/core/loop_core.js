@@ -295,7 +295,7 @@ async function runRound(opts) {
     executed: result.executed, healthRefreshed: result.healthRefreshed,
     deep: o.deep, gateCmd: o.gateCmd, gateTimeoutMs: o.gateTimeoutMs, runGate: o.runGate
   });
-  result.verify = { ok: v.ok, codeOk: v.codeOk, dataOk: v.dataOk, level: v.level, checks: v.checks };
+  result.verify = { ok: v.ok, codeOk: v.codeOk, dataOk: v.dataOk, level: v.level, applicable: v.applicable, checks: v.checks };
   v.checks.forEach(c => log("    " + (c.ok ? "✓" : "✗") + " " + c.name + " —— " + c.detail));
 
   /* ---- phase 一律从 executed + 阶梯的**分档**结论派生
