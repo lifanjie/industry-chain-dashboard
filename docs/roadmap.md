@@ -1418,6 +1418,11 @@ data/loop_log.json 第 16 轮  data.chain-step {"step":"sectors"}           → 
 没配时它与在位分支的行为不一致（本轮**没动**，因为它只在"健康面这一轮取不到"时出现，先留观察）；
 ② 退出码：实测这类轮次从 `failed`（exit 1）变成 `deferred`（exit 0）—— 本轮由 `pending` 动作
 撑着"不算成功"，**exit 仍是 0**；"要不要让'升级后无可用动作'直接进退出码 4（blocked，需人看）"是下一个决定。
+③ **观察到的下一条**（本轮**没动**，只留证）：自省把**每轮常态命中**的 info 也升级了 ——
+`node scripts/loop.js --once --dry` 实测 `[warn]（⇧ 已升级：原等级 info → warn，连续 3 轮未消） repo.clean —— 门禁探针全绿、工作区干净`
+（诊断因此从 warn 4 变 warn 5）。这类 issue 的"连续"**不含信息**（`repo.clean` 与 `picks.dossier` 设计上每轮都该命中），
+与 N16 那条"真正的 info 条件（如 `health.unobserved`）被抬成 warn 要在印刷上说清"是两件事：
+前者应当**从自省的范围里排除**（判据：常态命中项不许进 repeats/不许升级），后者保持现状。要不要动是下一个决定。
 
 
 
