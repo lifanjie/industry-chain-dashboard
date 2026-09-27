@@ -272,6 +272,10 @@ function statusJson(o) {
   const rbFacts = rollbackFacts(o.dir, led.rounds);   /* ★ N67：留证事实只算一次，聚合那句与明细那段共用 */
   /* ★ N74：**这份台账是不是在这个数据根上跑出来的**（轮次里记着当时的 `dir`）—— 事实给一次，两面共用。 */
   const rmF = require("../src/core/loop_ledger.js").rootMismatch(led.rounds, o.dir);
+  /* ★ N98：**"这份台账是不是当前数据根跑的"的覆盖率** —— `rootMismatch` 只在**发现不一致**时说话，
+   *   于是 `null` 同时代表"都核过了、对得上"与"**一轮都没记 dir，根本判不了**"（实测 12 轮全无 dir 的台账
+   *   在两面上与"就是这份跑的"一模一样）。载荷里补一格只说覆盖率的事实。 */
+  const rdF = require("../src/core/loop_ledger.js").rootDirFacts(led.rounds, o.dir);
   /* ★ N90：**证据包缺失也要进聚合**（`attention`/`needsHuman`）—— N65 只把它放进了载荷与明细行，
    *   于是 agent 只读 `needsHuman` 时那一格是 `false`（实测：记录指向不存在的 brief ⇒ `briefs.missing` 有、
    *   `attention:[]`、`needsHuman:false`）⇒ "唯一且不可重生成的证据没了"被读成"没人需要看"。
@@ -298,7 +302,7 @@ function statusJson(o) {
      *   `ledgerNotWritten` 与表格、`attentionItems()` **同窗**（最近 10 轮），不是"全台账"：
      *   窗口外那 190 轮的老失败在台账里仍然查得到，但不该让这一行**永远在报警**（见 §N58）。 */
     shapeEvidence: led.shapeEvidence || null, shapeEvidenceFresh: led.shapeEvidenceFresh === true, shapeEvidenceError: led.shapeEvidenceError || null, ledgerError: led.error || null,
-    rootMismatch: rmF,
+    rootMismatch: rmF, rootDirs: rdF,
     rollback: rbFacts,
     revertedNoEvidence: led.rounds.filter(r => r.git && r.git.reverted && !r.botched).length,
     ledgerNotWritten: led.rounds.slice(-10).filter(r => r.ledger && r.ledger.ok === false).map(roundNo),
@@ -316,8 +320,9 @@ function statusJson(o) {
       + "`rounds`/`firstRound`/`detailFrom`/`fieldFrom`/`badRounds`/`lastRound` = 台账头与全台账；"
       + "`quarantined`/`quarantineError`/`quarantinePending`/`shapeEvidence`/`shapeEvidenceFresh`/`shapeEvidenceError`/`shapeEvidencePending`/`ledgerError` = 本次读盘看到的状态（只读命令不会去写，pending 就是「真跑会做」）；"
       + "`conflicts`/`parkedRounds`/`unreadableConflicts`/`parkedNumbers`/`collisionNumbers` = 数据根里**全部**并发留证；"
-      + "`rollback`/`revertedNoEvidence`/`briefs`/`rootMismatch` = 全台账逐轮核对（`rootMismatch` 只算记了 `dir` 的轮次）；"
+      + "`rollback`/`revertedNoEvidence`/`briefs`/`rootMismatch` = 全台账逐轮核对（`rootMismatch` 只算记了 `dir` 的轮次；`rootDirs` 是那个覆盖率的**分子/分母** —— 它 `allUncheckable` 时 `rootMismatch` 会是 null，那是「**判不了**」不是「一致」）；"
       + "`ledgerNotWritten`/`briefNotWritten`/`waits`/`repeats` = **最近 10 轮**（`repeats` 的 id 与连续轮数由 `loop_diag.repeats()` 唯一实现给出；`flow.carried`/`flow.missing-*` 这类**常态**项在其中，是「自动修复已证明无效」的判据）；"
+      + "`rootDirs` = 「这份台账是不是当前数据根跑的」的**覆盖率**（`allUncheckable` 为真时 `rootMismatch` 是 null，那是「判不了」不是「一致」）；"
       + "`attention`/`needsHuman` **只看台账**（相位/写失败那几条同样走 10 轮窗口）；数据面请另跑 `--dry` 看诊断"
   }, null, 2));
   return EXIT.OK;
@@ -370,7 +375,7 @@ function showStatus(o) {
   const rbFacts = rollbackFacts(o.dir, led.rounds);
   const bf = briefFacts(o.dir, led.rounds);   /* ★ N90：证据包事实也要**先算**（聚合面与下面的明细行共用同一份） */
   const troubleH = { corrupt: led.quarantined ? ("已留证改名 " + path.basename(led.quarantined)) : (led.quarantinePending ? "只读命令没动文件；真跑会改名留证" : (led.quarantineError || led.error || null)), badRounds: led.badRounds, shapeEvidence: led.shapeEvidence };
-  const need = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: cf.files.length, conflictRounds: cf.rounds, conflictUnreadable: cf.unreadable.length, conflictCollisions: cf.collisions.length, repeats: rep, rollback: rbFacts, now: Date.now(), rootMismatch: require("../src/core/loop_ledger.js").rootMismatch(led.rounds, o.dir), briefsMissing: bf.filter(f => f.recorded && !f.exists).map(f => f.label), ledgerTrouble: troubleH, dir: o.dir });
+  const need = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: cf.files.length, conflictRounds: cf.rounds, conflictUnreadable: cf.unreadable.length, conflictCollisions: cf.collisions.length, repeats: rep, rollback: rbFacts, now: Date.now(), rootMismatch: require("../src/core/loop_ledger.js").rootMismatch(led.rounds, o.dir), rootDirFacts: require("../src/core/loop_ledger.js").rootDirFacts(led.rounds, o.dir), briefsMissing: bf.filter(f => f.recorded && !f.exists).map(f => f.label), ledgerTrouble: troubleH, dir: o.dir });
   const lastR = led.rounds[led.rounds.length - 1], lastMs = Date.parse(String(lastR.at || ""));
   /* ★ N64：**未来时间戳不许印成负数年龄**。实测（探针 L3，`at` 超前一年）人看的那页写着
    *   「最近一轮：第 1 轮，**-2284.9 小时前**」—— 对着这句话读不出"到底什么时候跑的"：

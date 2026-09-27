@@ -1105,3 +1105,57 @@ attention = []        needsHuman = false        ← ✗
 ④ 下一轮候选：`test_loop_cli.js` 只剩约 **24 行**余量（776/800）⇒ 下次加判据**必须先拆**；
 另外 `--status --json` 只给"最近 10 轮的汇总"（逐轮相位只有 `lastRound` 一格），
 是否把"最近 N 轮相位序列"做成机器面一格仍需**先量**。
+
+## 三百零二、"判不了"与"一致"共用一个 `null`：12 轮全没记 `dir` 的台账两面上都像"就是这份跑的"（N98）（2026-09-28）
+
+**先观测**：`git log -1` = `222e8a0`、`git status --porcelain` **空**；`node scripts/loop.js --once --dry`
+⇒ 第 **31** 轮、诊断 **6** 条（blocker **0** / warn 2 / info 4）、计划 **0** 个、收敛、**exit 0**。
+顺手把台账 30 轮的**不变量**核了一遍（只读探针）：相位分布 `noop 12 / failed 10 / deferred 8`；
+**回滚过的轮相位都是 failed**（`3(failed)`）；**执行成功数 > 计划数**的轮：无；**计划为空却执行过**的轮：无
+⇒ 这些不变量都成立（记下来，免得下轮重跑）。
+
+**做法**：顺着 N94–N97 那条"**同一件事的另一面没人说**"的线继续核。`rootMismatch()`（★ N74）回答
+"我看的是不是这一份台账"，但它在**没发现不一致**时返回 `null` —— 于是 `null` 同时代表两件完全不同的事：
+① 逐轮核过、都对得上；② **一轮都没记 `dir`，根本判不了**。实测（合成 12 轮**全无 `dir`**，
+模拟从别处搬来/手抄的台账）：
+
+| 看哪 | 实测（修前） |
+|---|---|
+| `--status --json` | `rootMismatch:null`、`needsHuman:false`、`attention:[]` |
+| 人看面 | 一个字不提（`attentionItems()` 只在**发现不一致**时才顺带说"另有 N 轮没记 dir，判不了"） |
+| 与"就是这份数据根跑的"相比 | **长得一模一样** |
+
+⇒ 这正是 §N74 当年要防的那件事（把备份/搬家副本当当前事实），只是藏在**另一个方向**里。
+
+**做了什么**（不碰任何基线）：新增 `loop_ledger.rootDirFacts(rounds)` → 载荷多一格
+`rootDirs = {total, checked, unchecked, allUncheckable}`（**只报覆盖率，不判对错**；`rootMismatch` 语义**不动**，
+免得改掉既有断言钉住的行为）。聚合面在 `allUncheckable` 时按「**判不了**」如实说一句 ——
+⚠ **不升级成 `needsHuman`**：老台账确实可能没这个字段，报成"要人看"会变成**永久报警**（§N58 的窗口教训）。
+⚠ 本套件只余 **26 行（774/800）** ⇒ 顺手把原 §4 的 `--list-actions` 视图一致性断言**就地合并**进 §5
+腾出空间（`chk(` 站点 77 → 79）。**下一次给 CLI 加判据就该真拆了**（这条已在"还剩什么"里）。
+实测真台账：`rootDirs = {total:30, checked:30, unchecked:0, allUncheckable:false}` ✓
+
+**守卫**：`test/test_loop_cli.js` §5（2 项）—— ① 12 轮全无 `dir` ⇒ `allUncheckable === true`、
+`unchecked === total`、`total === 12`、人看面按「判不了」说一句、**`needsHuman` 仍为 false**、
+且**不许**出现「另一个数据根」（那是另一件事）；② 对照（真台账 30 轮**都记了 `dir`**）⇒
+`allUncheckable === false`、`checked === total`、人看面**不许**出现那句。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_cli.js` | **79 项全通过**（77 → 79） |
+| 修后同一现场 | `rootDirs={"total":12,"checked":0,"unchecked":12,"allUncheckable":true}` / 人看有点名 / `needsHuman=false` |
+| 对照（真台账） | `rootDirs={"total":30,"checked":30,"unchecked":0,"allUncheckable":false}` |
+| `node test/test_loop_docs.js` | **8 项全通过**（键契约补 `rootDirs` 后 §5 仍逐集合一致） |
+| `npm run check` | **exit 0** —— lint 6 条全绿、验收 16 项、`assert-counts` 全部未下降 |
+
+**判据命令**：`node test/test_loop_cli.js` · `node scripts/loop.js --status --json` · `npm run check`。
+
+**还剩什么**：① **记基线**仍等你点头（`test_loop_cli.js` 现 **79** 项、`test_loop_cleanup.js` 28、
+`test_loop_docs.js` 8 都还没进 `assert_counts`）；② **加锁**、**并回命令** 仍等你拍板；
+③ 长度：`test_loop_cli.js` **794/800（只剩 6 行 ⇒ 下次必须先拆）**、`loop_core.js` 449/450、
+`test_loop_safety.js` 580/582、`test_loop_regressions.js` 800/800、`test_loop_report.js` 800/800、
+`loop_diag.js` 375/383、`test_loop_cleanup.js` 340/800、`loop_ledger.js` 361/无上限（未入基线）；
+④ 下一轮**第一件事应当是拆 `test_loop_cli.js`**（按"同一类机制"切：视图同源 / 留证事实 / 并发留证 …），
+否则任何 CLI 判据都无处可放。

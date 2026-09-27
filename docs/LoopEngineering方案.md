@@ -258,8 +258,11 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   `{ledger, rounds, firstRound, detailFrom, fieldFrom, quarantined, quarantineError, quarantinePending, shapeEvidence,
   shapeEvidenceFresh, shapeEvidenceError, shapeEvidencePending, badRounds, conflicts, parkedRounds,
   unreadableConflicts, parkedNumbers, collisionNumbers, ledgerError, rootMismatch, rollback, revertedNoEvidence,
-  ledgerNotWritten, briefNotWritten, repeats, briefs, lastRound, waits, attention, needsHuman, note}`
-  （⚠ 加键要同时改这一块 —— 否则 §5 会红；这正是本节想要的性质）。
+  ledgerNotWritten, briefNotWritten, repeats, briefs, lastRound, waits, attention, needsHuman, rootDirs, note}`
+  ⚠ ★ N98：**`rootMismatch === null` 有两种意思**（"都核过、对得上" / "**一轮都没记 `dir`，判不了**"）
+  ⇒ 所以另有 `rootDirs = {total, checked, unchecked, allUncheckable}` 报**覆盖率**：
+  `allUncheckable` 为真时聚合面按「判不了」如实说一句，但**不升级成 `needsHuman`**
+  （老台账没这个字段是正常历史，报成"要人看"会变成永久报警 —— §N58 的窗口教训）。
 - **一轮记录的字段 = 契约**（★ N83：`rounds[]` 里每条记录的字段此前**只在散文里零散提到**，
   没有一处能一眼看全、也没有门核；读 `--json` 的 agent 只能自己逆推。现在这一块由
   `test/test_loop_docs.js` §6 **拿真跑一轮的记录逐个对**：**记录里出现而这里没写的字段 = 违例**
@@ -975,7 +978,7 @@ node scripts/loop.js --list-actions
      又能读 id（`repeats[]`）。实测真台账：两面都是
      `flow.carried@30 / flow.missing-old@30 / flow.missing-recent@30 / health.unobserved@10`，逐项一致。
   ⚠ 顺带把"必需的键"清单补上 `repeats`、`note` 逐键核的标准从 29 → **30**（`keys26.length >= 26`）。
-  判据：`node test/test_loop_cleanup.js` ⇒ **21 项全通过**（15 → 18，N95 再加 3 条 → 21）；`node test/test_loop_cli.js` ⇒ **74 项全通过**；`npm run check` ⇒ exit 0。
+  判据：`node test/test_loop_cleanup.js` ⇒ **21 项全通过**（15 → 18，N95 再加 3 条 → 21）；`node test/test_loop_cli.js` ⇒ **79 项全通过**；`npm run check` ⇒ exit 0。
 - **N95（轮内诊断的**可读结论**（`title`）没进机器面：整份 `--once --dry --json` 里连判读依据都不出现；2026-09-28）**：
   顺着 N94 的"两面逐项对拍"往 `--once --dry` 这一对视图上走，先看人看面说了什么：
   「`[info] flow.carried` —— 最新存档日 20260927 有 100% 行是**搬移口径**（**非交易日快照 ⇒ 正常，不是数据问题**）」
@@ -995,6 +998,24 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N98（"判不了"与"一致"共用一个 `null`：12 轮全没记 `dir` 的台账两面上都像"就是这份跑的"；2026-09-28）**：
+  顺着 N94–N97 那条"**同一件事的另一面没人说**"的线继续核。`rootMismatch()`（★ N74）负责回答
+  "我看的是不是这一份台账"，但它在**没发现不一致**时返回 `null` —— 于是 `null` 同时代表两件完全不同的事：
+  ① 逐轮核过、都对得上；② **一轮都没记 `dir`，根本判不了**。实测（合成：12 轮**全无 `dir`**，
+  模拟从别处搬来/手抄的台账）：`rootMismatch:null`、`needsHuman:false`、`attention:[]` ——
+  与"就是这份数据根跑的"**长得一模一样**；而人看那面也一个字不提（`attentionItems()` 只在**发现不一致**时
+  才顺带说"另有 N 轮没记 `dir`，判不了"）。这正是 §N74 当年要防的那件事（把备份/搬家副本当当前事实），
+  只是这次它藏在**另一个方向**里。
+  修法（不碰任何基线）：新增 `loop_ledger.rootDirFacts(rounds)` → 载荷多一格
+  `rootDirs = {total, checked, unchecked, allUncheckable}`（**只报覆盖率，不判对错**；`rootMismatch` 语义不动，
+  免得改掉既有断言钉住的行为）。聚合面在 `allUncheckable` 时按「**判不了**」如实说一句 ——
+  ⚠ **不升级成 `needsHuman`**：老台账确实可能没有这个字段，报成"要人看"会变成**永久报警**（§N58 的窗口教训）。
+  ⚠ **本套件只余 26 行（774/800）**，所以顺手把原 §4 的 `--list-actions` 视图一致性断言**就地合并**进 §5
+  （腾出空间；`chk(` 站点 77 → 79）—— 这也演示了"棘轮逼着拆"的下一步：**再加就该真拆了**。
+  常驻化：`test/test_loop_cli.js` §5（2 项）—— ① 12 轮全无 `dir` ⇒ `rootDirs.allUncheckable === true`、
+  `unchecked === total`、人看面按「判不了」说一句、**`needsHuman` 仍为 false**；
+  ② 对照（真台账 30 轮**都记了 `dir`**）⇒ `allUncheckable === false`、`checked === total`、人看面**不许**出现那句。
+  判据：`node test/test_loop_cli.js` ⇒ **79 项全通过**（77 → 79）；`npm run check` ⇒ exit 0。
 - **N97（`--once --json` 的顶层汇总**解释不了退出码**：台账写不成时退出码 1 而四个计数全 0；2026-09-28）**：
   顺着"cron 只读退出码、agent 只读 JSON"这条线核一遍 `--once` 的机器面。人看那面有
   `✗ N 轮的台账没写成：…`、**stderr** 也有，退出码也算 `ledgerBad` —— 可 `--json` 的顶层只有
@@ -1088,7 +1109,7 @@ node scripts/loop.js --list-actions
   登记面（四处，与 N61 同一套）：`package.json`（`check` / `test:all` / `test:loop`）、`deploy/ci.sh`、
   `test_loop_safety.js` §N35 的套件清单（**原地**从五套改成七套 —— 顺带把一直漏登记的 `test_loop_docs.js`
   也补上，并对新套件加站点下限 11）、`test_loop_docs.js` 的 `SUITES`（判据 ② 找守卫编号的闭合面）。
-  判据：`node test/test_loop_cleanup.js` ⇒ **21 项全通过**（N92 搬来三节 + 新增 3 条；N93 再加 4 条）；`node test/test_loop_cli.js` ⇒ **74 项全通过**；
+  判据：`node test/test_loop_cleanup.js` ⇒ **21 项全通过**（N92 搬来三节 + 新增 3 条；N93 再加 4 条）；`node test/test_loop_cli.js` ⇒ **79 项全通过**；
   `node test/test_loop_safety.js` ⇒ **74 项全通过**（N35 那条原地扩到七套）；`npm run check` ⇒ exit 0。
 - **N91（系统性核一遍"载荷里有的事实 ↔ 聚合面有没有对应的条"：抓到三类；2026-09-27）**：
   §N90 抓到"证据包缺失没进聚合"，顺手把这条线**铺开**（探针：逐条构造再问一遍）：
@@ -1110,7 +1131,7 @@ node scripts/loop.js --list-actions
   —— **改契约必须同步改那些钉着旧文案的断言**，否则门会红（红得对：它钉的正是被我有意换掉的那句话）。
   ⚠ 探针自己又踩了一次老坑：夹具里写 `dir:"X"` ⇒ `rootMismatch` 那条插进来把要测的事实盖住了（第 2 次），
   改成"夹具的 `dir` 与临时根一致"才测准。
-  判据：`node test/test_loop_cli.js` ⇒ **74 项全通过**（N92 把 §13/§14/§28 共 8 条搬去 `test_loop_cleanup.js`，
+  判据：`node test/test_loop_cli.js` ⇒ **79 项全通过**（N92 把 §13/§14/§28 共 8 条搬去 `test_loop_cleanup.js`，
   该套件从 82 降到 74；两套合计 84 项 —— **只搬不移除**）。
 - **N90（证据包缺失**没进聚合面**：`needsHuman` 仍是 false（N65 只修了载荷与明细行）；2026-09-27）**：
   顺着"证据包 ↔ 轮次记录对不对得上"核对（先查证：真台账末轮与临时根真跑一轮**都对得上** ——

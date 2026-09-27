@@ -249,7 +249,9 @@ function stalenessItem(rounds, now, staleDays) {
  *   （`backups/pre_p2_data/` 里就有老数据；`DSH_DATA_DIR` / `--dir` 也可能指错）。
  *   口径：① 只比较**记了 `dir` 的**那些轮次（老台账没这个字段 ⇒ **不判**，如实报"未核 N 轮"）；
  *   ② 路径按 `path.resolve` 归一后**忽略大小写**比（Windows 盘符/大小写不该算搬家）。
- *   @returns {null|{recorded:string, count:number, checked:number, unchecked:number}} 一致/判不了时为 null */
+ *   @returns {null|{recorded:string, count:number, checked:number, unchecked:number}} 一致/判不了时为 null
+ *   ⚠ ★ N98：**"判不了"必须与"一致"分开** —— 返回值 `null` 把两件事合成一件（下面 `rootDirFacts()`
+ *   是那个缺口的修法，本函数保持原语义不动，免得改掉既有断言钉住的行为）。 */
 function rootMismatch(rounds, dir) {
   const norm = (p) => { try { return path.resolve(String(p || "")).toLowerCase(); } catch (e) { return String(p || "").toLowerCase(); } };
   const want = norm(dir);
@@ -257,6 +259,19 @@ function rootMismatch(rounds, dir) {
   const bad = withDir.filter(r => norm(r.dir) !== want);
   if (!bad.length) return null;
   return { recorded: String(bad[bad.length - 1].dir), count: bad.length, checked: withDir.length, unchecked: (rounds || []).length - withDir.length };
+}
+
+/** ★ N98：**"我看的是不是这一份台账？"的覆盖率** —— `rootMismatch()` 只在**发现不一致**时说话，
+ *   于是 `null` 同时表示两件**完全不同**的事：①"逐轮核过、都对得上"②"**一轮都没记 `dir`，根本判不了**"。
+ *   实测（2026-09-28 探针：12 轮**全都没记 `dir`** 的合成台账，模拟从别处搬来/手抄的台账）：
+ *   `rootMismatch:null`、`needsHuman:false`、`attention:[]` —— 与"就是这份数据根跑的"**长得一模一样**
+ *   （人看那面也一个字不提，尽管 `attentionItems()` 在**发现不一致**时会顺带说"另有 N 轮没记 dir，判不了"）。
+ *   这与 §N98 同族的盲区（N94/N95/N96/N97 都是"同一件事的另一面没人说"）。
+ *   @returns {{total:number, checked:number, unchecked:number, allUncheckable:boolean}} 只报**覆盖率**，不判对错 */
+function rootDirFacts(rounds, dir) {
+  const rs = rounds || [];
+  const withDir = rs.filter(r => r && r.dir);
+  return { total: rs.length, checked: withDir.length, unchecked: rs.length - withDir.length, allUncheckable: rs.length > 0 && withDir.length === 0 };
 }
 
 /** 台账里"**需要人看**"的信号 → 聚合成几条**可读的项**（只搬运**已记录的事实**，不新增任何判定）。
@@ -287,6 +302,12 @@ function attentionItems(led, opts) {
   if (o.rootMismatch) need.push("台账里有 " + o.rootMismatch.count + " 轮的记录来自**另一个数据根**（`" + o.rootMismatch.recorded +
     "` ≠ 当前 `" + String(o.dir || "") + "`）⇒ **你可能在看一份备份/搬过家的台账**（或者 `--dir` / `DSH_DATA_DIR` 指错了）——" +
     "上面的每一条结论都不代表当前这份" + (o.rootMismatch.unchecked ? "（另有 " + o.rootMismatch.unchecked + " 轮没记 `dir`，判不了）" : ""));
+  /* ★ N98：**一轮都没记 `dir` ⇒ 这个方向根本判不了**，而 `rootMismatch` 那时也是 `null`
+   *   ⇒ 与"逐轮核过、都对得上"在机器面上**长得一模一样**（实测：12 轮全无 `dir` 的台账
+   *   `needsHuman:false`、`attention:[]`）。这里把"判不了"如实说成一条 —— **不升级成要人看**
+   *   （历史台账确实可能没有这个字段，报成"需要人看"会变成永久报警，§N58 的窗口教训）。 */
+  if (o.rootDirFacts && o.rootDirFacts.allUncheckable) need.push("台账里 " + o.rootDirFacts.total +
+    " 轮**都没记 `dir`** ⇒ 「这份台账是不是当前数据根跑的」**判不了**（不是「一致」；老台账/搬来的副本可能是这种）");
   const bad = win.filter(r => r.phase === "failed" || r.phase === "unsafe");
   const ledBad = win.filter(r => r.ledger && r.ledger.ok === false);
   /* ★ N91：另外两类"载荷里有、聚合面却没收"的事实（系统性核了一遍 payload ↔ attention）：
@@ -337,4 +358,4 @@ function attentionItems(led, opts) {
   return need;
 }
 
-module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, nextRound, attentionItems, roundLabel, briefFacts, rootMismatch };
+module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, nextRound, attentionItems, roundLabel, briefFacts, rootMismatch, rootDirFacts };

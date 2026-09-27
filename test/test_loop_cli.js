@@ -73,8 +73,6 @@ chk("★ N61：`--status --json` 的 `needsHuman === (attention.length > 0)`（�
   !!jSj && jSj.needsHuman === (jSj.attention.length > 0), jSj ? "needsHuman=" + jSj.needsHuman + " / attention=" + jSj.attention.length : "（解析失败）");
 const idsText = (txt(rList).match(/^ {2}([a-z][\w.-]+) {2,}kind=/gm) || []).map(s => s.trim().split(/\s+/)[0]).sort();
 const idsJson = jAj ? jAj.actions.map(a => a.id).sort() : [];
-chk("★ N61：`--list-actions` 人看的表与 `--list-actions --json` **动作集合完全一致**（两份视图不许漂）",
-  idsText.length >= 6 && JSON.stringify(idsText) === JSON.stringify(idsJson), "人看 " + idsText.length + " 个 / JSON " + idsJson.length + " 个");
 chk("★ N61：`--status --json` 的 `rounds` 与同一数据根上 `--status` 的表头轮数一致（同一个台账、两个视图）",
   !!jSj && jSj.rounds === 0 && /共 0 轮/.test(txt(rStat)), jSj ? "json.rounds=" + jSj.rounds : "（解析失败）");
 
@@ -107,6 +105,28 @@ chk("★ N61：`--status --quiet` 仍打印摘要（quiet 不是「什么都不�
 chk("★ N61：`--dry --json --quiet` ⇒ JSON **仍然打出来**（`--json` 的那一面不算进度）",
   (() => { const j = parseJson(run(["--once", "--dry", "--json", "--quiet", "--dir=" + dEmpty]).stdout); return !!j && Array.isArray(j.rounds); })(),
   "（`--quiet` 不该把 JSON 一起吞掉）");
+/* ★ N98（原 §4 的第三条，**就地合并**进来：套件 774/800 只剩 26 行，想加判据就得先腾出空间）：
+ *   `--list-actions` 人看的表 与 JSON 的动作集合必须一致（§N61 的同源纪律在这里的第二次引用）。 */
+chk("★ N61：`--list-actions` 人看的表与 `--list-actions --json` **动作集合完全一致**（两份视图不许漂）",
+  idsText.length >= 6 && JSON.stringify(idsText) === JSON.stringify(idsJson), "人看 " + idsText.length + " 个 / JSON " + idsJson.length + " 个");
+/* ★ N98：**"这份台账是不是当前数据根跑的"的覆盖率** —— `rootMismatch` 只在**发现不一致**时说话，
+ *   于是 `null` 同时代表"都核过、对得上"与"**一轮都没记 dir，根本判不了**"（实测 12 轮全无 dir 的合成台账：
+ *   两面上都与"就是这份跑的"**一模一样**）。载荷补一格 `rootDirs`（分子/分母 + allUncheckable），
+ *   聚合面只在**全判不了**时按"判不了"如实说一句（**不升级成 needsHuman**：老台账确实可能没这字段，
+ *   报成"要人看"会变成永久报警，§N58 的窗口教训）。 */
+const dRd98 = path.join(tmp, "d98nodir"); fs.mkdirSync(path.join(dRd98, "loop_briefs"), { recursive: true });
+(() => { const rr = [], now = Date.now(); for (let i = 1; i <= 12; i++) rr.push({ n: i, at: new Date(now - (12 - i) * 60000).toISOString(), phase: "noop", issues: [], executed: [], ledger: { ok: true }, git: {} });
+  rr.forEach(r => fs.writeFileSync(path.join(dRd98, "loop_briefs", "round-" + r.n + ".md"), "# x\n", "utf8"));
+  fs.writeFileSync(path.join(dRd98, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: rr }, null, 1), "utf8"); })();
+const jRd98 = parseJson(run(["--status", "--json", "--dir=" + dRd98]).stdout), hRd98 = txt(run(["--status", "--dir=" + dRd98]));
+chk("★ N98：12 轮**全都没记 `dir`** ⇒ 机器面 `rootDirs.allUncheckable === true` 且 `unchecked === total`（**判不了**要能读数，不能只靠 `rootMismatch === null` 去猜），人看面按「判不了」如实说一句；⚠ `needsHuman` 仍为 false（老台账没这字段是**正常历史**，不许变成永久报警）",
+  !!jRd98 && !!jRd98.rootDirs && jRd98.rootDirs.allUncheckable === true && jRd98.rootDirs.unchecked === jRd98.rootDirs.total && jRd98.rootDirs.total === 12 &&
+  jRd98.needsHuman === false && /判不了/.test(hRd98) && !/另一个数据根/.test(hRd98),
+  jRd98 ? "rootDirs=" + JSON.stringify(jRd98.rootDirs) + " / needsHuman=" + jRd98.needsHuman + " / 人看有点名=" + /判不了/.test(hRd98) : "（解析失败）");
+chk("★ N98 对照（守卫不许空转）：真台账（30 轮**都记了 `dir`**）⇒ `allUncheckable === false`、`checked === total`，且人看面**不许**出现「判不了」那句（别把常态也报成判不了）",
+  (() => { const j = parseJson(run(["--status", "--json", "--dir=" + path.join(ROOT, "data")]).stdout); const h = txt(run(["--status", "--dir=" + path.join(ROOT, "data")]));
+    return !!j && !!j.rootDirs && j.rootDirs.allUncheckable === false && j.rootDirs.checked === j.rootDirs.total && j.rootDirs.total >= 1 && !/根本判不了|判不了/.test(h); })(),
+  (() => { const j = parseJson(run(["--status", "--json", "--dir=" + path.join(ROOT, "data")]).stdout); return j ? "真台账 rootDirs=" + JSON.stringify(j.rootDirs) : "（解析失败）"; })());
 
 /* ---------------- 6. 视图的诚实性：老台账也不许印 `undefined` / `NaN` ---------------- */
 sec("6. 老台账（缺 `verify`/`git`/`botched`，`at` 还是坏值）也不许把 `undefined` / `NaN` 印出来");
