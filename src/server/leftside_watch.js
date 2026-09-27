@@ -25,17 +25,18 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
  *   收盘链会自动跑 `leftside_core.refresh`（见 server.js 的 doLeftside），所以这份清单**不会过期**。
  * ==========================================================================*/
 "use strict";
-const path = require("path");
-const DIR = __dirname;
+/* ⚠ 这两行原来是 `require(path.join(DIR, "picks_core.js"))`（DIR = `__dirname` = `src/server`）——
+ *   P5 把本文件从仓库根搬进 `src/server/` 时**漏改了动态 require**，而 `scripts/check_requires.js`
+ *   与打包闭包**都看不见动态形式** ⇒ 这个 CLI 自搬迁起一直是 `MODULE_NOT_FOUND`（2026-09-27 实测抓到）。
+ *   改回**静态**相对路径：两道机器门从此都看得见它。 */
+const pc = require("../core/picks_core.js");
+const Core = require("../core/leftside_core.js");
 const argv = process.argv.slice(2);
 const AS_JSON = argv.includes("--json");
 const DO_WRITE = argv.includes("--write");
 const FORCE = argv.includes("--force");
 const DO_VERIFY = argv.includes("--verify");
 const POOL_N = (() => { const i = argv.indexOf("--pool"); return i >= 0 ? +argv[i + 1] : 25; })();
-
-const pc = require(path.join(DIR, "picks_core.js"));
-const Core = require(path.join(DIR, "leftside_core.js"));
 
 function main() {
   /* --write 走 refresh（带"≥15:05 且当天未生成"守卫 + doneDay 去重）；只看清单则直接算，
@@ -77,7 +78,9 @@ function main() {
 
   const out = Core.compute(ctx);
   if (out.error) { console.error("生成失败：" + out.error); process.exit(1); }
-  if (DO_WRITE) Core.writeJson(out, DIR);
+  /* ⚠ 写数据一律用**数据根**：原来是 `Core.writeJson(out, DIR)`（DIR = `__dirname`）⇒ 清单会写到
+   *   `src/server/leftside_watch.json` 去 —— **写得进、读的人（收盘链/看板/refresh）却读 `data/`**。 */
+  if (DO_WRITE) Core.writeJson(out, DATA);
 
   if (AS_JSON) { console.log(JSON.stringify(out, null, 1)); return; }
 

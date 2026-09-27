@@ -1052,5 +1052,65 @@ acceptance 每次都重生成 `docs/结构体检报告.md`（本轮的 diff 只�
 `require(path.join(…))` 这类动态形式**依旧隐形**（本仓目前没有这种写法，但它是同一类盲区）；
 `--check` 也只审 BACKEND 根，前端/数据类文件的相对 require 没扫（实测前端脚本里没有 `require`，暂无影响）。
 
+## 二百二十三、健康面的**假观测**与「静态看不见的 require」（2026-09-27，用户点名的前两项）
+
+### ① `health.unobserved`：根因不是"服务没跑"，而是**把 401 当成健康面**
+
+服务一直在 8008 跑着（pid 19908），而 `/api/health` 在**登录守卫之后**（`auth_core.PUBLIC` 不含它，匿名 401）。
+旧 `fetchHealth` 只做 `JSON.parse` ⇒ **能解析就当观测值** ⇒ 拿到 `{"error":"unauthorized"}` 也不报错：
+
+```
+健康观测：? · undefined          ← 实测（旧实现）
+观测：… · 健康 undefined         ← 诊断因此看不到 health.*，比"未观测"更坏（假观测）
+```
+
+改法（用户选 A：循环侧带凭据，服务端不放行匿名、不引 token）：
+`fetchHealth` 只认 **2xx 且带 `level`** 的响应，否则返回 null 并经 `onFail` 把原因交回 CLI；
+新增 `--health-cookie=…` / **`DSH_HEALTH_COOKIE`**（环境变量优先，命令行会进进程列表）。
+
+实测（本机真实会话 cookie）：
+
+```
+健康观测：warn · 东财限流，已降级腾讯行情（929 只） 等 6 项     ← 带凭据
+健康观测：取不到（…:8008/api/health：HTTP 401 —— /api/health 需要登录凭据，给 --health-cookie 或 DSH_HEALTH_COOKIE）
+诊断多出 [warn] health.warn · 计划多出 1 个动作 data.chain-step [sectors]（此前完全看不见）
+```
+
+判据：`node test/test_loop_regressions.js` ⇒ **77 项**（新增 §N18 七条：401、2xx 缺 `level`、cookie 真发出、
+`httpGet` 注入面不变、CLI 端到端 hermetic（测试内起 HTTP 服务 + 异步 spawn）、CLI 认识新参数）。
+**负向用例**：把 `fetchHealth` 退回"只 JSON.parse" ⇒ **实测 3 条红**（`reasons=[]`，401 的 JSON 又成了观测值）。
+`loop_observe.js` 241 行 = 基线 236 + 容差 5（**未抬基线**：搬走 7 行实测表进方案文档、合并 2 处注释腾出来的）。
+
+⚠ 两条留给下一轮：**cookie 会过期**（会话 7 天 / 记住我 30 天）⇒ 无人值守得定期换（"循环自己登录换 cookie"没做）；
+第 16 轮 dry 仍会打印 `loop.repeat:health.unobserved` —— 那是**台账滞后一轮**的自省残留（`repeats()` 从台账倒数、
+本轮尚未写台账），写一轮台账后下一轮即消失。
+
+### ② 静态闭包看不见的 require：挖出一个**自 P5 起就坏着**的 CLI
+
+用户问"`require(path.join(…))` 这种写法本仓没有吧" —— 实测**有 11 处**（另有 3 处是错误文案里的转义引号
+`require(\"./x.js\")`，把正则首字符排除反斜杠后才分得清），其中最要命的一处是**已坏**：
+
+```
+node src/server/leftside_watch.js --json
+Error: Cannot find module 'D:\dsh\src\server\picks_core.js'      ← 实测 exit 1
+```
+
+`leftside_watch.js` 的 `DIR = __dirname` 在 P5 进 `src/server/` 后，两处 `require(path.join(DIR, "picks_core.js"))`
+**漏改**；同一文件 `--write` 还把清单写到 `Core.writeJson(out, DIR)`（= `src/server/leftside_watch.json`，
+**写数据没用数据根**，写得进、读的人读 `data/`）。这两件事 `check_requires.js`、打包闭包、结构门**都看不见**
+（只在"没被任何代码 require 的 src 模块"清单里被当成"CLI 入口，属正常"）⇒ 从搬迁起坏到现在没人发现。
+
+修法与守卫：
+- 该 CLI 改成**静态**相对路径（`../core/…`，两道门都看得见）+ `--write` 用 `DATA`；实测命令行恢复可用（exit 0、`asOf=2026-09-24`）。
+- `pack_deploy.js` 新增 `DYNAMIC_REQUIRES` 登记表 + 四类核对：`expr` 必须**逐字**在文件里（防登记过期）、
+  `target` 必须在磁盘且**登记进 BACKEND/FRONTEND/DATA/BACKEND_DATA**、**每文件"动态 require 处数 = 登记条数"**、
+  外加 **close_chain 的 13 个步骤模块**逐个核对在 BACKEND 里（它的 `STEPS[].module` 也是动态 require）。
+- 闭包扫描面扩到 **FRONTEND/DATA** 文件；`pack_deploy.js` 加 `require.main` 守卫（此前 `require` 它会跑主流程并开始打包）。
+
+判据：`node tools/pack_deploy.js --check` ⇒ 闭包 **62** / 无动态未登记 / exit 0；
+`npm run check` ⇒ **exit 0**（19 条命令 / 16 条 claim / 16 项结构不变量 / lint 6 条规则）。
+**负向用例**：拿掉一条动态登记 ⇒ `--check` **exit 1**（"sentiment_archive.js 里有 1 处动态 require，登记了 0 处"）
+且 `node test/test_dashboard.js` **exit 1**（失败项就是那条扩写的打包器断言，仍在 3150 行容差顶格内）。
+
 
 

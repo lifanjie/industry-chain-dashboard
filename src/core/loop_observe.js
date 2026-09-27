@@ -12,16 +12,10 @@
  *   · 历史存档资金流缺口 ⇒ 这是**唯一**由本模块自己算的东西，因为 `/api/health`
  *     在这一层只看"存档行数覆盖"，看不到 `mainFlow` 为空、也看不到"搬移口径"。
  *
- * 为什么缺口的判据是 `mainFlow` 而不是行数：
- *   实测（2026-09-27，本仓 `data/history/`）：
- *     20260923  917/917 行 mainFlow 为空   → 连续资金流两类信号全 0（§一百六十九 记的真实故障）
- *     20260924  779/929 行 mainFlow 为空
- *     20260925/26/27  0 行空，但 929/929、679/929、929/929 行是 **carried**（搬移口径，
- *                     `mainFlowCarriedFrom` 非空、`flowSources.none` 记着它们并未真取到）
- *   只看行数这三天的"覆盖"都是 100%，问题完全不可见。
+ * 为什么缺口的判据是 `mainFlow` 而不是行数：逐日实测（0923 空 917/917、0924 空 779/929、0925–0927 几乎全是
+ *   carried 而"覆盖"都是 100%）见 `docs/LoopEngineering方案.md` §观测面 —— **只看行数这些问题完全不可见**。
  *
- * 用法（编排侧由 loop_core 调用；测试用 deps 注入夹具，不读真 data/）：
- *   observe({ dir, days, recentDays, now, steps }, { fs })
+ * 用法（编排侧由 loop_core 调用；测试用 deps 注入夹具，不读真 data/）：observe({ dir, days, recentDays, now, steps }, { fs })
  * ==========================================================================*/
 "use strict";
 const fsDefault = require("fs");
@@ -37,8 +31,7 @@ const STALE_ERR_DAYS = 7;       /* 超过 7 天 = 链实际上没在跑 */
 const LAG_WARN_DAYS = 1.5;      /* 落后"最新产物"超过 1.5 天 = 链内有步骤掉队（与周末无关的判据） */
 
 const DAY_MS = 86400000;
-const iso = (t) => new Date(t).toISOString().slice(0, 19) + "Z";
-const round1 = (n) => (n == null || !isFinite(n)) ? null : Math.round(n * 10) / 10;
+const iso = (t) => new Date(t).toISOString().slice(0, 19) + "Z"; const round1 = (n) => (n == null || !isFinite(n)) ? null : Math.round(n * 10) / 10;
 const dateOf = (d) => (d instanceof Date ? d : new Date(d));
 
 /* ---------- 纯工具 ---------- */
@@ -87,9 +80,8 @@ function dayStats(dir, date, deps) {
 }
 
 /**
- * 扫描窗口内每天的存档统计。
- * ⚠ 单日解析失败**不吞掉**：`errors` 里逐条点名，由诊断规则判成 blocker。
- *   "读不出来"与"没有缺口"在运维上是两回事，静默当成 0 缺口正好是最危险的那种假绿。
+ * 扫描窗口内每天的存档统计。⚠ 单日解析失败**不吞掉**：`errors` 逐条点名、由诊断判成 blocker ——
+ *   "读不出来"与"没有缺口"在运维上是两回事，静默当成 0 缺口正是最危险的那种假绿。
  */
 function scanFlow(dir, opts, deps) {
   const o = opts || {};
@@ -209,28 +201,36 @@ function withinRecent(dateStr, nowMs, days) {
 }
 
 /**
- * 取一次 `/api/health`（观测输入之一）。
- * ⚠ 取不到一律返回 **null**，绝不编一个默认等级出来：宁可诊断里记「未观测」，
- *   也不要让循环基于一个假想的"正常"去做决定（这与"读不出来的存档必须报错"是同一条纪律）。
+ * 取一次 `/api/health`（观测输入之一）。`deps`：`{ timeoutMs, cookie, onFail(why), httpGet }`。
+ * ⚠ 取不到一律返回 **null**，绝不编一个默认等级出来（宁可记「未观测」，也不让循环基于假想的"正常"做决定）。
+ * ★ 只认 **2xx 且形状像健康面**的响应：该接口**需要登录**，匿名拿到的 401 `{"error":"unauthorized"}`
+ *   曾因为"JSON 能解析"被当成健康面（实测打印「健康观测：? · undefined」）⇒ 健康规则永不触发，比"未观测"更坏。
  */
 function fetchHealth(url, deps) {
   const o = deps || {};
   if (o.httpGet) return Promise.resolve(o.httpGet(url));
+  /* cookie 用来过登录守卫（CLI：--health-cookie / DSH_HEALTH_COOKIE）；失败原因经 onFail 回给编排侧打印 */
+  const fail = (why) => { if (o.onFail) o.onFail(why); return null; };
+  const hdr = o.cookie ? { headers: { Cookie: o.cookie } } : {};
   return new Promise((resolve) => {
     let lib = null;
     try { lib = /^https:/.test(url) ? require("https") : require("http"); }
-    catch (e) { resolve(null); return; }
+    catch (e) { resolve(fail("取不到 http 模块")); return; }
     let req = null;
     try {
-      req = lib.get(url, { timeout: o.timeoutMs || 8000 }, (res) => {
+      req = lib.get(url, Object.assign({ timeout: o.timeoutMs || 8000 }, hdr), (res) => {
         let b = "";
         res.setEncoding("utf8");
         res.on("data", (d) => { b += d; });
-        res.on("end", () => { try { resolve(JSON.parse(b)); } catch (e) { resolve(null); } });
+        res.on("end", () => {
+          if (res.statusCode < 200 || res.statusCode > 299) return resolve(fail("HTTP " + res.statusCode));
+          let j = null; try { j = JSON.parse(b); } catch (e) { j = null; }
+          resolve(j && typeof j.level === "string" ? j : fail("响应不是健康面（缺 level）"));
+        });
       });
-    } catch (e) { resolve(null); return; }
-    req.on("timeout", () => { try { req.destroy(); } catch (e) { /* 已关 */ } resolve(null); });
-    req.on("error", () => resolve(null));
+    } catch (e) { resolve(fail("请求失败")); return; }
+    req.on("timeout", () => { try { req.destroy(); } catch (e) { /* 已关 */ } resolve(fail("超时")); });
+    req.on("error", () => resolve(fail("连接失败")));
   });
 }
 

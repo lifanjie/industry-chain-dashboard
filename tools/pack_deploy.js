@@ -268,6 +268,32 @@ const BACKEND_DATA = ["data/daily_bars_long.js", "data/index_bars.js", "data/cyq
    *   与上面三份一样属于"服务器可自行重抓/重生成"，所以 `--slim` 包里同样不带（首次启动跑
    *   `node close_chain.js --only=futuresBars` 或整链即可补齐）。 */
   "data/futures_bars.js"];
+/* ④·C **动态** require（`require(path.join(…))`）—— 静态闭包**看不见**参数不是字符串字面量的调用，
+ * 所以"看不见 ⇒ 没人管 ⇒ 静默漏包"。规矩（2026-09-27 起机器守）：每一处都要登记在这里 ——
+ *   · `expr` 必须**逐字**出现在该文件里（登记过期 ⇒ 报错，防"文件改了、这里没改"）；
+ *   · `target` 必须真的在磁盘上、且**已登记进 BACKEND / FRONTEND / DATA / BACKEND_DATA 之一**；
+ *   · 文件里的动态 require 处数与登记条数必须相等 ⇒ **新增一处不登记就直接是 problem**。
+ * ⚠ 实测来历：`src/server/leftside_watch.js` 的两处动态 require 在 P5 搬迁时漏改（`__dirname` 指向
+ *   `src/server/`），静态检查与打包闭包都看不见 ⇒ 那个 CLI 自搬迁起一直是 `MODULE_NOT_FOUND`。
+ *   已改成静态相对路径（两道门都看得见），所以这里现在只剩下面两条。 */
+const DYNAMIC_REQUIRES = [
+  /* 一、生成数据文件的**动态装载**（路径由数据根拼出；目标文件都在 DATA / BACKEND_DATA 清单里） */
+  { file: "src/server/alerts_server.js", expr: 'require(P("daily_bars.js"))', target: "data/daily_bars.js", why: "告警读当日短日线" },
+  { file: "src/server/alerts_server.js", expr: 'require(P("daily_bars.js"))', target: "data/daily_bars.js", why: "同上，读 BARS_META.last" },
+  { file: "src/fetch/character_fetch.js", expr: "require(outPath)", target: "data/character_data.js", why: "写完自己读回来做增量" },
+  { file: "src/fetch/index_fetch.js", expr: "require(outPath)", target: "data/index_bars.js", why: "同上（指数日线）" },
+  { file: "src/fetch/sentiment_archive.js", expr: 'require(path.join(path.resolve(dir || DIR), "index_bars.js"))', target: "data/index_bars.js", why: "存档时算大盘基准" },
+  /* 二、`target: null` = 无固定目标模块，另有兜底：
+   *   · `close_chain.js` 的目标由 `STEPS[].module` 决定 ⇒ 由下面的 **STEPS 覆盖检查**逐个核对（13 步）；
+   *   · `fresh_require.js` 是"新鲜读取器"的**本体**（`p` 由调用方给，见 AGENTS §5）；
+   *   · 三处 `require(path.resolve(process.env.…))` 是**离线测试注入钩子**，只在显式设 env 时生效。 */
+  { file: "src/server/close_chain.js", expr: "require(resolveStepModule(st.module))", target: null, why: "收盘链 13 步的模块表" },
+  { file: "src/shared/fresh_require.js", expr: "const mod = require(p)", target: null, why: "freshRequire 本体" },
+  { file: "src/core/cross_core.js", expr: "require(path.resolve(process.env.CROSS_US_FETCH))", target: null, why: "离线测试注入" },
+  { file: "src/core/cross_core.js", expr: "require(path.resolve(process.env.CROSS_FUT_FETCH))", target: null, why: "离线测试注入" },
+  { file: "src/core/backtest_core.js", expr: 'require(path.join(__dirname, "quality.js"))', target: "src/core/quality.js", why: "人工维护的评分代码" },
+  { file: "src/core/backtest_core.js", expr: "require(path.resolve(process.env.BACKTEST_PICKS))", target: null, why: "离线测试注入" }
+];
 /* ⑤ 目录 */
 const DIRS = ["public/icons"];
 /* ⑥ 历史存档（股性/多日对比/回测的基础；带上是建议）。工程化 P4：四个存档目录都进了 data/ */
@@ -363,6 +389,39 @@ function audit() {
    *   现在改成"机器保证不漏 + 提示去登记"，维护成本从"记得改"变成"看到提示再补"。 */
   const notPacked = [...need].filter(f => BACKEND.indexOf(f) < 0 && FRONTEND.indexOf(f) < 0 && DATA.indexOf(f) < 0);
   if (notPacked.length) notes.push("后端依赖但未登记进 BACKEND（**已自动并入本次打包**，建议补登记）：" + notPacked.join(", "));
+
+  /* 2b. ★ 静态闭包只认**字符串字面量**的 `require("./x")` / `require("../x")`，两类东西它看不见：
+   *   ① 后端之外的文件（FRONTEND / DATA）—— 一并扫，代价为零；
+   *   ② **动态** `require(path.join(…))` —— 解析不了，所以必须逐个登记（见 DYNAMIC_REQUIRES）。 */
+  [...FRONTEND, ...DATA].filter(f => /\.js$/.test(f)).forEach(scan);
+  const runtime = [...new Set([...BACKEND, ...need, ...FRONTEND, ...DATA])].filter(f => /\.js$/.test(f));
+  const dynReg = {};
+  DYNAMIC_REQUIRES.forEach(d => { dynReg[d.file] = (dynReg[d.file] || 0) + 1; });
+  const dynFound = {}, dynBad = [], textOf = {};
+  const srcOf = f => { if (textOf[f] == null) { try { textOf[f] = fs.readFileSync(path.join(DIR, f), "utf8"); } catch (e) { textOf[f] = ""; } } return textOf[f]; };
+  runtime.forEach(f => {
+    srcOf(f).split("\n").forEach(line => {
+      const s = line.trim();
+      /* 整行注释不算：本仓注释里大量出现动态 require 的写法说明（`close_chain.js` 就有一处）。
+       * ⚠ 首字符排除**反斜杠**：错误文案里的 `require(\"./x.js\")` 转义引号不是真的 require（实测 3 处）。 */
+      if (s.indexOf("*") === 0 || s.indexOf("//") === 0 || s.indexOf("/*") === 0) return;
+      if (/require\(\s*[^"'\s\\]/.test(line)) dynFound[f] = (dynFound[f] || 0) + 1;
+    });
+  });
+  Object.keys(dynFound).forEach(f => { if (dynFound[f] !== (dynReg[f] || 0)) dynBad.push(f + " 里有 " + dynFound[f] + " 处动态 require，登记了 " + (dynReg[f] || 0) + " 处"); });
+  DYNAMIC_REQUIRES.forEach(d => {
+    if (srcOf(d.file).indexOf(d.expr) < 0) dynBad.push(d.file + " 的登记已过期（文件里找不到 " + d.expr.slice(0, 48) + "）");
+    else if (d.target && !fs.existsSync(path.join(DIR, d.target))) dynBad.push(d.file + " → " + d.target + " 在磁盘上不存在");
+    else if (d.target && BACKEND.concat(FRONTEND, DATA, BACKEND_DATA).indexOf(d.target) < 0) dynBad.push(d.file + " → " + d.target + " 未登记进 BACKEND/FRONTEND/DATA");
+  });
+  /* close_chain 的步骤模块是**动态** require 的（`STEPS[].module` 相对 src/server/）⇒ 逐个核对在包里 */
+  try {
+    require(path.join(DIR, "src", "server", "close_chain.js")).STEPS.forEach(st => {
+      const p = path.posix.join("src/server", st.module);
+      if (BACKEND.indexOf(p) < 0) dynBad.push("close_chain 步骤 " + st.key + " 的模块未登记进 BACKEND：" + p);
+    });
+  } catch (e) { dynBad.push("读不到 close_chain.STEPS：" + e.message); }
+  if (dynBad.length) problems.push("动态 require 不在静态闭包里（自 2026-09-27 起必须登记，否则静默漏包）：" + dynBad.join("；"));
 
   /* 3. 清单里的文件是否都在 */
   const missing = [...BACKEND, ...FRONTEND, ...DATA, ...BACKEND_DATA, ...DOCS, ...TOOLS].filter(f => !fs.existsSync(path.join(DIR, f)));
@@ -629,6 +688,9 @@ function pack() {
 }
 
 /* ---------- 主流程 ---------- */
+/* ★ `require.main` 守卫（2026-09-27）：让本文件可以被**测试/探针 require 进来拿 `audit()` 与各清单**，
+ *   而 `require()` 它**不会**顺手打印一遍校验报告、也不会真的开始打包（此前 require 会跑主流程）。 */
+if (require.main === module) {
 const a = audit();
 console.log("=== 部署包完整性校验 ===");
 console.log("前端脚本标签 " + a.tags.length + " 个：" + a.tags.join(", "));
@@ -665,3 +727,6 @@ console.log("\n包内文件：");
 files.filter(f => !f.startsWith("history/")).forEach(f => console.log("  " + f));
 console.log("  history/*.json（" + files.filter(f => f.startsWith("history/")).length + " 份）");
 console.log("\n明确排除（含隐私，勿上传）：" + NEVER.join(", "));
+}
+
+module.exports = { audit, BACKEND, FRONTEND, DATA, BACKEND_DATA, RUNTIME_OPTIONAL, DYNAMIC_REQUIRES };

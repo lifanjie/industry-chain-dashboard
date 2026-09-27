@@ -276,7 +276,7 @@ section("1b. 安全响应头（A2）与后端只绑内网（A1）");
     /* ★ 跨目录闭包（2026-09-27）：只认「./」时所有 `../` 依赖连同下游全部隐形 ⇒ `src/shared/trading_days.js` 一直在包外，
      *   而消费方是**顶层 require** ⇒ 服务器上一跑就 MODULE_NOT_FOUND。判据取下界：闭包只随拆分变大（实测 58 → 62）。 */
     let pdOut = ""; try { pdOut = execFileSync(process.execPath, ["tools/pack_deploy.js", "--check"], { cwd: DIR, encoding: "utf8" }); } catch (e) { pdOut = String(e.stdout || "") + String(e.message || ""); }
-    chk("★ 打包器：require 闭包认跨目录「../」且后端依赖无未登记项（下界 62；只认「./」时实测掉到 58）", pdOut.indexOf("未登记进 BACKEND") < 0 && Number((/后端依赖闭包 (\d+) 个模块/.exec(pdOut) || [])[1] || 0) >= 62, "闭包数见 --check 输出");
+    chk("★ 打包器：闭包认跨目录「../」（下界 62，只认「./」时掉到 58）· 后端依赖无未登记项 · 动态 require 无未登记项", pdOut.indexOf("未登记进 BACKEND") < 0 && pdOut.indexOf("动态 require") < 0 && Number((/后端依赖闭包 (\d+) 个模块/.exec(pdOut) || [])[1] || 0) >= 62, "闭包数见 --check 输出");
   })();
   chk("deploy.md 写明 HOST 未设会监听 0.0.0.0", /HOST.*0\.0\.0\.0|0\.0\.0\.0.*HOST/s.test(fs.readFileSync(path.join(DIR, "docs", "deploy.md"), "utf8")));
 

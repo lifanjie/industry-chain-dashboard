@@ -54,7 +54,7 @@ function badNumbers() {
 /* ---------- 认识的参数（其余一律拒绝） ---------- */
 const KNOWN = ["--once", "--rounds", "--every", "--budget", "--dry", "--auto-commit",
   "--focus", "--skip", "--agent-cmd", "--allow-baseline-update", "--allow-push", "--revert-untracked",
-  "--health-url", "--deep", "--json", "--status", "--list-actions", "--dir", "--days",
+  "--health-url", "--health-cookie", "--deep", "--json", "--status", "--list-actions", "--dir", "--days",
   "--recent-days", "--quiet", "--help", "-h"];
 
 const EXIT = { OK: 0, FAILED: 1, ARGS: 2, INTERNAL: 3, BLOCKED: 4 };
@@ -68,6 +68,9 @@ function parse() {
     agentCmd: VAL("--agent-cmd", null), allowBaselineUpdate: HAS("--allow-baseline-update"),
     allowPush: HAS("--allow-push"), revertUntracked: HAS("--revert-untracked"),
     healthUrl: VAL("--health-url", null), json: HAS("--json"), quiet: HAS("--quiet"),
+    /* ★ 凭据通道（2026-09-27）：`/api/health` 在登录守卫**之后**（匿名 401），裸 `--health-url` 取不到。
+     *   环境变量优先（命令行会进进程列表）；两者都没给就是"未观测"，绝不拿 401 的 JSON 当健康面。 */
+    healthCookie: VAL("--health-cookie", process.env.DSH_HEALTH_COOKIE || null),
     dir: VAL("--dir", DATA), days: NUM("--days", null), recentDays: NUM("--recent-days", null)
   };
   o.rounds = o.rounds == null ? 1 : Math.max(1, Math.floor(o.rounds));
@@ -129,6 +132,8 @@ function help() {
     "  --revert-untracked      回滚时连**本轮新增**的未跟踪文件一起清理（绝不用 -x，绝不动 data/dist/backups）",
     "  --agent-cmd=CMD         证据包交给外部 agent；CMD 里可用 {brief} 占位（不给则只产出证据包）",
     "  --health-url=URL        取 /api/health 当观测输入；给了它，健康驱动的动作才能在动作后**重取**复验",
+    "  --health-cookie=CK      /api/health **需要登录**（匿名 401）⇒ 带上会话 Cookie，如 `dsh_sid=…`；",
+    "                          推荐用环境变量 DSH_HEALTH_COOKIE（命令行参数会进进程列表）",
     "  --deep                  改动落到选股链时加跑 test_picks --fast",
     "  --json                  机器可读输出",
     "  --status                打印台账摘要后退出",
@@ -212,14 +217,18 @@ async function main() {
   const steps = require("../src/server/close_chain.js").STEPS;
   const log = o.json ? () => { } : (o.quiet ? () => { } : (s) => console.log(s));
 
-  /* 轮首的观测输入之一：/api/health。取不到就记"未观测"——**不猜等级**。 */
+  /* 轮首的观测输入之一：/api/health。取不到就记"未观测"——**不猜等级**，也不拿 401 的 JSON 冒充健康面。 */
+  let healthFail = null;
+  const onFail = (why) => { healthFail = why; };
   const fetchHealth = o.healthUrl
-    ? () => observeMod.fetchHealth(o.healthUrl, { timeoutMs: 8000 })
+    ? () => observeMod.fetchHealth(o.healthUrl, { timeoutMs: 8000, cookie: o.healthCookie, onFail: onFail })
     : null;
   let health = null;
   if (fetchHealth) {
     health = await fetchHealth();
-    if (!o.json) console.log("健康观测：" + (health ? (health.level || "?") + " · " + health.headline : "取不到（" + o.healthUrl + "）"));
+    if (!o.json) console.log("健康观测：" + (health ? (health.level || "?") + " · " + health.headline
+      : "取不到（" + o.healthUrl + (healthFail ? "：" + healthFail : "") +
+        (healthFail && !o.healthCookie ? " —— /api/health 需要登录凭据，给 --health-cookie 或 DSH_HEALTH_COOKIE" : "") + "）"));
   }
 
   const common = {

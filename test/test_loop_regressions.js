@@ -565,5 +565,62 @@ chk("★ N15：`revert({startDirty:true})` 记 skipped，且**一个 git 命令�
     realLed ? "detailFrom=" + realLed.detailFrom + " · 轮数=" + realLed.rounds.length + " · 带字段 " +
       JSON.stringify(realLed.rounds.filter(r => Array.isArray(r.issueDetail)).map(r => r.n)) : "（还没有台账文件 ⇒ 自动放宽）");
 
+/* =========================================================================
+ * N18. 健康面的**取数判据**：只认 2xx + 「形状像健康面」；凭据通道；401 绝不冒充观测
+ *   实测背景（2026-09-27，本机服务在 8008 跑着）：`/api/health` 在登录守卫**之后**（匿名 401），
+ *   旧的 `fetchHealth` 只做 `JSON.parse` ⇒ **能解析就当观测值** ⇒ 打印「健康观测：? · undefined」，
+ *   于是 `health.unobserved` 消失、`health.warn/error` 永不触发 —— 比"未观测"更坏（假观测）。
+ *   带凭据重启观测后，同一台服务上**真的看到 warn**（东财限流、已降级腾讯行情）。
+ * ⚠ 服务端不放行匿名、也不引 token：凭据走 `--health-cookie` / `DSH_HEALTH_COOKIE`（环境变量优先）。
+ * ======================================================================= */
+sec("N18 · 健康观测：401 / 非健康面 ⇒ 判未观测（带原因）+ Cookie 凭据通道 + CLI 端到端");
+const OBN = require(P("src", "core", "loop_observe.js"));
+const hsrv = require("http").createServer((rq, rs) => {
+  const p = String(rq.url || "").split("?")[0];
+  if (p === "/ok" && /dsh_sid=good/.test(String(rq.headers.cookie || ""))) {
+    rs.writeHead(200, { "Content-Type": "application/json" });
+    rs.end(JSON.stringify({ level: "warn", headline: "测试健康面", items: [] }));
+    return;
+  }
+  if (p === "/badshape") { rs.writeHead(200, { "Content-Type": "application/json" }); rs.end('{"ok":true}'); return; }
+  rs.writeHead(401, { "Content-Type": "application/json" }); rs.end('{"error":"unauthorized","login":"/login"}');
+});
+await new Promise(r => hsrv.listen(0, "127.0.0.1", r));
+const hbase = "http://127.0.0.1:" + hsrv.address().port;
+const hwhy = [];
+const h401 = await OBN.fetchHealth(hbase + "/api/health", { onFail: w => hwhy.push(w) });
+chk("★ N18：401 的 JSON **不再**冒充健康面（旧实现：`JSON.parse` 成功就返回 ⇒ 健康规则永不触发）",
+  h401 === null && /HTTP 401/.test(hwhy.join(" ")), "reasons=" + JSON.stringify(hwhy));
+const hShape = await OBN.fetchHealth(hbase + "/badshape", { onFail: w => hwhy.push(w) });
+chk("★ N18：2xx 但**缺 `level`** ⇒ 同样判未观测（形状判据，不只信状态码）",
+  hShape === null && /不是健康面/.test(hwhy.join(" ")), "reasons=" + JSON.stringify(hwhy));
+chk("N18：不带凭据取不到（如实记 HTTP 401）", (await OBN.fetchHealth(hbase + "/ok", {})) === null);
+const hCk = await OBN.fetchHealth(hbase + "/ok", { cookie: "dsh_sid=good" });
+chk("★ N18：带 `cookie` ⇒ 真的发出 Cookie 头，并拿到健康面",
+  !!hCk && hCk.level === "warn" && hCk.headline === "测试健康面", JSON.stringify(hCk));
+const hStub = await OBN.fetchHealth(hbase + "/api/health", { httpGet: async () => ({ level: "ok" }) });
+chk("N18：`httpGet` 注入面照旧（离线夹具不被新逻辑影响）", !!hStub && hStub.level === "ok");
+/* CLI 端到端（**hermetic**：用上面这个测试服务，不依赖真服务在跑）：环境变量凭据必须真的被用上。
+ * ⚠ 必须用**异步** spawn：`execFileSync` 会把本进程的事件循环堵住 ⇒ 同进程的测试服务发不出响应、
+ *   子进程只会超时（实测就是这么红的），那是测试写法的问题，不是被测代码的问题。 */
+const ckTmp = fs.mkdtempSync(path.join(os.tmpdir(), "loopck-"));
+const ckOut = await new Promise(res => {
+  const ps = require("child_process").spawn(process.execPath,
+    [P("scripts", "loop.js"), "--once", "--dry", "--health-url=" + hbase + "/ok", "--dir=" + ckTmp],
+    { cwd: ROOT, env: Object.assign({}, process.env, { DSH_HEALTH_COOKIE: "dsh_sid=good" }) });
+  let out = "";
+  ps.stdout.on("data", d => { out += d; });
+  ps.stderr.on("data", d => { out += d; });
+  ps.on("close", code => res({ code: code == null ? 1 : code, out: out }));
+});
+try { fs.rmSync(ckTmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+chk("★ N18（CLI 端到端）：`DSH_HEALTH_COOKIE` ⇒ `--health-url` 真的取到健康面（旧实现拿到 401 的 JSON）",
+  ckOut.code === 0 && /健康观测：warn · 测试健康面/.test(ckOut.out),
+  (ckOut.out.split("\n").filter(x => /健康观测/.test(x))[0] || ckOut.out.slice(0, 140)).trim());
+const hKnown = ex(["--status", "--health-cookie=dsh_sid=x"]);
+chk("★ N18：CLI 认识 `--health-cookie`（拼错的参数不会被静默忽略 ⇒ 必须进 KNOWN）",
+  hKnown.code === 0 && !/不认识的参数/.test(hKnown.out));
+hsrv.close();
+
   H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });
