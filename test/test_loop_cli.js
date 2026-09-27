@@ -93,5 +93,22 @@ chk("★ N61：极简老台账上 `--status`/`--status --json` 都 exit 0，输�
   rOld.status === 0 && !/undefined|NaN/.test(txt(rOld)) && !!rOldJ && rOldJ.rounds === 2 && !/undefined|NaN/.test(JSON.stringify(rOldJ)),
   (txt(rOld).split("\n").filter(l => /第\s+[12] 轮/.test(l))[0] || "").trim().slice(0, 110));
 
+/* ---------------- 7. `--dry` 的红线：**不写任何文件、不执行任何动作** ---------------- */
+sec("7. `--dry` 只出不写：数据根里一个文件都不许多出来，`executed` 必须是空的（对照：非 dry 会记账）");
+const snapTree = (dir) => { const out = []; (function walk(d) { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); out.push(path.relative(dir, p) + (e.isDirectory() ? "/" : ":" + fs.statSync(p).size)); if (e.isDirectory()) walk(p); } })(dir); return out.sort(); };
+const dDry = path.join(tmp, "data-dry"); fs.mkdirSync(dDry, { recursive: true });
+const before7 = snapTree(dDry);
+const rDry7 = run(["--once", "--dry", "--focus=data", "--skip=data.chain-step", "--dir=" + dDry]);
+const after7 = snapTree(dDry);
+const jDry7 = parseJson(run(["--once", "--dry", "--json", "--focus=data", "--skip=data.chain-step", "--dir=" + dDry]).stdout);
+chk("★ N62：`--dry` 之后数据根里**一个写入物都没有**（前后快照逐字一样），且 `--dry --json` 的 `executed` 是**空数组**（承诺是「不写任何文件、不执行」；此前四套守卫一条都没查过）—— ⚠ 退出码是 **4**（空根上有 blocker ⇒ blocked，见 §N46），**不是 0**",
+  rDry7.status === 4 && JSON.stringify(before7) === JSON.stringify(after7) && after7.length === 0 && !!jDry7 && Array.isArray(jDry7.rounds) && jDry7.rounds.every(r => (r.executed || []).length === 0) && jDry7.blocked === 1,
+  "exit " + rDry7.status + " / dry 前 " + JSON.stringify(before7) + " → 后 " + JSON.stringify(after7) + " / executed=" + (jDry7 ? JSON.stringify(jDry7.rounds.map(r => (r.executed || []).length)) : "（解析失败）"));
+const dReal7 = path.join(tmp, "data-real"); fs.mkdirSync(dReal7, { recursive: true });
+const rReal7 = run(["--once", "--focus=data", "--skip=data.chain-step", "--dir=" + dReal7]);
+const real7 = snapTree(dReal7);
+chk("★ N62 对照（守卫不许空转）：同参数**去掉 `--dry`** ⇒ 真的写出 `loop_log.json` 与 `loop_briefs/round-1.md`（证明上面那套快照法确实看得见写入）",
+  real7.some(p => /^loop_log\.json:/.test(p)) && real7.some(p => /loop_briefs\//.test(p)), "非 dry 写入：" + JSON.stringify(real7));
+
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 H.done();
