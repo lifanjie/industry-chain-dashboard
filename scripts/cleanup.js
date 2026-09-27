@@ -18,7 +18,8 @@
  *   （逐目录退役判据见 `docs/停车区清理方案.md` §3）。
  *
  * 每类的判据都写死在这里（不猜）：
- *   dist-zips   `dist/*.zip` / `*.sha256` 中**除最新一个之外**的（最新那个可能正是要给服务器用的）
+ *   dist-zips   `dist/*.zip` / `*.sha256` 中**除最新一个之外**的（最新那个可能正是要给服务器用的）；
+ *               ⚠ 目录可用 `DSH_DIST_DIR` 重定向（默认 `<仓库>/dist`）—— 给测试与"清外部产物"用（§N88）
  *   backups     `backups/**` 里 `*.bak`、`*.bak-*`、`*.pre400`、`*.tar.gz`（30 天前）—— 迁移前副本
  *   cutbak      仓库里的 `*.bak-cutblock`（tools/cut_block.js 的手术留档，验证通过就该删）
  *   devout      `archive/dev-out/**` 里 30 天前的 `*.log`（历史输出，AGENTS §1 已列为"可重生成"）
@@ -95,12 +96,16 @@ const add = (cat, p, why) => plan.push({ cat: cat, p: p, why: why, bytes: fs.sta
 
 /* ---- dist：部署包只留最新的一个 zip（+ 它对应的 sha256） ---- */
 (function () {
-  const dir = path.join(ROOT, "dist");
+  /* ★ N88：① 目录可重定向（`DSH_DIST_DIR`）—— 否则这一档**永远没法测**（它会去动真 `dist/`：实测 11.8MB 的
+   *   发布包就在那儿），这正是它长期没有守卫的原因；② `.sha256` 的配对判据改成**精确同名**
+   *   （旧实现 `basename(f).indexOf(keep) < 0` 是**前缀**匹配 ⇒ `dashboard-deploy-slim.zip.sha256` 因为
+   *   以 `dashboard-deploy` 开头而**永远不被清**，而它的 zip 早被删了 —— 实测真 `dist/` 里正是这组名字）。 */
+  const dir = process.env.DSH_DIST_DIR || path.join(ROOT, "dist");
   const zips = listFiles(dir).filter(f => /\.zip$/.test(f)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
   zips.slice(1).forEach(z => add("dist-zips", z, "非最新的部署包（最新那个保留给服务器）"));
-  const keep = zips[0] ? path.basename(zips[0]).replace(/\.zip$/, "") : null;
+  const keepZip = zips[0] ? path.basename(zips[0]) : null;      /* 例：dashboard-deploy.zip */
   listFiles(dir).filter(f => /\.sha256$/.test(f)).forEach(f => {
-    if (!keep || path.basename(f).indexOf(keep) < 0) add("dist-zips", f, "对应的 zip 已不是最新");
+    if (!keepZip || path.basename(f) !== keepZip + ".sha256") add("dist-zips", f, "对应的 zip 已不是最新");
   });
 })();
 

@@ -1077,3 +1077,37 @@ error="…⇒ **没有覆盖它**，本轮记录另存也失败了（ENOSPC: no 
 （它用 `ROOT` 而非数据根 ⇒ 想写判据就得动真 `dist/` ⇒ 要么给它一个可重定向的根、要么只做静态判据）、
 `loop_verify` 在"留证失败"时的分级（**受结构性限制**：需要注入式 harness，而 `test_loop_safety.js` 581/582、
 `test_loop_regressions.js` 800/800 都顶格 ⇒ 要动就得先拆或新开套件），以及门禁耗时。
+
+## 二百九十二、`dist-zips` 档从来没有守卫，而它的 `.sha256` 判据是**前缀**匹配（N88）（2026-09-27）
+
+**为什么它一直没有守卫**：这一档会删 `<仓库>/dist` 里的旧部署包，而它**用 `ROOT` 而不是数据根** ⇒
+想写判据就得去动**真** `dist/`（实测那儿躺着 **11.8MB** 的发布包）⇒ 只能不写。
+这就是"**判据写不出来 = 等于没判据**"的又一例（与 `backups/` 里那些"判据碰不到的字节"同源）。
+
+**顺手查出的真缺陷**：`.sha256` 的配对判据是 `basename(f).indexOf(keep) < 0` —— **前缀**匹配。
+而真 `dist/` 的名字**正是**这组：`dashboard-deploy.zip` 是 `dashboard-deploy-slim.zip` 的**前缀**
+⇒ 一旦 `-slim` 那次发布带了 `.sha256`，它的 sidecar **永远清不掉**（而它的 zip 早被删了，配对就是错的）。
+
+**做了什么**（不碰任何基线）：① 目录可重定向 —— `process.env.DSH_DIST_DIR || path.join(ROOT, "dist")`
+（测试与"清外部产物"都用得上；用法注释同步写明）；② 配对判据改成**精确同名**
+（`basename(f) === keepZip + ".sha256"`）。
+
+**守卫**（`test/test_loop_cli.js` §28，2 项，**全部在 `DSH_DIST_DIR` 指向的临时目录里做**，
+真 `dist/` 一个字节不碰）：计划只动非最新的那对（`-slim.zip` **与它自己的** `.sha256`）、
+最新那份与它的 sidecar 一个字都不许提，`--apply` 后只剩最新那一对；**边界**：两个 zip 的 mtime
+**完全相同时也要留下恰好一个**（"绝不许把部署包清空"这条不变量）。
+
+**实测**：修前（前缀匹配）临时目录里 `-slim.zip.sha256` **不在计划里**；修后在计划里且 `--apply` 后目录剩
+`["dashboard-deploy.zip","dashboard-deploy.zip.sha256"]` ✓；mtime 相同的两个 zip ⇒ 剩**恰好 1** 个 ✓；
+`node test/test_loop_cli.js` ⇒ **74 项全通过**（72 → 74）。
+
+**判据命令**：`node test/test_loop_cli.js`（看"第 28 节"两行）· `DSH_DIST_DIR=<临时目录> node scripts/cleanup.js --only=dist-zips` · `npm run check`。
+
+**还剩什么**：① **记基线**仍在（`test_loop_cli.js` 运行期项数 72 → 74，基线没动；`--update` 要你点头）；
+② **加锁**（真互斥）：**有量化依据**的待决项（台账 8/8 不丢，代价是并发轮次停在侧文件里）；
+③ 假红门仍未复现；④ `health.unobserved` 连续 10 轮（要凭据才能点亮）；
+⑤ `loop_core.js` **顶格 450/450**（lint 口径）⇒ 下次改它必须**先拆或省行**；
+⑥ 下一轮候选：**并回命令**仍等你拍板（信息已在 §二百八十四备齐）；另有 `loop_verify` 在"留证失败"时的分级
+（**受结构性限制**：需注入式 harness，而 safety 581/582、regressions 800/800 都顶格 ⇒ 要动就得先拆或新开套件）、
+`cleanup.js` 的 `backups/`/`archive/dev-out` 两档（同 dist-zips：都用 `ROOT`，但**没有**可重定向的根 ⇒
+要不要统一给它们一个（`DSH_*` 或一个 `--root`）属**先问人**的事），以及门禁耗时（套件 46s）。

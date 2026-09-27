@@ -917,6 +917,18 @@ node scripts/loop.js --list-actions
      这两块也交给 `say()`（`--quiet`/`--json` 下一条都不印；**报错照印** —— 参数错/内部错必须说清为什么退出非 0）。
   判据：`node test/test_loop_cli.js` ⇒ **11 项全通过**（真 spawn）；`npm run check` ⇒ **exit 0**（21 条命令、
   16 个套件、CI 一致性 ✓）。
+- **N88（`dist-zips` 档**从来没有守卫**，而且它的 `.sha256` 判据是**前缀**匹配；2026-09-27）**：
+  这一档会去删 `<仓库>/dist` 里的旧部署包 —— 而它**用 `ROOT` 而不是数据根** ⇒ 想写判据就得动**真** `dist/`
+  （实测那儿躺着 11.8MB 的发布包）⇒ 这就是它长期没有守卫的原因（也是"**判据写不出来 = 等于没判据**"的又一例）。
+  顺带查出真缺陷：`.sha256` 的配对判据是 `basename(f).indexOf(keep) < 0` —— **前缀**匹配。
+  实测真 `dist/` 的名字正是这组：`dashboard-deploy.zip` 是 `dashboard-deploy-slim.zip` 的**前缀**
+  ⇒ 一旦 `-slim` 那次发布带了 `.sha256`，**它的 sidecar 永远清不掉**（而它的 zip 早被删了）。
+  修法（不碰任何基线）：① 目录可重定向 —— `process.env.DSH_DIST_DIR || path.join(ROOT, "dist")`（测试与
+  "清外部产物"都用得上，用法注释同步写明）；② 配对改成**精确同名**（`basename(f) === keepZip + ".sha256"`）。
+  判据（`test/test_loop_cli.js` §28，2 项，**全部在 `DSH_DIST_DIR` 指向的临时目录里做**）：计划只动非最新的那对
+  （`-slim.zip` **与它自己的** `.sha256`），最新那份与它的 sidecar 一个字都不许提，`--apply` 后只剩最新那一对；
+  **边界**：两个 zip 的 mtime 完全相同时也要**留下恰好一个**（"绝不许把部署包清空"这条不变量）。
+  判据：`node test/test_loop_cli.js` ⇒ **74 项全通过**；真 `dist/` 不受影响（默认仍指 `<仓库>/dist`，且本次没跑 `--apply`）。
 - **N87（读命令"只读"的全矩阵扫尾：7 命令 × 8 状态 = 56 组合，全部干净；2026-09-27）**：
   §N81 只测了 **2 种输入 × 2 个命令**（损坏 / 形状不对 × `--status` / `--dry`）。这一轮把矩阵铺开扫一遍：
   命令 = `--help` · `--list-actions`(±`--json`) · `--status`(±`--json`) · `--once --dry`(±`--json`)；

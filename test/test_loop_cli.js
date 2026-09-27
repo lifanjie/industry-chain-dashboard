@@ -700,6 +700,31 @@ chk("★ N87：9 个组合（`--help` / `--list-actions --json` / `--status --js
   dirty27.length === 0,
   dirty27.length ? "动了文件的组合：" + dirty27.join("、") : "9/9 干净");
 
+/* ---------------- 28. `dist-zips` 档（此前无任何守卫：它会去动真 dist/，只能靠 DSH_DIST_DIR 重定向来测） ---------------- */
+sec("28. 部署包只留最新一个 zip + 它自己的 `.sha256`（N88：旧判据是**前缀**匹配 ⇒ `-slim.zip.sha256` 永远清不掉）");
+const mkDist28 = (tag, spec) => {
+  const d = path.join(tmp, "dist28-" + tag); fs.mkdirSync(d, { recursive: true });
+  spec.forEach(([name, bytes, ageMs]) => { const p = path.join(d, name); fs.writeFileSync(p, "x".repeat(bytes)); const t = new Date(Date.now() - ageMs); fs.utimesSync(p, t, t); });
+  return d;
+};
+const clean28 = (d, args) => txt(spawnSync(process.execPath, [P("scripts", "cleanup.js")].concat(args), { encoding: "utf8", timeout: 120000, env: Object.assign({}, process.env, { DSH_DIST_DIR: d }) }));
+/* 真 dist/ 里就是这组名字：`dashboard-deploy` 是 `dashboard-deploy-slim` 的**前缀** ⇒ 旧判据放它一马 */
+const d28 = mkDist28("pre", [
+  ["dashboard-deploy.zip", 100, 0], ["dashboard-deploy-slim.zip", 50, 86400000],
+  ["dashboard-deploy.zip.sha256", 10, 3600000], ["dashboard-deploy-slim.zip.sha256", 10, 86400000]
+]);
+const dry28 = clean28(d28, ["--only=dist-zips"]);
+chk("★ N88：计划只动**非最新**的那对（`-slim.zip` + **它自己的** `-slim.zip.sha256`），最新那份与它的 `.sha256` 一个字都不许提；`--apply` 后目录里只剩最新那一对",
+  /\[dist-zips\][^\n]*dashboard-deploy-slim\.zip（/.test(dry28) && /\[dist-zips\][^\n]*dashboard-deploy-slim\.zip\.sha256（/.test(dry28) &&
+  !/\[dist-zips\][^\n]*dashboard-deploy\.zip（/.test(dry28) &&
+  (clean28(d28, ["--only=dist-zips", "--apply"]), JSON.stringify(fs.readdirSync(d28).sort()) === JSON.stringify(["dashboard-deploy.zip", "dashboard-deploy.zip.sha256"])),
+  "计划含 slim 两份=" + /dashboard-deploy-slim\.zip\.sha256（/.test(dry28) + " / 剩=" + JSON.stringify(fs.readdirSync(d28).sort()));
+const d28b = mkDist28("tie", [["a-old.zip", 10, 3600000], ["b-old.zip", 10, 3600000]]);   /* mtime **完全相同** */
+clean28(d28b, ["--only=dist-zips", "--apply"]);
+chk("★ N88 边界：两个 zip 的 mtime **一模一样**时也要**留下恰好一个**（≥1 条不变量：绝不许把部署包清空 —— `zips.slice(1)` 的语义）",
+  fs.readdirSync(d28b).filter(f => /\.zip$/.test(f)).length === 1,
+  "剩 " + JSON.stringify(fs.readdirSync(d28b).sort()));
+
 (async () => {
   /* ★ N80：**记录里要有侧文件路径**（此前只在 `error` 的散文里 ⇒ 机器面得靠字符串解析才找得到自己那份）。
    *   走真 `runRound`（内存里给一份**过期**视图 ⇒ 必然并发）：临时数据根 + 只读地看一眼真仓库的 git 状态，
