@@ -251,7 +251,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 - **`--status --json` 的键 = 机器面契约**（★ N82：这份清单从 N60 的 12 个长到了现在这些，  而**没有任何门**在核对它 ⇒ 指针/脚本照着旧清单读会**静默读不到**新字段。现在这一块由
   `test/test_loop_docs.js` §5 **拿实际输出逐个对**：两边集合必须**完全一致**（多一个、少一个都算违例）。
   取值语义按 `note` 里写的窗口口径（全台账 / 最近 10 轮 / 只读命令的 pending）：
-  `{ledger, rounds, firstRound, detailFrom, quarantined, quarantineError, quarantinePending, shapeEvidence,
+  `{ledger, rounds, firstRound, detailFrom, fieldFrom, quarantined, quarantineError, quarantinePending, shapeEvidence,
   shapeEvidenceFresh, shapeEvidenceError, shapeEvidencePending, badRounds, conflicts, parkedRounds,
   unreadableConflicts, parkedNumbers, collisionNumbers, ledgerError, rootMismatch, rollback, revertedNoEvidence,
   ledgerNotWritten, briefNotWritten, briefs, lastRound, waits, attention, needsHuman, note}`
@@ -916,6 +916,21 @@ node scripts/loop.js --list-actions
      这两块也交给 `say()`（`--quiet`/`--json` 下一条都不印；**报错照印** —— 参数错/内部错必须说清为什么退出非 0）。
   判据：`node test/test_loop_cli.js` ⇒ **11 项全通过**（真 spawn）；`npm run check` ⇒ **exit 0**（21 条命令、
   16 个套件、CI 一致性 ✓）。
+- **N84（"字段自第几轮起才有"只有一个特例：`detailFrom` 只管 `issueDetail`；2026-09-27）**：
+  台账会随代码演进长出新字段，实测：真台账**第 30 轮**（§N66 之前写的）**没有 `briefWrite`**，
+  而同一份代码在临时根上真跑一轮就有（30 个字段）。读的人（尤其 agent）看到"字段没了"分不清
+  **老轮次**（正常历史）与**写失败**（要人看）—— 这正是本仓反复防的"缺字段被读成 false"。
+  台账头里本来只有 `detailFrom`（= 第一个带 `issueDetail` 的轮号），**是为一个字段特设的**，管不到别的。
+  修法（不碰任何基线）：`saveLedger` 多写一个 **`fieldFrom`**：每个字段名 → **第一次出现它的轮号**
+  （取**最小**轮号 ⇒ 对乱序免疫；坏 `n` 忽略）；**不写死任何日期** —— 谁加字段、谁自然出现在这里，台账自己会说话。
+  `detailFrom` 保留（历史特例，等价于 `fieldFrom.issueDetail`）：`loadLedger` 原样透出，`--status --json` 加键 `fieldFrom`
+  （同时补进 §七 的键契约块与 §N61 的必需键清单 —— 两处守卫都在，少写一处就红）。
+  ⚠ **老台账**（表头没有这个键，如实测的本仓 `data/loop_log.json`：`fieldFrom=undefined`、mtime 早于本次改动）
+  ⇒ `fieldFrom: null`，读法同 `detailFrom`：**缺字段就按「老轮次」处理**。
+  判据（`test/test_loop_cli.js` §25，2 项）：单元（乱序输入 ⇒ `briefWrite` 自第 2 轮起、`n`/`phase` 自第 1 轮起、
+  `detailFrom` 仍为 null）；端到端（新代码写的台账 `fieldFrom` ≥25 个字段且含 `briefWrite`；
+  **老台账 ⇒ null**，别把它读成"没有字段"）。
+  判据：`node test/test_loop_cli.js` ⇒ **69 项全通过**。
 - **N83（`rounds[]` 每轮的字段**只在散文里零散提到**：没有一处能一眼看全，也没有门核；2026-09-27）**：
   读 `--status --json` 的 agent 要拿 `rounds[]` 里的字段做判断，可**没有任何地方**列出"一轮记录到底有哪些字段"——
   只有散落在 §七 各处的 `n` / `phase` / `issueDetail` … 实测两份记录：

@@ -278,6 +278,7 @@ function statusJson(o) {
   const briefs = briefFacts(o.dir, led.rounds);
   console.log(JSON.stringify({
     ledger: core.ledgerPath(o.dir), rounds: led.rounds.length, firstRound: led.firstRound || null, detailFrom: led.detailFrom || null,
+    fieldFrom: led.fieldFrom || null,   /* ★ N84：每个字段"自第几轮起才有" ⇒ 老轮次缺字段不再被读成"写失败/false" */
     quarantined: led.quarantined || null, quarantineError: led.quarantineError || null, quarantinePending: led.quarantinePending || null,
     shapeEvidencePending: led.shapeEvidencePending === true, badRounds: led.badRounds || 0, conflicts: cf.files,
     /* ★ N77：并发留证的**规模**（几份、里面停着几轮、有没有坏 JSON）—— "台账因此缺了几轮"必须能直接读到。 */

@@ -126,7 +126,7 @@ function loadLedger(dir, deps) {
   return { version: j.version || 1, rounds: fixed.map(x => x.round), quarantined: null, shapeEvidence: shapeEvidence,
     shapeEvidenceFresh: shapeEvidenceFresh, shapeEvidenceStale: shapeEvidenceStale, shapeEvidenceError: shapeEvidenceError,
     shapeEvidencePending: shapeEvidencePending, readOnly: ro,
-    badRounds: badRounds, error: null, detailFrom: j.detailFrom || null, firstRound: j.firstRound || (fixed[0] ? fixed[0].round.n : null) };
+    badRounds: badRounds, error: null, detailFrom: j.detailFrom || null, fieldFrom: j.fieldFrom || null, firstRound: j.firstRound || (fixed[0] ? fixed[0].round.n : null) };
 }
 
 /** 轮次的"身份" = 轮号 + 开工时刻（`at`）。**并发时两个实例算出的轮号必然相同**（都基于同一份旧台账）
@@ -161,13 +161,24 @@ function saveLedger(dir, ledger, deps) {
   const rounds = ledger.rounds.slice(-cap);
   /* ★ `detailFrom` = 本台账第一个带 `issueDetail` 的轮号（老轮次没这字段）⇒ 下游读一个数即可，不必逐轮判 */
   const detailFrom = (rounds.filter(r => Array.isArray(r.issueDetail))[0] || {}).n || null;
+  /* ★ N84：**字段"自第几轮起才有"** —— `detailFrom` 只覆盖了 `issueDetail` 一个字段，而台账会随代码演进长出新字段
+   *   （实测：`briefWrite` 是 §N66 才加的 ⇒ 真台账第 30 轮**没有**它，同一份代码新跑一轮就有）。
+   *   读的人看到"字段没了"分不清**老轮次**还是**写失败**（后者要人看，前者是正常历史）——
+   *   这正是本仓反复防的"缺字段被读成 false"。现在把这件事**一次算全**：每个字段名 → 第一次出现它的轮号
+   *   （取**最小**轮号，对乱序免疫；坏 `n` 忽略）。`detailFrom` 保留（历史特例，等价于 `fieldFrom.issueDetail`），
+   *   **不写死任何日期**：谁加字段、谁自然出现在这里，台账自己会说话。 */
+  const fieldFrom = {};
+  rounds.forEach(r => {
+    const n = Number(r && r.n); if (!isFinite(n)) return;
+    Object.keys(r || {}).forEach(k => { if (fieldFrom[k] == null || n < fieldFrom[k]) fieldFrom[k] = n; });
+  });
   /* ★ N51：`firstRound` = 文件里**现存最早的轮号**。台账有 200 轮上限 ⇒ 一旦开始裁剪，"共 200 轮"就
    *   不再是全部历史，而文件里原先**没有任何痕迹**（读者只能以为这个台账一共就跑了 200 轮）。
    *   ⚠ 故意**不记"裁掉了多少轮"的累计计数器**：多轮循环里 `led.rounds` 是**未裁剪地增长**的，
    *   用 `length - cap` 去累加会把裁过的再数一遍（实测推演：cap=3 连跑 5 轮会数成 3 而不是 2）。
    *   `firstRound` 是**状态**、不是事件 ⇒ 幂等、不需要跨轮传递、怎么算都不会漂。 */
   const firstRound = rounds.length ? (Number(rounds[0].n) || null) : null;
-  const body = JSON.stringify({ version: 1, detailFrom: detailFrom, firstRound: firstRound, note: "Loop Engineering 台账（运行期状态；解释见 docs/LoopEngineering方案.md）", rounds: rounds }, null, 1);
+  const body = JSON.stringify({ version: 1, detailFrom: detailFrom, fieldFrom: fieldFrom, firstRound: firstRound, note: "Loop Engineering 台账（运行期状态；解释见 docs/LoopEngineering方案.md）", rounds: rounds }, null, 1);
   const tmp = ledgerPath(dir) + ".tmp";
   try {
     fsx.mkdirSync(dir, { recursive: true });

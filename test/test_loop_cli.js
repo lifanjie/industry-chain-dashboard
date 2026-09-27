@@ -57,7 +57,7 @@ chk("★ N61：`--dry --json` ⇒ stdout **整体**可解析成 JSON（不是「
 const rSj = run(["--status", "--json", "--dir=" + dEmpty]), jSj = parseJson(rSj.stdout);
 const NEED = ["ledger", "rounds", "firstRound", "detailFrom", "quarantined", "badRounds", "conflicts", "lastRound", "waits", "attention", "needsHuman", "note",
   "shapeEvidence", "ledgerError", "rollback", "revertedNoEvidence", "ledgerNotWritten", "quarantineError",
-  "shapeEvidenceFresh", "shapeEvidenceError", "rootMismatch", "parkedRounds", "unreadableConflicts", "parkedNumbers", "collisionNumbers"];   /* ★ N63 追加 5 个 + ★ N71 + ★ N72 + ★ N74 + ★ N77/N79 并发留证的规模与轮号 */
+  "shapeEvidenceFresh", "shapeEvidenceError", "rootMismatch", "parkedRounds", "unreadableConflicts", "parkedNumbers", "collisionNumbers", "fieldFrom"];   /* ★ N63 + ★ N71 + ★ N72 + ★ N74 + ★ N77/N79 并发留证 + ★ N84 fieldFrom */
 chk("★ N61：`--status --json` ⇒ 整体可解析，且**必需键一个不少**（下游脚本就按这些键读）",
   rSj.status === 0 && !!jSj && NEED.every(k => Object.prototype.hasOwnProperty.call(jSj, k)),
   "缺：" + (jSj ? (NEED.filter(k => !Object.prototype.hasOwnProperty.call(jSj, k)).join(",") || "无") : "（解析失败）"));
@@ -633,6 +633,31 @@ run(["--once"].concat(RUN24.split(" ")).concat(["--dir=" + s24r]));
 chk("★ N81 对照（形状不对那一半）：真跑后 `.shapes-bad` 真的写出来了（A13 的另一半同理）",
   snapTree(s24r).some(f => /loop_log\.json\.shapes-bad/.test(f)),
   "真跑后目录=" + JSON.stringify(snapTree(s24r)));
+
+/* ---------------- 25. 字段"自第几轮起才有"：`fieldFrom` 让老轮次缺字段不再被读成"写失败"（N84） ---------------- */
+sec("25. 台账头 `fieldFrom`：每个字段第一次出现在第几轮（`detailFrom` 只管 `issueDetail` 一个字段）");
+const LL25 = require(P("src", "core", "loop_ledger.js"));
+const d25 = path.join(tmp, "d25"); fs.mkdirSync(d25, { recursive: true });
+const R25 = (n, over) => Object.assign({ n: n, at: "T" + n, phase: "noop", issues: [], executed: [] }, over || {});
+/* ⚠ 故意**乱序**给：`fieldFrom` 取的是**最小**轮号（对乱序免疫），不是"第一次遇到它的那个" */
+LL25.saveLedger(d25, { version: 1, rounds: [R25(3, { briefWrite: { ok: false } }), R25(1), R25(2, { briefWrite: { ok: true } })] }, {});
+const led25 = LL25.loadLedger(d25, {});
+chk("★ N84：`fieldFrom` 给出每个字段的**最早轮号**（乱序输入也要取最小值）：`briefWrite` 自第 2 轮起、`n`/`phase` 自第 1 轮起；`detailFrom` 仍是 `issueDetail` 的历史特例（这里没有该字段 ⇒ null）",
+  !!led25.fieldFrom && led25.fieldFrom.briefWrite === 2 && led25.fieldFrom.n === 1 && led25.fieldFrom.phase === 1 &&
+  led25.fieldFrom.at === 1 && led25.detailFrom === null,
+  "fieldFrom=" + JSON.stringify(led25.fieldFrom) + " / detailFrom=" + JSON.stringify(led25.detailFrom));
+const j25 = parseJson(run(["--status", "--json", "--dir=" + d25]).stdout);
+const d25b = path.join(tmp, "d25b"); fs.mkdirSync(d25b, { recursive: true });
+run(["--once", "--focus=data", "--skip=data.chain-step", "--quiet", "--dir=" + d25b]);   /* 真跑一轮 ⇒ 表头由**新代码**写 */
+const j25b = parseJson(run(["--status", "--json", "--dir=" + d25b]).stdout);
+const d25c = path.join(tmp, "d25c"); fs.mkdirSync(d25c, { recursive: true });   /* 老台账：表头没有 fieldFrom */
+fs.writeFileSync(path.join(d25c, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: [R25(1)] }), "utf8");
+const j25c = parseJson(run(["--status", "--json", "--dir=" + d25c]).stdout);
+chk("★ N84：`--status --json` 原样透出这个表（新代码写的台账 ≥25 个字段、含 `n`）；⚠ **老台账**（表头没有 `fieldFrom`）⇒ 该键为 `null`，读法同 `detailFrom`：字段缺失就按「老轮次」处理（实测真台账正是这种：表头 `fieldFrom=undefined`、mtime 早于本次改动）",
+  !!j25 && j25.fieldFrom && j25.fieldFrom.briefWrite === 2 &&
+  !!j25b && j25b.fieldFrom && Object.keys(j25b.fieldFrom).length >= 25 && typeof j25b.fieldFrom.n === "number" && typeof j25b.fieldFrom.briefWrite === "number" &&
+  !!j25c && j25c.fieldFrom === null,
+  "临时根=" + JSON.stringify(j25 && j25.fieldFrom) + " / 新台账字段数=" + (j25b && j25b.fieldFrom ? Object.keys(j25b.fieldFrom).length : "?") + " / 老台账=" + JSON.stringify(j25c && j25c.fieldFrom));
 
 (async () => {
   /* ★ N80：**记录里要有侧文件路径**（此前只在 `error` 的散文里 ⇒ 机器面得靠字符串解析才找得到自己那份）。
