@@ -1,7 +1,7 @@
 {
   "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
-  "updatedAt": "2026-09-27T05:56:57",
-  "reason": "同上：运行期项数按套件名重分布、总量守恒 —— test_loop.js 126 → 55，新增 test_loop_safety.js 71；55+71 = 126 ≥ 126。没有少跑任何项。",
+  "updatedAt": "2026-09-27T06:02:05",
+  "reason": "test_loop_safety.js 运行期项数 71→73（同上）",
   "counts": {
     "test/test_dashboard.js": 583,
     "test/test_sectors_verify.js": 60,
@@ -9,7 +9,7 @@
     "test/test_snapshot_backoff.js": 42,
     "test/test_constraints.js": 128,
     "test/test_loop.js": 55,
-    "test/test_loop_safety.js": 71,
+    "test/test_loop_safety.js": 73,
     "test/test_auth.js": 117,
     "test/test_delegation.js": 48,
     "test/test_cyq.js": 197,

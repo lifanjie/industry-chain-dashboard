@@ -1,7 +1,7 @@
 {
   "note": "scripts/lint.js 的基线（文件行数棘轮 + 前端内联 on* 棘轮；两者都只许变短）",
-  "updatedAt": "2026-09-27T05:56:24",
-  "reason": "① 拆分（复核者要求）：871 行的 test_loop.js 越过 800 硬上限 → 按关注点切成 _loop_fixtures.js(110 行, 共享夹具) + test_loop.js(261, §1-§8 观测/诊断/计划/白名单) + test_loop_safety.js(559, §9-§12 git/验证/编排/CLI)。test_loop.js 由 750 降到 261（是**变短**）；两个新文件都在 800 以下 ⇒ 不再需要长度豁免。② 本次仍需放宽的三个文件逐一点名：src/core/loop_git.js 181→232（改走 --porcelain -z + 引号感知的箭头切分 + 重命名方向 + 提交失败如实报脏）；src/core/loop_core.js 405→427（N1 有 blocker 时记 blocked、N9 轮首脏则不算 unsafe、actCtx 传 fs、dataHardFail）；src/core/loop_verify.js 200→207（硬判据 hard 标记 + dataHardOk 分档）。",
+  "updatedAt": "2026-09-27T06:01:36",
+  "reason": "关掉复核者'可疑未确证'第 2 条（数据根在仓库内且未被 .gitignore 覆盖 ⇒ 台账/证据包每轮都把树弄脏 ⇒ 下一轮 R2 禁用代码动作，与 A4/N3 同类的自伤路径）。逐文件点名：src/core/loop_core.js 427→445（轮首用 git check-ignore 判定并点名 + result.dataDirInRepo）；test/test_loop_safety.js 559→576（两条断言：被忽略时不报警 / 未忽略时点名）。⚠ 这是本会话第 4 次长度棘轮放宽，原因是容差 5 行 < 一次'修复+解释性注释'的体量 —— 这个摩擦本身记进 roadmap 供用户决定是否调整容差。",
   "sizes": {
     "src/core/alerts_core.js": 262,
     "src/core/backtest_core.js": 389,
@@ -12,7 +12,7 @@
     "src/core/history_index.js": 32,
     "src/core/leftside_core.js": 560,
     "src/core/loop_act.js": 311,
-    "src/core/loop_core.js": 427,
+    "src/core/loop_core.js": 445,
     "src/core/loop_diag.js": 378,
     "src/core/loop_git.js": 232,
     "src/core/loop_observe.js": 236,
@@ -90,7 +90,7 @@
     "test/test_delegation.js": 402,
     "test/test_futures.js": 717,
     "test/test_loop.js": 261,
-    "test/test_loop_safety.js": 559,
+    "test/test_loop_safety.js": 576,
     "test/test_picks.js": 4110,
     "test/test_picks_split.js": 108,
     "test/test_render_diff.js": 662,

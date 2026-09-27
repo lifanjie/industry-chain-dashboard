@@ -295,7 +295,8 @@
 `node scripts/loop.js` 是**唯一的自主入口**，一轮 = 观测 → 诊断 → 行动 → 验证 → 记账。
 方案与"不建议做"清单在 `docs/LoopEngineering方案.md`；守卫在**两套**（共用 `test/_loop_fixtures.js` 的夹具）：
 `test/test_loop.js`（§1–§8 观测/诊断/计划/白名单）+ `test/test_loop_safety.js`（§9–§12 git/验证/编排/CLI），
-**两套共 126 项，都已在 `npm run check` 与 `deploy/ci.sh` 里**。核心纪律五条：
+**都已在 `npm run check` 与 `deploy/ci.sh` 里**（⚠ **项数不写在这里**：它漂过三次——
+"项数由套件自己打印"是本仓自己的纪律，见 §4 那张表的开头一句）。核心纪律五条：
 
 - **观测面不重复实现任何已有判定**：数据健康走 `GET /api/health`（唯一实现仍是 `snapshot_health.js`），
   链产物清单走 `close_chain.js` 的 `STEPS` 表。只有「历史存档 `mainFlow` 为空 / 搬移口径」是循环自己算的

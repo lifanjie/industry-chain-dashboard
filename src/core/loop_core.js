@@ -135,6 +135,24 @@ async function runRound(opts) {
   else if (git.dirty) log("  ⚠ 工作区不干净（" + git.files.length + " 个改动）⇒ 本轮禁用代码动作");
   else log("  工作区干净（HEAD " + String(git.head || "").slice(0, 8) + " on " + git.branch + "）");
 
+  /* ★ 复核者列的"可疑但未确证"第 2 条落地 —— 它其实是**与 A4/N3 同一类**的自伤路径：
+   *   数据根若在仓库内**且未被 `.gitignore` 覆盖**，那么台账与证据包会让工作区**每轮结束时都是脏的**
+   *   ⇒ 下一轮 R2 直接把全部代码动作剔掉（而且台账上看起来"这轮很干净"）。
+   *   这里在轮首点出来：把"静默自伤"变成"看得见的一句话 + 明确的修法"。
+   *   （本仓的 `data/` 已被 `.gitignore` 覆盖，所以默认不会触发；触发的是把 `--dir` 指到仓内别处的人。） */
+  let dataDirInRepo = false;
+  if (gitUsable) {
+    const rel = path.relative(root, dir);
+    if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
+      const ig = run("git", ["check-ignore", "-q", "--", dir], { cwd: root, timeoutMs: 30000 });
+      if (ig.code !== 0) {
+        dataDirInRepo = true;
+        log("  ⚠ 数据根在仓库内（" + rel + "）且**未被 .gitignore 覆盖** ⇒ 台账/证据包会让工作区变脏，" +
+          "下一轮会因「起点不干净」禁用代码动作。修法：把数据根移出仓库，或把 `" + rel + "/` 加入 .gitignore。");
+      }
+    }
+  }
+
   const gates = o.probe === false ? null : probeGate({ root: root, run: run, timeoutMs: o.probeTimeoutMs });
   if (gates) log("  门禁探针 lint：" + (gates.ok ? "全绿" : gates.violations.length + " 处违例"));
 
@@ -185,7 +203,7 @@ async function runRound(opts) {
     plan: plan.map(p => p.action + (p.args && p.args.step ? ":" + p.args.step : "")),
     risk: risk, manual: manual,
     droppedByDirty: dropped, droppedGitUnsafe: droppedGit, droppedFreshHealth: droppedFresh,
-    unknownActions: unknowns, gitUsable: gitUsable, healthRefreshed: false,
+    unknownActions: unknowns, gitUsable: gitUsable, healthRefreshed: false, dataDirInRepo: dataDirInRepo,
     executed: [], verify: null, ledger: null,
     git: { head: git.head, branch: git.branch, dirty: git.dirty, ok: git.ok, committed: false, sha: null, reverted: false },
     brief: briefPath, converged: false, stop: false, needsHuman: false, dataUnverified: false, dataHardFail: false,

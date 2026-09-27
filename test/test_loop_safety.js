@@ -426,6 +426,23 @@ const chk = H.chk, sec = H.sec;
     vA2b.run.calls.some(c => /npm run check/.test(c.cmd)));
   chk("★ A2 残留：unsafe 轮**一次 git add 都没发生**", !vA2b.run.addedPaths());
 
+  /* ★ 复核者"可疑未确证"第 2 条：数据根在仓库内且**未被 .gitignore 覆盖** ⇒ 台账/证据包每轮都把树弄脏
+   *   ⇒ 下一轮 R2 禁用代码动作（自伤，且台账看着"很干净"）。现在轮首把它点出来。
+   *   默认夹具的 `check-ignore` 返回 0（= 被忽略，与真仓库的 data/ 一致）⇒ 不该报警。 */
+  const vDD = dataRepo({});
+  const rDD = await CO.runRound(runOpts(vDD, { focus: ["data"] }));
+  chk("数据根被 .gitignore 覆盖时不报警（真仓库的 data/ 就是这种情况）", rDD.dataDirInRepo === false);
+  const vDD2 = dataRepo({});
+  const rDD2 = await CO.runRound(runOpts(vDD2, {
+    focus: ["data"],
+    run: ((inner) => (cmd, args, opts) => {
+      if (cmd === "git" && (args || [])[0] === "check-ignore") return { code: 1, out: "" };   /* 1 = 没被忽略 */
+      return inner(cmd, args, opts);
+    })(vDD2.run)
+  }));
+  chk("★ 数据根在仓库内且未被忽略 ⇒ dataDirInRepo=true（把静默自伤变成看得见的一句）",
+    rDD2.dataDirInRepo === true);
+
   /* A7：计划为空但有 blocker ⇒ blocked（不是收敛），且 stop 仍为真 */
   const v7 = dataRepo({});
   const r7 = await CO.runRound(runOpts(v7, { focus: ["data"], skip: ["data.flow-gap"] }));
@@ -541,11 +558,15 @@ const chk = H.chk, sec = H.sec;
     const emptyDir = path.join(tmpRoot, "empty");
     fsReal.mkdirSync(emptyDir, { recursive: true });
     /* 空数据根 ⇒ 全部产物缺失（blocker），但 focus=gate 把它们的动作挡在计划外 ⇒ 计划为空 + blocker */
-    const r4 = ex(["--once", "--focus=gate", "--dir=" + emptyDir, "--quiet"]);
+    /* ⚠ 复核者指出的**脆性**：这两条的结论依赖"跑的时候 lint 恰好不是壳缓存/roadmap 体量类违例"——
+     * 若命中，`fixer.shell-cache-bump` / `fixer.roadmap-archive`（都是 risk=normal）会**真执行**
+     * ⇒ 计划非空且动作成功 ⇒ phase 不再是 blocked ⇒ 本条变红。显式 skip 掉它们，
+     * 让判据只取决于"计划里还剩什么"（剩下的全是 deferred/pending ⇒ 有 blocker 就 blocked）。 */
+    const r4 = ex(["--once", "--focus=gate", "--skip=fixer.shell-cache-bump,fixer.roadmap-archive", "--dir=" + emptyDir, "--quiet"]);
     chk("★ N5：计划为空 + 有 blocker ⇒ 退出码 **4**", r4.code === 4, "exit " + r4.code);
     /* 把数据根指到"中间一层是文件"的路径 ⇒ 台账写不成 ⇒ 1 */
     fsReal.writeFileSync(path.join(tmpRoot, "blocker"), "x", "utf8");
-    const r1 = ex(["--once", "--focus=gate", "--dir=" + path.join(tmpRoot, "blocker", "child"), "--quiet"]);
+    const r1 = ex(["--once", "--focus=gate", "--skip=fixer.shell-cache-bump,fixer.roadmap-archive", "--dir=" + path.join(tmpRoot, "blocker", "child"), "--quiet"]);
     chk("★ N5：台账写不成 ⇒ 退出码 **1**", r1.code === 1, "exit " + r1.code);
     chk("★ N5：退出码 2（参数错）与 0（--list-actions）仍然各自成立",
       badFlag.code === 2 && la.code === 0);
