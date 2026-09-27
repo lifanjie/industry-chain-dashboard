@@ -189,9 +189,10 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   要看结构化字段就读 `issueDetail`（与 `--json` 是**同一个对象**，因为 `--json` 打的就是 `rounds: results`）。
   例：`{"id":"flow.carried","level":"warn","baseLevel":"info","escalated":true,"repeated":13,"actions":0}`
   ⇒ 下游脚本据此区分「**稳态沉淀**（`escalated:true`）」与「**新鲜告警**（`escalated:false`，此时 `baseLevel===level`）」。
-  `verify` = `{ok, codeOk, dataOk, level, applicable, checks}`：⚠ **`applicable` 是本轮新增（N24，第 22 轮起）**，
+  `verify` = `{ok, codeOk, dataOk, level, applicable, checks}`：⚠ **`applicable` 是本轮新增（N24）**，
   `false` = 阶梯跑了但**一条判据都不适用**（这一轮没有可验的东西）—— `--status` 的 `验证=` 因此有三格：
   `通过` / `未过` / **`无需`**（老台账没有该字段 ⇒ 照旧按 `ok` 印，**不**误判成「无需」）。
+  ⚠ 只有**真跑过阶梯**的轮次才有这个键（`noop` 轮连 `verify` 对象都没有 ⇒ 视图印 `—`，与「无需」是两件事）。
   ⚠ **该字段按轮可选**：字段上线（**第 14 轮**，2026-09-27）之前写的轮次**没有** `issueDetail`。
   只读 `data/loop_log.json` 的下游**先读台账头的 `detailFrom`**（= 本台账里第一个带该字段的轮号；
   一轮都没有 ⇒ `null`）⇒ `round.n >= detailFrom` 才有结构化字段；缺字段时只当 id 数组用、
