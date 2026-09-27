@@ -1,0 +1,97 @@
+/* =============================================================================
+ * test_loop_cli.js — 环路 CLI 的**对外契约**：人看的视图 / 机器读的 JSON / 退出码 / 退化输入
+ *
+ * 为什么单列一套（2026-09-27，N61）：`test_loop_report.js` 已经**顶死 800 行**（「新文件」硬上限），
+ *   而它的**断言站点数只许增不许减**（`constraints` 的棘轮，防「删断言让门变绿」）⇒ 既不能长大、
+ *   也不能拆出去（拆出去会让它的站点数下降）—— 于是新判据只能「寄」在旧断言上（§N59 / §N60 各寄了一次，
+ *   可读性与可追溯性都在下降）。这一套是**新文件**（上限 800、零站点基线）⇒ 把「CLI 面」这一类判据
+ *   集中到这里，report 那套就冻结在「读数诚实性」上，不再被迫加料。
+ *
+ * 判据风格：**全部真 spawn**。CLI 的行为只有真跑才算数 —— §N59 就是这么抓到的：
+ *   `node --check` 是绿的、`npm run check` 20 条也全绿，而 `--status --dir=<空目录>` 其实在崩（退出码 3）。
+ * ==========================================================================*/
+"use strict";
+const fs = require("fs"), os = require("os"), path = require("path");
+const { spawnSync } = require("child_process");
+const ROOT = path.resolve(__dirname, "..");
+const P = (...a) => path.join(ROOT, ...a);
+const F = require("./_loop_fixtures.js");
+const H = F.makeHarness("Loop Engineering · CLI 对外契约（视图 / JSON / 退出码 / 退化输入）");
+const chk = H.chk, sec = H.sec;
+
+const run = (args) => spawnSync(process.execPath, [P("scripts", "loop.js")].concat(args), { encoding: "utf8", timeout: 120000 });
+const txt = (r) => String((r.stdout || "") + (r.stderr || ""));
+const parseJson = (s) => { try { return JSON.parse(String(s || "").trim()); } catch (e) { return null; } };
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "loopcli-"));
+const dEmpty = path.join(tmp, "data"); fs.mkdirSync(dEmpty, { recursive: true });
+const aFile = path.join(tmp, "afile.txt"); fs.writeFileSync(aFile, "x", "utf8");
+const withDir = (c) => c.some(x => x.indexOf("--dir=") === 0) ? c : c.concat(["--dir=" + dEmpty]);
+
+/* ---------------- 1. 退化输入：绝不许 exit 3（3 = 内部错 = 我们的 bug） ---------------- */
+sec("1. 退化输入：一组都不许 exit 3（该 0 的 0、该 2 的 2 —— 内部错只说明代码里有 bug）");
+const CASES = [
+  ["--status", "--json"], ["--list-actions", "--json"], ["--status", "--quiet"],
+  ["--once", "--dry", "--health-url=not-a-url"], ["--once", "--dry", "--agent-cmd="],
+  ["--once", "--dry", "--focus="], ["--once", "--dry", "--skip="], ["--once", "--dry", "--dir=" + aFile],
+  ["--status", "--dir=" + aFile], ["--once", "--dry", "--every=0"], ["--once", "--dry", "--json", "--quiet"],
+  ["--status", "--json", "--dir=" + dEmpty]
+].map(c => ({ args: withDir(c), r: run(withDir(c)) }));
+chk("★ N61：退化输入**一律 exit ≠ 3**（内部错），且至少扫到 10 组（守卫不许空转）",
+  CASES.length >= 10 && CASES.every(x => x.r.status !== 3),
+  CASES.filter(x => x.r.status === 3).map(x => x.args.join(" ")).join(" / ") || (CASES.length + " 组退出码：" + CASES.map(x => x.r.status).join(",")));
+
+/* ---------------- 2. 纯读命令一律 exit 0 ---------------- */
+sec("2. 三个纯读命令（`--help` / `--list-actions` / `--status`）一律 exit 0");
+const rHelp = run(["--help"]), rList = run(["--list-actions"]), rStat = run(["--status", "--dir=" + dEmpty]);
+chk("★ N61：`--help` / `--list-actions` / `--status`（空台账）⇒ 都 exit 0，且 stdout 有内容",
+  rHelp.status === 0 && rList.status === 0 && rStat.status === 0 && txt(rHelp).length > 200 && txt(rList).length > 100 && txt(rStat).length > 50,
+  "exit " + [rHelp.status, rList.status, rStat.status].join("/"));
+
+/* ---------------- 3. JSON 面：必须**纯 JSON**（脚本直接 parse），且必需键齐全 ---------------- */
+sec("3. `--json` 的两个面必须是**干净的 JSON**（stdout 里不许混进进度/横幅），必需键一个不少");
+const rDj = run(["--once", "--dry", "--json", "--dir=" + dEmpty]), jDj = parseJson(rDj.stdout);
+chk("★ N61：`--dry --json` ⇒ stdout **整体**可解析成 JSON（不是「JSON 夹在横幅里」），且带 `rounds`/`blocked`/`failed`",
+  rDj.status === 0 && !!jDj && Array.isArray(jDj.rounds) && typeof jDj.blocked === "number" && typeof jDj.failed === "number",
+  "exit " + rDj.status + " / 顶层键 " + (jDj ? Object.keys(jDj).join(",") : "（解析失败）"));
+const rSj = run(["--status", "--json", "--dir=" + dEmpty]), jSj = parseJson(rSj.stdout);
+const NEED = ["ledger", "rounds", "firstRound", "detailFrom", "quarantined", "badRounds", "conflicts", "lastRound", "waits", "attention", "needsHuman", "note"];
+chk("★ N61：`--status --json` ⇒ 整体可解析，且**必需键一个不少**（下游脚本就按这些键读）",
+  rSj.status === 0 && !!jSj && NEED.every(k => Object.prototype.hasOwnProperty.call(jSj, k)),
+  "缺：" + (jSj ? (NEED.filter(k => !Object.prototype.hasOwnProperty.call(jSj, k)).join(",") || "无") : "（解析失败）"));
+const rAj = run(["--list-actions", "--json"]), jAj = parseJson(rAj.stdout);
+chk("★ N61：`--list-actions --json` ⇒ 整体可解析，每个动作都带 `id/kind/risk/writesBaseline/mayHaveSideEffects`",
+  rAj.status === 0 && !!jAj && jAj.actions.length >= 6 && jAj.actions.every(a => a.id && a.kind && a.risk && typeof a.writesBaseline === "boolean" && typeof a.mayHaveSideEffects === "boolean"),
+  "动作 " + (jAj ? jAj.actions.length : 0) + " 个");
+
+/* ---------------- 4. 两个视图**不许各说各话**（同源判据） ---------------- */
+sec("4. 人看的视图与机器读的 JSON 必须同源：`needsHuman` ↔ `attention`；白名单两份视图同一集合");
+chk("★ N61：`--status --json` 的 `needsHuman === (attention.length > 0)`（同一份 `attentionItems()` 的两种呈现）",
+  !!jSj && jSj.needsHuman === (jSj.attention.length > 0), jSj ? "needsHuman=" + jSj.needsHuman + " / attention=" + jSj.attention.length : "（解析失败）");
+const idsText = (txt(rList).match(/^ {2}([a-z][\w.-]+) {2,}kind=/gm) || []).map(s => s.trim().split(/\s+/)[0]).sort();
+const idsJson = jAj ? jAj.actions.map(a => a.id).sort() : [];
+chk("★ N61：`--list-actions` 人看的表与 `--list-actions --json` **动作集合完全一致**（两份视图不许漂）",
+  idsText.length >= 6 && JSON.stringify(idsText) === JSON.stringify(idsJson), "人看 " + idsText.length + " 个 / JSON " + idsJson.length + " 个");
+chk("★ N61：`--status --json` 的 `rounds` 与同一数据根上 `--status` 的表头轮数一致（同一个台账、两个视图）",
+  !!jSj && jSj.rounds === 0 && /共 0 轮/.test(txt(rStat)), jSj ? "json.rounds=" + jSj.rounds : "（解析失败）");
+
+/* ---------------- 5. `--quiet` 的边界：压**进度**，不压**你要的输出** ---------------- */
+sec("5. `--quiet` 只压「进度」：`--status`/`--json` 是**要的输出**（照打）；`--dry` 的进度该消失");
+const qStat = txt(run(["--status", "--quiet", "--dir=" + dEmpty])), qDry = txt(run(["--once", "--dry", "--quiet", "--dir=" + dEmpty]));
+chk("★ N61：`--status --quiet` 仍打印摘要（quiet 不是「什么都不给」）；`--once --dry --quiet` 的 stdout **为空**（进度被压）",
+  qStat.length > 50 && qDry.trim() === "", "status --quiet 长度 " + qStat.trim().length + " / dry --quiet 长度 " + qDry.trim().length);
+chk("★ N61：`--dry --json --quiet` ⇒ JSON **仍然打出来**（`--json` 的那一面不算进度）",
+  (() => { const j = parseJson(run(["--once", "--dry", "--json", "--quiet", "--dir=" + dEmpty]).stdout); return !!j && Array.isArray(j.rounds); })(),
+  "（`--quiet` 不该把 JSON 一起吞掉）");
+
+/* ---------------- 6. 视图的诚实性：老台账也不许印 `undefined` / `NaN` ---------------- */
+sec("6. 老台账（缺 `verify`/`git`/`botched`，`at` 还是坏值）也不许把 `undefined` / `NaN` 印出来");
+const dOld = path.join(tmp, "data-old"); fs.mkdirSync(dOld, { recursive: true });
+fs.writeFileSync(path.join(dOld, "loop_log.json"), JSON.stringify({ version: 1, rounds: [{ n: 1 }, { n: 2, at: "not-a-time", phase: "failed" }] }), "utf8");
+const rOld = run(["--status", "--dir=" + dOld]), rOldJ = parseJson(run(["--status", "--json", "--dir=" + dOld]).stdout);
+chk("★ N61：极简老台账上 `--status`/`--status --json` 都 exit 0，输出里**没有** `undefined`/`NaN`（坏 `at` 退化成原样或 `—`）",
+  rOld.status === 0 && !/undefined|NaN/.test(txt(rOld)) && !!rOldJ && rOldJ.rounds === 2 && !/undefined|NaN/.test(JSON.stringify(rOldJ)),
+  (txt(rOld).split("\n").filter(l => /第\s+[12] 轮/.test(l))[0] || "").trim().slice(0, 110));
+
+try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+H.done();

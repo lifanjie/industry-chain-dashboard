@@ -272,7 +272,7 @@ function showStatus(o) {
     TZ.isoLocal().slice(0, 19).replace("T", " ") + " " + TZ.isoLocal().slice(19) + "）");
   led.rounds.slice(-10).forEach(r => {
     console.log("  第 " + String(r.n).padStart(3) + " 轮  " + stamp(r.at) +
-      "  " + String(r.phase).padEnd(10) +
+      "  " + String(r.phase || "—").padEnd(10) +   /* ★ N61：老/极简台账没有 `phase` 时旧实现印字面量 `undefined` */
       " issues=" + (r.issues || []).length + "  动作=" + ((r.executed || []).filter(x => x.status === "ok").length) +
       "  验证=" + (r.verify ? (r.verify.applicable === false ? "无需" : (r.verify.ok ? "通过" : "未过")) : "—") +
       (r.git && r.git.sha ? "  sha=" + String(r.git.sha).slice(0, 8) : "") +
@@ -424,11 +424,16 @@ async function main() {
   };
   if (o.budget) common.budgetMs = o.budget * 60000;
 
+  /* ★ N61：`--quiet` 的文档是「不打印进度输出（**只留退出码**，给 cron / 测试用）」，
+   *   但旧实现只压了 `log()`（轮内进度），**横幅与汇总仍走 `console.log`** ⇒ 实测 `--once --dry --quiet`
+   *   仍吐 333 字符（横幅 + 汇总）✗。这里把这两块也交给 `say()`：`--quiet`/`--json` 下一条都不印。
+   *   ⚠ **报错照印**（参数错/内部错必须说清为什么退出非 0）—— 那些在 `validateValues()` / `main().catch` 里。 */
+  const say = (s) => { if (!o.quiet) console.log(s); };
   if (!o.json) {
-    console.log("=== Loop Engineering " + (o.dry ? "[dry] " : "") + "· 最多 " + o.rounds + " 轮 ===");
-    console.log("观测根：" + o.dir + "　代码根：" + ROOT);
-    if (o.dry) console.log("（dry：只出不写；诊断规则与动作白名单见 docs/LoopEngineering方案.md）");
-    console.log("");
+    say("=== Loop Engineering " + (o.dry ? "[dry] " : "") + "· 最多 " + o.rounds + " 轮 ===");
+    say("观测根：" + o.dir + "　代码根：" + ROOT);
+    if (o.dry) say("（dry：只出不写；诊断规则与动作白名单见 docs/LoopEngineering方案.md）");
+    say("");
   }
 
   const results = o.rounds > 1
@@ -462,23 +467,23 @@ async function main() {
     return blocked.length ? EXIT.BLOCKED : EXIT.OK;
   }
 
-  console.log("");
-  console.log("=== 汇总 ===");
-  console.log("  本轮跑 " + results.length + " 轮（台账第 " + results.map(r => r.n).join("、") + " 轮）：" + results.map(r => r.phase).join(" / "));
-  console.log("  问题 " + results.reduce((s, r) => s + (r.issues || []).length, 0) + " 条；执行成功动作 " +
+  say("");
+  say("=== 汇总 ===");
+  say("  本轮跑 " + results.length + " 轮（台账第 " + results.map(r => r.n).join("、") + " 轮）：" + results.map(r => r.phase).join(" / "));
+  say("  问题 " + results.reduce((s, r) => s + (r.issues || []).length, 0) + " 条；执行成功动作 " +
     results.reduce((s, r) => s + (r.executed || []).filter(x => x.status === "ok").length, 0) + " 个");
-  if (committed.length) console.log("  已提交 " + committed.length + " 个：回滚用 `git revert " +
+  if (committed.length) say("  已提交 " + committed.length + " 个：回滚用 `git revert " +
     String(committed[0].git.sha).slice(0, 8) + "^..HEAD`（逐轮 revert 亦可）");
   const manual = results.reduce((a, r) => a.concat(r.manual || []), []);
   if (manual.length) {
-    console.log("  待人工的命令（环路默认不执行这些）：");
+    say("  待人工的命令（环路默认不执行这些）：");
     const seen = {};
-    manual.forEach(x => { if (!seen[x.cmd]) { seen[x.cmd] = 1; console.log("    · " + x.cmd + "   —— " + x.why); } });
+    manual.forEach(x => { if (!seen[x.cmd]) { seen[x.cmd] = 1; say("    · " + x.cmd + "   —— " + x.why); } });
   }
   const deferred = results.reduce((a, r) => a.concat((r.executed || [])
     .filter(x => x.status === "deferred" || x.status === "pending").map(x => x.action)), []);
-  if (deferred.length) console.log("  待开闸/待 agent：" + Array.from(new Set(deferred)).join("、"));
-  if (blocked.length) console.log("  ⚠ " + blocked.length + " 轮 `blocked`：**有 blocker 但没有可用动作** —— 这不是收敛，需要人来判断" +
+  if (deferred.length) say("  待开闸/待 agent：" + Array.from(new Set(deferred)).join("、"));
+  if (blocked.length) say("  ⚠ " + blocked.length + " 轮 `blocked`：**有 blocker 但没有可用动作** —— 这不是收敛，需要人来判断" +
     (blocked.filter(r => r.phase === "dry").length ? "（其中 " + blocked.filter(r => r.phase === "dry").length + " 轮是 `--dry` 的**预判**：dry 也按同一份判断退出 4）" : ""));
   /* ★ N44：那句"没有可用动作 / 这不是收敛"必须分清"**真的没有**"与"**被 `--focus` 挡在外面**"。
    *   实测（2026-09-27）：`--focus=gate` 在一个只有 data blocker 的数据根上印"没有可用动作"，
@@ -488,7 +493,7 @@ async function main() {
     const outside = [];
     results.forEach(r => (r.issueDetail || []).forEach(i => { if (i.level === "blocker" && focused.indexOf(i.focus) < 0) outside.push(i.id + "（" + i.focus + "）"); }));
     const uniq = Array.from(new Set(outside));
-    if (uniq.length) console.log("  ⚠ 有 " + uniq.length + " 条 blocker 落在本轮 `--focus=" + focused.join(",") + "` **之外**：" +
+    if (uniq.length) say("  ⚠ 有 " + uniq.length + " 条 blocker 落在本轮 `--focus=" + focused.join(",") + "` **之外**：" +
       uniq.join("、") + " ⇒ 「没有可用动作 / 这不是收敛」可能只是被 focus 挡在外面（用对应的 --focus 再跑一轮就有动作）");
   }
   /* ★ N45：同一句话的第二个歧义源 —— `--skip`。实测（2026-09-27）：空数据根上 blocker `chain.product-missing`
@@ -499,16 +504,16 @@ async function main() {
     const byId = {};
     by.forEach(x => { byId[x.id] = x; });
     const uniqS = Object.keys(byId).map(k => byId[k]);
-    if (uniqS.length) console.log("  ⚠ 有 " + uniqS.length + " 条 blocker 的可用动作**被本轮 `--skip` 全部排除**：" +
+    if (uniqS.length) say("  ⚠ 有 " + uniqS.length + " 条 blocker 的可用动作**被本轮 `--skip` 全部排除**：" +
       uniqS.map(x => x.id + "（动作 " + x.actionIds.join("/") + "）").join("、") +
       " ⇒ 去掉 `--skip`（或换个 focus）再跑一轮就有动作，别把它读成「循环修不了」");
   }
-  if (unsafe.length) console.log("  ✗ " + unsafe.length + " 轮 `unsafe`：git 中途读不到 ⇒ 改了什么无法确认，**别当成功**，请人工看一眼工作区");
-  if (dataUnverified.length) console.log("  ⚠ " + dataUnverified.length + " 轮：数据侧未复验通过，但代码侧过了全门 ⇒ 只提交了代码，**没有回滚它**（两件事分开记）");
-  if (hardData.length) console.log("  ✗ " + hardData.length + " 轮踩了**数据硬判据**（缺口未下降 / 存档可读天数减少 / 冒出新的 blocker）⇒ 退出码非 0");
-  if (failed.length) console.log("  ⚠ " + failed.length + " 轮未过验证（数据轮不回滚，代码轮已回滚）");
-  if (ledgerBad.length) console.log("  ✗ " + ledgerBad.length + " 轮的台账没写成：" + ledgerBad.map(r => r.ledger.error).join("；"));
-  console.log("");
+  if (unsafe.length) say("  ✗ " + unsafe.length + " 轮 `unsafe`：git 中途读不到 ⇒ 改了什么无法确认，**别当成功**，请人工看一眼工作区");
+  if (dataUnverified.length) say("  ⚠ " + dataUnverified.length + " 轮：数据侧未复验通过，但代码侧过了全门 ⇒ 只提交了代码，**没有回滚它**（两件事分开记）");
+  if (hardData.length) say("  ✗ " + hardData.length + " 轮踩了**数据硬判据**（缺口未下降 / 存档可读天数减少 / 冒出新的 blocker）⇒ 退出码非 0");
+  if (failed.length) say("  ⚠ " + failed.length + " 轮未过验证（数据轮不回滚，代码轮已回滚）");
+  if (ledgerBad.length) say("  ✗ " + ledgerBad.length + " 轮的台账没写成：" + ledgerBad.map(r => r.ledger.error).join("；"));
+  say("");
   if (failed.length || ledgerBad.length || unsafe.length || hardData.length) return EXIT.FAILED;
   return blocked.length ? EXIT.BLOCKED : EXIT.OK;
 }

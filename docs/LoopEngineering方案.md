@@ -293,11 +293,14 @@ node scripts/loop.js --list-actions
 
 ## 九、测试与门禁（本方案自己不例外）
 
-- 守卫在**三套**里（共用 `test/_loop_fixtures.js` 的夹具与脚手架，**不各抄一份**；
+- 守卫在**五套**里（共用 `test/_loop_fixtures.js` 的夹具与脚手架，**不各抄一份**；
   ⚠ **项数不写死** —— 本仓纪律是"项数由套件自己打印"（它在这一节里漂过两次：103 → 111 → 128），
-  离线注入、不跑真 git / 真 npm / 真网络、< 1s）：
+  离线注入、不跑真 git / 真 npm / 真网络、< 1s；**只有最后一套真 spawn CLI**）：
   `test/test_loop.js` 管四层单元，`test/test_loop_safety.js` 管跨层安全不变量，
-  `test/test_loop_regressions.js` 管**只在实跑里现过形/此前零覆盖**的那几条（见下 N6–N15）。
+  `test/test_loop_regressions.js` 管**只在实跑里现过形/此前零覆盖**的那几条（见下 N6–N15），
+  `test/test_loop_report.js` 管**读数诚实性**（N24 起的一长串），
+  `test/test_loop_cli.js` 管**CLI 对外契约**（退化输入 / JSON 面 / 退出码 / `--quiet`；见 §九 N61
+  —— 它是 2026-09-27 新开的**新文件**，原因写在那一节：report 那套已被两条棘轮夹死）。
   （⚠ **项数不由本文复述** —— 权威是套件自己打印的那行与 `scripts/assert_counts.json` 的基线：
   这一节历史上写死过 103 / 111 / 128，还把 `test_loop_safety` 写成 **71** 而实际是 **73**，
   两次都是"加了断言没人回来改"；`AGENTS.md` §0c 也因此**不写**项数。）
@@ -871,6 +874,24 @@ node scripts/loop.js --list-actions
   扩一条既有断言的**条件**不占新行）：**空数据根与不存在的数据根都必须 exit 0**。
   （本轮同一处还犯了个小错：挪动时把小结的 `console.log` 自己删掉了 ⇒ 真台账上"需要人工确认"那行整个消失；
   同样只有**真跑**才看得见 —— 这是同一条纪律在两个不同层次上的第二次实证。）
+- **N61（把被两条棘轮夹死的 `test_loop_report.js` 拆出"CLI 面"；2026-09-27 顺手抓到两个缺陷）**：
+  `test_loop_report.js` 已经是 **800/800 行**（"新文件"硬上限），而**断言站点数只许增不许减**（`constraints` 的棘轮）
+  ⇒ **既不能长大、也不能拆出去**（拆出去=它的站点数下降），§N59/§N60 两条新判据只能"寄"在旧断言的条件里。
+  **出路不是改基线**（那要人点头），而是**新开一个套件**：`constraints.js:456-458` 的 `miss()` 只报
+  "**基线里有、现在没了**"（即只拦移除），**新增**命令/文件/站点是允许的 ⇒
+  `test/test_loop_cli.js`（**新文件**，上限 800、零站点基线）专门装"CLI 对外契约"这一类判据：
+  退化输入不许 exit 3 · JSON 面必须能直接 `JSON.parse`（不许夹在横幅里）· `--status --json` 必需键齐全 ·
+  两个视图同源（`needsHuman ↔ attention`、`--list-actions` 人看表与 JSON 的动作集合一致）·
+  `--quiet` 的边界 · 老台账不许印 `undefined`/`NaN`。
+  登记面四处：`package.json`（`check` / `test:all` / `test:loop`）、`deploy/ci.sh`、`test_loop_safety.js` §N35 的套件清单
+  （**原地**从四套改成五套 + 新套件的站点下限 11）。
+  **⚠ 新套件第一次跑就抓到两个真缺陷**（都不是测试写错）：
+  ① `--status` 对**没有 `phase`** 的轮次印字面量 `undefined`（实测 `第 1 轮  —  undefined  issues=0 …`）⇒ 改成 `r.phase || "—"`；
+  ② `--quiet` 的文档写着"不打印进度输出（**只留退出码**，给 cron / 测试用）"，但旧实现只压了 `log()`（轮内进度），
+     **横幅与汇总仍走 `console.log`** ⇒ 实测 `--once --dry --quiet` 仍吐 **333 字符** ✗ ⇒
+     这两块也交给 `say()`（`--quiet`/`--json` 下一条都不印；**报错照印** —— 参数错/内部错必须说清为什么退出非 0）。
+  判据：`node test/test_loop_cli.js` ⇒ **11 项全通过**（真 spawn）；`npm run check` ⇒ **exit 0**（21 条命令、
+  16 个套件、CI 一致性 ✓）。
 - **N60（`--status --json` / `--list-actions --json` 此前被**静默忽略**；2026-09-27 从"运维 agent 怎么读它"查出来的）**：
   `--help` 写着 `--json` = "机器可读输出"，但 `--status` / `--list-actions` 走的是各自的人看视图 ⇒
   **`--json` 被静默忽略**（照样印表格）。对一个**要给脚本/agent 读**的面来说这最糟：它不会报错，

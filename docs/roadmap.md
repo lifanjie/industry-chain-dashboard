@@ -1163,3 +1163,40 @@ node scripts/loop.js --status --json ⇒ 「台账：…（共 30 轮…）」+ 
 **还剩什么**：① **记基线**（`npm run lint:baseline` + `assert_counts --update`）—— 已经不是"余量紧"而是
 "**判据只能寄人篱下**"：本轮两条新判据都挂在旧断言上（可读性与可追溯性都在下降）；② **加锁**仍等你拍板；
 ③ 假红门仍未复现。
+
+## 二百六十七、把被两条棘轮夹死的报告套件拆出"CLI 面"（N61）（2026-09-27）
+
+**问题（前两轮反复踩的坑）**：`test/test_loop_report.js` 已经 **800/800 行**（「新文件」硬上限），
+而**断言站点数只许增不许减**（`constraints` 的棘轮，防"删断言让门变绿"）⇒ **既不能长大、也不能拆出去**
+（拆出去＝它的站点数下降）⇒ §N59 / §N60 两条新判据只能"寄"在旧断言的条件里，**可读性与可追溯性都在下降**。
+
+**怎么解的（不改任何基线）**：读 `scripts/constraints.js` 的实现 —— `miss()`（456-458 行）只报
+「**基线里有、现在没了**」，也就是**只拦移除**；**新增**命令 / 文件 / 站点是允许的。
+⇒ 新开 **`test/test_loop_cli.js`**（**新文件**：上限 800 行、零站点基线），专装"CLI 对外契约"这一类：
+
+```
+1. 退化输入 12 组：**一组都不许 exit 3**（内部错只说明代码里有 bug）
+2. `--help` / `--list-actions` / `--status` ⇒ 一律 exit 0
+3. `--json` 的面必须是**干净的 JSON**（stdout 整体可 parse，不是"JSON 夹在横幅里"）+ 必需键齐全（12 个）
+4. 两个视图**不许各说各话**：needsHuman ↔ attention；`--list-actions` 人看表与 JSON 的动作集合一致；rounds 一致
+5. `--quiet` 的边界：`--status --quiet` 照打（quiet 不是"什么都不给"）；`--dry --quiet` 的 stdout **为空**
+6. 极简老台账（缺 verify/git/botched、`at` 还是坏值）⇒ 输出里**没有** `undefined` / `NaN`
+```
+
+**登记面四处**（都实测过）：`package.json` 的 `check` / `test:all` / `test:loop` ✓、`deploy/ci.sh` ✓、
+`test_loop_safety.js` §N35 的套件清单（**原地**四套 → 五套 + 新套件站点下限 11）。
+
+**⚠ 新套件第一次跑就抓到两个真缺陷**（不是测试写错）：
+① `--status` 对**没有 `phase`** 的轮次印字面量 **`undefined`** —— 实测 `第 1 轮  —  undefined  issues=0  动作=0  验证=—`
+   ⇒ 改成 `String(r.phase || "—")`（与 §N49 对 `at` 的处理同一条纪律：**缺字段印 `—`，不印 `undefined`**）。
+② `--quiet` 的文档写着「不打印进度输出（**只留退出码**，给 cron / 测试用）」，而旧实现只压了 `log()`（轮内进度），
+   **横幅与汇总仍走 `console.log`** ⇒ 实测 `--once --dry --quiet` 仍吐 **333 字符** ✗ ⇒ 把这两块也交给 `say()`：
+   `--quiet`/`--json` 下一条都不印；**报错照印**（参数错/内部错必须说清为什么退出非 0）。
+   （= 17 处 `console.log` → `say()`，范围限定在横幅与汇总两段，逐行替换后 `node --check` + 真跑复核 ✓）
+
+**实测**：`node test/test_loop_cli.js` ⇒ **11 项全通过**（真 spawn，~3s）；`npm run check` ⇒ **exit 0**
+（**21 条命令**、**16 个套件**、CI 一致性 ✓、lint 6 条 ✓）；`--once --dry --quiet` 的 stdout 长度 **333 → 0**；
+`--status` 在极简老台账上不再出现 `undefined`（新套件第 6 节守着）。
+
+**还剩什么**：① **记基线**仍在（现在只剩"两个新套件的运行期项数未入基线"这一层；报告套件不再被迫加料）；
+② **加锁**仍等你拍板；③ 假红门仍未复现。
