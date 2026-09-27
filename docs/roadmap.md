@@ -757,3 +757,47 @@ N22 的 force 门将来才有机会生效；N24 的 `验证=无需` 同轮第一
 ⚠ **流程教训（我自己的）**：第一次把 `npm run check` 与 `git commit` 串在**同一条 shell 命令**里跑，
 check 退出 1 时 commit 照样执行了 ⇒ **提交前必须单独看 check 的退出码**，别让 `&&`/顺序掩盖它
 （本仓的 `--auto-commit` 是"绿了才提交"，手动记账时这条纪律得自己守）。
+
+## 二百三十五、自省只**计数**、不改规则给的等级（N16 的"只修印刷"补上"该不该抬"）（2026-09-27）
+
+前四轮都在修"读数比事实乐观"。这一轮修的是同一族里最后一块：**自省替规则改判等级**。
+
+**观测到的数字**（同一天的 dry，起点 HEAD 33e48a2；`warn 5 / info 2`）：
+
+```
+[warn]（⇧ 已升级：原等级 info → warn，连续 20 轮未消） flow.carried —— …（非交易日快照 ⇒ **正常，不是数据问题**）
+[warn]（⇧ 已升级：原等级 info → warn，连续 20 轮未消） flow.missing-recent —— …（停牌：amount=0，**无数据可补**）
+```
+
+两条的告警文案都是规则自己写的"这没问题 / 没法修"。方案 §四 的等级定义是 "info = 观察项 / warn = 需要留意"，
+而旧实现把**连续 ≥3 轮的 info 一律抬成 warn** —— 等于自省替规则改判。N16 当时记过"稳态 6 条 warn 里 5 条是
+自省来的"，但那轮只修了**印刷**（印出原等级），没修**该不该抬**。
+
+**做了什么**（`src/core/loop_diag.js`，**零行净增**：383/383，压缩了两处注释；未动基线）：
+
+- `diagnose` 的 repeat 块：`base.repeated` / `base.baseLevel` 照旧记，但**等级不动**；
+  唯一例外是新字段 **`escalateOnRepeat: true`**（"未消本身就是坏消息"），今只有 `health.unobserved`
+  （观测不到健康面 = 循环在**盲飞**，那确实该让人留意）。
+- **计数与 `--status` 连续视图一条不丢**（N8 要的那一面）：见下面真跑的连续视图。
+- ⚠ **不是**把自省关小：N16 那条断言（`health.unobserved` info→warn、印原等级）原样保留，正是本条的负向守卫。
+
+**真跑复核（干净树第 24 轮，HEAD 96e07f8）**：
+
+```
+改前：诊断 7 条（warn 5 / info 2）—— 上面那两条是 warn
+改后：诊断 7 条（warn 3 / info 4）
+  [warn] flow.missing-old —— 另有 1 个较早的存档日主力净流入为空（**原生 warn**，R6 就不自动抓）
+  [warn]（⇧ 已升级 … 连续 3 轮未消） health.unobserved —— 本轮未观测到 /api/health（盲飞，照旧升级）
+  [warn]（⇧ 已升级 … 连续 5 轮未消） loop.repeat:health.warn —— 合成的手交条目（等级按 §四 就是 warn）
+  [info] flow.carried / [info] flow.missing-recent  ← 等级交回规则自己定（N27）
+--status 连续视图（一条不少）：flow.carried 24 · flow.missing-old 24 · flow.missing-recent 24 · health.warn 5 · health.unobserved 4
+```
+
+**判据**：`node test/test_loop_report.js` ⇒ **17 项全通过**（新增 §N27 四条：非交易日搬移 / 个别票缺口 /
+原生 warn 各自保持规则给的原等级 + 负向 `health.unobserved` 照旧升级 + 负向"`repeated` 与 `repeats()` 不丢"）；
+`test_loop` 56 · `test_loop_safety` 73 · `test_loop_regressions` 98 **全部不变**；`npm run check` ⇒ **exit 0**。
+
+**还剩什么**：① 运行期断言棘轮基线仍没有 `regressions 98 / report 17`（要 `assert-counts --update`，按红线**先问人**）；
+② 本轮把"该不该抬等级"拆成规则**显式声明** —— 将来若某条 info 的"未消"确实值得人留意（例如新增观测通道失效类规则），
+记得给它加 `escalateOnRepeat`，而不是回到"一律抬"；③ 仍建议带健康凭据跑一轮点亮 `健康 warn` 路径
+（会触发一次 28s 强制重取，限流期间不值得 —— 与上一轮同一判断）。
