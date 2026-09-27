@@ -787,6 +787,19 @@ node scripts/loop.js --list-actions
   `loop_act.manualCommands()`（**唯一实现**，CLI 不另抄一份）。没有这类动作时**一句都不出现**。
   判据：`test/test_loop_report.js` §N53 两条（端到端：点名动作 + 台账原因 + 解除办法与 `manualCommands()`
   **逐字一致**；负向：动作都跑完的台账不出现这句）。
+- **N54（`--budget` 是**墙钟**窗口：等 `--every` 的时间也要算；2026-09-27 顺着 R12 那条"时间闸门"查的）**：
+  R12 只治了"`--budget=4O` 被静默回落 ⇒ **关掉**无人值守的时间闸门"；本轮发现闸门本身**数漏了**：
+  `runLoop` 的判据是 `out.reduce((s, x) => s + (x.ms || 0), 0) >= o.budgetMs` —— **只累加每轮的用时**，
+  而 `--every` 的 `sleepSync(gapMs)` **从不计入** ⇒ `--rounds=5 --every=30 --budget=60` 名义上"1 小时预算"，
+  实际能跑好几个小时（每轮用时只要还没到 60s，间隔睡多久都不算）。且睡在判据**之前**：
+  第 k 轮结束时剩余 `left < gap` 时，旧实现照样先睡满 gap、再跑一轮 ⇒ 必然超预算。
+  修法：① 预算判据改用 `Date.now() - t0`（**墙钟**，含等待）；② 睡之前先问 `gapPlan(leftMs, gapMs)`：
+  剩余不够一个间隔 ⇒ **不睡、直接停**并说明原因（`gapPlan` 是这条判据的唯一实现，拉出来就能单测）。
+  ⚠ 为什么必须拉成纯函数：多轮要继续必须"真的做成活"（`verified`/`committed`）—— 其余每种 phase
+  （`dry`/`noop`/`blocked`/`deferred`/`failed`/`nofchange`/`unsafe`）都会 `stop` ⇒ 端到端夹具要造一个
+  "过门 + 提交"的轮次，代价远大于收益；决策函数单测 + 真实一轮的回归就够了。
+  判据：`test/test_loop_report.js` §N54（`gapPlan` 四种输入：不够 ⇒ 不睡+停 / 够 ⇒ 睡满 / 没给预算 ⇒ 一直睡 /
+  间隔 ≤0 ⇒ 不睡）。实测：真跑 `--once --rounds=3 --every=1 --budget=1` ⇒「停止多轮循环：本轮 noop（收敛）」、exit 0 ✓。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里

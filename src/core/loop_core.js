@@ -9,24 +9,18 @@
  *   每轮一个提交：`loop(round-N):`，并打印 `git revert <sha>`。
  *
  * ⚠ 2026-09-27 对抗审计修掉的八条：
- *   **A1** `phase` 旧实现初始化为 `"ok"`，只在"有动作成功且 need∈{code,data}"时才被改写 ⇒
- *        **全部动作失败时仍是 `"ok"`、退出码 0**，cron 判成功。现在 phase 一律从 `executed` 派生，
- *        且引入 `"blocked"`（有 blocker 但无可用动作）与退出码 4 与 `"nochange"`。
+ *   **A1** `phase` 旧实现初始化为 `"ok"`，只在"有动作成功且 need∈{code,data}"时才被改写 ⇒ **全部动作失败时仍是 `"ok"`、退出码 0**，cron 判成功。
+ *        现在 phase 一律从 `executed` 派生，且引入 `"blocked"`（有 blocker 但无可用动作）与退出码 4 与 `"nochange"`。
  *   **A2** `git.status()` 失败时旧实现只判 `dirty` 的真假：`if (git.dirty)` 假 ⇒ 代码动作照跑；
  *        `!git.dirty` 真 ⇒ 允许提交。**"读不到"被当成了"干净"**。现在 `!git.ok` 单独处理：
  *        丢弃 code/agent 动作、禁止提交、响亮报出。
- *   **A3** 健康面每轮只取一次且前后共用 ⇒ 健康驱动的动作必然判失败（还会回滚同轮已过门的代码改动）。
- *        现在 `runRound` 是 async：动作跑完后**重新取**一次（`opts.fetchHealth`），并把"取到了没有"
- *        告诉验证层；取不到时那些动作根本不会被计划执行。
- *   **A5** 旧实现在跑门禁**之前**快照改动面当提交清单，而 `npm run check` 自己会重写
- *        `docs/结构体检报告.md` ⇒ 提交漏掉它、工作区仍然脏。现在**门禁跑完再取一次**。
- *   **A7** `converged = 计划为空` 把"我修不了"说成了"没活干"（交付那一轮实际发生过：
- *        `[blocker] flow.missing-recent` 与"无事可做 ⇒ 收敛"并排打印）。现在
- *        `converged = 计划为空 && 无 blocker`，有 blocker 时记 `blocked` 并且**不叫收敛**。
+ *   **A3** 健康面每轮只取一次且前后共用 ⇒ 健康驱动的动作必然判失败（还会回滚同轮已过门的代码改动）。现在 `runRound` 是 async：动作跑完后**重新取**一次（`opts.fetchHealth`），并把"取到了没有"告诉验证层；取不到时那些动作根本不会被计划执行。
+ *   **A5** 旧实现在跑门禁**之前**快照改动面当提交清单，而 `npm run check` 自己会重写 `docs/结构体检报告.md` ⇒ 提交漏掉它、工作区仍然脏。现在**门禁跑完再取一次**。
+ *   **A7** `converged = 计划为空` 把"我修不了"说成了"没活干"（交付那一轮实际发生过：`[blocker] flow.missing-recent` 与"无事可做 ⇒ 收敛"并排打印）。
+ *        现在 `converged = 计划为空 && 无 blocker`，有 blocker 时记 `blocked` 并且**不叫收敛**。
  *   **A11** 无状态改变的一轮（动作 pending / 什么都不用改）旧实现继续跑满 `--rounds`，
  *        配 `--agent-cmd` 时会把外部 agent 重复调用最多 N 次。现在 `stop` 是独立判据。
- *   **A13** 台账损坏被静默当空台账 ⇒ 下一轮覆盖它、历史一次性丢失、`loop.repeat` 自省失忆。
- *        现在损坏文件先改名为 `.corrupt-<ts>` 留证，再重开一份新台账。
+ *   **A13** 台账损坏被静默当空台账 ⇒ 下一轮覆盖它、历史一次性丢失、`loop.repeat` 自省失忆。现在损坏文件先改名为 `.corrupt-<ts>` 留证，再重开一份新台账。
  *   **A14** 台账写失败在 `--json` / `--quiet` 下完全不可见。现在 `result.ledger = {ok, error}`。
  * ==========================================================================*/
 "use strict";
@@ -413,14 +407,20 @@ function record(dir, led, result, deps, log) {
  *   ★ A11：`stop` 是独立判据 —— 旧实现只在 `converged` 时停，于是"动作全是 pending"
  *     或"成功了但没改任何东西"的轮次会一直重跑到 `--rounds` 用尽（配 `--agent-cmd` 时
  *     会把外部 agent 重复调用最多 N 次）。
+ *   ★ N54：`--budget` 是**墙钟**窗口 ⇒ 判据用 `Date.now() - t0`（旧实现只累加每轮 `ms`，`--every` 的等待从不计入）；
+ *     且睡之前先看剩余够不够一个间隔，不够就**别睡**、直接停（`gapPlan` 是那条判据的唯一实现）。
  * ==========================================================================*/
+function gapPlan(leftMs, gapMs) { if (!gapMs || gapMs <= 0) return { sleep: 0, stop: false }; if (leftMs == null) return { sleep: gapMs, stop: false }; return leftMs < gapMs ? { sleep: 0, stop: true } : { sleep: gapMs, stop: false }; }
 async function runLoop(opts) {
   const o = opts || {};
-  const out = [];
+  const out = [], t0 = Date.now();
   const rounds = Math.max(1, o.rounds || 1);
   let led = loadLedger(o.dir || DATA, { fs: o.fs });
   for (let i = 0; i < rounds; i++) {
-    if (i > 0 && o.gapMs) sleepSync(o.gapMs);
+    const left = o.budgetMs ? o.budgetMs - (Date.now() - t0) : null;
+    const g = gapPlan(i > 0 ? left : 0, i > 0 ? o.gapMs : 0);
+    if (g.stop) { (o.log || console.log)("  预算（" + Math.round(o.budgetMs / 1000) + "s）剩余不够一个间隔（" + Math.round(o.gapMs / 1000) + "s）⇒ 停止（不睡、也不再跑一轮）"); break; }
+    if (g.sleep) sleepSync(g.sleep);
     const r = await runRound(Object.assign({}, o, { ledger: led, round: nextRound(led.rounds) }));
     out.push(r);
     led = { version: 1, rounds: led.rounds.concat([r]) };
@@ -429,8 +429,7 @@ async function runLoop(opts) {
         (r.converged ? "（收敛）" : r.phase === "blocked" ? "（有 blocker 但无可用动作）" : "（无可改变的状态）"));
       break;
     }
-    const used = out.reduce((s, x) => s + (x.ms || 0), 0);
-    if (o.budgetMs && used >= o.budgetMs) { (o.log || console.log)("  预算耗尽（" + Math.round(used / 1000) + "s ≥ " + Math.round(o.budgetMs / 1000) + "s）⇒ 停止"); break; }
+    if (o.budgetMs && Date.now() - t0 >= o.budgetMs) { (o.log || console.log)("  预算耗尽（" + Math.round((Date.now() - t0) / 1000) + "s ≥ " + Math.round(o.budgetMs / 1000) + "s，**含等待**）⇒ 停止"); break; }
   }
   return out;
 }
@@ -443,7 +442,7 @@ function sleepSync(ms) {
 }
 
 module.exports = {
-  runRound, runLoop, loadLedger, saveLedger, ledgerPath, probeGate, parseLintViolations, sleepSync,
+  runRound, runLoop, loadLedger, saveLedger, ledgerPath, probeGate, parseLintViolations, sleepSync, gapPlan,
   dataWrittenIgnored,
   LEDGER_NAME, LEDGER_CAP, BRIEF_DIR, NODE
 };

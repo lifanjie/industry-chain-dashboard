@@ -702,8 +702,7 @@ try { fs.rmSync(tmp50, { recursive: true, force: true }); } catch (e) { /* 清�
 
 /* ---------------- N51. 台账到上限后的**裁剪要说出来**（"共 200 轮"不是全部历史） ---------------- */
 sec("N51 · 台账裁剪不许静默：`firstRound` 记进文件、`--status` 说明「最早的 1..N 轮已被裁掉」");
-const LL51 = require(P("src", "core", "loop_ledger.js"));
-const tmp51 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep51-"));
+const LL51 = require(P("src", "core", "loop_ledger.js"));const tmp51 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep51-"));
 const d51 = path.join(tmp51, "data");
 const mk51 = (n) => ({ n: n, at: "2026-09-01T00:00:00.000Z", phase: "noop", issues: [], executed: [], counts: { blocker: 0, warn: 0, info: 0 }, verify: null, ledger: { ok: true, error: null }, git: {} });
 /* 纯函数（`deps.cap` 注入小上限）：写 5 轮、上限 3 ⇒ 文件只剩最后 3 轮，`firstRound` 如实指向第 3 轮 */
@@ -791,5 +790,9 @@ const d53b = path.join(tmp53, "data-ok"); fs.mkdirSync(d53b, { recursive: true }
 CO.saveLedger(d53b, { version: 1, rounds: [mkR53({ n: 1, phase: "verified", executed: [{ action: "data.flow-gap", status: "ok" }] })] }, {});
 chk("★ N53 负向：动作都跑完的台账 ⇒ 这句不出现（不空转、不吓人）", !/一直没跑/.test(st53(d53b)));
 try { fs.rmSync(tmp53, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+sec("N54 · `--budget` 要数上「等 `--every`」的时间（旧实现只累加每轮 `ms`，等待从不计入 ⇒ 总时长可远超预算）");
+const GP = require(P("src", "core", "loop_core.js")).gapPlan;
+chk("★ N54：剩余预算不够一个间隔 ⇒ **不睡、直接停**；够 ⇒ 睡满间隔；没给预算（null）⇒ 一直睡；间隔 ≤0 ⇒ 不睡", GP(500, 1500).stop === true && GP(500, 1500).sleep === 0 && GP(5000, 1500).sleep === 1500 && GP(null, 1500).sleep === 1500 && GP(500, 0).sleep === 0 && GP(500, 0).stop === false, JSON.stringify([GP(null, 1500), GP(500, 1500), GP(5000, 1500), GP(500, 0)]));
+
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });
