@@ -588,6 +588,17 @@ node scripts/loop.js --list-actions
   `✗ test/test_loop_report.js … ← 退出码 1` + 「套件打印的失败断言：✗ ★ N39…」。**顺带查明一件事**：
   那条套件不在 `assert_counts` 基线里 ⇒ 它"解析不出项数"**不会**被记成违例（基线里没有它）——
   这正是 §N35/N37 那类"新套件裸奔"的另一面。
+- **N40（"凭据自持"要拿**真 `server.js`** 跑一遍；2026-09-27）**：N19 覆盖了这条链的**协议面**，但它用的是
+  **假服务器**（自己按模型回 `200 + Set-Cookie: dsh_sid=…` / `401`）⇒ "**循环 ↔ 真登录端点 + 真 `/api/health` 形状**"
+  这条组合从来没跑过，而 `DSH_HEALTH_USER` / `DSH_HEALTH_PASS` 恰恰是文档**推荐的无人值守配置**。
+  本轮先用一次性探针真跑（临时 `DSH_DATA_DIR` 起真 `server.js` + 注册账号）：
+  · 对账号 ⇒ `健康观测：warn · … ｜ 凭据登录成功（会话已换到；密码与 cookie 都不打印）` ✓
+  · 错口令 ⇒ `健康观测：取不到（… HTTP 401 …）｜ 凭据登录失败：HTTP 401 用户名或密码错误（还可尝试 4 次）` + `health.unobserved` ✓
+  · 只有过期 cookie、没给账号 ⇒ `取不到` + `health.unobserved`（并带 N32 的点亮方式）✓
+  ⇒ **三条路径都如实**、没有缺陷。于是把它落成常驻用例（§N40 三条）：正确凭据**真的观测到健康面** /
+  口令与 cookie **都不出现在输出里** / 错口令**如实报且不重试**。
+  ⚠ 代价与形态：这是那一套里**唯一不"离线注入"**的用例（真起服务、真注册），给报告套件 +≈4s，
+  因此**整套装进了 async IIFE**（与姊妹套件 `test_loop_regressions` 同一形态）。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里

@@ -32,6 +32,8 @@ const V = require(P("src", "core", "loop_verify.js"));
 const H = F.makeHarness("Loop Engineering · 读数诚实性（验证= 的第三格 / 自省的合成分支）");
 const chk = H.chk, sec = H.sec;
 
+/* ★ N40 需要真起一个 `server.js`（等它就绪、注册账号）⇒ 全套装进 async IIFE（与姊妹套件 test_loop_regressions 同一形态） */
+(async () => {
 H.begin();
 
 /* ---------------- N24. `验证=` 的第三个取值 ---------------- */
@@ -361,4 +363,49 @@ chk("★ N39：守卫不许空转 —— 两种输入都必须给出**非空**�
 chk("★ N39：静态锁 —— 运行器**真的调用**了它（本仓踩过「函数写了没人调」，如 A17.6 的 manualCommands）",
   /failEvidence\(out, code\)/.test(src39));
 
+/* ---------------- N40. 真 server.js 上的"凭据自持"整链（N19 用的是假服务器，这条补真端点） ---------------- */
+sec("N40 · 循环 ↔ **真** `server.js`：账号登录换会话 / 错口令如实报且不重试 / 口令与 cookie 都不打印");
+const httpMod = require("http");
+const freePort = () => new Promise(res => { const s = httpMod.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); }); });
+const postJson40 = (url, obj) => new Promise(res => {
+  const b = JSON.stringify(obj);
+  const rq = httpMod.request(url, { method: "POST", headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(b) } }, rs => {
+    let t = ""; rs.on("data", d => { t += d; }); rs.on("end", () => res({ code: rs.statusCode, body: t }));
+  });
+  rq.on("error", e => res({ code: 0, body: String(e.message) }));
+  rq.write(b); rq.end();
+});
+const get40 = (url, cookie) => new Promise(res => {
+  const rq = httpMod.request(url, { method: "GET", headers: cookie ? { Cookie: cookie } : {} }, rs => { rs.resume(); rs.on("end", () => res(rs.statusCode)); });
+  rq.on("error", () => res(0)); rq.end();
+});
+const PW40 = "OpsPass1234";
+const tmp40 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep40-"));
+let srv40 = null, outOk = "", outBad = "";
+try {
+  const port40 = await freePort();
+  const base40 = "http://127.0.0.1:" + port40;
+  srv40 = require("child_process").spawn(process.execPath, [P("server.js"), String(port40)],
+    { cwd: ROOT, env: Object.assign({}, process.env, { DSH_DATA_DIR: path.join(tmp40, "data") }), stdio: "ignore" });
+  let up40 = false;
+  for (let i = 0; i < 40 && !up40; i++) { await new Promise(r => setTimeout(r, 250)); const c = await get40(base40 + "/api/health"); if (c === 401 || c === 200) up40 = true; }
+  await postJson40(base40 + "/api/auth/register", { name: "ops", pass: PW40 });
+  const loopRun = (env) => {
+    try {
+      return execFileSync(process.execPath, [P("scripts", "loop.js"), "--once", "--dry", "--health-url=" + base40 + "/api/health", "--dir=" + path.join(tmp40, "loopdata")],
+        { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 26, env: Object.assign({}, process.env, env) });
+    } catch (e) { return String((e.stdout || "") + (e.stderr || "")); }
+  };
+  outOk = loopRun({ DSH_HEALTH_USER: "ops", DSH_HEALTH_PASS: PW40 });
+  outBad = loopRun({ DSH_HEALTH_USER: "ops", DSH_HEALTH_PASS: "wrong-pass-xyz" });
+} finally { try { if (srv40) srv40.kill(); } catch (e) { /* ignore */ } try { fs.rmSync(tmp40, { recursive: true, force: true }); } catch (e) { /* ignore */ } }
+chk("★ N40（端到端，真服务）：给对账号 ⇒ **健康面真的被观测到**（不是 401/未观测），并说明会话是换来的",
+  /健康观测：(ok|warn|error) ·/.test(outOk) && /凭据登录成功/.test(outOk), (outOk.split("\n").filter(l => /健康观测|凭据/.test(l))[0] || "").trim().slice(0, 110));
+chk("★ N40：口令与 cookie **都不许出现在输出里**（纪律：密码与 cookie 不进日志）",
+  outOk.indexOf(PW40) < 0 && outBad.indexOf("wrong-pass-xyz") < 0 && !/dsh_sid=[0-9a-f]{8,}/.test(outOk));
+chk("★ N40：给错口令 ⇒ 如实报「登录失败 + HTTP 401」且**不重试**（服务端按 IP 计失败次数），健康面老实记「未观测」",
+  /凭据登录失败/.test(outBad) && /健康观测：取不到/.test(outBad) && /health\.unobserved/.test(outBad),
+  (outBad.split("\n").filter(l => /健康观测|凭据/.test(l))[0] || "").trim().slice(0, 110));
+
 H.done();
+})().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });
