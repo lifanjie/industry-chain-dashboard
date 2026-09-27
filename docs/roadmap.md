@@ -1346,7 +1346,7 @@ A5 的'提交后不残留脏文件'是否成立？" 不成立 —— 而且后�
 | 诊断规则表 | `node -e "console.log(require('./src/core/loop_diag.js').RULES.length)"` | **16** 条，四条 focus = `data,picks,gate,robust`，与 `--focus` 白名单一致 |
 | 动作白名单 | `node scripts/loop.js --list-actions` | **6** 个，两道闸门（写基线 / 有副作用）都标了出来 |
 | 红线表 §2 的"实现处" | 逐符号 grep 计数 | 12 个名字（`runRound`/`gitUsable`/`gitLostMidRound`/`revertHint`/`writesBaseline`/`childEnv`/`GATE_LOOSENING_ENV`/`sideEffectsOf`/`CLEAN_EXCLUDES`/`orderChainSteps`/`dataHardOk`/`freshRequired`）**全部真实存在** |
-| 验证阶梯 / 退出码 / 台账 8 种 phase | `node scripts/loop.js --help` + 两套套件 | L1–L4、0/1/2/3/4、`dry/noop/blocked/deferred/nochange/verified/committed/unsafe/failed` 都在；端到端验过 1 与 4 |
+| 验证阶梯 / 退出码 / 台账 phase | `node scripts/loop.js --help` + 两套套件 | L1–L4、0/1/2/3/4 都在；phase 实测 **9** 个字面量 = R10 点的 8 个（`noop/blocked/deferred/nochange/verified/committed/unsafe/failed`）+ `dry`（dry 只出现在 CLI 侧，`runRound` 不产生它），端到端验过 1 与 4 |
 | A4 真 git 往返 | `npm run loop:a4` | **8 项通过**（含反向对照：旧输入确实让 git `fatal: Invalid path`） |
 | 收口门禁 | `npm run check` | 改前 **exit 0**（18 条命令；本轮加套件后 **19** 条 —— 条数看 `package.json` 的 `scripts.check`，别复述） |
 
