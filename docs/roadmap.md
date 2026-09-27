@@ -1226,5 +1226,59 @@ CLI 认识新参数。全部 hermetic（测试内起 `/api/auth/login` 与 `/api
 （16 条 claim 一致 / 16 项结构不变量 / `deploy-filelist` 的 48 行仍全部指向真实文件 / lint 6 条规则）——
 ⚠ 我加的小节在**部署文件清单之外**，动它不会牵动 ⑥ⓔ 那条 claim。
 
+## 二百二十八、执行 `data.chain-step [sectors]`：动作做了、守卫跳过、真取数只能走生成器（+ 一次事故与排查）（2026-09-27，用户点名）
+
+用户点名"帮我执行循环计划里那条数据动作（会真发网络请求并重写 `data/sectors_data.js`）"。做了两次，结论不同：
+
+**① 按设计走循环（真实轮次，`--focus=data` + 会话凭据）⇒ 动作"成功"但**问题没消**：
+动作 `data.chain-step → ok（exit 0）`，可收盘链自己报 `[1/1] sectors SKIPPED 0.0s 当天文件已是最新`；
+复验两条 **✗**（`issue 消失：health.warn` 仍在 / `产物前进：sectors` mtime 未前进）⇒ **第 16 轮 = `failed`，退出码 1**。
+根因：`fetch_sectors.refresh()` 有**同日幂等守卫**（`当天已生成` / `当天文件已是最新`），而 `close_chain` 的
+sectors 步骤走的正是它 ⇒ **动作与判据不匹配**：那条动作当天**注定**消不掉问题（这是本轮最有价值的发现）。
+（另：`loop.repeat:health.unobserved` 那一条本轮照旧出现 —— 台账滞后一轮的自省残留，见 §二百二十三。）
+
+**② 改走生成器自己的入口 ⇒ 真取到了**：`node src/fetch/fetch_sectors.js`
+（`require.main` 分支直接调 `run()`，**绕开 refresh 的守卫**；这是既有生成器，不是手改数据）：
+
+| 量 | 改前（12:30） | 改后（21:52） |
+|---|---|---|
+| `data/sectors_data.js` | 120787 字节 | **121978** 字节 |
+| `SECTORS_META.marginDate` | 2026-09-23 | **2026-09-24** |
+| `SECTORS_META.northDate` | `null` | **2026-09-24** |
+| `SECTORS_META.boards` | industry 31 / concept 800 | 同（`boardsSrc` 仍是 **tencent**） |
+| 两融独立复核 | — | `411/411 完全一致、最大差 0 元`（`marginVerify:true`） |
+| 新产物 | — | **`data/north_long.js` 105992 字节 / 2760 天** |
+
+⚠ **东财板块列表仍然全部节点失败**（"所有节点请求失败（限流/网络）"），本次仍走腾讯降级源 ⇒
+带凭据取健康面实测仍是 `warn`：`[warn] 板块资金流本轮来自腾讯降级源（tencent）：覆盖与口径与东财不同（行业 31 vs 约 300）`、
+`[warn] 东财限流，已降级腾讯行情（929 只）`；同时 `[ok] 板块资金流 2026-09-27`、`[ok] 两融余额已用上交所官方明细逐只复核一致`、
+`[ok] 日线缓存 2026-09-27（928 只）`。**上游限流不是我这边能自愈的** —— 数据已经是最新的了，告警仍在（这是正确行为）。
+
+### ⚠ 本轮我出的一次事故 + 排查（如实记）
+
+为了查"有没有强制重取的入口"，我跑了 `node src/server/close_chain.js --help` —— 该 CLI **不认识 `--help`、
+且未知参数被静默忽略** ⇒ 它**直接开跑整条收盘链**：`[1/13] character OK` → `[2/13] bars OK（36.2s，重抓 929 只）`
+→ 第 3 步 `index` 抓到一半被命令超时杀掉（exit 1）。排查结论（都可复现）：
+
+- 没有残留进程；**`data/index_bars.js` 未被改写**（mtime 仍是 09-26 20:03）⇒ 第 3 步没落半成品；
+- 被改写的只有 `character_data.js`（21:48:36）与 `daily_bars.js` / `daily_bars_long.js`（21:49:12/13）——
+  都是**既有生成器**的正常产物；
+- **覆盖率没有回归（有备份为证）**：`data/daily_bars.js` 与 09-25 的备份 `backups/longhist/data/daily_bars.js`
+  **字节数完全相同（508177）**，`BARS_META` 逐字段相同（`codes 928` / `last 2026-09-24` / `src {tencent:928}`），
+  且那只失败的 `301689 电科思仪`（`data/bars_fail.txt`）**在 09-25 的备份里也不存在** ⇒ 928/929 是**原状**，不是本轮掉的；
+- `npm run check` ⇒ **exit 0**（含"长历史末日值 = 趋势包里同一天的值：比对 925 只 / 不一致 0"这类跨文件不变量）。
+
+### 本轮只记录、未改的三件事（按危险度排序）
+
+1. **`close_chain.js` 必须做参数白名单**（像 `scripts/loop.js` 的 `rejectUnknown()`）：未知参数 ⇒ 退出码 2 + 用法，
+   **加 `--help` 打印步骤表**。本轮事故就是它缺这一条 —— 一个 `--help` 能跑掉整条链，别的笔误同样能。
+2. **动作与守卫不匹配**（§①）：`health.warn → data.chain-step [sectors]` 当天注定 SKIPPED ⇒
+   要么给该动作/步骤加 `force`（步骤表显式支持 `--force`），要么在这种情形下**不给动作**（如实标成"上游限流，需等待/人看"）。
+3. **`data/north_long.js` 不在任何打包清单里**（本轮新生成 106KB / 2760 天；`pack_deploy` 与 `cleanup.js` 都不认识它）——
+   与 2026-09-26 抓到的 `leftside_watch.json` **同一类静默缺口**；它有测试（`test_dashboard` 北向归档小节），
+   但"随包与否"没人管 ⇒ 应进 `RUNTIME_OPTIONAL` 并补一条断言。
+
+**台账现状**：第 16 轮（`failed`）。
+
 
 
