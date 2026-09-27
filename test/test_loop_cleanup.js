@@ -204,8 +204,34 @@ chk("★ N94：**明细**在机器面可读（不只是「有条数」）：`att
   (realJson.repeats || []).length > 0 && (realJson.repeats || []).every(x => typeof x.id === "string" && typeof x.rounds === "number"),
   "attention 含汇总=" + (realJson ? (realJson.attention || []).some(x => /连续 ≥3 轮未消/.test(x)) : "?") + " / repeats 条数=" + jRepeats.length);
 
-/* ---------------- 6. 这三节**只许在重定向过的目录里删东西**（守卫不许把真 data/ 真 dist/ 当靶子） ---------------- */
-sec("6. 删除类用例的**靶子**必须是重定向过的临时目录（真 `data/` / 真 `dist/` 一个文件都不许少）");
+/* ---------------- 6. 轮内诊断的**可读结论**（`title`）必须进机器面（N95；人看那一面打的就是它） ---------------- */
+sec("6. `--once --dry --json` 的 `issueDetail[]` 必须带 `title`（\"这条诊断到底在说什么\"）—— 此前只有 id，agent 会去修一个不是问题的问题");
+const d95 = path.join(tmp, "d95");
+const dryHuman95 = txt(spawnSync(process.execPath, [P("scripts", "loop.js"), "--once", "--dry", "--dir=" + d95], { encoding: "utf8", timeout: 180000 }));
+const dryJson95 = (() => { const r = spawnSync(process.execPath, [P("scripts", "loop.js"), "--once", "--dry", "--json", "--dir=" + d95], { encoding: "utf8", timeout: 180000 }); try { return JSON.parse(String(r.stdout || "").trim()); } catch (e) { return null; } })();
+const det95 = (dryJson95 && dryJson95.rounds && dryJson95.rounds[0] && dryJson95.rounds[0].issueDetail) || [];
+chk("★ N95：机器面 `issueDetail[]` 的每个条目都有**非空 `title`**，且每条 `title` **逐字出现在人看那一面的同一次诊断里**（两面同一份口径；实测修前整份 JSON 连「搬移口径」「停牌」「非交易日快照」这些判读依据都不出现）",
+  det95.length >= 1 && det95.every(x => typeof x.title === "string" && x.title.length > 0 && dryHuman95.indexOf(x.title) >= 0),
+  det95.length ? "诊断 " + det95.length + " 条，`title` 全部非空且人看面逐字在" : "（这轮一条诊断都没有 ⇒ 判据空转，另见下一条）");
+chk("★ N95：`title` 是**判读依据**而不仅是名字（`flow.carried` 那条自报「非交易日快照 ⇒ 正常，不是数据问题」；只发 id 的话 agent 分不清「这是正常态」与「这是故障」）",
+  (() => {   /* 用**合成观测**逼出这条规则（临时数据根里没有历史存档 ⇒ 真跑逼不出来），再走真 `issueDetailOf` */
+    const DG = require(P("src", "core", "loop_diag.js"));
+    const obs = F.dayObs({ flow: Object.assign({}, F.dayObs().flow, { latest: Object.assign({}, F.dayObs().flow.latest, { carried: F.dayObs().flow.latest.rows, nonTrade: true }) }) });
+    const diag = DG.diagnose(obs, F.CTX_OK), x = (diag.issues || []).filter(i => i.id === "flow.carried")[0];
+    if (!x) return false;   /* 合成观测都逼不出这条规则 ⇒ 判据空转，判失败 */
+    const d = DG.issueDetailOf([x])[0];
+    return typeof d.title === "string" && /非交易日/.test(d.title);
+  })(),
+  (() => { const DG = require(P("src", "core", "loop_diag.js"));
+    const obs = F.dayObs({ flow: Object.assign({}, F.dayObs().flow, { latest: Object.assign({}, F.dayObs().flow.latest, { carried: F.dayObs().flow.latest.rows, nonTrade: true }) }) });
+    const x = (DG.diagnose(obs, F.CTX_OK).issues || []).filter(i => i.id === "flow.carried")[0];
+    return x ? "flow.carried.title = " + String(DG.issueDetailOf([x])[0].title).slice(0, 70) : "（合成观测没逼出 flow.carried）；" + JSON.stringify((DG.diagnose(obs, F.CTX_OK).issues || []).map(i => i.id)); })());
+chk("★ N95 对照（守卫不许空转）：`title` 不许是**空壳**——同一份诊断里各条 `title` 互不相同（≥2 条时），且长度 ≥6 字（防「塞个 id 冒充 title」）",
+  det95.length < 2 || (new Set(det95.map(x => x.title)).size === det95.length && det95.every(x => x.title.length >= 6)),
+  "各条 title 长度 " + JSON.stringify(det95.map(x => x.title.length)));
+
+/* ---------------- 7. 这三节**只许在重定向过的目录里删东西**（守卫不许把真 data/ 真 dist/ 当靶子） ---------------- */
+sec("7. 删除类用例的**靶子**必须是重定向过的临时目录（真 `data/` / 真 `dist/` 一个文件都不许少）");
 const realAfter = { briefs: snapDir(REAL_BRIEFS), dist: snapDir(REAL_DIST) };
 chk("★ N92：本套件跑完，真 `data/loop_briefs/` 与真 `dist/` 的**文件名集合逐字未变**（所有 `--apply` 都只落在 `DSH_*_DIR` 指向的临时目录里）",
   realBefore.briefs === realAfter.briefs && realBefore.dist === realAfter.dist &&

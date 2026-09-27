@@ -1404,3 +1404,59 @@ attention = []        needsHuman = false        ← ✗
 `test_loop_regressions.js` 800/800、`test_loop_report.js` 800/800（`test_loop_cleanup.js` 244/800、`test_loop_cli.js` 753/800）；
 ⑤ 下一轮候选：本轮对拍的是 `--status` 这一对视图 —— **`--dry` / `--once --json` 那一对**（轮内记录 vs 进度散文）
 还没逐项对拍。
+
+## 二百九十九、轮内诊断的「可读结论」(`title`) 没进机器面 ⇒ agent 会去修一个不是问题的问题（N95）（2026-09-28）
+
+**先观测**：`git log -1` = `4054af1`、`git status --porcelain` **空**；`node scripts/loop.js --once --dry`
+⇒ 第 **31** 轮、诊断 **6** 条（blocker **0** / warn 2 / info 4）、计划 **0** 个、收敛、**exit 0**。
+
+**做法**：顺着 N94 的「两面逐项对拍」往 `--once --dry` 这一对视图上走。先看人看面说了什么：
+
+```
+[info] flow.carried —— 最新存档日 20260927 有 100% 行是**搬移口径**（**非交易日快照 ⇒ 正常，不是数据问题**）
+```
+
+这一整句就是**判读依据**（它告诉读者「这条不用修」）。再看机器面：`rounds[0].issueDetail[]` 的键只有
+`id,focus,level,baseLevel,escalated,repeated,actions,actionIds` —— **没有 `title`**。实测把整份
+`--once --dry --json` 当字符串搜一遍：
+
+| 搜什么 | 修前 | 修后 |
+|---|---|---|
+| 「搬移口径」 | **false** | true |
+| 「停牌」 | **false** | true |
+| 「非交易日快照」 | **false** | true |
+
+后果与 §N8 同类、方向相反：N8 是「算出来了只有证据包看得到」，这一条是「**人看得到、机器看不到**」——
+只读 JSON 的 agent 知道 `flow.carried` **这个名字**，却不知道这条规则自己写着「正常，不是数据问题」
+⇒ **会去修一个不是问题的问题**（而「不重复实现已有判定」是本方案第一条纪律）。
+
+**做了什么**（不碰任何基线）：`issueDetailOf()` 透出 `title`（`diagnose()` 里**已渲染成字符串**的同一份结论，
+原样搬运、不另写措辞）；§七「一轮记录的字段」契约补上**嵌套形状**那一行
+`{id, focus, level, baseLevel, escalated, repeated, actions, actionIds, title}`。
+
+**守卫**：`test/test_loop_cleanup.js` §6（3 项）—— ① 真跑 `--once --dry --json`，每条 `issueDetail` 都有
+**非空 `title`** 且**逐字出现在同一次人看输出里**；② 用**合成观测**逼出 `flow.carried` 的**非交易日**分支
+验 `title` 里真有「非交易日」（临时数据根没有历史存档 ⇒ 真跑逼不出来）；③ 对照：各条 `title` 互不相同
+且 ≥6 字（防「塞个 id 冒充 title」）。
+⚠ 判据第 ② 条**第一次写错了**：夹具没给 `flowLatest.nonTrade = true` ⇒ 命中另一分支
+「mainFlow 来自更早的日期」，而我把它写成了宽松断言（「没命中就算过」）⇒ 判据空转。靠「守卫不许空转」
+改回真判据（显式给 `nonTrade`，并让「没逼出这条规则」直接判失败）。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| 真跑 `--once --dry --json` | 诊断 5 条，`title` 全部非空、长度 `[22,29,30,95,27]`，且**逐字出现在人看面** |
+| `flow.carried` 的非交易日分支 | `title` = 「最新存档日 20260925 有 100% 行是**搬移口径**（**非交易日快照 ⇒ 正常，不是数据问题**）」 |
+| `node test/test_loop_cleanup.js` | **21 项全通过**（18 → 21） |
+| `npm run check` | **exit 0** —— lint 6 条全绿、验收 16 项、`assert-counts` 全部未下降 |
+
+**判据命令**：`node test/test_loop_cleanup.js` · `node scripts/loop.js --once --dry --json` · `npm run check`。
+
+**还剩什么**：① 对拍仍**没有常驻探针**（`tools/dev` 被 `acceptance` 钉在 ≤15 文件），结论只以判据形式留下；
+② **记基线**仍等你点头（`test_loop_cleanup.js` 现 **21** 项、`test_loop_cli.js` 74、`test_loop_docs.js` 8）；
+③ **加锁**、**并回命令** 仍等你拍板；④ 长度：`loop_core.js` 450/450、`test_loop_safety.js` 580/582、
+`test_loop_regressions.js` 800/800、`test_loop_report.js` 800/800（`test_loop_cleanup.js` 287/800、`test_loop_cli.js` 753/800）；
+⑤ 下一轮候选：**`--dry` 的观测段在机器面完全没有对应字段** —— 人看面写着
+「存档 19 天（… 资金流缺口 3 天）· 产物 13 步 · 健康 未观测 · 交易日覆盖 14/14」，
+而 JSON 里这些数**一个都读不到**（本轮已确认这是 `issueDetail` 之外的另一层缺口，未修）。

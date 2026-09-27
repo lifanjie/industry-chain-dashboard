@@ -276,8 +276,14 @@ function diagnose(obs, ctx) {
 }
 /* ★ 给下游脚本的**结构化**诊断（`--json` 与台账同源）：只发 id 的话，"原生告警 vs 自省升级的稳态"下游分不清。
  *   ★ N45：`actionIds` 也一样 —— 只给 `actions` 的**条数**，下游分不清"这条 blocker 本来就没有动作"与
- *   "它的动作被本轮 `--skip` 排除掉了"（`scripts/loop.js` 的汇总要用这个区分，实测见方案 §九 N45）。 */
-const issueDetailOf = (issues) => (issues || []).map(i => ({ id: i.id, focus: i.focus, level: i.level, baseLevel: i.baseLevel || i.level, escalated: !!i.escalated, repeated: i.repeated || 0, actions: (i.actions || []).length, actionIds: (i.actions || []).map(a => a.action) }));
+ *   "它的动作被本轮 `--skip` 排除掉了"（`scripts/loop.js` 的汇总要用这个区分，实测见方案 §九 N45）。
+ *   ★ N95：**`title` 也要发** —— 它是这条诊断的**可读结论**（人看那一面 `loop_core` 打的就是它：
+ *   `[level] id —— title`），而机器面此前**只有 id**：实测 `--once --dry --json` 里
+ *   "整份 JSON 连「搬移口径」「停牌」「非交易日快照」这些**判读依据**都不出现"（都是 `title` 里的字）。
+ *   后果与 §N8 同类：只读机器面的 agent 知道 `flow.carried` **这个名字**，却不知道这条规则自己写着
+ *   "**非交易日快照 ⇒ 正常，不是数据问题**" ⇒ 会去修一个不是问题的问题。
+ *   ⚠ 口径**原样透出**（`title` 是规则里唯一的可读结论，`diagnose()` 里已渲染成字符串），不在这里另写措辞。 */
+const issueDetailOf = (issues) => (issues || []).map(i => ({ id: i.id, focus: i.focus, level: i.level, baseLevel: i.baseLevel || i.level, escalated: !!i.escalated, repeated: i.repeated || 0, actions: (i.actions || []).length, actionIds: (i.actions || []).map(a => a.action), title: String(i.title == null ? "" : i.title) }));
 /** ★ N45：哪些 blocker 的可用动作**一个不剩地全被 `--skip` 排除**了 —— `scripts/loop.js` 的汇总靠它把
  *   "真的没有可用动作" 与 "有动作、但**人自己**跳过了" 分开（实测：空数据根上 13 个动作全被
  *   `--skip=data.chain-step` 排除 ⇒ 旧输出照样说"没有可用动作"）。放这里是为了**能单测边界**：
