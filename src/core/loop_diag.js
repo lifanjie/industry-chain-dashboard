@@ -1,20 +1,13 @@
 /* =============================================================================
  * loop_diag.js — Loop Engineering 的**诊断层**：把观测事实变成"问题 + 证据 + 候选动作"
  *
- * 为什么是**表驱动**而不是一堆 if：
- *   · 每条规则自带 `id / focus / level / when / evidence / actions`，
- *     于是"这轮为什么动它"永远能一条一条列出来（可审计），而不是散在代码里；
- *   · 加一条规则 = 表里加一行；测试可以对**每条规则**喂夹具，而不是赌整条链路；
- *   · 规则表是"循环会做什么"的唯一清单 —— 动作白名单在 loop_act.js，两表由 id 相扣。
+ * 为什么是**表驱动**：每条规则自带 `id/focus/level/when/evidence/actions` ⇒ "这轮为什么动它"能逐条列出来（可审计）；
+ *   加一条规则 = 表里加一行，规则表就是"循环会做什么"的唯一清单（动作白名单在 loop_act.js，两表由 id 相扣）。
  *
- * 等级语义（**决定自主权**，不是装饰）：
- *   blocker  数据不可信或链断了 —— 必须动
- *   warn     需要留意 —— 有确定性修复器就动，没有就只记
- *   info     观察项（如每轮的选股证据包）
+ * 等级语义（**决定自主权**，不是装饰）：blocker 数据不可信/链断了——必须动 · warn 需要留意——有确定性修复器就动、
+ *   没有就只记 · info 观察项（如每轮的选股证据包）。
  *
- * ⚠ 一条刻意的自律：**诊断层不许"顺手修"**。它只产出 {issue, actions}；
- *   执行权、风险档、回滚都在 loop_act / loop_core。分开之后，"循环做了哪些类别的动作"
- *   才是一张能一眼看完的表（见方案 §5），而不是读一遍代码才知道。
+ * ⚠ 一条刻意的自律：**诊断层不许"顺手修"** —— 它只产出 {issue, actions}，执行权/风险档/回滚都在 loop_act / loop_core。
  * ==========================================================================*/
 "use strict";
 const OB = require("./loop_observe.js");   /* 「最近 N 天」的唯一实现（A18：本文件以前又抄了一份） */
@@ -117,9 +110,7 @@ const RULES = [
   },
 
   /* ---------------- 数据健康（消费 /api/health 的结论，不重算） ----------------
-   * ★ A3：这两条规则的判据**只存在于 `/api/health` 的返回值里**，而那一份是轮首取的快照。
-   *   所以它们的动作标 `freshRequired` —— 只有 VERIFY 能重新取到健康面时才允许自动执行，
-   *   否则就会"必然判失败"（更糟的是把同轮已过门的代码改动一起回滚）。 */
+   * ★ A3：判据只在 `/api/health` 的返回值里 ⇒ 标 `freshRequired`（VERIFY 取不到重新取的健康面 ⇒ 记「无法复验」，不回滚别的） */
   {
     id: "health.error", focus: "data", level: "blocker", freshRequired: true,
     when: (obs) => !!(obs.health && obs.health.level === "error"),
@@ -249,7 +240,16 @@ function diagnose(obs, ctx) {
   repeat.forEach(x => {
     const base = issues.filter(i => i.id === x.id)[0];
     /* ★ 记下**升级前**的等级（不记则读的人会把"自省升上来的 warn"当成原生 warn：实测稳态 6 条 warn 里 5 条如此） */
-    if (base) { base.repeated = x.rounds; base.baseLevel = base.level; base.level = base.level === "blocker" ? "blocker" : "warn"; base.escalated = true; }
+    if (base) {
+      base.repeated = x.rounds; base.baseLevel = base.level; base.level = base.level === "blocker" ? "blocker" : "warn"; base.escalated = true;
+      /* ★ 自省的**动作面**（方案 §四 N22）：升级后撤下 `force` 动作 —— 它按定义就是"按下幂等守卫、再打一次上游"，
+       *   实测第 17/18/19 轮连打三次全量重取 sectors（27.7/28.6/29.2s、输出逐字相同）而 issue 不消、上游正限流（R6）。幂等动作照发。 */
+      const acts = base.actions || [], kept = acts.filter(a => !(a.args && a.args.force === true));
+      if (kept.length !== acts.length) {
+        base.actions = kept.concat([{ action: "agent.dossier", args: { topic: "repeat-force:" + base.id }, why: "`force` 动作连续 " + x.rounds + " 轮无效 ⇒ 不再重打上游（R6）；未配 --agent-cmd 时它是 `pending`（不算成功，也不叫收敛）" }]);
+        base.title += "（自省：已撤下连续 " + x.rounds + " 轮无效的 `force` 动作，改交 agent/人工）";
+      }
+    }
     else issues.push({ id: "loop.repeat:" + x.id, focus: "robust", level: "warn", repeated: x.rounds, escalated: true, baseLevel: "info",
       title: "`" + x.id + "` 已连续 " + x.rounds + " 轮未消（自动修复无效）",
       evidence: "台账里最近 " + x.rounds + " 轮都命中同一条 ⇒ 升级为人工/agent 处理，别再加一轮同样的动作",

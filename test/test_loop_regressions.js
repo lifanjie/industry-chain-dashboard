@@ -768,5 +768,28 @@ chk("★ N21：第一次连接被掐断 ⇒ **重试一次**后照旧读到健�
 chk("N21：只重试一次（不是重试风暴）—— 两次请求内解决", rsHits <= 3, "服务端请求数 " + rsHits);
 rsrv.close();
 
+/* =========================================================================
+ * N22. 自省的**动作面**：`loop.repeat` 升级后不许再重打同一个 `force` 动作
+ *   实测背景（2026-09-27 运维自查 · 台账第 17/18/19 轮）：`health.warn`（东财限流降级腾讯源）连续 3 轮升级，
+ *   而旧实现只改等级、**动作照发** ⇒ 三轮各强制全量重取 sectors（27.7/28.6/29.2s、输出逐字相同
+ *   "涨 140 / 跌 776"），且上游正在限流（R6「上游不许被打」）。方案 §四的 `loop.repeat` 自称
+ *   "别再加一轮同样的动作" —— 这条断言就是让那句话成立：升级后撤下 `force` 动作，改为 agent/人工入口。
+ * ======================================================================= */
+sec("N22 · 自省的动作面：升级后撤下 `force` 动作（幂等动作与未升级的一律照发）");
+const n22obs = () => F.dayObs({ health: { level: "warn", headline: "留意", items: [{ level: "warn", text: "板块资金流本次未取到（东财接口限流/改版）" }] } });
+const n22led = (n) => ({ rounds: Array.from({ length: n }, () => ({ issues: ["health.warn"] })) });
+const n22plan = (obs, ledger) => DG.plan(DG.diagnose(obs, Object.assign({}, F.CTX_OK, { ledger: ledger })).issues, {});
+const n22esc = n22plan(n22obs(), n22led(3)), n22new = n22plan(n22obs(), n22led(2));
+chk("★ N22：升级(3 轮)后**不再**放行 `force` 动作（旧实现照发 ⇒ 每轮 28s 强制重取正限流的上游）",
+  n22esc.length > 0 && !n22esc.some(p => p.args && p.args.force === true), JSON.stringify(n22esc.map(p => p.action + (p.args.force ? "[force]" : ""))));
+chk("★ N22：撤下的路口接到 agent/人工（`agent.dossier` + `repeat-force:`；未配 --agent-cmd 时它是 pending ⇒ 既不成功、也不叫收敛）",
+  n22esc.some(p => p.action === "agent.dossier" && p.args.topic === "repeat-force:health.warn"), JSON.stringify(n22esc.map(p => p.args.topic)));
+chk("★ N22 负向：**没**升级(2 轮) ⇒ 照旧强制重取（守卫不许空转，否则第一次限流以后就再也不试）",
+  n22new.some(p => p.action === "data.chain-step" && p.args.force === true), JSON.stringify(n22new.map(p => p.action)));
+const n22idem = n22plan(F.dayObs({ products: Object.assign(F.dayObs().products, { stale: ["sectors"] }) }),
+  { rounds: [{ issues: ["chain.product-stale"] }, { issues: ["chain.product-stale"] }, { issues: ["chain.product-stale"] }] });
+chk("★ N22 负向：升级后**幂等**动作照发（`chain.product-stale` 的 chain-step 没有 force）—— 自愈能力不许被自省掐掉",
+  n22idem.some(p => p.action === "data.chain-step" && p.args.step === "sectors" && !p.args.force), JSON.stringify(n22idem.map(p => p.action)));
+
   H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

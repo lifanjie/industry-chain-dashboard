@@ -118,9 +118,11 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | 14 | `git.dirty` | gate | warn | 工作区有改动（或 `git status` 读不到） | 无（并触发 R2/R2b 的过滤） |
 | 15 | `repo.clean` | gate | info | 门禁探针全绿且工作区干净 | 无 |
 | 16 | `picks.dossier` | picks | info | 每轮（`--focus` 含 picks 时）固定产出 | `agent.dossier`（仅当配了 `--agent-cmd`） |
-| 合 | `loop.repeat` | robust | warn | 同一 issue **连续 ≥3 轮**未消 ⇒ 自动修复无效 | `agent.dossier`（仅当配了 `--agent-cmd`） |
+| 合 | `loop.repeat` | robust | warn | 同一 issue **连续 ≥3 轮**未消 ⇒ 自动修复无效 | **在位**分支：升级该 issue 并**撤下它的 `force` 动作**（N22）⇒ 改出 `agent.dossier`；**合成**分支（本轮未命中）：`agent.dossier`（仅当配了 `--agent-cmd`） |
 
 **`loop.repeat` 是这套东西的"自省"**：没有它，循环会永远重复同一件无效的事，并且每轮都"成功"。
+⚠ 这句话在 2026-09-27 之前**代码上并不成立**：升级只改等级、动作照发（实测第 17/18/19 轮连打三次
+`force` 全量重取，各 27.7/28.6/29.2s、输出逐字相同，而**上游正限流**）—— 动作面由 N22 补上。
 **`freshRequired` 是 A3 的修法**：判据只存在于 `/api/health` 返回值里的动作，只有在"动作后能重新取到
 健康面"时才允许执行 —— 否则它必然判失败，还会把同轮已过门的代码改动一起回滚。
 
@@ -368,6 +370,17 @@ node scripts/loop.js --list-actions
   **反面（守卫不许空转）**：起点干净、本轮自己弄脏 + 门红 ⇒ **必须回滚**（`reverted=true`）。
   ⚠ 这一条此前**零覆盖**：全套件里没有任何断言要求"合法回滚真的发生过"，
   所以一个写错的守卫可以永久关掉回滚而全绿 —— 反面那条就是为它加的。
+- **N22（自省要管到**动作面**，不只是等级；2026-09-27 运维自查抓到）**：上一节自己留的话是
+  "要不要「连续 N 轮不消就不再给动作」是下一个决定"，本条就是那个决定。旧实现里 `loop.repeat` 升级
+  **只改等级、动作照发** —— 台账第 17/18/19 轮实测：`health.warn`（东财限流降级腾讯源）3 轮升级后仍每轮
+  `data.chain-step {step:sectors, force:true}`，三次全量重取各 **27.7 / 28.6 / 29.2s**、输出逐字相同
+  （`涨 140 / 跌 776 / 涨停 5`），而**上游正在限流**（正撞 R6「上游不许被打」，也是"越重试越封"）。
+  现在升级后**撤下 `force` 动作**（它按定义就是"按下当天幂等守卫、再打一次上游"），路口改出
+  `agent.dossier {topic:"repeat-force:<issue>"}`（未配 `--agent-cmd` 时它是 `pending` ⇒ 既不成功、
+  也不叫**收敛**，见 R8/R11）；**幂等动作照发**（`data.flow-gap` 那类自愈能力不许被自省掐掉），
+  **未升级（<3 轮）也照发** —— 否则"第一次限流以后就再也不试"。升级事实在 stdout 与 `--status` 都看得见。
+  判据：`test/test_loop_regressions.js` §N22 四条，两个方向都钉（升级撤下 + `repeat-force:` 路口 /
+  未升级仍带 force + 升级后幂等动作仍在）。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里

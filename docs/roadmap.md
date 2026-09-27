@@ -1365,5 +1365,46 @@ sectors 步骤走的正是它 ⇒ **动作与判据不匹配**：那条动作当
 **这是设计内的行为**（判据是"问题消失"，不是"命令成功"）；要不要"连续 N 轮不消就不再给动作"、以及
 "连接层失败是否也重试超时"，都是下一个决定 —— 本轮没动。
 
+## 二百三十一、自省要管到**动作面**：升级后撤下 `force` 动作（上一节留的那个决定）（2026-09-27）
+
+上一节自己把话说到了门口：*"要不要「连续 N 轮不消就不再给动作」…是下一个决定"*。本轮先观测再动手，它确实是个真缺口。
+
+**观测到的数字**（都是既有台账与证据包里的原文，没有新造探针）：
+
+```
+data/loop_log.json 第 16 轮  data.chain-step {"step":"sectors"}           → exit 0 / [1/1] sectors SKIPPED 0.0s（当天文件已是最新）→ 复验 failed
+                   第 17 轮  data.chain-step {"step":"sectors","force":true} → OK 27.7s → sectors_data.js, north_long.js
+                   第 18 轮  同上 → OK 28.6s
+                   第 19 轮  同上 → OK 29.2s
+三次输出逐字相同：✓ 涨 140 / 跌 776 / 涨停 5 / 跌停 1（源没变好，只是又打了一遍上游）
+三轮 verify 都是：issue 消失：health.warn ✗「⚠ 仍在：warn … 等 6 项」｜ 产物前进：sectors ✓
+`node scripts/loop.js --once --dry`：诊断 4 warn，其中 `health.warn` 那条已「⇧ 已升级 … 连续 4 轮未消」
+```
+
+**根因**：`loop.repeat`（自省）**只改等级、不动动作** —— `plan()` 照旧发同一条 `force` 动作，
+于是"自动修复已被证明无效"这句话在代码上没有任何作用；而方案 §四原本就写着它的用途是"别再加一轮同样的动作"。
+在**上游限流**期间，这条路径的净效果是：每轮 28s 强制全量重取一个正在限流的上游（正撞 R6），且每轮都记 `failed`。
+
+**做了什么**（`src/core/loop_diag.js`，唯一的自省实现，约 +9 行；文件行数仍钉在棘轮上限 383）：
+
+- 在位分支升级时**撤下该 issue 的 `force` 动作**，改出 `agent.dossier {topic:"repeat-force:<issue>"}`
+  （未配 `--agent-cmd` 时它是 `pending` ⇒ 不算成功、也**不叫收敛**，R8/R11）；升级事实写进 title，
+  stdout 与 `--status` 都看得见。
+- **幂等动作照发**（`data.flow-gap` 那类自愈能力不许被自省掐掉）；**未升级（<3 轮）照发** —— 否则第一次限流以后就再也不试。
+- 撤下的判据是 `args.force === true`，与 N20（板块降级动作必须带 force）不冲突：N20 管"该怎么发"，这里管"发了 3 轮没用之后"。
+
+**判据**：`node test/test_loop_regressions.js` ⇒ **95 项全通过**（新增 §N22 四条：升级撤下 force 且路口是
+`repeat-force:health.warn` / **负向**未升级(2 轮)仍带 force / **负向**升级后幂等动作仍在）；
+`npm run lint` ⇒ 6 条规则全绿（`loop_diag.js` 378→383 行，仍在容差内，**未动基线**）；
+`npm run check` ⇒ **exit 0（19 条命令）**：`test_loop` 56 项 · `test_loop_safety` 73 项 ·
+`test_loop_regressions` **95 项** · `test_dashboard` 587 项 · `assert_counts` **未下降** · 约束门 16 条 claim · lint 6 条规则。
+方案同步：§四 的 `loop.repeat` 行（含"这句话在 2026-09-27
+之前代码上并不成立"的自陈）+ §九 新增 N22。
+
+**还剩什么**：① 合成分支（本轮**未命中**但台账里连续 ≥3 轮）仍只在配了 `--agent-cmd` 时给动作，
+没配时它与在位分支的行为不一致（本轮**没动**，因为它只在"健康面这一轮取不到"时出现，先留观察）；
+② 撤下动作后，那类轮次会从 `failed` 变成 `deferred`（动作 pending）—— **exit 0 而非 1**，
+"要不要让'升级后无可用动作'直接进退出码 4（blocked，需人看）"是下一个决定。
+
 
 
