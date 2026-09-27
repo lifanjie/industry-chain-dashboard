@@ -155,7 +155,7 @@ function help() {
     "  --health-pass=PASS      POST /api/auth/login 换会话，**会话过期会自动重登一次**（无人值守不用管 cookie 过期）；",
     "                          登录失败**不重试**（服务端按 IP 计失败次数，5 次锁 5 分钟）",
     "  --deep                  改动落到选股链时加跑 test_picks --fast",
-    "  --json                  机器可读输出",
+    "  --json                  机器可读输出（★ N60：`--status` ⇒ `attention`/`needsHuman`/`waits`/`lastRound` 等；`--list-actions` ⇒ 白名单 JSON）",
     "  --quiet                 不打印进度输出（**只留退出码**，给 cron / 测试用；`--json` 也静默）",
     "  --status                打印台账摘要后退出",
     "  --list-actions          打印动作白名单与风险档后退出",
@@ -173,6 +173,17 @@ function listActions() {
   const A = require("../src/core/loop_act.js").ACTIONS;
   const writesBaseline = require("../src/core/loop_act.js").writesBaseline;
   const sideEffectsOf = require("../src/core/loop_act.js").sideEffectsOf;
+  /* ★ N60：`--json` 此前被**静默忽略**（照样印人看的表）⇒ 脚本拿不到机器可读的白名单。
+   *   这里把同一份 `ACTIONS` 原样发出去（`risk`/`kind`/`title`/两道闸门都标出来）。 */
+  if (HAS("--json")) {
+    const out = Object.keys(A).map(id => {
+      const item = { action: id, args: { step: "<step>", which: "constraints", days: 7, keep: 15, reason: "…" } };
+      return { id: id, kind: A[id].kind, risk: A[id].risk || "normal", title: String((typeof A[id].title === "function" ? A[id].title(item) : A[id].title) || ""),
+        writesBaseline: !!writesBaseline(item), mayHaveSideEffects: typeof A[id].sideEffects === "function" };
+    });
+    console.log(JSON.stringify({ actions: out }, null, 2));
+    return EXIT.OK;
+  }
   console.log("动作白名单（未登记的动作一律拒执行）：\n");
   Object.keys(A).forEach(id => {
     const a = A[id];
@@ -189,6 +200,28 @@ function listActions() {
     console.log("      " + String((typeof a.title === "function" ? a.title(item) : a.title) || "").slice(0, 120));
   });
   console.log("\n观测面 / 诊断规则见 docs/LoopEngineering方案.md");
+  return EXIT.OK;
+}
+/* ★ N60：`--status --json` —— **给脚本/运维 agent 的那一面**（此前 `--json` 被静默忽略，照样印人看的表）。
+ *   它只是同一批纯函数（`loadLedger` / `attentionItems` / `repeats`）的**第二个视图**，所以不碰 `showStatus`：
+ *   那边的分支/顺序（尤其"空台账先返回"那条，见 §N59）一行都不动。
+ *   `needsHuman` = `attention` 非空 —— 就是"要不要人来看"的机器可读版；⚠ 它**只看台账**，数据面另跑 `--dry`。 */
+function statusJson(o) {
+  const core = require("../src/core/loop_core.js");
+  const led = core.loadLedger(o.dir, {});
+  const conflict = (() => { try { return fs.readdirSync(o.dir).filter(f => /^loop_log\.json\.conflict-/.test(f)).sort(); } catch (e) { return []; } })();
+  const rep = require("../src/core/loop_diag.js").repeats(null, { ledger: led });
+  const attention = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: conflict.length, repeats: rep });
+  const waits = [];
+  led.rounds.slice(-10).forEach(r => (r.executed || []).forEach(x => { if (x.status === "pending" || x.status === "deferred") waits.push({ round: r.n, action: x.action, detail: String(x.detail || "").slice(0, 200) }); }));
+  const last = led.rounds[led.rounds.length - 1] || null;
+  console.log(JSON.stringify({
+    ledger: core.ledgerPath(o.dir), rounds: led.rounds.length, firstRound: led.firstRound || null, detailFrom: led.detailFrom || null,
+    quarantined: led.quarantined || null, badRounds: led.badRounds || 0, conflicts: conflict,
+    lastRound: last ? { n: last.n, at: last.at || null, phase: last.phase || null } : null,
+    waits: waits, attention: attention, needsHuman: attention.length > 0,
+    note: "attention/needsHuman **只看台账**；数据面请另跑 `--dry` 看诊断（见 docs/LoopEngineering方案.md §九 N60）"
+  }, null, 2));
   return EXIT.OK;
 }
 function showStatus(o) {
@@ -299,7 +332,7 @@ async function main() {
   if (rejectUnknown()) return EXIT.ARGS;
   const o = parse();
   if (HAS("--list-actions")) return listActions();
-  if (HAS("--status")) return showStatus(o);
+  if (HAS("--status")) return o.json ? statusJson(o) : showStatus(o);   /* ★ N60：`--json` 走机器可读的那一面（此前被静默忽略） */
 
   const core = require("../src/core/loop_core.js");
   const diagMod = require("../src/core/loop_diag.js");

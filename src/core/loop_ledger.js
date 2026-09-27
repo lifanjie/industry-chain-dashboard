@@ -131,6 +131,9 @@ function saveLedger(dir, ledger, deps) {
 function attentionItems(led, opts) {
   const o = opts || {}, rounds = (led && led.rounds) || [], win = rounds.slice(-(o.windowSize || 10));
   const need = [];
+  /* ★ N60：**一轮都没有**也要报 —— 空台账的真话是"循环从来没跑过 / 数据根指错了"，
+   *   而 `attentionItems([])` 返回空数组会被下游读成"一切正常"（给脚本用的 `needsHuman:false` 尤其危险）。 */
+  if (!rounds.length) return ["台账里**一轮都没有**（循环从没跑过，或者数据根指错了）"];
   const bad = win.filter(r => r.phase === "failed" || r.phase === "unsafe");
   const ledBad = win.filter(r => r.ledger && r.ledger.ok === false);
   const bot = rounds.filter(r => r.botched);

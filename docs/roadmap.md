@@ -1128,3 +1128,38 @@ node scripts/loop.js --status --dir=<不存在的目录>  ⇒ EXIT=3（同上）
 **还剩什么**：① **记基线**（报告套件顶死 800 行、断言站点只许增不许减 ⇒ 已经出现"新判据只能挂在既有断言上"
 这种将就；`npm run lint:baseline` + `assert_counts --update` 是正道，等你点头）；
 ② **加锁**仍等你拍板；③ 假红门仍未复现。
+
+## 二百六十六、`--status --json` 此前被静默忽略（N60）（2026-09-27）
+
+**怎么发现的**：顺着"运维 **agent** 怎么读这个循环"想 —— `--help` 写着 `--json` = "机器可读输出"，
+可 `--status --json` 实测**照样印人看的表格**（`--json` 被静默忽略）：
+
+```
+node scripts/loop.js --status --json ⇒ 「台账：…（共 30 轮…）」+ 表格（exit 0）
+```
+
+对"要给脚本读"的那一面来说这最糟：它**不报错**，只给出一个解析不了的东西。同一处 `--list-actions --json` 也一样。
+（本轮先把 CLI 的退化输入扫了一遍 —— `--status --json` / `--list-actions --json` / `--status --quiet` /
+`--dry --health-url=not-a-url` / `--agent-cmd=` / `--focus=` / `--skip=` / `--dir=<一个文件>` /
+`--dry --rounds=1 --every=0` —— **十个都没 exit 3**，所以没有崩，只有"静默忽略"这一类。）
+
+**改了什么**：
+① `--status --json` ⇒ `statusJson()`：**同一批纯函数**（`loadLedger`/`attentionItems`/`repeats`）的
+   **第二个视图**，`showStatus` 一行不动（尤其"空台账先返回"那条次序，见 §二百六十五）；
+   输出 `{ledger, rounds, firstRound, detailFrom, quarantined, badRounds, conflicts, lastRound, waits, attention, needsHuman, note}`。
+   真台账实测：`rounds 30 | needsHuman true | attention 2 | waits 6 | lastRound {"n":30,…,"phase":"noop"} | conflicts 0`。
+② `--list-actions --json` ⇒ `{actions:[{id,kind,risk,title,writesBaseline,mayHaveSideEffects}]}`（实测 6 个动作，
+   其中 `fixer.baseline-record` 标了写基线、`data.chain-step` 标了可能有副作用）。
+③ ⚠ **空台账的真话**：`attentionItems([])` 原本返回空数组 ⇒ `needsHuman:false` 会被读成"一切正常"，
+   而真相是"**一轮都没跑过 / 数据根指错了**" ⇒ 现在空台账直接报「台账里**一轮都没有**（循环从没跑过，
+   或者数据根指错了）」、`needsHuman:true`。人看的那一面不受影响（空台账时 `showStatus` **先返回**，
+   打的仍是「（空：还没跑过任何一轮）」）。
+
+**判据**（扩在两条**既有**断言里 —— 报告套件贴死 800 行，这已经是第二次"新判据只能挂在旧断言上"）：
+`§N58/N59/N60`（`--status --json` 必须可解析 + `rounds:0` + `needsHuman:true`）、
+`§N41/N60`（`--list-actions --json` 必须可解析 + ≥6 个动作 + 两类闸门标得出来）⇒ 报告套件 **126 项**、**800/800 行**；
+`npm run check` ⇒ **exit 0**。
+
+**还剩什么**：① **记基线**（`npm run lint:baseline` + `assert_counts --update`）—— 已经不是"余量紧"而是
+"**判据只能寄人篱下**"：本轮两条新判据都挂在旧断言上（可读性与可追溯性都在下降）；② **加锁**仍等你拍板；
+③ 假红门仍未复现。

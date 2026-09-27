@@ -871,6 +871,21 @@ node scripts/loop.js --list-actions
   扩一条既有断言的**条件**不占新行）：**空数据根与不存在的数据根都必须 exit 0**。
   （本轮同一处还犯了个小错：挪动时把小结的 `console.log` 自己删掉了 ⇒ 真台账上"需要人工确认"那行整个消失；
   同样只有**真跑**才看得见 —— 这是同一条纪律在两个不同层次上的第二次实证。）
+- **N60（`--status --json` / `--list-actions --json` 此前被**静默忽略**；2026-09-27 从"运维 agent 怎么读它"查出来的）**：
+  `--help` 写着 `--json` = "机器可读输出"，但 `--status` / `--list-actions` 走的是各自的人看视图 ⇒
+  **`--json` 被静默忽略**（照样印表格）。对一个**要给脚本/agent 读**的面来说这最糟：它不会报错，
+  只会给出一个解析不了的东西。修法：
+  ① `--status --json` ⇒ `statusJson()`（**同一批纯函数** `loadLedger`/`attentionItems`/`repeats` 的**第二个视图**，
+     `showStatus` 一行不动 —— 尤其那条"空台账先返回"的次序，见 §N59）：`{ledger, rounds, firstRound, detailFrom,
+     quarantined, badRounds, conflicts, lastRound, waits, attention, needsHuman, note}`；
+  ② `--list-actions --json` ⇒ `{actions:[{id, kind, risk, title, writesBaseline, mayHaveSideEffects}]}`；
+  ③ ⚠ **空台账的真话**：`attentionItems([])` 原本返回空数组 ⇒ `needsHuman:false` 会被读成"一切正常"，
+     而真相是"**一轮都没跑过 / 数据根指错了**" ⇒ 现在空台账直接报
+     「台账里**一轮都没有**（循环从没跑过，或者数据根指错了）」⇒ `needsHuman:true`（人看的那一面不受影响：
+     `showStatus` 在空台账时**先返回**，打的仍是「（空：还没跑过任何一轮）」）。
+  判据**扩在两条既有断言里**（报告套件贴死 800 行）：§N58/N59/N60 那条（`--status --json` 必须可解析且
+  `needsHuman:true`/`rounds:0`）+ §N41/N60 那条（`--list-actions --json` 必须可解析、≥6 个动作、
+  且能分辨"写基线"与"可能有副作用"两类动作）。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里

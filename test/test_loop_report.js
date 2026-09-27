@@ -411,8 +411,11 @@ chk("★ N41：每条**已接受**的参数都写在 `--help` 里（实测踩过
   undoc.length === 0, "未文档化：" + (undoc.join(" ") || "无"));
 chk("★ N41 反面：`--help` 里**写着**的参数也必须真被接受（不许写着却拒收）", ghost.length === 0, "写了不吃：" + (ghost.join(" ") || "无"));
 chk("★ N41：守卫不许空转 —— 两侧都必须非空且规模合理（≥20）", knownFlags.length >= 20 && helpFlags.length >= 20, "KNOWN " + knownFlags.length + " / help " + helpFlags.length);
-chk("★ N41：`--list-actions` 的标题不许把缺参数印成 `?`（清单视图要给它一份样例 args）",
-  (() => { let la = ""; try { la = execFileSync(process.execPath, [P("scripts", "loop.js"), "--list-actions"], { encoding: "utf8" }); } catch (e) { la = ""; } return la.indexOf("步骤 `?`") < 0 && /步骤 `<step>`/.test(la); })());
+chk("★ N41/N60：`--list-actions` 的标题不许把缺参数印成 `?`（清单视图要给它一份样例 args）；**`--list-actions --json` 必须真给 JSON**（此前 `--json` 被静默忽略 ⇒ 脚本拿不到白名单）",
+  (() => { let la = "", lj = ""; try { la = execFileSync(process.execPath, [P("scripts", "loop.js"), "--list-actions"], { encoding: "utf8" }); } catch (e) { la = ""; }
+    try { lj = execFileSync(process.execPath, [P("scripts", "loop.js"), "--list-actions", "--json"], { encoding: "utf8" }); } catch (e) { lj = ""; }
+    let j = null; try { j = JSON.parse(lj); } catch (e) { j = null; }
+    return la.indexOf("步骤 `?`") < 0 && /步骤 `<step>`/.test(la) && !!j && j.actions.length >= 6 && j.actions.some(a => a.writesBaseline === true) && j.actions.some(a => a.mayHaveSideEffects === true); })());
 
 sec("N42 · 真台账的跨字段不变量：计划/执行/等级/phase 之间不许互相矛盾（读了 28 轮，全过）");
 /* 文档 R10 列的 8 个 phase + CLI 侧的 `dry`（方案 §七 的两处清单合起来就是这 9 个） */
@@ -775,8 +778,7 @@ const sNo57 = stub57(0), dNo57 = VV57.verifyDeep({ deep: true, touched: ["public
 const sHit57 = stub57(0), dHit57 = VV57.verifyDeep({ deep: true, touched: ["src/core/picks_core.js"], run: sHit57.run });
 chk("★ N57：`--deep` 没开 ⇒ 跳过且 `applicable:false`、**一次都不跑**（关了就不该花钱）；开了但没碰选股链 ⇒ 也不跑，并点名碰了哪些文件",
   dOff57.applicable === false && sOff57.calls.length === 0 && /跳过/.test(JSON.stringify(dOff57.checks)) &&
-  dNo57.applicable === false && sNo57.calls.length === 0 && /public\/js\/x\.js/.test(JSON.stringify(dNo57.checks)),
-  "off.calls=" + sOff57.calls.length + " / noHit.calls=" + sNo57.calls.length);
+  dNo57.applicable === false && sNo57.calls.length === 0 && /public\/js\/x\.js/.test(JSON.stringify(dNo57.checks)), "off.calls=" + sOff57.calls.length + " / noHit.calls=" + sNo57.calls.length);
 chk("★ N57：开了且碰到 `src/core/picks_*.js` ⇒ 跑**恰好一次** `test_picks.js --fast`、`applicable:true`",
   dHit57.applicable === true && sHit57.calls.length === 1 && /test_picks\.js --fast/.test(sHit57.calls[0]), JSON.stringify(sHit57.calls));
 chk("★ N57：它红了 ⇒ 记为 `L4 test_picks --fast` 那条**代码侧**检查失败（`ladder().codeOk=false`）—— 选股链改动绕不过选股套件（假 run：只有 test_picks 返回 1）",
@@ -789,11 +791,9 @@ chk("★ N57 负向（不许误伤）：同一份阶梯里 `test_picks` 返回 0
 
 const A58 = require(P("src", "core", "loop_ledger.js")).attentionItems, mk58 = (n, over) => Object.assign({ n: n, at: "T" + n, phase: "noop", issues: [], executed: [], ledger: { ok: true } }, over || {});
 const oldF58 = { rounds: Array.from({ length: 12 }, (_, i) => mk58(i + 1, i === 0 ? { phase: "failed" } : {})) }, recF58 = { rounds: [mk58(1, { phase: "failed" }), mk58(2, { executed: [{ action: "agent.dossier", status: "pending" }] })] };
-chk("★ N58：`attentionItems()` 把台账事实聚合成「需要人看」的项（最近 10 轮里的 failed/写失败 · 回滚留证 · 并发留证 · 一直没跑 · 连续未消 各自成条）",
-  A58(recF58, {}).length === 2 && /最近第 1 轮/.test(A58(recF58, {})[0]) && A58(recF58, { conflictCount: 1, repeats: [{}] }).length === 4, JSON.stringify(A58(recF58, { conflictCount: 1, repeats: [{}] })));
-chk("★ N58：**窗口语义** —— 第 1 轮的 `failed` 落在最近 10 轮之外 ⇒ 一条都不报（否则这一行永远在报警，人就学会忽略它了）", A58(oldF58, {}).length === 0 && A58(oldF58, { conflictCount: 0, repeats: [] }).length === 0, JSON.stringify(A58(oldF58, {})));
-chk("★ N58/N59：CLI 真把它接到 `--status` 上（静态锁）+ **空台账 / 不存在的数据根都不许崩**（N58 那轮曾在这条路上 `TypeError: … reading 'at'` ⇒ 退出码 3，而 `node --check` 是绿的；20 条门禁也全绿 ⇒ 只有真跑一次才看得见）",
-  /attentionItems\(/.test(fs.readFileSync(P("scripts", "loop.js"), "utf8")) && (() => { const dd = fs.mkdtempSync(path.join(os.tmpdir(), "looprep59-")); try { const run = (dir) => require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--status", "--dir=" + dir], { encoding: "utf8" }); const a = run(path.join(dd, "data")), b = run(path.join(dd, "nope")); return a.status === 0 && /还没跑过任何一轮/.test(String(a.stdout || "")) && b.status === 0; } finally { try { fs.rmSync(dd, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ } } })(),
-  "空台账、不存在的目录 ⇒ 都必须 exit 0");
+chk("★ N58：`attentionItems()` 把台账事实聚合成「需要人看」的项（最近 10 轮里的 failed/写失败 · 回滚留证 · 并发留证 · 一直没跑 · 连续未消 各自成条）", A58(recF58, {}).length === 2 && /最近第 1 轮/.test(A58(recF58, {})[0]) && A58(recF58, { conflictCount: 1, repeats: [{}] }).length === 4, JSON.stringify(A58(recF58, { conflictCount: 1, repeats: [{}] })));
+chk("★ N58 负向：**窗口语义** —— 第 1 轮的 `failed` 落在最近 10 轮之外 ⇒ 一条都不报（否则这一行永远在报警，人就学会忽略它了）；**空台账**则相反，必须报「一轮都没有」（给脚本的 `needsHuman` 不许把「从没跑过」读成「一切正常」）", A58(oldF58, {}).length === 0 && A58(oldF58, { conflictCount: 0, repeats: [] }).length === 0 && A58({ rounds: [] }, {}).length === 1, JSON.stringify(A58({ rounds: [] }, {})));
+chk("★ N58/N59/N60：CLI 真把它接到 `--status` 上（静态锁）+ **空台账 / 不存在的数据根都不许崩**（N58 那轮曾在这条路上 `TypeError: … reading 'at'` ⇒ 退出码 3，而 `node --check` 是绿的、20 条门禁也全绿 ⇒ 只有真跑一次才看得见）+ **`--status --json` 要真给机器可读的那一面**（`needsHuman:true`、`rounds:0`）",
+  /attentionItems\(/.test(fs.readFileSync(P("scripts", "loop.js"), "utf8")) && (() => { const dd = fs.mkdtempSync(path.join(os.tmpdir(), "looprep59-")); try { const run = (dir, extra) => require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--status", "--dir=" + dir].concat(extra || []), { encoding: "utf8" }); const a = run(path.join(dd, "data")), b = run(path.join(dd, "nope")), c = run(path.join(dd, "data"), ["--json"]); let j = null; try { j = JSON.parse(String(c.stdout || "")); } catch (e) { j = null; } return a.status === 0 && /还没跑过任何一轮/.test(String(a.stdout || "")) && b.status === 0 && c.status === 0 && !!j && j.rounds === 0 && j.needsHuman === true; } finally { try { fs.rmSync(dd, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ } } })(), "空台账、不存在的目录 ⇒ 都必须 exit 0；`--status --json` ⇒ 可解析且 `needsHuman:true`");
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });
