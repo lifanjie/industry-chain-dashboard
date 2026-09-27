@@ -269,14 +269,14 @@ section("1b. 安全响应头（A2）与后端只绑内网（A1）");
   (function () {
     const pk = fs.readFileSync(path.join(DIR, "tools", "pack_deploy.js"), "utf8");
     chk("★ 打包器：close_chain.js 在 BACKEND 清单里（否则服务器上没法手补收盘链）", /"src\/server\/close_chain\.js"/.test(pk));
-    chk("★ 打包器：--slim 瘦身模式（去掉服务端长历史，体积 ≈1/3；服务器首次跑 close_chain 补）",
-      /const SLIM = HAS\("--slim"\)/.test(pk) && /SLIM \? \[\] : BACKEND_DATA\.slice\(\)/.test(pk));
-    chk("★ 打包器：包内说明带**版本指纹**（回答「服务器上跑的是哪一版代码」）",
-      /版本指纹（代码）/.test(pk) && /createHash\("sha1"\)/.test(pk) && /codeFp/.test(pk));
-    chk("★ 打包器：后端清单按 require 闭包**自动补齐**（少登记不再静默漏文件）",
-      /const autoBackend = aud\.need\.filter/.test(pk) && /BACKEND\.concat\(autoBackend\)/.test(pk));
-    chk("★ 打包器：包内说明写明数据交易日与分类清单（不用再去翻 daily_bars.js）",
-      /数据交易日/.test(pk) && /分类清单/.test(pk) && /BARS_META\.last/.test(pk));
+    chk("★ 打包器：--slim 瘦身模式（去掉服务端长历史，体积 ≈1/3；服务器首次跑 close_chain 补）", /const SLIM = HAS\("--slim"\)/.test(pk) && /SLIM \? \[\] : BACKEND_DATA\.slice\(\)/.test(pk));
+    chk("★ 打包器：包内说明带**版本指纹**（回答「服务器上跑的是哪一版代码」）", /版本指纹（代码）/.test(pk) && /createHash\("sha1"\)/.test(pk) && /codeFp/.test(pk));
+    chk("★ 打包器：后端清单按 require 闭包**自动补齐**（少登记不再静默漏文件）", /const autoBackend = aud\.need\.filter/.test(pk) && /BACKEND\.concat\(autoBackend\)/.test(pk));
+    chk("★ 打包器：包内说明写明数据交易日与分类清单（不用再去翻 daily_bars.js）", /数据交易日/.test(pk) && /分类清单/.test(pk) && /BARS_META\.last/.test(pk));
+    /* ★ 跨目录闭包（2026-09-27）：只认「./」时所有 `../` 依赖连同下游全部隐形 ⇒ `src/shared/trading_days.js` 一直在包外，
+     *   而消费方是**顶层 require** ⇒ 服务器上一跑就 MODULE_NOT_FOUND。判据取下界：闭包只随拆分变大（实测 58 → 62）。 */
+    let pdOut = ""; try { pdOut = execFileSync(process.execPath, ["tools/pack_deploy.js", "--check"], { cwd: DIR, encoding: "utf8" }); } catch (e) { pdOut = String(e.stdout || "") + String(e.message || ""); }
+    chk("★ 打包器：require 闭包认跨目录「../」且后端依赖无未登记项（下界 62；只认「./」时实测掉到 58）", pdOut.indexOf("未登记进 BACKEND") < 0 && Number((/后端依赖闭包 (\d+) 个模块/.exec(pdOut) || [])[1] || 0) >= 62, "闭包数见 --check 输出");
   })();
   chk("deploy.md 写明 HOST 未设会监听 0.0.0.0", /HOST.*0\.0\.0\.0|0\.0\.0\.0.*HOST/s.test(fs.readFileSync(path.join(DIR, "docs", "deploy.md"), "utf8")));
 

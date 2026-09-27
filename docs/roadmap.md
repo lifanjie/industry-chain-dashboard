@@ -1010,5 +1010,47 @@ acceptance 每次都重生成 `docs/结构体检报告.md`（本轮的 diff 只�
   上一轮新增的 `intraday_repair.js` **没登记进打包清单**，靠"后端依赖闭包自动并入"兜住，所以门一直是绿的。
   下一轮补登记（改 `tools/pack_deploy.js` 的 BACKEND 表，判据：提示行消失 + `--check` 仍 exit 0）。
 
+## 二百二十二、补 pack_deploy 登记 —— 顺手挖出「闭包只认 `./`」的静默漏包（58 → 62）（2026-09-27，用户点名）
+
+上一节那条提示的收尾：用户选了"补 `pack_deploy` 的 BACKEND 登记"，判据是**提示行消失 + `--check` 仍 exit 0 +
+`npm run check` 全绿**。登记两行就能满足判据 —— 但先问了一句"这个提示是怎么来的"，于是挖出真问题。
+
+**① 提示为什么"看得见"这个模块，却看不见另一个**：`--check` 的 require 闭包扫描器是
+`/require\("\.\/([A-Za-z0-9_./-]+)"\)/` —— **只认 `./`**。跨目录的 `require("../shared/x.js")` 匹配不上，
+**那个模块连同它的下游一起隐形**：既不进"闭包 N 个模块"，也不会出现在"未登记"提示里（提示只对比**闭包成员**），
+自动并入（用的还是同一个闭包）自然也带不上它。
+
+**② 实测后果（改之前真打包看过）**：`node tools/pack_deploy.js --out <临时>` ⇒ 190 个文件 / 11.76 MB，
+`tar -tf` 列出包内 `src/shared/` **只有 5 个**（`tz` / `fresh_require` / `req_body` / `sina_flow` / `upstream_backoff`）
+—— **`trading_days.js` 不在包里**。而它的消费方 `src/server/intraday_repair.js:29` 是**顶层** `require`
+（不是 try/catch 兜住的），且 `intraday_repair.js` 自己在闭包里 ⇒
+新部署的机器上 `node src/server/history_backfill.js --flow-gap` **直接 `MODULE_NOT_FOUND`**。
+一句话：**部署包缺文件，而 `--check` 全程是绿的**（它甚至连"未登记"都不报）。
+
+**③ 修两处**：
+- 扫描器正则 `\.\/` → `\.{1,2}\/`（`./` 与 `../` 都算，仍然**相对本文件**解析）⇒
+  **闭包 58 → 62 个模块**（多出来的正是跨目录那批及其下游）。
+- BACKEND 登记 `src/server/intraday_repair.js`（历史回填步骤的修复器，**顶层 require**）与
+  `src/shared/trading_days.js`（交易日历唯一实现），两条都写"少它 ⇒ 什么会坏"的注释。
+- 复核：`--check` ⇒ 闭包 **62** / 提示行**消失** / exit 0；真打包 ⇒ `tar -tf` 里
+  **`src/shared/trading_days.js` ✓**（190 个文件 / 11.76 MB 不变）。
+
+**④ 守卫 + 两条负向用例**（都实跑过，不是"设计上应该会红"）：
+- 守卫落在 `test/test_dashboard.js` 的打包器块：跑一次 `node tools/pack_deploy.js --check`，
+  断言 **①输出无"未登记进 BACKEND" ②闭包数 ≥ 62**（用**下界**而不是等号：闭包只随拆分变大）。
+- **负向 A**：把正则退回 `\.\/` ⇒ 闭包 **62 → 58**、`node test/test_dashboard.js` **exit 1**，
+  失败项正是新增那条（`★ 打包器：require 闭包认跨目录「../」…`）。
+- **负向 B**：只把 `"src/shared/trading_days.js"` 从 BACKEND 删掉 ⇒ 闭包仍 62，但 `--check` 打出
+  "后端依赖但未登记进 BACKEND"，测试同样 **exit 1** —— 两半判据各自都真的会咬人。
+- **不新增行数**：`test_dashboard.js` 基线 3145 行、容差 5（上限 3150），改前就正卡在 3150 ⇒
+  压掉 3 条双行 `chk(` + 1 条 = 净 0，仍在 3150（改完 `node test/test_dashboard.js` ⇒ **585 项全通过**）。
+
+**判据**：`node tools/pack_deploy.js --check` ⇒ 闭包 62 / 无提示 / exit 0；
+`node test/test_dashboard.js` ⇒ 585 项全通过；`npm run check` ⇒ **exit 0**。
+
+**还剩什么**：闭包扫描仍只认**静态字面量** `require("./…")` / `require("../…")` ——
+`require(path.join(…))` 这类动态形式**依旧隐形**（本仓目前没有这种写法，但它是同一类盲区）；
+`--check` 也只审 BACKEND 根，前端/数据类文件的相对 require 没扫（实测前端脚本里没有 `require`，暂无影响）。
+
 
 

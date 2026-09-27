@@ -62,6 +62,10 @@ const BACKEND = [
   "src/server/news_measure.js",
   "src/fetch/fetch_sectors.js", "src/fetch/sectors_verify.js", "src/core/backtest_core.js", "src/server/history_export.js",
   "src/core/history_core.js", "src/server/history_compare.js", "src/server/history_backfill.js", "src/shared/tz.js",
+  /* 盘中快照 → 收盘口径的**修复器**（`history_backfill.js` **顶层** require 它）：
+   * 少它 ⇒ 存档回填这一步直接 MODULE_NOT_FOUND（`node history_backfill.js --flow-gap` 在服务器上跑不起来）。
+   * ⚠ 它自己顶层 require `../shared/trading_days.js` ⇒ 两者必须**同进同出**（2026-09-27 抓到的真漏包）。 */
+  "src/server/intraday_repair.js",
   /* 期货解析：server.js 的 /api/futures 直接 require 它（同 history_core.js 的双用模式） */
   "src/core/futures_core.js",
   /* 期货抓取：server.js 与 alerts_server.js 共用同一份行情与缓存（面板/告警不能各抓一份） */
@@ -147,6 +151,11 @@ const BACKEND = [
    * 为什么必须随包：收盘链是**同进程先写后读**，裸 require 会静默拿到前一天的数据
    * （实测过一次：连榜从此不再增长）。少了它这四个模块都会直接抛"模块未找到"。 */
   "src/shared/fresh_require.js",
+  /* **真实交易日历**的唯一实现（只读 `daily_bars_long.js` 的文件头取 `DATES_LONG`）。
+   * 消费方：`history_backfill.js` / `intraday_repair.js`（都是**顶层** require）/ `src/core/loop_observe.js`。
+   * ⚠ 它曾经**一直在包外**：`--check` 的 require 闭包只认 `./`、看不见跨目录的 `../shared/…`，
+   * 而打包器"自动并入闭包"用的是同一个闭包 ⇒ 连提示都不会出。**修正则的那一轮才看见它**（2026-09-27）。 */
+  "src/shared/trading_days.js",
   /* 请求体 JSON 读取的**唯一实现**（server.js 与 auth_core.js 共用；415/413/400/408 与上限都由 opts 给）。
    * 少它 ⇒ 登录/注册/所有 POST 一律 `MODULE_NOT_FOUND`（服务起不来）。 */
   "src/shared/req_body.js",
@@ -334,7 +343,13 @@ function audit() {
   const need = new Set();
   const scan = f => {
     let t; try { t = fs.readFileSync(path.join(DIR, f), "utf8"); } catch (e) { return; }
-    [...t.matchAll(/require\("\.\/([A-Za-z0-9_./-]+)"\)/g)].forEach(m => {
+    /* ⚠ 必须同时认 `./` 与 `../`（2026-09-27 修）：**这条正则曾经只认 `./`** ——
+     * 于是所有**跨目录**依赖（`require("../shared/x.js")`）连同它们的下游全部隐形：
+     * 闭环数字（"后端依赖闭包 N 个模块"）偏小、自动并入也带不上它们 ⇒ 部署包里**静默缺文件**。
+     * 实测后果：`src/shared/trading_days.js` 一直在包外，而它的消费方 `intraday_repair.js`
+     * 是顶层 `require` ⇒ 服务器上 `node src/server/history_backfill.js --flow-gap` 直接 MODULE_NOT_FOUND。
+     * 负向用例：把这一行改回 `\.\/` ⇒ `test/test_dashboard.js` 的跨目录闭包断言变红。 */
+    [...t.matchAll(/require\("(\.{1,2}\/[A-Za-z0-9_./-]+)"\)/g)].forEach(m => {
       /* ★ 工程化 P5：模块进了 src/ —— 相对 require 要**相对本文件**解析，不能再当成根目录文件名 */
       const dep = path.posix.join(path.posix.dirname(f), m[1]);
       if (!need.has(dep)) { need.add(dep); scan(dep); }
