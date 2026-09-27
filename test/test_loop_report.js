@@ -650,5 +650,37 @@ chk("★ N48：目录不存在时**明说**（还没红过门），而不是印�
   /\*\*不存在\*\*（还没有轮次因门红回滚过）/.test(out48b), line48(out48b).slice(0, 120));
 try { fs.rmSync(tmp48, { recursive: true, force: true }); fs.rmSync(tmp48b, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
+/* ---------------- N49. `--status` 的时间必须是**本地时间 + 显式偏移**（旧输出把 UTC 切了 Z 当本地印） ---------------- */
+sec("N49 · 台账视图的时钟：`at` 存的是 UTC ISO，旧输出连 `Z` 都切掉 ⇒ 看着就是本地时间（实测差 8 小时）");
+const tmp49 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep49-"));
+const d49 = path.join(tmp49, "data");
+fs.mkdirSync(d49, { recursive: true });
+const R49 = (over) => Object.assign({ phase: "deferred", issues: [], executed: [], counts: { blocker: 0, warn: 0, info: 0 },
+  ledger: { ok: true, error: null }, git: {} }, over || {});
+CO.saveLedger(d49, { version: 1, rounds: [
+  R49({ n: 1, at: "2026-09-27T00:00:00.000Z" }),      /* 一个**确定的瞬间**：本地是几点由跑测试的机器决定 */
+  R49({ n: 2, at: "not-a-time" }),                    /* 坏值：不许印成 NaN-NaN-NaN */
+  R49({ n: 3 })                                       /* 缺字段：同上 */
+] }, {});
+const out49 = (() => {
+  const r = require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--status", "--dir=" + d49], { encoding: "utf8" });
+  return String((r.stdout || "") + (r.stderr || ""));
+})();
+const row49 = (out, n) => (out.split("\n").filter(l => new RegExp("第\\s*" + n + " 轮").test(l))[0] || "").trim();
+const stamp49 = (row) => (/(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d[+-]\d\d:\d\d)/.exec(row) || [, ""])[1];
+chk("★ N49（端到端）：`--status` 每行都带**显式 UTC 偏移**（旧输出是 `2026-09-27 00:00:00` 这种**没有钟**的写法）",
+  /[+-]\d\d:\d\d$/.test(stamp49(row49(out49, 1))) && !/2026-09-27 00:00:00\s/.test(row49(out49, 1)),
+  "第 1 轮行=" + JSON.stringify(row49(out49, 1).slice(0, 70)));
+chk("★ N49：印出来的是**同一个瞬间**（`Date.parse(打印值) === Date.parse(台账的 at)`）—— 不是把 UTC 数字当本地、也不是凭空加 8 小时",
+  Date.parse(stamp49(row49(out49, 1))) === Date.parse("2026-09-27T00:00:00.000Z"),
+  "打印 " + stamp49(row49(out49, 1)) + " ⇒ " + Date.parse(stamp49(row49(out49, 1))) + " vs " + Date.parse("2026-09-27T00:00:00.000Z"));
+chk("★ N49：标题里说明这是**哪个钟**（本地时间 + 台账存的是 UTC）",
+  /下表的时间是\*\*本地时间\*\*、带 UTC 偏移/.test(out49) && /台账里存的是 UTC 的 ISO/.test(out49),
+  (out49.split("\n").filter(l => /下表的时间是/.test(l))[0] || "").trim().slice(0, 120));
+chk("★ N49（负向）：`at` 是坏值 / 缺字段 ⇒ **不许**印出 `NaN`（退化成 `—` 或原样），也不许因为一行坏就崩掉整个视图",
+  !/NaN/.test(out49) && /第\s*2 轮/.test(out49) && /第\s*3 轮/.test(out49),
+  "第 2 轮行=" + JSON.stringify(row49(out49, 2).slice(0, 60)) + " / 第 3 轮行=" + JSON.stringify(row49(out49, 3).slice(0, 60)));
+try { fs.rmSync(tmp49, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

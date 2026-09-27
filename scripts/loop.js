@@ -195,8 +195,18 @@ function showStatus(o) {
    *   空串不代表这轮没问题：老轮次**就是没有**该字段，别把缺失当成"0 条"。 */
   if (led.detailFrom) console.log("  `issueDetail` 自第 " + led.detailFrom + " 轮起每轮都有（更早的轮次只当 id 数组用）");
   if (!led.rounds.length) { console.log("  （空：还没跑过任何一轮）"); return EXIT.OK; }
+  /* ★ N49：台账里存的是 **UTC 的 ISO**（`toISOString()`），而本仓其它一切（systemd timer、部署文档、存档命名、
+   *   `tz.js` 的约定）都按**本地时间**说话。旧输出把 `at` 一切了事（**连 Z 都切掉**）⇒ 看着就是本地时间：
+   *   实测 2026-09-27 那一轮台账记 `15:34:10Z`、本地其实是 **23:34:10**（差 8 小时）—— 而"上一轮到底什么时候
+   *   跑的"恰好是运维/无人值守第一眼要看的数（`docs/deploy.md` 的 timer 也写本地 15:40）。
+   *   ⇒ 用本仓**唯一**的时区实现 `tz.isoLocal()` 渲染成"本地时间 + 显式偏移"，并在标题里说明是哪个钟；
+   *   `--json` 里仍是 ISO/Z 原样（给机器读的那一面不动）。`tz.js` 的抬头正是为这一类 bug 写的。 */
+  const TZ = require("../src/shared/tz.js");
+  const stamp = (at) => { const s = String(at == null ? "" : at); return isFinite(Date.parse(s)) ? TZ.isoLocal(s).replace("T", " ") : (s || "—"); };
+  console.log("  （下表的时间是**本地时间**、带 UTC 偏移；台账里存的是 UTC 的 ISO。现在：" +
+    TZ.isoLocal().slice(0, 19).replace("T", " ") + " " + TZ.isoLocal().slice(19) + "）");
   led.rounds.slice(-10).forEach(r => {
-    console.log("  第 " + String(r.n).padStart(3) + " 轮  " + String(r.at).slice(0, 19).replace("T", " ") +
+    console.log("  第 " + String(r.n).padStart(3) + " 轮  " + stamp(r.at) +
       "  " + String(r.phase).padEnd(10) +
       " issues=" + (r.issues || []).length + "  动作=" + ((r.executed || []).filter(x => x.status === "ok").length) +
       "  验证=" + (r.verify ? (r.verify.applicable === false ? "无需" : (r.verify.ok ? "通过" : "未过")) : "—") +
