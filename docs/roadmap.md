@@ -1176,5 +1176,27 @@ CLI 认识新参数。全部 hermetic（测试内起 `/api/auth/login` 与 `/api
 **还剩什么**：口令放在环境变量里会随 `process.env` 传给循环派生的子进程（npm / git 等）—— 同机同用户，风险低，
 但**没有剥离**（循环只剥三个 `*_ALLOW_*`）；真部署建议 systemd `EnvironmentFile=`（权限 600）或只在启动脚本里 export。
 
+## 二百二十六、凭据不再随 `process.env` 漏进子进程（`loop_act.SECRET_ENV`）（2026-09-27，用户点名）
+
+上一节留的尾巴：`DSH_HEALTH_*` 在父进程环境里，派生子进程（npm / git / 收盘链步骤 / 外部 agent）时
+原样传下去 —— 一次 `export` 就漏进构建工具、日志与 agent 的整个进程树。
+
+**改法**（`src/core/loop_act.js`，就在原有"剔掉三个洗白开关"的同一处、同一个函数里）：
+新增 `SECRET_ENV = ["DSH_HEALTH_USER","DSH_HEALTH_PASS","DSH_HEALTH_COOKIE"]`，
+`childEnv()` 变成 `GATE_LOOSENING_ENV.concat(SECRET_ENV).forEach(delete)` —— **唯一实现仍在 `childEnv`**，
+`defaultRunner` 的每条子进程都走它。⚠ 代价（有意）：子进程里再起一个 loop 拿不到健康面，要自己再给一次凭据。
+
+**判据**（两条，都是实测）：
+- 单元：`node test/test_loop.js` ⇒ **56 项全通过**（A6 那条断言的判据扩成 **6 个变量**：3 个洗白开关 + 3 个凭据；
+  ⚠ 该文件正贴着长度棘轮上限 266 行 ⇒ 断言**扩写在同一行数内**，未抬基线）。
+- 端到端（真子进程）：`loop_act.defaultRunner(node, ["-e", "console.log(JSON.stringify({pass:process.env.DSH_HEALTH_PASS, cookie:…}))"])`
+  ⇒ 子进程打印 **`{"pass":null,"cookie":null}`**，而父进程 `process.env.DSH_HEALTH_PASS` 仍是 `secret-pw`。
+
+**负向用例**：把 `DSH_HEALTH_PASS` 从 `SECRET_ENV` 拿掉 ⇒ `node test/test_loop.js` **exit 1**，
+失败项就是那条 A6（实测）。
+
+用法说明同步进 `docs/LoopEngineering方案.md`（凭据行）与 AGENTS §0c；
+`npm run check` ⇒ **exit 0**。
+
 
 

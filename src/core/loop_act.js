@@ -36,10 +36,15 @@ const NODE = process.execPath;
  * 理由：`constraints.js` / `lint.js` / `assert_counts.js` 都用它们表达"我确认这次松绑"，
  * 而循环永远没有资格替人做这个确认。启动环境里残留一个就会变成洗白通道（审计 A6）。 */
 const GATE_LOOSENING_ENV = ["CONSTRAINTS_ALLOW_GATE_WEAKEN", "LINT_BASELINE_ALLOW_GROWTH", "ASSERT_COUNTS_ALLOW_WEAKEN"];
+/* ★ **凭据类**环境变量（2026-09-27）：`DSH_HEALTH_*` 是取 `/api/health` 的账号/会话凭据。循环自己要用，
+ * 但**子进程一律不需要**（npm / git / 收盘链步骤 / 外部 agent）⇒ 不能随 `process.env` 漏下去：
+ * 一次 `export` 会把它带进构建工具、日志与外部 agent 的整个进程树。
+ * ⚠ 代价（有意）：子进程里再起一个 loop 拿不到健康面 —— 要健康观测就自己再给一次凭据。 */
+const SECRET_ENV = ["DSH_HEALTH_USER", "DSH_HEALTH_PASS", "DSH_HEALTH_COOKIE"];
 
 function childEnv(extra) {
   const env = Object.assign({}, process.env, extra || {});
-  GATE_LOOSENING_ENV.forEach(k => { delete env[k]; });
+  GATE_LOOSENING_ENV.concat(SECRET_ENV).forEach(k => { delete env[k]; });
   return env;
 }
 
@@ -305,6 +310,6 @@ function manualCommands(plan) {
 }
 
 module.exports = {
-  ACTIONS, NODE, GATE_LOOSENING_ENV, childEnv, defaultRunner,
+  ACTIONS, NODE, GATE_LOOSENING_ENV, SECRET_ENV, childEnv, defaultRunner,
   isRegistered, sideEffectsOf, writesBaseline, planRisk, executeOne, executePlan, manualCommands, tail
 };

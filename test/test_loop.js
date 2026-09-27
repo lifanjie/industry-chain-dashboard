@@ -222,12 +222,12 @@ const chk = H.chk, sec = H.sec;
       /dsh-shell-v63/.test(fx._files[swPath]) && /constraints:update/.test((r.cmds || []).join(" ")) &&
       AC.writesBaseline({ action: "fixer.shell-cache-bump", args: {} }) === false;
   })());
-  chk("★ A6：`defaultRunner` 会剔掉三个会把门禁改松的环境变量", (() => {
-    process.env.CONSTRAINTS_ALLOW_GATE_WEAKEN = "1";
+  chk("★ A6：`defaultRunner` 会剔掉「把门禁改松」与「凭据类」环境变量（各 3 个，都不许传给子进程）", (() => {
+    process.env.CONSTRAINTS_ALLOW_GATE_WEAKEN = "1"; process.env.DSH_HEALTH_PASS = "pw"; process.env.DSH_HEALTH_COOKIE = "dsh_sid=x";
     const env = AC.childEnv();
-    delete process.env.CONSTRAINTS_ALLOW_GATE_WEAKEN;
-    return AC.GATE_LOOSENING_ENV.length === 3 && env.CONSTRAINTS_ALLOW_GATE_WEAKEN === undefined &&
-      env.LINT_BASELINE_ALLOW_GROWTH === undefined && env.ASSERT_COUNTS_ALLOW_WEAKEN === undefined;
+    delete process.env.CONSTRAINTS_ALLOW_GATE_WEAKEN; delete process.env.DSH_HEALTH_PASS; delete process.env.DSH_HEALTH_COOKIE;
+    return AC.GATE_LOOSENING_ENV.length === 3 && AC.SECRET_ENV.length === 3 && env.CONSTRAINTS_ALLOW_GATE_WEAKEN === undefined && env.LINT_BASELINE_ALLOW_GROWTH === undefined && env.ASSERT_COUNTS_ALLOW_WEAKEN === undefined &&
+      env.DSH_HEALTH_PASS === undefined && env.DSH_HEALTH_USER === undefined && env.DSH_HEALTH_COOKIE === undefined;
   })());
   /* 闸门③+A16：外部副作用 */
   chk("★ 闸门 A16：alerts 会真推送 ⇒ 默认不执行，要 --allow-push", (() => {

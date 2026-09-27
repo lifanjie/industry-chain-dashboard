@@ -79,7 +79,9 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | 观测项 | 来源（单一真相源） | 为什么 |
 |---|---|---|
 | 数据健康等级与逐条结论 | **HTTP `GET /api/health`**（推荐同轮带上 `--health-url`） | 服务在跑时，循环看到的和用户看到的**是同一份结论**；服务没跑时该项记 `未观测`，不猜 |
-| ↳ 取健康面的**凭据** | **账号**（`--health-user`/`--health-pass` 或环境变量 `DSH_HEALTH_USER`/`DSH_HEALTH_PASS`；循环自己 `POST /api/auth/login` 换会话）· 或现成会话 `--health-cookie` / `DSH_HEALTH_COOKIE` | `/api/health` 在**登录守卫之后**（匿名 401）⇒ 裸 `--health-url` 拿不到。**无人值守给账号**：会话过期（HTTP 401）会**自动换一次并重取**，不必人工换 cookie。⚠ **登录失败不重试**（服务端按 IP 计失败次数，5 次锁 5 分钟 ⇒ 重试会把运维锁在门外）；密码与 cookie **都不进日志**。⚠ 2026-09-27 修掉一条**假观测**：旧 `fetchHealth` 只 `JSON.parse`，把 401 的 `{"error":"unauthorized"}` 当成健康面（实测打印「健康观测：? · undefined」）⇒ `health.unobserved` 消失、健康规则永不触发，**比"未观测"更坏**。现在只认 **2xx 且带 `level`**，否则记「未观测（HTTP 401 / 形状不像）」 |
+| ↳ 取健康面的**凭据** | **账号**（`--health-user`/`--health-pass` 或环境变量 `DSH_HEALTH_USER`/`DSH_HEALTH_PASS`；循环自己 `POST /api/auth/login` 换会话）· 或现成会话 `--health-cookie` / `DSH_HEALTH_COOKIE` | `/api/health` 在**登录守卫之后**（匿名 401）⇒ 裸 `--health-url` 拿不到。**无人值守给账号**：会话过期（HTTP 401）会**自动换一次并重取**，不必人工换 cookie。⚠ **登录失败不重试**（服务端按 IP 计失败次数，5 次锁 5 分钟 ⇒ 重试会把运维锁在门外）；密码与 cookie **都不进日志**。
+⚠ 这三个 `DSH_HEALTH_*` **也不传给子进程**（`loop_act.SECRET_ENV`：npm / git / 收盘链步骤 / 外部 agent 都拿不到）——
+一次 `export` 不会随 `process.env` 漏进构建工具与 agent 的进程树；代价是子进程里再起一个 loop 要自己再给凭据。⚠ 2026-09-27 修掉一条**假观测**：旧 `fetchHealth` 只 `JSON.parse`，把 401 的 `{"error":"unauthorized"}` 当成健康面（实测打印「健康观测：? · undefined」）⇒ `health.unobserved` 消失、健康规则永不触发，**比"未观测"更坏**。现在只认 **2xx 且带 `level`**，否则记「未观测（HTTP 401 / 形状不像）」 |
 | 链产物新鲜度/缺失 | `close_chain.js` 的 **`STEPS` 表**（`products` 字段） | 产物的唯一权威清单就是那张表；另抄一份必然漂移 |
 | 上轮/连续命中情况 | `data/loop_log.json`（由 `loop_core` 读出来当 `diagnose` 的 `ctx.ledger`） | **`loop_observe` 不读台账**（审计抓过这条：旧文档写它读，实际全文不出现 `ledger`）；台账只服务自省规则 `loop.repeat` |
 | 历史存档资金流缺口 | `data/history/YYYYMMDD.json` 的 `mainFlow` / `mainFlowCarriedFrom` / `flowSources` | 这是"连续资金流归零"的根因面，`/api/health` **只覆盖到"存档覆盖行数"**层 |
