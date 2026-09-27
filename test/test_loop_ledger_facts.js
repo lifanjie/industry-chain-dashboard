@@ -314,13 +314,33 @@ chk("★ N100：**判不了就不判**（N12/N73 的老纪律）—— 日历缺
   stT(CAL100, BOUND100, "not-a-time", ms100("2026-09-29 17:00")),
   stT(CAL100, BOUND100, iso100("2026-09-25 15:40"), NaN)].every(x => x === null),
   "五种情形全部不判 ✓");
-chk("★ N100：**真数据上不许假报** —— 真台账（最后一轮在周日晚）+ 真日历（边界 `20260924`）⇒ 这条**不报**（那条之后没有走完的交易日：日历只到 09-24）；⚠ 这正是「知识边界」那条在真数据上的体现",
-  (() => { const TD = require(P("src", "shared", "trading_days.js")); const real = TD.dates();
-    const L = JSON.parse(fs.readFileSync(path.join(ROOT, "data", "loop_log.json"), "utf8"));
-    return !!real && real.length > 0 && stT(real, String(real[real.length - 1]).replace(/\D/g, ""), (L.rounds[L.rounds.length - 1] || {}).at, Date.now()) === null; })(),
-  (() => { const TD = require(P("src", "shared", "trading_days.js")); const real = TD.dates() || [];
-    const L = JSON.parse(fs.readFileSync(path.join(ROOT, "data", "loop_log.json"), "utf8"));
-    return "真日历边界=" + real[real.length - 1] + " / 末轮 at=" + (L.rounds[L.rounds.length - 1] || {}).at + " ⇒ 不报 ✓"; })());
+chk("★ N100：**知识边界的算法只有一份**（`loop_ledger.calBoundary()`）且取的是 max(日历最后一天, `gen` 那天)—— ⚠ 只取「日历最后一天」会在**周五+周末**时把它停在上一周（实测：日历末日 `09-24`、`gen` `09-27`）⇒ 把**已经判得了**的那几天当成「判不了」，判据在该报的时候不报；六种输入（含「没有 gen」/「日历空但有 gen」/「两者都没有」/ISO 带横线）逐个对",
+  (() => {
+    const CB = require(P("src", "core", "loop_ledger.js")).calBoundary;
+    return CB({ dates: ["2026-09-22", "2026-09-24"], gen: "2026-09-27T21:49:13+08:00" }) === "20260927" &&   /* ← 取 gen */
+      CB({ dates: ["2026-09-24", "2026-09-27"], gen: "2026-09-24T10:00:00+08:00" }) === "20260927" &&    /* ← 取日历末日 */
+      CB({ dates: ["2026-09-24"], gen: null }) === "20260924" &&
+      CB({ dates: [], gen: "2026-09-27T00:00:00+08:00" }) === "20260927" &&
+      CB({ dates: null, gen: null }) === "" &&                                                          /* ← 拿不到 ⇒ 空串（调用方据此不判） */
+      CB({ dates: ["2026-09-24"], gen: undefined }) === "20260924";
+  })(),
+  (() => { const CB = require(P("src", "core", "loop_ledger.js")).calBoundary;
+    return "周末用例=" + CB({ dates: ["2026-09-24"], gen: "2026-09-27T21:49:13+08:00" }) + " / 两空=" + JSON.stringify(CB({ dates: null, gen: null })); })());
+chk("★ N100：**真数据上不许假报** —— 真台账（最后一轮在周日晚）+ 真日历 ⇒ 这条**不报**；且**边界确实取了 `gen` 地平线**（真日历末日 `2026-09-24` 而 `gen` 是 `09-27` ⇒ 边界必须是 `20260927`，不是 `20260924`）—— 前半句防假报，后半句防「边界算法被改成只取日历末日」",
+  (() => { const TD = require(P("src", "shared", "trading_days.js")), L = require(P("src", "core", "loop_ledger.js"));
+    const real = TD.dates(), c = TD.load(false, path.join(ROOT, "data"));
+    const bound = L.calBoundary({ dates: real, gen: c && c.gen });
+    const led = JSON.parse(fs.readFileSync(path.join(ROOT, "data", "loop_log.json"), "utf8"));
+    const lastAt = (led.rounds[led.rounds.length - 1] || {}).at;
+    const lastDay = String(real[real.length - 1]).replace(/\D/g, "");
+    const horizon = (c && c.gen ? String(c.gen).slice(0, 10).replace(/\D/g, "") : "");
+    return !!real && real.length > 0 && /^\d{8}$/.test(bound) &&
+      (horizon <= lastDay || bound === horizon) &&                 /* 边界 = max(末日, gen) */
+      L.staleTradingItem(real, bound, lastAt, Date.now()) === null;  /* 真数据不假报 */
+  })(),
+  (() => { const TD = require(P("src", "shared", "trading_days.js")), L = require(P("src", "core", "loop_ledger.js"));
+    const real = TD.dates(), c = TD.load(false, path.join(ROOT, "data"));
+    return "真日历末日=" + real[real.length - 1] + " / gen=" + (c && c.gen) + " ⇒ 边界=" + L.calBoundary({ dates: real, gen: c && c.gen }) + "（不报 ✓）"; })());
 const oldRoot17 = path.join(tmp, "d17-old"), freshRoot17 = path.join(tmp, "d17-fresh");
 const mkRoot17 = (d, days) => {
   fs.mkdirSync(d, { recursive: true });

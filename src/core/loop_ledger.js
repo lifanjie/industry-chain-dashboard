@@ -325,6 +325,21 @@ function staleTradingItem(dates, calLast, lastAt, now, days) {
     "⇒ **该跑的那天没跑**（定时器 `Mon..Fri 15:40` 没触发，或跑了但没写台账；日历不可用时不报这条）";
 }
 
+/** ★ N100：**日历的知识边界**（"哪一天之后的交易日**判不了**"）—— **唯一实现**。
+ *  `trading_days.load().gen`（生成本文件的时刻）是库自己给的口径：日历是在那天抓的 ⇒ ≤ 那天的
+ *  "是不是交易日"都是**权威**（那天要开市就必然进日历）。所以边界 = max(日历最后一天, `gen` 那天)。
+ *  ⚠ **用错就会让判据"在该报的时候不报"**（实测纠正过）：只取"日历最后一天"时，周五+周末会让它停在
+ *  上一周（例：日历末日 09-24、`gen` 09-27）⇒ 把那几天当成"判不了"，而它们其实已经判得了。
+ *  @param {{dates:Array<string>, gen?:string}} cal `trading_days` 的 `load()` 产物
+ *  @returns {string} `YYYYMMDD`；拿不到 ⇒ `""`（调用方必须据此**不判**） */
+function calBoundary(cal) {
+  const dg = (s) => String(s == null ? "" : s).replace(/\D/g, "");
+  const lastT = dg(cal && cal.dates && cal.dates.length ? cal.dates[cal.dates.length - 1] : "").slice(0, 8);
+  const horizon = dg(cal && cal.gen ? String(cal.gen).slice(0, 10) : "").slice(0, 8);
+  if (!/^\d{8}$/.test(lastT)) return /^\d{8}$/.test(horizon) ? horizon : "";
+  return (/^\d{8}$/.test(horizon) && horizon > lastT) ? horizon : lastT;
+}
+
 /** 台账里"**需要人看**"的信号 → 聚合成几条**可读的项**（只搬运**已记录的事实**，不新增任何判定）。
  *   ⚠ 相位/写失败**只数最近 `windowSize`（默认 10）轮**：台账有 200 轮上限，把三个月前那次失败一直算成
  *   "需要人看"会让这一行**永远在报警** ⇒ 人就学会忽略它了（比没有更糟）；更早的失败仍在表格与台账里。
@@ -413,4 +428,4 @@ function attentionItems(led, opts) {
   return need;
 }
 
-module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, nextRound, attentionItems, roundLabel, briefFacts, rootMismatch, rootDirFacts, staleTradingItem };
+module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, nextRound, attentionItems, roundLabel, briefFacts, rootMismatch, rootDirFacts, staleTradingItem, calBoundary };

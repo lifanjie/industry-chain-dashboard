@@ -261,8 +261,18 @@ function rollbackFacts(dir, rounds) {
  *   而它是那一轮**唯一、不可重生成**的诊断证据（`cleanup.js` 只报"孤儿"= 台账里没有的那些，**这个方向没人看**）。 */
 function briefFacts(dir, rounds) { return require("../src/core/loop_ledger.js").briefFacts(dir, rounds); }
 /** ★ N100：**交易日历**（唯一真相源 `shared/trading_days.js`，只读文件头）—— 给"该跑的那天没跑"那条判据用。
- *   读不到（文件缺 / 解析不到 / 太短）⇒ 返回 `null` ⇒ 那条判据**不报**（宁可不判，不许误判）。 */
-function tradingDays(o) { try { return require("../src/shared/trading_days.js").dates(o.dir); } catch (e) { return null; } }
+ *  返回 `{dates, last}`，其中 `last` = **知识边界**（"哪一天之后的交易日判不了"）。它的**唯一实现**在
+ *  `loop_ledger.calBoundary()` 里（口径：max(日历最后一天, `gen` 那天)）—— 那里有注释解释为什么不能只取
+ *  "日历最后一天"。读不到（文件缺 / 解析不到 / 太短）⇒ 返回 `null` ⇒ 那条判据**不报**（宁可不判，不许误判）。 */
+function tradingCal(o) {
+  try {
+    const TD = require("../src/shared/trading_days.js");
+    const c = TD.load(false, o.dir), cal = TD.dates(o.dir);
+    if (!cal || !cal.length) return null;
+    const last = require("../src/core/loop_ledger.js").calBoundary({ dates: cal, gen: c && c.gen });
+    return { dates: cal, last: last };
+  } catch (e) { return null; }
+}
 /* ★ N60：`--status --json` —— **给脚本/运维 agent 的那一面**（此前 `--json` 被静默忽略，照样印人看的表）。
  *   它只是同一批纯函数（`loadLedger` / `attentionItems` / `repeats`）的**第二个视图**，所以不碰 `showStatus`：
  *   那边的分支/顺序（尤其"空台账先返回"那条，见 §N59）一行都不动。
@@ -272,7 +282,7 @@ function statusJson(o) {
   const led = core.loadLedger(o.dir, { readOnly: true });   /* ★ N81：`--status` 是**看**台账 ⇒ 不许动文件（含 A13/N31 的改名/另存） */
   const cf = conflictFacts(o.dir, led.rounds);
   const rep = require("../src/core/loop_diag.js").repeats(null, { ledger: led });
-  const tradingDates = tradingDays(o);   /* ★ N100：日历（唯一真相源）—— 判"该跑的那天没跑"，读不到就不报 */
+  const tradingCal0 = tradingCal(o);   /* ★ N100：日历（唯一真相源）—— 判"该跑的那天没跑"，读不到就不报 */
   const rbFacts = rollbackFacts(o.dir, led.rounds);   /* ★ N67：留证事实只算一次，聚合那句与明细那段共用 */
   /* ★ N74：**这份台账是不是在这个数据根上跑出来的**（轮次里记着当时的 `dir`）—— 事实给一次，两面共用。 */
   const rmF = require("../src/core/loop_ledger.js").rootMismatch(led.rounds, o.dir);
@@ -290,7 +300,7 @@ function statusJson(o) {
   /* ★ N91：**台账自身的毛病**（损坏 / 形状不对）也要进聚合 —— 否则"损坏"会被聚合面说成"循环从没跑过 / 数据根指错了"
    *   （实测），而 `badRounds` 干脆没有任何聚合条。 */
   const troubleF = { corrupt: led.quarantined ? ("已留证改名 " + path.basename(led.quarantined)) : (led.quarantinePending ? "只读命令没动文件；真跑会改名留证" : (led.quarantineError || led.error || null)), badRounds: led.badRounds, shapeEvidence: led.shapeEvidence };
-  const attention = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: cf.files.length, conflictRounds: cf.rounds, conflictUnreadable: cf.unreadable.length, conflictCollisions: cf.collisions.length, repeats: rep, rollback: rbFacts, now: Date.now(), rootMismatch: rmF, tradingDates: tradingDates, calendarLast: (tradingDates || []).slice(-1)[0], briefsMissing: bfF.filter(f => f.recorded && !f.exists).map(f => f.label), ledgerTrouble: troubleF, dir: o.dir });
+  const attention = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: cf.files.length, conflictRounds: cf.rounds, conflictUnreadable: cf.unreadable.length, conflictCollisions: cf.collisions.length, repeats: rep, rollback: rbFacts, now: Date.now(), rootMismatch: rmF, tradingDates: (tradingCal0||{}).dates, calendarLast: (tradingCal0||{}).last, briefsMissing: bfF.filter(f => f.recorded && !f.exists).map(f => f.label), ledgerTrouble: troubleF, dir: o.dir });
   const waits = waitFacts(led).map(x => ({ round: roundNo(x), action: x.action, detail: x.detail.slice(0, 200) }));
   const last = led.rounds[led.rounds.length - 1] || null;
   const briefs = briefFacts(o.dir, led.rounds);
@@ -379,7 +389,7 @@ function showStatus(o) {
   const rbFacts = rollbackFacts(o.dir, led.rounds);
   const bf = briefFacts(o.dir, led.rounds);   /* ★ N90：证据包事实也要**先算**（聚合面与下面的明细行共用同一份） */
   const troubleH = { corrupt: led.quarantined ? ("已留证改名 " + path.basename(led.quarantined)) : (led.quarantinePending ? "只读命令没动文件；真跑会改名留证" : (led.quarantineError || led.error || null)), badRounds: led.badRounds, shapeEvidence: led.shapeEvidence };
-  const need = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: cf.files.length, conflictRounds: cf.rounds, conflictUnreadable: cf.unreadable.length, conflictCollisions: cf.collisions.length, repeats: rep, rollback: rbFacts, now: Date.now(), tradingDates: tradingDays(o), calendarLast: (tradingDays(o) || []).slice(-1)[0], rootMismatch: require("../src/core/loop_ledger.js").rootMismatch(led.rounds, o.dir), rootDirFacts: require("../src/core/loop_ledger.js").rootDirFacts(led.rounds, o.dir), briefsMissing: bf.filter(f => f.recorded && !f.exists).map(f => f.label), ledgerTrouble: troubleH, dir: o.dir });
+  const need = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: cf.files.length, conflictRounds: cf.rounds, conflictUnreadable: cf.unreadable.length, conflictCollisions: cf.collisions.length, repeats: rep, rollback: rbFacts, now: Date.now(), tradingDates: (tradingCal(o)||{}).dates, calendarLast: (tradingCal(o)||{}).last, rootMismatch: require("../src/core/loop_ledger.js").rootMismatch(led.rounds, o.dir), rootDirFacts: require("../src/core/loop_ledger.js").rootDirFacts(led.rounds, o.dir), briefsMissing: bf.filter(f => f.recorded && !f.exists).map(f => f.label), ledgerTrouble: troubleH, dir: o.dir });
   const lastR = led.rounds[led.rounds.length - 1], lastMs = Date.parse(String(lastR.at || ""));
   /* ★ N64：**未来时间戳不许印成负数年龄**。实测（探针 L3，`at` 超前一年）人看的那页写着
    *   「最近一轮：第 1 轮，**-2284.9 小时前**」—— 对着这句话读不出"到底什么时候跑的"：

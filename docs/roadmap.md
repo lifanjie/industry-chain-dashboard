@@ -1257,3 +1257,57 @@ attention = []        needsHuman = false        ← ✗
    要让它真正生效，需要**日历随收盘链前进**（那是数据侧的事，不是这条判据能解决的）；
 ④ 长度：`test_loop_ledger_facts.js` **700/800**、`test_loop_cli.js` 240/800、`loop_core.js` 449/450、
 `test_loop_safety.js` 580/582、`test_loop_regressions.js` 800/800、`test_loop_report.js` 800/800。
+
+## 三百零五、接管上轮那条的**边界口径**：知识边界不是"日历最后一天"，而是 `gen`（N100 补）（2026-09-28）
+
+**先观测**：`git log -1` = `5b52d68`、`git status --porcelain` **空**；`node scripts/loop.js --once --dry`
+⇒ 第 **31** 轮、诊断 **7** 条（blocker **0** / warn 3 / info 4）、计划 **5 个 `data.chain-step`**、**exit 0**；
+`node scripts/loop.js --daily` ⇒ **exit 2**（"不认识的参数"）；`--status` ⇒ `attention` 仍 **2 条**。
+
+**问题（上轮我自己留的）**：上轮那条新判据的**知识边界**我取的是「日历最后一天」。探针量真数据时发现取错了：
+
+| 量什么 | 实测 |
+|---|---|
+| 真日历**末日（交易日）** | `2026-09-24` |
+| 真日历的 **`gen`（生成本文件的时刻）** | `2026-09-27T21:49:13+08:00` |
+| `trading_days` 库自己的口径 | 边界 = `gen` 那天：≤ 它"是不是交易日"都是**权威**（那天要开市必然进日历）；`isTradingDay("20260925") → false`、`"20260927" → false`（周五+周末，确实不是交易日） |
+
+只取"日历末日"会把 **09-25/26/27 已经判得了**的那几天当成"判不了" ⇒ **判据在该报的时候不报**。
+这与上轮那条本身的纪律（N12/N73：判不了才不判）是同一件事的镜像。
+
+**做了什么**（不碰任何基线）：把这条口径抽成**唯一实现** `loop_ledger.calBoundary({dates, gen}) =
+max(日历末日, gen 那天)`（拿不到 ⇒ 返回**空串**，调用方据此不判）；`scripts/loop.js` 的 `tradingCal()`
+只负责取日历、调用它（**注释里写明"唯一实现在 loop_ledger"**，免得两处各写一份）。
+
+**实测（真数据 + 模拟时钟）**：
+
+| 检查 | 实测 |
+|---|---|
+| `calBoundary` 六组单测 | 周末取 `gen` ⇒ `20260927` ✓ · `gen` 更早 ⇒ 取日历末日 ✓ · 没有 `gen` ⇒ 只用末日 ✓ · 日历空但有 `gen` ⇒ 用 `gen` ✓ · 两者都没有 ⇒ `""` ✓ · ISO 带横线 ⇒ 归一 ✓ |
+| 真数据边界 | `max(20260924, 20260927)` = **`20260927`**（不是 `20260924`）|
+| 真账簿 + 模拟时钟 | 现在 / 周一 10:00 / 周一 17:00 / 周二 17:00 ⇒ **都不报** |
+
+⚠ **最后一行不是失败，而是这条判据的**真实灵敏度**：真日历里**根本没有 09-24 之后的交易日**
+（链不动 ⇒ 日历不前进）⇒ 它无从判断"09-28 该不该跑"。**灵敏度完全取决于日历有多新**，
+而日历由收盘链生成。所以兜底仍然是**墙钟那条（5 天）+ `chain.step-lag`**（后者当天就报了 5 个步骤掉队）。
+这条限制已写进函数注释与方案 §九，免得下一个人以为"加了判据就等于有了保护"。
+
+**守卫**：`test/test_loop_ledger_facts.js` §8 加 **1 条**（`calBoundary` 六组输入逐个对）+ 把真数据那条
+**加严**（除"不假报"外，还要求**边界确实取了 `gen` 地平线** —— 防"边界算法被改回只取日历末日"）。
+站点 `ledger_facts` 60 → **61**（§N35 的下限同步）。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_ledger_facts.js` | **60 项全通过**（59 → 60） |
+| `npm run check` | **exit 0**，**231.7s** —— lint 6 条全绿、验收 16 项、`assert-counts` **20 套件**全未下降 |
+
+**判据命令**：`node test/test_loop_ledger_facts.js` · `node scripts/loop.js --status` · `npm run check`。
+
+**还剩什么**：① **记基线**仍等你点头（4 套未入 `assert_counts`：`test_loop_cli.js` 24、
+`test_loop_ledger_facts.js` 60、`test_loop_cleanup.js` 28、`test_loop_docs.js` 8）；
+② **加锁**、**并回命令** 仍等你拍板；**那 5 个 `chain.step-lag` 动作要不要现在真跑**也请你定
+（跑一次日历就会前进，这条判据才真正"上膛"）；③ 长度：`test_loop_ledger_facts.js` **716/800**
+（下次加料前要看一眼）、`test_loop_cli.js` 240/800、`loop_core.js` 449/450、`test_loop_safety.js` 580/582、
+`test_loop_regressions.js` 800/800、`test_loop_report.js` 800/800。
