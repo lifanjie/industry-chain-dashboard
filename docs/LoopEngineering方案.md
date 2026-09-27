@@ -96,7 +96,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 
 | # | id | focus | level | 触发 | 映射动作 |
 |---|---|---|---|---|---|
-| 1 | `flow.missing-recent` | data | blocker | 最近 `recentDays` 个存档日内有 `mainFlow` 为空 | `data.flow-gap` |
+| 1 | `flow.missing-recent` | data | blocker / **info**（按规模） | 最近 `recentDays` 个存档日内有 `mainFlow` 为空；**成规模**（≥20 只 **或** ≥5% 行）才是 blocker，个别票（停牌、`amount=0`）降为 **info 且不给动作** | `data.flow-gap`（**仅成规模时**） |
 | 2 | `flow.missing-old` | data | warn | 更早的存档日有空缺 | **无**（R6：只出人工命令，不自动抓） |
 | 3 | `flow.carried` | data | warn | 最新存档日 >50% 行是搬移口径（`mainFlowCarriedFrom`） | `agent.dossier` |
 | 4 | `flow.coverage` | data | warn | 最新存档日行数 < 历史最大行数 × 0.95 | `agent.dossier` |
@@ -281,6 +281,14 @@ node scripts/loop.js --list-actions
     现在三条：`{brief}` 必须被替换成证据包路径（不许把占位符原样交给 shell）、
     agent 退出码非 0 ⇒ 动作状态是 `error`（**不许把外部 agent 的失败记成成功**）、
     命令里没写 `{brief}` ⇒ 追加在末尾（绝不能把证据包丢了）。
+  · **N10（缺口要看**规模**：个别停牌票 ≠ 整天全空）**：生产存档里 3 个"缺口日"各只缺 **1 行**，
+    且**都是同一只 `000627` 天茂集团**（`amount=0`、价格静止 1.58 ⇒ 停牌，本来就没有资金流数据）。
+    旧判据"任意一天有 `mainFlow` 为空"把它当成 §一 记的"整天 917/917 全空" ⇒ 循环**连续 5 轮 `failed`**：
+    每轮都去打上游补一只永远补不出来的停牌票（`history_backfill` 自报"补齐 0 条，失败 3 条"），
+    而 L1 的硬判据"空行数下降"永远不可能成立。现在按**规模**分级（`≥20 只 或 ≥5%` 行才算 blocker；
+    真故障的量级是 916/917、778/929，与 1/929 之间是一整片空白带），个别票降为 **info、不给动作**，
+    标题直接点名"停牌：`amount=0`，无数据可补"。负向用例：`1/929` 必须是 info 且 `data.flow-gap` **一次都不发**；
+    反面 `779/929` 必须仍是 blocker 且进计划；另有"绝对量 30/5000 也认"与"真数据兜底"两条。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里

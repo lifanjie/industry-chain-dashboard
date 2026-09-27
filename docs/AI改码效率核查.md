@@ -242,6 +242,12 @@ exit 0 / 671 项全部通过 / 合计 1186.2s ≈ 19.8 分钟）**的实测表�
 > （`daily_bars_long.js.pre400` 4.75MB、`daily_bars.js.pre400` 0.41MB、`picks_log.json.bak-*` 0.59MB、
 > 5 个 `*_data.js.bak` 0.53MB）—— 按名字被归进"生成数据"。
 > 结论不变：**真正的源码/配置只有 5.88MB。**
+>
+> ⚠ **本表是 2026-09-26（工程化改造 P0）的按文件名分类快照 —— 别再拿它当现状**：之后 P0–P7 把文件全搬进
+> `data/`/`archive/`/`src/`/`public/` 等子目录，`backups/` 也从 6.68MB 涨到 93MB（停车区 gzip 归档）。
+> **当前工作树构成**改由 `node scripts/ws_size.js`（唯一实现）给出，AGENTS.md 开头那组数就是它的输出，
+> 并由 `constraints.js` 的 `ws-size` / `ws-code-mb` 两条 claim **带带宽**守着（口径：不含 `.git`/`node_modules`，
+> "非源码"= `data/`+`archive/`+`backups/`+`dist/`+`history_quarantine/`，与上表**按文件名**的口径不同）。
 
 ### 3.2 一次 `grep` 的命中分布（与 DSH 工具**同参数**：`rg --no-ignore --hidden --json`）
 

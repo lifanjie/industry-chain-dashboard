@@ -1426,3 +1426,35 @@ node test/test_constraints.js         # 133 项（含 5 条环路文档 claim �
 npm run lint                          # 六条规则全绿（② 长度棘轮：test_constraints.js 577→580）
 git diff --stat scripts/constraints_baseline.json   # 应为空：没有写任何基线
 ```
+
+## 二百零六、开头那组数字入 claim（带带宽）+ 那个 blocker 其实是**一只停牌股**（2026-09-27，用户点名）
+
+### ① 高波动数字怎么进 claim：两条路各管一类
+
+- **行数 / 项数**（改一次代码就变）→ **不写进正文，指向基线**（`scripts/lint_baseline.json`、`scripts/assert_counts.json`、套件自己打印的行）。已落地在 AGENTS.md §4 与方案 §九。
+- **体积 / 文件数**（与代码无关、每天都在变）→ 写进正文，但**必须带口径 + 复现命令**，并进 claim 用 **`tol` 带宽**。带宽只抓"量级跑偏或口径被悄悄换掉"，不抓"今天多了两个存档"（否则规矩退化成流程噪音，正是 §4 开头那句）。
+- 新增两条 claim：`ws-size`（文件数 ±40 / MB ±15 / 占比 ±5 点）· `ws-code-mb`（±2）。**实测：769 文件 / 160 MB / 96% 在体积目录 / 源码侧 6 MB。**
+- **唯一实现 `scripts/ws_size.js`**（`npm run ws:size`）：文档与约束门都从它取数，口径写在脚本头（不含 `.git`/`node_modules`；"非源码" = `data/`+`archive/`+`backups/`+`dist/`+`history_quarantine/`）。
+- 旧文案（45.8MB / 269 文件 / 85%）是 **P0 改造前的按文件名分类快照**：留在 `docs/AI改码效率核查.md` §3.1 并加了"那是历史、别再当现状"一句，指向新口径。
+- 负向用例：喂 `9999 文件 / 999 MB / 3%`、`999 MB` 必须报错。判据：`node scripts/constraints.js --check` → 文档数字 **16 条**全一致（14 + 2）。
+
+### ② 数据侧那个 blocker：不是"上游抓不到"，是**一只停牌股**
+
+逐日拆开 `data/history/*.json`：三个"缺口日"各只缺 **1 行**，且**都是同一只 `000627` 天茂集团**（0915：1/792、0923：1/917、0924：1/929）。该票 `amount` **每天都是 0**、0923 起价格静止在 1.58 ⇒ **停牌**：没有成交就没有资金流数据，**补不出来**（`history_backfill` 自报"补齐 0 条、失败 3 条"就是这 3 个 (票, 日) 对）。真故障的量级是 **916/917、778/929**（已被前几轮的 backfill 补掉，`flowSina` 791/916/778）。
+
+- 旧判据"任意一天有 `mainFlow` 为空 ⇒ blocker"把这 **1 行**当成"整天全空" ⇒ **连续 5 轮 `failed`（退出码 1）**、每轮白打一次上游，且 L1 硬判据"空行数下降"（3 → 3）**永远不可能成立**。
+- 修法：按**规模**分级 —— `missing ≥ 20 或 missing/rows ≥ 5%` 才是 blocker + `data.flow-gap`；否则 **info、不给动作**，标题点名"停牌：amount=0，无数据可补"。`diagnose` 新增 `levelOf`（动态等级，同一张 16 条规则表不动）。
+- 现状判据：`node scripts/loop.js --once --dry` → **blocker 0 / warn 7、计划为空**（旧：blocker 1、每轮 failed）。回归在 `test/test_loop_regressions.js` §N10（6 条：1/929→info 且不发动作、779/929→仍 blocker 且进计划、30/5000→blocker、真数据无 blocker）。
+- ⚠ **仍未处理**：`flow.carried`（最新存档日 100% 搬移）在**非交易日必然命中** —— 实测 0925 中秋 / 0926 周六 / 0927 周日都是 929/929 carried。它是 warn + `agent.dossier`（未配 `--agent-cmd` 时 pending），不产生失败；但配了 agent 会在每个周末花一次预算。要不要按"交易日"收窄，得先定交易日口径（观测层目前没有这个单一真相源）。
+
+### ③ 我自己踩的一次坑（照实记）
+
+改这个测试文件时用了 PowerShell `Get-Content -Raw | Set-Content` —— 正是 §3 编辑纪律点名禁止的动作，结果**加了 BOM、内容双重编码**。没有覆盖任何提交（该文件当时已入库），`git checkout --` 逐字节还原后用 `edit` 工具重做。教训：纪律不是建议。
+
+```bash
+node scripts/ws_size.js                 # 769 文件 / 160 MB / 96%
+node scripts/constraints.js --check     # 文档数字 16 条全一致
+node test/test_loop_regressions.js      # 23 项（含 N10 六条）
+node scripts/loop.js --once --dry       # blocker 0（旧：blocker 1 + 每轮 failed）
+```
+⚠ `docs/roadmap.md` 已到 **1461 行**（上限 1500）—— 下一轮请先跑 `node scripts/archive_roadmap.js --keep=15 --apply`。

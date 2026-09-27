@@ -55,9 +55,10 @@ section("2. 文档数字自检 —— 必须能报错，也必须不误报");
   chk("★ 超出带宽（70-11）⇒ 报错并写明容差", (() => { const r = C.checkDocClaims({ "AGENTS.md": "数字 = 59" }, tolClaims)[0]; return r.ok === false && /容差/.test(r.detail); })());
   chk("★ 带宽不掩盖真陈旧（原来写 149、实测 168 = 差 19）", C.checkDocClaims({ "AGENTS.md": "数字 = 149" }, [{ id: "t3", file: "AGENTS.md", re: /数字 = (\d+)/g, what: "x", tol: [10], expect: () => [168] }])[0].ok === false);
   chk("不带 tol ⇒ 仍要求精确相等", C.checkDocClaims({ "AGENTS.md": "数字 = 71" }, [{ id: "t4", file: "AGENTS.md", re: /数字 = (\d+)/g, what: "x", expect: () => [70] }])[0].ok === false);
-  /* ★ 2026-09-27：环路方案（`docs/LoopEngineering方案.md`）也进了 claim 表 —— 逐条喂**假数字**必须报错 */
-  const LOOP_BAD = { "loop-rules": "**表里就是这 99 条**", "loop-phases": "清单共 9 个", "loop-chain-steps": "（12 步收盘链）", "loop-ledger-cap": "保留最近 999 轮", "loop-recent-days": "`--recent-days`（默认 8）" };
-  Object.keys(LOOP_BAD).forEach(id => { const c = C.DOC_CLAIMS.filter(x => x.id === id)[0]; const r = c ? C.checkDocClaims({ [c.file]: LOOP_BAD[id] }, [c])[0] : { ok: false }; chk("★ 环路文档 claim `" + id + "` 抓到假数字", c != null && r.ok === false); });
+  /* ★ 2026-09-27：环路方案与 AGENTS.md 的工作树数字都进了 claim 表 —— 逐条喂**假数字**必须报错
+   *   （`ws-size` 那条是**带宽** claim：9999 文件 / 999 MB / 3% 三种全在带宽之外 ⇒ 必须报错） */
+  const FALSE_DOC = { "loop-rules": "**表里就是这 99 条**", "loop-phases": "清单共 9 个", "loop-chain-steps": "（12 步收盘链）", "loop-ledger-cap": "保留最近 999 轮", "loop-recent-days": "`--recent-days`（默认 8）", "ws-size": "工作树（**不含** `.git` / `node_modules`）实测 **9999** 个文件 / **999** MB，其中 **3**%", "ws-code-mb": "真正的源码/配置/测试/文档只有 **999** MB" };
+  Object.keys(FALSE_DOC).forEach(id => { const c = C.DOC_CLAIMS.filter(x => x.id === id)[0]; const r = c ? C.checkDocClaims({ [c.file]: FALSE_DOC[id] }, [c])[0] : { ok: false }; chk("★ 文档 claim `" + id + "` 抓到假数字", c != null && r.ok === false); });
 }
 
 section("3. 壳缓存指纹 —— 改壳必须升 CACHE（且不能把生成数据算进来）");

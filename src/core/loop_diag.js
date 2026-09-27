@@ -34,12 +34,12 @@ const RULES = [
   /* ---------------- 数据新鲜度：历史存档资金流 ---------------- */
   {
     id: "flow.missing-recent", focus: "data", level: "blocker",
-    when: (obs) => obs.flow.gaps.some(g => recently(obs, g.date)),
-    title: (obs) => "最近 " + obs.recentDays + " 天内有 " + obs.flow.gaps.filter(g => recently(obs, g.date)).length + " 个存档日主力净流入为空",
-    evidence: (obs) => obs.flow.gaps.filter(g => recently(obs, g.date))
-      .map(g => g.date + "（" + g.missing + "/" + g.rows + " 行）").join("；") +
-      " —— `Signals.flowStreak` 遇 mainFlow=null 就停，这两天的「连续净流入/净流出」会整类为 0",
-    actions: (obs) => [{ action: "data.flow-gap", args: { days: obs.recentDays }, why: "只补 mainFlow/xlFlow/mainPct 三列，幂等；最近缺口修得起（窗口 = recentDays=" + obs.recentDays + "）" }]
+    /* ★ N10：只对**成规模**的缺口报 blocker —— 个别票（停牌、amount=0）本来就没有资金流数据 */
+    when: (obs) => recentGaps(obs).length > 0,
+    levelOf: (obs) => (recentBroad(obs).length ? "blocker" : "info"),
+    title: (obs) => recentGaps(obs).length + " 个存档日缺" + (recentBroad(obs).length ? "主力净流入" : "**个别票**资金流（多为停牌：amount=0，无数据可补）") + "（最近 " + obs.recentDays + " 天内）",
+    evidence: (obs) => recentGaps(obs).map(g => g.date + "（" + g.missing + "/" + g.rows + " 行）").join("；") + " —— " + (recentBroad(obs).length ? "`Signals.flowStreak` 遇 mainFlow=null 就停 ⇒ 连续净流入/净流出会整类为 0" : "占比 <5% 且 <20 只 ⇒ 循环**不为它打上游**（R6：越重试越封），只留证"),
+    actions: (obs) => (recentBroad(obs).length ? [{ action: "data.flow-gap", args: { days: obs.recentDays }, why: "只补 mainFlow/xlFlow/mainPct 三列，幂等；最近缺口修得起（窗口 = recentDays=" + obs.recentDays + "）" }] : [])
   },
   {
     id: "flow.missing-old", focus: "data", level: "warn",
@@ -186,6 +186,10 @@ const RULES = [
 /* 「某存档日是否落在最近 N 天内」——**唯一实现在 `loop_observe.withinRecent`**。
  * A18：这里以前又抄了一份同样的日期解析 —— 正是本仓最忌讳的"同一规则两份实现必然漂移"。 */
 function recently(obs, date) { return OB.withinRecent(date, obs.now, obs.recentDays); }
+/* "缺口"看**规模**：个别票（停牌、amount=0）本来就没有资金流数据（实测真故障 916/917、778/929，残留 1/792）。 */
+const recentGaps = (obs) => obs.flow.gaps.filter(g => recently(obs, g.date));
+function broadGap(g) { const rows = (g.coverage && g.coverage.have) || g.rows || 1; return g.missing >= 20 || g.missing / rows >= 0.05; }
+const recentBroad = (obs) => recentGaps(obs).filter(broadGap);
 function stepOf(obs, key) { return (obs.products.items.filter(x => x.key === key)[0]) || { key: key }; }
 function stepLabel(obs, key) { return stepOf(obs, key).label || key; }
 
@@ -236,7 +240,7 @@ function diagnose(obs, ctx) {
     let actions = [];
     try { actions = r.actions(obs, c) || []; } catch (e) { actions = []; }
     issues.push({
-      id: r.id, focus: r.focus, level: r.level, freshRequired: !!r.freshRequired,
+      id: r.id, focus: r.focus, level: (typeof r.levelOf === "function" ? r.levelOf(obs, c) : r.level), freshRequired: !!r.freshRequired,
       title: safe(r.title, obs, c, r.id), evidence: safe(r.evidence, obs, c, r.id),
       actions: actions
     });

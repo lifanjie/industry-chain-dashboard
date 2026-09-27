@@ -36,6 +36,7 @@
     "pack:check": "node tools/pack_deploy.js --check",
     "pack:slim": "node tools/pack_deploy.js --slim",
     "audit": "node scripts/structure_audit.js --write",
+    "ws:size": "node scripts/ws_size.js",
     "audit:check": "node scripts/structure_audit.js --check",
     "acceptance": "node scripts/acceptance.js",
     "assert-counts": "node scripts/assert_counts.js",

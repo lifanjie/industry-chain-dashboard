@@ -1,0 +1,63 @@
+#!/usr/bin/env node
+/* =============================================================================
+ * scripts/ws_size.js — 工作树构成（AGENTS.md 开头那组"多大 / 多少是噪音"的**唯一实现**）
+ *
+ * 口径（AGENTS.md 那句话就是它，别在别处另写一份）：
+ *   · 递归扫整个工作树，**不含** `.git` 与 `node_modules`
+ *     —— VCS/依赖目录不是"要读的噪音"，DSH 的 grep 本来也不进 VCS 目录；
+ *   · "非源码" = 落在 data/ archive/ backups/ dist/ history_quarantine/ 这五个**体积目录**里的文件。
+ *
+ * 为什么单列一个脚本：这组数字**每天都在变**（`data/` 逐日追加、停车区随归档增删），
+ * 抄成第二份必然漂 —— 所以文档只引用它的输出，`scripts/constraints.js` 的文档数字 claim
+ * 直接 `require` 它（带宽 `tol` 只用来抓"量级跑偏 / 口径被悄悄换掉"，不抓每天的正常增长）。
+ *
+ * 用法：node scripts/ws_size.js [--json]
+ * ==========================================================================*/
+"use strict";
+const fs = require("fs"), path = require("path");
+const ROOT = path.resolve(__dirname, "..");
+const NOISE = ["data", "archive", "backups", "dist", "history_quarantine"];
+const SKIP = [".git", "node_modules"];
+const MB = (b) => Math.round(b / 1048576 * 100) / 100;
+
+function walk(dir, acc) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (SKIP.indexOf(e.name) >= 0) continue;
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) walk(p, acc); else { acc.n++; acc.b += fs.statSync(p).size; }
+  }
+}
+/** @returns {{files,mb,noiseFiles,noiseMb,noisePct,codeFiles,codeMb,byDir}} */
+function compose(root) {
+  const all = { n: 0, b: 0 }, noise = { n: 0, b: 0 }, byDir = {};
+  walk(root, all);
+  NOISE.forEach(d => {
+    const p = path.join(root, d);
+    if (!fs.existsSync(p)) return;
+    const a = { n: 0, b: 0 };
+    walk(p, a);
+    byDir[d] = { files: a.n, mb: MB(a.b) };
+    noise.n += a.n; noise.b += a.b;
+  });
+  return {
+    files: all.n, mb: MB(all.b),
+    noiseFiles: noise.n, noiseMb: MB(noise.b), noisePct: Math.round(100 * noise.b / all.b),
+    codeFiles: all.n - noise.n, codeMb: MB(all.b - noise.b),
+    byDir: byDir
+  };
+}
+
+if (require.main === module) {
+  const c = compose(ROOT);
+  if (process.argv.indexOf("--json") >= 0) {
+    console.log(JSON.stringify(c, null, 2));
+  } else {
+    console.log("工作树（不含 .git / node_modules）：" + c.files + " 个文件 / " + c.mb + " MB");
+    console.log("  非源码（" + NOISE.map(d => d + "/").join(" ") + "）：" +
+      c.noiseFiles + " 个 / " + c.noiseMb + " MB（" + c.noisePct + "%）");
+    console.log("  其余（src/ public/ test/ scripts/ tools/ deploy/ docs/ 根）：" + c.codeFiles + " 个 / " + c.codeMb + " MB");
+    Object.keys(c.byDir).forEach(d => console.log("    · " + d + "/ " + c.byDir[d].files + " 个 / " + c.byDir[d].mb + " MB"));
+  }
+}
+
+module.exports = { compose: compose, NOISE: NOISE, SKIP: SKIP };

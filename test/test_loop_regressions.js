@@ -33,6 +33,9 @@ const P = (...a) => path.join(ROOT, ...a);
 const F = require("./_loop_fixtures.js");
 const CO = require(P("src", "core", "loop_core.js"));
 const AC = require(P("src", "core", "loop_act.js"));
+const DG = require(P("src", "core", "loop_diag.js"));
+const OB = require(P("src", "core", "loop_observe.js"));
+const DATA = require(P("data_root.js")).DATA;
 const H = F.makeHarness("Loop Engineering · 实跑回归（N6 数值参数 / N7 数据根判据）");
 const chk = H.chk, sec = H.sec;
 
@@ -145,5 +148,44 @@ const rA3 = AC.executeOne({ action: "agent.dossier", args: {} },
   { root: ".", run: F.memRun([{ has: "b.md", res: { code: 0, out: "" } }]), log: () => { }, brief: "b.md", agentCmd: "dsh exec" });
 chk("★ N9：命令里**没写** `{brief}` ⇒ 追加在末尾（绝不能把证据包丢了）",
   rA3.status === "ok" && /dsh exec b\.md$/.test(String(rA3.cmds[0])), JSON.stringify(rA3.cmds));
+
+/* =========================================================================
+ * N10. 资金流缺口要看**规模**（个别停牌票 ≠ 整天全空）
+ *   实测背景（2026-09-27）：生产存档里 3 个"缺口日"各只缺 **1 行**，且**都是同一只 000627 天茂集团**
+ *   （`amount=0`、价格静止在 1.58 ⇒ 停牌，本来就没有资金流数据）。旧判据"任意一天有 mainFlow 为空"
+ *   把它当成方案 §一 记的"整天 917/917 全空"，于是循环连续 5 轮 `failed`：每轮都去打上游补一只
+ *   永远补不出来的停牌票（`history_backfill` 自报"补齐 0 条，失败 3 条"），L1 硬判据"空行数下降"
+ *   也永远不可能成立。真故障的量级是 916/917、778/929 —— 与 1/929 之间是一整片空白带。
+ * ======================================================================= */
+sec("N10 · 缺口按**规模**分级：个别停牌票只留证、不打上游（旧判据把它当整天全空 ⇒ 每轮 failed）");
+const mkObs = (gaps) => F.dayObs({ flow: Object.assign(F.dayObs().flow, { gaps: gaps }) });
+const diagOf = (obs) => DG.diagnose(obs, Object.assign({}, F.CTX_OK, { withPicks: false }));
+const gapIssue = (obs) => diagOf(obs).issues.filter(i => i.id === "flow.missing-recent")[0];
+const gapPlan = (obs) => DG.plan(diagOf(obs).issues, { focus: ["data"], steps: [] }).map(x => x.action);
+const NARROW = [{ date: "20260925", rows: 929, missing: 1, carried: 0 }];
+const BROAD = [{ date: "20260925", rows: 929, missing: 779, carried: 0 }];
+const narrow = gapIssue(mkObs(NARROW));
+chk("★ N10：1/929（0.1%）⇒ **不是 blocker**（旧判据在这里报 blocker，循环因此每轮 failed）",
+  narrow && narrow.level !== "blocker" && narrow.actions.length === 0, narrow && narrow.level + " / 动作 " + narrow.actions.length);
+chk("★ N10：而且**不进计划**（`data.flow-gap` 一次都不许发 ⇒ 不打上游）",
+  gapPlan(mkObs(NARROW)).indexOf("data.flow-gap") < 0, JSON.stringify(gapPlan(mkObs(NARROW))));
+chk("★ N10：标题要点名原因（「个别票 / 停牌…无数据可补」），不能含糊成「主力净流入为空」",
+  narrow && /个别票/.test(narrow.title) && /停牌/.test(narrow.title), narrow && narrow.title);
+const broad = gapIssue(mkObs(BROAD));
+chk("★ N10 反面（真故障量级 779/929 = 84%）⇒ 仍是 blocker 且计划里有 `data.flow-gap`",
+  broad && broad.level === "blocker" && broad.actions.length === 1 &&
+  gapPlan(mkObs(BROAD)).indexOf("data.flow-gap") >= 0,
+  broad && broad.level + " / " + JSON.stringify(broad.actions.map(a => a.action)));
+const many = gapIssue(mkObs([{ date: "20260925", rows: 5000, missing: 30, carried: 0 }]));
+chk("★ N10：**绝对量**也认 —— 30/5000（0.6% < 5%）但 ≥20 只 ⇒ 仍报 blocker（两个条件取或）",
+  many && many.level === "blocker", many && many.level);
+/* 真数据兜底：当前生产存档若全是"个别票"，诊断里就**不许**再出现这条 blocker（数据变了自动放宽） */
+const realObs = OB.observe({ dir: DATA, days: 30, recentDays: 7, now: Date.now() }, {});
+const realGaps = (realObs.flow.gaps || []).filter(g => OB.withinRecent(g.date, realObs.now, realObs.recentDays));
+const realBroad = realGaps.some(g => g.missing >= 20 || g.missing / (((g.coverage || {}).have) || g.rows || 1) >= 0.05);
+const realIssue = gapIssue(realObs);
+chk("★ N10（真数据）：生产存档 3 天各缺 1 只（000627 停牌）⇒ 不许报 blocker",
+  realBroad || !realIssue || realIssue.level !== "blocker",
+  "真实最近缺口 " + (realGaps.map(g => g.missing + "/" + g.rows).join("、") || "无") + (realBroad ? "（有成规模缺口 ⇒ 本行自动放宽）" : ""));
 
 H.done();
