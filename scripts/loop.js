@@ -167,6 +167,9 @@ function showStatus(o) {
   const led = core.loadLedger(o.dir, {});
   console.log("台账：" + core.ledgerPath(o.dir) + "（共 " + led.rounds.length + " 轮）");
   if (led.quarantined) console.log("  ⚠ 上一份台账损坏，已留证改名：" + path.basename(led.quarantined));
+  /* ★ 下游（含人）读一个数就知道"结构化字段从哪轮起可信"，不必逐轮判 `Array.isArray`。
+   *   空串不代表这轮没问题：老轮次**就是没有**该字段，别把缺失当成"0 条"。 */
+  if (led.detailFrom) console.log("  `issueDetail` 自第 " + led.detailFrom + " 轮起每轮都有（更早的轮次只当 id 数组用）");
   if (!led.rounds.length) { console.log("  （空：还没跑过任何一轮）"); return EXIT.OK; }
   led.rounds.slice(-10).forEach(r => {
     console.log("  第 " + String(r.n).padStart(3) + " 轮  " + String(r.at).slice(0, 19).replace("T", " ") +

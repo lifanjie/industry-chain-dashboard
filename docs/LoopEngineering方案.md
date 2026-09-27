@@ -174,16 +174,19 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 
 - 台账：`data/loop_log.json`（**在数据根、被 `.gitignore` 覆盖**，属运行期状态，不入版本，
   与 `picks_log.json` / `walkforward.json` 同一处置）。保留最近 200 轮。
+  表头 = `{version, detailFrom, note, rounds}`：`detailFrom` 给下游"结构化字段从哪轮起可信"（见下）。
 - 每轮记录：`{n, at, phase, issues:[id], issueDetail:[{id, focus, level, baseLevel, escalated, repeated, actions}], counts, plan, risk, executed:[{action, status, detail, touched}], verify, git:{head, committed, sha, reverted}, ledger:{ok,error}, stop, converged, ms}`。
   ⚠ `issues` 仍是 **id 数组**（`repeats()` 的连续轮次统计按 id 相减、13 轮历史台账也是这个形状）⇒ **不许改成对象**；
   要看结构化字段就读 `issueDetail`（与 `--json` 是**同一个对象**，因为 `--json` 打的就是 `rounds: results`）。
   例：`{"id":"flow.carried","level":"warn","baseLevel":"info","escalated":true,"repeated":13,"actions":0}`
   ⇒ 下游脚本据此区分「**稳态沉淀**（`escalated:true`）」与「**新鲜告警**（`escalated:false`，此时 `baseLevel===level`）」。
   ⚠ **该字段按轮可选**：字段上线（**第 14 轮**，2026-09-27）之前写的轮次**没有** `issueDetail`。
-  只读 `data/loop_log.json` 的下游必须 `Array.isArray(round.issueDetail)` 再读，**缺字段时只当 id 数组用、
-  绝不许推断原等级**（原等级不可事后重建：`levelOf` 依赖当时的观测，例如 `flow.carried` 非交易日才降 info）。
+  只读 `data/loop_log.json` 的下游**先读台账头的 `detailFrom`**（= 本台账里第一个带该字段的轮号；
+  一轮都没有 ⇒ `null`）⇒ `round.n >= detailFrom` 才有结构化字段；缺字段时只当 id 数组用、
+  **绝不许推断原等级**（原等级不可事后重建：`levelOf` 依赖当时的观测，例如 `flow.carried` 非交易日才降 info）。
+  `--status` 也把这句印出来（`issueDetail` 自第 N 轮起每轮都有），人不必逐轮 diff。
   台账上限 200 轮 ⇒ 这个边界**自己会老化掉**，不需要人工回填（回填等于伪造历史）。
-  实测（2026-09-27 真一轮后）：`14 轮 / 26,807 字节`，其中带 `issueDetail` 的 **1/14**（第 14 轮）。
+  实测（2026-09-27 真一轮后）：`15 轮 / 29,043 字节`，表头 `detailFrom=14`，带字段的是 **14、15 两轮**。
 - 证据包：`data/loop_briefs/round-<N>.md`（同样在数据根，含**待人工命令**一节）。
 - **`phase` 的取值与含义**（R10：一律从 `executed` 派生，从不默认成功）：
 

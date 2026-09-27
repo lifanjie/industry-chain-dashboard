@@ -127,6 +127,22 @@ try {
     st2.code === 0 && !/连续 ≥3 轮未消/.test(st2.out));
   chk("★ N8：只准有**一份**「连续几轮」的实现（`loop_diag.repeats`），CLI 不许自己再数一遍",
     /repeats\(null, \{ ledger: led \}\)/.test(fs.readFileSync(P("scripts", "loop.js"), "utf8")));
+
+  /* ★ 台账头 `detailFrom`（2026-09-27 用户点名）：下游读**一个数**就知道"结构化字段从哪轮起可信"，
+   *   不必逐轮 `Array.isArray`。判据两头都要：有字段的轮次 ≥ detailFrom、没有的轮次 < detailFrom。 */
+  const ledDetail = (df, withDetailN) => JSON.stringify({
+    version: 1, detailFrom: df,
+    rounds: [1, 2, 3].map(i => Object.assign({ n: i, at: "2026-09-27T00:0" + i + ":00.000Z", phase: "failed", issues: ["x"], executed: [] },
+      withDetailN.indexOf(i) >= 0 ? { issueDetail: [{ id: "x", level: "info", baseLevel: "info", escalated: false, repeated: 0, actions: 0 }] } : {}))
+  });
+  fs.writeFileSync(path.join(stDir, "loop_log.json"), ledDetail(2, [2, 3]), "utf8");
+  const st3 = ex(["--status", "--dir=" + stDir]);
+  chk("★ N16：`--status` 印出台账头的 `detailFrom`（人也不必逐轮判）",
+    st3.code === 0 && /`issueDetail` 自第 2 轮起每轮都有/.test(st3.out), st3.out.trim().split("\n")[1]);
+  fs.writeFileSync(path.join(stDir, "loop_log.json"), ledDetail(null, []), "utf8");
+  const st4 = ex(["--status", "--dir=" + stDir]);
+  chk("★ N16 负向：台账里一轮都没有该字段（`detailFrom:null`）⇒ **一个字都不许印**（否则这行提示在说谎）",
+    st4.code === 0 && !/issueDetail/.test(st4.out));
 } finally {
   try { fs.rmSync(tmpSt, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 }
@@ -481,6 +497,18 @@ chk("★ N15：`revert({startDirty:true})` 记 skipped，且**一个 git 命令�
   chk("★ N16：台账**写入物**里也有 `issueDetail`（只读 `data/loop_log.json` 的下游同样能用）",
     JSON.stringify(lastRound.issueDetail) === JSON.stringify(rE.issueDetail) && lastRound.issueDetail.some(x => x.escalated === true && x.baseLevel === "info"),
     "台账末轮 issueDetail=" + JSON.stringify(lastRound.issueDetail).slice(0, 120));
+  chk("★ N16：台账头带 `detailFrom`，且与「哪几轮真有字段」自洽（下游读一个数即可）",
+    ledFile.detailFrom === 1 && ledFile.rounds.filter(r => r.n >= ledFile.detailFrom).every(r => Array.isArray(r.issueDetail)),
+    "detailFrom=" + ledFile.detailFrom + " · 带字段的轮次 " + JSON.stringify(ledFile.rounds.filter(r => Array.isArray(r.issueDetail)).map(r => r.n)));
+  /* 真台账（运行期状态、不入版本 ⇒ 没跑过轮次就没有该文件）：同一条不变量在真数据上也守一遍 */
+  const realLedPath = path.join(DATA, "loop_log.json");
+  const realLed = fs.existsSync(realLedPath) ? JSON.parse(fs.readFileSync(realLedPath, "utf8")) : null;
+  chk("★ N16（真台账）：`n ≥ detailFrom` 的轮次**都有**字段、`n < detailFrom` 的轮次**都没有**",
+    !realLed || (Number.isInteger(realLed.detailFrom) &&
+      realLed.rounds.filter(r => r.n >= realLed.detailFrom).every(r => Array.isArray(r.issueDetail)) &&
+      realLed.rounds.filter(r => r.n < realLed.detailFrom).every(r => !Array.isArray(r.issueDetail))),
+    realLed ? "detailFrom=" + realLed.detailFrom + " · 轮数=" + realLed.rounds.length + " · 带字段 " +
+      JSON.stringify(realLed.rounds.filter(r => Array.isArray(r.issueDetail)).map(r => r.n)) : "（还没有台账文件 ⇒ 自动放宽）");
 
   H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

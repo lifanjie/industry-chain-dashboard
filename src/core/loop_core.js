@@ -70,10 +70,9 @@ function loadLedger(dir, deps) {
   catch (e) { return { version: 1, rounds: [], quarantined: null, error: null }; }
   try {
     const j = JSON.parse(text);
-    return { version: j.version || 1, rounds: Array.isArray(j.rounds) ? j.rounds : [], quarantined: null, error: null };
+    return { version: j.version || 1, rounds: Array.isArray(j.rounds) ? j.rounds : [], quarantined: null, error: null, detailFrom: j.detailFrom || null };
   } catch (e) {
-    const bad = p + ".corrupt-" + new Date().toISOString().replace(/[:.]/g, "-");
-    try { fsx.renameSync(p, bad); } catch (e2) { /* 留证失败也要能继续 */ }
+    const bad = p + ".corrupt-" + new Date().toISOString().replace(/[:.]/g, "-"); try { fsx.renameSync(p, bad); } catch (e2) { /* 留证失败也要能继续 */ }
     return { version: 1, rounds: [], quarantined: bad, error: "台账损坏（" + String(e.message).slice(0, 80) + "）" };
   }
 }
@@ -82,7 +81,9 @@ function saveLedger(dir, ledger, deps) {
   const fsx = (deps && deps.fs) || fs;
   const cap = (deps && deps.cap) || LEDGER_CAP;
   const rounds = ledger.rounds.slice(-cap);
-  const body = JSON.stringify({ version: 1, note: "Loop Engineering 台账（运行期状态；解释见 docs/LoopEngineering方案.md）", rounds: rounds }, null, 1);
+  /* ★ `detailFrom` = 本台账第一个带 `issueDetail` 的轮号（老轮次没这字段）⇒ 下游读一个数即可，不必逐轮判 */
+  const detailFrom = (rounds.filter(r => Array.isArray(r.issueDetail))[0] || {}).n || null;
+  const body = JSON.stringify({ version: 1, detailFrom: detailFrom, note: "Loop Engineering 台账（运行期状态；解释见 docs/LoopEngineering方案.md）", rounds: rounds }, null, 1);
   const tmp = ledgerPath(dir) + ".tmp";
   try {
     fsx.mkdirSync(dir, { recursive: true });
@@ -401,8 +402,7 @@ function countBlockers(diag) {
  *    `loop_log.json`。这是有意的（记账不该被提交失败连累），而它在真实仓库里被 `.gitignore`
  *    覆盖，所以不会污染工作区。别为了"提交后工作区全干净"把它挪到提交之前。 */
 function record(dir, led, result, deps, log) {
-  const rounds = led.rounds.concat([result]);
-  const w = saveLedger(dir, { version: 1, rounds: rounds }, deps);
+  const rounds = led.rounds.concat([result]); const w = saveLedger(dir, { version: 1, rounds: rounds }, deps);
   result.ledger = { ok: w.ok, error: w.error, rounds: w.rounds };
   if (!w.ok) log("  ✗ 台账写入失败：" + w.error + "（本轮结果只在内存里）");
   return result;

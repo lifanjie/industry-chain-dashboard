@@ -1362,6 +1362,46 @@ phase=dry · issues(ids)=["flow.carried","flow.missing-old",…,"picks.dossier"]
 断言末轮 `issueDetail` 与 `result.issueDetail` **逐字节一致**、且其中含
 `escalated:true && baseLevel:"info"` 的条目。`npm run check` **exit 0**（19 条命令）。
 
+## 二百一十六、台账头 `detailFrom`：下游读一个数，不必逐轮判（2026-09-27，用户点名）
+
+上一节把边界写进了文档，但下游还得**逐轮** `Array.isArray`。用户点名在**台账头**放一个数。
+做法（`saveLedger` 写头、`loadLedger` 透传、`--status` 印出来，判定只有一处）：
+
+```json
+{"version":1,"detailFrom":14,"note":"…","rounds":[…]}
+```
+
+- 语义 = **本台账里第一个带 `issueDetail` 的轮号**（从**已截断**的 `rounds` 上算）；一轮都没有 ⇒ `null`。
+  为什么从文件算而不是写死常量 14：截断后旧轮次会掉出去，从文件算出来的数**永远与本文件自洽**。
+- 下游：`round.n >= led.detailFrom` ⇒ 有结构化字段；否则只当 id 数组。`null` ⇒ 逐轮判（老台账）。
+- `--status` 第一次跑时**先不印**（磁盘上那份台账是上一版写的、还没有这个头）—— 真跑一轮后：
+
+```
+台账：D:\dsh\data\loop_log.json（共 15 轮）
+  `issueDetail` 自第 14 轮起每轮都有（更早的轮次只当 id 数组用）
+```
+
+**实测**（真跑一轮 `node scripts/loop.js --once --json`，exit 0）：表头 `{version:1, detailFrom:14}` ·
+**15 轮 / 29,043 字节** · 带字段的轮次 = **14、15**（`n ≥ detailFrom` 全有 → ✓）。
+⚠ 顺带纠正上一节的记法：那节写"14 轮 / 26,807 字节"是**当时**的数，跑完第 15 轮就变了 ——
+这类"每跑必变"的数字本来就该按当时的观察记，别当成常量引用。
+
+**判据**（`test_loop_regressions.js` **60 → 64 项**，四条）：
+
+```
+✓ `--status` 印出台账头的 `detailFrom`                       ｜ `issueDetail` 自第 2 轮起每轮都有（更早…）
+✓ 负向：`detailFrom:null`（一轮都没有该字段）⇒ **一个字都不许印**（否则这行提示在说谎）
+✓ 台账头 `detailFrom=1`，与「哪几轮真有字段」自洽             ｜ 带字段的轮次 [1]
+✓ 真台账：n ≥ detailFrom 全有字段、n < detailFrom 全没有       ｜ detailFrom=14 · 15 轮 · 带字段 [14,15]
+```
+
+**预算**：`loop_core.js` 仍 **450**（基线 445 + 5，正好上限：新增一行 `detailFrom` + 一行注释，
+靠把 `record()` 的两条语句、`loadLedger` 的 `const bad`+`try` 各合成一行腾出）·
+`scripts/loop.js` **不在长度棘轮内**（287 → 290，`--status` 加两行打印 + 注释）·
+`regressions` 486 → **515**（未入棘轮）。`npm run check` **exit 0**（19 条命令；
+14 个套件运行期项数未下降：loop 56 / safety 73 / regressions **64** / auth 117 / delegation 48 / split 66）。
+
+
 
 
 
