@@ -1058,3 +1058,35 @@ node test/test_loop_regressions.js           # 29 项（N11 六条）
 node scripts/constraints.js --check          # 16 条 claim 一致；roadmap.md 1027/1500
 node scripts/archive_roadmap.js --keep=15    # 再跑一次应为「没有需要归档的节」（幂等）
 ```
+
+## 二百零八、非交易日的判据换成**独立交易日历**（2026-09-27，用户点名）
+
+**起因**：上一节 N11 让 `flow.carried` 只信"存档自己打的标"（`nonTrade` / 自报 date），而那份标是**写它的人
+按"周末"判的** —— 实测 `data/history/20260925.json`（中秋，周五）**没有** `nonTrade`。节假日仍会误报。
+
+**做了什么**：新增 `src/shared/trading_days.js`，唯一真相源 = `data/daily_bars_long.js` 的 **`DATES_LONG`**
+（`bars_fetch` 由各股真实日期并集生成、只留覆盖 ≥50% 标的的日期，picks 回放也用它）。
+
+- ⚠ **只读文件头 512KB**：日历在第 8 行。实测 `require` 整个 **16.86MB** = **362ms / +89MB RSS**，
+  读头 + 解析 = **5ms**。新鲜度用 `size:mtime` 做键（等价于 `fresh_require` 的指纹思想，代价小得多）。
+- **三段判据（顺序要紧）**：① `≤ 日历末日` → 查集合（**权威，含节假日**）；② `(末日, 日线生成日]` →
+  日历是在那天之后抓的 ⇒ **确实没开市**；③ 再往外 → **`null`（判不了）**。
+  ⚠ ③ 绝不能返回 false：日线还没更新到那天时，"查不到"叫"日历还没覆盖到"，不叫"那天不是交易日"——
+  当成 false 会**把真问题洗成正常**（工作日的搬移被当成"节假日正常"）。
+- `nonTradeOf()` 给观测层用：**日历优先，判不了才退回存档自标**；并把**判据来源**（`calSrc`）带进观测与证据包
+  （`flow.carried` 的证据行现在会写"判据来源：日历：非交易日 / 日历不可用 ⇒ 存档自标"）。
+- **实测对照**（`node -e` 直接问模块）：`20260924` → 交易日（日历）· **`20260925` 中秋 → 非交易日（日历）** ·
+  `20260926` 周六 → 非交易日（日历）· `20260927` 周日 → 超出知识边界 ⇒ `null`、退回存档自标（`nonTrade:true` = 非交易日）。
+  观测层 19 个存档日**每条都带 `calSrc`**。
+- 回归 6 条（`test/test_loop_regressions.js` §N12）：中秋必须非交易日 · 日历压过存档误标（`nonTrade:true` 也翻不回来）·
+  **超界必须 `null` 而不是 false** · 判不了时退回存档自标且写明来源 · 观测层每条都带 `calSrc`。
+- 门禁顺手抓到两处该修的地方（这正是它们存在的意义）：`src-modules` claim 79 → **80**、
+  层门禁"测试未覆盖的 src 模块"点名了新模块 ⇒ 补上 §N12 后转绿。
+
+```bash
+node -e "const TD=require('./src/shared/trading_days.js');console.log(TD.load().src);console.log(TD.isTradingDay('20260925'))"   # 非交易日
+node test/test_loop_regressions.js      # 35 项（N12 六条）
+node scripts/loop.js --once --dry       # flow.carried 的证据行会打印「判据来源」
+```
+⚠ 仍未做（下一轮候选）：**写存档的那个人**（`history_backfill.js`/`snapshot_core.js` 的 `isWeekend`）也该改用这份日历 ——
+现在 09-25 那种节假日存档**仍然没有** `nonTrade` 标；观测层已经不信它了，但别的消费方（界面"非交易日快照"提示）还在看它。

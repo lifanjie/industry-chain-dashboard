@@ -82,6 +82,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | 链产物新鲜度/缺失 | `close_chain.js` 的 **`STEPS` 表**（`products` 字段） | 产物的唯一权威清单就是那张表；另抄一份必然漂移 |
 | 上轮/连续命中情况 | `data/loop_log.json`（由 `loop_core` 读出来当 `diagnose` 的 `ctx.ledger`） | **`loop_observe` 不读台账**（审计抓过这条：旧文档写它读，实际全文不出现 `ledger`）；台账只服务自省规则 `loop.repeat` |
 | 历史存档资金流缺口 | `data/history/YYYYMMDD.json` 的 `mainFlow` / `mainFlowCarriedFrom` / `flowSources` | 这是"连续资金流归零"的根因面，`/api/health` **只覆盖到"存档覆盖行数"**层 |
+| **某个存档日到底是不是交易日** | **`src/shared/trading_days.js`**（唯一实现：读 `daily_bars_long.js` 的 `DATES_LONG`，**只读文件头**） | 决定"搬移是不是问题"：周末/节假日没有新报价 ⇒ 搬移正常。⚠ **存档自己那份 `nonTrade` 标只认周末**（中秋 09-25 就漏了）⇒ 不能拿它当唯一判据 |
 | 门禁现状 | `node scripts/lint.js --quiet`（快，含结构门/约束门） | 便宜探针；完整 `npm run check` 放在 VERIFY，一轮只跑一次 |
 | 工作区/HEAD | `git status --porcelain` / `rev-parse` | R2 的判据 |
 
@@ -98,7 +99,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 |---|---|---|---|---|---|
 | 1 | `flow.missing-recent` | data | blocker / **info**（按规模） | 最近 `recentDays` 个存档日内有 `mainFlow` 为空；**成规模**（≥20 只 **或** ≥5% 行）才是 blocker，个别票（停牌、`amount=0`）降为 **info 且不给动作** | `data.flow-gap`（**仅成规模时**） |
 | 2 | `flow.missing-old` | data | warn | 更早的存档日有空缺 | **无**（R6：只出人工命令，不自动抓） |
-| 3 | `flow.carried` | data | warn / **info**（非交易日） | 最新存档日 >50% 行是搬移口径（`mainFlowCarriedFrom`）；**非交易日快照**（存档自标 `nonTrade`／自报 `date` 早于文件名）降为 **info 且不给动作** | `agent.dossier`（**仅交易日**） |
+| 3 | `flow.carried` | data | warn / **info**（非交易日） | 最新存档日 >50% 行是搬移口径（`mainFlowCarriedFrom`）；**非交易日**由**独立交易日历**判（`trading_days.js`，含节假日），降为 **info 且不给动作** | `agent.dossier`（**仅交易日**） |
 | 4 | `flow.coverage` | data | warn | 最新存档日行数 < 历史最大行数 × 0.95 | `agent.dossier` |
 | 5 | `flow.unreadable` | data | blocker | 有存档日**读不出来**（JSON 解析失败） | `agent.dossier` |
 | 6 | `chain.product-missing` | data | blocker | `STEPS` 里某步的产物一个都不存在 | `data.chain-step:<key>` |
@@ -297,6 +298,15 @@ node scripts/loop.js --list-actions
     标题点名"非交易日快照 ⇒ 正常"；真交易日却大面积搬移**照样 warn + 请 agent**（有反面用例）。
     ⚠ `loop.repeat` 的升级会把连续 ≥3 轮的 info 抬成 warn，所以周末那两条在 stdout 里仍显示 `[warn]`，
     但**动作数为 0、不进计划** —— 关键就在这一点（不花上游/agent 预算）。
+  · **N12（非交易日的判据改用**独立交易日历**）**：N11 只信**存档自己打的标**，而那份标是**写它的人按"周末"判的** ——
+    实测 2026-09-25（中秋，周五）**没有** `nonTrade`，于是节假日仍会误报。现在新增
+    `src/shared/trading_days.js`：唯一真相源 = `daily_bars_long.js` 的 `DATES_LONG`（`bars_fetch` 由各股真实日期
+    并集生成、只留覆盖 ≥50% 标的的日期；picks 回放也用它）。**只读文件头 512KB**（日历在第 8 行）：
+    `require` 整个 16.9MB 实测 **362ms / +89MB RSS**，读头解析 **5ms**。判据是**三段**（顺序要紧）：
+    ① ≤ 日历末日 → 查集合（权威，含节假日）；② `(末日, 日线生成日]` → 日历是在那天之后抓的 ⇒ 确实没开市；
+    ③ 再往外 → **返回 `null`（判不了）而不是 false** —— 否则"日历还没覆盖到"会把真问题洗成正常。
+    `nonTradeOf()` 供观测层用，**日历优先、判不了才退回存档自标**，并把**判据来源**（`calSrc`）写进观测与证据包。
+    负向用例：中秋必须是非交易日 · 日历压过存档的误标 · 超界必须 `null` · 退回时来源要写明（`§N12` 六条）。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里

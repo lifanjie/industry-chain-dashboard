@@ -218,7 +218,7 @@
     （页面标记 + 它加载的脚本 + 它 `<link>` 的样式表；**唯一实现** —— `test_dashboard` 以前自己又写了一份
     `srcPlus`，本轮就因为那份没同步而红了 7 条）；**纯标记**断言用 `htmlMarkup`/`mobMarkup`
     —— 混用会误判负向断言与"内联 `on*` 计数"。
-- **源码分层（P5+P7，已完成）**：**79** 个运行模块在 `src/`，按职责分四层 ——
+- **源码分层（P5+P7，已完成）**：**80** 个运行模块在 `src/`，按职责分四层 ——
   `src/core/`（42：picks/backtest/signals/alerts/cyq/cross/night/leftside/history 各 core + quality/snapshot_health/futures_core
   + **Loop Engineering 六件**（`scripts/loop.js` 是唯一入口）：`loop_observe` 观测面 ·
   `loop_diag` 诊断规则表 + 证据包 · `loop_act` 动作**白名单** · `loop_verify` 验证阶梯 ·
@@ -258,14 +258,20 @@
     （行业 31 vs 约 300）⇒ 逐条 `flowSrc:"tencent"` + `SECTORS_META.boardsSrc` + 横幅/表旁都标注；
     用户点名评估的 `datacenter-web` **没有**这个报表（6 个候选 reportName 全 9501，见 roadmap §二百）））、
   `src/server/`（14：close_chain 收盘链 / **auth_core 账号与路由 + auth_sessions 会话台账** / alerts_server / push / ai_api+ai_export / snapshot* / history_* / news_measure / leftside_watch）、
-  `src/shared/`（5：fresh_require、tz、**req_body**（请求体 JSON 读取的**唯一实现**：`server.js` 与 `auth_core.js` 共用；415/413/400/408 与上限都由 `opts` 给）、
+  `src/shared/`（6：fresh_require、tz、**req_body**（请求体 JSON 读取的**唯一实现**：`server.js` 与 `auth_core.js` 共用；415/413/400/408 与上限都由 `opts` 给）、
   **sina_flow**（新浪日级资金流的**唯一实现**：URL 参数组合 / 取数 / 5 分钟缓存 —— ⚠ 那个接口**会忽略 `num`**，
     漏 `page=1&sort=opendate&asc=0` 就回全部历史 1067KB/只，实测 `server.js` 两处 + `snapshot_core` 一处漏过；
     `test/test_sina_flow.js` 有静态守卫：全仓只许它持有该接口的字面 URL）、
   **upstream_backoff**（上游限流「止损 + 指数退避」的**唯一实现**：`isConnFail` 把**连接层失败**（ECONNRESET/超时）
     与 HTTP 5xx 分开、`createBackoff({baseMs,maxMs})` 管"失败退避 / 冷却期零请求 / 成功即归零"；
     ⚠ 实测东财 push2 是**按连接**限流（静默 90s 后第 1 发成、第 2 发立刻被 RST）⇒ 越重试越封，
-    `snapshot_core`（15min→2h）与 `server.js` 的 `/api/ulist`（2min→15min）共用它；守卫见 `test/test_snapshot_backoff.js`）。
+    `snapshot_core`（15min→2h）与 `server.js` 的 `/api/ulist`（2min→15min）共用它；守卫见 `test/test_snapshot_backoff.js`）、
+  **trading_days**（**真实交易日历的唯一实现**：读 `data/daily_bars_long.js` 的 `DATES_LONG`（bars_fetch 由各股
+    真实日期并集生成、只留覆盖 ≥50% 标的的日期）—— ⚠ **只读文件头 512KB**：日历在第 8 行，`require` 整个
+    16.9MB 实测 **362ms / +89MB RSS**，读头解析 **5ms**；`isTradingDay()` 有**三段判据**（日历范围内=权威、
+    含节假日；`(末日, 日线生成日]` 内=确实没开市；**再往外一律返回 `null`=判不了，绝不假装"不是交易日"**）。
+    `nonTradeOf()` 供观测层用：**日历优先，判不了才退回存档自标** —— 2026-09-25 中秋就是存档那份
+    "只认周末"的标漏掉的，日历能判对；守卫见 `test/test_loop_regressions.js` §N12）。
   ⚠ 目录数会随拆分增长（脚本口径：`docs/结构体检报告.md` 的"测试文件里完全没提到的 src 模块（0/N）"那句里的 N）；
   改完目录结构请顺手核对本节数字，否则这里会变成假话。
   根目录只留 **入口 `server.js`**（部署契约：systemd / `deploy/setup.sh` / 文档都按它启动）与 `data_root.js`、`static_paths.js`。

@@ -228,4 +228,37 @@ chk("★ N11（真数据）：最新存档日是**非交易日快照** ⇒ `flow
   !(realObs2.flowLatest && realObs2.flowLatest.nonTrade) || !realCarried || (realCarried.level !== "warn" && realCarried.actions.length === 0),
   "最新存档日 " + (realObs2.flowLatest || {}).date + " · nonTrade=" + !!((realObs2.flowLatest || {}).nonTrade));
 
+/* =========================================================================
+ * N12. 非交易日的判据改用**独立交易日历**（不再只信存档自己打的标）
+ *   实测背景（2026-09-27）：`data/daily_bars_long.js` 的 `DATES_LONG`（bars_fetch 由各股真实日期
+ *   并集生成、只留覆盖 ≥50% 标的的日期）里**没有 2026-09-25** —— 那天是中秋。而存档那份 `nonTrade`
+ *   标是**写它的人按"周末"判的**，中秋节（周五）压根没标 ⇒ 只信存档在节假日仍会误报。
+ *   现在：日历优先（含节假日）；日历**判不了**（超出它的知识边界）才退回存档自标。
+ *   ⚠ 日历只读 `daily_bars_long.js` 的**文件头**（日历在第 8 行）：require 整个 16.9MB 实测 362ms/+89MB，
+ *     读头解析 5ms。
+ * ======================================================================= */
+sec("N12 · 非交易日以**独立交易日历**为准（DATES_LONG；含节假日，且超界不硬判）");
+const TD = require(P("src", "shared", "trading_days.js"));
+const cal = TD.load();
+chk("★ N12：日历来自 `daily_bars_long.js` 的 DATES_LONG（唯一真相源）",
+  !!cal && cal.dates.length >= 20 && /DATES_LONG/.test(String(cal.src)), cal ? String(cal.src).slice(0, 96) : "null");
+chk("★ N12：**中秋 2026-09-25 不是交易日**（存档那份只认周末的标漏了它）",
+  TD.isTradingDay("20260925") === false && TD.nonTradeOf("20260925", {}).nonTrade === true &&
+  /日历/.test(TD.nonTradeOf("20260925", {}).src), JSON.stringify(TD.nonTradeOf("20260925", {})));
+chk("★ N12：最后一个交易日 2026-09-24 是交易日，且**日历压过存档的误标**（`nonTrade:true` 也翻不回来）",
+  TD.isTradingDay("20260924") === true && TD.nonTradeOf("20260924", { nonTrade: true }).nonTrade === false);
+chk("★ N12：**超出日历知识边界 ⇒ null（判不了），不是 false** —— 否则「日历还没覆盖到」会把真问题洗成正常",
+  TD.isTradingDay("20991231") === null && TD.isTradingDay("20200101") === null, String(TD.isTradingDay("20991231")));
+chk("★ N12：判不了时**退回存档自标**，并如实写明来源（不许「不知道谁判的」）",
+  TD.nonTradeOf("20991231", { nonTrade: true }).nonTrade === true &&
+  /日历不可用/.test(TD.nonTradeOf("20991231", { nonTrade: true }).src) &&
+  TD.nonTradeOf("20991231", {}).nonTrade === false,
+  JSON.stringify(TD.nonTradeOf("20991231", { nonTrade: true })));
+/* 观测层真的接上了：每条存档日的 nonTrade 都带**来源** */
+const obsCal = OB.observe({ dir: DATA, days: 30, recentDays: 7, now: Date.now() }, {});
+chk("★ N12：观测层每条存档日都带 `calSrc`，且 0925 中秋被日历判为非交易日",
+  obsCal.flow.days.length > 0 && obsCal.flow.days.every(d => typeof d.calSrc === "string" && d.calSrc.length > 0) &&
+  (obsCal.flow.days.filter(d => d.date === "20260925")[0] || {}).nonTrade === true,
+  "0925 ⇒ " + JSON.stringify(obsCal.flow.days.filter(d => d.date === "20260925")[0] || {}).slice(0, 110));
+
 H.done();

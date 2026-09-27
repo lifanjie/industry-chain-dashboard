@@ -27,6 +27,8 @@
 const fsDefault = require("fs");
 const path = require("path");
 const DATA = require("../../data_root.js").DATA;
+/* ★ N12：真实交易日历（daily_bars_long 的 DATES_LONG）—— "这天有没有新报价"的**独立**判据 */
+const TD = require("../shared/trading_days.js");
 
 const DEFAULT_DAYS = 30;        /* 资金流扫描窗口（存档是逐日追加的，30 天足够看出断层） */
 const DEFAULT_RECENT = 7;       /* "还能便宜地修"的窗口：更老的缺口只出人工命令（见方案 §5.1 R6） */
@@ -61,6 +63,7 @@ function dayStats(dir, date, deps) {
   const rows = Array.isArray(st) ? st : Object.keys(st).map(k => st[k]);
   let missing = 0, carried = 0;
   const src = {};
+  const nt = TD.nonTradeOf(date, j, dir);
   rows.forEach(r => {
     if (!r) { missing++; return; }
     if (r.mainFlow == null) missing++;
@@ -78,9 +81,8 @@ function dayStats(dir, date, deps) {
     /* `/api/health` 那一层用的"部分覆盖"标记，顺手带出来供诊断引用（不重算） */
     partial: (j && j.partial === true),
     coverage: (j && j.coverage) || null,
-    /* ★ N11：该存档日**有没有当天的新报价** —— 存档自己就说了：`nonTrade:true`（周末/节假日快照），
-     *   或它自报的 `date` 早于文件名（如 0925 中秋：date=09-24）。没有新报价 ⇒ 资金流只能是搬移口径。 */
-    nonTrade: !!((j && j.nonTrade === true) || (j && j.date && j.date !== date)), snapDate: (j && j.date) || null
+    /* ★ N11/N12：以 `trading_days.nonTradeOf()` 为准（日历优先，判不了才退回存档自标） */
+    nonTrade: nt.nonTrade, calSrc: nt.src, snapDate: (j && j.date) || null
   };
 }
 

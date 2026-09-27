@@ -57,7 +57,7 @@ const RULES = [
      *   旧实现一律报 warn 并请 agent ⇒ **每个周末必命中**（实测 0925/0926/0927 全是 929/929 carried）。 */
     levelOf: (obs) => (isNonTrade(obs) ? "info" : "warn"),
     title: (obs) => "最新存档日 " + obs.flowLatest.date + " 有 " + pct(obs.flowLatest.carried, obs.flowLatest.rows) + "% 行是**搬移口径**" + (isNonTrade(obs) ? "（**非交易日快照** ⇒ 正常，不是数据问题）" : "（mainFlow 来自更早的日期）"),
-    evidence: (obs) => "carried " + obs.flowLatest.carried + "/" + obs.flowLatest.rows + "；flowSources=" + JSON.stringify(obs.flowLatest.flowSources) + (isNonTrade(obs) ? " —— 存档自标 `nonTrade` / 自报 date 早于文件名 ⇒ 当天没有新报价，搬移是不可能避免的" : " —— 行数看着是 100% 覆盖，其实当天并未真取到资金流（只看行数的体检看不见这件事）"),
+    evidence: (obs) => "carried " + obs.flowLatest.carried + "/" + obs.flowLatest.rows + "；flowSources=" + JSON.stringify(obs.flowLatest.flowSources) + "；判据来源：" + (obs.flowLatest.calSrc || "（未标）") + (isNonTrade(obs) ? " ⇒ 当天没有新报价，搬移是不可能避免的" : " ⇒ 当天**是交易日**却几乎全搬移，行数看着 100% 覆盖、其实没真取到资金流（只看行数的体检看不见这件事）"),
     actions: (obs) => (isNonTrade(obs) ? [] : [{ action: "agent.dossier", args: { topic: "flow-carried" }, why: "口径问题需要判断，不属确定性修复" }])
   },
   {
