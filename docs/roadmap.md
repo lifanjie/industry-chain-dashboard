@@ -794,3 +794,64 @@ phase=dry · issues(ids)=["flow.carried","flow.missing-old",…,"picks.dossier"]
 `scripts/loop.js` **不在长度棘轮内**（287 → 290，`--status` 加两行打印 + 注释）·
 `regressions` 486 → **515**（未入棘轮）。`npm run check` **exit 0**（19 条命令；
 14 个套件运行期项数未下降：loop 56 / safety 73 / regressions **64** / auth 117 / delegation 48 / split 66）。
+
+## 二百一十七、四项维护：归档 / 过时数字 / `--status` 口径 / 证据包回收（2026-09-27，用户点名）
+
+上一轮问"还值得更新什么"，我把量到的清单摆出来，用户**四项全选**。逐项实测与判据：
+
+**① roadmap 到期 → 归档**（回收 **611 行**）。归档前主文件 `1408 / 1500 行 / 26 节`，余量只剩 92 行，
+近几节每节 30–60 行 ⇒ 再有 2–3 轮就撞 `roadmap-bloat` 门。跑既有归档器（节内逐字节照搬、幂等）：
+
+```
+node scripts/archive_roadmap.js --keep=15 --apply
+  → roadmap.md 1408 → 797 行 / 16 节（余 703 行）；末片 2026-Q3-5.md 1661 → 2257 行（≤ 2500 上限）
+```
+
+**② AGENTS.md 七处过时数字**（**16 条 claim 一条都没盖到**，于是静默漂了很久，其中一处还自相矛盾）：
+
+| 位置 | 文档写 | 实测 | 为什么门禁不响 |
+|---|---|---|---|
+| 头条 | 769 文件 | **779** | `ws-size` claim 带宽 ±25 ⇒ 静默 |
+| §0 `check_requires` | 188 文件 / 310 处 | **195 / 329** | claim 带宽 ±10 / ±25 正好盖住 |
+| §1 `daily_bars_long` | 9.0MB | **16.86MB** | 无 claim；**同文件 §0c 早写 16.9MB ⇒ 自相矛盾** |
+| §1 `dist` 包 | 6.5MB | **11.62MB**（slim 3.29） | 无 claim |
+| §1 `backups/`… | ~11MB | **93.12MB** | 无 claim（`longhist/` 44.34 + `pre_p2_data/` 40.79 + …） |
+| §1 cyq 四件 / 收盘链那行 | 2.3MB+ / 0.1–0.5MB | **≈4.9MB / 0.06–0.78MB** | 无 claim |
+| §6 `docs/deploy.md` | 103KB | **147KB** | 无 claim |
+
+修法按用户拍的口径：**易漂的三项（日线 / 部署包 / `backups/`）改成"≈ + 以命令为准"的指针式写法**
+（`node scripts/ws_size.js` / `node tools/pack_deploy.js` / `node scripts/cleanup.js`），
+稳定的（cyq 合计、收盘链区间、`picks_log` 单行、dev-out、deploy.md KB）刷新为实测值，并把
+`requires` / 头条两个**在带宽内**的数字刷到实测。判据 `node scripts/constraints.js --check`（16 条 claim 全一致）——
+**本轮没有新增 claim**：与其再养一份会漂的真相，不如把"每改必变"的数字换成命令。
+
+**③ `--status` 说清"共 N 轮 vs 下表几轮"**。旧输出只有"共 N 轮"，而它只打尾部 10 行 ——
+我 2026-09-27 的自检就把「failed 6 条」读成了「4 条」。现在：
+
+```
+≤10 轮：台账：…（共 3 轮；下表全部 3 轮）
+>10 轮：台账：…（共 15 轮；下表只显示最后 10 轮，全量请读文件）
+```
+
+**④ 证据包回收**（`data/loop_briefs/`，此前**无上限**：实测 15 个 / 53KB ≈ 3.6KB/轮 ⇒ 200 轮 ≈730KB）：
+约定 = **与台账同寿命**，孤儿 = 轮次已不在台账里；`cleanup.js` 默认报告印「证据包 N 个 / 孤儿 M 个」，
+**默认路径连 `--apply` 都不删**，只有显式 `--only=briefs --days=N --apply` 才进计划，
+且**台账读不出来时一律不删**（「判不了孤儿」≠「都是孤儿」）。真仓库实测：
+
+```
+· 证据包 data/loop_briefs/：15 个 / 0.05 MB；孤儿 0 个（轮次已不在台账里，台账还剩 15 轮） —— 只报不做
+```
+
+**判据汇总**（`test_loop_regressions.js` **64 → 70 项**；夹具把真 `cleanup.js` 复制进临时目录 ⇒ 绝不碰真仓库 `data/`）：
+
+```
+✓ ≤10 轮 / >10 轮 两种表头（且控制台那行不含 markdown 星号）
+✓ N17 默认只报不删（5 个证据包一个不少）
+✓ N17 默认 --apply 也不删孤儿
+✓ N17 显式 --only=briefs --days=30 --apply ⇒ 只删「又孤儿又到期」的 1/2/5，在册的 3/4 一个不动
+✓ N17 负向：坏台账 ⇒ 一个都不删
+```
+
+`npm run check` **exit 0**（19 条命令 / 14 个套件运行期项数未下降 / 16 项结构不变量通过）。
+行数：`scripts/cleanup.js` 200 → **235**、`scripts/loop.js` 287 → **293**、`regressions` 515 → **570**
+（三者都**不在长度棘轮内**）；`src/` 一行未动。
