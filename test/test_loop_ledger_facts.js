@@ -282,6 +282,45 @@ chk("★ N73：阈值两侧都要对（4.9 天不算、5.1 天算），且阈值
 chk("★ N73：**不给时钟就不判**（`opts.now` 缺省 ⇒ 不出这条）—— 这是给固定 `at` 夹具留的活路：否则那些夹具会随真实日期推移莫名其妙多出一条报警（§N72 见过的「时间炸弹」）",
   ATT17(led17(30), {}).length === 0 && ATT17(led17(30), { conflictCount: 0, repeats: [] }).length === 0,
   "不给时钟=" + JSON.stringify(ATT17(led17(30), {}).length));
+
+/* ★ N100：**"该跑的那天没跑"** —— 上面那条量的是**墙钟天数**（阈值 5 天，要给周末留余量）⇒ 实测盲区：
+ *   周日晚跑过一轮之后，**整个交易日**（周一 07:00→15:40）都没跑，那行**一个字都不说**（4.2 天 < 5 天）。
+ *   这一条用**交易日历**数"自本轮之后已经完整走完的交易日"。用**合成日历**测边界（真日历要到那天才有）；
+ *   ⚠ 三个坑都是探针实测踩出来的，别把它们「简化」掉：① 日历只覆盖到它生成那天 ⇒ 需要**知识边界**，
+ *   否则把"根本没跑过"的过去几天算成漏（假警报）；② 按**日期**排掉"本轮那天"，否则周五自己会被算成没跑；
+ *   ③ `trading_days.dates()` 返回的是 **`YYYY-MM-DD`**（带横线），只认 `^\d{8}$` 会把日历**静默过滤空**。 */
+const stT = require(P("src", "core", "loop_ledger.js")).staleTradingItem;
+const CAL100 = ["20260921", "20260922", "20260923", "20260924", "20260925", "20260928", "20260929"];
+const BOUND100 = "20260929";
+const iso100 = (s) => s.replace(" ", "T") + ":00+08:00";
+const ms100 = (s) => Date.parse(iso100(s));
+chk("★ N100：**该跑的那天没跑**要能报 —— 周五 15:40 跑过：周六/周日/周一 10:00（那天还没走完）⇒ **都不报**；周一 17:00（走完了）⇒ **报**；⚠ 报的句子里要有「交易日」与「定时器 `Mon..Fri 15:40`」（判据 + 依据）",
+  stT(CAL100, BOUND100, iso100("2026-09-25 15:40"), ms100("2026-09-26 10:00")) === null &&
+  stT(CAL100, BOUND100, iso100("2026-09-25 15:40"), ms100("2026-09-27 20:00")) === null &&
+  stT(CAL100, BOUND100, iso100("2026-09-25 15:40"), ms100("2026-09-28 10:00")) === null &&
+  (() => { const g = stT(CAL100, BOUND100, iso100("2026-09-25 15:40"), ms100("2026-09-28 17:00")); return !!g && /交易日/.test(g) && /Mon\.\.Fri 15:40/.test(g); })(),
+  "周六=" + JSON.stringify(stT(CAL100, BOUND100, iso100("2026-09-25 15:40"), ms100("2026-09-26 10:00"))) +
+  " / 周一10:00=" + JSON.stringify(stT(CAL100, BOUND100, iso100("2026-09-25 15:40"), ms100("2026-09-28 10:00"))) +
+  " / 周一17:00=" + JSON.stringify(String(stT(CAL100, BOUND100, iso100("2026-09-25 15:40"), ms100("2026-09-28 17:00"))).slice(0, 46)));
+chk("★ N100 对照（守卫不许空转）：**昨天跑过**（周一 15:40）⇒ 周二 10:00 **不报**、周二 17:00（周二没跑）**报** —— 即「一天不落」的正常节奏不会被误报",
+  stT(CAL100, BOUND100, iso100("2026-09-28 15:40"), ms100("2026-09-29 10:00")) === null &&
+  stT(CAL100, BOUND100, iso100("2026-09-28 15:40"), ms100("2026-09-29 17:00")) !== null,
+  "周二10:00=" + JSON.stringify(stT(CAL100, BOUND100, iso100("2026-09-28 15:40"), ms100("2026-09-29 10:00"))) +
+  " / 周二17:00 报=" + (stT(CAL100, BOUND100, iso100("2026-09-28 15:40"), ms100("2026-09-29 17:00")) !== null));
+chk("★ N100：**判不了就不判**（N12/N73 的老纪律）—— 日历缺 / 日历空 / **拿不到知识边界** / `at` 坏 / 时钟坏 ⇒ 五种情形**一条都不报**",
+  [stT(null, BOUND100, iso100("2026-09-25 15:40"), ms100("2026-09-29 17:00")),
+  stT([], BOUND100, iso100("2026-09-25 15:40"), ms100("2026-09-29 17:00")),
+  stT(CAL100, "", iso100("2026-09-25 15:40"), ms100("2026-09-29 17:00")),
+  stT(CAL100, BOUND100, "not-a-time", ms100("2026-09-29 17:00")),
+  stT(CAL100, BOUND100, iso100("2026-09-25 15:40"), NaN)].every(x => x === null),
+  "五种情形全部不判 ✓");
+chk("★ N100：**真数据上不许假报** —— 真台账（最后一轮在周日晚）+ 真日历（边界 `20260924`）⇒ 这条**不报**（那条之后没有走完的交易日：日历只到 09-24）；⚠ 这正是「知识边界」那条在真数据上的体现",
+  (() => { const TD = require(P("src", "shared", "trading_days.js")); const real = TD.dates();
+    const L = JSON.parse(fs.readFileSync(path.join(ROOT, "data", "loop_log.json"), "utf8"));
+    return !!real && real.length > 0 && stT(real, String(real[real.length - 1]).replace(/\D/g, ""), (L.rounds[L.rounds.length - 1] || {}).at, Date.now()) === null; })(),
+  (() => { const TD = require(P("src", "shared", "trading_days.js")); const real = TD.dates() || [];
+    const L = JSON.parse(fs.readFileSync(path.join(ROOT, "data", "loop_log.json"), "utf8"));
+    return "真日历边界=" + real[real.length - 1] + " / 末轮 at=" + (L.rounds[L.rounds.length - 1] || {}).at + " ⇒ 不报 ✓"; })());
 const oldRoot17 = path.join(tmp, "d17-old"), freshRoot17 = path.join(tmp, "d17-fresh");
 const mkRoot17 = (d, days) => {
   fs.mkdirSync(d, { recursive: true });

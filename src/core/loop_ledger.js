@@ -274,6 +274,57 @@ function rootDirFacts(rounds, dir) {
   return { total: rs.length, checked: withDir.length, unchecked: rs.length - withDir.length, allUncheckable: rs.length > 0 && withDir.length === 0 };
 }
 
+/** ★ N100：**"缺了几个交易日"** —— `stalenessItem()` 量的是**墙钟天数**，阈值必须留出**最长正常空档**
+ *   （timer 是 `Mon..Fri 15:40` ⇒ 周末 3 天）⇒ 实测：周日晚跑过一轮之后，**整个交易日**（周一 07:00→15:40）
+ *   都没跑，那行也**一个字都不说**（4.2 天 < 5 天），等到周二才提。而这是**日更看板**：交易日一整天没跑，
+ *   就意味着当天的数据链没人推。
+ *   这一条用**交易日历**（唯一真相源 `trading_days.dates()`）数"自本轮之后**已经完整走完**的交易日"：
+ *   · 一天算"完整走完" = 检查时刻已过**该日 16:40**（收盘 15:00 + timer 15:40 + 1h 余量）**且晚于**本轮那次运行；
+ *   · 日历不可用（`null` / 空数组）⇒ **不判** —— 恰如 §N73 的"`at` 读不出来就不判"：宁可不判，不许误判。
+ *   ⚠ 它**不替换** `stalenessItem()`，两者分工不同：那条管"**长时间**没人看"（≥5 墙钟天，含长假），
+ *   这条管"**该跑的那天没跑**"。
+ *   ⚠ **必须给日历的知识边界**（`calLast` = 日历里最后一天）：日历只覆盖"到它生成那天为止"的交易日，
+ *     所以**晚于边界的那天一律不能算缺**（它可能开市、只是日历还没覆盖）。实测（2026-09-28 探针：
+ *     日历末日 `20260924`、最后一轮在 `09-25 15:40`、检查时刻 `09-28 10:00`）：不看边界会数出 **1**
+ *     ⇒ 把**根本没跑过**的那几天算成"漏了交易日"，**假警报**。这就是 N12/N73 那条老纪律
+ *     （"日历判不了的日子**不算缺**"）在时间维度上的同一条。**拿不到边界 ⇒ 不判。**
+ *   ⚠ **按"日"比、不按"时刻"比**：`timer 15:40`、收盘 `16:40` 都在**同一天**里 ⇒ "本轮那天"必须用
+ *     **日期**排掉。实测（探针第二版）：周五 15:40 跑过、周一 17:00 检查时，若按"该日 16:40 > 本轮时刻"
+ *     去比，**周五自己**会被算成一个"没跑的交易日"（数出 **2** 而不是 1）—— 与 N12 同族的"判据口径
+ *     把已覆盖的那天也算进去"。
+ *   @param {Array<string>} dates 交易日历（`YYYYMMDD`）
+ *   @param {string} calLast 日历末日（`YYYYMMDD`）—— **知识边界**
+ *   @param {number|string} lastAt 最近一轮的时刻（`at`；按**它那天**排掉"本轮那天"）
+ *   @param {number} now 检查时刻（**由调用方给**，防时间炸弹）
+ *   @param {number} days 阈值（几个**完整交易日**没跑才算） */
+function staleTradingItem(dates, calLast, lastAt, now, days) {
+  if (!Array.isArray(dates) || !dates.length) return null;      /* 日历不可用 ⇒ 不判 */
+  const bound = String(calLast == null ? "" : calLast).replace(/\D/g, "").slice(0, 8);
+  if (bound.length !== 8) return null;                          /* 拿不到知识边界 ⇒ 不判（见上） */
+  const t = Date.parse(String(lastAt || ""));
+  const lim = (days == null ? 0 : Number(days));   /* ⚠ 默认 **0**：只要"有一个完整交易日没跑"就报 —— 这是日更看板
+                                                    *   （`lim=1` 会把"漏了一整天"放过去，探针第一版就是这么写的，见下） */
+  if (!isFinite(t) || !isFinite(now)) return null;              /* 时刻读不出来 ⇒ 不判（同 §N73） */
+  const runDay = new Date(t).toISOString().slice(0, 10).replace(/-/g, "");   /* 本轮是**哪一天**跑的 */
+  let n = 0;
+  for (const d of dates) {
+    /* ⚠ `trading_days.dates()` 真返回的是 `YYYY-MM-DD`（带横线），而 `ymd()` 也收 `YYYYMMDD` ——
+     *   这里**按数字归一**（去掉非数字再取 8 位），两种写法都吃得下。实测踩过：只认 `^\d{8}$` 会把
+     *   整个日历**静默过滤空**（探针第一版就是这样，判据永远不报）。 */
+    const s = String(d).replace(/\D/g, "").slice(0, 8);
+    if (s.length !== 8) continue;
+    if (s > bound) continue;                  /* 超出日历知识边界 ⇒ 不算（它可能开市、只是日历还没到） */
+    if (s <= runDay) continue;                /* 本轮那天（含）之前 ⇒ 已被本轮覆盖，不算缺 */
+    const end = Date.parse(s.slice(0, 4) + "-" + s.slice(4, 6) + "-" + s.slice(6, 8) + "T16:40:00+08:00");
+    if (!isFinite(end) || end > now) continue;   /* 那天还没走完（现在还不到报的时候） */
+    n++;
+  }
+  if (n <= lim) return null;
+  return "自最近一轮之后已完整走过 " + n + " 个**交易日**却没跑" +
+    (lim > 0 ? "（阈值 " + lim + " 个）" : "") +
+    "⇒ **该跑的那天没跑**（定时器 `Mon..Fri 15:40` 没触发，或跑了但没写台账；日历不可用时不报这条）";
+}
+
 /** 台账里"**需要人看**"的信号 → 聚合成几条**可读的项**（只搬运**已记录的事实**，不新增任何判定）。
  *   ⚠ 相位/写失败**只数最近 `windowSize`（默认 10）轮**：台账有 200 轮上限，把三个月前那次失败一直算成
  *   "需要人看"会让这一行**永远在报警** ⇒ 人就学会忽略它了（比没有更糟）；更早的失败仍在表格与台账里。
@@ -298,6 +349,10 @@ function attentionItems(led, opts) {
   /* ★ N73：**先答"还有没有人在看"**（调用方给了时钟才算；见 `stalenessItem()` 的注释）。 */
   const stale = stalenessItem(rounds, Number(o.now), Number(o.staleDays) || 5);
   if (stale) need.push(stale);
+  /* ★ N100：**"该跑的那天没跑"** —— 墙钟那条要等满 5 天，而交易日历能早得多地发现"漏了一整天的运行"
+   *   （见 `staleTradingItem()` 的注释；`dates` 由调用方给 = 日历的唯一真相源）。 */
+  const staleT = staleTradingItem(o.tradingDates, o.calendarLast, (rounds[rounds.length - 1] || {}).at, Number(o.now), o.staleTradingDays);
+  if (staleT) need.push(staleT);
   /* ★ N74：**这份台账的轮次不是在这个数据根上跑出来的** —— 上面所有结论都不代表当前这份（由调用方给事实）。 */
   if (o.rootMismatch) need.push("台账里有 " + o.rootMismatch.count + " 轮的记录来自**另一个数据根**（`" + o.rootMismatch.recorded +
     "` ≠ 当前 `" + String(o.dir || "") + "`）⇒ **你可能在看一份备份/搬过家的台账**（或者 `--dir` / `DSH_DATA_DIR` 指错了）——" +
@@ -358,4 +413,4 @@ function attentionItems(led, opts) {
   return need;
 }
 
-module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, nextRound, attentionItems, roundLabel, briefFacts, rootMismatch, rootDirFacts };
+module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, nextRound, attentionItems, roundLabel, briefFacts, rootMismatch, rootDirFacts, staleTradingItem };
