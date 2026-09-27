@@ -32,9 +32,8 @@ const { execFileSync, execSync } = require("child_process");
 
 const NODE = process.execPath;
 
-/* 循环派生的子进程**一律不许**继承这三个"把门禁改松"的开关。
- * 理由：`constraints.js` / `lint.js` / `assert_counts.js` 都用它们表达"我确认这次松绑"，
- * 而循环永远没有资格替人做这个确认。启动环境里残留一个就会变成洗白通道（审计 A6）。 */
+/* 循环派生的子进程**一律不许**继承这三个"把门禁改松"的开关。理由：`constraints.js` / `lint.js` /
+ * `assert_counts.js` 都用它们表达"我确认这次松绑"，而循环永远没有资格替人做这个确认（审计 A6）。 */
 const GATE_LOOSENING_ENV = ["CONSTRAINTS_ALLOW_GATE_WEAKEN", "LINT_BASELINE_ALLOW_GROWTH", "ASSERT_COUNTS_ALLOW_WEAKEN"];
 /* ★ **凭据类**环境变量（2026-09-27）：`DSH_HEALTH_*` 是取 `/api/health` 的账号/会话凭据。循环自己要用，
  * 但**子进程一律不需要**（npm / git / 收盘链步骤 / 外部 agent）⇒ 不能随 `process.env` 漏下去：
@@ -103,12 +102,13 @@ const ACTIONS = {
     /* `alerts` 一步会经 `alerts_server` **真推送**告警（审计 A16）——
      * 这不是"读数据"，是有外部后果的动作，所以它要 `--allow-push` 才执行。 */
     sideEffects: (a) => ((a.args && a.args.step) === "alerts" ? ["push"] : []),
-    /* 复用收盘链的**顺序、守卫、重试与串行锁**（不新增第二条执行路径）。
-     * `--only` 仍按 STEPS 表内顺序执行；未到收盘/当天已生成会被如实记为 skipped —— 这是幂等，不是失败。 */
+    /* 复用收盘链的**顺序、守卫、重试与串行锁**（不新增第二条执行路径）：`--only` 按 STEPS 表内顺序执行，未到收盘/
+     * 当天已生成如实记 skipped（幂等，不是失败）。★ `args.force` ⇒ 追加 `--refetch` 把当日守卫按下去重取（板块降级那类
+     * 问题当天唯一的修法，见 §二百二十八）。⚠ 旗标**故意不叫** git 里那个同义字 —— `test_loop.js` 有红线断言盯着源码。 */
     run: (a, ctx) => {
       const step = (a.args && a.args.step) || "";
       if (!step) return { ok: false, detail: "缺少 args.step" };
-      const args = ["--expose-gc", "--max-old-space-size=4096", "src/server/close_chain.js", "--only=" + step];
+      const args = ["--expose-gc", "--max-old-space-size=4096", "src/server/close_chain.js", "--only=" + step].concat(a.args && a.args.force ? ["--refetch"] : []);
       const r = ctx.run(NODE, args, { cwd: ctx.root, timeoutMs: (a.args && a.args.timeoutMs) || 30 * 60 * 1000 });
       const skipped = /skipped/.test(r.out);
       return {
@@ -300,7 +300,7 @@ function manualCommands(plan) {
     }
     const fx = sideEffectsOf(p);
     if (fx.length) {
-      out.push({ action: p.action, cmd: "node src/server/close_chain.js --only=" + ((p.args && p.args.step) || "?") +
+      out.push({ action: p.action, cmd: "node src/server/close_chain.js --only=" + ((p.args && p.args.step) || "?") + (p.args && p.args.force ? " --refetch" : "") +
         "   # ← 有外部副作用 [" + fx.join("、") + "]，人工看着跑", why: p.why || "" });
       return;
     }

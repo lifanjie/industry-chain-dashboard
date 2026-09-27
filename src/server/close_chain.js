@@ -17,23 +17,18 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
  *   node close_chain.js --skip=alerts
  *   node close_chain.js --from=picks    # 从某一步开始（前面跳过）
  *   node close_chain.js --dry           # 打印将要执行的步骤，不执行
+ *   node close_chain.js --help          # 与 --list 同 + 用法；⚠ 未知参数一律退出码 2，绝不静默忽略
+ *                                       #   （2026-09-27 实测：一个 `--help` 曾把整条链真跑起来）
  *
- * ⚠ 内存：链里的 `picks` 一步内含 buildPack/panelDays。面板缓存加 LRU 上限后
- *   （`CFG.PANEL_CACHE_MAX`，默认 2 份）实测峰值降到 **约 2.5–2.9GB**（2026-09-25 实测：
- *   `picks_core.js --export` / `--reexport` 在 3072MB 堆下跑通）。默认堆（约 4.3GB）现在够用，
- *   但堆越大 V8 越晚回收、峰值反而越高（8192MB 下实测 4.2GB），所以**不必**再堆到 8GB：
- *     node --expose-gc --max-old-space-size=4096 close_chain.js
- *   `--expose-gc` 让 picks 在安全点主动回收（`gcPoint`），实测峰值再降到 **约 1.8GB**；
- *   不带它就是空操作，行为与从前逐字节一致（所以它只是"更省内存"，不是"必须"）。
- *   本文件启动时会自检并在不足时给出提示（不擅自改运行参数——堆上限只能启动前设）。 * ==========================================================================*/
+ * ⚠ 内存：链里 `picks` 一步是峰值来源（实测约 2.5–2.9GB；带 `--expose-gc` 约 1.8GB）—— 读数口径与完整实测表
+ *   见 `docs/工程化改造方案.md` §16；本文件启动时会自检堆上限并在不足时提示（堆上限只能启动前设）。 * ==========================================================================*/
 "use strict";
 const path = require("path");
 const fs = require("fs");
 
 const DIR = DATA;   /* 工程化 P4：DIR 的语义是「数据/台账目录」；代码一律走 require 相对路径 */
-/* ★ 步骤模块的解析基准：**本文件所在目录**（src/server）。
- *   步骤表里的 `../fetch/x.js` / `./x.js` 是相对 close_chain.js 自己，**不是**相对数据目录 ——
- *   两者混用会让整条链静默失效（2026-09-25 实测踩到，见 runSteps 里的说明）。 */
+/* ★ 步骤模块的解析基准：**本文件所在目录**（src/server）—— 步骤表里的 `../fetch/x.js` 是相对 close_chain.js
+ *   自己，不是相对数据目录；两者混用会让整条链静默失效（2026-09-25 实测踩到，见 runSteps 里的说明）。 */
 const HERE = __dirname;
 /* 步骤模块的解析：**唯一定义**（runSteps 与测试都调它 —— 两边各写一份就会出现"测试绿、生产断"）。
  * 导出它是为了让 test_dashboard 能**行为性地**断言"按这个规则拼出来的文件真的存在"。 */
@@ -107,7 +102,7 @@ const STEPS = [
 
   { key: "sectors", label: "板块/两融/北向/温度计（sectors_data.js）", module: "../fetch/fetch_sectors.js", async: true, retry: true,
     run: (m, dir, o) => m.refresh(dir, o),
-    products: ["sectors_data.js"],
+    products: ["sectors_data.js", "north_long.js"],
     why: "★ 必须早于 sentiment（后者读它冻当天截面）；限流时板块列表会**逐列表沿用上一份**而不是抹掉" },
 
   { key: "sentiment", label: "情绪/资金面逐日存档（sentiment/YYYYMMDD.json）", module: "../fetch/sentiment_archive.js", async: false, retry: false,
@@ -256,15 +251,25 @@ async function runSteps(d, o, log, label) {
 
 /* ---------- CLI ---------- */
 if (require.main === module) {
-  const v8 = require("v8");
-  const heapMB = Math.round(v8.getHeapStatistics().heap_size_limit / 1048576);
-  if (HAS("--list")) {
+  const v8 = require("v8"), heapMB = Math.round(v8.getHeapStatistics().heap_size_limit / 1048576);
+  /* ★ 参数白名单（2026-09-27）：**未知参数一律退出码 2**，绝不静默忽略（与 `scripts/loop.js` 的
+   *   `rejectUnknown()` 同一纪律）。事故来历：`--help` 当时没实现、被忽略 ⇒ **整条收盘链真跑起来**，
+   *   重抓了 929 只日线才被超时杀掉；别的笔误（`--only=sector`）同样会变成"照跑全链"。 */
+  const KNOWN = ["--list", "--help", "-h", "--dry", "--only", "--skip", "--from", "--force", "--refetch"];
+  const bad = args.filter(a => a[0] === "-" && KNOWN.indexOf(a.split("=")[0]) < 0);
+  if (bad.length) {
+    console.log("✗ 不认识的参数：" + bad.join("、") + "\n  用法：node close_chain.js [--list|--help|--dry|--only=a,b|--skip=a|--from=x|--refetch]" +
+      "\n  ⚠ 拼错的参数**不会**被静默忽略（静默忽略 = 照跑整条链）");
+    process.exit(2);
+  }
+  if (HAS("--list") || HAS("--help") || HAS("-h")) {
     console.log("收盘链步骤（顺序即依赖顺序）：");
     STEPS.forEach((s, i) => console.log("  " + String(i + 1).padStart(2) + ". " + s.key.padEnd(10) +
       s.label + "\n      产物：" + (s.products || []).join(", ") + "\n      顺序约束：" + (s.why || "—")));
     process.exit(0);
   }
-  const o = { only: VAL("--only"), skip: VAL("--skip"), from: VAL("--from"), force: HAS("--force") };
+  /* ★ `--refetch` = 按掉步骤自己的**当日幂等守卫**（`--force` 是旧名/别名；只对这次选的步骤生效）。 */
+  const o = { only: VAL("--only"), skip: VAL("--skip"), from: VAL("--from"), force: HAS("--force") || HAS("--refetch") };
   if (HAS("--dry")) {
     console.log("将按此顺序执行（--dry，不跑）：");
     selectKeys(o).forEach((k, i) => console.log("  " + (i + 1) + ". " + k));

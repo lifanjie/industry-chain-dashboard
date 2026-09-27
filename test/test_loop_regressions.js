@@ -702,5 +702,37 @@ chk("★ N19：CLI 认识 `--health-user` / `--health-pass`（未登记会被 re
   !/不认识的参数/.test(li1.out + li2.out + li3.out));
 lsrv.close();
 
+/* =========================================================================
+ * N20. 动作与守卫不匹配：`data.chain-step [sectors]` 必须能**按下去重取**
+ *   实测背景（2026-09-27 §二百二十八）：`fetch_sectors.refresh()` 有同日幂等守卫（"当天已生成"/"当天文件已是最新"），
+ *   而板块降级那类问题**当天**就要重取 ⇒ 不带 force 时动作 ok、步骤 SKIPPED、复验**必然**失败
+ *   （第 16 轮实测：`failed` / 退出码 1）。修法：诊断给 `force:true` → 动作拼 `--force` → 步骤把它交给 `refresh`。
+ * ======================================================================= */
+sec("N20 · 板块降级动作必须带 force（诊断 → 动作 → 收盘链步骤三段都要通）");
+const DGf = require(P("src", "core", "loop_diag.js"));
+const ACf = require(P("src", "core", "loop_act.js"));
+const acts = DGf.healthActions({ health: { items: [{ level: "warn", text: "板块资金流本轮来自**腾讯降级源**（tencent）" }] } });
+chk("★ N20：诊断给板块降级的动作带 `force: true`（否则当天注定 SKIPPED，复验必失败）",
+  acts.length === 1 && acts[0].action === "data.chain-step" && acts[0].args.step === "sectors" && acts[0].args.force === true,
+  JSON.stringify(acts));
+let seenArgs = null;
+const fakeRun = (cmd, args) => { seenArgs = args; return { code: 0, out: "[1/1] sectors OK" }; };
+ACf.ACTIONS["data.chain-step"].run({ args: { step: "sectors", force: true } }, { root: ".", run: fakeRun });
+const withForce = (seenArgs || []).slice();
+ACf.ACTIONS["data.chain-step"].run({ args: { step: "sectors" } }, { root: ".", run: fakeRun });
+chk("★ N20：动作层按 `args.force` 拼 `--refetch`（不带时**不许**多拼 —— 别的步骤的守卫不能被一起按下去；\n   ⚠ 旗标名故意不叫 git 里那个同义字：`test_loop.js` 有红线断言盯着 loop 源码里不许出现它）",
+  withForce.indexOf("--refetch") >= 0 && (seenArgs || []).indexOf("--refetch") < 0,
+  "带 force：" + JSON.stringify(withForce) + " ｜ 不带：" + JSON.stringify(seenArgs));
+const CCf = require(P("src", "server", "close_chain.js"));
+const secStep = CCf.STEPS.filter(s => s.key === "sectors")[0];
+const modProbe = { refresh: (d, o) => ({ saved: false, reason: "probe:" + JSON.stringify(o) }) };
+const rF = secStep.run(modProbe, "D", { force: true });
+const rN = secStep.run(modProbe, "D", {});
+chk("★ N20：收盘链 sectors 步骤把 `o.force` 透给生成器（`refresh(dir,o)`；`fetch_sectors.refresh` 只在 force 时跳过同日守卫）",
+  /"force":true/.test(rF.reason) && /"force":false/.test(rN.reason) === false && !/"force"/.test(rN.reason),
+  rF.reason + " ｜ " + rN.reason);
+chk("★ N20：收盘链 CLI 也认识 `--refetch`（人工命令与循环走同一条路；`--force` 保留为旧名/别名）",
+  /"--refetch"/.test(fs.readFileSync(P("src", "server", "close_chain.js"), "utf8")) && /HAS\("--force"\) \|\| HAS\("--refetch"\)/.test(fs.readFileSync(P("src", "server", "close_chain.js"), "utf8")));
+
   H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

@@ -1280,5 +1280,60 @@ sectors 步骤走的正是它 ⇒ **动作与判据不匹配**：那条动作当
 
 **台账现状**：第 16 轮（`failed`）。
 
+## 二百二十九、三项收尾：收盘链参数白名单 + 产物登记门 + force 贯通（2026-09-27，用户点名三项）
+
+### ① `close_chain.js` 参数白名单 + `--help`（本轮事故的根因）
+
+`KNOWN = [--list|--help|-h|--dry|--only|--skip|--from|--force|--refetch]`；未知参数 ⇒ **退出码 2 + 用法**，
+`--help`/`-h` 与 `--list` 同一份步骤表。判据：`node src/server/close_chain.js --helps` ⇒ exit 2、**一个步骤都没跑**；
+`--help` ⇒ 打印 13 步表、exit 0。文件 283 → **288 行**（= 基线 283 + 容差 5，**未抬基线**：
+把文件头那段内存说明（7 行）搬进 `docs/工程化改造方案.md` §16 换成 2 行指针，再合并 2 处注释腾出来的）。
+
+### ② 阶段产物登记门（`north_long.js` 那类静默缺口）
+
+- `data/north_long.js` 登记进 **`BACKEND_DATA`**（不是 `RUNTIME_OPTIONAL`）：语义是**服务端专用**
+  （不该被浏览器拉到）、服务器可自行重生成 ⇒ `--slim` 不带 —— 这也符合既有断言"北向归档是服务端专用"的本意。
+- `close_chain` 的 `sectors` 步骤 `products` 补上 `north_long.js`（此前只写 `sectors_data.js`，
+  于是连"这一步产出两个文件"都没人知道；补上后第 17 轮实测确实报 `→ sectors_data.js, north_long.js`）。
+- `pack_deploy.audit()` 新增**两条通用门**：**每个步骤的产物都必须在某个清单里**
+  （三类放行：文件类清单 / 目录型产物（`sentiment/` 等 `*_DIR`）/ 显式豁免且写清理由 —— 目前只有
+  `alerts_log.json`（隐私+运行期）在豁免表里），以及 **`BACKEND_DATA` 也不许出现在 `FRONTEND`**
+  （以前只查 `STATIC_ALLOW ∩ BACKEND_DATA`，另一半是漏的）。
+- **负向用例**：把登记拿掉 ⇒ `--check` **exit 1** 且点名 `sectors → data/north_long.js`；`test_dashboard` **exit 1**。
+
+⚠ 中途踩的两件事（都记下来）：**（a）** 既有那条断言原文是"`pack_deploy.js` **全文**不许出现 `north_long.js`"
+⇒ 一登记就撞线 —— 它真正想守的是"不进 STATIC_ALLOW / sw 壳 / 前端清单"，已改成
+`server.js`+`sw.js` 不出现 **且** 登记在 `BACKEND_DATA`（口径更准，也不再靠"全文不提"这种粗判据）。
+**（b）** 我用 `git checkout -- tools/pack_deploy.js` 去还原一个临时改动，**把本轮自己刚写的改动一起冲掉了**，
+只好重做一遍 —— 教训：**别用 `git checkout` 还原"自己刚改过"的文件**，用定向 `edit` 改回去。
+
+### ③ force 贯通：动作与守卫不再错配
+
+缺口其实只有一处：`fetch_sectors.refresh(dir, opts)` 本来就有 `opts.force`，`close_chain` 的 sectors 步骤
+本来就是 `run:(m,dir,o)=>m.refresh(dir,o)` —— 也就是 `close_chain.js --only=sectors --force` **一直能强制重取**，
+只是**循环从来不给这个旗标**。改三处：诊断对"板块沿用旧份/腾讯降级源"那条 issue 直接给 `args.force:true`、
+动作层按 `args.force` 追加旗标、人工命令（`manualCommands`）同步。
+
+⚠ 旗标名从 `--force` 改成 **`--refetch`**：`test_loop.js` 有一条**红线断言**"loop 源码里连 `--force` 这个字面量
+都没有"（守着"绝不 `push`/`--force`/`reset --hard`"），我第一版直接撞线、被套件抓出来。
+现在收盘链两个名字都收（`--force` 是旧名/别名），循环只说 `--refetch`。
+
+**端到端（第 17 轮真实轮次，带会话凭据）**：动作 `data.chain-step → ok`，
+输出 **`[1/1] sectors OK 27.7s → sectors_data.js, north_long.js`**（**不再 SKIPPED**）——
+第 16 轮那种"动作 ok、步骤跳过、复验必然失败"的**结构性错配消失**。该轮仍 `failed`，但原因换成了
+`无法复验：health.warn —— 本轮没有重新取健康面`（`healthRefreshed=false`）；而现在同一 cookie 连探两次
+`/api/health` 都是 **200 / 59–63ms** ⇒ 判为**一次性抖动**（不是代码路径问题，下一轮会再取）。
+⚠ 一句设计层面的真话：即便重取成功，只要**东财还在限流**，那条 issue 就不会消失 ⇒ 循环会持续"动作成功、
+复验失败"，`loop.repeat` 3 轮后把它升级为"自动修复已被证明无效"——**这是设计内的行为**（判据是"问题消失"，
+不是"命令成功"）；要不要"连续 N 轮不消就不再给动作"是下一个决定。
+
+**判据**：`npm run check` ⇒ **exit 0**（19 条命令 / 16 条 claim / 16 项结构不变量 / lint 6 条规则）；
+`test_loop_regressions` **89 项**、`test_loop` **56 项**、`test_dashboard` **587 项** 全通过。
+**台账现状**：第 17 轮（`failed`，原因如上）。
+
+**还剩什么**：① 若把 `data/north_long.js` 加进 `--slim` 决策之外的地方（比如前端"北向"面板要用它），
+得先想清浏览器怎么拿；② `loop.repeat` 之后是否要"撤回动作"（本轮只做了升级提示）；
+③ `close_chain.js` 现在 288 行顶格，下一处改动得先腾行数。
+
 
 

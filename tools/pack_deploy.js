@@ -267,7 +267,12 @@ const BACKEND_DATA = ["data/daily_bars_long.js", "data/index_bars.js", "data/cyq
    *   部署后期货那一栏少日线上下文且不报错 —— 这正是本文件里"清单驱动"要防的那类静默降级。
    *   与上面三份一样属于"服务器可自行重抓/重生成"，所以 `--slim` 包里同样不带（首次启动跑
    *   `node close_chain.js --only=futuresBars` 或整链即可补齐）。 */
-  "data/futures_bars.js"];
+  /* ★ 北向**日频归档**（`sectors` 步骤的产物之二，与 sectors_data.js 同一次运行写出，约 104KB / 2760 天）：
+   *   把"只能看 20 天"变成"可回放序列"。⚠ 2026-09-27 实测它**不在任何清单里** —— 与 `leftside_watch.json`
+   *   同一类静默缺口（漏登记 = 包里没有它、北向序列在部署机上从零开始且不报错）。
+   *   ⚠ 归这里（**服务端专用**）而不是 `DATA`：不该被浏览器拉到（`test_dashboard` 有"北向归档是服务端专用"的断言），
+   *   且服务器可自行重生成 ⇒ `--slim` 不带。audit() 另有一条通用门盯"**每个步骤的产物都要在某个清单里**"（见 2c）。 */
+  "data/futures_bars.js", "data/north_long.js"];
 /* ④·C **动态** require（`require(path.join(…))`）—— 静态闭包**看不见**参数不是字符串字面量的调用，
  * 所以"看不见 ⇒ 没人管 ⇒ 静默漏包"。规矩（2026-09-27 起机器守）：每一处都要登记在这里 ——
  *   · `expr` 必须**逐字**出现在该文件里（登记过期 ⇒ 报错，防"文件改了、这里没改"）；
@@ -364,6 +369,10 @@ function audit() {
    *     这条以前靠人记，现在是清单驱动的硬校验。 */
   const leaked = BACKEND_DATA.map(base).filter(f => allow.indexOf(f) >= 0);
   if (leaked.length) problems.push("服务端专用数据出现在 STATIC_ALLOW（会被浏览器拉到）：" + leaked.join(", "));
+  /* ★ 同一条纪律的另一半（2026-09-27）：**前端清单**里也不许有服务端专用数据 ——
+   *   以前只查 STATIC_ALLOW，于是"登记进 BACKEND_DATA 却同时被写进 FRONTEND"这条能溜过去。 */
+  const leakedFe = BACKEND_DATA.filter(f => FRONTEND.indexOf(f) >= 0);
+  if (leakedFe.length) problems.push("服务端专用数据出现在 FRONTEND 清单（会被前端拉取）：" + leakedFe.join(", "));
 
   /* 2. 后端 require("../x") 依赖闭包 */
   const need = new Set();
@@ -422,6 +431,25 @@ function audit() {
     });
   } catch (e) { dynBad.push("读不到 close_chain.STEPS：" + e.message); }
   if (dynBad.length) problems.push("动态 require 不在静态闭包里（自 2026-09-27 起必须登记，否则静默漏包）：" + dynBad.join("；"));
+
+  /* 2c. ★ 收盘链**每一步的产物**都必须在某个清单里（2026-09-27）：产物不在清单里 = 部署包里没有它，
+   *   而它既不在 require 闭包里、也没人读 notes ⇒ **静默少一块**（北向序列、左侧清单都栽过）。
+   *   三类放行：① 文件类清单（BACKEND/FRONTEND/DATA/BACKEND_DATA/RUNTIME_OPTIONAL）；
+   *   ② 目录型产物（sentiment/ 这类由 *_DIR 常量整体打包）；③ 显式豁免，且必须写清理由。 */
+  const PRODUCT_EXEMPT = { "data/alerts_log.json": "告警台账含推送记录，属 NEVER（隐私/运行期），故意不上传" };
+  const PROD_DIRS = DIRS.concat([HISTORY_DIR, SENTIMENT_DIR, CROSS_DIR, NEWS_DIR]);
+  const prodList = BACKEND.concat(FRONTEND, DATA, BACKEND_DATA, RUNTIME_OPTIONAL);
+  const prodBad = [];
+  try {
+    require(path.join(DIR, "src", "server", "close_chain.js")).STEPS.forEach(st => {
+      (st.products || []).forEach(pr => {
+        const rel = "data/" + pr;
+        if (prodList.indexOf(rel) >= 0 || PROD_DIRS.indexOf(rel) >= 0 || PRODUCT_EXEMPT[rel]) return;
+        prodBad.push(st.key + " → " + rel);
+      });
+    });
+  } catch (e) { prodBad.push("读不到 close_chain.STEPS：" + e.message); }
+  if (prodBad.length) problems.push("收盘链产物未登记进任何打包清单（部署包里会缺这块且不报错）⇒ 登记进 RUNTIME_OPTIONAL，或写进 PRODUCT_EXEMPT 并说明理由：" + prodBad.join("；"));
 
   /* 3. 清单里的文件是否都在 */
   const missing = [...BACKEND, ...FRONTEND, ...DATA, ...BACKEND_DATA, ...DOCS, ...TOOLS].filter(f => !fs.existsSync(path.join(DIR, f)));

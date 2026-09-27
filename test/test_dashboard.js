@@ -276,7 +276,7 @@ section("1b. 安全响应头（A2）与后端只绑内网（A1）");
     /* ★ 跨目录闭包（2026-09-27）：只认「./」时所有 `../` 依赖连同下游全部隐形 ⇒ `src/shared/trading_days.js` 一直在包外，
      *   而消费方是**顶层 require** ⇒ 服务器上一跑就 MODULE_NOT_FOUND。判据取下界：闭包只随拆分变大（实测 58 → 62）。 */
     let pdOut = ""; try { pdOut = execFileSync(process.execPath, ["tools/pack_deploy.js", "--check"], { cwd: DIR, encoding: "utf8" }); } catch (e) { pdOut = String(e.stdout || "") + String(e.message || ""); }
-    chk("★ 打包器：闭包认跨目录「../」（下界 62，只认「./」时掉到 58）· 后端依赖无未登记项 · 动态 require 无未登记项", pdOut.indexOf("未登记进 BACKEND") < 0 && pdOut.indexOf("动态 require") < 0 && Number((/后端依赖闭包 (\d+) 个模块/.exec(pdOut) || [])[1] || 0) >= 62, "闭包数见 --check 输出");
+    chk("★ 打包器：闭包认跨目录「../」（下界 62，只认「./」时掉到 58）· 后端依赖无未登记项 · 动态 require 无未登记项 · 收盘链产物无未登记项", pdOut.indexOf("未登记进 BACKEND") < 0 && pdOut.indexOf("动态 require") < 0 && pdOut.indexOf("收盘链产物未登记") < 0 && Number((/后端依赖闭包 (\d+) 个模块/.exec(pdOut) || [])[1] || 0) >= 62, "闭包数见 --check 输出");
   })();
   chk("deploy.md 写明 HOST 未设会监听 0.0.0.0", /HOST.*0\.0\.0\.0|0\.0\.0\.0.*HOST/s.test(fs.readFileSync(path.join(DIR, "docs", "deploy.md"), "utf8")));
 
@@ -1680,9 +1680,9 @@ section("8j. 资金纵深（板块·两融·温度计）+ 多端同步 + 备份"
     } catch (e) { probeFail = String((e && e.stdout) || (e && e.message) || e).trim().slice(0, 220); }
     chk("★ 北向归档：写入 / 增量早停（只拉 1 页、新增 0 天）/ 0 行保护（不抹旧数据）",
       !probeFail && /PROBE-OK/.test(probeOut), probeFail || String(probeOut).trim());
-    const pubSurfaces = [path.join(DIR, "server.js"), PUB("sw.js"), path.join(DIR, "tools", "pack_deploy.js")];
-    chk("★ 北向归档是**服务端专用**（不进 STATIC_ALLOW / sw 壳 / 打包前端清单）",
-      pubSurfaces.every(f => !/north_long\.js/.test(fs.readFileSync(f, "utf8"))));
+    const pdm = require(path.join(DIR, "tools", "pack_deploy.js"));
+    chk("★ 北向归档是**服务端专用**：登记在 BACKEND_DATA，且不进 STATIC_ALLOW / sw 壳（另有一条门查它不进前端清单）",
+      [path.join(DIR, "server.js"), PUB("sw.js")].every(f => !/north_long\.js/.test(fs.readFileSync(f, "utf8"))) && pdm.BACKEND_DATA.indexOf("data/north_long.js") >= 0);
   }
 
   /* 多端同步：服务端白名单与前端接入点 */

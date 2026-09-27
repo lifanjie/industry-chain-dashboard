@@ -135,7 +135,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | id | 实际命令 | 为什么安全 |
 |---|---|---|
 | `data.flow-gap` | `node src/server/history_backfill.js --flow-gap --days=<D>` | 只补 `mainFlow/xlFlow/mainPct` 三列、幂等、自带新浪限流退避（`--pace/--conc`）；且 R6 限定只对最近 N 天出手 |
-| `data.chain-step` | `node --expose-gc --max-old-space-size=4096 src/server/close_chain.js --only=<key>` | 复用收盘链的**顺序与守卫**（未到收盘/当天已生成会自动 skipped）；不新增第二条执行路径。⚠ `step=alerts` 会经 `alerts_server` **真推送告警** ⇒ 它带 `sideEffects:["push"]`，默认不执行（R9，要 `--allow-push`） |
+| `data.chain-step` | `node --expose-gc --max-old-space-size=4096 src/server/close_chain.js --only=<key>`（参数 `force:true` 时追加 `--force`） | 复用收盘链的**顺序与守卫**（未到收盘/当天已生成会自动 skipped）；不新增第二条执行路径。⚠ **`force` 是必需的**：`fetch_sectors.refresh()` 有"当天已生成"的幂等守卫，而"板块列表沿用旧份/降级"这类问题**当天**就得重取 ⇒ 不带 force 时动作 ok、步骤 SKIPPED、复验**必然**失败（2026-09-27 §二百二十八实测）。现在诊断对那条 issue 直接给 `force:true`；**其它步骤不给**（别把别人的守卫一起按下去）。⚠ `step=alerts` 会经 `alerts_server` **真推送告警** ⇒ 它带 `sideEffects:["push"]`，默认不执行（R9，要 `--allow-push`） |
 
 ### 5.2 代码动作（`kind:"code"`，必须过 VERIFY 才提交）
 

@@ -197,7 +197,7 @@ function healthActions(obs) {
   const out = [];
   const texts = (obs.health.items || []).filter(x => x.level !== "ok").map(x => x.text).join(" ");
   if (/板块资金流.*(未取到|沿用|未更新)/.test(texts) || /腾讯降级源/.test(texts)) {
-    out.push({ action: "data.chain-step", args: { step: "sectors" }, why: "板块列表沿用旧份/降级：" + "重跑该步即可重取（限流时会如实再标记）" });
+    out.push({ action: "data.chain-step", args: { step: "sectors", force: true }, why: "板块列表沿用旧份/降级：重跑该步**并强制重取**（当天幂等守卫会被 --force 按下；限流时会如实再标记）" });
   }
   if (/日线缓存.*天未更新/.test(texts) || /指数基准.*天未更新|指数基准落后/.test(texts)) {
     out.push({ action: "data.chain-step", args: { step: "bars" }, why: "日线/指数基准陈旧 —— 注意 bars 必须先于 index 跑（顺序在 STEPS 表里）" });
