@@ -123,8 +123,66 @@ chk("★ N88 边界：两个 zip 的 mtime **一模一样**时也要**留下恰�
   fs.readdirSync(d28b).filter(f => /\.zip$/.test(f)).length === 1,
   "剩 " + JSON.stringify(fs.readdirSync(d28b).sort()));
 
-/* ---------------- 4. 这三节**只许在重定向过的目录里删东西**（守卫不许把真 data/ 真 dist/ 当靶子） ---------------- */
-sec("4. 删除类用例的**靶子**必须是重定向过的临时目录（真 `data/` / 真 `dist/` 一个文件都不许少）");
+/* ---------------- 4. 载荷 ↔ 聚合面：**同一个事实两处都要说**（N93；真 spawn CLI 铺一张事实表） ---------------- */
+sec("4. `--status --json` 的载荷里有的事实，`attention`/`needsHuman` 必须有对应的条（N90/N91 两次是手铺出来的，这里把它变成常驻判据）");
+const statJson = (d) => { const r = spawnSync(process.execPath, [P("scripts", "loop.js"), "--status", "--json", "--dir=" + d], { encoding: "utf8", timeout: 120000 }); try { return JSON.parse(String(r.stdout || "").trim()); } catch (e) { return null; } };
+const A = (d, n, over, NOW) => Object.assign({ n: n, at: new Date(NOW - n * 60000).toISOString(), dir: d, phase: "noop", issues: [], executed: [], ledger: { ok: true }, git: { sha: "a" } }, over || {});
+const mkAuditRoot = (tag, build) => {
+  const d = path.join(tmp, "audit-" + tag), NOW = Date.now(), rows = [];
+  const mkBrief = (n) => { const p = path.join(d, "loop_briefs", "round-" + n + ".md"); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, "# 证据包 " + n + "\n", "utf8"); return p; };
+  fs.mkdirSync(d, { recursive: true });
+  const withBrief = (n, over) => Object.assign(A(d, n, over, NOW), { brief: mkBrief(n) });
+  const many = (k) => { for (let i = 1; i <= k; i++) rows.push(withBrief(i)); };
+  if (build(rows, d, withBrief, mkBrief, many, NOW) !== null) fs.writeFileSync(path.join(d, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: rows }, null, 1), "utf8");
+  return d;
+};
+const FACTS = {
+  stale: { re: /天前/, build: (rows, d, w, m, many, NOW) => { rows.push(Object.assign(A(d, 1, { at: new Date(NOW - 30 * 86400000).toISOString() }, NOW), { brief: m(1) })); } },
+  failed: { re: /`failed`\/`unsafe`/, build: (rows, d, w, m, many) => { many(11); rows.push(w(12, { phase: "failed" })); } },
+  unsafe: { re: /`failed`\/`unsafe`/, build: (rows, d, w, m, many) => { many(11); rows.push(w(12, { phase: "unsafe" })); } },
+  ledgerNotWritten: { re: /台账没写成/, build: (rows, d, w, m, many) => { many(11); rows.push(w(12, { ledger: { ok: false, error: "ENOSPC" } })); } },
+  briefNotWritten: { re: /证据包没写成/, build: (rows, d, w, m, many) => { many(11); rows.push(w(12, { briefWrite: { ok: false, error: "EACCES" } })); } },
+  briefMissing: { re: /证据包已不在/, build: (rows, d, w, m, many) => { many(11); rows.push(Object.assign(A(d, 12, { brief: path.join("__NOPE__", "round-12.md") }, Date.now()))); } },
+  revertedNoEvidence: { re: /没有留证记录/, build: (rows, d, w, m, many) => { many(11); rows.push(w(12, { git: { sha: "a", reverted: true } })); } },
+  rollbackGone: { re: /回滚留证不可用/, build: (rows, d, w, m, many) => { many(11); rows.push(w(12, { botched: { ok: true, patch: path.join("__NOPE__", "round-12.patch") } })); } },
+  rollbackWriteFail: { re: /回滚留证不可用/, build: (rows, d, w, m, many) => { many(11); rows.push(w(12, { botched: { ok: false, error: "ENOSPC" } })); } },
+  conflicts: { re: /并发留证/, build: (rows, d, w, m, many, NOW) => { many(12); fs.writeFileSync(path.join(d, "loop_log.json.conflict-2026-09-27T00-00-00-000Z"), JSON.stringify({ version: 1, rounds: [A("D", 13, {}, NOW)] }), "utf8"); } },
+  shapesBad: { re: /形状不对/, build: (rows, d, w, m, many) => { rows.push(w(1, { issues: "坏掉了" })); } },
+  rootMismatch: { re: /另一个数据根/, build: (rows, d, w, m, many, NOW) => { rows.push(Object.assign(A(path.join("__OTHER__", "data"), 1, {}, NOW), { brief: m(1) })); } },
+  waits: { re: /一直没跑/, build: (rows, d, w, m, many) => { many(11); rows.push(w(12, { executed: [{ action: "agent.dossier", status: "pending", detail: "未配置 --agent-cmd" }] })); } },
+  repeats: { re: /连续 ≥3 轮未消/, build: (rows, d, w, m, many) => { many(8); for (let i = 9; i <= 12; i++) rows.push(w(i, { issues: ["flow.missing-old"] })); } },
+  corrupt: { re: /损坏/, build: (rows, d) => { fs.writeFileSync(path.join(d, "loop_log.json"), "{ 这不是 JSON", "utf8"); return null; } }
+};
+const dEmptyAudit = path.join(tmp, "audit-empty");
+const auditRows = Object.keys(FACTS).map(id => { const j = statJson(mkAuditRoot(id, FACTS[id].build)); return { id: id, re: FACTS[id].re, j: j, hit: !!(j && (j.attention || []).some(x => FACTS[id].re.test(x))) }; });
+const jEmpty = statJson(dEmptyAudit);
+auditRows.push({ id: "empty", re: /一轮都没有/, j: jEmpty, hit: !!(jEmpty && (jEmpty.attention || []).some(x => /一轮都没有/.test(x))) });
+const kindsOf = () => { const k = new Set(); auditRows.forEach(x => ((x.j && x.j.attention) || []).forEach(s => k.add(s.replace(/[0-9]+/g, "#").slice(0, 24)))); return k; };
+const miss93 = auditRows.filter(x => !x.j || !x.hit);
+chk("★ N93：**每一个单一事实**都能在聚合面找到对应的条（" + auditRows.length + " 个事实；N90/N91 的两个缺口正是这样被抓到的）—— 且每个夹具的 `attention` 真的非空（守卫不许空转）",
+  auditRows.length >= 15 && !miss93.length && auditRows.every(x => (x.j && x.j.attention || []).length > 0),
+  miss93.length ? miss93.map(x => x.id + "（attention=" + JSON.stringify(x.j && x.j.attention) + "）").join(" / ")
+    : auditRows.length + " 个事实全部命中，各自聚合条数 " + auditRows.map(x => x.j.attention.length).join("/"));
+chk("★ N93 反向（守卫不许空转）：**干净台账**（12 轮全 noop、证据包都在）⇒ 聚合面必须**零条**、`needsHuman:false`、证据包 0 缺失（不能因为「覆盖率」就把正常台账也报成要人看）",
+  (() => { const j = statJson(mkAuditRoot("clean", (rows, d, w, m, many) => many(12))); return !!j && j.rounds === 12 && (j.attention || []).length === 0 && j.needsHuman === false && j.briefs.missing.length === 0; })(),
+  "（12 轮干净台账：attention 空、needsHuman=false、证据包 0 缺失）");
+chk("★ N93：聚合条的**口径种数**下限 —— 这把事实至少要挤出 **12 种不同**的条（防「每个事实都命中同一句万能话」把覆盖率刷绿；口径由 `attentionItems()` 唯一实现产生）",
+  kindsOf().size >= 12, "不同口径 " + kindsOf().size + " 种");
+chk("★ N93：**真台账**上同一个事实两处一致：载荷侧每个非空计数/数组字段（`badRounds`/`conflicts`/`briefs.missing(recorded)`/`ledgerNotWritten`/`briefNotWritten`/`waits`/`rollback` 不可用/`rootMismatch`/损坏）都必须有聚合条；⚠ `revertedNoEvidence` 是**全台账**计数而聚合条走 10 轮窗口（§N58）⇒ 它**允许**「数 > 0 而窗口内为 0」，所以不在这张表里",
+  (() => { const j = statJson(path.dirname(REAL_BRIEFS)); if (!j) return false;
+    const att = (j.attention || []).join(" ");
+    const badRb = (j.rollback || []).filter(f => !f.ok || f.exists === false).length;
+    const facts = [["badRounds", j.badRounds > 0, /形状不对/], ["conflicts", j.conflicts.length > 0, /并发留证|台账不完整/],
+      ["briefs.missing(recorded)", (j.briefs.missing || []).filter(x => x.recorded).length > 0, /证据包已不在/],
+      ["ledgerNotWritten", j.ledgerNotWritten.length > 0, /台账没写成/], ["briefNotWritten", j.briefNotWritten.length > 0, /证据包没写成/],
+      ["waits", (j.waits || []).length > 0, /一直没跑/], ["rollback坏", badRb > 0, /回滚留证不可用/],
+      ["rootMismatch", !!j.rootMismatch, /另一个数据根/], ["corrupt", !!(j.quarantined || j.quarantinePending || j.quarantineError), /损坏/],
+      ["needsHuman", j.needsHuman === true, /./]];
+    return facts.filter(([k, on, re]) => on && !re.test(att)).length === 0 && facts.filter(([, on]) => on).length >= 1; })(),
+  (() => { const j = statJson(path.dirname(REAL_BRIEFS)); return j ? "真台账 " + j.rounds + " 轮 / attention " + j.attention.length + " 条 / needsHuman=" + j.needsHuman : "（真台账读不出来）"; })());
+
+/* ---------------- 5. 这三节**只许在重定向过的目录里删东西**（守卫不许把真 data/ 真 dist/ 当靶子） ---------------- */
+sec("5. 删除类用例的**靶子**必须是重定向过的临时目录（真 `data/` / 真 `dist/` 一个文件都不许少）");
 const realAfter = { briefs: snapDir(REAL_BRIEFS), dist: snapDir(REAL_DIST) };
 chk("★ N92：本套件跑完，真 `data/loop_briefs/` 与真 `dist/` 的**文件名集合逐字未变**（所有 `--apply` 都只落在 `DSH_*_DIR` 指向的临时目录里）",
   realBefore.briefs === realAfter.briefs && realBefore.dist === realAfter.dist &&

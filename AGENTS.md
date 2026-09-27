@@ -15,7 +15,7 @@
 >   **前端 → `public/`（脚本在 `public/js/`、图标在 `public/icons/`）**、数据 → `data/`、源码 → `src/{core,fetch,server,shared}`。
 >   **根目录 297 → 11 个文件**（只剩入口 `server.js`、两个根常量与工程配置）。
 >   P1 优化（评估方案第一批）已完成：**反向依赖 6 → 0、循环依赖 2 → 0、根目录 14 → 11、
->   `tools/dev` 79 → 15**，并补 `.editorconfig` / `.nvmrc` / `deploy/ci.sh` 与 `npm run audit|check`。
+>   `tools/dev` 79 → 15**（N93 的载荷↔聚合审计**没有**新增文件：`scripts/acceptance.js` 把 `tools/dev` 钉在 ≤15，判据直接常驻进 `test/test_loop_cleanup.js` §4），并补 `.editorconfig` / `.nvmrc` / `deploy/ci.sh` 与 `npm run audit|check`。
 >   P2 进行中：**内联 `on*` 207 → 0**（页面标记与合并源口径都是 0）、内联 `<script>` 0（3568 行外链化）、
 >   **页面 `<style>` 0（656 行外链成 `public/css/*.css`，URL 仍扁平）**、
 >   **CSP 已从 Report-Only 收紧为强制**（`script-src` 去掉 `unsafe-inline`/`unsafe-eval`）；
