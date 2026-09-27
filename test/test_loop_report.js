@@ -791,9 +791,9 @@ const A58 = require(P("src", "core", "loop_ledger.js")).attentionItems, mk58 = (
 const oldF58 = { rounds: Array.from({ length: 12 }, (_, i) => mk58(i + 1, i === 0 ? { phase: "failed" } : {})) }, recF58 = { rounds: [mk58(1, { phase: "failed" }), mk58(2, { executed: [{ action: "agent.dossier", status: "pending" }] })] };
 chk("★ N58：`attentionItems()` 把台账事实聚合成「需要人看」的项（最近 10 轮里的 failed/写失败 · 回滚留证 · 并发留证 · 一直没跑 · 连续未消 各自成条）",
   A58(recF58, {}).length === 2 && /最近第 1 轮/.test(A58(recF58, {})[0]) && A58(recF58, { conflictCount: 1, repeats: [{}] }).length === 4, JSON.stringify(A58(recF58, { conflictCount: 1, repeats: [{}] })));
-chk("★ N58：**窗口语义** —— 第 1 轮的 `failed` 落在最近 10 轮之外 ⇒ 一条都不报（否则这一行永远在报警，人就学会忽略它了）",
-  A58(oldF58, {}).length === 0 && A58(oldF58, { conflictCount: 0, repeats: [] }).length === 0, JSON.stringify(A58(oldF58, {})));
-chk("★ N58：CLI 真把它接到 `--status` 上（静态锁：`scripts/loop.js` 里有 `attentionItems(` 调用）", /attentionItems\(/.test(fs.readFileSync(P("scripts", "loop.js"), "utf8")));
-
+chk("★ N58：**窗口语义** —— 第 1 轮的 `failed` 落在最近 10 轮之外 ⇒ 一条都不报（否则这一行永远在报警，人就学会忽略它了）", A58(oldF58, {}).length === 0 && A58(oldF58, { conflictCount: 0, repeats: [] }).length === 0, JSON.stringify(A58(oldF58, {})));
+chk("★ N58/N59：CLI 真把它接到 `--status` 上（静态锁）+ **空台账 / 不存在的数据根都不许崩**（N58 那轮曾在这条路上 `TypeError: … reading 'at'` ⇒ 退出码 3，而 `node --check` 是绿的；20 条门禁也全绿 ⇒ 只有真跑一次才看得见）",
+  /attentionItems\(/.test(fs.readFileSync(P("scripts", "loop.js"), "utf8")) && (() => { const dd = fs.mkdtempSync(path.join(os.tmpdir(), "looprep59-")); try { const run = (dir) => require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--status", "--dir=" + dir], { encoding: "utf8" }); const a = run(path.join(dd, "data")), b = run(path.join(dd, "nope")); return a.status === 0 && /还没跑过任何一轮/.test(String(a.stdout || "")) && b.status === 0; } finally { try { fs.rmSync(dd, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ } } })(),
+  "空台账、不存在的目录 ⇒ 都必须 exit 0");
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

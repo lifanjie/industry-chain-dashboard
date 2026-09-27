@@ -212,10 +212,13 @@ function showStatus(o) {
   /* ★ 下游（含人）读一个数就知道"结构化字段从哪轮起可信"，不必逐轮判 `Array.isArray`。
    *   空串不代表这轮没问题：老轮次**就是没有**该字段，别把缺失当成"0 条"。 */
   if (led.detailFrom) console.log("  `issueDetail` 自第 " + led.detailFrom + " 轮起每轮都有（更早的轮次只当 id 数组用）");
+  if (!led.rounds.length) { console.log("  （空：还没跑过任何一轮）"); return EXIT.OK; }
   /* ★ N58：**先把"要不要人看"摆出来** —— 这一页此前列了一堆事实（failed / 回滚留证 / 并发留证 / 一直没跑 /
    *   连续未消），但"**我到底要不要动手**"这个第一问题没有答案。聚合逻辑在 `loop_ledger.attentionItems()`
    *   （纯函数、可单测：只搬运台账里已记的事实，**相位/写失败只数最近 10 轮**，免得老失败永久报警），
-   *   这里只是给它补上两个"要读盘/要唯一实现"的入参，再照实报"最近一轮到现在多久"。 */
+   *   这里只是给它补上两个"要读盘/要唯一实现"的入参，再照实报"最近一轮到现在多久"。
+   *   ⚠ **必须在"空台账就返回"之后**（N59）：这段要读 `rounds[length-1].at`，排在前面时
+   *   `--status --dir=<空目录>` 会 `TypeError: … reading 'at'` ⇒ **退出码 3**（而 `node --check` 是绿的）。 */
   const conflict = (() => { try { return fs.readdirSync(o.dir).filter(f => /^loop_log\.json\.conflict-/.test(f)).sort(); } catch (e) { return []; } })();
   const rep = require("../src/core/loop_diag.js").repeats(null, { ledger: led });
   const need = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: conflict.length, repeats: rep });
@@ -224,7 +227,6 @@ function showStatus(o) {
   console.log("  " + (need.length ? "⚠ **需要人工确认 " + need.length + " 项**：" + need.join("；")
     : "· **台账里没有需要人工确认的信号**（无 failed/unsafe、无写失败、无留证、无等待、无连续未消）") +
     "（最近一轮：第 " + lastR.n + " 轮，" + ageText + "。⚠ 这只说**台账**，数据面请另跑 `node scripts/loop.js --dry` 看诊断）");
-  if (!led.rounds.length) { console.log("  （空：还没跑过任何一轮）"); return EXIT.OK; }
   /* ★ N49：台账里存的是 **UTC 的 ISO**（`toISOString()`），而本仓其它一切（systemd timer、部署文档、存档命名、
    *   `tz.js` 的约定）都按**本地时间**说话。旧输出把 `at` 一切了事（**连 Z 都切掉**）⇒ 看着就是本地时间：
    *   实测 2026-09-27 那一轮台账记 `15:34:10Z`、本地其实是 **23:34:10**（差 8 小时）—— 而"上一轮到底什么时候
