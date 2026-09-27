@@ -1144,5 +1144,37 @@ Error: Cannot find module 'D:\dsh\src\server\picks_core.js'      ← 实测 exit
 （括号要配对、破折号要收口），收益只有 1KB，**本轮不动** —— 段落级搬运到此为止；
 `§4b 结果级 memo`（约 1.5 KB）是**动手前必读的规矩**，同样不搬。
 
+## 二百二十五、无人值守的凭据自持：循环自己登录换会话（含一处被测试抓到的"重试风暴"）（2026-09-27，用户点名）
+
+上一节留的尾巴：人工贴的 cookie 会过期（会话 7 天 / 记住我 30 天）⇒ 无人值守得定期换。用户点名做掉。
+
+**实现**（`scripts/loop.js`，编排层；`fetchHealth` 本身仍是 `loop_observe` 的唯一实现）：
+新增 `--health-user` / `--health-pass`（**环境变量优先**：`DSH_HEALTH_USER` / `DSH_HEALTH_PASS`，
+命令行参数会进进程列表），`/api/health` 的 origin + `/api/auth/login` 由 `--health-url` 推出，POST JSON
+`{name,pass}` 取 `Set-Cookie` 的 `dsh_sid=…`。**会话被拒（HTTP 401）⇒ 自动换一次会话并重取**（无人值守不必人工换）。
+
+两条纪律（都写进文档与 AGENTS）：
+- **登录失败不重试**：服务端按 IP 计失败次数（`MAX_FAILS=5` ⇒ 锁 5 分钟），重试会把运维自己锁在门外；
+- **密码与 cookie 都不进日志**（只打"凭据登录成功/失败 + HTTP 码"）。
+
+⚠ **第一版被自己写的测试当场抓住**：口令错时会登录 **2 次**（`ensureCookie` 失败后，紧接着那次无 cookie 的
+401 又触发了"换会话重试"）—— 正是要防的锁定风险。改成**只在"本来带着会话、却被服务端拒了"时才重登**
+（判据：调用前是否真的带了 cookie），实测 `登录次数` **2 → 1**。
+
+**守卫**（`test/test_loop_regressions.js` 新增 §N19，八条；套件 **77 → 85 项**）：
+账号登录换会话并读到健康面 / 密码与 cookie 不进日志 / 一次观测只登一次 / **旧 cookie 被拒 ⇒ 自动重登一次** /
+**重登只发生一次** / **口令错只试一次、如实报 HTTP 401 + 服务端原因、不崩（exit 0）、不打印口令** /
+CLI 认识新参数。全部 hermetic（测试内起 `/api/auth/login` 与 `/api/health` 的小服务，异步 `spawn` 子进程）。
+
+**真机验证与一个诚实的边界**：对 8008 上的真服务跑 `--health-url=…` + `DSH_HEALTH_USER=admin`
+⇒ 机制跑通（真的发了登录 POST），服务端回 `HTTP 401 用户名或密码错误（还可尝试 3 次）` ——
+**本机 admin 口令不是默认值**，我没有继续试（再错就把这个 IP 锁 5 分钟）；happy path 由上面的 hermetic 服务验证。
+
+**判据**：`node test/test_loop_regressions.js` ⇒ **85 项全通过**；`node scripts/constraints.js --check` ⇒ 16 条 claim 一致；
+`npm run check` ⇒ **exit 0**。用法同步进 `docs/LoopEngineering方案.md`（§三表格 + §八 ①b）与 AGENTS §0c。
+
+**还剩什么**：口令放在环境变量里会随 `process.env` 传给循环派生的子进程（npm / git 等）—— 同机同用户，风险低，
+但**没有剥离**（循环只剥三个 `*_ALLOW_*`）；真部署建议 systemd `EnvironmentFile=`（权限 600）或只在启动脚本里 export。
+
 
 

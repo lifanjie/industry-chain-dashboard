@@ -622,5 +622,85 @@ chk("★ N18：CLI 认识 `--health-cookie`（拼错的参数不会被静默忽�
   hKnown.code === 0 && !/不认识的参数/.test(hKnown.out));
 hsrv.close();
 
+/* =========================================================================
+ * N19. 无人值守的**凭据自持**：循环自己 POST /api/auth/login 换会话，过期自动重登一次
+ *   为什么需要：`/api/health` 在登录守卫之后，而人工贴的 cookie 会过期（会话 7 天 / 记住我 30 天）
+ *   ⇒ 无人值守必须自己换。两条纪律：① **登录失败不重试**（服务端按 IP 计失败次数，5 次锁 5 分钟，
+ *   重试会把运维自己锁在门外）；② 密码与 cookie **都不进日志**。
+ * ======================================================================= */
+sec("N19 · 健康凭据自持：账号登录换会话 / 过期自动重登一次 / 失败不重试且不打印口令");
+const hits = { login: 0, health: 0 };
+const lsrv = require("http").createServer((rq, rs) => {
+  let body = "";
+  rq.on("data", d => { body += d; });
+  rq.on("end", () => {
+    const p = String(rq.url || "").split("?")[0];
+    if (p === "/api/auth/login") {
+      hits.login++;
+      let j = null; try { j = JSON.parse(body); } catch (e) { j = null; }
+      if (j && j.name === "ops" && j.pass === "pw-1234") {
+        rs.writeHead(200, { "Content-Type": "application/json", "Set-Cookie": "dsh_sid=fresh-token; Path=/; HttpOnly" });
+        rs.end('{"ok":true}');
+      } else { rs.writeHead(401, { "Content-Type": "application/json" }); rs.end('{"error":"用户名或密码错误"}'); }
+      return;
+    }
+    hits.health++;
+    if (p === "/api/health" && /dsh_sid=fresh-token/.test(String(rq.headers.cookie || ""))) {
+      rs.writeHead(200, { "Content-Type": "application/json" });
+      rs.end(JSON.stringify({ level: "warn", headline: "测试健康面", items: [] }));
+      return;
+    }
+    rs.writeHead(401, { "Content-Type": "application/json" }); rs.end('{"error":"unauthorized"}');
+  });
+});
+await new Promise(r => lsrv.listen(0, "127.0.0.1", r));
+const lbase = "http://127.0.0.1:" + lsrv.address().port;
+const runLoop = (args, env) => new Promise(res => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "loopli-"));
+  const ps = require("child_process").spawn(process.execPath,
+    [P("scripts", "loop.js")].concat(args).concat(["--dir=" + tmp]),
+    { cwd: ROOT, env: Object.assign({}, process.env, env || {}) });
+  let out = "";
+  ps.stdout.on("data", d => { out += d; });
+  ps.stderr.on("data", d => { out += d; });
+  ps.on("close", code => {
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+    res({ code: code == null ? 1 : code, out: out });
+  });
+});
+const hLine = o => (o.out.split("\n").filter(x => /健康观测/.test(x))[0] || o.out.slice(0, 160)).trim();
+
+/* ① 账号登录（环境变量；命令行参数会进进程列表 ⇒ 环境变量优先） */
+let n0 = hits.login;
+const li1 = await runLoop(["--once", "--dry", "--health-url=" + lbase + "/api/health"],
+  { DSH_HEALTH_USER: "ops", DSH_HEALTH_PASS: "pw-1234" });
+chk("★ N19：给了账号 ⇒ 循环**自己登录换会话**并读到健康面（无需人工贴 cookie）",
+  li1.code === 0 && /健康观测：warn · 测试健康面/.test(li1.out) && /凭据登录成功/.test(li1.out), hLine(li1));
+chk("★ N19：密码与 cookie **都不进日志**（只报成功/失败）",
+  li1.out.indexOf("pw-1234") < 0 && li1.out.indexOf("fresh-token") < 0);
+chk("N19：一次观测只登录一次", hits.login - n0 === 1, "登录次数 " + (hits.login - n0));
+
+/* ② 会话过期：手里拿着**旧 cookie**（服务端已不认）⇒ 自动重登一次并重取（无人值守的关键一条） */
+n0 = hits.login;
+const li2 = await runLoop(["--once", "--dry", "--health-cookie=dsh_sid=stale",
+  "--health-url=" + lbase + "/api/health"], { DSH_HEALTH_USER: "ops", DSH_HEALTH_PASS: "pw-1234" });
+chk("★ N19：旧会话被拒（HTTP 401）⇒ **自动换一次并重取**，本轮照样读到健康面",
+  li2.code === 0 && /健康观测：warn · 测试健康面/.test(li2.out), hLine(li2));
+chk("N19：重登**只发生一次**（不是重试风暴；服务端按 IP 锁账号，重试会把人锁在门外）",
+  hits.login - n0 === 1, "登录次数 " + (hits.login - n0));
+
+/* ③ 口令错：只试一次、不崩、不打印口令，且如实记"未观测 + 原因" */
+n0 = hits.login;
+const li3 = await runLoop(["--once", "--dry", "--health-url=" + lbase + "/api/health"],
+  { DSH_HEALTH_USER: "ops", DSH_HEALTH_PASS: "wrong-pass-xyz" });
+chk("★ N19：口令错 ⇒ 只试**一次**、不重试（防 IP 锁定），并如实报 HTTP 401 + 服务端原因",
+  hits.login - n0 === 1 && /凭据登录失败：HTTP 401/.test(li3.out) && /健康 未观测/.test(li3.out),
+  "登录次数 " + (hits.login - n0) + " ｜ " + hLine(li3).slice(0, 120));
+chk("★ N19：口令错时**不崩、不打印口令**（退出码仍是 0：健康面缺失不等于整轮失败）",
+  li3.code === 0 && li3.out.indexOf("wrong-pass-xyz") < 0, "exit " + li3.code);
+chk("★ N19：CLI 认识 `--health-user` / `--health-pass`（未登记会被 rejectUnknown 拦下）",
+  !/不认识的参数/.test(li1.out + li2.out + li3.out));
+lsrv.close();
+
   H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

@@ -54,7 +54,7 @@ function badNumbers() {
 /* ---------- 认识的参数（其余一律拒绝） ---------- */
 const KNOWN = ["--once", "--rounds", "--every", "--budget", "--dry", "--auto-commit",
   "--focus", "--skip", "--agent-cmd", "--allow-baseline-update", "--allow-push", "--revert-untracked",
-  "--health-url", "--health-cookie", "--deep", "--json", "--status", "--list-actions", "--dir", "--days",
+  "--health-url", "--health-cookie", "--health-user", "--health-pass", "--deep", "--json", "--status", "--list-actions", "--dir", "--days",
   "--recent-days", "--quiet", "--help", "-h"];
 
 const EXIT = { OK: 0, FAILED: 1, ARGS: 2, INTERNAL: 3, BLOCKED: 4 };
@@ -69,8 +69,12 @@ function parse() {
     allowPush: HAS("--allow-push"), revertUntracked: HAS("--revert-untracked"),
     healthUrl: VAL("--health-url", null), json: HAS("--json"), quiet: HAS("--quiet"),
     /* ★ 凭据通道（2026-09-27）：`/api/health` 在登录守卫**之后**（匿名 401），裸 `--health-url` 取不到。
-     *   环境变量优先（命令行会进进程列表）；两者都没给就是"未观测"，绝不拿 401 的 JSON 当健康面。 */
+     *   三种给法：① `--health-cookie`（现成会话，一次性）② 账号（**循环自己登录换会话**，无人值守用这个；
+     *   会话过期时见下面的"401 ⇒ 换一次会话并重取"）③ 环境变量（`DSH_HEALTH_COOKIE` / `DSH_HEALTH_USER` /
+     *   `DSH_HEALTH_PASS`，命令行会进进程列表，故环境变量优先）。都没给就是"未观测"，绝不拿 401 的 JSON 当健康面。 */
     healthCookie: VAL("--health-cookie", process.env.DSH_HEALTH_COOKIE || null),
+    healthUser: VAL("--health-user", process.env.DSH_HEALTH_USER || null),
+    healthPass: VAL("--health-pass", process.env.DSH_HEALTH_PASS || null),
     dir: VAL("--dir", DATA), days: NUM("--days", null), recentDays: NUM("--recent-days", null)
   };
   o.rounds = o.rounds == null ? 1 : Math.max(1, Math.floor(o.rounds));
@@ -134,6 +138,9 @@ function help() {
     "  --health-url=URL        取 /api/health 当观测输入；给了它，健康驱动的动作才能在动作后**重取**复验",
     "  --health-cookie=CK      /api/health **需要登录**（匿名 401）⇒ 带上会话 Cookie，如 `dsh_sid=…`；",
     "                          推荐用环境变量 DSH_HEALTH_COOKIE（命令行参数会进进程列表）",
+    "  --health-user=NAME      **账号**（配合 --health-pass / DSH_HEALTH_USER + DSH_HEALTH_PASS）：循环自己",
+    "  --health-pass=PASS      POST /api/auth/login 换会话，**会话过期会自动重登一次**（无人值守不用管 cookie 过期）；",
+    "                          登录失败**不重试**（服务端按 IP 计失败次数，5 次锁 5 分钟）",
     "  --deep                  改动落到选股链时加跑 test_picks --fast",
     "  --json                  机器可读输出",
     "  --status                打印台账摘要后退出",
@@ -217,18 +224,66 @@ async function main() {
   const steps = require("../src/server/close_chain.js").STEPS;
   const log = o.json ? () => { } : (o.quiet ? () => { } : (s) => console.log(s));
 
-  /* 轮首的观测输入之一：/api/health。取不到就记"未观测"——**不猜等级**，也不拿 401 的 JSON 冒充健康面。 */
+  /* 轮首的观测输入之一：/api/health。取不到就记"未观测"——**不猜等级**，也不拿 401 的 JSON 冒充健康面。
+   * ★ 会话**过期也能自己救**（2026-09-27）：拿不到会话且给了账号 ⇒ POST /api/auth/login 换一个；
+   *   会话被拒（HTTP 401）时**再换一次并重取**（无人值守不必人工定期换 cookie）。 */
+  const loginUrl = (() => { try { return new URL(o.healthUrl).origin + "/api/auth/login"; } catch (e) { return null; } })();
+  let healthCookie = o.healthCookie || null, loginTried = false, loginNote = "", relogin = 1;
+  const postJson = (url, body) => new Promise((resolve) => {
+    let lib = null;
+    try { lib = /^https:/.test(url) ? require("https") : require("http"); } catch (e) { resolve({ error: "取不到 http 模块" }); return; }
+    const u = new URL(url), data = Buffer.from(JSON.stringify(body), "utf8");
+    let req = null;
+    try {
+      req = lib.request({ hostname: u.hostname, port: u.port || (u.protocol === "https:" ? 443 : 80),
+        path: u.pathname + u.search, method: "POST", timeout: 8000,
+        headers: { "Content-Type": "application/json", "Content-Length": data.length } }, (res) => {
+        let b = ""; res.setEncoding("utf8");
+        res.on("data", (d) => { b += d; });
+        res.on("end", () => {
+          let j = null; try { j = JSON.parse(b); } catch (e) { j = null; }
+          resolve({ code: res.statusCode, json: j, cookie: ((res.headers["set-cookie"] || [])[0] || "").split(";")[0] });
+        });
+      });
+    } catch (e) { resolve({ error: String(e.message || e) }); return; }
+    req.on("timeout", () => { try { req.destroy(); } catch (e) { /* 已关 */ } resolve({ error: "登录请求超时" }); });
+    req.on("error", (e) => resolve({ error: "登录请求失败：" + String(e.message || e) }));
+    req.write(data); req.end();
+  });
+  /* 用账号换一次会话。⚠ **失败不重试**：服务端按 IP 计失败次数（5 次锁 5 分钟），重试会把运维自己锁在门外。
+   * ⚠ 密码与 cookie 都不进日志（只报成功/失败与 HTTP 码）。 */
+  const ensureCookie = async () => {
+    if (healthCookie) return healthCookie;
+    if (loginTried || !loginUrl || !o.healthUser || !o.healthPass) return null;
+    loginTried = true;
+    const r = await postJson(loginUrl, { name: o.healthUser, pass: o.healthPass });
+    if (r.cookie && /^dsh_sid=/.test(r.cookie)) { loginNote = "凭据登录成功（会话已换到；密码与 cookie 都不打印）"; healthCookie = r.cookie; }
+    else loginNote = "凭据登录失败：" + (r.error || ("HTTP " + r.code + " " + ((r.json && r.json.error) || "")));
+    return healthCookie;
+  };
   let healthFail = null;
   const onFail = (why) => { healthFail = why; };
-  const fetchHealth = o.healthUrl
-    ? () => observeMod.fetchHealth(o.healthUrl, { timeoutMs: 8000, cookie: o.healthCookie, onFail: onFail })
-    : null;
+  const fetchOnce = () => observeMod.fetchHealth(o.healthUrl, { timeoutMs: 8000, cookie: healthCookie, onFail: onFail });
+  const fetchHealth = o.healthUrl ? async () => {
+    healthFail = null;
+    await ensureCookie();
+    const used = healthCookie;                     /* 本次是否**带着会话**去取（决定要不要换会话重试） */
+    let h = await fetchOnce();
+    /* ⚠ 只在"**本来有会话**、却被服务端拒了"时才换会话重试：否则口令错会连试两次
+     *   （服务端按 IP 计失败次数，5 次锁 5 分钟）—— 这是测试 N19 抓到的真缺陷。 */
+    if (!h && used && /HTTP 401/.test(healthFail || "") && relogin > 0 && o.healthUser && o.healthPass) {
+      relogin--; healthCookie = null; loginTried = false;             /* 会话过期 ⇒ 换一次并重取 */
+      if (await ensureCookie()) { healthFail = null; h = await fetchOnce(); }
+    }
+    return h;
+  } : null;
   let health = null;
   if (fetchHealth) {
     health = await fetchHealth();
     if (!o.json) console.log("健康观测：" + (health ? (health.level || "?") + " · " + health.headline
       : "取不到（" + o.healthUrl + (healthFail ? "：" + healthFail : "") +
-        (healthFail && !o.healthCookie ? " —— /api/health 需要登录凭据，给 --health-cookie 或 DSH_HEALTH_COOKIE" : "") + "）"));
+        (healthFail && !healthCookie ? " —— /api/health 需要登录凭据：给 --health-cookie，或账号 --health-user/--health-pass（环境变量 DSH_HEALTH_*）" : "") + "）") +
+      (loginNote ? "　｜ " + loginNote : ""));
   }
 
   const common = {

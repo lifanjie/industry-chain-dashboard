@@ -279,9 +279,11 @@
 台账在**提交之后**写（记账不该被提交失败连累），所以别把它挪到提交之前去追"提交后工作区全干净"。
 常用：`npm run loop:dry`（只看诊断与计划，不写任何文件）· `npm run loop:status`（看台账）·
 `npm run loop -- --once --auto-commit --health-url=http://127.0.0.1:8008/api/health`（全自主一轮）。
-⚠ **健康面要登录**：`/api/health` 在守卫之后（匿名 401）⇒ 先设 `DSH_HEALTH_COOKIE='dsh_sid=…'`（会话可从浏览器
-F12 或 `data/sessions.json` 取；命令行 `--health-cookie` 也行，但会进进程列表）。只认 **2xx 且带 `level`** 的响应，
-否则记「未观测（HTTP 401 / 形状不像）」—— 不拿 401 的 JSON 冒充观测（2026-09-27 修的假观测，见方案 §三的表格）。
+⚠ **健康面要登录**：`/api/health` 在守卫之后（匿名 401）⇒ 给**账号** `DSH_HEALTH_USER` / `DSH_HEALTH_PASS`
+（无人值守用这个：循环自己 POST `/api/auth/login` 换会话，**会话过期会自动重登一次**），或给现成会话
+`DSH_HEALTH_COOKIE='dsh_sid=…'`（浏览器 F12 / `data/sessions.json` 取）。⚠ **登录失败不重试**（服务端按 IP 计
+失败次数，5 次锁 5 分钟）；密码与 cookie **都不进日志**。只认 **2xx 且带 `level`** 的响应，否则记
+「未观测（HTTP 401 / 形状不像）」—— 不拿 401 的 JSON 冒充观测（2026-09-27 修的假观测，见方案 §三的表格）。
 
 ⚠ **确定性修复器库之外的改进靠 `--agent-cmd`**：循环提供的是可信执行外壳（干净起点 → 证据包 → 门外验证 →
 绿了提交 / 红了回滚），它**不自称能发明因子**（那属方法论证伪）。

@@ -79,7 +79,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | 观测项 | 来源（单一真相源） | 为什么 |
 |---|---|---|
 | 数据健康等级与逐条结论 | **HTTP `GET /api/health`**（推荐同轮带上 `--health-url`） | 服务在跑时，循环看到的和用户看到的**是同一份结论**；服务没跑时该项记 `未观测`，不猜 |
-| ↳ 取健康面的**凭据** | `--health-cookie=…` / 环境变量 **`DSH_HEALTH_COOKIE`**（环境变量优先） | `/api/health` 在**登录守卫之后**（匿名 401）⇒ 裸 `--health-url` 拿不到。⚠ 2026-09-27 修掉一条**假观测**：旧 `fetchHealth` 只 `JSON.parse`，把 401 的 `{"error":"unauthorized"}` 当成健康面（实测打印「健康观测：? · undefined」）⇒ `health.unobserved` 消失、健康规则永不触发，**比"未观测"更坏**。现在只认 **2xx 且带 `level`**，否则记「未观测（HTTP 401 / 形状不像）」 |
+| ↳ 取健康面的**凭据** | **账号**（`--health-user`/`--health-pass` 或环境变量 `DSH_HEALTH_USER`/`DSH_HEALTH_PASS`；循环自己 `POST /api/auth/login` 换会话）· 或现成会话 `--health-cookie` / `DSH_HEALTH_COOKIE` | `/api/health` 在**登录守卫之后**（匿名 401）⇒ 裸 `--health-url` 拿不到。**无人值守给账号**：会话过期（HTTP 401）会**自动换一次并重取**，不必人工换 cookie。⚠ **登录失败不重试**（服务端按 IP 计失败次数，5 次锁 5 分钟 ⇒ 重试会把运维锁在门外）；密码与 cookie **都不进日志**。⚠ 2026-09-27 修掉一条**假观测**：旧 `fetchHealth` 只 `JSON.parse`，把 401 的 `{"error":"unauthorized"}` 当成健康面（实测打印「健康观测：? · undefined」）⇒ `health.unobserved` 消失、健康规则永不触发，**比"未观测"更坏**。现在只认 **2xx 且带 `level`**，否则记「未观测（HTTP 401 / 形状不像）」 |
 | 链产物新鲜度/缺失 | `close_chain.js` 的 **`STEPS` 表**（`products` 字段） | 产物的唯一权威清单就是那张表；另抄一份必然漂移 |
 | 上轮/连续命中情况 | `data/loop_log.json`（由 `loop_core` 读出来当 `diagnose` 的 `ctx.ledger`） | **`loop_observe` 不读台账**（审计抓过这条：旧文档写它读，实际全文不出现 `ledger`）；台账只服务自省规则 `loop.repeat` |
 | 历史存档资金流缺口 | `data/history/YYYYMMDD.json` 的 `mainFlow` / `mainFlowCarriedFrom` / `flowSources` | 这是"连续资金流归零"的根因面，`/api/health` **只覆盖到"存档覆盖行数"**层 |
@@ -224,9 +224,11 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 # ① 看它现在诊断出什么、打算做什么（不写任何文件）—— 永远先跑这个
 node scripts/loop.js --once --dry
 
-# ①b 健康面**要登录**（/api/health 在守卫之后，匿名 401）：导出一次会话凭据再跑
-#     浏览器里 F12 复制 `dsh_sid=…`，或从 `data/sessions.json` 里取一条未过期会话
-export DSH_HEALTH_COOKIE='dsh_sid=…'          # 命令行 --health-cookie 也行，但会进进程列表
+# ①b 健康面**要登录**（/api/health 在守卫之后，匿名 401）。两种给法：
+#      · 无人值守：给**账号**，循环自己换会话，过期自动重登一次（密码别写在命令行，用环境变量）
+export DSH_HEALTH_USER='admin' DSH_HEALTH_PASS='…'
+#      · 一次性：贴现成会话（浏览器 F12 或 data/sessions.json 取）
+# export DSH_HEALTH_COOKIE='dsh_sid=…'
 
 # ② 只看数据面（不碰代码），一轮
 node scripts/loop.js --once --focus=data --health-url=http://127.0.0.1:8008/api/health
