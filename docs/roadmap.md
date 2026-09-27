@@ -727,10 +727,16 @@ N22 的"连续 ≥3 轮才撤下 `force` 动作"永远不成立 ⇒ 那个 **28s
 **真跑复核（干净树、真台账）**：
 
 ```
-改前（HEAD 2831920）：--status 的连续视图只有 flow.* ×22；dry 诊断里没有 loop.repeat:health.warn
-改后（本轮提交）：  --status 连续视图多出 `health.warn —— 连续 5 轮`
-                        dry 诊断多出 `[warn]（⇧ 已升级：原等级 info → warn，连续 5 轮未消） loop.repeat:health.warn`
+改前（HEAD 2831920）：--status 连续视图只有 flow.* ×22（health.warn 归 0）；dry 诊断里没有 loop.repeat:health.warn
+改后（干净树真跑第 23 轮，HEAD 76fe39b）：
+  诊断 7 条，含 [warn]（⇧ 已升级：原等级 info → warn，连续 5 轮未消） loop.repeat:health.warn
+  计划 1 个动作：[agent] agent.dossier → pending（未配 --agent-cmd ⇒ 只出证据包、代码零改动）
+  本轮 deferred，用时 1.8s          ← 改前同一状态是 noop +「无事可做 ⇒ 收敛」
+  --status：第 23 轮  deferred  issues=7  动作=0  **验证=无需**   ← N24 的第三格第一次出现在生产台账上
+            连续视图多出 `health.warn —— 连续 5 轮`（另 `health.unobserved` 已连续 3 轮 ⇒ 照 N16 升 warn）
 ```
+⇒ 三轮修的联动在这一轮全被真跑命中：N26（连续不再被一次观测不到清零）⇒ N25（合成告警带动作）⇒
+N22 的 force 门将来才有机会生效；N24 的 `验证=无需` 同轮第一次落到真台账上。
 
 **判据**：`node test/test_loop_report.js` ⇒ **13 项全通过**（新增 §N26 四条：生产台账的真实形状
 `[health.warn×3, health.unobserved×2] ⇒ health.warn×3` + 三条负向：观测到即归零 / 不够 3 轮不升级 /
