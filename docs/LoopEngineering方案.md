@@ -69,6 +69,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | R10 | **失败必须是失败**：`phase` 一律从 `executed` + **阶梯分档**派生，从不默认成功；清单共 8 个：`failed`/`blocked`/`deferred`/`nochange`/`unsafe`/`noop`/`verified`/`committed` | `loop_core` 的 phase 派生 | 「全部动作失败 ⇒ phase=failed 且 stop=true」+「phase 的初值不是 `"ok"`」+「`unsafe` 轮不提交」 |
 | R10b | **硬判据失败单独进退出码**：缺口未下降 / 存档可读天数减少 / 冒出新的 blocker ⇒ 退出码非 0，**即使代码侧过了全门并已提交** | `loop_verify` 的 `hard:true` 三条 + `ladder().dataHardOk` + CLI 的 `hardData` | 「硬判据失败 ⇒ dataHardOk=false」「软失败（某条 issue 没消失）⇒ ok=false 但 dataHardOk=true」+「退出码契约 1 / 4」 |
 | R11 | **"我修不了"不许说成"没事可做"** ——**两种形态都要挡住**：① 计划为空但有 blocker；② 计划非空但动作全被闸门挡下且仍有 blocker | `converged = plan 为空 && 无 blocker`；两种形态都记 `blocked`、退出码 **4** | 「计划为空 + blocker ⇒ blocked、converged=false」「动作全被挡下 + blocker ⇒ blocked（**不是 deferred**）」+「无 blocker 且只 pending 才是 deferred」 |
+| R12 | **参数取值不许静默回落默认值**：数值参数非数字/为空 ⇒ 退出码 **2**（旧实现 `NUM()` 回落默认值 —— `--budget=4O` 等于**关掉无人值守的时间闸门**、`--every=abc` 会立刻真跑一轮） | `scripts/loop.js` 的 `badNumbers()`（`validateValues()` 的第一道，早于任何执行/取健康面） | 「数值参数非数字 ⇒ 退出码 2」+「**一轮都没跑**（台账没被写出来、没打印轮次横幅）」+「合法数值照旧放行」（`test/test_loop_regressions.js`） |
 
 ## 三、观测面（OBSERVE）—— **不重复实现任何已有判定**
 
@@ -233,14 +234,23 @@ node scripts/loop.js --list-actions
 
 ## 九、测试与门禁（本方案自己不例外）
 
-- 守卫在**两套**里（共用 `test/_loop_fixtures.js` 的夹具与脚手架，**不各抄一份**；
+- 守卫在**三套**里（共用 `test/_loop_fixtures.js` 的夹具与脚手架，**不各抄一份**；
   ⚠ **项数不写死** —— 本仓纪律是"项数由套件自己打印"（它在这一节里漂过两次：103 → 111 → 128），
   离线注入、不跑真 git / 真 npm / 真网络、< 1s）：
-  `test/test_loop.js`（55 项）管四层单元，`test/test_loop_safety.js`（71 项）管跨层安全不变量。
+  `test/test_loop.js` 管四层单元，`test/test_loop_safety.js` 管跨层安全不变量，
+  `test/test_loop_regressions.js` 管**只在真跑里现过形**的三条（见下 N6/N7/N8）。
+  （⚠ **项数不由本文复述** —— 权威是套件自己打印的那行与 `scripts/assert_counts.json` 的基线：
+  这一节历史上写死过 103 / 111 / 128，还把 `test_loop_safety` 写成 **71** 而实际是 **73**，
+  两次都是"加了断言没人回来改"；`AGENTS.md` §0c 也因此**不写**项数。）
   ⚠ 拆分的理由是**硬的**：原先一个文件 871 行，越过 lint 对新文件的 800 行硬上限；按关注点切开后
-  两个文件都在 800 以下 ⇒ **不再需要长度豁免**。拆分时断言站点与运行期项数**按文件重分布、总量守恒**
-  （126 → 55 + 71），这是**没有删任何断言**的机械搬家，`constraints` / `assert_counts` 的基线各自用
-  留痕开关记录了一次。
+  两个文件都在 800 以下 ⇒ **不再需要长度豁免**。拆分时断言站点与运行期项数**按文件重分布**，
+  是机械搬家（`c5298a0` 起标签级比对：丢 0 条 / 重复 0 条 / 3 条改写 / 新增 17 条），
+  `constraints` / `assert_counts` 的基线各自用留痕开关记录了一次**内容重分布**（不是放宽）。
+  ⚠ **第二次拆分（2026-09-27，同样没有抬高任何棘轮）**：N6/N7/N8 的回归要加 14 条断言，
+  而 `test_loop_safety.js` 已贴着长度棘轮（基线 576，容差 5 行）—— 棘轮的设计意图就是"真需要更长就**拆分**"，
+  于是第三条套件独立成 `test/test_loop_regressions.js`（新文件 132 行，未入长度基线）；
+  同时 `loop_core.js` 那处改动靠**把逻辑抽成纯函数 `dataWrittenIgnored()`** 压到 **+5 行**（正好在容差内）。
+  `check` / `test:all` / `deploy/ci.sh` 三处同步登记（CI 一致性由 ⑥ 的 ⓓ 守着）。
   · 16 条诊断规则**逐条**用夹具触发（审计 A17.4 抓过这条：旧文档写"逐条验"，实测只覆盖 5/16）；
   · 观测的负向用例（坏 JSON 必须报错而不是静默 0 缺口 / 读不出来的日期不算缺口）；
   · 动作白名单的四道闸门（未登记拒执行、写基线默认不动、有副作用默认不动、`pending` 不算成功）；
@@ -250,11 +260,27 @@ node scripts/loop.js --list-actions
     `git status` 按两者之差算出来）——A1 全失败、A2 git 读不到、A3 无健康面、A5 提交面、
     A7 blocked、A11 stop、A13 台账留证、A14 台账结果；
   · CLI 的参数**与取值**白名单、退出码语义（含**端到端**验 1 与 4 —— 那是 cron 唯一读的维度）；
+  · **N6（数值参数的取值也进白名单）**：`loop.js` 的 `NUM()` 原来对非数字**静默回落默认值**
+    （`isFinite(x) ? x : d`）⇒ 实测 `node scripts/loop.js --every=abc` **真的跑了一轮**（执行了
+    `data.flow-gap` 的网络动作、写下台账第 7 轮）并以 1 退出；最阴的是 `--budget=4O` —— `if (o.budget)` 为假
+    ⇒ **悄悄关掉无人值守的时间闸门**。现在 `--rounds/--every/--budget/--days/--recent-days` 的取值
+    非数字或为空一律 **exit 2**，且断言"台账没被写出来" ⇒ 证明**一轮都没跑**（旧实现在这条上必红）。
+  · **N7（"数据根被忽略"的判据是写入物，不是目录本身）**：本仓 `.gitignore` 是**内容级** `data/*`
+    ⇒ `git check-ignore -q -- D:\dsh\data` 实测退出 **1**（目录不算"被忽略"），而
+    `data/loop_log.json` / `data/loop_briefs/round-1.md` 退出 0 —— 旧判据看目录，于是**真仓库里每轮误报**
+    "台账会让工作区变脏"，而且它给的修法（把 `data/` 加入 .gitignore）**正好会砸掉** `!data/presets.js`
+    那三条否定规则。判据抽成纯函数 `loop_core.dataWrittenIgnored()`（探那两个**要写的文件**），
+    离线可测，含"半覆盖也要报警"与"数据根不在仓库内 ⇒ null"两条负向用例。
+  · **N8（自省结论必须出现在人看的那一面）**：`loop.repeat`（同一 issue 连续 ≥3 轮未消）算出来后
+    **只有证据包 `loop_briefs/round-N.md` 看得到** —— `--status` 的台账视图里六行长得一模一样，
+    读的人得自己逐行 diff（起点实测：7 轮台账里 `flow.missing-recent` 等 4 条已连续 7 轮）。
+    现在 `--status` 末尾点名「连续 ≥3 轮未消」，**用的是唯一实现 `loop_diag.repeats()`**（不许 CLI 自己再数一遍，
+    有静态锁），stdout 的诊断行也带 `（已连续 N 轮未消）` 前缀。负向用例：**断了就不算连续**（各命中 2 轮不报）。
 - 另有一条**不进程 `npm run check`** 的真 git 守卫：`scripts/loop_a4_selfcheck.js`（`npm run loop:a4`，
   已登记进 `deploy/ci.sh`）。它跑真 git，验"git 的字节 → 还原 → 再交给 git"这条往返，
   含**反向对照**（把旧的错误输入喂给 git，确认它真的失败）与**重命名方向**（文本 vs `-z` 相反）。
   离线套件不跑真 git（契约是 <1s、零副作用），两者分工不同，别合并。
-- 已登记：`npm run check`（含 `test_loop.js` 与 `test_loop_safety.js`）→ `deploy/ci.sh` → `constraints` 基线。
+- 已登记：`npm run check`（含三套环路套件）→ `deploy/ci.sh` → `constraints` 基线。
 - 本文件里的"实测数字"（缺口分布等）来自 `data/history/` 实测，可随时用
   `node scripts/loop.js --once --dry --json` 复核。
 

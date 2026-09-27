@@ -44,6 +44,19 @@ const LEDGER_CAP = 200;
 const BRIEF_DIR = "loop_briefs";
 const NODE = process.execPath;
 
+/** 数据根在仓库内时，判"**循环要写的文件**会不会被 git 忽略"；不在仓库内返回 null。
+ *  ⚠ 判据必须是写入物而不是目录本身：本仓 `.gitignore` 是**内容级** `data/*` ⇒
+ *  `git check-ignore -q -- D:\dsh\data` 实测退出 **1**（目录不算被忽略），而 `data/loop_log.json`
+ *  与 `data/loop_briefs/round-1.md` 退出 0。看目录会**每轮误报**，且它给的修法（目录级 `data/`）
+ *  正好会砸掉 `!data/presets.js` 那三条否定规则（见 .gitignore 自己的注释）。 */
+function dataWrittenIgnored(root, dir, run) {
+  const rel = path.relative(root, dir);
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return null;
+  const probes = [path.join(rel, LEDGER_NAME), path.join(rel, BRIEF_DIR, "round-1.md")];
+  const ignored = probes.every(p => run("git", ["check-ignore", "-q", "--", p], { cwd: root, timeoutMs: 30000 }).code === 0);
+  return { rel: rel, probes: probes, ignored: ignored };
+}
+
 /* =============================================================================
  * 台账（只增；超上限从头截断 —— 保留"最近"的轮次）
  * ==========================================================================*/
@@ -136,22 +149,13 @@ async function runRound(opts) {
   else log("  工作区干净（HEAD " + String(git.head || "").slice(0, 8) + " on " + git.branch + "）");
 
   /* ★ 复核者列的"可疑但未确证"第 2 条落地 —— 它其实是**与 A4/N3 同一类**的自伤路径：
-   *   数据根若在仓库内**且未被 `.gitignore` 覆盖**，那么台账与证据包会让工作区**每轮结束时都是脏的**
-   *   ⇒ 下一轮 R2 直接把全部代码动作剔掉（而且台账上看起来"这轮很干净"）。
-   *   这里在轮首点出来：把"静默自伤"变成"看得见的一句话 + 明确的修法"。
-   *   （本仓的 `data/` 已被 `.gitignore` 覆盖，所以默认不会触发；触发的是把 `--dir` 指到仓内别处的人。） */
-  let dataDirInRepo = false;
-  if (gitUsable) {
-    const rel = path.relative(root, dir);
-    if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
-      const ig = run("git", ["check-ignore", "-q", "--", dir], { cwd: root, timeoutMs: 30000 });
-      if (ig.code !== 0) {
-        dataDirInRepo = true;
-        log("  ⚠ 数据根在仓库内（" + rel + "）且**未被 .gitignore 覆盖** ⇒ 台账/证据包会让工作区变脏，" +
-          "下一轮会因「起点不干净」禁用代码动作。修法：把数据根移出仓库，或把 `" + rel + "/` 加入 .gitignore。");
-      }
-    }
-  }
+   *   数据根若在仓库内**且写入物未被 `.gitignore` 覆盖**，台账与证据包会让工作区**每轮结束时都是脏的**。
+   *   ⚠ 判据是"**循环要写的文件**会不会被忽略"，不是"数据目录本身会不会被忽略" —— 详见 dataWrittenIgnored()。 */
+  const dd = gitUsable ? dataWrittenIgnored(root, dir, run) : null;
+  const dataDirInRepo = !!(dd && !dd.ignored);
+  if (dataDirInRepo) log("  ⚠ 数据根在仓库内（" + dd.rel + "）且**写入物未被 .gitignore 覆盖**（查了 " + dd.probes.join(" / ") + "）" +
+    " ⇒ 台账/证据包会让工作区变脏，下一轮会因「起点不干净」禁用代码动作。修法：把它按**内容级**忽略 = `" + dd.rel + "/*`" +
+    "（⚠ 别写目录级的 `" + dd.rel + "/`：那会让 `!" + dd.rel + "/x.js` 这类否定规则失效）。");
 
   const gates = o.probe === false ? null : probeGate({ root: root, run: run, timeoutMs: o.probeTimeoutMs });
   if (gates) log("  门禁探针 lint：" + (gates.ok ? "全绿" : gates.violations.length + " 处违例"));
@@ -166,7 +170,7 @@ async function runRound(opts) {
   const dctx = { gates: gates, git: git, ledger: led, agentCmd: o.agentCmd, withPicks: focus.indexOf("picks") >= 0 };
   const diag = diagMod.diagnose(obs, dctx);
   log("  诊断：" + diag.issues.length + " 条（blocker " + diag.counts.blocker + " / warn " + diag.counts.warn + " / info " + diag.counts.info + "）");
-  diag.issues.forEach(i => log("    [" + i.level + "] " + i.id + " —— " + i.title));
+  diag.issues.forEach(i => log("    [" + i.level + "]" + (i.escalated ? "（已连续 " + i.repeated + " 轮未消）" : "") + " " + i.id + " —— " + i.title));
 
   /* ---- 计划：按 focus 过滤 + 剔除不该自动执行的 ---- */
   let plan = diagMod.plan(diag.issues, { focus: focus, skip: o.skip, steps: o.steps });
@@ -440,5 +444,6 @@ function sleepSync(ms) {
 
 module.exports = {
   runRound, runLoop, loadLedger, saveLedger, ledgerPath, probeGate, parseLintViolations, sleepSync,
+  dataWrittenIgnored,
   LEDGER_NAME, LEDGER_CAP, BRIEF_DIR, NODE
 };

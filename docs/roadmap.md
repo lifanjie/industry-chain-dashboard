@@ -1334,3 +1334,58 @@ A5 的'提交后不残留脏文件'是否成立？" 不成立 —— 而且后�
 **下一次改动很可能又超容差**，届时要么按复核者建议把容差改成 `max(5, 2%)`，要么规定
 "修复+注释必须伴随一次显式拆分"（他给的两个选项），要么由我拆 `loop_core`（把 phase 派生抽成
 `loop_phase.js`，约 -60 行）。这三条都需要用户拍板，因为都动门禁或动结构。
+
+## 二百零四、Loop Engineering 能力盘点：契约一件不缺，但"实跑"又抓到三处（N6/N7/N8）（2026-09-27）
+
+**起因**：用户问"你已经具备 Loop Engineering 的全部功能了吗"。这不该用"是"回答 —— 先按契约逐条对账，再看实跑。
+
+**① 逐条对账（全部实测）**
+
+| 契约项 | 判据命令 | 实测 |
+|---|---|---|
+| 诊断规则表 | `node -e "console.log(require('./src/core/loop_diag.js').RULES.length)"` | **16** 条，四条 focus = `data,picks,gate,robust`，与 `--focus` 白名单一致 |
+| 动作白名单 | `node scripts/loop.js --list-actions` | **6** 个，两道闸门（写基线 / 有副作用）都标了出来 |
+| 红线表 §2 的"实现处" | 逐符号 grep 计数 | 12 个名字（`runRound`/`gitUsable`/`gitLostMidRound`/`revertHint`/`writesBaseline`/`childEnv`/`GATE_LOOSENING_ENV`/`sideEffectsOf`/`CLEAN_EXCLUDES`/`orderChainSteps`/`dataHardOk`/`freshRequired`）**全部真实存在** |
+| 验证阶梯 / 退出码 / 台账 8 种 phase | `node scripts/loop.js --help` + 两套套件 | L1–L4、0/1/2/3/4、`dry/noop/blocked/deferred/nochange/verified/committed/unsafe/failed` 都在；端到端验过 1 与 4 |
+| A4 真 git 往返 | `npm run loop:a4` | **8 项通过**（含反向对照：旧输入确实让 git `fatal: Invalid path`） |
+| 收口门禁 | `npm run check` | 改前 **exit 0**（18 条命令；本轮加套件后 **19** 条 —— 条数看 `package.json` 的 `scripts.check`，别复述） |
+
+**结论：契约里的功能一件不缺。缺的是"只有实跑才会暴露"的那类东西** —— 本仓的老规矩：文档说成立 ≠ 代码成立。
+
+**② N7：真仓库里每轮误报"数据根没被 .gitignore 覆盖"（判据看错了对象）**
+- 实测：`git check-ignore -q -- D:\dsh\data` → **1**；`data/loop_log.json`、`data/loop_briefs/round-1.md` → **0**。`.gitignore` 用的是**内容级** `data/*`。
+- 旧判据探的是**目录本身** ⇒ 每个轮首都打印"台账/证据包会让工作区变脏，下一轮会禁用代码动作"，而实测第 6/7 轮结束时工作区都是干净的。
+- 更糟的是它给的修法（"把 `data/` 加入 .gitignore"）**正好会砸掉** `!data/presets.js` 那三条否定规则（`.gitignore` 自己的注释就写着这条）。
+- 修法：抽成纯函数 `loop_core.dataWrittenIgnored(root, dir, run)`，只探**循环要写的两个文件**；`loop_core.js` 445 → **450** 行（+5，正好在棘轮容差内）。
+
+**③ N6：数值参数拼错 = 静默用默认值（`--budget=4O` 等于关掉无人值守的时间闸门）**
+- 现场：`node scripts/loop.js --every=abc` **真的执行了一轮** —— 跑了 `data.flow-gap` 的网络动作、写下台账第 7 轮，以 **1** 退出（本该 2）。
+- 根因：`NUM()` 的 `isFinite(x) ? x : d`。于是 `--budget=abc` ⇒ `if (o.budget)` 为假 ⇒ **悄悄关掉预算闸门**；`--rounds=abc` ⇒ 悄悄只跑 1 轮。
+- 修法：`badNumbers()` 进 `validateValues()` 第一道（早于取健康面、早于任何执行），非数字/空值一律 **exit 2**；断言里还要"台账没被写出来"⇒ 证明一轮都没跑。
+
+**④ N8：自省结论算出来了，但只有证据包看得到**
+- `loop.repeat` **是工作的**：拿真台账跑 `diagnose()`，`flow.missing-recent` 等 4 条 `escalated=true / repeated=7`。
+- 但消费面只有 `data/loop_briefs/round-N.md`：`--status` 的 7 行台账长得一模一样，stdout 也没有标记 ⇒ 读的人得自己逐行 diff（这轮就是这么发现"它连着失败"的）。
+- 修法：`--status` 末尾点名「连续 ≥3 轮未消」（**复用唯一实现 `loop_diag.repeats()`**，静态锁禁止 CLI 再数一遍）；stdout 诊断行加 `（已连续 N 轮未消）` 前缀（同一行改写，`loop_core.js` 不涨行）。
+
+**⑤ 文档漂移：契约文档自己写着 71，实测 73。**
+`docs/LoopEngineering方案.md` §九写 `test_loop_safety.js（71 项）`，实测 **73**（`scripts/assert_counts.json` 基线里也记着 73，reason=「71→73」）—— 正是它自己那一节警告过的"加了断言没人回来改"。已改成不复述项数、指向唯一真相源。
+⚠ **仍然存在的缺口**：`constraints.js` 的 `DOC_CLAIMS` 只覆盖 `AGENTS.md` 与 `docs/deploy.md`，**`docs/LoopEngineering方案.md` 的可核数字无人守** —— 这类漂移目前只能靠人读出来。要不要把它纳入 claim 机制需要拍板（涉及新增 claim 与基线）。
+
+**⑥ 关于台账里"第 2–6 轮连续 failed"**：那是**行为正确**、不是 bug。第 6 轮 `data.flow-gap` 自报 `exit 0`，但明细是"补齐 0 条，失败 3 条"，L1 硬判据"空 `mainFlow` 行数 3 行 → 3 行"未下降 ⇒ `failed` + exit 1。**真正的故障在上游抓不到**，循环如实把失败报成失败（R10 要的就是这个）。剩下的活是人/agent 的：`agent.dossier` 没配 `--agent-cmd` 时只产出证据包，状态 `pending`，不计成功。
+
+**⑦ 顺手修掉一处**：`package.json` 里 `test:loop` 定义了**两次**（JSON 同名键，前一个被静默覆盖）—— 现在只剩一条，并把新套件写进去。
+
+**⑧ 没动任何门禁基线**（这是上一节 §二百零三·⑥ 悬着的问题：`loop_core.js` 445 行 / `test_loop_safety.js` 576 行已贴着容差 5）。本轮的做法正是它给的两个选项之外最省的那条：
+- 断言**拆分**到新套件 `test/test_loop_regressions.js`（132 行，未入长度基线；`check` / `test:all` / `deploy/ci.sh` 三处登记，CI 一致性由 ⑥ 的 ⓓ 守着）；
+- `loop_core.js` 的改动**抽纯函数**后 +5 行，正好落在容差内。⇒ `npm run check` 全绿，**零基线写入**。
+
+**判据命令（照抄即可复核）**：
+```bash
+node scripts/loop.js --once --dry          # N7：不再出现"数据根…未被 .gitignore 覆盖"那句
+git check-ignore -q -- D:\dsh\data; echo $?; git check-ignore -q -- data/loop_log.json; echo $?   # 1 / 0
+node scripts/loop.js --once --every=abc; echo $?   # N6：2，且台账轮数不变
+node scripts/loop.js --status              # N8：末尾点名「连续 ≥3 轮未消」
+node test/test_loop_regressions.js         # 14 项
+npm run check                              # 全门禁
+```

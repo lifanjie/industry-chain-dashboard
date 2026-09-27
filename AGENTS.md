@@ -293,8 +293,9 @@
 ## 0c. Loop Engineering（自主环路：自己观测 / 自愈 / 验证 / 记账）
 
 `node scripts/loop.js` 是**唯一的自主入口**，一轮 = 观测 → 诊断 → 行动 → 验证 → 记账。
-方案与"不建议做"清单在 `docs/LoopEngineering方案.md`；守卫在**两套**（共用 `test/_loop_fixtures.js` 的夹具）：
-`test/test_loop.js`（§1–§8 观测/诊断/计划/白名单）+ `test/test_loop_safety.js`（§9–§12 git/验证/编排/CLI），
+方案与"不建议做"清单在 `docs/LoopEngineering方案.md`；守卫在**三套**（共用 `test/_loop_fixtures.js` 的夹具）：
+`test/test_loop.js`（§1–§8 观测/诊断/计划/白名单）+ `test/test_loop_safety.js`（§9–§12 git/验证/编排/CLI）
++ `test/test_loop_regressions.js`（实跑回归：数值参数必须 exit 2 / 数据根"被忽略"的判据是**写入物**），
 **都已在 `npm run check` 与 `deploy/ci.sh` 里**（⚠ **项数不写在这里**：它漂过三次——
 "项数由套件自己打印"是本仓自己的纪律，见 §4 那张表的开头一句）。核心纪律五条：
 

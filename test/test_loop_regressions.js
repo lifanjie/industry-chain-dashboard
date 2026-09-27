@@ -1,0 +1,131 @@
+#!/usr/bin/env node
+/* =============================================================================
+ * test_loop_regressions.js — Loop Engineering 的**实跑回归**（2026-09-27，两处真缺陷）
+ *
+ * 为什么单列一套而不是塞进 test_loop_safety.js：那两个文件都已贴着 `lint.js` 的
+ * **文件长度棘轮**（基线 445 / 576，容差 5 行），而"加 6 条断言"必然超过容差。
+ * 棘轮的设计意图就是"真需要更长就**拆分**"（lint.js 自己的注释），所以按关注点拆：
+ *   · test_loop.js          —— 观测 / 诊断 / 计划 / 动作白名单（离线单元）
+ *   · test_loop_safety.js   —— git 事务 / 验证阶梯 / 整轮编排 / CLI 表面（跨层不变量）
+ *   · test_loop_regressions.js（本文件）—— **只在真跑里现过形**的两条，各带负向用例
+ * 共享件仍是 `test/_loop_fixtures.js`（**不各抄一份**）。
+ *
+ * N7 · `dataDirInRepo` 的判据曾经是"**数据目录本身**会不会被 git 忽略"：
+ *   本仓 `.gitignore` 写的是**内容级** `data/*` ⇒ `git check-ignore -q -- D:\dsh\data`
+ *   实测退出 **1**（目录不算被忽略），而 `data/loop_log.json` / `data/loop_briefs/round-1.md`
+ *   退出 0。后果：真仓库里**每轮误报**"台账会让工作区变脏"，而且它给的修法
+ *   （"把 `data/` 加入 .gitignore"）正好会砸掉 `!data/presets.js` 那三条否定规则。
+ *   ⇒ 判据改成探**循环要写的两个文件**（抽成 `loop_core.dataWrittenIgnored`，纯函数、可离线测）。
+ *
+ * N6 · 数值参数对非数字取值**静默回落默认值**（`NUM()` 的 `isFinite(x) ? x : d`）：
+ *   实测 `node scripts/loop.js --every=abc` **真的执行了一轮**（跑了 `data.flow-gap` 的网络动作、
+ *   写下台账第 7 轮）并以 1 退出；最阴的是 `--budget=4O` —— `if (o.budget)` 为假
+ *   ⇒ **悄悄关掉无人值守的时间闸门**（"我明明传了预算"其实没传）。现在一律 exit 2。
+ *   夹具：`--skip` 把白名单全部动作挡住，即使修复被回退，这里也只跑一轮"空动作轮"，不碰上游。
+ * ==========================================================================*/
+"use strict";
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { execFileSync } = require("child_process");
+const ROOT = path.resolve(__dirname, "..");
+const P = (...a) => path.join(ROOT, ...a);
+const F = require("./_loop_fixtures.js");
+const CO = require(P("src", "core", "loop_core.js"));
+const AC = require(P("src", "core", "loop_act.js"));
+const H = F.makeHarness("Loop Engineering · 实跑回归（N6 数值参数 / N7 数据根判据）");
+const chk = H.chk, sec = H.sec;
+
+H.begin();
+
+/* =========================================================================
+ * N7. 数据根"写入物是否被忽略"的判据
+ * ======================================================================= */
+sec("N7 · 判据探的是**写入物**，不是数据目录本身（真仓库 `data/*` 形态）");
+const D = path.join("V", "data");
+
+/* 真仓库实测的答案：目录 check-ignore=1、`data/` 里的写入物=0 */
+const seen = [];
+const runReal = (cmd, args) => {
+  const p = String((args || [])[args.length - 1] || "");
+  seen.push(p);
+  return { code: /loop_log\.json|loop_briefs/.test(p) ? 0 : 1, out: "" };
+};
+const ddReal = CO.dataWrittenIgnored("V", D, runReal);
+chk("★ N7：内容级 `data/*` ⇒ 目录恒 1 / 写入物 0 ⇒ ignored=true（旧判据看目录必然报「未覆盖」，每轮误报）",
+  ddReal && ddReal.ignored === true, JSON.stringify(seen));
+chk("★ N7：探的正是循环要写的两个文件（台账 + 证据包），且**没有**去探数据目录本身",
+  ddReal.probes.length === 2 && ddReal.probes.every(p => p !== D && p !== "data") &&
+  /loop_log\.json$/.test(ddReal.probes[0]) && /round-1\.md$/.test(ddReal.probes[1]) &&
+  seen.indexOf(D) < 0, JSON.stringify(ddReal.probes));
+chk("N7：目录级忽略（`data/`）也认（git 对目录内的文件同样答 0）",
+  CO.dataWrittenIgnored("V", D, () => ({ code: 0, out: "" })).ignored === true);
+chk("★ N7：什么都没忽略 ⇒ ignored=false（这才是要报警的那种）",
+  CO.dataWrittenIgnored("V", D, () => ({ code: 1, out: "" })).ignored === false);
+chk("★ N7：**半覆盖**仍要报警 —— 只忽略了台账、证据包没忽略，树照样被弄脏",
+  CO.dataWrittenIgnored("V", D, (cmd, args) => ({
+    code: /loop_log\.json/.test(String((args || [])[args.length - 1] || "")) ? 0 : 1, out: ""
+  })).ignored === false);
+chk("N7：数据根不在仓库内（`..`／就是根自己）⇒ null，不报警",
+  CO.dataWrittenIgnored("V", path.join("..", "out"), () => ({ code: 1, out: "" })) === null &&
+  CO.dataWrittenIgnored("V", "V", () => ({ code: 1, out: "" })) === null);
+
+/* =========================================================================
+ * N6. 数值参数的取值也要进白名单（exit 2，不静默回落默认值）
+ * ======================================================================= */
+sec("N6 · 数值参数非数字 ⇒ exit 2（旧实现静默回落默认值，`--budget=4O` 等于关掉时间闸门）");
+const ex = (a) => {
+  try { return { code: 0, out: execFileSync(process.execPath, [P("scripts", "loop.js")].concat(a), { cwd: ROOT, encoding: "utf8" }) }; }
+  catch (e) { return { code: e.status == null ? 1 : e.status, out: String(e.stdout || "") + String(e.stderr || "") }; }
+};
+const tmpNum = fs.mkdtempSync(path.join(os.tmpdir(), "loopnum-"));
+try {
+  const numDir = path.join(tmpNum, "data");
+  fs.mkdirSync(numDir, { recursive: true });
+  const ALL_SKIP = "--skip=" + Object.keys(AC.ACTIONS).join(",");
+  const badEvery = ex(["--once", ALL_SKIP, "--every=abc", "--dir=" + numDir, "--quiet"]);
+  chk("★ N6：`--every=abc` ⇒ 退出码 2（旧实现：静默按 0 分钟**立刻真跑一轮**并写台账）",
+    badEvery.code === 2 && /数值参数的取值不是数字/.test(badEvery.out), "exit " + badEvery.code);
+  chk("★ N6：而且**一轮都没跑**（台账没被写出来、也没打印轮次横幅）",
+    !fs.existsSync(path.join(numDir, "loop_log.json")) && !/最多 1 轮/.test(badEvery.out));
+  const badBudget = ex(["--once", ALL_SKIP, "--budget=4O", "--dir=" + numDir, "--quiet"]);
+  chk("★ N6：`--budget=4O` 不再被当成「没给预算」（那等于悄悄关掉无人值守的时间闸门）",
+    badBudget.code === 2 && /--budget=4O/.test(badBudget.out), "exit " + badBudget.code);
+  const badEmpty = ex(["--once", ALL_SKIP, "--days=", "--dir=" + numDir, "--quiet"]);
+  chk("★ N6：`--days=`（空值）同样拒绝（空串会被 `Number(\"\")` 变成 0 = 把窗口关成 0 天）",
+    badEmpty.code === 2 && /--days=/.test(badEmpty.out), "exit " + badEmpty.code);
+  const okNum = ex(["--once", "--dry", "--rounds=2", "--every=30", "--recent-days=7", "--dir=" + numDir, "--quiet"]);
+  chk("N6：合法数值照旧放行（`--rounds=2 --every=30 --recent-days=7` 不再被误杀）", okNum.code !== 2, "exit " + okNum.code);
+} finally {
+  try { fs.rmSync(tmpNum, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+}
+
+/* =========================================================================
+ * N8. 自省结论（`loop.repeat`）必须出现在人看的那一面
+ * ======================================================================= */
+sec("N8 · `--status` 点名「连续 ≥3 轮未消」（自省算出来了却只有证据包看得到 = 光打标没人读）");
+const tmpSt = fs.mkdtempSync(path.join(os.tmpdir(), "loopst-"));
+try {
+  const stDir = path.join(tmpSt, "data");
+  fs.mkdirSync(stDir, { recursive: true });
+  const led = (rows) => JSON.stringify({
+    version: 1,
+    rounds: rows.map((ids, i) => ({ n: i + 1, at: "2026-09-27T00:0" + i + ":00.000Z", phase: "failed", issues: ids, executed: [], verify: null, git: {} }))
+  });
+  fs.writeFileSync(path.join(stDir, "loop_log.json"), led([["flow.missing-recent"], ["flow.missing-recent"], ["flow.missing-recent"]]), "utf8");
+  const st = ex(["--status", "--dir=" + stDir]);
+  chk("★ N8：连续 3 轮的 issue 在 `--status` 里被点名（旧实现：六行长得一样，要人逐行 diff）",
+    st.code === 0 && /连续 ≥3 轮未消/.test(st.out) && /flow\.missing-recent —— 连续 3 轮/.test(st.out),
+    st.out.trim().split("\n").slice(-2).join(" ｜ "));
+  fs.writeFileSync(path.join(stDir, "loop_log.json"),
+    led([["flow.missing-recent"], ["flow.missing-recent", "flow.carried"], ["flow.carried"]]), "utf8");
+  const st2 = ex(["--status", "--dir=" + stDir]);
+  chk("★ N8 负向：**断了就不算连续**（各命中 2 轮，一个都不许报 —— 否则这行提示会变成噪音）",
+    st2.code === 0 && !/连续 ≥3 轮未消/.test(st2.out));
+  chk("★ N8：只准有**一份**「连续几轮」的实现（`loop_diag.repeats`），CLI 不许自己再数一遍",
+    /repeats\(null, \{ ledger: led \}\)/.test(fs.readFileSync(P("scripts", "loop.js"), "utf8")));
+} finally {
+  try { fs.rmSync(tmpSt, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+}
+
+H.done();

@@ -35,6 +35,22 @@ const VAL = (n, d) => {
 };
 const NUM = (n, d) => { const v = VAL(n, null); if (v == null) return d; const x = Number(v); return isFinite(x) ? x : d; };
 
+/* ⚠ 数值参数**不许静默回落到默认值**。
+ *   `NUM()` 的 `isFinite(x) ? x : d` 意味着 `--budget=4O`（字母 O）/ `--every=` 之类笔误会**悄悄变成默认值**：
+ *   · `--budget=abc` ⇒ 等于**关掉**无人值守的时间闸门（`if (o.budget)` 为假）；
+ *   · `--rounds=abc` ⇒ 悄悄只跑 1 轮（而不是 N 轮）；
+ *   · `--every=abc` ⇒ 悄悄用 0 分钟，**立刻开跑一轮真动作**。
+ *   2026-09-27 实测：`node scripts/loop.js --every=abc` 真的执行了一轮（跑了 `data.flow-gap` 的网络动作、
+ *   写下台账第 7 轮）并以 1 退出 —— 本该在 exit 2（参数错）就停下。
+ *   这和本文件第 66 行那句"拼错的参数**不会**被静默忽略"是同一个约定的数值版（A12 管的是 `--focus/--skip` 取值）。 */
+const NUMERIC = ["--rounds", "--every", "--budget", "--days", "--recent-days"];
+function badNumbers() {
+  return NUMERIC.filter(n => {
+    const v = VAL(n, null);
+    return v != null && (String(v).trim() === "" || !isFinite(Number(v)));
+  }).map(n => n + "=" + String(VAL(n, "")));
+}
+
 /* ---------- 认识的参数（其余一律拒绝） ---------- */
 const KNOWN = ["--once", "--rounds", "--every", "--budget", "--dry", "--auto-commit",
   "--focus", "--skip", "--agent-cmd", "--allow-baseline-update", "--allow-push", "--revert-untracked",
@@ -76,6 +92,12 @@ function rejectUnknown() {
  *   这跟本文件开头那句"拼错的参数不会被静默忽略"是正面冲突的，所以取值也进白名单。
  */
 function validateValues(o, diagMod, actMod) {
+  const badNum = badNumbers();
+  if (badNum.length) {
+    console.log("✗ 数值参数的取值不是数字：" + badNum.join("、") +
+      "（不静默回落默认值 —— `--budget=4O` 那种笔误等于悄悄关掉无人值守的时间闸门）");
+    return false;
+  }
   const badFocus = o.focus.filter(f => diagMod.FOCUS.indexOf(f) < 0);
   if (badFocus.length) {
     console.log("✗ --focus 取值不认识：" + badFocus.join("、") + "（可用：" + diagMod.FOCUS.join(",") + "）");
@@ -155,6 +177,15 @@ function showStatus(o) {
       (r.git && r.git.reverted ? "  **已回滚**" : "") +
       (r.ledger && r.ledger.ok === false ? "  **台账未写成**" : ""));
   });
+  /* ★ N8：`loop.repeat`（同一 issue 连续 ≥3 轮未消 ⇒ 自动修复无效）**算出来了却只有证据包看得到** ——
+   *   台账视图里六行长得一模一样，读的人得自己逐行 diff。这里用**唯一实现** `loop_diag.repeats()`
+   *   从台账重算一次（不另写一份"连续几轮"的逻辑），把自省结论摆到 `--status` 这一面。
+   *   实测起点（7 轮台账）：flow.missing-recent 等 4 条已连续 7 轮、picks.dossier 6 轮、repo.clean 4 轮。 */
+  const rep = require("../src/core/loop_diag.js").repeats(null, { ledger: led });
+  if (rep.length) {
+    console.log("  ⚠ 连续 ≥3 轮未消（`loop.repeat` · 自动修复已被证明无效，别再重打同一轮）：");
+    rep.forEach(x => console.log("      · " + x.id + " —— 连续 " + x.rounds + " 轮"));
+  }
   return EXIT.OK;
 }
 
