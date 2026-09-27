@@ -266,8 +266,7 @@ async function runRound(opts) {
    *   ⇒ `codeTouched=false` ⇒ 整轮不跑门、也不提交，改动**静默**留在工作区（而台账说这轮干净）。
    *   现在记成"状态未知"：保守按"可能有代码改动"跑全门，但**绝不提交、绝不自动回滚**
    *   （回滚同样依赖 git，此刻它已经不可靠），并把本轮记成 `unsafe` 请人看一眼。
-   *   ★ N9（复核者）：**轮首就脏时必须排除** —— 那时 R2 已经把全部 code/agent 动作剔掉了，
-   *   本轮**不可能**产生代码改动，再报"改了什么无法确认"就是假警报（还会白烧一次全门）。 */
+   *   N9：轮首就脏时排除它（那时 R2 已剔掉全部 code/agent 动作，不可能产生代码改动）。 */
   const gitLostMidRound = gitUsable && !changed.ok && !git.dirty;
   if (gitLostMidRound) {
     log("  ✗ git 状态**中途读不到** ⇒ 本轮按「状态未知」处理：跑全门但不提交、不自动回滚（回滚同样依赖 git）");
@@ -275,7 +274,8 @@ async function runRound(opts) {
     log("  · git 状态中途读不到，但**轮首本来就脏** ⇒ 本轮从未允许过代码动作，按数据轮继续");
   }
   const touched = changed.ok ? changed.files : Object.keys(touchedSet);
-  const codeTouched = !!(changed.ok && changed.dirty) || Object.keys(touchedSet).length > 0;
+  /* ★ 起点就脏 ⇒ 树上的 diff 不是本轮产生的：不许替别人的半成品跑全门，更不许门红后回滚销毁它 */
+  const codeTouched = !!(changed.ok && changed.dirty && !git.dirty) || Object.keys(touchedSet).length > 0;
   const need = (codeTouched || gitLostMidRound) ? "code" : (actedData ? "data" : "none");
 
   /* ---- 验证（A3：健康面**重新取**，取到了才允许健康驱动的动作被执行过） ---- */
@@ -329,11 +329,11 @@ async function runRound(opts) {
     result.stop = true;
     log("  · 动作成功但**没有产生任何文件改动**（也无数据变动需要复验）⇒ 本轮 `nochange`，不做提交、不再重复");
   } else if (codeFailed) {
-    const rv = gitMod.revert(root, run, { untracked: !!o.revertUntracked });
+    const rv = gitMod.revert(root, run, { untracked: !!o.revertUntracked, startDirty: !!git.dirty });
     result.git.reverted = rv.ok;
-    result.phase = "failed";
-    result.stop = true;
-    log("  ✗ 代码侧门禁未过 ⇒ 回滚：" + rv.detail);
+    if (rv.skipped) result.needsHuman = true;      /* 拒绝回滚 ⇒ 必须有人看（树上有别人的活） */
+    result.phase = "failed"; result.stop = true;
+    log("  ✗ 代码侧门禁未过 ⇒ " + (rv.skipped ? "**拒绝回滚**：" : "回滚：") + rv.detail);
   } else if (dataFailed && need !== "code") {
     result.phase = "failed";
     result.stop = true;

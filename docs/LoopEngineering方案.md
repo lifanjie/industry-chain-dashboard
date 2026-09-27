@@ -53,7 +53,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
      姊妹套件 `test/test_loop_safety.js`（§9–§12）里 —— 两套按关注点拆开、共用 `_loop_fixtures.js`，
      表里不再逐个改文件名，只在此交代一次。 -->
 | R1 | **绝不 `git push`**、绝不改远端、绝不 force / `reset --hard` | `loop_git.js` 只导出 `status/changedSince/commit/revert` | 「git 的每一次调用都不含 push/remote/--force/reset --hard」——**行为断言**，逐条扫 argv |
-| R2 | **起点必须干净**：有未提交改动 ⇒ 禁用代码动作（数据动作仍可做） | `loop_core.runRound` 的 `if (!gitUsable \|\| git.dirty)` 过滤 `kind∈{code,agent}` | 「丢弃全部 code/agent 动作、不提交」 |
+| R2 | **起点必须干净**：有未提交改动 ⇒ 禁用代码动作（数据动作仍可做），**并且绝不许回滚** —— 回滚按**整棵树**还原（`reset` + `checkout -- .`），脏起点意味着树上还有别人的活 | `loop_core.runRound` 的 `if (!gitUsable \|\| git.dirty)` 过滤 `kind∈{code,agent}`；`codeTouched` 从"当前是否脏"里**减掉起点的脏**；`loop_git.revert({startDirty})` 直接拒绝（一个 git 命令都不发） | 「丢弃全部 code/agent 动作、不提交」+「起点就脏 + 门红 ⇒ **不回滚**、`reset`/`checkout` 一次都没发、也不跑全门」（`§N15`） |
 | R2b | **「读不到」不等于「干净」**：`git status` 失败 ⇒ 同样禁用代码动作**并禁止提交** | `loop_core` 的 `gitUsable = git.ok === true` | 「git 读不到时**一次 `git add` 都没发生**」 |
 | R2c | **中途读不到 ⇒ 状态未知**：轮首正常、动作后读不到 ⇒ 跑全门但**不提交、不回滚**，记 `unsafe` + `needsHuman` | `loop_core` 的 `gitLostMidRound`（且要求**轮首是干净的** —— 轮首就脏时本轮从未允许过代码动作，那是假警报） | 「git 中途读不到 ⇒ `unsafe`、needsHuman、不提交」+「仍跑了全门」 |
 | R3 | **红了必回滚，且回滚后复验回到起点** | `loop_git.revert()`：`reset` → `checkout -- .` → **再读一次 `status()`** 判 `restored` | 「回滚后复验工作区已回到起点」+ 负向「checkout 没真还原时 `restored:false`」 |
@@ -188,7 +188,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   | `verified` | 数据动作复验通过，或代码验证通过但未开 `--auto-commit` | 否 |
   | `committed` | 代码验证通过且已提交 | 否 |
   | `unsafe` | **git 中途读不到** ⇒ 改了什么无法确认：跑全门、**不提交、不自动回滚**（回滚同样依赖 git） | 是 |
-  | `failed` | 代码侧门禁未过（已回滚）／数据复验未过／全部动作失败／提交失败 | 是 |
+  | `failed` | 代码侧门禁未过（已回滚／**起点就脏 ⇒ 拒绝回滚**）／数据复验未过／全部动作失败／提交失败 | 是 |
 
 - **阶梯是分档的**（`ladder()` 返回 `codeOk` / `dataOk`，不只是 `ok`）：编排层决定"回不回滚"只看 `codeOk`。
   `need==="code"` 而**只有数据侧**没通过或无法复验时，**绝不以数据侧的结论回滚已过 `npm run check` 的代码**，
@@ -239,7 +239,7 @@ node scripts/loop.js --list-actions
   ⚠ **项数不写死** —— 本仓纪律是"项数由套件自己打印"（它在这一节里漂过两次：103 → 111 → 128），
   离线注入、不跑真 git / 真 npm / 真网络、< 1s）：
   `test/test_loop.js` 管四层单元，`test/test_loop_safety.js` 管跨层安全不变量，
-  `test/test_loop_regressions.js` 管**只在实跑里现过形/此前零覆盖**的四条（见下 N6/N7/N8/N9）。
+  `test/test_loop_regressions.js` 管**只在实跑里现过形/此前零覆盖**的那几条（见下 N6–N15）。
   （⚠ **项数不由本文复述** —— 权威是套件自己打印的那行与 `scripts/assert_counts.json` 的基线：
   这一节历史上写死过 103 / 111 / 128，还把 `test_loop_safety` 写成 **71** 而实际是 **73**，
   两次都是"加了断言没人回来改"；`AGENTS.md` §0c 也因此**不写**项数。）
@@ -255,7 +255,7 @@ node scripts/loop.js --list-actions
   · 16 条诊断规则**逐条**用夹具触发（审计 A17.4 抓过这条：旧文档写"逐条验"，实测只覆盖 5/16）；
   · 观测的负向用例（坏 JSON 必须报错而不是静默 0 缺口 / 读不出来的日期不算缺口）；
   · 动作白名单的四道闸门（未登记拒执行、写基线默认不动、有副作用默认不动、`pending` 不算成功）；
-  · git 事务（八进制路径还原、回滚面、`-x` 禁用、回滚后复验）；
+  · git 事务（八进制路径还原、回滚面、`-x` 禁用、回滚后复验、**起点脏 ⇒ 拒绝回滚**）；
   · 验证阶梯的负向用例（判据只在健康面里 / 新冒出的 blocker / skipped 不算通过）；
   · **整轮编排的安全不变量**（用一个"虚拟仓库"注入：已提交内容与工作区内容分开记，
     `git status` 按两者之差算出来）——A1 全失败、A2 git 读不到、A3 无健康面、A5 提交面、
@@ -323,6 +323,20 @@ node scripts/loop.js --list-actions
     （⚠ 用 `chg` 不用绝对价 —— 日记是**前复权**的，除权会平移绝对价而 chg 不受影响），
     单只 >0.10pp、超差占比 >20% 判"非收盘口径"，样本 <5 ⇒ **判不了**。
     实测分离度：收盘口径 **0.0%** vs 盘中抓取 **83–90%**（约 40 倍余量）；全档 14 个交易日现已全部 0.0% 超差。
+- **N15（起点就脏 ⇒ 绝不回滚；运维自查抓到，审计 18 条里没有这条）**：R2 只拦 code/agent **动作**，
+  拦不住**回滚** —— 而 `loop_git.revert()` 是 `reset` → `checkout -- .`，作用面是**整棵树**。
+  旧实现里 `need` 由"工作区**当前**是否脏"推出（`codeTouched = changed.dirty`，没减掉起点的脏），
+  于是**起点脏时照样替别人的半成品跑全门**（白烧一次 `npm run check`），门一红（半成品本来就红）
+  就走进回滚分支 ⇒ **销毁别人未提交的内容**。夹具下的复现实测：`reverted=true`，
+  人的未提交内容 `"// 人的半成品（未提交）"` 被还原成 `"// 人的原版"`；
+  台账里**第 3 轮就是这个形态**（`dirty:true` + `reverted:true`，当时 verify 还没有 `codeOk` 分档）。
+  修法两层：`codeTouched` 减掉 `git.dirty`（根因：别人的脏不是本轮的改动）+ `revert({startDirty})` 直接拒绝
+  （守卫：危险的函数自带护栏，未来任何调用方都继承）。
+  判据（`§N15` 四条，两个方向都钉）：`revert({startDirty:true})` **一个 git 命令都不发** ·
+  脏起点 + 门红 ⇒ `reverted=false` 且 `reset`/`checkout` 一次都没发 · 脏起点 ⇒ **也不跑全门** ·
+  **反面（守卫不许空转）**：起点干净、本轮自己弄脏 + 门红 ⇒ **必须回滚**（`reverted=true`）。
+  ⚠ 这一条此前**零覆盖**：全套件里没有任何断言要求"合法回滚真的发生过"，
+  所以一个写错的守卫可以永久关掉回滚而全绿 —— 反面那条就是为它加的。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里

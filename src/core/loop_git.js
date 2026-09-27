@@ -195,6 +195,11 @@ function commit(root, run, opts) {
 function revert(root, run, opts) {
   const o = opts || {};
   const cmds = [];
+  /* ★ 起点就脏 ⇒ **一个 git 命令都不发**：本函数按**整个工作区**还原（`reset` + `checkout -- .`），
+   *   脏起点意味着树上还有别人未提交的活 ⇒ 回滚就是销毁它。脏起点时 R2 已剔掉全部 code/agent
+   *   动作 ⇒ 本轮**没有**该由我清理的改动，拒绝回滚才是正确动作。 */
+  if (o.startDirty) return { ok: false, skipped: true, commanded: false, restored: false, remaining: null,
+    cmds: cmds, clean: null, detail: "⚠ **拒绝回滚**：轮首工作区就不干净 ⇒ 本轮没有该由我清理的改动（R2 已禁用代码动作）" };
   const reset = run("git", ["reset"], { cwd: root, timeoutMs: 60000 });
   cmds.push("git reset");
   const co = run("git", ["checkout", "--", "."], { cwd: root, timeoutMs: 120000 });

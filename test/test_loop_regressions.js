@@ -374,4 +374,65 @@ const smSim = IR.sampleMismatch(jSim, "20260924");
 chk("★ N14（真数据）：把 chg 人为拧偏 0.5pp（模拟盘中口径）⇒ 判据②必须判出来（守卫不空转）",
   smSim && smSim.rate > IR.BAD_RATE, smSim ? smSim.bad + "/" + smSim.n : "null");
 
-H.done();
+/* =========================================================================
+ * N15. 起点就脏 ⇒ **绝不回滚**；起点干净 ⇒ 该回滚的照回滚（两个方向都要钉）
+ *   实测（2026-09-27 运维自查）：`loop_git.revert()` = `reset` → `checkout -- .`，作用面是**整棵树**，
+ *   而 R2 的"起点必须干净"只拦 code/agent **动作**、不拦回滚。旧实现里 `need` 由"工作区**当前**是否脏"
+ *   推出（`codeTouched = changed.dirty`，起点的脏没被减掉）⇒ 起点脏时照样跑全门，门一红就走回滚。
+ *   台账第 3 轮就是这形态（`dirty:true` + `reverted:true`）。旧代码下的复现实测：
+ *   `reverted=true`，人的未提交内容 `"// 人的半成品（未提交）"` 被还原成 `"// 人的原版"`。
+ *   夹具是**跨层**的：真 `loop_core.runRound` + 真 `loop_git`，只把 git 与脚本换成假执行器。
+ * ======================================================================= */
+sec("N15 · 起点就脏 ⇒ 不回滚（回滚按整树还原，会销毁别人未提交的活）");
+const GT = require(P("src", "core", "loop_git.js"));
+const seenRV = [];
+const rvDirty = GT.revert("V", (cmd, args) => { seenRV.push(cmd + " " + (args || []).join(" ")); return { code: 0, out: "" }; },
+  { untracked: true, startDirty: true });
+chk("★ N15：`revert({startDirty:true})` 记 skipped，且**一个 git 命令都不发**（尤其 `reset`/`checkout`）",
+  rvDirty.ok === false && rvDirty.skipped === true && seenRV.length === 0, "发出的命令 " + JSON.stringify(seenRV));
+
+(async () => {
+  /* 假 git：`dirty` 就是工作区状态。`dirtyStart` = 轮首就脏（别人的半成品）；
+   * `dirtyMid` = 轮首干净、**本轮自己的动作**把树弄脏（模拟 agent 改代码）；
+   * `reset`/`checkout` 会把 `dirty` 抹掉（与真 git 同语义，回滚的复验才测得住）。 */
+  const mkRun = (mode) => {
+    let dirty = mode === "dirtyStart";
+    const cmds = [];
+    const run = (cmd, args) => {
+      const a = (args || []).filter(x => x !== "-c" && x !== "core.quotepath=false");
+      const line = cmd + " " + a.join(" ");
+      cmds.push(line);
+      if (cmd === "git") {
+        if (a[0] === "status") return { code: 0, out: dirty ? " M src/human_wip.js\0" : "" };
+        if (a[0] === "check-ignore") return { code: 0, out: "" };
+        if (a[0] === "rev-parse") return { code: 0, out: "deadbeef\n" };
+        if (a[0] === "reset" || a[0] === "checkout") { dirty = false; return { code: 0, out: "" }; }
+        return { code: 0, out: "" };
+      }
+      if (/history_backfill\.js/.test(line)) { if (mode === "dirtyMid") dirty = true; return { code: 0, out: "[flow-gap] 已补齐" }; }
+      if (/npm run check/.test(line)) return { code: 1, out: "✗ 门未过（半成品/自伤）" };
+      return { code: 0, out: "" };
+    };
+    run.cmds = cmds;
+    return run;
+  };
+  const mkFs = () => F.memFs([{ p: F.HF("20260924"), content: F.snap(2, 0, 4), mtime: F.NOW }]
+    .concat(F.PROD.map(x => ({ p: x.p, content: x.content, mtime: F.NOW }))));
+  const opts = (run, fs) => ({ root: "V", dir: F.DIR, steps: F.STEPS, now: F.NOW, recentDays: 7, round: 1,
+    run: run, log: () => { }, fs: fs, ledger: { version: 1, rounds: [] }, probe: false, focus: ["data"], autoCommit: true });
+
+  const runD = mkRun("dirtyStart");
+  const rD = await CO.runRound(opts(runD, mkFs()));
+  chk("★ N15：起点就脏 + 门红 ⇒ 不回滚（`reset`/`checkout` 一次都没发）",
+    rD.git.reverted === false && !runD.cmds.some(c => /^git (reset|checkout)/.test(c)),
+    "phase=" + rD.phase + " reverted=" + rD.git.reverted + " · git 命令 " + JSON.stringify(runD.cmds.filter(c => /^git /.test(c))));
+  chk("★ N15：起点就脏 ⇒ 也不替别人的半成品跑全门（白烧一次 30s 的 `npm run check`）",
+    !runD.cmds.some(c => /npm run check/.test(c)), JSON.stringify(runD.cmds.filter(c => /npm run check/.test(c))));
+
+  const runC = mkRun("dirtyMid");
+  const rC = await CO.runRound(opts(runC, mkFs()));
+  chk("★ N15 反面（守卫不许空转）：起点干净、本轮自己弄脏 + 门红 ⇒ **必须回滚**",
+    rC.git.reverted === true && runC.cmds.some(c => /^git reset/.test(c)) && runC.cmds.some(c => /^git checkout/.test(c)),
+    "phase=" + rC.phase + " reverted=" + rC.git.reverted);
+  H.done();
+})().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

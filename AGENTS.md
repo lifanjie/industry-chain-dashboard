@@ -337,7 +337,9 @@
   拿退出码当判据会让循环每轮都"成功"却什么都没修。代码动作一律过 `npm run check`，红了按 R3 自动回滚。
   L1 另有三条硬判据：缺口行数必须下降、**存档可读天数不得减少**、**after 不得出现新的 blocker**。
 - **红线**（三套套件逐条断言）：绝不 `push`/`--force`/`reset --hard`；起点不干净**或
-  `git status` 读不到**都禁用代码动作；`git status --porcelain` 的**八进制转义必须还原**（本仓文档全是中文路径，
+  `git status` 读不到**都禁用代码动作；**起点不干净还必须禁用回滚** —— `revert()` 是 `reset` +
+  `checkout -- .`，按**整棵树**还原，会连别人未提交的活一起销毁（2026-09-27 运维自查抓到过：
+  脏起点照样跑全门、门红就走回滚；守卫 `§N15` 正反两向都钉着）；`git status --porcelain` 的**八进制转义必须还原**（本仓文档全是中文路径，
   不还原则提交必然 `fatal: Invalid path`）；清理未跟踪文件**绝不用 `-x`**；每轮一个提交、可逐个 `git revert`。
 - **失败必须是失败**：`phase` 一律从 `executed` + 阶梯的**分档**结论派生
   （`failed`/`blocked`/`deferred`/`nochange`/`unsafe`/`noop`），**退出码 4 = `blocked`**

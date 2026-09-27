@@ -1203,3 +1203,59 @@ node src/server/history_backfill.js --flow-gap --file 20260924.json   # 幂等�
 node -e "const IR=require('./src/server/intraday_repair.js');const fs=require('fs');const j=JSON.parse(fs.readFileSync('data/history/20260918.json','utf8'));console.log(IR.sampleMismatch(j,'20260918'))"   # 修好后应为 0 超差
 node test/test_loop_regressions.js      # 49 项
 ```
+
+## 二百一十二、自查三句话：**起点就脏时环路会销毁别人的未提交改动**（2026-09-27，运维自查）
+
+上一轮我在汇报里写了一句"HEAD 干净即回滚生效""台账第 4–7 轮留着 4 条历史 failed"。用户把这三段话
+原样贴回来 —— 按本仓纪律"没有实测数字的结论不要写"，我逐条查了台账与源码，**三条里两条是错的**，
+并顺带查出一处**能真丢数据的缺陷**。
+
+**① 先纠错（实测，不是印象）**：
+
+| 我上轮的说法 | 实测 | 判据 |
+|---|---|---|
+| "台账第 4–7 轮留着 **4** 条历史 failed" | 台账 **13** 轮，phase 分布 `{noop:6, failed:6, deferred:1}` —— **failed 是 6 条**（n=2…7），`loop:status` 只打尾部 10 行所以只显示 4 条 | `node -e "…require('./data/loop_log.json').rounds…"` |
+| "自动修复**未过门禁**、已回滚" | 失败档位是 **data**（`level:"data"`、`dataOk:false`）；n=3 那次 L3 门禁实测 **exit 0**（`codeOk:true`）。真正没过的是**数据判据**"缺口行数下降 3→3" | 台账 `verify.checks` |
+| "已回滚" | 13 轮里 `comitted=true` 的 **0 轮**、`reverted=true` **只有 n=3** 一次；其余 5 个 failed 轮的动作为 `data.flow-gap`（`touched:[]`，写的是 gitignore 覆盖的 `data/`）+ 无 `--agent-cmd` 的空动作 ⇒ **本来就没有东西要回滚** | 同上 |
+| "6 条 warn 长期不消是设计结果" | 6 条里 **5 条不是原生 warn**：`loop_diag.diagnose` 的自省规则把"连续 ≥3 轮未消"的 issue 一律 `info → warn` 升级（`base.escalated=true`，控制台只印"（已连续 N 轮未消）"、不印原文等级）。原生 warn 只有 `flow.missing-old` 一条 | `loop_diag.js:251`；`node scripts/loop.js --once --dry` |
+| "三个开闸开关一次都没碰" | ✅ 成立：台账全文含 `allow-baseline-update` / `allow-push` / `constraints --update` / `assert-counts --update` 各 **0** 次；`unknownActions` 非空轮次 **0**；`droppedByDirty` 只有 n=3 | 台账全文 `split()` 计数 |
+
+**② 查出来的真缺陷（`§N15`，审计 18 条里没有这条）**：
+R2 的"起点必须干净"只拦 code/agent **动作**，**拦不住回滚** —— 而 `loop_git.revert()` 是
+`git reset` → `git checkout -- .`，作用面是**整棵树**。旧实现里 `need` 由"工作区**当前**是否脏"推出
+（`codeTouched = changed.dirty`，**没减掉起点的脏**）⇒ **起点脏时照样替别人的半成品跑全门**
+（白烧一次 `npm run check`），门一红（半成品本来就红）就走进回滚分支 ⇒ **销毁别人未提交的内容**。
+
+夹具里用**真 `loop_core.runRound` + 真 `loop_git`**（只把 git/脚本换成假执行器）复现，旧代码实测：
+
+```
+✗ ★ 起点就脏 + 门红 ⇒ 不回滚        ｜ phase=failed reverted=true
+✗ ★ 起点就脏 ⇒ 人的未提交内容还在   ｜ "// 人的原版"      ← 人的半成品("// 人的半成品（未提交）")被还原掉
+```
+
+**真事故形态就在台账里**：n=3（05:44）`git.dirty:true` + `reverted:true` + `droppedByDirty:["agent.dossier"]`
+—— 起点本来就脏（当时是我在同一个仓库里改文件），却仍跑了回滚。
+
+**③ 修法（两层，都不动门禁基线）**：
+- 根因 `src/core/loop_core.js`：`codeTouched` 减掉起点的脏 ⇒ `!!(changed.ok && changed.dirty && !git.dirty)`。
+  别人的脏不是本轮的代码改动 ⇒ 不再替它跑全门、也不再判 `codeFailed`。
+- 守卫 `src/core/loop_git.js`：`revert(root, run, {startDirty})` **直接拒绝**（`skipped:true`，
+  **一个 git 命令都不发**）；`loop_core` 在 `rv.skipped` 时记 `needsHuman`，日志改印"**拒绝回滚**"。
+  危险的函数自带护栏 ⇒ 未来任何调用方都继承。
+
+**④ 判据（`test/test_loop_regressions.js` §N15 四条，两个方向都钉）**：套件实测 **53 项**（49 → +4）：
+```
+✓ revert({startDirty:true}) 记 skipped，且一个 git 命令都不发   ｜ 发出的命令 []
+✓ 起点就脏 + 门红 ⇒ 不回滚                                     ｜ phase=failed reverted=false · 无 reset/checkout
+✓ 起点就脏 ⇒ 也不跑全门（白烧 30s 的 npm run check）            ｜ []
+✓ 反面（守卫不许空转）：起点干净、本轮自己弄脏 + 门红 ⇒ 必须回滚 ｜ phase=failed reverted=true
+```
+⚠ 第四条是**必须加的**：此前全套件**没有任何断言要求"合法回滚真的发生过"**（`grep -rn "reverted === true" test/` = 0 命中），
+所以一个写错的守卫可以永久关掉回滚而**全绿**。
+
+**⑤ 预算（棘轮一行都没抬）**：`loop_core.js` 445 基线、容差 5 ⇒ 改动做成**净 0 增减**（450 行，靠合并
+`phase/stop` 两行与压缩注释腾出空间）；`loop_git.js` 232 → **237**（正好容差上限）；
+新断言落在**未入长度基线**的 `test_loop_regressions.js`（377 → **439** 行）——
+`test_loop_safety.js` 只剩 **2 行**余量（基线 576 + 5 vs 实测 579），所以那里一条都塞不下。
+`npm run check` **exit 0**（19 条命令；`⑥` 文档数字 16 条、`⑦` 运行期断言棘轮未降）。
+
