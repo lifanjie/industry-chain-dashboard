@@ -610,6 +610,19 @@ node scripts/loop.js --list-actions
   ⚠ 判据的**提取规则**本身就是这一轮踩出来的：第一版直接用 `--[a-z-]+` 扫全文，把帮助正文里提到的
   **别的工具**的旗标（`… 加跑 test_picks --fast`）误判成"写了却不接受" ⇒ 现在**只数用法行行首连续的旗标**，
   描述文字一开始就停（也顺便正确处理了 `--dir=DIR  --days=N  --recent-days=N` 这种一行三个的写法）。
+- **N42（台账的**跨字段不变量**：字段之间必须讲同一个故事；2026-09-27 顺着一轮台账审计补的）**：
+  台账是运维/下游脚本的**唯一历史**，而它每个轮次有 `plan` / `executed` / `dropped*` / `counts` / `issueDetail` /
+  `phase` / `unactionableBlockers` 好几个平行字段 —— 此前**没有任何断言要求它们互相自洽**（离线套件逐轮验的是
+  "动作做了没"，不是"台账记对没"）。实测（真台账 28 轮）：`executed.length === plan.length` **28/28 全过**、
+  `counts` 与 `issueDetail` 的等级分布一致、`phase` 都在文档列的取值里 ⇒ **没有缺陷**，于是把它落成守卫。
+  判据：`test/test_loop_report.js` §N42 三条（检查器自己不许空转：喂一条**三处**矛盾的轮次必须逐条被抓 /
+  真台账**每一轮**自洽（实测 28/28）/ 非空守卫：≥20 轮且至少有 1 轮有计划动作）。
+  ⚠ 本轮**两次**踩到"探针自己算错"：① 把 `droppedByDirty` 这类字段当成**计数**（它们其实是**数组**，
+  两个数组相加得到 `agent.dossieragent.dossier` 这种字符串）⇒ 报了一串"计划数对不上"的假阳性；
+  ② 反向用例第一版只破坏了**一处**不变量却要求 ≥2 条。教训与 §二百四十/二百四十四 同一条：
+  **探针/夹具的算术与调用条件都要先对着代码核一遍**。
+  顺带记一个**schema 版本**事实：`unactionableBlockers` 在 6 个老轮次里是 `undefined`（字段上线前写的轮次），
+  与 `detailFrom` 记的 `issueDetail` 同一个道理 —— 下游读它要按"字段自哪轮起可信"处理。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里

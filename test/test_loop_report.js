@@ -432,5 +432,34 @@ chk("★ N41：守卫不许空转 —— 两侧都必须非空且规模合理（
 chk("★ N41：`--list-actions` 的标题不许把缺参数印成 `?`（清单视图要给它一份样例 args）",
   (() => { let la = ""; try { la = execFileSync(process.execPath, [P("scripts", "loop.js"), "--list-actions"], { encoding: "utf8" }); } catch (e) { la = ""; } return la.indexOf("步骤 `?`") < 0 && /步骤 `<step>`/.test(la); })());
 
+/* ---------------- N42. 台账的**跨字段不变量**（真台账；字段之间必须讲同一个故事） ---------------- */
+sec("N42 · 真台账的跨字段不变量：计划/执行/等级/phase 之间不许互相矛盾（读了 28 轮，全过）");
+/* 文档 R10 列的 8 个 phase + CLI 侧的 `dry`（方案 §七 的两处清单合起来就是这 9 个） */
+const PHASES42 = ["noop", "blocked", "deferred", "nochange", "unsafe", "failed", "verified", "committed", "dry"];
+const ledgerRoundProblems = (r) => {
+  const bad = [];
+  if (!Array.isArray(r.plan) || !Array.isArray(r.executed)) bad.push("plan/executed 不是数组");
+  else if (r.executed.length !== r.plan.length) bad.push("计划 " + r.plan.length + " 条、executed " + r.executed.length + " 条（做没做讲成了两个故事）");
+  if (Array.isArray(r.issueDetail) && r.issueDetail.length !== (r.issues || []).length) bad.push("issues 与 issueDetail 条数不一致");
+  if (r.counts && Array.isArray(r.issueDetail)) {
+    const c = { blocker: 0, warn: 0, info: 0 }; r.issueDetail.forEach(i => { c[i.level] = (c[i.level] || 0) + 1; });
+    if (c.blocker !== r.counts.blocker || c.warn !== r.counts.warn || c.info !== r.counts.info) bad.push("counts 与 issueDetail 的等级分布不一致：" + JSON.stringify(r.counts) + " vs " + JSON.stringify(c));
+  }
+  if (r.counts && r.unactionableBlockers != null && r.unactionableBlockers > r.counts.blocker) bad.push("unactionableBlockers > blocker 总数");
+  if (PHASES42.indexOf(r.phase) < 0) bad.push("phase 不在文档列的取值里：" + r.phase);
+  return bad;
+};
+chk("★ N42：检查器自己不许空转（喂一条**三处**自相矛盾的轮次必须逐条被抓）",
+  ledgerRoundProblems({ plan: ["a", "b"], executed: ["a"], counts: { blocker: 1, warn: 0, info: 0 }, issueDetail: [{ level: "warn" }], issues: ["x"], phase: "nonsense" }).length >= 3,
+  JSON.stringify(ledgerRoundProblems({ plan: ["a", "b"], executed: ["a"], counts: { blocker: 1, warn: 0, info: 0 }, issueDetail: [{ level: "warn" }], issues: ["x"], phase: "nonsense" })));
+let led42 = null;
+try { led42 = JSON.parse(fs.readFileSync(path.join(ROOT, "data", "loop_log.json"), "utf8")); } catch (e) { /* 没有台账（新克隆 / CI）⇒ 这一格退化为"没得查" */ }
+const probs42 = led42 ? led42.rounds.map(r => ({ n: r.n, bad: ledgerRoundProblems(r) })).filter(x => x.bad.length) : [];
+chk("★ N42：真台账**每一轮**的 plan/executed/counts/phase 都自洽（本轮实测 28/28）",
+  !!led42 && probs42.length === 0, led42 ? (probs42.map(x => "第" + x.n + "轮：" + x.bad.join("；")).join(" ｜ ").slice(0, 240)) : "（没有台账可查）");
+chk("★ N42：守卫不许空转 —— 台账里必须有 ≥20 轮、且至少有 1 轮**有计划动作**（否则上面那条恒真）",
+  !!led42 && led42.rounds.length >= 20 && led42.rounds.some(r => (r.plan || []).length > 0),
+  led42 ? led42.rounds.length + " 轮 / " + led42.rounds.filter(r => (r.plan || []).length > 0).length + " 轮有计划" : "（没有台账）");
+
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });
