@@ -523,6 +523,20 @@ node scripts/loop.js --list-actions
   ⚠ 同一轮还修掉一条**我自己写歪的守卫**：N30 里那句"宿主行数 ≤350"是**当时的快照**，本轮加一条规则
   （`loop_diag` 340 → 355 行）就把它弄红了 —— 断言要盯**不变量**（"宿主不再持有那段实现"），
   别盯"当时的行数"（行数有 `lint` 的 file-length 棘轮盯）。
+- **N35（两个新套件**不受任何棘轮保护**：给它们补一条守卫；2026-09-27 量基线时发现）**：
+  实测三条基线对四个环路套件的覆盖 —— `constraints_baseline.json` 的 `checkCmds`（18 条）里有
+  `test_loop.js` / `test_loop_safety.js`，**没有** `test_loop_regressions.js` / `test_loop_report.js`；
+  静态**断言站点**棘轮只盖 `_loop_fixtures.js` / `test_loop.js` / `test_loop_safety.js`；
+  `assert_counts.json`（运行期项数）里**一个环路套件都没有**。后果两条都是真的：
+  ① 把两个新套件从 `npm run check` 里摘掉**没有任何机器会报**（`checkCmds` 的"少了就违例"只覆盖基线里记过的命令，
+  CI 一致性判据用的是**当前**的 check 列表 ⇒ 摘掉之后它也不在"待核对"里）；
+  ② 删它们里面的断言同样不报（两种棘轮都不覆盖那两个文件）。
+  修法**不动任何基线**：在 `test/test_loop_safety.js` 里加**一条**守卫 —— 断言四个环路套件同时登记在
+  `npm run check` 与 `deploy/ci.sh`，且 `test_loop_regressions.js` / `test_loop_report.js` 的 `chk(` 站点数
+  **不得低于实测**（98 / 44）。守卫**不是空转**：本轮实测过反面 —— 临时把 `test_loop_report.js` 从 `check` 里摘掉，
+  该守卫立刻 `✗`（套件 1 项失败），恢复后逐字节还原（`git diff` 无输出）。
+  ⚠ **残留（如实记）**：守卫**自己**还没进棘轮基线（`test_loop_safety.js` 基线 73、现在 74）⇒ 删掉它不会报；
+  要真正闭环得把两条基线记上（`constraints --update` / `assert-counts --update`）—— 按红线**先问人**，本轮没做。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里

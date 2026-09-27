@@ -1045,3 +1045,45 @@ stdout 每轮：观测：存档 19 天（20260906 → 20260927，资金流缺口
 **还剩什么**：① 运行期断言棘轮基线仍没有 `regressions 98 / report 44`（要 `assert-counts --update`，按红线**先问人**）；
 ② 规则表现在 17 条，但**从未触发的有 9 条**（含新增的这条）—— 下一条规则该不该加，得先问"它今天能响吗"（本轮这条就是"零影响、有备无患"）；
 ③ `loop_act` / `loop_git` / `loop_observe` 仍是 0 行余量；④ 仍建议带健康凭据跑一轮点亮 `健康 warn`。
+
+## 二百四十一、两个新环路套件**不受任何棘轮保护**：量基线时发现，补一条不动基线的守卫（N35）（2026-09-27）
+
+上一节 ① 那句"基线里没有 `regressions 98 / report 44`"挂了三轮，本轮**把它量清楚**，结果比那句话更严重：
+
+```
+constraints_baseline.json · checkCmds（18 条）：有 test_loop.js / test_loop_safety.js
+                                                 **没有** test_loop_regressions.js / test_loop_report.js
+constraints_baseline.json · asserts（静态 chk( 站点棘轮）：只盖 _loop_fixtures.js / test_loop.js / test_loop_safety.js
+scripts/assert_counts.json（运行期项数棘轮）：**一个环路套件都没有**
+```
+
+后果两条都是真的：
+① **把两个新套件从 `npm run check` 里摘掉，没有任何机器会报** —— `checkCmds` 的"少了就违例"只覆盖**基线里记过**的命令；
+   CI 一致性判据用的是**当前** check 列表 ⇒ 摘掉之后它也不在"待核对"名单里（`deploy/ci.sh` 里那行写着也无所谓）。
+② 删它们里面的断言同样不报（两种棘轮都不覆盖那两个文件）—— 而这两个文件正是 N15（起点脏不许回滚）、
+   N16、N22～N31 那一串**红线守卫**的落脚点。
+
+**做了什么（不动任何基线）**：在 `test/test_loop_safety.js`（**它是**在两条棘轮基线里的那个文件）末尾加**一条**守卫：
+断言四个环路套件同时登记在 `npm run check` 与 `deploy/ci.sh`，且 `test_loop_regressions.js` / `test_loop_report.js`
+的 `chk(` 站点数**不得低于实测**（**98 / 44**，本轮当场量的）。整行只占 1 行 —— 该文件当时只剩 1 行余量，
+所以顺手把末尾的一个空行并掉（仍是 **581/581**）。
+
+**守卫不是空转（本轮实测的反面）**：
+
+```
+临时把 node test/test_loop_report.js 从 package.json 的 check 里摘掉
+  ⇒ node test/test_loop_safety.js 立刻 `✗ ★ N35 …` + 「失败 1 项」
+恢复后 git diff --stat package.json ⇒ 无输出（逐字节还原）
+```
+
+**判据**：`test_loop_safety` ⇒ **74 项全通过**（多出来的就是这条守卫）；`test_loop` 56 · `test_loop_regressions` 98 ·
+`test_loop_report` 44 项不变；`npm run check` ⇒ **exit 0**。方案同步 §九 N35。
+
+⚠ **残留（如实记，别当成已闭环）**：这条守卫**自己**还没进棘轮基线（`test_loop_safety.js` 基线 73 断言站点、
+现在 74）—— 静态棘轮只在"**低于基线**"时报，所以**删掉这条守卫不会报**（新加的断言在基线被抬高之前都是"裸的"）。
+要真正闭环得把两条基线记上：`node scripts/assert_counts.js --update --reason="…"` 与
+`node scripts/constraints.js --update --reason="…"`（两个工具都**拒绝记低**，所以只会变强、不会变松）——
+按红线**先问人**，本轮没做，只把话说清楚。
+
+**还剩什么**：① 上面那条残留（等一句"可以记基线"就能闭环）；② 规则表 17 条里 9 条从未触发（加规则前先问"它今天能响吗"）；
+③ `loop_act` / `loop_git` / `loop_observe` 仍 0 行余量；④ 仍建议带健康凭据跑一轮点亮 `健康 warn`。
