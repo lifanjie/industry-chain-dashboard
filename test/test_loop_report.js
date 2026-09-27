@@ -760,5 +760,35 @@ chk("★ N51（端到端，进程内真跑两轮 / 上限注入 2）：轮次日
   "裁剪日志 " + JSON.stringify(trimmed51.map(s => s.trim().slice(0, 40))) + " / firstRound=" + CO.loadLedger(d51r, {}).firstRound);
 try { fs.rmSync(tmp51, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
+/* ---------------- N52. 并发写台账：**不覆盖、不静默**（对方那一轮必须还在，我们那轮另存） ---------------- */
+sec("N52 · 并发写台账：开工之后别人写过 ⇒ **不覆盖** + 本轮另存 `.conflict-<ts>` + `ledger.ok=false`");
+const tmp52 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep52-")), d52 = path.join(tmp52, "data");
+const mk52 = (n, at) => ({ n: n, at: at, phase: "noop", issues: [], executed: [], counts: { blocker: 0, warn: 0, info: 0 }, verify: null, ledger: { ok: true, error: null }, git: {} });
+const LL52 = require(P("src", "core", "loop_ledger.js"));
+const conf52 = (dir) => { try { return fs.readdirSync(dir).filter(f => /^loop_log\.json\.conflict-/.test(f)); } catch (e) { return []; } };
+LL52.saveLedger(d52, { version: 1, rounds: [mk52(1, "T1")] }, {});
+const stale52 = LL52.loadLedger(d52, {});                     /* 我们开工时读到的视图：只有第 1 轮 */
+const w52a = LL52.saveLedger(d52, { version: 1, rounds: stale52.rounds.concat([mk52(2, "T2-ours")]) }, {});
+chk("★ N52 负向（不许误报）：同一实例接着写下一轮 ⇒ 照旧 ok（内存那份 rounds 是我们自己 concat 出来的）", w52a.ok === true && conf52(d52).length === 0, "ok=" + w52a.ok + " / conflict " + JSON.stringify(conf52(d52)));
+/* 并发：**另一个实例**在我们之后写了它的第 2 轮 —— 轮号**必然相同**（都基于同一份旧台账），只比轮号会漏 */
+LL52.saveLedger(d52, { version: 1, rounds: LL52.loadLedger(d52, {}).rounds.concat([mk52(2, "T2-theirs")]) }, {});
+const w52b = LL52.saveLedger(d52, { version: 1, rounds: stale52.rounds.concat([mk52(2, "T2-ours")]) }, {});
+const rd52 = (p) => JSON.parse(fs.readFileSync(p, "utf8")).rounds.map(r => r.n + "@" + r.at);
+const disk52 = rd52(path.join(d52, "loop_log.json")), side52 = w52b.conflict && fs.existsSync(w52b.conflict) ? rd52(w52b.conflict) : [];
+chk("★ N52：并发 ⇒ `ok:false` + 点名「我们没见过的那一轮」 + **没覆盖对方**（盘上仍是 `T2-theirs`）+ 我们那轮另存（`T2-ours`）",
+  w52b.ok === false && JSON.stringify(w52b.alien) === "[2]" && /没有覆盖/.test(w52b.error) && disk52.indexOf("2@T2-theirs") >= 0 && side52.indexOf("2@T2-ours") >= 0,
+  "alien=" + JSON.stringify(w52b.alien) + " / 盘上 " + JSON.stringify(disk52) + " / 另存 " + JSON.stringify(side52));
+chk("★ N52：判据是**轮次身份（轮号 + `at`）**不是轮号 —— 这个夹具两边轮号都是 2，只比轮号会漏", disk52.filter(x => /^2@/.test(x)).length === 2, JSON.stringify(disk52));
+/* 最像 `runLoop` 的路径：内存 rounds 一路增长 + 文件被裁剪 ⇒ 尤其不许误报 */
+const d52b = path.join(tmp52, "data-multi"); fs.mkdirSync(d52b, { recursive: true });
+LL52.saveLedger(d52b, { version: 1, rounds: [1, 2, 3].map(n => mk52(n, "T" + n)) }, {});
+const oks52 = [];
+for (let i = 0; i < 2; i++) oks52.push((await CO.runRound({ root: ROOT, dir: d52b, probe: false, focus: ["data"], skip: ["data.chain-step"], ledgerCap: 3, ledger: CO.loadLedger(d52b, {}), log: () => { } })).ledger.ok);
+chk("★ N52 负向（裁剪 + 多轮）：到顶后连跑两轮**都 ok:true**、不生成 conflict 文件（内存那份比盘上多的是我们自己写的）", JSON.stringify(oks52) === "[true,true]" && conf52(d52b).length === 0, "两轮 ledger.ok=" + JSON.stringify(oks52) + " / conflict " + JSON.stringify(conf52(d52b)));
+const st52 = (dir) => { const r = require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--status", "--dir=" + dir], { encoding: "utf8" }); return String((r.stdout || "") + (r.stderr || "")); };
+chk("★ N52（端到端）：`--status` 报出并发留证（否则那份记录等于不存在）", /并发留证/.test(st52(d52)) && /conflict-/.test(st52(d52)), (st52(d52).split("\n").filter(l => /并发留证/.test(l))[0] || "").trim().slice(0, 90));
+chk("★ N52 负向：没有并发留证 ⇒ 这句不出现（不吓人）", !/并发留证/.test(st52(d52b)));
+try { fs.rmSync(tmp52, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

@@ -241,6 +241,11 @@ function showStatus(o) {
   }
   const revNoEv = led.rounds.filter(r => r.git && r.git.reverted && !r.botched);
   if (revNoEv.length) console.log("  · 另有 " + revNoEv.length + " 轮 `已回滚`但**没有留证记录**（多为 N43 之前的轮次）⇒ 那些轮次的改动**取不回**，别在 `loop_botched/` 里找");
+  /* ★ N52：**并发留证**（`loop_log.json.conflict-<ts>`）也要看得见 —— 那是在"别的实例正在写台账"时
+   *   本轮的**完整记录**（没进台账、也没覆盖对方）⇒ 不看这一行，那份记录就等于不存在。 */
+  const conflict = (() => { try { return fs.readdirSync(o.dir).filter(f => /^loop_log\.json\.conflict-/.test(f)).sort(); } catch (e) { return []; } })();
+  if (conflict.length) console.log("  ⚠ 有 " + conflict.length + " 份**并发留证** `loop_log.json.conflict-*`（最新 " + conflict[conflict.length - 1] + "）：" +
+    "那时**别的实例**正在写台账，本轮记录没进台账、也没覆盖对方 ⇒ 人工核对后自己删（`cleanup.js` 不动它）");
   /* ★ N8：`loop.repeat`（同一 issue 连续 ≥3 轮未消 ⇒ 自动修复无效）**算出来了却只有证据包看得到** ——
    *   台账视图里六行长得一模一样，读的人得自己逐行 diff。这里用**唯一实现** `loop_diag.repeats()`
    *   从台账重算一次（不另写一份"连续几轮"的逻辑），把自省结论摆到 `--status` 这一面。

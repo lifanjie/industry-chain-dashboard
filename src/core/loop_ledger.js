@@ -72,10 +72,35 @@ function loadLedger(dir, deps) {
     badRounds: badRounds, error: null, detailFrom: j.detailFrom || null, firstRound: j.firstRound || (fixed[0] ? fixed[0].round.n : null) };
 }
 
+/** 轮次的"身份" = 轮号 + 开工时刻（`at`）。**并发时两个实例算出的轮号必然相同**（都基于同一份旧台账）
+ *  ⇒ 只比轮号会漏掉"它写了第 201 轮、我也在写第 201 轮"这种正撞；加上 `at` 才分得出来。 */
+function roundKey(r) { return String((r && r.n)) + "@" + String((r && r.at) || ""); }
+
 /** 写台账：先写 .tmp 再改名；返回 {ok, error}，失败**不许静默**（审计 A14） */
 function saveLedger(dir, ledger, deps) {
   const fsx = (deps && deps.fs) || fs;
   const cap = (deps && deps.cap) || LEDGER_CAP;
+  const p = ledgerPath(dir);
+  /* ★ N52：**并发不覆盖**。盘上的台账里若有"我们从没见过的轮次"（轮号+`at` 都对不上），说明**另一个实例**
+   *   在我们开工之后写过它 —— 照旧写下去就是 `slice(-cap)` 之后整份改名，**它的记录被静默挤掉**（丢一轮，
+   *   而"丢的是哪一轮"事后无法知道）。单实例的多轮循环**不会**误报：内存里那份 `rounds` 是我们自己一路
+   *   `concat` 出来的，盘上的每一轮都在里面（同一批对象 ⇒ 身份相同）。判据只读文件、不需要调用方传基线。 */
+  const known = new Set((ledger.rounds || []).map(roundKey));
+  let alien = [];
+  try {
+    const cur = JSON.parse(fsx.readFileSync(p, "utf8"));
+    alien = (Array.isArray(cur.rounds) ? cur.rounds : []).filter(r => !known.has(roundKey(r)));
+  } catch (e) { alien = []; }                    /* 台账不存在/读不出来 ⇒ 没有并发证据，照旧写（别把"读不到"当冲突） */
+  if (alien.length) {
+    const side = p + ".conflict-" + new Date().toISOString().replace(/[:.]/g, "-");
+    let saved = null, err2 = null;
+    try { fsx.writeFileSync(side, JSON.stringify(Object.assign({}, ledger, {
+      conflict: { at: new Date().toISOString(), alienRounds: alien.map(r => r && r.n), note: "本文件是**本轮**的完整记录；盘上的 loop_log.json 属于另一个实例，**没有被覆盖**" } }), null, 1), "utf8"); saved = side; }
+    catch (e) { err2 = String((e && e.message) || e); }
+    return { ok: false, conflict: saved, alien: alien.map(r => r && r.n), rounds: 0,
+      error: "台账在本轮开工之后被**别的实例**写过（并发轮次？盘上多了 " + alien.length + " 个我们没见过的轮次：第 " +
+        alien.map(r => r && r.n).join("、") + " 轮）⇒ **没有覆盖它**，" + (saved ? "本轮记录另存 " + path.basename(saved) : "本轮记录另存也失败了（" + err2 + "）") };
+  }
   const rounds = ledger.rounds.slice(-cap);
   /* ★ `detailFrom` = 本台账第一个带 `issueDetail` 的轮号（老轮次没这字段）⇒ 下游读一个数即可，不必逐轮判 */
   const detailFrom = (rounds.filter(r => Array.isArray(r.issueDetail))[0] || {}).n || null;

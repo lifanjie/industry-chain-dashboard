@@ -195,6 +195,11 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
    不说明就可能默默删掉唯一证据。`--status` 与轮次日志都会点名「最早的 1..N 轮已被裁掉」（日志里带的
    **上限是真实生效的那个**）。⚠ 故意**不记"裁掉多少轮"的累计计数器**：多轮循环里 `led.rounds` 是未裁剪地
    增长的，用 `length - cap` 累加会把裁过的再数一遍；`firstRound` 是**状态**不是事件 ⇒ 幂等、不漂。
+   ⚠ **并发写台账：不覆盖、不静默**（N52）：`saveLedger` 落盘前先读盘，若盘上出现"**我们从没见过的轮次**"
+   （判据是**轮次身份 = 轮号 + `at`**；并发时两边算出的轮号**必然相同**，只比轮号会漏），就把**本轮记录**
+   另存成 `loop_log.json.conflict-<ts>`、**不碰**盘上的台账，并让 `ledger.ok=false`（⇒ 退出码非 0）。
+   单实例多轮**不会**误报（内存那份 `rounds` 是我们自己一路 `concat` 出来的，盘上每一轮都在里面）。
+   ⚠ 这里**没有锁**：加锁要处理"锁残留把无人值守永久卡住"，那是另一个设计决定；本策略只在"真要丢数据"时发作。
    每轮记录：`{n, at, phase, issues:[id], issueDetail:[{id, focus, level, baseLevel, escalated, repeated, actions, actionIds}], counts, plan, risk, executed:[{action, status, detail, touched}], verify, git:{head, committed, sha, reverted}, ledger:{ok,error}, botched:{ok, dir, patch, bytes, untracked}, stop, converged, ms}`。
   ⚠ `issues` 仍是 **id 数组**（`repeats()` 的连续轮次统计按 id 相减、13 轮历史台账也是这个形状）⇒ **不许改成对象**；
   要看结构化字段就读 `issueDetail`（与 `--json` 是**同一个对象**，因为 `--json` 打的就是 `rounds: results`）。
@@ -757,6 +762,21 @@ node scripts/loop.js --list-actions
   判据：`test/test_loop_report.js` §N51 六条 —— 纯函数（cap 注入：写 5 轮/上限 3 ⇒ `firstRound` 3，再存 ⇒ 4，
   单调且不数重；没到顶 ⇒ 1 不许谎报）+ `--status` 端到端（老台账无字段也能看出来；没被裁过则一句都不出现）
   + **进程内真跑两轮**（cap 注入 2 ⇒ 日志点名"已达上限 **2** 轮"、`firstRound` 推进到 4）。
+- **N52（并发写台账：不覆盖、不静默；2026-09-27 把"还剩什么①"里那条做掉了）**：`--rounds` / 定时器 + 人手动
+  各跑一轮时，"读 → 改 → 写"没有互斥：`saveLedger` 是 `.tmp` + 改名（**写**原子），但**读到的旧视图**会让
+  后写的那个把先写的**整份挤掉**（`slice(-cap)` 之后一次改名）—— 丢一轮、而且**事后无法知道丢的是哪一轮**
+  （只有 `rounds` 数组，没有别的东西可比）。
+  修法（全在 `loop_ledger.saveLedger`，**不动调用方**）：落盘前先读盘，若盘上有"**我们从没见过的轮次**"就
+  ① **不覆盖**（盘上保持对方那份）② 把本轮完整记录另存 `loop_log.json.conflict-<ts>` ③ `ok:false` + 说明原因
+  （`ledger.ok=false` 早已进退出码 ⇒ 无人值守读得到；`--status` 也把 `conflict-*` 报出来 —— 与 N43/N47/N51
+  同一条"留证要看得见"的纪律）。
+  ⚠ **判据必须是轮次身份（轮号 + `at`），不能只比轮号**：并发时两个实例**必然算出同一个轮号**（都基于同一份
+  旧台账）⇒ 只比轮号会**正好漏掉**这种正撞；夹具就是按"两边都写第 2 轮"构造的。
+  ⚠ **不加锁**：加锁要处理"锁残留把无人值守永久卡住"（另需 `--force` 与年龄/存活判据），那是设计决定；
+  本策略只在"真要丢数据"时发作，单实例路径**一行行为都不变**。
+  判据：`test/test_loop_report.js` §N52 六条 —— 两条负向（同实例接着写下一轮 ⇒ 照旧 ok；**到顶 + 多轮** ⇒
+  两轮都 `ok:true`、不生成 conflict 文件）+ 并发正撞（`alien=[2]`、盘上仍是对方的 `T2-theirs`、我们那轮
+  在另存文件里 `T2-ours`）+ `--status` 端到端（报出并发留证 / 没有则不出现）。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里
