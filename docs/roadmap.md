@@ -1345,3 +1345,36 @@ unactionableBlockers：0 → 21 轮 · 1 → 1 轮 · **undefined → 6 轮**（
 **还剩什么**：① 记基线那条残留（等一句"可以"—— 它的价值已经因为 §N35 的静态站点守卫而下降）；
 ② 假红门仍未被复现（下次再红 `assert_counts` 会点名）；③ `loop_act`（315/316）· `loop_git`（237/237）·
 `loop_observe`（241/241）仍在棘轮边上；④ 生产服务上的"数据面真被修"那次仍未做（需要 28s 强制重取）。
+
+## 二百四十九、红了回滚**之前**先把这一轮的活存一份（N43）（2026-09-27）
+
+第 14 轮那次**假红门**的账，这次从另一头来还：`npm run check` 偶发假红 ⇒ R3"红了必回滚"⇒
+`loop_git.revert()` 是 `reset` + `checkout -- .`，**按整棵树还原** ⇒ 那一次差一点把一整轮的**真改进**直接销毁
+（`reset` 之后文件就没了）。修"假红"要证据（到现在还没复现），但**"别把它冲掉"这件事现在就能做**。
+
+**做了什么**：`loop_core.saveBotched()` 在 `codeFailed` 分支里**先**跑 `git diff` 把现场写进
+`<数据根>/loop_botched/round-N.patch`（+ `round-N.json`：round / 时间 / HEAD / 失败判据 / 未跟踪文件**名字**），
+**然后**才 revert。语义**不变**（树照样回起点），台账多一个 `botched` 字段，stdout 也多一行：
+`· 回滚前先留证：…/round-N.patch（185 字节）`。未跟踪文件只列名字、**内容不另存**（否则把数据/新模块整份复制一遍）；
+与台账 A13 的 `.corrupt-` / N31 的 `.shapes-bad` 是同一条"**先留证再动手**"的纪律。
+
+**判据**：`test/test_loop_report.js` §N43 三条，在**真 git 临时仓库**上端到端跑一轮「代码动作成功 + 门红」：
+
+```
+✓ 树照样回到起点（`git status --porcelain` 为空、reverted=true）—— R3 语义没变
+✓ patch 里留着那一轮的活（CACHE v62 → v63，185 字节）—— 假红门不再等于「白干一轮」
+✓ 命令序证明留证在回滚之前：git diff → git reset → git checkout -- .
+```
+
+⚠ **夹具两个坑（都当场踩过，也记进了方案与注释）**：
+① `core.autocrlf=false` **必须写进仓库本地配置** —— 循环自己的 git 调用不带 `-c`，只给 `init/commit` 加的话
+行尾归一化会让轮首就 `dirty` ⇒ R2 直接把代码动作全禁掉（那轮跑成 `blocked`，查了才明白）；
+② 让探针报违例时**必须同时返回 `code:1`** —— 只给违例文本而 code 仍是 0 ⇒ `gates.ok` 为真 ⇒ `gate.red` 根本不触发。
+
+**判据总账**：`node test/test_loop_report.js` ⇒ **73 项全通过**（8s）；`test_loop` 56 · `test_loop_safety` 74 ·
+`test_loop_regressions` 98 不变；`npm run check` ⇒ **exit 0**。方案同步 §七（台账字段）+ §九 N43。
+`loop_core` 为此把三段注释压掉 6 行（**450/450**，细节都搬进了方案）。
+
+**还剩什么**：① 记基线那条残留（等一句"可以"）；② 假红门仍未被复现（下次再红 `assert_counts` 会点名，
+而这一轮的 patch 会留在 `loop_botched/` ⇒ 两条证据一起到手）；③ `loop_act`（315/316）· `loop_git`（237/237）·
+`loop_observe`（241/241）仍在棘轮边上；④ 生产服务上的"数据面真被修"那次仍未做（需要 28s 强制重取）。

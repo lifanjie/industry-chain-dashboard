@@ -461,5 +461,44 @@ chk("★ N42：守卫不许空转 —— 台账里必须有 ≥20 轮、且至�
   !!led42 && led42.rounds.length >= 20 && led42.rounds.some(r => (r.plan || []).length > 0),
   led42 ? led42.rounds.length + " 轮 / " + led42.rounds.filter(r => (r.plan || []).length > 0).length + " 轮有计划" : "（没有台账）");
 
+/* ---------------- N43. 红了回滚**之前**先留证（假红门不会再销毁一整轮的活） ---------------- */
+sec("N43 · 真 git 临时仓库上跑一轮「代码改动 + 门红」：树回起点，但 patch 里留着这一轮的活");
+const tmp43 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep43-"));
+let r43 = null; const calls43 = []; const repo43 = path.join(tmp43, "repo");
+try {
+  fs.mkdirSync(path.join(repo43, "public"), { recursive: true });
+  fs.writeFileSync(path.join(repo43, "public", "sw.js"), 'const CACHE = "dsh-shell-v62";\n', "utf8");
+  fs.writeFileSync(path.join(repo43, "fail.js"), "process.exit(1);\n", "utf8");
+  /* ⚠ `fail.js` 必须在**第一次提交里**（未跟踪文件会让轮首 `git.dirty` 为真 ⇒ R2 会禁用代码动作 ✗）
+   *   ⚠ `core.autocrlf=false`：否则回滚后行尾归一化会让"树已回起点"的断言飘 */
+  execFileSync("git", ["-c", "core.autocrlf=false", "init", "-q"], { cwd: repo43 });
+  execFileSync("git", ["config", "core.autocrlf", "false"], { cwd: repo43 });   /* ⚠ 必须写进**仓库本地**配置：循环自己的 git 调用不带 -c */
+  execFileSync("git", ["add", "-A"], { cwd: repo43 });
+  execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", "-c", "core.autocrlf=false", "commit", "-qm", "init"], { cwd: repo43 });
+  const run43 = (cmd, args, o) => {
+    calls43.push(cmd + " " + (args || []).join(" "));
+    /* 让**门禁探针**报一条"壳缓存"违例 ⇒ 诊断出 `gate.red` ⇒ 映射到代码动作 `fixer.shell-cache-bump`
+     *   ⚠ 必须同时返回 **code:1**（探针有违例就是"没跑通"）：只给违例文本、code 仍是 0 的话 `gates.ok` 为真 ⇒ 规则根本不触发 */
+    if (/lint\.js/.test((args || []).join(" "))) return { code: 1, out: "  - [壳缓存] SHELL 内容变了但 CACHE 没升版\n", ms: 1 };
+    return AC.defaultRunner(cmd, args, o);
+  };
+  r43 = await CO.runRound({ root: repo43, dir: path.join(tmp43, "data"), steps: F.STEPS, now: F.NOW, recentDays: 7, round: 1,
+    run: run43, log: () => { }, ledger: { version: 1, rounds: [] }, focus: ["gate"], autoCommit: true, gateCmd: "node fail.js" });
+} catch (e) { r43 = { error: String((e && e.message) || e) }; }
+const patchPath43 = path.join(tmp43, "data", "loop_botched", "round-1.patch");
+const patchTxt43 = fs.existsSync(patchPath43) ? fs.readFileSync(patchPath43, "utf8") : "";
+let st43 = "";
+try { st43 = execFileSync("git", ["status", "--porcelain"], { cwd: repo43, encoding: "utf8" }).trim(); } catch (e) { st43 = "（读不到）"; }
+chk("★ N43（端到端，真 git）：代码动作成功 + 门红 ⇒ 树**照样回滚到起点**（R3 语义不变）",
+  !!r43 && r43.phase === "failed" && r43.git && r43.git.reverted === true && st43 === "",
+  "phase=" + (r43 && r43.phase) + " reverted=" + (r43 && r43.git && r43.git.reverted) + " 回滚后 status=" + JSON.stringify(st43.slice(0, 50)));
+chk("★ N43：但这一轮的活**留下了副本**（patch 里有那次 CACHE 改动）—— 假红门不再等于「白干一轮」",
+  !!r43 && !!r43.botched && r43.botched.ok === true && patchTxt43.indexOf("dsh-shell-v63") >= 0,
+  "botched=" + JSON.stringify(r43 && r43.botched && { ok: r43.botched.ok, bytes: r43.botched.bytes }));
+chk("★ N43：留证必须发生在回滚**之前**（命令序里 `git diff` 早于 `git reset`）",
+  (() => { const d = calls43.findIndex(c => /^git diff/.test(c)), r = calls43.findIndex(c => /^git reset/.test(c)); return d >= 0 && r >= 0 && d < r; })(),
+  calls43.filter(c => /^git (diff|reset|checkout)/.test(c)).join(" → "));
+try { fs.rmSync(tmp43, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

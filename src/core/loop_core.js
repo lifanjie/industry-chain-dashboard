@@ -84,6 +84,28 @@ function probeGate(ctx) {
  *   dryRun, autoCommit, budgetMs, probe:false, deep, gateCmd, ledger
  * }
  * ==========================================================================*/
+/* ★ N43：**回滚之前先把这一轮的活存一份**（`<数据根>/loop_botched/round-N.patch|json`）。R3 按**整棵树**还原，
+ *   而 2026-09-27 实测撞到过一次**假红门**（重跑即绿）⇒ 不留证就等于把那一轮的真活直接销毁。语义不变，只加留证。 */
+function saveBotched(dir, ctx) {
+  const fsx = ctx.fs || fs;
+  const diff = ctx.run("git", ["diff"], { cwd: ctx.root, timeoutMs: 60000 });
+  const st = gitMod.status(ctx.root, ctx.run);
+  const untracked = st.ok ? (st.entries || []).filter(e => e.untracked).map(e => e.path) : [];
+  const meta = {
+    round: ctx.round, at: new Date().toISOString(), head: ctx.head || null, phase: "failed",
+    reason: String(ctx.reason || "").slice(0, 300), untracked: untracked,
+    diffBytes: String(diff.out || "").length,
+    note: "环路在回滚**之前**留证的现场；patch = `git diff`（已跟踪改动），未跟踪文件只列名字、内容没另存"
+  };
+  const base = path.join(dir, "loop_botched");
+  try {
+    fsx.mkdirSync(base, { recursive: true });
+    fsx.writeFileSync(path.join(base, "round-" + ctx.round + ".patch"), String(diff.out || ""), "utf8");
+    fsx.writeFileSync(path.join(base, "round-" + ctx.round + ".json"), JSON.stringify(meta, null, 1), "utf8");
+    return { ok: true, dir: base, patch: path.join(base, "round-" + ctx.round + ".patch"), bytes: meta.diffBytes, untracked: untracked.length };
+  } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+}
+
 async function runRound(opts) {
   const o = opts || {};
   const t0 = Date.now();
@@ -300,6 +322,14 @@ async function runRound(opts) {
     result.stop = true;
     log("  · 动作成功但**没有产生任何文件改动**（也无数据变动需要复验）⇒ 本轮 `nochange`，不做提交、不再重复");
   } else if (codeFailed) {
+    /* ★ N43：**先留证再回滚**（假红门实测过一次；`revert()` 按整棵树还原，不留证就等于直接销毁这一轮的活） */
+    const botched = saveBotched(dir, { fs: fsx, run: run, root: root, round: n, head: git.head,
+      reason: v.checks.filter(c => !c.ok).map(c => c.name).join("、") });
+    result.botched = botched;
+    log(botched.ok
+      ? "  · 回滚前先留证：" + botched.patch + "（" + botched.bytes + " 字节" +
+        (botched.untracked ? "，另有 " + botched.untracked + " 个未跟踪文件只列了名字" : "") + "）"
+      : "  ⚠ 回滚前留证失败（" + botched.error + "）：树照样回滚，但这一轮的改动**没有副本**");
     const rv = gitMod.revert(root, run, { untracked: !!o.revertUntracked, startDirty: !!git.dirty });
     result.git.reverted = rv.ok;
     if (rv.skipped) result.needsHuman = true;      /* 拒绝回滚 ⇒ 必须有人看（树上有别人的活） */

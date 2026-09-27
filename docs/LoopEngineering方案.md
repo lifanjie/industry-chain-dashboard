@@ -185,7 +185,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 - 台账：`data/loop_log.json`（**在数据根、被 `.gitignore` 覆盖**，属运行期状态，不入版本，
   与 `picks_log.json` / `walkforward.json` 同一处置）。保留最近 200 轮。
   表头 = `{version, detailFrom, note, rounds}`：`detailFrom` 给下游"结构化字段从哪轮起可信"（见下）。
-- 每轮记录：`{n, at, phase, issues:[id], issueDetail:[{id, focus, level, baseLevel, escalated, repeated, actions}], counts, plan, risk, executed:[{action, status, detail, touched}], verify, git:{head, committed, sha, reverted}, ledger:{ok,error}, stop, converged, ms}`。
+- 每轮记录：`{n, at, phase, issues:[id], issueDetail:[{id, focus, level, baseLevel, escalated, repeated, actions}], counts, plan, risk, executed:[{action, status, detail, touched}], verify, git:{head, committed, sha, reverted}, ledger:{ok,error}, botched:{ok, dir, patch, bytes, untracked}, stop, converged, ms}`。
   ⚠ `issues` 仍是 **id 数组**（`repeats()` 的连续轮次统计按 id 相减、13 轮历史台账也是这个形状）⇒ **不许改成对象**；
   要看结构化字段就读 `issueDetail`（与 `--json` 是**同一个对象**，因为 `--json` 打的就是 `rounds: results`）。
   例：`{"id":"flow.carried","level":"warn","baseLevel":"info","escalated":true,"repeated":13,"actions":0}`
@@ -623,6 +623,20 @@ node scripts/loop.js --list-actions
   **探针/夹具的算术与调用条件都要先对着代码核一遍**。
   顺带记一个**schema 版本**事实：`unactionableBlockers` 在 6 个老轮次里是 `undefined`（字段上线前写的轮次），
   与 `detailFrom` 记的 `issueDetail` 同一个道理 —— 下游读它要按"字段自哪轮起可信"处理。
+- **N43（红了回滚**之前**先把这一轮的活存一份；2026-09-27 从 §二百四十四 那次假红门接过来的）**：
+  R3 是"红了必回滚"，而 `loop_git.revert()` 是 `reset` + `checkout -- .`——**按整棵树还原**。
+  假红门那一次差一点就把一整轮的**真改进**直接销毁（`reset` 之后文件就没了，想找回只能靠记忆）。
+  修法：`loop_core.saveBotched()` 在 `codeFailed` 分支里**先**跑 `git diff` 把现场写进
+  `<数据根>/loop_botched/round-N.patch`（+ 一份 `round-N.json` 记 round/时间/HEAD/失败判据/未跟踪文件**名字**），
+  **然后**才 revert —— 语义**不变**（树照样回起点），台账多一个 `botched` 字段。
+  未跟踪文件**只列名字、内容不另存**（否则把数据/新模块整份复制一遍）；与台账 A13 的 `.corrupt-` /
+  N31 的 `.shapes-bad` 是同一条"先留证再动手"的纪律。
+  判据：`test/test_loop_report.js` §N43 三条，**真 git 临时仓库**上端到端跑一轮「代码动作成功 + 门红」——
+  ① 树照样回到起点（`status` 空、`reverted:true`）；② patch 里留着那次改动（CACHE v62 → v63 **185 字节**）；
+  ③ 命令序里 `git diff` 早于 `git reset`（`git diff → git reset → git checkout -- .`）。
+  ⚠ 夹具两个坑（都当场踩过并记进注释）：`core.autocrlf=false` **必须写进仓库本地配置**（循环自己的 git 调用
+  不带 `-c`，否则行尾归一化会让轮首 `dirty`、R2 直接禁用代码动作）；让探针报违例时**必须同时返回 `code:1`**
+  （只给违例文本而 code 仍是 0 ⇒ `gates.ok` 为真 ⇒ `gate.red` 根本不触发）。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里
