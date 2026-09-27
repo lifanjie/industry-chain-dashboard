@@ -106,4 +106,37 @@ chk("★ N82 自测：解析器不许空转（合成一份**缺键**的文档必
   (() => { const fake = "机器面契约\n{ledger, rounds, note}"; const k = docJsonKeys(fake); return JSON.stringify(k) === JSON.stringify(["ledger", "rounds", "note"]) && ["quarantined"].some(x => k.indexOf(x) < 0); })(),
   "（解析器确实读出了合成那份的三个键 ⇒ 上面那条不是恒真）");
 
+/* ---------------- 6. 一轮记录的字段：契约块不许漏（真跑一轮的记录里出现的字段必须都写进文档） ---------------- */
+sec("6. §七 的「一轮记录的字段 = 契约」块必须覆盖真跑一轮的**全部字段**（加字段不更新文档 = 违例）");
+/** 唯一实现：从文档里取"一轮记录的字段"契约块；带 `?` 的字段是按情形可选的。 */
+function docRoundKeys(docText) {
+  const at = docText.indexOf("一轮记录的字段");
+  if (at < 0) return null;
+  const m = docText.slice(at, at + 1200).match(/\{([^{}]*)\}/);
+  if (!m) return null;
+  return m[1].split(",").map(s => s.trim().replace(/\?$/, "")).filter(s => /^[A-Za-z_][A-Za-z0-9_]*$/.test(s));
+}
+const docRk = docRoundKeys(docText) || [];
+const d83 = fs.mkdtempSync(path.join(os.tmpdir(), "loopdocs83-"));
+let liveRk = [];
+try {
+  require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--once", "--focus=data", "--skip=data.chain-step", "--quiet", "--dir=" + d83], { encoding: "utf8" });
+  const led = JSON.parse(fs.readFileSync(path.join(d83, "loop_log.json"), "utf8"));
+  liveRk = Object.keys((led.rounds || [])[0] || {});
+} catch (e) { liveRk = []; }
+try { fs.rmSync(d83, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+const undocumented83 = liveRk.filter(k => docRk.indexOf(k) < 0);
+chk("★ N83：真跑一轮的记录里**每一个字段**都写在契约块里（契约 ≥25 个、记录 ≥25 个 ⇒ 守卫不许空转）——「加了字段没人更新文档」正是这一块要防的",
+  docRk.length >= 25 && liveRk.length >= 25 && undocumented83.length === 0,
+  "契约 " + docRk.length + " 个 / 真跑记录 " + liveRk.length + " 个" + (undocumented83.length ? " / **没写进文档**：" + undocumented83.join(",") : "（无遗漏）"));
+chk("★ N83：契约里**不带 `?`** 的字段必须都在真跑记录里（带 `?` 的按情形可选，如只在回滚轮次出现的 `botched`）；反过来 `botched` 在这轮**不许**出现（没回滚就不该有它）",
+  (() => {
+    const at = docText.indexOf("一轮记录的字段");
+    const seg = docText.slice(at, at + 1200);
+    const m = seg.match(/\{([^{}]*)\}/);
+    const mustHave = m[1].split(",").map(s => s.trim()).filter(s => /^[A-Za-z_][A-Za-z0-9_]*$/.test(s));
+    return mustHave.every(k => liveRk.indexOf(k) >= 0) && liveRk.indexOf("botched") < 0 && /botched\?/.test(seg);
+  })(),
+  "必在字段 " + docRk.filter(k => k !== "botched").length + " 个（契约 31 含 1 个可选）全部命中 / 本轮有 botched=" + (liveRk.indexOf("botched") >= 0));
+
 H.done();

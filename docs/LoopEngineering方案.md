@@ -248,8 +248,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   旧实现把"我修不了"当成"没事可做"，于是 `--rounds=5` 会把同一批上游很重的数据动作重打 5 遍
   （正撞仓里记录的"越重试越封"）。
 - **退出码**：`0` 正常 / `1` 有轮次 `failed`、`unsafe` 或台账没写成 / `2` 参数错 / `3` 内部错 / `4` `blocked`。
-- **`--status --json` 的键 = 机器面契约**（★ N82：这份清单从 N60 的 12 个长到了现在这些，
-  而**没有任何门**在核对它 ⇒ 指针/脚本照着旧清单读会**静默读不到**新字段。现在这一块由
+- **`--status --json` 的键 = 机器面契约**（★ N82：这份清单从 N60 的 12 个长到了现在这些，  而**没有任何门**在核对它 ⇒ 指针/脚本照着旧清单读会**静默读不到**新字段。现在这一块由
   `test/test_loop_docs.js` §5 **拿实际输出逐个对**：两边集合必须**完全一致**（多一个、少一个都算违例）。
   取值语义按 `note` 里写的窗口口径（全台账 / 最近 10 轮 / 只读命令的 pending）：
   `{ledger, rounds, firstRound, detailFrom, quarantined, quarantineError, quarantinePending, shapeEvidence,
@@ -257,6 +256,20 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   unreadableConflicts, parkedNumbers, collisionNumbers, ledgerError, rootMismatch, rollback, revertedNoEvidence,
   ledgerNotWritten, briefNotWritten, briefs, lastRound, waits, attention, needsHuman, note}`
   （⚠ 加键要同时改这一块 —— 否则 §5 会红；这正是本节想要的性质）。
+- **一轮记录的字段 = 契约**（★ N83：`rounds[]` 里每条记录的字段此前**只在散文里零散提到**，
+  没有一处能一眼看全、也没有门核；读 `--json` 的 agent 只能自己逆推。现在这一块由
+  `test/test_loop_docs.js` §6 **拿真跑一轮的记录逐个对**：**记录里出现而这里没写的字段 = 违例**
+  （防"加了字段没人更新文档"），带 `?` 的字段是**按情形可选**、其余必须都在）：
+  `{n, at, dir, phase, issues, counts, issueDetail, plan, risk, manual, droppedByDirty, droppedGitUnsafe,
+  droppedFreshHealth, unknownActions, gitUsable, healthRefreshed, dataDirInRepo, executed, verify, ledger,
+  git, brief, briefWrite, converged, stop, needsHuman, dataUnverified, dataHardFail, unactionableBlockers, ms,
+  botched?}`
+  ⚠ **两条读法**（都有实测依据，别当成"字段没值 = false"）：
+  ① `briefWrite` 是 §N66（2026-09-27）才加的 ⇒ **比它早的轮次没有这个字段**（实测：真台账第 **30** 轮的记录
+     里没有 `briefWrite`，而同一份代码在临时根上真跑一轮就有 30 个字段）。缺字段 = **老轮次**，
+     不是"证据包写失败了"；要看"哪一轮起可信"就用**同一个诚实口径**（`detailFrom` 是针对 `issueDetail` 的同类机制）。
+  ② `botched` **只在回滚轮次**出现（门红回滚前留证的那一轮）；其余轮次没有它 ⇒ 读的时候按"没有这件事"处理。
+  ⚠ 加字段要同时改这一块，否则 §6 会红。
 
 ## 八、怎么跑
 
@@ -903,6 +916,20 @@ node scripts/loop.js --list-actions
      这两块也交给 `say()`（`--quiet`/`--json` 下一条都不印；**报错照印** —— 参数错/内部错必须说清为什么退出非 0）。
   判据：`node test/test_loop_cli.js` ⇒ **11 项全通过**（真 spawn）；`npm run check` ⇒ **exit 0**（21 条命令、
   16 个套件、CI 一致性 ✓）。
+- **N83（`rounds[]` 每轮的字段**只在散文里零散提到**：没有一处能一眼看全，也没有门核；2026-09-27）**：
+  读 `--status --json` 的 agent 要拿 `rounds[]` 里的字段做判断，可**没有任何地方**列出"一轮记录到底有哪些字段"——
+  只有散落在 §七 各处的 `n` / `phase` / `issueDetail` … 实测两份记录：
+  - 真台账**第 30 轮**（N66 之前写的）：**29** 个字段，**没有 `briefWrite`**；
+  - 同一份代码在临时根上**真跑一轮**：**30** 个字段（多了 `briefWrite`）。
+  ⇒ 两件事同时存在：① 字段清单没有契约、加了字段没人更新文档（N82 刚在同一条线上抓过 17 个键）；
+  ② **老轮次缺新字段**这件事只有一个诚实读法（"缺 = 老轮次"，不是"写失败了"），而 `detailFrom` 那个机制
+  只覆盖了 `issueDetail`。
+  修法（不碰任何基线）：§七 新增「**一轮记录的字段 = 契约**」块（30 个必在 + `botched?` 按情形可选），
+  并写明两条读法（`briefWrite` 自 §N66 起、比它早的轮次没有 ⇒ 缺字段 = 老轮次；`botched` 只在回滚轮次出现）。
+  守卫 `test_loop_docs.js` §6（2 项）：真跑一轮的**每一个字段**都必须在契约里（**加了字段不更新文档 = 违例**，
+  契约与记录两侧都要 ≥25 个 ⇒ 不许空转）；契约里不带 `?` 的字段必须都在，且**没回滚的那轮不许出现 `botched`**
+  （"按情形可选"不许被当成"随时可以没有"）。
+  判据：`node test/test_loop_docs.js` ⇒ **8 项全通过**（契约 31 个含 1 个可选 / 真跑记录 30 个，零遗漏）。
 - **N82（`--status --json` 的"机器面契约"漏了 17 个键：文档 12 vs 实际 29；2026-09-27）**：
   §N60 当年把键清单写进这份文档（**12 个**），此后 §N63（留证事实）· §N66（`briefWrite`/`briefNotWritten`）·
   §N71（`quarantineError`）· §N72（`shapeEvidenceFresh/Error`）· §N74（`rootMismatch`）· §N77（`parkedRounds`/
