@@ -751,6 +751,27 @@ chk("★ N89：看板报 `error` 时该规则必须带 `freshRequired`（A3：�
   (() => { const r = DG29.RULES.filter(x => x.id === "health.error")[0]; return !!r && r.freshRequired === true && typeof r.actions === "function"; })(),
   "health.error 的 freshRequired=" + (DG29.RULES.filter(x => x.id === "health.error")[0] || {}).freshRequired);
 
+/* ---------------- 30. 证据包缺失必须进**聚合面**（N90：N65 只放进了载荷与明细行 ⇒ needsHuman 仍是 false） ---------------- */
+sec("30. 某一轮的证据包不在时：`needsHuman` 必须为真、`attention` 必须成条（N65 只修了载荷与明细行）");
+const mkLed30 = (tag, missing) => {
+  const d = path.join(tmp, "d30-" + tag); fs.mkdirSync(path.join(d, "loop_briefs"), { recursive: true });
+  const bp = path.join(d, "loop_briefs", missing ? "round-999.md" : "round-1.md");
+  fs.writeFileSync(path.join(d, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: [
+    { n: 1, at: new Date(Date.now() - 3600000).toISOString(), dir: d, phase: "noop", issues: [], executed: [], ledger: { ok: true }, git: { sha: "a" }, brief: bp }] }), "utf8");
+  if (!missing) fs.writeFileSync(bp, "# Loop 证据包 · 第 1 轮\n", "utf8");
+  return d;
+};
+const d30bad = mkLed30("bad", true), d30ok = mkLed30("ok", false);
+const h30 = txt(run(["--status", "--dir=" + d30bad])), j30 = parseJson(run(["--status", "--json", "--dir=" + d30bad]).stdout);
+const j30ok = parseJson(run(["--status", "--json", "--dir=" + d30ok]).stdout);
+chk("★ N90：证据包不在 ⇒ `needsHuman:true` 且 `attention` 里有「证据包已不在」那条（实测修前是 `needsHuman:false` + `attention:[]` —— 只读这个标志的 agent 会把「唯一且不可重生成的证据没了」读成「没人需要看」），人看那行照旧点名到轮",
+  /找不到证据包/.test(h30) && !!j30 && j30.needsHuman === true && j30.briefs.missing.length === 1 &&
+  j30.attention.some(x => /证据包已不在/.test(x)) && /第 1 轮/.test(h30),
+  "needsHuman=" + (j30 && j30.needsHuman) + " / attention=" + JSON.stringify(j30 && j30.attention));
+chk("★ N90 对照（守卫不许空转）：同一份台账、证据包**在** ⇒ 不许出现这条、`needsHuman:false`（别把「都在」也报成要人看）",
+  !!j30ok && j30ok.briefs.missing.length === 0 && j30ok.needsHuman === false && !j30ok.attention.some(x => /证据包/.test(x)) && !/找不到证据包/.test(txt(run(["--status", "--dir=" + d30ok]))),
+  "needsHuman=" + (j30ok && j30ok.needsHuman) + " / attention=" + JSON.stringify(j30ok && j30ok.attention));
+
 (async () => {
   /* ★ N80：**记录里要有侧文件路径**（此前只在 `error` 的散文里 ⇒ 机器面得靠字符串解析才找得到自己那份）。
    *   走真 `runRound`（内存里给一份**过期**视图 ⇒ 必然并发）：临时数据根 + 只读地看一眼真仓库的 git 状态，

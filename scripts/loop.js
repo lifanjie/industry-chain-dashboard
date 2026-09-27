@@ -272,7 +272,14 @@ function statusJson(o) {
   const rbFacts = rollbackFacts(o.dir, led.rounds);   /* ★ N67：留证事实只算一次，聚合那句与明细那段共用 */
   /* ★ N74：**这份台账是不是在这个数据根上跑出来的**（轮次里记着当时的 `dir`）—— 事实给一次，两面共用。 */
   const rmF = require("../src/core/loop_ledger.js").rootMismatch(led.rounds, o.dir);
-  const attention = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: cf.files.length, conflictRounds: cf.rounds, conflictUnreadable: cf.unreadable.length, conflictCollisions: cf.collisions.length, repeats: rep, rollback: rbFacts, now: Date.now(), rootMismatch: rmF, dir: o.dir });
+  /* ★ N90：**证据包缺失也要进聚合**（`attention`/`needsHuman`）—— N65 只把它放进了载荷与明细行，
+   *   于是 agent 只读 `needsHuman` 时那一格是 `false`（实测：记录指向不存在的 brief ⇒ `briefs.missing` 有、
+   *   `attention:[]`、`needsHuman:false`）⇒ "唯一且不可重生成的证据没了"被读成"没人需要看"。
+   *   ⚠ 聚合只收**台账里记了路径**（`recorded`）而文件不在的那些 —— 老轮次**根本没有** `brief` 字段、
+   *   按命名约定去猜出来的"缺"是**老轮次**（§N84 的读法），把它算成"证据丢了"会让所有老台账
+   *   永久报警（N58 的窗口教训）。载荷里仍然两个都报，并用 `recorded` 标出来路。 */
+  const bfF = briefFacts(o.dir, led.rounds);
+  const attention = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: cf.files.length, conflictRounds: cf.rounds, conflictUnreadable: cf.unreadable.length, conflictCollisions: cf.collisions.length, repeats: rep, rollback: rbFacts, now: Date.now(), rootMismatch: rmF, briefsMissing: bfF.filter(f => f.recorded && !f.exists).map(f => f.label), dir: o.dir });
   const waits = waitFacts(led).map(x => ({ round: roundNo(x), action: x.action, detail: x.detail.slice(0, 200) }));
   const last = led.rounds[led.rounds.length - 1] || null;
   const briefs = briefFacts(o.dir, led.rounds);
@@ -352,7 +359,8 @@ function showStatus(o) {
   /* ★ N67：留证事实要**先算**（聚合那句与下面的明细共用同一份；此前明细在聚合之后才算 ⇒
    *   聚合只能按台账字段猜"活还在"，实测 3 轮夹具里 2/3 是假的）。 */
   const rbFacts = rollbackFacts(o.dir, led.rounds);
-  const need = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: cf.files.length, conflictRounds: cf.rounds, conflictUnreadable: cf.unreadable.length, conflictCollisions: cf.collisions.length, repeats: rep, rollback: rbFacts, now: Date.now(), rootMismatch: require("../src/core/loop_ledger.js").rootMismatch(led.rounds, o.dir), dir: o.dir });
+  const bf = briefFacts(o.dir, led.rounds);   /* ★ N90：证据包事实也要**先算**（聚合面与下面的明细行共用同一份） */
+  const need = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: cf.files.length, conflictRounds: cf.rounds, conflictUnreadable: cf.unreadable.length, conflictCollisions: cf.collisions.length, repeats: rep, rollback: rbFacts, now: Date.now(), rootMismatch: require("../src/core/loop_ledger.js").rootMismatch(led.rounds, o.dir), briefsMissing: bf.filter(f => f.recorded && !f.exists).map(f => f.label), dir: o.dir });
   const lastR = led.rounds[led.rounds.length - 1], lastMs = Date.parse(String(lastR.at || ""));
   /* ★ N64：**未来时间戳不许印成负数年龄**。实测（探针 L3，`at` 超前一年）人看的那页写着
    *   「最近一轮：第 1 轮，**-2284.9 小时前**」—— 对着这句话读不出"到底什么时候跑的"：
@@ -411,7 +419,7 @@ function showStatus(o) {
    *   那一轮的完整诊断）**一个字都不说**：实测 3 轮台账、磁盘只剩 2 个证据包时，这一页照样说
    *   「台账里没有需要人工确认的信号」。它是**不可重生成**的 ⇒ 必须在**两个方向**都说清（在 / 不在）。
    *   ⚠ 都在时**也要印一行**：沉默读起来是"没查"，不是"都在"（本仓"判据看着在、靶子错了"的教训）。 */
-  const bf = briefFacts(o.dir, led.rounds), bfMiss = bf.filter(f => !f.exists);
+  const bfMiss = bf.filter(f => !f.exists);   /* ★ N90：`bf` 已在聚合之前算好（同一份事实给两面用） */
   if (bfMiss.length) console.log("  ⚠ 台账里有 " + bfMiss.length + " 轮**找不到证据包**（第 " + bfMiss.map(f => f.label).join("、") + " 轮）：" +
     bfMiss.map(f => path.basename(f.path)).join("、") + " —— 那是那些轮**唯一**、**不可重生成**的诊断证据" +
     "（`cleanup.js` 只报「孤儿」= 台账里没有的那些，**这个方向以前没人看**）⇒ 核对数据根是否搬过家 / 被显式清理过。");

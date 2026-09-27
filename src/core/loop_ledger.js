@@ -307,6 +307,10 @@ function attentionItems(led, opts) {
     [writeFail.length ? writeFail.length + " 轮当时就写失败" : "", gone.length ? gone.length + " 轮文件已不在" : ""].filter(Boolean).join("、") +
     "）⇒ 那些轮次的改动**取不回**、需人来看（别当 `loop_botched/` 里还有）");
   /* ★ N77：说清**规模**：几份文件 + **里面停着几轮**（= 台账因此缺几轮）+ 有没有读不出来的。 */
+  /* ★ N90：**证据包缺失**也要成条 —— 那是那些轮**唯一、不可重生成**的诊断证据（§N65 只说在载荷与明细里，
+   *   聚合面没收 ⇒ 只读 `needsHuman` 的 agent 会把"证据没了"读成"没人需要看"）。由调用方给（要读盘）。 */
+  if ((o.briefsMissing || []).length) need.push((o.briefsMissing).length + " 轮**证据包已不在**（第 " +
+    o.briefsMissing.join("、") + " 轮）⇒ 那是那些轮**唯一**、**不可重生成**的诊断证据，核对数据根是否搬过家 / 被显式清理过");
   if (o.conflictCount) need.push(o.conflictCount + " 份**并发留证**（`.conflict-*`" +
     (o.conflictRounds ? "，共 " + o.conflictRounds + " 轮没进台账 ⇒ **台账不完整**、缺这 " + o.conflictRounds + " 轮" : "") +
     (o.conflictCollisions ? "；其中 " + o.conflictCollisions + " 个轮号**与台账撞号**（并回前必须先编号）" : "") +
