@@ -143,6 +143,17 @@ try {
   const st4 = ex(["--status", "--dir=" + stDir]);
   chk("★ N16 负向：台账里一轮都没有该字段（`detailFrom:null`）⇒ **一个字都不许印**（否则这行提示在说谎）",
     st4.code === 0 && !/issueDetail/.test(st4.out));
+
+  /* ★ 表头必须说清「共 N 轮 vs 下表几轮」（2026-09-27 运维自检把它读错成"failed 4 条"，实际 6 条） */
+  fs.writeFileSync(path.join(stDir, "loop_log.json"), led([["x"], ["x"], ["x"]]), "utf8");
+  const st5 = ex(["--status", "--dir=" + stDir]);
+  chk("★ N16：≤10 轮时表头写「共 N 轮；下表全部 N 轮」",
+    st5.code === 0 && /共 3 轮/.test(st5.out) && /下表全部 3 轮/.test(st5.out), st5.out.trim().split("\n")[0]);
+  fs.writeFileSync(path.join(stDir, "loop_log.json"), led(new Array(12).fill(["x"])), "utf8");
+  const st6 = ex(["--status", "--dir=" + stDir]);
+  chk("★ N16：>10 轮时表头写「共 12 轮；只显示最后 10 轮，全量请读文件」（控制台不留 markdown 星号）",
+    st6.code === 0 && /共 12 轮/.test(st6.out) && /只显示最后 10 轮，全量请读文件/.test(st6.out) && !/\*\*/.test(st6.out.split("\n")[0]),
+    st6.out.trim().split("\n")[0]);
 } finally {
   try { fs.rmSync(tmpSt, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 }

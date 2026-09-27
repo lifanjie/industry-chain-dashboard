@@ -165,7 +165,10 @@ function listActions() {
 function showStatus(o) {
   const core = require("../src/core/loop_core.js");
   const led = core.loadLedger(o.dir, {});
-  console.log("台账：" + core.ledgerPath(o.dir) + "（共 " + led.rounds.length + " 轮）");
+  /* ★ 说清"看到的是几轮"：旧输出只有"共 N 轮"，而下面只打**尾部 10 行** ——
+   *   2026-09-27 运维自检就因为这一句把「failed 6 条」读成了「4 条」。 */
+  const shown = led.rounds.length > 10 ? "下表只显示最后 10 轮，全量请读文件" : "下表全部 " + led.rounds.length + " 轮";
+  console.log("台账：" + core.ledgerPath(o.dir) + "（共 " + led.rounds.length + " 轮；" + shown + "）");
   if (led.quarantined) console.log("  ⚠ 上一份台账损坏，已留证改名：" + path.basename(led.quarantined));
   /* ★ 下游（含人）读一个数就知道"结构化字段从哪轮起可信"，不必逐轮判 `Array.isArray`。
    *   空串不代表这轮没问题：老轮次**就是没有**该字段，别把缺失当成"0 条"。 */
