@@ -261,4 +261,31 @@ chk("★ N12：观测层每条存档日都带 `calSrc`，且 0925 中秋被日�
   (obsCal.flow.days.filter(d => d.date === "20260925")[0] || {}).nonTrade === true,
   "0925 ⇒ " + JSON.stringify(obsCal.flow.days.filter(d => d.date === "20260925")[0] || {}).slice(0, 110));
 
+/* =========================================================================
+ * N13. 写存档的人也改用日历（`history_backfill.isNonTradeDay`）
+ *   之前它是 `isWeekend(date)` —— 只认周末，于是**中秋 2026-09-25（周五）**的存档
+ *   `nonTrade=false / partial=false`，前端"多日对比"把它当完整交易日、`screen_upside` 也不跳它。
+ *   现在同一个日历说了算（判不了才退回周末），并把现存的 19 天逐日对齐。
+ * ======================================================================= */
+sec("N13 · 写存档的人也用日历（`history_backfill.isNonTradeDay`），现存存档与日历逐日一致");
+const HB = require(P("src", "server", "history_backfill.js"));
+chk("★ N13：`isNonTradeDay` 日历优先，**判不了才退回周末**（中秋 09-25 非交易日、09-24 交易日、超界=同周末）",
+  HB.isNonTradeDay("2026-09-25") === true && HB.isNonTradeDay("2026-09-24") === false &&
+  HB.isNonTradeDay("2099-12-31") === HB.isWeekend("2099-12-31"),
+  ["09-25=" + HB.isNonTradeDay("2026-09-25"), "09-24=" + HB.isNonTradeDay("2026-09-24")].join(" · "));
+/* 真数据：每一天的 `nonTrade` 必须与日历一致（0925 曾经是 false —— 那正是只认周末漏掉的） */
+const histFiles = fs.readdirSync(path.join(DATA, "history")).filter(f => /^\d{8}\.json$/.test(f)).sort();
+const disagree = histFiles.filter(f => {
+  const t = TD.isTradingDay(f.replace(/\.json$/, ""));
+  if (t == null) return false;
+  const j = JSON.parse(fs.readFileSync(path.join(DATA, "history", f), "utf8"));
+  return (j.nonTrade === true) !== (!t);
+});
+chk("★ N13（真数据）：" + histFiles.length + " 天存档的 `nonTrade` 与日历**逐日一致**（含中秋 09-25）",
+  !!TD.load() && disagree.length === 0, disagree.join("、") || "全部一致");
+const h925 = JSON.parse(fs.readFileSync(path.join(DATA, "history", "20260925.json"), "utf8"));
+chk("★ N13（真数据）：中秋 09-25 已标成非交易日快照（`nonTrade`+`partial`，前端据 `partial` 跳过对比）",
+  h925.nonTrade === true && h925.partial === true && /非交易日快照/.test(String(h925.partialReason || "")),
+  String(h925.partialReason || "（无）"));
+
 H.done();

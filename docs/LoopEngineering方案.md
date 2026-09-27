@@ -307,6 +307,11 @@ node scripts/loop.js --list-actions
     ③ 再往外 → **返回 `null`（判不了）而不是 false** —— 否则"日历还没覆盖到"会把真问题洗成正常。
     `nonTradeOf()` 供观测层用，**日历优先、判不了才退回存档自标**，并把**判据来源**（`calSrc`）写进观测与证据包。
     负向用例：中秋必须是非交易日 · 日历压过存档的误标 · 超界必须 `null` · 退回时来源要写明（`§N12` 六条）。
+  · **N13（写存档的人也用同一份日历）**：`history_backfill.js` 原来用 `isWeekend(date)` 判非交易日 —— 只认周末，
+    于是 **2026-09-25（中秋，周五）**被写成 `nonTrade=false / partial=false`（**假完整截面**，排行/对比都把它当交易日）。
+    现在 `isNonTradeDay(date)` = 日历优先、判不了才退回周末；三处调用点统一，`partialReason` 文案也跟着改。
+    已对 0925/0926/0927 各跑一次既有生成器（**无缺口 ⇒ 零上游请求**）把数据矫正，全部 19 天与日历逐日一致。
+    下游 `history_compare` / `signals_core` / 界面读的都是同一个 `partial` 标记 ⇒ 一次矫正三处同时正确。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里

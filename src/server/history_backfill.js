@@ -265,6 +265,9 @@ const isWeekend = (() => {
   try { return require("../core/snapshot_health.js").isWeekend; }
   catch (e) { return dateStr => { const d = new Date(dateStr + "T12:00:00"); return d.getDay() === 0 || d.getDay() === 6; }; }
 })();
+/* 非交易日：**日历优先**（含节假日），日历判不了才退回周末 —— 中秋 2026-09-25 是周五，只认周末会漏标它 */
+const TD = (() => { try { return require("../shared/trading_days.js"); } catch (e) { return null; } })();
+function isNonTradeDay(date) { const t = TD ? TD.isTradingDay(date) : null; return t == null ? isWeekend(date) : !t; }
 /* 统计"有行但 mainFlow 为空"的只数。
  * 与 partial **无关**：partial 只管"价格行覆盖是否够做排行"，资金流是否齐全
  * 是另一个维度（0908–0911 就是价格行 791/792 齐全、但资金流被抓取限流打断）。
@@ -306,7 +309,7 @@ function writeCoverage(fp, snap, pool, opts) {
   if (o.nonTrade) {
     snap.partial = true;
     snap.nonTrade = true;
-    snap.partialReason = "非交易日快照（周末），不代表完整交易日截面";
+    snap.partialReason = "非交易日快照（周末/节假日），不代表完整交易日截面";
   } else if (o.stillFailed != null) {
     /* noData（当日无K线＝停牌/退市）不参与 partial 判定——这正是 buildRow 里
      * 第 349 行注释写明的口径，此前实现却把它算了进来。
@@ -367,7 +370,7 @@ async function runFlowGap(pool) {
     const snap = JSON.parse(fs.readFileSync(fp, "utf8"));
     const stocks = snap.stocks || {};
     const date = f.replace(/\.json$/, "").replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
-    const nonTradeDay = isWeekend(date);
+    const nonTradeDay = isNonTradeDay(date);
     /* partial 只管"价格行覆盖"。本模式只补资金流、**不动价格行**，所以判定用的
      * 必须是"行数缺口"，而不是资金流抓取失败数——后者属于另一个维度，
      * 已由 coverage.flowMissing 单独记录（见 countFlowMissing）。
@@ -516,11 +519,11 @@ async function run() {
     const have = new Set(Object.keys(stocks));
     const missing = pool.filter(x => !have.has(x.code)).map(x => x.code);
     const date = f.replace(/\.json$/, "").replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
-    const weekend = isWeekend(date);
-    console.log("\n[backfill] " + f + "（" + date + (weekend ? " 周末" : "") + "）：已有 " + have.size + " / 池 " + pool.length + " → 缺 " + missing.length + " 只");
+    const nonTrade = isNonTradeDay(date);
+    console.log("\n[backfill] " + f + "（" + date + (nonTrade ? " 非交易日" : "") + "）：已有 " + have.size + " / 池 " + pool.length + " → 缺 " + missing.length + " 只");
     if (!missing.length) {
       /* 即使没有缺口，也补齐覆盖元信息（供 /api/health 与前端对比口径读取） */
-      if (!DRY) writeCoverage(fp, snap, pool, { nonTrade: weekend, stillFailed: 0 });
+      if (!DRY) writeCoverage(fp, snap, pool, { nonTrade: nonTrade, stillFailed: 0 });
       report.push({ f: f, filled: 0, still: 0 });
       continue;
     }
@@ -548,9 +551,9 @@ async function run() {
     const n = Object.keys(filled).length;
     totalFail += stillFailed.length;
     if (!n) {
-      /* 该日无可回填（周末/长假/全部停牌）：不写明细，但仍要写回覆盖元信息并保护原文件 */
-      console.log("  ⚠ 该日无可回填（周末或长期停牌），仅更新覆盖元信息");
-      writeCoverage(fp, snap, pool, { nonTrade: weekend, stillFailed: stillFailed.length, noData: noData.length });
+      /* 该日无可回填（非交易日/长假/全部停牌）：不写明细，但仍要写回覆盖元信息并保护原文件 */
+      console.log("  ⚠ 该日无可回填（非交易日或长期停牌），仅更新覆盖元信息");
+      writeCoverage(fp, snap, pool, { nonTrade: nonTrade, stillFailed: stillFailed.length, noData: noData.length });
       report.push({ f: f, filled: 0, still: stillFailed.length, noData: noData.length });
       stillFailed.forEach(x => failLines.push(f + "  " + x));
       continue;
@@ -568,7 +571,7 @@ async function run() {
       src: NO_FLOW ? "tencent" : "tencent+eastmoney",
       note: "回填行 bf=1，无 turnover/pe/mcap；涨幅、量、额、资金流可用"
     };
-    writeCoverage(fp, snap, pool, { nonTrade: weekend, stillFailed: stillFailed.length, noData: noData.length });
+    writeCoverage(fp, snap, pool, { nonTrade: nonTrade, stillFailed: stillFailed.length, noData: noData.length });
     console.log("  ✓ 回填 " + n + " 只 → " + f + "（现有 " + snap.count + " / " + pool.length +
       "，无数据 " + noData.length + (snap.partial ? "，partial:true（" + snap.partialReason + "）" : "，覆盖完整") + "）");
     if (stillFailed.length) stillFailed.forEach(x => failLines.push(f + "  " + x));
@@ -581,7 +584,7 @@ async function run() {
   return { files: files.length, filled: totalFilled, fail: totalFail, report: report };
 }
 
-module.exports = { run, loadPool, fetchOne, buildRow, isWeekend, writeCoverage, countFlowMissing, countFlowSina };
+module.exports = { run, loadPool, fetchOne, buildRow, isWeekend, isNonTradeDay, writeCoverage, countFlowMissing, countFlowSina };
 
 if (require.main === module) {
   run().catch(e => { console.error("[backfill] 异常:", e); process.exit(1); });

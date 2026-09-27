@@ -1090,3 +1090,43 @@ node scripts/loop.js --once --dry       # flow.carried 的证据行会打印「�
 ```
 ⚠ 仍未做（下一轮候选）：**写存档的那个人**（`history_backfill.js`/`snapshot_core.js` 的 `isWeekend`）也该改用这份日历 ——
 现在 09-25 那种节假日存档**仍然没有** `nonTrade` 标；观测层已经不信它了，但别的消费方（界面"非交易日快照"提示）还在看它。
+
+## 二百零九、写存档的人也改用日历：09-25 那个假"交易日"被矫正（2026-09-27，用户点名）
+
+**改动**（`src/server/history_backfill.js`，589 → 592 行，在容差内）：新增
+`isNonTradeDay(date)` = **日历优先**（`trading_days.isTradingDay`），日历判不了（超界/无日线）才退回 `isWeekend`；
+三处调用点（`--flow-gap` / 全量回填 / 无缺口分支）全部改用它，`partialReason` 文案改成"非交易日快照（周末/节假日）"。
+
+**数据矫正**（走既有生成器，不手改 `data/`）：对 0925/0926/0927 各跑一次
+`node src/server/history_backfill.js --flow-gap --file <日期>.json`（**无缺口 ⇒ 零上游请求**）。结果：
+
+| 存档 | 日历判 | 改前 `nonTrade` | 改后 |
+|---|---|---|---|
+| 20260925（中秋） | 非交易日 | **false / partial=false** ← 假完整截面 | **true / partial=true** |
+| 20260926（周六） | 非交易日 | true | true（文案同步） |
+| 20260927（周日） | 非交易日 | true | true（文案同步） |
+
+审计脚本（比对全部 19 天）：**不符 0 天**。回归 `test/test_loop_regressions.js` §N13 三条（含逐日一致性断言）+
+`test_dashboard.js` 的 `HB.isNonTradeDay` 断言（无日线数据时按"退回周末"分支断言，CI 不会假红）。
+
+**下游实测效果**：`node src/server/history_compare.js` 现在自动选 **20260923 → 20260924** 这一对
+（改前会选 0924 → 0925）。`partial` 的三家消费方——`history_compare`、`signals_core`（跳过 partial 日）、
+界面（`dashboard_app.js`/`signals_view.js` 的"完整截面"筛选与告警文案）——都读同一个标记，**一次矫正三处同时正确**；
+`screen_upside.js` 读 `nonTrade` 同理。picks 那条链本来就用 `DATES_LONG`（与 `trading_days` 同一真相源）✓ 无需改。
+
+⚠ **核验时推翻了我自己的一个说法，记下来**：我原以为"0925 的行情是 0924 的副本"，实测 **885/929 只价格不同**
+⇒ 不是副本。真相是：**0924 那份是 12:27 的午盘抓取**（`ts=2026-09-24T04:27:33Z`），而 0925 拿的是 **09-24 的收盘**
+（它自报 `date:"2026-09-24"`）。所以旧行为是"拿**同一段行情的两个时点**当两天的涨跌"（午盘 → 收盘），
+现在被正确地排除了。
+
+⚠ **顺带发现另一个独立缺陷（不在本轮范围，先说清）**：**0924 是午盘抓取却 `partial=false`** ⇒ 它仍然以"完整交易日"
+身份参与排行/对比（它的 `price/chg` 是盘中值）。判据得是"抓取发生在收盘后"（`ts` 的 +08 时点 ≥ 15:00，
+或该行价格 = 当日 K 线收盘），属**数据语义**决定，需要你拍板再动。同样形态：0927 也是 12:40 抓的（但它是非交易日，无影响）。
+
+判据命令：
+```bash
+node -e "const HB=require('./src/server/history_backfill.js');console.log(HB.isNonTradeDay('2026-09-25'),HB.isNonTradeDay('2026-09-24'))"   # true false
+node src/server/history_compare.js | Select-String "====="        # 选的应是 20260923 → 20260924
+node test/test_loop_regressions.js                               # 38 项（N13 三条）
+npm run check                                                     # 全门禁
+```

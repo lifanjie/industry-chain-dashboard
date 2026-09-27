@@ -2533,6 +2533,11 @@ section("8n. 左侧清单（低位观察池 + 预告 + 预挂限价）");
     HB.countFlowSina({ a: { fsrc: "sina", mainFlow: 1 }, b: { fsrc: "em", mainFlow: 1 }, c: { fsrc: "sina", mainFlow: null } }) === 1);
   chk("history_backfill.isWeekend 周末/工作日判定（与 snapshot_health 同一实现）",
     HB.isWeekend("2026-09-19") === true && HB.isWeekend("2026-09-21") === false);
+  /* ★ N13：写存档的人也必须用**日历**判非交易日（只认周末会漏节假日：中秋 09-25 是周五）；无日线数据则退回周末 */
+  const calOn = !!(require("../src/shared/trading_days.js").load());
+  chk("★ N13：history_backfill.isNonTradeDay 日历优先（中秋 09-25 非交易日、09-24 交易日；无日历则退回周末）",
+    calOn ? (HB.isNonTradeDay("2026-09-25") === true && HB.isNonTradeDay("2026-09-24") === false)
+      : (HB.isNonTradeDay("2026-09-19") === true && HB.isNonTradeDay("2026-09-21") === false));
 
   /* ---- 8o.3 fetch_fin：只做静态断言（它一 require 就联网抓取，不能真跑） ---- */
   const finSrc = fs.readFileSync(path.join(DIR, "src", "fetch", "fetch_fin.js"), "utf8");
