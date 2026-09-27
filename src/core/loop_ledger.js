@@ -270,6 +270,7 @@ function attentionItems(led, opts) {
   /* ★ N77：说清**规模**：几份文件 + **里面停着几轮**（= 台账因此缺几轮）+ 有没有读不出来的。 */
   if (o.conflictCount) need.push(o.conflictCount + " 份**并发留证**（`.conflict-*`" +
     (o.conflictRounds ? "，共 " + o.conflictRounds + " 轮没进台账 ⇒ **台账不完整**、缺这 " + o.conflictRounds + " 轮" : "") +
+    (o.conflictCollisions ? "；其中 " + o.conflictCollisions + " 个轮号**与台账撞号**（并回前必须先编号）" : "") +
     (o.conflictUnreadable ? "；其中 " + o.conflictUnreadable + " 份**读不出来**" : "") + "）");
   if (waits.length) need.push("最近 " + win.length + " 轮里有 " + waits.length + " 个动作**一直没跑**（等开闸 / 等 agent）");
   if ((o.repeats || []).length) need.push(o.repeats.length + " 项**连续 ≥3 轮未消**（自动修复已证明无效）");

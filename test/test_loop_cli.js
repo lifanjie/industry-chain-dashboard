@@ -57,7 +57,7 @@ chk("★ N61：`--dry --json` ⇒ stdout **整体**可解析成 JSON（不是「
 const rSj = run(["--status", "--json", "--dir=" + dEmpty]), jSj = parseJson(rSj.stdout);
 const NEED = ["ledger", "rounds", "firstRound", "detailFrom", "quarantined", "badRounds", "conflicts", "lastRound", "waits", "attention", "needsHuman", "note",
   "shapeEvidence", "ledgerError", "rollback", "revertedNoEvidence", "ledgerNotWritten", "quarantineError",
-  "shapeEvidenceFresh", "shapeEvidenceError", "rootMismatch", "parkedRounds", "unreadableConflicts"];   /* ★ N63 追加 5 个 + ★ N71 quarantineError + ★ N72 另存两个事实 + ★ N74 rootMismatch + ★ N77 并发留证的规模 */
+  "shapeEvidenceFresh", "shapeEvidenceError", "rootMismatch", "parkedRounds", "unreadableConflicts", "parkedNumbers", "collisionNumbers"];   /* ★ N63 追加 5 个 + ★ N71 + ★ N72 + ★ N74 + ★ N77/N79 并发留证的规模与轮号 */
 chk("★ N61：`--status --json` ⇒ 整体可解析，且**必需键一个不少**（下游脚本就按这些键读）",
   rSj.status === 0 && !!jSj && NEED.every(k => Object.prototype.hasOwnProperty.call(jSj, k)),
   "缺：" + (jSj ? (NEED.filter(k => !Object.prototype.hasOwnProperty.call(jSj, k)).join(",") || "无") : "（解析失败）"));
@@ -537,6 +537,34 @@ const j21b = parseJson(run(["--once", "--dry", "--json", "--focus=data", "--skip
 chk("★ N78 对照（守卫不许空转）：没有侧文件 ⇒ 汇总里**不许**出现这句、`parkedRounds:0`、`conflicts:0`（不吓人）",
   !/并发留证/.test(h21b) && !!j21b && j21b.parkedRounds === 0 && j21b.conflicts === 0,
   "人看提到=" + /并发留证/.test(h21b) + " / JSON=" + JSON.stringify({ parked: j21b && j21b.parkedRounds }));
+
+/* ---------------- 22. 并回前要能判断"安全追加还是必须重新编号"（撞号信息 + 并回要点） ---------------- */
+sec("22. 停着的轮次**轮号**与**撞号**必须报出来（8 个并发进程的轮号都是 1 ⇒ 直接追加会造出重复轮号，§N50 的毒）");
+const d22 = path.join(tmp, "d22"), at22 = new Date(Date.now() - 3600000).toISOString();
+fs.mkdirSync(d22, { recursive: true });
+const R22 = (n) => ({ n: n, at: at22, dir: d22, phase: "noop", issues: [], executed: [], ledger: { ok: true }, git: { sha: "a" } });
+fs.writeFileSync(path.join(d22, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: [R22(1), R22(2), R22(3)] }), "utf8");
+fs.writeFileSync(path.join(d22, "loop_log.json.conflict-2026-09-27T10-00-00-000Z"), JSON.stringify({ version: 1, rounds: [R22(1), R22(2)] }), "utf8");
+fs.writeFileSync(path.join(d22, "loop_log.json.conflict-2026-09-27T11-00-00-000Z"), JSON.stringify({ version: 1, rounds: [R22(4)] }), "utf8");
+const h22 = txt(run(["--status", "--dir=" + d22])), j22 = parseJson(run(["--status", "--json", "--dir=" + d22]).stdout);
+chk("★ N79：轮号 `[1,2,4]` 与撞号 `[1,2]` 都要报出（机器面两个数组、人看写明「2 个与台账撞号 ⇒ 并回前必须先重新编号」），并给出**并回要点**（先备份、别把 data/ 当代码提、改完再 `--status` 复核）",
+  /轮号 1、2、4/.test(h22) && /2 个与台账撞号/.test(h22) && /必须先重新编号/.test(h22) && /先备份数据根/.test(h22) && /复核在册轮数/.test(h22) &&
+  !!j22 && JSON.stringify(j22.parkedNumbers) === "[1,2,4]" && JSON.stringify(j22.collisionNumbers) === "[1,2]" && j22.parkedRounds === 3,
+  "JSON=" + JSON.stringify({ nums: j22 && j22.parkedNumbers, col: j22 && j22.collisionNumbers }) + " / 人看含要点=" + /先备份数据根/.test(h22));
+const d22b = path.join(tmp, "d22b"); fs.mkdirSync(d22b, { recursive: true });
+fs.writeFileSync(path.join(d22b, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: [R22(1), R22(2), R22(3)] }), "utf8");
+fs.writeFileSync(path.join(d22b, "loop_log.json.conflict-2026-09-27T11-00-00-000Z"), JSON.stringify({ version: 1, rounds: [R22(4), R22(5)] }), "utf8");
+const h22b = txt(run(["--status", "--dir=" + d22b])), j22b = parseJson(run(["--status", "--json", "--dir=" + d22b]).stdout);
+chk("★ N79 对照（守卫不许空转）：**不撞号**的那份（轮号 4、5；台账 1..3）⇒ 人看说「与台账**不撞号**，可安全追加」、`collisionNumbers` 为空（别把安全的说成危险）",
+  /不撞号/.test(h22b) && /可安全追加/.test(h22b) && !/与台账撞号/.test(h22b) && !/必须先重新编号/.test(h22b) && !!j22b && j22b.collisionNumbers.length === 0 &&
+  JSON.stringify(j22b.parkedNumbers) === "[4,5]",
+  "JSON=" + JSON.stringify({ nums: j22b && j22b.parkedNumbers, col: j22b && j22b.collisionNumbers }) + " / 人看=" + /可安全追加/.test(h22b));
+const d22c = path.join(tmp, "d22c"); fs.mkdirSync(d22c, { recursive: true });
+fs.writeFileSync(path.join(d22c, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: [R22(1)] }), "utf8");
+const j22c = parseJson(run(["--status", "--json", "--dir=" + d22c]).stdout);
+chk("★ N79 负向：没有侧文件 ⇒ 两个数组都为空、`parkedRounds:0`（不吓人）",
+  !!j22c && j22c.parkedNumbers.length === 0 && j22c.collisionNumbers.length === 0 && j22c.parkedRounds === 0,
+  "JSON=" + JSON.stringify({ nums: j22c && j22c.parkedNumbers, col: j22c && j22c.collisionNumbers }));
 
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 H.done();
