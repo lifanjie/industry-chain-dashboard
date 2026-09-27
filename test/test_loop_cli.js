@@ -459,5 +459,33 @@ chk("★ N74（端到端）：轮次记的 dir 与当前数据根一致 ⇒ 两�
   /另一个数据根/.test(hBad18) && !!jBad18 && !!jBad18.rootMismatch && jBad18.rootMismatch.recorded === "D:\\somewhere\\else" && jBad18.needsHuman === true,
   "同根=" + JSON.stringify(jSame18 && jSame18.rootMismatch) + " / 异根=" + JSON.stringify(jBad18 && jBad18.rootMismatch && jBad18.rootMismatch.recorded));
 
+/* ---------------- 19. 证据包撞名不许覆盖（并发时 8 轮曾只留 1 份、7 份侧记录全指向别人的那份） ---------------- */
+sec("19. `loop_briefs/round-N.md` 已存在时：写**不覆盖**（改成 `round-N.conflict-<ts>.md` 并记进本轮）");
+const d19 = path.join(tmp, "d19"); fs.mkdirSync(path.join(d19, "loop_briefs"), { recursive: true });
+const pre19 = "# 早先那一轮的证据包（必须逐字节保住）\n";
+fs.writeFileSync(path.join(d19, "loop_briefs", "round-1.md"), pre19, "utf8");
+const r19 = run(["--once", "--focus=data", "--skip=data.chain-step", "--json", "--dir=" + d19]);
+const j19 = parseJson(r19.stdout);
+const rec19 = j19 && j19.rounds && j19.rounds[0];
+const files19 = fs.readdirSync(path.join(d19, "loop_briefs")).sort();
+chk("★ N76：撞名时**旧的那份逐字节不动**、新的另存 `round-1.conflict-<ts>.md`，且本轮记录里的 `brief` 指向**新那份**（实测并发 8 轮时旧实现只留 1 份、7 份 `.conflict-` 侧记录全指向它）",
+  fs.readFileSync(path.join(d19, "loop_briefs", "round-1.md"), "utf8") === pre19 &&
+  files19.filter(f => /^round-1\.conflict-.*\.md$/.test(f)).length === 1 &&
+  !!rec19 && /round-1\.conflict-.*\.md$/.test(String(rec19.brief).replace(/\\/g, "/")) && rec19.briefWrite && rec19.briefWrite.ok === true,
+  "目录=" + JSON.stringify(files19) + " / 本轮 brief=" + (rec19 && path.basename(String(rec19.brief))));
+const d19ok = path.join(tmp, "d19ok"); fs.mkdirSync(d19ok, { recursive: true });
+const r19ok = parseJson(run(["--once", "--focus=data", "--skip=data.chain-step", "--json", "--dir=" + d19ok]).stdout);
+chk("★ N76 对照（守卫不许空转）：没有同名文件时**照旧写 `round-1.md`**、不产生 `.conflict-` 名字（不许把正常路径也改名）",
+  !!r19ok && /[\\/]round-1\.md$/.test(String(r19ok.rounds[0].brief)) &&
+  fs.readdirSync(path.join(d19ok, "loop_briefs")).sort().join(",") === "round-1.md",
+  "目录=" + JSON.stringify(fs.readdirSync(path.join(d19ok, "loop_briefs"))));
+chk("★ N76：清理器的证据包清单**认**这种撞名文件（把它们算进「N 个」并按轮号判孤儿）—— 否则它们成了「判据看不见的字节」",
+  (() => {
+    const c = spawnSync(process.execPath, [P("scripts", "cleanup.js")], { encoding: "utf8", timeout: 120000, env: Object.assign({}, process.env, { DSH_DATA_DIR: d19 }) });
+    const out = txt(c);
+    return /证据包 data\/loop_briefs\/：2 个/.test(out) && /孤儿 0 个/.test(out);
+  })(),
+  "（清单认 2 个：round-1.md + round-1.conflict-…）");
+
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 H.done();

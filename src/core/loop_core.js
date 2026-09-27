@@ -196,7 +196,7 @@ async function runRound(opts) {
     unknownActions: unknowns, gitUsable: gitUsable, healthRefreshed: false, dataDirInRepo: dataDirInRepo,
     executed: [], verify: null, ledger: null,
     git: { head: git.head, branch: git.branch, dirty: git.dirty, ok: git.ok, committed: false, sha: null, reverted: false },
-    brief: briefPath, briefWrite: bw, converged: false, stop: false, needsHuman: false, dataUnverified: false, dataHardFail: false,
+    brief: bw && bw.ok ? bw.path : briefPath, briefWrite: bw, converged: false, stop: false, needsHuman: false, dataUnverified: false, dataHardFail: false,
     unactionableBlockers: diag.counts.blocker, ms: 0
   };
 

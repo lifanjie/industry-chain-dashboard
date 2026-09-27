@@ -191,7 +191,10 @@ let BRIEFS = { all: [], orphans: [], bytes: 0, note: null };
   try { DATA = require("../data_root.js").DATA; } catch (e) { /* 临时夹具没有 data_root.js ⇒ 退回 ROOT/data */ }
   const dir = path.join(DATA, "loop_briefs");
   if (!fs.existsSync(dir)) { BRIEFS.note = "还没跑过任何一轮（目录不存在）"; return; }
-  BRIEFS.all = fs.readdirSync(dir).filter(f => /^round-\d+\.md$/.test(f)).map(f => path.join(dir, f));
+  /* ★ N76：并发撞名时证据包会写成 `round-<n>.conflict-<ts>.md` ⇒ 清单也要认这种名字
+   *   （否则它们成了"判据看不见的字节"：既不报、也永远不进显式删除档位）。 */
+  const BRIEF_RE = /^round-(\d+)(\.conflict-[\dTZ-]+)?\.md$/;
+  BRIEFS.all = fs.readdirSync(dir).filter(f => BRIEF_RE.test(f)).map(f => path.join(dir, f));
   BRIEFS.bytes = BRIEFS.all.reduce((s, p) => s + fs.statSync(p).size, 0);
   const lp = path.join(DATA, "loop_log.json");
   if (!fs.existsSync(lp)) { BRIEFS.note = "⚠ 台账不存在 ⇒ **判不了孤儿**（本次一个都不删）"; return; }
@@ -218,7 +221,7 @@ let BRIEFS = { all: [], orphans: [], bytes: 0, note: null };
    *   实测（2026-09-27 探针）：`{rounds:[]}` + 2 份 10 天前的证据包 ⇒ 报「孤儿 2 个（…台账还剩 0 轮）」
    *   并**全删**、退出码 0。⇒ 判不了就不动（与上一条同一条纪律）。 */
   if (!rounds.length && BRIEFS.all.length) { BRIEFS.note = "⚠ 台账里**一轮都没有**，盘上却有 " + BRIEFS.all.length + " 份证据包 ⇒ **判不了孤儿**（本次一个都不删；先确认台账是否被重置/搬走/刚隔离过）"; return; }
-  BRIEFS.orphans = BRIEFS.all.filter(p => !kept.has(Number(/^round-(\d+)\.md$/.exec(path.basename(p))[1])));
+  BRIEFS.orphans = BRIEFS.all.filter(p => !kept.has(Number(BRIEF_RE.exec(path.basename(p))[1])));
   BRIEFS.keptN = kept.size;
   /* ★ N65：**反方向** —— 台账里有、磁盘上没有的那些。此前这里只数「孤儿」（台账里没有的），
    *   于是"某一轮唯一的证据已经没了"在**所有**面上都看不出来（`--status` 也不说）。

@@ -97,10 +97,21 @@ function agentBriefArg(template, brief) {
  *   ⚠ 只报告、不抛：写不成也要让这一轮继续跑完，但**必须留下痕迹**。
  *   ⚠ 本模块**零依赖**（§N30 的守卫：文件里不许出现 `require`）⇒ 目录与路径由调用方给（`loop_core` 本来就算好了），
  *     本函数只负责"建目录 → 写 → 如实报成败"。
+ *   ★ N76：**已经有一份同名证据包时不许覆盖**。并发跑两轮时两个实例算出的轮号**都是 n**（§N52 已知），
+ *     它们会写**同一个** `round-<n>.md` —— 实测（2026-09-27，8 个真进程并发）：8 轮只留下 **1** 份证据包，
+ *     而 7 份 `.conflict-` 侧记录**全都指向那一份**（= 别人的诊断语境）。台账有"不覆盖也不静默"的纪律，
+ *     证据包没有 ⇒ 现在对称处理：撞名就写到 `round-<n>.conflict-<ts>.md` 并把**这个路径**返回给调用方记进本轮
+ *     （`cleanup.js` 的 brief 清单同步认这种名字，免得它们变成"判据看不见的字节"）。
  *   @returns {{ok:boolean, error:(string|null), path:string}} */
 function writeBrief(fsx, briefDir, briefPath, text) {
-  try { fsx.mkdirSync(briefDir, { recursive: true }); fsx.writeFileSync(briefPath, text, "utf8"); return { ok: true, error: null, path: briefPath }; }
-  catch (e) { return { ok: false, error: String((e && e.message) || e), path: briefPath }; }
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const pick = (p) => (fsx.existsSync && fsx.existsSync(p) ? String(p).replace(/\.md$/, ".conflict-" + stamp + ".md") : p);
+  try {
+    const target = pick(briefPath);
+    fsx.mkdirSync(briefDir, { recursive: true });
+    fsx.writeFileSync(target, text, "utf8");
+    return { ok: true, error: null, path: target };
+  } catch (e) { return { ok: false, error: String((e && e.message) || e), path: briefPath }; }
 }
 
 module.exports = { dossier, agentBriefArg, writeBrief };
