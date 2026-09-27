@@ -290,6 +290,16 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   实测投影 **944B**（全量 7458B）、空数据根 **1934B**。
   ⚠ 改这里的字段要同时改这两行（`test/test_loop_docs.js` §6 核**顶层**轮字段；
   `test/test_loop_cleanup.js` §6/§7 核 `issueDetail[]` 与 `obs` 两条嵌套契约）。
+- **一轮运行的 `--json` 顶层 = 「退出码的解释」**（★ N97：顶层四个计数**不等于**退出码 —— 实测把
+  `loop_log.json` 做成**同名目录**（rename 必失败）⇒ `--once --json` 退出码 **1**，而
+  `blocked/unsafe/failed/hardDataFail` **全 0**、载荷里没有任何字段能说出"为什么非 0"，
+  人看那面却有 `✗ N 轮的台账没写成（第 X 轮）：…`）：
+  `{rounds, blocked, unsafe, failed, hardDataFail, ledgerNotWritten, parkedRounds, conflicts}`
+  ⚠ **`ledgerNotWritten` 与 `failed` 不是一回事**：`record()` 在**相位派生之前**就落盘，台账写失败
+  **不改变** `phase`（实测同一轮 `phase=blocked`、`failed=0`）⇒ 少了这一格，那条退出码路径在机器面上
+  **没有解释**。⚠ 退出码 = `failed || ledgerNotWritten || unsafe || hardDataFail` ⇒ 非 0 时顶层**至少有一格非 0**；
+  `blocked` 是"我修不了"（退出码 4），与上面那几个**并列而不是包含**。
+  ⚠ 改这一块要同时改 `test/test_loop_cli.js` §4 的 N97 三连（计数 ↔ 退出码 ↔ 人看面的轮号）。
 
 ## 八、怎么跑
 
@@ -983,8 +993,33 @@ node scripts/loop.js --list-actions
   ⚠ 夹具要显式给 `flowLatest.nonTrade = true`，否则命中的是另一分支「mainFlow 来自更早的日期」——
   这里第一次写成了宽松断言（"没命中就算过"），靠"判据不许空转"改回真判据）；③ 对照：各条 `title`
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
-  判据：`node test/test_loop_cleanup.js` ⇒ **25 项全通过**（18 → 21，N96 再加 4 条 → 25）；`node test/test_loop_cli.js` ⇒ **74 项全通过**；
+  判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N97（`--once --json` 的顶层汇总**解释不了退出码**：台账写不成时退出码 1 而四个计数全 0；2026-09-28）**：
+  顺着"cron 只读退出码、agent 只读 JSON"这条线核一遍 `--once` 的机器面。人看那面有
+  `✗ N 轮的台账没写成：…`、**stderr** 也有，退出码也算 `ledgerBad` —— 可 `--json` 的顶层只有
+  `rounds/blocked/unsafe/failed/hardDataFail/parkedRounds/conflicts`。实测（把 `loop_log.json` 做成
+  **同名目录** ⇒ `saveLedger` 的 rename 必失败）：
+
+  | 看哪 | 实测 |
+  |---|---|
+  | `--once --json` 退出码 | **1** |
+  | 顶层四个计数 | **全 0** |
+  | `rounds[0].ledger` | `{ok:false, error:"EPERM: … rename …"}`（明细一直在） |
+  | 载荷里能说出"为什么非 0"的字段 | **没有** |
+
+  ⇒ 只看 JSON 的 cron/agent 会把"跑失败了"与"跑成功了但**这一轮的历史根本没落盘**"混成一件
+  （后者更糟：退出码非 0 而**证据只在内存里**）。⚠ `ledgerNotWritten` 与 `failed` **不是一回事**：
+  `record()` 在**相位派生之前**就落盘 ⇒ 台账写失败**不改变** `phase`（实测同一轮 `phase=blocked`、`failed=0`）
+  ⇒ 这条退出码路径在机器面上**没有解释**。
+  修法（不碰任何基线）：顶层加 `ledgerNotWritten`（= 本轮"台账没写成"的**条数**，与 `blocked` 等并列）；
+  人看那句**点名轮号**（旧句只有 `EPERM: … rename …` 那串散文 ⇒ 机器面要核轮号得先解析它）。
+  常驻化：`test/test_loop_cli.js` §4（3 项）—— ① 台账写不成的轮 ⇒ `ledgerNotWritten:1` +
+  `rounds[0].ledger.ok===false` + **退出码 1 三者一致**，且对照（空数据根）必须是 0；
+  ② 人看面点名**轮号与条数**、两面条数一致；③ `--status --json` 的**同一个词**（窗口内轮号）在
+  "那一轮只在内存里"时必须是空 —— 即"数据根上确实没有那一轮"。
+  判据：`node test/test_loop_cli.js` ⇒ **77 项全通过**（74 → 77）；`node test/test_loop_cleanup.js` ⇒ **28 项全通过**；
+  `npm run check` ⇒ exit 0。
 - **N96（诊断的**输入**（观测段）一个字都没进机器面：整份 `--once --dry --json` 里读不到存档天数 / 缺口日期 / 产物步数 / 阈值；2026-09-28）**：
   接着 N95 往同一对视图上走。人看那一行写着
   「观测：存档 **19** 天（20260906 → 20260927，资金流缺口 **3** 天）· 产物 **13** 步 · 健康 未观测 · 交易日覆盖 **14/14**」，
@@ -1009,7 +1044,7 @@ node scripts/loop.js --list-actions
   ③ **对照：`obs` 是从真磁盘观测的、不是常量模板**（换真数据根 ⇒ 天数与首末日期跟着变，且末日那天在
   `history/` 里真有文件）；④ **真跑一轮写进台账**的那一格也带 `obs`（空数据根上有 blocker ⇒ 退出码 4 属正常，
   这里只看写下来的记录）。
-  判据：`node test/test_loop_cleanup.js` ⇒ **25 项全通过**（21 → 25）；`node test/test_loop_docs.js` ⇒ **8 项全通过**
+  判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（21 → 25）；`node test/test_loop_docs.js` ⇒ **8 项全通过**
   （轮字段契约补 `obs` 后 §6 仍零遗漏）；`npm run check` ⇒ exit 0。
 - **N93（把 N90/N91 的手工核对**变成常驻判据**：16 个单一事实逐条过载荷 ↔ 聚合；2026-09-28）**：
   N90（证据包缺失）与 N91（损坏 / 形状不对 / 无留证回滚）都是"**同一个事实在载荷里有、聚合面没收**"，

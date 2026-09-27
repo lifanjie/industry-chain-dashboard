@@ -611,6 +611,13 @@ async function main() {
     console.log(JSON.stringify({
       rounds: results, blocked: blocked.length, unsafe: unsafe.length,
       failed: failed.length, hardDataFail: hardData.length,
+      /* ★ N97：**台账没写成的轮数**必须在这四个计数旁边单列** —— 实测（临时根，把 `loop_log.json`
+       *   做成同名目录 ⇒ rename 必失败）：`--once --json` 退出码 **1**，而这四个计数**全 0**，
+       *   载荷里**没有任何字段**能说出"为什么非 0"（人看那面有 `✗ N 轮的台账没写成：…`）。cron/agent
+       *   只看 JSON 时会把"跑失败了"与"跑成功了但**这一轮的历史根本没落盘**"混成同一件、甚至读成后者是前者。
+       *   ⚠ 它与 `failed` **不是一回事**：`record()` 在相位派生**之前**就落盘，台账失败不改变 `phase`
+       *   （实测：同一轮 `phase=blocked`、`failed=0`）⇒ 少了这一格，那条退出码路径在机器面上**没有解释**。 */
+      ledgerNotWritten: ledgerBad.length,
       parkedRounds: cfNow.rounds, conflicts: cfNow.files.length
     }, null, 2));
     if (failed.length || ledgerBad.length || unsafe.length || hardData.length) return EXIT.FAILED;
@@ -665,7 +672,7 @@ async function main() {
   if (dataUnverified.length) say("  ⚠ " + dataUnverified.length + " 轮：数据侧未复验通过，但代码侧过了全门 ⇒ 只提交了代码，**没有回滚它**（两件事分开记）");
   if (hardData.length) say("  ✗ " + hardData.length + " 轮踩了**数据硬判据**（缺口未下降 / 存档可读天数减少 / 冒出新的 blocker）⇒ 退出码非 0");
   if (failed.length) say("  ⚠ " + failed.length + " 轮未过验证（数据轮不回滚，代码轮已回滚）");
-  if (ledgerBad.length) say("  ✗ " + ledgerBad.length + " 轮的台账没写成：" + ledgerBad.map(r => r.ledger.error).join("；"));
+  if (ledgerBad.length) say("  ✗ " + ledgerBad.length + " 轮的台账没写成（第 " + ledgerBad.map(r => r.n).join("、") + " 轮）：" + ledgerBad.map(r => r.ledger.error).join("；"));   /* ★ N97：**点名轮号** —— 旧句只有 `error`（形如 `EPERM: … rename …`），机器面要按轮号核就得先解析那串散文 */
   say("");
   if (failed.length || ledgerBad.length || unsafe.length || hardData.length) return EXIT.FAILED;
   return blocked.length ? EXIT.BLOCKED : EXIT.OK;

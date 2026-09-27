@@ -1055,3 +1055,53 @@ attention = []        needsHuman = false        ← ✗
 ④ 下一轮候选：`--status --json` 的**轮记录**仍是"最近 10 轮"切片的**汇总**（`rollback`/`briefs`/`waits` 明细都有，
 但**每一轮**的 `phase` 只有 `lastRound` 那一格）—— 想看某轮的相位/动作得去读 `loop_log.json` 原文；
 是否把"最近 N 轮的相位序列"也做成机器面的一格，待量（**先量再建**：它可能与 `repeats` 的信息重叠）。
+
+## 三百零一、`--once --json` 的顶层汇总解释不了退出码（台账写不成时退出码 1 而四个计数全 0）（N97）（2026-09-28）
+
+**先观测**：`git log -1` = `421fa05`、`git status --porcelain` **空**；`node scripts/loop.js --once --dry`
+⇒ 第 **31** 轮、诊断 **6** 条（blocker **0** / warn 2 / info 4）、计划 **0** 个、收敛、**exit 0**。
+
+**做法**：顺着"**cron 只读退出码、agent 只读 JSON**"这条线核一遍 `--once` 的机器面。人看那面有
+`✗ N 轮的台账没写成：…`、**stderr** 也有，退出码也算 `ledgerBad` —— 可 `--json` 的顶层只有
+`rounds/blocked/unsafe/failed/hardDataFail/parkedRounds/conflicts`。造一个"台账写不成"的现场
+（把 `loop_log.json` 做成**同名目录** ⇒ `saveLedger` 的 rename 必失败）：
+
+| 看哪 | 实测（修前） |
+|---|---|
+| `--once --json` 退出码 | **1** |
+| 顶层四个计数 | `blocked:1, unsafe:0, failed:0, hardDataFail:0`（**failed 是 0**） |
+| `rounds[0].ledger` | `{ok:false, error:"EPERM: … rename …"}`（明细一直在） |
+| 载荷里能说出"为什么非 0"的字段 | **没有** |
+
+⇒ 只看 JSON 的 cron/agent 会把"跑失败了"与"跑成功了但**这一轮的历史根本没落盘**"混成一件
+—— 后者更糟：退出码非 0 而**证据只在内存里**（台账没写、证据包也可能没写）。
+⚠ `ledgerNotWritten` 与 `failed` **不是一回事**：`record()` 在**相位派生之前**就落盘 ⇒ 台账写失败
+**不改变** `phase`（实测同一轮 `phase=blocked`、`failed=0`）⇒ 这条退出码路径在机器面上**没有解释**。
+
+**做了什么**（不碰任何基线）：`--json` 顶层加 `ledgerNotWritten`（= 本轮"台账没写成"的**条数**，
+与 `blocked`/`failed` 等并列）；人看那句**点名轮号**（旧句只有 `EPERM: … rename …` 那串散文
+⇒ 机器面要核轮号得先解析它）。§七 新增一块「一轮运行的 `--json` 顶层 = 退出码的解释」。
+
+**守卫**：`test/test_loop_cli.js` §4（3 项）—— ① 台账写不成的轮 ⇒ `ledgerNotWritten:1` +
+`rounds[0].ledger.ok===false` + **退出码 1 三者一致**，且对照（空数据根）必须是 0；
+② 人看面点名**轮号与条数**、两面条数一致；③ `--status --json` 的**同一个词**（窗口内轮号）在
+"那一轮只在内存里"时必须是空 —— 即"数据根上确实没有那一轮"。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_cli.js` | **77 项全通过**（74 → 77） |
+| 修后同一现场 | 顶层 `ledgerNotWritten:1` / 退出码 **1** / 人看「✗ 1 轮的台账没写成（第 1 轮）：EPERM…」 |
+| 对照（空数据根） | `ledgerNotWritten:0` ⇒ 常态不误报 |
+| `npm run check` | **exit 0** —— lint 6 条全绿、验收 16 项、`assert-counts` 全部未下降 |
+
+**判据命令**：`node test/test_loop_cli.js` · `node scripts/loop.js --once --json` · `npm run check`。
+
+**还剩什么**：① **记基线**仍等你点头（`test_loop_cli.js` 现 **77** 项、`test_loop_cleanup.js` 28、
+`test_loop_docs.js` 8 都还没进 `assert_counts`）；② **加锁**、**并回命令** 仍等你拍板；
+③ 长度：`loop_core.js` **449/450**、`loop_diag.js` 375/383、`test_loop_safety.js` 580/582、
+`test_loop_regressions.js` 800/800、`test_loop_report.js` 800/800（`test_loop_cli.js` 776/800、`test_loop_cleanup.js` 340/800）；
+④ 下一轮候选：`test_loop_cli.js` 只剩约 **24 行**余量（776/800）⇒ 下次加判据**必须先拆**；
+另外 `--status --json` 只给"最近 10 轮的汇总"（逐轮相位只有 `lastRound` 一格），
+是否把"最近 N 轮相位序列"做成机器面一格仍需**先量**。

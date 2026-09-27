@@ -78,6 +78,27 @@ chk("★ N61：`--list-actions` 人看的表与 `--list-actions --json` **动作
 chk("★ N61：`--status --json` 的 `rounds` 与同一数据根上 `--status` 的表头轮数一致（同一个台账、两个视图）",
   !!jSj && jSj.rounds === 0 && /共 0 轮/.test(txt(rStat)), jSj ? "json.rounds=" + jSj.rounds : "（解析失败）");
 
+/* ★ N97：`--once --json` 的**顶层汇总必须能解释退出码** —— "台账没写成"此前没有任何字段，
+ *   实测退出码 1 而四个计数全 0 ⇒ 只看 JSON 的 cron/agent 找不到"为什么非 0"。
+ *   造法：把 `loop_log.json` 做成**同名目录** ⇒ `saveLedger` 的 rename 必失败（EPERM）。 */
+const dLed97 = path.join(tmp, "d97ledger"); fs.mkdirSync(path.join(dLed97, "loop_log.json"), { recursive: true });
+const a97 = ["--once", "--focus=data", "--skip=data.chain-step", "--dir=" + dLed97];
+const r97j = run(a97.concat(["--json"])), j97 = parseJson(r97j.stdout), h97 = txt(run(a97));
+chk("★ N97：台账写不成那一轮 ⇒ `--json` 顶层有 `ledgerNotWritten:1`（与 `rounds[0].ledger.ok===false` **同一件事两个粒度**），且**退出码与它一致**；对照：空数据根上这一格必须是 0（别把常态也报成写失败）",
+  !!j97 && j97.ledgerNotWritten === 1 && j97.rounds[0].ledger.ok === false && r97j.status === 1 &&
+  (() => { const r = run(["--once", "--dry", "--json", "--dir=" + dEmpty]); const j = parseJson(r.stdout); return !!j && j.ledgerNotWritten === 0; })(),
+  j97 ? "ledgerNotWritten=" + j97.ledgerNotWritten + " / ledger.ok=" + j97.rounds[0].ledger.ok + " / exit=" + r97j.status + " / 对照=0" : "（解析失败）");
+chk("★ N97：同一件事在**人看面**也要点名**轮号**与**条数**（旧句只有 `EPERM: … rename …` 那串散文 ⇒ 机器面要核轮号得先解析它），且两面的条数一致",
+  !!j97 && new RegExp("✗ " + j97.ledgerNotWritten + " 轮的台账没写成（第 " + j97.rounds[0].n + " 轮）").test(h97) && /EPERM|operation not permitted/.test(h97),
+  "人看含「" + (h97.match(/✗ \d+ 轮的台账没写成[^\n]{0,40}/) || ["（没有那一行）"])[0] + "」");
+chk("★ N97：这条退出码路径在**聚合面**也要说得清 —— `--status --json` 的 `ledgerNotWritten`（窗口内轮号）必须与 `--once --json` 的**同一个词**指同一件事；⚠ 两者**口径不同**（前者 = 最近 10 轮的轮号、后者 = 本轮的条数）⇒ 这里钉的是「词义一致 + 数据根上确实没有那一轮」",
+  (() => {
+    const s = parseJson(run(["--status", "--json", "--dir=" + dLed97]).stdout);
+    /* 台账写不成 ⇒ 那一条记录**只在内存里**、`--status` 读不到它 ⇒ 窗口里应当是空的；这正是"数据根上没有那一轮"的事实。 */
+    return !!s && Array.isArray(s.ledgerNotWritten) && s.ledgerNotWritten.length === 0 && s.rounds === 0;
+  })(),
+  (() => { const s = parseJson(run(["--status", "--json", "--dir=" + dLed97]).stdout); return s ? "--status 读到的台账轮数=" + s.rounds + " / 窗口内 ledgerNotWritten=" + JSON.stringify(s.ledgerNotWritten) : "（解析失败）"; })());
+
 /* ---------------- 5. `--quiet` 的边界：压**进度**，不压**你要的输出** ---------------- */
 sec("5. `--quiet` 只压「进度」：`--status`/`--json` 是**要的输出**（照打）；`--dry` 的进度该消失");
 const qStat = txt(run(["--status", "--quiet", "--dir=" + dEmpty])), qDry = txt(run(["--once", "--dry", "--quiet", "--dir=" + dEmpty]));
