@@ -850,3 +850,34 @@ round-25.md：
 ② 同一个"存档覆盖"话题还有一个**没有读数的地方**：真·缺文件日（`0912/0913/0920` 那种）现在**哪里都不报** ——
 本轮只把标签改准，没有新增信号（要加就得按 §二百三十四 的核对方式用 `trading_days` 判"日历外 ⇒ 判不了"，
 属**下一个决定**）；③ 仍建议带健康凭据跑一轮点亮 `健康 warn` 路径（会触发一次 28s 强制重取，限流期间不值得）。
+
+### 同轮追加：N29 —— 自省自己的产物不许再自省（套娃**可达**，且我早前的"不可达"推断是错的）
+
+`npm run loop:status` 的连续视图里出现了 **`loop.repeat:health.warn —— 连续 3 轮`**：自省的产物自己进了自省。
+
+```
+最近 8 轮的 loop.repeat:* 命中：第 21/23/24/25 轮都含 loop.repeat:health.warn（连续 3 轮）
+repeats() 现在报：flow.carried 25 · flow.missing-old 25 · flow.missing-recent 25 · health.warn 5
+                  · **loop.repeat:health.warn 3** · health.unobserved 5
+```
+
+⚠ 早前（N-rules 上线那一轮）有人写下"套娃不可达"的推断 —— 理由是"派生的 id 出现时基础 id 的连续必被打断"。
+**那个推断是错的**：N26 之后基础 id 的连续会被**桥接**保住（健康面一直取不到 ⇒ 每轮合成同一个派生 id ⇒ 它能连续出现）。
+可达条件已**离线复现**（本轮实测）：
+
+```
+台账 = 8 轮 × ["health.unobserved", "loop.repeat:health.warn"]，本轮健康面终于观测到 ⇒
+repeats() ⇒ [health.unobserved×8, loop.repeat:health.warn×8]
+诊断 ids  ⇒ ["health.warn", "loop.repeat:health.unobserved", "loop.repeat:loop.repeat:health.warn", "repo.clean"]
+计划      ⇒ [data.chain-step:sectors, agent.dossier:repeat:health.unobserved, agent.dossier:repeat:loop.repeat:health.warn]
+```
+
+即：**基础 id 掉出 `repeats()` 的 8 轮发现窗口、派生 id 仍在窗口尾部** ⇒ 派生 id 被当成"连续 ≥3 轮"的 issue，
+再套一层。当前真台账正朝这个状态走（基础 id 还在窗口内，再连续几轮观测不到就会命中）。
+
+**修法**（`src/core/loop_diag.js`，一行、零行净增：383/383）：`repeats()` 对 `loop.repeat:` 前缀的 id 直接跳过
+（与 N23 的 `steady` 同一个 `return`）。**负向守卫**：合法合成不受影响 —— 基础 id 本轮未命中、台账里连续 ≥3 轮
+⇒ 仍按 N25 合成并带动作（复现用例里 `loop.repeat:health.unobserved` 与它的动作都还在）。
+
+**判据**：`node test/test_loop_report.js` ⇒ **23 项全通过**（§N29 三条）；`test_loop` 56 · `test_loop_safety` 73 ·
+`test_loop_regressions` 98 不变；`npm run check` ⇒ **exit 0**。方案同步 §九 N29。

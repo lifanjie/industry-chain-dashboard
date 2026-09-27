@@ -452,6 +452,18 @@ node scripts/loop.js --list-actions
   所以标签错了也看不出来。三处都改成写清楚自己统计的是什么（`资金流缺口 N 天` / 计数 / 二选一）。
   判据：`test/test_loop_report.js` §N28 三条（证据包计数行 + 未观测不许断言因果 + **端到端**跑真 CLI 断言
   stdout 那行写的是 `资金流缺口 N 天`、且旧标签「，缺 N 天」不再出现）。
+- **N29（自省自己的产物不许再自省 —— 套娃；2026-09-27 本轮自查 `--status` 时抓到）**：
+  `--status` 的连续视图里出现了 `loop.repeat:health.warn —— 连续 3 轮` —— **自省的产物自己进了自省**。
+  ⚠ 早在 N-rules 上线当天（本轮之前的审计）就有人（我）写下"套娃不可达"的推断，**那个推断是错的**：
+  当时的理由是"派生的 id 出现时基础 id 的连续必被打断"，但 **N26 之后基础 id 的连续会被桥接保住**
+  （健康面一直取不到 ⇒ 每轮都合成同一个派生 id，它能连续出现）。可达条件已离线复现：
+  **基础 id 掉出 `repeats()` 的 8 轮发现窗口、而派生 id 仍在窗口尾部** ⇒ 派生 id 被当成"连续 ≥3 轮"的 issue，
+  合成 `loop.repeat:loop.repeat:health.warn`，连计划里都会多出一条 `agent.dossier {topic:"repeat:loop.repeat:health.warn"}`。
+  实测当前台账正朝这个状态走：`loop.repeat:health.warn` 已在第 21/23/24/25 轮出现（连续 3 轮），
+  而基础 id 还在 8 轮窗口内 —— 再连续几轮观测不到就会命中。
+  修法一行：`repeats()` 对 `loop.repeat:` 前缀的 id 直接跳过（与 N23 的 `steady` 同一个 return）。
+  ⚠ 负向守卫钉住"合法合成不受影响"：基础 id 本轮未命中、台账里连续 ≥3 轮 ⇒ 仍按 N25 合成并带动作。
+  判据：`test/test_loop_report.js` §N29 三条（套娃不出现 / `repeats()` 不返回派生 id / 负向合法合成照旧）。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里

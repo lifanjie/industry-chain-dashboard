@@ -274,9 +274,9 @@ function repeats(obs, ctx) {
   const out = [];
   ids.forEach(id => {
     const rule = RULES.filter(x => x.id === id)[0] || {};
-    /* ★ N23：`steady`（常态/成功类）不进自省 —— "连续轮数"不含信息（实测 `[warn] repo.clean —— 全绿、干净`）。
-     * ★ N26：`freshRequired` 类（判据只在健康面里）的"连续"按**观测到的轮次**数 —— 健康面取不到的那一轮，issue 缺席是"**不知道**"。 */
-    if (rule.steady) return;
+    /* ★ N23/N29：`steady`（常态/成功类）与**自省自己的产物**（`loop.repeat:*`）都不进自省 —— 前者的"连续"不含信息，
+     *   后者会在基础 id 掉出 8 轮窗口后自己变成"连续 ≥3 轮"、套娃成 `loop.repeat:loop.repeat:*`（实测可复现）；★ N26：`freshRequired` 的"连续"按观测到的轮次数。 */
+    if (rule.steady || /^loop\.repeat:/.test(id)) return;
     let n = 0;
     for (let i = rounds.length - 1; i >= 0; i--) {
       const rr = rounds[i];

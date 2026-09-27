@@ -122,4 +122,16 @@ try {
     /资金流缺口 \d+ 天/.test(line28) && !/，缺 \d+ 天/.test(line28), line28.trim().slice(0, 110));
 } finally { try { fs.rmSync(tmp28, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ } }
 
+/* ---------------- N29. 自省自己的产物不许再自省（套娃） ---------------- */
+sec("N29 · 自省自己的产物（`loop.repeat:*`）不许再被自省 —— 否则套娃成 `loop.repeat:loop.repeat:*`");
+const ledNest = { rounds: Array.from({ length: 8 }, () => ({ issues: ["health.unobserved", "loop.repeat:health.warn"] })) };
+const obsH = F.dayObs({ health: { level: "warn", headline: "留意", items: [{ level: "warn", text: "板块资金流本次未取到" }] } });
+const dNest = DG.diagnose(obsH, Object.assign({}, F.CTX_OK, { ledger: ledNest }));
+chk("★ N29：基础 id 掉出 8 轮窗口、派生 id 还在窗口里 ⇒ 旧实现会合成 `loop.repeat:loop.repeat:health.warn`（离线实测可复现）",
+  dNest.issues.every(i => !/^loop\.repeat:loop\.repeat:/.test(i.id)), JSON.stringify(dNest.issues.map(i => i.id)));
+chk("★ N29：`repeats()` 也不许把派生 id 当「连续命中」返回（否则 `--status` 会报一条没有意义的套娃计数）",
+  DG.repeats({}, { ledger: ledNest }).every(x => !/^loop\.repeat:/.test(x.id)), JSON.stringify(DG.repeats({}, { ledger: ledNest })));
+chk("★ N29 负向（守卫不许空转）：**合法**的合成（基础 id 本轮未命中但台账里连续 ≥3 轮）照旧给动作 —— N25 不许被这条改掉",
+  dNest.issues.some(i => i.id === "loop.repeat:health.unobserved" && (i.actions || []).length > 0));
+
 H.done();
