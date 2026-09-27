@@ -69,7 +69,9 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | R10 | **失败必须是失败**：`phase` 一律从 `executed` + **阶梯分档**派生，从不默认成功；清单共 8 个：`failed`/`blocked`/`deferred`/`nochange`/`unsafe`/`noop`/`verified`/`committed` | `loop_core` 的 phase 派生 | 「全部动作失败 ⇒ phase=failed 且 stop=true」+「phase 的初值不是 `"ok"`」+「`unsafe` 轮不提交」 |
 | R10b | **硬判据失败单独进退出码**：缺口未下降 / 存档可读天数减少 / 冒出新的 blocker ⇒ 退出码非 0，**即使代码侧过了全门并已提交** | `loop_verify` 的 `hard:true` 三条 + `ladder().dataHardOk` + CLI 的 `hardData` | 「硬判据失败 ⇒ dataHardOk=false」「软失败（某条 issue 没消失）⇒ ok=false 但 dataHardOk=true」+「退出码契约 1 / 4」 |
 | R11 | **"我修不了"不许说成"没事可做"** ——**两种形态都要挡住**：① 计划为空但有 blocker；② 计划非空但动作全被闸门挡下且仍有 blocker | `converged = plan 为空 && 无 blocker`；两种形态都记 `blocked`、退出码 **4** | 「计划为空 + blocker ⇒ blocked、converged=false」「动作全被挡下 + blocker ⇒ blocked（**不是 deferred**）」+「无 blocker 且只 pending 才是 deferred」 |
-| R12 | **参数取值不许静默回落默认值**：数值参数非数字/为空 ⇒ 退出码 **2**（旧实现 `NUM()` 回落默认值 —— `--budget=4O` 等于**关掉无人值守的时间闸门**、`--every=abc` 会立刻真跑一轮） | `scripts/loop.js` 的 `badNumbers()`（`validateValues()` 的第一道，早于任何执行/取健康面） | 「数值参数非数字 ⇒ 退出码 2」+「**一轮都没跑**（台账没被写出来、没打印轮次横幅）」+「合法数值照旧放行」（`test/test_loop_regressions.js`） |
+| R12 | **参数取值不许静默回落默认值**：数值参数非数字/为空 ⇒ 退出码 **2**（旧实现 `NUM()` 回落默认值 —— `--budget=4O` 等于**关掉无人值守的时间闸门**、`--every=abc` 会立刻真跑一轮）。⚠ **N55 把这一条扩到"无意义取值"**：`0`/负数**是合法数字** ⇒
+`--days=0`/`--recent-days=0` 被 `o.days || DEFAULT` 静默换回 30/7、`--budget=0` 让 `if (o.budget)` 为假
+**照样关闸门**、`--rounds=0` 被 `Math.max(1, …)` 吃掉 ⇒ 现在按**每参数的合法下界**（`NUM_MIN`）一律 exit 2） | `scripts/loop.js` 的 `badNumbers()`（`validateValues()` 的第一道，早于任何执行/取健康面） | 「数值参数非数字 ⇒ 退出码 2」+「**一轮都没跑**（台账没被写出来、没打印轮次横幅）」+「合法数值照旧放行」（`test/test_loop_regressions.js`） |
 
 ## 三、观测面（OBSERVE）—— **不重复实现任何已有判定**
 
@@ -800,6 +802,17 @@ node scripts/loop.js --list-actions
   "过门 + 提交"的轮次，代价远大于收益；决策函数单测 + 真实一轮的回归就够了。
   判据：`test/test_loop_report.js` §N54（`gapPlan` 四种输入：不够 ⇒ 不睡+停 / 够 ⇒ 睡满 / 没给预算 ⇒ 一直睡 /
   间隔 ≤0 ⇒ 不睡）。实测：真跑 `--once --rounds=3 --every=1 --budget=1` ⇒「停止多轮循环：本轮 noop（收敛）」、exit 0 ✓。
+- **N55（数值参数的"无意义取值"也要 exit 2；2026-09-27 顺着 R12 再查一遍）**：R12 治了"非数字/为空"，
+  但 `0`/负数**是合法数字**，于是它们静默地做别的事（实测 exit **0**）：
+  `--days=0` / `--recent-days=0` 撞上 `loop_observe` 的三处 `o.days || DEFAULT_DAYS` / `o.recentDays || DEFAULT_RECENT`
+  ⇒ **静默换回 30 / 7**（同一个病灶换了个入口）；`--budget=0` 让 CLI 的 `if (o.budget)` 为假 ⇒ **悄悄关掉无人值守的时间闸门**
+  （与 R12 点名的 `--budget=4O` 后果**一模一样**）；`--rounds=0` 被 `Math.max(1, …)` 吃掉。
+  ⚠ 窗口是**真的在起作用**、不是摆设：真数据根上 `--days=1` 的观测行是「资金流缺口 **0** 天」、默认是「**3** 天」
+  ⇒ 窗口一歪，检查的读数就跟着歪。修法：`scripts/loop.js` 加 `NUM_MIN = {--rounds:1, --budget:1, --days:1, --recent-days:1, --every:0}`
+  并在 `badNumbers()` 里连"低于下界"一起拦（`--every=0` 仍合法：就是不等待）；顺手把报错抬头从
+  「取值**不是数字**」改成「取值**不合法**」（对 `--days=0` 说"不是数字"本身是假话），
+  `test_loop_regressions.js` §N6 里的同一条正则**原地改**（不占新行）。
+  判据：`test/test_loop_report.js` §N55（5 个非法值 ⇒ exit 2 且说明下界；`--every=0` / `--days=7` ⇒ 仍放行）。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里

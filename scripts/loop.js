@@ -45,11 +45,21 @@ const NUM = (n, d) => { const v = VAL(n, null); if (v == null) return d; const x
  *   写下台账第 7 轮）并以 1 退出 —— 本该在 exit 2（参数错）就停下。
  *   这和本文件第 66 行那句"拼错的参数**不会**被静默忽略"是同一个约定的数值版（A12 管的是 `--focus/--skip` 取值）。 */
 const NUMERIC = ["--rounds", "--every", "--budget", "--days", "--recent-days"];
+/* ★ N55：**无意义取值**也不许静默 —— R12 只治了"非数字 / 为空"，而 `0` 与负数**是合法数字**：
+ *   `--days=0` / `--recent-days=0` 会被 `loop_observe` 的 `o.days || DEFAULT_DAYS` **静默换回 30 / 7**
+ *   （同一个病灶换个入口）；`--budget=0` 让 `if (o.budget)` 为假 ⇒ **悄悄关掉无人值守的时间闸门**；
+ *   `--rounds=0` 被 `Math.max(1, …)` 吃掉。⇒ 每个参数写清**合法下界**（`--every=0` 合法：就是不等待）。 */
+const NUM_MIN = { "--rounds": 1, "--budget": 1, "--days": 1, "--recent-days": 1, "--every": 0 };
 function badNumbers() {
-  return NUMERIC.filter(n => {
+  const bad = [];
+  NUMERIC.forEach(n => {
     const v = VAL(n, null);
-    return v != null && (String(v).trim() === "" || !isFinite(Number(v)));
-  }).map(n => n + "=" + String(VAL(n, "")));
+    if (v == null) return;
+    const s = String(v).trim(), x = Number(s);
+    if (s === "" || !isFinite(x)) { bad.push(n + "=" + s + "（不是数字）"); return; }
+    if (x < NUM_MIN[n]) bad.push(n + "=" + s + "（必须 ≥ " + NUM_MIN[n] + "：0/负数会被静默换回默认，或悄悄关掉闸门/窗口）");
+  });
+  return bad;
 }
 
 /* ---------- 认识的参数（其余一律拒绝） ---------- */
@@ -102,7 +112,7 @@ function rejectUnknown() {
 function validateValues(o, diagMod, actMod) {
   const badNum = badNumbers();
   if (badNum.length) {
-    console.log("✗ 数值参数的取值不是数字：" + badNum.join("、") +
+    console.log("✗ 数值参数的取值不合法：" + badNum.join("、") +
       "（不静默回落默认值 —— `--budget=4O` 那种笔误等于悄悄关掉无人值守的时间闸门）");
     return false;
   }

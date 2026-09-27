@@ -88,7 +88,7 @@ try {
   const ALL_SKIP = "--skip=" + Object.keys(AC.ACTIONS).join(",");
   const badEvery = ex(["--once", ALL_SKIP, "--every=abc", "--dir=" + numDir, "--quiet"]);
   chk("★ N6：`--every=abc` ⇒ 退出码 2（旧实现：静默按 0 分钟**立刻真跑一轮**并写台账）",
-    badEvery.code === 2 && /数值参数的取值不是数字/.test(badEvery.out), "exit " + badEvery.code);
+    badEvery.code === 2 && /数值参数的取值不合法/.test(badEvery.out), "exit " + badEvery.code);
   chk("★ N6：而且**一轮都没跑**（台账没被写出来、也没打印轮次横幅）",
     !fs.existsSync(path.join(numDir, "loop_log.json")) && !/最多 1 轮/.test(badEvery.out));
   const badBudget = ex(["--once", ALL_SKIP, "--budget=4O", "--dir=" + numDir, "--quiet"]);
