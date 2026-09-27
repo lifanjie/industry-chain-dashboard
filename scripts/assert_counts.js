@@ -75,6 +75,17 @@ function countWeakening(base, cur) {
   return out;
 }
 
+/** ★ N39：套件**红**的时候光有一句"退出码 1"没法定位 —— 把失败证据摘出来（纯函数、可离线单测）。
+ *  优先取 `✗` 断言行；一条都没有就退到末尾几行（套件崩了/自己抛错时只有栈）。
+ *  ⚠ 为什么值得：`npm run check` 是循环的**唯一验证判据**，而 R3 是"门红必回滚"（按整棵树还原）——
+ *  一次**假红**就会把这一轮的真代码活丢掉，而当时**看不到是哪一条断言红的**（2026-09-27 实测踩过）。 */
+function failEvidence(out, code) {
+  const lines = String(out || "").split("\n").map(l => l.replace(/\s+$/, "")).filter(l => l.trim());
+  const fails = lines.filter(l => /^\s*✗/.test(l));
+  if (fails.length) return "套件打印的失败断言：\n      " + fails.slice(0, 6).map(l => l.trim()).join("\n      ");
+  return "套件**没打印 ✗ 行**（崩了/自己抛错？）⇒ 取末尾几行：\n      " + lines.slice(-4).map(l => l.trim()).join("\n      ");
+}
+
 function main() {
   const args = process.argv.slice(2);
   const UPDATE = args.indexOf("--update") >= 0;
@@ -94,6 +105,7 @@ function main() {
     if (code) badExit.push(s + "（退出码 " + code + "）");
     console.log("  " + (code ? "✗" : "·") + " " + s.padEnd(28) + ((Date.now() - t0) / 1000).toFixed(1).padStart(6) + "s  " +
       (cur[s] == null ? "★ 解析不出项数" : cur[s] + " 项") + (code ? "  ← 退出码 " + code : ""));
+    if (code) console.log("      " + failEvidence(out, code));
   }
 
   const base = fs.existsSync(BASE_FILE) ? JSON.parse(fs.readFileSync(BASE_FILE, "utf8")) : null;
@@ -129,5 +141,5 @@ function main() {
   return 0;
 }
 
-module.exports = { parseCount, suiteListFrom, compareRuntime, countWeakening };
+module.exports = { parseCount, suiteListFrom, compareRuntime, countWeakening, failEvidence };
 if (require.main === module) process.exit(main());

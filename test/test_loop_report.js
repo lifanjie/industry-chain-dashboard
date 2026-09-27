@@ -347,4 +347,18 @@ chk("★ N38：夹具路径上命中的规则，title/evidence/actions **一律�
 chk("★ N38：**真观测**上命中的那几条同样干净（真数据的形状与夹具不一样，这一格就是防「夹具绿、真数据炸」）",
   rReal.bad.length === 0, "真观测命中 " + rReal.hits.length + " 条 ｜ " + rReal.bad.join(" ｜ ").slice(0, 200));
 
+/* ---------------- N39. 门红时必须**说出是哪条断言红的**（否则"红门"只有一句 exit 1） ---------------- */
+sec("N39 · `assert_counts` 遇到红的套件要把**失败证据**打出来（R3 会按整棵树回滚 ⇒ 假红也毁活，得先能定位）");
+const AC39 = require(P("scripts", "assert_counts.js"));
+const src39 = fs.readFileSync(P("scripts", "assert_counts.js"), "utf8");
+const ev1 = AC39.failEvidence("=== x ===\n  ✓ a\n  ✗ 断言 B 失败 ｜ 单次 3ms · 5 并发共 40ms\n  ✓ c\n✗ 失败 1 项", 1);
+chk("★ N39：套件打印了 `✗` 行 ⇒ 直接把它摘出来（运维/循环一眼看到是哪条）",
+  ev1.indexOf("断言 B 失败") >= 0 && ev1.indexOf("单次 3ms") >= 0, ev1.replace(/\n\s*/g, " ｜ ").slice(0, 120));
+chk("★ N39：套件**没打印 ✗ 行**（崩了/自己抛错）⇒ 退到末尾几行，并说明是退的",
+  (() => { const e = AC39.failEvidence("=== x ===\n  ✓ a\nError: boom\n    at f (x.js:1)", 1); return /没打印 ✗ 行/.test(e) && /Error: boom/.test(e); })());
+chk("★ N39：守卫不许空转 —— 两种输入都必须给出**非空**证据（否则等于没打）",
+  AC39.failEvidence("", 1).trim().length > 0 && ev1.trim().length > 0);
+chk("★ N39：静态锁 —— 运行器**真的调用**了它（本仓踩过「函数写了没人调」，如 A17.6 的 manualCommands）",
+  /failEvidence\(out, code\)/.test(src39));
+
 H.done();
