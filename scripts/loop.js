@@ -113,8 +113,8 @@ function help() {
     "  --list-actions          打印动作白名单与风险档后退出",
     "  --dir=DIR  --days=N  --recent-days=N   观测参数（默认数据根 / 30 / 7）",
     "",
-    "退出码：0 正常 / 1 有轮次 failed、unsafe 或台账没写成 / 2 参数错 / 3 内部错 /",
-    "        4 blocked（有 blocker 但没有可用动作 —— **不是收敛**）"
+    "退出码：0 正常 / 1 有轮次 failed、unsafe、硬判据失败或台账没写成 / 2 参数错 / 3 内部错 /",
+    "        4 blocked（有 blocker 但没有做成任何动作 —— **不是收敛**）"
   ].join("\n"));
   return EXIT.OK;
 }
@@ -212,10 +212,16 @@ async function main() {
   const ledgerBad = results.filter(r => r.ledger && r.ledger.ok === false);
   const committed = results.filter(r => r.git && r.git.committed);
   const dataUnverified = results.filter(r => r.dataUnverified);
+  /* ★ N2：硬判据失败（缺口未下降 / 存档可读天数减少 / 冒出新的 blocker）必须进退出码 ——
+   *   否则"存档被改坏了但同轮代码过门"会以 0 退出，cron 永远看不出。 */
+  const hardData = results.filter(r => r.dataHardFail);
 
   if (o.json) {
-    console.log(JSON.stringify({ rounds: results, blocked: blocked.length, unsafe: unsafe.length, failed: failed.length }, null, 2));
-    if (failed.length || ledgerBad.length || unsafe.length) return EXIT.FAILED;
+    console.log(JSON.stringify({
+      rounds: results, blocked: blocked.length, unsafe: unsafe.length,
+      failed: failed.length, hardDataFail: hardData.length
+    }, null, 2));
+    if (failed.length || ledgerBad.length || unsafe.length || hardData.length) return EXIT.FAILED;
     return blocked.length ? EXIT.BLOCKED : EXIT.OK;
   }
 
@@ -238,10 +244,11 @@ async function main() {
   if (blocked.length) console.log("  ⚠ " + blocked.length + " 轮 `blocked`：**有 blocker 但没有可用动作** —— 这不是收敛，需要人来判断");
   if (unsafe.length) console.log("  ✗ " + unsafe.length + " 轮 `unsafe`：git 中途读不到 ⇒ 改了什么无法确认，**别当成功**，请人工看一眼工作区");
   if (dataUnverified.length) console.log("  ⚠ " + dataUnverified.length + " 轮：数据侧未复验通过，但代码侧过了全门 ⇒ 只提交了代码，**没有回滚它**（两件事分开记）");
+  if (hardData.length) console.log("  ✗ " + hardData.length + " 轮踩了**数据硬判据**（缺口未下降 / 存档可读天数减少 / 冒出新的 blocker）⇒ 退出码非 0");
   if (failed.length) console.log("  ⚠ " + failed.length + " 轮未过验证（数据轮不回滚，代码轮已回滚）");
   if (ledgerBad.length) console.log("  ✗ " + ledgerBad.length + " 轮的台账没写成：" + ledgerBad.map(r => r.ledger.error).join("；"));
   console.log("");
-  if (failed.length || ledgerBad.length || unsafe.length) return EXIT.FAILED;
+  if (failed.length || ledgerBad.length || unsafe.length || hardData.length) return EXIT.FAILED;
   return blocked.length ? EXIT.BLOCKED : EXIT.OK;
 }
 

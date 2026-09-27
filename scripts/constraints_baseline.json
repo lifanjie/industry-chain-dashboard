@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-09-27T05:47:20",
-  "reason": "Loop 复核前自查：test_loop.js 断言站点 103→111（A3/A2 两个残留缺陷的负向用例 + 阶梯分档三条单测）",
+  "updatedAt": "2026-09-27T05:56:31",
+  "reason": "测试套件按关注点拆分（复核者要求，为把 871 行降到 800 硬上限之内）：断言站点**按文件重分布、总量守恒** —— test_loop.js 126 → 55，新增 test_loop_safety.js 71、_loop_fixtures.js 0；55+71+0 = 126 ≥ 126。**没有删任何断言**，只是换了文件的边界。check 命令集新增 test_loop_safety.js（只增不减）。",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -68,6 +68,7 @@
       "node test/test_snapshot_backoff.js",
       "node test/test_constraints.js",
       "node test/test_loop.js",
+      "node test/test_loop_safety.js",
       "node test/test_auth.js",
       "node test/test_delegation.js",
       "node test/test_cyq.js",
@@ -87,6 +88,7 @@
       "node test/test_snapshot_backoff.js",
       "node test/test_constraints.js",
       "node test/test_loop.js",
+      "node test/test_loop_safety.js",
       "node test/test_auth.js",
       "node test/test_delegation.js",
       "node test/test_cyq.js",
@@ -97,6 +99,7 @@
     "lintRules": 6,
     "asserts": {
       "_frontend_source.js": 0,
+      "_loop_fixtures.js": 0,
       "test_ai.js": 97,
       "test_auth.js": 125,
       "test_constraints.js": 130,
@@ -104,7 +107,8 @@
       "test_dashboard.js": 614,
       "test_delegation.js": 46,
       "test_futures.js": 154,
-      "test_loop.js": 111,
+      "test_loop.js": 55,
+      "test_loop_safety.js": 71,
       "test_picks.js": 803,
       "test_picks_split.js": 5,
       "test_render_diff.js": 43,

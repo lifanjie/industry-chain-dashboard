@@ -188,7 +188,7 @@ async function runRound(opts) {
     unknownActions: unknowns, gitUsable: gitUsable, healthRefreshed: false,
     executed: [], verify: null, ledger: null,
     git: { head: git.head, branch: git.branch, dirty: git.dirty, ok: git.ok, committed: false, sha: null, reverted: false },
-    brief: briefPath, converged: false, stop: false, needsHuman: false, dataUnverified: false,
+    brief: briefPath, converged: false, stop: false, needsHuman: false, dataUnverified: false, dataHardFail: false,
     unactionableBlockers: diag.counts.blocker, ms: 0
   };
 
@@ -224,6 +224,9 @@ async function runRound(opts) {
   /* ---- 行动 ---- */
   const actCtx = {
     root: root, dir: dir, run: run, log: log, round: n, brief: briefPath,
+    /* ★ 复核者指出的覆盖缺口：之前没把注入的 fs 传下去 ⇒ `fixer.shell-cache-bump`
+     *   在生产里走真 fs（对），但**注入式测试永远够不到它那条分支**。传下去，两件事都对。 */
+    fs: fsx,
     agentCmd: o.agentCmd, allowBaselineUpdate: !!o.allowBaselineUpdate,
     allowPush: !!o.allowPush, budget: budget
   };
@@ -240,10 +243,14 @@ async function runRound(opts) {
   /* ★ A2 残留：git **轮首正常、动作后读不到**时，旧逻辑把 `changed.ok=false` 当成"空改动集"
    *   ⇒ `codeTouched=false` ⇒ 整轮不跑门、也不提交，改动**静默**留在工作区（而台账说这轮干净）。
    *   现在记成"状态未知"：保守按"可能有代码改动"跑全门，但**绝不提交、绝不自动回滚**
-   *   （回滚同样依赖 git，此刻它已经不可靠），并把本轮记成 `unsafe` 请人看一眼。 */
-  const gitLostMidRound = gitUsable && !changed.ok;
+   *   （回滚同样依赖 git，此刻它已经不可靠），并把本轮记成 `unsafe` 请人看一眼。
+   *   ★ N9（复核者）：**轮首就脏时必须排除** —— 那时 R2 已经把全部 code/agent 动作剔掉了，
+   *   本轮**不可能**产生代码改动，再报"改了什么无法确认"就是假警报（还会白烧一次全门）。 */
+  const gitLostMidRound = gitUsable && !changed.ok && !git.dirty;
   if (gitLostMidRound) {
     log("  ✗ git 状态**中途读不到** ⇒ 本轮按「状态未知」处理：跑全门但不提交、不自动回滚（回滚同样依赖 git）");
+  } else if (gitUsable && !changed.ok && git.dirty) {
+    log("  · git 状态中途读不到，但**轮首本来就脏** ⇒ 本轮从未允许过代码动作，按数据轮继续");
   }
   const touched = changed.ok ? changed.files : Object.keys(touchedSet);
   const codeTouched = !!(changed.ok && changed.dirty) || Object.keys(touchedSet).length > 0;
@@ -274,11 +281,21 @@ async function runRound(opts) {
   const dataFailed = need !== "none" && v.dataOk === false;
   let hint = "";
   if (!okActs.length) {
-    result.phase = errActs.length ? "failed" : "deferred";
+    /* ★ A7 的**第二形态**（独立复核实跑抓到）：计划**非空**、但动作全被闸门挡下时，旧逻辑只记
+     *   `deferred`；若此时还有 blocker，退出码就是 0 —— 门禁红了 + 只剩 baseline 类动作 ⇒
+     *   之后每一轮都 deferred + exit 0，cron 永远绿、永远不修。
+     *   所以：**有 blocker 时一律记 `blocked`**。"有动作但一个都没做成"与"没事可做"是两回事，
+     *   前者更接近"我修不了"，必须让 cron 看出来。 */
+    const blockedNow = !errActs.length && diag.counts.blocker > 0;
+    result.phase = errActs.length ? "failed" : (blockedNow ? "blocked" : "deferred");
     result.stop = true;
     log(errActs.length
       ? "  ✗ " + errActs.length + " 个动作全部失败 ⇒ 本轮 `failed`（旧实现这里会报 ok / 退出码 0）"
-      : "  · 没有动作真正执行（" + deferredActs.length + " 个 deferred/pending/skipped）⇒ 本轮 `deferred`，不算成功");
+      : blockedNow
+        ? "  ⚠ " + deferredActs.length + " 个动作全被闸门挡下，且仍有 " + diag.counts.blocker +
+          " 条 blocker ⇒ 记 `blocked`（**不是 deferred、更不是收敛**）：" +
+          diag.issues.filter(i => i.level === "blocker").map(i => i.id).join("、")
+        : "  · 没有动作真正执行（" + deferredActs.length + " 个 deferred/pending/skipped）且无 blocker ⇒ 本轮 `deferred`，不算成功");
   } else if (gitLostMidRound) {
     result.phase = "unsafe";
     result.stop = true;
@@ -307,8 +324,13 @@ async function runRound(opts) {
      *   数据侧的事实如实记在 verify 里，并在汇总里点出来。 */
     if (dataFailed) {
       result.dataUnverified = true;
+      /* ★ N2：硬判据（缺口必须下降 / 存档可读天数不得减少 / 不得冒出新 blocker）失败时，
+       *   即使代码侧过了全门、把代码提交了，本轮也必须让**退出码非 0** ——
+       *   否则"存档被改坏了"这种轮次会以 0 退出，cron 永远看不出。 */
+      result.dataHardFail = v.dataHardOk === false;
       log("  ⚠ 数据侧未复验通过（" + v.checks.filter(c => !c.ok).map(c => c.name).join("、") +
-        "）—— 代码侧已过全门，**不回滚**；这两件事分开记（旧实现会把代码一起回滚）");
+        "）—— 代码侧已过全门，**不回滚**；这两件事分开记（旧实现会把代码一起回滚）" +
+        (result.dataHardFail ? "；⚠ 其中含**硬判据**失败 ⇒ 本轮退出码非 0" : ""));
     }
     if (need === "code") {
       /* ★ A5：提交清单必须在**门禁跑完之后**再取一次 —— `npm run check` 自己会重写

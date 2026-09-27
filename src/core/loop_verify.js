@@ -27,7 +27,9 @@
 "use strict";
 const NODE = process.execPath;
 
-const check = (name, ok, detail) => ({ name: name, ok: !!ok, detail: String(detail == null ? "" : detail).slice(0, 400) });
+const check = (name, ok, detail, hard) => ({
+  name: name, ok: !!ok, hard: !!hard, detail: String(detail == null ? "" : detail).slice(0, 400)
+});
 const idsOf = (diag) => ((diag && diag.issues) || []).map(i => i.id);
 const blockersOf = (diag) => ((diag && diag.issues) || []).filter(i => i.level === "blocker");
 
@@ -72,7 +74,7 @@ function verifyData(ctx) {
   if (bFlow && aFlow && done.some(x => x.action === "data.flow-gap")) {
     const before = bFlow.gaps.reduce((s, g) => s + g.missing, 0);
     const after = aFlow.gaps.reduce((s, g) => s + g.missing, 0);
-    checks.push(check("资金流缺口行数下降", after < before, before + " 行 → " + after + " 行（空 mainFlow 的总行数）"));
+    checks.push(check("资金流缺口行数下降", after < before, before + " 行 → " + after + " 行（空 mainFlow 的总行数）", true));
   }
 
   /* ★ A9：存档**读不出来**的天数不许增加。
@@ -81,7 +83,7 @@ function verifyData(ctx) {
   if (bFlow && aFlow) {
     checks.push(check("存档可读天数不减少", aFlow.errors.length <= bFlow.errors.length,
       "不可读 " + bFlow.errors.length + " → " + aFlow.errors.length + " 天" +
-      (aFlow.errors.length > bFlow.errors.length ? "：" + aFlow.errors.map(e => e.date).join("、") : "")));
+      (aFlow.errors.length > bFlow.errors.length ? "：" + aFlow.errors.map(e => e.date).join("、") : ""), true));
   }
 
   /* ★ A9：**after 不得出现 before 没有的 blocker**（新增的问题从来没参与过判定） */
@@ -89,7 +91,7 @@ function verifyData(ctx) {
   const newBlockers = blockersOf(ctx.diagAfter).filter(i => beforeIds.indexOf(i.id) < 0);
   checks.push(check("没有新出现的 blocker", newBlockers.length === 0,
     newBlockers.length ? "新冒出来：" + newBlockers.map(i => i.id + "（" + i.title + "）").join("；")
-      : "before " + blockersOf(ctx.diagBefore).length + " 条 → after " + blockersOf(ctx.diagAfter).length + " 条，无新增"));
+      : "before " + blockersOf(ctx.diagBefore).length + " 条 → after " + blockersOf(ctx.diagAfter).length + " 条，无新增", true));
 
   /* 链产物：要求该步的产物 mtime **前进**
    * ★ A15：**不接受**该步自报的 `skipped` 当通过 —— 守卫命中说明这一步根本没动产物，
@@ -113,7 +115,11 @@ function verifyData(ctx) {
     });
   }
 
-  return { ok: checks.every(c => c.ok), checks: checks, applicable: true };
+  /* ★ N2：**硬判据**（上面三条标了 `hard:true`）单独出一个 `hardOk` —— 它们失败意味着
+   *   "存档可能被改坏了 / 冒出了新问题"，即使代码侧过了全门也必须让退出码非 0。
+   *   而"某条 issue 没消失"这种软失败不进硬档，免得到处是噪音。 */
+  const hardOk = !checks.some(c => c.hard && !c.ok);
+  return { ok: checks.every(c => c.ok), hardOk: hardOk, checks: checks, applicable: true };
 }
 
 /* =============================================================================
@@ -190,6 +196,7 @@ function ladder(ctx) {
     ok: parts.every(p => p.ok),
     codeOk: codeParts.length ? codeParts.every(p => p.ok) : true,
     dataOk: dataPart ? dataPart.ok : true,
+    dataHardOk: dataPart ? dataPart.hardOk !== false : true,   /* N2：硬判据单独一档，进退出码 */
     level: need,
     checks: parts.reduce((a, p) => a.concat(p.checks), []),
     gateOut: (gatePart && gatePart.out) || ""

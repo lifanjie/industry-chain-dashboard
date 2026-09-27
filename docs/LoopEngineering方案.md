@@ -1,6 +1,7 @@
 # Loop Engineering 方案 —— 让看板自己观测、自己修、自己验、自己记账
 
-> 状态：已落地（`src/core/loop_*.js` + `scripts/loop.js` + `test/test_loop.js`）。
+> 状态：已落地（`src/core/loop_*.js` + `scripts/loop.js` + `test/test_loop.js` / `test/test_loop_safety.js`
+> / `test/_loop_fixtures.js`）。
 > 本文是这套东西的**契约**：它凭什么敢自动改、改到什么程度、怎么回滚、什么绝不许碰。
 > 与 `docs/工程化改造方案.md` / `docs/工程结构评估与优化方案.md` 同一风格：先讲"为什么"，再讲"判据"。
 
@@ -11,7 +12,7 @@
 | 已有 | 它做什么 | 它不管什么 |
 |---|---|---|
 | `src/server/close_chain.js`（13 步收盘链） | 按依赖顺序**跑**生成器，逐步报 ok/skipped/error | 跑完就结束了。某步 `error` 只在日志里躺一行；某步被**守卫静默跳过**（产物陈旧）根本没人回来看 |
-| `npm run check`（15 道门） | **拦**住不合格的代码 | 只在"有人记得跑"时拦。红灯红了之后"谁去修、修完怎么认证、这次修动为什么成立"没有载体 |
+| `npm run check`（17 条命令） | **拦**住不合格的代码 | 只在"有人记得跑"时拦。红灯红了之后"谁去修、修完怎么认证、这次修动为什么成立"没有载体 |
 | `docs/roadmap.md` | 人工记账 | 每条都要人手写 |
 
 于是出现三类**真实发生过**的静默故障（都有实测记录）：
@@ -48,10 +49,16 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 
 | # | 红线 | 实现处（真符号） | 判据（哪条断言守着它） |
 |---|---|---|---|
+<!-- ⚠ 下面"判据"列里写 `test/test_loop.js` 的断言，**跨层那些**（R1/R2*/R3*/R5/R7/R10*/R11）实际在
+     姊妹套件 `test/test_loop_safety.js`（§9–§12）里 —— 两套按关注点拆开、共用 `_loop_fixtures.js`，
+     表里不再逐个改文件名，只在此交代一次。 -->
 | R1 | **绝不 `git push`**、绝不改远端、绝不 force / `reset --hard` | `loop_git.js` 只导出 `status/changedSince/commit/revert` | 「git 的每一次调用都不含 push/remote/--force/reset --hard」——**行为断言**，逐条扫 argv |
 | R2 | **起点必须干净**：有未提交改动 ⇒ 禁用代码动作（数据动作仍可做） | `loop_core.runRound` 的 `if (!gitUsable \|\| git.dirty)` 过滤 `kind∈{code,agent}` | 「丢弃全部 code/agent 动作、不提交」 |
 | R2b | **「读不到」不等于「干净」**：`git status` 失败 ⇒ 同样禁用代码动作**并禁止提交** | `loop_core` 的 `gitUsable = git.ok === true` | 「git 读不到时**一次 `git add` 都没发生**」 |
+| R2c | **中途读不到 ⇒ 状态未知**：轮首正常、动作后读不到 ⇒ 跑全门但**不提交、不回滚**，记 `unsafe` + `needsHuman` | `loop_core` 的 `gitLostMidRound`（且要求**轮首是干净的** —— 轮首就脏时本轮从未允许过代码动作，那是假警报） | 「git 中途读不到 ⇒ `unsafe`、needsHuman、不提交」+「仍跑了全门」 |
 | R3 | **红了必回滚，且回滚后复验回到起点** | `loop_git.revert()`：`reset` → `checkout -- .` → **再读一次 `status()`** 判 `restored` | 「回滚后复验工作区已回到起点」+ 负向「checkout 没真还原时 `restored:false`」 |
+| R3b | **回不回滚只看代码侧**：校验阶梯分档 `codeOk`/`dataOk`，数据侧没复核成功**绝不推翻**已过 `npm run check` 的代码 | `loop_verify.ladder()` 的分档 + `loop_core` 的 `codeFailed` | 「数据侧无法复验但代码侧过全门 ⇒ 不回滚，只记 `dataUnverified`」 |
+| R3c | **提交失败也要如实报脏**：不假装回滚，明确说"工作区仍是脏的、下一轮会禁用代码动作、请人工处理" | `loop_git.commit()` 的两个失败分支都返回 `dirty:true` + 指引 | 「提交失败时如实报「工作区仍是脏的」并给人工指引」 |
 | R4 | **绝不自动写门禁基线**（`constraints --update` / `lint --update-baseline` / `assert-counts --update`）——除非显式 `--allow-baseline-update` | `loop_act.writesBaseline()`；拦截在 `executeOne` **调用 `run` 之前** | 「写基线的动作在调用 run 之前就被拦下」（不依赖动作首行自觉）+「`fixer.shell-cache-bump` 不写基线」 |
 | R4b | **不继承会放宽门禁的环境变量**：三个 `*_ALLOW_*` 在派生子进程前删掉 | `loop_act.childEnv()` / `GATE_LOOSENING_ENV` | 「`defaultRunner` 会剔掉三个会把门禁改松的环境变量」 |
 | R5 | **绝不动 `data/`、`dist/`、`backups/`**：清理未跟踪文件默认关闭；开了也必须带 `-e` 且**绝不用 `-x`** | `loop_git.CLEAN_EXCLUDES` + `revert({untracked})` | 「必须带 -e data/dist/backups 且绝不用 -x」 |
@@ -59,8 +66,9 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | R7 | **每轮一个提交、可逐个 `revert`**：提交信息带轮次前缀，stdout 打印回滚命令 | `loop_git.commit()` + `loop_core` 的 `revertHint` | 「提交信息带轮次前缀与回滚命令；只 add 明确给出的路径」+「提交清单在门禁跑完之后重取」 |
 | R8 | **不确定的事不自动做**：需要"发明代码"的改进走 `--agent-cmd`，产物必过门禁 | `loop_act.ACTIONS["agent.dossier"]` | 「`pending` 是独立状态，**不计入成功**」 |
 | R9 | **有外部副作用的动作默认不执行**（`alerts` 会经 `alerts_server` 真推送告警） | `loop_act.sideEffectsOf()` + `data.chain-step` 的 `sideEffects`；要 `--allow-push` | 「alerts 默认不执行，要 --allow-push」 |
-| R10 | **失败必须是失败**：`phase` 一律从 `executed` 派生，从不默认成功 | `loop_core` 的 phase 派生（`failed`/`blocked`/`deferred`/`nochange`/`noop`/`verified`/`committed`） | 「全部动作失败 ⇒ phase=failed 且 stop=true」+「phase 的初值不是 `"ok"`」 |
-| R11 | **"我修不了"不许说成"没事可做"** | `converged = plan 为空 && 无 blocker`；有 blocker 记 `blocked`、退出码 **4** | 「有 blocker 但无可用动作 ⇒ blocked、converged=false」「真的没事时才叫 noop/converged」 |
+| R10 | **失败必须是失败**：`phase` 一律从 `executed` + **阶梯分档**派生，从不默认成功；清单共 8 个：`failed`/`blocked`/`deferred`/`nochange`/`unsafe`/`noop`/`verified`/`committed` | `loop_core` 的 phase 派生 | 「全部动作失败 ⇒ phase=failed 且 stop=true」+「phase 的初值不是 `"ok"`」+「`unsafe` 轮不提交」 |
+| R10b | **硬判据失败单独进退出码**：缺口未下降 / 存档可读天数减少 / 冒出新的 blocker ⇒ 退出码非 0，**即使代码侧过了全门并已提交** | `loop_verify` 的 `hard:true` 三条 + `ladder().dataHardOk` + CLI 的 `hardData` | 「硬判据失败 ⇒ dataHardOk=false」「软失败（某条 issue 没消失）⇒ ok=false 但 dataHardOk=true」+「退出码契约 1 / 4」 |
+| R11 | **"我修不了"不许说成"没事可做"** ——**两种形态都要挡住**：① 计划为空但有 blocker；② 计划非空但动作全被闸门挡下且仍有 blocker | `converged = plan 为空 && 无 blocker`；两种形态都记 `blocked`、退出码 **4** | 「计划为空 + blocker ⇒ blocked、converged=false」「动作全被挡下 + blocker ⇒ blocked（**不是 deferred**）」+「无 blocker 且只 pending 才是 deferred」 |
 
 ## 三、观测面（OBSERVE）—— **不重复实现任何已有判定**
 
@@ -173,7 +181,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   | `dry` | 只诊断与出计划，未执行 | 是 |
   | `noop` | 计划为空**且无 blocker** ⇒ 真收敛 | 是 |
   | `blocked` | 计划为空**但有 blocker** ⇒ "我修不了"，**不是收敛**（退出码 4） | 是 |
-  | `deferred` | 有动作，但全部被闸门挡下（写基线未授权 / 有副作用未开闸 / agent 未配） | 是 |
+  | `deferred` | 有动作，但全部被闸门挡下（写基线未授权 / 有副作用未开闸 / agent 未配）——**且没有 blocker**；有 blocker 时记 `blocked` | 是 |
   | `nochange` | 动作成功但**没有任何文件改动**、也无数据变动需复验 | 是 |
   | `verified` | 数据动作复验通过，或代码验证通过但未开 `--auto-commit` | 否 |
   | `committed` | 代码验证通过且已提交 | 否 |
@@ -225,7 +233,13 @@ node scripts/loop.js --list-actions
 
 ## 九、测试与门禁（本方案自己不例外）
 
-- `test/test_loop.js`（**103 项**，离线注入、不跑真 git / 真 npm / 真网络、< 1s）：
+- 守卫在**两套**里（共用 `test/_loop_fixtures.js` 的夹具与脚手架，**不各抄一份**；合计 **126 项**，
+  离线注入、不跑真 git / 真 npm / 真网络、< 1s）：
+  `test/test_loop.js`（55 项）管四层单元，`test/test_loop_safety.js`（71 项）管跨层安全不变量。
+  ⚠ 拆分的理由是**硬的**：原先一个文件 871 行，越过 lint 对新文件的 800 行硬上限；按关注点切开后
+  两个文件都在 800 以下 ⇒ **不再需要长度豁免**。拆分时断言站点与运行期项数**按文件重分布、总量守恒**
+  （126 → 55 + 71），这是**没有删任何断言**的机械搬家，`constraints` / `assert_counts` 的基线各自用
+  留痕开关记录了一次。
   · 16 条诊断规则**逐条**用夹具触发（审计 A17.4 抓过这条：旧文档写"逐条验"，实测只覆盖 5/16）；
   · 观测的负向用例（坏 JSON 必须报错而不是静默 0 缺口 / 读不出来的日期不算缺口）；
   · 动作白名单的四道闸门（未登记拒执行、写基线默认不动、有副作用默认不动、`pending` 不算成功）；
@@ -234,8 +248,12 @@ node scripts/loop.js --list-actions
   · **整轮编排的安全不变量**（用一个"虚拟仓库"注入：已提交内容与工作区内容分开记，
     `git status` 按两者之差算出来）——A1 全失败、A2 git 读不到、A3 无健康面、A5 提交面、
     A7 blocked、A11 stop、A13 台账留证、A14 台账结果；
-  · CLI 的参数**与取值**白名单、退出码语义。
-- 已登记：`npm run check`（含 `test/test_loop.js`）→ `deploy/ci.sh` → `constraints` 基线。
+  · CLI 的参数**与取值**白名单、退出码语义（含**端到端**验 1 与 4 —— 那是 cron 唯一读的维度）；
+- 另有一条**不进程 `npm run check`** 的真 git 守卫：`scripts/loop_a4_selfcheck.js`（`npm run loop:a4`，
+  已登记进 `deploy/ci.sh`）。它跑真 git，验"git 的字节 → 还原 → 再交给 git"这条往返，
+  含**反向对照**（把旧的错误输入喂给 git，确认它真的失败）与**重命名方向**（文本 vs `-z` 相反）。
+  离线套件不跑真 git（契约是 <1s、零副作用），两者分工不同，别合并。
+- 已登记：`npm run check`（含 `test_loop.js` 与 `test_loop_safety.js`）→ `deploy/ci.sh` → `constraints` 基线。
 - 本文件里的"实测数字"（缺口分布等）来自 `data/history/` 实测，可随时用
   `node scripts/loop.js --once --dry --json` 复核。
 

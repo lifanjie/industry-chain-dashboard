@@ -1,45 +1,42 @@
 /* =============================================================================
  * loop_git.js — Loop Engineering 的 **git 事务**（"全自主 + 自动提交"档的安全壳）
  *
- * 用户选的是最强自主档：循环可以自己改代码、自己提交。既然如此，
- * **可回滚性就不是"锦上添花"，而是这套东西能不能存在的前提**。本模块只做三件事，
- * 而且刻意只做这三件（表越短越审得动）：
- *
+ * 本模块只做三件事（表越短越审得动）：
  *   status()  读：工作区干不干净 / HEAD / 分支   → 决定本轮**允不允许**动代码
  *   commit()  写：**每轮一个提交**，前缀 `loop(round-N):`，返回 sha 供人逐个 revert
- *   revert()  撤：`git reset`（卸掉 agent 可能做的 add）→ `git checkout -- .`（还原已跟踪文件）
- *              → 可选清理**本轮新增**的未跟踪文件（默认不做）→ **复验已回到起点**
+ *   revert()  撤：`git reset` → `git checkout -- .` → 可选清理未跟踪文件 → **复验回到起点**
  *
- * 红线（逐条由 test/test_loop.js 断言）：
+ * 红线（逐条由 `test/test_loop.js` 与 `scripts/loop_a4_selfcheck.js` 断言）：
  *   · **绝不 push / pull / fetch / 改远端 / --force / reset --hard**；
- *   · 还原**只走已跟踪文件**；清理未跟踪文件必须显式开启，且**绝不用 `-x`**（`-x` 会连
- *     `.gitignore` 覆盖的生成物一起删）。本仓 `data/`（逐日存档）、`dist/`（部署包）、
- *     `backups/`（停车区）都是"删了就没了"的东西，必须被排除在外；
- *   · 工作区起点不干净 ⇒ 调用方**禁用代码动作**（这里如实报 `dirty`/`ok`，不替它决定）。
+ *   · 还原**只走已跟踪文件**；清理未跟踪文件必须显式开启，且**绝不用 `-x`**
+ *     （`data/` 逐日存档、`dist/`、`backups/` 停车区都是"删了就没了"的东西）；
+ *   · 工作区起点不干净**或读不到** ⇒ 调用方禁用代码动作（这里如实报 `ok`/`dirty`，不替它决定）。
  *
- * ⚠ 2026-09-27 对抗审计修掉的两条（都是**实测**过的，不是推测）：
+ * ⚠ 路径解析：2026-09-27 被两次对抗审计打过，最终方案是**不要再解析 git 的"人类可读"输出**
  *
- *   **A4 中文路径**：`git status --porcelain` 默认 `core.quotepath=true`，非 ASCII 路径会被写成
- *   C 风格八进制字节序列 —— `docs/方案.md` 变成 `"\346\226\271\346\241\210.md"`。
- *   旧实现只 strip 了首尾引号，于是把那一串字面量当路径交给 git：
- *     实测 `git add --dry-run -A -- "\346\226\271\346\241\210.md"` → **exit 128 `fatal: Invalid path '/346'`**
- *   ⇒ 提交必然失败（而**失败不回滚**）⇒ 永久脏树 ⇒ 下一轮 R2 永久禁用代码动作。
- *   本仓文档几乎全是中文路径，所以这条是"一碰就中"，不是边角。
- *   修法两层：调用侧带 `-c core.quotepath=false`（非 ASCII 原样输出）+ `unquotePath()` 兜底还原。
+ *   第一次（A4）：`--porcelain` 默认 `core.quotepath=true`，非 ASCII 路径写成 C 风格八进制
+ *   （`docs/方案.md` → `"\346\226\271\346\241\210.md"`）。旧实现只 strip 引号就把那串字面量
+ *   交给 git ⇒ 实测 `git add -A -- "\346…"` → **exit 128 `fatal: Invalid path '/346'`**
+ *   ⇒ 含中文路径的提交必然失败且不回滚 ⇒ 永久脏树。本仓文档几乎全是中文路径，一碰就中。
  *
- *   **A2 `git status` 失败**：旧实现在失败时返回 `dirty:null`，而调用方只判 `dirty` 的真假 ——
- *   `if (git.dirty)` 为假 ⇒ 代码动作照跑；`!git.dirty` 为真 ⇒ 允许提交。**"读不到"被当成了"干净"**。
- *   现在 `ok:false` 是一个调用方**必须**处理的状态（loop_core 见到就丢弃代码动作并禁止提交）。
+ *   第二次（N3）：上一版的修法是"还原八进制 + `indexOf(' -> ')` 取重命名新名"。
+ *   但**箭头可能落在引号内**：`?? "a -> b.md"` 会被切成 `b.md"`；`R  "a -> b.md" -> "c -> d.md"`
+ *   会被切得面目全非（复核者用 4 个样本证明"只有新名含箭头、旧名不含"那种才碰巧对）。
+ *
+ *   结论：`--porcelain -z` 用 **NUL 分隔且从不引用路径**，把"引号 / 转义 / 重命名字段"
+ *   这一整类问题一次性消掉。所以 `status()` 只走 `-z`；带引号的文本解析（`parsePorcelain`）
+ *   保留下来，但箭头切分改成**引号感知**，供 `-z` 不可用的场合与单测使用。
  * ==========================================================================*/
 "use strict";
 
-/* `git clean` 的排除项：即使调用方开了清理，这几棵树也一个字节都不碰。
- * （`data/` 是逐日累积的存档、`backups/` 是归档停车区 —— 它们被 .gitignore 覆盖，
- *   所以理论上 `git clean -fd` 本就碰不到；仍然显式写出，因为"理论"不该是唯一防线。） */
+/* `git clean` 的排除项：即使调用方开了清理，这几棵树也一个字节都不碰。 */
 const CLEAN_EXCLUDES = ["data", "dist", "backups", "archive", "history_quarantine", "node_modules"];
 
+/* 读工作区的 git 调用都带上它：非 ASCII 路径原样输出（`-z` 之外的第二道保险）。 */
+const CFG = ["-c", "core.quotepath=false"];
+
 /**
- * 还原 `git status --porcelain` 的 C 风格引用路径（纯函数，可离线单测）。
+ * 还原 `git status --porcelain`（**非 -z**，即带引号的文本）的 C 风格引用路径。
  * 只在"被引号包起来且含反斜杠"时才做字节级还原 —— 含非 ASCII 但未被引用的路径直接返回，
  * 免得把 UTF-16 码元当字节截断。
  */
@@ -66,38 +63,80 @@ function unquotePath(raw) {
     } else if (nx === "n") out.push(10);
     else if (nx === "t") out.push(9);
     else if (nx === "r") out.push(13);
+    else if (nx === "a") out.push(7);
+    else if (nx === "b") out.push(8);
+    else if (nx === "f") out.push(12);
+    else if (nx === "v") out.push(11);
     else pushUtf8(nx);                            /* \\ 与 \" */
   }
   return Buffer.from(out).toString("utf8");
 }
 
-/** 解析 `git status --porcelain` 的输出（纯函数，可离线单测） */
+/**
+ * 把 `XY <旧路径> -> <新路径>` 切成两半 —— 只认**引号之外**的 ` -> `。
+ * git 对含空格的路径一定加引号，而引号内的内容可能含 ` -> `（复核者 N3 的 4 个样本），
+ * 所以 `indexOf(" -> ")` 必错。
+ *
+ * ⚠ **方向必须记牢（2026-09-27 用真 git 实测确定，别凭直觉）**：
+ *   文本格式 `R  old.md -> new.md` —— **旧名在前、新名在后**（箭头读作"原来…现在…"）；
+ *   `-z` 格式 `R  new.md\0old.md\0` —— **反过来，新名在前**。
+ *   取错方向的后果与 A4 一样：`git add` 指向一个已不存在的路径 ⇒ 必然失败 ⇒ 卸载不掉的脏树。
+ *   返回 `[旧路径, 新路径|null]`（原样、未去引号）。
+ */
+function splitRename(body) {
+  let inQ = false;
+  for (let i = 0; i < body.length; i++) {
+    const ch = body.charAt(i);
+    if (ch === "\\") { i++; continue; }           /* 跳过被转义的字符（含 \" ） */
+    if (ch === '"') { inQ = !inQ; continue; }
+    if (!inQ && body.startsWith(" -> ", i)) return [body.slice(0, i), body.slice(i + 4)];
+  }
+  return [body, null];
+}
+
+/** 解析带引号的 `git status --porcelain` 文本（**保底路径**；`status()` 走 `-z`） */
 function parsePorcelain(text) {
   const out = [];
   String(text || "").split("\n").forEach(line => {
     if (!line.trim()) return;
     const xy = line.slice(0, 2);
-    let p = line.slice(3);
-    const arrow = p.indexOf(" -> ");                    /* 重命名：取新名（两侧各自可能被引用） */
-    if (arrow >= 0) p = p.slice(arrow + 4);
-    const path = unquotePath(p.trim());
-    out.push({ x: xy[0], y: xy[1], path: path, untracked: xy === "??" });
+    const halves = splitRename(line.slice(3));
+    /* 重命名取**新名** —— 文本格式里它在箭头**之后**（实测 `R  old.md -> new.md`）。
+     * trim 只在这里做：git 对首尾带空格的路径一定加引号，所以未加引号的名字 trim 是安全的。 */
+    const rawPath = halves[1] == null ? halves[0] : halves[1];
+    out.push({ x: xy[0], y: xy[1], path: unquotePath(rawPath.trim()), untracked: xy === "??", renamed: halves[1] != null });
   });
   return out;
 }
 
-/* 所有读工作区的 git 调用都带上它：非 ASCII 路径原样输出，不写成八进制转义。
- * 这是 A4 的第一层修法；`unquotePath()` 是第二层（防旧版 git / 别处仍传回转义串）。 */
-const CFG = ["-c", "core.quotepath=false"];
+/**
+ * 解析 `git status --porcelain -z`（**status() 的主路径**）。
+ * NUL 分隔、**git 从不引用路径**，所以不需要任何反转义，也没有"引号内箭头"这类歧义。
+ * 重命名/复制的记录是两段：`XY <新路径>\0<旧路径>\0`（实测）—— **新名在前**，取第一段。
+ * ⚠ 不做 `trim()`：带首尾空格的路径在 `-z` 下是**字面量**，trim 会吃掉真字符。
+ */
+function parsePorcelainZ(text) {
+  const parts = String(text || "").split("\0");
+  const out = [];
+  for (let i = 0; i < parts.length; i++) {
+    const rec = parts[i];
+    if (rec === "") continue;
+    const xy = rec.slice(0, 2);
+    const renamed = xy.charAt(0) === "R" || xy.charAt(0) === "C";
+    out.push({ x: xy[0], y: xy[1], path: rec.slice(3), untracked: xy === "??", renamed: renamed });
+    if (renamed) i++;                             /* 跳过随后的**旧**路径段 */
+  }
+  return out;
+}
 
 /** 读工作区状态（只读，永不抛；`ok:false` 表示**读不到**，调用方必须与"干净"区分开） */
 function status(root, run) {
-  const r1 = run("git", CFG.concat(["status", "--porcelain"]), { cwd: root, timeoutMs: 30000 });
+  const r1 = run("git", CFG.concat(["status", "--porcelain", "-z"]), { cwd: root, timeoutMs: 30000 });
   if (r1.code !== 0) {
     return { ok: false, dirty: null, files: [], error: String(r1.out || r1.error || "").slice(0, 200),
       head: null, branch: null };
   }
-  const files = parsePorcelain(r1.out);
+  const files = parsePorcelainZ(r1.out);
   const head = run("git", CFG.concat(["rev-parse", "HEAD"]), { cwd: root, timeoutMs: 30000 });
   const br = run("git", CFG.concat(["rev-parse", "--abbrev-ref", "HEAD"]), { cwd: root, timeoutMs: 30000 });
   return {
@@ -118,11 +157,12 @@ function changedSince(root, run) {
 }
 
 /**
- * 提交本轮改动。
- * 只 `git add` 明确给出的路径；没给就 `-A`（起点已被要求干净，此时 `-A` 等价于"本轮的全部改动"）。
+ * 提交本轮改动。只 `git add` 明确给出的路径；没给就 `-A`（起点已被要求干净）。
  * ⚠ 调用方必须在**验证阶梯跑完之后**重新取一次改动面再传 paths —— 门禁自己会写文件
  *   （`npm run check` 里的 acceptance 会重生成 `docs/结构体检报告.md`），用跑之前的快照当
  *   pathspec 会漏掉它，提交完工作区仍然是脏的（审计 A5）。
+ * ⚠ 提交失败时**不改工作区**（此刻树是脏的），但把话说明白：下一轮 R2 会因此禁用代码动作，
+ *   需要人工处理（复核者 N3 指出的"提交失败不回滚"）。
  */
 function commit(root, run, opts) {
   const o = opts || {};
@@ -131,18 +171,26 @@ function commit(root, run, opts) {
     "\n\n由 scripts/loop.js 生成；回滚：git revert " + (o.head ? String(o.head).slice(0, 8) + "..HEAD" : "<sha>");
   const addArgs = (o.paths && o.paths.length) ? ["add", "-A", "--"].concat(o.paths) : ["add", "-A"];
   const add = run("git", addArgs, { cwd: root, timeoutMs: 60000 });
-  if (add.code !== 0) return { ok: false, detail: "git add 失败：" + String(add.out || "").slice(0, 200) };
+  if (add.code !== 0) {
+    return { ok: false, dirty: true,
+      detail: "git add 失败：" + String(add.out || "").slice(0, 180) +
+        " ⇒ 工作区仍是脏的，下一轮会因「起点不干净」禁用代码动作；请人工 `git status` 后处理" };
+  }
   const c = run("git", ["commit", "-m", msg], { cwd: root, timeoutMs: 120000 });
-  if (c.code !== 0) return { ok: false, detail: "git commit 失败：" + String(c.out || "").slice(0, 300) };
+  if (c.code !== 0) {
+    return { ok: false, dirty: true,
+      detail: "git commit 失败：" + String(c.out || "").slice(0, 220) +
+        " ⇒ 工作区仍是脏的，下一轮会因「起点不干净」禁用代码动作；请人工处理（或 `git checkout -- .` 丢弃本轮改动）" };
+  }
   const sha = run("git", CFG.concat(["rev-parse", "HEAD"]), { cwd: root, timeoutMs: 30000 });
   const hash = sha.code === 0 ? String(sha.out).trim() : null;
-  return { ok: true, sha: hash, detail: "已提交 " + String(hash || "").slice(0, 8) + "：" + String(c.out || "").split("\n")[0].slice(0, 120) };
+  return { ok: true, sha: hash, dirty: false,
+    detail: "已提交 " + String(hash || "").slice(0, 8) + "：" + String(c.out || "").split("\n")[0].slice(0, 120) };
 }
 
 /**
  * 回滚本轮：卸暂存 → 还原已跟踪文件 →（可选）清理未跟踪文件 → **复验已回到起点**。
  * 审计 R3(b) 点名的缺口：旧实现只看三个命令的退出码，从不检查"是否真的回到了起点"。
- * 现在多跑一次 `status()`，`restored:false` 是一个调用方必须看到的结论。
  */
 function revert(root, run, opts) {
   const o = opts || {};
@@ -177,4 +225,7 @@ function revertHint(sha) {
   return sha ? "回滚本轮：git revert " + String(sha).slice(0, 8) : "回滚本轮：git checkout -- .";
 }
 
-module.exports = { CLEAN_EXCLUDES, CFG, unquotePath, parsePorcelain, status, changedSince, commit, revert, revertHint };
+module.exports = {
+  CLEAN_EXCLUDES, CFG, unquotePath, splitRename, parsePorcelain, parsePorcelainZ,
+  status, changedSince, commit, revert, revertHint
+};

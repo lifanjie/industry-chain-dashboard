@@ -293,8 +293,9 @@
 ## 0c. Loop Engineering（自主环路：自己观测 / 自愈 / 验证 / 记账）
 
 `node scripts/loop.js` 是**唯一的自主入口**，一轮 = 观测 → 诊断 → 行动 → 验证 → 记账。
-方案与"不建议做"清单在 `docs/LoopEngineering方案.md`；守卫在 `test/test_loop.js`
-（**111 项，已在 `npm run check` 与 `deploy/ci.sh` 里**）。核心纪律五条：
+方案与"不建议做"清单在 `docs/LoopEngineering方案.md`；守卫在**两套**（共用 `test/_loop_fixtures.js` 的夹具）：
+`test/test_loop.js`（§1–§8 观测/诊断/计划/白名单）+ `test/test_loop_safety.js`（§9–§12 git/验证/编排/CLI），
+**两套共 126 项，都已在 `npm run check` 与 `deploy/ci.sh` 里**。核心纪律五条：
 
 - **观测面不重复实现任何已有判定**：数据健康走 `GET /api/health`（唯一实现仍是 `snapshot_health.js`），
   链产物清单走 `close_chain.js` 的 `STEPS` 表。只有「历史存档 `mainFlow` 为空 / 搬移口径」是循环自己算的
@@ -307,7 +308,7 @@
 - **验证判据是"问题消失"，不是"命令退出码 0"**：`history_backfill --flow-gap` 在无缺口时同样退出 0，
   拿退出码当判据会让循环每轮都"成功"却什么都没修。代码动作一律过 `npm run check`，红了按 R3 自动回滚。
   L1 另有三条硬判据：缺口行数必须下降、**存档可读天数不得减少**、**after 不得出现新的 blocker**。
-- **红线**（`test/test_loop.js` 逐条断言）：绝不 `push`/`--force`/`reset --hard`；起点不干净**或
+- **红线**（两套套件逐条断言）：绝不 `push`/`--force`/`reset --hard`；起点不干净**或
   `git status` 读不到**都禁用代码动作；`git status --porcelain` 的**八进制转义必须还原**（本仓文档全是中文路径，
   不还原则提交必然 `fatal: Invalid path`）；清理未跟踪文件**绝不用 `-x`**；每轮一个提交、可逐个 `git revert`。
 - **失败必须是失败**：`phase` 一律从 `executed` + 阶梯的**分档**结论派生

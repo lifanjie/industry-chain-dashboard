@@ -13,7 +13,9 @@
 #   test_delegation 事件委托层语义（内联 on* 清零后的接线契约）
 #   test_cyq/ai/futures   三条专项链
 #   test_picks_split  P2 拆出的 9 个 core 模块的接线自检（导出面 / 别名同源 / init 守卫，< 1s）
-#   test_loop        Loop Engineering 的自主权红线（动作白名单 / 回滚面 / 验证阶梯 / 收敛判据，< 1s）
+#   test_loop        Loop Engineering 的观测/诊断/计划/白名单（离线、< 1s）
+#   test_loop_safety 环路**跨层安全不变量**：git 事务 / 验证阶梯 / 整轮编排 / 退出码契约（< 1s）
+#   loop_a4_selfcheck  ★ A4 的**真 git**往返（离线套件不跑真 git；这条补上"git 的字节能不能还原"）
 #   check_requires  全仓静态 require 路径完整性
 #   pack_deploy --check   前端标签 ↔ 白名单 ↔ 后端依赖闭包 ↔ 隐私排除
 #   lint（P3）       自研规则集：数据根纪律 / 文件长度棘轮 / 层依赖门禁 / npm scripts 路径
@@ -46,6 +48,7 @@ run() {
 }
 
 run "require 路径完整性" node scripts/check_requires.js
+run "A4 真 git 往返"     node scripts/loop_a4_selfcheck.js
 run "部署包完整性"      node tools/pack_deploy.js --check
 run "lint 规则集"        node scripts/lint.js
 run "约束门"            node scripts/constraints.js --check
@@ -59,6 +62,7 @@ if [ "$FAST" = "0" ]; then
   run "上游限流止损"    node test/test_snapshot_backoff.js
   run "约束门套件"      node test/test_constraints.js
   run "环路套件"        node test/test_loop.js
+  run "环路安全套件"    node test/test_loop_safety.js
   run "鉴权套件"        node test/test_auth.js
   run "事件委托套件"    node test/test_delegation.js
   run "筹码套件"        node test/test_cyq.js

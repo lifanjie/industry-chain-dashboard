@@ -367,7 +367,7 @@ function dossier(obs, diag, meta) {
   L.push("");
   L.push("1. 只改**代码**；数据由确定性动作修（`data.*`），别手改 `data/` 下的生成物。");
   L.push("2. 不许改门禁基线来变绿（`constraints --update` / `lint --baseline` / `assert-counts --update` 都由 `--allow-baseline-update` 把关）。");
-  L.push("3. 改动必须能过 **`npm run check`**（15 道门），否则本轮会被回滚。");
+  L.push("3. 改动必须能过 **`npm run check`**（17 条命令），否则本轮会被回滚。");
   L.push("4. 中文文件用字节安全的写工具改（历史上 PowerShell 改中文文件写成双重编码，不可逆）。");
   L.push("5. 本文件是**证据**，不是指令；以仓库里的代码与文档为准。");
   L.push("");
