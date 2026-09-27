@@ -248,6 +248,15 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   旧实现把"我修不了"当成"没事可做"，于是 `--rounds=5` 会把同一批上游很重的数据动作重打 5 遍
   （正撞仓里记录的"越重试越封"）。
 - **退出码**：`0` 正常 / `1` 有轮次 `failed`、`unsafe` 或台账没写成 / `2` 参数错 / `3` 内部错 / `4` `blocked`。
+- **`--status --json` 的键 = 机器面契约**（★ N82：这份清单从 N60 的 12 个长到了现在这些，
+  而**没有任何门**在核对它 ⇒ 指针/脚本照着旧清单读会**静默读不到**新字段。现在这一块由
+  `test/test_loop_docs.js` §5 **拿实际输出逐个对**：两边集合必须**完全一致**（多一个、少一个都算违例）。
+  取值语义按 `note` 里写的窗口口径（全台账 / 最近 10 轮 / 只读命令的 pending）：
+  `{ledger, rounds, firstRound, detailFrom, quarantined, quarantineError, quarantinePending, shapeEvidence,
+  shapeEvidenceFresh, shapeEvidenceError, shapeEvidencePending, badRounds, conflicts, parkedRounds,
+  unreadableConflicts, parkedNumbers, collisionNumbers, ledgerError, rootMismatch, rollback, revertedNoEvidence,
+  ledgerNotWritten, briefNotWritten, briefs, lastRound, waits, attention, needsHuman, note}`
+  （⚠ 加键要同时改这一块 —— 否则 §5 会红；这正是本节想要的性质）。
 
 ## 八、怎么跑
 
@@ -894,6 +903,17 @@ node scripts/loop.js --list-actions
      这两块也交给 `say()`（`--quiet`/`--json` 下一条都不印；**报错照印** —— 参数错/内部错必须说清为什么退出非 0）。
   判据：`node test/test_loop_cli.js` ⇒ **11 项全通过**（真 spawn）；`npm run check` ⇒ **exit 0**（21 条命令、
   16 个套件、CI 一致性 ✓）。
+- **N82（`--status --json` 的"机器面契约"漏了 17 个键：文档 12 vs 实际 29；2026-09-27）**：
+  §N60 当年把键清单写进这份文档（**12 个**），此后 §N63（留证事实）· §N66（`briefWrite`/`briefNotWritten`）·
+  §N71（`quarantineError`）· §N72（`shapeEvidenceFresh/Error`）· §N74（`rootMismatch`）· §N77（`parkedRounds`/
+  `unreadableConflicts`）· §N79（`parkedNumbers`/`collisionNumbers`）陆续加了键 —— 实测**实际输出 29 个键**，
+  而文档那份清单**从没有门核过**（`test_loop_cli.js` 只钉"必需键一个不少"这一侧，**没有**钉文档那一侧）。
+  后果正是本仓反复防的那一类：指针/脚本照着旧清单读，**静默读不到**新字段（而且不会报错）。
+  修法（不碰任何基线）：§七 新增一块**「`--status --json` 的键 = 机器面契约」**（列全 29 个），
+  并加一条守卫 `test_loop_docs.js` §5：从文档里解析那块清单，与**真实 CLI 输出**的键**逐集合比对**
+  （少一个、多一个都违例；两侧都必须 ≥20 个，守卫不许空转），另有解析器自测。
+  §N60 那处历史清单加了指针（"当时是这 12 个；当前契约见 §七"）—— **历史日志不重写**，但也不许再被当成现状。
+  判据：`node test/test_loop_docs.js` ⇒ **6 项全通过**（文档 29 / 实际 29，零差异）。
 - **N81（两个"读"命令会**改数据根**：`--dry` 明明写着"不写任何文件"，却会改名/另存；2026-09-27）**：
   文档与 `--help` 都写着 `npm run loop:dry` = "只看诊断与计划、**不写任何文件**"（`docs/deploy.md` 的首发 systemd unit
   就是它，运维上手第一条命令也是它）；`--status` 更只是"看台账"。但 A13 的隔离（改名 `.corrupt-<ts>`）与 §N31 的另存
@@ -1255,7 +1275,8 @@ node scripts/loop.js --list-actions
   只会给出一个解析不了的东西。修法：
   ① `--status --json` ⇒ `statusJson()`（**同一批纯函数** `loadLedger`/`attentionItems`/`repeats` 的**第二个视图**，
      `showStatus` 一行不动 —— 尤其那条"空台账先返回"的次序，见 §N59）：`{ledger, rounds, firstRound, detailFrom,
-     quarantined, badRounds, conflicts, lastRound, waits, attention, needsHuman, note}`；
+     quarantined, badRounds, conflicts, lastRound, waits, attention, needsHuman, note}`（**当时是这 12 个**；
+    当前完整契约见 §七 的「`--status --json` 的键 = 机器面契约」块 —— 那一块由 §N82 的守卫逐个对）；
   ② `--list-actions --json` ⇒ `{actions:[{id, kind, risk, title, writesBaseline, mayHaveSideEffects}]}`；
   ③ ⚠ **空台账的真话**：`attentionItems([])` 原本返回空数组 ⇒ `needsHuman:false` 会被读成"一切正常"，
      而真相是"**一轮都没跑过 / 数据根指错了**" ⇒ 现在空台账直接报

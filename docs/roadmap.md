@@ -1433,3 +1433,36 @@ error="…⇒ **没有覆盖它**，本轮记录另存也失败了（ENOSPC: no 
 ⑥ 下一轮候选：**并回命令**仍等你拍板（信息已在 §二百八十四备齐）；另有 `cleanup.js` 的 `dist-zips` 档、
 `loop_verify` 在"留证失败"时的分级，以及**只读化之后**是否还有别的"读命令写文件"路径值得扫一遍
 （本轮只扫了台账这条链：`--list-actions` / `--help` 是纯静态，`--status` 还会 `readdir` 但不再写）。
+
+## 二百八十七、`--status --json` 的"机器面契约"漏了 17 个键（N82）（2026-09-27）
+
+**怎么发现的**：顺着"文档说的和代码做的是不是一回事"这条线，去核对 §N60 当年写进方案的那份键清单。
+实测：
+
+```
+文档那份清单：{ledger, rounds, firstRound, detailFrom, quarantined, badRounds, conflicts, lastRound, waits, attention, needsHuman, note}   ← 12 个
+实际输出键（29 个）：…quarantineError, quarantinePending, shapeEvidenceFresh/Error/Pending, ledgerError,
+                    rootMismatch, rollback, revertedNoEvidence, ledgerNotWritten, briefNotWritten, briefs,
+                    parkedRounds, unreadableConflicts, parkedNumbers, collisionNumbers, shapeEvidence …
+```
+
+即 §N63/N66/N71/N72/N74/N77/N79 陆续加的键，**文档那份从没有门核过**
+（`test_loop_cli.js` 只钉"必需键一个不少"这一侧，**没有**钉文档那一侧）。后果正是本仓反复防的那一类：
+指针/脚本照着旧清单读，**静默读不到**新字段 —— 而且不会报错。
+
+**做了什么**（不碰任何基线）：§七 新增一块**「`--status --json` 的键 = 机器面契约」**（列全 29 个，并写明窗口口径与
+"加键要同时改这一块"）；守卫 `test_loop_docs.js` §5 从文档里解析那块清单，与**真实 CLI 输出**的键**逐集合比对**
+（少一个、多一个都违例；两侧都必须 ≥20 个）+ 解析器自测。§N60 那处历史清单加了指路
+（"当时是这 12 个；当前契约见 §七"）—— **历史日志不重写**，但也不许再被当成现状。
+
+**实测**：`node test/test_loop_docs.js` ⇒ **6 项全通过**（4 → 6；**文档 29 / 实际 29，零差异**）。
+
+**判据命令**：`node test/test_loop_docs.js`（看"第 5 节"两行）· `node scripts/loop.js --status --json` · `npm run check`。
+
+**还剩什么**：① **记基线**仍在（`test_loop_docs.js` 运行期项数 4 → 6，基线没动；`--update` 要你点头）；
+② **加锁**（真互斥）：**有量化依据**的待决项（台账 8/8 不丢，代价是并发轮次停在侧文件里）；
+③ 假红门仍未复现；④ `health.unobserved` 连续 10 轮（要凭据才能点亮）；
+⑤ `loop_core.js` **顶格 450/450**（lint 口径）⇒ 下次改它必须**先拆或省行**；
+⑥ 下一轮候选：**并回命令**仍等你拍板（信息已在 §二百八十四备齐）；另有 `cleanup.js` 的 `dist-zips` 档、
+`loop_verify` 在"留证失败"时的分级，以及**同样的"文档清单 vs 代码"核对**是否还能扩到别处
+（`--status` 人看视图的**行结构**、`--list-actions` 的列、`--help` 的旗标表各有守卫，但"方案 §七 台账字段表"还没有）。

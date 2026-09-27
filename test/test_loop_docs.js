@@ -12,7 +12,7 @@
  *   塞不进去 —— 按 §N61 的办法：新文件（上限 800、零站点基线），判据归类为"文档契约"。
  * ==========================================================================*/
 "use strict";
-const fs = require("fs"), path = require("path");
+const fs = require("fs"), os = require("os"), path = require("path");
 const ROOT = path.resolve(__dirname, "..");
 const P = (...a) => path.join(ROOT, ...a);
 const F = require("./_loop_fixtures.js");
@@ -78,5 +78,32 @@ chk("★ N68 自测：`§N999` 必须进 dangling、`loop_git.noSuchFn` 必须�
   b.danglingRefs.length === 1 && b.danglingRefs[0] === "§N999" && b.badSymbols.length === 1 && /noSuchFn/.test(b.badSymbols[0]) &&
   g.danglingRefs.length === 0 && g.badSymbols.length === 0 && g.rows === 2,
   "坏表：" + JSON.stringify({ d: b.danglingRefs, s: b.badSymbols }) + " / 好表：" + JSON.stringify({ d: g.danglingRefs, s: g.badSymbols }));
+
+/* ---------------- 5. `--status --json` 的键：文档那份契约必须与**实际输出**完全一致（N82） ---------------- */
+sec("5. §七 的「机器面契约」块必须与 `--status --json` 的**真实键**逐个一致（N63/N71/N72/N74/N77/N79 加了一堆键，此前没有任何门核过）");
+/** 唯一实现：从文档里取契约块（以「机器面契约」为锚，花括号里就是键清单），与真实输出比集合。 */
+function docJsonKeys(docText) {
+  const at = docText.indexOf("机器面契约");
+  if (at < 0) return null;
+  const seg = docText.slice(at, at + 1200);
+  const m = seg.match(/\{([^{}]*)\}/);
+  if (!m) return null;
+  return m[1].split(",").map(s => s.trim()).filter(s => /^[A-Za-z_][A-Za-z0-9_]*$/.test(s));
+}
+const docKeys = docJsonKeys(docText) || [];
+const tmpDir82 = fs.mkdtempSync(path.join(os.tmpdir(), "loopdocs82-"));
+let liveKeys = [];
+try {
+  const r = require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--status", "--json", "--dir=" + tmpDir82], { encoding: "utf8" });
+  liveKeys = Object.keys(JSON.parse(r.stdout));
+} catch (e) { liveKeys = []; }
+try { fs.rmSync(tmpDir82, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+const missing82 = liveKeys.filter(k => docKeys.indexOf(k) < 0), extra82 = docKeys.filter(k => liveKeys.indexOf(k) < 0);
+chk("★ N82：文档契约块里的键与 `--status --json` 的实际键**集合完全一致**（少写 ⇒ 照它读的人静默读不到新字段；多写 ⇒ 承诺了一个不存在的键）；且两侧都 ≥20 个（守卫不许空转）",
+  docKeys.length >= 20 && liveKeys.length >= 20 && missing82.length === 0 && extra82.length === 0,
+  "文档 " + docKeys.length + " 个 / 实际 " + liveKeys.length + " 个" + (missing82.length ? " / 文档缺：" + missing82.join(",") : "") + (extra82.length ? " / 文档多：" + extra82.join(",") : ""));
+chk("★ N82 自测：解析器不许空转（合成一份**缺键**的文档必须被抓出来）",
+  (() => { const fake = "机器面契约\n{ledger, rounds, note}"; const k = docJsonKeys(fake); return JSON.stringify(k) === JSON.stringify(["ledger", "rounds", "note"]) && ["quarantined"].some(x => k.indexOf(x) < 0); })(),
+  "（解析器确实读出了合成那份的三个键 ⇒ 上面那条不是恒真）");
 
 H.done();
