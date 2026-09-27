@@ -64,9 +64,7 @@
   ⑤ **内联门禁**（CSP 前置）：内联 `<script>` 块必须为 **0**（硬门禁），内联 `on*` 走**棘轮**
      （合并源口径 = 页面 + 前端脚本，含 JS 里拼 HTML 的 handler —— 只数页面标记会**漏掉九成**：
      起点实测页面标记 7 处、合并源 **100** 处；**现已双双为 0**）。
-     ⚠ 两个坑都修过：① 数之前必须**逐文件剥注释**（`event_delegate.js` 文档注释里的 `onclick="…"` 示例
-     会被数成真属性；拼成一大段再剥，某个文件以引号奇偶不平衡收尾会把状态机带进下一个文件 ⇒ 合并报 3、真实 0）；
-     ② 基线键必须是**页面路径**（早期写成 desktop/mobile/auth，与检查侧对不上 ⇒ 棘轮从没生效过）。
+      ⚠ 当年那两个坑（必须先逐文件剥注释 / 基线键必须是页面路径）的来龙去脉见 §16。
      基线在 `lint_baseline.json` 的 `inlineOn`（页面口径）+ `inlineOnMerged`（合并源口径）。
   ⑥ **AI 工程化约束门**（= `node scripts/constraints.js --check`，基线 `scripts/constraints_baseline.json`）——
      上面五条管"**代码写成什么样**"，这一条管"**AI 最容易绕过的四类静默漂移**"：
@@ -333,8 +331,7 @@ F12 或 `data/sessions.json` 取；命令行 `--health-cookie` 也行，但会�
 
 ## 4. 验证阶梯（耗时量级为实测；**项数以运行输出为准**）
 
-> 为什么不写死项数：这张表里的"319 项 / 81 项 / 681 项"曾经在一周内漂成 407 / 83 / 737，
-> 每次加断言都要回来改文档，改漏了文档就在说假话。**项数由套件自己打印**，这里只留"跑什么、多久、什么时候跑"。
+> 为什么不写死项数：**项数由套件自己打印**，这里只留"跑什么、多久、什么时候跑"（它曾经漂过三次的旧账见 §16）。
 
 | 命令 | 耗时量级 | 何时跑 |
 |---|---|---|
@@ -364,43 +361,10 @@ F12 或 `data/sessions.json` 取；命令行 `--health-cookie` 也行，但会�
 | `node tools/dev/_mem_probe.js` | 数分钟 | 想量"面板/ctx 各占多少内存"时（只读，见 §4b） |
 | `node tools/chase_audit.js [--indep]` | **~2s** | 想判断"某只上榜股是不是已经追高"或改**短线准入**前（只读）——把**信号日次日开盘 → 第 3 日收盘**的池内超额按三组读数分组：A 不可成交（开盘已跨过止盈/止损线）· B 距 MA5 偏离 · C 信号日涨幅。⚠ 结论文档在 `picks_ledger` 的 **L36**：**隔夜跳空均值 −0.30%（60% 低开）⇒「晚一天买=追高」不成立**；三组里只有 C 同向且非重叠组合层 t −0.77（< 2）⇒ 证据不足、**不许据此加门槛**。已落地两件（roadmap §一百九十七）：入场**计划价不可成交**标记（`picks_gates.entryRiskOf` → `picks_track.enrichRisk` → 看板 `⚠` 徽章；**服务时算** —— 日志逐日写入、历史行不会被回放重写）与把该读数变成候选的 `pmom`（`CFG.VARIANTS` + `WALKFORWARD.candidates`，2026-09-26 冻结；⚠ 只是那条过滤的**代理**） |
 
-> ⚠ **内存（2026-09-25 实测更新）**。两处改动，别只看一处：
-> ① **面板缓存现在是 `Map + LRU 上限`**（`CFG.PANEL_CACHE_MAX`，默认 2 份，`PICKS_PANEL_CACHE` 可覆盖）。
-> 之前无上限时一次导出会把十来份面板（每份 240–330MB：`_mem_probe.js` 实测 295/240/273/331/297/311MB）
-> 同时留在堆里 —— 那正是峰值 3.6–4.1GB 的来源（是**活对象**，GC 收不掉）。现在缓存常驻 ≤ 2 份 ≈ 0.6GB。
-> ② **picks 在安全点主动回收**（`gcPoint`，`buildPack` 里跟在 panelReport×3 / shortPlan / midPlan /
-> walkforward / leftside / 面板缓存释放 / factorIC / screenPortfolio / promotionCheck / costPlan /
-> stickyPlan / capPlan 之后）。**只有带 `--expose-gc` 才生效**，没带就是空操作（行为与从前逐字节一致）。
->
-> 实测（`picks_core.js --export`，同一份数据）：
->
-> | 配置 | heapUsed 峰值 | 耗时 |
-> |---|---|---|
-> | 旧（无 LRU、无 gcPoint） | 3.6–4.1GB | — |
-> | LRU 上限 2 份 | **2792MB** | 392.6s |
-> | LRU + `--expose-gc`（3072MB 堆） | **约 1.8GB** | ~365s |
->
-> 所以：**单条链**（`--export` / `--reexport` / `close_chain.js`）用
-> `--expose-gc --max-old-space-size=4096` 很宽裕（不带 `--expose-gc` 时 3072 也能跑通；
-> 实测 2560MB 刚好跑通、**2048MB 会 OOM**）。
-> **全套 `test_picks.js`**：LRU 改造前它在默认堆下必崩（984s / 堆 4051MB）；改造后
-> **默认堆实测跑通 737/737（exit 0）**，但余量不大（同一批数据单链峰值已到 2.8GB，测试还要建十几个 ctx），
-> 所以**仍建议加 `--max-old-space-size=8192`** —— 加它只花内存、不改变任何数值。`--fast` 不跑那两节，不需要该参数。
->
-> ⚠ 堆上限本身会影响读到的峰值：堆给得越大、V8 越晚回收 —— 同一份 `--reexport`
-> 在 8192MB 堆下报 4.2GB、在 4096MB 下 2.8GB。所以"峰值高"不总是"活对象多"，
-> 先看 `_mem_probe.js` / `PICKS_MEMTRACE=1` 的实测再下结论。
->
-> ⚠ `picks_core.js --export` **先写日志、后写数据包**，OOM 时会留下
-> "`picks_log.json` 已有当日、`picks_data.js` 还是前一天"的中间态；
-> 补法是 `node --max-old-space-size=8192 src/core/picks_core.js --reexport`（只按现有日志重算数据包、不动日志）。
-> 用 `close_chain.js` 跑则不会有这个中间态歧义（它按步骤报 ok/skipped/error 并核对产物 mtime）。
+> ⚠ **内存**：单链用 `--expose-gc --max-old-space-size=4096`；全套 `test_picks.js` 用 `--max-old-space-size=8192`。
+> 为什么是这两个数、峰值怎么读、OOM 后的中间态怎么补 —— 实测与判据见 §16。
 
-`test_picks.js` 慢的**实测归因**（完整表见 `docs/AI改码效率核查.md` §2.3）：不是装载
-（指纹缓存已把装载压到 0ms/0.4s），而是**重算** —— `buildPack` 首次 **250–290s**、`shortPlan` **85s**、
-`factorIC` **40s**、`promotionCheck` **45s**、`panelDays` 单次 6–7s（**常驻 234–273MB**）。
-其中一部分**重复输入**的计算已被结果级 memo 消掉（同会话 1036s → 676–687s），剩下的主要是
-两份 `buildPack`（short / swing）与各变体的**固有**证据计算。
+`test_picks.js` 慢的**实测归因**：不是装载而是**重算**（完整表见 `docs/AI改码效率核查.md` §2.3 与 §16）。
 内循环请用 `--fast` / `--only=`，或定向单跑：
 
 ```bash
