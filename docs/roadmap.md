@@ -1368,6 +1368,8 @@ A5 的'提交后不残留脏文件'是否成立？" 不成立 —— 而且后�
 - 但消费面只有 `data/loop_briefs/round-N.md`：`--status` 的 7 行台账长得一模一样，stdout 也没有标记 ⇒ 读的人得自己逐行 diff（这轮就是这么发现"它连着失败"的）。
 - 修法：`--status` 末尾点名「连续 ≥3 轮未消」（**复用唯一实现 `loop_diag.repeats()`**，静态锁禁止 CLI 再数一遍）；stdout 诊断行加 `（已连续 N 轮未消）` 前缀（同一行改写，`loop_core.js` 不涨行）。
 
+**④b N9：`--agent-cmd` "配了"的那半边此前零覆盖。** §5.3 宣称的能力（把证据包交给外部 agent、再把它改出来的东西原样送进门禁）此前只有"**没配** ⇒ `pending`、不计成功"一条断言，"配了"那半边没有。补三条：`{brief}` 必须被替换成证据包路径（不许把占位符原样交给 shell）、agent 退出码非 0 ⇒ 动作状态必须是 `error`（不许把外部 agent 的失败记成成功）、命令里没写 `{brief}` ⇒ 追加在末尾（绝不能把证据包丢了）。
+
 **⑤ 文档漂移：契约文档自己写着 71，实测 73。**
 `docs/LoopEngineering方案.md` §九写 `test_loop_safety.js（71 项）`，实测 **73**（`scripts/assert_counts.json` 基线里也记着 73，reason=「71→73」）—— 正是它自己那一节警告过的"加了断言没人回来改"。已改成不复述项数、指向唯一真相源。
 ⚠ **仍然存在的缺口**：`constraints.js` 的 `DOC_CLAIMS` 只覆盖 `AGENTS.md` 与 `docs/deploy.md`，**`docs/LoopEngineering方案.md` 的可核数字无人守** —— 这类漂移目前只能靠人读出来。要不要把它纳入 claim 机制需要拍板（涉及新增 claim 与基线）。
@@ -1377,7 +1379,7 @@ A5 的'提交后不残留脏文件'是否成立？" 不成立 —— 而且后�
 **⑦ 顺手修掉一处**：`package.json` 里 `test:loop` 定义了**两次**（JSON 同名键，前一个被静默覆盖）—— 现在只剩一条，并把新套件写进去。
 
 **⑧ 没动任何门禁基线**（这是上一节 §二百零三·⑥ 悬着的问题：`loop_core.js` 445 行 / `test_loop_safety.js` 576 行已贴着容差 5）。本轮的做法正是它给的两个选项之外最省的那条：
-- 断言**拆分**到新套件 `test/test_loop_regressions.js`（132 行，未入长度基线；`check` / `test:all` / `deploy/ci.sh` 三处登记，CI 一致性由 ⑥ 的 ⓓ 守着）；
+- 断言**拆分**到新套件 `test/test_loop_regressions.js`（150 行，未入长度基线；`check` / `test:all` / `deploy/ci.sh` 三处登记，CI 一致性由 ⑥ 的 ⓓ 守着）；
 - `loop_core.js` 的改动**抽纯函数**后 +5 行，正好落在容差内。⇒ `npm run check` 全绿，**零基线写入**。
 
 **判据命令（照抄即可复核）**：
@@ -1386,6 +1388,6 @@ node scripts/loop.js --once --dry          # N7：不再出现"数据根…未�
 git check-ignore -q -- D:\dsh\data; echo $?; git check-ignore -q -- data/loop_log.json; echo $?   # 1 / 0
 node scripts/loop.js --once --every=abc; echo $?   # N6：2，且台账轮数不变
 node scripts/loop.js --status              # N8：末尾点名「连续 ≥3 轮未消」
-node test/test_loop_regressions.js         # 14 项
+node test/test_loop_regressions.js         # 17 项
 npm run check                              # 全门禁
 ```

@@ -238,7 +238,7 @@ node scripts/loop.js --list-actions
   ⚠ **项数不写死** —— 本仓纪律是"项数由套件自己打印"（它在这一节里漂过两次：103 → 111 → 128），
   离线注入、不跑真 git / 真 npm / 真网络、< 1s）：
   `test/test_loop.js` 管四层单元，`test/test_loop_safety.js` 管跨层安全不变量，
-  `test/test_loop_regressions.js` 管**只在真跑里现过形**的三条（见下 N6/N7/N8）。
+  `test/test_loop_regressions.js` 管**只在实跑里现过形/此前零覆盖**的四条（见下 N6/N7/N8/N9）。
   （⚠ **项数不由本文复述** —— 权威是套件自己打印的那行与 `scripts/assert_counts.json` 的基线：
   这一节历史上写死过 103 / 111 / 128，还把 `test_loop_safety` 写成 **71** 而实际是 **73**，
   两次都是"加了断言没人回来改"；`AGENTS.md` §0c 也因此**不写**项数。）
@@ -246,9 +246,9 @@ node scripts/loop.js --list-actions
   两个文件都在 800 以下 ⇒ **不再需要长度豁免**。拆分时断言站点与运行期项数**按文件重分布**，
   是机械搬家（`c5298a0` 起标签级比对：丢 0 条 / 重复 0 条 / 3 条改写 / 新增 17 条），
   `constraints` / `assert_counts` 的基线各自用留痕开关记录了一次**内容重分布**（不是放宽）。
-  ⚠ **第二次拆分（2026-09-27，同样没有抬高任何棘轮）**：N6/N7/N8 的回归要加 14 条断言，
+  ⚠ **第二次拆分（2026-09-27，同样没有抬高任何棘轮）**：N6/N7/N8/N9 的回归要加 17 条断言，
   而 `test_loop_safety.js` 已贴着长度棘轮（基线 576，容差 5 行）—— 棘轮的设计意图就是"真需要更长就**拆分**"，
-  于是第三条套件独立成 `test/test_loop_regressions.js`（新文件 132 行，未入长度基线）；
+  于是第三条套件独立成 `test/test_loop_regressions.js`（新文件 150 行，未入长度基线）；
   同时 `loop_core.js` 那处改动靠**把逻辑抽成纯函数 `dataWrittenIgnored()`** 压到 **+5 行**（正好在容差内）。
   `check` / `test:all` / `deploy/ci.sh` 三处同步登记（CI 一致性由 ⑥ 的 ⓓ 守着）。
   · 16 条诊断规则**逐条**用夹具触发（审计 A17.4 抓过这条：旧文档写"逐条验"，实测只覆盖 5/16）；
@@ -276,6 +276,11 @@ node scripts/loop.js --list-actions
     读的人得自己逐行 diff（起点实测：7 轮台账里 `flow.missing-recent` 等 4 条已连续 7 轮）。
     现在 `--status` 末尾点名「连续 ≥3 轮未消」，**用的是唯一实现 `loop_diag.repeats()`**（不许 CLI 自己再数一遍，
     有静态锁），stdout 的诊断行也带 `（已连续 N 轮未消）` 前缀。负向用例：**断了就不算连续**（各命中 2 轮不报）。
+  · **N9（`--agent-cmd` 配了的那条分支此前零覆盖）**：§5.3 的能力（把证据包交给外部 agent、再把它改出来的
+    东西原样送进门禁）此前只测了"**没配** ⇒ `pending`、不计成功"，"配了"那半边没有任何断言。
+    现在三条：`{brief}` 必须被替换成证据包路径（不许把占位符原样交给 shell）、
+    agent 退出码非 0 ⇒ 动作状态是 `error`（**不许把外部 agent 的失败记成成功**）、
+    命令里没写 `{brief}` ⇒ 追加在末尾（绝不能把证据包丢了）。
 - 另有一条**不进程 `npm run check`** 的真 git 守卫：`scripts/loop_a4_selfcheck.js`（`npm run loop:a4`，
   已登记进 `deploy/ci.sh`）。它跑真 git，验"git 的字节 → 还原 → 再交给 git"这条往返，
   含**反向对照**（把旧的错误输入喂给 git，确认它真的失败）与**重命名方向**（文本 vs `-z` 相反）。

@@ -128,4 +128,22 @@ try {
   try { fs.rmSync(tmpSt, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 }
 
+/* =========================================================================
+ * N9. `--agent-cmd` **配了**的那条分支（此前零覆盖：只测了"没配 ⇒ pending"）
+ * ======================================================================= */
+sec("N9 · `--agent-cmd` 配了才跑：`{brief}` 替换 + 退出码如实映射");
+const rA1 = AC.executeOne({ action: "agent.dossier", args: {} },
+  { root: ".", run: F.memRun([{ has: "dsh exec", res: { code: 0, out: "done\n" } }]), log: () => { }, brief: "b.md", agentCmd: "dsh exec -p {brief}" });
+chk("★ N9：`{brief}` 被替换成证据包路径（不许把占位符原样交给 shell）",
+  rA1.status === "ok" && rA1.cmds.length === 1 && !/\{brief\}/.test(rA1.cmds[0]) && /dsh exec -p b\.md/.test(rA1.cmds[0]),
+  JSON.stringify(rA1.cmds));
+const rA2 = AC.executeOne({ action: "agent.dossier", args: {} },
+  { root: ".", run: F.memRun([{ has: "dsh exec", res: { code: 3, out: "boom" } }]), log: () => { }, brief: "b.md", agentCmd: "dsh exec -p {brief}" });
+chk("★ N9：agent 退出码非 0 ⇒ 动作是 **error**（不许把外部 agent 的失败记成成功）",
+  rA2.status === "error" && /exit 3/.test(String(rA2.detail)), rA2.status + " / " + String(rA2.detail).slice(0, 60));
+const rA3 = AC.executeOne({ action: "agent.dossier", args: {} },
+  { root: ".", run: F.memRun([{ has: "b.md", res: { code: 0, out: "" } }]), log: () => { }, brief: "b.md", agentCmd: "dsh exec" });
+chk("★ N9：命令里**没写** `{brief}` ⇒ 追加在末尾（绝不能把证据包丢了）",
+  rA3.status === "ok" && /dsh exec b\.md$/.test(String(rA3.cmds[0])), JSON.stringify(rA3.cmds));
+
 H.done();
