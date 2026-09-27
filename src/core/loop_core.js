@@ -35,7 +35,7 @@ const gitMod = require("./loop_git.js");
 
 /* 台账读写拆到了 `loop_ledger.js`（`loop_core` 贴死文件长度棘轮：见该文件头部），这里**再导出** ⇒ 调用点不变 */
 const { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, nextRound } = require("./loop_ledger.js");
-const BRIEF_DIR = "loop_briefs";
+const BRIEF_DIR = "loop_briefs", briefMod = require("./loop_brief.js");
 const NODE = process.execPath;
 /** 数据根在仓库内时，判"**循环要写的文件**会不会被 git 忽略"；不在仓库内返回 null。
  *  ⚠ 判据必须是写入物而不是目录本身：本仓 `.gitignore` 是**内容级** `data/*` ⇒
@@ -183,10 +183,9 @@ async function runRound(opts) {
   const manual = actMod.manualCommands(plan);
   const briefPath = path.join(dir, BRIEF_DIR, "round-" + n + ".md");
   const briefText = diagMod.dossier(obs, diag, { round: n, git: git, gates: gates, manual: manual });
-  if (!o.dryRun) {
-    try { fsx.mkdirSync(path.dirname(briefPath), { recursive: true }); fsx.writeFileSync(briefPath, briefText, "utf8"); }
-    catch (e) { log("  ⚠ 证据包写入失败：" + e.message); }
-  }
+  /* ★ N66：写证据包交给 `loop_brief.writeBrief`（本文件贴死行数棘轮），成败**如实记进本轮** `briefWrite`（与 `ledger` 对称）。实测见 loop_brief.js。 */
+  const bw = o.dryRun ? null : briefMod.writeBrief(fsx, path.dirname(briefPath), briefPath, briefText);
+  if (bw && !bw.ok) { log("  ⚠ 证据包写入失败：" + bw.error + "（已记进本轮 `briefWrite`，`--status` 会点名这一轮）"); console.error("  ⚠ 证据包写入失败：" + bw.error + "（那一轮的诊断证据丢了、不可重生成；本轮已记 briefWrite.ok=false）"); }
 
   const result = {
     n: n, at: new Date(now).toISOString(), dir: dir,
@@ -197,7 +196,7 @@ async function runRound(opts) {
     unknownActions: unknowns, gitUsable: gitUsable, healthRefreshed: false, dataDirInRepo: dataDirInRepo,
     executed: [], verify: null, ledger: null,
     git: { head: git.head, branch: git.branch, dirty: git.dirty, ok: git.ok, committed: false, sha: null, reverted: false },
-    brief: briefPath, converged: false, stop: false, needsHuman: false, dataUnverified: false, dataHardFail: false,
+    brief: briefPath, briefWrite: bw, converged: false, stop: false, needsHuman: false, dataUnverified: false, dataHardFail: false,
     unactionableBlockers: diag.counts.blocker, ms: 0
   };
 
@@ -398,7 +397,9 @@ function countBlockers(diag) {
 function record(dir, led, result, deps, log) {
   const rounds = led.rounds.concat([result]); const w = saveLedger(dir, { version: 1, rounds: rounds }, deps);
   result.ledger = { ok: w.ok, error: w.error, rounds: w.rounds, firstRound: w.firstRound };
-  if (!w.ok) log("  ✗ 台账写入失败：" + w.error + "（本轮结果只在内存里）"); else if (w.firstRound && w.firstRound > (led.firstRound || 1)) log("  ⚠ 台账已达上限 " + (w.cap || LEDGER_CAP) + " 轮：最早的 1.." + (w.firstRound - 1) + " 轮已被裁掉（那些轮次的记录只在 loop_briefs/round-N.md 里，台账里没有了）");
+  /* ★ N66：`log()` 在 `--quiet`/`--json` 下是被压掉的（见 N61）⇒ **写失败必须另开一路**（stderr：
+   *   stdout 要给 `--json` 保持干净）—— 否则无人值守那一轮只会看到退出码，而它可能正好是 0。 */
+  if (!w.ok) { log("  ✗ 台账写入失败：" + w.error + "（本轮结果只在内存里）"); console.error("  ✗ 台账写入失败：" + w.error + "（本轮结果只在内存里）"); } else if (w.firstRound && w.firstRound > (led.firstRound || 1)) log("  ⚠ 台账已达上限 " + (w.cap || LEDGER_CAP) + " 轮：最早的 1.." + (w.firstRound - 1) + " 轮已被裁掉（那些轮次的记录只在 loop_briefs/round-N.md 里，台账里没有了）");
   return result;
 }
 

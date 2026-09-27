@@ -213,5 +213,32 @@ chk("★ N65：清理报告也看**反方向**（它此前只报「孤儿 0 个�
   /反过来看/.test(cBad) && /第 2 轮/.test(cBad) && !/反过来看/.test(cOk),
   "缺证据包时含「反过来看」=" + /反过来看/.test(cBad) + " / 都在时含=" + /反过来看/.test(cOk));
 
+/* ---------------- 11. 写失败在**无人值守那一面**也必须看得见（A14 的形状落在主证据上） ---------------- */
+sec("11. 证据包写失败：`--once --json` 的本轮记录里要有它、`--status` 要点名、`--quiet` 的 stderr 也要说（此前只有 `log()` ⇒ 全看不见）");
+const dBrief = path.join(tmp, "d11"); fs.mkdirSync(dBrief, { recursive: true });
+fs.writeFileSync(path.join(dBrief, "loop_briefs"), "我是文件，不是目录", "utf8");   /* ⇒ mkdir/writeFileSync 必失败 */
+const rwJ = run(["--once", "--focus=data", "--skip=data.chain-step", "--json", "--dir=" + dBrief]);
+const wJ = parseJson(rwJ.stdout);
+const rwQ = run(["--once", "--focus=data", "--skip=data.chain-step", "--quiet", "--dir=" + dBrief]);
+chk("★ N66：`--once --json` 的本轮记录里 `briefWrite.ok === false` 且带 `error`（实测修前 stdout 长度**和不失败时一模一样**= 2711 ⇒ 写失败在机器面上完全不可见），且 stdout 仍是**纯 JSON**",
+  rwJ.status !== 3 && !!wJ && wJ.rounds.length === 1 && wJ.rounds[0].briefWrite && wJ.rounds[0].briefWrite.ok === false &&
+  typeof wJ.rounds[0].briefWrite.error === "string" && wJ.rounds[0].briefWrite.error.length > 0,
+  "exit " + rwJ.status + " / briefWrite=" + JSON.stringify(wJ && wJ.rounds[0].briefWrite && { ok: wJ.rounds[0].briefWrite.ok, error: String(wJ.rounds[0].briefWrite.error).slice(0, 60) }));
+chk("★ N66：`--quiet` 下 stdout 仍是空（进度照压），但**同一件事要能在 stderr 上看到**（写失败不是进度）—— 否则无人值守那轮只剩一个可能为 0 的退出码",
+  rwQ.stdout.trim() === "" && /证据包写入失败/.test(rwQ.stderr),
+  "stdout=" + rwQ.stdout.trim().length + " 字符 / stderr 提到证据包=" + /证据包写入失败/.test(rwQ.stderr));
+const wH = txt(run(["--status", "--dir=" + dBrief])), wS = parseJson(run(["--status", "--json", "--dir=" + dBrief]).stdout);
+chk("★ N66：事后 `--status` 把这一轮标记为**证据包未写成**并进「需要人工确认」；机器面 `briefNotWritten` 点名轮号（与台账写失败同窗同权）",
+  /证据包未写成/.test(wH) && /证据包没写成/.test(wH) && !!wS && JSON.stringify(wS.briefNotWritten) === JSON.stringify(wS.rounds ? wS.briefNotWritten : []) &&
+  wS.briefNotWritten.length === wS.rounds && wS.attention.some(x => /证据包没写成/.test(x)),
+  "briefNotWritten=" + JSON.stringify(wS && wS.briefNotWritten) + " / rounds=" + (wS && wS.rounds) + " / attention=" + JSON.stringify(wS && wS.attention));
+const dOk11 = path.join(tmp, "d11ok"); fs.mkdirSync(dOk11, { recursive: true });
+const rOk11 = run(["--once", "--focus=data", "--skip=data.chain-step", "--json", "--dir=" + dOk11]), jOk11 = parseJson(rOk11.stdout);
+chk("★ N66 对照（守卫不许空转）：正常数据根上 `briefWrite.ok === true`、`error` 为空、事后 `briefNotWritten` 为空且**不报**「证据包没写成」",
+  !!jOk11 && jOk11.rounds[0].briefWrite.ok === true && jOk11.rounds[0].briefWrite.error === null &&
+  !/证据包写入失败/.test(txt(run(["--once", "--focus=data", "--skip=data.chain-step", "--quiet", "--dir=" + dOk11]))) &&
+  parseJson(run(["--status", "--json", "--dir=" + dOk11]).stdout).briefNotWritten.length === 0,
+  "briefWrite=" + JSON.stringify(jOk11 && jOk11.rounds[0].briefWrite));
+
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 H.done();

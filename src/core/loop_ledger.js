@@ -167,11 +167,14 @@ function attentionItems(led, opts) {
   if (!rounds.length) return ["台账里**一轮都没有**（循环从没跑过，或者数据根指错了）"];
   const bad = win.filter(r => r.phase === "failed" || r.phase === "unsafe");
   const ledBad = win.filter(r => r.ledger && r.ledger.ok === false);
+  /* ★ N66：**证据包没写成**（那一轮的诊断证据丢了、且不可重生成）也是"要人看"的 —— 与台账写失败同窗同权。 */
+  const briefBad = win.filter(r => r.briefWrite && r.briefWrite.ok === false);
   const bot = rounds.filter(r => r.botched);
   const waits = [];
   win.forEach(r => (r.executed || []).forEach(x => { if (x.status === "pending" || x.status === "deferred") waits.push(x.action); }));
   if (bad.length) need.push("最近 " + win.length + " 轮里 " + bad.length + " 轮 `failed`/`unsafe`（最近第 " + roundLabel(bad[bad.length - 1]) + " 轮）");
   if (ledBad.length) need.push("最近 " + win.length + " 轮里 " + ledBad.length + " 轮**台账没写成**");
+  if (briefBad.length) need.push("最近 " + win.length + " 轮里 " + briefBad.length + " 轮**证据包没写成**（那一轮的诊断证据丢了，不可重生成）");
   if (bot.length) need.push(bot.length + " 轮**回滚前留了证**（活还在 `loop_botched/`，核对后可自己删）");
   if (o.conflictCount) need.push(o.conflictCount + " 份**并发留证**（`.conflict-*`）");
   if (waits.length) need.push("最近 " + win.length + " 轮里有 " + waits.length + " 个动作**一直没跑**（等开闸 / 等 agent）");

@@ -261,6 +261,7 @@ function statusJson(o) {
     rollback: rollbackFacts(o.dir, led.rounds),
     revertedNoEvidence: led.rounds.filter(r => r.git && r.git.reverted && !r.botched).length,
     ledgerNotWritten: led.rounds.slice(-10).filter(r => r.ledger && r.ledger.ok === false).map(roundNo),
+    briefNotWritten: led.rounds.slice(-10).filter(r => r.briefWrite && r.briefWrite.ok === false).map(roundNo),
     briefs: { checked: briefs.length, missing: briefs.filter(f => !f.exists).map(f => ({ n: f.n, label: f.label, path: f.path, recorded: f.recorded })) },
     lastRound: last ? { n: roundNo(last), at: last.at || null, phase: last.phase || null } : null,
     waits: waits, attention: attention, needsHuman: attention.length > 0,
@@ -335,7 +336,9 @@ function showStatus(o) {
       (r.botched
         ? (r.botched.ok ? (r.git && r.git.reverted ? "  **已回滚·有留证**" : "  **留证了但没回滚**") : "  **回滚·留证失败**")
         : (r.git && r.git.reverted ? "  **已回滚**" : "")) +
-      (r.ledger && r.ledger.ok === false ? "  **台账未写成**" : ""));
+      (r.ledger && r.ledger.ok === false ? "  **台账未写成**" : "") +
+      /* ★ N66：证据包写失败也要在表格里看得见（此前只印在进度里 ⇒ `--quiet` / `--json` 下完全不可见） */
+      (r.briefWrite && r.briefWrite.ok === false ? "  **证据包未写成**" : ""));
   });
   /* ★ N47：**回滚了，但活留下了** —— 上面那行只印「已回滚」会让人以为那一轮白干了（N43 留的 patch 谁都没提，
    *   `--status` 里一个字都没有）；反过来，"说留了证"却**不看文件在不在**同样是假话：patch 可能被清理、

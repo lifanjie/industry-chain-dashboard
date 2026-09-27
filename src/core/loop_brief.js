@@ -86,4 +86,21 @@ function agentBriefArg(template, brief) {
   return { cmd: String(template).split("{brief}").join(userQuoted ? b : quoted) };
 }
 
-module.exports = { dossier, agentBriefArg };
+/**
+ * ★ N66：**写证据包**（并如实报告成败）。实测（2026-09-27 探针：把 `loop_briefs` 用一个同名文件占住）：
+ *   旧实现把它写在 `loop_core` 里 —— `try { mkdir; write } catch { log("⚠ 证据包写入失败") }`，
+ *   失败**只印在进度里**：`--quiet` 下 stdout **0 字符**；`--once --json` 的 round 里**一个 brief 相关字段都没有**
+ *   （修前/修后 stdout 长度**都是 2711**），台账里只留一个**指向不存在文件**的 `brief` 路径。
+ *   于是"那一轮唯一的诊断证据没了"要等很久以后 `--status` 才发现（§N65），而且**没人知道为什么**
+ *   （§N65 只能报"找不到"，报不出"当时就写失败了"）。这正是审计 **A14 的形状**
+ *   （台账写失败在 `--json` / `--quiet` 下完全不可见）落在**主证据**上 ⇒ 现在与 `result.ledger` 对称。
+ *   ⚠ 只报告、不抛：写不成也要让这一轮继续跑完，但**必须留下痕迹**。
+ *   ⚠ 本模块**零依赖**（§N30 的守卫：文件里不许出现 `require`）⇒ 目录与路径由调用方给（`loop_core` 本来就算好了），
+ *     本函数只负责"建目录 → 写 → 如实报成败"。
+ *   @returns {{ok:boolean, error:(string|null), path:string}} */
+function writeBrief(fsx, briefDir, briefPath, text) {
+  try { fsx.mkdirSync(briefDir, { recursive: true }); fsx.writeFileSync(briefPath, text, "utf8"); return { ok: true, error: null, path: briefPath }; }
+  catch (e) { return { ok: false, error: String((e && e.message) || e), path: briefPath }; }
+}
+
+module.exports = { dossier, agentBriefArg, writeBrief };

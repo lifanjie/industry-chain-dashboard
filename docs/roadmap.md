@@ -1356,3 +1356,52 @@ lint 6 条 ✓ · 约束门 16 条 ✓ · 结构验收 16 项 ✓ · CI 一致�
 ② **加锁**（真互斥）仍等你拍板；③ 假红门仍未复现；④ `health.unobserved` 连续 10 轮（要凭据才能点亮）；
 ⑤ 下一轮候选：`briefs` 目前只在 `--status` 两面看，**轮内写入那一面**（`loop_core` 写完 brief 自己复核没有）
 尚未查 —— 若写 brief 失败，本轮记录里有没有痕迹。
+
+## 二百七十二、写证据包失败，在无人值守那一面完全不可见（N66）（2026-09-27）
+
+**靶子**：上一轮（§二百七十一）最后一句话就是本轮的入口 —— "若写 brief 失败，本轮记录里有没有痕迹？"
+
+**探针怎么造的**：把 `loop_briefs` 用一个**同名文件**占住 ⇒ `mkdir` / `writeFileSync` 必失败（临时数据根，`data/` 没动）。
+实测旧行为（三面**全都不说**）：
+
+| 面 | 旧输出 | 说明 |
+|---|---|---|
+| `--once --json` | stdout 长度 **2711** —— 与**不失败**时**一模一样** | 本轮记录里**一个 brief 相关字段都没有**（修前修后各量一次） |
+| `--quiet` | stdout **0 字符** | 连那句 `log("⚠ 证据包写入失败")` 都被压掉了 |
+| 台账 | 只有 `brief: <指向不存在文件的路径>` | 事后只能看到"找不到"（§N65 才能报），**报不出"当时就写失败了"** |
+
+这与审计 **A14**（台账写失败在 `--json` / `--quiet` 下完全不可见）是同一个形状，只是落在**主证据**上；
+顺带查出 A14 **也没修干净**：台账写失败那句仍是 `log()`，`--quiet` 下同样看不见（`result.ledger` 里有，
+但**那一轮现场**一个字的输出都没有）。
+
+**做了什么**（不碰任何基线）：
+① 写证据包**挪进** `loop_brief.js` 的 `writeBrief(fsx, briefDir, briefPath, text)`（返回 `{ok, error, path}`，**只报告不抛**）——
+   `loop_core.js` 贴死行数棘轮（**450/450，lint 口径**，已**顶格**），挪出去 + 把新 require 并进既有那一行 ⇒
+   **调用点行数不增**（改完 lint 仍报 450/450、在容差内；⚠ 下次再改它只能**先拆或先省行**）；
+   ⚠ **目录与路径由调用方给**：`loop_brief.js` 是**零依赖**模块，§N30 的守卫是"文件里不许出现 `require`"——
+   我第一版在里面加了 `const path = require("path")`（想着"一个模块级 require 比两处内联省站点"），
+   **当场被那条既有守卫判红**（`✗ N30：拆出来的模块零依赖`）。守卫是对的（拆分纪律：不许成环、不许悄悄拉依赖）
+   ⇒ 改成把 `path.dirname(briefPath)` 从 `loop_core` 传进去，文件里 `require` 计数**仍为 0**；
+② 本轮记录新增 `briefWrite`（与 `result.ledger` **对称**）；
+③ 两处写失败**另开 stderr 一路**（`log()` 在 `--quiet`/`--json` 下被压掉，而 stdout 必须留给 `--json` 保持纯 JSON）；
+④ `attentionItems()` 增「**证据包没写成**」（与台账写失败**同窗**：只数最近 10 轮）；
+⑤ `--status` 表格加 `**证据包未写成**` 标记，`--status --json` 加 `briefNotWritten: [轮号]`。
+
+**守卫**（`test/test_loop_cli.js` §11，4 项）：`--once --json` 的 round 里 `briefWrite.ok===false` 且 `error` 非空 +
+stdout 仍是**纯 JSON**；`--quiet` 的 stdout 仍空**但 stderr 说了**；事后 `--status` 标记 + 进「需要人工确认」+
+`briefNotWritten` 点名；正常数据根 `briefWrite.ok===true`、`error===null`、不误报（守卫不许空转）。
+
+**实测**：`node test/test_loop_cli.js` ⇒ **27 项全通过**（23 → 27）。
+
+**⚠ 本轮顺手撞到一条真红线（claim 干了它该干的事）**：新加的 require 站点把 `AGENTS.md` 的 `requires` claim
+顶出带宽 —— 实测 **200 文件 / 348 处**，文档写 199/339，带宽 ±4/±8 ⇒ 348 > 347，`npm run lint` **红**。
+按文档自己写的维护规则（"那两处要**约每周**刷一次，不刷就红，这正是要的性质"）**把文档刷成实测值**
+（`AGENTS.md`：199→200、339→348）；**带宽没动、字节数没动（仍 55116）**，也**没有**跑 `constraints --update` 去重设基线。
+（刷完再量一次：`check_requires` 仍是 **200 文件 / 348 处**、与文档**逐位相同**。）
+
+**判据命令**：`node test/test_loop_cli.js`（看"第 11 节"四行）· `node scripts/lint.js` · `npm run check`。
+
+**还剩什么**：① **记基线**仍在（`test_loop_cli.js` 运行期项数 23 → 27，基线没动；`--update` 要你点头）；
+② **加锁**（真互斥）仍等你拍板；③ 假红门仍未复现；④ `health.unobserved` 连续 10 轮（要凭据才能点亮）；
+⑤ 下一轮候选：**回滚留证（`loop_botched/*.patch`）的写入**是否也会静默失败（`saveBotched` 走的是另一条路径），
+以及 `loop_verify` 的阶梯在**写入失败**时给的 phase 是否如实（本轮只覆盖了台账/证据包两处）。

@@ -892,6 +892,30 @@ node scripts/loop.js --list-actions
      这两块也交给 `say()`（`--quiet`/`--json` 下一条都不印；**报错照印** —— 参数错/内部错必须说清为什么退出非 0）。
   判据：`node test/test_loop_cli.js` ⇒ **11 项全通过**（真 spawn）；`npm run check` ⇒ **exit 0**（21 条命令、
   16 个套件、CI 一致性 ✓）。
+- **N66（写证据包失败在**无人值守那一面**完全不可见 —— A14 的形状落在**主证据**上；2026-09-27）**：
+  探针（把 `loop_briefs` 用一个**同名文件**占住 ⇒ `mkdir`/`writeFileSync` 必失败）实测旧行为：
+  `--once --json` 的 stdout 长度 **2711** —— 与**不失败**时**一模一样**（本轮记录里一个 brief 相关字段都没有）；
+  `--quiet` 下 stdout **0 字符**；台账里只留一个**指向不存在文件**的 `brief` 路径。
+  于是"那一轮唯一的诊断证据没了"要等很久以后 `--status` 才发现（§N65），而且**没人知道为什么**
+  （§N65 只能报"找不到"，报不出"当时就写失败了"）。这与审计 **A14**（台账写失败在 `--json`/`--quiet` 下
+  完全不可见）是同一个形状，只是落在**主证据**上；顺带查出 A14 也没修干净：台账写失败那句仍是 `log()`，
+  在 `--quiet` 下同样看不见（`result.ledger` 里有，但**那一轮现场**没有任何输出）。
+  修法（不碰任何基线）：
+  ① 写证据包**挪进** `loop_brief.js` 的 `writeBrief(fsx, briefDir, briefPath, text)`（返回 `{ok, error, path}`，**只报告不抛**）
+     —— `loop_core.js` 贴死行数棘轮（**450/450，lint 口径，已顶格**），挪出去 + 合并一行 require ⇒ **调用点行数不增**；
+     ⚠ 目录/路径由**调用方**给：`loop_brief.js` 零依赖（§N30 守卫"文件里不许出现 `require`"），
+     我第一版在里面加了 `require("path")` 想着省站点，**当场被那条既有守卫判红** ⇒ 改成调用方传 `path.dirname(briefPath)`；
+  ② 本轮记录新增 `briefWrite`（与 `result.ledger` **对称**），台账/证据包两侧写失败一视同仁；
+  ③ 两处写失败**另开 stderr 一路**（`log()` 在 `--quiet`/`--json` 下被压掉，而 stdout 必须留给 `--json` 保持纯 JSON）；
+  ④ `attentionItems()` 增「**证据包没写成**」（与台账写失败同窗：只数最近 10 轮）；
+  ⑤ `--status` 表格加标记 `**证据包未写成**`，`--status --json` 加 `briefNotWritten: [轮号]`。
+  判据（`test/test_loop_cli.js` §11，4 项）：`--once --json` 的 round 里 `briefWrite.ok===false` 且 `error` 非空、
+  stdout 仍是**纯 JSON**；`--quiet` 的 stdout 仍为空**但 stderr 说了**；事后 `--status` 标记 + 进「需要人工确认」+
+  `briefNotWritten` 点名轮号；正常数据根上 `briefWrite.ok===true`、`error===null`、不报（守卫不许空转）。
+  ⚠ **这一轮新加的 require 站点把 `AGENTS.md` 的 `requires` claim 顶出了带宽**（实测 200 文件 / 348 处，
+  文档写 199/339，带宽 ±4/±8 ⇒ 348 > 347）—— claim 干了它该干的事。按文档自己写的维护规则
+  （"那两处要约每周刷一次，不刷就红"）**把文档刷成实测值**（`AGENTS.md` 199→200 / 339→348，
+  带宽与字节数**都没动**，仍 55116 字节），**没有**用 `constraints --update` 去重设基线。
 - **N65（"台账说跑过、证据却没了"没人说：三个面都只看了**一个方向**；2026-09-27）**：
   台账里每一轮都记着 `brief`（`loop_briefs/round-N.md`）—— 那一轮的完整诊断，**唯一、不可重生成**
   （`cleanup.js` 抬头就写着这句）。但**没有任何一个面看"它还在不在"**。探针实测（3 轮台账、磁盘只剩 2 个证据包）：
