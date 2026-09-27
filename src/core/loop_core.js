@@ -398,13 +398,13 @@ function countBlockers(diag) {
 }
 
 /** 记台账；台账写失败**必须进结果**（审计 A14：`--json`/`--quiet` 下旧实现完全看不见）
- *  ⚠ 台账是在**提交之后**写的 ⇒ 一个 committed 轮次结束时数据根里总会有一个"刚改过"的
- *    `loop_log.json`。这是有意的（记账不该被提交失败连累），而它在真实仓库里被 `.gitignore`
- *    覆盖，所以不会污染工作区。别为了"提交后工作区全干净"把它挪到提交之前。 */
+ *  ⚠ 台账是在**提交之后**写的 ⇒ 一个 committed 轮次结束时数据根里总会有一个"刚改过"的 `loop_log.json`。
+ *    这是有意的（记账不该被提交失败连累），而它在真实仓库里被 `.gitignore` 覆盖 ⇒ 不会污染工作区，别为"提交后工作区全干净"把它挪到提交之前。
+ *  ★ N51：**裁剪要说出来** —— 判据用 `firstRound`（现存最早轮号，是**状态**不是计数器 ⇒ 不会重复报、不会数重）。 */
 function record(dir, led, result, deps, log) {
   const rounds = led.rounds.concat([result]); const w = saveLedger(dir, { version: 1, rounds: rounds }, deps);
-  result.ledger = { ok: w.ok, error: w.error, rounds: w.rounds };
-  if (!w.ok) log("  ✗ 台账写入失败：" + w.error + "（本轮结果只在内存里）");
+  result.ledger = { ok: w.ok, error: w.error, rounds: w.rounds, firstRound: w.firstRound };
+  if (!w.ok) log("  ✗ 台账写入失败：" + w.error + "（本轮结果只在内存里）"); else if (w.firstRound && w.firstRound > (led.firstRound || 1)) log("  ⚠ 台账已达上限 " + (w.cap || LEDGER_CAP) + " 轮：最早的 1.." + (w.firstRound - 1) + " 轮已被裁掉（那些轮次的记录只在 loop_briefs/round-N.md 里，台账里没有了）");
   return result;
 }
 

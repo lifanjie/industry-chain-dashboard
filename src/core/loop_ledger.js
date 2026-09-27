@@ -69,7 +69,7 @@ function loadLedger(dir, deps) {
   let shapeEvidence = null;
   if (badRounds) { shapeEvidence = p + ".shapes-bad"; try { if (!probeable(fsx, shapeEvidence)) fsx.writeFileSync(shapeEvidence, text, "utf8"); } catch (e) { shapeEvidence = null; } }
   return { version: j.version || 1, rounds: fixed.map(x => x.round), quarantined: null, shapeEvidence: shapeEvidence,
-    badRounds: badRounds, error: null, detailFrom: j.detailFrom || null };
+    badRounds: badRounds, error: null, detailFrom: j.detailFrom || null, firstRound: j.firstRound || (fixed[0] ? fixed[0].round.n : null) };
 }
 
 /** 写台账：先写 .tmp 再改名；返回 {ok, error}，失败**不许静默**（审计 A14） */
@@ -79,13 +79,19 @@ function saveLedger(dir, ledger, deps) {
   const rounds = ledger.rounds.slice(-cap);
   /* ★ `detailFrom` = 本台账第一个带 `issueDetail` 的轮号（老轮次没这字段）⇒ 下游读一个数即可，不必逐轮判 */
   const detailFrom = (rounds.filter(r => Array.isArray(r.issueDetail))[0] || {}).n || null;
-  const body = JSON.stringify({ version: 1, detailFrom: detailFrom, note: "Loop Engineering 台账（运行期状态；解释见 docs/LoopEngineering方案.md）", rounds: rounds }, null, 1);
+  /* ★ N51：`firstRound` = 文件里**现存最早的轮号**。台账有 200 轮上限 ⇒ 一旦开始裁剪，"共 200 轮"就
+   *   不再是全部历史，而文件里原先**没有任何痕迹**（读者只能以为这个台账一共就跑了 200 轮）。
+   *   ⚠ 故意**不记"裁掉了多少轮"的累计计数器**：多轮循环里 `led.rounds` 是**未裁剪地增长**的，
+   *   用 `length - cap` 去累加会把裁过的再数一遍（实测推演：cap=3 连跑 5 轮会数成 3 而不是 2）。
+   *   `firstRound` 是**状态**、不是事件 ⇒ 幂等、不需要跨轮传递、怎么算都不会漂。 */
+  const firstRound = rounds.length ? (Number(rounds[0].n) || null) : null;
+  const body = JSON.stringify({ version: 1, detailFrom: detailFrom, firstRound: firstRound, note: "Loop Engineering 台账（运行期状态；解释见 docs/LoopEngineering方案.md）", rounds: rounds }, null, 1);
   const tmp = ledgerPath(dir) + ".tmp";
   try {
     fsx.mkdirSync(dir, { recursive: true });
     fsx.writeFileSync(tmp, body, "utf8");               /* 先写 .tmp 再改名：半截文件不会被读方当成台账 */
     fsx.renameSync(tmp, ledgerPath(dir));
-    return { ok: true, error: null, rounds: rounds.length };
+    return { ok: true, error: null, rounds: rounds.length, firstRound: firstRound, cap: cap };
   } catch (e) {
     return { ok: false, error: String((e && e.message) || e), rounds: 0 };
   }

@@ -186,7 +186,14 @@ function showStatus(o) {
   /* ★ 说清"看到的是几轮"：旧输出只有"共 N 轮"，而下面只打**尾部 10 行** ——
    *   2026-09-27 运维自检就因为这一句把「failed 6 条」读成了「4 条」。 */
   const shown = led.rounds.length > 10 ? "下表只显示最后 10 轮，全量请读文件" : "下表全部 " + led.rounds.length + " 轮";
-  console.log("台账：" + core.ledgerPath(o.dir) + "（共 " + led.rounds.length + " 轮；" + shown + "）");
+  console.log("台账：" + core.ledgerPath(o.dir) + "（共 " + led.rounds.length + " 轮" +
+    (led.firstRound && led.firstRound > 1 ? "，现存第 " + led.firstRound + " 轮起（上限裁过）" : "") + "；" + shown + "）");
+  /* ★ N51：台账有 `LEDGER_CAP`（200）轮上限 ⇒ **"共 200 轮"不是全部历史**。旧输出里没有任何痕迹，
+   *   读者只能以为这个台账一共就跑了 200 轮；而更早轮次的记录只剩 `data/loop_briefs/round-N.md`
+   *   —— 那正是 `cleanup.js` 当"孤儿"看、可以用显式档位删掉的那批 ⇒ 不说明就可能**默默删掉唯一证据**。 */
+  if (led.firstRound && led.firstRound > 1) console.log("  ⚠ 台账有 " + core.LEDGER_CAP + " 轮上限：**最早的 1.." + (led.firstRound - 1) + " 轮已被裁掉**" +
+    "（现存从第 " + led.firstRound + " 轮起）。那些轮次的记录只剩 `data/loop_briefs/round-N.md` —— " +
+    "`cleanup.js` 会把它们当**孤儿**（要删得显式 `--only=briefs --days=N --apply`）⇒ 删之前先想清楚。");
   if (led.quarantined) console.log("  ⚠ 上一份台账损坏，已留证改名：" + path.basename(led.quarantined));
   /* ★ N31：形状不对的轮次**要报出来**（旧行为：`(r.issues || []).forEach` 抛 TypeError ⇒ 退出码 3、只剩一段栈） */
   if (led.badRounds) console.log("  ⚠ 台账里有 " + led.badRounds + " 轮**形状不对**（`issues`/`executed` 不是数组）⇒ 已按最小骨架读" +

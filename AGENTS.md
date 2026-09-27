@@ -278,7 +278,9 @@
 `npm run loop:status` 会把它列出来并**真去磁盘看还在不在**（"回滚了"≠"白干一轮"，N43/N47）；
 `node scripts/cleanup.js` 的同一份报告也列它（patch/meta 数、体积、最新轮次、数量不一致就报警）—— **只报不删**。
 证据包与台账**同寿命**：更早轮次的证据包是**孤儿**（不可重生成的唯一证据）⇒ `cleanup.js` **默认永不删**（含 `--apply`），
-清孤儿要显式 `node scripts/cleanup.js --only=briefs --days=N --apply`，且**台账读不出来时一律不删**。
+清孤儿要显式 `node scripts/cleanup.js --only=briefs --days=N --apply`，且**台账读不出来时一律不删**
+（台账有 **200 轮**上限 ⇒ 到顶后最早那些轮次会被裁掉，`npm run loop:status` 会点名「最早的 1..N 轮已被裁掉」——
+孤儿就是这一批，**删之前先想清楚**）。
 台账在**提交之后**写（记账不该被提交失败连累），所以别把它挪到提交之前去追"提交后工作区全干净"。
 常用：`npm run loop:dry`（只看诊断与计划，不写任何文件；⚠ **退出码与真跑同判**：计划为空 + 有 blocker 也退 **4**）· `npm run loop:status`（看台账；⚠ 表里时间是**本地 + 显式偏移**，台账里存的是 UTC 的 ISO）·
 `npm run loop -- --once --auto-commit --health-url=http://127.0.0.1:8008/api/health`（全自主一轮）。

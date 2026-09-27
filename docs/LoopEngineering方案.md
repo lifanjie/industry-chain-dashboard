@@ -189,6 +189,12 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
    台账有 **200 轮**上限，到顶后 `slice(-cap)` 会裁掉最早的 ⇒ `length` 恒等于 200 而最大轮号继续涨，
    用 length 会让**之后每一轮都拿到同一个号**（实测：200 轮夹具连跑 3 轮 ⇒ 末尾轮号 `[199,200,201,201,201]`，
    201 出现 3 次 ⇒ `--status` 一串同号行、`cleanup` 的孤儿判定（按轮号比）也糊掉）。见 §九 N50。
+   ⚠ **`firstRound` = 文件里现存最早的轮号**（N51）：台账有 200 轮上限，到顶后 `slice(-cap)` 会裁掉最早的 ⇒
+   "共 200 轮"**不再是全部历史**。之前文件里**没有任何痕迹**（读者只能以为一共就跑了 200 轮），而更早轮次的
+   记录只剩 `loop_briefs/round-N.md` —— 那正是 `cleanup.js` 当"**孤儿**"看、可以用显式档位删掉的那批 ⇒
+   不说明就可能默默删掉唯一证据。`--status` 与轮次日志都会点名「最早的 1..N 轮已被裁掉」（日志里带的
+   **上限是真实生效的那个**）。⚠ 故意**不记"裁掉多少轮"的累计计数器**：多轮循环里 `led.rounds` 是未裁剪地
+   增长的，用 `length - cap` 累加会把裁过的再数一遍；`firstRound` 是**状态**不是事件 ⇒ 幂等、不漂。
    每轮记录：`{n, at, phase, issues:[id], issueDetail:[{id, focus, level, baseLevel, escalated, repeated, actions, actionIds}], counts, plan, risk, executed:[{action, status, detail, touched}], verify, git:{head, committed, sha, reverted}, ledger:{ok,error}, botched:{ok, dir, patch, bytes, untracked}, stop, converged, ms}`。
   ⚠ `issues` 仍是 **id 数组**（`repeats()` 的连续轮次统计按 id 相减、13 轮历史台账也是这个形状）⇒ **不许改成对象**；
   要看结构化字段就读 `issueDetail`（与 `--json` 是**同一个对象**，因为 `--json` 打的就是 `rounds: results`）。
@@ -737,6 +743,20 @@ node scripts/loop.js --list-actions
   判据：`test/test_loop_report.js` §N50 三条 —— 纯函数（含"这个夹具上 `length+1` 与 `nextRound` **必须不同**"的
   不空转守卫 + 坏 `n` 免疫）+ **端到端在 200 轮夹具上进程内真跑两轮**（`probe:false`，两轮合计 ~0.5s，
   与真实现同一条 `runRound → record → saveLedger` 链）：轮号 202/203、台账仍是 200 轮、**零重复**。
+- **N51（台账裁剪不许静默：`firstRound` 进文件 + 两个界面都点名；2026-09-27 顺着 N50 那条链路做的）**：
+  N50 修好了"到顶后轮号不再撞号"，但**裁剪本身仍然是静默的**：文件里没有任何痕迹（没有"起始轮号"、没有
+  "裁过多少"），`--status` 只说"共 200 轮"⇒ 读者只能以为这个台账一共就跑了 200 轮。而更早轮次的**记录**
+  只剩 `loop_briefs/round-N.md`，那正是 `cleanup.js` 当**孤儿**看、可以用显式档位删的那批 ⇒
+  不说明就可能**默默删掉唯一证据**（这与 N43/N47 的"留证要看得见"是同一条纪律的第三次应用）。
+  修法：① `saveLedger` 写 `firstRound`（= 文件里现存最早的轮号）并在返回值里带上（同时带上**真实生效的 cap**）；
+  ② `loop_core.record()` 在"现存最早轮号比开工时更大"时点名裁剪（`--status` 侧同理，且**老台账没有该字段也能
+  看出来**——靠现存最早轮号兜底）；③ `--status` 的表头也标"现存第 N 轮起（上限裁过）"。
+  ⚠ **故意不记"裁掉多少轮"的累计计数器**：多轮循环里 `led.rounds` 是**未裁剪地增长**的（`runLoop` 每轮
+  `concat` 到内存数组上），用 `length - cap` 去累加会把已经裁掉的再数一遍（推演：cap=3 连跑 5 轮会数成 3
+  而不是 2）。`firstRound` 是**状态**不是事件 ⇒ 幂等、不需要跨轮传递、怎么算都不会漂。
+  判据：`test/test_loop_report.js` §N51 六条 —— 纯函数（cap 注入：写 5 轮/上限 3 ⇒ `firstRound` 3，再存 ⇒ 4，
+  单调且不数重；没到顶 ⇒ 1 不许谎报）+ `--status` 端到端（老台账无字段也能看出来；没被裁过则一句都不出现）
+  + **进程内真跑两轮**（cap 注入 2 ⇒ 日志点名"已达上限 **2** 轮"、`firstRound` 推进到 4）。
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里

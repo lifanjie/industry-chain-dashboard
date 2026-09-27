@@ -711,5 +711,54 @@ chk("★ N50（端到端，到顶台账上真跑两轮）：轮号 202/203、台
   "轮号 " + JSON.stringify(nums50) + " / 台账 " + n50.length + " 轮 / 末尾 " + JSON.stringify(n50.slice(-4)) + " / 重复 " + JSON.stringify(dup50));
 try { fs.rmSync(tmp50, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
+/* ---------------- N51. 台账到上限后的**裁剪要说出来**（"共 200 轮"不是全部历史） ---------------- */
+sec("N51 · 台账裁剪不许静默：`firstRound` 记进文件、`--status` 说明「最早的 1..N 轮已被裁掉」");
+const LL51 = require(P("src", "core", "loop_ledger.js"));
+const tmp51 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep51-"));
+const d51 = path.join(tmp51, "data");
+const mk51 = (n) => ({ n: n, at: "2026-09-01T00:00:00.000Z", phase: "noop", issues: [], executed: [], counts: { blocker: 0, warn: 0, info: 0 }, verify: null, ledger: { ok: true, error: null }, git: {} });
+/* 纯函数（`deps.cap` 注入小上限）：写 5 轮、上限 3 ⇒ 文件只剩最后 3 轮，`firstRound` 如实指向第 3 轮 */
+const w51a = LL51.saveLedger(d51, { version: 1, rounds: [1, 2, 3, 4, 5].map(mk51) }, { cap: 3 });
+const led51a = LL51.loadLedger(d51, {});
+chk("★ N51：裁剪后 `firstRound` = **文件里现存最早的轮号**（写 5 轮/上限 3 ⇒ 3），且 `loadLedger` 原样读回",
+  w51a.firstRound === 3 && led51a.firstRound === 3 && led51a.rounds.map(r => r.n).join(",") === "3,4,5",
+  "write.firstRound=" + w51a.firstRound + " / load.firstRound=" + led51a.firstRound + " / 现存 " + led51a.rounds.map(r => r.n).join(","));
+/* 再存一次（load → 追加第 6 轮）：`firstRound` 必须继续单调 ⇒ 它只能是"状态"，不能是累计计数器（那会数重） */
+const w51b = LL51.saveLedger(d51, { version: 1, rounds: led51a.rounds.concat([mk51(6)]) }, { cap: 3 });
+chk("★ N51：反复裁剪 ⇒ `firstRound` 单调且不重复计数（4）—— 故意**不记「裁掉多少轮」的累计数**，多轮循环里它必然数重",
+  w51b.firstRound === 4 && LL51.loadLedger(d51, {}).firstRound === 4, "第二次 firstRound=" + w51b.firstRound);
+chk("★ N51 负向：没到上限 ⇒ `firstRound` 就是第 1 轮（不许谎报「被裁过」）", (() => {
+  const d = path.join(tmp51, "data-ok"); fs.mkdirSync(d, { recursive: true });
+  const w = LL51.saveLedger(d, { version: 1, rounds: [mk51(1), mk51(2)] }, { cap: 3 });
+  return w.firstRound === 1 && LL51.loadLedger(d, {}).firstRound === 1;
+})());
+/* --status：老台账（文件里**没有** `firstRound` 字段）也要能看出来 —— 靠现存最早轮号兜底 */
+const d51s = path.join(tmp51, "data-status");
+fs.mkdirSync(d51s, { recursive: true });
+fs.writeFileSync(path.join(d51s, "loop_log.json"), JSON.stringify({ version: 1, detailFrom: 6, rounds: [6, 7, 8, 9].map(mk51) }), "utf8");
+const st51 = (dir) => { const r = require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--status", "--dir=" + dir], { encoding: "utf8" }); return { code: r.status, out: String((r.stdout || "") + (r.stderr || "")) }; };
+const out51 = st51(d51s);
+chk("★ N51（端到端）：`--status` 说明「最早的 1..5 轮已被裁掉」并指出证据只剩 `loop_briefs/`（老台账没这字段也能看出来）",
+  /共 4 轮，现存第 6 轮起（上限裁过）/.test(out51.out) && /最早的 1\.\.5 轮已被裁掉/.test(out51.out) && /loop_briefs\/round-N\.md/.test(out51.out) &&
+  /--only=briefs/.test(out51.out), (out51.out.split("\n").filter(l => /上限裁过|已被裁掉/.test(l))[0] || "").trim().slice(0, 140));
+const d51n = path.join(tmp51, "data-noTrim");
+fs.mkdirSync(d51n, { recursive: true });
+fs.writeFileSync(path.join(d51n, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: [mk51(1)] }), "utf8");
+chk("★ N51 负向：没被裁过的台账**一句都不许出现**（不空转、不吓人）", !/已被裁掉/.test(st51(d51n).out) && st51(d51n).code === 0);
+/* 端到端（进程内、probe:false ⇒ 两轮 ~0.5s）：真跑一轮要**自己**把裁剪报出来（脚本侧接没接上是两回事） */
+const d51r = path.join(tmp51, "data-run");
+fs.mkdirSync(d51r, { recursive: true });
+LL51.saveLedger(d51r, { version: 1, rounds: [1, 2, 3].map(mk51) }, {});
+const logs51 = [];
+for (let i = 0; i < 2; i++) {
+  await CO.runRound({ root: ROOT, dir: d51r, probe: false, focus: ["data"], skip: ["data.chain-step"], ledgerCap: 2, ledger: CO.loadLedger(d51r, {}), log: s => logs51.push(s) });
+}
+const trimmed51 = logs51.filter(s => /已被裁掉/.test(s));
+chk("★ N51（端到端，进程内真跑两轮 / 上限注入 2）：轮次日志里要点名裁剪（**带上真实生效的上限**）、台账 `firstRound` 随之推进（4）",
+  trimmed51.length === 2 && /已达上限 2 轮/.test(trimmed51[0]) && /最早的 1\.\.2 轮已被裁掉/.test(trimmed51[0]) &&
+  /最早的 1\.\.3 轮已被裁掉/.test(trimmed51[1]) && CO.loadLedger(d51r, {}).firstRound === 4 && CO.loadLedger(d51r, {}).rounds.length === 2,
+  "裁剪日志 " + JSON.stringify(trimmed51.map(s => s.trim().slice(0, 40))) + " / firstRound=" + CO.loadLedger(d51r, {}).firstRound);
+try { fs.rmSync(tmp51, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });
