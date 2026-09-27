@@ -659,6 +659,19 @@ chk("★ N84：`--status --json` 原样透出这个表（新代码写的台账 �
   !!j25c && j25c.fieldFrom === null,
   "临时根=" + JSON.stringify(j25 && j25.fieldFrom) + " / 新台账字段数=" + (j25b && j25b.fieldFrom ? Object.keys(j25b.fieldFrom).length : "?") + " / 老台账=" + JSON.stringify(j25c && j25c.fieldFrom));
 
+/* ---------------- 26. `note` = 载荷内的口径索引（N86：只提了 10/29 个键，agent 只读载荷时口径靠猜） ---------------- */
+sec("26. `--status --json` 的 `note` 必须把**每个顶层键**都点过名（加键不更新口径索引 = 违例）");
+const d26 = path.join(tmp, "d26"); fs.mkdirSync(d26, { recursive: true });
+const j26 = parseJson(run(["--status", "--json", "--dir=" + d26]).stdout);
+const keys26 = j26 ? Object.keys(j26).filter(k => k !== "note") : [];
+const un26 = j26 ? keys26.filter(k => String(j26.note).indexOf(k) < 0) : ["（解析失败）"];
+chk("★ N86：29 个键**一个不漏**地在 `note` 里点过名（实测旧 note 只提了 **10/29** ⇒ 只读载荷的 agent 得靠猜窗口口径），且窗口口径真的写清了（「最近 10 轮」「只看台账」都在）",
+  !!j26 && keys26.length >= 25 && un26.length === 0 && /最近 10 轮/.test(j26.note) && /只看台账/.test(j26.note),
+  "键 " + keys26.length + " 个 / note 未提到：" + (un26.join(",") || "无") + " / note 长度 " + (j26 ? String(j26.note).length : 0));
+chk("★ N86 自测（守卫不许空转）：拿一份**只提一两个键**的合成 note 去比 ⇒ 必须判出 ≥25 个键没被点名（这条规则确实有牙齿）",
+  (() => { const fake = "口径索引：只提了 ledger 与 attention 两个键"; return keys26.filter(k => fake.indexOf(k) < 0).length >= 25; })(),
+  "（合成 note 下「漏掉」的键数 ≥25 ⇒ 上面那条不是恒真）");
+
 (async () => {
   /* ★ N80：**记录里要有侧文件路径**（此前只在 `error` 的散文里 ⇒ 机器面得靠字符串解析才找得到自己那份）。
    *   走真 `runRound`（内存里给一份**过期**视图 ⇒ 必然并发）：临时数据根 + 只读地看一眼真仓库的 git 状态，

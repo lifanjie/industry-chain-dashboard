@@ -296,8 +296,13 @@ function statusJson(o) {
     briefs: { checked: briefs.length, missing: briefs.filter(f => !f.exists).map(f => ({ n: f.n, label: f.label, path: f.path, recorded: f.recorded })) },
     lastRound: last ? { n: roundNo(last), at: last.at || null, phase: last.phase || null } : null,
     waits: waits, attention: attention, needsHuman: attention.length > 0,
-    note: "attention/needsHuman **只看台账**；数据面请另跑 `--dry` 看诊断（见 docs/LoopEngineering方案.md §九 N60）；" +
-      "`rollback`/`revertedNoEvidence`/`shapeEvidence`/`ledgerError`/`briefs` 是全台账、`ledgerNotWritten` 与 `waits` 是最近 10 轮（§N63/N65）"
+    note: "口径索引（**每个键都在这里点过名**，见 docs/LoopEngineering方案.md §七 的键契约）："
+      + "`rounds`/`firstRound`/`detailFrom`/`fieldFrom`/`badRounds`/`lastRound` = 台账头与全台账；"
+      + "`quarantined`/`quarantineError`/`quarantinePending`/`shapeEvidence`/`shapeEvidenceFresh`/`shapeEvidenceError`/`shapeEvidencePending`/`ledgerError` = 本次读盘看到的状态（只读命令不会去写，pending 就是「真跑会做」）；"
+      + "`conflicts`/`parkedRounds`/`unreadableConflicts`/`parkedNumbers`/`collisionNumbers` = 数据根里**全部**并发留证；"
+      + "`rollback`/`revertedNoEvidence`/`briefs`/`rootMismatch` = 全台账逐轮核对（`rootMismatch` 只算记了 `dir` 的轮次）；"
+      + "`ledgerNotWritten`/`briefNotWritten`/`waits` = **最近 10 轮**；"
+      + "`attention`/`needsHuman` **只看台账**（相位/写失败那几条同样走 10 轮窗口）；数据面请另跑 `--dry` 看诊断"
   }, null, 2));
   return EXIT.OK;
 }

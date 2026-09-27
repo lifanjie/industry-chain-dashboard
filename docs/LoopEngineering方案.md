@@ -250,7 +250,8 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 - **退出码**：`0` 正常 / `1` 有轮次 `failed`、`unsafe` 或台账没写成 / `2` 参数错 / `3` 内部错 / `4` `blocked`。
 - **`--status --json` 的键 = 机器面契约**（★ N82：这份清单从 N60 的 12 个长到了现在这些，  而**没有任何门**在核对它 ⇒ 指针/脚本照着旧清单读会**静默读不到**新字段。现在这一块由
   `test/test_loop_docs.js` §5 **拿实际输出逐个对**：两边集合必须**完全一致**（多一个、少一个都算违例）。
-  取值语义按 `note` 里写的窗口口径（全台账 / 最近 10 轮 / 只读命令的 pending）：
+  取值语义按 `note` 里写的窗口口径（全台账 / 最近 10 轮 / 只读命令的 pending）—— ★ N86 起
+  **`note` 自己就是这份契约的索引**（每个键都在里面点过名，`test_loop_cli.js` §26 逐键核）：
   `{ledger, rounds, firstRound, detailFrom, fieldFrom, quarantined, quarantineError, quarantinePending, shapeEvidence,
   shapeEvidenceFresh, shapeEvidenceError, shapeEvidencePending, badRounds, conflicts, parkedRounds,
   unreadableConflicts, parkedNumbers, collisionNumbers, ledgerError, rootMismatch, rollback, revertedNoEvidence,
@@ -916,6 +917,16 @@ node scripts/loop.js --list-actions
      这两块也交给 `say()`（`--quiet`/`--json` 下一条都不印；**报错照印** —— 参数错/内部错必须说清为什么退出非 0）。
   判据：`node test/test_loop_cli.js` ⇒ **11 项全通过**（真 spawn）；`npm run check` ⇒ **exit 0**（21 条命令、
   16 个套件、CI 一致性 ✓）。
+- **N86（载荷内的 `note` 只提了 10/29 个键：只读 JSON 的 agent 靠猜窗口口径；2026-09-27）**：
+  实测（临时根）：`note` 里点名了 **10** 个键，而顶层有 **29** 个 —— 19 个（含后来加的全部窗口敏感键：
+  `parkedRounds`/`unreadableConflicts`/`parkedNumbers`/`collisionNumbers`/`ledgerError`/`fieldFrom`/`briefNotWritten`…）
+  **一句口径都没有**。`note` 是**载荷内**唯一的说明，只读 JSON 的下游（agent/脚本）不翻文档就得靠猜：
+  "`parkedRounds` 是最近 10 轮的还是全台账的？"猜错就是真读数错。
+  修法（不碰任何基线）：把 `note` 改写成**口径索引** —— 按"台账头 / 本次读盘 / 数据根里全部并发留证 / 全台账逐轮核对 /
+  **最近 10 轮** / 只看台账"六类，把**每一个键**都点过名（29 个全提，654 字符），并指路 §七 的键契约。
+  判据（`test/test_loop_cli.js` §26，2 项）：29 个键**一个不漏**被 `note` 点名 + 窗口口径真的写清（"最近 10 轮"/"只看台账"都在）；
+  **自测**：拿一份只提一两个键的合成 note ⇒ 必须判出 ≥25 个键没被点名（规则有牙齿）。
+  判据：`node test/test_loop_cli.js` ⇒ **71 项全通过**。
 - **N84（"字段自第几轮起才有"只有一个特例：`detailFrom` 只管 `issueDetail`；2026-09-27）**：
   台账会随代码演进长出新字段，实测：真台账**第 30 轮**（§N66 之前写的）**没有 `briefWrite`**，
   而同一份代码在临时根上真跑一轮就有（30 个字段）。读的人（尤其 agent）看到"字段没了"分不清

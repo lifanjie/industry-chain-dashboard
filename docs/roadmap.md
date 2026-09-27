@@ -1006,3 +1006,42 @@ error="…⇒ **没有覆盖它**，本轮记录另存也失败了（ENOSPC: no 
 ⑥ 下一轮候选：**并回命令**仍等你拍板（信息已在 §二百八十四备齐）；另有 `cleanup.js` 的 `dist-zips` 档、
 `loop_verify` 在"留证失败"时的分级，以及**"一句真话 vs 一句像样的话"**这条线还能不能往下挖
 （本轮 N85 是第一次**量完否掉**一个改进想法 —— 这类"不建议做"也值得记）。
+
+## 二百九十、载荷内的 `note` 只提了 10/29 个键（N86）（2026-09-27）
+
+**先量了成本（另一个方向）**：上一节留下的"`test_loop_cli.js` 涨到 45.9s"我本想靠把几条真跑换成单元级来省时间。
+**先量**：`--status` 116ms / `--once --dry` **1115ms** / `--once`（真跑）**1112ms** —— 即一次真跑只花 ~1.1s，
+（它跑一遍门禁探针 lint 就占掉大半），而套件有 ~80 次 spawn、其中十几次是 `--once*`。
+⇒ 把 3 条真跑换成单元级只能省 **~3s**，却要冒"把端到端判据换成弱靶子"的风险 ⇒ **不做**（记在这里，
+免得下一个人以为它是笔大账）。真正的大头是"每次 CLI 轮次自带门禁探针"，而那是**有意的**（R4/A 系列要的正是"门禁证据"）。
+
+**靶子**（N86）：顺着上几轮的"契约"线看**载荷内**的说明 `note`。实测（临时根）：
+
+```
+顶层键 29 个；note 里点名的只有 10 个
+没提的 19 个：rounds, firstRound, detailFrom, fieldFrom, quarantined, quarantineError, quarantinePending,
+             shapeEvidencePending, badRounds, conflicts, parkedRounds, unreadableConflicts, parkedNumbers,
+             collisionNumbers, shapeEvidenceFresh, shapeEvidenceError, rootMismatch, briefNotWritten, lastRound
+```
+
+`note` 是**载荷内**唯一的说明 —— 只读 JSON 的下游（agent/脚本）不翻文档就得**靠猜**：
+"`parkedRounds` 是最近 10 轮的还是全台账的？"猜错就是真读数错。
+
+**做了什么**（不碰任何基线）：把 `note` 改写成**口径索引** —— 按「台账头 / 本次读盘 / 数据根里全部并发留证 /
+全台账逐轮核对 / **最近 10 轮** / 只看台账」六类，**每一个键**都点过名（29 个全提，654 字符），并指路 §七 的键契约。
+
+**守卫**（`test/test_loop_cli.js` §26，2 项）：29 个键**一个不漏**被 `note` 点名 + 窗口口径真的写清
+（"最近 10 轮"/"只看台账"都在）；**自测**：拿一份只提一两个键的合成 `note` ⇒ 必须判出 ≥25 个键没被点名。
+
+**实测**：`node test/test_loop_cli.js` ⇒ **71 项全通过**（69 → 71）；`note 未提到：无`（654 字符）。
+
+**判据命令**：`node test/test_loop_cli.js`（看"第 26 节"两行）· `node scripts/loop.js --status --json` · `npm run check`。
+
+**还剩什么**：① **记基线**仍在（`test_loop_cli.js` 运行期项数 69 → 71，基线没动；`--update` 要你点头）；
+② **加锁**（真互斥）：**有量化依据**的待决项（台账 8/8 不丢，代价是并发轮次停在侧文件里）；
+③ 假红门仍未复现；④ `health.unobserved` 连续 10 轮（要凭据才能点亮）；
+⑤ `loop_core.js` **顶格 450/450**（lint 口径）⇒ 下次改它必须**先拆或省行**；
+⑥ 下一轮候选：**并回命令**仍等你拍板（信息已在 §二百八十四备齐）；另有 `cleanup.js` 的 `dist-zips` 档
+（★ 本轮顺手发现它**用 `ROOT` 而非数据根** ⇒ 想给它写判据就得动真 `dist/` ⇒ 要么加一个可重定向的根、要么只做静态判据）、
+`loop_verify` 在"留证失败"时的分级，以及**门禁自身的耗时**（套件 45.9s：每次 CLI 轮次 1.1s，其中 lint 探针占大半 ——
+要提速只能改"每次轮次必探门禁"这条设计，那属于**先问人**的事）。
