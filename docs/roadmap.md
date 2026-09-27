@@ -891,3 +891,37 @@ node scripts/archive_roadmap.js --keep=15 --apply
 超了报错并提示"要么精简、要么搬去 `docs/`"）——**加 check id 要动 `constraints_baseline.json` 的 `checks` 列，
 属基线变更 ⇒ 没做，等点名**。
 
+## 二百一十九、`agents-budget` 机器门：说明书体积超预算即报错（2026-09-27，用户点名）
+
+上一节 ④ 说"等点名"的那件事，用户点名做了。**先弄清一件事再动手**：`checksWeakening()`
+只惩罚**删项**（`(base||[]).indexOf(id) < 0`）⇒ **新增 check id 不改基线、不需要 `--update`**，
+所以这条门可以按"门禁只许变强"直接加。
+
+**做法**（`scripts/constraints.js`，硬编码常量 + 纯函数 + 一处接线）：
+`const AGENTS_BUDGET = 65200` · `agentsBudget(bytes)`（`null`/负数 ⇒ **判失败**，不许当通过）·
+`agentsState()` 读真实文件 · 在 ①c `roadmap-bloat` 后面接 `evaluated.push("agents-budget")`。
+`--list` 现在会印 `AGENTS.md 字节预算 ✓ 65185 / 65200 字节（余 15）`。
+
+⚠ **预算为什么是 65200 而不是 65536**（实测修正）：DSH 日志给的是"总预算 65536"，但
+**65248 字节时不截断、65383 就截断** ⇒ 有效上限 = 65536 − DSH 自身注入开销 ≈292 ≈ **65244**。
+第一版我按 65536 卡，结果**门禁放行、人却被截断**（实测：写了 65536 的那轮 AGENTS 65443 仍被截）——
+所以常量取 **65200**（留 44 字节余量），注释里写清这段实测依据。
+
+**判据**（`test_constraints.js` §2，**136 → 139 项**；`constraints_baseline.json` **不记 tol**，只加断言）：
+
+```
+✓ agents-budget：正好等于预算 ⇒ 通过（按 ≤ 判）
+✓ agents-budget：超一个字节 ⇒ 报错并提示「精简 / 搬去 docs/」
+✓ agents-budget：**读不到**也不许当通过（门禁自身故障）
+```
+
+**这条门上线当天就抓到自己人两次**（这正是它存在的意义）：
+① AGENTS.md 涨到 **65281 > 65200** ⇒ `npm run lint` 红；② 精简后 **65212、65248** 仍超 ⇒ 继续减。
+最终 **65185 字节**（同时避开了 DSH 的静默截断）。为了腾行数，`test_constraints.js` 又合并了 3 对语句、压缩 2 处注释。
+
+⚠ **顺带修掉一处"门禁说假话"**：lint 红的时候，`acceptance.js` 里那两项（内联 `on*` / 自研 lint 规则集）
+**判得对**（条件里有 `lint.code === 0`），但**详情文案**印的是"输出称 **0** 条 / 列出 0 条"——
+读的人会以为"规则集丢了"，真实原因是 lint 自己没跑通。现在详情先说清
+`⚠ lint 退出码 N（未跑通）⇒ 本项无法判定，先修 lint：…`。判据：`node scripts/acceptance.js` ⇒ **16 项全绿**。
+
+

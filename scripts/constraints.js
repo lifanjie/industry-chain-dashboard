@@ -262,6 +262,27 @@ function makeDocPathResolver(SP) {
 }
 
 /* =============================================================================
+ * ②b AGENTS.md 的**字节预算**（2026-09-27 用户点名）
+ *   与前一条同源：AGENTS.md 是**每轮注入 AI 上下文的说明书**，而 DSH 的指令预算 **65536 字节** ——
+ *   超了**注入副本会被静默截断**（实测当天连续四次：65412/65443/65516/65641 都被截到 **65244**，
+ *   日志写 `truncated AGENTS.md from X to 65244`，**§6 之后 AI 直接看不到**）。
+ *   ⇒ 有效上限 = **65536 − DSH 自身注入开销 ≈292 字节 ≈ 65244**，所以本门按 **65200** 卡（留 44 字节余量）。
+ *   ⇒ 往这一页加字**必须先减字**；真需要更长就**搬去 `docs/`**（本页只留结论与入口）。
+ *   ⚠ 预算是**外部事实**（DSH 给的），不由本仓调 ⇒ 硬编码常量，**不进基线**（没有"调高"这条路）。
+ * ==========================================================================*/
+const AGENTS_BUDGET = 65200;
+function agentsBudget(bytes) {
+  if (bytes == null || !(bytes >= 0)) return { ok: false, detail: "读不到 AGENTS.md 的字节数（**不许当通过**）" };
+  if (bytes > AGENTS_BUDGET) return { ok: false, detail: "AGENTS.md 已 " + bytes + " 字节 > 预算 " + AGENTS_BUDGET +
+    "：超了 DSH 会把**注入 AI 的副本**静默截断（§6 之后读不到）⇒ 要么**精简**（加字必须先减字），" +
+    "要么把大段内容**搬去 `docs/`**（本页只留结论与入口）" };
+  return { ok: true, detail: bytes + " / " + AGENTS_BUDGET + " 字节（余 " + (AGENTS_BUDGET - bytes) + "）" };
+}
+function agentsState() {
+  try { return fs.statSync(path.join(ROOT, "AGENTS.md")).size; } catch (e) { return null; }
+}
+
+/* =============================================================================
  * ③ roadmap 体量门禁 —— 逐轮日志是**只追加**的，所以它天然会无限膨胀
  *   实测 2026-09-26：`roadmap.md` **4036 行 / 307KB / 61 节**，归档区 `2026-Q3.md` **7069 行 / 556KB**
  *   （归档区比主文件还大）。而 AGENTS.md §6 早写着"主文件只留最近 40 节（约 185KB）"——
@@ -525,6 +546,12 @@ function main() {
   roadRes.notes.forEach(x => notes.push(x));
   roadRes.violations.forEach(x => violations.push("[roadmap 体量] " + x));
 
+  /* ①d AGENTS.md 字节预算（超了**注入 AI 的副本**会被静默截断 ⇒ 加字必须先减字） */
+  evaluated.push("agents-budget");
+  const agRes = agentsBudget(agentsState());
+  if (agRes.ok) notes.push("AGENTS.md 字节预算 ✓ " + agRes.detail);
+  else violations.push("[说明书预算] " + agRes.detail);
+
   /* ② 壳缓存指纹（`--update` 时先执行"拒绝绕过"守卫，再照常比较以便打印） */
   evaluated.push("shell-cache");
   const shellCur = shellState(SP);
@@ -613,6 +640,7 @@ module.exports = { walkJs, requireCounts, splitCmds, assertSites, checkDocClaims
   loopRules, loopPhases, loopChainSteps, loopLedgerCap, loopRecentDays,
   makeDocPathResolver, presetsCounts, PATH_CLAIMS, roadmapState, compareRoadmap, DEFAULT_ROADMAP_CAP, SHELL_RULE,
   compareShell, compareGates, compareCi,
-  gateWeakening, checksWeakening, readShell, shellState, gateState, readBase, DOC_CLAIMS };
+  gateWeakening, checksWeakening, readShell, shellState, gateState, readBase, DOC_CLAIMS,
+  agentsBudget, agentsState, AGENTS_BUDGET };
 
 if (require.main === module) process.exit(main());

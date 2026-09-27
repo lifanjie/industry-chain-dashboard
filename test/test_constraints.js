@@ -37,17 +37,14 @@ section("1. 命令拆分与断言站点统计");
 section("2. 文档数字自检 —— 必须能报错，也必须不误报");
 {
   const claims = [{ id: "t", file: "AGENTS.md", re: /模块数 = (\d+)/g, what: "模块数", expect: () => [70] }];
-  const ok = C.checkDocClaims({ "AGENTS.md": "模块数 = 70" }, claims);
-  chk("数字相符 ⇒ 通过", ok.length === 1 && ok[0].ok === true);
+  const ok = C.checkDocClaims({ "AGENTS.md": "模块数 = 70" }, claims); chk("数字相符 ⇒ 通过", ok.length === 1 && ok[0].ok === true);
   const bad = C.checkDocClaims({ "AGENTS.md": "模块数 = 68" }, claims); chk("★ 数字不符 ⇒ 报错并写出「写 X，实测 Y」", bad[0].ok === false && /写 68，实测 70/.test(bad[0].detail), bad[0].detail);
   const gone = C.checkDocClaims({ "AGENTS.md": "这句话被删掉了" }, claims); chk("★ 句子被删 ⇒ 判失败（删句子不算过门）", gone[0].ok === false && /找不到/.test(gone[0].detail));
   const noProbe = C.checkDocClaims({ "AGENTS.md": "模块数 = 70" }, [{ id: "t", file: "AGENTS.md", re: /模块数 = (\d+)/g, what: "x", expect: () => null }]); chk("★ 取不到实测值 ⇒ 判失败（门禁自身故障不得静默放行）", noProbe[0].ok === false && /无法取得实测值/.test(noProbe[0].detail));
   const multi = C.checkDocClaims({ "AGENTS.md": "模块数 = 70 和 模块数 = 68" }, claims); chk("★ 同一数字出现多次：任一处写错即失败", multi[0].ok === false && /写 68/.test(multi[0].detail));
   const missFile = C.checkDocClaims({}, claims); chk("被核对的文档不存在 ⇒ 失败", missFile[0].ok === false && /不存在/.test(missFile[0].detail));
-  /* ★ 两台"带宽 claim"的带宽**只许收窄**（2026-09-27 收窄后加的守卫）：防"数字红了就放宽带宽"——
-   *   `constraints_baseline.json` **不记 tol** ⇒ 没有别的机器门看着它，不钉住就能悄悄回到 ±25/±10/±3。 */
-  const gTol = id => (C.DOC_CLAIMS.filter(x => x.id === id)[0] || {}).tol || [];
-  const leTol = (a, b) => a.length === b.length && a.every((x, i) => x <= b[i]);
+  /* ★ 两台"带宽 claim"的带宽**只许收窄**：`constraints_baseline.json` **不记 tol** ⇒ 没有别的机器门看着它（防"数字红了就放宽带宽"） */
+  const gTol = id => (C.DOC_CLAIMS.filter(x => x.id === id)[0] || {}).tol || []; const leTol = (a, b) => a.length === b.length && a.every((x, i) => x <= b[i]);
   chk("★ 高波动 claim 的带宽只许收窄：ws-size ≤ [12,2,1] / requires ≤ [4,8] / ws-code-mb ≤ [1]",
     leTol(gTol("ws-size"), [12, 2, 1]) && leTol(gTol("requires"), [4, 8]) && leTol(gTol("ws-code-mb"), [1]));
   /* ★ 带宽：高波动数字（每加一个文件就变的 require 处数）必须容忍轻微滞后，否则规矩变成流程噪音 */
@@ -56,8 +53,11 @@ section("2. 文档数字自检 —— 必须能报错，也必须不误报");
   chk("★ 超出带宽（70-11）⇒ 报错并写明容差", (() => { const r = C.checkDocClaims({ "AGENTS.md": "数字 = 59" }, tolClaims)[0]; return r.ok === false && /容差/.test(r.detail); })());
   chk("★ 带宽不掩盖真陈旧（原来写 149、实测 168 = 差 19）", C.checkDocClaims({ "AGENTS.md": "数字 = 149" }, [{ id: "t3", file: "AGENTS.md", re: /数字 = (\d+)/g, what: "x", tol: [10], expect: () => [168] }])[0].ok === false);
   chk("不带 tol ⇒ 仍要求精确相等", C.checkDocClaims({ "AGENTS.md": "数字 = 71" }, [{ id: "t4", file: "AGENTS.md", re: /数字 = (\d+)/g, what: "x", expect: () => [70] }])[0].ok === false);
-  /* ★ 2026-09-27：环路方案与 AGENTS.md 的工作树数字都进了 claim 表 —— 逐条喂**假数字**必须报错
-   *   （`ws-size` 那条是**带宽** claim：9999 文件 / 999 MB / 3% 三种全在带宽之外 ⇒ 必须报错） */
+  /* ★ AGENTS.md **字节预算**（2026-09-27 用户点名）：超了 DSH 会把注入 AI 的副本**静默截断**（实测 65641 ⇒ 65244） */
+  chk("★ agents-budget：正好等于预算 ⇒ 通过（按 ≤ 判）", C.agentsBudget(C.AGENTS_BUDGET).ok === true);
+  chk("★ agents-budget：超一个字节 ⇒ 报错并提示「精简 / 搬去 docs/」", (() => { const r = C.agentsBudget(C.AGENTS_BUDGET + 1); return r.ok === false && /精简/.test(r.detail) && /docs\//.test(r.detail); })());
+  chk("★ agents-budget：**读不到**也不许当通过（门禁自身故障）", C.agentsBudget(null).ok === false);
+  /* ★ 2026-09-27：环路方案与 AGENTS.md 的工作树数字都进了 claim 表 ⇒ 逐条喂**假数字**必须报错（`ws-size` 那条是带宽 claim） */
   const FALSE_DOC = { "loop-rules": "**表里就是这 99 条**", "loop-phases": "清单共 9 个", "loop-chain-steps": "（12 步收盘链）", "loop-ledger-cap": "保留最近 999 轮", "loop-recent-days": "`--recent-days`（默认 8）", "ws-size": "工作树（**不含** `.git` / `node_modules`）实测 **9999** 个文件 / **999** MB，其中 **3**%", "ws-code-mb": "真正的源码/配置/测试/文档只有 **999** MB" };
   Object.keys(FALSE_DOC).forEach(id => { const c = C.DOC_CLAIMS.filter(x => x.id === id)[0]; const r = c ? C.checkDocClaims({ [c.file]: FALSE_DOC[id] }, [c])[0] : { ok: false }; chk("★ 文档 claim `" + id + "` 抓到假数字", c != null && r.ok === false); });
 }

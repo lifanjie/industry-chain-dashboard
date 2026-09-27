@@ -6,8 +6,7 @@
 > ⚠ 这组数**每天都在变**（`data/` 逐日追加、停车区随归档增删）⇒ **唯一实现是 `node scripts/ws_size.js`**，
 > 正文只引用它的输出；门禁按**带宽**盯着"量级跑偏或口径被悄悄换掉"（带宽写在 `scripts/constraints.js`
 > 的 `ws-size` / `ws-code-mb` 两条 claim 的 `tol` 里（±12/±2/±1，**只许收窄**）—— 别再往这一页抄一份数字），不抓每天的正常增长。
-> 改造前 P0 那份**按文件名分类**的快照（269 文件 / 45.8MB / 非源码 85%）在
-> `docs/AI改码效率核查.md` §3.1 —— 那是**历史**，别再拿它当现状。
+> 改造前 P0 的按文件名快照（269 文件 / 45.8MB / 非源码 85%）在 `docs/AI改码效率核查.md` §3.1 —— **历史**，别当现状。
 > ⚠ **工程化改造已完成（分层目录）**：方案见 `docs/工程化改造方案.md`，逐文件分类见 `docs/仓库清单.md`，
 >   **结构评估与后续优化**见 `docs/工程结构评估与优化方案.md`，量化基线见 `node scripts/structure_audit.js --write`。
 >   P0–P7 已完成：原料 → `archive/research/`、开发期输出 → `archive/dev-out/`、
@@ -94,6 +93,7 @@
        `loop-chain-steps`（"13 步"收盘链）· `loop-ledger-cap`（台账"200 轮"上限）· `loop-recent-days`（R6"默认 7"）。
        ⚠ 加这套 claim 的**当天就抓到一处真漂移**：那份文档写着 `test_loop_safety（71 项）` 而 `assert_counts`
        基线记的是 **73**。行数这类"每改必变"的数字**不进** claim（盯行数的是 ② 的长度棘轮）。
+     ⓗ **说明书体积**（2026-09-27）：`AGENTS.md` ≤ **65200 字节**（实测截断点 65244）⇒ **加字必须先减字**。
      改 `sw.js` 的 CACHE 或 SHELL 后跑 **`npm run constraints:update`** 同步基线（拒绝绕过那条除外）。
   ⑦ **运行期断言数棘轮**（= `node scripts/assert_counts.js`；**不进 lint，只进 `npm run check`**）——
      ⑥ 的"断言站点棘轮"数的是**源码里的 `chk(` 次数**，拦不住 `if (false) chk(...)` / 提前 `return` /
@@ -368,12 +368,12 @@
 
 | 文件 | 大小 | 说明 |
 |---|---|---|
-| `data/daily_bars_long.js` / `data/daily_bars.js` | **≈17MB / 0.5MB** | 日线长/短历史，`bars_fetch.js` 生成。⚠ **逐日增长**，量级以 `node scripts/ws_size.js` 为准（别再往这一页抄精确值） |
+| `data/daily_bars_long.js` / `data/daily_bars.js` | **≈17MB / 0.5MB** | 日线长/短历史，`bars_fetch.js` 生成。⚠ **逐日增长**，量级以 `node scripts/ws_size.js` 为准 |
 | `data/flows_long.js` | 7.7MB（**12 行**） | 资金流长历史，一行 ~650KB，**读一行就废掉一段上下文** |
 | `data/cyq_bars_long.js` / `data/cyq_data.js` / `data/cyq_trend.js` / `data/cyq_hist.js` | ≈4.9MB（合计） | 筹码长历史与快照，`cyq_fetch.js` 生成 |
 | `data/index_bars.js`、`data/events_data.js`、`data/character_data.js`、`data/fin_data.js`、`data/h1_data.js`、`data/sectors_data.js`、`data/history_recent.js`、`data/picks_data.js`、`data/night_data.js` | 0.06–0.78MB | 收盘链生成 |
 | `data/picks_log.json`（**单行 0.7MB**）、`data/market_latest.json`、`data/alerts_log.json`、`data/leftside_watch.json`、`data/walkforward.json` | | 运行期状态/台账（P4 起都在 `data/`） |
-| `dist/dashboard-deploy.zip` | **≈12MB**（`--slim` ≈3.3MB） | 部署包产物（`node tools/pack_deploy.js` 可重生成；大小随打包清单变，以它的输出为准） |
+| `dist/dashboard-deploy.zip` | **≈12MB**（`--slim` ≈3.3MB） | 部署包产物（`node tools/pack_deploy.js` 可重生成，以它的输出为准） |
 | `archive/research/` 下的 `art_*.html`、`jk*.html`、`sina_*.html`、`jsst_*.html`、`zhk_ss.html`、`rf_*.html/txt`、`ls_*.txt`、`qt.txt` | 2.5MB | 2026-08 抓取的文章/财报原始原料，**无代码引用**，只作人工参考（P1 已归档，勿再放回根目录） |
 | `archive/dev-out/` 下的 `_*.txt` / `*.log` | 2.2MB | 开发期一次性脚本的历史输出与日志，可重生成（P1 已归档） |
 | `backups/`、`history_quarantine/`、`*.bak`、`*.pre400` | **≈93MB** | 备份与迁移前副本，**不是源码**。⚠ 逐清理周期变化 ⇒ 明细看 `node scripts/cleanup.js` |

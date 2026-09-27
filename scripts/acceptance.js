@@ -90,8 +90,12 @@ const audit = run(["scripts/structure_audit.js", "--write"]);
 
   /* lint 只跑一次，两个 P2 项 + 一个 P3 项共用它的输出 */
   const lint = run(["scripts/lint.js"]);
+  /* ★ 2026-09-27：lint **没跑通**时这两项的详情会印出「输出称 0 条」，读的人会以为"规则集没了" ——
+   *   真实原因是 lint 自己红了（实测：AGENTS.md 超字节预算时这两项都报"0 条/0 处"）。
+   *   ⇒ 详情里先说清"lint 未跑通 + 退出码"，再说解析结果。 */
+  const lintBad = lint.code === 0 ? "" : "⚠ lint 退出码 " + lint.code + "（未跑通）⇒ 本项无法判定，先修 lint：";
   add("P2", "内联 on* 清零 + CSP 前置满足", /内联 on\* = 0（页面与合并源都是）/.test(lint.out) && lint.code === 0,
-    (lint.out.match(/内联 on\* 共 \d+ 处[^\n]*/) || ["?"])[0]);
+    lintBad + (lint.out.match(/内联 on\* 共 \d+ 处[^\n]*/) || ["?"])[0]);
   add("P2", "CSP 已收紧为强制", /"Content-Security-Policy":/.test(read("server.js")) && !/"Content-Security-Policy-Report-Only":/.test(read("server.js")),
     "server.js 头名 = Content-Security-Policy，无 -Report-Only");
 
@@ -102,7 +106,7 @@ const audit = run(["scripts/structure_audit.js", "--write"]);
   const listedN = declared[2] ? declared[2].split("/").map(s => s.trim()).filter(Boolean).length : 0;
   const headings = (read("scripts/lint.js").match(/log\("[①-⑩]/g) || []).length;
   add("P3", "自研 lint 规则集（自推导）", lint.code === 0 && declaredN >= 6 && declaredN === listedN && declaredN === headings,
-    "输出称 " + declaredN + " 条 / 列出 " + listedN + " 条 / lint.js 有 " + headings + " 个规则标题" + (declared[2] ? "：" + declared[2] : ""));
+    lintBad + "输出称 " + declaredN + " 条 / 列出 " + listedN + " 条 / lint.js 有 " + headings + " 个规则标题" + (declared[2] ? "：" + declared[2] : ""));
 }
 {
   add("P3", "roadmap 按季归档", exists("docs/roadmap/2026-Q3.md") && exists("scripts/archive_roadmap.js"),
