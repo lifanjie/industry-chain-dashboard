@@ -1355,3 +1355,52 @@ attention = []        needsHuman = false        ← ✗
 （`test_loop_cleanup.js` 201/800、`test_loop_cli.js` 752/800 还有余量）；
 ⑤ 本轮**只覆盖了载荷↔聚合这一条线**；同类的"**人看的那一面 ↔ 机器面**"（`showStatus` 的散文 vs JSON 字段）
 还没有逐条对拍 —— 下一轮候选。
+
+## 二百九十八、"两个视图不许各说各话"逐项对拍 ⇒ 抓到连续未消的明细只有人看得到（N94）（2026-09-28）
+
+**先观测**（固定顺序）：`git log -1` = `cd49b55`、`git status --porcelain` **空**；
+`node scripts/loop.js --once --dry` ⇒ 第 **31** 轮、诊断 **6** 条（blocker **0** / warn 2 / info 4）、计划 **0** 个、收敛、**exit 0**。
+台账仍是 **30 轮 / 证据包 30/30 / attention 2 条** ⇒ 数据侧不用动，本轮只动代码。
+
+**做法**：N93 把"载荷 ↔ 聚合面"钉住了，但**两个视图之间**一直只有一条粗判据
+（`test_loop_cli.js` §4 的 `needsHuman === (attention.length > 0)`）。这一轮按
+"**人看面说了什么 ↔ 机器面能不能读到同一件事**"逐项对拍 16 个事实（轮数 / 首轮 / 形状不对 / 并发留证 /
+停着轮数 / 读不出的侧文件 / 无留证回滚 / 待办动作数 / 证据包核对与缺失 / 回滚留证可用与不可用 /
+台账与证据包写失败 / 连续未消 / 需要人看的条数），**抓到一处真缺口**：
+
+| | 人看面（`--status`） | 机器面（`--status --json`） |
+|---|---|---|
+| 连续 ≥3 轮未消 | **逐项列**：`flow.carried` —— 连续 30 轮 · `flow.missing-old` —— 30 · `flow.missing-recent` —— 30 · `health.unobserved` —— 10 | 只有一句**不点名**的「4 项**连续 ≥3 轮未消**」；**整个 JSON 里连 `flow.carried` 这个字符串都不出现**（实测 30 个顶层键，无 `repeats`） |
+
+后果很具体：**只读 JSON 的 agent 知道"有条数"却不知道是哪个 issue 在反复报警** ⇒ 无法回答那句警告的全部用意
+——「该不该重打同一轮」（★ N8 加这行就是为了这个）。
+
+**做了什么**（不碰任何基线）：`statusJson()` 透出 `repeats: [{id, rounds}]`（**同一份** `loop_diag.repeats()`，
+不另算"连续几轮"的逻辑）；`note` 把它归进**最近 10 轮**那组并写明用途。
+⚠ **一处口径差是有意的、不按字面比**：人看面列的是**逐项明细**（函数返回 4 项），而 `attention` 那句里的
+「N 项」数是**触发该项的聚合条条数**（此处 1 条）—— 两边都不是错的，所以判据比的是"**明细逐项相同**"。
+探针一开始按字面比，把这条口径差当成了第二处缺口，**是判据写错、不是代码错**。
+
+**守卫**：`test/test_loop_cleanup.js` §5（3 项）—— ① 真台账上人看面逐项与 `repeats[]` **逐项相同**；
+② 每个条目的 `rounds` **真能在台账里数出来**（从末轮往回数同一 id 的连续次数，且 ≥3）——
+防"把条数抄成项数 / 把 id 抄错"这类只有真查才看得出的漂移；③ 机器面既能读条数（`attention` 汇总）
+又能读 id（`repeats[]`）。顺带把"必需的键"清单补上 `repeats`、`note` 逐键核的标准 29 → **30**。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_cleanup.js` | **18 项全通过**（15 → 18） |
+| 两面明细对拍（真台账） | 人看与机器**逐项一致**：`flow.carried@30`、`flow.missing-old@30`、`flow.missing-recent@30`、`health.unobserved@10` |
+| `node test/test_loop_cli.js` | **74 项全通过**（必需键清单加了 `repeats`，`note` 逐键核 30/30 无遗漏） |
+| `npm run check` | **exit 0** —— lint 6 条全绿、验收 16 项、`assert-counts` 全部未下降 |
+
+**判据命令**：`node test/test_loop_cleanup.js` · `node test/test_loop_cli.js` · `npm run check`。
+
+**还剩什么**：① 对拍用的探针**没留在仓库**（`scripts/acceptance.js` 把 `tools/dev` 钉在 ≤15 文件，
+加了当场红）⇒ 结论只以常驻判据形式留下，与 N93 同一处置；② **记基线**仍等你点头
+（`test_loop_cleanup.js` 现 **18** 项、`test_loop_cli.js` 74、`test_loop_docs.js` 8 都没进 `assert_counts`）；
+③ **加锁**、**并回命令** 仍等你拍板；④ 长度：`loop_core.js` 450/450、`test_loop_safety.js` 580/582、
+`test_loop_regressions.js` 800/800、`test_loop_report.js` 800/800（`test_loop_cleanup.js` 244/800、`test_loop_cli.js` 753/800）；
+⑤ 下一轮候选：本轮对拍的是 `--status` 这一对视图 —— **`--dry` / `--once --json` 那一对**（轮内记录 vs 进度散文）
+还没逐项对拍。

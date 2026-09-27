@@ -181,8 +181,31 @@ chk("★ N93：**真台账**上同一个事实两处一致：载荷侧每个非�
     return facts.filter(([k, on, re]) => on && !re.test(att)).length === 0 && facts.filter(([, on]) => on).length >= 1; })(),
   (() => { const j = statJson(path.dirname(REAL_BRIEFS)); return j ? "真台账 " + j.rounds + " 轮 / attention " + j.attention.length + " 条 / needsHuman=" + j.needsHuman : "（真台账读不出来）"; })());
 
-/* ---------------- 5. 这三节**只许在重定向过的目录里删东西**（守卫不许把真 data/ 真 dist/ 当靶子） ---------------- */
-sec("5. 删除类用例的**靶子**必须是重定向过的临时目录（真 `data/` / 真 `dist/` 一个文件都不许少）");
+/* ---------------- 5. 两面**同一份事实**：连续未消的**明细**不许只给人看（N94） ---------------- */
+sec("5. 「连续 ≥3 轮未消」到底是哪几项：人看面列了 id+轮数，机器面也必须点得出名字（此前只有一句不点名的汇总）");
+/** 真跑 `loop.js --status`（人看面）：只读命令，不动文件。 */
+const statusText = (d) => txt(spawnSync(process.execPath, [P("scripts", "loop.js"), "--status", "--dir=" + d], { encoding: "utf8", timeout: 120000 }));
+const REAL_DATA = path.dirname(REAL_BRIEFS);
+const realHuman = statusText(REAL_DATA), realJson = statJson(REAL_DATA);
+const hRepeats = [...String(realHuman).matchAll(/·\s*([a-z][\w.-]+)\s*——\s*连续\s*(\d+)\s*轮/g)].map(m => m[1] + "@" + m[2]).sort();
+const jRepeats = ((realJson && realJson.repeats) || []).map(x => x.id + "@" + x.rounds).sort();
+chk("★ N94：真台账上，人看面逐项列的「id —— 连续 N 轮」与机器面 `repeats[]` 的 `{id, rounds}` **逐项相同**（同源口径：都由 `loop_diag.repeats()` 产出，两面不许各算一份）",
+  hRepeats.length >= 1 && JSON.stringify(hRepeats) === JSON.stringify(jRepeats),
+  "人看 " + JSON.stringify(hRepeats) + " / 机器 " + JSON.stringify(jRepeats));
+chk("★ N94：`--status --json` 的每个 `repeats[]` 条目都必须 **真能在同一份台账里数出来**（拿 `rounds` 反查：从末轮往回，同一 id 连续出现 `rounds` 次）—— 防「把条数抄成项数 / 把 id 抄错」这类只有真查才看得出的漂移",
+  (() => {
+    const led = JSON.parse(fs.readFileSync(path.join(REAL_DATA, "loop_log.json"), "utf8")), rows = led.rounds;
+    const cnt = (id) => { let n = 0; for (let i = rows.length - 1; i >= 0; i--) { if ((rows[i].issues || []).indexOf(id) < 0) break; n++; } return n; };
+    return jRepeats.length >= 1 && jRepeats.every(x => { const id = x.split("@")[0]; return Number(x.split("@")[1]) === cnt(id) && cnt(id) >= 3; });
+  })(),
+  "逐项反查通过：" + jRepeats.join("、"));
+chk("★ N94：**明细**在机器面可读（不只是「有条数」）：`attention` 里那句汇总点出条数，`repeats[]` 点出 id —— 只读 JSON 的 agent 由这两项就能回答「该不该重打同一轮」（N8 那句警告的全部用意）",
+  !!realJson && (realJson.attention || []).some(x => /连续 ≥3 轮未消/.test(x)) &&
+  (realJson.repeats || []).length > 0 && (realJson.repeats || []).every(x => typeof x.id === "string" && typeof x.rounds === "number"),
+  "attention 含汇总=" + (realJson ? (realJson.attention || []).some(x => /连续 ≥3 轮未消/.test(x)) : "?") + " / repeats 条数=" + jRepeats.length);
+
+/* ---------------- 6. 这三节**只许在重定向过的目录里删东西**（守卫不许把真 data/ 真 dist/ 当靶子） ---------------- */
+sec("6. 删除类用例的**靶子**必须是重定向过的临时目录（真 `data/` / 真 `dist/` 一个文件都不许少）");
 const realAfter = { briefs: snapDir(REAL_BRIEFS), dist: snapDir(REAL_DIST) };
 chk("★ N92：本套件跑完，真 `data/loop_briefs/` 与真 `dist/` 的**文件名集合逐字未变**（所有 `--apply` 都只落在 `DSH_*_DIR` 指向的临时目录里）",
   realBefore.briefs === realAfter.briefs && realBefore.dist === realAfter.dist &&

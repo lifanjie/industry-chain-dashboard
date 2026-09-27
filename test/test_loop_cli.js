@@ -57,7 +57,8 @@ chk("★ N61：`--dry --json` ⇒ stdout **整体**可解析成 JSON（不是「
 const rSj = run(["--status", "--json", "--dir=" + dEmpty]), jSj = parseJson(rSj.stdout);
 const NEED = ["ledger", "rounds", "firstRound", "detailFrom", "quarantined", "badRounds", "conflicts", "lastRound", "waits", "attention", "needsHuman", "note",
   "shapeEvidence", "ledgerError", "rollback", "revertedNoEvidence", "ledgerNotWritten", "quarantineError",
-  "shapeEvidenceFresh", "shapeEvidenceError", "rootMismatch", "parkedRounds", "unreadableConflicts", "parkedNumbers", "collisionNumbers", "fieldFrom"];   /* ★ N63 + ★ N71 + ★ N72 + ★ N74 + ★ N77/N79 并发留证 + ★ N84 fieldFrom */
+  "shapeEvidenceFresh", "shapeEvidenceError", "rootMismatch", "parkedRounds", "unreadableConflicts", "parkedNumbers", "collisionNumbers", "fieldFrom",
+  "repeats"];   /* ★ N63 + ★ N71 + ★ N72 + ★ N74 + ★ N77/N79 并发留证 + ★ N84 fieldFrom + ★ N94 repeats（连续未消的明细） */
 chk("★ N61：`--status --json` ⇒ 整体可解析，且**必需键一个不少**（下游脚本就按这些键读）",
   rSj.status === 0 && !!jSj && NEED.every(k => Object.prototype.hasOwnProperty.call(jSj, k)),
   "缺：" + (jSj ? (NEED.filter(k => !Object.prototype.hasOwnProperty.call(jSj, k)).join(",") || "无") : "（解析失败）"));
@@ -607,12 +608,12 @@ const d26 = path.join(tmp, "d26"); fs.mkdirSync(d26, { recursive: true });
 const j26 = parseJson(run(["--status", "--json", "--dir=" + d26]).stdout);
 const keys26 = j26 ? Object.keys(j26).filter(k => k !== "note") : [];
 const un26 = j26 ? keys26.filter(k => String(j26.note).indexOf(k) < 0) : ["（解析失败）"];
-chk("★ N86：29 个键**一个不漏**地在 `note` 里点过名（实测旧 note 只提了 **10/29** ⇒ 只读载荷的 agent 得靠猜窗口口径），且窗口口径真的写清了（「最近 10 轮」「只看台账」都在）",
-  !!j26 && keys26.length >= 25 && un26.length === 0 && /最近 10 轮/.test(j26.note) && /只看台账/.test(j26.note),
+chk("★ N86：30 个键**一个不漏**地在 `note` 里点过名（实测旧 note 只提了 **10/29** ⇒ 只读载荷的 agent 得靠猜窗口口径；★ N94 加 `repeats` 后是 30 个），且窗口口径真的写清了（「最近 10 轮」「只看台账」都在）",
+  !!j26 && keys26.length >= 26 && un26.length === 0 && /最近 10 轮/.test(j26.note) && /只看台账/.test(j26.note),
   "键 " + keys26.length + " 个 / note 未提到：" + (un26.join(",") || "无") + " / note 长度 " + (j26 ? String(j26.note).length : 0));
-chk("★ N86 自测（守卫不许空转）：拿一份**只提一两个键**的合成 note 去比 ⇒ 必须判出 ≥25 个键没被点名（这条规则确实有牙齿）",
-  (() => { const fake = "口径索引：只提了 ledger 与 attention 两个键"; return keys26.filter(k => fake.indexOf(k) < 0).length >= 25; })(),
-  "（合成 note 下「漏掉」的键数 ≥25 ⇒ 上面那条不是恒真）");
+chk("★ N86 自测（守卫不许空转）：拿一份**只提一两个键**的合成 note 去比 ⇒ 必须判出 ≥26 个键没被点名（这条规则确实有牙齿）",
+  (() => { const fake = "口径索引：只提了 ledger 与 attention 两个键"; return keys26.filter(k => fake.indexOf(k) < 0).length >= 26; })(),
+  "（合成 note 下「漏掉」的键数 ≥26 ⇒ 上面那条不是恒真）");
 
 /* ---------------- 27. 读命令的"只读"扫尾：证据文件在场 / 数据根是文件 等状态也不许写（N87） ---------------- */
 sec("27. 读命令在**更多状态**下也不许写（N87 的全矩阵扫描 56/56 干净；这里钉住 §24 没覆盖的那几个状态）");

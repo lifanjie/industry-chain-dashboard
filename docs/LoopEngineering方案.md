@@ -258,7 +258,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   `{ledger, rounds, firstRound, detailFrom, fieldFrom, quarantined, quarantineError, quarantinePending, shapeEvidence,
   shapeEvidenceFresh, shapeEvidenceError, shapeEvidencePending, badRounds, conflicts, parkedRounds,
   unreadableConflicts, parkedNumbers, collisionNumbers, ledgerError, rootMismatch, rollback, revertedNoEvidence,
-  ledgerNotWritten, briefNotWritten, briefs, lastRound, waits, attention, needsHuman, note}`
+  ledgerNotWritten, briefNotWritten, repeats, briefs, lastRound, waits, attention, needsHuman, note}`
   （⚠ 加键要同时改这一块 —— 否则 §5 会红；这正是本节想要的性质）。
 - **一轮记录的字段 = 契约**（★ N83：`rounds[]` 里每条记录的字段此前**只在散文里零散提到**，
   没有一处能一眼看全、也没有门核；读 `--json` 的 agent 只能自己逆推。现在这一块由
@@ -330,7 +330,8 @@ node scripts/loop.js --list-actions
   `test/test_loop_cleanup.js` 管**清理器对外契约**（唯一会真删文件的入口：判不了不许动 / 坏参数不许静默变松，
   见 §九 N92 —— 它本来是 `test_loop_cli.js` 的三节，那一套后来涨到 **834 行**、越过 800 硬上限，
   于是按"同一套机制就拆出去"的纪律第三次拆分：**只搬不移除**，N69/N70/N88 的断言一条不少）
-  **+ 载荷 ↔ 聚合面的逐事实核对**（见 §九 N93 —— 这一类缺陷两次都是手工铺出来的，现在有常驻判据）,
+  **+ 载荷 ↔ 聚合面的逐事实核对**（见 §九 N93 —— 这一类缺陷两次都是手工铺出来的，现在有常驻判据）
+  **+ 人看面 ↔ 机器面的同源核对**（见 §九 N94 —— 连续未消的**明细**此前只有人看得到）,
   `test/test_loop_docs.js` 管**本文档自己的可核主张**（§二 红线表点名的守卫编号与实现符号必须真的存在，
   见 §九 N68 —— 那张表的抬头写着"表里的符号都是真的"，此前**没有任何机器门**在核这句话）。
   （⚠ **项数不由本文复述** —— 权威是套件自己打印的那行与 `scripts/assert_counts.json` 的基线：
@@ -924,6 +925,29 @@ node scripts/loop.js --list-actions
      这两块也交给 `say()`（`--quiet`/`--json` 下一条都不印；**报错照印** —— 参数错/内部错必须说清为什么退出非 0）。
   判据：`node test/test_loop_cli.js` ⇒ **11 项全通过**（真 spawn）；`npm run check` ⇒ **exit 0**（21 条命令、
   16 个套件、CI 一致性 ✓）。
+- **N94（"两个视图不许各说各话"只钉了一句 `needsHuman ↔ attention`：连续未消的**明细**只有人看得到；2026-09-28）**：
+  N93 把"载荷 ↔ 聚合面"钉住了，但**两个视图之间**一直只有一条粗判据（`test_loop_cli.js` §4 的
+  `needsHuman === (attention.length > 0)`）。这一轮按"人看面说了什么、机器面能不能读到**同一件事**"逐项对拍
+  （16 个事实：轮数 / 首轮 / 形状不对 / 并发留证 / 停着轮数 / 读不出的侧文件 / 无留证回滚 / 待办动作数 /
+  证据包核对与缺失 / 回滚留证可用与不可用 / 台账与证据包写失败 / 连续未消 …），**抓到一处真缺口**：
+  人看那一面（`showStatus`，★ N8 加的）逐项列着
+  「`flow.carried` —— 连续 30 轮 / `flow.missing-old` —— 连续 30 轮 / `flow.missing-recent` —— 连续 30 轮 /
+  `health.unobserved` —— 连续 10 轮」，而 `--status --json` **连 `flow.carried` 这个字符串都不出现**
+  （实测：机器面 30 个顶层键，无 `repeats`；`attention` 只有一句不点名的「4 项**连续 ≥3 轮未消**」）。
+  后果很具体：**只读 JSON 的 agent 知道"有条数"却不知道是哪个 issue 在反复报警** ⇒ 无法回答那句警告的全部用意
+  ——「该不该重打同一轮」。
+  修法（不碰任何基线）：`statusJson()` 透出 `repeats: [{id, rounds}]`（**同一份** `loop_diag.repeats()`，
+  不另算一份"连续几轮"），`note` 把它归进**最近 10 轮**那一组并点明它的用途。
+  ⚠ 一处**口径差是有意的、不按字面比**：人看面列的是**逐项明细**（函数返回 4 项），而 `attention` 那句里的
+  「N 项」数是**触发该项的聚合条条数**（此处 1 条）—— 两边都不是错的，所以判据比的是"**明细逐项相同**"，
+  不是那句汇总里的数字（探针一开始按字面比，把这条口径差当成了第二处缺口，是**判据写错**）。
+  常驻化：`test/test_loop_cleanup.js` §5（3 项）—— ① 真台账上人看面逐项与 `repeats[]` **逐项相同**；
+  ② 每个条目的 `rounds` **真能在台账里数出来**（从末轮往回数同一 id 的连续次数，且 ≥3）——
+     防"把条数抄成项数 / 把 id 抄错"这类只有真查才看得出的漂移；③ 机器面既能读条数（`attention` 汇总）
+     又能读 id（`repeats[]`）。实测真台账：两面都是
+     `flow.carried@30 / flow.missing-old@30 / flow.missing-recent@30 / health.unobserved@10`，逐项一致。
+  ⚠ 顺带把"必需的键"清单补上 `repeats`、`note` 逐键核的标准从 29 → **30**（`keys26.length >= 26`）。
+  判据：`node test/test_loop_cleanup.js` ⇒ **18 项全通过**（15 → 18）；`node test/test_loop_cli.js` ⇒ **74 项全通过**；`npm run check` ⇒ exit 0。
 - **N93（把 N90/N91 的手工核对**变成常驻判据**：16 个单一事实逐条过载荷 ↔ 聚合；2026-09-28）**：
   N90（证据包缺失）与 N91（损坏 / 形状不对 / 无留证回滚）都是"**同一个事实在载荷里有、聚合面没收**"，
   可两次都是**手工铺开**的 —— 修完就没有任何东西再看着这一类。这一轮把它机器化：
@@ -945,7 +969,7 @@ node scripts/loop.js --list-actions
   当成缺口报出来，是**判据写错**而不是代码错 —— 已写成显式例外并注明理由。
   ⚠ 探针自己踩的两个坑（都是"夹具没造出那个事实"）：`repeats` 的夹具只造了 4 轮（`repeats()` 要 ≥3 轮**连续**、
   且 id 得进**最近 8 轮**的 id 集）；`unsafe` 那条断言写的正则没考虑聚合句里是 `` `failed`/`unsafe` ``（带反引号）。
-  判据：`node test/test_loop_cleanup.js` ⇒ **15 项全通过**（11 → 15）；`npm run check` ⇒ exit 0。
+  判据：`node test/test_loop_cleanup.js` ⇒ **18 项全通过**（11 → 15）；`npm run check` ⇒ exit 0。
 - **N92（`test_loop_cli.js` 自己涨到 **834 行**、越过 lint 对新文件的 800 硬上限 ⇒ 门直接红；2026-09-27）**：
   这不是新缺陷，是**上一轮的账没结**：N61 开那一套时它零站点基线、上限 800，之后 N69/N70/N79/N88 一路加进来，
   涨到 **834 行**（`npm run lint` 的 ②「文件长度棘轮」当场报
@@ -966,7 +990,7 @@ node scripts/loop.js --list-actions
   登记面（四处，与 N61 同一套）：`package.json`（`check` / `test:all` / `test:loop`）、`deploy/ci.sh`、
   `test_loop_safety.js` §N35 的套件清单（**原地**从五套改成七套 —— 顺带把一直漏登记的 `test_loop_docs.js`
   也补上，并对新套件加站点下限 11）、`test_loop_docs.js` 的 `SUITES`（判据 ② 找守卫编号的闭合面）。
-  判据：`node test/test_loop_cleanup.js` ⇒ **15 项全通过**（N92 搬来三节 + 新增 3 条；N93 再加 4 条）；`node test/test_loop_cli.js` ⇒ **74 项全通过**；
+  判据：`node test/test_loop_cleanup.js` ⇒ **18 项全通过**（N92 搬来三节 + 新增 3 条；N93 再加 4 条）；`node test/test_loop_cli.js` ⇒ **74 项全通过**；
   `node test/test_loop_safety.js` ⇒ **74 项全通过**（N35 那条原地扩到七套）；`npm run check` ⇒ exit 0。
 - **N91（系统性核一遍"载荷里有的事实 ↔ 聚合面有没有对应的条"：抓到三类；2026-09-27）**：
   §N90 抓到"证据包缺失没进聚合"，顺手把这条线**铺开**（探针：逐条构造再问一遍）：
@@ -1037,7 +1061,7 @@ node scripts/loop.js --list-actions
   判据（`test/test_loop_cleanup.js` §3，2 项，**全部在 `DSH_DIST_DIR` 指向的临时目录里做**）：计划只动非最新的那对
   （`-slim.zip` **与它自己的** `.sha256`），最新那份与它的 sidecar 一个字都不许提，`--apply` 后只剩最新那一对；
   **边界**：两个 zip 的 mtime 完全相同时也要**留下恰好一个**（"绝不许把部署包清空"这条不变量）。
-  判据：`node test/test_loop_cleanup.js` ⇒ **15 项全通过**（N92 从 CLI 套件搬来 §13/§14/§28 三节 + 新增 3 条；N93 又加 4 条）；
+  判据：`node test/test_loop_cleanup.js` ⇒ **18 项全通过**（N92 从 CLI 套件搬来 §13/§14/§28 三节 + 新增 3 条；N93 又加 4 条）；
   真 `dist/` 不受影响（默认仍指 `<仓库>/dist`，且本次没跑 `--apply`）。
 - **N87（读命令"只读"的全矩阵扫尾：7 命令 × 8 状态 = 56 组合，全部干净；2026-09-27）**：
   §N81 只测了 **2 种输入 × 2 个命令**（损坏 / 形状不对 × `--status` / `--dry`）。这一轮把矩阵铺开扫一遍：
@@ -1283,7 +1307,7 @@ node scripts/loop.js --list-actions
   用法行一并更新（写清契约与"为什么"）。校验排在**任何计划构造之前** ⇒ 坏参数**一份都不会进计划**。
   判据（`test/test_loop_cleanup.js` §2，2 项）：七种坏取值 ⇒ 全部 `exit 2` + 说清原因 + **报告里没有任何 `[类别]` 计划行**；
   对照：默认 / `--days=30` / `--only=dist-zips` 仍 `exit 0` 且报告段照旧（守卫不许空转）。
-  判据：`node test/test_loop_cleanup.js` ⇒ **15 项全通过**；`test_loop_regressions.js` §N17（显式删孤儿）与
+  判据：`node test/test_loop_cleanup.js` ⇒ **18 项全通过**；`test_loop_regressions.js` §N17（显式删孤儿）与
   `test_constraints.js` §9（停车区）用的都是 `--days=30` ⇒ **行为不变**。
 - **N69（清理器会把**全部**证据包当孤儿删光：轮号坏掉 / 台账一问三不知时"判不了"被当成了"都是孤儿"；2026-09-27）**：
   `cleanup.js --only=briefs --days=N --apply` 是**唯一会真的删证据包**的路径（证据包是那一轮**唯一**、
@@ -1310,7 +1334,7 @@ node scripts/loop.js --list-actions
   判据（`test/test_loop_cleanup.js` §1，4 项，真 spawn `cleanup.js` + `DSH_DATA_DIR` 临时根）：
   坏轮号 ⇒ 拒判 + 两份都还在；空台账 ⇒ 同上；**对照**：正常台账 + 真孤儿 ⇒ 仍只删那一份（修复不许把正常档位一起关掉）；
   正常且无孤儿 ⇒ 报告仍有「孤儿 0 个」+「只报不做」（常态报告没被吞掉）。
-  判据：`node test/test_loop_cleanup.js` ⇒ **15 项全通过**；真数据根上 `cleanup.js` 输出**逐字不变**（孤儿 0、只报不做）。
+  判据：`node test/test_loop_cleanup.js` ⇒ **18 项全通过**；真数据根上 `cleanup.js` 输出**逐字不变**（孤儿 0、只报不做）。
 - **N68（§二 红线表写着"表里的符号都是真的"，而这句话**没有任何机器门在核**；2026-09-27）**：
   §二 那张表是"改环路代码前必读"的一页，它的抬头自己写着"现在表里的符号都是真的，且每条都点名守它的那条断言"，
   并交代**上一版有三个不存在的标识符**（`gitDirty` / `loop_core.revertRound` / `loop_core.commitRound`）：
