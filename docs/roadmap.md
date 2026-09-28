@@ -1084,3 +1084,37 @@ constraints **27 个文件** / 合计 **2889 → 2913**（同样只有 report �
 **还剩什么**：① **加锁**、**并回命令** 仍等你拍板；② `chain.step-lag` 的**计划面**仍未标"等收盘后再跑"；
 ③ 拆分债还剩：`test_loop_regressions.js` **799/800**、`loop_act.js` 316/316、`loop_core.js` 450/450、
 `loop_diag.js` 381/383 —— 下一轮再还一笔。
+
+## 三百一十五、同一轮的两个面各说各话：`--once` 汇总把「在等收盘」印成「待开闸/待 agent」（N110）（2026-09-28）
+
+**先观测**：`git log -1` = `bf1453c`、`git status --porcelain` **空**；`node scripts/loop.js --once --dry --json`
+⇒ 第 **35** 轮、诊断 7 条（blocker 0 / warn 4 / info 3）、顶层计数全 0、exit 0。
+顺着 N105（等待按类分）回头核"同一份事实的**每个面**都改了吗"，抓到一个漏网的。
+
+**找到了什么**：`--once` 的**汇总那一行**仍在自己 filter `status === "deferred" || "pending"` 后一律印
+「待开闸/待 agent」⇒ 实测第 33/35 轮印的是
+`待开闸/待 agent：data.chain-step` —— 读到的意思是"有个闸门等你开"，而真相是"等 15:05 自己就好"
+（`data.chain-step` 既不是 `writesBaseline` 也没有外部副作用，**根本没有闸门可开**）。
+
+**做了什么**：汇总改用 `loop_ledger.waitItems({ rounds: results })` —— 与 `attentionItems()` / `--status` 人看面
+**同一实现**（不新增口径）—— 分两行印，clock 那行写明"会自己好、不算「需要人工确认」"。
+
+| 实测（真数据根第 35 轮，盘前真跑） | 改前 | 改后 |
+|---|---|---|
+| 汇总那一行 | `待开闸/待 agent：data.chain-step` | `在等步骤守卫放行（如未到收盘）：data.chain-step —— 那类**会自己好**、不算「需要人工确认」` |
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_ledger_view.js` | **44 项通过**（42 → 44：分组口径 + 静态锁） |
+| 10 套环路套件 | **全部 exit 0** |
+| `node scripts/loop.js --once`（盘前真跑） | **deferred / exit 0 / 2.5s**，汇总印的是新的 clock 那行 |
+| `npm run check` | **exit 0**，**263.4s**（lint 6 条全绿；`scripts/loop.js` 713 → **718** 行，未触顶） |
+
+**判据命令**：`node test/test_loop_ledger_view.js` · `node scripts/loop.js --once` · `npm run check`。
+
+**还剩什么**：① **加锁**、**并回命令** 仍等你拍板；② `chain.step-lag` 的**计划面**仍未标"等收盘后再跑"
+（要做就得让 `close_chain` 侧的守卫可查询 —— 那是跨 6–9 个抓取模块的改动，本轮评估后**故意不做**：
+守卫是数据正确性的最后一道防线，收益只是"少印几个注定跳过的动作"，不值这个风险）；
+③ 拆分债还剩：`test_loop_regressions.js` **799/800**、`loop_act.js` 316/316、`loop_core.js` 450/450、`loop_diag.js` 381/383。

@@ -1008,6 +1008,24 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N110（同一轮的两个面各说各话：`--once` 汇总把「在等收盘」印成「待开闸/待 agent」；2026-09-28）**：
+  N105 已把"在等步骤守卫放行（如未到收盘）"从 `--status` 的「需要人工确认」里分了出来，但**汇总那一行**
+  （`--once`/`--dry` 末尾的「待开闸/待 agent」）仍在按老口径自己 filter `deferred||pending` ⇒ 实测第 33/35 轮
+  印的是「待开闸/待 agent：data.chain-step」—— 读到的意思是"有个闸门等你开"，真相是"等 15:05 自己就好"
+  （那类动作**没有闸门可开**：`data.chain-step` 的 `writesBaseline` / `sideEffects` 都是 false）。
+  修法（**不新增口径**）：汇总改用 `loop_ledger.waitItems({rounds: results}, {windowSize})` ——
+  `attentionItems()` / `--status` 人看面的**同一实现** —— 分两行印，clock 那行点明"会自己好、不算需要人工确认"。
+
+  | 实测（真数据根第 35 轮，盘前） | 改前 | 改后 |
+  |---|---|---|
+  | 汇总那一行 | `待开闸/待 agent：data.chain-step` | `在等步骤守卫放行（如未到收盘）：data.chain-step —— 那类**会自己好**、不算「需要人工确认」` |
+
+  常驻判据（`test/test_loop_ledger_view.js` **42 → 44 项**）：① `waitItems` 对"本轮 `results`"取窗时 clock 单列、
+  `agent` / `gate` / **无 `wait` 字段的老记录**进 human；② 静态锁：汇总必须用 `waitItems({ rounds: results })`、
+  必须印出那两行、旧口径（`Array.from(new Set(deferred))` 那句）不许回潮。
+  ⚠ **判据的边界（如实记下）**：这一格的**端到端**只能在**盘前**复现（链步骤的守卫过了 15:05 就会真跑 ⇒
+  拿它当常驻判据会让套件随钟点变红/变慢）⇒ 判据落在"分组口径"与"CLI 真用了它"两处，盘前真跑的实测数字记在 roadmap §三百一十五。
+  判据：`node test/test_loop_ledger_view.js` ⇒ **44 项全通过**；10 套环路套件 exit 0；`npm run check` ⇒ exit 0。
 - **N109（把顶到硬上限的 `test_loop_report.js` 拆开：N47–N58 **逐字节**进新套件 `test_loop_ledger_view.js`；2026-09-28）**：
   `test_loop_report.js` 已在 **800/800**（lint 对新文件的硬上限，N108 那轮为了塞进一句注释得先压掉两行注释）⇒
   按本仓纪律"热点文件只许拆分"第四次拆分：把 **N47–N58**（`--status` 的回滚留证 / 在等谁 / 时钟 / 轮号 / 裁剪 /

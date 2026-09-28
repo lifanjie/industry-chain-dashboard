@@ -271,5 +271,31 @@ chk("★ N58 负向：**窗口语义** —— 第 1 轮的 `failed` 落在最近
 chk("★ N58/N59/N60：CLI 真把它接到 `--status` 上（静态锁）+ **空台账 / 不存在的数据根都不许崩**（N58 那轮曾在这条路上 `TypeError: … reading 'at'` ⇒ 退出码 3，而 `node --check` 是绿的、20 条门禁也全绿 ⇒ 只有真跑一次才看得见）+ **`--status --json` 要真给机器可读的那一面**（`needsHuman:true`、`rounds:0`）",
   /attentionItems\(/.test(fs.readFileSync(P("scripts", "loop.js"), "utf8")) && (() => { const dd = fs.mkdtempSync(path.join(os.tmpdir(), "looprep59-")); try { const run = (dir, extra) => require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--status", "--dir=" + dir].concat(extra || []), { encoding: "utf8" }); const a = run(path.join(dd, "data")), b = run(path.join(dd, "nope")), c = run(path.join(dd, "data"), ["--json"]); let j = null; try { j = JSON.parse(String(c.stdout || "")); } catch (e) { j = null; } return a.status === 0 && /还没跑过任何一轮/.test(String(a.stdout || "")) && b.status === 0 && c.status === 0 && !!j && j.rounds === 0 && j.needsHuman === true; } finally { try { fs.rmSync(dd, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ } } })(), "空台账、不存在的目录 ⇒ 都必须 exit 0；`--status --json` ⇒ 可解析且 `needsHuman:true`");
 
+/* ---------------- N110. 同一轮的两个面不许各说各话：`--once` 摘要的「在等谁」也要按类分 ----------------
+ * 来历（实测 2026-09-28 第 33/35 轮）：N105 把「在等步骤守卫放行（如未到收盘）」从 `--status` 的
+ *   「需要人工确认」里分了出来，但 `--once` 的**汇总那一行**还在按老口径把 clock 类动作印成
+ *   「待开闸/待 agent」⇒ 运维读到的意思是"有个闸门等你开"，而真相是"等 15:05 自己就好"。
+ *   ⚠ 这一格的**端到端**只能在盘前复现（链步骤的守卫过了 15:05 就会真跑）⇒ 判据落在
+ *   "分组口径"（`waitItems`，与 `--status` 同一实现）与"CLI 真用了它"（静态锁）两处；
+ *   盘前真跑的实测数字记在 `docs/roadmap.md` §三百一十五。 */
+sec("N110 · `--once` 摘要的等待行：clock（在等收盘）不许再被印成「待开闸/待 agent」");
+const LL110 = require(P("src", "core", "loop_ledger.js"));
+const r110 = (execs) => ({ n: 1, at: "T", phase: "deferred", issues: [], executed: execs });
+const wq110 = LL110.waitItems({ rounds: [r110([
+  { action: "data.chain-step", status: "pending", wait: "clock", detail: "自报 SKIPPED：未到收盘时间" },
+  { action: "agent.dossier", status: "pending", wait: "agent", detail: "未配置 --agent-cmd" },
+  { action: "fixer.baseline-record", status: "deferred", wait: "gate", detail: "会写门禁基线" },
+  { action: "agent.dossier", status: "pending", detail: "老轮次：没有 wait 字段" }        /* 判不了 ⇒ 算要人看 */
+])] }, { windowSize: 1 });
+chk("★ N110：摘要那份分组（`waitItems` 对**本轮 `results`** 取窗）—— clock 单列；agent / gate / **无 `wait` 字段的老记录**进 human",
+  wq110.clock.length === 1 && wq110.clock[0].action === "data.chain-step" &&
+  wq110.human.length === 3 && wq110.human.every(x => x.action !== "data.chain-step"),
+  "clock=" + JSON.stringify(wq110.clock.map(x => x.action)) + " / human=" + JSON.stringify(wq110.human.map(x => x.action)));
+chk("★ N110：`--once` 汇总**真的用了它**，且旧口径（自己 filter `deferred||pending` 后一律印「待开闸/待 agent」）不许回潮 —— 静态锁",
+  (() => { const s = fs.readFileSync(P("scripts", "loop.js"), "utf8");
+    return /waitItems\(\{ rounds: results \}/.test(s) && /在等步骤守卫放行（如未到收盘）/.test(s) &&
+      !/待开闸\/待 agent："\s*\+ Array\.from\(new Set\(deferred\)\)/.test(s); })(),
+  "（源码里是 `waitItems({rounds: results})` + 两个分组各印一行）");
+
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

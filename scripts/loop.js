@@ -672,9 +672,14 @@ async function main() {
     const seen = {};
     manual.forEach(x => { if (!seen[x.cmd]) { seen[x.cmd] = 1; say("    · " + x.cmd + "   —— " + x.why); } });
   }
-  const deferred = results.reduce((a, r) => a.concat((r.executed || [])
-    .filter(x => x.status === "deferred" || x.status === "pending").map(x => x.action)), []);
-  if (deferred.length) say("  待开闸/待 agent：" + Array.from(new Set(deferred)).join("、"));
+  /* ★ N110：这一行也要**按类分**（`loop_ledger.waitItems()` 是唯一实现，与 `attentionItems()` / `--status` 同一份口径）。
+   *   N105 已把"在等步骤守卫放行（如未到收盘）"从「需要人工确认」里分了出来，但**这一行**还在按老口径把它印成
+   *   「待开闸/待 agent」（实测第 33 轮的摘要印的就是 `data.chain-step`）⇒ 同一轮的两个面各说各话。 */
+  const wq110 = require("../src/core/loop_ledger.js").waitItems({ rounds: results }, { windowSize: Math.max(1, results.length) });
+  const humanWait = Array.from(new Set(wq110.human.map(x => x.action)));
+  const clockWait = Array.from(new Set(wq110.clock.map(x => x.action)));
+  if (humanWait.length) say("  待开闸/待 agent：" + humanWait.join("、"));
+  if (clockWait.length) say("  在等步骤守卫放行（如未到收盘）：" + clockWait.join("、") + " —— 那类**会自己好**、不算「需要人工确认」");
   if (blocked.length) say("  ⚠ " + blocked.length + " 轮 `blocked`：**有 blocker 但没有可用动作** —— 这不是收敛，需要人来判断" +
     (blocked.filter(r => r.phase === "dry").length ? "（其中 " + blocked.filter(r => r.phase === "dry").length + " 轮是 `--dry` 的**预判**：dry 也按同一份判断退出 4）" : ""));
   /* ★ N44：那句"没有可用动作 / 这不是收敛"必须分清"**真的没有**"与"**被 `--focus` 挡在外面**"。
