@@ -630,5 +630,20 @@ chk("★ N23 负向：**条件类** info（`health.unobserved`）照旧 3 轮后
   chk("★ N160 负向：`unknownActions` 全空 ⇒ 这条不出现（不空转、不吓人）",
     !A159({ rounds: [mk160(1), mk160(2)] }, {}).some(x => /白名单外/.test(x)));
 
+  /* ★ N161：**起点状态把代码/agent 动作挡下**的窗口事实 —— N154 的"某一轮留下半成品 ⇒ 之后每轮只能干数据活"
+   *   那段时间，`--status`/`--json` 的聚合面此前**一个字都不说**（人得逐轮去读 plan-account 行）。 */
+  const LL161 = require(P("src", "core", "loop_ledger.js"));
+  const r161 = (n, d, u) => ({ n: n, at: "T" + n, phase: "deferred", issues: [], executed: [], droppedByDirty: d || [], droppedGitUnsafe: u || [] });
+  const f161 = (rs) => LL161.startBlockedFacts({ rounds: rs }, {});
+  const s161 = (rs) => A159({ rounds: rs }, { startBlocked: f161(rs) }).filter(x => /起点状态挡下/.test(x))[0] || "";
+  const R161 = [r161(1), r161(2, ["data.chain-step"]), r161(3), r161(4, ["fixer.shell-cache-bump"], ["agent.dossier"]), r161(5, ["data.chain-step"])];
+  chk("★ N161：最近一轮也被起点挡下 ⇒ 聚合面点名**轮数 + 分因轮数 + 轮号**（真台账实测：第 33/35/40 轮被挡下但最近一轮干净 ⇒ 不成条）",
+    f161(R161).rounds.length === 3 && f161(R161).dirty.length === 3 && f161(R161).gitUnsafe.length === 1 && f161(R161).latest === true &&
+    /最近 5 轮里有 3 轮/.test(s161(R161)) && /第 2、4、5 轮/.test(s161(R161)) && /起点脏 3 轮 · git 读不到 1 轮/.test(s161(R161)) &&
+    /不是「没有可用动作」/.test(s161(R161)), s161(R161).slice(0, 170));
+  chk("★ N161 负向（**不许变成永久报警**，§N58）：以前脏过、最近一轮干净 ⇒ 这条不出现；一次都没脏过 ⇒ 同样不出现",
+    f161([r161(1, ["data.chain-step"]), r161(2)]).latest === false && !/起点状态挡下/.test(s161([r161(1, ["data.chain-step"]), r161(2)])) &&
+    !/起点状态挡下/.test(s161([r161(1), r161(2)])) && f161([r161(1), r161(2)]).rounds.length === 0);
+
   H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

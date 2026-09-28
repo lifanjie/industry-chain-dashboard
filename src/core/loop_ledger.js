@@ -466,6 +466,23 @@ function waitItems(led, opts) {
   return { human: human.filter(x => !isClock.has(x.action)), clock: clock };
 }
 
+/** ★ N161：**代码/agent 动作被"起点状态"挡下的窗口事实**（R2：起点脏 / git 读不到）—— **唯一实现**。
+ *  为什么要聚合：一次挡下只在**那一轮**的日志与 N155/N156 那行（**只讲最近一轮**）里出现；
+ *  而 N154 抓到的形态是"某一轮留下半成品 ⇒ **之后每一轮**都只能干数据活" —— 那段时间 `--status`/`--json`
+ *  的聚合面**一个字都不说**，人得逐轮去读 plan-account 行。
+ *  ⚠ 只在**最近一轮也被挡下**时才值得人看（`latest`）—— 否则"以前脏过、现在干净了"会变成永久报警（§N58 的教训）；
+ *    ⚠ N157 之前的轮次两列可能同值（旧实现两列一起推）⇒ 这里只数**轮数**、不把两列相加（相开会重复计数）。
+ *  @returns {{rounds:string[], dirty:string[], gitUnsafe:string[], latest:boolean}} 三个数组装**轮号标签**。 */
+function startBlockedFacts(led, opts) {
+  const o = opts || {}, all = (led && led.rounds) || [], win = all.slice(-(o.windowSize || 10));
+  const has = (r, k) => (r && Array.isArray(r[k]) && r[k].length) ? true : false;
+  const dirty = win.filter(r => has(r, "droppedByDirty")), gitUnsafe = win.filter(r => has(r, "droppedGitUnsafe"));
+  const hit = win.filter(r => has(r, "droppedByDirty") || has(r, "droppedGitUnsafe"));
+  const last = all[all.length - 1] || null;
+  return { rounds: hit.map(roundLabel), dirty: dirty.map(roundLabel), gitUnsafe: gitUnsafe.map(roundLabel),
+    latest: has(last, "droppedByDirty") || has(last, "droppedGitUnsafe") };
+}
+
 /** 台账里"**需要人看**"的信号 → 聚合成几条**可读的项**（只搬运**已记录的事实**，不新增任何判定）。
  *   ⚠ 相位/写失败**只数最近 `windowSize`（默认 10）轮**：台账有 200 轮上限，把三个月前那次失败一直算成
  *   "需要人看"会让这一行**永远在报警** ⇒ 人就学会忽略它了（比没有更糟）；更早的失败仍在表格与台账里。
@@ -612,6 +629,13 @@ function attentionItems(led, opts) {
   if (unkRounds.length) need.push("最近 " + win.length + " 轮里有 " + unkRounds.length + " 轮的**计划含白名单外的动作**（第 " +
     unkRounds.map(roundLabel).join("、") + " 轮：" + Array.from(new Set(unkRounds.reduce((a, r) => a.concat(r.unknownActions || []), []))).join("、") +
     "）⇒ 那些动作**只会被拒执行**：这是**动作表漂了**（`loop_act.ACTIONS` 与规则表不一致）—— 修表，不是「没有可用动作」");
+  /* ★ N161：**起点状态把代码/agent 动作挡下**（R2）也要成条 —— 只在**最近一轮也被挡下**时（`latest`），
+   *   否则"以前脏过、现在干净了"会变成永久报警（§N58）。由调用方给（`startBlockedFacts` 是唯一实现）。 */
+  const sb = o.startBlocked;
+  if (sb && sb.latest) need.push("最近 " + win.length + " 轮里有 " + sb.rounds.length + " 轮的**代码/agent 动作被起点状态挡下**（第 " +
+    sb.rounds.join("、") + " 轮；起点脏 " + sb.dirty.length + " 轮 · git 读不到 " + sb.gitUnsafe.length + " 轮）" +
+    "，**含最近一轮** ⇒ 环路这些轮一次代码活都没做：先提交/清理工作区（或修好 git）再跑 —— **不是「没有可用动作」**" +
+    "（N147 的逐轮警告、N154 的「半成品」告警说的是同一件事）");
   if ((o.repeats || []).length) need.push(o.repeats.length + " 项**连续 ≥3 轮未消**（自动修复已证明无效）");
   return need;
 }
@@ -638,4 +662,4 @@ function planAccount(led) {
   };
 }
 
-module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, mergeRounds, nextRound, attentionItems, waitItems, planAccount, roundLabel, briefFacts, rootEvidenceFacts, rootMismatch, rootDirFacts, staleTradingItem, calBoundary };
+module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, mergeRounds, nextRound, attentionItems, waitItems, planAccount, startBlockedFacts, roundLabel, briefFacts, rootEvidenceFacts, rootMismatch, rootDirFacts, staleTradingItem, calBoundary };

@@ -766,7 +766,10 @@ const h156 = paOf(run153(["--status", "--dir=" + D156]).out), j156 = jOf(["--sta
 chk("★ N156（端到端，真 spawn 两个面）：同一份台账 —— 人看那行 / `--status --json` 的 `planAccount` / 台账记录**三处同一组数**（`recorded:true` 且 `fieldFrom` 是数字）",
   !!rec156 && !!PA156 && PA156.recorded === true && typeof PA156.fieldFrom === "number" &&
   JSON.stringify(h156) === JSON.stringify([String(PA156.planAll), String(PA156.planned), String(PA156.droppedByFocus), String(PA156.droppedBySkip), String(PA156.droppedByDirty), String(PA156.droppedGitUnsafe), String(PA156.droppedFreshHealth)]) &&
-  PA156.planAll === rec156.planAll && PA156.planned === (rec156.plan || []).length && PA156.droppedBySkip === (rec156.droppedBySkip || []).length && h156[0] === "13" && h156[3] === "13",
+  PA156.planAll === rec156.planAll && PA156.planned === (rec156.plan || []).length && PA156.droppedBySkip === (rec156.droppedBySkip || []).length && Number(h156[0]) >= 13 && h156[3] === "13",
+  /* ⚠ `全量` 用 `>= 13` 而不是 `=== 13`：这一轮的 `全量` = 默认 focus 下的**全部**动作，而那个数**受真实仓库的门禁状态影响**
+   *   （实测 2026-09-29：本仓 lint 因为一个文件超长而变红 ⇒ 诊断多出 `fixer.baseline-record` ⇒ 全量 13 → 14，
+   *   于是写死 13 的这条**假红**）。要钉住的是"两个面同源 + 夹具真的挡下了 13 条"，不是那个总数恰好是 13。 */
   "人看=" + JSON.stringify(h156) + " / JSON=" + JSON.stringify(PA156) + " / 记录 skip=" + ((rec156 && rec156.droppedBySkip) || []).length);
 const D156o = fs.mkdtempSync(path.join(os.tmpdir(), "looprep156o-"));
 LL.saveLedger(D156o, { version: 1, rounds: [{ n: 1, at: "2026-09-28T00:00:00.000Z", phase: "blocked", issues: [], executed: [], counts: { blocker: 1, warn: 0, info: 0 }, plan: ["data.flow-gap:{}"] }] }, {});

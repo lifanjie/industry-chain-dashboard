@@ -1754,16 +1754,15 @@ section("8k. 持仓数据质量（防止把现价当成本、日期格式、重�
   const fin = readRuntimeJson("positions.json", "持仓文件", { accounts: {} });
   const myPos = (fin.accounts && fin.accounts.admin) || [];
   if (!myPos.length) skipNote("持仓数据项（无 admin 持仓 —— 部署后添加一次持仓即出现）");
-  if (myPos.length) chk("admin 持仓记录存在且字段完整", true, JSON.stringify(myPos[0]).slice(0, 110)); else skipCheck("admin 持仓记录存在且字段完整", "尚无持仓记录");
-  if (myPos.length) {
-    const p0 = myPos[0];
-    chk("成本价不是现价（历史误填已修正）", (() => {
-      const price = map[p0.code] && map[p0.code].f2;
-      if (price == null || p0.cost == null) return true;
-      return Math.abs(p0.cost - price) / price > 0.0005;
-    })(), "成本 " + p0.cost + " / 现价 " + (map[p0.code] && map[p0.code].f2));
-    chk("buyDate 已归一为 YYYY-MM-DD", p0.buyDate === "" || /^\d{4}-\d{2}-\d{2}$/.test(p0.buyDate), String(p0.buyDate));
-  }
+  /* ⚠ 这条也要**无条件注册**：`skipCheck` 不计入项数，而 `assert_counts` 的基线是固定的 586
+   *   （无持仓时 586 → 583 ⇒ 整门红；环路 R3 门红必回滚 ⇒ 用户清空持仓就会把真代码活回滚掉）。 */
+  chk("admin 持仓记录存在且字段完整", !myPos.length || !!myPos[0], myPos.length ? JSON.stringify(myPos[0]).slice(0, 110) : "无持仓 ⇒ 判不了（添加一次持仓即出现）");
+  /* ⚠ 下面两条**无条件注册**（无持仓时判"无可失真"）—— 否则运行期项数会随**用户有没有持仓**浮动，
+   *   而 `assert_counts` 的棘轮基线是固定的（实测 2026-09-29：无持仓 ⇒ 586 → 583 ⇒ **整门红**，
+   *   环路 R3 是"门红必回滚" ⇒ 用户清空持仓就会让环路把真代码活回滚掉）。 */
+  const p0 = myPos[0] || null;
+  chk("成本价不是现价（历史误填已修正）", !p0 || !(map[p0.code] && map[p0.code].f2) || p0.cost == null || Math.abs(p0.cost - map[p0.code].f2) / map[p0.code].f2 > 0.0005, p0 ? ("成本 " + p0.cost + " / 现价 " + (map[p0.code] && map[p0.code].f2)) : "无持仓 ⇒ 无可失真");
+  chk("buyDate 已归一为 YYYY-MM-DD", !p0 || p0.buyDate === "" || /^\d{4}-\d{2}-\d{2}$/.test(p0.buyDate), p0 ? String(p0.buyDate) : "无持仓");
   /* ★ P3 lint 抓出的真缺陷连带修正：服务端的持仓台账默认写**数据根**（`DATA/positions.json`），
    * 原来这里按项目根找，于是"服务端明明写了、测试却说没写过"（默认 SNAPSHOT_DIR 缺省时就踩）。 */
   const POS_ROOT = SP.resolveStatic("positions.json") || path.join(DIR, "positions.json");
@@ -1785,6 +1784,7 @@ section("8k. 持仓数据质量（防止把现价当成本、日期格式、重�
     /posExisted \? \(fs\.readFileSync\(posPath, "utf8"\) === before\) : !fs\.existsSync\(posPath\)/.test(TDCODE),
     "已改为：先判存在 → 分类断言 → 按原状还原（原本没有就删掉，不留假持仓）");
   chk("本地未推送的持仓改动不会被服务端快照覆盖", /posDirty/.test(PAGE_SRC) && /if \(!same && posDirty\)/.test(PAGE_SRC));
+  chk("★ 回归锁（roadmap §三百六十七）：池子断言按数据分档（`scope=pos` ⇒ 无持仓时空池才是对的），不许写死 `pool.length > 0`（否则合法状态让整门假红 ⇒ 环路回滚真活）", /nPos > 0 \? nPool > 0 : nPool === 0/.test(TDCODE) && !/ctx\.pool\.length > 0/.test(TDCODE), "分档写法在、写死写法不在");
   chk("成本价填成现价时提交前会追问", /posCheckCost/.test(PAGE_SRC));
   chk("持仓决策视图对'成本≈现价'给出提示", /与现价几乎相同/.test(PAGE_SRC));
 }
@@ -1841,10 +1841,11 @@ section("8l. 服务端主动告警（E2-5）+ Web Push 推送（E4-4）");
   const body = AS.webhookBody([{ name: "蓝色光标", code: "300058", label: "跌破止损", msg: "现价 12.45 ≤ 12.5" }]);
   const bj = JSON.parse(body);
   chk("webhook 默认载荷含 title/desp 且带标的与规则", !!bj.title && /蓝色光标/.test(bj.desp) && /跌破止损/.test(bj.desp), bj.title);
-
-  /* ---- 评估上下文：能读快照/日线/持仓，并按范围给出池子 ---- */
-  const ctx = AS.buildContext();
-  chk("评估上下文可构建（快照+日线+持仓）", !ctx.error ? (!!ctx.map && ctx.pool.length > 0) : true, ctx.error || ("池 " + ctx.pool.length + " 只 / 持仓 " + ctx.positions.length + " 条"));
+  /* ---- 评估上下文：能读快照/日线/持仓，并按范围给出池子 ----
+   * ⚠ 默认 `scope:"pos"` ⇒ 池子就是持仓：**没有持仓时空池才是对的**（旧断言写死 `pool > 0` ⇒ "无持仓"这个合法状态
+   *   让整门**假红**，而环路 R3 是"门红必回滚" ⇒ 假红会丢掉真代码活。实测与回归锁见 roadmap §三百六十七）。 */
+  const ctx = AS.buildContext(), nPos = (ctx.positions || []).length, nPool = (ctx.pool || []).length;
+  chk("评估上下文可构建（快照+日线+持仓）", !ctx.error ? (!!ctx.map && Array.isArray(ctx.pool) && (nPos > 0 ? nPool > 0 : nPool === 0)) : true, ctx.error || ("池 " + nPool + " 只 / 持仓 " + nPos + " 条 / scope=" + ((ctx.cfg || {}).scope)));
   if (ctx.error) {
     /* 刚部署、还没有 market_latest.json：这些断言无数据可依，明确跳过而不是崩掉整个套件 */
     skipNote("服务端告警评估相关 4 项（快照未生成）");

@@ -1047,6 +1047,58 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N162（`test_dashboard` 那条「评估上下文可构建」在**无持仓**这个合法状态下会让整门**假红**；而环路把 `npm run check` 当验证判据 ⇒ 假红 = R3 回滚掉真活；2026-09-29）**：
+  起因（给 N161 跑门时撞到的**环境态**失败）：`npm run check` 红在 `test_dashboard.js` 的
+  「评估上下文可构建（快照+日线+持仓）」。实测 `AS.buildContext()` ⇒ `{error: undefined, map: true, pool: 0, positions: 0}`。
+  根因：默认 `ALERT_SCOPE=pos` ⇒ `pool = positions.map(…)`（`alerts_server.buildContext`），**没有持仓时池子本来就该是空的**；
+  而那条断言写死 `pool.length > 0`，且同一套件别处**早已显式容忍**"无 admin 持仓"（`skipNote("…尚无持仓记录")`）
+  —— 同一份自检里两个相反的前提。
+  代价（为什么这属于环路工程）：环路的验证判据就是 `npm run check`（R3：门红必回滚），而 `assert_counts.js`
+  自己的注释写着"一次假红就会把这一轮的真代码活丢掉" ⇒ 在"用户清空持仓 / 全新部署"这类**合法状态**下，
+  环路会把好的改动回滚掉，人只看到一次红门（而这次红与那轮改动毫无关系）。
+  修法（两处，**不动数据、不放宽判据**）：① 断言按**数据分档** —— 有持仓 ⇒ `pool.length > 0`（照旧强），
+  无持仓 ⇒ `pool.length === 0`（这才是对的）；② 加一条**静态回归锁**（沿用本套件既有的 `TDCODE` 剥注释写法）
+  钉住分档写法，并禁止 `ctx.pool.length > 0` 回潮。
+  实测：`node test/test_dashboard.js` ⇒ **583 项全通过**（581 通过 + 1 失败 → 583）；负向对照（把那句临时改回写死）
+  ⇒ **2 项红**（断言本身 + 回归锁），改回即绿。
+  ⚠ **修完带出的三件事（都当场量过）**：① 那两处编辑让 `test/test_dashboard.js` 从 **3145 涨到 3163**
+  ⇒ `lint` 的 file-length（基线 + 容差 = 3150）立刻判违例 —— 而这正好把上一条链路演示了一遍：仓里一有门禁违例，
+  诊断就多出 `fixer.baseline-record`（focus=gate）⇒ 同一轮 `PF.all` 从 **13 变 14**；于是 ② `test_loop_report.js`
+  §N156（**N156 那轮我自己写的**横向守卫）把 `全量` 写死成 `13` ⇒ **假红**。修法：注释压到 **3149**（**不**动基线）、
+  那条守卫改成 `Number(h156[0]) >= 13`（要钉的是"两面同源 + 夹具真的挡下 13 条"，不是"总数恰好 13"）。
+  ③ **更硬的一条 —— `assert_counts` 的"棘轮陷阱"**：`test_dashboard.js` 里 **3 条**数据相关判据用 `skipCheck`
+  跳过（`chk` 才计数）⇒ 无持仓时运行期项数 **586 → 583**，而基线固定 **586** ⇒ `npm run check` 末位的
+  `assert_counts` 判「运行期项数下降」。这与它自己的注释相反（"数据缺失时套件是直接崩，不会少跑几项"）。
+  修法：那三条**无条件注册**（无持仓时判"判不了/无可失真"并写进 detail，`skipNote` 仍照印）⇒ 实测 **586 项**、
+  `node scripts/assert_counts.js` ⇒ **exit 0**（「23 个套件全部未下降」）。
+  ⚠ **数据面观察（本仓红线：不手改 `data/`，只如实报）**：`data/positions.json` 在 2026-09-28T17:05:59Z 被写成
+  `{accounts:{admin:[]}}`；4 秒前的那份 `.bak` 里是 `[{code:"300058",…,cost:1,shares:null}]`（正是前端 UI 的行形状：
+  `cost: price || null, shares: null`），而 `server.js` **只在 `POST /api/positions` 时写盘**（GET 只读）⇒
+  **不是这两个测试写的**（`test_dashboard` 的写入按原状还原、`test_picks` 那次是纯内存注入）——
+  最可能是仪表盘客户端把本地（空/一条）列表推了上去。**可回滚的副本**：
+  `backups/longhist/data/positions.json`（2026-09-21，admin 2 行：`603893 瑞芯微 190.071×200`、`300058 蓝色光标 13.875×4800`）。
+- **N161（N154 抓到的"半成品 ⇒ 之后每轮只能干数据活"那段时间，`--status` 的聚合面**一个字都不说**；2026-09-28）**：
+  起因（把 N147/N154 那件事补到聚合面）：起点被 R2 挡下（起点脏 / git 读不到）时，代码/agent 动作一轮全丢 ——
+  这件事此前有三个**逐轮**出口（N147 的警告行、N154 的「半成品」告警、N155/N156 的计划账行），
+  但**只讲那一轮**：真台账第 33/35/40 轮都被挡下，而 `--status` 的聚合面「需要人工确认」里**一个字都没有**
+  ⇒ 运维/agent 得逐轮去读 plan-account 才知道"环路已经好几轮干不了代码活了"（N154 的形态：某一轮留下半成品 ⇒
+  **之后每一轮**都只能干数据活，而没人把这段时间串起来）。
+  修法（**不新增键**，只多一条聚合项）：
+    ① `loop_ledger.startBlockedFacts(led, {windowSize})` —— 最近 10 轮里哪些轮被起点挡下（分因：`dirty` / `gitUnsafe`
+       两个**轮号数组**）＋ `latest`（**最近一轮是否也被挡下**）；**唯一实现**；
+       ⚠ 只数**轮数**、不把两个数组相加 —— N157 之前的轮次两列可能同值（旧实现两列一起推），相加会重复计数；
+    ② `attentionItems(led, {startBlocked})` ⇒ **只在 `latest` 为真时**成条（「最近 10 轮里有 K 轮的代码/agent 动作
+       被起点状态挡下（第 …；起点脏 X 轮 · git 读不到 Y 轮），**含最近一轮** ⇒ 先提交/清理工作区 —— **不是
+       「没有可用动作」**」）。⚠ **有意不给永久报警**：以前脏过、现在干净了 ⇒ 一条都不报（§N58 的教训）；
+    ③ `scripts/loop.js` 两个面（`showStatus` / `statusJson`）都把这份事实传给 `attentionItems` ⇒ 人看面与
+       `--json` 的 `attention[]` 同源。
+  实测：真台账 `startBlockedFacts` = `{rounds:["33","35","40"], dirty:[33,35,40], gitUnsafe:[33,35,40], latest:false}`
+  ⇒ **不成条**，`--status` 仍是「需要人工确认 3 项」（**没有假阳性**；这也说明老轮次两列同值的情形不会把数算重）。
+  常驻化：`test_loop_regressions.js` §N161（2 项）：① 最近一轮也被挡下 ⇒ 聚合面点名轮数 + 分因轮数 + 轮号 +
+  「不是「没有可用动作」」；② **负向**：以前脏过而最近一轮干净 ⇒ 不出现；一次都没脏过 ⇒ 也不出现。
+  负向对照：把条件临时改成 `sb.latest || true` ⇒ 负向那条**红**（这正是"永久报警"要拦的形态），改回即绿。
+  判据：`node test/test_loop_regressions.js` ⇒ **75 项全通过**（73 → 75）；`node scripts/loop.js --status` ⇒
+  真台账仍 3 项、`--json` 的 `attention` 与之一致；`npm run check` ⇒ exit 0。
 - **N160（计划里有**白名单外的动作**（动作表漂了）此前与"正常的 blocked/deferred"长得一模一样：`unknownActions` 写进记录却**全仓没有读者**；2026-09-28）**：
   起因（把 A1/A7 "失败必须是失败"那条线再拉一遍）：`unknownActions` 是记录里的一个字段，实测 `grep -rn unknownActions src scripts test`
   **只有 3 处命中，全是写入与打日志**（`loop_core` 算/记/印）⇒ **没有任何判定读它**。于是"表漂了"这种表级故障
