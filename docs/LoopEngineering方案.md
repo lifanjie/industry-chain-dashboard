@@ -255,10 +255,13 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   ⚠ ★ N91：**聚合面（`attention`/`needsHuman`）与载荷要一致** —— 载荷里非空的事实
   （损坏 / 形状不对 / 回滚无留证 / 证据包缺失 / 并发留证 / 根不一致 / 陈旧 / 写失败 / 等待）都必须有对应的聚合条，
   否则只读 `needsHuman` 的 agent 会漏掉它（N67/N90/N91 就是这条线上抓到的三处）。
+  ★ **N105：等待要分类** —— `wait:"clock"`（步骤自己的守卫在等收盘，会自己好）**不算**「需要人看」，
+  只在同一句尾巴里点名个数；它的明细走 `waitsClock` 键（**不报警 ≠ 藏起来**）；`gate`/`agent`/
+  **没有 `wait` 的老记录**照旧算要人看（判不了就宁可要人看）。
   `{ledger, rounds, firstRound, detailFrom, fieldFrom, quarantined, quarantineError, quarantinePending, shapeEvidence,
   shapeEvidenceFresh, shapeEvidenceError, shapeEvidencePending, badRounds, conflicts, parkedRounds,
   unreadableConflicts, parkedNumbers, collisionNumbers, ledgerError, rootMismatch, rollback, revertedNoEvidence,
-  ledgerNotWritten, briefNotWritten, repeats, briefs, lastRound, waits, attention, needsHuman, rootDirs, note}`
+  ledgerNotWritten, briefNotWritten, repeats, briefs, lastRound, waits, waitsClock, attention, needsHuman, rootDirs, note}`
   ⚠ ★ N98：**`rootMismatch === null` 有两种意思**（"都核过、对得上" / "**一轮都没记 `dir`，判不了**"）
   ⇒ 所以另有 `rootDirs = {total, checked, unchecked, allUncheckable}` 报**覆盖率**：
   `allUncheckable` 为真时聚合面按「判不了」如实说一句，但**不升级成 `needsHuman`**
@@ -1001,6 +1004,31 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N105（"在等收盘"被算进「需要人工确认」：每个盘前都报一条假警报；2026-09-28）**：
+  N104 让收盘前的 6 个 `data.chain-step` 记成 `pending`（不再假红）之后，`--status` 那一行把它们**全算进
+  「需要人工确认」** ⇒ 每天盘前都报一条"要人看"，而那条**会自己好**（§N58 的窗口教训同一形态：
+  "永远在报警 ⇒ 人就学会忽略它了，比没有更糟"）。根因很具体：**"等待"此前只有一种**，
+  `pending`/`deferred` 不分"在等谁"。
+  修法（**知识放在源头，不让下游猜 prose**）：动作层如实记 `wait` 类别 —— `clock`（`data.chain-step` 自报
+  「未到收盘时间」）/ `gate`（写门禁基线、或有外部副作用而被闸门挡下）/ `agent`（未配 `--agent-cmd`）；
+  `loop_ledger.waitItems(led, opts)` 是**唯一实现**（窗口同样最近 10 轮），`attentionItems()`、`--status` 人看面、
+  `--status --json` 三处都问它。只有 `gate`/`agent`/**没有 `wait` 的老记录**算「需要人看」
+  —— **判不了就宁可要人看**（不许拿"没分类"当"不用管"）。
+  `--status --json` 新增 **`waitsClock`**（明细留在机器面："不报警"≠"藏起来"），人看面多一行
+  「另有 N 个动作**在等步骤守卫放行**（data.chain-step）—— 那类**会自己好、不用你管**」。
+
+  | 同一份台账（第 33 轮写入后，最近 10 轮窗口） | 改前 | 改后 |
+  |---|---|---|
+  | 「需要人工确认」那句里的等待计数 | **13**（6 个只是等收盘的也在内） | **12**（等收盘那 6 个**单列一行**、不进 attention） |
+  | 时钟等待的可见性 | 混在同一句里 | `--status --json` 的 `waitsClock` **＋** 人看面独立一行 |
+  | 台账里**只有**时钟等待时 | `needsHuman:true`（假警报） | **`needsHuman:false`、`attention:[]`**（实测端到端） |
+
+  ⚠ 边界（`test/test_loop_ledger_facts.js` **62 → 68 项**）：① 只有 `wait:"clock"` ⇒ 聚合面**没有**「一直没跑」；
+  ② 老记录（无 `wait`）/ `gate` ⇒ 照旧算「一直没跑」（N93 那条不变量不破）；③ 两类同在 ⇒ 同一句尾巴里**点名** clock 的个数。
+  ⚠ 顺手补掉一处**契约漂移**：`test_loop_docs.js` 的 N82 守卫**当场抓到**「文档契约块 32 个键 / 实际 33 个 —— 文档缺 `waitsClock`」，
+  已同步文档（这正是那条守卫存在的意义）。
+  判据：`node test/test_loop_ledger_facts.js` ⇒ **68 项全通过**；`node test/test_loop_round.js` ⇒ **33 项全通过**；
+  8 套环路套件 exit 0；`npm run check` ⇒ exit 0。
 - **N104（"动作此刻不可行"被报成"数据坏了"：链步骤自报 skipped 却记成执行成功 ⇒ 收盘前每轮 `failed`/退出码 1；2026-09-28）**：
   上一轮的补记已量出这个缺口：6 个 `data.chain-step` 在收盘前**必然**被步骤自己的守卫挡住（`未到收盘时间`），
   而 `data.chain-step.run()` 只看退出码 ⇒ 记 `ok`（detail 还写着"含 skipped：守卫命中属正常幂等"）⇒ 复验如实判否 ⇒

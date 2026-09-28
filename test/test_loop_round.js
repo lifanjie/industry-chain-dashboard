@@ -213,9 +213,9 @@ const chk = H.chk, sec = H.sec;
     focus: ["data"], skip: ["data.flow-gap"], probe: false, run: chainOnly(v104, { code: 0, out: CHAIN_SKIP })
   }));
   const e104 = r104.executed.filter(x => x.action === "data.chain-step")[0] || {};
-  chk("★ N104：链步骤自报「未到收盘时间」⇒ 动作状态是 `pending`（**不计成功**）",
-    r104.executed.some(x => x.action === "data.chain-step" && x.status === "pending") && !r104.executed.some(x => x.status === "ok"),
-    "exec=" + JSON.stringify(r104.executed.map(x => x.action + ":" + x.status)));
+  chk("★ N104：链步骤自报「未到收盘时间」⇒ 动作状态是 `pending`（**不计成功**）且 `wait:\"clock\"`（N105：等的类别）",
+    r104.executed.some(x => x.action === "data.chain-step" && x.status === "pending" && x.wait === "clock") && !r104.executed.some(x => x.status === "ok"),
+    "exec=" + JSON.stringify(r104.executed.map(x => x.action + ":" + x.status + ":" + x.wait)));
   chk("★ N104：动作都「没做成」且无 blocker ⇒ phase=`deferred`（不再每轮 `failed`/退出码 1）",
     r104.phase === "deferred" && r104.stop === true, "phase=" + r104.phase);
   chk("★ N104：台账里带着**步骤自己的原因**（说清在等什么，不是只说「没跑」）",
@@ -312,10 +312,10 @@ const chk = H.chk, sec = H.sec;
    *   ⚠ 我上一版这条测试断言的正是旧的（错的）`deferred` —— 那是在**固化 bug**，已改。 */
   const v11 = dataRepo({ lintBad: true });
   const r11 = await CO.runRound(runOpts(v11, { focus: ["gate"], probe: true }));
-  chk("★ N1：动作全被闸门挡下 **且仍有 blocker** ⇒ `blocked`（不是 deferred，cron 才不会永远绿）",
+  chk("★ N1：动作全被闸门挡下 **且仍有 blocker** ⇒ `blocked`（不是 deferred，cron 才不会永远绿）—— 且被闸门挡下的记录带 `wait:\"gate\"`（N105：等的**类别**进记录，下游不靠猜 prose）",
     r11.phase === "blocked" && r11.stop === true && r11.counts.blocker > 0 &&
-    r11.executed.some(x => x.status === "deferred") && !r11.executed.some(x => x.status === "ok"),
-    r11.phase + " blocker=" + r11.counts.blocker + " / " + JSON.stringify(r11.executed.map(x => x.status)));
+    r11.executed.some(x => x.status === "deferred" && x.wait === "gate") && !r11.executed.some(x => x.status === "ok"),
+    r11.phase + " blocker=" + r11.counts.blocker + " / " + JSON.stringify(r11.executed.map(x => x.status + ":" + x.wait)));
 
   /* N1 的反面：**没有 blocker** 且动作只 pending ⇒ 那才是真正的 `deferred` */
   const seedsDef = {};

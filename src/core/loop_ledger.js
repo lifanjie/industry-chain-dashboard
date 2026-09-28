@@ -340,13 +340,33 @@ function calBoundary(cal) {
   return (/^\d{8}$/.test(horizon) && horizon > lastT) ? horizon : lastT;
 }
 
+/** ★ N105：等着的动作（`pending`/`deferred`）**按"等在谁身上"分类** —— **唯一实现**（`--status` 两面都问它）。
+ *  为什么分：`wait:"clock"`（步骤自己的守卫在等收盘，如 `未到收盘时间`）**会自己好**，把它算进
+ *  「需要人工确认」= 每天盘前都报一条假警报 ⇒ 人就学会忽略这一行（§N58 的窗口教训的同一形态）。
+ *  ⚠ **判不了就算要人看**：老台账没有 `wait` 字段、或值不在已知集合里 ⇒ 归 `human`（不许拿"没分类"当"不用管"）。
+ *  @returns {{human:Array, clock:Array}} 每项 `{n, action, detail, wait}`
+ *  ⚠ 窗口必须与 `attentionItems()` 同为最近 `windowSize`（默认 10）轮，否则两面会各说各话。 */
+function waitItems(led, opts) {
+  const o = opts || {}, win = ((led && led.rounds) || []).slice(-(o.windowSize || 10));
+  const human = [], clock = [];
+  win.forEach(r => (r.executed || []).forEach(x => {
+    if (x.status !== "pending" && x.status !== "deferred") return;
+    const it = { n: r.n == null ? null : r.n, action: (x.action == null ? "" : String(x.action)),
+      detail: String(x.detail == null ? "" : x.detail), wait: x.wait || null };
+    (it.wait === "clock" ? clock : human).push(it);
+  }));
+  return { human: human, clock: clock };
+}
+
 /** 台账里"**需要人看**"的信号 → 聚合成几条**可读的项**（只搬运**已记录的事实**，不新增任何判定）。
  *   ⚠ 相位/写失败**只数最近 `windowSize`（默认 10）轮**：台账有 200 轮上限，把三个月前那次失败一直算成
  *   "需要人看"会让这一行**永远在报警** ⇒ 人就学会忽略它了（比没有更糟）；更早的失败仍在表格与台账里。
  *   实测（真台账 30 轮，最近 10 轮全是 noop/deferred、而全台账有 10 轮 failed）：
  *   不设窗口时这一行报「10 轮 failed」（假警报），设窗口后正确地不再提它。
  *   `conflictCount`（并发留证，要读盘）、`repeats`（连续未消，`loop_diag.repeats()` 是唯一实现）与
- *   `rollback`（回滚留证明细，要读盘看文件在不在 —— §N67）由调用方给。 */
+ *   `rollback`（回滚留证明细，要读盘看文件在不在 —— §N67）由调用方给。
+ *   ★ N105：等待**按 `wait` 分类**（`waitItems()` 唯一实现）—— `clock`（在等收盘，会自己好）**不算**「需要人看」，
+ *   只在同一句尾巴里如实点名个数；`gate`/`agent`/**没有 `wait` 的老记录**才算（判不了就宁可要人看）。 */
 function attentionItems(led, opts) {
   const o = opts || {}, rounds = (led && led.rounds) || [], win = rounds.slice(-(o.windowSize || 10));
   const need = [];
@@ -401,9 +421,9 @@ function attentionItems(led, opts) {
   const gone = rbFacts.filter(f => f.ok && f.exists === false);
   const writeFail = rbFacts.filter(f => !f.ok);
   const lost = gone.length + writeFail.length;
-  const waits = [];
-  win.forEach(r => (r.executed || []).forEach(x => { if (x.status === "pending" || x.status === "deferred") waits.push(x.action); }));
-  if (bad.length) need.push("最近 " + win.length + " 轮里 " + bad.length + " 轮 `failed`/`unsafe`（最近第 " + roundLabel(bad[bad.length - 1]) + " 轮）");
+  /* ★ N105：等待**按类分**（`waitItems()` 是唯一实现）—— 只有"要人决定"的（等开闸 / 等 agent / 老记录没分类）
+   *   才算「需要人看」；"在等步骤守卫放行（如未到收盘）"会自己好，只进台账载荷与人看面的另一行。 */
+  const wq = waitItems(led, o), waits = wq.human, clockWaits = wq.clock;  if (bad.length) need.push("最近 " + win.length + " 轮里 " + bad.length + " 轮 `failed`/`unsafe`（最近第 " + roundLabel(bad[bad.length - 1]) + " 轮）");
   if (shapeBad) need.push("台账里有 " + shapeBad + " 轮**形状不对**（`issues`/`executed` 不是数组）⇒ 已按**最小骨架**读：那几轮的细节**不可信**" +
     ((o.ledgerTrouble || {}).shapeEvidence ? "（原件另存 " + String((o.ledgerTrouble || {}).shapeEvidence) + "）" : "（原件**没有**副本，别再动它）"));
   if (revNoEv) need.push("最近 " + win.length + " 轮里有 " + revNoEv + " 轮 `已回滚`但**没有留证记录** ⇒ 那些轮次的改动**取不回**（多为 §N43 之前的轮次）；更早的同类轮次只在台账表格里");
@@ -423,9 +443,10 @@ function attentionItems(led, opts) {
     (o.conflictRounds ? "，共 " + o.conflictRounds + " 轮没进台账 ⇒ **台账不完整**、缺这 " + o.conflictRounds + " 轮" : "") +
     (o.conflictCollisions ? "；其中 " + o.conflictCollisions + " 个轮号**与台账撞号**（并回前必须先编号）" : "") +
     (o.conflictUnreadable ? "；其中 " + o.conflictUnreadable + " 份**读不出来**" : "") + "）");
-  if (waits.length) need.push("最近 " + win.length + " 轮里有 " + waits.length + " 个动作**一直没跑**（等开闸 / 等 agent / 等步骤守卫放行，如未到收盘）");
+  if (waits.length) need.push("最近 " + win.length + " 轮里有 " + waits.length + " 个动作**一直没跑**（等开闸 / 等 agent）" +
+    (clockWaits.length ? "；另有 " + clockWaits.length + " 个只是**在等步骤守卫放行**（如未到收盘）—— 那类会自己好、**不用你管**" : ""));
   if ((o.repeats || []).length) need.push(o.repeats.length + " 项**连续 ≥3 轮未消**（自动修复已证明无效）");
   return need;
 }
 
-module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, nextRound, attentionItems, roundLabel, briefFacts, rootMismatch, rootDirFacts, staleTradingItem, calBoundary };
+module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, nextRound, attentionItems, waitItems, roundLabel, briefFacts, rootMismatch, rootDirFacts, staleTradingItem, calBoundary };

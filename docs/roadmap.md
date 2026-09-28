@@ -878,3 +878,44 @@ max(日历末日, gen 那天)`（拿不到 ⇒ 返回**空串**，调用方据�
 **还剩什么**：① **加锁**、**并回命令** 仍等你拍板；② `chain.step-lag` 现在是"在等收盘"（`pending` 记着原因），
 但**计划面**仍会把它当可执行项发出去 —— 要不要在诊断里直接标成"等收盘后再跑"？判据只能复用 `close_chain` 那侧（先量再建）；
 ③ `loop_observe.js` 241、`loop_diag.js` 376、`loop_core.js` 450 都贴容差，下次动它们要先拆。
+
+## 三百一十、"在等收盘"被算进「需要人工确认」：盘前一条假警报（N105）（2026-09-28）
+
+**先观测**：`git log -1` = `d54f74c`、`git status --porcelain` **空**；`node scripts/loop.js --once --dry --json`
+⇒ 第 **33** 轮、诊断 **7** 条（blocker 0 / warn 4 / info 3）、`converged=false stop=true needsHuman=false`、exit 0。
+上一轮结语第 ② 条（计划面把"等收盘"的动作当可执行项发出去）顺着往下查，先撞到的是**人看面那一句**。
+
+**找到了什么**：N104 让收盘前 6 个 `data.chain-step` 记成 `pending`（不再假红）之后，`--status` 那行把它们
+**全算进「需要人工确认」** ⇒ 每天盘前都有一条"要人看"，而那条**会自己好**（§N58 的窗口教训：
+"永远在报警 ⇒ 人就学会忽略它了，比没有更糟"）。根因：**"等待"此前只有一种**，不分"在等谁"。
+
+**做了什么**：动作层如实记 **`wait` 类别**（知识在源头，不让下游猜 prose）—— `clock`（在等收盘）/
+`gate`（写基线、有外部副作用被闸门挡下）/ `agent`（未配 `--agent-cmd`）；**`loop_ledger.waitItems()` 是唯一实现**
+（窗口同最近 10 轮），`attentionItems()`、人看面、`--status --json` 三处都问它。只有 `gate`/`agent`/**没有 `wait` 的老记录**
+算「需要人看」（判不了就宁可要人看）。`--status --json` 新增 **`waitsClock`**（明细留在机器面），人看面多一行
+「另有 N 个动作**在等步骤守卫放行**（data.chain-step）—— 那类**会自己好、不用你管**」。
+
+| 同一份台账（第 33 轮写入后，最近 10 轮窗口） | 改前 | 改后 |
+|---|---|---|
+| 「需要人工确认」那句里的等待计数 | **13**（6 个只是等收盘的也在内） | **12**（等收盘那 6 个**单列一行**、不进 attention） |
+| 时钟等待的可见性 | 混在同一句里 | `--status --json` 的 `waitsClock` ＋ 人看面独立一行 |
+| 台账里**只有**时钟等待 | `needsHuman:true`（假警报） | **`needsHuman:false`、`attention:[]`**（端到端实测） |
+
+**⚠ 边界三条**（`test/test_loop_ledger_facts.js` **62 → 68 项**）：① 只有 `wait:"clock"` ⇒ 聚合面**没有**「一直没跑」；
+② 老记录（无 `wait`）/ `gate` ⇒ 照旧算「一直没跑」（N93 那条不变量不破）；③ 两类同在 ⇒ 同一句尾巴里**点名** clock 个数。
+**⚠ 顺手补掉一处契约漂移**：`test_loop_docs.js` 的 N82 守卫**当场抓到**「文档契约块 32 键 / 实际 33 键 —— 缺 `waitsClock`」，已同步文档。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_ledger_facts.js` | **68 项通过**（62 → 68） |
+| `node test/test_loop_round.js` | **33 项通过**（N104 的 `pending` 断言加严成 `wait:"clock"`、N1 加严成 `wait:"gate"`） |
+| 9 套环路套件 | **全部 exit 0** |
+| `node scripts/loop.js --status`（真台账） | 人看面两行都在：`12 个…（等开闸 / 等 agent）` ＋ `另有 6 个…在等步骤守卫放行` |
+| `npm run check` | **exit 0**，**322.3s**（lint 6 条全绿；`loop_act.js` 311 → **315**、`loop_ledger.js` 453/800、`test_loop_ledger_facts.js` 747/800） |
+
+**判据命令**：`node test/test_loop_ledger_facts.js` · `node scripts/loop.js --status` · `npm run check`。
+
+**还剩什么**：① **加锁**、**并回命令** 仍等你拍板；② `chain.step-lag` 的**计划面**（要不要在诊断里就标"等收盘后再跑"）
+仍未做 —— 判据只能复用 `close_chain` 那侧，先量再建；③ `loop_observe.js` 241、`loop_diag.js` 376、`loop_core.js` 450 都贴容差。

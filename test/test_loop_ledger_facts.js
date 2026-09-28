@@ -683,6 +683,51 @@ chk("★ N101：`main()` 在**两个分支都用上**它（旧实现只在 `--up
  *   （577 + 容差 5），加 14 行当场被 lint 判"热点文件只许拆分、不许加长" —— 而"该拆就拆、判据搬去有余量
  *   的那一套"正是本仓既有纪律（N92/N99 都这么办的）。 */
 
+/* =========================================================================
+ * N105. 等待要**分类**：`wait:"clock"`（步骤自己的守卫在等收盘，会自己好）**不算**「需要人工确认」，
+ *   但**不许从任何一面消失**（"不报警"与"看不到"是两回事）。
+ *   来历（实测 2026-09-28）：N104 让收盘前的 6 个 chain-step 记成 `pending` 之后，`--status`
+ *   每一行都把它们的"没跑成"算进「需要人工确认」⇒ **每天盘前报一条假警报**（§N58 的窗口教训同一形态）。
+ *   ⚠ **判不了就算要人看**：老台账没有 `wait` 字段 ⇒ 照旧归 human（不许把"没分类"读成"不用管"）。
+ * ======================================================================= */
+sec("N105 · 等待分类：等时钟 ≠ 等人（只有「要人决定」的才算 attention，但两面都看得见）");
+const LL105 = require(P("src", "core", "loop_ledger.js"));
+const mkWaitLed = (dir, execs) => ({ version: 1, rounds: execs.map((ex, i) => ({
+  n: i + 1, at: new Date().toISOString(), dir: dir, phase: "deferred", issues: [], executed: [ex], ledger: { ok: true } })) });
+const CLOCK_EX = { action: "data.chain-step", status: "pending", wait: "clock", detail: "exit 0（自报 SKIPPED：未到收盘时间 ⇒ 产物没动，在等收盘）" };
+const AGENT_EX = { action: "agent.dossier", status: "pending", wait: "agent", detail: "未配置 --agent-cmd" };
+const LEGACY_EX = { action: "agent.dossier", status: "pending", detail: "未配置 --agent-cmd" };     /* 老台账：没有 wait 字段 */
+const GATE_EX = { action: "fixer.baseline-record", status: "deferred", wait: "gate", detail: "会写门禁基线：默认不自动执行" };
+const wq105 = LL105.waitItems(mkWaitLed("D", [CLOCK_EX, CLOCK_EX, AGENT_EX, GATE_EX, LEGACY_EX]), {});
+chk("★ N105：`waitItems()` 按 `wait` 分类 —— clock 归 clock；agent / gate / **没有 `wait` 的老记录** 归 human（判不了就宁可要人看）",
+  wq105.clock.length === 2 && wq105.human.length === 3 && wq105.human.map(x => String(x.wait)).join(",") === "agent,gate,null",
+  "clock=" + wq105.clock.length + " / human=" + JSON.stringify(wq105.human.map(x => x.wait)));
+chk("★ N105：台账里**只有**时钟等待 ⇒ 聚合面没有「一直没跑」、`attention` 为空（假警报清零）—— 而 `waitItems()` 仍点得出它们（事实不丢）",
+  LL105.attentionItems(mkWaitLed("D", [CLOCK_EX, CLOCK_EX]), {}).length === 0 &&
+  LL105.waitItems(mkWaitLed("D", [CLOCK_EX, CLOCK_EX]), {}).clock.length === 2,
+  JSON.stringify(LL105.attentionItems(mkWaitLed("D", [CLOCK_EX]), {})));
+chk("★ N105 负向（N93 不破）：老记录（无 `wait`）与 gate 类 ⇒ 照旧算「一直没跑」（不许拿「没分类」当「不用管」）",
+  LL105.attentionItems(mkWaitLed("D", [LEGACY_EX]), {}).some(s => /一直没跑/.test(s)) &&
+  LL105.attentionItems(mkWaitLed("D", [GATE_EX]), {}).some(s => /一直没跑/.test(s)),
+  JSON.stringify(LL105.attentionItems(mkWaitLed("D", [LEGACY_EX]), {})));
+chk("★ N105：两类同时存在 ⇒ 同一句尾巴里**点名** clock 的个数（读的人分得清「哪些在等、哪些要你决定」）",
+  LL105.attentionItems(mkWaitLed("D", [AGENT_EX, CLOCK_EX, CLOCK_EX]), {}).some(s => /一直没跑/.test(s) && /另有 2 个/.test(s) && /不用你管/.test(s)),
+  JSON.stringify(LL105.attentionItems(mkWaitLed("D", [AGENT_EX, CLOCK_EX]), {})));
+/* ⚠ 端到端这一格必须自己造数据根：轮次要带 `dir`（否则 `rootDirFacts.allUncheckable` 会加一条**别的** attention）。 */
+const dW105 = path.join(tmp, "d-wait105"); fs.mkdirSync(dW105, { recursive: true });
+fs.writeFileSync(path.join(dW105, "loop_log.json"), JSON.stringify(mkWaitLed(dW105, [CLOCK_EX, AGENT_EX])), "utf8");
+const jW105 = parseJson(run(["--status", "--json", "--dir=" + dW105]).stdout), hW105 = txt(run(["--status", "--dir=" + dW105]));
+chk("★ N105（端到端）：`--status --json` 把两类**分键**给出（`waits` = 要人决定 / `waitsClock` = 在等时钟），且人看的那面两行都在",
+  !!jW105 && jW105.waits.length === 1 && jW105.waitsClock.length === 1 && jW105.waits[0].action === "agent.dossier" &&
+  jW105.waitsClock[0].action === "data.chain-step" && /一直没跑/.test(hW105) && /在等步骤守卫放行/.test(hW105),
+  "waits=" + JSON.stringify(jW105 && jW105.waits.map(x => x.action)) + " / clock=" + JSON.stringify(jW105 && jW105.waitsClock.map(x => x.action)));
+const dW105b = path.join(tmp, "d-wait105b"); fs.mkdirSync(dW105b, { recursive: true });
+fs.writeFileSync(path.join(dW105b, "loop_log.json"), JSON.stringify(mkWaitLed(dW105b, [CLOCK_EX])), "utf8");
+const jW105b = parseJson(run(["--status", "--json", "--dir=" + dW105b]).stdout);
+chk("★ N105（端到端）：只有时钟等待 ⇒ `needsHuman:false`、`attention:[]`，而 `waitsClock` **仍然非空**（不报警 ≠ 藏起来）",
+  !!jW105b && jW105b.needsHuman === false && (jW105b.attention || []).length === 0 && jW105b.waitsClock.length === 1 && jW105b.waits.length === 0,
+  "needsHuman=" + (jW105b && jW105b.needsHuman) + " / attention=" + JSON.stringify(jW105b && jW105b.attention) + " / clock=" + (jW105b && jW105b.waitsClock.length));
+
 (async () => {
   /* ★ N80：**记录里要有侧文件路径**（此前只在 `error` 的散文里 ⇒ 机器面得靠字符串解析才找得到自己那份）。
    *   走真 `runRound`（内存里给一份**过期**视图 ⇒ 必然并发）：临时数据根 + 只读地看一眼真仓库的 git 状态，

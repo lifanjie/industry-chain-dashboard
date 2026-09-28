@@ -236,13 +236,13 @@ function conflictFacts(dir, rounds) {
 }
 /** 等着的动作（`pending`/`deferred`）：**窗口 = 最近 10 轮**，与 `attentionItems()` 和 `--status` 的表格同窗。
  *   ★ N64：`action` 缺失时给**空串**（不是 `undefined`）—— `JSON.stringify` 会把 `undefined` 的键**整个丢掉**，
- *   于是机器面读到"一个没有名字的等待"，人看的那面印 `→ undefined：（未登记，无命令）`（实测探针 L4）。 */
+ *   于是机器面读到"一个没有名字的等待"，人看的那面印 `→ undefined：（未登记，无命令）`（实测探针 L4）。
+ *   ★ N105：分类（`clock`＝在等收盘、会自己好 vs 其余＝要人决定）**不在本函数里判** —— 它调
+ *   `loop_ledger.waitItems()`（唯一实现），两面才不会各说各话。 */
 function waitFacts(led) {
-  const waits = [];
-  led.rounds.slice(-10).forEach(r => (r.executed || []).forEach(x => {
-    if (x.status === "pending" || x.status === "deferred") waits.push({ n: r.n, action: (x.action == null ? "" : String(x.action)), detail: String(x.detail || "") });
-  }));
-  return waits;
+  const wq = require("../src/core/loop_ledger.js").waitItems(led, {});
+  const sh = x => ({ n: x.n, action: x.action, detail: x.detail, wait: x.wait });
+  return { human: wq.human.map(sh), clock: wq.clock.map(sh) };
 }
 /** 机器面里的轮号一律**数字或 `null`**：实测 `n: "3"`（字符串）会原样进 JSON ⇒ 下游 `n + 1` 得到 `"31"`（静默错算）。 */
 function roundNo(r) { const v = r && r.n; if (typeof v === "number" && isFinite(v)) return v; return /^\d+$/.test(String(v == null ? "" : v)) ? Number(v) : null; }
@@ -301,7 +301,12 @@ function statusJson(o) {
    *   （实测），而 `badRounds` 干脆没有任何聚合条。 */
   const troubleF = { corrupt: led.quarantined ? ("已留证改名 " + path.basename(led.quarantined)) : (led.quarantinePending ? "只读命令没动文件；真跑会改名留证" : (led.quarantineError || led.error || null)), badRounds: led.badRounds, shapeEvidence: led.shapeEvidence };
   const attention = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: cf.files.length, conflictRounds: cf.rounds, conflictUnreadable: cf.unreadable.length, conflictCollisions: cf.collisions.length, repeats: rep, rollback: rbFacts, now: Date.now(), rootMismatch: rmF, tradingDates: (tradingCal0||{}).dates, calendarLast: (tradingCal0||{}).last, briefsMissing: bfF.filter(f => f.recorded && !f.exists).map(f => f.label), ledgerTrouble: troubleF, dir: o.dir });
-  const waits = waitFacts(led).map(x => ({ round: roundNo(x), action: x.action, detail: x.detail.slice(0, 200) }));
+  /* ★ N105：`waits` = **要人决定**的等待（`wait` 原样带出：`gate`/`agent`/`null`＝老记录没分类）；
+   *   `waitsClock` = **在等步骤守卫放行**的（如未到收盘）—— 会自己好，所以**不进 `attention`/`needsHuman`**，
+   *   但机器面必须看得到它（"不报警"≠"藏起来"）。分界由 `loop_ledger.waitItems()` 唯一实现。 */
+  const wq = waitFacts(led);
+  const waits = wq.human.map(x => ({ round: roundNo(x), action: x.action, detail: x.detail.slice(0, 200), wait: x.wait }));
+  const waitsClock = wq.clock.map(x => ({ round: roundNo(x), action: x.action, detail: x.detail.slice(0, 200), wait: x.wait }));
   const last = led.rounds[led.rounds.length - 1] || null;
   const briefs = briefFacts(o.dir, led.rounds);
   console.log(JSON.stringify({
@@ -329,13 +334,13 @@ function statusJson(o) {
     repeats: rep.map(x => ({ id: x.id, rounds: x.rounds })),
     briefs: { checked: briefs.length, missing: briefs.filter(f => !f.exists).map(f => ({ n: f.n, label: f.label, path: f.path, recorded: f.recorded })) },
     lastRound: last ? { n: roundNo(last), at: last.at || null, phase: last.phase || null } : null,
-    waits: waits, attention: attention, needsHuman: attention.length > 0,
+    waits: waits, waitsClock: waitsClock, attention: attention, needsHuman: attention.length > 0,
     note: "口径索引（**每个键都在这里点过名**，见 docs/LoopEngineering方案.md §七 的键契约）："
       + "`rounds`/`firstRound`/`detailFrom`/`fieldFrom`/`badRounds`/`lastRound` = 台账头与全台账；"
       + "`quarantined`/`quarantineError`/`quarantinePending`/`shapeEvidence`/`shapeEvidenceFresh`/`shapeEvidenceError`/`shapeEvidencePending`/`ledgerError` = 本次读盘看到的状态（只读命令不会去写，pending 就是「真跑会做」）；"
       + "`conflicts`/`parkedRounds`/`unreadableConflicts`/`parkedNumbers`/`collisionNumbers` = 数据根里**全部**并发留证；"
       + "`rollback`/`revertedNoEvidence`/`briefs`/`rootMismatch` = 全台账逐轮核对（`rootMismatch` 只算记了 `dir` 的轮次；`rootDirs` 是那个覆盖率的**分子/分母** —— 它 `allUncheckable` 时 `rootMismatch` 会是 null，那是「**判不了**」不是「一致」）；"
-      + "`ledgerNotWritten`/`briefNotWritten`/`waits`/`repeats` = **最近 10 轮**（`repeats` 的 id 与连续轮数由 `loop_diag.repeats()` 唯一实现给出；`flow.carried`/`flow.missing-*` 这类**常态**项在其中，是「自动修复已证明无效」的判据）；"
+      + "`ledgerNotWritten`/`briefNotWritten`/`waits`/`waitsClock`/`repeats` = **最近 10 轮**（`waits` 只装**要人决定**的等待，「在等步骤守卫放行（未到收盘）」那类在 `waitsClock` 里、**不算需要人工确认**；`repeats` 的 id 与连续轮数由 `loop_diag.repeats()` 唯一实现给出；`flow.carried`/`flow.missing-*` 这类**常态**项在其中，是「自动修复已证明无效」的判据）；"
       + "`rootDirs` = 「这份台账是不是当前数据根跑的」的**覆盖率**（`allUncheckable` 为真时 `rootMismatch` 是 null，那是「判不了」不是「一致」）；"
       + "`attention`/`needsHuman` **只看台账**（相位/写失败那几条同样走 10 轮窗口）；数据面请另跑 `--dry` 看诊断"
   }, null, 2));
@@ -470,13 +475,21 @@ function showStatus(o) {
    *   而 `--status` 那十行长得一模一样 ⇒ 运维看不出"这六轮为什么什么都没做"。
    *   这里把"在等什么"摆出来：动作名 + **台账记的原因**（照抄，不另算）+ 解除办法（取自 `loop_act.manualCommands()`
    *   —— **唯一实现**，CLI 不另写一份）。 */
-  const waits = waitFacts(led);   /* 明细要 `detail`/`n`，所以这里再取一遍（**判定**在 `attentionItems()` 里，那份是唯一实现） */
-  if (waits.length) {
-    const acts = Array.from(new Set(waits.map(x => x.action || "（没记动作名）")));
-    console.log("  · 最近 " + Array.from(new Set(waits.map(x => x.n))).length + " 轮里有动作**一直没跑**（" + waits.length + " 个：等开闸 / 等 agent / 等步骤守卫放行，如未到收盘）：" + acts.join("、"));
+  const wqH = waitFacts(led);   /* 明细要 `detail`/`n`，所以这里再取一遍（**判定**在 `waitItems()` 里，那份是唯一实现） */
+  const humanWaits = wqH.human, clockWaits = wqH.clock;
+  if (humanWaits.length) {
+    const acts = Array.from(new Set(humanWaits.map(x => x.action || "（没记动作名）")));
+    console.log("  · 最近 " + Array.from(new Set(humanWaits.map(x => x.n))).length + " 轮里有动作**一直没跑**（" + humanWaits.length + " 个：等开闸 / 等 agent）：" + acts.join("、"));
     require("../src/core/loop_act.js").manualCommands(acts.map(a => ({ action: a }))).forEach(x => console.log("      → " + x.action + "：" + x.cmd + (x.why ? "（" + x.why + "）" : "")));
-    const lastWait = waits[waits.length - 1];
+    const lastWait = humanWaits[humanWaits.length - 1];
     if (lastWait.detail) console.log("      台账记的原因（第 " + lastWait.n + " 轮）：" + lastWait.detail.slice(0, 140));
+  }
+  /* ★ N105：**在等时钟**的等待单列一行 —— 它**不算「需要人工确认」**（会自己好），但绝不能从视图里消失
+   *   （"不报警"与"看不到"是两回事；人看面与 `--status --json` 的 `waitsClock` 同源）。 */
+  if (clockWaits.length) {
+    const cActs = Array.from(new Set(clockWaits.map(x => x.action || "（没记动作名）")));
+    console.log("  · 另有 " + clockWaits.length + " 个动作**在等步骤守卫放行**（" + cActs.join("、") + "）—— 那类**会自己好、不用你管**" +
+      (clockWaits[clockWaits.length - 1].detail ? "（台账记的原因：第 " + clockWaits[clockWaits.length - 1].n + " 轮「" + clockWaits[clockWaits.length - 1].detail.slice(0, 90) + "」）" : ""));
   }
   /* ★ N8：`loop.repeat`（同一 issue 连续 ≥3 轮未消 ⇒ 自动修复无效）**算出来了却只有证据包看得到** ——
    *   台账视图里六行长得一模一样，读的人得自己逐行 diff。这里用**唯一实现** `loop_diag.repeats()`

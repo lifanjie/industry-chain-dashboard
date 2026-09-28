@@ -107,7 +107,7 @@ const ACTIONS = {
       const args = ["--expose-gc", "--max-old-space-size=4096", "src/server/close_chain.js", "--only=" + step].concat(a.args && a.args.force ? ["--refetch"] : []);
       const r = ctx.run(NODE, args, { cwd: ctx.root, timeoutMs: (a.args && a.args.timeoutMs) || 30 * 60 * 1000 });
       const skipped = /skipped/.test(r.out), waiting = r.code === 0 && /成功 0 \/ 跳过 [1-9]/.test(r.out) && !/失败 [1-9]/.test(r.out) && /未到收盘时间/.test(r.out);
-      return { ok: r.code === 0, pending: waiting, cmds: ["node " + args.slice(1).join(" ")],
+      return { ok: r.code === 0, pending: waiting, wait: waiting ? "clock" : null, cmds: ["node " + args.slice(1).join(" ")],
         detail: "exit " + r.code + (waiting ? "（自报 SKIPPED：未到收盘时间 ⇒ 产物没动，在等收盘，记 pending 不计成功）" : (skipped ? "（含 skipped：守卫命中属正常幂等）" : "")) + "；" + tail(r.out, 4) };
     }
   },
@@ -175,7 +175,7 @@ const ACTIONS = {
     run: (a, ctx) => {
       const brief = ctx.brief;
       if (!brief) return { ok: false, detail: "没有证据包可写（缺 brief）" };
-      if (!ctx.agentCmd) return { ok: true, pending: true, detail: "未配置 --agent-cmd ⇒ 只产出证据包 " + brief + "，代码零改动" };
+      if (!ctx.agentCmd) return { ok: true, pending: true, wait: "agent", detail: "未配置 --agent-cmd ⇒ 只产出证据包 " + brief + "，代码零改动" };
       /* ★ N36：路径必须**加引号**再拼 shell 行（否则含空格时 agent 收到被切开的 argv，而退出码仍是 0）。
        *   helper 放 `loop_brief.js`（本文件贴着长度棘轮 0 余量）；这里**内联 require** 同样是为了不多占一行。 */
       const built = require("./loop_brief.js").agentBriefArg(ctx.agentCmd, brief);
@@ -233,7 +233,7 @@ function executeOne(item, ctx) {
 
   if (writesBaseline(item) && !ctx.allowBaselineUpdate) {
     return Object.assign({}, item, {
-      status: "deferred",
+      status: "deferred", wait: "gate",
       detail: "会写门禁基线（" + (a.risk === "baseline" ? "risk=baseline" : "writesBaseline") +
         "）：默认不自动执行。要记录请人工跑，或加 --allow-baseline-update",
       cmds: manualCommands([item]).map(x => x.cmd)
@@ -243,7 +243,7 @@ function executeOne(item, ctx) {
   const fx = sideEffectsOf(item);
   if (fx.length && !ctx.allowPush) {
     return Object.assign({}, item, {
-      status: "deferred",
+      status: "deferred", wait: "gate",
       detail: "有外部副作用 [" + fx.join("、") + "]（例如 alerts 会真的推送告警）：默认不自动执行。确需执行加 --allow-push",
       cmds: manualCommands([item]).map(x => x.cmd)
     });
@@ -256,11 +256,12 @@ function executeOne(item, ctx) {
   let r;
   try { r = a.run(item, ctx); }
   catch (e) { r = { ok: false, detail: "动作抛错：" + String((e && e.message) || e) }; }
-  /* ★ A11：`pending` 是独立状态，**不计入成功** —— 旧实现返回 ok:true 会让"什么都没做"被记成"做成了"。 */
+  /* ★ A11：`pending` 是独立状态，**不计入成功**（旧实现返回 ok:true 会把"什么都没做"记成"做成了"）。
+   * ★ N105：`wait` 是**等的类别**（`clock`＝等收盘、会自己好；`gate`/`agent`＝要人决定）—— 动作层如实记，下游不猜 prose。 */
   const status = r.pending ? "pending" : (r.ok ? "ok" : (r.deferred ? "deferred" : "error"));
   ctx.log("    · [" + a.kind + "] " + item.action + " → " + status + "：" + String(r.detail || "").slice(0, 200));
   return Object.assign({}, item, {
-    status: status, detail: r.detail, touched: r.touched || [], cmds: r.cmds || [], pending: !!r.pending
+    status: status, detail: r.detail, touched: r.touched || [], cmds: r.cmds || [], pending: !!r.pending, wait: r.wait || null
   });
 }
 
