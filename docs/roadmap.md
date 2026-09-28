@@ -1424,7 +1424,8 @@ max(日历末日, gen 那天)`（拿不到 ⇒ 返回**空串**，调用方据�
 **找到了什么**：`revert()` 有**两种**失败 —— `{ok:false, skipped:true}`＝起点脏、**拒绝**回滚；
 `{ok:false, skipped:false}`＝真去回滚了、**树没还原回来**。旧实现只对前者置 `needsHuman`
 （与审计 A3 / §N2 同族：失败被记成没失败）⇒ 后者在运维唯一会读的那个标志上一个字都不说。
-新判据 A15：**任何**回滚失败都置 `needsHuman`，不分成因。
+新判据（就叫 **N103**，不占 A 编号 —— `A15` 已是 `loop_verify` 里「不接受该步自报 `skipped` 当通过」那条）：
+**任何**回滚失败都置 `needsHuman`，不分成因。
 
 **做了什么**：① `src/core/loop_core.js` 一处一行 `if (!rv.ok) result.needsHuman = true;`
 （该文件 lint 报 `445 → 450 行`，正好顶到「基线 + 容差 5」⇒ 注释压成一行、**净增 0 行**）；
@@ -1436,7 +1437,7 @@ max(日历末日, gen 那天)`（拿不到 ⇒ 返回**空串**，调用方据�
 | | 改前 | 改后 |
 |---|---|---|
 | `test/test_loop_safety.js` | 585 行 / **76 站点** / **74 项** | **294 行** / 49 站点 / **47 项** |
-| `test/test_loop_round.js` | （不存在） | **341 行** / 28 站点 / **28 项**（含新增的 A15） |
+| `test/test_loop_round.js` | （不存在） | **341 行** / 28 站点 / **28 项**（含新增的 N103 判据） |
 | 两套合计 | 76 站点 / 74 项 | **77 站点 / 75 项**（只增不减） |
 
 **⚠ 两道棘轮各要一次人点头（红线点名那三类）—— 都当场问到并照办**：
@@ -1464,8 +1465,21 @@ max(日历末日, gen 那天)`（拿不到 ⇒ 返回**空串**，调用方据�
 
 **判据命令**：`node test/test_loop_round.js` · `node test/test_loop_safety.js` · `npm run check`。
 
-**还剩什么**：① **加锁**、**并回命令** 仍等你拍板；**那 5 个 `chain.step-lag` 动作要不要现在真跑**也请你定
-（本轮实测已变成 **6** 个掉队步骤：index/events/history/leftside/sentiment/cyq —— 它们会推进交易日历，
-也可能点亮 N100 那条规则）；② `test_loop_round.js` 未进 lint 长度基线（**341/800**，新文件走上限）、
+**补记 —— 那 6 个 `data.chain-step` 真跑了（用户当场拍板"6 个都跑"），实测是"必然假红"**：
+`node --expose-gc --max-old-space-size=4096 src/server/close_chain.js --only=<step>`（环路自己用的同一条命令）
+⇒ **6/6 `SKIPPED`、原因全是「未到收盘时间」、各 0.0s、exit 0**（这 6 步的产物守卫都在写盘前判"收盘后"：
+`index_fetch` / `events_fetch` / `history_export` / `leftside_core` / `sentiment_archive` / `cyq_fetch`，判据都是 `< 15:05`）。
+随即真跑一轮 `node scripts/loop.js --once`（**台账第 31 轮**，2.6s）：6 个动作**全被记成"执行成功"**（exit 0），
+但复验如实判否 —— `✗ 产物前进：<step> —— ⚠ 产物 mtime 未前进` ×6 ＋ `✗ issue 消失：chain.step-lag` ×6
+⇒ **phase `failed`、exit 1**，汇总写"执行成功动作 **6** 个 / 1 轮未过验证"。
+⚠ 也就是说：**收盘前跑环路，这 6 个动作必然假红**（"动作此刻不可行"不是"数据坏了"），而 `loop_verify` 那句
+「连续重跑同一个被守卫挡住的动作是无效循环」说明代码侧**早就知道**这回事 —— 缺的是**计划面**：它在计划里
+照样把 6 个动作当可执行项发出去。⚠ 下一步只能**复用 `close_chain` 那一侧的既有判据**（不许在环路里再抄一份 15:05）；
+观测到的量级（`obs.products.items`，阈值 lag 1.5 天）：`character` 0.1 天 / `backtest`+`futuresBars` 0 /
+`bars` 0.6 / `sectors` 0.5 / `picks` 1.4 / 掉队那 6 步 **1.5–1.6 天**（末次全链 ~09-26 20:04）。
+
+**还剩什么**：① **加锁**、**并回命令** 仍等你拍板；`chain.step-lag` 的"动作此刻不可行"要不要在**计划面**标出来
+（上一条补记点名的那个缺口：**先量再建**，且判据只能复用 `close_chain` 那侧的，不许在环路里再抄一份 15:05）；
+② `test_loop_round.js` 未进 lint 长度基线（**341/800**，新文件走上限）、
 `test_loop_safety.js` 的基线 576 **没跟着收紧**（现在 294，松了但无害）；
 ③ 下一轮候选：`loop_observe.js` 236 → **241**、`loop_diag.js` 378 → **376**、`loop_core.js` **445 → 450** 都贴容差。
