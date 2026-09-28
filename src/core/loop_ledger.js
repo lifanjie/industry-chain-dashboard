@@ -595,8 +595,15 @@ function attentionItems(led, opts) {
     (o.conflictRounds ? "，共 " + o.conflictRounds + " 轮没进台账 ⇒ **台账不完整**、缺这 " + o.conflictRounds + " 轮" : "") +
     (o.conflictCollisions ? "；其中 " + o.conflictCollisions + " 个轮号**与台账撞号**（并回前必须先编号）" : "") +
     (o.conflictUnreadable ? "；其中 " + o.conflictUnreadable + " 份**读不出来**" : "") + "）");
-  if (waits.length) need.push("最近 " + win.length + " 轮里有 " + waits.length + " 个动作**一直没跑**（等开闸 / 等 agent）" +
-    (clockWaits.length ? "；另有 " + clockWaits.length + " 个只是**在等步骤守卫放行**（如未到收盘）—— 那类会自己好、**不用你管**" : ""));
+  /* ★ N159：**计数单位**必须说对 —— `waits`/`clockWaits` 是**逐轮条目**（同一条 blocker 每一轮都留一条等待），
+   *   而旧文案写成「N 个**动作**」⇒ 真台账实测：句子说「7 个动作一直没跑 / 另有 20 个在等收盘」，
+   *   **去重后其实各只有 1 个**（`agent.dossier` / `data.chain-step`）—— 放大 7× 与 20×。
+   *   读这句话的人（或照它写 runbook 的人）会去找一堆根本不存在的"卡住的动作"，也会低估"其实只有一个
+   *   blocker 在反复出现"这个真正有用的结论。⇒ 两个数都说，并点名去重后的动作。 */
+  const uniqActions = (a) => Array.from(new Set((a || []).map(x => x.action)));
+  const accNames = (u) => u.length ? "—— 去重后只有 " + u.length + " 个动作：" + u.slice(0, 3).join("、") + (u.length > 3 ? " 等" : "") : "";
+  if (waits.length) need.push("最近 " + win.length + " 轮里有 " + waits.length + " 个**动作·轮次**条目一直没跑（等开闸 / 等 agent）" + accNames(uniqActions(waits)) +
+    (clockWaits.length ? "；另有 " + clockWaits.length + " 个条目只是在等步骤守卫放行（如未到收盘）" + accNames(uniqActions(clockWaits)) + "；那类会自己好、**不用你管**" : ""));
   if ((o.repeats || []).length) need.push(o.repeats.length + " 项**连续 ≥3 轮未消**（自动修复已证明无效）");
   return need;
 }

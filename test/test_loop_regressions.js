@@ -604,5 +604,22 @@ chk("★ N23：`repo.clean`（门禁全绿/工作区干净）连续 3 轮仍是 
 chk("★ N23：`picks.dossier`（每轮固定产出）同理 —— 常态命中的「连续」不含信息", pd23.level === "info" && !pd23.escalated, "level=" + pd23.level);
 chk("★ N23 负向：**条件类** info（`health.unobserved`）照旧 3 轮后 info→warn（别把自省整条关掉；N16 同一条判据）", hu23.level === "warn" && hu23.escalated === true && hu23.baseLevel === "info" && hu23.repeated === 3, hu23.level + " ← " + hu23.baseLevel + " ×" + hu23.repeated);
 
+  /* ★ N159：聚合面那句的**计数单位** —— `waits`/`clockWaits` 是**逐轮条目**（同一条 blocker 每轮都留一条等待），
+   *   旧文案却写成「N 个**动作**」⇒ **真台账实测**（第 42 轮那次 `--status`）：句子说「7 个动作一直没跑 /
+   *   另有 20 个在等收盘」，而 `waitItems()` 去重后**各只有 1 个**（`agent.dossier` / `data.chain-step`）——
+   *   放大 7× 与 20×；照这句话写 runbook 的人会去找一堆根本不存在的"卡住的动作"。
+   *   ⚠ 放本套件而不是 `test_loop_ledger_view.js`：后者加完是 **801 > lint 对非基线文件的 800 硬上限**
+   *   （不许删断言腾地方），本套件还有余量且抬头写的就是"**只在真跑里现过形**"。 */
+  const A159 = require(P("src", "core", "loop_ledger.js")).attentionItems;
+  const w159 = (n, action, status, wait) => ({ n: n, at: "T" + n, phase: "deferred", issues: [], executed: [{ action: action, status: status, wait: wait, detail: "等 --agent-cmd" }] });
+  const find159 = (rs) => (A159({ rounds: rs }, {}) || []).filter(x => /一直没跑/.test(x))[0] || "";
+  const s159 = find159([1, 2, 3].map(i => w159(i, "agent.dossier", "pending", "agent")));
+  chk("★ N159：同一个动作跨 3 轮各留一条 ⇒ 句子必须说清**两个数**（条目 3 / 去重后 1 个动作并点名）—— 旧文案把那 7 说成「7 个动作」，真值 1 个",
+    /有 3 个\*\*动作·轮次\*\*条目一直没跑/.test(s159) && /去重后只有 1 个动作：agent\.dossier/.test(s159) && /等开闸 \/ 等 agent/.test(s159), s159.slice(0, 150));
+  const s159b = find159([w159(1, "a.x", "deferred", "gate"), w159(2, "b.y", "pending", "agent"), w159(3, "c.z", "deferred", "gate")]);
+  chk("★ N159 负向（去重不许把**不同的**动作并掉）：三个不同动作 ⇒ 条目 3 / 去重后 3，三个名字都在",
+    /有 3 个\*\*动作·轮次\*\*条目一直没跑/.test(s159b) && /去重后只有 3 个动作：a\.x、b\.y、c\.z/.test(s159b) &&
+    !/去重后只有 1 个/.test(s159b), s159b.slice(0, 150));
+
   H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });
