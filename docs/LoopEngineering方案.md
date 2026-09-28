@@ -261,8 +261,13 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   `{ledger, rounds, firstRound, detailFrom, fieldFrom, quarantined, quarantineError, quarantinePending, shapeEvidence,
   shapeEvidenceFresh, shapeEvidenceError, shapeEvidencePending, badRounds, conflicts, parkedRounds,
   unreadableConflicts, parkedNumbers, mergedRounds, collisionNumbers, rootEvidence, ledgerError, rootMismatch, rollback, revertedNoEvidence,
-  revertedNoEvidenceRounds, failedRounds, lock,
+  revertedNoEvidenceRounds, failedRounds, lock, planAccount,
   ledgerNotWritten, briefNotWritten, repeats, briefs, lastRound, waits, waitsClock, attention, needsHuman, rootDirs, note}`
+  ⚠ ★ N156：`planAccount = {recorded, fieldFrom, planAll, planned, droppedByFocus, droppedBySkip, droppedByDirty,
+  droppedGitUnsafe, droppedFreshHealth}` 是**最近一轮的计划账**（"本来能做多少、被谁挡下"），与人看面那一行
+  **同源**（`loop_ledger.planAccount()` 是唯一实现）。缺失一律 `null`（**不许**读成 0：这三个字段 N148/N149/N151
+  才进记录，老台账**就是没有**），`fieldFrom` = `planAll` **自第几轮起才有**（`null` = 本台账一轮都没有）；
+  这几个数**各自独立统计、不许相加**去凑 `planAll`（`--focus` 与 `--skip` 同时生效时被两者同时挡下的动作两边都不算）。
   ⚠ ★ N144：`rootEvidence = {files[{name,kind,bytes,at}], bytes, kinds}` 是**数据根里那五类留证的存量**
   （`corrupt`/`shape`/`tmp`/`conflict`/`lock`，`kinds` 是每类的条数）—— 此前只有"这一次读到损坏或撞车"才点名，
   **老的**留着再没人提（`--status` 与 `cleanup.js` 一个字都没有）。它**不进 `attention`、不改 `needsHuman`**
@@ -1042,6 +1047,29 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N156（N155 只补了**人看面** ⇒ 机器面仍读不到同一批事实：`--status --json` 的 `lastRound` 只有 `n/at/phase`、`rounds` 是**计数**；2026-09-28）**：
+  起因（把上一个缺口**收干净**）：N155 让 `--status` 印出「最近一轮的计划账」，而同一份台账字段在**机器面**
+  上依然读不到 —— 实测 `planAccount` 之前 `--status --json` 的 `lastRound = {n,at,phase}`、`rounds = 42`（**计数**），
+  三个字段只躺在 `loop_log.json` 原文里 ⇒ **只读 JSON 的无人值守 agent** 看见「动作 0」时无法回答"N147–N152
+  六轮补的那些字段到底说了什么"。这类"人看得到、机器看不到"正是 §N8 的**反向形态**（那一条是"算出来了只有
+  证据包看得到"），也是本方案"两个面各说各话"的第 N 次。
+  修法（**两面同源**，不是各写一遍）：
+    ① 唯一实现搬进 `src/core/loop_ledger.js` 的 `planAccount(led)`（605 行，**不**在长度棘轮里）：
+       `{recorded, fieldFrom, planAll, planned, droppedByFocus, droppedBySkip, droppedByDirty, droppedGitUnsafe,
+       droppedFreshHealth}`；**缺失一格一格给 `null`**（不是 0：这三个字段 N148/N149/N151 才进记录，
+       老台账/老轮次**就是没有**），`fieldFrom` = `planAll` **自第几轮起才有**（`null` = 本台账一轮都没有）；
+    ② `--status` 人看面那一行（N155 写的）改成**消费同一个对象**（渲染归渲染，算账归算账）；
+    ③ `--status --json` 新增顶层键 `planAccount`（**契约**：§七 的键清单 + `note` 的逐键索引同步更新；
+       `test_loop_docs.js` §5 的键集合守卫与 `test_loop_cli.js` §26 的 `note` 逐键核会当场判违例 ⇒ 不许偷懒）。
+  ⚠ 仍然**不许**：把缺失读成 0、把五个数相加去凑 `planAll`（`--focus`/`--skip` 同时生效时被两者同时挡下的动作
+  两边都不算 ⇒ 相加是假账）—— 这两条在载荷的 `note`、人看面的文案、以及下面的断言里都写着。
+  常驻化：`test/test_loop_report.js` §N156（2 项，真 spawn 两个面；那一套原本 755/800，加完 **782/800**）——
+  同一份台账（**自己真跑一轮**造出来：N153 的夹具目录在它那一段末尾就 `rmSync` 了，本轮第一版踩到 ⇒ 读到空台账；
+  也**不许**手写"我以为的记录形状"，§N146 的教训）的**人看那行**与 **`--status --json` 的 `planAccount`**
+  必须给出**同一组数**（七个数字逐个比，含 `planned`/`skip`/`focus`/三类起点与观测），且与台账末轮记录逐个相等；
+  再喂一份**老形状**的台账 ⇒ 两边**都**说"没记"（`recorded:false`、`planAll:null`、人看面「—」），**不许**出现 `0`。
+  负向对照：把 `planAccount` 里那一格 `null` 改成 `0` ⇒ 负向那条**红**（这正是它存在的理由），改回即绿。
+  判据：`node test/test_loop_report.js` ⇒ **110 项全通过**（108 → 110）；`npm run check` ⇒ exit 0。
 - **N155（N148/N149/N151 把「计划被谁砍过」写进了**记录**、N150 交给了**证据包**，而**两个 CLI 面**都读不到 ⇒ 事后复盘只能看见「动作=0」；2026-09-28）**：
   起因（三种读者的**最后**一个缺口）：N153 上一轮刚为「证据包 / 记录」两面各写了一遍文案补了横向守卫，
   收尾自查时把**第三个读者**（人看面的 `--status`）也过了一遍 —— `grep` 实测 `planAll`/`droppedByFocus`/`droppedBySkip`

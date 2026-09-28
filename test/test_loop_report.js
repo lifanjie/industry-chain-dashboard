@@ -750,5 +750,32 @@ chk("★ N131：门禁违例→动作的**去重与成对**照旧（壳缓存：
       JSON.stringify(DA131.gateActions(v, { allowBaselineUpdate: true }).map(a => a.action)) === '["fixer.shell-cache-bump","fixer.baseline-record"]'; })());
 
 
+sec("N156 · 「计划账」必须**两个面同源**（人看那行 == `--status --json` 的 `planAccount` == 台账记录）");
+/* 为什么单列：N155 只补了**人看面**，机器面（`lastRound` = `n/at/phase`、`rounds` = 计数）照旧读不到同一批字段 ——
+ *   那正是 §N8 的反向形态（"算出来了只有证据包看得到" ↔ "看得到、机器看不到"）。修法是把算账搬进
+ *   `loop_ledger.planAccount()`（唯一实现）两个面都消费它 ⇒ 这里横着比**两面同一个事实**，并钉住
+ *   "缺失不许当 0"（老台账**就是没有**这三个字段：`null` ≠ 0）。 */
+const paOf = (t) => (() => { const m = /计划账：全量 (\S+) 条 · 计划 (\S+) 条 · 被\*\*参数\*\*挡下 focus (\S+) \/ skip (\S+) · 被\*\*起点与观测\*\*挡下 起点脏 (\S+) \/ git 读不到 (\S+) \/ 健康面不可重取 (\S+)/.exec(String(t)); return m ? m.slice(1) : null; })();
+/* ⚠ 这里**必须自己真跑一轮**：N153 的夹具目录在它那一段末尾就 `rmSync` 了（本轮第一版踩到 ⇒ 读到空台账、
+ *   人看面那行根本没印）。也**不许**手写"我以为的记录形状"（§N146 的教训：拿自造形状喂守卫等于自证）。 */
+const D156 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep156-"));
+run153(["--once", "--focus=data", "--skip=data.chain-step,data.flow-gap", "--dir=" + D156]);
+const rec156 = (() => { try { return JSON.parse(fs.readFileSync(path.join(D156, "loop_log.json"), "utf8")).rounds.slice(-1)[0]; } catch (e) { return null; } })();
+const jOf = (args) => { try { return JSON.parse(run153(args).out.trim()); } catch (e) { return null; } };
+const h156 = paOf(run153(["--status", "--dir=" + D156]).out), j156 = jOf(["--status", "--json", "--dir=" + D156]), PA156 = (j156 || {}).planAccount;
+chk("★ N156（端到端，真 spawn 两个面）：同一份台账 —— 人看那行 / `--status --json` 的 `planAccount` / 台账记录**三处同一组数**（`recorded:true` 且 `fieldFrom` 是数字）",
+  !!rec156 && !!PA156 && PA156.recorded === true && typeof PA156.fieldFrom === "number" &&
+  JSON.stringify(h156) === JSON.stringify([String(PA156.planAll), String(PA156.planned), String(PA156.droppedByFocus), String(PA156.droppedBySkip), String(PA156.droppedByDirty), String(PA156.droppedGitUnsafe), String(PA156.droppedFreshHealth)]) &&
+  PA156.planAll === rec156.planAll && PA156.planned === (rec156.plan || []).length && PA156.droppedBySkip === (rec156.droppedBySkip || []).length && h156[0] === "13" && h156[3] === "13",
+  "人看=" + JSON.stringify(h156) + " / JSON=" + JSON.stringify(PA156) + " / 记录 skip=" + ((rec156 && rec156.droppedBySkip) || []).length);
+const D156o = fs.mkdtempSync(path.join(os.tmpdir(), "looprep156o-"));
+LL.saveLedger(D156o, { version: 1, rounds: [{ n: 1, at: "2026-09-28T00:00:00.000Z", phase: "blocked", issues: [], executed: [], counts: { blocker: 1, warn: 0, info: 0 }, plan: ["data.flow-gap:{}"] }] }, {});
+const h156o = run153(["--status", "--dir=" + D156o]).out, j156o = jOf(["--status", "--json", "--dir=" + D156o]), PA156o = (j156o || {}).planAccount;
+chk("★ N156 负向（**缺失不许当 0**）：老形状的台账 ⇒ 两个面**都**说「没记」（`recorded:false`、`planAll:null`、人看面「—」且明写「本台账一轮都没有」）—— `全量 0 条` 与 `planAll:0` **都不许**出现",
+  !!PA156o && PA156o.recorded === false && PA156o.planAll === null && PA156o.droppedBySkip === null && PA156o.fieldFrom === null &&
+  /全量 — 条/.test(h156o) && /本台账一轮都没有/.test(h156o) && !/全量 0 条/.test(h156o) &&
+  JSON.stringify(paOf(h156o)) === JSON.stringify(["—", "1", "—", "—", "—", "—", "—"]),
+  "JSON=" + JSON.stringify(PA156o) + " / 人看=" + JSON.stringify(paOf(h156o)));
+
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

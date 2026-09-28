@@ -390,6 +390,12 @@ function statusJson(o) {
     repeats: rep.map(x => ({ id: x.id, rounds: x.rounds })),
     briefs: { checked: briefs.length, missing: briefs.filter(f => !f.exists).map(f => ({ n: f.n, label: f.label, path: f.path, recorded: f.recorded })) },
     lastRound: last ? { n: roundNo(last), at: last.at || null, phase: last.phase || null } : null,
+    /* ★ N156：**计划账**（"最近一轮本来能做多少、被谁挡下"）—— N148/N149/N151 把这些字段写进了记录、
+     *   N150 交给了证据包、N155 进了人看面，而**机器面此前没有**（`lastRound` 只有 `n/at/phase`，
+     *   `rounds` 还是**计数**）⇒ 只读 JSON 的 agent 看见「动作 0」也读不到"全量 13 条被 `--skip` 砍了"。
+     *   ⚠ 与人看那一行**同源**（`loop_ledger.planAccount()` 是唯一实现）；缺失一律 `null`（**不是 0**），
+     *   `fieldFrom` = `planAll` 自第几轮起才有（`null` = 本台账一轮都没有）；这几个数**不许相加**去凑全量。 */
+    planAccount: require("../src/core/loop_ledger.js").planAccount(led),
     /* ★ N127：并发锁（只看不取）。`alive:null` = **判不了** pid 死活（≠ 没人跑）。 */
     lock: lockFacts(o.dir),
     waits: waits, waitsClock: waitsClock, attention: attention, needsHuman: attention.length > 0,
@@ -399,6 +405,7 @@ function statusJson(o) {
       + "`conflicts`/`parkedRounds`/`unreadableConflicts`/`parkedNumbers`/`collisionNumbers`/`rootEvidence` = 数据根里的留证存量：前五个只数**并发留证**（`.conflict-*`），`rootEvidence` 是**五类**（`corrupt`/`shape`/`tmp`/`conflict`/`lock`）的清单 + 每类条数 —— 它**不进 `attention`、不改 `needsHuman`**（老现场不该每轮喊人）；"
       + "`rollback`/`revertedNoEvidence`/`revertedNoEvidenceRounds`/`briefs`/`rootMismatch` = 全台账逐轮核对（`revertedNoEvidenceRounds` = 那几轮的**轮号**：它们在「最近 10 轮」之外时聚合面不会提，只在 `--status` 明细里出现；`rootMismatch` 只算记了 `dir` 的轮次；`rootDirs` 是那个覆盖率的**分子/分母** —— 它 `allUncheckable` 时 `rootMismatch` 会是 null，那是「**判不了**」不是「一致」）；"
       + "`ledgerNotWritten`/`briefNotWritten`/`waits`/`waitsClock`/`repeats`/`mergedRounds`/`failedRounds` = **最近 10 轮**（`waits` 只装**要人决定**的等待，「在等步骤守卫放行（未到收盘）」那类在 `waitsClock` 里、**不算需要人工确认**；`mergedRounds` = 撞车后**并回**过的轮次，含 `alien`/`add`/`renumbered`；`repeats` 的 id 与连续轮数由 `loop_diag.repeats()` 唯一实现给出；`flow.carried`/`flow.missing-*` 这类**常态**项在其中，是「自动修复已证明无效」的判据；`failedRounds` = `failed`/`unsafe` 的那些轮**为什么没过**：`codeOk`/`dataOk` 分档 + **失败判据**（`checks` ≤5 条；`checks:null` = 那一轮**没留下**判据明细，不是「没有失败」））；"
+      + "`planAccount` = **最近一轮的计划账**（N156，与人看面那一行**同源**，`loop_ledger.planAccount()` 是唯一实现）：`{recorded, fieldFrom, planAll, planned, droppedByFocus, droppedBySkip, droppedByDirty, droppedGitUnsafe, droppedFreshHealth}` —— 缺失一律 `null`（**不是 0**：这三个字段 N148/N149/N151 才进记录），`fieldFrom` = `planAll` **自第几轮起才有**（`null` = 本台账一轮都没有），`recorded:false` = 那一轮没记这三件新事；⚠ 这几个数**各自独立统计、不许相加**去凑 `planAll`（`--focus` 与 `--skip` 同时生效时被两者同时挡下的动作两边都不算）；"
       + "`rootDirs` = 「这份台账是不是当前数据根跑的」的**覆盖率**（`allUncheckable` 为真时 `rootMismatch` 是 null，那是「判不了」不是「一致」）；"
       + "`attention`/`needsHuman` **只看台账**（相位/写失败那几条同样走 10 轮窗口）；数据面请另跑 `--dry` 看诊断；"
       + "`lock` = 数据根里的并发锁（N127）：`exists` 为假 = 现在没有实例在跑；`alive:null` = **判不了** pid 死活（≠ 没人跑）；`unreadable:true` = 锁文件读不出来（判不了就不动，要人看）"
@@ -499,23 +506,22 @@ function showStatus(o) {
       /* ★ N66：证据包写失败也要在表格里看得见（此前只印在进度里 ⇒ `--quiet` / `--json` 下完全不可见） */
       (r.briefWrite && r.briefWrite.ok === false ? "  **证据包未写成**" : ""));
   });
-  /* ★ N155：**最近一轮的计划账**要进人看面 —— 这是"三种读者"里剩下的最后一个缺口：
-   *   `planAll` / `droppedByFocus` / `droppedBySkip` 是 N148/N149/N151 才进记录的，而它们**只有 `--json`
-   *   与证据包（N150）读得到** ⇒ 人看这一面只能看见「动作=0」，分不清「这一轮本来就没动作」与
-   *   「全量 13 条被人自己 `--skip` 砍掉了」。实测真台账第 37–42 轮**一个都没有这几个字段**
-   *   （`fieldFrom.planAll === undefined`）⇒ 老台账缺字段时**不许当 0**，要用 N84 的 `fieldFrom` 说清
-   *   "自第几轮起才有"；也**不许**把五个数相加去凑全量（`--focus`+`--skip` 同时生效时两边都不算）。 */
-  const lp155 = lastR, ff155 = led.fieldFrom || {};
-  const acc155 = (v) => (typeof v === "number" ? String(v) : (Array.isArray(v) ? String(v.length) : "—"));
-  const hasAll155 = typeof lp155.planAll === "number";
-  console.log("  · 最近一轮（第 " + RL(lp155) + " 轮）的计划账：全量 " + acc155(lp155.planAll) + " 条 · 计划 " + acc155(lp155.plan) +
-    " 条 · 被**参数**挡下 focus " + acc155(lp155.droppedByFocus) + " / skip " + acc155(lp155.droppedBySkip) +
-    " · 被**起点与观测**挡下 起点脏 " + acc155(lp155.droppedByDirty) + " / git 读不到 " + acc155(lp155.droppedGitUnsafe) +
-    " / 健康面不可重取 " + acc155(lp155.droppedFreshHealth) +
-    (hasAll155
+  /* ★ N155/N156：**最近一轮的计划账** —— `planAll`/`droppedByFocus`/`droppedBySkip` 是 N148/N149/N151 才进记录的，
+   *   而它们此前**两个 CLI 面都读不到**（`--status` 只印「动作=0」；`--status --json` 的 `lastRound` 只有 `n/at/phase`）
+   *   ⇒ 人分不清"这一轮本来就没动作"与"全量 13 条被人自己 `--skip` 砍掉了"。
+   *   ★ N156：**两面同源** —— 数由 `loop_ledger.planAccount()` 算一次（唯一实现），这里只负责渲染；
+   *   老台账缺字段时**不许当 0**（那一函数给 `null`），用 N84 的 `fieldFrom` 说清"自第几轮起才有"；
+   *   五个数**不许相加去凑全量**（`--focus`+`--skip` 同时生效时两边都不算）⇒ 文案里明写，别让人去凑。 */
+  const lp155 = lastR, PA155 = require("../src/core/loop_ledger.js").planAccount(led);
+  const g155 = (v) => (v == null ? "—" : String(v));
+  console.log("  · 最近一轮（第 " + RL(lp155) + " 轮）的计划账：全量 " + g155(PA155.planAll) + " 条 · 计划 " + g155(PA155.planned) +
+    " 条 · 被**参数**挡下 focus " + g155(PA155.droppedByFocus) + " / skip " + g155(PA155.droppedBySkip) +
+    " · 被**起点与观测**挡下 起点脏 " + g155(PA155.droppedByDirty) + " / git 读不到 " + g155(PA155.droppedGitUnsafe) +
+    " / 健康面不可重取 " + g155(PA155.droppedFreshHealth) +
+    (PA155.planAll != null
       ? "　—— ⚠ 这几个数**各自独立统计**、**不保证**相加等于全量（`--focus` 与 `--skip` 同时生效时，被两者同时挡下的动作两边都不算）⇒ 别拿它们去凑账"
-      : "　—— ⚠ 这一轮**没记** `planAll`：" + (ff155.planAll == null ? "**本台账一轮都没有**（`planAll`/`droppedByFocus`/`droppedBySkip` 是 N148/N149/N151 才进记录的）"
-        : "`fieldFrom` 说它**自第 " + ff155.planAll + " 轮起才有**") + " ⇒ 上面的「—」是**没记**，不是 0"));
+      : "　—— ⚠ 这一轮**没记** `planAll`：" + (PA155.fieldFrom == null ? "**本台账一轮都没有**（`planAll`/`droppedByFocus`/`droppedBySkip` 是 N148/N149/N151 才进记录的）"
+        : "`fieldFrom` 说它**自第 " + PA155.fieldFrom + " 轮起才有**") + " ⇒ 上面的「—」是**没记**，不是 0"));
   /* ★ N125：**未过验证的轮次逐条点名失败判据**（最多 3 轮 × 3 条；全量读台账文件）—— 表格那行只给「验证=未过」，
    *   聚合面只给「最近第 N 轮」，而"为什么没过"此前**只有台账原文里有**（实测第 96 轮为搞清第 31 轮 failed，
    *   只能自己去读 `loop_log.json`）。⚠ 只读**已记录**的判据，绝不在这里重新判定。 */

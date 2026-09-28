@@ -601,4 +601,26 @@ function attentionItems(led, opts) {
   return need;
 }
 
-module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, mergeRounds, nextRound, attentionItems, waitItems, roundLabel, briefFacts, rootEvidenceFacts, rootMismatch, rootDirFacts, staleTradingItem, calBoundary };
+/** ★ N156：**计划账**（"最近一轮本来能做多少、被谁挡下"）—— **唯一实现**（`--status` 人看面与 `--status --json`
+ *  两个视图都问它，所以两面**不可能**各说一套数）。
+ *  ⚠ 缺失**不许当 0**：`planAll`/`droppedByFocus`/`droppedBySkip` 是 N148/N149/N151 才进记录的 ⇒ 老台账/老轮次
+ *    **就是没有**这些字段 ⇒ 一格一格给 `null`（不是 0），并用 `fieldFrom` 说清"`planAll` 自第几轮起才有"。
+ *  ⚠ **不保证** `planAll === planned + 五类之和`：`droppedByFocus`/`droppedBySkip` 是"换一组参数把 `plan()`
+ *    再算一遍取差集"（见 `loop_plan_facts.js`），`--focus` 与 `--skip` 同时生效时被两者同时挡下的动作
+ *    **两边都不算** ⇒ 下游别拿这几个数相加去凑账（人看面那一行也这么写着）。
+ *  ⚠ 只讲**最近一轮**（与载荷里的 `lastRound` 是同一轮）；`recorded:false` = 那一轮没记这三件新事。 */
+function planAccount(led) {
+  const rounds = (led && led.rounds) || [], r = rounds[rounds.length - 1] || null;
+  const cnt = (v) => (Array.isArray(v) ? v.length : null), ff = (led && led.fieldFrom) || {};
+  return {
+    recorded: !!(r && (typeof r.planAll === "number" || Array.isArray(r.droppedByFocus) || Array.isArray(r.droppedBySkip))),
+    fieldFrom: ff.planAll == null ? null : ff.planAll,
+    planAll: r && typeof r.planAll === "number" ? r.planAll : null,
+    planned: r ? cnt(r.plan) : null,
+    droppedByFocus: r ? cnt(r.droppedByFocus) : null, droppedBySkip: r ? cnt(r.droppedBySkip) : null,
+    droppedByDirty: r ? cnt(r.droppedByDirty) : null, droppedGitUnsafe: r ? cnt(r.droppedGitUnsafe) : null,
+    droppedFreshHealth: r ? cnt(r.droppedFreshHealth) : null
+  };
+}
+
+module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, mergeRounds, nextRound, attentionItems, waitItems, planAccount, roundLabel, briefFacts, rootEvidenceFacts, rootMismatch, rootDirFacts, staleTradingItem, calBoundary };

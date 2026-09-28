@@ -1340,3 +1340,50 @@ N147–N152 六轮分别在**三个读者**上补了「计划被谁砍过」，�
 `test_loop_ledger_facts.js` **792/800**（本轮加完只剩 8 行 ⇒ **下次轮到它必先拆分**）；
 ④ 余量：`loop_act.js` **309/316**、`loop_verify.js` **210/212**、`test_loop.js` **264/266**；
 主文件 roadmap **1343/1500**（本节加完后的实测）。
+
+## 三百六十一、上一轮只补了人看面 ⇒ 机器面把同一批事实补上：「计划账」两面同源（N156）（2026-09-28）
+
+**先观测**：`git log -1` = `4714b05`（N155）、`git status --porcelain` **空**。
+
+**这轮补什么**（N155 那条"还剩什么"的第一项，直接量）：
+
+| 判据命令 | 实测（修前） |
+|---|---|
+| `node scripts/loop.js --status --json` → `lastRound` | `{n,at,phase}` 三格；`rounds` 是**计数**（`42`） |
+| 同上 → 顶层键 | **38** 个，没有一处带 `planAll`/`droppedBy*` |
+| `scripts/loop.js` 人看面（N155 那行） | 有数（`全量 — 条 · 计划 2 条 · …`）⇒ **人看得到、机器看不到** |
+
+⇒ 只读 JSON 的无人值守 agent 看见「动作 0」时，读不到「全量 13 条被人自己 `--skip` 砍掉了」——
+这是 §N8 的**反向形态**（那一条是"算出来了只有证据包看得到"）。
+
+**改了什么**（**两面同源**，不是各写一遍）：
+
+| | 改后 |
+|---|---|
+| 唯一实现 | `src/core/loop_ledger.js` 的 `planAccount(led)` ⇒ `{recorded, fieldFrom, planAll, planned, droppedByFocus, droppedBySkip, droppedByDirty, droppedGitUnsafe, droppedFreshHealth}`（缺失一格一格给 `null`，**不是 0**） |
+| 人看面 | 那一行改成**消费同一个对象**（渲染归渲染、算账归算账） |
+| 机器面 | `--status --json` 新增顶层键 `planAccount` ⇒ 顶层键 **38 → 39**；契约（§七 的键清单 + `note` 的逐键索引）同步更新 —— `test_loop_docs.js` §5 与 `test_loop_cli.js` §26 会当场判违例，不许偷懒 |
+
+⚠ 真台账那格仍是 `recorded:false` / `planAll:null` / `fieldFrom:null`（第 37–42 轮**就是没有**这三个字段），
+而 `droppedByDirty`/`droppedGitUnsafe`/`droppedFreshHealth` 是 `0` —— 同一行里"没记"与"真的 0"必须分得开。
+
+**实测（修后）**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_report.js` | **110 项通过**（108 → 110：§N156 两条） |
+| 其中「两面同一组数」 | 人看 `["13","0","0","13","0","0","0"]` == JSON `planAll 13 / planned 0 / focus 0 / skip 13 / 脏0 / git0 / 健康0` == 记录 `droppedBySkip.length` **13** |
+| 其中「老台账不许当 0」 | 两面都 `recorded:false`、`planAll:null`、人看面「—」+「本台账一轮都没有」；`全量 0 条` 不出现 |
+| 负向对照（把 `planAccount` 那一格 `null` 临时改成 `0`） | 负向那条**红**（`JSON planAll:0` / 人看 `全量 0 条`），改回即绿 |
+| `node scripts/loop.js --status`（真台账 42 轮） | 与修前逐字相同（`全量 — 条 · 计划 2 条 · …`）；`--status --json` **39** 键 |
+| `node test/test_loop_docs.js` / `test_loop_cli.js` / `test_loop_ledger_view.js` / `test_loop_ledger_facts.js` | 12 / 29 / 95 / 76 项全通过 |
+| `node scripts/constraints.js --check` | 通过（断言站点棘轮 **28** 个文件未减少、`deploy/ci.sh` 覆盖 24 个套件） |
+| `npm run check` | **exit 0**（29 条命令） |
+
+**判据命令**：`node test/test_loop_report.js` · `node scripts/loop.js --status --json` · `npm run check`。
+
+**还剩什么**：① 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）—— 白名单里没有动作，这是设计；
+② `--status --json` 的 `lastRound` 仍是 `n/at/phase` 三格（有意：计划账走 `planAccount`，两者都只讲**最近一轮**）；
+③ `test_loop_report.js` **782/800**、`test_loop_ledger_facts.js` **792/800**（下次轮到它们必先拆分）；
+④ 余量：`loop_act.js` **309/316**、`loop_verify.js` **210/212**、`test_loop.js` **264/266**；
+主文件 roadmap **1390/1500**（本节加完后的实测）。
