@@ -548,6 +548,24 @@ chk("★ N46 负向：dry 但计划**非空**（`--focus=data` 那条有 13 个�
   R44data.code === 0, "focus=data exit " + R44data.code);
 try { fs.rmSync(tmp44, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
+sec("N119 · 计划行必须**分得清**同一动作的多条（身份参数不能丢）");
+/* 实测踩到：真台账上计划里有两条 `agent.dossier`，是**两件不同的事**（`loop.repeat:flow.carried` 与
+ *   `loop.repeat:health.unobserved` 各发一条，`args.topic` 不同），而计划行只印 `p.why` —— 那两句 why
+ *   逐字相同 ⇒ 运维看到两行一模一样的字，分不清是重复行还是两件事。 */
+const twoSame = (() => {
+  const mk = (id, topic) => ({ id: id, focus: "robust", level: "warn", actions: [{ action: "agent.dossier", args: { topic: topic }, why: "同一句 why" }] });
+  return DG.plan([mk("loop.repeat:a", "repeat:a"), mk("loop.repeat:b", "repeat:b")], { steps: F.STEPS });
+})();
+chk("★ N119：同一个动作、**同一句 why**、只有 `args.topic` 不同 ⇒ 计划里必须**两条都在**（它们是两件事，不能被去重吃掉）",
+  twoSame.length === 2 && twoSame[0].args.topic !== twoSame[1].args.topic,
+  twoSame.map(p => p.action + "/" + p.args.topic).join(" · "));
+chk("★ N119：计划行的**身份后缀**取 `topic`/`step`/`which`（旧实现写死只取 `step` ⇒ `agent.dossier` 的行永远一模一样）",
+  (() => {
+    const src = fs.readFileSync(P("src", "core", "loop_core.js"), "utf8");
+    const line = src.split("\n").filter(l => /actTag = \(p\)/.test(l))[0] || "";
+    return /g\.topic \|\| g\.step \|\| g\.which/.test(line) && /p\.action \+ actTag\(p\)/.test(src);
+  })(), "判据 = 源码里那行选择器（`agent.dossier` 没有 `step`，只取 step 就永远是空标签）");
+
 
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

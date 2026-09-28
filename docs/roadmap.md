@@ -827,3 +827,54 @@ N2（硬判据失败 ⇒ 即使代码提交了退出码也非 0）、N43（回�
 **还剩什么**：① **加锁**仍未做（要拍板"锁死了谁清"）；② 健康 `error` 的剩余成因**在上游**（09-28 07:05 整轮抓取 0 只 + 东财限流降级腾讯）；
 ③ 拆分债：`loop_diag.js` **382/383**、`night_core.js` **432/433**、`test_picks.js` **4114/4115** —— 都只剩 **1 行**，
 下一轮动它们之前得先拆；`loop_core.js` 本轮已从 450 降到 **394**（腾出 56 行）。
+
+## 三百二十四、计划行只印 `why` ⇒ 同一动作的多条计划行印成**两行一模一样的字**（N119）（2026-09-28）
+
+**先观测**：`git log -1` = `5e1e0c5`（N118），但 `git status` 有 **1 个改动** ——
+那是上一轮 `npm run check` 在**提交之后**重生成的 `docs/结构体检报告.md`（`docs/` 2472 → 2479 KB，我自己文档改动的字节）。
+先把它单独提交（`1453ad5`）让树上干净，否则观测会立刻报 `git.dirty` ⇒ 本轮禁用代码动作。
+
+**找到了什么**：N114/N115 把健康面点亮之后，带凭据跑一轮看到的**计划变多了**（4 条），于是逐条读那 4 行 —— 读到两行：
+
+```
+→ agent.dossier：自动修复已被证明无效 ⇒ 交出去；**不许**因为「这一轮恰好没观测到它」就变成没有动作的「收敛」
+→ agent.dossier：自动修复已被证明无效 ⇒ 交出去；**不许**因为「这一轮恰好没观测到它」就变成没有动作的「收敛」
+```
+
+**逐字相同**。而它们是**两件不同的事**（`loop.repeat:flow.carried` 与 `loop.repeat:health.unobserved` 各发一条，
+`args.topic` 不同）—— 「该修哪个」正是这两行要给的信息。
+查因：计划行渲染写的是 `p.action + (p.args && p.args.step ? " […]" : "") + "：" + p.why` ——
+**身份后缀写死只取 `step`**，而 `agent.dossier` 的身份在 `topic` 上 ⇒ 它的行永远是空标签；
+`data.chain-step` 因为身份正好是 `step` 所以一直看得见（**只有一条路被印对了**）。
+
+**做了什么**：身份后缀取 `topic`/`step`/`which`（本仓动作实际用到的身份键，与 `plan()` 的**去重口径同源** ——
+去重按整个 `args` 分身份，显示至少要能区分同一个 `action` 的多条）。实测改后四行**两两可区分**：
+
+```
+→ data.chain-step [sectors]：…
+→ data.chain-step [sentiment]：掉队
+→ agent.dossier [repeat:flow.carried]：…
+→ agent.dossier [repeat:health.unobserved]：…
+```
+
+⚠ **本轮撞到的门禁正反馈**（值得记）：第一版把 `actTag` 放进 `loop_diag.js`，而那个文件贴死长度棘轮
+（基线 378 + 容差 5）—— 我加了 14 行（其中 13 行是注释）⇒ 当场 **+18 判违例**；违例让诊断多出一条
+blocker `gate.red`、退出码非 0 ⇒ **那一轮的计划里 agent 动作全被门禁挡下**（计划从 4 条掉到 2 条）。
+也就是说：**写坏一行，下一轮观测立刻看得见** —— 这正是"失败必须是失败"设计的样子。
+已把 `actTag` 挪到有余量的 `loop_core.js`（395 → 399，余量仍 46）。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_report.js` | **86 项通过**（84 → 86：新增 §N119 两条 —— 一条断言"同动作同 why、只有 `topic` 不同的两条**都要在计划里**"，一条静态锁住那行选择器不再是写死的 `step`） |
+| `node scripts/loop.js --once --dry --health-session=data/sessions.json` | 4 条计划**两两可区分** |
+| 12 套环路套件 | **全部 exit 0** |
+| `npm run lint` | ✓（`loop_diag.js` 回到 **382/383**） |
+| `npm run check` | **exit 0**，**273.3s** |
+
+**判据命令**：`node test/test_loop_report.js` ·
+`node scripts/loop.js --once --dry --health-session=data/sessions.json` · `npm run check`。
+
+**还剩什么**：① **加锁**仍未做（要拍板"锁死了谁清"）；② 健康 `error` 的剩余成因**在上游**（09-28 07:05 整轮抓取 0 只 + 东财限流降级腾讯）；
+③ 拆分债：`loop_diag.js` **382/383**、`night_core.js` **432/433**、`test_picks.js` **4114/4115** —— 都只剩 **1 行**。
