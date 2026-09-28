@@ -99,17 +99,16 @@ const ACTIONS = {
     sideEffects: (a) => ((a.args && a.args.step) === "alerts" ? ["push"] : []),
     /* 复用收盘链的**顺序、守卫、重试与串行锁**（不新增第二条执行路径）：`--only` 按 STEPS 表内顺序执行，未到收盘/
      * 当天已生成如实记 skipped（幂等，不是失败）。★ `args.force` ⇒ 追加 `--refetch` 把当日守卫按下去重取（板块降级那类
-     * 问题当天唯一的修法，见 §二百二十八）。⚠ 旗标**故意不叫** git 里那个同义字 —— `test_loop.js` 有红线断言盯着源码。 */
+     * 问题当天唯一的修法，见 §二百二十八）。⚠ 旗标**故意不叫** git 里那个同义字 —— `test_loop.js` 有红线断言盯着源码。
+     * ★ N104：**一步都没跑成**（汇总 `成功 0 / 跳过 >0 / 失败 0`、原因「未到收盘时间」）不许记成执行成功（与 A11 同族）；只报「当天已生成」这类非等待原因时照旧算 ok（产物本该是新的 ⇒ 复验该红就红）。 */
     run: (a, ctx) => {
       const step = (a.args && a.args.step) || "";
       if (!step) return { ok: false, detail: "缺少 args.step" };
       const args = ["--expose-gc", "--max-old-space-size=4096", "src/server/close_chain.js", "--only=" + step].concat(a.args && a.args.force ? ["--refetch"] : []);
       const r = ctx.run(NODE, args, { cwd: ctx.root, timeoutMs: (a.args && a.args.timeoutMs) || 30 * 60 * 1000 });
-      const skipped = /skipped/.test(r.out);
-      return {
-        ok: r.code === 0, detail: "exit " + r.code + (skipped ? "（含 skipped：守卫命中属正常幂等）" : "") + "；" + tail(r.out, 4),
-        cmds: ["node " + args.slice(1).join(" ")]
-      };
+      const skipped = /skipped/.test(r.out), waiting = r.code === 0 && /成功 0 \/ 跳过 [1-9]/.test(r.out) && !/失败 [1-9]/.test(r.out) && /未到收盘时间/.test(r.out);
+      return { ok: r.code === 0, pending: waiting, cmds: ["node " + args.slice(1).join(" ")],
+        detail: "exit " + r.code + (waiting ? "（自报 SKIPPED：未到收盘时间 ⇒ 产物没动，在等收盘，记 pending 不计成功）" : (skipped ? "（含 skipped：守卫命中属正常幂等）" : "")) + "；" + tail(r.out, 4) };
     }
   },
 

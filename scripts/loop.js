@@ -473,7 +473,7 @@ function showStatus(o) {
   const waits = waitFacts(led);   /* 明细要 `detail`/`n`，所以这里再取一遍（**判定**在 `attentionItems()` 里，那份是唯一实现） */
   if (waits.length) {
     const acts = Array.from(new Set(waits.map(x => x.action || "（没记动作名）")));
-    console.log("  · 最近 " + Array.from(new Set(waits.map(x => x.n))).length + " 轮里有动作**一直没跑**（" + waits.length + " 个：等开闸 / 等 agent）：" + acts.join("、"));
+    console.log("  · 最近 " + Array.from(new Set(waits.map(x => x.n))).length + " 轮里有动作**一直没跑**（" + waits.length + " 个：等开闸 / 等 agent / 等步骤守卫放行，如未到收盘）：" + acts.join("、"));
     require("../src/core/loop_act.js").manualCommands(acts.map(a => ({ action: a }))).forEach(x => console.log("      → " + x.action + "：" + x.cmd + (x.why ? "（" + x.why + "）" : "")));
     const lastWait = waits[waits.length - 1];
     if (lastWait.detail) console.log("      台账记的原因（第 " + lastWait.n + " 轮）：" + lastWait.detail.slice(0, 140));

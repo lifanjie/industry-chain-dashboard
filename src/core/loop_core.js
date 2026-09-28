@@ -300,7 +300,7 @@ async function runRound(opts) {
     log(errActs.length
       ? "  ✗ " + errActs.length + " 个动作全部失败 ⇒ 本轮 `failed`（旧实现这里会报 ok / 退出码 0）"
       : blockedNow
-        ? "  ⚠ " + deferredActs.length + " 个动作全被闸门挡下，且仍有 " + diag.counts.blocker +
+        ? "  ⚠ " + deferredActs.length + " 个动作都没做成（闸门 / 步骤自己的守卫），且仍有 " + diag.counts.blocker +
           " 条 blocker ⇒ 记 `blocked`（**不是 deferred、更不是收敛**）：" +
           diag.issues.filter(i => i.level === "blocker").map(i => i.id).join("、")
         : "  · 没有动作真正执行（" + deferredActs.length + " 个 deferred/pending/skipped）且无 blocker ⇒ 本轮 `deferred`，不算成功");

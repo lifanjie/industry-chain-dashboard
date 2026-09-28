@@ -423,7 +423,7 @@ function attentionItems(led, opts) {
     (o.conflictRounds ? "，共 " + o.conflictRounds + " 轮没进台账 ⇒ **台账不完整**、缺这 " + o.conflictRounds + " 轮" : "") +
     (o.conflictCollisions ? "；其中 " + o.conflictCollisions + " 个轮号**与台账撞号**（并回前必须先编号）" : "") +
     (o.conflictUnreadable ? "；其中 " + o.conflictUnreadable + " 份**读不出来**" : "") + "）");
-  if (waits.length) need.push("最近 " + win.length + " 轮里有 " + waits.length + " 个动作**一直没跑**（等开闸 / 等 agent）");
+  if (waits.length) need.push("最近 " + win.length + " 轮里有 " + waits.length + " 个动作**一直没跑**（等开闸 / 等 agent / 等步骤守卫放行，如未到收盘）");
   if ((o.repeats || []).length) need.push(o.repeats.length + " 项**连续 ≥3 轮未消**（自动修复已证明无效）");
   return need;
 }

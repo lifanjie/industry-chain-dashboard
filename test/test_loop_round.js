@@ -16,7 +16,7 @@ const path = require("path");
 const ROOT = path.resolve(__dirname, "..");
 const P = (...a) => path.join(ROOT, ...a);
 const F = require("./_loop_fixtures.js");
-const { memFs, snap, STEPS, PROD, DIR, HF, NOW } = F;
+const { memFs, snap, STEPS, PROD, DIR, HF, NOW, DAY } = F;
 const CO = require(P("src", "core", "loop_core.js"));
 const H = F.makeHarness("Loop Engineering · 整轮编排安全不变量（虚拟仓库注入）");
 const chk = H.chk, sec = H.sec;
@@ -193,6 +193,51 @@ const chk = H.chk, sec = H.sec;
     r103.git.reverted === false && r103.phase === "failed" && r103.needsHuman === true &&
     v103.run.dirtyNow().some(p => /left_over/.test(p)),
     "reverted=" + r103.git.reverted + " / phase=" + r103.phase + " / needsHuman=" + r103.needsHuman + " / 残留=" + JSON.stringify(v103.run.dirtyNow()));
+
+  /* ★ N104：链步骤自报「未到收盘时间」⇒ 记 `pending`（在等收盘），**不许记成"执行成功"**（A11 同族），
+   *   也不许把"没做成"当"失败" —— 实测 2026-09-28 第 31 轮：收盘前 6 个 chain-step 全 SKIPPED，旧实现
+   *   记 ok ⇒ 复验如实判否 ⇒ 每轮 `failed` / 退出码 1（"动作此刻不可行"被报成"数据坏了"）。 */
+  const CHAIN_SKIP = "[1/1] index      SKIPPED    0.0s  未到收盘时间\n收盘链完成：成功 0 / 跳过 1 / 失败 0，共 0.0s\n";
+  /* 造"产物偏旧"（chain.product-stale，focus=data）⇒ 计划里正好一条 chain-step；把 0924 的缺口堵上，
+   * 否则 fixture 自带的 `flow.missing-recent`(**blocker**) 会让 phase 走 `blocked` 而不是 `deferred`。 */
+  const lagRepo = () => {
+    const v = dataRepo({});
+    v.fx._files[HF("20260924")] = snap(0, 0, 4);
+    v.fx._mtimes[path.join(DIR, "index_bars.js")] = NOW - 3.5 * DAY;
+    return v;
+  };
+  const chainOnly = (v, res) => ((inner) => (cmd, args, opts) =>
+    (args || []).join(" ").indexOf("close_chain.js") >= 0 ? res : inner(cmd, args, opts))(v.run);
+  const v104 = lagRepo();
+  const r104 = await CO.runRound(runOpts(v104, {
+    focus: ["data"], skip: ["data.flow-gap"], probe: false, run: chainOnly(v104, { code: 0, out: CHAIN_SKIP })
+  }));
+  const e104 = r104.executed.filter(x => x.action === "data.chain-step")[0] || {};
+  chk("★ N104：链步骤自报「未到收盘时间」⇒ 动作状态是 `pending`（**不计成功**）",
+    r104.executed.some(x => x.action === "data.chain-step" && x.status === "pending") && !r104.executed.some(x => x.status === "ok"),
+    "exec=" + JSON.stringify(r104.executed.map(x => x.action + ":" + x.status)));
+  chk("★ N104：动作都「没做成」且无 blocker ⇒ phase=`deferred`（不再每轮 `failed`/退出码 1）",
+    r104.phase === "deferred" && r104.stop === true, "phase=" + r104.phase);
+  chk("★ N104：台账里带着**步骤自己的原因**（说清在等什么，不是只说「没跑」）",
+    /未到收盘时间/.test(String(e104.detail || "")) && /pending/.test(String(e104.detail || "")), String(e104.detail || "").slice(0, 130));
+  /* 负向①：链路自报**失败** ⇒ 仍然是 failed（口径窄，不许把失败洗成 deferred） */
+  const v104b = lagRepo();
+  const r104b = await CO.runRound(runOpts(v104b, {
+    focus: ["data"], skip: ["data.flow-gap"], probe: false,
+    run: chainOnly(v104b, { code: 1, out: "[1/1] index      ERROR      1.2s  抓取失败\n收盘链完成：成功 0 / 跳过 0 / 失败 1，共 1.2s\n" })
+  }));
+  chk("★ N104 负向①：链路自报**失败** ⇒ phase=`failed`、状态 `error`",
+    r104b.phase === "failed" && r104b.executed.some(x => x.status === "error"),
+    "phase=" + r104b.phase + " / " + JSON.stringify(r104b.executed.map(x => x.status)));
+  /* 负向②：只报「当天已生成」（**不是在等**，产物却没前进）⇒ 照旧算 ok ⇒ 复验该红就红 */
+  const v104c = lagRepo();
+  const r104c = await CO.runRound(runOpts(v104c, {
+    focus: ["data"], skip: ["data.flow-gap"], probe: false,
+    run: chainOnly(v104c, { code: 0, out: "[1/1] index      SKIPPED    0.0s  当天已生成\n收盘链完成：成功 0 / 跳过 1 / 失败 0，共 0.0s\n" })
+  }));
+  chk("★ N104 负向②：原因「当天已生成」（非等待、产物没前进）⇒ 照旧记 ok ⇒ 复验判 `failed`（这是不许被洗白的那条边界）",
+    r104c.phase === "failed" && r104c.executed.some(x => x.status === "ok"),
+    "phase=" + r104c.phase + " / " + JSON.stringify(r104c.executed.map(x => x.status)));
 
   const vA3 = dataRepo({});
   const rA3 = await CO.runRound(runOpts(vA3, {
