@@ -1183,3 +1183,48 @@ waitsClock（会自己好） = data.chain-step ×20
 `test_picks.js` **4114/4115**（各 1 行）；`loop_verify.js` 现在是 **209/212**（3 行）；
 ② **加锁**仍未做（要拍板"锁死了谁清"）；③ `health.unobserved` 连续 **17** 轮（缺凭据/URL ⇒ **有意**不猜端口）；
 ④ 第 31 轮那条 `failed` 的历史原因已经**能在 `--status` 里直接读到**（这正是本轮的目的），不必再翻 JSON 原文。
+
+## 三百三十一、还拆分债：`loop_git.js` **0 行余量**（237 = 232 + 5）⇒ 纯解析搬进 `loop_git_parse.js`，并把红线扫描面改成"扫所有 `loop_git*.js`"（N126）（2026-09-28）
+
+**先观测**：`git log -1` = `1502bbb`（N125）、`git status --porcelain` **空**；
+`node scripts/loop.js --once --dry` ⇒ 第 **38** 轮、诊断 **5 条**（blocker **0**）、计划 **0 个动作**、**收敛**、**exit 0**；
+`npm run loop:status` ⇒ 台账 **37 轮**、需要人工确认 **3 项**；`node scripts/lint.js` 的提示段点名 `loop_git.js` **232 → 237**。
+
+**找到了什么**：`loop_git.js`（**最安全攸关**的那个文件：R1 绝不 push/force、R5 绝不用 `-x`）正好顶在
+**237 = 基线 232 + 容差 5**，也就是 **0 行余量** —— 下一行改动（例如真要做"加锁"）进门就被判违例。
+按本仓纪律（热点文件只许拆分）把**纯解析**整块搬走。
+
+**做了什么**（一次纯机械提取 + 一处**必须同时做**的守卫加固）：
+
+| | 改前 | 改后 |
+|---|---|---|
+| `src/core/loop_git.js` | **237** 行（余量 **0**） | **135** 行（余量 **102**） |
+| `src/core/loop_git_parse.js` | — | **126** 行（新文件；`unquotePath`/`splitRename`/`parsePorcelain`/`parsePorcelainZ` + A4/N3 的完整来历） |
+| `src/` 模块数 / `src/core/` | 89 / 50（Loop Engineering **十四件**） | **90** / **51**（**十五件**；`AGENTS.md` 同步） |
+
+⚠ **拆分的副作用差点自己踩进去**：全仓有**两处静态红线扫描**（`test/test_loop.js` §8、`test/test_loop_ledger_view.js` §N56）
+此前**只读 `loop_git.js` 一个文件** —— 代码一搬走，扫描面就**静默变小**（下一个禁止字面量正好藏进新文件里），
+而**两条断言当时都是绿的**（因为主文件里还剩 `commit`/`revert` 的 git 调用点，`≥6` 那条照样成立）。
+⇒ 本轮同时把两处改成扫**所有** `src/core/loop_git*.js`，并各自加了**覆盖面断言**（`≥2 个文件`，守卫不许空转）。
+另外在 `test_loop_safety.js` §9 加一条**再导出同一引用**的判据（机械提取的判据 = 调用点零改动）。
+⚠ 顺带：`test/test_loop.js` **自己**也贴死棘轮（上限 266）—— 加固后当场被判 `261 → 270（+9）`，
+压回 **264 行**（合并 `gitFiles`/`gitSrc` 两行 + 去掉一组双空行）才算完，否则这一轮就以"拆了一个文件、撑破另一个"收场。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_safety.js` | **53 项通过**（51 → 53：上一轮 §N125 的归组判据 +1，本轮 §N126 的同一引用判据 +1） |
+| `node test/test_loop.js` | **56 项通过**（§8 那条现在打印「扫了 loop_git.js、loop_git_parse.js」） |
+| `node test/test_loop_ledger_view.js` | **66 项通过**（§N56 覆盖面 ≥2） |
+| `node test/test_loop_regressions.js` / `test_loop_round.js` | **66 项** / **44 项** 通过 |
+| 结构门禁 `node scripts/structure_audit.js --check` | ✓（反向依赖/环/根目录残留/未测模块 **0/90** 全过） |
+| `node scripts/constraints.js --check` | ✓ 16 条（`src-modules` 一致 **90**；`requires` 215 文件 / 376 处，在带内） |
+| `npm run check` | **exit 0** |
+
+**判据命令**：`node test/test_loop_safety.js` · `node test/test_loop.js` · `node test/test_loop_ledger_view.js` · `node scripts/lint.js` · `npm run check`。
+
+**还剩什么**：① 环路文件里**只剩两个**贴死上限：`loop_verify.js` **209/212**（3 行）、`night_core.js` **432/433**（1 行，
+非环路）；`test_picks.js` **4114/4115**（1 行）；② **加锁**仍未做（要拍板"锁死了谁清"）—— 现在 `loop_git.js` 有余量了，
+那件事不再被行数挡住；③ `health.unobserved` 连续 **17** 轮（缺凭据/URL ⇒ **有意**不猜端口）；
+④ `AGENTS.md` 的 `requires` 文本仍是 212 / 372（实测 215 / 376，在 claim 的 ±4/±8 带内 ⇒ 门禁判"一致"）。

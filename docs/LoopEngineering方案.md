@@ -1012,6 +1012,21 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N126（还拆分债：`loop_git.js` **0 行余量**（237 = 232 + 5）⇒ 纯解析搬进 `loop_git_parse.js`，顺带把红线扫描面改成"扫所有 `loop_git*.js`"；2026-09-28）**：
+  `loop_git.js` 是最安全攸关的那个文件（R1 绝不 push/force、R5 绝不用 `-x`），却正好顶在棘轮上限
+  **237 = 基线 232 + 容差 5 ⇒ 0 行余量**：下一行改动（例如真要做"加锁"）进门即判违例。
+  按纪律拆：`unquotePath`/`splitRename`/`parsePorcelain`/`parsePorcelainZ` 四个**纯函数**（+ A4/N3 两次审计的完整来历）
+  整块搬进新文件 `src/core/loop_git_parse.js`（126 行），主文件 `require` 回来再导出 ⇒ `LG.*` 对外面一字不改
+  （`test_loop_safety.js` §9 与 `scripts/loop_a4_selfcheck.js` 一直直接调它们）。`loop_git.js` **237 → 135**（余量 0 → 102）；
+  `src/` 模块 **89 → 90**、`src/core/` **50 → 51**、Loop Engineering **十四件 → 十五件**（`AGENTS.md` 同步）。
+  ⚠ **拆分的副作用差点自己踩进去**：全仓**两处**静态红线扫描（`test/test_loop.js` §8 与 `test/test_loop_ledger_view.js` §N56）
+  此前**只读 `loop_git.js` 一个文件** ⇒ 代码搬走 = 扫描面**静默变小**（禁止字面量可以藏进新文件），
+  而**两条断言当时都还是绿的**（主文件里仍有 `commit`/`revert` 的 git 调用点，`≥6` 那条照样成立）。
+  ⇒ 两处同时改成扫**所有** `src/core/loop_git*.js` 并各加**覆盖面断言**（`≥2 个文件`，守卫不许空转）；
+  `test_loop_safety.js` §9 再加一条**再导出同一引用**的判据（机械提取的判据 = 调用点零改动）。
+  判据：`node test/test_loop_safety.js` ⇒ **53 项**（51 → 53）；`node test/test_loop.js` ⇒ **56 项**；
+  `node test/test_loop_ledger_view.js` ⇒ **66 项**；结构门禁 ⇒ ✓（未测模块 **0/90**）；
+  `node scripts/constraints.js --check` ⇒ ✓（`src-modules` 一致 90）；`npm run check` ⇒ **exit 0**。见 roadmap §三百三十一。
 - **N125（「哪一轮 failed」说了，**为什么**没说 —— 而且失败判据里 6 条逐字相同；2026-09-28）**：
   N124 刚补上「哪一轮」（`revertedNoEvidenceRounds`），而聚合面那句「最近 10 轮里 1 轮 `failed`/`unsafe`
   （最近第 31 轮）」**仍然不说为什么** —— 第 96 轮我正是自己去读 `data/loop_log.json` 原文才搞清：

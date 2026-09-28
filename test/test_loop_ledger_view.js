@@ -255,10 +255,14 @@ chk("★ N55：数值参数的**无意义取值**一律 exit 2（`0`/负数是**
   ["--days=0", "--days=-1", "--recent-days=0", "--rounds=0", "--budget=0"].every(a => { const r = require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--once", "--dry", a, "--dir=" + os.tmpdir()], { encoding: "utf8" }); return r.status === 2 && /必须 ≥/.test(String(r.stdout || "") + (r.stderr || "")); }) && ["--every=0", "--days=7"].every(a => { const r = require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--once", "--dry", a, "--dir=" + os.tmpdir()], { encoding: "utf8" }); return r.status !== 2; }),
   "5 个非法值必须 exit 2 + 说明下界；`--every=0` / `--days=7` 必须仍合法（合法数值照旧放行见 §N6）");
 
-const gitSrc56 = require(P("test", "_frontend_source.js")).stripComments(fs.readFileSync(P("src", "core", "loop_git.js"), "utf8"));
+/* ★ N126：与 `test_loop.js` §8 同一纪律 —— 扫描面必须是**每个** `loop_git*.js`（本轮拆出
+ *   `loop_git_parse.js` 之后，只扫主文件会让拆走的字节脱离扫描）。覆盖面由 `gitFiles56.length >= 2` 保证。 */
+const gitFiles56 = fs.readdirSync(P("src", "core")).filter(f => /^loop_git.*\.js$/.test(f)).sort();
+const gitSrc56 = gitFiles56.map(f => require(P("test", "_frontend_source.js")).stripComments(fs.readFileSync(P("src", "core", f), "utf8"))).join("\n");
 const BAD56 = /["']\s*(?:push|remote|fetch|-x|--force|--hard|--no-verify)\s*["']/, gitCalls56 = (gitSrc56.match(/run\("git"/g) || []).length;
-chk("★ N56：`loop_git` 源码里**没有**任何越界 git 动词/开关（`push`/`remote`/`fetch`/`-x`/`--force`/`--hard`/`--no-verify`，**注释先剥掉**）—— R1（绝不 push/force）与 R5（绝不用 -x）的**入口级**守卫，且扫到足够多调用点（守卫不许空转）",
-  !BAD56.test(gitSrc56) && gitCalls56 >= 6, "git 调用点 " + gitCalls56 + " 个 / 越界开关 " + (BAD56.test(gitSrc56) ? "有 ✗" : "无 ✓"));
+chk("★ N56：`loop_git` 源码里**没有**任何越界 git 动词/开关（`push`/`remote`/`fetch`/`-x`/`--force`/`--hard`/`--no-verify`，**注释先剥掉**）—— R1（绝不 push/force）与 R5（绝不用 -x）的**入口级**守卫，且扫到足够多调用点、覆盖面 ≥2 个文件（守卫不许空转）",
+  gitFiles56.length >= 2 && !BAD56.test(gitSrc56) && gitCalls56 >= 6,
+  "扫了 " + gitFiles56.join("、") + " / git 调用点 " + gitCalls56 + " 个 / 越界开关 " + (BAD56.test(gitSrc56) ? "有 ✗" : "无 ✓"));
 
 sec("N57 · L4 深验（`--deep`）：只有**动到选股链**才跑 `test_picks --fast`，且它红了算**代码侧**红（不许提交）");
 const VV57 = require(P("src", "core", "loop_verify.js"));

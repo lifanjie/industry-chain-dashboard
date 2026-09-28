@@ -52,6 +52,12 @@ const chk = H.chk, sec = H.sec;
     pz.length === 3 && pz[0].path === "src/方案.md" && pz[1].path === "a b.md" && pz[2].path === "new.md" && pz[2].renamed === true,
     pz.map(x => x.path).join(" / "));
   chk("★ N3 根治：`-z` 下**不做 trim**（带首尾空格的名字是字面量）", GT.parsePorcelainZ("??  lead.md \0")[0].path === " lead.md ");
+  /* ★ N126：纯解析已整块搬进 `loop_git_parse.js`（主文件 `loop_git.js` 贴死棘轮 232+5 = 237、**0 行余量**）。
+   *   机械提取的判据 = **同一引用**（`test_loop_safety` §9 与 `scripts/loop_a4_selfcheck.js` 一直直接调 `GT.*`）。 */
+  chk("★ N126：四个解析函数在主模块上是**同一个函数引用**（搬走 ≠ 换实现；调用点与 `GT.*` 对外面一字不改）",
+    (() => { const LP = require(P("src", "core", "loop_git_parse.js"));
+      return ["unquotePath", "splitRename", "parsePorcelain", "parsePorcelainZ"].every(k => typeof GT[k] === "function" && GT[k] === LP[k]); })(),
+    "（`loop_git.js` 135 行 / `loop_git_parse.js` 126 行）");
   chk("★ N3 根治：status() 带 -z", (() => {
     const run = memRun([]);
     GT.status(".", run);

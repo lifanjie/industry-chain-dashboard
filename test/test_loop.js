@@ -27,7 +27,6 @@ const chk = H.chk, sec = H.sec;
 (async () => {
   H.begin();
 
-
   /* ---------------- 1. 观测：资金流缺口 ---------------- */
   sec("1. 观测 · 历史存档资金流缺口（读不出来 ≠ 没有缺口）");
   const fl = OB.scanFlow(DIR, { days: 30 }, { fs: memFs([
@@ -189,16 +188,16 @@ const chk = H.chk, sec = H.sec;
   /* ---------------- 8. 动作白名单的四道闸门与红线 ---------------- */
   sec("8. 动作白名单 · 四道闸门 + 红线（逐条断言，不靠自觉）");
   const actSrc = fsReal.readFileSync(P("src", "core", "loop_act.js"), "utf8");
-  const gitSrc = fsReal.readFileSync(P("src", "core", "loop_git.js"), "utf8");
+  /* ★ N126：扫描面 = **所有** `src/core/loop_git*.js`（只扫主文件 ⇒ 拆出去的字节**脱离红线扫描**；覆盖面另有断言）。 */
+  const gitFiles = fsReal.readdirSync(P("src", "core")).filter(f => /^loop_git.*\.js$/.test(f)).sort(), gitSrc = gitFiles.map(f => fsReal.readFileSync(P("src", "core", f), "utf8")).join("\n");
   chk("每个动作都有 kind ∈ {data,code,agent} 与可读 title/run", Object.keys(AC.ACTIONS).every(id =>
     ["data", "code", "agent"].indexOf(AC.ACTIONS[id].kind) >= 0 && typeof AC.ACTIONS[id].title === "function" && typeof AC.ACTIONS[id].run === "function"));
-  chk("★ 红线：源码里连 `--force`/`remote` 这类字面量都没有（`push` 只在 loop_git 里禁）", (() => {
+  chk("★ 红线：源码里连 `--force`/`remote` 这类字面量都没有（`push` 只在 loop_git* 里禁），且扫描面覆盖**每个** `loop_git*.js`", (() => {
     const strip = t => String(t).replace(/\/\*[\s\S]*?\*\//g, "").split("\n").map(l => l.replace(/\/\/.*$/, "")).join("\n");
     const A = strip(actSrc), G = strip(gitSrc);
-    /* loop_act 合法地用了 `["push"]` 当**副作用标签**（alerts 会真推送），所以那里只禁 git 形态；
-     * loop_git 是真正执行 git 的地方，连 `"push"` 字面量都不许有。 */
-    return !/--force|["']remote["']|reset\s+--hard/.test(A) && !/["']push["']|["']remote["']|--force|reset\s+--hard/.test(G);
-  })());
+    /* loop_act 合法地用了 `["push"]` 当**副作用标签**（alerts 会真推送），所以那里只禁 git 形态；`loop_git*` 才真正执行 git。 */
+    return gitFiles.length >= 2 && !/--force|["']remote["']|reset\s+--hard/.test(A) && !/["']push["']|["']remote["']|--force|reset\s+--hard/.test(G);
+  })(), "扫了 " + gitFiles.join("、"));
   chk("数据动作只调用本仓既有生成器（backfill / close_chain）", /history_backfill\.js/.test(actSrc) && /close_chain\.js/.test(actSrc));
   /* 闸门①：未登记 */
   chk("★ 闸门：未登记的动作 ⇒ skipped 且**一次 run 都不发生**", (() => {
