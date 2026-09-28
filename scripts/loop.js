@@ -65,7 +65,7 @@ function badNumbers() {
 /* ---------- 认识的参数（其余一律拒绝） ---------- */
 const KNOWN = ["--once", "--rounds", "--every", "--budget", "--dry", "--auto-commit",
   "--focus", "--skip", "--agent-cmd", "--allow-baseline-update", "--allow-push", "--revert-untracked",
-  "--health-url", "--health-cookie", "--health-user", "--health-pass", "--deep", "--json", "--status", "--list-actions", "--dir", "--days",
+  "--health-url", "--health-cookie", "--health-session", "--health-user", "--health-pass", "--deep", "--json", "--status", "--list-actions", "--dir", "--days",
   "--recent-days", "--quiet", "--help", "-h", "--merge-conflicts", "--apply"];
 
 const EXIT = { OK: 0, FAILED: 1, ARGS: 2, INTERNAL: 3, BLOCKED: 4 };
@@ -82,10 +82,10 @@ function parse() {
     /* ★ 凭据通道（2026-09-27）：`/api/health` 在登录守卫**之后**（匿名 401），裸 `--health-url` 取不到。
      *   三种给法：① `--health-cookie`（现成会话，一次性）② 账号（**循环自己登录换会话**，无人值守用这个；
      *   会话过期时见下面的"401 ⇒ 换一次会话并重取"）③ 环境变量（`DSH_HEALTH_COOKIE` / `DSH_HEALTH_USER` /
-     *   `DSH_HEALTH_PASS`，命令行会进进程列表，故环境变量优先）。都没给就是"未观测"，绝不拿 401 的 JSON 当健康面。 */
-    healthCookie: VAL("--health-cookie", process.env.DSH_HEALTH_COOKIE || null),
-    healthUser: VAL("--health-user", process.env.DSH_HEALTH_USER || null),
-    healthPass: VAL("--health-pass", process.env.DSH_HEALTH_PASS || null),
+     *   `DSH_HEALTH_PASS`，命令行会进进程列表，故环境变量优先）④ ★ N114：`--health-session` = 本机门户的
+     *   会话表（`<数据根>/sessions.json`）里**未过期**的那个会话 —— **显式**才读（它是密钥，绝不默认翻）。 */
+    healthCookie: VAL("--health-cookie", process.env.DSH_HEALTH_COOKIE || null), healthSession: VAL("--health-session", null),
+    healthUser: VAL("--health-user", process.env.DSH_HEALTH_USER || null), healthPass: VAL("--health-pass", process.env.DSH_HEALTH_PASS || null),
     dir: VAL("--dir", DATA), days: NUM("--days", null), recentDays: NUM("--recent-days", null)
   };
   o.rounds = o.rounds == null ? 1 : Math.max(1, Math.floor(o.rounds));
@@ -154,6 +154,8 @@ function help() {
     "  --health-user=NAME      **账号**（配合 --health-pass / DSH_HEALTH_USER + DSH_HEALTH_PASS）：循环自己",
     "  --health-pass=PASS      POST /api/auth/login 换会话，**会话过期会自动重登一次**（无人值守不用管 cookie 过期）；",
     "                          登录失败**不重试**（服务端按 IP 计失败次数，5 次锁 5 分钟）",
+    "  --health-session=FILE   ★ N114：从**本机门户的**会话表取一个**未过期**会话（默认路径 `<数据根>/sessions.json`；",
+    "                          显式给才读 —— 它是密钥、绝不默认翻，也绝不进日志）。本机运维最省事的一种给法",
     "  --deep                  改动落到选股链时加跑 test_picks --fast",
     "  --json                  机器可读输出（★ N60：`--status` ⇒ `attention`/`needsHuman`/`waits`/`lastRound` 等；`--list-actions` ⇒ 白名单 JSON）",
     "  --quiet                 不打印进度输出（**只留退出码**，给 cron / 测试用；`--json` 也静默）",
@@ -628,7 +630,7 @@ async function main() {
   };
   let healthFail = null;
   const onFail = (why) => { healthFail = why; };
-  const fetchOnce = () => observeMod.fetchHealth(o.healthUrl, { timeoutMs: 8000, cookie: healthCookie, onFail: onFail });
+  const fetchOnce = () => observeMod.fetchHealth(o.healthUrl, { timeoutMs: 8000, cookie: healthCookie, sessionFile: o.healthSession, onFail: onFail });
   /* ⚠ **连接层**的一次性失败要重试一次（2026-09-27 实测）：数据动作跑完 25–36s 后，**第一次**连接会拿到
    *   `ECONNRESET`（实测 2ms），400ms 后同一进程同一 cookie 立刻 200（监听 pid 没变、服务没重启）。
    *   不重试的后果：复验那次取不到 ⇒ 记「无法复验：health.warn」⇒ 整轮 failed（连续两轮复现）。
@@ -656,7 +658,7 @@ async function main() {
     health = await fetchHealth();
     if (!o.json) console.log("健康观测：" + (health ? (health.level || "?") + " · " + health.headline
       : "取不到（" + o.healthUrl + (healthFail ? "：" + healthFail : "") +
-        (healthFail && !healthCookie ? " —— /api/health 需要登录凭据：给 --health-cookie，或账号 --health-user/--health-pass（环境变量 DSH_HEALTH_*）" : "") + "）") +
+        (healthFail && !healthCookie ? " —— /api/health 需要登录凭据：给 --health-cookie，或账号 --health-user/--health-pass（环境变量 DSH_HEALTH_*），本机门户也可 --health-session=<数据根>/sessions.json" : "") + "）") +
       (loginNote ? "　｜ " + loginNote : ""));
   }
 

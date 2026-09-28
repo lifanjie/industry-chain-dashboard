@@ -1287,3 +1287,53 @@ constraints **28 个文件 / 合计 2913 → 2915**（同样只多 N110 那 2 �
 **还剩什么**：① `chain.step-lag` 仍差 1 步（`sentiment/` 落后 1.8 天，等收盘链自己跑）；② **加锁**仍未做（要拍板"锁死了谁清"）；
 ③ 拆分债：`scripts/loop.js` **797/800**、`loop_core.js` 450/450、`loop_diag.js` 381/383（`loop_act.js` 已降到 **292/311**，
 可跑 `npm run lint:baseline` 收紧棘轮 —— 属于"抬门槛"，本轮没做）。
+
+## 三百一十九、运维面「健康」永远取不到：没人给它本机凭据，而诊断那句话把两件事混成一件（N114）（2026-09-28）
+
+**先观测**：`git log -1` = `cb58648`（N113）、`git status --porcelain` **空**；
+`node scripts/loop.js --once --dry` ⇒ 第 **37** 轮、诊断 **7 条（blocker 0 / warn 4 / info 3）**、**exit 0**；
+`npm run loop:status` ⇒ 台账 36 轮、attention 3、`needsHuman:true`。
+顺着一句"服务没在跑**或**没给凭据"往下核，抓到一个**观测输入根本没接上**的缺口。
+
+**找到了什么**（实测真环境）：
+- 门户**在跑**：`Get-NetTCPConnection` 见 **8008** 监听中（另 3080 = DSH 本体）；
+- 匿名取 `/api/health` ⇒ **HTTP 401**；`health.unobserved` 那句把「门户挂了」与「门户好好的、只是没凭据」
+  **混成一句** —— 而它已经连续 **16 轮**升级成 warn，读的人无从下手；
+- 带本机现成会话再取一次 ⇒ **level=error**、`东财限流，已降级腾讯行情（329 只） 等 7 项`：
+
+| 健康项 | 等级 | 读数 |
+|---|---|---|
+| 行情快照 94 分钟前更新 | ok | — |
+| 最近一次快照抓取失败（2026-09-28 07:05）：抓取全部失败(0只)，已保留上次有效快照 | **error** | 当轮 0 只 |
+| 东财限流，已降级腾讯行情（329 只） | warn | 降级源 |
+| 板块资金流本轮来自**腾讯降级源**（tencent）：行业 31 vs 约 300 | warn | 口径不可比 |
+| **明日作战单落后**（数据日 2026-09-24 < 最后交易日 2026-09-28） | warn | **落后 2 天** |
+| 历史存档 18/20 天覆盖不足（多日对比会自动跳过这些日期） | warn | — |
+
+⚠ **这些真事实此前一次都没进过环路**：`--health-url` 不给就根本不去取健康面 ⇒ 默认那一轮「健康」恒为「未观测」。
+
+**做了什么**（**显式**给凭据，绝不默认翻凭据文件）：
+1. `loop_observe.sessionFromFile(fp)` —— 从本机门户自己的会话表 `<数据根>/sessions.json` 里挑**最新且未过期**的会话；
+   过期条目一律不用（服务端按 IP 计失败次数，拿过期会话去试是自伤）；读不到/全过期 ⇒ `{cookie:null, why}` 如实说是哪一步没成。
+2. `fetchHealth` 接受 `sessionFile`：**给了才读**，没给就是老行为；`cookie` 是**密钥** ⇒ 只许拿去发请求、**永不进日志**。
+3. CLI 加 `--health-session=FILE`（进 `KNOWN` 白名单 + `--help` + 401 提示；`KNOWN` 那道门当场拦下了漏登记）。
+4. 这段逻辑原住在 `loop_observe.js`，而它贴死长度棘轮（基线 236、当时 240 ⇒ 只剩 1 行余量）⇒
+   按同一纪律拆出 **`src/core/loop_health.js`**（`loop_observe` **再导出** ⇒ 调用点零改动）。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node scripts/loop.js --once --dry --health-url=… --health-session=data/sessions.json` | `健康观测：error · 东财限流，已降级腾讯行情（329 只） 等 7 项`（**首次点亮**）、诊断 8 → **9 条**、多一条 **blocker `health.error`** |
+| `node test/test_loop_manual_cli.js` | **8 项通过**（含**真起本机 HTTP 服务**收回环请求、断言 `Cookie: dsh_sid=zzz` 真的发出去了） |
+| `node test/test_loop_ledger_facts.js` | **72 项通过**（腾出 2 节后**补回等价台账判据**，站点 62 → 72，N35 下限**未下调**） |
+| 12 套环路套件 | **全部 exit 0** |
+| `node scripts/constraints.js --check` | 通过（`deploy/ci.sh` 覆盖 check 的 **24 个套件**） |
+| `node scripts/check_requires.js` | 211 文件 / **368 处**全指向真实文件 |
+| `npm run check` | **exit 0**，**268.8s** |
+
+**判据命令**：`node test/test_loop_manual_cli.js` · `node test/test_loop_ledger_facts.js` ·
+`node scripts/loop.js --once --dry --health-url=http://127.0.0.1:8008/api/health --health-session=data/sessions.json` · `npm run check`。
+
+**还剩什么**：① **健康 error 是数据侧真事实**（东财限流降级腾讯 + 作战单落后 2 天），归因数据修复（不在本轮范围，且改上游抓取要有实测依据）；
+② **加锁**仍未做（要拍板"锁死了谁清"）；③ 拆分债同 §三百一十八。

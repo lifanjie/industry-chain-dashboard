@@ -1011,6 +1011,27 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N114（运维面「健康」永远取不到：没人给它本机凭据，而**诊断那句话把两件事混成一件**；2026-09-28）**：
+  顺着 N113 抓到的「同段真命令与假命令混排」继续核**观测输入到底能不能拿到**。
+  实测（真环境）：门户**在跑**（`Get-NetTCPConnection` 见 8008 监听中），匿名取 `/api/health` 得 **HTTP 401**；
+  而 `health.unobserved` 那句写的是「服务没在跑**或**没给凭据」—— 把两种完全不同的处境（门户挂了 / 门户好好的只是没凭据）
+  **混成一句**，于是这条已经连续 **16 轮**升级成 warn 的警报，读的人无从下手。
+  带上本机现成会话再取一次，读到的是 **level=error**（`东财限流，已降级腾讯行情（329 只） 等 7 项`：
+  当轮抓取 0 只、板块资金流走腾讯降级源、**作战单落后 2 天**）—— **这些真事实此前一次都没进过环路**，
+  因为没人手工贴 cookie（`--health-url` 不给就根本不去取健康面，默认那一轮「健康」恒为「未观测」）。
+  修法（**显式**给凭据，不默认翻凭据文件）：
+  ① `loop_observe.sessionFromFile(fp)` —— 从本机门户自己的会话表 `<数据根>/sessions.json` 里挑**最新且未过期**的那个会话
+  （过期条目一律不用：服务端按 IP 计失败次数，拿过期会话去试是自伤）；读不到/全过期 ⇒ `{cookie:null, why}` 如实说是哪一步没成；
+  ② `fetchHealth` 接受 `sessionFile`：**给了才读**，没给就是老行为；`cookie` 是**密钥** ⇒ 只许拿去发请求、永不进日志；
+  ③ CLI 加 `--health-session=FILE`（进 `KNOWN` 白名单 + `--help`，并加进那条 401 提示里）。
+  ⚠ 这段逻辑原住在 `loop_observe.js`，而它贴死长度棘轮（基线 236、当时已 240 ⇒ 只剩 1 行余量）⇒
+  按同一纪律拆出 **`src/core/loop_health.js`**（`fetchHealth` + `sessionFromFile` 搬过去、`loop_observe` **再导出**
+  ⇒ 既有调用点零改动）：`loop_observe.js` **240 → 210**、新模块 82 行。
+  判据：`node test/test_loop_manual_cli.js` ⇒ **8 项**（会话表取最新未过期 / 全过期与文件坏各自 `why` 说得清 /
+  不给 `--health-session` 时**绝不**读会话表 / **真起一个本机 HTTP 服务**收回环请求、断言 `Cookie: dsh_sid=zzz`
+  真的发出去了 —— 老写法只比 `sessionFromFile()` 的返回值，那证明不了「读到了会不会发」）；
+  `node scripts/loop.js --once --dry --health-url=http://127.0.0.1:8008/api/health --health-session=data/sessions.json`
+  ⇒ `健康观测：error · 东财限流，已降级腾讯行情（329 只） 等 7 项`（首次点亮）、诊断 **+1 条 blocker**（`health.error`）。
 - **N113（「待人工的命令」段里印着**不是命令**的东西；顺带抓到两处"盘中就红"的假失败；2026-09-28）**：
   从 N110（同一份事实的每个面都要一致）往下核"**这一段的标题与内容对得上吗**"，抓到一个观测面诚实性缺陷。
   探针（第 37 轮、真数据根，`--once --dry`）：`manualCommands()` 把 agent 动作的**解除办法**

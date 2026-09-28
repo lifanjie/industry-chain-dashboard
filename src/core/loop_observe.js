@@ -200,41 +200,11 @@ function withinRecent(dateStr, nowMs, days) {
   return (nowMs - t) <= days * DAY_MS;
 }
 
-/**
- * 取一次 `/api/health`（观测输入之一）。`deps`：`{ timeoutMs, cookie, onFail(why), httpGet }`。
- * ⚠ 取不到一律返回 **null**，绝不编一个默认等级出来（宁可记「未观测」，也不让循环基于假想的"正常"做决定）。
- * ★ 只认 **2xx 且形状像健康面**的响应：该接口**需要登录**，匿名拿到的 401 `{"error":"unauthorized"}`
- *   曾因为"JSON 能解析"被当成健康面（实测打印「健康观测：? · undefined」）⇒ 健康规则永不触发，比"未观测"更坏。
- */
-function fetchHealth(url, deps) {
-  const o = deps || {};
-  if (o.httpGet) return Promise.resolve(o.httpGet(url));
-  /* cookie 用来过登录守卫（CLI：--health-cookie / DSH_HEALTH_COOKIE）；失败原因经 onFail 回给编排侧打印 */
-  const fail = (why) => { if (o.onFail) o.onFail(why); return null; };
-  const hdr = o.cookie ? { headers: { Cookie: o.cookie } } : {};
-  return new Promise((resolve) => {
-    let lib = null;
-    try { lib = /^https:/.test(url) ? require("https") : require("http"); }
-    catch (e) { resolve(fail("取不到 http 模块")); return; }
-    let req = null;
-    try {
-      req = lib.get(url, Object.assign({ timeout: o.timeoutMs || 8000 }, hdr), (res) => {
-        let b = "";
-        res.setEncoding("utf8");
-        res.on("data", (d) => { b += d; });
-        res.on("end", () => {
-          if (res.statusCode < 200 || res.statusCode > 299) return resolve(fail("HTTP " + res.statusCode));
-          let j = null; try { j = JSON.parse(b); } catch (e) { j = null; }
-          resolve(j && typeof j.level === "string" ? j : fail("响应不是健康面（缺 level）"));
-        });
-      });
-    } catch (e) { resolve(fail("请求失败")); return; }
-    req.on("timeout", () => { try { req.destroy(); } catch (e) { /* 已关 */ } resolve(fail("超时")); });
-    req.on("error", () => resolve(fail("连接失败")));
-  });
-}
+/* ★ N114：取 `/api/health` 那一半（含 `--health-session` 的本机会话取用）已拆进 `loop_health.js` ——
+ *   本文件贴死长度棘轮（基线 236）。**再导出** ⇒ 既有调用点（`scripts/loop.js` / 各套件）零改动。 */
+const { fetchHealth, sessionFromFile } = require("./loop_health.js");
 
 module.exports = {
-  observe, scanFlow, scanProducts, scanLiveFiles, historyDates, dayStats, withinRecent, fetchHealth,
+  observe, scanFlow, scanProducts, scanLiveFiles, historyDates, dayStats, withinRecent, fetchHealth, sessionFromFile,
   DEFAULT_DAYS, DEFAULT_RECENT, STALE_WARN_DAYS, STALE_ERR_DAYS, LAG_WARN_DAYS
 };

@@ -729,38 +729,6 @@ chk("★ N105（端到端）：只有时钟等待 ⇒ `needsHuman:false`、`atte
   !!jW105b && jW105b.needsHuman === false && (jW105b.attention || []).length === 0 && jW105b.waitsClock.length === 1 && jW105b.waits.length === 0,
   "needsHuman=" + (jW105b && jW105b.needsHuman) + " / attention=" + JSON.stringify(jW105b && jW105b.attention) + " / clock=" + (jW105b && jW105b.waitsClock.length));
 
-sec("N113 · 「待人工的命令」段里不许混进**不是命令**的东西（N53 的「解除办法」是另一面的事）");
-const AC113 = require(P("src", "core", "loop_act.js"));
-/* ★ N113：两档清单的真身在 `src/core/loop_manual.js`（从 `loop_act` 拆出，因为后者贴死长度棘轮 311）。
- *   这里**显式**点名它：结构门禁要求每个 src 模块都被某个测试提到（覆盖 0/N 那条），
- *   而且下面那条"形态判据"测的正是它的 `isCmdText`。 */
-const LM113 = require(P("src", "core", "loop_manual.js"));
-const PLAN113 = Object.keys(AC113.ACTIONS).map(id => ({ action: id, args: { which: "lint", step: "alerts", force: true }, why: "w" }))
-  .concat([{ action: "__no_such_action__", why: "w" }]);
-const CMDS113 = AC113.manualCommands(PLAN113), HINTS113 = AC113.manualHints(PLAN113);
-/* ①守形状：命令段里**每一条**都能贴进终端（此前 agent 的"配置 --agent-cmd 后由环路自动执行"混在里面，
- *   而 `--dry` 与 `--once` 汇总把这一段原样印在「待人工的**命令**」标题下 ⇒ 照抄必失败）。 */
-chk("★ N113：`manualCommands()` 的每一条都能贴进终端（`node `/`npm run ` 开头）—— 覆盖**全部已登记动作** + 白名单外的 id",
-  LM113.isCmdText("node src/server/close_chain.js --only=alerts") && LM113.isCmdText("npm run lint:baseline -- --reason=x") &&
-  !LM113.isCmdText(LM113.HINT_AGENT_CMD) && !LM113.isCmdText(LM113.HINT_UNREGISTERED) && !LM113.isCmdText("") && !LM113.isCmdText(null) &&
-  CMDS113.length > 0 && CMDS113.every(x => /^(node |npm run )/.test(String(x.cmd).trim())),
-  "命令 " + CMDS113.length + " 条 / 不像命令的：" + JSON.stringify(CMDS113.filter(x => !/^(node |npm run )/.test(String(x.cmd).trim())).map(x => x.action + "=" + x.cmd)));
-/* ②守不丢：那些文本一条都不能少（`--status` 的"解除办法"那一面靠它说清"在等谁"），只是归了 `manualHints()`。 */
-chk("★ N113：**不是命令**的入口一条不丢（归了 `manualHints()`）—— agent 的配置办法 + 白名单外的 id 都在，且**都不进命令段**",
-  HINTS113.length === 2 && /--agent-cmd/.test(HINTS113[0].cmd) && /未登记/.test(HINTS113[1].cmd) &&
-  CMDS113.every(x => x.action !== "agent.dossier" && x.action !== "__no_such_action__"),
-  "hints=" + JSON.stringify(HINTS113.map(x => x.action)) + " / cmds=" + JSON.stringify(CMDS113.map(x => x.action)));
-chk("★ N113 负向（守卫不许空转）：同一个 id 在**有**副作用时两档表现不同 —— `data.chain-step --step=alerts` 进命令段、不进提示段",
-  CMDS113.some(x => x.action === "data.chain-step" && /close_chain\.js --only=alerts/.test(x.cmd)) && !HINTS113.some(x => x.action === "data.chain-step"),
-  "cmds 含 chain-step=" + CMDS113.some(x => x.action === "data.chain-step") + " / hints 含 chain-step=" + HINTS113.some(x => x.action === "data.chain-step"));
-/* ③端到端：`--dry`（**只读**，不写任何文件、也不跑链步骤）—— 观测面照旧点出 `picks.dossier`，
- *   但**整份输出里不许再有那句假命令**（它此前正印在「待人工的**命令**」标题下 + `⚠ 待人工：` 那行）。
- *   ⚠ 不要用 `--once`（非 dry）跑这一格：那会**真跑**收盘链步骤（临时数据根上实测跑了 35s+ 的 bars）。 */
-const o113 = txt(run(["--once", "--dry"]));
-chk("★ N113（端到端，只读 `--dry`）：事实照旧在（点名 `picks.dossier`），而那句**假命令**整份输出里一处不剩",
-  /picks\.dossier/.test(o113) && !/配置 --agent-cmd 后由环路自动执行/.test(o113),
-  "含假命令=" + /配置 --agent-cmd 后由环路自动执行/.test(o113) + " / 行数=" + o113.split("\n").length);
-
 (async () => {
   /* ★ N80：**记录里要有侧文件路径**（此前只在 `error` 的散文里 ⇒ 机器面得靠字符串解析才找得到自己那份）。
    *   走真 `runRound`（内存里给一份**过期**视图 ⇒ 必然并发）：临时数据根 + 只读地看一眼真仓库的 git 状态，
@@ -776,6 +744,26 @@ chk("★ N113（端到端，只读 `--dry`）：事实照旧在（点名 `picks.
     r23.ledger.merged.added === 1 && JSON.stringify(r23.ledger.merged.renumbered) === '[{"from":2,"to":3}]' &&
     Object.keys(r23.ledger).join(",") === "ok,error,rounds,firstRound,conflict,alien,merged",
     "keys=" + Object.keys(r23.ledger).join(",") + " / merged=" + JSON.stringify(r23.ledger.merged));
+  /* ★ N114：本套件把 N113/N114 那两节搬去 `test_loop_manual_cli.js`（本套件当时 835 行、越过 lint 的
+   *   800 硬上限）⇒ **这里补回等价强度的台账事实判据**，好让 N35 守卫的站点下限（62）**不必往下调**
+   *   （红线：不许为变绿而下调门槛）。这几条测的是"搬走之后台账这面还是不是原来那面"。 */
+  const led114 = r23.ledger;
+  chk("★ N114：端到端那轮的台账记录**逐字段**与 `loop_ledger.saveLedger` 的返回一致（搬走两节后这面没变）",
+    led114.rounds === 3 && led114.firstRound === 1 && led114.ok === true && led114.error === null && led114.conflict === 0,
+    "（`rounds` = **盘上总数**（1 原有 + 1 对方 + 1 我们），不是本轮追加数 —— 追加数在 `merged.added`）" +
+    JSON.stringify({ rounds: led114.rounds, firstRound: led114.firstRound, ok: led114.ok, conflict: led114.conflict }));
+  chk("★ N114：`merged.renumbered` 是**可核的映射**（`from` 是它原本的轮号、`to` 是入账后的轮号），不是一句散文",
+    Array.isArray(led114.merged.renumbered) && led114.merged.renumbered.length === 1 &&
+    led114.merged.renumbered[0].from === 2 && led114.merged.renumbered[0].to === 3,
+    JSON.stringify(led114.merged.renumbered));
+  chk("★ N114：并回之后**盘上真有那两条**（`alien` 那条没被改写、我们那条改了号）—— 台账不是「内存里说说」",
+    (() => {
+      const disk = JSON.parse(fs.readFileSync(path.join(d23b, "loop_log.json"), "utf8"));
+      const at = disk.rounds.map(x => x.n + "@" + x.at);
+      return at.join(",") === "1@T1,2@T2-theirs,3@" + disk.rounds[2].at && (disk.rounds[2].renumberedFrom === 2) && (disk.rounds[1].renumberedFrom === undefined);
+    })(), (function () { try { return JSON.parse(fs.readFileSync(path.join(d23b, "loop_log.json"), "utf8")).rounds.map(x => x.n + "@" + x.at).join(","); } catch (e) { return "读不到"; } })());
+  chk("★ N114：`merged.note` 只在「没追加任何轮」时才有值（幂等那一次）；真追加过就是 null（两件事不许混说）",
+    led114.merged.note === null && led114.merged.added === 1, "note=" + JSON.stringify(led114.merged.note) + " added=" + led114.merged.added);
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
   H.done();
 })();

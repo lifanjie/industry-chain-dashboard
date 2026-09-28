@@ -22,6 +22,7 @@
 #   test_loop_ledger_view 环路**台账视图与运行闸门**：`--status` 的回滚留证 / 在等谁 / 时钟 / 轮号 / 裁剪 / 并发留证 / 聚合条 ＋ `--budget` 墙钟 ＋ L4 `--deep`（< 1s）
 #   test_loop_cli 环路**CLI 对外契约**：退化输入不许 exit 3 / JSON 面必须能直接 parse / --quiet 只压进度（真 spawn，~3s）
 #   test_loop_ledger_facts 环路**台账事实契约**：留证 / 坏字段 / 证据包 / 并发留证 / 聚合面 —— 与人看面和磁盘对得上（真 spawn，~4s）
+#   test_loop_manual_cli 环路**待人工清单形态 + 健康观测归因**：命令 vs 不是命令（N113）/ 取不到健康时说得出哪一步没成（N114，真 HTTP 回环，~1s）
 #   test_loop_cleanup 环路**清理器契约**：唯一会真删东西的入口 —— 判不了不许动 / 坏参数不许静默变松（真 spawn cleanup.js，~1s）
 #   test_archive_park 归档器与清理器的**端到端**契约（N102：从 test_constraints.js 拆出）：分片不改写 / 停车区默认不删 / 只删能从 git 逐字节取回的（临时目录，~1s）
 #   loop_a4_selfcheck  ★ A4 的**真 git**往返（离线套件不跑真 git；这条补上"git 的字节能不能还原"）
@@ -80,6 +81,7 @@ if [ "$FAST" = "0" ]; then
   run "环路台账视图"    node test/test_loop_ledger_view.js
   run "环路 CLI 契约"   node test/test_loop_cli.js
   run "环路台账事实"    node test/test_loop_ledger_facts.js
+run "待人工清单形态"  node test/test_loop_manual_cli.js
   run "环路清理器契约"  node test/test_loop_cleanup.js
   run "环路文档契约"    node test/test_loop_docs.js
   run "鉴权套件"        node test/test_auth.js

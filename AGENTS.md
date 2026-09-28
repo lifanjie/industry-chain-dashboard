@@ -40,7 +40,7 @@
   名字被任何代码文件**消费**就不搬（只被写入的输出/日志才允许搬）。
   但它改不了**别人对它的引用**（`path.join(DIR, "x.js")`、`execFileSync(..., ["x.js"])`、文档里的命令）——
   那些按 `--apply` 末尾打印的"引用点清单"逐条同步（P2 的做法见 `tools/dev/_p2_fix_refs.js`）。
-- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 209 个文件 / 366 处；
+- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 211 个文件 / 368 处；
   `archive/` 有意排除在外 —— 那里面是历史脚本，不再随重构维护）：每搬一步都要跑。
 - **拆大文件的验证链（P2，改 `picks_core.js` 前必读）**：`docs/P2_拆分与逐字节验证.md`。三条固定动作：
   ① 用 **`DSH_DATA_DIR`** 指向**冻结的数据副本**再跑 `--reexport`（产物依赖 `data/` 里逐日增长的存档，
@@ -200,9 +200,9 @@
     （页面标记 + 它加载的脚本 + 它 `<link>` 的样式表；**唯一实现** —— `test_dashboard` 以前自己又写了一份
     `srcPlus`，本轮就因为那份没同步而红了 7 条）；**纯标记**断言用 `htmlMarkup`/`mobMarkup`
     —— 混用会误判负向断言与"内联 `on*` 计数"。
-- **源码分层（P5+P7，已完成）**：**85** 个运行模块在 `src/`，按职责分四层 ——
-  `src/core/`（46：各 `*_core` + `quality`/`snapshot_health`/`futures_core` + **Loop Engineering 十件**（`scripts/loop.js` 是唯一入口；
-  含 N96 拆出的 `loop_obs_facts.js` 与 N113 拆出的 `loop_manual.js` —— `loop_diag`/`loop_act` 也是热点文件，加行会被长度棘轮判违例）
+- **源码分层（P5+P7，已完成）**：**86** 个运行模块在 `src/`，按职责分四层 ——
+  `src/core/`（47：各 `*_core` + `quality`/`snapshot_health`/`futures_core` + **Loop Engineering 十一件**（`scripts/loop.js` 是唯一入口；
+  含 N96 拆出的 `loop_obs_facts.js`、N113 拆出的 `loop_manual.js` 与 N114 拆出的 `loop_health.js` —— `loop_diag`/`loop_act`/`loop_observe` 也是热点文件，加行会被长度棘轮判违例）
   + **从 `picks_core` 拆出的 22 个**）· `src/fetch/`（18：各 `*_fetch` + 期货日线归档 + character/news/cross/sentiment 存档 + **boards_fallback 板块第二源**）·
   `src/server/`（15：close_chain · auth_core+auth_sessions · alerts_server · push · ai_api+ai_export · snapshot* · history_* · news_measure · leftside_watch · **intraday_repair**）·
   `src/shared/`（6：fresh_require · tz · **req_body**（请求体读取的**唯一实现**）· **sina_flow**（新浪资金流的唯一实现）·
@@ -243,13 +243,14 @@
 ## 0c. Loop Engineering（自主环路：自己观测 / 自愈 / 验证 / 记账）
 
 `node scripts/loop.js` 是**唯一的自主入口**，一轮 = 观测 → 诊断 → 行动 → 验证 → 记账。
-方案与"不建议做"清单在 `docs/LoopEngineering方案.md`；守卫在**十一套**（共用 `test/_loop_fixtures.js` 的夹具）：
+方案与"不建议做"清单在 `docs/LoopEngineering方案.md`；守卫在**十二套**（共用 `test/_loop_fixtures.js` 的夹具）：
 `test/test_loop.js`（§1–§8 观测/诊断/计划/白名单）+ `test/test_loop_safety.js`（§9–§12 git/验证/编排/CLI）
 + `test/test_loop_regressions.js`（实跑回归：数值参数必须 exit 2 / 数据根"被忽略"的判据是**写入物**）
 + `test/test_loop_calendar.js`（**交易日历与逐日存档口径**：缺口分级只留证 / 非交易日搬移正常 / 日历是唯一真相源 / 写存档的人也用它 / 盘中抓取与本地 K 线修复；N111 从 regressions 那套拆出，因为后者到了 799/800）
 + `test/test_loop_report.js`（读数诚实性）+ `test/test_loop_ledger_view.js`（**台账视图与运行闸门**：`--status` 的回滚留证/在等谁/时钟/轮号/裁剪/并发留证/聚合条 ＋ `--budget` 墙钟 ＋ L4 `--deep`；N109 从 report 那套拆出，因为后者到了 800/800）+ `test/test_loop_cli.js`（CLI 对外契约：退化输入/JSON 面/`--quiet`，真 spawn）
 + `test/test_loop_round.js`（**整轮编排**安全不变量：虚拟仓库注入 —— A1 全失败必须 failed / A2 git 读不到 / A3 无健康面 / A5 提交清单 / A7 blocked / A11 stop / A13 台账留证 / A14 台账结果 / **N103 回滚没成功也置 `needsHuman`**；N103 从 safety 那套拆出）
 + `test/test_loop_ledger_facts.js`（**台账事实**契约：留证/坏字段/证据包/并发留证/聚合面 —— 与人看面和磁盘对得上，真 spawn；N99 从 CLI 那套拆出，因为后者到了 794/800）
++ `test/test_loop_manual_cli.js`（**待人工清单的形态 + 健康观测的归因**：命令 vs **不是命令**（N113 —— 此前 agent 的"配置办法"被印在「待人工的**命令**」标题下，照抄必失败）/ 取不到 `/api/health` 时说得出**是哪一步没成**（N114，真 HTTP 回环；ledger_facts 到 835/800 后按同一纪律拆出）
 + `test/test_loop_cleanup.js`（**清理器**对外契约：唯一会真删东西的入口 —— 判不了不许动 / 坏参数不许静默变松，真 spawn）
 + `test/test_loop_docs.js`（方案 §二 红线表点名的守卫编号与实现符号**必须真的存在** —— 那张表写着"表里的符号都是真的"，此前无人核），
 **都已在 `npm run check` 与 `deploy/ci.sh` 里**（⚠ **项数不写在这里**：它漂过三次——
@@ -267,7 +268,7 @@
 - **验证判据是"问题消失"，不是"命令退出码 0"**：`history_backfill --flow-gap` 在无缺口时同样退出 0，
   拿退出码当判据会让循环每轮都"成功"却什么都没修。代码动作一律过 `npm run check`，红了按 R3 自动回滚。
   L1 另有三条硬判据：缺口行数必须下降、**存档可读天数不得减少**、**after 不得出现新的 blocker**。
-- **红线**（十一套套件里逐条断言）：绝不 `push`/`--force`/`reset --hard`；起点不干净**或
+- **红线**（十二套套件里逐条断言）：绝不 `push`/`--force`/`reset --hard`；起点不干净**或
   `git status` 读不到**都禁用代码动作；**起点不干净还必须禁用回滚** —— `revert()` 是 `reset` +
   `checkout -- .`，按**整棵树**还原，会连别人未提交的活一起销毁（2026-09-27 运维自查抓到过：
   脏起点照样跑全门、门红就走回滚；守卫 `§N15` 正反两向都钉着）；`git status --porcelain` 的**八进制转义必须还原**（本仓文档全是中文路径，

@@ -1,0 +1,81 @@
+/* =============================================================================
+ * loop_health.js — 环路取 **`GET /api/health`** 的那一半（唯一观测输入之一），以及"本机现成会话"的取用。
+ *
+ * 为什么单列（2026-09-28，N114）：这段原住在 `loop_observe.js`，而那个文件贴死长度棘轮（基线 236）
+ *   ⇒ 本次新增 45 行必然判违例。按本仓纪律拆出（同一纪律已拆过 `loop_obs_facts` / `loop_manual` / `loop_brief`），
+ *   **只搬不改**：`fetchHealth()` 的对外形状与既有 `onFail(why)` 行为一字未动，`loop_observe` 再导出它 ⇒ 调用点零改动。
+ *
+ * 纪律（照抄 `loop_observe` 的老规矩，一条都不放松）：
+ *   · 取不到一律返回 **null**，绝不编一个默认等级出来（宁可记「未观测」，也不让循环基于假想的"正常"做决定）。
+ *   · 只认 **2xx 且形状像健康面**（有 `level` 字符串）的响应：匿名 401 的 `{"error":"unauthorized"}`
+ *     曾因为"JSON 能解析"被当成健康面（实测打印「健康观测：? · undefined」）⇒ 健康规则永不触发，比"未观测"更坏。
+ *
+ * ★ N114 加的**第四种给凭据的方式**（`--health-session`）：从本机门户自己的会话表
+ *   （`<数据根>/sessions.json`）里挑一个**未过期**的会话。起因是实测缺口：门户**在跑**（8008 监听中）、
+ *   匿名拿到 **HTTP 401**，而诊断那句写的是「服务没在跑**或**没给凭据」—— 把两种完全不同的处境混成一句；
+ *   带上本机现成会话再取一次，读到的是 **level=error**（东财限流降级腾讯、当轮抓取 0 只、作战单落后 2 天…）
+ *   —— 这些真事实**此前一次都没进过环路**，因为没人手工贴 cookie。
+ *   ⚠ 三条硬纪律：① **显式**才读（绝不默认翻凭据文件）② 只回未过期的，读不到就如实说"哪一步没成"，
+ *   绝不拿过期会话去试（服务端按 IP 计失败次数，5 次锁 5 分钟）③ `cookie` 是**密钥** ⇒ 调用方只许拿它发请求，
+ *   **永远不许**打进日志/证据包（与 `DSH_HEALTH_*` 同一条纪律）。
+ * ==========================================================================*/
+"use strict";
+
+/**
+ * 从**本机门户自己的**会话表里取一个现成会话 ⇒ 拼成 `dsh_sid=…`。
+ * @returns {{cookie: string|null, why: string, name?: string}} 取不到时 `cookie:null` + `why`（给调用方如实印）
+ */
+function sessionFromFile(fp, deps) {
+  const fsx = (deps && deps.fs) || require("fs");
+  let j = null;
+  try { j = JSON.parse(fsx.readFileSync(fp, "utf8")); } catch (e) { return { cookie: null, why: "读不到/解析不了会话表：" + fp }; }
+  const all = (j && j.sessions) || {};
+  const now = (deps && deps.now) || Date.now();
+  let best = null;
+  Object.keys(all).forEach(k => {
+    const v = all[k] || {};
+    if (!k || !isFinite(Number(v.exp)) || Number(v.exp) <= now) return;   /* 过期/坏条目 ⇒ 不用（别拿它去喂 IP 锁定计数） */
+    if (!best || Number(v.exp) > Number(best.exp)) best = { sid: k, exp: Number(v.exp), name: v.name || "?" };
+  });
+  if (!best) return { cookie: null, why: "会话表里没有**未过期**的会话" };
+  return { cookie: "dsh_sid=" + best.sid, why: "", name: String(best.name) };
+}
+
+/**
+ * 取一次 `/api/health`。`deps`：`{ timeoutMs, cookie, sessionFile, onFail(why), httpGet, fs, now }`。
+ */
+function fetchHealth(url, deps) {
+  const o = deps || {};
+  if (o.httpGet) return Promise.resolve(o.httpGet(url));
+  const fail = (why) => { if (o.onFail) o.onFail(why); return null; };
+  /* cookie 用来过登录守卫（CLI：--health-cookie / DSH_HEALTH_COOKIE / --health-session）。 */
+  let cookie = o.cookie || null;
+  if (!cookie && o.sessionFile) {
+    const s = sessionFromFile(o.sessionFile, o);
+    if (s.cookie) cookie = s.cookie;
+    else if (o.onFail) o.onFail(s.why);          /* 会话表里没有可用的 ⇒ 如实说是**哪一步**没成，别混进"服务没在跑" */
+  }
+  const hdr = cookie ? { headers: { Cookie: cookie } } : {};
+  return new Promise((resolve) => {
+    let lib = null;
+    try { lib = /^https:/.test(url) ? require("https") : require("http"); }
+    catch (e) { resolve(fail("取不到 http 模块")); return; }
+    let req = null;
+    try {
+      req = lib.get(url, Object.assign({ timeout: o.timeoutMs || 8000 }, hdr), (res) => {
+        let b = "";
+        res.setEncoding("utf8");
+        res.on("data", (d) => { b += d; });
+        res.on("end", () => {
+          if (res.statusCode < 200 || res.statusCode > 299) return resolve(fail("HTTP " + res.statusCode));
+          let j = null; try { j = JSON.parse(b); } catch (e) { j = null; }
+          resolve(j && typeof j.level === "string" ? j : fail("响应不是健康面（缺 level）"));
+        });
+      });
+    } catch (e) { resolve(fail("请求失败")); return; }
+    req.on("timeout", () => { try { req.destroy(); } catch (e) { /* 已关 */ } resolve(fail("超时")); });
+    req.on("error", () => resolve(fail("连接失败")));
+  });
+}
+
+module.exports = { fetchHealth, sessionFromFile };
