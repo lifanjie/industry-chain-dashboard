@@ -277,7 +277,7 @@
   不还原则提交必然 `fatal: Invalid path`）；清理未跟踪文件**绝不用 `-x`**；每轮一个提交、可逐个 `git revert`。
 - **失败必须是失败**：`phase` 一律从 `executed` + 阶梯的**分档**结论派生
   （`failed`/`blocked`/`deferred`/`nochange`/`unsafe`/`noop`），**退出码 4 = `blocked`**
-  （有 blocker 但没有可用动作 —— 那是"我修不了"，**不是收敛**）；`unsafe` = git 中途读不到、
+  （有 blocker 但**这一轮一个动作都没做成** —— 那是"我修不了 / 等不到人"，**不是收敛**）；`unsafe` = git 中途读不到、
   改了什么无法确认（不提交、不回滚，要人看）。
   `converged = 计划为空 && 无 blocker`；`stop` 是独立判据（否则 `--rounds=5` 会把上游很重的动作重打 5 遍）。
   ⚠ **阶梯分 `codeOk`/`dataOk`**：决定回不回滚只看 `codeOk` —— 数据侧没复核成功

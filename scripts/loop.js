@@ -867,7 +867,7 @@ async function main() {
   const clockWait = Array.from(new Set(wq110.clock.map(x => x.action)));
   if (humanWait.length) say("  待开闸/待 agent：" + humanWait.join("、"));
   if (clockWait.length) say("  在等步骤守卫放行（如未到收盘）：" + clockWait.join("、") + " —— 那类**会自己好**、不算「需要人工确认」");
-  if (blocked.length) say("  ⚠ " + blocked.length + " 轮 `blocked`：**有 blocker 但没有可用动作** —— 这不是收敛，需要人来判断" +
+  if (blocked.length) say("  ⚠ " + blocked.length + " 轮 `blocked`：**有 blocker 但没有做成任何动作**（在等开闸/等 agent/等收盘，见下面几行）—— 这不是收敛，需要人来判断" +
     (blocked.filter(r => r.phase === "dry").length ? "（其中 " + blocked.filter(r => r.phase === "dry").length + " 轮是 `--dry` 的**预判**：dry 也按同一份判断退出 4）" : ""));
   /* ★ N44：那句"没有可用动作 / 这不是收敛"必须分清"**真的没有**"与"**被 `--focus` 挡在外面**"。
    *   实测（2026-09-27）：`--focus=gate` 在一个只有 data blocker 的数据根上印"没有可用动作"，

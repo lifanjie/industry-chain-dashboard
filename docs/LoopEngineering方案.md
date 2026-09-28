@@ -352,7 +352,8 @@ node scripts/loop.js --list-actions
 
 **每轮结束后 stdout 会打印这轮回滚命令**（`git revert <sha>` 或 `git checkout -- .`），照抄即可。
 **退出码**：`0` 正常 / `1` 有轮次 `failed`、`unsafe` 或台账没写成 / `2` 参数错 / `3` 内部错 /
-**`4` `blocked`**（有 blocker 但没有可用动作 —— 无人值守的 cron 应当把 4 当成"要人来看"，
+**`4` `blocked`**（有 blocker 但**这一轮一个动作都没做成** —— 见 §N143：可能是"没有可用动作"，
+也可能是"有动作、但在等开闸/等 agent/等收盘"；无人值守的 cron 应当把 4 当成"要人来看"，
 而不是当成"一切正常"）。`unsafe` 同样要人看：那是"git 中途读不到、改了什么无法确认"。
 ⚠ **`--dry` 也走同一份判断**（N46，2026-09-27）：dry 轮的 `phase` 记 `dry`，但"计划为空 + 有 blocker"这一种情形
 **是可判定的**（dry 不执行 ⇒ 有动作的那些要跑完才知道）⇒ `--dry` 同样退出 **4**。
@@ -1026,6 +1027,27 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N143（`blocked` 的**成因**：不许把「有动作、只是没做成」说成「没有可用动作」；2026-09-28）**：
+  自查（顺着 N142"哪一格在说'我修不了'"的线，这回核**聚合面那句**）：真台账 4 轮 `blocked` 里有 **3** 轮
+  （第 39/41/42 轮）`plan` 里**有** `agent.dossier`、`executed` 全是 `pending/agent`，而 `--status` 印的是
+  「有 blocker 而**没有可用动作**」—— 同一份 `--status` 上面那行却印「最近 10 轮里有 **7** 个动作**一直没跑**
+  （等开闸 / 等 agent）」⇒ **一屏两句话互相打脸**。而"没有可用动作"会把人/agent 引向"白名单修不了、
+  只能人写代码"，实际是"等一个能开闸 / 能起 agent 的人"——两者要采取的行动完全不同。
+  修法（按**台账里已有的证据**说话，不猜）：`loop_ledger.attentionItems` 那一句先看
+  `b1.plan.length` —— 有计划动作 ⇒ 「有 blocker 而**它那一轮一个动作都没做成**：N 个在等 <类别>」
+  （类别来自 `executed[].wait`，唯一译法在新助手 `waitWordOf()` 里：`agent`→agent/人工、`gate`→开闸、
+  `clock`→步骤守卫放行；**老记录没记 `wait` 就如实说"台账没记在等谁"，绝不猜成某一个闸门**）；
+  计划为空 ⇒ 才说「没有可用动作」（这一支与原文案一致）。同时把 `scripts/loop.js` 的单轮汇总那句
+  「有 blocker 但**没有做成任何动作**」与 `--help` / AGENTS.md 的退出码表口径统一（§N143）。
+  常驻化：`test/test_loop_ledger_view.js` §N143（6 项：有计划动作 + `pending/agent` ⇒ 「都没做成：1 个在等 agent/人工」
+  且**不许**出现旧句 / **真数据根第 42 轮那个形状**（2 条）也这么报 / 负向：计划为空 ⇒ 才说「没有可用动作」/
+  老记录没写 `wait` ⇒ 只说「台账没记在等谁」**不许猜** / **端到端真 CLI**（人看面与 `--json` 的 `attention[]` 两面同源）/
+  `scripts/loop.js` 汇总行的文案）。
+  ⚠ **负向对照实测**：把那一句换回旧文案 ⇒ §N143 **4 条当场红**（含端到端："人看面含旧句=true"），恢复后绿。
+  实测真数据根 `--status` 现在读作「最近 10 轮里有 4 轮 `blocked`（有 blocker 而**它那一轮一个动作都没做成**：
+  **2** 个在等 agent/人工 ⇒ 不是收敛、需要人/agent）：最近第 42 轮，blocker `health.error`」⇒ 与下一句
+  「7 个动作一直没跑（等开闸 / 等 agent）」不再打架。
+  判据：`node test/test_loop_ledger_view.js` ⇒ **88 项**（82 → 88）；`npm run check` ⇒ **exit 0**。见 roadmap §三百四十八。
 - **N142（`--dry` 的 `unactionableBlockers` 报的是**blocker 总数** ⇒ 与同一份载荷里的 `plan` 自相矛盾；2026-09-28）**：
   自查（核"哪一格让 agent 判'我修不了、交给人'"）：`--dry` 那一支（`loop_core` 的 dry 早退）把
   `diag.counts.blocker`（**总数**）直接塞进 `unactionableBlockers`，而真跑那一支用的是 `countBlockers(diagAfter)`

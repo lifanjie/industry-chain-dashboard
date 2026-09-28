@@ -595,6 +595,45 @@ chk("★ N132（端到端，真 CLI）：`--status` 与 `--status --json` 两面
   "（人看面含那行 = " + /`blocked`/.test(out132) + "；JSON attention " + ((j132 && j132.attention) || []).length + " 条 / needsHuman " + (j132 && j132.needsHuman) + "）");
 try { fs.rmSync(tmp132, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
+/* ---------------- N143. `blocked` 的**成因**：不许把「有动作、只是没做成」说成「没有可用动作」 ----------------
+ * 来历（实测 2026-09-28 真台账）：4 轮 `blocked` 里有 **3** 轮（第 39/41/42 轮）`plan` 里**有** `agent.dossier`、
+ *   `executed` 全是 `pending/agent` —— 而聚合面印「有 blocker 而**没有可用动作**」，同一份 `--status` 上面那行
+ *   却印「最近 10 轮里有 **7** 个动作**一直没跑**（等开闸 / 等 agent）」⇒ **一屏两句话互相打脸**。
+ *   而且这句会把人/agent 引向"白名单修不了、只能人写代码"，实际是"等一个能开闸 / 能起 agent 的人"。 */
+sec("N143 · `blocked` 那一条要按**台账里的证据**说成因：有计划动作 ⇒ 「一个动作都没做成：N 个在等谁」；计划为空 ⇒ 才是「没有可用动作」");
+const pend143 = (wait) => ({ action: "agent.dossier", status: "pending", wait: wait });
+const agg143 = (over) => (A58b({ rounds: [mk132(1, Object.assign({ phase: "blocked", unactionableBlockers: 1, issueDetail: [{ id: "health.error", level: "blocker" }] }, over))] }, {})
+  .filter(x => /`blocked`/.test(x))[0] || "");
+const a143 = agg143({ plan: ["agent.dossier"], executed: [pend143("agent")] });
+chk("★ N143：有计划动作、执行全是 `pending/agent` ⇒ 说「**它那一轮一个动作都没做成**：1 个在等 agent/人工」，**不许**说「没有可用动作」（旧文案与同一屏的「一直没跑」那行互相打脸）",
+  /一个动作都没做成/.test(a143) && /1 个在等 agent\/人工/.test(a143) && !/没有可用动作/.test(a143), a143.slice(0, 160));
+chk("★ N143：用**真数据根第 42 轮那个形状**（plan 2 条 / executed 2 条 `pending/agent`）喂同一个判据 —— 也要报「2 个在等 agent/人工」",
+  (() => { const a = agg143({ plan: ["agent.dossier", "agent.dossier"], executed: [pend143("agent"), pend143("agent")] });
+    return /2 个在等 agent\/人工/.test(a) && !/没有可用动作/.test(a); })(),
+  agg143({ plan: ["agent.dossier", "agent.dossier"], executed: [pend143("agent"), pend143("agent")] }).slice(0, 140));
+chk("★ N143 负向（守卫不许空转）：计划里**一条动作都没有** ⇒ 才是「没有可用动作」，且**不许**说「一个动作都没做成」",
+  /没有可用动作/.test(agg143({ plan: [], executed: [] })) && !/一个动作都没做成/.test(agg143({ plan: [], executed: [] })),
+  agg143({ plan: [], executed: [] }).slice(0, 140));
+chk("★ N143：老记录（`executed` 有 `pending` 但**没写 `wait`**）⇒ 只许说「台账没记在等谁」，**不许猜**成某一个闸门（`wait` 是 N105 才如实记的）",
+  (() => { const a = agg143({ plan: ["agent.dossier"], executed: [{ action: "agent.dossier", status: "pending" }] });
+    return /台账没记在等谁/.test(a) && !/agent\/人工|开闸|步骤守卫/.test(a); })(),
+  agg143({ plan: ["agent.dossier"], executed: [{ action: "agent.dossier", status: "pending" }] }).slice(0, 160));
+const tmp143 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep143-"));
+const d143 = path.join(tmp143, "d143"); fs.mkdirSync(d143, { recursive: true });
+CO.saveLedger(d143, { version: 1, rounds: [mk132(1, { phase: "blocked", plan: ["agent.dossier"], executed: [pend143("agent")],
+  unactionableBlockers: 1, issueDetail: [{ id: "health.error", level: "blocker" }] })] }, {});
+const out143 = String(run125(d143).stdout || ""), j143 = json125(run125(d143, ["--json"]));
+chk("★ N143（端到端，真 CLI）：人看面与 `--json` 的 `attention[]` **两面同源** —— 都带上「一个动作都没做成：… 等 agent/人工」，且**都不出现**「没有可用动作」",
+  /一个动作都没做成/.test(out143) && !/没有可用动作/.test(out143) &&
+  !!j143 && (j143.attention || []).some(x => /一个动作都没做成/.test(x)) && !(j143.attention || []).some(x => /没有可用动作/.test(x)),
+  "人看面含「都没做成」=" + /一个动作都没做成/.test(out143) + " / 人看面含旧句=" + /没有可用动作/.test(out143) +
+    " / JSON attention " + ((j143 && j143.attention) || []).length + " 条");
+try { fs.rmSync(tmp143, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+chk("★ N143（单轮汇总那句也改了）：`scripts/loop.js` 的 `blocked` 汇总行不许再印「没有可用动作」（它说的是「这一轮」），且写着「没有做成任何动作」",
+  (() => { const line = (fs.readFileSync(P("scripts", "loop.js"), "utf8").split("\n").filter(l => /轮 `blocked`/.test(l))[0] || "");
+    return /没有做成任何动作/.test(line) && !/没有可用动作/.test(line); })(),
+  "（汇总行改成「没有做成任何动作」 ⇒ 与 --help / 台账口径一致）");
+
 /* ---------------- N137. `--merge-conflicts --apply` 会写台账 ⇒ 它必须和真跑一样互斥 ----------------
  * 来历（2026-09-28 自查）：三处代码注释/人看提示/文档都写着「`--merge-conflicts` 只看不写 ⇒ 不取锁」，
  *   而它自己的 `--apply` 那一步就是 `saveLedger`（真写盘）。同一句话对**其中一条路径**成立、对另一条不成立，

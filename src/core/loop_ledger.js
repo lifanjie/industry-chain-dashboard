@@ -257,6 +257,14 @@ function roundLabel(r) {
   return /^\d+$/.test(String(v == null ? "" : v)) ? String(v) : "?";
 }
 
+/** ★ N143：台账里 `wait` 的**类别** → 人话（`--status` 聚合面用）。**空串 = 老记录没记 `wait`**（N105 起动作层
+ *   才如实记 `clock`/`gate`/`agent`）—— 空串由调用方说成"台账没记在等谁"，这里**绝不猜成某一个闸门**。 */
+function waitWordOf(items) {
+  const WORD = { agent: "agent/人工", gate: "开闸", clock: "步骤守卫放行（如未到收盘）" };
+  const ws = Array.from(new Set((items || []).map(x => x && x.wait).filter(Boolean)));
+  return ws.map(w => WORD[w] || w).join(" / ");
+}
+
 /** ★ N65：**每一轮的证据包在不在**。台账里记着 `brief`（那一轮的完整诊断，`loop_briefs/round-N.md`）——
  *   它是**不可重生成**的唯一证据（`cleanup.js` 的抬头就写着这句），但**两个视图此前都不看这个方向**：
  *   实测（2026-09-27 探针：3 轮台账、磁盘上只剩 2 个证据包）`--status` 说「台账里没有需要人工确认的信号」、
@@ -511,7 +519,17 @@ function attentionItems(led, opts) {
     const b1 = blk[blk.length - 1];
     const bids = ((b1.issueDetail || []).filter(i => i.level === "blocker").map(i => i.id));
     const bn = bids.length ? "，blocker `" + bids.join("`/`") + "`" : (b1.unactionableBlockers ? "，blocker " + b1.unactionableBlockers + " 条" : "");
-    need.push("最近 " + win.length + " 轮里有 " + blk.length + " 轮 `blocked`（有 blocker 而**没有可用动作** ⇒ 不是收敛、需要人/agent）：最近第 " +
+    /* ★ N143：**不许把"有动作、只是没做成"说成"没有可用动作"** —— 实测（真台账第 39/41/42 轮）`plan` 里有
+     *   `agent.dossier`、`executed` 全是 `pending/agent`，而同一份 `--status` 上面那行正说着
+     *   「最近 10 轮里有 **7** 个动作**一直没跑**（等开闸 / 等 agent）」⇒ 一屏两句话互相打脸，
+     *   而"没有可用动作"会让 agent 判成「白名单修不了、只能人写代码」，实际是「等一个能开闸/能起 agent 的人」。
+     *   判据只认**台账里已有的证据**：`plan` 非空 ⇒ 动作**存在**；`executed` 的 `status`/`wait` 说它在等谁。 */
+    const pend = (b1.executed || []).filter(x => x && (x.status === "pending" || x.status === "deferred" || x.status === "skipped"));
+    const pw = waitWordOf(pend);
+    const why1 = (b1.plan || []).length
+      ? "有 blocker 而**它那一轮一个动作都没做成**：" + (!pend.length ? "没有动作被执行" : (pw ? pend.length + " 个在等 " + pw : pend.length + " 个没做成（台账没记在等谁）"))
+      : "有 blocker 而**没有可用动作**";
+    need.push("最近 " + win.length + " 轮里有 " + blk.length + " 轮 `blocked`（" + why1 + " ⇒ 不是收敛、需要人/agent）：最近第 " +
       roundLabel(b1) + " 轮" + bn);
   }
   if (shapeBad) need.push("台账里有 " + shapeBad + " 轮**形状不对**（`issues`/`executed` 不是数组）⇒ 已按**最小骨架**读：那几轮的细节**不可信**" +
