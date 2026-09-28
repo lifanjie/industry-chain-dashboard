@@ -112,6 +112,25 @@ section("4. 门禁只许变强 —— 命令 / 规则数 / 断言数");
   chk("★ 整个测试文件消失 ⇒ 违例", goneTest.violations.some(v => /不见了/.test(v)));
   const noBase = C.compareGates({ checkCmds: [], testAllCmds: [], lintRules: 0, asserts: {} }, undefined);
   chk("没有基线 ⇒ 违例", noBase.violations.length === 1);
+  /* ★ N167：**棘轮自己的常量**此前没有任何守卫（实测 `grep HARD_CAP|TOLERANCE test/` = **0 处**）——
+   *   把 `lint.js` 的容差从 5 调到 999，文件长度规则就**一条都不报**（门面上还写着"热点文件只许拆分"）；
+   *   `DOC_CLAIMS[].tol` 的带宽同理（放宽了，文档里的假数字也不再红）。两处都进棘轮，只许收紧。 */
+  const LINT_SRC167 = fs.readFileSync(path.join(DIR, "scripts", "lint.js"), "utf8");
+  chk("★ N167：真 `scripts/lint.js` 的两个棘轮常量在写死的上限内（`TOLERANCE ≤ 5`、`HARD_CAP ≤ 800`），且 `gateState()` 真的把它们带出来（否则检查会被静默跳过）",
+    (() => { const k = C.lintKnobs(LINT_SRC167), g = C.gateState();
+      return k.tolerance != null && k.tolerance <= 5 && k.hardCap != null && k.hardCap <= 800 &&
+        !!g.lintKnobs && g.lintKnobs.tolerance === k.tolerance && g.lintKnobs.hardCap === k.hardCap; })(),
+    JSON.stringify(C.lintKnobs(LINT_SRC167)) + " / gateState=" + JSON.stringify((C.gateState() || {}).lintKnobs));
+  chk("★ N167：合成 `TOLERANCE = 999` / `HARD_CAP = 99999` ⇒ **判违例**（只许收紧）；claim 容差**升**也判违例；而对齐基线时干净（守卫不许空转）",
+    (() => {
+      const b = Object.assign({}, base, { lintKnobs: { tolerance: 5, hardCap: 800 }, claimTols: { "ws-size": [12, 2, 1] } });
+      const bad = C.compareGates(Object.assign({}, b, { lintKnobs: { tolerance: 999, hardCap: 99999 } }), b);
+      const tolUp = C.compareGates(Object.assign({}, b, { claimTols: { "ws-size": [120, 2, 1] } }), b);
+      return bad.violations.some(v => /只许收紧/.test(v)) && C.compareGates(b, b).violations.length === 0 &&
+        tolUp.violations.some(v => /带宽只许收窄/.test(v)) && C.claimTols([{ id: "x", tol: [1, 2] }]).x.join() === "1,2" &&
+        C.lintKnobs("const TOLERANCE = 999;").tolerance === 999 && C.lintKnobs("没有这个常量").tolerance === null;
+    })(),
+    "（合成超上限/带宽放宽都判违例；对齐基线则干净）");
 }
 
 section("4b. --update 不许把门禁改松（gateWeakening / checksWeakening）");

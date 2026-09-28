@@ -1047,6 +1047,32 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N167（棘轮的**实现常量**没人守：把 `lint.js` 的容差从 5 调到 999，文件长度规则就一条都不报；2026-09-29）**：
+  起因（顺着 N165 再问一句"那改**实现**呢？"）：N165 保住了"**基线文件**被改"这条路；但门禁的宽严还有一半在
+  **实现**里 —— `scripts/lint.js` 的 `TOLERANCE` / `HARD_CAP`（文件长度规则的容差与新文件上限）与
+  `scripts/constraints.js` 里 `DOC_CLAIMS[].tol`（文档数字的容差带宽）。实测：
+  `grep -rn "HARD_CAP\|TOLERANCE" test/` = **0 处**（这两个数此前没有任何守卫），而基线里也没有它们
+  （`grep tol scripts/constraints_baseline.json` 无）。后果与 N165 同形：agent（或任何动作）把它们调大 ⇒
+  门禁"看起来全绿"（文件长度一条不报 / 文档数字漂了也不红）⇒ 环路把它当成果 `committed`。
+  修法（都在 `constraints.js`，不碰任何基线、不改任何判据）：
+    ① 抽出两个纯函数 `lintKnobs(src)` / `claimTols(claims)`（可单测；解析不出 ⇒ `null`）；
+    ② `gateState()` 把两者带进门禁状态（于是基线里将来会记上，`--update` 的"变松就拒绝"也管得到它们）；
+    ③ `compareGates()`：`TOLERANCE > 5` / `HARD_CAP > 800`（写死的上限）或比基线**升**了 ⇒ 违例；
+       claim 的任一容差**升**了 ⇒ 违例（"带宽只许收窄"）；解析不出 ⇒ 违例（读不到数就当违例，不许静默跳过）；
+    ④ `gateWeakening()` 同步（`--update` 拒绝把这两处记松）。
+  ⚠ 给旧夹具留了活路：`cur` 里**没有** `lintKnobs` 字段时只给提示、不判违例（那是合成/历史门禁状态）——
+  真跑由 `gateState()` 提供，而这一点由常驻断言钉住（见下），不会变成绕过口子。
+  常驻化：`test/test_constraints.js` §5 加两条：① 真 `lint.js` 的两个常量在写死上限内，且 `gateState()` 真的
+  把它们带出来（否则检查被静默跳过）；② 合成 `TOLERANCE = 999` / `HARD_CAP = 99999` / 容差升 ⇒ 判违例，
+  对齐基线 ⇒ 干净，`lintKnobs("没有这个常量").tolerance === null`（解析不出要能被认出来）。
+  负向对照：把 `scripts/lint.js` 的 `TOLERANCE` 临时改成 **999** ⇒ `node scripts/constraints.js --check`
+  当场报「lint 文件长度容差（TOLERANCE） = 999 已超过写死的上限 5（棘轮只许收紧）」，且套件里那条**红**；改回即绿。
+  判据：`node test/test_constraints.js` ⇒ **93 项全通过**（91 → 93）；`npm run check` ⇒ exit 0。
+  ⚠ 跑门时 `ws-code-mb` 那条 claim 报了「AGENTS.md 写 6，实测 8（超出容差 ±1）」——`node scripts/ws_size.js`
+  实测代码/配置/测试/文档 = **278 个 / 7.5 MB**（四舍五入 8）。按 claim 的设计**刷新说明书里的那个数**
+  （6 → 8），**不是**改基线、也没动带宽 ⇒ 再跑门 exit 0。
+  顺手归档 roadmap（`--keep=22 --apply`）：主文件 **1392 → 976 行**（33 → 23 节），10 节逐字节搬进
+  `docs/roadmap/2026-Q3-8.md`（1015 → 1422 ≤ 2500），主文件上限又重新有余量。
 - **N166（§二 红线表的**判据列**此前是自由散文 —— 写「有守卫」也能过；现在每行都要**逐字点名**一条真断言；2026-09-29）**：
   起因（把那张表最后一个没被机器核过的列补上）：`test_loop_docs.js` 已核了**行数**（≥18 的棘轮）、每行四格、
   「判据」列非空、`§N/§A` 引用不悬空、实现符号能解析 —— 但**判据列的内容**只有"非空"这一条：

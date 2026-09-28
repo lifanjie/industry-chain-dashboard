@@ -444,8 +444,22 @@ function compareShell(cur, base) {
 }
 
 /* =============================================================================
- * ③ 门禁只许变强 —— 命令集合 / lint 规则数 / 断言站点数
+ * ③ 门禁只许变强 —— 命令集合 / lint 规则数 / 断言站点数 / **棘轮自己的常量**
  * ==========================================================================*/
+/** ★ N167：**棘轮的实现常量也要能被盯住** —— N165 保住了"基线文件被改"，但改**实现**同样能把门禁改松：
+ *   实测（2026-09-29）`grep HARD_CAP|TOLERANCE test/` = **0 处** ⇒ 把 `lint.js` 的容差从 5 调到 999，
+ *   文件长度规则就**一条都不报**（而门面上还写着"热点文件只许拆分"）；把 `DOC_CLAIMS[].tol` 的带宽放宽，
+ *   文档里的假数字也不会再红。这里把两者抽成可单测的纯函数，`compareGates` 只许它们**收紧**。 */
+function lintKnobs(src) {
+  const num = (n) => { const m = new RegExp("const\\s+" + n + "\\s*=\\s*(\\d+)").exec(String(src || "")); return m ? Number(m[1]) : null; };
+  return { tolerance: num("TOLERANCE"), hardCap: num("HARD_CAP") };
+}
+/** claim 的容差带宽（按 `id` 记成数组）；没写 `tol` 的 claim 不进表（= 不核，不参与"只许收窄"）。 */
+function claimTols(claims) {
+  const out = {};
+  (claims || DOC_CLAIMS).forEach(c => { const t = Array.isArray(c.tol) ? c.tol : (c.tol == null ? [] : [c.tol]); if (t.length) out[c.id] = t.map(Number); });
+  return out;
+}
 function gateState() {
   const pkg = JSON.parse(read("package.json"));
   const lint = read("scripts/lint.js");
@@ -454,6 +468,8 @@ function gateState() {
     checkCmds,
     testAllCmds: splitCmds(pkg.scripts && pkg.scripts["test:all"]),
     lintRules: (lint.match(/log\("[①-⑩]/g) || []).length,
+    lintKnobs: lintKnobs(lint),                  /* ★ N167 */
+    claimTols: claimTols(),                      /* ★ N167 */
     asserts: assertSites(),
     suites: checkCmds.filter(c => /test\/[\w.]+\.js$/.test(c)).map(c => (c.match(/test\/[\w.]+\.js/) || [])[0])
   };
@@ -477,6 +493,26 @@ function compareGates(cur, base) {
     if (now < base.asserts[f]) { dropped++; v.push("test/" + f + " 的断言站点从 " + base.asserts[f] + " 降到 " + now + "（删断言让门变绿是最危险的改法）"); }
   });
   n.push("断言站点棘轮覆盖 " + Object.keys(base.asserts || {}).length + " 个测试文件" + (dropped ? "" : "，全部未减少"));
+  /* ★ N167：**棘轮自己的常量**只许收紧（硬上限写在代码里，不依赖基线 ⇒ 立刻生效；
+   *   基线里还没有这两格时只给提示，留给下一次 `--update` 记录）。 */
+  const kc = cur.lintKnobs || {}, kb = base.lintKnobs || null;
+  if (!cur.lintKnobs) n.push("（这份门禁状态没带 `lintKnobs` ⇒ 跳过棘轮常量检查 —— 真跑由 `gateState()` 提供）");
+  else [["tolerance", "lint 文件长度容差（TOLERANCE）", 5], ["hardCap", "lint 新文件硬上限（HARD_CAP）", 800]].forEach(p => {
+    const key = p[0], label = p[1], cap = p[2], now = kc[key];
+    if (now == null) { v.push(label + " **解析不出来**（实现被改过？棘轮读不到数就判违例）"); return; }
+    if (now > cap) v.push(label + " = " + now + " 已超过写死的上限 " + cap + "（棘轮只许收紧）");
+    else if (kb && kb[key] != null && now > kb[key]) v.push(label + " 从 " + kb[key] + " **升到** " + now + "（棘轮只许收紧）");
+    else n.push(label + " " + now + (cap !== now ? "（上限 " + cap + "）" : "") + (kb && kb[key] != null ? "（基线 " + kb[key] + "）" : "（基线里还没记过 ⇒ 下次 --update 记上）"));
+  });
+  const tc = cur.claimTols || {}, tb = base.claimTols || null;
+  if (!tb) n.push("文档数字的容差带宽 " + Object.keys(tc).length + " 条（基线里还没记过 ⇒ 下次 --update 记上；此前没人盯过它们）");
+  else {
+    Object.keys(tb).forEach(id => {
+      const now = tc[id];
+      if (!now) { v.push("claim `" + id + "` 的容差带宽不见了（基线里有 " + JSON.stringify(tb[id]) + "）"); return; }
+      tb[id].forEach((t, i) => { if (now[i] != null && now[i] > t) v.push("claim `" + id + "` 第 " + (i + 1) + " 个容差从 " + t + " **升到** " + now[i] + "（带宽只许收窄）"); });
+    });
+  }
   return { violations: v, notes: n };
 }
 /** CI 一致性：`check` 跑的**每一个**测试套件都必须在 deploy/ci.sh 里也跑（新套件忘登记 = CI 假绿；
@@ -503,6 +539,16 @@ function gateWeakening(base, cur) {
   miss(cur.checkCmds, base.checkCmds, "scripts.check");
   miss(cur.testAllCmds, base.testAllCmds, "scripts.test:all");
   if ((base.lintRules || 0) > (cur.lintRules || 0)) out.push("lint 规则数 " + base.lintRules + " → " + cur.lintRules);
+  /* ★ N167：棘轮常量与 claim 带宽的"变松"也要能被 `--update` 拒（与上面几条同一处置）。 */
+  [["tolerance", "lint 容差"], ["hardCap", "lint 硬上限"]].forEach(p => {
+    const a = (base.lintKnobs || {})[p[0]], b = (cur.lintKnobs || {})[p[0]];
+    if (a != null && b != null && b > a) out.push(p[1] + " " + a + " → " + b);
+  });
+  const tc = cur.claimTols || {};
+  Object.keys(base.claimTols || {}).forEach(id => (base.claimTols[id] || []).forEach((t, i) => {
+    const now = (tc[id] || [])[i];
+    if (now != null && now > t) out.push("claim " + id + " 容差#" + (i + 1) + " " + t + " → " + now);
+  }));
   Object.keys(base.asserts || {}).forEach(f => {
     const now = cur.asserts[f];
     if (now == null) out.push("test/" + f + " 消失（原 " + base.asserts[f] + " 个断言站点）");
@@ -650,6 +696,7 @@ module.exports = { walkJs, requireCounts, splitCmds, assertSites, checkDocClaims
   loopRules, loopPhases, loopChainSteps, loopLedgerCap, loopRecentDays,
   makeDocPathResolver, presetsCounts, PATH_CLAIMS, roadmapState, compareRoadmap, DEFAULT_ROADMAP_CAP, SHELL_RULE,
   compareShell, compareGates, compareCi,
+  lintKnobs, claimTols,
   gateWeakening, checksWeakening, readShell, shellState, gateState, readBase, DOC_CLAIMS,
   agentsBudget, agentsState, AGENTS_BUDGET };
 
