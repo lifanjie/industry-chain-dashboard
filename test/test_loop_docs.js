@@ -142,4 +142,115 @@ chk("★ N83：契约里**不带 `?`** 的字段必须都在真跑记录里（�
   })(),
   "必在字段 " + docRk.filter(k => k !== "botched").length + " 个（契约 31 含 1 个可选）全部命中 / 本轮有 botched=" + (liveRk.indexOf("botched") >= 0));
 
+/* ---------------- 7. 嵌套形状也是一份契约：`obs` / `issueDetail[]`（N139） ----------------
+ * 为什么：§七 那两块**嵌套**形状是 N96/N107 才写进文档的（读 `--json` 的 agent 就照它读数），
+ *   而**没有任何门核过它** —— 已有的三条只盯**顶层**：§5 盯 `--status --json` 的顶层键（N82）、
+ *   §6 盯一轮记录的顶层字段（N83）、§N138 盯 `ledger`。加字段/改名之后文档会静默变旧，
+ *   而照着它读的人会去读一个不存在的键 —— 与 N82/N83 同一条纪律，只是下一层。
+ *   ⚠ 加这一节时**当场抓到一处不完整**：`thresholds` 在文档里只是个光名字（实测它有三个键）。 */
+sec("7. §七 的**嵌套形状**（`obs` / `issueDetail[]`）必须与真跑输出的**逐层键集**一致（此前只核顶层）");
+/** 唯一实现：从 `anchor` 起取**配平**的花括号块（嵌套层数不限；那段散文里不许有别的花括号）。 */
+function balancedBlock(text, anchor) {
+  const at = text.indexOf(anchor);
+  if (at < 0) return null;
+  const s = text.indexOf("{", at);
+  if (s < 0) return null;
+  let d = 0;
+  for (let i = s; i < text.length; i++) {
+    if (text[i] === "{") d++;
+    else if (text[i] === "}") { d--; if (!d) return text.slice(s, i + 1); }
+  }
+  return null;
+}
+/** 唯一实现：把 `{a, b{c, d}, e[{f}], g|null}` 解析成 spec 树。
+ *   `kind:"leaf"` = 文档没展开（只核它在不在，不核形状）/ `"obj"` = 比键集 / `"arr"` = 比**元素 0** 的键集。 */
+function parseShape(block) {
+  const inner = String(block || "").replace(/^\{/, "").replace(/\}$/, "");
+  const parts = []; let depth = 0, cur = "";
+  for (const ch of inner) {
+    if (ch === "{" || ch === "[") depth++;
+    if (ch === "}" || ch === "]") depth--;
+    if (ch === "," && depth === 0) { parts.push(cur); cur = ""; continue; }
+    cur += ch;
+  }
+  parts.push(cur);
+  const spec = {};
+  parts.map(s => s.trim()).filter(Boolean).forEach(p => {
+    const m = p.match(/^([A-Za-z_][A-Za-z0-9_]*)/);
+    if (!m) return;
+    const key = m[1], rest = p.slice(key.length).trim(), objAt = rest.indexOf("{");
+    if (objAt < 0) { spec[key] = { kind: "leaf" }; return; }
+    /* ⚠ `[...]` 判据必须看**紧跟在名字后面的那一个字符**：`flow{daysWithGaps[{…}]}` 里也有 `[`，
+     *   早期写成 `rest.indexOf("[") >= 0` 会把 `flow`/`products` 误判成数组（本轮自测当场抓到）。 */
+    const sub = parseShape(rest.slice(objAt));
+    spec[key] = rest[0] === "[" ? { kind: "arr", spec: sub } : { kind: "obj", spec: sub };
+  });
+  return spec;
+}
+/** 唯一实现：spec × 真值 ⇒ **少键 / 多键 / 形状不对**（逐层、两面都查）。可空键（文档写 `|null`）允许 null。 */
+function cmpShape(spec, live, at, acc) {
+  const p = at || "obs", out = acc || { missing: [], extra: [], wrong: [] };
+  if (live == null) { out.wrong.push(p + " = null"); return out; }
+  if (typeof live !== "object" || Array.isArray(live)) { out.wrong.push(p + " 不是对象"); return out; }
+  Object.keys(spec).forEach(k => {
+    const s = spec[k];
+    if (!(k in live)) { out.missing.push(p + "." + k); return; }
+    const v = live[k];
+    if (s.kind === "obj") { if (v != null) cmpShape(s.spec, v, p + "." + k, out); }
+    else if (s.kind === "arr") {
+      if (!Array.isArray(v)) { out.wrong.push(p + "." + k + " 不是数组"); return; }
+      if (v.length) cmpShape(s.spec, v[0], p + "." + k + "[]", out);
+    }
+  });
+  Object.keys(live).forEach(k => { if (!(k in spec)) out.extra.push(p + "." + k); });
+  return out;
+}
+const clean139 = (o) => o.missing.length === 0 && o.extra.length === 0 && o.wrong.length === 0;
+const brief139 = (o) => (o.missing.length ? " 少：" + o.missing.join(",") : "") + (o.extra.length ? " 多：" + o.extra.join(",") : "") + (o.wrong.length ? " 形状：" + o.wrong.join(",") : "");
+const obsSpec139 = parseShape(balancedBlock(docText, "嵌套的 `obs` = 诊断的输入"));
+const idsSpec139 = parseShape(balancedBlock(docText, "嵌套的 `issueDetail[]`"));
+const tmp139 = fs.mkdtempSync(path.join(os.tmpdir(), "loopdocs139-"));
+let rec139 = null;
+try {
+  const r = require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--once", "--dry", "--json", "--focus=data", "--skip=data.chain-step", "--dir=" + tmp139], { encoding: "utf8", timeout: 200000 });
+  rec139 = (JSON.parse(String(r.stdout || "").trim()).rounds || [])[0] || null;
+} catch (e) { rec139 = null; }
+try { fs.rmSync(tmp139, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+const obsLive139 = rec139 && rec139.obs ? cmpShape(obsSpec139, rec139.obs) : null;
+const idsLive139 = rec139 && (rec139.issueDetail || []).map((x, i) => cmpShape(idsSpec139, x, "issueDetail[" + i + "]", { missing: [], extra: [], wrong: [] }));
+chk("★ N139：文档里 `obs` 的形状与**真跑一轮**的 `obs` **逐层两面相等**（对象层比键集、`[...]` 比元素 0）—— 文档解析出 ≥8 个顶层键（守卫不许空转）",
+  !!obsLive139 && Object.keys(obsSpec139).length >= 8 && Object.keys(obsSpec139).indexOf("thresholds") >= 0 && clean139(obsLive139),
+  "文档顶层 " + Object.keys(obsSpec139).length + " 个 / 实测：" + (obsLive139 ? (clean139(obsLive139) ? "逐层一致" : brief139(obsLive139)) : "（没跑成）"));
+chk("★ N139：`issueDetail[]` 的**每一条**都逐层两面相等（不是只看第一条）——至少 1 条（守卫不许空转）",
+  !!idsLive139 && idsLive139.length >= 1 && idsLive139.every(clean139),
+  "实测 " + (idsLive139 || []).length + " 条" + ((idsLive139 || []).map(brief139).join("") || "（没有条目）"));
+const obsReal139 = (() => {
+  /* ⚠ 拿**投射后**的 obs（`loop_obs_facts.obsFacts` 是唯一实现）——不是 `observe()` 的原始输出：
+   *   文档写的是**进记录的那一份**，原始观测另有一堆字段（`dir`/`now`/`flowLatest`/`marketLatest.mtime`…），
+   *   拿原始输出去比会得到一屏假"多键"（本轮第一版就是这么错的，当场被这套自测抓住）。 */
+  try {
+    const ob = require(P("src", "core", "loop_observe.js")), of = require(P("src", "core", "loop_obs_facts.js"));
+    const steps = require(P("src", "server", "close_chain.js")).STEPS;
+    return of.obsFacts(ob.observe({ dir: require(P("data_root.js")).DATA, steps: steps }, {}), steps);
+  } catch (e) { return null; }
+})();
+const cmpReal139 = obsReal139 ? cmpShape(obsSpec139, obsReal139) : null;
+chk("★ N139：**真数据根**（`data/` 在不在都跑）再核一次 —— 文档形状与**投射后**的 obs 逐层两面相等；这一条覆盖临时根上取不到的深层（`flow.daysWithGaps[]` 的元素、`latest`）",
+  !!cmpReal139 && clean139(cmpReal139),
+  "真根：daysWithGaps " + ((obsReal139 && obsReal139.flow && obsReal139.flow.daysWithGaps) || []).length + " 条 / latest " + (obsReal139 && obsReal139.latest ? "有" : "null") + (cmpReal139 ? (clean139(cmpReal139) ? " / 逐层一致" : brief139(cmpReal139)) : "（取不到 obs）"));
+const base139 = { at: 1, recentDays: 7,
+  history: { dates: [], first: null, last: null, scanned: 0, coverage: { days: 0, trading: 0, covered: 0, nonTrade: 0, missing: 0 } },
+  flow: { dates: [], scanned: 0, maxRows: 0, gaps: 0, errors: 0, daysWithGaps: [], gapDates: [], errorDates: [] },
+  latest: null, products: { steps: 13, items: [{ key: "a", label: "b", ageDays: 1, lagDays: 0, newest: "x" }], missing: [], stale: [], lagging: [] },
+  live: { marketLatest: { ageSec: 1, size: 2 }, snapshotFail: { count: 0 } }, health: null, thresholds: { staleWarnDays: 3, staleErrDays: 5, lagWarnDays: 2 } };
+const clone139 = (o) => JSON.parse(JSON.stringify(o));
+const drop139 = clone139(base139); delete drop139.flow.maxRows;
+const extra139 = clone139(base139); extra139.products.whatever = 1;
+const deep139 = clone139(base139);
+deep139.flow.daysWithGaps = [{ date: "d", rows: 1, missing: 0, carried: 0, nonTrade: false, calSrc: "x", oops: 1 }];
+chk("★ N139 自测（守卫不许空转）：合成一份**完全合形状**的 obs 必须干净，而「少一个键 / 多一个键 / **深层数组元素里多一个键**」三种都必须分别被报出来",
+  clean139(cmpShape(obsSpec139, base139)) && cmpShape(obsSpec139, drop139).missing.length === 1 && cmpShape(obsSpec139, extra139).extra.length === 1 &&
+  cmpShape(obsSpec139, deep139).extra.length === 1 && /daysWithGaps\[\]\.oops/.test(cmpShape(obsSpec139, deep139).extra[0]),
+  "合成基准：" + brief139(cmpShape(obsSpec139, base139)) + " / 少键：" + JSON.stringify(cmpShape(obsSpec139, drop139).missing) + " / 多键：" + JSON.stringify(cmpShape(obsSpec139, extra139).extra) + " / 深层多键：" + JSON.stringify(cmpShape(obsSpec139, deep139).extra));
+
 H.done();

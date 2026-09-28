@@ -294,11 +294,14 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   `{id, focus, level, baseLevel, escalated, repeated, actions, actionIds, title, evidence}`
   ⚠ **嵌套的 `obs` = 诊断的输入**（★ N96：人看那一行「观测：存档 N 天（a → b，资金流缺口 k 天）· 产物 M 步 ·
   健康 …」此前**一个字都没进机器面**；`obs` 是同一份 `loop_observe.observe()` 的**投影**，不另写判定）：
+  ⚠ 下面这一块的每一个键都由 `test/test_loop_docs.js` §7 **逐层对真跑输出核**（★ N139：对象层比键集、
+  `[...]` 比元素 0、`|null` 允许 null）⇒ 加字段/改名要同时改这里，否则那一节会红；也别在这里抄第二份清单：
   `{at, recentDays, history{dates, first, last, scanned, coverage{days, trading, covered, nonTrade, missing}},
   flow{dates, scanned, maxRows, gaps, errors, daysWithGaps[{date, rows, missing, carried, nonTrade, calSrc}], gapDates, errorDates},
   latest{date, rows, missing, carried, nonTrade, calSrc}|null,
   products{steps, items[{key, label, ageDays, lagDays, newest}], missing, stale, lagging},
-  live{marketLatest{ageSec, size}, snapshotFail{count}}, health{level, headline}|null, thresholds}`
+  live{marketLatest{ageSec, size}, snapshotFail{count}}, health{level, headline}|null,
+  thresholds{staleWarnDays, staleErrDays, lagWarnDays}}`
   ⚠ 只装**有缺口**的天（`flow.days` 在真数据根上是 19 条 ≈5.1KB，整段灌进台账会把每轮记录顶大一倍）：
   实测投影 **944B**（全量 7458B）、空数据根 **1934B**。
   ⚠ 改这里的字段要同时改这两行（`test/test_loop_docs.js` §6 核**顶层**轮字段；
@@ -1019,6 +1022,25 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N139（§七 的**嵌套形状**（`obs` / `issueDetail[]`）此前**没有任何门核过** —— 加逐层形状比较器；2026-09-28）**：
+  起因：文档那两块嵌套形状是 N96/N107 写进去的（读 `--json` 的 agent 照它读数），而三条已有的文档契约守卫
+  **全在顶层**：§5 盯 `--status --json` 的顶层键（N82）、§6 盯一轮记录的顶层字段（N83）、§N138 盯 `ledger`。
+  ⇒ 往 `obs`/`issueDetail[]` 里加字段或改名，文档会**静默变旧**，照着它读的人会去读一个不存在的键。
+  修法（`test/test_loop_docs.js` §7，新文件、零站点基线 ⇒ 不动任何棘轮）：① `balancedBlock`（取配平的花括号块，
+  嵌套层数不限）+ `parseShape`（`{a, b{c}, d[{e}], f|null}` → spec 树）+ `cmpShape`（**逐层两面**：
+  对象层比键集、`[...]` 比**元素 0**、文档没展开的当叶子、`|null` 允许 null）；② 三条断言：文档形状 ×
+  **真跑一轮**的 `obs`（临时根、hermetic）、`issueDetail[]` 的**每一条**（不是只看第一条）、
+  **真数据根**的**投射后** obs（本机实测覆盖 `flow.daysWithGaps[]` **3** 条与 `latest`）；
+  ③ 自测：合成"完全合形状 / 少一个键 / 多一个键 / **深层数组元素里多一个键**"四份，三个方向都必须被报出来。
+  ⚠ 加这一节**当场抓到两件事**：① 文档里 `thresholds` 只是个光名字（实测它有三个键
+  `staleWarnDays/staleErrDays/lagWarnDays`）⇒ 补全；② 自己第一版解析器把 `flow`/`products` **误判成数组**
+  （`rest.indexOf("[")` 撞上了更深层的 `daysWithGaps[{…}]`）⇒ 判据改成"紧跟名字的第一个字符是 `[`"，
+  自测当场红。另一处坑：拿 `observe()` 的**原始输出**去比会得到一屏假"多键"（`dir`/`now`/`flowLatest`/
+  `marketLatest.mtime`…）—— 文档写的是**投射后**那一份，必须走 `loop_obs_facts.obsFacts`（唯一实现）。
+  负向对照实测：把文档里 `flow.maxRows` 改成 `maxRowsX` ⇒ §7 三条**当场红**
+  （`少：obs.flow.maxRowsX 多：obs.flow.maxRows`），`issueDetail` 那条不受影响；恢复后绿。
+  判据：`node test/test_loop_docs.js` ⇒ **12 项**（8 → 12）；`node scripts/constraints.js --check` ⇒ ✓；
+  `npm run check` ⇒ **exit 0**。见 roadmap §三百四十四。
 - **N138（`saveLedger` 的返回键在 `record()` 重建记录时被**静默丢掉**（第二个实例：`cap`）—— 把不变式做成守卫；2026-09-28）**：
   自查（核 `--json` 的机器面能不能读到"这份台账被裁到多少轮"时发现的）：`loop_core.record()` **逐字段重建**
   `result.ledger`（`{ok, error, rounds, firstRound, conflict, alien, merged}`），而 `saveLedger` 的返回键比它

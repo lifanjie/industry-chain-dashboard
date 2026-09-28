@@ -1421,3 +1421,42 @@ N112 当初"不敢加锁"的理由是「锁残留会把无人值守永久卡住�
    （`issueDetail[]`/`obs`/`ledger`）目前只有 §N138 这一条对得出来，`obs` 那套更深的结构还没有等价守卫；
 ③ 余量：`loop_verify.js` **209/212**、`test_loop.js` **264/266**、`loop_act.js` **309/316**、`loop_diag.js` **346/383**、
    `night_core.js` **432/433**、`test_picks.js` **4114/4115**；④ 主文件 roadmap **1424/1500**（本节加完后的实测）。
+
+## 三百四十四、§七 的**嵌套形状**（`obs` / `issueDetail[]`）此前**没有任何门核过** —— 加逐层形状比较器（N139）（2026-09-28）
+
+**先观测**：`git log -1` = `15202a0`（N138）、`git status --porcelain` **空**。
+顺着上一轮"同一个字段在两个面里的可见性"的线，这轮核**文档那两份嵌套契约是不是真的**。
+
+**找到了什么**：文档 §七 里 `obs` 与 `issueDetail[]` 的**嵌套形状**是 N96/N107 写进去的（读 `--json` 的 agent
+照它读数），而三条已有的文档契约守卫**全在顶层** —— §5 盯 `--status --json` 顶层键（N82）、§6 盯一轮记录的
+顶层字段（N83）、§N138 盯 `ledger` ⇒ 往 `obs`/`issueDetail[]` 里加字段或改名，**文档会静默变旧**，
+而照它读的人会去读一个不存在的键（N82 上线当天抓到的那类漂移，只是下一层）。
+
+加这一节**当场抓到两件事**：① 文档里 `thresholds` 只是个**光名字**（实测有三个键
+`staleWarnDays`/`staleErrDays`/`lagWarnDays`）⇒ 补全；② **我自己第一版解析器错了**：`flow`/`products` 被误判成数组
+（`rest.indexOf("[")` 撞上了更深层的 `daysWithGaps[{…}]`）⇒ 判据改成"紧跟名字的第一个字符是 `[`"，套件当场红。
+
+**做了什么**（`test/test_loop_docs.js` §7；新文件、零站点基线 ⇒ 不动任何棘轮）：三个纯函数
+`balancedBlock`（取配平的花括号块，嵌套层数不限）+ `parseShape`（`{a, b{c}, d[{e}], f|null}` → spec 树）+
+`cmpShape`（**逐层两面**：对象层比键集、`[...]` 比**元素 0**、文档没展开的当叶子、`|null` 允许 null），
+配三条断言 + 一条自测：
+
+| 判据 | 实测 |
+|---|---|
+| 文档 `obs` 形状 × **真跑一轮**的 `obs`（临时根，hermetic） | 文档顶层 **9** 个键 / **逐层一致** |
+| `issueDetail[]` 的**每一条**（不是只看第一条） | 实测 **3** 条，逐层一致 |
+| **真数据根**的**投射后** obs（覆盖临时根取不到的深层） | `flow.daysWithGaps[]` **3** 条 / `latest` **有** / 逐层一致 |
+| 自测（合成四份） | 基准干净；少键 `["obs.flow.maxRows"]`、多键 `["obs.products.whatever"]`、**深层** `["obs.flow.daysWithGaps[].oops"]` 三个方向都被抓到 |
+
+⚠ 另一处坑（第一版真踩了）：拿 `observe()` 的**原始输出**去比会得到一屏假"多键"
+（`dir`/`now`/`flowLatest`/`marketLatest.mtime`…）—— 文档写的是**投射后**那一份，必须走
+`loop_obs_facts.obsFacts`（唯一实现）。
+⚠ **负向对照实测**（证明不空转）：把文档里 `flow.maxRows` 改成 `maxRowsX` ⇒ §7 三条**当场红**
+（`少：obs.flow.maxRowsX 多：obs.flow.maxRows`），`issueDetail` 那条不受影响；恢复后绿。
+
+**判据命令**：`node test/test_loop_docs.js` ⇒ **12 项**（8 → 12）· `node scripts/constraints.js --check` ⇒ ✓ · `npm run check` ⇒ **exit 0**。
+
+**还剩什么**：① 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）——三个面都点着它、白名单里没有动作，这是设计；
+② 嵌套形状现在有守卫的是 `obs`/`issueDetail[]`/`ledger` 三块；`plan`/`executed`/`git`/`brief` 这些**同级的对象**仍只被 N83 的顶层名单覆盖（加字段不报）；
+③ 余量：`loop_verify.js` **209/212**、`test_loop.js` **264/266**、`loop_act.js` **309/316**、`loop_diag.js` **346/383**、
+   `night_core.js` **432/433**、`test_picks.js` **4114/4115**；④ 主文件 roadmap **1463/1500**（余 **37** 行 ⇒ 下一节会触顶，届时应先 `node scripts/archive_roadmap.js --keep=22 --apply` 再追加，别放宽上限）。
