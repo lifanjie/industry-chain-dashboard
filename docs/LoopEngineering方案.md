@@ -65,10 +65,10 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | R6 | **上游不许被打**：只对**最近 `--recent-days`（默认 7）个存档日**内的缺口出手 | `loop_diag` 的 `flow.missing-recent`（`args.days = recentDays`）；`flow.missing-old` **没有自动动作** | 「老缺口只有证据、没有自动动作」 |
 | R7 | **每轮一个提交、可逐个 `revert`**：提交信息带轮次前缀，stdout 打印回滚命令 | `loop_git.commit()` + `loop_core` 的 `revertHint` | 「提交信息带轮次前缀与回滚命令；只 add 明确给出的路径」+「提交清单在门禁跑完之后重取」 |
 | R8 | **不确定的事不自动做**：需要"发明代码"的改进走 `--agent-cmd`，产物必过门禁 | `loop_act.ACTIONS["agent.dossier"]` | 「`pending` 是独立状态，**不计入成功**」 |
-| R9 | **有外部副作用的动作默认不执行**（`alerts` 会经 `alerts_server` 真推送告警） | `loop_act.sideEffectsOf()` + `data.chain-step` 的 `sideEffects`；要 `--allow-push` | 「alerts 默认不执行，要 --allow-push」 |
+| R9 | **有外部副作用的动作默认不执行**（`alerts` 会经 `alerts_server` 真推送告警） | `loop_act.sideEffectsOf()` + `data.chain-step` 的 `sideEffects`；要 `--allow-push` | 「闸门 A16：alerts 会真推送 ⇒ 默认不执行，要 --allow-push」 |
 | R10 | **失败必须是失败**：`phase` 一律从 `executed` + **阶梯分档**派生，从不默认成功；清单共 8 个：`failed`/`blocked`/`deferred`/`nochange`/`unsafe`/`noop`/`verified`/`committed` | `loop_core` 的 phase 派生 | 「全部动作失败 ⇒ phase=failed 且 stop=true」+「phase 的初值不是 `"ok"`」+「`unsafe` 轮不提交」 |
 | R10b | **硬判据失败单独进退出码**：缺口未下降 / 存档可读天数减少 / 冒出新的 blocker ⇒ 退出码非 0，**即使代码侧过了全门并已提交** | `loop_verify` 的 `hard:true` 三条 + `ladder().dataHardOk` + CLI 的 `hardData` | 「硬判据失败 ⇒ dataHardOk=false」「软失败（某条 issue 没消失）⇒ ok=false 但 dataHardOk=true」+「退出码契约 1 / 4」 |
-| R11 | **"我修不了"不许说成"没事可做"** ——**两种形态都要挡住**：① 计划为空但有 blocker；② 计划非空但动作全被闸门挡下且仍有 blocker | `converged = plan 为空 && 无 blocker`；两种形态都记 `blocked`、退出码 **4** | 「计划为空 + blocker ⇒ blocked、converged=false」「动作全被挡下 + blocker ⇒ blocked（**不是 deferred**）」+「无 blocker 且只 pending 才是 deferred」 |
+| R11 | **"我修不了"不许说成"没事可做"** ——**两种形态都要挡住**：① 计划为空但有 blocker；② 计划非空但动作全被闸门挡下且仍有 blocker | `converged = plan 为空 && 无 blocker`；两种形态都记 `blocked`、退出码 **4** | 「有 blocker 但无可用动作 ⇒ phase="blocked"、converged=false、stop=true」「动作全被挡下 + 仍有 blocker ⇒ `blocked`，不是 deferred、更不是收敛」+「无 blocker 且动作只 pending ⇒ 才是 `deferred`」 |
 | R12 | **参数取值不许静默回落默认值**：数值参数非数字/为空 ⇒ 退出码 **2**（旧实现 `NUM()` 回落默认值 —— `--budget=4O` 等于**关掉无人值守的时间闸门**、`--every=abc` 会立刻真跑一轮）。⚠ **N55 把这一条扩到"无意义取值"**：`0`/负数**是合法数字** ⇒ `--days=0`/`--recent-days=0` 被 `o.days \|\| DEFAULT` 静默换回 30/7、`--budget=0` 让 `if (o.budget)` 为假 **照样关闸门**、`--rounds=0` 被 `Math.max(1, …)` 吃掉 ⇒ 现在按**每参数的合法下界**（`NUM_MIN`）一律 exit 2 | `scripts/loop.js` 的 `badNumbers()`（`validateValues()` 的第一道，早于任何执行/取健康面） | 「数值参数非数字 ⇒ 退出码 2」+「**一轮都没跑**（台账没被写出来、没打印轮次横幅）」+「合法数值照旧放行」（`test/test_loop_regressions.js`）+「`0`/负数 ⇒ 退出码 2 并说明下界，`--every=0` 仍合法」（`test/test_loop_report.js` §N55） |
 
 ## 三、观测面（OBSERVE）—— **不重复实现任何已有判定**
@@ -1047,6 +1047,23 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N166（§二 红线表的**判据列**此前是自由散文 —— 写「有守卫」也能过；现在每行都要**逐字点名**一条真断言；2026-09-29）**：
+  起因（把那张表最后一个没被机器核过的列补上）：`test_loop_docs.js` 已核了**行数**（≥18 的棘轮）、每行四格、
+  「判据」列非空、`§N/§A` 引用不悬空、实现符号能解析 —— 但**判据列的内容**只有"非空"这一条：
+  把「清理未跟踪文件必须带 `-e data/dist/backups` 且**绝不用 `-x`**」换成「有守卫」照样绿。
+  而这张表的抬头自己写着"表里的符号都是真的，**且每条都点名守它的那条断言**"（§N68 的由来）。
+  实测（探针把每行的引号片段拿到 11 套环路套件里逐字找）：**18 行里 16 行本来就命中**，
+  `R9`（「alerts 默认不执行，要 --allow-push」）与 `R11`（三句 `⇒ blocked/converged=false`）是**转述**
+  —— 写的是自己的话，不是那句断言。
+  修法：① 把 `R9`/`R11` 的引文换成套件里的**原文**（`闸门 A16：alerts 会真推送 ⇒ 默认不执行，要 --allow-push`；
+  `有 blocker 但无可用动作 ⇒ phase="blocked"、converged=false、stop=true` 等三句）；
+  ② `checkRedline()` 多算一个 `weakCriteria`：每行的判据列至少要有一个引号片段（「…」或 `` `…` ``，≥6 字）
+  在 11 套环路套件里**逐字**找得到（两侧都剥 `**`、把空白压成一个空格再比）；③ 两条断言：
+  每行都点名（≥18 行）+ **自测**（合成的「有守卫」必须被抓、逐字引文必须干净）。
+  ⚠ 顺带核过一个**假警报**：`R2` 那行的实现列里有 `\|\|`（转义的字面量竖线），一度怀疑它会把那一行切成 6 格
+  —— 用真文件复核过：套件的切分正则在 `\|\|` 上**不切**（4 格 ✓），那次是探针自己把正则写成了双反斜线。
+  常驻化：`test/test_loop_docs.js` §4b（2 项）。负向对照：把 `R9` 的引文改回转述 ⇒ 该条**红**并点名 `R9`，改回即绿。
+  判据：`node test/test_loop_docs.js` ⇒ **14 项全通过**（12 → 14）；`npm run check` ⇒ exit 0。
 - **N165（提交清单是从 `git status` 反推的 ⇒ **agent 放松门禁基线也会被一起提交**，而门禁拿基线当参照 ⇒ 棘轮被静默放松；2026-09-29）**：
   起因（把"基线不许被绕过"这条红线追到**提交那一步**）：`loop_core` 的提交路径是
   `paths = gitMod.changedSince(root, run).files`（**整棵工作树的改动面**）⇒ 谁写了文件谁就进提交，

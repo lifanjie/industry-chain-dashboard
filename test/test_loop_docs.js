@@ -47,7 +47,22 @@ function checkRedline(docText, read, exists) {
     if (!f) return true;
     return !new RegExp("\\b" + fn + "\\b").test(read(f));
   });
-  return { rows: rows.length, cells: cells, refs: refs, danglingRefs: danglingRefs, symbols: symbols, badSymbols: badSymbols };
+  /* ★ N166：**判据列**此前是自由散文 —— 写「有守卫」也能过（行数棘轮只看条数、`§` 引用只查了整张表有没有空号）。
+   *   本表的抬头自己写着"表里的符号都是真的，**且每条都点名守它的那条断言**"⇒ 把"点名"变成机器判据：
+   *   每行的判据列至少要有一个**引号片段**（「…」或 `` `…` ``，≥6 字）在 11 套环路套件里能**逐字**找到
+   *   （两侧都剥 `**`、把空白压成一个空格后再比）。实测 2026-09-29：18 行里 16 行本来就命中，
+   *   R9/R11 两行是**转述**（写的是自己的话、不是那句断言）⇒ 把它们的引文换成套件里的原文。 */
+  const norm = (s) => String(s).replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+  const suitesNorm = norm(suites);
+  const fragsOf = (crit) => {
+    const out = [];
+    (String(crit).match(/「[^」]+」/g) || []).forEach(s => out.push(s.slice(1, -1)));
+    (String(crit).match(/`[^`]+`/g) || []).forEach(s => out.push(s.slice(1, -1)));
+    return out.map(norm).filter(f => f.length >= 6);
+  };
+  const critHit = (crit) => fragsOf(crit).filter(f => suitesNorm.indexOf(f) >= 0);
+  const weakCriteria = cells.filter(c => critHit(c[3] || "").length === 0).map(c => c[0]);
+  return { rows: rows.length, cells: cells, refs: refs, danglingRefs: danglingRefs, symbols: symbols, badSymbols: badSymbols, weakCriteria: weakCriteria };
 }
 const read = (p) => fs.readFileSync(p, "utf8");
 const docText = read(P(DOC));
@@ -81,6 +96,20 @@ chk("★ N68 自测：`§N999` 必须进 dangling、`loop_git.noSuchFn` 必须�
   b.danglingRefs.length === 1 && b.danglingRefs[0] === "§N999" && b.badSymbols.length === 1 && /noSuchFn/.test(b.badSymbols[0]) &&
   g.danglingRefs.length === 0 && g.badSymbols.length === 0 && g.rows === 2,
   "坏表：" + JSON.stringify({ d: b.danglingRefs, s: b.badSymbols }) + " / 好表：" + JSON.stringify({ d: g.danglingRefs, s: g.badSymbols }));
+
+/* ---------------- 4b. ★N166：判据列必须**点名**真断言（引文能在套件里逐字找到） ----------------
+ * ⚠ 放在 §4 之后：自测要借 `fake()` 造合成表（`const` 在定义前用会 TDZ 报错 —— 第一版就踩了）。 */
+sec("4b. 「判据」列的引文片段（「…」/`…`，≥6 字）必须在 11 套环路套件里**逐字**找得到（把「点名」变成机器判据）");
+chk("★ N166：红线表**每一行**的判据列都至少有**一个**逐字命中套件的引文片段，且检查面 ≥18 行（守卫不许空转）",
+  R.rows >= 18 && R.weakCriteria.length === 0,
+  "行数 " + R.rows + (R.weakCriteria.length ? " / **没点名真断言**的行：" + R.weakCriteria.join("、") : " / 每行都点名了"));
+chk("★ N166 自测（守卫不许空转）：判据写成「有守卫」这种**转述**必须被抓；逐字引用真断言文本必须干净",
+  (() => {
+    const WEAK = fake("| R1 | 坏 | `loop_git.commit` | 「有守卫」 |\n| R2 | 坏2 | `loop_git.commit` | 「见测试」 |");
+    const STRONG = fake("| R1 | 好 | `loop_git.commit` | 「清理未跟踪文件必须带 -e data/dist/backups 且**绝不用 -x**」 |");
+    return checkRedline(WEAK, read, fs.existsSync).weakCriteria.length === 2 && checkRedline(STRONG, read, fs.existsSync).weakCriteria.length === 0;
+  })(),
+  "（合成「有守卫」⇒ 记 2 行；合成逐字引文 ⇒ 0 行）");
 
 /* ---------------- 5. `--status --json` 的键：文档那份契约必须与**实际输出**完全一致（N82） ---------------- */
 sec("5. §七 的「机器面契约」块必须与 `--status --json` 的**真实键**逐个一致（N63/N71/N72/N74/N77/N79 加了一堆键，此前没有任何门核过）");
