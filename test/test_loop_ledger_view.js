@@ -283,6 +283,33 @@ chk("★ N57 负向（不许误伤）：同一份阶梯里 `test_picks` 返回 0
   (() => { const g = stub57(0), l = lad({ need: "code", deep: true, touched: ["src/core/picks_core.js"], run: g.run, runGate: false, root: ROOT });
     return l.codeOk === true && l.ok === true; })(), "test_picks 返回 0 ⇒ codeOk=true");
 
+sec("N140 · L4 的**命中面**必须是 `picks_core` 的静态 require 闭包（旧判据漏掉 9 个闭包成员 ⇒ 「改动不涉及选股链」会是假话）");
+const PD140 = require(P("src", "core", "loop_picks_deps.js"));
+const clo140 = PD140.closure({ root: ROOT });
+const cloSrc140 = clo140.files.filter(f => /^src\//.test(f));
+const hitAll140 = PD140.hits(cloSrc140, { root: ROOT }).hit;
+const NINE140 = ["src/shared/fresh_require.js", "src/shared/tz.js", "src/core/quality.js", "src/core/signals_core.js", "src/core/history_core.js",
+  "src/core/history_index.js", "src/core/leftside_core.js", "src/core/backtest_core.js", "src/core/sentiment_ledger.js"];
+chk("★ N140：闭包里的**每一个** src 文件都算「动了选股链」（旧判据只认 `picks_` 前缀 ⇒ 漏 9 个），且闭包 ≥30 个 src 文件（守卫不许空转）",
+  !clo140.error && cloSrc140.length >= 30 && hitAll140.length === cloSrc140.length,
+  "闭包 " + cloSrc140.length + " 个 src 文件 / 命中 " + hitAll140.length + " 个" +
+    (hitAll140.length === cloSrc140.length ? "（无遗漏）" : " / **漏掉**：" + cloSrc140.filter(f => hitAll140.indexOf(f) < 0).join("、")));
+chk("★ N140：旧判据漏掉的那 9 个（`fresh_require`/`tz`/`quality`/`signals_core`/`history_core`/`history_index`/`leftside_core`/`backtest_core`/`sentiment_ledger`）**逐个命中**；而**闭包外**的文件（`auth_core` / 前端脚本）**一个都不许命中**（两个方向都不许恒真）",
+  PD140.hits(NINE140, { root: ROOT }).hit.length === 9 && PD140.hits(["src/core/auth_core.js", "public/js/x.js"], { root: ROOT }).hit.length === 0,
+  "9 个成员命中 " + PD140.hits(NINE140, { root: ROOT }).hit.length + " / 闭包外命中 " + PD140.hits(["src/core/auth_core.js", "public/js/x.js"], { root: ROOT }).hit.length);
+chk("★ N140（真函数端到端）：`--deep` + touched = **闭包成员**（不是 `picks_` 前缀）⇒ `verifyDeep` **真跑一次** `test_picks.js --fast` 并点名命中文件；touched 在闭包外 ⇒ 一次都不跑",
+  (() => {
+    const s = stub57(0), d = VV57.verifyDeep({ deep: true, touched: ["src/shared/fresh_require.js"], run: s.run, root: ROOT });
+    const s2 = stub57(0), d2 = VV57.verifyDeep({ deep: true, touched: ["src/core/auth_core.js"], run: s2.run, root: ROOT });
+    return d.applicable === true && s.calls.length === 1 && /test_picks\.js --fast/.test(s.calls[0]) && /fresh_require/.test(JSON.stringify(d.checks)) &&
+      d2.applicable === false && s2.calls.length === 0;
+  })(),
+  "闭包成员 ⇒ 起 " + (() => { const s = stub57(0); VV57.verifyDeep({ deep: true, touched: ["src/shared/fresh_require.js"], run: s.run, root: ROOT }); return s.calls.length; })() + " 次进程");
+chk("★ N140（判不了就保守）：闭包扫不出来（注入一个不存在的 root）⇒ **全部** touched 都算命中且 `unknown:true` —— 宁可多跑 20 秒，也绝不静默跳过选股套件",
+  (() => { const h = PD140.hits(["src/core/whatever.js"], { root: path.join(os.tmpdir(), "no-such-root-140") });
+    return h.unknown === true && h.hit.length === 1 && /判不了/.test(String(h.error)); })(),
+  "unknown=" + PD140.hits(["src/core/whatever.js"], { root: path.join(os.tmpdir(), "no-such-root-140") }).unknown);
+
 const A58 = require(P("src", "core", "loop_ledger.js")).attentionItems, mk58 = (n, over) => Object.assign({ n: n, at: "T" + n, phase: "noop", issues: [], executed: [], ledger: { ok: true } }, over || {});
 const oldF58 = { rounds: Array.from({ length: 12 }, (_, i) => mk58(i + 1, i === 0 ? { phase: "failed" } : {})) }, recF58 = { rounds: [mk58(1, { phase: "failed" }), mk58(2, { executed: [{ action: "agent.dossier", status: "pending" }] })] };
 chk("★ N58：`attentionItems()` 把台账事实聚合成「需要人看」的项（最近 10 轮里的 failed/写失败 · 回滚留证 · 并发留证 · 一直没跑 · 连续未消 各自成条）", A58(recF58, {}).length === 2 && /最近第 1 轮/.test(A58(recF58, {})[0]) && A58(recF58, { conflictCount: 1, repeats: [{}] }).length === 4, JSON.stringify(A58(recF58, { conflictCount: 1, repeats: [{}] })));

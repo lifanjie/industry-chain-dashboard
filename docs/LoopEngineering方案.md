@@ -170,7 +170,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | L1 数据复验 | **重跑观测器 + 重跑诊断**，要求触发该动作的 issue **消失**或等级下降 | 有数据动作后 |
 | L2 语法 | `node --check <每个改动文件>`（文件不存在时报"路径问题"而不是"语法错"） | 有代码动作后 |
 | L3 门禁全体 | **`npm run check`**（全门禁，条数见 `package.json` 的 `scripts.check`）全绿 | 有代码动作后（这是唯一被认可的"代码级通过"） |
-| L4 深验 | `node test/test_picks.js --fast` | 只有改动落在 `src/core/picks_*` 时（`--deep` 开） |
+| L4 深验 | `node test/test_picks.js --fast` | 只有改动落在**选股链**时（`--deep` 开）—— ★ N140 起口径是 **`picks_core` 的静态 require 闭包**（32 个 src 文件）+ 抓取层，不再是"路径里有 `picks_` 前缀"（旧判据漏 9 个闭包成员，会让「改动不涉及选股链」变成假话） |
 
 **L1 有三条"不只是看 issue 消失"的硬判据**（都是审计逼出来的）：
 ① 资金流缺口的**空行总数必须下降**；② 存档**可读天数不得减少**（否则"把存档写坏"会让缺口数字变好看）；
@@ -1022,6 +1022,31 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N140（L4 深验的**命中面**只认 `picks_` 前缀 ⇒ 漏掉 `picks_core` 依赖闭包里的 9 个文件，「改动不涉及选股链」是假话；2026-09-28）**：
+  起因（顺着 N139"文档契约只在顶层有门"的同一条线，这回核**判据面**）：L4 的旧判据是
+  `(ctx.touched||[]).filter(f => /src\/core\/picks_/.test(f) || /src\/fetch\/.*fetch/.test(f))` ——
+  只看**文件名前缀**。实测 `src/core/picks_core.js` 的静态 require 闭包：**src/ 下 32 个文件，旧判据只命中 23 个**，
+  漏掉 `src/shared/fresh_require.js`、`src/shared/tz.js`、`src/core/quality.js`、`src/core/signals_core.js`、
+  `src/core/history_core.js`、`src/core/history_index.js`、`src/core/leftside_core.js`、`src/core/backtest_core.js`、
+  `src/core/sentiment_ledger.js`（都是 picks_core 直接/间接 `require` 的）。
+  ⇒ 在 `--deep` 那一档，L4 会印「**改动不涉及选股链**：<文件列表>」并**跳过** `test_picks`，而这份文件名单里
+  可能就有 `fresh_require.js` —— **一句假话**，且错的方向最要命：`npm run check` **有意不跑** `test_picks`
+  （`deploy/ci.sh` 抬头写着"不含 `test/test_picks.js`"）⇒ 一次涉选股链的改动可以只过 `check` 就被提交。
+  修法：把**命中面**整块搬进新模块 `src/core/loop_picks_deps.js`（78 行，Loop Engineering 第十八件）——
+  闭包 = 从入口沿**相对 `require`** 走的传递闭包（本仓零 npm 依赖 ⇒ 相对引用就是全部边），入口
+  `src/core/picks_core.js`；抓取层 `src/fetch/*fetch*` 的**宽**口径原样保留；`hits(touched, {root})` 返回
+  `{hit, unknown, error}`，**判不了就保守**（入口读不到/闭包为空 ⇒ **所有** touched 都算命中并把 `unknown`
+  交给 check 文案去说 —— 宁可多花 ~20 秒跑一次 `--fast`，也绝不静默跳过选股套件）。
+  `loop_verify.verifyDeep` 改成一行调用（文件 208 → **210**，上限 212 ⇒ **不触棘轮**）。
+  常驻化：`test/test_loop_ledger_view.js` §N140（4 项：闭包 ≥30 个 src 文件且**逐个**命中（旧判据下会红）/
+  那 9 个成员逐个命中 **且闭包外的文件一个都不许命中**（`auth_core.js`、`public/js/x.js`）/
+  **真函数端到端**（闭包成员 ⇒ 恰好起 1 次 `test_picks.js --fast`，闭包外 ⇒ 0 次）/ 坏 root ⇒ `unknown` 且保守）。
+  ⚠ **负向对照实测**：把 `verifyDeep` 换回旧判据 ⇒ §N140 那条端到端**当场红**（`闭包成员 ⇒ 起 0 次进程`），
+  恢复后绿 ⇒ 守卫真的钉住了这次的缺陷（不是恒真）。
+  ⚠ 顺带被门禁抓住：新模块让 `AGENTS.md` 的 `src-modules` 数字失配（**"写 92，实测 93"**）⇒ 同步成
+  93 个运行模块 / `src/core` 54 / Loop Engineering **十八件**（+ 模块名）。
+  判据：`node test/test_loop_ledger_view.js` ⇒ **82 项**（78 → 82）；`node scripts/lint.js` ⇒ 6 条规则 ✓；
+  `node scripts/constraints.js --check` ⇒ ✓（93）；`npm run check` ⇒ **exit 0**。见 roadmap §三百四十五。
 - **N139（§七 的**嵌套形状**（`obs` / `issueDetail[]`）此前**没有任何门核过** —— 加逐层形状比较器；2026-09-28）**：
   起因：文档那两块嵌套形状是 N96/N107 写进去的（读 `--json` 的 agent 照它读数），而三条已有的文档契约守卫
   **全在顶层**：§5 盯 `--status --json` 的顶层键（N82）、§6 盯一轮记录的顶层字段（N83）、§N138 盯 `ledger`。

@@ -160,15 +160,16 @@ function verifyGate(ctx) {
   };
 }
 
-/* =============================================================================
- * L4 深验：改动落在选股链时加跑（`--deep` 才开；`--fast` 约 20s）
- * =============================================================================*/
+/* L4 深验：改动落在选股链时加跑（`--deep` 才开；`--fast` 约 20s）。
+ *   ★ N140：命中面 = `picks_core` 的**静态 require 闭包**（+ 抓取层），不再是"路径里有 `picks_` 前缀" ——
+ *   旧判据实测漏掉 9 个闭包成员 ⇒ 它印的那句「改动不涉及选股链」会是假话。判据与文案都在 `loop_picks_deps.js`。 */
 function verifyDeep(ctx) {
-  const hit = (ctx.touched || []).filter(f => /src\/core\/picks_/.test(f) || /src\/fetch\/.*fetch/.test(f));
+  const pd = require("./loop_picks_deps.js").hits(ctx.touched || [], { root: ctx.root });
+  const hit = pd.hit, unk = pd.unknown ? "（⚠ 闭包扫不出来 ⇒ **保守**：本次改动全按涉选股链处理，" + pd.error + "）" : "";
   if (!ctx.deep) return { ok: true, checks: [check("L4 深验", true, "--deep 未开 ⇒ 跳过")], applicable: false };
   if (!hit.length) return { ok: true, checks: [check("L4 深验", true, "改动不涉及选股链：" + (ctx.touched || []).join("、"))], applicable: false };
   const r = ctx.run(NODE, ["test/test_picks.js", "--fast"], { cwd: ctx.root, timeoutMs: 30 * 60 * 1000 });
-  return { ok: r.code === 0, checks: [check("L4 test_picks --fast", r.code === 0, "exit " + r.code + "；命中文件 " + hit.join("、"))], applicable: true };
+  return { ok: r.code === 0, checks: [check("L4 test_picks --fast", r.code === 0, "exit " + r.code + "；命中文件 " + hit.join("、") + unk)], applicable: true };
 }
 
 /**
