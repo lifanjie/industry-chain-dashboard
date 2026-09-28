@@ -234,6 +234,42 @@ chk("★ N89：看板报 `error` 时该规则必须带 `freshRequired`（A3：�
   (() => { const r = DG29.RULES.filter(x => x.id === "health.error")[0]; return !!r && r.freshRequired === true && typeof r.actions === "function"; })(),
   "health.error 的 freshRequired=" + (DG29.RULES.filter(x => x.id === "health.error")[0] || {}).freshRequired);
 
+/* ---------------- 32. ★ N106：环路**印给人**的门禁命令必须真能照抄跑（脚本名实有 + 松绑开关是真那个） ----------------
+ * 来历（实测，2026-09-28；临时副本里跑真命令，真基线一个字节没动）：
+ *   ① `npm run constraints:update -- --reason=X` ⇒ 落盘的 `reason` 是 **npm script 自带的那句模板**，
+ *      因为三个工具都用 `args.find(a => a.indexOf("--reason=") === 0)` 取**第一个**，而 npm 把用户参数**接在后面**；
+ *   ② 环路印的松绑开关是**别的工具的变量**（constraints 那行印的是 `LINT_BASELINE_ALLOW_GROWTH=0`，对它是空操作），
+ *      而 `lint` 那行又漏了工具明说必须加的 `LINT_BASELINE_ALLOW_GROWTH=1` ⇒ 那道命令会被自己的门禁拒掉。
+ *   ⇒ 判据分两半：**跑得起来**（脚本名在 `package.json` 里真存在）与**记对了**（`--reason` 取最后一个）。 */
+sec("32. ★ N106 · 印给人照抄的门禁命令：脚本名实有、松绑开关是真那个、`--reason` 取最后一个");
+
+const AC106 = require(P("src", "core", "loop_act.js"));
+const pkg106 = JSON.parse(fs.readFileSync(P("package.json"), "utf8"));
+const WHICH106 = ["constraints", "lint", "assert"];
+const cmds106 = WHICH106.map(w => AC106.manualCommands([{ action: "fixer.baseline-record", args: { which: w } }])[0].cmd);
+const scriptOf = c => ((/npm run ([\w:-]+)/.exec(c) || [])[1] || "");
+chk("★ N106：三种门禁动作印出的命令都指向 `package.json` 里**真有其名**的 npm script（" + cmds106.length + " 条）—— 印一条敲下去报 Missing script 的命令等于没有命令",
+  cmds106.every(c => Object.prototype.hasOwnProperty.call(pkg106.scripts, scriptOf(c))),
+  cmds106.map(scriptOf).join(" / "));
+chk("★ N106：松绑开关 = `GATE_LOOSENING_ENV` 里**对应那一个**（旧实现把 constraints 印成 lint 的变量 ⇒ 空操作；lint 那条又漏了工具明说要加的开关 ⇒ 命令被自己拒掉）",
+  cmds106.every((c, i) => c.indexOf(AC106.GATE_LOOSENING_ENV[i]) >= 0) &&
+  cmds106.every((c, i) => AC106.GATE_LOOSENING_ENV.filter((_, j) => j !== i).every(o => c.indexOf(o) < 0)),
+  cmds106.map((c, i) => WHICH106[i] + "→" + AC106.GATE_LOOSENING_ENV[i] + (c.indexOf(AC106.GATE_LOOSENING_ENV[i]) >= 0 ? "✓" : "✗")).join(" · "));
+chk("★ N106：三个 npm 脚本**自己就带 `--reason=`**（正因如此，取第一个必然吃掉用户写的原因）",
+  ["constraints:update", "assert-counts:update", "lint:baseline"].every(k => /--reason=/.test(pkg106.scripts[k] || "")),
+  ["constraints:update", "assert-counts:update", "lint:baseline"].map(k => k + (/--reason=/.test(pkg106.scripts[k] || "") ? "✓" : "✗")).join(" · "));
+const C106 = require(P("scripts", "constraints.js")), T106 = require(P("scripts", "assert_counts.js"));
+const ARGS106 = ["--update", "--reason=模板原因", "--reason=人工确认：N106"];
+chk("★ N106：`reasonOf()` 取**最后一个** `--reason=`（用户后加的覆盖模板那一个）；一个都没有时明确记「（未写原因）」",
+  C106.reasonOf(ARGS106) === "人工确认：N106" && T106.reasonOf(ARGS106) === "人工确认：N106" &&
+  C106.reasonOf(["--update"]) === "（未写原因）" && T106.reasonOf([]) === "（未写原因）" && C106.reasonOf(["x", "--reason=单个"]) === "单个",
+  JSON.stringify(["两个:" + C106.reasonOf(ARGS106), "空:" + C106.reasonOf(["--update"]), "单个:" + C106.reasonOf(["x", "--reason=单个"])]));
+chk("★ N106：三个工具**都**用上了它（含 `lint.js` —— 它没有导出面，只能静态核；旧的取第一个写法一律不许再出现）",
+  ["scripts/constraints.js", "scripts/assert_counts.js", "scripts/lint.js"].every(f => {
+    const s = fs.readFileSync(P(f), "utf8");
+    return /reasonOf\(args\)/.test(s) && /h\[h\.length - 1\]/.test(s) && s.indexOf('args.find(a => a.indexOf("--reason=")') < 0;
+  }), "（三个文件都是 reasonOf(args) + 取末个）");
+
 /* ---------------- 30. 本节已搬到 `test/test_loop_ledger_facts.js`（N99：那一类判据数的是"从盘上读到的事实"，与命令面分开） ---------------- */
 /* ---------------- 31. 本节已搬到 `test/test_loop_ledger_facts.js`（N99：那一类判据数的是"从盘上读到的事实"，与命令面分开） ---------------- */
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }

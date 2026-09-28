@@ -37,6 +37,11 @@ const fs = require("fs"), path = require("path"), crypto = require("crypto");
 const { execFileSync } = require("child_process");
 const WS = require("./ws_size.js");   /* 工作树构成的**唯一实现**（AGENTS.md 开头那组数从它取） */
 
+/** ★ N106：`--reason=` 取**最后一个**（后来者覆盖）。`npm run constraints:update -- --reason="…"` 会把用户的参数
+ *  接在 npm script **自带**的那个 `--reason=` **之后** ⇒ 取第一个会让"照抄就能用"变成"照抄记下的是模板原因"
+ *  （2026-09-28 实测：临时副本里跑 `npm run … -- --reason=PROBE-LAST-WINS`，落盘的是模板原因）。 */
+const reasonOf = (args) => { const h = (args || []).filter(a => String(a).indexOf("--reason=") === 0); return (h.length ? h[h.length - 1] : "--reason=（未写原因）").slice(9); };
+
 const ROOT = path.resolve(__dirname, "..");
 const BASE_FILE = path.join(__dirname, "constraints_baseline.json");
 const rel = p => path.relative(ROOT, p).split(path.sep).join("/");
@@ -515,7 +520,7 @@ function main() {
   const args = process.argv.slice(2);
   const UPDATE = args.indexOf("--update") >= 0;
   const LIST = args.indexOf("--list") >= 0;
-  const REASON = (args.find(a => a.indexOf("--reason=") === 0) || "--reason=（未写原因）").slice(9);
+  const REASON = reasonOf(args);
   const SP = require("../static_paths.js");
   const violations = [], notes = [], evaluated = [];
   const baseOld = readBase();
@@ -637,6 +642,7 @@ function main() {
 }
 
 module.exports = { walkJs, requireCounts, splitCmds, assertSites, checkDocClaims, checkDocPaths, extractTableNames,
+  reasonOf,
   loopRules, loopPhases, loopChainSteps, loopLedgerCap, loopRecentDays,
   makeDocPathResolver, presetsCounts, PATH_CLAIMS, roadmapState, compareRoadmap, DEFAULT_ROADMAP_CAP, SHELL_RULE,
   compareShell, compareGates, compareCi,

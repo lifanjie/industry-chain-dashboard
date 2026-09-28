@@ -922,3 +922,42 @@ max(日历末日, gen 那天)`（拿不到 ⇒ 返回**空串**，调用方据�
 
 **还剩什么**：① **加锁**、**并回命令** 仍等你拍板；② `chain.step-lag` 的**计划面**（要不要在诊断里就标"等收盘后再跑"）
 仍未做 —— 判据只能复用 `close_chain` 那侧，先量再建；③ `loop_observe.js` 241、`loop_diag.js` 376、`loop_core.js` 450 都贴容差。
+
+## 三百一十一、"照抄就能用"在三条门禁命令上不成立（N106）（2026-09-28）
+
+**先观测**：`git log -1` = `db0f725`、`git status --porcelain` **空**；`node scripts/loop.js --once --dry --json`
+⇒ 第 **35** 轮、诊断 **7** 条（blocker 0 / warn 4 / info 3）、顶层计数全 0、`converged=false stop=true`、exit 0。
+顺着上一轮"可行动性"那条线（N32/N53）往下查：**环路印给人照抄的命令**到底能不能照抄跑。
+
+**找到了什么**（在**临时副本**里跑真命令量的，真仓库与真基线**一个字节没动**）：
+① `npm run constraints:update -- --reason=PROBE-LAST-WINS` ⇒ 落盘的 `reason` 是 **npm script 自带的那句模板**
+（"手工重设（应只用于记录既成事实…）"）。根因：三个工具都用 `args.find(a => a.indexOf("--reason=") === 0)` 取
+**第一个** `--reason=`，而 npm 把 `--` 之后的参数**接在脚本自带参数后面** ⇒ 用户写的原因**静默丢掉**。
+三份基线的 `reason` 正是这套门禁的**审计轨**：记错原因＝把"谁批准、为什么"记成了模板。
+② 印的松绑开关是**别的工具的变量**：constraints 那行印 `LINT_BASELINE_ALLOW_GROWTH=0`（对 constraints 是空操作），
+而 lint 那行**漏了**工具自己明说的 `LINT_BASELINE_ALLOW_GROWTH=1` ⇒ 那道命令会被**自己的门禁**拒掉。
+
+**做了什么**：三个工具改取**最后一个** `--reason=`（后来者覆盖＝用户意图），抽成可单测的 `reasonOf()` 并导出
+（`lint.js` 没有导出面 ⇒ 它的那条用静态核）；`manualCommands()` 的开关**由 `GATE_LOOSENING_ENV` 拼**
+（那三个变量正是循环禁止子进程继承的松绑开关 ⇒ 不会再印错一个），并注明"若被拒 ⇒ 行首加 …=1"。
+
+| 临时副本里实测 | 改前 | 改后 |
+|---|---|---|
+| `npm run constraints:update -- --reason=PROBE-LAST-WINS` 落盘的 `reason` | **模板原因** | **`PROBE-LAST-WINS`** |
+| constraints 命令里的开关 | `LINT_BASELINE_ALLOW_GROWTH=0`（空操作） | `CONSTRAINTS_ALLOW_GATE_WEAKEN=1` |
+| lint 命令 | 缺 `LINT_BASELINE_ALLOW_GROWTH=1`（会被拒） | 注明该开关 |
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_cli.js` | **29 项通过**（24 → 29，新增 5 条） |
+| 9 套环路套件 + `test_constraints.js` | **全部 exit 0** |
+| `node scripts/constraints.js --check` | 通过（站点棘轮 26 文件 / 2889、roadmap 上限、文档数字 16 条） |
+| `npm run check` | **exit 0**，**307.7s**（lint 6 条全绿；`loop_act.js` 311 → **316**＝顶到「基线 311 + 容差 5」；`constraints.js` / `lint.js` / `test_loop_cli.js` 远未触顶 —— 652 / 326 / 276 行） |
+
+**判据命令**：`node test/test_loop_cli.js` · `npm run check`。
+
+**还剩什么**：① **加锁**、**并回命令** 仍等你拍板；② `chain.step-lag` 的**计划面**（要不要在诊断里就标"等收盘后再跑"）
+仍未做；③ `loop_act.js` **316/316**（顶到「基线 311 + 容差 5」，下次动它必须先拆或先精简）、`loop_core.js` **450/450**、
+`test_loop_report.js`/`test_loop_regressions.js` **799/800** 都贴着棘轮。

@@ -30,6 +30,10 @@ const ROOT = path.resolve(__dirname, "..");
 const BASE_FILE = path.join(__dirname, "assert_counts.json");
 const rel = p => path.relative(ROOT, p).split(path.sep).join("/");
 
+/** ★ N106：`--reason=` 取**最后一个**（后来者覆盖）。`npm run assert-counts:update -- --reason="…"` 会把用户的参数
+ *  接在 npm script **自带**的那个 `--reason=` **之后** ⇒ 取第一个会让"照抄就能用"变成"照抄记下的是模板原因"。 */
+const reasonOf = (args) => { const h = (args || []).filter(a => String(a).indexOf("--reason=") === 0); return (h.length ? h[h.length - 1] : "--reason=（未写原因）").slice(9); };
+
 /** 从套件输出里解析"实际跑了多少项"（纯函数，可离线单测）。
  *  三套历史写法都要认：`✓ 39 项通过` / `✓ 全部通过（578 项）` / `✓ 通过 197 项（全部通过）`。
  *  ⚠ 取**最后一条**"含'项'且带 ✓/通过"的行 —— 摘要总在末尾，前面的分节行不能当结论。 */
@@ -95,7 +99,7 @@ function failEvidence(out, code) {
 function main() {
   const args = process.argv.slice(2);
   const UPDATE = args.indexOf("--update") >= 0;
-  const REASON = (args.find(a => a.indexOf("--reason=") === 0) || "--reason=（未写原因）").slice(9);
+  const REASON = reasonOf(args);
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   const suites = suiteListFrom(pkg);
   if (!suites.length) { console.log("✗ 没能从 npm run check 里解析出任何测试套件（check 被改过？）"); return 1; }
@@ -147,5 +151,5 @@ function main() {
   return 0;
 }
 
-module.exports = { parseCount, suiteListFrom, compareRuntime, countWeakening, failEvidence };
+module.exports = { parseCount, suiteListFrom, compareRuntime, countWeakening, failEvidence, reasonOf };
 if (require.main === module) process.exit(main());

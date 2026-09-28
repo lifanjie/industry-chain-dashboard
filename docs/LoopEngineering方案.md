@@ -1004,6 +1004,31 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N106（"照抄就能用"在三条门禁命令上不成立：`--reason` 被模板吃掉 + 松绑开关印错；2026-09-28）**：
+  `manualCommands()` 印给运维的命令是**唯一**的"人工确认"入口（R4 / A17.6 的承诺就是"可照抄"）。这一轮在**临时副本**
+  里真跑了一遍（真仓库与真基线**一个字节都没动**），两处都不成立：
+  ① `npm run constraints:update -- --reason=PROBE-LAST-WINS` ⇒ 落盘的 `reason` 是 **npm script 自带的那句模板**
+  （"手工重设（应只用于记录既成事实…）"）。根因：三个工具都用 `args.find(a => a.indexOf("--reason=") === 0)` 取
+  **第一个**，而 npm 把 `--` 之后的参数**接在**脚本自带参数**后面** ⇒ 用户写的原因**静默丢掉**。这不是小事：
+  `lint_baseline.json` / `constraints_baseline.json` / `assert_counts.json` 的 `reason` 是这套门禁的**审计轨**
+  —— 记错原因就是把"谁批准、为什么"记成了模板。
+  ② 印的松绑开关是**别的工具的变量**：constraints 那行印 `LINT_BASELINE_ALLOW_GROWTH=0`（对 constraints 是空操作），
+  而 `lint` 那行**漏了**工具自己明说的 `LINT_BASELINE_ALLOW_GROWTH=1` ⇒ 那道命令会被**自己的门禁**拒掉。
+  修法（不碰任何基线）：三个工具改取**最后一个** `--reason=`（后来者覆盖＝用户的意图），抽成可单测的 `reasonOf()`；
+  `manualCommands()` 的开关**由 `GATE_LOOSENING_ENV` 拼**（那三个变量正是循环禁止子进程继承的松绑开关 ⇒ 不会再印错一个），
+  并注明"若被拒 ⇒ 行首加 …=1"。
+
+  | 临时副本里实测（真仓库未动） | 改前 | 改后 |
+  |---|---|---|
+  | `npm run constraints:update -- --reason=PROBE-LAST-WINS` 落盘的 `reason` | **模板原因** | **`PROBE-LAST-WINS`** |
+  | 印给运维的 constraints 命令里的开关 | `LINT_BASELINE_ALLOW_GROWTH=0`（空操作） | `CONSTRAINTS_ALLOW_GATE_WEAKEN=1` |
+  | 印给运维的 lint 命令 | 缺 `LINT_BASELINE_ALLOW_GROWTH=1`（会被拒） | 注明该开关 |
+
+  常驻判据（`test/test_loop_cli.js` §32，**24 → 29 项**）：① 三种命令的 npm 脚本名**都真在 `package.json` 里**；
+  ② 松绑开关必须是 `GATE_LOOSENING_ENV` 里**对应那一个**（且不含另外两个）；③ 三个 npm 脚本自己都带 `--reason=`
+  （这正是"取第一个"必错的前提）；④ `reasonOf()` 取末个、缺省记「（未写原因）」；⑤ 三个工具**都**用上了它
+  （`lint.js` 没有导出面 ⇒ 只做静态核）。
+  判据：`node test/test_loop_cli.js` ⇒ **29 项全通过**；9 套环路套件 + `test_constraints.js` exit 0；`npm run check` ⇒ exit 0。
 - **N105（"在等收盘"被算进「需要人工确认」：每个盘前都报一条假警报；2026-09-28）**：
   N104 让收盘前的 6 个 `data.chain-step` 记成 `pending`（不再假红）之后，`--status` 那一行把它们**全算进
   「需要人工确认」** ⇒ 每天盘前都报一条"要人看"，而那条**会自己好**（§N58 的窗口教训同一形态：

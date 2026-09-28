@@ -289,10 +289,11 @@ function manualCommands(plan) {
     if (!a) { out.push({ action: p.action, cmd: "（未登记，无命令）", why: "白名单里没有" }); return; }
     const which = (p.args && p.args.which) || "constraints";
     if (writesBaseline(p)) {
+      /* ★ N106：松绑开关由 `GATE_LOOSENING_ENV` 拼（旧实现给 constraints 印的是 **lint 的**变量＝空操作），脚本名取 `package.json` 实有的那三个。 */
       const map = {
-        constraints: "LINT_BASELINE_ALLOW_GROWTH=0 npm run constraints:update -- --reason=\"人工确认：…\"",
-        lint: "npm run lint:baseline -- --reason=\"人工确认：…\"",
-        assert: "npm run assert-counts:update -- --reason=\"人工确认：…\""
+        constraints: "npm run constraints:update -- --reason=\"人工确认：…\"   # 若被拒（会改松）⇒ 行首加 " + GATE_LOOSENING_ENV[0] + "=1",
+        lint: "npm run lint:baseline -- --reason=\"人工确认：…\"   # 若被拒（变长）⇒ 行首加 " + GATE_LOOSENING_ENV[1] + "=1",
+        assert: "npm run assert-counts:update -- --reason=\"人工确认：…\"   # 若被拒（记低）⇒ 行首加 " + GATE_LOOSENING_ENV[2] + "=1"
       };
       out.push({ action: p.action, cmd: map[which] || map.constraints, why: p.why || "写门禁基线必须人工确认" });
       return;

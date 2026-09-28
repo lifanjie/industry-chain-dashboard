@@ -28,6 +28,9 @@ const { execFileSync } = require("child_process");
 
 const ROOT = path.resolve(__dirname, "..");
 const args = process.argv.slice(2);
+/** ★ N106：`--reason=` 取**最后一个**（后来者覆盖）。`npm run lint:baseline -- --reason="…"` 会把用户的参数接在
+ *  npm script **自带**的那个 `--reason=` **之后** ⇒ 取第一个会让"照抄就能用"变成"照抄记下的是模板原因"。 */
+const reasonOf = (a) => { const h = (a || []).filter(x => String(x).indexOf("--reason=") === 0); return (h.length ? h[h.length - 1] : "--reason=（未写原因）").slice(9); };
 const QUIET = args.indexOf("--quiet") >= 0;
 const UPDATE_BASE = args.indexOf("--update-baseline") >= 0;
 const BASE_FILE = path.join(__dirname, "lint_baseline.json");
@@ -165,7 +168,7 @@ const LENGTH_SCOPE = srcFiles.filter(f => {
 const sizes = {};
 for (const f of LENGTH_SCOPE) sizes[rel(f)] = fs.readFileSync(f, "utf8").split("\n").length;
 if (UPDATE_BASE) {
-  const reason = (args.find(a => a.indexOf("--reason=") === 0) || "--reason=（未写原因）").slice(9);
+  const reason = reasonOf(args);
   /* 内联 on* 棘轮（⑤b 用）也在这里落盘：只许变少。
    * 基线键 = **页面路径**（早期版本写成 desktop/mobile/auth，与检查侧的键对不上 ⇒ 棘轮从来没真正生效过，
    * 每次都报"新页面…尚未入棘轮基线"）；另外单存合并源口径 `inlineOnMerged`（CSP 拦的是它）。 */
