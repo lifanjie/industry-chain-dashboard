@@ -74,6 +74,7 @@ const chk = H.chk, sec = H.sec;
   }
   const LINT_OK = { code: 0, out: "✓ lint 全部通过（6 条规则）\n" };
   const LINT_BAD = { code: 1, out: "✗ lint 未过：1 处违例\n  - [constraints] 约束门未过：[门禁棘轮] 断言站点下降\n" };
+  const LINT_SHELL = { code: 1, out: "✗ lint 未过：1 处违例\n  - [壳缓存] 壳文件内容变了但 public/sw.js 的 CACHE 仍是 dsh-shell-v62：先升 CACHE，再跑 --update\n" };
   /* 数据面夹具：一天有资金流缺口 + 四个新鲜产物；`mutate` 决定回填是否真改盘 */
   function dataRepo(opts) {
     const o = opts || {};
@@ -82,8 +83,10 @@ const chk = H.chk, sec = H.sec;
     seeds[HF("20260925")] = snap(0, 0, 4);
     if (o.products !== false) PROD.forEach(x => { seeds[x.p] = x.content; });
     seeds[path.join(DIR, "loop_log.json")] = "";   /* 台账文件也在这棵树里，便于断言写入 */
+    /* ★ N108：壳缓存那对动作要读 `public/sw.js`（虚拟根 = "V"）—— 不铺这个文件，bump 只会记 "读不到 sw.js"。 */
+    seeds[path.join(DIR, "..", "public", "sw.js")] = 'const CACHE = "dsh-shell-v62";';
     return vcs(seeds, (cmd, sub, fx, a, line) => {
-      if (line.indexOf("lint.js") >= 0) return o.lintBad ? LINT_BAD : LINT_OK;
+      if (line.indexOf("lint.js") >= 0) return o.shellBad ? LINT_SHELL : (o.lintBad ? LINT_BAD : LINT_OK);
       if (line.indexOf("history_backfill.js") >= 0) {
         if (o.mutate) { fx._files[HF("20260924")] = snap(0, 0, 4); }
         return { code: o.flowFail ? 2 : 0, out: o.flowFail ? "抓取失败" : "[flow-gap] 已补齐" };
@@ -167,6 +170,23 @@ const chk = H.chk, sec = H.sec;
      * 真实仓库里被 .gitignore 覆盖，所以不影响）。这里只看 A5 那两个文件。 */
     return !d.some(p => /结构体检报告/.test(p)) && !d.some(p => /agent_touched/.test(p));
   })(), JSON.stringify(v5.run.dirtyNow()));
+
+  /* ★ N108：**注定被回滚的代码动作不许单独发出**（整轮面）。实测（临时副本真跑 `compareShell`）：
+   *   改壳文件内容 ⇒ 违例「先升 CACHE」；按修复器升完 CACHE ⇒ **仍违例**（「基线指纹还是旧的」）；记完基线才 0。
+   *   旧计划只发 bump ⇒ 这一轮必然 L3 红 ⇒ R3 回滚 ⇒ 下一轮重来（自愈器永远修不好，还每轮写一次留证）。 */
+  const v108 = dataRepo({ shellBad: true });
+  const r108 = await CO.runRound(runOpts(v108, { focus: ["gate"], probe: true }));
+  chk("★ N108：壳缓存违例 + **没开** `--allow-baseline-update` ⇒ 计划里**没有** bump（不许发注定过不了门的动作）、phase=`blocked`（gate.red 是 blocker ⇒ 有 blocker 而无可行动作），并给出可照抄的人工命令",
+    r108.phase === "blocked" && (r108.plan || []).every(p => String(p).indexOf("shell-cache-bump") < 0) &&
+    (r108.executed || []).every(x => x.action !== "fixer.shell-cache-bump") &&
+    (r108.manual || []).some(m => /constraints:update/.test(String(m.cmd || ""))),
+    "phase=" + r108.phase + " / plan=" + JSON.stringify(r108.plan) + " / manual=" + JSON.stringify((r108.manual || []).map(m => m.cmd).slice(0, 1)));
+  const v108b = dataRepo({ shellBad: true });
+  const r108b = await CO.runRound(runOpts(v108b, { focus: ["gate"], probe: true, allowBaselineUpdate: true }));
+  chk("★ N108（开闸对照）：同一违例在**开了闸**时变成一对 `bump` → `record`（**顺序不许反**：先升 CACHE，工具才肯记基线）",
+    JSON.stringify(r108b.plan) === JSON.stringify(["fixer.shell-cache-bump", "fixer.baseline-record"]) &&
+    (r108b.executed || []).some(x => x.action === "fixer.shell-cache-bump" && x.status === "ok"),
+    "plan=" + JSON.stringify(r108b.plan) + " / exec=" + JSON.stringify((r108b.executed || []).map(x => x.action + ":" + x.status)));
 
   /* ★ N103：**回滚"没成功"也要人看** —— 旧实现只在 `rv.skipped`（起点脏、拒绝回滚）时置 `needsHuman`，
    *   而 `revert()` 的**失败**（`commanded&&restored` 为假：树没被还原）走的是同一条分支却不置位

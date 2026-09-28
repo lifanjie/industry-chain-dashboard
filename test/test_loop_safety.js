@@ -288,6 +288,37 @@ const chk = H.chk, sec = H.sec;
     try { fsReal.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
   }
 
+  /* ★ N108：**注定被回滚的代码动作不许单独发出** —— 壳缓存违例的实测生命周期（临时副本里跑真 `compareShell`）：
+   *   改壳文件内容 ⇒ 1 处违例（「先升 CACHE，再跑 --update」）⇒ 按修复器升完 CACHE ⇒ **仍是 1 处违例**
+   *   （「CACHE 已从 … 变为 …，但基线指纹还是旧的 ⇒ 跑 --update 让它同步」）⇒ 记完基线才是 0。
+   *   而 `gateActions` 当时**只发 `fixer.shell-cache-bump`** ⇒ 跑完 L3 必红 ⇒ 按 R3 回滚 ⇒ 下一轮再来一遍（自愈器永远修不好）。
+   *   ⇒ 纪律：**能过门的动作才许发**；要写门禁基线的动作默认只出人工命令，发不发由闸门状态定。 */
+  sec("N108 · 计划里的代码动作必须**能过门**：壳缓存违例不许只发 bump（升完 CACHE 门禁仍红 ⇒ 注定被回滚）");
+  const DGa = require(P("src", "core", "loop_diag.js"));
+  const shellA = [{ rule: "壳缓存", msg: "壳文件内容变了但 public/sw.js 的 CACHE 仍是 dsh-shell-v62（老客户端会一直命中旧壳）：先升 CACHE，再跑 --update" }];
+  const shellB = [{ rule: "壳缓存", msg: "CACHE 已从 dsh-shell-v62 变为 dsh-shell-v63，但基线指纹还是旧的 —— 跑 node scripts/constraints.js --update --reason=… 让它同步" }];
+  const actsOf = (v, ctx) => DGa.gateActions(v, ctx || {}).map(a => a.action);
+  chk("★ N108：**没开 `--allow-baseline-update`** 时，壳缓存违例不许发 bump（它单独跑必被 L3 打回）—— 只发「记录基线」那条（默认 deferred ⇒ 给人一条命令）",
+    JSON.stringify(actsOf(shellA)) === JSON.stringify(["fixer.baseline-record"]) &&
+    JSON.stringify(actsOf(shellB)) === JSON.stringify(["fixer.baseline-record"]),
+    "先升CACHE ⇒ " + JSON.stringify(actsOf(shellA)) + " ／ 已改CACHE ⇒ " + JSON.stringify(actsOf(shellB)));
+  chk("★ N108：**开了闸**才发 bump，且它**必须与 record 成对**（先 bump 后 record —— 顺序由 `plan()` 保序保证）",
+    JSON.stringify(actsOf(shellA, { allowBaselineUpdate: true })) === JSON.stringify(["fixer.shell-cache-bump", "fixer.baseline-record"]),
+    JSON.stringify(actsOf(shellA, { allowBaselineUpdate: true })));
+  chk("★ N108 负向：**已经升过 CACHE** 那条违例，连开了闸也不发 bump（再升一版是无操作，只会让版本号空涨、还让这一轮必红）",
+    actsOf(shellB, { allowBaselineUpdate: true }).indexOf("fixer.shell-cache-bump") < 0 &&
+    actsOf(shellB, { allowBaselineUpdate: true })[0] === "fixer.baseline-record",
+    JSON.stringify(actsOf(shellB, { allowBaselineUpdate: true })));
+  chk("★ N108 通用不变量：计划里出现 `fixer.shell-cache-bump` ⇒ **必须同时有** `fixer.baseline-record`；且诊断侧真的收到了闸门状态（源码静态核两处传参）",
+    (() => {
+      const both = DGa.gateActions(shellA, { allowBaselineUpdate: true }).map(a => a.action);
+      const solo = DGa.gateActions(shellA, {}).map(a => a.action);
+      return both.indexOf("fixer.shell-cache-bump") >= 0 && both.indexOf("fixer.baseline-record") >= 0 &&
+        solo.indexOf("fixer.shell-cache-bump") < 0 &&
+        /gateActions\(ctx\.gates\.violations, ctx\)/.test(fsReal.readFileSync(P("src", "core", "loop_diag.js"), "utf8")) &&
+        /allowBaselineUpdate: !!o\.allowBaselineUpdate/.test(fsReal.readFileSync(P("src", "core", "loop_core.js"), "utf8"));
+    })(), "（bump 必与 record 成对；`dctx` 里带上了闸门状态）");
+
   chk("★ N35：**九个**环路套件必须同时登记在 `npm run check` 与 `deploy/ci.sh`，且**几个新套件的断言站点不得低于实测**（**断言站点**：regressions 98 / report 126 / cli 24 / round 28 / ledger_facts 62 / cleanup 25 —— ⚠ 这是 `chk(` 出现次数，与套件打印的**运行期项数**不是一回事：一个 `chk(` 可以带两个 detail 回调）。⚠ 本守卫**自己还没进棘轮基线**（本文件基线 73、现在 74）⇒ 删掉它不会报；记基线要 `constraints --update` / `assert-counts --update`（按红线先问人）",
     (() => { const PK = require(P("package.json")), CI = fsReal.readFileSync(P("deploy", "ci.sh"), "utf8"), CHK = String(PK.scripts.check), sites = f => (fsReal.readFileSync(P("test", f), "utf8").match(/chk\(/g) || []).length; return ["test_loop.js", "test_loop_safety.js", "test_loop_round.js", "test_loop_regressions.js", "test_loop_report.js", "test_loop_cli.js", "test_loop_ledger_facts.js", "test_loop_cleanup.js", "test_loop_docs.js"].every(f => CHK.indexOf(f) >= 0 && CI.indexOf(f) >= 0) && sites("test_loop_regressions.js") >= 98 && sites("test_loop_report.js") >= 126 && sites("test_loop_cli.js") >= 24 && sites("test_loop_round.js") >= 28 && sites("test_loop_ledger_facts.js") >= 62 && sites("test_loop_cleanup.js") >= 25; })());
   H.done();

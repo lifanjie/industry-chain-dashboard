@@ -155,7 +155,7 @@ const RULES = [
     when: (obs, ctx) => !!(ctx.gates && ctx.gates.ok === false),
     title: (obs, ctx) => "门禁探针（scripts/lint.js）未过：" + ctx.gates.violations.length + " 处违例",
     evidence: (obs, ctx) => ctx.gates.violations.map(v => "[" + v.rule + "] " + v.msg).join("；").slice(0, 600),
-    actions: (obs, ctx) => gateActions(ctx.gates.violations)
+    actions: (obs, ctx) => gateActions(ctx.gates.violations, ctx)
   },
   {
     id: "git.dirty", focus: "gate", level: "warn",
@@ -217,12 +217,17 @@ function healthActions(obs) {
 }
 
 /** lint 违例 → 候选动作（id 必须在 loop_act 的 ACTIONS 里登记） */
-function gateActions(violations) {
+function gateActions(violations, ctx) {
   const out = [], seen = {};
   const push = (action, why, args) => { const k = action + ":" + JSON.stringify(args || {}); if (!seen[k]) { seen[k] = 1; out.push({ action: action, args: args || {}, why: why }); } };
   violations.forEach(v => {
     const t = v.rule + " " + v.msg;
-    if (/壳缓存/.test(t)) push("fixer.shell-cache-bump", "SHELL 内容变了但 CACHE 没升版 ⇒ 老客户端命中旧壳");
+    if (/壳缓存/.test(t)) {
+      /* ★ N108：单独跑 bump **注定被回滚**（实测：升完 CACHE 门禁仍报「基线指纹还是旧的」⇒ L3 红 ⇒ R3 回滚）。
+       *  ⇒ 只有开了 `--allow-baseline-update` 才发 bump（那时 bump+record 是一对、能一起过门）；"CACHE 已变"那条连 bump 都不发（再升一版是无操作）。 */
+      if (/(仍是|先升)/.test(t) && ctx && ctx.allowBaselineUpdate) push("fixer.shell-cache-bump", "SHELL 内容变了但 CACHE 没升版 ⇒ 老客户端命中旧壳");
+      push("fixer.baseline-record", "壳缓存指纹要同步：**先**把 public/sw.js 的 CACHE 升一版，**再**跑这条（否则工具会拒绝记录）", { which: "constraints", reason: "loop: 壳缓存指纹同步" });
+    }
     else if (/roadmap\s*体量/.test(t)) push("fixer.roadmap-archive", "roadmap 超上限 ⇒ 按季归档（幂等、节内逐字节照搬）");
     else if (/门禁棘轮|CI 一致性|约束项/.test(t)) push("fixer.baseline-record", "门禁基线要记录既成事实", { reason: "loop: " + t.slice(0, 70) });
     else if (/文件长度/.test(t)) push("fixer.baseline-record", "文件变短/新增，棘轮可收紧", { reason: "loop: " + t.slice(0, 70) });

@@ -117,7 +117,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | 10 | `health.error` | data | blocker | `/api/health` 等级 error（**`freshRequired`**） | 由 health 明细映射（板块陈旧→`data.chain-step:sectors` 等） |
 | 11 | `health.warn` | data | warn | 等级 warn（含 `boardsStale` / 腾讯降级源 / 两融复核不一致）（**`freshRequired`**） | 同上 |
 | 12 | `health.unobserved` | robust | info | 本轮没取到 `/api/health` | 无（**不猜等级**）；N32：说明里必须给出**点亮方式**，否则这条告警不可行动 |
-| 13 | `gate.red` | gate | blocker | `scripts/lint.js` 退出码非 0 | 按违例文本映射：壳缓存→`fixer.shell-cache-bump`、roadmap 体量→`fixer.roadmap-archive`、门禁棘轮→`fixer.baseline-record`，其余 `agent.dossier` |
+| 13 | `gate.red` | gate | blocker | `scripts/lint.js` 退出码非 0 | 按违例文本映射：壳缓存→**N108**：没开 `--allow-baseline-update` 时只发 `fixer.baseline-record`（bump 单独跑注定被回滚），开闸才发 `fixer.shell-cache-bump`（与 record 成对）、roadmap 体量→`fixer.roadmap-archive`、门禁棘轮→`fixer.baseline-record`，其余 `agent.dossier` |
 | 14 | `git.dirty` | gate | warn | 工作区有改动（或 `git status` 读不到） | 无（并触发 R2/R2b 的过滤） |
 | 15 | `repo.clean` | gate | info | 门禁探针全绿且工作区干净 | 无 |
 | 16 | `picks.dossier` | picks | info | 每轮（`--focus` 含 picks 时）固定产出 | `agent.dossier`（仅当配了 `--agent-cmd`） |
@@ -1005,6 +1005,35 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N108（自愈器注定被回滚：壳缓存违例只发 `bump`，而升完 CACHE 门禁**仍然红**；2026-09-28）**：
+  `gateActions()` 对壳缓存违例只发 `fixer.shell-cache-bump`。实测（临时副本里跑真 `compareShell`，真仓库未动）：
+  ① 起点 0 违例 → ② 改壳文件内容（没升 CACHE）**1 违例**（「先升 CACHE，再跑 --update」）→
+  ③ 按修复器那样升完 CACHE **仍是 1 违例**（「CACHE 已从 v62 变为 v63，但基线指纹还是旧的 ⇒ 跑 --update 让它同步」）→
+  ④ 记录基线后才 0。⇒ 那个动作**单独跑永远过不了 L3** ⇒ 按 R3 回滚 ⇒ 下一轮再来一遍（自愈器永远修不好，
+  还每轮写一次 `loop_botched/`）；更糟的是第 ③ 态的违例会让它**再升一版**（v63→v64，空涨）。
+  修法（**能过门的动作才许发**）：壳缓存违例一律发 `fixer.baseline-record`（`writesBaseline` ⇒ 默认 deferred ⇒
+  给人一条可照抄的命令，`why` 里写清"**先**升 CACHE、**再**跑这条，否则工具会拒绝记录"）；
+  `fixer.shell-cache-bump` **只在开了 `--allow-baseline-update` 时**才发 —— 那时 bump + record 是**一对**、
+  能一起过门（`plan()` 保序 + `executePlan` 稳定排序保证 bump 在前）。
+  诊断要知道闸门状态 ⇒ `loop_core` 的 `dctx` 多带 `allowBaselineUpdate`（**同行内改**，该文件顶格）。
+  ⚠ 判据故意按工具自己那句原文认（`仍是`/`先升`）；**认不出来时只发 record**（给人命令）——
+  宁可少一次自动修，也不发一个注定被回滚、还会空涨版本号的动作。
+
+  | 实测（临时代码副本，真仓库未动） | ①起点 | ②改内容没升版 | ③修复器升完版 | ④记录基线后 |
+  |---|---|---|---|---|
+  | `compareShell` 违例数 | 0 | **1** | **1**（＝修完仍红） | 0 |
+
+  | 计划（同一违例） | 没开闸 | 开了闸 |
+  |---|---|---|
+  | `gateActions` 结果 | `["fixer.baseline-record"]` | `["fixer.shell-cache-bump", "fixer.baseline-record"]` |
+  | 整轮结局 | **`blocked`**（有 blocker 而无可行动作）+ 人工命令 | 两个动作都执行 ⇒ 能一起过门 |
+
+  常驻判据：`test/test_loop_safety.js` §N108（**47 → 51 项**）四种情形 + 通用不变量（bump 必与 record 成对、
+  两处传参静态核）；`test/test_loop_round.js`（**33 → 35 项**）端到端两态（`blocked` / 成对执行）；
+  `test_loop.js` §5 两态 + 去重（同一条违例只映射一次）；`test_loop_report.js` N43（真 git 回滚语义）改用
+  「开闸 + `--skip` 配对那半」隔离出 R3。
+  判据：`node test/test_loop_safety.js` ⇒ **51 项**；`node test/test_loop_round.js` ⇒ **35 项**；
+  `node test/test_loop_report.js` ⇒ **126 项**；9 套环路套件 + `test_constraints.js` exit 0；`npm run check` ⇒ exit 0。
 - **N107（诊断的**判读依据**只在证据包里：只读路径连「哪一步落后几天 / 哪一天缺几行 / 下一步跑什么命令」都读不到；2026-09-28）**：
   N95 把 `title` 补进了机器面，但 `evidence`（**依据**）一直只有**真跑才写的证据包**（`loop_briefs/round-N.md`）里有。
   实测（改前，真数据根）：人看 `--once --dry` **1342 字节**、`--once --dry --json` **10397 字节**，两边

@@ -120,14 +120,14 @@ const chk = H.chk, sec = H.sec;
 
   /* ---------------- 5. 违例 → 修复器映射 ---------------- */
   sec("5. 诊断 · 门禁违例到确定性修复器的映射");
-  chk("壳缓存违例 ⇒ fixer.shell-cache-bump", DG.gateActions([{ rule: "constraints", msg: "约束门未过：[壳缓存] SHELL 变了" }])[0].action === "fixer.shell-cache-bump");
+  chk("壳缓存违例 ⇒ ★N108：**没开闸**只发 record（bump 单独跑注定被回滚）；**开了闸**才发 bump、且与 record **成对**", (() => { const v = [{ rule: "constraints", msg: "约束门未过：[壳缓存] 壳文件内容变了但 public/sw.js 的 CACHE 仍是 dsh-shell-v62：先升 CACHE，再跑 --update" }]; return JSON.stringify(DG.gateActions(v, {}).map(a => a.action)) === '["fixer.baseline-record"]' && JSON.stringify(DG.gateActions(v, { allowBaselineUpdate: true }).map(a => a.action)) === '["fixer.shell-cache-bump","fixer.baseline-record"]'; })());
   chk("roadmap 体量违例 ⇒ fixer.roadmap-archive", DG.gateActions([{ rule: "constraints", msg: "约束门未过：[roadmap 体量] 主文件超限" }])[0].action === "fixer.roadmap-archive");
   chk("门禁棘轮违例 ⇒ fixer.baseline-record（且它写基线）", (() => {
     const a = DG.gateActions([{ rule: "constraints", msg: "约束门未过：[门禁棘轮] 断言站点下降" }])[0];
     return a.action === "fixer.baseline-record" && AC.writesBaseline({ action: a.action, args: a.args }) === true;
   })());
   chk("语义类违例 ⇒ agent.dossier（不硬修）", DG.gateActions([{ rule: "data-paths", msg: "写了项目根的数据文件" }])[0].action === "agent.dossier");
-  chk("同一条违例只映射一次（去重）", DG.gateActions([{ rule: "constraints", msg: "[壳缓存] a" }, { rule: "constraints", msg: "[壳缓存] b" }]).length === 1);
+  chk("同一条违例只映射一次（去重）", (() => { const v = [{ rule: "constraints", msg: "[壳缓存] 先升 CACHE a" }, { rule: "constraints", msg: "[壳缓存] 先升 CACHE b" }]; return JSON.stringify(DG.gateActions(v, { allowBaselineUpdate: true }).map(a => a.action)) === '["fixer.shell-cache-bump","fixer.baseline-record"]'; })());
   chk("板块沿用旧份 ⇒ 重跑 sectors 一步", DG.healthActions({ health: { items: [{ level: "warn", text: "板块资金流本次未取到（东财接口限流/改版），排行沿用 2026-09-19 的数据" }] } }).some(a => a.action === "data.chain-step" && a.args.step === "sectors"));
 
   /* ---------------- 6. 自省 ---------------- */

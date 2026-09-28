@@ -460,13 +460,13 @@ try {
   execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", "-c", "core.autocrlf=false", "commit", "-qm", "init"], { cwd: repo43 });
   const run43 = (cmd, args, o) => {
     calls43.push(cmd + " " + (args || []).join(" "));
-    /* 让**门禁探针**报一条"壳缓存"违例 ⇒ 诊断出 `gate.red` ⇒ 映射到代码动作 `fixer.shell-cache-bump`
+    /* 让**门禁探针**报一条"壳缓存"违例 ⇒ 诊断出 `gate.red` ⇒ 代码动作 `fixer.shell-cache-bump`；★ N108：bump 单独跑注定被回滚 ⇒ 只有开了 `--allow-baseline-update` 才发它（故这里显式开闸），并 `--skip` 掉配对的那半，把 R3 单独隔出来
      *   ⚠ 必须同时返回 **code:1**（探针有违例就是"没跑通"）：只给违例文本、code 仍是 0 的话 `gates.ok` 为真 ⇒ 规则根本不触发 */
-    if (/lint\.js/.test((args || []).join(" "))) return { code: 1, out: "  - [壳缓存] SHELL 内容变了但 CACHE 没升版\n", ms: 1 };
+    if (/lint\.js/.test((args || []).join(" "))) return { code: 1, out: "  - [壳缓存] 壳文件内容变了但 public/sw.js 的 CACHE 仍是 dsh-shell-v62：先升 CACHE，再跑 --update\n", ms: 1 };
     return AC.defaultRunner(cmd, args, o);
   };
   r43 = await CO.runRound({ root: repo43, dir: path.join(tmp43, "data"), steps: F.STEPS, now: F.NOW, recentDays: 7, round: 1,
-    run: run43, log: () => { }, ledger: { version: 1, rounds: [] }, focus: ["gate"], autoCommit: true, gateCmd: "node fail.js" });
+    run: run43, log: () => { }, ledger: { version: 1, rounds: [] }, focus: ["gate"], allowBaselineUpdate: true, skip: ["fixer.baseline-record"], autoCommit: true, gateCmd: "node fail.js" });
 } catch (e) { r43 = { error: String((e && e.message) || e) }; }
 const patchPath43 = path.join(tmp43, "data", "loop_botched", "round-1.patch");
 const patchTxt43 = fs.existsSync(patchPath43) ? fs.readFileSync(patchPath43, "utf8") : "";

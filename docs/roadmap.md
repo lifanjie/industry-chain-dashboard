@@ -997,3 +997,45 @@ max(日历末日, gen 那天)`（拿不到 ⇒ 返回**空串**，调用方据�
 **还剩什么**：① **加锁**、**并回命令** 仍等你拍板；② `chain.step-lag` 的**计划面**仍未标"等收盘后再跑"；
 ③ 贴棘轮：`loop_act.js` 316/316、`loop_core.js` 450/450、`test_loop_report.js`/`test_loop_regressions.js` 799/800；
 ④ `--dry --json` 载荷已到 **12777 字节**（+23%）—— 再加机器面字段时先量一次，别让它变成第二个"整份 JSON 没人读"。
+
+## 三百一十三、自愈器**注定被回滚**：壳缓存违例只发 `bump`，而升完 CACHE 门禁**仍然红**（N108）（2026-09-28）
+
+**先观测**：`git log -1` = `fbf211a`、`git status --porcelain` **空**；`node scripts/loop.js --once --dry --json`
+⇒ 第 **35** 轮、诊断 7 条（blocker 0 / warn 4 / info 3）、顶层计数全 0、exit 0。
+本轮挑的是"计划里的动作**能不能过门**"这条线（N20 的同族：动作与守卫不匹配 ⇒ 复验必然失败）。
+
+**找到了什么**（临时副本里跑真 `compareShell`，真仓库未动）：
+
+| | ① 起点 | ② 改壳内容没升版 | ③ 按修复器升完版 | ④ 记录基线后 |
+|---|---|---|---|---|
+| `compareShell` 违例数 | 0 | **1** | **1**（＝修完仍红） | 0 |
+
+而 `gateActions` 对两种壳缓存违例**只发 `fixer.shell-cache-bump`**（实测）⇒ 动作"成功"、L3 `npm run check` 必红
+⇒ R3 回滚 ⇒ 下一轮重来（**自愈器永远修不好**，每轮还写一次 `loop_botched/`）；第 ③ 态的违例还会让它**再升一版**
+（v63→v64，空涨）。
+
+**做了什么**：**能过门的动作才许发** —— 壳缓存违例一律发 `fixer.baseline-record`（`writesBaseline` ⇒ 默认 deferred
+⇒ 给人一条照抄命令，`why` 写清「**先**升 CACHE、**再**跑这条，否则工具会拒绝记录」）；`fixer.shell-cache-bump`
+**只在 `--allow-baseline-update` 开闸时**才发（那时 bump＋record 是**一对**、能一起过门）。诊断要知道闸门状态 ⇒
+`dctx` 多带 `allowBaselineUpdate`（**同行内改**，该文件顶格）。
+
+| 计划（同一违例） | 没开闸 | 开了闸 |
+|---|---|---|
+| `gateActions` | `["fixer.baseline-record"]` | `["fixer.shell-cache-bump", "fixer.baseline-record"]` |
+| 整轮结局 | **`blocked`**（有 blocker 而无可行动作）＋人工命令 | 两个动作都执行 ⇒ 一起过门 |
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_safety.js` | **51 项通过**（47 → 51：四种情形 + 通用不变量） |
+| `node test/test_loop_round.js` | **35 项通过**（33 → 35：端到端两态 —— `blocked`＋人工命令 / 开闸后成对执行） |
+| `node test/test_loop_report.js` | **126 项通过**（N43 真 git 回滚语义改用「开闸 + `--skip` 配对那半」隔离 R3） |
+| 9 套环路套件 + `test_constraints.js` | **全部 exit 0** |
+| `npm run check` | **exit 0**，**281.2s**（lint 6 条全绿；`loop_diag.js` 378 → **381** 在容差内） |
+
+**判据命令**：`node test/test_loop_safety.js` · `node test/test_loop_round.js` · `npm run check`。
+
+**还剩什么**：① **加锁**、**并回命令** 仍等你拍板；② `chain.step-lag` 的**计划面**仍未标"等收盘后再跑"；
+③ **拆分债（下一轮建议先还一笔）**：`test_loop_report.js` **800/800**（lint 口径，本轮为塞进一句注释先压掉了两行注释）、
+`test_loop_regressions.js` 799/800、`loop_act.js` 316/316、`loop_core.js` 450/450、`loop_diag.js` 381/383。
