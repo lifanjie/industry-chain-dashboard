@@ -417,6 +417,32 @@ chk("★ N41/N60：`--list-actions` 的标题不许把缺参数印成 `?`（清�
     let j = null; try { j = JSON.parse(lj); } catch (e) { j = null; }
     return la.indexOf("步骤 `?`") < 0 && /步骤 `<step>`/.test(la) && !!j && j.actions.length >= 6 && j.actions.some(a => a.writesBaseline === true) && j.actions.some(a => a.mayHaveSideEffects === true); })());
 
+sec("N142 · `--dry` 的 `unactionableBlockers` 不许把「blocker 总数」当成「没有可用动作」—— 它与同一份载荷里的 `plan` **自相矛盾**");
+/* 来历（2026-09-28 自查）：`--dry` 那一支（`loop_core` 的 dry 早退）把 `diag.counts.blocker`（**总数**）直接塞进
+ *   `unactionableBlockers`，而真跑那一支用的是 `countBlockers(diagAfter)`（**跑完之后仍在的**）。
+ *   实测：真数据根上 `plan` 有 **2** 条 `agent.dossier`、空数据根上有 **13** 条 `data.chain-step`，
+ *   两个根的这一格都写 **1** —— 一份载荷里同时说"我有 13 条动作可做"和"这个 blocker **没有可用动作**"。
+ *   而"有 blocker 而没有可用动作"正是 N132 聚合面、也是运维 agent 用来判"我修不了、交给人"的那一句。 */
+const CO142 = require(P("src", "core", "loop_core.js"));
+const pure142 = (issues) => CO142.unactionableOf({ issues: issues });
+chk("★ N142（纯函数，两个方向）：blocker **有**动作 ⇒ 0；**没有**动作 ⇒ 计数；非 blocker 等级一律不算（守卫不许恒真）",
+  pure142([{ level: "blocker", actions: [{ action: "x" }] }]) === 0 &&
+  pure142([{ level: "blocker", actions: [] }, { level: "blocker" }]) === 2 &&
+  pure142([{ level: "warn", actions: [] }, { level: "info" }]) === 0,
+  "有动作=" + pure142([{ level: "blocker", actions: [{ action: "x" }] }]) + " / 没动作=" + pure142([{ level: "blocker", actions: [] }, { level: "blocker" }]));
+const tmp142 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep142-"));
+const r142 = await CO142.runRound({ root: ROOT, dir: tmp142, dryRun: true, probe: false, log: () => { },
+  steps: require(P("src", "server", "close_chain.js")).STEPS });   /* ⚠ 不传 `steps` ⇒ 产物面看不见 ⇒ 那条 `chain.product-missing` 根本不出现（第一版就是这么红的） */
+chk("★ N142（端到端，空数据根 dry）：有一条 blocker、计划里有 **13** 条动作 ⇒ `unactionableBlockers` 必须是 **0**（旧写法在这里报 1 ⇒ 与 `plan` 自相矛盾）",
+  r142.phase === "dry" && r142.counts.blocker >= 1 && r142.plan.length >= 10 && r142.unactionableBlockers === 0 &&
+  r142.unactionableBlockers !== r142.counts.blocker,
+  "blocker=" + r142.counts.blocker + " / plan=" + r142.plan.length + " / unactionableBlockers=" + r142.unactionableBlockers);
+try { fs.rmSync(tmp142, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+chk("★ N142（真跑那一面**没被改**）：动态语义（跑完之后仍在的 blocker 数）仍是唯一实现 —— 静态那个函数只许出现在 dry 那一支",
+  /result\.unactionableBlockers = diagAfter \? countBlockers\(diagAfter\)/.test(fs.readFileSync(P("src", "core", "loop_core.js"), "utf8")) &&
+  /unactionableBlockers: unactionableOf\(diag\)/.test(fs.readFileSync(P("src", "core", "loop_core.js"), "utf8")),
+  "（真跑 = countBlockers(diagAfter)；dry = unactionableOf(diag)）");
+
 sec("N42 · 真台账的跨字段不变量：计划/执行/等级/phase 之间不许互相矛盾（读了 28 轮，全过）");
 /* 文档 R10 列的 8 个 phase + CLI 侧的 `dry`（方案 §七 的两处清单合起来就是这 9 个） */
 const PHASES42 = ["noop", "blocked", "deferred", "nochange", "unsafe", "failed", "verified", "committed", "dry"];

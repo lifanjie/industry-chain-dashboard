@@ -275,11 +275,15 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   droppedFreshHealth, unknownActions, gitUsable, healthRefreshed, dataDirInRepo, executed, verify, ledger,
   git, brief, briefWrite, converged, stop, needsHuman, dataUnverified, dataHardFail, unactionableBlockers, ms,
   obs, botched?, lockStale?}`
-  ⚠ **两条读法**（都有实测依据，别当成"字段没值 = false"）：
+  ⚠ **三条读法**（都有实测依据，别当成"字段没值 = false"）：
   ① `briefWrite` 是 §N66（2026-09-27）才加的 ⇒ **比它早的轮次没有这个字段**（实测：真台账第 **30** 轮的记录
      里没有 `briefWrite`，而同一份代码在临时根上真跑一轮就有 30 个字段）。缺字段 = **老轮次**，
      不是"证据包写失败了"；要看"哪一轮起可信"就用**同一个诚实口径**（`detailFrom` 是针对 `issueDetail` 的同类机制）。
   ② `botched` **只在回滚轮次**出现（门红回滚前留证的那一轮）；其余轮次没有它 ⇒ 读的时候按"没有这件事"处理。
+  ③ ★ N142：`unactionableBlockers` **在 `--dry` 轮与真跑轮不是一个量** —— dry 那一支**没跑**，报的是
+     **静态**那一问（白名单里**根本没有**动作能修它的 blocker 数，即 `actionIds` 为空）；真跑那一支报的是
+     **动态**那一问（`countBlockers(diagAfter)`：这一轮做完之后**仍在**的 blocker 数，见 `loop_core` 末尾那两行）。
+     ⇒ 别跨轮次直接比这两个数；两个面都**不许**把"blocker 总数"当成"没有可用动作"（旧实现就是这么错的）。
   ⚠ 加字段要同时改这一块，否则 §6 会红。
   ⚠ **嵌套的 `ledger` = 这一轮记账的结果**（★ N138：`record()` 是**逐字段重建**它的 ⇒ `saveLedger` 返回什么、
   这里就得有什么，少一个就是"写进去了读不到"。键集**两面相等**由 `test/test_loop_ledger_view.js` §N138 真跑一轮 +
@@ -1022,6 +1026,24 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N142（`--dry` 的 `unactionableBlockers` 报的是**blocker 总数** ⇒ 与同一份载荷里的 `plan` 自相矛盾；2026-09-28）**：
+  自查（核"哪一格让 agent 判'我修不了、交给人'"）：`--dry` 那一支（`loop_core` 的 dry 早退）把
+  `diag.counts.blocker`（**总数**）直接塞进 `unactionableBlockers`，而真跑那一支用的是 `countBlockers(diagAfter)`
+  （跑完之后仍在的）。实测：真数据根上 `plan` 有 **2** 条 `agent.dossier`、空数据根上有 **13** 条 `data.chain-step`，
+  两个根这一格**都写 1** —— 一份载荷里同时说"我有 13 条动作可做"和"这个 blocker **没有可用动作**"。
+  而"有 blocker 而没有可用动作"正是 N132 聚合面（以及运维 agent）用来判"这不是收敛、要人接"的那一句
+  ⇒ 一个只读 `--json` 的 agent 会据此**放弃一个本来有 13 条动作的问题**。
+  修法（一处 + 一个纯函数）：`loop_core` 新增 `unactionableOf(diag)`（= `actionIds` 为空的 blocker 数，已导出），
+  **dry 那一支**用它（静态那一问）；真跑那一支**一字不动**（动态那一问）—— 两个量都真，但**不是一个量**，
+  所以 §七 的"读法"从两条变三条，明写"别跨轮次直接比"。
+  `--skip`/`--focus` 把动作挡在外面的情形仍由 N44/N45 那两句警告单独说（不塞进这个字段）。
+  常驻化：`test/test_loop_report.js` §N142（3 项：纯函数两方向（有动作 ⇒ 0 / 没动作 ⇒ 计数 / 非 blocker 不算）/
+  **端到端**（空数据根 dry：blocker 1、plan 13 ⇒ 这一格必须是 **0**）/ **真跑那一面没被改**（静态函数只许出现在 dry 那一支））。
+  ⚠ **负向对照实测**：把 dry 那一支换回 `diag.counts.blocker` ⇒ 端到端那条**当场红**
+  （`blocker=1 / plan=13 / unactionableBlockers=1`），第二条（真跑没被改）同时红；恢复后绿。
+  ⚠ 写这条时自己踩了一次**夹具**坑：`runRound` **不传 `steps`** ⇒ 产物面看不见 ⇒ `chain.product-missing`
+  那条 blocker 根本不出现（第一版端到端就是 `blocker=0 / plan=0` 红的）⇒ 夹具必须补 `steps`。
+  判据：`node test/test_loop_report.js` ⇒ **102 项**（99 → 102）；`npm run check` ⇒ **exit 0**。见 roadmap §三百四十七。
 - **N141（**门禁成员资格**没有守卫：磁盘上 27 个 `test_*.js`，3 个不在门里，"为什么不在"只散在散文里；2026-09-28）**：
   起因：`npm run check` 是本仓唯一的门，而**新增一个套件、谁都没接**不会让任何东西变红 ——
   一个几百行的守卫就那样躺在 `test/` 里没人跑（本仓把这类叫"唯一守卫靠人记得跑 = 缺口"，N93/N102/N133 都是它）。

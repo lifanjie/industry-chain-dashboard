@@ -1167,3 +1167,47 @@ N112 当初"不敢加锁"的理由是「锁残留会把无人值守永久卡住�
    没有（也不该）让它们进 `npm run check`；
 ③ 余量：`loop_verify.js` **210/212**、`test_loop.js` **264/266**、`loop_act.js` **309/316**、`loop_diag.js` **346/383**、
    `night_core.js` **432/433**、`test_picks.js` **4114/4115**；④ 主文件 roadmap **1170/1500**（本节加完后的实测）。
+
+## 三百四十七、`--dry` 的 `unactionableBlockers` 报的是**blocker 总数** ⇒ 与同一份载荷里的 `plan` 自相矛盾（N142）（2026-09-28）
+
+**先观测**：`git log -1` = `505e7e5`（N141）、`git status --porcelain` **空**；`--dry` 第 **43** 轮、诊断 5 条（blocker 1）、
+计划 2 条（agent 2）、exit 0。这轮核的是"N132 那句「有 blocker 而**没有可用动作**」到底是**哪个数**在说它"。
+
+**找到了什么**（探针，两个数据根各跑一次 dry）：
+
+| | `counts.blocker` | `plan` | `unactionableBlockers` |
+|---|---|---|---|
+| 真数据根 | **1** | **2** 条 `agent.dossier` | **1** ← 自相矛盾 |
+| 空数据根（把 `--dir` 打错一个字的形态） | **1** | **13** 条 `data.chain-step` | **1** ← 同一个毛病 |
+
+⇒ `--dry` 那一支（`loop_core` 的 dry 早退）把 `diag.counts.blocker`（**总数**）直接塞进这一格，
+而真跑那一支用的是 `countBlockers(diagAfter)`（**跑完之后仍在的**）。而"有 blocker 而没有可用动作"
+正是 N132 聚合面、也是运维 agent 用来判"这不是收敛、要人接"的那一句
+⇒ 一个只读 `--json` 的 agent 会据此**放弃一个本来有 13 条动作的问题**（错的方向与 N136/N140 同族：读数替读者做了错的判断）。
+
+**做了什么**（一处 + 一个纯函数，真跑那一面一字不动）：
+
+| | 改前 | 改后 |
+|---|---|---|
+| `--dry` 轮 | `diag.counts.blocker`（总数） | `unactionableOf(diag)` = **`actionIds` 为空的** blocker 数（**静态**那一问；已从 `loop_core` 导出） |
+| 真跑轮 | `countBlockers(diagAfter)`（跑完之后仍在的） | **一字不动**（**动态**那一问） |
+| 文档 | §七 的"两条读法" | 改"**三条读法**"：明写这两面**不是一个量、别跨轮次直接比**（`--skip`/`--focus` 挡住的情形仍由 N44/N45 两句警告单独说） |
+
+**实测**：真数据根 dry ⇒ `blocker 1 / plan 2 / unactionable **0**`；空数据根 dry ⇒ `blocker 1 / plan 13 / unactionable **0**`；
+纯函数两方向 ⇒ 有动作 `0` / 没动作 `2`（非 blocker 不算）。
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_report.js` | **102 项通过**（99 → 102：§N142 三条） |
+| ⚠ **负向对照**（dry 那一支换回 `diag.counts.blocker` 再跑） | 端到端那条**当场红**（`blocker=1 / plan=13 / unactionableBlockers=1`），"真跑没被改"那条同时红；恢复后绿 |
+| `node scripts/lint.js` / `npm run check` | 6 条规则 ✓ / **exit 0** |
+
+⚠ 写这条时自己踩了一次**夹具**坑：`runRound` **不传 `steps`** ⇒ 产物面看不见 ⇒ `chain.product-missing` 那条 blocker
+根本不出现（第一版端到端是 `blocker=0 / plan=0` 红的）⇒ 夹具补 `steps` 才对。`loop_core.js` **402 → 412**（基线 445）。
+
+**判据命令**：`node test/test_loop_report.js` · `node scripts/loop.js --once --dry --json` · `npm run check`。
+
+**还剩什么**：① 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）——三个面都点着它、白名单里没有动作，这是设计；
+② 同一个字段在 dry / 真跑两面**语义不同**这件事本身仍是"名字不够好"（§七 现在写明了，但没有改名 —— 改名会动机器面契约）；
+③ 余量：`loop_verify.js` **210/212**、`test_loop.js` **264/266**、`loop_act.js` **309/316**、`loop_diag.js` **346/383**、
+   `night_core.js` **432/433**、`test_picks.js` **4114/4115**；④ 主文件 roadmap **1214/1500**（本节加完后的实测）。

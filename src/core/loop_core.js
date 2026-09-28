@@ -197,7 +197,7 @@ async function runRound(opts) {
     executed: [], verify: null, ledger: null,
     git: { head: git.head, branch: git.branch, dirty: git.dirty, ok: git.ok, committed: false, sha: null, reverted: false },
     brief: bw && bw.ok ? bw.path : briefPath, briefWrite: bw, converged: false, stop: false, needsHuman: false, dataUnverified: false, dataHardFail: false,
-    unactionableBlockers: diag.counts.blocker, ms: 0, obs: require("./loop_obs_facts.js").obsFacts(obs, o.steps)
+    unactionableBlockers: unactionableOf(diag), ms: 0, obs: require("./loop_obs_facts.js").obsFacts(obs, o.steps)
   };
   /* ★ N127：轮首钩子（`scripts/loop.js` 用它**刷锁心跳**，并把"第一轮接手了哪把陈旧锁"交回来记进本轮）。 */
   const lockNote = typeof o.onRoundStart === "function" ? o.onRoundStart(n) : null;
@@ -342,6 +342,16 @@ function countBlockers(diag) {
   return ((diag && diag.issues) || []).filter(i => i.level === "blocker").length;
 }
 
+/** ★ N142：**dry 轮**的 `unactionableBlockers` = **静态**那一问：白名单里**根本没有**动作能修它的 blocker 数
+ *  （`actionIds` 为空）。旧写法在这里塞的是 `diag.counts.blocker`（**总数**）⇒ 与同一份 `--json` 载荷里的
+ *  `plan` **自相矛盾**：实测真数据根 `plan` 有 2 条 `agent.dossier`、空数据根有 13 条 `data.chain-step`，
+ *  而这一格都写 1（"有 blocker 而没有可用动作"）—— 那正是 agent 用来判"我修不了、交给人"的那一格。
+ *  真跑那一面是**动态**那一问（`countBlockers(diagAfter)`：跑完之后仍在的），两者量不同、都不许说谎：
+ *  dry 没跑 ⇒ 只能报静态的。`--skip`/`--focus` 把动作挡在外面的情形由 N44/N45 那两句警告单独说。 */
+function unactionableOf(diag) {
+  return ((diag && diag.issues) || []).filter(i => i.level === "blocker" && !((i.actions || []).length)).length;
+}
+
 /** 记台账；台账写失败**必须进结果**（审计 A14：`--json`/`--quiet` 下旧实现完全看不见）
  *  ⚠ 台账是在**提交之后**写的 ⇒ 一个 committed 轮次结束时数据根里总会有一个"刚改过"的 `loop_log.json`。
  *    这是有意的（记账不该被提交失败连累），而它在真实仓库里被 `.gitignore` 覆盖 ⇒ 不会污染工作区，别为"提交后工作区全干净"把它挪到提交之前。
@@ -396,6 +406,6 @@ function sleepSync(ms) {
 
 module.exports = {
   runRound, runLoop, loadLedger, saveLedger, ledgerPath, probeGate, parseLintViolations, sleepSync, gapPlan,
-  dataWrittenIgnored,
+  dataWrittenIgnored, unactionableOf,
   LEDGER_NAME, LEDGER_CAP, BRIEF_DIR, NODE
 };
