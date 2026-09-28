@@ -122,7 +122,47 @@ chk("★ N115：非本机地址 / 坏地址 ⇒ **不探**（判不了），绝�
     return a instanceof Promise && b instanceof Promise;
   })(), "两个都返回 Promise（下面 async 块里看实际结论）");
 
+sec("N116 · 取健康面的**整套流程**（凭据/重试/换会话）已拆进 loop_health_cli —— 搬完不许改变判据");
+const HC116 = require(P("src", "core", "loop_health_cli.js"));
+/* 注入一个假 observer：数它被叫了几次、每次都回什么 ⇒ **不需要真服务**就能验「重试与换会话的判据」。
+ * ⚠ 这两条判据是 N19/N20 抓回来的真缺陷（口令错会连试两次 ⇒ 服务端按 IP 计失败、5 次锁 5 分钟）。 */
+const mkObs116 = (seq) => {
+  let i = 0, calls = 0;
+  return { calls: () => calls, fetchHealth: (url, deps) => { calls++; const step = seq[Math.min(i++, seq.length - 1)]; if (step && step.fail) { if (deps && deps.onFail) deps.onFail(step.fail); return Promise.resolve(null); } return Promise.resolve(step || { level: "ok" }); } };
+};
+const done116 = (async () => {
+  const noUrl116 = HC116.create({ observer: mkObs116([{ level: "ok" }]), log: () => { } });
+  chk("★ N116：没给任何地址/凭据 ⇒ `hUrl:null` 且**取数件是 null**（不替人假设那里该有服务）",
+    noUrl116.hUrl === null && noUrl116.fetchHealth === null,
+    "hUrl=" + JSON.stringify(noUrl116.hUrl) + " fetchHealth=" + JSON.stringify(noUrl116.fetchHealth));
+  chk("★ N116：只给会话表（没给 URL）⇒ 自己解析出默认地址（N115 的行为搬过来没变）",
+    HC116.create({ healthSession: "x/sessions.json", observer: mkObs116([{ level: "ok" }]), log: () => { } }).hUrl === "http://127.0.0.1:8008/api/health",
+    String(HC116.create({ healthSession: "x", observer: mkObs116([]), log: () => { } }).hUrl));
+  const retry116 = mkObs116([{ fail: "连接失败" }, { level: "ok" }]);
+  const gotRetry = await HC116.create({ healthUrl: "http://127.0.0.1:9/api/health", observer: retry116, log: () => { } }).run();
+  chk("★ N116：**连接层**一次性失败 ⇒ 重试一次并成功（实测 ECONNRESET 那种抖动；别的失败不重试）",
+    !!gotRetry.health && retry116.calls() === 2, "calls=" + retry116.calls() + " health=" + JSON.stringify(gotRetry.health));
+  const oneShot116 = mkObs116([{ fail: "HTTP 500" }]);
+  const got500 = await HC116.create({ healthUrl: "http://127.0.0.1:9/api/health", observer: oneShot116, log: () => { } }).run();
+  chk("★ N116 负向：HTTP 500 ⇒ **不重试**（一次就够）—— 别把服务器给出的判断当网络抖动",
+    got500.health === null && oneShot116.calls() === 1 && got500.fail === "HTTP 500",
+    "calls=" + oneShot116.calls() + " fail=" + got500.fail);
+  const u401116 = mkObs116([{ fail: "HTTP 401" }]);
+  const got401 = await HC116.create({ healthUrl: "http://127.0.0.1:9/api/health", healthCookie: "dsh_sid=x", observer: u401116, log: () => { } }).run();
+  chk("★ N116（N19 的判据，搬完仍在）：带着会话被 401 拒 ⇒ 因「没有账号可换」而**绝不重复取**（连试两次会锁 IP）",
+    got401.health === null && u401116.calls() === 1 && got401.fail === "HTTP 401",
+    "calls=" + u401116.calls() + " fail=" + got401.fail);
+  const lines116 = [];
+  await HC116.create({ healthUrl: "http://127.0.0.1:9/api/health", observer: mkObs116([{ fail: "连接失败" }, { fail: "连接失败" }]), log: (s) => lines116.push(s) }).run();
+  chk("★ N116：取不到时**日志要说清为什么 + 怎么给凭据**（`取不到（地址：原因 —— …）`），不是只印一句取不到",
+    lines116.length === 1 && /^健康观测：取不到（/.test(lines116[0]) && /连接失败/.test(lines116[0]) && /--health-cookie/.test(lines116[0]),
+    String(lines116[0]).slice(0, 120));
+})();
+
 (async () => {
+  /* ⚠ **N116 那一段必须 await**：它是另一个 async IIFE，不等它跑完就 `H.done()` 会把那 6 条判据整段吞掉
+   *   （实测踩到：套件报 16 项而 N116 只跑了前 2 条）。 */
+  await done116;
   /* ★ N115（真 TCP）：起一个本机服务 ⇒ 探到「通」；停掉后同一个端口 ⇒ 探到「不通」；远端/坏地址 ⇒ **不探**（判不了）。
    *   只比返回值的形状（上面那条静态断言）证明不了"真的去连了"—— 这里让端口状态说话。 */
   const srv115 = require("net").createServer();

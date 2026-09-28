@@ -594,76 +594,16 @@ async function main() {
   /* 轮首的观测输入之一：/api/health。取不到就记"未观测"——**不猜等级**，也不拿 401 的 JSON 冒充健康面。
    * ★ 会话**过期也能自己救**（2026-09-27）：拿不到会话且给了账号 ⇒ POST /api/auth/login 换一个；
    *   会话被拒（HTTP 401）时**再换一次并重取**（无人值守不必人工定期换 cookie）。 */
-  const loginUrl = (() => { try { return new URL(o.healthUrl).origin + "/api/auth/login"; } catch (e) { return null; } })();
-  let healthCookie = o.healthCookie || null, loginTried = false, loginNote = "", relogin = 1;
-  const postJson = (url, body) => new Promise((resolve) => {
-    let lib = null;
-    try { lib = /^https:/.test(url) ? require("https") : require("http"); } catch (e) { resolve({ error: "取不到 http 模块" }); return; }
-    const u = new URL(url), data = Buffer.from(JSON.stringify(body), "utf8");
-    let req = null;
-    try {
-      req = lib.request({ hostname: u.hostname, port: u.port || (u.protocol === "https:" ? 443 : 80),
-        path: u.pathname + u.search, method: "POST", timeout: 8000,
-        headers: { "Content-Type": "application/json", "Content-Length": data.length } }, (res) => {
-        let b = ""; res.setEncoding("utf8");
-        res.on("data", (d) => { b += d; });
-        res.on("end", () => {
-          let j = null; try { j = JSON.parse(b); } catch (e) { j = null; }
-          resolve({ code: res.statusCode, json: j, cookie: ((res.headers["set-cookie"] || [])[0] || "").split(";")[0] });
-        });
-      });
-    } catch (e) { resolve({ error: String(e.message || e) }); return; }
-    req.on("timeout", () => { try { req.destroy(); } catch (e) { /* 已关 */ } resolve({ error: "登录请求超时" }); });
-    req.on("error", (e) => resolve({ error: "登录请求失败：" + String(e.message || e) }));
-    req.write(data); req.end();
+  /* ★ N115：整块凭据/取数/重试/换会话已搬进 `src/core/loop_health_cli.js`（本文件曾 806 行 ⇒ 按纪律拆分）。
+   *   接口很小：`hUrl`（解析后的地址，探活共用）、`fetchHealth`（复验用）、`run()`（取一次并把"为什么没取到"讲清楚）。 */
+  const hc = require("../src/core/loop_health_cli.js").create({
+    healthUrl: o.healthUrl, healthCookie: o.healthCookie, healthSession: o.healthSession,
+    healthUser: o.healthUser, healthPass: o.healthPass, port: process.env.PORT,
+    observer: observeMod, log: console.log, quiet: o.json
   });
-  /* 用账号换一次会话。⚠ **失败不重试**：服务端按 IP 计失败次数（5 次锁 5 分钟），重试会把运维自己锁在门外。
-   * ⚠ 密码与 cookie 都不进日志（只报成功/失败与 HTTP 码）。 */
-  const ensureCookie = async () => {
-    if (healthCookie) return healthCookie;
-    if (loginTried || !loginUrl || !o.healthUser || !o.healthPass) return null;
-    loginTried = true;
-    const r = await postJson(loginUrl, { name: o.healthUser, pass: o.healthPass });
-    if (r.cookie && /^dsh_sid=/.test(r.cookie)) { loginNote = "凭据登录成功（会话已换到；密码与 cookie 都不打印）"; healthCookie = r.cookie; }
-    else loginNote = "凭据登录失败：" + (r.error || ("HTTP " + r.code + " " + ((r.json && r.json.error) || "")));
-    return healthCookie;
-  };
-  let healthFail = null;
-  /* ★ N115：**同一个解析结果贯穿取数与探活**（此前只有 `--health-url` 才去取健康面 ⇒ 给了凭据却不取，等于白给）。
-   *   给了 URL 就用它；否则**只在人已给出凭据**时用 `PORT`/默认 8008（没人配过就别替人假设那里该有服务）。 */
-  const hUrl = o.healthUrl || ((o.healthCookie || o.healthSession || o.healthUser) ? "http://127.0.0.1:" + (process.env.PORT || "8008") + "/api/health" : null);
-  const onFail = (why) => { healthFail = why; };
-  const fetchOnce = () => observeMod.fetchHealth(hUrl, { timeoutMs: 8000, cookie: healthCookie, sessionFile: o.healthSession, onFail: onFail });
-  /* ⚠ **连接层**的一次性失败要重试一次（2026-09-27 实测）：数据动作跑完 25–36s 后，**第一次**连接会拿到
-   *   `ECONNRESET`（实测 2ms），400ms 后同一进程同一 cookie 立刻 200（监听 pid 没变、服务没重启）。
-   *   不重试的后果：复验那次取不到 ⇒ 记「无法复验：health.warn」⇒ 整轮 failed（连续两轮复现）。
-   *   只重试**连接层**（`连接失败`）；HTTP 状态码与"形状不像健康面"**不重试** —— 那是服务器给出的判断。 */
-  const fetchOnceRetry = async () => {
-    let h = await fetchOnce();                 /* ⚠ 这里必须调**原始**那个：调自己会无限递归 */
-    if (!h && /连接失败/.test(healthFail || "")) { await new Promise(r => setTimeout(r, 600)); h = await fetchOnce(); }
-    return h;
-  };
-  const fetchHealth = hUrl ? async () => {
-    healthFail = null;
-    await ensureCookie();
-    const used = healthCookie;                     /* 本次是否**带着会话**去取（决定要不要换会话重试） */
-    let h = await fetchOnceRetry();
-    /* ⚠ 只在"**本来有会话**、却被服务端拒了"时才换会话重试：否则口令错会连试两次
-     *   （服务端按 IP 计失败次数，5 次锁 5 分钟）—— 这是测试 N19 抓到的真缺陷。 */
-    if (!h && used && /HTTP 401/.test(healthFail || "") && relogin > 0 && o.healthUser && o.healthPass) {
-      relogin--; healthCookie = null; loginTried = false;             /* 会话过期 ⇒ 换一次并重取 */
-      if (await ensureCookie()) { healthFail = null; h = await fetchOnceRetry(); }
-    }
-    return h;
-  } : null;
+  const hUrl = hc.hUrl, fetchHealth = hc.fetchHealth;
   let health = null;
-  if (fetchHealth) {
-    health = await fetchHealth();
-    if (!o.json) console.log("健康观测：" + (health ? (health.level || "?") + " · " + health.headline
-      : "取不到（" + o.healthUrl + (healthFail ? "：" + healthFail : "") +
-        (healthFail && !healthCookie ? " —— /api/health 需要登录凭据：给 --health-cookie，或账号 --health-user/--health-pass（环境变量 DSH_HEALTH_*），本机门户也可 --health-session=<数据根>/sessions.json" : "") + "）") +
-      (loginNote ? "　｜ " + loginNote : ""));
-  }
+  if (fetchHealth) health = (await hc.run()).health;
 
   const common = {
     root: ROOT, dir: o.dir, steps: steps, health: health, fetchHealth: fetchHealth,
