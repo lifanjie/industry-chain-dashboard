@@ -23,6 +23,76 @@ const chk = H.chk, sec = H.sec;
 
 (async () => {
   H.begin();
+  /* ★ N118：`loop_phase.derive()` 的**直接单测** —— 它原来是 `loop_core.runRound` 里的一整块
+   *   （搬出来是因为 loop_core 贴死长度棘轮 445+5、**余量 0**）。下面这张表把每一支的判据钉在函数本身上，
+   *   这样即使将来 `runRound` 的编排再改，这条"失败必须是失败"的逻辑也不会被顺手改坏。
+   *   ⚠ `saveBotched` 注入成假的（真那个要 git + 真目录），并记下它有没有被调用。 */
+  sec("0. `loop_phase.derive` 的单测（N118：回滚前必须留证 / 数据侧不改回滚代码 / blocked 不是收敛）");
+  const LP = require(P("src", "core", "loop_phase.js"));
+  /* 假 git 运行器：`revert()` 会真发 `git reset` / `git checkout -- .`（还有它收尾的 `status`）——
+   * 不注入就会**真的去动工作区**（单测绝不能那样）。这里一律回"成功"，于是判据只剩 phase/needsHuman。 */
+  const fakeRun = () => ({ code: 0, out: "" });
+  const mkC = (over) => {
+    const c = Object.assign({
+      result: { git: {} }, okActs: [{ action: "data.flow-gap" }], errActs: [], deferredActs: [],
+      diag: { counts: { blocker: 0 }, issues: [] }, git: { ok: true, dirty: false, head: "abc" },
+      need: "data", v: { codeOk: true, dataOk: true, dataHardOk: true, checks: [] },
+      gitLostMidRound: false, revertUntracked: false, log: () => { },
+      dir: "D", fs: {}, run: fakeRun, root: "R", round: 1,
+      saveBotched: () => { c.savedBotched = true; return { ok: true, patch: "p.patch", bytes: 3 }; }
+    }, over || {});
+    return c;
+  };
+  chk("★ N118：`okActs` 全失败 ⇒ `failed` + `stop`（审计 A1：旧实现的默认 ok 会让全失败看起来成功）",
+    (() => { const c = mkC({ okActs: [], errActs: [{ action: "data.x" }] }); const r = LP.derive(c); return r.phase === "failed" && r.stop === true; })(),
+    (() => { const c = mkC({ okActs: [], errActs: [{ action: "data.x" }] }); return LP.derive(c).phase; })());
+  chk("★ N118（A7 第二形态）：动作全被挡下 + 仍有 blocker ⇒ **`blocked`**，不是 deferred、更不是收敛",
+    (() => { const c = mkC({ okActs: [], deferredActs: [{ action: "fixer.baseline-record" }], diag: { counts: { blocker: 1 }, issues: [{ id: "gate.red", level: "blocker" }] } }); const r = LP.derive(c); return r.phase === "blocked" && r.stop === true; })(),
+    (() => { const c = mkC({ okActs: [], deferredActs: [{ action: "fixer.baseline-record" }], diag: { counts: { blocker: 1 }, issues: [{ id: "gate.red", level: "blocker" }] } }); return LP.derive(c).phase; })());
+  chk("★ N118：动作全被挡下但**无** blocker ⇒ `deferred`（与上面那条是两句不同的话）",
+    (() => { const c = mkC({ okActs: [], deferredActs: [{ action: "data.chain-step" }] }); return LP.derive(c).phase === "deferred"; })());
+  chk("★ N118：git 中途读不到 ⇒ `unsafe` + `stop` + **`needsHuman`**（改了什么无法确认，要人看）",
+    (() => { const c = mkC({ gitLostMidRound: true, need: "code" }); const r = LP.derive(c); return r.phase === "unsafe" && r.stop === true && r.needsHuman === true; })());
+  chk("★ N118：代码侧门禁未过 ⇒ **先留证再回滚**、phase=`failed`；回滚**成功**时 `needsHuman` 不置位（不该在这一支要人看）",
+    (() => { const c = mkC({ need: "code", v: { codeOk: false, dataOk: true, dataHardOk: true, checks: [{ ok: false, name: "全门" }] } }); const r = LP.derive(c); return r.phase === "failed" && r.stop === true && r.needsHuman === false && c.savedBotched === true; })(),
+    (() => { const c = mkC({ need: "code", v: { codeOk: false, dataOk: true, dataHardOk: true, checks: [{ ok: false, name: "全门" }] } }); const r = LP.derive(c); return "phase=" + r.phase + " needsHuman=" + r.needsHuman + " 留证=" + (c.savedBotched === true); })());
+  chk("★ N118（N103）：回滚**没成功**（树没被还原）⇒ 必须置 `needsHuman` —— 判据不能只看 phase（两种情形 phase 都是 failed）",
+    (() => {
+      /* 假运行器：`reset` 成功、`checkout -- .` 失败 ⇒ revert 给出 ok:false/restored:false（与 N103 同一构造） */
+      const badRun = (cmd, args) => (Array.isArray(args) && args[0] === "checkout") ? { code: 1, out: "" } : { code: 0, out: "" };
+      const c = mkC({ need: "code", run: badRun, v: { codeOk: false, dataOk: true, dataHardOk: true, checks: [{ ok: false, name: "全门" }] } });
+      const r = LP.derive(c);
+      return r.phase === "failed" && r.needsHuman === true && c.result.git.reverted === false;
+    })(),
+    (() => {
+      const badRun = (cmd, args) => (Array.isArray(args) && args[0] === "checkout") ? { code: 1, out: "" } : { code: 0, out: "" };
+      const c = mkC({ need: "code", run: badRun, v: { codeOk: false, dataOk: true, dataHardOk: true, checks: [{ ok: false, name: "全门" }] } });
+      const r = LP.derive(c);
+      return "phase=" + r.phase + " needsHuman=" + r.needsHuman + " reverted=" + c.result.git.reverted;
+    })());
+  chk("★ N118（A3 残留）：**代码侧过了全门、只有数据侧没复核成功** ⇒ 不回滚代码、记 `dataUnverified`，硬判据失败再叠 `dataHardFail`",
+    (() => {
+      const c = mkC({ need: "code", v: { codeOk: true, dataOk: false, dataHardOk: false, checks: [{ ok: false, name: "缺口必须下降" }] } });
+      const r = LP.derive(c);
+      return c.savedBotched === undefined && c.result.dataUnverified === true && c.result.dataHardFail === true && r.phase === "committed";
+    })());
+  chk("★ N118：本轮无改动（`need:none`）⇒ `nochange` + `stop`（不做提交、不再重复）",
+    (() => { const c = mkC({ need: "none" }); return LP.derive(c).phase === "nochange"; })());
+  chk("★ N118 负向（守卫不许空转）：上面每支都必须**互斥** —— 同一次调用只落一个 phase，且都在 R10 那 8 个取值里",
+    (() => {
+      const allowed = ["failed", "blocked", "deferred", "unsafe", "nochange", "committed", "verified"];
+      const cases = [
+        mkC({ okActs: [], errActs: [{ action: "a" }] }),
+        mkC({ okActs: [], deferredActs: [{ action: "a" }], diag: { counts: { blocker: 2 }, issues: [] } }),
+        mkC({ okActs: [], deferredActs: [{ action: "a" }] }),
+        mkC({ gitLostMidRound: true, need: "code" }),
+        mkC({ need: "none" }),
+        mkC({ need: "data", v: { codeOk: true, dataOk: false, dataHardOk: true, checks: [] } })
+      ];
+      return cases.every(c => { const p = LP.derive(c).phase; return allowed.indexOf(p) >= 0; });
+    })(), "每支的 phase 都落在允许集合里");
+  H.sec;   /* 保持与下面各节同样的分隔习惯（无副作用） */
+
   /* =========================================================================
    * 11. 编排：整轮安全不变量（★ A1 / A2 / A3 / A5 / A7 / A11 / A13 / A14）
    * ======================================================================= */

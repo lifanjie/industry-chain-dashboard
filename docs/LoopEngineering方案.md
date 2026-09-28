@@ -1011,6 +1011,24 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N118（还拆分债：`loop_core.js` **450 = 基线 445 + 容差 5、余量 0** ⇒ 把「phase 派生」整块搬进 `loop_phase.js`；2026-09-28）**：
+  上一轮结束时逐文件量长度：`loop_core.js` **450/450**（**余量 0** —— 任何一行都会被长度棘轮判违例）、
+  `loop_diag.js` 382/383、`night_core.js` 432/433、`test_picks.js` 4114/4115 全在 1 行以内。
+  按本仓纪律（热点文件只许拆分）先把**最贴顶**的那个拆开：把 `runRound` 里的「phase 派生」整块
+  （约 65 行：`if/else if/else` 全链 + 回滚前留证 + 数据侧记账）搬进 **`src/core/loop_phase.js`**。
+  `loop_core.js` **450 → 394**（回到基线 445 以内）、新模块 92 行。
+  ⚠ **只搬不改**：每一条分支的判据、日志文案、`needsHuman` 的置位一字未动；`committed`/`verified` 那两个
+  **取值形状**也照搬（提交清单与提交动作留在 `loop_core`，它接着把形状改写成真结论）。
+  ⚠ 这块是审计里最要紧的一段（A1 全失败必须 failed / A7 第二形态有 blocker 时必须 `blocked` /
+  A3 残留「数据侧没复核成功**绝不**回滚代码」/ N2 硬判据失败退出码非 0 / N43 回滚先留证 / N103 回滚失败要人看），
+  所以**搬完立刻补上它此前没有的直测**：`test_loop_round.js` §0 用**注入的假 git 运行器**
+  （`revert()` 会真发 `git reset`/`git checkout -- .` —— 不注入就会动真工作区）把每一支钉在函数本身上，
+  8 项，含两条负向（回滚**成功**时不置 `needsHuman` ↔ 回滚**失败**时必须置）。
+  ⚠ 顺手被门禁抓出一处**判据自身的漂移**：`constraints` 的 `loop-phases`（口径 = 「`result.phase` 被赋值的取值个数」）
+  **只扫 `loop_core.js`** ⇒ 搬走后从 **8 掉到 5**。这不是"phase 变少了"，是**判据的真相源写死在文件名上** ——
+  已把它改成**两个文件都读**（口径不变），当场回到 8。这正是 ⓖ 那条 claim 想防的事，只不过这次它抓到的是**自己**。
+  判据：`node test/test_loop_round.js` ⇒ **44 项**（35 → 44：新增 §0 的 8 项 + 负向那一条）、
+  `node scripts/constraints.js --check` ⇒ 通过（`loop-phases` 8 / `src-modules` 88）、`npm run check` ⇒ exit 0（见 §三百二十三）。
 - **N117（明日作战单的**命令行入口一直是坏的**，而两种测试都绕过了它；顺带把停滞 4 天的作战单刷新回来；2026-09-28）**：
   顺着 N115「默认那一轮到底能说什么」继续核**健康面报的错到底是不是真的**。带凭据读健康面得 `level=error`，
   逐条查下去，`明日作战单落后（数据日 2026-09-24 < 最后交易日 2026-09-28）`这条是**真的**：

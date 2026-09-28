@@ -763,3 +763,67 @@ node src/core/night_core.js          # 它自己文件头第 24 行就写着这�
 不是代码缺陷，改它要有实测依据；② **加锁**仍未做（要拍板"锁死了谁清"）；
 ③ 拆分债：`night_core.js` **432/433**（只剩 1 行）、`test_picks.js` **4114/4115**（只剩 1 行）、
 `loop_core.js` 450/450 —— **这三个文件现在都只剩 ≤1 行余量**，下一轮任何改动都得先拆分。
+
+## 三百二十三、还拆分债：`loop_core.js` 450 = 基线 445 + 容差 5、**余量 0** ⇒ 把「phase 派生」搬出来（N118）（2026-09-28）
+
+**先观测**：`git log -1` = `7f2e575`（N117）、`git status --porcelain` **空**；
+`node scripts/loop.js --once --dry` ⇒ 诊断 7 条、**exit 0**、`门禁探针 lint：全绿`。
+上一轮结束时逐文件量长度，**四个文件都只剩 ≤1 行余量**：
+
+| 文件 | 现况 | 后果 |
+|---|---|---|
+| `src/core/loop_core.js` | **450**（基线 445 + 容差 5） | **余量 0** —— 加一行就判违例 |
+| `src/core/loop_diag.js` | 382（基线 378） | 余量 1 |
+| `src/core/night_core.js` | 432（基线 428） | 余量 1 |
+| `test/test_picks.js` | 4114（基线 4110） | 余量 1 |
+
+**做了什么**：按本仓纪律（热点文件只许拆分）先把**最贴顶**的那个拆开 —— 把 `runRound` 里的「phase 派生」
+整块（约 65 行：`if/else if/else` 全链 + 回滚前留证 + 数据侧记账）搬进新模块 `src/core/loop_phase.js`。
+
+| | 改前 | 改后 |
+|---|---|---|
+| `src/core/loop_core.js` | **450 行** | **394 行**（回到基线 445 以内） |
+| `src/core/loop_phase.js` | （不存在） | **92 行** |
+
+⚠ **只搬不改**：每一条分支的判据、日志文案、`needsHuman` 的置位一字未动；`committed`/`verified` 那两个
+**取值形状**也照搬（提交清单与提交动作强耦合，仍留在 `loop_core`，它接着把形状改写成真结论）。
+
+⚠ 这块是审计里**最要紧**的一段：A1（全失败必须 `failed`，旧实现的默认 ok 会让失败看起来成功）、
+A7 第二形态（计划非空但动作全被挡下时，若还有 blocker **必须记 `blocked`**）、
+A3 残留（**只有**数据侧没复核成功时**绝不回滚**已过 `npm run check` 的代码）、
+N2（硬判据失败 ⇒ 即使代码提交了退出码也非 0）、N43（回滚**之前**先留证）、N103（回滚**没成功**也要人看）。
+⇒ 搬完**立刻补上它此前没有的直测**：
+
+| 判据（`test_loop_round.js` §0，注入假 git 运行器） | 实测 |
+|---|---|
+| `okActs` 全失败 | `failed` + `stop` |
+| 动作全被挡下 + **有** blocker | **`blocked`**（不是 deferred、更不是收敛） |
+| 动作全被挡下 + **无** blocker | `deferred`（与上面是两句不同的话） |
+| git 中途读不到 | `unsafe` + `stop` + **`needsHuman`** |
+| 代码侧门禁未过 | **留证被调用**、`failed`；回滚**成功**时 `needsHuman` **不**置位 |
+| 回滚**没成功**（树没被还原） | `needsHuman` **必须**置位（N103 —— 判据不能只看 phase，两种情形 phase 都是 `failed`） |
+| 代码过门、只有数据侧没复核成功 | **不回滚代码**、记 `dataUnverified`，硬判据失败再叠 `dataHardFail` |
+| `need:none` | `nochange` + `stop` |
+| 负向：上面每支的 phase 都必须落在 R10 那 8 个取值里 | 通过 |
+
+⚠ **机械注意**：`revert()` 会**真发** `git reset` / `git checkout -- .` ⇒ 单测必须注入假运行器，
+否则单测会去动真工作区（本节已注入）。
+
+⚠ 顺手被门禁抓出一处**判据自身的漂移**：`constraints` 的 `loop-phases`（口径 =「`result.phase` 被赋值的取值个数」）
+**只扫 `loop_core.js`** ⇒ 搬走后从 **8 掉到 5**。这不是「phase 变少了」，是**判据的真相源写死在文件名上** ——
+已把它改成**两个文件都读**（口径不变），当场回到 8。这正是 ⓖ 那条 claim 想防的事，只不过这次它抓到的是**自己**。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_round.js` | **44 项通过**（35 → 44：新增 §0 八项 + 两条负向） |
+| 11 套其余环路套件 | **全部 exit 0** |
+| `node scripts/constraints.js --check` | 通过（`loop-phases` **8** / `src-modules` **88**） |
+| `npm run check` | **exit 0**，**277.4s** |
+
+**判据命令**：`node test/test_loop_round.js` · `node scripts/constraints.js --check` · `npm run check`。
+
+**还剩什么**：① **加锁**仍未做（要拍板"锁死了谁清"）；② 健康 `error` 的剩余成因**在上游**（09-28 07:05 整轮抓取 0 只 + 东财限流降级腾讯）；
+③ 拆分债：`loop_diag.js` **382/383**、`night_core.js` **432/433**、`test_picks.js` **4114/4115** —— 都只剩 **1 行**，
+下一轮动它们之前得先拆；`loop_core.js` 本轮已从 450 降到 **394**（腾出 56 行）。

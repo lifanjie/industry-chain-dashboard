@@ -117,8 +117,12 @@ function loopRecentDays() {
 function loopPhases() {
   try {
     const names = new Set();
-    read(path.join("src", "core", "loop_core.js")).split("\n").filter(l => /result\.phase\s*=/.test(l))
-      .forEach(l => (l.match(/"([a-z]+)"/g) || []).forEach(q => names.add(q.slice(1, -1))));
+    /* ★ N118：phase 派生搬进了 `loop_phase.js` ⇒ **两处都要读**（口径不变，仍是"`result.phase` 被赋值的那几个
+     *   取值"）。⚠ 那天它当场抓出真漂移：只读 `loop_core.js` 会从 8 掉到 5 —— 判据盯的是**取值集合**，
+     *   不是"写在哪个文件里"。 */
+    ["loop_core.js", "loop_phase.js"].forEach(f =>
+      read(path.join("src", "core", f)).split("\n").filter(l => /result\.phase\s*=/.test(l))
+        .forEach(l => (l.match(/"([a-z]+)"/g) || []).forEach(q => names.add(q.slice(1, -1)))));
     names.delete("dry");
     return names.size;
   } catch (e) { return null; }

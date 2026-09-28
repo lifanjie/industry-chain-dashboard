@@ -283,71 +283,15 @@ async function runRound(opts) {
   result.verify = { ok: v.ok, codeOk: v.codeOk, dataOk: v.dataOk, level: v.level, applicable: v.applicable, checks: v.checks };
   v.checks.forEach(c => log("    " + (c.ok ? "✓" : "✗") + " " + c.name + " —— " + c.detail));
 
-  /* ---- phase 一律从 executed + 阶梯的**分档**结论派生
-   *   （审计 A1：旧实现的默认 "ok" 会让全失败看起来成功） ---- */
-  const codeFailed = need === "code" && v.codeOk === false;
-  const dataFailed = need !== "none" && v.dataOk === false;
-  let hint = "";
-  if (!okActs.length) {
-    /* ★ A7 的**第二形态**（独立复核实跑抓到）：计划**非空**、但动作全被闸门挡下时，旧逻辑只记
-     *   `deferred`；若此时还有 blocker，退出码就是 0 —— 门禁红了 + 只剩 baseline 类动作 ⇒
-     *   之后每一轮都 deferred + exit 0，cron 永远绿、永远不修。
-     *   所以：**有 blocker 时一律记 `blocked`**。"有动作但一个都没做成"与"没事可做"是两回事，
-     *   前者更接近"我修不了"，必须让 cron 看出来。 */
-    const blockedNow = !errActs.length && diag.counts.blocker > 0;
-    result.phase = errActs.length ? "failed" : (blockedNow ? "blocked" : "deferred");
-    result.stop = true;
-    log(errActs.length
-      ? "  ✗ " + errActs.length + " 个动作全部失败 ⇒ 本轮 `failed`（旧实现这里会报 ok / 退出码 0）"
-      : blockedNow
-        ? "  ⚠ " + deferredActs.length + " 个动作都没做成（闸门 / 步骤自己的守卫），且仍有 " + diag.counts.blocker +
-          " 条 blocker ⇒ 记 `blocked`（**不是 deferred、更不是收敛**）：" +
-          diag.issues.filter(i => i.level === "blocker").map(i => i.id).join("、")
-        : "  · 没有动作真正执行（" + deferredActs.length + " 个 deferred/pending/skipped）且无 blocker ⇒ 本轮 `deferred`，不算成功");
-  } else if (gitLostMidRound) {
-    result.phase = "unsafe";
-    result.stop = true;
-    result.needsHuman = true;
-    log("  ⚠ 本轮记 `unsafe`：git 中途读不到 ⇒ **改了什么无法确认**（已跑的门禁" + (v.codeOk ? "通过" : "未过") +
-      "）⇒ 请人工 `git status` 看一眼工作区再决定");
-  } else if (need === "none") {
-    result.phase = "nochange";
-    result.stop = true;
-    log("  · 动作成功但**没有产生任何文件改动**（也无数据变动需要复验）⇒ 本轮 `nochange`，不做提交、不再重复");
-  } else if (codeFailed) {
-    /* ★ N43：**先留证再回滚**（假红门实测过一次；`revert()` 按整棵树还原，不留证就等于直接销毁这一轮的活） */
-    const botched = saveBotched(dir, { fs: fsx, run: run, root: root, round: n, head: git.head,
-      reason: v.checks.filter(c => !c.ok).map(c => c.name).join("、") });
-    result.botched = botched;
-    log(botched.ok
-      ? "  · 回滚前先留证：" + botched.patch + "（" + botched.bytes + " 字节" +
-        (botched.untracked ? "，另有 " + botched.untracked + " 个未跟踪文件只列了名字" : "") + "）"
-      : "  ⚠ 回滚前留证失败（" + botched.error + "）：树照样回滚，但这一轮的改动**没有副本**");
-    const rv = gitMod.revert(root, run, { untracked: !!o.revertUntracked, startDirty: !!git.dirty });
-    result.git.reverted = rv.ok;
-    if (!rv.ok) result.needsHuman = true;   /* ★ N103：`skipped`（拒绝回滚）与 `failed`（树没被还原）**都要人看** —— 旧实现只盖了前者。 */
-    result.phase = "failed"; result.stop = true;
-    log("  ✗ 代码侧门禁未过 ⇒ " + (rv.skipped ? "**拒绝回滚**：" : "回滚：") + rv.detail);
-  } else if (dataFailed && need !== "code") {
-    result.phase = "failed";
-    result.stop = true;
-    log("  ✗ 数据复验未过（数据动作无需回滚，但**本轮不算成功**）");
-  } else {
-    /* 走到这里 = 代码侧过了全门（或本轮只有数据动作且复验通过）。
-     * ★ A3 残留的修法：`need==="code"` 时若**只有数据侧**没通过/无法复验，
-     *   **绝不该回滚已经过 `npm run check` 的代码改动** —— 那正是原缺陷的形态
-     *   （一条 HTTP 健康探测返回 null 就会把同轮的代码活一起丢掉）。
-     *   数据侧的事实如实记在 verify 里，并在汇总里点出来。 */
-    if (dataFailed) {
-      result.dataUnverified = true;
-      /* ★ N2：硬判据（缺口必须下降 / 存档可读天数不得减少 / 不得冒出新 blocker）失败时，
-       *   即使代码侧过了全门、把代码提交了，本轮也必须让**退出码非 0** ——
-       *   否则"存档被改坏了"这种轮次会以 0 退出，cron 永远看不出。 */
-      result.dataHardFail = v.dataHardOk === false;
-      log("  ⚠ 数据侧未复验通过（" + v.checks.filter(c => !c.ok).map(c => c.name).join("、") +
-        "）—— 代码侧已过全门，**不回滚**；这两件事分开记（旧实现会把代码一起回滚）" +
-        (result.dataHardFail ? "；⚠ 其中含**硬判据**失败 ⇒ 本轮退出码非 0" : ""));
-    }
+  let hint = "";   /* 提交成功后由 `gitMod.revertHint` 填；`derive()` 里那个 hint 只是占位（从不写） */
+  /* ★ N118：整块 phase 派生已搬进 `loop_phase.js`（本文件贴死长度棘轮 445+5，**余量 0**）。
+   *   它连 `committed`/`verified` 的形状一起给；下面只在真提交时把它改写成结论。 */
+  require("./loop_phase.js").derive({
+    result: result, okActs: okActs, errActs: errActs, deferredActs: deferredActs, diag: diag, git: git,
+    need: need, v: v, gitLostMidRound: gitLostMidRound, revertUntracked: o.revertUntracked, log: log,
+    dir: dir, fs: fsx, run: run, root: root, round: n, saveBotched: saveBotched
+  });
+  if (result.phase === "committed") {
     if (need === "code") {
       /* ★ A5：提交清单必须在**门禁跑完之后**再取一次 —— `npm run check` 自己会重写
        * `docs/结构体检报告.md`，用跑之前的快照当 pathspec 会漏掉它、提交后工作区仍然是脏的。 */
