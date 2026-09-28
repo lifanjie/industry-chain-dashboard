@@ -1139,3 +1139,40 @@ N112 当初"不敢加锁"的理由是「锁残留会把无人值守永久卡住�
 ② `loop_core.js` **445 = 基线 445**（容差 5 ⇒ 实际余 **5** 行）⇒ 下一处改动必须压缩注释或拆分；`loop_verify.js` **210/212** 同理；
 ③ 三种读者（人看面 / 台账 / 证据包）现在都带参数与「被挡下」，但它们**各写了一遍文案**（三处 log / 字段 / 渲染）—— 没有共同的「这一轮本来能做多少」结构；
 ④ 余量：`test_loop.js` **264/266**、`loop_act.js` **309/316**、`loop_diag.js` **346/383**；主文件 roadmap **1142/1500**（本节加完后的实测）。
+
+## 三百五十六、还拆分债：`loop_core.js` 445 = 基线 445 ⇒ 搬出"计划 + 参数差集"并给出**减法账**（N151）（2026-09-28）
+
+**先观测**：`git log -1` = `0891559`（N150）、`git status --porcelain` **空**；每轮开头照例看一遍热点文件余量 ⇒
+**`loop_core.js` 445 = 基线 445**（容差 5 ⇒ 实际余 **5** 行）：N144–N150 七轮里我在它上面连着加了七处补丁。
+
+**做了什么**（按本仓既定做法「热点文件只许拆分」）：
+
+| | 改前 | 改后 |
+|---|---|---|
+| 计划 + 参数差集住在哪 | `loop_core.js` 里 7 行（N148/N149 三轮加的补丁） | `src/core/loop_plan_facts.js`（Loop Engineering **第十九件**），`loop_core` 只剩 **2 行**调用 |
+| `loop_core.js` 行数 | **445 = 基线 445**（余 5） | **437**（余 **13**） |
+| 减法账 | 五个平行列表，读者自己减 | 新模块同时给 `all`（**全量**）⇒ 记录新增 `planAll` ⇒ `planAll ≥ plan.length` 成了可断言的不变量 |
+| 身份键 | 散在 `loop_core` 的行内 | 与 `plan()` 自己的去重键同源（`action + JSON.stringify(args)`），**只有一处** |
+
+⚠ **搬而不改**的判据：N149/N150 的守卫**跨过这次搬迁仍然全绿**（`droppedByFocus`/`droppedBySkip` 的语义与身份键逐字未动）。
+⚠ AGENTS.md 的模块计数同步（93 → **94**、`src/core` 54 → **55**、十八件 → **十九件**）——
+约束门 `src-modules` 当场核到：`node scripts/constraints.js --check` ⇒ ✓ 一致（**94**）。
+
+**实测**：`loop_plan_facts.facts({issues:[]})` ⇒ `all`/`planned` 都是空数组、`idsOf([])` = `[]`；
+端到端减法账：`--skip=data.flow-gap` 那轮 `planAll=1 plan=0 droppedBySkip=1`（`planAll === plan.length + droppedBySkip.length` ✓）、
+默认轮 `planAll=1 plan=1` 且两个差集都空。
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_round.js` | **55 项通过**（53 → 55：§N151 两条） |
+| `node test/test_loop_report.js` | **105 项通过**（搬迁不许动语义） |
+| `node test/test_loop_docs.js` | **12 项通过**（契约 36 → 37 必在字段：`planAll`） |
+| `node scripts/lint.js` | 6 条规则 ✓（无文件超过基线，**7 个已变短**） |
+| `npm run check` | **exit 0** |
+
+**判据命令**：`node test/test_loop_round.js` · `node test/test_loop_report.js` · `node scripts/lint.js` · `npm run check`。
+
+**还剩什么**：① 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）——三个面都点着它、白名单里没有动作，这是设计；
+② `loop_core` 余 13 行、`loop_verify` **210/212**（余 2）、`test_loop` **264/266**（余 2）—— 下次轮到它们要先拆/压缩；
+③ 「减法账」现在只覆盖**参数**那两处；起点脏 / git 读不到 / 健康面不可重取那三处仍只有各自的列表（`planAll` 与它们不等）；
+④ 余量：`loop_act.js` **309/316**、`loop_diag.js` **346/383**；主文件 roadmap **1179/1500**（本节加完后的实测）。

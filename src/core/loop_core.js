@@ -170,18 +170,10 @@ async function runRound(opts) {
   /* ★ N148：参数身份也要**印**出来（默认值照印："全部 / 无"）—— 否则"计划为什么这么短"只有读代码才知道。 */
   log("  本轮参数：focus=" + (focus.length === diagMod.FOCUS.length ? "全部（默认）" : focus.join(",")) +
     " · skip=" + ((o.skip && o.skip.length) ? o.skip.join(",") : "无"));
-  let plan = diagMod.plan(diag.issues, { focus: focus, skip: o.skip, steps: o.steps });
-  /* ★ N149：**被 `--focus` / `--skip` 挡在外面的动作**也要进记录（N44/N45 只管人看面那句警告）——
-   *   `plan` 是**过滤后**的，台账里只有它 ⇒ 只读记录的 agent 看到"计划 2 条"却不知道"本来有 15 条、13 条被参数挡了"
-   *   （真数据根实测：`--skip=data.chain-step` 会把 13 条全砍掉，而记录里一个字都不说）。
-   *   做法是**同一份 `plan()`（唯一实现）换个参数再算一次**再取差集，不另写一套过滤（否则必然漂）：
-   *   `droppedByFocus` = 「放开 focus、保留 skip」算出来的 − 真的计划；`droppedBySkip` = 「保留 focus、放开 skip」− 真的计划。 */
-  /* ⚠ 身份键必须与 `plan()` 自己的去重键**同源**（`action + JSON.stringify(args)`）：只取 `action` 会把
-   *   `agent.dossier` 的不同 `topic` 折叠成一个 ⇒ 差集永远为空（第一版就是这么错的，实测当场抓到）。 */
-  const planIds = (ps) => (ps || []).map(p => p.action + ":" + JSON.stringify(p.args || {}));
-  const keepIds = planIds(plan);
-  const droppedFocus = planIds(diagMod.plan(diag.issues, { focus: diagMod.FOCUS.slice(), skip: o.skip, steps: o.steps })).filter(x => keepIds.indexOf(x) < 0);
-  const droppedSkip = planIds(diagMod.plan(diag.issues, { focus: focus, skip: [], steps: o.steps })).filter(x => keepIds.indexOf(x) < 0);
+  /* ★ N151：计划 + **参数差集**（"这一轮本来能做多少"）整块搬进 `loop_plan_facts.js`（本文件 445 = 基线 445，余 5 行）——
+   *   搬完这里只剩两行；语义与搬前逐字一致（同一份 `plan()` 换参数再算一次，身份键与它自己的去重键同源）。 */
+  const PF = require("./loop_plan_facts.js").facts(diag, { focus: focus, skip: o.skip, steps: o.steps });
+  let plan = PF.plan; const droppedFocus = PF.droppedByFocus, droppedSkip = PF.droppedBySkip;
   const dropped = [], droppedGit = [], droppedFresh = [];
   if (!gitUsable || git.dirty) {
     plan = plan.filter(p => {
@@ -225,7 +217,7 @@ async function runRound(opts) {
     focus: focus.slice(), skip: (o.skip || []).slice(),
     risk: risk, manual: manual,
     droppedByDirty: dropped, droppedGitUnsafe: droppedGit, droppedFreshHealth: droppedFresh,
-    droppedByFocus: droppedFocus, droppedBySkip: droppedSkip,   /* ★ N149：被 `--focus`/`--skip` 挡在外面的（与上面那三个同族，机器面补齐） */
+    droppedByFocus: droppedFocus, droppedBySkip: droppedSkip, planAll: PF.all.length,   /* ★ N149/N151：被参数挡下的，以及**全量**（读者不必自己减） */
     unknownActions: unknowns, gitUsable: gitUsable, healthRefreshed: false, dataDirInRepo: dataDirInRepo,
     executed: [], verify: null, ledger: null,
     git: { head: git.head, branch: git.branch, dirty: git.dirty, ok: git.ok, committed: false, sha: null, reverted: false },

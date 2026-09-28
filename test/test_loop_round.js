@@ -265,6 +265,22 @@ const chk = H.chk, sec = H.sec;
     "phase=" + r145.phase + " / 轮内两处警告=" + lines145b.filter(l => /起点门禁/.test(l)).length + " 条 / 回滚行带因果=" +
       lines145b.some(l => /代码侧门禁未过/.test(l) && /未必/.test(l)));
 
+  /* ★ N151：**减法账**本身也要被钉住 —— 「全量 ≥ 计划」与「全量 = 计划 + 被参数挡下的」（`loop_plan_facts` 是唯一实现）。
+   *   这一段从 `loop_core` 搬出来的理由是它已经涨到 445 = 基线 445（余 5 行）；搬完 445 → 437。 */
+  const PF151 = require(P("src", "core", "loop_plan_facts.js"));
+  chk("★ N151：`loop_plan_facts.facts()` 给出**全量**（`all`）与两个差集，且 `all.length ≥ planned.length` 恒成立（身份键与 `plan()` 同源）",
+    (() => { const f = PF151.facts({ issues: [] }, { focus: ["data"], skip: [], steps: STEPS });
+      return Array.isArray(f.all) && Array.isArray(f.planned) && f.all.length >= f.planned.length &&
+        f.planned.length === 0 && JSON.stringify(PF151.idsOf([])) === "[]"; })(),
+    "（空诊断 ⇒ all/planned 都是空数组；idsOf([]) = []）");
+  const r151skip = await CO.runRound(runOpts(dataRepo({}), { focus: ["data"], skip: ["data.flow-gap"], probe: false }));
+  const r151def = await CO.runRound(runOpts(dataRepo({}), { probe: false }));
+  chk("★ N151（减法账，端到端）：被 `--skip` 砍掉的那一轮 —— `planAll === plan.length + droppedBySkip.length`（读者不必自己减）；默认轮 `planAll === plan.length` 且差集为空",
+    r151skip.planAll === r151skip.plan.length + (r151skip.droppedBySkip || []).length && r151skip.planAll > r151skip.plan.length &&
+    r151def.planAll === r151def.plan.length && (r151def.droppedBySkip || []).length === 0 && (r151def.droppedByFocus || []).length === 0,
+    "skip 轮：planAll=" + r151skip.planAll + " plan=" + r151skip.plan.length + " droppedBySkip=" + (r151skip.droppedBySkip || []).length +
+      " / 默认轮：planAll=" + r151def.planAll + " plan=" + r151def.plan.length);
+
   /* ★ N149：被 `--focus` / `--skip` 挡在外面的动作也要进记录（N44/N45 只管人看面那句警告）。
    *   真数据根实测：`--skip=data.chain-step` 会把 13 条全砍掉，而记录里只有**过滤后**的 `plan` ⇒ 只读记录的 agent
    *   看到"计划 0 条"却不知道"本来有 13 条、被人自己 skip 掉了"（这与"白名单修不了"是完全不同的结论）。 */

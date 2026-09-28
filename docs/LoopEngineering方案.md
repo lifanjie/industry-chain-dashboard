@@ -276,9 +276,13 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   `test/test_loop_docs.js` §6 **拿真跑一轮的记录逐个对**：**记录里出现而这里没写的字段 = 违例**
   （防"加了字段没人更新文档"），带 `?` 的字段是**按情形可选**、其余必须都在）：
   `{n, at, dir, phase, issues, counts, issueDetail, plan, risk, manual, droppedByDirty, droppedGitUnsafe,
-  droppedFreshHealth, droppedByFocus, droppedBySkip, unknownActions, gitUsable, healthRefreshed, dataDirInRepo, executed, verify, ledger,
+  droppedFreshHealth, droppedByFocus, droppedBySkip, planAll, unknownActions, gitUsable, healthRefreshed, dataDirInRepo, executed, verify, ledger,
   git, brief, briefWrite, converged, stop, needsHuman, dataUnverified, dataHardFail, unactionableBlockers, ms,
   focus, skip, obs, botched?, lockStale?}`
+  ⚠ ★ N151：`planAll` = **不按 `focus`/`skip` 过滤的全量动作数** —— 于是"这一轮本来能做多少"是一条**减法账**：
+  `planAll ≥ plan.length` 恒成立，且（就参数那两处而言）`planAll === plan.length + droppedByFocus + droppedBySkip`
+  （两者的差集可能重叠？不会：`droppedByFocus` 是"放开 focus、保留 skip"、`droppedBySkip` 是"保留 focus、放开 skip"，
+  分别对应两组动作）。算它的**唯一实现**是 `src/core/loop_plan_facts.js`（N151 从 `loop_core` 拆出，因为后者已到 445 = 基线）。
   ⚠ ★ N149：`droppedByFocus`/`droppedBySkip` = **被 `--focus` / `--skip` 挡在外面的动作**（与 `droppedByDirty` 那一族同族，
   补齐机器面）—— 元素是**带身份**的 `action:<JSON args>`（与 `plan()` 自己的去重键同源；只写 `action` 会把
   `agent.dossier` 的不同 `topic` 折叠成一个，差集永远为空）。算它们是"同一份 `plan()`（唯一实现）换参数再算一次取差集"，
@@ -1038,6 +1042,24 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N151（还拆分债：`loop_core.js` 445 = 基线 445 ⇒ 把"计划 + 参数差集"搬进 `loop_plan_facts.js`，并给出**减法账** `planAll`；2026-09-28）**：
+  自查（每轮开头都看一遍热点文件的余量）：`loop_core.js` 在 N144–N150 七轮里被我连着加了七处补丁，
+  已经涨到 **445 = 基线 445**（容差 5 ⇒ 实际余 5 行）—— 下一行改动就得为行数牺牲功能。
+  按本仓既定做法（**热点文件只许拆分**，已按这条拆过 `picks_core` 22 个模块与环路 10 次）整块搬出：
+  ① 搬什么：「计划（`loop_diag.plan` 唯一实现）+ `--focus`/`--skip` 两个差集」+ 它们共同的身份键口径
+  （`action + JSON.stringify(args)`，与 `plan()` 自己的去重键同源）；
+  ② 搬到哪：新模块 `src/core/loop_plan_facts.js`（Loop Engineering **第十九件**，`loop_core` 445 → **437**、余量 5 → **13** 行）；
+  ③ 顺手补上"**减法账**"：新模块同时返回 `all`（**不按 focus/skip 过滤的全量**）⇒ 记录里多了 `planAll`，
+  于是 `planAll ≥ plan.length` 成了一条可断言的不变量（读者不必自己把五个平行列表减一遍）。
+  ⚠ `droppedByFocus`/`droppedBySkip` 的语义与身份键**逐字不变**（N149 的守卫跨过这次搬迁仍然全绿 ——
+  这就是"搬而不改"的判据）；`loop_core` 只剩两行调用。
+  ⚠ AGENTS.md 的模块计数同步（93 → **94**、`src/core` 54 → **55**、十八件 → **十九件**）——
+  约束门 `src-modules` 当场核到（`node scripts/constraints.js --check` ✓ 一致（94））。
+  常驻化：`test/test_loop_round.js` §N151（2 项：模块纯函数（`all ≥ planned`、空诊断 ⇒ 两个空数组、`idsOf([])` = `[]`，
+  同时满足 lint ③ 的"src 模块都要被测试提到"）/ **端到端减法账**：被 `--skip` 砍掉那轮
+  `planAll === plan.length + droppedBySkip.length`，默认轮 `planAll === plan.length` 且两个差集为空）。
+  判据：`node test/test_loop_round.js` ⇒ **55 项**（53 → 55）；`node test/test_loop_docs.js` ⇒ **12 项**（契约 36 → 37 必在）；
+  `node scripts/lint.js` ⇒ 6 条规则 ✓（`loop_core` 445 → 437，**7 个文件已变短**）；`npm run check` ⇒ **exit 0**。见 roadmap §三百五十六。
 - **N150（证据包**不带「本轮参数」与「计划被谁砍过」** —— 那份输入是交给 agent 的，它会把"计划里就这些"当成"该做的就这些"；2026-09-28）**：
   自查（接着 N147/N148/N149 往下走：那三轮修的是**人看面**与**台账记录**，而证据包是**第三种读者**——外部 agent）：
   实测真证据包第 42 轮（61 行）：`focus`/`skip`/`dropped`/「参数」**一个字都没有** ⇒ 一个拿到证据包的 agent
