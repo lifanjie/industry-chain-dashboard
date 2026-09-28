@@ -14,6 +14,7 @@
 #   test_cyq/ai/futures   三条专项链
 #   test_picks_split  P2 拆出的 9 个 core 模块的接线自检（导出面 / 别名同源 / init 守卫，< 1s）
 #   test_loop        Loop Engineering 的观测/诊断/计划/白名单（离线、< 1s）
+#   test_loop_round 环路**整轮编排**安全不变量：虚拟仓库注入（A1/A2/A3/A5/A7/A11/A13/A14 + N103 回滚没成功也置 needsHuman）（< 1s）
 #   test_loop_safety 环路**跨层安全不变量**：git 事务 / 验证阶梯 / 整轮编排 / 退出码契约（< 1s）
 #   test_loop_regressions 环路**实跑回归**：数值参数必须 exit 2 / 数据根"被忽略"的判据是写入物（< 1s）
 #   test_loop_report 环路**读数诚实性**：`验证=` 的第三格（无动作 ≠ 通过）/ 自省的合成分支必须给动作（< 1s）
@@ -70,6 +71,7 @@ if [ "$FAST" = "0" ]; then
   run "清理器停车区"    node test/test_archive_park.js
   run "环路套件"        node test/test_loop.js
   run "环路安全套件"    node test/test_loop_safety.js
+  run "环路整轮编排"    node test/test_loop_round.js
   run "环路实跑回归"    node test/test_loop_regressions.js
   run "环路读数诚实性"  node test/test_loop_report.js
   run "环路 CLI 契约"   node test/test_loop_cli.js

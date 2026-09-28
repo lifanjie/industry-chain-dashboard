@@ -1411,3 +1411,61 @@ max(日历末日, gen 那天)`（拿不到 ⇒ 返回**空串**，调用方据�
 `test_loop_safety.js` 580/582、`test_loop_regressions.js` 800/800、`test_loop_report.js` 800/800；
 ④ 下一轮候选：`test_loop_safety.js` 580/582 已经是**下一个贴着棘轮的**（N35 那条守卫就在它里面），
 要加东西得先拆它；或者回到内容面（`--status --json` 的"最近 N 轮相位序列"仍**先量再建**）。
+
+## 三百零八、回滚**没成功**也要人看（N103）：一处 `needsHuman` + 按棘轮拆出 `test_loop_round.js`（2026-09-28）
+
+**先观测**：`git log -1` = `5eaf405`；`node scripts/loop.js --once --dry` ⇒ 第 **31** 轮、诊断 **7** 条
+（blocker 0 / warn **5** / info 2）、计划 **6 个 `data.chain-step`**（index / events / history / leftside / sentiment / cyq）、
+**exit 0**，它自己那条 `git.dirty` 写着「工作区不干净（11 个改动）⇒ 本轮禁用代码动作」（正是本轮在改的东西）；
+`npm run loop:status` ⇒ 台账 **30** 轮、证据包 **30/30**、需人工确认 **2** 项、**1** 轮"已回滚但无留证"（窗口外）、
+4 项连续 ≥3 轮未消（`flow.carried`/`flow.missing-old`/`flow.missing-recent` 各 30 轮、`health.unobserved` 10 轮）。
+接着上轮结语第 ④ 条走：`test_loop_safety.js` 已贴着棘轮 ⇒ 要加判据先拆它。
+
+**找到了什么**：`revert()` 有**两种**失败 —— `{ok:false, skipped:true}`＝起点脏、**拒绝**回滚；
+`{ok:false, skipped:false}`＝真去回滚了、**树没还原回来**。旧实现只对前者置 `needsHuman`
+（与审计 A3 / §N2 同族：失败被记成没失败）⇒ 后者在运维唯一会读的那个标志上一个字都不说。
+新判据 A15：**任何**回滚失败都置 `needsHuman`，不分成因。
+
+**做了什么**：① `src/core/loop_core.js` 一处一行 `if (!rv.ok) result.needsHuman = true;`
+（该文件 lint 报 `445 → 450 行`，正好顶到「基线 + 容差 5」⇒ 注释压成一行、**净增 0 行**）；
+② 把 `test_loop_safety.js` §11（311 行整轮编排）**逐字节**搬进新套件 `test/test_loop_round.js`
+（只重编号 `section()`；标题按**逐个计数**核对守恒 —— N99 的教训）；③ 六处登记：`package.json`
+的 `check`/`test:all`/`test:loop`、`deploy/ci.sh`（跑 + 表头）、`test_loop_safety.js` N35 的**九套**清单、
+`test_loop_docs.js` 的 `SUITES`、`AGENTS.md` 两处「九套」；④ 顺手刷新 `docs/结构体检报告.md`（`test/` 25 → **26** 个文件）。
+
+| | 改前 | 改后 |
+|---|---|---|
+| `test/test_loop_safety.js` | 585 行 / **76 站点** / **74 项** | **294 行** / 49 站点 / **47 项** |
+| `test/test_loop_round.js` | （不存在） | **341 行** / 28 站点 / **28 项**（含新增的 A15） |
+| 两套合计 | 76 站点 / 74 项 | **77 站点 / 75 项**（只增不减） |
+
+**⚠ 两道棘轮各要一次人点头（红线点名那三类）—— 都当场问到并照办**：
+`ASSERT_COUNTS_ALLOW_WEAKEN=1 npm run assert-counts:update --reason=…`、
+`CONSTRAINTS_ALLOW_GATE_WEAKEN=1 npm run constraints:update -- --reason=…`（工具先拒绝并打印的就是这两条）；
+站点棘轮覆盖 **25 → 26** 个文件、合计 **2888 → 2889**（逐键比对：只有 `test_loop_safety.js` 是减少、
+其余全是增加，没有预期之外的键被顺手改松）。
+
+**⚠ 顺手核掉一处"没解释的降数"**：同一次 `assert_counts --update` 里 `test_dashboard.js` **587 → 586**。
+`git diff` 显示它与 HEAD **逐字节相同**（本轮没碰它），它读到的唯一被改文件是 `AGENTS.md`，
+而那一处 chk **恒为 1 项**（`all.length` 只进标签）⇒ 不是本次改动。探针实测
+`snap.date=2026-09-28` / `BARS_META.last=2026-09-24`（快照比日线新一天）⇒ §8 那条**数据状态依赖**的断言
+被 `skipCheck` 跳过（输出里就印着这句跳过原因）⇒ **586 项 + 跳过 1 项**。**对照实验**：临时工作树里跑
+**HEAD 版本**代码、把 `data/` 指到真数据根 ⇒ **同样 586 项 / 跳过 1 项**（工作树已删、真 `data/` **117** 个文件未动）。
+日线覆盖到 09-28 后这一项自动回到 587。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_safety.js` | **47 项通过**（exit 0） |
+| `node test/test_loop_round.js` | **28 项通过**（exit 0） |
+| `node scripts/constraints.js --check` | 通过 —— 站点棘轮 **26** 个文件、合计 **2889**，未减少 |
+| `npm run check` | **exit 0**，**257.2s** —— lint 6 条全绿、require 完整性 206 文件 / 359 处、验收 16 项、`assert-counts` **21 套件**全未下降 |
+
+**判据命令**：`node test/test_loop_round.js` · `node test/test_loop_safety.js` · `npm run check`。
+
+**还剩什么**：① **加锁**、**并回命令** 仍等你拍板；**那 5 个 `chain.step-lag` 动作要不要现在真跑**也请你定
+（本轮实测已变成 **6** 个掉队步骤：index/events/history/leftside/sentiment/cyq —— 它们会推进交易日历，
+也可能点亮 N100 那条规则）；② `test_loop_round.js` 未进 lint 长度基线（**341/800**，新文件走上限）、
+`test_loop_safety.js` 的基线 576 **没跟着收紧**（现在 294，松了但无害）；
+③ 下一轮候选：`loop_observe.js` 236 → **241**、`loop_diag.js` 378 → **376**、`loop_core.js` **445 → 450** 都贴容差。

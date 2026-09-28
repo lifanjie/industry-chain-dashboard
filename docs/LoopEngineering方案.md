@@ -1001,6 +1001,33 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N103（回滚**没成功**在无人值守那一面看不见：`needsHuman` 只在「起点脏、拒绝回滚」那一支置位；2026-09-28）**：
+  `revert()` 有**两种**失败：`{ok:false, skipped:true}`＝起点脏、**拒绝**回滚；`{ok:false, skipped:false}`＝真去回滚了、
+  **树没还原回来**。旧实现只对前者置 `needsHuman` ⇒ 后者（"活躺在半个回滚的树里"）在运维**唯一会读的那个标志**上
+  一个字都不说 —— 与审计 A3 / §N2 同族（失败被记成没失败）。修法一处（`src/core/loop_core.js`）：
+  `if (!rv.ok) result.needsHuman = true;` —— **任何**回滚失败都要人看，不分成因。
+  ⚠ 该文件**正好卡在长度棘轮上限**（lint 报 `loop_core.js 445 → 450 行`，即「基线 445 + 容差 5」顶格）⇒ 注释压成一行、净增 0 行；判据 A15 也**放不进原处**：
+  `test_loop_safety.js` §11（整轮编排，311 行）自己就贴着上限 ⇒ 按仓里做法把它**逐字节**搬进新套件
+  `test/test_loop_round.js`（只重编号 `section()`，标题按**逐个计数**核对守恒 —— N99 的教训）。
+
+  | | 改前 | 改后 |
+  |---|---|---|
+  | `test/test_loop_safety.js` | 585 行 / **76 站点** / **74 项** | **294 行** / 49 站点 / **47 项** |
+  | `test/test_loop_round.js` | （不存在） | **341 行** / 28 站点 / **28 项**（含新增的 A15） |
+  | 两套合计 | 76 站点 / 74 项 | **77 站点 / 75 项**（只增不减） |
+
+  ⚠ 两道棘轮各**问了一次人**（用户当场点头）后记的内容重分布：
+  `ASSERT_COUNTS_ALLOW_WEAKEN=1 npm run assert-counts:update --reason=…`、
+  `CONSTRAINTS_ALLOW_GATE_WEAKEN=1 npm run constraints:update -- --reason=…`；
+  站点棘轮覆盖 **25 → 26** 个文件、合计 **2888 → 2889**（逐键比对：只有那一处重分布 + 一个新文件）。
+  ⚠ **同一次 `assert_counts --update` 里 `test_dashboard.js` 587 → 586**，与本次改动**无关**，已实测定位
+  （"没解释的降数"不许过关）：`test_dashboard.js` 与 HEAD **逐字节相同**（本轮没碰它），它读到的唯一被改文件是
+  `AGENTS.md`，而那一处 chk **恒为 1 项**（`all.length` 只进标签）；真正的成因是 §8 那条**数据状态依赖**的断言被
+  `skipCheck` 跳过 —— 探针实测 `snap.date=2026-09-28` / `BARS_META.last=2026-09-24`（快照比日线新一天），
+  输出里也印着这句跳过原因 ⇒ **586 项 + 跳过 1 项**。**对照实验**：把 `data/` 指到真数据根的临时工作树里跑
+  **HEAD 版本**代码 ⇒ **同样 586 项 / 跳过 1 项**。日线覆盖到 09-28 后这一项自动回到 587。
+  判据：`node test/test_loop_safety.js` ⇒ **47 项全通过**；`node test/test_loop_round.js` ⇒ **28 项全通过**；
+  `npm run check` ⇒ exit 0。
 - **N102（`test_constraints.js` 自己顶破长度棘轮 581/582 ⇒ 把两节端到端判据拆成新套件；2026-09-28）**：
   上一轮把 N101 的判据搬出去时已经写着"下一轮候选：`test_constraints.js` 已到 581/582 ⇒ 任何新约束类判据
   都得先拆它"。这一轮照办：把其中**自成一类的两节**搬进新套件 `test/test_archive_park.js` ——

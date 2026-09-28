@@ -325,7 +325,7 @@ async function runRound(opts) {
       : "  ⚠ 回滚前留证失败（" + botched.error + "）：树照样回滚，但这一轮的改动**没有副本**");
     const rv = gitMod.revert(root, run, { untracked: !!o.revertUntracked, startDirty: !!git.dirty });
     result.git.reverted = rv.ok;
-    if (rv.skipped) result.needsHuman = true;      /* 拒绝回滚 ⇒ 必须有人看（树上有别人的活） */
+    if (!rv.ok) result.needsHuman = true;   /* ★ N103：`skipped`（拒绝回滚）与 `failed`（树没被还原）**都要人看** —— 旧实现只盖了前者。 */
     result.phase = "failed"; result.stop = true;
     log("  ✗ 代码侧门禁未过 ⇒ " + (rv.skipped ? "**拒绝回滚**：" : "回滚：") + rv.detail);
   } else if (dataFailed && need !== "code") {
