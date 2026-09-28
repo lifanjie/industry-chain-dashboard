@@ -344,6 +344,8 @@ function statusJson(o) {
   const waitsClock = wq.clock.map(x => ({ round: roundNo(x), action: x.action, detail: x.detail.slice(0, 200), wait: x.wait }));
   const last = led.rounds[led.rounds.length - 1] || null;
   const briefs = briefFacts(o.dir, led.rounds);
+  /* ★ N144：数据根留证的**存量**（隔离副本 / 形状留证 / 中间文件 / 并发留证 / 锁）—— 与 `--status` 人看面同源。 */
+  const evF = require("../src/core/loop_ledger.js").rootEvidenceFacts(o.dir);
   console.log(JSON.stringify({
     ledger: core.ledgerPath(o.dir), rounds: led.rounds.length, firstRound: led.firstRound || null, detailFrom: led.detailFrom || null,
     fieldFrom: led.fieldFrom || null,   /* ★ N84：每个字段"自第几轮起才有" ⇒ 老轮次缺字段不再被读成"写失败/false" */
@@ -351,6 +353,9 @@ function statusJson(o) {
     shapeEvidencePending: led.shapeEvidencePending === true, badRounds: led.badRounds || 0, conflicts: cf.files,
     /* ★ N77：并发留证的**规模**（几份、里面停着几轮、有没有坏 JSON）—— "台账因此缺了几轮"必须能直接读到。 */
     parkedRounds: cf.rounds, unreadableConflicts: cf.unreadable, parkedNumbers: cf.numbers, collisionNumbers: cf.collisions,
+    /* ★ N144：数据根里那几类**环路留证**的存量（含老的）—— 此前只有"这一次读到损坏/撞车"才点名，
+     *   老的留着再没人提（`--status` 与 `cleanup.js` 一个字都没有）。只报，**不进 `attention`/`needsHuman`**。 */
+    rootEvidence: evF,
     /* ★ N63：留证事实（原件路径 / 台账读不出来的原因 / 回滚副本在不在 / 台账没写成的轮号）——
      *   此前机器面一件都没有，agent 只能看到"有 3 轮回滚留了证"这种**没有下一步**的句子。
      *   `ledgerNotWritten` 与表格、`attentionItems()` **同窗**（最近 10 轮），不是"全台账"：
@@ -391,7 +396,7 @@ function statusJson(o) {
     note: "口径索引（**每个键都在这里点过名**，见 docs/LoopEngineering方案.md §七 的键契约）："
       + "`rounds`/`firstRound`/`detailFrom`/`fieldFrom`/`badRounds`/`lastRound` = 台账头与全台账；"
       + "`quarantined`/`quarantineError`/`quarantinePending`/`shapeEvidence`/`shapeEvidenceFresh`/`shapeEvidenceError`/`shapeEvidencePending`/`ledgerError` = 本次读盘看到的状态（只读命令不会去写，pending 就是「真跑会做」）；"
-      + "`conflicts`/`parkedRounds`/`unreadableConflicts`/`parkedNumbers`/`collisionNumbers` = 数据根里**全部**并发留证；"
+      + "`conflicts`/`parkedRounds`/`unreadableConflicts`/`parkedNumbers`/`collisionNumbers`/`rootEvidence` = 数据根里的留证存量：前五个只数**并发留证**（`.conflict-*`），`rootEvidence` 是**五类**（`corrupt`/`shape`/`tmp`/`conflict`/`lock`）的清单 + 每类条数 —— 它**不进 `attention`、不改 `needsHuman`**（老现场不该每轮喊人）；"
       + "`rollback`/`revertedNoEvidence`/`revertedNoEvidenceRounds`/`briefs`/`rootMismatch` = 全台账逐轮核对（`revertedNoEvidenceRounds` = 那几轮的**轮号**：它们在「最近 10 轮」之外时聚合面不会提，只在 `--status` 明细里出现；`rootMismatch` 只算记了 `dir` 的轮次；`rootDirs` 是那个覆盖率的**分子/分母** —— 它 `allUncheckable` 时 `rootMismatch` 会是 null，那是「**判不了**」不是「一致」）；"
       + "`ledgerNotWritten`/`briefNotWritten`/`waits`/`waitsClock`/`repeats`/`mergedRounds`/`failedRounds` = **最近 10 轮**（`waits` 只装**要人决定**的等待，「在等步骤守卫放行（未到收盘）」那类在 `waitsClock` 里、**不算需要人工确认**；`mergedRounds` = 撞车后**并回**过的轮次，含 `alien`/`add`/`renumbered`；`repeats` 的 id 与连续轮数由 `loop_diag.repeats()` 唯一实现给出；`flow.carried`/`flow.missing-*` 这类**常态**项在其中，是「自动修复已证明无效」的判据；`failedRounds` = `failed`/`unsafe` 的那些轮**为什么没过**：`codeOk`/`dataOk` 分档 + **失败判据**（`checks` ≤5 条；`checks:null` = 那一轮**没留下**判据明细，不是「没有失败」））；"
       + "`rootDirs` = 「这份台账是不是当前数据根跑的」的**覆盖率**（`allUncheckable` 为真时 `rootMismatch` 是 null，那是「判不了」不是「一致」）；"
@@ -521,6 +526,15 @@ function showStatus(o) {
         (f.exists ? "文件**还在**：" + f.patch + "　取活：`git apply " + f.patch + "`" : "⚠ **文件已不在**（台账记的路径：" + f.patch + "）"));
     });
   }
+  /* ★ N144：**数据根留证的存量** —— 五类现场文件（隔离副本 / 形状留证 / 写台账的中间文件 / 并发留证 / 锁）。
+   *   此前只有"这一次读到损坏或撞车"时才点名，**老的**留着就再没人提（实测：临时根里放齐这三类，
+   *   `--status`（人看 + JSON）与 `cleanup.js` **一个字都没有**；本仓对 `backups/` 正是用"判据碰不到的字节"
+   *   批评这一类）。⚠ 只报：**不进 `attention` / 不改 `needsHuman`**（老现场不该让每一轮都喊人）。 */
+  const ev = require("../src/core/loop_ledger.js").rootEvidenceFacts(o.dir);
+  const evKinds = Object.keys(ev.kinds).sort().map(k => k + " " + ev.kinds[k]).join(" · ");
+  console.log("  · 数据根留证：" + (ev.error ? ev.error : ev.files.length + " 份 / " + (ev.bytes / 1024).toFixed(1) + " KB" + (evKinds ? "（" + evKinds + "）" : "（没有）")) +
+    " —— 只报不改 `needsHuman`；`--merge-conflicts` 并回 `.conflict-*`、`--break-lock` 处置 `loop.lock`、" +
+    "`.corrupt-*`/`.shape-*` 是当场那份的**原样副本**、`.tmp` 是写台账没做完的痕迹 ⇒ 清理器**不删**它们（本项没有删除档位）");
   /* ★ N124：**点名是第几轮** + 说清这一行与聚合面为什么口径不同。旧文案写的是「（多为 §N43 之前的轮次）」——
    *   那是对**成因的猜测**（实测第 96/97 轮读到它时，我根本不知道是哪一轮），而 §N58 的窗口纪律又让聚合面
    *   **一句都不说**（那 1 轮在窗口外，§N93 那张表把 `revertedNoEvidence` **有意**排除在"载荷有、聚合面必须收"之外）

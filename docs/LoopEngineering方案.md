@@ -260,9 +260,13 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   **没有 `wait` 的老记录**照旧算要人看（判不了就宁可要人看）。
   `{ledger, rounds, firstRound, detailFrom, fieldFrom, quarantined, quarantineError, quarantinePending, shapeEvidence,
   shapeEvidenceFresh, shapeEvidenceError, shapeEvidencePending, badRounds, conflicts, parkedRounds,
-  unreadableConflicts, parkedNumbers, mergedRounds, collisionNumbers, ledgerError, rootMismatch, rollback, revertedNoEvidence,
+  unreadableConflicts, parkedNumbers, mergedRounds, collisionNumbers, rootEvidence, ledgerError, rootMismatch, rollback, revertedNoEvidence,
   revertedNoEvidenceRounds, failedRounds, lock,
   ledgerNotWritten, briefNotWritten, repeats, briefs, lastRound, waits, waitsClock, attention, needsHuman, rootDirs, note}`
+  ⚠ ★ N144：`rootEvidence = {files[{name,kind,bytes,at}], bytes, kinds}` 是**数据根里那五类留证的存量**
+  （`corrupt`/`shape`/`tmp`/`conflict`/`lock`，`kinds` 是每类的条数）—— 此前只有"这一次读到损坏或撞车"才点名，
+  **老的**留着再没人提（`--status` 与 `cleanup.js` 一个字都没有）。它**不进 `attention`、不改 `needsHuman`**
+  （老现场不该让每一轮都喊人）；`cleanup.js` 的报告段与它**同源**（`loop_ledger.rootEvidenceFacts` 是唯一实现）。
   ⚠ ★ N98：**`rootMismatch === null` 有两种意思**（"都核过、对得上" / "**一轮都没记 `dir`，判不了**"）
   ⇒ 所以另有 `rootDirs = {total, checked, unchecked, allUncheckable}` 报**覆盖率**：
   `allUncheckable` 为真时聚合面按「判不了」如实说一句，但**不升级成 `needsHuman`**
@@ -1027,6 +1031,31 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N144（数据根里的**环路留证存量**（隔离副本 / 形状留证 / 中间文件 / 并发留证 / 锁）**没有任何视图**看得见；2026-09-28）**：
+  自查（顺着"哪些字节判据看不见"这条线，本轮从 `backups/` 挪到**数据根**）：实测 —— 临时根里放一份
+  `loop_log.json.corrupt-*`（N71 隔离副本）、一份 `loop_log.json.tmp`（写台账的中间文件）、一份
+  `loop_log.json.shape-*`（形状留证），`--status`（人看 + JSON）与 `cleanup.js` 的报告段**一个字都没有**
+  ⇒ 它们成了**判据看不见的字节**（本仓对 `backups/` 正是这么批评的），而它们与 `loop_botched/` 同级：
+  **不可重生成的现场**（`.tmp` 还是"上一次写台账没完成"的唯一痕迹）。
+  修法（**一份实现、两个视图**）：`loop_ledger.rootEvidenceFacts(dir)` = 五类命名口径的**唯一真相源**
+  （`corrupt`/`shape`/`tmp`/`conflict`/`lock`，返回 `{files[{name,kind,bytes,at}], bytes, kinds}`，
+  无关文件一个都不算）；① `--status` 人看面一行 + 机器面新键 **`rootEvidence`**（§七 契约块同步，N82 那面
+  当场从 37 键变 38 键）；② `cleanup.js` 报告段一行 + 一句"**本项没有删除档位**"。
+  ⚠ 有意**不进 `attention`、不改 `needsHuman`**：老现场不该让每一轮都喊人（并发留证照旧进它在 N112 的那一条）。
+  常驻化：`test/test_loop_ledger_view.js` §N144（3 项：扫描器五类都认且**无关文件不算** / 端到端真 CLI 人看面
+  「5 份」+ `--json` 同源 / 负向：只有三类时 `attention` 一条不加、干净根说「0 份（没有）」）；
+  `test/test_loop_cleanup.js` §N144（2 项：报告段点名并说"没有删除档位" / 负向：那三个文件名**不许**出现在"清理计划"段、
+  `--only=briefs --apply` 也碰不到它们）。
+  ⚠ **夹具三次踩坑**（都写进注释了）：① 台账用 `{}`（0 轮）会走 N59 的"空台账先返回"⇒ 证据行根本到不了；
+  ② 留证必须在写台账**之后**造 —— `saveLedger` 自己会用 `loop_log.json.tmp` 再改名，先造好会被它吃掉（只数到 4 类）；
+  ③ 拿带 `.conflict-*` 的根去验"留证不许喊人"会验错对象（并发留证**本来就该**进 attention，N112）。
+  ⚠ **门禁又抓到两处**（都是"新键/新 require"的连带义务）：① `cleanup.js` 会被**三个套件单独复制进临时树**跑
+  （`test_archive_park.js` / `test_loop_ledger_view.js` / `test_loop_regressions.js`：那些树里没有 `src/core/`）⇒
+  **模块级 `require("../src/core/…")` 会让清理器在夹具里直接起不来**（`MODULE_NOT_FOUND`，全门当场红）⇒ 包 try/catch
+  并如实说"判不了"（不许静默当成"没有留证"）；② `test_loop_cli.js` 的 **N86**（"`--status --json` 的每个键都要在
+  `note` 里点过名"）当场抓到 `rootEvidence` 没被点名 ⇒ `note` 补一句口径。
+  判据：`node test/test_loop_ledger_view.js` ⇒ **91 项**（88 → 91）；`node test/test_loop_cleanup.js` ⇒ **29 项**（27 → 29）；
+  `node test/test_loop_docs.js` ⇒ **12 项**（契约 37 → 38 键）；`npm run check` ⇒ **exit 0**。见 roadmap §三百四十九。
 - **N143（`blocked` 的**成因**：不许把「有动作、只是没做成」说成「没有可用动作」；2026-09-28）**：
   自查（顺着 N142"哪一格在说'我修不了'"的线，这回核**聚合面那句**）：真台账 4 轮 `blocked` 里有 **3** 轮
   （第 39/41/42 轮）`plan` 里**有** `agent.dossier`、`executed` 全是 `pending/agent`，而 `--status` 印的是

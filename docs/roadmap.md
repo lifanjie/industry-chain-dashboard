@@ -1259,3 +1259,58 @@ N112 当初"不敢加锁"的理由是「锁残留会把无人值守永久卡住�
 ② 聚合面这一句现在与"一直没跑"那行一致，但**同一事物的三个编号**（轮号 4 轮 / 本轮 2 个 action / 窗口 7 个 action）仍在同一屏并列 —— 读者要自己分清口径（本节把它们写清了，没有改结构）；
 ③ 余量：`loop_verify.js` **210/212**、`test_loop.js` **264/266**、`loop_act.js` **309/316**、`loop_diag.js` **346/383**、
    `night_core.js` **432/433**、`test_picks.js` **4114/4115**；④ 主文件 roadmap **1262/1500**（本节加完后的实测）。
+
+## 三百四十九、数据根里的**环路留证存量**没有任何视图看得见（N144）（2026-09-28）
+
+**先观测**：`git log -1` = `5f0ff91`（N143）、`git status --porcelain` **空**；`--dry` 第 **43** 轮、诊断 5 条（blocker 1）、
+计划 2 条（agent 2）、exit 0。顺着"哪些字节**判据看不见**"这条线（上一轮在台账读数、这轮从 `backups/` 挪到**数据根**）。
+
+**找到了什么**（探针）：临时根里放一份 `loop_log.json.corrupt-*`（N71 隔离副本）、一份 `loop_log.json.tmp`
+（写台账的中间文件）、一份 `loop_log.json.shape-*`（形状留证）——
+
+| 面 | 改前 |
+|---|---|
+| `--status` 人看面 | 一个字都没有 |
+| `--status --json` | `quarantined:null`、`quarantinePending:null`、`conflicts:` 空 ⇒ 读不出它们存在 |
+| `cleanup.js` 报告段 | 只有 `loop_briefs/`、`loop_botched/`、停车区、`backups/` —— 这三类一个都不提 |
+
+⇒ 典型的**判据看不见的字节**（本仓对 `backups/` 正是这么批评的），而它们与 `loop_botched/` 同级：
+**不可重生成的现场**（`.tmp` 还是"上一次写台账没完成"的唯一痕迹）。
+
+**做了什么**（**一份实现、两个视图**）：
+
+| | 改前 | 改后 |
+|---|---|---|
+| 命名口径 | 散着（`conflictFacts` 在 CLI 里只管一层） | `loop_ledger.rootEvidenceFacts(dir)` —— 五类（`corrupt`/`shape`/`tmp`/`conflict`/`lock`）的**唯一真相源**，返回 `{files[{name,kind,bytes,at}],bytes,kinds}`；**无关文件一个都不算** |
+| `--status` | 无 | 人看一行「数据根留证：N 份 / X KB（corrupt a · shape b · tmp c · conflict d · lock e）」+ 机器面新键 **`rootEvidence`** |
+| `cleanup.js` | 无 | 报告段一行 + 「本项**没有删除档位**」+ 一句"都是不可重生成的现场、要清只能人工确认已处理" |
+| `attention`/`needsHuman` | — | **有意不进**（老现场不该让每一轮都喊人；并发留证照旧进 N112 那一条） |
+
+**实测**：扫描器五类各 1 份 ⇒ `kinds={"conflict":1,"corrupt":1,"lock":1,"shape":1,"tmp":1}`、无关文件（`picks_log.json`/`unrelated.txt`）不算；
+`--status` 人看面「5 份」、`--json` 的 `rootEvidence.files` 5 条；干净根 ⇒ 「0 份（没有）」且 `kinds` 为空；
+只有三类时 `attention` **0 条**、`needsHuman` 仍 false。
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_ledger_view.js` | **91 项通过**（88 → 91：§N144 三条） |
+| `node test/test_loop_cleanup.js` | **29 项通过**（27 → 29：报告段点名 + 不许进删除计划） |
+| `node test/test_loop_docs.js` | **12 项通过**（§七 契约 **37 → 38** 键，N82 那面当场核到） |
+| `node scripts/lint.js` / `npm run check` | 6 条规则 ✓ / **exit 0** |
+
+⚠ **夹具三次踩坑**（都写进注释了）：① 台账用 `{}`（0 轮）会走 N59 的"空台账先返回"⇒ 证据行根本到不了；
+② 留证必须在写台账**之后**造 —— `saveLedger` 自己会用 `loop_log.json.tmp` 再改名，先造好会被它吃掉（只数到 4 类）；
+③ 拿带 `.conflict-*` 的根去验"留证不许喊人"会验错对象（并发留证**本来就该**进 `attention`，N112）。
+
+⚠ **门禁又抓到两处**（都是"新键 / 新 require"的连带义务，两处都是全门红的真原因）：
+① `cleanup.js` 会被**三个套件单独复制进临时树**跑（`test_archive_park.js` / `test_loop_ledger_view.js` /
+`test_loop_regressions.js`：那些树里没有 `src/core/`）⇒ **模块级 `require("../src/core/…")` 让清理器在夹具里
+直接起不来**（`MODULE_NOT_FOUND`）⇒ 包 try/catch 并如实说"判不了"（不许静默当成"没有留证"）；
+② `test_loop_cli.js` 的 **N86**（"`--status --json` 的每个键都要在 `note` 里点过名"，实测旧 note 只提过 10/29）
+当场抓到 `rootEvidence` 没被点名 ⇒ `note` 补一句口径。
+
+**判据命令**：`node test/test_loop_ledger_view.js` · `node test/test_loop_cleanup.js` · `node scripts/loop.js --status` · `npm run check`。
+
+**还剩什么**：① 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）——三个面都点着它、白名单里没有动作，这是设计；
+② 这五类留证现在**看得见但没人清**（有意：本项没有删除档位）—— 存量多了要靠人逐条确认，没有"批量退役"判据（`cleanup.js` 的 `--only` 里没有它们）；
+③ 余量：`loop_verify.js` **210/212**、`test_loop.js` **264/266**、`loop_act.js` **309/316**、`loop_diag.js` **346/383**、
+   `night_core.js` **432/433**、`test_picks.js` **4114/4115**；④ 主文件 roadmap **1317/1500**（本节加完后的实测）。

@@ -265,6 +265,37 @@ function waitWordOf(items) {
   return ws.map(w => WORD[w] || w).join(" / ");
 }
 
+/** ★ N144：**数据根里的环路留证存量** —— 五类"现场文件"，此前**没有任何视图**提到它们
+ *  （实测 2026-09-28：临时根里放一份 `.corrupt-*`、一份 `.tmp`、一份 `.shape-*`，`--status`（人看 + JSON）
+ *   与 `cleanup.js` **一个字都没有**；本仓对 `backups/` 正是用"判据碰不到的字节"批评这一类）。
+ *  它们都是**不可重生成**的现场，所以这里**只报**：`--status` 印一行、`cleanup.js` 报告段列出来，
+ *  两个视图共用这一份实现（命名口径只此一处 —— `loop_log.json` 的同级兄弟 + `loop.lock`）。
+ *  @returns {{files:Array<{name,kind,bytes,at}>, bytes:number, kinds:Object, error:string|null}} */
+function rootEvidenceFacts(dir, deps) {
+  const fsx = (deps && deps.fs) || fs;
+  const KIND = [
+    { kind: "corrupt", re: /^loop_log\.json\.corrupt-/ },      /* N71：原台账损坏时的**原样副本** */
+    { kind: "shape", re: /^loop_log\.json\.shape-/ },          /* 形状留证（`shapeEvidence`） */
+    { kind: "tmp", re: /^loop_log\.json\.tmp$/ },              /* 写台账的中间文件（正常路径 rename 掉；留在那儿 = 那一次没写完） */
+    { kind: "conflict", re: /^loop_log\.json\.conflict-/ },    /* N112：并发留证（另一份台账），用 `--merge-conflicts` 人工并回 */
+    { kind: "lock", re: /^loop\.lock$/ }                       /* N127：并发锁（陈旧锁也是一种现场） */
+  ];
+  let names = [];
+  try { names = fsx.readdirSync(dir); } catch (e) { return { files: [], bytes: 0, kinds: {}, error: "数据根读不出来（" + String((e && e.message) || e) + "）" }; }
+  const files = [];
+  names.forEach(n => {
+    const k = KIND.filter(x => x.re.test(String(n)))[0];
+    if (!k) return;
+    let bytes = 0, at = null;
+    try { const st = fsx.statSync(path.join(dir, String(n))); bytes = st.isFile() ? st.size : 0; at = new Date(st.mtime).toISOString(); } catch (e) { /* 单个文件读不到不改结论 */ }
+    files.push({ name: String(n), kind: k.kind, bytes: bytes, at: at });
+  });
+  files.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind.localeCompare(b.kind)));
+  const kinds = {};
+  files.forEach(f => { kinds[f.kind] = (kinds[f.kind] || 0) + 1; });
+  return { files: files, bytes: files.reduce((s, f) => s + f.bytes, 0), kinds: kinds, error: null };
+}
+
 /** ★ N65：**每一轮的证据包在不在**。台账里记着 `brief`（那一轮的完整诊断，`loop_briefs/round-N.md`）——
  *   它是**不可重生成**的唯一证据（`cleanup.js` 的抬头就写着这句），但**两个视图此前都不看这个方向**：
  *   实测（2026-09-27 探针：3 轮台账、磁盘上只剩 2 个证据包）`--status` 说「台账里没有需要人工确认的信号」、
@@ -562,4 +593,4 @@ function attentionItems(led, opts) {
   return need;
 }
 
-module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, mergeRounds, nextRound, attentionItems, waitItems, roundLabel, briefFacts, rootMismatch, rootDirFacts, staleTradingItem, calBoundary };
+module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, mergeRounds, nextRound, attentionItems, waitItems, roundLabel, briefFacts, rootEvidenceFacts, rootMismatch, rootDirFacts, staleTradingItem, calBoundary };

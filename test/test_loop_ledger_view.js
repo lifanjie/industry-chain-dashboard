@@ -634,6 +634,48 @@ chk("★ N143（单轮汇总那句也改了）：`scripts/loop.js` 的 `blocked`
     return /没有做成任何动作/.test(line) && !/没有可用动作/.test(line); })(),
   "（汇总行改成「没有做成任何动作」 ⇒ 与 --help / 台账口径一致）");
 
+sec("N144 · 数据根里的**环路留证存量**（隔离副本 / 形状留证 / 中间文件 / 并发留证 / 锁）必须看得见");
+/* 来历（实测 2026-09-28）：临时根里放一份 `loop_log.json.corrupt-*`、一份 `.tmp`、一份 `.shape-*` ——
+ *   `--status`（人看 + JSON）与 `cleanup.js` **一个字都没有**（本仓对 `backups/` 正是用"判据碰不到的字节"
+ *   批评这一类），而它们与 `loop_botched/` 同级：都是**不可重生成**的现场。 */
+const LL144 = require(P("src", "core", "loop_ledger.js"));
+const run144 = (args) => require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js")].concat(args), { encoding: "utf8", timeout: 180000 });
+const txt144 = (r) => String((r.stdout || "") + (r.stderr || ""));
+const jsn144 = (r) => { try { return JSON.parse(String(r.stdout || "").trim()); } catch (e) { return null; } };
+const tmp144 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep144-"));
+const d144 = path.join(tmp144, "d144"), clean144 = path.join(tmp144, "clean"), d144b = path.join(tmp144, "d144b");
+fs.mkdirSync(d144, { recursive: true }); fs.mkdirSync(clean144, { recursive: true }); fs.mkdirSync(d144b, { recursive: true });
+/* ⚠ 台账要**非空**：`{}`（0 轮）会走 N59 的"空台账先返回"分支 ⇒ 下面那些证据行根本到不了（第一版就是这么红的），
+ *   而且"没记 dir 的空台账"本身会进 `attention` ⇒ 负向那条也跟着红。 */
+const mkLed144 = (d) => CO.saveLedger(d, { version: 1, rounds: [Object.assign({ dir: d }, mk132(1))] }, {});
+mkLed144(d144); mkLed144(d144b); mkLed144(clean144);   /* ⚠ 干净那份也要有台账：没有台账会走"空台账先返回"⇒ 证据行到不了（第二版就是这么红的） */
+/* ⚠ 留证文件必须在**写台账之后**造：`saveLedger` 自己会用 `loop_log.json.tmp` 再改名（第一版把 `.tmp` 先造好，
+ *   结果被它吃掉 ⇒ 扫描器只数到 4 类）。 */
+["loop_log.json.corrupt-2026-09-01T00-00-00-000Z", "loop_log.json.shape-2026-09-01T00-00-00-000Z",
+  "loop_log.json.tmp", "loop_log.json.conflict-2026-09-01T00-00-00-000Z", "loop.lock"].forEach(f => fs.writeFileSync(path.join(d144, f), "{}", "utf8"));
+fs.writeFileSync(path.join(d144, "picks_log.json"), "{}", "utf8");       /* 无关文件：**不许**被算成留证 */
+fs.writeFileSync(path.join(d144, "unrelated.txt"), "x", "utf8");
+/* ⚠ 负向那份**不带 `.conflict-*`**：并发留证**本来就该**进 `attention`（N112，"台账因此缺了几轮"）——
+ *   拿它去验"留证不许喊人"会验错对象（第一版就是）。 */
+["loop_log.json.corrupt-2026-09-01T00-00-00-000Z", "loop_log.json.shape-2026-09-01T00-00-00-000Z", "loop_log.json.tmp"].forEach(f => fs.writeFileSync(path.join(d144b, f), "{}", "utf8"));
+const ev144 = LL144.rootEvidenceFacts(d144);
+chk("★ N144（扫描器）：五类都认（各 1 份）而**无关文件一个都不算**；`kinds` 正好这五个键、`bytes` > 0",
+  Object.keys(ev144.kinds).sort().join(",") === "conflict,corrupt,lock,shape,tmp" && ev144.files.length === 5 &&
+  ev144.bytes > 0 && !ev144.error && !ev144.files.some(f => /picks_log|unrelated/.test(f.name)),
+  JSON.stringify(ev144.kinds) + " / files=" + ev144.files.length + " / bytes=" + ev144.bytes);
+const st144 = txt144(run144(["--status", "--dir=" + d144])), j144 = jsn144(run144(["--status", "--json", "--dir=" + d144]));
+chk("★ N144（端到端，真 CLI）：人看面印出「数据根留证：5 份」并点名五类；`--json` 的 `rootEvidence` 与它**同源**（kinds 五个键、files 5 条）",
+  /数据根留证：5 份/.test(st144) && /corrupt 1/.test(st144) && /tmp 1/.test(st144) && /shape 1/.test(st144) && /lock 1/.test(st144) &&
+  !!j144 && (j144.rootEvidence.files || []).length === 5 && Object.keys(j144.rootEvidence.kinds).sort().join(",") === "conflict,corrupt,lock,shape,tmp",
+  "人看含那行=" + /数据根留证：5 份/.test(st144) + " / JSON files=" + ((j144 && j144.rootEvidence.files) || []).length);
+const stC144 = txt144(run144(["--status", "--dir=" + clean144])), jC144 = jsn144(run144(["--status", "--json", "--dir=" + clean144]));
+const jB144 = jsn144(run144(["--status", "--json", "--dir=" + d144b])), stB144 = txt144(run144(["--status", "--dir=" + d144b]));
+chk("★ N144 负向（不许每轮喊人 + 干净根不许恒真）：只有 `corrupt`/`shape`/`tmp` 时 `attention` **一条都不加**、`needsHuman` 仍为 false；干净根那一行说「0 份（没有）」且 `kinds` 为空",
+  !!jB144 && (jB144.attention || []).length === 0 && jB144.needsHuman === false && /数据根留证：3 份/.test(stB144) &&
+  /数据根留证：0 份/.test(stC144) && /（没有）/.test(stC144) && !!jC144 && JSON.stringify(jC144.rootEvidence.kinds) === "{}",
+  "只有三类留证 ⇒ attention " + ((jB144 && jB144.attention) || []).length + " 条 / needsHuman " + (jB144 && jB144.needsHuman) + "（干净根 ⇒ 0 份 /（没有））");
+try { fs.rmSync(tmp144, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+
 /* ---------------- N137. `--merge-conflicts --apply` 会写台账 ⇒ 它必须和真跑一样互斥 ----------------
  * 来历（2026-09-28 自查）：三处代码注释/人看提示/文档都写着「`--merge-conflicts` 只看不写 ⇒ 不取锁」，
  *   而它自己的 `--apply` 那一步就是 `saveLedger`（真写盘）。同一句话对**其中一条路径**成立、对另一条不成立，

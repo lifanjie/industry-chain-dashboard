@@ -269,6 +269,22 @@ console.log("  · 回滚留证 data/loop_botched/：" + (BOTCHED.exists
   : "**不存在**（还没有轮次因门红回滚过）") + " —— 只报不删（本项**没有**删除档位）");
 console.log("      ⚠ 那是**回滚前唯一的一份副本**（N43）：取回用 `git apply <patch>`；`npm run loop:status` 也逐条列它、" +
   "并**真去磁盘看还在不在** ⇒ 要清只能人工确认已取回之后自己删（本脚本不代劳）");
+/* ★ N144：**数据根里的环路留证存量**（隔离副本 / 形状留证 / 写台账的中间文件 / 并发留证 / 锁）——
+ *   此前这份报告**完全不认识它们**（实测 2026-09-28：临时根里放齐这几类，报告一个字都没有），
+ *   而它们和 `loop_botched/` 同级：**不可重生成的现场**。口径与 `--status` 的 `rootEvidence` **同一实现**。 */
+const EV_DIR = (() => { try { return require("../data_root.js").DATA; } catch (e) { return path.join(ROOT, "data"); } })();   /* 与上面两处同口径（`DATA` 在那边是 IIFE 内的局部量） */
+/* ⚠ 这份脚本会被三个套件**单独复制进临时树**跑（`test_archive_park.js` / `test_loop_ledger_view.js` /
+ *   `test_loop_regressions.js`：那些树里没有 `src/core/`）⇒ require 必须**兜住**，否则清理器在夹具里直接起不来
+ *   （实测 2026-09-28：`npm run check` 里 `test_archive_park.js` 就是这么红的 —— `MODULE_NOT_FOUND`）。
+ *   兜不住就**如实说判不了**，不许静默当成"没有留证"。 */
+let ROOT_EV = { files: [], bytes: 0, kinds: {}, error: "读不到 `loop_ledger.js`（这个 `scripts/` 是临时夹具的副本）⇒ **判不了**" };
+try { ROOT_EV = require("../src/core/loop_ledger.js").rootEvidenceFacts(EV_DIR); } catch (e) { /* 见上 */ }
+const evKinds144 = Object.keys(ROOT_EV.kinds).sort().map(k => k + " " + ROOT_EV.kinds[k]).join(" · ");
+console.log("  · 数据根留证：" + (ROOT_EV.error ? ROOT_EV.error : ROOT_EV.files.length + " 份 / " + mb(ROOT_EV.bytes) + (evKinds144 ? "（" + evKinds144 + "）" : "（没有）")) +
+  " —— 只报不删（本项**没有**删除档位）");
+if (!ROOT_EV.error) console.log("      ⚠ 都是**不可重生成**的现场：`.corrupt-*`/`.shape-*` = 当时那份的**原样副本**、" +
+  "`.tmp` = 写台账没做完的痕迹、`.conflict-*` 用 `node scripts/loop.js --merge-conflicts` 并回、`loop.lock` 用 `--break-lock` 处置 " +
+  "⇒ `npm run loop:status` 的 `rootEvidence` 与这里**同源**；要清只能人工确认已处理之后自己删");
 if (PARK.error) console.log("  · 停车区：读不出来（" + PARK.error + "）");
 else if (!PARK.exists) console.log("  · 停车区 backups/roadmap-archive/：**不存在**（保留期还没移出过任何季度）");
 else console.log("  · 停车区 backups/roadmap-archive/：" + PARK.quarters.length + " 季 / " + PARK.all.length + " 个文件 / " +
