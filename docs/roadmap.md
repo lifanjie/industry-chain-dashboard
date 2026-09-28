@@ -1304,3 +1304,46 @@ N154 的形态正是这个：某一轮留下半成品 ⇒ **之后每一轮**都
    照旧"判据碰不到"，本轮只让它**可测**、没动它的判据（逐目录退役判据在 `docs/停车区清理方案.md` §3）；
 ② `cutbak` 的"验证通过"仍是**人的判断**（年龄只是代理）——真要做成机器判据得让 `cut_block.js` 写一份"已验证"的凭据，
    那是另一轮；③ 上游那条 blocker 仍在；④ 主文件 roadmap **1307/1500**（本节加完后的实测）。
+
+## 三百七十、agent 放松门禁基线会被**一起提交**（门禁拿基线当参照 ⇒ 棘轮被静默放松）（N165）（2026-09-29）
+
+**先观测**：`git log -1` = `3a32f3a`（N164）、`git status --porcelain` **空**。
+
+**这轮补什么**（把"基线不许被绕过"这条红线追到**提交那一步**）：
+
+| 判据命令 | 实测 |
+|---|---|
+| `grep -n "changedSince\|paths:" src/core/loop_core.js` | 提交清单 = `paths = gitMod.changedSince(root, run).files` ⇒ **整棵工作树的改动面**，谁写了文件谁就进提交 |
+| `loop_act` 的 `writesBaseline` 闸 | 只拦**白名单动作**（要 `--allow-baseline-update`）——`--agent-cmd` 是**外部进程**，它自己 `writeFileSync` 谁也拦不住 |
+| 证据包里那条候选动作 | 诊断会给出 `fixer.baseline-record`（含命令）⇒ agent 照着放松基线是**自然动作** |
+
+⇒ 交互：agent 放松了基线 ⇒ `npm run check` **拿基线当参照** ⇒ 门是**绿的** ⇒ 环路记 `committed`（成功）
+⇒ **棘轮被静默放松**，而台账上那一轮看起来还是一次成功的修复。本仓红线明写"不为让测试变绿而抬基线"。
+
+**改了什么**（三处，都不碰基线本身）：
+
+| | 改后 |
+|---|---|
+| `loop_core` | 从改动面里挑出**三个门禁基线文件**（精确路径、`\` 归一）⇒ 作为 `baseTouched` 进 phase 派生 |
+| `loop_phase.derive()` | `need==="code"` 且 `baseTouched` 非空且**没开** `--allow-baseline-update` ⇒ `phase=failed`、`stop`、`needsHuman=true`，**不提交、不回滚**（改动留在工作树，人工审阅后自己提交）；显式开闸照旧 `committed` |
+| 判据清单 | 理由写进 `result.verify.checks`（`{name:"门禁基线未被放松", ok:false}`）—— `--status` 的「失败判据逐条点名」只读 `verify.checks`，否则台账里只剩一句 `failed`（§N125 的同一课） |
+
+**实测（修后）**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_round.js` | **69 项通过**（66 → 69：§N165 三条） |
+| 其中端到端（夹具里让动作写一份 `scripts/assert_counts.json`） | `phase=failed` / `committed=false` / `needsHuman=true` / 文件**仍在工作树** / `committed` 快照里没有它 / 判据清单里有那条 |
+| 其中「显式开闸」负向 | 照旧 `committed`（白名单里唯一合法的放松通道不许被挡） |
+| 其中「没碰基线」负向 | 照旧 `committed`（含一次真一轮） |
+| 负向对照（把 `loop_phase` 那条 `if` 临时改成恒假） | 端到端那条**红**（`phase=committed / committed=true` ⇒ 被放松的基线**真的会被提交**），改回即绿 |
+| 12 套环路 + `lint` + `constraints --check` | 全绿 |
+| `npm run check` | **exit 0**（29 条命令） |
+
+**判据命令**：`node test/test_loop_round.js` · `npm run check`。
+
+**还剩什么**：① 判据是**路径精确匹配**的三个基线文件；若将来新增基线文件（例如另一个 `*_baseline.json`），
+   这条要跟着加（**没有**做成"`scripts/*_baseline.json` 通配"是怕误伤普通数据文件 —— 取舍写在这里）；
+② 同类"提交清单 = 整棵工作树"的口子还有别的候选（例如 agent 改 `docs/LoopEngineering方案.md` 的 §2 红线表：
+   它的守卫是 `test_loop_docs.js` 要求表里的符号存在 —— 本轮没动，值得单独一轮核）；
+③ 上游那条 blocker 仍在；④ 主文件 roadmap **1350/1500**（本节加完后的实测）。

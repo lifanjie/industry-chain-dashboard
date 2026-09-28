@@ -1047,6 +1047,30 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N165（提交清单是从 `git status` 反推的 ⇒ **agent 放松门禁基线也会被一起提交**，而门禁拿基线当参照 ⇒ 棘轮被静默放松；2026-09-29）**：
+  起因（把"基线不许被绕过"这条红线追到**提交那一步**）：`loop_core` 的提交路径是
+  `paths = gitMod.changedSince(root, run).files`（**整棵工作树的改动面**）⇒ 谁写了文件谁就进提交，
+  而 `loop_act` 的 `writesBaseline` 闸只拦**白名单动作**（要 `--allow-baseline-update`）。
+  `--agent-cmd` 那条路是外部进程：它照着证据包里那条 `fixer.baseline-record` 的命令**自己放松基线**
+  （改 `scripts/lint_baseline.json` / `constraints_baseline.json` / `assert_counts.json`）时，
+  环路会照常跑 `npm run check` —— 而**门禁正是拿基线当参照的** ⇒ 门是绿的 ⇒ 记 `committed`（成功）⇒
+  **棘轮被静默放松**，而台账上那一轮看起来还是一次成功的修复。本仓红线明写"不为让测试变绿而抬基线"。
+  修法（三处，都不碰基线本身）：
+    ① `loop_core` 从改动面里挑出**三个门禁基线文件**（路径精确匹配，`\` 归一）⇒ 作为 `baseTouched` 进 phase 派生；
+    ② `loop_phase.derive()`：`need === "code"` 且 `baseTouched` 非空且**没开** `--allow-baseline-update`
+       ⇒ `phase = failed`、`stop`、`needsHuman = true`，**不提交、不回滚**（改动**留在工作树**里，人工审阅后自己提交）；
+       显式开闸（白名单里唯一合法的放松通道）照旧 `committed`；
+    ③ 理由进**判据清单**（`result.verify.checks` 里加一条 `{name:"门禁基线未被放松", ok:false}`）——
+       `--status` 的「未过验证的轮次——失败判据逐条点名」只读 `verify.checks`，否则台账里只剩一句 `failed`
+       （§N125 的同一课：原因不能只在日志里）。
+  常驻化：`test/test_loop_round.js` §N165（3 项）：① **端到端**（夹具里让动作写一份 `scripts/assert_counts.json`）
+     ⇒ `phase=failed`、`git.commit` 一次都没调、`needsHuman=true`、文件**仍在工作树**、`committed` 快照里没有它，
+     且判据清单里有那条；② 负向：显式开闸 ⇒ 照旧 `committed`；③ 负向：改动面里没有基线 ⇒ 照旧 `committed`
+     （含一次真一轮，防"把普通代码轮也挡下来"）。
+  负向对照：把 `loop_phase` 那条 `if` 临时改成恒假 ⇒ 端到端那条**红**（`phase=committed / committed=true`，即
+     被放松的基线**真的会被提交**），改回即绿。
+  判据：`node test/test_loop_round.js` ⇒ **69 项全通过**（66 → 69）；12 套环路 + `lint` + `constraints` ⇒ 全绿；
+  `npm run check` ⇒ exit 0。
 - **N164（清理器唯一**没有年龄闸**的一档：刚切完 1 秒的 `*.bak-cutblock`（那一刀的**回滚副本**）立刻进删除计划；顺带给三档补上真靶子；2026-09-29）**：
   起因（把"唯一会真删东西的入口"再核一遍）：`cleanup.js` 共六档 —— `dist-zips`/`briefs`/`park` 各有守卫，
   `backups`/`devout` 有年龄闸，**只有 `cutbak` 既没有年龄闸、也没有任何判据**。实测（在真仓里放一个刚建的探针文件，

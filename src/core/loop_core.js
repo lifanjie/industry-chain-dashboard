@@ -289,6 +289,8 @@ async function runRound(opts) {
     log("  · git 状态中途读不到，但**轮首本来就脏** ⇒ 本轮从未允许过代码动作，按数据轮继续");
   }
   const touched = changed.ok ? changed.files : Object.keys(touchedSet);
+  /* ★ N165：**门禁基线**是否在本轮改动面里（`git status` 反推出来的，agent 也算）——相位派生据此拒绝提交。 */
+  const baseTouched = touched.filter(f => /^scripts\/(lint_baseline|constraints_baseline|assert_counts)\.json$/.test(String(f).replace(/\\/g, "/")));
   /* ★ 起点就脏 ⇒ 树上的 diff 不是本轮产生的：不许替别人的半成品跑全门，更不许门红后回滚销毁它 */
   const codeTouched = !!(changed.ok && changed.dirty && !git.dirty) || Object.keys(touchedSet).length > 0;
   const need = (codeTouched || gitLostMidRound) ? "code" : (actedData ? "data" : "none");
@@ -322,6 +324,8 @@ async function runRound(opts) {
      *   全仓**没有一处读它**：那一轮于是与"正常的 blocked/deferred"长得一模一样（实测：删掉 `data.flow-gap`
      *   的登记 ⇒ `unknownActions:["data.flow-gap"]`、`phase=blocked`、`needsHuman=false`）。 */
     unknownActions: unknowns,
+    /* ★ N165：命中门禁基线 + 这一轮**没开**写基线的闸 ⇒ `derive` 会拒绝提交（放松门禁只能由人做）。 */
+    baseTouched: baseTouched, allowBaselineUpdate: !!o.allowBaselineUpdate,
     dir: dir, fs: fsx, run: run, root: root, round: n, saveBotched: saveBotched
   });
   if (result.phase === "committed") {

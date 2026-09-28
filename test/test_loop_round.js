@@ -159,6 +159,9 @@ const chk = H.chk, sec = H.sec;
       if (line.indexOf("lint.js") >= 0) return o.shellBad ? LINT_SHELL : (o.lintBad ? LINT_BAD : LINT_OK);
       if (line.indexOf("history_backfill.js") >= 0) {
         if (o.mutate) { fx._files[HF("20260924")] = snap(0, 0, 4); }
+        /* ★ N165：模拟"某个动作/agent **动了门禁基线**" —— `git status` 反推的改动面里就会出现它，
+         *   而 `loop_guard`/`derive` 必须据此**拒绝提交**（门禁是拿基线当参照的，提交它=棘轮静默放松）。 */
+        if (o.touchBaseline) fx._files["scripts/assert_counts.json"] = "{ \"counts\": { \"test/x.js\": 1 } }";
         return { code: o.flowFail ? 2 : 0, out: o.flowFail ? "抓取失败" : "[flow-gap] 已补齐" };
       }
       if (cmd === "npm run check") {
@@ -674,6 +677,29 @@ const chk = H.chk, sec = H.sec;
     (r160b.executed || []).some(x => x.status === "ok"),
     "unknownActions=" + JSON.stringify(r160b.unknownActions) + " / phase=" + r160b.phase + " / needsHuman=" + r160b.needsHuman +
       " / exec=" + JSON.stringify((r160b.executed || []).map(x => x.action + ":" + x.status)));
+
+  /* =========================================================================
+   * N165 · **放松门禁只能由人做**：提交清单是从 `git status` 反推的 ⇒ agent（或任何动作）改了
+   *   `scripts/*_baseline.json` / `assert_counts.json` 会被一起提交，而门禁**拿基线当参照**
+   *   ⇒ 那一轮会以 `committed`（成功）进台账、棘轮被**静默放松**（本仓红线）。实测场景：agent 照证据包里
+   *   那条 `fixer.baseline-record` 的命令自行放松基线 —— 环路把它当成果提交。
+   * ======================================================================= */
+  const v165 = dataRepo({ mutate: true, touchBaseline: true });
+  const r165 = await CO.runRound(runOpts(v165, { focus: ["data"], probe: false, autoCommit: true }));
+  chk("★ N165（端到端，真一整轮）：改动面里含**门禁基线**且没开 `--allow-baseline-update` ⇒ `phase=failed`、**不提交**（`git commit` 一次都没调）、`needsHuman=true`，改动**留在工作树**里",
+    r165.phase === "failed" && r165.git.committed === false && r165.needsHuman === true && !!v165.fx._files["scripts/assert_counts.json"] &&
+    v165.committed["scripts/assert_counts.json"] === undefined &&
+    (function () { const ls = [], cs = []; const c = mkC({ need: "code", baseTouched: ["scripts/assert_counts.json"],
+      result: { git: {}, verify: { checks: cs } }, log: (s) => ls.push(String(s)) });
+      const r = LP.derive(c); return r.phase === "failed" && /含门禁基线/.test(ls.join("\n")) && /静默放松/.test(ls.join("\n")) &&
+        cs.some(x => x.ok === false && /门禁基线未被放松/.test(x.name)); })(),
+    "phase=" + r165.phase + " / committed=" + r165.git.committed + " / needsHuman=" + r165.needsHuman + " / 文件仍在工作树=" + !!v165.fx._files["scripts/assert_counts.json"]);
+  chk("★ N165 负向（白名单里唯一合法的放松通道不许被挡）：显式开闸 ⇒ 照旧 `committed`",
+    LP.derive(mkC({ need: "code", baseTouched: ["scripts/assert_counts.json"], allowBaselineUpdate: true })).phase === "committed");
+  chk("★ N165 负向（守卫不许空转）：改动面里**没有**基线文件 ⇒ 照旧 `committed`（别把普通代码轮也挡下来）",
+    LP.derive(mkC({ need: "code", baseTouched: [] })).phase === "committed" && LP.derive(mkC({ need: "code" })).phase === "committed" &&
+    (await CO.runRound(runOpts(dataRepo({ mutate: true }), { focus: ["data"], probe: false, autoCommit: true }))).phase === "committed",
+    "无基线 + 真一轮 ⇒ committed");
 
   H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

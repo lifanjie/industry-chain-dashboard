@@ -114,10 +114,28 @@ function derive(c) {
         "）—— 代码侧已过全门，**不回滚**；这两件事分开记（旧实现会把代码一起回滚）" +
         (result.dataHardFail ? "；⚠ 其中含**硬判据**失败 ⇒ 本轮退出码非 0" : ""));
     }
+    /* ★ A5：提交清单必须在**门禁跑完之后**再取一次（`loop_core` 负责）—— `npm run check` 自己会重写
+     *   `docs/结构体检报告.md`，用跑之前的快照当 pathspec 会漏掉它、提交后工作区仍然是脏的。 */
     if (need === "code") {
-      /* ★ A5：提交清单必须在**门禁跑完之后**再取一次 —— `npm run check` 自己会重写
-       *   `docs/结构体检报告.md`，用跑之前的快照当 pathspec 会漏掉它、提交后工作区仍然是脏的。 */
-      result.phase = "committed"; result.stop = false;
+      /* ★ N165：**放松门禁只能由人做** —— 提交清单是从 `git status` 反推的，所以 agent（或任何动作）改了
+       *   `scripts/lint_baseline.json` / `constraints_baseline.json` / `assert_counts.json` 会被**一起提交**，
+       *   而门禁恰恰是"拿基线当参照"的 ⇒ 那一轮会以 `committed`（成功）记进台账，**棘轮被静默放松**
+       *   （本仓明令禁止"改基线来变绿"）。实测场景：agent 照着证据包里那条 `fixer.baseline-record` 的
+       *   命令自行放松基线 —— 环路会把它当成本轮的成果提交。
+       *   ⇒ 不提交、不回滚、要人看：改动**留在工作树**里，人工审阅后自己提交（或那一轮显式开
+       *   `--allow-baseline-update`，那是白名单里唯一合法的放松通道）。 */
+      if ((c.baseTouched || []).length && !c.allowBaselineUpdate) {
+        result.phase = "failed"; result.stop = true; result.needsHuman = true;
+        const why165 = "本轮改动含门禁基线（" + Array.from(new Set(c.baseTouched)).join("、") + "）且没开 --allow-baseline-update：不提交（放松门禁只能由人做）";
+        /* ⚠ 理由要进**判据清单**（`--status` 的「未过验证的轮次——失败判据逐条点名」只读 `verify.checks`）——
+         *   否则台账里只剩一句「failed」，下一个人还得去读日志才知道为什么（§N125 的同一课）。 */
+        if (result.verify && Array.isArray(result.verify.checks)) result.verify.checks.push({ name: "门禁基线未被放松", ok: false, hard: false, detail: why165 });
+        log("  ✗ 本轮改动**含门禁基线**（" + Array.from(new Set(c.baseTouched)).join("、") + "）⇒ **不提交**：" +
+          "门禁是**拿基线当参照**的，提交它等于**把棘轮静默放松**（本仓红线：不为让测试变绿而抬基线）——" +
+          "放松只能由人做，或显式 `--allow-baseline-update` 开闸；改动**留在工作树**里（不回滚），人工审阅后自己提交");
+      } else {
+        result.phase = "committed"; result.stop = false;
+      }
     } else {
       result.phase = "verified"; result.stop = true;
       log("  ✓ 数据动作复验通过");
