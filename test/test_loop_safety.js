@@ -149,6 +149,19 @@ const chk = H.chk, sec = H.sec;
     const v = VF.verifyData(base);
     return v.ok === false && v.checks.some(c => /skipped/.test(c.detail));
   })());
+  /* ★ N125：旧实现按**动作**逐条 push ⇒ 6 个步骤都在修同一条 issue 时印 6 行**逐字相同**的判据
+   *   （实测第 31 轮：14 条里 6 条是 `issue 消失：chain.step-lag`）。现在按 `from` 归组、动作点名。 */
+  chk("★ N125：同一条 issue 的多个动作**只出一行**（并把动作点名：有 `step` 报 step），不同 issue 各自成行", (() => {
+    const mk = (step, from) => ({ action: "data.chain-step", args: { step: step }, status: "ok", from: from });
+    const v = VF.verifyData({ executed: [mk("index", "chain.step-lag"), mk("events", "chain.step-lag"), mk("cyq", "chain.step-lag"),
+      { action: "data.flow-gap", args: {}, status: "ok", from: "flow.missing-old" }],
+      diagBefore: { issues: [{ id: "chain.step-lag", level: "warn", title: "T1" }, { id: "flow.missing-old", level: "warn", title: "T2" }] },
+      diagAfter: { issues: [{ id: "chain.step-lag", level: "warn", title: "T1" }, { id: "flow.missing-old", level: "warn", title: "T2" }] },
+      obsBefore: { flow: { gaps: [], errors: [] } }, obsAfter: { flow: { gaps: [], errors: [] } } });
+    const rows = v.checks.filter(c => /^issue 消失：/.test(c.name));
+    return rows.length === 2 && rows[0].name === "issue 消失：chain.step-lag（3 个动作：index、events、cyq）" &&
+      rows[1].name === "issue 消失：flow.missing-old" && v.ok === false;
+  })(), "（4 个动作 / 2 条 issue ⇒ 2 行；旧实现 4 行，其中 3 行逐字相同）");
   chk("★ A9：after 冒出**新的 blocker** ⇒ 不通过（旧实现完全不看新增问题）", (() => {
     const v = VF.verifyData({
       executed: [{ action: "data.flow-gap", status: "ok", from: "flow.missing-recent" }],

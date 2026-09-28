@@ -14,17 +14,10 @@
  *        —— 代码级通过的**唯一**判据
  *   L4 深验（可选）：改动落在 `src/core/picks_*` 时加跑 `node test/test_picks.js --fast`
  *
- * ⚠ 2026-09-27 对抗审计修掉的三条：
- *   **A3** `/api/health` 派生的动作，判据**只存在于健康面里**。健康面每轮只取一次的话，
- *        复验必然"issue 仍在" ⇒ 必然判失败 ⇒ 还会把同轮已过门的代码改动一起回滚。
- *        现在这类动作标 `freshRequired`：拿不到**重新取过**的健康面就记"无法复验"，
- *        明确地**不算通过**，也不去回滚别的东西。
- *   **A9** 旧实现只查 `executed[].from` 那几条 issue 是否消失，**完全不看新冒出来的问题**。
- *        于是"存档被写坏 ⇒ 该日从 gaps 消失 ⇒ 复验报 issue 已消失 ⇒ 记 verified"
- *        同时新出现的 `flow.unreadable`(blocker) 无人过问。现在多一条硬判据：
- *        **after 不得出现 before 没有的 blocker**；存档读不出数的天数也不得增加。
- *   **A15** 旧实现把动作自报的 `skipped` 当通过（`/skipped/.test(detail)`）⇒
- *        close_chain 因守卫记 skipped、产物根本没更新时，复验照样通过。现在 skipped **不算通过**。
+ * ⚠ 2026-09-27 对抗审计修掉的三条（细节与守卫见 `docs/LoopEngineering方案.md` §2）：**A3** `freshRequired` 类动作拿不到
+ *   **重新取过**的健康面就记「无法复验」（旧实现必然判失败，还会把同轮已过门的代码改动一起回滚）；**A9** 除「issue 消失」
+ *   外还要**不冒出新 blocker**、存档可读天数不减少（否则"写坏存档让缺口消失"会被判成通过）；**A15** 动作自报的
+ *   `skipped` **不算通过**（守卫命中 ⇒ 产物根本没动）。
  * ==========================================================================*/
 "use strict";
 const NODE = process.execPath;
@@ -35,10 +28,8 @@ const check = (name, ok, detail, hard) => ({
 const idsOf = (diag) => ((diag && diag.issues) || []).map(i => i.id);
 const blockersOf = (diag) => ((diag && diag.issues) || []).filter(i => i.level === "blocker");
 
-/* =============================================================================
- * L1 数据复验：问题消失，而不是命令成功
- * @param ctx { diagBefore, diagAfter, obsBefore, obsAfter, executed, healthRefreshed }
- * ==========================================================================*/
+/* ---------- L1 数据复验：问题消失，而不是命令成功 ----------
+ * @param ctx { diagBefore, diagAfter, obsBefore, obsAfter, executed, healthRefreshed } */
 function verifyData(ctx) {
   const checks = [];
   const done = (ctx.executed || []).filter(x => x.status === "ok" && /^data\./.test(x.action));
@@ -61,13 +52,21 @@ function verifyData(ctx) {
   /* ⚠ 不许写 `RANK[x] || 9`：blocker 的**值就是 0**（falsy），会被兜底成 9 ⇒
    *   "blocker → warn 的改善"被判成"没有改善"。这条 bug 是 test_loop 的夹具抓到的。 */
   const rankOf = (lv) => (RANK[lv] == null ? 9 : RANK[lv]);
-  verifiable.forEach(x => {
-    const id = x.from;
-    const before = beforeById[id], after = afterById[id];
-    if (!before) { checks.push(check("issue 消失：" + id, true, "该 issue 触发它的动作已不在本轮诊断里（可能是重复计划）")); return; }
-    if (!after) { checks.push(check("issue 消失：" + id, true, "✓ 该 issue 已从复验诊断里消失")); return; }
+  /* ★ N125：**同一条 issue 只出一行** —— 旧实现按**动作**逐条 push，于是"6 个步骤都在修同一条 `chain.step-lag`"会印出
+   *   6 行**逐字相同**的判据（实测第 31 轮：14 条里 6 条是它）。⚠ 不是洁癖：`--status` 的"失败判据逐条点名"最多列 3 条
+   *   ⇒ 名额会被同一句话占满。现在按 `from` 归组并点名动作（有 `step` 报 step）—— 与 N119 同一条纪律。 */
+  const byFrom = {}, order = [];
+  verifiable.forEach(x => { const k = String(x.from == null ? "" : x.from) || "（无 from：" + x.action + "）";
+    if (!byFrom[k]) { byFrom[k] = { raw: x.from, acts: [] }; order.push(k); } byFrom[k].acts.push(x); });
+  order.forEach(k => {
+    const gr = byFrom[k], n = gr.acts.length;
+    const who = n > 1 ? "（" + n + " 个动作：" + gr.acts.map(a => (a.args && a.args.step) || a.action).join("、") + "）" : "";
+    const before = gr.raw == null ? null : beforeById[gr.raw], after = gr.raw == null ? null : afterById[gr.raw];
+    if (gr.raw == null) { checks.push(check("issue 消失：" + k + who, true, "这些动作没记 `from` ⇒ 判不了它对应哪条 issue（不参与判定；`plan()` 一定带 `from`，走到这里是外部注入的 executed）")); return; }
+    if (!before) { checks.push(check("issue 消失：" + k + who, true, "该 issue 触发它的动作已不在本轮诊断里（可能是重复计划）")); return; }
+    if (!after) { checks.push(check("issue 消失：" + k + who, true, "✓ 该 issue 已从复验诊断里消失")); return; }
     const improved = rankOf(after.level) > rankOf(before.level);
-    checks.push(check("issue 消失：" + id, improved || after.level === "info",
+    checks.push(check("issue 消失：" + k + who, improved || after.level === "info",
       improved ? "等级下降 " + before.level + " → " + after.level : "⚠ 仍在：" + after.level + " · " + after.title));
   });
 

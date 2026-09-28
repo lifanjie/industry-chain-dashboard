@@ -485,7 +485,23 @@ function attentionItems(led, opts) {
   const lost = gone.length + writeFail.length;
   /* ★ N105：等待**按类分**（`waitItems()` 是唯一实现）—— 只有"要人决定"的（等开闸 / 等 agent / 老记录没分类）
    *   才算「需要人看」；"在等步骤守卫放行（如未到收盘）"会自己好，只进台账载荷与人看面的另一行。 */
-  const wq = waitItems(led, o), waits = wq.human, clockWaits = wq.clock;  if (bad.length) need.push("最近 " + win.length + " 轮里 " + bad.length + " 轮 `failed`/`unsafe`（最近第 " + roundLabel(bad[bad.length - 1]) + " 轮）");
+  const wq = waitItems(led, o), waits = wq.human, clockWaits = wq.clock;
+  /* ★ N125：**说清为什么没过** —— 只报「1 轮 `failed`/`unsafe`（最近第 31 轮）」等于让运维去读 `loop_log.json`
+   *   才知道原因（实测第 96 轮我就是这么干的）。补三件**可判定**的事实：哪一侧没过（代码 / 数据）、
+   *   几条判据没过、最先没过的是哪一条；`unsafe`（git 中途读不到）是另一回事，单独说。
+   *   ⚠ 不改窗口（仍只数最近 10 轮）、不改 `needsHuman` 的判据、不印 `undefined`（坏字段一律省略该小句）。 */
+  if (bad.length) {
+    const bl = bad[bad.length - 1], vv = (bl && bl.verify) || {}, cs = Array.isArray(vv.checks) ? vv.checks : null;
+    const fails = cs ? cs.filter(c => !c.ok) : null;
+    const first = fails && fails[0] && fails[0].name ? fails[0].name : null;
+    const why = bl.phase === "unsafe" ? "：`unsafe`（git 中途读不到 ⇒ 不提交、不回滚，改了什么无法确认）"
+      : !fails ? "：本轮没留下判据明细（读台账文件）"
+        : "：" + (vv.dataOk === false && vv.codeOk !== false ? "数据侧" : vv.codeOk === false ? "代码侧" : "（分档不明）") +
+          "复验未过 " + fails.length + "/" + cs.length + " 条判据，" +
+          (vv.codeOk === false ? "**已回滚**" : "代码侧过门 ⇒ **没有回滚**") +
+          (first ? "；最先没过「" + first + "」" : "");
+    need.push("最近 " + win.length + " 轮里 " + bad.length + " 轮 `failed`/`unsafe`（最近第 " + roundLabel(bl) + " 轮" + why + "）");
+  }
   if (shapeBad) need.push("台账里有 " + shapeBad + " 轮**形状不对**（`issues`/`executed` 不是数组）⇒ 已按**最小骨架**读：那几轮的细节**不可信**" +
     ((o.ledgerTrouble || {}).shapeEvidence ? "（原件另存 " + String((o.ledgerTrouble || {}).shapeEvidence) + "）" : "（原件**没有**副本，别再动它）"));
   /* ★ N124：这一句的旧文案给的是**对成因的猜测**（「多为 §N43 之前的轮次」）—— 窗口内的轮次明明就在手上，

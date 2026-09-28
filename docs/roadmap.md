@@ -1136,3 +1136,50 @@ waitsClock（会自己好） = data.chain-step ×20
 ② **加锁**仍未做（要拍板"锁死了谁清"）；③ `health.unobserved` 连续 **17** 轮（缺凭据/URL，是**有意**不猜端口）；
 ④ 第 31 轮那条 `failed` 仍在「需要人工确认」里 —— 实测它的 6 个 data 动作全是**被收盘守卫跳过**（`SKIPPED`）导致复验不过，
 而"SKIPPED 记 pending 不计成功"是后来才修的（现在同形状不再判 failed）⇒ 这属于**历史轮次的真实记录**，不动它。
+
+## 三百三十、「哪一轮 failed」说了，**为什么**没说 —— 而且失败判据里 6 条逐字相同（N125）（2026-09-28）
+
+**先观测**：`git log -1` = `4ba6a24`（N124）、`git status --porcelain` **空**；
+`node scripts/loop.js --once --dry` ⇒ 第 **38** 轮、诊断 **5 条**（blocker **0**）、计划 **0 个动作**、**收敛**、**exit 0**；
+`npm run loop:status` ⇒ 台账 **37 轮**、**需要人工确认 3 项**。第一项就是这一轮要修的那句话：
+
+```
+最近 10 轮里 1 轮 `failed`/`unsafe`（最近第 31 轮）
+```
+
+**找到了什么**：N124 刚把「哪一轮」补上（`revertedNoEvidenceRounds`），而**「为什么」仍然只存在于
+`data/loop_log.json` 的原文里** —— 第 96 轮我就是自己去读那份 JSON 才搞清第 31 轮为什么 failed
+（14 条判据里 12 条没过，其中 **6 条逐字相同**：同一条 `chain.step-lag` 被 6 个 `data.chain-step` 各记了一行
+`issue 消失：chain.step-lag`）。这也意味着：新做的"失败判据逐条点名"若只列 3 条，**3 个名额会被同一句话占满**，
+真正有信息的「产物前进：index/events/…」挤不进来。
+
+**做了什么**（四面一起，都是"把已有的事实读出来"）：
+
+| 面 | 改前 | 改后 |
+|---|---|---|
+| 聚合条（`attentionItems`） | 「最近 10 轮里 1 轮 `failed`/`unsafe`（最近第 31 轮）」 | 「…（**第 31 轮：数据侧复验未过 12/14 条判据，代码侧过门 ⇒ 没有回滚；最先没过「issue 消失：chain.step-lag」**）」；`unsafe` 单独说（git 中途读不到 ⇒ 不提交不回滚） |
+| `--status` 明细 | 无 | 新增一段「未过验证的轮次」：轮号 + 几条没过 + 代码侧有没有回滚 + **失败判据逐条点名**（≤3 轮 × ≤3 条，同名折叠报条数） |
+| `--status --json` | 无 | 新增 **`failedRounds`**（最近 10 轮：`n`/`phase`/`level`/`codeOk`/`dataOk`/`failedCount`/`checks`（≤5，含 `same`）），`note` 里点名 |
+| **产生判据的地方**（`loop_verify.verifyData`） | 按**动作**逐条 push ⇒ 同一 issue 的动作多时印 N 行逐字相同的判据 | 按 `from`（issue id）**归组**，一行一条 issue，并把动作**点名**（有 `step` 报 step）—— 与 §N119 同一条纪律。盘上的老记录改不了 ⇒ 预览另用 `foldChecks()`（**唯一实现**，人看面与机器面共用）折叠逐字相同的行 |
+
+⚠ **不是放宽**：等级/`ok`/`hard`/动作一律没动（只是行数与名字）；窗口仍是最近 10 轮；`failedRounds` 与聚合面同窗同源。
+`loop_verify.js` 为腾地方把文件头的审计三条注释压成 4 行（**209/212**，改前 210/212 —— 顺手多留 1 行）。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `npm run loop:status` | 那一段真的点名：`· 第 31 轮 failed 判据 12/14 条没过；代码侧过门（未回滚）` + `✗ issue 消失：chain.step-lag（另有 5 条同名判据）` + `✗ 产物前进：index` + `✗ 产物前进：events`（**折叠后名额才够用**） |
+| `node scripts/loop.js --status --json` | `failedRounds = [{n:31, phase:"failed", level:"data", codeOk:true, dataOk:false, failedCount:12, checks:[{name:"issue 消失：chain.step-lag", same:6, …}, {name:"产物前进：index", …}, …]}]` |
+| `node test/test_loop_ledger_view.js` | **66 项通过**（60 → 66：§N125 六条 —— 聚合面带原因 + 明细段点名折叠 + 机器面同源 + **代码侧说「已回滚」**（反向）+ 无失败轮次时全空（空转反例）+ 窗口外的 `failed` 不进两面） |
+| `node test/test_loop_safety.js` | **52 项通过**（51 → 52：§10 加"同一条 issue 只出一行、动作点名"—— 4 个动作 / 2 条 issue ⇒ 2 行） |
+| `node test/test_loop_cli.js` | **29 项通过**（`NEED` 契约表加 `failedRounds`） |
+| `node test/test_loop_docs.js` | **8 项通过**（§七 契约块再加 1 个键；§N82 那条"文档键集合 = 实际键集合"仍然咬得住） |
+| `node scripts/lint.js` / `npm run check` | ✓ 6 条规则 / **exit 0** |
+
+**判据命令**：`npm run loop:status` · `node scripts/loop.js --status --json` · `node test/test_loop_ledger_view.js` · `node test/test_loop_safety.js` · `npm run check`。
+
+**还剩什么**：① **只剩两个文件贴死上限**：`loop_git.js` **237 = 232 + 5**（**0 行**）、`night_core.js` **432/433** 与
+`test_picks.js` **4114/4115**（各 1 行）；`loop_verify.js` 现在是 **209/212**（3 行）；
+② **加锁**仍未做（要拍板"锁死了谁清"）；③ `health.unobserved` 连续 **17** 轮（缺凭据/URL ⇒ **有意**不猜端口）；
+④ 第 31 轮那条 `failed` 的历史原因已经**能在 `--status` 里直接读到**（这正是本轮的目的），不必再翻 JSON 原文。

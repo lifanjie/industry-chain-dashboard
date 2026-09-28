@@ -452,5 +452,54 @@ chk("★ N124 负向：台账里没有「回滚了但没留证」的轮次 ⇒ �
   !!j124c && j124c.revertedNoEvidence === 0 && JSON.stringify(j124c.revertedNoEvidenceRounds) === "[]" && !/没有留证记录/.test(out124c));
 try { fs.rmSync(tmp124, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
+/* ---------------- N125. 「哪一轮 failed」必须带上**为什么**（两侧分档 · 几条判据 · 是否回滚 · 失败判据点名） ----------------
+ * 来历（实测 2026-09-28 第 96 轮）：`--status` 只说「最近 10 轮里 1 轮 `failed`/`unsafe`（最近第 31 轮）」，
+ *   想知道**为什么**只能自己去读 `data/loop_log.json` 的原文（我就是这么干的）。
+ * ⚠ 那一轮的 12 条失败判据里 **6 条逐字相同**（同一条 issue 被 6 个动作各记一行）⇒ 预览只有 3 个名额时，
+ *   不折叠就会把名额全花在同一句话上。源码侧另有一半修法（`loop_verify.verifyData` 现在按 issue 归组），
+ *   但**盘上的老记录改不了** ⇒ 预览必须自己折叠（`foldChecks`，见 `scripts/loop.js`）。 */
+sec("N125 · 未过验证的轮次要说清**为什么没过**（代码侧/数据侧 · 几条判据 · 是否回滚 · 失败判据点名）");
+const tmp125 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep125-"));
+const CK125 = (name, ok, extra) => Object.assign({ name: name, ok: ok, hard: false, detail: "细节：" + name }, extra || {});
+const V125 = (over) => Object.assign({ ok: false, codeOk: true, dataOk: false, level: "data", applicable: true, checks: [
+  CK125("存档可读天数不减少", true, { hard: true }), CK125("issue 消失：chain.step-lag", false), CK125("issue 消失：chain.step-lag", false),
+  CK125("issue 消失：chain.step-lag", false), CK125("产物前进：index", false), CK125("产物前进：events", false)] }, over || {});
+const R125 = (n, over) => Object.assign({ n: n, at: "2026-09-28T00:00:00.000Z", phase: "deferred", issues: [], executed: [],
+  counts: { blocker: 0, warn: 0, info: 0 }, verify: null, ledger: { ok: true } }, over || {});
+const run125 = (dir, extra) => require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--status", "--dir=" + dir].concat(extra || []), { encoding: "utf8" });
+const txt125 = (r) => String((r.stdout || "") + (r.stderr || ""));
+const json125 = (r) => { try { return JSON.parse(String(r.stdout || "").trim()); } catch (e) { return null; } };
+const mk125 = (sub, rounds) => { const d = path.join(tmp125, sub); fs.mkdirSync(d, { recursive: true }); CO.saveLedger(d, { version: 1, rounds: rounds }, {}); return d; };
+const d125 = mk125("data", [R125(1), R125(2, { phase: "failed", verify: V125() })]);
+const j125 = json125(run125(d125, ["--json"])), out125 = txt125(run125(d125));
+chk("★ N125：聚合面那句**带上原因**（数据侧 / 几条没过 / 没有回滚 / 最先没过的是哪一条）—— 旧文案只有「最近第 N 轮」，原因只在台账原文里",
+  /最近 2 轮里 1 轮 `failed`\/`unsafe`（最近第 2 轮：数据侧复验未过 5\/6 条判据，代码侧过门 ⇒ \*\*没有回滚\*\*；最先没过「issue 消失：chain\.step-lag」）/.test(out125),
+  (out125.split("\n").filter(l => /failed`\/`unsafe/.test(l))[0] || "").trim().slice(0, 170));
+chk("★ N125：`--status` 多一段**失败判据逐条点名**（轮号 + 几条没过 + 代码侧有没有回滚），且**同名判据折叠成一行报条数**",
+  /未过验证的轮次（最近 10 轮里 1 轮）/.test(out125) && /· 第\s+2 轮\s+failed\s+判据 5\/6 条没过；代码侧过门（未回滚）/.test(out125) &&
+  /✗ issue 消失：chain\.step-lag（另有 2 条同名判据）/.test(out125) && /✗ 产物前进：index/.test(out125) && /✗ 产物前进：events/.test(out125),
+  (out125.split("\n").filter(l => /✗ |判据 5/.test(l)).join(" ｜ ") || "").trim().slice(0, 210));
+chk("★ N125：机器面同源（`failedRounds`）—— `n`/`phase`/`codeOk`/`dataOk`/`failedCount` + 折叠后的判据（`same` 报同名条数），`note` 点过名",
+  !!j125 && Array.isArray(j125.failedRounds) && j125.failedRounds.length === 1 &&
+  j125.failedRounds[0].n === 2 && j125.failedRounds[0].phase === "failed" && j125.failedRounds[0].codeOk === true &&
+  j125.failedRounds[0].dataOk === false && j125.failedRounds[0].failedCount === 5 &&
+  j125.failedRounds[0].checks.length === 3 && j125.failedRounds[0].checks[0].same === 3 &&
+  j125.failedRounds[0].checks[1].name === "产物前进：index" && String(j125.note).indexOf("failedRounds") >= 0,
+  JSON.stringify(j125 && j125.failedRounds));
+chk("★ N125 负向：**代码侧没过**的轮次必须说「已回滚」（`codeOk:false`）—— 与数据侧的「没有回滚」是两个不同的处置（守卫不许恒真）",
+  (() => { const d = mk125("code", [R125(1, { phase: "failed", verify: V125({ codeOk: false, dataOk: true, level: "code", checks: [CK125("L3 npm run check", false)] }) })]);
+    const o = txt125(run125(d)), jj = json125(run125(d, ["--json"]));
+    return /：代码侧复验未过 1\/1 条判据，\*\*已回滚\*\*/.test(o) && !!jj && jj.failedRounds[0].codeOk === false; })());
+chk("★ N125 负向：没有未过验证的轮次 ⇒ 那段不出现、`failedRounds` 为空（上面三条判据不许空转）",
+  (() => { const d = mk125("none", [R125(1, { phase: "verified", verify: { ok: true, codeOk: true, dataOk: true, checks: [CK125("x", true)] } })]);
+    const o = txt125(run125(d)), jj = json125(run125(d, ["--json"]));
+    return !/未过验证的轮次/.test(o) && !!jj && JSON.stringify(jj.failedRounds) === "[]"; })());
+chk("★ N125：窗口纪律不变 —— 落在最近 10 轮**之外**的 `failed` 不进聚合面、也不进 `failedRounds`（§N58；明细段同样不列它）",
+  (() => { const rounds = []; for (let i = 1; i <= 12; i++) rounds.push(R125(i, i === 1 ? { phase: "failed", verify: V125() } : {}));
+    const d = mk125("old", rounds), jj = json125(run125(d, ["--json"])), o = txt125(run125(d));
+    return !!jj && jj.failedRounds.length === 0 && jj.needsHuman === (jj.attention.length > 0) &&
+      !(jj.attention || []).some(x => /failed`\/`unsafe/.test(x)) && !/未过验证的轮次/.test(o); })());
+try { fs.rmSync(tmp125, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

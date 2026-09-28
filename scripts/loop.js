@@ -252,6 +252,20 @@ function waitFacts(led) {
 }
 /** 机器面里的轮号一律**数字或 `null`**：实测 `n: "3"`（字符串）会原样进 JSON ⇒ 下游 `n + 1` 得到 `"31"`（静默错算）。 */
 function roundNo(r) { const v = r && r.n; if (typeof v === "number" && isFinite(v)) return v; return /^\d+$/.test(String(v == null ? "" : v)) ? Number(v) : null; }
+/* ★ N125：**折叠逐字相同的判据**（预览专用，不改台账）—— 老记录里同一条 issue 可能被**逐动作**各记一行
+ *   （实测第 31 轮：14 条里 6 条是 `issue 消失：chain.step-lag`，逐字相同），而 `--status` 的预览只有 3 个名额
+ *   ⇒ 不折叠的话名额全被同一句话占掉、真正有信息的「产物前进：xxx」挤不进来。源码侧的归组是 N125 的另一半
+ *   （`loop_verify.verifyData` 现在按 issue 归组）—— 这一份是为了**已经写在盘上的老记录**（改不了历史）。 */
+function foldChecks(fs) {
+  const seen = {}, out = [];
+  (fs || []).forEach(c => {
+    const k = String(c && c.name || "") + "\u0000" + String(c && c.detail || "");
+    if (seen[k] != null) { out[seen[k]].same++; return; }
+    seen[k] = out.length;
+    out.push({ name: String(c && c.name || "?"), hard: !!(c && c.hard), detail: String(c && c.detail || ""), same: 1 });
+  });
+  return out;
+}
 /** 回滚留证：`ok:false` 的轮次**没有副本**；`ok:true` 的轮次按"台账记的路径 → 数据根下同名文件"逐条真看磁盘。
  *   `patch` 一律给出**可用于 `git apply` 的路径**：还在就是解析出来的那个，不在就是台账记的那个（别让人照着一个不存在的路径敲）。 */
 function rollbackFacts(dir, rounds) {
@@ -340,6 +354,14 @@ function statusJson(o) {
     mergedRounds: led.rounds.slice(-10).filter(r => r.ledger && r.ledger.merged)
       .map(r => ({ n: roundNo(r), alien: (r.ledger.merged.alien || []), added: r.ledger.merged.added || 0, renumbered: r.ledger.merged.renumbered || [] })),
     briefNotWritten: led.rounds.slice(-10).filter(r => r.briefWrite && r.briefWrite.ok === false).map(roundNo),
+    /* ★ N125：**未过验证的轮次为什么没过** —— 聚合面点名了"最近第 N 轮"，但原因此前只在 `loop_log.json` 的原文里
+     *   （实测第 96 轮我为了搞清第 31 轮 failed 只能去读台账文件）。这里把每轮的**失败判据**（≤5 条）原样透出，
+     *   `checks:null` = 那一轮**没留下**判据明细（`unsafe` 那类就是如此），不是"没有失败"。同窗（最近 10 轮）。 */
+    failedRounds: led.rounds.slice(-10).filter(r => r.phase === "failed" || r.phase === "unsafe").map(r => {
+      const v = r.verify || {}, cs = Array.isArray(v.checks) ? v.checks : null, fs = cs ? cs.filter(c => !c.ok) : null;
+      return { n: roundNo(r), phase: r.phase || null, level: v.level || null, codeOk: v.codeOk === undefined ? null : v.codeOk, dataOk: v.dataOk === undefined ? null : v.dataOk,
+        failedCount: fs ? fs.length : null, checks: fs ? foldChecks(fs).slice(0, 5).map(c => ({ name: c.name, hard: c.hard, same: c.same, detail: c.detail.slice(0, 200) })) : null };
+    }),
     /* ★ N94：**"连续 ≥3 轮未消"到底是哪几项** —— 人看那一面（`showStatus`）列了 id 与连续轮数，
      *   而机器面此前只有 `attention` 里那句**汇总**（「N 项连续 ≥3 轮未消」，**不点名**）⇒
      *   只读 JSON 的 agent 知道"有条数"却不知道是**哪个** issue 在反复报警，也就无法回答
@@ -354,7 +376,7 @@ function statusJson(o) {
       + "`quarantined`/`quarantineError`/`quarantinePending`/`shapeEvidence`/`shapeEvidenceFresh`/`shapeEvidenceError`/`shapeEvidencePending`/`ledgerError` = 本次读盘看到的状态（只读命令不会去写，pending 就是「真跑会做」）；"
       + "`conflicts`/`parkedRounds`/`unreadableConflicts`/`parkedNumbers`/`collisionNumbers` = 数据根里**全部**并发留证；"
       + "`rollback`/`revertedNoEvidence`/`revertedNoEvidenceRounds`/`briefs`/`rootMismatch` = 全台账逐轮核对（`revertedNoEvidenceRounds` = 那几轮的**轮号**：它们在「最近 10 轮」之外时聚合面不会提，只在 `--status` 明细里出现；`rootMismatch` 只算记了 `dir` 的轮次；`rootDirs` 是那个覆盖率的**分子/分母** —— 它 `allUncheckable` 时 `rootMismatch` 会是 null，那是「**判不了**」不是「一致」）；"
-      + "`ledgerNotWritten`/`briefNotWritten`/`waits`/`waitsClock`/`repeats`/`mergedRounds` = **最近 10 轮**（`waits` 只装**要人决定**的等待，「在等步骤守卫放行（未到收盘）」那类在 `waitsClock` 里、**不算需要人工确认**；`mergedRounds` = 撞车后**并回**过的轮次，含 `alien`/`add`/`renumbered`；`repeats` 的 id 与连续轮数由 `loop_diag.repeats()` 唯一实现给出；`flow.carried`/`flow.missing-*` 这类**常态**项在其中，是「自动修复已证明无效」的判据）；"
+      + "`ledgerNotWritten`/`briefNotWritten`/`waits`/`waitsClock`/`repeats`/`mergedRounds`/`failedRounds` = **最近 10 轮**（`waits` 只装**要人决定**的等待，「在等步骤守卫放行（未到收盘）」那类在 `waitsClock` 里、**不算需要人工确认**；`mergedRounds` = 撞车后**并回**过的轮次，含 `alien`/`add`/`renumbered`；`repeats` 的 id 与连续轮数由 `loop_diag.repeats()` 唯一实现给出；`flow.carried`/`flow.missing-*` 这类**常态**项在其中，是「自动修复已证明无效」的判据；`failedRounds` = `failed`/`unsafe` 的那些轮**为什么没过**：`codeOk`/`dataOk` 分档 + **失败判据**（`checks` ≤5 条；`checks:null` = 那一轮**没留下**判据明细，不是「没有失败」））；"
       + "`rootDirs` = 「这份台账是不是当前数据根跑的」的**覆盖率**（`allUncheckable` 为真时 `rootMismatch` 是 null，那是「判不了」不是「一致」）；"
       + "`attention`/`needsHuman` **只看台账**（相位/写失败那几条同样走 10 轮窗口）；数据面请另跑 `--dry` 看诊断"
   }, null, 2));
@@ -448,6 +470,19 @@ function showStatus(o) {
       /* ★ N66：证据包写失败也要在表格里看得见（此前只印在进度里 ⇒ `--quiet` / `--json` 下完全不可见） */
       (r.briefWrite && r.briefWrite.ok === false ? "  **证据包未写成**" : ""));
   });
+  /* ★ N125：**未过验证的轮次逐条点名失败判据**（最多 3 轮 × 3 条；全量读台账文件）—— 表格那行只给「验证=未过」，
+   *   聚合面只给「最近第 N 轮」，而"为什么没过"此前**只有台账原文里有**（实测第 96 轮为搞清第 31 轮 failed，
+   *   只能自己去读 `loop_log.json`）。⚠ 只读**已记录**的判据，绝不在这里重新判定。 */
+  const badR125 = led.rounds.slice(-10).filter(r => r.phase === "failed" || r.phase === "unsafe");
+  if (badR125.length) {
+    console.log("  ⚠ 未过验证的轮次（最近 10 轮里 " + badR125.length + " 轮）—— 失败判据逐条点名（最多 3 轮 × 3 条，全量读台账文件）：");
+    badR125.slice(-3).forEach(r => {
+      const v = r.verify || {}, all = Array.isArray(v.checks) ? v.checks : null, fs = all ? all.filter(c => !c.ok) : null;
+      console.log("      · 第 " + RL(r).padStart(3) + " 轮  " + (typeof r.phase === "string" && r.phase ? r.phase : "?") +
+        (fs ? "  判据 " + fs.length + "/" + all.length + " 条没过；代码侧" + (v.codeOk === false ? "**没过（已回滚）**" : "过门（未回滚）") : "  （这一轮没留下判据明细）"));
+      (fs ? foldChecks(fs).slice(0, 3).forEach(c => console.log("          ✗ " + c.name + (c.same > 1 ? "（另有 " + (c.same - 1) + " 条同名判据）" : "") + " —— " + c.detail.slice(0, 140))) : null);
+    });
+  }
   /* ★ N47：**回滚了，但活留下了** —— 上面那行只印「已回滚」会让人以为那一轮白干了（N43 留的 patch 谁都没提，
    *   `--status` 里一个字都没有）；反过来，"说留了证"却**不看文件在不在**同样是假话：patch 可能被清理、
    *   或数据根换过位置 ⇒ 逐条真 `existsSync` 再说"还在"。留证**失败**的轮次更要人看（那一轮真的没副本）。 */

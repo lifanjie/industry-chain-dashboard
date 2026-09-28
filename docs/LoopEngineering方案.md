@@ -261,7 +261,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   `{ledger, rounds, firstRound, detailFrom, fieldFrom, quarantined, quarantineError, quarantinePending, shapeEvidence,
   shapeEvidenceFresh, shapeEvidenceError, shapeEvidencePending, badRounds, conflicts, parkedRounds,
   unreadableConflicts, parkedNumbers, mergedRounds, collisionNumbers, ledgerError, rootMismatch, rollback, revertedNoEvidence,
-  revertedNoEvidenceRounds,
+  revertedNoEvidenceRounds, failedRounds,
   ledgerNotWritten, briefNotWritten, repeats, briefs, lastRound, waits, waitsClock, attention, needsHuman, rootDirs, note}`
   ⚠ ★ N98：**`rootMismatch === null` 有两种意思**（"都核过、对得上" / "**一轮都没记 `dir`，判不了**"）
   ⇒ 所以另有 `rootDirs = {total, checked, unchecked, allUncheckable}` 报**覆盖率**：
@@ -1012,6 +1012,27 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N125（「哪一轮 failed」说了，**为什么**没说 —— 而且失败判据里 6 条逐字相同；2026-09-28）**：
+  N124 刚补上「哪一轮」（`revertedNoEvidenceRounds`），而聚合面那句「最近 10 轮里 1 轮 `failed`/`unsafe`
+  （最近第 31 轮）」**仍然不说为什么** —— 第 96 轮我正是自己去读 `data/loop_log.json` 原文才搞清：
+  第 31 轮 14 条判据里 12 条没过，其中 **6 条逐字相同**（同一条 `chain.step-lag` 被 6 个 `data.chain-step`
+  各记一行 `issue 消失：chain.step-lag`）。这直接决定了新视图的可用性：只列 3 条时，**3 个名额会被同一句话占满**。
+  修法（四面，都只是"把已有的事实读出来"，等级/`ok`/`hard`/动作一律没动）：
+  ① `attentionItems()` 的聚合条带上原因（数据侧/代码侧 · 几条判据没过 · 代码侧过门 ⇒ **没有回滚** / 没过 ⇒ **已回滚** ·
+  最先没过的那条名字；`unsafe` 单独说「git 中途读不到 ⇒ 不提交不回滚」）；
+  ② `--status` 新增「未过验证的轮次」明细段（≤3 轮 × ≤3 条 + 轮号 + 是否回滚）；
+  ③ `--status --json` 新增 **`failedRounds`**（同窗同源：`n`/`phase`/`level`/`codeOk`/`dataOk`/`failedCount`/`checks`≤5 含 `same`），
+  `note` 里点名；
+  ④ **产生判据的地方**（`loop_verify.verifyData`）按 `from`（issue id）**归组**，一行一条 issue 并**点名动作**
+  （有 `step` 报 step）—— 与 §N119 同一条纪律；盘上的**老记录改不了** ⇒ 预览另用 `foldChecks()`
+  （**唯一实现**，人看面与机器面共用）折叠逐字相同的行。`loop_verify.js` 把文件头的审计三条注释压成 4 行腾地方：
+  **210 → 209 / 212**（改完反而多留 1 行）。
+  常驻化：`test/test_loop_ledger_view.js` §N125（6 项：聚合面带原因 · 明细段点名+折叠 · 机器面同源 ·
+  **代码侧必须说「已回滚」**（反向，防那条恒真）· 无失败轮次时全空（空转反例）· 窗口外的 `failed` 不进两面）；
+  `test/test_loop_safety.js` §10（+1：4 个动作 / 2 条 issue ⇒ 只出 2 行、且动作点名）；
+  `test_loop_cli.js` 的 `NEED` 加 `failedRounds`；§七 契约块同步（§N82 守卫保证不漏）。
+  判据：`node test/test_loop_ledger_view.js` ⇒ **66 项**（60 → 66）；`node test/test_loop_safety.js` ⇒ **52 项**（51 → 52）；
+  `node test/test_loop_cli.js` ⇒ **29 项**；`node test/test_loop_docs.js` ⇒ **8 项**；`npm run check` ⇒ **exit 0**。见 roadmap §三百三十。
 - **N124（「已回滚但没有留证记录」不点名轮号、还替读者猜成因；2026-09-28）**：
   `--status` 那句原文是「另有 1 轮 `已回滚`但**没有留证记录**（多为 N43 之前的轮次）⇒ 那些轮次的改动**取不回**，
   别在 `loop_botched/` 里找」——① **没有轮号**（想知道是哪一轮只能自己去翻 37 轮台账，实测是**第 3 轮**）；
