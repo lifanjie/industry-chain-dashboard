@@ -630,5 +630,27 @@ const chk = H.chk, sec = H.sec;
     pl157d.indexOf("起点脏 " + r157d.droppedByDirty.length + " ") >= 0 && /git 读不到 0 \//.test(pl157d),
     "droppedByDirty=" + r157d.droppedByDirty.length + " / droppedGitUnsafe=" + r157d.droppedGitUnsafe.length + " / planAll=" + r157d.planAll + " / plan=" + r157d.plan.length + " / 日志=" + pl157d.trim().slice(0, 110));
 
+  /* =========================================================================
+   * N158 · 拆出来的**计划守卫**（起点/观测挡下）是纯函数 ⇒ 直接单测四个分支
+   *   为什么要单测：这些分支此前只由"整轮"间接覆盖，而搬进 `loop_plan_facts` 之后宿主只 `log(lines)` ——
+   *   措辞与事实在同一处，宿主不再抄一遍（本仓反复栽在"两个面各写一遍"上）。
+   * ======================================================================= */
+  const PF158 = require(P("src", "core", "loop_plan_facts.js"));
+  const k158 = (id) => ({ "data.x": "data", "fixer.y": "code", "agent.z": "agent" })[id] || null;
+  const g158a = PF158.dropUnrunnable([{ action: "data.x" }, { action: "fixer.y" }, { action: "agent.z" }],
+    { gitUsable: true, gitDirty: true, kindOf: k158, freshAvailable: true });
+  const g158b = PF158.dropUnrunnable([{ action: "fixer.y" }, { action: "data.x", freshRequired: true }],
+    { gitUsable: false, gitDirty: false, kindOf: k158, freshAvailable: false });
+  chk("★ N158（纯函数，四个分支）：起点脏 ⇒ 代码/agent 进 `droppedByDirty`（**不进** `droppedGitUnsafe`）、数据动作留着；git 读不到 ⇒ 进 `droppedGitUnsafe`；`freshRequired` 且取不到健康面 ⇒ 进 `droppedFreshHealth`；警告句**只在真挡下时**才给",
+    JSON.stringify(g158a.plan.map(p => p.action)) === '["data.x"]' && JSON.stringify(g158a.droppedByDirty) === '["fixer.y","agent.z"]' &&
+    g158a.droppedGitUnsafe.length === 0 && g158a.lines.length === 1 && /起点\*\*不干净\*\*|（R2：起点不干净）/.test(g158a.lines[0]) &&
+    JSON.stringify(g158b.plan.map(p => p.action)) === '[]' && JSON.stringify(g158b.droppedGitUnsafe) === '["fixer.y"]' &&
+    g158b.droppedByDirty.length === 0 && JSON.stringify(g158b.droppedFreshHealth) === '["data.x"]' && g158b.lines.length === 2,
+    "脏=" + JSON.stringify(g158a.droppedByDirty) + " 留=" + JSON.stringify(g158a.plan.map(p => p.action)) + " / 读不到=" + JSON.stringify(g158b.droppedGitUnsafe) +
+      " fresh=" + JSON.stringify(g158b.droppedFreshHealth) + " / 行数=" + g158b.lines.length);
+  chk("★ N158 负向（干净起点 + 健康面在手 ⇒ 一句都不许印、计划逐条原样）：`lines` 为空、两个列表都空",
+    (() => { const g = PF158.dropUnrunnable([{ action: "fixer.y" }, { action: "data.x" }], { gitUsable: true, gitDirty: false, kindOf: k158, freshAvailable: true });
+      return g.lines.length === 0 && g.plan.length === 2 && g.droppedByDirty.length === 0 && g.droppedGitUnsafe.length === 0 && g.droppedFreshHealth.length === 0; })());
+
   H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

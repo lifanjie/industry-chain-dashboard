@@ -1047,6 +1047,29 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N158（还拆分债：N157 把 `loop_core` 顶到 447（基线 445 + 容差 5 ⇒ 只剩 3 行）⇒ "计划守卫"整块搬进 `loop_plan_facts`；2026-09-28）**：
+  起因（自查余量）：每轮开头都看一遍热点文件余量 —— N157 那三处补丁之后 `loop_core.js` **447** 行，
+  距 `lint` 的长度棘轮上限（基线 445 + 容差 5 = 450）只剩 **3 行**，而本仓的纪律是"热点文件**只许拆分**"。
+  切法按**同一主题**：这一段（"哪些动作这一轮不许跑" + 那两句警告）既不是观测也不是记账，而是**计划的守卫**，
+  与 N151 搬出去的"减法账"（`facts()`/`line()`）在同一件事上 —— 于是搬进 `src/core/loop_plan_facts.js`：
+    · `dropUnrunnable(plan, {gitUsable, gitDirty, kindOf, freshAvailable})` ⇒
+      `{plan, droppedByDirty, droppedGitUnsafe, droppedFreshHealth, lines}`；
+    · `lines` 是**已经渲染好**的警告句（宿主只 `log`）⇒ "措辞"与"事实"在同一处，宿主不再抄一遍；
+    · **顺序不许换**：先 R2（起点）再 A3（健康面）—— 后者只看活下来的那些动作。
+  ⚠ 两列仍**按原因互斥**（N157 的修法原样搬过来，不许退化回"两列一起推"）：起点脏 ⇒ `droppedByDirty`、
+  git 读不到 ⇒ `droppedGitUnsafe`，警告句用两者并集（`dropped.concat(gitUnsafe)`）。
+  常驻化：`test/test_loop_round.js` §N158（2 项，**直接单测纯函数**的四个分支 + 负向）—— 此前这些分支
+  只有"整轮"间接覆盖：
+    ① 起点脏 ⇒ 代码/agent 进 `droppedByDirty`（**不进** `droppedGitUnsafe`）、数据动作留着；git 读不到 ⇒ 进
+       `droppedGitUnsafe`；`freshRequired` 且取不到健康面 ⇒ 进 `droppedFreshHealth`；警告句**只在真挡下时**才给（2 条）；
+    ② 负向：干净起点 + 健康面在手 ⇒ `lines` 空、两个列表空、计划逐条原样。
+  负向对照：把 `dropUnrunnable` 改回"两列一起推" ⇒ **3 条**独立断言同时红（N158 ① 与 N157 ③ 都盯着它 ——
+  这正是"同一个假话被两个面各自钉住"的价值），改回即绿。
+  实测：`loop_core.js` **447 → 433**（回到基线 445 以下）、`loop_plan_facts.js` 77 → 109；
+  `node test/test_loop_round.js` ⇒ **64 项全通过**（62 → 64）；`node scripts/lint.js` ⇒ 通过（现在它报
+  「已变短 src/core/loop_core.js 445 → 433 行（可跑 --update-baseline 收紧棘轮）」—— 本轮**不**去收，收紧基线要人点头）；
+  顺手把 `docs/roadmap.md` 按季度归档（`--keep=22 --apply`：**1446 → 995 行 / 33 → 23 节**，10 节逐字节搬进
+  `docs/roadmap/2026-Q3-8.md`，主文件上限 1500 又重新有余量）；`npm run check` ⇒ exit 0。
 - **N157（五个读者里**只有运行日志这一面是哑的**：`droppedByFocus`/`droppedBySkip` 在 `src/` 里一次都没被印过；顺手抓到「git 读不到」的假标签；2026-09-28）**：
   起因（把同一件事的**第五个读者**补齐）：N155 补了人看面、N156 补了机器面，而这件事实的读者其实有五个
   —— 运行日志 / `--status` 人看面 / `--status --json` / 台账记录 / 证据包。实测（静态可核）：

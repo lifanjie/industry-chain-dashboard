@@ -73,4 +73,36 @@ function line(acc) {
     "　—— ⚠ 这几个数**各自独立统计**、**不保证**相加等于全量（`--focus` 与 `--skip` 同时生效时，被两者同时挡下的动作两边都不算）⇒ 别拿它们去凑账" };
 }
 
-module.exports = { facts, idsOf, accountOf, line };
+/** ★ N158：**起点/观测挡下的动作**（R2 + A3）与它们的**警告措辞**整块搬出 `loop_core`（热点文件只许拆分）。
+ *  为什么搬：N157 那几处补丁把 `loop_core` 顶到 **447**（基线 445 + 容差 5 ⇒ 只剩 3 行），而这一段既不是
+ *  "观测"也不是"记账"——它是**计划的守卫**（"哪些动作这一轮不许跑"），与 `facts()` 的减法账同一主题。
+ *  ⚠ 两个列表**按原因互斥**（N157：旧实现两列一起推 ⇒ "git 读得到、只是起点脏"也写 `droppedGitUnsafe`）。
+ *  @param plan 参数过滤后的计划
+ *  @param o `{gitUsable, gitDirty, kindOf(action)→kind|null, freshAvailable}`
+ *  @returns {{plan, droppedByDirty, droppedGitUnsafe, droppedFreshHealth, lines:string[]}}
+ *    `lines` 是**已经渲染好**的警告句（宿主只 `log`）—— 措辞与事实同一处，宿主不再抄一遍。
+ *  ⚠ 顺序不许换：先 R2（起点），再 A3（健康面）—— 后者只看**活下来的**那些动作。 */
+function dropUnrunnable(plan, o) {
+  const c = o || {}, dropped = [], gitUnsafe = [], freshHealth = [], lines = [];
+  let out = plan || [];
+  if (!c.gitUsable || c.gitDirty) {
+    out = out.filter(p => {
+      const kind = typeof c.kindOf === "function" ? c.kindOf(p.action) : null;
+      if (kind !== "code" && kind !== "agent") return true;
+      (c.gitUsable ? dropped : gitUnsafe).push(p.action);
+      return false;
+    });
+  }
+  const r2 = dropped.concat(gitUnsafe);
+  if (r2.length) lines.push("  ⚠ 本轮**不执行** " + r2.length + " 个代码/agent 动作（R2：起点" + (c.gitUsable ? "不干净" : "git 读不到") +
+    "）：" + Array.from(new Set(r2)).join("、") + " ⇒ 这不是「没有可用动作」，是**起点状态**把它们挡下了；" +
+    "先提交/清理工作区（或修好 git）再跑（台账里记的是 `droppedByDirty`" + (c.gitUsable ? "" : "/`droppedGitUnsafe`") + "）");
+  out = out.filter(p => {
+    if (p.freshRequired && !c.freshAvailable) { freshHealth.push(p.action); return false; }
+    return true;
+  });
+  if (freshHealth.length) lines.push("  ⚠ 健康驱动动作本轮不执行（没有可重取的 --health-url）：" + freshHealth.join("、"));
+  return { plan: out, droppedByDirty: dropped, droppedGitUnsafe: gitUnsafe, droppedFreshHealth: freshHealth, lines: lines };
+}
+
+module.exports = { facts, idsOf, accountOf, line, dropUnrunnable };
