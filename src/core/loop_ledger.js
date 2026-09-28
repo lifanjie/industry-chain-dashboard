@@ -275,7 +275,10 @@ function rootEvidenceFacts(dir, deps) {
   const fsx = (deps && deps.fs) || fs;
   const KIND = [
     { kind: "corrupt", re: /^loop_log\.json\.corrupt-/ },      /* N71：原台账损坏时的**原样副本** */
-    { kind: "shape", re: /^loop_log\.json\.shape-/ },          /* 形状留证（`shapeEvidence`） */
+    { kind: "shape", re: /^loop_log\.json\.shapes-bad$/ },     /* 形状留证（`shapeEvidence`）：**固定名**、只存第一次（N31）——
+                                                               *   ⚠ N146：这里原来写的是我自己**编**的 `.shape-<ts>`，
+                                                               *   而真写入器（`loadLedger` 第 105 行）写的是 `.shapes-bad` ⇒
+                                                               *   这一类在清单里**永远为 0**，而当时的守卫被自造夹具喂饱了。 */
     { kind: "tmp", re: /^loop_log\.json\.tmp$/ },              /* 写台账的中间文件（正常路径 rename 掉；留在那儿 = 那一次没写完） */
     { kind: "conflict", re: /^loop_log\.json\.conflict-/ },    /* N112：并发留证（另一份台账），用 `--merge-conflicts` 人工并回 */
     { kind: "lock", re: /^loop\.lock$/ }                       /* N127：并发锁（陈旧锁也是一种现场） */

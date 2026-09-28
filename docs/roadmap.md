@@ -1358,3 +1358,39 @@ N112 当初"不敢加锁"的理由是「锁残留会把无人值守永久卡住�
 那是 N108 那种**逐规则**知识；泛化会新增耦合，本轮不做）；
 ③ 余量：`loop_verify.js` **210/212**、`test_loop.js` **264/266**、`loop_act.js` **309/316**、`loop_diag.js` **346/383**、
    `night_core.js` **432/433**、`test_picks.js` **4114/4115**；④ 主文件 roadmap **1361/1500**（本节加完后的实测）。
+
+## 三百五十一、N144 的扫描器认的是**我自己编的名字**（`.shape-*`）⇒ 形状留证永远数不到（N146）（2026-09-28）
+
+**先观测**：`git log -1` = `a685bb1`（N145）、`git status --porcelain` **空**；这轮做的是**复核上一轮刚加的东西**
+（"它真的在数真东西吗？"）。
+
+**找到了什么**：`rootEvidenceFacts` 的 shape 那一行写的是 `/^loop_log\.json\.shape-/`，而**真写入器**
+（`loop_ledger.loadLedger`，第 105 行 `const target = p + ".shapes-bad"`）写的是**固定名** `loop_log.json.shapes-bad`
+（N31："只存第一次，免得每轮复制一遍"）⇒ 我那一类**永远为 0**。更糟的是 N144 的守卫**自己编了 `.shape-<时间戳>`
+铺夹具** ⇒ 它绿着、而现实没被覆盖 —— **"守卫被自造夹具喂饱"**（本仓 `test_loop_docs.js` §4 的自测、§N82 自测都是为这个立的）。
+
+**做了什么**（不只是改个正则）：
+
+| | 改前 | 改后 |
+|---|---|---|
+| shape 正则 | `/^loop_log\.json\.shape-/`（**编的**） | `/^loop_log\.json\.shapes-bad$/`（**真名**，固定名无时间戳） |
+| 判据形态 | 自造文件名铺夹具（名字两边都是我编的 ⇒ 恒真） | **行为式**：用真 `loadLedger` 造留证 —— 喂坏 JSON ⇒ 真改名成 `.corrupt-<ts>`；喂坏形状（`issues` 不是数组）⇒ 真另存成 `.shapes-bad`；再拿**写入器自己返回的路径**当靶子问扫描器认不认 |
+| 负向 | — | 编出来的 `.shape-<ts>` **必须不**被认（"再编一个名字"不会静默通过） |
+
+**实测**：`写入器写出：loop_log.json.corrupt-2026-09-28T14-42-13-248Z / loop_log.json.shapes-bad / loop_log.json.tmp ⇒ 扫描器 {"corrupt":1,"shape":1,"tmp":1}`；
+连带把 N144 的夹具（两处）与 `test/test_loop_cleanup.js` §N144 的夹具/断言都换成真名。
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_ledger_view.js` | **93 项通过**（91 → 93：§N146 两条） |
+| `node test/test_loop_cleanup.js` | **29 项通过**（夹具换真名后仍绿） |
+| ⚠ **负向对照**（把正则换回编出来的那个） | §N144 三条 + §N146 两条**五条当场红**（`kinds` 少 `shape`、人看面「5 份」→「4 份」）；恢复后绿 |
+| `node scripts/lint.js` / `npm run check` | 6 条规则 ✓ / **exit 0** |
+
+**判据命令**：`node test/test_loop_ledger_view.js` · `node test/test_loop_cleanup.js` · `npm run check`。
+
+**还剩什么**：① 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）——三个面都点着它、白名单里没有动作，这是设计；
+② 教训是**一般性**的：只要"判据两边的名字"里有一边是手写的，就可能两边都写错而自洽 —— 本次只修了这一处，
+   其它"名字来自两处"的地方（如 `BRIEF_RE`、`.conflict-*`）已由各自套件用真产物喂过（N76/N112），暂无同类嫌疑；
+③ 余量：`loop_verify.js` **210/212**、`test_loop.js` **264/266**、`loop_act.js` **309/316**、`loop_diag.js` **346/383**、
+   `night_core.js` **432/433**、`test_picks.js` **4114/4115**；④ 主文件 roadmap **1397/1500**（本节加完后的实测）。

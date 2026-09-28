@@ -1031,6 +1031,20 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N146（N144 的扫描器认的是**我自己编的名字**（`.shape-*`）⇒ 形状留证永远数不到；判据改成"让真写入器先写"；2026-09-28）**：
+  自查（复核上一轮刚加的东西）：`rootEvidenceFacts` 的 shape 那一行写的是 `/^loop_log\.json\.shape-/`，
+  而**真写入器**（`loop_ledger.loadLedger`）写的是**固定名** `loop_log.json.shapes-bad`（N31："只存第一次"）
+  ⇒ 这一类在清单里**永远为 0**；更糟的是 N144 的守卫**自己编了 `.shape-<时间戳>` 铺夹具** ⇒ 它绿着、现实没被覆盖
+  ——"守卫被自造夹具喂饱"是本仓最不愿看到的那种绿（`test_loop_docs.js` §4 的自测、`§N82 自测` 都是为这个立的）。
+  修法（不只是改个正则）：① 正则改成真名 `^loop_log\.json\.shapes-bad$`；② 判据改成**行为式**：
+  `test/test_loop_ledger_view.js` §N146 用**真 `loadLedger`** 造两类留证 —— 喂坏 JSON ⇒ 真改名成 `.corrupt-<ts>`；
+  喂坏形状（`issues` 不是数组）⇒ 真另存成 `.shapes-bad` —— 然后拿**写入器自己返回的路径**当靶子问扫描器认不认；
+  再加一条负向：编出来的 `.shape-<ts>` **必须不**被认（"再编一个名字"不会静默通过）。
+  ⚠ 连带修正：N144 的夹具（两处）与 `test/test_loop_cleanup.js` §N144 的夹具/断言都换成真名（它们原先也用编的名字）。
+  ⚠ **负向对照实测**：把正则换回编出来的那个 ⇒ §N144 三条 + §N146 两条**五条当场红**
+  （`kinds` 少 `shape`、人看面「5 份」变「4 份」），恢复后绿。
+  判据：`node test/test_loop_ledger_view.js` ⇒ **93 项**（91 → 93）；`node test/test_loop_cleanup.js` ⇒ **29 项**；
+  `npm run check` ⇒ **exit 0**。见 roadmap §三百五十一。
 - **N145（**起点门禁本来就是红的**没有任何跨行因果提示 —— 回滚那行会被读成"你这轮改坏了门禁"；2026-09-28）**：
   自查（顺着"读数不许替读者做错的判断"这条线，这轮核**回滚那一行**）：R2 对"起点**不干净**"专门禁用代码动作，
   而"起点**门禁红**"什么都没有 —— 门禁探针在动作**之前**跑（`gates.violations` 就是**动手之前**那几处），

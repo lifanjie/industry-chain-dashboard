@@ -322,8 +322,8 @@ sec("9. 数据根里的**环路留证存量**（N144）：清理报告要认识�
 const evTmp144 = fs.mkdtempSync(path.join(os.tmpdir(), "loopclean144-"));
 const evDir144 = path.join(evTmp144, "data"); fs.mkdirSync(evDir144, { recursive: true });
 require(P("src", "core", "loop_ledger.js")).saveLedger(evDir144, { version: 1, rounds: [{ n: 1, at: "T1", dir: evDir144, phase: "noop", issues: [], executed: [], ledger: { ok: true } }] }, {});
-["loop_log.json.corrupt-2026-09-01T00-00-00-000Z", "loop_log.json.tmp", "loop_log.json.shape-2026-09-01T00-00-00-000Z"]
-  .forEach(f => fs.writeFileSync(path.join(evDir144, f), "{}", "utf8"));
+["loop_log.json.corrupt-2026-09-01T00-00-00-000Z", "loop_log.json.tmp", "loop_log.json.shapes-bad"]
+  .forEach(f => fs.writeFileSync(path.join(evDir144, f), "{}", "utf8"));   /* ⚠ 名字必须是**真写入器**写的那个：`.shapes-bad`（N146）—— 编成 `.shape-<ts>` 会让这一类数不到 */
 const out144 = cleanTxt([], { DSH_DATA_DIR: evDir144 });   /* 默认（dry-run）：只报不做 */
 const plan144 = out144.split("报告")[0] || "";
 chk("★ N144：报告段点出「数据根留证：3 份（corrupt 1 · shape 1 · tmp 1）」并说清它们**不可重生成**、本项**没有删除档位**",
@@ -331,10 +331,10 @@ chk("★ N144：报告段点出「数据根留证：3 份（corrupt 1 · shape 1
   /本项\*\*没有\*\*删除档位/.test(out144) && /不可重生成/.test(out144),
   (out144.split("\n").filter(l => /数据根留证/.test(l))[0] || "（没有那行）").trim().slice(0, 140));
 chk("★ N144 负向（不许进删除计划）：那三个文件名**一个都不出现在「清理计划」段**（它们只在报告段里被列出）；`--only=briefs --apply` 也不许碰它们",
-  !/corrupt-|\.tmp|shape-/.test(plan144) &&
+  !/corrupt-|\.tmp|shapes-bad/.test(plan144) &&
   (() => { const o = cleanTxt(["--only=briefs", "--days=0", "--apply"], { DSH_DATA_DIR: evDir144 });
-    return fs.readdirSync(evDir144).filter(f => /corrupt-|\.tmp$|shape-/.test(f)).length === 3 &&
-      !/corrupt-|shape-/.test(String(o).split("报告")[0] || ""); })(),
-  "计划段含文件名=" + /corrupt-|\.tmp|shape-/.test(plan144) + " / `--only=briefs --apply` 后盘上留证仍是 3 个");
+    return fs.readdirSync(evDir144).filter(f => /corrupt-|\.tmp$|shapes-bad/.test(f)).length === 3 &&
+      !/corrupt-|shapes-bad/.test(String(o).split("报告")[0] || ""); })(),
+  "计划段含文件名=" + /corrupt-|\.tmp|shapes-bad/.test(plan144) + " / `--only=briefs --apply` 后盘上留证仍是 3 个");
 try { fs.rmSync(evTmp144, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 H.done();

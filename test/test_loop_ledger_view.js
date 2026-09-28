@@ -651,13 +651,13 @@ const mkLed144 = (d) => CO.saveLedger(d, { version: 1, rounds: [Object.assign({ 
 mkLed144(d144); mkLed144(d144b); mkLed144(clean144);   /* ⚠ 干净那份也要有台账：没有台账会走"空台账先返回"⇒ 证据行到不了（第二版就是这么红的） */
 /* ⚠ 留证文件必须在**写台账之后**造：`saveLedger` 自己会用 `loop_log.json.tmp` 再改名（第一版把 `.tmp` 先造好，
  *   结果被它吃掉 ⇒ 扫描器只数到 4 类）。 */
-["loop_log.json.corrupt-2026-09-01T00-00-00-000Z", "loop_log.json.shape-2026-09-01T00-00-00-000Z",
+["loop_log.json.corrupt-2026-09-01T00-00-00-000Z", "loop_log.json.shapes-bad",
   "loop_log.json.tmp", "loop_log.json.conflict-2026-09-01T00-00-00-000Z", "loop.lock"].forEach(f => fs.writeFileSync(path.join(d144, f), "{}", "utf8"));
 fs.writeFileSync(path.join(d144, "picks_log.json"), "{}", "utf8");       /* 无关文件：**不许**被算成留证 */
 fs.writeFileSync(path.join(d144, "unrelated.txt"), "x", "utf8");
 /* ⚠ 负向那份**不带 `.conflict-*`**：并发留证**本来就该**进 `attention`（N112，"台账因此缺了几轮"）——
  *   拿它去验"留证不许喊人"会验错对象（第一版就是）。 */
-["loop_log.json.corrupt-2026-09-01T00-00-00-000Z", "loop_log.json.shape-2026-09-01T00-00-00-000Z", "loop_log.json.tmp"].forEach(f => fs.writeFileSync(path.join(d144b, f), "{}", "utf8"));
+["loop_log.json.corrupt-2026-09-01T00-00-00-000Z", "loop_log.json.shapes-bad", "loop_log.json.tmp"].forEach(f => fs.writeFileSync(path.join(d144b, f), "{}", "utf8"));
 const ev144 = LL144.rootEvidenceFacts(d144);
 chk("★ N144（扫描器）：五类都认（各 1 份）而**无关文件一个都不算**；`kinds` 正好这五个键、`bytes` > 0",
   Object.keys(ev144.kinds).sort().join(",") === "conflict,corrupt,lock,shape,tmp" && ev144.files.length === 5 &&
@@ -675,6 +675,35 @@ chk("★ N144 负向（不许每轮喊人 + 干净根不许恒真）：只有 `c
   /数据根留证：0 份/.test(stC144) && /（没有）/.test(stC144) && !!jC144 && JSON.stringify(jC144.rootEvidence.kinds) === "{}",
   "只有三类留证 ⇒ attention " + ((jB144 && jB144.attention) || []).length + " 条 / needsHuman " + (jB144 && jB144.needsHuman) + "（干净根 ⇒ 0 份 /（没有））");
 try { fs.rmSync(tmp144, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+
+sec("N146 · 扫描器认的名字必须**来自真写入器**（N144 那一版认的是我自己编的 `.shape-*` ⇒ 形状留证永远数不到）");
+/* 来历（2026-09-28 自查 N144）：`rootEvidenceFacts` 的 shape 那一行写的是 `/^loop_log\.json\.shape-/`，
+ *   而真写入器（`loop_ledger.loadLedger`）写的是**固定名** `.shapes-bad` ⇒ 这一类在清单里**永远为 0**；
+ *   更糟的是当时的守卫用**自己编的文件名**铺夹具 ⇒ 它绿着，而现实没被覆盖（"守卫被自造夹具喂饱"）。
+ *   修法不是改个正则就完 —— 判据改成：**让真写入器先写，再问扫描器认不认它写出来的那个名字**。 */
+const tmp146 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep146-"));
+const dW146 = path.join(tmp146, "w"); fs.mkdirSync(dW146, { recursive: true });
+fs.writeFileSync(path.join(dW146, "loop_log.json"), "{ 这不是 JSON", "utf8");
+const ledC146 = LL144.loadLedger(dW146, {});                       /* ① 真坏台账 ⇒ 真改名成 `.corrupt-<ts>` */
+fs.writeFileSync(path.join(dW146, "loop_log.json"), JSON.stringify({ version: 1, rounds: [{ n: 1, at: "T1", phase: "noop", issues: "坏掉了", executed: [] }] }), "utf8");
+const ledS146 = LL144.loadLedger(dW146, {});                       /* ② 真坏形状 ⇒ 真另存成 `.shapes-bad` */
+fs.writeFileSync(path.join(dW146, "loop_log.json.tmp"), "{}", "utf8");   /* ③ 中间文件：成功路径上留不下（这里直接摆一个）
+                                                                          *    ⇒ 它没有"真写入器"可喂，判据只核另外两类是**真的**产出的 */
+const evW146 = LL144.rootEvidenceFacts(dW146);
+chk("★ N146：真写入器产出的三类留证，扫描器**逐个都要认**（用写入器自己返回的路径做靶子 —— 名字对不上就红，不许再拿自造名字喂它）",
+  !!ledC146.quarantined && !!ledS146.shapeEvidence &&
+  evW146.files.some(f => f.kind === "corrupt" && f.name === path.basename(ledC146.quarantined)) &&
+  evW146.files.some(f => f.kind === "shape" && f.name === path.basename(ledS146.shapeEvidence)) &&
+  evW146.files.some(f => f.kind === "tmp" && f.name === "loop_log.json.tmp") &&
+  Object.keys(evW146.kinds).sort().join(",") === "corrupt,shape,tmp",
+  "写入器写出：" + path.basename(ledC146.quarantined) + " / " + path.basename(ledS146.shapeEvidence) + " / loop_log.json.tmp ⇒ 扫描器 " + JSON.stringify(evW146.kinds));
+chk("★ N146 负向（名称不许再被编出来）：用编出来的 `.shape-<ts>` 反查必须**不**命中（即「再编一个名字」不会静默通过）—— 真名是 `.shapes-bad`",
+  (() => { const ev = LL144.rootEvidenceFacts(dW146);
+    const fake = path.join(tmp146, "fake"); fs.mkdirSync(fake, { recursive: true });
+    fs.writeFileSync(path.join(fake, "loop_log.json.shape-2026-09-01T00-00-00-000Z"), "{}", "utf8");
+    return (LL144.rootEvidenceFacts(fake).files || []).length === 0 && ev.files.length === 3; })(),
+  "编出来的 `.shape-<ts>` 不算留证（真名是 `.shapes-bad`）");
+try { fs.rmSync(tmp146, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
 /* ---------------- N137. `--merge-conflicts --apply` 会写台账 ⇒ 它必须和真跑一样互斥 ----------------
  * 来历（2026-09-28 自查）：三处代码注释/人看提示/文档都写着「`--merge-conflicts` 只看不写 ⇒ 不取锁」，
