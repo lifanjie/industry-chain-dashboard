@@ -199,6 +199,9 @@ async function runRound(opts) {
     brief: bw && bw.ok ? bw.path : briefPath, briefWrite: bw, converged: false, stop: false, needsHuman: false, dataUnverified: false, dataHardFail: false,
     unactionableBlockers: diag.counts.blocker, ms: 0, obs: require("./loop_obs_facts.js").obsFacts(obs, o.steps)
   };
+  /* ★ N127：轮首钩子（`scripts/loop.js` 用它**刷锁心跳**，并把"第一轮接手了哪把陈旧锁"交回来记进本轮）。 */
+  const lockNote = typeof o.onRoundStart === "function" ? o.onRoundStart(n) : null;
+  if (lockNote) result.lockStale = lockNote;
 
   if (o.dryRun) {
     result.phase = "dry";

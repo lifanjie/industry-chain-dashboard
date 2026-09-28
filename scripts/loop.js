@@ -66,7 +66,7 @@ function badNumbers() {
 const KNOWN = ["--once", "--rounds", "--every", "--budget", "--dry", "--auto-commit",
   "--focus", "--skip", "--agent-cmd", "--allow-baseline-update", "--allow-push", "--revert-untracked",
   "--health-url", "--health-cookie", "--health-session", "--health-user", "--health-pass", "--deep", "--json", "--status", "--list-actions", "--dir", "--days",
-  "--recent-days", "--quiet", "--help", "-h", "--merge-conflicts", "--apply"];
+  "--recent-days", "--quiet", "--help", "-h", "--merge-conflicts", "--apply", "--break-lock"];
 
 const EXIT = { OK: 0, FAILED: 1, ARGS: 2, INTERNAL: 3, BLOCKED: 4 };
 
@@ -86,7 +86,8 @@ function parse() {
      *   会话表（`<数据根>/sessions.json`）里**未过期**的那个会话 —— **显式**才读（它是密钥，绝不默认翻）。 */
     healthCookie: VAL("--health-cookie", process.env.DSH_HEALTH_COOKIE || null), healthSession: VAL("--health-session", null),
     healthUser: VAL("--health-user", process.env.DSH_HEALTH_USER || null), healthPass: VAL("--health-pass", process.env.DSH_HEALTH_PASS || null),
-    dir: VAL("--dir", DATA), days: NUM("--days", null), recentDays: NUM("--recent-days", null)
+    dir: VAL("--dir", DATA), days: NUM("--days", null), recentDays: NUM("--recent-days", null),
+    breakLock: HAS("--break-lock")   /* ★ N127：显式接管一把**读不出来 / 判不了死活 / 别的机器**的锁（默认一律拒绝） */
   };
   o.rounds = o.rounds == null ? 1 : Math.max(1, Math.floor(o.rounds));
   if (o.dry) o.autoCommit = false;                    /* dry 绝不提交（哪怕同时给了 --auto-commit） */
@@ -165,6 +166,8 @@ function help() {
     "                          默认 **dry-run 不写盘**；撞号会改号并如实记 `renumberedFrom`；",
     "                          ⚠ 判不了就不动：台账或留证读不出来 ⇒ 拒绝执行）",
     "  --apply                 只配 `--merge-conflicts` 用：**真写盘**（单独给它会被拒绝，绝不静默忽略）",
+    "  --break-lock            ★ N127：显式接管一把**读不出来 / 判不了持有者死活 / 别的机器写的**锁；",
+    "                          默认这些情形一律**拒绝开跑**（判不了就宁可要人看），持有者 pid 已不在时自动接手",
     "  --help, -h              打印这份用法后退出",
     "  --dir=DIR  --days=N  --recent-days=N   观测参数（默认数据根 / 30 / 7）",
     "",
@@ -175,6 +178,15 @@ function help() {
 }
 
 /* ---------- --list-actions / --status ---------- */
+/* ★ N127：`--status` 也要看得见"现在有没有人在跑"（**只看不取锁** —— 看台账这件事不该排队）。 */
+function lockFacts(dir) {
+  const lk = require("../src/core/loop_lock.js");
+  const cur = lk.readLock(dir, {});
+  if (!cur.exists) return { exists: false, holder: null, alive: null, path: cur.path };
+  if (!cur.ok) return { exists: true, holder: null, alive: null, path: cur.path, unreadable: true, error: cur.error };
+  const alive = lk.pidAlive(cur.data.pid, {});
+  return { exists: true, holder: cur.data, alive: alive, path: cur.path, text: lk.holderText(cur.data) };
+}
 function listActions() {
   const A = require("../src/core/loop_act.js").ACTIONS;
   const writesBaseline = require("../src/core/loop_act.js").writesBaseline;
@@ -370,6 +382,8 @@ function statusJson(o) {
     repeats: rep.map(x => ({ id: x.id, rounds: x.rounds })),
     briefs: { checked: briefs.length, missing: briefs.filter(f => !f.exists).map(f => ({ n: f.n, label: f.label, path: f.path, recorded: f.recorded })) },
     lastRound: last ? { n: roundNo(last), at: last.at || null, phase: last.phase || null } : null,
+    /* ★ N127：并发锁（只看不取）。`alive:null` = **判不了** pid 死活（≠ 没人跑）。 */
+    lock: lockFacts(o.dir),
     waits: waits, waitsClock: waitsClock, attention: attention, needsHuman: attention.length > 0,
     note: "口径索引（**每个键都在这里点过名**，见 docs/LoopEngineering方案.md §七 的键契约）："
       + "`rounds`/`firstRound`/`detailFrom`/`fieldFrom`/`badRounds`/`lastRound` = 台账头与全台账；"
@@ -378,7 +392,8 @@ function statusJson(o) {
       + "`rollback`/`revertedNoEvidence`/`revertedNoEvidenceRounds`/`briefs`/`rootMismatch` = 全台账逐轮核对（`revertedNoEvidenceRounds` = 那几轮的**轮号**：它们在「最近 10 轮」之外时聚合面不会提，只在 `--status` 明细里出现；`rootMismatch` 只算记了 `dir` 的轮次；`rootDirs` 是那个覆盖率的**分子/分母** —— 它 `allUncheckable` 时 `rootMismatch` 会是 null，那是「**判不了**」不是「一致」）；"
       + "`ledgerNotWritten`/`briefNotWritten`/`waits`/`waitsClock`/`repeats`/`mergedRounds`/`failedRounds` = **最近 10 轮**（`waits` 只装**要人决定**的等待，「在等步骤守卫放行（未到收盘）」那类在 `waitsClock` 里、**不算需要人工确认**；`mergedRounds` = 撞车后**并回**过的轮次，含 `alien`/`add`/`renumbered`；`repeats` 的 id 与连续轮数由 `loop_diag.repeats()` 唯一实现给出；`flow.carried`/`flow.missing-*` 这类**常态**项在其中，是「自动修复已证明无效」的判据；`failedRounds` = `failed`/`unsafe` 的那些轮**为什么没过**：`codeOk`/`dataOk` 分档 + **失败判据**（`checks` ≤5 条；`checks:null` = 那一轮**没留下**判据明细，不是「没有失败」））；"
       + "`rootDirs` = 「这份台账是不是当前数据根跑的」的**覆盖率**（`allUncheckable` 为真时 `rootMismatch` 是 null，那是「判不了」不是「一致」）；"
-      + "`attention`/`needsHuman` **只看台账**（相位/写失败那几条同样走 10 轮窗口）；数据面请另跑 `--dry` 看诊断"
+      + "`attention`/`needsHuman` **只看台账**（相位/写失败那几条同样走 10 轮窗口）；数据面请另跑 `--dry` 看诊断；"
+      + "`lock` = 数据根里的并发锁（N127）：`exists` 为假 = 现在没有实例在跑；`alive:null` = **判不了** pid 死活（≠ 没人跑）；`unreadable:true` = 锁文件读不出来（判不了就不动，要人看）"
   }, null, 2));
   return EXIT.OK;
 }
@@ -390,6 +405,12 @@ function showStatus(o) {
   const shown = led.rounds.length > 10 ? "下表只显示最后 10 轮，全量请读文件" : "下表全部 " + led.rounds.length + " 轮";
   console.log("台账：" + core.ledgerPath(o.dir) + "（共 " + led.rounds.length + " 轮" +
     (led.firstRound && led.firstRound > 1 ? "，现存第 " + led.firstRound + " 轮起（上限裁过）" : "") + "；" + shown + "）");
+  /* ★ N127：**并发锁**也要看得见（沉默读起来是"没查"）。⚠ 只说**事实**：pid 死活的判不了照样写"判不了"。 */
+  const lkF = lockFacts(o.dir);
+  if (!lkF.exists) console.log("  · 并发锁：**没有**（此刻没有实例在持有这把锁）");
+  else if (lkF.unreadable) console.log("  ⚠ 并发锁：" + lkF.error + "（**判不了**谁在用 ⇒ 真跑会拒绝开跑，要人确认后用 `--break-lock`）");
+  else console.log("  ⚠ 并发锁：**有人正在跑**（" + lkF.text + "）" +
+    (lkF.alive === true ? " —— pid 还活着 ⇒ 真跑会被挡（退出码 4）" : lkF.alive === false ? " —— ⚠ **pid 已不在** ⇒ 下一轮真跑会自动接手并记进台账" : " —— 判不了 pid 死活 ⇒ 真跑会拒绝（要人看）"));
   /* ★ N51：台账有 `LEDGER_CAP`（200）轮上限 ⇒ **"共 200 轮"不是全部历史**。旧输出里没有任何痕迹，
    *   读者只能以为这个台账一共就跑了 200 轮；而更早轮次的记录只剩 `data/loop_briefs/round-N.md`
    *   —— 那正是 `cleanup.js` 当"孤儿"看、可以用显式档位删掉的那批 ⇒ 不说明就可能**默默删掉唯一证据**。 */
@@ -638,6 +659,38 @@ async function main() {
   const steps = require("../src/server/close_chain.js").STEPS;
   const log = o.json ? () => { } : (o.quiet ? () => { } : (s) => console.log(s));
 
+  /* ★ N127：**并发锁**（用户 2026-09-28 拍板：记 pid + 每轮心跳、pid 已不在就自愈接手）。
+   *   为什么在**入口**取锁：`--dry` / `--status` / `--merge-conflicts` 只看不写，**不取锁**；
+   *   真跑才会动工作区与台账 ⇒ 只有它们需要互斥。拒绝开跑 = 退出码 **4**（blocked：有人占用，需要人来看），
+   *   **不写任何文件**（那一轮属于持有者，替它写台账只会把两件事混在一起）。 */
+  /* ★ N127：告警走**这条**通道 —— `--json` 下 stdout 只许有一个 JSON 文档（实测：把告警写 stdout
+   *   会让整份输出解析失败，N97 那两条当场变红），所以 `--json` 时改走 stderr；`--quiet` 按约不印。
+   *   ⚠ **不许调 `say()`**：它在下面才初始化，而取锁发生在更早 ⇒ 会撞 TDZ（实测 N5 因此从 exit 1 变 exit 3）。 */
+  const warn = (s) => { if (o.json) console.error(s); else if (!o.quiet) console.log(s); };
+  let lockHeld = false, lockStale = null, lockMod = null;
+  if (!o.dry) {
+    lockMod = require("../src/core/loop_lock.js");
+    const got = lockMod.acquire(o.dir, { breakLock: o.breakLock, log: log });
+    if (!got.ok) {
+      /* ★ N127：**"取不到锁" ≠ "有人在跑"** —— 数据根坏到写不下一个锁文件时（实测 N5 的夹具：路径中间一层是文件），
+       *   报「另一个实例正在跑」是**假话**；这种根里谁也放不了锁 ⇒ 没有互斥可言，继续跑，让真实失败（台账写不成）自己报退出码。 */
+      if (got.writeFailed && !got.held) {
+        warn("⚠ 取不到并发锁（" + got.why + "）⇒ 本轮**没有互斥保护**（这个数据根坏到写不下锁文件）；继续跑，下游会如实报错");
+      } else {
+        console.log("✗ 本轮**不开跑**：" + got.why + (got.holder ? "（持有者：" + lockMod.holderText(got.holder) + "）" : "") +
+          "\n  ⇒ 一个数据根同时只许一个实例真跑（N127：两个实例同时跑会互相提交半成品）。" +
+          (got.unreadable ? "锁文件读不出来 ⇒ **判不了就不动**：确认没人在跑之后用 `--break-lock` 显式接管。" : "等它跑完，或确认它已不在（pid 已消失会自动接手）。") +
+          "\n  （`--dry` / `--status` / `--merge-conflicts` 不受这把锁限制。）");
+        return EXIT.BLOCKED;
+      }
+    }
+    lockHeld = got.ok === true;
+    if (got.broke) {
+      lockStale = got.broke;
+      warn("⚠ 接手了一把**陈旧锁**（" + got.brokeWhy + "）：" + lockMod.holderText(got.broke) + " ⇒ 已记进本轮台账（`lockStale`）");
+    }
+  }
+
   /* 轮首的观测输入之一：/api/health。取不到就记"未观测"——**不猜等级**，也不拿 401 的 JSON 冒充健康面。
    * ★ 会话**过期也能自己救**（2026-09-27）：拿不到会话且给了账号 ⇒ POST /api/auth/login 换一个；
    *   会话被拒（HTTP 401）时**再换一次并重取**（无人值守不必人工定期换 cookie）。 */
@@ -662,6 +715,8 @@ async function main() {
     agentCmd: o.agentCmd, allowBaselineUpdate: o.allowBaselineUpdate, allowPush: o.allowPush,
     revertUntracked: o.revertUntracked,
     dryRun: o.dry, autoCommit: o.autoCommit, deep: o.deep, days: o.days, recentDays: o.recentDays,
+    /* ★ N127：**每轮心跳** + 第一轮记下"接手了哪把陈旧锁"（`loop_core.runRound` 把返回值记进本轮记录）。 */
+    onRoundStart: (n) => { if (lockMod) lockMod.touch(o.dir, { round: n }); const s = lockStale; lockStale = null; return s; },
     log: log
   };
   if (o.budget) common.budgetMs = o.budget * 60000;
@@ -678,9 +733,20 @@ async function main() {
     say("");
   }
 
-  const results = o.rounds > 1
-    ? await core.runLoop(Object.assign({}, common, { rounds: o.rounds, gapMs: o.every * 60000 }))
-    : [await core.runRound(common)];
+  /* ★ N127：真跑期间**一直持有锁**（`--rounds=N` 也一样：整段跑完才放）；异常路径也必须放（否则留下陈旧锁，
+   *   下一轮虽能自愈接手，但期间别人会被挡在外面）。 */
+  let results = [];
+  try {
+    results = o.rounds > 1
+      ? await core.runLoop(Object.assign({}, common, { rounds: o.rounds, gapMs: o.every * 60000 }))
+      : [await core.runRound(common)];
+  } finally {
+    if (lockHeld && lockMod) {
+      const rel = lockMod.release(o.dir, {});
+      /* ⚠ `say()` 只压 `--quiet`，**不压 `--json`** ⇒ 这一行必须自己判（否则它会跑到 JSON 前面，实测整份输出解析失败）。 */
+      if (!o.json) say(rel.removed ? "  · 已放锁（下一轮可以开跑）" : "  ⚠ 放锁失败：" + rel.why + "（pid 已不在时下一轮会自愈接手；判不了要 `--break-lock`）");
+    }
+  }
 
   const failed = results.filter(r => r.phase === "failed");
   /* ★ N46：`--dry` 轮次的 `phase` 被写成 `"dry"`（`loop_core` 的 dry 分支）⇒ "计划为空但有 blocker" 这条

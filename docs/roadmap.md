@@ -1228,3 +1228,53 @@ waitsClock（会自己好） = data.chain-step ×20
 非环路）；`test_picks.js` **4114/4115**（1 行）；② **加锁**仍未做（要拍板"锁死了谁清"）—— 现在 `loop_git.js` 有余量了，
 那件事不再被行数挡住；③ `health.unobserved` 连续 **17** 轮（缺凭据/URL ⇒ **有意**不猜端口）；
 ④ `AGENTS.md` 的 `requires` 文本仍是 212 / 372（实测 215 / 376，在 claim 的 ±4/±8 带内 ⇒ 门禁判"一致"）。
+
+## 三百三十二、**并发锁**（用户拍板：pid + 心跳、pid 已不在就自愈接手）—— 一个数据根只许一个实例真跑（N127）（2026-09-28）
+
+**先观测**：`git log -1` = `23e4274`（N126）、`git status --porcelain` **空**；
+`node scripts/loop.js --once --dry` ⇒ 第 **38** 轮、诊断 **5 条**（blocker **0**）、计划 **0 个动作**、**收敛**、**exit 0**；
+`npm run loop:status` ⇒ 台账 **37 轮**、需要人工确认 3 项。数据面已连续收敛 ⇒ 本轮做**唯一还欠的结构性安全件**。
+
+**用户拍板（2026-09-28，两个问题都选了推荐项）**：① 并发保护 = **PID + 心跳、pid 已不在就自愈接手**；
+② 健康观测 = 加**显式开关** `--health-session=auto`（默认仍不读凭据文件）—— ②另起一轮。
+
+**为什么需要它**：N112 只解决了"写台账不覆盖"（merge-first + `.conflict-*` 人工并回），**挡不住两个实例同时跑**：
+两边都会观测、都会派生子进程、都会 `git add -A && git commit` ⇒ 一个实例可能把另一个的**半成品**提交进去，
+而台账里看不出发生过这件事（N112 当时的记录写的是「**无锁** ⇒ 更窄的竞态仍在（有意取舍）」—— 本轮把这个取舍补上）。
+
+**做了什么**：新模块 `src/core/loop_lock.js`（**128 行**，纯叶子：`readLock`/`pidAlive`/`holderText`/`acquire`/`touch`/`release`）
++ 入口接线（`scripts/loop.js` 取锁/放锁/`--break-lock`/`--status` 一行 + `lock` 键）
++ `loop_core` 的轮首钩子（刷心跳 + 把"接手了哪把陈旧锁"记进本轮 `lockStale`）。
+
+| 情形 | 行为 |
+|---|---|
+| 没有锁 | 取锁（写 pid / 主机 / 起于 / 心跳），跑完**放锁** |
+| 持有者 pid **还活着** | **拒绝开跑**：exit **4**、**不写任何文件**、锁**一个字节都不动**，并打印持有者（pid/心跳/第几轮） |
+| 持有者 pid **已不在** | **自愈接手**（打印 + 记进本轮 `lockStale`）—— 无人值守不会因为一次崩溃永久停摆 |
+| 锁**读不出来** / 别的机器写的 / **判不了** pid 死活 | **拒绝**（判不了就宁可要人看），只留 `--break-lock` 这一条显式通道 |
+| 锁文件**写不进去**（数据根坏） | ⚠ **不当成"有人在跑"**：告警 + **继续跑**，让真实失败（台账写不成）自己报退出码 1（实测 N5 的夹具正是这种根） |
+| `--dry` / `--status` / `--merge-conflicts` | **不取锁**（只看不写，用户明确要求 dry 不受限） |
+| `release()` | **只删自己的**（pid 对不上就不碰 —— 那正是这把锁要防的事） |
+
+⚠ **这一轮自己踩了两个坑，都补了判据**：
+① `say()` **只压 `--quiet`、不压 `--json`** ⇒ "接手陈旧锁"的告警与"已放锁"那行写进了 stdout，
+**整份 `--json` 输出解析失败**（N97 的两条当场变红）⇒ 告警在 `--json` 下改走 **stderr**，并加一条"stdout 只许有一个 JSON 文档"的判据；
+② `warn()` 一开始调了 `say()`，而取锁发生在 `say` 初始化**之前** ⇒ **TDZ ReferenceError**（N5 从 exit 1 变 exit 3）⇒ 改成不自依赖。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_safety.js` | **63 项通过**（52 → 63：§N127 十一条 —— 取锁/放锁、活锁拒跑且锁不动、死 pid 自愈、读不出/别的机器/判不了三种都拒、`touch` 只刷自己的、`writeFailed ≠ 有人在跑`、两条真 spawn 端到端、`--json` 纯度、`--status` 两面） |
+| `node test/test_loop_cli.js` | **29 项通过**（`NEED` 契约表加 `lock`；N97 那两条从"解析失败"回到绿 ⇒ 纯度判据有牙齿） |
+| `node test/test_loop_docs.js` | **8 项通过**（§七 契约块加 `lock` 与 `lockStale?` 两个键） |
+| 其余 8 套环路套件 | `loop` 56 · `round` 44 · `report` 96 · `ledger_view` 66 · `ledger_facts` 72 · `regressions` 66 · `calendar` 32 · `manual_cli` 20 · `cleanup` 27 —— 全部通过 |
+| 结构门禁 / 约束门 | ✓（未测模块 **0/91**；`src-modules` 一致 **91**；`AGENTS.md` 十六件 = 15 + `loop_lock.js`） |
+| `node scripts/lint.js` / `npm run check` | ✓ 6 条规则 / **exit 0** |
+
+**判据命令**：`node test/test_loop_safety.js` · `node test/test_loop_cli.js` · `npm run loop:status` · `node scripts/loop.js --status --json` · `npm run check`。
+
+**还剩什么**：① **`--health-session=auto`**（用户已拍板，下一轮）—— 让本机自动用 `<数据根>/sessions.json` 里
+未过期的会话点亮 `health.unobserved`（连续 **17** 轮）；② `loop_verify.js` **209/212**、`night_core.js` **432/433**、
+`test_picks.js` **4114/4115** 各剩几行；③ 锁的**跨机**语义是有意的保守（别的机器写的锁一律拒绝 ⇒ 要人看），
+共享盘部署时要在文档里说清。

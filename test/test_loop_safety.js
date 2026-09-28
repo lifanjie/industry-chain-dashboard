@@ -338,6 +338,92 @@ const chk = H.chk, sec = H.sec;
         /allowBaselineUpdate: !!o\.allowBaselineUpdate/.test(fsReal.readFileSync(P("src", "core", "loop_core.js"), "utf8"));
     })(), "（bump 必与 record 成对；`dctx` 里带上了闸门状态）");
 
+  /* =========================================================================
+   * 13. ★ N127 并发锁：一个数据根同时只许一个实例**真跑**
+   * ======================================================================= */
+  sec("13. ★ N127 并发锁 · pid + 心跳（pid 已不在 ⇒ 自愈接手；判不了 ⇒ 拒绝，要人看）");
+  const LK = require(P("src", "core", "loop_lock.js"));
+  const tmpLK = fsReal.mkdtempSync(path.join(require("os").tmpdir(), "looplk127-"));
+  const lkF = (p, o) => { const x = fsReal.mkdirSync ? (fsReal.mkdirSync(path.join(tmpLK, p), { recursive: true }), path.join(tmpLK, p)) : null; if (o) fsReal.writeFileSync(path.join(x, "loop.lock"), o, "utf8"); return x; };
+  const dA = lkF("a"), dB = lkF("b", JSON.stringify({ pid: 4242, host: "H1", startedAt: "S", heartbeatAt: "H", round: 3 }));
+  chk("★ N127：空数据根取锁 ⇒ ok，锁文件写出 pid/主机/起于/心跳；`release` 只删自己的（删完就没了）",
+    (() => { const g = LK.acquire(dA, { pid: 111, host: "H1", now: 1000 });
+      const raw = JSON.parse(fsReal.readFileSync(path.join(dA, "loop.lock"), "utf8"));
+      const r = LK.release(dA, { pid: 111, host: "H1" });
+      return g.ok === true && raw.pid === 111 && raw.host === "H1" && !!raw.startedAt && !!raw.heartbeatAt && r.ok === true && r.removed === true && !fsReal.existsSync(path.join(dA, "loop.lock")); })());
+  chk("★ N127：持有者 pid **还活着** ⇒ 拒绝开跑（`held:true`），而且**一个字节都不动**那把锁（那正是别人在用的现场）",
+    (() => { const before = fsReal.readFileSync(path.join(dB, "loop.lock"), "utf8");
+      const g = LK.acquire(dB, { pid: 222, host: "H1", alive: () => true });
+      return g.ok === false && g.held === true && /正在跑/.test(g.why) && fsReal.readFileSync(path.join(dB, "loop.lock"), "utf8") === before && g.holder.pid === 4242; })(),
+    (() => { const g = LK.acquire(dB, { pid: 222, host: "H1", alive: () => true }); return g.why; })());
+  chk("★ N127：持有者 pid **已不在** ⇒ **自愈接手**（`broke` 带旧 pid/心跳，锁换成我们的）—— 无人值守不会因为一次崩溃就永久停摆",
+    (() => { const g = LK.acquire(dB, { pid: 333, host: "H1", alive: () => false, now: 2000 });
+      const raw = JSON.parse(fsReal.readFileSync(path.join(dB, "loop.lock"), "utf8"));
+      return g.ok === true && !!g.broke && g.broke.pid === 4242 && g.broke.round === 3 && /自愈/.test(g.brokeWhy) && raw.pid === 333; })(),
+    (() => { const g = LK.acquire(dB, { pid: 333, host: "H1", alive: () => false }); return JSON.stringify(g.broke); })());
+  chk("★ N127 负向：锁文件**读不出来** / 是**别的机器**写的 / **判不了** pid 死活 ⇒ 三种一律**拒绝**（判不了就宁可要人看），且不删锁；只有显式 `--break-lock` 才接管",
+    (() => { const d = lkF("c", "{ 坏 JSON");
+      const r1 = LK.acquire(d, { pid: 444, host: "H1" });
+      const kept = fsReal.readFileSync(path.join(d, "loop.lock"), "utf8") === "{ 坏 JSON";
+      const r2 = LK.acquire(d, { pid: 444, host: "H1", breakLock: true });
+      const d2 = lkF("d", JSON.stringify({ pid: 7, host: "OTHER" }));
+      const r3 = LK.acquire(d2, { pid: 555, host: "H1" });
+      const d3 = lkF("e", JSON.stringify({ pid: 8, host: "H1" }));
+      const r4 = LK.acquire(d3, { pid: 556, host: "H1", alive: () => null });
+      return r1.ok === false && r1.unreadable === true && kept && r2.ok === true && r2.broke.unreadable === true &&
+        r3.ok === false && /另一台机器/.test(r3.why) && r4.ok === false && /判不了/.test(r4.why); })(),
+    "（读不出来 / 别的机器 / 判不了 ⇒ 三种都拒绝；`--break-lock` 才接管）");
+  chk("★ N127：`touch` 只刷**自己的**心跳（别人的返回 ok:false 且锁文件未变）；刷完心跳前进、本轮轮号写进去",
+    (() => { const d = lkF("f"); LK.acquire(d, { pid: 666, host: "H1", now: 1000 });
+      const before = fsReal.readFileSync(path.join(d, "loop.lock"), "utf8");
+      const bad = LK.touch(d, { pid: 667, host: "H1", now: 5000 });
+      const mid = fsReal.readFileSync(path.join(d, "loop.lock"), "utf8") === before;
+      const ok = LK.touch(d, { pid: 666, host: "H1", now: 5000, round: 7 });
+      const raw = JSON.parse(fsReal.readFileSync(path.join(d, "loop.lock"), "utf8"));
+      return bad.ok === false && mid && ok.ok === true && raw.round === 7 && raw.heartbeatAt > raw.startedAt; })());
+  chk("★ N127（端到端，真 spawn）：活锁 ⇒ 真跑 **exit 4 且不写台账**（那一轮属于持有者）、锁原样；同一把锁下 `--dry` **照跑**（用户明确要求 dry 不受限）",
+    (() => { const d = lkF("g", JSON.stringify({ pid: process.pid, host: require("os").hostname(), startedAt: "S", heartbeatAt: "H" }));
+      const run = (args) => require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js")].concat(args), { encoding: "utf8" });
+      const lockBefore = fsReal.readFileSync(path.join(d, "loop.lock"), "utf8");
+      const a = run(["--once", "--focus=gate", "--dir=" + d]);
+      const noLed = !fsReal.existsSync(path.join(d, "loop_log.json"));
+      const kept = fsReal.readFileSync(path.join(d, "loop.lock"), "utf8") === lockBefore;
+      const b = run(["--once", "--dry", "--dir=" + d]);
+      return a.status === 4 && /不开跑/.test(String(a.stdout || "")) && noLed && kept && b.status === 0; })(),
+    "（拒跑＝exit 4 + 不写台账 + 锁不动；dry 仍 exit 0）");
+  chk("★ N127（端到端，真 spawn）：**陈旧锁**（pid 已不在）⇒ 真跑接手、把旧持有者记进本轮 `lockStale`、跑完**放锁**",
+    (() => { const d = lkF("h", JSON.stringify({ pid: 999999, host: require("os").hostname(), startedAt: "S", heartbeatAt: "H", round: 9 }));
+      const r = require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--once", "--focus=gate", "--dir=" + d], { encoding: "utf8" });
+      const led = JSON.parse(fsReal.readFileSync(path.join(d, "loop_log.json"), "utf8"));
+      const st = led.rounds[0].lockStale || {};
+      return st.pid === 999999 && st.round === 9 && st.unreadable === false && !fsReal.existsSync(path.join(d, "loop.lock")); })(),
+    "（台账第 1 轮的 `lockStale` = 被接手的锁；跑完锁文件已删）");
+  chk("★ N127（端到端，真 spawn）：`--json` 下 stdout 只许有**一个 JSON 文档** —— 接手陈旧锁的告警与「已放锁」那行都**不许**跑到 JSON 前面（实测本轮就踩了：`say()` 不压 `--json`、告警直写 stdout ⇒ 整份解析失败）",
+    (() => { const d = lkF("i", JSON.stringify({ pid: 999999, host: require("os").hostname(), startedAt: "S", heartbeatAt: "H" }));
+      const r = require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--once", "--focus=gate", "--json", "--dir=" + d], { encoding: "utf8" });
+      let j = null; try { j = JSON.parse(String(r.stdout || "")); } catch (e) { j = null; }
+      const led = JSON.parse(fsReal.readFileSync(path.join(d, "loop_log.json"), "utf8"));
+      /* 非空转：这一轮**真的走过**接手分支（告警确实发生过），而 stdout 仍然只有一个 JSON 文档。 */
+      return !!j && Array.isArray(j.rounds) && (led.rounds[0].lockStale || {}).pid === 999999; })(),
+    "（接手告警确实发生（台账 `lockStale` 在）+ stdout 可解析 ⇒ 告警没污染机器面）");
+  chk("★ N127：`--status` 两面都看得见这把锁（人看面一行 + 机器面 `lock` 键，`note` 里点过名）", (() => {
+    const d = lkF("j", JSON.stringify({ pid: process.pid, host: require("os").hostname(), startedAt: "2026-09-28T10:00:00.000Z", heartbeatAt: "2026-09-28T10:05:00.000Z", round: 4 }));
+    const run = (a) => require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js")].concat(a), { encoding: "utf8" });
+    const t = String(run(["--status", "--dir=" + d]).stdout || "");
+    let j = null; try { j = JSON.parse(String(run(["--status", "--json", "--dir=" + d]).stdout || "")); } catch (e) { j = null; }
+    return /并发锁：\*\*有人正在跑\*\*/.test(t) && t.indexOf("pid " + process.pid) >= 0 && !!j && !!j.lock &&
+      j.lock.exists === true && j.lock.alive === true && j.lock.holder.pid === process.pid && String(j.note).indexOf("`lock`") >= 0; })(),
+    "（人看面「有人正在跑」+ 机器面 `lock.exists/alive/holder`）");
+  try { fsReal.rmSync(tmpLK, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+
+  chk("★ N127：**「取不到锁」≠「有人在跑」** —— 数据根坏到写不下锁文件时（路径中间一层是文件）返回 `writeFailed:true` 且 `held:false`（调用方据此**继续跑**，让真实失败自己报退出码 1；实测 N5 的夹具正是这种根）",
+    (() => { const own = fsReal.mkdtempSync(path.join(require("os").tmpdir(), "looplkwf-"));
+      try { const mid = path.join(own, "notdir"); fsReal.writeFileSync(mid, "x", "utf8");
+        const g = LK.acquire(path.join(mid, "child"));
+        return g.ok === false && g.writeFailed === true && g.held === false && g.holder === null; }
+      finally { try { fsReal.rmSync(own, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ } } })(),
+    "（`held:false` ⇒ 那句「另一个实例正在跑」不会替磁盘故障背锅）");
+
   chk("★ N35：**十二个**环路套件必须同时登记在 `npm run check` 与 `deploy/ci.sh`，且**几个新套件的断言站点不得低于实测**（**断言站点**：regressions **66**（N111 拆出 calendar 后）/ calendar 32 / report 84 / ledger_view 42 / cli 24 / round 28 / ledger_facts 62（N114 把 N113/N114 两节搬进 manual_cli 后**补回等价判据**，仍 ≥62 —— 不许为变绿下调门槛）/ cleanup 25 / manual_cli 20（N116 加整套取数流程的判据后从 14 涨上来 —— 下限只许涨，不许为变绿下调）—— ⚠ 这是 `chk(` 出现次数，与套件打印的**运行期项数**不是一回事：一个 `chk(` 可以带两个 detail 回调）。⚠ 本守卫**自己还没进棘轮基线**（本文件基线 73、现在 74）⇒ 删掉它不会报；记基线要 `constraints --update` / `assert-counts --update`（按红线先问人）",
     (() => { const PK = require(P("package.json")), CI = fsReal.readFileSync(P("deploy", "ci.sh"), "utf8"), CHK = String(PK.scripts.check), sites = f => (fsReal.readFileSync(P("test", f), "utf8").match(/chk\(/g) || []).length; return ["test_loop.js", "test_loop_safety.js", "test_loop_round.js", "test_loop_regressions.js", "test_loop_calendar.js", "test_loop_report.js", "test_loop_ledger_view.js", "test_loop_cli.js", "test_loop_ledger_facts.js", "test_loop_manual_cli.js", "test_loop_cleanup.js", "test_loop_docs.js"].every(f => CHK.indexOf(f) >= 0 && CI.indexOf(f) >= 0) && sites("test_loop_regressions.js") >= 66 && sites("test_loop_calendar.js") >= 32 && sites("test_loop_report.js") >= 84 && sites("test_loop_ledger_view.js") >= 42 && sites("test_loop_cli.js") >= 24 && sites("test_loop_round.js") >= 28 && sites("test_loop_ledger_facts.js") >= 62 && sites("test_loop_manual_cli.js") >= 20 && sites("test_loop_cleanup.js") >= 25; })());
   H.done();

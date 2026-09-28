@@ -261,7 +261,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   `{ledger, rounds, firstRound, detailFrom, fieldFrom, quarantined, quarantineError, quarantinePending, shapeEvidence,
   shapeEvidenceFresh, shapeEvidenceError, shapeEvidencePending, badRounds, conflicts, parkedRounds,
   unreadableConflicts, parkedNumbers, mergedRounds, collisionNumbers, ledgerError, rootMismatch, rollback, revertedNoEvidence,
-  revertedNoEvidenceRounds, failedRounds,
+  revertedNoEvidenceRounds, failedRounds, lock,
   ledgerNotWritten, briefNotWritten, repeats, briefs, lastRound, waits, waitsClock, attention, needsHuman, rootDirs, note}`
   ⚠ ★ N98：**`rootMismatch === null` 有两种意思**（"都核过、对得上" / "**一轮都没记 `dir`，判不了**"）
   ⇒ 所以另有 `rootDirs = {total, checked, unchecked, allUncheckable}` 报**覆盖率**：
@@ -274,7 +274,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   `{n, at, dir, phase, issues, counts, issueDetail, plan, risk, manual, droppedByDirty, droppedGitUnsafe,
   droppedFreshHealth, unknownActions, gitUsable, healthRefreshed, dataDirInRepo, executed, verify, ledger,
   git, brief, briefWrite, converged, stop, needsHuman, dataUnverified, dataHardFail, unactionableBlockers, ms,
-  obs, botched?}`
+  obs, botched?, lockStale?}`
   ⚠ **两条读法**（都有实测依据，别当成"字段没值 = false"）：
   ① `briefWrite` 是 §N66（2026-09-27）才加的 ⇒ **比它早的轮次没有这个字段**（实测：真台账第 **30** 轮的记录
      里没有 `briefWrite`，而同一份代码在临时根上真跑一轮就有 30 个字段）。缺字段 = **老轮次**，
@@ -1012,6 +1012,24 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N127（**并发锁**：一个数据根只许一个实例真跑 —— 用户拍板"pid + 心跳、pid 已不在就自愈接手"；2026-09-28）**：
+  起因：N112 只解决了"写台账不覆盖"（merge-first + `.conflict-*`），**挡不住两个实例同时跑**（都会观测、
+  都会派生子进程、都会 `git add -A && git commit` ⇒ 一个实例可能把另一个的**半成品**提交进去，台账里还看不出来）。
+  新模块 `src/core/loop_lock.js`（128 行，纯叶子：`readLock`/`pidAlive`/`holderText`/`acquire`/`touch`/`release`）
+  + `scripts/loop.js` 接线（取锁 / `finally` 放锁 / `--break-lock` / `--status` 一行 + `lock` 键）
+  + `loop_core` 轮首钩子（刷心跳 + 把"接手了哪把陈旧锁"记进本轮 `lockStale`）。语义：
+  没有锁 ⇒ 取；持有者 pid **活着** ⇒ **拒绝开跑**（exit **4**、**不写任何文件**、锁一个字节不动）；
+  pid **已不在** ⇒ **自愈接手**（打印 + 记 `lockStale`）；锁**读不出来 / 别的机器写的 / 判不了 pid 死活** ⇒ 拒绝
+  （判不了就宁可要人看），只留 `--break-lock`；锁文件**写不进去** ⇒ ⚠ **不当成"有人在跑"**（告警 + 继续跑，
+  让真实失败自己报 1）；`--dry`/`--status`/`--merge-conflicts` **不取锁**；`release()` **只删自己的**。
+  ⚠ 本轮自己踩的两个坑（都有判据了）：① `say()` 只压 `--quiet` 不压 `--json` ⇒ 告警写进 stdout、
+  整份 JSON 解析失败（N97 两条变红）⇒ `--json` 下告警走 **stderr**，并加"stdout 只许一个 JSON 文档"判据；
+  ② `warn()` 调了尚未初始化的 `say()` ⇒ **TDZ**（N5 从 exit 1 变 exit 3）⇒ 改成不自依赖。
+  常驻化：`test/test_loop_safety.js` §N127（11 项：取/放、活锁拒跑且锁不动、死 pid 自愈、读不出/别的机器/判不了、
+  `touch` 只刷自己的、`writeFailed ≠ 有人在跑`、两条真 spawn 端到端、`--json` 纯度、`--status` 两面）。
+  判据：`node test/test_loop_safety.js` ⇒ **63 项**（52 → 63）；`node test/test_loop_cli.js` ⇒ **29 项**；
+  `node test/test_loop_docs.js` ⇒ **8 项**（§七 加 `lock`/`lockStale?`）；结构门禁未测模块 **0/91**；
+  `npm run check` ⇒ **exit 0**。见 roadmap §三百三十二。
 - **N126（还拆分债：`loop_git.js` **0 行余量**（237 = 232 + 5）⇒ 纯解析搬进 `loop_git_parse.js`，顺带把红线扫描面改成"扫所有 `loop_git*.js`"；2026-09-28）**：
   `loop_git.js` 是最安全攸关的那个文件（R1 绝不 push/force、R5 绝不用 `-x`），却正好顶在棘轮上限
   **237 = 基线 232 + 容差 5 ⇒ 0 行余量**：下一行改动（例如真要做"加锁"）进门即判违例。
