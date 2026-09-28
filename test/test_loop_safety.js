@@ -168,6 +168,17 @@ const chk = H.chk, sec = H.sec;
     return rows.length === 2 && rows[0].name === "issue 消失：chain.step-lag（3 个动作：index、events、cyq）" &&
       rows[1].name === "issue 消失：flow.missing-old" && v.ok === false;
   })(), "（4 个动作 / 2 条 issue ⇒ 2 行；旧实现 4 行，其中 3 行逐字相同）");
+  /* ★ N130：**「无法复验」那一族同样要归组** —— 健康面一次常给好几条动作（`health.error` ⇒ sectors/bars/index…），
+   *   逐动作 push 会印出 N 行逐字相同的「无法复验：health.error」（N125 只归组了主路径）。 */
+  chk("★ N130：健康面派生的多个动作（`freshRequired`）而本轮**没重取**健康面 ⇒ 「无法复验」**只出一行**并点名动作；不同 issue 各自成行",
+    (() => { const mk = (step, from) => ({ action: "data.chain-step", args: { step: step }, status: "ok", from: from, freshRequired: true });
+      const v = VF.verifyData({ executed: [mk("sectors", "health.error"), mk("bars", "health.error"), mk("index", "health.error"),
+        { action: "data.flow-gap", args: {}, status: "ok", from: "flow.missing-old" }],
+        diagBefore: { issues: [] }, diagAfter: { issues: [] }, obsBefore: { flow: { gaps: [], errors: [] } }, obsAfter: { flow: { gaps: [], errors: [] } } });
+      const rows = v.checks.filter(c => /^无法复验：/.test(c.name));
+      return rows.length === 1 && rows[0].name === "无法复验：health.error（3 个动作：sectors、bars、index）" && rows[0].ok === false &&
+        v.checks.some(c => c.name === "issue 消失：flow.missing-old");
+    })(), "（3 个同一 issue 的动作 ⇒ 1 行；旧实现 3 行逐字相同。⚠ 不动 `ok`：这一族**不算通过**照旧）");
   chk("★ A9：after 冒出**新的 blocker** ⇒ 不通过（旧实现完全不看新增问题）", (() => {
     const v = VF.verifyData({
       executed: [{ action: "data.flow-gap", status: "ok", from: "flow.missing-recent" }],

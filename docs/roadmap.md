@@ -1370,3 +1370,42 @@ cookie 永不进日志（判据直接搜 `sid-A` 有没有出现在日志里）�
 ② 拆分债：`loop_diag.js` 又只剩 **2 行**、`loop_verify.js` **209/212**、`night_core.js` **432/433**、`test_picks.js` **4114/4115**；
 ③ 同一族还欠一小件：`loop_verify.verifyData` 的**「无法复验」行**仍是逐动作一条（N125 只归组了主路径）——
 健康面现在真的会被观测到 ⇒ 这条路径会比以前更常走到，重复行也就会更常出现（下一轮候选）。
+
+## 三百三十五、补完 N125 的归组（「无法复验」那一族）+ **门禁当场抓到一处真漂移**（AGENTS.md 的工作树数字出带）（N130）（2026-09-28）
+
+**先观测**：`git log -1` = `129c797`（N129）、`git status --porcelain` **空**；
+`node scripts/loop.js --once --dry --health-session=auto` ⇒ 第 **40** 轮、诊断 **5 条**（blocker 1）、
+计划 **2 个动作**（`data.chain-step[sectors]` + `agent.dossier[snapshot]`）—— N129 的修正在真数据上确认生效。
+
+**做了什么（两件，一件代码、一件是门禁抓到的真漂移）**：
+
+① **N130（代码）**：`loop_verify.verifyData` 的**「无法复验」**那一族仍按**动作**逐条 push（N125 只归组了主路径）。
+   健康面一次常给好几条动作（`health.error` ⇒ sectors/bars/index…）⇒ 会印出 N 行**逐字相同**的
+   「无法复验：health.error」。现在把归组抽成**一处** `groupByFrom()`/`whoOf()`，`blocked` 与主路径**共用**
+   （两处各写一遍正是漂移的温床）；行为不变（照旧 `ok:false`、不算通过），只是**一行一条 issue 并点名动作**：
+   `✗ 无法复验：health.error（3 个动作：sectors、bars、index）`。腾地方的两处压缩：`check` 收成一行 + 归组注释压成一行
+   ⇒ `loop_verify.js` **209/212**（与改前同）。
+
+② **门禁抓到的真漂移**（这一条比代码更有意思）：真跑一轮时诊断里冒出一条 `[blocker] gate.red`：
+   `[constraints] 约束门未过：- [文档数字/ws-size] AGENTS.md 写 818，实测 831（超出容差 ±12）`
+   —— 工作树每跑一轮就 +1 个 brief、`data/` 也在长，说明书头部那组数字**出带了**（带宽 ±12）。
+   按既有口径改成 `node scripts/ws_size.js` 的实测值 **831 个文件 / 163 MB**（唯一实现就是那个脚本）。
+   ⚠ 顺带记下这轮**环路自己的行为**：`--rounds=2` 只跑了 1 轮（第 40 轮 `blocked` ⇒ `stop` 是独立判据，不硬跑第 2 轮）；
+   而且那一轮的计划是**空的** —— 因为我的工作区**脏**（N130 的改动还没提交）⇒ R2 把 `agent.*` 动作全剔掉了
+   （`droppedByDirty:["agent.dossier","agent.dossier"]`）。两条都是设计行为，不是缺陷。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_safety.js` | **64 项通过**（63 → 64：§N130 一条 —— 3 个同一 issue 的动作 ⇒ **只出一行**且点名动作；不同 issue 各自成行；`ok:false` 照旧） |
+| `node scripts/constraints.js --check` | ✓（`ws-size` 一致 **831 / 163 / 96**）—— 改前是 **1 处违例** |
+| `node scripts/lint.js` / `npm run check` | ✓ 6 条规则 / **exit 0** |
+
+**判据命令**：`node test/test_loop_safety.js` · `node scripts/constraints.js --check` · `node scripts/lint.js` · `npm run check`。
+
+**还剩什么**：① **N22 的撤下还没被触发**：台账里带 `health.error` 的轮次目前是 **39、40** 两轮，
+   第 41 轮（干净树）记账后连续满 3 轮，计划里就该只剩 `agent.dossier`（`[repeat-force:health.error]`）——
+   那才是"上游限流不靠反复重跑"的**自限**被真数据证明的一刻（下一轮跑掉它）；
+   ② 拆分债：`loop_diag.js` **2 行**、`loop_verify.js` **209/212**、`night_core.js` **432/433**、`test_picks.js` **4114/4115**；
+   ③ blocker 的上游成因（东财限流/降级、快照整轮失败、18/20 存档覆盖）**不是本地能修的**。

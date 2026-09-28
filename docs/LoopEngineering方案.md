@@ -1012,6 +1012,20 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N130（补完 N125 的归组：「无法复验」那一族；并**门禁当场抓到一处真漂移**；2026-09-28）**：
+  ① `loop_verify.verifyData` 的**「无法复验」行**此前仍按**动作**逐条 push（N125 只归组了主路径）——
+  健康面一次常给好几条动作（`health.error` ⇒ sectors/bars/index…）⇒ 会印出 N 行逐字相同的「无法复验：health.error」。
+  现在把归组抽成**一处** `groupByFrom()`/`whoOf()`，`blocked` 与主路径**共用**（两处各写一遍正是漂移的温床）：
+  一行一条 issue 并点名动作（`✗ 无法复验：health.error（3 个动作：sectors、bars、index）`），**`ok:false` 照旧**（不算通过）。
+  腾地方：`check` 收成一行 + 归组注释压成一行 ⇒ `loop_verify.js` 209/212（与改前同）。
+  ② **门禁抓到的真漂移**（比代码更有意思）：真跑一轮时诊断里冒出 `[blocker] gate.red` ——
+  `[文档数字/ws-size] AGENTS.md 写 818，实测 831（超出容差 ±12）`：工作树每跑一轮 +1 个 brief、`data/` 也在长，
+  说明书头部那组数字**出带**了 ⇒ 按 `node scripts/ws_size.js`（唯一实现）的实测改成 **831 个文件 / 163 MB**。
+  ③ 顺带记下环路自己的两条行为（都是设计、不是缺陷）：`--rounds=2` 只跑 1 轮（第 40 轮 `blocked` ⇒ `stop` 是独立判据）；
+  那一轮计划为空是因为**工作区脏** ⇒ R2 剔掉了全部 `agent.*` 动作（`droppedByDirty`）。
+  常驻化：`test/test_loop_safety.js` §10（+1：3 个同一 issue 的动作 ⇒ 只出一行且点名动作；不同 issue 各自成行；`ok:false` 照旧）。
+  判据：`node test/test_loop_safety.js` ⇒ **64 项**（63 → 64）；`node scripts/constraints.js --check` ⇒ ✓（831/163/96，改前 1 处违例）；
+  `npm run check` ⇒ **exit 0**。见 roadmap §三百三十五。
 - **N129（健康面里**两条事实**共存时，一条动作把另一条挤掉了；2026-09-28）**：
   用 N128 刚点亮的健康面观测时读到：`health.error` 的证据里**并列着两条**事实 ——
   `[error] 最近一次快照抓取失败（2026-09-28 07:05）：抓取全部失败(0只)` 与

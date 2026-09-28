@@ -22,9 +22,7 @@
 "use strict";
 const NODE = process.execPath;
 
-const check = (name, ok, detail, hard) => ({
-  name: name, ok: !!ok, hard: !!hard, detail: String(detail == null ? "" : detail).slice(0, 400)
-});
+const check = (name, ok, detail, hard) => ({ name: name, ok: !!ok, hard: !!hard, detail: String(detail == null ? "" : detail).slice(0, 400) });
 const idsOf = (diag) => ((diag && diag.issues) || []).map(i => i.id);
 const blockersOf = (diag) => ((diag && diag.issues) || []).filter(i => i.level === "blocker");
 
@@ -35,12 +33,19 @@ function verifyData(ctx) {
   const done = (ctx.executed || []).filter(x => x.status === "ok" && /^data\./.test(x.action));
   if (!done.length) return { ok: true, checks: [check("L1 数据复验", true, "本轮无成功的 data 动作 ⇒ 无需复验")], applicable: false };
 
+  /* ★ N125/N130：**同一条 issue 只出一行**（§N119 同一纪律）；`blocked`（无法复验）与主路径**共用**这一份归组。 */
+  const groupByFrom = (list) => { const m = {}, ord = [];
+    list.forEach(x => { const k = String(x.from == null ? "" : x.from) || ("（无 from：" + x.action + "）");
+      if (!m[k]) { m[k] = { raw: x.from, acts: [] }; ord.push(k); } m[k].acts.push(x); });
+    return { m: m, ord: ord }; };
+  const whoOf = (acts) => acts.length > 1 ? "（" + acts.length + " 个动作：" + acts.map(a => (a.args && a.args.step) || a.action).join("、") + "）" : "";
+
   /* ★ A3：判据只在健康面里的动作，必须先能重新取到健康面 */
   const fresh = !!ctx.healthRefreshed;
   const blocked = done.filter(x => x.freshRequired && !fresh);
-  blocked.forEach(x => checks.push(check("无法复验：" + x.from, false,
-    "该 issue 的判据只在 `/api/health` 的返回值里，而本轮**没有重新取**健康面 ⇒ 记「无法复验」，不算通过" +
-    "（旧实现会因此必然判失败，并回滚同轮已过门的代码改动）")));
+  const blk = groupByFrom(blocked);   /* ★ N130：健康面那一族一次常给好几条（`health.error` ⇒ sectors/bars/index/picks…） */
+  blk.ord.forEach(k => checks.push(check("无法复验：" + k + whoOf(blk.m[k].acts), false,
+    "该 issue 的判据只在 `/api/health` 的返回值里，而本轮**没有重新取**健康面 ⇒ 记「无法复验」，不算通过（旧实现会因此必然判失败，并回滚同轮已过门的代码改动）")));
   const verifiable = done.filter(x => !(x.freshRequired && !fresh));
 
   const afterById = {};
@@ -52,16 +57,11 @@ function verifyData(ctx) {
   /* ⚠ 不许写 `RANK[x] || 9`：blocker 的**值就是 0**（falsy），会被兜底成 9 ⇒
    *   "blocker → warn 的改善"被判成"没有改善"。这条 bug 是 test_loop 的夹具抓到的。 */
   const rankOf = (lv) => (RANK[lv] == null ? 9 : RANK[lv]);
-  /* ★ N125：**同一条 issue 只出一行** —— 旧实现按**动作**逐条 push，于是"6 个步骤都在修同一条 `chain.step-lag`"会印出
-   *   6 行**逐字相同**的判据（实测第 31 轮：14 条里 6 条是它）。⚠ 不是洁癖：`--status` 的"失败判据逐条点名"最多列 3 条
-   *   ⇒ 名额会被同一句话占满。现在按 `from` 归组并点名动作（有 `step` 报 step）—— 与 N119 同一条纪律。 */
-  const byFrom = {}, order = [];
-  verifiable.forEach(x => { const k = String(x.from == null ? "" : x.from) || "（无 from：" + x.action + "）";
-    if (!byFrom[k]) { byFrom[k] = { raw: x.from, acts: [] }; order.push(k); } byFrom[k].acts.push(x); });
-  order.forEach(k => {
-    const gr = byFrom[k], n = gr.acts.length;
-    const who = n > 1 ? "（" + n + " 个动作：" + gr.acts.map(a => (a.args && a.args.step) || a.action).join("、") + "）" : "";
-    const before = gr.raw == null ? null : beforeById[gr.raw], after = gr.raw == null ? null : afterById[gr.raw];
+  /* ★ N125：主路径同样按 `from` 归组（旧实现按**动作**逐条 push ⇒ "6 个步骤都在修同一条 `chain.step-lag`"会印出
+   *   6 行逐字相同的判据，实测第 31 轮 14 条里 6 条是它；`--status` 的失败判据最多列 3 条 ⇒ 名额会被同一句话占满）。 */
+  const gv = groupByFrom(verifiable);
+  gv.ord.forEach(k => {
+    const gr = gv.m[k], before = gr.raw == null ? null : beforeById[gr.raw], after = gr.raw == null ? null : afterById[gr.raw], who = whoOf(gr.acts);
     if (gr.raw == null) { checks.push(check("issue 消失：" + k + who, true, "这些动作没记 `from` ⇒ 判不了它对应哪条 issue（不参与判定；`plan()` 一定带 `from`，走到这里是外部注入的 executed）")); return; }
     if (!before) { checks.push(check("issue 消失：" + k + who, true, "该 issue 触发它的动作已不在本轮诊断里（可能是重复计划）")); return; }
     if (!after) { checks.push(check("issue 消失：" + k + who, true, "✓ 该 issue 已从复验诊断里消失")); return; }
