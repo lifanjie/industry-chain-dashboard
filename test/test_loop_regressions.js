@@ -519,6 +519,31 @@ chk("★ N20：收盘链 CLI 也认识 `--refetch`（人工命令与循环走同
   /"--refetch"/.test(fs.readFileSync(P("src", "server", "close_chain.js"), "utf8")) && /HAS\("--force"\) \|\| HAS\("--refetch"\)/.test(fs.readFileSync(P("src", "server", "close_chain.js"), "utf8")));
 
 /* =========================================================================
+ * ★ N129：健康面里**两条事实共存**时，不许一条动作把另一条挤掉
+ *   来历（实测 2026-09-28 第 39/40 轮，真健康面）：`snapshot_fail.txt` **929 只**、
+ *   收盘后那次快照抓取**全失败**（0 只），而同一条 `health.error` 里还有「板块来自腾讯降级源」——
+ *   首版那句 `if (/快照|抓取失败/.test(texts) && !out.length)` 的 `!out.length` 是**兜底**写法：
+ *   只要已经匹配到 sectors 那条，**快照整轮失败**（更重的那条）就**连动作都没有**，计划里只剩一句重跑 sectors。
+ *   上游抓取要不要重试不是确定性修复（快照只能当天抓、无法追溯重建）⇒ 它该有**自己的**动作（交 agent/人工），
+ *   与别的健康动作**并存**、不是替代关系。
+ * ======================================================================= */
+sec("N129 · 健康面两条事实共存时：板块降级与「快照整轮失败」各自都要有动作（不许互相挤掉）");
+const h129 = (items) => DGf.healthActions({ health: { items: items } });
+const both129 = h129([{ level: "warn", text: "板块资金流本轮来自**腾讯降级源**（tencent）：覆盖与口径与东财不同" },
+  { level: "error", text: "最近一次快照抓取失败（2026-09-28 07:05）：抓取全部失败(0只)，已保留上次有效快照" }]);
+chk("★ N129：**两条并存** ⇒ 既有 `data.chain-step[sectors] force`、也有 `agent.dossier[snapshot]`（旧实现只给前者 ⇒ 更重的那条事实没有下一步）",
+  both129.some(a => a.action === "data.chain-step" && a.args.step === "sectors" && a.args.force === true) &&
+  both129.some(a => a.action === "agent.dossier" && a.args.topic === "snapshot" && /限流|改版/.test(a.why)),
+  both129.map(a => a.action + "/" + (a.args.topic || a.args.step)).join(" + "));
+chk("★ N129 负向（守卫不许空转）：只有板块降级 ⇒ **不许**凭空多出 snapshot 那条动作",
+  h129([{ level: "warn", text: "板块资金流本轮来自**腾讯降级源**（tencent）" }]).every(a => a.args.topic !== "snapshot"),
+  JSON.stringify(h129([{ level: "warn", text: "板块资金流本轮来自**腾讯降级源**（tencent）" }]).map(a => a.action)));
+chk("★ N129：只有快照失败（别的都没命中）⇒ 兜底那条照旧在（首版行为不许被这条改掉）",
+  (() => { const only = h129([{ level: "error", text: "最近一次快照抓取失败" }]);
+    return only.length === 1 && only[0].action === "agent.dossier" && only[0].args.topic === "snapshot"; })(),
+  "（只有快照 ⇒ 恰好多一条 agent.dossier[snapshot]）");
+
+/* =========================================================================
  * N21. 健康面：**连接层**一次性失败必须重试一次（否则整轮被记成「无法复验」）
  *   实测背景（2026-09-27 §二百三十）：数据动作跑完 25–36s 后，**第一次**连接拿到 `ECONNRESET`（2ms），
  *   400ms 后同一 cookie 同一进程立刻 200（服务没重启、pid 没变）⇒ 连续两轮 verify 那次取不到、

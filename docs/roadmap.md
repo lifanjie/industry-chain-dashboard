@@ -1326,3 +1326,47 @@ cookie 永不进日志（判据直接搜 `sid-A` 有没有出现在日志里）�
 **还剩什么**：① 那条 `[blocker] health.error` 的**行动面**已经给出（`close_chain --only=sectors` 强制重取）——
 下一轮按既有生成器执行并复验；② `loop_verify.js` **209/212**、`night_core.js` **432/433**、`test_picks.js` **4114/4115** 各剩几行；
 ③ ⚠ **运维习惯要改**：以后每轮观测都用 `node scripts/loop.js --once --dry --health-session=auto`（默认那条命令会继续"未观测"）。
+
+## 三百三十四、健康面里**两条事实**共存时，一条动作把另一条挤掉了（`&& !out.length` 的兜底写法）（N129）（2026-09-28）
+
+**先观测**（用上一轮刚点亮的健康面）：`node scripts/loop.js --once --dry --health-session=auto` ⇒ 第 **40** 轮、
+诊断 **5 条**（blocker **1** / warn 1 / info 3），blocker 是 `health.error`，证据里**并列着两条**事实：
+
+```
+[error] 最近一次快照抓取失败（2026-09-28 07:05）：抓取全部失败(0只)，已保留上次有效快照
+[warn]  板块资金流本轮来自**腾讯降级源**（tencent）：覆盖与口径与东财不同（行业 31 vs 约 300）
+```
+
+而计划里**只有一句**「重跑 `sectors`」——**更重的那条（快照整轮失败、`snapshot_fail.txt` 929 只）连动作都没有**。
+
+**找到了什么**：`loop_diag.healthActions()` 里那句是
+`if (/快照|抓取失败/.test(texts) && !out.length) { … agent.dossier … }` —— `&& !out.length` 是**首版就有的兜底写法**
+（`git log -S` 追到第一个 Loop Engineering 提交 `d720e02`，没有留下任何"有意如此"的记录）：
+只要已经匹配到 sectors 那条（板块降级），快照那条就被**静默挤掉**。而"上游抓取要不要重试"**不是**确定性修复
+（顺带核过：`snapshot` **不在** `close_chain.STEPS` 的 13 步里 ⇒ 根本没有 `data.chain-step[snapshot]` 这条路；
+历史存档覆盖不足那类也没有确定性修复器，N34 的红线正钉着"快照只能当天抓、无法追溯重建 ⇒ 只留证"）
+⇒ 它该有**自己的**动作（交 agent/人工判断限流 vs 改版），与别的健康动作**并存**、不是替代关系。
+
+**做了什么**（一处条件 + 一句注释；`loop_diag.js` **379 → 381**，仍在 383 以内）：
+
+| | 改前 | 改后 |
+|---|---|---|
+| 条件 | `/快照\|抓取失败/.test(texts) && !out.length` | `/快照\|抓取失败/.test(texts)` |
+| 两条事实并存时的动作 | `data.chain-step[sectors] force`（快照那条**没有动作**） | `data.chain-step[sectors] force` **+** `agent.dossier[snapshot]`（why 点明"判限流还是改版；快照只能当天抓 ⇒ 不能靠反复重跑补"） |
+| 只有快照失败时 | 兜底那条 | **照旧**（首版行为没被改掉） |
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_regressions.js` | **69 项通过**（66 → 69：§N129 三条 —— 两条并存各得其所（含 `force:true` 与 `topic:snapshot`）、**只有板块时不许凭空多出 snapshot**（负向）、只有快照时兜底照旧） |
+| `node scripts/loop.js --once --dry --health-session=auto --json` | `health.error` 的 `actionIds = ["data.chain-step","agent.dossier"]`（真健康面上两条动作都在）；`plan` 里暂时只剩 `data.chain-step:sectors` —— ⚠ 那是 R2 的**脏树闸门** `droppedByDirty:["agent.dossier"]`（本轮还没提交），提交后复核 |
+| `npm run check` | **exit 0** |
+
+**判据命令**：`node test/test_loop_regressions.js` · `node scripts/loop.js --once --dry --health-session=auto --json` · `npm run check`。
+
+**还剩什么**：① 那条 blocker 的**上游成因**（东财限流/降级、07:05 快照全失败、18/20 天存档覆盖不足）**都不是本地能修的**，
+环路会在连续 3 轮后按 N22 撤下 `force` 动作并改交人工/agent（那时 `agent.dossier[repeat-force:health.error]` 会出现）；
+② 拆分债：`loop_diag.js` 又只剩 **2 行**、`loop_verify.js` **209/212**、`night_core.js` **432/433**、`test_picks.js` **4114/4115**；
+③ 同一族还欠一小件：`loop_verify.verifyData` 的**「无法复验」行**仍是逐动作一条（N125 只归组了主路径）——
+健康面现在真的会被观测到 ⇒ 这条路径会比以前更常走到，重复行也就会更常出现（下一轮候选）。

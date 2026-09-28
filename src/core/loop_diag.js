@@ -203,8 +203,10 @@ function healthActions(obs) {
     out.push({ action: "data.chain-step", args: { step: "index" }, why: "指数基准必须与日线同拍" });
   }
   if (/明日作战单落后/.test(texts)) out.push({ action: "data.chain-step", args: { step: "picks" }, why: "作战单由 picks 一步产出" });
-  if (/快照|抓取失败/.test(texts) && !out.length) {
-    out.push({ action: "agent.dossier", args: { topic: "snapshot" }, why: "上游抓取问题要判断是限流还是改版，不属确定性修复" });
+  /* ★ N129：`&& !out.length`（首版兜底）会让「快照整轮失败」在已有别的健康动作时**连动作都没有**（实测 2026-09-28：
+   *   `snapshot_fail.txt` 929 只、收盘后那次抓取全失败，计划里却只有一句重跑 sectors）⇒ 它与别的动作**并存**、不是替代。 */
+  if (/快照|抓取失败/.test(texts)) {
+    out.push({ action: "agent.dossier", args: { topic: "snapshot" }, why: "上游抓取问题要判断是限流还是改版（快照只能当天抓 ⇒ 不能靠反复重跑补回来，R6）" });
   }
   return out;
 }

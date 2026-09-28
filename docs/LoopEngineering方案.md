@@ -1012,6 +1012,21 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N129（健康面里**两条事实**共存时，一条动作把另一条挤掉了；2026-09-28）**：
+  用 N128 刚点亮的健康面观测时读到：`health.error` 的证据里**并列着两条**事实 ——
+  `[error] 最近一次快照抓取失败（2026-09-28 07:05）：抓取全部失败(0只)` 与
+  `[warn] 板块资金流本轮来自**腾讯降级源**`，而计划里**只有**一句「重跑 sectors」：
+  **更重的那条（快照整轮失败、`snapshot_fail.txt` 929 只）连动作都没有**。
+  查因：`healthActions()` 里 `if (/快照|抓取失败/.test(texts) && !out.length) { … agent.dossier … }` ——
+  `&& !out.length` 是**首版就有的兜底写法**（`git log -S` 追到第一个 Loop Engineering 提交 `d720e02`，
+  没有"有意如此"的记录）⇒ 只要 sectors 那条先命中，快照那条就被**静默挤掉**。
+  顺带核过：`snapshot` **不在** `close_chain.STEPS` 的 13 步里（⇒ 根本没有 `data.chain-step[snapshot]` 这条路），
+  历史存档覆盖不足那类也没有确定性修复器（N34 的红线正钉着"快照只能当天抓、无法追溯重建 ⇒ 只留证"）
+  ⇒ 上游抓取该有**自己的**动作（交 agent/人工判限流 vs 改版），与别的健康动作**并存**、不是替代。
+  修法：去掉 `&& !out.length`（并补一句 why：快照只能当天抓 ⇒ 不能靠反复重跑补回来，R6）；`loop_diag.js` 379 → 381。
+  常驻化：`test/test_loop_regressions.js` §N129（3 项：两条并存各得其所 —— sectors 带 `force:true` +
+  `agent.dossier[topic:snapshot]`；**只有板块时不许凭空多出 snapshot**（负向）；只有快照时兜底照旧）。
+  判据：`node test/test_loop_regressions.js` ⇒ **69 项**（66 → 69）；`npm run check` ⇒ **exit 0**。见 roadmap §三百三十四。
 - **N128（`--health-session=auto`：环路**第一次真的看见看板的健康面**（`未观测` → `error`，并浮出一条真 blocker）；2026-09-28，用户拍板）**：
   `health.unobserved` 连续 **17/18 轮**：`/api/health` 在登录守卫之后，而环路**有意不默认翻凭据文件**（N114 的纪律）。
   用户拍板加**显式开关**：`src/core/loop_health.js` 新增 `resolveSessionFile(spec, deps)`
