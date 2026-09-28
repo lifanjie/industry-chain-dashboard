@@ -638,9 +638,18 @@ chk("★ N23 负向：**条件类** info（`health.unobserved`）照旧 3 轮后
   const s161 = (rs) => A159({ rounds: rs }, { startBlocked: f161(rs) }).filter(x => /起点状态挡下/.test(x))[0] || "";
   const R161 = [r161(1), r161(2, ["data.chain-step"]), r161(3), r161(4, ["fixer.shell-cache-bump"], ["agent.dossier"]), r161(5, ["data.chain-step"])];
   chk("★ N161：最近一轮也被起点挡下 ⇒ 聚合面点名**轮数 + 分因轮数 + 轮号**（真台账实测：第 33/35/40 轮被挡下但最近一轮干净 ⇒ 不成条）",
-    f161(R161).rounds.length === 3 && f161(R161).dirty.length === 3 && f161(R161).gitUnsafe.length === 1 && f161(R161).latest === true &&
-    /最近 5 轮里有 3 轮/.test(s161(R161)) && /第 2、4、5 轮/.test(s161(R161)) && /起点脏 3 轮 · git 读不到 1 轮/.test(s161(R161)) &&
-    /不是「没有可用动作」/.test(s161(R161)), s161(R161).slice(0, 170));
+    f161(R161).rounds.length === 3 && f161(R161).dirtyOnly.length === 2 && f161(R161).gitOnly.length === 0 && f161(R161).both.length === 1 &&
+    f161(R161).latest === true &&
+    /最近 5 轮里有 3 轮/.test(s161(R161)) && /第 2、4、5 轮/.test(s161(R161)) && /起点脏\*\* 2 轮 · \*\*git 读不到\*\* 0 轮/.test(s161(R161)) &&
+    /两列都有\*\* 1 轮（第 4 轮/.test(s161(R161)) && /判不了/.test(s161(R161)) && /不是「没有可用动作」/.test(s161(R161)), s161(R161).slice(0, 170));
+  /* ★ N169：**"两列都有"的轮次不许被当成"git 读不到"** —— N157 之前 `loop_core` 把同一个动作两列一起推，
+   *   于是老记录判不了是哪种。首次在真台账上开火（第 44 轮）时，句子原本印「起点脏 3 轮 · git 读不到 2 轮」，
+   *   而那 2 轮（35/40）正是同值记录 ⇒ **那半句是推断、不是事实**。 */
+  chk("★ N169：只被「起点脏」挡下的轮次 ⇒ 只算进 `dirtyOnly`（不冒充「git 读不到」）；三桶互斥且并集 = 被挡下的轮次",
+    (() => { const f = f161([r161(1, ["a"]), r161(2, [], ["b"]), r161(3, ["c"], ["d"])]);
+      return f.dirtyOnly.length === 1 && f.gitOnly.length === 1 && f.both.length === 1 && f.rounds.length === 3 &&
+        f.dirtyOnly.length + f.gitOnly.length + f.both.length === f.rounds.length; })() &&
+    /起点脏\*\* 1 轮 · \*\*git 读不到\*\* 1 轮/.test(s161([r161(1, ["a"]), r161(2, [], ["b"]), r161(3, ["c"], ["d"])])), "三桶互斥、不重复计数");
   chk("★ N161 负向（**不许变成永久报警**，§N58）：以前脏过、最近一轮干净 ⇒ 这条不出现；一次都没脏过 ⇒ 同样不出现",
     f161([r161(1, ["data.chain-step"]), r161(2)]).latest === false && !/起点状态挡下/.test(s161([r161(1, ["data.chain-step"]), r161(2)])) &&
     !/起点状态挡下/.test(s161([r161(1), r161(2)])) && f161([r161(1), r161(2)]).rounds.length === 0);

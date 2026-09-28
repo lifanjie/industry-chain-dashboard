@@ -645,10 +645,14 @@ chk("★ N119：同一个动作、**同一句 why**、只有 `args.topic` 不同
   twoSame.map(p => p.action + "/" + p.args.topic).join(" · "));
 chk("★ N119：计划行的**身份后缀**取 `topic`/`step`/`which`（旧实现写死只取 `step` ⇒ `agent.dossier` 的行永远一模一样）",
   (() => {
-    const src = fs.readFileSync(P("src", "core", "loop_core.js"), "utf8");
-    const line = src.split("\n").filter(l => /actTag = \(p\)/.test(l))[0] || "";
-    return /g\.topic \|\| g\.step \|\| g\.which/.test(line) && /p\.action \+ actTag\(p\)/.test(src);
-  })(), "判据 = 源码里那行选择器（`agent.dossier` 没有 `step`，只取 step 就永远是空标签）");
+    /* ★ N169：身份渲染器已搬进 `loop_brief.js`（唯一实现：计划行 / 执行行 / 证据包三处共用；
+     *   `loop_act` 已 require 它，反向则成环）⇒ 这条判据跟着它走，并顺带核**三处都在用**。 */
+    const src = fs.readFileSync(P("src", "core", "loop_brief.js"), "utf8");
+    const line = src.split("\n").filter(l => /function actTag\(p\)/.test(l))[0] || "";
+    const core = fs.readFileSync(P("src", "core", "loop_core.js"), "utf8");
+    return /g\.topic \|\| g\.step \|\| g\.which/.test(line) && /p\.action \+ actTag\(p\)/.test(core) &&
+      /actTag\(item\)/.test(fs.readFileSync(P("src", "core", "loop_act.js"), "utf8")) && /actTag\(a\)/.test(src);
+  })(), "判据 = `loop_brief.actTag` 的选择器（`agent.dossier` 没有 `step`，只取 step 就永远是空标签）+ 三处共用");
 
 sec("N122 · 规则用的叶子小工具（`loop_diag_conds`）—— 搬到本套件，判据逐条不变");
 /* 为什么这一节在本套件、不在 `test_loop.js`：那套件**贴死长度棘轮**（基线 261 行 + 容差 5 ⇒ 上限 266），

@@ -236,7 +236,7 @@ async function runRound(opts) {
      *   实测踩到：`agent.dossier` 被两条 `loop.repeat:*` 各发一次（`topic` 不同），而计划行只印 `why`，
      *   那两句 why **一模一样** ⇒ 运维看到两行完全相同的字，分不清是重复行还是两件不同的事。
      *   取 `topic`/`step`/`which`（本仓动作实际用到的身份键，与 `plan()` 的去重口径同源）。 */
-    const actTag = (p) => { const g = p.args || {}, v = g.topic || g.step || g.which; return v ? " [" + String(v) + "]" : ""; };
+    const actTag = require("./loop_brief.js").actTag;   /* ★ N169：身份渲染器的**唯一实现**搬进 loop_brief（与日志/证据包共用） */
     plan.forEach(p => log("    → " + p.action + actTag(p) + "：" + p.why));
     manual.forEach(x => log("    ⚠ 待人工：`" + x.cmd + "` —— " + x.why));
     if (plan.length === 0) log(diag.counts.blocker ? "  [dry] ⚠ 有 " + diag.counts.blocker + " 条 blocker 但**没有可用动作** —— 这不是收敛" : "  [dry] 无事可做 ⇒ 收敛");

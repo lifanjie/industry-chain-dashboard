@@ -1047,6 +1047,39 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N169（第一次在**真数据根**上真跑之后的收尾：执行日志与证据包里的**动作身份**丢了；2026-09-29）**：
+  起因（这一轮先做**真跑验证**，再按观测到的字改）：N155–N168 十几轮全在夹具上验，真台账的最后一轮还是**第 42 轮**
+  （在我这些改动之前）⇒ 本轮先跑真的一轮（`node scripts/loop.js --once --health-session=auto`）：第 43 轮 `blocked`、
+  退出码 **4**、台账里 `focus`/`skip`/`planAll` 等字段第一次带真值（`fieldFrom.planAll = 43`）、
+  `--status` 的计划账第一次印真数字（全量 2 / 计划 2 / 各项 0）✓ —— 顺带在**运行日志**里看到一处丢身份：
+  两条 `agent.dossier`（`snapshot` 与 `repeat-force:health.error`）的执行行**整字相同**
+  （`[agent] agent.dossier → pending：…`），证据包的「候选动作」行同样是两个一模一样的 `` `agent.dossier` ``。
+  修法（N119 那条纪律补到这两处，**身份渲染器只留一份**）：
+    ① `actTag(p)`（取 `args.topic || step || which`）从 `loop_core` 搬进 **`loop_brief.js`** 并导出
+      —— 住那里的原因是**不成环**（`loop_act` 已经 require `loop_brief`；反过来 require 会成环）；
+    ② `loop_act.executeOne` 的执行行加 `actTag(item)`（`loop_core` 的计划行改用它，`loop_brief` 的候选动作行也用它）；
+    ③ 三条常驻断言（`test_loop_round.js` §N169）：不同 `args` 的两行**必须可分辨**且各带身份；没有身份的动作**不许加尾巴**；
+      三处（计划行/执行行/候选动作行）用的是**同一个** `actTag`（静态锁）。
+  负向对照：把执行行里那半句 `actTag(item)` 拿掉 ⇒ 两行**又变成逐字相同**，套件里两条**全红**。
+  判据：`node test/test_loop_round.js` ⇒ **71 项全通过**（69 → 71）；`npm run check` ⇒ exit 0。
+- **N170（N161 那条聚合**第一次在真台账上开火**就印了半句**推断**：「git 读不到 N 轮」对 N157 之前的老记录不成立；2026-09-29）**：
+  起因（真跑第 44 轮时为验 N169 顺手再跑一轮，那一轮**起点是脏的**（我自己没提交的改动）⇒ R2 把两个 agent 动作
+  全挡下、`droppedByDirty` 非空 ⇒ **N161 的聚合条第一次真的开火**）：句子印出
+  「最近 10 轮里有 3 轮的代码/agent 动作被起点状态挡下（第 35、40、44 轮；起点脏 3 轮 · **git 读不到 2 轮**）」——
+  而第 35/40 轮是 **N157 之前**的记录，那时 `loop_core` 把同一个动作**两列一起推**（git 明明读得到也写
+  `droppedGitUnsafe`）⇒ 那半句**是推断、不是事实**（正是 N157/§N164 注释里点过的形态）。
+  修法（判不了就说判不了 + 分桶）：`startBlockedFacts()` 改成三桶 —— `dirtyOnly`（只脏）/ `gitOnly`（只有 git 读不到）/
+  `both`（**两列都有** ⇒ 判不了是哪种）；聚合句按桶印，并在 `both` 非空时点名那几轮与原因
+  （「N157 之前两列一起推 ⇒ **判不了**是哪种，以 `droppedByDirty` 为准」）。真台账实测：
+  「（第 35、40、44 轮；**起点脏** 1 轮 · **git 读不到** 0 轮 · **两列都有** 2 轮（第 35、40 轮 —— …判不了是哪种…））」。
+  ⚠ 这一改**连带修正了两条守卫**（都是被真输出照出来的）：
+    · `test_loop_report.js` §N119 的静态锁认的是"那行选择器住在 `loop_core`"⇒ 渲染器搬走后它红了 ⇒ 判据改成
+      核 `loop_brief.actTag` 的选择器 **+ 三处共用**（意图不变，位置跟着实现走）；
+    · `test_loop_cli.js` §N98 对照的负向判据写的是**裸** `/判不了/` ⇒ 任何一句诚实的"判不了"都会把它误判
+      （本轮实测就这么红的；N161 那句本来也不该被它管）⇒ 改成盯住**它自己那一句**的特征串 `都没记 \`dir\``。
+      ⚠ 教训：**负向判据必须指名道姓**，否则它会变成"一改文案就红"的噪音源。
+  判据：`node test/test_loop_regressions.js` ⇒ **76 项全通过**（75 → 76）；`node test/test_loop_cli.js` ⇒ 29 项通过；
+  `node test/test_loop_report.js` ⇒ 110 项通过；`npm run check` ⇒ exit 0。
 - **N168（`scripts/lint.js` 的**规则体**从来没有任何测试碰过：把某条规则改成恒真（只留 `log("②…")` 那行）也能过；2026-09-29）**：
   起因（N167 刚给"常量"上了棘轮，接着问"那**规则的身子**呢？"）：实测 `grep -rn "scripts/lint.js\|npm run lint" test/`
   ⇒ 全仓测试里**一次都没有**调用过 `scripts/lint.js`（唯一命中的是 `tools/nginx_lint.js`）。而 `npm run check`

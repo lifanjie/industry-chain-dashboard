@@ -120,11 +120,14 @@ const dRd98 = path.join(tmp, "d98nodir"); fs.mkdirSync(path.join(dRd98, "loop_br
 const jRd98 = parseJson(run(["--status", "--json", "--dir=" + dRd98]).stdout), hRd98 = txt(run(["--status", "--dir=" + dRd98]));
 chk("★ N98：12 轮**全都没记 `dir`** ⇒ 机器面 `rootDirs.allUncheckable === true` 且 `unchecked === total`（**判不了**要能读数，不能只靠 `rootMismatch === null` 去猜），人看面按「判不了」如实说一句；⚠ `needsHuman` 仍为 false（老台账没这字段是**正常历史**，不许变成永久报警）",
   !!jRd98 && !!jRd98.rootDirs && jRd98.rootDirs.allUncheckable === true && jRd98.rootDirs.unchecked === jRd98.rootDirs.total && jRd98.rootDirs.total === 12 &&
-  jRd98.needsHuman === false && /判不了/.test(hRd98) && !/另一个数据根/.test(hRd98),
+  jRd98.needsHuman === false && /都没记 `dir`[\s\S]{0,120}判不了/.test(hRd98) && !/另一个数据根/.test(hRd98),
   jRd98 ? "rootDirs=" + JSON.stringify(jRd98.rootDirs) + " / needsHuman=" + jRd98.needsHuman + " / 人看有点名=" + /判不了/.test(hRd98) : "（解析失败）");
-chk("★ N98 对照（守卫不许空转）：真台账（30 轮**都记了 `dir`**）⇒ `allUncheckable === false`、`checked === total`，且人看面**不许**出现「判不了」那句（别把常态也报成判不了）",
+/* ★ N169：对照那条的**负向判据不许写成裸 `/判不了/`** —— 人看面上任何一句诚实的"判不了"（例如 N161 那句
+ *   「N157 之前两列一起推 ⇒ **判不了**是哪种」）都会把它误判成"把常态报成判不了"（本轮实测就是这么红的）。
+ *   ⇒ 负向判据要**盯住它自己那一句**（`都没记 \`dir\`` 是那句的特征串），这既不放宽、也不再自伤。 */
+chk("★ N98 对照（守卫不许空转）：真台账（30 轮**都记了 `dir`**）⇒ `allUncheckable === false`、`checked === total`，且人看面**不许**出现「这份台账是不是当前数据根跑的…判不了」那句（别把常态也报成判不了）",
   (() => { const j = parseJson(run(["--status", "--json", "--dir=" + path.join(ROOT, "data")]).stdout); const h = txt(run(["--status", "--dir=" + path.join(ROOT, "data")]));
-    return !!j && !!j.rootDirs && j.rootDirs.allUncheckable === false && j.rootDirs.checked === j.rootDirs.total && j.rootDirs.total >= 1 && !/根本判不了|判不了/.test(h); })(),
+    return !!j && !!j.rootDirs && j.rootDirs.allUncheckable === false && j.rootDirs.checked === j.rootDirs.total && j.rootDirs.total >= 1 && !/都没记 `dir`/.test(h); })(),
   (() => { const j = parseJson(run(["--status", "--json", "--dir=" + path.join(ROOT, "data")]).stdout); return j ? "真台账 rootDirs=" + JSON.stringify(j.rootDirs) : "（解析失败）"; })());
 
 /* ---------------- 6. 视图的诚实性：老台账也不许印 `undefined` / `NaN` ---------------- */

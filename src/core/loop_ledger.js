@@ -479,8 +479,14 @@ function startBlockedFacts(led, opts) {
   const dirty = win.filter(r => has(r, "droppedByDirty")), gitUnsafe = win.filter(r => has(r, "droppedGitUnsafe"));
   const hit = win.filter(r => has(r, "droppedByDirty") || has(r, "droppedGitUnsafe"));
   const last = all[all.length - 1] || null;
-  return { rounds: hit.map(roundLabel), dirty: dirty.map(roundLabel), gitUnsafe: gitUnsafe.map(roundLabel),
-    latest: has(last, "droppedByDirty") || has(last, "droppedGitUnsafe") };
+  /* ★ N169：**两列都有**的轮次要单独报 —— N157 之前 `loop_core` 把同一个动作**两列一起推**（git 明明读得到
+   *   也写 `droppedGitUnsafe`）⇒ 那种老记录**判不了**是"起点脏"还是"git 读不到"。首次在真台账上开火时
+   *   （第 44 轮，2026-09-29）实测就撞上了：句子原本印「起点脏 3 轮 · git 读不到 2 轮」，而那 2 轮（35/40）
+   *   正是 N157 之前的同值记录 ⇒ **那半句是推断、不是事实**。现在按"能不能判"分三桶。 */
+  return { rounds: hit.map(roundLabel), latest: has(last, "droppedByDirty") || has(last, "droppedGitUnsafe"),
+    dirtyOnly: hit.filter(r => has(r, "droppedByDirty") && !has(r, "droppedGitUnsafe")).map(roundLabel),
+    gitOnly: hit.filter(r => has(r, "droppedGitUnsafe") && !has(r, "droppedByDirty")).map(roundLabel),
+    both: hit.filter(r => has(r, "droppedByDirty") && has(r, "droppedGitUnsafe")).map(roundLabel) };
 }
 
 /** 台账里"**需要人看**"的信号 → 聚合成几条**可读的项**（只搬运**已记录的事实**，不新增任何判定）。
@@ -633,8 +639,9 @@ function attentionItems(led, opts) {
    *   否则"以前脏过、现在干净了"会变成永久报警（§N58）。由调用方给（`startBlockedFacts` 是唯一实现）。 */
   const sb = o.startBlocked;
   if (sb && sb.latest) need.push("最近 " + win.length + " 轮里有 " + sb.rounds.length + " 轮的**代码/agent 动作被起点状态挡下**（第 " +
-    sb.rounds.join("、") + " 轮；起点脏 " + sb.dirty.length + " 轮 · git 读不到 " + sb.gitUnsafe.length + " 轮）" +
-    "，**含最近一轮** ⇒ 环路这些轮一次代码活都没做：先提交/清理工作区（或修好 git）再跑 —— **不是「没有可用动作」**" +
+    sb.rounds.join("、") + " 轮；**起点脏** " + sb.dirtyOnly.length + " 轮 · **git 读不到** " + sb.gitOnly.length + " 轮" +
+    (sb.both.length ? " · **两列都有** " + sb.both.length + " 轮（第 " + sb.both.join("、") + " 轮 —— N157 之前两列一起推 ⇒ **判不了**是哪种，以 `droppedByDirty` 为准）" : "") +
+    "），**含最近一轮** ⇒ 环路这些轮一次代码活都没做：先提交/清理工作区（或修好 git）再跑 —— **不是「没有可用动作」**" +
     "（N147 的逐轮警告、N154 的「半成品」告警说的是同一件事）");
   if ((o.repeats || []).length) need.push(o.repeats.length + " 项**连续 ≥3 轮未消**（自动修复已证明无效）");
   return need;

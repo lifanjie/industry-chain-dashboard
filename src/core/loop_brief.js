@@ -61,7 +61,11 @@ function dossier(obs, diag, meta) {
     L.push("");
     L.push("- " + i.title);
     L.push("- 证据：" + i.evidence);
-    if (i.actions.length) L.push("- 候选动作：" + i.actions.map(a => "`" + a.action + "`（" + a.why + "）").join("、"));
+    /* ★ N169：候选动作要**带身份** —— 同一轮里 `agent.dossier` 可以合法地出现两次（`topic` 不同 ⇒ 两件事，
+     *   N135 的去重键也是 `action+args`），而真跑第 43 轮的证据包里这一行是两个**一模一样**的
+     *   `` `agent.dossier` ``（只能靠后面的 why 猜）。身份渲染器 `actTag()` 是**唯一实现**，
+     *   住在本模块（`loop_act` 已经 require 本模块 ⇒ 放这里不会成环；放 `loop_act` 反而会）。 */
+    if (i.actions.length) L.push("- 候选动作：" + i.actions.map(a => "`" + a.action + actTag(a) + "`（" + a.why + "）").join("、"));
     L.push("");
   });
   L.push("## 三、待人工的命令（环路默认不执行的那些）");
@@ -129,4 +133,8 @@ function writeBrief(fsx, briefDir, briefPath, text) {
   } catch (e) { return { ok: false, error: String((e && e.message) || e), path: briefPath }; }
 }
 
-module.exports = { dossier, agentBriefArg, writeBrief };
+/** ★ N169：动作的**身份**（`topic`/`step`/`which` 里那一个）—— 三个读者（运行日志 / 证据包的候选动作行 /
+ *  计划清单）共用这一份渲染，别再各写一遍。⚠ 本模块**零依赖**（`loop_act` require 它，反过来 require 会成环）。 */
+function actTag(p) { const g = (p && p.args) || {}, v = g.topic || g.step || g.which; return v ? " [" + String(v) + "]" : ""; }
+
+module.exports = { dossier, agentBriefArg, writeBrief, actTag };

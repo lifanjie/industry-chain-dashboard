@@ -701,5 +701,28 @@ const chk = H.chk, sec = H.sec;
     (await CO.runRound(runOpts(dataRepo({ mutate: true }), { focus: ["data"], probe: false, autoCommit: true }))).phase === "committed",
     "无基线 + 真一轮 ⇒ committed");
 
+  /* =========================================================================
+   * N169 · **动作身份**要进运行日志与证据包 —— 真跑第 43 轮里两条 `agent.dossier` 的整行**逐字相同**
+   *   （一条 `snapshot`、一条 `repeat-force:health.error`）⇒ 读日志的人分不清这一行是哪件事；
+   *   证据包的「候选动作」行同样是两个一模一样的 `` `agent.dossier` ``。这与 N119（计划面要带身份）
+   *   是同一条纪律，只是补到**执行行**与**证据包**这两处。
+   * ======================================================================= */
+  const AC169 = require(P("src", "core", "loop_act.js")), LB169 = require(P("src", "core", "loop_brief.js"));
+  const lines169 = [];
+  const ctx169 = { root: "V", brief: "B.md", log: (s) => lines169.push(String(s)), run: () => ({ code: 0, out: "" }) };
+  AC169.executeOne({ action: "agent.dossier", args: { topic: "snapshot" } }, ctx169);
+  AC169.executeOne({ action: "agent.dossier", args: { topic: "repeat-force:health.error" } }, ctx169);
+  AC169.executeOne({ action: "agent.dossier", args: {} }, ctx169);
+  chk("★ N169：同一个动作带不同 `args` ⇒ 执行日志两行**带身份且可分辨**（旧实现只印动作名 ⇒ 两行逐字相同）",
+    lines169.length === 3 && lines169[0] !== lines169[1] &&
+    /agent\.dossier \[snapshot\]/.test(lines169[0]) && /agent\.dossier \[repeat-force:health\.error\]/.test(lines169[1]),
+    lines169.slice(0, 2).join(" ｜ ").slice(0, 170));
+  chk("★ N169 负向 + 唯一实现：没有身份的动作**不许加尾巴**（第三行是 `agent.dossier →`，动作名与箭头之间没有 `[…]`）；身份渲染器只有一份（`loop_brief.actTag`），三个读者都在用它",
+    /agent\.dossier → /.test(lines169[2]) && LB169.actTag({ args: { step: "sectors" } }) === " [sectors]" && LB169.actTag({}) === "" &&
+    /actTag\(item\)/.test(fsReal.readFileSync(P("src", "core", "loop_act.js"), "utf8")) &&
+    /require\("\.\/loop_brief\.js"\)\.actTag/.test(fsReal.readFileSync(P("src", "core", "loop_core.js"), "utf8")) &&
+    /actTag\(a\)/.test(fsReal.readFileSync(P("src", "core", "loop_brief.js"), "utf8")),
+    "第三行=" + String(lines169[2] || "（没打印）").slice(0, 90));
+
   H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

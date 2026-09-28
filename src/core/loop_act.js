@@ -27,6 +27,8 @@
 const fs = require("fs");
 const path = require("path");
 const { execFileSync, execSync } = require("child_process");
+/* ★ N169：动作身份的**唯一实现**在 `loop_brief`（零依赖；`loop_act` 已经 require 它 ⇒ 不会成环）。 */
+const actTag = require("./loop_brief.js").actTag;
 
 const NODE = process.execPath;
 
@@ -274,7 +276,10 @@ function executeOne(item, ctx) {
   /* ★ A11：`pending` 是独立状态，**不计入成功**（旧实现返回 ok:true 会把"什么都没做"记成"做成了"）。
    * ★ N105：`wait` 是**等的类别**（`clock`＝等收盘、会自己好；`gate`/`agent`＝要人决定）—— 动作层如实记，下游不猜 prose。 */
   const status = r.pending ? "pending" : (r.ok ? "ok" : (r.deferred ? "deferred" : "error"));
-  ctx.log("    · [" + a.kind + "] " + item.action + " → " + status + "：" + String(r.detail || "").slice(0, 200));
+  /* ★ N169：**带身份** —— 同一轮里同一个动作可以合法地出现多次（`args.topic`/`step`/`which` 不同），
+   *   而旧日志只印动作名：真跑第 43 轮里两条 `agent.dossier` 的**整行逐字相同**（一条是 `snapshot`、
+   *   一条是 `repeat-force:health.error`）⇒ 读日志的人分不清这一行是哪件事。 */
+  ctx.log("    · [" + a.kind + "] " + item.action + actTag(item) + " → " + status + "：" + String(r.detail || "").slice(0, 200));
   return Object.assign({}, item, {
     status: status, detail: r.detail, touched: r.touched || [], cmds: r.cmds || [], pending: !!r.pending, wait: r.wait || null
   });
