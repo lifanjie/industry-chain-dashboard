@@ -200,7 +200,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
    另存成 `loop_log.json.conflict-<ts>`、**不碰**盘上的台账，并让 `ledger.ok=false`（⇒ 退出码非 0）。
    单实例多轮**不会**误报（内存那份 `rounds` 是我们自己一路 `concat` 出来的，盘上每一轮都在里面）。
    ⚠ 这里**没有锁**：加锁要处理"锁残留把无人值守永久卡住"，那是另一个设计决定；本策略只在"真要丢数据"时发作。
-   每轮记录：`{n, at, phase, issues:[id], issueDetail:[{id, focus, level, baseLevel, escalated, repeated, actions, actionIds}], counts, plan, risk, executed:[{action, status, detail, touched}], verify, git:{head, committed, sha, reverted}, ledger:{ok,error}, botched:{ok, dir, patch, bytes, untracked}, stop, converged, ms}`。
+   每轮记录：`{n, at, phase, issues:[id], issueDetail:[{id, focus, level, baseLevel, escalated, repeated, actions, actionIds, title, evidence}], counts, plan, risk, executed:[{action, status, detail, touched, wait}], verify, git:{head, committed, sha, reverted}, ledger:{ok,error}, botched:{ok, dir, patch, bytes, untracked}, stop, converged, ms}`。
   ⚠ `issues` 仍是 **id 数组**（`repeats()` 的连续轮次统计按 id 相减、13 轮历史台账也是这个形状）⇒ **不许改成对象**；
   要看结构化字段就读 `issueDetail`（与 `--json` 是**同一个对象**，因为 `--json` 打的就是 `rounds: results`）。
   例：`{"id":"flow.carried","level":"warn","baseLevel":"info","escalated":true,"repeated":13,"actions":0,"actionIds":[]}`
@@ -283,8 +283,9 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   ⚠ **嵌套的 `issueDetail[]` 每条是这个形状**（★ N95：`title` = 这条诊断的**可读结论**，人看那一面
   `loop_core` 打的就是 `[level] id —— title`；此前机器面**只有 id** ⇒ 只读 JSON 的 agent 知道
   `flow.carried` **这个名字**，却不知道这条规则自己写着「**非交易日快照 ⇒ 正常，不是数据问题**」
-  ⇒ 会去修一个不是问题的问题）：
-  `{id, focus, level, baseLevel, escalated, repeated, actions, actionIds, title}`
+  ⇒ 会去修一个不是问题的问题。★ N107：**`evidence` = 判读依据**（哪一步落后几天 / 哪一天缺几行 /
+  下一步跑哪条命令），此前它**只在真跑才写的证据包里** ⇒ `--dry` 的两个面都读不到；现在两面都打）：
+  `{id, focus, level, baseLevel, escalated, repeated, actions, actionIds, title, evidence}`
   ⚠ **嵌套的 `obs` = 诊断的输入**（★ N96：人看那一行「观测：存档 N 天（a → b，资金流缺口 k 天）· 产物 M 步 ·
   健康 …」此前**一个字都没进机器面**；`obs` 是同一份 `loop_observe.observe()` 的**投影**，不另写判定）：
   `{at, recentDays, history{dates, first, last, scanned, coverage{days, trading, covered, nonTrade, missing}},
@@ -1004,6 +1005,26 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N107（诊断的**判读依据**只在证据包里：只读路径连「哪一步落后几天 / 哪一天缺几行 / 下一步跑什么命令」都读不到；2026-09-28）**：
+  N95 把 `title` 补进了机器面，但 `evidence`（**依据**）一直只有**真跑才写的证据包**（`loop_briefs/round-N.md`）里有。
+  实测（改前，真数据根）：人看 `--once --dry` **1342 字节**、`--once --dry --json` **10397 字节**，两边
+  `/落后 1\.6 天/`、`/最新产物来自/` **一次都不出现**；`issueDetail[]` 的键是
+  `id,focus,level,baseLevel,escalated,repeated,actions,actionIds,title` —— **没有 `evidence`**。
+  而 `--dry` 恰恰是运维/agent **第一条**会跑的命令（也是唯一的只读诊断面）⇒ 只看得见条数、看不见依据；
+  对**没有自动动作**的规则（如 `flow.missing-old`）更狠：那句补救命令就是**全部**的可行动性。
+  修法（不另写一份口径 —— `diagnose()` 早就把同一份字符串渲染好了）：`issueDetailOf()` 透出 `evidence`；
+  `loop_core` 人看那一行在 `title` 下补一行「证据：…」（**同行内改**，该文件 `445+5` 顶格）。
+
+  | 实测（真数据根，7 条诊断） | 改前 | 改后 |
+  |---|---|---|
+  | `--once --dry`（人看） | 1342 字节、无依据 | **2597 字节**，每条诊断下都有「证据：…」 |
+  | `--once --dry --json` | 10397 字节、`evidence` 不存在 | **12777 字节（+23%）**，`evidence` **7/7 非空**（82–408 字） |
+
+  常驻判据（`test/test_loop_cleanup.js` §6，**25 → 27 项**）：① 每条 `issueDetail` 的 `evidence` 非空且
+  **逐字出现在同一次人看输出里**（两面同一份口径）；② `evidence` 不许是 `title` 的复读，且**可行动性**真在里面 ——
+  用**合成观测**逼出 `flow.missing-old`（它没有自动动作），要求依据里同时有日期行数 `20260101（3/100）` 与补救命令
+  `history_backfill.js --flow-gap`（逼不出来即判失败 ⇒ 守卫不许空转）。
+  判据：`node test/test_loop_cleanup.js` ⇒ **27 项全通过**；`npm run check` ⇒ exit 0。
 - **N106（"照抄就能用"在三条门禁命令上不成立：`--reason` 被模板吃掉 + 松绑开关印错；2026-09-28）**：
   `manualCommands()` 印给运维的命令是**唯一**的"人工确认"入口（R4 / A17.6 的承诺就是"可照抄"）。这一轮在**临时副本**
   里真跑了一遍（真仓库与真基线**一个字节都没动**），两处都不成立：

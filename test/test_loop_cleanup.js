@@ -230,6 +230,26 @@ chk("★ N95 对照（守卫不许空转）：`title` 不许是**空壳**——�
   det95.length < 2 || (new Set(det95.map(x => x.title)).size === det95.length && det95.every(x => x.title.length >= 6)),
   "各条 title 长度 " + JSON.stringify(det95.map(x => x.title.length)));
 
+/* ★ N107（2026-09-28）：**判读依据也要进只读路径**。实测（改前）：`evidence`（"哪一步落后几天 / 哪一天缺几行 /
+ *   下一步跑什么命令"）**只**存在于**真跑**才写的证据包（`loop_breifs/round-N.md`）里 —— `--dry` 的两个面
+ *   （人看 1342 字节、`--once --dry --json` 10397 字节）**一个字都没有**：JSON 里连「落后 1.6 天」「最新产物来自」都不出现。
+ *   只读命令恰恰是运维/agent 第一条会跑的命令 ⇒ 看不到依据就只能看个条数。 */
+chk("★ N107：`issueDetail[]` 每条都带**非空 `evidence`**，且**逐字出现在人看那一面**（只读路径也能读到依据；改后实测：人看 1342 → 2597 字节、JSON 10397 → 12777 字节）",
+  det95.length >= 1 && det95.every(x => typeof x.evidence === "string" && x.evidence.length > 0 && dryHuman95.indexOf(x.evidence) >= 0),
+  det95.length ? "诊断 " + det95.length + " 条，`evidence` 长度 " + JSON.stringify(det95.map(x => (x.evidence || "").length)) : "（这轮一条诊断都没有 ⇒ 判据空转）");
+chk("★ N107：`evidence` 不许是 `title` 的复读（它是**依据**：带具体日期/文件名/下一步命令）—— 至少一条比 `title` 长，且**可行动性**确实落在里面",
+  det95.length >= 1 && det95.every(x => x.evidence !== x.title) && det95.some(x => x.evidence.length > x.title.length) &&
+  (() => {   /* 用**合成观测**逼出 `flow.missing-old`（它**没有自动动作** ⇒ 那句补救命令就是全部的可行动性），再走真 `issueDetailOf` */
+    const DG = require(P("src", "core", "loop_diag.js"));
+    const base = F.dayObs();
+    const obs = F.dayObs({ flow: Object.assign({}, base.flow, { gaps: [{ date: "20260101", missing: 3, rows: 100 }] }) });
+    const x = (DG.diagnose(obs, F.CTX_OK).issues || []).filter(i => i.id === "flow.missing-old")[0];
+    if (!x) return false;
+    const e = String(DG.issueDetailOf([x])[0].evidence || "");
+    return /20260101（3\/100）/.test(e) && /history_backfill\.js --flow-gap/.test(e);
+  })(),
+  det95.length ? "最短/最长 evidence = " + Math.min.apply(null, det95.map(x => (x.evidence || "").length)) + "/" + Math.max.apply(null, det95.map(x => (x.evidence || "").length)) : "");
+
 /* ---------------- 7. 观测段必须进机器面（N96：人看那一行的每个数都要能在 JSON 里读到） ---------------- */
 sec("7. `--dry --json` 的 `obs`：人看面「观测：存档 N 天（a → b，资金流缺口 k 天）· 产物 M 步 · 健康 …」的**每个数**都要能在机器面读到（此前整份 JSON 里 `dates`/`trading`/`gaps`/`products`/`thresholds` 全 0 命中）");
 const d96 = path.join(tmp, "d96");

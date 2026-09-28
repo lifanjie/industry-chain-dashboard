@@ -961,3 +961,39 @@ max(日历末日, gen 那天)`（拿不到 ⇒ 返回**空串**，调用方据�
 **还剩什么**：① **加锁**、**并回命令** 仍等你拍板；② `chain.step-lag` 的**计划面**（要不要在诊断里就标"等收盘后再跑"）
 仍未做；③ `loop_act.js` **316/316**（顶到「基线 311 + 容差 5」，下次动它必须先拆或先精简）、`loop_core.js` **450/450**、
 `test_loop_report.js`/`test_loop_regressions.js` **799/800** 都贴着棘轮。
+
+## 三百一十二、诊断的**判读依据**只在证据包里：只读路径看不到（N107）（2026-09-28）
+
+**先观测**：`git log -1` = `410c183`、`git status --porcelain` **空**；`node scripts/loop.js --once --dry --json`
+⇒ 第 **35** 轮、诊断 **7** 条（blocker 0 / warn 4 / info 3）、顶层计数全 0、exit 0。
+接 N95（`title` 进机器面）往下走一格：**依据（`evidence`）那一层呢？**
+
+**找到了什么**：`evidence`（"指数基准落后 1.7 天（最新产物来自 alerts）"、"20260915（1/792）—— 需要时人工跑
+`history_backfill.js --flow-gap`"）**只**存在于**真跑**才写的证据包（`loop_briefs/round-N.md`）。
+实测（真数据根，改前）：人看 `--once --dry` **1342 字节**、`--once --dry --json` **10397 字节**，两边
+「落后 1.6 天」「最新产物来自」**一次都不出现**；`issueDetail[]` 的键是
+`id,focus,level,baseLevel,escalated,repeated,actions,actionIds,title` —— **没有 `evidence`**。
+而 `--dry` 是运维/agent **第一条**会跑的命令（也是唯一的只读诊断面）⇒ 只看得见条数、看不见依据；
+对**没有自动动作**的规则（如 `flow.missing-old`）更狠：那句补救命令就是**全部**的可行动性。
+
+**做了什么**：`loop_diag.issueDetailOf()` 透出 `evidence`（**不另写一份口径** —— `diagnose()` 早已把同一份字符串
+渲染好），`loop_core` 人看那一行在 `title` 之下补一行「证据：…」（**同行内改**，该文件 `445+5` 顶格不许加行）。
+
+| 实测（真数据根，7 条诊断） | 改前 | 改后 |
+|---|---|---|
+| `--once --dry`（人看） | 1342 字节、无依据 | **2597 字节**、每条诊断下都有「证据：…」 |
+| `--once --dry --json` | 10397 字节、`evidence` 不存在 | **12777 字节（+23%）**、`evidence` **7/7 非空**（82–408 字） |
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_cleanup.js` | **27 项通过**（25 → 27）—— 非空 + **逐字**出现在人看面；`evidence ≠ title`；合成观测逼出 `flow.missing-old` 时依据里必须有 `20260101（3/100）` 与 `history_backfill.js --flow-gap` |
+| `node scripts/loop.js --once --dry` | 人看面 7 条诊断全部带「证据：」行 |
+| `npm run check` | **exit 0**，**299.8s**（lint 6 条全绿；`loop_diag.js` 378 → **376**、`loop_core.js` 445 → 450 顶格） |
+
+**判据命令**：`node test/test_loop_cleanup.js` · `node scripts/loop.js --once --dry` · `npm run check`。
+
+**还剩什么**：① **加锁**、**并回命令** 仍等你拍板；② `chain.step-lag` 的**计划面**仍未标"等收盘后再跑"；
+③ 贴棘轮：`loop_act.js` 316/316、`loop_core.js` 450/450、`test_loop_report.js`/`test_loop_regressions.js` 799/800；
+④ `--dry --json` 载荷已到 **12777 字节**（+23%）—— 再加机器面字段时先量一次，别让它变成第二个"整份 JSON 没人读"。
