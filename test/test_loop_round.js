@@ -265,6 +265,27 @@ const chk = H.chk, sec = H.sec;
     "phase=" + r145.phase + " / 轮内两处警告=" + lines145b.filter(l => /起点门禁/.test(l)).length + " 条 / 回滚行带因果=" +
       lines145b.some(l => /代码侧门禁未过/.test(l) && /未必/.test(l)));
 
+  /* ★ N147：R2 丢掉的代码/agent 动作**必须在人看面上说出来** —— N44 管 `--focus`、N45 管 `--skip`，
+   *   这是第三种「计划被参数之外的东西砍了」：起点脏 / git 读不到。实测旧行为**一声不吭** ⇒ `--dry` 只印
+   *   「计划 0 个动作」+「没有可用动作」，读起来像"白名单修不了"，而真相是"有动作、被起点状态挡下"
+   *   （record 里一直有 `droppedByDirty`，可人看面一个字都没有）。 */
+  const v147 = dataRepo({ shellBad: true });
+  v147.fx._files["src/left_over.js"] = "起点就脏（工作区 ≠ 已提交）";
+  const lines147 = [];
+  const r147 = await CO.runRound(runOpts(v147, { focus: ["gate"], probe: true, allowBaselineUpdate: true, log: (s) => lines147.push(String(s)) }));
+  chk("★ N147：起点不干净 ⇒ 被丢掉的代码动作**要点名 + 说清「这不是没有可用动作」**，且 record 里 `droppedByDirty` 非空",
+    /本轮\*\*不执行\*\* 2 个代码\/agent 动作（R2：起点不干净）/.test(lines147.join("\n")) &&
+    /shell-cache-bump/.test(lines147.join("\n")) && /baseline-record/.test(lines147.join("\n")) &&
+    /不是「没有可用动作」/.test(lines147.join("\n")) &&
+    (r147.droppedByDirty || []).length === 2 && (r147.executed || []).every(x => x.action !== "fixer.shell-cache-bump"),
+    "droppedByDirty=" + JSON.stringify(r147.droppedByDirty) + " / 警告行=" + lines147.filter(l => /不执行/.test(l)).length + " 条");
+  const lines147b = [];
+  const r147b = await CO.runRound(runOpts(dataRepo({ shellBad: true }), { focus: ["gate"], probe: true, allowBaselineUpdate: true, log: (s) => lines147b.push(String(s)) }));
+  chk("★ N147 负向（守卫不许空转）：起点**干净**时那句一个字都不许出现，动作照跑（`bump` 执行成功）",
+    !/本轮\*\*不执行\*\*/.test(lines147b.join("\n")) && (r147b.droppedByDirty || []).length === 0 &&
+    (r147b.executed || []).some(x => x.action === "fixer.shell-cache-bump" && x.status === "ok"),
+    "droppedByDirty=" + JSON.stringify(r147b.droppedByDirty) + " / exec=" + JSON.stringify((r147b.executed || []).map(x => x.action + ":" + x.status)));
+
   /* ★ N108：**注定被回滚的代码动作不许单独发出**（整轮面）。实测（临时副本真跑 `compareShell`）：
    *   改壳文件内容 ⇒ 违例「先升 CACHE」；按修复器升完 CACHE ⇒ **仍违例**（「基线指纹还是旧的」）；记完基线才 0。
    *   旧计划只发 bump ⇒ 这一轮必然 L3 红 ⇒ R3 回滚 ⇒ 下一轮重来（自愈器永远修不好，还每轮写一次留证）。 */

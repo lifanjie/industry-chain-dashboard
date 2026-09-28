@@ -177,6 +177,9 @@ async function runRound(opts) {
       return !isCode;
     });
   }
+  if (dropped.length) log("  ⚠ 本轮**不执行** " + dropped.length + " 个代码/agent 动作（R2：起点" + (gitUsable ? "不干净" : "git 读不到") +
+    "）：" + Array.from(new Set(dropped)).join("、") + " ⇒ 这不是「没有可用动作」，是**起点状态**把它们挡下了；" +
+    "先提交/清理工作区（或修好 git）再跑（台账里记的是 `droppedByDirty`" + (gitUsable ? "" : "/`droppedGitUnsafe`") + "）");
   /* ★ A3：判据只在健康面里的动作，只有"能重新取到健康面"时才允许执行 */
   plan = plan.filter(p => {
     if (p.freshRequired && typeof o.fetchHealth !== "function") { droppedFresh.push(p.action); return false; }
