@@ -199,8 +199,51 @@ section("5b. 运行期断言数棘轮（assert_counts）—— 静态棘轮看�
   chk("★ 已接进 deploy/ci.sh（否则本机绿、CI 不查）", /scripts\/assert_counts\.js/.test(fs.readFileSync(path.join(DIR, "deploy", "ci.sh"), "utf8")));
 }
 
-section("5c. roadmap 体量门（主文件上限 + **归档单片上限**）");
+section("5b2. 门禁成员资格：磁盘上的每个 `test_*.js` 都要么在 `check` 里、要么在**被点名**的「有意离线不跑」名单里");
 {
+  /* 为什么单列：`npm run check` 是本仓唯一的门，而"新增一个套件、谁都没接"**不会让任何东西变红** ——
+   * 一个几百行的守卫就那样躺在 `test/` 里没人跑（本仓把这类叫"唯一守卫靠人记得跑 = 缺口"，见 N93/N102/N133）。
+   * 实测 2026-09-28：磁盘上 27 个 `test_*.js`，**24** 个在 `check` 里，**3** 个不在 —— 各有理由，
+   * 但"理由"此前只散在 `docs/deploy.md` 的散文里（`deploy/ci.sh` 自己只说了 `test_picks`）。
+   * ⇒ 把名单**写进守卫**、并要求每一项都被 `deploy/ci.sh` 或 `AGENTS.md` **点名**：
+   * "有意不跑"与"忘了接"从此分得开。 */
+  const T = (p) => fs.readFileSync(path.join(DIR, p), "utf8");
+  const checkCmd141 = JSON.parse(T("package.json")).scripts.check;
+  const onDisk141 = fs.readdirSync(path.join(DIR, "test")).filter(f => /^test_.*\.js$/.test(f)).sort();
+  const OFFLINE141 = {
+    "test_picks.js": "全套 ≈24 分钟 / 峰值 2.8GB ⇒ 提交前手工跑",
+    "test_render_diff.js": "要**跑着的服务** + headless Chrome（发布前手工跑）",
+    "test_split_modules.js": "要**跑着的服务** + headless Chrome（发布前手工跑）"
+  };
+  const spoken141 = T("deploy/ci.sh") + T("AGENTS.md");
+  /* 纯函数：给定（盘上清单 / 门里清单 / 白名单）⇒ 谁没归属、名单里谁是僵尸项。自测喂合成数据即可。 */
+  const classify141 = (list, gate, offline) => ({
+    unregistered: list.filter(f => gate.indexOf("test/" + f) < 0 && !offline[f]),
+    stale: Object.keys(offline).filter(f => list.indexOf(f) < 0 || gate.indexOf("test/" + f) >= 0)
+  });
+  const real141 = classify141(onDisk141, checkCmd141, OFFLINE141);
+  chk("★ N141：磁盘上 " + onDisk141.length + " 个 `test_*.js` **全部有归属**（在门里 / 在名单里），且名单里没有僵尸项（盘上已没有、或其实已在门里）——≥25 个（守卫不许空转）",
+    onDisk141.length >= 25 && real141.unregistered.length === 0 && real141.stale.length === 0,
+    onDisk141.length + " 个在盘上 / 名单 " + Object.keys(OFFLINE141).length + " 个 / 在门里 " + (onDisk141.length - Object.keys(OFFLINE141).length) +
+      (real141.unregistered.length ? " / **没接**：" + real141.unregistered.join("、") : "") + (real141.stale.length ? " / **僵尸项**：" + real141.stale.join("、") : ""));
+  const unspoken141 = Object.keys(OFFLINE141).filter(f => spoken141.indexOf(f) < 0);
+  chk("★ N141：名单里每一项都在 `deploy/ci.sh` 或 `AGENTS.md` 里**被点名**（排除要有据 —— 点名之后「有意不跑」与「忘了接」分得开；只写在这里不算）",
+    Object.keys(OFFLINE141).length >= 3 && unspoken141.length === 0,
+    "点名 " + Object.keys(OFFLINE141).length + " 个" + (unspoken141.length ? " / **只在守卫里、没有出处**：" + unspoken141.join("、") : "（都有出处）"));
+  chk("★ N141 自测（守卫不许空转）：合成「既不在门里也不在名单里」的文件名 ⇒ 必须进 unregistered；而**门里**的文件与**名单里**的文件都不进；名单里「盘上已没有」或「其实已在门里」的 ⇒ 都要进 stale",
+    (() => {
+      /* ⚠ 合成数据的口径必须与真实调用**一致**：盘上清单是**裸文件名**（`test_loop.js`），门里清单是 `test/<裸名>`。
+       *   第一版合成喂了带 `test/` 前缀的名字 ⇒ 判据拼出 `test/test/a.js` ⇒ 自测当场红（这正是自测的用处）。 */
+      const s = classify141(["a.js", "b.js", "c.js"], "node test/a.js", { "b.js": "为什么" });
+      const t = classify141(["a.js", "c.js"], "node test/a.js && node test/c.js", { "b.js": "盘上已没有", "c.js": "其实在门里" });
+      return JSON.stringify(s.unregistered) === '["c.js"]' && s.stale.length === 0 &&
+        JSON.stringify(t.unregistered) === "[]" && JSON.stringify(t.stale) === '["b.js","c.js"]';
+    })(),
+    "合成：没接 " + JSON.stringify(classify141(["a.js", "b.js", "c.js"], "node test/a.js", { "b.js": "x" }).unregistered) +
+      " / 僵尸 " + JSON.stringify(classify141(["a.js", "c.js"], "node test/a.js && node test/c.js", { "b.js": "x", "c.js": "y" }).stale));
+}
+
+section("5c. roadmap 体量门（主文件上限 + **归档单片上限**）");{
   const cur = { lines: 1000, sections: 10, kb: 40, archLines: 4000, arch: [{ f: "2026-Q3.md", lines: 2000, sections: 80 }] };
   const base = { maxLines: 1500, maxShardLines: 2500 };
   chk("都在上限内 ⇒ 无违例", C.compareRoadmap(cur, base).violations.length === 0);

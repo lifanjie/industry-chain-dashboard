@@ -33,6 +33,10 @@
 #
 # ⚠ 不含 `test/test_picks.js`（全套约 24 分钟、峰值 2.8GB）—— 那条留在提交前手工跑：
 #     node --max-old-space-size=8192 test/test_picks.js
+# ⚠ 也不含两个**要跑着的服务 + headless Chrome** 的浏览器套件（发布前手工跑，见 `docs/deploy.md` 的验证一段）：
+#     node test/test_render_diff.js <端口>      ·  node test/test_split_modules.js <端口>
+#   ⇒ 离线门**跑不到**的套件在这里**逐条点名**（「有意不跑」必须与「忘了接」分得开）；
+#     守卫：`test/test_constraints.js` §5b2（每个 `test_*.js` 要么在 `npm run check` 里、要么在本文件的这段话里）。
 #
 # 用法：bash deploy/ci.sh            # 全跑，任一失败即非零退出
 #       bash deploy/ci.sh --fast     # 只跑最便宜的三条（约 3 秒）

@@ -1022,6 +1022,24 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N141（**门禁成员资格**没有守卫：磁盘上 27 个 `test_*.js`，3 个不在门里，"为什么不在"只散在散文里；2026-09-28）**：
+  起因：`npm run check` 是本仓唯一的门，而**新增一个套件、谁都没接**不会让任何东西变红 ——
+  一个几百行的守卫就那样躺在 `test/` 里没人跑（本仓把这类叫"唯一守卫靠人记得跑 = 缺口"，N93/N102/N133 都是它）。
+  实测：磁盘上 **27** 个 `test_*.js`，**24** 个在 `check` 里，**3** 个不在 —— `test_picks.js`（全套 ≈24 分钟 / 峰值 2.8GB）、
+  `test_render_diff.js` 与 `test_split_modules.js`（都要**跑着的服务 + headless Chrome**）。
+  三者各有正当理由，但**理由只散在 `docs/deploy.md` 的散文里**：`deploy/ci.sh` 自己只点名了 `test_picks`
+  ⇒ 「有意不跑」与「忘了接」在 CI 那一面**分不开**（读 ci.sh 的人以为门里就是全部）。
+  修法：① `deploy/ci.sh` 抬头把两个浏览器套件**逐条点名**（含为什么、在哪份文档里、守卫在哪）；
+  ② `test/test_constraints.js` §5b2 加守卫（纯函数 `classify141(list, gate, offline)`，可喂合成数据自测）：
+  **每个 `test_*.js` 要么在 `npm run check` 里、要么在「有意离线不跑」名单里**；名单里不许有僵尸项
+  （盘上已没有 / 其实已在门里）；**名单每一项都必须在 `deploy/ci.sh` 或 `AGENTS.md` 里被点名**（只写在守卫里不算）。
+  基线不碰（这是测试文件，不是门禁基线）；`AGENTS.md` 的 ⑥ⓓ 补一句指向它。
+  ⚠ **负向对照实测**：把 ci.sh 那段点名删掉再跑 ⇒ §5b2 第二条**当场红**，并点名
+  `**只在守卫里、没有出处**：test_split_modules.js`（这正是改动前的状态）；恢复后绿。
+  另：**自测当场抓到我自己的一次口径错**——合成数据喂了带 `test/` 前缀的名字，而真实口径是"盘上清单 = 裸文件名、
+  门里清单 = `test/<裸名>`" ⇒ 判据拼出 `test/test/a.js`、自测红（自测的用处正在这里）。
+  判据：`node test/test_constraints.js` ⇒ **90 项**（87 → 90）；`node scripts/constraints.js --check` ⇒ ✓；
+  `npm run check` ⇒ **exit 0**。见 roadmap §三百四十六。
 - **N140（L4 深验的**命中面**只认 `picks_` 前缀 ⇒ 漏掉 `picks_core` 依赖闭包里的 9 个文件，「改动不涉及选股链」是假话；2026-09-28）**：
   起因（顺着 N139"文档契约只在顶层有门"的同一条线，这回核**判据面**）：L4 的旧判据是
   `(ctx.touched||[]).filter(f => /src\/core\/picks_/.test(f) || /src\/fetch\/.*fetch/.test(f))` ——
