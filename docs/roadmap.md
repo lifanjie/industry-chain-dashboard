@@ -1151,6 +1151,43 @@ N22 的自限**在连续几轮里都稳住了**（不再有任何 data 动作）
 随后 `--rebalance --apply --max-lines=2500` 无节可搬（7 片全在上限内：最大 2470），只重算了索引。
 核过：主文件 + 7 片共 **339 节、零重复**；`constraints` 判 ✓（主文件 1151/1500、单片最大 2470/2500）。
 
+## 三百三十八、**唯一跑真 git 的守卫**只挂在 `npm run loop:a4` 上 —— 又一个"靠人记得跑"（N133）（2026-09-28）
+
+**先观测**：`git log -1` = `ee5b4fb`（N132）、`git status --porcelain` **空**；
+`node scripts/loop.js --once --dry --health-session=auto` ⇒ 诊断 **5 条**（blocker 1）、计划 **2 个 agent 动作**（上游那条已按设计交出去）。
+顺手数了一遍 `scripts/*.js` 与 `npm run check` 的关系，发现 **`scripts/loop_a4_selfcheck.js` 不在门里**（只有 `npm run loop:a4` 能跑它）。
+
+**找到了什么**：那个脚本的头部自己写着「**唯一跑真 git 的守卫**」——套件里全是注入/夹具（`parsePorcelain` 的分支、
+`-z` 的不 trim、重命名的引号感知），**只有它**覆盖"**git 真吐出的字节 → 我的还原 → 再交给 git**"这条**往返**，
+而且带一条**反向对照**（把旧实现交的八进制字面量喂给真 git，确认它**真的** `fatal: Invalid path '/346'`——否则
+"新路径能用"可能只是碰巧）。它守的正是 A4/N3 那一类：**含中文路径的提交必然失败且不回滚 ⇒ 永久脏树**，本仓文档几乎全是中文路径。
+⇒ 这正是本仓自己点过名的形状："**唯一守卫靠人记得跑 = 缺口**"（`acceptance` 那次也是这个形状，当时的修法就是把它挪进门）。
+
+**做了什么**（**不动 `npm run check` 的命令清单** ⇒ 不碰任何基线）：在 `test/test_loop_safety.js` §14 里**真 spawn 它**，
+两条断言：
+① 退出码 0 **且**它自己打印的汇总里断言数 **≥8**（拿"退出码 0"冒充不了：脚本遇到"环境没有 git"时根本没有那句汇总，
+   而那种情形如实记「判不了」）；② 那次跑里**反向对照**在、**两种重命名格式**（文本 `旧 -> 新` 与 `-z` `新\0旧`）的方向都验过，
+   且 `npm run loop:a4` 仍指着它。
+⇒ 它从"靠人记得跑"变成"每次门禁都替人跑一遍"（实测 **1.2s / 8 项**；`check` 里多跑它两次 = 正常跑 + `assert-counts` 那遍）。
+
+**⚠ 顺带做了负向对照（证明这条新守卫有牙齿）**：临时把 `unquotePath` 改回 A4 的旧行为（只 strip 引号、不还原八进制）⇒
+`node scripts/loop_a4_selfcheck.js` 报 **✗ 未过：5 项**（含 `fatal: Invalid path '/346'`），
+而套件那条**当场变红**（`exit 1 / 断言 0 项`）⇒ 之后 `git checkout -- src/core/loop_git_parse.js` 复原并复验全绿。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_safety.js` | **66 项通过**（64 → 66：§14 两条） |
+| `node scripts/loop_a4_selfcheck.js` | ✓ 通过（**8 项**，1.2s）；**负向对照**下 5 项失败 ⇒ 守卫有牙齿 |
+| `node scripts/lint.js` / `npm run check` | ✓ 6 条规则 / **exit 0** |
+
+**判据命令**：`node test/test_loop_safety.js` · `node scripts/loop_a4_selfcheck.js` · `npm run loop:a4` · `npm run check`。
+
+**还剩什么**：① 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）——三个面都点着它，白名单里没有动作，这是设计；
+② 余量：`loop_verify.js` **209/212**、`test_loop.js` **264/266**、`loop_diag.js` **346/383**、`night_core.js` **432/433**、`test_picks.js` **4114/4115**；
+③ 下一次主文件触顶（现 1158/1500）仍用同一条归档命令，**不需要**放宽上限。
+
 **还剩什么**：① 那条 blocker 的成因仍在上游（东财限流/降级、快照整轮失败、18/20 存档覆盖）—— 现在**三个面**都点着它
 （诊断里是 blocker、聚合面报 blocked 轮次、`repeats` 报连续 4 轮），却**没有一个白名单内动作**，这是设计；
 ② 余量：`loop_verify.js` **209/212**、`test_loop.js` **264/266**、`loop_diag.js` **346/383**、

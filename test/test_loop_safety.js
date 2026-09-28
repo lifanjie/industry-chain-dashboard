@@ -435,6 +435,25 @@ const chk = H.chk, sec = H.sec;
       finally { try { fsReal.rmSync(own, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ } } })(),
     "（`held:false` ⇒ 那句「另一个实例正在跑」不会替磁盘故障背锅）");
 
+  /* =========================================================================
+   * 14. ★ N133：**真 git 往返**必须进 `npm run check`（此前它只挂在 `npm run loop:a4` 上）
+   * ======================================================================= */
+  sec("14. ★ N133 · `scripts/loop_a4_selfcheck.js`（唯一跑真 git 的守卫）必须**在门里**跑");
+  /* 来历（2026-09-28，N133）：这个脚本是**唯一**覆盖"git 真吐出的字节 → 我的还原 → 再交给 git"这条**往返**的守卫
+   *   （套件里全是注入/夹具），却只挂在 `npm run loop:a4` 上 ⇒ 正是本仓点过名的"唯一守卫靠人记得跑 = 缺口"
+   *   （`acceptance` 那次也是这个形状）。它只在**真 git** 上有意义 ⇒ 不把它塞进离线套件，而是**在套件里真 spawn 它**：
+   *   既进了门，又保留"跑真 git"的性质（实测 1.2s / 8 项）。 */
+  const A4r = require("child_process").spawnSync(process.execPath, [P("scripts", "loop_a4_selfcheck.js")], { encoding: "utf8", timeout: 120000 });
+  const a4out = String(A4r.stdout || "") + String(A4r.stderr || "");
+  const a4n = Number((a4out.match(/✓ A4 真 git 自检通过（(\d+) 项）/) || [])[1] || 0);
+  chk("★ N133：真 git 的 A4/N3 **往返**自检在门里真跑，且**自己打印的断言数 ≥8**（不许拿「退出码 0」冒充：脚本遇到「环境没有 git」时根本没有那句汇总）",
+    (A4r.status === 0 && a4n >= 8) || (A4r.status === 2 && /没有可用的 git/.test(a4out)),
+    "exit " + A4r.status + " / 断言 " + a4n + " 项" + (A4r.status === 2 ? "（环境没有 git ⇒ 如实记判不了）" : ""));
+  chk("★ N133：那次跑里**反向对照**在（把旧实现交的字面量喂给真 git，确认它真 fatal）且**两种重命名格式**的方向都验过 —— 否则「新路径能用」可能只是碰巧；`npm run loop:a4` 也仍指着它",
+    /反向对照：旧实现交的字面量\*\*确实\*\*让 git 失败/.test(a4out) && /重命名：文本格式取\*\*箭头之后\*\*的新名/.test(a4out) &&
+    /`-z` 格式取\*\*第一段\*\*的新名/.test(a4out) && /loop_a4_selfcheck\.js/.test(String(require(P("package.json")).scripts["loop:a4"] || "")),
+    "（脚本头写着「唯一跑真 git 的守卫」—— 现在每次门禁都会替人跑一遍）");
+
   chk("★ N35：**十二个**环路套件必须同时登记在 `npm run check` 与 `deploy/ci.sh`，且**几个新套件的断言站点不得低于实测**（**断言站点**：regressions **66**（N111 拆出 calendar 后）/ calendar 32 / report 84 / ledger_view 42 / cli 24 / round 28 / ledger_facts 62（N114 把 N113/N114 两节搬进 manual_cli 后**补回等价判据**，仍 ≥62 —— 不许为变绿下调门槛）/ cleanup 25 / manual_cli 20（N116 加整套取数流程的判据后从 14 涨上来 —— 下限只许涨，不许为变绿下调）—— ⚠ 这是 `chk(` 出现次数，与套件打印的**运行期项数**不是一回事：一个 `chk(` 可以带两个 detail 回调）。⚠ 本守卫**自己还没进棘轮基线**（本文件基线 73、现在 74）⇒ 删掉它不会报；记基线要 `constraints --update` / `assert-counts --update`（按红线先问人）",
     (() => { const PK = require(P("package.json")), CI = fsReal.readFileSync(P("deploy", "ci.sh"), "utf8"), CHK = String(PK.scripts.check), sites = f => (fsReal.readFileSync(P("test", f), "utf8").match(/chk\(/g) || []).length; return ["test_loop.js", "test_loop_safety.js", "test_loop_round.js", "test_loop_regressions.js", "test_loop_calendar.js", "test_loop_report.js", "test_loop_ledger_view.js", "test_loop_cli.js", "test_loop_ledger_facts.js", "test_loop_manual_cli.js", "test_loop_cleanup.js", "test_loop_docs.js"].every(f => CHK.indexOf(f) >= 0 && CI.indexOf(f) >= 0) && sites("test_loop_regressions.js") >= 66 && sites("test_loop_calendar.js") >= 32 && sites("test_loop_report.js") >= 84 && sites("test_loop_ledger_view.js") >= 42 && sites("test_loop_cli.js") >= 24 && sites("test_loop_round.js") >= 28 && sites("test_loop_ledger_facts.js") >= 62 && sites("test_loop_manual_cli.js") >= 20 && sites("test_loop_cleanup.js") >= 25; })());
   H.done();

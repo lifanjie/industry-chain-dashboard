@@ -1012,6 +1012,20 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N133（**唯一跑真 git 的守卫**只挂在 `npm run loop:a4` 上 —— 又一个"靠人记得跑"；2026-09-28）**：
+  `scripts/loop_a4_selfcheck.js` 头部自己写着「**唯一跑真 git 的守卫**」：套件里全是注入/夹具，只有它覆盖
+  「**git 真吐出的字节 → 我的还原 → 再交给 git**」这条**往返**（A4 八进制还原 + N3 重命名方向），
+  并带**反向对照**（把旧实现交的字面量喂给真 git，确认它真 `fatal: Invalid path '/346'`）。
+  它守的是"含中文路径的提交必然失败且不回滚 ⇒ 永久脏树"，而它**不在 `npm run check` 里** ⇒ 正是本仓点过名的
+  「唯一守卫靠人记得跑 = 缺口」（`acceptance` 那次同一形状）。
+  修法（**不动 `check` 的命令清单** ⇒ 不碰基线）：`test/test_loop_safety.js` §14 **真 spawn** 它，两条断言 ——
+  ① 退出码 0 **且**它自己打印的断言数 **≥8**（"环境没有 git"时没有那句汇总 ⇒ 拿退出码 0 冒充不了）；
+  ② 那次跑里反向对照在、两种重命名格式都验过，且 `npm run loop:a4` 仍指着它。
+  ⇒ 从"靠人记得跑"变成"每次门禁都替人跑一遍"（实测 1.2s / 8 项）。
+  ★ **负向对照**（证明守卫有牙齿）：临时把 `unquotePath` 改回 A4 旧行为 ⇒ 自检 **✗ 未过：5 项**（含 `fatal: Invalid path '/346'`）、
+  套件那条**当场变红**（exit 1 / 断言 0 项）；随后 `git checkout --` 复原并复验全绿。
+  判据：`node test/test_loop_safety.js` ⇒ **66 项**（64 → 66）；`node scripts/loop_a4_selfcheck.js` ⇒ ✓ 8 项；
+  `npm run check` ⇒ **exit 0**。见 roadmap §三百三十八。
 - **N132（`blocked` 轮次**完全不进聚合面** —— "我修不了"又被说成"没事"；2026-09-28）**：
   实测（`--health-session=auto` 下）台账最近 10 轮 = `33 deferred / 34 noop / 35–37 deferred / 38 noop / **39–42 blocked**`，
   而 `--status` 的「需要人工确认 **2** 项」两条**全是别的事**（"7 个动作一直没跑"与"3 项连续 ≥3 轮未消"）——
