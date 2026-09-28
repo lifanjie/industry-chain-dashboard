@@ -129,6 +129,37 @@ chk("★ N29：`repeats()` 也不许把派生 id 当「连续命中」返回（�
 chk("★ N29 负向（守卫不许空转）：**合法**的合成（基础 id 本轮未命中但台账里连续 ≥3 轮）照旧给动作 —— N25 不许被这条改掉",
   dNest.issues.some(i => i.id === "loop.repeat:health.unobserved" && (i.actions || []).length > 0));
 
+sec("N150 · 证据包（**交给外部 agent 的那份输入**）必须带上「本轮参数」与「计划被谁砍过」");
+/* 来历（实测 2026-09-28，真证据包第 42 轮 61 行）：`focus`/`skip`/`dropped`/「参数」**一个字都没有** ⇒
+ *   agent 会把"计划里就这些"当成"该做的就这些"，而真相可能是**人自己** `--skip` 掉了十几条
+ *   （N44/N45 只修了人看面那两句警告，N149 修了台账记录，这份**给 agent 的输入**一直没人管）。 */
+const OBS150 = { at: "2026-09-28T00:00:00Z", dir: "D", history: { dates: 1, first: "a", last: "b", coverage: { days: 1, trading: 1, covered: 1, missing: [], nonTrade: 0 } }, flow: { scanned: 1, gaps: [], dates: [] }, products: { items: [] } };
+const D150 = { issues: [], counts: { blocker: 0, warn: 0, info: 0 } };
+const BASE150 = { git: { dirty: false, head: "abc", branch: "master" }, gates: { ok: true, violations: [] }, manual: [] };
+const txt150 = DG.dossier(OBS150, D150, Object.assign({ round: 7 }, BASE150, {
+  params: { focus: ["data", "gate"], skip: ["data.flow-gap"], focusDefault: false },
+  dropped: { focus: ["agent.dossier:{}"], skip: ["data.flow-gap:{\"days\":7}"], dirty: [], gitUnsafe: [], freshHealth: [] } }));
+chk("★ N150：带参数与被挡动作时，证据包印「本轮参数：focus=… · skip=…」与「⚠ **计划被挡下**（**不是**「白名单里没有动作」）」并点名条数/身份",
+  /- 本轮参数：focus=data,gate · skip=data\.flow-gap/.test(txt150) &&
+  /计划被挡下/.test(txt150) && /不是\*\*「白名单里没有动作」/.test(txt150) &&
+  /--focus 挡在外面 1 条（agent\.dossier:\{\}）/.test(txt150) && /--skip 砍掉 1 条/.test(txt150),
+  txt150.split("\n").filter(l => /本轮参数|计划被挡下/.test(l)).join(" ｜ ").slice(0, 200));
+chk("★ N150 负向（老调用方不许崩、默认值要照印）：`meta` 里没有 `params` ⇒ 那一块**整块跳过**（不编也不崩）；默认轮印「focus=全部（默认） · skip=无」且**没有**被挡块",
+  (() => { const old = DG.dossier(OBS150, D150, Object.assign({ round: 8 }, BASE150));
+    const def = DG.dossier(OBS150, D150, Object.assign({ round: 9 }, BASE150, { params: { focus: ["data", "picks", "gate", "robust"], skip: [], focusDefault: true }, dropped: {} }));
+    return old.split("\n").length > 10 && !/本轮参数/.test(old) && !/计划被挡下/.test(old) &&
+      /- 本轮参数：focus=全部（默认） · skip=无/.test(def) && !/计划被挡下/.test(def); })());
+const D150R = fs.mkdtempSync(path.join(os.tmpdir(), "looprep150-"));
+const run150 = (args) => { try { return { code: 0, out: execFileSync(process.execPath, [P("scripts", "loop.js")].concat(args), { cwd: ROOT, encoding: "utf8", timeout: 240000 }) }; } catch (e) { return { code: e.status == null ? 1 : e.status, out: String(e.stdout || "") + String(e.stderr || "") }; } };
+const r150 = run150(["--once", "--focus=data", "--skip=data.chain-step,data.flow-gap", "--dir=" + D150R]);
+const brief150 = (() => { try { return fs.readFileSync(path.join(D150R, "loop_briefs", "round-1.md"), "utf8"); } catch (e) { return ""; } })();
+chk("★ N150（端到端，真 CLI 真写盘）：`--focus=data --skip=data.chain-step,data.flow-gap` 那一轮的**证据包正文**里带上参数行与「--skip 砍掉 **13** 条」",
+  brief150.length > 200 && /- 本轮参数：focus=data · skip=data\.chain-step,data\.flow-gap/.test(brief150) &&
+  /计划被挡下/.test(brief150) && /--skip 砍掉 13 条/.test(brief150),
+  "exit=" + r150.code + " / 证据包 " + brief150.split("\n").length + " 行 / 命中：" +
+    (brief150.split("\n").filter(l => /本轮参数|计划被挡下/.test(l)).join(" ｜ ").slice(0, 150) || "（没有）"));
+try { fs.rmSync(D150R, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+
 sec("N30 · 六个环路文件都是 0 行余量 ⇒ 拆出证据包渲染（调用点不变、零依赖、不许成环）");
 const LB = require(P("src", "core", "loop_brief.js"));
 const briefPath = P("src", "core", "loop_brief.js"), diagPath = P("src", "core", "loop_diag.js");

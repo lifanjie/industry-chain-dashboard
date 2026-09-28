@@ -206,7 +206,11 @@ async function runRound(opts) {
 
   const manual = actMod.manualCommands(plan);
   const briefPath = path.join(dir, BRIEF_DIR, "round-" + n + ".md");
-  const briefText = diagMod.dossier(obs, diag, { round: n, git: git, gates: gates, manual: manual });
+  const briefText = diagMod.dossier(obs, diag, { round: n, git: git, gates: gates, manual: manual,
+    /* ★ N150：证据包也是**交给外部 agent 的输入** ⇒ 本轮参数与"计划被谁砍过"必须一起交出去
+     *   （否则 agent 会把"计划里就这些"当成"该做的就这些"，而真相可能是人自己 `--skip` 掉了十几条）。 */
+    params: { focus: focus, skip: (o.skip || []).slice(), focusDefault: !(o.focus && o.focus.length) },
+    dropped: { focus: droppedFocus, skip: droppedSkip, dirty: dropped, gitUnsafe: droppedGit, freshHealth: droppedFresh } });
   /* ★ N66：写证据包交给 `loop_brief.writeBrief`（本文件贴死行数棘轮），成败**如实记进本轮** `briefWrite`（与 `ledger` 对称）。实测见 loop_brief.js。 */
   const bw = o.dryRun ? null : briefMod.writeBrief(fsx, path.dirname(briefPath), briefPath, briefText);
   if (bw && !bw.ok) { log("  ⚠ 证据包写入失败：" + bw.error + "（已记进本轮 `briefWrite`，`--status` 会点名这一轮）"); console.error("  ⚠ 证据包写入失败：" + bw.error + "（那一轮的诊断证据丢了、不可重生成；本轮已记 briefWrite.ok=false）"); }

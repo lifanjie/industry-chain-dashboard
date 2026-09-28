@@ -24,6 +24,21 @@ function dossier(obs, diag, meta) {
   L.push("- 生成于 " + obs.at + "（观测根 `" + obs.dir + "`）");
   L.push("- 工作区：" + (m.git ? (m.git.dirty ? "**不干净（代码动作已禁用）** " + m.git.files.length + " 个改动" : "干净，HEAD " + String(m.git.head || "").slice(0, 8) + " on " + m.git.branch) : "未观测"));
   L.push("- 门禁探针：" + (m.gates ? (m.gates.ok ? "全绿" : "**" + m.gates.violations.length + " 处违例**") : "未跑"));
+  /* ★ N150：**本轮参数 + "计划被谁砍过"** 必须进证据包 —— 它是**交给外部 agent 的那份输入**：
+   *   不说这一句，agent 会把"计划里就这些"当成"该做的就这些"，而真相可能是**人自己** `--skip` 掉了 13 条。
+   *   实测（2026-09-28 真证据包第 42 轮，61 行）：`focus`/`skip`/`dropped`/「参数」**一个字都没有**。
+   *   ⚠ 老调用方（`meta` 里没有 `params`）**不许崩、也不许编**：整块跳过。 */
+  if (m.params) {
+    const p = m.params, d = m.dropped || {};
+    L.push("- 本轮参数：focus=" + (p.focusDefault ? "全部（默认）" : ((p.focus || []).join(",") || "（空）")) +
+      " · skip=" + (((p.skip || []).length) ? p.skip.join(",") : "无"));
+    const parts = [["--focus 挡在外面", d.focus], ["--skip 砍掉", d.skip], ["起点不干净", d.dirty],
+      ["git 读不到", d.gitUnsafe], ["健康面不可重取", d.freshHealth]]
+      .filter(x => x[1] && x[1].length)
+      .map(x => x[0] + " " + x[1].length + " 条（" + x[1].map(String).slice(0, 3).join("、") + (x[1].length > 3 ? " 等" : "") + "）");
+    if (parts.length) L.push("- ⚠ **计划被挡下**（**不是**「白名单里没有动作」）：" + parts.join("；") +
+      " ⇒ 要判「这一轮本来能做多少」，请把这几条加回计划再读");
+  }
   L.push("");
   L.push("## 一、数据面事实");
   L.push("");

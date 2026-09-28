@@ -1038,6 +1038,19 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N150（证据包**不带「本轮参数」与「计划被谁砍过」** —— 那份输入是交给 agent 的，它会把"计划里就这些"当成"该做的就这些"；2026-09-28）**：
+  自查（接着 N147/N148/N149 往下走：那三轮修的是**人看面**与**台账记录**，而证据包是**第三种读者**——外部 agent）：
+  实测真证据包第 42 轮（61 行）：`focus`/`skip`/`dropped`/「参数」**一个字都没有** ⇒ 一个拿到证据包的 agent
+  会把「计划里就这些」当成「该做的就这些」，而真相可能是**人自己** `--skip` 掉了 13 条（它会去修一件人明确排除的事）。
+  修法（`loop_core` 传 2 个 meta 字段 + `loop_brief` 渲染 5 行，`loop_brief` **未入长度棘轮**）：
+  `meta.params = {focus, skip, focusDefault}` + `meta.dropped = {focus, skip, dirty, gitUnsafe, freshHealth}`；
+  证据包抬头多两行 —— 「- 本轮参数：focus=… · skip=…」（默认值照印「全部（默认）/ 无」）与
+  「- ⚠ **计划被挡下**（**不是**「白名单里没有动作」）：--focus 挡在外面 N 条（…）；--skip 砍掉 N 条（…）」。
+  ⚠ **老调用方**（`meta` 里没有 `params`，如 `test_loop.js` 那条纯渲染断言）**整块跳过**：不崩、也不许编。
+  常驻化：`test/test_loop_report.js` §N150（3 项：纯渲染（参数行 + 被挡块 + 点名 `agent.dossier:{}` 这种**带身份**的条目）/
+  负向（没有 `params` ⇒ 整块跳过；默认轮印「全部（默认）· 无」且没有被挡块）/ **端到端真 CLI 真写盘**：
+  `--focus=data --skip=data.chain-step,data.flow-gap` 那一轮的证据包正文（47 行）里带上参数行与「--skip 砍掉 **13** 条」）。
+  判据：`node test/test_loop_report.js` ⇒ **105 项**（102 → 105）；`npm run check` ⇒ **exit 0**。见 roadmap §三百五十五。
 - **N149（被 `--focus`/`--skip` 挡在外面的动作**不进记录** —— N44/N45 只有人看面那句警告；2026-09-28）**：
   自查（接着 N147/N148 往下数"计划为什么这么短"）：记录里的 `plan` 是**过滤后**的，而"被 `--focus`/`--skip` 砍掉的"
   只出现在人看面那两句警告里（N44/N45）⇒ 只读 `--json` / 台账的 agent 看到"计划 0 条"，
