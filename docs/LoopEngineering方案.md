@@ -1029,7 +1029,10 @@ node scripts/loop.js --list-actions
   ⑤⑥ 两条**真 CLI 端到端**（合成台账 + 空数据根）：每条 `loop.repeat:X` 的 `X` **必须不在**同一轮 `issues` 里，
   且台账末轮**确实记过** `X`（判据 = 「本轮没观测到」这句话与两面自洽，不是临时编的）。
   判据：`node test/test_loop_report.js` ⇒ **96 项**（90 → 96）；`node test/test_loop.js` ⇒ **56 项**；
-  `node scripts/lint.js` ⇒ ✓（`loop_diag.js` 376 → **379**，上限 383）；`npm run check` ⇒ **exit 0**。见 roadmap §三百二十八。
+  `node scripts/lint.js` ⇒ ✓（`loop_diag.js` 376 → **379**，上限 383）；`npm run check` ⇒ **exit 0**。
+  顺手真跑一轮（第 37 轮，计划里只有 2 个 `agent.dossier` ⇒ 零代码改动）：**exit 0 / `deferred` / 1.3s**，
+  记账后 `chain.step-lag`/`flow.carried` 两条连续归零，`--status` 的「连续 ≥3 轮未消」**5 → 3 项**
+  （⚠ 也说明只跑 `--dry` 永远不会让连续归零 —— 它不写台账，这正是上面那句提示要说的）。见 roadmap §三百二十八。
 - **N122（还拆分债：`loop_diag.js` 382 = 基线 378 + 容差 5，只剩 1 行；2026-09-28）**：
   `npm run lint` 的"提示"段一直在点名三处只剩 1 行余量的热点文件，其中 `loop_diag.js` 恰是**最常改**的一个
   （诊断规则表 `RULES` 住在那儿）⇒ 下一轮加一条规则就会被判违例。**纯机械提取**（不碰任何基线）：

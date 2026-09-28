@@ -1079,9 +1079,15 @@ waitsClock（会自己好） = data.chain-step ×20
 
 **判据命令**：`node scripts/loop.js --once --dry --json` · `node test/test_loop_report.js` · `node scripts/lint.js` · `npm run check`。
 
+**顺手跑一轮真跑（第 37 轮记账）**：这一轮的计划里**只有 2 个 `agent.dossier`**（`--dry` 之外无代码/数据动作 ⇒ 不需要 `--auto-commit`，
+零代码改动、无东西可回滚），`node scripts/loop.js --once` ⇒ **exit 0、`deferred`、用时 1.3s**、证据包 `data/loop_briefs/round-37.md` 写成。
+效果是**记账终于与数据面一致**：`chain.step-lag`/`flow.carried` 两条**连续计数归零**（新记的这轮里没有它们），
+`npm run loop:status` 的「连续 ≥3 轮未消」从 **5 项 → 3 项**（只剩 `flow.missing-old` 37、`health.unobserved` 17、`flow.missing-recent` 37 —— 都是**本轮真在**的常态项）。
+⚠ 这也说明一件运维要知道的事：**只跑 `--dry` 永远不会让连续计数归零**（它不写台账）—— 上面那句提示就是为这件事写的。
+
 **还剩什么**：① `--status` 那句「另有 N 轮 `已回滚`但**没有留证记录**」是**全台账**口径且**不点轮号** ——
 实测那 1 轮是**第 3 轮**（早在 §N43 的留证机制之前），而聚合面按 §N58 只数最近 10 轮（= 0）⇒
 两面窗口不同却没写出来，运维只能看到一句永远在的字（下一轮候选）；
 ② 拆分债：`night_core.js` **432/433**、`test_picks.js` **4114/4115**（各 1 行）、`loop_git.js` **237 = 232 + 5**（**0 行**）；
-③ **加锁**仍未做（要拍板"锁死了谁清"）；④ `health.unobserved` 连续 **16** 轮是**有意**的 ——
+③ **加锁**仍未做（要拍板"锁死了谁清"）；④ `health.unobserved` 连续 **17** 轮是**有意**的 ——
 没给凭据/`--health-url` 时不猜本机端口（`scripts/loop.js` 里明写着这个决定），要点亮就给 `--health-session=<数据根>/sessions.json`。
