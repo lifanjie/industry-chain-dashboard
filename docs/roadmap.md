@@ -1035,3 +1035,53 @@ waitsClock（会自己好） = data.chain-step ×20
 ④ `health.unobserved` 连续 **16** 轮（本轮没探健康面；给凭据/`--health-session` 即可点亮）、
 `loop.repeat:chain.step-lag` 连续 **6** 轮（本轮诊断里**没有** `chain.step-lag` 本体 —— N120 已把产物刷到 09-28 ——
 是台账历史轮次让它升级成 warn；要看清得看 `--status --json` 的 `waits`/`waitsClock` 两桶）。
+
+## 三百二十八、合成的自省条目说「已连续 N 轮未消」，而它**本轮根本没被观测到**（N123）（2026-09-28）
+
+**先观测**：`git log -1` = `4ab7030`（N122）、`git status --porcelain` **空**；
+`node scripts/loop.js --once --dry` ⇒ 第 37 轮、诊断 **7 条**（blocker 0）、计划 **2 个动作**（都是 `agent.dossier`）、**exit 0**；
+`npm run loop:status` ⇒ 台账 **36 轮**、**需要人工确认 3 项**。**病灶就在这 7 条的标题里**：
+
+```
+[warn]（⇧ 已升级：原等级 info → warn，连续 6 轮未消） loop.repeat:chain.step-lag
+       —— `chain.step-lag` 已连续 6 轮未消（自动修复无效）
+```
+
+读起来像"这条现在还坏着"。可是**本轮诊断的 id 列表里没有 `chain.step-lag`** —— N120 那轮刷新产物之后它早就不在了
+（`node scripts/loop.js --once --dry --json` 的 `rounds[0].issues` 里只有 `loop.repeat:chain.step-lag`，**没有**它的本体）。
+同一轮里 `loop.repeat:flow.carried`（连续 **36** 轮）一模一样。**我是靠去读 `loop_diag.js` 的源码才知道这一支的语义的**
+（`base` 不存在 = 本轮没观测到）—— 这正是不该让运维做的事。
+
+**这一支一点都不罕见**：全台账 36 轮里有 **10 轮（28 %）**记着 `loop.repeat:*`
+（`health.warn` 7 轮、`repo.clean` 2、`health.unobserved` 1、`picks.dossier` 1）—— 每 4 轮就有 1 轮的这个格子是"说它还坏着、其实已经不在了"。
+
+**做了什么**（**只改措辞**，判据一个字没动）：
+
+| | 改前 | 改后 |
+|---|---|---|
+| `title` | `` `chain.step-lag` 已连续 6 轮未消（自动修复无效） `` | `` `chain.step-lag` 台账里已连续 6 轮未消，但**本轮没有再观测到它**（自动修复无效 ⇒ 交人工/agent） `` |
+| `evidence` | 「台账里最近 6 轮都命中同一条 ⇒ 升级为人工/agent 处理，别再加一轮同样的动作」 | 「…；**本轮诊断里没有它** ⇒ 别照旧重打同一个动作 —— 连续计数只在**真跑记账**时才归零（`--dry` 不写台账，所以它会一直挂在这里）」 |
+| `level` / `actions` / `repeated` / `baseLevel` | `warn` / `agent.dossier` / 6 / `info` | **一字不动** |
+
+⚠ **不是放宽**：走到合成分支（`base` 不存在）**本身就等于**"本轮没观测到"，写出来只是把已有的事实说成话；
+动作照旧发、等级照旧 `warn`（N25 那条"**不许**因为「这一轮恰好没观测到它」就变成没有动作的「收敛」"原样成立，
+有负向判据钉着）。顺带说清**怎么才会归零**：`--dry` 不写台账 ⇒ 这个连续计数会一直挂着，真跑一轮记账才会清。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node scripts/loop.js --once --dry --json` | 两条合成条目都变成新句；`rounds[0].issues` 里**有** `loop.repeat:chain.step-lag`（连续 6）/`loop.repeat:flow.carried`（连续 36），**都没有**本体 ⇒ 「本轮没有再观测到」与 `issues` 自洽 |
+| `node test/test_loop_report.js` | **96 项通过**（90 → 96：§N123 六条，含两条负向与两条**真 CLI 端到端**） |
+| `node test/test_loop.js` | **56 项通过**（未下降） |
+| `node scripts/lint.js` | ✓ 6 条规则全通过（`loop_diag.js` **376 → 379** 行；基线 378、补丁上限 383 ⇒ 余 **4** 行） |
+| `npm run check` | **exit 0** |
+
+**判据命令**：`node scripts/loop.js --once --dry --json` · `node test/test_loop_report.js` · `node scripts/lint.js` · `npm run check`。
+
+**还剩什么**：① `--status` 那句「另有 N 轮 `已回滚`但**没有留证记录**」是**全台账**口径且**不点轮号** ——
+实测那 1 轮是**第 3 轮**（早在 §N43 的留证机制之前），而聚合面按 §N58 只数最近 10 轮（= 0）⇒
+两面窗口不同却没写出来，运维只能看到一句永远在的字（下一轮候选）；
+② 拆分债：`night_core.js` **432/433**、`test_picks.js` **4114/4115**（各 1 行）、`loop_git.js` **237 = 232 + 5**（**0 行**）；
+③ **加锁**仍未做（要拍板"锁死了谁清"）；④ `health.unobserved` 连续 **16** 轮是**有意**的 ——
+没给凭据/`--health-url` 时不猜本机端口（`scripts/loop.js` 里明写着这个决定），要点亮就给 `--health-session=<数据根>/sessions.json`。

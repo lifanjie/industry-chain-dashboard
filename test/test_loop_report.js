@@ -596,6 +596,56 @@ chk("★ N122：主文件**照旧导出**这一批（搬走 ≠ 对外面变了 
   ["recently", "recentGaps", "broadGap", "recentBroad", "isNonTrade", "stepOf", "stepLabel", "pct", "fmtList"].every(k => typeof DG[k] === "function") && DG.pct === DC.pct,
   "DG.pct 与 conds.pct 同一引用 =" + (DG.pct === DC.pct));
 
+sec("N123 · 合成的自省条目要说清「**本轮**还看不看得见它」—— 台账里连续 ≠ 现在还在");
+/* 实测（2026-09-28 第 95/96 轮）：`chain.step-lag` 已被 N120 的刷新修好、本轮诊断里**根本没有它**，
+ *   而合成条目照旧只印「已连续 6 轮未消」⇒ 读起来像"现在还坏着"，运维得去读 `loop_diag` 的源码才知道
+ *   "本轮其实没观测到它"。走到合成分支（`base` 不存在）**本身就等于**"本轮没观测到" —— 这句话必须写出来，
+ *   并顺带说清"连续计数怎么才会归零"（`--dry` 不写台账 ⇒ 它会一直挂着，真跑一轮才归零）。 */
+const staleLed = { rounds: [1, 2, 3].map(() => ({ issues: ["flow.carried", "chain.step-lag"] })) };
+const dStale = DG.diagnose(F.dayObs(), Object.assign({}, F.CTX_OK, { ledger: staleLed }));
+const stale = dStale.issues.filter(i => /^loop\.repeat:/.test(i.id));
+chk("★ N123：本轮诊断里**没有**它（`base` 不存在）⇒ 标题必须写出「本轮没有再观测到它」，证据须说清连续计数**怎么才会归零**",
+  stale.length === 2 && stale.every(i => /本轮没有再观测到它/.test(i.title) && /真跑记账/.test(i.evidence)),
+  stale.map(i => i.id + "：" + i.title).join(" ｜ ").slice(0, 220));
+chk("★ N123 负向（N25 不许被这条放松）：措辞改了，**等级 / 动作 / 连续轮数**一字不动（否则就是拿「报得好看一点」换「没有下一步」）",
+  stale.every(i => i.level === "warn" && i.repeated === 3 && i.escalated === true && i.baseLevel === "info" &&
+    (i.actions || []).length === 1 && i.actions[0].action === "agent.dossier") && DG.plan(dStale.issues, {}).length === 2,
+  JSON.stringify(stale.map(i => [i.level, i.repeated, (i.actions || []).map(a => a.action)])));
+/* 反向：它**本轮还在** ⇒ 一个字都不许说「没有再观测到」（守卫不许空转 —— 上面那条判据在同一段代码里真的出现过） */
+const obsLiveN123 = F.dayObs({ flow: Object.assign({}, F.dayObs().flow, { gaps: [{ date: "20260101", rows: 4, missing: 3, carried: 0 }] }) });
+const dLiveN123 = DG.diagnose(obsLiveN123, Object.assign({}, F.CTX_OK, { ledger: { rounds: [1, 2, 3].map(() => ({ issues: ["flow.missing-old"] })) } }));
+chk("★ N123 负向：本轮**仍然观测到**它 ⇒ 不合成 `loop.repeat:*`、那句话一个字都不出现，且连续的事实仍记在原条目上（`repeated`）",
+  !dLiveN123.issues.some(i => /^loop\.repeat:/.test(i.id)) &&
+  (dLiveN123.issues.filter(i => i.id === "flow.missing-old")[0] || {}).repeated === 3 &&
+  dLiveN123.issues.every(i => !/本轮没有再观测到它/.test(String(i.title) + String(i.evidence))),
+  JSON.stringify(dLiveN123.issues.map(i => i.id + "×" + (i.repeated || 0))));
+chk("★ N123：机器面**同源**（§N95 的延续）—— `issueDetailOf` 透出的就是这同一句 `title`/`evidence`，只读 JSON 的 agent 不必去猜",
+  (() => { const d = DG.issueDetailOf(stale.filter(i => i.id === "loop.repeat:chain.step-lag"))[0] || {};
+    return /本轮没有再观测到它/.test(d.title) && /真跑记账/.test(d.evidence); })());
+/* 端到端（真 CLI 走完整条链：台账 → 诊断 → stdout + `--json`）—— 判据是上面那句话的**不变量**：
+ *   每一条 `loop.repeat:X` 的 `X` **必须不在**同一轮诊断的 id 列表里（「本轮没有再观测到」不是一句客气话）。 */
+const tmp123 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep123-"));
+try {
+  const d123 = path.join(tmp123, "data");
+  fs.mkdirSync(d123, { recursive: true });
+  const R123 = (n) => ({ n: n, at: "2026-09-28T00:00:00.000Z", phase: "deferred", issues: ["chain.step-lag", "flow.carried"], executed: [],
+    counts: { blocker: 0, warn: 0, info: 0 }, verify: null, ledger: { ok: true } });
+  require(P("src", "core", "loop_core.js")).saveLedger(d123, { version: 1, rounds: [R123(1), R123(2), R123(3)] }, {});
+  const r123 = require("child_process").spawnSync(process.execPath,
+    [P("scripts", "loop.js"), "--once", "--dry", "--json", "--dir=" + d123], { encoding: "utf8" });
+  let j123 = null; try { j123 = JSON.parse(String(r123.stdout || "")); } catch (e) { j123 = null; }
+  const rd = (j123 && (j123.rounds || [])[0]) || {}, det = rd.issueDetail || [], ids123 = rd.issues || [];
+  chk("★ N123（端到端）：合成条目在这一轮里**确实出现过**（夹具造的就是这个形状），且每一条的 `X` 都不在本轮 id 列表里 —— 反例就是旧文案那种「说自己还在、其实已经不在了」",
+    !!j123 && det.filter(x => /^loop\.repeat:/.test(x.id)).length === 2 &&
+    det.filter(x => /^loop\.repeat:/.test(x.id)).every(x => ids123.indexOf(x.id.slice("loop.repeat:".length)) < 0 && /本轮没有再观测到它/.test(x.title)),
+    "round" + (rd.n || "?") + " issues=" + JSON.stringify(ids123) + " exit=" + r123.status);
+  chk("★ N123（端到端）：台账**末轮仍记着** `chain.step-lag`、而本轮诊断里**没有它** ⇒ 那句话与台账自洽（不是凭空说的，也不是把「老账」当「现状」）",
+    !!j123 && (() => { const L = require(P("src", "core", "loop_ledger.js")).loadLedger(d123, { readOnly: true });
+      const last = (L.rounds || [])[L.rounds.length - 1] || {};
+      return (last.issues || []).indexOf("chain.step-lag") >= 0 && ids123.indexOf("chain.step-lag") < 0; })(),
+    "台账末轮命中 chain.step-lag，而本轮诊断没有它（这正是合成分支的定义）");
+} finally { try { fs.rmSync(tmp123, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ } }
+
 
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

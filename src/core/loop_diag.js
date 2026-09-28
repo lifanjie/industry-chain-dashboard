@@ -262,8 +262,11 @@ function diagnose(obs, ctx) {
       }
     }
     else issues.push({ id: "loop.repeat:" + x.id, focus: "robust", level: "warn", repeated: x.rounds, escalated: true, baseLevel: "info",
-      title: "`" + x.id + "` 已连续 " + x.rounds + " 轮未消（自动修复无效）",
-      evidence: "台账里最近 " + x.rounds + " 轮都命中同一条 ⇒ 升级为人工/agent 处理，别再加一轮同样的动作",
+      /* ★ N123：走到这个 `else` 就是 **`base` 不存在** = **本轮诊断里没有它**（可能已被人工/上游的既有生成器修好），
+       *   而旧标题只写「已连续 N 轮未消」⇒ 读起来像"现在还坏着"（实测 2026-09-28：`chain.step-lag` 已被 N120 的刷新修好，
+       *   这句话照旧挂着，运维得去读代码才知道"本轮其实没观测到"）。**只改措辞**：等级/动作/`repeated` 一字不动。 */
+      title: "`" + x.id + "` 台账里已连续 " + x.rounds + " 轮未消，但**本轮没有再观测到它**（自动修复无效 ⇒ 交人工/agent）",
+      evidence: "台账里最近 " + x.rounds + " 轮都命中同一条；**本轮诊断里没有它** ⇒ 别照旧重打同一个动作 —— 连续计数只在**真跑记账**时才归零（`--dry` 不写台账，所以它会一直挂在这里）",
       actions: [{ action: "agent.dossier", args: { topic: "repeat:" + x.id }, why: "自动修复已被证明无效 ⇒ 交出去；**不许**因为「这一轮恰好没观测到它」就变成没有动作的「收敛」" }] });
   });
   issues.sort((a, b) => (LEVEL_RANK[a.level] - LEVEL_RANK[b.level]) || a.id.localeCompare(b.id));
