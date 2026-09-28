@@ -160,6 +160,33 @@ chk("★ N150（端到端，真 CLI 真写盘）：`--focus=data --skip=data.cha
     (brief150.split("\n").filter(l => /本轮参数|计划被挡下/.test(l)).join(" ｜ ").slice(0, 150) || "（没有）"));
 try { fs.rmSync(D150R, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
+sec("N153 · 同一轮的**三种读者**（人看面 / 台账记录 / 证据包）对「参数 + 被挡下的动作」必须说同一句话");
+/* 为什么单列：N147–N152 六轮分别在**三个读者**上补了「计划被谁砍过」——人看面（N147/N45 的警告）、
+ *   台账记录（N148/N149/N151 的字段）、证据包（N150 的抬头）—— 而它们**各写了一遍文案**。
+ *   本仓反复栽在"两个面各说各话"上 ⇒ 这里用**一轮真跑**把三面的**同一个事实**钉在一起横向比。 */
+const D153 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep153-"));
+const run153 = (args) => { try { return { code: 0, out: execFileSync(process.execPath, [P("scripts", "loop.js")].concat(args), { cwd: ROOT, encoding: "utf8", timeout: 240000 }) }; } catch (e) { return { code: e.status == null ? 1 : e.status, out: String(e.stdout || "") + String(e.stderr || "") }; } };
+const r153 = run153(["--once", "--focus=data", "--skip=data.chain-step,data.flow-gap", "--dir=" + D153]);
+const rec153 = (() => { try { return JSON.parse(fs.readFileSync(path.join(D153, "loop_log.json"), "utf8")).rounds[0]; } catch (e) { return null; } })();
+const brief153 = (() => { try { return fs.readFileSync(path.join(D153, "loop_briefs", "round-1.md"), "utf8"); } catch (e) { return ""; } })();
+const argsOf = (t) => { const m = /本轮参数：focus=([^ ·]*)(?: · skip=([^\n]*))?/.exec(t) || []; return [m[1] || "", m[2] || ""]; };
+chk("★ N153：**参数**三面一致 —— 人看面那行、证据包那行、台账记录的 `focus`/`skip` 逐字相同",
+  !!rec153 && JSON.stringify(argsOf(r153.out)) === JSON.stringify(argsOf(brief153)) &&
+  argsOf(r153.out)[0] === (rec153.focus || []).join(",") && argsOf(r153.out)[1] === (rec153.skip || []).join(",") &&
+  argsOf(r153.out)[0] === "data",
+  "人看面=" + JSON.stringify(argsOf(r153.out)) + " / 证据包=" + JSON.stringify(argsOf(brief153)) + " / 记录=" + JSON.stringify([(rec153 && rec153.focus || []).join(","), (rec153 && rec153.skip || []).join(",")]));
+chk("★ N153：**被挡下的动作**三面一致 —— 证据包「--skip 砍掉 N 条」== 记录 `droppedBySkip.length`，且人看面点名了那条**已被证明无效**的警告（N45：被 `--skip` 全部排除）",
+  (() => { const n = (/--skip 砍掉 (\d+) 条/.exec(brief153) || [])[1];
+    return !!n && String(n) === String((rec153.droppedBySkip || []).length) && (rec153.droppedBySkip || []).length === 13 &&
+      /被本轮 `--skip` 全部排除/.test(r153.out) && /chain\.product-missing（动作 data\.chain-step）/.test(r153.out); })(),
+  "证据包砍掉=" + ((/--skip 砍掉 (\d+) 条/.exec(brief153) || [])[1]) + " / 记录=" + ((rec153 && rec153.droppedBySkip) || []).length +
+    " / 人看面有 N45 警告=" + /被本轮 `--skip` 全部排除/.test(r153.out));
+chk("★ N153 负向（**没发生的成因不许编** + 减法账必须真成立）：这一轮没有发生 focus 挡下 ⇒ 证据包/人看面**都不许**出现 focus 那种排除句；`planAll === plan.length + droppedBySkip.length` 且 `planAll > 0`",
+  (rec153.droppedByFocus || []).length === 0 && !/--focus 挡在外面/.test(brief153) && !/落在本轮 `--focus/.test(r153.out) &&
+  rec153.planAll === (rec153.plan || []).length + (rec153.droppedBySkip || []).length && rec153.planAll > 0 && (rec153.plan || []).length === 0,
+  "droppedByFocus=" + (rec153.droppedByFocus || []).length + " / planAll=" + rec153.planAll + " = plan " + (rec153.plan || []).length + " + droppedBySkip " + (rec153.droppedBySkip || []).length);
+try { fs.rmSync(D153, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+
 sec("N30 · 六个环路文件都是 0 行余量 ⇒ 拆出证据包渲染（调用点不变、零依赖、不许成环）");
 const LB = require(P("src", "core", "loop_brief.js"));
 const briefPath = P("src", "core", "loop_brief.js"), diagPath = P("src", "core", "loop_diag.js");

@@ -1042,6 +1042,18 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N153（同一轮的**三种读者**（人看面 / 台账 / 证据包）对"参数 + 被挡下的动作"必须说同一句话 —— 横向守卫；2026-09-28）**：
+  起因：N147–N152 六轮分别在**三个读者**上补了"计划被谁砍过"（人看面 = N147 的警告 + N45 那条；台账 = N148/N149/N151 的字段；
+  证据包 = N150 的抬头），而它们**各写了一遍文案** —— 本仓反复栽在"两个面各说各话"上，而这六轮**没有任何一条断言横着比**。
+  本轮**只加守卫、不改产品代码**（一条真 CLI 的整轮 + 三面读同一份事实）：
+  ① **参数**三面逐字一致（人看面那行 / 证据包那行 / 记录的 `focus`/`skip`）；
+  ② **被挡下的动作**三面一致（证据包「--skip 砍掉 **13** 条」== 记录 `droppedBySkip.length` == 人看面 N45 那条警告点名的
+     `chain.product-missing（动作 data.chain-step）`）；
+  ③ 负向：**没发生的成因不许编**（这一轮 `droppedByFocus === []` ⇒ 证据包与人看面**都不许**出现 focus 那种排除句）
+     且**减法账必须真成立**（`planAll === plan.length + droppedBySkip.length` 且 `planAll > 0`）。
+  ⚠ **负向对照实测**：把证据包参数行里的 `skip` 故意吞掉 ⇒ 第①条**当场红**
+  （`人看面=["data","data.chain-step,data.flow-gap"] / 证据包=["data","无"] / 记录=[…]`），恢复后绿。
+  判据：`node test/test_loop_report.js` ⇒ **108 项**（105 → 108）；`npm run check` ⇒ **exit 0**。见 roadmap §三百五十八。
 - **N152（"本轮预算不足"被当成**"在等开闸/等 agent"**（要人决定），而它其实是"等下一轮预算"（会自己好）；2026-09-28）**：
   自查（顺着 N143 那句"按证据说成因"往下核**分类**）：`--budget` 用完那一支在 `executeOne` 里
   **不记 `wait`** ⇒ 它落进「要人决定」桶（`waitItems` 把 `wait!=="clock"` 的都算 human）⇒ `--status` 会印
