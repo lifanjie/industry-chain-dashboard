@@ -605,19 +605,29 @@ const pend143 = (wait) => ({ action: "agent.dossier", status: "pending", wait: w
 const agg143 = (over) => (A58b({ rounds: [mk132(1, Object.assign({ phase: "blocked", unactionableBlockers: 1, issueDetail: [{ id: "health.error", level: "blocker" }] }, over))] }, {})
   .filter(x => /`blocked`/.test(x))[0] || "");
 const a143 = agg143({ plan: ["agent.dossier"], executed: [pend143("agent")] });
-chk("★ N143：有计划动作、执行全是 `pending/agent` ⇒ 说「**它那一轮一个动作都没做成**：1 个在等 agent/人工」，**不许**说「没有可用动作」（旧文案与同一屏的「一直没跑」那行互相打脸）",
-  /一个动作都没做成/.test(a143) && /1 个在等 agent\/人工/.test(a143) && !/没有可用动作/.test(a143), a143.slice(0, 160));
-chk("★ N143：用**真数据根第 42 轮那个形状**（plan 2 条 / executed 2 条 `pending/agent`）喂同一个判据 —— 也要报「2 个在等 agent/人工」",
+chk("★ N143：有计划动作、执行全是 `pending/agent` ⇒ 说「**它那一轮一个动作都没做成**：1 个（agent/人工×1）」，**不许**说「没有可用动作」（旧文案与同一屏的「一直没跑」那行互相打脸）",
+  /一个动作都没做成/.test(a143) && /1 个（agent\/人工×1）/.test(a143) && !/没有可用动作/.test(a143), a143.slice(0, 160));
+chk("★ N143：用**真数据根第 42 轮那个形状**（plan 2 条 / executed 2 条 `pending/agent`）喂同一个判据 —— 也要报「2 个（agent/人工×2）」",
   (() => { const a = agg143({ plan: ["agent.dossier", "agent.dossier"], executed: [pend143("agent"), pend143("agent")] });
-    return /2 个在等 agent\/人工/.test(a) && !/没有可用动作/.test(a); })(),
+    return /2 个（agent\/人工×2）/.test(a) && !/没有可用动作/.test(a); })(),
   agg143({ plan: ["agent.dossier", "agent.dossier"], executed: [pend143("agent"), pend143("agent")] }).slice(0, 140));
 chk("★ N143 负向（守卫不许空转）：计划里**一条动作都没有** ⇒ 才是「没有可用动作」，且**不许**说「一个动作都没做成」",
   /没有可用动作/.test(agg143({ plan: [], executed: [] })) && !/一个动作都没做成/.test(agg143({ plan: [], executed: [] })),
   agg143({ plan: [], executed: [] }).slice(0, 140));
 chk("★ N143：老记录（`executed` 有 `pending` 但**没写 `wait`**）⇒ 只许说「台账没记在等谁」，**不许猜**成某一个闸门（`wait` 是 N105 才如实记的）",
   (() => { const a = agg143({ plan: ["agent.dossier"], executed: [{ action: "agent.dossier", status: "pending" }] });
-    return /台账没记在等谁/.test(a) && !/agent\/人工|开闸|步骤守卫/.test(a); })(),
+    return /台账没记在等谁×1/.test(a) && !/agent\/人工|开闸|时钟/.test(a); })(),
   agg143({ plan: ["agent.dossier"], executed: [{ action: "agent.dossier", status: "pending" }] }).slice(0, 160));
+chk("★ N152：**混着几种成因**时不许把 N 个全说成在等某一种 —— 12 个「预算不足」（`wait:\"clock\"`）+ 1 个「等开闸」要报成「13 个（时钟/自愈类×12 · 开闸×1）」",
+  (() => { const a = agg143({ plan: ["x"], executed: Array.from({ length: 12 }, () => ({ action: "x", status: "skipped", wait: "clock" })).concat([{ action: "x", status: "deferred", wait: "gate" }]) });
+    return /13 个（时钟\/自愈类×12 · 开闸×1）/.test(a) && !/13 个在等/.test(a); })(),
+  agg143({ plan: ["x"], executed: Array.from({ length: 12 }, () => ({ action: "x", status: "skipped", wait: "clock" })).concat([{ action: "x", status: "deferred", wait: "gate" }]) }).slice(0, 170));
+chk("★ N152（动作层）：**预算不足**导致的跳过要记 `wait:\"clock\"`（会自己好那类）—— 旧实现不记 `wait` ⇒ 它被算进「要人决定」，无人值守会为一件「下一轮就好」的事被叫起来",
+  (() => { const AC = require(P("src", "core", "loop_act.js"));
+    const r = AC.executeOne({ action: "data.chain-step", args: { step: "bars" }, why: "x" },
+      { root: ".", dir: ".", run: () => ({ code: 0, out: "" }), log: () => { }, budget: { leftMs: () => 1000 } });
+    return r.status === "skipped" && r.wait === "clock" && /预算不足 1 分钟/.test(String(r.detail)) && /会自己好/.test(String(r.detail)); })(),
+  "（`leftMs()=1000` ⇒ status=skipped / wait=clock）");
 const tmp143 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep143-"));
 const d143 = path.join(tmp143, "d143"); fs.mkdirSync(d143, { recursive: true });
 CO.saveLedger(d143, { version: 1, rounds: [mk132(1, { phase: "blocked", plan: ["agent.dossier"], executed: [pend143("agent")],

@@ -337,7 +337,7 @@ function statusJson(o) {
   const troubleF = { corrupt: led.quarantined ? ("已留证改名 " + path.basename(led.quarantined)) : (led.quarantinePending ? "只读命令没动文件；真跑会改名留证" : (led.quarantineError || led.error || null)), badRounds: led.badRounds, shapeEvidence: led.shapeEvidence };
   const attention = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: cf.files.length, conflictRounds: cf.rounds, conflictUnreadable: cf.unreadable.length, conflictCollisions: cf.collisions.length, repeats: rep, rollback: rbFacts, now: Date.now(), rootMismatch: rmF, tradingDates: (tradingCal0||{}).dates, calendarLast: (tradingCal0||{}).last, briefsMissing: bfF.filter(f => f.recorded && !f.exists).map(f => f.label), ledgerTrouble: troubleF, dir: o.dir });
   /* ★ N105：`waits` = **要人决定**的等待（`wait` 原样带出：`gate`/`agent`/`null`＝老记录没分类）；
-   *   `waitsClock` = **在等步骤守卫放行**的（如未到收盘）—— 会自己好，所以**不进 `attention`/`needsHuman`**，
+   *   `waitsClock` = **在等（会自己好的）时钟**的（步骤守卫放行如未到收盘 / **本轮预算不足 ⇒ 等下一轮**）—— 会自己好，所以**不进 `attention`/`needsHuman`**，
    *   但机器面必须看得到它（"不报警"≠"藏起来"）。分界由 `loop_ledger.waitItems()` 唯一实现。 */
   const wq = waitFacts(led);
   const waits = wq.human.map(x => ({ round: roundNo(x), action: x.action, detail: x.detail.slice(0, 200), wait: x.wait }));
@@ -586,7 +586,7 @@ function showStatus(o) {
    *   （"不报警"与"看不到"是两回事；人看面与 `--status --json` 的 `waitsClock` 同源）。 */
   if (clockWaits.length) {
     const cActs = Array.from(new Set(clockWaits.map(x => x.action || "（没记动作名）")));
-    console.log("  · 另有 " + clockWaits.length + " 个动作**在等步骤守卫放行**（" + cActs.join("、") + "）—— 那类**会自己好、不用你管**" +
+    console.log("  · 另有 " + clockWaits.length + " 个动作**在等（会自己好的）时钟**：步骤守卫放行（如未到收盘）/ 本轮预算不足 ⇒ 等下一轮（" + cActs.join("、") + "）—— 那类**会自己好、不用你管**" +
       (clockWaits[clockWaits.length - 1].detail ? "（台账记的原因：第 " + clockWaits[clockWaits.length - 1].n + " 轮「" + clockWaits[clockWaits.length - 1].detail.slice(0, 90) + "」）" : ""));
   }
   /* ★ N112：撞车**并回**过就说出来（并发不再以"侧文件"为唯一痕迹；这两面同源、都读同一个 `ledger.merged`）。 */
@@ -874,7 +874,7 @@ async function main() {
     manual.forEach(x => { if (!seen[x.cmd]) { seen[x.cmd] = 1; say("    · " + x.cmd + "   —— " + x.why); } });
   }
   /* ★ N110：这一行也要**按类分**（`loop_ledger.waitItems()` 是唯一实现，与 `attentionItems()` / `--status` 同一份口径）。
-   *   N105 已把"在等步骤守卫放行（如未到收盘）"从「需要人工确认」里分了出来，但**这一行**还在按老口径把它印成
+   *   N105 已把"在等（会自己好的）时钟"（步骤守卫放行 / 本轮预算不足）从「需要人工确认」里分了出来，但**这一行**还在按老口径把它印成
    *   「待开闸/待 agent」（实测第 33 轮的摘要印的就是 `data.chain-step`）⇒ 同一轮的两个面各说各话。 */
   const wq110 = require("../src/core/loop_ledger.js").waitItems({ rounds: results }, { windowSize: Math.max(1, results.length) });
   const humanWait = Array.from(new Set(wq110.human.map(x => x.action)));

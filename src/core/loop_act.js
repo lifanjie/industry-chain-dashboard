@@ -265,7 +265,7 @@ function executeOne(item, ctx) {
   }
 
   if (ctx.budget && ctx.budget.leftMs() <= 60000) {
-    return Object.assign({}, item, { status: "skipped", detail: "本轮预算不足 1 分钟 ⇒ 不启动新动作" });
+    return Object.assign({}, item, { status: "skipped", wait: "clock", detail: "本轮预算不足 1 分钟 ⇒ 不启动新动作（**下一轮有全新预算 ⇒ 会自己好**，不用人管）" });   /* ★ N152：`wait:"clock"`（会自己好那类）—— 旧实现没记 `wait`，于是它被算进「要人决定」 */
   }
 
   let r;

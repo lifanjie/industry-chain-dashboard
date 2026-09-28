@@ -257,12 +257,17 @@ function roundLabel(r) {
   return /^\d+$/.test(String(v == null ? "" : v)) ? String(v) : "?";
 }
 
-/** ★ N143：台账里 `wait` 的**类别** → 人话（`--status` 聚合面用）。**空串 = 老记录没记 `wait`**（N105 起动作层
- *   才如实记 `clock`/`gate`/`agent`）—— 空串由调用方说成"台账没记在等谁"，这里**绝不猜成某一个闸门**。 */
-function waitWordOf(items) {
-  const WORD = { agent: "agent/人工", gate: "开闸", clock: "步骤守卫放行（如未到收盘）" };
-  const ws = Array.from(new Set((items || []).map(x => x && x.wait).filter(Boolean)));
-  return ws.map(w => WORD[w] || w).join(" / ");
+/** ★ N152：**按 `wait` 类别分组计数** —— N143 那句原来写的是「<全部 N> 个在等 <某一种成因>」，
+ *   而 `pend` 里常常**混着**几种（实测：`--budget=1` 的一轮 13 个里 12 个是"预算不足"、1 个才是"等开闸"）⇒
+ *   旧文案把 13 个**全说成在等开闸**（假话）。这里按类别分开数，调用方拼成「时钟/自愈类×12 · 开闸×1」。
+ *   ⚠ 这是 `wait` 文案的**唯一实现**（`waitWordOf` 已随 N152 删掉：它只有 N143 一个调用点）。 */
+function waitCountsOf(items) {
+  const WORD = { agent: "agent/人工", gate: "开闸", clock: "时钟/自愈类" };
+  const by = {}, noWait = { n: 0 };
+  (items || []).forEach(x => { const k = x && x.wait; if (!k) { noWait.n++; return; } by[k] = (by[k] || 0) + 1; });
+  const out = Object.keys(by).sort().map(k => (WORD[k] || k) + "×" + by[k]);
+  if (noWait.n) out.push("台账没记在等谁×" + noWait.n);
+  return out;
 }
 
 /** ★ N144：**数据根里的环路留证存量** —— 五类"现场文件"，此前**没有任何视图**提到它们
@@ -559,9 +564,9 @@ function attentionItems(led, opts) {
      *   而"没有可用动作"会让 agent 判成「白名单修不了、只能人写代码」，实际是「等一个能开闸/能起 agent 的人」。
      *   判据只认**台账里已有的证据**：`plan` 非空 ⇒ 动作**存在**；`executed` 的 `status`/`wait` 说它在等谁。 */
     const pend = (b1.executed || []).filter(x => x && (x.status === "pending" || x.status === "deferred" || x.status === "skipped"));
-    const pw = waitWordOf(pend);
+    const wc = waitCountsOf(pend);   /* ★ N152：**按类别分开数**（旧文案把混着几种成因的 N 个全说成在等某一种） */
     const why1 = (b1.plan || []).length
-      ? "有 blocker 而**它那一轮一个动作都没做成**：" + (!pend.length ? "没有动作被执行" : (pw ? pend.length + " 个在等 " + pw : pend.length + " 个没做成（台账没记在等谁）"))
+      ? "有 blocker 而**它那一轮一个动作都没做成**：" + (pend.length ? pend.length + " 个（" + wc.join(" · ") + "）" : "没有动作被执行")
       : "有 blocker 而**没有可用动作**";
     need.push("最近 " + win.length + " 轮里有 " + blk.length + " 轮 `blocked`（" + why1 + " ⇒ 不是收敛、需要人/agent）：最近第 " +
       roundLabel(b1) + " 轮" + bn);

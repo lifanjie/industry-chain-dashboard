@@ -1042,6 +1042,23 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N152（"本轮预算不足"被当成**"在等开闸/等 agent"**（要人决定），而它其实是"等下一轮预算"（会自己好）；2026-09-28）**：
+  自查（顺着 N143 那句"按证据说成因"往下核**分类**）：`--budget` 用完那一支在 `executeOne` 里
+  **不记 `wait`** ⇒ 它落进「要人决定」桶（`waitItems` 把 `wait!=="clock"` 的都算 human）⇒ `--status` 会印
+  「N 个动作**一直没跑**（等开闸 / 等 agent）」、N143 的聚合面还会把成因说成「在等 **开闸**」——
+  而真相是**下一轮有全新预算、会自己好**（无人值守会为一件"下一轮就好"的事被叫起来）。
+  实测（探针：`--once --budget=1` 在空数据根上）：13 个动作里 **12 个**是预算跳过（`status:"skipped"`、**无 `wait`**）、
+  1 个才是 `deferred/gate`；而聚合面印的是「13 个在等 **开闸**」—— **把 13 个全说成在等开闸**（第二处假话）。
+  修法（两处，都是"按证据说"）：
+  ① `loop_act` 的预算支记 **`wait: "clock"`**（既有 token，语义 = 会自己好），detail 里写明"下一轮有全新预算 ⇒ 会自己好"；
+  ② 聚合面不再写「<全部 N> 个在等 <某一种>」，改成**按 `wait` 类别分组计数**（新助手 `waitCountsOf`；
+     `waitWordOf` 只有那一个调用点 ⇒ 删掉）：`13 个（时钟/自愈类×12 · 开闸×1）`。
+  `--status` 的两处时钟文案同步（`waitsClock` 的注释 / 「另有 N 个动作**在等（会自己好的）时钟**：步骤守卫放行 / 本轮预算不足」）。
+  常驻化：`test/test_loop_ledger_view.js` §N152（2 项：**动作层**（`budget:{leftMs:()=>1000}` ⇒ `status:"skipped"`、
+  `wait:"clock"`、detail 含"会自己好"）/ **聚合面**（12 个 clock + 1 个 gate ⇒ 「13 个（时钟/自愈类×12 · 开闸×1）」且**不许**出现「13 个在等」）），
+  另把 §N143 的四条断言改成新形态（`1 个（agent/人工×1）` / `2 个（agent/人工×2）` / `台账没记在等谁×1`）。
+  判据：`node test/test_loop_ledger_view.js` ⇒ **95 项**（93 → 95）；相邻 cli 29 / ledger_facts 72 / report 105 全绿；
+  `npm run check` ⇒ **exit 0**。见 roadmap §三百五十七。
 - **N151（还拆分债：`loop_core.js` 445 = 基线 445 ⇒ 把"计划 + 参数差集"搬进 `loop_plan_facts.js`，并给出**减法账** `planAll`；2026-09-28）**：
   自查（每轮开头都看一遍热点文件的余量）：`loop_core.js` 在 N144–N150 七轮里被我连着加了七处补丁，
   已经涨到 **445 = 基线 445**（容差 5 ⇒ 实际余 5 行）—— 下一行改动就得为行数牺牲功能。

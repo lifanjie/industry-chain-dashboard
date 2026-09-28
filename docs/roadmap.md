@@ -1176,3 +1176,44 @@ N112 当初"不敢加锁"的理由是「锁残留会把无人值守永久卡住�
 ② `loop_core` 余 13 行、`loop_verify` **210/212**（余 2）、`test_loop` **264/266**（余 2）—— 下次轮到它们要先拆/压缩；
 ③ 「减法账」现在只覆盖**参数**那两处；起点脏 / git 读不到 / 健康面不可重取那三处仍只有各自的列表（`planAll` 与它们不等）；
 ④ 余量：`loop_act.js` **309/316**、`loop_diag.js` **346/383**；主文件 roadmap **1179/1500**（本节加完后的实测）。
+
+## 三百五十七、"本轮预算不足"被当成**"在等开闸/等 agent"**（要人决定）（N152）（2026-09-28）
+
+**先观测**：`git log -1` = `099459c`（N151）、`git status --porcelain` **空**。顺着 N143 那句"按证据说成因"往下核**分类**。
+
+**找到了什么**（探针：`node scripts/loop.js --once --budget=1 --dir=<空根>`）：
+
+| 观察 | 实测 |
+|---|---|
+| `executed` 状态 | **12** 个 `skipped`（**无 `wait`**）+ 1 个 `deferred/gate` |
+| `--status` 的 `waits` / `waitsClock` | `["data.chain-step"]` / `[]` ⇒ 12 个预算跳过落进**「要人决定」**桶 |
+| `--status` 的聚合面原话 | 「13 个在等 **开闸**」—— 把 13 个**全说成在等开闸**（第二处假话） |
+
+⇒ `--budget` 用完那一支在 `executeOne` 里**不记 `wait`**，而 `waitItems` 把 `wait!=="clock"` 的都算 human ⇒
+无人值守会为一件「**下一轮有全新预算、会自己好**」的事被叫起来（N105/N110/N121 那条 clock vs human 分类的第三次漏网）。
+
+**做了什么**（两处，都是"按证据说"）：
+
+| | 改前 | 改后 |
+|---|---|---|
+| 预算支 | `status:"skipped"`、**无 `wait`** | `wait: "clock"`（既有 token，语义 = 会自己好）+ detail 写明「下一轮有全新预算 ⇒ 会自己好」 |
+| 聚合面 | 「<全部 N> 个在等 <某一种成因>」 | **按 `wait` 类别分组计数**（新助手 `waitCountsOf`；`waitWordOf` 只有那一个调用点 ⇒ 删掉）⇒「13 个（时钟/自愈类×12 · 开闸×1）」 |
+| `--status` 时钟文案 | 「在等步骤守卫放行（如未到收盘）」 | 「**在等（会自己好的）时钟**：步骤守卫放行 / **本轮预算不足 ⇒ 等下一轮**」 |
+
+**实测**（`test/test_loop_ledger_view.js` §N152）：动作层（`budget:{leftMs:()=>1000}`）⇒ `status="skipped"`、`wait="clock"`、detail 含「会自己好」；
+聚合面（12 clock + 1 gate）⇒「13 个（时钟/自愈类×12 · 开闸×1）」且**不再出现**「13 个在等」；
+§N143 四条断言改成新形态（`1 个（agent/人工×1）` / `2 个（agent/人工×2）` / `台账没记在等谁×1` / 计划空 ⇒「没有可用动作」）。
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_ledger_view.js` | **95 项通过**（93 → 95：§N152 两条） |
+| 相邻套件 | `cli` 29 · `ledger_facts` 72 · `report` 105 · `docs` 12 —— 全绿 |
+| `node scripts/lint.js` / `npm run check` | 6 条规则 ✓ / **exit 0** |
+
+**判据命令**：`node test/test_loop_ledger_view.js` · `node scripts/loop.js --once --budget=1` · `npm run check`。
+
+**还剩什么**：① 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）——三个面都点着它、白名单里没有动作，这是设计；
+② `waitItems` **仍然忽略 `skipped`**（只看 `pending`/`deferred`）⇒ 预算跳过**不会**出现在「一直没跑」那一段（这是有意的：
+   它们不是"等某个闸门"，而是"这一轮没预算了"）；但这也意味着**只有聚合面**会提到它们；
+③ 「时钟/自愈类」现在**两种成因共用一个 token**（`clock`）—— 文案分得开，机器面**分不开**（要分开得加 `wait:"budget"` 之类的新 token，会动 `waitItems` 的分类与它的断言，本轮有意不做）；
+④ 余量：`loop_act.js` **309/316**（本轮 +0 行）、`loop_verify.js` **210/212**、`test_loop.js` **264/266**；主文件 roadmap **1220/1500**（本节加完后的实测）。
