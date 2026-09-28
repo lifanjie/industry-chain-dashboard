@@ -406,6 +406,40 @@ chk("★ N112 负向：有一份留证**读不出来** ⇒ `--apply` **拒绝执
   "exit=" + bad112.status + " / unreadable=" + JSON.stringify(jbad112 && jbad112.unreadable) + " / 台账轮数=" + JSON.parse(fs.readFileSync(path.join(d112c, "loop_log.json"), "utf8")).rounds.length);
 try { fs.rmSync(tmp112, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
+/* ---------------- N138. `saveLedger` 的返回键**一个都不许**在重建记录时被丢掉（N112 那一类的通用守卫） ----------------
+ * 来历（2026-09-28 自查）：`loop_core.record()` 是**逐字段重建** `result.ledger` 的
+ *   （`{ok, error, rounds, firstRound, conflict, alien, merged}`）—— N112 就在这里丢过并回的结果 `merged`，
+ *   当时的修法是"**再补一个字段**"，靠一条端到端断言盯着。而同一时刻 `saveLedger` 还返回一个 **`cap`**：
+ *   N51 特意让它带上「**真实生效的**上限」，`record()` 下面那行日志也一直在用它讲「台账已达上限 N 轮」
+ *   ⇒ **人看面有、机器面没有**（只读 `--json` 的 agent 判不了"这份台账被裁到多少轮"）。
+ *   所以本轮不做"再补一个字段"，而是把**不变式**做成守卫：三条返回路径（正常 / 并回 / 撞车另存）的键集
+ *   与真跑一轮记录里的键集**两面相等** —— 少一个 = 写进去了读不到；多一个 = 承诺了一个它从不返回的字段。 */
+sec("N138 · `saveLedger` 的返回键与真跑记录里的 `ledger` 键**两面相等**（少一个 = 写进去了读不到）");
+const LL138 = require(P("src", "core", "loop_ledger.js"));
+const R138 = (n, at) => ({ n: n, at: at || "T" + n, phase: "noop", issues: [], executed: [], ledger: { ok: true } });
+const tmp138 = fs.mkdtempSync(path.join(os.tmpdir(), "loopact138-"));
+const d138a = path.join(tmp138, "a"), d138b = path.join(tmp138, "b");
+fs.mkdirSync(d138a, { recursive: true }); fs.mkdirSync(d138b, { recursive: true });
+const happy138 = LL138.saveLedger(d138a, { version: 1, rounds: [R138(1)] }, {});                     /* ① 正常写（盘上没人） */
+fs.writeFileSync(path.join(d138a, "loop_log.json"), JSON.stringify({ version: 1, rounds: [R138(1), R138(2, "THEIRS")] }, null, 1), "utf8");
+const merged138 = LL138.saveLedger(d138a, { version: 1, rounds: [R138(1), R138(2, "OURS")] }, {});    /* ② 并回 */
+const seq138 = [{ version: 1, rounds: [R138(1), R138(2, "THEIRS")] }, { version: 1, rounds: [R138(1), R138(2, "THEIRS")] }, { version: 1, rounds: [R138(1), R138(2, "THEIRS"), R138(3, "LATE")] }];
+let k138 = 0;
+const flaky138 = Object.assign({}, fs, { readFileSync: (p, enc) => String(p).indexOf("loop_log.json") >= 0 ? JSON.stringify(seq138[Math.min(k138++, 2)]) : fs.readFileSync(p, enc) });
+fs.writeFileSync(path.join(d138b, "loop_log.json"), JSON.stringify(seq138[0], null, 1), "utf8");
+const conflict138 = LL138.saveLedger(d138b, { version: 1, rounds: [R138(1), R138(2, "OURS")] }, { fs: flaky138 });   /* ③ 并回不成 ⇒ 另存 + ok:false */
+const shapes138 = { happy: happy138, merged: merged138, conflict: conflict138 };
+const union138 = Array.from(new Set(Object.keys(happy138).concat(Object.keys(merged138), Object.keys(conflict138))));
+const recKeys138 = Object.keys((await CO.runRound({ root: ROOT, dir: path.join(tmp138, "rec"), probe: false, quiet: true, focus: ["data"], skip: ["data.chain-step"], log: () => { } })).ledger);
+chk("★ N138：三条返回路径（正常 / 并回 / 撞车另存）**逐个**都是记录键集的子集，且 N51 的 `cap` 真的在记录里 —— 少一个就是「写进去了读不到」（N112 丢 `merged`、本轮丢 `cap` 都是这一条）",
+  conflict138.ok === false && !!conflict138.conflict && recKeys138.indexOf("cap") >= 0 && recKeys138.indexOf("cap") === recKeys138.length - 1 &&
+  ["happy", "merged", "conflict"].every(s => Object.keys(shapes138[s]).every(k => recKeys138.indexOf(k) >= 0)),
+  "记录键=" + recKeys138.join(",") + " / 三路径并集=" + union138.join(","));
+chk("★ N138 负向（守卫不许空转）：记录里的键也**不许比 `saveLedger` 能给的更多** —— 多一个 = 承诺了一个它从不返回的字段（否则「把所有键都写死」就能让上面那条恒真）",
+  recKeys138.every(k => union138.indexOf(k) >= 0) && recKeys138.length === union138.length && union138.length >= 8,
+  "记录 " + recKeys138.length + " 个 / 三路径并集 " + union138.length + " 个：" + union138.join(","));
+try { fs.rmSync(tmp138, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+
 /* ---------------- N124. 「已回滚但没有留证记录」既要说**是哪几轮**，也要说清**两面的窗口口径** ----------------
  * 来历（实测 2026-09-28 第 96/97 轮）：`--status` 那句写的是
  *   「另有 1 轮 `已回滚`但**没有留证记录**（多为 N43 之前的轮次）⇒ 那些轮次的改动**取不回**，别在 `loop_botched/` 里找」

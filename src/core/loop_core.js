@@ -348,7 +348,7 @@ function countBlockers(diag) {
  *  ★ N51：**裁剪要说出来** —— 判据用 `firstRound`（现存最早轮号，是**状态**不是计数器 ⇒ 不会重复报、不会数重）。 */
 function record(dir, led, result, deps, log) {
   const rounds = led.rounds.concat([result]); const w = saveLedger(dir, { version: 1, rounds: rounds }, deps);
-  result.ledger = { ok: w.ok, error: w.error, rounds: w.rounds, firstRound: w.firstRound, conflict: w.conflict || 0, alien: w.alien || 0, merged: w.merged || null };   /* ★ N80：并发留证的**路径**要进记录；★ N112：**并回**的结果（`merged`）同样不许在重建记录时被丢掉 —— 丢 `merged` 只有看证据包/解析散文才发现，机器面会把它读成"没并" */
+  result.ledger = { ok: w.ok, error: w.error, rounds: w.rounds, firstRound: w.firstRound, conflict: w.conflict || 0, alien: w.alien || 0, merged: w.merged || null, cap: w.cap == null ? null : w.cap };   /* ★ N80：并发留证的**路径**要进记录；★ N112：**并回**的结果（`merged`）同样不许在重建记录时被丢掉 —— 丢 `merged` 只有看证据包/解析散文才发现，机器面会把它读成"没并"；★ N138：`cap` 是同一类的**第二个**实例（N51 特意让 `saveLedger` 带上"**真实生效的** cap"，而下面那行日志一直在用它讲「已达上限 N 轮」⇒ 机器面此前偏偏读不到它；通用守卫 = `test_loop_ledger_view.js` §N138 的键集两面相等） */
   /* ★ N66：`log()` 在 `--quiet`/`--json` 下是被压掉的（见 N61）⇒ **写失败必须另开一路**（stderr：
    *   stdout 要给 `--json` 保持干净）—— 否则无人值守那一轮只会看到退出码，而它可能正好是 0。 */
   if (!w.ok) { log("  ✗ 台账写入失败：" + w.error + "（本轮结果只在内存里）"); console.error("  ✗ 台账写入失败：" + w.error + "（本轮结果只在内存里）"); } else if (w.firstRound && w.firstRound > (led.firstRound || 1)) log("  ⚠ 台账已达上限 " + (w.cap || LEDGER_CAP) + " 轮：最早的 1.." + (w.firstRound - 1) + " 轮已被裁掉（那些轮次的记录只在 loop_briefs/round-N.md 里，台账里没有了）");

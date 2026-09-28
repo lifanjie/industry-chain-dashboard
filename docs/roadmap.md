@@ -1378,3 +1378,46 @@ N112 当初"不敢加锁"的理由是「锁残留会把无人值守永久卡住�
 ② 并发面还剩一处**有意留的窗口**：`saveLedger` 的"并回前再读一次"之外那个微秒级竞态（N112 的取舍）；
 ③ 余量：`loop_verify.js` **209/212**、`test_loop.js` **264/266**、`loop_act.js` **309/316**、`loop_diag.js` **346/383**、
    `night_core.js` **432/433**、`test_picks.js` **4114/4115**；④ 主文件 roadmap **1321/1500**。
+
+## 三百四十三、`saveLedger` 的返回键在 `record()` 重建记录时被**静默丢掉**（第二个实例：`cap`）—— 把不变式做成守卫（N138）（2026-09-28）
+
+**先观测**：`git log -1` = `54fed3e`（N137）、`git status --porcelain` **空**。
+顺着上一轮"某句话对一条路径成立、对另一条不成立"的线，这轮核**同一个字段在两个面里的可见性**。
+
+**找到了什么**：`loop_core.record()` 是**逐字段重建** `result.ledger` 的 ——
+`{ok, error, rounds, firstRound, conflict, alien, merged}`，而 `saveLedger` 的返回键比它**多一个 `cap`**
+（`writeRounds` 的返回值里有）。那个 `cap` 是 **N51 特意带上的「真实生效的上限」**（方案 §N51 修法①的原话），
+`record()` 下面那行日志也一直在用它讲「台账已达上限 N 轮」 ⇒ **人看面有、机器面没有**：
+只读 `--once --json` 的 agent 判不了"这份台账被裁到多少轮"，而裁剪正是 §N51 要防的静默
+（更早轮次的记录只剩 `loop_briefs/round-N.md`，`cleanup.js` 把那批当孤儿）。
+
+⚠ 这**就是 N112 的同一类**（`record()` 丢并回结果 `merged`）—— 当时只"再补一个字段"、没有通用判据，
+于是同一个坑**第二次**踩。所以本轮不逐个字段打补丁，而是钉**不变式**。
+
+**做了什么**（一处 + 一条通用守卫，不碰任何基线）：
+
+| | 改前 | 改后 |
+|---|---|---|
+| `record()` 重建的键 | `ok,error,rounds,firstRound,conflict,alien,merged`（**7** 个） | 同上 + **`cap`**（写失败时 `null`，与 `merged \|\| null` 同一处置） |
+| 守卫 | 只有 N80 那条**逐个字段**的精确键集（再加字段就得再补一条） | §N138 钉**键集两面相等**：`saveLedger` 的**三条返回路径**（正常 / 并回 / 撞车另存）与**真跑一轮**的记录 —— 少一个 = 写进去了读不到，多一个 = 承诺了一个它从不返回的字段 |
+| 文档 | §七 只列了顶层字段 `ledger` | §七 补一块**嵌套 `ledger`** 的说明（与 `issueDetail[]`/`obs` 同一写法），并明写"别在这里抄键清单，守卫那面对得出来" |
+
+**实测**：
+
+| 判据命令 / 探针 | 实测 |
+|---|---|
+| 改动前（探针直读 `runRound` 的 `result.ledger`） | 记录键 **7** 个；`Object.keys(saveLedger(...))` 含 `cap`（并回路径 `merged,ok,error,rounds,firstRound,cap`） |
+| 改动后 | 记录键 `ok,error,rounds,firstRound,conflict,alien,merged,cap`（**8**）、`cap=200`、`rounds=1`、`firstRound=1` |
+| **负向对照**（临时去掉 `cap` 再跑套件） | §N138 第一条**当场红**：`记录键=…,merged`（7） vs `三路径并集=…,cap,merged,conflict,alien`（8）⇒ 守卫不空转；恢复后绿 |
+| `node test/test_loop_ledger_view.js` | **78 项通过**（76 → 78） |
+| `node test/test_loop_ledger_facts.js` | **72 项通过**（N80 的精确键集钉到 8 个键） |
+| `node scripts/lint.js` / `node scripts/constraints.js --check` | 6 条规则 / 16 条文档数字全 ✓ |
+| `npm run check` | **exit 0** |
+
+**判据命令**：`node test/test_loop_ledger_view.js` · `node test/test_loop_ledger_facts.js` · `npm run check`。
+
+**还剩什么**：① 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）——三个面都点着它、白名单里没有动作，这是设计；
+② 同类**没被守卫覆盖**的地方还剩一处：`--status --json` 顶层键有 N82 的集合相等守卫，而 `rounds[]` 里**嵌套形状**
+   （`issueDetail[]`/`obs`/`ledger`）目前只有 §N138 这一条对得出来，`obs` 那套更深的结构还没有等价守卫；
+③ 余量：`loop_verify.js` **209/212**、`test_loop.js` **264/266**、`loop_act.js` **309/316**、`loop_diag.js` **346/383**、
+   `night_core.js` **432/433**、`test_picks.js` **4114/4115**；④ 主文件 roadmap **1424/1500**（本节加完后的实测）。

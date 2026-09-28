@@ -281,6 +281,11 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
      不是"证据包写失败了"；要看"哪一轮起可信"就用**同一个诚实口径**（`detailFrom` 是针对 `issueDetail` 的同类机制）。
   ② `botched` **只在回滚轮次**出现（门红回滚前留证的那一轮）；其余轮次没有它 ⇒ 读的时候按"没有这件事"处理。
   ⚠ 加字段要同时改这一块，否则 §6 会红。
+  ⚠ **嵌套的 `ledger` = 这一轮记账的结果**（★ N138：`record()` 是**逐字段重建**它的 ⇒ `saveLedger` 返回什么、
+  这里就得有什么，少一个就是"写进去了读不到"。键集**两面相等**由 `test/test_loop_ledger_view.js` §N138 真跑一轮 +
+  三条返回路径（正常 / 并回 / 撞车另存）对出来，别在这里抄一份）：
+  `{ok, error, rounds, firstRound, conflict, alien, merged, cap}` —— `conflict` = 侧文件路径（并回不成才有，否则 `0`）、
+  `alien` = 对方那几轮的轮号（否则 `0`）、`merged` = 并回的结论（否则 `null`）、`cap` = **真实生效**的台账上限（写失败时 `null`）。
   ⚠ **嵌套的 `issueDetail[]` 每条是这个形状**（★ N95：`title` = 这条诊断的**可读结论**，人看那一面
   `loop_core` 打的就是 `[level] id —— title`；此前机器面**只有 id** ⇒ 只读 JSON 的 agent 知道
   `flow.carried` **这个名字**，却不知道这条规则自己写着「**非交易日快照 ⇒ 正常，不是数据问题**」
@@ -834,7 +839,9 @@ node scripts/loop.js --list-actions
   "裁过多少"），`--status` 只说"共 200 轮"⇒ 读者只能以为这个台账一共就跑了 200 轮。而更早轮次的**记录**
   只剩 `loop_briefs/round-N.md`，那正是 `cleanup.js` 当**孤儿**看、可以用显式档位删的那批 ⇒
   不说明就可能**默默删掉唯一证据**（这与 N43/N47 的"留证要看得见"是同一条纪律的第三次应用）。
-  修法：① `saveLedger` 写 `firstRound`（= 文件里现存最早的轮号）并在返回值里带上（同时带上**真实生效的 cap**）；
+  修法：① `saveLedger` 写 `firstRound`（= 文件里现存最早的轮号）并在返回值里带上（同时带上**真实生效的 cap**
+  —— ★ N138：这个 `cap` 当时**只到得了日志**，`record()` 逐字段重建 `result.ledger` 时把它**静默丢掉了** ⇒
+  机器面读不到"裁到多少轮"；N138 起它也在记录里，并有一条"返回键 ⊆ 记录键"的通用守卫）；
   ② `loop_core.record()` 在"现存最早轮号比开工时更大"时点名裁剪（`--status` 侧同理，且**老台账没有该字段也能
   看出来**——靠现存最早轮号兜底）；③ `--status` 的表头也标"现存第 N 轮起（上限裁过）"。
   ⚠ **故意不记"裁掉多少轮"的累计计数器**：多轮循环里 `led.rounds` 是**未裁剪地增长**的（`runLoop` 每轮
@@ -1012,6 +1019,25 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N138（`saveLedger` 的返回键在 `record()` 重建记录时被**静默丢掉**（第二个实例：`cap`）—— 把不变式做成守卫；2026-09-28）**：
+  自查（核 `--json` 的机器面能不能读到"这份台账被裁到多少轮"时发现的）：`loop_core.record()` **逐字段重建**
+  `result.ledger`（`{ok, error, rounds, firstRound, conflict, alien, merged}`），而 `saveLedger` 的返回键比它
+  **多一个 `cap`** —— 那是 **N51 特意带上的「真实生效的上限」**（方案 §N51 的修法① 原话），`record()` 下面那行日志
+  还一直在用它讲「台账已达上限 N 轮」⇒ **人看面有、机器面没有**；只读 `--json` 的 agent 判不了裁剪，
+  而"裁剪"正是 §N51 要防的静默（更早轮次只剩证据包，`cleanup.js` 把那些当孤儿）。
+  ⚠ 这**正是 N112 的同一类**（`record()` 丢 `merged`）——当时只"再补一个字段"、没有通用判据 ⇒ 同一个坑第二次踩。
+  修法（一处 + 一条通用守卫，不碰任何基线）：① `record()` 把 `cap` 一并放进记录（写失败时为 `null`，
+  与 `merged || null` 同一处置）；② 守卫不再逐个字段打补丁，而是钉**不变式**：`saveLedger` 的**三条返回路径**
+  （正常 / 并回 / 撞车另存）的键集与**真跑一轮**记录里的键集**两面相等** —— 少一个 = 写进去了读不到，
+  多一个 = 承诺了一个它从不返回的字段。③ §七 补一块**嵌套 `ledger`** 的说明（与 `issueDetail[]`/`obs` 同一写法），
+  并明写"别在这里抄一份键清单，守卫那面对得出来"。
+  ⚠ **负向对照实测**（证明守卫不空转）：临时把 `cap` 从重建里去掉 ⇒ §N138 第一条**当场红**
+  （`记录键=ok,error,rounds,firstRound,conflict,alien,merged` vs `三路径并集=ok,error,rounds,firstRound,cap,merged,conflict,alien`），
+  恢复后绿。改动前实测：记录键 **7** 个 / 三路径并集 **8** 个（差的就是 `cap`）；改动后 **8 = 8**、`cap=200`。
+  常驻化：`test/test_loop_ledger_view.js` §N138（2 项：三路径逐个是记录键的子集且 `cap` 在记录里 /
+  负向：记录键**不许比并集多**）；`test/test_loop_ledger_facts.js` 的 N80 精确键集钉到 8 个键。
+  判据：`node test/test_loop_ledger_view.js` ⇒ **78 项**（76 → 78）；`node test/test_loop_ledger_facts.js` ⇒ **72 项**；
+  `npm run check` ⇒ **exit 0**。见 roadmap §三百四十三。
 - **N137（`--merge-conflicts --apply` **会写台账却不取锁** —— 三处注释/提示/文档都写着它"只看不写"；2026-09-28）**：
   自查（读 `mergeConflicts()` 时发现的）：`scripts/loop.js` 的行上注释、`--status` 的"拒绝开跑"那句提示、
   `loop_lock.js` 的文件头与方案 §N127 都写着「`--merge-conflicts` 只看不写 ⇒ **不取锁**」——

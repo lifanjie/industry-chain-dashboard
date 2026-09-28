@@ -742,7 +742,7 @@ chk("★ N105（端到端）：只有时钟等待 ⇒ `needsHuman:false`、`atte
   chk("★ N80（端到端）：并发轮次的记录里 `ledger.merged` 点名**对方那一轮**（`alien`）、`ok:true` 且本轮回合**改号**入账（`renumberedFrom`）—— 旧行为是「另存一份侧文件 + ok:false」（活取不回），N112 起并回是首选、侧文件只在并回不成时才出现",
     r23.ledger.ok === true && !!r23.ledger.merged && JSON.stringify(r23.ledger.merged.alien) === "[2]" &&
     r23.ledger.merged.added === 1 && JSON.stringify(r23.ledger.merged.renumbered) === '[{"from":2,"to":3}]' &&
-    Object.keys(r23.ledger).join(",") === "ok,error,rounds,firstRound,conflict,alien,merged",
+    Object.keys(r23.ledger).join(",") === "ok,error,rounds,firstRound,conflict,alien,merged,cap",
     "keys=" + Object.keys(r23.ledger).join(",") + " / merged=" + JSON.stringify(r23.ledger.merged));
   /* ★ N114：本套件把 N113/N114 那两节搬去 `test_loop_manual_cli.js`（本套件当时 835 行、越过 lint 的
    *   800 硬上限）⇒ **这里补回等价强度的台账事实判据**，好让 N35 守卫的站点下限（62）**不必往下调**
