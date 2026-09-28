@@ -265,6 +265,21 @@ const chk = H.chk, sec = H.sec;
     "phase=" + r145.phase + " / 轮内两处警告=" + lines145b.filter(l => /起点门禁/.test(l)).length + " 条 / 回滚行带因果=" +
       lines145b.some(l => /代码侧门禁未过/.test(l) && /未必/.test(l)));
 
+  /* ★ N148：**一轮的参数身份**（`--focus`/`--skip` 的生效值）必须进记录 —— 此前台账 42 轮里**一个键都不带**，
+   *   于是"这一轮计划为什么这么短"事后解释不了、也复现不了（`--focus=data` 那轮与默认那轮从台账上看不出区别）。 */
+  const lines148 = [];
+  const r148 = await CO.runRound(runOpts(dataRepo({}), { focus: ["gate"], skip: ["fixer.shell-cache-bump"], probe: false, log: (s) => lines148.push(String(s)) }));
+  chk("★ N148：`--focus`/`--skip` 的**生效值**进记录，且轮内打印它们（参数身份 = 复现与解释的前提）",
+    JSON.stringify(r148.focus) === '["gate"]' && JSON.stringify(r148.skip) === '["fixer.shell-cache-bump"]' &&
+    /本轮参数：focus=gate · skip=fixer\.shell-cache-bump/.test(lines148.join("\n")),
+    "focus=" + JSON.stringify(r148.focus) + " / skip=" + JSON.stringify(r148.skip) + " / 参数行=" + (lines148.filter(l => /本轮参数/.test(l))[0] || "（没有）").trim().slice(0, 80));
+  const lines148b = [];
+  const r148b = await CO.runRound(runOpts(dataRepo({}), { probe: false, log: (s) => lines148b.push(String(s)) }));
+  chk("★ N148 负向（默认值也要有值，不许省键）：默认轮 `focus` = 全部 FOCUS（不是 undefined/空）、`skip` = `[]`，且参数行如实说「全部（默认）· 无」",
+    Array.isArray(r148b.focus) && r148b.focus.length === require(P("src", "core", "loop_diag.js")).FOCUS.length &&
+    JSON.stringify(r148b.skip) === "[]" && /本轮参数：focus=全部（默认） · skip=无/.test(lines148b.join("\n")),
+    "focus=" + JSON.stringify(r148b.focus) + " / skip=" + JSON.stringify(r148b.skip));
+
   /* ★ N147：R2 丢掉的代码/agent 动作**必须在人看面上说出来** —— N44 管 `--focus`、N45 管 `--skip`，
    *   这是第三种「计划被参数之外的东西砍了」：起点脏 / git 读不到。实测旧行为**一声不吭** ⇒ `--dry` 只印
    *   「计划 0 个动作」+「没有可用动作」，读起来像"白名单修不了"，而真相是"有动作、被起点状态挡下"

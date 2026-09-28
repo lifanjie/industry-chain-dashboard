@@ -14,7 +14,7 @@
 > · [docs/roadmap/2026-Q3-5.md](2026-Q3-5.md) —— 33 节（§一百七十 → §二百零二），2387 行
 > · [docs/roadmap/2026-Q3-6.md](2026-Q3-6.md) —— 58 节（§二百零三 → §二百六十），2470 行
 > · [docs/roadmap/2026-Q3-7.md](2026-Q3-7.md) —— 59 节（§二百六十一 → §三百一十九），2485 行
-> · [docs/roadmap/2026-Q3-8.md](2026-Q3-8.md) —— 3 节（§三百二十 → §三百二十二），162 行
+> · [docs/roadmap/2026-Q3-8.md](2026-Q3-8.md) —— 11 节（§三百二十 → §三百三十），574 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -27,426 +27,6 @@
 本轮目标：把看板从"信息齐全的盘面"推进到**"可回溯、可验证、会主动提醒"的决策台"**。
 
 ---
-
-## 三百二十三、还拆分债：`loop_core.js` 450 = 基线 445 + 容差 5、**余量 0** ⇒ 把「phase 派生」搬出来（N118）（2026-09-28）
-
-**先观测**：`git log -1` = `7f2e575`（N117）、`git status --porcelain` **空**；
-`node scripts/loop.js --once --dry` ⇒ 诊断 7 条、**exit 0**、`门禁探针 lint：全绿`。
-上一轮结束时逐文件量长度，**四个文件都只剩 ≤1 行余量**：
-
-| 文件 | 现况 | 后果 |
-|---|---|---|
-| `src/core/loop_core.js` | **450**（基线 445 + 容差 5） | **余量 0** —— 加一行就判违例 |
-| `src/core/loop_diag.js` | 382（基线 378） | 余量 1 |
-| `src/core/night_core.js` | 432（基线 428） | 余量 1 |
-| `test/test_picks.js` | 4114（基线 4110） | 余量 1 |
-
-**做了什么**：按本仓纪律（热点文件只许拆分）先把**最贴顶**的那个拆开 —— 把 `runRound` 里的「phase 派生」
-整块（约 65 行：`if/else if/else` 全链 + 回滚前留证 + 数据侧记账）搬进新模块 `src/core/loop_phase.js`。
-
-| | 改前 | 改后 |
-|---|---|---|
-| `src/core/loop_core.js` | **450 行** | **394 行**（回到基线 445 以内） |
-| `src/core/loop_phase.js` | （不存在） | **92 行** |
-
-⚠ **只搬不改**：每一条分支的判据、日志文案、`needsHuman` 的置位一字未动；`committed`/`verified` 那两个
-**取值形状**也照搬（提交清单与提交动作强耦合，仍留在 `loop_core`，它接着把形状改写成真结论）。
-
-⚠ 这块是审计里**最要紧**的一段：A1（全失败必须 `failed`，旧实现的默认 ok 会让失败看起来成功）、
-A7 第二形态（计划非空但动作全被挡下时，若还有 blocker **必须记 `blocked`**）、
-A3 残留（**只有**数据侧没复核成功时**绝不回滚**已过 `npm run check` 的代码）、
-N2（硬判据失败 ⇒ 即使代码提交了退出码也非 0）、N43（回滚**之前**先留证）、N103（回滚**没成功**也要人看）。
-⇒ 搬完**立刻补上它此前没有的直测**：
-
-| 判据（`test_loop_round.js` §0，注入假 git 运行器） | 实测 |
-|---|---|
-| `okActs` 全失败 | `failed` + `stop` |
-| 动作全被挡下 + **有** blocker | **`blocked`**（不是 deferred、更不是收敛） |
-| 动作全被挡下 + **无** blocker | `deferred`（与上面是两句不同的话） |
-| git 中途读不到 | `unsafe` + `stop` + **`needsHuman`** |
-| 代码侧门禁未过 | **留证被调用**、`failed`；回滚**成功**时 `needsHuman` **不**置位 |
-| 回滚**没成功**（树没被还原） | `needsHuman` **必须**置位（N103 —— 判据不能只看 phase，两种情形 phase 都是 `failed`） |
-| 代码过门、只有数据侧没复核成功 | **不回滚代码**、记 `dataUnverified`，硬判据失败再叠 `dataHardFail` |
-| `need:none` | `nochange` + `stop` |
-| 负向：上面每支的 phase 都必须落在 R10 那 8 个取值里 | 通过 |
-
-⚠ **机械注意**：`revert()` 会**真发** `git reset` / `git checkout -- .` ⇒ 单测必须注入假运行器，
-否则单测会去动真工作区（本节已注入）。
-
-⚠ 顺手被门禁抓出一处**判据自身的漂移**：`constraints` 的 `loop-phases`（口径 =「`result.phase` 被赋值的取值个数」）
-**只扫 `loop_core.js`** ⇒ 搬走后从 **8 掉到 5**。这不是「phase 变少了」，是**判据的真相源写死在文件名上** ——
-已把它改成**两个文件都读**（口径不变），当场回到 8。这正是 ⓖ 那条 claim 想防的事，只不过这次它抓到的是**自己**。
-
-**实测**：
-
-| 判据命令 | 实测 |
-|---|---|
-| `node test/test_loop_round.js` | **44 项通过**（35 → 44：新增 §0 八项 + 两条负向） |
-| 11 套其余环路套件 | **全部 exit 0** |
-| `node scripts/constraints.js --check` | 通过（`loop-phases` **8** / `src-modules` **88**） |
-| `npm run check` | **exit 0**，**277.4s** |
-
-**判据命令**：`node test/test_loop_round.js` · `node scripts/constraints.js --check` · `npm run check`。
-
-**还剩什么**：① **加锁**仍未做（要拍板"锁死了谁清"）；② 健康 `error` 的剩余成因**在上游**（09-28 07:05 整轮抓取 0 只 + 东财限流降级腾讯）；
-③ 拆分债：`loop_diag.js` **382/383**、`night_core.js` **432/433**、`test_picks.js` **4114/4115** —— 都只剩 **1 行**，
-下一轮动它们之前得先拆；`loop_core.js` 本轮已从 450 降到 **394**（腾出 56 行）。
-
-## 三百二十四、计划行只印 `why` ⇒ 同一动作的多条计划行印成**两行一模一样的字**（N119）（2026-09-28）
-
-**先观测**：`git log -1` = `5e1e0c5`（N118），但 `git status` 有 **1 个改动** ——
-那是上一轮 `npm run check` 在**提交之后**重生成的 `docs/结构体检报告.md`（`docs/` 2472 → 2479 KB，我自己文档改动的字节）。
-先把它单独提交（`1453ad5`）让树上干净，否则观测会立刻报 `git.dirty` ⇒ 本轮禁用代码动作。
-
-**找到了什么**：N114/N115 把健康面点亮之后，带凭据跑一轮看到的**计划变多了**（4 条），于是逐条读那 4 行 —— 读到两行：
-
-```
-→ agent.dossier：自动修复已被证明无效 ⇒ 交出去；**不许**因为「这一轮恰好没观测到它」就变成没有动作的「收敛」
-→ agent.dossier：自动修复已被证明无效 ⇒ 交出去；**不许**因为「这一轮恰好没观测到它」就变成没有动作的「收敛」
-```
-
-**逐字相同**。而它们是**两件不同的事**（`loop.repeat:flow.carried` 与 `loop.repeat:health.unobserved` 各发一条，
-`args.topic` 不同）—— 「该修哪个」正是这两行要给的信息。
-查因：计划行渲染写的是 `p.action + (p.args && p.args.step ? " […]" : "") + "：" + p.why` ——
-**身份后缀写死只取 `step`**，而 `agent.dossier` 的身份在 `topic` 上 ⇒ 它的行永远是空标签；
-`data.chain-step` 因为身份正好是 `step` 所以一直看得见（**只有一条路被印对了**）。
-
-**做了什么**：身份后缀取 `topic`/`step`/`which`（本仓动作实际用到的身份键，与 `plan()` 的**去重口径同源** ——
-去重按整个 `args` 分身份，显示至少要能区分同一个 `action` 的多条）。实测改后四行**两两可区分**：
-
-```
-→ data.chain-step [sectors]：…
-→ data.chain-step [sentiment]：掉队
-→ agent.dossier [repeat:flow.carried]：…
-→ agent.dossier [repeat:health.unobserved]：…
-```
-
-⚠ **本轮撞到的门禁正反馈**（值得记）：第一版把 `actTag` 放进 `loop_diag.js`，而那个文件贴死长度棘轮
-（基线 378 + 容差 5）—— 我加了 14 行（其中 13 行是注释）⇒ 当场 **+18 判违例**；违例让诊断多出一条
-blocker `gate.red`、退出码非 0 ⇒ **那一轮的计划里 agent 动作全被门禁挡下**（计划从 4 条掉到 2 条）。
-也就是说：**写坏一行，下一轮观测立刻看得见** —— 这正是"失败必须是失败"设计的样子。
-已把 `actTag` 挪到有余量的 `loop_core.js`（395 → 399，余量仍 46）。
-
-**实测**：
-
-| 判据命令 | 实测 |
-|---|---|
-| `node test/test_loop_report.js` | **86 项通过**（84 → 86：新增 §N119 两条 —— 一条断言"同动作同 why、只有 `topic` 不同的两条**都要在计划里**"，一条静态锁住那行选择器不再是写死的 `step`） |
-| `node scripts/loop.js --once --dry --health-session=data/sessions.json` | 4 条计划**两两可区分** |
-| 12 套环路套件 | **全部 exit 0** |
-| `npm run lint` | ✓（`loop_diag.js` 回到 **382/383**） |
-| `npm run check` | **exit 0**，**273.3s** |
-
-**判据命令**：`node test/test_loop_report.js` ·
-`node scripts/loop.js --once --dry --health-session=data/sessions.json` · `npm run check`。
-
-**还剩什么**：① **加锁**仍未做（要拍板"锁死了谁清"）；② 健康 `error` 的剩余成因**在上游**（09-28 07:05 整轮抓取 0 只 + 东财限流降级腾讯）；
-③ 拆分债：`loop_diag.js` **382/383**、`night_core.js` **432/433**、`test_picks.js` **4114/4115** —— 都只剩 **1 行**。
-
-## 三百二十五、把环路点名的两件事**做掉**（数据侧自愈，无代码改动）（N120）（2026-09-28）
-
-**先观测**：`git log -1` = `d01362a`（N119）、`git status --porcelain` **空**；
-`node scripts/loop.js --once --dry` ⇒ 诊断 7 条（blocker 0）、**exit 0**；
-带凭据跑 ⇒ `健康 error`、计划 **4 条**（`data.chain-step [sectors]`(force) / `[sentiment]` + 两条 `agent.dossier`）。
-本轮**不做代码改动** —— 把环路已经点名、且走既有生成器就能修的两件事做掉，并逐条核**动作真的有效**。
-
-**做掉的两件**（都不手改 `data/`，全走 `close_chain --only=<step>`）：
-
-| 动作 | 判据 | 实测 |
-|---|---|---|
-| `node src/server/close_chain.js --only=sentiment` | 情绪/资金面逐日存档落后 1.9 天（最近一份 09-26，09-27/09-28 两个交易日缺） | **OK 0.0s** ⇒ 写出 `sentiment/20260928.json`（守卫 15:05 已过、当天未存档 ⇒ 是**该做而没做**的那一步） |
-| `node src/server/close_chain.js --only=sectors` | 健康面「板块资金流本轮来自**腾讯降级源**」+ 板块列表沿用旧份 | **OK 29.1s** ⇒ `sectors_data.js` 刷新；两融独立复核 **411/411 完全一致 / 最大差 0 元** |
-
-**逐条核对效果**（环路自己的判据，不是我的说法）：
-
-| 健康项 | 改前 | 改后 |
-|---|---|---|
-| 板块资金流 | `2026-09-27` | **`ok 2026-09-28`** |
-| `chain.step-lag` 那一步（sentiment 落后 1.9 天） | warn | **消失**；回落成 `loop.repeat:chain.step-lag`（"已连续 6 轮未消"的自省条） |
-| 计划里的 `data.chain-step [sectors]` | 在计划里（force） | **动作达成后自行消失**（不再是计划里的一条） |
-
-⚠ **动作会自己收敛**这条值得记：做完之后那条 `data.chain-step [sectors]` 从计划里**没了** ——
-既不是被我手工删掉，也不是被 `--skip` 掉，而是**判据不再命中**。也就是说"计划"确实跟着事实走，
-不是一份写死的待办清单。
-
-⚠ **剩余的健康 `error` 逐条归因**（都不是代码缺陷、也不该由循环再打上游）：
-① `最近一次快照抓取失败（07:05 整轮 0 只）` —— 已保留上次有效快照，且**今天 14:45 的快照是好的**（行情快照 205 分钟前更新）；
-② `东财限流：实时行情已熔断（约 1 分钟后重试；冷却期内走腾讯+新浪兜底）` —— 上游侧、**有熔断退避**（`upstream_backoff` 的唯一实现）；
-③ `历史存档 18/20 天覆盖不足` —— 那是**既有的数据质量**问题（早期若干天被标 `partial`），`snapshot_health` 已如实报出、多日对比会自动跳过；
-④ `loop.repeat:health.unobserved`（连续 16 轮）—— N114/N115 已给出**可行动**的点亮方式（`--health-session`），**要不要给凭据是运维的决定**，不是缺陷。
-
-⚠ **顺手记一条反复出现的运维事实**（本仓自己造成的）：`npm run check` 会重生成 `docs/结构体检报告.md`，
-它是**入库的**且内容含 `data/` 的文件数与体积 ⇒ **每次跑完门禁，工作区就不是干净的**（本轮那次是
-`data/` 123 → 124 文件 / 42462 → 42466 KB，正是上面那个新存档）。后果是：**紧接在门禁之后跑循环，
-`git.dirty` 会禁用全部代码动作** —— 这正是 R2 门禁该做的（起点不干净就不许回滚），但要知道
-"干净起点"在门禁之后需要**先把这份生成物提交掉**。本轮据此把报告单独提交（见下）。
-
-**实测**：
-
-| 判据命令 | 实测 |
-|---|---|
-| `node scripts/loop.js --once --dry --health-session=data/sessions.json` | 计划 4 → **4**（但 `[sectors]` 那条**换成**了 `agent.dossier [repeat:chain.step-lag]`，`[sentiment]` 消失）；健康 error **仍在**（上游侧，见上） |
-| `node src/server/close_chain.js --only=sentiment` / `--only=sectors` | **OK 0.0s** / **OK 29.1s** |
-| `npm run check` | **exit 0**，**266.3s** |
-| 12 套环路套件 | 全部 exit 0（本轮无代码改动，随门禁跑） |
-
-**判据命令**：`node scripts/loop.js --once --dry --health-session=data/sessions.json` ·
-`node src/server/close_chain.js --only=sentiment` · `node src/server/close_chain.js --only=sectors` · `npm run check`。
-
-**还剩什么**：① **加锁**仍未做（要拍板"锁死了谁清"）；② 健康 `error` 的三条成因**都在上游或既有数据质量**（见上表），
-循环再打上游只会自伤（R6）；③ 拆分债：`loop_diag.js` **382/383**、`night_core.js` **432/433**、`test_picks.js` **4114/4115**。
-
-## 三百二十六、同一件事两个相反说法：`data.chain-step` 同时躺在「一直没跑」与「在等步骤守卫放行」两桶里（N121）（2026-09-28）
-
-**先观测**：`git log -1` = `204da52`（N120）、`git status --porcelain` **空**；
-`node scripts/loop.js --once --dry` ⇒ 诊断 7 条（blocker 0）、**exit 0**；
-`npm run loop:status` ⇒ **需要人工确认 3 项**。就在读这句话时，读到它自己前后矛盾：
-
-> 最近 10 轮里有 **10 个动作一直没跑**（等开闸 / 等 agent）；另有 **20 个**只是**在等步骤守卫放行**（如未到收盘）
-> —— 那类会自己好、**不用你管**
-
-**同一件事两个相反说法**，而前一句是**吓人**的那一个。`--status --json` 坐实：
-
-```
-waits（要人决定）      = data.chain-step ×10
-waitsClock（会自己好） = data.chain-step ×20
-```
-
-**找到了什么**：同一个 `data.chain-step` **同时落在两桶**里。查因：`waitItems()` 按**每条记录**的 `x.wait`
-分类，`wait !== "clock"` 一律归 `human`（"判不了就算要人看"，N105 那条纪律），而真台账里
-**第 27–35 轮的 `data.chain-step` 是老记录（没有 `wait` 字段）、第 36 轮记了 `wait:"clock"`** ⇒
-同一个动作**跨轮两桶都进**，于是「一直没跑」的计数里混进了**已经证明会自己好**的那个动作。
-
-**做了什么**（一条，在 `waitItems()` 里）：**`clock` 里的动作从 `human` 里去掉** ——
-同一动作一旦**有过**"会自己好"的记录，就不该再被算成"一直没跑"。
-⚠ **不是放宽判据**：`clock` 只由**明确写过 `wait:"clock"`** 的记录产生，没有任何 clock 记录的动作照旧全算 `human`
-（N105 那句"判不了就宁可要人看"原样成立）。改后两桶的 `action` 集合**不相交**：
-
-| | 改前 | 改后 |
-|---|---|---|
-| `waits`（要人决定） | `data.chain-step ×10` + `agent.dossier` | **只剩 `agent.dossier`** |
-| `waitsClock`（会自己好） | `data.chain-step ×20` | `data.chain-step ×20`（不变） |
-| 那句汇总 | 「有 **10** 个动作一直没跑」 | 「有 **4** 个动作一直没跑」 |
-| 人看面的明细行 | 「一直没跑（10 个）：agent.dossier、**data.chain-step**」 | 「一直没跑（4 个）：agent.dossier」 |
-
-⚠ **N110 的判据为什么不响**：它只造了**一轮**（`windowSize:1`），而病灶只在**同一个动作跨轮**出现不同 `wait`
-时才现形 —— 单轮夹具里不可能复现。补的守卫因此专门造**两轮**（老记录无 `wait` + 新记录 `clock`），
-外加"两桶 `action` 集合不相交"与一条**真台账端到端**（`--status --json`）。
-
-**实测**：
-
-| 判据命令 | 实测 |
-|---|---|
-| `node test/test_loop_ledger_view.js` | **54 项通过**（51 → 54：新增 §N121 三条） |
-| `npm run loop:status` | 那句汇总从「**10** 个动作一直没跑」变成「**4** 个动作一直没跑」；明细只剩 `agent.dossier`；另一行仍如实报 `data.chain-step` 那 20 个"会自己好" |
-| `node scripts/loop.js --status --json` | `waits` = `[agent.dossier]` / `waitsClock` = `[data.chain-step]`（**不相交**） |
-| 12 套环路套件 | **全部 exit 0** |
-| `npm run check` | **exit 0**，**275.2s** |
-
-**判据命令**：`node test/test_loop_ledger_view.js` · `npm run loop:status` · `node scripts/loop.js --status --json` · `npm run check`。
-
-**还剩什么**：① **加锁**仍未做（要拍板"锁死了谁清"）；② 健康 `error` 的三条成因**都在上游或既有数据质量**；
-③ 拆分债：`loop_diag.js` **382/383**、`night_core.js` **432/433**、`test_picks.js` **4114/4115** —— 都只剩 **1 行**。
-
-## 三百二十七、还拆分债：`loop_diag.js` 382 = 基线 378 + 容差 5（只剩 1 行）⇒ 叶子小工具搬进 `loop_diag_conds.js`（N122）（2026-09-28）
-
-**先观测**：`git log -1` = `b4ea529`（N121）；
-`node scripts/loop.js --once --dry` ⇒ 第 **37** 轮、诊断 **7 条**（blocker **0**）、计划 **0 个动作**、**exit 0**（工作区 5 项改动 ⇒ 本轮禁用代码动作）；
-`npm run loop:status` ⇒ 台账 **36 轮**、**需要人工确认 3 项**（连续 ≥3 轮未消 **5 项**：`flow.missing-old`/`flow.carried`/`flow.missing-recent` 各 **36**、`health.unobserved` **16**、`chain.step-lag` **6**）。
-本轮**不碰数据**：近 7 天缺口只有"个别票（多为停牌）"那一类，R6 明确不为它打上游（`20260923 1/917`、`20260924 1/929`），
-只有一条更早的 `flow.missing-old`（`20260915 1/792`）—— 也够不上自动动作 ⇒ 全部工作量落在**代码侧的拆分债**。
-
-**找到了什么**：`node scripts/lint.js` 的"提示"段一直点名三处只剩 1 行余量的热点文件，其中 `src/core/loop_diag.js`
-= **382 行 = 基线 378 + 容差 5**。而它恰恰是环路**最常改**的文件（诊断规则表 `RULES` 住在那儿）⇒ 下一轮加一条规则就会被判违例。
-
-**做了什么**（一次**纯机械提取**，两个动作都**不碰任何基线**）：
-
-| | 改前 | 改后 |
-|---|---|---|
-| `src/core/loop_diag.js` | 382 行（余量 **1**） | **376** 行（余量 **7**） |
-| `src/core/loop_diag_conds.js` | — | **34** 行（新文件，未入基线、未超 800 上限） |
-| `src/core/` 模块数 / 全仓 `src/` | 49 / **88** | 50 / **89**（`AGENTS.md` 同步：十三件 → **十四件**） |
-
-搬走的是**叶子**：`pct`/`fmtList`（纯格式化）、`recently`（**仍只转调** `loop_observe.withinRecent` —— A18 那条"唯一实现"不许再抄第二份日期解析，
-实现随之跟着搬，主文件**不再直接** require `loop_observe`）、`recentGaps`/`broadGap`/`recentBroad`、`isNonTrade`、`stepOf`/`stepLabel`。
-主文件 `require("./loop_diag_conds.js")` 解构进来**再导出** ⇒ `DG.*` 的对外面**一字不改**
-（`test_loop.js` 一直在直接调 `DG.gateActions`/`DG.healthActions`/`DG.issueDetailOf`，"再导出"是硬要求，有常驻判据钉着）。
-
-⚠ **拆分过程本身又踩了自己一次**：给这批叶子补的 4 条常驻判据一开始塞进 `test/test_loop.js`，而**那个套件同样贴死长度棘轮**
-（基线 261 + 容差 5 ⇒ 上限 266）⇒ `npm run lint` 报
-`[file-length] test/test_loop.js 从 261 行涨到 290 行（+ 29 > 容差 5）：热点文件只许拆分、不许加长`。
-按同一条规则把这 4 条**搬到** `test/test_loop_report.js`（**读数诚实性**）—— 题材也对得上：这些叶子工具**决定运维读到的字**
-（百分比与清单怎么写、哪条缺口够"规模"才报、非交易日搬移别报成故障、证据里的步骤名）。
-搬完 `test_loop.js` 回到 **265 行 / 56 个断言站点**（= 基线 56，未下降）。
-
-**实测**：
-
-| 判据命令 | 实测 |
-|---|---|
-| `node test/test_loop.js` | **56 项通过**（回到基线 56，未下降） |
-| `node test/test_loop_report.js` | **90 项通过**（86 → 90，§N122 四条：`pct`/`fmtList`、`broadGap`+`recently`/`recentGaps`/`recentBroad`、`isNonTrade`+`stepOf`/`stepLabel`、主文件再导出同源） |
-| `node scripts/lint.js` | 改前 **1 处违例**（`test_loop.js` 261 → 300）⇒ 改后 **✓ 6 条规则全通过**（基线 115 个文件、0 个超基线） |
-| `node scripts/check_requires.js` | **214** 个 .js / **375** 处静态 require 全部指向真实文件 |
-| 结构门禁 `node scripts/structure_audit.js --check` | src 模块 **89**、**未测模块 0/89**、无反向依赖/环/根目录残留 |
-| `npm run assert-counts` | 24 个套件运行期项数**全部未下降**（`test_loop.js` 56 = 基线 56；`test_loop_report.js` 90 ≥ 84） |
-| `npm run check` | **exit 0**（`docs/结构体检报告.md` 随之重生：`0/88` → `0/89`） |
-
-**判据命令**：`node test/test_loop.js` · `node test/test_loop_report.js` · `node scripts/lint.js` · `node scripts/check_requires.js` · `npm run check`。
-
-**还剩什么**：① 拆分债只剩**三处**贴着上限 —— `night_core.js` **432/433**（1 行）、`test_picks.js` **4114/4115**（1 行）、
-`loop_git.js` **237 = 232 + 5**（**0 行**，N122 之前就在容差边界上）；② `test_loop.js` 的断言站点正好等于基线 **56**
-⇒ 它下一步只能是**整节搬出去**（不是压缩）；③ **加锁**仍未做（要拍板"锁死了谁清"）；
-④ `health.unobserved` 连续 **16** 轮（本轮没探健康面；给凭据/`--health-session` 即可点亮）、
-`loop.repeat:chain.step-lag` 连续 **6** 轮（本轮诊断里**没有** `chain.step-lag` 本体 —— N120 已把产物刷到 09-28 ——
-是台账历史轮次让它升级成 warn；要看清得看 `--status --json` 的 `waits`/`waitsClock` 两桶）。
-
-## 三百二十八、合成的自省条目说「已连续 N 轮未消」，而它**本轮根本没被观测到**（N123）（2026-09-28）
-
-**先观测**：`git log -1` = `4ab7030`（N122）、`git status --porcelain` **空**；
-`node scripts/loop.js --once --dry` ⇒ 第 37 轮、诊断 **7 条**（blocker 0）、计划 **2 个动作**（都是 `agent.dossier`）、**exit 0**；
-`npm run loop:status` ⇒ 台账 **36 轮**、**需要人工确认 3 项**。**病灶就在这 7 条的标题里**：
-
-```
-[warn]（⇧ 已升级：原等级 info → warn，连续 6 轮未消） loop.repeat:chain.step-lag
-       —— `chain.step-lag` 已连续 6 轮未消（自动修复无效）
-```
-
-读起来像"这条现在还坏着"。可是**本轮诊断的 id 列表里没有 `chain.step-lag`** —— N120 那轮刷新产物之后它早就不在了
-（`node scripts/loop.js --once --dry --json` 的 `rounds[0].issues` 里只有 `loop.repeat:chain.step-lag`，**没有**它的本体）。
-同一轮里 `loop.repeat:flow.carried`（连续 **36** 轮）一模一样。**我是靠去读 `loop_diag.js` 的源码才知道这一支的语义的**
-（`base` 不存在 = 本轮没观测到）—— 这正是不该让运维做的事。
-
-**这一支一点都不罕见**：全台账 36 轮里有 **10 轮（28 %）**记着 `loop.repeat:*`
-（`health.warn` 7 轮、`repo.clean` 2、`health.unobserved` 1、`picks.dossier` 1）—— 每 4 轮就有 1 轮的这个格子是"说它还坏着、其实已经不在了"。
-
-**做了什么**（**只改措辞**，判据一个字没动）：
-
-| | 改前 | 改后 |
-|---|---|---|
-| `title` | `` `chain.step-lag` 已连续 6 轮未消（自动修复无效） `` | `` `chain.step-lag` 台账里已连续 6 轮未消，但**本轮没有再观测到它**（自动修复无效 ⇒ 交人工/agent） `` |
-| `evidence` | 「台账里最近 6 轮都命中同一条 ⇒ 升级为人工/agent 处理，别再加一轮同样的动作」 | 「…；**本轮诊断里没有它** ⇒ 别照旧重打同一个动作 —— 连续计数只在**真跑记账**时才归零（`--dry` 不写台账，所以它会一直挂在这里）」 |
-| `level` / `actions` / `repeated` / `baseLevel` | `warn` / `agent.dossier` / 6 / `info` | **一字不动** |
-
-⚠ **不是放宽**：走到合成分支（`base` 不存在）**本身就等于**"本轮没观测到"，写出来只是把已有的事实说成话；
-动作照旧发、等级照旧 `warn`（N25 那条"**不许**因为「这一轮恰好没观测到它」就变成没有动作的「收敛」"原样成立，
-有负向判据钉着）。顺带说清**怎么才会归零**：`--dry` 不写台账 ⇒ 这个连续计数会一直挂着，真跑一轮记账才会清。
-
-**实测**：
-
-| 判据命令 | 实测 |
-|---|---|
-| `node scripts/loop.js --once --dry --json` | 两条合成条目都变成新句；`rounds[0].issues` 里**有** `loop.repeat:chain.step-lag`（连续 6）/`loop.repeat:flow.carried`（连续 36），**都没有**本体 ⇒ 「本轮没有再观测到」与 `issues` 自洽 |
-| `node test/test_loop_report.js` | **96 项通过**（90 → 96：§N123 六条，含两条负向与两条**真 CLI 端到端**） |
-| `node test/test_loop.js` | **56 项通过**（未下降） |
-| `node scripts/lint.js` | ✓ 6 条规则全通过（`loop_diag.js` **376 → 379** 行；基线 378、补丁上限 383 ⇒ 余 **4** 行） |
-| `npm run check` | **exit 0** |
-
-**判据命令**：`node scripts/loop.js --once --dry --json` · `node test/test_loop_report.js` · `node scripts/lint.js` · `npm run check`。
-
-**顺手跑一轮真跑（第 37 轮记账）**：这一轮的计划里**只有 2 个 `agent.dossier`**（`--dry` 之外无代码/数据动作 ⇒ 不需要 `--auto-commit`，
-零代码改动、无东西可回滚），`node scripts/loop.js --once` ⇒ **exit 0、`deferred`、用时 1.3s**、证据包 `data/loop_briefs/round-37.md` 写成。
-效果是**记账终于与数据面一致**：`chain.step-lag`/`flow.carried` 两条**连续计数归零**（新记的这轮里没有它们），
-`npm run loop:status` 的「连续 ≥3 轮未消」从 **5 项 → 3 项**（只剩 `flow.missing-old` 37、`health.unobserved` 17、`flow.missing-recent` 37 —— 都是**本轮真在**的常态项）。
-⚠ 这也说明一件运维要知道的事：**只跑 `--dry` 永远不会让连续计数归零**（它不写台账）—— 上面那句提示就是为这件事写的。
-
-**还剩什么**：① `--status` 那句「另有 N 轮 `已回滚`但**没有留证记录**」是**全台账**口径且**不点轮号** ——
-实测那 1 轮是**第 3 轮**（早在 §N43 的留证机制之前），而聚合面按 §N58 只数最近 10 轮（= 0）⇒
-两面窗口不同却没写出来，运维只能看到一句永远在的字（下一轮候选）；
-② 拆分债：`night_core.js` **432/433**、`test_picks.js` **4114/4115**（各 1 行）、`loop_git.js` **237 = 232 + 5**（**0 行**）；
-③ **加锁**仍未做（要拍板"锁死了谁清"）；④ `health.unobserved` 连续 **17** 轮是**有意**的 ——
-没给凭据/`--health-url` 时不猜本机端口（`scripts/loop.js` 里明写着这个决定），要点亮就给 `--health-session=<数据根>/sessions.json`。
-
-## 三百二十九、「已回滚但没有留证记录」不点名轮号、还替读者猜成因（N124）（2026-09-28）
-
-**先观测**：`git log -1` = `96ec643`（N123）、`git status --porcelain` **空**；
-`node scripts/loop.js --once --dry` ⇒ 第 **38** 轮、诊断 **5 条**（blocker **0**）、计划 **0 个动作**、**收敛**、**exit 0**
-（N123 那轮的真跑记账把 `chain.step-lag`/`flow.carried` 两条的连续计数归零了，所以这一轮不再有 `loop.repeat:*`）；
-`npm run loop:status` ⇒ 台账 **37 轮**、**需要人工确认 3 项**、连续 ≥3 轮未消 **3 项**。
-读 `--status` 时停在这一行上：
-
-```
-· 另有 1 轮 `已回滚`但**没有留证记录**（多为 N43 之前的轮次）⇒ 那些轮次的改动**取不回**，别在 `loop_botched/` 里找
-```
-
-**找到了什么**（三个问题叠在一句话里）：① **没有轮号** —— 想知道是哪一轮只能自己去翻 37 轮台账（实测那是**第 3 轮**）；
-② 括号里是**对成因的猜测**（「多为 N43 之前的轮次」），不是查出来的事实；
-③ 聚合面按 §N58 的窗口纪律**一句都不说**（那 1 轮在最近 10 轮之外，§N93 那张表把 `revertedNoEvidence` **有意**排除在
-"载荷有、聚合面必须收"之外）⇒ 读的人不知道"为什么上面那行不提这件事"，只能怀疑是漏了。
-而**机器面更弱**：`--status --json` 只给一个计数，`rounds` 也只是**条数** ⇒ 只读 JSON 的 agent 连"这是新出的还是老账"都判不了。
-
-**做了什么**（只补事实，**不改计数范围**）：
-
-| 面 | 改前 | 改后 |
-|---|---|---|
-| `--status` 明细行 | 「另有 1 轮…（多为 N43 之前的轮次）」 | 「另有 1 轮…（**第 3 轮**）⇒ 那几轮的改动取不回…；⚠ 这行是**全台账**口径，聚合面按 §N58 只数**最近 10 轮** ⇒ 更老的轮次只在这里出现、**不会**升级成「需要人工确认」」 |
-| `--status --json` | `revertedNoEvidence: 1`（只有计数） | 同源新增 **`revertedNoEvidenceRounds: [3]`**（`note` 里点过名） |
-| 聚合条（`attentionItems`） | 「最近 10 轮里有 1 轮…（多为 §N43 之前的轮次）」 | 「…（**第 12 轮**）⇒ 那几轮的改动取不回；更早的同类轮次只在 `--status` 明细与 `revertedNoEvidenceRounds`（**全台账**）里」—— 窗口内的轮号就在手上，旧文案却给的是猜测 |
-
-**实测**：
-
-| 判据命令 | 实测 |
-|---|---|
-| `npm run loop:status` | 那一行变成「另有 1 轮 `已回滚`但**没有留证记录**（**第 3 轮**）…」+ 口径那句 |
-| `node scripts/loop.js --status --json` | `revertedNoEvidence = 1` / `revertedNoEvidenceRounds = [3]` / `note` 点到了新键 |
-| `node test/test_loop_ledger_view.js` | **60 项通过**（54 → 60：§N124 六条 —— 窗口外点名 + 载荷轮号 + 口径写在脸上 + 窗口外**不进**聚合面（负向）+ 窗口内**必进**且点名（反向）+ 没有这一形状时全空（空转反例）） |
-| `node test/test_loop_cli.js` | **29 项通过**（`NEED` 契约表加 `revertedNoEvidenceRounds`） |
-| `node test/test_loop_docs.js` | **8 项通过** —— ⚠ **门禁真的咬到了我**：§N82「文档契约块里的键与实际键**集合完全一致**」当场判出「文档 34 / 实际 35 / 缺 `revertedNoEvidenceRounds`」⇒ 已补进 §七 的契约块 |
-| 其余 9 套环路套件 | `ledger_facts` 72 · `cleanup` 27 · `report` 96 · `loop` 56 · `safety` 51 · `round` 44 · `regressions` 66 · `calendar` 32 · `manual_cli` 20 —— 全部通过 |
-| `npm run check` | **exit 0** |
-
-**判据命令**：`npm run loop:status` · `node scripts/loop.js --status --json` · `node test/test_loop_ledger_view.js` · `node test/test_loop_docs.js` · `npm run check`。
-
-**还剩什么**：① 拆分债：`night_core.js` **432/433**、`test_picks.js` **4114/4115**（各 1 行）、`loop_git.js` **237 = 232 + 5**（**0 行**）；
-② **加锁**仍未做（要拍板"锁死了谁清"）；③ `health.unobserved` 连续 **17** 轮（缺凭据/URL，是**有意**不猜端口）；
-④ 第 31 轮那条 `failed` 仍在「需要人工确认」里 —— 实测它的 6 个 data 动作全是**被收盘守卫跳过**（`SKIPPED`）导致复验不过，
-而"SKIPPED 记 pending 不计成功"是后来才修的（现在同形状不再判 failed）⇒ 这属于**历史轮次的真实记录**，不动它。
-
-## 三百三十、「哪一轮 failed」说了，**为什么**没说 —— 而且失败判据里 6 条逐字相同（N125）（2026-09-28）
-
-**先观测**：`git log -1` = `4ba6a24`（N124）、`git status --porcelain` **空**；
-`node scripts/loop.js --once --dry` ⇒ 第 **38** 轮、诊断 **5 条**（blocker **0**）、计划 **0 个动作**、**收敛**、**exit 0**；
-`npm run loop:status` ⇒ 台账 **37 轮**、**需要人工确认 3 项**。第一项就是这一轮要修的那句话：
-
-```
-最近 10 轮里 1 轮 `failed`/`unsafe`（最近第 31 轮）
-```
-
-**找到了什么**：N124 刚把「哪一轮」补上（`revertedNoEvidenceRounds`），而**「为什么」仍然只存在于
-`data/loop_log.json` 的原文里** —— 第 96 轮我就是自己去读那份 JSON 才搞清第 31 轮为什么 failed
-（14 条判据里 12 条没过，其中 **6 条逐字相同**：同一条 `chain.step-lag` 被 6 个 `data.chain-step` 各记了一行
-`issue 消失：chain.step-lag`）。这也意味着：新做的"失败判据逐条点名"若只列 3 条，**3 个名额会被同一句话占满**，
-真正有信息的「产物前进：index/events/…」挤不进来。
-
-**做了什么**（四面一起，都是"把已有的事实读出来"）：
-
-| 面 | 改前 | 改后 |
-|---|---|---|
-| 聚合条（`attentionItems`） | 「最近 10 轮里 1 轮 `failed`/`unsafe`（最近第 31 轮）」 | 「…（**第 31 轮：数据侧复验未过 12/14 条判据，代码侧过门 ⇒ 没有回滚；最先没过「issue 消失：chain.step-lag」**）」；`unsafe` 单独说（git 中途读不到 ⇒ 不提交不回滚） |
-| `--status` 明细 | 无 | 新增一段「未过验证的轮次」：轮号 + 几条没过 + 代码侧有没有回滚 + **失败判据逐条点名**（≤3 轮 × ≤3 条，同名折叠报条数） |
-| `--status --json` | 无 | 新增 **`failedRounds`**（最近 10 轮：`n`/`phase`/`level`/`codeOk`/`dataOk`/`failedCount`/`checks`（≤5，含 `same`）），`note` 里点名 |
-| **产生判据的地方**（`loop_verify.verifyData`） | 按**动作**逐条 push ⇒ 同一 issue 的动作多时印 N 行逐字相同的判据 | 按 `from`（issue id）**归组**，一行一条 issue，并把动作**点名**（有 `step` 报 step）—— 与 §N119 同一条纪律。盘上的老记录改不了 ⇒ 预览另用 `foldChecks()`（**唯一实现**，人看面与机器面共用）折叠逐字相同的行 |
-
-⚠ **不是放宽**：等级/`ok`/`hard`/动作一律没动（只是行数与名字）；窗口仍是最近 10 轮；`failedRounds` 与聚合面同窗同源。
-`loop_verify.js` 为腾地方把文件头的审计三条注释压成 4 行（**209/212**，改前 210/212 —— 顺手多留 1 行）。
-
-**实测**：
-
-| 判据命令 | 实测 |
-|---|---|
-| `npm run loop:status` | 那一段真的点名：`· 第 31 轮 failed 判据 12/14 条没过；代码侧过门（未回滚）` + `✗ issue 消失：chain.step-lag（另有 5 条同名判据）` + `✗ 产物前进：index` + `✗ 产物前进：events`（**折叠后名额才够用**） |
-| `node scripts/loop.js --status --json` | `failedRounds = [{n:31, phase:"failed", level:"data", codeOk:true, dataOk:false, failedCount:12, checks:[{name:"issue 消失：chain.step-lag", same:6, …}, {name:"产物前进：index", …}, …]}]` |
-| `node test/test_loop_ledger_view.js` | **66 项通过**（60 → 66：§N125 六条 —— 聚合面带原因 + 明细段点名折叠 + 机器面同源 + **代码侧说「已回滚」**（反向）+ 无失败轮次时全空（空转反例）+ 窗口外的 `failed` 不进两面） |
-| `node test/test_loop_safety.js` | **52 项通过**（51 → 52：§10 加"同一条 issue 只出一行、动作点名"—— 4 个动作 / 2 条 issue ⇒ 2 行） |
-| `node test/test_loop_cli.js` | **29 项通过**（`NEED` 契约表加 `failedRounds`） |
-| `node test/test_loop_docs.js` | **8 项通过**（§七 契约块再加 1 个键；§N82 那条"文档键集合 = 实际键集合"仍然咬得住） |
-| `node scripts/lint.js` / `npm run check` | ✓ 6 条规则 / **exit 0** |
-
-**判据命令**：`npm run loop:status` · `node scripts/loop.js --status --json` · `node test/test_loop_ledger_view.js` · `node test/test_loop_safety.js` · `npm run check`。
-
-**还剩什么**：① **只剩两个文件贴死上限**：`loop_git.js` **237 = 232 + 5**（**0 行**）、`night_core.js` **432/433** 与
-`test_picks.js` **4114/4115**（各 1 行）；`loop_verify.js` 现在是 **209/212**（3 行）；
-② **加锁**仍未做（要拍板"锁死了谁清"）；③ `health.unobserved` 连续 **17** 轮（缺凭据/URL ⇒ **有意**不猜端口）；
-④ 第 31 轮那条 `failed` 的历史原因已经**能在 `--status` 里直接读到**（这正是本轮的目的），不必再翻 JSON 原文。
 
 ## 三百三十一、还拆分债：`loop_git.js` **0 行余量**（237 = 232 + 5）⇒ 纯解析搬进 `loop_git_parse.js`，并把红线扫描面改成"扫所有 `loop_git*.js`"（N126）（2026-09-28）
 
@@ -1438,3 +1018,41 @@ N112 当初"不敢加锁"的理由是「锁残留会把无人值守永久卡住�
 ② 三种"计划被砍"的情形现在都有警告了，但**它们各自是一段散文**（三处 log 调用）—— 没有统一的"计划为什么短了"结构（例如一个 `planDropped:{dirty,gitUnsafe,freshHealth,focus,skip}` 机器面）；
 ③ 余量：`loop_verify.js` **210/212**、`test_loop.js` **264/266**、`loop_act.js` **309/316**、`loop_diag.js` **346/383**、
    `night_core.js` **432/433**、`test_picks.js` **4114/4115**；④ 主文件 roadmap **1441/1500**（本节加完后的实测；再一节会触顶）。
+
+## 三百五十三、一轮的**参数身份**（`--focus`/`--skip`）不进记录 ⇒ 台账里的短计划解释不了、也复现不了（N148）（2026-09-28）
+
+**先观测**：`git log -1` = `219508d`（N147）、`git status --porcelain` **空**；
+主文件 roadmap **1441/1500**（← 本轮先按它给的命令归档：`node scripts/archive_roadmap.js --keep=22 --apply`
+⇒ **1441 → 1021 行 / 23 节**，8 节搬进已有的 `docs/roadmap/2026-Q3-8.md`（11 节 / 574 行，上限 2500）——零丢失、幂等）。
+
+**找到了什么**（把「读数要带身份」这条纪律套到**参数**上）：读真台账的 42 轮，键集实测 32 个 ——
+**没有一个键带 `focus`/`skip`**：
+
+| 事实 | 实测 |
+|---|---|
+| 真台账出现过的字段 | `at, brief, briefWrite, converged, counts, dataDirInRepo, dataHardFail, dataUnverified, dir, droppedByDirty, droppedFreshHealth, droppedGitUnsafe, executed, git, gitUsable, healthRefreshed, issueDetail, issues, ledger, manual, ms, n, needsHuman, obs, phase, plan, revertHint, risk, stop, unactionableBlockers, unknownActions, verify`（**无 focus / 无 skip**） |
+| 后果 | 同一份台账里，`--focus=data` 跑出来的一轮与默认那轮**看不出区别**：读者既解释不了「这一轮计划为什么这么短」，也复现不了它 |
+
+**做了什么**（一处 + 一行打印；`loop_core` **422 → 429**，基线 445）：
+
+| | 改前 | 改后 |
+|---|---|---|
+| 记录字段 | 无 | `focus` = **生效值**（没给 `--focus` 时是**全部 FOCUS 列表**）· `skip` = 没给时 `[]`（**不省键**） |
+| 轮内打印 | 无 | 「本轮参数：focus=… · skip=…」（默认值照印「全部（默认）/ 无」，免得读者以为「没印 = 没限制」） |
+| §七 契约 | 33 个必在字段 | **34** 个（`test_loop_docs.js` §6 那面当场核到） |
+
+**实测**：`--focus=data --skip=data.flow-gap` ⇒ 记录 `focus=["data"] skip=["data.flow-gap"]`、轮内印 `focus=data · skip=data.flow-gap`；
+默认轮 ⇒ `focus=["data","picks","gate","robust"]`（4 个 = 全部 FOCUS）、`skip=[]`，轮内印「全部（默认）· 无」。
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_round.js` | **51 项通过**（49 → 51：§N148 两条） |
+| `node test/test_loop_docs.js` | **12 项通过**（契约 35 个 / 真跑记录 33 个、无遗漏） |
+| `node scripts/lint.js` / `npm run check` | 6 条规则 ✓ / **exit 0** |
+
+**判据命令**：`node test/test_loop_round.js` · `node test/test_loop_docs.js` · `npm run loop:dry` · `npm run check`。
+
+**还剩什么**：① 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）——三个面都点着它、白名单里没有动作，这是设计；
+② 其余**运行参数**（`--deep` / `--budget` / `--auto-commit` / `--allow-push` …）同样没进记录 —— 本轮只补了最影响「计划为什么这么短」的那两个；
+③ 余量：`loop_verify.js` **210/212**、`test_loop.js` **264/266**、`loop_act.js` **309/316**、`loop_diag.js` **346/383**、
+   `night_core.js` **432/433**、`test_picks.js` **4114/4115**；④ 主文件 roadmap **1059/1500**（归档 1441 → 1021，本节加完后实测）。

@@ -278,7 +278,10 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   `{n, at, dir, phase, issues, counts, issueDetail, plan, risk, manual, droppedByDirty, droppedGitUnsafe,
   droppedFreshHealth, unknownActions, gitUsable, healthRefreshed, dataDirInRepo, executed, verify, ledger,
   git, brief, briefWrite, converged, stop, needsHuman, dataUnverified, dataHardFail, unactionableBlockers, ms,
-  obs, botched?, lockStale?}`
+  focus, skip, obs, botched?, lockStale?}`
+  ⚠ ★ N148：`focus`/`skip` 是**这一轮的参数身份**（**生效值**：没给 `--focus` 时是全部 FOCUS，没给 `--skip` 时是 `[]`）——
+  此前台账里**一个键都不带**，于是"这一轮计划为什么这么短"事后解释不了、也复现不了（`--focus=data` 那轮与默认那轮
+  从台账上完全看不出区别）；轮内也会印一行「本轮参数：focus=… · skip=…」（默认值照印「全部（默认）/ 无」）。
   ⚠ **三条读法**（都有实测依据，别当成"字段没值 = false"）：
   ① `briefWrite` 是 §N66（2026-09-27）才加的 ⇒ **比它早的轮次没有这个字段**（实测：真台账第 **30** 轮的记录
      里没有 `briefWrite`，而同一份代码在临时根上真跑一轮就有 30 个字段）。缺字段 = **老轮次**，
@@ -1031,6 +1034,17 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N148（一轮的**参数身份**（`--focus`/`--skip` 生效值）不进记录 ⇒ 台账里的短计划解释不了、也复现不了；2026-09-28）**：
+  自查（把"读数要带身份"这条纪律套到**参数**上）：真台账 42 轮实测**一个键都不带** `focus`/`skip`
+  ⇒ 同一份台账里，`--focus=data` 跑出来的一轮与默认那轮**看不出区别**：读者既无法解释"这一轮计划为什么这么短"，
+  也无法复现它（N119/N124 是同一族：读数要带身份）。修法（一处 + 一行打印，`loop_core` 422 → 429）：
+  记录里加 `focus`（**生效值**：没给 `--focus` 时是全部 FOCUS 列表）与 `skip`（没给时 `[]`，**不省键**）；
+  轮内印一行「本轮参数：focus=… · skip=…」（默认值照印「全部（默认）/ 无」，免得读者以为"没印 = 没限制"）；
+  §七 的「一轮记录的字段 = 契约」块同步（N83 那面当场从 33 个必在字段变 34 个）。
+  常驻化：`test/test_loop_round.js` §N148（2 项：`--focus=gate --skip=fixer.shell-cache-bump` ⇒ 记录逐字相等 + 轮内那行点名；
+  负向：默认轮 `focus` = **全部** FOCUS（不是 undefined/空）、`skip` = `[]`，且那行说「全部（默认）· 无」）。
+  判据：`node test/test_loop_round.js` ⇒ **51 项**（49 → 51）；`node test/test_loop_docs.js` ⇒ **12 项**（契约 33 → 34 必在）；
+  `npm run check` ⇒ **exit 0**。见 roadmap §三百五十三。
 - **N147（R2 丢掉的代码/agent 动作在人看面上**一声不吭** —— 「没有可用动作」的第三种假象；2026-09-28）**：
   自查（把 N44/N45 那条纪律**逐种情形**过一遍）：`--focus` 挡在外面有专门警告（N44）、`--skip` 排除有专门警告（N45），
   而**第三种**"计划被参数之外的东西砍了"——起点脏 / git 读不到（R2 红线）——`loop_core` 只是把动作从计划里

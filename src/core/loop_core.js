@@ -167,6 +167,9 @@ async function runRound(opts) {
   diag.issues.forEach(i => log("    [" + i.level + "]" + (i.escalated ? "（⇧ 已升级：原等级 " + (i.baseLevel || "info") + " → " + i.level + "，连续 " + i.repeated + " 轮未消）" : "") + " " + i.id + " —— " + i.title + (i.evidence ? "\n          证据：" + i.evidence : "")));   /* ★ N107：判读依据（哪一步/哪一天/下一步怎么做）不能只在证据包里 —— 只读路径也要看得到 */
 
   /* ---- 计划：按 focus 过滤 + 剔除不该自动执行的 ---- */
+  /* ★ N148：参数身份也要**印**出来（默认值照印："全部 / 无"）—— 否则"计划为什么这么短"只有读代码才知道。 */
+  log("  本轮参数：focus=" + (focus.length === diagMod.FOCUS.length ? "全部（默认）" : focus.join(",")) +
+    " · skip=" + ((o.skip && o.skip.length) ? o.skip.join(",") : "无"));
   let plan = diagMod.plan(diag.issues, { focus: focus, skip: o.skip, steps: o.steps });
   const dropped = [], droppedGit = [], droppedFresh = [];
   if (!gitUsable || git.dirty) {
@@ -201,6 +204,10 @@ async function runRound(opts) {
     n: n, at: new Date(now).toISOString(), dir: dir,
     phase: "unknown", issues: diag.issues.map(i => i.id), counts: diag.counts, issueDetail: diagMod.issueDetailOf(diag.issues),
     plan: plan.map(p => p.action + (p.args && p.args.step ? ":" + p.args.step : "")),
+    /* ★ N148：**这一轮的参数身份**（`--focus`/`--skip` 的**生效值**）要进记录 —— 此前台账里**没有它们**
+     *   （真台账 42 轮实测：一个键都不带 focus/skip）⇒ 一份"计划为什么这么短"的记录**事后解释不了、也复现不了**
+     *   （`--focus=data` 跑出来的一轮与默认那轮，从台账上看不出区别；本仓对读数的一贯要求是"带身份"，见 N119/N124）。 */
+    focus: focus.slice(), skip: (o.skip || []).slice(),
     risk: risk, manual: manual,
     droppedByDirty: dropped, droppedGitUnsafe: droppedGit, droppedFreshHealth: droppedFresh,
     unknownActions: unknowns, gitUsable: gitUsable, healthRefreshed: false, dataDirInRepo: dataDirInRepo,
