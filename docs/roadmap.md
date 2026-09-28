@@ -878,3 +878,56 @@ blocker `gate.red`、退出码非 0 ⇒ **那一轮的计划里 agent 动作全�
 
 **还剩什么**：① **加锁**仍未做（要拍板"锁死了谁清"）；② 健康 `error` 的剩余成因**在上游**（09-28 07:05 整轮抓取 0 只 + 东财限流降级腾讯）；
 ③ 拆分债：`loop_diag.js` **382/383**、`night_core.js` **432/433**、`test_picks.js` **4114/4115** —— 都只剩 **1 行**。
+
+## 三百二十五、把环路点名的两件事**做掉**（数据侧自愈，无代码改动）（N120）（2026-09-28）
+
+**先观测**：`git log -1` = `d01362a`（N119）、`git status --porcelain` **空**；
+`node scripts/loop.js --once --dry` ⇒ 诊断 7 条（blocker 0）、**exit 0**；
+带凭据跑 ⇒ `健康 error`、计划 **4 条**（`data.chain-step [sectors]`(force) / `[sentiment]` + 两条 `agent.dossier`）。
+本轮**不做代码改动** —— 把环路已经点名、且走既有生成器就能修的两件事做掉，并逐条核**动作真的有效**。
+
+**做掉的两件**（都不手改 `data/`，全走 `close_chain --only=<step>`）：
+
+| 动作 | 判据 | 实测 |
+|---|---|---|
+| `node src/server/close_chain.js --only=sentiment` | 情绪/资金面逐日存档落后 1.9 天（最近一份 09-26，09-27/09-28 两个交易日缺） | **OK 0.0s** ⇒ 写出 `sentiment/20260928.json`（守卫 15:05 已过、当天未存档 ⇒ 是**该做而没做**的那一步） |
+| `node src/server/close_chain.js --only=sectors` | 健康面「板块资金流本轮来自**腾讯降级源**」+ 板块列表沿用旧份 | **OK 29.1s** ⇒ `sectors_data.js` 刷新；两融独立复核 **411/411 完全一致 / 最大差 0 元** |
+
+**逐条核对效果**（环路自己的判据，不是我的说法）：
+
+| 健康项 | 改前 | 改后 |
+|---|---|---|
+| 板块资金流 | `2026-09-27` | **`ok 2026-09-28`** |
+| `chain.step-lag` 那一步（sentiment 落后 1.9 天） | warn | **消失**；回落成 `loop.repeat:chain.step-lag`（"已连续 6 轮未消"的自省条） |
+| 计划里的 `data.chain-step [sectors]` | 在计划里（force） | **动作达成后自行消失**（不再是计划里的一条） |
+
+⚠ **动作会自己收敛**这条值得记：做完之后那条 `data.chain-step [sectors]` 从计划里**没了** ——
+既不是被我手工删掉，也不是被 `--skip` 掉，而是**判据不再命中**。也就是说"计划"确实跟着事实走，
+不是一份写死的待办清单。
+
+⚠ **剩余的健康 `error` 逐条归因**（都不是代码缺陷、也不该由循环再打上游）：
+① `最近一次快照抓取失败（07:05 整轮 0 只）` —— 已保留上次有效快照，且**今天 14:45 的快照是好的**（行情快照 205 分钟前更新）；
+② `东财限流：实时行情已熔断（约 1 分钟后重试；冷却期内走腾讯+新浪兜底）` —— 上游侧、**有熔断退避**（`upstream_backoff` 的唯一实现）；
+③ `历史存档 18/20 天覆盖不足` —— 那是**既有的数据质量**问题（早期若干天被标 `partial`），`snapshot_health` 已如实报出、多日对比会自动跳过；
+④ `loop.repeat:health.unobserved`（连续 16 轮）—— N114/N115 已给出**可行动**的点亮方式（`--health-session`），**要不要给凭据是运维的决定**，不是缺陷。
+
+⚠ **顺手记一条反复出现的运维事实**（本仓自己造成的）：`npm run check` 会重生成 `docs/结构体检报告.md`，
+它是**入库的**且内容含 `data/` 的文件数与体积 ⇒ **每次跑完门禁，工作区就不是干净的**（本轮那次是
+`data/` 123 → 124 文件 / 42462 → 42466 KB，正是上面那个新存档）。后果是：**紧接在门禁之后跑循环，
+`git.dirty` 会禁用全部代码动作** —— 这正是 R2 门禁该做的（起点不干净就不许回滚），但要知道
+"干净起点"在门禁之后需要**先把这份生成物提交掉**。本轮据此把报告单独提交（见下）。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node scripts/loop.js --once --dry --health-session=data/sessions.json` | 计划 4 → **4**（但 `[sectors]` 那条**换成**了 `agent.dossier [repeat:chain.step-lag]`，`[sentiment]` 消失）；健康 error **仍在**（上游侧，见上） |
+| `node src/server/close_chain.js --only=sentiment` / `--only=sectors` | **OK 0.0s** / **OK 29.1s** |
+| `npm run check` | **exit 0**，**266.3s** |
+| 12 套环路套件 | 全部 exit 0（本轮无代码改动，随门禁跑） |
+
+**判据命令**：`node scripts/loop.js --once --dry --health-session=data/sessions.json` ·
+`node src/server/close_chain.js --only=sentiment` · `node src/server/close_chain.js --only=sectors` · `npm run check`。
+
+**还剩什么**：① **加锁**仍未做（要拍板"锁死了谁清"）；② 健康 `error` 的三条成因**都在上游或既有数据质量**（见上表），
+循环再打上游只会自伤（R6）；③ 拆分债：`loop_diag.js` **382/383**、`night_core.js` **432/433**、`test_picks.js` **4114/4115**。
