@@ -1047,6 +1047,28 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N160（计划里有**白名单外的动作**（动作表漂了）此前与"正常的 blocked/deferred"长得一模一样：`unknownActions` 写进记录却**全仓没有读者**；2026-09-28）**：
+  起因（把 A1/A7 "失败必须是失败"那条线再拉一遍）：`unknownActions` 是记录里的一个字段，实测 `grep -rn unknownActions src scripts test`
+  **只有 3 处命中，全是写入与打日志**（`loop_core` 算/记/印）⇒ **没有任何判定读它**。于是"表漂了"这种表级故障
+  （规则表发出的动作 id 在 `loop_act.ACTIONS` 里不存在）只会得到 `skipped`（`a.run` 之前就被拒执行）⇒
+  `errActs` 为空 ⇒ `derive()` 把它归成 `blocked`/`deferred`。**实测**（进程内删掉 `data.flow-gap` 的登记再跑一轮）：
+  `unknownActions:["data.flow-gap"]`、`phase=blocked`、`needsHuman=false`、`executed=["data.flow-gap:skipped"]`
+  —— 结论读起来是"循环在等开闸"，真相是**这个动作永远不会被执行**。
+  修法（三处，都不碰基线）：
+    ① `loop_core` 把 `unknownActions` 交给 `derive()`（此前只进记录与日志）；
+    ② `loop_phase.derive()`：有白名单外动作 ⇒ 一律 `needsHuman = true` + 一句点名的日志（「…**动作表漂了**…
+       **不是「没有可用动作」**——修好表再跑」）；且**一个动作都没做成**时记 **`failed`**（不是 `blocked`/`deferred`）
+       ⇒ 退出码非 0（`scripts/loop.js` 的汇总把 `failed` 判为 1）——注意这里**不会触发回滚**（本支没有动作跑过）；
+    ③ `loop_ledger.attentionItems()`：**最近 10 轮**里哪一轮的计划含白名单外动作**要成条**（点名轮号与动作 id）
+       —— ②只覆盖"一个动作都没做成"那种；**部分成功**的轮次（其余动作照做、这一个被拒）此前一个字都没有。
+  常驻化：`test_loop_round.js` §N160（2 项，进程内删/还登记）：① 表漂了 ⇒ `phase=failed` + `needsHuman=true` +
+  日志点名 + 那一个动作 `skipped` 且无 `ok`；② **负向**：登记完好 + 回填真补上缺口 ⇒ `unknownActions` 空、
+  日志里没有「动作表漂了」、`needsHuman=false`、相位 `verified`（不许误伤健康的一轮）。
+  `test_loop_regressions.js` §N160（2 项）：聚合面成条（点名轮号 + 动作 id）／`unknownActions` 全空时**不出现**。
+  负向对照：把 `attentionItems` 那段临时置空 ⇒ 聚合面那条**红**；把 `derive` 的 `|| unknown.length` 拿掉 ⇒
+  轮级那条**红**（第一次跑就是红的，见上面的实测）。
+  判据：`node test/test_loop_round.js` ⇒ **66 项全通过**（64 → 66）；`node test/test_loop_regressions.js` ⇒
+  **73 项全通过**（71 → 73）；`node scripts/lint.js` / `node scripts/constraints.js --check` ⇒ 通过；`npm run check` ⇒ exit 0。
 - **N159（聚合面那句把**条目**说成「个动作」**：真台账把 7 说成 7 个、20 说成 20 个，去重后各只有 **1** 个；2026-09-28）**：
   起因（读自己写的那句话）：N157 之后重读 `--status`，那句「最近 10 轮里有 **7** 个动作**一直没跑**（等开闸 / 等 agent）；
   另有 **20** 个只是**在等步骤守卫放行**」里的两个数，与 `waitItems()` 的实际内容对不上 —— 实测

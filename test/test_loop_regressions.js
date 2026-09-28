@@ -621,5 +621,14 @@ chk("★ N23 负向：**条件类** info（`health.unobserved`）照旧 3 轮后
     /有 3 个\*\*动作·轮次\*\*条目一直没跑/.test(s159b) && /去重后只有 3 个动作：a\.x、b\.y、c\.z/.test(s159b) &&
     !/去重后只有 1 个/.test(s159b), s159b.slice(0, 150));
 
+  /* ★ N160：**计划含白名单外的动作**也要在聚合面上成条 —— `loop_phase` 只覆盖"一个动作都没做成"那种
+   *   （记 `failed`，于是进"N 轮 failed"那条），而**部分成功**的轮次此前一个字都没有。 */
+  const mk160 = (n, unk) => ({ n: n, at: "T" + n, phase: unk ? "committed" : "verified", issues: [], executed: [{ action: "data.flow-gap", status: "ok" }], unknownActions: unk || [] });
+  const s160 = A159({ rounds: [mk160(1, ["data.flow-gap"])] }, {}).filter(x => /白名单外/.test(x))[0] || "";
+  chk("★ N160（聚合面）：某一轮的 `unknownActions` 非空 ⇒ 必须成条并点名**轮号与动作 id**（部分成功的轮次此前没人提；记录里那个字段全仓没有读者）",
+    /1 轮的\*\*计划含白名单外的动作\*\*/.test(s160) && /第 1 轮/.test(s160) && /data\.flow-gap/.test(s160) && /动作表漂了/.test(s160), s160.slice(0, 160));
+  chk("★ N160 负向：`unknownActions` 全空 ⇒ 这条不出现（不空转、不吓人）",
+    !A159({ rounds: [mk160(1), mk160(2)] }, {}).some(x => /白名单外/.test(x)));
+
   H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

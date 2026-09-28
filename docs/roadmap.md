@@ -1073,3 +1073,45 @@ N147–N152 六轮分别在**三个读者**上补了「计划被谁砍过」，�
 ③ 归档区最满一片 `2026-Q3-7.md` **2485/2500**；
 ④ 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）；
 ⑤ 主文件 roadmap **1076/1500**（本节加完后的实测）。
+
+## 三百六十五、「动作表漂了」被吞成正常的 blocked/deferred —— `unknownActions` 全仓没有读者（N160）（2026-09-28）
+
+**先观测**：`git log -1` = `16261bf`（N159）、`git status --porcelain` **空**。
+
+**这轮补什么**（把 A1/A7「失败必须是失败」那条线再拉一遍）：
+
+| 判据命令 | 实测 |
+|---|---|
+| `grep -rn unknownActions src scripts test` | **3 处命中，全是写入与打日志**（`loop_core` 算/记/印）⇒ **没有任何判定读它** |
+| 进程内删掉 `data.flow-gap` 的登记再跑一轮（夹具） | `unknownActions:["data.flow-gap"]`、**`phase=blocked`**、**`needsHuman=false`**、`executed=["data.flow-gap:skipped"]` |
+
+⇒ 表级故障（规则表发出的动作 id 在 `loop_act.ACTIONS` 里不存在）读起来是「循环在等开闸」，真相是
+**这个动作永远不会被执行**（`loop_act` 在 `a.run` 之前就拒执行）。
+
+**改了什么**：
+
+| | 改后 |
+|---|---|
+| `loop_core` | 把 `unknownActions` 交给 `derive()`（此前只进记录与日志） |
+| `loop_phase.derive()` | 有白名单外动作 ⇒ 一律 `needsHuman=true` + 点名日志（「…**动作表漂了**…**不是「没有可用动作」**」）；**一个动作都没做成**时记 **`failed`**（不是 `blocked`/`deferred`）⇒ 退出码 1（**不触发回滚**：本支没有动作跑过） |
+| `loop_ledger.attentionItems()` | 最近 10 轮里哪一轮计划含白名单外动作**成条**（点名轮号 + 动作 id）—— ② 只覆盖"一个都没做成"那种，**部分成功**的轮次此前一个字都没有 |
+
+**实测（修后）**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_round.js` | **66 项通过**（64 → 66） |
+| 其中「表漂了」 | `unknownActions=["data.flow-gap"]` / `phase=failed` / `needsHuman=true` / `exec=["data.flow-gap:skipped"]` + 日志点名 |
+| 其中负向（登记完好 + 回填真补上缺口） | `unknownActions=[]` / `phase=verified` / `needsHuman=false` / `exec=["data.flow-gap:ok"]`、日志里没有「动作表漂了」 |
+| `node test/test_loop_regressions.js` | **73 项通过**（71 → 73：聚合面成条 + 全空时不出现） |
+| 负向对照 | 把 `attentionItems` 那段临时置空 ⇒ 聚合面那条**红**；把 `derive` 的 `|| unknown.length` 拿掉 ⇒ 轮级那条**红**（第一次跑本来就是红的） |
+| 全部 12 套环路 + `lint` + `constraints --check` | 全绿 |
+| `npm run check` | **exit 0**（29 条命令） |
+
+**判据命令**：`node test/test_loop_round.js` · `node test/test_loop_regressions.js` · `npm run check`。
+
+**还剩什么**：① 同一类"记了却没人读"的字段值得再扫一遍（本轮只查了 `unknownActions`；`dataUnverified`/`dataHardFail`/
+   `lockStale` 都有读者，`obs` 是给证据包的）；② `test_loop_report.js` **782/800**、`test_loop_ledger_facts.js` **792/800**、
+   `test_loop_ledger_view.js` **785/800**（三套逼近上限；拆分要动两份基线 ⇒ 得先问人）；
+③ 归档区最满一片 `2026-Q3-7.md` **2485/2500**；④ 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）；
+⑤ 主文件 roadmap **1118/1500**（本节加完后的实测）。

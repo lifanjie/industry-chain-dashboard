@@ -318,6 +318,10 @@ async function runRound(opts) {
   require("./loop_phase.js").derive({
     result: result, okActs: okActs, errActs: errActs, deferredActs: deferredActs, diag: diag, git: git,
     need: need, v: v, gitLostMidRound: gitLostMidRound, revertUntracked: o.revertUntracked, log: log, gates: gates,
+    /* ★ N160：**白名单外的动作**要进 phase 派生 —— 它此前只被写进记录（`unknownActions`）与一句日志，
+     *   全仓**没有一处读它**：那一轮于是与"正常的 blocked/deferred"长得一模一样（实测：删掉 `data.flow-gap`
+     *   的登记 ⇒ `unknownActions:["data.flow-gap"]`、`phase=blocked`、`needsHuman=false`）。 */
+    unknownActions: unknowns,
     dir: dir, fs: fsx, run: run, root: root, round: n, saveBotched: saveBotched
   });
   if (result.phase === "committed") {

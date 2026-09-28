@@ -652,5 +652,28 @@ const chk = H.chk, sec = H.sec;
     (() => { const g = PF158.dropUnrunnable([{ action: "fixer.y" }, { action: "data.x" }], { gitUsable: true, gitDirty: false, kindOf: k158, freshAvailable: true });
       return g.lines.length === 0 && g.plan.length === 2 && g.droppedByDirty.length === 0 && g.droppedGitUnsafe.length === 0 && g.droppedFreshHealth.length === 0; })());
 
+  /* ★ N160：**表漂了**（计划里出现白名单外的动作 id）不许被静默吞掉 —— 那个动作只会拿到 `skipped`，
+   *   而 `derive()` 此前只看 `errActs`/blockers ⇒ 实测（删掉 `data.flow-gap` 的登记）：
+   *   `unknownActions:["data.flow-gap"]`、`phase=blocked`、`needsHuman=false` —— 与"正常的 blocked 轮"
+   *   长得一模一样（"没问题，只是在等开闸"）。记录里确实有 `unknownActions`，但**全仓没有一处读它**。 */
+  const ACT160 = require(P("src", "core", "loop_act.js")), keep160 = ACT160.ACTIONS["data.flow-gap"];
+  const logs160 = [];
+  delete ACT160.ACTIONS["data.flow-gap"];
+  let r160 = null;
+  try { r160 = await CO.runRound(runOpts(dataRepo({}), { focus: ["data"], probe: false, log: (s) => logs160.push(String(s)) })); }
+  finally { ACT160.ACTIONS["data.flow-gap"] = keep160; }
+  chk("★ N160：计划里有**白名单外**的动作（动作表漂了）⇒ 这一轮必须**不算成功**（`phase=failed`，退出码非 0）且 `needsHuman=true`，并点名那个动作与「表漂了」—— 旧实现只写进 `unknownActions`（没人读）",
+    !!r160 && (r160.unknownActions || []).indexOf("data.flow-gap") >= 0 && r160.phase === "failed" && r160.needsHuman === true &&
+    (r160.executed || []).every(x => x.status !== "ok") && /动作表漂了/.test(logs160.join("\n")),
+    "unknownActions=" + JSON.stringify(r160 && r160.unknownActions) + " / phase=" + (r160 && r160.phase) + " / needsHuman=" + (r160 && r160.needsHuman) +
+      " / exec=" + JSON.stringify(((r160 && r160.executed) || []).map(x => x.action + ":" + x.status)));
+  const logs160b = [];
+  const r160b = await CO.runRound(runOpts(dataRepo({ mutate: true }), { focus: ["data"], probe: false, log: (s) => logs160b.push(String(s)) }));
+  chk("★ N160 负向（健康的一轮不许被这条误伤）：登记完好 + 回填真的补上了缺口 ⇒ `unknownActions` 空、日志里**没有**「动作表漂了」、`needsHuman=false`、相位是 `verified`（不是 failed）",
+    (r160b.unknownActions || []).length === 0 && !/动作表漂了/.test(logs160b.join("\n")) && r160b.phase === "verified" && r160b.needsHuman === false &&
+    (r160b.executed || []).some(x => x.status === "ok"),
+    "unknownActions=" + JSON.stringify(r160b.unknownActions) + " / phase=" + r160b.phase + " / needsHuman=" + r160b.needsHuman +
+      " / exec=" + JSON.stringify((r160b.executed || []).map(x => x.action + ":" + x.status)));
+
   H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

@@ -15,6 +15,8 @@
  *   · N2：数据侧**硬判据**失败（缺口没下降 / 存档可读天数减少 / 冒出新 blocker）⇒ 即使代码提交了，退出码也必须非 0；
  *   · N43：回滚**之前先留证**（`revert()` 按整棵树还原）；N103：回滚**没成功**（`failed`）与**被拒绝**（`skipped`）
  *     都要置 `needsHuman`。
+ *   · ★ N160：计划里有**白名单外**的动作（动作表漂了）⇒ 一律 `needsHuman`，且"一个动作都没做成"时记
+ *     **`failed`**（不是 `blocked`/`deferred`）—— 那些动作只会被 `loop_act` 拒执行，永远做不成。
  * ==========================================================================*/
 "use strict";
 
@@ -24,7 +26,7 @@ const lastBotched = (r) => (r && r.botched && r.botched.ok) ? String(r.botched.p
 /**
  * @param {object} c
  *   `{ result, okActs, errActs, deferredActs, diag, git, need, v, gitLostMidRound, log,
- *      dir, fs, run, root, round, saveBotched }`
+ *      dir, fs, run, root, round, saveBotched, unknownActions }`
  *   —— `saveBotched` 由宿主注入（它在 `loop_core` 里，避免把 git/diff 那套搬两遍）；
  *      `v` = `loop_verify.ladder` 的结果（只读 `codeOk`/`dataOk`/`dataHardOk`/`checks`）。
  * @returns {{phase:string, stop:boolean, needsHuman:boolean}}
@@ -34,11 +36,19 @@ function derive(c) {
   const v = c.v, need = c.need, diag = c.diag, log = c.log;
   const codeFailed = need === "code" && v.codeOk === false;
   const dataFailed = need !== "none" && v.dataOk === false;
-  result.phase = "failed"; result.stop = false; result.needsHuman = false;   /* 由下面各支改写 */
+  /* ★ N160：**计划里有白名单外的动作**（动作表漂了）—— 这不是"没有可用动作"，是**表不一致**：
+   *   它只会得到 `skipped`（`loop_act` 在 `a.run` 之前就拒执行），于是 `errActs` 为空 ⇒ 旧实现把它
+   *   归成 `blocked`/`deferred`（有 blocker 时甚至与正常的 blocked 长得一模一样，`needsHuman=false`）。
+   *   实测（删掉 `data.flow-gap` 的登记）：`unknownActions:["data.flow-gap"]`、`phase=blocked`、`needsHuman=false`。
+   *   ⇒ 一律 `needsHuman`，并在"一个动作都没做成"时记 **`failed`**（表坏了，不是等谁）。 */
+  const unknown = (c.unknownActions || []).slice();
+  result.phase = "failed"; result.stop = false; result.needsHuman = unknown.length ? true : false;   /* 由下面各支改写 */
+  if (unknown.length) log("  ✗ 计划里有 " + unknown.length + " 个**白名单外**的动作（" + Array.from(new Set(unknown)).join("、") +
+    "）⇒ 它们**只会被拒执行**（`skipped`）：这是**动作表漂了**（`loop_act.ACTIONS` 与规则表不一致），**不是「没有可用动作」**——修好表再跑");
   if (!okActs.length) {
     /* ★ A7 的第二形态：计划非空、动作全被闸门挡下，若还有 blocker 就必须让 cron 看出来。 */
     const blockedNow = !errActs.length && diag.counts.blocker > 0;
-    result.phase = errActs.length ? "failed" : (blockedNow ? "blocked" : "deferred");
+    result.phase = (errActs.length || unknown.length) ? "failed" : (blockedNow ? "blocked" : "deferred");
     result.stop = true;
     /* ★ N154：**全失败的那一轮不会回滚**（R3 只对"跑过、门禁没过"的轮次回滚）—— 而失败的动作里若含
      *   代码/agent 类，**它可能已经改过文件**（实测：`--agent-cmd` 的假 agent 写了一个未跟踪文件后退出 1 ⇒
@@ -55,7 +65,9 @@ function derive(c) {
     }
     log(errActs.length
       ? "  ✗ " + errActs.length + " 个动作全部失败 ⇒ 本轮 `failed`（旧实现这里会报 ok / 退出码 0）"
-      : blockedNow
+      : unknown.length
+        ? "  ✗ " + deferredActs.length + " 个动作都没做成（其中 " + unknown.length + " 个是**白名单外**的）⇒ 本轮 `failed`：**动作表漂了**，不是「在等谁」"
+        : blockedNow
         ? "  ⚠ " + deferredActs.length + " 个动作都没做成（闸门 / 步骤自己的守卫），且仍有 " + diag.counts.blocker +
           " 条 blocker ⇒ 记 `blocked`（**不是 deferred、更不是收敛**）：" +
           diag.issues.filter(i => i.level === "blocker").map(i => i.id).join("、")

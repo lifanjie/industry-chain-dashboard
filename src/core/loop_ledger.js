@@ -604,6 +604,14 @@ function attentionItems(led, opts) {
   const accNames = (u) => u.length ? "—— 去重后只有 " + u.length + " 个动作：" + u.slice(0, 3).join("、") + (u.length > 3 ? " 等" : "") : "";
   if (waits.length) need.push("最近 " + win.length + " 轮里有 " + waits.length + " 个**动作·轮次**条目一直没跑（等开闸 / 等 agent）" + accNames(uniqActions(waits)) +
     (clockWaits.length ? "；另有 " + clockWaits.length + " 个条目只是在等步骤守卫放行（如未到收盘）" + accNames(uniqActions(clockWaits)) + "；那类会自己好、**不用你管**" : ""));
+  /* ★ N160：**计划里有白名单外的动作**也要成条 —— 它是"动作表漂了"（`loop_act.ACTIONS` 与规则表不一致），
+   *   那些动作**永远执行不了**（`loop_act` 在 `a.run` 之前拒执行 ⇒ 记 `skipped`）。`loop_phase` 已把
+   *   "一个动作都没做成"那种情形记成 `failed`（于是进上面那条），但**部分成功**的那些轮次此前**一个字都没有**
+   *   （记录里的 `unknownActions` 全仓没有读者）。⚠ 只数最近 `windowSize` 轮（§N58），且如实点名是哪几个 id。 */
+  const unkRounds = win.filter(r => (r.unknownActions || []).length);
+  if (unkRounds.length) need.push("最近 " + win.length + " 轮里有 " + unkRounds.length + " 轮的**计划含白名单外的动作**（第 " +
+    unkRounds.map(roundLabel).join("、") + " 轮：" + Array.from(new Set(unkRounds.reduce((a, r) => a.concat(r.unknownActions || []), []))).join("、") +
+    "）⇒ 那些动作**只会被拒执行**：这是**动作表漂了**（`loop_act.ACTIONS` 与规则表不一致）—— 修表，不是「没有可用动作」");
   if ((o.repeats || []).length) need.push(o.repeats.length + " 项**连续 ≥3 轮未消**（自动修复已证明无效）");
   return need;
 }
