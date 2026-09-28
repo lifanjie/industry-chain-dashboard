@@ -276,9 +276,13 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   `test/test_loop_docs.js` §6 **拿真跑一轮的记录逐个对**：**记录里出现而这里没写的字段 = 违例**
   （防"加了字段没人更新文档"），带 `?` 的字段是**按情形可选**、其余必须都在）：
   `{n, at, dir, phase, issues, counts, issueDetail, plan, risk, manual, droppedByDirty, droppedGitUnsafe,
-  droppedFreshHealth, unknownActions, gitUsable, healthRefreshed, dataDirInRepo, executed, verify, ledger,
+  droppedFreshHealth, droppedByFocus, droppedBySkip, unknownActions, gitUsable, healthRefreshed, dataDirInRepo, executed, verify, ledger,
   git, brief, briefWrite, converged, stop, needsHuman, dataUnverified, dataHardFail, unactionableBlockers, ms,
   focus, skip, obs, botched?, lockStale?}`
+  ⚠ ★ N149：`droppedByFocus`/`droppedBySkip` = **被 `--focus` / `--skip` 挡在外面的动作**（与 `droppedByDirty` 那一族同族，
+  补齐机器面）—— 元素是**带身份**的 `action:<JSON args>`（与 `plan()` 自己的去重键同源；只写 `action` 会把
+  `agent.dossier` 的不同 `topic` 折叠成一个，差集永远为空）。算它们是"同一份 `plan()`（唯一实现）换参数再算一次取差集"，
+  **不另写过滤**。⚠ 记录里的 `plan` 仍是**过滤后**的计划 —— 要判"这一轮能做多少"必须把两组相减，别看 `plan` 就下结论。
   ⚠ ★ N148：`focus`/`skip` 是**这一轮的参数身份**（**生效值**：没给 `--focus` 时是全部 FOCUS，没给 `--skip` 时是 `[]`）——
   此前台账里**一个键都不带**，于是"这一轮计划为什么这么短"事后解释不了、也复现不了（`--focus=data` 那轮与默认那轮
   从台账上完全看不出区别）；轮内也会印一行「本轮参数：focus=… · skip=…」（默认值照印「全部（默认）/ 无」）。
@@ -1034,6 +1038,20 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N149（被 `--focus`/`--skip` 挡在外面的动作**不进记录** —— N44/N45 只有人看面那句警告；2026-09-28）**：
+  自查（接着 N147/N148 往下数"计划为什么这么短"）：记录里的 `plan` 是**过滤后**的，而"被 `--focus`/`--skip` 砍掉的"
+  只出现在人看面那两句警告里（N44/N45）⇒ 只读 `--json` / 台账的 agent 看到"计划 0 条"，
+  **分不清是"白名单修不了"还是"本来有 13 条、被人自己 `--skip` 掉了"**（两者下一步完全不同）。
+  实测（真数据根）：`--skip=data.chain-step` 会让 13 条全消失，而记录里一个字都不说。
+  修法（同一份 `plan()` 换参数再算一次取差集，**不另写过滤**）：新增 `droppedByFocus`（放开 focus、保留 skip 算出来 − 真的计划）
+  与 `droppedBySkip`（保留 focus、放开 skip − 真的计划）；元素用**带身份**的 `action:<JSON args>` ——
+  与 `plan()` 自己的去重键同源（⚠ **第一版只取 `action`**：`agent.dossier` 的不同 `topic` 被折叠成一个 ⇒
+  差集永远为空，实测当场抓到并改成同源键）。
+  常驻化：`test/test_loop_round.js` §N149（2 项：`--skip=data.flow-gap` ⇒ `droppedBySkip=["data.flow-gap:{\"days\":7}"]`
+  且 `droppedByFocus` 空；`--focus=gate` ⇒ `droppedByFocus` 命中而 `droppedBySkip` 空 / 负向：默认轮两个列表都空且计划非空）。
+  ⚠ 夹具口径：`dataRepo()` 默认只计划 **1** 条（`data.flow-gap`），第一版断言按 chain-step 写 ⇒ 当场红 ⇒ 改成按该夹具真实计划的动作。
+  判据：`node test/test_loop_round.js` ⇒ **53 项**（51 → 53）；`node test/test_loop_docs.js` ⇒ **12 项**（契约 34 → 36 必在）；
+  `npm run check` ⇒ **exit 0**。见 roadmap §三百五十四。`loop_core` 429 → **439**（基线 445，余 6 行）。
 - **N148（一轮的**参数身份**（`--focus`/`--skip` 生效值）不进记录 ⇒ 台账里的短计划解释不了、也复现不了；2026-09-28）**：
   自查（把"读数要带身份"这条纪律套到**参数**上）：真台账 42 轮实测**一个键都不带** `focus`/`skip`
   ⇒ 同一份台账里，`--focus=data` 跑出来的一轮与默认那轮**看不出区别**：读者既无法解释"这一轮计划为什么这么短"，

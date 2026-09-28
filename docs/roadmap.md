@@ -1056,3 +1056,43 @@ N112 当初"不敢加锁"的理由是「锁残留会把无人值守永久卡住�
 ② 其余**运行参数**（`--deep` / `--budget` / `--auto-commit` / `--allow-push` …）同样没进记录 —— 本轮只补了最影响「计划为什么这么短」的那两个；
 ③ 余量：`loop_verify.js` **210/212**、`test_loop.js` **264/266**、`loop_act.js` **309/316**、`loop_diag.js` **346/383**、
    `night_core.js` **432/433**、`test_picks.js` **4114/4115**；④ 主文件 roadmap **1059/1500**（归档 1441 → 1021，本节加完后实测）。
+
+## 三百五十四、被 `--focus`/`--skip` 挡在外面的动作**不进记录**（N149）（2026-09-28）
+
+**先观测**：`git log -1` = `7b7775f`（N148）、`git status --porcelain` **空**；`--dry` 第 **43** 轮、诊断 5 条（blocker 1）、
+计划 2 条（agent 2）、exit 0。接着 N147/N148 往下数"计划为什么这么短"。
+
+**找到了什么**：记录里的 `plan` 是**过滤后**的，而"被 `--focus`/`--skip` 砍掉的"只出现在人看面那两句警告里（N44/N45）
+⇒ 只读 `--json` / 台账的 agent 看到「计划 **0** 条」，**分不清是"白名单修不了"还是"本来有 13 条、被人自己 `--skip` 掉了"**
+（两者下一步完全不同）。实测（真数据根）：`--skip=data.chain-step` 会让 **13** 条全消失，而记录里一个字都不说。
+
+**做了什么**（同一份 `plan()` 换参数再算一次取差集，**不另写过滤**；`loop_core` 429 → **439**，基线 445）：
+
+| 字段 | 怎么算 |
+|---|---|
+| `droppedByFocus` | `plan({focus: 全部 FOCUS, skip: 真 skip})` − 真的计划 |
+| `droppedBySkip` | `plan({focus: 真 focus, skip: []})` − 真的计划 |
+| 元素形态 | **带身份**的 `action:<JSON args>` —— 与 `plan()` 自己的去重键**同源** |
+
+⚠ **第一版只取 `action`**：`agent.dossier` 的不同 `topic` 被折叠成一个 ⇒ 差集**永远为空**（实测当场抓到，改成同源键）。
+⚠ 夹具口径：`dataRepo()` 默认只计划 **1** 条（`data.flow-gap`），第一版断言按 chain-step 写 ⇒ 当场红 ⇒ 改成按真实计划的动作。
+
+**实测**（`test/test_loop_round.js` §N149）：`--skip=data.flow-gap` ⇒ `droppedBySkip=["data.flow-gap:{\"days\":7}"]`、`droppedByFocus=[]`；
+`--focus=gate` ⇒ `droppedByFocus=["data.flow-gap:{\"days\":7}"]`、`droppedBySkip=[]`；默认轮 ⇒ 两个列表都 `[]` 且 `plan` 非空。
+真数据根（空根探针）复核：`--skip=data.chain-step` ⇒ `droppedBySkip` **13** 条（例 `data.chain-step:{"step":"character"}`）、
+`--focus=gate` ⇒ `droppedByFocus` **13** 条。
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_round.js` | **53 项通过**（51 → 53） |
+| `node test/test_loop_docs.js` | **12 项通过**（契约 34 → **36** 必在字段） |
+| `node scripts/lint.js` / `npm run check` | 6 条规则 ✓ / **exit 0** |
+
+**判据命令**：`node test/test_loop_round.js` · `node test/test_loop_docs.js` · `npm run loop:dry` · `npm run check`。
+
+**还剩什么**：① 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）——三个面都点着它、白名单里没有动作，这是设计；
+② 至此「计划为什么短」的**五种成因**（focus / skip / dirty / gitUnsafe / freshHealth）在记录里齐了；但**它们仍是五个平行列表**，
+   没有一个"减法账"（计划 N 条 = 全量 M − 五种成因）—— 要读的人自己减；
+③ `loop_core.js` **439/445**（余 **6** 行）⇒ 下一处改动要么压缩注释、要么按纪律拆分；
+④ 余量：`loop_verify.js` **210/212**、`test_loop.js` **264/266**、`loop_act.js` **309/316**、`loop_diag.js` **346/383**；
+   主文件 roadmap **1099/1500**（本节加完后的实测）。

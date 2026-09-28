@@ -265,6 +265,20 @@ const chk = H.chk, sec = H.sec;
     "phase=" + r145.phase + " / 轮内两处警告=" + lines145b.filter(l => /起点门禁/.test(l)).length + " 条 / 回滚行带因果=" +
       lines145b.some(l => /代码侧门禁未过/.test(l) && /未必/.test(l)));
 
+  /* ★ N149：被 `--focus` / `--skip` 挡在外面的动作也要进记录（N44/N45 只管人看面那句警告）。
+   *   真数据根实测：`--skip=data.chain-step` 会把 13 条全砍掉，而记录里只有**过滤后**的 `plan` ⇒ 只读记录的 agent
+   *   看到"计划 0 条"却不知道"本来有 13 条、被人自己 skip 掉了"（这与"白名单修不了"是完全不同的结论）。 */
+  const r149skip = await CO.runRound(runOpts(dataRepo({}), { focus: ["data"], skip: ["data.flow-gap"], probe: false }));
+  const r149focus = await CO.runRound(runOpts(dataRepo({}), { focus: ["gate"], probe: false }));
+  const r149def = await CO.runRound(runOpts(dataRepo({}), { probe: false }));
+  chk("★ N149：`--skip` 砍掉的进 `droppedBySkip`、`--focus` 挡在外面的进 `droppedByFocus`（**带身份**：`action:args`，与 `plan()` 的去重键同源）",
+    (r149skip.droppedBySkip || []).some(x => /^data\.flow-gap:\{/.test(x)) && (r149skip.droppedByFocus || []).length === 0 &&
+    (r149focus.droppedByFocus || []).some(x => /^data\./.test(x)) && (r149focus.droppedBySkip || []).length === 0,
+    "skip 轮 droppedBySkip=" + JSON.stringify(r149skip.droppedBySkip) + " / focus 轮 droppedByFocus=" + JSON.stringify(r149focus.droppedByFocus));
+  chk("★ N149 负向（守卫不许空转）：默认轮（不 focus / 不 skip）两个列表都必须**空**，且计划里真的有动作",
+    JSON.stringify(r149def.droppedByFocus) === "[]" && JSON.stringify(r149def.droppedBySkip) === "[]" && (r149def.plan || []).length > 0,
+    "默认轮 plan=" + (r149def.plan || []).length + " 条 / 两个 dropped 列表都空");
+
   /* ★ N148：**一轮的参数身份**（`--focus`/`--skip` 的生效值）必须进记录 —— 此前台账 42 轮里**一个键都不带**，
    *   于是"这一轮计划为什么这么短"事后解释不了、也复现不了（`--focus=data` 那轮与默认那轮从台账上看不出区别）。 */
   const lines148 = [];
