@@ -216,8 +216,10 @@ function build(dir, opts) {
     : (o.offline ? Promise.resolve({ regime: { level: "unknown", note: "离线模式：未抓美股/期货" },
         tags: {}, bySeg: {}, us: { n: 0 }, fut: { hot: [] },
         disclosure: "★ 离线模式：美股/期货层未抓取，档位未知。这一层本来就不参与排序。" })
-      /* 工程化 P8：抓取器由调用方注入（core 不直接依赖 fetch 层）—— server.js 会带上 */
-      : require("./cross_core.js").build(d, { usFetch: o.usFetch, futFetch: o.futFetch }));
+      /* 工程化 P8：抓取器由调用方注入（core 不直接依赖 fetch 层）—— server.js 会带上。
+       * ★ N117：`cross_core.build()` 返回的是**普通值**（不是 Promise）⇒ 这里必须包 `Promise.resolve()`，
+       *   否则没注入抓取器时第 221 行崩 `crossP.then is not a function`，把可读的 `{error}` 换成 TypeError。 */
+      : Promise.resolve(require("./cross_core.js").build(d, { usFetch: o.usFetch, futFetch: o.futFetch })));
   return crossP.then(cross => assemble(d, cross, o));
 }
 
@@ -377,7 +379,9 @@ function refresh(dir, opts) {
 module.exports = { build, assemble, buildPools, refresh, fadeList, poolHistory, avoidList, exitPlan, ma, chgN, MID_FILTER, codesOfDay, OUT_NAME };
 
 if (require.main === module) {
-  build(DIR, { write: !HAS("--json") && !HAS("--no-write"), offline: HAS("--offline") }).then(r => {
+  /* ★ N117：`build()` 可能**同步**返回（没注入抓取器时它递归一次就回一个错误对象）⇒ 直接 `.then` 会崩
+   *   `crossP.then is not a function`，而文件头第 24 行恰把裸 `node night_core.js` 写成用法（这条入口一直是坏的）。 */
+  Promise.resolve(build(DIR, { write: !HAS("--json") && !HAS("--no-write"), offline: HAS("--offline") })).then(r => {
     if (r.error) { console.error("[night] " + r.error); process.exit(1); }
     if (HAS("--json")) { console.log(JSON.stringify(r, null, 1)); process.exit(0); }
     console.log("\n===== 明日作战单（数据日 " + r.meta.date + " · " + r.meta.gen + "）=====");

@@ -1011,6 +1011,34 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N117（明日作战单的**命令行入口一直是坏的**，而两种测试都绕过了它；顺带把停滞 4 天的作战单刷新回来；2026-09-28）**：
+  顺着 N115「默认那一轮到底能说什么」继续核**健康面报的错到底是不是真的**。带凭据读健康面得 `level=error`，
+  逐条查下去，`明日作战单落后（数据日 2026-09-24 < 最后交易日 2026-09-28）`这条是**真的**：
+  `data/night_data.js` 的 `meta.date` 停在 **09-24**、`gen` 停在 09-27 22:00。于是按"数据只能走既有生成器"的规矩去跑它 ——
+  `node src/core/night_core.js`（它**自己文件头第 24 行**就写着这个用法）**当场崩**：
+  `TypeError: crossP.then is not a function`（`night_core.js:221`）。
+  病灶（一处，两条路只坏了一条）：`cross_core.build()` **返回的是普通值** —— 没注入 `usFetch/futFetch` 时它
+  递归一次就回一个 `{error: "未注入 usFetch：…"}` **对象**，而调用方直接 `.then` ⇒
+  把"没注入抓取器"这句**可读的**错误换成一句 TypeError。`refresh()` 那条路本来就有 `Promise.resolve()` 包着
+  （所以 server.js 的 22:00 定时没露），**CLI 入口那条路没有** ⇒ 只有命令行使用者会撞上。
+  ⚠ 为什么两种测试都没抓到：`test_picks.js` §11g 只走 `build(dir, {cross, offline, write})`、§11h 只走 `refresh(now)`，
+  **没有任何一处走 `require.main === module` 那段**。这正是"两条入口，只测一条"的经典盲区。
+  修法（**两处各包一层**，语义不变）：① `cross_core.build(...)` 外面包 `Promise.resolve()`；
+  ② CLI 入口把 `build(...)` 包进 `Promise.resolve()`。改完 `node src/core/night_core.js --json` 与 `--offline` 两条都通。
+  数据侧（走既有生成器，**不手改 `data/`**）：`night_core.refresh()` 的**正常入口**在 `server.js` 的 22:00 定时里
+  （抓取器由 server 注入，core 不依赖 fetch 层 —— P8）⇒ 用同一入口刷新一次（`force`，因为当前 17:30 未到 22:00 守卫）：
+
+  | | 改前 | 改后 |
+  |---|---|---|
+  | `night_data.js` `meta.date` / `barsLast` | **2026-09-24** | **2026-09-28** |
+  | `meta.gen` | 2026-09-27T22:00:40 | 2026-09-28T17:18:36 |
+  | 「明日作战单」健康项 | warn「落后（数据日 09-24 < 最后交易日 09-28）」 | **ok「数据日 2026-09-28」** |
+  | 跨市场档位 | —（陈旧档案） | `risk-on`（`usFetch`/`futuresFetch` 真注入后） |
+
+  判据：`node test/test_picks.js --only=11h` ⇒ **4 项**（含 N117：两条路都必须包 `Promise.resolve`；
+  ⚠ 用**静态**判据不是偷懒：`night_core.js` 贴死长度棘轮 428、`test_picks.js` 贴死 4110，
+  真 spawn 一次 CLI 会加载整条选股链、把 `--fast` 的 20s 变成分钟级）；
+  `node test/test_picks.js --fast` ⇒ **292 项通过**（11h 在 fast 里会跑）；`npm run check` ⇒ exit 0（见 §三百二十二）。
 - **N116（还拆分债：`scripts/loop.js` 已 806 行、越过 800 那条线 ⇒ 把「取健康面的整套流程」整块搬出来；2026-09-28）**：
   N115 之后 `scripts/loop.js` 到了 **806 行** —— `scripts/` 不在 `lint` 的长度棘轮范围内所以门禁没报警，
   但它已越过 `AGENTS.md` 记的 800（**判据看不见的地方最容易悄悄长胖**，这正是那条线存在的理由）。

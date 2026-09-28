@@ -3335,6 +3335,10 @@ const getJSON = u => new Promise((res, rej) => {
     const w2 = await Nt.refresh(DATA, { now: at(23, 45), offline: true, write: false });
     chk("★ 同一天第二次调用被挡住（不会反复重写同一份）",
       w2.saved === false && /当天已生成/.test(w2.reason), w2.reason);
+    /* ★ N117：命令行入口那条路一直是坏的，而 11g/11h 都只走 build()/refresh() ⇒ 没人看得见（病灶见源码注释）。 */
+    const nightSrc = fs.readFileSync(path.join(DIR, "src", "core", "night_core.js"), "utf8"); const cliBlock = nightSrc.slice(nightSrc.indexOf("require.main === module"));
+    chk("★ N117：`night_core.js` 两条路都把可能**同步返回**的 `build`/`cross_core.build` 包进 `Promise.resolve`（CLI 入口 + build 内部）",
+      /Promise\.resolve\(build\(DIR/.test(cliBlock) && /Promise\.resolve\(require\("\.\/cross_core\.js"\)\.build\(/.test(nightSrc) && /Promise\.resolve\(build\(dir, o\)\)/.test(nightSrc), "CLI 入口包了=" + /Promise\.resolve\(build\(DIR/.test(cliBlock));
   }
 
   /* ---------- 批次一：真实交易日历 + 日志日可比性迁移 ---------- */
