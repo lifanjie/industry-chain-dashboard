@@ -133,6 +133,38 @@ function loadLedger(dir, deps) {
  *  ⇒ 只比轮号会漏掉"它写了第 201 轮、我也在写第 201 轮"这种正撞；加上 `at` 才分得出来。 */
 function roundKey(r) { return String((r && r.n)) + "@" + String((r && r.at) || ""); }
 
+/** ★ N112：把**停车区里的轮次**并回台账 —— 去重（身份 = `n@at`，见 `roundKey`）+ **撞号改号** + 按轮号保序。
+ *  **唯一实现**：写台账的并发路径（`saveLedger`）与 `loop --merge-conflicts` 都走它。
+ *  ⚠ 只**追加**"我们没见过的轮次"，绝不改写盘上已有的（N52 那条"不覆盖"的语义没变）；改号只发生在**被并进来的**
+ *  轮次上，并如实记 `renumberedFrom` —— 轮号是 `nextRound()` / `--status` 表格 / `cleanup` 孤儿判定的判据，
+ *  台账里**不许出现两个同号轮**（N50 的毒：`rounds.length + 1` 到顶后每轮都叫 201）。
+ *  @returns {{rounds:Array, added:Array, skipped:Array, renumbered:Array<{from:number|null,to:number}>}} */
+function mergeRounds(live, incoming) {
+  const have = new Set((live || []).map(roundKey));
+  const out = (live || []).slice();
+  const nums = new Set();
+  out.forEach(r => { const v = Number(r && r.n); if (isFinite(v)) nums.add(v); });
+  let maxN = nums.size ? Math.max.apply(null, Array.from(nums)) : 0;
+  const added = [], skipped = [], renumbered = [];
+  (incoming || []).forEach(r => {
+    if (!r || typeof r !== "object") return;
+    if (have.has(roundKey(r))) { skipped.push(r); return; }
+    const n0 = Number(r && r.n);
+    let n = isFinite(n0) ? n0 : null, item = r;
+    if (n == null || nums.has(n)) {
+      const from = n; n = ++maxN;
+      item = Object.assign({}, r, { n: n, renumberedFrom: from });
+      renumbered.push({ from: from, to: n });
+    } else maxN = Math.max(maxN, n);
+    nums.add(n); have.add(roundKey(item)); out.push(item); added.push(item);
+  });
+  /* 按轮号保序（`firstRound` = 现存最早的轮号 ⇒ 顺序错了它会误报"最早的 1..N 轮已被裁掉"）；
+   * `n` 坏掉的轮次排最后（不丢，也不再影响那条判据）。 */
+  const numOf = (r) => { const v = Number(r && r.n); return isFinite(v) ? v : Infinity; };
+  out.sort((a, b) => numOf(a) - numOf(b));
+  return { rounds: out, added: added, skipped: skipped, renumbered: renumbered };
+}
+
 /** 写台账：先写 .tmp 再改名；返回 {ok, error}，失败**不许静默**（审计 A14） */
 function saveLedger(dir, ledger, deps) {
   const fsx = (deps && deps.fs) || fs;
@@ -149,6 +181,23 @@ function saveLedger(dir, ledger, deps) {
     alien = (Array.isArray(cur.rounds) ? cur.rounds : []).filter(r => !known.has(roundKey(r)));
   } catch (e) { alien = []; }                    /* 台账不存在/读不出来 ⇒ 没有并发证据，照旧写（别把"读不到"当冲突） */
   if (alien.length) {
+    /* ★ N112：**先试并回**（把我们的轮次改号后追加，绝不改写它们的）—— 并得成就如实记 `merged`：
+     *   并发不再等于"丢一轮"，而是两条记录都在。并不成才退回 N52 的"另存 + ok:false"。
+     *   ⚠ 并回**前再读一次**：盘上若已不是我们刚看到的那份（又有人写了），就**不赌**（走另存）——
+     *   无锁下的保证只能是"写之前盘上仍是刚读到的那份"，那个窗口之外的竞态仍然存在（有意的取舍，见方案 §N112）。 */
+    let disk = null;
+    try { disk = JSON.parse(fsx.readFileSync(p, "utf8")); } catch (e) { disk = null; }
+    if (disk && Array.isArray(disk.rounds)) {
+      const keys = (rs) => rs.map(roundKey).sort().join("|");
+      const m = mergeRounds(disk.rounds, ledger.rounds);
+      let again = null;
+      try { again = JSON.parse(fsx.readFileSync(p, "utf8")); } catch (e) { again = null; }
+      if (again && Array.isArray(again.rounds) && keys(again.rounds) === keys(disk.rounds)) {
+        const w = writeRounds(fsx, dir, cap, m.rounds);
+        if (w.ok) return Object.assign({ merged: { alien: alien.map(r => r && r.n), added: m.added.length, renumbered: m.renumbered,
+          note: m.added.length ? null : "盘上已经有我们这一轮 ⇒ 无需追加（并回是空操作）" } }, w);
+      }
+    }
     const side = p + ".conflict-" + new Date().toISOString().replace(/[:.]/g, "-");
     let saved = null, err2 = null;
     try { fsx.writeFileSync(side, JSON.stringify(Object.assign({}, ledger, {
@@ -158,7 +207,13 @@ function saveLedger(dir, ledger, deps) {
       error: "台账在本轮开工之后被**别的实例**写过（并发轮次？盘上多了 " + alien.length + " 个我们没见过的轮次：第 " +
         alien.map(r => r && r.n).join("、") + " 轮）⇒ **没有覆盖它**，" + (saved ? "本轮记录另存 " + path.basename(saved) : "本轮记录另存也失败了（" + err2 + "）") };
   }
-  const rounds = ledger.rounds.slice(-cap);
+  return writeRounds(fsx, dir, cap, ledger.rounds);
+}
+
+/** 台账落盘的**唯一实现**（`.tmp` → 改名；`detailFrom`/`fieldFrom`/`firstRound` 都在这里算一次）——
+ *  ★ N112：正常路径与"并回"路径**共用这一份**（此前只有正常路径那一份，并回若另写一遍必然漂）。 */
+function writeRounds(fsx, dir, cap, allRounds) {
+  const rounds = (allRounds || []).slice(-cap);
   /* ★ `detailFrom` = 本台账第一个带 `issueDetail` 的轮号（老轮次没这字段）⇒ 下游读一个数即可，不必逐轮判 */
   const detailFrom = (rounds.filter(r => Array.isArray(r.issueDetail))[0] || {}).n || null;
   /* ★ N84：**字段"自第几轮起才有"** —— `detailFrom` 只覆盖了 `issueDetail` 一个字段，而台账会随代码演进长出新字段
@@ -449,4 +504,4 @@ function attentionItems(led, opts) {
   return need;
 }
 
-module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, nextRound, attentionItems, waitItems, roundLabel, briefFacts, rootMismatch, rootDirFacts, staleTradingItem, calBoundary };
+module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, mergeRounds, nextRound, attentionItems, waitItems, roundLabel, briefFacts, rootMismatch, rootDirFacts, staleTradingItem, calBoundary };

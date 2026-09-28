@@ -1163,3 +1163,71 @@ constraints **28 个文件 / 合计 2913 → 2915**（同样只多 N110 那 2 �
 **还剩什么**：① **加锁**、**并回命令** 仍等你拍板；② `chain.step-lag` 的**计划面**仍未做（评估后故意不做，理由见 §三百一十五）；
 ③ 拆分债还剩：`loop_act.js` 316/316、`loop_core.js` 450/450、`loop_diag.js` 381/383（测试文件里最大的是
 `test_loop_ledger_facts.js` 747/800、`test_loop_report.js` 553/800、`test_loop_regressions.js` 583/800 —— 都还有余量）。
+
+## 三百一十七、并发写台账 = 「丢一轮」：不覆盖做到了，**不丢**没人做（N112）（2026-09-28）
+
+**先观测**：`git log -1` = `2938cb6`（N111）、`git status --porcelain` **空**；
+`node scripts/loop.js --once --dry` ⇒ 第 **37** 轮、诊断 7 条（blocker 0 / warn 4 / info 3）、顶层计数全 0、exit 0；
+`npm run loop:status` ⇒ attention 3、`needsHuman:true`、等待 10 人类 / 20 时钟；台账 **36 轮**、停车区 `.conflict-*` **0 份**。
+本轮不动数据（那是 `--flow-gap` / `--only=<step>` 的活），只修**环路自己**的一个运维后果 —— 用户在这一轮
+明确选了「修并发写台账丢轮（**不加锁**，用并回）」，而不是"加锁"或"再还一笔拆分债"。
+
+**找到了什么**：N52 当年修的是"**不覆盖**"：落盘前发现盘上有"我们没见过的轮次"⇒ 另存
+`loop_log.json.conflict-<ts>`、不碰盘上那份、`ledger.ok=false`。这一半是对的，**另一半没人做**：
+- `--status` 只能报"停着 N 轮 / 哪几个轮号与台账撞号"，`cleanup.js` 只能报"孤儿"，
+  **全仓没有一条命令能把停着的轮次并回台账**；
+- 于是并发收尾的结局是：**两个实例都记得自己成功，台账里少一轮**，而"少的是哪一轮"事后无法知道
+  （轮号还可能撞号 —— N50 的老毒：`rounds.length + 1` 到顶后每轮都叫 201）。
+  实测（探针在 `D:\dsh-tmp3` 的临时目录里，不进仓库）：台账 1 轮 + 盘上被另一个实例写成 2 轮 ⇒ 旧落点是
+  `ok:false` + `conflict` 侧文件、`parkedRounds=1`、`collisionNumbers=[2]`。
+
+**做了什么**（四件，都在环路自己身上；不碰任何门禁基线）：
+1. `loop_ledger.mergeRounds(live, incoming)` —— **唯一实现**：只**追加**我们没见过的轮次、**绝不改写**盘上已有的；
+   身份 = `roundKey`（`n@at`）去重；**只改我们自己的轮号**（与盘上撞号 ⇒ 取 `max+1` + 如实记 `renumberedFrom`）；
+   末尾按轮号保序（顺序错了 `firstRound` 会误报"最早 1..N 轮已被裁掉"）。
+2. `saveLedger` 的并发分支**先试并回**：落盘前**再读一次**盘上那份，键集合与刚要写的**逐字相同**才写
+   ⇒ `ok:true` + `merged{alien, added, renumbered}`；并回不成（盘上又变了 / 读不出来）才退回 N52 的"另存 + `ok:false`"。
+   落盘实现抽成 `writeRounds()` **一份**（正常路径与并回路径共用，避免两份必然漂）。
+3. 新命令 `node scripts/loop.js --merge-conflicts [--apply] [--json]`：默认 **dry-run**（只报将追加几轮、几轮撞号改成几号）；
+   `--apply` 才真写；**从不删**那些侧文件；台账或任何侧文件读不出来 ⇒ **exit 1 且一字不动**。
+   `--apply` 不配 `--merge-conflicts` ⇒ 拒执行（exit 2）。
+4. 两个面都报：`--once` 汇总多一行 `⚠ 台账撞车…并回`；`--status` 人看面一行 + 机器面**新键 `mergedRounds`**。
+
+| 实测（探针，临时数据根） | 落点 |
+|---|---|
+| dry-run（0 份留证） | 写盘前后快照**逐字不变**、`ok:true` |
+| dry-run（2 份留证、3 轮停着且**全部撞号**） | `**将追加 3 轮**，其中 **3 轮撞号改号**：2→3、3→4、3→5`，**不写盘**（快照逐字相同） |
+| `--apply` 后盘上 | `1@T1, 2@T2-live, 3@T2-park1(←2), 4@T3-park1(←3), 5@T3-park2(←3)`，**两份侧文件仍在**（工具从不删） |
+| 侧文件读不出来 | **exit 1**、台账**一字未动** |
+| `saveLedger` 真撞车（我们 2@T2-ours vs 盘上 2@T2-theirs） | `ok:true` + `merged={alien:[2],added:1,renumbered:[{from:2,to:3}],note:null}`、盘上 `1@T1,2@T2-theirs,3@T2-ours(←2)`、**侧文件 0 份** |
+| `runRound` 端到端（N80 那格） | 同上（`merged.alien=[2]`、`renumbered=[{from:2,to:3}]`），记录键恰为 `ok,error,rounds,firstRound,conflict,alien,merged` |
+| `saveLedger` 幂等（盘上已经有我们这一轮） | `added:0` + `note:「盘上已经有我们这一轮 ⇒ 无需追加（并回是空操作）」`、**侧文件 0 份** |
+| 写完之前盘上又变 | `ok:false` + 侧文件 + **零丢失**（预写复读没通过就**不赌**） |
+
+⚠ **本轮最值钱的一条**（只有真跑一轮才暴露）：端到端断言**红**了，红的原因不是并回不工作，而是
+`loop_core.record()` **逐字段重建** `result.ledger`（只抄 `ok/error/rounds/firstRound/conflict/alien`）——
+**并回的结论在重建时被丢掉**，机器面会把一次成功的并回读成"没并"。
+这正是本仓"散文不是接口"的老账：**写进去了 ≠ 读得到**。修法：那一行补 `merged`；
+`loop_core.js` 顶格 **450/450** ⇒ 顺手把 `|| null` 收紧成 `|| 0` 腾字节，**行数一行不涨**。
+
+⚠ **有意留下的取舍**：只保证"写之前盘上仍是刚读到的那份"，两个读之间的**微秒级窗口**仍在
+（加锁要另答"锁死了谁清 / 另一个实例崩了怎么办"，本轮不做）——所以并回**不声称绝对安全**，
+只是把"静默丢一轮"变成"两条都在 + 如实记改号"，并同时暴露在人看面、机器面、证据包三处。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_ledger_view.js` | **51 项通过**（N52 那节按并回语义重写 + 另立 `d52x` 钉"没并发不许误报"） |
+| `node test/test_loop_ledger_facts.js` | **68 项通过**（N80 端到端改钉 `merged` 与 7 个键的**精确集合**） |
+| `node test/test_loop_docs.js` | **8 项通过**（N82 守卫当场抓到文档契约缺 `mergedRounds`，已补） |
+| 11 套环路套件 | **全部 exit 0**（56/51/35/66/32/84/51/29/68/27/8） |
+| `node scripts/loop.js --merge-conflicts` | 数据根 0 份留证 ⇒ **exit 0**「不需要并回」；`--json` 面 `ledgerRounds:36` |
+| `node scripts/constraints.js --check` | 通过（顺带抓到 AGENTS.md `requires` 356 → 实测 **365**，已按实测更新） |
+| `npm run check` | **exit 0**，**290.1s**（lint 6 条全绿；未动任何门禁基线） |
+
+**判据命令**：`node test/test_loop_ledger_view.js` · `node test/test_loop_ledger_facts.js` ·
+`node scripts/loop.js --merge-conflicts` · `npm run check`。
+
+**还剩什么**：① **加锁**（要拍板"锁死了谁清"）仍没做；② `chain.step-lag` 的**计划面**仍故意不做（理由见 §三百一十五）；
+③ 拆分债还剩：`scripts/loop.js` **794/800**、`loop_act.js` 316/316、`loop_core.js` 450/450、`loop_diag.js` 381/383。

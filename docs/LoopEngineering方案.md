@@ -260,7 +260,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   **没有 `wait` 的老记录**照旧算要人看（判不了就宁可要人看）。
   `{ledger, rounds, firstRound, detailFrom, fieldFrom, quarantined, quarantineError, quarantinePending, shapeEvidence,
   shapeEvidenceFresh, shapeEvidenceError, shapeEvidencePending, badRounds, conflicts, parkedRounds,
-  unreadableConflicts, parkedNumbers, collisionNumbers, ledgerError, rootMismatch, rollback, revertedNoEvidence,
+  unreadableConflicts, parkedNumbers, mergedRounds, collisionNumbers, ledgerError, rootMismatch, rollback, revertedNoEvidence,
   ledgerNotWritten, briefNotWritten, repeats, briefs, lastRound, waits, waitsClock, attention, needsHuman, rootDirs, note}`
   ⚠ ★ N98：**`rootMismatch === null` 有两种意思**（"都核过、对得上" / "**一轮都没记 `dir`，判不了**"）
   ⇒ 所以另有 `rootDirs = {total, checked, unchecked, allUncheckable}` 报**覆盖率**：
@@ -1011,6 +1011,43 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N112（并发写台账 = 「丢一轮」：N52 只保证「不覆盖」，被挤掉的那一轮谁也说不清；2026-09-28）**：
+  探针问的是一个**运维后果**，不是代码长得对不对：两个实例同时收尾（或人手跑一轮 + 定时器跑一轮）时，
+  第二个写的人会**另存侧文件 + `ok:false`**（N52 修的"不覆盖"）—— 然后呢？**没有人会去读那份侧文件**：
+  `--status` 只能报"停着 N 轮"、`cleanup` 只能报"孤儿"，**没有一条命令能把它们并回台账**，
+  于是**两个实例都记得自己成功、台账里却少了一轮**（而"少的是哪一轮"事后无法知道）。
+  实测（探针在临时目录，不进仓库）：台账 1 轮 + 盘上被另一个实例写成 2 轮 ⇒ 旧行为的落点是
+  `ledger.ok=false` + `loop_log.json.conflict-<ts>`，`--status` 的 `parkedRounds=1`、`collisionNumbers=[2]`
+  —— "不覆盖"这一半做到了，"**不丢**"那一半没人做。
+  修法（**不加锁**，用户在这一轮明确选了"并回"而不是"加锁/还拆分债"）：
+  ① `loop_ledger.mergeRounds(live, incoming)` —— **唯一实现**：只**追加**我们没见过的轮次、
+  **绝不改写**盘上已有的（N52 的语义不变）；身份 = `roundKey`（`n@at`）去重；**只改我们自己的轮号**
+  （与盘上撞号 ⇒ 取 `max+1` 并如实记 `renumberedFrom`）—— 轮号是 `nextRound()` / `--status` 表格 /
+  `cleanup` 孤儿判定的判据，台账里**不许出现两个同号轮**（N50 的毒）。
+  ② `saveLedger` 的并发分支**先试并回**：落盘前**再读一次**盘上那份，键集合与刚要写的**逐字相同**才写
+  （无锁下能给的保证只有"写之前盘上仍是刚读到的那份"）；并回成功 ⇒ `ok:true` + `merged{alien, added, renumbered}`；
+  并回不成（盘上又变了 / 读不出来）⇒ 才退回 N52 的"另存 + `ok:false`"。侧文件路径**保留**，`--merge-conflicts`
+  **从不删**它们（只报将追加几轮、几轮撞号改成几号 ⇒ 人工核对后再 `--apply`）。
+  ③ 两个面都报：`--once` 汇总一行 `⚠ 台账撞车…并回`、`--status` 人看面一行 + 机器面新键 **`mergedRounds`**。
+  实测：dry-run 写盘前后快照**逐字不变**，且报「**将追加 3 轮**，其中 **3 轮撞号改号**：2→3、3→4、3→5」；
+  `--apply` 后盘上是 `1@T1, 2@T2-live, 3@T2-park1(←2), 4@T3-park1(←3), 5@T3-park2(←3)` 且两份侧文件仍在；
+  侧文件读不出来 ⇒ `exit 1` 且**台账一字未动**；`saveLedger` 真撞车（我们 `2@T2-ours` vs 盘上 `2@T2-theirs`）⇒
+  `merged={alien:[2],added:1,renumbered:[{from:2,to:3}],note:null}`、盘上 `1@T1,2@T2-theirs,3@T2-ours(←2)`、**侧文件 0 份**；
+  盘上已经有我们这一轮（幂等）⇒ `added:0` + `note:「盘上已经有我们这一轮 ⇒ 无需追加（并回是空操作）」`；
+  写完之前盘上又变 ⇒ `ok:false` + 侧文件 + 零丢失。
+  ⚠ **本轮抓到的最值钱的一条**：真跑一轮的端到端断言**红**了，而红的原因是
+  `loop_core.record()` **逐字段重建** `result.ledger`（只抄 `ok/error/rounds/firstRound/conflict/alien`）——
+  并回的结论**在重建时被丢掉**，机器面把一次成功的并回读成"没并"。
+  这正是本仓"散文不是接口"的老账：**写进去了 ≠ 读得到**，只有真跑一轮、真读机器面才发现。
+  修法：那一行补上 `merged`（`loop_core.js` 顶格 **450/450** ⇒ 顺手把 `|| null` 收紧成 `|| 0` 腾出字节，
+  **行数一行不涨**）。
+  ⚠ **有意留下的取舍**：只保证"写之前盘上仍是刚读到的那份"，两个读之间那个**微秒级窗口**仍在
+  （加锁要另答"锁死了谁清"、"另一个实例崩了怎么办"，本轮不做）；因此并回**不声称绝对安全**，
+  只是把"静默丢一轮"变成"两条都在 + 如实记改号"，并把它同时暴露在人看面、机器面与证据包三处。
+  判据：`node test/test_loop_ledger_view.js` ⇒ **51 项**（N52 那节按**并回语义**重写：真并发 ⇒ 断言 `merged` +
+  改号 + 不出现侧文件；另立一格 `d52x` 钉"没有并发就**不许**误报"）；
+  `node test/test_loop_ledger_facts.js` ⇒ **68 项**（N80 端到端改钉 `merged` 与 7 个键的**精确集合**）；
+  `node scripts/loop.js --merge-conflicts`（数据根 0 份留证 ⇒ exit 0「不需要并回」）；`npm run check` ⇒ exit 0。
 - **N111（还第二笔拆分债：把顶到 799/800 的 `test_loop_regressions.js` 的 N10–N14 搬进新套件 `test_loop_calendar.js`；2026-09-28）**：
   `test_loop_regressions.js` 已到 **799/800**（lint 硬上限）⇒ 任何新回归判据都无处可放。按同一纪律第五次拆分：
   把 **N10–N14**（缺口分级只留证 / 非交易日搬移正常 / 日历（`trading_days`）是唯一真相源 / 写存档的人也用它 /

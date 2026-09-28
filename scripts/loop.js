@@ -66,7 +66,7 @@ function badNumbers() {
 const KNOWN = ["--once", "--rounds", "--every", "--budget", "--dry", "--auto-commit",
   "--focus", "--skip", "--agent-cmd", "--allow-baseline-update", "--allow-push", "--revert-untracked",
   "--health-url", "--health-cookie", "--health-user", "--health-pass", "--deep", "--json", "--status", "--list-actions", "--dir", "--days",
-  "--recent-days", "--quiet", "--help", "-h"];
+  "--recent-days", "--quiet", "--help", "-h", "--merge-conflicts", "--apply"];
 
 const EXIT = { OK: 0, FAILED: 1, ARGS: 2, INTERNAL: 3, BLOCKED: 4 };
 
@@ -159,6 +159,10 @@ function help() {
     "  --quiet                 不打印进度输出（**只留退出码**，给 cron / 测试用；`--json` 也静默）",
     "  --status                打印台账摘要后退出",
     "  --list-actions          打印动作白名单与风险档后退出",
+    "  --merge-conflicts       把并发留证（`loop_log.json.conflict-*`）里停着的轮次**并回**台账（★ N112：",
+    "                          默认 **dry-run 不写盘**；撞号会改号并如实记 `renumberedFrom`；",
+    "                          ⚠ 判不了就不动：台账或留证读不出来 ⇒ 拒绝执行）",
+    "  --apply                 只配 `--merge-conflicts` 用：**真写盘**（单独给它会被拒绝，绝不静默忽略）",
     "  --help, -h              打印这份用法后退出",
     "  --dir=DIR  --days=N  --recent-days=N   观测参数（默认数据根 / 30 / 7）",
     "",
@@ -325,6 +329,10 @@ function statusJson(o) {
     rollback: rbFacts,
     revertedNoEvidence: led.rounds.filter(r => r.git && r.git.reverted && !r.botched).length,
     ledgerNotWritten: led.rounds.slice(-10).filter(r => r.ledger && r.ledger.ok === false).map(roundNo),
+    /* ★ N112：最近 10 轮里**并回**过的轮次（撞车后改号并入台账）—— 并发这件事不再只体现为"侧文件"，
+     *   所以机器面也要能读到它（`mergedRounds[].renumberedFrom` 是"这一轮原本叫几号"）。 */
+    mergedRounds: led.rounds.slice(-10).filter(r => r.ledger && r.ledger.merged)
+      .map(r => ({ n: roundNo(r), alien: (r.ledger.merged.alien || []), added: r.ledger.merged.added || 0, renumbered: r.ledger.merged.renumbered || [] })),
     briefNotWritten: led.rounds.slice(-10).filter(r => r.briefWrite && r.briefWrite.ok === false).map(roundNo),
     /* ★ N94：**"连续 ≥3 轮未消"到底是哪几项** —— 人看那一面（`showStatus`）列了 id 与连续轮数，
      *   而机器面此前只有 `attention` 里那句**汇总**（「N 项连续 ≥3 轮未消」，**不点名**）⇒
@@ -340,7 +348,7 @@ function statusJson(o) {
       + "`quarantined`/`quarantineError`/`quarantinePending`/`shapeEvidence`/`shapeEvidenceFresh`/`shapeEvidenceError`/`shapeEvidencePending`/`ledgerError` = 本次读盘看到的状态（只读命令不会去写，pending 就是「真跑会做」）；"
       + "`conflicts`/`parkedRounds`/`unreadableConflicts`/`parkedNumbers`/`collisionNumbers` = 数据根里**全部**并发留证；"
       + "`rollback`/`revertedNoEvidence`/`briefs`/`rootMismatch` = 全台账逐轮核对（`rootMismatch` 只算记了 `dir` 的轮次；`rootDirs` 是那个覆盖率的**分子/分母** —— 它 `allUncheckable` 时 `rootMismatch` 会是 null，那是「**判不了**」不是「一致」）；"
-      + "`ledgerNotWritten`/`briefNotWritten`/`waits`/`waitsClock`/`repeats` = **最近 10 轮**（`waits` 只装**要人决定**的等待，「在等步骤守卫放行（未到收盘）」那类在 `waitsClock` 里、**不算需要人工确认**；`repeats` 的 id 与连续轮数由 `loop_diag.repeats()` 唯一实现给出；`flow.carried`/`flow.missing-*` 这类**常态**项在其中，是「自动修复已证明无效」的判据）；"
+      + "`ledgerNotWritten`/`briefNotWritten`/`waits`/`waitsClock`/`repeats`/`mergedRounds` = **最近 10 轮**（`waits` 只装**要人决定**的等待，「在等步骤守卫放行（未到收盘）」那类在 `waitsClock` 里、**不算需要人工确认**；`mergedRounds` = 撞车后**并回**过的轮次，含 `alien`/`add`/`renumbered`；`repeats` 的 id 与连续轮数由 `loop_diag.repeats()` 唯一实现给出；`flow.carried`/`flow.missing-*` 这类**常态**项在其中，是「自动修复已证明无效」的判据）；"
       + "`rootDirs` = 「这份台账是不是当前数据根跑的」的**覆盖率**（`allUncheckable` 为真时 `rootMismatch` 是 null，那是「判不了」不是「一致」）；"
       + "`attention`/`needsHuman` **只看台账**（相位/写失败那几条同样走 10 轮窗口）；数据面请另跑 `--dry` 看诊断"
   }, null, 2));
@@ -491,6 +499,13 @@ function showStatus(o) {
     console.log("  · 另有 " + clockWaits.length + " 个动作**在等步骤守卫放行**（" + cActs.join("、") + "）—— 那类**会自己好、不用你管**" +
       (clockWaits[clockWaits.length - 1].detail ? "（台账记的原因：第 " + clockWaits[clockWaits.length - 1].n + " 轮「" + clockWaits[clockWaits.length - 1].detail.slice(0, 90) + "」）" : ""));
   }
+  /* ★ N112：撞车**并回**过就说出来（并发不再以"侧文件"为唯一痕迹；这两面同源、都读同一个 `ledger.merged`）。 */
+  const mergedR = led.rounds.slice(-10).filter(r => r.ledger && r.ledger.merged);
+  if (mergedR.length) {
+    console.log("  · 最近 10 轮里有 " + mergedR.length + " 轮是**并回**记录（撞车后改号并入）：" +
+      mergedR.map(r => "第 " + roundLabel(r) + " 轮（alien " + ((r.ledger.merged.alien || []).join("、") || "—") + "）").join("、") +
+      " ⇒ 两条记录都在，**不是丢一轮**");
+  }
   /* ★ N8：`loop.repeat`（同一 issue 连续 ≥3 轮未消 ⇒ 自动修复无效）**算出来了却只有证据包看得到** ——
    *   台账视图里六行长得一模一样，读的人得自己逐行 diff。这里用**唯一实现** `loop_diag.repeats()`
    *   从台账重算一次（不另写一份"连续几轮"的逻辑），把自省结论摆到 `--status` 这一面。
@@ -502,6 +517,51 @@ function showStatus(o) {
   return EXIT.OK;
 }
 
+/* ---------- ★ N112：把并发留证并回台账（唯一会"写台账但不跑一轮"的命令） ---------- */
+/** 为什么需要它：N52 的策略是"撞车时**另存**、不覆盖" ⇒ 那些轮次停在 `loop_log.json.conflict-*` 里，
+ *  而"怎么并回去"此前**没有工具**（`data/` 又不许手改）⇒ 台账会一直"不完整"（`--status` 会点名）。
+ *  本命令只做三件事：**读盘 → 并（`loop_ledger.mergeRounds` 是唯一实现）→ 如实报**（默认 dry-run 不写）。
+ *  ⚠ **判不了就不动**：台账读不出来、或有留证读不出来 ⇒ `--apply` 拒绝执行（宁可不动，不要半懂地写）。
+ *  ⚠ 留证文件**不删**（它们是不可重生成的现场证据）：并回后由人核对再自行清理 —— 与 `cleanup.js` 的默认不删同一纪律。 */
+function mergeConflicts() {
+  const o = parse(), dir = o.dir || DATA, APPLY = HAS("--apply");
+  const LL = require("../src/core/loop_ledger.js");
+  const led = LL.loadLedger(dir, { readOnly: true });      /* ⚠ 只读：这个命令**绝不**去改名/隔离别人的台账 */
+  const cf = conflictFacts(dir, led.rounds);
+  const out = { dir: dir, ledgerRounds: led.rounds.length, files: cf.files.length, parked: cf.rounds,
+    unreadable: cf.unreadable, collisions: cf.collisions, skipped: 0, added: 0, renumbered: [], applied: false, ok: true, error: null, note: null };
+  if (led.error && !led.rounds.length) { out.ok = false; out.error = "台账读不出来（" + String(led.error).slice(0, 120) + "）⇒ 不动"; }
+  else if (!cf.files.length) { out.note = "数据根里没有并发留证 ⇒ 不需要并回"; }
+  else if (cf.unreadable.length) { out.ok = false; out.error = cf.unreadable.length + " 份留证读不出来（" + cf.unreadable.join("、") + "）⇒ 判不了就不动"; }
+  else {
+    const incoming = [];
+    cf.files.forEach(f => { try { const j = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")); (j.rounds || []).forEach(r => incoming.push(r)); } catch (e) { /* 上面已拦 */ } });
+    const m = LL.mergeRounds(led.rounds, incoming);
+    out.skipped = m.skipped.length; out.added = m.added.length; out.renumbered = m.renumbered;
+    if (APPLY && m.added.length) {
+      const w = LL.saveLedger(dir, { version: 1, rounds: m.rounds }, {});
+      out.applied = !!w.ok; out.ok = !!w.ok;
+      if (!w.ok) out.error = String(w.error || "写入失败");
+      else { out.ledgerRounds = w.rounds; if (w.merged) out.note = "写回时**又撞车了** ⇒ 已再次并回（alien=" + w.merged.alien.join("、") + "）"; }
+    }
+  }
+  if (o.json) console.log(JSON.stringify(out, null, 2));
+  else {
+    console.log("=== 并发留证的并回（" + (APPLY ? "--apply" : "dry-run：不写盘") + "）===");
+    console.log("  数据根：" + dir);
+    console.log("  留证：" + cf.files.length + " 份 / 停着 " + cf.rounds + " 轮" + (cf.unreadable.length ? "（**" + cf.unreadable.length + " 份读不出来**）" : "") + "；台账现存 " + led.rounds.length + " 轮");
+    if (out.error) console.log("  ✗ " + out.error);
+    else if (out.note) console.log("  · " + out.note);
+    else {
+      console.log("  已在台账里（跳过）" + out.skipped + " 轮；**将追加 " + out.added + " 轮**" +
+        (out.renumbered.length ? "，其中 **" + out.renumbered.length + " 轮撞号改号**：" + out.renumbered.map(x => (x.from == null ? "?" : x.from) + "→" + x.to).join("、") : ""));
+      if (APPLY) console.log("  ✓ 已写回台账（" + out.ledgerRounds + " 轮）；⚠ 留证文件**没有删** —— 核对无误后你自己清");
+      else if (out.added) console.log("（dry-run：未写盘。加 `--apply` 执行）");
+    }
+  }
+  return out.ok ? EXIT.OK : EXIT.FAILED;
+}
+
 /* ---------- 主流程 ---------- */
 async function main() {
   if (HAS("--help") || HAS("-h")) return help();
@@ -509,6 +569,13 @@ async function main() {
   const o = parse();
   if (HAS("--list-actions")) return listActions();
   if (HAS("--status")) return o.json ? statusJson(o) : showStatus(o);   /* ★ N60：`--json` 走机器可读的那一面（此前被静默忽略） */
+  /* ★ N112：`--apply` **只**配 `--merge-conflicts` 用 —— 别的命令上带着它一律拒（N55 的"无意义取值"同一条纪律：
+   *   静默忽略 = "我明明传了"的坑）。 */
+  if (HAS("--apply") && !HAS("--merge-conflicts")) {
+    console.log("✗ `--apply` 只配 `--merge-conflicts` 用（其它命令没有「写盘」这一步可授权）⇒ 拒绝执行，别把它当无事发生");
+    return EXIT.ARGS;
+  }
+  if (HAS("--merge-conflicts")) return mergeConflicts();                /* ★ N112：并回命令（默认 dry-run） */
 
   const core = require("../src/core/loop_core.js");
   const diagMod = require("../src/core/loop_diag.js");
@@ -661,6 +728,14 @@ async function main() {
   say("  本轮跑 " + results.length + " 轮（台账第 " + results.map(r => r.n).join("、") + " 轮）：" + results.map(r => r.phase).join(" / "));
   say("  问题 " + results.reduce((s, r) => s + (r.issues || []).length, 0) + " 条；执行成功动作 " +
     results.reduce((s, r) => s + (r.executed || []).filter(x => x.status === "ok").length, 0) + " 个");
+  /* ★ N112：撞车**并回**了必须说出来（否则并发这件事就静默了 —— N52 的"不静默"那条纪律的延续）。 */
+  results.forEach(r => {
+    const mg = r.ledger && r.ledger.merged;
+    if (!mg) return;
+    say("  ⚠ 台账撞车：盘上多了别人的第 " + (mg.alien || []).join("、") + " 轮 ⇒ 已**并回**（追加 " + mg.added + " 轮" +
+      ((mg.renumbered || []).length ? "，其中 " + mg.renumbered.length + " 轮改号：" + mg.renumbered.map(x => (x.from == null ? "?" : x.from) + "→" + x.to).join("、") : "") +
+      "）—— 两条记录都在，不是丢一轮");
+  });
   if (committed.length) say("  已提交 " + committed.length + " 个：回滚用 `git revert " +
     String(committed[0].git.sha).slice(0, 8) + "^..HEAD`（逐轮 revert 亦可）");
   /* ★ N78：**"这份台账不完整"要在跑完时就说**（不是等谁想起来去跑 `--status`）——见上面 cfNow 的注释。 */

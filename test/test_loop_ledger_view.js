@@ -197,25 +197,38 @@ const tmp52 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep52-")), d52 = path.j
 const mk52 = (n, at) => ({ n: n, at: at, phase: "noop", issues: [], executed: [], counts: { blocker: 0, warn: 0, info: 0 }, verify: null, ledger: { ok: true, error: null }, git: {} });
 const LL52 = require(P("src", "core", "loop_ledger.js"));
 const conf52 = (dir) => { try { return fs.readdirSync(dir).filter(f => /^loop_log\.json\.conflict-/.test(f)); } catch (e) { return []; } };
+/* ① 同一实例接着写下一轮 ⇒ 照旧 ok（内存那份 rounds 是我们自己 concat 出来的，不许误报并发） */
+const d52x = path.join(tmp52, "data-same"); fs.mkdirSync(d52x, { recursive: true });
+LL52.saveLedger(d52x, { version: 1, rounds: [mk52(1, "T1")] }, {});
+const stale52 = LL52.loadLedger(d52x, {});                     /* 我们开工时读到的视图：只有第 1 轮 */
+const w52a = LL52.saveLedger(d52x, { version: 1, rounds: stale52.rounds.concat([mk52(2, "T2-ours")]) }, {});
+chk("★ N52 负向（不许误报）：同一实例接着写下一轮 ⇒ 照旧 ok（内存那份 rounds 是我们自己 concat 出来的）", w52a.ok === true && conf52(d52x).length === 0, "ok=" + w52a.ok + " / conflict " + JSON.stringify(conf52(d52x)));
+/* ② 并发：**另一个实例**在我们之后写了它的第 2 轮 —— 轮号**必然相同**（都基于同一份旧台账），只比轮号会漏 */
 LL52.saveLedger(d52, { version: 1, rounds: [mk52(1, "T1")] }, {});
-const stale52 = LL52.loadLedger(d52, {});                     /* 我们开工时读到的视图：只有第 1 轮 */
-const w52a = LL52.saveLedger(d52, { version: 1, rounds: stale52.rounds.concat([mk52(2, "T2-ours")]) }, {});
-chk("★ N52 负向（不许误报）：同一实例接着写下一轮 ⇒ 照旧 ok（内存那份 rounds 是我们自己 concat 出来的）", w52a.ok === true && conf52(d52).length === 0, "ok=" + w52a.ok + " / conflict " + JSON.stringify(conf52(d52)));
-/* 并发：**另一个实例**在我们之后写了它的第 2 轮 —— 轮号**必然相同**（都基于同一份旧台账），只比轮号会漏 */
-LL52.saveLedger(d52, { version: 1, rounds: LL52.loadLedger(d52, {}).rounds.concat([mk52(2, "T2-theirs")]) }, {});
-const w52b = LL52.saveLedger(d52, { version: 1, rounds: stale52.rounds.concat([mk52(2, "T2-ours")]) }, {});
+const stale52b = LL52.loadLedger(d52, {});                     /* 我们开工时读到的视图 */
+LL52.saveLedger(d52, { version: 1, rounds: [mk52(1, "T1"), mk52(2, "T2-theirs")] }, {});      /* 另一个实例（它的视图 + 它那一轮）*/
+const w52b = LL52.saveLedger(d52, { version: 1, rounds: stale52b.rounds.concat([mk52(2, "T2-ours")]) }, {});
 const rd52 = (p) => JSON.parse(fs.readFileSync(p, "utf8")).rounds.map(r => r.n + "@" + r.at);
-const disk52 = rd52(path.join(d52, "loop_log.json")), side52 = w52b.conflict && fs.existsSync(w52b.conflict) ? rd52(w52b.conflict) : [];
-chk("★ N52：并发 ⇒ `ok:false` + 点名「我们没见过的那一轮」 + **没覆盖对方**（盘上仍是 `T2-theirs`）+ 我们那轮另存（`T2-ours`）",
-  w52b.ok === false && JSON.stringify(w52b.alien) === "[2]" && /没有覆盖/.test(w52b.error) && disk52.indexOf("2@T2-theirs") >= 0 && side52.indexOf("2@T2-ours") >= 0, "alien=" + JSON.stringify(w52b.alien) + " / 盘上 " + JSON.stringify(disk52) + " / 另存 " + JSON.stringify(side52));
-chk("★ N52：判据是**轮次身份（轮号 + `at`）**不是轮号 —— 这个夹具两边轮号都是 2，只比轮号会漏", disk52.filter(x => /^2@/.test(x)).length === 2, JSON.stringify(disk52));
+const disk52 = rd52(path.join(d52, "loop_log.json"));
+chk("★ N52/N112：并发 ⇒ **并回**（两条记录都在，不再是「丢我们这一轮」）：盘上仍是 `2@T2-theirs`、我们那轮**改号**成 3 并记 `renumberedFrom:2`；**不写侧文件**",
+  w52b.ok === true && JSON.stringify(w52b.merged && w52b.merged.alien) === "[2]" && conf52(d52).length === 0 &&
+  disk52.indexOf("2@T2-theirs") >= 0 && disk52.indexOf("3@T2-ours") >= 0,
+  "merged=" + JSON.stringify(w52b.merged) + " / 盘上 " + JSON.stringify(disk52) + " / 侧文件 " + conf52(d52).length);
+chk("★ N52：判据是**轮次身份（轮号 + `at`）**不是轮号 —— 这个夹具两边轮号都是 2，只比轮号会漏（并回后那两条不同的记录都还在）",
+  disk52.length === 3 && disk52.filter(x => /@T2-/.test(x)).length === 2 &&
+  JSON.parse(fs.readFileSync(path.join(d52, "loop_log.json"), "utf8")).rounds.filter(r => r.at === "T2-ours")[0].renumberedFrom === 2,
+  JSON.stringify(disk52));
 const d52b = path.join(tmp52, "data-multi"); fs.mkdirSync(d52b, { recursive: true });   /* 最像 `runLoop` 的路径：内存 rounds 增长 + 文件被裁剪 ⇒ 尤其不许误报 */
 LL52.saveLedger(d52b, { version: 1, rounds: [1, 2, 3].map(n => mk52(n, "T" + n)) }, {});
 const oks52 = [];
 for (let i = 0; i < 2; i++) oks52.push((await CO.runRound({ root: ROOT, dir: d52b, probe: false, focus: ["data"], skip: ["data.chain-step"], ledgerCap: 3, ledger: CO.loadLedger(d52b, {}), log: () => { } })).ledger.ok);
 chk("★ N52 负向（裁剪 + 多轮）：到顶后连跑两轮**都 ok:true**、不生成 conflict 文件（内存那份比盘上多的是我们自己写的）", JSON.stringify(oks52) === "[true,true]" && conf52(d52b).length === 0, "两轮 ledger.ok=" + JSON.stringify(oks52) + " / conflict " + JSON.stringify(conf52(d52b)));
 const st52 = (dir) => { const r = require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--status", "--dir=" + dir], { encoding: "utf8" }); return String((r.stdout || "") + (r.stderr || "")); };
-chk("★ N52（端到端）：`--status` 报出并发留证（否则那份记录等于不存在）", /并发留证/.test(st52(d52)) && /conflict-/.test(st52(d52)), (st52(d52).split("\n").filter(l => /并发留证/.test(l))[0] || "").trim().slice(0, 90));
+/* ★ N112：`--status` 那一支要的是"**停着**的留证"（并回成功时本来就不该有）⇒ 显式造一份停车文件来测那一面。 */
+const d52p = path.join(tmp52, "data-parked"); fs.mkdirSync(d52p, { recursive: true });
+LL52.saveLedger(d52p, { version: 1, rounds: [mk52(1, "T1")] }, {});
+fs.writeFileSync(path.join(d52p, "loop_log.json.conflict-2026-09-28T00-00-00-000Z"), JSON.stringify({ version: 1, rounds: [mk52(2, "T2-parked")] }, null, 1), "utf8");
+chk("★ N52（端到端）：`--status` 报出并发留证（否则那份记录等于不存在）", /并发留证/.test(st52(d52p)) && /conflict-/.test(st52(d52p)), (st52(d52p).split("\n").filter(l => /并发留证/.test(l))[0] || "").trim().slice(0, 90));
 chk("★ N52 负向：没有并发留证 ⇒ 这句不出现（不吓人）", !/并发留证/.test(st52(d52b)));
 try { fs.rmSync(tmp52, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
@@ -296,6 +309,70 @@ chk("★ N110：`--once` 汇总**真的用了它**，且旧口径（自己 filte
     return /waitItems\(\{ rounds: results \}/.test(s) && /在等步骤守卫放行（如未到收盘）/.test(s) &&
       !/待开闸\/待 agent："\s*\+ Array\.from\(new Set\(deferred\)\)/.test(s); })(),
   "（源码里是 `waitItems({rounds: results})` + 两个分组各印一行）");
+
+/* ---------------- N112. 并发写台账（不加锁）：撞车**并回** + `--merge-conflicts` ----------------
+ * 为什么：N52 的策略是"撞车时另存、不覆盖" ⇒ 那些轮次停在 `loop_log.json.conflict-*` 里，而"怎么并回去"
+ *   此前**没有工具**（`data/` 又不许手改）⇒ 台账会一直"不完整"（`--status` 会点名，但没有下一步）。
+ *   本轮把**并回**做成唯一实现（`loop_ledger.mergeRounds`）：写台账撞车时先并回（我们的轮次改号后追加、
+ *   记 `renumberedFrom`），并回不成才退回"另存 + ok:false"；另给一条 `--merge-conflicts`（默认 dry-run）
+ *   把停车区的轮次人工并回来。**不加锁**（锁残留会把无人值守永久卡住 —— 那是另一个设计决定）。 */
+sec("N112 · 并发写台账：撞车不再等于丢一轮 —— `mergeRounds` 并回 + `--merge-conflicts`（默认 dry-run）");
+const LL112 = require(P("src", "core", "loop_ledger.js"));
+const R112 = (n, at) => ({ n: n, at: at, phase: "noop", issues: [], executed: [], ledger: { ok: true } });
+const m112 = LL112.mergeRounds([R112(1, "T1"), R112(2, "THEIRS")], [R112(1, "T1"), R112(2, "OURS"), R112(9, "T9")]);
+chk("★ N112：`mergeRounds` —— 身份（`n@at`）相同的**跳过**、撞号的**改到队尾**并记 `renumberedFrom`、其余按轮号**保序**",
+  m112.skipped.length === 1 && m112.added.length === 2 && JSON.stringify(m112.renumbered) === '[{"from":2,"to":3}]' &&
+  m112.rounds.map(x => x.at + (x.renumberedFrom != null ? "(←" + x.renumberedFrom + ")" : "")).join(",") === "T1,THEIRS,OURS(←2),T9",
+  "added=" + m112.added.length + " / renumbered=" + JSON.stringify(m112.renumbered) + " / 顺序=" + m112.rounds.map(x => x.at).join(","));
+chk("★ N112 负向：坏输入不许把台账写坏（`null` / 非对象 / 字符串 ⇒ 忽略；**没有轮号的真轮次**改号并入队尾，不丢）",
+  (() => { const r = LL112.mergeRounds([R112(5, "A")], [R112(3, "B"), { at: "C" }, null, "x", 42]);
+    return r.rounds.map(x => x.n).join(",") === "3,5,6" && JSON.stringify(r.renumbered) === '[{"from":null,"to":6}]'; })(),
+  JSON.stringify(LL112.mergeRounds([R112(5, "A")], [R112(3, "B"), { at: "C" }, null, "x", 42]).rounds.map(x => x.n)));
+const tmp112 = fs.mkdtempSync(path.join(os.tmpdir(), "loopmerge112-"));
+const d112a = path.join(tmp112, "a"); fs.mkdirSync(d112a, { recursive: true });
+fs.writeFileSync(path.join(d112a, "loop_log.json"), JSON.stringify({ version: 1, rounds: [R112(1, "T1"), R112(2, "THEIRS")] }, null, 1), "utf8");
+const w112a = LL112.saveLedger(d112a, { version: 1, rounds: [R112(1, "T1"), R112(2, "OURS")] }, {});
+chk("★ N112：`saveLedger` 撞车时**先并回** —— `ok:true` + `merged{alien,added,renumbered}`；盘上两个人的轮次都在、**不写侧文件**",
+  w112a.ok === true && !!w112a.merged && JSON.stringify(w112a.merged.alien) === "[2]" && w112a.merged.added === 1 &&
+  JSON.stringify(w112a.merged.renumbered) === '[{"from":2,"to":3}]' &&
+  fs.readFileSync(path.join(d112a, "loop_log.json"), "utf8").indexOf('"at": "THEIRS"') >= 0 &&
+  fs.readdirSync(d112a).filter(f => /conflict/.test(f)).length === 0,
+  "merged=" + JSON.stringify(w112a.merged) + " / 目录=" + fs.readdirSync(d112a).join("|"));
+const d112b = path.join(tmp112, "b"); fs.mkdirSync(d112b, { recursive: true });
+fs.writeFileSync(path.join(d112b, "loop_log.json"), JSON.stringify({ version: 1, rounds: [R112(1, "T1"), R112(2, "THEIRS")] }, null, 1), "utf8");
+let reads112 = 0;
+const flaky112 = Object.assign({}, fs, { readFileSync: (p, enc) => { const s = fs.readFileSync(p, enc);
+  if (String(p).indexOf("loop_log.json") >= 0 && ++reads112 === 3) { fs.writeFileSync(p, JSON.stringify({ version: 1, rounds: [R112(1, "T1"), R112(2, "THEIRS"), R112(3, "LATE")] }, null, 1), "utf8"); return fs.readFileSync(p, enc); } return s; } });
+const w112b = LL112.saveLedger(d112b, { version: 1, rounds: [R112(1, "T1"), R112(2, "OURS")] }, { fs: flaky112 });
+chk("★ N112（防覆盖）：并回**前再读一次** —— 盘上若已不是刚读到的那份（又有人写了）⇒ **不赌**：退回「另存 + ok:false」，盘上**一个别人的轮次都没丢**",
+  w112b.ok === false && !!w112b.conflict && fs.existsSync(w112b.conflict) &&
+  JSON.parse(fs.readFileSync(path.join(d112b, "loop_log.json"), "utf8")).rounds.map(r => r.at).join(",") === "T1,THEIRS,LATE",
+  "ok=" + w112b.ok + " / 侧文件=" + (w112b.conflict ? path.basename(w112b.conflict) : "无") + " / 盘上=" + JSON.parse(fs.readFileSync(path.join(d112b, "loop_log.json"), "utf8")).rounds.map(r => r.at).join(","));
+const run112 = (args) => require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js")].concat(args), { encoding: "utf8", timeout: 120000 });
+const txt112 = (r) => String((r.stdout || "") + (r.stderr || ""));
+const json112 = (r) => { try { return JSON.parse(String(r.stdout || "").trim()); } catch (e) { return null; } };
+const d112c = path.join(tmp112, "c"); fs.mkdirSync(d112c, { recursive: true });
+fs.writeFileSync(path.join(d112c, "loop_log.json"), JSON.stringify({ version: 1, rounds: [R112(1, "T1"), R112(2, "T2")] }, null, 1), "utf8");
+fs.writeFileSync(path.join(d112c, "loop_log.json.conflict-2026-09-28T00-00-00-000Z"), JSON.stringify({ version: 1, rounds: [R112(2, "T2-ours"), R112(3, "T3-ours")] }, null, 1), "utf8");
+const snap112 = () => fs.readdirSync(d112c).sort().map(f => f + ":" + fs.statSync(path.join(d112c, f)).size).join("|");
+const before112 = snap112();
+const dry112 = txt112(run112(["--merge-conflicts", "--dir=" + d112c])), jdry112 = json112(run112(["--merge-conflicts", "--json", "--dir=" + d112c]));
+chk("★ N112（端到端）：`--merge-conflicts` **默认 dry-run 不写盘**（目录逐字节未变）并如实报「将追加 N 轮 + 撞号改号表」",
+  snap112() === before112 && /dry-run/.test(dry112) && /撞号改号/.test(dry112) && /2→3/.test(dry112) && !!jdry112 && jdry112.ok === true && jdry112.added === 2,
+  "目录未变=" + (snap112() === before112) + " / added=" + (jdry112 && jdry112.added) + " / 报告=" + (dry112.split("\n").filter(l => /将追加/.test(l))[0] || "").trim().slice(0, 80));
+const app112 = txt112(run112(["--merge-conflicts", "--apply", "--dir=" + d112c]));
+const led112c = JSON.parse(fs.readFileSync(path.join(d112c, "loop_log.json"), "utf8"));
+chk("★ N112（端到端）：`--apply` 把留证的轮次并回台账（撞号改号并记 `renumberedFrom`）—— 且**留证文件保留**（不可重生成的现场证据，只由人核对后自己清）",
+  /已写回台账/.test(app112) && led112c.rounds.map(r => r.n + "@" + r.at).join(",") === "1@T1,2@T2,3@T2-ours,4@T3-ours" &&
+  led112c.rounds[2].renumberedFrom === 2 && fs.readdirSync(d112c).some(f => /conflict/.test(f)),
+  "台账=" + led112c.rounds.map(r => r.n + (r.renumberedFrom != null ? "(←" + r.renumberedFrom + ")" : "")).join(","));
+fs.writeFileSync(path.join(d112c, "loop_log.json.conflict-2026-09-28T00-00-01-000Z"), "{ 坏 JSON", "utf8");
+const bad112 = run112(["--merge-conflicts", "--apply", "--dir=" + d112c]), jbad112 = json112(run112(["--merge-conflicts", "--json", "--dir=" + d112c]));
+chk("★ N112 负向：有一份留证**读不出来** ⇒ `--apply` **拒绝执行**（exit 1）、台账一个字节没动（「判不了就不动」）",
+  bad112.status === 1 && !!jbad112 && jbad112.ok === false && jbad112.unreadable.length === 1 &&
+  JSON.parse(fs.readFileSync(path.join(d112c, "loop_log.json"), "utf8")).rounds.length === 4,
+  "exit=" + bad112.status + " / unreadable=" + JSON.stringify(jbad112 && jbad112.unreadable) + " / 台账轮数=" + JSON.parse(fs.readFileSync(path.join(d112c, "loop_log.json"), "utf8")).rounds.length);
+try { fs.rmSync(tmp112, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

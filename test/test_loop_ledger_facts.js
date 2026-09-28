@@ -495,10 +495,11 @@ chk("★ N80：侧文件**写不成**时 `conflict` 必须是 null、`error` 要
   wFail23.ok === false && wFail23.conflict === null && JSON.stringify(wFail23.alien) === "[2]" &&
   /没有覆盖/.test(wFail23.error) && /另存也失败了/.test(wFail23.error) && /ENOSPC/.test(wFail23.error),
   "conflict=" + JSON.stringify(wFail23.conflict) + " / error=" + String(wFail23.error).slice(-50));
-chk("★ N80：侧文件**写成功**时 `conflict` 指向**真实存在**的那份，且里面是我们那轮（`T2-ours`）—— 与 §N71/§N72 同一条纪律：声称留了证就要能指到文件",
-  wOk23.ok === false && !!wOk23.conflict && fs.existsSync(wOk23.conflict) &&
-  fs.readFileSync(wOk23.conflict, "utf8").indexOf("T2-ours") >= 0,
-  "conflict=" + (wOk23.conflict ? path.basename(wOk23.conflict) : "null") + " / 存在=" + (wOk23.conflict ? fs.existsSync(wOk23.conflict) : "-"));
+chk("★ N80/N112：撞车时**先并回** ⇒ `ok:true` + `merged`（`alien` 点名对方那轮、`added`/`renumbered` 说明我们改号到几）；**不再产生侧文件**（并回成功就没有「我们的活取不回」这回事了）",
+  wOk23.ok === true && !!wOk23.merged && JSON.stringify(wOk23.merged.alien) === "[2]" && wOk23.merged.added === 1 &&
+  JSON.stringify(wOk23.merged.renumbered) === '[{"from":2,"to":3}]' &&
+  fs.readdirSync(d23).filter(f => /conflict/.test(f)).length === 0,
+  "merged=" + JSON.stringify(wOk23.merged) + " / 目录=" + fs.readdirSync(d23).join("|"));
 
 
 /* ---------------- 14. `--dry`/`--status` 在**坏台账**上也不许动文件（N81；§N62 只测了空根） ---------------- */
@@ -738,10 +739,11 @@ chk("★ N105（端到端）：只有时钟等待 ⇒ `needsHuman:false`、`atte
   const staleView23 = LL23.loadLedger(d23b, {});
   LL23.saveLedger(d23b, { version: 1, rounds: staleView23.rounds.concat([{ n: 2, at: "T2-theirs", phase: "noop", issues: [], executed: [] }]) }, {});
   const r23 = await CO23.runRound({ root: ROOT, dir: d23b, probe: false, quiet: true, focus: ["data"], skip: ["data.chain-step"], ledger: staleView23, log: () => { } });
-  chk("★ N80（端到端）：并发轮次的记录里 `ledger.conflict` 是**真实存在的侧文件路径**、`alien` 点名对方轮次、`ok:false`（此前记录里只有 `ok/error/rounds/firstRound` 四个键，路径只在 error 文字里）",
-    r23.ledger.ok === false && typeof r23.ledger.conflict === "string" && fs.existsSync(r23.ledger.conflict) &&
-    JSON.stringify(r23.ledger.alien) === "[2]" && Object.keys(r23.ledger).join(",") === "ok,error,rounds,firstRound,conflict,alien",
-    "keys=" + Object.keys(r23.ledger).join(",") + " / conflict=" + (r23.ledger.conflict ? path.basename(r23.ledger.conflict) : "null"));
+  chk("★ N80（端到端）：并发轮次的记录里 `ledger.merged` 点名**对方那一轮**（`alien`）、`ok:true` 且本轮回合**改号**入账（`renumberedFrom`）—— 旧行为是「另存一份侧文件 + ok:false」（活取不回），N112 起并回是首选、侧文件只在并回不成时才出现",
+    r23.ledger.ok === true && !!r23.ledger.merged && JSON.stringify(r23.ledger.merged.alien) === "[2]" &&
+    r23.ledger.merged.added === 1 && JSON.stringify(r23.ledger.merged.renumbered) === '[{"from":2,"to":3}]' &&
+    Object.keys(r23.ledger).join(",") === "ok,error,rounds,firstRound,conflict,alien,merged",
+    "keys=" + Object.keys(r23.ledger).join(",") + " / merged=" + JSON.stringify(r23.ledger.merged));
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
   H.done();
 })();
