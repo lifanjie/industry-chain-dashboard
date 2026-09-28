@@ -1022,3 +1022,47 @@ N154 的形态正是这个：某一轮留下半成品 ⇒ **之后每一轮**都
 ② 同类"实现里的宽严旋钮"还可以再扫：`scripts/assert_counts.js` 的判据是纯比较逻辑（已有单测），
    `test_*` 的 `TOLERANCE`/`skips` 语义没有常数可调；
 ③ 上游那条 blocker 仍在；④ 主文件 roadmap **1020/1500**（归档后 + 本节）。
+
+## 三百七十三、`scripts/lint.js` 的规则体从来没有任何测试碰过（N168）（2026-09-29）
+
+**先观测**：`git log -1` = `0abef53`（N167）、`git status --porcelain` **空**；干跑 `--once --dry --health-session=auto` ⇒ 计划 2 个 `agent.dossier`、**exit 0**。
+
+**这轮补什么**（N167 刚给"常量"上了棘轮，接着问"那**规则的身子**呢？"）：
+
+| 判据命令 | 实测 |
+|---|---|
+| `grep -rn "scripts/lint.js\|npm run lint" test/` | 测试里**一次都没调用过** `scripts/lint.js`（唯一命中的是 `tools/nginx_lint.js`） |
+| 后果 | 把规则②（文件长度棘轮）/ 规则①（数据根纪律）的身子改成恒真、只留 `log("[②…")` 那行 ⇒ **`lintRules` 仍数到 6** ⇒ 没有任何门发现：红线"热点文件只许拆分"与"数据只能走数据根"**静默失效** |
+
+**改了什么**（`test_constraints.js` §7b，给最要紧的两条规则补**真·负向用例**）：
+
+| 项 | 判据 |
+|---|---|
+| ① 对照 | **没种坏文件**时 lint 必须全绿（否则分不清"种出来的红"与"本来就红"） |
+| ② 规则② | 在 `test/` 下临时种 **804 行**的未入基线文件 ⇒ 必须报 `file-length`（含"上限 800"） |
+| ③ 规则① | 在 `src/core/` 下临时种"把 `market_latest.json` 写进项目根"的模块 ⇒ 必须报 `data-paths` |
+| ④ 清干净 | 探针删掉后 lint 回到全绿（判据里包含"把仓库清干净"） |
+
+⚠ **不给 `lint` 加"扫描根重定向"开关**（与 `DSH_DIST_DIR`/`DSH_CLEAN_ROOT` 不同——那两个是清产物用的）：
+给**门禁**配这种开关等于把"把根指到一个干净目录"变成一条绕过门禁的路。靶子因此是**真仓库**里的临时文件，`finally` 必删。
+
+**实测（修后）**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_constraints.js` | **97 项通过**（93 → 97） |
+| 其中规则②探针 | `[file-length] test/_lint_probe_long.js 是新文件但已 804 行（上限 800）：请拆分后再进来` |
+| 其中规则①探针 | `[data-paths] src/core/_lint_probe_paths.js:3 通过 ROOT 访问项目根的数据文件 market_latest.json（P4 之后应走 DATA）` |
+| **负向对照**（把规则②那句改成 `if (false && n > HARD_CAP)`，规则数仍是 6） | 804 行探针**不再报** ⇒ 套件里②那条**红**；改回即绿 |
+| `node scripts/lint.js` / `npm run check` | 通过 / **exit 0** |
+
+⚠ **第一版自伤了一次**（记下来免得再犯）：探针源码原本**直接写在测试文件里**，于是规则①扫到的是**测试文件自己那一行**
+（`test/test_constraints.js:362 通过 ROOT 访问项目根的数据文件 …`）—— 与 `test_dashboard` 那条"别在注释里写旧代码字面量"
+是同一个坑；修法是把探针源码**拼**出来（`"path." + "join(ROOT, …)"`）。
+
+**判据命令**：`node test/test_constraints.js` · `node scripts/lint.js` · `npm run check`。
+
+**还剩什么**：① 只给①/②两条规则补了负向用例（③层依赖/④npm scripts/⑤内联各有独立守卫：`acceptance`、`pack_deploy --check`、
+   `test_delegation`；⑥就是 `constraints` 自己）——若将来再加规则，最好**同轮**给一条负向用例；
+② `test_constraints.js` **379/582（基线 577 + 容差 5）** ⇒ 还有余量但已在长；
+③ 上游那条 blocker 仍在；④ 主文件 roadmap **1069/1500**（本节加完后的实测）。

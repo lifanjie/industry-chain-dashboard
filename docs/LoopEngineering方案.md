@@ -1047,6 +1047,27 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N168（`scripts/lint.js` 的**规则体**从来没有任何测试碰过：把某条规则改成恒真（只留 `log("②…")` 那行）也能过；2026-09-29）**：
+  起因（N167 刚给"常量"上了棘轮，接着问"那**规则的身子**呢？"）：实测 `grep -rn "scripts/lint.js\|npm run lint" test/`
+  ⇒ 全仓测试里**一次都没有**调用过 `scripts/lint.js`（唯一命中的是 `tools/nginx_lint.js`）。而 `npm run check`
+  里跑 lint 的那一条命令就是它 ⇒ 把规则②（文件长度棘轮）或规则①（数据根纪律）的**身子**改成恒真、
+  只保留 `log("[②…")` 那一行（`lintRules` 仍数到 6）不会有任何门发现：**红线"热点文件只许拆分"与
+  "数据只能走数据根"就静默失效了**（前者是 `lint_baseline.json` 的守卫，后者是 P4 的根纪律）。
+  修法（`test_constraints.js` §7b，4 项）——给最要紧的两条规则补**真·负向用例**：
+    ① 对照：**没种坏文件**时 lint 必须全绿（否则分不清"种出来的红"与"本来就红"）；
+    ② 在 `test/` 下临时种一个 **804 行**的未入基线文件 ⇒ 规则②必须报 `file-length`（含"上限 800"）；
+    ③ 在 `src/core/` 下临时种一个"把 `market_latest.json` 写进项目根"的模块 ⇒ 规则①必须报 `data-paths`；
+    ④ 探针清掉后 lint 回到全绿（判据里包含"把仓库清干净"）。
+  ⚠ **不给 `lint` 加"扫描根重定向"开关**（与 `DSH_DIST_DIR`/`DSH_CLEAN_ROOT` 不同——那两个是清产物用的）：
+  给**门禁**配这种开关，等于把"把根指到一个干净目录"变成一条绕过门禁的路。靶子因此是**真仓库**里的临时文件，
+  `finally` 里必删。
+  ⚠ 负向对照：把规则②的 `bad("file-length", …)` 那句改成 `if (false && n > HARD_CAP)`（规则数仍是 6）⇒
+  804 行那个探针**不再报**、套件里②那条**红**；改回即绿 ⇒ 这条守卫真能抓住"规则被掏空"。
+  ⚠ **第一版自伤了一次**：探针源码原本**直接写在测试文件里**，于是规则①扫到的是**测试文件自己那一行**
+  （报 `test/test_constraints.js:362 通过 ROOT 访问项目根的数据文件 …`）—— 和 `test_dashboard` 那条
+  "别在注释里写旧代码字面量"是同一个坑。修法：探针源码**拼**出来（`"path." + "join(ROOT, …)"`）。
+  判据：`node test/test_constraints.js` ⇒ **97 项全通过**（93 → 97）；`node scripts/lint.js` ⇒ 通过；
+  `npm run check` ⇒ exit 0。
 - **N167（棘轮的**实现常量**没人守：把 `lint.js` 的容差从 5 调到 999，文件长度规则就一条都不报；2026-09-29）**：
   起因（顺着 N165 再问一句"那改**实现**呢？"）：N165 保住了"**基线文件**被改"这条路；但门禁的宽严还有一半在
   **实现**里 —— `scripts/lint.js` 的 `TOLERANCE` / `HARD_CAP`（文件长度规则的容差与新文件上限）与

@@ -332,5 +332,47 @@ section("7. 真实 claim 全部通过（当前仓库状态）");
 /* §8（归档器分片）与 §9（清理器停车区）两节的**端到端**判据已搬到 `test/test_archive_park.js`（N102：
  *   本文件贴着 lint 的文件长度棘轮 577 + 容差 5 ⇒ 加不动；两节都是"归档/清理的端到端"，自成一类）。 */
 
+section("7b. ★N168：`scripts/lint.js` 的**规则体**要有真·负向用例（临时种坏文件 ⇒ 必须报、清掉 ⇒ 必须干净）");
+{
+  /* 为什么：`npm run check` 里只有 `lint` 这一条命令跑它，而**没有任何测试调用过 `scripts/lint.js`**
+   *   （实测 grep 全仓测试只命中 `tools/nginx_lint.js`）。于是把某条规则的**身子**改成恒真、只留
+   *   `log("②…")` 那行（`lintRules` 仍然数到 6）不会有任何门发现 —— 而 ② 正是"热点文件只许拆分"、
+   *   ① 正是"数据只能走数据根（P4 红线）"这两条规矩的机器判据。
+   *   ⚠ 靶子是**真仓库**里临时种的两个探针文件（`finally` 里必删）—— 不给 `lint` 加"扫描根重定向"开关：
+   *   那会让"把根指到一个干净目录"变成一条绕过门禁的路（`DSH_DIST_DIR`/`DSH_CLEAN_ROOT` 是清产物用的，
+   *   不该给**门禁**配这种开关）。 */
+  const { execFileSync } = require("child_process");
+  const LINT = path.join(DIR, "scripts", "lint.js");
+  const runLint = () => { try { return { code: 0, out: execFileSync(process.execPath, [LINT], { cwd: DIR, encoding: "utf8", timeout: 180000 }) }; }
+    catch (e) { return { code: e.status == null ? 1 : e.status, out: String(e.stdout || "") + String(e.stderr || "") }; } };
+  const probeLong = path.join(DIR, "test", "_lint_probe_long.js");
+  const probePath = path.join(DIR, "src", "core", "_lint_probe_paths.js");
+  [probeLong, probePath].forEach(p => { try { fs.unlinkSync(p); } catch (e) { /* 本来就没有 */ } });
+  const clean168 = runLint();
+  chk("★ N168 对照（守卫不许空转）：**没种坏文件**时 lint 必须全绿 —— 否则下面两条分不清是「种的」还是「本来就红」",
+    clean168.code === 0 && /lint 全部通过/.test(clean168.out), "exit=" + clean168.code);
+  try {
+    fs.writeFileSync(probeLong, "// 探针：故意 803 行（> 新文件硬上限 800）\n" + "x\n".repeat(802), "utf8");
+    const o = runLint();
+    chk("★ N168：种一个 >800 行的**未入基线**文件 ⇒ 规则②（文件长度棘轮）必须报 `file-length`（把它的身子改恒真就会被这条抓住）",
+      o.code === 1 && /file-length/.test(o.out) && /_lint_probe_long\.js/.test(o.out) && /800/.test(o.out),
+      (o.out.split("\n").filter(l => /file-length/.test(l))[0] || "（没报）").trim().slice(0, 130));
+  } finally { try { fs.unlinkSync(probeLong); } catch (e) { /* 已删 */ } }
+  try {
+    /* ⚠ 探针源码要**拼**出来：把 `path.join(ROOT, "<数据文件>")` 直接写在本文件里，规则①会扫到**这一行**
+     *   （它扫的是文件正文、注释也剥不掉字符串字面量 —— 本仓 §N168 第一版就自伤了一次，与
+     *   `test_dashboard` 那条"别在注释里写旧代码字面量"是同一个坑）。 */
+    fs.writeFileSync(probePath, 'const ROOT = require("../../data_root.js").ROOT;\nconst fs = require("fs"), path = require("path");\n' +
+      "fs.writeFileSync(path." + 'join(ROOT, "market_latest.json"), "x");\n', "utf8");
+    const o = runLint();
+    chk("★ N168：种一个「把数据文件写进项目根」的模块 ⇒ 规则①（数据根纪律）必须报 `data-paths`",
+      o.code === 1 && /data-paths/.test(o.out) && /_lint_probe_paths\.js/.test(o.out),
+      (o.out.split("\n").filter(l => /data-paths/.test(l))[0] || "（没报）").trim().slice(0, 130));
+  } finally { try { fs.unlinkSync(probePath); } catch (e) { /* 已删 */ } }
+  const after168 = runLint();
+  chk("★ N168：探针清掉后 lint 回到全绿（判据里包含「把仓库清干净」—— 别把树留在红的局面）",
+    after168.code === 0 && [probeLong, probePath].every(p => !fs.existsSync(p)), "exit=" + after168.code);
+}
+
 console.log("\n" + (fail ? "✗ " : "✓ ") + pass + " 项通过" + (fail ? "，" + fail + " 项失败" : ""));
 process.exit(fail ? 1 : 0);
