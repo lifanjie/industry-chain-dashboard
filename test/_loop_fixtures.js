@@ -106,4 +106,8 @@ function dayObs(over) {
 }
 const CTX_OK = { gates: { ok: true, violations: [] }, git: { ok: true, dirty: false, head: "abc", branch: "main" }, ledger: { rounds: [] } };
 
-module.exports = { makeHarness, memFs, memRun, DAY, NOW, DIR, HF, snap, STEPS, PROD, dayObs, CTX_OK };
+/* ★ N109：`lad` 是**两套共用**的注入件（`test_loop_report.js` 的 N24 与 `test_loop_ledger_view.js` 的 N57 都在用）
+ *  ⇒ 按本文件的规矩放这里，**不许各抄一份**。它只是把 `V.ladder` 的默认上下文补齐，不新增任何判定。 */
+const lad = (over) => require("../src/core/loop_verify.js").ladder(Object.assign({ need: "data", executed: [], diagBefore: { issues: [] }, diagAfter: { issues: [] }, obsBefore: null, obsAfter: null }, over || {}));
+
+module.exports = { makeHarness, memFs, memRun, DAY, NOW, DIR, HF, snap, STEPS, PROD, dayObs, CTX_OK, lad };

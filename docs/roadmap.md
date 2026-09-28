@@ -1039,3 +1039,48 @@ max(日历末日, gen 那天)`（拿不到 ⇒ 返回**空串**，调用方据�
 **还剩什么**：① **加锁**、**并回命令** 仍等你拍板；② `chain.step-lag` 的**计划面**仍未标"等收盘后再跑"；
 ③ **拆分债（下一轮建议先还一笔）**：`test_loop_report.js` **800/800**（lint 口径，本轮为塞进一句注释先压掉了两行注释）、
 `test_loop_regressions.js` 799/800、`loop_act.js` 316/316、`loop_core.js` 450/450、`loop_diag.js` 381/383。
+
+## 三百一十四、还一笔拆分债：把顶到硬上限的 `test_loop_report.js` 拆成两套（N109）（2026-09-28）
+
+**先观测**：`git log -1` = `ed5cf85`、`git status --porcelain` **空**；`node scripts/loop.js --once --dry --json`
+⇒ 第 **35** 轮、诊断 7 条（blocker 0 / warn 4 / info 3）、顶层计数全 0、exit 0。
+本轮挑的是上一轮结语点名的**结构债**：`test_loop_report.js` **800/800**（lint 对新文件的硬上限）、
+`test_loop_regressions.js` 799/800 —— 任何新判据都无处可放。
+
+**做了什么**：把 `test_loop_report.js` 的 **N47–N58**（`--status` 的回滚留证 / 在等谁 / 时钟 / 轮号 / 裁剪 /
+并发留证 / 聚合条 ＋ `--budget` 墙钟 ＋ L4 `--deep`）搬进新套件 `test/test_loop_ledger_view.js`。
+**机械提取、逐字节**（提取脚本 + 自检，不手抄）：搬走 **247 行逐行命中**、donor 799 → 553 行；
+多集校验显示"多出来的行**只有**新套件自己的表头/脚手架"，**零非空行丢失**。
+
+| | 改前 | 改后 |
+|---|---|---|
+| `test/test_loop_report.js` | 799 行 / **126 站点** / **126 项** | **553 行 / 84 / 84** |
+| `test/test_loop_ledger_view.js` | （不存在） | **275 行 / 42 / 42** |
+| 合计 | 126 / 126 | **126 / 126（守恒）** |
+
+⚠ 拆的过程中当场抓到一处共用件：`lad` 同时被 donor 的 N24 与新套件的 N57 使用 ⇒ 按"两套不许各抄一份"
+搬进 `test/_loop_fixtures.js`（该文件 lint 口径 110 → **113**，容差上限 115）。
+⚠ **五处登记**一处不落：`package.json`（check/test:all/test:loop）、`deploy/ci.sh`（跑 + 表头）、
+`test_loop_safety.js` §N35（**九个 → 十个** + 新套件站点下限 42 + report 下限 126 → 84）、
+`test_loop_docs.js` 的 `SUITES`、`AGENTS.md`（"九套 → 十套"两处 + 新套件一行）。
+⚠ 两道棘轮按红线**先问人**（用户当场点头）后用逃生开关记这次内容重分布；**逐键 diff** 证明只有预期变化：
+assert_counts **22 套件**（report 126→84、新增 ledger_view 42；其余 +4/+7/+5/+6/+2 是 **N104–N108 累积的增加**）、
+constraints **27 个文件** / 合计 **2889 → 2913**（同样只有 report 那一处减少）、
+两个 gate 命令清单各**只多一条**（新套件），`shell` / `roadmap` / `checks` **一字未动**。
+⚠ 顺带证实 **N106** 那个修复真的生效：这两条 `--update` 落盘的 `reason` 是**我写的那句**（不是 npm 脚本自带的模板）。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_report.js` | **84 项通过**（原 126） |
+| `node test/test_loop_ledger_view.js` | **42 项通过**（新） |
+| `node test/test_loop_safety.js` | **51 项通过**（N35 的清单改成十套 + 新套件站点下限） |
+| `npm run assert-counts` / `node scripts/constraints.js --check` | 通过（22 套件 / 27 文件，均未减少） |
+| `npm run check` | **exit 0**，**262.4s** |
+
+**判据命令**：`node test/test_loop_ledger_view.js` · `node test/test_loop_report.js` · `npm run check`。
+
+**还剩什么**：① **加锁**、**并回命令** 仍等你拍板；② `chain.step-lag` 的**计划面**仍未标"等收盘后再跑"；
+③ 拆分债还剩：`test_loop_regressions.js` **799/800**、`loop_act.js` 316/316、`loop_core.js` 450/450、
+`loop_diag.js` 381/383 —— 下一轮再还一笔。

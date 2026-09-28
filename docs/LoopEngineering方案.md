@@ -352,12 +352,15 @@ node scripts/loop.js --list-actions
 
 ## 九、测试与门禁（本方案自己不例外）
 
-- 守卫在**八套**里（共用 `test/_loop_fixtures.js` 的夹具与脚手架，**不各抄一份**；
+- 守卫在**九套**里（共用 `test/_loop_fixtures.js` 的夹具与脚手架，**不各抄一份**；
   ⚠ **项数不写死** —— 本仓纪律是"项数由套件自己打印"（它在这一节里漂过两次：103 → 111 → 128），
   离线注入、不跑真 git / 真 npm / 真网络、< 1s；**最后四套真 spawn CLI / 真 spawn 清理器 / 真读文档**）：
   `test/test_loop.js` 管四层单元，`test/test_loop_safety.js` 管跨层安全不变量，
   `test/test_loop_regressions.js` 管**只在实跑里现过形/此前零覆盖**的那几条（见下 N6–N15），
   `test/test_loop_report.js` 管**读数诚实性**（N24 起的一长串），
+  `test/test_loop_ledger_view.js` 管**台账视图与运行闸门**（`--status` 的回滚留证 / 在等谁 / 时钟 / 轮号 / 裁剪 /
+  并发留证 / 聚合条 ＋ `--budget` 墙钟 ＋ L4 `--deep`；见 §九 N109 —— N47–N58 从 report 那套**逐字节**搬出，
+  因为那一套又涨到 **800/800** 硬上限；**只搬不移除**，两套项数合计 **126 = 84 + 42** 不变），
   `test/test_loop_cli.js` 管**CLI 对外契约**（退化输入 / JSON 面 / 退出码 / `--quiet`；见 §九 N61
   —— 它是 2026-09-27 新开的**新文件**，原因写在那一节：report 那套已被两条棘轮夹死），
   `test/test_loop_ledger_facts.js` 管**台账事实契约**（留证 / 坏字段 / 证据包 / 并发留证 / 聚合面
@@ -1005,6 +1008,34 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N109（把顶到硬上限的 `test_loop_report.js` 拆开：N47–N58 **逐字节**进新套件 `test_loop_ledger_view.js`；2026-09-28）**：
+  `test_loop_report.js` 已在 **800/800**（lint 对新文件的硬上限，N108 那轮为了塞进一句注释得先压掉两行注释）⇒
+  按本仓纪律"热点文件只许拆分"第四次拆分：把 **N47–N58**（`--status` 的回滚留证 / 在等谁 / 时钟 / 轮号 / 裁剪 /
+  并发留证 / 聚合条 ＋ `--budget` 墙钟 ＋ L4 `--deep`）搬进 `test/test_loop_ledger_view.js`。
+  **机械提取、逐字节照搬**（用的是提取脚本，不是手抄）：搬走 247 行**逐行命中新套件**，
+  donor 799 → 553 行；多集校验显示"多出来的行**只有**新套件自己的表头/脚手架"，**没有一行非空行丢失**。
+
+  | | 改前 | 改后 |
+  |---|---|---|
+  | `test/test_loop_report.js` | 799 行 / **126 站点** / **126 项** | **553 行** / **84 站点** / **84 项** |
+  | `test/test_loop_ledger_view.js` | （不存在） | **275 行** / **42 站点** / **42 项** |
+  | 合计 | 126 / 126 | **126 / 126**（守恒） |
+
+  ⚠ 拆的过程**当场抓到一处共用件**：`lad` 被 donor 的 N24 与新套件的 N57 **同时使用** ⇒ 按规矩搬进
+  `test/_loop_fixtures.js`（"两套不许各抄一份"），donor 与新套件各写 `const lad = F.lad;`。
+  ⚠ **五处登记**一处不落：`package.json`（check / test:all / test:loop）、`deploy/ci.sh`（跑 + 表头）、
+  `test_loop_safety.js` §N35（**九个 → 十个** + 新套件的站点下限 42 + report 的下限 126 → 84）、
+  `test_loop_docs.js` 的 `SUITES`、`AGENTS.md`（"九套 → 十套"两处 + 新套件一行）。
+  ⚠ 两道棘轮按红线**先问人**（用户当场点头）后用各自的逃生开关记这次内容重分布：
+  `ASSERT_COUNTS_ALLOW_WEAKEN=1 npm run assert-counts:update --reason=…`、
+  `CONSTRAINTS_ALLOW_GATE_WEAKEN=1 npm run constraints:update -- --reason=…`；
+  **逐键 diff 证明只有预期变化**：assert_counts 22 套件（report 126→84、新增 ledger_view 42；其余 +4/+7/+5/+6/+2 是
+  N104–N108 累积的**增加**）、constraints 27 个文件 / 合计 **2889 → 2913**（同样只有 report 那一处减少），
+  两个 gate 命令清单各**只多一条**（新套件），`shell` / `roadmap` / `checks` 一字未动。
+  ⚠ 顺带证实 **N106** 那个修复真的生效：这两条 `--update` 落盘的 `reason` 是**我写的那句**（不是 npm 脚本自带的模板）。
+  判据：`node test/test_loop_report.js` ⇒ **84 项**；`node test/test_loop_ledger_view.js` ⇒ **42 项**；
+  `node test/test_loop_safety.js` ⇒ **51 项**；`npm run check` ⇒ exit 0；
+  `npm run assert-counts` / `node scripts/constraints.js --check` ⇒ 通过。
 - **N108（自愈器注定被回滚：壳缓存违例只发 `bump`，而升完 CACHE 门禁**仍然红**；2026-09-28）**：
   `gateActions()` 对壳缓存违例只发 `fixer.shell-cache-bump`。实测（临时副本里跑真 `compareShell`，真仓库未动）：
   ① 起点 0 违例 → ② 改壳文件内容（没升 CACHE）**1 违例**（「先升 CACHE，再跑 --update」）→
