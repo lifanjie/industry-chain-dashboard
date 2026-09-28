@@ -62,10 +62,10 @@ const chk = H.chk, sec = H.sec;
   chk("每条规则都有 focus/level/when/actions", DG.RULES.every(r => r.id && r.focus && r.level && typeof r.when === "function" && typeof r.actions === "function"));
   chk("focus 只在四类里", DG.RULES.every(r => DG.FOCUS.indexOf(r.focus) >= 0));
   chk("level 只在三档里", DG.RULES.every(r => ["blocker", "warn", "info"].indexOf(r.level) >= 0));
-  const diagSrc = fsReal.readFileSync(P("src", "core", "loop_diag.js"), "utf8");
+  const diagFiles = fsReal.readdirSync(P("src", "core")).filter(f => /^loop_diag.*\.js$/.test(f)).sort(), diagSrc = diagFiles.map(f => fsReal.readFileSync(P("src", "core", f), "utf8")).join("\n");   /* ★ N131：扫**所有** `loop_diag*.js` —— 拆出去的动作面（`loop_diag_actions.js`）也得进这张跨表不变量的扫描面，否则它会静默缩小（N126 的教训） */
   const used = Array.from(new Set((diagSrc.match(/(?:action:\s*|push\(\s*)"([^"]+)"/g) || [])
     .map(s => s.replace(/.*"([^"]+)".*/, "$1")).filter(id => /^(data|fixer|agent)\./.test(id))));
-  chk("★ 跨表不变量：规则引用的**每一个**动作 id 都在白名单里", used.length >= 5 && used.every(id => AC.isRegistered(id)), used.join(","));
+  chk("★ 跨表不变量：规则引用的**每一个**动作 id 都在白名单里（扫描面 = 每个 `loop_diag*.js`；覆盖面 <2 个文件即判失败 ⇒ 不许空转）", diagFiles.length >= 2 && used.length >= 5 && used.every(id => AC.isRegistered(id)), used.join(",") + " ｜ 扫了 " + diagFiles.join("、"));
 
   /* 逐条触发：16 条规则各一个夹具，断言该 id 出现在诊断里 */
   const gapRecent = [{ date: "20260925", rows: 4, missing: 2, carried: 0 }];

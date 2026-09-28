@@ -1422,3 +1422,47 @@ cookie 永不进日志（判据直接搜 `sid-A` 有没有出现在日志里）�
 
 ⇒ 环路**自己停手**，不再对正在限流的上游反复重取（R6"越重试越封"的那条纪律，这次是**真数据**证明的，不是夹具）。
 `DG.repeats()` 在记录之前报 2 轮、记完第 41 轮才变 3 ⇒ 自省永远慢一轮生效（这是"按已记账轮次数"的正确语义）。
+
+## 三百三十六、还拆分债：`loop_diag.js` 只剩 **2 行** ⇒ 动作面搬进 `loop_diag_actions.js`（N131）（2026-09-28）
+
+**先观测**：`git log -1` = `be03e9c`（N130）、`git status --porcelain` **空**；
+`node scripts/loop.js --once --dry --health-session=auto` ⇒ 第 42 轮、诊断 **5 条**（blocker 1 = `health.error`，
+标题里带着「自省：已撤下连续 4 轮无效的 `force` 动作」）、计划 **2 个 agent 动作**（快照 + `repeat-force:health.error`）——
+N22 的自限**在连续几轮里都稳住了**（不再有任何 data 动作）。而 `node scripts/lint.js` 的提示段写着
+`loop_diag.js` **378 → 381**（基线 378 + 容差 5 = 383 ⇒ **只剩 2 行**）—— 它是这套东西**最常改**的文件（`RULES` 住在那儿）。
+
+**做了什么**（一次纯机械提取，判据/措辞/去重口径一字未改）：
+
+| | 改前 | 改后 |
+|---|---|---|
+| `src/core/loop_diag.js` | **381** 行（余量 **2**） | **346** 行（余量 **37**） |
+| `src/core/loop_diag_actions.js` | — | **61** 行（新文件；`healthActions` + `gateActions` + 这一层的纪律说明） |
+| `src/` 模块数 / `src/core/` | 91 / 52（**十六件**） | **92** / **53**（**十七件**，`AGENTS.md` 同步） |
+
+搬走的是**动作面**：`/api/health` 明细 / 门禁违例 → **白名单动作 id** 的翻译（不判定等级、不执行）。主文件
+`require` 回来**再导出** ⇒ `DG.healthActions` / `DG.gateActions` 的对外面不变（`test_loop.js` §5、
+`test_loop_regressions.js` §N20/N129 一直直接调它们）。
+
+⚠ **拆分又当场暴露了两处"静默缩小/漂移"**（这正是拆分值的另一半）：
+① `test_loop.js` 的**跨表不变量**（"规则引用的每一个动作 id 都在白名单里"）此前**只读 `loop_diag.js`** ⇒ 动作 id 一搬走，
+   它只找到 **3** 个 id、**直接被"≥5 个才算数"那条空转下限判红**（说明那条下限是有牙齿的）⇒ 与 N126 同一条修法：
+   扫描面改成**每个** `loop_diag*.js`，并断言覆盖面 ≥2 个文件；改后找到 **6** 个 id、扫了 3 个文件；
+② 约束门的 `requires` claim 出带：`AGENTS.md 写 212 / 实测 217`（处数 372 → **381**）⇒ 按实测更新文档数字。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_report.js` | **99 项通过**（96 → 99：§N131 三条 —— 两个函数**同一引用**、健康面→动作逐条口径照旧（含 N129 的"两条并存"）、门禁违例去重与成对照旧） |
+| `node test/test_loop.js` | **56 项通过**（跨表不变量现在打印「扫了 `loop_diag.js`、`loop_diag_actions.js`、`loop_diag_conds.js`」与 6 个 id） |
+| `node scripts/constraints.js --check` | ✓（`src-modules` 一致 **92**；`requires` 一致 **217 / 381**，改前 1 处违例） |
+| 结构门禁 | ✓（未测模块 **0/92**、无反向依赖/环/根目录残留） |
+| `node scripts/lint.js` / `npm run check` | ✓ 6 条规则 / **exit 0** |
+
+**判据命令**：`node test/test_loop_report.js` · `node test/test_loop.js` · `node scripts/constraints.js --check` · `npm run check`。
+
+**还剩什么**：① 余量：`loop_diag.js` **37**、`loop_verify.js` **209/212**、`test_loop.js` **264/266**、`loop_diag_actions.js` 61（新）；
+   非环路两处仍是 **1 行**（`night_core.js` 432/433、`test_picks.js` 4114/4115）；
+② blocker 的上游成因不变（东财限流/降级、快照整轮失败、18/20 存档覆盖），环路已按设计交人工/agent 且**不再重打上游**；
+③ **文档数字是"消耗品"**：`requires`（±4/±8）与 `ws-size`（±12）都会随拆分与逐日数据漂移 —— 出带时按脚本输出更新，
+   **不许**去放宽带宽（那条只许收窄）。

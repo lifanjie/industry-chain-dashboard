@@ -1012,6 +1012,20 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N131（还拆分债：`loop_diag.js` 只剩 **2 行** ⇒ 动作面搬进 `loop_diag_actions.js`；顺带又抓回两处"静默缩小/漂移"；2026-09-28）**：
+  `loop_diag.js` 381/383（基线 378 + 容差 5）而 `RULES` 住在那儿 ⇒ 下一次加规则就会被判违例。
+  一次纯机械提取（判据/措辞/去重口径一字未改）：`healthActions` + `gateActions`（"`/api/health` 明细 / 门禁违例 →
+  **白名单动作 id**" 的翻译层，不判定等级、不执行）整块搬进新文件 `src/core/loop_diag_actions.js`（61 行），
+  主文件 `require` 回来**再导出** ⇒ `DG.*` 对外面不变。`loop_diag.js` **381 → 346**（余量 2 → 37）；
+  `src/` 模块 **91 → 92**、`src/core/` **52 → 53**、Loop Engineering **十六件 → 十七件**（`AGENTS.md` 同步）。
+  ⚠ **拆分当场暴露两处"静默缩小/漂移"**：① `test_loop.js` 的**跨表不变量**（"规则引用的每一个动作 id 都在白名单里"）
+  此前**只读 `loop_diag.js`** ⇒ 动作 id 一搬走只找到 **3** 个，**被"≥5 个才算数"的空转下限判红** ⇒
+  与 N126 同一条修法：扫描面改成**每个** `loop_diag*.js` + 断言覆盖面 ≥2 个文件（改后 6 个 id / 3 个文件）；
+  ② 约束门 `requires` claim 出带（写 212 实测 **217**；处数 372 → **381**）⇒ 按实测更新文档数字。
+  常驻化：`test/test_loop_report.js` §N131（3 项：同一引用 / 健康面→动作逐条口径（含 N129 的"两条并存"）/ 门禁违例去重与成对）。
+  判据：`node test/test_loop_report.js` ⇒ **99 项**（96 → 99）；`node test/test_loop.js` ⇒ **56 项**；
+  `node scripts/constraints.js --check` ⇒ ✓（`src-modules` 92、`requires` 217/381）；结构门禁未测模块 **0/92**；
+  `npm run check` ⇒ **exit 0**。见 roadmap §三百三十六。
 - **N130（补完 N125 的归组：「无法复验」那一族；并**门禁当场抓到一处真漂移**；2026-09-28）**：
   ① `loop_verify.verifyData` 的**「无法复验」行**此前仍按**动作**逐条 push（N125 只归组了主路径）——
   健康面一次常给好几条动作（`health.error` ⇒ sectors/bars/index…）⇒ 会印出 N 行逐字相同的「无法复验：health.error」。

@@ -646,6 +646,25 @@ try {
     "台账末轮命中 chain.step-lag，而本轮诊断没有它（这正是合成分支的定义）");
 } finally { try { fs.rmSync(tmp123, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ } }
 
+sec("N131 · 动作面（`loop_diag_actions`）拆出去之后：对外面一字不改 + 行为逐条不变");
+/* 来历：`loop_diag.js` 只剩 2 行余量（381/383，而 `RULES` 是这套东西最常改的地方）⇒ 把
+ *   `healthActions`/`gateActions` 整块搬进 `loop_diag_actions.js`。机械提取的判据 = **同一引用 + 行为不变**。 */
+const DA131 = require(P("src", "core", "loop_diag_actions.js"));
+const DA_RULES = DG.RULES.filter(r => typeof r.actions === "function").length;
+chk("★ N131：两个动作面函数在主模块上是**同一引用**（搬走 ≠ 换实现；`test_loop.js` §5 与 `regressions` §N20/N129 一直直接调 `DG.*`）",
+  ["healthActions", "gateActions"].every(k => typeof DG[k] === "function" && DG[k] === DA131[k]),
+  "DG.healthActions === DA.healthActions : " + (DG.healthActions === DA131.healthActions));
+chk("★ N131：健康面→动作的**逐条口径**照旧（两条事实并存各得其所：板块降级 force + 快照失败交 agent；`RULES` 里仍引用它）",
+  (() => { const acts = DA131.healthActions({ health: { items: [{ level: "warn", text: "板块资金流本轮来自**腾讯降级源**（tencent）" },
+      { level: "error", text: "最近一次快照抓取失败（2026-09-28 07:05）：抓取全部失败(0只)" }] } });
+    return acts.some(a => a.action === "data.chain-step" && a.args.step === "sectors" && a.args.force === true) &&
+      acts.some(a => a.action === "agent.dossier" && a.args.topic === "snapshot") && DA_RULES >= 4; })(),
+  "（`RULES` 里带 actions 的规则 " + DA_RULES + " 条；两条动作都在）");
+chk("★ N131：门禁违例→动作的**去重与成对**照旧（壳缓存：开了闸才 bump，且必与 record 成对；未开闸只发 record）",
+  (() => { const v = [{ rule: "constraints", msg: "约束门未过：[壳缓存] 先升 CACHE a" }];
+    return JSON.stringify(DA131.gateActions(v, {}).map(a => a.action)) === '["fixer.baseline-record"]' &&
+      JSON.stringify(DA131.gateActions(v, { allowBaselineUpdate: true }).map(a => a.action)) === '["fixer.shell-cache-bump","fixer.baseline-record"]'; })());
+
 
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });
