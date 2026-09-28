@@ -505,5 +505,34 @@ chk("★ N125：窗口纪律不变 —— 落在最近 10 轮**之外**的 `fail
       !(jj.attention || []).some(x => /failed`\/`unsafe/.test(x)) && !/未过验证的轮次/.test(o); })());
 try { fs.rmSync(tmp125, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
+/* ---------------- N132. `blocked` 轮次必须进**聚合面**（它此前一个字都不提） ----------------
+ * 来历（实测 2026-09-28 第 39–42 轮）：连着 **4** 轮 `blocked`（有 blocker 而**没有可用动作** ⇒ 退出码 **4**、
+ *   每轮汇总都写着「需要人来判断」），而 `--status` 的「需要人工确认 N 项」条条是**别的事**（等开闸 / 连续未消），
+ *   `needsHuman` 也不会因为它们为真 ⇒ 「我修不了」又一次被说成了「没事」。 */
+sec("N132 · `blocked`（有 blocker 而没有可用动作）必须进聚合面，并点名最近那轮的 blocker");
+const A58b = require(P("src", "core", "loop_ledger.js")).attentionItems;
+const mk132 = (n, over) => Object.assign({ n: n, at: "T" + n, phase: "noop", issues: [], executed: [], ledger: { ok: true } }, over || {});
+const f132 = { rounds: [mk132(1), mk132(2, { phase: "blocked", unactionableBlockers: 1, issueDetail: [{ id: "health.error", level: "blocker" }] }),
+  mk132(3, { phase: "blocked", unactionableBlockers: 2, issueDetail: [{ id: "gate.red", level: "blocker" }, { id: "health.error", level: "blocker" }] })] };
+chk("★ N132：窗口里 2/3 轮 `blocked` ⇒ 聚合面点名**条数 + 最近那轮 + 它的 blocker**（旧实现一个字不提 ⇒ 说成「没事」）",
+  (() => { const a = A58b(f132, {}); return a.length === 1 && /最近 3 轮里有 2 轮 `blocked`/.test(a[0]) && /最近第 3 轮/.test(a[0]) &&
+    /`gate\.red`\/`health\.error`/.test(a[0]) && /不是收敛/.test(a[0]); })(),
+  (A58b(f132, {})[0] || "（没有那一条）").slice(0, 150));
+chk("★ N132 负向（守卫不许空转）：窗口里**没有** `blocked` ⇒ 那一条不出现（`deferred`/`verified` 都不是它）",
+  A58b({ rounds: [mk132(1, { phase: "deferred" }), mk132(2, { phase: "verified" })] }, {}).length === 0);
+chk("★ N132：窗口纪律不变 —— 落在最近 10 轮**之外**的 `blocked` 不进聚合面（§N58；老记录没有 `issueDetail` 时退化为报计数）",
+  A58b({ rounds: Array.from({ length: 12 }, (_, i) => mk132(i + 1, i === 0 ? { phase: "blocked", unactionableBlockers: 3 } : {})) }, {}).length === 0 &&
+  (() => { const a = A58b({ rounds: [mk132(1, { phase: "blocked", unactionableBlockers: 2 })] }, {});
+    return a.length === 1 && /blocker 2 条/.test(a[0]); })());
+const tmp132 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep132-"));
+const d132 = path.join(tmp132, "d132"); fs.mkdirSync(d132, { recursive: true });
+CO.saveLedger(d132, { version: 1, rounds: [mk132(1, { phase: "blocked", unactionableBlockers: 1, issueDetail: [{ id: "health.error", level: "blocker" }] })] }, {});
+const out132 = String(run125(d132).stdout || ""), j132 = json125(run125(d132, ["--json"]));
+chk("★ N132（端到端，真 CLI）：`--status` 与 `--status --json` 两面都收到它，且它**足够让 `needsHuman` 为真**（这份台账里没有别的要人看的事项）",
+  /`blocked`/.test(out132) && /blocker `health\.error`/.test(out132) &&
+  !!j132 && (j132.attention || []).some(x => /`blocked`/.test(x)) && j132.needsHuman === true,
+  "（人看面含那行 = " + /`blocked`/.test(out132) + "；JSON attention " + ((j132 && j132.attention) || []).length + " 条 / needsHuman " + (j132 && j132.needsHuman) + "）");
+try { fs.rmSync(tmp132, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

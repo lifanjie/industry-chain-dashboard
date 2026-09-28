@@ -502,6 +502,18 @@ function attentionItems(led, opts) {
           (first ? "；最先没过「" + first + "」" : "");
     need.push("最近 " + win.length + " 轮里 " + bad.length + " 轮 `failed`/`unsafe`（最近第 " + roundLabel(bl) + " 轮" + why + "）");
   }
+  /* ★ N132：`blocked`（有 blocker 而**没有可用动作**）此前**完全不进聚合面** —— 而它的退出码是 **4**、
+   *   每轮汇总都写着「需要人来判断」，`--status` 却只说「需要人工确认 N 项」且条条是别的事（实测 2026-09-28
+   *   第 39–42 轮连着 4 轮 blocked，聚合面一个字没提）。这里点名**最近那一轮的 blocker**（有 `issueDetail`
+   *   就点名，老记录只有计数就报计数）。⚠ 同样只数**最近 10 轮**（§N58），也不改 `needsHuman` 的判据本身。 */
+  const blk = win.filter(r => r.phase === "blocked");
+  if (blk.length) {
+    const b1 = blk[blk.length - 1];
+    const bids = ((b1.issueDetail || []).filter(i => i.level === "blocker").map(i => i.id));
+    const bn = bids.length ? "，blocker `" + bids.join("`/`") + "`" : (b1.unactionableBlockers ? "，blocker " + b1.unactionableBlockers + " 条" : "");
+    need.push("最近 " + win.length + " 轮里有 " + blk.length + " 轮 `blocked`（有 blocker 而**没有可用动作** ⇒ 不是收敛、需要人/agent）：最近第 " +
+      roundLabel(b1) + " 轮" + bn);
+  }
   if (shapeBad) need.push("台账里有 " + shapeBad + " 轮**形状不对**（`issues`/`executed` 不是数组）⇒ 已按**最小骨架**读：那几轮的细节**不可信**" +
     ((o.ledgerTrouble || {}).shapeEvidence ? "（原件另存 " + String((o.ledgerTrouble || {}).shapeEvidence) + "）" : "（原件**没有**副本，别再动它）"));
   /* ★ N124：这一句的旧文案给的是**对成因的猜测**（「多为 §N43 之前的轮次」）—— 窗口内的轮次明明就在手上，

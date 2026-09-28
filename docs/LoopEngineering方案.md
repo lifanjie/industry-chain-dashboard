@@ -1012,6 +1012,21 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N132（`blocked` 轮次**完全不进聚合面** —— "我修不了"又被说成"没事"；2026-09-28）**：
+  实测（`--health-session=auto` 下）台账最近 10 轮 = `33 deferred / 34 noop / 35–37 deferred / 38 noop / **39–42 blocked**`，
+  而 `--status` 的「需要人工确认 **2** 项」两条**全是别的事**（"7 个动作一直没跑"与"3 项连续 ≥3 轮未消"）——
+  **4 轮 `blocked` 一个字都没提**。查因：`attentionItems()` 的 `bad` 只筛 `failed`/`unsafe`，`blocked` 不在其中；
+  而 `blocked` 的定义正是「有 blocker 而**没有可用动作** ⇒ 不是收敛、需要人来看」（单轮汇总与退出码 4 都这么写）
+  ⇒ **聚合面**（`--status` 那句与机器面的 `needsHuman`）不认它。这是 §R11「我修不了不许说成没事可做」的**第三个面**
+  （N25 修"没有动作"、N58 修"窗口外的老失败"，这条修"blocked 不进聚合面"）。
+  修法（一处新增聚合条，窗口与判据都不动）：`最近 N 轮里有 K 轮 `blocked`（有 blocker 而**没有可用动作** ⇒ 不是收敛、
+  需要人/agent）：最近第 M 轮，blocker `X``；有 `issueDetail` 就**点名 blocker**，老记录退化为报 `unactionableBlockers` 条数；
+  仍只数**最近 10 轮**（§N58）。改后那句从「2 项」→「**3 项**」。
+  常驻化：`test/test_loop_ledger_view.js` §N132（4 项：点名条数/最近轮/blocker；**没有 blocked 时不出现**（负向）；
+  窗口外的 blocked 不进聚合面 + 老记录退化为报计数；**真 CLI 端到端** —— 人看面与 `--status --json` 两面都收到，
+  且它足以让 `needsHuman` 为真）。
+  判据：`node test/test_loop_ledger_view.js` ⇒ **70 项**（66 → 70）；`npm run loop:status` ⇒ 3 项（含那条）；
+  `npm run check` ⇒ **exit 0**。见 roadmap §三百三十七。
 - **N131（还拆分债：`loop_diag.js` 只剩 **2 行** ⇒ 动作面搬进 `loop_diag_actions.js`；顺带又抓回两处"静默缩小/漂移"；2026-09-28）**：
   `loop_diag.js` 381/383（基线 378 + 容差 5）而 `RULES` 住在那儿 ⇒ 下一次加规则就会被判违例。
   一次纯机械提取（判据/措辞/去重口径一字未改）：`healthActions` + `gateActions`（"`/api/health` 明细 / 门禁违例 →
