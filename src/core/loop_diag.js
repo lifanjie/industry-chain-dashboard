@@ -10,13 +10,14 @@
  * ⚠ 一条刻意的自律：**诊断层不许"顺手修"** —— 它只产出 {issue, actions}，执行权/风险档/回滚都在 loop_act / loop_core。
  * ==========================================================================*/
 "use strict";
-const OB = require("./loop_observe.js");   /* 「最近 N 天」的唯一实现（A18：本文件以前又抄了一份） */
+/* ★ N122：本文件**不再直接** require `loop_observe` —— 「最近 N 天」的唯一实现如今在 `loop_diag_conds.js`（它持有 OB）。 */
 
 const FOCUS = ["data", "picks", "gate", "robust"];
 const LEVEL_RANK = { blocker: 0, warn: 1, info: 2 };
 
-const pct = (n, d) => (d ? Math.round(n * 1000 / d) / 10 : null);
-const fmtList = (a, n) => (a.length <= (n || 4) ? a.join("、") : a.slice(0, n || 4).join("、") + " 等 " + a.length + " 项");
+/* ★ N122：规则用的**叶子小工具**已搬进 `loop_diag_conds.js`（本文件贴死长度棘轮 378+5 ⇒ 只剩 1 行余量）。
+ *   这里只 `require` 回来再导出 ⇒ `RULES` 里的用法与对外的 `DG.*` 面**一字未改**。 */
+const { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, stepOf, stepLabel } = require("./loop_diag_conds.js");
 /* ★ N115：探活结果的**唯一文案源**已挪到 `loop_health.js`（本文件贴死长度棘轮；探活本身也在那儿）。 */
 const { healthProbeText } = require("./loop_health.js");
 
@@ -186,18 +187,9 @@ const RULES = [
   }
 ];
 
-/* ---------- 规则用的小工具 ---------- */
-/* 「某存档日是否落在最近 N 天内」——**唯一实现在 `loop_observe.withinRecent`**。
- * A18：这里以前又抄了一份同样的日期解析 —— 正是本仓最忌讳的"同一规则两份实现必然漂移"。 */
-function recently(obs, date) { return OB.withinRecent(date, obs.now, obs.recentDays); }
-/* "缺口"看**规模**：个别票（停牌、amount=0）本来就没有资金流数据（实测真故障 916/917、778/929，残留 1/792）。 */
-const recentGaps = (obs) => obs.flow.gaps.filter(g => recently(obs, g.date));
-function broadGap(g) { const rows = (g.coverage && g.coverage.have) || g.rows || 1; return g.missing >= 20 || g.missing / rows >= 0.05; }
-const recentBroad = (obs) => recentGaps(obs).filter(broadGap);
-/* 非交易日快照（`nonTrade` 由 loop_observe.dayStats 判：存档自标 `nonTrade` 或自报 date 早于文件名） */
-const isNonTrade = (obs) => !!(obs.flowLatest && obs.flowLatest.nonTrade);
-function stepOf(obs, key) { return (obs.products.items.filter(x => x.key === key)[0]) || { key: key }; }
-function stepLabel(obs, key) { return stepOf(obs, key).label || key; }
+/* ---------- 规则用的小工具 ----------
+ * ★ N122：`recently`/`recentGaps`/`broadGap`/`recentBroad`/`isNonTrade`/`stepOf`/`stepLabel` 已搬进
+ *   `loop_diag_conds.js`（本文件只剩 1 行余量），上面已 `require` 回来 —— 这里不再重复定义。 */
 
 /** `/api/health` 明细 → 候选动作。**只映射确定性可修的那几条**，其余交给 agent/人 */
 function healthActions(obs) {
@@ -378,4 +370,6 @@ function orderChainSteps(list, steps) {
 /** 证据包渲染搬到了 `loop_brief.js`（文件长度棘轮：六个环路文件都是 0 行余量 ⇒ 按仓里做法拆），此处**再导出**，调用点不变 */
 const { dossier } = require("./loop_brief.js");
 
-module.exports = { RULES, FOCUS, LEVEL_RANK, diagnose, plan, orderChainSteps, dossier, repeats, recently, healthActions, gateActions, issueDetailOf, skippedBlockers };
+module.exports = { RULES, FOCUS, LEVEL_RANK, diagnose, plan, orderChainSteps, dossier, repeats, healthActions, gateActions, issueDetailOf, skippedBlockers,
+  /* ★ N122：搬进 `loop_diag_conds.js` 的那批**照旧导出**（对外面一字不改，将来有调用方也不用回来找）。 */
+  recently, recentGaps, broadGap, recentBroad, isNonTrade, stepOf, stepLabel, pct, fmtList };

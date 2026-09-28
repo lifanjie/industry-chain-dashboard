@@ -983,3 +983,55 @@ waitsClock（会自己好） = data.chain-step ×20
 
 **还剩什么**：① **加锁**仍未做（要拍板"锁死了谁清"）；② 健康 `error` 的三条成因**都在上游或既有数据质量**；
 ③ 拆分债：`loop_diag.js` **382/383**、`night_core.js` **432/433**、`test_picks.js` **4114/4115** —— 都只剩 **1 行**。
+
+## 三百二十七、还拆分债：`loop_diag.js` 382 = 基线 378 + 容差 5（只剩 1 行）⇒ 叶子小工具搬进 `loop_diag_conds.js`（N122）（2026-09-28）
+
+**先观测**：`git log -1` = `b4ea529`（N121）；
+`node scripts/loop.js --once --dry` ⇒ 第 **37** 轮、诊断 **7 条**（blocker **0**）、计划 **0 个动作**、**exit 0**（工作区 5 项改动 ⇒ 本轮禁用代码动作）；
+`npm run loop:status` ⇒ 台账 **36 轮**、**需要人工确认 3 项**（连续 ≥3 轮未消 **5 项**：`flow.missing-old`/`flow.carried`/`flow.missing-recent` 各 **36**、`health.unobserved` **16**、`chain.step-lag` **6**）。
+本轮**不碰数据**：近 7 天缺口只有"个别票（多为停牌）"那一类，R6 明确不为它打上游（`20260923 1/917`、`20260924 1/929`），
+只有一条更早的 `flow.missing-old`（`20260915 1/792`）—— 也够不上自动动作 ⇒ 全部工作量落在**代码侧的拆分债**。
+
+**找到了什么**：`node scripts/lint.js` 的"提示"段一直点名三处只剩 1 行余量的热点文件，其中 `src/core/loop_diag.js`
+= **382 行 = 基线 378 + 容差 5**。而它恰恰是环路**最常改**的文件（诊断规则表 `RULES` 住在那儿）⇒ 下一轮加一条规则就会被判违例。
+
+**做了什么**（一次**纯机械提取**，两个动作都**不碰任何基线**）：
+
+| | 改前 | 改后 |
+|---|---|---|
+| `src/core/loop_diag.js` | 382 行（余量 **1**） | **376** 行（余量 **7**） |
+| `src/core/loop_diag_conds.js` | — | **34** 行（新文件，未入基线、未超 800 上限） |
+| `src/core/` 模块数 / 全仓 `src/` | 49 / **88** | 50 / **89**（`AGENTS.md` 同步：十三件 → **十四件**） |
+
+搬走的是**叶子**：`pct`/`fmtList`（纯格式化）、`recently`（**仍只转调** `loop_observe.withinRecent` —— A18 那条"唯一实现"不许再抄第二份日期解析，
+实现随之跟着搬，主文件**不再直接** require `loop_observe`）、`recentGaps`/`broadGap`/`recentBroad`、`isNonTrade`、`stepOf`/`stepLabel`。
+主文件 `require("./loop_diag_conds.js")` 解构进来**再导出** ⇒ `DG.*` 的对外面**一字不改**
+（`test_loop.js` 一直在直接调 `DG.gateActions`/`DG.healthActions`/`DG.issueDetailOf`，"再导出"是硬要求，有常驻判据钉着）。
+
+⚠ **拆分过程本身又踩了自己一次**：给这批叶子补的 4 条常驻判据一开始塞进 `test/test_loop.js`，而**那个套件同样贴死长度棘轮**
+（基线 261 + 容差 5 ⇒ 上限 266）⇒ `npm run lint` 报
+`[file-length] test/test_loop.js 从 261 行涨到 290 行（+ 29 > 容差 5）：热点文件只许拆分、不许加长`。
+按同一条规则把这 4 条**搬到** `test/test_loop_report.js`（**读数诚实性**）—— 题材也对得上：这些叶子工具**决定运维读到的字**
+（百分比与清单怎么写、哪条缺口够"规模"才报、非交易日搬移别报成故障、证据里的步骤名）。
+搬完 `test_loop.js` 回到 **265 行 / 56 个断言站点**（= 基线 56，未下降）。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop.js` | **56 项通过**（回到基线 56，未下降） |
+| `node test/test_loop_report.js` | **90 项通过**（86 → 90，§N122 四条：`pct`/`fmtList`、`broadGap`+`recently`/`recentGaps`/`recentBroad`、`isNonTrade`+`stepOf`/`stepLabel`、主文件再导出同源） |
+| `node scripts/lint.js` | 改前 **1 处违例**（`test_loop.js` 261 → 300）⇒ 改后 **✓ 6 条规则全通过**（基线 115 个文件、0 个超基线） |
+| `node scripts/check_requires.js` | **214** 个 .js / **375** 处静态 require 全部指向真实文件 |
+| 结构门禁 `node scripts/structure_audit.js --check` | src 模块 **89**、**未测模块 0/89**、无反向依赖/环/根目录残留 |
+| `npm run assert-counts` | 24 个套件运行期项数**全部未下降**（`test_loop.js` 56 = 基线 56；`test_loop_report.js` 90 ≥ 84） |
+| `npm run check` | **exit 0**（`docs/结构体检报告.md` 随之重生：`0/88` → `0/89`） |
+
+**判据命令**：`node test/test_loop.js` · `node test/test_loop_report.js` · `node scripts/lint.js` · `node scripts/check_requires.js` · `npm run check`。
+
+**还剩什么**：① 拆分债只剩**三处**贴着上限 —— `night_core.js` **432/433**（1 行）、`test_picks.js` **4114/4115**（1 行）、
+`loop_git.js` **237 = 232 + 5**（**0 行**，N122 之前就在容差边界上）；② `test_loop.js` 的断言站点正好等于基线 **56**
+⇒ 它下一步只能是**整节搬出去**（不是压缩）；③ **加锁**仍未做（要拍板"锁死了谁清"）；
+④ `health.unobserved` 连续 **16** 轮（本轮没探健康面；给凭据/`--health-session` 即可点亮）、
+`loop.repeat:chain.step-lag` 连续 **6** 轮（本轮诊断里**没有** `chain.step-lag` 本体 —— N120 已把产物刷到 09-28 ——
+是台账历史轮次让它升级成 warn；要看清得看 `--status --json` 的 `waits`/`waitsClock` 两桶）。

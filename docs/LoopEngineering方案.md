@@ -1011,6 +1011,23 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N122（还拆分债：`loop_diag.js` 382 = 基线 378 + 容差 5，只剩 1 行；2026-09-28）**：
+  `npm run lint` 的"提示"段一直在点名三处只剩 1 行余量的热点文件，其中 `loop_diag.js` 恰是**最常改**的一个
+  （诊断规则表 `RULES` 住在那儿）⇒ 下一轮加一条规则就会被判违例。**纯机械提取**（不碰任何基线）：
+  把 `RULES` 用的**叶子小工具**搬进新文件 `src/core/loop_diag_conds.js`（34 行）——
+  `pct`/`fmtList`（纯格式化）、`recently`（**仍只转调** `loop_observe.withinRecent`，A18 那条"唯一实现"，
+  实现随之搬 ⇒ 主文件**不再直接** require `loop_observe`）、`recentGaps`/`broadGap`/`recentBroad`、
+  `isNonTrade`、`stepOf`/`stepLabel`；主文件解构 `require` 回来**再导出** ⇒ `DG.*` 的对外面**一字不改**
+  （`test_loop.js` 一直直接调 `DG.gateActions`/`DG.healthActions`/`DG.issueDetailOf`，"再导出"是硬要求）。
+  `loop_diag.js` **382 → 376**（余量 1 → 7）；`src/` 模块 **88 → 89**（`AGENTS.md` 十三件 → **十四件**）。
+  ⚠ **拆分过程本身又踩了自己一次**：补的 4 条常驻判据一开始塞进 `test/test_loop.js`，而那套件**同样贴死长度棘轮**
+  （基线 261 + 容差 5 ⇒ 上限 266）⇒ lint 报 `test/test_loop.js 从 261 行涨到 290 行（+ 29 > 容差 5）`。
+  按 lint 自己的原话（**热点文件只许拆分、不许加长**）把这 4 条搬到 `test/test_loop_report.js`（**读数诚实性**）——
+  题材也对得上：这些叶子工具**决定运维读到的字**（百分比与清单怎么写、哪条缺口够"规模"才报、
+  非交易日搬移别报成故障、证据里的步骤名）。搬完 `test_loop.js` = **265 行 / 56 个断言站点**（= 基线，未下降）。
+  判据：`node test/test_loop.js` ⇒ **56 项**；`node test/test_loop_report.js` ⇒ **90 项**（86 → 90）；
+  `node scripts/check_requires.js` ⇒ **214 文件 / 375 处**全有效；结构门禁 ⇒ src **89**、未测模块 **0/89**；
+  `npm run check` ⇒ **exit 0**（`docs/结构体检报告.md` 重生为 `0/89`）。见 roadmap §三百二十七。
 - **N121（同一件事两个相反说法：`data.chain-step` 同时躺在「一直没跑」与「在等步骤守卫放行」两桶里；2026-09-28）**：
   顺手核 `--status` 那句话时读到的：它既说「最近 10 轮里有 **10 个动作一直没跑**（等开闸 / 等 agent）」，
   又说「另有 **20 个**只是在等步骤守卫放行（如未到收盘）—— 那类会自己好、**不用你管**」。**同一件事两个相反说法**，

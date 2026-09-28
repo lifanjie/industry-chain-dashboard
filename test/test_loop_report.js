@@ -566,6 +566,36 @@ chk("★ N119：计划行的**身份后缀**取 `topic`/`step`/`which`（旧实�
     return /g\.topic \|\| g\.step \|\| g\.which/.test(line) && /p\.action \+ actTag\(p\)/.test(src);
   })(), "判据 = 源码里那行选择器（`agent.dossier` 没有 `step`，只取 step 就永远是空标签）");
 
+sec("N122 · 规则用的叶子小工具（`loop_diag_conds`）—— 搬到本套件，判据逐条不变");
+/* 为什么这一节在本套件、不在 `test_loop.js`：那套件**贴死长度棘轮**（基线 261 行 + 容差 5 ⇒ 上限 266），
+ *   而这一节是新加的 ⇒ 按 `lint.js` 的原话「热点文件只许拆分、不许加长」搬到兄弟套件（与 N109/N111 从
+ *   各自的套件拆出、N119 落在本套件同一条纪律）。落在这里的理由是题材：这些叶子工具**决定运维读到的字**
+ *   —— 百分比与清单的写法（`pct`/`fmtList`）、哪条缺口够「规模」才报（`broadGap`）、非交易日搬移不算故障
+ *   （`isNonTrade`）、证据里的步骤名（`stepOf`/`stepLabel`）—— 正是本套件「读数诚实性」守的那一族。
+ *   搬动（`loop_diag.js` 378+5 只剩 1 行 ⇒ 叶子工具整块进 `loop_diag_conds.js`、主文件 require 回来再导出）
+ *   最怕「顺手改了口径」⇒ 这里把每一支钉在函数上（对外面仍是同一批 `DG.*` 名字，见最后那条）。 */
+const DC = require(P("src", "core", "loop_diag_conds.js"));
+const obsC = { now: Date.parse("2026-09-28T10:00:00+08:00"), recentDays: 7,
+  flow: { gaps: [{ date: "20260928", missing: 25, rows: 917 }, { date: "20260915", missing: 1, rows: 792 }] },
+  products: { items: [{ key: "picks", label: "选股连榜" }] } };
+chk("★ N122：`pct` 一位小数百分比 / 分母为 0 或缺失 ⇒ `null`；`fmtList` 短列表全列、长了截断报总数",
+  DC.pct(1, 3) === 33.3 && DC.pct(5, 0) === null && DC.pct(5, null) === null && DC.pct(0, 4) === 0 &&
+  DC.fmtList(["a", "b"]) === "a、b" && DC.fmtList(["a", "b", "c", "d", "e", "f"]) === "a、b、c、d 等 6 项" && DC.fmtList(["a", "b"], 1) === "a 等 2 项",
+  JSON.stringify([DC.pct(1, 3), DC.pct(5, 0), DC.fmtList(["a", "b", "c", "d", "e", "f"])]));
+chk("★ N122：`broadGap` 看**规模**（个别票/停牌不算缺口；≥20 只或 ≥5% 才算）+ `recently`/`recentGaps`/`recentBroad` 按观测窗口过滤",
+  DC.broadGap({ missing: 1, rows: 917 }) === false && DC.broadGap({ missing: 25, rows: 917 }) === true &&
+  DC.broadGap({ missing: 2, coverage: { have: 20 } }) === true &&
+  DC.recently(obsC, "20260928") === true && DC.recently(obsC, "20260915") === false &&
+  DC.recentGaps(obsC).length === 1 && DC.recentBroad(obsC).length === 1,
+  "窗口内 1 条 / 窗口外 1 条；只有窗口内那条够「规模」");
+chk("★ N122：`isNonTrade` 只认 `flowLatest.nonTrade`；`stepOf` 找不到 ⇒ `{key}` 兜底、`stepLabel` 退回 key",
+  DC.isNonTrade({ flowLatest: { nonTrade: true } }) === true && DC.isNonTrade({}) === false &&
+  DC.stepOf(obsC, "picks").label === "选股连榜" && DC.stepLabel(obsC, "picks") === "选股连榜" &&
+  DC.stepOf(obsC, "__nope__").key === "__nope__" && DC.stepLabel(obsC, "__nope__") === "__nope__");
+chk("★ N122：主文件**照旧导出**这一批（搬走 ≠ 对外面变了 —— `test_loop.js` 一直直接调 `DG.gateActions`）",
+  ["recently", "recentGaps", "broadGap", "recentBroad", "isNonTrade", "stepOf", "stepLabel", "pct", "fmtList"].every(k => typeof DG[k] === "function") && DG.pct === DC.pct,
+  "DG.pct 与 conds.pct 同一引用 =" + (DG.pct === DC.pct));
+
 
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

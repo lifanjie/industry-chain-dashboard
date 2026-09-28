@@ -260,6 +260,5 @@ const chk = H.chk, sec = H.sec;
     return mc.length === 2 && /lint:baseline/.test(mc[0].cmd) && /close_chain\.js --only=alerts/.test(mc[1].cmd);
   })());
 
-
   H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });
