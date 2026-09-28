@@ -1047,6 +1047,30 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N171（自省说「自动修复已证明无效」的那两条，其实**从没有过动作** —— 真台账连续 44 轮的假话；2026-09-29）**：
+  起因（接着 N169/N170 继续读**真台账**）：`--status` 的自省段列着
+  「`flow.missing-old` —— 连续 **45** 轮 / `flow.missing-recent` —— 连续 **45** 轮 / `health.error` —— 连续 7 轮」，
+  聚合面那句是「**3 项连续 ≥3 轮未消（自动修复已证明无效）**」。实测第 45 轮的 `issueDetail`：
+
+  | id | `actions` | `repeated` |
+  |---|---|---|
+  | `flow.missing-old` | **0** | 44 |
+  | `flow.missing-recent` | **0** | 44 |
+  | `health.error` | 2 | 6 |
+
+  前两条按 **R6 有意不给动作**（陈年缺口不打上游 / 个别票缺几行多为停牌）⇒ 「自动修复已证明无效」**是假的**：
+  **根本没有任何自动修复被尝试过**；而且它把 `needsHuman` 永久顶起来（§N58 的"永久报警"，本仓最忌讳的形态之一）。
+  修法（`loop_diag.repeats()`，**唯一实现**，判据只用记录里已有的证据）：窗口里凡有 `issueDetail` 的轮次，
+  这条 id **从来没出现过 >0 个候选动作** ⇒ 不计连续。⚠ 老记录**没有** `issueDetail` ⇒ **不抑制**
+  （判不了就不动，宁可多报 —— 与全仓同一条纪律）。
+  实测（真台账，改前 → 改后）：`repeats()` **3 项 → 1 项**（`[{health.error, 7}]`）；聚合面那句
+  「3 项连续 ≥3 轮未消」→「**1 项**…」；自省明细只剩 `health.error —— 连续 7 轮`。
+  常驻化：`test_loop_regressions.js` §N171（3 项）：① `actions: 0` 的 id 不进 `repeats`；
+  ② 对照（守卫不许空转）：**有过**动作的 id 照旧计入、**老记录没有 `issueDetail`** 的照旧计入（判不了不抑制）；
+  ③ **真台账**断言：那两条已不在 `repeats` 里、`health.error` 仍在，且台账里那两条的 `actions` 真的是 0
+  （判据不是自造的）。负向对照：把抑制那句临时改成恒假 ⇒ ①③**全红**（真台账又变成 3 项）。
+  判据：`node test/test_loop_regressions.js` ⇒ **79 项全通过**（76 → 79）；`node scripts/loop.js --status` ⇒
+  上面那两句；`npm run check` ⇒ exit 0。
 - **N169（第一次在**真数据根**上真跑之后的收尾：执行日志与证据包里的**动作身份**丢了；2026-09-29）**：
   起因（这一轮先做**真跑验证**，再按观测到的字改）：N155–N168 十几轮全在夹具上验，真台账的最后一轮还是**第 42 轮**
   （在我这些改动之前）⇒ 本轮先跑真的一轮（`node scripts/loop.js --once --health-session=auto`）：第 43 轮 `blocked`、

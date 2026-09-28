@@ -281,6 +281,15 @@ function repeats(obs, ctx) {
     /* ★ N23/N29：`steady`（常态/成功类）与**自省自己的产物**（`loop.repeat:*`）都不进自省 —— 前者的"连续"不含信息，
      *   后者会在基础 id 掉出 8 轮窗口后自己变成"连续 ≥3 轮"、套娃成 `loop.repeat:loop.repeat:*`（实测可复现）；★ N26：`freshRequired` 的"连续"按观测到的轮次数。 */
     if (rule.steady || /^loop\.repeat:/.test(id)) return;
+    /* ★ N171：**"从没有过可用动作"的 id 不算「自动修复无效」** —— 真台账实测（2026-09-29 第 45 轮）：
+     *   `flow.missing-old` 与 `flow.missing-recent` 的记录里 `actions: 0`，却连续 **44** 轮挂在
+     *   「连续 ≥3 轮未消（自动修复已证明无效）」里 —— 而这两条按 R6 **有意不给动作**（陈年缺口不打上游 /
+     *   个别票缺几行多为停牌）⇒ 那句话**是假的**，还把 `needsHuman` 永久顶起来（§N58 的"永久报警"）。
+     *   判据只用**记录里已有的证据**（`issueDetail[].actions`，N107/N131 起每轮都写）：窗口里凡有
+     *   `issueDetail` 的轮次，这条 id **从来没出现过 >0 个候选动作** ⇒ 不计连续。
+     *   ⚠ 老记录**没有** `issueDetail` ⇒ **不抑制**（判不了就不动，宁可多报）。 */
+    const seen = rounds.slice(-8).map(r => ((r.issueDetail || []).filter(x => x && x.id === id)[0] || null)).filter(Boolean);
+    if (seen.length && !seen.some(x => Number(x.actions) > 0)) return;
     let n = 0;
     for (let i = rounds.length - 1; i >= 0; i--) {
       const rr = rounds[i];

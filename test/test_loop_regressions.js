@@ -604,6 +604,27 @@ chk("★ N23：`repo.clean`（门禁全绿/工作区干净）连续 3 轮仍是 
 chk("★ N23：`picks.dossier`（每轮固定产出）同理 —— 常态命中的「连续」不含信息", pd23.level === "info" && !pd23.escalated, "level=" + pd23.level);
 chk("★ N23 负向：**条件类** info（`health.unobserved`）照旧 3 轮后 info→warn（别把自省整条关掉；N16 同一条判据）", hu23.level === "warn" && hu23.escalated === true && hu23.baseLevel === "info" && hu23.repeated === 3, hu23.level + " ← " + hu23.baseLevel + " ×" + hu23.repeated);
 
+/* ★ N171：**"从没有过可用动作"的 id 不算「自动修复无效」** —— 真台账实测（第 45 轮）：`flow.missing-old`
+ *   与 `flow.missing-recent` 的记录里 `actions: 0`，却连续 **44** 轮挂在「连续 ≥3 轮未消（自动修复已证明
+ *   无效）」里；而这两条按 R6 **有意不给动作**（陈年缺口不打上游 / 个别票缺几行多为停牌）⇒ 那句话是假的，
+ *   还把 `needsHuman` 永久顶起来。判据只用记录里已有的证据（`issueDetail[].actions`）。 */
+const nw171 = (id, acts) => ({ issues: [id], issueDetail: [{ id: id, level: "warn", actions: acts }] });
+const rp171 = (rounds) => DG.repeats({}, { ledger: { rounds: rounds } });
+chk("★ N171：窗口里这条 id **从来没出现过候选动作**（`actions: 0`）⇒ 不进 repeats（真台账：`flow.missing-old`/`flow.missing-recent` 连续 44 轮那条假话就这么来的）",
+  rp171([nw171("flow.missing-old", 0), nw171("flow.missing-old", 0), nw171("flow.missing-old", 0)]).length === 0 &&
+  rp171([nw171("flow.missing-recent", 0), nw171("flow.missing-recent", 0), nw171("flow.missing-recent", 0)]).length === 0);
+chk("★ N171 正/负向（守卫不许空转 + 判不了就不抑制）：三桶对照 —— **有过**动作的 id 照旧计入；老记录**没有** `issueDetail` 的照旧计入（宁可多报）",
+  rp171([nw171("health.error", 2), nw171("health.error", 2), nw171("health.error", 2)]).some(x => x.id === "health.error" && x.rounds === 3) &&
+  rp171([{ issues: ["flow.missing-old"] }, { issues: ["flow.missing-old"] }, { issues: ["flow.missing-old"] }]).some(x => x.id === "flow.missing-old" && x.rounds === 3));
+chk("★ N171（真台账）：`flow.missing-old` / `flow.missing-recent` 已不在 repeats 里，而 `health.error`（有动作）仍在 —— 且台账的 `issueDetail` 里那两条的 `actions` 真的是 0（判据不是自造的）",
+  (() => {
+    let led = null; try { led = require(P("src", "core", "loop_core.js")).loadLedger(require(P("data_root.js")).DATA, { readOnly: true }); } catch (e) { return true; }
+    if (!led || !led.rounds.length) return true;                                  /* 没跑过轮次 ⇒ 这条判不了（不许空转成失败） */
+    const last = (led.rounds[led.rounds.length - 1].issueDetail || []).filter(x => x && x.id === "flow.missing-old")[0] || null;
+    const ids = DG.repeats({}, { ledger: led }).map(x => x.id);
+    return !ids.some(i => /^flow\.missing-(old|recent)$/.test(i)) && (last == null || Number(last.actions) === 0);
+  })(), "真台账 repeats=" + JSON.stringify(DG.repeats({}, { ledger: (() => { try { return require(P("src", "core", "loop_core.js")).loadLedger(require(P("data_root.js")).DATA, { readOnly: true }); } catch (e) { return { rounds: [] }; } })() }).map(x => x.id + ":" + x.rounds)));
+
   /* ★ N159：聚合面那句的**计数单位** —— `waits`/`clockWaits` 是**逐轮条目**（同一条 blocker 每轮都留一条等待），
    *   旧文案却写成「N 个**动作**」⇒ **真台账实测**（第 42 轮那次 `--status`）：句子说「7 个动作一直没跑 /
    *   另有 20 个在等收盘」，而 `waitItems()` 去重后**各只有 1 个**（`agent.dossier` / `data.chain-step`）——
