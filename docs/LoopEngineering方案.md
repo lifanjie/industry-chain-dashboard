@@ -1047,6 +1047,24 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N163（把 N162 那类"假红"扫一遍：24 个套件在**空数据根**下的运行期项数；并让「基线偏松」看得见；2026-09-29）**：
+  起因（N162 只修了一个例子，得知道还有几个）：`assert_counts` 自己的注释靠一条假设 ——「数据缺失时套件是
+  **直接崩**（exit 1）而不是'少跑几项'」，而 N162 实测 `test_dashboard.js` 恰好是反例（无持仓 ⇒ 586 → 583、exit 0）
+  ⇒ 那条假设**没人核过**。用 `DSH_DATA_DIR=<空目录>` 把 `npm run check` 里的 **24 个套件**各跑一遍（真跑，不是静态扫）：
+  · **17 个**：空数据根下项数与正常态**逐个相同**（如 `loop_safety 72`、`loop_ledger_view 95`、`auth 117`）；
+  · **6 个**：**直接崩**（exit 1、解析不出项数）⇒ 正是注释里假设的那条路，`assert_counts` 会判「没跑通」：
+    `dashboard` / `loop_calendar` / `loop_report` / `loop_ledger_facts` / `futures` / `ai`；
+  · **1 个**：`test_cyq.js` exit 1 且项数 197 → **134**（部分跑完就崩）—— 同样被判「没跑通」（注释里也记着这个数）；
+  ⇒ **结论：N162 那种"静默少跑几项"只剩它一个，已经修掉；这条假设现在真的成立**（可复核：`node <脚本>` 见下方判据）。
+  顺手加的第二件事（**基线偏松要看得见**）：这条棘轮只拦"下降" ⇒ 基线可能长期停在远低于当前的数上 ——
+  实测 `node scripts/assert_counts.js` 报出 **6 个套件**：
+  `loop_safety 51→72`、`loop_round 35→66`、`loop_regressions 66→75`、`loop_report 84→110`、`loop_ledger_view 51→95`、
+  `loop_docs 8→12` ⇒ **它们掉一半也仍然绿**，而门面上写着"只许不降"。修法：门禁模式多一条**提示**
+  （列出偏松的套件与 `基线→当前`，并给出收紧命令），⚠ **不判违例、不自动改基线**（收紧是 `--update`，要人点头）。
+  常驻化：`test/test_constraints.js` §5b 加一条（偏松 ⇒ 有提示且不判违例；持平/微升 ⇒ **不许**提，防噪音）。
+  负向对照：把那段临时置空 ⇒ 该条**红**，改回即绿。
+  判据：`node test/test_constraints.js` ⇒ **91 项全通过**（90 → 91）；`node scripts/assert_counts.js` ⇒ exit 0
+  且打印那 6 个偏松套件；`npm run check` ⇒ exit 0。
 - **N162（`test_dashboard` 那条「评估上下文可构建」在**无持仓**这个合法状态下会让整门**假红**；而环路把 `npm run check` 当验证判据 ⇒ 假红 = R3 回滚掉真活；2026-09-29）**：
   起因（给 N161 跑门时撞到的**环境态**失败）：`npm run check` 红在 `test_dashboard.js` 的
   「评估上下文可构建（快照+日线+持仓）」。实测 `AS.buildContext()` ⇒ `{error: undefined, map: true, pool: 0, positions: 0}`。

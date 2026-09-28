@@ -10,6 +10,8 @@
  *     · `try { … } catch { }` 把整节吞掉。
  *   这三类都是**静默变绿**，而它们恰好是"为了让门禁变绿"最容易顺手做的事。
  *   本脚本把每个套件**真跑一遍**、解析它自己打印的"实际跑了多少项"，与基线比 —— 只许不降。
+ *   ★ N163：**基线偏松也要看得见** —— 只拦下降 ⇒ 基线可能长期停在远低于当前的数（实测某套件 51 而当前 95，
+ *   掉一半仍然绿）；门禁模式因此多一行**提示**（收紧要人跑 `--update`，本脚本**不**自动改基线、也不判违例）。
  *
  * ⚠ 代价与取舍（实测 2026-09-26）：套件合计 **12.7s**，而 `npm run check` 本身约 15.5s
  *   ⇒ 加进来后**约 28s**（等于套件跑两遍）。换来的是"运行期空转"也被拦住，值。
@@ -70,6 +72,15 @@ function compareRuntime(base, cur, badExit) {
     if (now < base[s]) v.push(s + " 的运行期项数从 " + base[s] + " 降到 " + now + "（静态棘轮看不见的'运行期空转'）");
   });
   Object.keys(cur).forEach(s => { if (base[s] == null && cur[s] != null) n.push("新套件 " + s + " = " + cur[s] + " 项（未入基线）"); });
+  /* ★ N163：**基线偏松**要看得见 —— 这条棘轮只拦"下降"，于是它可能长期停在远低于当前的数上
+   *   （实测 2026-09-29：`test_loop_ledger_view.js` 基线 51 / 当前 95、`test_loop_safety.js` 51/72、
+   *   `test_loop_round.js` 35/66）⇒ 那些套件**掉一半也仍然绿**，而"只许不降"表面上像在守着。
+   *   收紧基线是 `--update`（**拒绝记低**、要人点头）⇒ 这里只**如实提示**，绝不判违例（否则就成了"基线没跟上是红门"）。 */
+  const slackOf = (s) => cur[s] != null && base[s] != null ? cur[s] - base[s] : null;
+  const slack = Object.keys(base).filter(s => slackOf(s) > Math.max(3, Math.round(base[s] * 0.1)))
+    .map(s => s.replace("test/", "") + " " + base[s] + "→" + cur[s]);
+  if (slack.length) n.push("⚠ " + slack.length + " 个套件的运行期项数**已明显高于基线**（棘轮偏松：那些套件掉下去也仍然绿）" +
+    "—— 可跑 `npm run assert-counts:update -- --reason=\"…\"` 收紧：" + slack.slice(0, 6).join("、") + (slack.length > 6 ? " 等" : ""));
   if (!v.length) n.push("运行期项数：" + Object.keys(base).length + " 个套件全部未下降");
   return { violations: v, notes: n };
 }

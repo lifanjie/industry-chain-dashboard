@@ -190,6 +190,12 @@ section("5b. 运行期断言数棘轮（assert_counts）—— 静态棘轮看�
   chk("无基线 ⇒ 违例（不得默认放行）", AC.compareRuntime(null, rb).violations.length === 1);
   chk("★ 防洗白：降/丢都算变松，升不算", AC.countWeakening(rb, { "test/a.js": 9 }).length === 1 &&
     AC.countWeakening(rb, {}).length === 1 && AC.countWeakening(rb, { "test/a.js": 11 }).length === 0);
+  /* ★ N163：**基线偏松**（当前远高于基线 ⇒ 掉下去也仍然绿）要提示，但**不许**判违例（否则"基线没跟上"就变红门）。 */
+  chk("★ N163：基线偏松 ⇒ 给一条**提示**且不判违例；正常/微升/持平都**不许**提（防噪音）",
+    AC.compareRuntime(rb, { "test/a.js": 40 }).violations.length === 0 && AC.compareRuntime(rb, { "test/a.js": 40 }).notes.some(x => /偏松/.test(x)) &&
+    !AC.compareRuntime(rb, { "test/a.js": 12 }).notes.some(x => /偏松/.test(x)) &&
+    !AC.compareRuntime(rb, { "test/a.js": 10 }).notes.some(x => /偏松/.test(x)) &&
+    /\u504f\u677e/.test(fs.readFileSync(path.join(DIR, "scripts", "assert_counts.js"), "utf8")), "偏松提示在、正常/微升不提");
   const abPath = path.join(DIR, "scripts", "assert_counts.json");
   const ab = fs.existsSync(abPath) ? JSON.parse(fs.readFileSync(abPath, "utf8")) : null;
   chk("★ 真实基线存在且 ≥9 个套件（<9 说明这套棘轮被拆过）", !!(ab && ab.counts && Object.keys(ab.counts).length >= 9),
