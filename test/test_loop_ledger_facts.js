@@ -764,6 +764,28 @@ chk("★ N105（端到端）：只有时钟等待 ⇒ `needsHuman:false`、`atte
     })(), (function () { try { return JSON.parse(fs.readFileSync(path.join(d23b, "loop_log.json"), "utf8")).rounds.map(x => x.n + "@" + x.at).join(","); } catch (e) { return "读不到"; } })());
   chk("★ N114：`merged.note` 只在「没追加任何轮」时才有值（幂等那一次）；真追加过就是 null（两件事不许混说）",
     led114.merged.note === null && led114.merged.added === 1, "note=" + JSON.stringify(led114.merged.note) + " added=" + led114.merged.added);
+  /* ★ N155：人看面能不能读到「**计划账**」（`planAll` / 五种"被谁挡下"）—— 这些字段 N148/N149/N151 才进记录，
+   *   而实测**两个 CLI 面都读不到**（`loop.js` 里 grep `planAll` 零命中；`--status --json` 的 `lastRound` 只有
+   *   `n/at/phase`、`rounds` 是**计数**）⇒ 复盘的人只看见「动作=0」，分不清"本来就没动作"与"全量 13 条被 `--skip` 砍了"。
+   *   ⚠ 放在**本套件**（而不是 `test_loop_ledger_view.js`）：那一套加完是 **819 行 > lint 对非基线文件的 800 硬上限**，
+   *   而按纪律**不许删断言腾地方**；本套件还有余量、抬头写的正是"与人看的那一面、与磁盘对得上"。
+   *   ⚠ 老台账缺字段**不许印成 0** —— 用 N84 的 `fieldFrom` 说清"自第几轮起才有"，缺的格子打「—」。 */
+  const R155 = (n, over) => Object.assign({ n: n, at: "2026-09-28T00:00:00.000Z", phase: "blocked", issues: [], executed: [], counts: { blocker: 1, warn: 0, info: 0 }, plan: ["data.flow-gap:{}"], ledger: { ok: true } }, over || {});
+  const mk155 = (sub, rounds) => { const d = path.join(tmp, sub); fs.mkdirSync(d, { recursive: true }); LL23.saveLedger(d, { version: 1, rounds: rounds }, {}); return d; };
+  const line155 = (d) => (txt(run(["--status", "--dir=" + d])).split("\n").filter(l => /计划账/.test(l))[0] || "").trim();
+  const n13of = (p) => Array.from({ length: 13 }, (_, i) => p + i);
+  const lNew155 = line155(mk155("p155n", [R155(1, { planAll: 13, focus: [], skip: ["data.carried"], droppedByFocus: [], droppedBySkip: n13of("s"), droppedByDirty: [], droppedGitUnsafe: [], droppedFreshHealth: [] })]));
+  chk("★ N155（端到端，真 CLI）：人看面**读出计划账**（全量 / 计划 / 参数侧 focus·skip / 起点与观测侧 三类）—— 此前两个 CLI 面都读不到这些字段",
+    /第 1 轮/.test(lNew155) && /全量 13 条/.test(lNew155) && /计划 1 条/.test(lNew155) && /focus 0/.test(lNew155) && /skip 13/.test(lNew155) &&
+    /起点脏 0/.test(lNew155) && /git 读不到 0/.test(lNew155) && /健康面不可重取 0/.test(lNew155), lNew155.slice(0, 140));
+  chk("★ N155：五个数各自带名 + **明写不许相加去凑全量**（夹具故意给 13 = 1 + 13 这种对不上的账；`--focus` 与 `--skip` 同时生效时被两者同时挡下的动作两边都不算 ⇒ 相加是假账）",
+    /各自独立统计/.test(lNew155) && /不保证/.test(lNew155) && /凑账/.test(lNew155));
+  const lOld155 = line155(mk155("p155o", [R155(1, {})]));
+  chk("★ N155 负向（老台账不许印成 0）：没有这些字段 ⇒ 说「**没记**」+「本台账一轮都没有」，那几格是「—」而**不是 0**（实测真台账第 37–42 轮就是这个形状）",
+    /全量 — 条/.test(lOld155) && /skip —/.test(lOld155) && /本台账一轮都没有/.test(lOld155) && !/全量 0 条/.test(lOld155) && !/不保证/.test(lOld155), lOld155.slice(0, 140));
+  const lMix155 = line155(mk155("p155m", [R155(1, { planAll: 3, droppedByFocus: [], droppedBySkip: ["b"], droppedByDirty: [], droppedGitUnsafe: [], droppedFreshHealth: [] }), R155(2, {})]));
+  chk("★ N155：最新一轮缺字段、更早某一轮有 ⇒ 按 `fieldFrom` 点名「自第 1 轮起才有」（把「有」说成「无」同样是错）",
+    /自第 1 轮起才有/.test(lMix155) && !/本台账一轮都没有/.test(lMix155), lMix155.slice(0, 140));
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
   H.done();
 })();

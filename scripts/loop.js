@@ -499,6 +499,23 @@ function showStatus(o) {
       /* ★ N66：证据包写失败也要在表格里看得见（此前只印在进度里 ⇒ `--quiet` / `--json` 下完全不可见） */
       (r.briefWrite && r.briefWrite.ok === false ? "  **证据包未写成**" : ""));
   });
+  /* ★ N155：**最近一轮的计划账**要进人看面 —— 这是"三种读者"里剩下的最后一个缺口：
+   *   `planAll` / `droppedByFocus` / `droppedBySkip` 是 N148/N149/N151 才进记录的，而它们**只有 `--json`
+   *   与证据包（N150）读得到** ⇒ 人看这一面只能看见「动作=0」，分不清「这一轮本来就没动作」与
+   *   「全量 13 条被人自己 `--skip` 砍掉了」。实测真台账第 37–42 轮**一个都没有这几个字段**
+   *   （`fieldFrom.planAll === undefined`）⇒ 老台账缺字段时**不许当 0**，要用 N84 的 `fieldFrom` 说清
+   *   "自第几轮起才有"；也**不许**把五个数相加去凑全量（`--focus`+`--skip` 同时生效时两边都不算）。 */
+  const lp155 = lastR, ff155 = led.fieldFrom || {};
+  const acc155 = (v) => (typeof v === "number" ? String(v) : (Array.isArray(v) ? String(v.length) : "—"));
+  const hasAll155 = typeof lp155.planAll === "number";
+  console.log("  · 最近一轮（第 " + RL(lp155) + " 轮）的计划账：全量 " + acc155(lp155.planAll) + " 条 · 计划 " + acc155(lp155.plan) +
+    " 条 · 被**参数**挡下 focus " + acc155(lp155.droppedByFocus) + " / skip " + acc155(lp155.droppedBySkip) +
+    " · 被**起点与观测**挡下 起点脏 " + acc155(lp155.droppedByDirty) + " / git 读不到 " + acc155(lp155.droppedGitUnsafe) +
+    " / 健康面不可重取 " + acc155(lp155.droppedFreshHealth) +
+    (hasAll155
+      ? "　—— ⚠ 这几个数**各自独立统计**、**不保证**相加等于全量（`--focus` 与 `--skip` 同时生效时，被两者同时挡下的动作两边都不算）⇒ 别拿它们去凑账"
+      : "　—— ⚠ 这一轮**没记** `planAll`：" + (ff155.planAll == null ? "**本台账一轮都没有**（`planAll`/`droppedByFocus`/`droppedBySkip` 是 N148/N149/N151 才进记录的）"
+        : "`fieldFrom` 说它**自第 " + ff155.planAll + " 轮起才有**") + " ⇒ 上面的「—」是**没记**，不是 0"));
   /* ★ N125：**未过验证的轮次逐条点名失败判据**（最多 3 轮 × 3 条；全量读台账文件）—— 表格那行只给「验证=未过」，
    *   聚合面只给「最近第 N 轮」，而"为什么没过"此前**只有台账原文里有**（实测第 96 轮为搞清第 31 轮 failed，
    *   只能自己去读 `loop_log.json`）。⚠ 只读**已记录**的判据，绝不在这里重新判定。 */
