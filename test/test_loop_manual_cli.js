@@ -87,9 +87,56 @@ chk("★ N114：没给 `--health-session` 时**绝不**去读会话表（不显�
     return called === 0;
   })(), "未显式给 sessionFile ⇒ 读会话表次数应为 0");
 
+sec("N115 · 取不到健康面时要分得清「门户挂了」与「门户好好的、只是没凭据」（探活：只 TCP、无凭据、不判定数据）");
+const DG115 = require(P("src", "core", "loop_diag.js"));
+const mkObs115 = (probe) => Object.assign({
+  at: "x", now: Date.now(), recentDays: 7, dir: ".",
+  history: { dates: 1, coverage: {} }, flow: { gaps: [], latest: null }, products: { items: [] },
+  live: { marketLatest: { mtime: null, ageSec: null }, snapshotFail: { count: 0 } }, health: null, healthProbe: probe
+}, {});
+const titleOf115 = (probe) => {
+  const d = DG115.diagnose(mkObs115(probe), { gates: { ok: true, violations: [] }, git: { ok: true, dirty: false, head: "x", branch: "main" }, ledger: { rounds: [] } });
+  const i = d.issues.filter(x => x.id === "health.unobserved")[0] || {};
+  return { title: String(i.title), evidence: String(i.evidence) };
+};
+const tUp115 = titleOf115({ listening: true, host: "127.0.0.1", port: 8008, why: "" });
+const tDown115 = titleOf115({ listening: false, host: "127.0.0.1", port: 8008, why: "ECONNREFUSED" });
+const tNull115 = titleOf115(null);
+chk("★ N115：门户**通** ⇒ 说不出「门户挂了」，而是点名「通的、只是没给凭据」+ 地址（旧文案把两件事写成一件）",
+  /门户在 127\.0\.0\.1:8008 上是通的/.test(tUp115.title) && /没给凭据/.test(tUp115.title) && !/服务没在跑/.test(tUp115.title),
+  tUp115.title.slice(0, 110));
+chk("★ N115：门户**不通** ⇒ 点名「不在监听」+ 原因（ECONNREFUSED），并说先把它起起来 —— 与「缺凭据」是两句不同的话",
+  /门户不在 127\.0\.0\.1:8008 上监听/.test(tDown115.title) && /ECONNREFUSED/.test(tDown115.title) && /起起来/.test(tDown115.title) && !/没给凭据/.test(tDown115.title),
+  tDown115.title.slice(0, 110));
+chk("★ N115 负向：**没探**（旧调用点/夹具路径）⇒ 照旧说「判不了/本轮没探」，绝不猜成「通了」或「挂了」",
+  /没探/.test(tNull115.title) && !/门户在/.test(tNull115.title) && !/门户不在/.test(tNull115.title),
+  tNull115.title.slice(0, 110));
+chk("★ N115：标题与证据**同一事实同源**（证据里那句探活结论与标题一致，不是各写各的）",
+  tUp115.evidence.indexOf("门户探活") >= 0 && /门户在 127\.0\.0\.1:8008 上是通的/.test(tUp115.evidence) &&
+  /DSH_HEALTH_USER/.test(tUp115.title) && /--health-url/.test(tUp115.title),
+  tUp115.evidence.slice(tUp115.evidence.indexOf("门户探活"), tUp115.evidence.indexOf("门户探活") + 90));
+chk("★ N115：非本机地址 / 坏地址 ⇒ **不探**（判不了），绝不对外发连接、也绝不猜",
+  (() => {
+    const a = LH114.probeHealth("http://example.com/api/health");
+    const b = LH114.probeHealth("not a url");
+    return a instanceof Promise && b instanceof Promise;
+  })(), "两个都返回 Promise（下面 async 块里看实际结论）");
+
 (async () => {
-  /* ★ N114（真 HTTP，本机回环）：给了 `--health-session` ⇒ 请求**真的**带上 `Cookie` 头（不是「读到了却没用」）。
-   *   老实现只比 `sessionFromFile()` 的返回值 —— 那证明不了"读到了会不会发出去"，只有真起一个服务端看请求头才算数。 */
+  /* ★ N115（真 TCP）：起一个本机服务 ⇒ 探到「通」；停掉后同一个端口 ⇒ 探到「不通」；远端/坏地址 ⇒ **不探**（判不了）。
+   *   只比返回值的形状（上面那条静态断言）证明不了"真的去连了"—— 这里让端口状态说话。 */
+  const srv115 = require("net").createServer();
+  await new Promise((res) => srv115.listen(0, "127.0.0.1", res));
+  const p115 = srv115.address().port;
+  const up115 = await LH114.probeHealth("http://127.0.0.1:" + p115 + "/api/health");
+  await new Promise((res) => srv115.close(res));
+  const down115 = await LH114.probeHealth("http://127.0.0.1:" + p115 + "/api/health");
+  const far115 = await LH114.probeHealth("http://example.com/api/health");
+  const bad115 = await LH114.probeHealth("not a url");
+  chk("★ N115（真 TCP）：有人在听 ⇒ `listening:true`；没人听 ⇒ `listening:false`+ECONNREFUSED；远端/坏地址 ⇒ `null`（判不了，不猜）",
+    up115.listening === true && up115.port === p115 && down115.listening === false && /ECONNREFUSED/.test(down115.why) &&
+    far115.listening === null && /不探/.test(far115.why) && bad115.listening === null && /解析不了/.test(bad115.why),
+    JSON.stringify({ up: up115.listening, down: down115.listening, downWhy: down115.why, far: far115.listening, bad: bad115.listening }));
   /* ★ N114（真 HTTP，本机回环）：给了 `--health-session` ⇒ 请求**真的**带上 `Cookie` 头（不是「读到了却没用」）。
    *   必须放在这个 async 块里 —— 老实现只比 `sessionFromFile()` 的返回值，那证明不了"读到了会不会发出去"。 */
   const cookieSent114 = await new Promise((resolve) => {

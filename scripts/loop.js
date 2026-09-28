@@ -629,8 +629,11 @@ async function main() {
     return healthCookie;
   };
   let healthFail = null;
+  /* ★ N115：**同一个解析结果贯穿取数与探活**（此前只有 `--health-url` 才去取健康面 ⇒ 给了凭据却不取，等于白给）。
+   *   给了 URL 就用它；否则**只在人已给出凭据**时用 `PORT`/默认 8008（没人配过就别替人假设那里该有服务）。 */
+  const hUrl = o.healthUrl || ((o.healthCookie || o.healthSession || o.healthUser) ? "http://127.0.0.1:" + (process.env.PORT || "8008") + "/api/health" : null);
   const onFail = (why) => { healthFail = why; };
-  const fetchOnce = () => observeMod.fetchHealth(o.healthUrl, { timeoutMs: 8000, cookie: healthCookie, sessionFile: o.healthSession, onFail: onFail });
+  const fetchOnce = () => observeMod.fetchHealth(hUrl, { timeoutMs: 8000, cookie: healthCookie, sessionFile: o.healthSession, onFail: onFail });
   /* ⚠ **连接层**的一次性失败要重试一次（2026-09-27 实测）：数据动作跑完 25–36s 后，**第一次**连接会拿到
    *   `ECONNRESET`（实测 2ms），400ms 后同一进程同一 cookie 立刻 200（监听 pid 没变、服务没重启）。
    *   不重试的后果：复验那次取不到 ⇒ 记「无法复验：health.warn」⇒ 整轮 failed（连续两轮复现）。
@@ -640,7 +643,7 @@ async function main() {
     if (!h && /连接失败/.test(healthFail || "")) { await new Promise(r => setTimeout(r, 600)); h = await fetchOnce(); }
     return h;
   };
-  const fetchHealth = o.healthUrl ? async () => {
+  const fetchHealth = hUrl ? async () => {
     healthFail = null;
     await ensureCookie();
     const used = healthCookie;                     /* 本次是否**带着会话**去取（决定要不要换会话重试） */
@@ -664,6 +667,10 @@ async function main() {
 
   const common = {
     root: ROOT, dir: o.dir, steps: steps, health: health, fetchHealth: fetchHealth,
+    /* ★ N115：没给 `--health-url` 时也能说清「门户挂了 / 门户好好的只是没凭据」—— 探活**只读**（一次 TCP、不带凭据、
+     *   不判定数据）。目标：给了 URL 就用它；否则**只在人已给出凭据**（说明就是在跟这台门户打交道）时用
+     *   `PORT`/默认 8008 —— 没人配过就别替人假设那里该有服务（免得每轮误报"门户没在跑"）。 */
+    healthUrl: hUrl, healthProbe: observeMod.probeHealth,
     focus: o.focus, skip: o.skip,
     agentCmd: o.agentCmd, allowBaselineUpdate: o.allowBaselineUpdate, allowPush: o.allowPush,
     revertUntracked: o.revertUntracked,

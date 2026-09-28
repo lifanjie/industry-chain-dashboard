@@ -202,9 +202,9 @@ function withinRecent(dateStr, nowMs, days) {
 
 /* ★ N114：取 `/api/health` 那一半（含 `--health-session` 的本机会话取用）已拆进 `loop_health.js` ——
  *   本文件贴死长度棘轮（基线 236）。**再导出** ⇒ 既有调用点（`scripts/loop.js` / 各套件）零改动。 */
-const { fetchHealth, sessionFromFile } = require("./loop_health.js");
+const { fetchHealth, sessionFromFile, probeHealth } = require("./loop_health.js");
 
 module.exports = {
-  observe, scanFlow, scanProducts, scanLiveFiles, historyDates, dayStats, withinRecent, fetchHealth, sessionFromFile,
+  observe, scanFlow, scanProducts, scanLiveFiles, historyDates, dayStats, withinRecent, fetchHealth, sessionFromFile, probeHealth,
   DEFAULT_DAYS, DEFAULT_RECENT, STALE_WARN_DAYS, STALE_ERR_DAYS, LAG_WARN_DAYS
 };

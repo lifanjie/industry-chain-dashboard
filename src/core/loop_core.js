@@ -140,9 +140,9 @@ async function runRound(opts) {
 
   const gates = o.probe === false ? null : probeGate({ root: root, run: run, timeoutMs: o.probeTimeoutMs });
   if (gates) log("  门禁探针 lint：" + (gates.ok ? "全绿" : gates.violations.length + " 处违例"));
-
-  const obs = observeMod.observe({ dir: dir, steps: o.steps, now: now, days: o.days, recentDays: o.recentDays, health: o.health },
-    { fs: o.fs, steps: o.steps });
+  const obs = observeMod.observe({ dir: dir, steps: o.steps, now: now, days: o.days, recentDays: o.recentDays, health: o.health }, { fs: o.fs, steps: o.steps });
+  /* ★ N115：取不到健康面时**探一下"那儿有没有人在听"**（只 TCP、无凭据、**不判定数据**）—— 运维要能分清「门户挂了」与「门户好好的、只是没给凭据」；实现在 loop_health。 */
+  await require("./loop_health.js").probeIfUnobserved(obs, o.healthUrl, o.healthProbe);
   /* ★ N33：交易日覆盖 —— 别让"存档 N 天"成为唯一口径（那里面混着周末快照）。缺的交易日要**点名**，
    *   日历**判不了**的日子（`isTradingDay === null`）只报"判不了"，绝不混进"缺"里（N12 的老纪律）。
    *   事实由观测层算（`obs.history.coverage`，唯一日历是 `trading_days`），这里只渲染。 */

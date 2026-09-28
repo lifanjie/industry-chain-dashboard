@@ -1336,4 +1336,49 @@ constraints **28 个文件 / 合计 2913 → 2915**（同样只多 N110 那 2 �
 `node scripts/loop.js --once --dry --health-url=http://127.0.0.1:8008/api/health --health-session=data/sessions.json` · `npm run check`。
 
 **还剩什么**：① **健康 error 是数据侧真事实**（东财限流降级腾讯 + 作战单落后 2 天），归因数据修复（不在本轮范围，且改上游抓取要有实测依据）；
-② **加锁**仍未做（要拍板"锁死了谁清"）；③ 拆分债同 §三百一十八。
+② **加锁**仍未做（要拍板"锁死了谁清"）；③ 拆分债同 §三百一十八（⚠ `scripts/loop.js` 已到 **797**，逼近 AGENTS.md 记的 800 那条线；N115 之后见 §三百二十）。
+
+## 三百二十、那句「服务没在跑**或**没给凭据」把两件事写成一件；而且给了凭据也不去取健康面（N115）（2026-09-28）
+
+**先观测**：`git log -1` = `2baad74`（N114）、`git status --porcelain` **空**；
+`node scripts/loop.js --once --dry` ⇒ 第 37 轮、诊断 **7 条（blocker 0 / warn 4 / info 3）**、**exit 0**；
+`netstat` 见 **8008 LISTENING**；`--health-session` 已能读到 `level=error`。
+N114 让环路**能**读到真健康面了，这一轮核的是「**默认那一轮到底能说什么**」。
+
+**找到了什么**（三个，都能实测复现）：
+1. **环路从不探「那儿有没有人在听」**：`--health-url` 不给就根本不去取，`health.unobserved` 那句写的是
+   「服务没在跑**或**没给凭据」——**读起来一样、处理起来完全不同**：实测当时门户在 8008 上 LISTENING、匿名拿 401，
+   而那句话会让人去查「门户是不是挂了」。
+2. **给了凭据却不取**：`fetchHealth` 的开关是 `o.healthUrl` 而不是「有没有凭据」⇒ 只给 `--health-session=<会话表>`
+   **一行健康数据都不取**（等于白给一张会话）。这一条实测最刺眼：N114 刚加的能力**默认用不上**。
+3. 判不了与「没探」也不分（夹具路径上没有 `healthProbe`，旧文案没有任何「没探」的说法）。
+
+**做了什么**（三件，都不动判定权 —— 数据健康永远由 `snapshot_health` 说了算）：
+
+| 修法 | 落点 |
+|---|---|
+| `probeHealth(url)` = **只探「有没有人在听」**：一次 TCP、**不带凭据、不判定数据**；只探**本机**（往远端发连接是多余的外部副作用 ⇒ 记「判不了」）；解析不了/超时 ⇒ `listening:null` | `src/core/loop_health.js` |
+| `healthProbeText(obs, fix)` = 那句诊断文案的**唯一来源**（标题 `short` / 证据 `long`）：通 ⇒ 点名「通的、只是没给凭据」+ 地址；不通 ⇒ 点名「不在监听」+ `ECONNREFUSED`；没探 ⇒ 照旧「判不了/本轮没探」 | `src/core/loop_health.js`（`loop_diag` 只 import） |
+| 「取健康面」的开关从 `--health-url` 改成**解析后的地址**：给了 URL 用它，否则**只在人已给出凭据**时用 `PORT`/默认 8008 ⇒ **只给 `--health-session` 就能自动点亮**；没人配过就不替人假设 | `scripts/loop.js` |
+
+⚠ **实测撞了两次长度棘轮**（`loop_core.js` 445+6=451 > 容差 450、`loop_diag.js` 391 > 容差 383）⇒ 按本仓纪律把文案与探活
+挪进有余量的 `loop_health.js`（`loop_core` 顺手把两行的 `observe(...)` 并成一行）：**`loop_core.js` 450、`loop_diag.js` 382** 双双回到容差内。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node scripts/loop.js --once --dry`（无凭据） | `health.unobserved` 照旧写「（**本轮没探**）⇒ 给 `DSH_HEALTH_USER`…」——**不猜** |
+| `… --health-url=…`（有地址、无凭据） | 「**门户在 127.0.0.1:8008 上是通的**，只是没给凭据 ⇒ 给 `DSH_HEALTH_USER`/`DSH_HEALTH_PASS` 或 `--health-session` 即可」（旧文案是「服务没在跑或没给凭据」） |
+| `… --health-session=data/sessions.json`（**没有 URL**） | **首次自动点亮**：`健康观测：error · 东财限流，已降级腾讯行情（329 只） 等 7 项`、诊断 8 条、`[blocker] health.error` |
+| `node test/test_loop_manual_cli.js` | **14 项通过**（真起本机 `net` 服务 ⇒ 探到「通」；关掉同一端口 ⇒ 「不通」+`ECONNREFUSED`；远端/坏地址 ⇒ `null` 判不了；标题与证据同源；没探不许猜） |
+| 12 套环路套件 | **全部 exit 0**（`test_loop_report` 84 / `ledger_view` 51 / `ledger_facts` 72 / `manual_cli` 14 …） |
+| `npm run check` | **exit 0**，**268.1s** |
+
+**判据命令**：`node test/test_loop_manual_cli.js` · `node scripts/loop.js --once --dry --health-session=data/sessions.json` ·
+`node scripts/loop.js --once --dry`（两轮对照：有凭据自动点亮 / 没凭据不猜）· `npm run check`。
+
+**还剩什么**：① **健康 error 本身仍是数据侧真事实**（东财限流降级腾讯 + 作战单落后 2 天）—— 现在它**默认就能被看见**了，
+但修它属数据面（改上游抓取要有实测依据）；② **加锁**仍未做（要拍板"锁死了谁清"）；
+③ 拆分债：`scripts/loop.js` **806/800**（`scripts/` 不在 lint 的长度棘轮范围内，故未报警，但已越过 AGENTS.md 记的那条线 ⇒ 该拆了）、
+`loop_core.js` 450/450、`loop_diag.js` 382/383。

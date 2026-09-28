@@ -1011,6 +1011,30 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N115（那句「服务没在跑**或**没给凭据」把两件事写成一件；给了凭据也不去取健康面；2026-09-28）**：
+  N114 让环路**能**读到真健康面了，但这一轮核的是「**默认那一轮到底能说什么**」——实测三处：
+  ① 环路**从不探「那儿有没有人在听」**：`--health-url` 不给就根本不去取，`health.unobserved` 那句写的是
+  「服务没在跑**或**没给凭据」——**读起来一样、处理起来完全不同**（实测当时门户明明在 8008 上 LISTENING、
+  匿名拿 401，而那句话会让人去查「门户是不是挂了」）；
+  ② **给了凭据却不取**：`fetchHealth` 的开关是 `o.healthUrl` 而不是「有没有凭据」⇒ `--health-session=<会话表>`
+  照样一行健康数据都不取（等于白给一张会话）；
+  ③ 判不了与「没探」也不分（夹具路径上没有 `healthProbe`，旧文案没有任何「没探」的说法）。
+  修法（三件，都不改判定权 —— 数据健康永远由 `snapshot_health` 说了算）：
+  ① `loop_health.probeHealth(url)` = **只探「有没有人在听」**：一次 TCP 连接、**不带凭据、不判定数据**；
+  只探**本机**（往远端发连接探测是多余的外部副作用，直接记「判不了」）；地址解析不了/超时 ⇒ `listening:null`（判不了就说判不了）。
+  ② `loop_health.healthProbeText(obs, fix)` = 那句诊断文案的**唯一来源**（标题用 `short`、证据用 `long`）：
+  门户**通** ⇒ 点名「通的、只是没给凭据」+ 地址；**不通** ⇒ 点名「不在监听」+ `ECONNREFUSED`；
+  **没探** ⇒ 照旧说「判不了/本轮没探」（**绝不猜成通的或挂的**）。
+  ③ `scripts/loop.js` 把「取健康面」的开关从 `--health-url` 改成**解析后的地址**：给了 URL 就用它，否则**只在人已给出凭据**
+  （cookie / 会话 / 账号）时用 `PORT`/默认 8008 ⇒ **只给 `--health-session` 就能自动点亮**；没人配过就不替人假设那里该有服务。
+  ⚠ 拆放纪律：文案与探活都进 `src/core/loop_health.js`（`loop_diag` 只 import）。原因是实测撞了两次棘轮：
+  `loop_core.js` 当时 **445+6=451 > 容差 450**、`loop_diag.js` **391 > 容差 383** ⇒ 按本仓纪律把逻辑挪到有余量的模块
+  （`loop_core` 顺手把两行的 `observe(...)` 调用并成一行）：`loop_core.js` **450**、`loop_diag.js` **382** 双双回到容差内。
+  判据：`node test/test_loop_manual_cli.js` ⇒ **14 项**（★ 真起一个本机 `net` 服务 ⇒ 探到「通」；关掉同一端口 ⇒
+  探到「不通」+`ECONNREFUSED`；远端/坏地址 ⇒ `null` 判不了；标题与证据**同一事实同源**；没探时不许猜）；
+  `node scripts/loop.js --once --dry --health-session=data/sessions.json` ⇒ **首次无需 URL 即点亮**：
+  `健康观测：error · 东财限流，已降级腾讯行情（329 只） 等 7 项` + `[blocker] health.error`；
+  默认（无凭据）那轮照旧写「（本轮没探）」而不是猜。
 - **N114（运维面「健康」永远取不到：没人给它本机凭据，而**诊断那句话把两件事混成一件**；2026-09-28）**：
   顺着 N113 抓到的「同段真命令与假命令混排」继续核**观测输入到底能不能拿到**。
   实测（真环境）：门户**在跑**（`Get-NetTCPConnection` 见 8008 监听中），匿名取 `/api/health` 得 **HTTP 401**；
