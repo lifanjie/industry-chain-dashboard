@@ -454,6 +454,35 @@ const chk = H.chk, sec = H.sec;
     /`-z` 格式取\*\*第一段\*\*的新名/.test(a4out) && /loop_a4_selfcheck\.js/.test(String(require(P("package.json")).scripts["loop:a4"] || "")),
     "（脚本头写着「唯一跑真 git 的守卫」—— 现在每次门禁都会替人跑一遍）");
 
+  /* =========================================================================
+   * 15. ★ N135：agent 命令**一轮只起一次**（plan 里几个 agent.dossier 都对着同一份证据包）
+   * ======================================================================= */
+  sec("15. ★ N135 · 同一轮的 agent 命令只跑一次（`topic` 只用来分辨是哪件事，agent 看的是整份证据包）");
+  /* 实测（本轮探针）：计划里 3 个 `agent.dossier` ⇒ 命令行**逐字相同**地起了 **3 次**，
+   *   第 2/3 次还落在第 1 次刚改过的树上；一次最多 60 分钟 ⇒ 白烧两遍还把"改前的证据包"喂给改后的树。 */
+  const run135 = (items, ctxExtra) => {
+    const calls = [];
+    const ctx = Object.assign({ root: ".", dir: ".", run: (cmd) => { calls.push(cmd); return { code: 0, out: "agent ok" }; },
+      log: () => { }, brief: "X:/briefs/round-9.md", agentCmd: "node fake-agent.js {brief}" }, ctxExtra || {});
+    return { calls: calls, out: AC.executePlan(items, ctx) };
+  };
+  const three135 = run135([{ action: "agent.dossier", args: { topic: "snapshot" }, why: "A" },
+    { action: "agent.dossier", args: { topic: "repeat-force:health.error" }, why: "B" },
+    { action: "agent.dossier", args: { topic: "picks" }, why: "C" }]);
+  chk("★ N135：计划里 3 个 `agent.dossier`（同一份证据包）⇒ agent 命令**只起 1 次**，另外两条记 `ok` 并说清「已跑过一次 · 不重复起进程」（`cmds` 为空 ⇒ 读者一眼看出没再起进程）",
+    three135.calls.length === 1 && three135.out.length === 3 && three135.out.every(r => r.status === "ok") &&
+    /已跑过一次/.test(three135.out[1].detail) && /证据包 X:\/briefs\/round-9\.md/.test(three135.out[1].detail) &&
+    (three135.out[1].cmds || []).length === 0 && (three135.out[0].cmds || []).length === 1,
+    "起进程 " + three135.calls.length + " 次 / 3 条动作状态 " + JSON.stringify(three135.out.map(r => r.status)));
+  chk("★ N135：**没有** `--agent-cmd` ⇒ 每一条都照旧 `pending`（去重**不许**把待办静默吞掉：那是 3 件不同的事，都要人/agent 看）",
+    (() => { const r = run135([{ action: "agent.dossier", args: { topic: "a" } }, { action: "agent.dossier", args: { topic: "b" } }, { action: "agent.dossier", args: { topic: "c" } }], { agentCmd: null });
+      return r.calls.length === 0 && r.out.length === 3 && r.out.every(x => x.status === "pending" && x.pending === true); })());
+  chk("★ N135 负向：**只一条** agent 动作 ⇒ 照旧起 1 次（去重不是「第一条也跳过」）；且 `executeOne` 单动作路径**永远照跑**（去重是 `executePlan` **opt-in** 的「本轮」计数 ⇒ 直接调 `executeOne` 的调用方不会被一个自己都不知道的旗标静默跳过）",
+    (() => { const one = run135([{ action: "agent.dossier", args: { topic: "only" } }]);
+      let n = 0; const counting = { root: ".", dir: ".", run: () => { n++; return { code: 0, out: "" }; }, log: () => { }, brief: "b.md", agentCmd: "node x.js {brief}" };
+      AC.executeOne({ action: "agent.dossier", args: {} }, counting); AC.executeOne({ action: "agent.dossier", args: {} }, counting);
+      return one.calls.length === 1 && one.out[0].status === "ok" && n === 2 && (counting.agentRuns === undefined); })());
+
   chk("★ N35：**十二个**环路套件必须同时登记在 `npm run check` 与 `deploy/ci.sh`，且**几个新套件的断言站点不得低于实测**（**断言站点**：regressions **66**（N111 拆出 calendar 后）/ calendar 32 / report 84 / ledger_view 42 / cli 24 / round 28 / ledger_facts 62（N114 把 N113/N114 两节搬进 manual_cli 后**补回等价判据**，仍 ≥62 —— 不许为变绿下调门槛）/ cleanup 25 / manual_cli 20（N116 加整套取数流程的判据后从 14 涨上来 —— 下限只许涨，不许为变绿下调）—— ⚠ 这是 `chk(` 出现次数，与套件打印的**运行期项数**不是一回事：一个 `chk(` 可以带两个 detail 回调）。⚠ 本守卫**自己还没进棘轮基线**（本文件基线 73、现在 74）⇒ 删掉它不会报；记基线要 `constraints --update` / `assert-counts --update`（按红线先问人）",
     (() => { const PK = require(P("package.json")), CI = fsReal.readFileSync(P("deploy", "ci.sh"), "utf8"), CHK = String(PK.scripts.check), sites = f => (fsReal.readFileSync(P("test", f), "utf8").match(/chk\(/g) || []).length; return ["test_loop.js", "test_loop_safety.js", "test_loop_round.js", "test_loop_regressions.js", "test_loop_calendar.js", "test_loop_report.js", "test_loop_ledger_view.js", "test_loop_cli.js", "test_loop_ledger_facts.js", "test_loop_manual_cli.js", "test_loop_cleanup.js", "test_loop_docs.js"].every(f => CHK.indexOf(f) >= 0 && CI.indexOf(f) >= 0) && sites("test_loop_regressions.js") >= 66 && sites("test_loop_calendar.js") >= 32 && sites("test_loop_report.js") >= 84 && sites("test_loop_ledger_view.js") >= 42 && sites("test_loop_cli.js") >= 24 && sites("test_loop_round.js") >= 28 && sites("test_loop_ledger_facts.js") >= 62 && sites("test_loop_manual_cli.js") >= 20 && sites("test_loop_cleanup.js") >= 25; })());
   H.done();

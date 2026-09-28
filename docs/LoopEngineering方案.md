@@ -1012,6 +1012,18 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N135（同一个 agent 命令**一轮里起了 N 次**（N 条 `agent.dossier` 都对着同一份证据包）；2026-09-28）**：
+  探针实测：`executePlan` 逐条 `executeOne`，而 `agent.dossier` 的 `run` 每条都起一次命令 ⇒ 计划里 3 个 `agent.dossier`
+  ⇒ 命令行**逐字相同**地起了 **3 次**。三个问题叠在一起：① `topic` **根本没传给 agent**（agent 拿到的是同一份证据包，
+  分不清在问哪件事）；② 第 2/3 次落在**第 1 次刚改过的树**上，而证据包写的是**轮前**状态；③ 一次超时 60 分钟 ⇒ 白烧几小时。
+  （真计划里今天就是 **2** 条 ⇒ 配了 `--agent-cmd` 必然跑两遍。）
+  修法（一处 **opt-in** 去重）：`executePlan` 在执行副本上装"本轮"计数 `agentRuns`；`agent.dossier` 看到它且已跑过一次
+  就返回 `ok` + detail「本轮**已跑过一次** agent 命令（同一份证据包 <路径>）⇒ 不重复起进程（`topic` 只用于分辨是哪件事，
+  agent 看的是整份证据包）」，`cmds` 为空。⚠ 两条不许被这一步碰掉：**没配 `--agent-cmd` 时每条仍 `pending`**
+  （3 件不同的待办都要人/agent 看）；**直接调 `executeOne` 的调用方永远照跑**（不能被一个自己都不知道的旗标静默跳过）。
+  常驻化：`test/test_loop_safety.js` §15（3 项：3 条动作只起 1 次且另两条说清原因 / 无 `--agent-cmd` 仍每条 `pending`（负向）/
+  只一条时照起且 `executeOne` 永远照跑（负向））。
+  判据：`node test/test_loop_safety.js` ⇒ **69 项**（66 → 69）；`npm run check` ⇒ **exit 0**。见 roadmap §三百四十。
 - **N134（两份清单**不是互含的** —— 把"CI 有、本机没有"这条反向方向也钉住；并**纠正 N133 的叙述**；2026-09-28）**：
   核 N133 的叙述时发现它**说错了一句**（"只挂在 `npm run loop:a4` 上"）⇒ 把两份清单逐条对了一遍（实测）：
   `deploy/ci.sh` 的 node 命令 **32** 条、`npm run check` **29** 条；29 条两面都在、2 条在 check 里由 **lint 规则**代跑

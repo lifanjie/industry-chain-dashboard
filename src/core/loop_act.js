@@ -176,6 +176,15 @@ const ACTIONS = {
       const brief = ctx.brief;
       if (!brief) return { ok: false, detail: "没有证据包可写（缺 brief）" };
       if (!ctx.agentCmd) return { ok: true, pending: true, wait: "agent", detail: "未配置 --agent-cmd ⇒ 只产出证据包 " + brief + "，代码零改动" };
+      /* ★ N135：**同一轮里 agent 命令只跑一次** —— `topic` 只是**我们**用来分辨"是哪件事"的，
+       *   agent 拿到的是**同一份证据包**（实测：计划里 3 个 `agent.dossier` ⇒ 命令行**逐字相同**地起了 3 次，
+       *   第 2/3 次还落在第 1 次刚改过的树上；一次最多 60 分钟）。
+       *   ⚠ **opt-in**：只有 `executePlan` 会装 `agentRuns` 这个"本轮"计数 ⇒ **直接**调 `executeOne` 的调用方
+       *   （套件/单动作路径）永远照跑，不会被一个自己都不知道的旗标静默跳过。 */
+      if (typeof ctx.agentRuns === "number") {
+        if (ctx.agentRuns > 0) return { ok: true, detail: "本轮**已跑过一次** agent 命令（同一份证据包 " + brief + "）⇒ 不重复起进程（N135：`topic` 只用于分辨是哪件事，agent 看的是整份证据包）" };
+        ctx.agentRuns = 1;
+      }
       /* ★ N36：路径必须**加引号**再拼 shell 行（否则含空格时 agent 收到被切开的 argv，而退出码仍是 0）。
        *   helper 放 `loop_brief.js`（本文件贴着长度棘轮 0 余量）；这里**内联 require** 同样是为了不多占一行。 */
       const built = require("./loop_brief.js").agentBriefArg(ctx.agentCmd, brief);
@@ -273,7 +282,9 @@ function executePlan(plan, ctx) {
     return (order[a ? a.kind : "code"] || 0) - (order[b ? b.kind : "code"] || 0);
   });
   const out = [];
-  for (const it of sorted) out.push(executeOne(it, ctx));
+  /* ★ N135：状态只放在**本次执行的副本**上（调用方的 ctx 不动 ⇒ `executeOne` 的单测各自独立、可重复调用）。 */
+  const c = Object.assign({}, ctx, { agentRuns: 0 });
+  for (const it of sorted) out.push(executeOne(it, c));
   return out;
 }
 

@@ -1222,6 +1222,51 @@ deploy/ci.sh 的 node 命令 32 条 | npm run check 的命令 29 条
 
 **判据命令**：`node test/test_constraints.js` · `npm run check` · （对照）`deploy/ci.sh` 与 `package.json` 的 `scripts.check`。
 
+## 三百四十、同一个 agent 命令**一轮里起了 N 次**（N 条 `agent.dossier` 都对着同一份证据包）（N135）（2026-09-28）
+
+**先观测**：`git log -1` = `fdff6f5`（N134）、`git status --porcelain` **空**；
+`node scripts/loop.js --once --dry --health-session=auto` ⇒ 诊断 **5 条**（blocker 1）、计划 **2 个 `agent.dossier`**
+（`topic` 分别是 `snapshot` 与 `repeat-force:health.error`）。本轮按"把 `--agent-cmd` 那条路读一遍"去核它。
+
+**找到了什么**（探针实测）：`loop_act.executePlan` 对每个动作逐条 `executeOne`，而 `agent.dossier` 的 `run` **每条都起一次 agent 命令**
+⇒ 计划里 3 个 `agent.dossier` ⇒ 命令行**逐字相同**地起了 **3 次**：
+
+```
+agent 命令被调用次数 = 3
+  1. node fake-agent.js X:/briefs/round-9.md
+  2. node fake-agent.js X:/briefs/round-9.md      ← 逐字相同
+  3. node fake-agent.js X:/briefs/round-9.md      ← 逐字相同
+```
+
+三个问题叠在一起：① `topic`（`snapshot` / `repeat-force:…` / `picks`）**根本没传给 agent** —— agent 拿到的是**同一份证据包**，
+分不清这三次是在问哪件事；② 第 2/3 次落在**第 1 次刚改过的树**上，而证据包写的是**轮前**的状态；
+③ `--agent-cmd` 的超时是 **60 分钟/次** ⇒ 一轮白烧几小时。今天真计划里就是 **2** 条 ⇒ 配了 `--agent-cmd` 就会跑两遍。
+
+**做了什么**（一处 opt-in 去重）：
+
+| | 改前 | 改后 |
+|---|---|---|
+| 计划里 N 条 `agent.dossier` | agent 命令起 **N** 次（命令行逐字相同） | **只起 1 次**；其余记 `ok` + detail「本轮**已跑过一次** agent 命令（同一份证据包 <路径>）⇒ 不重复起进程（N135：`topic` 只用于分辨是哪件事，agent 看的是整份证据包）」，且 `cmds` 为空（读者一眼看出没再起进程） |
+| 没配 `--agent-cmd` | 每条 `pending` | **照旧每条 `pending`**（去重不许把 3 件不同的待办静默吞掉） |
+| 直接调 `executeOne`（套件/单动作路径） | 每次都跑 | **每次都跑**（去重是 `executePlan` **opt-in** 装上"本轮"计数才生效 —— 不能让调用方被一个自己都不知道的旗标静默跳过） |
+
+⚠ 这一条**不是**"少跑一遍"那么简单：它同时消掉"同一个进程被起两遍"和"第二遍读到改后的树"两个坑。
+`loop_act.js` **292 → 299**（基线 311）。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_safety.js` | **69 项通过**（66 → 69：§15 三条 —— 3 条动作只起 1 次且另两条说清原因/`cmds` 为空、**没配 `--agent-cmd` 时每条仍 `pending`**（负向）、只一条时照起且 `executeOne` 永远照跑（负向）） |
+| 其余相邻套件 | `loop` 56 · `regressions` 69 · `report` 99 · `round` 44 · `cli` 29 —— 全绿 |
+| `node scripts/lint.js` / `npm run check` | ✓ 6 条规则 / **exit 0** |
+
+**判据命令**：`node test/test_loop_safety.js` · `node scripts/loop.js --once --dry --health-session=auto` · `npm run check`。
+
+**还剩什么**：① 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）——三个面都点着它、白名单里没有动作，这是设计；
+② 余量：`loop_verify.js` **209/212**、`test_loop.js` **264/266**、`loop_diag.js` **346/383**、`loop_act.js` **299/316**、
+   `night_core.js` **432/433**、`test_picks.js` **4114/4115**；③ 主文件 roadmap 触顶时用 `--keep=22 --apply` 归档，不放宽上限。
+
 **还剩什么**：① 两份清单现在是**互含**的（"只 CI 跑"= 0 条），有守卫盯着；② 上游那条 blocker 仍在（东财限流/降级、
    快照整轮失败、18/20 存档覆盖）——三个面都点着它而白名单里没有动作，这是设计；③ 余量：`loop_verify.js` **209/212**、
    `test_loop.js` **264/266**、`loop_diag.js` **346/383**、`night_core.js` **432/433**、`test_picks.js` **4114/4115**；
