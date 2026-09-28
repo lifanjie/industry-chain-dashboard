@@ -232,14 +232,16 @@ chk("★ N52（端到端）：`--status` 报出并发留证（否则那份记录
 chk("★ N52 负向：没有并发留证 ⇒ 这句不出现（不吓人）", !/并发留证/.test(st52(d52b)));
 try { fs.rmSync(tmp52, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
-sec("N53 · `--status` 要看出在等谁：动作名 + **台账记的原因** + 解除办法（取自 `manualCommands()` 唯一实现）");
+sec("N53 · `--status` 要看出在等谁：动作名 + **台账记的原因** + 解除办法（取自 `manualHints()` 唯一实现）");
 const tmp53 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep53-")), d53 = path.join(tmp53, "data"); fs.mkdirSync(d53, { recursive: true });
 const mkR53 = (over) => Object.assign({ at: "2026-09-01T00:00:00.000Z", phase: "deferred", issues: [], executed: [], counts: { blocker: 0, warn: 0, info: 0 }, verify: null, ledger: { ok: true }, git: {} }, over || {});
 CO.saveLedger(d53, { version: 1, rounds: [mkR53({ n: 1, executed: [{ action: "agent.dossier", status: "pending", detail: "未配置 --agent-cmd ⇒ 只产出证据包 round-1.md，代码零改动" }] })] }, {});
-const how53 = require(P("src", "core", "loop_act.js")).manualCommands([{ action: "agent.dossier" }])[0].cmd;
+/* ★ N113：`agent.dossier` 的"解除办法"**不是命令** ⇒ 它由 `manualHints()` 给（此前两面共用
+ *   `manualCommands()`，于是 `--dry` 的「待人工的**命令**」段把这段文本当命令印，照抄必失败）。 */
+const how53 = require(P("src", "core", "loop_act.js")).manualHints([{ action: "agent.dossier" }])[0].cmd;
 const st53 = (dir) => { const r = require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--status", "--dir=" + dir], { encoding: "utf8" }); return String((r.stdout || "") + (r.stderr || "")); };
 const o53 = st53(d53);
-chk("★ N53（端到端）：`--status` 点名「一直没跑」的动作 + 台账记的原因 + 解除办法（与 `manualCommands()` **逐字一致**，CLI 不另抄一份）",
+chk("★ N53（端到端）：`--status` 点名「一直没跑」的动作 + 台账记的原因 + 解除办法（与 `manualHints()` **逐字一致**，CLI 不另抄一份）",
   /一直没跑/.test(o53) && o53.indexOf("agent.dossier") >= 0 && o53.indexOf(how53) >= 0 && /未配置 --agent-cmd ⇒ 只产出证据包/.test(o53), (o53.split("\n").filter(l => /一直没跑|台账记的原因/.test(l)).join(" ｜ ") || "").slice(0, 110));
 const d53b = path.join(tmp53, "data-ok"); fs.mkdirSync(d53b, { recursive: true });
 CO.saveLedger(d53b, { version: 1, rounds: [mkR53({ n: 1, phase: "verified", executed: [{ action: "data.flow-gap", status: "ok" }] })] }, {});

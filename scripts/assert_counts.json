@@ -1,7 +1,7 @@
 {
   "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
-  "updatedAt": "2026-09-28T06:16:38",
-  "reason": "N111：test_loop_regressions.js 的 N10–N14（日历与逐日存档口径）逐字节搬进新套件 test_loop_calendar.js ⇒ regressions 98→66、新套件 32（合计 98 不变，内容重分布不是放宽；用户批准）",
+  "updatedAt": "2026-09-28T08:13:45",
+  "reason": "N113：test/test_ai.js 的日期解析判据写的是 ctx.dates（该键从来不存在，ai_api.js 注释自己记着这是第一版笔误）⇒ 整支静默跳过、3 条断言从未执行、基线把没跑过的执行也记了进去。改用 ctx.calendar 后这 3 条真的跑了：82 → 85（门禁变强，非放宽）。用户本轮批准记新基线",
   "counts": {
     "test/test_dashboard.js": 586,
     "test/test_sectors_verify.js": 60,
@@ -15,16 +15,16 @@
     "test/test_loop_regressions.js": 66,
     "test/test_loop_calendar.js": 32,
     "test/test_loop_report.js": 84,
-    "test/test_loop_ledger_view.js": 44,
+    "test/test_loop_ledger_view.js": 51,
     "test/test_loop_cli.js": 29,
-    "test/test_loop_ledger_facts.js": 68,
+    "test/test_loop_ledger_facts.js": 72,
     "test/test_loop_cleanup.js": 27,
     "test/test_loop_docs.js": 8,
     "test/test_auth.js": 117,
     "test/test_delegation.js": 48,
     "test/test_cyq.js": 197,
     "test/test_futures.js": 112,
-    "test/test_ai.js": 83,
+    "test/test_ai.js": 85,
     "test/test_picks_split.js": 66
   }
 }

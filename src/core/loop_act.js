@@ -277,39 +277,15 @@ function executePlan(plan, ctx) {
   return out;
 }
 
-/**
- * 待人工的命令清单（**可照抄**）。
- * ★ A17.6：旧实现是个只定义、只导出、从没被调用的死函数，于是 R4 承诺的
- *   "打印人工命令"从未发生。现在它产出真正能跑的命令，并被 --dry 与 deferred 分支使用。
- */
-function manualCommands(plan) {
-  const out = [];
-  (plan || []).forEach(p => {
-    const a = ACTIONS[p.action];
-    if (!a) { out.push({ action: p.action, cmd: "（未登记，无命令）", why: "白名单里没有" }); return; }
-    const which = (p.args && p.args.which) || "constraints";
-    if (writesBaseline(p)) {
-      /* ★ N106：松绑开关由 `GATE_LOOSENING_ENV` 拼（旧实现给 constraints 印的是 **lint 的**变量＝空操作），脚本名取 `package.json` 实有的那三个。 */
-      const map = {
-        constraints: "npm run constraints:update -- --reason=\"人工确认：…\"   # 若被拒（会改松）⇒ 行首加 " + GATE_LOOSENING_ENV[0] + "=1",
-        lint: "npm run lint:baseline -- --reason=\"人工确认：…\"   # 若被拒（变长）⇒ 行首加 " + GATE_LOOSENING_ENV[1] + "=1",
-        assert: "npm run assert-counts:update -- --reason=\"人工确认：…\"   # 若被拒（记低）⇒ 行首加 " + GATE_LOOSENING_ENV[2] + "=1"
-      };
-      out.push({ action: p.action, cmd: map[which] || map.constraints, why: p.why || "写门禁基线必须人工确认" });
-      return;
-    }
-    const fx = sideEffectsOf(p);
-    if (fx.length) {
-      out.push({ action: p.action, cmd: "node src/server/close_chain.js --only=" + ((p.args && p.args.step) || "?") + (p.args && p.args.force ? " --refetch" : "") +
-        "   # ← 有外部副作用 [" + fx.join("、") + "]，人工看着跑", why: p.why || "" });
-      return;
-    }
-    if (a.kind === "agent") out.push({ action: p.action, cmd: "（配置 --agent-cmd 后由环路自动执行）", why: p.why || "" });
-  });
-  return out;
-}
+/* ★ N113：两档"待人工"清单已拆进 `loop_manual.js`（本文件贴死长度棘轮 311，加行会被判违例）。
+ *   注入式接线（**不反向 require**，避免成环拿到半成品 exports）。语义与文本与拆分前逐字一致：
+ *   `manualCommands` = 能贴进终端的命令（`--dry` 的命令段、`executeOne.cmds` 用它）；
+ *   `manualHints` = 含"解除办法"的放宽档（`--status` 的"一直没跑"那一面用它 —— N53 的断言对着它）。 */
+const { manualCommands, manualHints } = require("./loop_manual.js").create({
+  is: isRegistered, eff: sideEffectsOf, writesBaseline: writesBaseline, loosen: GATE_LOOSENING_ENV
+});
 
 module.exports = {
   ACTIONS, NODE, GATE_LOOSENING_ENV, SECRET_ENV, childEnv, defaultRunner,
-  isRegistered, sideEffectsOf, writesBaseline, planRisk, executeOne, executePlan, manualCommands, tail
+  isRegistered, sideEffectsOf, writesBaseline, planRisk, executeOne, executePlan, manualCommands, manualHints, tail
 };

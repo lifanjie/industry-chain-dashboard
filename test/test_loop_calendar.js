@@ -222,10 +222,16 @@ const hit = cmp.filter(c => Math.abs(j924.stocks[c].price - barsReal.DAILY_BARS_
 chk("★ N14（真数据）：0924 的 price 与当日 K 线收盘**逐只一致**（" + hit + "/" + cmp.length + "）",
   cmp.length > 800 && hit === cmp.length && j924.partial !== true && !!j924._priceFix,
   "fixed=" + ((j924._priceFix || {}).fixed) + " · partial=" + !!j924.partial);
-/* 真数据：**凡是 partial=false 的交易日，抽样对拍必须是 0 超差**（"完整"就必须真的是收盘口径） */
+/* 真数据：**凡是 partial=false 的交易日，抽样对拍必须是 0 超差**（"完整"就必须真的是收盘口径）
+ *  ⚠ ★ N113：**还没收盘的今天判不了** —— 收盘链与 `intraday_repair` 都只在**收盘后**才可能把当天
+ *    存档改成收盘口径（`ensureCloseBasis` 自己就是按 `isBeforeClose(date, ts)` 分流的）。实测踩到：
+ *    15:47 跑本套件时 `history/20260928.json`（ts 14:45）被算进 `badComplete` ⇒ 这套件**每天盘中都红一次**，
+ *    而那不是数据缺陷、是判据用错了时钟。判据与写档的人**共用同一个真相源**（`trading_days.isBeforeClose`），
+ *    不另抄一份"15:00"比较；`ts` 缺失/不可解析时它返回 `false`（不判）⇒ 那种仍照旧核。 */
 const badComplete = histFiles.filter(f => {
   const j = JSON.parse(fs.readFileSync(path.join(DATA, "history", f), "utf8"));
   if (j.partial === true || j.nonTrade === true) return false;
+  if (TD.isBeforeClose(f.replace(/\.json$/, ""), j.ts)) return false;
   const sm = IR.sampleMismatch(j, f.replace(/\.json$/, ""));
   return sm != null && sm.rate > IR.BAD_RATE;
 });

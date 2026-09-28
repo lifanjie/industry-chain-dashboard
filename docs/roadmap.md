@@ -1231,3 +1231,59 @@ constraints **28 个文件 / 合计 2913 → 2915**（同样只多 N110 那 2 �
 
 **还剩什么**：① **加锁**（要拍板"锁死了谁清"）仍没做；② `chain.step-lag` 的**计划面**仍故意不做（理由见 §三百一十五）；
 ③ 拆分债还剩：`scripts/loop.js` **794/800**、`loop_act.js` 316/316、`loop_core.js` 450/450、`loop_diag.js` 381/383。
+
+## 三百一十八、「待人工的命令」段里印着**不是命令**的东西 —— 顺带抓到三处静默多年/每天盘中的假失败（N113）（2026-09-28）
+
+**先观测**：`git log -1` = `1447388`（N112）、`git status --porcelain` **空**；
+`node scripts/loop.js --once --dry` ⇒ 第 **37** 轮、诊断 **7** 条（blocker 0 / warn 4 / info 3）、**exit 0**；
+`npm run loop:status` ⇒ 台账 36 轮、attention 3、`needsHuman:true`、停车区 `.conflict-*` **0 份**。
+
+**找到了什么**（顺着 N110「同一份事实的每个面都要一致」核"标题与内容对得上吗"）：
+`loop_act.manualCommands()` 把 agent 动作的**解除办法**「（配置 --agent-cmd 后由环路自动执行）」
+与真命令放进**同一个数组** ⇒ `--dry` 的「待人工的**命令**」段、`--once` 汇总的同一段、
+`--status` 的「一直没跑」段**三处都按"命令"印它**：
+
+```
+待人工的命令（环路默认不执行这些）：
+  · （配置 --agent-cmd 后由环路自动执行）   —— 自动修复已被证明无效 ⇒ 交出去…
+```
+
+照抄必失败；而**同段里 `data.chain-step` 印的确实是真命令**（`node src/server/close_chain.js --only=…`）
+⇒ 读的人没有理由怀疑其中一条是假货。这不是文案问题：`executeOne` 的 `cmds` 同样取自它，**机器面也承诺了做不到的事**。
+
+**做了什么**（分档，不删事实）：
+1. `manualCommands()` 只发**能贴进终端**的东西 —— 形态判据 `isCmdText`（本仓真命令只有 `node `/`npm run ` 两族），
+   **不靠人手维护白名单**：新增动作若发出第三个占位符，它自动落进提示档。
+2. 「不是命令」的那些（agent 的配置办法 + 白名单外的 id）由新函数 **`manualHints()`** 给，文本**同源**（各只一份）。
+3. `--status` 改用 `manualHints()`（它要的本来就是「**解除办法**」，N53 的断言正是对着这段文本）；
+   `--dry`/汇总/`cmds` 继续用 `manualCommands()`。两个函数名与返回形状与拆分前一致 ⇒ 调用点零改动。
+4. `loop_act.js` 贴死长度棘轮（基线 311）⇒ 按本仓纪律拆出 **`src/core/loop_manual.js`**
+   （注入式 `create({is, eff, writesBaseline, loosen})`，**不反向 require** 以避免成环）：`loop_act.js` **311 → 292**、新模块 **79** 行。
+
+⚠ **顺带抓到三处假失败/死判据**（都在既有守卫里，与本次改动无关；第一处已在 HEAD 的干净 worktree 上复核确认同样红）：
+
+| 位置 | 病灶 | 实测 | 修法 |
+|---|---|---|---|
+| `test_loop_calendar.js` §N14 | 「标成完整、抽样却对不上」把**还没收盘的今天**算进去 | `history/20260928.json`（`ts` 14:45）被判 badComplete | 改判据**共用唯一真相源** `trading_days.isBeforeClose(date, ts)`；`ts` 缺失仍照旧核 |
+| `test_dashboard.js`「日线缓存…=当日收盘」 | 那处**盘中豁免从来没生效过**：`snapBJ.min` 只在"拿不到 `date`、退回 ts"时才算 ⇒ 有 `date` 时恒 `null`、`intraday` 恒 `false` | 2026-09-28 15:52 假失败 **129/926**（正是它本该跳过的场景） | `date` 只管**归属日**、`ts` 独立算钟点（两者不再互为条件）；现在如实跳过并印理由「快照 ts 北京 14:45，归属日 2026-09-28」 |
+| `test_ai.js` §4「日期解析」 | 判据写的是 **`ctx.dates`**，而**该键从来不存在**（`ai_api.js:51-53` 的注释自己记着"第一版写错成 ctx.dates"）⇒ 整支**静默跳过**，3 条断言（含"历史日 `dataAsOf` 不许退化成最新一天"）**从未执行** | 未修前**永远**走 skipCheck；改成 `ctx.calendar` 后**当场崩**（`ctx.dates.length`），证明是真的死代码 | 改 `ctx.calendar`；3 条断言真跑并全绿 ⇒ `assert_counts` **82 → 85**（门禁**变强**，经用户批准记新基线） |
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_ledger_facts.js` | **72 项通过**（§N113 四条：形态判据覆盖**全部已登记动作**+白名单外的 id / 非命令一条不丢且都不进命令段 / 负向：同一 id 在有副作用时两档表现不同 / 端到端 `--dry` 里那句假命令一处不剩） |
+| `node test/test_loop_ledger_view.js` | **51 项通过**（N53 改用 `manualHints()`，逐字一致性断言不变） |
+| `node test/test_loop_calendar.js` | **32 项通过**（修前 30/32） |
+| `node test/test_dashboard.js` | **586 项 + 1 跳过（盘中，如实印理由）** |
+| `node test/test_ai.js` | **85 项通过**（修前 82，且那 3 条从未跑过） |
+| 11 套环路套件 | **全部 exit 0**（56/51/35/66/32/84/51/29/72/27/8） |
+| 数据侧自愈（走既有生成器，不手改 `data/`） | `node src/server/close_chain.js --only=cyq` ⇒ OK 67.6s，筹码长历史从 `2024-02-05~2026-09-24` 对齐成 **`2024-02-05~2026-09-28`** ⇒ `chain.step-lag` **7 → 1**、`test_cyq` 197 项全绿 |
+| `npm run check` | **exit 0**，**270.0s** |
+
+**判据命令**：`node test/test_loop_ledger_facts.js` · `node test/test_loop_calendar.js` · `node test/test_ai.js` ·
+`node test/test_dashboard.js` · `npm run check`。
+
+**还剩什么**：① `chain.step-lag` 仍差 1 步（`sentiment/` 落后 1.8 天，等收盘链自己跑）；② **加锁**仍未做（要拍板"锁死了谁清"）；
+③ 拆分债：`scripts/loop.js` **797/800**、`loop_core.js` 450/450、`loop_diag.js` 381/383（`loop_act.js` 已降到 **292/311**，
+可跑 `npm run lint:baseline` 收紧棘轮 —— 属于"抬门槛"，本轮没做）。

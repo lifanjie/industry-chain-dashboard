@@ -1933,26 +1933,24 @@ section("8m. 审计发现的缺陷回归（数据新鲜度/时区/排序/一致�
    *      拿"上一交易日的收盘"去比"今天的盘前价"必然不匹配。
    *  ★ 2026-09-17 实测踩到第 ② 类：快照北京 09:29（比 09:30 早一分钟 → 原判据不算盘中），
    *    结果是 52/787 匹配、断言假失败。所以判据不能只看钟点，要看**快照日是否已有对应的 bar**。 */
-  const snapBJ = (function () {
-    /* 交易归属日优先（同 snapDay）；只有拿不到 date 时才退回 ts 的北京日 */
-    if (snapFile.date && /^\d{4}-\d{2}-\d{2}$/.test(snapFile.date)) return { day: snapFile.date, min: null };
-    const t = Date.parse(snapFile.ts || "");
-    if (isNaN(t)) return null;
-    const d = new Date(t + 8 * 3600 * 1000);
-    return { day: d.toISOString().slice(0, 10), min: d.getUTCHours() * 60 + d.getUTCMinutes() };
-  })();
   const barsLastDay = require(path.join(DATA, "daily_bars.js")).BARS_META.last || null;
+  /* ★ N113：**盘中窗口必须看 `ts`** —— `date`（交易归属日）与 `ts`（落盘时刻）是两件事（快照 14:45 落盘、
+   *   归属日按报价日冠名成 2026-09-28 是常态）。旧实现只在**拿不到 `date`** 时才算钟点 ⇒ `snapBJ.min` 恒为
+   *   `null`、`intraday` 恒 `false` ⇒ 这条"盘中不可比"的豁免**从未生效过**（实测 2026-09-28 15:52 以
+   *   129/926 假失败，正是它本该跳过的场景）。现在按 `ts` 独立算钟点，两者不再互为条件。 */
+  const tBJ = isNaN(Date.parse(snapFile.ts || "")) ? null : new Date(Date.parse(snapFile.ts) + 8 * 3600 * 1000);
+  const snapMin = tBJ ? tBJ.getUTCHours() * 60 + tBJ.getUTCMinutes() : null;                       /* 北京钟点（分钟） */
+  const snapDayOf = (snapFile.date && /^\d{4}-\d{2}-\d{2}$/.test(snapFile.date)) ? snapFile.date : (tBJ ? tBJ.toISOString().slice(0, 10) : null);
   /* 盘中窗口从 09:15（开盘集合竞价）起算，不再从 09:30 —— 09:25~09:30 之间抓的快照也是盘中 */
-  const intraday = !!(snapBJ && snapBJ.min != null && snapBJ.day === barsLastDay &&
-    snapBJ.min >= 9 * 60 + 15 && snapBJ.min < 15 * 60);
-  const snapAheadOfBars = !!(snapBJ && barsLastDay && snapBJ.day > barsLastDay);
+  const intraday = snapMin != null && snapDayOf === barsLastDay && snapMin >= 9 * 60 + 15 && snapMin < 15 * 60;
+  const snapAheadOfBars = !!(snapDayOf && barsLastDay && snapDayOf > barsLastDay);
   if (intraday) {
     skipCheck("日线缓存里对应该快照日的那根 = 当日收盘",
-      "盘中（快照北京 " + snapBJ.day + " " + String(Math.floor(snapBJ.min / 60)).padStart(2, "0") + ":" +
-      String(snapBJ.min % 60).padStart(2, "0") + "）：末根是当日未完成 bar、快照也是盘中价，不可比 —— 该检查只在收盘后有意义");
+      "盘中（快照 ts 北京 " + String(Math.floor(snapMin / 60)).padStart(2, "0") + ":" +
+      String(snapMin % 60).padStart(2, "0") + "，归属日 " + snapDayOf + "）：末根是当日未完成 bar、快照也是盘中价，不可比 —— 该检查只在收盘后有意义");
   } else if (snapAheadOfBars) {
     skipCheck("日线缓存里对应该快照日的那根 = 当日收盘",
-      "快照日 " + snapBJ.day + " 晚于日线末根 " + barsLastDay + "（未完成交易日的快照）→ 该日 bar 尚不存在，" +
+      "快照日 " + snapDayOf + " 晚于日线末根 " + barsLastDay + "（未完成交易日的快照）→ 该日 bar 尚不存在，" +
       "不能拿上一交易日收盘去比 —— 收盘后重跑即可用");
   } else if (cmp > 0 && HAVE.snapshot) {
     chk("日线缓存里对应该快照日的那根 = 当日收盘（≥95%）", same / cmp >= 0.95,

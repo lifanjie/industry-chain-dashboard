@@ -488,7 +488,10 @@ function showStatus(o) {
   if (humanWaits.length) {
     const acts = Array.from(new Set(humanWaits.map(x => x.action || "（没记动作名）")));
     console.log("  · 最近 " + Array.from(new Set(humanWaits.map(x => x.n))).length + " 轮里有动作**一直没跑**（" + humanWaits.length + " 个：等开闸 / 等 agent）：" + acts.join("、"));
-    require("../src/core/loop_act.js").manualCommands(acts.map(a => ({ action: a }))).forEach(x => console.log("      → " + x.action + "：" + x.cmd + (x.why ? "（" + x.why + "）" : "")));
+    /* ★ N113：这一面要的是「**解除办法**」（N53 的断言按 `cmd` 逐字对），**不是"待人工的命令"** ——
+     *   同一个函数此前同时喂两面，把 agent 的"配置 --agent-cmd 后由环路自动执行"也印进了
+     *   `--dry` 的「待人工的**命令**」段 ⇒ 那段里真命令与假命令混排、照抄必失败。这里改用 `manualHints()`。 */
+    require("../src/core/loop_act.js").manualHints(acts.map(a => ({ action: a }))).forEach(x => console.log("      → " + x.action + "：" + x.cmd + (x.why ? "（" + x.why + "）" : "")));
     const lastWait = humanWaits[humanWaits.length - 1];
     if (lastWait.detail) console.log("      台账记的原因（第 " + lastWait.n + " 轮）：" + lastWait.detail.slice(0, 140));
   }

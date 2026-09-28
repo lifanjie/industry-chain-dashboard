@@ -1011,6 +1011,42 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N113（「待人工的命令」段里印着**不是命令**的东西；顺带抓到两处"盘中就红"的假失败；2026-09-28）**：
+  从 N110（同一份事实的每个面都要一致）往下核"**这一段的标题与内容对得上吗**"，抓到一个观测面诚实性缺陷。
+  探针（第 37 轮、真数据根，`--once --dry`）：`manualCommands()` 把 agent 动作的**解除办法**
+  「（配置 --agent-cmd 后由环路自动执行）」与真命令放进**同一个数组** ⇒ `--dry` 的
+  「待人工的**命令**」段、`--once` 汇总的同一段、`--status` 的「一直没跑」段**三处都按"命令"印它**：
+
+       待人工的命令（环路默认不执行这些）：
+         · （配置 --agent-cmd 后由环路自动执行）   —— 自动修复已被证明无效 ⇒ 交出去…
+
+  照抄必失败；**而同段里 `data.chain-step` 印的却是真命令**（`node src/server/close_chain.js --only=…`）
+  ⇒ 读的人没有理由怀疑其中一条是假货。这不是"文案不好看"，是**机器面承诺了一件做不到的事**
+  （`executeOne` 的 `cmds` 同样从它取）。
+  修法（**分档，不删事实**）：① `manualCommands()` 只发**能贴进终端**的东西 ——
+  判据 `isCmdText`（本文件真命令只有 `node `/`npm run ` 两族），**不靠人手维护白名单**：
+  新增动作若发出第三个占位符，它自动落进提示档；②「不是命令」的那些（agent 的配置办法 + 白名单外的 id）
+  由新函数 **`manualHints()`** 给，文本**同源**（`HINT_UNREGISTERED`/`HINT_AGENT_CMD` 各只一份）；
+  ③ `--status` 那一面改用 `manualHints()`（它要的本来就是「**解除办法**」，N53 的断言正是对着这段文本），
+  `--dry`/汇总/`cmds` 继续用 `manualCommands()`。**两个函数名与返回形状与拆分前一致**，调用点零改动。
+  ⚠ `loop_act.js` 贴死长度棘轮（基线 311）⇒ 这一套按本仓纪律**拆成新模块 `src/core/loop_manual.js`**
+  （注入式接线 `create({is, eff, writesBaseline, loosen})`，**不反向 require** 以避免成环）：
+  `loop_act.js` **311 → 292**、新模块 79 行。
+  ⚠ 本轮**顺带抓到两处"每天盘中都会红一次"的假失败**（都是既有守卫的**判据用错了时钟**，与本次改动无关，
+  已在 HEAD 的干净 worktree 上复核确认同样红）：
+  ① `test_loop_calendar.js` §N14 的「标成完整、抽样却对不上」——`history/20260928.json`（`ts` 14:45）被算进去；
+     它**本来就该判不了**：收盘链与 `intraday_repair` 都只在收盘后才可能把当天改成收盘口径
+     （`ensureCloseBasis` 自己就按 `isBeforeClose` 分流）⇒ 改判据**共用同一个真相源**
+     `trading_days.isBeforeClose(date, ts)`，不另抄一份 15:00 比较；`ts` 缺失仍照旧核。
+  ② `test_dashboard.js` 的「日线缓存里对应该快照日的那根 = 当日收盘」——**那处豁免从来没生效过**：
+     `snapBJ.min` 只在"拿不到 `date`、退回 ts"时才算 ⇒ 有 `date` 时恒为 `null`、`intraday` 恒 `false`。
+     实测 2026-09-28 15:52 以 **129/926** 假失败（正是它本该跳过的场景）⇒ 改成 `date` 只管**归属日**、
+     `ts` 独立算钟点（两者不再互为条件），现在如实跳过并印出理由：`快照 ts 北京 14:45，归属日 2026-09-28`。
+  判据：`node test/test_loop_ledger_facts.js` ⇒ **72 项**（§N113 四条：形态判据覆盖**全部已登记动作**+白名单外的 id /
+  非命令一条不丢且都不进命令段 / 负向：同一 id 在有副作用时两档表现不同 / 端到端 `--dry` 里那句假命令一处不剩）；
+  `node test/test_loop_ledger_view.js` ⇒ **51 项**（N53 改用 `manualHints()`，逐字一致性的断言不变）；
+  `node test/test_loop.js` ⇒ **56 项**（A17.6 未动）；`node test/test_loop_calendar.js` ⇒ **32 项**；
+  `node test/test_dashboard.js` ⇒ **586 项 + 1 跳过（盘中）**；`npm run check` ⇒ exit 0。
 - **N112（并发写台账 = 「丢一轮」：N52 只保证「不覆盖」，被挤掉的那一轮谁也说不清；2026-09-28）**：
   探针问的是一个**运维后果**，不是代码长得对不对：两个实例同时收尾（或人手跑一轮 + 定时器跑一轮）时，
   第二个写的人会**另存侧文件 + `ok:false`**（N52 修的"不覆盖"）—— 然后呢？**没有人会去读那份侧文件**：

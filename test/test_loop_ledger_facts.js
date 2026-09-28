@@ -729,6 +729,38 @@ chk("★ N105（端到端）：只有时钟等待 ⇒ `needsHuman:false`、`atte
   !!jW105b && jW105b.needsHuman === false && (jW105b.attention || []).length === 0 && jW105b.waitsClock.length === 1 && jW105b.waits.length === 0,
   "needsHuman=" + (jW105b && jW105b.needsHuman) + " / attention=" + JSON.stringify(jW105b && jW105b.attention) + " / clock=" + (jW105b && jW105b.waitsClock.length));
 
+sec("N113 · 「待人工的命令」段里不许混进**不是命令**的东西（N53 的「解除办法」是另一面的事）");
+const AC113 = require(P("src", "core", "loop_act.js"));
+/* ★ N113：两档清单的真身在 `src/core/loop_manual.js`（从 `loop_act` 拆出，因为后者贴死长度棘轮 311）。
+ *   这里**显式**点名它：结构门禁要求每个 src 模块都被某个测试提到（覆盖 0/N 那条），
+ *   而且下面那条"形态判据"测的正是它的 `isCmdText`。 */
+const LM113 = require(P("src", "core", "loop_manual.js"));
+const PLAN113 = Object.keys(AC113.ACTIONS).map(id => ({ action: id, args: { which: "lint", step: "alerts", force: true }, why: "w" }))
+  .concat([{ action: "__no_such_action__", why: "w" }]);
+const CMDS113 = AC113.manualCommands(PLAN113), HINTS113 = AC113.manualHints(PLAN113);
+/* ①守形状：命令段里**每一条**都能贴进终端（此前 agent 的"配置 --agent-cmd 后由环路自动执行"混在里面，
+ *   而 `--dry` 与 `--once` 汇总把这一段原样印在「待人工的**命令**」标题下 ⇒ 照抄必失败）。 */
+chk("★ N113：`manualCommands()` 的每一条都能贴进终端（`node `/`npm run ` 开头）—— 覆盖**全部已登记动作** + 白名单外的 id",
+  LM113.isCmdText("node src/server/close_chain.js --only=alerts") && LM113.isCmdText("npm run lint:baseline -- --reason=x") &&
+  !LM113.isCmdText(LM113.HINT_AGENT_CMD) && !LM113.isCmdText(LM113.HINT_UNREGISTERED) && !LM113.isCmdText("") && !LM113.isCmdText(null) &&
+  CMDS113.length > 0 && CMDS113.every(x => /^(node |npm run )/.test(String(x.cmd).trim())),
+  "命令 " + CMDS113.length + " 条 / 不像命令的：" + JSON.stringify(CMDS113.filter(x => !/^(node |npm run )/.test(String(x.cmd).trim())).map(x => x.action + "=" + x.cmd)));
+/* ②守不丢：那些文本一条都不能少（`--status` 的"解除办法"那一面靠它说清"在等谁"），只是归了 `manualHints()`。 */
+chk("★ N113：**不是命令**的入口一条不丢（归了 `manualHints()`）—— agent 的配置办法 + 白名单外的 id 都在，且**都不进命令段**",
+  HINTS113.length === 2 && /--agent-cmd/.test(HINTS113[0].cmd) && /未登记/.test(HINTS113[1].cmd) &&
+  CMDS113.every(x => x.action !== "agent.dossier" && x.action !== "__no_such_action__"),
+  "hints=" + JSON.stringify(HINTS113.map(x => x.action)) + " / cmds=" + JSON.stringify(CMDS113.map(x => x.action)));
+chk("★ N113 负向（守卫不许空转）：同一个 id 在**有**副作用时两档表现不同 —— `data.chain-step --step=alerts` 进命令段、不进提示段",
+  CMDS113.some(x => x.action === "data.chain-step" && /close_chain\.js --only=alerts/.test(x.cmd)) && !HINTS113.some(x => x.action === "data.chain-step"),
+  "cmds 含 chain-step=" + CMDS113.some(x => x.action === "data.chain-step") + " / hints 含 chain-step=" + HINTS113.some(x => x.action === "data.chain-step"));
+/* ③端到端：`--dry`（**只读**，不写任何文件、也不跑链步骤）—— 观测面照旧点出 `picks.dossier`，
+ *   但**整份输出里不许再有那句假命令**（它此前正印在「待人工的**命令**」标题下 + `⚠ 待人工：` 那行）。
+ *   ⚠ 不要用 `--once`（非 dry）跑这一格：那会**真跑**收盘链步骤（临时数据根上实测跑了 35s+ 的 bars）。 */
+const o113 = txt(run(["--once", "--dry"]));
+chk("★ N113（端到端，只读 `--dry`）：事实照旧在（点名 `picks.dossier`），而那句**假命令**整份输出里一处不剩",
+  /picks\.dossier/.test(o113) && !/配置 --agent-cmd 后由环路自动执行/.test(o113),
+  "含假命令=" + /配置 --agent-cmd 后由环路自动执行/.test(o113) + " / 行数=" + o113.split("\n").length);
+
 (async () => {
   /* ★ N80：**记录里要有侧文件路径**（此前只在 `error` 的散文里 ⇒ 机器面得靠字符串解析才找得到自己那份）。
    *   走真 `runRound`（内存里给一份**过期**视图 ⇒ 必然并发）：临时数据根 + 只读地看一眼真仓库的 git 状态，

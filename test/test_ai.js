@@ -132,9 +132,13 @@ section("3. 口径（live / replay）");
 section("4. 日期解析（不用自然日回推）");
 {
   const ctx = AI.ctxFor(DATA, {});
-  if (!ctx.dates) skipCheck("日期解析断言", "数据没有日期轴（短历史回退）");
+  /* ★ N113：判据用的是 `ctx.calendar` —— **`ctx.dates` 这个键从来不存在**（`ai_api.js` §dateOf 的注释自己
+   *   记着"第一版写错成 ctx.dates"）。写错键的后果不是报错而是**静默跳过**：本节的 3 条断言（含"历史日
+   *   `dataAsOf` 不许退化成最新一天"那条）从来没跑过，`assert_counts` 的基线也因此记错了一个数
+   *   （83 = 含了这段从没发生的执行）。修完 `ctx.calendar` 分支里那 3 条**真的会跑**，项数 82 → 85。 */
+  if (!ctx.calendar) skipCheck("日期解析断言", "数据没有日期轴（短历史回退）");
   else {
-    const last = ctx.dates[ctx.dates.length - 1];
+    const last = ctx.calendar[ctx.calendar.length - 1];
     chk("最新交易日 → 最后一天", AI.resolveDay(ctx, last).dayIdx === ctx.n - 1, last);
     chk("★ 非交易日/超范围 → 明确报错并给出范围", (function () {
       const r = AI.resolveDay(ctx, "1999-01-01");
