@@ -1118,3 +1118,48 @@ constraints **27 个文件** / 合计 **2889 → 2913**（同样只有 report �
 （要做就得让 `close_chain` 侧的守卫可查询 —— 那是跨 6–9 个抓取模块的改动，本轮评估后**故意不做**：
 守卫是数据正确性的最后一道防线，收益只是"少印几个注定跳过的动作"，不值这个风险）；
 ③ 拆分债还剩：`test_loop_regressions.js` **799/800**、`loop_act.js` 316/316、`loop_core.js` 450/450、`loop_diag.js` 381/383。
+
+## 三百一十六、还第二笔拆分债：把顶到 799/800 的 `test_loop_regressions.js` 拆成两套（N111）（2026-09-28）
+
+**先观测**：`git log -1` = `a77b7fd`、`git status --porcelain` **空**；`node scripts/loop.js --once --dry --json`
+⇒ 第 **37** 轮、诊断 7 条（blocker 0 / warn 4 / info 3）、顶层计数全 0、exit 0。
+本轮按你选的"先还拆分债"做：上一轮结语点名的 `test_loop_regressions.js` **799/800**（lint 硬上限）。
+
+**做了什么**：把 **N10–N14**（缺口分级只留证 / 非交易日搬移正常 / 日历（`trading_days`）是唯一真相源 /
+写存档的人也用它 / 盘中抓取与本地 K 线修复）**逐字节**搬进新套件 `test/test_loop_calendar.js`。
+**机械提取**（提取脚本 + 自检，不手抄）：搬走 **216 行逐行命中**、donor 799 → 583 行；
+多集校验只多出"新套件自己的表头/脚手架"，**零非空行丢失**。该块是**全同步**代码（无 `await`/子进程）⇒ 新套件不需要 IIFE。
+
+| | 改前 | 改后 |
+|---|---|---|
+| `test/test_loop_regressions.js` | 799 行 / **98 站点** / **98 项** | **583 行 / 66 / 66** |
+| `test/test_loop_calendar.js` | （不存在） | **243 行 / 32 / 32** |
+| 合计 | 98 / 98 | **98 / 98（守恒）** |
+
+⚠ **五处登记**一处不落：`package.json`（check / test:all / test:loop）、`deploy/ci.sh`（跑 + 表头）、
+`test_loop_safety.js` §N35（**十个 → 十一个** + 站点下限 regressions 98→66、新套件 32）、
+`test_loop_docs.js` 的 `SUITES`、`AGENTS.md`（"十套 → 十一套"两处 + 新套件一行）。
+⚠ 两道棘轮按红线先问人后用逃生开关记重分布；**逐键 diff 只有预期变化**：assert_counts **23 套件**
+（regressions 98→66、新增 calendar 32；`ledger_view` 42→44 是 N110 的**增加**）、
+constraints **28 个文件 / 合计 2913 → 2915**（同样只多 N110 那 2 条）、两个 gate 命令清单各只多一条、
+`shell` / `roadmap` / `checks` 一字未动。
+⚠ **两处守卫当场各抓到一件真事**（都不是测试写错）：① `assert_counts --update` **拒绝**执行 ——
+「有套件没跑通（`test_constraints.js` 退出码 1）⇒ 先修好再记录」（N101 那条闸门生效）；
+② 那个红就是 `ws-size` claim：AGENTS.md 写着工作树 **805** 文件、实测 **818**（超出 ±12 容差）⇒ 已按实测更新
+（`data/` 与 `backups/` 一天里自然长大 —— 正是这条 claim 要盯的"量级跑偏"）。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_regressions.js` | **66 项通过**（原 98） |
+| `node test/test_loop_calendar.js` | **32 项通过**（新） |
+| `node test/test_loop_safety.js` | **53 项通过**（N35 清单改成十一套 + 新套件站点下限） |
+| `npm run assert-counts` / `node scripts/constraints.js --check` | 通过（23 套件 / 28 文件，均未减少） |
+| `npm run check` | **exit 0**，**266.2s** |
+
+**判据命令**：`node test/test_loop_calendar.js` · `node test/test_loop_regressions.js` · `npm run check`。
+
+**还剩什么**：① **加锁**、**并回命令** 仍等你拍板；② `chain.step-lag` 的**计划面**仍未做（评估后故意不做，理由见 §三百一十五）；
+③ 拆分债还剩：`loop_act.js` 316/316、`loop_core.js` 450/450、`loop_diag.js` 381/383（测试文件里最大的是
+`test_loop_ledger_facts.js` 747/800、`test_loop_report.js` 553/800、`test_loop_regressions.js` 583/800 —— 都还有余量）。

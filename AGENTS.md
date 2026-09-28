@@ -1,7 +1,7 @@
 # AGENTS.md — 产业链每日监控看板（给 AI 助手的工作区约定）
 
 > 这份文件由 DSH 自动加载进每一轮上下文。目的只有一个：**别把时间花在噪音文件上**。
-> 工作树（**不含** `.git` / `node_modules`）实测 **805** 个文件 / **161** MB，其中 **96**% 的体积落在
+> 工作树（**不含** `.git` / `node_modules`）实测 **818** 个文件 / **162** MB，其中 **96**% 的体积落在
 > `data/`+`archive/`+`backups/`+`dist/`+`history_quarantine/`；真正的源码/配置/测试/文档只有 **6** MB。
 > ⚠ 这组数**每天都在变**（`data/` 逐日追加、停车区随归档增删）⇒ **唯一实现是 `node scripts/ws_size.js`**，
 > 正文只引用它的输出；门禁按**带宽**盯着"量级跑偏或口径被悄悄换掉"（带宽写在 `scripts/constraints.js`
@@ -243,9 +243,10 @@
 ## 0c. Loop Engineering（自主环路：自己观测 / 自愈 / 验证 / 记账）
 
 `node scripts/loop.js` 是**唯一的自主入口**，一轮 = 观测 → 诊断 → 行动 → 验证 → 记账。
-方案与"不建议做"清单在 `docs/LoopEngineering方案.md`；守卫在**十套**（共用 `test/_loop_fixtures.js` 的夹具）：
+方案与"不建议做"清单在 `docs/LoopEngineering方案.md`；守卫在**十一套**（共用 `test/_loop_fixtures.js` 的夹具）：
 `test/test_loop.js`（§1–§8 观测/诊断/计划/白名单）+ `test/test_loop_safety.js`（§9–§12 git/验证/编排/CLI）
 + `test/test_loop_regressions.js`（实跑回归：数值参数必须 exit 2 / 数据根"被忽略"的判据是**写入物**）
++ `test/test_loop_calendar.js`（**交易日历与逐日存档口径**：缺口分级只留证 / 非交易日搬移正常 / 日历是唯一真相源 / 写存档的人也用它 / 盘中抓取与本地 K 线修复；N111 从 regressions 那套拆出，因为后者到了 799/800）
 + `test/test_loop_report.js`（读数诚实性）+ `test/test_loop_ledger_view.js`（**台账视图与运行闸门**：`--status` 的回滚留证/在等谁/时钟/轮号/裁剪/并发留证/聚合条 ＋ `--budget` 墙钟 ＋ L4 `--deep`；N109 从 report 那套拆出，因为后者到了 800/800）+ `test/test_loop_cli.js`（CLI 对外契约：退化输入/JSON 面/`--quiet`，真 spawn）
 + `test/test_loop_round.js`（**整轮编排**安全不变量：虚拟仓库注入 —— A1 全失败必须 failed / A2 git 读不到 / A3 无健康面 / A5 提交清单 / A7 blocked / A11 stop / A13 台账留证 / A14 台账结果 / **N103 回滚没成功也置 `needsHuman`**；N103 从 safety 那套拆出）
 + `test/test_loop_ledger_facts.js`（**台账事实**契约：留证/坏字段/证据包/并发留证/聚合面 —— 与人看面和磁盘对得上，真 spawn；N99 从 CLI 那套拆出，因为后者到了 794/800）
@@ -266,7 +267,7 @@
 - **验证判据是"问题消失"，不是"命令退出码 0"**：`history_backfill --flow-gap` 在无缺口时同样退出 0，
   拿退出码当判据会让循环每轮都"成功"却什么都没修。代码动作一律过 `npm run check`，红了按 R3 自动回滚。
   L1 另有三条硬判据：缺口行数必须下降、**存档可读天数不得减少**、**after 不得出现新的 blocker**。
-- **红线**（十套套件里逐条断言）：绝不 `push`/`--force`/`reset --hard`；起点不干净**或
+- **红线**（十一套套件里逐条断言）：绝不 `push`/`--force`/`reset --hard`；起点不干净**或
   `git status` 读不到**都禁用代码动作；**起点不干净还必须禁用回滚** —— `revert()` 是 `reset` +
   `checkout -- .`，按**整棵树**还原，会连别人未提交的活一起销毁（2026-09-27 运维自查抓到过：
   脏起点照样跑全门、门红就走回滚；守卫 `§N15` 正反两向都钉着）；`git status --porcelain` 的**八进制转义必须还原**（本仓文档全是中文路径，

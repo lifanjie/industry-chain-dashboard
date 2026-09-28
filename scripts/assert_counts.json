@@ -1,7 +1,7 @@
 {
   "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
-  "updatedAt": "2026-09-28T05:00:09",
-  "reason": "N109：test_loop_report.js 的 N47–N58 逐字节搬进新套件 test_loop_ledger_view.js ⇒ report 126→84、新套件 42（合计 126 不变，内容重分布不是放宽；经用户批准）",
+  "updatedAt": "2026-09-28T06:16:38",
+  "reason": "N111：test_loop_regressions.js 的 N10–N14（日历与逐日存档口径）逐字节搬进新套件 test_loop_calendar.js ⇒ regressions 98→66、新套件 32（合计 98 不变，内容重分布不是放宽；用户批准）",
   "counts": {
     "test/test_dashboard.js": 586,
     "test/test_sectors_verify.js": 60,
@@ -12,9 +12,10 @@
     "test/test_loop.js": 56,
     "test/test_loop_safety.js": 51,
     "test/test_loop_round.js": 35,
-    "test/test_loop_regressions.js": 98,
+    "test/test_loop_regressions.js": 66,
+    "test/test_loop_calendar.js": 32,
     "test/test_loop_report.js": 84,
-    "test/test_loop_ledger_view.js": 42,
+    "test/test_loop_ledger_view.js": 44,
     "test/test_loop_cli.js": 29,
     "test/test_loop_ledger_facts.js": 68,
     "test/test_loop_cleanup.js": 27,

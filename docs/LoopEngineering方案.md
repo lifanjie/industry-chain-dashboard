@@ -352,11 +352,14 @@ node scripts/loop.js --list-actions
 
 ## 九、测试与门禁（本方案自己不例外）
 
-- 守卫在**九套**里（共用 `test/_loop_fixtures.js` 的夹具与脚手架，**不各抄一份**；
+- 守卫在**十套**里（共用 `test/_loop_fixtures.js` 的夹具与脚手架，**不各抄一份**；
   ⚠ **项数不写死** —— 本仓纪律是"项数由套件自己打印"（它在这一节里漂过两次：103 → 111 → 128），
   离线注入、不跑真 git / 真 npm / 真网络、< 1s；**最后四套真 spawn CLI / 真 spawn 清理器 / 真读文档**）：
   `test/test_loop.js` 管四层单元，`test/test_loop_safety.js` 管跨层安全不变量，
   `test/test_loop_regressions.js` 管**只在实跑里现过形/此前零覆盖**的那几条（见下 N6–N15），
+  `test/test_loop_calendar.js` 管**交易日历与逐日存档的口径**（缺口分级 / 非交易日搬移正常 / 日历是唯一真相源 /
+  写存档的人也用它 / 盘中抓取与本地 K 线修复；见 §九 N111 —— N10–N14 从 regressions 那套**逐字节**搬出，
+  因为那一套到了 **799/800**；**只搬不移除**，两套项数合计 **98 = 66 + 32** 不变），
   `test/test_loop_report.js` 管**读数诚实性**（N24 起的一长串），
   `test/test_loop_ledger_view.js` 管**台账视图与运行闸门**（`--status` 的回滚留证 / 在等谁 / 时钟 / 轮号 / 裁剪 /
   并发留证 / 聚合条 ＋ `--budget` 墙钟 ＋ L4 `--deep`；见 §九 N109 —— N47–N58 从 report 那套**逐字节**搬出，
@@ -1008,6 +1011,29 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N111（还第二笔拆分债：把顶到 799/800 的 `test_loop_regressions.js` 的 N10–N14 搬进新套件 `test_loop_calendar.js`；2026-09-28）**：
+  `test_loop_regressions.js` 已到 **799/800**（lint 硬上限）⇒ 任何新回归判据都无处可放。按同一纪律第五次拆分：
+  把 **N10–N14**（缺口分级只留证 / 非交易日搬移正常 / 日历（`trading_days`）是唯一真相源 / 写存档的人也用它 /
+  盘中抓取与本地 K 线修复）搬进 `test/test_loop_calendar.js`。**机械提取、逐字节照搬**：
+  搬走 **216 行逐行命中**、donor 799 → 583 行；多集校验只多出"新套件自己的表头/脚手架"，**零非空行丢失**。
+
+  | | 改前 | 改后 |
+  |---|---|---|
+  | `test/test_loop_regressions.js` | 799 行 / **98 站点** / **98 项** | **583 行 / 66 / 66** |
+  | `test/test_loop_calendar.js` | （不存在） | **243 行 / 32 / 32** |
+  | 合计 | 98 / 98 | **98 / 98（守恒）** |
+
+  ⚠ **五处登记**一处不落（`package.json` 三处 / `ci.sh` 跑 + 表头 / `test_loop_safety.js` §N35 **十 → 十一套** +
+  站点下限 regressions 98→66、新套件 32 / `test_loop_docs.js` 的 `SUITES` / `AGENTS.md` "十套 → 十一套" 两处 + 新套件一行）。
+  两道棘轮按红线**先问人**（本轮用户在"做哪一件"里选了它还点头）后用逃生开关记重分布；**逐键 diff 只有预期变化**：
+  assert_counts **23 套件**（regressions 98→66、新增 calendar 32；`ledger_view` 42→44 是 N110 的**增加**）、
+  constraints **28 个文件 / 合计 2913 → 2915**、两个 gate 命令清单各只多一条、`shell`/`roadmap`/`checks` 一字未动。
+  ⚠ **两处守卫当场各抓到一件真事**（都不是测试写错）：① `assert_counts --update` **拒绝**执行 ——
+  「有套件没跑通（`test_constraints.js` 退出码 1）⇒ 先修好再记录」（N101 那条闸门生效）；
+  ② 那个红是 `ws-size` claim：AGENTS.md 写着工作树 **805** 文件、实测 **818**（超出容差 ±12）⇒ 已按实测更新
+  （`data/` 与 `backups/` 一天里自然长大，正是这条 claim 要盯的"量级跑偏"）。
+  判据：`node test/test_loop_regressions.js` ⇒ **66 项**；`node test/test_loop_calendar.js` ⇒ **32 项**；
+  `node test/test_loop_safety.js` ⇒ **53 项**；`npm run check` ⇒ exit 0。
 - **N110（同一轮的两个面各说各话：`--once` 汇总把「在等收盘」印成「待开闸/待 agent」；2026-09-28）**：
   N105 已把"在等步骤守卫放行（如未到收盘）"从 `--status` 的「需要人工确认」里分了出来，但**汇总那一行**
   （`--once`/`--dry` 末尾的「待开闸/待 agent」）仍在按老口径自己 filter `deferred||pending` ⇒ 实测第 33/35 轮

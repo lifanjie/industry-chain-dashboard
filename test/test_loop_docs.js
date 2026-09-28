@@ -21,9 +21,9 @@ const chk = H.chk, sec = H.sec;
 
 const DOC = "docs/LoopEngineering方案.md";
 /* ⚠ 这份清单要**跟着套件面走**（N92 拆出 `test_loop_cleanup.js` 时就漏登记过一次：新套件里的守卫编号
- *   会"找不到"却没人知道是清单旧了）。判据 ② 的闭合面 = **九个不读本文档的环路套件**（`test_loop_docs.js`
+ *   会"找不到"却没人知道是清单旧了）。判据 ② 的闭合面 = **十个不读本文档的环路套件**（`test_loop_docs.js`
  *   自己不列 —— 它在读的就是本文档，列进来等于自证）。 */
-const SUITES = ["test_loop.js", "test_loop_safety.js", "test_loop_round.js", "test_loop_regressions.js", "test_loop_report.js", "test_loop_ledger_view.js", "test_loop_cli.js", "test_loop_ledger_facts.js", "test_loop_cleanup.js"];
+const SUITES = ["test_loop.js", "test_loop_safety.js", "test_loop_round.js", "test_loop_regressions.js", "test_loop_calendar.js", "test_loop_report.js", "test_loop_ledger_view.js", "test_loop_cli.js", "test_loop_ledger_facts.js", "test_loop_cleanup.js"];
 
 /** **唯一实现**：从 §二 红线表抽出「守卫编号」与「实现符号」，逐个回套件 / 源码里核。
  *   纯函数（读盘与"文件在不在"都从参数注入）⇒ **负向用例可以喂合成的表**，不必改真文档。 */
