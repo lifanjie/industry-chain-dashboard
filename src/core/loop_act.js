@@ -62,10 +62,16 @@ function defaultRunner(cmd, args, opts) {
         });
     return { code: 0, out: String(out), ms: Date.now() - t0 };
   } catch (e) {
+    const out = String((e && e.stdout) || "") + String((e && e.stderr) || "");
+    const msg = String((e && e.message) || e);
+    /* ★ N136：**为什么非 0** 不能只留在 `error` 里 —— 动作的 detail 只印 `out`（`tail(r.out, 3)`），
+     *   于是"超时被杀 / 没权限 / 输出超上限"这些**只出现在 `error`** 的成因在证据里一个字都没有
+     *   （实测：挂住的 agent 超时 ⇒ detail = `agent exit 1；（无输出）`，而 `error` 里明明有 `ETIMEDOUT`）。
+     *   这里把成因并进 `out`（已经在 `out` 里就不重复），`error` 字段照旧原样保留。 */
     return {
       code: e.status == null ? 1 : e.status,
-      out: String((e && e.stdout) || "") + String((e && e.stderr) || ""),
-      error: String((e && e.message) || e), ms: Date.now() - t0
+      out: out + (msg && out.indexOf(msg) < 0 ? (out ? "\n" : "") + msg : ""),
+      error: msg, ms: Date.now() - t0
     };
   }
 }

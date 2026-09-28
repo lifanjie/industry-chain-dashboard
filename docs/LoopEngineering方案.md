@@ -1012,6 +1012,18 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N136（"为什么非 0"只在 `error` 里，而**没有任何动作会印 `error`**；2026-09-28）**：
+  探针实测：执行器把进程级失败原因放在 `error`（`spawnSync … ETIMEDOUT` / `Command failed: …`），
+  而**所有动作的 detail 只印 `out`**（`tail(r.out, 3)`）⇒ 超时被杀那条的 detail 是
+  `agent exit 1；（无输出）`——**成因一个字都没有**；命令不存在那条反而说清了（shell 的文本进了 `out`）。
+  ⇒ **超时 / 没权限（EPERM）/ 输出超上限（maxBuffer）** 三类成因在台账、证据包、`--status` 里全不可见；
+  不只影响 agent（`close_chain` 某步超时同样），而且会把人/agent 引向"脚本自己退出 1"。
+  修法（一处，在**唯一执行器** `defaultRunner` 的 catch 里）：把 `e.message` **并进 `out`**（已在 `out` 里就不重复），
+  `error` 字段原样保留 ⇒ 超时那条的 detail 变成 `agent exit 1；spawnSync … ETIMEDOUT`；成功路径**原样不加字**。
+  `loop_act.js` 303 → 309（基线 311）。
+  常驻化：`test/test_loop_safety.js` §16（3 项：超时成因进 `out` 且 `error` 仍在 / **端到端到动作层**（detail 说到成因）/
+  **成功时 `out` 原样**（负向：不许凭空加字））。
+  判据：`node test/test_loop_safety.js` ⇒ **72 项**（69 → 72）；`npm run check` ⇒ **exit 0**。见 roadmap §三百四十一。
 - **N135（同一个 agent 命令**一轮里起了 N 次**（N 条 `agent.dossier` 都对着同一份证据包）；2026-09-28）**：
   探针实测：`executePlan` 逐条 `executeOne`，而 `agent.dossier` 的 `run` 每条都起一次命令 ⇒ 计划里 3 个 `agent.dossier`
   ⇒ 命令行**逐字相同**地起了 **3 次**。三个问题叠在一起：① `topic` **根本没传给 agent**（agent 拿到的是同一份证据包，

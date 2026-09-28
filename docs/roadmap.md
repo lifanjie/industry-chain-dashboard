@@ -1263,6 +1263,48 @@ agent 命令被调用次数 = 3
 
 **判据命令**：`node test/test_loop_safety.js` · `node scripts/loop.js --once --dry --health-session=auto` · `npm run check`。
 
+## 三百四十一、"为什么非 0"只在 `error` 里，而**没有任何动作会印 `error`**（N136）（2026-09-28）
+
+**先观测**：`git log -1` = `cba6ec9`（N135）、`git status --porcelain` **空**；`--health-session=auto` 的 dry 仍是
+诊断 5 条（blocker 1）、计划 2 条 agent 动作。顺着上一轮"读 agent 路径"的线，核**执行器**本身。
+
+**找到了什么**（探针实测，两种失败各跑一次）：
+
+```
+① 挂住的 agent（400ms 超时）  → runner 返回 {code:1, out:"", error:"spawnSync … ETIMEDOUT"}
+   动作 detail：`agent exit 1；（无输出）`            ← 成因**一个字都没有**
+② 不存在的命令               → runner 返回 {code:1, out:"'…' is not recognized …", error:"Command failed: …"}
+   动作 detail：`agent exit 1；'…' is not recognized …`   ← 这种反而说清了
+```
+
+⇒ 执行器把"进程级失败原因"放在 `error` 里，而**所有动作的 detail 只印 `out`**（`tail(r.out, 3)`）——
+于是**超时被杀 / 没权限（EPERM）/ 输出超上限（maxBuffer）** 这三类成因在台账、证据包、`--status` 里**一个字都没有**，
+只剩「exit 1；（无输出）」。这不只影响 agent：`close_chain` 某一步超时也会这样，
+而运维/agent 拿到的证据会让人以为"脚本自己退出 1"（该去看脚本，其实该看超时）。
+
+**做了什么**（一处，在**唯一执行器** `defaultRunner` 的 catch 里）：把 `e.message` **并进 `out`**
+（已经在 `out` 里就不重复），`error` 字段原样保留。`loop_act.js` **303 → 309**（基线 311，上限 316）。
+
+| 情形 | 改前 detail | 改后 detail |
+|---|---|---|
+| 超时被杀 | `agent exit 1；（无输出）` | `agent exit 1；spawnSync C:\WINDOWS\system32\cmd.exe ETIMEDOUT` |
+| 命令不存在 | `agent exit 1；'…' is not recognized …` | 同上 + `Command failed: <命令行>`（更清楚是哪条命令） |
+| 成功 | 进程原样输出 | **原样**（不多一个字） |
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_safety.js` | **72 项通过**（69 → 72：§16 三条 —— 超时成因进 `out`、**端到端到动作层**（detail 里带 `ETIMEDOUT` 而不是「（无输出）」）、**成功时 `out` 原样**（不许凭空加字）） |
+| 相邻套件 | `loop` 56 · `regressions` 69 · `report` 99 · `round` 44 · `ledger_facts` 72 · `cli` 29 —— 全绿 |
+| `node scripts/lint.js` / `npm run check` | ✓ 6 条规则 / **exit 0** |
+
+**判据命令**：`node test/test_loop_safety.js` · （探针）用 400ms 超时跑一条挂住的命令 · `npm run check`。
+
+**还剩什么**：① 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）——三个面都点着它、白名单里没有动作；
+② 余量：`loop_verify.js` **209/212**、`test_loop.js` **264/266**、`loop_act.js` **309/316**、`loop_diag.js` **346/383**、
+   `night_core.js` **432/433**、`test_picks.js` **4114/4115**；③ 主文件 roadmap 触顶时用 `--keep=22 --apply` 归档。
+
 **还剩什么**：① 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）——三个面都点着它、白名单里没有动作，这是设计；
 ② 余量：`loop_verify.js` **209/212**、`test_loop.js` **264/266**、`loop_diag.js` **346/383**、`loop_act.js` **299/316**、
    `night_core.js` **432/433**、`test_picks.js` **4114/4115**；③ 主文件 roadmap 触顶时用 `--keep=22 --apply` 归档，不放宽上限。

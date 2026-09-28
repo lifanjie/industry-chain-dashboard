@@ -483,6 +483,24 @@ const chk = H.chk, sec = H.sec;
       AC.executeOne({ action: "agent.dossier", args: {} }, counting); AC.executeOne({ action: "agent.dossier", args: {} }, counting);
       return one.calls.length === 1 && one.out[0].status === "ok" && n === 2 && (counting.agentRuns === undefined); })());
 
+  /* =========================================================================
+   * 16. ★ N136：**为什么非 0** 必须能从 `out` 读到（动作的 detail 只印 `out`，而"超时/没权限"只在 `error` 里）
+   * ======================================================================= */
+  sec("16. ★ N136 · 执行器的失败成因必须并进 `out`（否则证据里只剩「exit 1；（无输出）」）");
+  const hang136 = "node -e \"setTimeout(function(){},60000)\"";
+  const rHang136 = AC.defaultRunner(hang136, [], { shell: true, timeoutMs: 400 });
+  chk("★ N136：**超时被杀** ⇒ `out` 里能读到成因（`ETIMEDOUT`），`code` 仍是 1，`error` 原样保留 —— 旧实现只把它放在 `error` 里，而**没有任何动作会印 `error`**",
+    rHang136.code === 1 && /ETIMEDOUT/.test(String(rHang136.out)) && /ETIMEDOUT/.test(String(rHang136.error)),
+    "code=" + rHang136.code + " / out=" + JSON.stringify(String(rHang136.out).slice(0, 70)));
+  chk("★ N136（端到端到动作层）：同一个执行器让 `agent.dossier` 超时 ⇒ 它的 detail 说到成因，**不是**「agent exit 1；（无输出）」",
+    (() => { const a = AC.ACTIONS["agent.dossier"].run({ args: {} }, { root: ".", dir: ".", brief: "b.md", agentCmd: hang136, log: () => { },
+        run: (cmd, args, o) => AC.defaultRunner(cmd, args, Object.assign({}, o, { timeoutMs: 400 })) });
+      return /ETIMEDOUT/.test(String(a.detail)) && !/（无输出）/.test(String(a.detail)); })(),
+    "（细节里带着 ETIMEDOUT ⇒ 运维/agent 一眼看出是超时，而不是「脚本自己退出 1」）");
+  chk("★ N136 负向（不许凭空加字）：**成功**的命令 ⇒ `out` 就是进程原样输出（没有多出一行成因）",
+    (() => { const ok = AC.defaultRunner("node -e \"process.stdout.write('hello')\"", [], { shell: true, timeoutMs: 10000 });
+      return ok.code === 0 && ok.out === "hello" && ok.error === undefined; })());
+
   chk("★ N35：**十二个**环路套件必须同时登记在 `npm run check` 与 `deploy/ci.sh`，且**几个新套件的断言站点不得低于实测**（**断言站点**：regressions **66**（N111 拆出 calendar 后）/ calendar 32 / report 84 / ledger_view 42 / cli 24 / round 28 / ledger_facts 62（N114 把 N113/N114 两节搬进 manual_cli 后**补回等价判据**，仍 ≥62 —— 不许为变绿下调门槛）/ cleanup 25 / manual_cli 20（N116 加整套取数流程的判据后从 14 涨上来 —— 下限只许涨，不许为变绿下调）—— ⚠ 这是 `chk(` 出现次数，与套件打印的**运行期项数**不是一回事：一个 `chk(` 可以带两个 detail 回调）。⚠ 本守卫**自己还没进棘轮基线**（本文件基线 73、现在 74）⇒ 删掉它不会报；记基线要 `constraints --update` / `assert-counts --update`（按红线先问人）",
     (() => { const PK = require(P("package.json")), CI = fsReal.readFileSync(P("deploy", "ci.sh"), "utf8"), CHK = String(PK.scripts.check), sites = f => (fsReal.readFileSync(P("test", f), "utf8").match(/chk\(/g) || []).length; return ["test_loop.js", "test_loop_safety.js", "test_loop_round.js", "test_loop_regressions.js", "test_loop_calendar.js", "test_loop_report.js", "test_loop_ledger_view.js", "test_loop_cli.js", "test_loop_ledger_facts.js", "test_loop_manual_cli.js", "test_loop_cleanup.js", "test_loop_docs.js"].every(f => CHK.indexOf(f) >= 0 && CI.indexOf(f) >= 0) && sites("test_loop_regressions.js") >= 66 && sites("test_loop_calendar.js") >= 32 && sites("test_loop_report.js") >= 84 && sites("test_loop_ledger_view.js") >= 42 && sites("test_loop_cli.js") >= 24 && sites("test_loop_round.js") >= 28 && sites("test_loop_ledger_facts.js") >= 62 && sites("test_loop_manual_cli.js") >= 20 && sites("test_loop_cleanup.js") >= 25; })());
   H.done();
