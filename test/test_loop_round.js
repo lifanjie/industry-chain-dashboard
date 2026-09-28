@@ -600,5 +600,35 @@ const chk = H.chk, sec = H.sec;
   /* =========================================================================
    * 12. CLI 表面（★ A12：取值也要进白名单；A17.6：人工命令要真的打印）
    * ======================================================================= */
+  /* =========================================================================
+   * N157 · **日志面**也要有这份减法账（`--skip` 砍掉 N 条不能只写在记录/证据包里）
+   *   为什么单列：五个读者（运行日志 / `--status` 人看面 / `--status --json` / 台账记录 / 证据包）里，
+   *   此前**只有运行日志这一面是哑的** —— `droppedFocus`/`droppedSkip` 在 `src/` 里**一次都没被印过**，
+   *   于是被 `--skip` 砍掉 13 条的那一轮，日志只会说「计划 0 个动作」；而无人值守时 cron 日志常常是
+   *   唯一看得见的东西。⚠ 措辞与 `--status` 同一份实现（`loop_plan_facts.line()`）⇒ 这里比的是**同一句话**。
+   * ======================================================================= */
+  const logs157 = [], r157 = await CO.runRound(runOpts(dataRepo({}), { focus: ["data"], skip: ["data.flow-gap"], probe: false, log: (s) => logs157.push(String(s)) }));
+  const pl157 = logs157.filter(l => /计划账：/.test(l))[0] || "";
+  chk("★ N157（端到端，真一整轮）：`--skip` 真挡下动作的那一轮 —— 日志里有「计划账」那一行，数字与记录**同源**（全量/计划/参数挡下逐个相等）",
+    r157.droppedBySkip.length > 0 && pl157.indexOf("计划账：全量 " + r157.planAll + " 条 · 计划 " + r157.plan.length + " 条 · 被**参数**挡下 focus " +
+      r157.droppedByFocus.length + " / skip " + r157.droppedBySkip.length) >= 0 && /各自独立统计/.test(pl157) && /不保证/.test(pl157),
+    pl157.trim().slice(0, 160));
+  const logs157b = [], r157b = await CO.runRound(runOpts(dataRepo({}), { probe: false, log: (s) => logs157b.push(String(s)) }));
+  chk("★ N157 负向（没挡下东西就**不许印** —— 否则每轮多一行噪音，人就学会忽略它）：默认轮（不 focus/不 skip、起点干净）日志里**没有**「计划账：」这一行",
+    r157b.droppedBySkip.length === 0 && r157b.droppedByFocus.length === 0 && r157b.planAll === r157b.plan.length &&
+    logs157b.every(l => !/计划账：/.test(l)),
+    "默认轮 planAll=" + r157b.planAll + " plan=" + r157b.plan.length + " / 日志里有那行=" + logs157b.some(l => /计划账：/.test(l)));
+  /* ⚠ 起点脏时 `facts().plan`（参数过滤后、**起点过滤前**）与真的计划**不等** —— 本轮第一版就是拿前者进的日志，
+   *   于是树脏的那一轮印出「计划 2 条」而实际一条都没执行（真数据根实测抓到）。这条专门钉住"用过滤后那份"。 */
+  const v157d = dataRepo({ shellBad: true, gateFail: true }), logs157d = [];
+  v157d.fx._files["leftover157.js"] = "/* 上一轮留下的半成品 ⇒ 起点脏 */";
+  const r157d = await CO.runRound(runOpts(v157d, { focus: ["gate"], probe: true, allowBaselineUpdate: true, log: (s) => logs157d.push(String(s)) }));
+  const pl157d = logs157d.filter(l => /计划账：/.test(l))[0] || "";
+  chk("★ N157（反空转：起点脏那一轮）：日志里「计划」== 记录 `plan.length`（**过滤后**那份）、「起点脏」== `droppedByDirty.length`；且 **git 读得到时 `git 读不到` 必须是 0**（旧实现把同一个动作同时推进两个列表 ⇒ 印成「起点脏 2 / git 读不到 2」，那是假话）",
+    r157d.droppedByDirty.length > 0 && r157d.droppedGitUnsafe.length === 0 && r157d.planAll > r157d.plan.length &&
+    pl157d.indexOf("计划账：全量 " + r157d.planAll + " 条 · 计划 " + r157d.plan.length + " 条") >= 0 &&
+    pl157d.indexOf("起点脏 " + r157d.droppedByDirty.length + " ") >= 0 && /git 读不到 0 \//.test(pl157d),
+    "droppedByDirty=" + r157d.droppedByDirty.length + " / droppedGitUnsafe=" + r157d.droppedGitUnsafe.length + " / planAll=" + r157d.planAll + " / plan=" + r157d.plan.length + " / 日志=" + pl157d.trim().slice(0, 110));
+
   H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

@@ -179,12 +179,16 @@ async function runRound(opts) {
     plan = plan.filter(p => {
       const a = actMod.ACTIONS[p.action];
       const isCode = a && (a.kind === "code" || a.kind === "agent");
-      if (isCode) { droppedGit.push(p.action); dropped.push(p.action); }
+      /* ★ N157：**两个列表必须互斥、各自说真话** —— 旧实现把同一个动作**同时**推进 `dropped` 与 `droppedGit`，
+       *   于是"git 读得到、只是起点脏"的一轮，记录里 `droppedGitUnsafe` 也非空 ⇒ N155/N156 那两行会印
+       *   「起点脏 2 / git 读不到 2」（真数据根实测），而"git 读不到"是**假话**：那一轮 git 读得好好的。 */
+      if (isCode) (gitUsable ? dropped : droppedGit).push(p.action);
       return !isCode;
     });
   }
-  if (dropped.length) log("  ⚠ 本轮**不执行** " + dropped.length + " 个代码/agent 动作（R2：起点" + (gitUsable ? "不干净" : "git 读不到") +
-    "）：" + Array.from(new Set(dropped)).join("、") + " ⇒ 这不是「没有可用动作」，是**起点状态**把它们挡下了；" +
+  const r2 = dropped.concat(droppedGit);
+  if (r2.length) log("  ⚠ 本轮**不执行** " + r2.length + " 个代码/agent 动作（R2：起点" + (gitUsable ? "不干净" : "git 读不到") +
+    "）：" + Array.from(new Set(r2)).join("、") + " ⇒ 这不是「没有可用动作」，是**起点状态**把它们挡下了；" +
     "先提交/清理工作区（或修好 git）再跑（台账里记的是 `droppedByDirty`" + (gitUsable ? "" : "/`droppedGitUnsafe`") + "）");
   /* ★ A3：判据只在健康面里的动作，只有"能重新取到健康面"时才允许执行 */
   plan = plan.filter(p => {
@@ -195,6 +199,12 @@ async function runRound(opts) {
   const unknowns = plan.filter(p => !actMod.isRegistered(p.action)).map(p => p.action);
   if (unknowns.length) log("  ✗ 计划里有**未登记**的动作（白名单外，将被拒执行）：" + unknowns.join("、"));
   if (droppedFresh.length) log("  ⚠ 健康驱动动作本轮不执行（没有可重取的 --health-url）：" + droppedFresh.join("、"));
+  /* ★ N157：**日志面**也要有这份减法账 —— 五个读者（运行日志 / `--status` 人看面 / `--status --json` / 记录 /
+   *   证据包）里此前**只有日志这一面是哑的**：`droppedFocus`/`droppedSkip` 在 `src/` 里**一次都没被印过**
+   *   （只进记录与证据包）⇒ 无人值守时日志（cron 邮件）常常是唯一看得见的东西，而它只会说「计划 0 个动作」。
+   *   ⚠ 措辞与 `--status` **同一份实现**（`loop_plan_facts.line()`），且**真挡下了东西才印**（否则每轮多一行噪音）。 */
+  const PFM = require("./loop_plan_facts.js"), acc157 = PFM.line(PFM.accountOf(PF, { dirty: dropped, gitUnsafe: droppedGit, freshHealth: droppedFresh }, plan));
+  if (acc157.changed) log("  计划账：" + acc157.text);
 
   const manual = actMod.manualCommands(plan);
   const briefPath = path.join(dir, BRIEF_DIR, "round-" + n + ".md");

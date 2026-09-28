@@ -1047,6 +1047,32 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N157（五个读者里**只有运行日志这一面是哑的**：`droppedByFocus`/`droppedBySkip` 在 `src/` 里一次都没被印过；顺手抓到「git 读不到」的假标签；2026-09-28）**：
+  起因（把同一件事的**第五个读者**补齐）：N155 补了人看面、N156 补了机器面，而这件事实的读者其实有五个
+  —— 运行日志 / `--status` 人看面 / `--status --json` / 台账记录 / 证据包。实测（静态可核）：
+  `grep -rn "droppedFocus\|droppedSkip" src/` 只有**写入方**（`loop_core` 计算 + 进记录 + 进证据包 meta），
+  **一次 `log()` 都没有** ⇒ 被 `--skip` 砍掉 13 条的那一轮，日志只会说「计划 0 个动作」；而无人值守时
+  **cron 日志常常是唯一看得见的东西**（`--quiet` 还只剩汇总）。
+  修法（三处，**措辞只有一份**）：
+    ① `loop_plan_facts.js` 新增 `accountOf()`（七个数量化）与 `line()`（那**一句话的唯一实现**，含"不许相加"的告诫）；
+    ② `loop_core` 在计划定稿处调它并 `log("  计划账：…")` —— ⚠ **只在真挡下了东西时印**（否则每轮多一行噪音）；
+    ③ `--status` 人看面那行改成**消费同一个 `line()`**（N155/N156 的渲染搬进唯一实现，措辞逐字不变 ——
+       由 `test_loop_report.js` §N156 的两面同源断言当场核过）。
+  ⚠ **本轮的第二个发现**（自查新面时被自己的新面打脸）：`loop_core` 旧实现把被 R2 挡下的代码/动作**同时**推进
+  `droppedByDirty` 与 `droppedGitUnsafe` 两个列表 ⇒ "git 读得到、只是起点脏"的一轮，记录里 `droppedGitUnsafe`
+  也非空，于是新那行会印「起点脏 **2** / git 读不到 **2**」（真数据根实测）—— 而"git 读不到"是**假话**。
+  修法：两列**按原因互斥**（`gitUsable ? dropped : droppedGit`），那句警告用两者的并集（`dropped.concat(droppedGit)`）。
+  ⚠ **历史轮次**（N157 之前）两列可能同值，别据 `droppedGitUnsafe` 判"当时 git 读不到" —— 这已写进
+  `--status --json` 的 `note`（逐键索引）与 `loop_plan_facts` 的抬头。
+  常驻化：`test/test_loop_round.js` §N157（3 项，进程内真跑整轮 + 收集 `log()`）：
+  ① `--skip` 那一轮 ⇒ 日志里那行的**全量/计划/focus/skip** 与记录逐个相等（`.droppedBySkip.length > 0` 反空转）；
+  ② **负向**：没挡下任何东西的默认轮 ⇒ 日志里**没有**这一行（否则每轮多一行噪音，人就学会忽略它）；
+  ③ **起点脏**那一轮 ⇒ 「计划」是**起点/观测过滤后**那份（本轮第一版拿的是 `facts().plan`，真数据根实测里
+     树脏时印「计划 2 条」而实际 0 条 ⇒ 被这条钉住），且 **git 读得到时「git 读不到」必须是 0**（上面那个假标签）。
+  负向对照：把 `log()` 那一行临时改成 `if (false)` ⇒ ①**红**（②③ 照绿：② 判"不存在"、③ 判记录侧互斥）；改回即绿。
+  判据：`node test/test_loop_round.js` ⇒ **62 项全通过**（59 → 62）；`node scripts/lint.js` ⇒ 通过
+  （`loop_core.js` **445 → 447**，在容差 5 内 —— 这一处是**加长热点文件**，已按纪律记进 roadmap 的"还剩什么"）；
+  `npm run check` ⇒ exit 0。
 - **N156（N155 只补了**人看面** ⇒ 机器面仍读不到同一批事实：`--status --json` 的 `lastRound` 只有 `n/at/phase`、`rounds` 是**计数**；2026-09-28）**：
   起因（把上一个缺口**收干净**）：N155 让 `--status` 印出「最近一轮的计划账」，而同一份台账字段在**机器面**
   上依然读不到 —— 实测 `planAccount` 之前 `--status --json` 的 `lastRound = {n,at,phase}`、`rounds = 42`（**计数**），
