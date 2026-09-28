@@ -1359,3 +1359,55 @@ max(日历末日, gen 那天)`（拿不到 ⇒ 返回**空串**，调用方据�
 `test_loop_safety.js` 580/582、`test_loop_regressions.js` 800/800、`test_loop_report.js` 800/800；
 ④ 下一轮候选：`test_constraints.js` 已到 581/582 ⇒ 任何新约束类判据都得先拆它
 （`assert_counts` 那一节就是现成的第一块）。
+
+## 三百零七、清掉上一轮点名的第一块债：拆 `test_constraints.js`（581/582）⇒ 新套件 `test_archive_park.js`（N102）（2026-09-28）
+
+**先观测**：`git log -1` = `a737321`、`git status --porcelain` **空**；`node scripts/loop.js --once --dry`
+⇒ 第 **31** 轮、诊断 **7** 条（blocker **0** / warn 3 / info 4）、计划 **5 个 `data.chain-step`**、**exit 0**。
+上一轮结语点名："`test_constraints.js` 已到 581/582 ⇒ 任何新约束类判据都得先拆它" —— 本轮照办。
+
+**做了什么**：把那一套里**自成一类的两节**（都是**不可逆**的事、且都**端到端**在临时目录里跑真脚本）
+搬进新套件 `test/test_archive_park.js`：
+
+| 搬走的 | 守什么 |
+|---|---|
+| §8 归档器分片 | 装不下就另起一片、**既有分片一律不改写**、`--rebalance` 逐节重分（逐字节、可回滚） |
+| §9 清理器停车区 | 默认路径（含全量 `--apply`）**永远不碰**停车区；显式 `--only=park --apply` 也只删"与 `HEAD:docs/roadmap/<同名>`**逐字节相同**"的，取不回来的要额外 `--force`；年龄按**季度结束日**算 |
+
+**只搬不移除**：逐字节照搬、只重编号 `section(...)`；标题守恒用**逐个计数**校验（N99 的教训：
+只比集合会把"同一个标题出现两次"当成 0 新增）。
+
+| | 改前 | 改后 |
+|---|---|---|
+| `test/test_constraints.js` | 581 行 / **130 站点** / **128 项** | **244 行** / 81 站点 / 85 项 |
+| `test/test_archive_park.js` | （不存在） | **372 行** / 54 站点 / **54 项** |
+| 两套合计 | 130 站点 / 128 项 | **135 站点 / 139 项**（只增不减） |
+
+**⚠ 两道棘轮各要一次人点头（红线点名那三类）—— 都当场问到并照办**：
+① `assert_counts`（运行期项数 128 → 85）：`ASSERT_COUNTS_ALLOW_WEAKEN=1 npm run assert-counts:update -- --reason=…`；
+② `constraints`（**断言站点** 130 → 81）：工具**先拒绝**（"会把门禁改松"）并打印出
+`CONSTRAINTS_ALLOW_GATE_WEAKEN=1 npm run constraints:update -- --reason=…` ⇒ 用那条记。
+⚠ **记之前先逐键比对**（一次性探针）：70 处变化逐条看过，只有 `test_constraints.js` 是"减少"、
+其余**全是增加**（`test_safety` 73→76、`test_dashboard` 614→616…），没有预期之外的键被顺手改松。
+⚠ **顺手补掉一处一直漏着的覆盖**：那次 `constraints --update` 把**六套环路套件也写进了站点棘轮**
+（旧版只覆盖 18 个测试文件，环路那六套从来没进）⇒ 覆盖 **18 → 25 个文件**。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_constraints.js` | **85 项通过** |
+| `node test/test_archive_park.js` | **54 项通过** |
+| `node scripts/constraints.js --check` | 通过 —— 站点棘轮覆盖 **25** 个文件、全部未减少 |
+| `npm run check` | **exit 0**，**247.6s** —— lint 6 条全绿、验收 16 项、`assert-counts` **20 套件**全未下降 |
+
+**判据命令**：`node test/test_archive_park.js` · `node test/test_constraints.js` · `npm run check`。
+
+**还剩什么**：① 六套环路套件的运行期项数**从此进了基线**（`assert_counts` 20 个套件）⇒ 以后
+"删断言让门变绿"在环路那几套上也会被抓（这正是 N92/N99 拆分时留下的空白，本轮顺手补上）；
+② **加锁**、**并回命令** 仍等你拍板；**那 5 个 `chain.step-lag` 动作要不要现在真跑**也请你定；
+③ 长度：`test_constraints.js` **244/582**（松了）、`test_archive_park.js` **372/800**、
+`test_loop_ledger_facts.js` 702/800、`test_loop_cli.js` 240/800、`loop_core.js` 449/450、
+`test_loop_safety.js` 580/582、`test_loop_regressions.js` 800/800、`test_loop_report.js` 800/800；
+④ 下一轮候选：`test_loop_safety.js` 580/582 已经是**下一个贴着棘轮的**（N35 那条守卫就在它里面），
+要加东西得先拆它；或者回到内容面（`--status --json` 的"最近 N 轮相位序列"仍**先量再建**）。

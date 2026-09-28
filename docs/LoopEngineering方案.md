@@ -1001,6 +1001,32 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N102（`test_constraints.js` 自己顶破长度棘轮 581/582 ⇒ 把两节端到端判据拆成新套件；2026-09-28）**：
+  上一轮把 N101 的判据搬出去时已经写着"下一轮候选：`test_constraints.js` 已到 581/582 ⇒ 任何新约束类判据
+  都得先拆它"。这一轮照办：把其中**自成一类的两节**搬进新套件 `test/test_archive_park.js` ——
+  §8**归档器分片**（装不下就另起一片、**既有分片一律不改写**、`--rebalance` 逐节重分可回滚）+
+  §9**清理器停车区**（默认路径含全量 `--apply` **永远不碰**停车区；显式 `--only=park --apply` 也只删
+  "与 `HEAD:docs/roadmap/<同名>` **逐字节相同**"的，取不回来的要额外 `--force`；年龄按**季度结束日**算）。
+  两者都是**不可逆**的事，且都**端到端**（在临时目录里跑真脚本，真 `backups/` 与真 `docs/roadmap/` 一个都不碰）。
+  **只搬不移除**：逐字节照搬、只重编号 `section(...)`，并用**逐个计数**校验标题守恒（N99 的教训：
+  只比集合会把"同一个标题出现两次"当成 0 新增）。
+
+  | | 改前 | 改后 |
+  |---|---|---|
+  | `test/test_constraints.js` | 581 行 / **130 站点** / **128 项** | **244 行** / 81 站点 / 85 项 |
+  | `test/test_archive_park.js` | （不存在） | **372 行** / 54 站点 / **54 项** |
+  | 两套合计 | 130 站点 / 128 项 | **135 站点 / 139 项**（只增不减） |
+
+  ⚠ **两道棘轮都要记重分布，按红线各问了一次人**（用户当场点头）：
+  ① `assert_counts`（运行期项数）：`ASSERT_COUNTS_ALLOW_WEAKEN=1 npm run assert-counts:update --reason=…`；
+  ② `constraints`（**断言站点**棘轮）：工具**先拒绝**（"会把门禁改松"）并打印出
+  `CONSTRAINTS_ALLOW_GATE_WEAKEN=1 npm run constraints:update -- --reason=…` ⇒ 用它记。
+  ⚠ **顺手补掉一处一直漏着的覆盖**：那次 `constraints --update` 把**六套环路套件**也写进了站点棘轮
+  （旧版只覆盖 18 个测试文件，环路那六套从来没进）；改后覆盖 **25 个文件**，且除 `test_constraints.js`
+  那一处"内容重分布"外**全是增加**（`test_safety` 73→76、`test_dashboard` 614→616 等）。
+  ⚠ **更新前先逐键比对**（`_diff` 探针）：确认 70 处变化里没有预期之外的键被"顺手改松"。
+  判据：`node test/test_constraints.js` ⇒ **85 项通过**；`node test/test_archive_park.js` ⇒ **54 项通过**；
+  `node scripts/constraints.js --check` ⇒ 通过（站点棘轮覆盖 **25** 个文件、全部未减少）；`npm run check` ⇒ exit 0。
 - **N101（门禁工具自己的一条**静默变绿**路径：套件崩了但基线数没降 ⇒ `assert_counts` 判绿；2026-09-28）**：
   `scripts/assert_counts.js` 是"**套件崩了**"这件事的**唯一机器判据**（`npm run check` 的最后一条命令），
   而它此前只比"从输出里解析出来的项数"。实测（**一次性工作树**里把某个套件跑到"**摘要行打印之后再抛错**"）：
