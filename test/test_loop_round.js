@@ -331,6 +331,44 @@ const chk = H.chk, sec = H.sec;
     (r147b.executed || []).some(x => x.action === "fixer.shell-cache-bump" && x.status === "ok"),
     "droppedByDirty=" + JSON.stringify(r147b.droppedByDirty) + " / exec=" + JSON.stringify((r147b.executed || []).map(x => x.action + ":" + x.status)));
 
+  /* ★ N154：**`--agent-cmd` 的整轮路径** —— 计划里出 agent 动作 ⇒ 真起那条命令（含证据包路径）⇒ 它改的文件进
+   *   `touched` ⇒ 过门 ⇒ 提交。这是「把活交给外部 agent」的**唯一生产路径**，而此前只有**动作层**单测
+   *   （`agent.dossier.run` 直调）与 A5 那条"agent 改的文件进提交"（那个文件是**数据动作**的钩子造的、
+   *   没经过 agent 那条命令）⇒ 「起进程 → 改动面 → 门禁 → 提交」这一段**从没被整轮穿过**。 */
+  const v154 = dataRepo({});
+  let agentLine154 = null;
+  const run154 = ((inner) => (cmd, args, opts) => {
+    const line = cmd + " " + (args || []).join(" ");
+    if (/fake-agent/.test(line)) { agentLine154 = line; v154.fx._files["src/agent_new.js"] = "// 由外部 agent 写的新文件\n"; return { code: 0, out: "agent 改好了\n" }; }
+    return inner(cmd, args, opts);
+  })(v154.run);
+  const r154 = await CO.runRound(runOpts(v154, { focus: ["picks"], agentCmd: "node fake-agent.js {brief}", autoCommit: true, probe: false, run: run154 }));
+  chk("★ N154：`--agent-cmd` 那一轮真的起了那条命令（命令行里带**证据包路径**），动作记 `ok` 且 `cmds` 里有它",
+    (r154.plan || []).indexOf("agent.dossier") >= 0 && !!agentLine154 && /round-1\.md/.test(agentLine154) &&
+    (r154.executed || []).some(x => x.action === "agent.dossier" && x.status === "ok" && (x.cmds || []).some(c => /fake-agent/.test(String(c)))),
+    "plan=" + JSON.stringify(r154.plan) + " / 命令行=" + String(agentLine154).slice(0, 90) + " / exec=" + JSON.stringify((r154.executed || []).map(x => x.action + ":" + x.status)));
+  chk("★ N154：agent 改的文件**流进了提交**（改动面由 `git status` 反推 ⇒ 提交清单里有它）—— 这是「交给 agent」这条路唯一的验收点",
+    r154.git.committed === true && Array.isArray(v154.run.addedPaths()) && v154.run.addedPaths().some(p => /agent_new\.js$/.test(p)),
+    "added=" + JSON.stringify(v154.run.addedPaths()));
+  const v154b = dataRepo({});
+  const lines154b = [];
+  const run154b = ((inner) => (cmd, args, opts) => {
+    const line = cmd + " " + (args || []).join(" ");
+    if (/fake-agent/.test(line)) { v154b.fx._files["src/agent_new.js"] = "// agent 留下但没成功\n"; return { code: 1, out: "agent 崩了\n" }; }
+    return inner(cmd, args, opts);
+  })(v154b.run);
+  const r154b = await CO.runRound(runOpts(v154b, { focus: ["picks"], agentCmd: "node fake-agent.js {brief}", autoCommit: true, probe: false, run: run154b, log: (s) => lines154b.push(String(s)) }));
+  chk("★ N154 负向：agent 命令**非 0** ⇒ 记 `error`、不提交、phase=`failed`；而它**留下的文件不会被回滚**（R3 只回滚「跑过、门禁没过」的轮次）⇒ 必须**说出来**并置 `needsHuman`（实测旧实现：文件留在树上、轮内只有一句「全部失败」、`needsHuman=false`）",
+    (r154b.executed || []).some(x => x.action === "agent.dossier" && x.status === "error") && r154b.git.committed === false &&
+    r154b.phase === "failed" && r154b.git.reverted === false && r154b.needsHuman === true &&
+    /没有回滚/.test(lines154b.join("\n")) && /半成品\/未跟踪文件/.test(lines154b.join("\n")),
+    "exec=" + JSON.stringify((r154b.executed || []).map(x => x.action + ":" + x.status)) + " / phase=" + r154b.phase +
+      " / committed=" + r154b.git.committed + " / reverted=" + r154b.git.reverted + " / needsHuman=" + r154b.needsHuman +
+      " / 有那两句=" + /没有回滚/.test(lines154b.join("\n")));
+  chk("★ N154 负向 2（不许把纯数据失败也喊成人看）：**只有数据动作**全失败时 `needsHuman` 仍为 false、且不出现「半成品」那句",
+    (() => { const ls = []; const c = mkC({ okActs: [], errActs: [{ action: "data.flow-gap" }], log: (s) => ls.push(String(s)) });
+      const r = LP.derive(c); return r.phase === "failed" && r.needsHuman === false && !/半成品/.test(ls.join("\n")); })());
+
   /* ★ N108：**注定被回滚的代码动作不许单独发出**（整轮面）。实测（临时副本真跑 `compareShell`）：
    *   改壳文件内容 ⇒ 违例「先升 CACHE」；按修复器升完 CACHE ⇒ **仍违例**（「基线指纹还是旧的」）；记完基线才 0。
    *   旧计划只发 bump ⇒ 这一轮必然 L3 红 ⇒ R3 回滚 ⇒ 下一轮重来（自愈器永远修不好，还每轮写一次留证）。 */

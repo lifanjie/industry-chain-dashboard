@@ -40,6 +40,19 @@ function derive(c) {
     const blockedNow = !errActs.length && diag.counts.blocker > 0;
     result.phase = errActs.length ? "failed" : (blockedNow ? "blocked" : "deferred");
     result.stop = true;
+    /* ★ N154：**全失败的那一轮不会回滚**（R3 只对"跑过、门禁没过"的轮次回滚）—— 而失败的动作里若含
+     *   代码/agent 类，**它可能已经改过文件**（实测：`--agent-cmd` 的假 agent 写了一个未跟踪文件后退出 1 ⇒
+     *   文件**留在树上**、`git.reverted=false`、`needsHuman=false`，轮内只有一句「N 个动作全部失败」）⇒
+     *   下一轮因起点脏而禁用代码动作（R2），**而没人知道是这一轮留下的**。这里如实说 + 交人看。
+     *   ⚠ 有意**不自动回滚**：那会销毁 agent 留下的半成品（可能正是人要接着做的），而"报出来 + needsHuman"是
+     *   可逆的；`--revert-untracked` 也只影响"回滚时清未跟踪文件"，不是这里的开关。 */
+    const touched = errActs.filter(x => { const a = require("./loop_act.js").ACTIONS[x.action]; return a && (a.kind === "code" || a.kind === "agent"); });
+    if (touched.length) {
+      result.needsHuman = true;
+      log("  ⚠ 其中 " + touched.length + " 个是**代码/agent 类**动作（" + Array.from(new Set(touched.map(x => x.action))).join("、") +
+        "）⇒ 这一轮**没有回滚**（R3 只回滚「跑过、门禁没过」的轮次），**工作区可能留着半成品/未跟踪文件**：" +
+        "人工 `git status` 看一眼（那会让下一轮的代码动作因起点不干净被禁用 —— 这不是「没有可用动作」）");
+    }
     log(errActs.length
       ? "  ✗ " + errActs.length + " 个动作全部失败 ⇒ 本轮 `failed`（旧实现这里会报 ok / 退出码 0）"
       : blockedNow

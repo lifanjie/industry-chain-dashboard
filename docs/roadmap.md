@@ -1245,4 +1245,51 @@ N147–N152 六轮分别在**三个读者**上补了「计划被谁砍过」，�
 **还剩什么**：① 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）——三个面都点着它、白名单里没有动作，这是设计；
 ② 三面现在**参数与被挡下的动作**一致；**其它**事实（issues / 计划条目 / 健康面）仍是各写一份（人看面有 `[level] id —— title + 证据`、
    台账有 `issueDetail`、证据包有 `## 二、诊断出的问题`）—— 同样的横向守卫可以照着加，本轮只钉了最容易被三处各写一遍的那两件事；
-③ `loop_act.js` **309/316**、`loop_verify.js` **210/212**、`test_loop.js` **264/266**；主文件 roadmap **1262/1500**（本节加完后的实测）。
+③ `loop_act.js` **309/316**、`loop_verify.js` **210/212**、`test_loop.js` **264/266**；主文件 roadmap **1249/1500**（本节加完后的实测）。
+
+## 三百五十九、`--agent-cmd` 的整轮路径从没被穿过 ⇒ 补上，并抓到「agent 失败后的半成品既没回滚也没人提」（N154）（2026-09-28）
+
+**先观测**：`git log -1` = `67fdf9a`（N153）、`git status --porcelain` **空**。这轮先补**覆盖缺口**：
+`--agent-cmd` 是"把活交给外部 agent"的**唯一生产路径**，而此前只有**动作层**单测
+（`agent.dossier.run` 直调 / N36 的引号探针 / N135 的去重）+ A5 那条"agent 改的文件进提交"——
+**A5 那个文件是「数据动作」的钩子造的，没经过 agent 那条命令** ⇒ 「起进程 → 改动面反推 → 门禁 → 提交」**从没被整轮穿过**。
+
+**补测试时抓到的真缺陷**（真临时仓库 + 真 git：假 agent 写一个未跟踪文件后退出 1）：
+
+| 观察（修前） | 实测 |
+|---|---|
+| 相位与提交 | `phase=failed`、`committed=false`、**`reverted=false`**（**根本没走回滚**） |
+| 轮内唯一相关的一句 | 「✗ 1 个动作全部失败 ⇒ 本轮 `failed`」——**不提**它可能改过文件 |
+| `needsHuman` | **false**（`--status` 的聚合面因此只会说"有 1 轮 failed"，不说"树上可能留着半成品"） |
+| agent 写的文件 | **还在**（`git status`：`?? agent_new.js`） |
+
+⚠ 根因：`derive` 里 `!okActs.length` 分支**先于** `codeFailed` 分支 ⇒ **全失败的那一轮不会回滚**，
+而失败的动作里若含**代码/agent 类**，**它可能已经改过文件** ⇒ 下一轮因**起点脏**禁用代码动作（R2），
+而**没人知道是这一轮留下的**（N147 那句只说"起点不干净"，不说**谁弄脏的**）。
+
+**做了什么**（`loop_phase.derive` 的全失败分支，`loop_phase.js` 105 → 118；**有意不自动回滚**）：
+
+| | 改后 |
+|---|---|
+| 判据 | `errActs` 里含 **`kind` 为 `code`/`agent`** 的动作 ⇒ 一句警告 + `needsHuman=true` |
+| 话术 | 「⚠ 其中 N 个是**代码/agent 类**动作（…）⇒ 这一轮**没有回滚**（R3 只回滚「跑过、门禁没过」的轮次），**工作区可能留着半成品/未跟踪文件**：人工 `git status` 看一眼（那会让下一轮的代码动作因起点不干净被禁用 —— 这不是「没有可用动作」）」 |
+| 为什么**不**自动回滚 | 那会销毁 agent 留下的半成品（可能正是人/git 要继续做的），而"报出来 + needsHuman"可逆；且 `revert()` 只还原**已跟踪**文件，未跟踪的半成品照样留下（要 `--revert-untracked`）⇒ 自动回滚并不能真正把树弄干净 |
+
+**实测（修后，同一探针）**：`needsHuman=true`、文件**仍留在树上**（行为不变）、轮内多出那句警告。
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_round.js` | **59 项通过**（55 → 59：§N154 四条） |
+| 其中「agent 那条命令真的被起了」 | `plan=["agent.dossier"]`、命令行 `node fake-agent.js V\data\loop_briefs\round-1.md`、`exec=["agent.dossier:ok"]` |
+| 其中「它改的文件流进了提交」 | `added=["src/agent_new.js"]` |
+| 其中「agent 非 0」 | `exec=["agent.dossier:error"] / phase=failed / committed=false / reverted=false / needsHuman=true / 有那两句=true` |
+| 其中「只有数据动作全失败」负向 | `phase=failed` 且 `needsHuman=false`、不出现「半成品」那句（不许把纯数据失败也喊成人看） |
+| `node scripts/lint.js` / `npm run check` | 6 条规则 ✓ / **exit 0** |
+
+**判据命令**：`node test/test_loop_round.js` · `npm run check`。
+
+**还剩什么**：① 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）——三个面都点着它、白名单里没有动作，这是设计；
+② 「agent 失败留下的半成品」现在**报出来 + 要人看**，但**没有自动清理**（有意；`--revert-untracked` 是回滚时才生效的开关，
+   不是这里的）；
+③ `test_loop_report.js` **755/800**、`test_loop_ledger_facts.js` **770/800**（两个测试文件都逼近硬上限 ⇒ 下次轮到它们要先拆分）；
+④ 余量：`loop_act.js` **309/316**、`loop_verify.js` **210/212**、`test_loop.js` **264/266**；主文件 roadmap **1296/1500**（本节加完后的实测）。
