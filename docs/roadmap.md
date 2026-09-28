@@ -1159,3 +1159,46 @@ N154 的形态正是这个：某一轮留下半成品 ⇒ **之后每一轮**都
    `actions` 里返回动作但**被 N22 撤下**（`health.error` 就是），它仍算"有过动作" ⇒ 这是有意的（撤下本身就是
    "试过、无效"的证据链）；② `loop_diag.js` **355/383**（基线 378 + 容差 5）⇒ 还有余量但已在长；
 ③ 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 覆盖）；④ 主文件 roadmap **1162/1500**（本节加完后的实测）。
+
+## 三百七十六、`--status` 明细行把「7 轮 / 11 个」印得两个数都不好读（N172）（2026-09-29）
+
+**先观测**：`git log -1` = `60a921d`（N171）、`git status --porcelain` **空**；台账 45 轮。
+
+**这轮核什么**（读真台账的**明细行**，上一轮只读了聚合句）：
+
+| 判据命令 | 实测（改前） |
+|---|---|
+| `node scripts/loop.js --status` | 「最近 **7** 轮里有动作**一直没跑**（**11** 个：等开闸 / 等 agent）：agent.dossier」 |
+| 两个数各是什么 | 「7 轮」=**窗口里有等待的轮数**（窗口本身 **10** 轮）；「11 个」=**动作·轮次条目**（去重后只有 **1** 个动作） |
+
+同一屏的聚合句（N159 修过）口径是对的 ⇒ **同一件事两种说法**（本仓最忌讳的形态之一）。
+
+**改了什么**（只改措辞，判据不变）：
+
+| | 改后（真台账逐字） |
+|---|---|
+| 等待明细 | 「有动作**一直没跑**：**7 轮 / 11 个动作·轮次条目**（等开闸 / 等 agent）—— **去重后 1 个动作**：`agent.dossier`」 |
+| 等时钟那行 | 「另有 **7** 个**动作·轮次条目**在等（会自己好的）时钟：… —— **去重后 1 个动作**（`data.chain-step`）」 |
+
+⚠ 顺带把一条守卫**改强**：`test_loop_ledger_facts.js` §N63 原来写的是字面量 `/没跑\*\*（2 个/`，文案一改就红 ——
+而它要守的是"两视图同数" ⇒ 改成**正则取数并与 `--json` 的 `waits.length` 比较**（不再对字面量，守卫反而更结实）。
+
+**实测（修后）**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node scripts/loop.js --status`（真台账） | 上面那两行逐字 |
+| `node test/test_loop_ledger_facts.js` | **76 项通过**（项数不变：改的是既有那条判据的条件） |
+| 其余 7 套环路（view/facts/cleanup/report/cli/regressions/round） | 全通过 |
+| `npm run check` | **exit 0**（29 条命令） |
+
+**顺带（真数据的一次核）**：`node scripts/cleanup.js`（真 dry-run）—— 计划只有 **1 项**（`dist\dashboard-deploy-slim.zip` 3.29 MB，
+可重生成）；`loop_briefs/` 45 个 0 孤儿；`loop_botched/` 与数据根留证都是"没有"；停车区不存在；
+「判据碰不到的字节」4 项 / 85.61 MB（老账）；「匹配到但还没到 30 天」12 个 / 7.50 MB —— 其中
+`backups\longhist\data\positions.json.bak` 会在到期后进计划，但**主副本 `backups\longhist\data\positions.json`
+不匹配任何判据 ⇒ 不会被清**（`data/positions.json` 被清空后的那条取回路径是安全的）。
+
+**判据命令**：`node scripts/loop.js --status` · `node test/test_loop_ledger_facts.js` · `npm run check`。
+
+**还剩什么**：① `test_loop_ledger_facts.js` **796/800** ⇒ 下次动它先想办法腾行（拆分要动两份基线 ⇒ 得先问人）；
+② 上游那条 blocker 仍在；③ 主文件 roadmap **1205/1500**（本节加完后的实测）。

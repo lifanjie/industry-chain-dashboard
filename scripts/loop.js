@@ -591,7 +591,11 @@ function showStatus(o) {
   const humanWaits = wqH.human, clockWaits = wqH.clock;
   if (humanWaits.length) {
     const acts = Array.from(new Set(humanWaits.map(x => x.action || "（没记动作名）")));
-    console.log("  · 最近 " + Array.from(new Set(humanWaits.map(x => x.n))).length + " 轮里有动作**一直没跑**（" + humanWaits.length + " 个：等开闸 / 等 agent）：" + acts.join("、"));
+    /* ★ N172：**计数单位要说对**（与 N159 同一课，补在明细行上）：旧文案印「最近 7 轮里有动作一直没跑（11 个）」
+     *   —— 两个数一个都不好读："7 轮"是**窗口里有等待的轮数**（窗口本身是 10 轮），"11 个"是**动作·轮次条目**
+     *   （去重后其实只有 1 个动作）。真台账实测：11 个条目 / 7 轮 / 1 个动作（`agent.dossier`）。 */
+    console.log("  · 有动作**一直没跑**：" + Array.from(new Set(humanWaits.map(x => x.n))).length + " 轮 / " + humanWaits.length +
+      " 个**动作·轮次**条目（等开闸 / 等 agent）—— 去重后 " + acts.length + " 个动作：" + acts.join("、"));
     /* ★ N113：这一面要的是「**解除办法**」（N53 的断言按 `cmd` 逐字对），**不是"待人工的命令"** ——
      *   同一个函数此前同时喂两面，把 agent 的"配置 --agent-cmd 后由环路自动执行"也印进了
      *   `--dry` 的「待人工的**命令**」段 ⇒ 那段里真命令与假命令混排、照抄必失败。这里改用 `manualHints()`。 */
@@ -603,7 +607,9 @@ function showStatus(o) {
    *   （"不报警"与"看不到"是两回事；人看面与 `--status --json` 的 `waitsClock` 同源）。 */
   if (clockWaits.length) {
     const cActs = Array.from(new Set(clockWaits.map(x => x.action || "（没记动作名）")));
-    console.log("  · 另有 " + clockWaits.length + " 个动作**在等（会自己好的）时钟**：步骤守卫放行（如未到收盘）/ 本轮预算不足 ⇒ 等下一轮（" + cActs.join("、") + "）—— 那类**会自己好、不用你管**" +
+    /* ★ N172：同上一行的口径 —— "7 个"是**条目**、去重后是几个动作要一起说（真台账：14 个条目 / 1 个动作）。 */
+    console.log("  · 另有 " + clockWaits.length + " 个**动作·轮次**条目在等（会自己好的）时钟：步骤守卫放行（如未到收盘）/ 本轮预算不足 ⇒ 等下一轮" +
+      "—— 去重后 " + cActs.length + " 个动作（" + cActs.join("、") + "）；那类**会自己好、不用你管**" +
       (clockWaits[clockWaits.length - 1].detail ? "（台账记的原因：第 " + clockWaits[clockWaits.length - 1].n + " 轮「" + clockWaits[clockWaits.length - 1].detail.slice(0, 90) + "」）" : ""));
   }
   /* ★ N112：撞车**并回**过就说出来（并发不再以"侧文件"为唯一痕迹；这两面同源、都读同一个 `ledger.merged`）。 */

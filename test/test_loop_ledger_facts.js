@@ -57,8 +57,12 @@ chk("★ N63：`rollback` 逐条与**磁盘**对上（在 / 丢 / 留证失败�
 chk("★ N63：`ledgerNotWritten` / `revertedNoEvidence` / `conflicts` / `waits` / `detailFrom` 与**同一份台账的人看视图**同数同值（两个视图不许各说各话）",
   !!evJ && JSON.stringify(evJ.ledgerNotWritten) === JSON.stringify([5]) && evJ.revertedNoEvidence === 1 && evJ.conflicts.length === 1 &&
   evJ.waits.length === 2 && evJ.detailFrom === 4 &&
-  /台账未写成/.test(evH) && /另有 1 轮/.test(evH) && /有 1 份\*\*并发留证/.test(evH) && /没跑\*\*（2 个/.test(evH) && /`issueDetail` 自第 4 轮起/.test(evH),
-  "JSON=" + JSON.stringify({ nw: evJ && evJ.ledgerNotWritten, rev: evJ && evJ.revertedNoEvidence, cf: evJ && evJ.conflicts.length, w: evJ && evJ.waits.length, df: evJ && evJ.detailFrom }));
+  /台账未写成/.test(evH) && /另有 1 轮/.test(evH) && /有 1 份\*\*并发留证/.test(evH) && /`issueDetail` 自第 4 轮起/.test(evH) &&
+  /* ★ N172：这一条从"对字面量"改成**对数字**（人看那行的条目数 == `--json` 的 `waits.length`）——
+   *   文案一改（旧写法「一直没跑**（2 个」）它就红，而它本来要守的是"两个视图同数"这件事。 */
+  (() => { const m = /有动作\*\*一直没跑\*\*：(\d+) 轮 \/ (\d+) 个\*\*动作·轮次\*\*条目/.exec(evH); return !!m && Number(m[2]) === evJ.waits.length; })(),
+  "JSON=" + JSON.stringify({ nw: evJ && evJ.ledgerNotWritten, rev: evJ && evJ.revertedNoEvidence, cf: evJ && evJ.conflicts.length, w: evJ && evJ.waits.length, df: evJ && evJ.detailFrom }) +
+    " / 人看那行=" + ((/有动作\*\*一直没跑\*\*[^\n]*/.exec(evH) || [""])[0]).slice(0, 80));
 const dBad = path.join(tmp, "data-shape"); fs.mkdirSync(dBad, { recursive: true });
 const badLedText = JSON.stringify({ version: 1, rounds: [{ n: 1, at: "2026-09-28T01:00:00Z", phase: "nochange", issues: "坏掉了", executed: [] }] });
 fs.writeFileSync(path.join(dBad, "loop_log.json"), badLedText, "utf8");
