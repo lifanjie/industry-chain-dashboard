@@ -1012,16 +1012,29 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
-- **N133（**唯一跑真 git 的守卫**只挂在 `npm run loop:a4` 上 —— 又一个"靠人记得跑"；2026-09-28）**：
+- **N134（两份清单**不是互含的** —— 把"CI 有、本机没有"这条反向方向也钉住；并**纠正 N133 的叙述**；2026-09-28）**：
+  核 N133 的叙述时发现它**说错了一句**（"只挂在 `npm run loop:a4` 上"）⇒ 把两份清单逐条对了一遍（实测）：
+  `deploy/ci.sh` 的 node 命令 **32** 条、`npm run check` **29** 条；29 条两面都在、2 条在 check 里由 **lint 规则**代跑
+  （`constraints --check` 在 ⑥、`structure_audit --check` 在 ③）、**1 条此前只 CI 跑**（`loop_a4_selfcheck` —— 即 N133 那件）、
+  `check 有、ci 没有` = **0 条**。查因：`constraints.js` 的 ⓓ「CI 一致性」**只保证一个方向**（`check ⊆ ci`），
+  反向没有守卫 ⇒ "CI 跑、本机不跑"可以悄悄存在，后果与那个坑一样（**本机绿 ≠ CI 绿**，只是方向相反）。
+  修法：`test/test_constraints.js` §5 加两条 —— ① `deploy/ci.sh` 里 `run` 的**每一条** `node …` 都必须在 `npm run check` 里有**落点**：
+  在清单里 / 被某条 lint 规则代跑 / 被某个**在册套件真 spawn**（脚本名与 `spawnSync(`/`execFileSync(` 同一行）；
+  ② 自测：拿一条谁都不跑的命令喂同一判据 ⇒ 必须判「没落点」。⚠ 第一版判据**过严**（拿整条 `scripts/x.js` 匹配，
+  而套件里写的是 `P("scripts", "x.js")` 两段字符串）——它**判对了**当时的现状（报了那 1 处"只 CI 跑"），改成按**文件名**匹配后转绿。
+  判据：`node test/test_constraints.js` ⇒ **87 项**（85 → 87）；`npm run check` ⇒ **exit 0**。见 roadmap §三百三十九。
+- **N133（**本地门禁不跑真 git 往返**（`deploy/ci.sh` 一直在跑，`npm run check` 没有）—— 两份清单不是互含的；2026-09-28）**：
   `scripts/loop_a4_selfcheck.js` 头部自己写着「**唯一跑真 git 的守卫**」：套件里全是注入/夹具，只有它覆盖
   「**git 真吐出的字节 → 我的还原 → 再交给 git**」这条**往返**（A4 八进制还原 + N3 重命名方向），
   并带**反向对照**（把旧实现交的字面量喂给真 git，确认它真 `fatal: Invalid path '/346'`）。
-  它守的是"含中文路径的提交必然失败且不回滚 ⇒ 永久脏树"，而它**不在 `npm run check` 里** ⇒ 正是本仓点过名的
-  「唯一守卫靠人记得跑 = 缺口」（`acceptance` 那次同一形状）。
+  它守的是"含中文路径的提交必然失败且不回滚 ⇒ 永久脏树"，而它**不在 `npm run check` 里**。
+  ⚠ **叙述纠正（N134）**：它**并非**"靠人记得跑"—— `deploy/ci.sh:61` 一直在跑它；真正的缺口是
+  "**本地门禁全绿也可能漏掉 A4 那一类**"（本机绿 ≠ CI 绿，与本仓点过名的那个坑方向相反）。
+  N134 把这条反向方向也钉成了守卫（见下一条）。
   修法（**不动 `check` 的命令清单** ⇒ 不碰基线）：`test/test_loop_safety.js` §14 **真 spawn** 它，两条断言 ——
   ① 退出码 0 **且**它自己打印的断言数 **≥8**（"环境没有 git"时没有那句汇总 ⇒ 拿退出码 0 冒充不了）；
   ② 那次跑里反向对照在、两种重命名格式都验过，且 `npm run loop:a4` 仍指着它。
-  ⇒ 从"靠人记得跑"变成"每次门禁都替人跑一遍"（实测 1.2s / 8 项）。
+  ⇒ 从"CI 跑、本机不跑"变成"**每次本地门禁也跑**"（实测 1.2s / 8 项）。
   ★ **负向对照**（证明守卫有牙齿）：临时把 `unquotePath` 改回 A4 旧行为 ⇒ 自检 **✗ 未过：5 项**（含 `fatal: Invalid path '/346'`）、
   套件那条**当场变红**（exit 1 / 断言 0 项）；随后 `git checkout --` 复原并复验全绿。
   判据：`node test/test_loop_safety.js` ⇒ **66 项**（64 → 66）；`node scripts/loop_a4_selfcheck.js` ⇒ ✓ 8 项；

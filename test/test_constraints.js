@@ -142,6 +142,30 @@ section("5. CI 一致性 —— 新套件必须登记进 deploy/ci.sh");
   chk("全部登记 ⇒ 无违例", C.compareCi(cur, "node test/a.js && node test/b.js").violations.length === 0);
   const r = C.compareCi(cur, "node test/a.js");
   chk("★ 漏登记一个套件 ⇒ 违例并点名", r.violations.length === 1 && /test\/b\.js/.test(r.violations[0]), r.violations[0] || "");
+  /* ★ N134：**反向也钉一条** —— 上面 `compareCi` 只保证 `check ⊆ ci`（本机跑的都进了 CI），
+   *   而「**CI 跑、本机不跑**」那一侧一直没有守卫：实测 2026-09-28，`deploy/ci.sh:61` 的
+   *   `loop_a4_selfcheck` 就是**唯一**这种（本地 `npm run check` 全绿也照样漏掉 A4 那一类：中文路径的提交
+   *   必然 `fatal` ⇒ 永久脏树）。"本机绿、CI 红"正是本仓点过名的坑，只是方向相反 ⇒ 这里把两侧都钉住。
+   *   落点有三种（都算覆盖）：① 在 `check` 的清单里；② 被某条 **lint 规则**跑（`structure_audit --check`
+   *   在 ③、`constraints --check` 在 ⑥）；③ 被某个**在册套件真 spawn**（脚本名与 `spawnSync(`/`execFileSync(`
+   *   在**同一行** —— N133 给 A4 自检就是这么办的）。 */
+  const ciSrc = fs.readFileSync(path.join(DIR, "deploy", "ci.sh"), "utf8");
+  const ciCmds = ciSrc.split("\n").filter(l => /^\s*run\s+/.test(l))
+    .map(l => l.replace(/^\s*run\s+/, "").replace(/^"[^"]*"\s+/, "").replace(/^'[^']*'\s+/, "").trim()).filter(c => /^node /.test(c));
+  const chkCmds = C.splitCmds(require(path.join(DIR, "package.json")).scripts.check);
+  const lintSrc = fs.readFileSync(path.join(DIR, "scripts", "lint.js"), "utf8");
+  const suiteSrc = chkCmds.filter(c => /^node test\//.test(c)).map(c => fs.readFileSync(path.join(DIR, c.replace(/^node /, "")), "utf8")).join("\n");
+  const covered = (c) => chkCmds.indexOf(c) >= 0
+    || (/structure_audit\.js/.test(c) && /structure_audit\.js/.test(lintSrc)) || (/constraints\.js/.test(c) && /constraints\.js/.test(lintSrc))
+    /* ⚠ 用**文件名**匹配而不是整条路径：套件里写的是 `P("scripts", "loop_a4_selfcheck.js")`（两段字符串），
+     *   整条 `scripts/x.js` 反而匹配不到（第一版就是这样自证过严的）。同一条 spawn 行上必须有 spawn/exec 调用。 */
+    || suiteSrc.split("\n").some(l => l.indexOf(path.basename(c.replace(/^node /, ""))) >= 0 && /spawnSync\(|execFileSync\(/.test(l));
+  const missing = ciCmds.filter(c => !covered(c));
+  chk("★ N134：`deploy/ci.sh` 跑的**每一条** `node …` 都必须在 `npm run check` 里有落点（清单里 / 被 lint 规则跑 / 被在册套件真 spawn）—— 否则「本机绿」不等于「CI 绿」",
+    ciCmds.length >= 30 && chkCmds.length >= 28 && missing.length === 0,
+    "ci " + ciCmds.length + " 条 / check " + chkCmds.length + " 条" + (missing.length ? " / **只 CI 跑**：" + missing.join("、") : " / 无只-CI-跑的"));
+  chk("★ N134 自测（守卫不许空转）：拿一条**谁都不跑**的命令喂同一个判据 ⇒ 必须判「没落点」", !covered("node scripts/__nobody_runs_this__.js"),
+    "（判据不是恒真：合成命令被判未覆盖）");
 }
 
 section("5b. 运行期断言数棘轮（assert_counts）—— 静态棘轮看不见的那一半");
