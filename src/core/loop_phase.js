@@ -67,7 +67,12 @@ function derive(c) {
     result.git.reverted = rv.ok;
     if (!rv.ok) result.needsHuman = true;   /* ★ N103：拒绝回滚与树没被还原都要人看 —— 旧实现只盖了前者。 */
     result.phase = "failed"; result.stop = true;
-    log("  ✗ 代码侧门禁未过 ⇒ " + (rv.skipped ? "**拒绝回滚**：" : "回滚：") + rv.detail);
+    /* ★ N145：**起点门禁本来就是红的**时必须点一句，否则「代码侧门禁未过」会被读成"你这轮改坏了门禁"。
+     *   门禁探针在动作之前跑 ⇒ `c.gates.violations` 是**动手之前**就有的那几处（与 L3 的红可能是同一个原因）；
+     *   ⚠ 有意**不放松 L3**（红线：改动必须能过 `npm run check`），只把因果说清。 */
+    log("  ✗ 代码侧门禁未过 ⇒ " + (rv.skipped ? "**拒绝回滚**：" : "回滚：") + rv.detail +
+      (c.gates && c.gates.ok === false ? "（⚠ 起点门禁**本来就是红的**：" + c.gates.violations.length +
+        " 处违例，见本轮开头的探针 —— 这次没过**未必**是本轮改动造成的）" : ""));
   } else if (dataFailed && need !== "code") {
     result.phase = "failed"; result.stop = true;
     log("  ✗ 数据复验未过（数据动作无需回滚，但**本轮不算成功**）");

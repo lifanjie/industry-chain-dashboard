@@ -140,6 +140,13 @@ async function runRound(opts) {
 
   const gates = o.probe === false ? null : probeGate({ root: root, run: run, timeoutMs: o.probeTimeoutMs });
   if (gates) log("  门禁探针 lint：" + (gates.ok ? "全绿" : gates.violations.length + " 处违例"));
+  /* ★ N145：**起点门禁本来就是红的**要说清后果 —— 门禁探针在动作**之前**跑，所以这几处违例**与即将做的动作无关**；
+   *   而 L3 只认"`npm run check` 全绿" ⇒ 只要它们还在，任何代码动作都会被判红并**回滚**（红线：不许放松 L3）。
+   *   不说这一句，回滚那行「代码侧门禁未过」就会被读成"你这轮改坏了门禁"（实测场景：根目录多一个
+   *   被 `.gitignore` 祝福的 `_*.txt` ⇒ `layers`/`root-files` 两处违例，`git status` 却是干净的）。 */
+  if (gates && !gates.ok) log("  ⚠ 起点门禁**本来就是红的**（" + gates.violations.length + " 处，见上）：本轮若做代码动作，" +
+    "L3 会因**这同一个**原因判红并回滚 —— 那**未必**是本轮改动造成的；先跑 `npm run lint` 把那几处处理掉再让环路改代码" +
+    (gates.violations.length > 1 ? "（⚠ " + gates.violations.length + " 处里本轮最多修掉其中一部分 ⇒ 就算修对了其余仍在，L3 仍可能判红）" : ""));
   const obs = observeMod.observe({ dir: dir, steps: o.steps, now: now, days: o.days, recentDays: o.recentDays, health: o.health }, { fs: o.fs, steps: o.steps });
   /* ★ N115：取不到健康面时**探一下"那儿有没有人在听"**（只 TCP、无凭据、**不判定数据**）—— 运维要能分清「门户挂了」与「门户好好的、只是没给凭据」；实现在 loop_health。 */
   await require("./loop_health.js").probeIfUnobserved(obs, o.healthUrl, o.healthProbe);
@@ -296,7 +303,7 @@ async function runRound(opts) {
    *   它连 `committed`/`verified` 的形状一起给；下面只在真提交时把它改写成结论。 */
   require("./loop_phase.js").derive({
     result: result, okActs: okActs, errActs: errActs, deferredActs: deferredActs, diag: diag, git: git,
-    need: need, v: v, gitLostMidRound: gitLostMidRound, revertUntracked: o.revertUntracked, log: log,
+    need: need, v: v, gitLostMidRound: gitLostMidRound, revertUntracked: o.revertUntracked, log: log, gates: gates,
     dir: dir, fs: fsx, run: run, root: root, round: n, saveBotched: saveBotched
   });
   if (result.phase === "committed") {

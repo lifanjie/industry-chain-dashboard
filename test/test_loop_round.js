@@ -241,6 +241,30 @@ const chk = H.chk, sec = H.sec;
     return !d.some(p => /结构体检报告/.test(p)) && !d.some(p => /agent_touched/.test(p));
   })(), JSON.stringify(v5.run.dirtyNow()));
 
+  /* ★ N145：**起点门禁本来就是红的** —— 门禁探针在动作**之前**跑，所以那几处违例与即将做的动作无关；
+   *   而 L3 只认"`npm run check` 全绿" ⇒ 只要它们还在，代码动作就会被判红并回滚（红线：不许放松 L3）。
+   *   不说清因果，回滚那行「代码侧门禁未过」会被读成"你这轮改坏了门禁"（实测场景：根目录多一个被
+   *   `.gitignore` 祝福的 `_*.txt` ⇒ 探针 2 处违例，而 `git status` 是干净的）。 */
+  const lines145 = [];
+  const c145 = mkC({ need: "code", gates: { ok: false, violations: ["[layers] 根目录残留", "[constraints] root-files"] },
+    log: (s) => lines145.push(String(s)), v: { codeOk: false, dataOk: true, dataHardOk: true, checks: [{ ok: false, name: "全门" }] } });
+  LP.derive(c145);
+  chk("★ N145：起点门禁**本来就是红的** + 代码侧没过 ⇒ 回滚那行必须点出因果（「未必是本轮改动造成的」）与起点违例数",
+    /起点门禁\*\*本来就是红的\*\*：2 处违例/.test(lines145.join("\n")) && /未必\*\*是本轮改动造成的/.test(lines145.join("\n")),
+    lines145.filter(l => /起点门禁/.test(l)).join(" ").slice(0, 170) || "（没有那句）");
+  chk("★ N145 负向（守卫不许空转）：起点门禁**全绿**时那句一个字都不许出现（否则读者会去找一个不存在的「起点红」）",
+    (() => { const ls = []; const c = mkC({ need: "code", gates: { ok: true, violations: [] }, log: (s) => ls.push(String(s)),
+      v: { codeOk: false, dataOk: true, dataHardOk: true, checks: [{ ok: false, name: "全门" }] } });
+      LP.derive(c); return !/起点门禁/.test(ls.join("\n")); })());
+  const v145 = dataRepo({ shellBad: true, gateFail: true });
+  const lines145b = [];
+  const r145 = await CO.runRound(runOpts(v145, { focus: ["gate"], probe: true, allowBaselineUpdate: true, log: (s) => lines145b.push(String(s)) }));
+  chk("★ N145（端到端，真一整轮）：壳缓存违例（探针红）+ `npm run check` 红 ⇒ 轮内**开头**就警告「起点门禁本来就是红的」，**回滚那一行**也带因果（同一行里既有「代码侧门禁未过」又有「未必」）；且 `phase=failed`（红线没放松）",
+    r145.phase === "failed" && /起点门禁\*\*本来就是红的\*\*（1 处/.test(lines145b.join("\n")) &&
+    lines145b.some(l => /代码侧门禁未过/.test(l) && /未必/.test(l)),
+    "phase=" + r145.phase + " / 轮内两处警告=" + lines145b.filter(l => /起点门禁/.test(l)).length + " 条 / 回滚行带因果=" +
+      lines145b.some(l => /代码侧门禁未过/.test(l) && /未必/.test(l)));
+
   /* ★ N108：**注定被回滚的代码动作不许单独发出**（整轮面）。实测（临时副本真跑 `compareShell`）：
    *   改壳文件内容 ⇒ 违例「先升 CACHE」；按修复器升完 CACHE ⇒ **仍违例**（「基线指纹还是旧的」）；记完基线才 0。
    *   旧计划只发 bump ⇒ 这一轮必然 L3 红 ⇒ R3 回滚 ⇒ 下一轮重来（自愈器永远修不好，还每轮写一次留证）。 */
