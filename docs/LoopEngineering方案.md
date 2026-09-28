@@ -261,6 +261,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   `{ledger, rounds, firstRound, detailFrom, fieldFrom, quarantined, quarantineError, quarantinePending, shapeEvidence,
   shapeEvidenceFresh, shapeEvidenceError, shapeEvidencePending, badRounds, conflicts, parkedRounds,
   unreadableConflicts, parkedNumbers, mergedRounds, collisionNumbers, ledgerError, rootMismatch, rollback, revertedNoEvidence,
+  revertedNoEvidenceRounds,
   ledgerNotWritten, briefNotWritten, repeats, briefs, lastRound, waits, waitsClock, attention, needsHuman, rootDirs, note}`
   ⚠ ★ N98：**`rootMismatch === null` 有两种意思**（"都核过、对得上" / "**一轮都没记 `dir`，判不了**"）
   ⇒ 所以另有 `rootDirs = {total, checked, unchecked, allUncheckable}` 报**覆盖率**：
@@ -1011,6 +1012,23 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N124（「已回滚但没有留证记录」不点名轮号、还替读者猜成因；2026-09-28）**：
+  `--status` 那句原文是「另有 1 轮 `已回滚`但**没有留证记录**（多为 N43 之前的轮次）⇒ 那些轮次的改动**取不回**，
+  别在 `loop_botched/` 里找」——① **没有轮号**（想知道是哪一轮只能自己去翻 37 轮台账，实测是**第 3 轮**）；
+  ② 括号里是对**成因的猜测**；③ 聚合面按 §N58 只数**最近 10 轮** ⇒ 它一句都不说，读的人不知道
+  "为什么上面那行不提这件事"（§N93 那张表把 `revertedNoEvidence` **有意**排除在"载荷有、聚合面必须收"之外）。
+  而机器面更弱：载荷只有**计数**，`rounds` 也只是**条数** ⇒ 只读 JSON 的 agent 判不出"新出的 vs 老账"。
+  修法（**只补事实，不改计数范围**）：① `--status` 明细行点名轮号（`roundLabel`，坏 `n` 印 `?`）并把两面口径差写在脸上
+  （全台账 vs 最近 10 轮、窗口外的不会升级成「需要人工确认」）；② 载荷同源新增
+  **`revertedNoEvidenceRounds`**（全台账，`note` 里点名）；③ `attentionItems()` 的聚合条同样点名（它在窗口内，轮号就在手上），
+  并把「多为 §N43 之前的轮次」这个猜测换成事实 + 指路（更老的轮次在哪两面）。
+  常驻化：`test/test_loop_ledger_view.js` §N124（6 项）——窗口外的那一轮：明细行点名、载荷给轮号、口径写在脸上、
+  **不进**聚合面（负向，守住 §N58/N93 的有意取舍）；同一形状落在窗口**内** ⇒ 聚合面必须报且点名（反向，防上面那条恒真）；
+  没有这一形状的台账 ⇒ 那一行与轮号数组都空（空转反例）。`test_loop_cli.js` 的 `NEED` 契约表加该键；
+  ⚠ `test/test_loop_docs.js` §N82（文档契约块 ↔ 实际键**集合一致**）当场判出「文档 34 / 实际 35 / 缺 `revertedNoEvidenceRounds`」
+  ⇒ 已补进 §七 的契约块（**新键不写文档就是违例**，这条门禁是有牙齿的）。
+  判据：`node test/test_loop_ledger_view.js` ⇒ **60 项**（54 → 60）；`node test/test_loop_cli.js` ⇒ **29 项**；
+  `node test/test_loop_docs.js` ⇒ **8 项**；`npm run check` ⇒ **exit 0**。见 roadmap §三百二十九。
 - **N123（合成的自省条目说「已连续 N 轮未消」，而它**本轮根本没被观测到**；2026-09-28）**：
   真台账上读到的：`[warn] loop.repeat:chain.step-lag —— \`chain.step-lag\` 已连续 6 轮未消（自动修复无效）`
   —— 读起来像"现在还坏着"，而 `--once --dry --json` 的 `rounds[0].issues` 里**只有** `loop.repeat:chain.step-lag`、

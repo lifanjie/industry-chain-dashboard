@@ -330,6 +330,10 @@ function statusJson(o) {
     rootMismatch: rmF, rootDirs: rdF,
     rollback: rbFacts,
     revertedNoEvidence: led.rounds.filter(r => r.git && r.git.reverted && !r.botched).length,
+    /* ★ N124：**轮号**也要给 —— 那一（几）轮常常在"最近 10 轮"窗口**之外**，聚合面因此一句都不说
+     *   （§N58 的窗口纪律，见 `test_loop_cleanup.js` §N93 那张表把它**有意**排除在外），而载荷此前只有个计数
+     *   ⇒ 只读 JSON 的 agent 只能猜"是新出的还是 §N43 之前的老账"。与上面那个计数**同源、同口径**（全台账）。 */
+    revertedNoEvidenceRounds: led.rounds.filter(r => r.git && r.git.reverted && !r.botched).map(roundNo),
     ledgerNotWritten: led.rounds.slice(-10).filter(r => r.ledger && r.ledger.ok === false).map(roundNo),
     /* ★ N112：最近 10 轮里**并回**过的轮次（撞车后改号并入台账）—— 并发这件事不再只体现为"侧文件"，
      *   所以机器面也要能读到它（`mergedRounds[].renumberedFrom` 是"这一轮原本叫几号"）。 */
@@ -349,7 +353,7 @@ function statusJson(o) {
       + "`rounds`/`firstRound`/`detailFrom`/`fieldFrom`/`badRounds`/`lastRound` = 台账头与全台账；"
       + "`quarantined`/`quarantineError`/`quarantinePending`/`shapeEvidence`/`shapeEvidenceFresh`/`shapeEvidenceError`/`shapeEvidencePending`/`ledgerError` = 本次读盘看到的状态（只读命令不会去写，pending 就是「真跑会做」）；"
       + "`conflicts`/`parkedRounds`/`unreadableConflicts`/`parkedNumbers`/`collisionNumbers` = 数据根里**全部**并发留证；"
-      + "`rollback`/`revertedNoEvidence`/`briefs`/`rootMismatch` = 全台账逐轮核对（`rootMismatch` 只算记了 `dir` 的轮次；`rootDirs` 是那个覆盖率的**分子/分母** —— 它 `allUncheckable` 时 `rootMismatch` 会是 null，那是「**判不了**」不是「一致」）；"
+      + "`rollback`/`revertedNoEvidence`/`revertedNoEvidenceRounds`/`briefs`/`rootMismatch` = 全台账逐轮核对（`revertedNoEvidenceRounds` = 那几轮的**轮号**：它们在「最近 10 轮」之外时聚合面不会提，只在 `--status` 明细里出现；`rootMismatch` 只算记了 `dir` 的轮次；`rootDirs` 是那个覆盖率的**分子/分母** —— 它 `allUncheckable` 时 `rootMismatch` 会是 null，那是「**判不了**」不是「一致」）；"
       + "`ledgerNotWritten`/`briefNotWritten`/`waits`/`waitsClock`/`repeats`/`mergedRounds` = **最近 10 轮**（`waits` 只装**要人决定**的等待，「在等步骤守卫放行（未到收盘）」那类在 `waitsClock` 里、**不算需要人工确认**；`mergedRounds` = 撞车后**并回**过的轮次，含 `alien`/`add`/`renumbered`；`repeats` 的 id 与连续轮数由 `loop_diag.repeats()` 唯一实现给出；`flow.carried`/`flow.missing-*` 这类**常态**项在其中，是「自动修复已证明无效」的判据）；"
       + "`rootDirs` = 「这份台账是不是当前数据根跑的」的**覆盖率**（`allUncheckable` 为真时 `rootMismatch` 是 null，那是「判不了」不是「一致」）；"
       + "`attention`/`needsHuman` **只看台账**（相位/写失败那几条同样走 10 轮窗口）；数据面请另跑 `--dry` 看诊断"
@@ -458,7 +462,15 @@ function showStatus(o) {
         (f.exists ? "文件**还在**：" + f.patch + "　取活：`git apply " + f.patch + "`" : "⚠ **文件已不在**（台账记的路径：" + f.patch + "）"));
     });
   }
-  if (revNoEv.length) console.log("  · 另有 " + revNoEv.length + " 轮 `已回滚`但**没有留证记录**（多为 N43 之前的轮次）⇒ 那些轮次的改动**取不回**，别在 `loop_botched/` 里找");
+  /* ★ N124：**点名是第几轮** + 说清这一行与聚合面为什么口径不同。旧文案写的是「（多为 §N43 之前的轮次）」——
+   *   那是对**成因的猜测**（实测第 96/97 轮读到它时，我根本不知道是哪一轮），而 §N58 的窗口纪律又让聚合面
+   *   **一句都不说**（那 1 轮在窗口外，§N93 那张表把 `revertedNoEvidence` **有意**排除在"载荷有、聚合面必须收"之外）
+   *   ⇒ 运维看到一句没有轮号、没有下一步的字，只能自己去翻 37 轮台账。
+   *   ⚠ 只补事实（轮号 + 口径），不改计数范围：它仍然是**全台账**，与载荷那两个字段同源。 */
+  if (revNoEv.length) console.log("  · 另有 " + revNoEv.length + " 轮 `已回滚`但**没有留证记录**（第 " +
+    revNoEv.map(RL).join("、") + " 轮）⇒ 那几轮的改动**取不回**，别在 `loop_botched/` 里找；" +
+    "⚠ 这行是**全台账**口径（载荷的 `revertedNoEvidence`/`revertedNoEvidenceRounds` 与它同源），" +
+    "而聚合面按 §N58 只数**最近 10 轮** ⇒ 更老的轮次只在这里出现、**不会**升级成「需要人工确认」");
   /* ★ N65：**每一轮的证据包在不在** —— 这一页此前只报"回滚留证"（patch），而**主证据**（`loop_briefs/round-N.md`
    *   那一轮的完整诊断）**一个字都不说**：实测 3 轮台账、磁盘只剩 2 个证据包时，这一页照样说
    *   「台账里没有需要人工确认的信号」。它是**不可重生成**的 ⇒ 必须在**两个方向**都说清（在 / 不在）。

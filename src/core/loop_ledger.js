@@ -466,7 +466,8 @@ function attentionItems(led, opts) {
    *   ② **回滚了但没留证**（`revertedNoEvidence`）—— 那些轮次的改动**取不回**。⚠ 只数**最近 10 轮**：
    *      老台账里 N43 之前的轮次天然没有留证记录，全算进来会让这一行**永远在报警**（§N58 的窗口教训）。 */
   const shapeBad = Number((o.ledgerTrouble || {}).badRounds) || 0;
-  const revNoEv = win.filter(r => r.git && r.git.reverted && !r.botched).length;
+  const revNoEvR = win.filter(r => r.git && r.git.reverted && !r.botched);
+  const revNoEv = revNoEvR.length;
   /* ★ N66：**证据包没写成**（那一轮的诊断证据丢了、且不可重生成）也是"要人看"的 —— 与台账写失败同窗同权。 */
   const briefBad = win.filter(r => r.briefWrite && r.briefWrite.ok === false);
   /* ★ N67：回滚留证必须**分三类说** —— 「留了证（都在，可自己删）」/「文件已不在」/「当时就写失败」。
@@ -487,7 +488,12 @@ function attentionItems(led, opts) {
   const wq = waitItems(led, o), waits = wq.human, clockWaits = wq.clock;  if (bad.length) need.push("最近 " + win.length + " 轮里 " + bad.length + " 轮 `failed`/`unsafe`（最近第 " + roundLabel(bad[bad.length - 1]) + " 轮）");
   if (shapeBad) need.push("台账里有 " + shapeBad + " 轮**形状不对**（`issues`/`executed` 不是数组）⇒ 已按**最小骨架**读：那几轮的细节**不可信**" +
     ((o.ledgerTrouble || {}).shapeEvidence ? "（原件另存 " + String((o.ledgerTrouble || {}).shapeEvidence) + "）" : "（原件**没有**副本，别再动它）"));
-  if (revNoEv) need.push("最近 " + win.length + " 轮里有 " + revNoEv + " 轮 `已回滚`但**没有留证记录** ⇒ 那些轮次的改动**取不回**（多为 §N43 之前的轮次）；更早的同类轮次只在台账表格里");
+  /* ★ N124：这一句的旧文案给的是**对成因的猜测**（「多为 §N43 之前的轮次」）—— 窗口内的轮次明明就在手上，
+   *   该说的是"哪几轮"。同时说清这句只覆盖窗口：窗口外那些更老的同类轮次在 `--status` 明细行与
+   *   `revertedNoEvidenceRounds`（那个字段是**全台账**口径）里，不在这里（§N58 的窗口纪律与 §N93 那张表
+   *   **有意**把 `revertedNoEvidence` 排除在"载荷有、聚合面必须收"之外 ⇒ 两面口径不同是设计，不是遗漏）。 */
+  if (revNoEv) need.push("最近 " + win.length + " 轮里有 " + revNoEv + " 轮 `已回滚`但**没有留证记录**（第 " +
+    revNoEvR.map(roundLabel).join("、") + " 轮）⇒ 那几轮的改动**取不回**；更早的同类轮次只在 `--status` 明细与 `revertedNoEvidenceRounds`（**全台账**）里");
   if (ledBad.length) need.push("最近 " + win.length + " 轮里 " + ledBad.length + " 轮**台账没写成**");
   if (briefBad.length) need.push("最近 " + win.length + " 轮里 " + briefBad.length + " 轮**证据包没写成**（那一轮的诊断证据丢了，不可重生成）");
   if (usable.length) need.push(usable.length + " 轮**回滚前留了证**（" +

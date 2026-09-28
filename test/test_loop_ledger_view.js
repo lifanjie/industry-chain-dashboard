@@ -402,5 +402,55 @@ chk("★ N112 负向：有一份留证**读不出来** ⇒ `--apply` **拒绝执
   "exit=" + bad112.status + " / unreadable=" + JSON.stringify(jbad112 && jbad112.unreadable) + " / 台账轮数=" + JSON.parse(fs.readFileSync(path.join(d112c, "loop_log.json"), "utf8")).rounds.length);
 try { fs.rmSync(tmp112, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
+/* ---------------- N124. 「已回滚但没有留证记录」既要说**是哪几轮**，也要说清**两面的窗口口径** ----------------
+ * 来历（实测 2026-09-28 第 96/97 轮）：`--status` 那句写的是
+ *   「另有 1 轮 `已回滚`但**没有留证记录**（多为 N43 之前的轮次）⇒ 那些轮次的改动**取不回**，别在 `loop_botched/` 里找」
+ *   —— ① **没有轮号**（想知道是哪一轮只能自己去翻 37 轮台账）；② 括号里是对**成因的猜测**；
+ *   ③ 聚合面按 §N58 只数**最近 10 轮** ⇒ 它一句都不说，读的人不知道"为什么上面那行不提这件事"。
+ *   实测那一轮是**第 3 轮**（全台账 37 轮），而 `--status --json` 只给一个计数（`rounds` 也只是**条数**）
+ *   ⇒ 只读 JSON 的 agent 连"这是新出的还是 §N43 之前的老账"都判不了。
+ * ⚠ 这一节**不改计数范围**（全台账口径是 §N93 那张表**有意**排除在"载荷有、聚合面必须收"之外的取舍），
+ *   只补两件事：**点名轮号** + 把口径差写在脸上；聚合面那一句同样点名（它在窗口内，轮号就在手上）。 */
+sec("N124 · 「已回滚但没有留证记录」要点名轮号，并说清「全台账 vs 最近 10 轮」的两面口径");
+const tmp124 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep124-"));
+const R124 = (n, over) => Object.assign({ n: n, at: "2026-09-28T00:00:00.000Z", phase: "deferred", issues: [], executed: [],
+  counts: { blocker: 0, warn: 0, info: 0 }, verify: null, ledger: { ok: true } }, over || {});
+const REV124 = { git: { reverted: true } };                    /* 回滚了、台账里没有 `botched` ⇒ 无留证记录 */
+const mk124 = (dir, revAt) => { fs.mkdirSync(dir, { recursive: true });
+  CO.saveLedger(dir, { version: 1, rounds: Array.from({ length: 12 }, (_, i) => R124(i + 1, i + 1 === revAt ? REV124 : {})) }, {}); };
+const run124 = (dir, extra) => require("child_process").spawnSync(process.execPath,
+  [P("scripts", "loop.js"), "--status", "--dir=" + dir].concat(extra || []), { encoding: "utf8" });
+const txt124 = (r) => String((r.stdout || "") + (r.stderr || ""));
+const json124 = (r) => { try { return JSON.parse(String(r.stdout || "").trim()); } catch (e) { return null; } };
+const revLine124 = (out) => (String(out).split("\n").filter(l => /没有留证记录/.test(l))[0] || "");
+/* ① 那一轮在窗口**之外**（第 2 轮 / 全 12 轮）⇒ 明细行必须点名；聚合面**一句都不说**（§N58 的窗口纪律） */
+const d124a = path.join(tmp124, "a"); mk124(d124a, 2);
+const j124a = json124(run124(d124a, ["--json"])), out124a = txt124(run124(d124a));
+chk("★ N124：明细行**点名第几轮**（旧文案只说「多为 N43 之前的轮次」—— 对成因的猜测，读者仍不知道是哪一轮）",
+  /另有 1 轮 `已回滚`但\*\*没有留证记录\*\*（第 2 轮）/.test(out124a), revLine124(out124a).trim().slice(0, 130));
+chk("★ N124：载荷给出**轮号**（`revertedNoEvidenceRounds`）—— 此前只有计数、而 `rounds` 也只是条数 ⇒ 只读 JSON 的 agent 判不出「新出的 vs 老账」",
+  !!j124a && j124a.revertedNoEvidence === 1 && JSON.stringify(j124a.revertedNoEvidenceRounds) === "[2]" &&
+  String(j124a.note).indexOf("revertedNoEvidenceRounds") >= 0,
+  "count=" + (j124a && j124a.revertedNoEvidence) + " / rounds=" + JSON.stringify(j124a && j124a.revertedNoEvidenceRounds));
+chk("★ N124：两面口径差**写在脸上**（明细行点明自己是**全台账**、聚合面只数**最近 10 轮**）—— 否则读者会以为聚合面漏了这件事",
+  /全台账/.test(revLine124(out124a)) && /最近 10 轮/.test(revLine124(out124a)));
+chk("★ N124 负向：窗口**之外**那一轮**不许**进聚合面（§N58/N93 的有意取舍：全台账计数 > 0 而窗口内为 0 是**设计**，不是遗漏）",
+  !!j124a && j124a.needsHuman === (j124a.attention.length > 0) && !(j124a.attention || []).some(x => /没有留证记录/.test(x)),
+  "attention=" + JSON.stringify((j124a && j124a.attention) || []));
+/* ② 反向（守卫不许空转）：同一形状、那一轮落在窗口**之内**（第 12 轮）⇒ 聚合面**必须**报，且也点名轮号 */
+const d124b = path.join(tmp124, "b"); mk124(d124b, 12);
+const j124b = json124(run124(d124b, ["--json"])), out124b = txt124(run124(d124b));
+chk("★ N124 反向：窗口**之内**的同一形状 ⇒ 聚合面必须报（否则上面那条判据就是恒真的），且同样点名第 12 轮",
+  !!j124b && j124b.revertedNoEvidence === 1 && JSON.stringify(j124b.revertedNoEvidenceRounds) === "[12]" &&
+  (j124b.attention || []).some(x => /没有留证记录/.test(x) && /第 12 轮/.test(x)) &&
+  /另有 1 轮 `已回滚`但\*\*没有留证记录\*\*（第 12 轮）/.test(out124b),
+  JSON.stringify((j124b && j124b.attention) || []));
+/* ③ 空转反例：没有任何这一形状的台账 ⇒ 那一行不出现、轮号数组为空 */
+const d124c = path.join(tmp124, "c"); mk124(d124c, 0);
+const j124c = json124(run124(d124c, ["--json"])), out124c = txt124(run124(d124c));
+chk("★ N124 负向：台账里没有「回滚了但没留证」的轮次 ⇒ 那一行不出现、轮号数组为空（上面三条不许空转）",
+  !!j124c && j124c.revertedNoEvidence === 0 && JSON.stringify(j124c.revertedNoEvidenceRounds) === "[]" && !/没有留证记录/.test(out124c));
+try { fs.rmSync(tmp124, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

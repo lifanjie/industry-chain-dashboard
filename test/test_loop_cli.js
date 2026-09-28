@@ -56,9 +56,8 @@ chk("★ N61：`--dry --json` ⇒ stdout **整体**可解析成 JSON（不是「
   "exit " + rDj.status + " / 顶层键 " + (jDj ? Object.keys(jDj).join(",") : "（解析失败）"));
 const rSj = run(["--status", "--json", "--dir=" + dEmpty]), jSj = parseJson(rSj.stdout);
 const NEED = ["ledger", "rounds", "firstRound", "detailFrom", "quarantined", "badRounds", "conflicts", "lastRound", "waits", "attention", "needsHuman", "note",
-  "shapeEvidence", "ledgerError", "rollback", "revertedNoEvidence", "ledgerNotWritten", "quarantineError",
-  "shapeEvidenceFresh", "shapeEvidenceError", "rootMismatch", "parkedRounds", "unreadableConflicts", "parkedNumbers", "collisionNumbers", "fieldFrom",
-  "repeats"];   /* ★ N63 + ★ N71 + ★ N72 + ★ N74 + ★ N77/N79 并发留证 + ★ N84 fieldFrom + ★ N94 repeats（连续未消的明细） */
+  "shapeEvidence", "ledgerError", "rollback", "revertedNoEvidence", "revertedNoEvidenceRounds", "ledgerNotWritten", "quarantineError", "shapeEvidenceFresh", "shapeEvidenceError", "rootMismatch", "parkedRounds", "unreadableConflicts", "parkedNumbers", "collisionNumbers", "fieldFrom",
+  "repeats"];   /* ★ N63 + ★ N71 + ★ N72 + ★ N74 + ★ N77/N79 并发留证 + ★ N84 fieldFrom + ★ N94 repeats（连续未消的明细）+ ★ N124 `revertedNoEvidenceRounds`（那几轮的**轮号**，全台账口径） */
 chk("★ N61：`--status --json` ⇒ 整体可解析，且**必需键一个不少**（下游脚本就按这些键读）",
   rSj.status === 0 && !!jSj && NEED.every(k => Object.prototype.hasOwnProperty.call(jSj, k)),
   "缺：" + (jSj ? (NEED.filter(k => !Object.prototype.hasOwnProperty.call(jSj, k)).join(",") || "无") : "（解析失败）"));

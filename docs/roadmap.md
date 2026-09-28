@@ -1091,3 +1091,48 @@ waitsClock（会自己好） = data.chain-step ×20
 ② 拆分债：`night_core.js` **432/433**、`test_picks.js` **4114/4115**（各 1 行）、`loop_git.js` **237 = 232 + 5**（**0 行**）；
 ③ **加锁**仍未做（要拍板"锁死了谁清"）；④ `health.unobserved` 连续 **17** 轮是**有意**的 ——
 没给凭据/`--health-url` 时不猜本机端口（`scripts/loop.js` 里明写着这个决定），要点亮就给 `--health-session=<数据根>/sessions.json`。
+
+## 三百二十九、「已回滚但没有留证记录」不点名轮号、还替读者猜成因（N124）（2026-09-28）
+
+**先观测**：`git log -1` = `96ec643`（N123）、`git status --porcelain` **空**；
+`node scripts/loop.js --once --dry` ⇒ 第 **38** 轮、诊断 **5 条**（blocker **0**）、计划 **0 个动作**、**收敛**、**exit 0**
+（N123 那轮的真跑记账把 `chain.step-lag`/`flow.carried` 两条的连续计数归零了，所以这一轮不再有 `loop.repeat:*`）；
+`npm run loop:status` ⇒ 台账 **37 轮**、**需要人工确认 3 项**、连续 ≥3 轮未消 **3 项**。
+读 `--status` 时停在这一行上：
+
+```
+· 另有 1 轮 `已回滚`但**没有留证记录**（多为 N43 之前的轮次）⇒ 那些轮次的改动**取不回**，别在 `loop_botched/` 里找
+```
+
+**找到了什么**（三个问题叠在一句话里）：① **没有轮号** —— 想知道是哪一轮只能自己去翻 37 轮台账（实测那是**第 3 轮**）；
+② 括号里是**对成因的猜测**（「多为 N43 之前的轮次」），不是查出来的事实；
+③ 聚合面按 §N58 的窗口纪律**一句都不说**（那 1 轮在最近 10 轮之外，§N93 那张表把 `revertedNoEvidence` **有意**排除在
+"载荷有、聚合面必须收"之外）⇒ 读的人不知道"为什么上面那行不提这件事"，只能怀疑是漏了。
+而**机器面更弱**：`--status --json` 只给一个计数，`rounds` 也只是**条数** ⇒ 只读 JSON 的 agent 连"这是新出的还是老账"都判不了。
+
+**做了什么**（只补事实，**不改计数范围**）：
+
+| 面 | 改前 | 改后 |
+|---|---|---|
+| `--status` 明细行 | 「另有 1 轮…（多为 N43 之前的轮次）」 | 「另有 1 轮…（**第 3 轮**）⇒ 那几轮的改动取不回…；⚠ 这行是**全台账**口径，聚合面按 §N58 只数**最近 10 轮** ⇒ 更老的轮次只在这里出现、**不会**升级成「需要人工确认」」 |
+| `--status --json` | `revertedNoEvidence: 1`（只有计数） | 同源新增 **`revertedNoEvidenceRounds: [3]`**（`note` 里点过名） |
+| 聚合条（`attentionItems`） | 「最近 10 轮里有 1 轮…（多为 §N43 之前的轮次）」 | 「…（**第 12 轮**）⇒ 那几轮的改动取不回；更早的同类轮次只在 `--status` 明细与 `revertedNoEvidenceRounds`（**全台账**）里」—— 窗口内的轮号就在手上，旧文案却给的是猜测 |
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `npm run loop:status` | 那一行变成「另有 1 轮 `已回滚`但**没有留证记录**（**第 3 轮**）…」+ 口径那句 |
+| `node scripts/loop.js --status --json` | `revertedNoEvidence = 1` / `revertedNoEvidenceRounds = [3]` / `note` 点到了新键 |
+| `node test/test_loop_ledger_view.js` | **60 项通过**（54 → 60：§N124 六条 —— 窗口外点名 + 载荷轮号 + 口径写在脸上 + 窗口外**不进**聚合面（负向）+ 窗口内**必进**且点名（反向）+ 没有这一形状时全空（空转反例）） |
+| `node test/test_loop_cli.js` | **29 项通过**（`NEED` 契约表加 `revertedNoEvidenceRounds`） |
+| `node test/test_loop_docs.js` | **8 项通过** —— ⚠ **门禁真的咬到了我**：§N82「文档契约块里的键与实际键**集合完全一致**」当场判出「文档 34 / 实际 35 / 缺 `revertedNoEvidenceRounds`」⇒ 已补进 §七 的契约块 |
+| 其余 9 套环路套件 | `ledger_facts` 72 · `cleanup` 27 · `report` 96 · `loop` 56 · `safety` 51 · `round` 44 · `regressions` 66 · `calendar` 32 · `manual_cli` 20 —— 全部通过 |
+| `npm run check` | **exit 0** |
+
+**判据命令**：`npm run loop:status` · `node scripts/loop.js --status --json` · `node test/test_loop_ledger_view.js` · `node test/test_loop_docs.js` · `npm run check`。
+
+**还剩什么**：① 拆分债：`night_core.js` **432/433**、`test_picks.js` **4114/4115**（各 1 行）、`loop_git.js` **237 = 232 + 5**（**0 行**）；
+② **加锁**仍未做（要拍板"锁死了谁清"）；③ `health.unobserved` 连续 **17** 轮（缺凭据/URL，是**有意**不猜端口）；
+④ 第 31 轮那条 `failed` 仍在「需要人工确认」里 —— 实测它的 6 个 data 动作全是**被收盘守卫跳过**（`SKIPPED`）导致复验不过，
+而"SKIPPED 记 pending 不计成功"是后来才修的（现在同形状不再判 failed）⇒ 这属于**历史轮次的真实记录**，不动它。
