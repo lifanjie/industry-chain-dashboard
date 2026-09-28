@@ -51,7 +51,11 @@ function postJson(url, body) {
 function create(o) {
   const cfg = o || {}, log = cfg.log || (() => { });
   const loginUrl = (() => { try { return new URL(cfg.healthUrl).origin + "/api/auth/login"; } catch (e) { return null; } })();
-  let cookie = cfg.healthCookie || null, loginTried = false, note = "", relogin = 1, fail = null;
+  /* ★ N128：`--health-session=auto` ⇒ 本机门户自己的会话表（`<数据根>/sessions.json`）。
+   *   用户 2026-09-28 拍板：**默认仍不看凭据文件**，只有显式写 `=auto` 才翻译成那个路径。 */
+  const sessionIsAuto = String(cfg.healthSession || "").toLowerCase() === "auto";
+  const sessionPath = require("./loop_health.js").resolveSessionFile(cfg.healthSession, { dataDir: cfg.dataDir });
+  let cookie = cfg.healthCookie || null, loginTried = false, note = "", relogin = 1, fail = null, sessionUsed = null;
   /* 用账号换一次会话。⚠ **失败不重试**（按 IP 计失败次数，重试会把运维自己锁在门外）；密码与 cookie 都不进日志。 */
   const ensureCookie = async () => {
     if (cookie) return cookie;
@@ -66,7 +70,8 @@ function create(o) {
   const hUrl = cfg.healthUrl || ((cfg.healthCookie || cfg.healthSession || cfg.healthUser) ? "http://127.0.0.1:" + (cfg.port || "8008") + "/api/health" : null);
   const observer = cfg.observer || require("./loop_observe.js");
   const onFail = (why) => { fail = why; };
-  const fetchOnce = () => observer.fetchHealth(hUrl, { timeoutMs: 8000, cookie: cookie, sessionFile: cfg.healthSession, onFail: onFail });
+  const fetchOnce = () => observer.fetchHealth(hUrl, { timeoutMs: 8000, cookie: cookie, sessionFile: sessionPath, onFail: onFail,
+    onSession: (x) => { sessionUsed = x; } });   /* ★ N128：读到了哪一条会话（只有**账号名**，cookie 永不进日志） */
   /* ⚠ 只重试**连接层**（实测 ECONNRESET 一次性）：HTTP 状态码与"形状不像健康面"是服务器给的判断，不重试。 */
   const fetchOnceRetry = async () => {
     let h = await fetchOnce();                 /* ⚠ 必须调**原始**那个：调自己会无限递归 */
@@ -86,13 +91,19 @@ function create(o) {
   } : null;
   /* 取一次并**把结果与"为什么没取到"讲清楚**（`--json` 下不打印进度，故 `quiet` 时才静默）。返回可核事实，不判定数据健康。 */
   const run = async () => {
-    if (!fetchHealth) return { hUrl: hUrl, health: null, fail: null, note: note, printed: false };
+    if (!fetchHealth) return { hUrl: hUrl, health: null, fail: null, note: note, printed: false, session: null };
     const h = await fetchHealth();
+    /* ★ N128：`=auto` 时把**用到了什么**如实说出来（会话表路径 + 账号名；cookie 永不打印）——
+     *   「读到什么、何时取不到都如实报」是用户拍板那个开关时点名的要求。 */
+    const sessText = sessionIsAuto
+      ? (sessionUsed ? "　｜ 本机会话表（`--health-session=auto`）：" + sessionPath + " ⇒ 用 **" + sessionUsed.name + "** 的未过期会话"
+        : "　｜ 本机会话表（`--health-session=auto`）：" + (sessionPath || "（解析不出数据根）") + " ⇒ " + (fail ? "**没取到可用会话**（见上）" : "没用到会话"))
+      : "";
     if (!cfg.quiet) log("健康观测：" + (h ? (h.level || "?") + " · " + h.headline
       : "取不到（" + hUrl + (fail ? "：" + fail : "") +
-        (fail && !cookie ? " —— /api/health 需要登录凭据：给 --health-cookie，或账号 --health-user/--health-pass（环境变量 DSH_HEALTH_*），本机门户也可 --health-session=<数据根>/sessions.json" : "") + "）") +
-      (note ? "　｜ " + note : ""));
-    return { hUrl: hUrl, health: h, fail: fail, note: note, printed: true };
+        (fail && !cookie ? " —— /api/health 需要登录凭据：给 --health-cookie，或账号 --health-user/--health-pass（环境变量 DSH_HEALTH_*），本机门户也可 `--health-session=auto`（自动用 <数据根>/sessions.json 里未过期的会话）或 `--health-session=<路径>`" : "") + "）") +
+      sessText + (note ? "　｜ " + note : ""));
+    return { hUrl: hUrl, health: h, fail: fail, note: note, printed: true, session: sessionUsed };
   };
   return { hUrl: hUrl, fetchHealth: fetchHealth, run: run, healthFail: () => fail, loginNote: () => note, ensureCookie: ensureCookie };
 }

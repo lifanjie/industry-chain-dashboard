@@ -301,7 +301,10 @@
 `npm run loop -- --once --auto-commit --health-url=http://127.0.0.1:8008/api/health`（全自主一轮）。
 ⚠ **健康面要登录**：`/api/health` 在守卫之后（匿名 401）⇒ 给**账号** `DSH_HEALTH_USER` / `DSH_HEALTH_PASS`
 （无人值守用这个：循环自己 POST `/api/auth/login` 换会话，**会话过期会自动重登一次**），或给现成会话
-`DSH_HEALTH_COOKIE='dsh_sid=…'`（浏览器 F12 / `data/sessions.json` 取）。⚠ **登录失败不重试**（服务端按 IP 计
+`DSH_HEALTH_COOKIE='dsh_sid=…'`（浏览器 F12 / `data/sessions.json` 取），
+或 ★ N128 的 **`--health-session=auto`**（自动用 `<数据根>/sessions.json` 里**未过期**的那个会话 ——
+默认仍**不**翻凭据文件，只有显式写 `auto` 才读；读到哪条账号、何时取不到都如实印，cookie 永不进日志。
+实测：加了它之后环路才第一次看见健康面 —— `未观测 → error`，并浮出一条真 blocker）。⚠ **登录失败不重试**（服务端按 IP 计
 失败次数，5 次锁 5 分钟）；密码与 cookie **都不进日志**。只认 **2xx 且带 `level`** 的响应，否则记
 「未观测（HTTP 401 / 形状不像）」—— 不拿 401 的 JSON 冒充观测（2026-09-27 修的假观测，见方案 §三的表格）。
 ⚠ 这三个 `DSH_HEALTH_*` **不传给子进程**（npm / git / 收盘链步骤 / 外部 agent 都拿不到，见 `loop_act.SECRET_ENV`）：

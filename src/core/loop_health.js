@@ -42,6 +42,22 @@ function sessionFromFile(fp, deps) {
 }
 
 /**
+ * ★ N128：把 `--health-session` 的取值解析成**会话表路径**（用户 2026-09-28 拍板：加这个显式开关）。
+ *   `"auto"` ⇒ `<数据根>/sessions.json`（本机门户自己的会话表）；其它值**原样**当路径（含空 ⇒ `null`）。
+ *   ⚠ 纪律不变：**显式**才读 —— 本函数只是把 `auto` 这个显式取值翻译成路径，
+ *   不在这里读文件、也绝不"默认就去翻凭据"（调用方没给 `--health-session` 时它根本不被调用）。
+ */
+function resolveSessionFile(spec, deps) {
+  const o = deps || {};
+  if (spec == null || spec === "") return null;
+  if (String(spec).toLowerCase() !== "auto") return String(spec);
+  const p = o.path || require("path");
+  const dir = o.dataDir || (() => { try { return require("../../data_root.js").DATA; } catch (e) { return null; } })();
+  if (!dir) return null;
+  return p.join(String(dir), "sessions.json");
+}
+
+/**
  * 取一次 `/api/health`。`deps`：`{ timeoutMs, cookie, sessionFile, onFail(why), httpGet, fs, now }`。
  */
 function fetchHealth(url, deps) {
@@ -52,7 +68,7 @@ function fetchHealth(url, deps) {
   let cookie = o.cookie || null;
   if (!cookie && o.sessionFile) {
     const s = sessionFromFile(o.sessionFile, o);
-    if (s.cookie) cookie = s.cookie;
+    if (s.cookie) { cookie = s.cookie; if (o.onSession) o.onSession({ file: o.sessionFile, name: s.name }); }   /* ★ N128：读到什么如实报（cookie 不报） */
     else if (o.onFail) o.onFail(s.why);          /* 会话表里没有可用的 ⇒ 如实说是**哪一步**没成，别混进"服务没在跑" */
   }
   const hdr = cookie ? { headers: { Cookie: cookie } } : {};
@@ -136,4 +152,4 @@ async function probeIfUnobserved(obs, healthUrl, probe) {
   return obs.healthProbe;
 }
 
-module.exports = { fetchHealth, sessionFromFile, probeHealth, probeIfUnobserved, healthProbeText };
+module.exports = { fetchHealth, sessionFromFile, resolveSessionFile, probeHealth, probeIfUnobserved, healthProbeText };

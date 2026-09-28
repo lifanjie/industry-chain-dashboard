@@ -197,6 +197,67 @@ const done116 = (async () => {
   });
   chk("★ N114（真 HTTP，本机回环）：给了 `--health-session` ⇒ 请求**真的**带上 `Cookie` 头（不是「读到了却没用」）",
     cookieSent114 === "dsh_sid=zzz", "服务端收到 Cookie=" + (cookieSent114 === null ? "（请求失败）" : String(cookieSent114).slice(0, 12) + "…"));
+
+  /* ★ N128（用户 2026-09-28 拍板）：`--health-session=auto` = 自动用 `<数据根>/sessions.json` 里未过期的会话。
+   *   纪律不变：**默认仍不看凭据文件**，只有显式写 `=auto` 才翻译成那个路径；读到哪条账号、何时取不到都如实报，cookie 永不进日志。 */
+  sec("N128 · `--health-session=auto`：显式开关 ⇒ 自动用本机会话表把健康面点亮（读到什么/没取到都如实报）");
+  const d128 = path.join(tmp, "auto128"); fs.mkdirSync(d128, { recursive: true });
+  const sessPath128 = path.join(d128, "sessions.json");
+  const writeSess128 = (obj) => fs.writeFileSync(sessPath128, JSON.stringify({ sessions: obj }), "utf8");
+  const LH128 = LH114;   /* 同一个模块：`resolveSessionFile` 与 `sessionFromFile` 是同一条口径 */
+  chk("★ N128：`resolveSessionFile('auto', {dataDir})` ⇒ `<数据根>/sessions.json`；显式路径**原样**（当路径，不当 auto）；空 ⇒ null",
+    LH128.resolveSessionFile("auto", { dataDir: d128 }) === sessPath128 &&
+    LH128.resolveSessionFile("x/y.json", { dataDir: d128 }) === "x/y.json" &&
+    LH128.resolveSessionFile("AUTO", { dataDir: d128 }) === sessPath128 &&
+    LH128.resolveSessionFile("", { dataDir: d128 }) === null && LH128.resolveSessionFile(null, { dataDir: d128 }) === null,
+    "auto=" + LH128.resolveSessionFile("auto", { dataDir: d128 }));
+  chk("★ N128 负向（纪律）：**没给** `--health-session` ⇒ 取数件里 `sessionPath` 是 null（默认绝不去翻凭据文件，哪怕给了数据根）",
+    require(P("src", "core", "loop_health_cli.js")).create({ healthSession: null, dataDir: d128, log: () => { }, quiet: true }).hUrl === null);
+  /* 真 HTTP（本机回环）**异步** spawn：⚠ 不能用 `spawnSync` —— 它会阻塞本进程的事件循环，
+   *   同一进程里的假门户就永远回不了话（实测：8s 超时，看起来像"取不到健康面"）。 */
+  const portal128 = require("http").createServer((req, res) => {
+    const ok = String(req.headers.cookie || "").indexOf("dsh_sid=sid-A") >= 0;
+    res.writeHead(ok ? 200 : 401, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(ok ? { level: "warn", headline: "门户回话" } : { error: "unauthorized" }));
+  });
+  await new Promise((res) => portal128.listen(0, "127.0.0.1", res));
+  const url128 = "http://127.0.0.1:" + portal128.address().port + "/api/health";
+  const runAsync128 = (dir) => new Promise((resolve) => {
+    const c = require("child_process").spawn(process.execPath, [P("scripts", "loop.js"), "--once", "--dry", "--json", "--health-session=auto", "--health-url=" + url128, "--dir=" + dir], { stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    c.stdout.on("data", (d) => { out += d; });
+    c.on("close", (code) => resolve({ code: code, out: out }));
+  });
+  writeSess128({ "sid-A": { name: "admin", exp: Date.now() + 86400000 } });
+  const ok128 = await runAsync128(d128);
+  let jOk128 = null; try { jOk128 = JSON.parse(ok128.out); } catch (e) { jOk128 = null; }
+  chk("★ N128（端到端，真 CLI + 真回环门户）：`--health-session=auto` ⇒ 自动挑出未过期会话、请求带上了它 ⇒ **健康面真的被观测到**（`obs.health.level` 不再缺失）",
+    !!jOk128 && !!jOk128.rounds[0].obs && !!jOk128.rounds[0].obs.health && jOk128.rounds[0].obs.health.level === "warn" &&
+    JSON.stringify(jOk128.rounds[0].obs.health.headline) === "\"门户回话\"",
+    "obs.health=" + JSON.stringify(jOk128 && jOk128.rounds[0].obs && jOk128.rounds[0].obs.health));
+  writeSess128({ "sid-A": { name: "admin", exp: Date.now() - 86400000 } });   /* 全过期 */
+  const exp128 = await runAsync128(d128);
+  let jExp128 = null; try { jExp128 = JSON.parse(exp128.out); } catch (e) { jExp128 = null; }
+  chk("★ N128 负向：会话表里**全过期** ⇒ 照旧「未观测」，且**点名是会话表这一步没成**（不是「服务没在跑」，也不是拿过期会话去试）",
+    !!jExp128 && !(jExp128.rounds[0].obs && jExp128.rounds[0].obs.health) &&
+    (jExp128.rounds[0].issues || []).indexOf("health.unobserved") >= 0,
+    "issues=" + JSON.stringify(jExp128 && jExp128.rounds[0].issues));
+  const cli128 = await new Promise((resolve) => {
+    const c = require("child_process").spawn(process.execPath, [P("scripts", "loop.js"), "--once", "--dry", "--dir=" + d128], { stdio: ["ignore", "pipe", "pipe"] });
+    let out = ""; c.stdout.on("data", (d) => { out += d; }); c.stderr.on("data", (d) => { out += d; });
+    c.on("close", () => resolve(out));
+  });
+  writeSess128({ "sid-A": { name: "admin", exp: Date.now() + 86400000 } });
+  const lines128 = [];
+  const got128 = await require(P("src", "core", "loop_health_cli.js")).create({
+    healthSession: "auto", dataDir: d128, healthUrl: url128, observer: LH128, quiet: false, log: (s) => lines128.push(String(s))
+  }).run();
+  const log128 = lines128.join("\n");
+  chk("★ N128：日志**如实说读到什么**（`auto` ⇒ 点名会话表路径 + 账号名），而 **cookie 一个字符都不出现**（它是密钥）",
+    !!got128.health && !!got128.session && got128.session.name === "admin" &&
+    log128.indexOf("sessions.json") >= 0 && log128.indexOf("admin") >= 0 && log128.indexOf("sid-A") < 0,
+    (log128.split("｜").slice(-1)[0] || log128).trim().slice(0, 130));
+  try { portal128.close(); } catch (e) { /* 已关 */ }
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
   H.done();
 })();

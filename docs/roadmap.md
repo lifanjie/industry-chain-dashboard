@@ -1278,3 +1278,51 @@ waitsClock（会自己好） = data.chain-step ×20
 未过期的会话点亮 `health.unobserved`（连续 **17** 轮）；② `loop_verify.js` **209/212**、`night_core.js` **432/433**、
 `test_picks.js` **4114/4115** 各剩几行；③ 锁的**跨机**语义是有意的保守（别的机器写的锁一律拒绝 ⇒ 要人看），
 共享盘部署时要在文档里说清。
+
+## 三百三十三、`--health-session=auto`（用户拍板）—— 环路**第一次真的看见了看板的健康面**：`未观测` → `error`，并浮出一条真 blocker（N128）（2026-09-28）
+
+**先观测**：`git log -1` = `a8b1ece`（N127）、`git status --porcelain` **空**；
+`node scripts/loop.js --once --dry` ⇒ 第 **38** 轮、诊断 **5 条**（blocker **0**）、计划 0、**收敛**、exit 0 ——
+但「观测：… · **健康 未观测** · …」这一格已经连续 **17/18 轮**挂在 `health.unobserved` 上：`/api/health` 在登录守卫之后，
+而环路**有意不默认翻凭据文件**（N114 那条纪律）。用户 2026-09-28 拍板：**加显式开关** `--health-session=auto`。
+
+**做了什么**（都是"把已有的能力接到显式开关上"，没有新判定）：
+
+| 面 | 改动 |
+|---|---|
+| `src/core/loop_health.js` | 新增 `resolveSessionFile(spec, deps)`：**只有** `spec === "auto"`（大小写不敏感）才翻译成 `<数据根>/sessions.json`，其它值原样当路径，空 ⇒ `null`；`fetchHealth` 新增 `onSession` 回调（**报账号名，不报 cookie**） |
+| `src/core/loop_health_cli.js` | `create()` 接 `dataDir`，用它解析 `auto`；`run()` 打印「本机会话表（`--health-session=auto`）：<路径> ⇒ 用 **账号** 的未过期会话」，取不到时点名是**会话表这一步**没成 |
+| `scripts/loop.js` | 传 `dataDir: o.dir`；`--help` 写明 `=auto` |
+
+⚠ 纪律**一点没松**：默认仍不看凭据文件（没给 `--health-session` 时 `resolveSessionFile` 根本不被调用，有判据钉着）；
+cookie 永不进日志（判据直接搜 `sid-A` 有没有出现在日志里）。
+
+**实测（这一步是决定性的）**：`node scripts/loop.js --once --dry --health-session=auto` ⇒
+
+```
+健康观测：error · 东财限流，已降级腾讯行情（329 只） 等 6 项　｜ 本机会话表（--health-session=auto）：
+          D:\dsh\data\sessions.json ⇒ 用 **admin** 的未过期会话
+观测：… · 健康 **error** · 交易日覆盖 15/15
+诊断：6 条（**blocker 1** / warn 3 / info 2）        ← 改前是 5 条（blocker 0）
+  [blocker] health.error —— … 等 6 项（快照 07:05 全失败 0 只、`snapshot_fail.txt` 929 只、
+            板块来自**腾讯降级源**（行业 31 vs 约 300）、历史存档 18/20 天覆盖不足 …）
+  [dry] 计划 1 个动作 → data.chain-step [sectors]：重跑该步**并强制重取**
+```
+
+⇒ **17 轮的"收敛"有一部分是"瞎着"造成的**：环路看不见健康面时，这些事实一条都进不来（N114 当天就实测过同一现象）。
+同时 `loop.repeat:health.unobserved`（连续 **18** 轮）**首次**被判成「本轮没有再观测到它」（N123 的措辞正好把这件事说清），
+真跑一轮记账后它就会归零。
+
+**判据**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_manual_cli.js` | **25 项通过**（20 → 25：§N128 五条 —— `resolveSessionFile` 三种取值 + 纪律负向 + **真 CLI + 真回环门户**端到端（`obs.health = {level:"warn",…}`）+ 全过期时如实"未观测" + 日志点名路径/账号且**无 cookie**） |
+| `node scripts/loop.js --once --dry --health-session=auto` | 健康 `error` 被观测到（见上） |
+| `npm run check` | **exit 0** |
+
+**判据命令**：`node test/test_loop_manual_cli.js` · `node scripts/loop.js --once --dry --health-session=auto` · `npm run check`。
+
+**还剩什么**：① 那条 `[blocker] health.error` 的**行动面**已经给出（`close_chain --only=sectors` 强制重取）——
+下一轮按既有生成器执行并复验；② `loop_verify.js` **209/212**、`night_core.js` **432/433**、`test_picks.js` **4114/4115** 各剩几行；
+③ ⚠ **运维习惯要改**：以后每轮观测都用 `node scripts/loop.js --once --dry --health-session=auto`（默认那条命令会继续"未观测"）。

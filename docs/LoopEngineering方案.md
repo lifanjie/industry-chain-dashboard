@@ -1012,6 +1012,23 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N128（`--health-session=auto`：环路**第一次真的看见看板的健康面**（`未观测` → `error`，并浮出一条真 blocker）；2026-09-28，用户拍板）**：
+  `health.unobserved` 连续 **17/18 轮**：`/api/health` 在登录守卫之后，而环路**有意不默认翻凭据文件**（N114 的纪律）。
+  用户拍板加**显式开关**：`src/core/loop_health.js` 新增 `resolveSessionFile(spec, deps)`
+  （**只有** `spec === "auto"`（大小写不敏感）才翻译成 `<数据根>/sessions.json`，其它值原样当路径，空 ⇒ `null`），
+  `fetchHealth` 加 `onSession` 回调（**报账号名、不报 cookie**）；`loop_health_cli.create()` 接 `dataDir` 并打印
+  「本机会话表（`--health-session=auto`）：<路径> ⇒ 用 **账号** 的未过期会话」，取不到时点名是**会话表这一步**没成；
+  `scripts/loop.js` 传 `dataDir` 并在 `--help` 写明 `=auto`。
+  纪律没松：默认仍不读凭据文件（没给该参数时 `resolveSessionFile` 根本不被调用，有判据钉着）、cookie 永不进日志
+  （判据直接搜日志里有没有 `sid-A`）。
+  **实测（决定性的一步）**：`node scripts/loop.js --once --dry --health-session=auto` ⇒
+  `健康观测：error · 东财限流，已降级腾讯行情（329 只） 等 6 项` ⇒ 观测那格从 **未观测** 变成 **error**，
+  诊断从 **5 条（blocker 0）** 变成 **6 条（blocker 1）**：`[blocker] health.error`（快照 07:05 全失败 0 只、
+  `snapshot_fail.txt` 929 只、板块来自**腾讯降级源**（行业 31 vs 约 300）、历史存档 18/20 天覆盖不足 …），
+  计划里出现 `data.chain-step [sectors]`（强制重取）。⇒ **那些"收敛"有一部分是"瞎着"造成的**。
+  常驻化：`test/test_loop_manual_cli.js` §N128（5 项：`resolveSessionFile` 三种取值 + 纪律负向 +
+  **真 CLI + 真回环门户**端到端（`obs.health={level:"warn",…}`）+ 全过期 ⇒ 如实"未观测" + 日志点名路径/账号且无 cookie）。
+  判据：`node test/test_loop_manual_cli.js` ⇒ **25 项**（20 → 25）；`npm run check` ⇒ **exit 0**。见 roadmap §三百三十三。
 - **N127（**并发锁**：一个数据根只许一个实例真跑 —— 用户拍板"pid + 心跳、pid 已不在就自愈接手"；2026-09-28）**：
   起因：N112 只解决了"写台账不覆盖"（merge-first + `.conflict-*`），**挡不住两个实例同时跑**（都会观测、
   都会派生子进程、都会 `git add -A && git commit` ⇒ 一个实例可能把另一个的**半成品**提交进去，台账里还看不出来）。

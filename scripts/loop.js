@@ -157,6 +157,8 @@ function help() {
     "                          登录失败**不重试**（服务端按 IP 计失败次数，5 次锁 5 分钟）",
     "  --health-session=FILE   ★ N114：从**本机门户的**会话表取一个**未过期**会话（默认路径 `<数据根>/sessions.json`；",
     "                          显式给才读 —— 它是密钥、绝不默认翻，也绝不进日志）。本机运维最省事的一种给法",
+    "  --health-session=auto   ★ N128：`auto` = 自动用 `<数据根>/sessions.json` 里**未过期**的那个会话（等价于显式",
+    "                          给那个路径，只是不用手打；读到哪条账号、何时取不到都如实打印，cookie 永不进日志）",
     "  --deep                  改动落到选股链时加跑 test_picks --fast",
     "  --json                  机器可读输出（★ N60：`--status` ⇒ `attention`/`needsHuman`/`waits`/`lastRound` 等；`--list-actions` ⇒ 白名单 JSON）",
     "  --quiet                 不打印进度输出（**只留退出码**，给 cron / 测试用；`--json` 也静默）",
@@ -698,7 +700,7 @@ async function main() {
    *   接口很小：`hUrl`（解析后的地址，探活共用）、`fetchHealth`（复验用）、`run()`（取一次并把"为什么没取到"讲清楚）。 */
   const hc = require("../src/core/loop_health_cli.js").create({
     healthUrl: o.healthUrl, healthCookie: o.healthCookie, healthSession: o.healthSession,
-    healthUser: o.healthUser, healthPass: o.healthPass, port: process.env.PORT,
+    healthUser: o.healthUser, healthPass: o.healthPass, port: process.env.PORT, dataDir: o.dir,   /* ★ N128：`=auto` 要它才能拼出 <数据根>/sessions.json */
     observer: observeMod, log: console.log, quiet: o.json
   });
   const hUrl = hc.hUrl, fetchHealth = hc.fetchHealth;
