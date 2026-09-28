@@ -34,9 +34,11 @@ const REAL_BRIEFS = path.join(ROOT, "data", "loop_briefs");
 const REAL_DIST = path.join(ROOT, "dist");
 const snapDir = (p) => fs.existsSync(p) ? fs.readdirSync(p).sort().join(",") : "(不存在)";
 const realBefore = { briefs: snapDir(REAL_BRIEFS), dist: snapDir(REAL_DIST) };
-/* ⚠ `backups/` 与 `archive/dev-out/` 两档**没有重定向开关**（`ROOT` 写死，见 `cleanup.js`）⇒
+/* ⚠ `backups/` 与 `archive/dev-out/` 两档**此前没有重定向开关**（`ROOT` 写死，见 `cleanup.js`）⇒
  *   本节第 2 组只能跑 `cleanup.js` 的**默认（只报不做）**与 `--only=dist-zips`。用"真 `backups/` 的
- *   文件名集合逐字未变"把这件事钉住：谁哪天给那两档加了 `--apply`，这里会红。 */
+ *   文件名集合逐字未变"把这件事钉住：谁哪天给那两档加了 `--apply`，这里会红。
+ *   ★ N164 起扫描根可重定向（`DSH_CLEAN_ROOT`）⇒ 那三档（`backups`/`devout`/`cutbak`）在 §10 有了**真靶子**；
+ *   本节这条"真 `backups/` 逐字未变"照旧留着（它守的是"做删除用例必须重定向"这条纪律）。 */
 const REAL_BACKUPS = path.join(ROOT, "backups");
 const backupsBefore = snapDir(REAL_BACKUPS);
 
@@ -337,4 +339,35 @@ chk("★ N144 负向（不许进删除计划）：那三个文件名**一个都�
       !/corrupt-|shapes-bad/.test(String(o).split("报告")[0] || ""); })(),
   "计划段含文件名=" + /corrupt-|\.tmp|shapes-bad/.test(plan144) + " / `--only=briefs --apply` 后盘上留证仍是 3 个");
 try { fs.rmSync(evTmp144, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+
+sec("10. ★N164：`cutbak` / `backups` / `devout` 三档的**年龄闸**（扫描根可重定向 ⇒ 这三档第一次有真靶子）");
+/* 来历（实测 2026-09-29）：在真仓里放一个刚创建 1 秒的 `tools/_probe_fresh.bak-cutblock`，`node scripts/cleanup.js --only=cutbak`
+ *   立刻把它列进**删除计划** —— 而它是 `cut_block.js` 那一刀的**回滚副本**（"验证通过后应删"里的"验证通过"**没有机器判据**）
+ *   ⇒ 一条 `--apply` 就能在手术中途把唯一副本删掉。本仓对其它回滚副本的处置正相反（`loop_botched/*.patch` = 本项没有删除档位）。
+ *   ⚠ 这三档此前**没法测**（扫描根写死 `ROOT`，见本文件上面的注释）⇒ N164 顺手加了 `DSH_CLEAN_ROOT`（与 N88 的 `DSH_DIST_DIR` 同形）。 */
+const OLD10 = new Date(Date.now() - 60 * 86400000);
+const mk10 = (p, txt, old) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, txt, "utf8"); if (old) fs.utimesSync(p, OLD10, OLD10); };
+const R10 = path.join(tmp, "root10");
+mk10(path.join(R10, "tools", "fresh.bak-cutblock"), "刚切完、还没验", false);
+mk10(path.join(R10, "tools", "old.bak-cutblock"), "早就验过了", true);
+mk10(path.join(R10, "backups", "new.bak"), "新备份", false);
+mk10(path.join(R10, "backups", "old.pre400"), "旧备份", true);
+mk10(path.join(R10, "archive", "dev-out", "new.log"), "新日志", false);
+mk10(path.join(R10, "archive", "dev-out", "old.log"), "旧日志", true);
+const out10 = cleanTxt(["--days=30"], { DSH_CLEAN_ROOT: R10 }), plan10 = out10.split("报告")[0] || "";
+chk("★ N164：旧的进计划、**刚创建的那三份不进**（`cutbak` 旧实现**没有**年龄闸 ⇒ 实测 1 秒前的留档立刻进计划）；且打印出**扫描根**",
+  /\[cutbak\] .*old\.bak-cutblock/.test(plan10) && !/\[cutbak\] .*fresh\.bak-cutblock/.test(plan10) &&
+  /\[backups\] .*old\.pre400/.test(plan10) && !/\[backups\] .*new\.bak/.test(plan10) &&
+  /\[devout\] .*old\.log/.test(plan10) && !/\[devout\] .*new\.log/.test(plan10) && /扫描根被 `DSH_CLEAN_ROOT` 重定向/.test(out10),
+  (plan10.split("\n").filter(l => /\[(cutbak|backups|devout)\]/.test(l)).join(" ｜ ") || "（计划段没有这三档）").slice(0, 190));
+const app10 = cleanTxt(["--apply", "--days=30"], { DSH_CLEAN_ROOT: R10 });
+chk("★ N164：`--apply` **只删旧的**（三份刚创建的原样还在）—— 回滚副本不会被一条 `--apply` 带走",
+  !fs.existsSync(path.join(R10, "tools", "old.bak-cutblock")) && fs.existsSync(path.join(R10, "tools", "fresh.bak-cutblock")) &&
+  !fs.existsSync(path.join(R10, "backups", "old.pre400")) && fs.existsSync(path.join(R10, "backups", "new.bak")) &&
+  !fs.existsSync(path.join(R10, "archive", "dev-out", "old.log")) && fs.existsSync(path.join(R10, "archive", "dev-out", "new.log")) &&
+  /扫描根被 `DSH_CLEAN_ROOT` 重定向/.test(app10),
+  "旧的三份已删=" + !fs.existsSync(path.join(R10, "tools", "old.bak-cutblock")) + " / 新的三份还在=" +
+    (fs.existsSync(path.join(R10, "tools", "fresh.bak-cutblock")) && fs.existsSync(path.join(R10, "backups", "new.bak")) && fs.existsSync(path.join(R10, "archive", "dev-out", "new.log"))));
+chk("★ N164 负向（守卫不许空转）：`--days=9999` ⇒ 三档**一个都不进计划**（年龄闸真的按 `--days` 走）",
+  !/\[(cutbak|backups|devout)\]/.test((cleanTxt(["--days=9999"], { DSH_CLEAN_ROOT: R10 }).split("报告")[0] || "")), "9999 天的计划里三档都为空");
 H.done();

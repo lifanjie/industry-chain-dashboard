@@ -21,7 +21,8 @@
  *   dist-zips   `dist/*.zip` / `*.sha256` 中**除最新一个之外**的（最新那个可能正是要给服务器用的）；
  *               ⚠ 目录可用 `DSH_DIST_DIR` 重定向（默认 `<仓库>/dist`）—— 给测试与"清外部产物"用（§N88）
  *   backups     `backups/**` 里 `*.bak`、`*.bak-*`、`*.pre400`、`*.tar.gz`（30 天前）—— 迁移前副本
- *   cutbak      仓库里的 `*.bak-cutblock`（tools/cut_block.js 的手术留档，验证通过就该删）
+ *   cutbak      仓库里的 `*.bak-cutblock`（tools/cut_block.js 的手术留档，**> --days 天**才进计划：
+ *               `cut_block.js` 的**回滚副本**，"验证通过"没有机器判据 ⇒ 刚切完的那一份绝不能被一条 `--apply` 带走）
  *   devout      `archive/dev-out/**` 里 30 天前的 `*.log`（历史输出，AGENTS §1 已列为"可重生成"）
  *   park        停车区里**季度已结束 > `--days` 天**的文件（**只在 `--only=park` 时进计划**；先验 git）
  *
@@ -40,7 +41,12 @@
 const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
-const ROOT = path.resolve(__dirname, "..");
+/* ★ N164：**扫描根可重定向**（`DSH_CLEAN_ROOT`）—— 与 `DSH_DIST_DIR`（N88）同一个理由：`backups/`、
+ *   `archive/dev-out/` 与 `*.bak-cutblock` 三档此前**根本没法测**（扫描根写死 `ROOT`），而它们**会真删东西**。
+ *   ⚠ 只改"扫哪棵树"，不改任何删除判据；覆盖时会在报告里**打出扫描根**（免得人不知道它扫的是哪个目录）。
+ *   `HERE` = 代码所在（脚本/工具仍按它找），`ROOT` = 扫描根。 */
+const HERE = path.resolve(__dirname, "..");
+const ROOT = process.env.DSH_CLEAN_ROOT ? path.resolve(process.env.DSH_CLEAN_ROOT) : HERE;
 const args = process.argv.slice(2);
 /* ★ N70：**删档参数不许静默变松**。旧实现 `Number(("--days=").slice(7))` ⇒
  *   ① `--days=`（空串）被 `Number("")` 变成 **0** ⇒ "保留 30 天"变成"全都到期"（实测 0.41MB 的
@@ -120,9 +126,14 @@ listFiles(path.join(ROOT, "backups")).forEach(f => {
   }
 });
 
-/* ---- 拆分手术的留档 ---- */
+/* ---- 拆分手术的留档（`cut_block.js` 的**回滚副本**）----
+ *   ★ N164：**加年龄闸**。实测（2026-09-29）：刚创建 1 秒的 `tools/_probe_fresh.bak-cutblock` **立刻进了删除计划**
+ *   —— 而它是那一刀的**回滚副本**（"验证通过后应删"里的"验证通过"**没有任何机器判据**）⇒ 一条
+ *   `node scripts/cleanup.js --apply` 就可能在手术中途把唯一副本删掉。这与本仓对**其它**回滚副本的处置相反
+ *   （`loop_botched/*.patch` 是「清理器**不删**（本项没有删除档位）」）。现在与 `backups`/`devout` 同一档：
+ *   `> --days` 天（默认 30）才进计划。 */
 ["src", "test", "tools", "scripts", "public"].forEach(d => {
-  listFiles(path.join(ROOT, d)).forEach(f => { if (/\.bak-cutblock$/.test(f)) add("cutbak", f, "cut_block.js 的手术留档（验证通过后应删）"); });
+  listFiles(path.join(ROOT, d)).forEach(f => { if (/\.bak-cutblock$/.test(f) && ageDays(f) > DAYS) add("cutbak", f, "cut_block.js 的手术留档（> " + DAYS + " 天，验证通过后才该删）"); });
 });
 
 /* ---- archive/dev-out：30 天前的历史日志 ---- */
@@ -137,7 +148,9 @@ listFiles(path.join(ROOT, "archive", "dev-out")).forEach(f => {
  * ==========================================================================*/
 /* 「停车区在哪、什么算停着的季度文件」的唯一真相源在归档器里 ⇒ 问它，不在这儿抄一份正则 */
 const PARK = (function () {
-  const script = path.join(ROOT, "scripts", "archive_roadmap.js");
+  /* ★ N164：扫描根被重定向时**不碰停车区**（它住在真仓库里）—— 免得"扫描根"与"停车区"各指一棵树。 */
+  if (ROOT !== HERE) return { skipped: "扫描根被重定向（`DSH_CLEAN_ROOT`）⇒ 停车区（在真仓库里）本次不参与" };
+  const script = path.join(HERE, "scripts", "archive_roadmap.js");
   if (!fs.existsSync(script)) return { error: "找不到 scripts/archive_roadmap.js" };
   try { return JSON.parse(execFileSync(process.execPath, [script, "--list-park"], { encoding: "utf8", maxBuffer: 1 << 22 })); }
   catch (e) { return { error: e.message }; }
@@ -179,6 +192,8 @@ const parkBlocked = parkPlan.filter(x => !x.inGit);
 const cats = {};
 plan.forEach(x => { cats[x.cat] = cats[x.cat] || { n: 0, bytes: 0 }; cats[x.cat].n++; cats[x.cat].bytes += x.bytes; });
 console.log("清理计划（" + (APPLY ? "APPLY 模式" : "dry-run") + "，" + DAYS + " 天前的算旧）：");
+/* ★ N164：扫描根被重定向时**必须打出来**（否则人看不出这份计划扫的是哪棵树）。 */
+if (ROOT !== HERE) console.log("  ⚠ 扫描根被 `DSH_CLEAN_ROOT` 重定向到：" + ROOT + "（代码仍在 " + HERE + "；停车区不参与）");
 console.log("");
 Object.keys(cats).forEach(c => console.log("  " + c.padEnd(11) + cats[c].n.toString().padStart(4) + " 个  " + mb(cats[c].bytes)));
 const total = plan.reduce((s, x) => s + x.bytes, 0);
@@ -285,7 +300,8 @@ console.log("  · 数据根留证：" + (ROOT_EV.error ? ROOT_EV.error : ROOT_EV
 if (!ROOT_EV.error) console.log("      ⚠ 都是**不可重生成**的现场：`.corrupt-*`/`.shape-*` = 当时那份的**原样副本**、" +
   "`.tmp` = 写台账没做完的痕迹、`.conflict-*` 用 `node scripts/loop.js --merge-conflicts` 并回、`loop.lock` 用 `--break-lock` 处置 " +
   "⇒ `npm run loop:status` 的 `rootEvidence` 与这里**同源**；要清只能人工确认已处理之后自己删");
-if (PARK.error) console.log("  · 停车区：读不出来（" + PARK.error + "）");
+if (PARK.skipped) console.log("  · 停车区：" + PARK.skipped);
+else if (PARK.error) console.log("  · 停车区：读不出来（" + PARK.error + "）");
 else if (!PARK.exists) console.log("  · 停车区 backups/roadmap-archive/：**不存在**（保留期还没移出过任何季度）");
 else console.log("  · 停车区 backups/roadmap-archive/：" + PARK.quarters.length + " 季 / " + PARK.all.length + " 个文件 / " +
   mb(PARK.mdBytes + PARK.gzBytes) + "（未压缩 .md " + PARK.md.length + " 个 " + mb(PARK.mdBytes) +

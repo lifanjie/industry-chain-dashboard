@@ -1265,3 +1265,42 @@ N154 的形态正是这个：某一轮留下半成品 ⇒ **之后每一轮**都
 ③ `test_cyq.js` 在空数据根下 **197 → 134 且 exit 1** ⇒ 判"没跑通"是对的，但它顺带说明"部分跑完就崩"这条路
    在别的套件里也可能存在（本轮 24 个里只有它）；
 ④ 上游那条 blocker 仍在；⑤ 主文件 roadmap **1268/1500**（本节加完后的实测）。
+
+## 三百六十九、清理器唯一没有年龄闸的一档：刚切完 1 秒的**回滚副本**立刻进删除计划（N164）（2026-09-29）
+
+**先观测**：`git log -1` = `70acd7b`（N163）、`git status --porcelain` **空**。
+
+**这轮核什么**（唯一会真删东西的入口）：`cleanup.js` 六档 —— `dist-zips`/`briefs`/`park` 各有守卫，
+`backups`/`devout` 有年龄闸，**只有 `cutbak` 两样都没有**。实测（在真仓放一个刚建的探针文件，跑完即删）：
+
+| 判据命令 | 实测（改前） |
+|---|---|
+| `node scripts/cleanup.js --only=cutbak` | `· [cutbak] tools\_probe_fresh.bak-cutblock（0.00 MB，cut_block.js 的手术留档（验证通过后应删））` ⇒ **刚创建 1 秒**的文件进了删除计划 |
+| 它是什么 | `cut_block.js` 那一刀的**回滚副本**（"验证通过"**没有任何机器判据**）⇒ 一条 `--apply` 就能在手术中途带走唯一副本 |
+| 与本仓其它回滚副本的处置 | **正相反**：`loop_botched/*.patch` 是「本项**没有**删除档位」，报告明说"要清只能人工确认已取回之后自己删" |
+
+**改了什么**：
+
+| | 改后 |
+|---|---|
+| `cutbak` | 加**年龄闸**（与 `backups`/`devout` 同一档：`> --days` 天，默认 30 才进计划） |
+| 可测性 | 加 `DSH_CLEAN_ROOT`（扫描根重定向，与 N88 的 `DSH_DIST_DIR` 同形）—— 这三档此前**根本没法测**（扫描根写死 `ROOT`，本套件自己的注释就写着"没开关"）；覆盖时报告**打出扫描根**，且停车区不参与 |
+
+**实测（修后）**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_cleanup.js` | **32 项通过**（29 → 32：§N164 三条，全部在重定向的临时树里做真删除） |
+| 其中「旧的进计划、刚建的不进」 | `[backups] old.pre400` / `[cutbak] old.bak-cutblock` / `[devout] old.log` 在计划里；三份**刚创建**的全不在；并打出扫描根 |
+| 其中「`--apply` 只删旧的」 | 旧的三份已删=true / 新的三份还在=true |
+| 其中负向「`--days=9999`」 | 三档一个都不进计划 |
+| 负向对照（拿掉 `ageDays(f) > DAYS`） | **2 项红**（刚建的那份进计划、`--apply` 把它带走），改回即绿 |
+| `test_archive_park` / `test_constraints` / `test_loop_regressions` / `lint` | 全通过 |
+| `npm run check` | **exit 0**（29 条命令） |
+
+**判据命令**：`node test/test_loop_cleanup.js` · `node scripts/cleanup.js`（dry-run）· `npm run check`。
+
+**还剩什么**：① `backups/` 的匹配仍是**文件名**判据（`*.bak/*.bak-*/*.pre400/*.tar.gz`）⇒ 那 4 个目录（实测 85MB）
+   照旧"判据碰不到"，本轮只让它**可测**、没动它的判据（逐目录退役判据在 `docs/停车区清理方案.md` §3）；
+② `cutbak` 的"验证通过"仍是**人的判断**（年龄只是代理）——真要做成机器判据得让 `cut_block.js` 写一份"已验证"的凭据，
+   那是另一轮；③ 上游那条 blocker 仍在；④ 主文件 roadmap **1307/1500**（本节加完后的实测）。

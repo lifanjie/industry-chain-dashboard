@@ -1047,6 +1047,24 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N164（清理器唯一**没有年龄闸**的一档：刚切完 1 秒的 `*.bak-cutblock`（那一刀的**回滚副本**）立刻进删除计划；顺带给三档补上真靶子；2026-09-29）**：
+  起因（把"唯一会真删东西的入口"再核一遍）：`cleanup.js` 共六档 —— `dist-zips`/`briefs`/`park` 各有守卫，
+  `backups`/`devout` 有年龄闸，**只有 `cutbak` 既没有年龄闸、也没有任何判据**。实测（在真仓里放一个刚建的探针文件，
+  跑完即删）：`node scripts/cleanup.js --only=cutbak` 立刻把它列进计划 ——
+  `· [cutbak] tools\_probe_fresh.bak-cutblock（0.00 MB，cut_block.js 的手术留档（验证通过后应删））`，
+  而它是 `cut_block.js` 那一刀的**回滚副本**（"验证通过"**没有任何机器判据**）⇒ 一条 `node scripts/cleanup.js --apply`
+  就可能在手术中途把唯一副本带走。这与本仓对**其它**回滚副本的处置正相反（`loop_botched/*.patch` = 「本项**没有**删除档位」）。
+  修法（两处）：
+    ① `cutbak` 加**年龄闸**（与 `backups`/`devout` 同一档：`> --days` 天，默认 30 才进计划），抬头那行也改准；
+    ② 顺手补**可测性**：`backups`/`devout`/`cutbak` 三档此前**根本没法测**（扫描根写死 `ROOT` —— 本套件自己的注释
+       就写着这条"没开关 ⇒ 只能钉真目录逐字未变"）⇒ 加 `DSH_CLEAN_ROOT`（与 N88 的 `DSH_DIST_DIR` 同形），
+       覆盖时报告里**打出扫描根**，且**停车区不参与**（它住在真仓库里，免得"扫描根"与"停车区"各指一棵树）。
+  常驻化：`test/test_loop_cleanup.js` §10（3 项，全部在重定向的临时树里做真删除）：
+    ① 旧的进计划、**刚创建的三份不进**（且打出扫描根）；② `--apply` **只删旧的**、三份新的原样还在；
+    ③ 负向：`--days=9999` ⇒ 三档一个都不进计划（年龄闸真的按 `--days` 走）。
+  负向对照：把 `cutbak` 的 `ageDays(f) > DAYS` 拿掉 ⇒ **2 项红**（刚建的那份进计划、`--apply` 把它带走）。改回即绿。
+  实测：`node test/test_loop_cleanup.js` ⇒ **32 项全通过**（29 → 32）；`node test/test_archive_park.js` /
+  `test_constraints.js` / `test_loop_regressions.js` ⇒ 全通过；`node scripts/lint.js` ⇒ 通过；`npm run check` ⇒ exit 0。
 - **N163（把 N162 那类"假红"扫一遍：24 个套件在**空数据根**下的运行期项数；并让「基线偏松」看得见；2026-09-29）**：
   起因（N162 只修了一个例子，得知道还有几个）：`assert_counts` 自己的注释靠一条假设 ——「数据缺失时套件是
   **直接崩**（exit 1）而不是'少跑几项'」，而 N162 实测 `test_dashboard.js` 恰好是反例（无持仓 ⇒ 586 → 583、exit 0）
