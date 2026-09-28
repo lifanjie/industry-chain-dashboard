@@ -534,5 +534,70 @@ chk("★ N132（端到端，真 CLI）：`--status` 与 `--status --json` 两面
   "（人看面含那行 = " + /`blocked`/.test(out132) + "；JSON attention " + ((j132 && j132.attention) || []).length + " 条 / needsHuman " + (j132 && j132.needsHuman) + "）");
 try { fs.rmSync(tmp132, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
+/* ---------------- N137. `--merge-conflicts --apply` 会写台账 ⇒ 它必须和真跑一样互斥 ----------------
+ * 来历（2026-09-28 自查）：三处代码注释/人看提示/文档都写着「`--merge-conflicts` 只看不写 ⇒ 不取锁」，
+ *   而它自己的 `--apply` 那一步就是 `saveLedger`（真写盘）。同一句话对**其中一条路径**成立、对另一条不成立，
+ *   正是本仓反复抓的那类缺陷（N133 的「只挂在 `npm run loop:a4` 上」同族）。N112 当年"不敢加锁"的理由是
+ *   "锁残留会把无人值守永久卡住"，而 N127 已把锁做成 **pid 死了就自愈接手** ⇒ 那个理由不再成立，
+ *   留下的是一个真竞态：真跑实例正处在"读台账 → 派生动作 → 写台账"中间时，并回把自己那份快照写回去。 */
+sec("N137 · `--merge-conflicts --apply` 会写台账 ⇒ 取并发锁（有人在跑就拒并回）；dry-run 仍不受限");
+const LK137 = require(P("src", "core", "loop_lock.js"));
+const R137 = (n, at) => ({ n: n, at: at, phase: "noop", issues: [], executed: [], ledger: { ok: true } });
+const tmp137 = fs.mkdtempSync(path.join(os.tmpdir(), "loopmc137-"));
+const mk137 = (sub, rounds, lock) => {
+  const d = path.join(tmp137, sub); fs.mkdirSync(d, { recursive: true });
+  CO.saveLedger(d, { version: 1, rounds: rounds }, {});
+  fs.writeFileSync(path.join(d, "loop_log.json.conflict-2026-09-28T00-00-00-000Z"),
+    JSON.stringify({ version: 1, rounds: [R137(3, "T3-ours")] }), "utf8");
+  if (lock) fs.writeFileSync(path.join(d, LK137.LOCK_NAME), lock, "utf8");
+  return d;
+};
+const run137 = (args) => require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js")].concat(args), { encoding: "utf8", timeout: 120000 });
+const jsn137 = (r) => { try { return JSON.parse(String(r.stdout || "").trim()); } catch (e) { return null; } };
+const snap137 = (d) => fs.readdirSync(d).sort().map(f => f + ":" + fs.statSync(path.join(d, f)).size).join("|");
+const led137 = (d) => { try { return JSON.parse(fs.readFileSync(path.join(d, "loop_log.json"), "utf8")).rounds.map(r => r.n).join(","); } catch (e) { return "读不出来"; } };
+const lockAt137 = (d) => path.join(d, LK137.LOCK_NAME);
+const LIVE137 = JSON.stringify({ pid: process.pid, host: require("os").hostname(), startedAt: "2026-09-28T10:00:00.000Z", heartbeatAt: "2026-09-28T10:05:00.000Z", round: 7 });
+const d137live = mk137("live", [R137(1, "T1"), R137(2, "T2")], LIVE137);
+const before137 = snap137(d137live);
+const o137live = run137(["--merge-conflicts", "--apply", "--dir=" + d137live]);
+const j137live = jsn137(run137(["--merge-conflicts", "--apply", "--json", "--dir=" + d137live]));
+chk("★ N137（端到端，真 CLI）：持有者 pid **还活着** ⇒ `--apply` **拒绝并回**（exit 4 = blocked）、台账与目录**一个字节没动**、**那把锁没被删**，并点名持有者",
+  o137live.status === 4 && !!j137live && j137live.ok === false && j137live.lockTaken === false && j137live.applied === false &&
+  /正在跑/.test(String(j137live.error)) && String(j137live.error).indexOf("pid " + process.pid) >= 0 &&
+  led137(d137live) === "1,2" && snap137(d137live) === before137 && fs.existsSync(lockAt137(d137live)),
+  "exit=" + o137live.status + " / 台账=" + led137(d137live) + " / 目录未变=" + (snap137(d137live) === before137) + " / 锁还在=" + fs.existsSync(lockAt137(d137live)));
+chk("★ N137：同一把活锁下 **dry-run 照跑**（锁只挡「写盘」那一步，用户明确要求 dry 不受限）—— 且它**一个锁文件都不建**",
+  (() => { const b = snap137(d137live), r = run137(["--merge-conflicts", "--dir=" + d137live]);
+    return r.status === 0 && /将追加 1 轮/.test(String(r.stdout)) && snap137(d137live) === b; })(),
+  "（dry-run 报「将追加 1 轮」且目录逐字节未变）");
+const d137clean = mk137("clean", [R137(1, "T1"), R137(2, "T2")], null);
+const o137clean = run137(["--merge-conflicts", "--apply", "--dir=" + d137clean]);
+const d137json = mk137("json", [R137(1, "T1"), R137(2, "T2")], null);
+const j137clean = jsn137(run137(["--merge-conflicts", "--apply", "--json", "--dir=" + d137json]));
+chk("★ N137 负向（守卫不许空转）：**没有锁**时照旧真并回（1,2 → 1,2,3），`lockTaken:true`、`lockNote:null`，且**跑完不留锁文件**（否则下一轮会被自己的残留挡住）",
+  o137clean.status === 0 && led137(d137clean) === "1,2,3" && !fs.existsSync(lockAt137(d137clean)) &&
+  fs.readdirSync(d137clean).some(f => /conflict/.test(f)) && !!j137clean && j137clean.applied === true && j137clean.lockTaken === true && j137clean.lockNote === null &&
+  led137(d137json) === "1,2,3" && !fs.existsSync(lockAt137(d137json)),
+  "exit=" + o137clean.status + " / 台账=" + led137(d137clean) + " / 锁残留=" + fs.existsSync(lockAt137(d137clean)) + " / applied=" + (j137clean && j137clean.applied));
+const d137dead = mk137("dead", [R137(1, "T1"), R137(2, "T2")],
+  JSON.stringify({ pid: 999999, host: require("os").hostname(), startedAt: "S", heartbeatAt: "H", round: 9 }));
+const o137dead = run137(["--merge-conflicts", "--apply", "--dir=" + d137dead]);
+chk("★ N137：持有者 pid **已不在** ⇒ **自愈接手**并真并回（「接手了一把陈旧锁」如实印出），跑完锁消失（N127 的自愈语义在这里同样成立）",
+  o137dead.status === 0 && led137(d137dead) === "1,2,3" && /陈旧锁/.test(String(o137dead.stdout)) && /自愈接手/.test(String(o137dead.stdout)) && !fs.existsSync(lockAt137(d137dead)),
+  "exit=" + o137dead.status + " / 台账=" + led137(d137dead) + " / 锁已放=" + !fs.existsSync(lockAt137(d137dead)));
+const d137force = mk137("force", [R137(1, "T1"), R137(2, "T2")], LIVE137);
+const o137force = run137(["--merge-conflicts", "--apply", "--break-lock", "--dir=" + d137force]);
+chk("★ N137：活锁 + 显式 `--break-lock` ⇒ 真并回（人明确要求接手那条路必须存在，否则一把判不了的锁会永久挡住并回）",
+  o137force.status === 0 && led137(d137force) === "1,2,3" && /显式/.test(String(o137force.stdout)) && !fs.existsSync(lockAt137(d137force)),
+  "exit=" + o137force.status + " / 台账=" + led137(d137force) + " / 锁已放=" + !fs.existsSync(lockAt137(d137force)));
+const d137bad = mk137("bad", [R137(1, "T1"), R137(2, "T2")], "{ 坏 JSON");
+const o137bad = run137(["--merge-conflicts", "--apply", "--dir=" + d137bad]), j137bad = jsn137(run137(["--merge-conflicts", "--apply", "--json", "--dir=" + d137bad]));
+chk("★ N137：锁文件**读不出来** ⇒ **判不了就不动**（exit 4、台账未动、锁未被删），并指路 `--break-lock`；`--json` 面仍是一个可直接 parse 的文档（N97 的纪律）",
+  o137bad.status === 4 && !!j137bad && j137bad.ok === false && String(j137bad.error).indexOf("break-lock") >= 0 &&
+  led137(d137bad) === "1,2" && fs.existsSync(lockAt137(d137bad)) && /break-lock/.test(String(o137bad.stdout)),
+  "exit=" + o137bad.status + " / 台账=" + led137(d137bad) + " / 锁还在=" + fs.existsSync(lockAt137(d137bad)));
+try { fs.rmSync(tmp137, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+
 H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

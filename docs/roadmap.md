@@ -895,7 +895,7 @@ waitsClock（会自己好） = data.chain-step ×20
 | 持有者 pid **已不在** | **自愈接手**（打印 + 记进本轮 `lockStale`）—— 无人值守不会因为一次崩溃永久停摆 |
 | 锁**读不出来** / 别的机器写的 / **判不了** pid 死活 | **拒绝**（判不了就宁可要人看），只留 `--break-lock` 这一条显式通道 |
 | 锁文件**写不进去**（数据根坏） | ⚠ **不当成"有人在跑"**：告警 + **继续跑**，让真实失败（台账写不成）自己报退出码 1（实测 N5 的夹具正是这种根） |
-| `--dry` / `--status` / `--merge-conflicts` | **不取锁**（只看不写，用户明确要求 dry 不受限） |
+| `--dry` / `--status` / `--merge-conflicts`（**默认 dry-run**） | **不取锁**（只看不写，用户明确要求 dry 不受限）—— ★ 第 110 轮（N137）纠正：这句话对 `--merge-conflicts --apply` **不成立**（它写台账），那条路径**自己取锁** |
 | `release()` | **只删自己的**（pid 对不上就不碰 —— 那正是这把锁要防的事） |
 
 ⚠ **这一轮自己踩了两个坑，都补了判据**：
@@ -1151,6 +1151,11 @@ N22 的自限**在连续几轮里都稳住了**（不再有任何 data 动作）
 随后 `--rebalance --apply --max-lines=2500` 无节可搬（7 片全在上限内：最大 2470），只重算了索引。
 核过：主文件 + 7 片共 **339 节、零重复**；`constraints` 判 ✓（主文件 1151/1500、单片最大 2470/2500）。
 
+**还剩什么**：① 那条 blocker 的成因仍在上游（东财限流/降级、快照整轮失败、18/20 存档覆盖）—— 现在**三个面**都点着它
+（诊断里是 blocker、聚合面报 blocked 轮次、`repeats` 报连续 4 轮），却**没有一个白名单内动作**，这是设计；
+② 余量：`loop_verify.js` **209/212**、`test_loop.js` **264/266**、`loop_diag.js` **346/383**、
+   `night_core.js` **432/433**、`test_picks.js` **4114/4115**（后两处非环路）。
+
 ## 三百三十八、**本地门禁不跑真 git 往返** —— `npm run check` 与 `deploy/ci.sh` 的两份清单不是互含的（N133）（2026-09-28）
 
 **先观测**：`git log -1` = `ee5b4fb`（N132）、`git status --porcelain` **空**；
@@ -1222,6 +1227,11 @@ deploy/ci.sh 的 node 命令 32 条 | npm run check 的命令 29 条
 
 **判据命令**：`node test/test_constraints.js` · `npm run check` · （对照）`deploy/ci.sh` 与 `package.json` 的 `scripts.check`。
 
+**还剩什么**：① 两份清单现在是**互含**的（"只 CI 跑"= 0 条），有守卫盯着；② 上游那条 blocker 仍在（东财限流/降级、
+   快照整轮失败、18/20 存档覆盖）——三个面都点着它而白名单里没有动作，这是设计；③ 余量：`loop_verify.js` **209/212**、
+   `test_loop.js` **264/266**、`loop_diag.js` **346/383**、`night_core.js` **432/433**、`test_picks.js` **4114/4115**；
+   ④ 主文件 roadmap **1247/1500**（再几轮触顶时用 `--keep=22 --apply`，不放宽上限）。
+
 ## 三百四十、同一个 agent 命令**一轮里起了 N 次**（N 条 `agent.dossier` 都对着同一份证据包）（N135）（2026-09-28）
 
 **先观测**：`git log -1` = `fdff6f5`（N134）、`git status --porcelain` **空**；
@@ -1262,6 +1272,10 @@ agent 命令被调用次数 = 3
 | `node scripts/lint.js` / `npm run check` | ✓ 6 条规则 / **exit 0** |
 
 **判据命令**：`node test/test_loop_safety.js` · `node scripts/loop.js --once --dry --health-session=auto` · `npm run check`。
+
+**还剩什么**：① 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）——三个面都点着它、白名单里没有动作，这是设计；
+② 余量：`loop_verify.js` **209/212**、`test_loop.js` **264/266**、`loop_diag.js` **346/383**、`loop_act.js` **299/316**、
+   `night_core.js` **432/433**、`test_picks.js` **4114/4115**；③ 主文件 roadmap 触顶时用 `--keep=22 --apply` 归档，不放宽上限。
 
 ## 三百四十一、"为什么非 0"只在 `error` 里，而**没有任何动作会印 `error`**（N136）（2026-09-28）
 
@@ -1305,16 +1319,62 @@ agent 命令被调用次数 = 3
 ② 余量：`loop_verify.js` **209/212**、`test_loop.js` **264/266**、`loop_act.js` **309/316**、`loop_diag.js` **346/383**、
    `night_core.js` **432/433**、`test_picks.js` **4114/4115**；③ 主文件 roadmap 触顶时用 `--keep=22 --apply` 归档。
 
+## 三百四十二、`--merge-conflicts --apply` **会写台账却不取锁** —— 而那句话对 dry-run 成立、对它不成立（N137）（2026-09-28）
+
+**先观测**：`git log -1` = `3ea2b10`（N136）、`git status --porcelain` **空**；
+`node scripts/loop.js --once --dry --health-session=auto` ⇒ 第 **43** 轮、工作区干净、门禁探针 lint 全绿、
+存档 **20** 天（20260906 → 20260928，资金流缺口 **3** 天）、产物 **13** 步、健康 **error**（东财限流降级腾讯 329 只 等 6 项）、
+诊断 **5** 条（blocker 1 / warn 1 / info 3）、计划 **2** 条（data 0 / code 0 / agent 2）、exit **0**；
+`npm run loop:status` ⇒ 台账 **42** 轮、需要人工确认 **3** 项、最近 10 轮里 **4** 轮 blocked。
+
+**找到了什么**（读 `mergeConflicts()` 时对着文案核代码）：三处注释/提示/文档都写着
+「`--merge-conflicts` **只看不写** ⇒ **不取锁**」——`scripts/loop.js` 取锁那段的注释、`--status` 里"拒绝开跑"那句提示、
+`src/core/loop_lock.js` 的文件头纪律（外加方案 §N127 段与 §三百三十二 的表格）。而 `mergeConflicts()` 自己那句
+`--apply` 就是 `loop_ledger.saveLedger`（**真写盘**，与真跑同一份实现）⇒ 同一句话对**其中一条路径**成立、
+对另一条**不成立**（N133「只挂在 `npm run loop:a4` 上」同族）。
+
+N112 当初"不敢加锁"的理由是「锁残留会把无人值守永久卡住」——**N127 已把锁做成 pid 死了就自愈接手**，
+那个理由不再成立；剩下的是一个真竞态：真跑实例正处在「读台账 → 派生动作 → 写台账」中间时，
+并回把**自己那份快照**写回去（`saveLedger` 的并回只在"盘上出现我们没见过的轮次"时兜底，
+而并回**前**的窗口里两边的读-改-写是交错的）。
+
+**做了什么**（`scripts/loop.js` 一处 + 五处文案纠正）：
+
+| 情形 | 改前 | 改后 |
+|---|---|---|
+| `--merge-conflicts --apply` 且有人在跑（pid 活着） | 照写台账（与真跑实例的读-改-写交错） | **拒绝并回**：exit **4**、`ok:false`、`applied:false`、`lockTaken:false`，**台账与目录一个字节都不动、锁也不删**，文案点名持有者 |
+| 同上，锁**读不出来** / 别的机器 / 判不了 | 照写 | 拒绝 + 指路 `--break-lock`（判不了就不动） |
+| 持有者 pid **已不在** | 照写 | **自愈接手**（打印「接手了一把陈旧锁」）+ 真并回 |
+| 锁文件**写不进去**（数据根坏） | 照写 | 与真跑同一处置：告警 + 继续（不当成"有人在跑"），让写台账那步自己报错 |
+| `--dry`（默认）/ `--status` | 不取锁 | **照旧不取锁、一个锁文件都不建**（用户明确要求 dry 不受限） |
+| 放锁 | — | 在 `finally` 里（异常路径也放；`--json` 下**一个字都不印**，stdout 只许一个 JSON 文档） |
+
+**实测**（探针，仓库外临时根、六种场景；`node scripts/loop.js` 真 spawn）：
+
+| 场景 | 实测 |
+|---|---|
+| 活锁（`pid` = 本进程） | exit **4** / 台账 `1,2` 未动 / 目录逐字节未变 / **锁还在** / 点名持有者（pid · 主机 · 起于 · 心跳 · 第几轮） |
+| 同一把活锁 + dry-run | exit **0**、如实报「将追加 **1 轮**」，目录逐字节未变（**一个锁文件都不建**） |
+| 同一把活锁 + `--json` | stdout **可直接 parse**：`ok:false` / `lockTaken:false` / `error` 点名持有者 |
+| 无锁 | exit **0**、`1,2 → 1,2,3`、**跑完不留锁**（留证文件仍在） |
+| dead pid `999999` | exit **0**、真并回、印「自愈接手」、跑完锁消失 |
+| 活锁 + `--break-lock` | exit **0**、真并回（人明确要求接手那条路必须存在） |
+| 坏锁（`{ 坏 JSON`） | exit **4**、台账未动、锁未被删、`error` 里带 `break-lock` |
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_ledger_view.js` | **76 项通过**（70 → 76：§N137 六条 —— 活锁拒并回（exit 4 + 台账/目录未变 + 锁未删 + 点名持有者）/ **同一把活锁下 dry-run 照跑且一个锁文件都不建** / 负向：无锁照旧真并回且不留锁 / 死 pid 自愈接手 / `--break-lock` 显式接管 / 坏锁判不了就不动且 `--json` 仍可直接 parse） |
+| 其余相邻套件 | `loop` 56 · `safety` 72 · `round` 44 · `cli` 29 · `ledger_facts` 72 · `manual_cli` 25 · `cleanup` 27 · `docs` 8 —— 全绿 |
+| `node scripts/lint.js` / `npm run check` | ✓ 6 条规则 / **exit 0** |
+
+**顺带修掉一处文档缺陷**：`§三百四十一` 末尾**串进了另外三轮的「还剩什么」**（N135/N134/N132 各一段，
+还带着各自的过期数字 —— `loop_act.js` **299/316**、主文件 roadmap **1247/1500**），而它们**自己的小节里一段都没有**
+⇒ 读者在 N136 那节会看到四段口径互相矛盾、且没有任何身份标记的"现状"。已按内容**各归其位**
+（N132 → `§三百三十七` 末、N134 → `§三百三十九` 末、N135 → `§三百四十` 末），主文件 **1320 → 1321 行**、零丢失。
+
+**判据命令**：`node test/test_loop_ledger_view.js` · `node scripts/loop.js --merge-conflicts --json`（只读面）· `npm run check`。
+
 **还剩什么**：① 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）——三个面都点着它、白名单里没有动作，这是设计；
-② 余量：`loop_verify.js` **209/212**、`test_loop.js` **264/266**、`loop_diag.js` **346/383**、`loop_act.js` **299/316**、
-   `night_core.js` **432/433**、`test_picks.js` **4114/4115**；③ 主文件 roadmap 触顶时用 `--keep=22 --apply` 归档，不放宽上限。
-
-**还剩什么**：① 两份清单现在是**互含**的（"只 CI 跑"= 0 条），有守卫盯着；② 上游那条 blocker 仍在（东财限流/降级、
-   快照整轮失败、18/20 存档覆盖）——三个面都点着它而白名单里没有动作，这是设计；③ 余量：`loop_verify.js` **209/212**、
-   `test_loop.js` **264/266**、`loop_diag.js` **346/383**、`night_core.js` **432/433**、`test_picks.js` **4114/4115**；
-   ④ 主文件 roadmap **1247/1500**（再几轮触顶时用 `--keep=22 --apply`，不放宽上限）。
-
-**还剩什么**：① 那条 blocker 的成因仍在上游（东财限流/降级、快照整轮失败、18/20 存档覆盖）—— 现在**三个面**都点着它
-（诊断里是 blocker、聚合面报 blocked 轮次、`repeats` 报连续 4 轮），却**没有一个白名单内动作**，这是设计；
-② 余量：`loop_verify.js` **209/212**、`test_loop.js` **264/266**、`loop_diag.js` **346/383**、
-   `night_core.js` **432/433**、`test_picks.js` **4114/4115**（后两处非环路）。
+② 并发面还剩一处**有意留的窗口**：`saveLedger` 的"并回前再读一次"之外那个微秒级竞态（N112 的取舍）；
+③ 余量：`loop_verify.js` **209/212**、`test_loop.js` **264/266**、`loop_act.js` **309/316**、`loop_diag.js` **346/383**、
+   `night_core.js` **432/433**、`test_picks.js` **4114/4115**；④ 主文件 roadmap **1321/1500**。

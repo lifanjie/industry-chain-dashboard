@@ -166,7 +166,8 @@ function help() {
     "  --list-actions          打印动作白名单与风险档后退出",
     "  --merge-conflicts       把并发留证（`loop_log.json.conflict-*`）里停着的轮次**并回**台账（★ N112：",
     "                          默认 **dry-run 不写盘**；撞号会改号并如实记 `renumberedFrom`；",
-    "                          ⚠ 判不了就不动：台账或留证读不出来 ⇒ 拒绝执行）",
+    "                          ⚠ 判不了就不动：台账或留证读不出来 ⇒ 拒绝执行；",
+    "                          ★ N137：`--apply` 会写台账 ⇒ 它和真跑一样取并发锁（有人在跑 ⇒ 退出码 4，一个字节都不动））",
     "  --apply                 只配 `--merge-conflicts` 用：**真写盘**（单独给它会被拒绝，绝不静默忽略）",
     "  --break-lock            ★ N127：显式接管一把**读不出来 / 判不了持有者死活 / 别的机器写的**锁；",
     "                          默认这些情形一律**拒绝开跑**（判不了就宁可要人看），持有者 pid 已不在时自动接手",
@@ -597,44 +598,87 @@ function showStatus(o) {
  *  而"怎么并回去"此前**没有工具**（`data/` 又不许手改）⇒ 台账会一直"不完整"（`--status` 会点名）。
  *  本命令只做三件事：**读盘 → 并（`loop_ledger.mergeRounds` 是唯一实现）→ 如实报**（默认 dry-run 不写）。
  *  ⚠ **判不了就不动**：台账读不出来、或有留证读不出来 ⇒ `--apply` 拒绝执行（宁可不动，不要半懂地写）。
- *  ⚠ 留证文件**不删**（它们是不可重生成的现场证据）：并回后由人核对再自行清理 —— 与 `cleanup.js` 的默认不删同一纪律。 */
+ *  ⚠ 留证文件**不删**（它们是不可重生成的现场证据）：并回后由人核对再自行清理 —— 与 `cleanup.js` 的默认不删同一纪律。
+ *  ★ N137：`--apply` **会写台账** ⇒ 它和真跑一样**要取并发锁**（有人在跑 ⇒ 退出码 4，一个字节都不动）。
+ *   默认的 dry-run 仍然只看不写、不取锁（用户明确要求 dry 不受限）。 */
 function mergeConflicts() {
   const o = parse(), dir = o.dir || DATA, APPLY = HAS("--apply");
   const LL = require("../src/core/loop_ledger.js");
-  const led = LL.loadLedger(dir, { readOnly: true });      /* ⚠ 只读：这个命令**绝不**去改名/隔离别人的台账 */
-  const cf = conflictFacts(dir, led.rounds);
-  const out = { dir: dir, ledgerRounds: led.rounds.length, files: cf.files.length, parked: cf.rounds,
-    unreadable: cf.unreadable, collisions: cf.collisions, skipped: 0, added: 0, renumbered: [], applied: false, ok: true, error: null, note: null };
-  if (led.error && !led.rounds.length) { out.ok = false; out.error = "台账读不出来（" + String(led.error).slice(0, 120) + "）⇒ 不动"; }
-  else if (!cf.files.length) { out.note = "数据根里没有并发留证 ⇒ 不需要并回"; }
-  else if (cf.unreadable.length) { out.ok = false; out.error = cf.unreadable.length + " 份留证读不出来（" + cf.unreadable.join("、") + "）⇒ 判不了就不动"; }
-  else {
-    const incoming = [];
-    cf.files.forEach(f => { try { const j = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")); (j.rounds || []).forEach(r => incoming.push(r)); } catch (e) { /* 上面已拦 */ } });
-    const m = LL.mergeRounds(led.rounds, incoming);
-    out.skipped = m.skipped.length; out.added = m.added.length; out.renumbered = m.renumbered;
-    if (APPLY && m.added.length) {
-      const w = LL.saveLedger(dir, { version: 1, rounds: m.rounds }, {});
-      out.applied = !!w.ok; out.ok = !!w.ok;
-      if (!w.ok) out.error = String(w.error || "写入失败");
-      else { out.ledgerRounds = w.rounds; if (w.merged) out.note = "写回时**又撞车了** ⇒ 已再次并回（alien=" + w.merged.alien.join("、") + "）"; }
+  /* ★ N137：**`--apply` 会写台账** ⇒ 它必须和真跑一样互斥。旧实现（与三处文档/提示）都写着
+   *   "`--merge-conflicts` 只看不写 ⇒ 不取锁" —— 那句对 **dry-run** 成立、对 `--apply` **不成立**
+   *   （`saveLedger` 就在下面）。N112 当初"不敢加锁"的理由是"锁残留会把无人值守永久卡住"，
+   *   而 N127 已经把锁做成 **pid 死了就自愈接手** ⇒ 那个理由不再成立；留下的是一个真竞态：
+   *   真跑实例正处在"读台账 → 派生动作 → 写台账"中间时，本条命令把**自己那份快照**写回去
+   *   （`saveLedger` 的并回只在"盘上出现我们没见过的轮次"时兜底，而并回**前**的窗口里两边的
+   *   读-改-写是交错的）。判不了/有人在跑 ⇒ **拒绝并回**（退出码 4 = blocked，要人来看），
+   *   与"取不到锁就不开跑"同一条纪律；`--dry` 仍然一条字节都不写、也**不取锁**（用户明确要求）。 */
+  let lockMod = null, lockHeld = false, lockNote = null;
+  if (APPLY) {
+    lockMod = require("../src/core/loop_lock.js");
+    const got = lockMod.acquire(dir, { breakLock: o.breakLock });
+    lockHeld = got.ok === true;
+    if (!lockHeld && got.writeFailed && !got.held) {
+      /* 与 `main()` 同一处置：数据根坏到写不下锁文件 ⇒ 报"有人在跑"是假话，继续跑，让写台账自己报错。 */
+      lockNote = "⚠ 取不到并发锁（" + got.why + "）⇒ 本次并回**没有互斥保护**（这个数据根坏到写不下锁文件）；继续，写台账那一步会如实报错";
+    } else if (!lockHeld) {
+      const why = "本轮**不并回**：" + got.why + (got.holder ? "（持有者：" + lockMod.holderText(got.holder) + "）" : "") +
+        " ⇒ 并回会写台账，而台账/工作区此刻属于**正在跑的那个实例**（N137）。等它跑完再并（pid 已消失会自动接手）" +
+        (got.unreadable ? "；锁文件读不出来 ⇒ **判不了就不动**：确认没人在跑之后加 `--break-lock` 显式接管。" : "。");
+      const ro = { dir: dir, ledgerRounds: 0, files: 0, parked: 0, unreadable: [], collisions: [],
+        skipped: 0, added: 0, renumbered: [], applied: false, ok: false, error: why, note: null,
+        lockTaken: false, lockNote: null };
+      if (o.json) console.log(JSON.stringify(ro, null, 2));
+      else console.log("=== 并发留证的并回（--apply）===\n  数据根：" + dir + "\n  ✗ " + why + "\n  （`--dry` / `--status` 不受这把锁限制；并回**默认是 dry-run** ⇒ 不带 `--apply` 照样能看要追加几轮。）");
+      return EXIT.BLOCKED;
+    } else if (got.broke) {
+      lockNote = "⚠ 接手了一把**陈旧锁**（" + got.brokeWhy + "）：" + lockMod.holderText(got.broke);
     }
   }
-  if (o.json) console.log(JSON.stringify(out, null, 2));
-  else {
-    console.log("=== 并发留证的并回（" + (APPLY ? "--apply" : "dry-run：不写盘") + "）===");
-    console.log("  数据根：" + dir);
-    console.log("  留证：" + cf.files.length + " 份 / 停着 " + cf.rounds + " 轮" + (cf.unreadable.length ? "（**" + cf.unreadable.length + " 份读不出来**）" : "") + "；台账现存 " + led.rounds.length + " 轮");
-    if (out.error) console.log("  ✗ " + out.error);
-    else if (out.note) console.log("  · " + out.note);
+  try {
+    const led = LL.loadLedger(dir, { readOnly: true });    /* ⚠ 只读：这个命令**绝不**去改名/隔离别人的台账 */
+    const cf = conflictFacts(dir, led.rounds);
+    const out = { dir: dir, ledgerRounds: led.rounds.length, files: cf.files.length, parked: cf.rounds,
+      unreadable: cf.unreadable, collisions: cf.collisions, skipped: 0, added: 0, renumbered: [], applied: false, ok: true, error: null, note: null,
+      lockTaken: lockHeld, lockNote: lockNote };
+    if (led.error && !led.rounds.length) { out.ok = false; out.error = "台账读不出来（" + String(led.error).slice(0, 120) + "）⇒ 不动"; }
+    else if (!cf.files.length) { out.note = "数据根里没有并发留证 ⇒ 不需要并回"; }
+    else if (cf.unreadable.length) { out.ok = false; out.error = cf.unreadable.length + " 份留证读不出来（" + cf.unreadable.join("、") + "）⇒ 判不了就不动"; }
     else {
-      console.log("  已在台账里（跳过）" + out.skipped + " 轮；**将追加 " + out.added + " 轮**" +
-        (out.renumbered.length ? "，其中 **" + out.renumbered.length + " 轮撞号改号**：" + out.renumbered.map(x => (x.from == null ? "?" : x.from) + "→" + x.to).join("、") : ""));
-      if (APPLY) console.log("  ✓ 已写回台账（" + out.ledgerRounds + " 轮）；⚠ 留证文件**没有删** —— 核对无误后你自己清");
-      else if (out.added) console.log("（dry-run：未写盘。加 `--apply` 执行）");
+      const incoming = [];
+      cf.files.forEach(f => { try { const j = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")); (j.rounds || []).forEach(r => incoming.push(r)); } catch (e) { /* 上面已拦 */ } });
+      const m = LL.mergeRounds(led.rounds, incoming);
+      out.skipped = m.skipped.length; out.added = m.added.length; out.renumbered = m.renumbered;
+      if (APPLY && m.added.length) {
+        const w = LL.saveLedger(dir, { version: 1, rounds: m.rounds }, {});
+        out.applied = !!w.ok; out.ok = !!w.ok;
+        if (!w.ok) out.error = String(w.error || "写入失败");
+        else { out.ledgerRounds = w.rounds; if (w.merged) out.note = "写回时**又撞车了** ⇒ 已再次并回（alien=" + w.merged.alien.join("、") + "）"; }
+      }
+    }
+    if (o.json) console.log(JSON.stringify(out, null, 2));
+    else {
+      console.log("=== 并发留证的并回（" + (APPLY ? "--apply" : "dry-run：不写盘") + "）===");
+      console.log("  数据根：" + dir);
+      if (lockNote) console.log("  " + lockNote);
+      console.log("  留证：" + cf.files.length + " 份 / 停着 " + cf.rounds + " 轮" + (cf.unreadable.length ? "（**" + cf.unreadable.length + " 份读不出来**）" : "") + "；台账现存 " + led.rounds.length + " 轮");
+      if (out.error) console.log("  ✗ " + out.error);
+      else if (out.note) console.log("  · " + out.note);
+      else {
+        console.log("  已在台账里（跳过）" + out.skipped + " 轮；**将追加 " + out.added + " 轮**" +
+          (out.renumbered.length ? "，其中 **" + out.renumbered.length + " 轮撞号改号**：" + out.renumbered.map(x => (x.from == null ? "?" : x.from) + "→" + x.to).join("、") : ""));
+        if (APPLY) console.log("  ✓ 已写回台账（" + out.ledgerRounds + " 轮）；⚠ 留证文件**没有删** —— 核对无误后你自己清");
+        else if (out.added) console.log("（dry-run：未写盘。加 `--apply` 执行）");
+      }
+    }
+    return out.ok ? EXIT.OK : EXIT.FAILED;
+  } finally {
+    /* ★ N137：放锁**必须在异常路径上也发生**（与 `main()` 的 finally 同一处置）—— 否则留下本进程的活锁，
+     *   下次并回要等 pid 消失才自愈。`--json` 下这里一个字都不许印（stdout 只许有一个 JSON 文档）。 */
+    if (lockHeld && lockMod) {
+      const rel = lockMod.release(dir, {});
+      if (!o.json && !rel.removed) console.log("  ⚠ 放锁失败：" + rel.why + "（pid 已不在时下一轮会自愈接手；判不了要 `--break-lock`）");
     }
   }
-  return out.ok ? EXIT.OK : EXIT.FAILED;
 }
 
 /* ---------- 主流程 ---------- */
@@ -662,7 +706,8 @@ async function main() {
   const log = o.json ? () => { } : (o.quiet ? () => { } : (s) => console.log(s));
 
   /* ★ N127：**并发锁**（用户 2026-09-28 拍板：记 pid + 每轮心跳、pid 已不在就自愈接手）。
-   *   为什么在**入口**取锁：`--dry` / `--status` / `--merge-conflicts` 只看不写，**不取锁**；
+   *   为什么在**入口**取锁：`--dry` / `--status` 只看不写，**不取锁**（`--merge-conflicts` 只在默认的
+   *   dry-run 下不取 —— ★ N137 起 `--apply` 会写台账，所以它自己取锁，见 `mergeConflicts()`）；
    *   真跑才会动工作区与台账 ⇒ 只有它们需要互斥。拒绝开跑 = 退出码 **4**（blocked：有人占用，需要人来看），
    *   **不写任何文件**（那一轮属于持有者，替它写台账只会把两件事混在一起）。 */
   /* ★ N127：告警走**这条**通道 —— `--json` 下 stdout 只许有一个 JSON 文档（实测：把告警写 stdout
@@ -682,7 +727,7 @@ async function main() {
         console.log("✗ 本轮**不开跑**：" + got.why + (got.holder ? "（持有者：" + lockMod.holderText(got.holder) + "）" : "") +
           "\n  ⇒ 一个数据根同时只许一个实例真跑（N127：两个实例同时跑会互相提交半成品）。" +
           (got.unreadable ? "锁文件读不出来 ⇒ **判不了就不动**：确认没人在跑之后用 `--break-lock` 显式接管。" : "等它跑完，或确认它已不在（pid 已消失会自动接手）。") +
-          "\n  （`--dry` / `--status` / `--merge-conflicts` 不受这把锁限制。）");
+          "\n  （`--dry` / `--status` 不受这把锁限制；`--merge-conflicts` 只在**默认的 dry-run**（不写盘）下不受限 —— ★ N137 起带 `--apply` 也要取这把锁。）");
         return EXIT.BLOCKED;
       }
     }
