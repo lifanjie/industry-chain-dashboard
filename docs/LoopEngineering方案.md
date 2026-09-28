@@ -1026,6 +1026,9 @@ node scripts/loop.js --list-actions
   常驻化：`test/test_loop_safety.js` §10（+1：3 个同一 issue 的动作 ⇒ 只出一行且点名动作；不同 issue 各自成行；`ok:false` 照旧）。
   判据：`node test/test_loop_safety.js` ⇒ **64 项**（63 → 64）；`node scripts/constraints.js --check` ⇒ ✓（831/163/96，改前 1 处违例）；
   `npm run check` ⇒ **exit 0**。见 roadmap §三百三十五。
+  ★ **同一轮的收尾实测**：台账里 `health.error` 连续 3 轮（39/40/41）后，第 **42** 轮（**不加 `--skip`**）诊断真把
+  「（自省：已撤下连续 3 轮无效的 `force` 动作，改交 agent/人工）」写上，计划里**再没有** `data.chain-step`
+  （只剩两条 `agent.dossier`）⇒ **R6「越重试越封」的自限在真数据上跑通**（此前只有夹具证明过）。
 - **N129（健康面里**两条事实**共存时，一条动作把另一条挤掉了；2026-09-28）**：
   用 N128 刚点亮的健康面观测时读到：`health.error` 的证据里**并列着两条**事实 ——
   `[error] 最近一次快照抓取失败（2026-09-28 07:05）：抓取全部失败(0只)` 与
