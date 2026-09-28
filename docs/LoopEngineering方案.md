@@ -1014,6 +1014,9 @@ node scripts/loop.js --list-actions
   `loop_ledger.waitItems(led, opts)` 是**唯一实现**（窗口同样最近 10 轮），`attentionItems()`、`--status` 人看面、
   `--status --json` 三处都问它。只有 `gate`/`agent`/**没有 `wait` 的老记录**算「需要人看」
   —— **判不了就宁可要人看**（不许拿"没分类"当"不用管"）。
+  ⚠ 可达性**实测校准过**：真台账落地的是 `clock`（第 33 轮 6 个）与 `gate`（测试夹具）；
+  `agent` 那条自报路径**当前不可达**（计划门要求 `--agent-cmd` 才有这条动作，而那时它不会自报未配置 ——
+  `--once --focus=picks` 实测第 34 轮计划为空）⇒ 它只是**防御性取值**，分类规则本身只要求"不是 `clock` 就按要人看"。
   `--status --json` 新增 **`waitsClock`**（明细留在机器面："不报警"≠"藏起来"），人看面多一行
   「另有 N 个动作**在等步骤守卫放行**（data.chain-step）—— 那类**会自己好、不用你管**」。
 
