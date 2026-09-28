@@ -931,3 +931,55 @@ blocker `gate.red`、退出码非 0 ⇒ **那一轮的计划里 agent 动作全�
 
 **还剩什么**：① **加锁**仍未做（要拍板"锁死了谁清"）；② 健康 `error` 的三条成因**都在上游或既有数据质量**（见上表），
 循环再打上游只会自伤（R6）；③ 拆分债：`loop_diag.js` **382/383**、`night_core.js` **432/433**、`test_picks.js` **4114/4115**。
+
+## 三百二十六、同一件事两个相反说法：`data.chain-step` 同时躺在「一直没跑」与「在等步骤守卫放行」两桶里（N121）（2026-09-28）
+
+**先观测**：`git log -1` = `204da52`（N120）、`git status --porcelain` **空**；
+`node scripts/loop.js --once --dry` ⇒ 诊断 7 条（blocker 0）、**exit 0**；
+`npm run loop:status` ⇒ **需要人工确认 3 项**。就在读这句话时，读到它自己前后矛盾：
+
+> 最近 10 轮里有 **10 个动作一直没跑**（等开闸 / 等 agent）；另有 **20 个**只是**在等步骤守卫放行**（如未到收盘）
+> —— 那类会自己好、**不用你管**
+
+**同一件事两个相反说法**，而前一句是**吓人**的那一个。`--status --json` 坐实：
+
+```
+waits（要人决定）      = data.chain-step ×10
+waitsClock（会自己好） = data.chain-step ×20
+```
+
+**找到了什么**：同一个 `data.chain-step` **同时落在两桶**里。查因：`waitItems()` 按**每条记录**的 `x.wait`
+分类，`wait !== "clock"` 一律归 `human`（"判不了就算要人看"，N105 那条纪律），而真台账里
+**第 27–35 轮的 `data.chain-step` 是老记录（没有 `wait` 字段）、第 36 轮记了 `wait:"clock"`** ⇒
+同一个动作**跨轮两桶都进**，于是「一直没跑」的计数里混进了**已经证明会自己好**的那个动作。
+
+**做了什么**（一条，在 `waitItems()` 里）：**`clock` 里的动作从 `human` 里去掉** ——
+同一动作一旦**有过**"会自己好"的记录，就不该再被算成"一直没跑"。
+⚠ **不是放宽判据**：`clock` 只由**明确写过 `wait:"clock"`** 的记录产生，没有任何 clock 记录的动作照旧全算 `human`
+（N105 那句"判不了就宁可要人看"原样成立）。改后两桶的 `action` 集合**不相交**：
+
+| | 改前 | 改后 |
+|---|---|---|
+| `waits`（要人决定） | `data.chain-step ×10` + `agent.dossier` | **只剩 `agent.dossier`** |
+| `waitsClock`（会自己好） | `data.chain-step ×20` | `data.chain-step ×20`（不变） |
+| 那句汇总 | 「有 **10** 个动作一直没跑」 | 「有 **4** 个动作一直没跑」 |
+| 人看面的明细行 | 「一直没跑（10 个）：agent.dossier、**data.chain-step**」 | 「一直没跑（4 个）：agent.dossier」 |
+
+⚠ **N110 的判据为什么不响**：它只造了**一轮**（`windowSize:1`），而病灶只在**同一个动作跨轮**出现不同 `wait`
+时才现形 —— 单轮夹具里不可能复现。补的守卫因此专门造**两轮**（老记录无 `wait` + 新记录 `clock`），
+外加"两桶 `action` 集合不相交"与一条**真台账端到端**（`--status --json`）。
+
+**实测**：
+
+| 判据命令 | 实测 |
+|---|---|
+| `node test/test_loop_ledger_view.js` | **54 项通过**（51 → 54：新增 §N121 三条） |
+| `npm run loop:status` | 那句汇总从「**10** 个动作一直没跑」变成「**4** 个动作一直没跑」；明细只剩 `agent.dossier`；另一行仍如实报 `data.chain-step` 那 20 个"会自己好" |
+| `node scripts/loop.js --status --json` | `waits` = `[agent.dossier]` / `waitsClock` = `[data.chain-step]`（**不相交**） |
+| 12 套环路套件 | **全部 exit 0** |
+| `npm run check` | **exit 0**，**275.2s** |
+
+**判据命令**：`node test/test_loop_ledger_view.js` · `npm run loop:status` · `node scripts/loop.js --status --json` · `npm run check`。
+
+**还剩什么**：① **加锁**仍未做（要拍板"锁死了谁清"）；② 健康 `error` 的三条成因**都在上游或既有数据质量**；
+③ 拆分债：`loop_diag.js` **382/383**、`night_core.js` **432/433**、`test_picks.js` **4114/4115** —— 都只剩 **1 行**。

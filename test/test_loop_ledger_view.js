@@ -311,6 +311,32 @@ chk("★ N110：`--once` 汇总**真的用了它**，且旧口径（自己 filte
     return /waitItems\(\{ rounds: results \}/.test(s) && /在等步骤守卫放行（如未到收盘）/.test(s) &&
       !/待开闸\/待 agent："\s*\+ Array\.from\(new Set\(deferred\)\)/.test(s); })(),
   "（源码里是 `waitItems({rounds: results})` + 两个分组各印一行）");
+/* ★ N121：⚠ N110 那一格**只用了 1 轮** ⇒ 漏掉一种真实形态：**同一个动作跨轮**既有老记录（没有 `wait`）
+ *   又有新记录（`wait:"clock"`）—— 实测真台账就是这样（第 27–35 轮的 `data.chain-step` 没记 `wait`、
+ *   第 36 轮记了 `clock`）⇒ 它**同时**落进 human 与 clock，于是 `attentionItems` 既说「10 个动作**一直没跑**」
+ *   又说「20 个只是**在等步骤守卫放行**……不用你管」—— 同一件事两个相反说法，而前者是**吓人**的那一个。 */
+const wq121 = LL110.waitItems({ rounds: [
+  { n: 9, executed: [{ action: "data.chain-step", status: "pending", detail: "老轮次：没有 wait 字段" }] },
+  { n: 10, executed: [{ action: "data.chain-step", status: "pending", wait: "clock", detail: "未到收盘时间" },
+    { action: "agent.dossier", status: "pending", wait: "agent", detail: "未配置 --agent-cmd" }] }
+] }, { windowSize: 10 });
+chk("★ N121：同一个动作跨轮（老记录没 `wait` + 新记录 `clock`）⇒ **只落 clock**，不许同时落进 human 与 clock",
+  wq121.clock.length === 1 && wq121.clock[0].action === "data.chain-step" &&
+  wq121.human.length === 1 && wq121.human[0].action === "agent.dossier",
+  "clock=" + JSON.stringify(wq121.clock.map(x => x.action)) + " / human=" + JSON.stringify(wq121.human.map(x => x.action)));
+chk("★ N121（不许放宽）：两桶的 `action` 集合**不相交**，且 clock 只由明确写过 `wait:\"clock\"` 的记录产生",
+  (() => {
+    const hs = new Set(wq121.human.map(x => x.action)), cs = new Set(wq121.clock.map(x => x.action));
+    return Array.from(cs).every(a => !hs.has(a)) && wq121.clock.every(x => x.wait === "clock");
+  })(), "human=" + JSON.stringify(Array.from(new Set(wq121.human.map(x => x.action)))));
+chk("★ N121：端到端（真台账）—— `--status --json` 的 `waits` / `waitsClock` 两桶动作**不相交**",
+  (() => {
+    const r = require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--status", "--json", "--dir=" + require(P("data_root.js")).DATA], { encoding: "utf8" });
+    let j = null; try { j = JSON.parse(String(r.stdout || "")); } catch (e) { j = null; }
+    if (!j) return false;
+    const hs = new Set((j.waits || []).map(x => x.action)), cs = new Set((j.waitsClock || []).map(x => x.action));
+    return Array.from(cs).every(a => !hs.has(a));
+  })(), "（真台账那 10 轮的 data.chain-step 是这一格的真实来源）");
 
 /* ---------------- N112. 并发写台账（不加锁）：撞车**并回** + `--merge-conflicts` ----------------
  * 为什么：N52 的策略是"撞车时另存、不覆盖" ⇒ 那些轮次停在 `loop_log.json.conflict-*` 里，而"怎么并回去"

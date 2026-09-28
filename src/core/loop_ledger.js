@@ -399,7 +399,12 @@ function calBoundary(cal) {
  *  为什么分：`wait:"clock"`（步骤自己的守卫在等收盘，如 `未到收盘时间`）**会自己好**，把它算进
  *  「需要人工确认」= 每天盘前都报一条假警报 ⇒ 人就学会忽略这一行（§N58 的窗口教训的同一形态）。
  *  ⚠ **判不了就算要人看**：老台账没有 `wait` 字段、或值不在已知集合里 ⇒ 归 `human`（不许拿"没分类"当"不用管"）。
- *  @returns {{human:Array, clock:Array}} 每项 `{n, action, detail, wait}`
+ *  ★ N121：**同一个动作必须只落一边** —— 实测踩到：`data.chain-step` 在窗口里既是老记录（没有 `wait`）
+ *   又是新记录（`wait:"clock"`）⇒ 它**同时**出现在 `human` 与 `clock` 两个桶里，于是 `attentionItems`
+ *   既说「10 个动作**一直没跑**」又说「20 个只是**在等步骤守卫放行**……不用你管」—— 同一件事两个相反说法。
+ *   修法：**`clock` 里的动作从 `human` 里去掉**（同一动作一旦**有过**"会自己好"的记录，就不该再被算成"一直没跑"）。
+ *   ⚠ 这**不是**放宽判据：`clock` 只由**明确写过 `wait:"clock"`** 的记录产生；没有任何 clock 记录的动作照旧全算 `human`。
+ *  @returns {{human:Array, clock:Array}} 每项 `{n, action, detail, wait}`；两桶的 `action` 集合**不相交**
  *  ⚠ 窗口必须与 `attentionItems()` 同为最近 `windowSize`（默认 10）轮，否则两面会各说各话。 */
 function waitItems(led, opts) {
   const o = opts || {}, win = ((led && led.rounds) || []).slice(-(o.windowSize || 10));
@@ -410,7 +415,8 @@ function waitItems(led, opts) {
       detail: String(x.detail == null ? "" : x.detail), wait: x.wait || null };
     (it.wait === "clock" ? clock : human).push(it);
   }));
-  return { human: human, clock: clock };
+  const isClock = new Set(clock.map(x => x.action));
+  return { human: human.filter(x => !isClock.has(x.action)), clock: clock };
 }
 
 /** 台账里"**需要人看**"的信号 → 聚合成几条**可读的项**（只搬运**已记录的事实**，不新增任何判定）。
