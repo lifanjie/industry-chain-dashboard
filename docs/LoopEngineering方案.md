@@ -1092,6 +1092,16 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N216（环路**印出来**的命令此前没有机器门：`node …js` / `npm run …` / 关键标志；2026-09-29）**：
+  docs 里的命令有机器门（`test_dashboard` §1 抽 `node xxx.js` 逐个查文件），而**环路自己印给人/agent 的命令**
+  （待人工清单 / 证据里的"可核读数入口" / 动作的 `cmds`）此前**一条门都没有** ⇒ 改个 npm script 名、挪个脚本、删个标志，
+  环路照旧印、照着敲的人撞墙，且没有任何判据会红。实测清点 13 个 `loop_*` 源文件：7 个含命令 ⇒ **4 条** `node <路径>.js` +
+  **6 个** `npm run <脚本>`，今天全部命中（无既存缺陷）。
+  判据落在 `test_loop_manual_cli.js`（纯函数 `cmdProblems` + 真源码扫描）：① 路径必须存在 ② npm 脚本必须在 `package.json.scripts`
+  ③ **真印了**某脚本才核它的关键标志。反空转下界 6/3/4（实测 7/4/6）；负向对照两条（合成源码必须报 3 条 +
+  **端到端**：把真源码里那条 `history_backfill.js` 改成 `X.js` ⇒ 当场红并点名）⇒ **26 → 28 项**。
+  ⚠ 一个坑：`picks_core.js --promote/--sticky` 的实现在 P2 拆出去的 `picks_cli.js` ⇒ 只扫主文件会**假红**，判据按"脚本+它加载的模块"写。
+  ⚠ 顺手核了"step 名写错会不会静默"：`close_chain.js` 对未知步骤抛「未知步骤：…」、对未知标志退 2 ⇒ **响亮失败**，不属静默类。
 - **N215（把 18 条诊断规则**逐条读一遍**：两处「判定与数字自相矛盾」+ 一处「同一句建议印两遍」；2026-09-29）**：
   方法：探针把 `test_loop.js` 的 `RULE_CASES` 逐条 `DG.diagnose`，把**人看面真正会印出来的** title/evidence/actions 全打出来逐条读。
   **(1)** `chain.product-stale`/`chain.step-lag` 的**夹具在说谎**：手写 `stale:["sectors"]` 而 item 的 `ageDays`/`lagDays` 还是 0

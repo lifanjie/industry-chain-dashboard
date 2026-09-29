@@ -264,6 +264,54 @@ const done116 = (async () => {
     log128.indexOf("sessions.json") >= 0 && log128.indexOf("admin") >= 0 && log128.indexOf("sid-A") < 0,
     (log128.split("｜").slice(-1)[0] || log128).trim().slice(0, 130));
   try { portal128.close(); } catch (e) { /* 已关 */ }
+
+  /* ══════════════════════════════════════════════════════════════════════════
+   * ★ N216 · 环路**印出来**的命令必须真存在
+   * docs 里的命令有机器门（`test_dashboard` §1 抽 `node xxx.js` 逐个查文件），而**环路自己印给人/agent 的**
+   * 那些命令此前**没有任何门**：改个 npm script 名、挪个脚本、删个标志 ⇒ 环路照旧印，
+   * 照着敲的人（运维 agent / 人）撞墙。这一节把三类都钉住：`node <路径>.js` · `npm run <脚本>` · 关键标志。 */
+  sec("N216 · 环路印出来的命令（`node …js` / `npm run …` / 关键标志）必须真存在 —— docs 有门，环路自己此前没有");
+  const PKG216 = require(P("package.json"));
+  /* ⚠ "脚本 + 它加载的模块"：P2 把 `picks_core.js` 拆成了 22 个模块（`--promote` 的实现在 `picks_cli.js` 里）
+   *   ⇒ 只扫主文件会假红（实测第一版就是这样）。 */
+  const FLAG_CASES = {
+    "src/server/history_backfill.js": { files: ["src/server/history_backfill.js"], flags: ["--flow-gap"] },
+    "tools/chase_audit.js": { files: ["tools/chase_audit.js"], flags: ["--indep"] },
+    "src/core/picks_core.js": { files: ["src/core/picks_core.js", "src/core/picks_cli.js"], flags: ["--promote", "--sticky"] },
+    "src/server/close_chain.js": { files: ["src/server/close_chain.js"], flags: ["--only"] },
+    "scripts/constraints.js": { files: ["scripts/constraints.js"], flags: ["--update"] },
+    "scripts/lint.js": { files: ["scripts/lint.js"], flags: ["--update-baseline"] },
+    "scripts/assert_counts.js": { files: ["scripts/assert_counts.js"], flags: ["--update"] }
+  };
+  /* 纯函数（读盘从参数注入）⇒ 负向用例可以喂合成源码，不必改真文件 */
+  function cmdProblems(src, deps) {
+    const bad = [];
+    [...String(src).matchAll(/node\s+((?:src|scripts|tools|test)\/[\w./-]+\.js)/g)].forEach(m => { if (!deps.exists(m[1])) bad.push("node " + m[1] + "（文件不存在）"); });
+    [...String(src).matchAll(/npm run ([a-zA-Z][\w:-]*)/g)].forEach(m => { if (!(deps.pkg.scripts || {})[m[1]]) bad.push("npm run " + m[1] + "（package.json 里没有）"); });
+    Object.keys(FLAG_CASES).forEach(f => {
+      if (String(src).indexOf(f) < 0) return;                    /* 只有**真的印了**这个脚本才核它的标志 */
+      const c = FLAG_CASES[f], txt = c.files.map(p => deps.read(p)).join("\n");
+      c.flags.forEach(fl => { if (txt.indexOf(fl) < 0) bad.push(f + "（含 " + c.files.join("+") + "）不认识 " + fl); });
+    });
+    return bad;
+  }
+  const DEPS216 = { exists: p => fs.existsSync(P(p)), pkg: PKG216, read: p => fs.readFileSync(P(p), "utf8") };
+  const LOOP_SRC = ["loop_diag.js", "loop_diag_conds.js", "loop_diag_actions.js", "loop_manual.js", "loop_health.js", "loop_brief.js",
+    "loop_act.js", "loop_core.js", "loop_phase.js", "loop_observe.js", "loop_obs_facts.js", "loop_plan_facts.js", "loop_picks_deps.js"];
+  const srcs216 = LOOP_SRC.map(f => ({ f: f, s: fs.readFileSync(P("src", "core", f), "utf8") })).filter(x => /node\s+\w|npm run /.test(x.s));
+  const bad216 = [];
+  srcs216.forEach(x => cmdProblems(x.s, DEPS216).forEach(b => bad216.push(x.f + "：" + b)));
+  const nNode216 = new Set(srcs216.flatMap(x => [...x.s.matchAll(/node\s+((?:src|scripts|tools|test)\/[\w./-]+\.js)/g)].map(m => m[1]))).size;
+  const nNpm216 = new Set(srcs216.flatMap(x => [...x.s.matchAll(/npm run ([a-zA-Z][\w:-]*)/g)].map(m => m[1]))).size;
+  chk("★ N216：环路源码里印出来的 `node …js` / `npm run …` / 关键标志**全部真的存在**（扫到 " + srcs216.length + " 个含命令的源文件 · " + nNode216 + " 条脚本路径 · " + nNpm216 + " 个 npm 脚本；下界 6/3/4 = 实测下取一档，防「扫描面缩水」）",
+    srcs216.length >= 6 && nNode216 >= 3 && nNpm216 >= 4 && bad216.length === 0,
+    bad216.length ? "★" + bad216.slice(0, 4).join("；") : "全部命中（含 " + Object.keys(FLAG_CASES).length + " 个脚本的关键标志）");
+  const bad216fake = cmdProblems("node src/nope.js\nnpm run nope:script", DEPS216)
+    .concat(cmdProblems("node tools/chase_audit.js", Object.assign({}, DEPS216, { read: () => "// 目标脚本里根本没有那个标志" })));
+  chk("★ N216 负向（守卫不许空转）：喂**合成源码**（不存在的脚本 / 不存在的 npm script / 目标脚本不认识那个标志）必须报出 3 条",
+    bad216fake.length === 3 && /文件不存在/.test(bad216fake[0]) && /package\.json 里没有/.test(bad216fake[1]) && /不认识 --indep/.test(bad216fake[2]),
+    bad216fake.join("；").slice(0, 170));
+
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
   H.done();
 })();

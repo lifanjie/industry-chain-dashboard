@@ -1227,3 +1227,34 @@ flowSources 全 none ⇒ 当天**确实没取到真资金流** —— 这一条�
 
 **还剩什么**（与上一节同一份）：① CLI 级虚拟仓库那条待拍板；② `test_loop_ledger_facts.js` 800 行硬顶；
 ③ `test_cyq.js` 手工档那 2 处数据条件 `skipCheck`；④ 上游数据侧不变。
+
+## 四百一十一、环路**印出来**的命令此前没有机器门（N216）（2026-09-29）
+
+**为什么想起它**：docs 里的命令有机器门（`test_dashboard` §1 抽 `node xxx.js` 逐个查文件存在，见 N210 那一族），
+而**环路自己印给人 / 给 agent 的命令**（待人工清单、证据里的"可核读数入口"、动作的 `cmds`）此前**一条门都没有** ——
+改个 npm script 名、挪个脚本、删个标志 ⇒ 环路照旧印，照着敲的人（运维 agent / 人）撞墙，而**没有任何判据会红**。
+
+**实测清点**（13 个 `loop_*` 源文件）：其中 **7 个**含命令 ⇒ **4 条** `node <路径>.js` + **6 个** `npm run <脚本>`，
+今天**全部命中**（无既存缺陷）；7 个脚本的关键标志各 1–2 个也都对得上。
+⚠ 一个坑：`picks_core.js --promote/--sticky` 的实现在 **P2 拆出去的 `picks_cli.js`** 里 ⇒ 只扫主文件会**假红**
+（第一版就是），所以判据写成"脚本 + 它加载的模块"那一族（`files: [picks_core.js, picks_cli.js]`）。
+
+**判据**（`test_loop_manual_cli.js` 新增一节；纯函数 `cmdProblems(src, deps)` + 真实源码扫描，读盘从参数注入）：
+① 每条 `node <路径>.js` 的文件必须存在；② 每个 `npm run <脚本>` 必须在 `package.json.scripts` 里；
+③ **真印了**某个脚本才核它的关键标志（`--flow-gap` / `--indep` / `--promote` / `--sticky` / `--only` / `--update` / `--update-baseline`）。
+**反空转下界**：扫到 ≥6 个含命令的源文件 · ≥3 条脚本路径 · ≥4 个 npm 脚本（实测 **7/4/6** ⇒ 下取一档）。
+**负向对照两条**：① 合成源码（不存在的脚本 + 不存在的 npm script + 目标脚本不认识那个标志）⇒ 必须报出 **3** 条；
+② **端到端**：把 `loop_diag_conds.js` 里那条 `history_backfill.js` 临时改成 `history_backfillX.js` ⇒
+判据当场红并点名（`★loop_diag_conds.js：node src/server/history_backfillX.js（文件不存在）`），改回即绿
+⇒ 该套件 **26 → 28 项全通过**。
+
+**顺带核了、结论是"不属静默类"的一条**（免得后人重复怀疑）：动作 `data.chain-step` 印的是
+`close_chain.js --only=<step>`，而 step 名来自 `obs.products.items[].key`（= `close_chain.STEPS` 的 key，同一份真相源）；
+`close_chain.js` 对**未知步骤**抛「未知步骤：…（可用：…）」、对**未知标志**退出码 2（源码 137/142/255–261 行）⇒
+即使名字写错也是**响亮失败**，不会被记成"动作 ok"。
+
+**顺带（同一条老坑第四、五次）**：本轮我又两次在中文串里写 ASCII 双引号（`防"扫描面缩水"`）⇒ `SyntaxError`；
+第二次 `node --check` **当场**挡住了（第一次是改完没跑才漏过去）。纪律再钉一次：**每次 edit 后立刻 `node --check`**。
+
+**还剩什么**：① CLI 级虚拟仓库那条待拍板；② `test_loop_ledger_facts.js` 800 行硬顶；③ `test_cyq.js` 手工档那 2 处数据条件 `skipCheck`；
+④ 上游数据侧不变。
