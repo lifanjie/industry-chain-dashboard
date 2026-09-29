@@ -27,7 +27,12 @@ const path = require("path");
 const { execFileSync } = require("child_process");
 
 const ROOT = path.resolve(__dirname, "..");
+/* ★ N246：入参白名单（**宁松勿严**：漏一个真标志 = 一条工作流被闸门挡死；多认一个注释里提过的字 = 无害） */
+const KNOWN = ["--quiet", "--reason", "--update-baseline", "--check", "--list", "--help", "-h"];
 const args = process.argv.slice(2);
+/* ★ N246：**入参闸门（共享唯一实现）** —— 放在**任何检查/写基线之前**：`--help` 退 0、未知标志退 2。
+ *   实测教训：`history_backfill.js --help` 被静默忽略 ⇒ 直接跑了整套上游回填（N245）；这一条与 N232 同族。 */
+{ const g = require("../src/shared/cli_flags.js").apply(args, KNOWN, "用法：node scripts/lint.js [--quiet] [--update-baseline --reason=…]（默认跑全部 6 条规则）"); if (g.exit !== null) process.exit(g.exit); }
 /** ★ N106：`--reason=` 取**最后一个**（后来者覆盖）。`npm run lint:baseline -- --reason="…"` 会把用户的参数接在
  *  npm script **自带**的那个 `--reason=` **之后** ⇒ 取第一个会让"照抄就能用"变成"照抄记下的是模板原因"。 */
 const reasonOf = (a) => { const h = (a || []).filter(x => String(x).indexOf("--reason=") === 0); return (h.length ? h[h.length - 1] : "--reason=（未写原因）").slice(9); };

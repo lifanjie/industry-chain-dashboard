@@ -15,7 +15,7 @@
 > · [docs/roadmap/2026-Q3-6.md](2026-Q3-6.md) —— 58 节（§二百零三 → §二百六十），2470 行
 > · [docs/roadmap/2026-Q3-7.md](2026-Q3-7.md) —— 59 节（§二百六十一 → §三百一十九），2485 行
 > · [docs/roadmap/2026-Q3-8.md](2026-Q3-8.md) —— 55 节（§三百二十 → §三百七十四），2491 行
-> · [docs/roadmap/2026-Q3-9.md](2026-Q3-9.md) —— 21 节（§三百七十五 → §三百九十五），832 行
+> · [docs/roadmap/2026-Q3-9.md](2026-Q3-9.md) —— 22 节（§三百七十五 → §三百九十六），855 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -28,30 +28,6 @@
 本轮目标：把看板从"信息齐全的盘面"推进到**"可回溯、可验证、会主动提醒"的决策台"**。
 
 ---
-
-## 三百九十六、常驻守卫再扩一态：「部署/slim 口径」（N190 真正量过的那个状态）（N197）（2026-09-29）
-
-**动机**：N196 的守卫只覆盖两态（本机数据 / 未生成）。而 N190 实测的两个数字里，**197→159** 那一个是
-**部署包口径**（只带 `pack_deploy.DATA`、缺 `RUNTIME_OPTIONAL`/`BACKEND_DATA`）—— **真部署就是那个样子**
-（`cyq_data.js` 在、`cyq_trend.js` 不在），所以它才是"最该一直核"的状态。
-
-**做了什么**：`test/test_data_state_counts.js` 从两态改成**三态**（① 本机 · ② 未生成口径 · ③ 部署/slim 口径），
-夹具清单取 `pack_deploy.DATA` 里 `data/` 下那些条目（唯一真相源，不再手抄一份）；并补两条断言：
-两个夹具都确实缺**运行时生成物**（各缺 5 个：`cyq_trend.js`/`cyq_hist.js`/`cyq_bars_long.js`/`daily_bars_long.js`/`picks_data.js`）、
-③ 与 ② **确实不同**（10 个文件 vs 3 个）。
-
-**判据（真跑）**：`node test/test_data_state_counts.js` ⇒ **5 项全通过 / 3.4s**，三套件在**三态**下逐个相等
-（`cyq` **198** · `loop_calendar` **32** · `futures` **113**，三态都 exit 0）；`npm run check` ⇒ **exit 0**。
-
-**⚠ 老实说一句**：② ⊂ ③（③ 含 ② 的全部文件 + `DATA` 里另外 7 个）⇒ **作为探测器 ② 更强** ——
-任何闸门 ③ 能抓到的、② 也能抓到；③ 补的是"**部分数据在**"那条代码分支（正是真部署的样子）。
-别把它当成"多了一倍的检出能力"。
-
-**还剩什么**：① `test_ai.js` 的成本这轮量清了：§2/§3/§5/§6 **四个小节**都要分档（约 20 处站点，而且
-`bulkPayload` 返回 `{error}` 后 `bp.count`/`sp.score` 这类访问会**抛**）⇒ 不是"再加个守卫"的量级，
-建议与 `test_dashboard.js` 一起在**拆分那一轮**做；② `test_dashboard.js`（先拆文件；3150/3150）；
-③ `test_constraints.js`（clone 上 `lint` 的 4 处 **claim 层假红** ⇒ 要人拍板）；④ ★ **N193 的服务进程仍未重启**；
-⑤ 待拍板剩两条（拆 `test_dashboard.js` / CLI 级虚拟仓库）；⑥ 上游数据侧与第 46 轮 `failed` 不变。
 
 ## 三百九十七、把 N193 真正**部署生效**：服务进程跑着 5.4 小时前的旧代码，而四轮里没人发现（N198）（2026-09-29）
 （附：生产上前后对照 —— 这正是"运维 agent 的盲点"本身）
@@ -1475,3 +1451,31 @@ rounds:[35,36,49], hours:37, step:"picks"}]`、`waitsClock[i].stuck=true`（3 �
 **判据/证据**：`node test/test_loop_calendar.js` ⇒ **34 项全通过**（+2：① `--days=2 --conc=2` 的等号形式与空格形式**同效**
 （夹具 4 个存档日 ⇒ 两种都报「存档 2 个 | 并发 2」）；② `--help` 退 0 / 未知标志退 2 / 都印用法 / 临时根文件清单前后一致）；
 `node scripts/lint.js` ⇒ ✓（`history_backfill.js` 594 → **586**）；`npm run check` ⇒ **退出码 0**。
+
+---
+
+## 四百四十一、CLI 入参闸门成为**共享唯一实现**：环路能自己发的每条命令，目标脚本都要「认得就做、不认得就拒绝」（N246）（2026-09-30）
+
+**起因（把 N245 那次误跑往前推一格）**：上一轮我敲 `--help` 造成了 3 个存档日 / ~270 次上游请求的误跑。这一轮先把全仓 CLI 入口**盘了一遍**：
+**31 个入口里 29 个不认未知标志**（只有 N232 修的 `close_chain.js` 与 N245 修的 `history_backfill.js` 例外）——
+也就是说"拼错一个字母就照跑一件别的事"这件事，全仓到处都能发生。而**环路是无人值守的**：它自己拼 argv、发出去、再按退出码判定 ——
+目标脚本一旦"尽力而为"地错解，**一件别的事会被记成成功**。
+
+**做法（三件）**：
+① 新增 **`src/shared/cli_flags.js`**（**唯一实现**）：`checkFlags()` 是纯函数（`--help`/`-h` 退 0，**先于**其它任何判定；未知标志退 2 并原样列出；`--x=v` 与 `--x v` 都认；单个 `-` 与空 argv 不算标志），`apply()` 只负责打印。
+② 接到**环路能自己发命令的另外 4 个目标**：`scripts/archive_roadmap.js`（环路自动归档）、`scripts/constraints.js` / `scripts/lint.js` / `scripts/assert_counts.js`（环路的"记录基线"档，默认 deferred ⇒ 也要认得自己的标志）；`history_backfill.js` 也从内联正则改成走它（**同一形状、同一实现**）。
+③ 白名单口径 **宁松勿严**（= 该文件里出现过的全部标志 + `--help`/`-h`）：漏一个真标志会**挡死一条工作流**，多认一个注释里提过的字无害。
+
+**守卫（`test_loop_cli.js` §43，3 条）**：① 闸门纯函数的正负例（`--help` 优先、`--x=v`、单个 `-`/空 argv）；
+② **静态对拍**：从 `loop_act.js` 抽出它 spawn 的 **6 条** CLI 路径，每条用到的标志必须都在目标脚本的 `KNOWN` 白名单里，
+且**表外不许有 CLI**（环路新增命令不登记这张契约表就红）；③ **真 spawn**：6 个目标 `--help` 一律 0、未知标志一律 2，
+且 `archive_roadmap --definitely-not-a-flag` 前后 `docs/roadmap.md` **逐字节不变**（不许"先干一点再报错"）。
+
+**实测**：六个目标 ⇒ `--help` 退码 **0,0,0,0,0,0**；`--definitely-not-a-flag` 退码 **2,2,2,2,2,2**。
+**记账**：`AGENTS.md` 的运行模块数 **95 → 96**、`src/shared/` **6 → 7**（`cli_flags` 登记为「CLI 入参闸门的唯一实现」，并写清来历 N232/N245）；`history_backfill.js` **588 行**（上限 594）。
+
+**判据/证据**：`node test/test_loop_cli.js` ⇒ **66 项全通过**（+3）；`node scripts/lint.js` ⇒ ✓ 6 条规则
+（含"测试未覆盖的 src 模块"与 `src-modules` 文档数字两条 claim）；`node scripts/constraints.js --check` ⇒ ✓；`npm run check` ⇒ **退出码 0**。
+
+**还剩（下一批）**：全仓 31 个入口里**只接了 6 个**（环路会用的那些）。**13 个 `src/fetch/*` 入口**（一律真打上游）与其它 core/tools 入口**还没有闸门** ⇒
+按"最危险的先接"继续；接的时候直接 `require("../shared/cli_flags.js")` + 一个 `KNOWN` 即可。

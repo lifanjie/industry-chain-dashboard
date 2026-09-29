@@ -613,8 +613,15 @@ function checksWeakening(base, evaluated) {
  *   ⚠ 检查**永远全跑**（`--update` 也跑），这样基线里的 `checks` 清单记的是"真的还在运行"的项，
  *     而不是一份手抄的名字表 —— 删掉一项检查会在下次 `--check` 时被点名。
  * ==========================================================================*/
+/* ★ N246：白名单（本文件里出现过的全部标志 —— 见校准注释：宁松勿严） */
+const KNOWN246 = ["--check", "--list", "--update", "--reason", "--recent-days", "--max-lines", "--keep-quarters", "--keep",
+  "--apply", "--rebalance", "--roadmap-max-quarters", "--roadmap-cap", "--roadmap-shard-cap", "--help", "-h"];
+
 function main() {
   const args = process.argv.slice(2);
+  /* ★ N246：**入参闸门（共享唯一实现）** —— 在跑任何检查/写基线之前：`--help` 退 0、未知标志退 2
+   *   （白名单**宁松勿严**：漏一个真标志 = 一条工作流被挡死）。 */
+  { const g = require("../src/shared/cli_flags.js").apply(args, KNOWN246, "用法：node scripts/constraints.js [--check|--list|--update --reason=…]（默认 = --check）"); if (g.exit !== null) return g.exit; }
   const UPDATE = args.indexOf("--update") >= 0;
   const LIST = args.indexOf("--list") >= 0;
   const REASON = reasonOf(args);

@@ -120,8 +120,14 @@ function dataStateProblems(dir, exists) {
   return need.filter(f => !ex(f));
 }
 
+/* ★ N246：白名单 = 本文件里**出现过的**全部标志（宁松勿严：漏一个真标志 = 一条工作流被闸门挡死；多认一个注释里提过的字 = 无害）。 */
+const KNOWN = ["--update", "--reason", "--help", "-h", "--check", "--list"];
+
 function main() {
   const args = process.argv.slice(2);
+  /* ★ N246：**入参闸门**（共享唯一实现）—— `--help` 退 0、未知标志退 2，都在"跑任何套件之前"。 */
+  const g = require("../src/shared/cli_flags.js").apply(args, KNOWN, "用法：node scripts/assert_counts.js [--update --reason=…]（跑全部套件、核对运行期项数未下降）");
+  if (g.exit !== null) return g.exit;
   const UPDATE = args.indexOf("--update") >= 0;
   const REASON = reasonOf(args);
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));

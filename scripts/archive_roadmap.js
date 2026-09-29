@@ -33,6 +33,12 @@ const { execFileSync } = require("child_process");
  *   ⚠ 必须**在第一次用到之前** require（本文件是线性顶层代码，`const` 解构晚一行就是 TDZ：实测踩过）。 */
 const { splitSections, markKeepAlways } = require("./roadmap_sections.js");
 const ROOT = path.resolve(__dirname, "..");
+/* ★ N246：**入参闸门（共享唯一实现）** —— 放在**任何搬动之前**（`--apply` 是"真搬"）：`--help` 退 0、未知标志退 2。
+ *   白名单**宁松勿严**：本文件里出现过的标志全认（漏一个真标志 = 一条归档工作流被闸门挡死）。 */
+const KNOWN = ["--apply", "--keep", "--quarter", "--max-lines", "--rebalance", "--keep-quarters", "--no-park-gzip",
+  "--list-park", "--git-dir", "--only", "--roadmap-max-quarters", "--help", "-h"];
+{ const g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN,
+  "用法：node scripts/archive_roadmap.js [--keep=N] [--apply] | [--rebalance --apply] | [--keep-quarters=4 --apply] | [--list-park]（默认 dry-run）"); if (g.exit !== null) process.exit(g.exit); }
 const DOC = path.join(ROOT, "docs", "roadmap.md");
 const OUTDIR = path.join(ROOT, "docs", "roadmap");
 const APPLY = process.argv.indexOf("--apply") >= 0;

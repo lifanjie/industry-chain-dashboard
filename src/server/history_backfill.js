@@ -33,6 +33,8 @@ const args = process.argv.slice(2);
 const _val = (n) => { const eq = args.filter(a => a.indexOf(n + "=") === 0)[0]; if (eq) return eq.slice(n.length + 1); const i = args.indexOf(n); return i >= 0 ? args[i + 1] : null; };   /* ★ N245：`--days=7` 与 `--days 7` **两种都认** —— 环路传的是等号形式，而旧解析只认空格 ⇒ `--days/--conc/--pace` **全被静默丢掉**（实测 `--flow-gap --dry`：等号形式报「存档 21 个 | 并发 4」，空格形式报「存档 7 个 | 并发 2」）⇒ R6 的"温和档"根本没生效 */
 const gi = (n, d) => { const v = _val(n); return v == null ? d : parseInt(v, 10); };
 const HAS = n => args.indexOf(n) >= 0 || args.some(a => a.indexOf(n + "=") === 0);
+/* ★ N246：入参白名单（**宁松勿严**）—— 判定走共享闸门 `src/shared/cli_flags.js`（`--help` 退 0、未知标志退 2）。 */
+const KNOWN = ["--dry", "--no-flow", "--conc", "--days", "--file", "--pace", "--throttle", "--flow-days", "--flow-gap", "--keepalive", "--help", "-h"];
 const DRY = HAS("--dry"); const NO_FLOW = HAS("--no-flow");
 const CONC = Math.max(1, Math.min(8, gi("--conc", 4)));
 const DAYS = gi("--days", 0);
@@ -580,7 +582,7 @@ async function run() {
 module.exports = { run, loadPool, fetchOne, buildRow, isWeekend, isNonTradeDay, writeCoverage, countFlowMissing, countFlowSina };
 
 if (require.main === module) {
-  /* ★ N245：**`--help` 与未知标志必须在抓取之前停住** —— 实测 2026-09-30（第 200 轮）我敲了 `--help`，旧实现静默忽略它、直接跑了整套上游回填（3 个存档日 / ~270 次请求写进 `data/history/`）；与 N232 的 `close_chain --only=` 同一族。 */
-  if (HAS("--help") || HAS("-h") || args.some(a => /^--?[A-Za-z]/.test(a) && !/^--(dry|no-flow|conc|days|file|pace|throttle|flow-days|flow-gap|keepalive)(=|$)/.test(a))) { console.error("用法：node src/server/history_backfill.js [--dry] [--days N] [--file F] [--flow-gap] [--no-flow] [--conc N] [--pace MS] [--throttle MS] [--flow-days N]（`--help` 退 0、**未知标志退 2**；两者都在抓取之前停住：不抓取、不写盘）"); process.exit(HAS("--help") || HAS("-h") ? 0 : 2); }
+  /* ★ N245/N246：**`--help` 与未知标志必须在抓取之前停住**（共享闸门 `src/shared/cli_flags.js`）—— 实测 2026-09-30（第 200 轮）我敲了 `--help`，旧实现静默忽略它、直接跑了整套上游回填（3 个存档日 / ~270 次请求写进 `data/history/`）；与 N232 的 `close_chain --only=` 同一族。 */
+  { const g = require("../shared/cli_flags.js").apply(args, KNOWN, "用法：node src/server/history_backfill.js [--dry] [--days N] [--file F] [--flow-gap] [--no-flow] [--conc N] [--pace MS] [--throttle MS] [--flow-days N]（`--help` 退 0、**未知标志退 2**；两者都在抓取之前停住：不抓取、不写盘）"); if (g.exit !== null) process.exit(g.exit); }
   run().catch(e => { console.error("[backfill] 异常:", e); process.exit(1); });
 }

@@ -166,6 +166,10 @@ const BACKEND = [
   /* 上游限流「止损 + 指数退避」的**唯一实现**（server.js 的 /api/ulist 与 snapshot_core 共用）。
    * 少它 ⇒ 服务起不来；且"连接层失败不重试 / 冷却期零请求"这条纪律会失效 ⇒ 又一次把 IP 喂进封禁。 */
   "src/shared/upstream_backoff.js",
+  /* ★ N246：CLI 入参闸门的**唯一实现**（`--help` 退 0、未知标志退 2，都在"做任何事之前"）。
+   * 为什么必须随包：`src/server/history_backfill.js`（部署面上要能补跑回填）**顶层** require 它 ⇒
+   * 少它这条命令直接 `MODULE_NOT_FOUND`（`close_chain` 的同类闸门是内联的，不在此列）。 */
+  "src/shared/cli_flags.js",
   /* 板块资金流的**第二源**（腾讯板块排行；东财 push2 被限流时兜底）。
    * 少它 ⇒ fetch_sectors 直接 MODULE_NOT_FOUND（收盘链的 sectors 步骤起不来）。 */
   "src/fetch/boards_fallback.js",

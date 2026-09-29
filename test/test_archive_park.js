@@ -32,6 +32,14 @@ const copyTool = (tmp, file, seen) => {
   fs.mkdirSync(path.join(tmp, "scripts"), { recursive: true });
   fs.copyFileSync(path.join(DIR, "scripts", file), path.join(tmp, "scripts", file));
   const src = fs.readFileSync(path.join(DIR, "scripts", file), "utf8");
+  /* ★ N246：**跨目录**的 require 也要跟（`require("../src/shared/x.js")`）—— 归档器接了共享入参闸门之后，
+   *   沙箱里少那一只就 `MODULE_NOT_FOUND`（实测 2026-09-30：整套红在「把真脚本复制到临时目录」这一层）。
+   *   ⚠ 目标路径要**相对 `scripts/`** 算（`<tmp>/scripts/../src/…` = `<tmp>/src/…`），不是相对 `<tmp>`。 */
+  [...src.matchAll(/require\("(\.\.\/[\w./-]+\.js)"\)/g)].forEach(m => {
+    const p = path.join(tmp, "scripts", m[1]);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.copyFileSync(path.join(DIR, "scripts", m[1]), p);
+  });
   [...src.matchAll(/require\("\.\/([\w.-]+\.js)"\)/g)].forEach(m => copyTool(tmp, m[1], s));
 };
 

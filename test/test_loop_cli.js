@@ -637,6 +637,52 @@ chk("★ N243：`chain.product-ancient`（blocker）的 `why` 与另两条同口
   })(),
   "why = " + act243(obsN243({ items: [ITEM243({ ageDays: 8.5 })] }), "chain.product-ancient", "picks").slice(0, 110));
 
+/* ---------------- 43. ★ N246：环路能自己发的每条命令，目标脚本都要有**入参闸门** ----------------
+ * 为什么加（同一族两起实测）：`close_chain --only=`（显式空值）被当成"不过滤" ⇒ 静默跑整条链（N232）；
+ *   `history_backfill --help` 被静默忽略 ⇒ 跑了整套上游回填（N245，3 个存档日 / ~270 次请求）。
+ *   环路是无人值守的：它自己拼的 argv 一旦被目标脚本"尽力而为"地错解，就是**一件别的事**被当成成功。
+ *   共享闸门 = `src/shared/cli_flags.js`（唯一实现）；这一节把「闸门算法」「环路×目标的白名单对拍」「真 spawn」三层钉住。 */
+sec("43. ★ N246 · 入参闸门：`--help` 退 0、未知标志退 2（共享唯一实现）；环路发的每条命令都过目标脚本的白名单");
+const CF246 = require(P("src", "shared", "cli_flags.js"));
+chk("★ N246：闸门是纯函数 —— `--help`/`-h` 退 0（**先于**其它任何判定）；未知标志退 2 并把它们**原样**列出（含 `--x=v` 形态）；认识的两种写法都放行；单个 `-` 与空 argv 不算标志",
+  (() => {
+    const k = ["--keep", "--apply"], h = CF246.checkFlags(["--help"], k, ""), h2 = CF246.checkFlags(["-h"], k, "");
+    const ok1 = CF246.checkFlags(["--keep=15", "--apply"], k, ""), ok2 = CF246.checkFlags(["--keep", "15"], k, "");
+    const bad = CF246.checkFlags(["--nope=1", "--also"], k, "");
+    return h.exit === 0 && h2.exit === 0 && ok1.exit === null && ok2.exit === null && bad.exit === 2 &&
+      bad.bad.join(",") === "--nope=1,--also" && CF246.checkFlags(["-"], k, "").exit === null && CF246.checkFlags([], k, "").exit === null &&
+      CF246.checkFlags(["--help", "--nope"], k, "").exit === 0;
+  })(),
+  "（`--help` 必须最先被认出来 —— 它是最不该触发任何工作流的那一个）");
+/* 契约表：环路能自己发的**每一条**命令（`loop_act.js` 里的 CLI 路径）× 它用到的标志。
+ *   ⚠ 表外的 CLI 路径 ⇒ 下面那条红 —— 环路**新增**一条命令必须同时更新这张表（契约不是自动的）。 */
+const LOOP_CLI246 = {
+  "src/server/history_backfill.js": ["--flow-gap", "--days", "--conc", "--pace"],
+  "src/server/close_chain.js": ["--only", "--refetch"],
+  "scripts/archive_roadmap.js": ["--keep", "--apply"],
+  "scripts/constraints.js": ["--update", "--reason"],
+  "scripts/lint.js": ["--update-baseline", "--reason"],
+  "scripts/assert_counts.js": ["--update", "--reason"]
+};
+const actSrc246 = fs.readFileSync(P("src", "core", "loop_act.js"), "utf8");
+const paths246 = [...new Set((actSrc246.match(/["'](src|scripts)\/[\w./-]+\.js["']/g) || []).map(x => x.slice(1, -1)))];
+const knownOf246 = (rel) => { const m = fs.readFileSync(P(rel), "utf8").match(/const KNOWN[A-Za-z0-9]*\s*=\s*\[([\s\S]*?)\];/); return m ? (m[1].match(/--[A-Za-z][A-Za-z-]*/g) || []) : null; };
+const missing246 = paths246.filter(p => !LOOP_CLI246[p] || !(knownOf246(p) || []).length || LOOP_CLI246[p].some(f => (knownOf246(p) || []).indexOf(f) < 0));
+chk("★ N246：**环路能自己发的每条命令**的标志都在目标脚本的 `KNOWN` 白名单里；且环路不该有**表外**的 CLI 命令（表外 ⇒ 这条红：新增命令必须同时把它登记进契约表）",
+  paths246.length >= 6 && missing246.length === 0 && Object.keys(LOOP_CLI246).every(p => actSrc246.indexOf(p) >= 0),
+  "环路里的 CLI=" + JSON.stringify(paths246) + " · 缺白名单/对不上的：" + JSON.stringify(missing246));
+chk("★ N246（真 spawn，正负各一）：六个目标脚本 `--help` 一律退 **0**（= 闸门真接上了，不只是源码里有 KNOWN）；未知标志一律退 **2**；且 `archive_roadmap --bogus` 前后 `docs/roadmap.md` **逐字节不变**（不许「先干一点再报错」）",
+  (() => {
+    const sp = (rel, extra) => spawnSync(process.execPath, [P(rel)].concat(extra), { encoding: "utf8", timeout: 60000 });
+    const keys = Object.keys(LOOP_CLI246);
+    const helps = keys.map(p => sp(p, ["--help"]).status), bads = keys.map(p => sp(p, ["--definitely-not-a-flag"]).status);
+    const rm = P("docs", "roadmap.md"), before = fs.readFileSync(rm, "utf8");
+    sp("scripts/archive_roadmap.js", ["--definitely-not-a-flag"]);
+    return helps.every(c => c === 0) && bads.every(c => c === 2) && fs.readFileSync(rm, "utf8") === before;
+  })(),
+  "（`--help` 退码 " + Object.keys(LOOP_CLI246).map(p => spawnSync(process.execPath, [P(p), "--help"], { encoding: "utf8", timeout: 60000 }).status).join(",") +
+  " · 未知标志退码 " + Object.keys(LOOP_CLI246).map(p => spawnSync(process.execPath, [P(p), "--definitely-not-a-flag"], { encoding: "utf8", timeout: 60000 }).status).join(",") + "）");
+
 /* ---------------- 30. 本节已搬到 `test/test_loop_ledger_facts.js`（N99：那一类判据数的是"从盘上读到的事实"，与命令面分开） ---------------- */
 /* ---------------- 31. 本节已搬到 `test/test_loop_ledger_facts.js`（N99：那一类判据数的是"从盘上读到的事实"，与命令面分开） ---------------- */
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }

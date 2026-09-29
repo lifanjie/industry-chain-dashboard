@@ -1105,6 +1105,18 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N246（CLI 入参闸门成为**共享唯一实现**：环路能自己发的每条命令，目标脚本都要「认得就做、不认得就拒绝」；2026-09-30）**：
+  ① **起因**：N245 那次误跑（`--help` ⇒ 静默跑整套上游回填）往前推一格 —— 盘完全仓 **31 个** CLI 入口：
+  **29 个不认未知标志**。环路是无人值守的：它自己拼 argv、发出去、按退出码判定 ⇒ 目标脚本"尽力而为"地错解时，
+  **一件别的事会被记成成功**。
+  ② **做法**：新增 `src/shared/cli_flags.js`（**唯一实现**：`checkFlags` 纯函数 + `apply` 打印）——`--help`/`-h` 退 0
+  （**先于**其它任何判定）、未知标志退 2、`--x=v` 与 `--x v` 都认；接到**环路能自己发命令的 4 个目标**
+  （`archive_roadmap` / `constraints` / `lint` / `assert_counts`），`history_backfill` 也改走它。白名单**宁松勿严**
+  （漏一个真标志会挡死工作流）。③ **守卫**（`test_loop_cli.js` §43）：纯函数正负例 + **静态对拍**（`loop_act.js` 里 6 条 CLI
+  的标志必须都在目标 `KNOWN` 里、且**表外不许有 CLI**）+ **真 spawn**（6 个 `--help` 全 0、未知标志全 2、
+  `docs/roadmap.md` 逐字节不变）。④ 记账：`AGENTS.md` 模块数 95 → **96**、`src/shared/` 6 → **7**。
+  ⑤ 判据：`test_loop_cli.js` **66 项**（+3）· `lint` ✓ · `constraints --check` ✓ · `npm run check` **退出码 0**。
+  ⑥ **还剩**：31 个入口只接了 6 个（环路会用的）；**13 个 `src/fetch/*`**（真打上游）在最危险的下一批。
 - **N245（⚠ 我误跑了一次上游回填 —— 顺带修掉「`--help` 就是开闸跑真活」+ 等号参数被静默丢掉；2026-09-30）**：
   ① **事故（如实记，04:09）**：为看用法敲了 `node src/server/history_backfill.js --help`，而旧实现**不认未知标志** ⇒
   `--help` 被静默忽略、按"没给标志"走**默认全量回填** ⇒ 真抓上游并写盘；管道里的 `Select-Object -First 20`
