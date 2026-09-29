@@ -89,8 +89,17 @@ function dossier(obs, diag, meta) {
   });
   L.push("## 三、待人工的命令（环路默认不执行的那些）");
   L.push("");
+  /* ★ N218：**两档都要给** —— N113 把"能照抄的命令"与"不是命令的办法/在等谁"分开了，但证据包此前只印命令档，
+   *   于是"计划里只有 `agent.*`（未配 `--agent-cmd`）"时这一节印「（无）」：**交给外部 agent 的那份输入**
+   *   读起来像"没有待办"，而真相是"有 N 个动作在等 agent/人或等开闸"（§二 里虽列了候选动作，但第四节
+   *   标题问的正是"待人工的那些"）。这里把提示档也印出来（含它为什么不是命令）。 */
   if (m.manual && m.manual.length) m.manual.forEach(x => L.push("- `" + x.cmd + "`  —— " + x.why));
-  else L.push("（无）");
+  else L.push(m.hints && m.hints.length ? "（无**命令** —— 见下面那几条在等谁）" : "（无）");
+  if (m.hints && m.hints.length) {
+    L.push("");
+    L.push("另外 " + m.hints.length + " 条**不是命令**的等待项（照抄不了，是「办法 / 在等谁」）：");
+    m.hints.forEach(x => L.push("- " + x.cmd + " —— " + x.why));
+  }
   L.push("");
   L.push("## 四、红线（改之前先读）");
   L.push("");

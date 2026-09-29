@@ -312,6 +312,29 @@ const done116 = (async () => {
     bad216fake.length === 3 && /文件不存在/.test(bad216fake[0]) && /package\.json 里没有/.test(bad216fake[1]) && /不认识 --indep/.test(bad216fake[2]),
     bad216fake.join("；").slice(0, 170));
 
+  /* ══════════════════════════════════════════════════════════════════════════
+   * ★ N218 · 证据包 §三 **两档都要给**（能照抄的命令 + 不是命令的等待项）
+   * N113 把两档分开了，但**证据包**（交给外部 agent 的那份输入）此前只印命令档 ⇒
+   *   计划里只有 `agent.*`（未配 `--agent-cmd`）时 §三 印「（无）」，读起来像"没有待办"。
+   * ⚠ 第三条钉**接线**：渲染层单测绿 ≠ 真跑会带上提示档。 */
+  sec("N218 · 证据包 §三 也要给「不是命令」的那一档（N113 的两档纪律补到交给 agent 的输入上）");
+  const LB218 = require(P("src", "core", "loop_brief.js"));
+  const OBS218 = { at: "T", dir: "d", history: { dates: 1, first: "a", last: "b" }, flow: { scanned: 1, gaps: [], latest: null }, products: { items: [] }, live: {}, server: {} };
+  const META218 = { round: 1, git: { dirty: false, head: "abcdef01", branch: "main", files: [] }, gates: { ok: true, violations: [] } };
+  const sec3 = (t, a, b) => { const s = String(t), i = s.indexOf(a), j = s.indexOf(b); return i < 0 || j < i ? "" : s.slice(i, j); };
+  const S3 = (hints) => sec3(LB218.dossier(OBS218, { issues: [] }, Object.assign({}, META218, { manual: [], hints: hints })), "## 三、", "## 四、");
+  const BRIEF218 = S3([{ action: "agent.dossier", cmd: "配置 --agent-cmd 后由环路自动执行：agent.dossier", why: "口径问题要人来判断" }]);
+  chk("★ N218：计划里只有 `agent.*`（没有可照抄的命令）⇒ §三 必须**同时**给出「无**命令**」与「另外 1 条**不是命令**的等待项」（含那条配置 --agent-cmd 的说明），不许只印「（无）」",
+    /无\*\*命令\*\*/.test(BRIEF218) && /不是命令\*\*的等待项/.test(BRIEF218) && /配置 --agent-cmd 后由环路自动执行/.test(BRIEF218),
+    BRIEF218.replace(/\n+/g, " ").slice(0, 170) || "（§三 取不到）");
+  const BRIEF218B = S3([]);
+  chk("★ N218 负向（守卫不许空转）：两档都空 ⇒ §三 仍是「（无）」—— 不许为了这条判据编一句「另外 0 条…」",
+    /（无）/.test(BRIEF218B) && !/不是命令/.test(BRIEF218B), BRIEF218B.replace(/\n+/g, " ").slice(0, 120));
+  const CORE218 = fs.readFileSync(P("src", "core", "loop_core.js"), "utf8");
+  chk("★ N218：两档在**真跑**里也得带上 —— `loop_core` 必须把 `manualHints(plan)` 交给证据包（静态锁；否则渲染层再怎么对，真证据包里那一档永远是空的）",
+    /actMod\.manualHints\(plan\)/.test(CORE218) && /hints:\s*manualHints/.test(CORE218),
+    /manualHints/.test(CORE218) ? "loop_core 里两处接线都在" : "loop_core 里**没有** manualHints");
+
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
   H.done();
 })();

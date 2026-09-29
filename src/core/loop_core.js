@@ -195,9 +195,9 @@ async function runRound(opts) {
   const acc157 = PFM.line(PFM.accountOf(PF, { dirty: dropped, gitUnsafe: droppedGit, freshHealth: droppedFresh }, plan));
   if (acc157.changed) log("  计划账：" + acc157.text);
 
-  const manual = actMod.manualCommands(plan);
+  const manual = actMod.manualCommands(plan), manualHints = actMod.manualHints(plan);   /* ★ N218：两档都给证据包（见下） */
   const briefPath = path.join(dir, BRIEF_DIR, "round-" + n + ".md");
-  const briefText = diagMod.dossier(obs, diag, { round: n, git: git, gates: gates, manual: manual,
+  const briefText = diagMod.dossier(obs, diag, { round: n, git: git, gates: gates, manual: manual, hints: manualHints,
     /* ★ N150：证据包也是**交给外部 agent 的输入** ⇒ 本轮参数与"计划被谁砍过"必须一起交出去
      *   （否则 agent 会把"计划里就这些"当成"该做的就这些"，而真相可能是人自己 `--skip` 掉了十几条）。 */
     params: { focus: focus, skip: (o.skip || []).slice(), focusDefault: !(o.focus && o.focus.length) },

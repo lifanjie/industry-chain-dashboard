@@ -1295,3 +1295,48 @@ flowSources 全 none ⇒ 当天**确实没取到真资金流** —— 这一条�
 
 **还剩什么**：① CLI 级虚拟仓库那条待拍板；② `test_loop_ledger_facts.js` 800 行硬顶；③ `test_cyq.js` 手工档那 2 处数据条件 `skipCheck`；
 ④ 上游数据侧不变。
+
+## 四百一十三、证据包 §三「待人工的命令」把「不是命令的等待项」整档丢了（N218）（2026-09-29）
+
+**怎么发现的**：这一轮按运维顺序读**最近那一份真证据包**（`data/loop_briefs/round-48.md`，写于 `2026-09-29T03:03:33Z`），逐段核对
+"它说的和现在的代码一不一样"。三处旧措辞（门禁探针那句、交易日判断那句、缺口命令那句）都已被 N211/N213/N215 修掉，属历史留档；
+但**第三节**印着：「## 三、待人工的命令（环路默认不执行的那些）」/「（无）」——
+而同一份证据包第二节里明明列着候选动作、台账第 48 轮的 `plan` 是 **3 条 `agent.dossier`**
+（本会话 `--dry` 复现：6 issues · blocker 0 · plan 3 条 `agent.dossier`；⚠ **退出码是 4** —— 见本节末尾的更正）。⇒ §三 印「（无）」会被读成"没有待办"，
+真相是"有 3 件在等 agent / 等人"。
+
+**根因**：N113 把「能照抄的命令」与「不是命令的办法/在等谁」拆成两档（`manualCommands` / `manualHints`），
+但**证据包**——那份交给外部 agent 的输入——只渲染了命令档（`loop_core` 也只把 `manual` 递进去）。
+于是"计划里只有 `agent.*`（未配 `--agent-cmd`）"这类**最常见的等候态**在证据包里完全静音：
+人看面（`--dry` / `--once` 汇总）早就两档都印，只有这份机器输入漏了。
+这是 N150（证据包不带参数）/N186（不带上轮结论）/N202（不带本地服务）同一课的第四次：**人看面有、证据包没有 = 对 agent 等于没有**。
+
+**修法**（两处，各一行）：
+· `loop_core.js`：`const manual = actMod.manualCommands(plan), manualHints = actMod.manualHints(plan);` 并把 `hints: manualHints` 一起交给 `dossier()`
+（注释里同时点明这是「两档都给证据包」）；
+· `loop_brief.js` 第三节：命令档为空而提示档非空时印「（无**命令** —— 见下面那几条在等谁）」，再补
+「另外 N 条**不是命令**的等待项（照抄不了，是「办法 / 在等谁」）」逐条列出；两档都空时**仍是**「（无）」
+（不许为了新句形编一句"另外 0 条…"）。
+
+**实测新渲染**（夹具，`manual: []` + 1 条 `agent.dossier` 提示）：
+`## 三、待人工的命令（环路默认不执行的那些）` → `（无**命令** —— 见下面那几条在等谁）` →
+`另外 1 条**不是命令**的等待项（照抄不了，是「办法 / 在等谁」）：` → `- 配置 --agent-cmd 后由环路自动执行：agent.dossier —— 口径问题要人来判断`。
+
+**判据**：`test/test_loop_manual_cli.js` 新增一节三条 —— ①提示档非空 ⇒ §三 必须**同时**含「无**命令**」与「另外 1 条**不是命令**的等待项」
+（并含那句 `--agent-cmd` 说明）；②**负向**：两档都空 ⇒ 仍「（无）」且不含"不是命令"（守卫不许空转）；③**接线静态锁**：`loop_core` 必须同时有
+`actMod.manualHints(plan)` 与 `hints: manualHints`（渲染层单测绿 ≠ 真跑会带上提示档 —— 少了这条，第①②条可以全绿而真证据包照旧是空的）。
+⇒ 该套件 **28 → 31 项全通过**（340 行，317 → 340）；`node scripts/lint.js` ✓（6 条规则：`loop_brief.js` 187 行未入基线、
+`loop_core.js` 445 → 450 在容差内）；`node scripts/constraints.js --check` ✓（断言站点棘轮 31 个测试文件「全部未减少」）。
+
+**还剩什么**：① CLI 级虚拟仓库那条待拍板；② `test_loop_ledger_facts.js` / `test_loop_ledger_view.js` / `test_loop_report.js` 800 行硬顶；
+③ `test_cyq.js` 手工档那 2 处数据条件 `skipCheck`；④ 上游数据侧不变；
+⑤ **同一课在 JSON 机器面上还没补**（本轮实测）：`node scripts/loop.js --once --dry --json` 的整份输出里 `hints` 字样 **0 处**，
+`rounds[].manual` 只有命令档（`--agent-cmd` 字样只在动作的 `why` 里）⇒ 只读 JSON 的 agent 仍要自己从 `plan` 反推"这几条在等人"（下一轮候选）。
+
+**⚠ 本轮自己的读数更正（N200 的纪律：读数错了留在账上）**：本节初稿写着「`--dry` 复现：exit 0」，那是**假读数** ——
+`node … --once --dry … | Out-String | Select-String … | Select-Object -First 10` 这条**管道**把 node 的退出码吃掉了
+（`Select-Object -First` 提前结束管道）。**不带管道**重测两次：`--once --dry --health-session=auto --json` ⇒ **exit 4**、
+普通输出 ⇒ **exit 4**（`plan` 3 条 `agent.dossier` 且未配 `--agent-cmd` ⇒ 按 §N185/"计划非空但全是注定 pending 的 `agent.*`"正是 4）。
+⇒ 运维读退出码**必须不带截断**（`node … > $null` 或落盘后再看 `$LASTEXITCODE`，或 `--json` 用 Node 解析）；
+本轮给用户的汇报也照这个假读数念过一次，这里更正。同日 `npm run loop:status` 实测：台账 **48 轮**、需要人工确认 **4 项**、
+最近 10 轮 = 9 `blocked` + 1 `failed`（第 46 轮，数据侧 1/4 判据未过、代码侧过门未回滚）。
