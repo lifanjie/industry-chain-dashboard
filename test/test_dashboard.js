@@ -1010,16 +1010,15 @@ section("8e. 新增文件四处登记（HTML/SW/白名单）");
    * server.js 不再逐个 require 生成器，顺序与产物都定义在表里（等价、且不随重构漂移）。
    * chainHas 定义在文件顶部（模块级），后面几节也要用。 */
   chk("服务端收盘后会刷新多日对比包", chainHas("history"));
-  /* 对比数据包（--export 生成）：结构可解析、日期升序、字段顺序与文档一致 */
-  try {
-    const HR = require(path.join(DATA, "history_recent.js")).HISTORY_RECENT;
-    chk("history_recent 数据包可解析", Array.isArray(HR) && HR.length > 0, HR.length + " 日");
-    chk("导出日期升序且含 partial 标记", HR.every((d, i) => i === 0 || HR[i - 1].date < d.date) && HR.every(d => typeof d.partial === "boolean"));
-    const first = Object.keys(HR[HR.length - 1].rows)[0];
-    chk("导出行字段数 = 7（name/price/chg/flow/pct/amount/bf）", HR[HR.length - 1].rows[first].length === 7);
-  } catch (e) {
-    console.log("  ⚠ 未生成 history_recent.js（node history_compare.js --export 20），跳过 2 项");
-  }
+  /* 对比数据包（--export 生成）：结构可解析、日期升序、字段顺序与文档一致。
+   * ★ N184：原来是 `try { 3 条 chk } catch { console.log("跳过 2 项") }` —— **少报 1 项**（实际 3 条），
+   *   且这 3 条随数据浮动（实测夹具剔掉 history_recent.js ⇒ 590 → 587）。改成显式登记站点。 */
+  const HR = (requireIfExists("history_recent.js", "多日对比包", {}) || {}).HISTORY_RECENT || null;
+  const HRF = "多日对比包未生成（`node history_compare.js --export 20` 或等收盘链）⇒ 判不了（★ N184：登记站点）";
+  chk("history_recent 数据包可解析", !HR || (Array.isArray(HR) && HR.length > 0), HR ? HR.length + " 日" : HRF);
+  chk("导出日期升序且含 partial 标记", !HR || (HR.every((d, i) => i === 0 || HR[i - 1].date < d.date) && HR.every(d => typeof d.partial === "boolean")), HR ? "" : HRF);
+  const firstHR = HR ? Object.keys(HR[HR.length - 1].rows)[0] : null;
+  chk("导出行字段数 = 7（name/price/chg/flow/pct/amount/bf）", !HR || HR[HR.length - 1].rows[firstHR].length === 7, HR ? "" : HRF);
 }
 
 /* ================= 8e2. nginx 配置（结构与路由 + HTTPS 守卫） ================= */
@@ -1149,25 +1148,25 @@ section("8g. 今日信号引擎（signals_core）");
   chk("回填行参与但被计数标注", fs3.days === 3 && fs3.backfilled === 1, "回填 " + fs3.backfilled + " 日");
   const h4 = mkHist([{ byCode: { A: {} } }, { byCode: { A: { mainFlow: 1e8 } } }]);
   chk("资金流缺失即停（不猜）", SG.flowStreak(h4, "A", 1).days === 1);
-  /* ② 放量新高：用真实日线构造"当日放量且收盘≥前20日最高收盘" */
+  /* ② 放量新高：用真实日线构造"当日放量且收盘≥前20日最高收盘"。★ N184：`daily_bars.js` 缺了就没有可用样本 ⇒ 原来 `rb.v` 直接崩（实测 `test_dashboard.js:1155`）。 */
   const realCode = Object.keys(BARS2).filter(c => BARS2[c].c && BARS2[c].c.length >= 25 && BARS2[c].v && BARS2[c].v.length >= 8)[0];
-  const rb = BARS2[realCode];
-  const volX = rb.v.slice(-20).reduce((a, x) => a + x, 0) / Math.min(20, rb.v.length);
-  const vb = SG.volBreak(BARS2, { last: "2026-09-14" }, realCode, volX * 3, Math.max.apply(null, rb.c.slice(-20)), { volX: 1.8 });
-  chk("放量 + 收盘≥前20日高 → 触发（真实日线）", !!vb, "放量 " + (vb ? vb.x.toFixed(1) + " 倍" : "—"));
-  const vb2 = SG.volBreak(BARS2, { last: "2026-09-14" }, realCode, volX * 3, Math.min.apply(null, rb.c.slice(-20)) * 0.9, { volX: 1.8 });
-  chk("未创新高则不触发", vb2 === null);
-  const vb3 = SG.volBreak(BARS2, { last: "2026-09-14" }, realCode, 1, Math.max.apply(null, rb.c.slice(-20)), { volX: 1.8 });
-  chk("量不足则不触发", vb3 === null);
-  /* ③ 股性升温：按 s30/s60 的池内排名判定（不看绝对分） */
-  const pool = Object.keys(CH2).map(c => ({ code: c }));
-  const ranks = SG.heatRanks(CH2, pool);
-  chk("股性排名覆盖全库", ranks.total > 700, ranks.total + " 只");
+  const rb = realCode ? BARS2[realCode] : null, noBars184 = "无日线缓存 ⇒ 判不了（★ N184：登记站点）";
+  const volX = rb ? rb.v.slice(-20).reduce((a, x) => a + x, 0) / Math.min(20, rb.v.length) : null;
+  const vb = rb ? SG.volBreak(BARS2, { last: "2026-09-14" }, realCode, volX * 3, Math.max.apply(null, rb.c.slice(-20)), { volX: 1.8 }) : null;
+  chk("放量 + 收盘≥前20日高 → 触发（真实日线）", !rb || !!vb, rb ? ("放量 " + (vb ? vb.x.toFixed(1) + " 倍" : "—")) : noBars184);
+  const vb2 = rb ? SG.volBreak(BARS2, { last: "2026-09-14" }, realCode, volX * 3, Math.min.apply(null, rb.c.slice(-20)) * 0.9, { volX: 1.8 }) : null;
+  chk("未创新高则不触发", !rb || vb2 === null, rb ? "" : noBars184);
+  const vb3 = rb ? SG.volBreak(BARS2, { last: "2026-09-14" }, realCode, 1, Math.max.apply(null, rb.c.slice(-20)), { volX: 1.8 }) : null;
+  chk("量不足则不触发", !rb || vb3 === null, rb ? "" : noBars184);
+  /* ③ 股性升温：按 s30/s60 的池内排名判定（不看绝对分）。★ N184：空池（无 `character_data.js`）时原来会在 `CH2[b.code].s30` / `top30.code` 上崩（实测 @1170）。 */
+  const pool = Object.keys(CH2).map(c => ({ code: c })), ranks = SG.heatRanks(CH2, pool);
+  const noChar184 = "无公司画像（`character_data.js`）⇒ 判不了（★ N184：登记站点）";
+  chk("股性排名覆盖全库", pool.length === 0 || ranks.total > 700, pool.length ? ranks.total + " 只" : noChar184);
   const top30 = pool.slice().sort((a, b) => CH2[b.code].s30 - CH2[a.code].s30)[0];
   const rising = pool.filter(s => ranks.r30[s.code] <= ranks.total * 0.15 && ranks.r60[s.code] > ranks.total * 0.40 && (CH2[s.code].w == null ? 0 : CH2[s.code].w) >= 1)
     .sort((a, b) => ranks.r30[a.code] - ranks.r30[b.code])[0];
-  chk("30日前 15% 且 60日不进前 40% → 升温", !!rising && !!SG.heat(CH2, rising.code, SG.CFG, ranks), rising ? rising.code + "（r30=" + ranks.r30[rising.code] + " r60=" + ranks.r60[rising.code] + "）" : "无样本（该类信号今日为空）");
-  chk("长期活跃（60日也进前列）不算升温", SG.heat(CH2, top30.code, SG.CFG, ranks) === null, "样本 " + top30.code + " r60=" + ranks.r60[top30.code] + "（阈值 " + Math.round(ranks.total * SG.CFG.heat.rank60) + "）");
+  chk("30日前 15% 且 60日不进前 40% → 升温", !top30 || (!!rising && !!SG.heat(CH2, rising.code, SG.CFG, ranks)), top30 ? (rising ? rising.code + "（r30=" + ranks.r30[rising.code] + " r60=" + ranks.r60[rising.code] + "）" : "无样本（该类信号今日为空）") : noChar184);
+  chk("长期活跃（60日也进前列）不算升温", !top30 || SG.heat(CH2, top30.code, SG.CFG, ranks) === null, top30 ? ("样本 " + top30.code + " r60=" + ranks.r60[top30.code] + "（阈值 " + Math.round(ranks.total * SG.CFG.heat.rank60) + "）") : noChar184);
   /* ④ 质量动量 */
   chk("质量 A + 20日正 + 资金流入 → 触发", !!SG.qMom("A", { chg20: 5 }, 1e8, SG.CFG));
   chk("质量 D 不触发", SG.qMom("D", { chg20: 5 }, 1e8, SG.CFG) === null);
@@ -1568,20 +1567,21 @@ section("8i. 信号回测（回放口径 / 统计 / 体检面板）");
   let PACK = null;
   try { PACK = require(path.join(DATA, "backtest_data.js")).BACKTEST; } catch (e) { }
   chk("回测数据包可解析（backtest_data.js）", !!(PACK && PACK.meta && PACK.signals) || !PACK, PACK ? ("窗口 " + PACK.meta.window + " 日 / " + Object.keys(PACK.signals).length + " 类信号") : "未生成（部署包**不带** `backtest_data.js` ⇒ 服务器首次跑回测后才有；★ N183：登记站点，不是失败）");
-  if (PACK) {
-    const ph = btHtml(PACK);
-    chk("面板含基线行（没有基准的胜率无意义）", /基准/.test(ph) && /全部股票-日/.test(ph));
-    /* ★ 2026-09-25：局限说明改成按**股性口径**分支表述（snapshot = 前视 / point-in-time = 真回放），
-     *   所以断言的对象从"固定那句话"改成"四类局限都必须出现 + 必须写明当前口径 + 必须给出真复核值"。 */
-    chk("面板含四条局限说明，且写明股性口径与真 point-in-time 复核值",
-      /前视|逐日重建/.test(ph) && /幸存者偏差/.test(ph) && /未计交易成本/.test(ph) && /没有回测/.test(ph) &&
-      /股性口径/.test(ph) && /snapshot|point-in-time/.test(ph) &&
-      (/61 根日线窗口算不出/.test(ph) || /逐日重建/.test(ph)) && /−0\.59%/.test(ph),
-      "含 heatPit=" + ((PACK && PACK.meta && PACK.meta.heatPit) || "—"));
-    chk("面板逐类列出信号与结论", SG9.ORDER.every(k => ph.indexOf(SG9.TYPES[k].label) > 0));
-    chk("面板不出现 undefined/NaN", !/undefined|NaN/.test(ph));
-    chk("无样本的类别显示'无样本'", ph.indexOf("无样本") > 0);
-  }
+  /* ★ N184：这 5 条原来包在 `if (PACK)` 里 ⇒ 部署包**不带** `backtest_data.js` 时它们整段消失（实测全新部署口径
+   *   585 vs 真数据 590，差的就是这 5 条）。改成登记站点：判不了也占位，理由写进消息。 */
+  const ph = PACK ? btHtml(PACK) : "";
+  const btNF = "回测数据包未生成（部署包**不带** `backtest_data.js` ⇒ 服务器首次跑回测后才有）⇒ 判不了（★ N184：登记站点）";
+  chk("面板含基线行（没有基准的胜率无意义）", !PACK || (/基准/.test(ph) && /全部股票-日/.test(ph)), PACK ? "" : btNF);
+  /* ★ 2026-09-25：局限说明改成按**股性口径**分支表述（snapshot = 前视 / point-in-time = 真回放），
+   *   所以断言的对象从"固定那句话"改成"四类局限都必须出现 + 必须写明当前口径 + 必须给出真复核值"。 */
+  chk("面板含四条局限说明，且写明股性口径与真 point-in-time 复核值",
+    !PACK || (/前视|逐日重建/.test(ph) && /幸存者偏差/.test(ph) && /未计交易成本/.test(ph) && /没有回测/.test(ph) &&
+    /股性口径/.test(ph) && /snapshot|point-in-time/.test(ph) &&
+    (/61 根日线窗口算不出/.test(ph) || /逐日重建/.test(ph)) && /−0\.59%/.test(ph)),
+    PACK ? ("含 heatPit=" + ((PACK.meta && PACK.meta.heatPit) || "—")) : btNF);
+  chk("面板逐类列出信号与结论", !PACK || SG9.ORDER.every(k => ph.indexOf(SG9.TYPES[k].label) > 0), PACK ? "" : btNF);
+  chk("面板不出现 undefined/NaN", !PACK || !/undefined|NaN/.test(ph), PACK ? "" : btNF);
+  chk("无样本的类别显示'无样本'", !PACK || ph.indexOf("无样本") > 0, PACK ? "" : btNF);
   /* 懒加载 URL 必须**不带** `?_=` 时间戳：URL 每次都变会让 ETag/304 永不命中，
    * backtest_data.js / sectors_data.js / history_recent.js 每开一次模态就整份重传。 */
   chk("看板已接入体检入口与懒加载（且 URL 不带时间戳）",
@@ -1593,43 +1593,43 @@ section("8i. 信号回测（回放口径 / 统计 / 体检面板）");
 /* ================= 8j. 资金纵深 / 多端同步 / 备份 ================= */
 section("8j. 资金纵深（板块·两融·温度计）+ 多端同步 + 备份");
 {
-  /* sectors_data.js 是否可解析、结构是否完整（未生成/板块为空则跳过，不算失败） */
+  /* sectors_data.js 是否可解析、结构是否完整。
+   * ★ N184：原来是 `if (SEC && SEC.boards) { 12 条 chk } else { console.log("…跳过 9 项板块检查") }` ——
+   *   那个"9"是**手写的旧数**（实测消失 12 条、`history_recent` 那条还把 3 写成 2），而且这让 12 条判据
+   *   随"有没有 sectors_data.js"浮动（运行期棘轮会读成"断言少了 12 条"）。改成逐条**数据感知 + 登记站点**。 */
   let SEC = null, META = null;
   try { const m = require(path.join(DATA, "sectors_data.js")); SEC = m.SECTORS; META = m.SECTORS_META; } catch (e) { }
-  if (SEC && SEC.boards) {
-    chk("板块数据包可解析", !!(SEC.boards && (SEC.boards.industry || SEC.boards.concept)), "行业 " + ((SEC.boards.industry || []).length) + " / 概念 " + ((SEC.boards.concept || []).length));
-    chk("板块字段含主力净流入（亿）与涨跌", (SEC.boards.industry || []).slice(0, 5).every(b => typeof b.mainFlow === "number" && typeof b.chg === "number"));
-    chk("链→板块匹配已生成且未硬凑", !!SEC.chainMatch && Object.keys(SEC.chainMatch).filter(k => k !== "__unmatched").length >= 20, "匹配 " + Object.keys(SEC.chainMatch || {}).filter(k => k !== "__unmatched").length + " / 31 条链");
-    /* ★ 字段级"别抹掉好数据"（2026-09-25 补）：板块列表接口限流时会**整体返空**或**非空但少很多**
-     *   （实测概念 504→0、行业 496→300）。fetch_sectors 现在逐列表继承上一份并标 boardsStale/boardsFrom；
-     *   这里钉住"标了 stale 就说明确实有数据可用"，避免守卫写成一个只会打标、数据仍为空的摆设。 */
-    chk("★ 板块列表沿用上一份时必须有数据 + 标出来源（boardsStale ⇒ boardsFrom 非空）",
-      META && META.boardsStale !== true ? true : !!(SEC.boards && SEC.boardsFrom),
-      META ? ("boardsStale=" + (META.boardsStale === true) + " from=" + (META.boardsFrom || "本次抓取")) : "");
-    chk("市场温度计字段完整", !!(SEC.heat && typeof SEC.heat.up === "number" && typeof SEC.heat.down === "number" && typeof SEC.heat.limitUp === "number"), SEC.heat ? "涨 " + SEC.heat.up + " / 跌 " + SEC.heat.down + " / 涨停 " + SEC.heat.limitUp : "");
-    chk("两融含余额合计与增减仓榜", !!(SEC.margin && SEC.margin.market && (SEC.margin.top || []).length), SEC.margin ? SEC.margin.date + " 余额 " + (SEC.margin.market.bal / 10000).toFixed(2) + "万亿 / 加仓榜 " + SEC.margin.top.length + " 只" : "");
-    const srcSec = ["sectorsHtml"].map(n => {
-      const m = DASH_SRC.match(new RegExp("function " + n + "\\([^)]*\\)\\s*\\{[\\s\\S]*?\\n\\}", "m"));
-      if (!m) throw new Error("看板中找不到 " + n);
-      return m[0];
-    }).join("\n");
-    const secH = new Function("PRESETS", "state", "esc", "trendInds", "Signals", srcSec + "; return sectorsHtml; ")(PRESETS, { map: map, spark: spark }, esc, br.trendInds, require(path.join(DIR, "src", "core", "signals_core.js")));
-    const ph = secH(SEC, META);
-    chk("资金纵深面板不出现 undefined/NaN", !/undefined|NaN/.test(ph));
-    chk("面板含温度计/板块/链对照/两融四块", /温度计/.test(ph) && /资金流入前 10/.test(ph) && /链 → 板块对照/.test(ph) && /融资加仓前 10/.test(ph));
-    /* ★ 2026-09-26：板块列表本次没抓到会**沿用上一份**（文件是新的、数字是旧的）⇒ 表旁必须显式告警 */
-    const phStale = secH(SEC, { boardsStale: true, boardsFrom: "2026-09-25T04:56:48+08:00" });
-    chk("★ 板块沿用旧份时面板表旁必须告警（文件新鲜 ≠ 数字是今天抓的）", /本次未取到/.test(phStale) && /2026-09-25/.test(phStale) && !/undefined|NaN/.test(phStale));
-    chk("北向不可用时明确说明（不编数字）", /停止披露|不展示北向净流入/.test(ph) || !!SEC.north);
-    /* ★ 2026-09-25 新增（C1）：北向净流入停披露后改展示"成交额活跃度" —— 必须显式标注口径，
-     *   防止"静默换口径"（把成交额当净流入看）。见 docs/roadmap.md §一百四十六。 */
-    if (SEC.north && SEC.north.metric === "dealAmt") {
-      chk("北向成交额口径必须显式标注『不是净流入』", /不是净流入/.test(ph));
-      chk("北向成交额口径不得把 net 当数字展示", SEC.north.net == null && !/净买入\s*[\d.]/.test(ph));
-    }
-  } else {
-    console.log("  ⚠ sectors_data.js 未生成或板块数据为空（node fetch_sectors.js；东财限流时 boards 为空），跳过 9 项板块检查");
-  }
+  const hasSec = !!(SEC && SEC.boards);
+  const secNF = "板块数据包未生成/板块为空（`node fetch_sectors.js`；东财限流时 boards 为空）⇒ 判不了（★ N184：登记站点）";
+  chk("板块数据包可解析", !hasSec || !!(SEC.boards && (SEC.boards.industry || SEC.boards.concept)), hasSec ? ("行业 " + ((SEC.boards.industry || []).length) + " / 概念 " + ((SEC.boards.concept || []).length)) : secNF);
+  chk("板块字段含主力净流入（亿）与涨跌", !hasSec || (SEC.boards.industry || []).slice(0, 5).every(b => typeof b.mainFlow === "number" && typeof b.chg === "number"), hasSec ? "" : secNF);
+  chk("链→板块匹配已生成且未硬凑", !hasSec || (!!SEC.chainMatch && Object.keys(SEC.chainMatch).filter(k => k !== "__unmatched").length >= 20), hasSec ? ("匹配 " + Object.keys(SEC.chainMatch || {}).filter(k => k !== "__unmatched").length + " / 31 条链") : secNF);
+  /* ★ 字段级"别抹掉好数据"（2026-09-25 补）：板块列表接口限流时会**整体返空**或**非空但少很多**
+   *   （实测概念 504→0、行业 496→300）。fetch_sectors 现在逐列表继承上一份并标 boardsStale/boardsFrom；
+   *   这里钉住"标了 stale 就说明确实有数据可用"，避免守卫写成一个只会打标、数据仍为空的摆设。 */
+  chk("★ 板块列表沿用上一份时必须有数据 + 标出来源（boardsStale ⇒ boardsFrom 非空）",
+    !hasSec || (META && META.boardsStale !== true ? true : !!(SEC.boards && SEC.boardsFrom)),
+    hasSec ? (META ? ("boardsStale=" + (META.boardsStale === true) + " from=" + (META.boardsFrom || "本次抓取")) : "") : secNF);
+  chk("市场温度计字段完整", !hasSec || !!(SEC.heat && typeof SEC.heat.up === "number" && typeof SEC.heat.down === "number" && typeof SEC.heat.limitUp === "number"), hasSec ? (SEC.heat ? "涨 " + SEC.heat.up + " / 跌 " + SEC.heat.down + " / 涨停 " + SEC.heat.limitUp : "") : secNF);
+  chk("两融含余额合计与增减仓榜", !hasSec || !!(SEC.margin && SEC.margin.market && (SEC.margin.top || []).length), hasSec ? (SEC.margin ? SEC.margin.date + " 余额 " + (SEC.margin.market.bal / 10000).toFixed(2) + "万亿 / 加仓榜 " + SEC.margin.top.length + " 只" : "") : secNF);
+  const srcSec = ["sectorsHtml"].map(n => {
+    const m = DASH_SRC.match(new RegExp("function " + n + "\\([^)]*\\)\\s*\\{[\\s\\S]*?\\n\\}", "m"));
+    if (!m) throw new Error("看板中找不到 " + n);
+    return m[0];
+  }).join("\n");
+  const secH = new Function("PRESETS", "state", "esc", "trendInds", "Signals", srcSec + "; return sectorsHtml; ")(PRESETS, { map: map, spark: spark }, esc, br.trendInds, require(path.join(DIR, "src", "core", "signals_core.js")));
+  const ph = hasSec ? secH(SEC, META) : "";
+  chk("资金纵深面板不出现 undefined/NaN", !hasSec || !/undefined|NaN/.test(ph), hasSec ? "" : secNF);
+  chk("面板含温度计/板块/链对照/两融四块", !hasSec || (/温度计/.test(ph) && /资金流入前 10/.test(ph) && /链 → 板块对照/.test(ph) && /融资加仓前 10/.test(ph)), hasSec ? "" : secNF);
+  /* ★ 2026-09-26：板块列表本次没抓到会**沿用上一份**（文件是新的、数字是旧的）⇒ 表旁必须显式告警 */
+  const phStale = hasSec ? secH(SEC, { boardsStale: true, boardsFrom: "2026-09-25T04:56:48+08:00" }) : "";
+  chk("★ 板块沿用旧份时面板表旁必须告警（文件新鲜 ≠ 数字是今天抓的）", !hasSec || (/本次未取到/.test(phStale) && /2026-09-25/.test(phStale) && !/undefined|NaN/.test(phStale)), hasSec ? "" : secNF);
+  chk("北向不可用时明确说明（不编数字）", !hasSec || (/停止披露|不展示北向净流入/.test(ph) || !!SEC.north), hasSec ? "" : secNF);
+  /* ★ 2026-09-25 新增（C1）：北向净流入停披露后改展示"成交额活跃度" —— 必须显式标注口径，
+   *   防止"静默换口径"（把成交额当净流入看）。见 docs/roadmap.md §一百四十六。 */
+  const northDeal = !!(SEC && SEC.north && SEC.north.metric === "dealAmt");
+  chk("北向成交额口径必须显式标注『不是净流入』", !northDeal || /不是净流入/.test(ph), northDeal ? "" : "本轮北向不是成交额口径（或板块包未生成）⇒ 判不了（★ N184：登记站点）");
+  chk("北向成交额口径不得把 net 当数字展示", !northDeal || (SEC.north.net == null && !/净买入\s*[\d.]/.test(ph)), northDeal ? "" : "本轮北向不是成交额口径（或板块包未生成）⇒ 判不了（★ N184：登记站点）");
   chk("看板已接入资金纵深入口与懒加载（且 URL 不带时间戳）",
     /id="secBtn"/.test(html) && /s\.src = "sectors_data\.js"/.test(html) && !/sectors_data\.js\?_=/.test(html) && /id="secMask"/.test(html));
   chk("服务端收盘后会刷新板块数据包", chainHas("sectors"));
@@ -1791,7 +1791,7 @@ section("8k. 持仓数据质量（防止把现价当成本、日期格式、重�
   chk("本地未推送的持仓改动不会被服务端快照覆盖", /posDirty/.test(PAGE_SRC) && /if \(!same && posDirty\)/.test(PAGE_SRC));
   chk("★ 回归锁（roadmap §三百六十七）：池子断言按数据分档（`scope=pos` ⇒ 无持仓时空池才是对的），不许写死 `pool.length > 0`（否则合法状态让整门假红 ⇒ 环路回滚真活）", /nPos > 0 \? nPool > 0 : nPool === 0/.test(TDCODE) && !/ctx\.pool\.length > 0/.test(TDCODE), "分档写法在、写死写法不在");
   /* ★ N178：数据条件类判据一律**无条件登记** —— `skipCheck` 不进运行期项数，而基线固定 ⇒ "今天没有低位池标的/快照没生成/从没写过持仓"这类**合法状态**会让项数掉下去 ⇒ 整门红 ⇒ 环路 R3 回滚真代码（与上一行 §三百六十七 同一条纪律）。负面清单只扫**代码**（TDCODE 已剥注释），两条正向锚点防空转。 */
-  chk("★ N178：数据条件类判据不许退回 `skipCheck`（跳过不计项数 ⇒ 合法数据状态会让整门假红）", !/skipCheck\((?:n \+ " 覆盖"|"预警可正常产出"|"链级涨幅\/资金流均有值"|"条件=低位观察（只放行该类）"|"条件=强势回踩（只放行右侧清单）"|"positions\.json 持久化"|"开发期脚本随包缺失（正常）")/.test(TDCODE) && /chk\(n \+ " 覆盖", !req \|\|/.test(TDCODE) && /chk\("预警可正常产出", !HAVE\.snapshot \|\|/.test(TDCODE), "七处数据条件判据全部改成「判不了也登记站点」（N176/N177/N178 同一条纪律）");
+  chk("★ N178 + N184：数据条件类判据不许退回 `skipCheck`，也不许**整段 `if` 包住**（跳过/整段消失都不计项数 ⇒ 合法数据状态会让整门假红）", !/skipCheck\((?:n \+ " 覆盖"|"预警可正常产出"|"链级涨幅\/资金流均有值"|"条件=低位观察（只放行该类）"|"条件=强势回踩（只放行右侧清单）"|"positions\.json 持久化"|"开发期脚本随包缺失（正常）")/.test(TDCODE) && /chk\(n \+ " 覆盖", !req \|\|/.test(TDCODE) && /chk\("预警可正常产出", !HAVE\.snapshot \|\|/.test(TDCODE) && !/if \(PACK\) \{/.test(TDCODE) && !/if \(SEC && SEC\.boards\) \{/.test(TDCODE) && /const btNF = /.test(TDCODE) && /const secNF = /.test(TDCODE), "七处 skipCheck + 三处整段 if（回测面板 5 条 / 板块 12 条 / 多日包 3 条）全部改成「判不了也登记站点」；条数只许增不许减（本锁同时是 N176/N177/N178/N184 的锚点）");
   chk("成本价填成现价时提交前会追问", /posCheckCost/.test(PAGE_SRC));
   chk("持仓决策视图对'成本≈现价'给出提示", /与现价几乎相同/.test(PAGE_SRC));
 }

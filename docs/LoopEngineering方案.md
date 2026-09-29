@@ -1047,6 +1047,25 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N184（把"看板自检在任何数据状态都跑得通"这件事**做完**：剩下 2 个崩点 + 3 处整段 `if` 让 20 条判据随数据消失；2026-09-29）**：
+  手法：用 N179 解锁的"逐维夹具根"（把 `data/` 整拷、只剔一个文件）逐维量。**改前 → 改后**（同一个
+  `node test/test_dashboard.js`）：
+  · 剔 `history_recent.js`：**587 → 590** —— 那 3 条原来在 `try { … } catch { console.log("跳过 2 项") }` 里
+    （手写的"2"还写错了，实际 3 条）；
+  · 剔 `sectors_data.js`：**577 → 590**（另留 1 条**正确的红**：`白名单条目都有对应文件｜sectors_data.js`
+    —— 它**随包**，夹具把它剔掉本来就该报）—— 那 12 条原来在 `if (SEC && SEC.boards) { … } else { console.log("…跳过 9 项") }` 里
+    （"9"同样是旧数，实测消失 **12** 条）；
+  · **全新部署口径**（`pack_deploy` 的 NEVER ∪ RUNTIME_OPTIONAL 全不在）：**582 + 2 假红 → 590 / 0 失败 / 0 崩**
+    —— 差的 5 条是回测面板，原来包在 `if (PACK) { … }` 里。
+  两个崩点也一并收掉：`daily_bars.js` @1155（`rb.v`）、`character_data.js` @1170（`top30.code`）⇒
+  "没有可用样本就登记站点、理由写进消息"。
+  ⚠ **有意不动**：夹具态里**剔掉随包文件**（`daily_bars.js`/`character_data.js`）仍会在
+  `picks_core → backtest_core → fresh_require` 上报 `Cannot find module` —— 那两个文件在 `pack_deploy` 的
+  `DATA` 表里（**随包**）⇒ 那不是部署态，而 `fresh_require` 的语义本来就是"必须存在"。
+  常驻守卫：把 N178 那条静态锁扩成 **N178 + N184** —— 除 7 个 `skipCheck` 标签，再钉
+  `if (PACK) {` / `if (SEC && SEC.boards) {` 两种"整段包住"的形状 + 两条正向锚点（`const btNF` / `const secNF`）。
+  负向对照：植入一行 `if (PACK) { }` ⇒ 锁**红**、且是**唯一**失败项（通过项 590 → 589）；删掉即恢复。
+  判据：`node test/test_dashboard.js` ⇒ **590 项全通过**；`npm run check` ⇒ exit 0。
 - **N183（`test_dashboard` 把 `pack_deploy` 的"运行时生成"名单**手抄了一份** ⇒ 全新部署自检假红 3 个；2026-09-29）**：
   实测（全新部署口径夹具：无 `market_latest.json` / `history_recent.js` / `positions.json`）套件报
   「✗ 白名单条目都有对应文件（或为运行时生成）｜ night_data.js, backtest_data.js, cyq_hist.js」+「✗ 回测数据包可解析」。
