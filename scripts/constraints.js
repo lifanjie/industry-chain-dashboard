@@ -398,19 +398,27 @@ function readShell() {
   const entries = [...block.matchAll(/"\.\/([^"]*)"/g)].map(m => m[1]);
   return { cache, entries };
 }
+/** ★ N209：「SHELL 里哪些条目是**生成数据**」按**仓库自己的 `data/`** 判（`fs.existsSync(<ROOT>/data/<名>)`），
+ *  **不许**再按"`resolveStatic` 解析出来的路径在不在 `data/` 下"判 —— 那个判法把"数据根"耦合进了壳指纹：
+ *  数据根被重定向时（`DSH_DATA_DIR`，`test_data_state_counts` 就是这种口径；全新 clone 也是）解析出来的路径
+ *  在 ROOT **之外** ⇒ `presets/us_data/futures_data` 三条**混进指纹**、另外 5 条变成"不可静态解析"
+ *  ⇒ 与基线一比就是**两条假违例**（实测：未生成口径下 `constraints --check` exit 1、`lint` 连带红 ⇒ 整门红
+ *  ⇒ 环路 R3 会回滚真代码）。⚠ 也别用 `sw.js` 的 `DATA_FILES` 名单代替：那份名单里还有 `quality.js`（在
+ *  `src/core/`，**属于壳指纹**）与 4 个不在 SHELL 里的包 ⇒ 直接用会改变指纹（实测：本体口径当场红）。
+ *  `data/` 是**发布布局**（P4），与数据根是否被重定向无关 ⇒ 判据稳定。 */
+const isRepoDataFile = name => fs.existsSync(path.join(ROOT, "data", name));
 function shellState(SP) {
   const { cache, entries } = readShell();
   const files = {}, unresolved = [], dataEntries = [];
   for (const e of entries) {
+    /* ★ 排除**生成数据**（SHELL 里有 8 个：presets / daily_bars / character_data / events / fin / h1 /
+     *   us / futures_data）。它们每天由收盘链重写，而且**同时**登记在 `sw.js` 的 `DATA_FILES` 里
+     *   （network-first，本就不靠 CACHE 失效）⇒ 把它们算进指纹，数据一刷新就会误报"壳文件变了但 CACHE 没升"。
+     *   实测 2026-09-26 误报过一次：character_data / daily_bars / events_data 当天 12:02–12:04 被收盘链重写，
+     *   指纹就变了。CACHE 该管的是**壳代码**（AGENTS.md 的原话也是"页面 / render_table.js / mobile_app.js 这些壳文件"）。 */
+    if (isRepoDataFile(e)) { dataEntries.push(e); continue; }
     const p = SP.resolveStatic(e);
     if (!p || !fs.existsSync(p)) { unresolved.push(e); continue; }
-    /* ★ 排除**生成数据**（SHELL 里有 8 个解析到 `data/`：presets / daily_bars / character_data /
-     *   events / fin / h1 / us / futures_data）。它们每天由收盘链重写，而且**同时**登记在 `sw.js` 的
-     *   `DATA_FILES` 里（network-first，本就不靠 CACHE 失效）⇒ 把它们算进指纹，数据一刷新就会误报
-     *   "壳文件变了但 CACHE 没升"。实测 2026-09-26 误报过一次：character_data / daily_bars / events_data
-     *   当天 12:02–12:04 被收盘链重写，指纹就变了。CACHE 该管的是**壳代码**（AGENTS.md 的原话也是
-     *   "页面 / render_table.js / mobile_app.js 这些壳文件"）。 */
-    if (path.relative(ROOT, p).split(path.sep)[0] === "data") { dataEntries.push(e); continue; }
     files[e] = crypto.createHash("sha1").update(fs.readFileSync(p)).digest("hex").slice(0, 12);
   }
   const digest = crypto.createHash("sha1")

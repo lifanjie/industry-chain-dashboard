@@ -1066,6 +1066,27 @@ node scripts/loop.js --list-actions
   ⚠ 判据里不许出现字符串字面量（剥字符串会把 `path.join(ROOT, "data")` 变成 `path.join(ROOT, "")` ⇒ 第一版就是这么假红的）。
   ⚠ 本轮还自己踩了一次：为做负向对照用 PowerShell `Get-Content|Set-Content` 改了**中文文件**（AGENTS.md §3 禁止）⇒
   PS 5.1 加上了 BOM + CRLF；已用 Node 按 utf8 修回（前 3 字节与 HEAD 一致、LF、无 U+FFFD），**以后只走 `edit`/`write` 工具**。
+- **N208（`skipCheck` 静态闸门：调用站点**只许减**；2026-09-29）**：
+  `skipCheck` 是「项数静默浮动」的唯一机制（N177/N190/N196/N205/N207 那一族全是它或它的变体）⇒ 数据/钟点一变就少跑几条、
+  运行期棘轮把"少跑"读成"断言被掏空" ⇒ **环路 R3 会回滚真代码**。实测清点（剥注释、排定义行）全仓只剩 **8 处 / 3 个文件**，
+  全是环境类：`test_cyq.js` 5（Chrome/登录/调试端口/浏览器端找不到样本/未渲染出行）· `test_dashboard.js` 2（首次写入无 `.bak` /
+  服务端 ETag 304）· `test_ai.js` 1（HTTP 段没取到 Cookie）。判据：每个文件不许超过清单里的数，新增要登记理由。
+  负向对照两条：① 假源码（定义+注释+一处调用）只许数出 1；② 往真文件 `test_futures.js` 加一行死 `skipCheck(...)` ⇒ 当场红、删掉即绿。
+  ⚠ 必须**同时剥注释与字符串字面量**（本文件的负向对照示例就是含 `skipCheck(` 的源码文本；只剥注释会数到自己，实测第一版报"本文件 4 处"）。
+  同批把动态三态网撒宽 +6 个便宜套件（单次都 ≤0.5s）；有意不加 `test_auth`（7.09s）与 `test_loop_ledger_facts`（26.5s，已在静态根守卫里）。
+- **N209（壳缓存指纹把**数据根**耦合进了判据 ⇒ 克隆态两条假违例；2026-09-29 —— **N206/N207 那一节把它误判成"要动基线"**）**：
+  `scripts/constraints.js` 的 `shellState()` 判「SHELL 条目是不是生成数据」用的是**解析出来的路径**
+  （`path.relative(ROOT, p)` 以 `data` 开头），而 `resolveStatic` 跟 `DSH_DATA_DIR` 走（N179）⇒ 数据根被重定向时解析结果落在
+  ROOT **之外**：`presets/us_data/futures_data` 三条**混进指纹**、另外 5 条变成「无法静态解析」⇒ 两条**假违例** ⇒
+  `constraints --check` 与 `lint` 双双 exit 1 ⇒ `test_constraints.js` 的 N168 对照连锁红 ⇒ 该套件 **97/exit1**（本机 100/exit0）。
+  修法：按**仓库自己的 `data/`** 判（`fs.existsSync(<ROOT>/data/<名>)`）—— 发布布局（P4），与数据根被不被重定向无关。
+  ⚠ 试过改用 `sw.js` 的 `DATA_FILES` 名单 ⇒ **本体口径立刻红**（那份名单里还有 `quality.js`（在 `src/core/`、属于壳指纹）与 4 个不在 SHELL 里的包）。
+  判据：本体口径输出与改动前**逐字节一致**（sha1 `48c9f61a2828`）；两个夹具口径输出也与本机逐字节一致（改前都 exit 1）；
+  `lint` 三态 exit 0；`test_constraints` 三态 100/exit0；**负向对照两条（两个口径都跑）**：SHELL 加一条假条目 ⇒ 报"无法静态解析的条目变了"、
+  壳文件改内容不升 CACHE ⇒ 报"内容变了但 CACHE 仍是 v62"（都 exit 1，事后当场还原）。
+  常驻守卫 = `test_data_state_counts.js` 的 **N209 逐字节守恒**（三态 `constraints --check` 输出一字不差，代价 ≈1s）；
+  有意**不**把 `test_constraints.js` 收进三态跑（单次 4.53s ⇒ +13.6s，病根已被精确盯住）。
+  三态普查随之首次 **25/25 全一致**；`test_data_state_counts.js` 18 项 / 15.7s → **21.1s**。
 - **N207（`test_ai.js` 数据分档：2/3/5 节"上下文不可用"直接崩、第 4/8c 节两处 `skipCheck` 让部署口径少 5 项；2026-09-29）**：
   实测三态：本机 **86** / 部署 **82**（第 4 节日期解析 3 条 + 第 8c 节 `flows_long` 2 条被 `skipCheck` 跳过，而第 5 节
   `if (inList)` 反而多 1 项）/ 未生成 **崩**（第 73 行解引用 `ctx.stocks`，整套件只跑了 9 项）。

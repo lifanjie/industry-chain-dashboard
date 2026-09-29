@@ -1317,3 +1317,60 @@ hint: … }`（与既有 `stockPayload` 同一句话收口）—— 裸数据根
 **还剩什么**：① `test_constraints.js` 克隆态 3 项（claim 层 = 要动基线，需人授权）；② `test_loop_ledger_facts.js`
 已在 800 行硬顶 ⇒ 它再要加判据**只能先拆**（不能靠并行了）；③ CLI 级虚拟仓库那条待拍板；④ 上游数据侧不变。
 
+## 四百〇五、把「项数/判决随数据状态漂移」这一类**收口**：`skipCheck` 静态闸门 + 壳缓存指纹的两条假违例（N208 / N209）（2026-09-29）
+
+### N208 —— `skipCheck` 只许减（静态闸门，零额外耗时）
+
+**为什么是它**：「项数静默浮动」的唯一机制就是 `skipCheck`（N177/N190/N196/N205/N207 那一族全是它或它的变体）。
+数据/钟点一变它就少跑几条 ⇒ 运行期棘轮把"少跑"读成"断言被掏空" ⇒ **环路 R3 会回滚真代码**。
+
+**实测清点（剥注释、排定义行后）**：全仓只剩 **8 个调用站点 / 3 个文件**，且全是**环境**类 ——
+`test_cyq.js` 5（未找到 Chrome · 登录失败 · 调试端口未就绪 · 浏览器端找不到样本 · 列表未渲染出行）·
+`test_dashboard.js` 2（首次写入不生成 `.bak` · 服务端 ETag 304 需服务在跑）· `test_ai.js` 1（HTTP 段没取到 Cookie）。
+判据：扫描 `test/*.js`，**每个文件不许超过清单里的数**（只许减；要加就在清单里登记并写理由）。
+
+**两条负向对照**：① 同一个计数函数喂"定义 + 注释 + 一处调用"的假源码 ⇒ 必须只数出 **1**；
+② 往真文件 `test_futures.js` 末尾加一行 `if (false) skipCheck(...)` ⇒ 当场红（实测 `{"test_futures.js":1} ⇒ 超清单`），
+删掉即绿。⚠ 判据必须**同时剥注释与字符串字面量**：本文件自己的负向对照示例就是一段含 `skipCheck(` 的源码文本，
+只剥注释会把示例数进来（实测第一版报「本文件 4 处」而真源码一处都没有）。
+
+**顺带把动态网撒宽**：+6 个便宜又读数据的套件（`dashboard_modules` 71 · `picks_split` 66 · `sectors_verify` 60 ·
+`sina_flow` 28 · `snapshot_backoff` 42 · `delegation` 48，单次都 ≤0.5s）。**有意不加**：`test_auth`（实测 7.09s ⇒ +14s）、
+`test_loop_ledger_facts`（实测 26.5s ⇒ +53s，其 N206 病根已由静态根守卫常驻盯着）。
+
+### N209 —— 壳缓存指纹把「数据根」耦合进了判据 ⇒ 克隆态两条假违例（**上一节把它误判成"要动基线"**）
+
+**病灶（实测）**：`scripts/constraints.js` 的 `shellState()` 判「这个 SHELL 条目是不是生成数据」时用的是
+**解析出来的路径**（`path.relative(ROOT, p).split(sep)[0] === "data"`），而 `SP.resolveStatic` 跟 `DSH_DATA_DIR` 走（N179）⇒
+数据根一旦被重定向（`test_data_state_counts` 就是这种口径，全新 clone 同理），解析结果落在 ROOT **之外**：
+`presets / us_data / futures_data` 三条**混进指纹**（digest 变）、另外 5 条变成「无法静态解析」（unresolved 集合变）
+⇒ 两条**假违例** ⇒ `constraints --check` 与 `lint` 双双 exit 1 ⇒ `test/test_constraints.js` 的 N168 对照
+（「没种坏文件时 lint 必须全绿」）连锁变红 ⇒ 该套件 **97/exit1**。
+⚠ **上一节（四百〇四）把这条写成"claim 层、要动基线、未获授权"是错的**：这一轮**一条基线都没动**，
+改的是"怎么判"（判据的靶子不许耦合环境，与 N176/N190/N196/N205/N206/N207 同一条纪律）。
+
+**修法**：按**仓库自己的 `data/`** 判（`fs.existsSync(<ROOT>/data/<名>)`）—— `data/` 是**发布布局**（P4），
+与数据根是否被重定向无关。⚠ 试过更"聪明"的写法并**当场被否**（记在注释里，免得后人再试一次）：
+改用 `sw.js` 的 `DATA_FILES` 名单 ⇒ **本体口径立刻红**，因为那份名单里还有 `quality.js`（在 `src/core/`、**属于壳指纹**）
+和 4 个不在 SHELL 里的包。
+
+**判据（"没有削弱门禁"的证据）**：
+- 本体口径 `constraints --check` 输出与本轮改动**前逐字节一致**（sha1 `48c9f61a2828`、exit 0）；
+- 未生成口径 / 部署口径的输出**也与本机逐字节一致**（改前：两个口径都 exit 1、各两条违例）；
+- `node scripts/lint.js` 两个夹具口径都 **exit 0**（改前都 exit 1）；`node test/test_constraints.js` 三态 **100 项 / exit 0**（改前 97/exit1）；
+- **负向对照两条，两个口径都跑**：① 往 `sw.js` 的 SHELL 加一条 `./nosuch_shell_entry.js` ⇒ 两个口径都报
+  「无法静态解析的条目变了」（exit 1）；② 往 `public/css/mobile.css` 追加一行注释而不升 CACHE ⇒ 两个口径都报
+  「壳文件内容变了但 CACHE 仍是 v62」（exit 1）。两条都**当场还原**（`git diff` 只剩本轮两个文件）。
+- 常驻守卫：`test_data_state_counts.js` 新增 **N209 逐字节守恒**（`constraints --check` 三态输出必须一字不差且都 exit 0，代价 ≈1s）。
+  **有意不把 `test_constraints.js` 收进三态跑**：单次 4.53s（+13.6s，实测总耗时到 34.8s），而它的病根已被上面那条精确盯住。
+
+**数字与判据**：`node test/test_data_state_counts.js` ⇒ **18 项全通过**（15.7s → **21.1s**）；
+`node scripts/lint.js` 三态通过；`node scripts/constraints.js --check` 三态输出逐字节一致；
+`node test/test_constraints.js` 三态 **100 项 / exit 0**；全仓三态普查 ⇒ **套件数 25 · 一致 25 · 不一致 0**（首次全绿）；
+`npm run check` ⇒ **exit 0**。
+
+**还剩什么**：① CLI 级虚拟仓库那条待拍板；② `test_loop_ledger_facts.js` 已 800 行硬顶（加判据只能先拆）；
+③ `test_cyq.js` 的 5 处 `skipCheck` 全在 `--browser` 手工档（不进默认门的项数棘轮），其中 2 处是**数据条件**
+（找不到样本 / 未渲染出行）—— 彻底收口要改成"判不了也登记"，而那条路要 Chrome + 服务才验得了，本轮没做；
+④ 上游数据侧不变。
+
