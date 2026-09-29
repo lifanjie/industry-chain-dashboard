@@ -2239,21 +2239,60 @@ section("8m. 审计发现的缺陷回归（数据新鲜度/时区/排序/一致�
     const mods = srcMods
       .concat(fs.readdirSync(DIR).filter(f => f.endsWith(".js") && !/^test_/.test(f) && !/^_/.test(f))
         .map(f => ({ rel: f, abs: path.join(DIR, f) })));
-    const fresh = [], staticOk = [], leaks = [];
-    mods.forEach(({ rel: f, abs }) => {
-      fs.readFileSync(abs, "utf8").split(/\r?\n/).forEach((line, i) => {
-        const m = line.match(RE);
-        if (!m) return;
-        const base = (m[1] || m[2]).split(/[\\/]/).pop();
-        if (!DATAISH.test(base)) return;
-        const at = f + ":" + (i + 1);
-        if (/freshRequire/.test(line)) fresh.push(at + " " + base);
-        else if (OKSTATIC.has(base)) staticOk.push(at + " " + base);
-        else leaks.push(at + " " + base);
+    /* ★ N254：扫描抽成**唯一实现**（真树与下面的正/负向对照都调它）—— 只有它能说"哪些算漏审"。
+     *   修掉一处**假阳性**：`DATAISH` 是**后缀**正则（`_data\.js$` 之类）⇒ 任何**源码模块**只要名字像数据文件
+     *   （实测 N253 拆出的 `loop_verify_data.js`）都会被当成"裸 require 数据文件"而判红。
+     *   加一条排除：require 的路径若**解析到已知源码模块**，那它是源码、不是数据。
+     *   ⚠ 为什么这不算"放宽"：数据文件不在 `src/`、也不在根目录（P4 起都在 `data/`）⇒ 真漏审的写法
+     *   （`require("./picks_data.js")` / `require("../data/cyq_data.js")`）解析到的路径**不在**源码集里，一条都跑不掉
+     *   —— 下面那两条对照把它**证出来**，而不是只写一句注释。 */
+    const resolveRel = (fromRel, raw) => path.posix.normalize(path.posix.join(path.posix.dirname(fromRel), raw));
+    const scanLeaks = (files) => {
+      const SRCREL = new Set(files.map(x => x.rel)), out = { fresh: [], staticOk: [], leaks: [], srcLike: [] };
+      files.forEach(({ rel: f, text }) => {
+        String(text).split(/\r?\n/).forEach((line, i) => {
+          const m = line.match(RE);
+          if (!m) return;
+          const raw = m[1] || m[2], base = raw.split(/[\\/]/).pop();
+          if (!DATAISH.test(base)) return;
+          const at = f + ":" + (i + 1);
+          /* ★ N254：解析到**已知源码模块** ⇒ 它是源码不是数据（单独记一档，好让"数字为什么变了"看得见） */
+          if (SRCREL.has(resolveRel(f, raw))) { out.srcLike.push(at + " " + base); return; }
+          if (/freshRequire/.test(line)) out.fresh.push(at + " " + base);
+          else if (OKSTATIC.has(base)) out.staticOk.push(at + " " + base);
+          else out.leaks.push(at + " " + base);
+        });
       });
-    });
+      return out;
+    };
+    const scanned = scanLeaks(mods.map(m => ({ rel: m.rel, text: fs.readFileSync(m.abs, "utf8") })));
+    const fresh = scanned.fresh, staticOk = scanned.staticOk, leaks = scanned.leaks;
     chk("★ 全仓无「裸 require 收盘链数据文件」（四十四轮外审，防静默用旧数据）", leaks.length === 0,
-      leaks.length ? leaks.slice(0, 4).join(" | ") : "0 处漏审（" + staticOk.length + " 处静态豁免）");
+      leaks.length ? leaks.slice(0, 4).join(" | ") : "0 处漏审（" + staticOk.length + " 处静态豁免；另有 " + scanned.srcLike.length + " 处是 require **源码模块**（名字像数据文件）⇒ 不计）");
+    /* ★ N254：这两条是**同一判据的正/负向对照**。旧实现只断言 `leaks.length === 0` ⇒ 把整段删掉它也绿
+     *   （只是少了统计），**从没证明它抓得住一次真漏审**；假阳性却当场命中。 */
+    const fx = (rel, text) => ({ rel: rel, text: text });
+    const ctl = scanLeaks([
+      fx("src/a.js", 'const d = require("./night_data.js");'),                            /* 真漏审 ①：裸 require 数据文件 */
+      fx("src/b.js", 'const d = require("../data/cyq_data.js");'),                        /* 真漏审 ②：写到 data/ 的写法 */
+      fx("r.js", 'const d = require("./picks_data.js");'),                                /* 真漏审 ③：根目录模块的写法 */
+      fx("src/c.js", 'const d = FR.freshRequire(path.join(DATA, "sectors_data.js"));'),   /* 合格：freshRequire */
+      fx("src/z.js", 'const d = require("../data/presets.js");'),                         /* 合格：静态豁免（STATIC_OK） */
+      fx("src/core/signals_core.js", "module.exports = {};"),                             /* 源码模块（真身） */
+      fx("src/core/x.js", 'const d = require("./signals_core.js");'),                     /* require 源码 ⇒ 不进任何一档 */
+      fx("src/core/loop_verify_data.js", "module.exports = {};"),                         /* 负向对照：源码模块，名字像数据文件 */
+      fx("src/core/y.js", 'const d = require("./loop_verify_data.js");')                  /* 同上：不许记漏审 */
+    ]);
+    const hitOf = (n) => ctl.leaks.concat(ctl.fresh, ctl.staticOk).filter(x => x.indexOf(n) >= 0).length;
+    chk("★ N254 正向对照（守卫不许空转）：合成的 3 份真漏审**全部**被抓住（含 `../data/…` 与根目录两种写法），`freshRequire` 与静态豁免各自归对档",
+      ctl.leaks.length === 3 && /night_data\.js/.test(ctl.leaks.join(" ")) && /cyq_data\.js/.test(ctl.leaks.join(" ")) &&
+      /picks_data\.js/.test(ctl.leaks.join(" ")) && ctl.fresh.length === 1 && ctl.staticOk.length === 1,
+      "抓到 " + ctl.leaks.length + " 条：" + (ctl.leaks.join(" | ") || "（一条都没抓到）") + " ｜ fresh=" + ctl.fresh.length + " staticOk=" + ctl.staticOk.length);
+    chk("★ N254 负向对照（不许误报）：require 一个**源码模块**不算漏审 —— 旧的后缀判据在这里会假红（`loop_verify_data.js` 名字像数据文件，N253 实测撞过）",
+      hitOf("loop_verify_data.js") === 0 && hitOf("signals_core.js") === 0 && ctl.srcLike.length === 2 &&
+      DATAISH.test("loop_verify_data.js") && !OKSTATIC.has("loop_verify_data.js"),
+      "旧判据会不会冤枉它：" + (DATAISH.test("loop_verify_data.js") && !OKSTATIC.has("loop_verify_data.js") ? "会" : "不会") +
+      "；新判据把它归进 `srcLike` 那一档（" + ctl.srcLike.length + " 处，应为 2）");
     chk("★ 四个曾漏审的模块都改走 FR.freshRequire（picks/backtest/sectors/cyq）",
       /* P5：模块进了 src/，路径前缀要容许（判据仍是"这个文件里有没有新鲜读取"）；
        * P2 第 10 步：装载族搬到了 `picks_load.js` ⇒ 新鲜读取的**归属**跟着走（否则这条会假红）。 */
