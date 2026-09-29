@@ -1202,3 +1202,50 @@ N154 的形态正是这个：某一轮留下半成品 ⇒ **之后每一轮**都
 
 **还剩什么**：① `test_loop_ledger_facts.js` **796/800** ⇒ 下次动它先想办法腾行（拆分要动两份基线 ⇒ 得先问人）；
 ② 上游那条 blocker 仍在；③ 主文件 roadmap **1205/1500**（本节加完后的实测）。
+
+## 三百七十七、用户授权的三件运维动作：重启看板服务 / 恢复持仓 / 收紧 6 个偏松基线（N173）（2026-09-29）
+
+**背景**：前几轮报了三件需要用户拍板的事（服务进程陈旧、`data/positions.json` 被清空、6 个运行期断言基线偏松）。
+本轮把问题一次问清（`ask_user_question`，三个选项组），用户三个都选了推荐项 ⇒ 照办并留证。
+
+**① 重启看板服务（8008）**
+
+| 判据 | 实测 |
+|---|---|
+| 重启前 | 8008 的 PID 19908（起于 2026-09-27 12:40 本地）**已经不在**了 —— 我去重启时端口上什么都没监听（`Invoke-WebRequest` 报「无法连接到远程服务器」）⇒ 也就是**服务当时是停的** |
+| 动作 | `Start-Process node server.js`（隐藏窗口、输出重定向到 `%TEMP%`，**不**留在仓库里）⇒ 新 PID **106660** |
+| 验证 | 8008 LISTEN ✓；首页 **HTTP 200** ✓；匿名 `/api/health` **401** ✓（鉴权仍在）；`stderr` 空 ✓；带会话取 `/api/positions` ⇒ **HTTP 200 + 2 行** ✓ |
+| ⚠ 顺带量到的一件大事 | 重启后环路的**健康面与诊断都变了**：`健康观测 error（6 项）` → **`warn（5 项）`**（「历史上出现过抓取全失败…当前快照已恢复」）；`counts.blocker` **1 → 0**；计划从「2 个只产出证据包的 `agent.dossier`」变成 **`["data.chain-step:sectors"]`** ⇒ **环路从「没有可用动作」变回「有一条确定性动作」** —— 旧进程内存里是**冻结的旧数据视图**（`snapshot_core` 的缓存），所以它把「已恢复」一直读成「抓取失败」。这条给「服务进程陈旧」提供了**实测**脚注 |
+
+**② 恢复持仓（`data/positions.json`）**
+
+| 判据 | 实测 |
+|---|---|
+| 先留一手 | 当前（空）文件另存 `data/positions.json.before-n173` ⇒ 这一步**可逆** |
+| 恢复 | 按 `backups/longhist/data/positions.json`（2026-09-21）写入；sha256 前 16 位 **2f088694f6e1e6e9**，与副本**逐字节相同** ✓ |
+| 内容 | `updated 2026-09-21T08:12:34.976Z`、admin **2 行**：`603893 瑞芯微 190.071×200`、`300058 蓝色光标 13.875×4800` |
+| 端到端 | 重启后的服务 `/api/positions`（带 admin 会话）⇒ **HTTP 200 / 2 行** ✓（服务端每次都读盘、无缓存） |
+
+**③ 收紧 6 个"明显偏松"的运行期断言基线**（用户授权；`assert_counts.js` 自身**拒绝记低**）
+
+| 套件 | 旧基线 → 新基线 |
+|---|---|
+| `test_loop_safety.js` | 51 → **72** |
+| `test_loop_round.js` | 35 → **71** |
+| `test_loop_regressions.js` | 66 → **79** |
+| `test_loop_report.js` | 84 → **110** |
+| `test_loop_ledger_view.js` | 51 → **95** |
+| `test_loop_docs.js` | 8 → **14** |
+
+实测：`node scripts/assert_counts.js` ⇒ **exit 0**（「24 个套件全部未下降」，**偏松提示消失**）；
+`node scripts/constraints.js --check` ⇒ 通过；`npm run check` ⇒ **exit 0**。
+
+⚠ 顺带一个**真跑出来的演示**：提交前跑 `--dry`，诊断里多了一条 `[warn] git.dirty`（"工作区不干净 ⇒ 本轮禁用代码动作"）——
+那正是我自己**没提交的这几个文件**（`scripts/assert_counts.json` 等）⇒ 提交后它自然消失（R2 的实测形态）。
+
+**判据命令**：`curl -I http://127.0.0.1:8008/` · `node scripts/assert_counts.js` · `node scripts/loop.js --once --dry --health-session=auto` · `npm run check`。
+
+**还剩什么**：① 服务是我用 `Start-Process` 起的**独立进程**（不随本会话退出）——但它**没有开机自启/守护**，
+   要长期跑请按 `docs/deploy.md` 的 systemd（Linux）或加计划任务；② `data/positions.json.before-n173` 是这次动作的
+   回滚点，确认新数据没问题后可自行删除；③ 环路那条新计划（`data.chain-step:sectors`）**本轮没执行**（我只是 `--dry`）——
+   要不要让它真跑由人决定（那会真打上游一次）；④ 主文件 roadmap **1252/1500**（本节加完后的实测）。
