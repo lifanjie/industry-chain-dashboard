@@ -27,13 +27,20 @@ const path = require("path");
 
 const ROOT = __dirname;
 const STATIC_ROOTS = ["public/js", "public/css", "public", "data", "src/core", "src/server", "src/fetch", "src/shared", "."];
+/* ★ N179：每个根的**绝对**位置。除 `data` 外都钉在仓库里；`data` 跟着 `data_root.js` 的 `DATA` 走
+ *   （即 `DSH_DATA_DIR` 生效）—— 以前这里写死 `<仓库>/data`，于是 AGENTS.md 那句"`DSH_DATA_DIR` 可整体
+ *   重定向"**在这条路上不成立**：实测 `DSH_DATA_DIR=<空临时目录>` 时 `data_root.DATA` 跟着走、而
+ *   `resolveStatic("market_latest.json")` 照旧回 `<仓库>/data/…` ⇒ 所有用 `SP.resolveStatic` 找运行期
+ *   文件的套件（`test_dashboard` 的 `HAVE.*` / `readRuntimeJson`）**永远只能打真 data/**，没法喂夹具。
+ *   ⚠ 越界判据也逐根算（原来只判"在不在仓库里"，于是从 `data` 根写 `../server.js` 能解析到仓库根的文件）。 */
+const ABS_ROOTS = STATIC_ROOTS.map(b => b === "data" ? require("./data_root.js").DATA : path.join(ROOT, b));
 
-/* 返回绝对路径；找不到返回 null。任何越出项目根的结果一律拒绝（防 `../` 穿越）。 */
+/* 返回绝对路径；找不到返回 null。任何越出**它自己那个根**的结果一律拒绝（防 `../` 穿越）。 */
 function resolveStatic(rel) {
   if (!rel) return null;
-  for (const base of STATIC_ROOTS) {
-    const p = path.normalize(path.join(ROOT, base, rel));
-    if (!p.startsWith(ROOT)) continue;
+  for (let i = 0; i < STATIC_ROOTS.length; i++) {
+    const base = path.resolve(ABS_ROOTS[i]), p = path.normalize(path.join(base, rel));
+    if (p !== base && !p.startsWith(base + path.sep)) continue;
     try {
       if (fs.statSync(p).isFile()) return p;
     } catch (e) { /* 换下一个根 */ }
@@ -41,4 +48,4 @@ function resolveStatic(rel) {
   return null;
 }
 
-module.exports = { ROOT: ROOT, STATIC_ROOTS: STATIC_ROOTS, resolveStatic: resolveStatic };
+module.exports = { ROOT: ROOT, STATIC_ROOTS: STATIC_ROOTS, DATA_ROOT: ABS_ROOTS[3], resolveStatic: resolveStatic };

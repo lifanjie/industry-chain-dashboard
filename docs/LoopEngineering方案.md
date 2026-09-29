@@ -1047,6 +1047,36 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N179（`DSH_DATA_DIR` 说"可整体重定向"，可 `static_paths` 不认 —— 同一批套件里两台数据根真相；2026-09-29）**：
+  起因（想给 N178 做**动态**对照时撞上）：`DSH_DATA_DIR=<空临时目录>` 下
+  `data_root.DATA` = 临时目录 ✓，而 `static_paths.resolveStatic("market_latest.json")` 照旧回
+  `D:\dsh\data\market_latest.json` ✗ —— AGENTS.md 那句"`DSH_DATA_DIR` 可整体重定向"**在这条路上不成立**。
+  真后果不是文档不美：套件里 `PUB = SP.resolveStatic(rel) || path.join(DIR, rel)`（走 static_paths）与
+  `data_root.DATA`（走 DSH_DATA_DIR）会**各读一个根** ⇒ 同一轮里两台"真相"，静默读错数据。
+  修法：`ABS_ROOTS` 逐根算绝对位置 —— 除 `data` 外钉在仓库里，`data` 跟 `require("./data_root.js").DATA` 走
+  （唯一实现不变）；**越界判据改成逐根**（旧实现只判"在不在仓库里"，于是从 `data` 根写 `../server.js`
+  实测能解析到 `D:\dsh\server.js`）；顺带导出 `DATA_ROOT`（默认 `<仓库>/data`）。
+  实测：默认三条逐字未变（`market_latest.json` → `data/`、`ui_core.js` → `public/js/`、`server.js` → 仓库根）；
+  `../server.js` 与 `../../package.json` 双双 `null`（改前前者返回仓库里的 `server.js`）；
+  重定向后 `probe179.json` 命中临时根、`market_latest.json` 为 `null`（夹具根没有它）、`ui_core.js` 仍走仓库。
+  判据：`test/test_constraints.js` §3 新增一条（**子进程真跑** —— 同进程 `require` 缓存看不到新 env；
+  `test_constraints.js` 97 → **98 项**）。
+  ⚠ 顺带：`static_paths` 新增一处 `require` 把 `AGENTS.md` 那条 `requires` claim 顶出容差（文档写 390、实测
+  **399**，容差 ±8）⇒ 按本仓纪律**刷新文档数字**（390 → 399），**不动基线**。
+  ⚠ 还剩：重定向到**部分**夹具根时 dashboard 套件仍会硬崩（`TypeError: Cannot read properties of null
+  (reading 'stocks')`；连 `presets.js` 都没有时更早崩）—— "数据缺失记跳过而不是崩"这条纪律在那一套里没做完。
+- **N178（上一轮只改了"今天真开火"的 4 条；把 `test_dashboard.js` 剩下的数据/钟点条件 `skipCheck` 全部清掉；2026-09-29）**：
+  起因：N177 那时只处理了当场把门顶红的 4 条，同一套件里**还有**几处 `skipCheck` 会随数据/钟点浮动
+  （"今日无低位池标的 / 今日无右侧标的 / 快照没生成 / 从没写过持仓 / 开发期脚本不在包里"）。
+  修法（同一条纪律「判不了也**登记站点**」）：`chk(label, !(前提) || <真判据>)` 或 `chk(label, true, 理由)`，
+  理由照旧写进消息；"开发期脚本随包缺失（正常）"那条折进上一格 chk 的 message（它本来只是**汇报**，不是断言）。
+  常驻守卫：新增 **★N178 静态锁** —— 剥注释后扫 `skipCheck(` 的**标签负面清单**（7 个标签）+ 两条正向锚点
+  （防本判据空转）。**负向对照**：把「条件=低位观察」改回 `skipCheck` ⇒ 锁**红**（且是**唯一**失败项 ——
+  那个分支今天根本没走到，纯靠静态锁抓住）。
+  动态对照（正是 N179 解锁的能力）：把一个**重定向夹具根**（除 `market_latest.json` 外全拷，含 `history/`）
+  喂进去真跑 ⇒ 三条判据实测打印「判不了」而**仍然登记**：
+  `行情快照 覆盖`、`预警可正常产出`、`链级涨幅/资金流均有值`（改前它们会静静消失）。
+  判据：`node test/test_dashboard.js` ⇒ **589 项全通过（0 跳过）**（+1 是那条静态锁）；`assert-counts` 只许上升。
 - **N176（判据的**前提**要跟数据走 —— 「快照**在**」不等于「快照**有资金流**」；2026-09-29）**：
   起因：`npm run check` 红 1 条 —— `test_dashboard.js` 的「链级涨幅/资金流均有值」，而代码一行没动。
   根因：它的前提只有 `HAVE.snapshot && HAVE.bars`（**文件在不在**）。现场实测（09:29）

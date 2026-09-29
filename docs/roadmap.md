@@ -1404,3 +1404,48 @@ N154 的形态正是这个：某一轮留下半成品 ⇒ **之后每一轮**都
 就只剩**静态站点棘轮**在守，而它确实守得住 —— 实测 `constraints.assertSites` 数的是 `\bchk\s*\(`、`skipCheck(` 不匹配）
 —— 那是改棘轮语义，**留给人拍板**；③ `data/market_latest.json` 里那 929 行空资金流是**上游的事**
 （`blockedUntil` 到点会自己恢复），本轮只是让门禁不再把它当成代码缺陷。
+
+## 三百八十一、把上一轮那条纪律做完：数据条件判据**全部**登记站点；顺带让 `DSH_DATA_DIR` 真的能重定向（N178 + N179）（2026-09-29）
+
+**起因（做 N177 的收尾）**：上一轮只改了当场把门顶红的那 4 条 `skipCheck`，同一个套件里**还有**几处会随
+数据/钟点浮动（"今日无低位池标的 / 今日无右侧标的 / 快照没生成 / 从没写过持仓 / 开发期脚本不在包里"）。
+
+**N178（做了什么）**：同一条纪律「判不了也**登记站点**」——`chk(label, !(前提) || <真判据>)` 或
+`chk(label, true, 理由)`，理由照旧写进消息；"开发期脚本随包缺失（正常）"那条折进上一格 chk 的 message
+（它本来只是**汇报**，不是断言）。共 7 处 ⇒ 现在 `test_dashboard.js` 里**只剩**两处 `skipCheck`
+（都在 `--server`/`--deploy` 段里，`npm run check` 根本不跑那段 ⇒ 不影响运行期棘轮）。
+**常驻守卫**：新增 **★N178 静态锁**（剥注释后扫 `skipCheck(` 的 7 个标签负面清单 + 2 条正向锚点防空转）。
+**负向对照**：把「条件=低位观察」改回 `skipCheck` ⇒ 锁**红**，而且是**唯一**的失败项 ——
+那个分支今天根本没走到，纯靠静态锁抓住（这正是它的价值）。
+
+**N179（为什么这轮会碰它）**：想给 N178 做**动态**对照（把数据根指到夹具上真跑一遍）时撞上：
+`DSH_DATA_DIR=<空临时目录>` 下 `data_root.DATA` 跟着走 ✓，而 `static_paths.resolveStatic("market_latest.json")`
+照旧回 `D:\dsh\data\market_latest.json` ✗ —— AGENTS.md 那句"`DSH_DATA_DIR` 可整体重定向"**在这条路上不成立**。
+真后果：套件里 `PUB = SP.resolveStatic(rel) || path.join(DIR, rel)` 与 `data_root.DATA` 会**各读一个根**
+（同一轮两台"真相"，静默读错数据）。
+修法：`ABS_ROOTS` 逐根算绝对位置（除 `data` 外钉仓库；`data` 跟 `require("./data_root.js").DATA` 走 ——
+**唯一实现不变**）；**越界判据改成逐根**（旧实现只判"在不在仓库里"，实测从 `data` 根写 `../server.js`
+能解析到 `D:\dsh\server.js`）；导出 `DATA_ROOT`。
+实测：默认三条逐字未变（`market_latest.json` → `data/`、`ui_core.js` → `public/js/`、`server.js` → 仓库根）；
+`../server.js` 与 `../../package.json` 双双 `null`；重定向后 `probe179.json` 命中临时根、
+`market_latest.json` 为 `null`（夹具根没有它）、`ui_core.js` 仍走仓库。
+
+**动态对照（N179 解锁的那件事，这是本轮最有说服力的一个数）**：把**重定向夹具根**（除 `market_latest.json`
+外全拷、含 `history/`）喂进去真跑 ⇒ 三条判据实测打印「判不了」而**仍然登记**：
+`行情快照 覆盖` ｜ 运行时快照未生成 ⇒ 判不了、`预警可正常产出` ｜ 快照未生成 ⇒ 判不了、
+`链级涨幅/资金流均有值` ｜ 快照或日线缓存未生成 ⇒ 判不了（改前它们会**静静消失**）。
+
+**实测数字**：`node test/test_dashboard.js` ⇒ **589 项全通过（0 跳过）**（+1 = 那条静态锁，588 → 589）；
+`node test/test_constraints.js` ⇒ **98 项通过**（97 → 98）；`node scripts/lint.js` ⇒ 通过；
+`node scripts/check_requires.js` ⇒ 219 文件 / **399 处**；`npm run check` ⇒ **exit 0**。
+⚠ 顺带：`static_paths` 新增一处 `require` 把 AGENTS.md 的 `requires` claim 顶出容差（文档写 390、实测 399，
+带宽 ±8）⇒ 按本仓纪律**刷新文档数字**（390 → 399），**不动基线**。
+
+**判据命令**：`node test/test_dashboard.js` · `node test/test_constraints.js` · `node scripts/lint.js` ·
+`node scripts/check_requires.js` · `npm run check`。
+
+**还剩什么**：① 重定向到**部分**夹具根时 dashboard 套件仍会硬崩（`TypeError: Cannot read properties of null
+(reading 'stocks')`；连 `presets.js` 都没有时更早崩在 ENOENT）—— "数据缺失记跳过而不是崩"这条纪律在那一套里
+**没做完**：这套件里还有 `if (HAVE.snapshot) { …几十条… }` 那种**整段**守卫，段一掉项数就掉（不是 skip 而是消失）；
+② 上一轮那两条**留给人拍板**的仍在：`force` 动作要不要按小时真冷却、运行期棘轮要不要改成"通过 + 跳过"；
+③ 上游那 929 行空资金流与快照止损仍是数据侧的事（本轮 `--dry` 已给出 `data.flow-gap` 动作，跑不跑由人定）。

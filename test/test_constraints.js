@@ -93,6 +93,18 @@ section("3. 壳缓存指纹 —— 改壳必须升 CACHE（且不能把生成数
     "data 条目 " + st.dataEntries.length + " 个 ｜ 混进指纹 " + dataInDigest.length + " 个");
   chk("基线记录了同一条规则版本（否则每次都会要求重建）",
     (() => { const b = JSON.parse(fs.readFileSync(path.join(DIR, "scripts", "constraints_baseline.json"), "utf8")); return b.shell && b.shell.rule === R; })());
+  /* ★ N179：`DSH_DATA_DIR` 必须**真能**重定向 `static_paths` —— 否则 `PUB = SP.resolveStatic(rel) || path.join(DIR, rel)`
+   *   与 `data_root.DATA` 会**各读一个根**（同一批套件里两台真相），AGENTS.md 那句"`DSH_DATA_DIR` 可整体重定向"
+   *   在这条路上也不成立（实测：`data_root.DATA` 跟着走、`resolveStatic` 照旧回仓库 `data/`）。
+   *   ⚠ 子进程真跑（同进程 `require` 缓存看不到新 env）；顺带钉**越界**：从 data 根写 `../server.js` 必须拒绝
+   *   （旧实现只判"在不在仓库里" ⇒ 从 `data/` 能逃到仓库根，实测旧行为返回 `D:\dsh\server.js`）。 */
+  chk("★ N179：`DSH_DATA_DIR` 对 `SP.resolveStatic` 生效，且 `../` 越出**它自己那个根**一律拒绝",
+    (() => { const tmpRoot = fs.mkdtempSync(path.join(require("os").tmpdir(), "sp179-")); try {
+      fs.writeFileSync(path.join(tmpRoot, "probe179.json"), "{}", "utf8");
+      const out = String(require("child_process").execFileSync(process.execPath, ["-e", "const S=require(" + JSON.stringify(path.join(DIR, "static_paths.js")) + ");process.stdout.write([S.resolveStatic('probe179.json')||'-',String(S.resolveStatic('../server.js'))].join('|'))"], { encoding: "utf8", env: Object.assign({}, process.env, { DSH_DATA_DIR: tmpRoot }) }));
+      return out.indexOf(tmpRoot) === 0 && /\|null$/.test(out) && SP.resolveStatic("../server.js") === null && SP.DATA_ROOT === path.join(DIR, "data");
+    } finally { try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) { } } })(),
+    "重定向命中临时根 ｜ 越界 null ｜ `DATA_ROOT` 默认就是 `<仓库>/data`");
 }
 
 section("4. 门禁只许变强 —— 命令 / 规则数 / 断言数");

@@ -40,7 +40,7 @@
   名字被任何代码文件**消费**就不搬（只被写入的输出/日志才允许搬）。
   但它改不了**别人对它的引用**（`path.join(DIR, "x.js")`、`execFileSync(..., ["x.js"])`、文档里的命令）——
   那些按 `--apply` 末尾打印的"引用点清单"逐条同步（P2 的做法见 `tools/dev/_p2_fix_refs.js`）。
-- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 219 个文件 / 390 处；
+- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 219 个文件 / 399 处；
   `archive/` 有意排除在外 —— 那里面是历史脚本，不再随重构维护）：每搬一步都要跑。
 - **拆大文件的验证链（P2，改 `picks_core.js` 前必读）**：`docs/P2_拆分与逐字节验证.md`。三条固定动作：
   ① 用 **`DSH_DATA_DIR`** 指向**冻结的数据副本**再跑 `--reexport`（产物依赖 `data/` 里逐日增长的存档，
@@ -230,6 +230,8 @@
 - **前端分层（P3）**：页面/sw/manifest 在 `public/`、浏览器脚本在 `public/js/`、**页面样式在 `public/css/`**、图标在 `public/icons/`，
   但 **URL 空间保持扁平**（`/storage_dashboard.html`、`/ui_core.js`、`/dashboard.css`、`/presets.js`）——
   URL→文件 的解析在 `static_paths.js`（`server.js` / `test/test_dashboard.js` / `tools/pack_deploy.js` 共用同一份）。
+  ⚠ `data` 那个根**跟着 `data_root.DATA` 走**（即 `DSH_DATA_DIR` 生效，N179）—— 以前它写死 `<仓库>/data`，
+  于是套件里 `SP.resolveStatic` 与 `data_root` 会各读一个根；越界判据也**逐根**算（从 `data` 写 `../` 一律拒绝）。
   改前端文件位置时：**改这张表 + 打包清单里的磁盘路径**即可，`STATIC_ALLOW` / `sw.js` 的 `SHELL` /
   两个页面的 40 个 `<script src>` 都不用动（它们登记的是 URL 名）。
 - 地雷图（P0 实测，改造前）：`__dirname` ×108（84 个文件；模块进子目录会让"数据根"指错）、`require("./x")` ×171、

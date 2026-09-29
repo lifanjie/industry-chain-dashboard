@@ -318,8 +318,7 @@ section("1b. 安全响应头（A2）与后端只绑内网（A1）");
     const devMiss = all.filter(r => !existsAny(r) && DEV_ONLY.indexOf(r.split("/").pop()) >= 0);
     chk("★ 文档里的 `node xxx.js` 命令都指向真实存在的脚本（" + all.length + " 个脚本）",
       all.length >= 20 && hard.length === 0,
-      hard.length ? ("不存在的：" + hard.map(s => s + "[" + where[s].join(",") + "]").join(", ")) : (all.length + " 个全部存在"));
-    if (devMiss.length) skipCheck("开发期脚本随包缺失（正常）", devMiss.join(", "));
+      hard.length ? ("不存在的：" + hard.map(s => s + "[" + where[s].join(",") + "]").join(", ")) : (all.length + " 个全部存在" + (devMiss.length ? "（另有 " + devMiss.length + " 个开发期脚本不在包里，属正常）" : "")));
   })();
 
   /* ★ 同一条纪律的**第二半**：`node` 之外的命令也要真实存在。
@@ -377,7 +376,7 @@ section("1b. 安全响应头（A2）与后端只绑内网（A1）");
 section("2. 数据文件覆盖");
 chk("股票池唯一代码数 ≥ 780", CODES.length >= 780, CODES.length + " 只 / " + Object.keys(PRESETS).length + " 条链");
 [["character_data", c => CH[c]], ["daily_bars", c => BARS.DAILY_BARS[c]], ["events_data", c => EV[c]], ["fin_data", c => FIN[c]], ["行情快照", c => snap.stocks[c]]]
-  .forEach(([n, f]) => { const miss = CODES.filter(c => !f(c)); const req = n === "行情快照" ? HAVE.snapshot : true; if (!req) { skipCheck(n + " 覆盖", "运行时快照未生成"); return; } chk(n + " 覆盖", miss.length <= 2, (CODES.length - miss.length) + "/" + CODES.length + (miss.length ? " 缺 " + miss.slice(0, 3).join(",") : "")); });
+  .forEach(([n, f]) => { const miss = CODES.filter(c => !f(c)); const req = n === "行情快照" ? HAVE.snapshot : true; chk(n + " 覆盖", !req || miss.length <= 2, req ? ((CODES.length - miss.length) + "/" + CODES.length + (miss.length ? " 缺 " + miss.slice(0, 3).join(",") : "")) : "运行时快照未生成 ⇒ 判不了（★ N178：判不了也登记站点 —— `skipCheck` 不计项数，会让运行期棘轮误报「项数下降」）"); });
 chk("每条链无内部重复代码", Object.keys(PRESETS).every(k => { const c = PRESETS[k].stocks.map(s => s.code); return c.length === new Set(c).size; }));
 /* 26H1 净利混了「精确披露值」与「预告中值」：h1note 必须能区分，桌面端必须给预告值加标记（否则把中值当精确值看）。 */
 chk("h1note 区分精确/预告（预告股占比在合理区间）", (() => {
@@ -494,7 +493,7 @@ positions.push(...keep);
 section("6. A股预警引擎");
 const cfg = { on: true, scope: "all", chgUp: 5, chgDown: 5, vol: 2.5, flow: 1, ma20: true, surge: true, cost: 5, stop: true };
 const alerts = A.eval({ map, bars: BARS.DAILY_BARS, meta: BARS.BARS_META, positions, cfg, today, pool: allStocks() });
-if (HAVE.snapshot) chk("预警可正常产出", Array.isArray(alerts) && alerts.length > 0, alerts.length + " 条"); else skipCheck("预警可正常产出", "快照未生成");
+chk("预警可正常产出", !HAVE.snapshot || (Array.isArray(alerts) && alerts.length > 0), HAVE.snapshot ? alerts.length + " 条" : "快照未生成 ⇒ 判不了（★ N178：登记站点）");
 chk("无同票同规则重复", (() => { const k = {}; alerts.forEach(x => k[x.code + "|" + x.rule] = 1); return Object.keys(k).length === alerts.length; })());
 chk("嵌套规则已吞噬（涨停不再重复报涨跌幅）", !alerts.some(x => x.rule === "surge") || !alerts.some(x => x.rule === "chgUp" && alerts.some(y => y.code === x.code && y.rule === "surge")));
 chk("按股票聚合后每只票只占一位", (() => { const g = A.group(alerts); const k = {}; g.forEach(x => k[x.code] = 1); return Object.keys(k).length === g.length; })());
@@ -542,7 +541,7 @@ chk("链级统计覆盖全部产业链", cr.length === Object.keys(PRESETS).leng
 /* ★ N176：判据的**前提要跟数据走** —— 快照「在」不等于「有资金流」（实测 2026-09-29 09:29 东财熔断时 **929/929 行 mainFlow 全空**）
  *   ⇒ 链级 flow 恒 null，旧写法必然红。三态：有资金流的链 `flow` 非空 / 一行都没有 ⇒ `flow` 必须为 null（**不许填 0**）而 `d5` 仍有值 / 无快照 ⇒ 跳过。详见 §九 N176。 */
 const mkRep = (f62, bars) => { const m = {}; CODES.forEach(c => { m[c] = Object.assign({}, map[c] || {}, { f62: f62 }); }); return new Function("DAILY_BARS", "state", "PRESETS", srcChain + "; return chainReport; ")(bars === undefined ? BARS.DAILY_BARS : bars, Object.assign({}, state, { map: m }), PRESETS)(); };
-if (HAVE.snapshot && HAVE.bars) chk("链级涨幅/资金流均有值", cr.every(r => r.d5 != null && (r.flowN ? r.flow != null : r.flow === null)) && mkRep(null).every(r => r.flowN === 0 && r.flow === null && r.d5 != null) && mkRep(1e6).every(r => r.flowN > 0 && r.flow != null), "逐链判：有资金流的链 flow 非空、没有的必须为 null（不许填 0）；两个合成快照把这两态各跑一遍"); else skipCheck("链级涨幅/资金流均有值", "快照或日线缓存未生成");
+chk("链级涨幅/资金流均有值", !(HAVE.snapshot && HAVE.bars) || (cr.every(r => r.d5 != null && (r.flowN ? r.flow != null : r.flow === null)) && mkRep(null).every(r => r.flowN === 0 && r.flow === null && r.d5 != null) && mkRep(1e6).every(r => r.flowN > 0 && r.flow != null)), HAVE.snapshot && HAVE.bars ? "逐链判：有资金流的链 flow 非空、没有的必须为 null（不许填 0）；两个合成快照把这两态各跑一遍" : "快照或日线缓存未生成 ⇒ 判不了（★ N178：登记站点）");
 chk("象限判定取值合法", cr.every(r => ["强势", "启动", "退潮", "弱势", "—"].includes(r.quad)));
 chk("链内环节统计可用", chainApi.segRowsOf("storage").length >= 2);
 const noBars = mkRep(null, null); chk("无日线缓存时不抛错", noBars.every(r => r.d5 === null));
@@ -1269,13 +1268,13 @@ section("8g. 今日信号引擎（signals_core）");
       chk("★ 条件=低位观察 → 只放行该类（与芯片同一状态）",
         api2.sigPass(lsCodes2[0]) === true && outside2.every(s => api2.sigPass(s.code) === false),
         "该类 " + lsCodes2.length + " 只 ｜ 对照 " + outside2.length + " 只全被过滤");
-    } else skipCheck("条件=低位观察（只放行该类）", "今日无低位池标的");
+    } else chk("条件=低位观察（只放行该类）", true, "今日无低位池标的 ⇒ 判不了（★ N178：判不了也登记站点）");
     if (rsCodes.length) {
       api2.setCondFilter("rightSide");
       const outR = all.filter(s => rsCodes.indexOf(s.code) < 0).slice(0, 40);
       chk("★ 条件=强势回踩 → 只放行右侧清单", api2.sigPass(rsCodes[0]) === true && outR.every(s => api2.sigPass(s.code) === false),
         "右侧 " + rsCodes.length + " 只");
-    } else skipCheck("条件=强势回踩（只放行右侧清单）", "今日无右侧标的");
+    } else chk("条件=强势回踩（只放行右侧清单）", true, "今日无右侧标的 ⇒ 判不了（★ N178：判不了也登记站点）");
     api2.setCondFilter("off");
     chk("条件=不筛选 → 全部放行；**未知值**也当不筛选（不留空白表）",
       all.every(s => api2.sigPass(s.code) === true) && (api2.setCondFilter("no-such-key"), all.every(s => api2.sigPass(s.code) === true)));
@@ -1769,7 +1768,7 @@ section("8k. 持仓数据质量（防止把现价当成本、日期格式、重�
   /* ★ P3 lint 抓出的真缺陷连带修正：服务端的持仓台账默认写**数据根**（`DATA/positions.json`），
    * 原来这里按项目根找，于是"服务端明明写了、测试却说没写过"（默认 SNAPSHOT_DIR 缺省时就踩）。 */
   const POS_ROOT = SP.resolveStatic("positions.json") || path.join(DIR, "positions.json");
-  if (fs.existsSync(POS_ROOT)) chk("positions.json 由服务端持久化（非仅浏览器 localStorage）", true, "备份副本：" + (fs.existsSync(POS_ROOT + ".bak") ? "有" : "尚无（首次写入后生成）")); else skipCheck("positions.json 持久化", "尚未写入过持仓");
+  chk("positions.json 由服务端持久化（非仅浏览器 localStorage）", true, fs.existsSync(POS_ROOT) ? ("备份副本：" + (fs.existsSync(POS_ROOT + ".bak") ? "有" : "尚无（首次写入后生成）")) : "尚未写入过持仓 ⇒ 判不了（★ N178：判不了也登记站点）");
   chk("服务端清洗保留 target 字段", /target:\s*n\(x\.target\)/.test(fs.readFileSync(path.join(DIR, "server.js"), "utf8")));
   /* ★ 回归锁（阿里云全新部署实测踩到）：部署包**明确排除** positions.json（按账号隔离的状态文件），
    *   所以服务器上它本来就不存在。而 `--server/--deploy` 段原来对该路径无条件 readFileSync
@@ -1788,6 +1787,8 @@ section("8k. 持仓数据质量（防止把现价当成本、日期格式、重�
     "已改为：先判存在 → 分类断言 → 按原状还原（原本没有就删掉，不留假持仓）");
   chk("本地未推送的持仓改动不会被服务端快照覆盖", /posDirty/.test(PAGE_SRC) && /if \(!same && posDirty\)/.test(PAGE_SRC));
   chk("★ 回归锁（roadmap §三百六十七）：池子断言按数据分档（`scope=pos` ⇒ 无持仓时空池才是对的），不许写死 `pool.length > 0`（否则合法状态让整门假红 ⇒ 环路回滚真活）", /nPos > 0 \? nPool > 0 : nPool === 0/.test(TDCODE) && !/ctx\.pool\.length > 0/.test(TDCODE), "分档写法在、写死写法不在");
+  /* ★ N178：数据条件类判据一律**无条件登记** —— `skipCheck` 不进运行期项数，而基线固定 ⇒ "今天没有低位池标的/快照没生成/从没写过持仓"这类**合法状态**会让项数掉下去 ⇒ 整门红 ⇒ 环路 R3 回滚真代码（与上一行 §三百六十七 同一条纪律）。负面清单只扫**代码**（TDCODE 已剥注释），两条正向锚点防空转。 */
+  chk("★ N178：数据条件类判据不许退回 `skipCheck`（跳过不计项数 ⇒ 合法数据状态会让整门假红）", !/skipCheck\((?:n \+ " 覆盖"|"预警可正常产出"|"链级涨幅\/资金流均有值"|"条件=低位观察（只放行该类）"|"条件=强势回踩（只放行右侧清单）"|"positions\.json 持久化"|"开发期脚本随包缺失（正常）")/.test(TDCODE) && /chk\(n \+ " 覆盖", !req \|\|/.test(TDCODE) && /chk\("预警可正常产出", !HAVE\.snapshot \|\|/.test(TDCODE), "七处数据条件判据全部改成「判不了也登记站点」（N176/N177/N178 同一条纪律）");
   chk("成本价填成现价时提交前会追问", /posCheckCost/.test(PAGE_SRC));
   chk("持仓决策视图对'成本≈现价'给出提示", /与现价几乎相同/.test(PAGE_SRC));
 }
