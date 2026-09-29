@@ -22,6 +22,18 @@ const DIR = path.resolve(__dirname, "..");
 let pass = 0, fail = 0;
 const chk = (label, cond, extra) => { if (cond) pass++; else fail++; console.log((cond ? "  ✓ " : "  ✗ ") + label + (extra ? " ｜ " + extra : "")); };
 const section = t => console.log("\n=== " + t + " ===");
+/* ★ N224：把要跑的工具**连同它在 `scripts/` 里的同目录依赖**一起拷进沙箱（递归跟 `require("./x.js")`，带去重）。
+ *   来历：沙箱以前只拷一只 `archive_roadmap.js` ⇒ 它一旦 `require("./roadmap_sections.js")`（本轮拆出），
+ *   沙箱里立刻 `MODULE_NOT_FOUND` ⇒ 整套红（实测 2026-09-30）。定义在**模块作用域**：三个 section 都要用。
+ *   ⚠ 箭头函数里**没有自己的 `arguments`**（模块作用域下那是 CJS 包装器的 `module`）⇒ 去重表必须显式传参。 */
+const copyTool = (tmp, file, seen) => {
+  const s = seen || {};
+  if (s[file]) return; s[file] = 1;
+  fs.mkdirSync(path.join(tmp, "scripts"), { recursive: true });
+  fs.copyFileSync(path.join(DIR, "scripts", file), path.join(tmp, "scripts", file));
+  const src = fs.readFileSync(path.join(DIR, "scripts", file), "utf8");
+  [...src.matchAll(/require\("\.\/([\w.-]+\.js)"\)/g)].forEach(m => copyTool(tmp, m[1], s));
+};
 
 section("1. 归档器分片（端到端，临时目录，零副作用）");
 {
@@ -41,7 +53,7 @@ section("1. 归档器分片（端到端，临时目录，零副作用）");
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dsh_arch_"));
     fs.mkdirSync(path.join(tmp, "scripts"), { recursive: true });
     fs.mkdirSync(path.join(tmp, "docs", "roadmap"), { recursive: true });
-    fs.copyFileSync(path.join(DIR, "scripts", "archive_roadmap.js"), path.join(tmp, "scripts", "archive_roadmap.js"));
+    copyTool(tmp, "archive_roadmap.js");
     fs.writeFileSync(path.join(tmp, "docs", "roadmap.md"),
       "# 合成 roadmap\n\n> 仅测试用\n\n" + Array.from({ length: mainSecs }, (_, i) => mkSec("§" + i, mainLines, "2026-09-26")).join("\n\n") + "\n");
     if (archText != null) fs.writeFileSync(path.join(tmp, "docs", "roadmap", "2026-Q3.md"), archText);
@@ -107,7 +119,7 @@ section("1. 归档器分片（端到端，临时目录，零副作用）");
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dsh_mq_"));
     fs.mkdirSync(path.join(tmp, "scripts"), { recursive: true });
     fs.mkdirSync(path.join(tmp, "docs", "roadmap"), { recursive: true });
-    fs.copyFileSync(path.join(DIR, "scripts", "archive_roadmap.js"), path.join(tmp, "scripts", "archive_roadmap.js"));
+    copyTool(tmp, "archive_roadmap.js");
     const d2 = ["2026-05-10", "2026-05-11", "2026-05-12", "2026-05-13"];
     const d3 = ["2026-08-10", "2026-08-11", "2026-08-12", "2026-08-13"];
     const d4 = ["2026-11-10", "2026-11-11"];
@@ -296,8 +308,8 @@ section("2. 清理器：停车区**默认不删**、显式点名也只删「git 
   const park = path.join(tmp, "backups", "roadmap-archive");
   fs.mkdirSync(path.join(tmp, "scripts"), { recursive: true });
   fs.mkdirSync(park, { recursive: true });
-  fs.copyFileSync(path.join(DIR, "scripts", "cleanup.js"), path.join(tmp, "scripts", "cleanup.js"));
-  fs.copyFileSync(path.join(DIR, "scripts", "archive_roadmap.js"), path.join(tmp, "scripts", "archive_roadmap.js"));
+  copyTool(tmp, "cleanup.js");
+  copyTool(tmp, "archive_roadmap.js");           /* ⚠ 清理器是**spawn** 归档器的（`path.join(HERE,"scripts",…)`）⇒ 跟不了 require，得显式拷 */
   const md1 = "# 旧\n\n## 甲、旧节（2025-02-10）\n" + Array.from({ length: 30 }, (_, k) => "行 " + k).join("\n") + "\n";
   fs.writeFileSync(path.join(park, "2025-Q1.md"), md1);
   fs.writeFileSync(path.join(park, "2025-Q2.md.gz"), zlib.gzipSync(Buffer.from("# 旧 2\n\n## 乙、旧节（2025-05-10）\n内容\n")));
@@ -336,8 +348,8 @@ section("2. 清理器：停车区**默认不删**、显式点名也只删「git 
   fs.mkdirSync(path.join(tg, "scripts"), { recursive: true });
   fs.mkdirSync(path.join(tg, "docs", "roadmap"), { recursive: true });
   fs.mkdirSync(parkG, { recursive: true });
-  fs.copyFileSync(path.join(DIR, "scripts", "cleanup.js"), path.join(tg, "scripts", "cleanup.js"));
-  fs.copyFileSync(path.join(DIR, "scripts", "archive_roadmap.js"), path.join(tg, "scripts", "archive_roadmap.js"));
+  copyTool(tg, "cleanup.js");
+  copyTool(tg, "archive_roadmap.js");            /* 同上：spawn 的那只必须显式拷 */
   const git = a => execFileSync("git", a, { cwd: tg, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   try {
     git(["init", "-q"]);

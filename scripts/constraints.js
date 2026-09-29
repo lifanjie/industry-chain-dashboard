@@ -347,9 +347,14 @@ function compareRoadmap(cur, base) {
     " ｜ 归档区 " + cur.archLines + " 行 / " + cur.arch.length + " 片 / " + realQ.length + " 季（单片上限 " + shardCap +
     "、保留期 " + maxQ + " 季）" + (cur.arch.length ? "：" + cur.arch.map(x => x.f + " " + x.lines).join("、") : ""));
   if (cur.lines > cap) {
+    /* ★ N224：命令里的 keep **必须算出来** —— 写死的值可能一节都搬不动（`keep` 按**全部节**数，
+     *   而文件开头那些无日期的"结论先行/摘要"节 `keepAlways` 搬不走**也占名额**）：实测 2026-09-30
+     *   主文件 1522 行 / 40 节，`--keep=40` 与 `--keep=39` 都印「没有需要归档的节」，`--keep=38` 才真搬 1 节 / 47 行。 */
+    const keep224 = require("./roadmap_sections.js").adviseKeep(read("docs/roadmap.md").split("\n"), cap);
     v.push("roadmap.md 已 " + cur.lines + " 行 > 上限 " + cap + "：**先归档再追加** —— " +
-      "`node scripts/archive_roadmap.js --keep=40` 看将搬哪些节，加 `--apply` 执行（节内文字逐字节照搬）；" +
-      "做法与取舍见 `docs/roadmap瘦身方案.md`");
+      (keep224 ? "`node scripts/archive_roadmap.js --keep=" + keep224 + "`" : "`node scripts/archive_roadmap.js --keep=<N>`") +
+      "（这个 `keep` 是按**当前节数与体量**算出来的：小到真能把主文件压到 " + cap + " 行以下；先不加 `--apply` 看将搬哪些节）" +
+      "，确认后加 `--apply` 执行（节内文字逐字节照搬）；做法与取舍见 `docs/roadmap瘦身方案.md`");
   }
   /* 归档区自己也会长成胖子：单片超限就要分片（否则"主文件瘦了、归档区胖了"只是搬家） */
   const over = cur.arch.filter(x => x.lines > shardCap);

@@ -119,7 +119,7 @@ async function runRound(opts) {
   const deadline = o.budgetMs ? now + o.budgetMs : null;
   const budget = { ms: o.budgetMs || null, leftMs: () => (deadline ? deadline - Date.now() : Infinity) };
 
-  log("──── 第 " + n + " 轮 ────");
+  log("──── 第 " + n + " 轮 ────（" + new Date(now).toISOString() + " · 观测根 " + dir + "）");   /* ★ N222：人看面此前既无时间也无观测根（记录有 at/dir、证据包有「生成于…（观测根…）」）而 --dry 什么都不写 */
   if (led.quarantined || led.quarantineError || led.quarantinePending) log(led.quarantined ? "  ⚠ 台账损坏，已留证改名：" + path.basename(led.quarantined) + "（" + led.error + "）⇒ 本轮从空台账开始" : (led.quarantinePending ? "  ⚠ 台账损坏；**这是 dry 轮 ⇒ 不动文件**（真跑会把它改为 " + path.basename(led.quarantinePending) + " 留证）⇒ 本轮按空台账诊断" : "  ⚠ 台账损坏且**留证失败**（" + led.quarantineError + "）⇒ 原件仍在，本轮从空台账开始（别以为历史已经存好了）"));
 
   /* ---- git：`ok:false` 是"读不到"，必须与"干净"分开（审计 A2） ---- */

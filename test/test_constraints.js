@@ -328,6 +328,31 @@ section("5c. roadmap 体量门（主文件上限 + **归档单片上限**）");{
     !C.compareRoadmap(Object.assign({}, manyQ, { quarters: ["2026-Q4", "2026-Q3", "2026-Q2", "2026-Q1"] }), base)
       .violations.some(v => /--keep-quarters/.test(v)));
   chk("★ 基线记了保留期（季）", rb.roadmap && rb.roadmap.maxQuarters === 4, JSON.stringify(rb.roadmap));
+  /* ★ N224：超限时给的那条命令里的 `keep` 必须是**算出来的** —— 写死的值可能一节都搬不动
+   *   （`keep` 按**全部节**数，而文件开头那些无日期的"结论先行/摘要"节 `keepAlways` 搬不走**也占名额**）。
+   *   实测 2026-09-30：主文件 1522 行 / 40 节，门建议的 `--keep=40` 与 `--keep=39` 都印「没有需要归档的节」，
+   *   `--keep=38` 才真搬 1 节 / 47 行 ⇒ 照门给的命令跑**没有任何效果**、人卡在那儿。 */
+  const RS = require(path.join(DIR, "scripts", "roadmap_sections.js"));
+  const synth224 = (sizes) => {                    /* 造一份"主文件"：首节无日期（搬不走），其余带日期 */
+    const out = ["# 标题", ""];
+    sizes.forEach(s => { out.push("## " + s.h + (s.noDate ? "" : "（2026-09-30）")); for (let k = 0; k < s.n; k++) out.push("x"); });
+    return out;
+  };
+  const L224 = synth224([{ h: "结论先行", n: 10, noDate: true }, { h: "甲", n: 50 }, { h: "乙", n: 50 }, { h: "丙", n: 50 }]);
+  const left224 = (k) => {                         /* 按 `--keep=k` 真搬一次后主文件剩多少行 */
+    const mv = RS.markKeepAlways(RS.splitSections(L224)).filter(s => !s.keepAlways);
+    return L224.length - mv.slice(0, Math.max(0, mv.length - k)).reduce((a, s) => a + s.lines.length, 0);
+  };
+  const k224 = RS.adviseKeep(L224, 120);
+  chk("★ N224：`adviseKeep()` 给的 keep **真的**能把主文件压到上限以下，且是**搬得最少**的那个（" + L224.length + " 行 / 4 节 / 首节无日期）",
+    k224 != null && left224(k224) <= 120 && left224(k224 + 1) > 120 && RS.adviseKeep(L224, 9999) === null,
+    "keep=" + k224 + " ⇒ 留 " + (k224 == null ? "?" : left224(k224)) + " 行（≤120）· 再多留一节 ⇒ " + left224(k224 + 1) + " 行（>120）· 未超限时=" + RS.adviseKeep(L224, 9999));
+  chk("★ N224 负向（门给的命令不许是空转）：把「全部节数」当 keep（旧写死那条的形状）在「首节搬不走」时**压不到上限以下** —— 照它跑没有任何效果",
+    left224(3) > 120 && left224(2) <= 120, "keep=3 ⇒ 留 " + left224(3) + " 行（>120，一节都没搬）· keep=2 ⇒ " + left224(2) + " 行");
+  chk("★ N224：那条命令里的 keep 来自 `adviseKeep()`（静态锁 + 旧写死的 `--keep=40` 不许再出现）—— 免得下次又印一条「跑完什么都没发生」的命令",
+    fs.readFileSync(path.join(DIR, "scripts", "constraints.js"), "utf8").indexOf("adviseKeep(") >= 0 &&
+    C.compareRoadmap(Object.assign({}, cur, { lines: 1600 }), base).violations.join(" ").indexOf("--keep=") >= 0 &&
+    fs.readFileSync(path.join(DIR, "scripts", "constraints.js"), "utf8").indexOf("archive_roadmap.js --keep=40") < 0);
 }
 
 section("6. 真实基线非空（防门禁整体空转）");{

@@ -366,6 +366,29 @@ chk("★ N221 自测（守卫不许空转）：①「印了一个 KNOWN 里没�
   })(),
   "合成 ⇒ " + JSON.stringify(helpFlags221("  --bogus-flag   说明\n  --once          跑一轮")) + " / 真 help 里 --fast=" + (helpF221.indexOf("--fast") >= 0) + " -run=" + (helpF221.indexOf("-run") >= 0));
 
+/* ---------------- 35. ★ N222：人看面的每轮头部必须自带**身份**（时间 + 观测根） ----------------
+ * 为什么加：记录里有 `at`/`dir`、证据包有「生成于…（观测根…）」，只有**人看面**两样都没有 —— 而 `--dry`
+ *   **什么文件都不写** ⇒ 终端那段输出是**唯一留证**：事后既看不出什么时候跑的、也看不出看的是哪个数据根
+ *   （`--dir` 一给，同一台机器可以有好几份根，本轮就有 3 种口径在跑）。实测改前头部只有「──── 第 N 轮 ────」。 */
+sec("35. ★ N222 · 人看面的每轮头部自带身份（`at` + 观测根），且观测根必须**逐字等于**这次 `--dir`");
+const headOf222 = (out) => { const m = String(out).match(/──── 第 (\d+) 轮 ────（(.+?) · 观测根 (.+?)）/); return m ? { n: Number(m[1]), at: m[2].trim(), root: m[3] } : null; };
+const headOk222 = (out, root, refMs) => { const h = headOf222(out); if (!h) return false; const t = Date.parse(h.at); return h.root === root && isFinite(t) && Math.abs(t - refMs) < 10 * 60 * 1000; };
+const dN222 = path.join(tmp, "d222"); fs.mkdirSync(dN222, { recursive: true });
+const rH222 = run(["--once", "--dry", "--dir=" + dN222]), hH222 = headOf222(rH222.stdout);
+const rJ222 = run(["--once", "--dry", "--json", "--dir=" + dN222]), jJ222 = parseJson(rJ222.stdout);
+chk("★ N222：`--once --dry` 的人看头部必须同时给出 **ISO 时间**与**观测根**（根逐字等于这次 `--dir`、时间与本次时钟相差 <10 分钟）—— `--dry` 不写任何文件，这段输出就是唯一留证",
+  rH222.status === 0 && headOk222(rH222.stdout, dN222, Date.now()) && !!hH222 && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(hH222.at),
+  hH222 ? "头部=" + JSON.stringify(hH222) + " / 传入 --dir=" + dN222 : "（头部里没有「时间 + 观测根」）");
+chk("★ N222：机器面同一件事 —— `--once --dry --json` 的 `rounds[0].at`/`dir` 与头部必须指同一个值（同一个 `now`、同一个根；两个面不许各说一个）",
+  !!jJ222 && jJ222.rounds[0].dir === dN222 && /^\d{4}-\d\d-\d\dT/.test(String(jJ222.rounds[0].at)) && !!hH222 &&
+  Math.abs(Date.parse(jJ222.rounds[0].at) - Date.parse(hH222.at)) < 300000,
+  "JSON at/dir=" + (jJ222 && jJ222.rounds[0].at) + " / " + (jJ222 && jJ222.rounds[0].dir) + " · 与人看头部相差 " + (hH222 && jJ222 ? Math.abs(Date.parse(jJ222.rounds[0].at) - Date.parse(hH222.at)) : "?") + "ms");
+chk("★ N222 负向（守卫不许空转）：同一个判据必须**拒绝**「没有观测根/时间的旧头部」与「根对不上」两种形态（否则它只验了「有那行字」）",
+  headOf222("──── 第 3 轮 ────") === null && !headOk222("──── 第 3 轮 ────（2026-09-30T00:00:00.000Z · 观测根 X）", "Y", Date.parse("2026-09-30T00:00:00.000Z")) &&
+  headOk222("──── 第 3 轮 ────（2026-09-30T00:00:00.000Z · 观测根 X）", "X", Date.parse("2026-09-30T00:00:00.000Z")),
+  "旧头部→" + JSON.stringify(headOf222("──── 第 3 轮 ────")) + " / 错根→" + headOk222("──── 第 3 轮 ────（2026-09-30T00:00:00.000Z · 观测根 X）", "Y", 0) +
+  " / 对根→" + headOk222("──── 第 3 轮 ────（2026-09-30T00:00:00.000Z · 观测根 X）", "X", Date.parse("2026-09-30T00:00:00.000Z")));
+
 /* ---------------- 30. 本节已搬到 `test/test_loop_ledger_facts.js`（N99：那一类判据数的是"从盘上读到的事实"，与命令面分开） ---------------- */
 /* ---------------- 31. 本节已搬到 `test/test_loop_ledger_facts.js`（N99：那一类判据数的是"从盘上读到的事实"，与命令面分开） ---------------- */
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }

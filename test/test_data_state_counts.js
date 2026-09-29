@@ -57,11 +57,17 @@ SUITES.forEach(s => {
   const nf = parseCount(full.out);
   const rows = [["②未生成", bare], ["③部署口径", slim]].map(([name, dir]) => {
     const r = runSuite(s, Object.assign({}, process.env, { DSH_DATA_DIR: dir }));
-    return { name, code: r.code, n: parseCount(r.out) };
+    return { name, code: r.code, n: parseCount(r.out), why: r.why || "" };   /* ★ N223：把失败原因带出来 */
   });
+  /* ★ N223：失败时**必须给出原因** —— 旧实现只印「解析不出/exit 1」：`runSuite` 把 `e.code`/`e.signal`/`e.message`
+   *   与异常首行全丢了，于是 **spawn 层偶发失败**（Windows EPERM/EBUSY / 被杀）与「套件自己崩了」分不开。
+   *   实测 2026-09-30：`npm run check` 在这里红过一次（`test_picks_split.js` 未生成口径），而单跑同一条命令
+   *   18/18 全绿、36 次 hammer 也不复现 ⇒ **事后无法归因**，只能重跑整门。 */
+  const why223 = [full.why ? "本机：" + full.why : ""].concat(rows.map(r => (r.code !== 0 || r.n == null) ? r.name + "：" + (r.why || "（连原因都没记到 ⇒ 解析失败）") : "")).filter(Boolean);
   chk("★ N196/N197：" + s + " 在两种「数据不全」下**项数都不变**且三态都 exit 0（" + nf + " 项）",
     full.code === 0 && rows.every(r => r.code === 0 && r.n != null && r.n === nf),
-    "本机 " + nf + " 项/exit " + full.code + " · " + rows.map(r => r.name + " " + (r.n == null ? "解析不出" : r.n + " 项") + "/exit " + r.code).join(" · "));
+    "本机 " + nf + " 项/exit " + full.code + " · " + rows.map(r => r.name + " " + (r.n == null ? "解析不出" : r.n + " 项") + "/exit " + r.code).join(" · ") +
+    (why223.length ? " ⇒ **失败原因** " + why223.join(" ／ ") : ""));
 });
 /* ★ N209 常驻守卫（便宜、精确）：`scripts/constraints.js --check` 的**输出**在三态必须**逐字节一致**且都 exit 0。
  *   它此前不是：壳缓存里「哪些 SHELL 条目是生成数据」按**解析出来的路径**判（`path.relative(ROOT, p)` 以 `data` 开头），
@@ -126,6 +132,16 @@ chk("★ N196 负向（夹具不许空转）：两个夹具都确实缺**运行�
   aBare.length >= 2 && aSlim.length >= 2, "②缺 " + aBare.length + " 个[" + aBare.join("、") + "] · ③缺 " + aSlim.length + " 个[" + aSlim.join("、") + "]");
 chk("★ N197（口径真的不同）：部署口径比未生成口径**多**文件（否则这一格与 ② 重复、等于没测）",
   slimFiles.length > 3, "③ 拷贝 " + slimFiles.length + " 个 / ② 3 个");
+/* ★ N223：**跑不起来的套件必须给出原因** —— 拿一个不存在的套件当靶子（spawn/加载层失败），
+ *   `runSuite().why` 必须非空且点得出是哪一种失败。旧实现只回 `{code, out}`：`e.code`/`e.signal`/`e.message`
+ *   与异常首行全被丢掉 ⇒ 门红时只剩「解析不出/exit 1」，而 `e.stdout`/`e.stderr` 常常是空的 ⇒
+ *   **spawn 层偶发失败与真崩分不开**（实测 2026-09-30 就这样红过一次、事后只能重跑整门）。 */
+const whyOk223 = (rec) => rec && typeof rec.why === "string" && rec.why.length >= 8 && /MODULE_NOT_FOUND|ENOENT|Cannot find|错误|exit \d/.test(rec.why);
+const rBad223 = runSuite("test/__no_such_suite_n223__.js", null);
+chk("★ N223：跑不起来的套件必须把**原因**带出来（`why` 非空且点得出是哪一种失败；三态普查与本法都用同一份 `runSuite`）",
+  rBad223.code !== 0 && whyOk223(rBad223) && whyOk223({ code: 1, out: "", why: "exit 1 · Error: Cannot find module 'x'" }) && !whyOk223({ code: 1, out: "" }),
+  "code=" + rBad223.code + " / why=" + String(rBad223.why).slice(0, 150));
+
 fs.rmSync(bare, { recursive: true, force: true }); fs.rmSync(slim, { recursive: true, force: true });
 console.log("\n========================================================");
 if (fail) { console.log("✗ 失败 " + fail + " 项（通过 " + pass + " 项）"); process.exit(1); }

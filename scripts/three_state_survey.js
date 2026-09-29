@@ -26,10 +26,25 @@ const fs = require("fs"), os = require("os"), path = require("path"), { execFile
 const ROOT = path.resolve(__dirname, "..");
 const { parseCount, suiteListFrom } = require(path.join(ROOT, "scripts", "assert_counts.js"));
 
-/** 单个套件跑一次：返回 {code, out}（**不许抛** —— 崩了也是要如实报的结果） */
+/** 单个套件跑一次：返回 {code, out, why}（**不许抛** —— 崩了也是要如实报的结果）
+ *   ★ N223：`why` = **失败原因**（`e.code` / `e.signal` / `e.status` / `e.message` 头一行）——
+ *   旧实现只回 `{code, out}`，于是 **spawn 层失败**（Windows 偶发 EPERM/EBUSY、被 OOM 杀掉）与
+ *   「套件自己崩了」在结果上**长得一模一样**：`e.stdout`/`e.stderr` 常常是空的 ⇒ 调用方只看到
+ *   `exit 1` + 「解析不出」，**事后无法归因**。实测 2026-09-30：`npm run check` 就这样红过一次
+ *   （`test_picks_split.js` 未生成口径），单跑同一条命令 18/18 全绿、36 次 hammer 也不复现 ⇒ 只能靠原因字段。 */
 function runSuite(rel, env) {
-  try { return { code: 0, out: execFileSync(process.execPath, [rel], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 28, env: env || process.env }) }; }
-  catch (e) { return { code: e.status == null ? 1 : e.status, out: String(e.stdout || "") + String(e.stderr || "") }; }
+  /* 一眼看得懂的原因：异常对象自带的错误行优先（`Error: Cannot find module …`），否则退到第一条非堆栈行。
+   *   ⚠ 只取**一条**且截断 200 字：这段会进「✗ … ⇒ 原因：」那一行，不是给人读整段 stderr 的。 */
+  const fault = (s) => {
+    const L = String(s || "").split("\n").map(x => x.trim()).filter(Boolean);
+    return String((L.filter(x => /^[A-Za-z_$]*Error\b/.test(x))[0] || L.filter(x => !/^at /.test(x) && !/^\^+$/.test(x) && !/^Node\.js v/.test(x))[0] || "")).slice(0, 200);
+  };
+  try { return { code: 0, out: execFileSync(process.execPath, [rel], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 28, env: env || process.env }), why: "" }; }
+  catch (e) {
+    return { code: e.status == null ? 1 : e.status, out: String(e.stdout || "") + String(e.stderr || ""),
+      why: [e.code || "", e.signal ? "signal " + e.signal : "", e.status == null ? "**没有退出码**（spawn 层失败 / 被杀 / maxBuffer 超限）" : "exit " + e.status,
+        fault(e.stderr) || String(e.message || "").split("\n")[0].slice(0, 160)].filter(Boolean).join(" · ") };
+  }
 }
 /** 造一个"数据不全"的数据根：`files` 从本仓 `data/` 拷（缺的就空着），外加几个空存档目录 */
 function buildFixture(files, dir) {
@@ -62,9 +77,9 @@ function survey(opts) {
     const b = runSuite(s, Object.assign({}, process.env, { DSH_DATA_DIR: bareDir }));
     const d = runSuite(s, Object.assign({}, process.env, { DSH_DATA_DIR: slimDir }));
     const row = { suite: s, lists: lists,
-      full: { n: parseCount(full.out), code: full.code },
-      bare: { n: parseCount(b.out), code: b.code },
-      slim: { n: parseCount(d.out), code: d.code } };
+      full: { n: parseCount(full.out), code: full.code, why: full.why },
+      bare: { n: parseCount(b.out), code: b.code, why: b.why },
+      slim: { n: parseCount(d.out), code: d.code, why: d.why } };
     row.same = row.bare.n === row.full.n && row.bare.code === 0 && row.slim.n === row.full.n && row.slim.code === 0;
     return row;
   });
@@ -96,7 +111,8 @@ function main() {
     });
     const bad = r.rows.filter(x => !x.same);
     console.log("\n套件数 " + r.rows.length + " · 三态一致 " + (r.rows.length - bad.length) + " · 不一致 " + bad.length);
-    bad.forEach(x => console.log("  ✗ " + x.suite + " 本机 " + x.full.n + "/" + x.full.code + " · 未生成 " + x.bare.n + "/" + x.bare.code + " · 部署 " + x.slim.n + "/" + x.slim.code));
+    bad.forEach(x => console.log("  ✗ " + x.suite + " 本机 " + x.full.n + "/" + x.full.code + " · 未生成 " + x.bare.n + "/" + x.bare.code + " · 部署 " + x.slim.n + "/" + x.slim.code +
+      " ⇒ 原因：" + [["本机", x.full], ["未生成", x.bare], ["部署", x.slim]].filter(y => y[1].code !== 0 || y[1].n == null).map(y => y[0] + "：" + (y[1].why || "（没记到原因）")).join(" ／ ")));   /* ★ N223：不一致时必须给**原因**，不能只给一个数 */
   }
   process.exit(r.same ? 0 : 1);
 }

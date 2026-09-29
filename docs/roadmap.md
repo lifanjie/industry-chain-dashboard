@@ -15,7 +15,7 @@
 > · [docs/roadmap/2026-Q3-6.md](2026-Q3-6.md) —— 58 节（§二百零三 → §二百六十），2470 行
 > · [docs/roadmap/2026-Q3-7.md](2026-Q3-7.md) —— 59 节（§二百六十一 → §三百一十九），2485 行
 > · [docs/roadmap/2026-Q3-8.md](2026-Q3-8.md) —— 55 节（§三百二十 → §三百七十四），2491 行
-> · [docs/roadmap/2026-Q3-9.md](2026-Q3-9.md) —— 5 节（§三百七十五 → §三百七十九），236 行
+> · [docs/roadmap/2026-Q3-9.md](2026-Q3-9.md) —— 6 节（§三百七十五 → §三百八十），282 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -28,53 +28,6 @@
 本轮目标：把看板从"信息齐全的盘面"推进到**"可回溯、可验证、会主动提醒"的决策台"**。
 
 ---
-
-## 三百八十、同一轮续：门禁的另两处**假红源** —— 「快照在」≠「有资金流」；`skipCheck` 不计项数（N176 + N177）（2026-09-29）
-
-**这一节与上一节是同一轮**（第 145 轮）：上一节那条 `force` 修复做完后跑门禁，又照出两处**与代码无关**的红。
-
-**N176（起因：`test_dashboard.js` 的「链级涨幅/资金流均有值」红 1 条）**：它的前提只有
-`HAVE.snapshot && HAVE.bars`（**文件在不在**）。现场实测 09:29 `data/market_latest.json`：`blocked: true`、
-`blockedUntil 2026-09-29T01:44:09Z`、`flowSources = {"eastmoney":0,"sina":0,"none":929}`、
-**929/929 行 `mainFlow` 全空**（东财熔断、降级腾讯只有价）⇒ `groupStats` 的 `flow: flowN ? flow/1e8 : null`
-恒为 **null** ⇒ 那条断言在**上游限流期间必然红**。
-修法（**逐链**判、三态）：该链有资金流 ⇒ `flow` 必须非空（原判据）；该链**一行都没有** ⇒ `flow` 必须是
-**`null`**（**不许把「没数据」静默填成 0** —— 那才是真错数）而 `d5` 仍有值；无快照 ⇒ 照旧跳过。
-⚠ 配一条**对照**（守卫不许空转）：两个合成快照（`mkRep(null)` / `mkRep(1e6)`）把这两态各真跑一遍。
-
-**N177（起因：同一次门禁里 `node scripts/assert_counts.js` 报两条违例）**：
-`test_dashboard.js`「退出码非 0」+「运行期项数从 **588 降到 584**」。还有两条**连带**红：
-`test_constraints.js` §N168（它要求 lint 全绿，而当时确有一条 `file-length` 违例）、
-`test_loop_report.js` §N153（它真跑一轮，诊断里多了 `gate.red` ⇒ `droppedByFocus=1`）—— 都是前两条的**下游**。
-根因：`finish()` 打印的是「通过 N 项，跳过 M 项」，而 `assert_counts.parseCount` 取的是**「通过」那个数**；
-`skipCheck` 的站点**既不通过也不失败** ⇒ 凡是"数据/钟点没到"被记跳过，运行期棘轮就当成"断言消失"。
-现场实测（09:40、上游熔断 + 盘中）正好 4 条：3 条「该类型今日无标的（需快照）」（资金流全空导致）
-+ 1 条「快照日晚于日线末根」（**每个交易日的盘中都会出现**，直到收盘链写下当日 bar）。
-后果不是"少跑几项"，而是**环路 R3「门红必回滚」会把真的代码活回滚掉**。
-修法按**本文件已有的先例**（`test_dashboard.js` 持仓那三条的注释：「`skipCheck` 不计入项数，而 `assert_counts`
-的基线是固定的 ⇒ 无持仓时 586 → 583 ⇒ 整门红；环路 R3 是门红必回滚」）把剩下 4 条改成**无条件登记站点**：
-判不了时 `chk(label, true, 理由 + N177WHY)`，理由照旧写进消息（人看面不丢"为什么没判"）。
-`N177WHY` 必须挂**文件顶层** —— 这几处断言分属不同函数，放函数里会 `ReferenceError`（第一版就踩了，套件直接崩）。
-
-**实测数字**：`node test/test_dashboard.js` ⇒ **588 项全通过（0 跳过）**（与 `scripts/assert_counts.json` 的
-基线 588 一致；改前是「通过 583/584，跳过 4」+ 1 红）；`node scripts/assert_counts.js` ⇒ **exit 0**
-（「24 个套件全部未下降」）；`test_constraints.js` §N168 / `test_loop_report.js` §N153 随之恢复；
-`npm run check` ⇒ **exit 0**（`test_dashboard.js` 行数在基线 3145 + 容差 5 之内 —— 为此合并了同区几行注释）。
-**负向对照**：修前实测 584 < 588 的两条违例（含「退出码非 0」）就是现场，非自造。
-
-**顺带纠正一处文档假话**：`AGENTS.md` 原写「假阳性已实测排除：数据缺失时套件是**直接崩**（exit 1）
-而不是'少跑几项'」—— 实测**不成立**（`test_dashboard.js` 正是走 `skipCheck`，既不崩也不失败），
-已改成实测结论 + 指向 N177。
-
-**判据命令**：`node test/test_dashboard.js` · `node scripts/assert_counts.js` ·
-`node test/test_constraints.js` · `node test/test_loop_report.js` · `npm run check`。
-
-**还剩什么**：① 同一个文件里**其它** `skipCheck` 站点（`HAVE.snapshot` 的两个分支、
-「positions.json 持久化」、板块那 9 项**手工** `console.log` 跳过 —— 后者连"跳过"都不计）同理会随数据浮动，
-本轮只改了今天真开火的那 4 条；② 要不要干脆把运行期棘轮改成"通过 + 跳过"（那样 `chk` → `skipCheck` 的转换
-就只剩**静态站点棘轮**在守，而它确实守得住 —— 实测 `constraints.assertSites` 数的是 `\bchk\s*\(`、`skipCheck(` 不匹配）
-—— 那是改棘轮语义，**留给人拍板**；③ `data/market_latest.json` 里那 929 行空资金流是**上游的事**
-（`blockedUntil` 到点会自己恢复），本轮只是让门禁不再把它当成代码缺陷。
 
 ## 三百八十一、把上一轮那条纪律做完：数据条件判据**全部**登记站点；顺带让 `DSH_DATA_DIR` 真的能重定向（N178 + N179）（2026-09-29）
 
@@ -1456,3 +1409,83 @@ PS 重定向 + `--json` ⇒ **四种一致 = 0**；再连打 **15 次**（每次
 **还剩什么**：① CLI 级虚拟仓库那条待拍板；② `test_loop_ledger_facts.js` / `test_loop_ledger_view.js` / `test_loop_report.js` 800 行硬顶；
 ③ `test_cyq.js` 手工档那 2 处数据条件 `skipCheck`；④ 上游数据侧不变；⑤ JSON 机器面「等待项那一档」（价值待重估，见 §四百一十五）；
 ⑥ `assert-counts` 提示 **4** 条棘轮偏松（`test_loop_cli.js` 29→38、`test_loop_docs.js` 17→22、`test_loop_manual_cli.js` 25→31、`test_data_state_counts.js` 5→18）—— 收紧要写门禁基线，**待授权**。
+
+## 四百一十七、人看面那段输出**既没有时间、也没有观测根** —— 而 `--dry` 什么都不写（N222）（2026-09-30）
+
+**起点（本轮观察）**：墙钟已跨日（**2026-09-30 00:01 +08:00**）；`node scripts/loop.js --once --dry --health-session=auto` ⇒ 第 **49** 轮 ·
+诊断 **6 条**（blocker 0 / warn 2 / info 4）· 计划 **3 个动作**（全 `agent.dossier`）· 退出码 **0**；最新存档仍是 **20260929**（当天还没抓，正常）。
+`npm run loop:status` ⇒ 台账 **48 轮** · 需要人工确认 **4 项** · 最近 10 轮 = 9 `blocked` + 1 `failed`。
+
+**怎么发现的**：把「一轮的身份」在三个面之间对拍（顺着 N219/N220/N221 那条"读数要带身份 / 文档要有门"的线往下走）：
+
+| 面 | 时间 | 观测根 |
+|---|---|---|
+| 台账记录（`rounds[]`） | `at` ✓ | `dir` ✓ |
+| 证据包（`loop_brief.js`） | 「生成于 `obs.at`」 ✓ | 「（观测根 `obs.dir`）」 ✓ |
+| **人看面**（`--dry` / `--once` 每轮头部） | ✗ | ✗ |
+
+实测：`grep` 全仓，**「观测根」只出现在 `loop_brief.js` 一处**；人看头部此前只有 `──── 第 N 轮 ────`。
+为什么这条要紧：**`--dry` 一个文件都不写**（`npm run loop:dry` 的承诺就是"不写任何文件"）⇒ 终端那段输出是**唯一留证**，
+事后既看不出"什么时候跑的"、也看不出"看的是哪个数据根"（`--dir` 一给，同一台机器可以有好几份根 —— 本轮我自己就在
+真根 / 空根 / 部署口径三种之间切）。
+
+**修法**（一行，行内注释）：`loop_core.js` 的轮首头部改成
+`──── 第 N 轮 ────（<ISO> · 观测根 <dir>）`，时间**与记录里的 `at` 是同一个值**（同一个 `now`、同一个 `new Date(now).toISOString()`）。
+
+**实测**（探针，空数据根）：`──── 第 1 轮 ────（2026-09-29T16:02:27.285Z · 观测根 C:\…\probe-n222-Lufwzy）`
+= 本地 `2026-09-30 00:02 +08:00` ✓。
+
+**判据**：`test/test_loop_cli.js` 新增 §35 三条 —— ①头部必须同时有 **ISO 时间**与观测根，且根**逐字等于**这次 `--dir`、
+时间与本机时钟相差 <10 分钟；②**机器面同一件事**：`--once --dry --json` 的 `rounds[0].at`/`dir` 与头部指同一个值
+（实测相差 **1461ms**，两次 spawn 的正常差）；③**负向**：同一判据必须拒绝「没有观测根/时间的旧头部」（→ `null`）与「根对不上」（→ `false`），
+而正确的合成头部必须判 `true`。⇒ 该套件 **38 → 41 项全通过**。
+⚠ **行数棘轮**：`loop_core.js` 落到 **450** = 基线 **445** + 容差 **5** ⇒ **零余量**（本轮第一版带 3 行块注释 → 451，
+被 `lint` 当场判违例，压成**行内注释**才落地）；下次再动这个文件必须先腾出一行。
+
+**还剩什么**：① CLI 级虚拟仓库那条待拍板；② `test_loop_ledger_facts.js` / `test_loop_ledger_view.js` / `test_loop_report.js` 800 行硬顶；
+③ `test_cyq.js` 手工档那 2 处数据条件 `skipCheck`；④ 上游数据侧不变；⑤ JSON 机器面「等待项那一档」（价值待重估）；
+⑥ `assert-counts` 提示 **4** 条棘轮偏松（`test_loop_cli.js` 29→41、`test_loop_docs.js` 17→22、`test_loop_manual_cli.js` 25→31、`test_data_state_counts.js` 5→18）—— 收紧要写门禁基线，**待授权**。
+
+## 四百一十八、门红了一次「解析不出/exit 1」**事后无法归因** —— 三态普查把失败原因吞掉了（N223）（2026-09-30）
+
+**事故经过（本轮真发生）**：为 N222 跑 `npm run check` ⇒ **EXIT=1**：`test_data_state_counts.js` 18 项里红了 1 项 ——
+`test_picks_split.js` 在**未生成口径**下「**解析不出/exit 1**」（本机 66/exit 0、部署口径 66/exit 0）。
+① 单跑 `node test/test_data_state_counts.js` ⇒ **18/18 全绿**；② 写探针在未生成口径下 hammer **12 轮 × 3 套 = 36 次** spawn ⇒ **0 次失败**
+⇒ 是**偶发**的。**但红的那一行只有"解析不出/exit 1"** ⇒ 是不是同一件事、下次还会不会红、要不要修，**判不了** —— 只能重跑整门。
+
+**根因（结构性的，比那次偶发更要紧）**：`scripts/three_state_survey.js` 的 `runSuite()` 在 catch 里只回 `{code, out}`：
+`e.code`（spawn 层错误码）/`e.signal`/**`e.status == null` 的语义**（被杀/没退出码）/`e.message`/异常首行**全被丢掉**。
+而 spawn 层失败（Windows 偶发 `EPERM`/`EBUSY`、被杀、`maxBuffer` 超限）时 `e.stdout`/`e.stderr` 往往是**空的**
+⇒ 调用方看到的和"套件自己崩了"**一模一样**。这条链路的代价不是"多看一眼"：**门红 ⇒ 环路 R3 会回滚真代码**。
+
+**修法**：`runSuite()` 增回 `why` = `[e.code, signal, "exit n"/"**没有退出码**（spawn 层失败/被杀/maxBuffer 超限）", 异常首行（截断 200 字）]`；
+三态普查的坏行（人看面 + `--json`）与 `test_data_state_counts.js` 的失败项都把它带出来（「⇒ **失败原因** …」）。
+
+**判据**：`test/test_data_state_counts.js` 新增一条 —— 拿一个**不存在的套件**当靶子（spawn/加载层失败），
+`runSuite().why` 必须非空且**点得出是哪一种失败**；负向：旧形状 `{code, out}`（无 `why`）必须判 false、带原因的合成形状判 true
+⇒ 该套件 **18 → 19 项全通过**。实测 `why` = `exit 1 · Error: Cannot find module 'D:\dsh\test\__no_such_suite_n223__.js'`。
+
+⚠ 两点如实记：① 那次门红**与 N222 的改动无关**（N222 动的是 `loop_core` 的轮首头部，红的是 `picks_split` 的三态格），
+且是**提交之前**发现的 ⇒ 没有把红状态提交；② 那次偶发的**第一因**仍然不知道（36 次 hammer 不复现），
+本轮修的是"下次红了能一眼归因"，不是"保证不再偶发"。
+
+**还剩什么**：① CLI 级虚拟仓库那条待拍板；② `test_loop_ledger_facts.js` / `test_loop_ledger_view.js` / `test_loop_report.js` 800 行硬顶；
+③ `test_cyq.js` 手工档那 2 处数据条件 `skipCheck`；④ 上游数据侧不变；⑤ JSON 机器面「等待项那一档」（价值待重估）；
+⑥ `assert-counts` 提示 **4** 条棘轮偏松（`test_loop_cli.js` 29→41、`test_loop_docs.js` 17→22、`test_loop_manual_cli.js` 25→31、`test_data_state_counts.js` 5→19）；⑦ 三条 800 行硬顶套件 + 门禁基线的收紧仍**待授权**。
+
+## 四百一十九、门给的补救命令**可能一节都搬不动**：`--keep=40` 是写死的，而搬不走的节也占名额（N224）（2026-09-30）
+
+**怎么发现的**：N222/N223 改完跑门禁 ⇒ `[roadmap 体量] roadmap.md 已 1522 行 > 上限 1500：**先归档再追加** —— `node scripts/archive_roadmap.js --keep=40` 看将搬哪些节`。
+照它跑：`--keep=40` 与 `--keep=39` **都印「没有需要归档的节」**（文件仍是 1522 行 ⇒ 门照旧红），只有 `--keep=38` 才真搬 **1 节 / 47 行**。
+根因：`keep` 按**全部节**数，而文件开头那个无日期的「结论先行」节 `keepAlways` **搬不走也占一个名额** ⇒ 门给的命令可以是**空转**。
+⚠ 顺带踩到第二个坑：我用 `| Select-Object -First 8` 看输出 ⇒ **PowerShell 提前结束管道、把 node 掐死在写盘中途**，
+那一次把节**写进了分片却没从主文件删掉 = 重复**；已 `git checkout -- docs/roadmap/2026-Q3-9.md` 还原该分片、重跑干净
+（归档后该节在全仓 **只出现 1 次**）。**改盘的命令不许接任何截断管道的 cmdlet。**
+
+**修法**：切节与"该留几节"提成纯模块 `scripts/roadmap_sections.js`（`archive_roadmap.js` 是线性脚本，`require` 它就会开跑，而 `constraints` 也要算同一个数），
+门改成**按当前节数与体量算** keep（`adviseKeep(lines, cap)`：返回"搬得最少"的那个 keep），并注明「先不加 `--apply` 看将搬哪些节」。
+
+**判据**：`test/test_constraints.js` §5c 三条 —— ①合成行数组（首节无日期）上 `adviseKeep()` 给的 keep **真能**压到上限以下、且**再多留一节就超**（"搬得最少"）、未超限时返回 `null`；
+②**负向**：把「全部节数」当 keep（旧写死那条的形状）**压不下去**；③**静态锁**：`constraints.js` 必须调 `adviseKeep(`、旧的 `--keep=40` 字样不许再出现
+⇒ 该套件 **104 → 107 项**（含三条新项；`constraints` 自身 `--check` ✓）。实测：1522 行 / 40 节 ⇒ `adviseKeep(1500)` = **38**；
+跑 `--keep=38 --apply` ⇒ **roadmap.md 1522 → 1475 行**（≤1500）、该节落在 `2026-Q3-9.md`（6 节 / 282 行）、索引按磁盘重算。

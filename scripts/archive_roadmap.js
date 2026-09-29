@@ -28,6 +28,10 @@ const fs = require("fs");
 const path = require("path");
 const zlib = require("zlib");
 const { execFileSync } = require("child_process");
+/** ★ N224：切节/`keepAlways` 的**唯一实现**在 `scripts/roadmap_sections.js`（纯模块，`constraints` 的门也用它算
+ *   "该留几节"）—— 此前主流程自己内联抄了一份 `^## ` 切法、`splitSections()` 又有一份。
+ *   ⚠ 必须**在第一次用到之前** require（本文件是线性顶层代码，`const` 解构晚一行就是 TDZ：实测踩过）。 */
+const { splitSections, markKeepAlways } = require("./roadmap_sections.js");
 const ROOT = path.resolve(__dirname, "..");
 const DOC = path.join(ROOT, "docs", "roadmap.md");
 const OUTDIR = path.join(ROOT, "docs", "roadmap");
@@ -100,29 +104,17 @@ if (process.argv.indexOf("--list-park") >= 0) {
 const text = fs.readFileSync(DOC, "utf8");
 const lines = text.split("\n");
 
-/* ---------- 切节：`## ` 开头的是节边界；第一行之前的内容是前言 ---------- */
+/* ---------- 切节：`## ` 开头的是节边界；第一行之前的内容是前言 ----------
+ *   ★ N224：切节与"该留几节"的规则搬进 `scripts/roadmap_sections.js`（纯模块）—— 本文件是线性脚本，
+ *   `require` 它就会把整理流程跑起来，而 `scripts/constraints.js` 的门**也要**算同一个数。 */
 const HEADS = [];
 lines.forEach((l, i) => { if (/^##\s/.test(l)) HEADS.push(i); });
 if (!HEADS.length) { console.log("没有找到任何 `## ` 小节，什么都没做"); process.exit(0); }
 
-const sections = HEADS.map((start, n) => {
-  const end = n + 1 < HEADS.length ? HEADS[n + 1] : lines.length;
-  const head = lines[start];
-  const dateM = head.match(/(\d{4})-(\d{2})-(\d{2})/);
-  return { start: start, end: end, head: head, date: dateM ? dateM[0] : null, lines: lines.slice(start, end) };
-});
-/* 没有日期的节：按"从前往后最近的一个日期"归属（这是**只追加**日志的天然属性 ——
- * 日期单调，缺日期的小节属于前一个有日期的节所在的季度）。一条都没有则归 `unknown`。 */
-(function () {
-  let lastDate = null;
-  sections.forEach(s => {
-    if (s.date) { lastDate = s.date; return; }
-    if (lastDate) { s.date = lastDate; return; }
-    /* 文件开头的"结论先行/摘要"这类节没有日期，也不属于任何一轮 —— **始终留在 roadmap.md**，
-     * 否则读者点开主文件会看不到总的结论（它本来就不是日志）。 */
-    s.keepAlways = true;
-  });
-})();
+const sections = splitSections(lines);
+/* 没有日期的节：按"从前往后最近的一个日期"归属（**只追加**日志的天然属性 —— 日期单调）；
+ * 文件开头那种"结论先行/摘要"节打 `keepAlways`（搬不走）。规则**唯一实现**见 `scripts/roadmap_sections.js`。 */
+markKeepAlways(sections);
 const preamble = lines.slice(0, HEADS[0]);
 
 const qOf = d => { if (!d) return null; const [y, m] = d.split("-").map(Number); return y + "-Q" + Math.ceil(m / 3); };
@@ -201,12 +193,6 @@ function existingShards(q) {
   const out = [];
   for (let n = 1; ; n++) { const p = shardPath(q, n); if (!fs.existsSync(p)) break; out.push(p); }
   return out;
-}
-/** 按 `^## ` 切整节（返回 [{lines, head}]，保证节内逐字节；文件头不参与） */
-function splitSections(text) {
-  const l = text.split("\n"), H = [];
-  l.forEach((x, i) => { if (/^##\s/.test(x)) H.push(i); });
-  return H.map((s, k) => ({ lines: l.slice(s, k + 1 < H.length ? H[k + 1] : l.length), head: l[s] }));
 }
 /** 文件名 → 季度键。⚠ 实测踩过：`/-?\d*\.md$/` 会把 `2026-Q3.md` 里的 **3** 也吃掉 ⇒ 得到 `2026-Q`，
  *  于是 `existingShards()` 找不到文件、分片逻辑**静默失效**。必须是 `-\d+\.md$`（要求那个 `-`）。 */
