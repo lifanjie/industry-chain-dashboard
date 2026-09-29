@@ -1401,3 +1401,28 @@ rounds:[35,36,49], hours:37, step:"picks"}]`、`waitsClock[i].stuck=true`（3 �
 **判据/证据**：`node test/test_loop_cli.js` ⇒ **56 项全通过**（+2：正例含 blocker 那条、负例含"同一天写的两件不许说跑一半"
 与"拿不到 `products` 退回 N234 文案"）；其余 11 套环路全绿（58/81/97/111/76/100/31/25/32/40/80）；
 `node scripts/lint.js` ⇒ ✓ 6 条规则；`npm run check` ⇒ **退出码 0**。
+
+---
+
+## 四百三十七、读数缺一半 + 说法不对框：`server.stale` 只点名一个、`flow.carried` 的动作 `why` 指错方向（N242）（2026-09-30）
+
+**① `server.stale`：标题写「2 个源码文件比它新」，两个面却都只点名一个。** 真数据实测这两个是
+`src/server/push_core.js`（最新）与 `src/server/close_chain.js` —— 读者（我）看不到第二个是谁，也就判断不了"重启会换上什么"。
+**修法（`loop_observe` **行数不变**：241 = 基线 236 + 容差 5，零余量）**：扫描时顺手记 `acc.newerList`
+（按 mtime **新→旧**、最多 5 个），返回对象与 `loop_obs_facts` 投影各加 `newerList`；规则证据改成
+「比它新的源文件（新→旧）：`…`、`…`（另有 N 个未列出）」；人看 `--dry` 的观测行也**逐个点名**；
+**拿不到清单的老观测退回 mtime 口径**（判不了就不声称点过名）。`server{…}` 的 obs 形状契约（方案 §七 + `test_loop_docs.js` §7）同步加键。
+
+**② `flow.carried` 的动作 `why` 与它自己的证据不同框。** 证据的两种 warn 分档都写「当天**确实没取到真资金流**
+（与是否交易日无关 ⇒ 先按数据问题看：查上游/降级链）」，而动作 `why` 写的是「**口径问题**需要判断」⇒
+读计划的人会去查**口径**，而不是查**上游**。改成「当天没取到真资金流（与是否交易日无关 ⇒ 见证据的结论句）⇒
+属**上游/降级链**问题；**没有**确定性修复器（快照只能当天抓，R6：不能靠重跑补）⇒ 交 agent/人工」；
+**非交易日仍一个动作都不发**（N11 不变：周末不该请人）。
+
+**实测（真数据根，03:4x）**：观测行 ⇒「服务 **旧代码**（2 个源码文件比它新：`D:\dsh\src\server\push_core.js`、
+`D:\dsh\src\server\close_chain.js`）」；证据 ⇒「比它新的源文件（新→旧）：`…push_core.js`、`…close_chain.js` · pid=15140 ⇒ …」。
+
+**判据/证据**：`node test/test_loop_cleanup.js` ⇒ **41 项**（+1：`newerList` 全点名 + 新旧文件不许混入 + 投影一致 + 旧形状负向）；
+`node test/test_loop_cli.js` ⇒ **60 项**（+4：清单 2 个都点名 / 截断时报「另有 N 个未列出」 / 拿不到清单退回 mtime 口径 /
+`flow.carried` 的 `why` 同框 + 非交易日不发动作）；其余 10 套环路全绿（58 / 81 / 97 / 111 / 76 / 100 / 31 / 25 / 32 / 80）；
+`node scripts/lint.js` ⇒ ✓ 6 条规则；`node scripts/constraints.js --check` ⇒ ✓；`npm run check` ⇒ **退出码 0**。

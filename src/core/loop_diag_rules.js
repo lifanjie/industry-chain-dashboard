@@ -73,7 +73,9 @@ const RULES = [
     levelOf: (obs) => (isNonTrade(obs) ? "info" : "warn"),
     title: (obs) => "最新存档日 " + obs.flowLatest.date + " 有 " + pct(obs.flowLatest.carried, obs.flowLatest.rows) + "% 行是**搬移口径**" + flowCarriedTitleNote(obs),
     evidence: (obs) => "carried " + obs.flowLatest.carried + "/" + obs.flowLatest.rows + "；flowSources=" + JSON.stringify(obs.flowLatest.flowSources) + "；判据来源：" + (obs.flowLatest.calSrc || "（未标）") + flowCarriedEvidenceTail(obs),
-    actions: (obs) => (isNonTrade(obs) ? [] : [{ action: "agent.dossier", args: { topic: "flow-carried" }, why: "口径问题需要判断，不属确定性修复" }])
+    /* ★ N242：动作的 `why` 要跟**证据的结论句**同框 —— 证据两种 warn 分档都落在"当天确实没取到真资金流（与是否交易日无关）"，
+     *   而旧文案写的是「口径问题需要判断」（那是"判不了"时代的说法）⇒ 读计划的人会去查**口径**而不是查**上游/降级链**。 */
+    actions: (obs) => (isNonTrade(obs) ? [] : [{ action: "agent.dossier", args: { topic: "flow-carried" }, why: "当天**没取到真资金流**（与是否交易日无关 ⇒ 见证据的结论句）⇒ 属**上游/降级链**问题；**没有**确定性修复器（快照只能当天抓，R6：不能靠重跑补）⇒ 交 agent/人工" }])
   },
   {
     id: "flow.coverage", focus: "data", level: "warn",
@@ -150,8 +152,9 @@ const RULES = [
     id: "server.stale", focus: "robust", level: "warn",
     when: (obs) => !!(obs.server && obs.server.stale),
     title: (obs) => "跑着的服务是**旧代码**：" + obs.server.newer + " 个源码文件比服务进程新（服务起于 " + obs.server.at + "）",
-    evidence: (obs) => "最新源码 mtime " + new Date(obs.server.newestMs).toISOString() + " · pid=" + (obs.server.pid || "—") +
-      " ⇒ `/api/*` 与页面仍在跑旧版、改了也不生效（口径：`server.js` + `src/**` **减** `loop_*.js` —— 那是环路自己的代码，服务不加载）。重启：`systemctl restart dashboard`（Linux 服务）或 `node server.js`（本机手工起的）",
+    evidence: (obs) => ((obs.server.newerList || []).length ? "比它新的源文件（新→旧）：" + obs.server.newerList.map(p => "`" + p + "`").join("、") +
+      (obs.server.newer > obs.server.newerList.length ? "（另有 " + (obs.server.newer - obs.server.newerList.length) + " 个未列出）" : "") + " · " : "最新源码 mtime " + new Date(obs.server.newestMs).toISOString() + " · ") + "pid=" + (obs.server.pid || "—") +
+      " ⇒ `/api/*` 与页面仍在跑旧版、改了也不生效（口径：`server.js` + `src/**` **减** `loop_*.js` —— 那是环路自己的代码，服务不加载）。重启：`systemctl restart dashboard`（Linux 服务）或 `node server.js`（本机手工起的）",   /* ★ N242：**全部点名**（最多 5 个，新→旧）—— 旧文案只有"最新那个"的 mtime，`2 个文件比它新`时另外那个读不到；拿不到清单的老观测退回 mtime 口径、不猜 */
     actions: () => []
   },
 

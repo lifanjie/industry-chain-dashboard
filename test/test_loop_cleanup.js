@@ -434,18 +434,25 @@ sec("9. ★ N233 · `obs.server.newest` 必须**点名**最新那个源码文件
   const OB = require(P("src", "core", "loop_observe.js")), OF = require(P("src", "core", "loop_obs_facts.js"));
   const root = path.join(tmp, "s233"), dir = path.join(root, "data");
   fs.mkdirSync(path.join(root, "src", "server"), { recursive: true }); fs.mkdirSync(dir, { recursive: true });
-  const now = Date.now(), old = new Date(now - 10800000), mid = new Date(now - 10000000), fresh = new Date(now - 60000);   /* 前两个**都比服务启动早**（服务起于 now-2.5h）⇒ 只有 fresh.js 算"比它新" */
-  fs.writeFileSync(path.join(root, "server.js"), "// s\n", "utf8"); fs.writeFileSync(path.join(root, "src", "server", "old.js"), "// o\n", "utf8"); fs.writeFileSync(path.join(root, "src", "server", "fresh.js"), "// f\n", "utf8");
-  fs.utimesSync(path.join(root, "server.js"), old, old); fs.utimesSync(path.join(root, "src", "server", "old.js"), mid, mid); fs.utimesSync(path.join(root, "src", "server", "fresh.js"), fresh, fresh);
+  const now = Date.now(), old = new Date(now - 10800000), mid = new Date(now - 10000000), fresh = new Date(now - 60000), fresher = new Date(now - 30000);   /* 前两个**都比服务启动早**（服务起于 now-2.5h）⇒ 只有 fresh.js / fresh2.js 算"比它新"（★ N242 要**两个**，才验得了"另外那个是谁"） */
+  fs.writeFileSync(path.join(root, "server.js"), "// s\n", "utf8"); fs.writeFileSync(path.join(root, "src", "server", "old.js"), "// o\n", "utf8"); fs.writeFileSync(path.join(root, "src", "server", "fresh.js"), "// f\n", "utf8"); fs.writeFileSync(path.join(root, "src", "server", "fresh2.js"), "// f2\n", "utf8");
+  fs.utimesSync(path.join(root, "server.js"), old, old); fs.utimesSync(path.join(root, "src", "server", "old.js"), mid, mid); fs.utimesSync(path.join(root, "src", "server", "fresh.js"), fresh, fresh); fs.utimesSync(path.join(root, "src", "server", "fresh2.js"), fresher, fresher);
   fs.writeFileSync(path.join(dir, "server_started.json"), JSON.stringify({ at: new Date(now - 9000000).toISOString(), pid: process.pid, port: 8008 }), "utf8");
   const ob = OB.observe({ dir: dir, root: root, recentDays: 7, now: now }, {});
   const s = (ob && ob.server) || {}, rec = (OF.obsFacts(ob, { length: 13 }) || {}).server || {};
   const named = (v) => /fresh\.js$/.test(String(v || "").replace(/\\/g, "/"));
   chk("★ N233：`obs.server.newest`（以及**投影后**的记录里同字段）**点名**最新的那个源码文件 —— 只报「N 个文件比它新」的话，读者还得自己翻 mtime（实测第 189 轮我就是这么干的）",
-    s.stale === true && s.newer === 1 && named(s.newest) && named(rec.newest) && s.newest === rec.newest,
+    s.stale === true && s.newer === 2 && /fresh2\.js$/.test(String(s.newest || "").replace(/\\/g, "/")) && s.newest === rec.newest,
     "newer=" + s.newer + " · newest=" + String(s.newest || "?").replace(/\\/g, "/") + " · 投影=" + String(rec.newest || "?").replace(/\\/g, "/"));
-  chk("★ N233 负向（守卫不许空转）：判据必须**拒绝**旧形状（只有 `newer` 计数 / 空值 / 指到**旧**文件 ⇒ 都判不出「是哪个文件」）",
-    !named(undefined) && !named("") && !named(path.join(root, "src", "server", "old.js")) && !named(path.join(root, "server.js")),
+  chk("★ N242：`newerList` 把**每一个**比服务新的源文件都点名（**新→旧**，最多 5 个）、**不**混进比服务旧的文件，且投影后与观测一致 —— 旧形状只有「最新那个」⇒ `2 个文件比它新` 时另外那个读不到",
+    Array.isArray(s.newerList) && s.newerList.length === 2 && /fresh2\.js$/.test(String(s.newerList[0]).replace(/\\/g, "/")) && named(s.newerList[1]) &&
+    s.newerList.every(p => !/(old|server)\.js$/.test(String(p).replace(/\\/g, "/"))) && s.newerList.length <= 5 &&
+    JSON.stringify(rec.newerList) === JSON.stringify(s.newerList),
+    "newerList=" + JSON.stringify((s.newerList || []).map(p => String(p).replace(/\\/g, "/"))));
+  chk("★ N242 负向（守卫不许空转）：旧形状（**没有** `newerList`）里 `newer>0` 也**不许**被读成「已经点名全了」（投影只给空数组 ⇒ 规则退回 mtime 口径），而空清单本身判不出任何文件名",
+    !!(OF.obsFacts({ server: { started: true, alive: true, newer: 2, newest: "/x/src/server/only.js", stale: true } }, { length: 13 }) || {}).server &&
+    ((OF.obsFacts({ server: { started: true, alive: true, newer: 2, newest: "/x/src/server/only.js", stale: true } }, { length: 13 }) || {}).server || {}).newerList.length === 0 &&
+    !named([]) && !named("") && !named(path.join(root, "src", "server", "old.js")) && !named(path.join(root, "server.js")),
     "（旧形状只有计数 ⇒ 这条判据在它上面为假）");
 }
 /* ---------------- 10. ★ N234：`ageDays` 必须取**最旧**那个产物（同段里有成员在动会掩盖旧的那个） ---------------- */

@@ -334,7 +334,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   latest{date, rows, missing, carried, nonTrade, calSrc}|null,
   products{steps, items[{key, label, ageDays, lagDays, newest, oldestKey}], missing, stale, lagging},
   live{marketLatest{ageSec, size}, snapshotFail{count}}, health{level, headline}|null,
-  server{started, at, pid, port, alive, codeFiles, newer, newestMs, newest, stale}|null,
+  server{started, at, pid, port, alive, codeFiles, newer, newestMs, newest, newerList, stale}|null,
   thresholds{staleWarnDays, staleErrDays, lagWarnDays}}`
   ⚠ 只装**有缺口**的天（`flow.days` 在真数据根上是 19 条 ≈5.1KB，整段灌进台账会把每轮记录顶大一倍）：
   实测投影 **944B**（全量 7458B）、空数据根 **1934B**。
@@ -1105,6 +1105,17 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N242（读数缺一半 + 说法不对框：`server.stale` 只点名一个、`flow.carried` 的动作 `why` 指错方向；2026-09-30）**：
+  ① `server.stale` 的标题写「**2** 个源码文件比它新」，而观测行与证据**都只点名一个**（N233 的 `newest`）⇒
+  真数据里另外那个（`src/server/close_chain.js`）读不到，运维也就判断不了"重启会换上什么"。
+  修法（`loop_observe` **行数不变**，241 = 基线 + 容差 5）：扫描时记 `acc.newerList`（mtime **新→旧**、最多 5 个），
+  观测返回 + `loop_obs_facts` 投影各加 `newerList`；规则证据与 `--dry` 观测行**逐个点名**，清单被截断时报
+  「另有 N 个未列出」，**拿不到清单的老观测退回 mtime 口径**（判不了不声称点过名）；`server{…}` 形状契约同步。
+  ② `flow.carried` 的动作 `why` 写「**口径问题**需要判断」，而它自己的证据（两种 warn 分档）都写
+  「当天**确实没取到真资金流**（与是否交易日无关 ⇒ 查上游/降级链）」⇒ 读计划的人会去查**口径**而不是**上游**。
+  改成与证据同框（上游/降级链 + 没有确定性修复器），**非交易日仍不发动作**（N11 不变）。
+  ③ 判据：`test_loop_cleanup.js` **41 项**（+1）· `test_loop_cli.js` **60 项**（+4）· 其余 10 套全绿 ·
+  `lint` ✓ · `constraints --check` ✓ · `npm run check` **退出码 0**。
 - **N241（同一步的产物**两端**都要报：不然分不清「整步没跑」与「跑了一半」；2026-09-30）**：
   ① **起因（我先读错了）**：`chain.product-stale` 的证据只有 N234 那句「最旧：`picks_data.js`」⇒ 我把 3.1 天读成"整步没跑"；
   真相是**跑了一半**：`picks_data.js` 3.1 天（09-27 01:01 本地）而 `picks_log.json` 1.5 天（09-28 15:38 本地）⇒

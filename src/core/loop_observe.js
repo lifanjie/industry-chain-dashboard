@@ -171,8 +171,8 @@ function scanServer(dir, root, deps) {
   let srv = null;
   try { srv = JSON.parse(fsx.readFileSync(path.join(dir, "server_started.json"), "utf8")); } catch (e) { srv = null; }
   const startedMs = srv && srv.at ? Date.parse(srv.at) : NaN;
-  const acc = { files: 0, ms: 0, newer: 0, newest: null };
-  const take = (p) => { try { const st = fsx.statSync(p); acc.files++; if (st.mtimeMs > acc.ms) { acc.ms = st.mtimeMs; acc.newest = p; } if (isFinite(startedMs) && st.mtimeMs > startedMs) acc.newer++; } catch (e) { } };   /* ★ N233：顺手记下**最新那个文件是谁** —— 只报"N 个文件比它新"要运维自己去翻 mtime（实测第 189 轮我就是这么干的） */
+  const acc = { files: 0, ms: 0, newer: 0, newest: null, newerList: [] };   /* ★ N242：`newerList` = **比它新的那些文件**的路径（新→旧）—— N233 只点名了"最新那个"，真台账实测 `2 个源码文件比它新` 而只印得出 1 个 ⇒ "另外那个是谁"读不到 */
+  const take = (p) => { try { const st = fsx.statSync(p); acc.files++; if (st.mtimeMs > acc.ms) { acc.ms = st.mtimeMs; acc.newest = p; } if (isFinite(startedMs) && st.mtimeMs > startedMs) { acc.newer++; acc.newerList.push({ p: p, ms: st.mtimeMs }); } } catch (e) { } };   /* ★ N233：顺手记下**最新那个文件是谁** —— 只报"N 个文件比它新"要运维自己去翻 mtime（实测第 189 轮我就是这么干的） */
   const walk = (d) => {
     let es = null; try { es = fsx.readdirSync(d, { withFileTypes: true }); } catch (e) { return; }
     (es || []).forEach(e => {
@@ -186,7 +186,7 @@ function scanServer(dir, root, deps) {
   const pidAlive = (deps && deps.pidAlive) || ((p) => { if (!p) return null; try { process.kill(p, 0); return true; } catch (e) { return !!(e && e.code === "EPERM"); } });
   const pid = srv ? (srv.pid || null) : null, alive = pidAlive(pid);   /* ★ N201：pid 探活（EPERM 也算活）、服务停了就不算"跑着的服务是旧代码" */
   return { started: !!srv, at: srv ? (srv.at || null) : null, pid: pid, port: srv ? (srv.port || null) : null, alive: alive,
-    codeFiles: acc.files, newestMs: acc.ms || null, newest: acc.newest, newer: acc.newer, stale: isFinite(startedMs) && acc.ms > startedMs && alive !== false };
+    codeFiles: acc.files, newestMs: acc.ms || null, newest: acc.newest, newer: acc.newer, newerList: acc.newerList.sort((a, b) => b.ms - a.ms).map(x => x.p).slice(0, 5), stale: isFinite(startedMs) && acc.ms > startedMs && alive !== false };   /* ★ N242：`newerList` 按 mtime **新→旧**、最多 5 个（够运维判断"重启会换上哪些东西"；`newer` 仍是全量计数） */
 }
 
 /**

@@ -569,6 +569,42 @@ chk("★ N241 负向（守卫不许空转）：① 同一天写的两件（差 0
   })(),
   "近端 = " + evOf241(endsObs({ products: NEAR241, ageDays: 3.1, lagDays: 1.5, stale: ["picks"] }), "chain.product-stale").slice(0, 110));
 
+/* ---------------- 40. ★ N242：`server.stale` 的证据要点名**全部**比服务新的源文件 ----------------
+ * 为什么加（实测，真数据根）：观测行与标题都写着「**2** 个源码文件比它新」，而两边都只点名**一个**
+ *   （`newest`）⇒ 另一个是谁读不到（真实两个：`src/server/push_core.js` + `src/server/close_chain.js`）。
+ *   这是 N233 的**下一格**（N233 只做到"点名最新那个"）。 */
+sec("40. ★ N242 · `server.stale` 的证据点名**全部**比服务新的源文件（新→旧；清单被截断时报「另有 N 个未列出」）");
+const ev242 = (srv) => ((DG240.diagnose(F.dayObs({ server: srv }), F.CTX_OK).issues.filter(i => i.id === "server.stale")[0] || {}).evidence || "");
+const mk242 = (list, extra) => Object.assign({ started: true, at: "2026-09-29T07:04:29.308Z", pid: 15140, port: 8008, alive: true,
+  codeFiles: 200, newestMs: F.NOW, newest: (list || [])[0] || null, newerList: list || [], newer: (list || []).length, stale: true }, extra || {});
+chk("★ N242：清单 2 个 ⇒ 证据里**两个都点名**（新→旧）；清单比计数少（计数 3、清单 2）⇒ 明写「另有 1 个未列出」（截断了就**不许**假装点全了）",
+  (() => {
+    const e2 = ev242(mk242(["/r/src/server/a.js", "/r/src/server/b.js"]));
+    const e3 = ev242(mk242(["/r/src/server/a.js", "/r/src/server/b.js"], { newer: 3 }));
+    return /比它新的源文件（新→旧）：`\/r\/src\/server\/a\.js`、`\/r\/src\/server\/b\.js`/.test(e2) && !/未列出/.test(e2) && /另有 1 个未列出/.test(e3);
+  })(),
+  "2 个 ⇒ " + ev242(mk242(["/r/src/server/a.js", "/r/src/server/b.js"])).slice(0, 90));
+chk("★ N242 负向（守卫不许空转）：拿不到清单（旧观测没有 `newerList`，计数却是 2）⇒ **退回 mtime 口径**、且**不**声称点过名（判不了就宁可说「最新源码 mtime…」）",
+  (() => {
+    const e = ev242(mk242([], { newest: "/r/src/server/only.js", newer: 2 }));
+    return /最新源码 mtime/.test(e) && !/比它新的源文件/.test(e);
+  })(),
+  "空清单 ⇒ " + ev242(mk242([], { newest: "/r/src/server/only.js", newer: 2 })).slice(0, 70));
+
+/* ---------------- 41. ★ N242 的一半：动作的 `why` 必须与**证据的结论句**同框（`flow.carried`） ----------------
+ * 为什么加：证据的两种 warn 分档都写「当天确实没取到真资金流（与是否交易日无关）」，而动作 `why` 写的是
+ *   「**口径问题**需要判断」——那是"判不了"时代的说法 ⇒ 读计划的人会去查口径，而不是查上游/降级链。 */
+sec("41. ★ N242 · `flow.carried` 的动作 `why` 与证据结论同框（数据问题、不是口径问题），非交易日仍**不发**动作");
+const flowCarriedObs = (o) => F.dayObs({ flow: { dates: ["20260929"], first: "20260929", last: "20260929", scanned: 1, maxRows: 929, days: [], gaps: [], errors: [],
+  latest: Object.assign({ date: "20260929", rows: 929, missing: 0, carried: 929, src: {}, flowSources: { eastmoney: 0, sina: 0, none: 929 }, calSrc: "日历不可用 ⇒ 无标记" }, o || {}) } });   /* ⚠ 必须改 `flow.latest`（`dayObs` 末尾会用 `flow.latest` **覆盖** `flowLatest` —— 那份夹具的注释点过这个坑） */
+const why242 = (obs) => (((DG240.diagnose(obs, F.CTX_OK).issues.filter(i => i.id === "flow.carried")[0] || {}).actions || [])[0] || {}).why || "";
+chk("★ N242：`flow.carried`（warn 分档）的动作 `why` 说「**没取到真资金流** ⇒ 上游/降级链」且**不许**再说「口径问题」（判据看的是它自己证据里的结论句）",
+  (() => { const w = why242(flowCarriedObs()); return /没取到真资金流/.test(w) && /上游/.test(w) && !/口径问题/.test(w); })(),
+  "why = " + why242(flowCarriedObs()).slice(0, 120));
+chk("★ N242 负向：**非交易日**快照（`nonTrade:true`）⇒ `flow.carried` 照旧**一个动作都不发**（N11 不变：周末不该请人）",
+  (((DG240.diagnose(flowCarriedObs({ nonTrade: true, calSrc: "日历：非交易日" }), F.CTX_OK).issues.filter(i => i.id === "flow.carried")[0] || {}).actions || []).length === 0),
+  "非交易日 actions = " + (((DG240.diagnose(flowCarriedObs({ nonTrade: true, calSrc: "日历：非交易日" }), F.CTX_OK).issues.filter(i => i.id === "flow.carried")[0] || {}).actions || []).length));
+
 /* ---------------- 30. 本节已搬到 `test/test_loop_ledger_facts.js`（N99：那一类判据数的是"从盘上读到的事实"，与命令面分开） ---------------- */
 /* ---------------- 31. 本节已搬到 `test/test_loop_ledger_facts.js`（N99：那一类判据数的是"从盘上读到的事实"，与命令面分开） ---------------- */
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
