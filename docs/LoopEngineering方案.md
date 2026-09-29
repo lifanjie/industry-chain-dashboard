@@ -1092,10 +1092,26 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N219（退出码**在日志里不印**、合成还写了**两遍** ⇒ 上一轮那个读错的「4」事后无法归因；2026-09-29）**：
+  起点：`--once --dry --health-session=auto` ⇒ 第 49 轮 · 诊断 6 条（blocker 0 / warn 2 / info 4）· 计划 3 条 `agent.dossier` · 退出码 **0**。
+  上一轮我把同一状态的码先读成 0、又"更正"成 4 ⇒ 本轮**四种方法**（`spawnSync` / `cmd` / PS 重定向 / PS 重定向+`--json`）
+  与**连续 15 次**探测全部 = **0**（`blocker 0` / `plan 3` 次次相同）；按 `dryWouldBlock` 的契约（判 4 必须 `counts.blocker > 0`）0 才对，
+  那个 4 **无法复现也无法归因**（只记了码、没记当时的 blocker 数）。
+  由此查出两个真缺陷：① 码的合成在 `scripts/loop.js` **写了两遍**（`--json` 分支 876–877 与汇总 943–944，逐字相同；
+  实测 `? EXIT.BLOCKED : EXIT.OK` **2 处**）；② **日志里一个字都不提退出码**（它是 cron/systemd/监控**唯一**读的数）。
+  修法：`loop_phase` 新增 `exitCodeOf(buckets)`（失败类 ⇒ 1 优先 / 只有 blocked ⇒ 4 / 都没有 ⇒ 0）与
+  `exitReasonOf(code, buckets, stuck)`；两处调用点都改走它；汇总末尾新增 `→ 退出码 N：理由` 一行；
+  0 而本批有 `agent-pending`/`start-state` 时理由里**点名**它（"按 N200 有意不判 4" —— 防"0 = 一切正常"）。
+  实测：空根 ⇒ `→ 退出码 0：无 blocker、无失败轮、台账都写成了…`；同根 `--skip=data.chain-step` ⇒
+  `→ 退出码 4：有 blocker 而这一轮**一个动作都没做成**（含 1 轮 --dry 的预判）—— **不是收敛**…`。
+  判据：`test/test_loop_cli.js` §33 五条（8 档分档 · 负向"常态不许报 4"且 `stuck` 喂非数组不许崩 · 单一实现静态锁
+  + **负向对照**（旧写法 ⇒ 数出 1 处）· **端到端**印的码 == 真退出码（夹具 0 与 4）· `exitLine` 的空转负向）
+  ⇒ 该套件 **29 → 34 项全通过**；`lint` ✓；`constraints --check` ✓。
 - **N218（证据包 §三「待人工的命令」把「不是命令的等待项」**整档丢了** ⇒ 交给外部 agent 的那份输入读起来像"没有待办"；2026-09-29）**：
   这轮逐段核对**最近那一份真证据包**（`data/loop_briefs/round-48.md`）：三处旧措辞已被 N211/N213/N215 修掉（属历史留档），
   但 §三 印的是「（无）」—— 而同一份证据包 §二 列着候选动作、台账第 48 轮 `plan` 是 **3 条 `agent.dossier`**
-  （`--dry` 复现：6 issues · blocker 0 · plan 3 条 `agent.dossier`，**退出码 4** —— 见本条目末的更正）。
+  （`--dry` 复现：6 issues · blocker 0 · plan 3 条 `agent.dossier`，**退出码 0** —— 我上一轮先把这里写成 0、又"更正"成 4，
+  两次都错，见 N219 与下面的更正）。
   根因：N113 把「能照抄的命令」与「不是命令的办法/在等谁」拆成两档（`manualCommands` / `manualHints`），
   但**证据包**只渲染命令档（`loop_core` 也只递了 `manual`）⇒ "计划里只有 `agent.*`（未配 `--agent-cmd`）"这个**最常见的等候态**
   在证据包里完全静音（人看面早就两档都印）。同 N150/N186/N202 一课：**人看面有、证据包没有 = 对 agent 等于没有**。
@@ -1105,12 +1121,13 @@ node scripts/loop.js --list-actions
   判据：`test_loop_manual_cli.js` 新增三条（提示档非空 ⇒ 两档都在；**负向**两档都空 ⇒ 不许编"另外 0 条…"；
   ③**接线静态锁** `actMod.manualHints(plan)` + `hints: manualHints` 必须都在 `loop_core` —— 少了它，前两条可以全绿而真证据包照旧是空的）
   ⇒ **28 → 31 项全通过**；`lint` ✓（`loop_brief.js` 187 行未入基线 · `loop_core.js` 445 → 450 在容差内）；`constraints --check` ✓。
-  ⚠ **本轮自己的读数更正（N200 的纪律：读数错了要留在账上）**：上面那句最初写的是"`--dry` 复现：exit 0"，
-  那是**管道**造成的**假读数** —— `node … --once --dry … | Out-String | Select-String … | Select-Object -First 10`
-  把 node 的退出码吃掉了（`Select-Object -First` 提前结束管道）。**不带管道**重测两次：
-  `--once --dry --health-session=auto --json` ⇒ **exit 4**、普通输出 ⇒ **exit 4**（`plan` 3 条 `agent.*` 且未配 `--agent-cmd`
-  ⇒ 按 §N185 正是"注定 pending"那一档）。⇒ 读退出码**必须用不带截断的方式**（先 `node … > $null` / 写文件再看 `$LASTEXITCODE`，
-  或 `--json` 落盘后用 Node 解析）；本轮给用户的汇报也曾照这个假读数念过一次。
+  ⚠ **读数更正（N200 的纪律：读数错了要留在账上；同一段被同一轮的我写错过一次，N219 才定案）**：上面那句最初写的是
+  "`--dry` 复现：exit 0"，那是**管道造成的假读数**（`node … | Out-String | Select-String … | Select-Object -First 10`
+  把 node 的退出码吃掉了）；我随即"更正"成 **exit 4** —— **那次更正本身也是错的**。N219 用**四种方法**
+  （`spawnSync` / `cmd` / PS 重定向 / PS 重定向 + `--json`）与**连续 15 次**探测复核：**一律 0**，当时状态
+  = `blocker 0` / `plan` 3 条 `agent.dossier`，按 §N200（判 4 必须**有 blocker**）**0 才是对的**；
+  那个 4 **无法复现、也无法归因**（只记了码、没记当时的 `counts.blocker`）。
+  ⇒ 教训：读退出码要**不带截断**，且**与状态一起记**；补救（日志里印码 + 单一实现）见 N219。
 - **N217（`--status` 把「最近 10 轮里 9 轮 `blocked`」**归错因**了 —— 同屏与「只有 3 轮被起点挡下」自相矛盾；2026-09-29）**：
   聚合句只渲染**最近那一轮**（`b1`）的成因，而前半句报的是**窗口内**的轮数 ⇒ 读的人把 9 轮全归到那一个成因上。
   实测（真台账第 39–48 轮）：9 轮 `blocked` 里**起点状态挡下 3 轮**（40/44/48，`droppedByDirty` 2/2/3、`plan` 空）、

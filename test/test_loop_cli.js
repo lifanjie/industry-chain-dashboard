@@ -277,6 +277,42 @@ chk("★ N106：三个工具**都**用上了它（含 `lint.js` —— 它没有
     return /reasonOf\(args\)/.test(s) && /h\[h\.length - 1\]/.test(s) && s.indexOf('args.find(a => a.indexOf("--reason=")') < 0;
   }), "（三个文件都是 reasonOf(args) + 取末个）");
 
+/* ---------------- 33. ★ N219：退出码 —— 唯一实现 + 日志里印出来（来历见下） ----------------
+ * 为什么加这一节（2026-09-29 本轮实测）：退出码是 cron/systemd/监控**唯一**读的东西，而
+ *   ① 它的合成规则在 `scripts/loop.js` 里**写了两遍**（`--json` 分支 + 汇总分支，逐字相同）；
+ *   ② **日志里一个字都不提它** ⇒ 同一状态我四种方法读它得到两种结果（管道读数被 `Select-Object -First` 吃掉、
+ *      重定向读数），当时**没记 blocker 数** ⇒ 事后**无法归因**（上一轮据此写进文档的那个「4」至今解释不了）。
+ *   ⇒ 判据分三层：纯函数分档 / 单一实现静态锁 / **日志里的码必须等于进程真实退出码**（两个夹具，不依赖生产数据）。 */
+sec("33. ★ N219 · 退出码：分档的唯一实现 + 汇总里印出来，且印的数必须等于真退出码");
+const PH219 = require(P("src", "core", "loop_phase.js"));
+const CASES219 = [[{}, 0], [{ blocked: 1 }, 4], [{ failed: 1 }, 1], [{ ledgerBad: 1 }, 1], [{ unsafe: 1 }, 1], [{ hardData: 1 }, 1],
+  [{ blocked: 3, failed: 0, ledgerBad: 0, unsafe: 0, hardData: 0 }, 4], [{ blocked: 2, failed: 1 }, 1]];
+chk("★ N219：`exitCodeOf()` 的分档逐档对得上（失败类 ⇒ 1 优先 · 只有 blocked ⇒ 4 · 都没有 ⇒ 0；" + CASES219.length + " 档）",
+  CASES219.every(x => PH219.exitCodeOf(x[0]) === x[1]),
+  CASES219.map(x => JSON.stringify(x[0]) + "→" + PH219.exitCodeOf(x[0])).join(" "));
+chk("★ N219 负向（不许把**常态**报成 4）：只有「计划注定做不成」（`agent-pending` / `start-state`）而**没有 blocker** ⇒ 仍是 0，但理由里必须点名它（N200 的有意设计：未配 `--agent-cmd` / 起点脏都是常态）",
+  PH219.exitCodeOf({ blocked: 0, failed: 0, ledgerBad: 0, unsafe: 0, hardData: 0 }) === 0 &&
+  /注定 pending/.test(PH219.exitReasonOf(0, {}, ["agent-pending"])) && /起点状态/.test(PH219.exitReasonOf(0, {}, ["start-state"])) &&
+  !/注定 pending|起点状态/.test(PH219.exitReasonOf(0, {}, [])) && PH219.exitReasonOf(0, {}, { stuck: "不是数组" }).length > 0,
+  PH219.exitReasonOf(0, {}, ["agent-pending"]).slice(0, 130));
+const LOOP219 = fs.readFileSync(P("scripts", "loop.js"), "utf8");
+const dup219 = (src) => (String(src).match(/\? EXIT\.BLOCKED : EXIT\.OK/g) || []).length;
+chk("★ N219：退出码的合成只有**一份实现** —— `scripts/loop.js` 里不许再有手写的 `? EXIT.BLOCKED : EXIT.OK`（改前实测 **2 处**），且两面都走 `phaseMod.exitCodeOf()`",
+  dup219(LOOP219) === 0 && (LOOP219.match(/phaseMod\.exitCodeOf\(/g) || []).length >= 2,
+  "手写三元 " + dup219(LOOP219) + " 处 / exitCodeOf 调用 " + (LOOP219.match(/phaseMod\.exitCodeOf\(/g) || []).length + " 处" +
+  "；负向对照（把旧写法喂进同一条判断）：" + dup219("if (a) return EXIT.FAILED;\n  return blocked.length ? EXIT.BLOCKED : EXIT.OK;") + " 处");
+const exitLine219 = (s) => { const m = String(s).match(/→ 退出码 (\d+)：(.+)/); return m ? { code: Number(m[1]), why: m[2] } : null; };
+const rZ219 = run(["--once", "--dry", "--dir=" + dEmpty]);
+const rB219 = run(["--once", "--dry", "--dir=" + dEmpty, "--skip=data.chain-step"]);
+chk("★ N219（端到端，不依赖生产数据）：日志里印的退出码必须**等于进程真实退出码**，且给人话理由 —— 空数据根 ⇒ 0；同一个根用 `--skip=data.chain-step` 把计划挡空而 blocker 还在 ⇒ 4（N46 那条路）",
+  rZ219.status === 0 && rB219.status === 4 && exitLine219(rZ219.stdout) && exitLine219(rZ219.stdout).code === 0 &&
+  exitLine219(rB219.stdout) && exitLine219(rB219.stdout).code === 4 && /不是收敛/.test(exitLine219(rB219.stdout).why),
+  "真退出码 " + rZ219.status + "/" + rB219.status + " · 日志里 " + JSON.stringify(exitLine219(rZ219.stdout) && exitLine219(rZ219.stdout).code) + "/" +
+  JSON.stringify(exitLine219(rB219.stdout) && exitLine219(rB219.stdout).code) + " · " + String(exitLine219(rB219.stdout) && exitLine219(rB219.stdout).why).slice(0, 70));
+chk("★ N219 负向（判据不许空转）：`exitLine219()` 对**没有那行**的输出必须判「取不到」（不许把任意输出都读成一个 0）",
+  exitLine219("（这份日志里没有那一行）") === null && exitLine219("") === null && !!exitLine219("  → 退出码 4：x"),
+  "无行→" + JSON.stringify(exitLine219("没有这行")) + " / 合成行→" + JSON.stringify(exitLine219("  → 退出码 4：x")));
+
 /* ---------------- 30. 本节已搬到 `test/test_loop_ledger_facts.js`（N99：那一类判据数的是"从盘上读到的事实"，与命令面分开） ---------------- */
 /* ---------------- 31. 本节已搬到 `test/test_loop_ledger_facts.js`（N99：那一类判据数的是"从盘上读到的事实"，与命令面分开） ---------------- */
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }

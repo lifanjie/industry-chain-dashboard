@@ -845,7 +845,8 @@ async function main() {
    *   （那些动作按定义只会 `pending`：只产出证据包、代码零改动）。实测反例：真跑第 47 轮 3 个 `agent.dossier`
    *   全 pending ⇒ `blocked` / exit 4，而**同一状态**的 `--dry` 退出 0（N46 当年那句"只有计划为空这一种情形
    *   可判定"是**结论正确、前提不全**）。判据搬进 `loop_phase.dryWouldBlock()`（与 `derive()` 同一处，唯一实现）。 */
-  const dryWouldBlock = r => require("../src/core/loop_phase.js").dryWouldBlock(r, { agentCmd: o.agentCmd });
+  const phaseMod = require("../src/core/loop_phase.js");
+  const dryWouldBlock = r => phaseMod.dryWouldBlock(r, { agentCmd: o.agentCmd });
   const blocked = results.filter(r => r.phase === "blocked" || dryWouldBlock(r));
   const unsafe = results.filter(r => r.phase === "unsafe");
   const ledgerBad = results.filter(r => r.ledger && r.ledger.ok === false);
@@ -873,8 +874,9 @@ async function main() {
       ledgerNotWritten: ledgerBad.length,
       parkedRounds: cfNow.rounds, conflicts: cfNow.files.length
     }, null, 2));
-    if (failed.length || ledgerBad.length || unsafe.length || hardData.length) return EXIT.FAILED;
-    return blocked.length ? EXIT.BLOCKED : EXIT.OK;
+    /* ★ N219：退出码的合成本来在上面这条与下面的汇总里**各写一遍**（逐字相同）⇒ 收敛到 `loop_phase.exitCodeOf()`
+     *   （唯一实现）：机器面与人看面从此不可能对同一个状态给出不同的码。 */
+    return phaseMod.exitCodeOf({ failed: failed.length, ledgerBad: ledgerBad.length, unsafe: unsafe.length, hardData: hardData.length, blocked: blocked.length });
   }
 
   say("");
@@ -940,8 +942,17 @@ async function main() {
   if (failed.length) say("  ⚠ " + failed.length + " 轮未过验证（数据轮不回滚，代码轮已回滚）");
   if (ledgerBad.length) say("  ✗ " + ledgerBad.length + " 轮的台账没写成（第 " + ledgerBad.map(r => r.n).join("、") + " 轮）：" + ledgerBad.map(r => r.ledger.error).join("；"));   /* ★ N97：**点名轮号** —— 旧句只有 `error`（形如 `EPERM: … rename …`），机器面要按轮号核就得先解析那串散文 */
   say("");
-  if (failed.length || ledgerBad.length || unsafe.length || hardData.length) return EXIT.FAILED;
-  return blocked.length ? EXIT.BLOCKED : EXIT.OK;
+  /* ★ N219：把**即将返回的退出码**印在汇总里 —— 它是 cron / systemd / 监控**唯一**读的那个数，而这份日志
+   *   此前一个字都不提它。实测（2026-09-29）：同一状态我用四种方法读退出码得到**两种结果**，而**日志里没有
+   *   可对照的数**、也没记当时的 blocker 数 ⇒ 事后**无法归因**（上一轮据此写进文档的那个「4」至今解释不了）。
+   *   ⚠ 码与理由都来自 `loop_phase`（与上面 `--json` 分支同一份实现），不在这里另算一份。 */
+  const buckets = { failed: failed.length, ledgerBad: ledgerBad.length, unsafe: unsafe.length, hardData: hardData.length,
+    blocked: blocked.length, dryBlocked: blocked.filter(r => r.phase === "dry").length };
+  const codeOut = phaseMod.exitCodeOf(buckets);
+  say("");
+  say("  → 退出码 " + codeOut + "：" + phaseMod.exitReasonOf(codeOut, buckets,
+    results.map(r => phaseMod.planStuck(r, { agentCmd: o.agentCmd })).filter(Boolean)));
+  return codeOut;
 }
 
 main().then(code => process.exit(code)).catch(e => { console.error("loop 自身抛错：" + (e && e.stack || e)); process.exit(EXIT.INTERNAL); });

@@ -184,4 +184,49 @@ function dryWouldBlock(round, opts) {
   return !o.agentCmd && plan.every(x => /^agent\./.test(String(x))); /* ② N185：全是注定 pending 的 agent 动作 */
 }
 
-module.exports = { derive, lastBotched, dryWouldBlock, planStuck };
+/* =============================================================================
+ * ★ N219：退出码的**唯一实现** + 它的人话理由
+ *   退出码是 cron / systemd / 监控**唯一**读的那个数，而这条合成规则此前在 `scripts/loop.js` 里
+ *   **写了两遍**（`--json` 分支 + 人看面汇总分支，逐字相同）—— 同一判定两份实现迟早漂移（本仓的老账）。
+ *   更糟的是**日志里根本不印它**：2026-09-29 实测，同一状态我用四种方法读退出码得到**两种结果**
+ *   （管道读数被 `Select-Object -First` 吃掉 / 重定向读数），而当时**没记下 blocker 数** ⇒ 事后**无法归因**。
+ *   ⇒ 两件事一起做：① 合成收敛到这里（人看面与机器面共用）；② 人看面把码**印出来并给人话理由**。
+ * ==========================================================================*/
+
+/** 一轮跑完后的退出码（只判 `EXIT` 的 0 / 1 / 4 三档；2 = 参数错、3 = 内部错在更早的路径上判）。
+ *   分档（与方案 §二/§七 的语义同源）：**失败类**（未过验证 / 台账没写成 / `unsafe` / 数据硬判据）⇒ 1；
+ *   否则 **blocked** ⇒ 4；否则 0。
+ *   ⚠ⓐ 0 **不是**「数据没问题」：它只说"环路这一轮没失败"，数据面要看 `--dry` 的诊断。
+ *   ⚠ⓑ 无 blocker 时"计划做不成"（未配 `--agent-cmd` / 起点脏）**有意**不判 4（N200：那是**常态**，
+ *   做成每轮 4 就是永久报警）⇒ 那一面交给人看行的警告与台账聚合，理由里点名（见 `exitReasonOf`）。 */
+function exitCodeOf(b) {
+  const x = b || {};
+  if (((x.failed || 0) + (x.ledgerBad || 0) + (x.unsafe || 0) + (x.hardData || 0)) > 0) return 1;
+  return (x.blocked || 0) > 0 ? 4 : 0;
+}
+
+/** ★ N219：退出码的**人话理由** —— 只印数字，读日志的人还得回去翻代码（违反"读数要带身份"，同 N211）。
+ *   @param {number} code `exitCodeOf()` 的结果
+ *   @param {object} b 同 `exitCodeOf`（另可给 `dryBlocked` = 其中 `--dry` 预判的轮数）
+ *   @param {string[]} stuck 本批各轮的 `planStuck()` 结果（去重后只认 `agent-pending` / `start-state`） */
+function exitReasonOf(code, b, stuck) {
+  const x = b || {}, s = Array.from(new Set(Array.isArray(stuck) ? stuck : []));
+  if (code === 1) {
+    const p = [];
+    if (x.failed) p.push("未过验证 " + x.failed + " 轮");
+    if (x.ledgerBad) p.push("台账没写成 " + x.ledgerBad + " 轮");
+    if (x.unsafe) p.push("`unsafe` " + x.unsafe + " 轮（git 中途读不到）");
+    if (x.hardData) p.push("踩数据硬判据 " + x.hardData + " 轮");
+    return p.join(" / ") + " —— 非 0 不等于「数据坏了」，但这一轮的事没做成，先看上面那几行";
+  }
+  if (code === 4) {
+    return "有 blocker 而这一轮**一个动作都没做成**" + (x.dryBlocked ? "（含 " + x.dryBlocked + " 轮 `--dry` 的预判）" : "") +
+      " —— **不是收敛**，要人/agent 看（`npm run loop:status`）";
+  }
+  return "无 blocker、无失败轮、台账都写成了" +
+    (s.indexOf("agent-pending") >= 0 ? "；有轮次的计划**全是注定 pending** 的 `agent.*`（未配 `--agent-cmd`）⇒ 按 N200 有意不判 4，等谁见上面几行" : "") +
+    (s.indexOf("start-state") >= 0 ? "；有轮次的计划被**起点状态**挡空 ⇒ 按 N200 不判 4，但那**不是收敛**" : "") +
+    "；⚠ 0 只说「环路这一轮没失败」，数据面请另看 `--dry` 的诊断";
+}
+
+module.exports = { derive, lastBotched, dryWouldBlock, planStuck, exitCodeOf, exitReasonOf };
