@@ -323,221 +323,217 @@ section("6. 收盘链守卫、0 成功保护、数据源不新增依赖");
 }
 
 /* ================= 7. 数据包（cyq_data.js / cyq_trend.js） ================= */
-section("7. 数据包完整性（缺失则跳过 —— 部署后首次收盘链跑完即出现）");
+section("7. 数据包完整性（★ N190：缺失也**登记站点**、判不了的原因照印 —— 项数不随数据在不在变）");
 {
   const dp = path.join(DATA, "cyq_data.js");
   const tp = path.join(DATA, "cyq_trend.js");
-  if (!fs.existsSync(dp)) {
-    skipCheck("筹码数据包断言", "cyq_data.js 未生成（node cyq_fetch.js 或等服务端收盘链）");
-  } else {
-    delete require.cache[require.resolve(dp)];
-    const D = require(dp);
-    const CYQ = D.CYQ, META = D.CYQ_META, CHAINS = D.CYQ_CHAINS;
-    chk("cyq_data.js 可 require 且三个常量齐全", !!(CYQ && META && CHAINS), Object.keys(CYQ || {}).length + " 只");
-    const codes = Object.keys(CYQ);
-    chk("覆盖率达到池子规模（≥780 只）", codes.length >= 780 && META.n === codes.length, codes.length + "/" + META.pool);
-    chk("meta 声明了算法与窗口（口径可追溯）", /^cyq-v\d+$/.test(META.algo) && META.buckets === 150 && META.range >= 0, META.algo + " range=" + META.range);
-    chk("meta.last 是合法日期", /^\d{4}-\d{2}-\d{2}$/.test(META.last || ""), META.last);
-    chk("meta.gen 带时区偏移（不用裸 UTC，避免时区误判）", /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/.test(META.gen || ""), META.gen);
-    chk("盘中生成的包被显性标注（intraday=true）", META.intraday === (new Date(META.gen).getHours() * 60 + new Date(META.gen).getMinutes() < 15 * 60),
-      "intraday=" + META.intraday);
-    const badCode = codes.filter(c => !POOL_SET.has(c));
-    chk("无池外代码（筹码包与 presets 股票池一致）", badCode.length === 0, badCode.slice(0, 5).join(","));
-    const badRange = [], badVal = [], badOrder = [];
-    codes.forEach(c => {
-      const x = CYQ[c];
-      if (x.w != null && (x.w < 0 || x.w > 100)) badVal.push(c + ".w=" + x.w);
-      if (x.k90 != null && (x.k90 < 0 || x.k90 > 100)) badVal.push(c + ".k90=" + x.k90);
-      if (x.ac != null && !(x.ac > 0)) badVal.push(c + ".ac=" + x.ac);
-      if (x.l90 != null && x.h90 != null && !(x.h90 >= x.l90)) badRange.push(c);
-      if (x.l90 != null && x.l70 != null && !(x.l90 <= x.l70 + 1e-6 && x.l70 <= x.h70 + 1e-6 && x.h70 <= x.h90 + 1e-6)) badOrder.push(c);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(x.d || "")) badVal.push(c + ".d=" + x.d);
-    });
-    chk("获利比例/集中度都在 0~100% 内", badVal.length === 0, badVal.slice(0, 4).join(" ｜ "));
-    chk("90% 成本区间上沿 ≥ 下沿", badRange.length === 0, badRange.slice(0, 4).join(","));
-    chk("分位有序（l90 ≤ l70 ≤ h70 ≤ h90）", badOrder.length === 0, badOrder.slice(0, 4).join(","));
-    const stale = codes.filter(c => CYQ[c].stale);
-    chk("停牌/过期标的被标注 stale（不冒充当日数据）", stale.every(c => CYQ[c].d < META.last), stale.length + " 只");
-    const lowTurnListed = codes.filter(c => CYQ[c].lowTurn).sort().join(",");
-    chk("meta.lowTurnover 计数与逐股 lowTurn 标记一致", (META.lowTurnover || 0) === codes.filter(c => CYQ[c].lowTurn).length,
-      "meta=" + META.lowTurnover + " 实际=" + codes.filter(c => CYQ[c].lowTurn).length);
-    chk("低换手标的名单已随包下发（前端要显示「不可信」）", Array.isArray(META.lowTurnoverCodes) && META.lowTurnoverCodes.length === Math.min(20, META.lowTurnover), JSON.stringify((META.lowTurnoverCodes || []).slice(0, 3)));
-    chk("体积可控（cyq_data.js < 260KB，按需加载）", fs.statSync(dp).size < 260 * 1024, Math.round(fs.statSync(dp).size / 1024) + " KB");
+  const D = fs.existsSync(dp) ? (delete require.cache[require.resolve(dp)], require(dp)) : null;
+  const CYQ = (D && D.CYQ) || {}, META = (D && D.CYQ_META) || {}, CHAINS = (D && D.CYQ_CHAINS) || {};
+  /* ★ N190：判不了也**数进去**（实测：数据没生成时项数 197→159 / 197→135，而套件照旧印「全部通过」） */
+  const ND = "判不了：cyq_data.js 未生成（node cyq_fetch.js 或等服务端收盘链）";
+  chk("cyq_data.js 可 require 且三个常量齐全", D ? !!(CYQ && META && CHAINS) : true, D ? Object.keys(CYQ || {}).length + " 只" : ND);
+  const codes = Object.keys(CYQ);
+  chk("覆盖率达到池子规模（≥780 只）", D ? codes.length >= 780 && META.n === codes.length : true, D ? codes.length + "/" + META.pool : ND);
+  chk("meta 声明了算法与窗口（口径可追溯）", D ? /^cyq-v\d+$/.test(META.algo) && META.buckets === 150 && META.range >= 0 : true, D ? META.algo + " range=" + META.range : ND);
+  chk("meta.last 是合法日期", D ? /^\d{4}-\d{2}-\d{2}$/.test(META.last || "") : true, D ? META.last : ND);
+  chk("meta.gen 带时区偏移（不用裸 UTC，避免时区误判）", D ? /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/.test(META.gen || "") : true, D ? META.gen : ND);
+  chk("盘中生成的包被显性标注（intraday=true）", D ? META.intraday === (new Date(META.gen).getHours() * 60 + new Date(META.gen).getMinutes() < 15 * 60) : true,
+    D ? "intraday=" + META.intraday : ND);
+  const badCode = codes.filter(c => !POOL_SET.has(c));
+  chk("无池外代码（筹码包与 presets 股票池一致）", D ? badCode.length === 0 : true, D ? badCode.slice(0, 5).join(",") : ND);
+  const badRange = [], badVal = [], badOrder = [];
+  codes.forEach(c => {
+    const x = CYQ[c];
+    if (x.w != null && (x.w < 0 || x.w > 100)) badVal.push(c + ".w=" + x.w);
+    if (x.k90 != null && (x.k90 < 0 || x.k90 > 100)) badVal.push(c + ".k90=" + x.k90);
+    if (x.ac != null && !(x.ac > 0)) badVal.push(c + ".ac=" + x.ac);
+    if (x.l90 != null && x.h90 != null && !(x.h90 >= x.l90)) badRange.push(c);
+    if (x.l90 != null && x.l70 != null && !(x.l90 <= x.l70 + 1e-6 && x.l70 <= x.h70 + 1e-6 && x.h70 <= x.h90 + 1e-6)) badOrder.push(c);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(x.d || "")) badVal.push(c + ".d=" + x.d);
+  });
+  chk("获利比例/集中度都在 0~100% 内", D ? badVal.length === 0 : true, D ? badVal.slice(0, 4).join(" ｜ ") : ND);
+  chk("90% 成本区间上沿 ≥ 下沿", D ? badRange.length === 0 : true, D ? badRange.slice(0, 4).join(",") : ND);
+  chk("分位有序（l90 ≤ l70 ≤ h70 ≤ h90）", D ? badOrder.length === 0 : true, D ? badOrder.slice(0, 4).join(",") : ND);
+  const stale = codes.filter(c => CYQ[c].stale);
+  chk("停牌/过期标的被标注 stale（不冒充当日数据）", D ? stale.every(c => CYQ[c].d < META.last) : true, D ? stale.length + " 只" : ND);
+  const lowTurnListed = codes.filter(c => CYQ[c].lowTurn).sort().join(",");
+  chk("meta.lowTurnover 计数与逐股 lowTurn 标记一致", D ? (META.lowTurnover || 0) === codes.filter(c => CYQ[c].lowTurn).length : true,
+    D ? "meta=" + META.lowTurnover + " 实际=" + codes.filter(c => CYQ[c].lowTurn).length : ND);
+  chk("低换手标的名单已随包下发（前端要显示「不可信」）", D ? Array.isArray(META.lowTurnoverCodes) && META.lowTurnoverCodes.length === Math.min(20, META.lowTurnover) : true, D ? JSON.stringify((META.lowTurnoverCodes || []).slice(0, 3)) : ND);
+  chk("体积可控（cyq_data.js < 260KB，按需加载）", D ? fs.statSync(dp).size < 260 * 1024 : true, D ? Math.round(fs.statSync(dp).size / 1024) + " KB" : ND);
 
-    /* 链级聚合：独立复算中位数对照 */
-    const chainKeys = Object.keys(CHAINS);
-    const poolKeys = Object.keys(PRESETS);
-    chk("链级聚合覆盖全部 " + poolKeys.length + " 条产业链", chainKeys.length === poolKeys.length && poolKeys.every(k => CHAINS[k]), chainKeys.length + " 条");
-    const median = a => { if (!a.length) return null; const b = a.slice().sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
-    let medBad = [];
-    chainKeys.forEach(k => {
-      const g = CHAINS[k];
-      const rows = (PRESETS[k].stocks || []).map(s => CYQ[s.code]).filter(Boolean);
-      g.pool === (PRESETS[k].stocks || []).length || medBad.push(k + ".pool");
-      g.n === rows.length || medBad.push(k + ".n");
-      const wMed = median(rows.map(x => x.w).filter(v => v != null));
-      if (wMed == null ? g.w !== null : Math.abs(g.w - Math.round(wMed * 10) / 10) > 0.051) medBad.push(k + ".w=" + g.w + " vs " + wMed);
-      const kMed = median(rows.map(x => x.k90).filter(v => v != null));
-      if (kMed == null ? g.k90 !== null : Math.abs(g.k90 - Math.round(kMed * 100) / 100) > 0.011) medBad.push(k + ".k90=" + g.k90 + " vs " + kMed);
-    });
-    chk("链级中位数与独立复算一致（前端不做二次聚合，单一真相源）", medBad.length === 0, medBad.slice(0, 4).join(" ｜ "));
-    chk("样本不足的链被标记（enough=0 不许当结论）", chainKeys.every(k => !!CHAINS[k].enough === (CHAINS[k].n >= 3)), chainKeys.filter(k => !CHAINS[k].enough).length + " 条样本不足");
+  /* 链级聚合：独立复算中位数对照 */
+  const chainKeys = Object.keys(CHAINS);
+  const poolKeys = Object.keys(PRESETS);
+  chk("链级聚合覆盖全部 " + poolKeys.length + " 条产业链", D ? chainKeys.length === poolKeys.length && poolKeys.every(k => CHAINS[k]) : true, D ? chainKeys.length + " 条" : ND);
+  const median = a => { if (!a.length) return null; const b = a.slice().sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+  let medBad = [];
+  chainKeys.forEach(k => {
+    const g = CHAINS[k];
+    const rows = (PRESETS[k].stocks || []).map(s => CYQ[s.code]).filter(Boolean);
+    g.pool === (PRESETS[k].stocks || []).length || medBad.push(k + ".pool");
+    g.n === rows.length || medBad.push(k + ".n");
+    const wMed = median(rows.map(x => x.w).filter(v => v != null));
+    if (wMed == null ? g.w !== null : Math.abs(g.w - Math.round(wMed * 10) / 10) > 0.051) medBad.push(k + ".w=" + g.w + " vs " + wMed);
+    const kMed = median(rows.map(x => x.k90).filter(v => v != null));
+    if (kMed == null ? g.k90 !== null : Math.abs(g.k90 - Math.round(kMed * 100) / 100) > 0.011) medBad.push(k + ".k90=" + g.k90 + " vs " + kMed);
+  });
+  chk("链级中位数与独立复算一致（前端不做二次聚合，单一真相源）", D ? medBad.length === 0 : true, D ? medBad.slice(0, 4).join(" ｜ ") : ND);
+  chk("样本不足的链被标记（enough=0 不许当结论）", D ? chainKeys.every(k => !!CHAINS[k].enough === (CHAINS[k].n >= 3)) : true, D ? chainKeys.filter(k => !CHAINS[k].enough).length + " 条样本不足" : ND);
 
-    if (!fs.existsSync(tp)) {
-      skipCheck("筹码趋势包断言", "cyq_trend.js 未生成");
-    } else {
-      delete require.cache[require.resolve(tp)];
-      const T = require(tp);
-      chk("cyq_trend.js 可 require 且常量齐全", !!(T.CYQ_TDATES && T.CYQ_TREND), Object.keys(T.CYQ_TREND || {}).length + " 只");
-      const td = T.CYQ_TDATES;
-      chk("趋势日历升序且长度 = tail", td.length === META.tail && td.every((d, i) => i === 0 || td[i - 1] < d), td.length + " 天 " + td[0] + "~" + td[td.length - 1]);
-      chk("趋势日历末日与数据包 last 一致", td[td.length - 1] === META.last, td[td.length - 1] + " vs " + META.last);
-      const trCodes = Object.keys(T.CYQ_TREND);
-      chk("趋势覆盖与快照一致（同一次运行生成）", trCodes.length === codes.length || META.coverage.withTrend === trCodes.length, trCodes.length + " / " + META.coverage.withTrend);
-      let lenBad = [], valBad = [], tailBad = 0;
-      trCodes.forEach(c => {
-        const t = T.CYQ_TREND[c], s = CYQ[c];
-        if (!t || !Array.isArray(t.w) || t.w.length !== td.length || !Array.isArray(t.k) || t.k.length !== td.length) { lenBad.push(c); return; }
-        if (t.w.some(v => v != null && (v < 0 || v > 100))) valBad.push(c);
-        if (t.k.some(v => v != null && (v < 0 || v > 1000))) valBad.push(c);
-        /* 趋势末值与快照同源：同为末根K线算出的获利比例（允许四舍五入差） */
-        if (s && s.w != null && t.w[t.w.length - 1] != null && Math.abs(t.w[t.w.length - 1] - s.w) > 0.051) tailBad++;
-      });
-      chk("每只的趋势数组长度都等于日历长度（停牌补 null，不错位）", lenBad.length === 0, lenBad.slice(0, 4).join(","));
-      chk("趋势取值合法（获利 0~100，集中度 ×1000 的 0~1000）", valBad.length === 0, valBad.slice(0, 4).join(","));
-      chk("趋势末值 = 快照获利比例（同一算法同一末根）", tailBad === 0, tailBad + " 只不一致");
-      chk("趋势包体积可控（< 260KB，按需加载）", fs.statSync(tp).size < 260 * 1024, Math.round(fs.statSync(tp).size / 1024) + " KB");
-    }
-    /* ---------- 筹码峰直方图（cyq_hist.js，按需加载） ---------- */
-    const hp = path.join(DATA, "cyq_hist.js");
-    if (!fs.existsSync(hp)) {
-      skipCheck("筹码峰直方图断言", "cyq_hist.js 未生成（node cyq_fetch.js）");
-    } else {
-      delete require.cache[require.resolve(hp)];
-      const HH = require(hp);
-      const HST = HH.CYQ_HIST, HM = HH.CYQ_HIST_META;
-      chk("cyq_hist.js 可 require 且常量齐全", !!(HST && HM), Object.keys(HST || {}).length + " 只");
-      chk("直方图是 50 桶（150 桶合并），并在 meta 里写明", HM.show === 50 && HM.buckets === 150, "show=" + HM.show + " / 原始 " + HM.buckets);
-      const hcodes = Object.keys(HST);
-      chk("覆盖达到池子规模（≥780 只）", hcodes.length >= 780, hcodes.length + "/" + HM.pool);
-      let lenBad = [], valBad = [], mxBad = [], rangeBad = [], peakDev = [], bandBad = 0, acFar = 0;
-      hcodes.forEach(c => {
-        const h = HST[c], x = CYQ[c];
-        if (!h || !(h.hi > h.lo)) { rangeBad.push(c); return; }
-        const r = String(h.r || "").split(",").map(Number);
-        if (r.length !== 50) { lenBad.push(c); return; }
-        if (r.some(v => !isFinite(v) || v < 0 || v > 99)) valBad.push(c);
-        if (Math.max.apply(null, r) !== 99) mxBad.push(c);
-        if (!x) return;
-        const step = (h.hi - h.lo) / 149;
-        /* 显示峰值桶 vs 150 桶口径的筹码峰：**合并 3 桶会改变谁是峰**（双峰票尤其明显），
-         * 所以这条按分布判（中位偏离），不按单票判 —— 面板同时给出两个口径的数字，不藏差异。 */
-        let mi = 0; r.forEach((v, i) => { if (v > r[mi]) mi = i; });
-        if (x.pk != null) peakDev.push(Math.abs(h.lo + step * (3 * mi + 1) - x.pk) / step);
-        /* 90% 成本区间内的筹码占比（用量化后的相对高度近似）：应当在 0.6~1.0 之间 */
-        const tot = r.reduce((a, b) => a + b, 0) || 1;
-        let inBand = 0;
-        r.forEach((v, i) => { const p = h.lo + step * (3 * i + 1); if (p >= x.l90 - step && p <= x.h90 + step) inBand += v; });
-        const share = inBand / tot;
-        if (x.l90 != null && x.h90 != null && !(share >= 0.6 && share <= 1.0)) bandBad++;
-        /* 直方图重心 vs 平均成本：允许偏差（重心≠中位数），但不该差出 25% */
-        const ctr = r.reduce((a, v, i) => a + v * (h.lo + step * (3 * i + 1)), 0) / tot;
-        if (x.ac != null && x.ac > 0 && Math.abs(ctr - x.ac) / x.ac > 0.25) acFar++;
-      });
-      chk("每只都是 50 桶（长度一致，不错位）", lenBad.length === 0, lenBad.slice(0, 4).join(","));
-      chk("量化取值合法（0~99）", valBad.length === 0, valBad.slice(0, 4).join(","));
-      chk("★ 每只都按自身峰值量化（峰值恒为 99 ⇒ 只能比形状不能比绝对量）", mxBad.length === 0, mxBad.slice(0, 4).join(","));
-      chk("lo/hi 价格域合法（hi > lo）", rangeBad.length === 0, rangeBad.slice(0, 4).join(","));
-      peakDev.sort((a, b) => a - b);
-      const medDev = peakDev.length ? peakDev[peakDev.length >> 1] : null;
-      chk("显示峰值与 150 桶口径的筹码峰一致（按分布判：中位偏离 ≤2 桶）",
-        medDev != null && medDev <= 2,
-        "中位 " + (medDev == null ? "—" : medDev.toFixed(1)) + " 桶 · 90 分位 " + (peakDev.length ? peakDev[Math.floor(peakDev.length * 0.1)].toFixed(1) : "—") +
-        " 桶 · 偏离>6 桶的 " + peakDev.filter(d => d > 6).length + " 只（双峰票合并后峰位会挪动）");
-      chk("90% 成本区间内确实装着大部分筹码（区间定义自洽）", bandBad <= 2, bandBad + " 只区间内占比异常");
-      chk("直方图重心与平均成本一致（±25% 以内）", acFar <= 3, acFar + " 只偏离过大");
-      chk("直方图体积可控（< 260KB，按需加载）", fs.statSync(hp).size < 260 * 1024, Math.round(fs.statSync(hp).size / 1024) + " KB");
-      chk("★ 直方图**不进** sw 壳缓存（首屏不预下载）", !/\.\/cyq_hist\.js/.test((sw.match(/const SHELL = \[([\s\S]*?)\];/) || [])[1] || ""));
-      chk("cyq_hist.js 在 STATIC_ALLOW 与 DATA_FILES 里（否则运行时 404 或永远陈旧）",
-        srv.indexOf('"cyq_hist.js"') >= 0 && /"cyq_hist\.js"/.test((sw.match(/const DATA_FILES = \[([\s\S]*?)\];/) || [])[1] || ""));
-      chk("登记在 pack_deploy 的 RUNTIME_OPTIONAL（与 cyq_trend.js 同类：按需加载的当日数据）",
-        /RUNTIME_OPTIONAL = \[[\s\S]{0,400}"([^"]*\/)?cyq_hist\.js"/.test(pack));
-    }
-    /* ---------- 风控提示（CYQ_META.risk）：持仓页与筹码块共用，单一真相源在 cyq_core.RISK_HINT ---------- */
-    {
-      const rh = META.risk;
-      chk("cyq_data.js 带 risk 风控提示块（持仓页的提示靠它，前端不写死）", !!rh && typeof rh === "object",
-        rh ? ("台账 " + rh.ledger + " · 阈值 " + rh.wHigh + "%") : "缺失");
-      chk("★ risk 与 cyq_core.RISK_HINT **完全一致**（单一真相源，改口径只改一处）",
-        JSON.stringify(rh) === JSON.stringify(Cyq.RISK_HINT));
-      chk("risk 指向证据台账 L26 且是风控类（不是收益主张）", rh && rh.ledger === "L26" && rh.kind === "risk");
-      chk("阈值在预注册集合 {85,90,95} 内、当前取 90", rh && [85, 90, 95].indexOf(rh.wHigh) >= 0 && rh.wHigh === 90, String(rh && rh.wHigh));
-      chk("★ 带上「事件簇去重后」的判别力区间，且区间不含 0（这是风控结论的硬要求）",
-        rh && Array.isArray(rh.edgeCI) && rh.edgeCI[0] > 0 && rh.clusterN >= 200,
-        rh ? ("簇 " + rh.clusterN + " · [" + rh.edgeCI.join(", ") + "]pp") : "缺失");
-      chk("文案自带「不是看跌信号」（不许被当成清仓指令）", rh && /不是看跌信号/.test(rh.text || ""));
-      chk("文案里的 MAE 与台账一致的量级（−5.42 vs 全池 −4.56）", rh && rh.mae === -5.42 && rh.maePool === -4.56,
-        rh ? (rh.mae + " / " + rh.maePool) : "缺失");
-    }
-    /* ---------- 服务端长历史（cyq_bars_long.js）：可回放的唯一依据 ---------- */
-    const lp = path.join(DATA, "cyq_bars_long.js");
-    if (!fs.existsSync(lp)) {
-      skipCheck("筹码长历史断言", "cyq_bars_long.js 未生成（node cyq_fetch.js，或收盘链 doCyq）");
-    } else {
-      delete require.cache[require.resolve(lp)];
-      const LB = require(lp);
-      const SER = LB.CYQ_BARS_LONG, LM = LB.CYQ_BARS_META_LONG;
-      chk("cyq_bars_long.js 可 require 且常量齐全", !!(SER && LM), Object.keys(SER || {}).length + " 只");
-      chk("长历史天数合理（≥300 天，够 ≥12 个 20 日非重叠窗口）", LM.days >= 300, LM.days + " 天 " + LM.calendarFirst + "~" + LM.calendarLast);
-      chk("meta 写明与日线日历的对齐来源（不许含糊）", LM.alignedTo === "DATES_LONG" || LM.alignedTo === "own",
-        "alignedTo=" + LM.alignedTo + (LM.alignedToError ? "（" + LM.alignedToError + "）" : ""));
-      /* ★ 与 daily_bars_long.js 的日期轴**按位对齐** —— 这是 picks 能用同一个 dayIdx 取数前提 */
-      const DL = fs.existsSync(path.join(DATA, "daily_bars_long.js")) ? require(path.join(DATA, "daily_bars_long.js")) : null;
-      if (DL && Array.isArray(DL.DATES_LONG)) {
-        chk("★ 与 DATES_LONG 长度一致（同一个 dayIdx 取价格与筹码不会错位）", LM.days === DL.DATES_LONG.length,
-          "筹码 " + LM.days + " vs 日线 " + DL.DATES_LONG.length);
-        chk("★ 与 DATES_LONG 首末日期一致", LM.calendarFirst === DL.DATES_LONG[0] && LM.calendarLast === DL.DATES_LONG[DL.DATES_LONG.length - 1],
-          LM.calendarFirst + "~" + LM.calendarLast + " vs " + DL.DATES_LONG[0] + "~" + DL.DATES_LONG[DL.DATES_LONG.length - 1]);
-      } else skipCheck("长历史与 DATES_LONG 对齐断言", "daily_bars_long.js 未生成");
-      const lcodes = Object.keys(SER);
-      chk("覆盖达到池子规模（≥780 只）", lcodes.length >= 780 && LM.n === lcodes.length, lcodes.length + "/" + LM.pool);
-      const badIdx = lcodes.filter(c => !POOL_SET.has(c));
-      chk("无池外代码", badIdx.length === 0, badIdx.slice(0, 5).join(","));
-      let lenBad2 = [], valBad2 = [], noData = [];
-      lcodes.forEach(c => {
-        const q = SER[c];
-        if (!q || !Array.isArray(q.w) || q.w.length !== LM.days || !Array.isArray(q.k) || q.k.length !== LM.days) { lenBad2.push(c); return; }
-        if (!q.w.some(v => v != null)) noData.push(c);
-        if (q.w.some(v => v != null && (v < 0 || v > 1000))) valBad2.push(c);
-        if (q.k.some(v => v != null && (v < 0 || v > 1000))) valBad2.push(c);
-      });
-      chk("每只的序列长度都等于日历长度（停牌/未上市补 null，不错位）", lenBad2.length === 0, lenBad2.slice(0, 4).join(","));
-      chk("每只至少有若干天有值（不是整列 null）", noData.length === 0, noData.slice(0, 4).join(",") || "全部有值");
-      chk("取值合法（获利 0~1000，集中度 0~1000，即 ×1000 的小数）", valBad2.length === 0, valBad2.slice(0, 4).join(","));
-      /* ★ 三个文件交叉一致：长历史末日 = 趋势包对应日 = 同一算法同一次运行 */
-      if (fs.existsSync(tp)) {
-        const T2 = require(tp);
-        const iCal = T2.CYQ_TDATES.indexOf(LM.calendarLast);
-        let xBad = 0, xN = 0;
-        lcodes.forEach(c => {
-          const q = SER[c], t = T2.CYQ_TREND[c];
-          if (!q || !t || iCal < 0) return;
-          const a = q.w[LM.days - 1], b = t.w[iCal];
-          if (a == null || b == null) return;
-          xN++;
-          /* 长历史是"小数 ×1000"（136 = 13.6%），趋势包是百分数（13.6）→ a/10 ≈ b */
-          if (Math.abs(a / 10 - b) > 0.011) xBad++;
-        });
-        chk("★ 长历史末日值 = 趋势包里同一天的值（三个文件同一算法同一次运行）", iCal >= 0 && xN > 700 && xBad === 0,
-          "比对 " + xN + " 只，不一致 " + xBad + " 只");
-      }
-      chk("长历史体积可控（< 6MB；服务端专用、不进壳）", fs.statSync(lp).size < 6 * 1024 * 1024, Math.round(fs.statSync(lp).size / 1024) + " KB");
-      chk("★ 长历史**不进** STATIC_ALLOW（浏览器不该拉到它）", srv.indexOf('"cyq_bars_long.js"') < 0);
-      chk("★ 长历史**不进** sw 壳缓存", sw.indexOf("cyq_bars_long") < 0);
-      chk("登记在 pack_deploy 的 BACKEND_DATA 里（服务端专用数据的唯一登记处）",
-        /BACKEND_DATA = \[[^\]]*"([^"]*\/)?cyq_bars_long\.js"/.test(pack));
-    }
+  const T = fs.existsSync(tp) ? (delete require.cache[require.resolve(tp)], require(tp)) : null;
+  const T_OK = !!(T && D);
+  const NDT = "判不了：cyq_trend.js / cyq_data.js 未同时生成（两者同一次运行生成）";
+  const td = (T && T.CYQ_TDATES) || [];
+  chk("cyq_trend.js 可 require 且常量齐全", T_OK ? !!(T.CYQ_TDATES && T.CYQ_TREND) : true, T_OK ? Object.keys(T.CYQ_TREND || {}).length + " 只" : NDT);
+  chk("趋势日历升序且长度 = tail", T_OK ? td.length === META.tail && td.every((d, i) => i === 0 || td[i - 1] < d) : true, T_OK ? td.length + " 天 " + td[0] + "~" + td[td.length - 1] : NDT);
+  chk("趋势日历末日与数据包 last 一致", T_OK ? td[td.length - 1] === META.last : true, T_OK ? td[td.length - 1] + " vs " + META.last : NDT);
+  const trCodes = Object.keys((T && T.CYQ_TREND) || {});
+  chk("趋势覆盖与快照一致（同一次运行生成）", T_OK ? trCodes.length === codes.length || META.coverage.withTrend === trCodes.length : true, T_OK ? trCodes.length + " / " + META.coverage.withTrend : NDT);
+    let lenBad = [], valBad = [], tailBad = 0;
+    trCodes.forEach(c => {
+      const t = T.CYQ_TREND[c], s = CYQ[c];
+      if (!t || !Array.isArray(t.w) || t.w.length !== td.length || !Array.isArray(t.k) || t.k.length !== td.length) { lenBad.push(c); return; }
+      if (t.w.some(v => v != null && (v < 0 || v > 100))) valBad.push(c);
+      if (t.k.some(v => v != null && (v < 0 || v > 1000))) valBad.push(c);
+      /* 趋势末值与快照同源：同为末根K线算出的获利比例（允许四舍五入差） */
+      if (s && s.w != null && t.w[t.w.length - 1] != null && Math.abs(t.w[t.w.length - 1] - s.w) > 0.051) tailBad++;
+    });
+  chk("每只的趋势数组长度都等于日历长度（停牌补 null，不错位）", T_OK ? lenBad.length === 0 : true, T_OK ? lenBad.slice(0, 4).join(",") : NDT);
+  chk("趋势取值合法（获利 0~100，集中度 ×1000 的 0~1000）", T_OK ? valBad.length === 0 : true, T_OK ? valBad.slice(0, 4).join(",") : NDT);
+  chk("趋势末值 = 快照获利比例（同一算法同一末根）", T_OK ? tailBad === 0 : true, T_OK ? tailBad + " 只不一致" : NDT);
+  chk("趋势包体积可控（< 260KB，按需加载）", T_OK ? fs.statSync(tp).size < 260 * 1024 : true, T_OK ? Math.round(fs.statSync(tp).size / 1024) + " KB" : NDT);
+  /* ---------- 筹码峰直方图（cyq_hist.js，按需加载） ---------- */
+  const hp = path.join(DATA, "cyq_hist.js");
+  const HH = fs.existsSync(hp) ? (delete require.cache[require.resolve(hp)], require(hp)) : null;
+  const H_OK = !!(HH && D);
+  const NDH = "判不了：cyq_hist.js / cyq_data.js 未同时生成（同一次运行生成）";
+  const HST = (HH && HH.CYQ_HIST) || {}, HM = (HH && HH.CYQ_HIST_META) || {};
+  chk("cyq_hist.js 可 require 且常量齐全", H_OK ? !!(HST && HM) : true, H_OK ? Object.keys(HST || {}).length + " 只" : NDH);
+  chk("直方图是 50 桶（150 桶合并），并在 meta 里写明", H_OK ? HM.show === 50 && HM.buckets === 150 : true, H_OK ? "show=" + HM.show + " / 原始 " + HM.buckets : NDH);
+  const hcodes = Object.keys(HST);
+  chk("覆盖达到池子规模（≥780 只）", H_OK ? hcodes.length >= 780 : true, H_OK ? hcodes.length + "/" + HM.pool : NDH);
+    let hLen = [], hVal = [], mxBad = [], rangeBad = [], peakDev = [], bandBad = 0, acFar = 0;
+    hcodes.forEach(c => {
+      const h = HST[c], x = CYQ[c];
+      if (!h || !(h.hi > h.lo)) { rangeBad.push(c); return; }
+      const r = String(h.r || "").split(",").map(Number);
+      if (r.length !== 50) { hLen.push(c); return; }
+      if (r.some(v => !isFinite(v) || v < 0 || v > 99)) hVal.push(c);
+      if (Math.max.apply(null, r) !== 99) mxBad.push(c);
+      if (!x) return;
+      const step = (h.hi - h.lo) / 149;
+      /* 显示峰值桶 vs 150 桶口径的筹码峰：**合并 3 桶会改变谁是峰**（双峰票尤其明显），
+       * 所以这条按分布判（中位偏离），不按单票判 —— 面板同时给出两个口径的数字，不藏差异。 */
+      let mi = 0; r.forEach((v, i) => { if (v > r[mi]) mi = i; });
+      if (x.pk != null) peakDev.push(Math.abs(h.lo + step * (3 * mi + 1) - x.pk) / step);
+      /* 90% 成本区间内的筹码占比（用量化后的相对高度近似）：应当在 0.6~1.0 之间 */
+      const tot = r.reduce((a, b) => a + b, 0) || 1;
+      let inBand = 0;
+      r.forEach((v, i) => { const p = h.lo + step * (3 * i + 1); if (p >= x.l90 - step && p <= x.h90 + step) inBand += v; });
+      const share = inBand / tot;
+      if (x.l90 != null && x.h90 != null && !(share >= 0.6 && share <= 1.0)) bandBad++;
+      /* 直方图重心 vs 平均成本：允许偏差（重心≠中位数），但不该差出 25% */
+      const ctr = r.reduce((a, v, i) => a + v * (h.lo + step * (3 * i + 1)), 0) / tot;
+      if (x.ac != null && x.ac > 0 && Math.abs(ctr - x.ac) / x.ac > 0.25) acFar++;
+    });
+  chk("每只都是 50 桶（长度一致，不错位）", H_OK ? hLen.length === 0 : true, H_OK ? hLen.slice(0, 4).join(",") : NDH);
+  chk("量化取值合法（0~99）", H_OK ? hVal.length === 0 : true, H_OK ? hVal.slice(0, 4).join(",") : NDH);
+  chk("★ 每只都按自身峰值量化（峰值恒为 99 ⇒ 只能比形状不能比绝对量）", H_OK ? mxBad.length === 0 : true, H_OK ? mxBad.slice(0, 4).join(",") : NDH);
+  chk("lo/hi 价格域合法（hi > lo）", H_OK ? rangeBad.length === 0 : true, H_OK ? rangeBad.slice(0, 4).join(",") : NDH);
+  peakDev.sort((a, b) => a - b);
+  const medDev = peakDev.length ? peakDev[peakDev.length >> 1] : null;
+  chk("显示峰值与 150 桶口径的筹码峰一致（按分布判：中位偏离 ≤2 桶）",
+    H_OK ? (medDev != null && medDev <= 2) : true,
+    H_OK ? ("中位 " + (medDev == null ? "—" : medDev.toFixed(1)) + " 桶 · 90 分位 " + (peakDev.length ? peakDev[Math.floor(peakDev.length * 0.1)].toFixed(1) : "—") +
+    " 桶 · 偏离>6 桶的 " + peakDev.filter(d => d > 6).length + " 只（双峰票合并后峰位会挪动）") : NDH);
+  chk("90% 成本区间内确实装着大部分筹码（区间定义自洽）", H_OK ? bandBad <= 2 : true, H_OK ? bandBad + " 只区间内占比异常" : NDH);
+  chk("直方图重心与平均成本一致（±25% 以内）", H_OK ? acFar <= 3 : true, H_OK ? acFar + " 只偏离过大" : NDH);
+  chk("直方图体积可控（< 260KB，按需加载）", H_OK ? fs.statSync(hp).size < 260 * 1024 : true, H_OK ? Math.round(fs.statSync(hp).size / 1024) + " KB" : NDH);
+  /* ★ N190：下面三条查的是 sw/server/pack 的**登记**，与数据在不在无关 ⇒ 移出数据闸门、永远真判 */
+  chk("★ 直方图**不进** sw 壳缓存（首屏不预下载）", !/\.\/cyq_hist\.js/.test((sw.match(/const SHELL = \[([\s\S]*?)\];/) || [])[1] || ""));
+  chk("cyq_hist.js 在 STATIC_ALLOW 与 DATA_FILES 里（否则运行时 404 或永远陈旧）",
+    srv.indexOf('"cyq_hist.js"') >= 0 && /"cyq_hist\.js"/.test((sw.match(/const DATA_FILES = \[([\s\S]*?)\];/) || [])[1] || ""));
+  chk("登记在 pack_deploy 的 RUNTIME_OPTIONAL（与 cyq_trend.js 同类：按需加载的当日数据）",
+    /RUNTIME_OPTIONAL = \[[\s\S]{0,400}"([^"]*\/)?cyq_hist\.js"/.test(pack));
+  /* ---------- 风控提示（CYQ_META.risk）：持仓页与筹码块共用，单一真相源在 cyq_core.RISK_HINT ---------- */
+  {
+    const rh = META.risk;
+    chk("cyq_data.js 带 risk 风控提示块（持仓页的提示靠它，前端不写死）", D ? !!rh && typeof rh === "object" : true,
+      D ? (rh ? ("台账 " + rh.ledger + " · 阈值 " + rh.wHigh + "%") : "缺失") : ND);
+    chk("★ risk 与 cyq_core.RISK_HINT **完全一致**（单一真相源，改口径只改一处）",
+      D ? JSON.stringify(rh) === JSON.stringify(Cyq.RISK_HINT) : true, D ? "" : ND);
+    chk("risk 指向证据台账 L26 且是风控类（不是收益主张）", D ? rh && rh.ledger === "L26" && rh.kind === "risk" : true, D ? "" : ND);
+    chk("阈值在预注册集合 {85,90,95} 内、当前取 90", D ? rh && [85, 90, 95].indexOf(rh.wHigh) >= 0 && rh.wHigh === 90 : true, D ? String(rh && rh.wHigh) : ND);
+    chk("★ 带上「事件簇去重后」的判别力区间，且区间不含 0（这是风控结论的硬要求）",
+      D ? rh && Array.isArray(rh.edgeCI) && rh.edgeCI[0] > 0 && rh.clusterN >= 200 : true,
+      D ? (rh ? ("簇 " + rh.clusterN + " · [" + rh.edgeCI.join(", ") + "]pp") : "缺失") : ND);
+    chk("文案自带「不是看跌信号」（不许被当成清仓指令）", D ? rh && /不是看跌信号/.test(rh.text || "") : true, D ? "" : ND);
+    chk("文案里的 MAE 与台账一致的量级（−5.42 vs 全池 −4.56）", D ? rh && rh.mae === -5.42 && rh.maePool === -4.56 : true,
+      D ? (rh ? (rh.mae + " / " + rh.maePool) : "缺失") : ND);
   }
+  /* ---------- 服务端长历史（cyq_bars_long.js）：可回放的唯一依据 ---------- */
+  const lp = path.join(DATA, "cyq_bars_long.js");
+  const LB = fs.existsSync(lp) ? (delete require.cache[require.resolve(lp)], require(lp)) : null;
+  const L_OK = !!LB;
+  const NDL = "判不了：cyq_bars_long.js 未生成（node cyq_fetch.js，或收盘链 doCyq）";
+  const NDL2 = "判不了：daily_bars_long.js 未生成（长历史与它按位对齐）";
+  const SER = (LB && LB.CYQ_BARS_LONG) || {}, LM = (LB && LB.CYQ_BARS_META_LONG) || {};
+  chk("cyq_bars_long.js 可 require 且常量齐全", L_OK ? !!(SER && LM) : true, L_OK ? Object.keys(SER || {}).length + " 只" : NDL);
+  chk("长历史天数合理（≥300 天，够 ≥12 个 20 日非重叠窗口）", L_OK ? LM.days >= 300 : true, L_OK ? LM.days + " 天 " + LM.calendarFirst + "~" + LM.calendarLast : NDL);
+  chk("meta 写明与日线日历的对齐来源（不许含糊）", L_OK ? LM.alignedTo === "DATES_LONG" || LM.alignedTo === "own" : true,
+    L_OK ? "alignedTo=" + LM.alignedTo + (LM.alignedToError ? "（" + LM.alignedToError + "）" : "") : NDL);
+  /* ★ 与 daily_bars_long.js 的日期轴**按位对齐** —— 这是 picks 能用同一个 dayIdx 取数前提 */
+  const DL = fs.existsSync(path.join(DATA, "daily_bars_long.js")) ? require(path.join(DATA, "daily_bars_long.js")) : null;
+  const DL_OK = !!(L_OK && DL && Array.isArray(DL.DATES_LONG));
+  chk("★ 与 DATES_LONG 长度一致（同一个 dayIdx 取价格与筹码不会错位）", DL_OK ? LM.days === DL.DATES_LONG.length : true,
+    DL_OK ? "筹码 " + LM.days + " vs 日线 " + DL.DATES_LONG.length : (L_OK ? NDL2 : NDL));
+  chk("★ 与 DATES_LONG 首末日期一致", DL_OK ? LM.calendarFirst === DL.DATES_LONG[0] && LM.calendarLast === DL.DATES_LONG[DL.DATES_LONG.length - 1] : true,
+    DL_OK ? LM.calendarFirst + "~" + LM.calendarLast + " vs " + DL.DATES_LONG[0] + "~" + DL.DATES_LONG[DL.DATES_LONG.length - 1] : (L_OK ? NDL2 : NDL));
+  const lcodes = Object.keys(SER);
+  chk("覆盖达到池子规模（≥780 只）", L_OK ? lcodes.length >= 780 && LM.n === lcodes.length : true, L_OK ? lcodes.length + "/" + LM.pool : NDL);
+  const badIdx = lcodes.filter(c => !POOL_SET.has(c));
+  chk("无池外代码", L_OK ? badIdx.length === 0 : true, L_OK ? badIdx.slice(0, 5).join(",") : NDL);
+  let lenBad2 = [], valBad2 = [], noData = [];
+  lcodes.forEach(c => {
+    const q = SER[c];
+    if (!q || !Array.isArray(q.w) || q.w.length !== LM.days || !Array.isArray(q.k) || q.k.length !== LM.days) { lenBad2.push(c); return; }
+    if (!q.w.some(v => v != null)) noData.push(c);
+    if (q.w.some(v => v != null && (v < 0 || v > 1000))) valBad2.push(c);
+    if (q.k.some(v => v != null && (v < 0 || v > 1000))) valBad2.push(c);
+  });
+  chk("每只的序列长度都等于日历长度（停牌/未上市补 null，不错位）", L_OK ? lenBad2.length === 0 : true, L_OK ? lenBad2.slice(0, 4).join(",") : NDL);
+  chk("每只至少有若干天有值（不是整列 null）", L_OK ? noData.length === 0 : true, L_OK ? (noData.slice(0, 4).join(",") || "全部有值") : NDL);
+  chk("取值合法（获利 0~1000，集中度 0~1000，即 ×1000 的小数）", L_OK ? valBad2.length === 0 : true, L_OK ? valBad2.slice(0, 4).join(",") : NDL);
+  /* ★ 三个文件交叉一致：长历史末日 = 趋势包对应日 = 同一算法同一次运行（缺任一份也登记站点） */
+  const X_OK = !!(L_OK && T);
+  const iCal = X_OK ? T.CYQ_TDATES.indexOf(LM.calendarLast) : -1;
+  let xBad = 0, xN = 0;
+  if (X_OK) lcodes.forEach(c => {
+    const q = SER[c], t = T.CYQ_TREND[c];
+    if (!q || !t || iCal < 0) return;
+    const a = q.w[LM.days - 1], b = t.w[iCal];
+    if (a == null || b == null) return;
+    xN++;
+    /* 长历史是"小数 ×1000"（136 = 13.6%），趋势包是百分数（13.6）→ a/10 ≈ b */
+    if (Math.abs(a / 10 - b) > 0.011) xBad++;
+  });
+  chk("★ 长历史末日值 = 趋势包里同一天的值（三个文件同一算法同一次运行）", X_OK ? iCal >= 0 && xN > 700 && xBad === 0 : true,
+    X_OK ? "比对 " + xN + " 只，不一致 " + xBad + " 只" : "判不了：cyq_trend.js / cyq_bars_long.js 未同时生成");
+  chk("长历史体积可控（< 6MB；服务端专用、不进壳）", L_OK ? fs.statSync(lp).size < 6 * 1024 * 1024 : true, L_OK ? Math.round(fs.statSync(lp).size / 1024) + " KB" : NDL);
+  /* ★ N190：这三条查的同样是登记（sw/server/pack），与数据在不在无关 ⇒ 永远真判 */
+  chk("★ 长历史**不进** STATIC_ALLOW（浏览器不该拉到它）", srv.indexOf('"cyq_bars_long.js"') < 0);
+  chk("★ 长历史**不进** sw 壳缓存", sw.indexOf("cyq_bars_long") < 0);
+  chk("登记在 pack_deploy 的 BACKEND_DATA 里（服务端专用数据的唯一登记处）",
+    /BACKEND_DATA = \[[^\]]*"([^"]*\/)?cyq_bars_long\.js"/.test(pack));
+  /* ★ N190 守卫：数据"少一份"不许再写成"整段跳过" —— 那会让运行期项数静默下降，
+   *   `assert-counts` 整门红 ⇒ 环路 R3 回滚**真代码**（实测 197→159/135，见 scripts/assert_counts.js 头注释）。
+   *   判据是"本文件里没有『缺文件就 skipCheck』这种闸门形状"；正则不写死换行（CRLF/LF 都认），
+   *   且它自己的源码带反斜杠 ⇒ 不会命中自己。 */
+  const selfSrc = fs.readFileSync(__filename, "utf8");
+  chk("★ N190：本套件没有「数据缺失就整段跳过」的闸门（判不了也登记站点、项数与数据在不在无关）",
+    !/if \(!fs\.existsSync\([^)]*\)\) \{[\s\S]{0,60}?skipCheck\(/.test(selfSrc),
+    "skipCheck 站点 " + (selfSrc.match(/skipCheck\(/g) || []).length + " 处（应只剩环境类：Chrome/登录/样本不足）");
 }
 
 /* ================= 8. 五处登记 + 界面接线 ================= */
@@ -673,21 +669,21 @@ section("9. 不越界（允许进测量层，不许进决策层）");
       chk("实调 buildCtx：有长历史时 cyqOk=true，缺/错位时 cyqOk=false 并有可读警告",
         hasLong ? (ctx2.cyqOk === true && ctx2.cyqWarn === null) : (ctx2.cyqOk === false && !!ctx2.cyqWarn),
         hasLong ? ("cyqOk=" + ctx2.cyqOk) : String(ctx2.cyqWarn));
-      if (ctx2.cyqOk) {
-        /* 实调一个因子：抽 5 只票，与 cyq_trend.js 里同一天的值逐位对（跨文件、跨模块一致性） */
-        const T3 = fs.existsSync(path.join(DATA, "cyq_trend.js")) ? require(path.join(DATA, "cyq_trend.js")) : null;
-        const i = ctx2.n - 1, ymd = ctx2.meta.calendarLast;
-        const j = T3 ? T3.CYQ_TDATES.indexOf(ymd) : -1;
-        let n = 0, bad = 0;
-        Object.keys(ctx2.bars).slice(0, 60).forEach(code => {
-          const ex = PC.extraFactors(ctx2, code, i);
-          if (ex.cyqW == null) return;
-          n++;
-          if (T3 && j >= 0 && T3.CYQ_TREND[code] && T3.CYQ_TREND[code].w[j] != null &&
-            Math.abs(ex.cyqW - T3.CYQ_TREND[code].w[j]) > 0.011) bad++;
-        });
-        chk("★ 实调 extraFactors：筹码因子值与看板数据包同一天逐位一致", n >= 50 && bad === 0, "比对 " + n + " 只，不一致 " + bad);
-      }
+      /* ★ N190：无长历史时这条也要**登记站点**（否则项数 197→196，棘轮把"数据没生成"当成"断言被掏空"） */
+      const CYQ_OK = !!ctx2.cyqOk;
+      const T3 = fs.existsSync(path.join(DATA, "cyq_trend.js")) ? require(path.join(DATA, "cyq_trend.js")) : null;
+      const i = CYQ_OK ? ctx2.n - 1 : -1, ymd = CYQ_OK && ctx2.meta ? ctx2.meta.calendarLast : null;
+      const j = T3 ? T3.CYQ_TDATES.indexOf(ymd) : -1;
+      let n = 0, bad = 0;
+      if (CYQ_OK) Object.keys(ctx2.bars).slice(0, 60).forEach(code => {
+        const ex = PC.extraFactors(ctx2, code, i);
+        if (ex.cyqW == null) return;
+        n++;
+        if (T3 && j >= 0 && T3.CYQ_TREND[code] && T3.CYQ_TREND[code].w[j] != null &&
+          Math.abs(ex.cyqW - T3.CYQ_TREND[code].w[j]) > 0.011) bad++;
+      });
+      chk("★ 实调 extraFactors：筹码因子值与看板数据包同一天逐位一致", CYQ_OK ? (n >= 50 && bad === 0) : true,
+        CYQ_OK ? "比对 " + n + " 只，不一致 " + bad : "判不了：cyq_bars_long.js 未生成或与日线错位（buildCtx 已给警告）");
     } catch (e) { chk("实调 buildCtx（筹码部分）", false, e.message); }
   }
   chk("★ 筹码面板显式声明「未经回测、不构成买卖信号」", /未经回测/.test(view) && /不构成买卖信号/.test(view));

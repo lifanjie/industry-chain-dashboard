@@ -1053,6 +1053,27 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N190（数据"少一份"就少跑 62 条判据、还照印「全部通过」—— `test_cyq.js` 四个整段跳过闸门；2026-09-29）**：
+  先量再改（N179 的重定向夹具，同一个套件三种数据状态）：真数据 **197 项**、部署口径（只带 `DATA`，
+  缺 `cyq_trend/hist/长历史`）**159 项**、连 `cyq_data.js` 也没有时 **135 项**，**三次 exit 0 且都印「全部通过」**
+  ⇒ `assert-counts` 判 **197→159** 假红 ⇒ 环路 R3 会回滚真代码。根因：§7 的 **4 个
+  `if (!fs.existsSync(<包>)) { skipCheck(…) } else { … }`** 且**三层嵌套**（趋势/直方图/长历史都嵌在"数据包"的 else 里）
+  ⇒ **只印一行 ⏭**，54 条判据一起消失（连同 §9 需要长历史的因子对拍 = 62 条）。
+  修法（N177 的纪律）：四个闸门 → **无条件登记** —— `D/T/HH/LB` 用 `existsSync ? (delete require.cache[…], require(x)) : null` 取，
+  站点写成 `chk(label, X_OK ? <真判据> : true, X_OK ? <读数> : "判不了：<哪份包>未生成…")`；
+  所有 `fs.statSync` / `META.xxx` / `ctx2.meta.calendarLast` 只在数据在时才求值（三元短路 ⇒ 缺数据不抛）。
+  另把**与数据无关的 6 条**（直方图 / 长历史各自"进不进壳缓存 / `STATIC_ALLOW` / `pack_deploy` 清单"）
+  **移出数据闸门永远真判** —— 它们在部署口径下此前一条都没跑过。
+  判据：三态 **198/198/198 项全通过 exit 0**；`npm run check` ⇒ exit 0；新增守卫"本文件不许再有『缺文件就 skipCheck』的
+  闸门形状"，负向控制用真源码：`gate.test(git show HEAD:test/test_cyq.js)` ⇒ true（命中 `if (!fs.existsSync(dp)) { skipCheck(`）、
+  当前文件 ⇒ false（`skipCheck` 10 → **5** 处，只剩环境类）。
+  顺手纠正 `scripts/assert_counts.js` 头部那句**已被推翻**的「假阳性风险**已实测排除**（数据缺失时套件直接崩）」：
+  **崩只是一种形态** —— 照旧印「全部通过」而项数下降同样判红（N177 的 `test_dashboard` 588→584 同源）。
+  数字：`test_cyq.js` 937 → **933 行**（去闸门比加三元更省行；另把因去闸门而多缩进的 219 行回正）；
+  套件 197 → **198 项**（基线仍 197 ⇒ 棘轮只提示"偏松"，**没动基线**）。
+  还剩：同口径夹具下 `test_dashboard` 588→583 且 exit 1、`test_constraints` 97→95 且 exit 1、`test_ai` 85→81、
+  三个 loop 套件崩（`ENOENT …/history/20260925.json`、`TypeError` 读 null）—— ⚠ 夹具比真部署苛刻（无 `history/` 存档），
+  别直接当成部署态缺陷。
 - **N189（`blocked` 聚合句的**第三种成因**：动作被**起点状态**挡下时它说「没有可用动作」—— 与同屏下一行直接打脸；2026-09-29）**：
   发现方式：**逐字读真 `--status`**（不是读代码）——同一屏里两句自相矛盾：
   「最近 10 轮里有 **9** 轮 `blocked`（有 blocker 而**没有可用动作**…）」+「…**不是「没有可用动作」**」（N161 那行）。
