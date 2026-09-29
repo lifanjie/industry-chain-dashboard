@@ -597,6 +597,56 @@ const n22idem = n22plan(F.dayObs({ products: Object.assign(F.dayObs().products, 
 chk("★ N22 负向：升级后**幂等**动作照发（`chain.product-stale` 的 chain-step 没有 force）—— 自愈能力不许被自省掐掉",
   n22idem.some(p => p.action === "data.chain-step" && p.args.step === "sectors" && !p.args.force), JSON.stringify(n22idem.map(p => p.action)));
 
+/* =========================================================================
+ * ★ N175. `force` 动作的"已经成功打过上游"**不许挂在 issue id 上** ——
+ *   实测第 46 → 47 轮：第 46 轮 `health.warn` 的强制重取**真跑了 26.9s**（台账 `status:"ok"`），
+ *   第 47 轮旧实现**又把它计划出来**。N22 按 issue id 计连续，而 `health.error` / `health.warn` 只是同一个
+ *   健康面等级的两个取值（见 `loop_diag` 的 RULES）⇒ 严重度一变 id 换代、计数清零、`force` 又拿回配额；
+ *   error/warn 隔轮翻转时两个 id 的连续数都到不了 3 ⇒ 那个 28s 会**一直**打上游（正撞 R6「越重试越封」）。
+ *   判据换成台账里的**执行事实**：最近 8 轮里同 action + 同 args 且 `status:"ok"`。
+ * ======================================================================= */
+sec("N175 · 同一个 `force` 动作已经**成功**打过上游（台账事实）⇒ 不再重打，交 agent/人工");
+const n175obs = n22obs;                                       /* 同一条真实形状：板块降级 */
+const n175r = (n, ex, issues) => ({ n: n, at: "T" + n, phase: "deferred", issues: issues || ["health.warn"], executed: ex || [] });
+const n175plan = (rounds) => DG.plan(DG.diagnose(n175obs(), Object.assign({}, F.CTX_OK, { ledger: { rounds: rounds } })).issues, {});
+const F175 = { action: "data.chain-step", args: { step: "sectors", force: true }, status: "ok", detail: "26.9s" };
+const forced175 = (p) => p.some(x => x.action === "data.chain-step" && x.args && x.args.force === true);
+const n175hit = n175plan([n175r(1), n175r(2, [F175])]);
+chk("★ N175：最近窗口里**成功跑过**同一条 `force` 动作 ⇒ 本轮不再发它（实测第 46 轮那次 26.9s 强制重取，第 47 轮旧实现照发、且会一直照发）",
+  !forced175(n175hit) && n175hit.some(p => p.action === "agent.dossier" && p.args.topic === "upstream-forced:health.warn"),
+  JSON.stringify(n175hit.map(p => p.action + (p.args.force ? "[force]" : "") + (p.args.topic ? ":" + p.args.topic : ""))));
+chk("★ N175：撤下的理由必须点出**是哪一轮**打过的（台账事实 ⇒ 读的人能自己去核，不是自造的理由）",
+  (() => { const i = DG.diagnose(n175obs(), Object.assign({}, F.CTX_OK, { ledger: { rounds: [n175r(1), n175r(2, [F175])] } })).issues.filter(x => x.id === "health.warn")[0] || {};
+    return /台账第 2 轮/.test(String(i.title)) && (i.actions || []).some(a => /台账第 2 轮/.test(String(a.why))); })(),
+  "title 与 why 都点名第 2 轮");
+chk("★ N175 负向（窗口）：那次成功执行**不在**最近 8 轮里（第 1 轮 vs 现在第 12 轮）⇒ 照旧重取（不许把「过了很久再试一次」永久关掉）",
+  forced175(n175plan((() => { const rs = [n175r(1, [F175])]; for (let i = 2; i <= 12; i++) rs.push(n175r(i, null, [])); return rs; })())));
+chk("★ N175 负向（失败要能重试）：上次执行 **failed / skipped** ⇒ 照旧重取（只有「成功了而问题仍在」才叫无效）",
+  ["failed", "skipped"].every(st => forced175(n175plan([n175r(1), n175r(2, [{ action: "data.chain-step", args: { step: "sectors", force: true }, status: st }])]))));
+chk("★ N175 负向（判不了就不动）：老台账的 `executed[]` **没有 `args`** ⇒ 认不出是不是同一条动作 ⇒ 照旧重取（宁可多打一次，也不静默关掉正常重取）",
+  forced175(n175plan([n175r(1), n175r(2, [{ action: "data.chain-step", status: "ok" }])])));
+/* ⚠ 靶子要用**不带 force** 的那条候选（`chain.product-stale` ⇒ `{step:"sectors"}`，见 §N20/N22 的同一个夹具）：
+ *   抑制只认候选自己的 `args.force:true`，不认 action 名 —— 每日该跑的幂等重取不许被一起掐掉。 */
+const obsNF175 = F.dayObs({ products: Object.assign(F.dayObs().products, { stale: ["sectors"] }) });
+const planNF175 = () => DG.plan(DG.diagnose(obsNF175, Object.assign({}, F.CTX_OK, { ledger: { rounds: [n175r(1), n175r(2, [F175])] } })).issues, {});
+chk("★ N175 负向（只管 force）：**不带 force** 的同一步照发（每日该跑就跑）—— 抑制只认 `args.force:true` 的候选，不认 action 名",
+  planNF175().some(x => x.action === "data.chain-step" && x.args.step === "sectors" && !x.args.force),
+  JSON.stringify(planNF175().map(x => x.action + JSON.stringify(x.args))));
+chk("★ N175：身份键对 `args` 的**键序**不敏感（台账与候选动作由不同代码拼出来；`{step,force}` 与 `{force,step}` 必须算同一条）",
+  !forced175(n175plan([n175r(1), n175r(2, [{ action: "data.chain-step", args: { force: true, step: "sectors" }, status: "ok" }])])));
+const n175both = n175plan([n175r(1), n175r(2, [F175]), n175r(3), n175r(4)]);
+chk("★ N175 对照（同一件事不许挂两条）：N22（id 连续 ≥3 轮）与 N175（台账事实）**同时成立**时，`agent.dossier` 只许有一条",
+  !forced175(n175both) && n175both.filter(x => x.action === "agent.dossier" && /health\.warn/.test(String(x.args.topic))).length === 1,
+  JSON.stringify(n175both.map(x => x.action + ":" + x.args.topic)));
+/* ⚠ N174 纪律：真台账只用来比对**同一个台账的两个视图**，**不要求**生产数据此刻处于特定状态。 */
+const FA175 = require(P("src", "core", "loop_diag_actions.js"));
+const realLed175 = (() => { try { return require(P("src", "core", "loop_core.js")).loadLedger(require(P("data_root.js")).DATA, { readOnly: true }); } catch (e) { return { rounds: [] }; } })();
+const realForced175 = FA175.forcedRecently(realLed175);
+const realDiag175 = DG.diagnose(n175obs(), Object.assign({}, F.CTX_OK, { ledger: realLed175 }));
+chk("★ N175（真台账一致性）：诊断给出的 `force` 动作**一个都不在** `forcedRecently(真台账)` 里 —— 空台账/满台账都判得出（没有「至少亮一个」那种前提）",
+  realDiag175.issues.every(i => (i.actions || []).every(a => !(a.args && a.args.force === true) || !realForced175.has(FA175.actKey(a)))),
+  "真台账窗口内已成功 force 过 " + realForced175.size + " 个动作：" + [...realForced175.keys()].join("、"));
+
 sec("N23 · 自省的范围：常态/成功类（`steady`）不进自省，条件类照旧升级");
 const n23i = (id, extra) => DG.diagnose(F.dayObs(), Object.assign({}, F.CTX_OK, { ledger: { rounds: [{ issues: [id] }, { issues: [id] }, { issues: [id] }] } }, extra || {})).issues.filter(i => i.id === id)[0];
 const rc23 = n23i("repo.clean"), pd23 = n23i("picks.dossier", { withPicks: true }), hu23 = n23i("health.unobserved");

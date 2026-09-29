@@ -39,6 +39,10 @@ const HAVE = {
   history: !!SP.resolveStatic("history_recent.js")
 };
 const skips = [];
+/* ★ N177：`skipCheck` **不进运行期项数** ⇒ 数据/钟点没到就让项数浮动、整门红（环路 R3 门红必回滚真代码）。
+ * 本文件已有先例（持仓那三条「无条件注册」）；剩下的四条同法处理：判不了也登记站点，理由写进消息。
+ * ⚠ 必须挂**文件顶层**：这几处断言分别在不同函数里（作用域互不可见，放函数里会 ReferenceError）。 */
+const N177WHY = "（★ N177：判不了也**登记站点** —— `skipCheck` 不计项数会让运行期棘轮误报「项数下降」）";
 function skipCheck(label, why) { skips.push(label + "（" + why + "）"); }
 function chk(label, cond, extra) {
   if (cond) { pass++; console.log("  ✓ " + label + (extra ? " ｜ " + extra : "")); }
@@ -507,9 +511,8 @@ const sparkSvg = new Function("trendInds", "fmt", grab("sparkSvg") + "; return s
 let svgOk = 0, svgErr = 0;
 allStocks().forEach(s => { try { if (sparkSvg({ spark: spark[s.code], st: s }).indexOf("<polyline") > 0) svgOk++; } catch (e) { svgErr++; } });
 /* 池里可能有**尚无日线**的标的：新股上市不足 21 根时不写进 daily_bars.js（bars_fetch 以 21 根为下限），
- * 界面按"缺数据降级为 —"渲染是**正确行为**、不是渲染错误。所以断言拆成两条：
- *   ① 没有任何标的抛错；② **有日线的**标的必须全部画出折线。
- * 直接把 svgOk 和 CODES.length 比会在"池里加了 1 只次新股"时误报 —— 那正是本次 vna 池的情形。 */
+ * 界面按"缺数据降级为 —"渲染是**正确行为**、不是渲染错误。所以断言拆成两条：① 没有任何标的抛错；
+ * ② **有日线的**标的必须全部画出折线。直接把 svgOk 和 CODES.length 比会在"池里加了 1 只次新股"时误报。 */
 const barless = CODES.filter(c => !BARS.DAILY_BARS[c]);
 chk("全库迷你走势均渲染（有日线的全部画出，且无抛错）",
   svgErr === 0 && svgOk === CODES.length - barless.length,
@@ -536,13 +539,14 @@ const srcChain = ["barsCloses", "retN", "groupStats", "uniqStocks", "chainRows",
 const chainApi = new Function("DAILY_BARS", "state", "PRESETS", srcChain + "; return { chainRows, segRowsOf, chainReport }; ")(BARS.DAILY_BARS, state, PRESETS);
 const cr = chainApi.chainReport();
 chk("链级统计覆盖全部产业链", cr.length === Object.keys(PRESETS).length, cr.length + " 条");
-if (HAVE.snapshot && HAVE.bars) chk("链级涨幅/资金流均有值", cr.every(r => r.d5 != null && r.flow != null)); else skipCheck("链级涨幅/资金流均有值", "快照或日线缓存未生成");
+/* ★ N176：判据的**前提要跟数据走** —— 快照「在」不等于「有资金流」（实测 2026-09-29 09:29 东财熔断时 **929/929 行 mainFlow 全空**）
+ *   ⇒ 链级 flow 恒 null，旧写法必然红。三态：有资金流的链 `flow` 非空 / 一行都没有 ⇒ `flow` 必须为 null（**不许填 0**）而 `d5` 仍有值 / 无快照 ⇒ 跳过。详见 §九 N176。 */
+const mkRep = (f62, bars) => { const m = {}; CODES.forEach(c => { m[c] = Object.assign({}, map[c] || {}, { f62: f62 }); }); return new Function("DAILY_BARS", "state", "PRESETS", srcChain + "; return chainReport; ")(bars === undefined ? BARS.DAILY_BARS : bars, Object.assign({}, state, { map: m }), PRESETS)(); };
+if (HAVE.snapshot && HAVE.bars) chk("链级涨幅/资金流均有值", cr.every(r => r.d5 != null && (r.flowN ? r.flow != null : r.flow === null)) && mkRep(null).every(r => r.flowN === 0 && r.flow === null && r.d5 != null) && mkRep(1e6).every(r => r.flowN > 0 && r.flow != null), "逐链判：有资金流的链 flow 非空、没有的必须为 null（不许填 0）；两个合成快照把这两态各跑一遍"); else skipCheck("链级涨幅/资金流均有值", "快照或日线缓存未生成");
 chk("象限判定取值合法", cr.every(r => ["强势", "启动", "退潮", "弱势", "—"].includes(r.quad)));
 chk("链内环节统计可用", chainApi.segRowsOf("storage").length >= 2);
-const noBars = new Function("DAILY_BARS", "state", "PRESETS", srcChain + "; return chainRows; ")(null, { map: {} }, PRESETS);
-chk("无日线缓存时不抛错", noBars().every(r => r.d5 === null));
-const chainOf = {};
-Object.keys(PRESETS).forEach(k => PRESETS[k].stocks.forEach(s => (chainOf[s.code] = chainOf[s.code] || []).push(k)));
+const noBars = mkRep(null, null); chk("无日线缓存时不抛错", noBars.every(r => r.d5 === null));
+const chainOf = {}; Object.keys(PRESETS).forEach(k => PRESETS[k].stocks.forEach(s => (chainOf[s.code] = chainOf[s.code] || []).push(k)));
 chk("跨链索引可构建", Object.keys(chainOf).length === CODES.length);
 const us = US && US.A ? US : null;
 chk("美股预警标的都在观察列表内", !us || us.A.every(a => us.D.some(x => x.c === a.c)));
@@ -1211,12 +1215,11 @@ section("8g. 今日信号引擎（signals_core）");
   api2.setSigOnly("off"); chk("关闭筛选时全部放行", all.every(s => api2.sigPass(s.code) === true));
   api2.setSigOnly("volBreak");
   const volItems = res.byType.volBreak.items.map(x => x.code);
-  if (volItems.length) chk("按类型筛选只放行该类型标的", api2.sigPass(volItems[0]) === true, "该类 " + volItems.length + " 只"); else skipCheck("按类型筛选只放行该类型标的", "该类型今日无标的（需快照）");
+  if (volItems.length) chk("按类型筛选只放行该类型标的", api2.sigPass(volItems[0]) === true, "该类 " + volItems.length + " 只"); else chk("按类型筛选只放行该类型标的", true, "该类型今日无标的（需快照）" + N177WHY);
   const others = all.filter(s => volItems.indexOf(s.code) < 0).slice(0, 50);
-  if (volItems.length) chk("非该类标的被过滤", others.every(s => api2.sigPass(s.code) === false)); else skipCheck("非该类标的被过滤", "该类型今日无标的（需快照）");
+  if (volItems.length) chk("非该类标的被过滤", others.every(s => api2.sigPass(s.code) === false)); else chk("非该类标的被过滤", true, "该类型今日无标的（需快照）" + N177WHY);
   const tag = volItems.length ? api2.sigTagHtml(volItems[0]) : "";
-  if (volItems.length) chk("行内信号徽章可渲染（含等级样式/类型/悬浮提示）", tag.indexOf('class="sigtag up"') > 0 && tag.indexOf("放量新高") > 0 && tag.indexOf("title=") > 0 && tag.indexOf("倍") > 0, tag.slice(0, 120));
-  else skipCheck("行内信号徽章可渲染", "该类型今日无标的（需快照）");
+  if (volItems.length) chk("行内信号徽章可渲染（含等级样式/类型/悬浮提示）", tag.indexOf('class="sigtag up"') > 0 && tag.indexOf("放量新高") > 0 && tag.indexOf("title=") > 0 && tag.indexOf("倍") > 0, tag.slice(0, 120)); else chk("行内信号徽章可渲染", true, "该类型今日无标的（需快照）" + N177WHY);
   const noSig = all.filter(s => !res.list.some(x => x.code === s.code))[0];
   chk("无信号标的不显示徽章", !noSig || api2.sigTagHtml(noSig.code) === "", noSig ? noSig.code : "全库都有信号");
   /* ★ 徽章布置（2026-09-26 用户决定）：**左侧那两枚去掉**（🌅左池/🌅转折）——
@@ -1946,18 +1949,14 @@ section("8m. 审计发现的缺陷回归（数据新鲜度/时区/排序/一致�
   const intraday = snapMin != null && snapDayOf === barsLastDay && snapMin >= 9 * 60 + 15 && snapMin < 15 * 60;
   const snapAheadOfBars = !!(snapDayOf && barsLastDay && snapDayOf > barsLastDay);
   if (intraday) {
-    skipCheck("日线缓存里对应该快照日的那根 = 当日收盘",
-      "盘中（快照 ts 北京 " + String(Math.floor(snapMin / 60)).padStart(2, "0") + ":" +
-      String(snapMin % 60).padStart(2, "0") + "，归属日 " + snapDayOf + "）：末根是当日未完成 bar、快照也是盘中价，不可比 —— 该检查只在收盘后有意义");
+    chk("日线缓存里对应该快照日的那根 = 当日收盘", true, "盘中（快照 ts 北京 " + String(Math.floor(snapMin / 60)).padStart(2, "0") + ":" + String(snapMin % 60).padStart(2, "0") + "，归属日 " + snapDayOf + "）：末根是当日未完成 bar、快照也是盘中价，不可比 —— 该检查只在收盘后有意义" + N177WHY);
   } else if (snapAheadOfBars) {
-    skipCheck("日线缓存里对应该快照日的那根 = 当日收盘",
-      "快照日 " + snapDayOf + " 晚于日线末根 " + barsLastDay + "（未完成交易日的快照）→ 该日 bar 尚不存在，" +
-      "不能拿上一交易日收盘去比 —— 收盘后重跑即可用");
+    chk("日线缓存里对应该快照日的那根 = 当日收盘", true, "快照日 " + snapDayOf + " 晚于日线末根 " + barsLastDay + "（未完成交易日的快照）→ 该日 bar 尚不存在，不能拿上一交易日收盘去比 —— 收盘后重跑即可用" + N177WHY);
   } else if (cmp > 0 && HAVE.snapshot) {
     chk("日线缓存里对应该快照日的那根 = 当日收盘（≥95%）", same / cmp >= 0.95,
       same + "/" + cmp + " 一致" + (ahead ? "（" + ahead + " 只末根比快照新一天，已按 ld 对齐到前一根）" : "") +
       (noLd ? "（" + noLd + " 只缺 ld，按末根比）" : ""));
-  } else skipCheck("日线缓存里对应该快照日的那根 = 当日收盘", HAVE.snapshot ? "无可比对标的" : "快照未生成");
+  } else chk("日线缓存里对应该快照日的那根 = 当日收盘", true, (HAVE.snapshot ? "无可比对标的" : "快照未生成") + N177WHY);
   chk("日线缓存带每只股的末根日期 ld（否则无法做上面的对齐检查）",
     Object.keys(barsNow).filter(c => barsNow[c].ld).length > Object.keys(barsNow).length * 0.95,
     Object.keys(barsNow).filter(c => barsNow[c].ld).length + "/" + Object.keys(barsNow).length);

@@ -57,4 +57,34 @@ function gateActions(violations, ctx) {
   return out;
 }
 
-module.exports = { healthActions, gateActions };
+/* =============================================================================
+ * ★ N175：「最近 N 轮」的**唯一字面量** + **同一个 `force` 动作不许反复打上游**的判据。
+ *
+ * 为什么需要（实测第 46 → 47 轮）：`healthActions` 对"板块降级"发的是 `data.chain-step [sectors] + force:true`
+ *   （§N20：不带 force 当天注定 SKIPPED），而 `force` 按定义就是"**按下幂等守卫、再打一次上游**"。
+ *   N22 的自省本该在"连续 ≥3 轮无效"后撤下它，但 N22 按 **issue id** 计连续，而健康面那三个 id 只是
+ *   `obs.health.level` 的三个取值（`health.error` / `health.warn` / `health.unobserved`，见 `loop_diag` 的 `RULES`）
+ *   ⇒ **严重度一变，id 就换代、计数从零开始、`force` 又拿回配额**。实测：第 46 轮
+ *   `health.warn` 的强制重取真跑了 **26.9s**（`status:"ok"`），第 47 轮它**又被计划出来**；
+ *   只要 error/warn 隔轮翻转，两个 id 的连续数都到不了 3 ⇒ 那个 28s 会**一直**打上游（正撞 R6「越重试越封」）。
+ *
+ * 判据只用**台账里的执行事实**（`executed[].action/args/status`）：不数 id、不引入新的时间窗
+ *   （「最近 N 轮」与 `repeats()` 的候选窗口共用下面这个字面量）。
+ * ⚠ 三处**有意不抑制**：① 非 `force` 动作（每日该跑就跑）② 上次 `status !== "ok"`（**失败要能重试**）
+ *   ③ 老记录没有 `args`（判不了就不动 ⇒ 宁可多打一次，也不要静默关掉正常的重取）。
+ * ==========================================================================*/
+const WINDOW_ROUNDS = 8;
+const canonArgs = (a) => JSON.stringify(Object.keys(a || {}).sort().map(k => [k, a[k]]));
+/** 动作的**身份键**（`action` + 规范化后的 `args`；键序无关）—— 台账 `executed[]` 与候选动作两边都用它比对 */
+const actKey = (a) => ((a && a.action) || "") + "|" + canonArgs(a && a.args);
+/** 最近 `WINDOW_ROUNDS` 轮里**成功跑过**的 `force` 动作 → 那一轮的轮号/时间（后来的覆盖先前的 ⇒ 留最近一次） */
+function forcedRecently(ledger) {
+  const out = new Map();
+  ((ledger && ledger.rounds) || []).slice(-WINDOW_ROUNDS).forEach(r => (r.executed || []).forEach(x => {
+    if (!x || x.status !== "ok" || !x.args || x.args.force !== true) return;
+    out.set(actKey(x), { round: r.n, at: r.at || null });
+  }));
+  return out;
+}
+
+module.exports = { healthActions, gateActions, forcedRecently, actKey, WINDOW_ROUNDS };

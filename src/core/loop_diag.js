@@ -194,7 +194,8 @@ const RULES = [
 /* ---------- 动作面 ----------
  * ★ N131：`healthActions` / `gateActions` 已整块搬进 `loop_diag_actions.js`（本文件贴死长度棘轮、只剩 2 行余量）。
  *   它们只做"明细 → 白名单动作 id"的翻译（不判定等级、不执行）—— `require` 回来**再导出**，调用点一字不改。 */
-const { healthActions, gateActions } = require("./loop_diag_actions.js");
+const { healthActions, gateActions, forcedRecently, actKey, WINDOW_ROUNDS } = require("./loop_diag_actions.js");
+/* ★ N175：「最近 N 轮」的唯一字面量 + "这个 `force` 动作最近已经成功打过上游没" 的台账事实 —— 见该模块抬头。 */
 
 /** 诊断：obs + ctx ⇒ { issues, actions, counts }；ctx = { gates, git, ledger, agentCmd, withPicks } */
 function diagnose(obs, ctx) {
@@ -236,6 +237,21 @@ function diagnose(obs, ctx) {
       evidence: "台账里最近 " + x.rounds + " 轮都命中同一条；**本轮诊断里没有它** ⇒ 别照旧重打同一个动作 —— 连续计数只在**真跑记账**时才归零（`--dry` 不写台账，所以它会一直挂在这里）",
       actions: [{ action: "agent.dossier", args: { topic: "repeat:" + x.id }, why: "自动修复已被证明无效 ⇒ 交出去；**不许**因为「这一轮恰好没观测到它」就变成没有动作的「收敛」" }] });
   });
+  /* ★ N175：**同一个 `force` 动作不许反复打上游** —— 台账里最近 `WINDOW_ROUNDS` 轮已经**成功**跑过它
+   *   （同 action + 同 args、`status:"ok"`）而这一轮它又被规划出来（= 问题没消）⇒ 撤下、交 agent/人工。
+   *   补的是上面 N22 的**计数漏洞**：N22 按 issue id 计连续，而 `health.error`/`health.warn` 只是同一个
+   *   健康面等级的两个取值 ⇒ **严重度一变 id 就换代、计数清零、`force` 又拿回配额**（实测第 46 → 47 轮）。
+   *   判据/取舍一字不落地写在 `loop_diag_actions.forcedRecently` 抬头；命中后 N22 已撤下的那些是空集 ⇒ 不重复挂条。 */
+  const forced = forcedRecently(c.ledger);
+  if (forced.size) issues.forEach(i => {
+    const acts = i.actions || [];
+    const drop = acts.filter(a => a.args && a.args.force === true && forced.has(actKey(a)));
+    if (!drop.length) return;
+    const hit = forced.get(actKey(drop[0])) || {};
+    i.actions = acts.filter(a => drop.indexOf(a) < 0).concat([{ action: "agent.dossier", args: { topic: "upstream-forced:" + i.id },
+      why: "同一个 `force` 动作（强制重取 ⇒ **真打上游**）在台账第 " + hit.round + " 轮已经**成功**跑过、而问题仍在 ⇒ 不再重打（R6：越重试越封）；交 agent/人工" }]);
+    i.title += "（自省：同一条 `force` 动作台账第 " + hit.round + " 轮已成功打过上游而未消 ⇒ 不再重打）";
+  });
   issues.sort((a, b) => (LEVEL_RANK[a.level] - LEVEL_RANK[b.level]) || a.id.localeCompare(b.id));
   const counts = { blocker: 0, warn: 0, info: 0 }; issues.forEach(i => { counts[i.level]++; });
   const focusCounts = {};
@@ -274,7 +290,7 @@ function repeats(obs, ctx) {
   const rounds = (ctx.ledger && ctx.ledger.rounds) || [];
   if (rounds.length < 2) return [];
   const ids = new Set();
-  rounds.slice(-8).forEach(r => (r.issues || []).forEach(i => ids.add(i)));
+  rounds.slice(-WINDOW_ROUNDS).forEach(r => (r.issues || []).forEach(i => ids.add(i)));
   const out = [];
   ids.forEach(id => {
     const rule = RULES.filter(x => x.id === id)[0] || {};
@@ -288,7 +304,7 @@ function repeats(obs, ctx) {
      *   判据只用**记录里已有的证据**（`issueDetail[].actions`，N107/N131 起每轮都写）：窗口里凡有
      *   `issueDetail` 的轮次，这条 id **从来没出现过 >0 个候选动作** ⇒ 不计连续。
      *   ⚠ 老记录**没有** `issueDetail` ⇒ **不抑制**（判不了就不动，宁可多报）。 */
-    const seen = rounds.slice(-8).map(r => ((r.issueDetail || []).filter(x => x && x.id === id)[0] || null)).filter(Boolean);
+    const seen = rounds.slice(-WINDOW_ROUNDS).map(r => ((r.issueDetail || []).filter(x => x && x.id === id)[0] || null)).filter(Boolean);
     if (seen.length && !seen.some(x => Number(x.actions) > 0)) return;
     let n = 0;
     for (let i = rounds.length - 1; i >= 0; i--) {

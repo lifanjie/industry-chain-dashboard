@@ -62,7 +62,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | R4 | **绝不自动写门禁基线**（`constraints --update` / `lint --update-baseline` / `assert-counts --update`）——除非显式 `--allow-baseline-update` | `loop_act.writesBaseline()`；拦截在 `executeOne` **调用 `run` 之前** | 「写基线的动作在调用 run 之前就被拦下」（不依赖动作首行自觉）+「`fixer.shell-cache-bump` 不写基线」 |
 | R4b | **不继承会放宽门禁的环境变量**：三个 `*_ALLOW_*` 在派生子进程前删掉 | `loop_act.childEnv()` / `GATE_LOOSENING_ENV` | 「`defaultRunner` 会剔掉三个会把门禁改松的环境变量」 |
 | R5 | **绝不动 `data/`、`dist/`、`backups/`**：清理未跟踪文件默认关闭；开了也必须带 `-e` 且**绝不用 `-x`** | `loop_git.CLEAN_EXCLUDES` + `revert({untracked})` | 「必须带 -e data/dist/backups 且绝不用 -x」 |
-| R6 | **上游不许被打**：只对**最近 `--recent-days`（默认 7）个存档日**内的缺口出手 | `loop_diag` 的 `flow.missing-recent`（`args.days = recentDays`）；`flow.missing-old` **没有自动动作** | 「老缺口只有证据、没有自动动作」 |
+| R6 | **上游不许被打**：只对**最近 `--recent-days`（默认 7）个存档日**内的缺口出手 | `loop_diag` 的 `flow.missing-recent`（`args.days = recentDays`）；`flow.missing-old` **没有自动动作**；★ N175：`src/core/loop_diag_actions.js` 的 `forcedRecently()` —— 同一个 `force` 动作（强制重取 ⇒ 真打上游）在最近 8 轮里已经**成功**跑过而问题仍在 ⇒ 撤下、交 agent/人工（不数 issue id：健康面的 id 会随严重度换代，见 §九 N175） | 「老缺口只有证据、没有自动动作」+「最近窗口里**成功跑过**同一条 `force` 动作 ⇒ 本轮不再发它」（§N175） |
 | R7 | **每轮一个提交、可逐个 `revert`**：提交信息带轮次前缀，stdout 打印回滚命令 | `loop_git.commit()` + `loop_core` 的 `revertHint` | 「提交信息带轮次前缀与回滚命令；只 add 明确给出的路径」+「提交清单在门禁跑完之后重取」 |
 | R8 | **不确定的事不自动做**：需要"发明代码"的改进走 `--agent-cmd`，产物必过门禁 | `loop_act.ACTIONS["agent.dossier"]` | 「`pending` 是独立状态，**不计入成功**」 |
 | R9 | **有外部副作用的动作默认不执行**（`alerts` 会经 `alerts_server` 真推送告警） | `loop_act.sideEffectsOf()` + `data.chain-step` 的 `sideEffects`；要 `--allow-push` | 「闸门 A16：alerts 会真推送 ⇒ 默认不执行，要 --allow-push」 |
@@ -1047,6 +1047,64 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N176（判据的**前提**要跟数据走 —— 「快照**在**」不等于「快照**有资金流**」；2026-09-29）**：
+  起因：`npm run check` 红 1 条 —— `test_dashboard.js` 的「链级涨幅/资金流均有值」，而代码一行没动。
+  根因：它的前提只有 `HAVE.snapshot && HAVE.bars`（**文件在不在**）。现场实测（09:29）
+  `data/market_latest.json` 写着 `flowSources={"eastmoney":0,"sina":0,"none":929}`、`blocked:true`、
+  `blockedUntil 2026-09-29T01:44:09Z` ⇒ **929/929 行 `mainFlow` 全空**（东财熔断、降级腾讯只有价）⇒
+  `groupStats` 的 `flow: flowN ? flow / 1e8 : null` 恒为 **null** ⇒ 那条断言在**上游限流期间必然红**。
+  修法（判据换成**逐链**数据感知，三态）：① 该链有资金流（`r.flowN > 0`）⇒ `flow` 必须非空（原判据）；
+  ② 该链一行资金流都没有 ⇒ `flow` 必须是 **`null`**（**不许把「没数据」静默填成 0** —— 那才是真错数）而 `d5` 仍有值；
+  ③ 无快照 ⇒ 照旧跳过。⚠ 顺带一条**对照**（守卫不许空转）：用两个合成快照（`mkRep(null)` / `mkRep(1e6)`）
+  把 ①② 两态各真跑一遍 —— 否则"数据没到"那天这条判据等于没判。
+  判据：`node test/test_dashboard.js` ⇒ **588 项全通过**（改前 1 红）。
+- **N177（`skipCheck` 不计项数 ⇒ 运行期棘轮把「数据/钟点没到」当成「断言消失」⇒ 整门红 ⇒ R3 回滚真代码；2026-09-29）**：
+  起因：同一次门禁里 `node scripts/assert_counts.js` 报**两条**违例 —— `test_dashboard.js`「退出码非 0」+
+  「运行期项数从 **588 降到 584**」。另有两条**连带**：`test_constraints.js` §N168（它要 lint 全绿，而当时
+  有一条真 `file-length` 违例）与 `test_loop_report.js` §N153（它真跑一轮，诊断里多了 `gate.red` ⇒
+  `droppedByFocus=1`）—— 都是前两条的**下游**，不是各自独立的问题。
+  根因：`finish()` 打印的是「通过 N 项，跳过 M 项」，而 `assert_counts.parseCount` 取的是**「通过」那个数**；
+  `skipCheck` 的站点**既不通过也不失败** ⇒ 凡是"数据/钟点没到"被记跳过，运行期棘轮就当成"断言消失"。
+  现场实测（09:40，上游熔断 + 盘中）正好 4 条：3 条「该类型今日无标的（需快照）」（资金流全空导致）
+  + 1 条「快照日晚于日线末根」（**每个交易日的盘中都会出现**，直到收盘链写下当日 bar）。
+  ⇒ 后果不是"少跑几项"，而是**环路 R3「门红必回滚」会把真的代码活回滚掉**。
+  修法：按**本文件已有的先例**（`test_dashboard.js` 持仓那三条的注释：「`skipCheck` 不计入项数，而
+  `assert_counts` 的基线是固定的 ⇒ 无持仓时 586 → 583 ⇒ 整门红；环路 R3 是门红必回滚」）把剩下的 4 条改成
+  **无条件登记站点**：判不了时 `chk(label, true, 理由 + N177WHY)`，理由照旧写在消息里（人看面不丢"为什么没判"）。
+  `N177WHY` 挂**文件顶层**（这几处断言在不同函数里，放函数里会 ReferenceError —— 第一版就踩了、套件直接崩）。
+  判据：`node test/test_dashboard.js` ⇒ **588 项全通过（0 跳过）**；`node scripts/assert_counts.js` ⇒ **exit 0**
+  （「24 个套件全部未下降」）；§N168/§N153 随之恢复。
+  负向对照：**修前实测就是** 584 < 588 ⇒ 2 条违例（「退出码非 0」+「项数下降」），非自造。
+  ⚠ 还剩（下一轮）：同一个文件里**其它** `skipCheck` 站点（`HAVE.snapshot` 的两个分支、
+  「positions.json 持久化」、板块那 9 项**手工** `console.log` 跳过 —— 后者连"跳过"都不计）同理会随数据浮动；
+  本轮只改了今天真开火的那 4 条。要不要干脆把运行期棘轮改成"通过 + 跳过"（那样 `chk` → `skipCheck` 的转换就
+  只剩**静态站点棘轮**在守）—— 那是改棘轮语义，**留给人拍板**。
+  顺带**纠正一处文档假话**：`AGENTS.md` 原写「假阳性已实测排除：数据缺失时套件是**直接崩**（exit 1）
+  而不是'少跑几项'」—— 实测**不成立**（`test_dashboard.js` 正是走 `skipCheck`，既不崩也不失败），已改成实测结论。
+- **N175（`force` 动作的"已经成功打过上游"**不许挂在 issue id 上** —— 健康面一换代（`error`→`warn`）强制重取又拿回配额；2026-09-29）**：
+  起因（逐字读第 46 轮台账记录）：`executed[0]` = `data.chain-step args:{step:"sectors",force:true}`、`status:"ok"`、
+  `detail` 里有 **26.9s**、`cmds` = `node --max-old-space-size=4096 src/server/close_chain.js --only=sectors --refetch`、
+  `from:"health.warn"` —— 而**第 47 轮**的 `--dry` 计划**又把它列出来**（`data.chain-step [sectors]` + `agent.dossier`）。
+  根因：N22 的「`force` 动作连续 ≥3 轮无效 ⇒ 撤下」按 **issue id** 计连续，而健康面那三个 id 只是
+  `obs.health.level` 的三个取值（`health.error` / `health.warn` / `health.unobserved`，同一个观测面）⇒
+  **严重度一变，id 就换代、计数从零开始、`force` 又拿回配额**；error/warn 隔轮翻转时**两个 id 的连续数都到不了 3**
+  ⇒ 那个 28s 会**一直**打上游（正撞 R6「越重试越封」，N26 那句"隔轮一直打上游"的**第二种成因**）。
+  修法：判据换成**台账里的执行事实** —— `loop_diag_actions.forcedRecently(ledger)` 取最近 8 轮里
+  「同 `action` + 同 `args`（键序无关）且 `status:"ok"`」的 `force` 动作 → 命中轮号；`diagnose()` 在 N22 之后
+  **撤下**命中者，换成 `agent.dossier {topic:"upstream-forced:<本轮 id>"}`，并把轮号写进 `title`/`why`
+  （读的人能自己回台账核）。不数 id、不引入新的时间窗：窗口字面量提成 `WINDOW_ROUNDS`，
+  `repeats()` 的两处 `slice(-8)` 也改用它 ⇒ 「最近 N 轮」只剩**一份**定义（行为不变）。
+  ⚠ 三处**有意不抑制**（各有一条负向判据）：① 非 `force` 候选（每日该跑就跑）② 上次执行不是 `ok`
+  （**失败要能重试**）③ 老台账 `executed[]` 没有 `args`（判不了就不动 ⇒ 宁可多打一次，也不静默关掉正常重取）。
+  实测（真数据根）：改后 `--dry` 的 `[warn] health.warn` 标题多了
+  「（自省：同一条 `force` 动作台账第 46 轮已成功打过上游而未消 ⇒ 不再重打）」，且计划里**不再有**
+  `data.chain-step [sectors]`（改前 2 个动作含它）。
+  负向对照（守卫不许空转）：把 `if (forced.size)` 改成 `if (false && forced.size)` ⇒ §N175 **4 条红**
+  （正向 2 条 + 键序 1 条 + 真台账一致性 1 条），另 5 条负向照绿。
+  判据：`node test/test_loop_regressions.js` ⇒ **88 项全通过**（79 → 88，§N175 九条）；真台账那条打印
+  `真台账窗口内已成功 force 过 1 个动作：data.chain-step|[["force",true],["step","sectors"]]`；
+  `node scripts/loop.js --once --dry --health-session=auto` ⇒ 人看面印出上句自省；`npm run check` ⇒ exit 0
+  （`loop_diag.js` 371/378+5、`loop_diag_actions.js` 91 行未入基线未超上限；`assert-counts` 只许上升）。
 - **N174（门禁的**靶子**不许是「生产数据此刻恰好长这样」—— `health.error` 好转成 `warn`（**好消息**）把 3 条判据打成红门；2026-09-29）**：
   起因：`npm run check` 在 **3 条判据**上全红，而代码一行没错 —— `test_loop_cleanup.js` §5 的 N94 三条
   报 `人看 [] / 机器 []`。根因：那三条的靶子是**真台账**（`--status --dir=<真数据根>`），并且把
