@@ -390,7 +390,10 @@ node scripts/loop.js --list-actions
 
 ## 九、测试与门禁（本方案自己不例外）
 
-- 守卫在**十套**里（共用 `test/_loop_fixtures.js` 的夹具与脚手架，**不各抄一份**；
+- 守卫在**十二套**里（共用 `test/_loop_fixtures.js` 的夹具与脚手架，**不各抄一份**；
+  ⚠ **这个数进 claim 了**（`loop-guards-plan` / `loop-guards-agents` ↔ `test/test_loop*.js` 的个数）——
+  它此前**没人核**，实测已经漂过：本节写着"十套"而仓库里是 **12 套**（漏的正是 N103 的 `test_loop_round.js`
+  与 N113 的 `test_loop_manual_cli.js`，两份文档的枚举都没跟上）；
   ⚠ **项数不写死** —— 本仓纪律是"项数由套件自己打印"（它在这一节里漂过两次：103 → 111 → 128），
   离线注入、不跑真 git / 真 npm / 真网络、< 1s；**最后四套真 spawn CLI / 真 spawn 清理器 / 真读文档**）：
   `test/test_loop.js` 管四层单元，`test/test_loop_safety.js` 管跨层安全不变量，
@@ -410,6 +413,12 @@ node scripts/loop.js --list-actions
   `test/test_loop_cleanup.js` 管**清理器对外契约**（唯一会真删文件的入口：判不了不许动 / 坏参数不许静默变松，
   见 §九 N92 —— 它本来是 `test_loop_cli.js` 的三节，那一套后来涨到 **834 行**、越过 800 硬上限，
   于是按"同一套机制就拆出去"的纪律第三次拆分：**只搬不移除**，N69/N70/N88 的断言一条不少）
+  `test/test_loop_manual_cli.js` 管**待人工清单的形态 + 健康观测的归因**（命令 vs **不是命令**（N113：此前 agent 的
+  "配置办法"被印在「待人工的**命令**」标题下，照抄必失败）/ 取不到 `/api/health` 时说得出**是哪一步没成**（N114，真 HTTP 回环；
+  见 §九 N114 —— `ledger_facts` 到 835/800 后按同一纪律拆出），
+  `test/test_loop_round.js` 管**整轮编排的安全不变量**（虚拟仓库注入：A1 全失败必须 `failed` / A2 git 读不到 / A3 无健康面 /
+  A5 提交清单 / A7 `blocked` / A11 `stop` / A13 台账留证 / A14 台账结果 ＋ N103 回滚没成功也置 `needsHuman`；
+  见 §九 N103 —— 从 safety 那套拆出），
   **+ 载荷 ↔ 聚合面的逐事实核对**（见 §九 N93 —— 这一类缺陷两次都是手工铺出来的，现在有常驻判据）
   **+ 人看面 ↔ 机器面的同源核对**（见 §九 N94 —— 连续未消的**明细**此前只有人看得到）
   **+ 轮内诊断的**可读结论**（`title`）必须进机器面**（见 §九 N95 —— 此前 `issueDetail[]` 只有 id）
@@ -1074,6 +1083,20 @@ node scripts/loop.js --list-actions
   负向对照两条：① 假源码（定义+注释+一处调用）只许数出 1；② 往真文件 `test_futures.js` 加一行死 `skipCheck(...)` ⇒ 当场红、删掉即绿。
   ⚠ 必须**同时剥注释与字符串字面量**（本文件的负向对照示例就是含 `skipCheck(` 的源码文本；只剥注释会数到自己，实测第一版报"本文件 4 处"）。
   同批把动态三态网撒宽 +6 个便宜套件（单次都 ≤0.5s）；有意不加 `test_auth`（7.09s）与 `test_loop_ledger_facts`（26.5s，已在静态根守卫里）。
+- **N210（「守卫在**十二套**里」这句话此前**没人核**，而它已经漂了：实测 10 ≠ 12；2026-09-29）**：
+  `AGENTS.md` §0c 写「十二套」（**对的**，目录里正好 12 个 `test/test_loop*.js`），但**本文件 §九**同一句写着「**十套**」，
+  且它下面那份枚举真的只列了 10 个 —— 漏的正是 N103 的 `test_loop_round.js` 与 N113/N114 的 `test_loop_manual_cli.js`。
+  这个数此前**没有机器门**（`loop-rules`/`loop-phases`/`loop-chain-steps`/`loop-ledger-cap`/`loop-recent-days` 都进了 claim，唯独"几套守卫"没有）。
+  修法三件：① 文档改对（本文件 §九 十套 → **十二套** + 补两套进枚举；`test_loop_docs.js` 注释里的「十个」→ 十一）；
+  ② 加两条 claim `loop-guards-plan` / `loop-guards-agents` ↔ `loopGuardSuites()`＝`test/test_loop*.js` 的个数
+  （⚠ 正则要**锚到那句主张**：本文件别处还有历史 N 条目写着「八套」，那是当时事实、不该被拉平）；
+  ③ `test_loop_docs.js` 的 `SUITES` 清单加**闭合面守卫**（注释一直写着"要跟着套件面走"、还承认 N92 漏登记过一次，但**只是注释**）。
+  **顺手修掉一个静默通过的洞**：claim 解析器是 `parseInt(...)`，而 `Math.abs(NaN - w) > tol` **恒 false** ⇒ 值解不出来时那条 claim
+  **看着像核过了**。加这两条 claim 时当场踩到（文档写的是**中文数字**）⇒ 现在有 `cn2num()` + claim 的 `parse` 钩子，
+  且**解析不出来一律报错**（`Number.isFinite` 守卫）。
+  判据：`constraints --check` 通过、文档数字自检 **16 → 18 条**；**端到端负向对照**两条 —— 把方案那句改成「九套」⇒ exit 1 且点明「写 9，实测 12」
+  （AGENTS 那条仍绿 ⇒ 两条独立）、把 `test_loop_round.js` 从 `SUITES` 删掉 ⇒ `test_loop_docs.js` exit 1 且点明「漏：test_loop_round.js」；
+  `test_constraints.js` 补三条负向用例 ⇒ **100 → 104 项**；`npm run check` ⇒ exit 0。
 - **N209（壳缓存指纹把**数据根**耦合进了判据 ⇒ 克隆态两条假违例；2026-09-29 —— **N206/N207 那一节把它误判成"要动基线"**）**：
   `scripts/constraints.js` 的 `shellState()` 判「SHELL 条目是不是生成数据」用的是**解析出来的路径**
   （`path.relative(ROOT, p)` 以 `data` 开头），而 `resolveStatic` 跟 `DSH_DATA_DIR` 走（N179）⇒ 数据根被重定向时解析结果落在

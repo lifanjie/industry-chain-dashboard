@@ -58,8 +58,17 @@ section("2. 文档数字自检 —— 必须能报错，也必须不误报");
   chk("★ agents-budget：超一个字节 ⇒ 报错并提示「精简 / 搬去 docs/」", (() => { const r = C.agentsBudget(C.AGENTS_BUDGET + 1); return r.ok === false && /精简/.test(r.detail) && /docs\//.test(r.detail); })());
   chk("★ agents-budget：**读不到**也不许当通过（门禁自身故障）", C.agentsBudget(null).ok === false);
   /* ★ 2026-09-27：环路方案与 AGENTS.md 的工作树数字都进了 claim 表 ⇒ 逐条喂**假数字**必须报错（`ws-size` 那条是带宽 claim） */
-  const FALSE_DOC = { "loop-rules": "**表里就是这 99 条**", "loop-phases": "清单共 9 个", "loop-chain-steps": "（12 步收盘链）", "loop-ledger-cap": "保留最近 999 轮", "loop-recent-days": "`--recent-days`（默认 8）", "ws-size": "工作树（**不含** `.git` / `node_modules`）实测 **9999** 个文件 / **999** MB，其中 **3**%", "ws-code-mb": "真正的源码/配置/测试/文档只有 **999** MB" };
+  const FALSE_DOC = { "loop-rules": "**表里就是这 99 条**", "loop-phases": "清单共 9 个", "loop-chain-steps": "（12 步收盘链）", "loop-ledger-cap": "保留最近 999 轮", "loop-recent-days": "`--recent-days`（默认 8）", "loop-guards-plan": "守卫在**九套**里", "loop-guards-agents": "守卫在**九套**", "ws-size": "工作树（**不含** `.git` / `node_modules`）实测 **9999** 个文件 / **999** MB，其中 **3**%", "ws-code-mb": "真正的源码/配置/测试/文档只有 **999** MB" };
   Object.keys(FALSE_DOC).forEach(id => { const c = C.DOC_CLAIMS.filter(x => x.id === id)[0]; const r = c ? C.checkDocClaims({ [c.file]: FALSE_DOC[id] }, [c])[0] : { ok: false }; chk("★ 文档 claim `" + id + "` 抓到假数字", c != null && r.ok === false); });
+  /* ★ N210：claim 解析器此前有个**静默通过**的洞 —— `parseInt` 给 `NaN` 时 `Math.abs(NaN - w) > tol` 恒为 false。
+   *   加 `loop-guards-*`（这两句文档写的是**中文数字**：十二套）时正好踩到：正则认了、值解不出来。
+   *   现在"解析不出来"必须**报错**（门禁自身的故障不许当通过），中文数字也必须真的能解。 */
+  const numClaim = C.DOC_CLAIMS.filter(x => x.id === "loop-guards-agents")[0];
+  const nanRes = C.checkDocClaims({ "AGENTS.md": "守卫在**十十套**" }, [numClaim])[0];
+  chk("★ N210：claim 捕获到**解析不出**的数字 ⇒ 报错并点明「别让它静默通过」（NaN 不许当通过）",
+    nanRes.ok === false && /解析不出来/.test(nanRes.detail), nanRes.detail);
+  chk("★ N210：中文数字解析正确（十二=12 · 八=8 · ASCII 20 照收 · 十十=NaN 由上面那条兜）",
+    numClaim.parse("十二") === 12 && numClaim.parse("八") === 8 && numClaim.parse("20") === 20 && Number.isNaN(numClaim.parse("十十")));
 }
 
 section("3. 壳缓存指纹 —— 改壳必须升 CACHE（且不能把生成数据算进来）");

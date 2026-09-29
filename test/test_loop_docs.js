@@ -21,9 +21,20 @@ const chk = H.chk, sec = H.sec;
 
 const DOC = "docs/LoopEngineering方案.md";
 /* ⚠ 这份清单要**跟着套件面走**（N92 拆出 `test_loop_cleanup.js` 时就漏登记过一次：新套件里的守卫编号
- *   会"找不到"却没人知道是清单旧了）。判据 ② 的闭合面 = **十个不读本文档的环路套件**（`test_loop_docs.js`
- *   自己不列 —— 它在读的就是本文档，列进来等于自证）。 */
+ *   会"找不到"却没人知道是清单旧了）。判据 ② 的闭合面 = **十一个不读本文档的环路套件**（`test_loop_docs.js`
+ *   自己不列 —— 它在读的就是本文档，列进来等于自证）。
+ *   ★ N210：上面这句"要跟着套件面走"此前**只是注释、没有机器门** ⇒ 本节确实又漂了一次（方案 §九 写着"十套"
+ *   而仓库里是 12 套，漏的正是 N103 的 `test_loop_round.js` 与 N113 的 `test_loop_manual_cli.js`）。
+ *   现在下面那条 `chk` 把"清单 = 全部 `test_loop*.js` 减去本文档"钉死。 */
 const SUITES = ["test_loop.js", "test_loop_safety.js", "test_loop_round.js", "test_loop_regressions.js", "test_loop_calendar.js", "test_loop_report.js", "test_loop_ledger_view.js", "test_loop_cli.js", "test_loop_ledger_facts.js", "test_loop_manual_cli.js", "test_loop_cleanup.js"];
+{
+  const ALL_LOOP = fs.readdirSync(P("test")).filter(f => /^test_loop.*\.js$/.test(f));
+  const missLoop = ALL_LOOP.filter(f => f !== "test_loop_docs.js" && SUITES.indexOf(f) < 0);
+  const extraLoop = SUITES.filter(f => ALL_LOOP.indexOf(f) < 0);
+  chk("★ N210：核对面覆盖**全部**不读本文档的环路套件（清单漏登记过一次 ⇒ 那次新套件里的守卫编号成了「找不到」）",
+    ALL_LOOP.length >= 10 && missLoop.length === 0 && extraLoop.length === 0 && SUITES.length === ALL_LOOP.length - 1,
+    "套件面 " + ALL_LOOP.length + " 个 · 清单 " + SUITES.length + " 个" + (missLoop.length ? " · 漏：" + missLoop.join(",") : "") + (extraLoop.length ? " · 多：" + extraLoop.join(",") : ""));
+}
 
 /** **唯一实现**：从 §二 红线表抽出「守卫编号」与「实现符号」，逐个回套件 / 源码里核。
  *   纯函数（读盘与"文件在不在"都从参数注入）⇒ **负向用例可以喂合成的表**，不必改真文档。 */

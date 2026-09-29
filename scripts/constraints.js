@@ -111,6 +111,14 @@ function loopLedgerCap() {
 function loopRecentDays() {
   try { return require(path.join(ROOT, "src", "core", "loop_observe.js")).DEFAULT_RECENT; } catch (e) { return null; }
 }
+/** ★ N210：环路**守卫套件数** = `test/test_loop*.js` 的个数（唯一真相源 = 目录里真有的文件）。
+ *  为什么它值得一条 claim：这个数在两份文档里都出现过，而**此前没有任何机器门**核它 ——
+ *  实测已经漂了：`docs/LoopEngineering方案.md` §九 写着「十套」而仓库里是 **12 套**（漏的是 N103 的
+ *  `test_loop_round.js` 与 N113 的 `test_loop_manual_cli.js`，两份文档的枚举都没跟上）。
+ *  文档是给人 / 给 AI 的上下文：数错了，"守卫都在这儿"这句话就变成了没人核的假话。 */
+function loopGuardSuites() {
+  try { return fs.readdirSync(path.join(ROOT, "test")).filter(f => /^test_loop.*\.js$/.test(f)).length; } catch (e) { return null; }
+}
 /** `loop_core` 里出现过的 phase 名（`result.phase = …` 那些行）去掉只在 CLI 侧的 `dry`。
  *  ⚠ 词法扫描：`result.phase` 的赋值**改了写法**（例如常量表）会让这个数字掉下来 ——
  *  那是**响亮地报错**（文档写 8、实测 N），不是静默放过；改写法时同步改这里。 */
@@ -196,6 +204,15 @@ const DOC_CLAIMS = [
   { id: "loop-recent-days", file: "docs/LoopEngineering方案.md", re: /`--recent-days`（默认\s*(\d+)\s*）/g,
     what: "loop_observe.DEFAULT_RECENT（R6 的缺口窗口）",
     expect: () => { const n = loopRecentDays(); return n == null ? null : [n]; } },
+  /* ★ N210：守卫**套件数**（两份文档各一条）。加它的当天就抓到一处真漂移：本文件 §九 写着「十套」而实测 **12**
+   *   （漏 N103 的 round / N113 的 manual_cli）。⚠ 正则必须**锚到那句主张**：本文档里还有一处历史 N 条目
+   *   写着「**八套** + 站点下限」（那是当时的事实，属历史记录、**不该**被拉平）⇒ 只认 `守卫在**N 套**（里）`。 */
+  { id: "loop-guards-plan", file: "docs/LoopEngineering方案.md", re: /守卫在\*\*([一二三四五六七八九十]+|\d+)\s*套\*\*里/g, parse: cn2num,
+    what: "环路守卫套件数（`test/test_loop*.js` 的个数）",
+    expect: () => { const n = loopGuardSuites(); return n == null ? null : [n]; } },
+  { id: "loop-guards-agents", file: "AGENTS.md", re: /守卫在\*\*([一二三四五六七八九十]+|\d+)\s*套\*\*/g, parse: cn2num,
+    what: "环路守卫套件数（同一个实测值；AGENTS.md 是每轮注入 AI 的说明书）",
+    expect: () => { const n = loopGuardSuites(); return n == null ? null : [n]; } },
   /* ★ 2026-09-27（用户点名）：**高波动数字**也要进 claim —— 用**带宽**，不是写死。
    *   口径的唯一实现是 `scripts/ws_size.js`（正文那句"工作树（不含 .git / node_modules）"就是它）。
    *   带宽：文件 ±12 / MB ±2 / 占比 ±1 点 / 源码 MB ±1（**2026-09-27 由 ±25/±10/±3 收窄**，
@@ -349,6 +366,19 @@ function compareRoadmap(cur, base) {
   return { violations: v, notes: n };
 }
 
+/** 中文数字 → 整数（只支持文档里真用到的写法：一~九十九，例如「十」「十二」「二十」「八」）。
+ *  ★ N210：两份文档的**套件数**写的是中文数字（「守卫在**十二套**里」），而 claim 的解析器只认 ASCII 数字 ——
+ *  这正是加 `loop-guards-*` 时当场踩到的：正则只认 `\d+` ⇒ 报"找不到那句话"（假红）。
+ *  ⚠ 而如果只是把正则放宽、不解析，`parseInt("十二")` = NaN ⇒ `Math.abs(NaN - 12) > tol` 是 **false**
+ *  ⇒ **静默通过**（门禁自己的故障当成了通过）。所以下面加了 `Number.isFinite` 守卫。 */
+function cn2num(s) {
+  const t = String(s).trim();
+  if (/^\d+$/.test(t)) return parseInt(t, 10);
+  const D = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+  const m = /^([一二三四五六七八九])?十([一二三四五六七八九])?$/.exec(t);
+  if (m) return (m[1] ? D[m[1]] : 1) * 10 + (m[2] ? D[m[2]] : 0);
+  return D[t] || NaN;
+}
 /** 逐条 claim 求值 → [{id, ok, detail}]（纯逻辑：doc 文本由调用方给，故可离线喂假数据单测） */
 function checkDocClaims(docs, claims) {
   const out = [];
@@ -368,7 +398,11 @@ function checkDocClaims(docs, claims) {
     const bads = [];
     hits.forEach(mm => want.forEach((w, i) => {
       if (w == null) return;
-      const got = parseInt(mm[i + 1], 10);
+      const raw = mm[i + 1];
+      const got = typeof c.parse === "function" ? c.parse(raw) : parseInt(raw, 10);
+      /* ★ N210：解析不出来**必须报错**（默认 `parseInt` 给 NaN，而 `NaN > tol` 恒 false ⇒ 会让整条 claim 静默通过）。
+       *   这是门禁自身的故障，不能当通过 —— 与上面"取不到实测值"同一条纪律。 */
+      if (!Number.isFinite(got)) { bads.push(c.file + " 里那个数字解析不出来（捕获到「" + raw + "」）——别让它静默通过"); return; }
       /* ★ 容差：**高波动**的数字（如 require 处数——每加一个 .js 就变）必须给带宽，
        *   否则"每加一个文件就要改一次文档"⇒ 规矩退化成流程噪音（与 lint 的 TOLERANCE=5 同一个道理）。
        *   带宽只放宽"轻微滞后"，**真正的陈旧照样抓得住**：原缺陷是文档写 149、实测 168（差 19 > 10）。 */
