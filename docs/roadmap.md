@@ -1420,3 +1420,39 @@ PS 重定向 + `--json` ⇒ **四种一致 = 0**；再连打 **15 次**（每次
 **还剩什么**：① CLI 级虚拟仓库那条待拍板；② `test_loop_ledger_facts.js` / `test_loop_ledger_view.js` / `test_loop_report.js` 800 行硬顶；
 ③ `test_cyq.js` 手工档那 2 处数据条件 `skipCheck`；④ 上游数据侧不变；⑤ JSON 机器面「等待项那一档」（N218 留的：`hints` 键仍缺 —— 实测 `--once --json` 整份输出里 `hints` 字样 **0 处**；不过 `waits`/`executed[].wait` 已带各动作的等待原因，价值待重估）；
 ⑥ `assert-counts` 提示 **3** 条棘轮偏松（`test_loop_cli.js` 29→35、`test_loop_manual_cli.js` 25→31、`test_data_state_counts.js` 5→18）—— 收紧要写门禁基线，**待授权**。
+
+## 四百一十六、环路**自己的标志面**没有任何门：`--help` / `KNOWN` / 拒绝信息 / 解析字面量 四方对拍（N221）（2026-09-29）
+
+**起点（本轮观察）**：`node scripts/loop.js --once --dry --health-session=auto` ⇒ 第 49 轮 · 诊断 **6 条**（blocker 0 / warn 2 / info 4）·
+计划 **3 个动作**（全 `agent.dossier`）· 退出码 **0**；`npm run loop:status` ⇒ 台账 **48 轮** · 需要人工确认 **4 项** · 最近 10 轮 = 9 `blocked` + 1 `failed`。
+
+**怎么发现的**：N216 给「环路印出来的**别人的**命令」（`node x.js` / `npm run x` / 它们的标志）加了门之后，顺着问一句：
+**它自己的标志呢？** 写探针把四个面逐字对拍（真扫，不是看注释）：
+
+| 面 | 实测 |
+|---|---|
+| `--help` 的**选项列** | **30** 个 |
+| 解析器的 `KNOWN` 数组 | **30** 个 |
+| 拒绝未知标志时印的「可用：」列表 | **30** 个（`--no-such-flag` ⇒ **exit 2**） |
+| 源码里解析处用到的 `"--flag"` 字面量 | **29** 个 + `-h` 别名 |
+
+⇒ **四方一致，今天没有既存缺陷**；但**没有任何判据盯着它**：加个标志忘了改 `--help`、或改了 `--help` 忘了进 `KNOWN`
+（前者让照抄的人撞 exit 2、后者让功能隐形）都能静默漂移。文档面也扫了一遍（AGENTS.md / `deploy.md` / 方案 / roadmap）：
+提到 `loop.js` 的行里出现的 **3** 处标志**全是别的命令**的（`snapshot.js --loop`、`systemctl --no-pager`）⇒ 文档面亦无真漂移。
+
+**过程中吃到两个「假标志」（必须写进判据的自测，否则这条门自己会出噪音）**：
+① `--fast` —— 来自 `--deep` 那行散文「改动落到选股链时加跑 `test_picks --fast`」（那是**别人命令**的标志）；
+② `-run` —— 来自 `--merge-conflicts` 的续行「默认 **dry-run** 不写盘」。
+⇒ 唯一正确的解析是「**只取缩进 2+ 空格行的选项列** = 行首连续标志 token，遇到说明文字就停」，而不是整行/全文扫 `--flag`。
+
+**判据**：`test/test_loop_cli.js` 新增 §34 三条 —— ①`--help` 选项列 ↔ `KNOWN` **集合完全一致**（两侧 ≥25，防扫描面缩水）；
+②拒绝信息的「可用：」列表 == `KNOWN`，且**解析字面量**都在 `KNOWN` 里（没有「解析了但会被拒」的死标志；`-h` 只该出现在别名两侧）
+—— 判据本身要求 `--no-such-flag` 退出码为 **2**；③**自测**：合成的 KNOWN 外标志必须被解析出来（否则①恒真）、
+**真 help 文本**里的 `--fast` / `-run` 不许被当选项、`--deep` 那行必须只解析出 `--deep`。⇒ 该套件 **35 → 38 项全通过**。
+
+**顺带复核（三态普查）**：这道门正好落在我最近三轮动过的两套件上，于是把 `npm run survey:3state` 跑了一遍：
+**套件数 25 · 三态一致 25 · 不一致 0**（exit 0；`test_loop_cli.js` 三态都是 **38 项 / 0 失败**，`test_loop_docs.js` 三态都是 22/0）。
+
+**还剩什么**：① CLI 级虚拟仓库那条待拍板；② `test_loop_ledger_facts.js` / `test_loop_ledger_view.js` / `test_loop_report.js` 800 行硬顶；
+③ `test_cyq.js` 手工档那 2 处数据条件 `skipCheck`；④ 上游数据侧不变；⑤ JSON 机器面「等待项那一档」（价值待重估，见 §四百一十五）；
+⑥ `assert-counts` 提示 **4** 条棘轮偏松（`test_loop_cli.js` 29→38、`test_loop_docs.js` 17→22、`test_loop_manual_cli.js` 25→31、`test_data_state_counts.js` 5→18）—— 收紧要写门禁基线，**待授权**。

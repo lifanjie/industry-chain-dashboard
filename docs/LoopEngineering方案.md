@@ -1097,6 +1097,19 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N221（环路**自己的标志面**没有任何门：`--help` / `KNOWN` / 拒绝信息 / 解析字面量 四方对拍；2026-09-29）**：
+  N216 给"环路印出来的**别人的**命令"加了门，可**它自己的标志**没有门 —— 而 `--help` 是运维 agent 的第一眼
+  （照抄一个印着却不接受的标志只会得到 exit 2，很容易被读成"我参数写错了"）。逐字对拍四个面实测：
+  `--help` 选项列 **30** · `KNOWN` **30** · 拒绝时的「可用：」列表 **30**（`--no-such-flag` ⇒ exit 2）· 解析字面量 **29** + `-h` 别名
+  ⇒ **四方一致、无既存缺陷**，但没有任何判据盯着（加标志忘改 help / 改 help 忘进 `KNOWN` 都能静默）。
+  过程中吃到两个**假标志**（写进自测）：`--fast`（来自 `--deep` 那行散文里的 `test_picks --fast`）、
+  `-run`（来自 `--merge-conflicts` 续行的 `dry-run`）⇒ 正确解析是"**只取缩进 2+ 空格行的选项列**（行首连续标志 token，
+  遇说明文字即停）"，不是整行扫 `--flag`。文档面（AGENTS.md / `deploy.md` / 方案 / roadmap）也扫了：3 处命中全是别的命令的
+  （`snapshot.js --loop`、`systemctl --no-pager`）⇒ 无真漂移。
+  判据：`test/test_loop_cli.js` §34 三条（①help ↔ `KNOWN` 集合完全一致、两侧 ≥25；②「可用：」列表 == `KNOWN` 且解析字面量都在其中、
+  `-h` 只在别名两侧、退出码 2；③自测：合成的 KNOWN 外标志必须被抓、**真 help 文本**里的 `--fast`/`-run` 不许被当选项、
+  `--deep` 那行只解析出 `--deep`）⇒ **35 → 38 项全通过**。顺带跑 `npm run survey:3state` 复核三态：
+  **25 套件 · 三态一致 25 · 不一致 0**（`test_loop_cli.js` 三态都 38/0）。
 - **N220（文档管 `--once --json` 顶层叫「退出码的解释」，可它**自己不含那个码**、而且**全仓没有门**核它；2026-09-29）**：
   顺着 N219（退出码的唯一实现）核对方案 §七 那一块时发现两件事：① 它列着
   `{rounds, blocked, unsafe, failed, hardDataFail, ledgerNotWritten, parkedRounds, conflicts}`，**不含那个码本身** ⇒

@@ -320,6 +320,52 @@ chk("★ N220：`--once --json` 顶层必须带 `exitCode` 且**等于进程真�
   !!jZ220 && !!jB220 && jZ220.exitCode === 0 && rB220.status === 4 && jB220.exitCode === 4 && jB220.blocked === 1,
   "真码 0/" + rB220.status + " · 载荷 " + JSON.stringify(jZ220 && jZ220.exitCode) + "/" + JSON.stringify(jB220 && jB220.exitCode) + " · blocked=" + (jB220 && jB220.blocked));
 
+/* ---------------- 34. ★ N221：环路**自己的标志面**三方对拍（--help ↔ KNOWN ↔ 拒绝信息 ↔ 解析字面量） ----------------
+ * 为什么加：N216 给"环路印出来的**别人的**命令"（`node x.js` / `npm run x` / 它们的标志）加了门，
+ *   可**它自己的标志**此前没有任何门 —— 而 `--help` 是运维 agent 的第一眼（照抄一个印着却不接受的标志
+ *   只会得到 exit 2，很容易被读成"我参数写错了"）。N60 那类"静默忽略"是它的近邻。
+ *   实测（2026-09-29，真扫）：三方今天**完全一致**（KNOWN 30 · help 30 · 拒绝信息 30 · 解析字面量 29 + `-h` 别名），
+ *   即本轮**没有既存缺陷** —— 这道门防的是下一次（加标志忘了改 help / 改了 help 忘了进 KNOWN）。 */
+sec("34. ★ N221 · 环路自己的标志面：`--help` 的选项列 / KNOWN / 拒绝信息 / 解析字面量 必须同一套");
+const LOOPSRC221 = fs.readFileSync(P("scripts", "loop.js"), "utf8");
+const KNOWN221 = JSON.parse("[" + LOOPSRC221.match(/const (?:KNOWN\w*)\s*=\s*\[([\s\S]*?)\]/)[1].replace(/\s+/g, " ") + "]");
+/** 唯一实现：从 `--help` 里取**选项列**的标志 —— 只认缩进 2+ 空格的行的**开头连续**标志 token，遇到第一个
+ *  不像标志的 token 就停。这一步是必需的：散文里的 `test_picks --fast` 与 `dry-run` 都会被
+ *  "整行扫 `--flag`"的写法误抓（实测第一版就抓出 `--fast`、`-run` 两个**假标志**）。 */
+function helpFlags221(helpText) {
+  const out = [];
+  String(helpText).split(/\r?\n/).forEach(L => {
+    if (!/^\s{2,}\S/.test(L)) return;
+    for (const raw of L.trim().split(/\s+/)) {
+      const t = raw.replace(/,$/, "");
+      if (/^--[a-z][a-z0-9-]*(=.*)?$/.test(t) || t === "-h") out.push(t.replace(/=.*$/, ""));
+      else break;                                          /* 选项列结束（后面是说明文字） */
+    }
+  });
+  return Array.from(new Set(out));
+}
+const helpTxt221 = txt(run(["--help"]));
+const helpF221 = helpFlags221(helpTxt221);
+const badRej221 = run(["--no-such-flag"]);
+const errF221 = (() => { const m = txt(badRej221).match(/可用：([\s\S]*)/); return m ? Array.from(new Set(m[1].match(/--[a-z][a-z0-9-]*|-h/g) || [])) : []; })();
+const lits221 = Array.from(new Set([...LOOPSRC221.matchAll(/["'](--[a-z][a-z0-9-]*)["']/g)].map(m => m[1])));
+const miss221 = KNOWN221.filter(x => helpF221.indexOf(x) < 0), extra221 = helpF221.filter(x => KNOWN221.indexOf(x) < 0);
+chk("★ N221：`--help` 的选项列与 KNOWN **集合完全一致**（印了不接受 ⇒ 照抄的人撞 exit 2；接受了却不印 ⇒ 功能隐形），两侧都 ≥25 个（守卫不许空转）",
+  KNOWN221.length >= 25 && helpF221.length >= 25 && miss221.length === 0 && extra221.length === 0,
+  "KNOWN " + KNOWN221.length + " / help " + helpF221.length + (miss221.length ? " / **help 缺**：" + miss221.join(",") : "") + (extra221.length ? " / **help 多**：" + extra221.join(",") : ""));
+chk("★ N221：拒绝未知标志时印的「可用：」列表 == KNOWN，且**解析处用到的字面量**都在 KNOWN 里（没有「解析了但会被拒」的死标志；`-h` 是别名，只该出现在 KNOWN 与 help 两侧、不出现在解析字面量里）",
+  errF221.length === KNOWN221.length && KNOWN221.every(x => errF221.indexOf(x) >= 0) && badRej221.status === 2 &&
+  lits221.length >= 25 && lits221.every(x => KNOWN221.indexOf(x) >= 0) && lits221.indexOf("-h") < 0,
+  "拒绝信息 " + errF221.length + " 个 / 字面量 " + lits221.length + " 个 / 死标志：" + (lits221.filter(x => KNOWN221.indexOf(x) < 0).join(",") || "无") + " / 退出码 " + badRej221.status);
+chk("★ N221 自测（守卫不许空转）：①「印了一个 KNOWN 里没有的标志」必须被解析出来（否则第①条恒真）；② **真 help 文本**里的散文标志（`test_picks --fast`、`dry-run`）**不许**被当成选项 —— 否则判据会被噪音喂红",
+  (() => {
+    const fake = helpFlags221("  --bogus-flag   说明文字\n  --once          跑一轮");
+    return fake.indexOf("--bogus-flag") >= 0 && fake.indexOf("--once") >= 0 && fake.filter(x => KNOWN221.indexOf(x) < 0).length === 1 &&
+      helpF221.indexOf("--fast") < 0 && helpF221.indexOf("-run") < 0 &&
+      helpFlags221("  --deep                  改动落到选股链时加跑 test_picks --fast").join(",") === "--deep";
+  })(),
+  "合成 ⇒ " + JSON.stringify(helpFlags221("  --bogus-flag   说明\n  --once          跑一轮")) + " / 真 help 里 --fast=" + (helpF221.indexOf("--fast") >= 0) + " -run=" + (helpF221.indexOf("-run") >= 0));
+
 /* ---------------- 30. 本节已搬到 `test/test_loop_ledger_facts.js`（N99：那一类判据数的是"从盘上读到的事实"，与命令面分开） ---------------- */
 /* ---------------- 31. 本节已搬到 `test/test_loop_ledger_facts.js`（N99：那一类判据数的是"从盘上读到的事实"，与命令面分开） ---------------- */
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
