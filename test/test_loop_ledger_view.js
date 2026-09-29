@@ -27,8 +27,7 @@ sec("N47 · `--status`：**回滚了但活留下了**要说清（只印「已回
 const tmp47 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep47-"));
 const d47 = path.join(tmp47, "data"), botDir47 = path.join(d47, "loop_botched");
 fs.mkdirSync(botDir47, { recursive: true });
-const patch47 = path.join(botDir47, "round-1.patch");
-fs.writeFileSync(patch47, "--- a/x\n+++ b/x\n", "utf8");
+const patch47 = path.join(botDir47, "round-1.patch"); fs.writeFileSync(patch47, "--- a/x\n+++ b/x\n", "utf8");
 const gone47 = path.join(botDir47, "round-2.patch");                 /* 台账说有、磁盘上**故意**没有 */
 const st47 = (dir) => { const r = require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--status", "--dir=" + dir], { encoding: "utf8" }); return String((r.stdout || "") + (r.stderr || "")); };
 const R47 = (over) => Object.assign({ at: "2026-09-27T00:00:00.000Z", phase: "failed", issues: [], executed: [],
@@ -51,8 +50,7 @@ chk("★ N47：表格那两行也要能一眼扫出来（`已回滚·有留证` 
   /\*\*已回滚·有留证\*\*/.test(out47) && /\*\*回滚·留证失败\*\*/.test(out47));
 chk("★ N47：老轮次（回滚了但没留证记录）单独说明 ⇒ 别让人去 `loop_botched/` 里找一个不存在的副本",
   /另有 1 轮 `已回滚`但\*\*没有留证记录\*\*/.test(out47), (out47.split("\n").filter(l => /另有/.test(l))[0] || "").trim().slice(0, 130));
-const d47b = path.join(tmp47, "data-b");
-fs.mkdirSync(d47b, { recursive: true });
+const d47b = path.join(tmp47, "data-b"); fs.mkdirSync(d47b, { recursive: true });
 CO.saveLedger(d47b, { version: 1, rounds: [R47({ n: 1, phase: "verified", git: { reverted: false, committed: true, sha: "0".repeat(40) } })] }, {});
 const out47b = st47(d47b);
 chk("★ N47 负向：没有任何留证记录 ⇒ 那三句都不出现（守卫不许空转：同一段代码在上面的台账里**全都出现过**）",
@@ -86,8 +84,7 @@ const ap48 = clean48(["--apply"]);
 chk("★ N48（负向）：**`--apply` 也不许删它**（进了删除计划就是丢唯一副本）—— 报告照印、文件仍在、也不该出现在删除清单里",
   fs.existsSync(path.join(bd48, "round-1.patch")) && fs.existsSync(path.join(bd48, "round-9.patch")) && /loop_botched\//.test(ap48.out) &&
   !/^\s*·\s*\[.*loop_botched/m.test(ap48.out), "exit " + ap48.code + " / 删除清单里出现 loop_botched=" + /^\s*·\s*\[.*loop_botched/m.test(ap48.out));
-const tmp48b = fs.mkdtempSync(path.join(os.tmpdir(), "loopbotched-b-"));
-fs.mkdirSync(path.join(tmp48b, "scripts"), { recursive: true });
+const tmp48b = fs.mkdtempSync(path.join(os.tmpdir(), "loopbotched-b-")); fs.mkdirSync(path.join(tmp48b, "scripts"), { recursive: true });
 fs.copyFileSync(P("scripts", "cleanup.js"), path.join(tmp48b, "scripts", "cleanup.js"));
 fs.mkdirSync(path.join(tmp48b, "data"), { recursive: true });
 const out48b = clean48([], tmp48b).out;
@@ -133,8 +130,7 @@ chk("★ N50：坏 `n`（`normalizeRound` 不管它）不许把轮号毒成 `NaN
   LL50.nextRound([{ n: "x" }, { n: 3 }, null, {}]) === 4 && isFinite(LL50.nextRound([{ n: null }])),
   "nextRound([{n:'x'},{n:3}])=" + LL50.nextRound([{ n: "x" }, { n: 3 }]));
 const tmp50 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep50-"));
-const d50 = path.join(tmp50, "data");
-fs.mkdirSync(d50, { recursive: true });
+const d50 = path.join(tmp50, "data"); fs.mkdirSync(d50, { recursive: true });
 CO.saveLedger(d50, { version: 1, rounds: cap50.map(x => Object.assign({ at: "2026-09-01T00:00:00.000Z", phase: "noop",
   issues: [], executed: [], counts: { blocker: 0, warn: 0, info: 0 }, verify: null, ledger: { ok: true, error: null }, git: {} }, x)) }, {});
 const nums50 = [];
@@ -166,20 +162,17 @@ chk("★ N51 负向：没到上限 ⇒ `firstRound` 就是第 1 轮（不许谎�
   const w = LL51.saveLedger(d, { version: 1, rounds: [mk51(1), mk51(2)] }, { cap: 3 });
   return w.firstRound === 1 && LL51.loadLedger(d, {}).firstRound === 1;
 })());
-const d51s = path.join(tmp51, "data-status");
-fs.mkdirSync(d51s, { recursive: true });
+const d51s = path.join(tmp51, "data-status"); fs.mkdirSync(d51s, { recursive: true });
 fs.writeFileSync(path.join(d51s, "loop_log.json"), JSON.stringify({ version: 1, detailFrom: 6, rounds: [6, 7, 8, 9].map(mk51) }), "utf8");
 const st51 = (dir) => { const r = require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--status", "--dir=" + dir], { encoding: "utf8" }); return { code: r.status, out: String((r.stdout || "") + (r.stderr || "")) }; };
 const out51 = st51(d51s);
 chk("★ N51（端到端）：`--status` 说明「最早的 1..5 轮已被裁掉」并指出证据只剩 `loop_briefs/`（老台账没这字段也能看出来）",
   /共 4 轮，现存第 6 轮起（上限裁过）/.test(out51.out) && /最早的 1\.\.5 轮已被裁掉/.test(out51.out) && /loop_briefs\/round-N\.md/.test(out51.out) &&
   /--only=briefs/.test(out51.out), (out51.out.split("\n").filter(l => /上限裁过|已被裁掉/.test(l))[0] || "").trim().slice(0, 140));
-const d51n = path.join(tmp51, "data-noTrim");
-fs.mkdirSync(d51n, { recursive: true });
+const d51n = path.join(tmp51, "data-noTrim"); fs.mkdirSync(d51n, { recursive: true });
 fs.writeFileSync(path.join(d51n, "loop_log.json"), JSON.stringify({ version: 1, firstRound: 1, rounds: [mk51(1)] }), "utf8");
 chk("★ N51 负向：没被裁过的台账**一句都不许出现**（不空转、不吓人）", !/已被裁掉/.test(st51(d51n).out) && st51(d51n).code === 0);
-const d51r = path.join(tmp51, "data-run");
-fs.mkdirSync(d51r, { recursive: true });
+const d51r = path.join(tmp51, "data-run"); fs.mkdirSync(d51r, { recursive: true });
 LL51.saveLedger(d51r, { version: 1, rounds: [1, 2, 3].map(mk51) }, {});
 const logs51 = [];
 for (let i = 0; i < 2; i++) {
@@ -626,8 +619,18 @@ chk("★ N189（真台账不变量，不依赖生产数据长什么样）：**�
     const last = ((led || {}).rounds || []).filter(r => r.phase === "blocked").slice(-1)[0];
     if (!last) return true;   /* 没有 blocked 轮 ⇒ 判不了（不许空转成失败） */
     return !((last.droppedByDirty || []).length + (last.droppedGitUnsafe || []).length) || !/而\*\*没有可用动作\*\*/.test(A58b(led, {}).join(" ")); })());
-chk("★ N143：老记录（`executed` 有 `pending` 但**没写 `wait`**）⇒ 只许说「台账没记在等谁」，**不许猜**成某一个闸门（`wait` 是 N105 才如实记的）",
-  (() => { const a = agg143({ plan: ["agent.dossier"], executed: [{ action: "agent.dossier", status: "pending" }] });
+/* ★ N217：`blocked` 的成因分档必须按**窗口内每一轮**统计（旧文案只印最近那轮的成因 ⇒ 9 轮被全归到一个成因上）。 */
+{
+  const mk217 = (n, over) => mk132(n, Object.assign({ phase: "blocked", unactionableBlockers: 1 }, over || {})),
+    w217 = { plan: ["agent.dossier"], executed: [{ action: "agent.dossier", status: "pending", wait: "agent" }] }, s217 = { plan: [], executed: [], droppedByDirty: ["a.js"] };
+  const mix217 = A58b({ rounds: [mk217(1, w217), mk217(2, s217), mk217(3, w217), mk217(4, s217)] }, {}).join(" ");
+  chk("★ N217：4 轮 blocked、两种成因各 2 ⇒ 先给**成因分档**（各自点名轮号）再讲最近那一轮",
+    /最近 4 轮里有 4 轮 `blocked`/.test(mix217) && /成因分档：/.test(mix217) && /起点状态挡下 2 轮（第 2、4）/.test(mix217) && /等待型动作[^；]*2 轮（第 1、3）/.test(mix217), mix217.slice(0, 210));
+  const all217 = A58b({ rounds: [1, 2, 3, 4].map(n => mk217(n, s217)) }, {}).join(" ");
+  chk("★ N217 负向（守卫不许空转）：4 轮**全**起点挡下 ⇒ 分档里不许再出现「等待型动作」（不是照抄上一句）",
+    /起点状态挡下 4 轮（第 1、2、3、4）/.test(all217) && !/等待型动作/.test(all217), all217.slice(0, 170));
+}
+chk("★ N143：老记录（`executed` 有 `pending` 但**没写 `wait`**）⇒ 只许说「台账没记在等谁」，**不许猜**成某一个闸门（`wait` 是 N105 才如实记的）",  (() => { const a = agg143({ plan: ["agent.dossier"], executed: [{ action: "agent.dossier", status: "pending" }] });
     return /台账没记在等谁×1/.test(a) && !/agent\/人工|开闸|时钟/.test(a); })(),
   agg143({ plan: ["agent.dossier"], executed: [{ action: "agent.dossier", status: "pending" }] }).slice(0, 160));
 chk("★ N152：**混着几种成因**时不许把 N 个全说成在等某一种 —— 12 个「预算不足」（`wait:\"clock\"`）+ 1 个「等开闸」要报成「13 个（时钟/自愈类×12 · 开闸×1）」",

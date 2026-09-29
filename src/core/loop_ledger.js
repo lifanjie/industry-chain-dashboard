@@ -270,6 +270,21 @@ function waitCountsOf(items) {
   return out;
 }
 
+/** ★ N217：一条 `blocked` 轮次的**成因分档**（只认台账里已有的证据，绝不猜）。
+ *   为什么需要：聚合句此前只把**最近那一轮**的成因印出来（"它那一轮…"），而前半句是"最近 N 轮里有 M 轮 blocked"
+ *   ⇒ 读的人会把这 M 轮**全**归到那一个成因上。实测（真台账第 39–48 轮）：9 轮 blocked 里只有 **3** 轮
+ *   （40/44/48）是起点状态挡下，另外 **6** 轮（39/41/42/43/45/47）是"计划里只有 `agent.*`、执行全是 pending"。
+ *   返回 `"start"`（起点状态挡下，动作根本没进计划）| `"waiting"`（有计划动作、全在等）| `"none"`（真没有可用动作）| `"other"`。 */
+function blockedCause(r) {
+  const rec = r || {};
+  const pend = (rec.executed || []).filter(x => x && (x.status === "pending" || x.status === "deferred" || x.status === "skipped"));
+  const drop = (rec.droppedByDirty || []).length + (rec.droppedGitUnsafe || []).length;
+  if (!(rec.plan || []).length && drop) return "start";
+  if (pend.length) return "waiting";
+  if (!(rec.plan || []).length) return "none";
+  return "other";
+}
+
 /** ★ N144：**数据根里的环路留证存量** —— 五类"现场文件"，此前**没有任何视图**提到它们
  *  （实测 2026-09-28：临时根里放一份 `.corrupt-*`、一份 `.tmp`、一份 `.shape-*`，`--status`（人看 + JSON）
  *   与 `cleanup.js` **一个字都没有**；本仓对 `backups/` 正是用"判据碰不到的字节"批评这一类）。
@@ -598,8 +613,15 @@ function attentionItems(led, opts) {
       : (dDirty || dGit)
         ? "有 blocker 而**它那一轮的动作被起点状态挡下**（起点脏 " + dDirty + " 条 / git 读不到 " + dGit + " 条）—— **不是「没有可用动作」**"
         : "有 blocker 而**没有可用动作**";
-    need.push("最近 " + win.length + " 轮里有 " + blk.length + " 轮 `blocked`（" + why1 + " ⇒ 不是收敛、需要人/agent）：最近第 " +
-      roundLabel(b1) + " 轮" + bn);
+    /* ★ N217：**先给窗口内的成因分档**（各自点名轮号），再讲最近那一轮的细节 —— 旧文案只有后半句，
+     *   于是"最近 10 轮里有 9 轮 blocked"被读成"这 9 轮全是被起点状态挡下的"（实测只有 3 轮是）。 */
+    const CAUSE_WORD = { start: "起点状态挡下", waiting: "计划里只有等待型动作（pending/deferred/skipped）", none: "真的没有可用动作", other: "其它" };
+    const buckets = { start: [], waiting: [], none: [], other: [] };
+    blk.forEach(r => { buckets[blockedCause(r)].push(roundLabel(r)); });
+    const dist = Object.keys(buckets).filter(k => buckets[k].length)
+      .map(k => CAUSE_WORD[k] + " " + buckets[k].length + " 轮（第 " + buckets[k].join("、") + "）").join("；");
+    need.push("最近 " + win.length + " 轮里有 " + blk.length + " 轮 `blocked`（成因分档：" + dist + " ⇒ 不是收敛、需要人/agent）。最近第 " +
+      roundLabel(b1) + " 轮" + bn + "：" + why1);
   }
   if (shapeBad) need.push("台账里有 " + shapeBad + " 轮**形状不对**（`issues`/`executed` 不是数组）⇒ 已按**最小骨架**读：那几轮的细节**不可信**" +
     ((o.ledgerTrouble || {}).shapeEvidence ? "（原件另存 " + String((o.ledgerTrouble || {}).shapeEvidence) + "）" : "（原件**没有**副本，别再动它）"));
