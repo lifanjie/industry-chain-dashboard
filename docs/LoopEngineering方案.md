@@ -331,12 +331,15 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   `[...]` 比元素 0、`|null` 允许 null）⇒ 加字段/改名要同时改这里，否则那一节会红；也别在这里抄第二份清单：
   ★ N249：`latest` 多两格 —— `carriedFrom` = 搬移来源日 → 各多少行、`carriedCrossDay` = 其中**跨日**的行数；
   ★ N250：还有 `src` = **逐行**口径分布（文件级的 `flowSources` 在**老存档**里可能是矛盾值 ⇒ 唯一判据在 `loop_diag_conds.flowSourceTruth`，读数以逐行源为准）；
-  ★ N257：`server` 还有 `dirsUnreadable`/`filesUnreadable` = 扫源码时被**静默跳过**的目录/文件数（>0 ⇒ `stale:false` **不是结论**，由规则 `server.stale` 报「判不了」）
+  ★ N257：`server` 还有 `dirsUnreadable`/`filesUnreadable` = 扫源码时被**静默跳过**的目录/文件数（>0 ⇒ `stale:false` **不是结论**，由规则 `server.stale` 报「判不了」）；
+  ★ N259：`live` 的 `marketLatest` 多一格 `notFile`（名字在但那**不是文件** ⇒ 不是"快照新鲜"）；`snapshotFail.count` 为 `null` = **读不到**（别当 0 条）；
+  ★ N259：`products` 多一格 `notFile`（**非普通文件**的产物名 —— ⚠ **只登记不改判据**：真根 `data/sentiment/` 是合法的**目录**产物，
+  第一版把非文件一律当"没有产物"⇒ 当场在真根误报一个 `chain.product-missing` blocker）
   `{at, recentDays, history{dates, first, last, scanned, coverage{days, trading, covered, nonTrade, missing}},
   flow{dates, scanned, maxRows, gaps, errors, daysWithGaps[{date, rows, missing, carried, nonTrade, calSrc}], gapDates, errorDates},
   latest{date, rows, missing, carried, carriedCrossDay, carriedFrom, src, nonTrade, calSrc}|null,
-  products{steps, items[{key, label, ageDays, lagDays, newest, oldestKey}], missing, stale, lagging},
-  live{marketLatest{ageSec, size}, snapshotFail{count}}, health{level, headline}|null,
+  products{steps, items[{key, label, ageDays, lagDays, newest, oldestKey}], missing, notFile, stale, lagging},
+  live{marketLatest{ageSec, size, notFile}, snapshotFail{count}}, health{level, headline}|null,
   server{started, at, pid, port, alive, codeFiles, newer, newestMs, newest, newerList, dirsUnreadable, filesUnreadable, stale}|null,
   thresholds{staleWarnDays, staleErrDays, lagWarnDays}}`
   ⚠ 只装**有缺口**的天（`flow.days` 在真数据根上是 19 条 ≈5.1KB，整段灌进台账会把每轮记录顶大一倍）：
@@ -1108,6 +1111,18 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N259（`statSync` 不查 `isFile()`：live 面把**目录**读成"快照 0 秒前"、失败清单读不到却报"0 条"；⚠ 我第一版还在真根误报过一个 blocker；2026-09-30）**：
+  ① 实测：把产物名**建成目录** ⇒ 旧实现 `live.marketLatest` 报「快照 **0 秒前**」（假新鲜）、
+  `snapshot_fail.txt`（目录）读不到却报「未归档失败清单 **0 条**」（假零）——两处都是 `fs.statSync` 对目录同样成功 + 没查 `isFile()`。
+  ② ⚠ **第一版改错了**：我把"非文件"一律按**没有产物**算 ⇒ `--dry` 当场在**真根**上变成 **9 条（blocker 1）**：
+  `chain.product-missing`（`sentiment`）+ 多一个动作 —— 而 `data/sentiment/` 是**合法的目录产物**（步骤表写着 `sentiment/YYYYMMDD.json`）
+  ⇒ 判据错在**我**，不在数据。**纠正**：`scanProducts` 仍按"存在"算（目录也有 mtime），只**登记** `notFile`
+  （item / 每步 / 顶层三处）并在"产物偏旧"那档如实说"mtime 是**目录的**、`sentiment` 那种本来就是目录"⇒ **判据一个字不改**。
+  ③ live 那一半保留严格口径：`marketLatest` 非文件 ⇒ `notFile:true` + `mtime/ageSec/size` 全 `null`；`snapshot_fail.txt` 只把 **ENOENT** 当 0、其余 `count: null`（判不了）。
+  ④ 判据：`test_loop_calendar.js` 55 → **58 项全通过**（含**真根回归守卫**：`sentiment` 必须在 `notFile` 里、**不许**在 `missing` 里）；
+  **负向对照实测**：还原 live 半的 `isFile()` ⇒ 第二条红；把"非文件按没有产物算"喂回 ⇒ 第一条红。
+  真根 `--dry` 回到 **8 条（blocker 0）**；`lint` ✓ · **`npm run check` 退出码 0**。
+  ⚠ **`parseShape` 的坑这轮踩了两次**（注释夹在形状块两个键之间 ⇒ 吞掉下一个键）—— 注释一律放块**之前**。
 - **N258（并发锁**读不到**曾被当成**没有锁** ⇒ 那个数据根上**没有互斥**；2026-09-30）**：
   ① 实测：`loop.lock` **是个目录**（EISDIR ⇒ 读不到）时 `readLock` 给 `exists:false / ok:true`（**与"不存在"逐字相同**）⇒
   `--status` 印「并发锁：**没有**（此刻没有实例在持有这把锁）」（**假话**）；更糟的是 `acquire` 顺着"没有锁 ⇒ 我写一把"、

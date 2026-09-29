@@ -107,16 +107,16 @@ function scanFlow(dir, opts, deps) {
   };
 }
 
-/** 产物新鲜度：mtime 是唯一读数（**不加载文件内容** —— daily_bars.js 有 9MB） */
+/** 产物新鲜度：mtime 是唯一读数（**不加载文件内容** —— daily_bars.js 有 9MB）。★ N259：`statSync` 对**目录**同样成功 ⇒ 非文件要单独记 `notFile`（**但仍按"存在"算** —— `sentiment` 这种产物**本来就是目录**；第一版按"没有产物"算是错的）。 */
 function scanProducts(dir, steps, opts, deps) {
   const o = opts || {};
   const fsx = (deps && deps.fs) || fsDefault;
   const now = o.now || Date.now();
   const list = (steps || []).map(st => {
     const items = (st.products || []).map(name => {
-      let mt = null;
-      try { mt = fsx.statSync(path.join(dir, name)).mtimeMs; } catch (e) { mt = null; }
-      return { name: name, mtime: mt };
+      let mt = null, notFile = false;
+      try { const st2 = fsx.statSync(path.join(dir, name)); mt = st2.mtimeMs; if (typeof st2.isFile === "function" && !st2.isFile()) notFile = true; } catch (e) { mt = null; }   /* ★ N259：**目录只记 `notFile`、但仍按"存在"算** —— 真根 `data/sentiment/` 就是**合法的目录产物**（步骤表写着 `sentiment/YYYYMMDD.json`）：第一版把非文件一律当"没有产物"⇒ 当场在真根误报一个 blocker */
+      return { name: name, mtime: mt, notFile: notFile };
     });
     const exists = items.filter(x => x.mtime != null);
     const newest = exists.reduce((m, x) => Math.max(m, x.mtime), 0), oldest = exists.reduce((m, x) => Math.min(m, x.mtime), Infinity);   /* ★ N234：`ageDays` 改取**最旧**那个产物（"这一步只有当**全部**产物都新才算新"）—— 旧实现取 max，于是同一步里旧的那个成员永远不被点名（实测 2026-09-30 `picks` 的 `picks_data.js` 已 3.03 天，而 `picks_log.json` 天天写 ⇒ ageDays 报 1.4、`stale` 一声不吭）；`newest` 仍留给 `lagDays`（比"最后一次活动"），`oldestKey` 点名最旧那个 */
@@ -124,7 +124,7 @@ function scanProducts(dir, steps, opts, deps) {
       key: st.key,
       label: st.label,
       products: items,
-      missing: items.filter(x => x.mtime == null).map(x => x.name),
+      missing: items.filter(x => x.mtime == null).map(x => x.name), notFile: items.filter(x => x.notFile).map(x => x.name),
       newest: exists.length ? newest : null,
       ageDays: exists.length ? round1((now - oldest) / DAY_MS) : null, oldestKey: (exists.filter(x => x.mtime === oldest)[0] || {}).name || null
     };
@@ -140,8 +140,8 @@ function scanProducts(dir, steps, opts, deps) {
     /* 一个产物都不在 = 这一步从没成功过（新克隆仓库里 data/ 为空时全会命中，属预期） */
     missing: list.filter(x => x.newest == null).map(x => x.key),
     stale: list.filter(x => x.ageDays != null && x.ageDays >= STALE_WARN_DAYS).map(x => x.key),
-    lagging: list.filter(x => x.lagDays != null && x.lagDays >= LAG_WARN_DAYS).map(x => x.key)
-  };
+    lagging: list.filter(x => x.lagDays != null && x.lagDays >= LAG_WARN_DAYS).map(x => x.key),
+    notFile: list.reduce((a, x) => a.concat(x.notFile), [])   /* ★ N259：**存在但不是文件**的产物名（它们现在按"没有产物"算，必须点名，否则"一个都不存在"这句话是假的） */  };
 }
 
 /** 实时快照面的**事实**（不判定新鲜度 —— 那是 `/api/health` 的活） */
@@ -150,15 +150,15 @@ function scanLiveFiles(dir, deps) {
   const now = deps && deps.now ? deps.now : Date.now();
   const stat = (name) => {
     try {
-      const st = fsx.statSync(path.join(dir, name));
-      return { name: name, mtime: st.mtimeMs, ageSec: Math.round((now - st.mtimeMs) / 1000), size: st.size };
-    } catch (e) { return { name: name, mtime: null, ageSec: null, size: null }; }
+      const st = fsx.statSync(path.join(dir, name)), isF = typeof st.isFile !== "function" || st.isFile();   /* ★ N259：目录也算"存在" ⇒ 必须查 `isFile()`（旧实现把"叫 market_latest.json 的目录"读成"快照 0 秒前"） */
+      return { name: name, mtime: isF ? st.mtimeMs : null, ageSec: isF ? Math.round((now - st.mtimeMs) / 1000) : null, size: isF ? st.size : null, notFile: !isF };
+    } catch (e) { return { name: name, mtime: null, ageSec: null, size: null, notFile: false }; }
   };
   let failCount = 0;
   try {
     const txt = String(fsx.readFileSync(path.join(dir, "snapshot_fail.txt"), "utf8")).trim();
     failCount = txt ? txt.split("\n").filter(Boolean).length : 0;
-  } catch (e) { failCount = 0; }
+  } catch (e) { failCount = (e && e.code === "ENOENT") ? 0 : null; }   /* ★ N259：**ENOENT（真没有清单）= 0 条；其它读失败（目录/权限）= `null`（判不了）** —— 旧实现一律 0，于是"未归档失败清单 0 条"是句假话 */
   return { marketLatest: stat("market_latest.json"), snapshotFail: Object.assign(stat("snapshot_fail.txt"), { count: failCount }) };
 }
 

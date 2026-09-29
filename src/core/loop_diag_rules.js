@@ -123,7 +123,9 @@ const RULES = [
     when: (obs) => !!(obs.products && obs.products.missing.length),
     title: (obs) => obs.products.missing.length + " 个收盘链步骤的产物**一个都不存在**",
     /* ★ N243：**不许把观测不到的原因写成结论** —— 旧文案写「这些步骤本轮大概率报过 error」，而环路**没有**
-     *   链的运行结果（观测面只有产物 mtime）⇒ "报错"是猜的，读的人会去翻一场不存在的 error。把边界说清。 */
+     *   链的运行结果（观测面只有产物 mtime）⇒ "报错"是猜的，读的人会去翻一场不存在的 error。把边界说清。
+     *   ⚠ N259 第一版在这里加过「存在但不是文件 ⇒ 按没有产物算」，**当场在真根误报一个 blocker**（`data/sentiment/`
+     *   就是合法的目录产物）⇒ 撤销：非文件只**登记**（见 `chain.product-stale` 与投影），不改"存在/缺失"的判据。 */
     evidence: (obs) => obs.products.missing.map(k => stepLabel(obs, k) + "(" + k + ")").join("、") +
       " —— ⚠ 这是「**这个步骤从来没有过产物**」，**不是**「本轮报过 error」的判据：循环**看不到**链的运行结果（观测面只有产物 mtime）；要看 error 得去读链自己的输出",
     actions: (obs) => obs.products.missing.map(k => ({ action: "data.chain-step", args: { step: k }, why: "产物缺失 = 该步从没成功过（⤷ 为什么没成，循环看不到）" }))
@@ -134,7 +136,8 @@ const RULES = [
     title: (obs) => obs.products.stale.length + " 个步骤的产物偏旧",
     evidence: (obs) => obs.products.stale.map(k => {
       const it = stepOf(obs, k);
-      return stepLabel(obs, k) + "(" + k + ") " + it.ageDays + " 天" + (it.oldestKey ? (stepEndsText(it, obs) || "（最旧：" + it.oldestKey + "）") : "");   /* ★ N234：**点名**最旧那个；★ N241：能拿到 `products` 时**两端都报**（最旧 + 最新 + 差多少天） */
+      return stepLabel(obs, k) + "(" + k + ") " + it.ageDays + " 天" + (it.oldestKey ? (stepEndsText(it, obs) || "（最旧：" + it.oldestKey + "）") : "") +
+        ((it.notFile || []).length ? "（⚠ 它的产物里有**非普通文件**（目录/别的）：`" + it.notFile.join("`、`") + "` —— `statSync` 对目录同样成功、mtime 是**目录的**；`sentiment` 那种**本来就是目录**，别一律当成故障）" : "");   /* ★ N259：**登记但不判定**（真根 `data/sentiment/` 是合法目录产物 ⇒ 只陈述事实）· ★ N234：**点名**最旧那个 · ★ N241：能拿到 `products` 时**两端都报** */
     }).join("、") + "（阈值 " + obs.thresholds.staleWarnDays + " 天）",
     actions: (obs) => obs.products.stale.map(k => ({ action: "data.chain-step", args: { step: k }, why: "产物超期 = 该步被守卫跳过或失败" }))
   },
@@ -202,8 +205,8 @@ const RULES = [
     id: "health.unobserved", focus: "robust", level: "info", escalateOnRepeat: true,
     when: (obs) => !obs.health,
     title: (obs) => "本轮**未观测到** /api/health（" + healthProbeText(obs, "short") + "）",
-    evidence: (obs) => "最新快照文件 " + (obs.live.marketLatest.mtime ? obs.live.marketLatest.ageSec + " 秒前" : "**不存在**") +
-      "；未归档失败清单 " + obs.live.snapshotFail.count + " 条；门户探活 " + healthProbeText(obs, "long") +
+    evidence: (obs) => "最新快照文件 " + (obs.live.marketLatest.mtime ? obs.live.marketLatest.ageSec + " 秒前" : (obs.live.marketLatest.notFile ? "**存在但不是文件**（目录/别的）" : "**不存在**")) +
+      "；未归档失败清单 " + (obs.live.snapshotFail.count == null ? "**读不到**（判不了，别当成 0 条）" : obs.live.snapshotFail.count + " 条") + "；门户探活 " + healthProbeText(obs, "long") +
       " —— ⚠ 不猜等级：宁可记「未观测」，也不自己抄一份判定（抄了必漂移）",
     actions: () => []
   },

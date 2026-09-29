@@ -15,7 +15,7 @@
 > · [docs/roadmap/2026-Q3-6.md](2026-Q3-6.md) —— 58 节（§二百零三 → §二百六十），2470 行
 > · [docs/roadmap/2026-Q3-7.md](2026-Q3-7.md) —— 59 节（§二百六十一 → §三百一十九），2485 行
 > · [docs/roadmap/2026-Q3-8.md](2026-Q3-8.md) —— 55 节（§三百二十 → §三百七十四），2491 行
-> · [docs/roadmap/2026-Q3-9.md](2026-Q3-9.md) —— 32 节（§三百七十五 → §四百〇六），1258 行
+> · [docs/roadmap/2026-Q3-9.md](2026-Q3-9.md) —— 37 节（§三百七十五 → §四百一十一），1434 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -28,187 +28,6 @@
 本轮目标：把看板从"信息齐全的盘面"推进到**"可回溯、可验证、会主动提醒"的决策台"**。
 
 ---
-
-## 四百〇七、把「lint 探针」和「全门」分开说 + 把三态普查从"每轮临时重写"变成常驻工具（N211 / N212）（2026-09-29）
-
-### N211 —— 「门禁探针全绿」是**读数不诚实**（它只跑了 lint）
-
-**实测**：`loop_core.js` 顶部的注释与代码都写着 R1 的"门禁探针"= `scripts/lint.js --quiet`（**只有它**），
-`npm run check`（**31 条命令、实测 354s**）只在做代码动作时由 L3（VERIFY）跑。但**给人看的那一行**写着
-「`repo.clean` —— 门禁探针全绿、工作区干净」，证据包里写「- 门禁探针：全绿」。⇒ 读它的人（**运维 agent / 人**）
-会以为整门都绿，而实际上只要有一个套件红、`lint` 照样绿 ⇒ 这条读数**每轮 dry 都印**，是"假保证"。
-（顺带：`loop_core.js` 顶部注释写"`npm run check` 那条约 30 秒"是旧账 —— 现在是 **31 条命令 / ≈354s**，
-结论没变（更不该一轮跑两次），但数字要真。）
-
-**修法（三处一起改，都点名 lint 并写明"不是全门"）**：`loop_diag.js` 的标题与证据、`loop_brief.js` 的证据包那一行、
-方案 §三 规则表第 15 行；`test_loop_regressions.js` 里引用该标题的散文也一并改对。
-⚠ 两个热点文件的**行数棘轮**（`loop_diag` 378 + 容差 5 = 383、`loop_core` 445 + 5 = 450）把注释压到 1 行 ——
-详细理由因此落在文档（本节 + 方案 §三）里，代码里只留"只许点名 lint"＋指路。
-
-**判据**：`test_loop_docs.js` 新增 `cleanWording(diag, brief, row)` 三处一致判据 + **负向对照**
-（把旧写法「门禁探针全绿」喂给同一个判据必须报错）⇒ 该套件 **18 → 20 项全通过**；
-`node scripts/lint.js` ⇒ 通过（两个文件都在容差内）；`node test/test_loop_regressions.js` ⇒ **89 项全通过**。
-
-### N212 —— 三态普查**常驻化**（`scripts/three_state_survey.js` + `npm run survey:3state`）
-
-**为什么**：N190–N209 这条线量"判据的靶子耦合数据/环境"用的手段，**每轮都是我临时写一个探针脚本、跑完就删**
-（N205/N206/N207/N209 各写一个）⇒ ① 结论没法复现，② 每轮重写还**量错过一次**（把夹具目录删了之后拿一个**空目录**
-当"未生成口径"，数字全不对）。上一节末尾我自己把这条记成了"还剩什么"。
-
-**做了什么**：`scripts/three_state_survey.js`（口径 = 本机 / 未生成口径(`git ls-files data`) / 部署口径(`pack_deploy.DATA`)），
-支持 `--suites=`（只看几套）· `--bare=` / `--slim=<目录>`（**把真部署目录当第三态** —— 运维最常用的那格）· `--json` · `--keep`；
-退出码 **0 = 全一致**、**1 = 有不一致**、**2 = 参数错**。⚠ 三条设计细节都是**踩过才写进去的**：
-① 套件名写 `test_x.js` 或 `test/test_x.js` 都认，**不存在就退 2**（否则拼错的名字会被当成"三态都不一致"）；
-② 夹具数量**必须在删目录之前**数好（第一版打印出 `?`）；
-③ 默认清单**排除 `test_data_state_counts.js` 自己**（它跑的就是这套口径 ⇒ 递归白烧 1 分钟）。
-**口径只有一份实现**：那个常驻套件改成 `require` 本工具（`buildFixture`/`runSuite`/`fixtureFileLists`），
-不再两处各写一份"什么算未生成/部署口径"。
-
-**判据与实测**：`npm run survey:3state` ⇒ **套件数 25 · 三态一致 25 · 不一致 0**、**exit 0**（≈10 分钟）；
-**负向对照**：把一个**空目录**当部署口径 ⇒ `test_dashboard.js` 当场 `519/0 → null/1`、脚本 **exit 1** 并点名；
-参数错（`--suites=test_nope.js`、`--bogus`）⇒ **exit 2**；`node test/test_data_state_counts.js` 改用共享实现后仍 **18 项全通过**（21s）；
-`node scripts/lint.js` 通过（新工具在 `scripts/`，不进长度棘轮）。
-登记：`AGENTS.md` §4 命令表新增一行（≈10 分钟、**不进 `check`**、什么时候跑）· `deploy/ci.sh` 抬头写明"这条数不用手测"。
-
-**还剩什么**：① CLI 级虚拟仓库那条待拍板；② `test_loop_ledger_facts.js` 800 行硬顶；③ `test_cyq.js` 手工档那 2 处数据条件 `skipCheck`；
-④ 上游数据侧不变；⑤ 全量普查 ≈10 分钟 ⇒ **不进 `check`**，它的"常驻"形式是那个 11 套的套件 + 需要时手动跑这条命令。
-
-## 四百〇八、`flow.carried` 的证据**自相矛盾**：前脚「日历不可用」、后脚「当天是交易日」（N213）（2026-09-29）
-
-**怎么发现的**：把真状态下的 `--dry --json` 摊开逐条读（上一轮 N211/N212 之后的"读数诚实性盘点"）。那条 warn 的证据是：
-
-```
-carried 929/929；flowSources={"eastmoney":0,"sina":0,"none":929}；判据来源：**日历不可用** ⇒ 无标记 ⇒ 当天**是交易日**却几乎全搬移…
-```
-
-—— **同一句话里**前面说"日历判不了这一天"，后面却拿"是交易日"当结论。
-
-**根因**：`trading_days.nonTradeOf()` 在"日历知识边界之外"返回 `{nonTrade: 存档自标, src: "日历不可用 ⇒ …"}`。
-实测日历末日是 **2026-09-28**（`daily_bars_long.js` 文件头），而最新存档是 **20260929**（快照当晚就写了、日线还没抓到）
-⇒ 日历里没有这一天；存档又没自标 ⇒ `nonTrade=false`、`calSrc="日历不可用 ⇒ 无标记"`。
-而 `flow.carried` 的证据只用 `isNonTrade(obs)` **二分**（非交易日 ⇒ 正常／否则 ⇒ **断言是交易日**），
-把"判不了"硬塞进了"是交易日"那一支 —— 于是判据的**前提**（是交易日）比它的**来源**（日历判不了）更强。
-
-**修法**：`loop_diag_conds.js` 新增**四档**分类与两段文案（`flowCarriedCase` / `flowCarriedTitleNote` / `flowCarriedEvidenceTail`）：
-① `日历：交易日` ⇒ 原样（真问题）；② `日历：非交易日` ⇒ 原样（正常）；③ 日历判不了但**存档自标** ⇒ 保留「非交易日快照 ⇒ 正常」，
-但明写"依**存档自标**，日历没确认过"；④ **两边都判不了** ⇒ 说"**是否交易日判不了**"，并把判据支持得住的那部分说清
-（929/929 全搬移 + `flowSources` 全 none ⇒ **当天确实没取到真资金流**，这一条与是否交易日无关）。
-⚠ 只认**正面证据**：`calSrc` 里没有「日历：交易日」就不许下那个结论（缺来源／写法变了 ⇒ 一律判不了）。
-⚠ `loop_diag.js` **贴死长度棘轮**（383 = 378 + 5）⇒ 逻辑落在叶子模块 `loop_diag_conds.js`（34 → 59 行），主文件只换两个表达式（零行长）。
-
-**判据与实测**：`test_loop_regressions.js` 新增三条 —— 分档 6 个输入逐个对 · 判不了那档**不许**出现「是交易日」且必须给出"没取到真资金流" ·
-**负向**（只有日历明说交易日时才许下那个结论；空来源、「日历不可用」都必须落进判不了档）⇒ **89 → 92 项全通过**；
-真状态实测新证据：「…判据来源：日历不可用 ⇒ 无标记 ⇒ **是否交易日判不了**（日历的知识边界之外、存档也没自标）；但 929/929 全为搬移口径、
-flowSources 全 none ⇒ 当天**确实没取到真资金流** —— 这一条与是否交易日无关（先按数据问题看：查上游/降级链）」。
-顺手把 `test_loop_calendar.js` 的 N11 **真数据那条标签**也改诚实：它原文写死"最新存档日是**非交易日快照**"，
-而真数据 `nonTrade=false` ⇒ 这一条其实**根本判不了**（条件为假就恒过）—— 现在标签写「**若**…（自标为否时**无从判**）」、
-消息里点明实际状态（实测消息：`nonTrade=false（不在这一档 ⇒ 判不了；这一档由上面构造夹具那三条在判）`）⇒ 32 项全通过。
-受影响的五套（`test_loop` / `calendar` / `regressions` / `report` / `round`）全绿；`node scripts/lint.js` ⇒ 通过（`loop_diag` 不涨）。
-
-**另办（本轮先做，因为上一节末尾点过它）**：`docs/roadmap.md` 到 **1459 / 1500 行** ⇒ 跑归档
-`node scripts/archive_roadmap.js --keep=28 --apply` ⇒ **1459 → 1124 行**，7 节搬进 `2026-Q3-8.md`（2417 → 2491）与新的
-`2026-Q3-9.md`（236 行）；`constraints` 的 `roadmap-bloat` 通过（主文件上限 1500、单片 2500）。
-
-**还剩什么**：① CLI 级虚拟仓库那条待拍板；② `test_loop_ledger_facts.js` 800 行硬顶；③ `test_cyq.js` 手工档那 2 处数据条件 `skipCheck`；
-④ 上游数据侧不变 —— 而这一节的 warn 其**事实部分**正指向它（`flowSources` 全 none，见 `health.warn` 的东财限流）。
-
-## 四百〇九、同一个缺口事实，两条规则给出**相反的建议**（N214）（2026-09-29）
-
-**怎么发现的**：接着上一节的读数盘点逐条读那几条诊断 —— `flow.missing-old` 是 **warn**，证据 `20260915（1/792）`，
-尾巴永远挂着"需要时人工跑 `history_backfill.js --flow-gap`"；而**同一个事实**（一只停牌票没有资金流）在
-**最近缺口**那条里是 **info** +「占比 <5% 且 <20 只 ⇒ 循环**不为它打上游**（R6）、无数据可补」。
-⇒ 两条规则对同一现象给出**相反的分档与建议**，而且**更不可行动的那一档反而更响**
-（陈旧 + 停牌票 backfill 也补不到的那份，判 warn 并建议去补）。
-
-**根因**：规模判据（`recentBroad`/`broadGap`）只写在「最近缺口」那一侧；「较早缺口」用的是
-`gaps.some(不是最近)` **一把抓** ⇒ 一只停牌票也当 warn。
-
-**修法**（叶子逻辑进 `loop_diag_conds.js`，`loop_diag.js` 只换表达式 ⇒ 行长零增长，仍 383 = 378+5）：
-`oldGaps`/`oldBroad`（`recentGaps` 的补集，**复用 `broadGap` 唯一实现**）+ `missingOldTitle`/`missingOldEvidence`：
-窄 ⇒ 「只有**个别票**缺资金流（多为停牌：amount=0，无数据可补）」；宽 ⇒ 「主力净流入为空」；混合 ⇒ 用宽的措辞并**逐天**标注
-「个别票/停牌」还是「**规模缺口**」；**只有存在规模缺口时才给** `history_backfill --flow-gap`，否则明写
-「占比 <5% 且 <20 只 ⇒ 与「最近缺口」同一口径：**不打上游**（R6），停牌票 backfill 也补不到 ⇒ 只留证」。
-`levelOf`：有规模缺口 ⇒ warn；否则 ⇒ **info**。
-
-**判据与实测**：`test_loop_regressions.js` 新增三条 —— 窄 ⇒ info 且**不出现**补救命令 · 宽 ⇒ warn 且带命令 ·
-混合 ⇒ 逐天标注；**负向**：同一个事实在两条规则里的分档必须一致（窄两处都 info、宽两处都不是）⇒ **92 → 95 项全通过**。
-真状态实测（同一份 CLI）：
-`[info] flow.missing-old —— 另有 1 个**较早**的存档日只有**个别票**缺资金流（多为停牌：amount=0，无数据可补）`
-`｜ 20260915（1/792，个别票/停牌） —— 占比 <5% 且 <20 只 ⇒ 与「最近缺口」同一口径：**不打上游**（R6：越重试越封），停牌票 backfill 也补不到 ⇒ 只留证`
-（改前：`[warn]` + 建议跑 backfill）。受影响的 `test_loop_cleanup.js` 里那条"证据必须带补救命令"的判据改用**规模缺口**夹具（30/100）——
-它测的是"可行动性落在证据里"，而只有规模缺口那档才有可行动的命令。其余环路套件（`test_loop` / `calendar` / `report` / `round` /
-`docs` / `safety` / `ledger_view`）全绿；`node scripts/lint.js` ⇒ 通过（`test_loop_regressions.js` 一度到 **803 > 800** 硬上限
-⇒ 把注释与两条声明并回，落到 **794**）。
-
-**顺带记一条"不是缺陷"的观测**：本轮收尾（工作区**脏**）跑 `--dry` ⇒ **exit 4**、计划 0 条，人类行明写
-「本轮**不执行** 4 个代码/agent 动作（R2：起点不干净）…这不是「没有可用动作」，是**起点状态**把它们挡下了」
-+「计划为空**但它是被挡空的**…这不是收敛」—— 与 N185/N200 的契约一致（dirty 连 agent 动作一起挡），**不是**本轮改动造成的。
-
-**还剩什么**：① CLI 级虚拟仓库那条待拍板；② `test_loop_ledger_facts.js` 800 行硬顶；③ `test_cyq.js` 手工档那 2 处数据条件 `skipCheck`；
-④ 上游数据侧不变。
-
-## 四百一十、把 18 条诊断规则**逐条读一遍**（夹具驱动）：两处「判定与数字自相矛盾」+ 一处「同一句建议印两遍」（N215）（2026-09-29）
-
-**方法**：写一个探针，把 `test/test_loop.js` 的 `RULE_CASES`（每条规则一个夹具）逐条跑 `DG.diagnose`，
-把**人看面真正会印出来的** `level / title / evidence / actions` 全打出来，再用"读它的人会不会被误导"逐条核
-（N211/N213/N214 都是这么找出来的）。18 条里 15 条读着没问题；两处有问题：
-
-**(1) `chain.product-stale` / `chain.step-lag`：判定与它自己的数字自相矛盾。**
-夹具把 `stale`/`lagging` 写死成 `["sectors"]`，而那条 item 的 `ageDays`/`lagDays` 还是 **0** ⇒ 印出
-「板块(sectors) **0 天**（阈值 3 天）」「板块 落后 **0 天**」—— **判定说"偏旧"、数字自己说"不旧"**。
-生产侧不会印出它（`loop_observe` 的 `stale`/`lagging` 就是从 `ageDays >= 3` / `lagDays >= 1.5` 筛出来的），
-所以这是**夹具在说谎**：判据对"生产代码永远产不出的输入"成立 ⇒ 分类/阈值改坏了也照样绿。
-修法：夹具改成真实形状（sectors `ageDays: 5` / `lagDays: 4`），并在 `test_loop_cleanup.js` 加一条
-**「印出来的天数必须 ≥ 各自阈值」**的判据 + 负向对照（把 `ageDays` 留成 0 却仍自称 `stale` ⇒ 判据必须看得出来）
-⇒ 该套件 **34 → 36 项**。⚠ 这也顺手钉住了"证据里的数字要能从判定复算"这条口径。
-
-**(2) `health.unobserved`：同一句点亮建议在一行里印**两遍**（而且"只留一遍"会开错药方）。**
-`healthProbeText(obs, "long")` 旧实现是 **短文 + HEAL**，两段都在说"怎么给凭据" ⇒ 实测三态都是 `DSH_HEALTH_USER` **2 次**。
-⚠ 我第一版的修法是"`long` 只留 HEAL"，跑完立刻发现**新问题**：那会把「门户**不在监听**」那种处境也建议去给凭据
-（那时候给凭据没用，该起服务）⇒ 改成**按状态各写一对文案**：通 ⇒ 只给 HEAL；不通 ⇒ 先起服务（明说"凭据这会儿没用"）；
-没探 ⇒ 说清"判不了是哪一种"再给凭据。判据在 `test_loop_manual_cli.js`（把"各印一次"与"建议与状态相符"一起钉）
-⇒ 该套件 **25 → 26 项**，实测 `1/1/1`。
-
-**顺带**：本轮我自己又踩了一次**中文串里写 ASCII 双引号**的老坑（`"起服务…"` ⇒ `SyntaxError: missing ) after argument list`）；
-判据是 `node --check` —— 这次是**改完没立刻跑**才让它活到下一步。教训照旧：**每次 edit 之后立刻 `node --check`**。
-
-**判据与实测**：十二条环路套件全绿（`loop` 58 · `safety` 72 · `round` 80 · `regressions` 95 · `calendar` 32 · `report` 111 ·
-`ledger_view` 98 · `cli` 29 · `ledger_facts` 76 · `manual_cli` 26 · `cleanup` 36 · `docs` 20）；
-`node scripts/lint.js` ⇒ 通过；`npm run check` ⇒ **exit 0**。
-
-**还剩什么**（与上一节同一份）：① CLI 级虚拟仓库那条待拍板；② `test_loop_ledger_facts.js` 800 行硬顶；
-③ `test_cyq.js` 手工档那 2 处数据条件 `skipCheck`；④ 上游数据侧不变。
-
-## 四百一十一、环路**印出来**的命令此前没有机器门（N216）（2026-09-29）
-
-**为什么想起它**：docs 里的命令有机器门（`test_dashboard` §1 抽 `node xxx.js` 逐个查文件存在，见 N210 那一族），
-而**环路自己印给人 / 给 agent 的命令**（待人工清单、证据里的"可核读数入口"、动作的 `cmds`）此前**一条门都没有** ——
-改个 npm script 名、挪个脚本、删个标志 ⇒ 环路照旧印，照着敲的人（运维 agent / 人）撞墙，而**没有任何判据会红**。
-
-**实测清点**（13 个 `loop_*` 源文件）：其中 **7 个**含命令 ⇒ **4 条** `node <路径>.js` + **6 个** `npm run <脚本>`，
-今天**全部命中**（无既存缺陷）；7 个脚本的关键标志各 1–2 个也都对得上。
-⚠ 一个坑：`picks_core.js --promote/--sticky` 的实现在 **P2 拆出去的 `picks_cli.js`** 里 ⇒ 只扫主文件会**假红**
-（第一版就是），所以判据写成"脚本 + 它加载的模块"那一族（`files: [picks_core.js, picks_cli.js]`）。
-
-**判据**（`test_loop_manual_cli.js` 新增一节；纯函数 `cmdProblems(src, deps)` + 真实源码扫描，读盘从参数注入）：
-① 每条 `node <路径>.js` 的文件必须存在；② 每个 `npm run <脚本>` 必须在 `package.json.scripts` 里；
-③ **真印了**某个脚本才核它的关键标志（`--flow-gap` / `--indep` / `--promote` / `--sticky` / `--only` / `--update` / `--update-baseline`）。
-**反空转下界**：扫到 ≥6 个含命令的源文件 · ≥3 条脚本路径 · ≥4 个 npm 脚本（实测 **7/4/6** ⇒ 下取一档）。
-**负向对照两条**：① 合成源码（不存在的脚本 + 不存在的 npm script + 目标脚本不认识那个标志）⇒ 必须报出 **3** 条；
-② **端到端**：把 `loop_diag_conds.js` 里那条 `history_backfill.js` 临时改成 `history_backfillX.js` ⇒
-判据当场红并点名（`★loop_diag_conds.js：node src/server/history_backfillX.js（文件不存在）`），改回即绿
-⇒ 该套件 **26 → 28 项全通过**。
-
-**顺带核了、结论是"不属静默类"的一条**（免得后人重复怀疑）：动作 `data.chain-step` 印的是
-`close_chain.js --only=<step>`，而 step 名来自 `obs.products.items[].key`（= `close_chain.STEPS` 的 key，同一份真相源）；
-`close_chain.js` 对**未知步骤**抛「未知步骤：…（可用：…）」、对**未知标志**退出码 2（源码 137/142/255–261 行）⇒
-即使名字写错也是**响亮失败**，不会被记成"动作 ok"。
-
-**顺带（同一条老坑第四、五次）**：本轮我又两次在中文串里写 ASCII 双引号（`防"扫描面缩水"`）⇒ `SyntaxError`；
-第二次 `node --check` **当场**挡住了（第一次是改完没跑才漏过去）。纪律再钉一次：**每次 edit 后立刻 `node --check`**。
-
-**还剩什么**：① CLI 级虚拟仓库那条待拍板；② `test_loop_ledger_facts.js` 800 行硬顶；③ `test_cyq.js` 手工档那 2 处数据条件 `skipCheck`；
-④ 上游数据侧不变。
 
 ## 四百一十二、`--status` 把「最近 10 轮里 9 轮 `blocked`」**归错因**了（N217）（2026-09-29）
 
@@ -1483,6 +1302,49 @@ require 的路径若**解析到已知源码模块**，就是源码不是数据�
 **负向对照实测**：把 `readLock` 的 catch 还原成旧写法 ⇒ 两条**同时红**，实测症状正是旧行为
 （`readLock={"exists":false,"ok":true}`、`acquire(坏锁)={"ok":false,"held":false,"writeFailed":true}`、人看「**没有**」）。
 其余 11 个环路套件绿（80/100/76/81/111/58/97/55/25/41/31）· `lint` ✓ · `npm run check` ⇒ **退出码 0**。
+
+**还剩**：① `loop_verify.js` 的棘轮基线仍 207 ⇒ **偏松**（收紧要 `lint --baseline`，红线：先问人）；
+② 「产物前进」的 `ok` 是否收紧成"全部产物都前进"（改回滚行为，需真实对照）；③ 服务进程仍跑旧代码（重启由用户决定）；
+④ `assert-counts` 的 8 个偏松基线；⑤ 待人工三项（`ws-size` claim 改靶 / `--dry` 第三种"不可用"退出码 / 套件拆分基线）。
+
+---
+
+## 四百五十四、「名字在、但那不是文件」曾被读成「产物在、很新鲜」（N259）（2026-09-30）
+
+**观测到的数字**（判据：临时根上把收盘链产物名**建成目录**，再 `loop_observe.observe({dir, steps})` + `loop_diag.diagnose`）
+
+| 读数 | 产物名都是**文件**（正常） | 产物名都是**目录** | 真根 `data/sentiment/`（**本来就是目录**） |
+|---|---|---|---|
+| `products.items[].ageDays` | 0 | **0**（`statSync` 成功 ⇒ 按存在算） | 0（合法） |
+| `products.notFile`（新） | `[]` | **19 个名字全在** | **`["sentiment"]`** |
+| `products.missing` | 1 步（我没建全的） | 1 步（**与"文件"那档相同**） | 不含 `sentiment` |
+| `live.marketLatest` | `ageSec 0 / size 2` | 旧：**`ageSec 0 / size 0`（假新鲜）→ 改后 `notFile:true / mtime:null`** | `notFile:false`（真文件） |
+| `health.unobserved` 证据 | 「最新快照文件 **0 秒前**；未归档失败清单 **3 条**」 | 旧：「… **0 秒前**；… **0 条**」→ 改后「最新快照文件 **存在但不是文件**（目录/别的）；未归档失败清单 **读不到**（判不了，别当成 0 条）」 | 同"文件"那档（`929 条`） |
+
+**⚠ 第一版我改错了，当场在真根上误报一个 blocker（值得记下来）**：第一版把"非文件"一律按**没有产物**算 ⇒
+`--dry` 立刻变成 **9 条（blocker 1）**：`chain.product-missing —— 1 个步骤的产物一个都不存在（其中 1 个**存在但不是文件**：sentiment）`，
+并多出一个动作 `data.chain-step [sentiment]`。**而 `data/sentiment/` 是合法的目录产物**（步骤表自己写着
+`情绪/资金面逐日存档（sentiment/YYYYMMDD.json）`）⇒ 那是**我的判据错了**，不是数据错了。
+**纠正**：`scanProducts` 仍按"存在"算（`mt = mtimeMs`，目录也有 mtime），只**登记** `notFile`（item / 每步 / 顶层三处）
+并在**产物偏旧**那一档的措辞里如实说"mtime 是**目录的**、`sentiment` 那种本来就是目录"；**判据一个字不改**。
+
+**病因（保留下来的是 live 那一半）**：`fs.statSync` 对**目录**同样成功，而 `scanLiveFiles` 没查 `isFile()` ⇒
+"名字叫 `market_latest.json` 的目录"被读成"快照 **0 秒前**"（假新鲜）；`snapshot_fail.txt` 读失败（目录/权限）时
+`failCount` 一律 0 ⇒「未归档失败清单 **0 条**」也是假话。
+
+**改法**：`scanLiveFiles` 的 `stat` 先问 `isFile()`（假 fs 没有 `isFile` ⇒ 照旧按文件算，向后兼容），非文件 ⇒
+`marketLatest.notFile:true` 且 `mtime/ageSec/size` 全 `null`；`snapshot_fail.txt` 的读失败**只把 ENOENT 当 0**、其余 `count: null`（判不了）；
+`scanProducts` 只登记 `notFile`；规则 `health.unobserved` / `chain.product-stale` 的措辞照实说；投影 + 方案 §七 + `test_loop_docs.js` §7 三处同批。
+⚠ 行数纪律：`loop_observe.js` 贴死 **241** ⇒ 逐行等量替换（净 +0）。
+⚠ **踩了两次 `parseShape` 的坑**（N249 那一课）：注释**不能夹在两个键之间/行尾** —— 第一次吞掉 `server{…}`（N139 报「多：obs.server」），
+第二次吞掉 `live{…}`（「多：obs.live」）⇒ 注释一律放形状块**之前**。
+
+**判据/证据**：`node test/test_loop_calendar.js` ⇒ **58 项全通过**（55 → +3）；
+**负向对照实测**：还原 live 那半的 `isFile()` ⇒ 第二条**红**（`marketLatest={"notFile":false,"ageSec":0}`、证据退回「**0 秒前**」）；
+把"非文件按没有产物算"的写法喂回产物那半 ⇒ 第一条**红**（`ageDays` 全 `null`、`missing` 含 `sentiment`）。
+真数据根：`products.notFile=["sentiment"]`、`missing` **不含** `sentiment`、`marketLatest.notFile=false`、`snapshotFail.count=929`，
+`--dry` 回到 **8 条（blocker 0）**。`test_loop_docs.js` 25 项 · `lint` ✓ · `npm run check` ⇒ **退出码 0**。
+**归档**：本次加节前先 `archive_roadmap.js --keep=42 --apply` ⇒ 主文件 **1490 → 1309 行**（5 节逐字节进 `docs/roadmap/2026-Q3-9.md`）。
 
 **还剩**：① `loop_verify.js` 的棘轮基线仍 207 ⇒ **偏松**（收紧要 `lint --baseline`，红线：先问人）；
 ② 「产物前进」的 `ok` 是否收紧成"全部产物都前进"（改回滚行为，需真实对照）；③ 服务进程仍跑旧代码（重启由用户决定）；

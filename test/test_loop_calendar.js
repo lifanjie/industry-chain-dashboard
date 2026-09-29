@@ -489,4 +489,39 @@ chk("★ N257 负向（真数据根不许误报「判不了」）：本机真根
   "真根：dirsUnreadable=" + (realObs2.server || {}).dirsUnreadable + " filesUnreadable=" + (realObs2.server || {}).filesUnreadable +
   " · server.stale=" + ((st257(realObs2) || {}).level || "无这条"));
 
+/* =========================================================================
+ * N259. 「名字在、但那**不是文件**」不许读成「产物在、很新鲜」
+ *   实测（2026-09-30）：把收盘链产物名**全部建成目录** ⇒ `statSync` 照样成功 ⇒ 旧实现报 `ageDays 0`、`missing` 空、
+ *   **产物轴一条 issue 都不报**（假绿）；`live.marketLatest` 报「快照 **0 秒前**」（假新鲜）、
+ *   `snapshot_fail.txt` 读不到却被报成「未归档失败清单 **0 条**」（假零）。
+ *   ⇒ 两处都先问 `isFile()`：非文件按"没有产物"算并**点名**，`marketLatest.notFile` / `snapshotFail.count=null` 如实报。
+ * ======================================================================= */
+sec("N259 · 「存在但不是文件」不许读成「新鲜」：产物轴要按缺失算并点名，live 面要照实说（不许「0 秒前 / 0 条」）");
+const D259 = fs.mkdtempSync(path.join(TMD255, "loopcal259-"));
+const PROD259 = [...new Set(STEPS255.reduce((a, s) => a.concat(s.products || []), []))];
+PROD259.forEach(n => fs.mkdirSync(path.join(D259, n)));                       /* 全部产物名 ⇒ 目录 */
+fs.mkdirSync(path.join(D259, "market_latest.json"));                          /* 快照名也是目录（"名字在但不是文件"） */
+fs.mkdirSync(path.join(D259, "snapshot_fail.txt"));                           /* 失败清单也是目录 ⇒ `readFileSync` 必失败（非 ENOENT） */
+const obs259 = OB.observe({ dir: D259, steps: STEPS255 }, { steps: STEPS255 });
+const nf259 = obs259.products.notFile || [], iss259 = DG.diagnose(obs259, Object.assign({}, F.CTX_OK, { withPicks: false })).issues;
+chk("★ N259：产物名全是**目录** ⇒ ①**仍按「存在」算**（`ageDays` 不是 null —— 真根 `data/sentiment/` 就是合法目录产物，第一版把非文件当「没有产物」⇒ **当场在真根误报一个 blocker**）；②`products.notFile` 与每步 `notFile` **逐个点名**（登记事实，不改判据）",
+  obs259.products.items.every(x => x.ageDays != null) && nf259.length === PROD259.length &&
+  obs259.products.items.every(x => (x.notFile || []).length === (x.products || []).length) &&
+  obs259.products.missing.indexOf("sentiment") < 0,
+  "产物 " + PROD259.length + " 个全建目录 ⇒ notFile=" + nf259.length + "、ageDays 非 null=" + obs259.products.items.every(x => x.ageDays != null) +
+  "、missing 含 sentiment=" + (obs259.products.missing.indexOf("sentiment") >= 0));
+const un259 = iss259.filter(i => i.id === "health.unobserved")[0];
+chk("★ N259：`live` 面照实说 —— `marketLatest.notFile:true` ⇒ 证据写「**存在但不是文件**」（不是「不存在」）；`snapshotFail.count` 为 **null**（读不到）⇒ 证据写「**读不到**（判不了，别当成 0 条）」（不是「0 条」）",
+  obs259.live.marketLatest.notFile === true && obs259.live.snapshotFail.count === null &&
+  !!(un259 && /存在但不是文件/.test(un259.evidence) && /读不到\*\*（判不了，别当成 0 条）/.test(un259.evidence) && !/清单 0 条/.test(un259.evidence)),
+  "marketLatest=" + JSON.stringify({ notFile: obs259.live.marketLatest.notFile, ageSec: obs259.live.marketLatest.ageSec }) + " · count=" + JSON.stringify(obs259.live.snapshotFail.count) +
+  " ｜ 证据：" + (un259 ? String(un259.evidence).slice(0, 80) : "（没这条）"));
+try { fs.rmSync(D259, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+const realProd259 = OB.observe({ dir: DATA, steps: STEPS255, now: Date.now() }, { steps: STEPS255 });   /* ⚠ `realObs2` 没带 steps ⇒ `products` 是 null，这里要**单独**带步骤表观测一次真根 */
+chk("★ N259 负向（真数据根不许误报）：真根上 `sentiment` 是**合法的目录产物** ⇒ 它必须出现在 `products.notFile` 里（登记了），但**不许**出现在 `products.missing` 里（第一版正是在这里假红一个 blocker）；且 `marketLatest.notFile` 为 false、`snapshotFail.count` 不是 null",
+  ((realProd259.products || {}).notFile || []).indexOf("sentiment") >= 0 && ((realProd259.products || {}).missing || []).indexOf("sentiment") < 0 &&
+  !!realProd259.live.marketLatest && realProd259.live.marketLatest.notFile === false && realProd259.live.snapshotFail.count !== null,
+  "真根：notFile=" + JSON.stringify((realProd259.products || {}).notFile) + " · missing 含 sentiment=" + (((realProd259.products || {}).missing || []).indexOf("sentiment") >= 0) +
+  " · marketLatest.notFile=" + ((realProd259.live.marketLatest || {}).notFile) + " · snapshotFail.count=" + (realProd259.live.snapshotFail || {}).count);
+
 H.done();

@@ -43,9 +43,9 @@ function obsFacts(obs, steps) {
       /* ⚠ 每条只留 `key/label/ageDays/lagDays/newest/oldestKey`（★ N234 加 `oldestKey`：`ageDays` 现在取最旧那个产物，必须能点名是哪一个）：`products`（文件名清单）是**步骤表**里的静态内容、
        *   `missing` 下面已有整段 —— 实测逐条全发 **2676B**（13 步），只留这几格降到 **1277B**。 */
       items: ((o.products && o.products.items) || []).map(it => ({ key: it.key, label: it.label, ageDays: it.ageDays == null ? null : it.ageDays, lagDays: it.lagDays == null ? null : it.lagDays, newest: it.newest || null, oldestKey: it.oldestKey || null })),
-      missing: (o.products && o.products.missing) || [], stale: (o.products && o.products.stale) || [], lagging: (o.products && o.products.lagging) || [] },
-    live: { marketLatest: (lv.marketLatest && { ageSec: lv.marketLatest.ageSec, size: lv.marketLatest.size }) || null,
-      snapshotFail: (lv.snapshotFail && { count: lv.snapshotFail.count }) || null },
+      missing: (o.products && o.products.missing) || [], notFile: (o.products && o.products.notFile) || [], stale: (o.products && o.products.stale) || [], lagging: (o.products && o.products.lagging) || [] },   /* ★ N259：`notFile` = **非普通文件**的产物名（真根 `data/sentiment/` 是合法目录产物 ⇒ 只登记，不改"存在/缺失"判据） */
+    live: { marketLatest: (lv.marketLatest && { ageSec: lv.marketLatest.ageSec, size: lv.marketLatest.size, notFile: !!lv.marketLatest.notFile }) || null,
+      snapshotFail: (lv.snapshotFail && { count: lv.snapshotFail.count == null ? null : lv.snapshotFail.count }) || null },   /* ★ N259：`notFile` = 名字在但那不是文件；`snapshotFail.count` 为 `null` = **读不到**（不是 0 条） */
     health: o.health ? { level: o.health.level, headline: o.health.headline || null } : null,
     /* ★ N199：跑着的服务是不是旧代码（`server_started.json` 的启动时间 vs 源码 mtime） */
     server: o.server ? { started: !!o.server.started, at: o.server.at || null, pid: o.server.pid || null, port: o.server.port || null,
