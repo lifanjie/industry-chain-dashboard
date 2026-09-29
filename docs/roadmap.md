@@ -15,7 +15,7 @@
 > · [docs/roadmap/2026-Q3-6.md](2026-Q3-6.md) —— 58 节（§二百零三 → §二百六十），2470 行
 > · [docs/roadmap/2026-Q3-7.md](2026-Q3-7.md) —— 59 节（§二百六十一 → §三百一十九），2485 行
 > · [docs/roadmap/2026-Q3-8.md](2026-Q3-8.md) —— 55 节（§三百二十 → §三百七十四），2491 行
-> · [docs/roadmap/2026-Q3-9.md](2026-Q3-9.md) —— 24 节（§三百七十五 → §三百九十八），928 行
+> · [docs/roadmap/2026-Q3-9.md](2026-Q3-9.md) —— 27 节（§三百七十五 → §四百〇一），1022 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -28,103 +28,6 @@
 本轮目标：把看板从"信息齐全的盘面"推进到**"可回溯、可验证、会主动提醒"的决策台"**。
 
 ---
-
-## 三百九十九、我上一轮那条"退出码缺陷"是**误读**：两条既有守卫当场打回，改动收窄成"文案 + `converged`"（N200）（2026-09-29）
-
-**经过**：上一轮把两个状态记成"退出码缺陷"（① 起点脏把 3 个动作挡空、② 全是注定 pending 的 `agent.dossier`，两者都退 0）。
-这一轮先按"`dryWouldBlock` 补第三类 + `converged` 排除挡空"动手，**改完第一遍全场就红了两条**：
-· `★ N1 反面：无 blocker 且动作只 pending ⇒ 才是 deferred`
-· `★ N185 负向（别把「有确定性动作」的轮次一起判掉）：…没有 blocker 也一律不 blocked`
-
-**谁对**：读那两条守卫的理由 —— ① 未配 `--agent-cmd`、② 人在改代码（起点脏）**都是常态**；把它们做成每轮 exit 4 就是
-**永久报警**（本仓纪律：常态不许报成报警/判不了）。而"要人看"那一面本来就有两层：**人看行的警告**（「这不是「没有可用动作」，
-是起点状态挡下」）＋ **台账聚合**（N147/N161：含最近一轮 ⇒ 进「需要人工确认」）。⇒ **守卫是对的，我错了。**
-
-**收窄后真正改的两处**（只动"读数与文案"，**不动退出码、不动 `phase`**）：
-① `loop_phase.planStuck(rec, opts)`（新导出）—— 把"计划整批做不成"的两种成因命名（`start-state` / `agent-pending`），
-   供读数与文案共用（不重复实现）；
-② `loop_core` —— 计划**被挡空**时 `converged` 不再为 `true`（dry 与真跑两支），且人看行不再印「无事可做 ⇒ 收敛」，
-   改印「计划为空**但它是被挡空的**（起点脏 / git 读不到把动作拿掉了）—— 这不是收敛：先提交/清理工作区再跑」。
-   另把"为什么**有意**挂在 `blocker > 0` 上"写进 `dryWouldBlock` 的注释，并附上这次被守卫打回的记录（免得下一个人再改一遍）。
-③ **修掉上一轮 N199 那条规则的假阳性**：`scanServer` 把 `src/**` 全算进"服务加载的代码"，于是我这轮改了
-   `src/core/loop_phase.js` / `loop_core.js` 之后，真根 dry 当场报「服务 **旧代码**（**2** 个源码文件比它新）」——
-   而那 2 个是**环路自己的模块**，`server.js` **根本不加载它们**（实测枚举确认：比服务新的就是这两个）。
-   ⇒ 走文件时排除 `^loop_`，并把这句口径写进规则的证据里（`server.js` + `src/**` **减** `loop_*.js`）；
-   再验一次两向：真根 ⇒ 「服务 起于 2026-09-29 07:04Z」**且不报**；`--dir=<临时根 at=00:34Z>` ⇒ 仍报
-   「服务 **旧代码**（**2** 个源码文件比它新）」+ `[warn] server.stale` ✓（排除没把真信号一起排掉）。
-   新守卫：`test_loop.js` 静态锁「`scanServer` 排除 `loop_*.js`」（58 项）。
-
-**实测**：`node test/test_loop_round.js` ⇒ **80 项全通过**（78 → 80：`planStuck` 纯函数 1 条 ＋ **端到端 dry + 起点脏** 1 条，
-后者实测 `plan=0` / `droppedByDirty=2` / `converged=false`，且日志里只有「被挡空的」、**没有**「无事可做 ⇒ 收敛」）；
-`npm run check` ⇒ **exit 0**；真根 dry（当时树脏）⇒ 日志正是那句「这不是收敛」，退出码仍按 blocker 判（那一刻有 `gate.red` ⇒ 4）。
-⚠ `loop_core.js` 现在 **450 行 = 基线 445 + 容差 5**（零余量，加行前先减行）。
-
-**教训（给下一个 agent）**：① **先读守卫再改判据** —— 本仓的守卫带着理由，红了的第一反应该是"读它的理由"，不是"改它"；
-② 我上一轮把"退出码 0"当成缺陷，忽略了除 `needsHuman` 之外还有**人看行 + 台账聚合**两层；
-③ 想动**退出码契约**，先答一句"这个状态是不是常态"。
-
-**还剩什么**：① `test_ai.js` + `test_dashboard.js`（同批，先拆文件/分档）；② `test_constraints.js`（clone 上 `lint` 的 4 处
-**claim 层假红** ⇒ 要人拍板）；③ 待拍板剩两条；④ 上游数据侧与第 46 轮 `failed` 不变。
-
-## 四百、把 N199 规则的**残留假阳性**修掉（服务**停了**不算"旧代码"）＋ 规则表文档补齐（N201）（2026-09-29）
-
-**触发（自己撞自己的枪口）**：上一轮那条 `server.stale` 上线后，我拿"临时根 + 死 pid"当**正向用例**演示 ——
-而那个 pid（106660）早在第 162 轮就被我杀了 ⇒ 那两次"报得对"其实是**假阳性**：**服务停了**，盘上留下的
-`server_started.json` 被读成了"跑着的服务是旧代码"。停机（或从未启动）是**常态**，每轮报就是永久噪音。
-
-**改了什么**：① `scanServer` 加 `alive`（pid 探活：注入点 `deps.pidAlive`，默认 `process.kill(pid, 0)`，`EPERM` 也算活）；
-   `stale` 多一条 `alive !== false`；② `obs.server.alive` 进机器面（`loop_obs_facts` ＋ 方案 §七 的 obs 形状）；
-   ③ 人看行把三态分开：「**已停** · 最后启动 X」/「起于 X」/「**旧代码**（N 个源码文件比它新）」；
-   ④ 文档：方案 §三 规则表**补上 `server.stale` 那一行**（上一轮只改了计数、漏了表 —— 读表的人会漏看一条）＋
-   `docs/deploy.md` 的常用运维命令后补一段"改了服务端代码必须重启"的读法（含 N198 那 5 小时的实测）。
-
-**判据（三向，真跑）**：
-
-| 数据根里的启动记录 | `alive` | `stale` | 人看行 / 诊断 |
-|---|---|---|---|
-| 真根（pid 15140 活、无更新代码） | true | false | 「· 服务 起于 2026-09-29 07:04Z」 |
-| 死 pid（106660，服务已停） | **false** | **false** | 「· 服务 **已停** · 最后启动 2026-09-29 00:34Z」，**没有** `server.stale` |
-| 活 pid ＋ 旧记录 | true | **true** | 「· 服务 **旧代码**（2 个源码文件比它新）」＋ `[warn] server.stale` |
-
-**新守卫**：`test_loop_docs.js` 加「§三 规则表 ↔ `RULES` **互为子集**」（上一轮"只改计数不改表"当场能被抓：
-**表 18 行 / RULES 18 条**；该套件 **17 项全通过**）；`test_loop_regressions.js` 加 pid 探活两向
-（死 pid ⇒ 不报、活 pid ⇒ 报；**89 项全通过**）；`npm run check` ⇒ **exit 0**。
-⚠ 行数：`loop_observe.js` **241 = 基线 236 + 容差 5**（零余量）、`loop_diag.js` 382、`loop_obs_facts.js` 59。
-
-**还剩什么**：① `test_ai.js` + `test_dashboard.js`（同批，先拆文件/分档）；② `test_constraints.js`（clone 上 `lint` 的 4 处
-**claim 层假红** ⇒ 要人拍板）；③ 待拍板剩两条；④ 上游数据侧与第 46 轮 `failed` 不变。
-
-## 四百〇一、收尾跑了一遍**全套** `test_picks.js`（≈21 分钟）：3 条红 —— 两条是**判据的靶子/前提过期**（N202/N203）（2026-09-29）
-
-**观测量**：全套 ⇒ **✗ 失败 3 项 / ✓ 通过 749 项**（逐节最高耗时：12 方法论 **372s**、11c 大盘基准 **357s**、
-11i4 非重叠 t 85s、11b IC 矩阵 84s、11 拆分面板 75s）。三条红逐条定性（**都不是本轮改动造成的**）：
-
-1. **`✗ test_dashboard RUNTIME 集含 picks_data.js`** —— 判据的正则在找**手抄副本**（`RUNTIME = new Set([… "picks_data.js"`），
-   而 **N183 已经把那份名单删掉**（改成从 `pack_deploy` 的 `RUNTIME_OPTIONAL ∪ NEVER` **派生**）⇒ **靶子没了**；
-   照它字面"修"反而会把 N183 删掉的手抄副本请回来。⇒ 判据改成盯**派生式**（`listOf("RUNTIME_OPTIONAL").concat(listOf("NEVER"))`）
-   ＋ `pack_deploy` 里真有 `data/picks_data.js`（两者都真判，不是只改文案）。
-2. **`✗ 多候选下 mr1 的冻结日…`** —— 旧判据要求 `fresh.days === 0`（"还没有新样本"），而那只在**写下那行那天**成立；
-   今天 mr1 已有**新样本** ⇒ 假红。⇒ 判据只认**冻结日 ＋ 窗口门槛**（新样本窗口不足 ⇒ `passed` 必须为 false），
-   并要求记录与 CFG 的 per-candidate 冻结日一致（**不依赖"今天是哪天"**）。
-3. **`✗ 数据包体积可控（< 214KB）｜ 220 KB`** —— **真增长**（数据/面板驱动）：面板已到 560–575 天、长历史 640 根。
-   分块实测：`split` **31.3KB** · `leftside` **27.2KB** · `tracks` 19.8KB · `promotion` 18.4KB · `ledger` 17.7KB ·
-   `ic` 8.8KB · `walkforwardAll` 8.5KB · `days` 6.8KB · `shortPlan` 6.4KB；文件 **224,986 B**。
-   ⇒ **用户 2026-09-29 拍板：按既有惯例上调到 224KB**（该断言自己写着「额度上调一律与实测体积绑定」）——
-   已落地：阈值 `214 → 224`，并把上面这组分块实测与新理由写进断言（**行数仍是 4115 = 上限**）；`--only=11` ⇒ **60 项通过**。
-   ⚠ 同一轮用户还批准了**拆 `test_dashboard.js`**（拆完跑一次 `npm run constraints:update` 记录新的断言站点分布）—— 下一轮做。
-
-**顺带（N202）**：证据包（交给 agent 的那份输入）补上「**本地服务**」那一格 —— 此前"服务是旧代码"只在**人看行**与
-**台账**里说，而 `loop_brief` 渲染的那份**一个字都没有**（N150「证据包不带输入」/N186「证据包不带结论」的同一课）。
-三态与 `obs.server` 同源：**旧代码**（N 个源码文件比它新 + 重启命令）/ **已停**（最后启动 …）/ 读不到启动记录。
-新守卫进 `test_loop_report.js`（**111 项全通过**，该文件 **800/800** 行）。
-
-**判据命令**：`node test/test_picks.js --only=10` ⇒ **25 项通过** · `--only=11i5` ⇒ **13 项通过** ·
-`node test/test_loop_report.js` ⇒ **111 项** · `npm run check` ⇒ **exit 0**。
-⚠ `test_picks.js` 现在 **4115 = 基线 4110 + 容差 5**（零余量；收尾仍须跑一次不带参数的全套）。
-
-**还剩什么**：① **要用户拍板**：`picks_data.js` 220KB vs 断言 214KB —— 上调（附实测）还是瘦包？② `test_ai.js` +
-`test_dashboard.js`（同批，先拆文件/分档）；③ `test_constraints.js`（clone 上 `lint` 的 4 处 **claim 层假红**）；
-④ 待拍板剩两条（拆 `test_dashboard.js` / CLI 级虚拟仓库）；⑤ 上游数据侧与第 46 轮 `failed` 不变。
 
 ## 四百〇二、拆 `test_dashboard.js`：§8o+§8p 整块搬进新套件 `test_dashboard_modules.js`（N204）（2026-09-29，用户授权）
 
@@ -1461,3 +1364,67 @@ rounds:[35,36,49], hours:37, step:"picks"}]`、`waitsClock[i].stuck=true`（3 �
 `node test/test_picks.js --fast` ⇒ **292 项**（动了 `picks_core` 必须跑这一格）；`node scripts/lint.js` ⇒ ✓；
 `node scripts/constraints.js --check` ⇒ ✓（`check_requires` 与 `picks-core-lines` 两条 claim 的文档数字同步）；
 `npm run check` ⇒ **退出码 0**。
+
+---
+
+## 四百四十四、`flow.carried` 把「同日继承」误报成数据问题；顺带挖出那份存档里 `flowSources` 与行内容自相矛盾（N249）（2026-09-30）
+
+**观测到的数字**（真数据根，判据：直读 `data/history/20260929.json` + `loop_observe.observe({dir:"data"})`）：
+
+| 读数 | 值 |
+|---|---|
+| `flowLatest.date / rows / missing` | `20260929` / **929** / **0** |
+| `carried` | **929/929 = 100%** |
+| `carriedFrom`（逐只 `mainFlowCarriedFrom` 汇总） | `{"20260929": 929}` ⇒ **来源日就是当天** |
+| `carriedCrossDay` | **0** |
+| 逐行 `mainFlowSrc`（`dayStats.src`） | `{"eastmoney": 929}` |
+| 文件级 `flowSources`（旧实现落盘的） | `{"eastmoney":0,"sina":0,"none":929}` ⇐ **与行内容矛盾** |
+| 重算 `flowSourceCounts(stocks)` | `{"eastmoney":929,"sina":0,"none":0}` |
+| `nonTrade` / `calSrc` | `false` / `日历不可用 ⇒ 无标记` |
+| 改前 `flow.carried` 分档 / 动作 | **warn** / `agent.dossier`（title 写「mainFlow 来自**更早**的日期」、evidence 写「当天**确实没取到真资金流**」） |
+| 改后 | **info** / **0 个动作**；title/evidence 点名「**同日继承** … 搬移自 20260929」 |
+
+**判断**：这是「数据自愈」还是「代码改动」？—— 数据面**不动**（`data/` 下的文件一个字都不许手改；那份存档自相矛盾是**旧代码**写出来的，
+修只对**未来**的存档生效），规则与写盘点属**代码改动**。
+
+**三处病根与修法**：
+1. **判据只看比例、不看来源日**：`snapshot_core.js` 自己的注释写着「只有**同一交易日内**才继承 —— `mainFlow` 是**当日累计量**」，
+   而规则只判 `carried/rows > 0.5`。⇒ `loop_observe.dayStats` 逐只统计来源日，输出 `carriedCrossDay` / `carriedFrom`
+   （**同一行内**加字段：该文件 240 行贴死棘轮 236+5，实测改动行数 **0 增**）。
+2. **分档与措辞**：`loop_diag_conds.flowCarriedSameDayOnly()` 判「`carriedFrom` 只有当天一个键且跨日 = 0」
+   ⇒ `loop_diag_rules.flow.carried` 的 `levelOf` 降 **info**、`actions: []`；标题/证据点名来源日，并**明确否定**旧结论
+   （证据里只许出现在「不是「没取到真资金流」」这种否定句中）。**跨日仍是 warn + `agent.dossier`**，证据点名来源日与跨日行数。
+3. **落盘的 `flowSources` 从不重算**：`out.flowSources` 是 `fetchAll` 里、**合并补全与同日继承之前**算的（`snapshot_core.js:418`），
+   两步之后又补了 `mainFlowSrc` ⇒ 文件与行内容矛盾（这正是环路那条假 warn 的输入）。⇒ `saveResult` 在两步**之后**重算
+   `store.flowSources = flowSourceCounts(store.stocks)`（+1 行；该文件 587/589，贴死容差）。
+
+**记账纪律**：`loop_obs_facts` 投影 + `docs/LoopEngineering方案.md` §七 的 obs 形状 + `test/test_loop_docs.js` §7 三处**同批**改。
+⚠ 当场踩到一个坑：`parseShape()` **不能容忍两个键之间的 `/* … */` 注释** —— 那一段会被并进下一个键的片段、键名正则匹配不上
+⇒ `products` **整键静默消失**（守卫报 `多：obs.products`）。注释改成单独一行、放在形状块**之前**才过。
+
+**判据/证据**（全部实测）：
+- `node test/test_loop_calendar.js` ⇒ **40 项全通过**（+6：分档 4 组输入 · 同日 info+零动作+点名来源日 · 跨日仍 warn+动作+来源日+跨日行数 ·
+  `saveResult` 两条「补 `mainFlowSrc`」的路都要重算（同日继承 2 行 eastmoney / 跨日 `--fix` 合并 1 eastmoney+1 sina）· 真数据条件判据）。
+- **负向对照**：把三处改动（`levelOf`、`actions`、`store.flowSources` 重算）临时回退 ⇒ 其中 **4 项立刻红**
+  （`warn / 动作 1`、`{"eastmoney":0,"sina":0,"none":2}`、`{"eastmoney":1,"sina":0,"none":0}`、真数据分档 `warn`）；
+  跨日那条与分档那条**保持绿** —— 它们管的正是「别放宽过头」。
+- 其余受影响套件逐条绿：`test_loop_docs.js` 25 · `test_loop.js` 58 · `test_loop_cli.js` 70 · `test_loop_cleanup.js` 41 ·
+  `test_loop_regressions.js` 97 · `test_loop_report.js` 111 · `test_loop_ledger_view.js` 100 · `test_loop_round.js` 81 ·
+  `test_loop_ledger_facts.js` 76 · `test_loop_manual_cli.js` 31 · `test_loop_safety.js` 80 · `test_ai.js` 87 · `test_snapshot_backoff.js` 42。
+- `node scripts/lint.js` ⇒ ✓；`node scripts/constraints.js --check` ⇒ ✓；`npm run check` ⇒ **退出码 0**。
+
+**归档**：加本节之前先 `node scripts/archive_roadmap.js --keep=42 --apply` ⇒ `docs/roadmap.md` **1464 → 1367 行 / 46 → 43 节**；
+3 节逐字节搬进 **`docs/roadmap/2026-Q3-9.md`**（928 → **1022** 行 / 24 → **27** 节，索引由归档器按磁盘重算：主文件第 18 行现为
+`2026-Q3-9.md —— 27 节（§三百七十五 → §四百〇一），1022 行`）。⚠ `--keep=45` 这次搬不动（`old` 只剩 `keepAlways` 的首节，被过滤后为 0）。
+
+**⚠ 顺带发现（给下一轮，N250 候选）**：归档器的 **dry-run 计划行点名的是季度基名而非真正要写的那一片** ——
+实测 `--keep=42`（dry-run）印 `docs/roadmap/2026-Q3.md ← 3 节 / **97** 行`，而 `--apply` 实际写进 `2026-Q3-9.md`（94 行插入）。
+按 dry-run 去核对的人会扑空（"量 97 / 实 94"也对不上）。判据该是"dry-run 打印的目标文件与 `--apply` 实际写入的文件**逐个一致**"。
+
+**还剩**：① 那份**已存在**的 `20260929.json` 保持自相矛盾 —— 不手改 `data/`，只在环路侧按来源日判（规则现已不受它影响）；
+② 服务进程仍在跑旧代码（`server.codeFiles` 里 26 个文件比它新）⇒ 重算要等**用户决定重启**后才对未来快照生效；
+③ **证据面还差一格**（下一轮）：`flow.carried` 的证据里仍印**文件级 `flowSources`**（那份老存档写着 `none:929`），
+而**逐行源**（`dayStats.src` = `{"eastmoney":929}`）才是真相 —— 两格并排会让人读成"判据自相矛盾"（实测改后 dry 就是这形态）。
+修法：证据同时印逐行源，并把 `src` 加进 `loop_obs_facts` 投影 + 方案 §七 + `test_loop_docs.js` §7（三处同批）；
+④ 上面的 N250 候选（归档器计划行点名错片）；⑤ 待人工的三项（`ws-size` claim 改靶 / `--dry` 第三种"不可用"退出码 /
+套件拆分需要的基线 `--update`、以及 `assert-counts` 那 7 个**偏松**的棘轮基线）照旧等人拍板。

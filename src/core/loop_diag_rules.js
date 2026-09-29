@@ -11,7 +11,7 @@
  * ==========================================================================*/
 "use strict";
 /* ★ N122：规则用的叶子小工具的唯一实现在 `loop_diag_conds.js`（这里只 require 回来用）。 */
-const { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel } = require("./loop_diag_conds.js");
+const { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel } = require("./loop_diag_conds.js");
 /* ★ N115：探活结果的**唯一文案源**在 `loop_health.js`。 */
 const { healthProbeText } = require("./loop_health.js");
 /* ★ N131：动作面（明细 → 白名单动作 id 的翻译）在 `loop_diag_actions.js`。 */
@@ -69,13 +69,18 @@ const RULES = [
     id: "flow.carried", focus: "data", level: "warn",
     when: (obs) => !!(obs.flowLatest && obs.flowLatest.rows && obs.flowLatest.carried / obs.flowLatest.rows > 0.5),
     /* ★ N11：**非交易日**快照的搬移是正常的（周末/节假日没有当天新报价 ⇒ 不可能有当天资金流）。
-     *   旧实现一律报 warn 并请 agent ⇒ **每个周末必命中**（实测 0925/0926/0927 全是 929/929 carried）。 */
-    levelOf: (obs) => (isNonTrade(obs) ? "info" : "warn"),
+     *   旧实现一律报 warn 并请 agent ⇒ **每个周末必命中**（实测 0925/0926/0927 全是 929/929 carried）。
+     * ★ N249：**同日继承**同样不是数据问题 —— `snapshot_core` 的搬移规则只在**同一交易日内**继承
+     *   （`mainFlow` 是**当日累计量**，同一天更早那份快照的读数仍然有效），并逐只写 `mainFlowCarriedFrom`。
+     *   实测真数据根 `20260929`：929/929 行的来源日**就是当天**、`mainFlowSrc=eastmoney` ⇒ 旧实现报 warn + 给
+     *   agent 动作，而它自己的标题写着"mainFlow 来自**更早**的日期"、证据写着"当天**确实没取到真资金流**"——两句都是假的。 */
+    levelOf: (obs) => ((isNonTrade(obs) || flowCarriedSameDayOnly(obs).only) ? "info" : "warn"),
     title: (obs) => "最新存档日 " + obs.flowLatest.date + " 有 " + pct(obs.flowLatest.carried, obs.flowLatest.rows) + "% 行是**搬移口径**" + flowCarriedTitleNote(obs),
     evidence: (obs) => "carried " + obs.flowLatest.carried + "/" + obs.flowLatest.rows + "；flowSources=" + JSON.stringify(obs.flowLatest.flowSources) + "；判据来源：" + (obs.flowLatest.calSrc || "（未标）") + flowCarriedEvidenceTail(obs),
     /* ★ N242：动作的 `why` 要跟**证据的结论句**同框 —— 证据两种 warn 分档都落在"当天确实没取到真资金流（与是否交易日无关）"，
-     *   而旧文案写的是「口径问题需要判断」（那是"判不了"时代的说法）⇒ 读计划的人会去查**口径**而不是查**上游/降级链**。 */
-    actions: (obs) => (isNonTrade(obs) ? [] : [{ action: "agent.dossier", args: { topic: "flow-carried" }, why: "当天**没取到真资金流**（与是否交易日无关 ⇒ 见证据的结论句）⇒ 属**上游/降级链**问题；**没有**确定性修复器（快照只能当天抓，R6：不能靠重跑补）⇒ 交 agent/人工" }])
+     *   而旧文案写的是「口径问题需要判断」（那是"判不了"时代的说法）⇒ 读计划的人会去查**口径**而不是查**上游/降级链**。
+     * ★ N249：**同日继承**按 `snapshot_core` 的规则有效 ⇒ 与"非交易日"一样**不给动作**（给了就是每轮重复请 agent）。 */
+    actions: (obs) => ((isNonTrade(obs) || flowCarriedSameDayOnly(obs).only) ? [] : [{ action: "agent.dossier", args: { topic: "flow-carried" }, why: "当天**没取到真资金流**（与是否交易日无关 ⇒ 见证据的结论句）⇒ 属**上游/降级链**问题；**没有**确定性修复器（快照只能当天抓，R6：不能靠重跑补）⇒ 交 agent/人工" }])
   },
   {
     id: "flow.coverage", focus: "data", level: "warn",

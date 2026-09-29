@@ -329,9 +329,10 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   健康 …」此前**一个字都没进机器面**；`obs` 是同一份 `loop_observe.observe()` 的**投影**，不另写判定）：
   ⚠ 下面这一块的每一个键都由 `test/test_loop_docs.js` §7 **逐层对真跑输出核**（★ N139：对象层比键集、
   `[...]` 比元素 0、`|null` 允许 null）⇒ 加字段/改名要同时改这里，否则那一节会红；也别在这里抄第二份清单：
+  ★ N249：`latest` 多两格 —— `carriedFrom` = 搬移来源日 → 各多少行、`carriedCrossDay` = 其中**跨日**的行数
   `{at, recentDays, history{dates, first, last, scanned, coverage{days, trading, covered, nonTrade, missing}},
   flow{dates, scanned, maxRows, gaps, errors, daysWithGaps[{date, rows, missing, carried, nonTrade, calSrc}], gapDates, errorDates},
-  latest{date, rows, missing, carried, nonTrade, calSrc}|null,
+  latest{date, rows, missing, carried, carriedCrossDay, carriedFrom, nonTrade, calSrc}|null,
   products{steps, items[{key, label, ageDays, lagDays, newest, oldestKey}], missing, stale, lagging},
   live{marketLatest{ageSec, size}, snapshotFail{count}}, health{level, headline}|null,
   server{started, at, pid, port, alive, codeFiles, newer, newestMs, newest, newerList, stale}|null,
@@ -1105,6 +1106,30 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N249（搬移口径要看**来源日**：`flow.carried` 把「同日继承」误报成数据问题 + 落盘的 `flowSources` 与行内容自相矛盾；2026-09-30）**：
+  ① **实测的病**（真数据根，`20260929.json`）：**929/929** 行的 `mainFlowCarriedFrom` **就是当天**（逐行 `mainFlowSrc=eastmoney`），
+  而规则只看 `carried/rows > 0.5` ⇒ 报 **warn**、标题写「mainFlow 来自**更早**的日期」、证据写「当天**确实没取到真资金流**」
+  并给一个 `agent.dossier` 动作 —— **三句全是假的**（`snapshot_core` 自己的注释：`mainFlow` 是**当日累计量**，
+  同一天早先那份快照的读数仍然有效 ⇒ 只有**跨日**搬移才是问题）。
+  ② 病根之二在数据面：文件级 `flowSources` 是 `fetchAll` 里、**在合并补全与同日继承之前**算的（`out.flowSources`），
+  两步之后又给股票补了 `mainFlowSrc` 却**从不重算** ⇒ 那份存档自相矛盾：行里 929 个 `eastmoney`、文件里 `none:929`
+  —— 环路那条假 warn 的输入正是它。
+  ③ 修法（三处）：`loop_observe.dayStats` 逐只统计来源日 ⇒ `{carried, carriedCrossDay, carriedFrom}`（**同一行内**加字段，
+  该文件贴死棘轮、零余量）；`loop_diag_conds.flowCarriedSameDayOnly()` 判「只有当天一个来源日且跨日 = 0」
+  ⇒ 规则 `levelOf` **info**、`actions: []`、标题/证据点名来源日（跨日仍 warn + `agent.dossier`，证据点名来源日与跨日行数）；
+  `snapshot_core.saveResult` 在继承/合并**之后**重算 `store.flowSources = flowSourceCounts(store.stocks)`（+1 行，贴死容差）。
+  ④ 加两个观测字段要**同时**改 `loop_obs_facts` 投影 + §七 的 obs 形状 + `test_loop_docs.js` §7 夹具，否则 N139 的形状门会红
+  （⚠ 这次踩到 `parseShape` 的一个坑：**不能把 `/* … */` 注释放在两个键之间** —— 该行会被并进下一个键的片段里、
+  键名正则匹配不上 ⇒ `products` 整键静默消失；注释改成单独一行、放在形状块**之前**）。
+  ⑤ 判据：`test_loop_calendar.js` 新增 §N249 **6 项**（分档 4 组输入 / 同日 info+零动作+点名来源日 /
+  跨日仍 warn + 动作 + 点名来源日与跨日行数 / `saveResult` 两条"补 `mainFlowSrc`"的路都要重算 —— 同日继承与跨日 `--fix` 合并 /
+  真数据条件判据）⇒ 34 → **40 项全通过**；**负向对照**：把三处改动临时回退 ⇒ 其中 **4 项立刻红**
+  （跨日那条与分档那条保持绿 —— 它们管的正是"别放宽过头"）。
+  ⑥ 附带：`docs/roadmap.md` 加一节前先 `archive_roadmap.js --keep=42 --apply`（1464 → **1367** 行，46 → 43 节，3 节逐字节进 `docs/roadmap/2026-Q3-9.md`，该片 928 → 1022 行 / 27 节）。
+  ⚠ 顺带发现（N250 候选）：归档器 **dry-run 的计划行点名的是季度基名、不是真正要写的那一片**（印 `2026-Q3.md ← 3 节 / 97 行`，实际写 `2026-Q3-9.md` / 94 行插入）。
+  ⑦ 判据：`test_loop_docs.js` 25 项 · `test_loop.js` 58 · `test_loop_cli.js` 70 · `test_loop_cleanup.js` 41 · `test_loop_regressions.js` 97 ·
+  `test_loop_report.js` 111 · `test_loop_ledger_view.js` 100 · `test_loop_round.js` 81 · `test_loop_ledger_facts.js` 76 ·
+  `test_loop_manual_cli.js` 31 · `test_loop_safety.js` 80 · `test_ai.js` 87 · `test_snapshot_backoff.js` 42 · **`npm run check` 退出码 0**。
 - **N248（把闸门接满全仓 **30 个** CLI 入口，并当场抓出两个「看着接了其实没接」的假绿；2026-09-30）**：
   ① 把 N247 账本剩下的 **13 个**入口全部接上（`picks_core`/`night_core`/`alerts_server`（真推送）/`push_core`/`backtest_core`/
   `cross_core`/`history_export`/`history_compare`/`news_measure`/`structure_audit`/`three_state_survey`/`ws_size`），

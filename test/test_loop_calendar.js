@@ -293,4 +293,60 @@ chk("★ N245：`--help` 退 **0**、未知标志退 **2**，两者都印用法�
   "help 退出码=" + bf245(["--help"]).status + " · bogus 退出码=" + bf245(["--bogus"]).status + " · 目录前后一致=" + (list245() === before245));
 try { fs.rmSync(BF245, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
+/* =========================================================================
+ * N249. 搬移口径要看**来源日**：`snapshot_core` 的继承规则只在**同一交易日内**有效
+ *   实测（2026-09-30，真数据根）：存档 `20260929` 里 **929/929** 行的 `mainFlowCarriedFrom` **就是当天**
+ *   （`mainFlowSrc=eastmoney`，逐行源也是 eastmoney），而文件级 `flowSources` 写着 `none:929` ⇒ 环路报了
+ *   一条**假 warn**（「mainFlow 来自更早的日期」「当天确实没取到真资金流」两句都不成立）+ 每轮请一次 agent。
+ *   两处病根：① 规则只看 `carried/rows`，不看来源日；② `flowSources` 是 `fetchAll` 里、**合并补全与同日继承
+ *   之前**算的（`saveResult` 之后又补了 `mainFlowSrc`，从不重算）⇒ 落盘的分布与行内容自相矛盾。
+ * ======================================================================= */
+sec("N249 · 同日继承 vs 跨日搬移：分档/来源日/动作，以及落盘的 flowSources 必须与行内容一致");
+const CC249 = require(P("src", "core", "loop_diag_conds.js"));
+const SC249 = require(P("src", "server", "snapshot_core.js"));
+const mk249 = (fl) => carriedObs(fl);                                  /* 复用 N11 的夹具：date 20260927、929/929 搬移 */
+const sd249 = (fl) => CC249.flowCarriedSameDayOnly(mk249(fl));
+const same249 = carriedIssue(mk249({ carriedFrom: { "20260927": 929 }, carriedCrossDay: 0 }));
+const cross249 = carriedIssue(mk249({ carriedFrom: { "20260926": 929 }, carriedCrossDay: 929 }));
+const mix249 = carriedIssue(mk249({ carriedFrom: { "20260927": 500, "20260926": 429 }, carriedCrossDay: 429 }));
+chk("★ N249：`carriedFrom` **只有当天**一个键且跨日为 0 ⇒ 判「同日继承」；跨日 / 同日+跨日混在一起 / 没有来源日标记 ⇒ 都不是",
+  sd249({ carriedFrom: { "20260927": 929 }, carriedCrossDay: 0 }).only === true && sd249({ carriedFrom: { "20260927": 929 }, carriedCrossDay: 0 }).text === "20260927" &&
+  sd249({ carriedFrom: { "20260926": 929 }, carriedCrossDay: 929 }).only === false && sd249({ carriedFrom: { "20260927": 500, "20260926": 429 }, carriedCrossDay: 429 }).only === false &&
+  sd249({}).only === false,
+  "同日=" + JSON.stringify(sd249({ carriedFrom: { "20260927": 929 }, carriedCrossDay: 0 })) + " · 无标记=" + JSON.stringify(sd249({})));
+chk("★ N249：同日继承 ⇒ **info + 零动作**，标题与证据都点名来源日 20260927，且**不许**再断言「来自更早的日期」/「确实没取到真资金流」（旧文案原话；证据里只许出现在**否定句**中）",
+  same249 && same249.level === "info" && same249.actions.length === 0 && /同日继承/.test(same249.title) && /20260927/.test(same249.title) &&
+  /20260927/.test(same249.evidence) && !/来自更早的日期/.test(same249.title) && !/确实没取到真资金流/.test(same249.evidence) && /不是.*「没取到真资金流」/.test(same249.evidence),
+  same249 && same249.level + " / 动作 " + same249.actions.length + " · " + String(same249.title).slice(0, 70));
+chk("★ N249 反面（守卫不许空转）：**跨日**搬移仍是 warn + `agent.dossier`，证据点名来源日 20260926 与跨日行数（真问题不许被这次放宽放过）",
+  cross249 && cross249.level === "warn" && cross249.actions.length === 1 && /20260926/.test(cross249.evidence) && /跨日 929 行/.test(cross249.evidence) &&
+  mix249 && mix249.level === "warn",
+  cross249 && cross249.level + " / " + String(cross249.evidence).slice(-64));
+/* 落盘面：`saveResult` 的两条"补 `mainFlowSrc`"的路都必须被重算覆盖 */
+const dir249 = fs.mkdtempSync(path.join(require("os").tmpdir(), "loopcal249-"));
+fs.writeFileSync(path.join(dir249, "market_latest.json"), JSON.stringify({ ts: "2026-09-29T07:00:00.000Z", date: "2026-09-29", count: 2, stocks: {
+  "600000": { mainFlow: 11, mainPct: 0.1, xlFlow: 2, mainFlowSrc: "eastmoney" }, "600001": { mainFlow: 33, mainPct: 0.2, xlFlow: 4, mainFlowSrc: "eastmoney" } } }), "utf8");
+/* 本次抓到的是**降级口径**：价格有、资金流整列空（`flowSources` 由 `fetchAll` 在继承之前算 ⇒ none:2） */
+SC249.saveResult({ ts: "2026-09-29T07:30:00.000Z", date: "2026-09-29", count: 2, source: "tencent",
+  stocks: { "600000": { close: 10 }, "600001": { close: 20 } }, failed: [], flowSources: { eastmoney: 0, sina: 0, none: 2 } }, dir249, false);
+const saved249 = JSON.parse(fs.readFileSync(path.join(dir249, "market_latest.json"), "utf8"));
+chk("★ N249：同日继承落盘后 `flowSources` 必须**重算到继承之后**（2 行 eastmoney、0 none）—— 旧实现写 `none:2`，与行里的 `mainFlowSrc` 自相矛盾，那正是环路那条假 warn 的输入",
+  saved249.flowSources.eastmoney === 2 && saved249.flowSources.none === 0 && saved249.carriedFlow === 2 && saved249.stocks["600000"].mainFlowCarriedFrom === "2026-09-29",
+  JSON.stringify(saved249.flowSources) + " · carriedFlow=" + saved249.carriedFlow + " · 来源=" + saved249.stocks["600000"].mainFlowCarriedFrom);
+const dir249b = fs.mkdtempSync(path.join(require("os").tmpdir(), "loopcal249b-"));
+fs.writeFileSync(path.join(dir249b, "market_latest.json"), JSON.stringify({ ts: "2026-09-28T07:00:00.000Z", date: "2026-09-28", count: 2, stocks: {
+  "600000": { close: 9 }, "600001": { close: 8, mainFlow: 6, mainFlowSrc: "sina" } } }), "utf8");
+SC249.saveResult({ ts: "2026-09-29T07:30:00.000Z", date: "2026-09-29", count: 1, source: "eastmoney",
+  stocks: { "600000": { close: 10, mainFlow: 5, mainFlowSrc: "eastmoney" } }, failed: [], flowSources: { eastmoney: 1, sina: 0, none: 0 } }, dir249b, false, { incremental: true });
+const saved249b = JSON.parse(fs.readFileSync(path.join(dir249b, "market_latest.json"), "utf8"));
+chk("★ N249：跨日 `--fix` **合并补进来**的那一行也计入 `flowSources`（它的 `mainFlowSrc` 是新浪）—— 旧实现只数本次抓到的 1 只，分布总数 ≠ 行数",
+  saved249b.count === 2 && saved249b.flowSources.eastmoney === 1 && saved249b.flowSources.sina === 1 && saved249b.flowSources.none === 0,
+  JSON.stringify(saved249b.flowSources) + " / count=" + saved249b.count + " / merged=" + saved249b.mergedFromPrev);
+try { fs.rmSync(dir249, { recursive: true, force: true }); fs.rmSync(dir249b, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+const sdReal249 = realObs2.flowLatest ? CC249.flowCarriedSameDayOnly(realObs2) : null;
+chk("★ N249（真数据）：**若**最新存档日的搬移全是同日来源 ⇒ 分档不许是 warn、不许带动作（实测今天正是这一档：929/929 同日）—— 若哪天变成跨日搬移，本行自动放宽，改由上面构造夹具那两条判",
+  !(sdReal249 && sdReal249.only) || !realCarried || (realCarried.level !== "warn" && realCarried.actions.length === 0),
+  "最新存档日 " + ((realObs2.flowLatest || {}).date) + " · 来源日=" + JSON.stringify((realObs2.flowLatest || {}).carriedFrom) +
+  " · 跨日=" + ((realObs2.flowLatest || {}).carriedCrossDay) + " · 分档=" + (realCarried ? realCarried.level : "无这条"));
+
 H.done();

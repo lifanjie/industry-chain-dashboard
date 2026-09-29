@@ -489,6 +489,10 @@ function saveResult(snap, dir, keep, opts) {
     }
   }
 
+  /* ★ N249：口径分布必须在**合并补全 + 同日继承之后**重算 —— `out.flowSources` 是 `fetchAll` 在两步**之前**按本次
+   *   抓到的 `mainFlowSrc` 算的，而两步都会补上它 ⇒ 落盘的分布与行内容自相矛盾（实测真数据根 20260929：929/929 行
+   *   `mainFlowCarriedFrom=2026-09-29`（同日继承）、`mainFlowSrc=eastmoney`，文件里却是 none:929 ⇒ 环路报了个假 warn）。 */
+  store.flowSources = flowSourceCounts(store.stocks);
   fs.writeFileSync(latestPath, JSON.stringify(store, null, 1));
   if (keep) {
     // 仅当快照足够完整（默认≥500只）才写入历史存档，避免残缺数据污染股性/回测

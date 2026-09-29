@@ -54,13 +54,13 @@ function dayStats(dir, date, deps) {
   const j = JSON.parse(fsx.readFileSync(fp, "utf8"));
   const st = (j && j.stocks) || {};
   const rows = Array.isArray(st) ? st : Object.keys(st).map(k => st[k]);
-  let missing = 0, carried = 0;
-  const src = {};
+  let missing = 0, carried = 0, cross = 0;
+  const src = {}, from = {};
   const nt = TD.nonTradeOf(date, j, dir);
   rows.forEach(r => {
     if (!r) { missing++; return; }
     if (r.mainFlow == null) missing++;
-    if (r.mainFlowCarriedFrom != null) carried++;
+    if (r.mainFlowCarriedFrom != null) { carried++; const cf = TD.ymd(r.mainFlowCarriedFrom); from[cf] = (from[cf] || 0) + 1; if (cf !== TD.ymd(date)) cross++; }   /* ★ N249：搬移要**看来源日**（`mainFlowCarriedFrom` 是 `snapshot_core` 逐只写的标记）：**同日继承**是它自己的规则里明确有效的（当日累计量、同一交易日内早先的读数仍有效），跨日才是真问题 */
     const k = r.mainFlowSrc || "?";
     src[k] = (src[k] || 0) + 1;
   });
@@ -68,7 +68,7 @@ function dayStats(dir, date, deps) {
     date: date,
     rows: rows.length,
     missing: missing,
-    carried: carried,
+    carried: carried, carriedCrossDay: cross, carriedFrom: from,
     src: src,
     flowSources: (j && j.flowSources) || null,
     /* `/api/health` 那一层用的"部分覆盖"标记，顺手带出来供诊断引用（不重算） */

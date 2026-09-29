@@ -25,6 +25,17 @@ function recently(obs, date) { return OB.withinRecent(date, obs.now, obs.recentD
 const recentGaps = (obs) => obs.flow.gaps.filter(g => recently(obs, g.date));
 function broadGap(g) { const rows = (g.coverage && g.coverage.have) || g.rows || 1; return g.missing >= 20 || g.missing / rows >= 0.05; }
 const recentBroad = (obs) => recentGaps(obs).filter(broadGap);
+/** ★ N249：**搬移要看来源日** —— `snapshot_core` 的"同日资金流继承"规则**只在同一交易日内**继承
+ *  （它自己的注释：`mainFlow` 是**当日累计量**，同一天早先的读数仍然有效），并逐只写 `mainFlowCarriedFrom`。
+ *  ⇒ `carriedFrom` 里全是**当天**就是"同日继承"（按该规则**有效**，不是数据问题），跨日才是真问题。
+ *  ⚠ 旧实现只看 `carried > 0` 就报 warn 并写"mainFlow 来自**更早**的日期" —— 实测真数据根 `20260929`：
+ *  929/929 行的 `mainFlowCarriedFrom` **就是当天**、`mainFlowSrc=eastmoney`，那句话是**假的**。 */
+function flowCarriedSameDayOnly(obs) {
+  const l = obs.flowLatest || {}, from = l.carriedFrom || {};
+  const days = Object.keys(from).filter(d => d);
+  return { only: Object.keys(from).length > 0 && days.length === 1 && days[0] === String(l.date || "") && !Number(l.carriedCrossDay || 0),
+    days: days, text: days.length ? days.join("、") : "" };
+}
 /* 非交易日快照（`nonTrade` 由 loop_observe.dayStats 判：存档自标 `nonTrade` 或自报 date 早于文件名） */
 const isNonTrade = (obs) => !!(obs.flowLatest && obs.flowLatest.nonTrade);
 /** ★ N213：`flow.carried` 的**判据分档** —— 日历说它是交易日 / 日历说是非交易日 / **日历只判不了、
@@ -37,8 +48,10 @@ function flowCarriedCase(obs) {
   if (!l.nonTrade) return /日历：交易日/.test(src) ? "tradingday" : "undecidable";
   return /日历：非交易日/.test(src) ? "nontrade-cal" : "nontrade-arch";
 }
-/** 标题里的括注（四种分档各说各的，**不许**把"判不了"说成"是交易日"） */
+/** 标题里的括注（四种分档各说各的，**不许**把"判不了"说成"是交易日"；★ N249：**同日继承**另算一档） */
 function flowCarriedTitleNote(obs) {
+  const sd = flowCarriedSameDayOnly(obs);
+  if (sd.only) return "（**同日继承**：搬移自 " + sd.text + " 更早一份快照 ⇒ 按 `snapshot_core` 的规则**有效**，不是数据问题）";
   return { "tradingday": "（mainFlow 来自更早的日期）",
     "nontrade-cal": "（**非交易日快照** ⇒ 正常，不是数据问题）",
     "nontrade-arch": "（**非交易日快照**（存档自标）⇒ 正常，不是数据问题）",
@@ -46,12 +59,16 @@ function flowCarriedTitleNote(obs) {
 }
 /** 证据的结论句：只说**判据支持得住**的那部分（carried/rows 与 flowSources 与"是否交易日"无关） */
 function flowCarriedEvidenceTail(obs) {
-  const l = obs.flowLatest || {}, c = flowCarriedCase(obs);
+  const l = obs.flowLatest || {}, c = flowCarriedCase(obs), sd = flowCarriedSameDayOnly(obs);
+  if (sd.only) return " ⇒ " + l.carried + "/" + l.rows + " 行的 `mainFlowCarriedFrom` **就是当天**（" + sd.text +
+    "）⇒ 这是 `snapshot_core` 的**同日继承**（当日累计量在同一天更早的快照里取到过），**不是**「没取到真资金流」" +
+    "（跨日搬移才需要查上游/降级链）";
   if (c === "tradingday") return " ⇒ 当天**是交易日**却几乎全搬移，行数看着 100% 覆盖、其实没真取到资金流（只看行数的体检看不见这件事）";
   if (c === "nontrade-cal") return " ⇒ 当天是**非交易日**（日历判）⇒ 没有新报价，搬移是不可能避免的";
   if (c === "nontrade-arch") return " ⇒ 日历判不了这一天，**存档自标非交易日** ⇒ 按 N11 视为正常（依**存档自标**，日历没确认过）";
   return " ⇒ **是否交易日判不了**（日历的知识边界之外、存档也没自标）；但 " + l.carried + "/" + l.rows +
-    " 全为搬移口径、flowSources 全 none ⇒ 当天**确实没取到真资金流** —— 这一条与是否交易日无关（先按数据问题看：查上游/降级链）";
+    " 全为搬移口径" + (sd.days.length ? "（来源日：" + sd.text + (l.carriedCrossDay == null ? "" : "，跨日 " + Number(l.carriedCrossDay) + " 行") + "）" : "、flowSources 全 none") +
+    " ⇒ 当天**确实没取到真资金流** —— 这一条与是否交易日无关（先按数据问题看：查上游/降级链）";
 }
 function stepOf(obs, key) { return (obs.products.items.filter(x => x.key === key)[0]) || { key: key }; }
 function stepLabel(obs, key) { return stepOf(obs, key).label || key; }
@@ -75,4 +92,4 @@ function missingOldEvidence(obs) {
     : " —— 占比 <5% 且 <20 只 ⇒ 与「最近缺口」同一口径：**不打上游**（R6：越重试越封），停牌票 backfill 也补不到 ⇒ 只留证");
 }
 
-module.exports = { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel };
+module.exports = { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel };
