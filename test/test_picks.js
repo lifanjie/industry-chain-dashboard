@@ -1310,7 +1310,7 @@ if (want("11. 两假设拆分面板（新进 vs 持续，全池横截面）")) {
         !!okStr && rightN > 0 && fc.rightSide.split(",").every(c => /^\d{6}$/.test(c)),
         okStr ? fc.rightSide.split(",").slice(0, 3).join(" ") : "—");
     })();
-    chk("数据包体积可控（< 214KB）—— 现含 12 块证据：主面板 + v1 对照 + 换期限对照 + IC 矩阵 + " +
+    chk("数据包体积可控（< 224KB）—— 现含 12 块证据：主面板 + v1 对照 + 换期限对照 + IC 矩阵 + " +
       "候选因子筛选 + **股性专项** + **晋级检验** + 成本侧计划 + **换手粘性** + 两套作战板 + " +
       "两板对照/路由 + 输入台账 + **滚动前进协议**，**外加中线榜那一整份**（今日清单/连榜/验证/等级），" +
       "且不再复制短线到顶层。★ 从 128KB → 160KB → 175KB → 190KB → 200KB → 204KB → 208KB → **214KB** 的理由：" +
@@ -1322,8 +1322,8 @@ if (want("11. 两假设拆分面板（新进 vs 持续，全池横截面）")) {
       "+ `verdict.recentText`）；§一百一十 新增 **短线持有纪律**（`shortHoldGate`）；§一百一十三 起 " +
       "**过滤码集只发界面真的会筛的那一类**（`filterCodes.rightSide`；原先还带 `leftPool` 489 个码 ≈3.4KB，" +
       "§一百六十三 按用户决定删掉 —— 左侧低位改由信号家族的「低位观察/低位转折」表达）。" +
-      "★ 额度上调一律与**实测体积**绑定（见下面读出的 KB），超限即失败，不许悄悄放宽。",
-      fs.statSync(path.join(DATA, "picks_data.js")).size < 214 * 1024,
+      "**★ 214 → 224KB（2026-09-29，用户拍板）的实测理由**：面板已到 **560–575 天**、长历史 **640 根**，逐日/逐期限格子数随数据继续变多；分块实测 `split` **31.3KB** · `leftside` **27.2KB** · `tracks` 19.8KB · `promotion` 18.4KB · `ledger` 17.7KB · `ic` 8.8KB · `walkforwardAll` 8.5KB · `days` 6.8KB · `shortPlan` 6.4KB；文件 **224,986 B**（≈220KB）。★ 额度上调一律与**实测体积**绑定（见下面读出的 KB），超限即失败，不许悄悄放宽。",
+      fs.statSync(path.join(DATA, "picks_data.js")).size < 224 * 1024,
       Math.round(fs.statSync(path.join(DATA, "picks_data.js")).size / 1024) + " KB");
     chk("split 含三种定义与 new/hold 分组",
       ["top10", "top30", "top100"].every(k => P2.split.defs[k] && P2.split.defs[k].groups.new && P2.split.defs[k].groups.hold));
