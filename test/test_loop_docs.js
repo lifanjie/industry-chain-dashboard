@@ -127,7 +127,12 @@ sec("5. §七 的「机器面契约」块必须与 `--status --json` 的**真实
 function docJsonKeys(docText) {
   const at = docText.indexOf("机器面契约");
   if (at < 0) return null;
-  const seg = docText.slice(at, at + 1200);
+  /* ★ N237：**窗口不许写死 1200** —— 实测（2026-09-30）：N237 往锚点与契约块之间加了一段说明、又给清单加了
+   *   `waitsClockStuck` 一个键 ⇒ 块尾落在锚点后 **1215** 字符，旧实现一刀切在 1200 ⇒ 正则配不到**完整**的
+   *   `{…}` ⇒ 返回 **0 个键**，判据红在一句「文档缺 40 个键」上（**真因是窗口截断**，不是文档缺键）。
+   *   改成"读到第一个**完整**的 `{…}` 为止"（上界 4000 只为兜底）—— 判据本身（键集完全一致 + 两侧 ≥20）
+   *   一个字没改；补了一条把它推远也必须读到的负向自测（见下一条）。 */
+  const seg = docText.slice(at, at + 4000);
   const m = seg.match(/\{([^{}]*)\}/);
   if (!m) return null;
   return m[1].split(",").map(s => s.trim()).filter(s => /^[A-Za-z_][A-Za-z0-9_]*$/.test(s));
@@ -147,6 +152,12 @@ chk("★ N82：文档契约块里的键与 `--status --json` 的实际键**集�
 chk("★ N82 自测：解析器不许空转（合成一份**缺键**的文档必须被抓出来）",
   (() => { const fake = "机器面契约\n{ledger, rounds, note}"; const k = docJsonKeys(fake); return JSON.stringify(k) === JSON.stringify(["ledger", "rounds", "note"]) && ["quarantined"].some(x => k.indexOf(x) < 0); })(),
   "（解析器确实读出了合成那份的三个键 ⇒ 上面那条不是恒真）");
+chk("★ N237 自测（窗口截断那个坑）：锚点与契约块之间塞 **1500** 字符说明后仍必须读到键（旧实现写死 1200 ⇒ 返回空、判据红成「文档缺 40 个键」这种**指错方向**的话）",
+  (() => {
+    const k = docJsonKeys("机器面契约" + "说明".repeat(750) + "\n{ledger, rounds, waitsClockStuck, note}");
+    return JSON.stringify(k) === JSON.stringify(["ledger", "rounds", "waitsClockStuck", "note"]);
+  })(),
+  "塞 1500 字符后读出 = " + JSON.stringify((docJsonKeys("机器面契约" + "说明".repeat(750) + "\n{ledger, rounds, waitsClockStuck, note}") || []).length) + " 个键");
 
 /* ---------------- 6. 一轮记录的字段：契约块不许漏（真跑一轮的记录里出现的字段必须都写进文档） ---------------- */
 sec("6. §七 的「一轮记录的字段 = 契约」块必须覆盖真跑一轮的**全部字段**（加字段不更新文档 = 违例）");

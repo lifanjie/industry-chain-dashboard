@@ -36,9 +36,9 @@ const fs = require("fs");
 const https = require("https");
 const path = require("path");
 
-let DIR = DATA;   /* 工程化 P4：DIR 的语义是「数据/台账目录」（init(dir) 可覆盖） */
+let DIR = DATA;   /* 数据/台账目录（`init(dir)` 可覆盖）—— ★ N238：**键文件跟着它走**（旧写法恒用 `DATA` ⇒ `init(dir)` 是个空操作） */
 let KEYS = null;                  // { pub: Buffer(65), priv: Buffer(32) }
-const KEY_FILE = () => path.join(DATA, "vapid_keys.json");
+const KEY_FILE = () => path.join(DIR, "vapid_keys.json");
 
 /* ---------- base64url ---------- */
 const b64u = buf => Buffer.from(buf).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -72,15 +72,20 @@ function init(dir, opts) {
   ecdh.generateKeys();
   KEYS = { pub: ecdh.getPublicKey(), priv: ecdh.getPrivateKey() };
   try {
-    fs.writeFileSync(KEY_FILE(), JSON.stringify({
+    /* ★ N238：**原子落盘**（同目录 `tmp` + `rename`）—— 非原子写会让"正好在写"的读者看到**半个文件**；实测 2026-09-30
+     *   `npm run check` 的③部署口径就崩在 `jwt()` 的 `createPrivateKey`（asn1 not enough data），`rename` 后读者只见完整版。 */
+    const tmp = KEY_FILE() + ".tmp" + process.pid;
+    fs.writeFileSync(tmp, JSON.stringify({
       publicKey: b64u(KEYS.pub), privateKey: b64u(KEYS.priv),
       gen: new Date().toISOString(), note: "Web Push VAPID 密钥（勿泄露私钥；删除后所有订阅需重新订阅）"
     }, null, 1));
+    fs.renameSync(tmp, KEY_FILE());
     console.log("[push] 已生成 VAPID 密钥 → vapid_keys.json");
   } catch (e) { console.log("[push] VAPID 密钥写入失败（仍可用于本次运行）：" + e.message); }
   return KEYS;
 }
-function ensure() { if (!KEYS) init(DATA); return KEYS; }
+/* ★ N238：`ensure()` 也**复核长度**（不只看 `KEYS` 在不在）—— 短私钥一律**重建**，别让签名抛看不懂的 asn1 错。 */
+function ensure() { if (!KEYS || !KEYS.priv || KEYS.priv.length !== 32 || !KEYS.pub || KEYS.pub.length !== 65) init(DIR); return KEYS; }
 function publicKey() { return b64u(ensure().pub); }
 
 /* ---------- 消息加密（aes128gcm） ---------- */

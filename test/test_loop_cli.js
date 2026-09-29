@@ -389,6 +389,74 @@ chk("★ N222 负向（守卫不许空转）：同一个判据必须**拒绝**�
   "旧头部→" + JSON.stringify(headOf222("──── 第 3 轮 ────")) + " / 错根→" + headOk222("──── 第 3 轮 ────（2026-09-30T00:00:00.000Z · 观测根 X）", "Y", 0) +
   " / 对根→" + headOk222("──── 第 3 轮 ────（2026-09-30T00:00:00.000Z · 观测根 X）", "X", Date.parse("2026-09-30T00:00:00.000Z")));
 
+/* ---------------- 36. ★ N237：「在等时钟」不是免检 —— 等不出来必须说出来 ----------------
+ * 为什么加（实测，2026-09-30）：真台账第 35/36/49 轮的 `data.chain-step:picks` **每一轮**都被自己的守卫挡下
+ *   （跨 **37** 小时）、**一次都没跑成**，而 `--status` 两面对它都写着「会自己好、**不用你管**」——
+ *   同期 `data/picks_data.js` 已经 **3.06 天**没更新（看板的作战单/面板数据就是它）。
+ *   根因不是"步骤坏了"，是**环路不是定时器**：那几轮的运行时刻全在它的窗口外 ⇒ "会自己好"只是**假设**。
+ * 判据风格同本节：同件 = `action` + **结构性的** `args.step`（**不解析 prose**）。 */
+sec("36. ★ N237 · 「会自己好」要有证据：同一件（动作 + 步骤）≥2 轮 / ≥12 小时没跑成、且最近一轮仍在等 ⇒ 必须说「等不出来」");
+const L237 = require(P("src", "core", "loop_ledger.js"));
+const ex237 = (step, o) => Object.assign({ action: "data.chain-step", args: { step: step }, status: "pending", wait: "clock",
+  detail: "exit 0（自报 SKIPPED：未到收盘时间 ⇒ 产物没动，在等收盘，记 pending 不计成功）；[1/1] " + step + " SKIPPED 0.0s 未到收盘时间" }, o || {});
+const AGENT237 = { action: "agent.dossier", status: "pending", wait: "agent", detail: "未配置 --agent-cmd ⇒ 只产出证据包" };
+/* 时间基准固定（与真实钟点无关）：判据只比**小时差** ⇒ 不会因为跑的日期不同而飘。 */
+const at237 = (h) => new Date(Date.UTC(2026, 8, 28, 3, 0, 0) + h * 3600000).toISOString();
+const led237 = (rows, dir) => ({ version: 1, rounds: rows.map(r => ({ n: r.n, at: at237(r.h), dir: dir || "D", phase: r.phase || "blocked", issues: [], executed: r.ex, ledger: { ok: true } })) });
+const ROWS237 = [{ n: 35, h: 0, ex: [ex237("picks"), ex237("index"), AGENT237] }, { n: 36, h: 1, ex: [ex237("picks"), AGENT237] }, { n: 49, h: 37, ex: [ex237("picks"), AGENT237] }];
+const stuck237 = L237.clockStuckFacts(led237(ROWS237), {});
+chk("★ N237：`clockStuckFacts()` 只认**同一「动作 + 步骤」**（`args.step` 是结构性字段）—— 第 35/36/49 轮的 `picks` 跨 37 小时 ⇒ **1** 条；只在第 35 轮出现过的 `index` 不算（**1 轮 < 2 轮**的下界就是防「一出现就报警」）",
+  stuck237.length === 1 && stuck237[0].kind === "data.chain-step:picks" && stuck237[0].action === "data.chain-step" &&
+  stuck237[0].step === "picks" && stuck237[0].rounds.join(",") === "35,36,49" && stuck237[0].hours === 37 &&
+  stuck237[0].firstAt === at237(0) && stuck237[0].lastAt === at237(37) && /picks/.test(stuck237[0].detail),
+  JSON.stringify(stuck237));
+chk("★ N237 负向（四种形态都必须**判不出**，否则这一条只在「有那行字」上成立）：① 窗内跑成过（有 `ok`）；② 跨 <12 小时；③ 只有 1 轮；④ **最近一轮不再等它**（防永久报警 —— §N58）",
+  (() => {
+    const F237 = L237.clockStuckFacts;
+    const nOk = F237(led237([{ n: 35, h: 0, ex: [ex237("picks")] }, { n: 36, h: 1, ex: [ex237("picks")] }, { n: 49, h: 37, ex: [ex237("picks", { status: "ok", wait: null })] }]), {}).length;
+    const nShort = F237(led237([{ n: 35, h: 0, ex: [ex237("picks")] }, { n: 36, h: 1, ex: [ex237("picks")] }]), {}).length;
+    const nOne = F237(led237([{ n: 49, h: 37, ex: [ex237("picks")] }]), {}).length;
+    const nStale = F237(led237([{ n: 35, h: 0, ex: [ex237("picks")] }, { n: 49, h: 37, ex: [AGENT237] }]), {}).length;
+    return nOk === 0 && nShort === 0 && nOne === 0 && nStale === 0;
+  })(),
+  "跑成过/跨太短/只有 1 轮/最近不等的条数见上（都必须是 0）");
+chk("★ N237：聚合句**不许**再说「会自己好、不用你管」—— 同一份台账必须点名 `动作:步骤`、跨了多少小时、并指路「去它自己的窗口内真跑一轮」；非 stuck 时那句仍然照旧说",
+  (() => {
+    const s = L237.attentionItems(led237(ROWS237), {}).join(" ｜ ");
+    const soft = L237.attentionItems(led237([{ n: 48, h: 0, ex: [AGENT237, ex237("picks")] }, { n: 49, h: 1, ex: [AGENT237, ex237("picks")] }]), {}).join(" ｜ ");
+    return /等不出来/.test(s) && /data\.chain-step:picks/.test(s) && /37 小时/.test(s) && /真跑一轮/.test(s) && !/会自己好/.test(s) &&
+      /会自己好/.test(soft);
+  })(),
+  "stuck ⇒ " + L237.attentionItems(led237(ROWS237), {}).join(" ｜ ").slice(0, 160));
+const dN237 = path.join(tmp, "d237"); fs.mkdirSync(dN237, { recursive: true });
+/* ⚠ 端到端这一格必须**自己造数据根**并把 `dir` 写对（否则 `rootDirFacts` 会加一条**别的** attention，见 §N105 同一课）。 */
+const mkLed237 = (dir, rows) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "loop_log.json"), JSON.stringify(led237(rows, dir)), "utf8"); return dir; };
+const rowsA237 = [{ n: 35, h: 0, ex: [ex237("picks"), AGENT237] }, { n: 36, h: 1, ex: [ex237("picks"), AGENT237] }, { n: 49, h: 37, ex: [ex237("picks"), AGENT237] }];
+mkLed237(dN237, rowsA237);
+const jN237 = parseJson(run(["--status", "--json", "--dir=" + dN237]).stdout), hN237 = txt(run(["--status", "--dir=" + dN237]));
+chk("★ N237（端到端，真 spawn）：机器面 `waitsClockStuck[{kind,action,step,rounds,hours}]` 与逐条标记 `waitsClock[i].stuck` 都在，且**进 `attention`/`needsHuman`**（「不报警」与「看不到」是两回事；而这一条**本来就要人看**：它不会自己好）",
+  !!jN237 && (jN237.waitsClockStuck || []).length === 1 && jN237.waitsClockStuck[0].kind === "data.chain-step:picks" &&
+  jN237.waitsClockStuck[0].step === "picks" && jN237.waitsClockStuck[0].hours === 37 && jN237.waitsClockStuck[0].rounds.join(",") === "35,36,49" &&
+  (jN237.waitsClock || []).length === 3 && jN237.waitsClock.every(x => x.step === "picks" && x.stuck === true) &&
+  jN237.needsHuman === true && (jN237.attention || []).some(s => /等不出来/.test(s)) && /waitsClockStuck/.test(jN237.note || "") &&
+  /等不出来/.test(hN237) && /37 小时/.test(hN237) && !/会自己好/.test(hN237),
+  "stuck=" + JSON.stringify(jN237 && jN237.waitsClockStuck) + " / clock 条数=" + (jN237 && (jN237.waitsClock || []).length) + " / needsHuman=" + (jN237 && jN237.needsHuman));
+const dN237b = path.join(tmp, "d237b");
+mkLed237(dN237b, [{ n: 48, h: 0, ex: [AGENT237, ex237("picks")] }, { n: 49, h: 1, ex: [AGENT237, ex237("picks")] }]);
+const jN237b = parseJson(run(["--status", "--json", "--dir=" + dN237b]).stdout), hN237b = txt(run(["--status", "--dir=" + dN237b]));
+chk("★ N237（端到端，负向）：等得不久（2 轮 / 1 小时）⇒ `waitsClockStuck` **空**、`stuck:false`，人看面照旧说「会自己好、不用你管」——不许把「盘前跑了几轮」变成每天一条假警报（N105 的初衷不能被这条推翻）",
+  !!jN237b && (jN237b.waitsClockStuck || []).length === 0 && (jN237b.waitsClock || []).length === 2 &&
+  jN237b.waitsClock.every(x => x.step === "picks" && x.stuck === false) &&
+  /不用你管/.test(hN237b) && /会自己好/.test(hN237b) && !/等不出来/.test(hN237b),
+  "stuck=" + JSON.stringify(jN237b && jN237b.waitsClockStuck) + " / 人看说「不用你管」=" + /不用你管/.test(hN237b));
+const dN237c = path.join(tmp, "d237c");
+mkLed237(dN237c, [{ n: 48, h: 0, ex: [ex237("picks")], phase: "deferred" }, { n: 49, h: 1, ex: [ex237("picks")], phase: "deferred" }]);
+const jN237c = parseJson(run(["--status", "--json", "--dir=" + dN237c]).stdout);
+chk("★ N237（端到端，N105 不变量）：**只有**等得不久的时钟等待 ⇒ `needsHuman:false`、`attention:[]`（「不报警」照旧），而 `waitsClock` 仍然非空 —— N237 只否证**等不出来**的那一类，不许把 N105 的结论推翻",
+  !!jN237c && jN237c.needsHuman === false && (jN237c.attention || []).length === 0 &&
+  (jN237c.waitsClock || []).length === 2 && (jN237c.waits || []).length === 0 && (jN237c.waitsClockStuck || []).length === 0,
+  "needsHuman=" + (jN237c && jN237c.needsHuman) + " / attention=" + JSON.stringify(jN237c && jN237c.attention) + " / clock=" + (jN237c && (jN237c.waitsClock || []).length));
+
 /* ---------------- 30. 本节已搬到 `test/test_loop_ledger_facts.js`（N99：那一类判据数的是"从盘上读到的事实"，与命令面分开） ---------------- */
 /* ---------------- 31. 本节已搬到 `test/test_loop_ledger_facts.js`（N99：那一类判据数的是"从盘上读到的事实"，与命令面分开） ---------------- */
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }

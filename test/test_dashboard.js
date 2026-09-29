@@ -1871,6 +1871,24 @@ section("8l. 服务端主动告警（E2-5）+ Web Push 推送（E4-4）");
   chk("JWT 含 aud 与 exp（12 小时内）", claims.aud === "https://fcm.googleapis.com" && claims.exp * 1000 > Date.now() && claims.exp * 1000 < Date.now() + 13 * 3600 * 1000);
   chk("订阅公钥格式非法时明确报错（不含混发送）", (() => { try { Push.encrypt(payload, Buffer.alloc(10), {}); return false; } catch (e) { return /65 字节/.test(e.message); } })());
 
+  /* ★ N238：`init(dir)` 必须**真的**把键放在那个目录里。改前实测（`DSH_DATA_DIR=<A>` + `init(B)`）：
+   *   `KEY_FILE()` 返回 **A** 下的路径、B 是空的 ⇒ 上面那句「用临时目录，避免污染工作区密钥」是**假的**，
+   *   键文件因此被所有进程共享、还会被非原子 `writeFileSync` 半写。 */
+  const pushOther = fs.mkdtempSync(path.join(require("os").tmpdir(), "dshtest-push-key-"));
+  Push.init(pushOther);
+  const kfOther = Push.KEY_FILE(), otherList = fs.readdirSync(pushOther);
+  chk("★ N238：`init(dir)` 生效 —— `KEY_FILE()` 落在**传入的那个目录**里、键就写在那儿，且不留 `.tmp*` 残渣（改前恒用 `DATA`：这条为假）",
+    path.dirname(kfOther) === pushOther && fs.existsSync(kfOther) && otherList.filter(f => /^vapid_keys\.json$/.test(f)).length === 1 &&
+    otherList.every(f => !/\.tmp\d+$/.test(f)) && Push.unb64u(JSON.parse(fs.readFileSync(kfOther, "utf8")).privateKey).length === 32,
+    "KEY_FILE=" + kfOther + " / 传入=" + pushOther + " / 目录里=" + JSON.stringify(otherList));
+  fs.writeFileSync(path.join(pushOther, "vapid_keys.json"), "{\"publicKey\":\"AAAA\",\"privateKey\":\"BBBB\"}", "utf8");
+  Push.init(pushOther);
+  const badList = fs.readdirSync(pushOther), fixed = JSON.parse(fs.readFileSync(kfOther, "utf8"));
+  chk("★ N238：坏键文件（截断/手工改过）⇒ **重建**并把旧件留成 `.bad`（此后签名不再抛看不懂的 asn1 错），且不留 `.tmp*`",
+    badList.indexOf("vapid_keys.json.bad") >= 0 && Push.unb64u(fixed.publicKey).length === 65 && Push.unb64u(fixed.privateKey).length === 32 &&
+    badList.every(f => !/\.tmp\d+$/.test(f)),
+    JSON.stringify(badList));
+
   /* ---- 订阅表：按 endpoint 去重、可删除 ---- */
   const AS = require(path.join(DIR, "src", "server", "alerts_server.js"));
   const subsFile = path.join(DIR, "push_subs.json");

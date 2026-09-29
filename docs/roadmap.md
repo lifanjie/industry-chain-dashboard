@@ -1239,3 +1239,77 @@ claim 的判据就是"文档里的数 == 实测"，改文档是**不需要动任
 `npm run check` ⇒ **退出码 0**（输出里 10 处 `✗` 全是**负向用例自己的**预期文本，不是失败项）。
 **附带**：`npm run check` 自己刷新了生成物 `docs/结构体检报告.md`（`src/core/` **55 → 56**、未覆盖模块 **0/94 → 0/95**、
 `core → core` 边 138 → 141）⇒ 与本轮一并提交，工作区交回干净。
+
+---
+
+## 四百三十二、「在等时钟」不是免检：**等不出来**的那一件，两个面都不许再说「会自己好」（N237）（2026-09-30）
+
+**起因（先量，再改）**：`--status` 对 `data.chain-step:picks` 一直写着「那类**会自己好、不用你管**」，
+而真台账逐条查下来是 —— 第 **35 / 36 / 49** 轮**每一轮**都被它自己的时钟守卫挡下（`未到收盘时间`）、
+跨 **37 小时**、**全台账一次都没跑成**（同窗口里 `data.chain-step` 的其它步有 `ok`，唯独 `picks` 没有）；
+同期 `data/picks_data.js` **3.06 天**没更新，而看板的作战单/面板数据就是它。
+⇒ 那句「不用你管」是**假的**：根因不是步骤坏了，是**环路不是定时器** —— 那几轮的运行时刻（本地 13:07 / 13:15 / 02:01）
+全在它的窗口外，没人在这段时间跑它就一直等下去。这正是"读数不诚实"那一族（N104/N105/N159/N211 的同类）。
+
+**修法（只加事实、不动分桶）**：`loop_ledger.clockStuckFacts()`（**唯一实现**）判"等不出来"——
+同件 = `action` + **结构性的** `args.step`（**不解析 `detail` 里的散文**）；**≥2 轮**、跨 **≥12 小时**、
+全窗**没有任何 `ok`**、**且最近一轮仍在等**（最后这条是防永久报警的 §N58 老规矩）。
+它带来三样：`--status --json` 的新键 **`waitsClockStuck`**（`kind/action/step/rounds/firstAt/lastAt/hours/detail`）、
+逐条标记 **`waitsClock[i].stuck`**、以及**进 `attention`/`needsHuman`**（这一类**本来就要人看**：它不会自己好）。
+两处人看面（聚合句 + `--status` 的时钟明细行）把那半句换成**点名 + 本地时刻 + 跨多久 + 指路**
+（「去它自己的窗口内（如收盘后）**真跑一轮**」）。
+
+**实测数字**：真台账 ⇒ 人看面「需要人工确认」**4 → 5** 项；`waitsClockStuck = [{kind:"data.chain-step:picks",
+rounds:[35,36,49], hours:37, step:"picks"}]`、`waitsClock[i].stuck=true`（3 条全标）；
+**退出码不受影响** —— `--once --dry --json` 仍 **退出码 0**、轮记录 `needsHuman` 仍是 `false`（这条只进 `--status` 视图；
+相位/退出码由 `loop_phase` 从 `executed` + 阶梯分档派生，一个字没动）。
+
+**顺手抓到的第二个缺陷（真因是"窗口截断"，不是文档缺键）**：`test_loop_docs.js` §5 取契约块时把窗口**写死 1200** 字符；
+本轮给清单加了 `waitsClockStuck` 一个键后，块尾落到锚点后 **1215** 字符 ⇒ 正则配不到完整 `{…}` ⇒ 解析器返回 **0 个键**，
+判据**红了**、而且红在一句**指错方向**的话上（「文档缺 40 个键」）。修法：读到第一个**完整**的 `{…}` 为止（上界 4000 兜底），
+**判据本身（键集完全一致 + 两侧 ≥20）一个字没改**，另补一条负向自测（把块推到锚点后 **1500** 字符仍必须读到）。
+
+**N105/N121 的不变量逐条仍在**：只有时钟等待且**等得不久**（2 轮 / 1 小时）⇒ `needsHuman:false`、`attention:[]`、
+`waitsClock` 仍非空（"不报警"与"看不到"是两回事）—— N237 只否证**等不出来**的那一类，不许把 N105 的结论推翻
+（端到端真 spawn 各一条：正/负/N105 不变量）。
+
+**判据/证据**：`node test/test_loop_cli.js` ⇒ **47 项全通过**（+6，全部真 spawn）；
+`node test/test_loop_docs.js` ⇒ **25 项全通过**（+1）；`test_loop_ledger_facts` **76** / `test_loop_ledger_view` **100** /
+`test_loop_report` **111** / `test_loop_regressions` **97** / `test_loop_round` **81** 全通过；
+`node scripts/lint.js` ✓ 6 条规则；`node scripts/constraints.js --check` ✓；`npm run check` ⇒ **退出码 0**。
+
+---
+
+## 四百三十三、`init(dir)` 是个空操作：键文件恒用 `DATA`、还被非原子写 —— 全门那次偶发红就在这条路径上（N238）（2026-09-30）
+
+**起因（全门自己报的，不是猜的）**：本轮 `npm run check` **第一次 退出码 1**，红在 `scripts/assert_counts.js` →
+`test_data_state_counts.js` ③部署口径，子进程 `test_dashboard.js` 崩在 `push_core.jwt()` →
+`crypto.createPrivateKey`：`Error: error:0680008E:asn1 encoding routines::not enough data`
+（栈：`push_core.js:138` ← `test_dashboard.js:1867`）。
+
+**先量再动**：定向复现 **3 次**（`node scripts/three_state_survey.js --suites=test_dashboard.js`）**全绿**、
+全门第 **2** 次也 **退出码 0** ⇒ **这个 flake 我没抓到根因**（如实记；不写成"修好了某个 bug"）。
+但顺着栈读代码，抓到一条**可证的真实缺陷**：
+
+**缺陷（改前实测）**：`src/server/push_core.js` 写着 `let DIR = DATA` 且 `init(dir)` 里 `DIR = dir`，而
+`KEY_FILE()` 恒用 `path.join(DATA, "vapid_keys.json")` —— **`DIR` 全文件没有任何读者**。
+实测探针（`DSH_DATA_DIR=<A>` + `init(B)`）：`KEY_FILE()` = **A** 下的路径、B 是**空**的、A 被写进 `vapid_keys.json`。⇒
+① `test_dashboard.js:1857` 那句「用临时目录，**避免污染工作区密钥**」是**假的** —— 测试进程实际在读写**工作区数据根**的键文件；
+② 这个文件被**所有进程共享**（测试进程与跑着的服务），而写它用的是**非原子** `writeFileSync` ⇒ "正好在写"的读者能看到**半个文件**；
+③ 读到坏件时 `init()` 会把**共享的**生产键文件 `rename` 成 `.bad`（后果是所有订阅要重新订阅）—— 一次"读坏了"变成永久损失。
+
+**修法（三处，全在 `push_core.js`；行数 234 → 239 = 基线 234 + 容差 5，零余量）**：`KEY_FILE()` 改用 `DIR`
+（`init(dir)` 从此**真的**生效）；键文件**原子落盘**（同目录 `tmp<pid>` + `rename` ⇒ 读者只见旧的完整版或新的完整版）；
+`ensure()` **复核长度**（短私钥一律重建，不再让签名抛看不懂的 asn1 错）。
+
+**修后实测（同一个探针）**：`init(B)` ⇒ `KEY_FILE()` 在 **B** 里、键写在 B、**A 一个文件都没有**（改前：A 有 1 个）。
+
+**判据/证据**：`node test/test_dashboard.js` ⇒ **521 项**（+2：① `init(dir)` 生效 + 不留 `.tmp*`；② 坏件 ⇒ 重建 + `.bad` 留证 + 密钥长度 65/32）；
+`node test/test_data_state_counts.js` ⇒ **21 项**，`test_dashboard` 三态 **521 / 521 / 521**（本机 / 未生成 / 部署口径，全 exit 0）；
+`test_dashboard_modules.js` 三态 **71**；`node scripts/lint.js` ⇒ ✓ 6 条规则；`npm run check` ⇒ **退出码 0**。
+
+**⚠ 留下的一笔"未抓根因"的账**：那个 asn1 flake 至今只出现过 **1 次**（3 次定向 + 2 次全门全绿）。
+本轮做的是**把这一类关掉**（半写文件不可能、短私钥不可能、跨进程共享同一个键文件不可能），
+**不是**"证明它不会再红"—— 若它再出现，栈里应该已经不再指向 `push_core`。
+为什么值得为它停一轮：**`npm run check` 是环路 L3 的唯一判据，门一红 R3 就回滚真代码** ——
+一个偶发的环境性红门，代价是"好改动被回滚"，正是运维 agent 最该堵住的那类不确定性。

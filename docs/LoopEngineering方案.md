@@ -264,7 +264,14 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   shapeEvidenceFresh, shapeEvidenceError, shapeEvidencePending, badRounds, conflicts, parkedRounds,
   unreadableConflicts, parkedNumbers, mergedRounds, collisionNumbers, rootEvidence, ledgerError, rootMismatch, rollback, revertedNoEvidence,
   revertedNoEvidenceRounds, failedRounds, lock, planAccount,
-  ledgerNotWritten, briefNotWritten, repeats, briefs, lastRound, waits, waitsClock, attention, needsHuman, rootDirs, note}`
+  ledgerNotWritten, briefNotWritten, repeats, briefs, lastRound, waits, waitsClock, waitsClockStuck, attention, needsHuman, rootDirs, note}`
+  ★ **N237：「会自己好」是个假设，要有证据才算数** —— 同一件「动作 + 步骤」（`args.step` 是**结构性字段**，
+  不解析 prose）在最近 50 轮里被 `clock` 挡下 **≥2 轮**、跨 **≥12 小时**、期间**一次都没跑成**（全窗没有 `ok`）、
+  **且最近一轮仍在等** ⇒ 进 `waitsClockStuck`（每项 `kind` / `action` / `step` / `rounds` / `firstAt` / `lastAt` / `hours` / `detail`）
+  **并进 `attention`/`needsHuman`**（`waitsClock[i].stuck` 也逐条标出）。实测来由：真台账第 35/36/49 轮的
+  `data.chain-step:picks` 跨 **37 小时**每轮都被守卫挡下、一次都没跑成，而两个面此前一直写着「会自己好、不用你管」，
+  同期 `data/picks_data.js` 已 **3.06 天**没更新 ⇒ 那不是「等得起」，是**环路不是定时器**：没人在这段时间跑它就一直等下去
+  （`loop_ledger.clockStuckFacts()` 是唯一实现；"最近一轮仍在等"这一条是防永久报警的 §N58 老规矩）。
   ⚠ ★ N156：`planAccount = {recorded, fieldFrom, planAll, planned, droppedByFocus, droppedBySkip, droppedByDirty,
   droppedGitUnsafe, droppedFreshHealth}` 是**最近一轮的计划账**（"本来能做多少、被谁挡下"），与人看面那一行
   **同源**（`loop_ledger.planAccount()` 是唯一实现）。缺失一律 `null`（**不许**读成 0：这三个字段 N148/N149/N151
@@ -1098,6 +1105,47 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N238（`init(dir)` 是个空操作：键文件恒用 `DATA`、还被非原子写；全门那次偶发红就在这条路径上；2026-09-30）**：
+  ① **风从哪儿来**：本轮 `npm run check` **第一次退出码 1** —— `assert_counts.js` → `test_data_state_counts.js` ③部署口径，
+  子进程崩在 `push_core.jwt()` 的 `crypto.createPrivateKey`（`asn1 encoding routines::not enough data`；
+  栈 `push_core.js:138` ← `test_dashboard.js:1867`）。**为什么它算环路的事**：`npm run check` 是 L3 的**唯一**判据，
+  门一红 R3 就**回滚真代码** ⇒ 一个偶发的环境性红门 = "好改动被回滚"，是运维 agent 最该堵的那类不确定性。
+  ② **先量再动、如实记**：定向复现 **3 次**（`three_state_survey.js --suites=test_dashboard.js`）全绿、全门第 **2** 次 **exit 0**
+  ⇒ **这个 flake 没抓到根因**（不写成"修好了那个 bug"）。但顺着栈读代码抓到一条**可证的真实缺陷**。
+  ③ **缺陷（改前实测）**：`let DIR = DATA` + `init(dir){DIR = dir}`，而 `KEY_FILE()` 恒用 `path.join(DATA, …)` ⇒
+  **`DIR` 全文件没有读者**。探针（`DSH_DATA_DIR=<A>` + `init(B)`）：`KEY_FILE()` 落在 **A**、B 是空的、A 被写入键文件。
+  ⇒ 测试里那句「用临时目录，**避免污染工作区密钥**」是**假的**；该文件被**所有进程共享**（测试 + 跑着的服务）
+  而写它用**非原子** `writeFileSync`（"正好在写"的读者看到半个文件）；读到坏件时还会把**共享的**生产键 `rename` 成
+  `.bad`（所有订阅要重订 —— 一次读坏变永久损失）。
+  ④ **修法（`push_core.js`，234 → 239 行 = 基线 + 容差 5，零余量）**：`KEY_FILE()` 改用 `DIR`；键文件**原子落盘**
+  （同目录 `tmp<pid>` + `rename`）；`ensure()` **复核长度**（短私钥一律重建，别抛看不懂的 asn1 错）。
+  修后同一探针：`init(B)` ⇒ 键落在 B、**A 一个文件都没有**。
+  ⑤ **留下的一笔账**：asn1 flake 至今仅 1 次（3 次定向 + 2 次全门全绿）—— 本轮是"**把这一类关掉**"
+  （半写文件 / 短私钥 / 跨进程共享键文件都不可能），**不是**"证明它不会再红"。
+  ⑥ 判据：`test_dashboard.js` **521 项**（+2 守卫）· `test_data_state_counts.js` 三态 **521/521/521** · `test_dashboard_modules.js` 三态 71 ·
+  `lint` ✓ · `npm run check` **退出码 0**。
+- **N237（「在等时钟」不是免检：**等不出来**的那件，两个面都不许再说「会自己好」；2026-09-30）**：
+  ① **起因（实测）**：`--status` 对 `data.chain-step:picks` 一直写「那类**会自己好、不用你管**」，而真台账是
+  第 **35/36/49** 轮**每一轮**都被同一条时钟守卫挡下（`未到收盘时间`）、跨 **37 小时**、**全台账一次都没跑成**
+  （同窗里 `data.chain-step` 的**其它步**有 `ok`，唯独 `picks` 没有）；同期 `data/picks_data.js` **3.06 天**没更新
+  （看板的作战单/面板数据就是它）⇒ 那句「不用你管」是**假的**：根因不是步骤坏了，是**环路不是定时器** ——
+  那几轮的运行时刻（本地 13:07 / 13:15 / 02:01）全在它的窗口外，没人在这段时间跑它就一直等下去。
+  ② **修法（只加事实、不动分桶）**：新函数 `loop_ledger.clockStuckFacts()`（**唯一实现**）—— 同件 = `action` +
+  **结构性的** `args.step`（**不解析 `detail` 里的散文**）、**≥2 轮**、跨 **≥12 小时**、全窗**没有 `ok`**、
+  **且最近一轮仍在等**（防永久报警的 §N58 老规矩）。产出三样：`--status --json` 新键 **`waitsClockStuck`**
+  （`kind/action/step/rounds/firstAt/lastAt/hours/detail`）、逐条 `waitsClock[i].stuck`、**进 `attention`/`needsHuman`**。
+  ③ **两个面都改说法**：聚合句不再无条件说「会自己好」（改成点名 `动作:步骤` + 指路"见下一条"），
+  `--status` 时钟明细行加一行「**等不出来**：最近 N 轮（第…；本地 t1 → t2，跨 X 小时）每一轮都没轮上它、
+  期间一次都没跑成 ⇒ 去它自己的窗口内（如收盘后）**真跑一轮**」，原因**照抄** `detail`（不另算）。
+  ④ **不动的东西**：相位/退出码一字未改（`--once --dry --json` 仍 **退出码 0**、轮记录 `needsHuman` 仍 `false`；
+  `loop_phase` 从 `executed` + 阶梯分档派生，与 `attentionItems` 无关）；N105/N121 的不变量逐条仍在
+  （只有时钟等待且**等得不久** ⇒ `needsHuman:false`、`attention:[]`、`waitsClock` 仍非空）。
+  ⑤ **顺手抓到的第二个缺陷**：`test_loop_docs.js` §5 的契约块提取器窗口**写死 1200** 字符 —— 本轮给清单加键后
+  块尾落到锚点后 **1215** ⇒ 解析器返回 **0 个键**、判据红成「文档缺 40 个键」（**指错方向**）。
+  改法：读到第一个**完整** `{…}` 为止（上界 4000），**判据一个字没改**，并补负向自测（块推到锚点后 1500 字符仍须读到）。
+  ⑥ 判据：`test_loop_cli.js` **47 项**（+6，全真 spawn：正/负/N105 不变量三条端到端）· `test_loop_docs.js` **25 项** ·
+  `ledger_facts` 76 / `ledger_view` 100 / `report` 111 / `regressions` 97 / `round` 81 全通过 · `lint` ✓ · `constraints --check` ✓ ·
+  `npm run check` **退出码 0**。
 - **N236（`loop_diag.js` 的**规则表**整块搬进 `loop_diag_rules.js`：热点文件只许拆分、不许加长；2026-09-30）**：
   ① **为什么不改规则而要搬文件**：`loop_diag.js` 实测 **383 行 = 基线 378 + 容差 5**（零余量），
   而它最常改的正是 **18 条** `RULES`（N234 补一句证据就得折进同一行硬挤）⇒ 拆源文件**不需要任何授权**

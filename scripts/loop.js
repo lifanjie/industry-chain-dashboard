@@ -267,8 +267,9 @@ function conflictFacts(dir, rounds) {
  *   `loop_ledger.waitItems()`（唯一实现），两面才不会各说各话。 */
 function waitFacts(led) {
   const wq = require("../src/core/loop_ledger.js").waitItems(led, {});
-  const sh = x => ({ n: x.n, action: x.action, detail: x.detail, wait: x.wait });
-  return { human: wq.human.map(sh), clock: wq.clock.map(sh) };
+  const sh = x => ({ n: x.n, action: x.action, step: x.step || null, detail: x.detail, wait: x.wait, stuck: !!x.stuck });
+  /* ★ N237：`stuck` 原样带给两面 —— `--status --json` 的 `waitsClockStuck` 与 `--status` 人看面同源。 */
+  return { human: wq.human.map(sh), clock: wq.clock.map(sh), stuck: wq.stuck || [] };
 }
 /** 机器面里的轮号一律**数字或 `null`**：实测 `n: "3"`（字符串）会原样进 JSON ⇒ 下游 `n + 1` 得到 `"31"`（静默错算）。 */
 function roundNo(r) { const v = r && r.n; if (typeof v === "number" && isFinite(v)) return v; return /^\d+$/.test(String(v == null ? "" : v)) ? Number(v) : null; }
@@ -345,8 +346,12 @@ function statusJson(o) {
    *   `waitsClock` = **在等（会自己好的）时钟**的（步骤守卫放行如未到收盘 / **本轮预算不足 ⇒ 等下一轮**）—— 会自己好，所以**不进 `attention`/`needsHuman`**，
    *   但机器面必须看得到它（"不报警"≠"藏起来"）。分界由 `loop_ledger.waitItems()` 唯一实现。 */
   const wq = waitFacts(led);
-  const waits = wq.human.map(x => ({ round: roundNo(x), action: x.action, detail: x.detail.slice(0, 200), wait: x.wait }));
-  const waitsClock = wq.clock.map(x => ({ round: roundNo(x), action: x.action, detail: x.detail.slice(0, 200), wait: x.wait }));
+  const waits = wq.human.map(x => ({ round: roundNo(x), action: x.action, step: x.step, detail: x.detail.slice(0, 200), wait: x.wait }));
+  /* ★ N237：clock 条目多带 `step`（结构性字段，来自记录里的 `args.step`）与 `stuck`（这一条已被证据否证
+   *   「会自己好」）—— 逐条带出，下游不必去解析 `detail` 里的散文找是哪一步。 */
+  const waitsClock = wq.clock.map(x => ({ round: roundNo(x), action: x.action, step: x.step, detail: x.detail.slice(0, 200), wait: x.wait, stuck: x.stuck }));
+  const waitsClockStuck = (wq.stuck || []).map(s => ({ kind: s.kind, action: s.action, step: s.step, rounds: s.rounds,
+    firstAt: s.firstAt || null, lastAt: s.lastAt || null, hours: s.hours, detail: s.detail.slice(0, 200) }));
   const last = led.rounds[led.rounds.length - 1] || null;
   const briefs = briefFacts(o.dir, led.rounds);
   /* ★ N144：数据根留证的**存量**（隔离副本 / 形状留证 / 中间文件 / 并发留证 / 锁）—— 与 `--status` 人看面同源。 */
@@ -403,13 +408,13 @@ function statusJson(o) {
     planAccount: require("../src/core/loop_ledger.js").planAccount(led),
     /* ★ N127：并发锁（只看不取）。`alive:null` = **判不了** pid 死活（≠ 没人跑）。 */
     lock: lockFacts(o.dir),
-    waits: waits, waitsClock: waitsClock, attention: attention, needsHuman: attention.length > 0,
+    waits: waits, waitsClock: waitsClock, waitsClockStuck: waitsClockStuck, attention: attention, needsHuman: attention.length > 0,
     note: "口径索引（**每个键都在这里点过名**，见 docs/LoopEngineering方案.md §七 的键契约）："
       + "`rounds`/`firstRound`/`detailFrom`/`fieldFrom`/`badRounds`/`lastRound` = 台账头与全台账；"
       + "`quarantined`/`quarantineError`/`quarantinePending`/`shapeEvidence`/`shapeEvidenceFresh`/`shapeEvidenceError`/`shapeEvidencePending`/`ledgerError` = 本次读盘看到的状态（只读命令不会去写，pending 就是「真跑会做」）；"
       + "`conflicts`/`parkedRounds`/`unreadableConflicts`/`parkedNumbers`/`collisionNumbers`/`rootEvidence` = 数据根里的留证存量：前五个只数**并发留证**（`.conflict-*`），`rootEvidence` 是**五类**（`corrupt`/`shape`/`tmp`/`conflict`/`lock`）的清单 + 每类条数 —— 它**不进 `attention`、不改 `needsHuman`**（老现场不该每轮喊人）；"
       + "`rollback`/`revertedNoEvidence`/`revertedNoEvidenceRounds`/`briefs`/`rootMismatch` = 全台账逐轮核对（`revertedNoEvidenceRounds` = 那几轮的**轮号**：它们在「最近 10 轮」之外时聚合面不会提，只在 `--status` 明细里出现；`rootMismatch` 只算记了 `dir` 的轮次；`rootDirs` 是那个覆盖率的**分子/分母** —— 它 `allUncheckable` 时 `rootMismatch` 会是 null，那是「**判不了**」不是「一致」）；"
-      + "`ledgerNotWritten`/`briefNotWritten`/`waits`/`waitsClock`/`repeats`/`mergedRounds`/`failedRounds` = **最近 10 轮**（`waits` 只装**要人决定**的等待，「在等步骤守卫放行（未到收盘）」那类在 `waitsClock` 里、**不算需要人工确认**；`mergedRounds` = 撞车后**并回**过的轮次，含 `alien`/`add`/`renumbered`；`repeats` 的 id 与连续轮数由 `loop_diag.repeats()` 唯一实现给出；`flow.carried`/`flow.missing-*` 这类**常态**项在其中，是「自动修复已证明无效」的判据；`failedRounds` = `failed`/`unsafe` 的那些轮**为什么没过**：`codeOk`/`dataOk` 分档 + **失败判据**（`checks` ≤5 条；`checks:null` = 那一轮**没留下**判据明细，不是「没有失败」））；"
+      + "`ledgerNotWritten`/`briefNotWritten`/`waits`/`waitsClock`/`waitsClockStuck`/`repeats`/`mergedRounds`/`failedRounds` = **最近 10 轮**（`waits` 只装**要人决定**的等待，「在等步骤守卫放行（未到收盘）」那类在 `waitsClock` 里、**不算需要人工确认**；★ N237：**但「会自己好」要有证据** —— 同一件「动作 + 步骤」被 clock 挡下 ≥2 轮、跨 ≥12 小时、期间一次都没跑成、**且最近一轮仍在等** ⇒ 进 `waitsClockStuck`（`{kind, action, step, rounds, firstAt, lastAt, hours, detail}`）**并进 `attention`**（`waitsClock[i].stuck` 也逐条标出），那一类**不会自己好**：环路不是定时器，没人在这段时间跑它就一直等下去 ⇒ 去它自己的窗口内真跑一轮；`mergedRounds` = 撞车后**并回**过的轮次，含 `alien`/`add`/`renumbered`；`repeats` 的 id 与连续轮数由 `loop_diag.repeats()` 唯一实现给出；`flow.carried`/`flow.missing-*` 这类**常态**项在其中，是「自动修复已证明无效」的判据；`failedRounds` = `failed`/`unsafe` 的那些轮**为什么没过**：`codeOk`/`dataOk` 分档 + **失败判据**（`checks` ≤5 条；`checks:null` = 那一轮**没留下**判据明细，不是「没有失败」））；"
       + "`planAccount` = **最近一轮的计划账**（N156，与人看面那一行**同源**，`loop_ledger.planAccount()` 是唯一实现）：`{recorded, fieldFrom, planAll, planned, droppedByFocus, droppedBySkip, droppedByDirty, droppedGitUnsafe, droppedFreshHealth}` —— 缺失一律 `null`（**不是 0**：这三个字段 N148/N149/N151 才进记录），`fieldFrom` = `planAll` **自第几轮起才有**（`null` = 本台账一轮都没有），`recorded:false` = 那一轮没记这三件新事；⚠ 这几个数**各自独立统计、不许相加**去凑 `planAll`（`--focus` 与 `--skip` 同时生效时被两者同时挡下的动作两边都不算）；⚠ **N157 之前**的轮次里 `droppedByDirty` 与 `droppedGitUnsafe` 可能**同值**（旧实现把同一个动作同时推进这两列，git 明明读得到也写 `droppedGitUnsafe`）⇒ 读历史轮次时以 `droppedByDirty` 为准；"
       + "`rootDirs` = 「这份台账是不是当前数据根跑的」的**覆盖率**（`allUncheckable` 为真时 `rootMismatch` 是 null，那是「判不了」不是「一致」）；"
       + "`attention`/`needsHuman` **只看台账**（相位/写失败那几条同样走 10 轮窗口）；数据面请另跑 `--dry` 看诊断；"
@@ -602,7 +607,7 @@ function showStatus(o) {
    *   这里把"在等什么"摆出来：动作名 + **台账记的原因**（照抄，不另算）+ 解除办法（取自 `loop_act.manualCommands()`
    *   —— **唯一实现**，CLI 不另写一份）。 */
   const wqH = waitFacts(led);   /* 明细要 `detail`/`n`，所以这里再取一遍（**判定**在 `waitItems()` 里，那份是唯一实现） */
-  const humanWaits = wqH.human, clockWaits = wqH.clock;
+  const humanWaits = wqH.human, clockWaits = wqH.clock, stuckWaits = wqH.stuck || [];
   if (humanWaits.length) {
     const acts = Array.from(new Set(humanWaits.map(x => x.action || "（没记动作名）")));
     /* ★ N172：**计数单位要说对**（与 N159 同一课，补在明细行上）：旧文案印「最近 7 轮里有动作一直没跑（11 个）」
@@ -621,10 +626,20 @@ function showStatus(o) {
    *   （"不报警"与"看不到"是两回事；人看面与 `--status --json` 的 `waitsClock` 同源）。 */
   if (clockWaits.length) {
     const cActs = Array.from(new Set(clockWaits.map(x => x.action || "（没记动作名）")));
-    /* ★ N172：同上一行的口径 —— "7 个"是**条目**、去重后是几个动作要一起说（真台账：14 个条目 / 1 个动作）。 */
-    console.log("  · 另有 " + clockWaits.length + " 个**动作·轮次**条目在等（会自己好的）时钟：步骤守卫放行（如未到收盘）/ 本轮预算不足 ⇒ 等下一轮" +
-      "—— 去重后 " + cActs.length + " 个动作（" + cActs.join("、") + "）；那类**会自己好、不用你管**" +
+    /* ★ N172：同上一行的口径 —— "7 个"是**条目**、去重后是几个动作要一起说（真台账：14 个条目 / 1 个动作）。
+     * ★ N237：那句「会自己好、不用你管」**只在没有被否证时才许说** —— 见下面的 `stuckWaits`。 */
+    console.log("  · 另有 " + clockWaits.length + " 个**动作·轮次**条目在等时钟：步骤守卫放行（如未到收盘）/ 本轮预算不足 ⇒ 等下一轮" +
+      "—— 去重后 " + cActs.length + " 个动作（" + cActs.join("、") + "）" +
+      (stuckWaits.length ? "；⚠ **但** " + stuckWaits.map(s => s.kind).join("、") + " **等不出来**（见下）—— 那一类**不许**读成「不用你管」"
+        : "；那类**会自己好、不用你管**") +
       (clockWaits[clockWaits.length - 1].detail ? "（台账记的原因：第 " + clockWaits[clockWaits.length - 1].n + " 轮「" + clockWaits[clockWaits.length - 1].detail.slice(0, 90) + "」）" : ""));
+    /* ★ N237：**"会自己好"是个假设** —— 实测（真台账第 35 → 49 轮）`data.chain-step` 的步 `picks` 每一轮
+     *   都被守卫挡下、跨 37 小时一次都没跑成，而这一行此前一直写着"不用你管"，同期 `picks_data.js` 已 3.06 天没更新。
+     *   这里把三件事实摆出来（哪一轮、本地时刻、跨多久）**并指路**：环路不是定时器 —— 得有人在它自己的窗口内真跑一轮。 */
+    stuckWaits.forEach(s => console.log("      ⚠ " + s.kind + " **等不出来**：最近 " + s.rounds.length + " 轮（第 " + s.rounds.join("、") +
+      " 轮；本地 " + stamp(s.firstAt) + " → " + stamp(s.lastAt) + "，跨 " + s.hours + " 小时）**每一轮**都没轮上它、期间**一次都没跑成**" +
+      " ⇒ **环路不是定时器**：这些运行时刻全在它的窗口外，没人在这段时间跑它就一直等下去 —— 去它自己的窗口内（如收盘后）**真跑一轮**" +
+      "；它自报的原因（照抄）：" + s.detail.slice(0, 90)));
   }
   /* ★ N112：撞车**并回**过就说出来（并发不再以"侧文件"为唯一痕迹；这两面同源、都读同一个 `ledger.merged`）。 */
   const mergedR = led.rounds.slice(-10).filter(r => r.ledger && r.ledger.merged);

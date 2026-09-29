@@ -457,6 +457,45 @@ function calBoundary(cal) {
   return (/^\d{8}$/.test(horizon) && horizon > lastT) ? horizon : lastT;
 }
 
+/** ★ N237：**「在等时钟」不是免检** —— `wait:"clock"` 只证明**这一次**没到窗口，**不证明下一次会到**。
+ *  实测（真台账第 35 / 49 轮）：`data.chain-step` 的步 `picks` 每一轮都被它自己的守卫挡下、**全台账一次都没跑成**
+ *  （第 35 轮本地 13:07 → 第 49 轮本地 02:01，跨 **37** 小时），而两个面对它都说「会自己好、**不用你管**」——
+ *  同期 `data/picks_data.js` 已经 **3.06 天**没更新（看板的作战单/面板数据就是它）。
+ *  ⇒ 判据（**唯一实现**）：同一件「动作 + 步骤」（`args.step`，**结构性字段、不解析 prose**）在最近
+ *  `clockLookback`（默认 50）轮里被 `clock` 挡下 ≥ `clockStuckRounds`（默认 2）**轮**、跨 ≥ `clockStuckHours`
+ *  （默认 12）小时、**没有任何 `ok`**、且**最近一轮仍在等** ⇒ 记一条「等不出来」的事实。
+ *  ⚠ 为什么必须要求"最近一轮仍在等"：否则一件早就跑成的事会变成**永久报警**（§N58 的窗口教训）。
+ *  ⚠ 这条**不动** `human`/`clock` 的划分（N105/N121 的不变量一个字都不改）；它只否证那句「会自己好」。
+ *  @returns {Array<{kind, action, step, rounds:Array, firstAt, lastAt, hours, detail}>} 无 ⇒ 空数组 */
+function clockStuckFacts(led, opts) {
+  const o = opts || {}, all = (led && led.rounds) || [], look = all.slice(-(o.clockLookback || 50));
+  const minRounds = Number(o.clockStuckRounds) || 2, minHours = o.clockStuckHours == null ? 12 : Number(o.clockStuckHours);
+  const stepOf = (x) => (x && x.args && x.args.step != null && x.args.step !== "") ? String(x.args.step) : null;
+  const keyOf = (x) => String(x && x.action == null ? "" : x.action) + (stepOf(x) ? ":" + stepOf(x) : "");
+  const acc = {}, ok = new Set(), latest = new Set(), last = look[look.length - 1];
+  look.forEach(r => (r.executed || []).forEach(x => {
+    const k = keyOf(x);
+    if (x && x.status === "ok") ok.add(k);
+    if (!x || (x.status !== "pending" && x.status !== "deferred") || (x.wait || null) !== "clock") return;
+    (acc[k] = acc[k] || []).push({ n: r && r.n, at: r && r.at, detail: String(x.detail == null ? "" : x.detail) });
+    if (r === last) latest.add(k);
+  }));
+  const out = [];
+  Object.keys(acc).forEach(k => {
+    const hits = acc[k], rounds = Array.from(new Set(hits.map(h => h.n)));
+    if (!latest.has(k) || rounds.length < minRounds || ok.has(k)) return;
+    const ts = hits.map(h => Date.parse(String(h.at || ""))).filter(t => isFinite(t));
+    const hours = ts.length >= 2 ? (Math.max.apply(null, ts) - Math.min.apply(null, ts)) / 3600000 : 0;
+    if (!(hours >= minHours)) return;
+    const atOf = (t) => (hits.filter(h => Date.parse(String(h.at || "")) === t)[0] || {}).at;
+    const parts = k.split(":");
+    out.push({ kind: k, action: parts[0], step: parts.slice(1).join(":") || null, rounds: rounds,
+      firstAt: atOf(Math.min.apply(null, ts)), lastAt: atOf(Math.max.apply(null, ts)), hours: Math.round(hours),
+      detail: hits[hits.length - 1].detail.replace(/\s+/g, " ") });
+  });
+  return out;
+}
+
 /** ★ N105：等着的动作（`pending`/`deferred`）**按"等在谁身上"分类** —— **唯一实现**（`--status` 两面都问它）。
  *  为什么分：`wait:"clock"`（步骤自己的守卫在等收盘，如 `未到收盘时间`）**会自己好**，把它算进
  *  「需要人工确认」= 每天盘前都报一条假警报 ⇒ 人就学会忽略这一行（§N58 的窗口教训的同一形态）。
@@ -466,19 +505,23 @@ function calBoundary(cal) {
  *   既说「10 个动作**一直没跑**」又说「20 个只是**在等步骤守卫放行**……不用你管」—— 同一件事两个相反说法。
  *   修法：**`clock` 里的动作从 `human` 里去掉**（同一动作一旦**有过**"会自己好"的记录，就不该再被算成"一直没跑"）。
  *   ⚠ 这**不是**放宽判据：`clock` 只由**明确写过 `wait:"clock"`** 的记录产生；没有任何 clock 记录的动作照旧全算 `human`。
- *  @returns {{human:Array, clock:Array}} 每项 `{n, action, detail, wait}`；两桶的 `action` 集合**不相交**
+ *  @returns {{human:Array, clock:Array, stuck:Array}} 每项 `{n, action, step, detail, wait, stuck}`；两桶的 `action` 集合**不相交**
+ *  ★ N237：多回一个 `stuck`（`clockStuckFacts()` 是唯一实现）—— 它**只增事实、不改分桶**；
+ *   同一个 `clock` 条目还会带 `stuck:true` 标出"这一条已经被证据否证过『会自己好』"。
  *  ⚠ 窗口必须与 `attentionItems()` 同为最近 `windowSize`（默认 10）轮，否则两面会各说各话。 */
 function waitItems(led, opts) {
   const o = opts || {}, win = ((led && led.rounds) || []).slice(-(o.windowSize || 10));
-  const human = [], clock = [];
+  const human = [], clock = [], stuck = clockStuckFacts(led, o), stuckKinds = new Set(stuck.map(s => s.kind));
   win.forEach(r => (r.executed || []).forEach(x => {
     if (x.status !== "pending" && x.status !== "deferred") return;
-    const it = { n: r.n == null ? null : r.n, action: (x.action == null ? "" : String(x.action)),
-      detail: String(x.detail == null ? "" : x.detail), wait: x.wait || null };
+    const step = (x.args && x.args.step != null && x.args.step !== "") ? String(x.args.step) : null;
+    const it = { n: r.n == null ? null : r.n, action: (x.action == null ? "" : String(x.action)), step: step,
+      detail: String(x.detail == null ? "" : x.detail), wait: x.wait || null,
+      stuck: stuckKinds.has((x.action == null ? "" : String(x.action)) + (step ? ":" + step : "")) };
     (it.wait === "clock" ? clock : human).push(it);
   }));
   const isClock = new Set(clock.map(x => x.action));
-  return { human: human.filter(x => !isClock.has(x.action)), clock: clock };
+  return { human: human.filter(x => !isClock.has(x.action)), clock: clock, stuck: stuck };
 }
 
 /** ★ N161：**代码/agent 动作被"起点状态"挡下的窗口事实**（R2：起点脏 / git 读不到）—— **唯一实现**。
@@ -512,7 +555,9 @@ function startBlockedFacts(led, opts) {
  *   `conflictCount`（并发留证，要读盘）、`repeats`（连续未消，`loop_diag.repeats()` 是唯一实现）与
  *   `rollback`（回滚留证明细，要读盘看文件在不在 —— §N67）由调用方给。
  *   ★ N105：等待**按 `wait` 分类**（`waitItems()` 唯一实现）—— `clock`（在等收盘，会自己好）**不算**「需要人看」，
- *   只在同一句尾巴里如实点名个数；`gate`/`agent`/**没有 `wait` 的老记录**才算（判不了就宁可要人看）。 */
+ *   只在同一句尾巴里如实点名个数；`gate`/`agent`/**没有 `wait` 的老记录**才算（判不了就宁可要人看）。
+ *   ★ N237：那句「会自己好」**要有证据才算数** —— 同一件「动作 + 步骤」被 clock 挡下 ≥2 轮、跨 ≥12 小时、
+ *   期间一次都没跑成、**且最近一轮仍在等** ⇒ 单独成条（`clockStuckFacts()` 唯一实现）并进 `attention`。 */
 function attentionItems(led, opts) {
   const o = opts || {}, rounds = (led && led.rounds) || [], win = rounds.slice(-(o.windowSize || 10));
   const need = [];
@@ -570,7 +615,7 @@ function attentionItems(led, opts) {
   const lost = gone.length + writeFail.length;
   /* ★ N105：等待**按类分**（`waitItems()` 是唯一实现）—— 只有"要人决定"的（等开闸 / 等 agent / 老记录没分类）
    *   才算「需要人看」；"在等步骤守卫放行（如未到收盘）"会自己好，只进台账载荷与人看面的另一行。 */
-  const wq = waitItems(led, o), waits = wq.human, clockWaits = wq.clock;
+  const wq = waitItems(led, o), waits = wq.human, clockWaits = wq.clock, stuckW = wq.stuck || [];
   /* ★ N125：**说清为什么没过** —— 只报「1 轮 `failed`/`unsafe`（最近第 31 轮）」等于让运维去读 `loop_log.json`
    *   才知道原因（实测第 96 轮我就是这么干的）。补三件**可判定**的事实：哪一侧没过（代码 / 数据）、
    *   几条判据没过、最先没过的是哪一条；`unsafe`（git 中途读不到）是另一回事，单独说。
@@ -655,7 +700,17 @@ function attentionItems(led, opts) {
   const uniqActions = (a) => Array.from(new Set((a || []).map(x => x.action)));
   const accNames = (u) => u.length ? "—— 去重后只有 " + u.length + " 个动作：" + u.slice(0, 3).join("、") + (u.length > 3 ? " 等" : "") : "";
   if (waits.length) need.push("最近 " + win.length + " 轮里有 " + waits.length + " 个**动作·轮次**条目一直没跑（等开闸 / 等 agent）" + accNames(uniqActions(waits)) +
-    (clockWaits.length ? "；另有 " + clockWaits.length + " 个条目只是在等步骤守卫放行（如未到收盘）" + accNames(uniqActions(clockWaits)) + "；那类会自己好、**不用你管**" : ""));
+    (clockWaits.length ? "；另有 " + clockWaits.length + " 个条目只是在等步骤守卫放行（如未到收盘）" + accNames(uniqActions(clockWaits)) +
+      (stuckW.length ? "；⚠ 但其中 " + stuckW.map(s => s.kind).join("、") + " **等不出来**（见下一条）—— 不许读成「不用你管」" : "；那类会自己好、**不用你管**") : ""));
+  /* ★ N237：**"会自己好"是个假设，不是事实** —— 同一件「动作 + 步骤」被 clock 挡下 ≥2 轮、跨 ≥12 小时、
+   *   期间**一次都没跑成**、且**最近一轮仍在等** ⇒ 这条自愈**不会自己发生**：环路不是定时器，没人在这段时间
+   *   跑它就一直等下去。实测来源见 `clockStuckFacts()` 的注释。⚠ 它**进 `attention`**（与 N105 那句"只有时钟等待
+   *   ⇒ 不报警"不冲突：N105 要防的是"每天盘前一条假警报"，而这一条有轮数/时长/最近一轮三个条件，
+   *   真在窗口里跑成一次就立刻消失）。 */
+  if (stuckW.length) need.push(stuckW.map(s => s.kind).join("、") + " **等不出来**：" + stuckW.map(s =>
+    "最近 " + s.rounds.length + " 轮（第 " + s.rounds.join("、") + " 轮，跨 " + s.hours + " 小时）**每一轮**都没轮上它、期间**一次都没跑成**").join("；") +
+    " ⇒ **环路不是定时器**：没人在这段时间跑它就一直等下去（台账记的原因照抄：「" + stuckW[0].detail.slice(0, 60) + "」）⇒ " +
+    "去它自己的窗口内（如收盘后）**真跑一轮**，否则这条自愈永远不会生效");
   /* ★ N160：**计划里有白名单外的动作**也要成条 —— 它是"动作表漂了"（`loop_act.ACTIONS` 与规则表不一致），
    *   那些动作**永远执行不了**（`loop_act` 在 `a.run` 之前拒执行 ⇒ 记 `skipped`）。`loop_phase` 已把
    *   "一个动作都没做成"那种情形记成 `failed`（于是进上面那条），但**部分成功**的那些轮次此前**一个字都没有**
@@ -698,4 +753,4 @@ function planAccount(led) {
   };
 }
 
-module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, mergeRounds, nextRound, attentionItems, waitItems, planAccount, startBlockedFacts, roundLabel, briefFacts, rootEvidenceFacts, rootMismatch, rootDirFacts, staleTradingItem, calBoundary };
+module.exports = { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, mergeRounds, nextRound, attentionItems, waitItems, clockStuckFacts, planAccount, startBlockedFacts, roundLabel, briefFacts, rootEvidenceFacts, rootMismatch, rootDirFacts, staleTradingItem, calBoundary };
