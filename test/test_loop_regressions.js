@@ -616,7 +616,7 @@ chk("★ N171：窗口里这条 id **从来没出现过候选动作**（`actions
 chk("★ N171 正/负向（守卫不许空转 + 判不了就不抑制）：三桶对照 —— **有过**动作的 id 照旧计入；老记录**没有** `issueDetail` 的照旧计入（宁可多报）",
   rp171([nw171("health.error", 2), nw171("health.error", 2), nw171("health.error", 2)]).some(x => x.id === "health.error" && x.rounds === 3) &&
   rp171([{ issues: ["flow.missing-old"] }, { issues: ["flow.missing-old"] }, { issues: ["flow.missing-old"] }]).some(x => x.id === "flow.missing-old" && x.rounds === 3));
-chk("★ N171（真台账）：`flow.missing-old` / `flow.missing-recent` 已不在 repeats 里，而 `health.error`（有动作）仍在 —— 且台账的 `issueDetail` 里那两条的 `actions` 真的是 0（判据不是自造的）",
+chk("★ N171（真台账）：`flow.missing-old` / `flow.missing-recent` 已不在 repeats 里 —— 且台账的 `issueDetail` 里那两条的 `actions` 真的是 0（判据不是自造的；⚠ 这条**不**写成「而 `health.error`（有动作）仍在」：真台账第 46 轮健康面从 error 好转成 warn ⇒ 那条连续也断了，「仍在」是个随生产数据变红的**假前提**，N174）",
   (() => {
     let led = null; try { led = require(P("src", "core", "loop_core.js")).loadLedger(require(P("data_root.js")).DATA, { readOnly: true }); } catch (e) { return true; }
     if (!led || !led.rounds.length) return true;                                  /* 没跑过轮次 ⇒ 这条判不了（不许空转成失败） */

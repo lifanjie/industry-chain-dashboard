@@ -165,46 +165,71 @@ chk("★ N93：**每一个单一事实**都能在聚合面找到对应的条（"
   auditRows.length >= 15 && !miss93.length && auditRows.every(x => (x.j && x.j.attention || []).length > 0),
   miss93.length ? miss93.map(x => x.id + "（attention=" + JSON.stringify(x.j && x.j.attention) + "）").join(" / ")
     : auditRows.length + " 个事实全部命中，各自聚合条数 " + auditRows.map(x => x.j.attention.length).join("/"));
+const jClean93 = statJson(mkAuditRoot("clean", (rows, d, w, m, many) => many(12)));
 chk("★ N93 反向（守卫不许空转）：**干净台账**（12 轮全 noop、证据包都在）⇒ 聚合面必须**零条**、`needsHuman:false`、证据包 0 缺失（不能因为「覆盖率」就把正常台账也报成要人看）",
-  (() => { const j = statJson(mkAuditRoot("clean", (rows, d, w, m, many) => many(12))); return !!j && j.rounds === 12 && (j.attention || []).length === 0 && j.needsHuman === false && j.briefs.missing.length === 0; })(),
+  !!jClean93 && jClean93.rounds === 12 && (jClean93.attention || []).length === 0 && jClean93.needsHuman === false && jClean93.briefs.missing.length === 0,
   "（12 轮干净台账：attention 空、needsHuman=false、证据包 0 缺失）");
 chk("★ N93：聚合条的**口径种数**下限 —— 这把事实至少要挤出 **12 种不同**的条（防「每个事实都命中同一句万能话」把覆盖率刷绿；口径由 `attentionItems()` 唯一实现产生）",
   kindsOf().size >= 12, "不同口径 " + kindsOf().size + " 种");
+/** 「载荷事实 ↔ 聚合条」这一段的**唯一实现**：喂一份 `--status --json` 载荷，数"亮着的事实有几个 / 有几个没在
+ *  `attention` 里露面"。★ N174 抽成函数是为了让**同一段判据**能同时喂真台账与**干净夹具**（见下一格对照）。 */
+const n93Of = (j) => { if (!j) return { miss: 99, on: 0, clean: false };
+  const att = (j.attention || []).join(" ");
+  const badRb = (j.rollback || []).filter(f => !f.ok || f.exists === false).length;
+  const facts = [["badRounds", j.badRounds > 0, /形状不对/], ["conflicts", j.conflicts.length > 0, /并发留证|台账不完整/],
+    ["briefs.missing(recorded)", (j.briefs.missing || []).filter(x => x.recorded).length > 0, /证据包已不在/],
+    ["ledgerNotWritten", j.ledgerNotWritten.length > 0, /台账没写成/], ["briefNotWritten", j.briefNotWritten.length > 0, /证据包没写成/],
+    ["waits", (j.waits || []).length > 0, /一直没跑/], ["rollback坏", badRb > 0, /回滚留证不可用/],
+    ["rootMismatch", !!j.rootMismatch, /另一个数据根/], ["corrupt", !!(j.quarantined || j.quarantinePending || j.quarantineError), /损坏/],
+    ["needsHuman", j.needsHuman === true, /./]];
+  return { miss: facts.filter(([k, o, re]) => o && !re.test(att)).length, on: facts.filter(([, o]) => o).length,
+    clean: (j.attention || []).length === 0 && j.needsHuman === false }; };
+/* ★ N174：**"至少亮着一个事实"不许当硬前提** —— 真台账真的干净时（`attention` 空、`needsHuman=false`）旧写法
+ *   `on >= 1` 照样判红，而那正是"问题都消了"的**好消息**（夹具那一面 —— 上一格的 15 个事实 —— 恒不空转）。 */
+const realJ93 = statJson(path.dirname(REAL_BRIEFS)), r93 = n93Of(realJ93);
 chk("★ N93：**真台账**上同一个事实两处一致：载荷侧每个非空计数/数组字段（`badRounds`/`conflicts`/`briefs.missing(recorded)`/`ledgerNotWritten`/`briefNotWritten`/`waits`/`rollback` 不可用/`rootMismatch`/损坏）都必须有聚合条；⚠ `revertedNoEvidence` 是**全台账**计数而聚合条走 10 轮窗口（§N58）⇒ 它**允许**「数 > 0 而窗口内为 0」，所以不在这张表里",
-  (() => { const j = statJson(path.dirname(REAL_BRIEFS)); if (!j) return false;
-    const att = (j.attention || []).join(" ");
-    const badRb = (j.rollback || []).filter(f => !f.ok || f.exists === false).length;
-    const facts = [["badRounds", j.badRounds > 0, /形状不对/], ["conflicts", j.conflicts.length > 0, /并发留证|台账不完整/],
-      ["briefs.missing(recorded)", (j.briefs.missing || []).filter(x => x.recorded).length > 0, /证据包已不在/],
-      ["ledgerNotWritten", j.ledgerNotWritten.length > 0, /台账没写成/], ["briefNotWritten", j.briefNotWritten.length > 0, /证据包没写成/],
-      ["waits", (j.waits || []).length > 0, /一直没跑/], ["rollback坏", badRb > 0, /回滚留证不可用/],
-      ["rootMismatch", !!j.rootMismatch, /另一个数据根/], ["corrupt", !!(j.quarantined || j.quarantinePending || j.quarantineError), /损坏/],
-      ["needsHuman", j.needsHuman === true, /./]];
-    return facts.filter(([k, on, re]) => on && !re.test(att)).length === 0 && facts.filter(([, on]) => on).length >= 1; })(),
-  (() => { const j = statJson(path.dirname(REAL_BRIEFS)); return j ? "真台账 " + j.rounds + " 轮 / attention " + j.attention.length + " 条 / needsHuman=" + j.needsHuman : "（真台账读不出来）"; })());
+  !!realJ93 && r93.miss === 0 && (r93.on >= 1 || r93.clean),
+  realJ93 ? "真台账 " + realJ93.rounds + " 轮 / attention " + realJ93.attention.length + " 条 / needsHuman=" + realJ93.needsHuman +
+    " / 亮着的真事实 " + r93.on + " 个" + (r93.on < 1 ? "（台账**真干净** ⇒ 这一面空转，夹具覆盖在上一格，N174）" : "")
+    : "（真台账读不出来）");
+chk("★ N174 对照（不许空转 + 好消息不许判红）：同一段判据喂**干净夹具**（12 轮 noop）⇒ 新写法必须绿，且实测 `on=0` —— 也就是说**旧写法的硬前提 `on>=1` 在这一格上必然为假**（真台账哪天干净了就会红）",
+  (() => { const c = n93Of(jClean93); return c.clean === true && c.on === 0 && c.miss === 0; })(),
+  (() => { const c = n93Of(jClean93); return "干净夹具 on=" + c.on + " / miss=" + c.miss + " / clean=" + c.clean + "（旧写法在这一格判红）"; })());
 
 /* ---------------- 5. 两面**同一份事实**：连续未消的**明细**不许只给人看（N94） ---------------- */
 sec("5. 「连续 ≥3 轮未消」到底是哪几项：人看面列了 id+轮数，机器面也必须点得出名字（此前只有一句不点名的汇总）");
 /** 真跑 `loop.js --status`（人看面）：只读命令，不动文件。 */
 const statusText = (d) => txt(spawnSync(process.execPath, [P("scripts", "loop.js"), "--status", "--dir=" + d], { encoding: "utf8", timeout: 120000 }));
 const REAL_DATA = path.dirname(REAL_BRIEFS);
-const realHuman = statusText(REAL_DATA), realJson = statJson(REAL_DATA);
-const hRepeats = [...String(realHuman).matchAll(/·\s*([a-z][\w.-]+)\s*——\s*连续\s*(\d+)\s*轮/g)].map(m => m[1] + "@" + m[2]).sort();
-const jRepeats = ((realJson && realJson.repeats) || []).map(x => x.id + "@" + x.rounds).sort();
-chk("★ N94：真台账上，人看面逐项列的「id —— 连续 N 轮」与机器面 `repeats[]` 的 `{id, rounds}` **逐项相同**（同源口径：都由 `loop_diag.repeats()` 产出，两面不许各算一份）",
+const hRepeatsOf = (human) => [...String(human).matchAll(/·\s*([a-z][\w.-]+)\s*——\s*连续\s*(\d+)\s*轮/g)].map(m => m[1] + "@" + m[2]).sort();
+const jRepeatsOf = (j) => ((j && j.repeats) || []).map(x => x.id + "@" + x.rounds).sort();
+/* ★ N174：**本节三条判据的靶子此前是"真台账"**，而真台账逐轮在变 —— 2026-09-29 第 46 轮 `health.error`
+ *   好转成 `health.warn`（**好消息**：健康面从 error 回到 warn），那条连续 7 轮的记录**当场断了** ⇒
+ *   `repeats=[]` ⇒ 三条判据（都写死了"至少 1 项"才算不空转）**全红**，而代码一行都没错。
+ *   拿"**生产数据此刻恰好长这样**"当门禁前提 = **假红源**：`npm run check` 会卡住任何一次提交，
+ *   而挡住它的恰恰是"问题被修好了"。现在靶子换成**夹具**（与 §4 同一个 `mkAuditRoot`）——
+ *   要几轮连续就有几轮，判据**恒不空转**；真台账那一条只对照两面**是否同源**，**不要求非空**。 */
+const d94 = mkAuditRoot("n94", (rows, d, w, m, many) => { many(8); for (let i = 9; i <= 12; i++) rows.push(w(i, { issues: ["health.error"] })); });
+const f94Human = statusText(d94), f94Json = statJson(d94);
+const hRepeats = hRepeatsOf(f94Human), jRepeats = jRepeatsOf(f94Json);
+chk("★ N94：人看面逐项列的「id —— 连续 N 轮」与机器面 `repeats[]` 的 `{id, rounds}` **逐项相同**（同源口径：都由 `loop_diag.repeats()` 产出，两面不许各算一份）",
   hRepeats.length >= 1 && JSON.stringify(hRepeats) === JSON.stringify(jRepeats),
-  "人看 " + JSON.stringify(hRepeats) + " / 机器 " + JSON.stringify(jRepeats));
+  "夹具连续 4 轮 ⇒ 人看 " + JSON.stringify(hRepeats) + " / 机器 " + JSON.stringify(jRepeats));
 chk("★ N94：`--status --json` 的每个 `repeats[]` 条目都必须 **真能在同一份台账里数出来**（拿 `rounds` 反查：从末轮往回，同一 id 连续出现 `rounds` 次）—— 防「把条数抄成项数 / 把 id 抄错」这类只有真查才看得出的漂移",
   (() => {
-    const led = JSON.parse(fs.readFileSync(path.join(REAL_DATA, "loop_log.json"), "utf8")), rows = led.rounds;
+    const led = JSON.parse(fs.readFileSync(path.join(d94, "loop_log.json"), "utf8")), rows = led.rounds;
     const cnt = (id) => { let n = 0; for (let i = rows.length - 1; i >= 0; i--) { if ((rows[i].issues || []).indexOf(id) < 0) break; n++; } return n; };
     return jRepeats.length >= 1 && jRepeats.every(x => { const id = x.split("@")[0]; return Number(x.split("@")[1]) === cnt(id) && cnt(id) >= 3; });
   })(),
   "逐项反查通过：" + jRepeats.join("、"));
 chk("★ N94：**明细**在机器面可读（不只是「有条数」）：`attention` 里那句汇总点出条数，`repeats[]` 点出 id —— 只读 JSON 的 agent 由这两项就能回答「该不该重打同一轮」（N8 那句警告的全部用意）",
-  !!realJson && (realJson.attention || []).some(x => /连续 ≥3 轮未消/.test(x)) &&
-  (realJson.repeats || []).length > 0 && (realJson.repeats || []).every(x => typeof x.id === "string" && typeof x.rounds === "number"),
-  "attention 含汇总=" + (realJson ? (realJson.attention || []).some(x => /连续 ≥3 轮未消/.test(x)) : "?") + " / repeats 条数=" + jRepeats.length);
+  !!f94Json && (f94Json.attention || []).some(x => /连续 ≥3 轮未消/.test(x)) &&
+  (f94Json.repeats || []).length > 0 && (f94Json.repeats || []).every(x => typeof x.id === "string" && typeof x.rounds === "number"),
+  "attention 含汇总=" + (f94Json ? (f94Json.attention || []).some(x => /连续 ≥3 轮未消/.test(x)) : "?") + " / repeats 条数=" + jRepeats.length);
+const r94h = statusText(REAL_DATA), r94j = statJson(REAL_DATA);
+chk("★ N174：**真台账**上两面照旧同源 —— 且**不要求非空**（连续断掉 = 问题消失，是**好消息**；上一版正是在这里把好消息判成红门）",
+  !!r94j && JSON.stringify(hRepeatsOf(r94h)) === JSON.stringify(jRepeatsOf(r94j)),
+  "真台账 人看 " + JSON.stringify(hRepeatsOf(r94h)) + " / 机器 " + JSON.stringify(jRepeatsOf(r94j)));
 
 /* ---------------- 6. 轮内诊断的**可读结论**（`title`）必须进机器面（N95；人看那一面打的就是它） ---------------- */
 sec("6. `--once --dry --json` 的 `issueDetail[]` 必须带 `title`（\"这条诊断到底在说什么\"）—— 此前只有 id，agent 会去修一个不是问题的问题");

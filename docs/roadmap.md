@@ -1249,3 +1249,67 @@ N154 的形态正是这个：某一轮留下半成品 ⇒ **之后每一轮**都
    要长期跑请按 `docs/deploy.md` 的 systemd（Linux）或加计划任务；② `data/positions.json.before-n173` 是这次动作的
    回滚点，确认新数据没问题后可自行删除；③ 环路那条新计划（`data.chain-step:sectors`）**本轮没执行**（我只是 `--dry`）——
    要不要让它真跑由人决定（那会真打上游一次）；④ 主文件 roadmap **1252/1500**（本节加完后的实测）。
+
+## 三百七十八、门禁的**靶子**不许是「生产数据此刻恰好长这样」—— 健康面好转（好消息）把 3 条判据打成红门（N174）（2026-09-29）
+
+**起因（观测到的数字）**：上一轮真跑了一轮（第 **46** 轮：`data.chain-step [sectors]` → ok，数据侧复验
+`1/4` 未过 ⇒ phase `failed`、exit 1，**没有回滚**），顺手把 `AGENTS.md` 的 `ws-size` 数字按实测
+（`node scripts/ws_size.js` ⇒ **844** 文件 / **163** MB / 噪声 **95**%）refresh 之后跑 `npm run check` ⇒
+**3 条判据全红**，而代码一行都没动：
+
+```
+✗ ★ N94：真台账上，人看面逐项列的「id —— 连续 N 轮」与机器面 `repeats[]` 的 {id, rounds} 逐项相同  ｜ 人看 [] / 机器 []
+✗ ★ N94：每个 `repeats[]` 条目都必须真能在同一份台账里数出来  ｜ 逐项反查通过：（空）
+✗ ★ N94：明细在机器面可读 … ｜ attention 含汇总=false / repeats 条数=0
+```
+
+**根因**：这三条（`test/test_loop_cleanup.js` §5）的靶子是**真台账**（`--status --dir=<真数据根>`），
+而且把「至少 1 项连续未消」写成了**硬前提**。探针实测真台账 46 轮的 `issues`：
+第 39–45 轮都是 `health.error`，第 **46** 轮变成 `health.warn` ——
+`loop_diag.repeats()` 从「`health.error` 连续 7 轮」变成 `[]`（`flow.missing-old`/`flow.missing-recent`
+按 N171 有意被抑制：`actions` 恒 0）。**健康面从 error 回到 warn 是问题消失**，
+而它恰好把门禁前提打掉 ⇒ 拿「生产数据此刻恰好处于某种状态」当门禁前提 = **假红源**：
+`npm run check` 会卡住任何一次提交，而挡住它的正是**好消息**。
+
+**同类第二处（潜在，尚未开火）**：§4 那条 N93 真台账判据的硬前提 `facts.filter(on).length >= 1` ——
+实测**干净夹具**（12 轮 noop、`attention` 空、`needsHuman=false`）上 `on=0` ⇒ 台账真干净那天同样会红。
+（不是本轮的现场，是顺着同一条判据找出来的。）
+
+**做了什么**（不删断言、不降覆盖）：
+1. §5 的三条靶子换成**夹具**（与 §4 同一个 `mkAuditRoot`：12 轮里 9–12 轮带 `health.error`）——
+   实测 `人看 ["health.error@4"] / 机器 ["health.error@4"]`、反查 `health.error@4`、
+   `attention 含汇总=true / repeats 条数=1` ⇒ 判据**恒不空转**；
+2. 真台账那一条**降级为只对照两面同源**、**不要求非空**（新增 ★N174 一条，
+   实测打印 `真台账 人看 [] / 机器 []` —— 就是旧写法判红的那个状态）；
+3. §4 把这段判据抽成 `n93Of(j)`（**唯一实现**，同一段同时喂真台账与干净夹具），前提改成 `on >= 1 || clean`；
+4. 新增一条**对照**判据把新分支**真跑一遍**：干净夹具 `on=0 / miss=0 / clean=true` ⇒
+   旧写法 `on>=1` 在它上面**必然为假**（这就是「好消息被判成红」的机器证据），新写法绿；
+5. 顺带修**读数诚实性**：`test/test_loop_regressions.js` §N171 真台账那条的**标题**写着
+   「而 `health.error`（有动作）**仍在**」—— 断言里没有这一句（只查 `flow.missing-*` 不在），
+   且它同样会随生产数据变红 ⇒ 标题改成与断言一致（**不**去把"仍在"补成断言：那正是本轮抓到的假前提）。
+
+**实测数字**：`node test/test_loop_cleanup.js` ⇒ **34 项全通过**（**32 → 34**，两处新增判据各 1 条）；
+`node test/test_loop_regressions.js` ⇒ **79 项全通过**；`node scripts/constraints.js --check` ⇒ 通过
+（`ws-size ✓ 844 / 163 / 95`）；`npm run check` ⇒ **exit 0**
+（`assert-counts` 只许上升 ⇒ `loop_cleanup` **32 → 34** **不用**改基线；`test_loop_cleanup.js` 不在长度棘轮基线里）。
+负向对照：修前那 3 条红门的现场就是本轮的起点输出（`人看 [] / 机器 []`），非自造。
+
+**判据命令**：`npm run check` · `node test/test_loop_cleanup.js` · `node test/test_loop_regressions.js`
+（口径：判据的**靶子**要么是夹具、要么真台账上**不要求生产数据处于特定状态**）。
+
+⚠ 顺带一条**下一轮要处理**的观测（本轮实测，不是猜）：**`npm run check` 自己会把工作区弄脏** ——
+`scripts/acceptance.js:46` 有意跑 `structure_audit.js --write`，所以每跑一次门禁，被跟踪的
+`docs/结构体检报告.md` 就重写一次（本轮实测差异：`test/` 1562 → **1565** 行、`docs/` 2811 → **2823** 行、
+`data/` 136 → **137** 文件、test 合计 19179 → **19204** 行）。对**手动**轮次的后果是：
+只提交自己改的文件 ⇒ 下一轮起点是脏的 ⇒ 环路的 R2 直接禁用代码动作（`git.dirty`）。
+环路自己跑的时候没事（它 `git add -A`，把报告一起提交），但**人**很容易踩。
+本轮的做法是把它**一起提交**（数字确实是提交前的实测）；至于要不要让 `acceptance.js` 改成
+"内容没变就不写"（或干脆 `--check`）——那是改验收器语义，**留给人拍板**。
+
+**还剩什么**：① 同类"靶子耦合生产状态"的判据可能还有（本轮只在 `test_loop_cleanup.js` 里逐条看过；
+其余套件的真台账判据——`test_loop_regressions.js` §N171、`test_loop_ledger_facts.js` §N93/N156、
+`test_loop_report.js` §N156——读下来**没有**再要求非空，但它们**读真数据**这件事本身没有机器门在盯，
+下轮值得补一条"真台账判据不许把'生产状态'当硬前提"的清单式守卫）；② `health.error` 退成 `warn` 是
+**好转**，但第 46 轮那条 `failed`（数据侧复验 `1/4` 未过）**仍在**台账里等一个人看（`needsHuman=true`；
+`loop_briefs/round-46.md` 有全部判据）；③ `data.chain-step [sectors]` 已经真跑过一次，
+要不要让它按计划再跑由人决定（每次都会真打上游）。
