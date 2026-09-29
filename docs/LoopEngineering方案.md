@@ -1092,6 +1092,15 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N214（同一个缺口事实，两条规则给出**相反的建议**：`flow.missing-old` 把"一只停牌票"也判 warn；2026-09-29）**：
+  实测 `20260915（1/792）`（一只停牌票没资金流）在**最近缺口**那条里是 info +「占比 <5% 且 <20 只 ⇒ 不打上游（R6）、无数据可补」，
+  而在**较早缺口**那条里是 **warn** + 建议跑 `history_backfill --flow-gap`（停牌票补不到）⇒ **更不可行动的那档反而更响**。
+  根因：规模判据（`recentBroad`/`broadGap`）只写在最近那一侧，老缺口用 `gaps.some(不是最近)` 一把抓。
+  修法：叶子逻辑进 `loop_diag_conds.js`（`oldGaps`/`oldBroad` + `missingOldTitle`/`missingOldEvidence`，**复用 `broadGap` 唯一实现**），
+  `levelOf` 改成"有规模缺口 ⇒ warn，否则 ⇒ info"；证据**逐天**标注「个别票/停牌」还是「**规模缺口**」，
+  **只有规模缺口那档才给**补救命令，否则明写"不打上游、backfill 也补不到 ⇒ 只留证"。`loop_diag.js` 仍 383（零行长）。
+  判据：`test_loop_regressions.js` 三条（窄/宽/混合 + 负向：同一事实两条规则分档必须一致）⇒ **92 → 95 项**；
+  `test_loop_cleanup.js` 那条"证据带补救命令"改用**规模缺口**夹具；`lint` 通过（该文件一度 803 > 800 ⇒ 并回注释落到 794）。
 - **N213（`flow.carried` 的证据**自相矛盾**：前脚「日历不可用」、后脚「当天是交易日」；2026-09-29）**：
   真状态实测（`--dry --json`）那条 warn 写着「…判据来源：**日历不可用** ⇒ 无标记 ⇒ 当天**是交易日**却几乎全搬移…」——
   **同一句话里**前面说日历判不了这一天、后面拿"是交易日"当结论。根因：`trading_days.nonTradeOf()` 在"日历知识边界之外"返回

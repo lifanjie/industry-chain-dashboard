@@ -56,4 +56,23 @@ function flowCarriedEvidenceTail(obs) {
 function stepOf(obs, key) { return (obs.products.items.filter(x => x.key === key)[0]) || { key: key }; }
 function stepLabel(obs, key) { return stepOf(obs, key).label || key; }
 
-module.exports = { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedTitleNote, flowCarriedEvidenceTail, stepOf, stepLabel };
+/* ---------- ★ N214：`flow.missing-old` 用**与最近缺口同一套规模判据** ----------
+ * 旧实现：窗口外的缺口**一律 warn** + 证据尾永远挂着"需要时人工跑 `history_backfill --flow-gap`"。
+ * 而同一个现象（**一只停牌票**没有资金流，实测 `20260915（1/792）`）在**最近缺口**那条里是 info +
+ * "占比 <5% 且 <20 只 ⇒ 循环不为它打上游（R6）、无数据可补" ⇒ 两条规则对同一事实给出**相反的分档与建议**，
+ * 而"老的"那一档恰恰更不可行动（停牌票 backfill 也补不到）。现在两边共用 `broadGap`（唯一实现）。 */
+const oldGaps = (obs) => obs.flow.gaps.filter(g => !recently(obs, g.date));
+const oldBroad = (obs) => oldGaps(obs).filter(broadGap);
+function missingOldTitle(obs) {
+  const all = oldGaps(obs), b = oldBroad(obs);
+  return "另有 " + all.length + " 个**较早**的存档日" + (b.length ? "主力净流入为空" : "只有**个别票**缺资金流（多为停牌：amount=0，无数据可补）");
+}
+function missingOldEvidence(obs) {
+  const b = oldBroad(obs);
+  const list = oldGaps(obs).map(g => g.date + "（" + g.missing + "/" + g.rows + (broadGap(g) ? "，**规模缺口**" : "，个别票/停牌") + "）").join("；");
+  return list + (b.length
+    ? " —— 按 R6 **不自动抓**（陈年缺口反复打上游只会更封）⇒ 其中**规模缺口**那几天值得人工跑 `node src/server/history_backfill.js --flow-gap`"
+    : " —— 占比 <5% 且 <20 只 ⇒ 与「最近缺口」同一口径：**不打上游**（R6：越重试越封），停牌票 backfill 也补不到 ⇒ 只留证");
+}
+
+module.exports = { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel };

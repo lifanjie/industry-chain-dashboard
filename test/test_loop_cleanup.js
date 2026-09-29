@@ -266,14 +266,14 @@ chk("★ N107：`issueDetail[]` 每条都带**非空 `evidence`**，且**逐字�
   det95.length ? "诊断 " + det95.length + " 条，`evidence` 长度 " + JSON.stringify(det95.map(x => (x.evidence || "").length)) : "（这轮一条诊断都没有 ⇒ 判据空转）");
 chk("★ N107：`evidence` 不许是 `title` 的复读（它是**依据**：带具体日期/文件名/下一步命令）—— 至少一条比 `title` 长，且**可行动性**确实落在里面",
   det95.length >= 1 && det95.every(x => x.evidence !== x.title) && det95.some(x => x.evidence.length > x.title.length) &&
-  (() => {   /* 用**合成观测**逼出 `flow.missing-old`（它**没有自动动作** ⇒ 那句补救命令就是全部的可行动性），再走真 `issueDetailOf` */
+  (() => {   /* 用**合成观测**逼出 `flow.missing-old` 的**规模缺口**档（★ N214 之后只有这一档才带补救命令），再走真 `issueDetailOf` */
     const DG = require(P("src", "core", "loop_diag.js"));
     const base = F.dayObs();
-    const obs = F.dayObs({ flow: Object.assign({}, base.flow, { gaps: [{ date: "20260101", missing: 3, rows: 100 }] }) });
+    const obs = F.dayObs({ flow: Object.assign({}, base.flow, { gaps: [{ date: "20260101", missing: 30, rows: 100 }] }) });
     const x = (DG.diagnose(obs, F.CTX_OK).issues || []).filter(i => i.id === "flow.missing-old")[0];
     if (!x) return false;
     const e = String(DG.issueDetailOf([x])[0].evidence || "");
-    return /20260101（3\/100）/.test(e) && /history_backfill\.js --flow-gap/.test(e);
+    return /20260101（30\/100/.test(e) && /history_backfill\.js --flow-gap/.test(e);
   })(),
   det95.length ? "最短/最长 evidence = " + Math.min.apply(null, det95.map(x => (x.evidence || "").length)) + "/" + Math.max.apply(null, det95.map(x => (x.evidence || "").length)) : "");
 

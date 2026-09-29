@@ -17,7 +17,7 @@ const LEVEL_RANK = { blocker: 0, warn: 1, info: 2 };
 
 /* ★ N122：规则用的**叶子小工具**已搬进 `loop_diag_conds.js`（本文件贴死长度棘轮 378+5 ⇒ 只剩 1 行余量）。
  *   这里只 `require` 回来再导出 ⇒ `RULES` 里的用法与对外的 `DG.*` 面**一字未改**。 */
-const { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedTitleNote, flowCarriedEvidenceTail, stepOf, stepLabel } = require("./loop_diag_conds.js");
+const { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel } = require("./loop_diag_conds.js");
 /* ★ N115：探活结果的**唯一文案源**已挪到 `loop_health.js`（本文件贴死长度棘轮；探活本身也在那儿）。 */
 const { healthProbeText } = require("./loop_health.js");
 
@@ -38,12 +38,12 @@ const RULES = [
     actions: (obs) => (recentBroad(obs).length ? [{ action: "data.flow-gap", args: { days: obs.recentDays }, why: "只补 mainFlow/xlFlow/mainPct 三列，幂等；最近缺口修得起（窗口 = recentDays=" + obs.recentDays + "）" }] : [])
   },
   {
-    id: "flow.missing-old", focus: "data", level: "warn",
-    when: (obs) => obs.flow.gaps.some(g => !recently(obs, g.date)),
-    title: (obs) => "另有 " + obs.flow.gaps.filter(g => !recently(obs, g.date)).length + " 个**较早**的存档日主力净流入为空",
-    evidence: (obs) => obs.flow.gaps.filter(g => !recently(obs, g.date))
-      .map(g => g.date + "（" + g.missing + "/" + g.rows + "）").join("；") +
-      " —— 按 R6 不自动抓（避免为陈年缺口反复打上游），需要时人工跑 `node src/server/history_backfill.js --flow-gap`",
+    id: "flow.missing-old", focus: "data", level: "warn", levelOf: (obs) => (oldBroad(obs).length ? "warn" : "info"),
+    /* ★ N214：与「最近缺口」**共用规模判据**（`broadGap`）—— 旧实现一律 warn，把"一只停牌票"也说成 warn
+     *   并建议跑 `history_backfill --flow-gap`（停牌票补不到）；同一事实两条规则给出**相反的分档与建议**。 */
+    when: (obs) => oldGaps(obs).length > 0,
+    title: (obs) => missingOldTitle(obs),
+    evidence: (obs) => missingOldEvidence(obs),
     actions: () => []                                    /* 只有证据与人工命令，没有自动动作 */
   },
   {

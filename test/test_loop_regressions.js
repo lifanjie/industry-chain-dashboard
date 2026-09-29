@@ -763,5 +763,31 @@ chk("★ N171（真台账）：`flow.missing-old` / `flow.missing-recent` 已不
       "交易日档=" + CC.flowCarriedCase(mk213(false, "日历：交易日")) + " · 空来源档=" + CC.flowCarriedCase(mk213(false, "")));
   }
 
+  /* ★ N214 · `flow.missing-old` 与「最近缺口」必须**同一套规模判据**（否则同一事实两条规则给出相反建议）：
+   * 实测 `20260915（1/792）` 是**一只停牌票**没资金流 —— 「最近缺口」判 info +「不打上游、无数据可补」，
+   * 而「较早缺口」却判 **warn** + 建议跑 `history_backfill --flow-gap`（停牌票补不到）⇒ 更不可行动的那档反而更响。 */
+  {
+    const DG = require(P("src", "core", "loop_diag.js"));
+    const oldIssue = gaps => (DG.diagnose(F.dayObs({ flow: Object.assign(F.dayObs().flow, { gaps: gaps }) }), F.CTX_OK).issues || []).filter(i => i.id === "flow.missing-old")[0] || {};
+    const narrow = oldIssue([{ date: "20260915", rows: 792, missing: 1, carried: 0 }]), broad = oldIssue([{ date: "20260101", rows: 100, missing: 30, carried: 0 }]);
+    chk("★ N214：窄缺口（1/792 停牌票）⇒ **info** 且证据里**不出现**补救命令（它补不到）；宽缺口（30/100）⇒ **warn** 且带命令",
+      narrow.level === "info" && !/history_backfill\.js --flow-gap/.test(String(narrow.evidence)) && /只留证/.test(String(narrow.evidence)) &&
+      broad.level === "warn" && /history_backfill\.js --flow-gap/.test(String(broad.evidence)), "窄=" + narrow.level + " / 宽=" + broad.level);
+    const mixed = oldIssue([{ date: "20260915", rows: 792, missing: 1, carried: 0 }, { date: "20260101", rows: 100, missing: 30, carried: 0 }]);
+    chk("★ N214：混合时**逐天**标出哪几天是规模缺口（标题改用「主力净流入为空」那一档，命令只针对规模那几天），不混成一句",
+      mixed.level === "warn" && /主力净流入为空/.test(String(mixed.title)) && /20260915（1\/792，个别票\/停牌）/.test(String(mixed.evidence)) &&
+      /20260101（30\/100，\*\*规模缺口\*\*）/.test(String(mixed.evidence)), String(mixed.evidence).slice(0, 130));
+    /* ⚠ 用夹具的**固定时刻**（`F.dayObs().now` = 2026-09-27 + recentDays 7）⇒ 09-25 算"最近"、20260101 算"较早"，
+     *   不拿真实钟点算（那正是本仓反复修的"判据前提耦合环境"）。 */
+    const both = (rows, missing) => {
+      const gaps = [{ date: "20260925", rows: rows, missing: missing, carried: 0 }, { date: "20260101", rows: rows, missing: missing, carried: 0 }];
+      const d = DG.diagnose(F.dayObs({ flow: Object.assign(F.dayObs().flow, { gaps: gaps }) }), F.CTX_OK).issues || [], pick = id => (d.filter(i => i.id === id)[0] || {}).level;
+      return [pick("flow.missing-recent"), pick("flow.missing-old")];
+    };
+    const n = both(100, 1), b = both(100, 30);
+    chk("★ N214 负向（守卫不许空转）：同一个事实在两条规则里的分档必须一致 —— 窄缺口两处都是 info、宽缺口两处都不是 info",
+      n[0] === "info" && n[1] === "info" && b[0] !== "info" && b[1] !== "info", "窄=" + n.join("/") + " · 宽=" + b.join("/"));
+  }
+
   H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });
