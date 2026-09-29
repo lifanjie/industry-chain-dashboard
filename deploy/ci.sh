@@ -10,14 +10,13 @@
 # 跑什么（全部离线。⚠ **前提：`data/` 里已有当日生成物** —— 实测 2026-09-29：
 #   `git clone` 出来的树**只有 3 个**跟踪数据文件（`git ls-files data` = futures_data.js / presets.js / us_data.js）；
 #   本仓的项数棘轮只在**开发机**（数据齐全）跑，所以 CI 要在数据已生成的地方跑（服务器 / 开发机）。
-#   ★ N205 实测（`npm run check` 里的 25 个套件 × 三态各跑一次：本机 / 未生成口径(3 个数据文件) / 部署口径(`pack_deploy.DATA` 的 10 个)）：
-#     **22/25 个套件三态项数完全一致且 exit 0**（`test_cyq`/`test_futures`/`test_dashboard` 都在其中）；
-#     仍不一致的 3 个 ——
-#       · `test_constraints.js`        100 → 97/exit1（克隆态的 claim 层假红，待办）
-#       · `test_loop_ledger_facts.js`   76 → **崩**（`readLedger` 返回 null 时没兜底，N205 新发现）
-#       · `test_ai.js`                  86 → 崩（未生成口径）/ 82/exit0（部署口径；待按 dashboard 的办法分档）
-#     ⚠ `test_dashboard.js` 在 N205 之前是「未生成口径**整场崩**、部署口径 514 项（`history/` 那 5 条整段消失）」，
-#       已改成「判不了也登记站点」⇒ 现在**三态都是 519 项 / exit 0**，常驻守卫 = `test/test_data_state_counts.js`。）：
+#   ★ N205–N207 实测（`npm run check` 里的 25 个套件 × 三态各跑一次：本机 / 未生成口径(3 个数据文件) / 部署口径(`pack_deploy.DATA` 的 10 个)）：
+#     **24/25 个套件三态项数完全一致且 exit 0**（`test_cyq`/`test_futures`/`test_dashboard`/`test_ai`/`test_loop_ledger_facts` 都在其中）；
+#     仍不一致的只剩 1 个 —— `test_constraints.js` 100 → 97/exit1（克隆态的 claim 层假红，属"要动基线"、未获授权）。
+#     ⚠ 三套此前的病灶与现状：`test_dashboard.js`（N205）未生成口径**整场崩**、部署口径 514 项 ⇒ 三态 **519 / exit 0**；
+#       `test_ai.js`（N207）未生成口径**崩**、部署口径 82 项 ⇒ 三态 **87 / exit 0**；
+#       `test_loop_ledger_facts.js`（N206）夹具口径**崩**（同一个守卫里混了两个数据根）⇒ 三态 **76 / exit 0**。
+#       常驻守卫 = `test/test_data_state_counts.js`（收编 5 套 + 一条"根必须唯一"的静态守卫）。）：
 #   test_dashboard  静态一致性 + 前端/数据健康 + 打包链
 #   test_dashboard_modules  从 test_dashboard 拆出的**模块级离线断言**（history_export / history_backfill / picks_regime / sentiment_ledger）
 #   test_auth       鉴权/会话（自带临时数据目录与 HTTP 服务，**不需要服务在跑**）

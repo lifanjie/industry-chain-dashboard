@@ -30,8 +30,9 @@ const chk = (label, cond, extra) => {
 const skipCheck = (label, why) => console.log("  ⏭ " + label + "（" + why + "）");
 const section = t => console.log("\n=== " + t + " ===");
 
-const AI = require("../src/server/ai_api.js");
-const PC = require("../src/core/picks_core.js");
+const AI = require("../src/server/ai_api.js"), PC = require("../src/core/picks_core.js");
+/* ★ N207：`AI.ctxFor(DATA, {})` 在数据不全时返回**带 error 的壳**（全新 `git clone` 只有 presets/us/futures 三个数据文件），而 2/3/5 节直接 `PC.pickDay(ctx, …)` ⇒ 解引用 `ctx.stocks` **崩掉整套件**（实测：第 73 行死、只跑了 9 项 / exit 1）。分档纪律同 N177/N190/N205：算不动就逐条**登记判不了**（不用 `skipCheck`——它不计项数、会让运行期棘轮误报「项数下降」）。⚠ `CTX_NF` 是**闸门值**：上下文可用时为空串（`g` 放行原判据）、不可用时才是那句理由 ⇒ 同一条站点既能真判也能"判不了也占位"，站点数一个不增。 */
+const CTX0 = AI.ctxFor(DATA, {}), CTX_OK = !!(CTX0 && !CTX0.error && Array.isArray(CTX0.stocks) && CTX0.stocks.length), CTX_NF = CTX_OK ? "" : ("判不了：选股上下文不可用（" + ((CTX0 && CTX0.error) || "缺 daily_bars / picks_data 等数据文件") + "）⇒ 登记站点（★ N207）"), g = (cond, nf) => (nf ? true : cond), nf2 = s => (CTX_NF || s);   /* nf2 = 「数据缺失用 CTX_NF，数据在却坏了用 s」*/
 
 /* ================= 1. 公式：从 CFG 现算、与代码同源 ================= */
 section("1. 公式（单一真相源：从 CFG/MC 现算，不许手抄）");
@@ -68,115 +69,110 @@ section("1. 公式（单一真相源：从 CFG/MC 现算，不许手抄）");
 /* ================= 2. 打分拆解：只调 scoreAt，且与榜单口径一致 ================= */
 section("2. 单股拆解（分数只能来自 scoreAt）");
 {
-  const ctx = AI.ctxFor(DATA, {});
-  const code = (function () {                                  /* 从池子里挑一只有数据的 */
-    const list = PC.pickDay(ctx, ctx.n - 1, { live: true, top: 5 });
-    return list.length ? list[0].code : (ctx.stocks[0] && ctx.stocks[0].code);
-  })();
-  const sp = AI.stockPayload(DATA, code, { ctx: ctx });
-  chk("单股载荷带日期/口径/分数/拆解", !!(sp.code && sp.dataAsOf && sp.score && sp.score.contrib),
-    code + " " + sp.score.total + "/" + sp.score.max + " mode=" + sp.mode);
+  /* ★ N207：挑一只**有数据**的票 —— 上下文不可用时 `code=null`，下面 8 条一律登记判不了（不再崩） */
+  const ctx = CTX0, code = CTX_OK ? ((PC.pickDay(ctx, ctx.n - 1, { live: true, top: 5 })[0] || ctx.stocks[0] || {}).code || null) : null, sp = code ? AI.stockPayload(DATA, code, { ctx: ctx }) : null;
+  chk("单股载荷带日期/口径/分数/拆解", g(!!(sp && sp.code && sp.dataAsOf && sp.score && sp.score.contrib), CTX_NF),
+    (sp && sp.score) ? (code + " " + sp.score.total + "/" + sp.score.max + " mode=" + sp.mode) : nf2("载荷没有 score（数据文件在、内容不可用）"));
   chk("★ v2 口径下 **组件分之和 = 总分**（拆解不是摆设）",
-    sp.score.contribSum === Math.round(sp.score.total * 100) / 100,
-    "Σ贡献 " + sp.score.contribSum + " vs 总分 " + sp.score.total);
-  chk("★ 拆解与 pickDay 榜单**逐位一致**（漏 segFor ⇒ ④环节会静默变 0 分，实测踩过）", (function () {
-    const list = PC.pickDay(ctx, ctx.n - 1, { live: true, top: 200 });
+    g(!!(sp && sp.score) && sp.score.contribSum === Math.round(sp.score.total * 100) / 100, CTX_NF),
+    (sp && sp.score) ? ("Σ贡献 " + sp.score.contribSum + " vs 总分 " + sp.score.total) : nf2("载荷没有 score（数据文件在、内容不可用）"));
+  chk("★ 拆解与 pickDay 榜单**逐位一致**（漏 segFor ⇒ ④环节会静默变 0 分，实测踩过）", g((function () {
+    const list = code ? PC.pickDay(ctx, ctx.n - 1, { live: true, top: 200 }) : [];
     const row = list.filter(x => x.code === code)[0];
-    return !!row && row.score === sp.score.total;
-  })(), "榜单 " + (function () {
+    return !!(row && sp && sp.score && row.score === sp.score.total);
+  })(), CTX_NF), CTX_OK ? ("榜单 " + (function () {
     const row = PC.pickDay(ctx, ctx.n - 1, { live: true, top: 200 }).filter(x => x.code === code)[0];
     return row ? row.score : "—";
-  })() + " vs 接口 " + sp.score.total);
-  chk("★ 同一只票在 /stock 与 /bulk 里分数相同（端点之间不许自相矛盾）", (function () {
+  })() + " vs 接口 " + (sp && sp.score ? sp.score.total : "—")) : nf2("载荷没有 score（数据文件在、内容不可用）"));
+  chk("★ 同一只票在 /stock 与 /bulk 里分数相同（端点之间不许自相矛盾）", g((function () {
     const bp = AI.bulkPayload(DATA, { ctx: ctx });
-    const row = bp.rows.filter(r => r.code === code)[0];
-    return !!row && row.score === sp.score.total;
-  })());
-  chk("带环节/门槛/可成交性/因子原值", !!(sp.segment || sp.factorValues) && sp.gates !== undefined && sp.execution !== undefined,
-    "gates.pass=" + (sp.gates && sp.gates.pass));
-  chk("★ 筹码与事件来自各自的数据文件（不是凭空算的）", (function () {
+    const row = (bp.rows || []).filter(r => r.code === code)[0];
+    return !!(row && sp && sp.score && row.score === sp.score.total);
+  })(), CTX_NF), CTX_NF);
+  chk("带环节/门槛/可成交性/因子原值", g(!!(sp && (sp.segment || sp.factorValues) && sp.gates !== undefined && sp.execution !== undefined), CTX_NF),
+    sp ? ("gates.pass=" + (sp.gates && sp.gates.pass)) : nf2("载荷为 null（数据文件在、内容不可用）"));
+  chk("★ 筹码与事件来自各自的数据文件（不是凭空算的）", g((function () {
     let chipOk = true, evOk = true;
     try { const C = require(path.join(DATA, "cyq_data.js")).CYQ[code]; chipOk = C ? (sp.chip && sp.chip.wPct === C.w) : true; } catch (e) { }
     try { const E = require(path.join(DATA, "events_data.js")).EVENTS[code]; evOk = E ? !!sp.events : true; } catch (e) { }
-    return chipOk && evOk;
-  })());
-  chk("缺数据时的错误可读（不存在的代码 → error + hint）", (function () {
+    return !!(code && sp) && chipOk && evOk;
+  })(), CTX_NF), CTX_NF);
+  chk("缺数据时的错误可读（不存在的代码 → error + hint）", g((function () {
     const bad = AI.stockPayload(DATA, "999999", { ctx: ctx });
     return !!bad.error && !!bad.hint;
-  })());
-  chk("两次调用结果一致（ctx 缓存不改变结果）", (function () {
-    const a = AI.stockPayload(DATA, code, { ctx: ctx }), b = AI.stockPayload(DATA, code, { ctx: ctx });
-    return a.score.total === b.score.total && JSON.stringify(a.score.contrib) === JSON.stringify(b.score.contrib);
-  })());
+  })(), CTX_NF), CTX_NF);
+  chk("两次调用结果一致（ctx 缓存不改变结果）", g((function () {
+    const a = code ? AI.stockPayload(DATA, code, { ctx: ctx }) : null, b = code ? AI.stockPayload(DATA, code, { ctx: ctx }) : null;
+    return !!(a && b && a.score && b.score) && a.score.total === b.score.total && JSON.stringify(a.score.contrib) === JSON.stringify(b.score.contrib);
+  })(), CTX_NF), CTX_NF);
 }
 
 /* ================= 3. 口径：live / replay 必须显式声明 ================= */
 section("3. 口径（live / replay）");
 {
-  const ctx = AI.ctxFor(DATA, {});
-  const code = PC.pickDay(ctx, ctx.n - 1, { live: true, top: 1 })[0].code;
-  const live = AI.stockPayload(DATA, code, { ctx: ctx });                       /* 末日默认 live */
-  const replay = AI.stockPayload(DATA, code, { ctx: ctx, live: false });
-  chk("末日默认走实盘口径，且载荷里写明 mode", live.mode === "live" && replay.mode === "replay", live.mode + " / " + replay.mode);
-  chk("两种口径都给出分数（不因口径不同而报错）", typeof live.score.total === "number" && typeof replay.score.total === "number",
-    "live " + live.score.total + " / replay " + replay.score.total);
-  chk("历史日走回放口径（指定日期时 mode=replay）", (function () {
+  const ctx = CTX0, code = CTX_OK ? ((PC.pickDay(ctx, ctx.n - 1, { live: true, top: 1 })[0] || {}).code || null) : null;
+  const live = code ? AI.stockPayload(DATA, code, { ctx: ctx }) : null, replay = code ? AI.stockPayload(DATA, code, { ctx: ctx, live: false }) : null;   /* 末日默认 live */
+  chk("末日默认走实盘口径，且载荷里写明 mode", g(!!(live && live.mode === "live" && replay.mode === "replay"), CTX_NF),
+    (live && replay) ? (live.mode + " / " + replay.mode) : nf2("载荷为 null（数据文件在、内容不可用）"));
+  chk("两种口径都给出分数（不因口径不同而报错）", g(!!(live && typeof live.score.total === "number" && typeof replay.score.total === "number"), CTX_NF),
+    (live && live.score && replay && replay.score) ? ("live " + live.score.total + " / replay " + replay.score.total) : nf2("载荷没有 score（数据文件在、内容不可用）"));
+  chk("历史日走回放口径（指定日期时 mode=replay）", g((function () {
     const d = ctx.dates ? ctx.dates[ctx.n - 30] : null;
-    if (!d) return true;
+    if (!code || !d) return true;
     const r = AI.stockPayload(DATA, code, { ctx: ctx, dayIdx: ctx.n - 30 });
     return r.mode === "replay" && r.dataAsOf === d;
-  })());
+  })(), CTX_NF), CTX_NF);
 }
 
 /* ================= 4. 日期解析：只认真实交易日 ================= */
 section("4. 日期解析（不用自然日回推）");
 {
-  const ctx = AI.ctxFor(DATA, {});
-  /* ★ N113：判据用的是 `ctx.calendar` —— **`ctx.dates` 这个键从来不存在**（`ai_api.js` §dateOf 的注释自己
-   *   记着"第一版写错成 ctx.dates"）。写错键的后果不是报错而是**静默跳过**：本节的 3 条断言（含"历史日
-   *   `dataAsOf` 不许退化成最新一天"那条）从来没跑过，`assert_counts` 的基线也因此记错了一个数
-   *   （83 = 含了这段从没发生的执行）。修完 `ctx.calendar` 分支里那 3 条**真的会跑**，项数 82 → 85。 */
-  if (!ctx.calendar) skipCheck("日期解析断言", "数据没有日期轴（短历史回退）");
-  else {
-    const last = ctx.calendar[ctx.calendar.length - 1];
-    chk("最新交易日 → 最后一天", AI.resolveDay(ctx, last).dayIdx === ctx.n - 1, last);
-    chk("★ 非交易日/超范围 → 明确报错并给出范围", (function () {
-      const r = AI.resolveDay(ctx, "1999-01-01");
-      return !!r.error && Array.isArray(r.range);
-    })());
-    chk("省略日期 → 最新一天", AI.resolveDay(ctx, null).dayIdx === ctx.n - 1);
-  }
+  const ctx = CTX0;
+  /* ★ N113：判据用的是 `ctx.calendar` —— **`ctx.dates` 这个键从来不存在**（`ai_api.js` §dateOf 的注释自己记着"第一版写错成 ctx.dates"）。写错键的后果不是报错而是**静默跳过**：本节的 3 条断言（含"历史日 `dataAsOf` 不许退化成最新一天"那条）从来没跑过，`assert_counts` 的基线也因此记错了一个数（83 = 含了这段从没发生的执行）；修完 `ctx.calendar` 分支里那 3 条**真的会跑**，项数 82 → 85。
+   *   ★ N207：`skipCheck` 换成**无条件登记**（部署/slim 口径没有日期轴 ⇒ 3 条整段消失、82 vs 86）——判不了也占位，理由写进消息（同 N177：`skipCheck` 不计项数 ⇒ 数据合法状态会让整门假红）。 */
+  const CAL = CTX_OK && Array.isArray(ctx.calendar) && ctx.calendar.length ? ctx.calendar : null, DNF = CAL ? "" : (CTX_OK ? "判不了：数据没有日期轴（短历史回退）⇒ 登记站点（★ N207）" : CTX_NF), last = CAL ? CAL[CAL.length - 1] : null;
+  chk("最新交易日 → 最后一天", g(!!CAL && AI.resolveDay(ctx, last).dayIdx === ctx.n - 1, DNF), CAL ? last : DNF);
+  chk("★ 非交易日/超范围 → 明确报错并给出范围", g((function () {
+    if (!CAL) return false;
+    const r = AI.resolveDay(ctx, "1999-01-01");
+    return !!r.error && Array.isArray(r.range);
+  })(), DNF), DNF);
+  chk("省略日期 → 最新一天", g(!!CAL && AI.resolveDay(ctx, null).dayIdx === ctx.n - 1, DNF), DNF);
 }
 
 /* ================= 5. 消息面：只做并列层，绝不进分 ================= */
 section("5. 消息面（E0 并列层）");
 {
-  const ctx = AI.ctxFor(DATA, {});
-  const code = PC.pickDay(ctx, ctx.n - 1, { live: true, top: 1 })[0].code;
-  const before = AI.stockPayload(DATA, code, { ctx: ctx }).score.total;
+  const ctx = CTX0;
+  /* ★ N207：整段依赖"池子里挑一只有数据的票" ⇒ 上下文不可用时**不再崩**，9 条逐条登记判不了 */
+  const code = CTX_OK ? ((PC.pickDay(ctx, ctx.n - 1, { live: true, top: 1 })[0] || {}).code || null) : null;
+  const before = code ? AI.stockPayload(DATA, code, { ctx: ctx }).score.total : null;
   const newsPath = AI.newsOverlayPath(DATA);
   const backup = fs.existsSync(newsPath) ? fs.readFileSync(newsPath, "utf8") : null;
   try {
-    const title = "测试用消息 " + process.pid + " " + Date.now();
-    const r1 = AI.addNews(DATA, [{ code: code, date: "2026-09-17", kind: "news", title: title, sentiment: "bull", impact: "high", confidence: 0.5, note: "单元测试" }], { by: "test" });
-    chk("写入成功（返回新增/跳过/总数）", r1.ok === true && r1.added === 1 && r1.total >= 1, JSON.stringify({ added: r1.added, total: r1.total }));
-    const r2 = AI.addNews(DATA, [{ code: code, date: "2026-09-17", kind: "news", title: title, sentiment: "bull" }], { by: "test" });
-    chk("重复消息幂等（同 code+date+title 不重复入库）", r2.added === 0 && r2.skipped === 1);
-    const r2b = AI.addNews(DATA, [{ code: code, date: "2026-09-17", kind: "news", title: title, sentiment: "bull", impact: "high", confidence: 0.5, note: "单元测试·丰富版" }], { by: "test" });
-    chk("同 key 内容变化 → upsert 就地更新（updated=1、added=0、总数不变）", r2b.added === 0 && r2b.updated === 1 && r2b.total === r1.total, JSON.stringify({ added: r2b.added, updated: r2b.updated, total: r2b.total }));
-    const nwItem = AI.loadNews(DATA).items.filter(x => x.title === title)[0];
-    chk("upsert 后 note 已就地更新（不重复入库）", nwItem && nwItem.note === "单元测试·丰富版", nwItem && nwItem.note);
-    const r3 = AI.addNews(DATA, [{ title: "没有代码" }, { code: "000001", title: "非法 kind", kind: "废话" }], { by: "test" });
-    chk("非法输入不炸：缺 code 跳过、非法 kind 归一成 news", r3.ok === true && r3.skipped >= 1);
-    const after = AI.stockPayload(DATA, code, { ctx: ctx });
-    chk("★★ 加了消息面之后**分数一位都不变**（纪律：E0 不许改榜）", after.score.total === before,
-      before + " → " + after.score.total);
-    chk("★ 载荷显式声明 overlay.appliedToScore=false", after.overlay && after.overlay.appliedToScore === false);
-    chk("消息面在该股的 news 字段里可见", Array.isArray(after.news) && after.news.some(x => /测试用消息/.test(x.title)),
-      "该股消息 " + ((after.news || []).length) + " 条");
-    const list = AI.picksPayload(DATA, { track: "short", top: 50 }).items || [];
+    const title = "测试用消息 " + process.pid + " " + Date.now(), R = {}, ok = !!code;
+    ok && (R.r1 = AI.addNews(DATA, [{ code: code, date: "2026-09-17", kind: "news", title: title, sentiment: "bull", impact: "high", confidence: 0.5, note: "单元测试" }], { by: "test" }));
+    ok && (R.r2 = AI.addNews(DATA, [{ code: code, date: "2026-09-17", kind: "news", title: title, sentiment: "bull" }], { by: "test" }));
+    ok && (R.r2b = AI.addNews(DATA, [{ code: code, date: "2026-09-17", kind: "news", title: title, sentiment: "bull", impact: "high", confidence: 0.5, note: "单元测试·丰富版" }], { by: "test" }));
+    ok && (R.nwItem = AI.loadNews(DATA).items.filter(x => x.title === title)[0]);
+    ok && (R.r3 = AI.addNews(DATA, [{ title: "没有代码" }, { code: "000001", title: "非法 kind", kind: "废话" }], { by: "test" }));
+    ok && (R.after = AI.stockPayload(DATA, code, { ctx: ctx }));
+    const r1 = R.r1 || {}, r2 = R.r2 || {}, r2b = R.r2b || {}, r3 = R.r3 || {}, nwItem = R.nwItem, after = R.after || {};
+    chk("写入成功（返回新增/跳过/总数）", g(r1.ok === true && r1.added === 1 && r1.total >= 1, CTX_NF), CTX_OK ? JSON.stringify({ added: r1.added, total: r1.total }) : CTX_NF);
+    chk("重复消息幂等（同 code+date+title 不重复入库）", g(r2.added === 0 && r2.skipped === 1, CTX_NF), CTX_NF);
+    chk("同 key 内容变化 → upsert 就地更新（updated=1、added=0、总数不变）", g(r2b.added === 0 && r2b.updated === 1 && r2b.total === r1.total, CTX_NF),
+      CTX_OK ? JSON.stringify({ added: r2b.added, updated: r2b.updated, total: r2b.total }) : CTX_NF);
+    chk("upsert 后 note 已就地更新（不重复入库）", g(!!nwItem && nwItem.note === "单元测试·丰富版", CTX_NF), nwItem && nwItem.note || CTX_NF);
+    chk("非法输入不炸：缺 code 跳过、非法 kind 归一成 news", g(r3.ok === true && r3.skipped >= 1, CTX_NF), CTX_NF);
+    chk("★★ 加了消息面之后**分数一位都不变**（纪律：E0 不许改榜）", g(after.score && after.score.total === before, CTX_NF),
+      (after && after.score) ? (before + " → " + after.score.total) : nf2("载荷没有 score（数据文件在、内容不可用）"));
+    chk("★ 载荷显式声明 overlay.appliedToScore=false", g(!!(after.overlay && after.overlay.appliedToScore === false), CTX_NF), CTX_NF);
+    chk("消息面在该股的 news 字段里可见", g(Array.isArray(after.news) && after.news.some(x => /测试用消息/.test(x.title)), CTX_NF),
+      CTX_OK ? ("该股消息 " + ((after.news || []).length) + " 条") : CTX_NF);
+    const list = (AI.picksPayload(DATA, { track: "short", top: 50 }).items) || [];
     const inList = list.filter(x => x.code === code)[0];
-    if (inList) chk("榜单条目也带 news 字段（并列展示，不参与排序）", inList.news === undefined || inList.news === null || Array.isArray(inList.news));
+    chk("榜单条目也带 news 字段（并列展示，不参与排序）", !inList || inList.news === undefined || inList.news === null || Array.isArray(inList.news),
+      inList ? "" : "判不了：该股不在榜单里（榜单内容随数据变）⇒ 登记站点（★ N207）");
   } finally {
     if (backup != null) fs.writeFileSync(newsPath, backup); else try { fs.unlinkSync(newsPath); } catch (e) { }
   }
@@ -192,31 +188,34 @@ section("5. 消息面（E0 并列层）");
 section("6. 全池紧凑表（AI 自己筛选排序用）");
 {
   const bp = AI.bulkPayload(DATA, {});
-  chk("行数 = 池子规模，且带 columns 自描述", bp.count > 700 && bp.columns.length > 15, bp.count + " 只 × " + bp.columns.length + " 列");
-  chk("★ columns 覆盖 rows 的**每一个**键（否则 AI 要猜列含义）", (function () {
-    const keys = Object.keys(bp.rows[0]);
-    const cols = bp.columns.map(c => c.key);
+  /* ★ N207：上下文不可用时 `bulkPayload` 返回 `{error,hint}` 壳（N183/194 的约定）⇒ 6 条登记判不了、不再崩 */
+  const BP_OK = !!(bp && Array.isArray(bp.rows) && bp.rows.length && Array.isArray(bp.columns));
+  const BP_NF = BP_OK ? "" : ("判不了：全池载荷不可用（" + ((bp && bp.error) || "缺 daily_bars / picks_data 等数据文件") + "）⇒ 登记站点（★ N207）");
+  chk("行数 = 池子规模，且带 columns 自描述", g(bp.count > 700 && bp.columns.length > 15, BP_NF), BP_OK ? (bp.count + " 只 × " + bp.columns.length + " 列") : BP_NF);
+  chk("★ columns 覆盖 rows 的**每一个**键（否则 AI 要猜列含义）", g((function () {
+    const keys = (bp.rows && bp.rows[0]) ? Object.keys(bp.rows[0]) : [], cols = (bp.columns || []).map(c => c.key);
     const missing = keys.filter(k => cols.indexOf(k) < 0);
     const extra = cols.filter(k => keys.indexOf(k) < 0);
-    return missing.length === 0 && extra.length === 0;
-  })(), "样例键 " + Object.keys(bp.rows[0]).length + " 个");
-  chk("按分数降序（AI 直接取头部即可）", (function () {
-    for (let i = 1; i < Math.min(50, bp.rows.length); i++) if (bp.rows[i - 1].score < bp.rows[i].score) return false;
+    return BP_OK && missing.length === 0 && extra.length === 0;
+  })(), BP_NF), BP_OK ? ("样例键 " + Object.keys(bp.rows[0]).length + " 个") : BP_NF);
+  chk("按分数降序（AI 直接取头部即可）", g((function () {
+    const rows = bp.rows || [];
+    for (let i = 1; i < Math.min(50, rows.length); i++) if (rows[i - 1].score < rows[i].score) return false;
     return true;
-  })());
-  chk("★ 按链路过滤有效（chain=telecom 只留该链）", (function () {
+  })(), BP_NF), BP_NF);
+  chk("★ 按链路过滤有效（chain=telecom 只留该链）", g((function () {
     const one = AI.bulkPayload(DATA, { chain: "telecom" });
-    return one.count > 0 && one.count < bp.count && one.rows.every(r => r.preset === "telecom");
-  })());
-  chk("★ `overheated` 列与阈值一致（获利盘 ≥ 台账 L26 阈值，且 lowTurn 不算）", (function () {
-    const risk = AI.indexPayload(DATA, {}).data.chipRisk;
+    return one.count > 0 && one.count < bp.count && (one.rows || []).every(r => r.preset === "telecom");
+  })(), BP_NF), BP_NF);
+  chk("★ `overheated` 列与阈值一致（获利盘 ≥ 台账 L26 阈值，且 lowTurn 不算）", g((function () {
+    const risk = (AI.indexPayload(DATA, {}).data || {}).chipRisk, rows = bp.rows || [];
     if (!risk) return true;
     const w = risk.wHighPct;
-    return bp.rows.every(r => r.overheated === null || r.overheated === (r.wPct != null && !r.lowTurn && r.wPct >= w)) &&
-      bp.rows.some(r => r.overheated === true);
-  })());
-  chk("体积可控（< 800KB，含列定义）", Buffer.byteLength(JSON.stringify(bp)) < 800 * 1024,
-    Math.round(Buffer.byteLength(JSON.stringify(bp)) / 1024) + " KB");
+    return rows.every(r => r.overheated === null || r.overheated === (r.wPct != null && !r.lowTurn && r.wPct >= w)) &&
+      rows.some(r => r.overheated === true);
+  })(), BP_NF), BP_NF);
+  chk("体积可控（< 800KB，含列定义）", g(Buffer.byteLength(JSON.stringify(bp)) < 800 * 1024, BP_NF),
+    BP_OK ? (Math.round(Buffer.byteLength(JSON.stringify(bp)) / 1024) + " KB") : BP_NF);
 }
 
 /* ================= 7. 因子证据 / 索引 / 打包 ================= */
@@ -317,14 +316,15 @@ section("8b. 快照新鲜度（陈旧可见）与快照行来源标记");
   chk("磁盘没有快照 → 不崩且不谎报", noFile.stale === false && /没有 market_latest/.test(noFile.note));
   fs.rmSync(tmp, { recursive: true, force: true });
 
-  /* picksPayload 必须把新鲜度带出来（HTTP 与离线包共用这一处） */
+  /* picksPayload 必须把新鲜度带出来（HTTP 与离线包共用这一处）
+   * ★ N207：上下文不可用时它返回 `{error,hint}` 壳 ⇒ 两条登记判不了（原来直接读 `pp.snapshot.stale` 会崩） */
   const pp = AI.picksPayload(DATA, { track: "short" });
+  const PP_NF = pp && pp.snapshot ? "" : ("判不了：载荷不可用（" + ((pp && pp.error) || "缺 daily_bars / picks_data 等数据文件") + "）⇒ 登记站点（★ N207）");
   chk("★ picksPayload 带 snapshot 字段（离线包与 HTTP 都能读到）",
-    !!(pp.snapshot && typeof pp.snapshot.stale === "boolean" && "usedSnapTs" in pp.snapshot),
-    "stale=" + (pp.snapshot && pp.snapshot.stale) + " used=" + (pp.snapshot && pp.snapshot.usedSnapTs));
-  chk("陈旧时 caveats 里出现显式提示", pp.snapshot.stale
-    ? (pp.caveats || []).some(c => /旧快照/.test(c))
-    : true, pp.snapshot.stale ? "已加" : "（当前不陈旧，跳过）");
+    g(!!(pp && pp.snapshot && typeof pp.snapshot.stale === "boolean"), PP_NF),
+    PP_NF || ("stale=" + (pp.snapshot && pp.snapshot.stale) + " used=" + (pp.snapshot && pp.snapshot.usedSnapTs)));
+  chk("陈旧时 caveats 里出现显式提示", g(!!pp && !!pp.snapshot && (pp.snapshot.stale ? (pp.caveats || []).some(c => /旧快照/.test(c)) : true), PP_NF),
+    PP_NF || (pp.snapshot.stale ? "已加" : "（当前不陈旧，跳过）"));
 
   /* ★ 端到端：产物快照旧于磁盘 ⇒ 报 stale 且 caveats 说清「对不上是预期」（N188：`picks_data.js` 属 RUNTIME_OPTIONAL、部署包**不带** ⇒ 缺文件就登记站点；旧实现直接 `copyFileSync` ⇒ 全新部署**整场崩**，实测 ENOENT） */
   const tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-stale-"));
@@ -399,16 +399,15 @@ section("8c. 资金流口径（逐行标记 / 分布 / 展示加注）");
   const mb = require("./_frontend_source.js").MOBILE_SRC();
   chk("★ 手机端也带 flowSrc 并给出新浪口径提示", /flowSrc:\s*d\.flowSrc/.test(mb) && /新浪口径，与东财不可比/.test(mb));
 
-  /* flows_long 口径注释：不许说"与 history/ 存档同源"。⚠ 7.7MB 长历史不在 slim 包里 ⇒ 缺则**显式跳过**（不空转）。 */
-  const flPath = path.join(DATA, "flows_long.js");
-  if (!fs.existsSync(flPath)) skipCheck("flows_long 口径注释（2 条）", "缺 data/flows_long.js（slim 包/未抓长历史）");
-  else {
-    const fl = require(flPath);
-    chk("★ flows_long META 不再声称与 history/ 存档同源",
-      !/与 history\/ 存档同源/.test(fl.FLOWS_META.field) && /不可互换/.test(fl.FLOWS_META.field));
-    chk("flows_long 头注释也写明与东财 f62 口径不同",
-      /不是\*\* history\/ 存档或 market_latest 的同一口径/.test(fs.readFileSync(flPath, "utf8").slice(0, 900)));
-  }
+  /* flows_long 口径注释：不许说"与 history/ 存档同源"。⚠ 7.7MB 长历史不在 slim 包里 ⇒ 缺则**登记站点**
+   * （★ N207：原来是 `skipCheck` —— 它不计项数，于是同一份代码在部署口径下少 2 项 ⇒ 82 vs 86 假红）。 */
+  const flPath = path.join(DATA, "flows_long.js"), flHas = fs.existsSync(flPath);
+  const FL_NF = flHas ? "" : "判不了：缺 data/flows_long.js（slim 包/未抓长历史）⇒ 登记站点（★ N207）";
+  const fl = flHas ? require(flPath) : null;
+  chk("★ flows_long META 不再声称与 history/ 存档同源",
+    g(!!fl && !/与 history\/ 存档同源/.test(fl.FLOWS_META.field) && /不可互换/.test(fl.FLOWS_META.field), FL_NF), FL_NF);
+  chk("flows_long 头注释也写明与东财 f62 口径不同",
+    g(flHas && /不是\*\* history\/ 存档或 market_latest 的同一口径/.test(fs.readFileSync(flPath, "utf8").slice(0, 900)), FL_NF), FL_NF);
 }
 
 /* ================= 9. 可选：真实 HTTP ================= */

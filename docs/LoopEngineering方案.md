@@ -1055,6 +1055,26 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N206（`test_loop_ledger_facts.js` 的 `★ N100 真数据不假报` 守卫里**混了两个数据根** ⇒ 数据根被重定向时整套件崩；2026-09-29）**：
+  台账读 `path.join(ROOT,"data","loop_log.json")`（写死仓库根、不跟 `DSH_DATA_DIR`），日历却读 `TD.dates()` 的**默认根**
+  （`trading_days` 的 `data_root.DATA`，**跟着** `DSH_DATA_DIR` 走）⇒ `test_data_state_counts` 那种口径下"台账在、日历不在"
+  ⇒ `real` 为 `null` 而代码**先索引后判空** ⇒ TypeError（本机 76 项/exit 0，未生成与部署口径都 exit 1、一项没跑）。
+  `src/shared/trading_days.js` 的注释本写着"必须与调用方读存档用同一个根"，此前无用例盯它。
+  修法：两处都读同一个根表达式 + 把"日历取不到"按 N191 登记判不了（守卫放在**索引之前**）⇒ 三态 **76 项 / exit 0**。
+  常驻守卫落在 `test_data_state_counts.js`（该文件已贴死 800 行硬上限）：静态扫目标文件源码，要求"不带根参数的 `dates()` 0 处、
+  带根 `dates()` ≥2、带根 `load()` ≥2"；负向对照两条（喂崩过的写法必须命中 + 把真源码那行改回去当场红，实测 exit 1）。
+  ⚠ 判据里不许出现字符串字面量（剥字符串会把 `path.join(ROOT, "data")` 变成 `path.join(ROOT, "")` ⇒ 第一版就是这么假红的）。
+  ⚠ 本轮还自己踩了一次：为做负向对照用 PowerShell `Get-Content|Set-Content` 改了**中文文件**（AGENTS.md §3 禁止）⇒
+  PS 5.1 加上了 BOM + CRLF；已用 Node 按 utf8 修回（前 3 字节与 HEAD 一致、LF、无 U+FFFD），**以后只走 `edit`/`write` 工具**。
+- **N207（`test_ai.js` 数据分档：2/3/5 节"上下文不可用"直接崩、第 4/8c 节两处 `skipCheck` 让部署口径少 5 项；2026-09-29）**：
+  实测三态：本机 **86** / 部署 **82**（第 4 节日期解析 3 条 + 第 8c 节 `flows_long` 2 条被 `skipCheck` 跳过，而第 5 节
+  `if (inList)` 反而多 1 项）/ 未生成 **崩**（第 73 行解引用 `ctx.stocks`，整套件只跑了 9 项）。
+  修法：`CTX_NF` 当**闸门值**（上下文可用时为空串 ⇒ `g(cond, CTX_NF)` 放行原判据；不可用时才是理由 ⇒ 判不了也占位），
+  `nf2(s)` 给"数据在却坏了"的具体理由；`skipCheck` 全清 ⇒ 三态 **87 项 / exit 0**。
+  **负向对照**：夹具里 `daily_bars.js` = 合法空表 + `picks_data.js` = 空对象 ⇒ **21 红 / 67 ✓、零崩溃**、每条红带理由
+  ⇒ 证明闸门只在"文件不在"时开（这一跑还抓出我自己两处"只挡 null 没挡 score 缺失"的写法）。
+  ⚠ 行数预算：基线 501 + 容差 5 = 506，分档第一版 526 ⇒ 靠"并声明/并注释"压回 **503**（站点数 **99 未变**、零断言删除）。
+  两套（`ai` + N206 的静态守卫）都收进 `test/test_data_state_counts.js` ⇒ SUITES 4 → **5**、该套件 9 项 / 耗时 4s → **15.7s**。
 - **N205（`test_dashboard.js` 从「数据缺一份就崩」改成「三态同项数」：未生成口径 **0 项 + 崩** → **519 项 / exit 0**；部署口径 514 → 519；2026-09-29）**：
   动机 = N204 结尾点名的那件事（用上它留的 368 行余量）：这套件的判据大量挂在**数据文件此刻在不在**上。实测三态：
   ① 数据未生成（全新 `git clone` 只有 3 个跟踪数据文件）＝**崩**（`ENOENT … fin_data.js`，**一项都没跑**）；
