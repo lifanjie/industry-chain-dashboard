@@ -1107,6 +1107,18 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N256（台账**读不到**曾被当成**从没跑过**：`--status` 两面都与空台账**逐字相同**；2026-09-30）**：
+  ① 实测（`loadLedger(dir)` + `loop.js --status [--json] --dir=<临时根>`）：**没有台账**（ENOENT，新数据根）与
+  **`loop_log.json` 是个目录**（EISDIR ⇒ **读不到**）两面都**逐字相同** —— 人看 `共 0 轮` +「（空：还没跑过任何一轮）」，
+  机器 `ledgerError:null` +「台账里**一轮都没有**（循环从没跑过，或者数据根指错了）」⇒ **把运维指向数据根**，
+  而真相是"那个路径读不出来"（既不会有 `.corrupt-*` 留证，也不是"没跑过"）。
+  ② 病因：`loadLedger` 的 `catch` 把两种情形折成同一个空台账（`error:null`）；N60/N91 的措辞只认 `error`/`quarantined`。
+  ③ 改法（N255 同一纪律）：只对 **ENOENT** 留空，其余读失败落进新字段 **`readError`**（`error` 仍只装"损坏"那一族）；
+  `attentionItems` 的空台账分支加**第一顺位**的"读不到"档（并点明"**不会有** `.corrupt-*` 留证"）；
+  `--status` 人看面在**空台账早返回之前**加一行警告；`--status --json` 的 `ledgerError` 也装上它。
+  ⚠ **退出码仍 0**：`--status` 是纯读命令（N61 契约："要不要人看"由 `needsHuman` 说，不靠退出码）。
+  ④ 判据：`test_loop_cli.js` 70 → **72 项全通过**（读不到两面都点名 · **负向**：空数据根仍是"一轮都没有"且不许出现"读不到"）；
+  **负向对照实测**：把 `readError` 还原成旧写法 ⇒ 正向那条红、负向那条仍绿。`lint` ✓ · **`npm run check` 退出码 0**。
 - **N255（「存档目录**读不到**」曾被当成「没有存档」：三种数据根的观测输出**逐字相同**；2026-09-30）**：
   ① 实测（`observe({dir})` + `diagnose` 各跑一次）：**目录不存在**（新克隆）/**空目录**（真没存档）/**`history` 是个文件**（ENOTDIR）
   三种根给出**一样**的读数 —— `dates 0 / scanned 0 / errors 0 / gaps 0`、coverage 全 0、诊断都是那 3 条，

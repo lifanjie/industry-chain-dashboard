@@ -61,6 +61,20 @@ const NEED = ["ledger", "rounds", "firstRound", "detailFrom", "quarantined", "ba
 chk("★ N61：`--status --json` ⇒ 整体可解析，且**必需键一个不少**（下游脚本就按这些键读）",
   rSj.status === 0 && !!jSj && NEED.every(k => Object.prototype.hasOwnProperty.call(jSj, k)),
   "缺：" + (jSj ? (NEED.filter(k => !Object.prototype.hasOwnProperty.call(jSj, k)).join(",") || "无") : "（解析失败）"));
+
+/* ---------------- 3b. ★ N256：台账**读不到**（路径是个目录）≠ 还没有台账 ---------------- */
+sec("3b. ★ N256：`loop_log.json` **读不到**（EISDIR）必须说「读不到」，不许说成「循环从没跑过」");
+const dBad = path.join(tmp, "badledger");
+fs.mkdirSync(path.join(dBad, "loop_log.json"), { recursive: true });   /* 路径是目录 ⇒ readFileSync 必失败（EISDIR） */
+const rBad = run(["--status", "--dir=" + dBad]), tBad = txt(rBad);
+const rBadJ = run(["--status", "--json", "--dir=" + dBad]), jBad = parseJson(rBadJ.stdout);
+chk("★ N256：台账读不到 ⇒ 人看面点名「读不到」并明说「**不代表循环没跑过**」；机器面 `ledgerError` 非空 + `needsHuman:true`，且理由里是「读不到」不是「从没跑过」（旧实现两面都与空台账**逐字相同**）",
+  rBad.status === 0 && /台账\*\*读不到\*\*/.test(tBad) && /不代表循环没跑过/.test(tBad) && !/还没跑过任何一轮/.test(tBad) &&
+  !!jBad && /台账读不到/.test(String(jBad.ledgerError)) && jBad.needsHuman === true && (jBad.attention || []).some(x => /读不到/.test(x) && /不代表循环没跑过/.test(x)),
+  "人看：" + ((tBad.split("\n").filter(l => /读不到/.test(l))[0] || "（没有那句）").trim().slice(0, 70)) + " ｜ 机器：" + JSON.stringify(jBad && jBad.ledgerError));
+chk("★ N256 负向（不许把常态报成故障）：**没有台账**（新数据根）⇒ 仍是「一轮都没有 / 从没跑过」、`ledgerError` 为 **null**，且**不许**出现「读不到」",
+  !/读不到/.test(txt(rStat)) && jSj.ledgerError === null && (jSj.attention || []).some(x => /一轮都没有/.test(x)) && !(jSj.attention || []).some(x => /读不到/.test(x)),
+  "空根 attention=" + JSON.stringify(jSj.attention) + " ｜ ledgerError=" + JSON.stringify(jSj.ledgerError));
 const rAj = run(["--list-actions", "--json"]), jAj = parseJson(rAj.stdout);
 chk("★ N61：`--list-actions --json` ⇒ 整体可解析，每个动作都带 `id/kind/risk/writesBaseline/mayHaveSideEffects`",
   rAj.status === 0 && !!jAj && jAj.actions.length >= 6 && jAj.actions.every(a => a.id && a.kind && a.risk && typeof a.writesBaseline === "boolean" && typeof a.mayHaveSideEffects === "boolean"),

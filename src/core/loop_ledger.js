@@ -62,7 +62,12 @@ function loadLedger(dir, deps) {
   const p = ledgerPath(dir);
   let text = null;
   try { text = fsx.readFileSync(p, "utf8"); }
-  catch (e) { return { version: 1, rounds: [], quarantined: null, shapeEvidence: null, badRounds: 0, error: null, readOnly: ro }; }
+  /* ★ N256：**"还没有台账"（ENOENT）≠"台账读不到"（EISDIR/EACCES/…）** —— 旧实现两者都返回 `error:null` 的空台账，
+   *   于是 `--status` 对"这个路径是个目录"也印「共 0 轮」、「（空：还没跑过任何一轮）」，
+   *   机器面说「循环从没跑过，或者数据根指错了」（实测这两种数据根的输出**逐字相同**）⇒ 运维去查数据根，
+   *   而真相是**那个路径读不出来**。读数分开：读失败进 `readError`（`error` 仍只装"损坏"那一族）。 */
+  catch (e) { return { version: 1, rounds: [], quarantined: null, shapeEvidence: null, badRounds: 0, error: null, readOnly: ro,
+    readError: (e && e.code === "ENOENT") ? null : String((e && e.message) || e) }; }
   let j = null;
   try { j = JSON.parse(text); }
   catch (e) {
@@ -568,7 +573,11 @@ function attentionItems(led, opts) {
    *   `opts.ledgerTrouble.corrupt`（由调用方给）非空 ⇒ 换成损坏口径（并且**不再**说"从没跑过"）。 */
   if (!rounds.length) {
     const t = o.ledgerTrouble || {};
-    return [t.corrupt
+    /* ★ N256：**读不到**（路径是目录 / 没权限 / EISDIR）与**损坏**是两回事，与**从没跑过**更不是一回事 ——
+     *   三种都要说清"该去看什么"：读不到 ⇒ 看路径与权限（**不会有** `.corrupt-*` 留证）；损坏 ⇒ 看留证/原件；空 ⇒ 去跑或改 `--dir`。 */
+    return [t.unreadable
+      ? "台账**读不到**（" + t.unreadable + "）⇒ 本轮按**空台账**读，**这不代表循环没跑过**（别据此重跑或改数据根）——去看那个路径是不是个目录、或有没有权限；⚠ 这种情形**不会有** `.corrupt-*` 留证"
+      : t.corrupt
       ? "台账**损坏**（" + t.corrupt + "）⇒ 本轮按**空台账**读，**这不代表循环没跑过**（别据此重跑或改数据根）——去看原件 / `.corrupt-*` 留证"
       : "台账里**一轮都没有**（循环从没跑过，或者数据根指错了）"];
   }

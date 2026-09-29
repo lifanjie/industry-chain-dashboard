@@ -340,7 +340,7 @@ function statusJson(o) {
   const bfF = briefFacts(o.dir, led.rounds);
   /* ★ N91：**台账自身的毛病**（损坏 / 形状不对）也要进聚合 —— 否则"损坏"会被聚合面说成"循环从没跑过 / 数据根指错了"
    *   （实测），而 `badRounds` 干脆没有任何聚合条。 */
-  const troubleF = { corrupt: led.quarantined ? ("已留证改名 " + path.basename(led.quarantined)) : (led.quarantinePending ? "只读命令没动文件；真跑会改名留证" : (led.quarantineError || led.error || null)), badRounds: led.badRounds, shapeEvidence: led.shapeEvidence };
+  const troubleF = { unreadable: led.readError || null, corrupt: led.quarantined ? ("已留证改名 " + path.basename(led.quarantined)) : (led.quarantinePending ? "只读命令没动文件；真跑会改名留证" : (led.quarantineError || led.error || null)), badRounds: led.badRounds, shapeEvidence: led.shapeEvidence };
   const attention = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: cf.files.length, conflictRounds: cf.rounds, conflictUnreadable: cf.unreadable.length, conflictCollisions: cf.collisions.length, repeats: rep, rollback: rbFacts, startBlocked: require("../src/core/loop_ledger.js").startBlockedFacts(led), now: Date.now(), rootMismatch: rmF, tradingDates: (tradingCal0||{}).dates, calendarLast: (tradingCal0||{}).last, briefsMissing: bfF.filter(f => f.recorded && !f.exists).map(f => f.label), ledgerTrouble: troubleF, dir: o.dir });
   /* ★ N105：`waits` = **要人决定**的等待（`wait` 原样带出：`gate`/`agent`/`null`＝老记录没分类）；
    *   `waitsClock` = **在等（会自己好的）时钟**的（步骤守卫放行如未到收盘 / **本轮预算不足 ⇒ 等下一轮**）—— 会自己好，所以**不进 `attention`/`needsHuman`**，
@@ -370,7 +370,7 @@ function statusJson(o) {
      *   此前机器面一件都没有，agent 只能看到"有 3 轮回滚留了证"这种**没有下一步**的句子。
      *   `ledgerNotWritten` 与表格、`attentionItems()` **同窗**（最近 10 轮），不是"全台账"：
      *   窗口外那 190 轮的老失败在台账里仍然查得到，但不该让这一行**永远在报警**（见 §N58）。 */
-    shapeEvidence: led.shapeEvidence || null, shapeEvidenceFresh: led.shapeEvidenceFresh === true, shapeEvidenceError: led.shapeEvidenceError || null, ledgerError: led.error || null,
+    shapeEvidence: led.shapeEvidence || null, shapeEvidenceFresh: led.shapeEvidenceFresh === true, shapeEvidenceError: led.shapeEvidenceError || null, ledgerError: led.error || (led.readError ? ("台账读不到（" + led.readError + "）") : null),
     rootMismatch: rmF, rootDirs: rdF,
     rollback: rbFacts,
     revertedNoEvidence: led.rounds.filter(r => r.git && r.git.reverted && !r.botched).length,
@@ -471,7 +471,8 @@ function showStatus(o) {
   /* ★ 下游（含人）读一个数就知道"结构化字段从哪轮起可信"，不必逐轮判 `Array.isArray`。
    *   空串不代表这轮没问题：老轮次**就是没有**该字段，别把缺失当成"0 条"。 */
   if (led.detailFrom) console.log("  `issueDetail` 自第 " + led.detailFrom + " 轮起每轮都有（更早的轮次只当 id 数组用）");
-  if (!led.rounds.length) { console.log("  （空：还没跑过任何一轮）"); return EXIT.OK; }
+  if (led.readError) console.log("  ⚠ 台账**读不到**：" + led.readError + " ⇒ 下面「共 0 轮」**不代表循环没跑过**（别据此重跑或改数据根）：先看这个路径是不是个目录、或权限够不够");
+  if (!led.rounds.length) { console.log(led.readError ? "  （**读不出轮次 ≠ 没跑过** —— 上面那条就是原因）" : "  （空：还没跑过任何一轮）"); return EXIT.OK; }
   /* ★ N58：**先把"要不要人看"摆出来** —— 这一页此前列了一堆事实（failed / 回滚留证 / 并发留证 / 一直没跑 /
    *   连续未消），但"**我到底要不要动手**"这个第一问题没有答案。聚合逻辑在 `loop_ledger.attentionItems()`
    *   （纯函数、可单测：只搬运台账里已记的事实，**相位/写失败只数最近 10 轮**，免得老失败永久报警），
@@ -484,7 +485,7 @@ function showStatus(o) {
    *   聚合只能按台账字段猜"活还在"，实测 3 轮夹具里 2/3 是假的）。 */
   const rbFacts = rollbackFacts(o.dir, led.rounds);
   const bf = briefFacts(o.dir, led.rounds);   /* ★ N90：证据包事实也要**先算**（聚合面与下面的明细行共用同一份） */
-  const troubleH = { corrupt: led.quarantined ? ("已留证改名 " + path.basename(led.quarantined)) : (led.quarantinePending ? "只读命令没动文件；真跑会改名留证" : (led.quarantineError || led.error || null)), badRounds: led.badRounds, shapeEvidence: led.shapeEvidence };
+  const troubleH = { unreadable: led.readError || null, corrupt: led.quarantined ? ("已留证改名 " + path.basename(led.quarantined)) : (led.quarantinePending ? "只读命令没动文件；真跑会改名留证" : (led.quarantineError || led.error || null)), badRounds: led.badRounds, shapeEvidence: led.shapeEvidence };
   const need = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: cf.files.length, conflictRounds: cf.rounds, conflictUnreadable: cf.unreadable.length, conflictCollisions: cf.collisions.length, repeats: rep, rollback: rbFacts, startBlocked: require("../src/core/loop_ledger.js").startBlockedFacts(led), now: Date.now(), tradingDates: (tradingCal(o)||{}).dates, calendarLast: (tradingCal(o)||{}).last, rootMismatch: require("../src/core/loop_ledger.js").rootMismatch(led.rounds, o.dir), rootDirFacts: require("../src/core/loop_ledger.js").rootDirFacts(led.rounds, o.dir), briefsMissing: bf.filter(f => f.recorded && !f.exists).map(f => f.label), ledgerTrouble: troubleH, dir: o.dir });
   const lastR = led.rounds[led.rounds.length - 1], lastMs = Date.parse(String(lastR.at || ""));
   /* ★ N64：**未来时间戳不许印成负数年龄**。实测（探针 L3，`at` 超前一年）人看的那页写着
