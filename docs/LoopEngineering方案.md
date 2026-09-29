@@ -1053,6 +1053,17 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N197（常驻守卫再扩一态：**部署/slim 口径**（N190 真正量过的那个状态）；2026-09-29）**：
+  N196 的守卫只覆盖两态（本机 / 未生成），而 N190 实测的 **197→159** 那一个是**部署包口径**（只带
+  `pack_deploy.DATA`、缺 RUNTIME_OPTIONAL/BACKEND_DATA）—— 真部署就长这样，所以它最该一直核。
+  做法：`test/test_data_state_counts.js` 改成**三态**（① 本机 · ② 未生成 · ③ 部署/slim），夹具清单取
+  `pack_deploy.DATA` 的唯一真相源；补两条断言：两个夹具都确实缺运行时生成物（各缺 5 个）、③ 与 ② 确实不同
+  （10 个文件 vs 3 个）。判据：**5 项全通过 / 3.4s**，三套件三态**逐个相等**（cyq 198 · calendar 32 · futures 113），
+  `npm run check` ⇒ exit 0。⚠ **老实说一句**：② ⊂ ③ ⇒ 作为探测器 **② 更强**（③ 能抓的 ② 都能抓），
+  ③ 补的是"部分数据在"那条分支；别当成"多了一倍检出能力"。
+  还剩：`test_ai.js` 的成本量清了（§2/§3/§5/§6 四个小节都要分档、约 20 处，且 `{error}` 载荷会让 `bp.count`/`sp.score`
+  这类访问抛）⇒ 与 `test_dashboard.js`（要先拆文件）**同批在拆分那轮**做；`test_constraints.js` 的 4 处 claim 层假红要人拍板；
+  N193 服务进程待重启。
 - **N196（把「数据少一份 ⇒ 项数静默下降」变成**常驻守卫**（待办②的便宜版）；2026-09-29）**：
   缺口：`assert_counts` 只跑**数据齐全**那一次 ⇒ N190（`test_cyq` 少跑 62 条）/N191（两个 loop 套件崩）/
   N194（`test_futures` 112→110）那一整类**没有常驻守卫**（这三轮全靠手工 `git clone` / `DSH_DATA_DIR` 探针）。
