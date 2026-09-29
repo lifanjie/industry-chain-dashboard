@@ -329,10 +329,11 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   健康 …」此前**一个字都没进机器面**；`obs` 是同一份 `loop_observe.observe()` 的**投影**，不另写判定）：
   ⚠ 下面这一块的每一个键都由 `test/test_loop_docs.js` §7 **逐层对真跑输出核**（★ N139：对象层比键集、
   `[...]` 比元素 0、`|null` 允许 null）⇒ 加字段/改名要同时改这里，否则那一节会红；也别在这里抄第二份清单：
-  ★ N249：`latest` 多两格 —— `carriedFrom` = 搬移来源日 → 各多少行、`carriedCrossDay` = 其中**跨日**的行数
+  ★ N249：`latest` 多两格 —— `carriedFrom` = 搬移来源日 → 各多少行、`carriedCrossDay` = 其中**跨日**的行数；
+  ★ N250：还有 `src` = **逐行**口径分布（文件级的 `flowSources` 在**老存档**里可能是矛盾值 ⇒ 唯一判据在 `loop_diag_conds.flowSourceTruth`，读数以逐行源为准）
   `{at, recentDays, history{dates, first, last, scanned, coverage{days, trading, covered, nonTrade, missing}},
   flow{dates, scanned, maxRows, gaps, errors, daysWithGaps[{date, rows, missing, carried, nonTrade, calSrc}], gapDates, errorDates},
-  latest{date, rows, missing, carried, carriedCrossDay, carriedFrom, nonTrade, calSrc}|null,
+  latest{date, rows, missing, carried, carriedCrossDay, carriedFrom, src, nonTrade, calSrc}|null,
   products{steps, items[{key, label, ageDays, lagDays, newest, oldestKey}], missing, stale, lagging},
   live{marketLatest{ageSec, size}, snapshotFail{count}}, health{level, headline}|null,
   server{started, at, pid, port, alive, codeFiles, newer, newestMs, newest, newerList, stale}|null,
@@ -1106,6 +1107,25 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N250（「口径」有两个来源，读数不许混成一个：逐行 `src` 才是行内容，文件级 `flowSources` 在老存档里是矛盾值；2026-09-30）**：
+  ① 病（N249 修完**当场**看出来的）：改完 `--dry` 的证据里印着 `flowSources={"eastmoney":0,"sina":0,"none":929}`，
+  紧挨着结论「**不是**没取到真资金流」⇒ 读的人看到的是**判据自相矛盾**。真相是观测里本来就有两个分布：
+  `src` = `dayStats` **逐行**数的（= 行内容）、`flowSources` = **文件级**标记；老存档那格是生成器补写 `mainFlowSrc`
+  **之前**算的（N249 只修了生成侧，**已存在**的存档不回溯重写）。
+  ② 修法：`loop_diag_conds.flowSourceTruth(obs)`（**唯一实现**）⇒ `{row, file, mismatch, text}`：两侧都印，
+  **矛盾时点名「以逐行源为准」**并说清文件级那格为什么旧；**缺任一侧 ⇒ `mismatch:false` 且不下结论**（判不了就不说）。
+  规则 `flow.carried` 的证据改用它；`loop_obs_facts` 把 `src` 加进 `latest` 投影（机器面同源）。
+  ③ 证据包那一行（**交给外部 agent 的那份输入**）也改：口径格子印**逐行源**，缺逐行源才退回文件级并**如实换名**
+  （`口径（文件级）`），两侧都缺印「未标」。⚠ `loop_brief.js` 有 §N30 的**零依赖静态锁**（`!/require\(/`）⇒ 那里
+  只做"印哪一格"的**渲染选择**，矛盾与否的结论在 §二 的规则证据里（同一份 obs、同一实现）。
+  ④ 加 `src` 进投影要**同时**改 §七 形状 + `test_loop_docs.js` §7（N139 的形状门）—— 与 N249 的同一课。
+  ⑤ 判据：`test_loop_calendar.js` 新增 §N250 **5 项**（一致/矛盾/缺逐行源/两侧都缺 4 组输入 · 规则证据两侧都印+结论 ·
+  **负向对照**（旧写法必须被打回）· 证据包那一行三种情形 · 真数据条件判据）⇒ 40 → **45 项全通过**；
+  **负向对照实测**：把规则证据与证据包那两处临时回退 ⇒ **4 项红**（第 1 项是纯函数的语义，不随回退变色）。
+  ⑥ 实测（真数据根 `20260929`）：逐行 `{"eastmoney":929}` vs 文件级 `{"eastmoney":0,"sina":0,"none":929}` ⇒ `mismatch:true`；
+  证据现为 `carried 929/929；逐行源={"eastmoney":929}；文件级 flowSources={…}（⚠ 两者不一致 ⇒ 以逐行源为准…）`；
+  证据包那一行 = `口径（逐行源）{"eastmoney":929}`。
+  ⑦ 判据：`test_loop_docs.js` 25 · `test_loop_report.js`（含 §N30 零依赖锁）· 其余环路套件与 `test_dashboard.js` 逐条绿 · **`npm run check` 退出码 0**。
 - **N249（搬移口径要看**来源日**：`flow.carried` 把「同日继承」误报成数据问题 + 落盘的 `flowSources` 与行内容自相矛盾；2026-09-30）**：
   ① **实测的病**（真数据根，`20260929.json`）：**929/929** 行的 `mainFlowCarriedFrom` **就是当天**（逐行 `mainFlowSrc=eastmoney`），
   而规则只看 `carried/rows > 0.5` ⇒ 报 **warn**、标题写「mainFlow 来自**更早**的日期」、证据写「当天**确实没取到真资金流**」

@@ -61,7 +61,12 @@ function dossier(obs, diag, meta) {
   L.push("- 交易日覆盖：" + (cov.days ? cov.covered + "/" + cov.trading + (cov.missing.length ? "，**缺 " + cov.missing.join("、") + "**" : "") +
     (cov.beyond ? "（另有 " + cov.beyond + " 天在日历外、判不了）" : "") + "；非交易日快照 " + cov.nonTrade + " 天" : "（本轮没有存档日）"));
   L.push("- 资金流缺口：" + (obs.flow.gaps.length ? obs.flow.gaps.map(g => g.date + " " + g.missing + "/" + g.rows).join("、") : "无"));
-  L.push("- 最新一天：" + (obs.flowLatest ? obs.flowLatest.date + " 行 " + obs.flowLatest.rows + "，空 " + obs.flowLatest.missing + "，搬移 " + obs.flowLatest.carried + "，口径 " + JSON.stringify(obs.flowLatest.flowSources) : "—"));
+  /* ★ N250：口径一格印**逐行源**（`dayStats.src`，就是行内容）—— 文件级 `flowSources` 在老存档里可能是
+   *   生成器补写 `mainFlowSrc` **之前**算的旧值（实测 `20260929`：逐行 `eastmoney:929` vs 文件级 `none:929`）
+   *   ⇒ 缺逐行源才退回文件级，且**标签如实换名**。⚠ 本模块**零依赖**（§N30 静态锁），所以这里只做"印哪一格"
+   *   的**渲染选择**，不复制判定：矛盾与否的结论在 §二 的 `flow.carried` 证据里（同一份 obs，唯一实现在 `loop_diag_conds`）。 */
+  const srcTruth = !obs.flowLatest ? null : (obs.flowLatest.src && Object.keys(obs.flowLatest.src).length ? ["逐行源", obs.flowLatest.src] : ["文件级", obs.flowLatest.flowSources]);
+  L.push("- 最新一天：" + (obs.flowLatest ? obs.flowLatest.date + " 行 " + obs.flowLatest.rows + "，空 " + obs.flowLatest.missing + "，搬移 " + obs.flowLatest.carried + "，口径（" + srcTruth[0] + "）" + (srcTruth[1] ? JSON.stringify(srcTruth[1]) : "（未标）") : "—"));
   L.push("- 链产物：" + (obs.products ? obs.products.items.map(x => x.key + "=" + (x.ageDays == null ? "缺失" : x.ageDays + "天")).join("、") : "未观测"));
   L.push("- 数据健康：" + (obs.health ? obs.health.level + " · " + obs.health.headline : "**未观测**（服务没跑或没给 --health-url ⇒ 不猜等级）"));
   if (obs.health) L.push("  - " + (obs.health.items || []).filter(x => x.level !== "ok").map(x => "[" + x.level + "] " + x.text).join("\n  - "));

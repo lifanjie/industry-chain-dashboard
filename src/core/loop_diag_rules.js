@@ -11,7 +11,7 @@
  * ==========================================================================*/
 "use strict";
 /* ★ N122：规则用的叶子小工具的唯一实现在 `loop_diag_conds.js`（这里只 require 回来用）。 */
-const { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel } = require("./loop_diag_conds.js");
+const { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowSourceTruth, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel } = require("./loop_diag_conds.js");
 /* ★ N115：探活结果的**唯一文案源**在 `loop_health.js`。 */
 const { healthProbeText } = require("./loop_health.js");
 /* ★ N131：动作面（明细 → 白名单动作 id 的翻译）在 `loop_diag_actions.js`。 */
@@ -76,7 +76,10 @@ const RULES = [
      *   agent 动作，而它自己的标题写着"mainFlow 来自**更早**的日期"、证据写着"当天**确实没取到真资金流**"——两句都是假的。 */
     levelOf: (obs) => ((isNonTrade(obs) || flowCarriedSameDayOnly(obs).only) ? "info" : "warn"),
     title: (obs) => "最新存档日 " + obs.flowLatest.date + " 有 " + pct(obs.flowLatest.carried, obs.flowLatest.rows) + "% 行是**搬移口径**" + flowCarriedTitleNote(obs),
-    evidence: (obs) => "carried " + obs.flowLatest.carried + "/" + obs.flowLatest.rows + "；flowSources=" + JSON.stringify(obs.flowLatest.flowSources) + "；判据来源：" + (obs.flowLatest.calSrc || "（未标）") + flowCarriedEvidenceTail(obs),
+    /* ★ N250：口径**两个来源都要印、并点名哪个为准** —— 旧实现只印文件级的 `flowSources`，
+     *   而老存档那格是生成器补写 `mainFlowSrc` **之前**算的（实测 `20260929` 印 `none:929`，结论却说
+     *   "不是没取到真资金流" ⇒ 读的人看到的是"判据自相矛盾"）。判据：`flowSourceTruth`（唯一实现）。 */
+    evidence: (obs) => "carried " + obs.flowLatest.carried + "/" + obs.flowLatest.rows + "；" + flowSourceTruth(obs).text + "；判据来源：" + (obs.flowLatest.calSrc || "（未标）") + flowCarriedEvidenceTail(obs),
     /* ★ N242：动作的 `why` 要跟**证据的结论句**同框 —— 证据两种 warn 分档都落在"当天确实没取到真资金流（与是否交易日无关）"，
      *   而旧文案写的是「口径问题需要判断」（那是"判不了"时代的说法）⇒ 读计划的人会去查**口径**而不是查**上游/降级链**。
      * ★ N249：**同日继承**按 `snapshot_core` 的规则有效 ⇒ 与"非交易日"一样**不给动作**（给了就是每轮重复请 agent）。 */

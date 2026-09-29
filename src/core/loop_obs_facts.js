@@ -38,7 +38,7 @@ function obsFacts(obs, steps) {
       daysWithGaps: (f.days || []).filter(d => (d.missing || 0) > 0)
         .map(d => ({ date: d.date, rows: d.rows, missing: d.missing, carried: d.carried, nonTrade: !!d.nonTrade, calSrc: d.calSrc || null })),
       gapDates: (f.gaps || []).map(g => g.date), errorDates: (f.errors || []).map(e => e.date) },
-    latest: fl ? { date: fl.date, rows: fl.rows, missing: fl.missing, carried: fl.carried, carriedCrossDay: fl.carriedCrossDay == null ? null : fl.carriedCrossDay, carriedFrom: fl.carriedFrom || {}, nonTrade: !!fl.nonTrade, calSrc: fl.calSrc || null } : null,   /* ★ N249：搬移**看来源日**（同日继承 vs 跨日）—— 证据里要点名"搬移自哪一天" */
+    latest: fl ? { date: fl.date, rows: fl.rows, missing: fl.missing, carried: fl.carried, carriedCrossDay: fl.carriedCrossDay == null ? null : fl.carriedCrossDay, carriedFrom: fl.carriedFrom || {}, src: fl.src || {}, nonTrade: !!fl.nonTrade, calSrc: fl.calSrc || null } : null,   /* ★ N249：搬移**看来源日**（同日继承 vs 跨日）；★ N250：`src` = **逐行**口径分布（文件级的 `flowSources` 可能与它矛盾，见 `flowSourceTruth`） */
     products: { steps: Array.isArray(steps) ? steps.length : 0,
       /* ⚠ 每条只留 `key/label/ageDays/lagDays/newest/oldestKey`（★ N234 加 `oldestKey`：`ageDays` 现在取最旧那个产物，必须能点名是哪一个）：`products`（文件名清单）是**步骤表**里的静态内容、
        *   `missing` 下面已有整段 —— 实测逐条全发 **2676B**（13 步），只留这几格降到 **1277B**。 */

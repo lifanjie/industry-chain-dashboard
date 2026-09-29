@@ -36,6 +36,22 @@ function flowCarriedSameDayOnly(obs) {
   return { only: Object.keys(from).length > 0 && days.length === 1 && days[0] === String(l.date || "") && !Number(l.carriedCrossDay || 0),
     days: days, text: days.length ? days.join("、") : "" };
 }
+/** ★ N250：**"口径"的真话在哪一格** —— 观测里有两个来源分布，读数不许把它们混成一个：
+ *  · `src` = `dayStats` **逐行**数出来的（每一行的 `mainFlowSrc`，**就是本轮行内容**）；
+ *  · `flowSources` = **文件级**标记（`snapshot_core.saveResult` 里那份）。
+ *  旧生成器在**补写 `mainFlowSrc` 之前**算文件级那格 ⇒ 老存档会自相矛盾。实测 `20260929`：
+ *  逐行 `{"eastmoney":929}` vs 文件级 `{"eastmoney":0,"sina":0,"none":929}` —— N249 已修**生成侧**
+ *  （新快照不再矛盾），但**已存在**的存档不回溯重写 ⇒ 读数必须点名"以逐行源为准"，否则人读成"判据自相矛盾"
+ *  （这正是 N249 那轮改完 `--dry` 的形态：证据里印着 `none:929`，结论却说"不是没取到真资金流"）。
+ *  ⚠ 缺任一侧（老观测 / 坏字段）⇒ `mismatch:false` 且**不下结论**（判不了就不说，不猜）。 */
+function flowSourceTruth(obs) {
+  const l = obs.flowLatest || {}, row = l.src || null, file = l.flowSources || null;
+  const nz = o => Object.keys(o || {}).filter(k => Number(o[k]) > 0).sort().join(",");
+  const mismatch = !!(row && file) && nz(row) !== nz(file);
+  return { row: row, file: file, mismatch: mismatch,
+    text: "逐行源=" + (row ? JSON.stringify(row) : "（未观测）") + "；文件级 flowSources=" + (file ? JSON.stringify(file) : "（未标）") +
+      (mismatch ? "（⚠ **两者不一致 ⇒ 以逐行源为准**：文件级那格是生成器在补写 `mainFlowSrc` **之前**算的旧值 —— N249 已修生成侧，老存档不回溯重写）" : "") };
+}
 /* 非交易日快照（`nonTrade` 由 loop_observe.dayStats 判：存档自标 `nonTrade` 或自报 date 早于文件名） */
 const isNonTrade = (obs) => !!(obs.flowLatest && obs.flowLatest.nonTrade);
 /** ★ N213：`flow.carried` 的**判据分档** —— 日历说它是交易日 / 日历说是非交易日 / **日历只判不了、
@@ -92,4 +108,4 @@ function missingOldEvidence(obs) {
     : " —— 占比 <5% 且 <20 只 ⇒ 与「最近缺口」同一口径：**不打上游**（R6：越重试越封），停牌票 backfill 也补不到 ⇒ 只留证");
 }
 
-module.exports = { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel };
+module.exports = { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowSourceTruth, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel };

@@ -349,4 +349,40 @@ chk("★ N249（真数据）：**若**最新存档日的搬移全是同日来源
   "最新存档日 " + ((realObs2.flowLatest || {}).date) + " · 来源日=" + JSON.stringify((realObs2.flowLatest || {}).carriedFrom) +
   " · 跨日=" + ((realObs2.flowLatest || {}).carriedCrossDay) + " · 分档=" + (realCarried ? realCarried.level : "无这条"));
 
+/* =========================================================================
+ * N250. 「口径」有**两个来源**，读数不许混成一个：逐行 `src` 是行内容、文件级 `flowSources` 在老存档里是矛盾值
+ *   实测（2026-09-30，真数据根 `20260929`）：逐行 `{"eastmoney":929}` vs 文件级 `{"eastmoney":0,"sina":0,"none":929}`
+ *   —— N249 修的是**生成侧**（新快照不再矛盾），**已存在**的存档不回溯重写 ⇒ 读数（`flow.carried` 的证据 +
+ *   证据包第一行）必须两侧都印、并**点名以逐行源为准**，否则读的人看到的就是"判据自相矛盾"。
+ * ======================================================================= */
+sec("N250 · 口径两个来源（逐行 `src` vs 文件级 `flowSources`）：都要印，矛盾时点名以谁为准");
+const LB250 = require(P("src", "core", "loop_brief.js"));
+const mk250 = (o) => carriedObs(o);
+const TT250 = (o) => CC249.flowSourceTruth(mk250(o));
+chk("★ N250：一致 ⇒ 不报警；**矛盾**（按非零键集比）⇒ `mismatch:true`；缺任一侧（老观测/坏字段）⇒ `false` 且不下结论（不猜）",
+  TT250({ src: { eastmoney: 929 }, flowSources: { eastmoney: 929, sina: 0, none: 0 } }).mismatch === false &&
+  TT250({ src: { eastmoney: 929 }, flowSources: { eastmoney: 0, sina: 0, none: 929 } }).mismatch === true &&
+  TT250({ flowSources: { none: 929 } }).mismatch === false && /逐行源=（未观测）/.test(TT250({ flowSources: { none: 929 } }).text) &&
+  TT250({ src: { eastmoney: 929 }, flowSources: null }).mismatch === false && TT250({}).mismatch === false && /（未标）/.test(TT250({ flowSources: null }).text),
+  "矛盾=" + TT250({ src: { eastmoney: 929 }, flowSources: { none: 929 } }).mismatch + " · 缺逐行源=" + TT250({ flowSources: { none: 929 } }).mismatch +
+  " · 缺文件级=" + TT250({ src: { eastmoney: 929 }, flowSources: null }).mismatch + " · 两侧都缺=" + TT250({ flowSources: null }).mismatch);
+const ev250 = String(carriedIssue(mk250({ src: { eastmoney: 929 }, flowSources: { eastmoney: 0, sina: 0, none: 929 } })).evidence || "");
+chk("★ N250：`flow.carried` 的证据**两侧都印**；矛盾时点名「以逐行源为准」并说清文件级那格为什么是旧值",
+  /逐行源=\{"eastmoney":929\}/.test(ev250) && /文件级 flowSources=\{"eastmoney":0,"sina":0,"none":929\}/.test(ev250) &&
+  /以逐行源为准/.test(ev250) && /补写 `mainFlowSrc` \*\*之前\*\*/.test(ev250),
+  ev250.slice(0, 110));
+chk("★ N250 负向（守卫不许空转）：旧写法（`carried X/Y；flowSources={…}；判据来源：…` ⇒ 只印文件级那一格）必须被判据打回",
+  !/；flowSources=\{"eastmoney":0/.test(ev250) && !/；flowSources=\{"eastmoney":0,"sina":0,"none":929\}；判据来源/.test(ev250),
+  "证据开头：" + ev250.slice(0, 60));
+const br250 = (o) => String(LB250.dossier(mk250(o), { issues: [] }, { round: 250 })).split("\n").filter(s => /最新一天/.test(s))[0] || "";
+chk("★ N250：证据包第一行的口径格子印**逐行源**（老存档那个矛盾的文件级值不许当结论印出去）；缺逐行源 ⇒ 退回文件级并**如实换名**；两侧都缺 ⇒ 印「未标」",
+  /口径（逐行源）\{"eastmoney":929\}/.test(br250({ src: { eastmoney: 929 }, flowSources: { eastmoney: 0, sina: 0, none: 929 } })) &&
+  /口径（文件级）\{"none":929\}/.test(br250({ flowSources: { none: 929 } })) && /口径（文件级）（未标）/.test(br250({ flowSources: null })),
+  br250({ src: { eastmoney: 929 }, flowSources: { none: 929 } }) + " ｜ 回退：" + br250({ flowSources: { none: 929 } }));
+const ttReal250 = realObs2.flowLatest ? CC249.flowSourceTruth(realObs2) : null;
+chk("★ N250（真数据）：**若**最新存档日两侧口径不一致 ⇒ 分档仍是 info 且证据里必须出现「以逐行源为准」（实测今天正是这一档：逐行 eastmoney:929 vs 文件级 none:929）—— 一致时不报，本行自动放宽",
+  !(ttReal250 && ttReal250.mismatch) || !realCarried || (/以逐行源为准/.test(String(realCarried.evidence)) && realCarried.level === "info"),
+  "最新存档日 " + ((realObs2.flowLatest || {}).date) + " · 逐行源=" + JSON.stringify((realObs2.flowLatest || {}).src) +
+  " · 文件级=" + JSON.stringify((realObs2.flowLatest || {}).flowSources) + " · 不一致=" + !!(ttReal250 && ttReal250.mismatch));
+
 H.done();
