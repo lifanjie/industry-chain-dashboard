@@ -282,4 +282,26 @@ chk("★ N139 自测（守卫不许空转）：合成一份**完全合形状**�
   cmpShape(obsSpec139, deep139).extra.length === 1 && /daysWithGaps\[\]\.oops/.test(cmpShape(obsSpec139, deep139).extra[0]),
   "合成基准：" + brief139(cmpShape(obsSpec139, base139)) + " / 少键：" + JSON.stringify(cmpShape(obsSpec139, drop139).missing) + " / 多键：" + JSON.stringify(cmpShape(obsSpec139, extra139).extra) + " / 深层多键：" + JSON.stringify(cmpShape(obsSpec139, deep139).extra));
 
+/* ---------------- 9. `--dry` 的退出码：**五个面**（N187） ---------------- */
+sec("9. `--dry` 退出码的说法：五个面都必须写全**两类**可判定情形（N187）");
+/* 来历（2026-09-29）：那句话写在五处 —— CLI `--help` / 方案 §五 / 方案 §九 N46 叙事 / `AGENTS.md` / **`docs/deploy.md` 的 systemd unit 注释**。
+ *   N185 改了其中三处，**漏了两处最要紧的**：`--help`（运维看的第一眼）与 `docs/deploy.md`（照它配 timer 的那一页），
+ *   两处都还写着「计划非空（还能自动修）时仍退 0」。
+ *   判据（**句级**，不是"文件里有没有"）：这段话说两类时，两类必须落在**同一句**里（相距 ≤300 字符）——
+ *   `计划为空 … --agent-cmd` 或反过来。这样"文件别处提过 `--agent-cmd`"**不会**把守卫喂绿。 */
+const help187 = (() => { try { return String(require("child_process").execFileSync(process.execPath, [P("scripts", "loop.js"), "--help"], { encoding: "utf8", timeout: 60000 })); } catch (e) { return ""; } })();
+/* ⚠ 四个面（**不是**五个）：`--help` 的**输出**就是"CLI 帮助文本"那一面；再把 `scripts/loop.js` 源码当第五面是**空转** ——
+ *   N185 的**代码注释**里就写着两类，源码面因此永远为真（负向对照实测：把帮助文本改回旧口径，源码面照样绿）。 */
+const faces187 = [["`--help`", help187], ["AGENTS.md", read(P("AGENTS.md"))], ["方案", docText], ["deploy.md", read(P("docs", "deploy.md"))]];
+const both187 = (t) => /(计划为空|plan 为空)[\s\S]{0,300}?--agent-cmd|--agent-cmd[\s\S]{0,300}?(计划为空|plan 为空)/.test(t);
+const talks187 = faces187.filter(x => /--dry|loop:dry/.test(x[1]) && /退出/.test(x[1]));
+const bad187 = talks187.filter(x => !both187(x[1]));
+chk("★ N187：凡把 `--dry` 与「退出」写在一起的面（实测 " + talks187.length + " 个），都必须**在同一句里**说全两类（① 计划为空 + 有 blocker；② 计划非空但全是未配 `--agent-cmd` 的 `agent.*`）—— 免得再出现「写五处、改三处」",
+  talks187.length >= 4 && bad187.length === 0,
+  bad187.length ? "缺第二类：" + bad187.map(x => x[0]).join("、") : talks187.map(x => x[0]).join("、") + " 四个面都写全了");
+chk("★ N187 自测（守卫不许空转）：旧口径（只有「计划为空 + 有 blocker」）必须被判出来；而「文件**别处**（>300 字符）提过 `--agent-cmd`」不许把守卫喂绿",
+  !both187("  --dry   只诊断（⚠ 退出码按同一份判断：`plan 为空 + 有 blocker` 也退出 4）") &&
+  !both187("--dry 只诊断（退出码同判：plan 为空 + 有 blocker 退 4）" + "。".repeat(400) + "另见 --agent-cmd 的说明") &&
+  both187("--dry 只诊断（两类都退 4：① plan 为空 + 有 blocker；② 计划非空但全是未配 --agent-cmd 的 agent.*）"));
+
 H.done();
