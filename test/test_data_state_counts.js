@@ -34,26 +34,21 @@
 const fs = require("fs"), path = require("path"), os = require("os"), { execFileSync } = require("child_process");
 const ROOT = path.resolve(__dirname, "..");
 const parseCount = require(path.join(ROOT, "scripts", "assert_counts.js")).parseCount;   /* 解析器只有一份 */
+/* ★ N212：**两个夹具口径的唯一实现**搬进了 `scripts/three_state_survey.js`（常驻普查工具）——
+ *   本套件与那个工具**共用同一份** `buildFixture`/`runSuite`/`fixtureFileLists`，
+ *   免得"什么算未生成口径/部署口径"在两处各写一份、然后悄悄漂开（我在 N205–N209 每轮都临时重写过一次探针）。 */
+const TSS = require(path.join(ROOT, "scripts", "three_state_survey.js"));
 const SUITES = ["test/test_cyq.js", "test/test_loop_calendar.js", "test/test_futures.js", "test/test_dashboard.js", "test/test_ai.js",
   "test/test_dashboard_modules.js", "test/test_picks_split.js", "test/test_sectors_verify.js", "test/test_sina_flow.js", "test/test_snapshot_backoff.js", "test/test_delegation.js"];
 let pass = 0, fail = 0;
 const chk = (label, cond, extra) => { if (cond) { pass++; console.log("  ✓ " + label + (extra ? " ｜ " + extra : "")); } else { fail++; console.log("  ✗ " + label + (extra ? " ｜ " + extra : "")); } };
-function runSuite(rel, env) {
-  try { return { code: 0, out: execFileSync(process.execPath, [rel], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 26, env: env || process.env }) }; }
-  catch (e) { return { code: e.status == null ? 1 : e.status, out: String(e.stdout || "") + String(e.stderr || "") }; }
-}
-/** 造一个"数据不全"的数据根：`files` 从本仓 `data/` 拷贝（缺的就空着），外加几个空目录 */
-function fixture(files) {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), "dschk-"));
-  files.forEach(f => { try { fs.copyFileSync(path.join(ROOT, "data", f), path.join(d, f)); } catch (e) { } });
-  ["history", "cross", "news", "sentiment"].forEach(x => fs.mkdirSync(path.join(d, x), { recursive: true }));
-  return d;
-}
-const bare = fixture(["presets.js", "us_data.js", "futures_data.js"]);
-/* ★ N197：部署包口径 —— 清单的唯一真相源是 `pack_deploy` 的 DATA（别再手抄一份） */
-const slimFiles = (require(path.join(ROOT, "tools", "pack_deploy.js")).DATA || [])
-  .filter(f => f.indexOf("data/") === 0).map(f => f.slice(5));
-const slim = fixture(slimFiles);
+const runSuite = TSS.runSuite;
+/* ★ N197：部署包口径 —— 清单的唯一真相源是 `pack_deploy` 的 DATA（别再手抄一份）；未生成口径 = `git ls-files data` */
+const FILE_LISTS = TSS.fixtureFileLists();
+const tmpBase = path.join(os.tmpdir(), "dschk-" + process.pid + "-" + Math.random().toString(36).slice(2, 8));
+const bare = TSS.buildFixture(FILE_LISTS.tracked, tmpBase + "-bare");
+const slimFiles = FILE_LISTS.slim;
+const slim = TSS.buildFixture(slimFiles, tmpBase + "-slim");
 console.log("=== 数据状态与运行期项数（N196/N197）===");
 console.log("② 未生成口径：" + bare + "（" + fs.readdirSync(bare).filter(f => /\.js$/.test(f)).length + " 个数据文件）");
 console.log("③ 部署/slim 口径：" + slim + "（" + fs.readdirSync(slim).filter(f => /\.js$/.test(f)).length + " 个数据文件）");

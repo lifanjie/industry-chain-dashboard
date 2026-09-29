@@ -327,4 +327,27 @@ chk("★ N187 自测（守卫不许空转）：旧口径（只有「计划为空
     "；多余：" + ids201.filter(id => rules201.indexOf(id) < 0).join("、"));
 }
 
+/* ★ N211：「lint 探针」不许被说成「全门」。`repo.clean` 的 `ctx.gates` 只跑 `scripts/lint.js --quiet`
+ *   （R1 的便宜探针，见 `loop_core.js` 顶部），而**全门** `npm run check`（31 条命令 / 实测 ≈354s）
+ *   只在真做代码动作时由 L3 跑。旧文案「门禁探针全绿」会让读它的人（运维 agent / 人）以为整门都绿 ——
+ *   而这条读数**每轮 dry 都会印出来**（也是证据包里外部 agent 的输入）。三处必须一致点名 lint。 */
+const cleanWording = (diag, brief, row) => {
+  const r = String(row).replace(/\*\*/g, "");               /* 表里点名词常带 markdown 加粗 ⇒ 先剥掉再判 */
+  return /title:\s*\(\)\s*=>\s*"lint 探针全绿、工作区干净"/.test(diag) &&
+    /- lint 探针：/.test(brief) && /不是全门/.test(brief) &&
+    !/门禁探针全绿/.test(diag) && !/- 门禁探针：/.test(brief) &&
+    /repo\.clean/.test(r) && /lint 探针/.test(r) && /不是全门/.test(r);
+};
+{
+  const diag211 = fs.readFileSync(P("src", "core", "loop_diag.js"), "utf8");
+  const brief211 = fs.readFileSync(P("src", "core", "loop_brief.js"), "utf8");
+  const row211 = (docText.match(/^\|\s*15\s*\|[^\n]*$/m) || [""])[0];
+  chk("★ N211：`repo.clean` 的读数三处都点名「lint 探针」并写明**不是全门**（diag 标题 / 证据包 / 方案 §三 表第 15 行）",
+    cleanWording(diag211, brief211, row211),
+    "diag 点名=" + /title:\s*\(\)\s*=>\s*"lint 探针/.test(diag211) + " · brief 点名=" + /- lint 探针：/.test(brief211) +
+    " · 表行=" + (row211.trim().slice(0, 56) || "缺"));
+  chk("★ N211 负向（守卫不许空转）：把**旧写法**（「门禁探针全绿」）喂给同一个判据必须报错",
+    cleanWording('title: () => "门禁探针全绿、工作区干净"', "- 门禁探针：全绿", "| 15 | `repo.clean` | gate | info | 门禁探针全绿且工作区干净 | 无 |") === false);
+}
+
 H.done();

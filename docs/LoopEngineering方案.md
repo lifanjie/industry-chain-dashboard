@@ -119,7 +119,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | 12 | `health.unobserved` | robust | info | 本轮没取到 `/api/health` | 无（**不猜等级**）；N32：说明里必须给出**点亮方式**，否则这条告警不可行动 |
 | 13 | `gate.red` | gate | blocker | `scripts/lint.js` 退出码非 0 | 按违例文本映射：壳缓存→**N108**：没开 `--allow-baseline-update` 时只发 `fixer.baseline-record`（bump 单独跑注定被回滚），开闸才发 `fixer.shell-cache-bump`（与 record 成对）、roadmap 体量→`fixer.roadmap-archive`、门禁棘轮→`fixer.baseline-record`，其余 `agent.dossier` |
 | 14 | `git.dirty` | gate | warn | 工作区有改动（或 `git status` 读不到） | 无（并触发 R2/R2b 的过滤） |
-| 15 | `repo.clean` | gate | info | 门禁探针全绿且工作区干净 | 无 |
+| 15 | `repo.clean` | gate | info | **lint** 探针全绿且工作区干净（**不是**全门 —— 全门 `npm run check` 只在做代码动作时由 L3 跑；见 N211） | 无 |
 | 16 | `picks.dossier` | picks | info | 每轮（`--focus` 含 picks 时）固定产出 | `agent.dossier`（仅当配了 `--agent-cmd`） |
 | 17 | `server.stale` | robust | warn | **跑着的服务是旧代码**：`<数据根>/server_started.json` 的启动时间早于 `server.js`/`src/**` 的最新 mtime（`loop_*.js` 除外；**pid 不活就不算** —— 服务停了留下的记录不报，N201） | **无**（重启有外部副作用 ⇒ 只给人工命令：`systemctl restart dashboard` / `node server.js`） |
 | 合 | `loop.repeat` | robust | warn | 同一 issue **连续 ≥3 轮**未消 ⇒ 自动修复无效；⚠ `steady` 类不计（N23）；`freshRequired` 类的"连续"**只数观测到的轮次**（N26：健康面取不到的那轮缺席 = 不知道，不是"好了"）；**等级默认不改**（N27：只有规则显式声明 `escalateOnRepeat` 的才抬，今仅 `health.unobserved`） | **在位**分支：升级该 issue 并**撤下它的 `force` 动作**（N22）⇒ 改出 `agent.dossier`；**合成**分支（本轮未命中）：`agent.dossier`（**总是**给 —— N25：否则它会是个没有动作的 warn，整轮被报成「收敛」） |
@@ -1083,6 +1083,25 @@ node scripts/loop.js --list-actions
   负向对照两条：① 假源码（定义+注释+一处调用）只许数出 1；② 往真文件 `test_futures.js` 加一行死 `skipCheck(...)` ⇒ 当场红、删掉即绿。
   ⚠ 必须**同时剥注释与字符串字面量**（本文件的负向对照示例就是含 `skipCheck(` 的源码文本；只剥注释会数到自己，实测第一版报"本文件 4 处"）。
   同批把动态三态网撒宽 +6 个便宜套件（单次都 ≤0.5s）；有意不加 `test_auth`（7.09s）与 `test_loop_ledger_facts`（26.5s，已在静态根守卫里）。
+- **N211（「门禁探针全绿」是**读数不诚实** —— 它只跑了 lint；2026-09-29）**：
+  R1 的"门禁探针"= `scripts/lint.js --quiet`（**只有它**，见 `loop_core.js` 顶部），而 `npm run check`（**31 条命令 / 实测 354s**）
+  只在做代码动作时由 L3 跑。可是**给人看的那一行**写着「`repo.clean` —— 门禁探针全绿、工作区干净」、证据包写「- 门禁探针：全绿」⇒
+  读它的人（运维 agent / 人）会以为整门都绿；只要有一个套件红、`lint` 照样绿 ⇒ 那是**每轮 dry 都印的假保证**。
+  修法：三处一起改成点名 **lint** 并写明**不是全门**（`loop_diag` 标题+证据 · `loop_brief` 证据包含 · 本文件 §三 表第 15 行），
+  `test_loop_regressions.js` 里引用该标题的散文同步改对。⚠ 两个热点文件的行数棘轮（`loop_diag` 383 / `loop_core` 450）把注释压到 1 行 ⇒
+  详细理由落在本节与 §三。
+  判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
+  `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N212（三态普查**常驻化**：`scripts/three_state_survey.js` + `npm run survey:3state`；2026-09-29）**：
+  N190–N209 量"判据的靶子耦合数据/环境"用的手段**每轮都是我临时写一个探针、跑完就删**（N205/N206/N207/N209 各写一个）
+  ⇒ ① 结论不可复现，② 重写时**量错过一次**（删了夹具之后拿**空目录**当"未生成口径"，数字全不对）。
+  现在：一个常驻工具（口径 = 本机 / 未生成口径(`git ls-files data`) / 部署口径(`pack_deploy.DATA`)），
+  `--suites=` / `--bare=` / `--slim=<真部署目录>` / `--json`，退出码 **0 一致 · 1 不一致 · 2 参数错**。
+  ⚠ 三条设计细节都是踩过才写进去的：套件名两种写法都认且**不存在退 2**（否则拼错名会被当成"三态都不一致"）；
+  夹具数量**在删目录之前**数好（第一版打印 `?`）；默认清单**排除 `test_data_state_counts.js` 自己**（它就是这套口径 ⇒ 递归）。
+  **口径只有一份实现**：那个常驻套件改用本工具的 `buildFixture`/`runSuite`/`fixtureFileLists`。
+  判据：`npm run survey:3state` ⇒ **25 · 25 一致 · 0 不一致 / exit 0**（≈10 分钟）；负向：**空目录**当部署口径 ⇒ `test_dashboard 519/0 → null/1`、exit 1 并点名；
+  `test_data_state_counts.js` 改用共享实现后仍 **18 项全通过**；登记在 `AGENTS.md` §4 命令表与 `deploy/ci.sh` 抬头（**不进 `check`**：10 分钟太贵）。
 - **N210（「守卫在**十二套**里」这句话此前**没人核**，而它已经漂了：实测 10 ≠ 12；2026-09-29）**：
   `AGENTS.md` §0c 写「十二套」（**对的**，目录里正好 12 个 `test/test_loop*.js`），但**本文件 §九**同一句写着「**十套**」，
   且它下面那份枚举真的只列了 10 个 —— 漏的正是 N103 的 `test_loop_round.js` 与 N113/N114 的 `test_loop_manual_cli.js`。

@@ -384,6 +384,7 @@
 | `node scripts/constraints.js --check` | <1s | 改 `AGENTS.md` / `docs/deploy.md` / **`docs/LoopEngineering方案.md`** 的**数字/清单** / `sw.js` 的 SHELL 或 CACHE / `package.json` 的 check / 增删测试文件后（`npm run lint` 的 ⑥ 已含它；`--list` 只看现状，`--update --reason=` 重设基线） |
 | `npm run assert-counts` | **~13s** | 改任何测试套件后（**已在 `npm run check` 里**）——真跑全部套件、核对**运行期**项数未下降（防 `if (false) chk(...)` 这类运行期空转；`--update` 拒绝记低） |
 | `npm run acceptance` | **1s** | 动**目录结构 / 拆分面 / 根目录文件 / CI 清单**后（16 项结构不变量；**已在 `npm run check` 里**，判据见 `docs/工程优化验收清单.md`） |
+| `npm run survey:3state` | **≈10 分钟** | **改任何"数据不在就判不了"的分档/守卫后**，复核「三态（本机 / 未生成口径 / 部署口径）逐态项数一致」——`test/test_data_state_counts.js` 只覆盖其中最贵的 11 套，全量普查用这条（`--suites=` 只看几套 · `--slim=<真部署目录>` 把线上数据根当第三态 · 退出码 1 = 有不一致） |
 | `node tools/pack_deploy.js --check` | 数秒 | 加/删文件、改 `STATIC_ALLOW` / 打包清单后 |
 | `node tools/pack_deploy.js [--slim]` | 数秒 | 上线打包（`--slim` 去掉服务端长历史，11MB → 3.2MB） |
 | `node src/server/close_chain.js --list` | <1s | 想知道收盘链有哪些步骤、按什么顺序、各产出什么 |

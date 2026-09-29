@@ -181,8 +181,9 @@ const RULES = [
   {
     id: "repo.clean", focus: "gate", level: "info", steady: true,
     when: (obs, ctx) => !!(ctx.gates && ctx.gates.ok) && !!ctx.git && !ctx.git.dirty,
-    title: () => "门禁探针全绿、工作区干净",
-    evidence: (obs, ctx) => "HEAD " + String(ctx.git.head || "").slice(0, 8) + "（" + (ctx.git.branch || "?") + "）",
+    /* ★ N211：只许点名 **lint**（`ctx.gates` = `scripts/lint.js --quiet`）；全门的口径见方案 §三 表第 15 行。 */
+    title: () => "lint 探针全绿、工作区干净",
+    evidence: (obs, ctx) => "HEAD " + String(ctx.git.head || "").slice(0, 8) + "（" + (ctx.git.branch || "?") + "）· 探针 = `scripts/lint.js`（含约束门）；**全门** `npm run check` 只在做代码动作时由 L3 跑",
     actions: () => []
   },
 

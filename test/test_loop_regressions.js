@@ -650,7 +650,7 @@ chk("★ N175（真台账一致性）：诊断给出的 `force` 动作**一个�
 sec("N23 · 自省的范围：常态/成功类（`steady`）不进自省，条件类照旧升级");
 const n23i = (id, extra) => DG.diagnose(F.dayObs(), Object.assign({}, F.CTX_OK, { ledger: { rounds: [{ issues: [id] }, { issues: [id] }, { issues: [id] }] } }, extra || {})).issues.filter(i => i.id === id)[0];
 const rc23 = n23i("repo.clean"), pd23 = n23i("picks.dossier", { withPicks: true }), hu23 = n23i("health.unobserved");
-chk("★ N23：`repo.clean`（门禁全绿/工作区干净）连续 3 轮仍是 info、**不许**抬成 warn（旧行为印出 `[warn] … 全绿、干净`），且不进 repeats()", rc23.level === "info" && !rc23.escalated && DG.repeats({}, { ledger: { rounds: [{ issues: ["repo.clean"] }, { issues: ["repo.clean"] }, { issues: ["repo.clean"] }] } }).length === 0, "level=" + rc23.level);
+chk("★ N23：`repo.clean`（lint 探针全绿/工作区干净，见 N211）连续 3 轮仍是 info、**不许**抬成 warn（旧行为印出 `[warn] … 全绿、干净`），且不进 repeats()", rc23.level === "info" && !rc23.escalated && DG.repeats({}, { ledger: { rounds: [{ issues: ["repo.clean"] }, { issues: ["repo.clean"] }, { issues: ["repo.clean"] }] } }).length === 0, "level=" + rc23.level);
 chk("★ N23：`picks.dossier`（每轮固定产出）同理 —— 常态命中的「连续」不含信息", pd23.level === "info" && !pd23.escalated, "level=" + pd23.level);
 chk("★ N23 负向：**条件类** info（`health.unobserved`）照旧 3 轮后 info→warn（别把自省整条关掉；N16 同一条判据）", hu23.level === "warn" && hu23.escalated === true && hu23.baseLevel === "info" && hu23.repeated === 3, hu23.level + " ← " + hu23.baseLevel + " ×" + hu23.repeated);
 

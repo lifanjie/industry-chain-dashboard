@@ -1,0 +1,104 @@
+#!/usr/bin/env node
+/* =============================================================================
+ * three_state_survey.js — 「自检在三态下逐态一致吗」的**常驻普查工具**（N212）
+ *
+ * 为什么要有它：N190–N209 这一整条线修的都是"**判据的靶子耦合数据/环境**"（数据缺一份 ⇒
+ *   套件崩、或少跑几条、或判决不同），而**量它的手段此前每轮都是临时写一遍**（我在 N205/N206/N207/N209
+ *   各手写了一个探针脚本、跑完就删）⇒ ① 结论没法复现，② 每轮重写容易量错（实测踩过：把夹具目录删了之后
+ *   拿一个**空目录**当"未生成口径"，数字全不对）。
+ * 口径（与 `test/test_data_state_counts.js` **同一份实现** —— 本文件导出 `buildFixture`/`runSuite`，
+ *   那套件直接复用，不许两处各写一份"什么算未生成/部署口径"）：
+ *   ① 本机数据根（不设 `DSH_DATA_DIR`）
+ *   ② **未生成口径**：只放 `git ls-files data` 的那几个**跟踪**数据文件（全新 `git clone` 的样子）
+ *   ③ **部署/slim 口径**：只放 `tools/pack_deploy.js` 的 `DATA` 里 `data/` 下的那些（部署包的样子）
+ * 判据：三态**项数逐个相等**且都 exit 0（项数由套件自己打印）。
+ *
+ * 用法：
+ *   node scripts/three_state_survey.js                     # 全部套件（≈10 分钟）
+ *   node scripts/three_state_survey.js --suites=test_ai.js # 只看几套（逗号分隔）
+ *   node scripts/three_state_survey.js --slim=/opt/dashboard/data   # 把**真部署目录**当第三态
+ *   node scripts/three_state_survey.js --json              # 机器面
+ * 退出码：0 = 全部一致且都 exit 0 · 1 = 有不一致/没跑通 · 2 = 参数错
+ * ⚠ **不进 `npm run check`**（10 分钟太贵；`check` 里由 `test_data_state_counts.js` 覆盖其中最贵的 11 套）。
+ * ==========================================================================*/
+"use strict";
+const fs = require("fs"), os = require("os"), path = require("path"), { execFileSync } = require("child_process");
+const ROOT = path.resolve(__dirname, "..");
+const { parseCount, suiteListFrom } = require(path.join(ROOT, "scripts", "assert_counts.js"));
+
+/** 单个套件跑一次：返回 {code, out}（**不许抛** —— 崩了也是要如实报的结果） */
+function runSuite(rel, env) {
+  try { return { code: 0, out: execFileSync(process.execPath, [rel], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 28, env: env || process.env }) }; }
+  catch (e) { return { code: e.status == null ? 1 : e.status, out: String(e.stdout || "") + String(e.stderr || "") }; }
+}
+/** 造一个"数据不全"的数据根：`files` 从本仓 `data/` 拷（缺的就空着），外加几个空存档目录 */
+function buildFixture(files, dir) {
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  files.forEach(f => { try { fs.copyFileSync(path.join(ROOT, "data", f), path.join(dir, f)); } catch (e) { } });
+  ["history", "cross", "news", "sentiment"].forEach(x => fs.mkdirSync(path.join(dir, x), { recursive: true }));
+  return dir;
+}
+/** 两个夹具口径的**文件清单**（唯一真相源：`git ls-files data` 与 `pack_deploy.DATA`） */
+function fixtureFileLists() {
+  const tracked = execFileSync("git", ["ls-files", "data"], { cwd: ROOT, encoding: "utf8" }).trim().split("\n")
+    .filter(Boolean).map(s => s.replace(/^data\//, ""));
+  const slim = (require(path.join(ROOT, "tools", "pack_deploy.js")).DATA || [])
+    .filter(f => f.indexOf("data/") === 0).map(f => f.slice(5));
+  return { tracked: tracked, slim: slim };
+}
+/** 普查：返回 {rows:[{suite, full, bare, slim, same}], same:bool} */
+function survey(opts) {
+  const o = opts || {};
+  const tmpBase = path.join(os.tmpdir(), "dshtri-" + process.pid + "-" + Math.random().toString(36).slice(2, 8));
+  const lists = fixtureFileLists();
+  const bareDir = o.bare || buildFixture(lists.tracked, tmpBase + "-bare");
+  const slimDir = o.slim || buildFixture(lists.slim, tmpBase + "-slim");
+  /* ⚠ 默认清单**排除 `test_data_state_counts.js` 自己**：它跑的就是这套口径（11 套 × 三态）⇒ 收进来是**递归**、
+   *   白烧 ≈1 分钟，而且它的三态一致性正是由它自己那 18 项在守。口径因此与文档/`ci.sh` 抬头那句"25 个套件"一致。 */
+  const all = suiteListFrom(require(path.join(ROOT, "package.json")));
+  const rows = (o.suites || all.filter(s => !/test_data_state_counts\.js$/.test(s))).map(s => {
+    const full = runSuite(s, null);
+    const b = runSuite(s, Object.assign({}, process.env, { DSH_DATA_DIR: bareDir }));
+    const d = runSuite(s, Object.assign({}, process.env, { DSH_DATA_DIR: slimDir }));
+    const row = { suite: s, lists: lists,
+      full: { n: parseCount(full.out), code: full.code },
+      bare: { n: parseCount(b.out), code: b.code },
+      slim: { n: parseCount(d.out), code: d.code } };
+    row.same = row.bare.n === row.full.n && row.bare.code === 0 && row.slim.n === row.full.n && row.slim.code === 0;
+    return row;
+  });
+  /* 夹具一般在返回前就被删了 ⇒ 数量必须**在删之前**数好带出去（否则打印时读到"?"——实测踩过一次） */
+  const cntJs = d => { try { return fs.readdirSync(d).filter(f => /\.js$/.test(f)).length; } catch (e) { return "?"; } };
+  const counts = { bare: cntJs(bareDir), slim: cntJs(slimDir) };
+  if (!o.keep) { if (!o.bare) fs.rmSync(bareDir, { recursive: true, force: true }); if (!o.slim) fs.rmSync(slimDir, { recursive: true, force: true }); }
+  return { rows: rows, bareDir: bareDir, slimDir: slimDir, bareCount: counts.bare, slimCount: counts.slim, same: rows.every(r => r.same) };
+}
+function main() {
+  const args = process.argv.slice(2);
+  const opt = a => (args.filter(x => x.indexOf("--" + a + "=") === 0)[0] || "").split("=").slice(1).join("=");
+  const SUITES = opt("suites"), JSONOUT = args.indexOf("--json") >= 0, KEEP = args.indexOf("--keep") >= 0;
+  if (args.some(a => /^--(?!suites=|bare=|slim=|json|keep)/.test(a))) { console.log("参数不认识：" + args.join(" ")); process.exit(2); }
+  /* ⚠ `--suites=test_ai.js` 与 `test/test_ai.js` 都认，且**不存在就退 2** ——
+   *   否则拼错的名字会被当成"三态都不一致"（实测：写成 `test_ai.js` ⇒ 三次 MODULE_NOT_FOUND ⇒ 假不一致）。 */
+  const suitesIn = SUITES ? SUITES.split(",").map(s => s.trim()).filter(Boolean).map(s => (/^test\//.test(s) ? s : "test/" + s)) : null;
+  const missing = (suitesIn || []).filter(s => !fs.existsSync(path.join(ROOT, s)));
+  if (missing.length) { console.log("套件不存在：" + missing.join("、") + "（写 `test_x.js` 或 `test/test_x.js` 都认）"); process.exit(2); }
+  const r = survey({ bare: opt("bare") || null, slim: opt("slim") || null, keep: KEEP, suites: suitesIn });
+  if (JSONOUT) { console.log(JSON.stringify({ same: r.same, bareDir: r.bareDir, slimDir: r.slimDir, rows: r.rows }, null, 1)); }
+  else {
+    console.log("=== 三态项数普查（" + (r.rows.length) + " 个套件）===");
+    console.log("② 未生成口径：" + r.bareDir + "（" + r.bareCount + " 个数据文件；跟踪清单 " + r.rows[0].lists.tracked.length + " 个）");
+    console.log("③ 部署口径：" + r.slimDir + "（" + r.slimCount + " 个数据文件；包清单 " + r.rows[0].lists.slim.length + " 个）");
+    r.rows.forEach(x => {
+      const f = y => (y.n == null ? "?" : y.n) + "/" + y.code;
+      console.log(["  " + x.suite, "本机 " + f(x.full), "未生成 " + f(x.bare), "部署 " + f(x.slim), x.same ? "一致✓" : "★不一致"].join("  |  "));
+    });
+    const bad = r.rows.filter(x => !x.same);
+    console.log("\n套件数 " + r.rows.length + " · 三态一致 " + (r.rows.length - bad.length) + " · 不一致 " + bad.length);
+    bad.forEach(x => console.log("  ✗ " + x.suite + " 本机 " + x.full.n + "/" + x.full.code + " · 未生成 " + x.bare.n + "/" + x.bare.code + " · 部署 " + x.slim.n + "/" + x.slim.code));
+  }
+  process.exit(r.same ? 0 : 1);
+}
+if (require.main === module) main();
+module.exports = { runSuite, buildFixture, fixtureFileLists, survey };

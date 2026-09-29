@@ -16,7 +16,9 @@
 #       `test_ai.js`（N207）未生成口径**崩**、部署口径 82 项 ⇒ 三态 **87/exit 0**；`test_loop_ledger_facts.js`（N206）夹具口径**崩**
 #       （同一个守卫里两个数据根）⇒ 三态 **76/exit 0**；`test_constraints.js`（N209）克隆态 97/exit 1（壳缓存指纹把「数据根」耦合进来
 #       ⇒ 两条假违例、连带 `lint` 也红）⇒ 三态 **100/exit 0**。
-#     常驻守卫 = `test/test_data_state_counts.js`（收编 11 套三态跑 + `skipCheck` 只许减 + `constraints --check` 输出三态逐字节一致）。）：
+#     常驻守卫 = `test/test_data_state_counts.js`（收编 11 套三态跑 + `skipCheck` 只许减 + `constraints --check` 输出三态逐字节一致）。
+#     ✅ **这条数不用手测**：`npm run survey:3state`（N212 常驻普查工具，≈10 分钟；`--suites=` 只看几套 ·
+#       `--slim=<真部署目录>` 把线上数据根当第三态 · 退出码 1 = 有不一致）。它与上面那个套件**共用同一份口径实现**。）：
 #   test_dashboard  静态一致性 + 前端/数据健康 + 打包链
 #   test_dashboard_modules  从 test_dashboard 拆出的**模块级离线断言**（history_export / history_backfill / picks_regime / sentiment_ledger）
 #   test_auth       鉴权/会话（自带临时数据目录与 HTTP 服务，**不需要服务在跑**）
