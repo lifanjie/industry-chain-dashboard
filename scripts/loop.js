@@ -186,8 +186,10 @@ function help() {
 function lockFacts(dir) {
   const lk = require("../src/core/loop_lock.js");
   const cur = lk.readLock(dir, {});
+  /* ★ N258：**`ok:false`（读不到）要先于"没有锁"判** —— 旧顺序把读失败被吞成的 `exists:false` 当"没有锁" ⇒ 印假话。
+   *   `exists:null` 是"判不了"（路径中间那层是文件 / 它是目录）⇒ 人看面按 `unreadable` 那档说话。 */
+  if (!cur.ok) return { exists: cur.exists === null ? null : true, holder: null, alive: null, path: cur.path, unreadable: true, error: cur.error };
   if (!cur.exists) return { exists: false, holder: null, alive: null, path: cur.path };
-  if (!cur.ok) return { exists: true, holder: null, alive: null, path: cur.path, unreadable: true, error: cur.error };
   const alive = lk.pidAlive(cur.data.pid, {});
   /* ★ N228：机器面也要带**心跳分档**（`{bucket,ageMs,text}`）—— 与 N227 给人看的那句话**同一份实现**
    *   （`livenessOf`）。否则读 `--status --json` 的 agent 得自己把 ISO 心跳与"2 小时"那个阈值比一遍
@@ -341,7 +343,8 @@ function statusJson(o) {
   /* ★ N91：**台账自身的毛病**（损坏 / 形状不对）也要进聚合 —— 否则"损坏"会被聚合面说成"循环从没跑过 / 数据根指错了"
    *   （实测），而 `badRounds` 干脆没有任何聚合条。 */
   const troubleF = { unreadable: led.readError || null, corrupt: led.quarantined ? ("已留证改名 " + path.basename(led.quarantined)) : (led.quarantinePending ? "只读命令没动文件；真跑会改名留证" : (led.quarantineError || led.error || null)), badRounds: led.badRounds, shapeEvidence: led.shapeEvidence };
-  const attention = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: cf.files.length, conflictRounds: cf.rounds, conflictUnreadable: cf.unreadable.length, conflictCollisions: cf.collisions.length, repeats: rep, rollback: rbFacts, startBlocked: require("../src/core/loop_ledger.js").startBlockedFacts(led), now: Date.now(), rootMismatch: rmF, tradingDates: (tradingCal0||{}).dates, calendarLast: (tradingCal0||{}).last, briefsMissing: bfF.filter(f => f.recorded && !f.exists).map(f => f.label), ledgerTrouble: troubleF, dir: o.dir });
+  const lkF0 = lockFacts(o.dir);   /* ★ N258：**先算**（聚合面要用它 —— 锁读不到 ⇒ 每一次真跑都会被拒） */
+  const attention = require("../src/core/loop_ledger.js").attentionItems(led, { lockUnreadable: lkF0.unreadable ? lkF0.error : null, conflictCount: cf.files.length, conflictRounds: cf.rounds, conflictUnreadable: cf.unreadable.length, conflictCollisions: cf.collisions.length, repeats: rep, rollback: rbFacts, startBlocked: require("../src/core/loop_ledger.js").startBlockedFacts(led), now: Date.now(), rootMismatch: rmF, tradingDates: (tradingCal0||{}).dates, calendarLast: (tradingCal0||{}).last, briefsMissing: bfF.filter(f => f.recorded && !f.exists).map(f => f.label), ledgerTrouble: troubleF, dir: o.dir });
   /* ★ N105：`waits` = **要人决定**的等待（`wait` 原样带出：`gate`/`agent`/`null`＝老记录没分类）；
    *   `waitsClock` = **在等（会自己好的）时钟**的（步骤守卫放行如未到收盘 / **本轮预算不足 ⇒ 等下一轮**）—— 会自己好，所以**不进 `attention`/`needsHuman`**，
    *   但机器面必须看得到它（"不报警"≠"藏起来"）。分界由 `loop_ledger.waitItems()` 唯一实现。 */
@@ -407,7 +410,7 @@ function statusJson(o) {
      *   `fieldFrom` = `planAll` 自第几轮起才有（`null` = 本台账一轮都没有）；这几个数**不许相加**去凑全量。 */
     planAccount: require("../src/core/loop_ledger.js").planAccount(led),
     /* ★ N127：并发锁（只看不取）。`alive:null` = **判不了** pid 死活（≠ 没人跑）。 */
-    lock: lockFacts(o.dir),
+    lock: lkF0,
     waits: waits, waitsClock: waitsClock, waitsClockStuck: waitsClockStuck, attention: attention, needsHuman: attention.length > 0,
     note: "口径索引（**每个键都在这里点过名**，见 docs/LoopEngineering方案.md §七 的键契约）："
       + "`rounds`/`firstRound`/`detailFrom`/`fieldFrom`/`badRounds`/`lastRound` = 台账头与全台账；"
@@ -432,8 +435,8 @@ function showStatus(o) {
     (led.firstRound && led.firstRound > 1 ? "，现存第 " + led.firstRound + " 轮起（上限裁过）" : "") + "；" + shown + "）");
   /* ★ N127：**并发锁**也要看得见（沉默读起来是"没查"）。⚠ 只说**事实**：pid 死活的判不了照样写"判不了"。 */
   const lkF = lockFacts(o.dir);
-  if (!lkF.exists) console.log("  · 并发锁：**没有**（此刻没有实例在持有这把锁）");
-  else if (lkF.unreadable) console.log("  ⚠ 并发锁：" + lkF.error + "（**判不了**谁在用 ⇒ 真跑会拒绝开跑，要人确认后用 `--break-lock`）");
+  if (lkF.unreadable) console.log("  ⚠ 并发锁：" + lkF.error + "（**判不了**谁在用 ⇒ 真跑会拒绝开跑，要人确认后用 `--break-lock`）");   /* ★ N258：这一档要排在"没有"之前（`exists:null` 也是 falsy，旧顺序会把它印成「没有」） */
+  else if (!lkF.exists) console.log("  · 并发锁：**没有**（此刻没有实例在持有这把锁）");
   else {
     /* ★ N228：`alive === true` **不等于**"有人正在跑"（pid 会被复用 / 卡死的实例也占着 pid）—— 与 N227 的
      *   **拒绝理由**用同一份 `livenessOf()` 分档说清楚，别让两个面对同一把锁各说各话。 */
@@ -486,7 +489,7 @@ function showStatus(o) {
   const rbFacts = rollbackFacts(o.dir, led.rounds);
   const bf = briefFacts(o.dir, led.rounds);   /* ★ N90：证据包事实也要**先算**（聚合面与下面的明细行共用同一份） */
   const troubleH = { unreadable: led.readError || null, corrupt: led.quarantined ? ("已留证改名 " + path.basename(led.quarantined)) : (led.quarantinePending ? "只读命令没动文件；真跑会改名留证" : (led.quarantineError || led.error || null)), badRounds: led.badRounds, shapeEvidence: led.shapeEvidence };
-  const need = require("../src/core/loop_ledger.js").attentionItems(led, { conflictCount: cf.files.length, conflictRounds: cf.rounds, conflictUnreadable: cf.unreadable.length, conflictCollisions: cf.collisions.length, repeats: rep, rollback: rbFacts, startBlocked: require("../src/core/loop_ledger.js").startBlockedFacts(led), now: Date.now(), tradingDates: (tradingCal(o)||{}).dates, calendarLast: (tradingCal(o)||{}).last, rootMismatch: require("../src/core/loop_ledger.js").rootMismatch(led.rounds, o.dir), rootDirFacts: require("../src/core/loop_ledger.js").rootDirFacts(led.rounds, o.dir), briefsMissing: bf.filter(f => f.recorded && !f.exists).map(f => f.label), ledgerTrouble: troubleH, dir: o.dir });
+  const need = require("../src/core/loop_ledger.js").attentionItems(led, { lockUnreadable: lkF.unreadable ? lkF.error : null, conflictCount: cf.files.length, conflictRounds: cf.rounds, conflictUnreadable: cf.unreadable.length, conflictCollisions: cf.collisions.length, repeats: rep, rollback: rbFacts, startBlocked: require("../src/core/loop_ledger.js").startBlockedFacts(led), now: Date.now(), tradingDates: (tradingCal(o)||{}).dates, calendarLast: (tradingCal(o)||{}).last, rootMismatch: require("../src/core/loop_ledger.js").rootMismatch(led.rounds, o.dir), rootDirFacts: require("../src/core/loop_ledger.js").rootDirFacts(led.rounds, o.dir), briefsMissing: bf.filter(f => f.recorded && !f.exists).map(f => f.label), ledgerTrouble: troubleH, dir: o.dir });
   const lastR = led.rounds[led.rounds.length - 1], lastMs = Date.parse(String(lastR.at || ""));
   /* ★ N64：**未来时间戳不许印成负数年龄**。实测（探针 L3，`at` 超前一年）人看的那页写着
    *   「最近一轮：第 1 轮，**-2284.9 小时前**」—— 对着这句话读不出"到底什么时候跑的"：

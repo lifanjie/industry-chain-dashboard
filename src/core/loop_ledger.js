@@ -566,6 +566,11 @@ function startBlockedFacts(led, opts) {
 function attentionItems(led, opts) {
   const o = opts || {}, rounds = (led && led.rounds) || [], win = rounds.slice(-(o.windowSize || 10));
   const need = [];
+  /* ★ N258：**当前这把锁读不到**要进聚合面 —— 它意味着**每一次真跑都会被拒**（退出码 4），
+   *   而此前它只出现在明细行与 `--json` 的 `lock` 字段里 ⇒ 只看 `needsHuman` 的无人值守会读成"没人需要看"、
+   *   一直空转到人来（与 N90「证据包缺失」/ N132「blocked 轮次」同一课）。⚠ 只在**读不到**时报：
+   *   "有实例在跑"是**正常**，不该每轮喊人（N58 的老现场纪律）。 */
+  if (o.lockUnreadable) need.push("并发锁**读不到** ⇒ **每一次真跑都会被拒**（退出码 4）：" + o.lockUnreadable + "；确认没人在跑之后用 `--break-lock` 显式接管");
   /* ★ N60：**一轮都没有**也要报 —— 空台账的真话是"循环从来没跑过 / 数据根指错了"，
    *   而 `attentionItems([])` 返回空数组会被下游读成"一切正常"（给脚本用的 `needsHuman:false` 尤其危险）。
    *   ★ N91：但**损坏**的台账也会读成"空"—— 那时说"从没跑过 / 数据根指错了"是**归错因**（实测）：
@@ -575,11 +580,11 @@ function attentionItems(led, opts) {
     const t = o.ledgerTrouble || {};
     /* ★ N256：**读不到**（路径是目录 / 没权限 / EISDIR）与**损坏**是两回事，与**从没跑过**更不是一回事 ——
      *   三种都要说清"该去看什么"：读不到 ⇒ 看路径与权限（**不会有** `.corrupt-*` 留证）；损坏 ⇒ 看留证/原件；空 ⇒ 去跑或改 `--dir`。 */
-    return [t.unreadable
+    return need.concat([t.unreadable
       ? "台账**读不到**（" + t.unreadable + "）⇒ 本轮按**空台账**读，**这不代表循环没跑过**（别据此重跑或改数据根）——去看那个路径是不是个目录、或有没有权限；⚠ 这种情形**不会有** `.corrupt-*` 留证"
       : t.corrupt
       ? "台账**损坏**（" + t.corrupt + "）⇒ 本轮按**空台账**读，**这不代表循环没跑过**（别据此重跑或改数据根）——去看原件 / `.corrupt-*` 留证"
-      : "台账里**一轮都没有**（循环从没跑过，或者数据根指错了）"];
+      : "台账里**一轮都没有**（循环从没跑过，或者数据根指错了）"]);   /* ★ N258：`need` 里已经有"并发锁读不到"那条 —— 空台账**不能把它吞掉** */
   }
   /* ★ N73：**先答"还有没有人在看"**（调用方给了时钟才算；见 `stalenessItem()` 的注释）。 */
   const stale = stalenessItem(rounds, Number(o.now), Number(o.staleDays) || 5);

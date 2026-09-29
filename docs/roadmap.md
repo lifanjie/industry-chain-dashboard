@@ -1455,3 +1455,35 @@ require 的路径若**解析到已知源码模块**，就是源码不是数据�
 **还剩**：① `loop_verify.js` 的棘轮基线仍 207 ⇒ **偏松**（收紧要 `lint --baseline`，红线：先问人）；
 ② 「产物前进」的 `ok` 是否收紧成"全部产物都前进"（改回滚行为，需真实对照）；③ 服务进程仍跑旧代码（重启由用户决定）；
 ④ `assert-counts` 的 8 个偏松基线；⑤ 待人工三项（`ws-size` claim 改靶 / `--dry` 第三种"不可用"退出码 / 套件拆分基线）。
+
+---
+
+## 四百五十三、并发锁「读不到」曾被当成「没有锁」⇒ 那个数据根上**没有互斥**（N258）（2026-09-30）
+
+**观测到的数字**（判据：`loop_lock.readLock/acquire` 直调 + `node scripts/loop.js --status [--json] --dir=<临时根>`）
+
+| `loop.lock` 的状态 | `readLock` | `acquire`（真跑的闸门） | 人看面 | 机器面 |
+|---|---|---|---|---|
+| **不存在**（正常） | `exists:false / ok:true` | **`ok:true`**（自己写一把） | 「并发锁：**没有**（此刻没有实例在持有这把锁）」 | `lock.exists:false` |
+| **是个目录**（EISDIR ⇒ **读不到**） | 旧：`exists:false / ok:true`（**与"不存在"逐字相同**） | 旧：`{ok:false, held:false, writeFailed:true}` ⇒ 落到 N127 的「取不到锁 ≠ 有人在跑」**照样开跑** ⇒ **该数据根上没有互斥** | 旧：「**没有**」（**假话**） | 旧：`needsHuman` 里**没有**这条 |
+| 同上（改后） | `exists:null / ok:false / error:"锁文件**读不到**（EISDIR…）"` | **`{ok:false, held:true, unreadable:true}`** ⇒ 真跑**拒绝开跑**（退出码 4） | 「⚠ 并发锁：锁文件**读不到**（…）（**判不了**谁在用 ⇒ 真跑会拒绝开跑，要人确认后用 `--break-lock`）」 | `lock.exists:null + unreadable:true`，且 `attention` 点名「并发锁**读不到** ⇒ **每一次真跑都会被拒**（退出码 4）」 |
+| **内容坏**（JSON 解析失败） | `exists:true / ok:false`（**这半本来就对**） | 拒绝开跑 | 「锁文件读不出来（…）」 | 已有 |
+
+**病因**：`readLock` 的 `catch (e) { return { exists:false, ok:true, … } }` —— **访问性**读失败（EISDIR/EACCES/ENOTDIR）
+与"没有锁"折成同一个返回值；而该函数**自己的注释**就写着"**读不出来**要能与'没有锁'区分开"（此前只对 JSON 坏那半做到了）。
+连锁两处：`acquire` 的 `if (!cur.exists)`（把 `exists:null` 也当"没有锁 ⇒ 我写一把"）与 `scripts/loop.js` 的
+`lockFacts`/人看行（`!exists` 排在 `unreadable` 之前 ⇒ 印「没有」）。
+
+**改法**（与 N255/N256 同一纪律）：`readLock` 只对 **ENOENT** 说"没有"，其余读失败给 **`exists:null`（判不了）+ `ok:false`**；
+`acquire` 与 `lockFacts` 都把 **`ok:false` 判在"没有"之前**（`--break-lock` 仍可显式接管）；人看行同样把 `unreadable` 档提前；
+并把"当前这把锁读不到"**进聚合面**（`attentionItems`，`needsHuman` 随之 true）——
+⚠ 那句要放在**空台账早返回之前**（`return need.concat([...])`），否则"空台账 + 坏锁"会把锁那条吞掉（本轮实测踩到）。
+
+**判据/证据**：`node test/test_loop_cli.js` ⇒ **74 项全通过**（72 → +2）；
+**负向对照实测**：把 `readLock` 的 catch 还原成旧写法 ⇒ 两条**同时红**，实测症状正是旧行为
+（`readLock={"exists":false,"ok":true}`、`acquire(坏锁)={"ok":false,"held":false,"writeFailed":true}`、人看「**没有**」）。
+其余 11 个环路套件绿（80/100/76/81/111/58/97/55/25/41/31）· `lint` ✓ · `npm run check` ⇒ **退出码 0**。
+
+**还剩**：① `loop_verify.js` 的棘轮基线仍 207 ⇒ **偏松**（收紧要 `lint --baseline`，红线：先问人）；
+② 「产物前进」的 `ok` 是否收紧成"全部产物都前进"（改回滚行为，需真实对照）；③ 服务进程仍跑旧代码（重启由用户决定）；
+④ `assert-counts` 的 8 个偏松基线；⑤ 待人工三项（`ws-size` claim 改靶 / `--dry` 第三种"不可用"退出码 / 套件拆分基线）。

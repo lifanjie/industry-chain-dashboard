@@ -1108,6 +1108,18 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N258（并发锁**读不到**曾被当成**没有锁** ⇒ 那个数据根上**没有互斥**；2026-09-30）**：
+  ① 实测：`loop.lock` **是个目录**（EISDIR ⇒ 读不到）时 `readLock` 给 `exists:false / ok:true`（**与"不存在"逐字相同**）⇒
+  `--status` 印「并发锁：**没有**（此刻没有实例在持有这把锁）」（**假话**）；更糟的是 `acquire` 顺着"没有锁 ⇒ 我写一把"、
+  写失败又落到 N127 的「**取不到锁 ≠ 有人在跑**」⇒ **照样开跑** ⇒ 该数据根上**没有互斥**。
+  ② 病因：`readLock` 的 `catch` 把**访问性**读失败（EISDIR/EACCES/ENOTDIR）与 ENOENT 折成同一个值 ——
+  而该函数**自己的注释**就写着"读不出来要能与没有锁区分开"（此前只对 JSON 坏那半做到了）。
+  ③ 改法：只对 **ENOENT** 说"没有"，其余给 **`exists:null`（判不了）+ `ok:false`**；`acquire` 与 `lockFacts` 把 `ok:false`
+  **判在"没有"之前**（`--break-lock` 仍可显式接管）；人看行同样把 `unreadable` 档提前；
+  "当前这把锁读不到"**进聚合面**（`attentionItems` ⇒ `needsHuman:true`），⚠ 那句必须在**空台账早返回之前**
+  （`return need.concat([...])`）否则"空台账 + 坏锁"会吞掉它（本轮实测踩到）。
+  ④ 判据：`test_loop_cli.js` 72 → **74 项全通过**；**负向对照实测**：还原 `readLock` 的 catch ⇒ 两条同时红
+  （`exists:false/ok:true`、`acquire` 落到 `writeFailed`⇒照样跑、人看「没有」）。
 - **N257（扫源码时**读不到的目录**被静默跳过 ⇒「该重启」这条**漏报**；2026-09-30）**：
   ① 实测（注入假 fs 调 `observe({dir, root}, {fs, pidAlive})`）：**能都读** ⇒ `newer 1 / stale true` + **warn「旧代码」**；
   **`src/core` 读不到**（EACCES）⇒ `newer 0 / stale false` ⇒ **"该重启"漏报**，而诊断里**没有这条**（`src` 读不到同理）。

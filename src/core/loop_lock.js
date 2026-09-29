@@ -54,8 +54,15 @@ function readLock(dir, deps) {
   const o = deps || {}, fsx = o.fs || require("fs");
   const p = lockPath(dir, o);
   let raw = null;
+  /* ★ N258：**"没有锁"（ENOENT）≠"锁读不到"（EISDIR/EACCES/…）** —— 旧实现一律 `exists:false, ok:true`，
+   *   于是 `--status` 对"锁路径是个目录"也印「**没有**（此刻没有实例在持有这把锁）」（**假话**，实测），
+   *   而 `acquire` 会顺着"没有锁 ⇒ 我写一把"往下走、写失败又落到 N127 的"取不到锁 ≠ 有人在跑"**照样开跑**
+   *   ⇒ 这个数据根上**没有互斥**而两个面都说"没有锁"。上面那句注释的承诺（读不出来要能区分）此前只有 JSON 坏那半做到了。 */
   try { raw = fsx.readFileSync(p, "utf8"); }
-  catch (e) { return { exists: false, ok: true, path: p, data: null, raw: null, error: null }; }
+  catch (e) {
+    if (e && e.code === "ENOENT") return { exists: false, ok: true, path: p, data: null, raw: null, error: null };
+    return { exists: null, ok: false, path: p, data: null, raw: null, error: "锁文件**读不到**（" + String((e && e.message) || e) + "）" };   /* exists:null = **判不了**（ENOTDIR 时路径根本不存在、EISDIR 时它在但不是文件）⇒ 不编真假 */
+  }
   try {
     const j = JSON.parse(raw);
     if (!j || typeof j !== "object" || Array.isArray(j)) throw new Error("形状不是对象");
@@ -110,6 +117,10 @@ function acquire(dir, deps) {
   const write = (obj) => { try { fsx.writeFileSync(p, JSON.stringify(obj, null, 1), "utf8"); return true; } catch (e) { return false; } };
 
   const cur = readLock(dir, o);
+  /* ★ N258：**"锁读不到"必须在"没有锁"之前判** —— 否则 `!cur.exists` 会把 `exists:null`（判不了）也吞进
+   *   "没有锁 ⇒ 我写一把"，写失败再落到调用方的"取不到锁 ≠ 有人在跑 ⇒ 继续跑" ⇒ **这个数据根上没有互斥**。
+   *   现在：读不到 ⇒ 拒绝开跑（`unreadable:true`，调用方照 N127 明说"判不了就不动"），只有显式 `--break-lock` 才接管。 */
+  if (!cur.ok && !o.breakLock) return { ok: false, path: p, why: cur.error, holder: null, held: true, unreadable: true };
   if (!cur.exists) return write(mine()) ? { ok: true, path: p, holder: null, broke: null, brokeWhy: "" }
     : { ok: false, path: p, why: "锁文件写不出来：" + p, holder: null, held: false, writeFailed: true };
   const old = cur.data || {};   /* ⚠ 读不出来时 `cur.data` 是 null ⇒ 后面一律走 `old`（本轮探针实测会在这里抛） */

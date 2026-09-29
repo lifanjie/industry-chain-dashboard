@@ -75,6 +75,24 @@ chk("★ N256：台账读不到 ⇒ 人看面点名「读不到」并明说「**
 chk("★ N256 负向（不许把常态报成故障）：**没有台账**（新数据根）⇒ 仍是「一轮都没有 / 从没跑过」、`ledgerError` 为 **null**，且**不许**出现「读不到」",
   !/读不到/.test(txt(rStat)) && jSj.ledgerError === null && (jSj.attention || []).some(x => /一轮都没有/.test(x)) && !(jSj.attention || []).some(x => /读不到/.test(x)),
   "空根 attention=" + JSON.stringify(jSj.attention) + " ｜ ledgerError=" + JSON.stringify(jSj.ledgerError));
+
+/* ---------------- 3c. ★ N258：并发锁**读不到** ≠ 没有锁（形状读完就结束） ---------------- */
+sec("3c. ★ N258：`loop.lock` **读不到**（EISDIR）不许说成「没有锁」，且真跑必须被**拒**（不许「没有互斥」照样跑）");
+const LK258 = require(P("src", "core", "loop_lock.js"));
+const dLock = path.join(tmp, "badlock"); fs.mkdirSync(path.join(dLock, "loop.lock"), { recursive: true });   /* 锁路径是目录 ⇒ readFileSync 必失败 */
+const rLk = LK258.readLock(dLock, {}), aLk = LK258.acquire(dLock, {}), aAbsent = LK258.acquire(dEmpty, { pid: 999999 });
+const rLkS = run(["--status", "--dir=" + dLock]), tLk = txt(rLkS);
+const jLk = parseJson(run(["--status", "--json", "--dir=" + dLock]).stdout);
+chk("★ N258：`readLock` 把「读不到」与「没有锁」分开（`exists:null / ok:false`，旧实现是 `exists:false / ok:true`），且 `acquire` 因此**拒绝**在坏锁上开跑（`held:true, unreadable:true`）—— 旧实现落到 N127 的「取不到锁 ≠ 有人在跑」**照样跑**（该数据根上没有互斥）",
+  rLk.exists === null && rLk.ok === false && /读不到/.test(String(rLk.error)) &&
+  aLk.ok === false && aLk.held === true && aLk.unreadable === true && !aLk.writeFailed &&
+  aAbsent.ok === true,
+  "readLock=" + JSON.stringify({ exists: rLk.exists, ok: rLk.ok }) + " ｜ acquire(坏锁)=" + JSON.stringify({ ok: aLk.ok, held: aLk.held, unreadable: aLk.unreadable, writeFailed: !!aLk.writeFailed }) +
+  " ｜ acquire(空根)=" + JSON.stringify({ ok: aAbsent.ok }));
+chk("★ N258：两个面都不许说「没有锁」——人看面印「锁文件**读不到**（…）（**判不了**谁在用 ⇒ 真跑会拒绝开跑…）」；机器面 `lock.unreadable:true` + `attention` 里点名「每一次真跑都会被拒（退出码 4）」（旧实现：`needsHuman:false`、两面都是「没有」）",
+  !/并发锁：\*\*没有\*\*/.test(tLk) && /并发锁：锁文件\*\*读不到\*\*/.test(tLk) &&
+  !!jLk && jLk.lock && jLk.lock.unreadable === true && jLk.needsHuman === true && (jLk.attention || []).some(x => /并发锁\*\*读不到\*\*/.test(x) && /退出码 4/.test(x)),
+  "人看：" + ((tLk.split("\n").filter(l => /并发锁/.test(l))[0] || "（没有这一行）").trim().slice(0, 60)) + " ｜ 机器 needsHuman=" + (jLk && jLk.needsHuman) + " attention=" + JSON.stringify((jLk && jLk.attention) || []).slice(0, 90));
 const rAj = run(["--list-actions", "--json"]), jAj = parseJson(rAj.stdout);
 chk("★ N61：`--list-actions --json` ⇒ 整体可解析，每个动作都带 `id/kind/risk/writesBaseline/mayHaveSideEffects`",
   rAj.status === 0 && !!jAj && jAj.actions.length >= 6 && jAj.actions.every(a => a.id && a.kind && a.risk && typeof a.writesBaseline === "boolean" && typeof a.mayHaveSideEffects === "boolean"),
