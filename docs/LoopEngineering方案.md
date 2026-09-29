@@ -1055,6 +1055,17 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N204（拆 `test_dashboard.js`：§8o+§8p 整块搬进新套件 `test_dashboard_modules.js`；2026-09-29，用户授权）**：
+  动机：`test_dashboard.js` 贴死长度棘轮（3149 = 3145+5，零余量），而它还要做「数据缺一份也判得了」的分档
+  （实测数据未生成态：8 条假红 + 1 处崩）—— 本仓纪律是"热点文件只许拆分"。
+  做法：搬**一个自包含的 IIFE**（原第 2458–2831 行：§8o 补盲区四模块 + §8p `picks_regime`/`sentiment_ledger`），
+  **逐字照搬、判据一字不改**；它只用到 `fs/path/DIR/chk/section`（逐行扫过：无 `await`、无重型装配）⇒ 新文件把这几样立起来即可。
+  数字：`test_dashboard.js` **3149 → 2777**（从此低于基线 3145 ⇒ **368 行余量**）；新文件 402 行；项数对得上
+  **519 + 71 = 590**（拆分前 590）。已接进 `npm run check`（31 条命令）与 `deploy/ci.sh`。
+  两处基线各记一次（用户授权 + 文档化通道 + 写明数字）：`constraints` 断言站点 dashboard **616→554** ＋ 新文件 **72**
+  = **626**（比基线多 10 = N180–N184 那批新增）；`assert_counts` 运行期 dashboard **588→519** ＋ 新套件 **71**。
+  判据：两个套件各自全通过；`assert_counts` **26 个套件全部未下降**；`constraints --check` 通过；`npm run check` ⇒ exit 0。
+  下一轮：用这 368 行余量做 dashboard 数据分档（loadVM 判定 + 已量出的 8 条站点）。
 - **N203（收尾跑**全套** `test_picks.js`（≈21 分钟）：3 条红 —— 两条是**判据的靶子/前提过期**；2026-09-29）**：
   观测量：整套 ⇒ **✗ 3 项 / ✓ 749 项**（最慢三节：12 方法论 372s · 11c 大盘基准 357s · 11i4 非重叠 t 85s）。
   ① `✗ test_dashboard RUNTIME 集含 picks_data.js`：判据在找**手抄副本**（`RUNTIME = new Set([…`），而 **N183 已把那份名单删掉**

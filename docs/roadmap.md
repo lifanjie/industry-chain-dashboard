@@ -1171,3 +1171,31 @@ hint: … }`（与既有 `stockPayload` 同一句话收口）—— 裸数据根
 `test_dashboard.js`（同批，先拆文件/分档）；③ `test_constraints.js`（clone 上 `lint` 的 4 处 **claim 层假红**）；
 ④ 待拍板剩两条（拆 `test_dashboard.js` / CLI 级虚拟仓库）；⑤ 上游数据侧与第 46 轮 `failed` 不变。
 
+## 四百〇二、拆 `test_dashboard.js`：§8o+§8p 整块搬进新套件 `test_dashboard_modules.js`（N204）（2026-09-29，用户授权）
+
+**为什么**：`test_dashboard.js` 贴死长度棘轮（**3149 = 基线 3145 + 容差 5**，零余量），而它还要做
+「数据缺一份也判得了」的分档（今天量过：数据未生成态 **8 条假红 + 1 处崩**）—— 本仓纪律是"热点文件只许拆分"。
+
+**怎么拆（机械、可核）**：搬的是**一个自包含的 IIFE**：原文件 **第 2458–2831 行**（§8o 补盲区四个模块 +
+§8p 拆出的 `picks_regime`/`sentiment_ledger`），**逐字照搬、判据一个字没改**；它只用到
+`fs`/`path`/`DIR`/`chk`/`section`（逐行扫过：**没有** `await`、没有 `snap`/`CODES`/页面标记等重型装配），
+所以新文件只需把这几样显式立起来 —— 与仓库既有 helper 的形状一致（`_loop_fixtures.js` 那一路）。
+
+**数字**：`test_dashboard.js` **3149 → 2777 行**（低于基线 3145 ⇒ 从此有 **368 行余量**）；新文件
+`test/test_dashboard_modules.js` **402 行**。两边的项数**对得上**：`519 + 71 = 590`（= 拆分前 dashboard 的 590）。
+新套件已接进 `npm run check`（**31 条命令**）与 `deploy/ci.sh`（CI 一致性门要求两边都在）。
+
+**两处基线各记了一次（都经用户授权 + 都用文档化的"这是搬走不是删"通道 + 写明数字）**：
+· `constraints_baseline.json`：断言站点 `test_dashboard.js` **616 → 554**、新增 `test/test_dashboard_modules.js` **72**
+  ⇒ 合计 **626**（比基线还多 10，那 10 是 N180–N184 那批新增的站点）；命令：`CONSTRAINTS_ALLOW_GATE_WEAKEN=1 node scripts/constraints.js --update --reason="…"`。
+· `assert_counts.json`：运行期项数 `test/test_dashboard.js` **588 → 519**、新套件 **71**（入基线）；
+  命令：`ASSERT_COUNTS_ALLOW_WEAKEN=1 node scripts/assert_counts.js --update --reason="…"`。
+
+**判据**：`node test/test_dashboard_modules.js` ⇒ **71 项全通过**；`node test/test_dashboard.js` ⇒ **519 项全通过**；
+`node scripts/assert_counts.js` ⇒ **26 个套件全部未下降**；`node scripts/constraints.js --check` ⇒ **通过**；
+`npm run check` ⇒ **exit 0**。
+
+**还剩什么**：① **下一轮用这 368 行余量做 dashboard 的数据分档**（loadVM 缺失判定 + 已量出的 8 条站点判不了）；
+② `test_ai.js` 的数据分档（要压 20+ 行，现在也有了腾挪空间）；③ `test_constraints.js`（clone 上 `lint` 的 4 处
+**claim 层假红** —— 属"要动基线"，未获授权，仍留红）；④ CLI 级虚拟仓库那条待拍板；⑤ 上游数据侧与第 46 轮 `failed` 不变。
+

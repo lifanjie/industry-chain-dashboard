@@ -14,6 +14,7 @@
 #   ⇒ **在服务器上手工跑**（部署包口径：NEVER ∪ RUNTIME_OPTIONAL 不在包里）实测 24 个套件里 20 个项数完全一致，
 #   `test_cyq.js` 掉 23 项（两段 `skipCheck` 包着的块）、`test_ai.js` 多 1 项；本仓的项数棘轮只在**开发机**（数据齐全）跑。）：
 #   test_dashboard  静态一致性 + 前端/数据健康 + 打包链
+#   test_dashboard_modules  从 test_dashboard 拆出的**模块级离线断言**（history_export / history_backfill / picks_regime / sentiment_ledger）
 #   test_auth       鉴权/会话（自带临时数据目录与 HTTP 服务，**不需要服务在跑**）
 #   test_delegation 事件委托层语义（内联 on* 清零后的接线契约）
 #   test_cyq/ai/futures   三条专项链
@@ -76,6 +77,7 @@ run "结构体检"          node scripts/structure_audit.js --check
 
 if [ "$FAST" = "0" ]; then
   run "看板套件"        node test/test_dashboard.js
+  run "看板模块套件"    node test/test_dashboard_modules.js
   run "两融复核套件"    node test/test_sectors_verify.js
   run "新浪资金流契约"  node test/test_sina_flow.js
   run "上游限流止损"    node test/test_snapshot_backoff.js
