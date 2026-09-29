@@ -1434,3 +1434,32 @@ CLI 级虚拟仓库要不要建）；② 本轮**只改了"说法"，没改行�
 
 **还剩什么**：① 上面"同类残留"6 个套件；② 4 处 claim 层假红需人拍板（改基线/claim，或正式把"结构门禁也要求数据齐全"写进文档）；
 ③ 三条待拍板（拆 `test_dashboard.js` / 逐维夹具常驻化 / CLI 级虚拟仓库）不变；④ 上游数据侧与第 46 轮 `failed` 不变。
+
+## 三百九十一、环路三套本不该依赖本机数据：`loop_report` / `loop_cli` / `loop_cleanup` 在真 clone 上崩或判红（N192）（2026-09-29）
+
+**观测**（沿用 N191 那份真 clone 夹具，先把"同类残留"里的**环路三套**做完）：修前 ——
+`loop_report` **崩**（`TD.dates()` 为 null ⇒ `.map`，第 245 行）、`loop_cli` **1 项红**（§N98 对照读真台账 ⇒ `rootDirs.total=0`）、
+`loop_cleanup` **3 项红**（N96 对照要"有存档的真数据根"、N92 两条比真 `data/loop_briefs`/`dist`/`backups` 的文件名集合）。
+这三套的章程都是"虚拟仓库注入"，本不该依赖本机数据。
+
+**改了什么**（一律"判不了就登记判不了"或"把前提写进判据"，不放松判据）：
+1. `test_loop_report.js`：新增 `CAL_OK` / `CAL26` / `NOCAL`，N33 的**五个**站点（含"伪造日历"那条端到端）在没日历时判不了；
+   N42 两条真台账自洽 ⇒ 没台账判不了；**N153 负向那条重写成状态无关**：成因与计数**两个方向都不许编**
+   （`droppedByFocus>0 ⇒ 该出现`、`=0 ⇒ 不许出现`）＋减法账把 `droppedByFocus` 一起核 —— 旧判据的前提是
+   "本机计划里**恰好**没有非 data 动作"，实测 clone 上 `planAll=14 = plan 0 + skip 13 + **focus 1**` ⇒ 假红。
+2. `test_loop_cli.js`：§N98 对照 —— 真 `data/loop_log.json` 不在就判不了（对照的靶子不存在）。
+3. `test_loop_cleanup.js`：N96 对照 —— 真数据根里没有逐日存档就判不了；N92 两条 —— 真 `loop_briefs`/`dist`/`backups`
+   不存在时，判据**退成更强的那条**「跑完也没在真数据根里造出东西」（既不是放行、也不是判不了）。
+
+**实测**：三套件**两态都全通过**（`loop_report` **110 项**、`loop_cli` **29 项**、`loop_cleanup` **34 项**，本仓与 clone 各一遍 exit 0）；
+真 clone 上 `assert_counts` 违例 **13 → 7**、崩的套件 **6 → 3**（`dashboard`/`constraints`/`ai`）＋ `futures` 112→110；
+本仓 `npm run check` ⇒ **exit 0**。⚠ `test_loop_report.js` 795 → **798 行**（**未入长度基线** ⇒ 硬上限 800，只剩 2 行）。
+
+**还剩什么**：
+① `test_dashboard.js`（load 期 `PUB` 兜底指仓库根 ⇒ `ENOENT …/fin_data.js`）；
+② `test_constraints.js`（clone 上 `npm run lint` 的 **4 处 claim 层假红** ⇒ **要人拍板**，见 N191）；
+③ ★ **`test_ai.js` 的崩点在生成代码里**：数据未生成时 `PC.pickDay(ctx, …)` 抛在 `src/core/picks_screen.js:47` 的
+   `stocks.forEach`（`ctx.stocks === undefined`）—— 也就是说**那台机器上 AI 接口会 500**，而不是说一句"数据未生成"
+   （本轮只记录了位置，没改生成代码）；
+④ `test_futures.js` 112→110（2 项随数据消失，未定位到具体站点）；
+⑤ 三条待拍板（拆 `test_dashboard.js` / 逐维夹具常驻化 / CLI 级虚拟仓库）不变；⑥ 上游数据侧与第 46 轮 `failed` 不变。

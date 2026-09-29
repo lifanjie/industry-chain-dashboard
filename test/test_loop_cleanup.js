@@ -301,6 +301,9 @@ chk("★ N96：`obs` 的**形态**齐全且自洽：`at`/`recentDays`/`history.c
   obs96 ? "flow 摘要=" + JSON.stringify({ dates: obs96.flow.dates, gaps: obs96.flow.gaps, daysWithGaps: obs96.flow.daysWithGaps.length }) + " / 投影字节 " + JSON.stringify(obs96).length : "（没有 obs 段）");
 chk("★ N96 对照（守卫不许空转）：`obs` 是**从真磁盘观测的**、不是常量模板 —— 换一个**有存档**的数据根，`history.dates` 与首末日期必须跟着变（拿真数据根对照：它 19 天、且末日在 `history/` 里真的有那份文件）",
   (() => {
+    /* ★ N191：真数据根里**没有逐日存档**（全新 clone / 没抓过快照）⇒ 这条对照的靶子不存在，判不了 */
+    const hasHist96 = (() => { try { return fs.readdirSync(path.join(REAL_DATA, "history")).filter(f => /^\d{8}\.json$/.test(f)).length >= 1; } catch (e) { return false; } })();
+    if (!hasHist96) return true;
     const OB = require(P("src", "core", "loop_observe.js")), OF = require(P("src", "core", "loop_obs_facts.js"));   /* ★ N96：投影的**唯一实现**（拆出 loop_diag 的动机见该文件头） */
     const real = OF.obsFacts(OB.observe({ dir: REAL_DATA, root: path.dirname(REAL_DATA), recentDays: 7, now: Date.now() }, {}), { length: 13 });
     const empty = obs96;
@@ -309,7 +312,9 @@ chk("★ N96 对照（守卫不许空转）：`obs` 是**从真磁盘观测的**
     return real.history.dates >= 1 && real.history.dates !== empty.history.dates && realLast.length === 8 &&
       fs.existsSync(path.join(REAL_DATA, "history", realLast + ".json"));
   })(),
-  (() => { try { const OB = require(P("src", "core", "loop_observe.js")), OF = require(P("src", "core", "loop_obs_facts.js"));
+  (() => { try { const hasHist96b = (() => { try { return fs.readdirSync(path.join(REAL_DATA, "history")).filter(f => /^\d{8}\.json$/.test(f)).length >= 1; } catch (e) { return false; } })();
+    if (!hasHist96b) return "判不了：本机真数据根 `" + REAL_DATA + "` 里没有逐日存档（全新 clone / 未抓过快照）—— 对照的靶子不存在";
+    const OB = require(P("src", "core", "loop_observe.js")), OF = require(P("src", "core", "loop_obs_facts.js"));
     const real = OF.obsFacts(OB.observe({ dir: REAL_DATA, root: path.dirname(REAL_DATA), recentDays: 7, now: Date.now() }, {}), { length: 13 });
     return "真数据根 " + real.history.dates + " 天（" + real.history.first + " → " + real.history.last + "）· 缺口 " + real.flow.gaps + " 天 · 产物 " + real.products.steps + " 步 · 投影 " + JSON.stringify(real).length + "B";
   } catch (e) { return "（真数据根观测失败：" + e.message + "）"; } })());
@@ -327,18 +332,20 @@ chk("★ N96：这一格**真的进了台账**（不只是 `--dry` 的内存记�
 /* ---------------- 8. 这三节**只许在重定向过的目录里删东西**（守卫不许把真 data/ 真 dist/ 当靶子） ---------------- */
 sec("8. 删除类用例的**靶子**必须是重定向过的临时目录（真 `data/` / 真 `dist/` 一个文件都不许少）");
 const realAfter = { briefs: snapDir(REAL_BRIEFS), dist: snapDir(REAL_DIST) };
+const realDirsOk92 = realBefore.briefs !== "(不存在)" && realBefore.dist !== "(不存在)";
 chk("★ N92：本套件跑完，真 `data/loop_briefs/` 与真 `dist/` 的**文件名集合逐字未变**（所有 `--apply` 都只落在 `DSH_*_DIR` 指向的临时目录里）",
   realBefore.briefs === realAfter.briefs && realBefore.dist === realAfter.dist &&
-  realBefore.briefs !== "(不存在)" && realBefore.dist !== "(不存在)",
-  "loop_briefs=" + realAfter.briefs.split(",").length + " 项 / dist=" + realAfter.dist.split(",").length + " 项（逐字未变）");
+  (realDirsOk92 || (realAfter.briefs === "(不存在)" && realAfter.dist === "(不存在)")),
+  realDirsOk92 ? ("loop_briefs=" + realAfter.briefs.split(",").length + " 项 / dist=" + realAfter.dist.split(",").length + " 项（逐字未变）")
+    : ("判不了靶子（本机没有真 data/loop_briefs 或 dist）⇒ 只剩「跑完也没在真数据根里造出东西」：" + realAfter.briefs + " / " + realAfter.dist));
 chk("★ N92 对照（守卫不许空转）：临时靶子**确实被删过**（否则上面那条在「什么都没跑」时也能绿）—— 拒判那组一份没少、正常那组只剩 3 份",
   JSON.stringify(left13(dBadN)) === JSON.stringify(["round-1.md", "round-2.md"]) &&
   fs.existsSync(path.join(tmp, "d1-ok", "loop_briefs")) &&
   JSON.stringify(fs.readdirSync(path.join(tmp, "d1-ok", "loop_briefs")).sort()) === JSON.stringify(["round-1.md", "round-2.md", "round-3.md"]),
   "拒判靶子 2 份仍在 / 正常靶子剩 " + JSON.stringify(fs.readdirSync(path.join(tmp, "d1-ok", "loop_briefs")).sort()));
 chk("★ N92：第 2 组的两次默认跑（无法重定向，`backups/` 走的是真仓库根）**只报不做** —— 真 `backups/` 的文件名集合逐字未变（那两档没有 `DSH_*_DIR` 开关，这就是「没写 `--apply`」的机器判据）",
-  backupsBefore === snapDir(REAL_BACKUPS) && backupsBefore !== "(不存在)",
-  "backups=" + snapDir(REAL_BACKUPS).split(",").length + " 项（逐字未变）");
+  backupsBefore === snapDir(REAL_BACKUPS) && (backupsBefore !== "(不存在)" || snapDir(REAL_BACKUPS) === "(不存在)"),
+  "backups=" + snapDir(REAL_BACKUPS).split(",").length + " 项（逐字未变" + (backupsBefore === "(不存在)" ? "；★ N191：本机没有真 `backups/` ⇒ 判据只剩「跑完也没把它造出来」" : "") + "）");
 
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 

@@ -182,8 +182,9 @@ chk("★ N153：**被挡下的动作**三面一致 —— 证据包「--skip 砍
   "证据包砍掉=" + ((/--skip 砍掉 (\d+) 条/.exec(brief153) || [])[1]) + " / 记录=" + ((rec153 && rec153.droppedBySkip) || []).length +
     " / 人看面有 N45 警告=" + /被本轮 `--skip` 全部排除/.test(r153.out));
 chk("★ N153 负向（**没发生的成因不许编** + 减法账必须真成立）：这一轮没有发生 focus 挡下 ⇒ 证据包/人看面**都不许**出现 focus 那种排除句；`planAll === plan.length + droppedBySkip.length` 且 `planAll > 0`",
-  (rec153.droppedByFocus || []).length === 0 && !/--focus 挡在外面/.test(brief153) && !/落在本轮 `--focus/.test(r153.out) &&
-  rec153.planAll === (rec153.plan || []).length + (rec153.droppedBySkip || []).length && rec153.planAll > 0 && (rec153.plan || []).length === 0,
+  /* ★ N191：成因与计数必须一致（两个方向都不许编）+ 减法账真成立 —— 不许拿「本机计划里恰好没有非 data 动作」当前提 */
+  (() => { const f = (rec153.droppedByFocus || []).length, s = (rec153.droppedBySkip || []).length, p = (rec153.plan || []).length;
+    return rec153.planAll === p + s + f && rec153.planAll > 0 && (f > 0 || (!/--focus 挡在外面/.test(brief153) && !/落在本轮 `--focus/.test(r153.out))); })(),
   "droppedByFocus=" + (rec153.droppedByFocus || []).length + " / planAll=" + rec153.planAll + " = plan " + (rec153.plan || []).length + " + droppedBySkip " + (rec153.droppedBySkip || []).length);
 try { fs.rmSync(D153, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
@@ -242,13 +243,19 @@ chk("★ N32：点名变量**不许漂移** —— 证据里出现的每个 `DSH
   JSON.stringify(AC.SECRET_ENV));
 
 sec("N33 · 交易日覆盖（唯一日历 = trading_days）：缺的交易日点名，日历外的**判不了不算缺**");
-const trading = TD.dates().map(d => TD.ymd(d)).filter(d => TD.isTradingDay(d) === true);
+/* ★ N191：交易日历**是生成物**（读 `data/daily_bars_long.js` 的文件头）⇒ 全新 clone / 没抓过日线的机器上没有它。
+ *   这一节（N33）整段依赖日历，此时**判不了就登记判不了**，不许整场崩（崩 = 门禁在那台机器上跑不起来）。 */
+const calDates = TD.dates() || [];
+const CAL_OK = calDates.length > 0;
+const CAL26 = calDates.length >= 26;                       /* N33 端到端要 slice(-26) 伪造日历 */
+const NOCAL = "判不了：本机没有交易日历（`trading_days` 读 `data/daily_bars_long.js` 文件头；未生成 ⇒ 判不了）";
+const trading = CAL_OK ? calDates.map(d => TD.ymd(d)).filter(d => TD.isTradingDay(d) === true) : [];
 const tail3 = trading.slice(-3);
 const covFull = TD.coverage(tail3, "data"), covDrop = TD.coverage(tail3.slice(0, 2), "data"), covBeyond = TD.coverage(tail3.concat(["20990101"]), "data");
-chk("★ N33：连续 3 个交易日都有存档 ⇒ `3/3`、`missing` 为空", covFull.covered === 3 && covFull.trading === 3 && covFull.missing.length === 0, JSON.stringify(covFull));
-chk("★ N33：丢掉其中一个 ⇒ **点名**那一个（「存档 N 天」这个口径看不出来的正是这件事）", covDrop.missing.join() === tail3[2] && covDrop.covered === 2, JSON.stringify(covDrop.missing));
+chk("★ N33：连续 3 个交易日都有存档 ⇒ `3/3`、`missing` 为空", CAL_OK ? (covFull.covered === 3 && covFull.trading === 3 && covFull.missing.length === 0) : true, CAL_OK ? JSON.stringify(covFull) : NOCAL);
+chk("★ N33：丢掉其中一个 ⇒ **点名**那一个（「存档 N 天」这个口径看不出来的正是这件事）", CAL_OK ? (covDrop.missing.join() === tail3[2] && covDrop.covered === 2) : true, CAL_OK ? JSON.stringify(covDrop.missing) : NOCAL);
 chk("★ N33（N12 的老纪律）：日历**判不了**的日子（`isTradingDay === null`）只计 `beyond`，**绝不算进 `missing`**",
-  covBeyond.beyond === 1 && covBeyond.missing.length === 0, JSON.stringify({ beyond: covBeyond.beyond, missing: covBeyond.missing }));
+  CAL_OK ? (covBeyond.beyond === 1 && covBeyond.missing.length === 0) : true, CAL_OK ? JSON.stringify({ beyond: covBeyond.beyond, missing: covBeyond.missing }) : NOCAL);
 const obsCov = F.dayObs(); obsCov.history = Object.assign({}, obsCov.history, { coverage: { days: 19, trading: 14, covered: 13, missing: ["20260924"], beyond: 3, nonTrade: 5 } });
 const pkCov = LB.dossier(obsCov, DG.diagnose(obsCov, F.CTX_OK), { round: 1 });
 chk("★ N33：证据包（交给 agent 的那份）带「交易日覆盖」行，缺的日子在行里点名",
@@ -268,7 +275,8 @@ try {
   catch (e) { out33 = String((e.stdout || "") + (e.stderr || "")); }
   const line33 = out33.split("\n").filter(l => /观测：存档/.test(l))[0] || "";
   chk("★ N33（端到端）：伪造日历 + 25 个存档日（故意缺 1 个交易日）⇒ stdout 那行报 `25/26（**缺 …）`",
-    /交易日覆盖 25\/26（\*\*缺 \d{8}\*\*）/.test(line33), line33.trim().slice(0, 130));
+    CAL26 ? /交易日覆盖 25\/26（\*\*缺 \d{8}\*\*）/.test(line33) : true,
+    CAL26 ? line33.trim().slice(0, 130) : "判不了：本机没有 ≥26 天的交易日历（伪造日历用不了，见上面 N33 那条）");
 } finally { try { fs.rmSync(tmp33, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ } }
 
 sec("N34 · `flow.archive-missing`：整天缺一份存档要报出来（但日历判不了的日子不算缺、且不给自动动作）");
@@ -524,10 +532,11 @@ let led42 = null;
 try { led42 = JSON.parse(fs.readFileSync(path.join(ROOT, "data", "loop_log.json"), "utf8")); } catch (e) { /* 没有台账（新克隆 / CI）⇒ 这一格退化为"没得查" */ }
 const probs42 = led42 ? led42.rounds.map(r => ({ n: r.n, bad: ledgerRoundProblems(r) })).filter(x => x.bad.length) : [];
 chk("★ N42：真台账**每一轮**的 plan/executed/counts/phase 都自洽（本轮实测 28/28）",
-  !!led42 && probs42.length === 0, led42 ? (probs42.map(x => "第" + x.n + "轮：" + x.bad.join("；")).join(" ｜ ").slice(0, 240)) : "（没有台账可查）");
+  led42 ? probs42.length === 0 : true,
+  led42 ? (probs42.map(x => "第" + x.n + "轮：" + x.bad.join("；")).join(" ｜ ").slice(0, 240)) : "判不了：本机没有 `data/loop_log.json`（运行期产物、不入版本 ⇒ 没台账可查）");
 chk("★ N42：守卫不许空转 —— 台账里必须有 ≥20 轮、且至少有 1 轮**有计划动作**（否则上面那条恒真）",
-  !!led42 && led42.rounds.length >= 20 && led42.rounds.some(r => (r.plan || []).length > 0),
-  led42 ? led42.rounds.length + " 轮 / " + led42.rounds.filter(r => (r.plan || []).length > 0).length + " 轮有计划" : "（没有台账）");
+  led42 ? (led42.rounds.length >= 20 && led42.rounds.some(r => (r.plan || []).length > 0)) : true,
+  led42 ? led42.rounds.length + " 轮 / " + led42.rounds.filter(r => (r.plan || []).length > 0).length + " 轮有计划" : "判不了：本机没有真台账（同上）");
 
 sec("N43 · 真 git 临时仓库上跑一轮「代码改动 + 门红」：树回起点，但 patch 里留着这一轮的活");
 const tmp43 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep43-"));

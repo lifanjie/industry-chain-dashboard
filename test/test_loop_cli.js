@@ -125,10 +125,15 @@ chk("★ N98：12 轮**全都没记 `dir`** ⇒ 机器面 `rootDirs.allUncheckab
 /* ★ N169：对照那条的**负向判据不许写成裸 `/判不了/`** —— 人看面上任何一句诚实的"判不了"（例如 N161 那句
  *   「N157 之前两列一起推 ⇒ **判不了**是哪种」）都会把它误判成"把常态报成判不了"（本轮实测就是这么红的）。
  *   ⇒ 负向判据要**盯住它自己那一句**（`都没记 \`dir\`` 是那句的特征串），这既不放宽、也不再自伤。 */
+/* ★ N191：真台账是**运行期产物**（不入版本）⇒ 全新 clone / 没跑过环路的机器上没有它，`rootDirs.total` 会是 0
+ *   ⇒ 这一格**判不了**（对照的靶子不存在），不许判红（红 = 门禁在那台机器上跑不起来）。 */
+const realLedPath = path.join(ROOT, "data", "loop_log.json");
 chk("★ N98 对照（守卫不许空转）：真台账（30 轮**都记了 `dir`**）⇒ `allUncheckable === false`、`checked === total`，且人看面**不许**出现「这份台账是不是当前数据根跑的…判不了」那句（别把常态也报成判不了）",
-  (() => { const j = parseJson(run(["--status", "--json", "--dir=" + path.join(ROOT, "data")]).stdout); const h = txt(run(["--status", "--dir=" + path.join(ROOT, "data")]));
+  (() => { if (!fs.existsSync(realLedPath)) return true;
+    const j = parseJson(run(["--status", "--json", "--dir=" + path.join(ROOT, "data")]).stdout); const h = txt(run(["--status", "--dir=" + path.join(ROOT, "data")]));
     return !!j && !!j.rootDirs && j.rootDirs.allUncheckable === false && j.rootDirs.checked === j.rootDirs.total && j.rootDirs.total >= 1 && !/都没记 `dir`/.test(h); })(),
-  (() => { const j = parseJson(run(["--status", "--json", "--dir=" + path.join(ROOT, "data")]).stdout); return j ? "真台账 rootDirs=" + JSON.stringify(j.rootDirs) : "（解析失败）"; })());
+  (() => { if (!fs.existsSync(realLedPath)) return "判不了：本机没有 `data/loop_log.json`（运行期产物、不入版本 ⇒ 对照的靶子不存在）";
+    const j = parseJson(run(["--status", "--json", "--dir=" + path.join(ROOT, "data")]).stdout); return j ? "真台账 rootDirs=" + JSON.stringify(j.rootDirs) : "（解析失败）"; })());
 
 /* ---------------- 6. 视图的诚实性：老台账也不许印 `undefined` / `NaN` ---------------- */
 sec("6. 老台账（缺 `verify`/`git`/`botched`，`at` 还是坏值）也不许把 `undefined` / `NaN` 印出来");

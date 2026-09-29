@@ -1053,6 +1053,22 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N192（环路三套本不该依赖本机数据：`loop_report`/`loop_cli`/`loop_cleanup` 在真 clone 上崩或判红；2026-09-29）**：
+  这三套的章程都是"虚拟仓库注入"，却各自读了本机数据 —— 修前：`loop_report` **崩**（`TD.dates()` null ⇒ `.map`，第 245 行）、
+  `loop_cli` **1 项红**（§N98 对照读真台账 ⇒ `rootDirs.total=0`）、`loop_cleanup` **3 项红**（N96 对照要"有存档的真数据根"；
+  N92 两条比真 `data/loop_briefs`/`dist`/`backups` 的文件名集合）。
+  修法：① `test_loop_report.js` 加 `CAL_OK`/`CAL26`/`NOCAL`，N33 五个站点（含"伪造日历"端到端）没日历时判不了；
+  N42 两条没台账判不了；**N153 负向那条重写成状态无关** —— 成因与计数**两个方向都不许编**（`droppedByFocus>0 ⇒ 该出现`、
+  `=0 ⇒ 不许出现`）＋减法账把 `droppedByFocus` 一起核（旧判据的前提是"本机计划里恰好没有非 data 动作"，实测 clone 上
+  `planAll=14 = plan 0 + skip 13 + focus 1` ⇒ 假红）；② `test_loop_cli.js` §N98 对照：没真台账就判不了；
+  ③ `test_loop_cleanup.js` N96 对照没逐日存档就判不了；N92 两条在真目录不存在时**退成更强的那条**
+  「跑完也没在真数据根里造出东西」。
+  实测：三套件两态都全通过（**110 / 29 / 34 项**，本仓与 clone 各一遍 exit 0）；真 clone 违例 **13 → 7**、崩的套件 **6 → 3**
+  （dashboard/constraints/ai）+ `futures` 112→110；本仓 `npm run check` ⇒ exit 0。⚠ `test_loop_report.js` 795 → **798 行**
+  （未入长度基线 ⇒ 硬上限 800）。
+  还剩：`test_dashboard.js`（load 期 `PUB` 兜底）、`test_constraints.js`（clone 上 lint 的 4 处 claim 层假红 ⇒ 要人拍板）、
+  ★ `test_ai.js` 的崩点**在生成代码里**（`PC.pickDay(ctx,…)` 在数据缺失时抛在 `src/core/picks_screen.js:47` 的 `stocks.forEach`
+  ⇒ 那台机器上 AI 接口会 500 而不是说一句"数据未生成"）、`test_futures.js` 112→110。
 - **N191（**真 clone** 上量门禁：17 处违例 / **9 个套件崩** —— 结构性检查的靶子不许是"当日数据在不在"；2026-09-29）**：
   夹具换了：不再用 `DSH_DATA_DIR` 重定向（那会让子进程继承同一个数据根，骗人），直接 `git clone --local` 一份真树再跑
   `node scripts/assert_counts.js` ⇒ **17 处违例、9 个套件崩**（dashboard/constraints/loop_calendar/loop_report/loop_cli/
