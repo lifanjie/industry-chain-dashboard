@@ -264,4 +264,33 @@ chk("★ N14（真数据）：把 chg 人为拧偏 0.5pp（模拟盘中口径）
   RD_OK ? (smSim && smSim.rate > IR.BAD_RATE) : true,
   RD_OK ? (smSim ? smSim.bad + "/" + smSim.n : "null") : "判不了：本机没有 0924 的存档与长历史 K 线（见上一条）");
 
+/* =========================================================================
+ * N245. `history_backfill.js` 的**参数面**：两种写法都认 + `--help`/未知标志在**抓取之前**停住
+ *   来历（实测 2026-09-30，第 200 轮）：① 我敲了 `--help`，旧实现静默忽略它、直接跑了**整套上游回填**
+ *   （3 个存档日 / ~270 次请求写进 `data/history/` —— 与 N232 的 `close_chain --only=` 同一族）；
+ *   ② 环路自己传的是 `--days=7 --conc=2 --pace=400`（`loop_act.js`），而旧解析只认**空格**形式
+ *   ⇒ 三个参数**全被静默丢掉**（临时数据根实测：等号形式「存档 **21** 个 | 并发 **4**」vs 空格形式「存档 **7** 个 | 并发 **2**」）
+ *   ⇒ R6 的"温和档"根本没生效（窗口 3 倍、并发 2 倍）。
+ *   ⚠ 这一节全程跑在**临时数据根**上（`DSH_DATA_DIR`）：既证明"停住时不写盘"，也不碰真存档、不打上游。
+ * ======================================================================= */
+sec("N245 · `history_backfill.js` 参数面：`--x=v` 与 `--x v` 都认；`--help` 退 0、未知标志退 2 且**不抓取不写盘**");
+const BF245 = path.join(require("os").tmpdir(), "loopcal245-" + process.pid);
+fs.mkdirSync(path.join(BF245, "history"), { recursive: true });
+fs.copyFileSync(P("data", "presets.js"), path.join(BF245, "presets.js"));
+["20260907", "20260908", "20260909", "20260910"].forEach(d => fs.writeFileSync(path.join(BF245, "history", d + ".json"), JSON.stringify({ date: d, stocks: {} }), "utf8"));
+const bf245 = (a) => require("child_process").spawnSync(process.execPath, [P("src", "server", "history_backfill.js")].concat(a), { encoding: "utf8", env: Object.assign({}, process.env, { DSH_DATA_DIR: BF245 }), timeout: 120000 });
+const tail245 = (r) => String((r.stdout || "") + (r.stderr || ""));
+const days245 = (r) => { const m = tail245(r).match(/存档 (\d+) 个 \| 并发 (\d+)/); return m ? m[1] + "/" + m[2] : "解析不出"; };
+const list245 = () => fs.readdirSync(path.join(BF245, "history")).sort().join(",") + " | " + fs.readdirSync(BF245).sort().join(",");
+const before245 = list245(), rEq245 = bf245(["--flow-gap", "--dry", "--days=2", "--conc=2"]), rSp245 = bf245(["--flow-gap", "--dry", "--days", "2", "--conc", "2"]);
+chk("★ N245：`--days=2 --conc=2`（**环路自己传的等号形式**）必须与空格形式**同效** —— 夹具里共 **4** 个存档日 ⇒ 两种都该报「存档 2 个 | 并发 2」（旧解析只认空格 ⇒ 等号形式静默回落成「21/7 天 + 并发 4」）",
+  days245(rEq245) === "2/2" && days245(rSp245) === "2/2" && fs.readdirSync(path.join(BF245, "history")).length === 4,
+  "等号=" + days245(rEq245) + " · 空格=" + days245(rSp245) + " · 夹具存档日=4");
+chk("★ N245：`--help` 退 **0**、未知标志退 **2**，两者都印用法；且**一个字节都不写**（临时根的文件清单前后完全一致 —— 旧实现会把 `--help` 当成「没给标志」直接开跑）",
+  bf245(["--help"]).status === 0 && /用法：node src\/server\/history_backfill\.js/.test(tail245(bf245(["--help"]))) &&
+  bf245(["--bogus"]).status === 2 && /用法：node src\/server\/history_backfill\.js/.test(tail245(bf245(["--bogus"]))) &&
+  bf245(["--days=2", "--bogus"]).status === 2 && list245() === before245,
+  "help 退出码=" + bf245(["--help"]).status + " · bogus 退出码=" + bf245(["--bogus"]).status + " · 目录前后一致=" + (list245() === before245));
+try { fs.rmSync(BF245, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+
 H.done();

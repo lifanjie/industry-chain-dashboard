@@ -13,14 +13,9 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
  *   ② 东财 push2his fflow kline（日级，lmt=100）→ 算 mainFlow/xlFlow/mainPct
  *   注：换手率/PE/市值 这几个字段历史接口不可得，回填行里为 null（不影响涨幅榜与资金流对比）。
  *
- * 用法：
- *   node history_backfill.js                  # 回填 history/ 下所有"覆盖不一致"的日期
- *   node history_backfill.js --dry            # 只统计缺口，不写文件、不抓取
- *   node history_backfill.js --days 10        # 只处理最近 10 个存档日
- *   node history_backfill.js --conc 4         # 并发（默认 4，腾讯接口请勿开太大）
- *   node history_backfill.js --no-flow        # 跳过东财资金流（东财受限时更快）
- *   node history_backfill.js --flow-gap      # 只补"行在但 mainFlow 空"的缺口（连续资金流信号依赖它）
- *   node history_backfill.js --file 20260914.json   # 只回填指定存档
+ * 用法（★ N245：`--x=v` 与 `--x v` **两种写法都认**；`--help` 退 0、**未知标志退 2**，两者都在**抓取之前**停住）：
+ *   node history_backfill.js [--dry] [--days N] [--file 20260914.json]   # 全量 / 只统计不写盘 / 只处理最近 N 日 / 单日
+ *   node history_backfill.js --flow-gap [--conc 2 --pace 400] [--no-flow]  # 只补"行在但 mainFlow 空"的缺口（并发/步频/跳过东财）
  *
  * 特性：
  *   - 幂等：某日某只已有记录就跳过；重复执行不会改变结果
@@ -28,26 +23,23 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
  *   - 保护：某日回填后仍缺标的 → 该日标记 partial:true（前端据此禁用对比）
  * ==========================================================================*/
 "use strict";
-const fs = require("fs");
-const https = require("https");
-const vm = require("vm");
-const path = require("path");
+const fs = require("fs"); const https = require("https");
+const vm = require("vm"); const path = require("path");
 
 const DIR = DATA;   /* 工程化 P4：DIR 的语义是「数据/台账目录」；代码一律走 require 相对路径 */
 const sinaFlow = require("../shared/sina_flow.js");   /* 新浪资金流 URL 的唯一实现（参数组合见该模块） */
 const HIST = path.join(DATA, "history");
 const args = process.argv.slice(2);
-const gi = (n, d) => { const i = args.indexOf(n); return i >= 0 ? parseInt(args[i + 1], 10) : d; };
-const HAS = n => args.indexOf(n) >= 0;
-const DRY = HAS("--dry");
-const NO_FLOW = HAS("--no-flow");
+const _val = (n) => { const eq = args.filter(a => a.indexOf(n + "=") === 0)[0]; if (eq) return eq.slice(n.length + 1); const i = args.indexOf(n); return i >= 0 ? args[i + 1] : null; };   /* ★ N245：`--days=7` 与 `--days 7` **两种都认** —— 环路传的是等号形式，而旧解析只认空格 ⇒ `--days/--conc/--pace` **全被静默丢掉**（实测 `--flow-gap --dry`：等号形式报「存档 21 个 | 并发 4」，空格形式报「存档 7 个 | 并发 2」）⇒ R6 的"温和档"根本没生效 */
+const gi = (n, d) => { const v = _val(n); return v == null ? d : parseInt(v, 10); };
+const HAS = n => args.indexOf(n) >= 0 || args.some(a => a.indexOf(n + "=") === 0);
+const DRY = HAS("--dry"); const NO_FLOW = HAS("--no-flow");
 const CONC = Math.max(1, Math.min(8, gi("--conc", 4)));
 const DAYS = gi("--days", 0);
 const FILE = (() => { const i = args.indexOf("--file"); return i >= 0 ? args[i + 1] : null; })();
 /* 步频与限流冷却：--pace 400 --conc 2 是实测不易触发 456 的稳健档；
  * 默认值偏保守，因为"失败后重试"比"一开始就慢"更贵。 */
-const PACE = Math.max(0, gi("--pace", 120));
-const THROTTLE_MS = Math.max(1000, gi("--throttle", 8000));
+const PACE = Math.max(0, gi("--pace", 120)); const THROTTLE_MS = Math.max(1000, gi("--throttle", 8000));
 /* 新浪资金流取多少条日记录。40 条 ≈ 8 周，覆盖 history_export 的 20 日窗口有余量 */
 const FLOW_DAYS = Math.max(5, gi("--flow-days", 60));
 const NEED_ROWS = 260;   // 每只抓多少行日K（覆盖年内交易日，保证窗口起始日也有"昨收"）
@@ -588,5 +580,7 @@ async function run() {
 module.exports = { run, loadPool, fetchOne, buildRow, isWeekend, isNonTradeDay, writeCoverage, countFlowMissing, countFlowSina };
 
 if (require.main === module) {
+  /* ★ N245：**`--help` 与未知标志必须在抓取之前停住** —— 实测 2026-09-30（第 200 轮）我敲了 `--help`，旧实现静默忽略它、直接跑了整套上游回填（3 个存档日 / ~270 次请求写进 `data/history/`）；与 N232 的 `close_chain --only=` 同一族。 */
+  if (HAS("--help") || HAS("-h") || args.some(a => /^--?[A-Za-z]/.test(a) && !/^--(dry|no-flow|conc|days|file|pace|throttle|flow-days|flow-gap|keepalive)(=|$)/.test(a))) { console.error("用法：node src/server/history_backfill.js [--dry] [--days N] [--file F] [--flow-gap] [--no-flow] [--conc N] [--pace MS] [--throttle MS] [--flow-days N]（`--help` 退 0、**未知标志退 2**；两者都在抓取之前停住：不抓取、不写盘）"); process.exit(HAS("--help") || HAS("-h") ? 0 : 2); }
   run().catch(e => { console.error("[backfill] 异常:", e); process.exit(1); });
 }
