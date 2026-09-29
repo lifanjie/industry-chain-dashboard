@@ -14,13 +14,16 @@
  *   ③ **部署/slim 口径**：只放 `pack_deploy.DATA` 里 `data/` 下的那些文件（＝部署包口径、缺 RUNTIME_OPTIONAL/
  *      BACKEND_DATA）—— 这正是 N190 实测到的那个状态（`test_cyq` 197→159）
  * 三套故意覆盖三种成因：`cyq`=整段跳过闸门 · `loop_calendar`=运行期产物/交易日历 · `futures`=`if/else` 闸门。
- * 代价实测 ≈4s（三套都很快；不追求覆盖全部套件 —— dashboard/ai 的同类要先拆文件/分档）。
+ * 第四套 `dashboard`（★ N205 加入，此前"要先拆文件/分档"才敢收）：它是**最大的**那套（554 个断言站点 /
+ *   519 项），原来在三态下分别表现为 ① 未生成＝**崩**（`ENOENT … fin_data.js`）② 部署口径＝514 项（`history/` 那 5 条整段消失）。
+ *   分档 + 「判不了也登记站点」改完之后三态都是 **519 项 / exit 0**（本脚本就是它的常驻守卫）。
+ * 代价实测 ≈4s → **≈16s**（三套很快；不追求覆盖全部套件 —— `ai` 的同类还没分档）。
  * ==========================================================================*/
 "use strict";
 const fs = require("fs"), path = require("path"), os = require("os"), { execFileSync } = require("child_process");
 const ROOT = path.resolve(__dirname, "..");
 const parseCount = require(path.join(ROOT, "scripts", "assert_counts.js")).parseCount;   /* 解析器只有一份 */
-const SUITES = ["test/test_cyq.js", "test/test_loop_calendar.js", "test/test_futures.js"];
+const SUITES = ["test/test_cyq.js", "test/test_loop_calendar.js", "test/test_futures.js", "test/test_dashboard.js"];
 let pass = 0, fail = 0;
 const chk = (label, cond, extra) => { if (cond) { pass++; console.log("  ✓ " + label + (extra ? " ｜ " + extra : "")); } else { fail++; console.log("  ✗ " + label + (extra ? " ｜ " + extra : "")); } };
 function runSuite(rel, env) {

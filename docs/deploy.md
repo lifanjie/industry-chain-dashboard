@@ -574,7 +574,7 @@ systemctl disable dashboard   # 取消开机自启
 
 **用途**：看板 `fin_data.js` 的业绩快照（2025年报+26Q1）只覆盖约 260 只，其余标的业绩列显示"—"且质量评级（A/B/C/D）失效。`fetch_fin.js` 从东财业绩报表接口**自动抓取缺失标的**，一次补齐全库 700+ 只。
 
-**前置**：需联网环境（云服务器 `/opt/dashboard` 或本机均可）；脚本读取同目录 `presets.js` + `fin_data.js`（自动跳过已有数据，可断点续跑）。
+**前置**：需联网环境（云服务器 `/opt/dashboard` 或本机均可）；脚本读**数据目录**里的 `presets.js` + `fin_data.js`（即 `data/` 下，P4 起生成数据都在那里；自动跳过已有数据，可断点续跑）。
 
 ```bash
 cd /opt/dashboard
@@ -582,7 +582,7 @@ cd /opt/dashboard
 node src/fetch/fetch_fin.js            # 抓取 → 生成 fin_data_add.js（预览，不改原文件）
 # ② 检查 fin_data_add.js 数值量级合理后：
 node src/fetch/fetch_fin.js --apply    # 合并写回 fin_data.js（只补缺失，不覆盖已有）
-node --check fin_data.js     # 语法复核
+node --check data/fin_data.js     # 语法复核（P4 起数据文件在 data/ 下）
 ```
 
 **说明**：

@@ -1055,6 +1055,28 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N205（`test_dashboard.js` 从「数据缺一份就崩」改成「三态同项数」：未生成口径 **0 项 + 崩** → **519 项 / exit 0**；部署口径 514 → 519；2026-09-29）**：
+  动机 = N204 结尾点名的那件事（用上它留的 368 行余量）：这套件的判据大量挂在**数据文件此刻在不在**上。实测三态：
+  ① 数据未生成（全新 `git clone` 只有 3 个跟踪数据文件）＝**崩**（`ENOENT … fin_data.js`，**一项都没跑**）；
+  ② 部署/slim 口径（`pack_deploy.DATA` 里的 10 个数据文件）＝**514 项**（`history/` 段那 5 条整段消失）；③ 本机＝519 项。
+  做法（一律「判不了也**登记站点**」：不用 `skipCheck`、不整段 `if` 包住 `chk`，项数与数据状态无关）：
+  ① `loadVM` 缺文件 ⇒ 空结构 + 记一笔（此前 load 期就抛 ENOENT）；
+  ② 8c `history/` 读取兜底 + 两日对比 5 条站点；③ 8i 回测先查 `daily_bars/character_data/fin_data/h1_data` 存在性
+  （原来经 `fresh_require` 崩在 `backtest_core.js:99`）；④ 8m 日线裸 `readFileSync` 兜底 + `ld` 站点；
+  ⑤ 8n **35 条**从 `if (ctx && !ctx.error)` 里放出来（`ifOut` 闸门 + `ctxNF/outNF` 附注），三条**静态**守卫提到最前
+  ⇒ 数据缺失时它们也**真判**（不再被数据闸门连累）；
+  ⑥ 文档命令检查改**静态**分类（名单取 `pack_deploy.DATA`，`isDataRef()`）：不再拿"数据文件此刻在不在"当判据 ——
+  **顺带抓到 `docs/deploy.md` 一处真漂移**（`node --check fin_data.js`；P4 后数据在 `data/`，照抄必失败，已改 `data/fin_data.js`）；
+  ⑦ 覆盖 4 条 / `h1note` / `5/20/60 日涨幅` / `仅看风险 = C/D` / `全库评估可出信号` 按文件存在性登记。
+  判据与数字：三态 **519 项 / exit 0**（此前：崩 / 514 / 519）；25 个套件三态普查 ⇒ **22 个完全一致**，
+  仍不一致的 3 个：`test_constraints`（100 → 97/exit1，claim 层、要动基线）、`test_loop_ledger_facts`
+  （76 → **崩**：`readLedger` 返回 null 时没兜底，本轮新发现）、`test_ai`（86 → 崩 / 82，待分档）。
+  **负向对照**（证明闸门只在"文件不在"时开，不是"坏了也放行"）：`FIN={}` ⇒ 3 条真红；
+  `DAILY_BARS={}`（带正确 `module.exports`）⇒ 6 条真红（含回测那三条）。
+  `test/test_data_state_counts.js` 收编 dashboard ⇒ 6 项全通过、耗时 **4s → 14.1s**（判定 = 三态项数逐个相等且都 exit 0）。
+  ⚠ 一次差点踩到自己：8c 的两条**互斥**站点被我合并成一条 ⇒ 断言站点 554 → 553（`constraints` 的站点棘轮会红）
+  ⇒ 恢复 `if/else` 同形（两条站点、运行期仍只计 1 项）。
+  `npm run check` ⇒ **exit 0**（31 条命令，实测 349.7s）。
 - **N204（拆 `test_dashboard.js`：§8o+§8p 整块搬进新套件 `test_dashboard_modules.js`；2026-09-29，用户授权）**：
   动机：`test_dashboard.js` 贴死长度棘轮（3149 = 3145+5，零余量），而它还要做「数据缺一份也判得了」的分档
   （实测数据未生成态：8 条假红 + 1 处崩）—— 本仓纪律是"热点文件只许拆分"。

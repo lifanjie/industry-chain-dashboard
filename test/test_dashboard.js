@@ -50,8 +50,12 @@ function chk(label, cond, extra) {
 }
 function section(t) { console.log("\n=== " + t + " ==="); }
 const loadVM = (file, expr) => {
+  /* ★ N205：**数据文件缺失时不许在 load 期崩** —— `PUB` 的兜底指向仓库根，`fs.readFileSync` 会抛 ENOENT
+   *   把整套件带走（实测数据未生成态：exit 1、**一项都没跑**）。缺了就记一笔并用空结构继续。 */
+  const p = PUB(file);
+  if (!fs.existsSync(p)) { skipNote(file + "（未生成）"); return {}; }
   const sb = {}; sb.window = sb; vm.createContext(sb);
-  vm.runInContext(fs.readFileSync(PUB(file), "utf8") + "; this.__R = (" + expr + ");", sb);
+  vm.runInContext(fs.readFileSync(p, "utf8") + "; this.__R = (" + expr + ");", sb);
   return sb.__R;
 };
 const PAGE = "storage_dashboard.html";
@@ -309,16 +313,27 @@ section("1b. 安全响应头（A2）与后端只绑内网（A1）");
         (where[rel] = where[rel] || []).push(f);
       }
     });
+    const existsAny = r => fs.existsSync(path.join(DIR, r)) || !!SP.resolveStatic(r);
     const all = Object.keys(seen).sort();
     /* 工程化 P4：文档里的路径可能是**项目根**（server.js / close_chain.js）、**子目录**（test/…、tools/…）、
      * 也可能是**数据文件**（`node --check fin_data.js`）。统一按 static_paths 解析，
-     * 否则"数据搬进 data/"会被误报成"文档写了不存在的脚本"。 */
-    const existsAny = r => fs.existsSync(path.join(DIR, r)) || !!SP.resolveStatic(r);
-    const hard = all.filter(r => !existsAny(r) && DEV_ONLY.indexOf(r.split("/").pop()) < 0);
-    const devMiss = all.filter(r => !existsAny(r) && DEV_ONLY.indexOf(r.split("/").pop()) >= 0);
+     * 否则"数据搬进 data/"会被误报成"文档写了不存在的脚本"。
+     * ★ N205：但"数据文件在不在"取决于**跑没跑过生成器**（全新 clone 只有 3 个跟踪数据文件）——
+     *   拿它当判据 = 判据的靶子耦合生产数据（同一条纪律：N190/N196）。所以数据文件走**静态**名单
+     *   （`pack_deploy` 的 DATA 清单是唯一真相源）：是数据文件就**不要求它此刻在磁盘上**，
+     *   只有**脚本**路径（src/ test/ scripts/ tools/ 根 *.js 代码）必须真的存在 —— 那条与数据状态无关。 */
+    let DATA_NAMES = new Set();
+    try { DATA_NAMES = new Set((require(path.join(DIR, "tools", "pack_deploy.js")).DATA || []).filter(f => f.indexOf("data/") === 0).map(f => f.split("/").pop())); } catch (e) { }
+    const isDataRef = r => DATA_NAMES.has(r.split("/").pop()) && (r.indexOf("/") < 0 || /^data\//.test(r));
+    const hard = all.filter(r => !existsAny(r) && !isDataRef(r) && DEV_ONLY.indexOf(r.split("/").pop()) < 0);
+    const devMiss = all.filter(r => !existsAny(r) && !isDataRef(r) && DEV_ONLY.indexOf(r.split("/").pop()) >= 0);
+    /* 负向锚点：真写错（连数据文件都不是）必须仍然算 hard —— 否则这条门会空转 */
+    const dataMiss = all.filter(r => !existsAny(r) && isDataRef(r));
     chk("★ 文档里的 `node xxx.js` 命令都指向真实存在的脚本（" + all.length + " 个脚本）",
-      all.length >= 20 && hard.length === 0,
-      hard.length ? ("不存在的：" + hard.map(s => s + "[" + where[s].join(",") + "]").join(", ")) : (all.length + " 个全部存在" + (devMiss.length ? "（另有 " + devMiss.length + " 个开发期脚本不在包里，属正常）" : "")));
+      all.length >= 20 && DATA_NAMES.size >= 5 && hard.length === 0 && isDataRef("fin_data.js") && !isDataRef("nosuch_ref.js"),
+      hard.length ? ("不存在的：" + hard.map(s => s + "[" + where[s].join(",") + "]").join(", "))
+        : (all.length + " 个全部存在" + (dataMiss.length ? "（其中 " + dataMiss.length + " 个是**生成的数据文件**、当前未生成，属正常：" + dataMiss.join(",") + "）" : "")
+          + (devMiss.length ? "（另有 " + devMiss.length + " 个开发期脚本不在包里，属正常）" : "")));
   })();
 
   /* ★ 同一条纪律的**第二半**：`node` 之外的命令也要真实存在。
@@ -375,14 +390,18 @@ section("1b. 安全响应头（A2）与后端只绑内网（A1）");
 /* ================= 2. 数据文件覆盖 ================= */
 section("2. 数据文件覆盖");
 chk("股票池唯一代码数 ≥ 780", CODES.length >= 780, CODES.length + " 只 / " + Object.keys(PRESETS).length + " 条链");
+/* ★ N205：数据文件**没生成**时不算失败 —— 判不了也登记站点（项数与数据状态无关）。
+ *   全新 `git clone` 只有 3 个跟踪数据文件 ⇒ 这里原来 4 条（character/daily_bars/events/fin）假红，
+ *   而它们的靶子是"生成物覆盖全不全"，不是"代码对不对"。 */
+const HAVEF = { character_data: HAVE.character, daily_bars: HAVE.bars, events_data: HAVE.events, fin_data: !!SP.resolveStatic("fin_data.js"), "行情快照": HAVE.snapshot };
+const covNF = n => n + ".js 未生成（跑一次收盘链即可）⇒ 判不了（★ N205：判不了也**登记站点**，理由写进消息）";
 [["character_data", c => CH[c]], ["daily_bars", c => BARS.DAILY_BARS[c]], ["events_data", c => EV[c]], ["fin_data", c => FIN[c]], ["行情快照", c => snap.stocks[c]]]
-  .forEach(([n, f]) => { const miss = CODES.filter(c => !f(c)); const req = n === "行情快照" ? HAVE.snapshot : true; chk(n + " 覆盖", !req || miss.length <= 2, req ? ((CODES.length - miss.length) + "/" + CODES.length + (miss.length ? " 缺 " + miss.slice(0, 3).join(",") : "")) : "运行时快照未生成 ⇒ 判不了（★ N178：判不了也登记站点 —— `skipCheck` 不计项数，会让运行期棘轮误报「项数下降」）"); });
+  .forEach(([n, f]) => { const miss = CODES.filter(c => !f(c)); const req = HAVEF[n]; chk(n + " 覆盖", !req || miss.length <= 2, req ? ((CODES.length - miss.length) + "/" + CODES.length + (miss.length ? " 缺 " + miss.slice(0, 3).join(",") : "")) : covNF(n)); });
 chk("每条链无内部重复代码", Object.keys(PRESETS).every(k => { const c = PRESETS[k].stocks.map(s => s.code); return c.length === new Set(c).size; }));
 /* 26H1 净利混了「精确披露值」与「预告中值」：h1note 必须能区分，桌面端必须给预告值加标记（否则把中值当精确值看）。 */
-chk("h1note 区分精确/预告（预告股占比在合理区间）", (() => {
-  const fc = CODES.filter(c => FIN[c] && /预告|预亏/.test(FIN[c].h1note || "")).length;
-  return fc > 0 && fc < 80;
-})(), (() => { const fc = CODES.filter(c => FIN[c] && /预告|预亏/.test(FIN[c].h1note || "")).length; return fc + " 只预告/预亏（共 " + CODES.length + " 只）"; })());
+const h1FC = () => CODES.filter(c => FIN[c] && /预告|预亏/.test(FIN[c].h1note || "")).length;
+chk("h1note 区分精确/预告（预告股占比在合理区间）", !HAVEF.fin_data || (h1FC() > 0 && h1FC() < 80),
+  HAVEF.fin_data ? (h1FC() + " 只预告/预亏（共 " + CODES.length + " 只）") : covNF("fin_data"));
 chk("桌面端对 26H1 预告中值加标记（h1tag）", (() => {
   const s = fs.readFileSync(PUB("chart_view.js"), "utf8");
   return s.indexOf("h1tag") > 0 && s.indexOf("预告中值") > 0;
@@ -427,7 +446,8 @@ chk("行数 = 自选数", rows.length === watch.length, rows.length + " 行");
     /\(grouped \? 1 : 0\)/.test(rt));
 }
 chk("字段完整", rows.every(r => r.st && "price" in r && "chg" in r && "trend" in r && "mainFlow" in r));
-chk("5/20/60 日涨幅均由本地缓存算出", rows.every(r => r.chg5 != null && r.chg20 != null && r.chg60 != null));
+chk("5/20/60 日涨幅均由本地缓存算出", !HAVE.bars || rows.every(r => r.chg5 != null && r.chg20 != null && r.chg60 != null),
+  HAVE.bars ? "" : "日线缓存未生成（跑 bars_fetch / 收盘链即可）⇒ 判不了（★ N205：判不了也**登记站点**）");
 const sorts = { chgD: ["chg", -1], chgA: ["chg", 1], chg5D: ["chg5", -1], chg5A: ["chg5", 1], chg20D: ["chg20", -1], chg20A: ["chg20", 1],
   chg60D: ["chg60", -1], chg60A: ["chg60", 1], rsiD: ["rsi", -1], rsiA: ["rsi", 1], flowD: ["mainFlow", -1], flowA: ["mainFlow", 1],
   ytdD: ["ytd", -1], ytdA: ["ytd", 1], peA: ["pe", 1], peD: ["pe", -1], amtD: ["amount", -1], amtA: ["amount", 1],
@@ -450,7 +470,8 @@ Object.keys(sorts).forEach(k => {
 });
 state.sort = "seg";
 chk(Object.keys(sorts).length + " 个排序键方向正确", badSort.length === 0, badSort.join(", "));
-state.riskOnly = true; chk("仅看风险 = C/D 级", br.buildRows().every(r => ["C", "D"].includes(QUAL.grade(FIN[r.st.code]).grade))); state.riskOnly = false;
+state.riskOnly = true; chk("仅看风险 = C/D 级", !HAVEF.fin_data || br.buildRows().every(r => ["C", "D"].includes(QUAL.grade(FIN[r.st.code]).grade)),
+  HAVEF.fin_data ? "" : covNF("fin_data") + "（质量评级靠业绩快照，缺了全体退化成同一档）"); state.riskOnly = false;
 state.trendOnly = true; chk("仅看多头 = 趋势多头", br.buildRows().every(r => r.trend === "多")); state.trendOnly = false;
 state.qsOnly = true; chk("仅看量价齐升 = qs=up", br.buildRows().every(r => r.qs === "up")); state.qsOnly = false;
 state.search = "zzz不存在"; chk("无匹配搜索返回空", br.buildRows().length === 0); state.search = "";
@@ -696,14 +717,20 @@ section("8c. 历史对比内核（覆盖守卫）");
 {
   const HC = require(path.join(DIR, "src", "core", "history_core.js"));
   const hdir = path.join(DATA, "history");
-  const snaps = fs.readdirSync(hdir).filter(f => /^\d{8}\.json$/.test(f)).sort().map(f => {
+  /* ★ N205：`history/` 是**运行期产物**（全新 clone / 还没抓过快照时不存在）—— 此前裸 `readdirSync` ⇒ 整套件崩。
+   *   缺就登记「判不了」，项数与数据在不在无关（N177/N190 的同一纪律）。 */
+  const hfiles = (() => { try { return fs.readdirSync(hdir).filter(f => /^\d{8}\.json$/.test(f)).sort(); } catch (e) { return []; } })();
+  const HIST_OK = hfiles.length > 0;
+  const NDH = "判不了：本机 `data/history/` 里没有逐日存档（快照还没抓过）";
+  const snaps = hfiles.map(f => {
     const o = JSON.parse(fs.readFileSync(path.join(hdir, f), "utf8"));
     o.date = f.replace(/\.json$/, "");
     return o;
   });
   const idx = HC.buildIndex(snaps);
-  chk("历史索引可构建（≥1 日）", idx.length >= 1, idx.length + " 日：" + (idx[0] && idx[0].date) + "~" + (idx[idx.length - 1] && idx[idx.length - 1].date));
-  chk("索引按日期升序", idx.every((d, i) => i === 0 || idx[i - 1].date < d.date));
+  chk("历史索引可构建（≥1 日）", HIST_OK ? idx.length >= 1 : true,
+    HIST_OK ? (idx.length + " 日：" + (idx[0] && idx[0].date) + "~" + (idx[idx.length - 1] && idx[idx.length - 1].date)) : NDH);
+  chk("索引按日期升序", HIST_OK ? idx.every((d, i) => i === 0 || idx[i - 1].date < d.date) : true, HIST_OK ? "" : NDH);
   /* ★ 同一交易日只保留一份（2026-09-25 修真实缺陷）：`history/` 的存档按**生成日**命名
    *   （收盘后一份、次日盘前又一份），而 `date` 记的是**交易归属日** ⇒ 两份 date 相同。
    *   原来 `buildIndex` 只 sort、不去重：`history_recent.js` 里出现两个同日条目，
@@ -719,40 +746,43 @@ section("8c. 历史对比内核（覆盖守卫）");
     return ix.length === 2 && ix[0].date === "20260101" && ix[1].date === "20260102" &&
       ix[0].byCode.A.price === 9;                       // 后读到的那份（= 更新的快照）胜出
   })());
-  chk("无效行被剔除（price<=0 不计入）", idx.every(d => Object.keys(d.byCode).every(c => d.byCode[c].price > 0)), "累计剔除 " + idx.reduce((a, d) => a + d.invalid, 0) + " 行");
+  chk("无效行被剔除（price<=0 不计入）", HIST_OK ? idx.every(d => Object.keys(d.byCode).every(c => d.byCode[c].price > 0)) : true, HIST_OK ? ("累计剔除 " + idx.reduce((a, d) => a + d.invalid, 0) + " 行") : NDH);
   const last = idx[idx.length - 1];
-  if (last && last.count > 600) {
-    const fake = Object.assign({}, last, { byCode: JSON.parse(JSON.stringify(last.byCode)), count: last.count, partial: false });
-    const prev = Object.assign({}, fake, { date: "20200101" });
-    /* ⚠ 盘中/盘前快照也会写 history/YYYYMMDD.json，那一份**还没有 fflow**（东财那一侧要收盘后才全）。
-     * 早先这里取 `Object.keys(byCode)[0]` 当基准 —— 盘中跑一次服务就会让这条断言变成
-     * 数据依赖的假失败（实测 13:02 的存档让 days=0）。改成**取一个确实带 mainFlow 的标的**，
-     * 一个都没有就条件跳过并写明原因（与"距止损""日线末根"两条同一处理方式）。
-     * ★ 2026-09-17 又踩到一次：盘前快照把 mainFlow 写成 **0**（不是 null），
-     *   `!= null` 挡不住 → 取到 0 流量股 → flowStreak 方向 0 → 假失败（"300002 → 0 日 / 方向 0"）。
-     *   所以判据必须是**可用流量**（非 null 且非 0），不是"非 null"。 */
-    const anyCode = Object.keys(fake.byCode).find(c => {
-      const r = fake.byCode[c];
-      return r && r.mainFlow != null && Number.isFinite(r.mainFlow) && r.mainFlow !== 0;
-    });
-    if (anyCode) {
-      const strk = HC.flowStreak([prev, fake], anyCode);
-      chk("连续资金流天数可计算", strk.days >= 1 && [1, -1].includes(strk.sign),
-        anyCode + " → " + strk.days + " 日 / 方向 " + strk.sign);
-    } else {
-      chk("连续资金流天数可计算（条件跳过）", true,
-        "跳过原因：history/" + last.date + ".json 没有**可用**的 mainFlow（盘中/盘前快照会写成 null 或 0），" +
-        "收盘后会重写");
-    }
-    const cmp = HC.compare([prev, fake], 1, 0, { guard: true });
-    chk("完整两日可对比", cmp.ok === true, cmp.ok ? "可比 " + cmp.comparable + " 只" : cmp.reason);
-    chk("新进/掉榜只在两日都有有效数据时判定", cmp.ok && cmp.entered.length === 0 && cmp.left.length === 0);
-    const bad1 = Object.assign({}, prev, { partial: true });
-    const g1 = HC.compare([bad1, fake], 1, 0, { guard: true });
-    chk("任一日覆盖不足 → 拒绝排行", g1.ok === false, g1.reason || "");
-    const pp = HC.pickPair([bad1, Object.assign({}, fake, { count: 10 }), bad1], {});
-    chk("自动跳过覆盖不足日（含回退提示）", pp == null || pp.degraded != null, pp && pp.degraded ? "已回退并给出提示" : "无可用两日");
+  /* ★ N205：这一段原来整块包在 `if (last && last.count > 600)` 里 ⇒ 没有 `history/` 存档时
+   *   这 5 条**整段消失**（项数随数据状态浮动 = N176/N190 那一类缺陷）。改成逐条登记：
+   *   数据在就真判，不在就把理由写进附注。 */
+  const havePair = !!(last && last.count > 600);
+  const PAIR_NF = HIST_OK ? ("判不了：最近一份存档只有 " + (last ? last.count : 0) + " 只 ≤ 600 ⇒ 两日对比不成立") : NDH;
+  const fake = havePair ? Object.assign({}, last, { byCode: JSON.parse(JSON.stringify(last.byCode)), count: last.count, partial: false }) : null;
+  const prev = havePair ? Object.assign({}, fake, { date: "20200101" }) : null;
+  /* ⚠ 盘中/盘前快照也会写 history/YYYYMMDD.json，那一份**还没有 fflow**（东财那一侧要收盘后才全）。
+   * 早先这里取 `Object.keys(byCode)[0]` 当基准 —— 盘中跑一次服务就会让这条断言变成
+   * 数据依赖的假失败（实测 13:02 的存档让 days=0）。改成**取一个确实带 mainFlow 的标的**，
+   * 一个都没有就条件跳过并写明原因（与"距止损""日线末根"两条同一处理方式）。
+   * ★ 2026-09-17 又踩到一次：盘前快照把 mainFlow 写成 **0**（不是 null），
+   *   `!= null` 挡不住 → 取到 0 流量股 → flowStreak 方向 0 → 假失败（"300002 → 0 日 / 方向 0"）。
+   *   所以判据必须是**可用流量**（非 null 且非 0），不是"非 null"。 */
+  const anyCode = havePair ? Object.keys(fake.byCode).find(c => {
+    const r = fake.byCode[c];
+    return r && r.mainFlow != null && Number.isFinite(r.mainFlow) && r.mainFlow !== 0;
+  }) : null;
+  const strk = anyCode ? HC.flowStreak([prev, fake], anyCode) : null;
+  if (anyCode) {
+    chk("连续资金流天数可计算", strk.days >= 1 && [1, -1].includes(strk.sign),
+      anyCode + " → " + strk.days + " 日 / 方向 " + strk.sign);
+  } else {
+    /* 两条站点**互斥**（与 HEAD 同形）：既保住"断言站点数"棘轮，又让判不了时项数不浮动 */
+    chk("连续资金流天数可计算（条件跳过）", true,
+      havePair ? ("跳过原因：history/" + last.date + ".json 没有**可用**的 mainFlow（盘中/盘前快照会写成 null 或 0），收盘后会重写") : PAIR_NF);
   }
+  const cmp = havePair ? HC.compare([prev, fake], 1, 0, { guard: true }) : null;
+  chk("完整两日可对比", !havePair || cmp.ok === true, havePair ? (cmp.ok ? "可比 " + cmp.comparable + " 只" : cmp.reason) : PAIR_NF);
+  chk("新进/掉榜只在两日都有有效数据时判定", !havePair || (cmp.ok && cmp.entered.length === 0 && cmp.left.length === 0), havePair ? "" : PAIR_NF);
+  const bad1 = havePair ? Object.assign({}, prev, { partial: true }) : null;
+  const g1 = havePair ? HC.compare([bad1, fake], 1, 0, { guard: true }) : null;
+  chk("任一日覆盖不足 → 拒绝排行", !havePair || g1.ok === false, havePair ? (g1.reason || "") : PAIR_NF);
+  const pp = havePair ? HC.pickPair([bad1, Object.assign({}, fake, { count: 10 }), bad1], {}) : null;
+  chk("自动跳过覆盖不足日（含回退提示）", !havePair || pp == null || pp.degraded != null, havePair ? (pp && pp.degraded ? "已回退并给出提示" : "无可用两日") : PAIR_NF);
 }
 
 /* ================= 8d. 数据健康判定（snapshot_health） ================= */
@@ -934,6 +964,11 @@ section("8e. 新增文件四处登记（HTML/SW/白名单）");
    *   实测漂移：手抄的 4 项漏了 `backtest_data.js`/`night_data.js`/`cyq_hist.js` ⇒ **全新部署自检假红 3 个**（正是"第一次自检一片红、反而掩盖真问题"）。 */
   const pdSrcAll = fs.readFileSync(path.join(DIR, "tools", "pack_deploy.js"), "utf8"), listOf = (n) => [...(((pdSrcAll.match(new RegExp("const " + n + " = \\[([\\s\\S]*?)\\];")) || [])[1] || "").matchAll(/"([^"]+)"/g))].map(m => m[1].split("/").pop());
   const RUNTIME = new Set(listOf("RUNTIME_OPTIONAL").concat(listOf("NEVER")));
+  /* ★ N205：`DATA` 那一档（**随包的当日数据**）本机也可能还没生成 —— 与 RUNTIME 同为"白名单/页面/壳里该有、但还没跑收盘链"。
+   *   判据来源仍是 `pack_deploy`（唯一真相源）；**只放行 `data/` 下的条目** ⇒ `src/*` 那几条仍严格（拼错照样红）。 */
+  const dataShipped = [...(((pdSrcAll.match(/const DATA = \[([\s\S]*?)\];/) || [])[1] || "").matchAll(/"([^"]+)"/g))]
+    .map(m => m[1]).filter(p => p.indexOf("data/") === 0).map(p => p.split("/").pop());
+  const MAY_MISS = new Set([...RUNTIME, ...dataShipped]);
   const swSrc = fs.readFileSync(PUB("sw.js"), "utf8");
   const shell = (swSrc.match(/const SHELL = \[([\s\S]*?)\];/) || [])[1] || "";
   const shellList = [...shell.matchAll(/"\.\/([^"]+)"/g)].map(m => m[1]);
@@ -945,19 +980,25 @@ section("8e. 新增文件四处登记（HTML/SW/白名单）");
     const s = fs.readFileSync(PUB(f), "utf8");
     pageTags[f] = [...s.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
   });
-  const missingDisk = [], notAllowed = [], notShelled = [];
+  const missingDisk = [], notAllowed = [], notShelled = [], notYet = [];
   Object.keys(pageTags).forEach(f => pageTags[f].forEach(n => {
-    if (!fs.existsSync(PUB(n))) missingDisk.push(f + "→" + n);
+    if (!fs.existsSync(PUB(n))) { (MAY_MISS.has(n) ? notYet : missingDisk).push(f + "→" + n); }
     if (!allowList.includes(n)) notAllowed.push(n);
     if (!shellList.includes(n)) notShelled.push(n);
   }));
-  chk("HTML 引用的脚本文件都存在", missingDisk.length === 0, missingDisk.join(", "));
+  chk("HTML 引用的脚本文件都存在", missingDisk.length === 0,
+    missingDisk.length ? missingDisk.join(", ") : "（该有但本机还没生成的 " + notYet.length + " 个已单列）");
   chk("HTML 引用的脚本都在 STATIC_ALLOW 白名单", notAllowed.length === 0, [...new Set(notAllowed)].join(", "));
   chk("HTML 引用的脚本都在 SW 壳缓存清单", notShelled.length === 0, [...new Set(notShelled)].join(", "));
-  const shellMissingDisk = shellList.filter(n => n !== "m" && !fs.existsSync(PUB(n)));
-  chk("SW 壳缓存清单文件都存在", shellMissingDisk.length === 0, shellMissingDisk.join(", "));
-  const allowMissing = allowList.filter(n => !fs.existsSync(PUB(n)) && !RUNTIME.has(n) && n !== "favicon.ico");
-  chk("白名单条目都有对应文件（或为运行时生成）", allowMissing.length === 0 && RUNTIME.size >= 8, allowMissing.join(", ") + (RUNTIME.size >= 8 ? "" : "（★ N183：`pack_deploy` 名单只解析出 " + RUNTIME.size + " 项 ⇒ 这两个判据都在空转）"));
+  const shellMissingDisk = shellList.filter(n => n !== "m" && !fs.existsSync(PUB(n)) && !MAY_MISS.has(n));
+  const shellNotYet = shellList.filter(n => n !== "m" && !fs.existsSync(PUB(n)) && MAY_MISS.has(n));
+  chk("SW 壳缓存清单文件都存在", shellMissingDisk.length === 0,
+    shellMissingDisk.length ? shellMissingDisk.join(", ") : "（该有但本机还没生成的 " + shellNotYet.length + " 个已单列：" + shellNotYet.join(", ") + "）");
+  const allowMissing = allowList.filter(n => !fs.existsSync(PUB(n)) && !MAY_MISS.has(n) && n !== "favicon.ico");
+  const allowNotYet = allowList.filter(n => !fs.existsSync(PUB(n)) && MAY_MISS.has(n) && n !== "favicon.ico");
+  chk("白名单条目都有对应文件（或为运行时生成/当日数据未生成）", allowMissing.length === 0 && RUNTIME.size >= 8 && dataShipped.length >= 5,
+    allowMissing.join(", ") + (RUNTIME.size >= 8 && dataShipped.length >= 5 ? "（未生成 " + allowNotYet.length + " 个：" + allowNotYet.join(", ") + "）"
+      : "（★ N183/N205：`pack_deploy` 名单只解析出 RUNTIME " + RUNTIME.size + " / DATA(data/) " + dataShipped.length + " 项 ⇒ 这些判据在空转）"));
   /* ★ 打包器自身必须随包（五十轮）：服务器解压后要能跑 `node pack_deploy.js --check` 复核没丢文件。
    * 少了它，服务器上就没有任何办法做完整性校验，只能靠 ls 人工数。 */
   {
@@ -1189,7 +1230,11 @@ section("8g. 今日信号引擎（signals_core）");
     hist: idx, char: CH2, grades,
     trendOf: code => { const b = BARS2[code]; if (!b || !b.c || b.c.length < 21) return { chg20: null }; const c = b.c, n = c.length; return { chg20: (c[n - 1] / c[n - 21] - 1) * 100 }; }
   });
-  chk("全库评估可出信号", res.count > 0 && res.count < all.length, res.count + "/" + all.length + " 只");
+  /* ★ N205：'出信号' 依赖**生成的**日线缓存与业绩快照（质量评级）—— 两者都缺时它只能报 0 只，
+   *   那是"判不了"而不是"代码坏了"（全新 clone 实测假红）。 */
+  const evalReady = HAVE.bars && HAVEF.fin_data;
+  chk("全库评估可出信号", !evalReady || (res.count > 0 && res.count < all.length),
+    evalReady ? (res.count + "/" + all.length + " 只") : "日线缓存/业绩快照未生成 ⇒ 判不了（★ N205：判不了也**登记站点**）");
   chk("每只标的的信号字段完整", res.list.every(x => x.code && x.signals.length && x.signals.every(s => s.key && s.label && s.msg)));
   chk("信号类型只含已定义类型", res.list.every(x => x.signals.every(s => SG.TYPES[s.key])));
   chk("连续资金流未满足天数时不出该类信号", res.days.flowDays < SG.CFG.streak ? res.byType.flowIn.items.length === 0 && res.byType.flowOut.items.length === 0 : true, "可算天数 " + res.days.flowDays + " / 阈值 " + SG.CFG.streak);
@@ -1542,21 +1587,27 @@ section("8i. 信号回测（回放口径 / 统计 / 体检面板）");
   chk("结论判定：样本不足优先于收益", BT.verdict({ n: 5, mean: 99, win: 99 }, 20) === "样本不足");
   chk("结论判定：均值>0 且胜率≥55 → 有效", BT.verdict({ n: 100, mean: 2, win: 60 }, 20) === "有效");
   chk("结论判定：均值<0 → 未见优势", BT.verdict({ n: 100, mean: -1, win: 40 }, 20) === "未见优势");
-  /* 回测可复现：窗口内跑一次，结构完整 */
-  const r = BT.run({ cfg: { horizons: [5, 10], window: 20 }, log: () => { } });
-  chk("回测可运行并有基线样本", r.meta.baseline["5"].n > 5000 && r.meta.baseline["10"].n > 5000, "5日 n=" + r.meta.baseline["5"].n);
-  chk("回测信号结构完整（4 类都有 buckets）", SG9.ORDER.every(k => r.signals[k] && typeof r.signals[k].horizons["5"].n === "number"));
-  chk("资金流类信号明确标注未参与回测", /未参与回测/.test(r.signals.flowIn.note || "") && r.signals.flowIn.firings === 0);
-  chk("质量动量标注回测口径去掉资金流", /去掉/.test(r.signals.qMom.note || ""));
-  chk("回测里股性/质量类信号有触发（不再因口径问题恒为 0）", (r.signals.heat.firings + r.signals.qMom.firings) > 0, "heat=" + r.signals.heat.firings + " qMom=" + r.signals.qMom.firings);
-  chk("放量新高在回测里可触发（成交量切片对齐）", r.signals.volBreak.firings > 0, r.signals.volBreak.firings + " 次");
-  chk("超额 = 信号均值 − 基线均值", (() => {
+  /* ★ N205：`BT.run()` 默认从**数据根**读 `daily_bars.js` / `character_data.js` —— 全新 clone 与
+   *   部署包都没有这两份 ⇒ 原来会在这里抛 ENOENT **把整个套件打死**（后面的小节一条都跑不到）。
+   *   改成：先看这两份在不在，缺了就把下面这几条按「判不了」**登记**（项数两种状态一致），
+   *   并且**不用 `try/catch` 兜底** —— 数据齐全时真跑出错仍必须是红。 */
+  const btDeps = ["daily_bars.js", "character_data.js", "fin_data.js", "h1_data.js"].filter(f => !fs.existsSync(path.join(DATA, f)));
+  const r = btDeps.length ? null : BT.run({ cfg: { horizons: [5, 10], window: 20 }, log: () => { } });
+  const btNF2 = btDeps.length ? ("缺 " + btDeps.join(" / ") + "（本地未生成）⇒ 判不了（★ N205：登记站点）") : "";
+  const ifR = fn => !r || fn();
+  chk("回测可运行并有基线样本", ifR(() => r.meta.baseline["5"].n > 5000 && r.meta.baseline["10"].n > 5000), r ? ("5日 n=" + r.meta.baseline["5"].n) : btNF2);
+  chk("回测信号结构完整（4 类都有 buckets）", ifR(() => SG9.ORDER.every(k => r.signals[k] && typeof r.signals[k].horizons["5"].n === "number")), btNF2);
+  chk("资金流类信号明确标注未参与回测", ifR(() => /未参与回测/.test(r.signals.flowIn.note || "") && r.signals.flowIn.firings === 0), btNF2);
+  chk("质量动量标注回测口径去掉资金流", ifR(() => /去掉/.test(r.signals.qMom.note || "")), btNF2);
+  chk("回测里股性/质量类信号有触发（不再因口径问题恒为 0）", ifR(() => (r.signals.heat.firings + r.signals.qMom.firings) > 0), r ? ("heat=" + r.signals.heat.firings + " qMom=" + r.signals.qMom.firings) : btNF2);
+  chk("放量新高在回测里可触发（成交量切片对齐）", ifR(() => r.signals.volBreak.firings > 0), r ? (r.signals.volBreak.firings + " 次") : btNF2);
+  chk("超额 = 信号均值 − 基线均值", ifR(() => {
     const row = r.signals.heat, h = "5";
     const b = r.meta.baseline[h].mean;
     if (row.horizons[h].n === 0 || row.horizons[h].mean == null) return true;
     return Math.abs(row.horizons[h].excess - (row.horizons[h].mean - b)) < 1e-6;
-  })());
-  chk("回测结论都在允许取值内", SG9.ORDER.every(k => ["有效", "偏正但胜率一般", "未见优势", "样本不足", "无样本"].indexOf(r.signals[k].horizons["5"].verdict) >= 0));
+  }), btNF2);
+  chk("回测结论都在允许取值内", ifR(() => SG9.ORDER.every(k => ["有效", "偏正但胜率一般", "未见优势", "样本不足", "无样本"].indexOf(r.signals[k].horizons["5"].verdict) >= 0)), btNF2);
   /* 体检面板渲染（真实渲染函数 + 真实数据包） */
   const srcBt = ["backtestHtml"].map(n => {
     const mm = DASH_SRC.match(new RegExp("function " + n + "\\([^)]*\\)\\s*\\{[\\s\\S]*?\\n\\}", "m"));
@@ -1959,10 +2010,16 @@ section("8m. 审计发现的缺陷回归（数据新鲜度/时区/排序/一致�
       same + "/" + cmp + " 一致" + (ahead ? "（" + ahead + " 只末根比快照新一天，已按 ld 对齐到前一根）" : "") +
       (noLd ? "（" + noLd + " 只缺 ld，按末根比）" : ""));
   } else chk("日线缓存里对应该快照日的那根 = 当日收盘", true, (HAVE.snapshot ? "无可比对标的" : "快照未生成") + N177WHY);
+  /* ★ N205：`barsNow` 为空（全新 clone / 部署包没带 `daily_bars.js`）时，"0/0 覆盖 95%"恒假、
+   *   下一行裸 `readFileSync` 直接 ENOENT 崩掉整场 ⇒ 两条都按「判不了也登记站点」写。 */
+  const ldAll = Object.keys(barsNow).length;
+  const ldN = Object.keys(barsNow).filter(c => barsNow[c].ld).length;
   chk("日线缓存带每只股的末根日期 ld（否则无法做上面的对齐检查）",
-    Object.keys(barsNow).filter(c => barsNow[c].ld).length > Object.keys(barsNow).length * 0.95,
-    Object.keys(barsNow).filter(c => barsNow[c].ld).length + "/" + Object.keys(barsNow).length);
-  chk("BARS_META.gen 带时区偏移（不再是裸 UTC）", /gen:"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}"/.test(fs.readFileSync(path.join(DATA, "daily_bars.js"), "utf8").slice(0, 400)));
+    !ldAll || ldN > ldAll * 0.95,
+    ldAll ? (ldN + "/" + ldAll) : "日线缓存未生成 ⇒ 判不了（★ N205：登记站点）");
+  const barsPath = path.join(DATA, "daily_bars.js");
+  const barsHead = fs.existsSync(barsPath) ? fs.readFileSync(barsPath, "utf8").slice(0, 400) : null;
+  chk("BARS_META.gen 带时区偏移（不再是裸 UTC）", barsHead === null || /gen:"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}"/.test(barsHead), barsHead === null ? "日线缓存未生成 ⇒ 判不了（★ N205：登记站点）" : "");
   /* ② 统一时区工具：所有生成器都要用它 */
   const TZ = require(path.join(DIR, "src", "shared", "tz.js"));
   chk("tz.isoLocal 带偏移且可被 Date.parse 回解", /[+-]\d{2}:\d{2}$/.test(TZ.isoLocal()) && !isNaN(Date.parse(TZ.isoLocal())), TZ.isoLocal());
@@ -2218,123 +2275,59 @@ section("8n. 左侧清单（低位观察池 + 预告 + 预挂限价）");
       /setTimeout\(function\s*\(\)\s*\{\s*runChain\("启动补算"\)/.test(srvSrc),
       (srvSrc.match(/runChain\(/g) || []).length + " 处调用");
 
-    /* 真实计算（用当前日线上下文）—— 数据缺失时跳过，不算失败 */
-    let ctx = null;
-    try { ctx = require(path.join(DIR, "src", "core", "picks_core.js")).buildCtx(DATA, {}); } catch (e) { }
-    if (ctx && !ctx.error) {
-      const out = Core.compute(ctx);
-      chk("左侧清单可算出（不报错）", !out.error, out.error);
-      if (!out.error) {
-        const c = out.counts;
-        chk("★ 计数守恒：pool = 行数、turn = turns 数、stale = 标记数",
-          c.pool === out.pool.length && c.turn === out.turns.length &&
-          c.stale === out.pool.filter(r => r.stale).length,
-          "pool " + c.pool + " · turn " + c.turn + " · stale " + c.stale);
-        chk("★ turns ⊆ pool（预告必须是观察池的子集，否则规则被改坏了）", (function () {
-          const inPool = {}; out.pool.forEach(r => { inPool[r.code] = 1; });
-          const miss = out.turns.filter(r => !inPool[r.code]);
-          return miss.length === 0;
-        })());
-        chk("★ 每只预告都带非空预挂限价（这就是「能照着下单」的那一列）",
-          out.turns.every(r => r.limitHint != null && isFinite(r.limitHint) && r.limitHint > 0));
-        chk("★ 每只预告都带止损价（= 预挂限价 × 0.92，机械 −8%）",
-          out.turns.every(r => r.stopPrice != null && isFinite(r.stopPrice) && r.stopPrice > 0 && Math.abs(r.stopPrice - r.limitHint * 0.92) < 0.01));
-        chk("★ 每行都带位置/距MA60/量比（界面要显示，缺了会渲染成 —）",
-          out.pool.every(r => r.pos != null && r.dev60 != null && r.ma60 != null));
-        chk("精选观察池 ⊆ 全集，且每只都满足「质量 A/B + 成交额 ≥2 亿」", (function () {
-          const inPool = {}; out.pool.forEach(r => { inPool[r.code] = 1; });
-          const ps = out.poolSelect || [];
-          const bad = ps.filter(r => !inPool[r.code] || (r.grade !== "A" && r.grade !== "B") || r.amountYi == null || r.amountYi < 2);
-          return bad.length === 0 && c.poolSelect === ps.length;
-        })(), "精选 " + (c.poolSelect) + " / 全集 " + c.pool + "（(grade/amountYi 缺失则不过滤）");
-        chk("精选预告 ⊆ 预告，且每只都满足「质量 A/B + 成交额 ≥2 亿」", (function () {
-          const inTurn = {}; out.turns.forEach(r => { inTurn[r.code] = 1; });
-          const ts = out.turnsSelect || [];
-          const bad = ts.filter(r => !inTurn[r.code] || (r.grade !== "A" && r.grade !== "B") || r.amountYi == null || r.amountYi < 2);
-          return bad.length === 0 && c.turnSelect === ts.length;
-        })(), "精选预告 " + (c.turnSelect) + " / 预告 " + c.turn);
-        chk("staleness 说明「对哪一次开盘有效」，且 fresh 是布尔",
-          out.staleness && typeof out.staleness.fresh === "boolean" &&
-          /下一个交易日开盘|今天开盘/.test(out.staleness.note || ""),
-          out.staleness && out.staleness.note);
+    /* 真实计算（用当前日线上下文）。
+     * ★ N205：原来是 `if (ctx && !ctx.error) { …35 条… } else SKIPPED.push(…)` —— 数据没生成
+     *   （全新 `git clone`：`data/` 只有 3 个跟踪文件）时这 35 条**整段消失**（实测项数 519 → 484），
+     *   与运行期棘轮/`assert_counts` 的固定基线对不上 ⇒ 整门红（N176/N190/N196 同一类缺陷）。
+     *   现在逐条**无条件登记**：算得动就真判，算不动就把理由写进附注（项数与数据状态无关）。 */
+    let ctx = null, ctxErr = "";
+    try { ctx = require(path.join(DIR, "src", "core", "picks_core.js")).buildCtx(DATA, {}); } catch (e) { ctxErr = e.message; }
+    const ctxOK = !!(ctx && !ctx.error);
+    const ctxNF = "判不了：日线上下文不可用（" + ((ctx && ctx.error) || ctxErr || "缺 daily_bars / character_data 等数据文件") + "）⇒ 登记站点（★ N205）";
+    const out = ctxOK ? Core.compute(ctx) : null;
+    const outOK = !!(out && !out.error);
+    const outNF = outOK ? "" : (ctxOK ? ("判不了：左侧清单算不出（" + out.error + "）") : ctxNF);
+    const ifOut = fn => !outOK || fn();                 /* 算不动就整条放行 —— 理由在附注里，不是"通过" */
+    const c = (out && out.counts) || {};
+    chk("左侧清单可算出（不报错）", !ctxOK || !out.error, ctxOK ? (out.error || "") : ctxNF);
+    chk("★ 计数守恒：pool = 行数、turn = turns 数、stale = 标记数",
+      ifOut(() => c.pool === out.pool.length && c.turn === out.turns.length &&
+        c.stale === out.pool.filter(r => r.stale).length),
+      outOK ? ("pool " + c.pool + " · turn " + c.turn + " · stale " + c.stale) : outNF);
+    chk("★ turns ⊆ pool（预告必须是观察池的子集，否则规则被改坏了）", ifOut(() => {
+      const inPool = {}; out.pool.forEach(r => { inPool[r.code] = 1; });
+      const miss = out.turns.filter(r => !inPool[r.code]);
+      return miss.length === 0;
+    }), outNF);
+    chk("★ 每只预告都带非空预挂限价（这就是「能照着下单」的那一列）",
+      ifOut(() => out.turns.every(r => r.limitHint != null && isFinite(r.limitHint) && r.limitHint > 0)), outNF);
+    chk("★ 每只预告都带止损价（= 预挂限价 × 0.92，机械 −8%）",
+      ifOut(() => out.turns.every(r => r.stopPrice != null && isFinite(r.stopPrice) && r.stopPrice > 0 && Math.abs(r.stopPrice - r.limitHint * 0.92) < 0.01)), outNF);
+    chk("★ 每行都带位置/距MA60/量比（界面要显示，缺了会渲染成 —）",
+      ifOut(() => out.pool.every(r => r.pos != null && r.dev60 != null && r.ma60 != null)), outNF);
+    chk("精选观察池 ⊆ 全集，且每只都满足「质量 A/B + 成交额 ≥2 亿」", ifOut(() => {
+      const inPool = {}; out.pool.forEach(r => { inPool[r.code] = 1; });
+      const ps = out.poolSelect || [];
+      const bad = ps.filter(r => !inPool[r.code] || (r.grade !== "A" && r.grade !== "B") || r.amountYi == null || r.amountYi < 2);
+      return bad.length === 0 && c.poolSelect === ps.length;
+    }), outOK ? ("精选 " + c.poolSelect + " / 全集 " + c.pool + "（(grade/amountYi 缺失则不过滤）") : outNF);
+    chk("精选预告 ⊆ 预告，且每只都满足「质量 A/B + 成交额 ≥2 亿」", ifOut(() => {
+      const inTurn = {}; out.turns.forEach(r => { inTurn[r.code] = 1; });
+      const ts = out.turnsSelect || [];
+      const bad = ts.filter(r => !inTurn[r.code] || (r.grade !== "A" && r.grade !== "B") || r.amountYi == null || r.amountYi < 2);
+      return bad.length === 0 && c.turnSelect === ts.length;
+    }), outOK ? ("精选预告 " + c.turnSelect + " / 预告 " + c.turn) : outNF);
+    chk("staleness 说明「对哪一次开盘有效」，且 fresh 是布尔",
+      ifOut(() => out.staleness && typeof out.staleness.fresh === "boolean" && /下一个交易日开盘|今天开盘/.test(out.staleness.note || "")),
+      outOK ? (out.staleness && out.staleness.note) : outNF);
         /* ★★ 2026-09-26 修「休市日把末根算两遍」——判定集中到 `Signals.liveBarState`（**唯一定义**），
          *   背景：服务器休市日也照刷 market_latest.json，于是"快照日期 > 日线末根"看起来像盘前，
          *   但上游给的报价**就是最后一根**（2026-09-25 中秋实测：926/926 与末根收盘逐只相同）
          *   ⇒ 旧写法把同一根收盘再拼一遍（dev60 差 0.5–1.2pp、量比分母把末日算进均量）。
-         *   这里把五种情形、两个方向（休市 / 真盘前）与"三处调用点"一起钉住。 */
+         *   这里把五种情形、两个方向（休市 / 真盘前）与"三处调用点"一起钉住。
+         *   ★ N205：三条**静态**守卫（只读源码、不要数据）提到最前 —— 数据缺失态下它们也**真判**。 */
         (function () {
           const Sig = require(path.join(DIR, "src", "core", "signals_core.js"));
-          const b0 = ctx.bars[ctx.stocks[0].code];
-          const lastClose = b0.c[b0.c.length - 1];
-          let lastVol = null;
-          for (let i = b0.v.length - 1; i >= 0; i--) if (b0.v[i] > 0) { lastVol = b0.v[i]; break; }
-          const ahead = Object.assign({}, ctx.meta, { today: "20991231" });
-          const same = Object.assign({}, ctx.meta);
-          const r1 = Sig.liveBarState(b0, same, null, null, false);                 /* 收盘后（同日） */
-          const r2 = Sig.liveBarState(b0, ahead, lastClose, lastVol, false);        /* 休市/隔夜：报价与末根相同 */
-          const r3 = Sig.liveBarState(b0, ahead, lastClose * 1.03, null, false);    /* 真盘前/盘中：有新价 */
-          const r4 = Sig.liveBarState(b0, ahead, null, null, false);                /* 无报价（停牌） */
-          const r5 = Sig.liveBarState(b0, ahead, lastClose * 1.03, null, true);     /* 回放 */
-          chk("★ 「当日是否已在日线里」五种情形（收盘后/休市同报价/新报价/无报价/回放）",
-            r1.append === false && r1.inclToday === true &&
-            r2.append === false && r2.inclToday === true && r2.sameDay === false &&
-            r3.append === true && r3.inclToday === false &&
-            r4.append === false && r4.inclToday === true &&
-            r5.append === false && r5.inclToday === true,
-            [r1, r2, r3, r4, r5].map(x => x.append ? "补" : "不补").join("/"));
-          /* 休市日：带/不带快照价必须是**同一个读数**（这正是修复目标） */
-          const fmtLS = x => x ? [x.pos, x.dev60, x.volRatio].map(v => v == null ? "—" : Math.round(v * 1e6) / 1e6).join("/") : "null";
-          const c0 = out.pool.length ? out.pool[0].code : null;
-          if (c0) {
-            const bb = ctx.bars[c0];
-            let lv = null;
-            for (let i = bb.v.length - 1; i >= 0; i--) if (bb.v[i] > 0) { lv = bb.v[i]; break; }
-            const A = Sig.lsState(ctx.bars, ahead, c0, bb.c[bb.c.length - 1], null, lv, Sig.CFG);
-            const B = Sig.lsState(ctx.bars, ahead, c0, null, null, null, Sig.CFG);
-            chk("★ 休市日：带/不带快照价必须给出同一个 lsState（末根不再被算两遍）",
-              fmtLS(A) === fmtLS(B), fmtLS(A) + " vs " + fmtLS(B));
-          }
-          /* 端到端：把"快照价全部 = 末根收盘"喂给 compute ⇒ 回到收盘后口径 */
-          const d3 = new Date(String(ctx.meta.last).slice(0, 10) + "T00:00:00+08:00");
-          d3.setDate(d3.getDate() + 3);
-          const aheadTs = d3.toISOString().slice(0, 10) + "T15:00:00+08:00";
-          /* ★ N180：合成快照的**键**原来只取真快照（`Object.keys(ctx.snap.stocks)`）⇒ 在"有日线、没有 market_latest.json"的夹具根上它退化成**空快照**（下面四条端到端断言等于没判），而 `ctx.snap.stocks` 又被直接解引用 ⇒ **TypeError 崩掉整个套件**（实测 `test_dashboard.js:2329`）。
-           *   改成"有真快照就用它的键，否则用**日线**的键"—— 真数据路径逐字不变（src 非空时行为同旧），夹具根上才判得动。 */
-          const mkSnap = f => {
-            const src = (ctx.snap && ctx.snap.stocks) || null, keys = src ? Object.keys(src) : Object.keys(ctx.bars || {}), o = {};
-            keys.forEach(c => { const bb = ctx.bars[c]; if (!bb || !bb.c.length) return; o[c] = Object.assign({}, (src && src[c]) || {}, { price: f(bb.c[bb.c.length - 1]) }); });
-            return { ts: aheadTs, stocks: o };
-          };
-          const snapNoNew = mkSnap(p => p);
-          const outFlat = Core.compute(Object.assign({}, ctx, { snap: mkSnap(p => p) }));
-          chk("★ 休市日端到端：todayUsed = barLast、fresh = true、文案改说「下一个交易日开盘」",
-            !outFlat.error && outFlat.staleness && outFlat.staleness.fresh === true &&
-            String(outFlat.staleness.todayUsed) === String(outFlat.staleness.barLast).replace(/[^0-9]/g, "") &&
-            /下一个交易日开盘/.test(outFlat.staleness.note || "") && !/今天开盘/.test(outFlat.staleness.note || ""),
-            JSON.stringify(outFlat.staleness));
-          const outUp = Core.compute(Object.assign({}, ctx, { snap: mkSnap(p => p * 1.03) }));
-          chk("★ 反向：快照价真的变了 ⇒ 仍然补一根（fresh = false、文案说「今天开盘」）",
-            !outUp.error && outUp.staleness && outUp.staleness.fresh === false && /今天开盘/.test(outUp.staleness.note || ""),
-            JSON.stringify(outUp.staleness));
-          /* 快照自带的交易日（snap.date，snapshot_core 按报价日期多数票定出）**优先于**文件写入时间 snap.ts */
-          const aheadDay = aheadTs.slice(0, 10);
-          const outTrusted = Core.compute(Object.assign({}, ctx, { snap: Object.assign(mkSnap(p => p * 1.03), { date: aheadDay, dateSrc: "quote" }) }));
-          chk("★ 快照自带交易日（dateSrc=quote）优先于文件写入时间：新交易日 ⇒ 补一根",
-            !outTrusted.error && outTrusted.todayUsed === aheadDay.replace(/-/g, "") && outTrusted.staleness.fresh === false,
-            JSON.stringify(outTrusted.staleness));
-          const outCal = Core.compute(Object.assign({}, ctx, { snap: Object.assign(mkSnap(p => p), { date: aheadDay, dateSrc: "tradingDayOf" }) }));
-          chk("★ 日历兜底（dateSrc=tradingDayOf）**不得**被当成新交易日：节假日会算错，必须以「有新报价」为准",
-            !outCal.error && outCal.staleness.fresh === true &&
-            String(outCal.staleness.todayUsed) === String(outCal.staleness.barLast).replace(/[^0-9]/g, ""),
-            JSON.stringify(outCal.staleness));
-          const q1 = Sig.snapHasNewQuote(ctx.bars, snapNoNew.stocks);
-          const q2 = Sig.snapHasNewQuote(ctx.bars, (function () {
-            const o = {}; Object.keys(snapNoNew.stocks).forEach((c, i) => { o[c] = Object.assign({}, snapNoNew.stocks[c], { price: i === 0 ? 12345.67 : snapNoNew.stocks[c].price }); });
-            return o;
-          })());
-          chk("★ snapHasNewQuote：整份快照无新价 → false（休市），任一只有新价 → true（真交易日）",
-            typeof Sig.snapHasNewQuote === "function" && q1 === false && q2 === true,
-            "无扰动=" + q1 + " · 改一只=" + q2);
           /* 静态守卫：只有**一个定义**，三处调用点不许再自己写日期比较 */
           const sigSrc = fs.readFileSync(path.join(DIR, "src", "core", "signals_core.js"), "utf8");
           const alcSrc = fs.readFileSync(path.join(DIR, "src", "core", "alerts_core.js"), "utf8");
@@ -2354,104 +2347,175 @@ section("8n. 左侧清单（低位观察池 + 预告 + 预挂限价）");
           chk("★ 「快照交易日」优先取 snap.date（行情自带），不许只用 snap.ts（文件写入时间）",
             /sm\.date/.test(lsSrc) && /snap\.date\s*\|\|\s*snap\.ts/.test(asSrc),
             "leftside_core 有 sm.date；alerts_server 有 snap.date || snap.ts");
+          /* ── 以下要真日线上下文（★ N205：算不动就登记判不了，不再整段消失）── */
+          const b0 = ctxOK ? ctx.bars[ctx.stocks[0].code] : null;
+          const lastClose = b0 ? b0.c[b0.c.length - 1] : null;
+          let lastVol = null;
+          if (b0) for (let i = b0.v.length - 1; i >= 0; i--) if (b0.v[i] > 0) { lastVol = b0.v[i]; break; }
+          const ahead = b0 ? Object.assign({}, ctx.meta, { today: "20991231" }) : null;
+          const same = b0 ? Object.assign({}, ctx.meta) : null;
+          const r1 = b0 ? Sig.liveBarState(b0, same, null, null, false) : null;                 /* 收盘后（同日） */
+          const r2 = b0 ? Sig.liveBarState(b0, ahead, lastClose, lastVol, false) : null;        /* 休市/隔夜：报价与末根相同 */
+          const r3 = b0 ? Sig.liveBarState(b0, ahead, lastClose * 1.03, null, false) : null;    /* 真盘前/盘中：有新价 */
+          const r4 = b0 ? Sig.liveBarState(b0, ahead, null, null, false) : null;                /* 无报价（停牌） */
+          const r5 = b0 ? Sig.liveBarState(b0, ahead, lastClose * 1.03, null, true) : null;     /* 回放 */
+          chk("★ 「当日是否已在日线里」五种情形（收盘后/休市同报价/新报价/无报价/回放）",
+            !b0 || (r1.append === false && r1.inclToday === true &&
+            r2.append === false && r2.inclToday === true && r2.sameDay === false &&
+            r3.append === true && r3.inclToday === false &&
+            r4.append === false && r4.inclToday === true &&
+            r5.append === false && r5.inclToday === true),
+            b0 ? [r1, r2, r3, r4, r5].map(x => x.append ? "补" : "不补").join("/") : ctxNF);
+          /* 休市日：带/不带快照价必须是**同一个读数**（这正是修复目标） */
+          const fmtLS = x => x ? [x.pos, x.dev60, x.volRatio].map(v => v == null ? "—" : Math.round(v * 1e6) / 1e6).join("/") : "null";
+          const c0 = outOK && out.pool.length ? out.pool[0].code : null;
+          const bb = c0 ? ctx.bars[c0] : null;
+          let lv = null;
+          if (bb) for (let i = bb.v.length - 1; i >= 0; i--) if (bb.v[i] > 0) { lv = bb.v[i]; break; }
+          const A = bb ? Sig.lsState(ctx.bars, ahead, c0, bb.c[bb.c.length - 1], null, lv, Sig.CFG) : null;
+          const B = bb ? Sig.lsState(ctx.bars, ahead, c0, null, null, null, Sig.CFG) : null;
+          chk("★ 休市日：带/不带快照价必须给出同一个 lsState（末根不再被算两遍）",
+            !bb || fmtLS(A) === fmtLS(B),
+            bb ? (fmtLS(A) + " vs " + fmtLS(B)) : "判不了：观察池为空或日线里没有该标的 ⇒ 登记站点（★ N205）");
+          /* 端到端：把"快照价全部 = 末根收盘"喂给 compute ⇒ 回到收盘后口径 */
+          const d3 = ctxOK ? new Date(String(ctx.meta.last).slice(0, 10) + "T00:00:00+08:00") : null;
+          if (d3) d3.setDate(d3.getDate() + 3);
+          const aheadTs = d3 ? d3.toISOString().slice(0, 10) + "T15:00:00+08:00" : "";
+          /* ★ N180：合成快照的**键**原来只取真快照（`Object.keys(ctx.snap.stocks)`）⇒ 在"有日线、没有 market_latest.json"的夹具根上它退化成**空快照**（下面四条端到端断言等于没判），而 `ctx.snap.stocks` 又被直接解引用 ⇒ **TypeError 崩掉整个套件**（实测 `test_dashboard.js:2329`）。
+           *   改成"有真快照就用它的键，否则用**日线**的键"—— 真数据路径逐字不变（src 非空时行为同旧），夹具根上才判得动。 */
+          const mkSnap = f => {
+            const src = (ctx.snap && ctx.snap.stocks) || null, keys = src ? Object.keys(src) : Object.keys(ctx.bars || {}), o = {};
+            keys.forEach(k => { const bk = ctx.bars[k]; if (!bk || !bk.c.length) return; o[k] = Object.assign({}, (src && src[k]) || {}, { price: f(bk.c[bk.c.length - 1]) }); });
+            return { ts: aheadTs, stocks: o };
+          };
+          const snapNoNew = ctxOK ? mkSnap(p => p) : null;
+          const outFlat = ctxOK ? Core.compute(Object.assign({}, ctx, { snap: mkSnap(p => p) })) : null;
+          chk("★ 休市日端到端：todayUsed = barLast、fresh = true、文案改说「下一个交易日开盘」",
+            !ctxOK || (!outFlat.error && outFlat.staleness && outFlat.staleness.fresh === true &&
+            String(outFlat.staleness.todayUsed) === String(outFlat.staleness.barLast).replace(/[^0-9]/g, "") &&
+            /下一个交易日开盘/.test(outFlat.staleness.note || "") && !/今天开盘/.test(outFlat.staleness.note || "")),
+            ctxOK ? JSON.stringify(outFlat.staleness) : ctxNF);
+          const outUp = ctxOK ? Core.compute(Object.assign({}, ctx, { snap: mkSnap(p => p * 1.03) })) : null;
+          chk("★ 反向：快照价真的变了 ⇒ 仍然补一根（fresh = false、文案说「今天开盘」）",
+            !ctxOK || (!outUp.error && outUp.staleness && outUp.staleness.fresh === false && /今天开盘/.test(outUp.staleness.note || "")),
+            ctxOK ? JSON.stringify(outUp.staleness) : ctxNF);
+          /* 快照自带的交易日（snap.date，snapshot_core 按报价日期多数票定出）**优先于**文件写入时间 snap.ts */
+          const aheadDay = aheadTs.slice(0, 10);
+          const outTrusted = ctxOK ? Core.compute(Object.assign({}, ctx, { snap: Object.assign(mkSnap(p => p * 1.03), { date: aheadDay, dateSrc: "quote" }) })) : null;
+          chk("★ 快照自带交易日（dateSrc=quote）优先于文件写入时间：新交易日 ⇒ 补一根",
+            !ctxOK || (!outTrusted.error && outTrusted.todayUsed === aheadDay.replace(/-/g, "") && outTrusted.staleness.fresh === false),
+            ctxOK ? JSON.stringify(outTrusted.staleness) : ctxNF);
+          const outCal = ctxOK ? Core.compute(Object.assign({}, ctx, { snap: Object.assign(mkSnap(p => p), { date: aheadDay, dateSrc: "tradingDayOf" }) })) : null;
+          chk("★ 日历兜底（dateSrc=tradingDayOf）**不得**被当成新交易日：节假日会算错，必须以「有新报价」为准",
+            !ctxOK || (!outCal.error && outCal.staleness.fresh === true &&
+            String(outCal.staleness.todayUsed) === String(outCal.staleness.barLast).replace(/[^0-9]/g, "")),
+            ctxOK ? JSON.stringify(outCal.staleness) : ctxNF);
+          const q1 = ctxOK ? Sig.snapHasNewQuote(ctx.bars, snapNoNew.stocks) : null;
+          const q2 = ctxOK ? Sig.snapHasNewQuote(ctx.bars, (function () {
+            const o = {}; Object.keys(snapNoNew.stocks).forEach((k, i) => { o[k] = Object.assign({}, snapNoNew.stocks[k], { price: i === 0 ? 12345.67 : snapNoNew.stocks[k].price }); });
+            return o;
+          })()) : null;
+          chk("★ snapHasNewQuote：整份快照无新价 → false（休市），任一只有新价 → true（真交易日）",
+            !ctxOK || (typeof Sig.snapHasNewQuote === "function" && q1 === false && q2 === true),
+            ctxOK ? ("无扰动=" + q1 + " · 改一只=" + q2) : ctxNF);
         })();
-        chk("免责声明非空且写明「不是买入信号」", /非买入信号/.test(out.disclaimer || ""));
-        /* ── 右侧「强势回踩」（2026-09-25 新增：用户主张「近期大涨的票多考虑」的落地形态）──
-         * 这一栏**必须**满足三件事，缺一条界面就会说谎：
-         *   ① 规则本身自洽（站上 MA60 与 MA20、近 20 日涨幅够、现价贴在 MA10 上）；
-         *   ② 每行都给得出「预挂限价 = MA10」与止损（否则"能照着下单"是空话）；
-         *   ③ 证据块必须带**量能状态分档**与「未过门槛」的定性 —— 池化总均值会藏起状态依赖
-         *      （§九十八 的教训），所以这里断言 byState 真的有三种状态、且 verdict 写明 t<2。 */
-        const RS = out.rightSide || [], RSel = out.rightSelect || [];
-        chk("★ 右侧强势回踩：每行都满足规则（>MA60 且 >MA20 · 20日涨幅≥20% · 贴在 MA10 ±3%）",
-          RS.length > 0 && RS.every(r => r.dev60 > 0 && r.dev20 > 0 && r.r20 >= 20 &&
-            r.dev10 != null && Math.abs(r.dev10) <= 3),
-          RS.length + " 只，首只 " + (RS[0] ? RS[0].code + " dev10 " + RS[0].dev10 + " r20 " + RS[0].r20 : "—"));
-        chk("★ 右侧强势回踩：每行都带预挂限价(=MA10)与止损价（−8%）",
-          RS.every(r => r.stopPrice != null && r.stopPrice > 0 &&
-            (r.nearLimit === true || (r.limitHint != null && Math.abs(r.limitHint - r.ma10) < 0.01))),
-          "含过热 " + c.rightHot + " 只（过热不给目标价，但仍给止损）");
-        chk("右侧强势回踩：过热票（20日涨幅≥60%）不给目标价、其余给 +10% 目标",
-          RS.every(r => r.hot ? r.takePrice == null : (r.takePrice != null && r.takePrice > r.price)));
-        chk("★ 右侧证据块是结构化的且带**量能状态分档**（不许只报池化均值）",
-          !!(out.rightNote && typeof out.rightNote === "object" && out.rightNote.pullback &&
-            Array.isArray(out.rightNote.pullback.byState) && out.rightNote.pullback.byState.length >= 3 &&
-            out.rightNote.pullback.byState.every(s => s.state && s.mean != null && s.ti != null)),
-          out.rightNote && out.rightNote.pullback ? out.rightNote.pullback.byState.map(s => s.state + s.mean).join(" ") : "缺");
-        chk("★ 右侧证据块写明「未过门槛」（非重叠 t < 2 / 中位数为负），不许说成已验证策略",
-          /非重叠 t 全部 < 2/.test((out.rightNote.pullback || {}).verdict || "") &&
-          /中位数为负/.test((out.rightNote.pullback || {}).verdict || ""));
-        chk("右侧证据块含用户点名的个例读数（万业企业 600641 的位置）", (function () {
-          const m = out.rightNote && out.rightNote.meyer;
-          if (!m) return false;
-          /* 个例的身份既可能写在标题里、也可能写在某一行里 —— 两处都认，但必须真的出现 */
-          const all = String(m.title || "") + " " + (m.rows || []).map(r => r.label + " " + r.v).join(" ");
-          return /600641/.test(all) && /万业/.test(all);
-        })());
-        /* ★ 股性升温的 point-in-time 复核（2026-09-25）：backtest_data 里那条 +7.21%/20日、胜率 80%
-         *   是**用当前股性快照给历史日打分**得来的。逐日重算后是负的。这一节必须随包上线，
-         *   否则界面上仍留着一条"最诱人但已否证"的读数没人纠偏。 */
-        chk("★ 右侧证据块含「股性升温 point-in-time 复核为负」一节，并写明它是快照造成的假读数", (function () {
-          const hh = out.rightNote && out.rightNote.heat;
-          if (!hh || !Array.isArray(hh.rows)) return false;
-          const all = hh.rows.map(r => r.label + " " + r.v).join(" ") + " " + (hh.verdict || "");
-          return /7\.21|7\.2/.test(all) && /−0\.59|-0\.59/.test(all) && /快照|假读数/.test(all);
-        })(), out.rightNote && out.rightNote.heat ? out.rightNote.heat.rows.length + " 行" : "缺");
-        chk("右侧证据块含万业企业自己的股性画像（s60 高 / s30 下降 ⇒ 持续活跃而非升温）", (function () {
-          const s = out.rightNote && out.rightNote.sustained;
-          if (!s) return false;
-          const all = String(s.title || "") + " " + (s.rows || []).map(r => r.label + " " + r.v).join(" ");
-          return /s60/.test(all) && /升温/.test(all);
-        })());
-        /* ★ 左右两侧**各自的**量能状态适用规则（2026-09-25 用户要求"左右两侧各自独立成规则"）：
-         *   两条规则的触发与执行互不相同（左侧锚今收、右侧锚 MA10），只有"什么时候可以用"共用依据。
-         *   断言要点：① 两侧都有 allow 布尔与理由；② 依据必须带**分状态**数字（不许只写结论）；
-         *   ③ 状态取 t−1（可执行口径）；④ 必须写明非重叠 t（不许包装成已验证）。 */
-        const SG = out.stateGates;
-        chk("★ 左右两侧各有独立的量能状态规则（各带 allow/理由/分状态依据）",
-          !!(SG && SG.left && SG.right && typeof SG.left.allow === "boolean" &&
-            typeof SG.right.allow === "boolean" && SG.left.reason && SG.right.reason &&
-            SG.left.evidence && SG.left.evidence.byState && SG.right.evidence && SG.right.evidence.byState),
-          SG ? (SG.prevState + " → 左 " + SG.left.allow + " / 右 " + SG.right.allow) : "缺 stateGates");
-        chk("★ 状态规则用 t−1（开盘前唯一可得）且三档都有非重叠 t 读数",
-          !!(SG && SG.basis && /t−1|前一交易日/.test(SG.basis) &&
-            ["中性", "缩量", "放量"].every(k => SG.left.evidence.byState[k] && SG.left.evidence.byState[k].ti != null) &&
-            ["中性", "缩量", "放量"].every(k => SG.right.evidence.byState[k] && SG.right.evidence.byState[k].ti != null) &&
-            /非重叠 t/.test(JSON.stringify(SG))),
-          SG ? ("左放量净 " + SG.left.evidence.byState["放量"].net + " · 右放量净 " + SG.right.evidence.byState["放量"].net) : "缺");
-        chk("trim 带出两侧状态规则", !!(Core.trim(out, 5, 3).stateGates));        chk("trim 带出右侧清单与真实规模", (function () {
-          const tt = Core.trim(out, 5, 3);
-          return Array.isArray(tt.rightSide) && tt.rightSide.length === Math.min(3, RS.length) &&
-            tt.rightShown === Math.min(3, RS.length) && tt.rightTotal === RS.length &&
-            Array.isArray(tt.rightSelect) && tt.rightSelectTotal === RSel.length;
-        })(), "right " + RS.length + " / 精选 " + RSel.length);
-        /* trim：只截展示列表、counts 保留真实规模，且被截掉多少要能读出来 */
-        const t = Core.trim(out, 5, 3);
-        chk("★ trim 按上限截断并保留真实规模（counts 不做假、turnsTotal/poolTotal 可读）",
-          t.pool.length === Math.min(5, out.pool.length) &&
-          t.turns.length === Math.min(3, out.turns.length) &&
-          t.poolTotal === out.pool.length && t.turnsTotal === out.turns.length &&
-          t.counts.turn === out.counts.turn && t.counts.pool === out.counts.pool,
-          "pool 展示 " + t.pool.length + "/" + t.poolTotal + " · turns 展示 " + t.turns.length + "/" + t.turnsTotal);
-      }
-      /* refresh 的幂等与守卫形状（不在真实目录写盘：传 o.ctx + 临时目录） */
-      const tmp = fs.mkdtempSync(path.join(require("os").tmpdir(), "lsw"));
-      const jp = path.join(tmp, "leftside_watch.json");
-      try {
-        const w = Core.refresh(tmp, { ctx: ctx, force: true });
-        chk("refresh(force) 在临时目录写出 leftside_watch.json",
-          !!w.saved && fs.existsSync(jp), JSON.stringify(w.reason || w.error || ""));
-        /* ★ 幂等的**语义**是"不重写已当前的清单"，而不是"必须报某一句 reason" ——
-         *   两条守卫（未到收盘时间 / 当天已生成）哪条先命中都对，但文件必须逐字节不变。
-         *   （第一版把 reason 写死成"当天已生成"，凌晨跑就会假失败 —— 断言要测语义，不要测措辞。） */
-        const before = fs.readFileSync(jp, "utf8");
-        const again = Core.refresh(tmp, { ctx: ctx });
-        chk("★ refresh 幂等：非 force 不重写已当前的清单（守卫命中且文件逐字节不变）",
-          again.saved === false && /未到收盘时间|已生成/.test(again.reason || "") &&
-          fs.readFileSync(jp, "utf8") === before,
-          (again.reason || "无 reason") + " · 文件" + (fs.readFileSync(jp, "utf8") === before ? "未变" : "被改写"));
-      } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
-    } else SKIPPED.push("左侧清单：日线上下文不可用");
+    chk("免责声明非空且写明「不是买入信号」", ifOut(() => /非买入信号/.test(out.disclaimer || "")), outNF);
+    /* ── 右侧「强势回踩」（2026-09-25 新增：用户主张「近期大涨的票多考虑」的落地形态）──
+     * 这一栏**必须**满足三件事，缺一条界面就会说谎：
+     *   ① 规则本身自洽（站上 MA60 与 MA20、近 20 日涨幅够、现价贴在 MA10 上）；
+     *   ② 每行都给得出「预挂限价 = MA10」与止损（否则"能照着下单"是空话）；
+     *   ③ 证据块必须带**量能状态分档**与「未过门槛」的定性 —— 池化总均值会藏起状态依赖
+     *      （§九十八 的教训），所以这里断言 byState 真的有三种状态、且 verdict 写明 t<2。 */
+    const RS = (out && out.rightSide) || [], RSel = (out && out.rightSelect) || [];
+    chk("★ 右侧强势回踩：每行都满足规则（>MA60 且 >MA20 · 20日涨幅≥20% · 贴在 MA10 ±3%）",
+      ifOut(() => RS.length > 0 && RS.every(r => r.dev60 > 0 && r.dev20 > 0 && r.r20 >= 20 &&
+        r.dev10 != null && Math.abs(r.dev10) <= 3)),
+      outOK ? (RS.length + " 只，首只 " + (RS[0] ? RS[0].code + " dev10 " + RS[0].dev10 + " r20 " + RS[0].r20 : "—")) : outNF);
+    chk("★ 右侧强势回踩：每行都带预挂限价(=MA10)与止损价（−8%）",
+      ifOut(() => RS.every(r => r.stopPrice != null && r.stopPrice > 0 &&
+        (r.nearLimit === true || (r.limitHint != null && Math.abs(r.limitHint - r.ma10) < 0.01)))),
+      outOK ? ("含过热 " + c.rightHot + " 只（过热不给目标价，但仍给止损）") : outNF);
+    chk("右侧强势回踩：过热票（20日涨幅≥60%）不给目标价、其余给 +10% 目标",
+      ifOut(() => RS.every(r => r.hot ? r.takePrice == null : (r.takePrice != null && r.takePrice > r.price))), outNF);
+    chk("★ 右侧证据块是结构化的且带**量能状态分档**（不许只报池化均值）",
+      ifOut(() => !!(out.rightNote && typeof out.rightNote === "object" && out.rightNote.pullback &&
+        Array.isArray(out.rightNote.pullback.byState) && out.rightNote.pullback.byState.length >= 3 &&
+        out.rightNote.pullback.byState.every(s => s.state && s.mean != null && s.ti != null))),
+      outOK ? (out.rightNote && out.rightNote.pullback ? out.rightNote.pullback.byState.map(s => s.state + s.mean).join(" ") : "缺") : outNF);
+    chk("★ 右侧证据块写明「未过门槛」（非重叠 t < 2 / 中位数为负），不许说成已验证策略",
+      ifOut(() => /非重叠 t 全部 < 2/.test((out.rightNote.pullback || {}).verdict || "") &&
+        /中位数为负/.test((out.rightNote.pullback || {}).verdict || "")), outNF);
+    chk("右侧证据块含用户点名的个例读数（万业企业 600641 的位置）", ifOut(() => {
+      const m = out.rightNote && out.rightNote.meyer;
+      if (!m) return false;
+      /* 个例的身份既可能写在标题里、也可能写在某一行里 —— 两处都认，但必须真的出现 */
+      const all = String(m.title || "") + " " + (m.rows || []).map(r => r.label + " " + r.v).join(" ");
+      return /600641/.test(all) && /万业/.test(all);
+    }), outNF);
+    /* ★ 股性升温的 point-in-time 复核（2026-09-25）：backtest_data 里那条 +7.21%/20日、胜率 80%
+     *   是**用当前股性快照给历史日打分**得来的。逐日重算后是负的。这一节必须随包上线，
+     *   否则界面上仍留着一条"最诱人但已否证"的读数没人纠偏。 */
+    chk("★ 右侧证据块含「股性升温 point-in-time 复核为负」一节，并写明它是快照造成的假读数", ifOut(() => {
+      const hh = out.rightNote && out.rightNote.heat;
+      if (!hh || !Array.isArray(hh.rows)) return false;
+      const all = hh.rows.map(r => r.label + " " + r.v).join(" ") + " " + (hh.verdict || "");
+      return /7\.21|7\.2/.test(all) && /−0\.59|-0\.59/.test(all) && /快照|假读数/.test(all);
+    }), outOK ? (out.rightNote && out.rightNote.heat ? out.rightNote.heat.rows.length + " 行" : "缺") : outNF);
+    chk("右侧证据块含万业企业自己的股性画像（s60 高 / s30 下降 ⇒ 持续活跃而非升温）", ifOut(() => {
+      const s = out.rightNote && out.rightNote.sustained;
+      if (!s) return false;
+      const all = String(s.title || "") + " " + (s.rows || []).map(r => r.label + " " + r.v).join(" ");
+      return /s60/.test(all) && /升温/.test(all);
+    }), outNF);
+    /* ★ 左右两侧**各自的**量能状态适用规则（2026-09-25 用户要求"左右两侧各自独立成规则"）：
+     *   两条规则的触发与执行互不相同（左侧锚今收、右侧锚 MA10），只有"什么时候可以用"共用依据。
+     *   断言要点：① 两侧都有 allow 布尔与理由；② 依据必须带**分状态**数字（不许只写结论）；
+     *   ③ 状态取 t−1（可执行口径）；④ 必须写明非重叠 t（不许包装成已验证）。 */
+    const SG = (out && out.stateGates) || null;
+    chk("★ 左右两侧各有独立的量能状态规则（各带 allow/理由/分状态依据）",
+      ifOut(() => !!(SG && SG.left && SG.right && typeof SG.left.allow === "boolean" &&
+        typeof SG.right.allow === "boolean" && SG.left.reason && SG.right.reason &&
+        SG.left.evidence && SG.left.evidence.byState && SG.right.evidence && SG.right.evidence.byState)),
+      outOK ? (SG ? (SG.prevState + " → 左 " + SG.left.allow + " / 右 " + SG.right.allow) : "缺 stateGates") : outNF);
+    chk("★ 状态规则用 t−1（开盘前唯一可得）且三档都有非重叠 t 读数",
+      ifOut(() => !!(SG && SG.basis && /t−1|前一交易日/.test(SG.basis) &&
+        ["中性", "缩量", "放量"].every(k => SG.left.evidence.byState[k] && SG.left.evidence.byState[k].ti != null) &&
+        ["中性", "缩量", "放量"].every(k => SG.right.evidence.byState[k] && SG.right.evidence.byState[k].ti != null) &&
+        /非重叠 t/.test(JSON.stringify(SG)))),
+      outOK ? (SG ? ("左放量净 " + SG.left.evidence.byState["放量"].net + " · 右放量净 " + SG.right.evidence.byState["放量"].net) : "缺") : outNF);
+    chk("trim 带出两侧状态规则", ifOut(() => !!(Core.trim(out, 5, 3).stateGates)), outNF);
+    chk("trim 带出右侧清单与真实规模", ifOut(() => {
+      const tt = Core.trim(out, 5, 3);
+      return Array.isArray(tt.rightSide) && tt.rightSide.length === Math.min(3, RS.length) &&
+        tt.rightShown === Math.min(3, RS.length) && tt.rightTotal === RS.length &&
+        Array.isArray(tt.rightSelect) && tt.rightSelectTotal === RSel.length;
+    }), outOK ? ("right " + RS.length + " / 精选 " + RSel.length) : outNF);
+    /* trim：只截展示列表、counts 保留真实规模，且被截掉多少要能读出来 */
+    const t = outOK ? Core.trim(out, 5, 3) : null;
+    chk("★ trim 按上限截断并保留真实规模（counts 不做假、turnsTotal/poolTotal 可读）",
+      ifOut(() => t.pool.length === Math.min(5, out.pool.length) &&
+        t.turns.length === Math.min(3, out.turns.length) &&
+        t.poolTotal === out.pool.length && t.turnsTotal === out.turns.length &&
+        t.counts.turn === out.counts.turn && t.counts.pool === out.counts.pool),
+      outOK ? ("pool 展示 " + t.pool.length + "/" + t.poolTotal + " · turns 展示 " + t.turns.length + "/" + t.turnsTotal) : outNF);
+    /* refresh 的幂等与守卫形状（不在真实目录写盘：传 o.ctx + 临时目录）
+     * ★ N205：`ctx` 不可用时不再整段消失 —— 两条都登记判不了（原来它们在 `if (ctx && !ctx.error)` 里）。 */
+    const tmp = fs.mkdtempSync(path.join(require("os").tmpdir(), "lsw"));
+    const jp = path.join(tmp, "leftside_watch.json");
+    try {
+      const w = ctxOK ? Core.refresh(tmp, { ctx: ctx, force: true }) : null;
+      chk("refresh(force) 在临时目录写出 leftside_watch.json",
+        !ctxOK || !!(w.saved && fs.existsSync(jp)), ctxOK ? JSON.stringify(w.reason || w.error || "") : ctxNF);
+      /* ★ 幂等的**语义**是"不重写已当前的清单"，而不是"必须报某一句 reason" ——
+       *   两条守卫（未到收盘时间 / 当天已生成）哪条先命中都对，但文件必须逐字节不变。
+       *   （第一版把 reason 写死成"当天已生成"，凌晨跑就会假失败 —— 断言要测语义，不要测措辞。） */
+      const before = ctxOK ? fs.readFileSync(jp, "utf8") : null;
+      const again = ctxOK ? Core.refresh(tmp, { ctx: ctx }) : null;
+      const unchanged = ctxOK ? fs.readFileSync(jp, "utf8") === before : false;
+      chk("★ refresh 幂等：非 force 不重写已当前的清单（守卫命中且文件逐字节不变）",
+        !ctxOK || (again.saved === false && /未到收盘时间|已生成/.test(again.reason || "") && unchanged),
+        ctxOK ? ((again.reason || "无 reason") + " · 文件" + (unchanged ? "未变" : "被改写")) : ctxNF);
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   }
 }
 

@@ -8,11 +8,16 @@
 #   换 CI 平台不用改一行检查逻辑。
 #
 # 跑什么（全部离线。⚠ **前提：`data/` 里已有当日生成物** —— 实测 2026-09-29：
-#   `git clone` 出来的树**只有 3 个**跟踪数据文件（`git ls-files data` = futures_data.js / presets.js / us_data.js），
-#   那种状态下 `test_dashboard.js` 会**崩**（`ENOENT …/fin_data.js`）、`test_ai.js` 也会崩 —— 旧抬头那句
-#   "`data/` 缺失时相关断言自动跳过"**与实测不符**（"能跳过"只覆盖明确登记过的少数站点，不是普遍行为）。
-#   ⇒ **在服务器上手工跑**（部署包口径：NEVER ∪ RUNTIME_OPTIONAL 不在包里）实测 24 个套件里 20 个项数完全一致，
-#   `test_cyq.js` 掉 23 项（两段 `skipCheck` 包着的块）、`test_ai.js` 多 1 项；本仓的项数棘轮只在**开发机**（数据齐全）跑。）：
+#   `git clone` 出来的树**只有 3 个**跟踪数据文件（`git ls-files data` = futures_data.js / presets.js / us_data.js）；
+#   本仓的项数棘轮只在**开发机**（数据齐全）跑，所以 CI 要在数据已生成的地方跑（服务器 / 开发机）。
+#   ★ N205 实测（`npm run check` 里的 25 个套件 × 三态各跑一次：本机 / 未生成口径(3 个数据文件) / 部署口径(`pack_deploy.DATA` 的 10 个)）：
+#     **22/25 个套件三态项数完全一致且 exit 0**（`test_cyq`/`test_futures`/`test_dashboard` 都在其中）；
+#     仍不一致的 3 个 ——
+#       · `test_constraints.js`        100 → 97/exit1（克隆态的 claim 层假红，待办）
+#       · `test_loop_ledger_facts.js`   76 → **崩**（`readLedger` 返回 null 时没兜底，N205 新发现）
+#       · `test_ai.js`                  86 → 崩（未生成口径）/ 82/exit0（部署口径；待按 dashboard 的办法分档）
+#     ⚠ `test_dashboard.js` 在 N205 之前是「未生成口径**整场崩**、部署口径 514 项（`history/` 那 5 条整段消失）」，
+#       已改成「判不了也登记站点」⇒ 现在**三态都是 519 项 / exit 0**，常驻守卫 = `test/test_data_state_counts.js`。）：
 #   test_dashboard  静态一致性 + 前端/数据健康 + 打包链
 #   test_dashboard_modules  从 test_dashboard 拆出的**模块级离线断言**（history_export / history_backfill / picks_regime / sentiment_ledger）
 #   test_auth       鉴权/会话（自带临时数据目录与 HTTP 服务，**不需要服务在跑**）
