@@ -363,6 +363,11 @@ module.exports = { CFG, runToday, pickDay, pickBothTracks, scoreAt, backfill, bu
 
 /* ---------- CLI ---------- */
 if (require.main === module) {
+  /* ★ N248：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**交接给 CLI 之前**。
+   *   白名单是 `picks_cli` 那 26 个 + 本文件 9 个 + 全仓调用点用到的（`--only=11j3`/`--expect=`/`--group=` 这些
+   *   `test_picks.js` 会传）⇒ **宁松勿严**：漏一个真标志会挡死一条选股链工作流。 */
+  const KNOWN = ["--backfill", "--boards", "--cap", "--char", "--cost", "--dry", "--export", "--fade", "--ic", "--json", "--mid", "--no-cont", "--profile", "--promote", "--reexport", "--s", "--screen", "--short", "--split", "--sticky", "--streak", "--top", "--variant", "--variant-diff", "--walkforward", "--wf", "--check", "--emit-cuts", "--group", "--only", "--expect", "--pool", "--from", "--days", "--window", "--long", "--file", "--force", "--write", "--lines", "--apply", "--indep", "--agent-cmd", "--help", "-h"];
+  const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/core/picks_core.js [--dry] [--export] [--reexport] [--backfill N] [--promote] [--sticky] [--only=<小节>] …（完整档位见 `--help` / picks_cli.js 抬头）"); if (_g.exit !== null) process.exit(_g.exit);
   /* ★ P2 拆分（第 19 步）：CLI 的 812 行正文已搬到 `picks_cli.js`。这里**把宿主交出去**
    *   （`main(module.exports)`），而不是让 CLI `require("./picks_core.js")` —— 后者会在层依赖图里
    *   造一个环（lint ③ / `structure_audit --check` 判红），而且拿到的是**半成品 exports**。

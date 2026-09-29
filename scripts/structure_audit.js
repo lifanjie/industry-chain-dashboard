@@ -27,6 +27,9 @@ const WRITE = process.argv.indexOf("--write") >= 0;
 /* `--check`：把"反向依赖 / 环 / 根目录残留"变成本批 P3 的**门禁**（违例时退出码 1），
  * 供 `scripts/lint.js` 与 CI 调用 —— 报告模式（默认）永远退出 0，方便人工看。 */
 const CHECK = process.argv.indexOf("--check") >= 0;
+/* ★ N248：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— 放在**任何扫描/写盘之前**：`--help` 退 0、未知标志退 2。
+ *   本文件是**线性脚本**（没有 `require.main` 块）⇒ 这里显式加一个守卫，也顺带把它标成"有入口"的文件。 */
+if (require.main === module) { const KNOWN = ["--check", "--write", "--help", "-h"]; const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node scripts/structure_audit.js [--write|--check]"); if (_g.exit !== null) process.exit(_g.exit); }
 let violations = 0;
 const LAYERS = ["core", "fetch", "server", "shared"];
 const out = [];

@@ -15,7 +15,7 @@
 > · [docs/roadmap/2026-Q3-6.md](2026-Q3-6.md) —— 58 节（§二百零三 → §二百六十），2470 行
 > · [docs/roadmap/2026-Q3-7.md](2026-Q3-7.md) —— 59 节（§二百六十一 → §三百一十九），2485 行
 > · [docs/roadmap/2026-Q3-8.md](2026-Q3-8.md) —— 55 节（§三百二十 → §三百七十四），2491 行
-> · [docs/roadmap/2026-Q3-9.md](2026-Q3-9.md) —— 23 节（§三百七十五 → §三百九十七），887 行
+> · [docs/roadmap/2026-Q3-9.md](2026-Q3-9.md) —— 24 节（§三百七十五 → §三百九十八），928 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -28,48 +28,6 @@
 本轮目标：把看板从"信息齐全的盘面"推进到**"可回溯、可验证、会主动提醒"的决策台"**。
 
 ---
-
-## 三百九十八、环路补上一格观测：「跑着的服务是**旧代码**」（`server.stale`）（N199）（2026-09-29）
-
-**动机（N198 的实测）**：服务进程跑着 5.4 小时前的旧代码、"改了、验了、没生效"跨四轮才被人发现 ——
-环路能读台账 / 健康面 / 门禁，却**看不见这一格**。
-
-**做了什么**：① `server.js` 启动时写 `<数据根>/server_started.json`（`pid`/`at`/`cwd`/`port`；只写数据根、不进版本）；
-② `loop_observe.scanServer()` 读它 ＋ 比 `server.js`、`src/**` 的 mtime（走**注入的 fs**，拿不到就 null/0，**不猜**）；
-③ `loop_diag` 新增规则 **`server.stale`**（`focus: robust` / **warn** / **`actions: []`** —— 重启有外部副作用，
-**只给人工命令**）；④ 人看那行多一段：「· 服务 起于 2026-09-29 07:04Z」/「· 服务 **旧代码**（N 个源码文件比它新）」/
-「· 服务 读不到启动记录」；⑤ `loop_obs_facts` 投影带上 `server`（台账与 `--json` 同源）。
-
-**判据与活体两向（真跑）**：
-· `node test/test_loop.js` ⇒ **57 项全通过**（+1 是负向：服务**刚起过** ⇒ `server.stale` 不许报）；`npm run check` ⇒ **exit 0**；
-· 真根（服务 07:04Z 起的）⇒ 观测行「… · 服务 起于 2026-09-29 07:04Z · …」且诊断里**没有** `server.stale`；
-· `--dir=<临时根>`（把 `server_started.json` 写成 00:34Z）⇒ 观测行「… · 服务 **旧代码**（**10** 个源码文件比它新）」＋
-  `[warn] server.stale —— 跑着的服务是**旧代码**：10 个源码文件比服务进程新（服务起于 2026-09-29T00:34:06.000Z）`，
-  证据里带 `最新源码 mtime … · pid=…  ⇒ 重启：systemctl restart dashboard / node server.js`，**actions=0**；
-  `obs.server={started,at,pid,port,codeFiles:95,newer:10,newestMs,stale:true}`（机器面同源）。
-· 顺带**又重启了一次服务**（同一套问号最小的流程）—— 于是 N193 之后**这一轮的新代码也真生效了**。
-
-**数字与连带改动**：`RULES` 17 → **18** ⇒ 同步改了方案里的 claim「**表里就是这 18 条**」、`test_loop.js` 的规则条数断言（17 → 18）、
-`test_loop_report.js` §N38「三个变体命中全部规则」的夹具、以及 §七 的 `obs` 形状（`test_loop_docs.js` §7 逐层核对 ⇒ 加 `server{…}`）。
-撞长度棘轮两处：`loop_diag.js`（378+5）⇒ 压到 **381**；`server.js`（1473+5）⇒ **1478**（我那一行改成"代码 + 行尾注释"）。
-
-**★ 顺带撞到的第二件事（记下来，下一轮做）**：重启后真根 dry 的 blocker 从 `health.error` 变成 `health.warn`（快照变新了），
-于是**退出码从 4 变成 0**，而"这一轮一个动作都做不成"这件事**机器面还在**——两个变体都实测到了：
-
-| 变体 | 机器面 | 退出码 |
-|---|---|---|
-| 起点脏把 3 个动作挡空 | `planAll: 3`、`droppedByDirty: [3×agent.dossier]`、`plan: []`、**`converged: true`**、`needsHuman: false`、`counts.blocker=0` | **0** |
-| 干净树、3 个动作全是**注定 pending** 的 `agent.dossier`（未配 `--agent-cmd`） | `plan: [3×agent.dossier]`、`planAll: 3`、`converged: false`、`stop: true`、`needsHuman: false`、`counts.blocker=0` | **0** |
-
-人看面两句都对（「这不是「没有可用动作」，是**起点状态**把它们挡下了」/「未配置 `--agent-cmd` ⇒ 只产出证据包」），
-但**退出码 0 会让无人值守的 runner 读成"一切正常"**，而实际是"要人：先提交工作区 / 先配 `--agent-cmd`"。
-根因：`dryWouldBlock` 第 159 行 **要求 `counts.blocker > 0`**（N185 的①②都挂在它下面），而 `derive` 在没有 blocker 时
-把这类轮次记 `deferred`（"等下一轮预算，会自己好"）—— 与 N152 定的语义（"等开闸/等 agent = 要人决定"）冲突。
-⇒ 下一轮：`dryWouldBlock` 补第三类（**计划里每一条都做不成**，与有没有 blocker 无关），并让 `converged`
-把「计划是被挡空的」排除掉（第一变体现在还写着 `converged: true`）。⚠ 这会改**退出码契约**（很多套件钉着），要单独一轮 + 负向用例。
-
-**还剩什么**：① 上面那条（`converged` / `dryWouldBlock` 的第三类）；② `test_ai.js` + `test_dashboard.js`（同批，先拆文件/分档）；
-③ `test_constraints.js`（clone 上 `lint` 的 4 处 **claim 层假红** ⇒ 要人拍板）；④ 待拍板剩两条；⑤ 上游数据侧与第 46 轮 `failed` 不变。
 
 ## 三百九十九、我上一轮那条"退出码缺陷"是**误读**：两条既有守卫当场打回，改动收窄成"文案 + `converged`"（N200）（2026-09-29）
 
@@ -1475,3 +1433,31 @@ rounds:[35,36,49], hours:37, step:"picks"}]`、`waitsClock[i].stuck=true`（3 �
 **还剩**：**13 个待办入口**（`picks_core`/`picks_cli`/`night_core`/`backtest_core`/`cross_core`/`alerts_server`/`push_core`/
 `history_export`/`history_compare`/`news_measure`/`structure_audit`/`three_state_survey`/`ws_size`）—— 其中
 `alerts_server`（真推送）与 `picks_*`（重算/写盘）危险度最高，建议下一批先接。
+
+---
+
+## 四百四十三、把闸门**接满全仓 30 个 CLI 入口**，并当场抓出两个「看着接了其实没接」的假绿（N248）（2026-09-30）
+
+**起因**：N247 结束时账本还欠 **13 个**入口。这一轮把它们**全部**接上（`picks_core`/`night_core`/`alerts_server`（真推送）/
+`push_core`/`backtest_core`/`cross_core`/`history_export`/`history_compare`/`news_measure`/`structure_audit`/
+`three_state_survey`/`ws_size`；`picks_cli.js` 剥注释后**不是**入口 —— 它只在抬头注释里写着 `require.main`），
+并把 §44 的账本**清空**：口径改成"**剥注释后**判入口 + 必须**真的 require 了**共享闸门"。
+
+**两个「假绿」（都是这一轮收紧判据当场抓出来的）**：
+① **子串判据被骗过**：`tools/pack_deploy.js` 的 **BACKEND 清单**里写着 `src/shared/cli_flags.js`（意思是"这个文件要进包"），
+   于是"文件里出现过 `cli_flags`"这条判据把它算成**已接闸门** —— 而它**根本不认未知标志**（实测
+   `pack_deploy.js --definitely-not-a-flag` **exit 0**，然后照旧跑完校验）。⇒ 判据收紧成 `require("…cli_flags.js")`，并**补上闸门**。
+② **注释骗过"谁是入口"**：`src/core/picks_cli.js` 的抬头注释里写着 `require.main === module`（那是解释拆分历史的散文），
+   字面扫描把它算成一个"永远接不上闸门的入口"。⇒ 判据改成**先剥注释**（与 `lint` ⑤ 同一课：当年内联 `on*` 计数也栽在这上面）。
+
+**做法**：每个入口在"做任何事之前"接 `require("../shared/cli_flags.js")` + 一个 `KNOWN`（**宁松勿严** = 该文件里出现过的全部标志；
+`picks_core` 的白名单是 `picks_cli` 26 个 + 本文件 9 个 + 全仓调用点用到的 = **43 个**，漏一个就会挡死一条选股链工作流）。
+⚠ 两处行数纪律：`push_core.js` 贴死容差 ⇒ 把 `let DIR` / `let KEYS` 并成一行腾位置；`night_core.js` 余量 2 ⇒ 闸门折成 1 行。
+
+**实测**：全仓 CLI 入口 **30 个**（剥注释后）⇒ **30 个都有闸门 / 待办 0**；`--help` 退码全 **0**、`--definitely-not-a-flag` 退码全 **2**。
+
+**判据/证据**：`node test/test_loop_cli.js` ⇒ **70 项全通过**（+1：新增"非 fetch 的 17 个入口也逐条真 spawn"）；
+`node test/test_dashboard.js` ⇒ **521 项**；`node test/test_loop_calendar.js` ⇒ **34 项**；
+`node test/test_picks.js --fast` ⇒ **292 项**（动了 `picks_core` 必须跑这一格）；`node scripts/lint.js` ⇒ ✓；
+`node scripts/constraints.js --check` ⇒ ✓（`check_requires` 与 `picks-core-lines` 两条 claim 的文档数字同步）；
+`npm run check` ⇒ **退出码 0**。

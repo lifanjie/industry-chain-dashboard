@@ -97,6 +97,8 @@ function refresh(dir, opts) {
 module.exports = { loadIndex, buildText, write, refresh, isFreshToday, OUT_NAME, DEFAULT_DAYS };
 
 if (require.main === module) {
+  /* ★ N248：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**写盘之前**。 */
+  const KNOWN = ["--days", "--dry", "--help", "-h"]; const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/server/history_export.js [--days N] [--dry]"); if (_g.exit !== null) process.exit(_g.exit);
   const args = process.argv.slice(2);
   const HAS = n => args.indexOf(n) >= 0;
   const gi = (n, d) => { const i = args.indexOf(n); return i >= 0 ? parseInt(args[i + 1], 10) : d; };

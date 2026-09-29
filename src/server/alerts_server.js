@@ -431,6 +431,9 @@ module.exports = { CFG, run, evaluate, refresh, refreshFutures, buildContext, fu
 
 /* ---------- CLI ---------- */
 if (require.main === module) {
+  /* ★ N248：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**任何推送/写盘之前**。
+   *   这个入口**有外部后果**（`--test-push` 真发通知、`--once` 真推送告警）⇒ 拼错标志必须当场停住。 */
+  const KNOWN = ["--clear-log", "--dry", "--futures-only", "--once", "--picks-only", "--test-push", "--help", "-h"]; const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/server/alerts_server.js [--once] [--dry] [--picks-only|--futures-only] [--test-push] [--clear-log]"); if (_g.exit !== null) process.exit(_g.exit);
   const args = process.argv.slice(2);
   const HAS = n => args.indexOf(n) >= 0;
   (async () => {

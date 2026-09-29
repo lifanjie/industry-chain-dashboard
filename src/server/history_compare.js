@@ -98,5 +98,7 @@ function run() {
 module.exports = { loadIndex };
 
 if (require.main === module) {
+  /* ★ N248：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**跑对比之前**。 */
+  const KNOWN = ["--allow-partial", "--date", "--export", "--json", "--list", "--top", "--help", "-h"]; const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/server/history_compare.js [--list] [--date=YYYYMMDD] [--top N] [--export F] [--json] [--allow-partial]"); if (_g.exit !== null) process.exit(_g.exit);
   try { run(); } catch (e) { console.error("[compare] 异常:", e.message); process.exit(1); }
 }

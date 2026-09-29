@@ -295,6 +295,8 @@ function exportData(dir, opts) {
 
 /* ---------- CLI ---------- */
 if (require.main === module) {
+  /* ★ N248：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**跑回测之前**。 */
+  const KNOWN = ["--export", "--horizons", "--json", "--long", "--min", "--promote", "--window", "--help", "-h"]; const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/core/backtest_core.js [--horizons a,b] [--window N] [--min N] [--long] [--promote] [--export F] [--json]"); if (_g.exit !== null) process.exit(_g.exit);
   const args = process.argv.slice(2);
   const HAS = n => args.indexOf(n) >= 0;
   const gi = (n, d) => { const i = args.indexOf(n); return i >= 0 ? parseInt(args[i + 1], 10) : d; };

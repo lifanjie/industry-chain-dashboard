@@ -1105,6 +1105,19 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N248（把闸门接满全仓 **30 个** CLI 入口，并当场抓出两个「看着接了其实没接」的假绿；2026-09-30）**：
+  ① 把 N247 账本剩下的 **13 个**入口全部接上（`picks_core`/`night_core`/`alerts_server`（真推送）/`push_core`/`backtest_core`/
+  `cross_core`/`history_export`/`history_compare`/`news_measure`/`structure_audit`/`three_state_survey`/`ws_size`），
+  并把 §44 的账本**清空**（口径：**剥注释后**判入口 + 必须**真的 require 了**共享闸门）。
+  ② **假绿一**：`tools/pack_deploy.js` 的 **BACKEND 清单**里写着 `src/shared/cli_flags.js`（"这个文件要进包"），
+  子串判据把它当成"已接闸门" —— 而它**不认未知标志**（实测 `--definitely-not-a-flag` **exit 0** 后照旧跑完校验）⇒ 判据收紧 + 补闸门。
+  ③ **假绿二**：`src/core/picks_cli.js` 只在**抬头注释**里写着 `require.main === module`（解释拆分历史的散文），
+  字面扫描把它算成"永远接不上闸门的入口" ⇒ 判据改成**先剥注释**（与 `lint` ⑤ 同一课）。
+  ④ `picks_core` 的白名单 = `picks_cli` 26 + 本文件 9 + 全仓调用点 = **43 个**（漏一个就挡死一条选股链工作流）；
+  行数纪律：`push_core` 贴死容差（并 `let DIR`/`let KEYS` 腾 1 行）、`night_core` 余量 2 ⇒ 闸门折成 1 行。
+  ⑤ 实测：入口 **30 个**（剥注释后）⇒ **30 有闸门 / 0 待办**；`--help` 退码全 0、未知标志退码全 2。
+  ⑥ 判据：`test_loop_cli.js` **70 项**（+1）· `test_dashboard.js` 521 · `test_loop_calendar.js` 34 ·
+  `test_picks.js --fast` **292 项**（动了 `picks_core` 必须跑）· `lint` ✓ · `constraints --check` ✓ · `npm run check` **退出码 0**。
 - **N247（把**真打上游的那一批**全接上闸门：`src/fetch/*` 13 个入口 + 「还欠多少」写成唯一账本；2026-09-30）**：
   ① N246 只接了"环路自己会发命令"的 6 个；全仓还剩 25 个没闸门，最危险的是 **13 个 `src/fetch/*`**（一律真打上游）。
   ② 每个入口在 `require.main === module` 块里**第一件事**接共享闸门（`KNOWN` **宁松勿严**）；**必须在块内** ——

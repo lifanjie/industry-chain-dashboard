@@ -28,6 +28,10 @@ const { execFileSync } = require("child_process");
 const DIR = path.resolve(__dirname, "..");
 const SP = require("../static_paths.js");   /* 工程化 P3：URL 名 → 真实文件（public/ | public/js/ | 根） */
 const args = process.argv.slice(2);
+/* ★ N248：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**校验/打包之前**。
+ *   ⚠ 这条闸门是 §44 的"全仓入口都有闸门"守卫**抓出来的**：本文件里出现了 `cli_flags` 字样（它登记在 BACKEND 清单里）
+ *   曾把子串判据骗过 ⇒ 收紧判据后它落进待办，于是补上。 */
+if (require.main === module) { const KNOWN = ["--check", "--slim", "--with-test", "--out", "--help", "-h"]; const _g = require("../src/shared/cli_flags.js").apply(args, KNOWN, "用法：node tools/pack_deploy.js [--check] [--slim] [--with-test] [--out F]"); if (_g.exit !== null) process.exit(_g.exit); }
 const HAS = n => args.indexOf(n) >= 0;
 const OUT = (() => { const i = args.indexOf("--out"); return i >= 0 ? args[i + 1] : path.join(DIR, "dist", "dashboard-deploy.zip"); })();
 const CHECK_ONLY = HAS("--check");

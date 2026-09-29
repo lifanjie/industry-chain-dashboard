@@ -19,7 +19,7 @@
 >   P2 进行中：**内联 `on*` 207 → 0**（页面标记与合并源口径都是 0）、内联 `<script>` 0（3568 行外链化）、
 >   **页面 `<style>` 0（656 行外链成 `public/css/*.css`，URL 仍扁平）**、
 >   **CSP 已从 Report-Only 收紧为强制**（`script-src` 去掉 `unsafe-inline`/`unsafe-eval`）；
->   `picks_core.js` 6676 → **372** 行（拆出 **22** 个模块，**只剩装配根**：requires + init 接线 + 导出表 + 入口 dispatch；
+>   `picks_core.js` 6676 → **377** 行（拆出 **22** 个模块，**只剩装配根**：requires + init 接线 + 导出表 + 入口 dispatch；
 >   每一步都用"冻结输入 + 逐字节一致"验过，第 8–21 步产物**同一哈希** `ea158fb5cac50408`）。
 >   ⚠ 改完先跑 **`npm run check`**（一键全绿门）；动选股链再加 `node test/test_picks.js --fast`。
 > 修改任何东西之前先读这一页，能省掉一半的探索轮次。
@@ -40,7 +40,7 @@
   名字被任何代码文件**消费**就不搬（只被写入的输出/日志才允许搬）。
   但它改不了**别人对它的引用**（`path.join(DIR, "x.js")`、`execFileSync(..., ["x.js"])`、文档里的命令）——
   那些按 `--apply` 末尾打印的"引用点清单"逐条同步（P2 的做法见 `tools/dev/_p2_fix_refs.js`）。
-- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 225 个文件 / 425 处；
+- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 225 个文件 / 437 处；
   `archive/` 有意排除在外 —— 那里面是历史脚本，不再随重构维护）：每搬一步都要跑。
 - **拆大文件的验证链（P2，改 `picks_core.js` 前必读）**：`docs/P2_拆分与逐字节验证.md`。三条固定动作：
   ① 用 **`DSH_DATA_DIR`** 指向**冻结的数据副本**再跑 `--reexport`（产物依赖 `data/` 里逐日增长的存档，

@@ -222,6 +222,8 @@ function verdict(m) {
 module.exports = { measure, loadArchives, signalOf, rankIC, avgRanks, verdict, HORIZONS, MIN_DAYS, MIN_N };
 
 if (require.main === module) {
+  /* ★ N248：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**读数据之前**。 */
+  const KNOWN = ["--dir", "--min-days", "--check", "--help", "-h"]; const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/server/news_measure.js [--dir D] [--min-days N] [--check]"); if (_g.exit !== null) process.exit(_g.exit);
   const dir = val("--dir", DIR);
   const m = measure(dir, { minDays: num("--min-days", MIN_DAYS) });
   console.log("===== 消息面 → 收益 测量台 =====");

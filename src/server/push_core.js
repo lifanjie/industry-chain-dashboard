@@ -31,14 +31,11 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
  * 自检：node push_core.js --selftest （加密后用本地解密回路验证，不需要真订阅）
  * ==========================================================================*/
 "use strict";
-const crypto = require("crypto");
-const fs = require("fs");
+const crypto = require("crypto"); const fs = require("fs");
 const https = require("https");
 const path = require("path");
 
-let DIR = DATA;   /* 数据/台账目录（`init(dir)` 可覆盖）—— ★ N238：**键文件跟着它走**（旧写法恒用 `DATA` ⇒ `init(dir)` 是个空操作） */
-let KEYS = null;                  // { pub: Buffer(65), priv: Buffer(32) }
-const KEY_FILE = () => path.join(DIR, "vapid_keys.json");
+let DIR = DATA, KEYS = null;   /* DIR = 数据/台账目录（`init(dir)` 可覆盖）—— ★ N238：**键文件跟着它走**（旧写法恒用 `DATA` ⇒ `init(dir)` 是个空操作）；KEYS = {pub: Buffer(65), priv: Buffer(32)} 缓存 */const KEY_FILE = () => path.join(DIR, "vapid_keys.json");
 
 /* ---------- base64url ---------- */
 const b64u = buf => Buffer.from(buf).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -215,7 +212,9 @@ async function send(sub, payload, opts) {
 }
 
 /* ---------- 自检：加密→本地解密回路 + VAPID JWT 可解析 ---------- */
-if (require.main === module && process.argv.indexOf("--selftest") >= 0) {
+if (require.main === module) {
+  const KNOWN = ["--selftest", "--help", "-h"]; const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/server/push_core.js --selftest（加密↔解密回路 + VAPID JWT 自检；**不发推送**）"); if (_g.exit !== null) process.exit(_g.exit);   /* ★ N248：入参闸门（`--help` 退 0、未知标志退 2）—— 放在 `--selftest` 判断**之前**，否则 `--bogus` 会被"条件不成立"静默放过 */
+  if (process.argv.indexOf("--selftest") >= 0) {
   const tmp = fs.mkdtempSync(path.join(require("os").tmpdir(), "push-"));
   const K = init(tmp);
   console.log("VAPID 公钥长度", K.pub.length, "私钥长度", K.priv.length);
@@ -233,6 +232,7 @@ if (require.main === module && process.argv.indexOf("--selftest") >= 0) {
   console.log("签名长度", sig.length, sig.length === 64 ? "✓（ES256 原始 r||s 64 字节）" : "✗ 应为 64");
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log("自检完成");
+  }
 }
 
 module.exports = { init, ensure, publicKey, encrypt, decryptLocal, jwt, send, b64u, unb64u, KEY_FILE };

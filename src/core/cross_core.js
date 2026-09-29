@@ -253,6 +253,8 @@ module.exports = { build, buildSync, regimeOf, tagMap, readConsts, namesOf, sess
 if (require.main === module) {
   /* 工程化 P8：抓取归 fetch 层（`node src/fetch/cross_archive.js`）。这个 core CLI 只做"离线/注入"口径：
    * 想要抓取，用环境变量显式指定抓取模块（显式 opt-in，不是偷偷把依赖层 require 回来）。 */
+  /* ★ N248：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**跑计算之前**。 */
+  const KNOWN = ["--json", "--offline", "--help", "-h"]; const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/core/cross_core.js [--json] [--offline]"); if (_g.exit !== null) process.exit(_g.exit);
   const usFetch = process.env.CROSS_US_FETCH ? require(path.resolve(process.env.CROSS_US_FETCH)) : null;
   const futFetch = process.env.CROSS_FUT_FETCH ? require(path.resolve(process.env.CROSS_FUT_FETCH)) : null;
   build(DIR, { usFetch: usFetch, futFetch: futFetch }).then(r => {
