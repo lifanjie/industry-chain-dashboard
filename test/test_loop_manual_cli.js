@@ -115,6 +115,12 @@ chk("★ N115：标题与证据**同一事实同源**（证据里那句探活结
   tUp115.evidence.indexOf("门户探活") >= 0 && /门户在 127\.0\.0\.1:8008 上是通的/.test(tUp115.evidence) &&
   /DSH_HEALTH_USER/.test(tUp115.title) && /--health-url/.test(tUp115.title),
   tUp115.evidence.slice(tUp115.evidence.indexOf("门户探活"), tUp115.evidence.indexOf("门户探活") + 90));
+/* ★ N215：`long`（证据）那面此前是**短文 + HEAL** ⇒ 一行里"怎么给凭据"印两遍（实测三态都是 2 次）；
+ *   而"只留 HEAL"又会给"门户没在监听"那种处境开错药方（那时候给凭据没用）⇒ 两件事一起钉。 */
+chk("★ N215：三态证据里那句点亮建议**各只印一次**，且**建议与状态相符**（门户没在监听 ⇒ 先说「起服务、凭据这会儿没用」；没探 ⇒ 说清「判不了是哪一种」）",
+  [tUp115, tDown115, tNull115].every(x => (x.evidence.match(/DSH_HEALTH_USER/g) || []).length === 1) &&
+  /先起服务/.test(tDown115.evidence) && /给凭据没用/.test(tDown115.evidence) && /判不了是哪一种/.test(tNull115.evidence),
+  "三态里 DSH_HEALTH_USER 出现次数：" + [tUp115, tDown115, tNull115].map(x => (x.evidence.match(/DSH_HEALTH_USER/g) || []).length).join("/"));
 chk("★ N115：非本机地址 / 坏地址 ⇒ **不探**（判不了），绝不对外发连接、也绝不猜",
   (() => {
     const a = LH114.probeHealth("http://example.com/api/health");

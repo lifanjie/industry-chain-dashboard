@@ -136,13 +136,21 @@ function probeHealth(url, deps) {
  *   处理起来完全不同 —— 实测旧文案让人去查「门户是不是挂了」，真相是门好着、缺一张会话。判不了就记判不了。
  *   `fix` 为真时另起一句给点亮方式（N32）：账号 / 现成 cookie / 本机最省事的 `--health-session`。见 AGENTS.md §0c */
 const HEAL = " ⇒ 给 `DSH_HEALTH_USER`/`DSH_HEALTH_PASS` 或 `DSH_HEALTH_COOKIE='dsh_sid=…'`（本机门户最省事：`--health-session=<数据根>/sessions.json`），命令行走 `--health-url`。见 AGENTS.md §0c";
-/** `fix`：`"long"` = 给完整点亮方式（证据那面用）；`"short"` = 只给一句怎么办（标题那面用，免得标题里同一段话印两遍）。 */
+/** `fix`：`"long"` = 证据那面（详细）；`"short"` = 标题那面（一句）；两面的**建议都必须与状态相符**。
+ *  ★ N215：旧实现在"证据"那面**先印一遍短文再拼 HEAL** ⇒ 同一段建议印两遍；而若只留 HEAL，
+ *  "门户不在监听"那种处境会被建议去给凭据（**建议与状态不符**）⇒ 现在按状态各写一对文案。 */
 function healthProbeText(obs, fix) {
   const p = obs && obs.healthProbe, who = p && p.listening !== null ? p.host + ":" + p.port : null;
-  const act = (s) => fix === "long" ? s + HEAL : fix === "short" ? s : "";
-  if (p && p.listening === true) return "**门户在 " + who + " 上是通的**，只是没给凭据" + act(" ⇒ 给 `DSH_HEALTH_USER`/`DSH_HEALTH_PASS` 或 `--health-session` 即可（`--health-url` 指到它）");
-  if (p && p.listening === false) return "**门户不在 " + who + " 上监听**（" + p.why + "）" + act(" ⇒ 先把它起起来（`--health-url` 指到正确的地址）");
-  return "服务没在跑**或**没给凭据（" + ((p && p.why) || "本轮没探") + "）" + act(" ⇒ 给 `DSH_HEALTH_USER`/`DSH_HEALTH_PASS`，或给 --health-url 即可点亮");
+  const long = fix === "long", short = fix === "short";
+  const out = (state, longTail, shortTail) => state + (long ? longTail : (short ? shortTail : ""));
+  if (p && p.listening === true) return out("**门户在 " + who + " 上是通的**，只是没给凭据",
+    HEAL, " ⇒ 给 `DSH_HEALTH_USER`/`DSH_HEALTH_PASS` 或 `--health-session` 即可（`--health-url` 指到它）");
+  if (p && p.listening === false) return out("**门户不在 " + who + " 上监听**（" + p.why + "）",
+    " ⇒ **先起服务**（这时候给凭据没用）：把它起起来、`--health-url` 指到正确地址；起好后再按需给凭据（`DSH_HEALTH_USER`/`--health-session`）",
+    " ⇒ 先把它起起来（`--health-url` 指到正确的地址）");
+  return out("服务没在跑**或**没给凭据（" + ((p && p.why) || "本轮没探") + "）",
+    " ⇒ **判不了是哪一种**：先确认门户在不在监听（`--health-url` 指到它），再按下条给凭据" + HEAL,
+    " ⇒ 给 `DSH_HEALTH_USER`/`DSH_HEALTH_PASS`，或给 --health-url 即可点亮");
 }
 
 /** 探活并**贴进观测**（`obs.healthProbe`）。取不到健康面时才有意义 —— 已经有健康面就不必探。

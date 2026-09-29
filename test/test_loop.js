@@ -78,9 +78,9 @@ const chk = H.chk, sec = H.sec;
     /* ★ N34：整天没有存档（判据来自 N33 的 `trading_days.coverage`） */
     ["flow.archive-missing", dayObs({ history: Object.assign({}, dayObs().history, { coverage: { days: 3, trading: 3, covered: 2, missing: ["20260924"], beyond: 0, nonTrade: 1 } }) })],
     ["chain.product-missing", dayObs({ products: Object.assign(dayObs().products, { missing: ["bars"] }) })],
-    ["chain.product-stale", dayObs({ products: Object.assign(dayObs().products, { stale: ["sectors"] }) })],
+    ["chain.product-stale", dayObs({ products: (() => { const p = dayObs().products; p.items = p.items.map(x => x.key === "sectors" ? Object.assign({}, x, { ageDays: 5 }) : x); p.stale = ["sectors"]; return p; })() })],
     ["chain.product-ancient", dayObs({ products: (() => { const p = dayObs().products; p.items = p.items.map(x => x.key === "sectors" ? Object.assign({}, x, { ageDays: 9 }) : x); return p; })() })],
-    ["chain.step-lag", dayObs({ products: Object.assign(dayObs().products, { lagging: ["sectors"] }) })],
+    ["chain.step-lag", dayObs({ products: (() => { const p = dayObs().products; p.items = p.items.map(x => x.key === "sectors" ? Object.assign({}, x, { lagDays: 4 }) : x); p.lagging = ["sectors"]; return p; })() })],
     ["health.error", dayObs({ health: { level: "error", headline: "坏了", items: [{ level: "error", text: "日线缓存 9 天未更新" }] } })],
     ["health.warn", dayObs({ health: { level: "warn", headline: "留意", items: [{ level: "warn", text: "板块资金流本次未取到（东财接口限流/改版）" }] } })],
     ["health.unobserved", dayObs({ health: null })],

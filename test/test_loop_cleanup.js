@@ -277,6 +277,32 @@ chk("★ N107：`evidence` 不许是 `title` 的复读（它是**依据**：带�
   })(),
   det95.length ? "最短/最长 evidence = " + Math.min.apply(null, det95.map(x => (x.evidence || "").length)) + "/" + Math.max.apply(null, det95.map(x => (x.evidence || "").length)) : "");
 
+/* ★ N215：**人看面印出来的数字必须能复算那条判定**。审计 18 条规则时实测：`chain.product-stale` / `chain.step-lag`
+ *   的夹具把 `stale`/`lagging` 写死成 `["sectors"]`，而那条 item 的 `ageDays`/`lagDays` 还是 **0**
+ *   ⇒ 印出「板块(sectors) 0 天（阈值 3 天）」「板块 落后 0 天」：**判定说"偏旧"、数字自己说"不旧"**。
+ *   生产侧不会印出它（`loop_observe` 的 `stale`/`lagging` 就是从 `ageDays >= 3` / `lagDays >= 1.5` 筛出来的），
+ *   所以这是**夹具在说谎**：判据对"生产代码永远产不出的输入"成立 ⇒ 分类/阈值改坏了也照样绿。 */
+{
+  const DG215 = require(P("src", "core", "loop_diag.js"));
+  const withProducts = (field, val, arr) => {
+    const p = F.dayObs().products;
+    p.items = p.items.map(x => x.key === "sectors" ? Object.assign({}, x, { [field]: val }) : x);
+    p[arr] = ["sectors"];
+    return F.dayObs({ products: p });
+  };
+  const ev215 = (obs, id) => String((DG215.diagnose(obs, F.CTX_OK).issues.filter(i => i.id === id)[0] || {}).evidence || "");
+  const eStale = ev215(withProducts("ageDays", 5, "stale"), "chain.product-stale");
+  const eLag = ev215(withProducts("lagDays", 4, "lagging"), "chain.step-lag");
+  const mStale = /\)\s*(\d+(?:\.\d+)?) 天/.exec(eStale), mLag = /落后 (\d+(?:\.\d+)?) 天/.exec(eLag);
+  chk("★ N215：`chain.product-stale` / `chain.step-lag` 印出来的天数必须 **≥ 各自阈值**（3 / 1.5）—— 否则「判定」与「它自己的数字」自相矛盾",
+    !!mStale && Number(mStale[1]) >= 3 && !!mLag && Number(mLag[1]) >= 1.5,
+    "偏旧 " + (mStale ? mStale[1] : "解析不出") + " 天（阈值 3） / 落后 " + (mLag ? mLag[1] : "解析不出") + " 天（阈值 1.5）");
+  const eBad = ev215(withProducts("ageDays", 0, "stale"), "chain.product-stale");
+  const mBad = /\)\s*(\d+(?:\.\d+)?) 天/.exec(eBad);
+  chk("★ N215 负向（守卫不许空转）：把 `ageDays` 留成 0 却仍自称 `stale`（= 旧夹具那个自相矛盾的输入）⇒ 上面那条判据必须看得出来",
+    !!mBad && Number(mBad[1]) < 3, "0 天那版印出 " + (mBad ? mBad[1] : "解析不出") + " 天");
+}
+
 /* ---------------- 7. 观测段必须进机器面（N96：人看那一行的每个数都要能在 JSON 里读到） ---------------- */
 sec("7. `--dry --json` 的 `obs`：人看面「观测：存档 N 天（a → b，资金流缺口 k 天）· 产物 M 步 · 健康 …」的**每个数**都要能在机器面读到（此前整份 JSON 里 `dates`/`trading`/`gaps`/`products`/`thresholds` 全 0 命中）");
 const d96 = path.join(tmp, "d96");

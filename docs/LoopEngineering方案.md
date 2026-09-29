@@ -1092,6 +1092,17 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N215（把 18 条诊断规则**逐条读一遍**：两处「判定与数字自相矛盾」+ 一处「同一句建议印两遍」；2026-09-29）**：
+  方法：探针把 `test_loop.js` 的 `RULE_CASES` 逐条 `DG.diagnose`，把**人看面真正会印出来的** title/evidence/actions 全打出来逐条读。
+  **(1)** `chain.product-stale`/`chain.step-lag` 的**夹具在说谎**：手写 `stale:["sectors"]` 而 item 的 `ageDays`/`lagDays` 还是 0
+  ⇒ 印出「板块(sectors) **0 天**（阈值 3 天）」「落后 **0 天**」——判定说"偏旧"、数字说"不旧"；生产侧不会这样
+  （`loop_observe` 就是从 `ageDays>=3`/`lagDays>=1.5` 筛的）⇒ 夹具对"生产永远产不出的输入"成立 ⇒ 分类改坏了也照样绿。
+  修：夹具改真实形状（5 / 4），并在 `test_loop_cleanup.js` 加「印出来的天数必须 ≥ 各自阈值」判据 + 负向对照 ⇒ **34 → 36 项**。
+  **(2)** `health.unobserved` 的 `long` 面是**短文 + HEAL**（同一句建议印两遍，实测三态 `DSH_HEALTH_USER` 各 2 次）；
+  ⚠ 第一版"只留 HEAL"会把「门户**不在监听**」也建议去给凭据（该起服务）⇒ 改成**按状态各写一对文案**
+  （通 ⇒ HEAL；不通 ⇒ 先起服务、明说"凭据这会儿没用"；没探 ⇒ "判不了是哪一种"再给凭据），判据钉在 `test_loop_manual_cli.js`
+  ⇒ **25 → 26 项**、实测 `1/1/1`。十二条环路套件全绿；`lint` 通过；`npm run check` ⇒ exit 0。
+  ⚠ 本轮我又踩了"中文串里写 ASCII 双引号"（`node --check` 是判据，这次是改完没立刻跑才漏过去）。
 - **N214（同一个缺口事实，两条规则给出**相反的建议**：`flow.missing-old` 把"一只停牌票"也判 warn；2026-09-29）**：
   实测 `20260915（1/792）`（一只停牌票没资金流）在**最近缺口**那条里是 info +「占比 <5% 且 <20 只 ⇒ 不打上游（R6）、无数据可补」，
   而在**较早缺口**那条里是 **warn** + 建议跑 `history_backfill --flow-gap`（停牌票补不到）⇒ **更不可行动的那档反而更响**。

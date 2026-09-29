@@ -1195,3 +1195,35 @@ flowSources 全 none ⇒ 当天**确实没取到真资金流** —— 这一条�
 
 **还剩什么**：① CLI 级虚拟仓库那条待拍板；② `test_loop_ledger_facts.js` 800 行硬顶；③ `test_cyq.js` 手工档那 2 处数据条件 `skipCheck`；
 ④ 上游数据侧不变。
+
+## 四百一十、把 18 条诊断规则**逐条读一遍**（夹具驱动）：两处「判定与数字自相矛盾」+ 一处「同一句建议印两遍」（N215）（2026-09-29）
+
+**方法**：写一个探针，把 `test/test_loop.js` 的 `RULE_CASES`（每条规则一个夹具）逐条跑 `DG.diagnose`，
+把**人看面真正会印出来的** `level / title / evidence / actions` 全打出来，再用"读它的人会不会被误导"逐条核
+（N211/N213/N214 都是这么找出来的）。18 条里 15 条读着没问题；两处有问题：
+
+**(1) `chain.product-stale` / `chain.step-lag`：判定与它自己的数字自相矛盾。**
+夹具把 `stale`/`lagging` 写死成 `["sectors"]`，而那条 item 的 `ageDays`/`lagDays` 还是 **0** ⇒ 印出
+「板块(sectors) **0 天**（阈值 3 天）」「板块 落后 **0 天**」—— **判定说"偏旧"、数字自己说"不旧"**。
+生产侧不会印出它（`loop_observe` 的 `stale`/`lagging` 就是从 `ageDays >= 3` / `lagDays >= 1.5` 筛出来的），
+所以这是**夹具在说谎**：判据对"生产代码永远产不出的输入"成立 ⇒ 分类/阈值改坏了也照样绿。
+修法：夹具改成真实形状（sectors `ageDays: 5` / `lagDays: 4`），并在 `test_loop_cleanup.js` 加一条
+**「印出来的天数必须 ≥ 各自阈值」**的判据 + 负向对照（把 `ageDays` 留成 0 却仍自称 `stale` ⇒ 判据必须看得出来）
+⇒ 该套件 **34 → 36 项**。⚠ 这也顺手钉住了"证据里的数字要能从判定复算"这条口径。
+
+**(2) `health.unobserved`：同一句点亮建议在一行里印**两遍**（而且"只留一遍"会开错药方）。**
+`healthProbeText(obs, "long")` 旧实现是 **短文 + HEAL**，两段都在说"怎么给凭据" ⇒ 实测三态都是 `DSH_HEALTH_USER` **2 次**。
+⚠ 我第一版的修法是"`long` 只留 HEAL"，跑完立刻发现**新问题**：那会把「门户**不在监听**」那种处境也建议去给凭据
+（那时候给凭据没用，该起服务）⇒ 改成**按状态各写一对文案**：通 ⇒ 只给 HEAL；不通 ⇒ 先起服务（明说"凭据这会儿没用"）；
+没探 ⇒ 说清"判不了是哪一种"再给凭据。判据在 `test_loop_manual_cli.js`（把"各印一次"与"建议与状态相符"一起钉）
+⇒ 该套件 **25 → 26 项**，实测 `1/1/1`。
+
+**顺带**：本轮我自己又踩了一次**中文串里写 ASCII 双引号**的老坑（`"起服务…"` ⇒ `SyntaxError: missing ) after argument list`）；
+判据是 `node --check` —— 这次是**改完没立刻跑**才让它活到下一步。教训照旧：**每次 edit 之后立刻 `node --check`**。
+
+**判据与实测**：十二条环路套件全绿（`loop` 58 · `safety` 72 · `round` 80 · `regressions` 95 · `calendar` 32 · `report` 111 ·
+`ledger_view` 98 · `cli` 29 · `ledger_facts` 76 · `manual_cli` 26 · `cleanup` 36 · `docs` 20）；
+`node scripts/lint.js` ⇒ 通过；`npm run check` ⇒ **exit 0**。
+
+**还剩什么**（与上一节同一份）：① CLI 级虚拟仓库那条待拍板；② `test_loop_ledger_facts.js` 800 行硬顶；
+③ `test_cyq.js` 手工档那 2 处数据条件 `skipCheck`；④ 上游数据侧不变。
