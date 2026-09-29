@@ -101,7 +101,7 @@ const RULES = [
     title: (obs) => obs.products.stale.length + " 个步骤的产物偏旧",
     evidence: (obs) => obs.products.stale.map(k => {
       const it = stepOf(obs, k);
-      return stepLabel(obs, k) + "(" + k + ") " + it.ageDays + " 天";
+      return stepLabel(obs, k) + "(" + k + ") " + it.ageDays + " 天" + (it.oldestKey ? "（最旧：" + it.oldestKey + "）" : "");   /* ★ N234：**点名**那一步里最旧的那个产物 */
     }).join("、") + "（阈值 " + obs.thresholds.staleWarnDays + " 天）",
     actions: (obs) => obs.products.stale.map(k => ({ action: "data.chain-step", args: { step: k }, why: "产物超期 = 该步被守卫跳过或失败" }))
   },

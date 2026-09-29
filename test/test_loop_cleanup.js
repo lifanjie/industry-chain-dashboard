@@ -448,4 +448,24 @@ sec("9. ★ N233 · `obs.server.newest` 必须**点名**最新那个源码文件
     !named(undefined) && !named("") && !named(path.join(root, "src", "server", "old.js")) && !named(path.join(root, "server.js")),
     "（旧形状只有计数 ⇒ 这条判据在它上面为假）");
 }
+/* ---------------- 10. ★ N234：`ageDays` 必须取**最旧**那个产物（同段里有成员在动会掩盖旧的那个） ---------------- */
+sec("10. ★ N234 · 一步有多个产物时 `ageDays` 取**最旧**那个（`oldestKey` 点名）—— 只取最新会被「同段另一个文件在动」掩盖");
+{
+  const OB = require(P("src", "core", "loop_observe.js")), STEPS = require(P("src", "server", "close_chain.js")).STEPS;
+  const dir = path.join(tmp, "p234"); fs.mkdirSync(dir, { recursive: true });
+  const now = Date.now(), DAY = 86400000;
+  const mk = (name, ageDays) => { const p = path.join(dir, name); if (/sentiment$/.test(name)) fs.mkdirSync(p, { recursive: true }); else fs.writeFileSync(p, "// x\n", "utf8"); const t = new Date(now - ageDays * DAY); fs.utimesSync(p, t, t); };
+  STEPS.forEach(s => (s.products || []).forEach(p => mk(p, 0.1)));   /* 先全部新鲜 */
+  mk("picks_data.js", 3.4);                                        /* 只有 `picks` 一步的**其中一个成员**偏旧 */
+  const ob = OB.observe({ dir: dir, root: dir, recentDays: 7, now: now, steps: STEPS }, { steps: STEPS });
+  const pk = (ob.products.items || []).filter(x => x.key === "picks")[0] || {};
+  chk("★ N234：`picks_data.js` 3.4 天、`picks_log.json` 0.1 天 ⇒ 这一步 `ageDays` 必须 **≥3**（取最旧）、`oldestKey` 点名 `picks_data.js`、并进 `stale`（旧实现取 max ⇒ 报 0.1、`stale` 一声不吭）",
+    pk.ageDays >= 3 && pk.oldestKey === "picks_data.js" && ob.products.stale.indexOf("picks") >= 0 && pk.newest != null,
+    "picks.ageDays=" + pk.ageDays + " · oldesetKey=" + pk.oldestKey + " · stale=" + JSON.stringify(ob.products.stale));
+  mk("picks_data.js", 0.1);                                        /* 负向：两个成员都新鲜 */
+  const ob2 = OB.observe({ dir: dir, root: dir, recentDays: 7, now: now, steps: STEPS }, { steps: STEPS });
+  const pk2 = (ob2.products.items || []).filter(x => x.key === "picks")[0] || {};
+  chk("★ N234 负向（守卫不许空转）：两个成员都新鲜 ⇒ `picks` **不进** `stale`（判据盯的是「最旧那个」，不是步骤名）",
+    ob2.products.stale.indexOf("picks") < 0 && pk2.ageDays < 3, "stale=" + JSON.stringify(ob2.products.stale) + " · ageDays=" + pk2.ageDays);
+}
 H.done();

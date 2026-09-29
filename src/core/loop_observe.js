@@ -119,14 +119,14 @@ function scanProducts(dir, steps, opts, deps) {
       return { name: name, mtime: mt };
     });
     const exists = items.filter(x => x.mtime != null);
-    const newest = exists.reduce((m, x) => Math.max(m, x.mtime), 0);
+    const newest = exists.reduce((m, x) => Math.max(m, x.mtime), 0), oldest = exists.reduce((m, x) => Math.min(m, x.mtime), Infinity);   /* ★ N234：`ageDays` 改取**最旧**那个产物（"这一步只有当**全部**产物都新才算新"）—— 旧实现取 max，于是同一步里旧的那个成员永远不被点名（实测 2026-09-30 `picks` 的 `picks_data.js` 已 3.03 天，而 `picks_log.json` 天天写 ⇒ ageDays 报 1.4、`stale` 一声不吭）；`newest` 仍留给 `lagDays`（比"最后一次活动"），`oldestKey` 点名最旧那个 */
     return {
       key: st.key,
       label: st.label,
       products: items,
       missing: items.filter(x => x.mtime == null).map(x => x.name),
       newest: exists.length ? newest : null,
-      ageDays: exists.length ? round1((now - newest) / DAY_MS) : null
+      ageDays: exists.length ? round1((now - oldest) / DAY_MS) : null, oldestKey: (exists.filter(x => x.mtime === oldest)[0] || {}).name || null
     };
   });
   const allNewest = list.reduce((m, x) => Math.max(m, x.newest || 0), 0);

@@ -324,7 +324,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   `{at, recentDays, history{dates, first, last, scanned, coverage{days, trading, covered, nonTrade, missing}},
   flow{dates, scanned, maxRows, gaps, errors, daysWithGaps[{date, rows, missing, carried, nonTrade, calSrc}], gapDates, errorDates},
   latest{date, rows, missing, carried, nonTrade, calSrc}|null,
-  products{steps, items[{key, label, ageDays, lagDays, newest}], missing, stale, lagging},
+  products{steps, items[{key, label, ageDays, lagDays, newest, oldestKey}], missing, stale, lagging},
   live{marketLatest{ageSec, size}, snapshotFail{count}}, health{level, headline}|null,
   server{started, at, pid, port, alive, codeFiles, newer, newestMs, newest, stale}|null,
   thresholds{staleWarnDays, staleErrDays, lagWarnDays}}`
@@ -1097,6 +1097,20 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N234（`chain.product-stale` 取「一步的**最新**产物」⇒ 同段里旧的那个**永远不被点名**；2026-09-30）**：
+  把 `STEPS` 里每一步的**每一个**产物的 mtime 逐个量了一遍（不只是"每步一个数"）⇒ `picks` 一步**内部跨度 1.61 天**：
+  `picks_data.js` **3.03 天**（`meta.gen` 09-27 00:55+08；**看板的作战单/面板数据就是它**）而 `picks_log.json` 1.42 天（天天被写）；
+  其余 12 步跨度全 0.00。而 `obs.products.items[picks].ageDays` 报 **1.4**（旧实现取 `max`(最新)）⇒ `stale=[]`、`lagging=[]`
+  ⇒ **一条 `chain.*` 诊断都没有**：规则标题写着「链实际上没在跑」，却漏掉"**一段里有成员在动、另一个早死了**"这一种。
+  修法（`loop_observe` 里全折进**同一行**：241 行 = 基线 236 + 容差 5，零余量）：`ageDays` 改取**最旧**产物（"全部产物都新才算这一步新"）+
+  新增 `oldestKey` 点名；`newest` 留给 `lagDays`；`loop_diag` 证据补「（最旧：`<产物>`）」（382 → 383 = 基线 + 容差 5，也零余量）。
+  实测（真仓库）：`picks.ageDays` **1.4 → 3**、`oldestKey=picks_data.js`、`stale=["picks"]` ⇒ `--dry` 多一条 `[warn] chain.product-stale`、
+  计划多 **`data.chain-step [picks]`**（**既有生成器** ⇒ 下一轮真跑自己补上）。
+  ⚠ 随轮记账的生产症状：`picks_data.js` 已 3.03 天旧而日志天天动 ⇒ 最可能"日志写了、包没写成"（该步峰值 2.5–2.9GB，OOM 会杀进程；日志先落盘、包后导出）；
+  本轮**没有**手动跑它（修好判据后环路会计划出来）。
+  判据：`test_loop_cleanup.js` §10 两条（真临时根 + 真实 `STEPS` 产物名 + `utimesSync`：3.4 天/0.1 天 ⇒ `ageDays≥3` + `oldestKey` 点名 + 进 `stale`；
+  负向：都新鲜 ⇒ 不进）⇒ 套件 **38 → 40 项**。⚠ 加字段又被两道既有机器门当场抓住并各补一处（本会话第三例）：
+  `test_loop_docs` §7 的 `obs` 形状契约（+ 夹具 `base139`）与 `loop_obs_facts` 的**投影白名单**（不补就"记录了读不到"）。
 - **N233（`server.stale` 只说「N 个文件比它新」，**不点名是哪个**；2026-09-30）**：
   第 189 轮改了 `src/server/close_chain.js`（N232）⇒ 服务进程起于 07:04:29Z ⇒ `server.stale` 如实报「跑着的服务是旧代码」✓；
   但想确认**是哪个文件**时发现三个面**都只给个数**：人看行、`obs.server = {…, codeFiles, newer, newestMs, stale}`、规则证据（只有 mtime）

@@ -40,9 +40,9 @@ function obsFacts(obs, steps) {
       gapDates: (f.gaps || []).map(g => g.date), errorDates: (f.errors || []).map(e => e.date) },
     latest: fl ? { date: fl.date, rows: fl.rows, missing: fl.missing, carried: fl.carried, nonTrade: !!fl.nonTrade, calSrc: fl.calSrc || null } : null,
     products: { steps: Array.isArray(steps) ? steps.length : 0,
-      /* ⚠ 每条只留 `key/label/ageDays/lagDays/newest`：`products`（文件名清单）是**步骤表**里的静态内容、
+      /* ⚠ 每条只留 `key/label/ageDays/lagDays/newest/oldestKey`（★ N234 加 `oldestKey`：`ageDays` 现在取最旧那个产物，必须能点名是哪一个）：`products`（文件名清单）是**步骤表**里的静态内容、
        *   `missing` 下面已有整段 —— 实测逐条全发 **2676B**（13 步），只留这几格降到 **1277B**。 */
-      items: ((o.products && o.products.items) || []).map(it => ({ key: it.key, label: it.label, ageDays: it.ageDays == null ? null : it.ageDays, lagDays: it.lagDays == null ? null : it.lagDays, newest: it.newest || null })),
+      items: ((o.products && o.products.items) || []).map(it => ({ key: it.key, label: it.label, ageDays: it.ageDays == null ? null : it.ageDays, lagDays: it.lagDays == null ? null : it.lagDays, newest: it.newest || null, oldestKey: it.oldestKey || null })),
       missing: (o.products && o.products.missing) || [], stale: (o.products && o.products.stale) || [], lagging: (o.products && o.products.lagging) || [] },
     live: { marketLatest: (lv.marketLatest && { ageSec: lv.marketLatest.ageSec, size: lv.marketLatest.size }) || null,
       snapshotFail: (lv.snapshotFail && { count: lv.snapshotFail.count }) || null },
