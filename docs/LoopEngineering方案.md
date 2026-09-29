@@ -1107,6 +1107,22 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N253（给贴死棘轮的**复验面**腾出余量：L1 数据复验整块拆成 `loop_verify_l1.js`；2026-09-30）**：
+  ① 起因：上一轮 N252 为了在「产物前进」里逐产物点名，被逼在 `loop_verify.js` 里**折了 4 行**才塞进棘轮容差
+  （207+5 = **212**，实测就是 212 ⇒ 零余量），而 `test/test_loop_safety.js` 也是 **581 = 576+5** ⇒
+  两个最该改的文件同时零余量，每轮都要付"折行/换地方"的税。
+  ② 做法：按本仓纪律把**最大的一块**（L1：`check`/`idsOf`/`blockersOf`/`verifyData`）整块搬进 `src/core/loop_verify_l1.js`，
+  宿主 `require` 回来**再导出** ⇒ 所有调用点一行不改。**只搬不改**：判据是行为指纹
+  （17 个 `verifyData` 情景 + 4 档 `ladder` 的输出 sha1）拆分前后**同一哈希 `932307929e04bd5f`**。
+  `loop_verify.js` **212 → 113 行**（余量 +99），新模块 123 行（未入基线、上限 800）。
+  ③ ⚠ **当场撞到守卫假阳性**：第一版叫 `loop_verify_data.js` ⇒ `test/test_dashboard.js` 那条
+  「全仓无裸 require 收盘链数据文件」**红**（它用**后缀**判据 `/(_data\.js|…)$/` ⇒ 任何 `*_data.js` 源码模块都被当数据文件）。
+  改名 `loop_verify_l1.js`（名字更贴 L1 阶梯）绕开；**N254 候选**：那条后缀判据该按"解析后是否落在数据根"收窄，
+  且它**从没有正向对照**（只断言 `leaks.length === 0`，假阳性倒是当场命中）。
+  ④ 记账：`AGENTS.md` 的 `src-modules` claim **96 → 97**（core 56→57、"二十件"→"二十一件"）+ 模块清单加 N253 条目。
+  ⑤ 判据：`test_dashboard.js` **521 项** · `test_loop_calendar.js` **50 项**（+1：身份同一 + 宿主不再持有实现）·
+  12 个环路套件逐条绿 · `check_requires` **226 文件/439 处**（claim 带宽 ±4/±8 内）· `pack_deploy --check` ✓ ·
+  `lint` ✓ · **`npm run check` 退出码 0**。
 - **N252（复验面的「产物前进」只看**最新那个**产物 ⇒ "这一步只写了一半"被判据自己盖住；2026-09-30）**：
   ① 病：`loop_verify.verifyData` 的「产物前进：<step>」判据用 `items[].newest`（该步**最新那个**产物的 mtime），
   于是"只写了一半产物"会被印成 `mtime 前进到 …` —— **不点名是哪个前进的、也不说另一个没动**。

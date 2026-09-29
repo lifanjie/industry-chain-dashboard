@@ -413,4 +413,13 @@ chk("★ N252：拿不到逐产物 mtime（只有投影形状的观测）⇒ **�
 chk("★ N252 负向（守卫不许空转）：把**旧写法**（只印「mtime 前进到 …」）喂进同一个判据必须判失败",
   !ok252("mtime 前进到 " + new Date(300).toISOString()), "旧写法样本 = `mtime 前进到 " + new Date(300).toISOString() + "`");
 
+/* ★ N253：L1 整块搬到 `loop_verify_l1.js`（宿主 `require` 回来再导出）—— 身份同一 + 宿主不再持有实现。
+ *   为什么要搬：`loop_verify.js` 贴死长度棘轮（207 + 容差 5 = 212，N252 那轮是**折了 4 行**才塞进去的）⇒ 拆完两处都有余量。
+ *   ⚠ 名字不带 `_data`：`test_dashboard` 那条"裸 require 数据文件"守卫按**后缀**判（`_data\.js$`）⇒ `loop_verify_data.js` 会假红（实测）。 */
+const VD253 = require(P("src", "core", "loop_verify_l1.js"));
+chk("★ N253：`loop_verify.verifyData` 与 `loop_verify_l1.verifyData` 是**同一个函数**（调用点一行不改），且宿主**不再持有**那段实现（拆分不许被静默撤回）",
+  VF252.verifyData === VD253.verifyData && !/function verifyData\(/.test(fs.readFileSync(P("src", "core", "loop_verify.js"), "utf8")),
+  "loop_verify.js " + fs.readFileSync(P("src", "core", "loop_verify.js"), "utf8").split("\n").length + " 行（拆分前 212 = 棘轮上限）· loop_verify_l1.js " +
+  fs.readFileSync(P("src", "core", "loop_verify_l1.js"), "utf8").split("\n").length + " 行");
+
 H.done();
