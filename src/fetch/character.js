@@ -208,6 +208,8 @@ module.exports = { compute, writeData, refresh, loadDailySnapshots };
 
 /* CLI */
 if (require.main === module) {
+  /* ★ N247：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**抓取/写盘之前**。 */
+  const KNOWN = ["--days", "--help", "-h"]; const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/fetch/character.js [--days N]"); if (_g.exit !== null) process.exit(_g.exit);
   const args = process.argv.slice(2);
   const di = args.indexOf("--days");
   const maxDays = di >= 0 ? parseInt(args[di + 1], 10) : null;

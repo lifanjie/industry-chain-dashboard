@@ -706,6 +706,8 @@ async function refresh(dir, opts) {
 module.exports = { run, refresh, loadCodes, loadChains, packStock, buildCalendar, alignTo, renderData, renderTrend, renderHist, renderLong, loadDailyCalendar, fetchTXSnap, patchDecision, patchLastTurnover, verifyTurnover, OUT, OUT_TREND, OUT_HIST, OUT_LONG };
 
 if (require.main === module) {
+  /* ★ N247：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**抓取/写盘之前**。 */
+  const KNOWN = ["--conc", "--days", "--dry", "--limit", "--no-hist", "--no-long", "--no-trend", "--out", "--out-hist", "--out-long", "--out-trend", "--range", "--screen", "--tail", "--verify-turnover", "--help", "-h"]; const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/fetch/cyq_fetch.js [--days N] [--dry] [--limit N] [--range …] [--tail N] [--screen] [--conc N] [--no-hist|--no-long|--no-trend] [--out F] [--out-long F] [--out-hist F] [--out-trend F] [--verify-turnover N]"); if (_g.exit !== null) process.exit(_g.exit);
   if (has("--verify-turnover")) {
     verifyTurnover(gi("--verify-turnover", 24)).catch(e => { console.error("[verify] 异常:", e); process.exit(1); });
   } else {

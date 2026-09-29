@@ -15,7 +15,7 @@
 > · [docs/roadmap/2026-Q3-6.md](2026-Q3-6.md) —— 58 节（§二百零三 → §二百六十），2470 行
 > · [docs/roadmap/2026-Q3-7.md](2026-Q3-7.md) —— 59 节（§二百六十一 → §三百一十九），2485 行
 > · [docs/roadmap/2026-Q3-8.md](2026-Q3-8.md) —— 55 节（§三百二十 → §三百七十四），2491 行
-> · [docs/roadmap/2026-Q3-9.md](2026-Q3-9.md) —— 22 节（§三百七十五 → §三百九十六），855 行
+> · [docs/roadmap/2026-Q3-9.md](2026-Q3-9.md) —— 23 节（§三百七十五 → §三百九十七），887 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -28,39 +28,6 @@
 本轮目标：把看板从"信息齐全的盘面"推进到**"可回溯、可验证、会主动提醒"的决策台"**。
 
 ---
-
-## 三百九十七、把 N193 真正**部署生效**：服务进程跑着 5.4 小时前的旧代码，而四轮里没人发现（N198）（2026-09-29）
-（附：生产上前后对照 —— 这正是"运维 agent 的盲点"本身）
-
-**发现**：这四轮我一直把「服务进程待重启」当待办写着，这一轮先把它量清：监听 8008 的进程 PID **106660**
-命令行就是 `node server.js`（**父进程已退出、计划任务里没有 dsh/看板** ⇒ 手工起的**孤儿进程**），起于
-`2026-09-29 08:34:06`；而 N193 提交于 `13:52:20` ⇒ 生产上跑的是**旧代码**，`/api/ai/*` 读错根那条修复**没有生效**。
-
-**生产实测（同一台服务、重启前后各一次，用 `data/sessions.json` 里未过期的会话，cookie 不打印）**：
-
-| 入口 | 重启前（旧代码） | 重启后（N193） |
-|---|---|---|
-| `/api/ai/picks` | `source="现算（picks_data.js 未生成）"`（文件其实就在盘上） | `source="**picks_data.js（收盘链产物，含连榜与验证）**"` |
-| `/api/ai/news` | `items=**0**`（AI 写的消息面自己读不回来） | `items=**31**` |
-
-**做了什么**：① `Stop-Process -Id 106660 -Force` ⇒ 确认 8008 释放；② **detached** 重起
-（`Start-Process node server.js -WorkingDirectory D:\dsh`，stdout/stderr 落 `data/server-8008.*.log`——
-运行期日志进数据根、不进版本）；③ 验证：8008 由新 PID **110300** 监听、`/api/health` ⇒ **HTTP 200**、
-上表两行对照、`sessions.json` **20 条未过期**（会话持久化 ⇒ 重启不掉线，与 `docs/deploy.md` 第 958 行一致）。
-⚠ 我**动了一次服务**（这是本仓唯一不由 `git revert` 兜底的动作）：命令与结果都写在这里，便于复盘/回退。
-
-**这一轮真正的产出不是那次重启，而是这个盲点**：环路有 24 个套件、几十条红线、能读台账与健康面，
-却**看不见"跑着的服务是不是旧代码"** —— 于是"改了、验了、没生效"能静默存活 5 个小时、跨四轮。
-**下一轮的可做项（观测，不是新功能）**：服务启动时写一份 `<数据根>/server_started.json`（pid / 启动时间 / cwd），
-环路在 R1 观测里把它与 `server.js` + `src/**` 的最新 mtime 比一下 ⇒ 有更新的代码就报一条 **warn（`server.stale`）**
-并给出重启命令；顺带能报"本机服务根本没在跑"（那时健康面只能靠 `--health-url`）。
-⚠ 这要动 `server.js` + `loop_*` + 套件 ⇒ 先记录，别一冲动就上。
-
-**判据命令**：`node <探针> live_ai`（同会话 HTTP，读 `source`/`items`）· `Get-NetTCPConnection -LocalPort 8008`
-· `Get-CimInstance Win32_Process -Filter "ProcessId=<pid>"`（看命令行与启动时间）。
-
-**还剩什么**：① 上面那条 `server.stale` 观测（下一轮做）；② `test_ai.js` + `test_dashboard.js`（同批，先拆文件/分档）；
-③ `test_constraints.js`（clone 上 `lint` 的 4 处 **claim 层假红** ⇒ 要人拍板）；④ 待拍板剩两条；⑤ 上游数据侧与第 46 轮 `failed` 不变。
 
 ## 三百九十八、环路补上一格观测：「跑着的服务是**旧代码**」（`server.stale`）（N199）（2026-09-29）
 
@@ -1479,3 +1446,32 @@ rounds:[35,36,49], hours:37, step:"picks"}]`、`waitsClock[i].stuck=true`（3 �
 
 **还剩（下一批）**：全仓 31 个入口里**只接了 6 个**（环路会用的那些）。**13 个 `src/fetch/*` 入口**（一律真打上游）与其它 core/tools 入口**还没有闸门** ⇒
 按"最危险的先接"继续；接的时候直接 `require("../shared/cli_flags.js")` + 一个 `KNOWN` 即可。
+
+---
+
+## 四百四十二、把**真打上游的那一批**全接上闸门：`src/fetch/*` 13 个入口 + 「还欠多少」写成唯一账本（N247）（2026-09-30）
+
+**起因**：N246 只接了"环路自己会发命令"的 6 个入口，全仓还剩 **25 个**没闸门 —— 其中最危险的是 **13 个 `src/fetch/*`**
+（`bars_fetch`/`cyq_fetch`/`fetch_sectors`/`events_fetch`/`index_fetch`/`character`/`news_archive`/`news_scan`/`cross_archive`/
+`sentiment_archive`/`futures_bars_fetch`/`sectors_verify`/`us_fetch`），它们**一律真打上游**（限流/封禁的代价见 R6）。
+
+**做法（机械但要逐条验）**：每个入口在 `require.main === module` 块里**第一件事**接共享闸门
+（`require("../shared/cli_flags.js")` + 一个 `KNOWN`，白名单**宁松勿严** = 该文件里出现过的全部标志 + `--help`/`-h`）；
+闸门**必须在 `require.main` 块内**，因为这些文件同时被收盘链 `require` —— 在模块顶层判 argv 会拿**父进程**的参数去拒。
+每处实测 **+2 行**（都在各自"基线 + 容差"之内）。
+
+**守卫（`test_loop_cli.js` §44，3 条）**：① **覆盖率**：`src/fetch/*` 的**每个** CLI 入口都接了闸门、都有可提取的 `KNOWN`、
+且闸门在 `require.main` 块内；② **真 spawn 全量 13 个**：`--help` 一律退 **0**（实测 `0,0,0,0,0,0,0,0,0,0,0,0,0`）、
+未知标志一律退 **2**（闸门在抓取之前 ⇒ 这些 spawn **零上游请求**）；③ **待办账本**：源码里"既没闸门又不在账本里"的入口 **= 0**，
+反向也钉着（账本里每条都必须**确实还没接**）—— **新入口不登记就红**，账本是"还欠多少"的唯一来源。
+
+**实测**：全仓 CLI 入口 **31 个** ⇒ **18 个有闸门 / 13 个待办**（待办 = `src/core/` 5 · `src/server/` 5 · `scripts/` 3）。
+
+**记账**：`AGENTS.md` 的 `check_requires` 数字 **224 文件 / 406 处 → 225 / 425**（13 处新 require 超出 ±8 带宽 ⇒ 必须改文档，这正是该 claim 的判据）。
+
+**判据/证据**：`node test/test_loop_cli.js` ⇒ **69 项全通过**（+3）；受影响套件全绿（`test_loop_calendar` 34 · `test_sectors_verify` 60 ·
+`test_sina_flow` 28 · `test_cyq` 198 · `test_futures` 113）；`node scripts/lint.js` ⇒ ✓；`node scripts/constraints.js --check` ⇒ ✓；`npm run check` ⇒ **退出码 0**。
+
+**还剩**：**13 个待办入口**（`picks_core`/`picks_cli`/`night_core`/`backtest_core`/`cross_core`/`alerts_server`/`push_core`/
+`history_export`/`history_compare`/`news_measure`/`structure_audit`/`three_state_survey`/`ws_size`）—— 其中
+`alerts_server`（真推送）与 `picks_*`（重算/写盘）危险度最高，建议下一批先接。

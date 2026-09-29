@@ -199,5 +199,7 @@ async function refresh(dir, opts) {
 module.exports = { run, refresh, INDICES, NAME, pack, render, fetchOne, existingFresh };
 
 if (require.main === module) {
+  /* ★ N247：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**抓取之前**。 */
+  const KNOWN = ["--days", "--help", "-h"]; const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/fetch/index_fetch.js [--days N]"); if (_g.exit !== null) process.exit(_g.exit);
   run().catch(e => { console.error("[index] 异常:", e); process.exit(1); });
 }

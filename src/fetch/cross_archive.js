@@ -208,6 +208,8 @@ module.exports = { assemble, build, save, load, has, coverage, refresh, guard, i
   slimUs, slimFut, SUB, GATE_DAYS, fileOf };
 
 if (require.main === module) {
+  /* ★ N247：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**抓取之前**。 */
+  const KNOWN = ["--force", "--list", "--offline", "--help", "-h"]; const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/fetch/cross_archive.js [--list] [--force] [--offline]"); if (_g.exit !== null) process.exit(_g.exit);
   if (HAS("--list")) {
     const cov = coverage(DIR);
     console.log("[cross] 已存档 " + cov.days + " 天" + (cov.days ? "（" + cov.from + " ~ " + cov.to + "）" : ""));

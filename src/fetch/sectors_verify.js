@@ -140,6 +140,9 @@ module.exports = { HOST: HOST, PAGE_SIZE: PAGE_SIZE, MIN_SAMPLE: MIN_SAMPLE, sse
 if (require.main === module) {
   /* 手工复核：node src/fetch/sectors_verify.js [YYYY-MM-DD]
    * 直接从东财取同日两融再对拍（这一步只为人工核对，不参与收盘链）。 */
+  /* ★ N247：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**抓取之前**；
+   *   本脚本只吃**位置参数**（日期），所以 `KNOWN` 里只有 `--help`：任何 `--x` 都会被拒（拼错日期格式也不至于静默取"今天"）。 */
+  const KNOWN = ["--help", "-h"]; const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/fetch/sectors_verify.js [YYYY-MM-DD]"); if (_g.exit !== null) process.exit(_g.exit);
   const date = process.argv[2] || new Date().toISOString().slice(0, 10);
   const FR = require("../shared/fresh_require.js");
   const DATA = require("../../data_root.js").DATA;

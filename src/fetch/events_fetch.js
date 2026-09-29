@@ -325,6 +325,8 @@ async function refresh(dir, opts) {
 module.exports = { run, refresh, dateWindow };
 
 if (require.main === module) {
+  /* ★ N247：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**抓取之前**。 */
+  const KNOWN = ["--ahead", "--days", "--dry", "--help", "-h"]; const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/fetch/events_fetch.js [--days N] [--ahead N] [--dry]"); if (_g.exit !== null) process.exit(_g.exit);
   run().then(r => { if (r && r.saved) console.log("[events] 完成"); })
     .catch(e => { console.error("[events] 异常:", e); process.exit(1); });
 }

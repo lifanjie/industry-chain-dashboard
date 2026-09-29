@@ -393,5 +393,7 @@ async function refresh(dir, opts) {
 module.exports = { run, refresh, loadCodes, pack, renderBars, LONG_NAME, KEEP_C, KEEP_V, LONG_C, LONG_V };
 
 if (require.main === module) {
+  /* ★ N247：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**抓取之前**。 */
+  const KNOWN = ["--conc", "--days", "--limit", "--long-c", "--long-v", "--out", "--out-long", "--help", "-h"]; const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/fetch/bars_fetch.js [--days N] [--conc N] [--limit N] [--out F] [--out-long F] [--long-c N] [--long-v N]"); if (_g.exit !== null) process.exit(_g.exit);
   run().catch(e => { console.error("[bars] 异常:", e); process.exit(1); });
 }

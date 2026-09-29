@@ -88,6 +88,8 @@ async function fetchQuotes(codes, opts) {
 module.exports = { fetchQuotes, normalizeCodes, parseText, toSina, TTL, MAX_CODES, SUSPECT_PCT };
 
 if (require.main === module) {
+  /* ★ N247：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**抓取之前**。 */
+  const KNOWN = ["--json", "--help", "-h"]; const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/fetch/us_fetch.js [--json]"); if (_g.exit !== null) process.exit(_g.exit);
   const CODES = ["usDJI", "usIXIC", "usINX", "usNDX", "usNVDA", "usAMD", "usTSM"];
   fetchQuotes(CODES, {}).then(r => {
     if (r.error) { console.error("[us] " + r.error); process.exit(1); }
