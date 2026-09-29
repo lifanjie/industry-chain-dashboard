@@ -130,6 +130,8 @@ const KEYS = STEPS.map(s => s.key);
 
 function selectKeys(o) {
   const only = (o.only || "").split(",").map(s => s.trim()).filter(Boolean);
+  /* ★ N232：**显式给了 `--only` 但挑不出任何步骤**（`--only=` / `--only=  ` / `--only=,` / 末尾缺值）必须拒绝 —— 旧实现当"不过滤"⇒ 静默跑**整条链**（实测退出 0 并从 `[1/13] character` 跑起，链尾 `alerts` 会真推送）。只拦 `--only`：`--skip=`/`--from=` 空值只是"少做"。 */
+  if (o.onlyGiven && !only.length) throw new Error("`--only` 给了但**挑不出任何步骤** —— 那**不是**「跑全部」的意思（跑全部就别给 `--only`）：要选步骤就写 key（可用：" + KEYS.join(",") + "）");
   const skip = (o.skip || "").split(",").map(s => s.trim()).filter(Boolean);
   let ks = KEYS.slice();
   if (only.length) {
@@ -258,8 +260,7 @@ if (require.main === module) {
   const KNOWN = ["--list", "--help", "-h", "--dry", "--only", "--skip", "--from", "--force", "--refetch"];
   const bad = args.filter(a => a[0] === "-" && KNOWN.indexOf(a.split("=")[0]) < 0);
   if (bad.length) {
-    console.log("✗ 不认识的参数：" + bad.join("、") + "\n  用法：node close_chain.js [--list|--help|--dry|--only=a,b|--skip=a|--from=x|--refetch]" +
-      "\n  ⚠ 拼错的参数**不会**被静默忽略（静默忽略 = 照跑整条链）");
+    console.log("✗ 不认识的参数：" + bad.join("、") + "\n  用法：node close_chain.js [--list|--help|--dry|--only=a,b|--skip=a|--from=x|--refetch]" + "\n  ⚠ 拼错的参数**不会**被静默忽略（静默忽略 = 照跑整条链）");
     process.exit(2);
   }
   if (HAS("--list") || HAS("--help") || HAS("-h")) {
@@ -269,15 +270,14 @@ if (require.main === module) {
     process.exit(0);
   }
   /* ★ `--refetch` = 按掉步骤自己的**当日幂等守卫**（`--force` 是旧名/别名；只对这次选的步骤生效）。 */
-  const o = { only: VAL("--only"), skip: VAL("--skip"), from: VAL("--from"), force: HAS("--force") || HAS("--refetch") };
+  const o = { only: VAL("--only"), onlyGiven: HAS("--only"), skip: VAL("--skip"), from: VAL("--from"), force: HAS("--force") || HAS("--refetch") };
   if (HAS("--dry")) {
-    console.log("将按此顺序执行（--dry，不跑）：");
-    selectKeys(o).forEach((k, i) => console.log("  " + (i + 1) + ". " + k));
+    console.log("将按此顺序执行（--dry，不跑）：");   /* ★ N232：`--dry` 也要干净地退 2（别以未捕获异常退 1） */
+    (() => { try { return selectKeys(o); } catch (e) { console.error("收盘链异常：" + e.message); process.exit(2); } })().forEach((k, i) => console.log("  " + (i + 1) + ". " + k));
     process.exit(0);
   }
   if (heapMB < 3072) {
-    console.log("⚠ 当前堆上限 " + heapMB + "MB < 3072MB：链里的 picks 一步实测峰值约 2.5–2.9GB，" +
-      "再小的堆下会 OOM 并**杀掉整个进程**。建议：node --expose-gc --max-old-space-size=4096 close_chain.js");
+    console.log("⚠ 当前堆上限 " + heapMB + "MB < 3072MB：链里的 picks 一步实测峰值约 2.5–2.9GB，再小的堆下会 OOM 并**杀掉整个进程**。建议：node --expose-gc --max-old-space-size=4096 close_chain.js");
   } else if (typeof global.gc !== "function") {
     console.log("提示：带 `--expose-gc` 可让 picks 在安全点主动回收（实测峰值约 2.5–2.9GB → 约 1.8GB）。");
   }

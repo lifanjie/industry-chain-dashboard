@@ -1097,6 +1097,18 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N232（`--only=`（显式空值）被当成「不过滤」⇒ **静默跑整条收盘链**；2026-09-30）**：
+  核「环路印的生成器命令真要能用」时量到：`node src/server/close_chain.js --only=` ⇒ **退出 0 且真从 `[1/13] character` 跑起**（`--only` 末尾缺值同理）——
+  即**显式给了 `--only` 却挑不出步骤**时，旧实现当"没有过滤"⇒ 范围**扩到全部**，而链尾 `alerts` 是**会真推送**的那一步；
+  与文件顶部那条纪律直接冲突（「拼错的参数**不会**被静默忽略（静默忽略 = 照跑整条链）」，2026-09-27 的 `--help` 事故同形态）。
+  ⚠ 如实记：这两次探测**真的执行了链里的步骤** —— `--only=` 那次跑到 `character` 成功（刷新了 `data/character_data.js` mtime）、其余按守卫 SKIPPED；
+  `--only=alerts` 那次**无可观测变化**（`alerts_log.json` mtime 与末条 ts 未变 ⇒ 没推送），`picks/sectors/market_latest` 未动。
+  `character` 是既有生成器的一步（环路自己也会跑）⇒ 不是手改数据，但这是我的操作失误（探针不该跑真步骤）。
+  修法（`selectKeys()` 2 行）：显式给 `--only` 而**挑不出步骤** ⇒ **拒绝**（CLI 退 2、明说"那**不是**跑全部"）；只拦 `--only`（`--skip=`/`--from=` 空值只是"少做"）；
+  顺带把 `--dry` 分支包成干净退 2（旧写法会以未捕获异常退 1）。**不给** `--only` 仍是原意。
+  判据：`test_loop_regressions.js` 两条（真 spawn：`--only= --dry` 退 2 且一步不列 / 不给 ⇒ 列全 13 步 / 只给 bars ⇒ 1 步；纯函数：显式空抛、未给全链）
+  ⇒ 套件 **95 → 97 项**。⚠ 两个热点文件都在容差边缘：`close_chain.js` 283 → **288**（零余量，腾行靠并回一条两行 `console.log`）、
+  `test_loop_regressions.js` 793 → 一度 806（> 800）⇒ 并回 7 处纯续行（**一条断言都没删**）⇒ **799**。
 - **N231（复验诊断用的是 **R1 那次的旧门禁面**：这一轮刚修好的 `gate.red` 仍被算成「还在」；2026-09-30）**：
   `loop_core` 在 R1 跑一次 `probeGate()`（`lint.js --quiet`）放进 `dctx.gates`，而**动作之后**的复验诊断仍是
   `Object.assign({}, dctx, { ledger: led })` ⇒ 门禁面是旧的；`fixer.*` 修的恰恰是那处违例（`loop_diag_actions` 把「roadmap 体量」

@@ -55,22 +55,16 @@ const runReal = (cmd, args) => {
   return { code: /loop_log\.json|loop_briefs/.test(p) ? 0 : 1, out: "" };
 };
 const ddReal = CO.dataWrittenIgnored("V", D, runReal);
-chk("★ N7：内容级 `data/*` ⇒ 目录恒 1 / 写入物 0 ⇒ ignored=true（旧判据看目录必然报「未覆盖」，每轮误报）",
-  ddReal && ddReal.ignored === true, JSON.stringify(seen));
-chk("★ N7：探的正是循环要写的两个文件（台账 + 证据包），且**没有**去探数据目录本身",
-  ddReal.probes.length === 2 && ddReal.probes.every(p => p !== D && p !== "data") &&
+chk("★ N7：内容级 `data/*` ⇒ 目录恒 1 / 写入物 0 ⇒ ignored=true（旧判据看目录必然报「未覆盖」，每轮误报）", ddReal && ddReal.ignored === true, JSON.stringify(seen));
+chk("★ N7：探的正是循环要写的两个文件（台账 + 证据包），且**没有**去探数据目录本身", ddReal.probes.length === 2 && ddReal.probes.every(p => p !== D && p !== "data") &&
   /loop_log\.json$/.test(ddReal.probes[0]) && /round-1\.md$/.test(ddReal.probes[1]) &&
   seen.indexOf(D) < 0, JSON.stringify(ddReal.probes));
-chk("N7：目录级忽略（`data/`）也认（git 对目录内的文件同样答 0）",
-  CO.dataWrittenIgnored("V", D, () => ({ code: 0, out: "" })).ignored === true);
-chk("★ N7：什么都没忽略 ⇒ ignored=false（这才是要报警的那种）",
-  CO.dataWrittenIgnored("V", D, () => ({ code: 1, out: "" })).ignored === false);
-chk("★ N7：**半覆盖**仍要报警 —— 只忽略了台账、证据包没忽略，树照样被弄脏",
-  CO.dataWrittenIgnored("V", D, (cmd, args) => ({
+chk("N7：目录级忽略（`data/`）也认（git 对目录内的文件同样答 0）", CO.dataWrittenIgnored("V", D, () => ({ code: 0, out: "" })).ignored === true);
+chk("★ N7：什么都没忽略 ⇒ ignored=false（这才是要报警的那种）", CO.dataWrittenIgnored("V", D, () => ({ code: 1, out: "" })).ignored === false);
+chk("★ N7：**半覆盖**仍要报警 —— 只忽略了台账、证据包没忽略，树照样被弄脏", CO.dataWrittenIgnored("V", D, (cmd, args) => ({
     code: /loop_log\.json/.test(String((args || [])[args.length - 1] || "")) ? 0 : 1, out: ""
   })).ignored === false);
-chk("N7：数据根不在仓库内（`..`／就是根自己）⇒ null，不报警",
-  CO.dataWrittenIgnored("V", path.join("..", "out"), () => ({ code: 1, out: "" })) === null &&
+chk("N7：数据根不在仓库内（`..`／就是根自己）⇒ null，不报警", CO.dataWrittenIgnored("V", path.join("..", "out"), () => ({ code: 1, out: "" })) === null &&
   CO.dataWrittenIgnored("V", "V", () => ({ code: 1, out: "" })) === null);
 
 /* =========================================================================
@@ -87,8 +81,7 @@ try {
   fs.mkdirSync(numDir, { recursive: true });
   const ALL_SKIP = "--skip=" + Object.keys(AC.ACTIONS).join(",");
   const badEvery = ex(["--once", ALL_SKIP, "--every=abc", "--dir=" + numDir, "--quiet"]);
-  chk("★ N6：`--every=abc` ⇒ 退出码 2（旧实现：静默按 0 分钟**立刻真跑一轮**并写台账）",
-    badEvery.code === 2 && /数值参数的取值不合法/.test(badEvery.out), "exit " + badEvery.code);
+  chk("★ N6：`--every=abc` ⇒ 退出码 2（旧实现：静默按 0 分钟**立刻真跑一轮**并写台账）", badEvery.code === 2 && /数值参数的取值不合法/.test(badEvery.out), "exit " + badEvery.code);
   chk("★ N6：而且**一轮都没跑**（台账没被写出来、也没打印轮次横幅）",
     !fs.existsSync(path.join(numDir, "loop_log.json")) && !/最多 1 轮/.test(badEvery.out));
   const badBudget = ex(["--once", ALL_SKIP, "--budget=4O", "--dir=" + numDir, "--quiet"]);
@@ -517,6 +510,18 @@ chk("★ N20：收盘链 sectors 步骤把 `o.force` 透给生成器（`refresh(
   rF.reason + " ｜ " + rN.reason);
 chk("★ N20：收盘链 CLI 也认识 `--refetch`（人工命令与循环走同一条路；`--force` 保留为旧名/别名）",
   /"--refetch"/.test(fs.readFileSync(P("src", "server", "close_chain.js"), "utf8")) && /HAS\("--force"\) \|\| HAS\("--refetch"\)/.test(fs.readFileSync(P("src", "server", "close_chain.js"), "utf8")));
+/* ★ N232：**显式给了 `--only` 但挑不出步骤**不许被当成"不过滤"（旧实现 ⇒ 静默跑整条链，链尾 `alerts` 会真推送；实测 `--only=` 退 0 并从 `[1/13] character` 跑起）。 */
+const cc232 = (args) => require("child_process").spawnSync(process.execPath, [P("src", "server", "close_chain.js")].concat(args), { encoding: "utf8", timeout: 60000 });
+const rE232 = cc232(["--only=", "--dry"]), n232 = (s) => (String(s).match(/\n {2}\d+\. /g) || []).length;
+chk("★ N232：`--only=`（显式空值）⇒ **退 2 且不许列步骤**（`--dry` 也一样，别以未捕获异常退 1）；不给 `--only` 仍是原意（列全 " + CCf.KEYS.length + " 步）、`--only=bars` 只 1 步",
+  rE232.status === 2 && /挑不出任何步骤/.test(String(rE232.stdout) + String(rE232.stderr)) && n232(rE232.stdout) === 0 &&
+  cc232(["--dry"]).status === 0 && n232(cc232(["--dry"]).stdout) === CCf.KEYS.length && n232(cc232(["--only=bars", "--dry"]).stdout) === 1,
+  "`--only= --dry` exit=" + rE232.status + " · 不给 --only 列出 " + n232(cc232(["--dry"]).stdout) + "/" + CCf.KEYS.length + " 步");
+chk("★ N232：纯函数层也拦得住（`{only:'',onlyGiven:true}` 与 `{only:' , '}` 都抛；`onlyGiven:false` ⇒ 不拦、原意不变）",
+  (() => { const t = (o) => { try { return CCf.selectKeys(o).length; } catch (e) { return "throw"; } };
+    return t({ only: "", onlyGiven: true }) === "throw" && t({ only: " , ", onlyGiven: true }) === "throw" &&
+      t({ only: "", onlyGiven: false }) === CCf.KEYS.length && t({ only: "bars", onlyGiven: true }) === 1; })(),
+  "（显式空 ⇒ 抛；未给 ⇒ 全链；给了值 ⇒ 只那一步）");
 
 /* =========================================================================
  * ★ N129：健康面里**两条事实共存**时，不许一条动作把另一条挤掉
