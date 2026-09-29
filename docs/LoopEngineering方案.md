@@ -1105,6 +1105,21 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N239（「自动修复已证明无效」也要有证据：**一次都没跑过**的那条改口说「从来没跑过自动修复」；2026-09-30）**：
+  ① **起因（实测，真台账第 47–49 轮）**：两个面都写着「连续 ≥3 轮未消（自动修复已证明无效）」，而 `flow.carried`
+  的候选动作**只有** `agent.dossier`（要人/agent 动手），窗口里执行记录**全是 `pending`**（没配 `--agent-cmd`）
+  ⇒ **一次都没跑过** —— "无效"与"没跑"是两件事，给运维的下一步也不同（前者"别重打"、后者"配 `--agent-cmd` 或自己动手"）。
+  这是 N171 的**下一格**：N171 只堵了"连候选动作都没有"的 id；这一格是"**有**候选动作，但一次都没执行"。
+  ② **判据（只用记录里已有的字段）**：候选动作 ← `issueDetail[].actionIds`（N107/N131 起每轮都写）；
+  执行 ← `executed[]` 的 `action`+`status`+**`from`**（那条执行替**哪个** issue 做的 ⇒ 防"同一个动作替别人跑过"当证据）。
+  ⇒ `attempted:true` / `false` / `null`（**判不了**：老记录没有 `actionIds` ⇒ 照旧说老话，不猜）。
+  ③ **三处说法**：`repeats()` 每项带 `attempted`/`actionIds`，合成条目 `loop.repeat:<id>` 在 `false` 时改说
+  「不是「自动修复无效」，是「没有自动修复」」；聚合面**分两组**；`--status` 两组各有标题与明细、
+  `--status --json` 的 `repeats` 项带新字段（`note` 同步）。**等级 / 动作 / 连续轮数一个没动。**
+  ④ 真台账前后对照：改前「1 项连续 ≥3 轮未消（自动修复已证明无效）」⇒ 改后「…但**从来没跑过自动修复**
+  （flow.carried：候选动作全是 agent/人工类…）」＋明细点名 `agent.dossier`；人看面不再出现那句假话。
+  ⑤ 判据：`test_loop_cli.js` **52 项**（+5：四桶 + 聚合分组 + 两条端到端真 spawn 正负）· 其余 10 套环路全绿
+  （58 / 81 / 97 / 111 / 76 / 100 / 31 / 25 / 32 / 40 / 80）· `lint` ✓ · `npm run check` **退出码 0**。
 - **N238（`init(dir)` 是个空操作：键文件恒用 `DATA`、还被非原子写；全门那次偶发红就在这条路径上；2026-09-30）**：
   ① **风从哪儿来**：本轮 `npm run check` **第一次退出码 1** —— `assert_counts.js` → `test_data_state_counts.js` ③部署口径，
   子进程崩在 `push_core.jwt()` 的 `crypto.createPrivateKey`（`asn1 encoding routines::not enough data`；

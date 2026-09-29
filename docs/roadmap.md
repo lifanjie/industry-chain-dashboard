@@ -1313,3 +1313,34 @@ rounds:[35,36,49], hours:37, step:"picks"}]`、`waitsClock[i].stuck=true`（3 �
 **不是**"证明它不会再红"—— 若它再出现，栈里应该已经不再指向 `push_core`。
 为什么值得为它停一轮：**`npm run check` 是环路 L3 的唯一判据，门一红 R3 就回滚真代码** ——
 一个偶发的环境性红门，代价是"好改动被回滚"，正是运维 agent 最该堵住的那类不确定性。
+
+---
+
+## 四百三十四、「自动修复已证明无效」也要有证据：**一次都没跑过**的那条，两个面改口说「从来没跑过自动修复」（N239）（2026-09-30）
+
+**起因（实测，真台账第 47–49 轮）**：`--status` 与聚合面都写着「连续 ≥3 轮未消（**自动修复已证明无效**）」，
+而 `flow.carried` 的候选动作**只有** `agent.dossier`（要人/agent 动手），窗口里它的执行记录**全是 `pending`**
+（没配 `--agent-cmd`）⇒ **一次都没跑过**。与上一轮的 N237 同一族：**把"没发生的事"说成"已经证明过的事"**。
+（N171 修的是更前一格：**连候选动作都没有**的 id 根本不该进自省。）
+
+**判据（只用记录里已有的字段）**：候选动作 id ← `issueDetail[].actionIds`（N107/N131 起每轮都写）；
+执行 ← `executed[]` 的 `action` + `status` + **`from`**（那条执行是替**哪个** issue 做的 —— 防"同一个动作替别人跑过"被算成证据）。
+⇒ `attempted:true`（窗口里 **ok/failed** 过）· `false`（有候选动作但**一次都没执行**）· `null`（**判不了**：
+老记录没有 `actionIds`）—— `null` 一律照旧说老话，**不猜**。
+
+**改了三处说法（等级 / 动作 / 连续轮数一个没动）**：① `loop_diag.repeats()` 每项多带 `attempted`/`actionIds`，
+合成条目 `loop.repeat:<id>` 在 `attempted===false` 时改说「**不是「自动修复无效」，是「没有自动修复」**」；
+② 聚合面（`attentionItems`）**分两组**：一组照旧「（自动修复已证明无效）」，另一组「连续 ≥3 轮未消，但**从来没跑过自动修复**
+（候选动作全是 agent/人工类、或一直被闸门挡着 ⇒ **不是「无效」是「没跑」**—— 配 `--agent-cmd`，或自己动手 / 给开闸）」；
+③ `--status` 人看面两组各有标题与明细（新组点名候选动作），`--status --json` 的 `repeats` 项带 `attempted`/`actionIds`（`note` 同步）。
+
+**真台账实测（同一份台账，前后对照）**：改前 ⇒「1 项**连续 ≥3 轮未消**（自动修复已证明无效）」＋
+「· flow.carried —— 连续 3 轮」；改后 ⇒「1 项**连续 ≥3 轮未消，但从来没跑过自动修复**（flow.carried：候选动作全是 agent/人工类…）」＋
+「· flow.carried —— 连续 3 轮，**候选动作只有 agent.dossier**（要人/agent 动手，或等开闸）」；
+`--status --json` ⇒ `repeats=[{id:"flow.carried",rounds:3,attempted:false,actionIds:["agent.dossier"]}]`，
+人看面**不再**出现「自动修复已证明无效」（实测 `grep` 为 false）。
+
+**判据/证据**：`node test/test_loop_cli.js` ⇒ **52 项全通过**（+5：`false` / `true` / "别人的 issue" / 老记录 `null` 四桶
+＋ 聚合分两组 ＋ 两条端到端真 spawn 正负）；其余 10 套环路全绿（`test_loop` 58 · `round` 81 · `regressions` 97 ·
+`report` 111 · `ledger_facts` 76 · `ledger_view` 100 · `manual_cli` 31 · `docs` 25 · `calendar` 32 · `cleanup` 40 · `safety` 80）；
+`node scripts/lint.js` ⇒ ✓ 6 条规则；`npm run check` ⇒ **退出码 0**。

@@ -727,7 +727,13 @@ function attentionItems(led, opts) {
     (sb.both.length ? " · **两列都有** " + sb.both.length + " 轮（第 " + sb.both.join("、") + " 轮 —— N157 之前两列一起推 ⇒ **判不了**是哪种，以 `droppedByDirty` 为准）" : "") +
     "），**含最近一轮** ⇒ 环路这些轮一次代码活都没做：先提交/清理工作区（或修好 git）再跑 —— **不是「没有可用动作」**" +
     "（N147 的逐轮警告、N154 的「半成品」告警说的是同一件事）");
-  if ((o.repeats || []).length) need.push(o.repeats.length + " 项**连续 ≥3 轮未消**（自动修复已证明无效）");
+  /* ★ N239：**「自动修复无效」要有证据**（N171 管"从来就没有候选动作"，这里管"有候选动作但一次都没跑"）——
+   *   实测真台账第 47–49 轮：`flow.carried` 的候选动作只有 `agent.dossier`（等 agent），窗口里全是 `pending`
+   *   ⇒ 旧文案说「自动修复已证明无效」是**假的**（一次都没跑过）。`attempted === null`（判不了）照旧并入前一类。 */
+  const repS = (o.repeats || []), repTry = repS.filter(x => x.attempted !== false), repNo = repS.filter(x => x.attempted === false);
+  if (repTry.length) need.push(repTry.length + " 项**连续 ≥3 轮未消**（自动修复已证明无效）");
+  if (repNo.length) need.push(repNo.length + " 项**连续 ≥3 轮未消，但从来没跑过自动修复**（" + repNo.map(x => x.id).join("、") +
+    "：候选动作全是 agent/人工类、或一直被闸门挡着 ⇒ **不是「无效」，是「没跑」**—— 配 `--agent-cmd`，或自己动手 / 给开闸）");
   return need;
 }
 

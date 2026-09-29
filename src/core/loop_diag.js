@@ -69,9 +69,15 @@ function diagnose(obs, ctx) {
       /* ★ N123：走到这个 `else` 就是 **`base` 不存在** = **本轮诊断里没有它**（可能已被人工/上游的既有生成器修好），
        *   而旧标题只写「已连续 N 轮未消」⇒ 读起来像"现在还坏着"（实测 2026-09-28：`chain.step-lag` 已被 N120 的刷新修好，
        *   这句话照旧挂着，运维得去读代码才知道"本轮其实没观测到"）。**只改措辞**：等级/动作/`repeated` 一字不动。 */
-      title: "`" + x.id + "` 台账里已连续 " + x.rounds + " 轮未消，但**本轮没有再观测到它**（自动修复无效 ⇒ 交人工/agent）",
+      /* ★ N239：`attempted === false`（有候选动作、窗口里**一次都没跑**）时不许说「自动修复无效」——
+       *   那是"没有自动修复"而不是"无效"。`null`（判不了）照旧说老话。 */
+      title: "`" + x.id + "` 台账里已连续 " + x.rounds + " 轮未消，但**本轮没有再观测到它**（" + (x.attempted === false
+        ? "候选动作全是 agent/人工类、窗口内**一次都没跑过** ⇒ **不是「自动修复无效」，是「没有自动修复」**"
+        : "自动修复无效 ⇒ 交人工/agent") + "）",
       evidence: "台账里最近 " + x.rounds + " 轮都命中同一条；**本轮诊断里没有它** ⇒ 别照旧重打同一个动作 —— 连续计数只在**真跑记账**时才归零（`--dry` 不写台账，所以它会一直挂在这里）",
-      actions: [{ action: "agent.dossier", args: { topic: "repeat:" + x.id }, why: "自动修复已被证明无效 ⇒ 交出去；**不许**因为「这一轮恰好没观测到它」就变成没有动作的「收敛」" }] });
+      actions: [{ action: "agent.dossier", args: { topic: "repeat:" + x.id }, why: (x.attempted === false
+        ? "**从来没跑过自动修复**（候选动作是 agent/人工类，或一直被闸门挡着 ⇒ 要人给开闸/给 `--agent-cmd`）⇒ 交出去"
+        : "自动修复已被证明无效 ⇒ 交出去") + "；**不许**因为「这一轮恰好没观测到它」就变成没有动作的「收敛」" }] });
   });
   /* ★ N175：**同一个 `force` 动作不许反复打上游** —— 台账里最近 `WINDOW_ROUNDS` 轮已经**成功**跑过它
    *   （同 action + 同 args、`status:"ok"`）而这一轮它又被规划出来（= 问题没消）⇒ 撤下、交 agent/人工。
@@ -121,7 +127,9 @@ function safe(fn, obs, ctx, id) {
   try { return String(fn(obs, ctx)); } catch (e) { return "（规则 " + id + " 的证据渲染失败：" + e.message + "）"; }
 }
 
-/** 连续命中统计：从最近一轮往回数，同一条 issue 连续出现的轮数 */
+/** 连续命中统计：从最近一轮往回数，同一条 issue 连续出现的轮数。
+ *  ★ N239：每项还带 `attempted`（窗口里这条的候选动作**真跑过**没有：`true`/`false`/`null`=判不了）
+ *  与 `actionIds` —— 两个面靠它把「自动修复**无效**」与「**没有**自动修复（一次没跑）」分开说。 */
 function repeats(obs, ctx) {
   const rounds = (ctx.ledger && ctx.ledger.rounds) || [];
   if (rounds.length < 2) return [];
@@ -142,6 +150,24 @@ function repeats(obs, ctx) {
      *   ⚠ 老记录**没有** `issueDetail` ⇒ **不抑制**（判不了就不动，宁可多报）。 */
     const seen = rounds.slice(-WINDOW_ROUNDS).map(r => ((r.issueDetail || []).filter(x => x && x.id === id)[0] || null)).filter(Boolean);
     if (seen.length && !seen.some(x => Number(x.actions) > 0)) return;
+    /* ★ N239：**「自动修复无效」也必须有证据** —— N171 只堵了"从来就没有候选动作"那一种；实测真台账第 47–49 轮：
+     *   `flow.carried` 的候选动作**只有** `agent.dossier`（要人/agent 动手），而窗口里它的执行记录**全是 `pending`**
+     *   （等 agent：没配 `--agent-cmd`）⇒ 两个面却一直说「自动修复已被证明无效」——**那是假的**：一次都没跑过。
+     *   判据只用记录里已有的字段：候选动作 id 取 `issueDetail[].actionIds`（N107/N131 起每轮都写），执行记录取
+     *   `executed[]`（`action` + `status` + **`from`** = 那条执行是替哪个 issue 做的，防"同一个动作替别人跑过"被算进来）。
+     *   ⇒ `attempted:true`（窗口里真跑过，含跑失败）/ `false`（有候选动作但**一次都没执行**）/ `null`（**判不了**：老记录没有
+     *   `issueDetail.actionIds`）—— `null` 一律照旧说老话，**不猜**（本仓"判不了就不动"的老规矩）。 */
+    const cand = new Set();
+    seen.forEach(x => { if (Array.isArray(x.actionIds)) x.actionIds.forEach(v => cand.add(v)); });
+    let attempted = null;
+    if (cand.size) {
+      attempted = false;
+      rounds.slice(-WINDOW_ROUNDS).forEach(r => (r.executed || []).forEach(e => {
+        if (!cand.has(e.action) || (e.status !== "ok" && e.status !== "failed")) return;
+        if (e.from != null && e.from !== id) return;
+        attempted = true;
+      }));
+    }
     let n = 0;
     for (let i = rounds.length - 1; i >= 0; i--) {
       const rr = rounds[i];
@@ -149,7 +175,7 @@ function repeats(obs, ctx) {
       if ((rr.issues || []).indexOf(id) < 0) break;
       n++;
     }
-    if (n >= 3) out.push({ id: id, rounds: n });
+    if (n >= 3) out.push({ id: id, rounds: n, attempted: attempted, actionIds: Array.from(cand) });
   });
   return out;
 }

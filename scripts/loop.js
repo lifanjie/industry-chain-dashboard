@@ -397,7 +397,7 @@ function statusJson(o) {
      *   只读 JSON 的 agent 知道"有条数"却不知道是**哪个** issue 在反复报警，也就无法回答
      *   "该不该重打同一轮"（那句警告的全部用意）。同一份 `repeats()`（`loop_diag` 是唯一实现）
      *   原样透出，不另算口径：两项一面。 */
-    repeats: rep.map(x => ({ id: x.id, rounds: x.rounds })),
+    repeats: rep.map(x => ({ id: x.id, rounds: x.rounds, attempted: x.attempted, actionIds: x.actionIds })),
     briefs: { checked: briefs.length, missing: briefs.filter(f => !f.exists).map(f => ({ n: f.n, label: f.label, path: f.path, recorded: f.recorded })) },
     lastRound: last ? { n: roundNo(last), at: last.at || null, phase: last.phase || null } : null,
     /* ★ N156：**计划账**（"最近一轮本来能做多少、被谁挡下"）—— N148/N149/N151 把这些字段写进了记录、
@@ -414,7 +414,7 @@ function statusJson(o) {
       + "`quarantined`/`quarantineError`/`quarantinePending`/`shapeEvidence`/`shapeEvidenceFresh`/`shapeEvidenceError`/`shapeEvidencePending`/`ledgerError` = 本次读盘看到的状态（只读命令不会去写，pending 就是「真跑会做」）；"
       + "`conflicts`/`parkedRounds`/`unreadableConflicts`/`parkedNumbers`/`collisionNumbers`/`rootEvidence` = 数据根里的留证存量：前五个只数**并发留证**（`.conflict-*`），`rootEvidence` 是**五类**（`corrupt`/`shape`/`tmp`/`conflict`/`lock`）的清单 + 每类条数 —— 它**不进 `attention`、不改 `needsHuman`**（老现场不该每轮喊人）；"
       + "`rollback`/`revertedNoEvidence`/`revertedNoEvidenceRounds`/`briefs`/`rootMismatch` = 全台账逐轮核对（`revertedNoEvidenceRounds` = 那几轮的**轮号**：它们在「最近 10 轮」之外时聚合面不会提，只在 `--status` 明细里出现；`rootMismatch` 只算记了 `dir` 的轮次；`rootDirs` 是那个覆盖率的**分子/分母** —— 它 `allUncheckable` 时 `rootMismatch` 会是 null，那是「**判不了**」不是「一致」）；"
-      + "`ledgerNotWritten`/`briefNotWritten`/`waits`/`waitsClock`/`waitsClockStuck`/`repeats`/`mergedRounds`/`failedRounds` = **最近 10 轮**（`waits` 只装**要人决定**的等待，「在等步骤守卫放行（未到收盘）」那类在 `waitsClock` 里、**不算需要人工确认**；★ N237：**但「会自己好」要有证据** —— 同一件「动作 + 步骤」被 clock 挡下 ≥2 轮、跨 ≥12 小时、期间一次都没跑成、**且最近一轮仍在等** ⇒ 进 `waitsClockStuck`（`{kind, action, step, rounds, firstAt, lastAt, hours, detail}`）**并进 `attention`**（`waitsClock[i].stuck` 也逐条标出），那一类**不会自己好**：环路不是定时器，没人在这段时间跑它就一直等下去 ⇒ 去它自己的窗口内真跑一轮；`mergedRounds` = 撞车后**并回**过的轮次，含 `alien`/`add`/`renumbered`；`repeats` 的 id 与连续轮数由 `loop_diag.repeats()` 唯一实现给出；`flow.carried`/`flow.missing-*` 这类**常态**项在其中，是「自动修复已证明无效」的判据；`failedRounds` = `failed`/`unsafe` 的那些轮**为什么没过**：`codeOk`/`dataOk` 分档 + **失败判据**（`checks` ≤5 条；`checks:null` = 那一轮**没留下**判据明细，不是「没有失败」））；"
+      + "`ledgerNotWritten`/`briefNotWritten`/`waits`/`waitsClock`/`waitsClockStuck`/`repeats`/`mergedRounds`/`failedRounds` = **最近 10 轮**（`waits` 只装**要人决定**的等待，「在等步骤守卫放行（未到收盘）」那类在 `waitsClock` 里、**不算需要人工确认**；★ N237：**但「会自己好」要有证据** —— 同一件「动作 + 步骤」被 clock 挡下 ≥2 轮、跨 ≥12 小时、期间一次都没跑成、**且最近一轮仍在等** ⇒ 进 `waitsClockStuck`（`{kind, action, step, rounds, firstAt, lastAt, hours, detail}`）**并进 `attention`**（`waitsClock[i].stuck` 也逐条标出），那一类**不会自己好**：环路不是定时器，没人在这段时间跑它就一直等下去 ⇒ 去它自己的窗口内真跑一轮；`mergedRounds` = 撞车后**并回**过的轮次，含 `alien`/`add`/`renumbered`；`repeats` 的 id 与连续轮数由 `loop_diag.repeats()` 唯一实现给出（★ N239：每项还带 `attempted` = 窗口里这条的候选动作**真跑过**没有：`false` = 有候选动作但**一次都没执行**（全是 pending/deferred）⇒ 两个面说「**没有**自动修复」而不是「自动修复无效」；`null` = **判不了**（老记录没有 `issueDetail.actionIds`）⇒ 照旧说老话，不猜；`actionIds` = 候选动作 id）；`flow.carried`/`flow.missing-*` 这类**常态**项在其中，是「自动修复已证明无效」的判据；`failedRounds` = `failed`/`unsafe` 的那些轮**为什么没过**：`codeOk`/`dataOk` 分档 + **失败判据**（`checks` ≤5 条；`checks:null` = 那一轮**没留下**判据明细，不是「没有失败」））；"
       + "`planAccount` = **最近一轮的计划账**（N156，与人看面那一行**同源**，`loop_ledger.planAccount()` 是唯一实现）：`{recorded, fieldFrom, planAll, planned, droppedByFocus, droppedBySkip, droppedByDirty, droppedGitUnsafe, droppedFreshHealth}` —— 缺失一律 `null`（**不是 0**：这三个字段 N148/N149/N151 才进记录），`fieldFrom` = `planAll` **自第几轮起才有**（`null` = 本台账一轮都没有），`recorded:false` = 那一轮没记这三件新事；⚠ 这几个数**各自独立统计、不许相加**去凑 `planAll`（`--focus` 与 `--skip` 同时生效时被两者同时挡下的动作两边都不算）；⚠ **N157 之前**的轮次里 `droppedByDirty` 与 `droppedGitUnsafe` 可能**同值**（旧实现把同一个动作同时推进这两列，git 明明读得到也写 `droppedGitUnsafe`）⇒ 读历史轮次时以 `droppedByDirty` 为准；"
       + "`rootDirs` = 「这份台账是不是当前数据根跑的」的**覆盖率**（`allUncheckable` 为真时 `rootMismatch` 是 null，那是「判不了」不是「一致」）；"
       + "`attention`/`needsHuman` **只看台账**（相位/写失败那几条同样走 10 轮窗口）；数据面请另跑 `--dry` 看诊断；"
@@ -653,8 +653,19 @@ function showStatus(o) {
    *   从台账重算一次（不另写一份"连续几轮"的逻辑），把自省结论摆到 `--status` 这一面。
    *   实测起点（7 轮台账）：flow.missing-recent 等 4 条已连续 7 轮、picks.dossier 6 轮、repo.clean 4 轮。 */
   if (rep.length) {
-    console.log("  ⚠ 连续 ≥3 轮未消（`loop.repeat` · 自动修复已被证明无效，别再重打同一轮）：");
-    rep.forEach(x => console.log("      · " + x.id + " —— 连续 " + x.rounds + " 轮"));
+    /* ★ N239：**两组分开说** —— 「自动修复已被证明无效」（窗口里真跑过）与「从来没跑过自动修复」
+     *   （候选动作是 agent/人工类、或一直被闸门挡着）是**两件不同的事**，给运维的下一步也不一样：
+     *   前者是"别重打"，后者是"要么配 `--agent-cmd`、要么自己动手/开闸"。`attempted === null`（老记录判不了）并入前者。 */
+    const repTry = rep.filter(x => x.attempted !== false), repNo = rep.filter(x => x.attempted === false);
+    if (repTry.length) {
+      console.log("  ⚠ 连续 ≥3 轮未消（`loop.repeat` · 自动修复已被证明无效，别再重打同一轮）：");
+      repTry.forEach(x => console.log("      · " + x.id + " —— 连续 " + x.rounds + " 轮"));
+    }
+    if (repNo.length) {
+      console.log("  ⚠ 连续 ≥3 轮未消，但**从来没跑过自动修复**（不是「无效」是「没跑」⇒ 别再等它自己好）：");
+      repNo.forEach(x => console.log("      · " + x.id + " —— 连续 " + x.rounds + " 轮" +
+        (x.actionIds && x.actionIds.length ? "，候选动作只有 " + x.actionIds.join("、") + "（要人/agent 动手，或等开闸）" : "")));
+    }
   }
   return EXIT.OK;
 }

@@ -457,6 +457,58 @@ chk("★ N237（端到端，N105 不变量）：**只有**等得不久的时钟�
   (jN237c.waitsClock || []).length === 2 && (jN237c.waits || []).length === 0 && (jN237c.waitsClockStuck || []).length === 0,
   "needsHuman=" + (jN237c && jN237c.needsHuman) + " / attention=" + JSON.stringify(jN237c && jN237c.attention) + " / clock=" + (jN237c && (jN237c.waitsClock || []).length));
 
+/* ---------------- 37. ★ N239：「自动修复无效」也要有证据（N171 的下一格：有候选动作但一次都没跑） ----------------
+ * 为什么加（实测，2026-09-30 第 47–49 轮）：`flow.carried` 连续 3 轮挂在「连续 ≥3 轮未消（自动修复已证明无效）」，
+ *   而它的候选动作**只有** `agent.dossier`（要人/agent 动手），窗口里执行记录**全是 `pending`**（没配 `--agent-cmd`）
+ *   ⇒ **一次都没跑过**。"无效"与"没跑"是两件事，给运维的下一步也不同（前者"别重打"、后者"配 `--agent-cmd` 或自己动手"）。
+ * 判据只用记录里已有的字段：`issueDetail[].actionIds`（候选）+ `executed[]`（`action`/`status`/`from`）。 */
+sec("37. ★ N239 · 「自动修复无效」必须有证据：有候选动作但窗口里一次都没执行 ⇒ 改口说「从来没跑过自动修复」");
+const DGR239 = require(P("src", "core", "loop_diag.js")), LL239 = require(P("src", "core", "loop_ledger.js"));
+const pend239 = (from) => ({ action: "agent.dossier", status: "pending", wait: "agent", from: from, detail: "未配置 --agent-cmd" });
+const round239 = (n, o) => ({ n: n, at: new Date(Date.UTC(2026, 8, 30, 0, n, 0)).toISOString(), dir: "D", phase: "blocked", issues: ["flow.carried"],
+  issueDetail: [{ id: "flow.carried", focus: "data", level: "warn", actions: 1, actionIds: o.ids }], executed: o.exec || [] });
+const rp239 = (rounds) => DGR239.repeats({}, { ledger: { rounds: rounds } });
+const PEND3 = [round239(47, { ids: ["agent.dossier"], exec: [pend239("flow.carried")] }), round239(48, { ids: ["agent.dossier"] }), round239(49, { ids: ["agent.dossier"], exec: [pend239("flow.carried")] })];
+chk("★ N239：候选动作在窗口里**一次都没执行**（全是 `pending`）⇒ `attempted:false`（真台账第 47–49 轮的 `flow.carried` 就是这个形态；旧文案却写「自动修复已证明无效」）",
+  (() => { const o = rp239(PEND3); return o.length === 1 && o[0].id === "flow.carried" && o[0].rounds === 3 && o[0].attempted === false && o[0].actionIds.join(",") === "agent.dossier"; })(),
+  JSON.stringify(rp239(PEND3)));
+chk("★ N239 三桶对照（守卫不许空转）：① 真跑过（`ok`）⇒ `attempted:true`；② `ok` 但 `from` 是**别的** issue ⇒ **不算**跑过（同一个动作替别人跑过不当证据）；③ 老记录没有 `actionIds` ⇒ `null`（判不了，照旧说老话、不猜）",
+  (() => {
+    const ran = rp239([round239(47, { ids: ["agent.dossier"], exec: [pend239("flow.carried")] }), round239(48, { ids: ["agent.dossier"] }),
+      round239(49, { ids: ["agent.dossier"], exec: [{ action: "agent.dossier", status: "ok", from: "flow.carried", detail: "跑过" }] })]);
+    const other = rp239([round239(47, { ids: ["agent.dossier"] }), round239(48, { ids: ["agent.dossier"] }),
+      round239(49, { ids: ["agent.dossier"], exec: [{ action: "agent.dossier", status: "ok", from: "chain.step-lag" }] })]);
+    const old = rp239([round239(47, {}), round239(48, {}), round239(49, {})]);
+    return ran.length === 1 && ran[0].attempted === true && other.length === 1 && other[0].attempted === false &&
+      old.length === 1 && old[0].attempted === null;
+  })(),
+  "跑过/别人的/老记录 = " + [rp239([round239(47, { ids: ["agent.dossier"] }), round239(48, { ids: ["agent.dossier"] }), round239(49, { ids: ["agent.dossier"], exec: [{ action: "agent.dossier", status: "ok", from: "flow.carried" }] })])[0].attempted,
+    rp239([round239(47, { ids: ["x"] }), round239(48, { ids: ["x"] }), round239(49, { ids: ["x"], exec: [{ action: "x", status: "ok", from: "y" }] })])[0].attempted,
+    rp239([round239(47, {}), round239(48, {}), round239(49, {})])[0].attempted].join("/"));
+const led239 = (o) => ({ version: 1, rounds: [round239(49, o)] });
+const agg239 = (attempted) => LL239.attentionItems(led239({ ids: ["agent.dossier"] }), { repeats: [{ id: "flow.carried", rounds: 3, attempted: attempted }] }).join(" ｜ ");
+chk("★ N239：聚合句**分两组说** —— `attempted:false` ⇒ 说「从来没跑过自动修复」（不许出现「自动修复已证明无效」）；`true` / `null`（判不了）⇒ 照旧说「已证明无效」（不许拿「没记」当「没跑」）",
+  /从来没跑过自动修复/.test(agg239(false)) && !/自动修复已证明无效/.test(agg239(false)) &&
+  /自动修复已证明无效/.test(agg239(true)) && !/从来没跑过自动修复/.test(agg239(true)) &&
+  /自动修复已证明无效/.test(agg239(null)) && !/从来没跑过自动修复/.test(agg239(null)),
+  "false ⇒ " + agg239(false).slice(0, 90));
+const dN239 = path.join(tmp, "d239"); fs.mkdirSync(dN239, { recursive: true });
+const mkLed239 = (dir, exec) => { fs.writeFileSync(path.join(dir, "loop_log.json"), JSON.stringify({ version: 1,
+  rounds: [47, 48, 49].map((n, i) => Object.assign({}, round239(n, { ids: ["agent.dossier"] }), { dir: dir, executed: (i === 2 || n === 47) ? exec : [] })) }), "utf8"); return dir; };
+mkLed239(dN239, [pend239("flow.carried")]);
+const jN239 = parseJson(run(["--status", "--json", "--dir=" + dN239]).stdout), hN239 = txt(run(["--status", "--dir=" + dN239]));
+chk("★ N239（端到端，真 spawn）：机器面 `repeats[{id,rounds,attempted,actionIds}]` 带出 `attempted:false`，人看面用**新的那一组标题**（「从来没跑过自动修复」）且不再出现「自动修复已证明无效」",
+  !!jN239 && (jN239.repeats || []).length === 1 && jN239.repeats[0].attempted === false && jN239.repeats[0].actionIds.join(",") === "agent.dossier" &&
+  /从来没跑过自动修复/.test(hN239) && /候选动作只有 agent\.dossier/.test(hN239) && !/自动修复已被证明无效/.test(hN239),
+  "attempted=" + (jN239 && jN239.repeats && jN239.repeats[0] && jN239.repeats[0].attempted) + " / 人看含新标题=" + /从来没跑过自动修复/.test(hN239));
+const dN239b = path.join(tmp, "d239b"); fs.mkdirSync(dN239b, { recursive: true });
+mkLed239(dN239b, [pend239("flow.carried"), { action: "agent.dossier", status: "ok", from: "flow.carried", detail: "agent 跑过一轮" }]);
+const jN239b = parseJson(run(["--status", "--json", "--dir=" + dN239b]).stdout), hN239b = txt(run(["--status", "--dir=" + dN239b]));
+chk("★ N239（端到端，负向）：窗口里**真跑过** ⇒ 照旧 `attempted:true`、人看面照旧说「自动修复已被证明无效」——不许把「跑过但没用」也说成「没跑」",
+  !!jN239b && (jN239b.repeats || []).length === 1 && jN239b.repeats[0].attempted === true &&
+  /自动修复已被证明无效/.test(hN239b) && !/从来没跑过自动修复/.test(hN239b),
+  "attempted=" + (jN239b && jN239b.repeats && jN239b.repeats[0] && jN239b.repeats[0].attempted));
+
 /* ---------------- 30. 本节已搬到 `test/test_loop_ledger_facts.js`（N99：那一类判据数的是"从盘上读到的事实"，与命令面分开） ---------------- */
 /* ---------------- 31. 本节已搬到 `test/test_loop_ledger_facts.js`（N99：那一类判据数的是"从盘上读到的事实"，与命令面分开） ---------------- */
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
