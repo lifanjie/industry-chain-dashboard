@@ -392,7 +392,9 @@ const cleanWording = (diag, brief, row) => {
     /repo\.clean/.test(r) && /lint 探针/.test(r) && /不是全门/.test(r);
 };
 {
-  const diag211 = fs.readFileSync(P("src", "core", "loop_diag.js"), "utf8");
+  /* ★ N236：规则表已搬进 `loop_diag_rules.js`（`loop_diag.js` 只剩装配面）⇒ 判据的**靶子**改成"两份都读"，
+   *   这样以后再拆一次也不会假红（断言本身一字未放宽：仍要求那两条字面写法）。 */
+  const diag211 = ["loop_diag.js", "loop_diag_rules.js"].map(f => fs.readFileSync(P("src", "core", f), "utf8")).join("\n");
   const brief211 = fs.readFileSync(P("src", "core", "loop_brief.js"), "utf8");
   const row211 = (docText.match(/^\|\s*15\s*\|[^\n]*$/m) || [""])[0];
   chk("★ N211：`repo.clean` 的读数三处都点名「lint 探针」并写明**不是全门**（diag 标题 / 证据包 / 方案 §三 表第 15 行）",

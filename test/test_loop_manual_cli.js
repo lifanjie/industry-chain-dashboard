@@ -296,7 +296,7 @@ const done116 = (async () => {
     return bad;
   }
   const DEPS216 = { exists: p => fs.existsSync(P(p)), pkg: PKG216, read: p => fs.readFileSync(P(p), "utf8") };
-  const LOOP_SRC = ["loop_diag.js", "loop_diag_conds.js", "loop_diag_actions.js", "loop_manual.js", "loop_health.js", "loop_brief.js",
+  const LOOP_SRC = ["loop_diag.js", "loop_diag_rules.js", "loop_diag_conds.js", "loop_diag_actions.js", "loop_manual.js", "loop_health.js", "loop_brief.js",
     "loop_act.js", "loop_core.js", "loop_phase.js", "loop_observe.js", "loop_obs_facts.js", "loop_plan_facts.js", "loop_picks_deps.js"];
   const srcs216 = LOOP_SRC.map(f => ({ f: f, s: fs.readFileSync(P("src", "core", f), "utf8") })).filter(x => /node\s+\w|npm run /.test(x.s));
   const bad216 = [];

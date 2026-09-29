@@ -93,7 +93,8 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 
 ## 四、诊断规则（DIAGNOSE）
 
-规则是**表驱动**（`loop_diag.js` 的 `RULES`），每条含 `focus / level / when / evidence / actions`。
+规则是**表驱动**（`loop_diag_rules.js` 的 `RULES`，由 `loop_diag.js` 再导出 —— N236 拆出，让判据与措辞有行数空间），
+每条含 `focus / level / when / evidence / actions`。
 ⚠ 另有可选的 `steady: true` = **常态/成功类**（`repo.clean` / `picks.dossier`：设计上每轮都该命中）——
 它们**不进自省**（N23）：常态命中的"连续轮数"不含信息，把"门禁探针全绿、工作区干净"升成 warn 是范畴错误。
 四类 focus 与用户勾选的四项一一对应：`data`（数据新鲜度自愈）、`picks`（选股质量迭代）、
@@ -442,7 +443,7 @@ node scripts/loop.js --list-actions
   于是第三条套件独立成 `test/test_loop_regressions.js`（未入长度基线，行数以 `scripts/lint_baseline.json` 为准）；
   同时 `loop_core.js` 那处改动靠**把逻辑抽成纯函数 `dataWrittenIgnored()`** 压到 **+5 行**（正好在容差内）。
   `check` / `test:all` / `deploy/ci.sh` 三处同步登记（CI 一致性由 ⑥ 的 ⓓ 守着）。
-  · 16 条诊断规则**逐条**用夹具触发（审计 A17.4 抓过这条：旧文档写"逐条验"，实测只覆盖 5/16）；
+  · 18 条诊断规则**逐条**用夹具触发（审计 A17.4 抓过这条：旧文档写"逐条验"，实测只覆盖 5/16）；
   · 观测的负向用例（坏 JSON 必须报错而不是静默 0 缺口 / 读不出来的日期不算缺口）；
   · 动作白名单的四道闸门（未登记拒执行、写基线默认不动、有副作用默认不动、`pending` 不算成功）；
   · git 事务（八进制路径还原、回滚面、`-x` 禁用、回滚后复验、**起点脏 ⇒ 拒绝回滚**）；
@@ -1097,6 +1098,25 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N236（`loop_diag.js` 的**规则表**整块搬进 `loop_diag_rules.js`：热点文件只许拆分、不许加长；2026-09-30）**：
+  ① **为什么不改规则而要搬文件**：`loop_diag.js` 实测 **383 行 = 基线 378 + 容差 5**（零余量），
+  而它最常改的正是 **18 条** `RULES`（N234 补一句证据就得折进同一行硬挤）⇒ 拆源文件**不需要任何授权**
+  （只有抬基线才需要）；拆完 `loop_diag.js` **383 → 207**（余量 171），新文件 **199 行**（吃全局硬上限 800）。
+  ② **move-only 的证明方式**：对**同一份合成 obs**（固定时钟/固定仓库）打印 `RULES` 的**可观测面**
+  （逐条 `id`/`level`/`kind`/`tag`/标题/动作 id/证据字段）⇒ 拆前拆后两次都是 `RULES=18 指纹=435c16482c7981f8`；
+  正文 177 行原样搬走，只加 `module.exports`（并清掉 `loop_diag.js` 里随之变死的 `healthProbeText` require 与 9 个 `conds` 名字）。
+  ③ **守卫必须跟着搬**：`test_loop_docs.js` 的 N211 守卫改成**同时读两个文件** —— 只读旧文件会在新文件里**空转**。
+  ③b **全门抓出了两处同形的"静态扫描面"缺口**（只跑 `lint`/`constraints` 看不见）：
+  `npm run check` **第一次红 1 项** = `test_loop_safety.js` §12 的 N108 通用不变量（"诊断侧真的收到了闸门状态"）——
+  它用正则读 `loop_diag.js` 的**源码文本**，而那句 `gateActions(ctx.gates.violations, ctx)` **随规则表搬走了** ⇒ 判红。
+  修法是**把扫描面变宽**（`readdirSync` 出**每个** `loop_diag*.js`，并加 `≥2 个文件` 的下界防扫描面缩水），不是放宽判据；
+  同期自查出**第二处（这次没红但已缩水）**：`test_loop_manual_cli.js` 的 N216 清单 `LOOP_SRC` 漏了 `loop_diag_rules.js`，
+  而它里面真有 **3 处 `node …js` / 1 处 `npm run`** 字面量 ⇒ 已补进清单。**教训：拆文件要同时问"谁在按文件名读它的字节"。**
+  ④ 随之同步 `AGENTS.md` 的机械数字（**运行模块 94 → 95 · `src/core/` 55 → 56 · Loop 家族十九件 → 二十件 ·**
+  `check_requires` **219/399 → 224/406**）；记账前用 `archive_roadmap.js --keep=36 --apply` 把主文件
+  **1478 → 1196 行**（8 节进 `2026-Q3-9.md`），否则新节会被 `roadmap-bloat`（1500 行）挡下。
+  ⑤ 判据：`lint` ✓ 6 条 · `constraints --check` ✓ · `test_loop.js` **58 项** · `test_loop_docs.js` **24 项** ·
+  `test_loop_safety.js` **80 项**（含修好的 N108）· `test_loop_manual_cli.js` **31 项** · `--dry` **退出码 0** · `npm run check` **退出码 0**。
 - **N235（真跑一轮去验 N234，撞出**另一条红门**：`ws-size` 那个数被「每天的正常增长」顶穿；2026-09-30）**：
   ① **验成了**：`data.chain-step [picks]` 在**收盘前**跑 ⇒ 步骤自报 `SKIPPED 未到收盘时间` ⇒ 环路记 **`pending`**
   （「自报 SKIPPED ⇒ 产物没动，在等收盘，记 pending 不计成功」），汇总面按 N105 说「**在等步骤守卫放行**…那类会自己好、不算需要人工确认」

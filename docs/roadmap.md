@@ -15,7 +15,7 @@
 > · [docs/roadmap/2026-Q3-6.md](2026-Q3-6.md) —— 58 节（§二百零三 → §二百六十），2470 行
 > · [docs/roadmap/2026-Q3-7.md](2026-Q3-7.md) —— 59 节（§二百六十一 → §三百一十九），2485 行
 > · [docs/roadmap/2026-Q3-8.md](2026-Q3-8.md) —— 55 节（§三百二十 → §三百七十四），2491 行
-> · [docs/roadmap/2026-Q3-9.md](2026-Q3-9.md) —— 12 节（§三百七十五 → §三百八十六），534 行
+> · [docs/roadmap/2026-Q3-9.md](2026-Q3-9.md) —— 20 节（§三百七十五 → §三百九十四），807 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -28,287 +28,6 @@
 本轮目标：把看板从"信息齐全的盘面"推进到**"可回溯、可验证、会主动提醒"的决策台"**。
 
 ---
-
-## 三百八十七、两种"没有数据"的口径逐个量：全新 clone 上自检**崩**、部署包上 `test_ai` 判红 + 三处**错根读**（N188）（2026-09-29）
-
-**手法**：用 N179 解锁的重定向，造两种口径的夹具根 ——① **部署包口径**（`pack_deploy` 的 `NEVER ∪ RUNTIME_OPTIONAL` 都不在包里）；
-② **全新 clone 口径**（实测 `git ls-files data` = **3 个**：`futures_data.js` / `presets.js` / `us_data.js`，其余 **48 个**都是生成物）。
-
-**① 部署包口径：24 个套件逐个跑（真数据 vs 夹具）**
-
-| 结果 | 套件 |
-|---|---|
-| **项数完全一致（20 个）** | dashboard **590**、sectors_verify 60、sina_flow 28、snapshot_backoff 42、archive_park 54、loop×12、auth 117、delegation 48、futures 112、picks_split 66 … |
-| **`test_cyq.js` 197 → 174**（−23） | 两段 `skipCheck` 包着的块：**8** 条趋势包（`cyq_trend.js`）+ **13** 条直方图（`cyq_hist.js`）+ **1** 条跨文件（长历史末日值 vs 趋势包）—— 这两个文件属 `RUNTIME_OPTIONAL`（部署包**不带**） |
-| **`test_ai.js` 原来 ✗**（缺 ic,ledger）→ **现在 exit 0 / 86 项** | 见下面"改了什么" |
-| ⚠ 另两行（`test_constraints` / `test_loop_report`）**是我探针自己的假象** | 重定向会打乱"按解析路径分类"（`shellState` 的 data 条目数）与"起子进程"的守卫（子进程继承了 `DSH_DATA_DIR`）——**不是**部署态的问题，别当成缺陷读 |
-
-**② 全新 clone 口径：`test_dashboard.js` **崩**（实测 `ENOENT … 'D:\dsh\fin_data.js'`）**
-—— 路径落在**仓库根**：`PUB(rel) = SP.resolveStatic(rel) || path.join(DIR, rel)` 的兜底在数据文件缺失时指向仓库根。
-⇒ `deploy/ci.sh` 抬头那句「全部离线… **`data/` 缺失时相关断言自动跳过**」**与实测不符**（"能跳过"只覆盖明确登记过的少数站点），
-已改成写清前提（"需要 `data/` 里已有当日生成物"）+ 上面这组实测数字。
-
-**改了什么（代码）**：
-1. **`ai_api.js` 三处**错根读**：`picksPayload` / `factorsPayload` / `bulkPayload` 都收 `dir` 参数，却用**模块级 `DATA`** 装载
-   `picks_data.js` / `cyq_data.js` ⇒ 同一个函数里快照按 `dir` 读、选股/筹码包按 `DATA` 读（**两个根混用** —— 本仓
-   "用错不会报错、只会读错数据"那一类）。改成 `dir || DATA`。（latent：目前的调用方都传 `DATA`，但 `test_ai` 的
-   stale 用例**故意**把 `picks_data.js` 复制进临时目录 ⇒ 它自己的意图就是"从那个目录读"。）
-2. **`test_ai.js` 的复合断言**「因子证据带声明/IC/四关/晋级/台账/读数说明」：`ic`/`ledger` 来自 `picks_data.js`
-   ⇒ 部署包上必然缺；而**载荷自己**在 `caveats` 里写着「picks_data.js 未生成 ⇒ 因子面板为空」⇒ 判据改成读**它**
-   （唯一真相源），并**逐项点名**缺哪个（旧消息只印 declarations/ledger ⇒ 另外两个为假时指不出来）。修后实测：
-   `✓ … ｜ 缺：ic,ledger ⇒ 载荷自报：picks_data.js 未生成 ⇒ 因子面板为空（跑 node picks_core.js --reexport 或等收盘链）`。
-3. **我自己的回归**：N179 那条守卫写死了"`SP.DATA_ROOT === <仓库>/data`" ⇒ **设了 `DSH_DATA_DIR` 时必红**（本探针就撞上了）
-   ⇒ 改成跟 env 走（`path.resolve(process.env.DSH_DATA_DIR || …)`）。
-
-**机器门的两次意外收获**（都是"门把我拦下"，值得记）：
-· **断言站点棘轮**：我先把 stale 那三条的 `chk(` 换成局部 helper `c188(` ⇒ 站点 **97 → 95**，被判「删断言让门变绿」
-  ⇒ 改回**字面 `chk(`**（helper 会把站点从计数器里藏起来 —— 正是它要防的）；
-· **长度棘轮**：`test_ai.js` 基线 **501** / 容差 5 ⇒ 我这轮一度 +19（520）⇒ 压到 **505**（合并注释、把三条 `chk` 写成单行）。
-
-**实测数字**：`node test/test_ai.js` ⇒ 真数据 **85 项全通过** / 部署口径 **86 项全通过（exit 0）**；
-`node scripts/lint.js` ⇒ 通过；`npm run check` ⇒ **exit 0**。
-
-**判据命令**：当轮的逐维夹具探针（临时，收尾即删）· `node test/test_ai.js` · `npm run check`。
-
-**还剩什么**：① `test_cyq.js` 的 **−23 项**没修（要改 22 个站点，而该文件的两段是"整段 `if/else`"形状 ⇒ 与 N184 同法可以做，
-但**部署端不跑项数棘轮**、所以在部署上是"静默少跑 23 条"而非红字 ⇒ 优先级低于下面那条）；
-② **全新 clone 上 `test_dashboard.js` 崩**（`PUB` 兜底指到仓库根）没修 —— 它说明**"clone 下来就能跑门禁"是假的**，
-  要么给那几处兜底加"缺失就登记站点"，要么把这条限制写进 `AGENTS.md`（`npm run check` 的前提是数据已生成）；
-③ 上一轮那三条待拍板（拆 `test_dashboard.js` / 逐维夹具常驻化 / CLI 级虚拟仓库）不变；④ 上游数据侧不变。
-
-## 三百八十八、`blocked` 聚合句的**第三种成因**：动作被**起点状态**挡下时它说「没有可用动作」（N189）（2026-09-29）
-
-**发现方式：逐字读真 `--status`（不是读代码）** —— 同一屏里两句自相矛盾：
-「最近 10 轮里有 **9** 轮 `blocked`（有 blocker 而**没有可用动作** ⇒ 不是收敛、需要人/agent）：最近第 48 轮，blocker `health.error`」
-＋ 「…**含最近一轮** ⇒ 环路这些轮一次代码活都没做：… —— **不是「没有可用动作」**」（N161 那行）。
-
-**根因（实测记录字段）**：N143 修那条聚合句时只看**最近一轮的 `plan`**；而起点脏 / git 读不到时 R2 会把动作从 `plan` 里
-**拿掉** ⇒ `plan=[]` 但 `droppedByDirty`/`droppedGitUnsafe` 非空，于是落进 `(b1.plan||[]).length === 0` 那一支，
-被说成"没有可用动作"。真台账三个轮次的实测字段：
-
-| 轮次 | plan | droppedByDirty | droppedGitUnsafe | 旧句 |
-|---|---|---|---|---|
-| 40 | `[]` | 2 条 | 2 条（N157 的"两列都有"） | 「没有可用动作」✗ |
-| 44 | `[]` | 2 条 | — | 同上 ✗ |
-| 48 | `[]` | **3** 条 | — | 同上 ✗ |
-
-**修法**：`loop_ledger.attentionItems()` 的 `why1` 加第三支 —— `plan` 空**而** `droppedByDirty|droppedGitUnsafe` 非空 ⇒
-「有 blocker 而**它那一轮的动作被起点状态挡下**（起点脏 N / git 读不到 M）—— **不是「没有可用动作」**」。
-**修后真台账实测**（同一行）：`…9 轮 blocked（有 blocker 而**它那一轮的动作被起点状态挡下**（起点脏 **3** / git 读不到 0）
-—— **不是「没有可用动作」** ⇒ 不是收敛、需要人/agent）：最近第 48 轮，blocker health.error` ⇒ 与 N161 那行不再打架。
-
-**判据**：`test/test_loop_ledger_view.js` §N143 加 **3 条**（`droppedByDirty` 非空 ⇒ 说"被起点挡下"且两个计数如实；
-只有 `droppedGitUnsafe` 非空 ⇒ 同样；**真台账不变量**「若最近一轮 blocked 的 dropped* 非空 ⇒ 聚合面不许出现旧句」——
-不依赖生产数据长什么样）⇒ **95 → 98 项全通过**；`npm run check` ⇒ **exit 0**。
-
-⚠ **两条教训**：① 我的第一版守卫写 `!/没有可用动作/`，而**新文案里正好引用了这个短语**（「**不是「没有可用动作」**」）
-⇒ 判红；改成否定**旧句的完整形状**（`/而\*\*没有可用动作\*\*/`）才对 ——「没说这件事」与「没提到这个短语」是两回事；
-② 该套件撞 **800 行硬上限**（+17 → 802）⇒ 注释压成 1 行、三条守卫各压到 2 行 ⇒ **799**（差一行就超）。
-
-**判据命令**：`npm run loop:status`（看那段聚合句）· `node test/test_loop_ledger_view.js` · `npm run check`。
-
-**还剩什么**：① 上一轮那两条**可做但没做**的仍在（`test_cyq.js` 的 −23 项；全新 clone 上 `test_dashboard.js` 崩 ⇒
-「clone 下来就能跑门禁」是假的）；② 三条待拍板（拆 `test_dashboard.js` / 逐维夹具常驻化 / CLI 级虚拟仓库）不变；
-③ 上游数据侧不变（东财限流/降级、快照 15 分钟阈值边缘、资金流缺口 3 天）；④ 第 46 轮那条 `failed` 仍等人看。
-
-## 三百八十九、数据"少一份"就少跑 62 条判据、还照印「全部通过」：`test_cyq.js` 四个整段跳过闸门（N190）（2026-09-29）
-
-**先量再改**（N179 的重定向夹具，三种数据状态跑同一个套件）：
-
-| 数据根状态 | 套件自报 | 退出码 | `assert-counts` 判 |
-|---|---|---|---|
-| 真数据（本仓） | **197 项 全部通过** | 0 | 基线 197 ✓ |
-| 部署口径（只带 `DATA`：有 `cyq_data.js`，缺 `cyq_trend/hist/长历史`） | **159 项 全部通过** | **0** | **✗ 197→159** |
-| 未生成（连 `cyq_data.js` 也没有，= 部署后首次收盘链跑完之前） | **135 项 全部通过** | **0** | — |
-
-⇒ 这正是 `assert-counts` 那条棘轮的**假红**：项数掉了 38/62，套件却说自己"全部通过"，整门判红
-⇒ 环路 R3 会**回滚真代码**。根因是 `test_cyq.js` §7 的 **4 个 `if (!fs.existsSync(<包>)) { skipCheck(...) } else { … }`**，
-且**三层嵌套**（趋势包、直方图、长历史都嵌在"数据包"那个 `else` 里）⇒ **只印一行 ⏭**、54 条判据一起消失
-（外加 §9 那条要靠长历史才登记的因子对拍 ⇒ 共 62 条）。
-
-**改了什么**：四个闸门 → **无条件登记**（N177 定的纪律）：`D/T/HH/LB` 用
-`fs.existsSync(x) ? (delete require.cache[…], require(x)) : null` 取，每个站点写成
-`chk(label, X_OK ? <真判据> : true, X_OK ? <读数> : "判不了：<哪个包>未生成…")` —— 数据不在时**照印原因、照数一项**；
-所有 `fs.statSync(...)`、`META.xxx`、`ctx2.meta.calendarLast` 都只在数据在时才求值（三元短路，缺数据不会抛）。
-顺手把**本来就与数据无关的 6 条**（直方图 / 长历史各自"进不进 sw 壳缓存 / `STATIC_ALLOW` / `pack_deploy` 清单"）
-**移出数据闸门、永远真判** —— 它们在部署口径下此前从来没跑过。
-
-**判据与负向控制**：
-· 三态实测：真数据 / 部署口径 / 未生成 ⇒ **198 / 198 / 198 项全通过，exit 0**（+1 是新守卫）；`npm run check` ⇒ **exit 0**；
-· 新守卫（§7 末）：本文件不许再出现「缺文件就 `skipCheck`」的闸门形状。负向控制用真源码跑：
-`gate.test(git show HEAD:test/test_cyq.js)` ⇒ **true**（命中片段 `if (!fs.existsSync(dp)) { skipCheck(`），
-喂当前文件 ⇒ **false**（`skipCheck` 站点从 10 → **5**，只剩 Chrome/登录/样本不足这类环境跳过）；
-· 顺带修掉 `scripts/assert_counts.js` 头部那句**已被推翻**的「假阳性风险**已实测排除**（数据缺失时套件直接崩）」
-—— 套件**崩只是其中一种形态**；照旧印「全部通过」而项数下降同样会被判红。已改写为上面这组实测数字 + N177 的 `588→584`。
-
-**数字**：`test_cyq.js` 937 → **933 行**（去掉 4 个闸门比新增的三元更长；顺手把因去闸门而"多缩进 2 格"的 219 行回正）；
-套件 197 → **198 项**（`assert_counts.json` 基线仍 197 ⇒ 棘轮只出"偏松"提示，**没有**动基线）。
-
-**还剩什么**：
-① **同口径夹具下别的套件仍不达标**（未修）：`test_dashboard` **588→583 且 exit 1**（真失败两条：历史索引 0 日、
-白名单条目 `cyq_data.js`）、`test_constraints` 97→95 且 exit 1、`test_ai` **85→81**、
-`test_loop_calendar`/`test_loop_report`/`test_loop_ledger_facts` **崩**（`ENOENT …/history/20260925.json`、
-`TypeError: Cannot read properties of null`）—— ⚠ 我的夹具**比真部署苛刻**（没有 `history/` 存档），
-别把这些数字直接当成部署态缺陷；
-② 全新 clone 上 `test_dashboard.js` 崩（`PUB` 兜底指仓库根）仍未修；
-③ 三条待拍板（拆 `test_dashboard.js` / 逐维夹具常驻化 / CLI 级虚拟仓库）不变；④ 上游数据侧与第 46 轮 `failed` 不变。
-
-## 三百九十、**真 clone** 上量门禁：17 处违例 / **9 个套件崩** —— 结构性检查的靶子不许是"当日数据在不在"（N191）（2026-09-29）
-
-**观测（换了夹具：不再用 `DSH_DATA_DIR` 重定向，直接 `git clone --local` 一份真树）**：`node scripts/assert_counts.js` ⇒
-**17 处违例**、**9 个套件崩**（`dashboard`/`constraints`/`loop_calendar`/`loop_report`/`loop_cli`/`loop_ledger_facts`/
-`loop_cleanup`/`cyq`/`ai`）+ `test_futures` 112→110；`node scripts/lint.js` 另有 **4 处 claim 层假红**。
-⚠ 这比 N163 的"空数据根"表更完整（那时是 6 崩 + `cyq` 197→134）—— **重定向夹具会骗人**：它让子进程继承 `DSH_DATA_DIR`，
-而真 clone 是"连日历与台账都没有"（`git ls-files data` 实测只有 **3** 个跟踪文件）。
-
-**修了 5 处（全在**基线之外**的层：工具 / 套件 / 读数，没动任何基线）**：
-1. `scripts/check_requires.js` —— **工具自己的前提错了**：`test/test_picks.js:309` 的 `require("../data/daily_bars.js")`
-   指向的是**生成物**，却被判成"require 路径不存在"（＝搬迁漏改）。于是这条结构性检查在没生成数据的机器上失败，
-   `test_constraints.js` 崩、整个门禁跑不起来。改成：目标命中 `pack_deploy` 的**数据三表**且以 `data/` 开头 ⇒ 记一条 note、
-   **不算违例**（清单是唯一真相源，N183 的同一条纪律）；`src/*` 那几条（DATA 表里也有）**仍严格**。
-   实测：本仓 219 文件 / 400 处**逐字不变**、exit 0；clone 200 / 400、1 条 note、exit 0。
-   负向控制：种一个拼错的名字 `../data/daily_barz.js` ⇒ **仍 exit 1**（放行只认登记过的清单）。
-2. `test_loop_calendar.js` —— 4 处直接读**运行期产物**（`data/history/`、`data/history/20260925.json`、
-   `data/daily_bars_long.js`、交易日历）⇒ clone 上崩。现在"判不了就登记判不了"（日历缺 ⇒ N12/N13 共 7 个站点判不了）。
-   实测：本仓 **32 项全通过**、clone **32 项全通过**，两次 exit 0。
-3. `test_loop_ledger_facts.js` —— N100 那格直接读真 `data/loop_log.json` ⇒ clone 崩；改成读不到就判不了，
-   并把第二个 IIFE 里 `TD.dates()` 可能为 null 也一并 null-safe。实测：两态都 **76 项全通过**（文件 800 → **799** 行，
-   硬上限是 800 ⇒ 已经在刀口上，加行前先减行）。
-4. `test_cyq.js` —— clone 上「实调 buildCtx」判红：既无 `cyq_bars_long` 也无 `daily_bars_long` 时 `buildCtx` **根本不碰筹码**
-   ⇒ `cyqOk` 是 `undefined`（不是 `false`）。判不了 ⇒ 两态都 **198 项全通过**。
-5. `scripts/assert_counts.js` —— 判红时新增一句「**读法（N191）**」：把**机器没生成数据**与**断言被掏空**分开
-   （判据只看三个生成物在不在：`daily_bars.js` / `daily_bars_long.js` / `picks_data.js`）；**仍然 exit 1**（不放松门禁）。
-   常驻守卫 2 条进 `test_constraints.js`（97 → **100 项全通过**）。
-
-**实测（同一棵 clone，修前 → 修后）**：`17 → 13` 处违例、`9 → 6` 个套件崩；本仓 `npm run check` ⇒ **exit 0**。
-
-**没修，且分两类**：
-· **同类残留（可做）**：`test_dashboard.js:145`（`PUB` 兜底指仓库根 ⇒ `ENOENT …/fin_data.js`，load 期崩）、
-  `test_ai.js:75`（`.forEach` of undefined）、`test_loop_report.js:245`（`TD.dates()` 为 null ⇒ `.map` 崩）、
-  `test_loop_cli.js` 的「★ N98 对照」（读真台账 ⇒ `rootDirs.total=0` 判红）、`test_loop_cleanup.js` 3 项
-  （N96 对照要"有存档的真数据根"、N92 两条比真 `data/loop_briefs`/`dist`/`backups` 的文件名集合）、
-  `test_futures.js` 112→110。
-· **要人拍板（我没动）**：clone 上 `npm run lint` 的 4 处**claim 层假红** —— AGENTS.md 的 requires 219/实测 200、
-  ws-size 844/420 + 163MB/9MB + 95%/10%、`docs/deploy.md` 部署文件清单 **15/48 行**指向的文件不存在、
-  `sw.js` SHELL 里无法静态解析的条目集合变了。它们的靶子都是"**当日数据在不在**"，而这三类 claim 的松紧**写在基线里**
-  （`constraints --update` / `lint --baseline`）⇒ 按红线**不擅自改**。这也是 `test_constraints.js` 在 clone 上仍红的直接原因。
-
-**判据命令**：`git clone --local D:\dsh <tmp>` → 在该树里跑 `node scripts/assert_counts.js`（读那句「读法（N191）」与违例数）、
-`node scripts/check_requires.js`（note 与 exit 0）、`node test/test_loop_calendar.js` / `test_loop_ledger_facts.js` / `test_cyq.js`；
-本仓：`npm run check` ⇒ exit 0。
-
-**还剩什么**：① 上面"同类残留"6 个套件；② 4 处 claim 层假红需人拍板（改基线/claim，或正式把"结构门禁也要求数据齐全"写进文档）；
-③ 三条待拍板（拆 `test_dashboard.js` / 逐维夹具常驻化 / CLI 级虚拟仓库）不变；④ 上游数据侧与第 46 轮 `failed` 不变。
-
-## 三百九十一、环路三套本不该依赖本机数据：`loop_report` / `loop_cli` / `loop_cleanup` 在真 clone 上崩或判红（N192）（2026-09-29）
-
-**观测**（沿用 N191 那份真 clone 夹具，先把"同类残留"里的**环路三套**做完）：修前 ——
-`loop_report` **崩**（`TD.dates()` 为 null ⇒ `.map`，第 245 行）、`loop_cli` **1 项红**（§N98 对照读真台账 ⇒ `rootDirs.total=0`）、
-`loop_cleanup` **3 项红**（N96 对照要"有存档的真数据根"、N92 两条比真 `data/loop_briefs`/`dist`/`backups` 的文件名集合）。
-这三套的章程都是"虚拟仓库注入"，本不该依赖本机数据。
-
-**改了什么**（一律"判不了就登记判不了"或"把前提写进判据"，不放松判据）：
-1. `test_loop_report.js`：新增 `CAL_OK` / `CAL26` / `NOCAL`，N33 的**五个**站点（含"伪造日历"那条端到端）在没日历时判不了；
-   N42 两条真台账自洽 ⇒ 没台账判不了；**N153 负向那条重写成状态无关**：成因与计数**两个方向都不许编**
-   （`droppedByFocus>0 ⇒ 该出现`、`=0 ⇒ 不许出现`）＋减法账把 `droppedByFocus` 一起核 —— 旧判据的前提是
-   "本机计划里**恰好**没有非 data 动作"，实测 clone 上 `planAll=14 = plan 0 + skip 13 + **focus 1**` ⇒ 假红。
-2. `test_loop_cli.js`：§N98 对照 —— 真 `data/loop_log.json` 不在就判不了（对照的靶子不存在）。
-3. `test_loop_cleanup.js`：N96 对照 —— 真数据根里没有逐日存档就判不了；N92 两条 —— 真 `loop_briefs`/`dist`/`backups`
-   不存在时，判据**退成更强的那条**「跑完也没在真数据根里造出东西」（既不是放行、也不是判不了）。
-
-**实测**：三套件**两态都全通过**（`loop_report` **110 项**、`loop_cli` **29 项**、`loop_cleanup` **34 项**，本仓与 clone 各一遍 exit 0）；
-真 clone 上 `assert_counts` 违例 **13 → 7**、崩的套件 **6 → 3**（`dashboard`/`constraints`/`ai`）＋ `futures` 112→110；
-本仓 `npm run check` ⇒ **exit 0**。⚠ `test_loop_report.js` 795 → **798 行**（**未入长度基线** ⇒ 硬上限 800，只剩 2 行）。
-
-**还剩什么**：
-① `test_dashboard.js`（load 期 `PUB` 兜底指仓库根 ⇒ `ENOENT …/fin_data.js`）；
-② `test_constraints.js`（clone 上 `npm run lint` 的 **4 处 claim 层假红** ⇒ **要人拍板**，见 N191）；
-③ ★ **`test_ai.js` 的崩点在生成代码里**：数据未生成时 `PC.pickDay(ctx, …)` 抛在 `src/core/picks_screen.js:47` 的
-   `stocks.forEach`（`ctx.stocks === undefined`）—— 也就是说**那台机器上 AI 接口会 500**，而不是说一句"数据未生成"
-   （本轮只记录了位置，没改生成代码）；
-④ `test_futures.js` 112→110（2 项随数据消失，未定位到具体站点）；
-⑤ 三条待拍板（拆 `test_dashboard.js` / 逐维夹具常驻化 / CLI 级虚拟仓库）不变；⑥ 上游数据侧与第 46 轮 `failed` 不变。
-
-## 三百九十二、`/api/ai/*` 的 8 处调用把**项目根**传给要"数据根"的参数 —— AI 面在生产上一直是降级态（N193）（2026-09-29）
-
-**发现路径**：上一轮记下"`test_ai.js` 崩在生成代码里（`picks_screen.js:47` 的 `stocks.forEach`）"，这轮顺着查"数据未生成时
-AI 接口会怎样" —— 撞到更重的一条：`server.js` 的 AI 路由**传错根**。
-
-| 入口（同一份真数据，只换传参） | `(DATA)` ＝套件/CLI 的形状 | `(ROOT)` ＝server.js 的形状 |
-|---|---|---|
-| `/api/ai/picks` | `source="picks_data.js（收盘链产物，含连榜与验证）"`，条目带 `entryRisk` | `source="现算（picks_data.js 未生成）"`，**条目少 `entryRisk`** |
-| 消息面写读往返 `addNews(<根>)` → `newsPayload(<根>)` | 读回 **1** 条 | 读回 **0** 条（写入口用的是 `DATA` ⇒ **自己写的读不回来**） |
-| `/api/ai/news-board` 归档天数 | **5** 天 | **0** 天 |
-
-**根因**：`ai_api.js` / `news_archive.js` 里 `dir` 的语义都是**数据根**（`picks_data.js`/`cyq_data.js`/`ai_news.json`/
-`market_latest.json` 全在 `data/`），而 `server.js` 里 `ROOT = __dirname` 是**项目根**、`DATA` 才是数据根 —— 8 处
-`AI.*Payload(ROOT)` / `NA.boardPayload(ROOT)` 全传错（写入口 `AI.addNews(DATA, …)` 却是对的）。套件与 CLI 传的都是数据根
-⇒ **判据的靶子从来不是生产调用路径**，所以一直没红。
-
-**改了什么**：① 8 处 `ROOT` → `DATA`；② `ai_api.js` 的 `dir || DIR` —— `DIR` 在本模块**从未定义**（`dir` 为空即
-`ReferenceError` 地雷）⇒ 改 `DATA`；③ `picksPayload` / `bulkPayload` 补 `if (!ctx.stocks) return { error: "上下文不可用",
-hint: … }`（与既有 `stockPayload` 同一句话收口）—— 裸数据根上这两条原来**抛异常 ⇒ HTTP 500**，现在返回可读错误。
-
-**判据**：`test_ai.js` 新增 ★N193 静态守卫（`server.js` 里不许再把项目根传给 `*Payload`，且 ≥6 处传 `DATA`）；
-负向控制：同一条正则喂 `git show HEAD:server.js` ⇒ **命中**、喂当前文件 ⇒ 不命中（实测打印 `0 处 ROOT / 8 处 DATA`）；
-`node test/test_ai.js` ⇒ **86 项全通过**（85 → 86）；本仓 `npm run check` ⇒ **exit 0**；
-裸数据根探针 ⇒ 四个载荷入口**都不再抛**。⚠ `ai_api.js` 撞长度棘轮（539 基线 + 容差 5）：+8 到 547 ⇒ 把两条守卫各压成 1 行 ⇒ **543**。
-
-**还剩什么**：① **运行中的服务进程仍是旧代码** —— 要让本次改动生效需重启 `server.js`（我没动它）；
-② `test_ai.js` 在真 clone 上仍崩（套件自己直接调 `PC.pickDay(ctx)`，崩点在 `picks_screen.chainStrengthAt`）——
-与第 ③ 条同源，属"核心层没有上下文时怎么办"，未改生成代码；③ `test_dashboard.js`（load 期 `PUB` 兜底）、
-`test_constraints.js`（clone 上 lint 的 4 处 claim 层假红 ⇒ 要人拍板）、`test_futures.js` 112→110；
-④ 三条待拍板（拆 `test_dashboard.js` / 逐维夹具常驻化 / CLI 级虚拟仓库）不变；⑤ 上游数据侧与第 46 轮 `failed` 不变。
-
-## 三百九十三、`test_futures.js` 的归档断言写死 `DIR/data` ＋ 缺产物整段跳过（项数 112→110）（N194）（2026-09-29）
-
-**观测**：上一轮真 clone 违例 7 处里还剩一条"项数静默下降"（`test_futures.js` **112→110**）。用**标签级 diff** 定位
-（比对两份输出的 ✓/✗/⏭ 行）：只在真数据态出现的是 3 条 —— 「归档产物 d/c/v 等长且非空」「归档产物日期严格升序」
-「meta 与产物一致」，在 clone 上被一条「归档产物未生成（跳过一致性检查）」替换掉（3 去 1 来 = −2）。
-
-**改了什么**：① 那 3 条站点改成**无条件登记**（N177/N190 纪律）—— 缺产物时 `chk(label, true, "判不了：…")`，
-两态都 113 项；② 顺带修掉一个 **N179 那类"两个数据根"**：它读的是写死拼接的 `DIR` + `data` + `futures_bars.js`，
-而其它套件跟 `data_root.DATA`（即 `DSH_DATA_DIR`）⇒ 重定向时**同一次运行里两个根**；改走 `DATA`；
-③ 新增常驻守卫：源码里不许再有写死的 `DIR` + `data` 拼接。
-
-**判据与负向控制（就地 A/B，真跑）**：
-· 本仓 `node test/test_futures.js` ⇒ **113 项全通过**（112 → 113，+1 是新守卫）；真 clone ⇒ **113 项全通过**（原 110）；
-· **重定向 A/B**（数据根里**故意不放** `futures_bars.js`，而本仓有）：把 `git show HEAD:test/test_futures.js` 就地写进 `test/`
-再跑 ⇒ 打印「**45 个品种**」（**无视重定向**、读的是本仓）；新版同一条命令 ⇒ 「**0 个品种** ｜ 判不了」（跟着数据根走）
-⇒ 两件事都真的改了（跑完删掉探针文件，`git status` 只剩 `test/test_futures.js`）；
-· 真 clone 上 `assert_counts` 违例 **7 → 6**、崩的套件仍是 3（`dashboard`/`constraints`/`ai`）；本仓 `npm run check` ⇒ exit 0；
-· roadmap 撞 1500 行上限 ⇒ 跑了门禁自己印的 `node scripts/archive_roadmap.js --keep=28 --apply`（**1497 → 1266 行**，
-5 节整节搬进 `docs/roadmap/2026-Q3-8.md`，逐字节照搬、幂等）。
-
-**还剩什么**：① `test_dashboard.js`（load 期 `PUB` 兜底指仓库根 ⇒ `ENOENT …/fin_data.js`；文件卡在 **3150/3150**，要先压行）；
-② `test_ai.js`（套件自己直接调 `PC.pickDay(ctx)`，崩点在核心层 `picks_screen.chainStrengthAt`）；
-③ `test_constraints.js`（clone 上 `lint` 的 4 处 **claim 层假红** ⇒ 要人拍板）；
-④ ★ **N193 的服务进程仍未重启**（实测：监听 8008 的进程起于 `2026-09-29 08:34:06`，而 N193 提交于 `13:52:20`
-⑤ 三条待拍板（拆 `test_dashboard.js` / 逐维夹具常驻化 / CLI 级虚拟仓库）不变；⑥ 上游数据侧与第 46 轮 `failed` 不变。
-
-## 三百九十四、同一段里两处「起点脏 N」量纲不同（条动作 vs 轮）—— 真台账上 3 条 vs 2+1 轮，最容易读串（N195）（2026-09-29）
-
-**观测（逐字读真 `--status`）**：N189 补的那支写的是「**它那一轮的动作被起点状态挡下**（起点脏 **3** / git 读不到 0）」，
-而**同一段**里 N147 那支写的是「…（第 40、44、48 轮；**起点脏** 2 轮 · **git 读不到** 0 轮 · **两列都有** 1 轮…）」——
-前者数的是**条动作**（最近一轮被挡下的动作数 3），后者数的是**轮**（2 轮脏 + 1 轮两列都有 = 3 轮）。
-两处都叫「起点脏 N」、数字还**恰好接近**（3 条 vs 2+1 轮）⇒ 人（和 agent）极易当成同一件事。
-
-**改了什么**：给 N189 那支补上单位 —— 「（起点脏 N **条** / git 读不到 M **条**）」，与下文的「… **轮**」区分开。
-`loop_ledger.js` 不在长度棘轮里；但 `test_loop_ledger_view.js` 卡在 **799/800** ⇒ 那两条守卫**就地改**（把断言里的
-`起点脏 2 / git 读不到 0` 改成带单位的形状，一行不增）。
-
-**判据与负向控制（真跑）**：真台账人看面现在读作「起点脏 **3 条** / git 读不到 **0 条**」（下文仍是「**起点脏** 2 **轮**」）；
-把「条」去掉再跑 `node test/test_loop_ledger_view.js` ⇒ **失败 2 项**（那两条守卫判红，正是它们该抓的）；改回 ⇒ **98 项全通过**；
-`npm run check` ⇒ exit 0。
-
-**顺带：把 `test_dashboard.js` 那条待办的真实成本量清了**（数据未生成态，加 loadVM 兜底后仍红）：**8 条判不了/红**
-（文档里的 `node xxx.js` 脚本存在性 · `character_data`/`daily_bars`/`events_data`/`fin_data` 四条覆盖 · `h1note` 预告占比 ·
-5/20/60 日涨幅 · 「仅看风险 = C/D 级」）＋ **1 处崩**。⇒ 这不是"再加个守卫"能收的：文件已经 **3150/3150**（基线 3145 + 容差 5），
-要先**拆文件** ⇒ 归进那条待拍板（拆 `test_dashboard.js`）。
-
-**还剩什么**：① `test_dashboard.js`（先拆文件；拆完才好做数据分档）；② `test_ai.js`（套件侧要压 5+ 行才放得下）；
-③ `test_constraints.js`（clone 上 `lint` 的 4 处 **claim 层假红** ⇒ 要人拍板）；④ ★ **N193 的服务进程仍未重启**；
-⑤ 三条待拍板（拆 `test_dashboard.js` / 逐维夹具常驻化 / CLI 级虚拟仓库）不变；⑥ 上游数据侧与第 46 轮 `failed` 不变。
 
 ## 三百九十五、把「数据少一份 ⇒ 项数静默下降」变成**常驻守卫**（待办②的便宜版）（N196）（2026-09-29）
 
@@ -1475,3 +1194,48 @@ claim 的判据就是"文档里的数 == 实测"，改文档是**不需要动任
 **判据/证据**：`node scripts/ws_size.js` ⇒ 「857 个文件 / 164.12 MB（非源码 574 个 / 156.07 MB = 95%；其余 283 个 / 8.05 MB）」；
 `node scripts/constraints.js --check` ⇒ ✓；`node scripts/lint.js` ⇒ ✓ 6 条规则；真跑那轮的台账里第 **49** 轮的 `issues` 含 `gate.red`
 （下一轮 R1 探针会看到它已消失 ✓）。
+
+---
+
+## 四百三十一、`loop_diag.js` 的规则表整块搬进 `loop_diag_rules.js`：给「判据与措辞的改动」腾出行数（N236）（2026-09-30）
+
+**起因（量出来的，不是感觉）**：`src/core/loop_diag.js` 到 **383 行 = 基线 378 + 容差 5**，即**零余量**；
+而它里面**最常改**的恰恰是 `RULES` 表（**18** 条规则）—— 上一轮补一句证据就得**折进同一行**硬挤。
+本仓对热点文件的纪律是「**只许拆分、不许加长**」，且**拆源文件不需要任何授权**（只有抬基线才要）⇒ 本轮只做拆分。
+
+**拆分证据（防"搬着搬着顺手改了"）**：对**同一份合成 obs**（固定时钟、固定仓库）打印 `RULES` 的**可观测面**
+（逐条的 `id` / `level` / `kind` / `tag` / 标题 / 动作 id / 证据字段），拆**前**拆**后**各跑一次 ⇒
+两边都打 **`RULES=18 指纹=435c16482c7981f8`**，**逐字节相同**；正文 177 行原样搬走，只增 `module.exports`。
+
+**数字**：`src/core/loop_diag.js` **383 → 207 行**（基线仍是 378 ⇒ 现在有 **171** 行余量）；
+新文件 `src/core/loop_diag_rules.js` **199 行**（新文件不继承旧基线、吃全局硬上限 800 ⇒ 也远未顶格）。
+**顺手清掉的死引用**：`loop_diag.js` 里 `healthProbeText` 的 require 与 `conds` 解构中 9 个
+**只被规则表用到**的名字（现由 `loop_diag_rules.js` 自取），否则就是"拆完还留着一根已断的管子"。
+
+**守卫同步（这一步不做等于守卫空转）**：`test/test_loop_docs.js` 的 **N211** 守卫（"给人看的那行必须点名 lint 而不是全门"）
+改成**同时读 `loop_diag.js` 与 `loop_diag_rules.js`** —— 字面量搬走后，只读旧文件的守卫会在**新文件里失效却不报错**。
+
+**⚠ 本轮由"全门"抓出来的东西（只跑 lint/constraints 是看不见的，这正是①"改完必过门"的价值）**：
+`npm run check` **第一次红 1 项** —— `test_loop_safety.js` §12 的 **N108 通用不变量**（"诊断侧真的收到了闸门状态"）
+用**静态正则**读的是 `loop_diag.js` 的源码文本，而那句 `gateActions(ctx.gates.violations, ctx)` **随规则表搬走了**
+⇒ 断言**当场判红**（不是空转：它真的在读文件）。修法不是放宽判据，而是**把扫描面变宽到"每个 `loop_diag*.js`"**
+（`readdirSync` + `/^loop_diag.*\.js$/`，并加 `≥2 个文件` 的下界防"扫描面缩水"）—— 与 `test_loop.js` 第 68 行既有做法一致。
+顺带自查出**第二处同形缺口**（这次没红、但已经缩小了）：`test_loop_manual_cli.js` 的 **N216** 清单 `LOOP_SRC`
+漏了 `loop_diag_rules.js`，而它里面**真有 3 处 `node …js` / 1 处 `npm run`** 字面量 ⇒ 已补进清单（31 项仍全通过）。
+这两处都在 `docs/LoopEngineering方案.md` §九 N236 里点名。
+
+**`AGENTS.md` 的机械数字同步**（③ 那条 claim 的判据就是"文档数 == 实测"，改文档**不动任何基线**）：
+`src/` 运行模块 **94 → 95**、`src/core/` **55 → 56**、Loop 家族「十九件 → **二十件**」（并登记 N236）、
+`check_requires` **219 文件 / 399 处 → 224 / 406**。
+
+**记账前先把地方腾出来**：`node scripts/archive_roadmap.js --keep=36 --apply` ⇒ 主文件 **1478 → 1196 行**
+（8 节搬进 `docs/roadmap/2026-Q3-9.md`，该片 822 行 / 上限 2500；`archive_roadmap` 幂等、节内逐字节照搬），
+否则本节会被 `roadmap-bloat` 的上限（1500 行）挡下。
+
+**判据/证据**：`node scripts/lint.js` ⇒ ✓ **6 条规则**；`node scripts/constraints.js --check` ⇒ ✓；
+`node test/test_loop.js` ⇒ **58 项全通过**；`node test/test_loop_docs.js` ⇒ **24 项全通过**；
+`node test/test_loop_safety.js` ⇒ **80 项全通过**（含修好后的 N108）；`node test/test_loop_manual_cli.js` ⇒ **31 项全通过**；
+`node scripts/loop.js --once --dry --health-session=auto` ⇒ **退出码 0**（8 条诊断：blocker 0 / warn 5 / info 3；计划 1 条 `data.chain-step [picks]`）；
+`npm run check` ⇒ **退出码 0**（输出里 10 处 `✗` 全是**负向用例自己的**预期文本，不是失败项）。
+**附带**：`npm run check` 自己刷新了生成物 `docs/结构体检报告.md`（`src/core/` **55 → 56**、未覆盖模块 **0/94 → 0/95**、
+`core → core` 边 138 → 141）⇒ 与本轮一并提交，工作区交回干净。

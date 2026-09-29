@@ -1,0 +1,198 @@
+/* =============================================================================
+ * loop_diag_rules.js — `loop_diag` 的**规则表**（只搬不改；2026-09-30，N236）
+ *
+ * 为什么单列：`loop_diag.js` 贴死 `lint.js` 的文件长度棘轮（基线 378 + 容差 5 = **383**，实测就是 383 ⇒ **零余量**），
+ *   而**规则表是这套东西最常改的地方**（N211/N213/N214/N215/N233/N234 都在改它的判据或措辞，每次都得把改动折进已有行里）。
+ *   按本仓纪律（热点文件只许拆分、不许加长）把**整张表**搬出来 ⇒ 规则文案的改动有了空间；`loop_diag.js` 只剩装配面。
+ *
+ * ⚠ 拆分纪律：**只搬不改** —— 规则文本逐字节照搬。判据：拆分前后把 `RULES` 的可观测面
+ *   （id/focus/level/when/title/evidence/actions 在同一个固定合成 obs 上取值）做 sha1 ⇒ 两边都是 `435c16482c7981f8`。
+ *   `loop_diag.js` 用 `require` 回来**再导出** ⇒ `DG.RULES` 的所有调用点（`diagnose` / 各套件 / `test_loop_docs` §2 与 §N201）一行都不用改。
+ * ==========================================================================*/
+"use strict";
+/* ★ N122：规则用的叶子小工具的唯一实现在 `loop_diag_conds.js`（这里只 require 回来用）。 */
+const { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel } = require("./loop_diag_conds.js");
+/* ★ N115：探活结果的**唯一文案源**在 `loop_health.js`。 */
+const { healthProbeText } = require("./loop_health.js");
+/* ★ N131：动作面（明细 → 白名单动作 id 的翻译）在 `loop_diag_actions.js`。 */
+const { healthActions, gateActions } = require("./loop_diag_actions.js");
+
+/* =============================================================================
+ * 规则表：每条规则 { id, focus, level, when, title, evidence, actions }；`actions` 返回 [{action, args, why}]，
+ *   白名单在 loop_act.js（未知 id 拒执行）；`steady:true` = 常态/成功类（设计上每轮都该命中 ⇒ 不进自省）；
+ *   `escalateOnRepeat:true` = "未消本身就是坏消息"（N27 ⇒ 自省允许把它的连续未消抬成 warn，今仅 `health.unobserved`）。
+ * ==========================================================================*/
+const RULES = [
+  /* ---------------- 数据新鲜度：历史存档资金流 ---------------- */
+  {
+    id: "flow.missing-recent", focus: "data", level: "blocker",
+    /* ★ N10：只对**成规模**的缺口报 blocker —— 个别票（停牌、amount=0）本来就没有资金流数据 */
+    when: (obs) => recentGaps(obs).length > 0,
+    levelOf: (obs) => (recentBroad(obs).length ? "blocker" : "info"),
+    title: (obs) => recentGaps(obs).length + " 个存档日缺" + (recentBroad(obs).length ? "主力净流入" : "**个别票**资金流（多为停牌：amount=0，无数据可补）") + "（最近 " + obs.recentDays + " 天内）",
+    evidence: (obs) => recentGaps(obs).map(g => g.date + "（" + g.missing + "/" + g.rows + " 行）").join("；") + " —— " + (recentBroad(obs).length ? "`Signals.flowStreak` 遇 mainFlow=null 就停 ⇒ 连续净流入/净流出会整类为 0" : "占比 <5% 且 <20 只 ⇒ 循环**不为它打上游**（R6：越重试越封），只留证"),
+    actions: (obs) => (recentBroad(obs).length ? [{ action: "data.flow-gap", args: { days: obs.recentDays }, why: "只补 mainFlow/xlFlow/mainPct 三列，幂等；最近缺口修得起（窗口 = recentDays=" + obs.recentDays + "）" }] : [])
+  },
+  {
+    id: "flow.missing-old", focus: "data", level: "warn", levelOf: (obs) => (oldBroad(obs).length ? "warn" : "info"),
+    /* ★ N214：与「最近缺口」**共用规模判据**（`broadGap`）—— 旧实现一律 warn，把"一只停牌票"也说成 warn
+     *   并建议跑 `history_backfill --flow-gap`（停牌票补不到）；同一事实两条规则给出**相反的分档与建议**。 */
+    when: (obs) => oldGaps(obs).length > 0,
+    title: (obs) => missingOldTitle(obs),
+    evidence: (obs) => missingOldEvidence(obs),
+    actions: () => []                                    /* 只有证据与人工命令，没有自动动作 */
+  },
+  {
+    id: "flow.carried", focus: "data", level: "warn",
+    when: (obs) => !!(obs.flowLatest && obs.flowLatest.rows && obs.flowLatest.carried / obs.flowLatest.rows > 0.5),
+    /* ★ N11：**非交易日**快照的搬移是正常的（周末/节假日没有当天新报价 ⇒ 不可能有当天资金流）。
+     *   旧实现一律报 warn 并请 agent ⇒ **每个周末必命中**（实测 0925/0926/0927 全是 929/929 carried）。 */
+    levelOf: (obs) => (isNonTrade(obs) ? "info" : "warn"),
+    title: (obs) => "最新存档日 " + obs.flowLatest.date + " 有 " + pct(obs.flowLatest.carried, obs.flowLatest.rows) + "% 行是**搬移口径**" + flowCarriedTitleNote(obs),
+    evidence: (obs) => "carried " + obs.flowLatest.carried + "/" + obs.flowLatest.rows + "；flowSources=" + JSON.stringify(obs.flowLatest.flowSources) + "；判据来源：" + (obs.flowLatest.calSrc || "（未标）") + flowCarriedEvidenceTail(obs),
+    actions: (obs) => (isNonTrade(obs) ? [] : [{ action: "agent.dossier", args: { topic: "flow-carried" }, why: "口径问题需要判断，不属确定性修复" }])
+  },
+  {
+    id: "flow.coverage", focus: "data", level: "warn",
+    when: (obs) => !!(obs.flowLatest && obs.flow.maxRows && obs.flowLatest.rows < obs.flow.maxRows * 0.95),
+    title: (obs) => "最新存档日行数 " + obs.flowLatest.rows + " < 历史最大 " + obs.flow.maxRows + " 的 95%",
+    evidence: (obs) => obs.flowLatest.date + " 行数 " + obs.flowLatest.rows + "/" + obs.flow.maxRows +
+      " —— 多日对比会把「从未入档的标的」误判成新进/掉榜",
+    actions: () => [{ action: "agent.dossier", args: { topic: "flow-coverage" }, why: "回填股票池需要判断池的口径" }]
+  },
+  {
+    id: "flow.unreadable", focus: "data", level: "blocker",
+    when: (obs) => obs.flow.errors.length > 0,
+    title: (obs) => obs.flow.errors.length + " 个存档日**读不出来**（JSON 解析失败）",
+    evidence: (obs) => obs.flow.errors.map(e => e.date + "：" + e.error).join("；") +
+      " —— ⚠ 「读不出来」被当成「没有缺口」是最危险的假绿，所以这里必须是 blocker",
+    actions: () => [{ action: "agent.dossier", args: { topic: "flow-unreadable" }, why: "损坏存档要判断是重新生成还是从备份取回" }]
+  },
+
+  {
+    /* ★ N34：**整天**没有存档（不是某列缺数据）—— 这是"看不见的数据洞"：多日对比与 `Signals.flowStreak`
+     *   会**静默跳过**这一天（界面只会说"今天没有"），而它**无法追溯重建**（快照只能当天抓）。
+     *   判据用 N33 的 `trading_days.coverage`：日历**判不了**的日子（`isTradingDay === null`）不算缺。 */
+    id: "flow.archive-missing", focus: "data", level: "warn",
+    when: (obs) => !!(obs.history && obs.history.coverage && obs.history.coverage.missing.length),
+    title: (obs) => obs.history.coverage.missing.length + " 个**交易日**整天没有存档（不是缺某一列，是缺整天）",
+    evidence: (obs) => "缺：" + obs.history.coverage.missing.join("、") + "（判据 = 交易日历 `trading_days.coverage`；日历判不了的日子不算缺）" +
+      " —— ⚠ **无法追溯重建**：快照只能当天抓，`history_backfill --flow-gap` 只补**已存在**存档里的 mainFlow；" +
+      "后果是多日对比与 `Signals.flowStreak` 会**静默跳过**这一天（不是算错，是看不见）",
+    actions: () => []                        /* R6 的老纪律：没有可追溯重建的办法 ⇒ 不给自动动作，只留证 */
+  },
+
+  /* ---------------- 生产链路：收盘链产物 ---------------- */
+  {
+    id: "chain.product-missing", focus: "data", level: "blocker",
+    when: (obs) => !!(obs.products && obs.products.missing.length),
+    title: (obs) => obs.products.missing.length + " 个收盘链步骤的产物**一个都不存在**",
+    evidence: (obs) => obs.products.missing.map(k => stepLabel(obs, k) + "(" + k + ")").join("、") +
+      " —— 这些步骤本轮大概率报过 error",
+    actions: (obs) => obs.products.missing.map(k => ({ action: "data.chain-step", args: { step: k }, why: "产物缺失 = 该步没成功过" }))
+  },
+  {
+    id: "chain.product-stale", focus: "data", level: "warn",
+    when: (obs) => !!(obs.products && obs.products.stale.length),
+    title: (obs) => obs.products.stale.length + " 个步骤的产物偏旧",
+    evidence: (obs) => obs.products.stale.map(k => {
+      const it = stepOf(obs, k);
+      return stepLabel(obs, k) + "(" + k + ") " + it.ageDays + " 天" + (it.oldestKey ? "（最旧：" + it.oldestKey + "）" : "");   /* ★ N234：**点名**那一步里最旧的那个产物 */
+    }).join("、") + "（阈值 " + obs.thresholds.staleWarnDays + " 天）",
+    actions: (obs) => obs.products.stale.map(k => ({ action: "data.chain-step", args: { step: k }, why: "产物超期 = 该步被守卫跳过或失败" }))
+  },
+  {
+    id: "chain.product-ancient", focus: "data", level: "blocker",
+    when: (obs) => !!(obs.products && obs.products.items.some(x => x.ageDays != null && x.ageDays >= obs.thresholds.staleErrDays)),
+    title: (obs) => "有步骤产物 ≥ " + obs.thresholds.staleErrDays + " 天未更新（链实际上没在跑）",
+    evidence: (obs) => obs.products.items.filter(x => x.ageDays != null && x.ageDays >= obs.thresholds.staleErrDays)
+      .map(x => stepLabel(obs, x.key) + " " + x.ageDays + " 天").join("、"),
+    actions: (obs) => obs.products.items.filter(x => x.ageDays != null && x.ageDays >= obs.thresholds.staleErrDays)
+      .map(x => ({ action: "data.chain-step", args: { step: x.key }, why: "严重超期" }))
+  },
+  {
+    id: "chain.step-lag", focus: "robust", level: "warn",
+    when: (obs) => !!(obs.products && obs.products.lagging.length),
+    title: (obs) => obs.products.lagging.length + " 个步骤落后「最新产物」超过 " + obs.thresholds.lagWarnDays + " 天",
+    evidence: (obs) => obs.products.lagging.map(k => {
+      const it = stepOf(obs, k);
+      return stepLabel(obs, k) + " 落后 " + it.lagDays + " 天（最新产物来自 " + obs.products.newestKey + "）";
+    }).join("、") + " —— 这个判据与周末/节假日无关，专抓「链跑过了但某步被静默跳过」",
+    actions: (obs) => obs.products.lagging.map(k => ({ action: "data.chain-step", args: { step: k }, why: "掉队" }))
+  },
+
+  /* ---------------- 本机服务是不是**旧代码**（★ N199/N201）：动机见 N198；**重启有外部副作用 ⇒ 只给人工命令、不给动作**。
+   *   ⚠ N201：`obs.server.stale` 已经含"pid 还活着"这一条（服务停了就不算）—— R1 负责探活，本规则不重复判。 */
+  {
+    id: "server.stale", focus: "robust", level: "warn",
+    when: (obs) => !!(obs.server && obs.server.stale),
+    title: (obs) => "跑着的服务是**旧代码**：" + obs.server.newer + " 个源码文件比服务进程新（服务起于 " + obs.server.at + "）",
+    evidence: (obs) => "最新源码 mtime " + new Date(obs.server.newestMs).toISOString() + " · pid=" + (obs.server.pid || "—") +
+      " ⇒ `/api/*` 与页面仍在跑旧版、改了也不生效（口径：`server.js` + `src/**` **减** `loop_*.js` —— 那是环路自己的代码，服务不加载）。重启：`systemctl restart dashboard`（Linux 服务）或 `node server.js`（本机手工起的）",
+    actions: () => []
+  },
+
+  /* ---------------- 数据健康（消费 /api/health 的结论，不重算） ----------------
+   * ★ A3：判据只在 `/api/health` 的返回值里 ⇒ 标 `freshRequired`（VERIFY 取不到重新取的健康面 ⇒ 记「无法复验」，不回滚别的） */
+  {
+    id: "health.error", focus: "data", level: "blocker", freshRequired: true,
+    when: (obs) => !!(obs.health && obs.health.level === "error"),
+    title: (obs) => "数据健康 = error：" + obs.health.headline,
+    evidence: (obs) => (obs.health.items || []).filter(x => x.level !== "ok").map(x => "[" + x.level + "] " + x.text).join("；"),
+    actions: (obs) => healthActions(obs)
+  },
+  {
+    id: "health.warn", focus: "data", level: "warn", freshRequired: true,
+    when: (obs) => !!(obs.health && obs.health.level === "warn"),
+    title: (obs) => "数据健康 = warn：" + obs.health.headline,
+    evidence: (obs) => (obs.health.items || []).filter(x => x.level !== "ok").map(x => "[" + x.level + "] " + x.text).join("；"),
+    actions: (obs) => healthActions(obs)
+  },
+  {
+    id: "health.unobserved", focus: "robust", level: "info", escalateOnRepeat: true,
+    when: (obs) => !obs.health,
+    title: (obs) => "本轮**未观测到** /api/health（" + healthProbeText(obs, "short") + "）",
+    evidence: (obs) => "最新快照文件 " + (obs.live.marketLatest.mtime ? obs.live.marketLatest.ageSec + " 秒前" : "**不存在**") +
+      "；未归档失败清单 " + obs.live.snapshotFail.count + " 条；门户探活 " + healthProbeText(obs, "long") +
+      " —— ⚠ 不猜等级：宁可记「未观测」，也不自己抄一份判定（抄了必漂移）",
+    actions: () => []
+  },
+
+  /* ---------------- 门禁与代码健康（消费 lint 探针的输出） ---------------- */
+  {
+    id: "gate.red", focus: "gate", level: "blocker",
+    when: (obs, ctx) => !!(ctx.gates && ctx.gates.ok === false),
+    title: (obs, ctx) => "门禁探针（scripts/lint.js）未过：" + ctx.gates.violations.length + " 处违例",
+    evidence: (obs, ctx) => ctx.gates.violations.map(v => "[" + v.rule + "] " + v.msg).join("；").slice(0, 600),
+    actions: (obs, ctx) => gateActions(ctx.gates.violations, ctx)
+  },
+  {
+    id: "git.dirty", focus: "gate", level: "warn",
+    when: (obs, ctx) => !!(ctx.git && ctx.git.dirty),
+    title: (obs, ctx) => "工作区不干净（" + ctx.git.files.length + " 个文件有改动）⇒ 本轮**禁用代码动作**",
+    evidence: (obs, ctx) => fmtList(ctx.git.files) +
+      " —— 起点不干净时没法区分「谁改的」，回滚会把人的活一起丢掉（方案 §2 R2）",
+    actions: () => []
+  },
+  {
+    id: "repo.clean", focus: "gate", level: "info", steady: true,
+    when: (obs, ctx) => !!(ctx.gates && ctx.gates.ok) && !!ctx.git && !ctx.git.dirty,
+    /* ★ N211：只许点名 **lint**（`ctx.gates` = `scripts/lint.js --quiet`）；全门的口径见方案 §三 表第 15 行。 */
+    title: () => "lint 探针全绿、工作区干净",
+    evidence: (obs, ctx) => "HEAD " + String(ctx.git.head || "").slice(0, 8) + "（" + (ctx.git.branch || "?") + "）· 探针 = `scripts/lint.js`（含约束门）；**全门** `npm run check` 只在做代码动作时由 L3 跑",
+    actions: () => []
+  },
+
+  /* ---------------- 选股质量（有 agent 钩子时才成为动作） ---------------- */
+  {
+    id: "picks.dossier", focus: "picks", level: "info", steady: true,
+    when: (obs, ctx) => !!ctx.withPicks,
+    title: () => "选股链证据包（交给外部 agent 做「发明性」改进）",
+    evidence: (obs, ctx) => "可核读数入口：`node tools/chase_audit.js --indep`（追高/隔夜跳空）·`node src/core/picks_core.js --promote`（晋级检验）" +
+      "·`node src/core/picks_core.js --sticky`（换手粘性）·`data/walkforward.json`（滚动前进候选）" +
+      (ctx.agentCmd ? "；本轮将用 --agent-cmd 交给外部 agent，并**把它改出来的东西原样送进门禁**" : "；未配置 --agent-cmd ⇒ 只产出证据包，不动代码"),
+    actions: (obs, ctx) => ctx.agentCmd ? [{ action: "agent.dossier", args: { topic: "picks" }, why: "外部 agent 负责发明，循环负责验证" }] : []
+  }
+];
+
+module.exports = { RULES };

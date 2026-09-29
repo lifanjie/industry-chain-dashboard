@@ -343,9 +343,13 @@ const chk = H.chk, sec = H.sec;
     (() => {
       const both = DGa.gateActions(shellA, { allowBaselineUpdate: true }).map(a => a.action);
       const solo = DGa.gateActions(shellA, {}).map(a => a.action);
+      /* ★ N236：规则表整块搬进 `loop_diag_rules.js` ⇒ 静态扫描面必须是**每个** `loop_diag*.js`
+         （只读主文件 ⇒ 搬走的字节**脱离这条守卫**却不报错，正是本仓点过名的空转形态）。 */
+      const diagFiles = fsReal.readdirSync(P("src", "core")).filter(f => /^loop_diag.*\.js$/.test(f));
+      const diagSrc = diagFiles.map(f => fsReal.readFileSync(P("src", "core", f), "utf8")).join("\n");
       return both.indexOf("fixer.shell-cache-bump") >= 0 && both.indexOf("fixer.baseline-record") >= 0 &&
-        solo.indexOf("fixer.shell-cache-bump") < 0 &&
-        /gateActions\(ctx\.gates\.violations, ctx\)/.test(fsReal.readFileSync(P("src", "core", "loop_diag.js"), "utf8")) &&
+        solo.indexOf("fixer.shell-cache-bump") < 0 && diagFiles.length >= 2 &&
+        /gateActions\(ctx\.gates\.violations, ctx\)/.test(diagSrc) &&
         /allowBaselineUpdate: !!o\.allowBaselineUpdate/.test(fsReal.readFileSync(P("src", "core", "loop_core.js"), "utf8"));
     })(), "（bump 必与 record 成对；`dctx` 里带上了闸门状态）");
 
