@@ -375,8 +375,10 @@ node scripts/loop.js --list-actions
 **`4` `blocked`**（有 blocker 但**这一轮一个动作都没做成** —— 见 §N143：可能是"没有可用动作"，
 也可能是"有动作、但在等开闸/等 agent/等收盘"；无人值守的 cron 应当把 4 当成"要人来看"，
 而不是当成"一切正常"）。`unsafe` 同样要人看：那是"git 中途读不到、改了什么无法确认"。
-⚠ **`--dry` 也走同一份判断**（N46，2026-09-27）：dry 轮的 `phase` 记 `dry`，但"计划为空 + 有 blocker"这一种情形
-**是可判定的**（dry 不执行 ⇒ 有动作的那些要跑完才知道）⇒ `--dry` 同样退出 **4**。
+⚠ **`--dry` 也走同一份判断**（N46，2026-09-27；**N185 补第二类**）：dry 轮的 `phase` 记 `dry`，但有两类情形
+**是可判定的** —— ① 计划为空 + 有 blocker；② **计划非空但每一条都是"注定 pending"的 `agent.*`**（未配 `--agent-cmd`
+时它们按定义只产出证据包、代码零改动）⇒ 两类都让 `--dry` 同样退出 **4**（其余"有确定性动作"的仍要跑完才知道）。
+判据在 `loop_phase.dryWouldBlock()`（与 `derive()` 同一处，唯一实现）。
 这条不是洁癖：`docs/deploy.md` 给的**首发 systemd unit 就是 `--dry`**，而 systemd 与监控读的只有退出码
 —— 旧实现印着"这不是收敛"却退出 0，等于把"要人来看"报成了"一切正常"（`--focus=data` 计划出 13 个动作时仍是 0）。
 
@@ -808,8 +810,12 @@ node scripts/loop.js --list-actions
   —— systemd 与监控读的偏偏只有退出码（`AGENTS.md` 也点明"无人值守必须会读退出码"）。
   修法：CLI 按 **R11 ① 的同一条形状**（计划为空 && 有 blocker）把 dry 轮补进 `blocked`：
   `dryWouldBlock = r => r.phase === "dry" && r.plan.length === 0 && r.counts.blocker > 0`。
-  ⚠ **只补这一种情形**：dry 不执行 ⇒ "有动作的那些"要跑完才知道（`deferred`/`verified`/`failed` 不可预判），
-  所以计划非空时 dry **照旧退 0**；汇总那行会注明"（其中 N 轮是 `--dry` 的**预判**）"，不冒充真跑。
+  ⚠ 当年写成"**只补这一种情形**：dry 不执行 ⇒ 有动作的那些要跑完才知道" —— **N185 实测证明前提不全**：
+  还有一类在 dry 时就定得下来（计划非空但**全是**未配 `--agent-cmd` 的 `agent.*`：真跑一个也做不成）。
+  实测（2026-09-29，**干净树**、同一状态）：真跑第 47 轮 3 个 `agent.dossier` 全 pending ⇒ `blocked`/exit **4**，
+  而旧代码的 `--dry` 退出 **0**；补上第二类后 `--dry` = **4**（配 `--agent-cmd` 的对照仍 0）。
+  其余"有确定性动作"的轮次照旧不可预判（`deferred`/`verified`/`failed` 要跑完才知道），
+  汇总那行会注明"（其中 N 轮是 `--dry` 的**预判**）"，不冒充真跑。
   判据：`test/test_loop_report.js` §N46 三条（dry 计划空 + blocker ⇒ **4** 且说明是预判 /
   **同根同参的真跑也是 blocked+4**（证明 dry 的 4 不是自己乱报）/ dry 但计划非空 ⇒ 仍 **0**）。
   顺带把 `--help` 与 `AGENTS.md` 的一句话、`docs/deploy.md` 的 systemd 注释补上（这条契约以前只在"退出码"那行里）。
@@ -1047,6 +1053,18 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N185（`--dry` 的 `blocked` 预判漏了一整类：**计划非空但全是"注定 pending"的 agent 动作**；2026-09-29）**：
+  实测（先真跑一轮再看 dry）：真跑第 47 轮 3 个 `agent.dossier` 全 `pending`（未配 `--agent-cmd`）⇒
+  **`blocked` / exit 4**；同一条命令加 `--dry` ⇒ **exit 0**。同一状态、同一份计划，**dry 说"没事"、真跑说"要人来看"**。
+  根因：`dryWouldBlock` 只认「计划为空 + 有 blocker」（N46），而注释把"只有这一种情形可判定"写成了事实 ——
+  但 dry 时**已经知道** `--agent-cmd` 配没配，未配时 `agent.dossier` 按定义只会 `pending` ⇒ 真跑一个也做不成。
+  ⚠ 它只在**干净树**上看得出来（起点脏时 R2 把 agent 动作全挡下 ⇒ 计划本来就空 ⇒ 走 N46 那条）。
+  修法：判据搬进 `loop_phase.dryWouldBlock()`（与 `derive()` 同一处、唯一实现），补第二类
+  `计划非空 && 每条都 /^agent\./ && 未配 --agent-cmd` ⇒ 同样 `blocked`；CLI 只传 `o.agentCmd`。
+  实测（干净树、同一状态）：**旧代码 dry = 0**（`git stash` 后跑、跑完 `pop`）· **新代码 dry = 4** ·
+  `--dry --agent-cmd="node -e 0"` ⇒ **0**（计划 4 个动作，都真能跑）· **真跑 = 4**。
+  判据：`test/test_loop_round.js` 新增 4 条单元守卫（正/负向各两向，71 → **75 项全通过**）；
+  顺带改掉三处"把结论当前提"的旧话（`scripts/loop.js` 的 N46 注释、§五 那条、`AGENTS.md` 的 loop:dry 一行）。
 - **N184（把"看板自检在任何数据状态都跑得通"这件事**做完**：剩下 2 个崩点 + 3 处整段 `if` 让 20 条判据随数据消失；2026-09-29）**：
   手法：用 N179 解锁的"逐维夹具根"（把 `data/` 整拷、只剔一个文件）逐维量。**改前 → 改后**（同一个
   `node test/test_dashboard.js`）：

@@ -1347,3 +1347,48 @@ N154 的形态正是这个：某一轮留下半成品 ⇒ **之后每一轮**都
 `npm run constraints:update`（**改门禁基线，按红线要人点头**）；
 ② 把"逐维夹具跑一遍、项数必须相等"从**临时探针**变成**常驻判据**是下一步的自然收尾（代价：多跑 2-3 次套件、
 约 +15s，是否值得要一起定）；③ 上游数据（东财限流/降级、资金流缺口）与 `force` 冷却、棘轮语义两条不变。
+
+## 三百八十四、`--dry` 的 blocked 预判漏了一整类：**计划非空但全是"注定 pending"的 agent 动作**（N185）（2026-09-29）
+
+**起因（真跑一轮，观测到的数字）**：本轮先按流程**真跑**了一轮（`node scripts/loop.js --once --health-session=auto`）——
+台账进到**第 47 轮**：3 个 `agent.dossier` 全部 `pending`（未配 `--agent-cmd` ⇒ 只产出证据包），
+验证阶梯"本轮没有需要验证的动作"，**phase=`blocked`、退出码 4**，汇总印
+「⚠ 1 轮 blocked：有 blocker 但没有做成任何动作 —— 这不是收敛，需要人来判断」。**这是对的**。
+然后同一条命令加 `--dry`：**退出码 0**。同一状态、同一份计划，**dry 说"没事"、真跑说"要人来看"**。
+
+**根因**：`scripts/loop.js` 的 `dryWouldBlock` 只认「计划为空 + 有 blocker」（N46 那轮补的），
+注释里还把"只有这一种情形可判定"写成了事实 —— 但 `--dry` 时**已经知道** `--agent-cmd` 配没配，
+而未配时 `agent.dossier` 按定义只会 `pending` ⇒ **真跑一个也做不成**，这一整类在 dry 时就定得下来。
+（⚠ 它只在**干净树**上看得出来：起点脏时 R2 会把 agent 动作全挡下 ⇒ 计划本来就空 ⇒ 走的是 N46 那条。）
+
+**做了什么**：判据从 CLI 里搬进 `loop_phase.dryWouldBlock()`（与 `derive()` 同一处、**唯一实现**），补第二类：
+`计划非空 && 每一条都匹配 /^agent\./ && 未配 --agent-cmd` ⇒ 同样判 `blocked`。CLI 只负责把 `o.agentCmd` 传进去。
+
+**实测（干净树，同一状态）**：
+
+| 命令 | 计划 | 退出码 |
+|---|---|---|
+| `--dry`（**旧代码**，先 `git stash` 再跑、跑完 `stash pop`） | 3 个 agent 动作 | **0**（漏报） |
+| `--dry`（新代码） | 3 个动作（data 0 / code 0 / agent 3） | **4** ✓ |
+| `--dry --agent-cmd="node -e 0"`（负向对照） | 4 个动作（都真能跑） | **0** ✓ |
+| **真跑**（同状态，第 47 轮） | 3 个 pending | **4**（`blocked`）✓ |
+
+**判据**：`test/test_loop_round.js` 新增 **4 条单元守卫**（全是**非空转**的正/负向组合）：
+① 全 agent + 无 cmd + 有 blocker ⇒ true；② 同一条计划但配了 cmd ⇒ false；
+③ 计划里混 `data.` / `fixer.` ⇒ false；无 blocker ⇒ false；④ 对照：计划为空 + 有 blocker ⇒ 仍 true（N46 不被改掉）、
+非 dry 轮一律 false。套件 **71 → 75 项全通过**。
+**顺带改掉三处"把结论当前提"的旧话**：`scripts/loop.js` 的 N46 注释、方案 §五 那条"只有这一种情形"、
+`AGENTS.md` 的 loop:dry 一行（+ `test/test_loop_report.js` §N46 的负向标题里那句同样的括注）。
+
+**实测数字**：`node test/test_loop_round.js` ⇒ **75 项全通过**；`npm run check` ⇒ **exit 0**；
+`node scripts/loop.js --once --dry --health-session=auto`（干净树）⇒ **exit 4**（改前 0）。
+⚠ 本轮**真的跑了一轮**（第 47 轮，`blocked`）—— 它只写台账与证据包、不碰上游、不改代码（计划里没有 data/code 动作）。
+
+**判据命令**：`node test/test_loop_round.js` · `node scripts/loop.js --once --dry --health-session=auto`（看退出码与那行"预判"）· `npm run check`。
+
+**还剩什么**：① 上一轮那三件要拍板的仍未答（拆 `test_dashboard.js` 需 `constraints:update`；
+"逐维夹具=常驻判据"要不要做；`force` 冷却与运行期棘轮语义）；
+② 本轮暴露的手法问题：**"干净树"是这条判据的前提**，而 CI/本机跑检查时树可以是脏的 ⇒
+端到端那条只能靠单元守卫 + 提交后复测，**做成常驻端到端判据需要先有"虚拟仓库里跑 CLI"的能力**
+（今天只有 `loop_core.runRound` 级的虚拟仓库，CLI 级没有）——这是要人拍板的第三个结构性选择；
+③ 上游数据侧不变（东财限流/降级、快照 15 分钟阈值边缘、资金流缺口 3 天）。

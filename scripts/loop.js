@@ -838,9 +838,13 @@ async function main() {
    *   印着"没有可用动作 —— 这不是收敛"、退出码 0；同一条命令去掉 `--dry` ⇒ 真跑 `blocked`、退出码 4）。
    *   矛盾的两头都是"给人看的"：`--help` 与方案写着「4 = blocked」，而 `docs/deploy.md` 给的首发 systemd unit
    *   **正是** `--dry` —— systemd 与监控读的偏偏只有退出码。这里按 **R11 ① 的同一条形状**（计划为空 && 有 blocker）
-   *   把 dry 轮补进 `blocked`：dry 不执行 ⇒ "真跑会 blocked"只有这一种情形可判定（有动作的那些要跑完才知道，
-   *   所以 dry **不**会因为"计划非空"就退出 4）。 */
-  const dryWouldBlock = r => r.phase === "dry" && (r.plan || []).length === 0 && (r.counts || {}).blocker > 0;
+   *   把 dry 轮补进 `blocked`：dry 不执行 ⇒ "真跑会 blocked"里"有动作的那些要跑完才知道"，所以 dry **不**会因为
+   *   "计划非空"就退出 4。
+   *   ★ N185：但"计划非空"里有一类**在 dry 时就能定**——**每一条都是 `agent.*` 且未配 `--agent-cmd`**
+   *   （那些动作按定义只会 `pending`：只产出证据包、代码零改动）。实测反例：真跑第 47 轮 3 个 `agent.dossier`
+   *   全 pending ⇒ `blocked` / exit 4，而**同一状态**的 `--dry` 退出 0（N46 当年那句"只有计划为空这一种情形
+   *   可判定"是**结论正确、前提不全**）。判据搬进 `loop_phase.dryWouldBlock()`（与 `derive()` 同一处，唯一实现）。 */
+  const dryWouldBlock = r => require("../src/core/loop_phase.js").dryWouldBlock(r, { agentCmd: o.agentCmd });
   const blocked = results.filter(r => r.phase === "blocked" || dryWouldBlock(r));
   const unsafe = results.filter(r => r.phase === "unsafe");
   const ledgerBad = results.filter(r => r.ledger && r.ledger.ok === false);

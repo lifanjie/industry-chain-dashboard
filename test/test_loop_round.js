@@ -702,6 +702,25 @@ const chk = H.chk, sec = H.sec;
     "无基线 + 真一轮 ⇒ committed");
 
   /* =========================================================================
+   * ★ N185：`--dry` 的"真跑会不会 blocked"预判 —— dry 不执行，但**有两类在 dry 时就定得下来**：
+   *   ① 计划为空 + 有 blocker（N46 的旧口径）；② 计划非空但**每一条都是注定 pending 的 `agent.*`**（未配 `--agent-cmd`）。
+   *   实测反例（2026-09-29，**干净树**）：真跑第 47 轮 3 个 `agent.dossier` 全 pending ⇒ `blocked` / **exit 4**，
+   *   而同一状态 `--dry` 退出 **0** ⇒ N46 那句"只有计划为空这一种情形可判定"是**结论对、前提不全**。
+   *   ⚠ 这条**只在干净树上看得出来**：起点脏时 R2 会把 agent 动作全挡下 ⇒ 计划本来就空 ⇒ 走的是 ①。
+   * ======================================================================= */
+  const DW = LP.dryWouldBlock, mkDry = (plan, blocker, over) => Object.assign({ phase: "dry", plan: plan, counts: { blocker: blocker } }, over || {});
+  chk("★ N185：dry + 计划**全是** `agent.*` + 未配 `--agent-cmd` + 有 blocker ⇒ **判 blocked**（与真跑同判；旧行为退 0）",
+    DW(mkDry(["agent.dossier:{}"], 1), { agentCmd: null }) === true && DW(mkDry(["agent.dossier:{}", "agent.dossier:{}"], 1), { agentCmd: null }) === true);
+  chk("★ N185 负向（配了 agent 命令就回到「跑完才知道」）：同一条计划 + `--agent-cmd` ⇒ 判**不** blocked",
+    DW(mkDry(["agent.dossier:{}"], 1), { agentCmd: "node -e 0" }) === false);
+  chk("★ N185 负向（别把「有确定性动作」的轮次一起判掉）：计划里混一条 `data.` / `fixer.` ⇒ 不 blocked；没有 blocker 也一律不 blocked",
+    DW(mkDry(["agent.dossier:{}", "data.chain-step:{}"], 1), { agentCmd: null }) === false &&
+    DW(mkDry(["fixer.baseline-record:{}"], 1), { agentCmd: null }) === false && DW(mkDry(["agent.dossier:{}"], 0), { agentCmd: null }) === false);
+  chk("★ N185 对照（N46 那条不许被改掉）：计划**为空** + 有 blocker ⇒ 仍判 blocked；不是 dry 轮的一律 false",
+    DW(mkDry([], 1), { agentCmd: null }) === true && DW(mkDry([], 1), { agentCmd: "node -e 0" }) === true &&
+    DW({ phase: "blocked", plan: [], counts: { blocker: 1 } }, { agentCmd: null }) === false);
+
+  /* =========================================================================
    * N169 · **动作身份**要进运行日志与证据包 —— 真跑第 43 轮里两条 `agent.dossier` 的整行**逐字相同**
    *   （一条 `snapshot`、一条 `repeat-force:health.error`）⇒ 读日志的人分不清这一行是哪件事；
    *   证据包的「候选动作」行同样是两个一模一样的 `` `agent.dossier` ``。这与 N119（计划面要带身份）

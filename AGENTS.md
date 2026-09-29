@@ -304,7 +304,8 @@
 `ledger.ok=false`（退出码非 0）。**无锁** ⇒ 保证只到「写之前盘上仍是刚读到的那份」，更窄的竞态仍在（N112 的有意取舍）。
 停在 `<数据根>/` 的 `.conflict-*` 要人工合：`node scripts/loop.js --merge-conflicts`（默认 **dry-run**，只报将追加几轮、
 几轮撞号改成几号；加 `--apply` 才真写；**它从不删**那些侧文件，`--json` 给机器面）。
-常用：`npm run loop:dry`（只看诊断与计划，不写任何文件；⚠ **退出码与真跑同判**：计划为空 + 有 blocker 也退 **4**）· `npm run loop:status`（看台账；⚠ 表里时间是**本地 + 显式偏移**，台账里存的是 UTC 的 ISO）·
+常用：`npm run loop:dry`（只看诊断与计划，不写任何文件；⚠ **退出码与真跑同判**：①计划为空 + 有 blocker、
+②计划非空但**全是**未配 `--agent-cmd` 的 `agent.*`（注定 pending）——两类都退 **4**，见 N185）· `npm run loop:status`（看台账；⚠ 表里时间是**本地 + 显式偏移**，台账里存的是 UTC 的 ISO）·
 `npm run loop -- --once --auto-commit --health-url=http://127.0.0.1:8008/api/health`（全自主一轮）。
 ⚠ **健康面要登录**：`/api/health` 在守卫之后（匿名 401）⇒ 给**账号** `DSH_HEALTH_USER` / `DSH_HEALTH_PASS`
 （无人值守用这个：循环自己 POST `/api/auth/login` 换会话，**会话过期会自动重登一次**），或给现成会话

@@ -144,4 +144,22 @@ function derive(c) {
   return { phase: result.phase, stop: !!result.stop, needsHuman: !!result.needsHuman };
 }
 
-module.exports = { derive, lastBotched };
+/** ★ N185：`--dry` 轮的"真跑会不会 `blocked`"**预判** —— 与 `derive()` 是同一条判据（`scripts/loop.js` 拿它补退出码）。
+ *   `--dry` 不执行，所以大多数情形要跑完才知道；但有**两种**在 dry 时就能定：
+ *     ① 计划为空 + 有 blocker（N46：旧行为是 dry 自己印着"这不是收敛"却退出 0）；
+ *     ② 计划非空、但**每一条都是"注定 pending"的 `agent.*` 动作**（未配 `--agent-cmd`）⇒ 真跑一个也做不成。
+ *   ⚠ ②是实测补的：2026-09-29 真跑第 47 轮（3 个 `agent.dossier` 全 pending）⇒ `blocked` / **exit 4**，
+ *   而**同一状态**的 `--dry` 退出 **0** —— N46 的注释把"只有计划为空这一种情形可判定"写成了事实，这条补上第二种。
+ *   ⚠ 代理判据：`agent.` 前缀 ≈ "没有 `--agent-cmd` 就只会产出证据包"（今天白名单里只有 `agent.dossier` 一个）。
+ * @returns {boolean} true = 真跑会记 `blocked`
+ */
+function dryWouldBlock(round, opts) {
+  const r = round || {}, o = opts || {};
+  if (r.phase !== "dry") return false;
+  if (!((r.counts || {}).blocker > 0)) return false;                 /* 没有 blocker ⇒ 真跑也不会 blocked */
+  const plan = r.plan || [];
+  if (!plan.length) return true;                                     /* ① N46 的口径：计划为空 */
+  return !o.agentCmd && plan.every(x => /^agent\./.test(String(x))); /* ② N185：全是注定 pending 的 agent 动作 */
+}
+
+module.exports = { derive, lastBotched, dryWouldBlock };
