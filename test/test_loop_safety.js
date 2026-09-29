@@ -362,10 +362,11 @@ const chk = H.chk, sec = H.sec;
       const raw = JSON.parse(fsReal.readFileSync(path.join(dA, "loop.lock"), "utf8"));
       const r = LK.release(dA, { pid: 111, host: "H1" });
       return g.ok === true && raw.pid === 111 && raw.host === "H1" && !!raw.startedAt && !!raw.heartbeatAt && r.ok === true && r.removed === true && !fsReal.existsSync(path.join(dA, "loop.lock")); })());
-  chk("★ N127：持有者 pid **还活着** ⇒ 拒绝开跑（`held:true`），而且**一个字节都不动**那把锁（那正是别人在用的现场）",
+  chk("★ N127：持有者 pid **还活着** ⇒ 拒绝开跑（`held:true`），而且**一个字节都不动**那把锁（那正是别人在用的现场）；★ N227 起这句按**心跳年龄**分档（这把锁的心跳是 `\"H\"` ⇒ 读不出来 ⇒ 说「判不了」而不是断言「正在跑」）",
     (() => { const before = fsReal.readFileSync(path.join(dB, "loop.lock"), "utf8");
       const g = LK.acquire(dB, { pid: 222, host: "H1", alive: () => true });
-      return g.ok === false && g.held === true && /正在跑/.test(g.why) && fsReal.readFileSync(path.join(dB, "loop.lock"), "utf8") === before && g.holder.pid === 4242; })(),
+      return g.ok === false && g.held === true && /判不了/.test(g.why) && /break-lock/.test(g.why) &&
+        fsReal.readFileSync(path.join(dB, "loop.lock"), "utf8") === before && g.holder.pid === 4242; })(),
     (() => { const g = LK.acquire(dB, { pid: 222, host: "H1", alive: () => true }); return g.why; })());
   chk("★ N127：持有者 pid **已不在** ⇒ **自愈接手**（`broke` 带旧 pid/心跳，锁换成我们的）—— 无人值守不会因为一次崩溃就永久停摆",
     (() => { const g = LK.acquire(dB, { pid: 333, host: "H1", alive: () => false, now: 2000 });
@@ -392,6 +393,39 @@ const chk = H.chk, sec = H.sec;
       const ok = LK.touch(d, { pid: 666, host: "H1", now: 5000, round: 7 });
       const raw = JSON.parse(fsReal.readFileSync(path.join(d, "loop.lock"), "utf8"));
       return bad.ok === false && mid && ok.ok === true && raw.round === 7 && raw.heartbeatAt > raw.startedAt; })());
+  /* ★ N227：**心跳年龄**（"真在跑" vs "pid 被复用/卡死"唯一的证据）。旧文案在这两种情形下**都**断言
+   *   「另一个实例正在跑」，而它只是"那个 pid 上有个进程" —— 运维据此决定"等它"还是"`--break-lock`"。 */
+  const NOW227 = Date.parse("2026-09-30T01:00:00Z");
+  const mk227 = (hb) => ({ pid: 4242, host: "H1", heartbeatAt: hb, round: 3 });
+  chk("★ N227：`livenessOf()` 三档分得清（12 秒前 / 20 分钟前 ⇒ `fresh`；2.5 小时前 ⇒ `stale`；心跳 `\"H\"`/缺失 ⇒ `unknown`），且 `heartAge()` 对读不出来的心跳返回 `null`（**判不了，绝不猜 0**）",
+    (() => { const f = LK.livenessOf(mk227("2026-09-30T00:59:48Z"), NOW227), m = LK.livenessOf(mk227("2026-09-30T00:40:00Z"), NOW227),
+      s = LK.livenessOf(mk227("2026-09-29T22:30:00Z"), NOW227), u = LK.livenessOf(mk227("H"), NOW227), n = LK.livenessOf({}, NOW227);
+      return f.bucket === "fresh" && m.bucket === "fresh" && s.bucket === "stale" && u.bucket === "unknown" && n.bucket === "unknown" &&
+        LK.heartAge(mk227("H"), NOW227) === null && LK.heartAge({}, NOW227) === null && /2\.5 小时前/.test(s.text) && /分钟前/.test(m.text); })(),
+    (() => { const s = LK.livenessOf(mk227("2026-09-29T22:30:00Z"), NOW227); return s.bucket + " / " + s.text; })());
+  chk("★ N227：心跳分档**只改说法、不改决定** —— pid 活着时「心跳已停」照样拒绝开跑（`held:true`）且**不动锁**；`why` 必须把「判不了」与 `--break-lock` 说出来；`liveness.bucket` 也带回来",
+    (() => { const d = lkF("i", JSON.stringify(mk227("2026-09-29T22:30:00Z")));
+      const before = fsReal.readFileSync(path.join(d, "loop.lock"), "utf8");
+      const g = LK.acquire(d, { pid: 777, host: "H1", alive: () => true, now: NOW227 });
+      return g.ok === false && g.held === true && g.liveness && g.liveness.bucket === "stale" &&
+        /判不了/.test(g.why) && /break-lock/.test(g.why) && /2\.5 小时前/.test(g.why) &&
+        fsReal.readFileSync(path.join(d, "loop.lock"), "utf8") === before; })(),
+    (() => { const d = lkF("i2", JSON.stringify(mk227("2026-09-29T22:30:00Z"))); return LK.acquire(d, { pid: 778, host: "H1", alive: () => true, now: NOW227 }).why; })());
+  chk("★ N227 负向（守卫不许空转）：**旧文案**（只写「另一个实例正在跑」、不带年龄也不带「判不了」）喂进同一条判据必须**判不出**心跳分档；新文案（fresh/stale）必须各带年龄",
+    (() => { const pred = (why) => /判不了|心跳 /.test(why) && /(秒前|分钟前|小时前)/.test(why);
+      const dFresh = lkF("j", JSON.stringify({ pid: 4242, host: "H1", heartbeatAt: new Date(NOW227 - 12000).toISOString(), round: 3 }));
+      const dStale = lkF("k", JSON.stringify({ pid: 4242, host: "H1", heartbeatAt: new Date(NOW227 - 9000000).toISOString(), round: 3 }));
+      const fresh = LK.acquire(dFresh, { pid: 779, host: "H1", alive: () => true, now: NOW227 }).why;
+      const stale = LK.acquire(dStale, { pid: 780, host: "H1", alive: () => true, now: NOW227 }).why;
+      return pred("另一个实例**正在跑**") === false && /正在跑/.test(fresh) && pred(fresh) && pred(stale) && /判不了/.test(stale); })(),
+    (() => { const d = lkF("j2", JSON.stringify({ pid: 4242, host: "H1", heartbeatAt: new Date(NOW227 - 12000).toISOString() }));
+      return LK.acquire(d, { pid: 781, host: "H1", alive: () => true, now: NOW227 }).why; })());
+  chk("★ N227（端到端，真 spawn）：心跳停在 2.5 小时前的锁 ⇒ 人看面必须说「判不了」并指路 `--break-lock`（不再断言「正在跑」），仍然 exit 4",
+    (() => { const d = lkF("l", JSON.stringify({ pid: process.pid, host: require("os").hostname(), startedAt: "S", heartbeatAt: new Date(Date.now() - 9000000).toISOString(), round: 3 }));
+      const r = require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--once", "--focus=gate", "--dir=" + d], { encoding: "utf8" });
+      const out = String(r.stdout || "") + String(r.stderr || "");
+      return r.status === 4 && /判不了/.test(out) && /break-lock/.test(out) && /小时前/.test(out) && !/另一个实例\*\*正在跑\*\*/.test(out); })(),
+    "（心跳 2.5 小时前的锁：exit 4 + 说判不了 + 指路 --break-lock）");
   chk("★ N127（端到端，真 spawn）：活锁 ⇒ 真跑 **exit 4 且不写台账**（那一轮属于持有者）、锁原样；同一把锁下 `--dry` **照跑**（用户明确要求 dry 不受限）",
     (() => { const d = lkF("g", JSON.stringify({ pid: process.pid, host: require("os").hostname(), startedAt: "S", heartbeatAt: "H" }));
       const run = (args) => require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js")].concat(args), { encoding: "utf8" });

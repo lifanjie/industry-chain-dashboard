@@ -21,6 +21,27 @@
 
 const LOCK_NAME = "loop.lock";
 
+/* ★ N227：**心跳的年龄**与"还算不算在跑"的分档 —— **只改说法，不改任何决定**。
+ *   为什么需要：`pidAlive()` 只能证明"那个 pid 上有个进程"—— **pid 会被复用**，而卡死的实例也照样占着 pid。
+ *   唯一能区分"真在跑"与"早就不在/被别人复用"的证据是**心跳的年龄**，而旧文案直接断言「另一个实例**正在跑**」、
+ *   只把心跳印成绝对 ISO（要人自己做减法）⇒ 运维 agent 拿到的是一个**被当成事实的推断**（N219/N222/N225 同族）。
+ *   ⚠ pid 活着仍然**一律拒绝开跑**（判不了就宁可要人看）；这个阈值**不触发任何自动接管**。 */
+const STALE_MS = 2 * 60 * 60 * 1000;      /* 2 小时：远超任何健康的一轮（全门 `npm run check` 也就几分钟） */
+/** 心跳年龄（ms）；心跳缺失/读不出来 ⇒ `null`（**判不了**，绝不猜 0） */
+function heartAge(h, now) {
+  const t = Date.parse(String((h || {}).heartbeatAt || ""));
+  if (!isFinite(t)) return null;
+  return Math.max(0, Number(now == null ? Date.now() : now) - t);
+}
+/** 分档：`fresh`（心跳新）/ `stale`（心跳已停过阈值）/ `unknown`（没有心跳或读不出来）+ 人话年龄 */
+function livenessOf(h, now, opts) {
+  const o = opts || {}, age = heartAge(h, now);
+  if (age == null) return { bucket: "unknown", age: null, text: "读不出来" };
+  const mins = Math.round(age / 60000);
+  const text = mins < 2 ? Math.round(age / 1000) + " 秒前" : (mins < 120 ? mins + " 分钟前" : (mins / 60).toFixed(1) + " 小时前");
+  return { bucket: age > (o.staleMs == null ? STALE_MS : o.staleMs) ? "stale" : "fresh", age: age, text: text };
+}
+
 /** 锁的路径（数据根，与台账同级；`loop_ledger.ledgerPath` 同一处置） */
 function lockPath(dir, deps) {
   const p = (deps && deps.path) || require("path");
@@ -60,13 +81,15 @@ function pidAlive(pid, deps) {
   }
 }
 
-/** 持有者的一句话（**唯一文案源**：`--status` 与"拒绝开跑"那句都用它） */
-function holderText(h) {
+/** 持有者的一句话（**唯一文案源**：`--status` 与"拒绝开跑"那句都用它）
+ *   ★ N227：心跳**带上年龄**（`心跳 <ISO>（12 分钟前）`）—— 只印绝对时间要人自己做减法，而它是
+ *   "真在跑 vs pid 被复用/卡死"唯一的证据。 */
+function holderText(h, now) {
   const d = h || {};
   const parts = ["pid " + (d.pid == null ? "?" : d.pid)];
   if (d.host) parts.push("在 " + d.host);
   if (d.startedAt) parts.push("起于 " + d.startedAt);
-  if (d.heartbeatAt) parts.push("心跳 " + d.heartbeatAt);
+  if (d.heartbeatAt) { const lv = livenessOf(d, now); parts.push("心跳 " + d.heartbeatAt + "（" + lv.text + "）"); }
   if (d.round != null) parts.push("第 " + d.round + " 轮");
   return parts.join(" · ");
 }
@@ -95,7 +118,15 @@ function acquire(dir, deps) {
       : (pidAlive(old.pid, o) === null ? "判不了持有者 pid " + old.pid + " 是否还在" : null);
   if (unjudgeable && !o.breakLock) return { ok: false, path: p, why: unjudgeable, holder: cur.data, held: true, unreadable: !cur.ok };
   const live = unjudgeable ? null : pidAlive(old.pid, o);
-  if (!o.breakLock && live === true) return { ok: false, path: p, why: "另一个实例**正在跑**", holder: cur.data, held: true };
+  if (!o.breakLock && live === true) {
+    /* ★ N227：pid 活着**不等于**"另一个实例正在跑"（pid 会被复用；卡死的实例也占着 pid）⇒
+     *   按**心跳年龄**分档说清楚，并把"判不了"明说出来（仍然一律拒绝开跑）。 */
+    const lv = livenessOf(cur.data, now, o);
+    const why = lv.bucket === "fresh" ? "另一个实例**正在跑**（心跳 " + lv.text + "）"
+      : lv.bucket === "stale" ? "锁的持有者 pid 仍占着，但**心跳已停 " + lv.text + "**（阈值 2 小时）⇒ **判不了**它是还在跑、卡死了、还是那个 pid 已被别的进程复用（**要人看**；确认没人在跑之后用 `--break-lock` 显式接管）"
+        : "另一个实例的 pid 仍占着，但**心跳读不出来** ⇒ **判不了**它是否还在跑（**要人看**，或 `--break-lock`）";
+    return { ok: false, path: p, why: why, holder: cur.data, held: true, liveness: lv };
+  }
   const broke = { pid: old.pid == null ? null : old.pid, host: old.host || null, startedAt: old.startedAt || null, heartbeatAt: old.heartbeatAt || null, round: old.round == null ? null : old.round, unreadable: !cur.ok };
   const brokeWhy = o.breakLock ? "显式 `--break-lock`" : (live === false ? "持有者 pid 已不在（自愈接手）" : "判不了 ⇒ 显式接管");
   return write(mine()) ? { ok: true, path: p, holder: cur.data, broke: broke, brokeWhy: brokeWhy }
@@ -126,4 +157,4 @@ function release(dir, deps) {
   catch (e) { return { ok: false, removed: false, why: String((e && e.message) || e) }; }
 }
 
-module.exports = { LOCK_NAME, lockPath, readLock, pidAlive, holderText, acquire, touch, release };
+module.exports = { LOCK_NAME, STALE_MS, lockPath, readLock, pidAlive, heartAge, livenessOf, holderText, acquire, touch, release };
