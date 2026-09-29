@@ -422,4 +422,35 @@ chk("★ N253：`loop_verify.verifyData` 与 `loop_verify_l1.verifyData` 是**�
   "loop_verify.js " + fs.readFileSync(P("src", "core", "loop_verify.js"), "utf8").split("\n").length + " 行（拆分前 212 = 棘轮上限）· loop_verify_l1.js " +
   fs.readFileSync(P("src", "core", "loop_verify_l1.js"), "utf8").split("\n").length + " 行");
 
+/* =========================================================================
+ * N255. 「存档目录**读不到**」不许被当成「没有存档」
+ *   实测（2026-09-30）：`data/history` 变成**文件**（ENOTDIR）时，观测与诊断的输出与"新克隆（目录不存在）"
+ *   **逐字相同**（`dates 0 / scanned 0 / errors 0 / gaps 0`、coverage 全 0、一条数据 issue 都没有）——
+ *   而 `--dry` 只会印「存档 0 天」。修法：① 非 ENOENT 的读失败**冒泡**；② `scanFlow` 记成
+ *   `{date:"（存档目录）",dir:true}` ⇒ 走**既有**的 `flow.unreadable` blocker（不新增规则、不动规则条数）。
+ * ======================================================================= */
+sec("N255 · 存档目录**读不到** ≠ 没有存档：观测要记一条（含目录本身），诊断报 blocker；「新克隆」仍是常态");
+const TMD255 = require("os").tmpdir();
+const enoent255 = { readdirSync: () => { const e = new Error("ENOENT: no such file or directory"); e.code = "ENOENT"; throw e; } };
+const enotdir255 = { readdirSync: () => { const e = new Error("ENOTDIR: not a directory, scandir 'x\\history'"); e.code = "ENOTDIR"; throw e; } };
+const threw255 = (() => { try { OB.historyDates("V", { fs: enotdir255 }); return "（没抛）"; } catch (e) { return "抛 " + e.code; } })();
+chk("★ N255：`historyDates` —— **ENOENT（新克隆）⇒ 空数组**（常态，不是故障）；**ENOTDIR/权限那类读失败 ⇒ 冒泡**（旧实现一律 `return []` ⇒ 「读不到」与「没有」逐字相同）",
+  JSON.stringify(OB.historyDates("V", { fs: enoent255 })) === "[]" && threw255 === "抛 ENOTDIR", "ENOENT ⇒ [] · ENOTDIR ⇒ " + threw255);
+const D255 = fs.mkdtempSync(path.join(TMD255, "loopcal255-"));
+const D255b = fs.mkdtempSync(path.join(TMD255, "loopcal255b-"));
+fs.writeFileSync(path.join(D255, "history"), "我不是目录\n", "utf8");     /* 真文件系统 ENOTDIR */
+const STEPS255 = require(P("src", "server", "close_chain.js")).STEPS;
+const obs255 = OB.observe({ dir: D255, steps: STEPS255 }, { steps: STEPS255 });
+const dg255 = (o) => DG.diagnose(o, Object.assign({}, F.CTX_OK, { withPicks: false })).issues;
+const iss255 = dg255(obs255).filter(i => i.id === "flow.unreadable")[0];
+chk("★ N255：`history` 是文件（真文件系统 ENOTDIR）⇒ 观测记 **1 条**（`dir:true`、点名路径），诊断报 **blocker `flow.unreadable`** 且标题说明是**存档目录本身**（旧实现这一档整个消失）",
+  obs255.flow.errors.length === 1 && obs255.flow.errors[0].dir === true && /ENOTDIR/.test(String(obs255.flow.errors[0].error)) &&
+  !!iss255 && iss255.level === "blocker" && /存档目录本身/.test(iss255.title) && /（存档目录）/.test(String(iss255.evidence)),
+  obs255.flow.errors.length + " 条 | " + (iss255 ? iss255.level + " · " + iss255.title : "（没有这条 blocker）"));
+const obsEmpty255 = OB.observe({ dir: D255b, steps: STEPS255 }, { steps: STEPS255 });
+chk("★ N255 负向（不许把常态报成报警）：**目录不存在**（新克隆仓库）⇒ errors **0**、**不报** `flow.unreadable`（旧行为不许被这条改掉）",
+  obsEmpty255.flow.errors.length === 0 && !dg255(obsEmpty255).some(i => i.id === "flow.unreadable"),
+  "errors=" + obsEmpty255.flow.errors.length + "；诊断 " + dg255(obsEmpty255).length + " 条");
+try { fs.rmSync(D255, { recursive: true, force: true }); fs.rmSync(D255b, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+
 H.done();

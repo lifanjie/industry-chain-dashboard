@@ -1365,3 +1365,34 @@ require 的路径若**解析到已知源码模块**，就是源码不是数据�
 **还剩**：① `loop_verify.js` 的棘轮基线仍 207 ⇒ **偏松**（收紧要 `lint --baseline`，红线：先问人）；
 ② 「产物前进」的 `ok` 是否收紧成"全部产物都前进"（改回滚行为，需真实对照）；③ 服务进程仍跑旧代码（重启由用户决定）；
 ④ `assert-counts` 的 8 个偏松基线；⑤ 待人工三项（`ws-size` claim 改靶 / `--dry` 第三种"不可用"退出码 / 套件拆分基线）。
+
+---
+
+## 四百五十、「存档目录读不到」曾被当成「没有存档」：观测三态输出**逐字相同**（N255）（2026-09-30）
+
+**观测到的数字**（判据：`loop_observe.observe({dir})` + `loop_diag.diagnose`，三种数据根各跑一次）
+
+| 数据根 | `history.dates` | `flow.scanned` | `flow.errors` | coverage | 诊断 |
+|---|---|---|---|---|---|
+| **目录不存在**（新克隆，常态） | 0 | 0 | **0** | 全 0 | 3 条（`chain.product-missing` blocker 等） |
+| **空目录**（真没存档） | 0 | 0 | **0** | 全 0 | 3 条（同上） |
+| **`history` 是个文件**（ENOTDIR ⇒ **读不到**） | 0 | 0 | **0 → 1** | 全 0 | 3 条 → **4 条（多出 blocker `flow.unreadable`）** |
+
+**病因**：`loop_observe.historyDates` 的 `catch (e) { return []; }` **吞掉了一切** —— ENOENT（目录不存在，正常）
+与 ENOTDIR/EACCES（**读不到**，故障）被折成同一个「空数组」，于是观测报「存档 0 天、缺口 0 天」，
+**与"真没存档"逐字相同**；而 `flow.unreadable` 那条 blocker 的判据是 `errors.length > 0` ⇒ 永远轮不到它。
+（那句注释原本就写着"目录不存在 = 空数组（新克隆仓库）"——**代码把自己的假设当成了一般情形**。）
+
+**改法（不新增规则、不动规则条数）**：`historyDates` 只对 **ENOENT** 返回空、其余错误**冒泡**；
+`scanFlow` 接住它并记成 `{date:"（存档目录）", dir:true, error:…}`（**目录本身也算"读不出来"**）⇒
+走**既有的** `flow.unreadable`（blocker + `agent.dossier`）；规则标题/证据补一句「（含**存档目录本身**）」。
+⚠ 行数纪律：`loop_observe.js` **241 = 236+5（本就零余量）** ⇒ 三处编辑**逐行等量替换**（净 +0 行）。
+
+**判据/证据**：`node test/test_loop_calendar.js` ⇒ **53 项全通过**（50 → +3：ENOENT⇒空 / ENOTDIR⇒抛 ·
+真文件系统 ENOTDIR ⇒ 观测 1 条（`dir:true`）+ blocker 且标题点名存档目录 · **负向**：目录不存在 ⇒ errors 0 且**不报** blocker）；
+**负向对照实测**：把 `historyDates` 的 catch 还原成 `return []` ⇒ 前两条**红**、负向那条**仍绿**（⇒ 不是"一律报警"的守卫）。
+真数据根复查：`errors = 0`、**没有**多的 blocker（生产不受影响）。`lint` ✓ · `npm run check` ⇒ **退出码 0**。
+
+**还剩**：① `loop_verify.js` 的棘轮基线仍 207 ⇒ **偏松**（收紧要 `lint --baseline`，红线：先问人）；
+② 「产物前进」的 `ok` 是否收紧成"全部产物都前进"（改回滚行为，需真实对照）；③ 服务进程仍跑旧代码（重启由用户决定）；
+④ `assert-counts` 的 8 个偏松基线；⑤ 待人工三项（`ws-size` claim 改靶 / `--dry` 第三种"不可用"退出码 / 套件拆分基线）。

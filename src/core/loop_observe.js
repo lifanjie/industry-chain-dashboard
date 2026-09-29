@@ -36,7 +36,7 @@ const dateOf = (d) => (d instanceof Date ? d : new Date(d));
 
 /* ---------- 纯工具 ---------- */
 
-/** 存档日期列表（`data/history/YYYYMMDD.json`），升序。目录不存在 = 空数组（新克隆仓库） */
+/** 存档日期列表（`data/history/YYYYMMDD.json`），升序。★ N255：**ENOENT（新克隆）⇒ 空数组；其它"读不到"（ENOTDIR/权限）⇒ 冒泡** —— 旧实现 catch 一切，于是 `history` 变成文件时也报「存档 0 天」，与"真没存档"逐字相同（那是最危险那种假绿）。 */
 function historyDates(dir, deps) {
   const fsx = (deps && deps.fs) || fsDefault;
   try {
@@ -44,7 +44,7 @@ function historyDates(dir, deps) {
       .filter(f => /^\d{8}\.json$/.test(f))
       .map(f => f.slice(0, 8))
       .sort();
-  } catch (e) { return []; }
+  } catch (e) { if (e && e.code === "ENOENT") return []; throw e; }
 }
 
 /** 一天的存档统计：行数 / mainFlow 空 / 搬移口径 / 各口径分布。解析失败**必须冒泡**（见 test 的负向用例） */
@@ -81,13 +81,13 @@ function dayStats(dir, date, deps) {
 
 /**
  * 扫描窗口内每天的存档统计。⚠ 单日解析失败**不吞掉**：`errors` 逐条点名、由诊断判成 blocker ——
- *   "读不出来"与"没有缺口"在运维上是两回事，静默当成 0 缺口正是最危险的那种假绿。
+ *   "读不出来"与"没有缺口"在运维上是两回事，静默当成 0 缺口正是最危险的那种假绿（★ N255：**目录本身**读不到也走这条）。
  */
 function scanFlow(dir, opts, deps) {
   const o = opts || {};
-  const dates = historyDates(dir, deps);
+  let dates = [], dirErr = null; try { dates = historyDates(dir, deps); } catch (e) { dirErr = String((e && e.message) || e); }
   const take = dates.slice(-(o.days || DEFAULT_DAYS));
-  const days = [], errors = [];
+  const days = [], errors = dirErr ? [{ date: "（存档目录）", dir: true, error: dirErr }] : [];
   take.forEach(d => {
     try { days.push(dayStats(dir, d, deps)); }
     catch (e) { errors.push({ date: d, error: String((e && e.message) || e) }); }

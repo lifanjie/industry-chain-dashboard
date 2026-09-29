@@ -1107,6 +1107,19 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N255（「存档目录**读不到**」曾被当成「没有存档」：三种数据根的观测输出**逐字相同**；2026-09-30）**：
+  ① 实测（`observe({dir})` + `diagnose` 各跑一次）：**目录不存在**（新克隆）/**空目录**（真没存档）/**`history` 是个文件**（ENOTDIR）
+  三种根给出**一样**的读数 —— `dates 0 / scanned 0 / errors 0 / gaps 0`、coverage 全 0、诊断都是那 3 条，
+  区别只在第三种**本该**多一条 blocker。病因：`historyDates` 的 `catch (e) { return []; }` 吞掉一切
+  —— ENOENT（正常）与 ENOTDIR/EACCES（**读不到**）折成同一个「空数组」；而 `flow.unreadable` 的判据是
+  `errors.length > 0` ⇒ **永远轮不到它**。"读不出来 ≠ 没有缺口"这条纪律在**目录那一层**漏了。
+  ② 改法（**不新增规则、不动规则条数**）：`historyDates` 只对 **ENOENT** 返回空、其余**冒泡**；`scanFlow` 接住并记成
+  `{date:"（存档目录）", dir:true, error:…}` ⇒ 走**既有**的 `flow.unreadable`（blocker + `agent.dossier`）；
+  规则标题/证据补「（含**存档目录本身**）」。
+  ⚠ `loop_observe.js` 本就 **241 = 基线 236 + 容差 5**（零余量）⇒ 三处编辑都做**逐行等量替换**（净 +0 行）。
+  ③ 判据：`test_loop_calendar.js` 50 → **53 项全通过**（ENOENT⇒空 / ENOTDIR⇒抛 · 真文件系统 ENOTDIR ⇒ 观测 1 条 + blocker ·
+  **负向**：目录不存在 ⇒ errors 0 且不报 blocker）；**负向对照实测**：还原 `return []` ⇒ 前两条红、负向那条仍绿
+  （⇒ 不是"一律报警"的守卫）。真数据根复查 `errors = 0`、无多余 blocker。`lint` ✓ · **`npm run check` 退出码 0**。
 - **N254（那条「裸 require 数据文件」守卫：**假阳性** + **从没有正向对照**，两条一起修；2026-09-30）**：
   ① 起因：N253 拆出的 `loop_verify_data.js` 被 `test/test_dashboard.js` 的「全仓无裸 require 收盘链数据文件」
   **当场判红** —— 它的 `DATAISH` 是**后缀**正则（`_data\.js$` 之类）⇒ 任何**源码模块**只要名字像数据文件就被当数据。

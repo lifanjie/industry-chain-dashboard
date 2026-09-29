@@ -96,7 +96,9 @@ const RULES = [
   {
     id: "flow.unreadable", focus: "data", level: "blocker",
     when: (obs) => obs.flow.errors.length > 0,
-    title: (obs) => obs.flow.errors.length + " 个存档日**读不出来**（JSON 解析失败）",
+    /* ★ N255：**"目录本身读不到"与"某天的 JSON 坏了"都算"读不出来"** —— 前者是 N255 补上的（旧实现把
+     *   `history` 变成文件/没权限的那种读失败 catch 成空数组 ⇒ 观测报「存档 0 天、缺口 0 天」，与"真没存档"逐字相同）。 */
+    title: (obs) => obs.flow.errors.length + " 处**读不出来**" + (obs.flow.errors.some(e => e.dir) ? "（含**存档目录本身**）" : "（存档日 JSON 解析失败）"),
     evidence: (obs) => obs.flow.errors.map(e => e.date + "：" + e.error).join("；") +
       " —— ⚠ 「读不出来」被当成「没有缺口」是最危险的假绿，所以这里必须是 blocker",
     actions: () => [{ action: "agent.dossier", args: { topic: "flow-unreadable" }, why: "损坏存档要判断是重新生成还是从备份取回" }]
