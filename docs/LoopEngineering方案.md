@@ -1062,7 +1062,9 @@ node scripts/loop.js --list-actions
   改判据盯**派生式**＋ `pack_deploy` 真有 `data/picks_data.js`。② `✗ 多候选下 mr1 的冻结日…`：旧判据要求 `fresh.days === 0`
   （"还没有新样本"），那只在**写下那行那天**成立 —— 今天已有新样本 ⇒ 假红；改成只认**冻结日 ＋ 窗口门槛**（窗口不足 ⇒ passed 必须 false）。
   ③ `✗ 数据包体积可控（< 214KB）｜ 220 KB`：**真增长**（面板 560–575 天、长历史 640 根），分块实测 `split` 31.3KB · `leftside` 27.2KB ·
-  `tracks` 19.8KB · `promotion` 18.4KB · `ledger` 17.7KB · `ic` 8.8KB… 文件 224,986 B —— **没动它**（抬阈值＝抬棘轮 ⇒ 交人拍板）。
+  `tracks` 19.8KB · `promotion` 18.4KB · `ledger` 17.7KB · `ic` 8.8KB… 文件 224,986 B —— **用户 2026-09-29 拍板按既有惯例上调到 224KB**，
+  已落地（阈值 214→224 + 分块实测理由进断言，行数仍 4115=上限；`--only=11` 60 项）。同一轮用户还**批准拆 `test_dashboard.js`**
+  （拆完跑一次 `npm run constraints:update` 记新基线）—— 下一轮做。
   判据：`--only=10` 25 项 · `--only=11i5` 13 项 · `npm run check` exit 0。⚠ `test_picks.js` **4115 = 4110+5**（零余量）。
 - **N202（证据包补「本地服务」那一格；2026-09-29）**：N199/N201 让"跑着的服务是不是旧代码"进了**人看行**与 `obs.server`（台账/JSON），
   但**交给 agent 的那份证据包一个字都没有**（N150「证据包不带输入」/N186「证据包不带结论」的同一课）。
