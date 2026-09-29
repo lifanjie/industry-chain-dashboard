@@ -171,10 +171,10 @@ function scanServer(dir, root, deps) {
   let srv = null;
   try { srv = JSON.parse(fsx.readFileSync(path.join(dir, "server_started.json"), "utf8")); } catch (e) { srv = null; }
   const startedMs = srv && srv.at ? Date.parse(srv.at) : NaN;
-  const acc = { files: 0, ms: 0, newer: 0, newest: null, newerList: [] };   /* ★ N242：`newerList` = **比它新的那些文件**的路径（新→旧）—— N233 只点名了"最新那个"，真台账实测 `2 个源码文件比它新` 而只印得出 1 个 ⇒ "另外那个是谁"读不到 */
-  const take = (p) => { try { const st = fsx.statSync(p); acc.files++; if (st.mtimeMs > acc.ms) { acc.ms = st.mtimeMs; acc.newest = p; } if (isFinite(startedMs) && st.mtimeMs > startedMs) { acc.newer++; acc.newerList.push({ p: p, ms: st.mtimeMs }); } } catch (e) { } };   /* ★ N233：顺手记下**最新那个文件是谁** —— 只报"N 个文件比它新"要运维自己去翻 mtime（实测第 189 轮我就是这么干的） */
+  const acc = { files: 0, ms: 0, newer: 0, newest: null, newerList: [], dirsUnreadable: 0, filesUnreadable: 0 };   /* ★ N242：`newerList` = **比它新的那些文件**的路径（新→旧）；★ N257：`*Unreadable` = 被**静默跳过**的目录/文件数（读不到 ⇒ `files`/`newer` 只是"读得到的那些"） */
+  const take = (p) => { try { const st = fsx.statSync(p); acc.files++; if (st.mtimeMs > acc.ms) { acc.ms = st.mtimeMs; acc.newest = p; } if (isFinite(startedMs) && st.mtimeMs > startedMs) { acc.newer++; acc.newerList.push({ p: p, ms: st.mtimeMs }); } } catch (e) { acc.filesUnreadable++; } };   /* ★ N233：顺手记下**最新那个文件是谁**；★ N257：stat 失败也**计数**（旧实现静默跳过 ⇒ 计数偏低没人说） */
   const walk = (d) => {
-    let es = null; try { es = fsx.readdirSync(d, { withFileTypes: true }); } catch (e) { return; }
+    let es = null; try { es = fsx.readdirSync(d, { withFileTypes: true }); } catch (e) { acc.dirsUnreadable++; return; }   /* ★ N257：目录读不到 ⇒ 整棵子树被静默跳过（实测：`src/core` 读不到时 `newer 1 → 0`、`stale true → false` —— **漏报"该重启"**），所以必须计数并让诊断说"判不了" */
     (es || []).forEach(e => {
       const name = (e && e.name) || String(e);
       if (/^loop_/.test(name)) return;                                  /* ★ N200：`loop_*.js` 是环路自己的代码，`server.js` 不加载它们 */
@@ -186,7 +186,7 @@ function scanServer(dir, root, deps) {
   const pidAlive = (deps && deps.pidAlive) || ((p) => { if (!p) return null; try { process.kill(p, 0); return true; } catch (e) { return !!(e && e.code === "EPERM"); } });
   const pid = srv ? (srv.pid || null) : null, alive = pidAlive(pid);   /* ★ N201：pid 探活（EPERM 也算活）、服务停了就不算"跑着的服务是旧代码" */
   return { started: !!srv, at: srv ? (srv.at || null) : null, pid: pid, port: srv ? (srv.port || null) : null, alive: alive,
-    codeFiles: acc.files, newestMs: acc.ms || null, newest: acc.newest, newer: acc.newer, newerList: acc.newerList.sort((a, b) => b.ms - a.ms).map(x => x.p).slice(0, 5), stale: isFinite(startedMs) && acc.ms > startedMs && alive !== false };   /* ★ N242：`newerList` 按 mtime **新→旧**、最多 5 个（够运维判断"重启会换上哪些东西"；`newer` 仍是全量计数） */
+    codeFiles: acc.files, newestMs: acc.ms || null, newest: acc.newest, newer: acc.newer, newerList: acc.newerList.sort((a, b) => b.ms - a.ms).map(x => x.p).slice(0, 5), dirsUnreadable: acc.dirsUnreadable, filesUnreadable: acc.filesUnreadable, stale: isFinite(startedMs) && acc.ms > startedMs && alive !== false };   /* ★ N242：`newerList` 按 mtime **新→旧**、最多 5 个；★ N257：`stale=false` 在 `dirsUnreadable>0` 时**不是结论**（计数只是读得到的那些）—— 由规则 `server.stale` 报"判不了" */
 }
 
 /**

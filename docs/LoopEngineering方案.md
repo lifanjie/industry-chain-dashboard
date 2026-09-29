@@ -330,13 +330,14 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   ⚠ 下面这一块的每一个键都由 `test/test_loop_docs.js` §7 **逐层对真跑输出核**（★ N139：对象层比键集、
   `[...]` 比元素 0、`|null` 允许 null）⇒ 加字段/改名要同时改这里，否则那一节会红；也别在这里抄第二份清单：
   ★ N249：`latest` 多两格 —— `carriedFrom` = 搬移来源日 → 各多少行、`carriedCrossDay` = 其中**跨日**的行数；
-  ★ N250：还有 `src` = **逐行**口径分布（文件级的 `flowSources` 在**老存档**里可能是矛盾值 ⇒ 唯一判据在 `loop_diag_conds.flowSourceTruth`，读数以逐行源为准）
+  ★ N250：还有 `src` = **逐行**口径分布（文件级的 `flowSources` 在**老存档**里可能是矛盾值 ⇒ 唯一判据在 `loop_diag_conds.flowSourceTruth`，读数以逐行源为准）；
+  ★ N257：`server` 还有 `dirsUnreadable`/`filesUnreadable` = 扫源码时被**静默跳过**的目录/文件数（>0 ⇒ `stale:false` **不是结论**，由规则 `server.stale` 报「判不了」）
   `{at, recentDays, history{dates, first, last, scanned, coverage{days, trading, covered, nonTrade, missing}},
   flow{dates, scanned, maxRows, gaps, errors, daysWithGaps[{date, rows, missing, carried, nonTrade, calSrc}], gapDates, errorDates},
   latest{date, rows, missing, carried, carriedCrossDay, carriedFrom, src, nonTrade, calSrc}|null,
   products{steps, items[{key, label, ageDays, lagDays, newest, oldestKey}], missing, stale, lagging},
   live{marketLatest{ageSec, size}, snapshotFail{count}}, health{level, headline}|null,
-  server{started, at, pid, port, alive, codeFiles, newer, newestMs, newest, newerList, stale}|null,
+  server{started, at, pid, port, alive, codeFiles, newer, newestMs, newest, newerList, dirsUnreadable, filesUnreadable, stale}|null,
   thresholds{staleWarnDays, staleErrDays, lagWarnDays}}`
   ⚠ 只装**有缺口**的天（`flow.days` 在真数据根上是 19 条 ≈5.1KB，整段灌进台账会把每轮记录顶大一倍）：
   实测投影 **944B**（全量 7458B）、空数据根 **1934B**。
@@ -1107,6 +1108,16 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N257（扫源码时**读不到的目录**被静默跳过 ⇒「该重启」这条**漏报**；2026-09-30）**：
+  ① 实测（注入假 fs 调 `observe({dir, root}, {fs, pidAlive})`）：**能都读** ⇒ `newer 1 / stale true` + **warn「旧代码」**；
+  **`src/core` 读不到**（EACCES）⇒ `newer 0 / stale false` ⇒ **"该重启"漏报**，而诊断里**没有这条**（`src` 读不到同理）。
+  病因：`scanServer.walk()` 的 `catch (e) { return; }` 让整棵子树静默跳过 ⇒ `codeFiles`/`newer` 只是"读得到的那些"。
+  ② 改法（**不新增规则**）：`scanServer` 记 `dirsUnreadable`/`filesUnreadable`；规则 `server.stale` 的 `when` 收进来、
+  `levelOf` 分档 ⇒ **不是旧代码但读不到东西 ⇒ info「判不了」**（点明「`stale:false` 这个结论**不成立**」）。
+  ⚠ `stale` 语义一字不动（不编 true/false）；⚠ `loop_observe.js` 贴死 241 ⇒ 四处编辑**逐行等量替换**（净 +0）。
+  ③ 判据：`test_loop_calendar.js` 53 → **55 项全通过**（三档逐条对上 · 负向：真根 `dirsUnreadable=0` 且不是"判不了"档）；
+  **负向对照实测**：还原 `dirsUnreadable++` ⇒ 正向那条红、负向那条仍绿。真根 `codeFiles=77 newer=26 stale=true`（与改前一致）。
+  `test_loop_docs.js` 25 项（§七 的 `server{…}` 形状已同步）· `lint` ✓ · **`npm run check` 退出码 0**。
 - **N256（台账**读不到**曾被当成**从没跑过**：`--status` 两面都与空台账**逐字相同**；2026-09-30）**：
   ① 实测（`loadLedger(dir)` + `loop.js --status [--json] --dir=<临时根>`）：**没有台账**（ENOENT，新数据根）与
   **`loop_log.json` 是个目录**（EISDIR ⇒ **读不到**）两面都**逐字相同** —— 人看 `共 0 轮` +「（空：还没跑过任何一轮）」，

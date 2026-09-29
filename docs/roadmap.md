@@ -1425,3 +1425,33 @@ require 的路径若**解析到已知源码模块**，就是源码不是数据�
 **还剩**：① `loop_verify.js` 的棘轮基线仍 207 ⇒ **偏松**（收紧要 `lint --baseline`，红线：先问人）；
 ② 「产物前进」的 `ok` 是否收紧成"全部产物都前进"（改回滚行为，需真实对照）；③ 服务进程仍跑旧代码（重启由用户决定）；
 ④ `assert-counts` 的 8 个偏松基线；⑤ 待人工三项（`ws-size` claim 改靶 / `--dry` 第三种"不可用"退出码 / 套件拆分基线）。
+
+---
+
+## 四百五十二、扫源码读不到的目录被静默跳过 ⇒「该重启」这条**漏报**（N257）（2026-09-30）
+
+**观测到的数字**（判据：注入假 fs 调 `loop_observe.observe({dir, root}, {fs, pidAlive})`，固定钟点）
+
+| 读不到的目录 | `codeFiles` | `newer`（比服务新的文件） | `stale` | 诊断 `server.stale` |
+|---|---|---|---|---|
+| （都能读） | 3 | **1** | **true** | **warn**「跑着的服务是**旧代码**…」 |
+| `src/core` **读不到**（EACCES） | 2 | **0** | **false** ⇒ **漏报** | 旧：**没有这条**；改后：**info**「**判不了**…1 个源码目录读不到」 |
+| `src` **读不到** | 1 | **0** | **false** ⇒ **漏报** | 同上 |
+
+**病因**：`scanServer` 的 `walk()` 里 `catch (e) { return; }` —— 目录读不到就整棵子树**静默跳过**，
+于是 `codeFiles`/`newer` 只是"读得到的那些"的计数，而 `stale` 会算出 **false**：
+**"服务跑着旧代码、该重启"这条最可执行的信号直接漏掉**（N198 当年就是跨四轮没人发现这件事），证据里一个字都不提。
+
+**改法（不新增规则）**：`scanServer` 记 `dirsUnreadable`/`filesUnreadable`（两个 catch 里各 +1）；
+规则 `server.stale` 的 `when` 把它一起收进来，`levelOf` 分档 —— **不是旧代码但读不到东西 ⇒ info「判不了」**
+（点明「`stale:false` 这个结论**不成立**，计数只是读得到的那些」）⇒ **`stale` 的语义一个字不动**，不编 true/false。
+⚠ 行数纪律：`loop_observe.js` 贴死 **241 = 236+5** ⇒ 四处编辑全是**逐行等量替换**（净 +0）。
+
+**判据/证据**：`node test/test_loop_calendar.js` ⇒ **55 项全通过**（53 → +2：三档逐条对上 ·
+**负向**：真数据根 `dirsUnreadable=0` 且命中那条**不是**「判不了」档）；**负向对照实测**：把 `dirsUnreadable++` 那处还原
+⇒ 正向那条**红**（`dirsUnreadable=0 / 无这条`）、负向那条**仍绿**。真数据根：`dirsUnreadable=0 filesUnreadable=0 codeFiles=77 newer=26 stale=true`
+（与改动前一致 ⇒ 生产读数不变）。`test_loop_docs.js` 25 项 · `lint` ✓ · `npm run check` ⇒ **退出码 0**。
+
+**还剩**：① `loop_verify.js` 的棘轮基线仍 207 ⇒ **偏松**（收紧要 `lint --baseline`，红线：先问人）；
+② 「产物前进」的 `ok` 是否收紧成"全部产物都前进"（改回滚行为，需真实对照）；③ 服务进程仍跑旧代码（重启由用户决定）；
+④ `assert-counts` 的 8 个偏松基线；⑤ 待人工三项（`ws-size` claim 改靶 / `--dry` 第三种"不可用"退出码 / 套件拆分基线）。

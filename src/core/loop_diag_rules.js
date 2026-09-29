@@ -165,11 +165,20 @@ const RULES = [
    *   ⚠ N201：`obs.server.stale` 已经含"pid 还活着"这一条（服务停了就不算）—— R1 负责探活，本规则不重复判。 */
   {
     id: "server.stale", focus: "robust", level: "warn",
-    when: (obs) => !!(obs.server && obs.server.stale),
-    title: (obs) => "跑着的服务是**旧代码**：" + obs.server.newer + " 个源码文件比服务进程新（服务起于 " + obs.server.at + "）",
-    evidence: (obs) => ((obs.server.newerList || []).length ? "比它新的源文件（新→旧）：" + obs.server.newerList.map(p => "`" + p + "`").join("、") +
-      (obs.server.newer > obs.server.newerList.length ? "（另有 " + (obs.server.newer - obs.server.newerList.length) + " 个未列出）" : "") + " · " : "最新源码 mtime " + new Date(obs.server.newestMs).toISOString() + " · ") + "pid=" + (obs.server.pid || "—") +
-      " ⇒ `/api/*` 与页面仍在跑旧版、改了也不生效（口径：`server.js` + `src/**` **减** `loop_*.js` —— 那是环路自己的代码，服务不加载）。重启：`systemctl restart dashboard`（Linux 服务）或 `node server.js`（本机手工起的）",   /* ★ N242：**全部点名**（最多 5 个，新→旧）—— 旧文案只有"最新那个"的 mtime，`2 个文件比它新`时另外那个读不到；拿不到清单的老观测退回 mtime 口径、不猜 */
+    /* ★ N257：源码目录/文件**读不到**时**不能断言"服务不是旧代码"** —— 实测（注入假 fs）：`src/core` 读不到时
+     *   `newer` 从 1 掉到 0、`stale` 从 true 变成 false（**漏报"该重启"**），而证据里一个字都不提。
+     *   ⇒ 判不了也**登记站点**（info，不给动作 —— 权限/路径是人去看）。判定面 `stale` 语义不动。 */
+    when: (obs) => !!(obs.server && (obs.server.stale || obs.server.dirsUnreadable > 0 || obs.server.filesUnreadable > 0)),
+    levelOf: (obs) => (obs.server.stale ? "warn" : "info"),
+    title: (obs) => obs.server.stale
+      ? ("跑着的服务是**旧代码**：" + obs.server.newer + " 个源码文件比服务进程新（服务起于 " + obs.server.at + "）")
+      : ("**判不了**跑着的服务是不是旧代码：" + (obs.server.dirsUnreadable || 0) + " 个源码目录 / " + (obs.server.filesUnreadable || 0) + " 个源码文件**读不到**（那些子树被静默跳过）"),
+    evidence: (obs) => obs.server.stale
+      ? ((obs.server.newerList || []).length ? "比它新的源文件（新→旧）：" + obs.server.newerList.map(p => "`" + p + "`").join("、") +
+        (obs.server.newer > obs.server.newerList.length ? "（另有 " + (obs.server.newer - obs.server.newerList.length) + " 个未列出）" : "") + " · " : "最新源码 mtime " + new Date(obs.server.newestMs).toISOString() + " · ") + "pid=" + (obs.server.pid || "—") +
+        " ⇒ `/api/*` 与页面仍在跑旧版、改了也不生效（口径：`server.js` + `src/**` **减** `loop_*.js` —— 那是环路自己的代码，服务不加载）。重启：`systemctl restart dashboard`（Linux 服务）或 `node server.js`（本机手工起的）"
+      : "⚠ 读不到的目录/文件会被**静默跳过** ⇒ `codeFiles=" + obs.server.codeFiles + "`、`newer=" + obs.server.newer + "` 只是**读得到的那些**的计数，" +
+        "**「不是旧代码」这个结论不成立**（实测：`src/core` 读不到时 `newer` 从 1 掉到 0、`stale` 从 true 变成 false）⇒ 先看那些路径的权限/是否存在，再决定要不要重启",
     actions: () => []
   },
 

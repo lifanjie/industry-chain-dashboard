@@ -50,7 +50,7 @@ function obsFacts(obs, steps) {
     /* ★ N199：跑着的服务是不是旧代码（`server_started.json` 的启动时间 vs 源码 mtime） */
     server: o.server ? { started: !!o.server.started, at: o.server.at || null, pid: o.server.pid || null, port: o.server.port || null,
       alive: o.server.alive === undefined ? null : o.server.alive,   /* ★ N201：服务其实还活着吗（pid 探活） */
-      codeFiles: o.server.codeFiles || 0, newer: o.server.newer || 0, newestMs: o.server.newestMs || null, newest: o.server.newest || null, newerList: Array.isArray(o.server.newerList) ? o.server.newerList : [], stale: !!o.server.stale } : null,   /* ★ N233：`newest` = 最新那个源码文件的路径（"1 个文件比它新"要能点名）；★ N242：`newerList` = **全部**（最多 5 个，新→旧）—— "N 个文件比它新"里另外那些是谁 */
+      codeFiles: o.server.codeFiles || 0, newer: o.server.newer || 0, newestMs: o.server.newestMs || null, newest: o.server.newest || null, newerList: Array.isArray(o.server.newerList) ? o.server.newerList : [], dirsUnreadable: o.server.dirsUnreadable || 0, filesUnreadable: o.server.filesUnreadable || 0, stale: !!o.server.stale } : null,   /* ★ N233：`newest` = 最新那个源码文件的路径（"1 个文件比它新"要能点名）；★ N242：`newerList` = **全部**（最多 5 个，新→旧）；★ N257：`*Unreadable` = 被静默跳过的目录/文件数（>0 ⇒ `stale:false` **不是结论**） */
     thresholds: o.thresholds || null
   };
 }

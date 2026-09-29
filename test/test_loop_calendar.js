@@ -453,4 +453,40 @@ chk("★ N255 负向（不许把常态报成报警）：**目录不存在**（�
   "errors=" + obsEmpty255.flow.errors.length + "；诊断 " + dg255(obsEmpty255).length + " 条");
 try { fs.rmSync(D255, { recursive: true, force: true }); fs.rmSync(D255b, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
+/* =========================================================================
+ * N257. 扫源码时**读不到的目录/文件**不许被静默跳过
+ *   实测（注入假 fs，2026-09-30）：`src/core` 读不到 ⇒ `newer` **1 → 0**、`stale` **true → false** ——
+ *   即"服务跑着旧代码 ⇒ 该重启"这条**漏报**（N198 当年就是跨四轮没人发现），而证据里一个字都不提。
+ *   修法：`scanServer` 记 `dirsUnreadable`/`filesUnreadable`；规则 `server.stale` 在"不是旧代码但读不到东西"时
+ *   报 **info「判不了」**（**语义不动**：`stale` 仍只按能读到的算，不编一个 true/false 出来）。
+ * ======================================================================= */
+sec("N257 · 扫源码读不到的目录/文件要计数，并由 `server.stale` 报「判不了」（不许静默漏报「该重启」）");
+const DAY257 = 86400000, T257 = 1e12, STARTED257 = new Date(T257 - 10 * DAY257).toISOString();
+const mkFs257 = (bad) => {   /* 只模拟 src/ 与 src/core/ 两层；`bad` = 哪个目录 readdirSync 抛 EACCES */
+  const FILES = { "server.js": T257 - 20 * DAY257, "src/old.js": T257 - 30 * DAY257, "src/core/fresh.js": T257 - 1 * DAY257 };
+  return {
+    readFileSync: (p) => { if (/server_started\.json$/.test(p)) return JSON.stringify({ pid: 4242, at: STARTED257, port: 8008 }); throw new Error("no"); },
+    statSync: (p) => { const k = String(p).replace(/^R[\\/]/, "").replace(/\\/g, "/"); if (FILES[k] == null) throw new Error("ENOENT " + k); return { mtimeMs: FILES[k] }; },
+    readdirSync: (d0) => { const d = String(d0).replace(/\\/g, "/");
+      if (bad && d.endsWith(bad)) { const e = new Error("EACCES: permission denied, scandir '" + d + "'"); e.code = "EACCES"; throw e; }
+      if (d === "R/src") return [{ name: "core", isDirectory: () => true }, { name: "old.js", isDirectory: () => false }];
+      if (d === "R/src/core") return [{ name: "fresh.js", isDirectory: () => false }];
+      return []; }
+  };
+};
+const obs257 = (bad) => OB.observe({ dir: "D", root: "R", now: T257 }, { fs: mkFs257(bad), pidAlive: () => true });
+const st257 = (o) => (DG.diagnose(o, Object.assign({}, F.CTX_OK, { withPicks: false })).issues.filter(i => i.id === "server.stale")[0]);
+const ok257 = obs257(null), bad257 = obs257("src/core");
+chk("★ N257：三种情形逐条对上 —— 都能读 ⇒ `stale=true` + **warn「旧代码」**；`src/core` 读不到 ⇒ 计数 **1** 而 `stale` 退成 false（**漏报**），此时必须报 **info「判不了」**（旧实现：这一档整个消失，读数与「确实不是旧代码」逐字相同）",
+  ok257.server.dirsUnreadable === 0 && ok257.server.stale === true && (st257(ok257) || {}).level === "warn" && /旧代码/.test((st257(ok257) || {}).title || "") &&
+  bad257.server.dirsUnreadable === 1 && bad257.server.newer === 0 && bad257.server.stale === false &&
+  (st257(bad257) || {}).level === "info" && /判不了/.test((st257(bad257) || {}).title || "") && /读不到/.test((st257(bad257) || {}).title || "") &&
+  /不是旧代码.*不成立/.test(String((st257(bad257) || {}).evidence)),
+  "都能读：" + ok257.server.newer + " 新 / stale=" + ok257.server.stale + " / " + ((st257(ok257) || {}).level || "无这条") +
+  " ｜ src/core 读不到：" + bad257.server.newer + " 新 / stale=" + bad257.server.stale + " / dirsUnreadable=" + bad257.server.dirsUnreadable + " / " + ((st257(bad257) || {}).level || "无这条"));
+chk("★ N257 负向（真数据根不许误报「判不了」）：本机真根的 `dirsUnreadable`/`filesUnreadable` 必须是 **0**，且命中的 `server.stale`（真根上服务确实跑着旧代码 ⇒ 该 warn）**不许**是「判不了」那一档",
+  realObs2.server && realObs2.server.dirsUnreadable === 0 && realObs2.server.filesUnreadable === 0 && !/判不了/.test(String((st257(realObs2) || {}).title || "")),
+  "真根：dirsUnreadable=" + (realObs2.server || {}).dirsUnreadable + " filesUnreadable=" + (realObs2.server || {}).filesUnreadable +
+  " · server.stale=" + ((st257(realObs2) || {}).level || "无这条"));
+
 H.done();
