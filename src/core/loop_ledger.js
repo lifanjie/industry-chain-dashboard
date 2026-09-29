@@ -596,7 +596,7 @@ function attentionItems(led, opts) {
     const why1 = (b1.plan || []).length
       ? "有 blocker 而**它那一轮一个动作都没做成**：" + (pend.length ? pend.length + " 个（" + wc.join(" · ") + "）" : "没有动作被执行")
       : (dDirty || dGit)
-        ? "有 blocker 而**它那一轮的动作被起点状态挡下**（起点脏 " + dDirty + " / git 读不到 " + dGit + "）—— **不是「没有可用动作」**"
+        ? "有 blocker 而**它那一轮的动作被起点状态挡下**（起点脏 " + dDirty + " 条 / git 读不到 " + dGit + " 条）—— **不是「没有可用动作」**"
         : "有 blocker 而**没有可用动作**";
     need.push("最近 " + win.length + " 轮里有 " + blk.length + " 轮 `blocked`（" + why1 + " ⇒ 不是收敛、需要人/agent）：最近第 " +
       roundLabel(b1) + " 轮" + bn);

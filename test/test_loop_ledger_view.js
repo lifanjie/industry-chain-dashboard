@@ -616,11 +616,11 @@ chk("★ N143 负向（守卫不许空转）：计划里**一条动作都没有*
   agg143({ plan: [], executed: [] }).slice(0, 140));
 /* ★ N189：**第三种成因** —— 起点脏/git 读不到时 R2 把动作从 `plan` 里拿掉（`plan=[]` 而 `droppedByDirty` 非空）⇒ 旧文案算进「没有可用动作」，与同屏下行的「**不是「没有可用动作」**」打脸（实测真台账第 40/44/48 轮：`droppedByDirty` = 2/2/3）。 */
 const a189 = agg143({ plan: [], executed: [], droppedByDirty: ["agent.dossier", "agent.dossier"], droppedGitUnsafe: [] });
-chk("★ N189：`plan=[]` 但 `droppedByDirty` 非空 ⇒ 必须说「**动作被起点状态挡下**（起点脏 2 / git 读不到 0）」，**不许**说「没有可用动作」（它会与同屏的 N161 那行互相打脸）",
-  /被起点状态挡下/.test(a189) && /起点脏 2 \/ git 读不到 0/.test(a189) && /不是「没有可用动作」/.test(a189) && !/而\*\*没有可用动作\*\*/.test(a189), a189.slice(0, 170));
-chk("★ N189：只有 `droppedGitUnsafe` 非空（git 中途读不到）⇒ 同样归「被起点挡下」，且两个计数各自如实（0 / 2）",
+chk("★ N195：`plan=[]` 但 `droppedByDirty` 非空 ⇒ 必须说「**动作被起点状态挡下**（起点脏 2 **条** / git 读不到 0 **条**）」——⚠ 单位必须写出来：同屏下行说的是「起点脏 2 **轮**」，同一段里两个「起点脏 N」不同量纲会让人（和 agent）读串",
+  /被起点状态挡下/.test(a189) && /起点脏 2 条 \/ git 读不到 0 条/.test(a189) && /不是「没有可用动作」/.test(a189) && !/而\*\*没有可用动作\*\*/.test(a189), a189.slice(0, 170));
+chk("★ N189/N195：只有 `droppedGitUnsafe` 非空（git 中途读不到）⇒ 同样归「被起点挡下」，且两个计数各自如实（0 条 / 2 条）",
   (() => { const a = agg143({ plan: [], executed: [], droppedByDirty: [], droppedGitUnsafe: ["a", "b"] });
-    return /被起点状态挡下/.test(a) && /起点脏 0 \/ git 读不到 2/.test(a) && !/而\*\*没有可用动作\*\*/.test(a); })());
+    return /被起点状态挡下/.test(a) && /起点脏 0 条 \/ git 读不到 2 条/.test(a) && !/而\*\*没有可用动作\*\*/.test(a); })());
 chk("★ N189（真台账不变量，不依赖生产数据长什么样）：**若**最近一轮 blocked 的 `droppedByDirty|droppedGitUnsafe` 非空 ⇒ 聚合面不许出现旧句「而**没有可用动作**」",
   (() => { let led = null; try { led = require(P("src", "core", "loop_core.js")).loadLedger(require(P("data_root.js")).DATA, { readOnly: true }); } catch (e) { return true; }
     const last = ((led || {}).rounds || []).filter(r => r.phase === "blocked").slice(-1)[0];
