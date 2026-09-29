@@ -736,5 +736,32 @@ chk("★ N171（真台账）：`flow.missing-old` / `flow.missing-recent` 已不
     "死 pid=" + JSON.stringify({ alive: s201dead.alive, stale: s201dead.stale }) + " / 活 pid=" + JSON.stringify({ alive: s201live.alive, stale: s201live.stale }));
   fs.rmSync(dir201, { recursive: true, force: true });
 
+  /* ══════════════════════════════════════════════════════════════════════════
+   * ★ N213 · `flow.carried` 的判据分档：**日历判不了时不许说「是交易日」**
+   * 实测（2026-09-29 真状态）：`flowLatest.calSrc = "日历不可用 ⇒ 无标记"`（交易日历末日 09-28、存档 09-29）
+   *   而旧文案紧接着写「当天**是交易日**却几乎全搬移」⇒ **同一句证据自相矛盾**：前面说日历判不了、
+   *   后面拿"是交易日"当结论。读它的人（运维 agent / 人）会以为判据搞错了，而真相是
+   *   「是否交易日判不了，但 929/929 全搬移 + flowSources 全 none ⇒ 当天确实没取到真资金流」。
+   * 四档各要说得住；⚠ 只认**正面证据**（没有「日历：交易日」就不许下那个结论）。 */
+  {
+    const CC = require(P("src", "core", "loop_diag_conds.js"));
+    const mk213 = (nonTrade, calSrc) => ({ flowLatest: { date: "20260929", rows: 929, carried: 929, nonTrade: nonTrade, calSrc: calSrc, flowSources: { eastmoney: 0, sina: 0, none: 929 } } });
+    const cases213 = [["日历：交易日", false, "tradingday"], ["日历：非交易日", true, "nontrade-cal"],
+      ["日历不可用 ⇒ 存档自标", true, "nontrade-arch"], ["日历不可用 ⇒ 无标记", false, "undecidable"], ["（未标）", false, "undecidable"], ["", false, "undecidable"]];
+    const bad213 = cases213.filter(x => CC.flowCarriedCase(mk213(x[1], x[0])) !== x[2]);
+    chk("★ N213：`flow.carried` 按 `calSrc` 分四档（交易日 / 日历判非交易日 / 日历判不了但存档自标 / **两边都判不了**）",
+      cases213.length >= 5 && bad213.length === 0, bad213.length ? "对不上：" + bad213.map(x => x[0] || "（空）").join("、") : cases213.length + " 个输入都对");
+    const und213 = mk213(false, "日历不可用 ⇒ 无标记");
+    chk("★ N213：判不了的那一档**不许说「是交易日」**，且必须给出判据支持得住的那部分（没取到真资金流）",
+      !/是交易日/.test(CC.flowCarriedTitleNote(und213)) && /判不了/.test(CC.flowCarriedTitleNote(und213)) &&
+      !/是交易日/.test(CC.flowCarriedEvidenceTail(und213)) && /判不了/.test(CC.flowCarriedEvidenceTail(und213)) && /没取到真资金流/.test(CC.flowCarriedEvidenceTail(und213)),
+      CC.flowCarriedTitleNote(und213));
+    chk("★ N213 负向（守卫不许空转）：只有日历**明说**交易日时才许下那个结论；缺来源（空串）与「日历不可用」都必须落进判不了档",
+      /是交易日/.test(CC.flowCarriedEvidenceTail(mk213(false, "日历：交易日"))) &&
+      /判不了/.test(CC.flowCarriedEvidenceTail(mk213(false, ""))) &&
+      !/是交易日/.test(CC.flowCarriedEvidenceTail(mk213(false, "日历不可用 ⇒ 无标记"))),
+      "交易日档=" + CC.flowCarriedCase(mk213(false, "日历：交易日")) + " · 空来源档=" + CC.flowCarriedCase(mk213(false, "")));
+  }
+
   H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

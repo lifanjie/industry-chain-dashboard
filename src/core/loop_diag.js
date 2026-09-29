@@ -17,7 +17,7 @@ const LEVEL_RANK = { blocker: 0, warn: 1, info: 2 };
 
 /* ★ N122：规则用的**叶子小工具**已搬进 `loop_diag_conds.js`（本文件贴死长度棘轮 378+5 ⇒ 只剩 1 行余量）。
  *   这里只 `require` 回来再导出 ⇒ `RULES` 里的用法与对外的 `DG.*` 面**一字未改**。 */
-const { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, stepOf, stepLabel } = require("./loop_diag_conds.js");
+const { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedTitleNote, flowCarriedEvidenceTail, stepOf, stepLabel } = require("./loop_diag_conds.js");
 /* ★ N115：探活结果的**唯一文案源**已挪到 `loop_health.js`（本文件贴死长度棘轮；探活本身也在那儿）。 */
 const { healthProbeText } = require("./loop_health.js");
 
@@ -52,8 +52,8 @@ const RULES = [
     /* ★ N11：**非交易日**快照的搬移是正常的（周末/节假日没有当天新报价 ⇒ 不可能有当天资金流）。
      *   旧实现一律报 warn 并请 agent ⇒ **每个周末必命中**（实测 0925/0926/0927 全是 929/929 carried）。 */
     levelOf: (obs) => (isNonTrade(obs) ? "info" : "warn"),
-    title: (obs) => "最新存档日 " + obs.flowLatest.date + " 有 " + pct(obs.flowLatest.carried, obs.flowLatest.rows) + "% 行是**搬移口径**" + (isNonTrade(obs) ? "（**非交易日快照** ⇒ 正常，不是数据问题）" : "（mainFlow 来自更早的日期）"),
-    evidence: (obs) => "carried " + obs.flowLatest.carried + "/" + obs.flowLatest.rows + "；flowSources=" + JSON.stringify(obs.flowLatest.flowSources) + "；判据来源：" + (obs.flowLatest.calSrc || "（未标）") + (isNonTrade(obs) ? " ⇒ 当天没有新报价，搬移是不可能避免的" : " ⇒ 当天**是交易日**却几乎全搬移，行数看着 100% 覆盖、其实没真取到资金流（只看行数的体检看不见这件事）"),
+    title: (obs) => "最新存档日 " + obs.flowLatest.date + " 有 " + pct(obs.flowLatest.carried, obs.flowLatest.rows) + "% 行是**搬移口径**" + flowCarriedTitleNote(obs),
+    evidence: (obs) => "carried " + obs.flowLatest.carried + "/" + obs.flowLatest.rows + "；flowSources=" + JSON.stringify(obs.flowLatest.flowSources) + "；判据来源：" + (obs.flowLatest.calSrc || "（未标）") + flowCarriedEvidenceTail(obs),
     actions: (obs) => (isNonTrade(obs) ? [] : [{ action: "agent.dossier", args: { topic: "flow-carried" }, why: "口径问题需要判断，不属确定性修复" }])
   },
   {

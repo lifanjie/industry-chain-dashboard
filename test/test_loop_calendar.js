@@ -90,9 +90,10 @@ chk("★ N11：周末快照自标 `nonTrade` ⇒ true；真交易日（两个信
 /* 真数据兜底：最新存档日若自标非交易日，就不许再报 warn / 带动作 */
 const realObs2 = OB.observe({ dir: DATA, days: 30, recentDays: 7, now: Date.now() }, {});
 const realCarried = DG.diagnose(realObs2, Object.assign({}, F.CTX_OK, { withPicks: false })).issues.filter(i => i.id === "flow.carried")[0];
-chk("★ N11（真数据）：最新存档日是**非交易日快照** ⇒ `flow.carried` 不许是 warn、不许带动作",
+chk("★ N11（真数据）：**若**最新存档日自标非交易日 ⇒ `flow.carried` 不许是 warn、不许带动作（自标为否时本条**无从判** —— 实际状态见消息）",
   !(realObs2.flowLatest && realObs2.flowLatest.nonTrade) || !realCarried || (realCarried.level !== "warn" && realCarried.actions.length === 0),
-  "最新存档日 " + (realObs2.flowLatest || {}).date + " · nonTrade=" + !!((realObs2.flowLatest || {}).nonTrade));
+  "最新存档日 " + (realObs2.flowLatest || {}).date + " · nonTrade=" + !!((realObs2.flowLatest || {}).nonTrade) +
+  (((realObs2.flowLatest || {}).nonTrade) ? "" : "（不在这一档 ⇒ 判不了；这一档由上面构造夹具那三条在判）"));
 
 /* =========================================================================
  * N12. 非交易日的判据改用**独立交易日历**（不再只信存档自己打的标）

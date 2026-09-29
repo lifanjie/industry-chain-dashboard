@@ -27,7 +27,33 @@ function broadGap(g) { const rows = (g.coverage && g.coverage.have) || g.rows ||
 const recentBroad = (obs) => recentGaps(obs).filter(broadGap);
 /* 非交易日快照（`nonTrade` 由 loop_observe.dayStats 判：存档自标 `nonTrade` 或自报 date 早于文件名） */
 const isNonTrade = (obs) => !!(obs.flowLatest && obs.flowLatest.nonTrade);
+/** ★ N213：`flow.carried` 的**判据分档** —— 日历说它是交易日 / 日历说是非交易日 / **日历只判不了、
+ *  靠存档自标** / **两边都判不了**。第三、四类最容易说错话：`trading_days.nonTradeOf()` 在"日历知识边界
+ *  之外"（实测：日历末日 `2026-09-28` 而存档是 `20260929`）返回 `{nonTrade:存档自标, src:"日历不可用 ⇒ …"}`，
+ *  旧文案却接着写"当天**是交易日**却几乎全搬移" ⇒ **同一句证据自相矛盾**（读它的人会以为判据搞错了）。 */
+function flowCarriedCase(obs) {
+  const l = obs.flowLatest || {}, src = String(l.calSrc || "");
+  /* ⚠ 只认**正面证据**：没有"日历：交易日"这一句就不许说"是交易日"（来源缺失/写法变了 ⇒ 一律判不了） */
+  if (!l.nonTrade) return /日历：交易日/.test(src) ? "tradingday" : "undecidable";
+  return /日历：非交易日/.test(src) ? "nontrade-cal" : "nontrade-arch";
+}
+/** 标题里的括注（四种分档各说各的，**不许**把"判不了"说成"是交易日"） */
+function flowCarriedTitleNote(obs) {
+  return { "tradingday": "（mainFlow 来自更早的日期）",
+    "nontrade-cal": "（**非交易日快照** ⇒ 正常，不是数据问题）",
+    "nontrade-arch": "（**非交易日快照**（存档自标）⇒ 正常，不是数据问题）",
+    "undecidable": "（mainFlow 来自更早的日期；**是否交易日判不了** ⇒ 见证据）" }[flowCarriedCase(obs)];
+}
+/** 证据的结论句：只说**判据支持得住**的那部分（carried/rows 与 flowSources 与"是否交易日"无关） */
+function flowCarriedEvidenceTail(obs) {
+  const l = obs.flowLatest || {}, c = flowCarriedCase(obs);
+  if (c === "tradingday") return " ⇒ 当天**是交易日**却几乎全搬移，行数看着 100% 覆盖、其实没真取到资金流（只看行数的体检看不见这件事）";
+  if (c === "nontrade-cal") return " ⇒ 当天是**非交易日**（日历判）⇒ 没有新报价，搬移是不可能避免的";
+  if (c === "nontrade-arch") return " ⇒ 日历判不了这一天，**存档自标非交易日** ⇒ 按 N11 视为正常（依**存档自标**，日历没确认过）";
+  return " ⇒ **是否交易日判不了**（日历的知识边界之外、存档也没自标）；但 " + l.carried + "/" + l.rows +
+    " 全为搬移口径、flowSources 全 none ⇒ 当天**确实没取到真资金流** —— 这一条与是否交易日无关（先按数据问题看：查上游/降级链）";
+}
 function stepOf(obs, key) { return (obs.products.items.filter(x => x.key === key)[0]) || { key: key }; }
 function stepLabel(obs, key) { return stepOf(obs, key).label || key; }
 
-module.exports = { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, stepOf, stepLabel };
+module.exports = { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedTitleNote, flowCarriedEvidenceTail, stepOf, stepLabel };
