@@ -61,6 +61,12 @@ function dossier(obs, diag, meta) {
   L.push("- 链产物：" + (obs.products ? obs.products.items.map(x => x.key + "=" + (x.ageDays == null ? "缺失" : x.ageDays + "天")).join("、") : "未观测"));
   L.push("- 数据健康：" + (obs.health ? obs.health.level + " · " + obs.health.headline : "**未观测**（服务没跑或没给 --health-url ⇒ 不猜等级）"));
   if (obs.health) L.push("  - " + (obs.health.items || []).filter(x => x.level !== "ok").map(x => "[" + x.level + "] " + x.text).join("\n  - "));
+  /* ★ N202：本地服务那一格也要进证据包 —— 它是**交给 agent 的那份输入**，只在人看行/台账里说就等于没说
+   *   （N150「证据包不带输入」/N186「证据包不带结论」的同一课）。三态与 `loop_core` 人看行、`obs.server` 同源。 */
+  if (obs.server) L.push("- 本地服务：" + (obs.server.stale ? "**旧代码** —— " + obs.server.newer + " 个源码文件比它新（服务起于 " + obs.server.at +
+    "）⇒ `/api/*` 与页面仍在跑旧版、**改了不生效**，要重启（`systemctl restart dashboard` / `node server.js`）"
+    : (obs.server.started ? (obs.server.alive === false ? "**已停**（最后一次启动 " + obs.server.at + "）" : "在跑 · 起于 " + obs.server.at)
+      : "**读不到启动记录**（服务没跑，或跑的是还没有这份记录的旧版本）")));
   L.push("");
   L.push("## 二、诊断出的问题");
   L.push("");

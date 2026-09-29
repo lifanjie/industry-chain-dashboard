@@ -1138,3 +1138,34 @@ hint: … }`（与既有 `stockPayload` 同一句话收口）—— 裸数据根
 
 **还剩什么**：① `test_ai.js` + `test_dashboard.js`（同批，先拆文件/分档）；② `test_constraints.js`（clone 上 `lint` 的 4 处
 **claim 层假红** ⇒ 要人拍板）；③ 待拍板剩两条；④ 上游数据侧与第 46 轮 `failed` 不变。
+
+## 四百〇一、收尾跑了一遍**全套** `test_picks.js`（≈21 分钟）：3 条红 —— 两条是**判据的靶子/前提过期**（N202/N203）（2026-09-29）
+
+**观测量**：全套 ⇒ **✗ 失败 3 项 / ✓ 通过 749 项**（逐节最高耗时：12 方法论 **372s**、11c 大盘基准 **357s**、
+11i4 非重叠 t 85s、11b IC 矩阵 84s、11 拆分面板 75s）。三条红逐条定性（**都不是本轮改动造成的**）：
+
+1. **`✗ test_dashboard RUNTIME 集含 picks_data.js`** —— 判据的正则在找**手抄副本**（`RUNTIME = new Set([… "picks_data.js"`），
+   而 **N183 已经把那份名单删掉**（改成从 `pack_deploy` 的 `RUNTIME_OPTIONAL ∪ NEVER` **派生**）⇒ **靶子没了**；
+   照它字面"修"反而会把 N183 删掉的手抄副本请回来。⇒ 判据改成盯**派生式**（`listOf("RUNTIME_OPTIONAL").concat(listOf("NEVER"))`）
+   ＋ `pack_deploy` 里真有 `data/picks_data.js`（两者都真判，不是只改文案）。
+2. **`✗ 多候选下 mr1 的冻结日…`** —— 旧判据要求 `fresh.days === 0`（"还没有新样本"），而那只在**写下那行那天**成立；
+   今天 mr1 已有**新样本** ⇒ 假红。⇒ 判据只认**冻结日 ＋ 窗口门槛**（新样本窗口不足 ⇒ `passed` 必须为 false），
+   并要求记录与 CFG 的 per-candidate 冻结日一致（**不依赖"今天是哪天"**）。
+3. **`✗ 数据包体积可控（< 214KB）｜ 220 KB`** —— **真增长**（数据/面板驱动）：面板已到 560–575 天、长历史 640 根。
+   分块实测：`split` **31.3KB** · `leftside` **27.2KB** · `tracks` 19.8KB · `promotion` 18.4KB · `ledger` 17.7KB ·
+   `ic` 8.8KB · `walkforwardAll` 8.5KB · `days` 6.8KB · `shortPlan` 6.4KB；文件 **224,986 B**。
+   ⚠ **没有动它**：抬高断言阈值＝抬棘轮（红线）⇒ **交人拍板**（按既有惯例附实测上调，还是先瘦包、瘦哪一块）。
+
+**顺带（N202）**：证据包（交给 agent 的那份输入）补上「**本地服务**」那一格 —— 此前"服务是旧代码"只在**人看行**与
+**台账**里说，而 `loop_brief` 渲染的那份**一个字都没有**（N150「证据包不带输入」/N186「证据包不带结论」的同一课）。
+三态与 `obs.server` 同源：**旧代码**（N 个源码文件比它新 + 重启命令）/ **已停**（最后启动 …）/ 读不到启动记录。
+新守卫进 `test_loop_report.js`（**111 项全通过**，该文件 **800/800** 行）。
+
+**判据命令**：`node test/test_picks.js --only=10` ⇒ **25 项通过** · `--only=11i5` ⇒ **13 项通过** ·
+`node test/test_loop_report.js` ⇒ **111 项** · `npm run check` ⇒ **exit 0**。
+⚠ `test_picks.js` 现在 **4115 = 基线 4110 + 容差 5**（零余量；收尾仍须跑一次不带参数的全套）。
+
+**还剩什么**：① **要用户拍板**：`picks_data.js` 220KB vs 断言 214KB —— 上调（附实测）还是瘦包？② `test_ai.js` +
+`test_dashboard.js`（同批，先拆文件/分档）；③ `test_constraints.js`（clone 上 `lint` 的 4 处 **claim 层假红**）；
+④ 待拍板剩两条（拆 `test_dashboard.js` / CLI 级虚拟仓库）；⑤ 上游数据侧与第 46 轮 `failed` 不变。
+

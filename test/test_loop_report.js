@@ -261,6 +261,7 @@ const pkCov = LB.dossier(obsCov, DG.diagnose(obsCov, F.CTX_OK), { round: 1 });
 chk("★ N33：证据包（交给 agent 的那份）带「交易日覆盖」行，缺的日子在行里点名",
   /- 交易日覆盖：13\/14，\*\*缺 20260924\*\*（另有 3 天在日历外、判不了）；非交易日快照 5 天/.test(pkCov),
   (pkCov.split("\n").filter(l => /交易日覆盖/.test(l))[0] || "").slice(0, 110));
+chk("★ N202：证据包（交给 agent 的那份）也带「本地服务」那一格 —— 旧代码态必须写明「改了不生效 + 要重启」（只在人看行说等于没说）", /- 本地服务：\*\*旧代码\*\*[\s\S]{0,140}改了不生效/.test(LB.dossier(Object.assign({}, F.dayObs(), { server: { started: true, at: "2026-09-29T00:34:06.000Z", pid: 1, alive: true, newer: 3, stale: true } }), DG.diagnose(F.dayObs(), F.CTX_OK), { round: 1 })));
 const tmp33 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep33-"));
 try {
   const d33 = path.join(tmp33, "data"); fs.mkdirSync(path.join(d33, "history"), { recursive: true });

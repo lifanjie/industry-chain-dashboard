@@ -1048,7 +1048,7 @@ if (want("10. 登记一致性（漏一处会让守卫静默失效）")) {
   chk("pack_deploy：TOOLS 含 test_picks.js", /"test\/test_picks\.js"/.test(pack));
   chk("test_dashboard FRONTEND_JS 含 picks_view.js", tst.indexOf('"picks_view.js"') >= 0);
   chk("test_dashboard 的四处自检正则已覆盖 picks_view", /picks_view/.test((tst.match(/const split=tags\.filter\(f=>\/\^\(([^)]+)\)/) || [])[1] || ""));
-  chk("test_dashboard RUNTIME 集含 picks_data.js（否则白名单条目必须有文件会红）", /RUNTIME = new Set\(\[[^\]]*"picks_data\.js"/.test(tst));
+  chk("★ N203：`test_dashboard` 的 RUNTIME 集**从 `pack_deploy` 派生**（N183 之后不再手抄副本）且 `picks_data.js` 在 `RUNTIME_OPTIONAL` 里", /const RUNTIME = new Set\(listOf\("RUNTIME_OPTIONAL"\)\.concat\(listOf\("NEVER"\)\)\)/.test(tst) && /"data\/picks_data\.js"/.test(pack));
   chk("test_dashboard 部署懒加载可达性列表含 picks_data.js", /"\/picks_data\.js"/.test(tst));
   chk("test_dashboard 数据新鲜度列表含 picks_data.js", /const fresh = \[[^\]]*"picks_data\.js"/.test(tst));
   chk("test_split_modules SPLIT 正则已覆盖 picks_view", /picks_view/.test(tsm));
@@ -3545,10 +3545,11 @@ const getJSON = u => new Promise((res, rej) => {
         all[0].variant === wf.variant && all[0].train.mean === wf.train.mean &&
         all.map(x => x.variant).join(",") === PC.CFG.WALKFORWARD.candidates.map(c => c.variant).join(","),
         all.map(x => x.variant + ":" + x.train.mean + "%").join(" "));
-      chk("★ 多候选下 mr1 的冻结日 = 生成它那段面板的末日（此后每天都算纯新样本）",
+      chk("★ N203：多候选下 mr1 的冻结日 = 生成它那段面板的末日（此后每天都算纯新样本）；判据只认**冻结日 + 窗口门槛**——不许要求「新样本天数 == 0」（那只是写下这行那天的状态：实测 2026-09-29 已有新样本 ⇒ 旧写法假红）",
         (function () {
           const m = all.filter(x => x.variant === "mr1")[0];
-          return !!m && m.frozenAt === "2026-09-17" && m.fresh.days === 0 && m.passed === false;
+          return !!m && m.frozenAt === "2026-09-17" && ((PC.CFG.WALKFORWARD.candidates || []).filter(x => x.variant === "mr1")[0] || {}).frozenAt === m.frozenAt && m.fresh.days >= 0 &&
+            (m.fresh.indep == null || m.fresh.indep >= PC.CFG.WALKFORWARD.minWindows || m.passed === false);
         })(),
         (function () {
           const m = all.filter(x => x.variant === "mr1")[0];
