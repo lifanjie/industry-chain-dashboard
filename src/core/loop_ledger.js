@@ -588,9 +588,16 @@ function attentionItems(led, opts) {
      *   判据只认**台账里已有的证据**：`plan` 非空 ⇒ 动作**存在**；`executed` 的 `status`/`wait` 说它在等谁。 */
     const pend = (b1.executed || []).filter(x => x && (x.status === "pending" || x.status === "deferred" || x.status === "skipped"));
     const wc = waitCountsOf(pend);   /* ★ N152：**按类别分开数**（旧文案把混着几种成因的 N 个全说成在等某一种） */
+    /* ★ N189：**被起点状态挡下**也必须算一种成因 —— N143 只看 `plan`，而起点脏 / git 读不到时 R2 会把动作
+     *   从 `plan` 里拿掉（`plan=[]` 但 `droppedByDirty`/`droppedGitUnsafe` 非空）⇒ 那几轮被说成"没有可用动作"，
+     *   而**同一屏下面那行**正说着「**不是「没有可用动作」**」。实测（真台账第 40/44/48 轮）：
+     *   `plan=[]` 且 `droppedByDirty` = **2/2/3** 条 ⇒ 聚合句印的是"没有可用动作"（假的）。 */
+    const dDirty = (b1.droppedByDirty || []).length, dGit = (b1.droppedGitUnsafe || []).length;
     const why1 = (b1.plan || []).length
       ? "有 blocker 而**它那一轮一个动作都没做成**：" + (pend.length ? pend.length + " 个（" + wc.join(" · ") + "）" : "没有动作被执行")
-      : "有 blocker 而**没有可用动作**";
+      : (dDirty || dGit)
+        ? "有 blocker 而**它那一轮的动作被起点状态挡下**（起点脏 " + dDirty + " / git 读不到 " + dGit + "）—— **不是「没有可用动作」**"
+        : "有 blocker 而**没有可用动作**";
     need.push("最近 " + win.length + " 轮里有 " + blk.length + " 轮 `blocked`（" + why1 + " ⇒ 不是收敛、需要人/agent）：最近第 " +
       roundLabel(b1) + " 轮" + bn);
   }
