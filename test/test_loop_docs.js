@@ -294,6 +294,40 @@ chk("★ N139 自测（守卫不许空转）：合成一份**完全合形状**�
   cmpShape(obsSpec139, deep139).extra.length === 1 && /daysWithGaps\[\]\.oops/.test(cmpShape(obsSpec139, deep139).extra[0]),
   "合成基准：" + brief139(cmpShape(obsSpec139, base139)) + " / 少键：" + JSON.stringify(cmpShape(obsSpec139, drop139).missing) + " / 多键：" + JSON.stringify(cmpShape(obsSpec139, extra139).extra) + " / 深层多键：" + JSON.stringify(cmpShape(obsSpec139, deep139).extra));
 
+/* ---------------- 8. `--once --json` 顶层 = 「退出码的解释」：文档那份清单也必须有门（N220） ----------------
+ * 为什么加：§5 只盯 `--status --json`（N82），而**这一块**（文档里那句「一轮运行的 `--json` 顶层 = 退出码的解释」）
+ *   此前**没有任何门** —— 实测全仓 `grep hardDataFail test/` **0 处**：那四个计数只活在这段文档与 `scripts/loop.js`
+ *   那行 `console.log` 里，改键名 / 加键都能**静默漂移**（文档自己写着"改这一块要同时改 §4 的 N97 三连"，
+ *   可 N97 只核 `ledgerNotWritten` 一个键）。N220 顺手把 `exitCode` 加进这一块：人看面 N219 已经印了那个码，
+ *   机器面此前还得让消费者按散文自己重算一遍（= 第三份实现）。 */
+sec("8. §七 的「一轮运行的 `--json` 顶层 = 退出码的解释」块必须与**实际键集**逐个一致（N220 —— §5 只核了 `--status --json`）");
+/** 唯一实现：从文档里取那一块（以「退出码的解释」为锚，花括号里就是键清单），与真实输出比集合。 */
+function docEnvelopeKeys(docText) {
+  const at = docText.indexOf("退出码的解释");
+  if (at < 0) return null;
+  const m = docText.slice(at, at + 1500).match(/\{([^{}]*)\}/);
+  if (!m) return null;
+  return m[1].split(",").map(s => s.trim()).filter(s => /^[A-Za-z_][A-Za-z0-9_]*$/.test(s));
+}
+const docEnv220 = docEnvelopeKeys(docText) || [];
+const tmpDir220 = fs.mkdtempSync(path.join(os.tmpdir(), "loopdocs220-"));
+let liveEnv220 = [];
+try {
+  const r = require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--once", "--dry", "--json", "--dir=" + tmpDir220], { encoding: "utf8" });
+  liveEnv220 = Object.keys(JSON.parse(r.stdout));
+} catch (e) { liveEnv220 = []; }
+try { fs.rmSync(tmpDir220, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+const miss220 = liveEnv220.filter(k => docEnv220.indexOf(k) < 0), extra220 = docEnv220.filter(k => liveEnv220.indexOf(k) < 0);
+chk("★ N220：文档那一块的键与实际 `--once --json` 顶层键**集合完全一致**（少写 ⇒ 照它读的人静默读不到新字段；多写 ⇒ 承诺一个不存在的键），两侧都 ≥8 个（守卫不许空转）",
+  docEnv220.length >= 8 && liveEnv220.length >= 8 && miss220.length === 0 && extra220.length === 0,
+  "文档 " + docEnv220.length + " 个 / 实际 " + liveEnv220.length + " 个" + (miss220.length ? " / **文档缺**：" + miss220.join(",") : "") + (extra220.length ? " / **文档多**：" + extra220.join(",") : ""));
+chk("★ N220 自测（守卫不许空转）：解析器读**合成**那份缺 `exitCode` 的文档必须判出缺键；且 `exitCode` 真的在**实际**载荷里（否则上面那条只是「两边都少」）",
+  (() => {
+    const k = docEnvelopeKeys("退出码的解释\n{rounds, blocked, unsafe}");
+    return !!k && JSON.stringify(k) === JSON.stringify(["rounds", "blocked", "unsafe"]) && k.indexOf("exitCode") < 0 && liveEnv220.indexOf("exitCode") >= 0;
+  })(),
+  "合成文档解析出 " + JSON.stringify(docEnvelopeKeys("退出码的解释\n{rounds, blocked, unsafe}")) + " / 实际载荷含 exitCode=" + (liveEnv220.indexOf("exitCode") >= 0));
+
 /* ---------------- 9. `--dry` 的退出码：**五个面**（N187） ---------------- */
 sec("9. `--dry` 退出码的说法：五个面都必须写全**两类**可判定情形（N187）");
 /* 来历（2026-09-29）：那句话写在五处 —— CLI `--help` / 方案 §五 / 方案 §九 N46 叙事 / `AGENTS.md` / **`docs/deploy.md` 的 systemd unit 注释**。

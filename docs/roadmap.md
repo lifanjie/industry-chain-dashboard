@@ -1385,3 +1385,38 @@ PS 重定向 + `--json` ⇒ **四种一致 = 0**；再连打 **15 次**（每次
 **还剩什么**：① CLI 级虚拟仓库那条待拍板；② `test_loop_ledger_facts.js` / `test_loop_ledger_view.js` / `test_loop_report.js` 800 行硬顶；
 ③ `test_cyq.js` 手工档那 2 处数据条件 `skipCheck`；④ 上游数据侧不变；⑤ JSON 机器面的等待项那一档（N218 留的）；
 ⑥ `assert-counts` 提示两条棘轮偏松（`test_loop_manual_cli.js` 基线 25 实测 31、`test_data_state_counts.js` 5 → 18）—— 收紧要写门禁基线，**待授权**。
+
+## 四百一十五、文档管那块 `--json` 顶层叫「退出码的解释」，可它**自己不含那个码**、而且**全仓没有门**核它（N220）（2026-09-29）
+
+**起点（本轮观察）**：`node scripts/loop.js --once --dry --health-session=auto` ⇒ 第 49 轮 · 诊断 **6 条**（blocker 0 / warn 2 / info 4）·
+计划 **3 个动作**（全是 `agent.dossier`）· 退出码 **0**（含 N219 的新行：理由点名「计划全是注定 pending 的 `agent.*`」）；
+`npm run loop:status` ⇒ 台账 **48 轮** · 需要人工确认 **4 项** · 最近 10 轮 = 9 `blocked` + 1 `failed`。
+
+**怎么发现的**：顺着 N219（退出码的**唯一实现**）去核对文档那一块 —— 方案 §七 有一节叫
+「**一轮运行的 `--json` 顶层 = 「退出码的解释」**」，列着 `{rounds, blocked, unsafe, failed, hardDataFail, ledgerNotWritten, parkedRounds, conflicts}`。
+两个问题：
+① **它不含那个码本身**：想要那个数的人（cron / 外部 agent）只能按那段**散文**（`failed || ledgerNotWritten || unsafe || hardDataFail` ⇒ 1、
+`blocked` ⇒ 4）**自己再实现一遍** —— 而 N219 刚把这条规则收敛成 `loop_phase.exitCodeOf()` 的**唯一实现** ⇒ 散文那一份就是**第三份**；
+② **这一块没有任何机器门**：§5 的 N82 只对拍 `--status --json` 的键集；对这块，**全仓 `grep hardDataFail test/` 实测 0 处** ——
+那四个计数只活在文档与 `scripts/loop.js` 那行 `console.log` 里，改键名 / 加键都能**静默漂移**
+（文档自己写着「改这一块要同时改 `test_loop_cli.js` §4 的 N97 三连」，可 N97 三连只核 `ledgerNotWritten` **一个**键）。
+
+**修法**：
+· `scripts/loop.js`：退出码的三档输入**只组装一次**（`const buckets = {...}`，人看面与 `--json` 面共用），
+`--json` 顶层新增 `exitCode`（与 `return` 同一个 `phaseMod.exitCodeOf(buckets)`）；
+· 方案 §七 那一块：键清单补 `exitCode`，并写清它是**批级**的（`--rounds=N` 覆盖整批，不是"某一轮的码"）、
+以及它存在的理由（消费者不必按散文重算）+ 判据指路。
+
+**实测**（`--once --dry --json`，空数据根 / 同根 `--skip=data.chain-step`；退出码用 `spawnSync().status` 取，不经管道）：
+载荷键 **9 个** = `rounds, blocked, unsafe, failed, hardDataFail, ledgerNotWritten, parkedRounds, conflicts, exitCode`；
+空根 ⇒ `exitCode 0`（真码 0）；`--skip=data.chain-step`（计划被挡空而 blocker 还在）⇒ `exitCode 4`、`blocked 1`（真码 4）。
+
+**判据**：`test/test_loop_docs.js` 新增 §8 两条 —— ①文档那一块的键与实际 `--once --json` 顶层键**集合完全一致**
+（两侧都 ≥8；少写 = 照它读的人静默读不到、多写 = 承诺一个不存在的键）；②**自测**：解析器读**合成**的缺 `exitCode` 文档必须判出缺键，
+且 `exitCode` 真的在实际载荷里（否则"两边都少"会让第①条恒真）⇒ 该套件 **20 → 22 项**。
+`test/test_loop_cli.js` §33 加一条：`--json` 顶层的 `exitCode` 必须**等于进程真实退出码**（两个夹具 0 与 4，4 那档还要 `blocked:1`
+—— 写死 0 的实现会被当场抓住）⇒ 该套件 **34 → 35 项**。
+
+**还剩什么**：① CLI 级虚拟仓库那条待拍板；② `test_loop_ledger_facts.js` / `test_loop_ledger_view.js` / `test_loop_report.js` 800 行硬顶；
+③ `test_cyq.js` 手工档那 2 处数据条件 `skipCheck`；④ 上游数据侧不变；⑤ JSON 机器面「等待项那一档」（N218 留的：`hints` 键仍缺 —— 实测 `--once --json` 整份输出里 `hints` 字样 **0 处**；不过 `waits`/`executed[].wait` 已带各动作的等待原因，价值待重估）；
+⑥ `assert-counts` 提示 **3** 条棘轮偏松（`test_loop_cli.js` 29→35、`test_loop_manual_cli.js` 25→31、`test_data_state_counts.js` 5→18）—— 收紧要写门禁基线，**待授权**。

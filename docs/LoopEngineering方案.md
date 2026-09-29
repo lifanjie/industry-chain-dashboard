@@ -336,12 +336,17 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   `loop_log.json` 做成**同名目录**（rename 必失败）⇒ `--once --json` 退出码 **1**，而
   `blocked/unsafe/failed/hardDataFail` **全 0**、载荷里没有任何字段能说出"为什么非 0"，
   人看那面却有 `✗ N 轮的台账没写成（第 X 轮）：…`）：
-  `{rounds, blocked, unsafe, failed, hardDataFail, ledgerNotWritten, parkedRounds, conflicts}`
+  `{rounds, blocked, unsafe, failed, hardDataFail, ledgerNotWritten, parkedRounds, conflicts, exitCode}`
   ⚠ **`ledgerNotWritten` 与 `failed` 不是一回事**：`record()` 在**相位派生之前**就落盘，台账写失败
   **不改变** `phase`（实测同一轮 `phase=blocked`、`failed=0`）⇒ 少了这一格，那条退出码路径在机器面上
   **没有解释**。⚠ 退出码 = `failed || ledgerNotWritten || unsafe || hardDataFail` ⇒ 非 0 时顶层**至少有一格非 0**；
   `blocked` 是"我修不了"（退出码 4），与上面那几个**并列而不是包含**。
-  ⚠ 改这一块要同时改 `test/test_loop_cli.js` §4 的 N97 三连（计数 ↔ 退出码 ↔ 人看面的轮号）。
+  ★ **N220：`exitCode` 就是这个码本身**（0 / 1 / 4）—— 此前这一块只有上面那句**散文**写着合成规则，
+  消费者（cron / 外部 agent）想拿到那个数就得**自己再实现一遍**（= 第三份实现，而 N219 刚把这条规则收敛进
+  `loop_phase.exitCodeOf()`）。⚠ 它是**批级**的：`--rounds=N` 时覆盖这一批的全部轮次，不是"某一轮的码"。
+  ⚠ 改这一块要同时改 `test/test_loop_cli.js` §4 的 N97 三连与 §33 的 N219/N220 两条（计数 ↔ 退出码 ↔ 人看面的轮号），
+  以及 `test/test_loop_docs.js` §8 的**键集对拍**（文档清单 ↔ 实际输出的键集合完全一致，与 §5 对 `--status --json` 同源
+  —— 此前这一块**没有任何门**：实测全仓 grep `hardDataFail` **0 处**，它只活在这段文档与那行 `console.log` 里）。
 
 ## 八、怎么跑
 
@@ -1092,6 +1097,18 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N220（文档管 `--once --json` 顶层叫「退出码的解释」，可它**自己不含那个码**、而且**全仓没有门**核它；2026-09-29）**：
+  顺着 N219（退出码的唯一实现）核对方案 §七 那一块时发现两件事：① 它列着
+  `{rounds, blocked, unsafe, failed, hardDataFail, ledgerNotWritten, parkedRounds, conflicts}`，**不含那个码本身** ⇒
+  想要那个数的人（cron / 外部 agent）只能按那段**散文**自己再实现一遍（`failed || ledgerNotWritten || unsafe || hardDataFail` ⇒ 1、
+  `blocked` ⇒ 4）—— 而 N219 刚把这条规则收敛进 `loop_phase.exitCodeOf()`（散文那份就是**第三份实现**）；
+  ② 这一块**没有任何机器门**（§5 的 N82 只对拍 `--status --json`；**全仓 `grep hardDataFail test/` 实测 0 处** ⇒ 改键名/加键都静默漂移）。
+  修法：`scripts/loop.js` 的退出码输入**只组装一次**（`buckets`，人看面 + `--json` 面共用），`--json` 顶层新增 `exitCode`
+  （与 `return` 同一个 `exitCodeOf`）；方案 §七 那一块补 `exitCode` + 说明它是**批级**的（`--rounds=N` 覆盖整批）+ 判据指路。
+  实测（`--once --dry --json`）：载荷键 **9 个**；空根 ⇒ `exitCode 0`（真码 0）；同根 `--skip=data.chain-step`（计划挡空而 blocker 还在）
+  ⇒ `exitCode 4` + `blocked 1`（真码 4）。
+  判据：`test_loop_docs.js` §8 两条（文档清单 ↔ 实际键集**集合完全一致**，两侧 ≥8；解析器自测：缺 `exitCode` 的合成文档必须判出缺键）
+  ⇒ **20 → 22 项**；`test_loop_cli.js` §33 加一条（`exitCode` == 进程真退出码，夹具 0 与 4，4 那档还要 `blocked:1`）⇒ **34 → 35 项**；`lint` ✓；`constraints --check` ✓。
 - **N219（退出码**在日志里不印**、合成还写了**两遍** ⇒ 上一轮那个读错的「4」事后无法归因；2026-09-29）**：
   起点：`--once --dry --health-session=auto` ⇒ 第 49 轮 · 诊断 6 条（blocker 0 / warn 2 / info 4）· 计划 3 条 `agent.dossier` · 退出码 **0**。
   上一轮我把同一状态的码先读成 0、又"更正"成 4 ⇒ 本轮**四种方法**（`spawnSync` / `cmd` / PS 重定向 / PS 重定向+`--json`）

@@ -312,6 +312,13 @@ chk("★ N219（端到端，不依赖生产数据）：日志里印的退出码�
 chk("★ N219 负向（判据不许空转）：`exitLine219()` 对**没有那行**的输出必须判「取不到」（不许把任意输出都读成一个 0）",
   exitLine219("（这份日志里没有那一行）") === null && exitLine219("") === null && !!exitLine219("  → 退出码 4：x"),
   "无行→" + JSON.stringify(exitLine219("没有这行")) + " / 合成行→" + JSON.stringify(exitLine219("  → 退出码 4：x")));
+/* ★ N220：`--json` 那一面也要给出**码本身**（文档管这块叫「退出码的解释」，可它此前不含那个码 ⇒ 消费者得按散文
+ *   自己重算一遍）。这里只核"与真退出码一致"，键集对拍在 `test_loop_docs.js` §8。 */
+const jZ220 = parseJson(run(["--once", "--dry", "--json", "--dir=" + dEmpty]).stdout);
+const rB220 = run(["--once", "--dry", "--json", "--dir=" + dEmpty, "--skip=data.chain-step"]), jB220 = parseJson(rB220.stdout);
+chk("★ N220：`--once --json` 顶层必须带 `exitCode` 且**等于进程真实退出码**（两个夹具：0 与 4；写死 0 的实现会被 4 那一档当场抓住），4 那一档还要 `blocked:1`",
+  !!jZ220 && !!jB220 && jZ220.exitCode === 0 && rB220.status === 4 && jB220.exitCode === 4 && jB220.blocked === 1,
+  "真码 0/" + rB220.status + " · 载荷 " + JSON.stringify(jZ220 && jZ220.exitCode) + "/" + JSON.stringify(jB220 && jB220.exitCode) + " · blocked=" + (jB220 && jB220.blocked));
 
 /* ---------------- 30. 本节已搬到 `test/test_loop_ledger_facts.js`（N99：那一类判据数的是"从盘上读到的事实"，与命令面分开） ---------------- */
 /* ---------------- 31. 本节已搬到 `test/test_loop_ledger_facts.js`（N99：那一类判据数的是"从盘上读到的事实"，与命令面分开） ---------------- */

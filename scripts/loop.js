@@ -861,7 +861,15 @@ async function main() {
    *   否则"读台账的人"会把一份**缺轮**的运行历史当成全部（§N77 只在 `--status` 那一面说了）。 */
   const cfNow = conflictFacts(o.dir, core.loadLedger(o.dir, { readOnly: true }).rounds);   /* ★ N81：汇总只为读数 ⇒ 只读 */
 
+  /* ★ N219/N220：退出码的输入**只在这里组装一次**（人看面 + `--json` 顶层共用）；码本身由
+   *   `loop_phase.exitCodeOf()` 判（唯一实现），`dryBlocked` 只给人话理由用。 */
+  const buckets = { failed: failed.length, ledgerBad: ledgerBad.length, unsafe: unsafe.length, hardData: hardData.length, blocked: blocked.length };
+
   if (o.json) {
+    /* ★ N220：这个顶层块在文档里叫「**退出码的解释**」，可是**它自己不含那个码** —— 消费者要按 §七 的散文
+     *   （`failed || ledgerNotWritten || unsafe || hardDataFail` ⇒ 1；`blocked` ⇒ 4）自己重算一遍 = 第三份实现。
+     *   这里与 `return` 用**同一个** `exitCodeOf()`，把码本身也交出去（N219 已经把码印进了人看面）。 */
+    const codeJ = phaseMod.exitCodeOf(buckets);
     console.log(JSON.stringify({
       rounds: results, blocked: blocked.length, unsafe: unsafe.length,
       failed: failed.length, hardDataFail: hardData.length,
@@ -872,11 +880,12 @@ async function main() {
        *   ⚠ 它与 `failed` **不是一回事**：`record()` 在相位派生**之前**就落盘，台账失败不改变 `phase`
        *   （实测：同一轮 `phase=blocked`、`failed=0`）⇒ 少了这一格，那条退出码路径在机器面上**没有解释**。 */
       ledgerNotWritten: ledgerBad.length,
-      parkedRounds: cfNow.rounds, conflicts: cfNow.files.length
+      parkedRounds: cfNow.rounds, conflicts: cfNow.files.length,
+      exitCode: codeJ
     }, null, 2));
     /* ★ N219：退出码的合成本来在上面这条与下面的汇总里**各写一遍**（逐字相同）⇒ 收敛到 `loop_phase.exitCodeOf()`
      *   （唯一实现）：机器面与人看面从此不可能对同一个状态给出不同的码。 */
-    return phaseMod.exitCodeOf({ failed: failed.length, ledgerBad: ledgerBad.length, unsafe: unsafe.length, hardData: hardData.length, blocked: blocked.length });
+    return codeJ;
   }
 
   say("");
@@ -946,11 +955,10 @@ async function main() {
    *   此前一个字都不提它。实测（2026-09-29）：同一状态我用四种方法读退出码得到**两种结果**，而**日志里没有
    *   可对照的数**、也没记当时的 blocker 数 ⇒ 事后**无法归因**（上一轮据此写进文档的那个「4」至今解释不了）。
    *   ⚠ 码与理由都来自 `loop_phase`（与上面 `--json` 分支同一份实现），不在这里另算一份。 */
-  const buckets = { failed: failed.length, ledgerBad: ledgerBad.length, unsafe: unsafe.length, hardData: hardData.length,
-    blocked: blocked.length, dryBlocked: blocked.filter(r => r.phase === "dry").length };
-  const codeOut = phaseMod.exitCodeOf(buckets);
+  const bucketsOut = Object.assign({}, buckets, { dryBlocked: blocked.filter(r => r.phase === "dry").length });
+  const codeOut = phaseMod.exitCodeOf(bucketsOut);
   say("");
-  say("  → 退出码 " + codeOut + "：" + phaseMod.exitReasonOf(codeOut, buckets,
+  say("  → 退出码 " + codeOut + "：" + phaseMod.exitReasonOf(codeOut, bucketsOut,
     results.map(r => phaseMod.planStuck(r, { agentCmd: o.agentCmd })).filter(Boolean)));
   return codeOut;
 }
