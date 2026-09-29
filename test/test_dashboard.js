@@ -1883,11 +1883,22 @@ section("8l. 服务端主动告警（E2-5）+ Web Push 推送（E4-4）");
     "KEY_FILE=" + kfOther + " / 传入=" + pushOther + " / 目录里=" + JSON.stringify(otherList));
   fs.writeFileSync(path.join(pushOther, "vapid_keys.json"), "{\"publicKey\":\"AAAA\",\"privateKey\":\"BBBB\"}", "utf8");
   Push.init(pushOther);
-  const badList = fs.readdirSync(pushOther), fixed = JSON.parse(fs.readFileSync(kfOther, "utf8"));
-  chk("★ N238：坏键文件（截断/手工改过）⇒ **重建**并把旧件留成 `.bad`（此后签名不再抛看不懂的 asn1 错），且不留 `.tmp*`",
-    badList.indexOf("vapid_keys.json.bad") >= 0 && Push.unb64u(fixed.publicKey).length === 65 && Push.unb64u(fixed.privateKey).length === 32 &&
-    badList.every(f => !/\.tmp\d+$/.test(f)),
-    JSON.stringify(badList));
+  /* ★ N244：**判据要轮询到位、失败时还得说得清哪一半没过** —— 这条守卫在 2026-09-30（第 199 轮）的全门里偶发红过 1 次
+   *   （6 次全门 1 次；定向压测 200 次 0 次），而当时的 detail 只印目录清单（`["vapid_keys.json","vapid_keys.json.bad"]`
+   *   两项都在 ⇒ 看不出失败的是「新键长度」还是「残渣」）⇒ 只能靠猜。现在：① 最多轮询 **1 秒**（Windows 上 rename
+   *   会被 AV/占用短暂挡住，读到一半的现场也会自己稳定）；② detail 逐项印（目录 / 新旧键长度 / `.bad` / `.tmp`）。
+   *   **判据一个字没放松**：只是把"读一次就定生死"换成"给它一秒到位"。 */
+  const keyState244 = () => {
+    let list = [], lens = null, err = null;
+    try { list = fs.readdirSync(pushOther); const j = JSON.parse(fs.readFileSync(kfOther, "utf8")); lens = [Push.unb64u(j.publicKey).length, Push.unb64u(j.privateKey).length]; } catch (e) { err = e.message; }
+    return { list: list, lens: lens, err: err, bad: list.indexOf("vapid_keys.json.bad") >= 0, tmp: list.filter(f => /\.tmp\d+$/.test(f)) };
+  };
+  const ok244 = (s) => s.bad && !!s.lens && s.lens[0] === 65 && s.lens[1] === 32 && !s.tmp.length && !s.err;
+  let st244 = keyState244();
+  for (let i = 0; i < 20 && !ok244(st244); i++) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50); st244 = keyState244(); }
+  chk("★ N238：坏键文件（截断/手工改过）⇒ **重建**并把旧件留成 `.bad`（此后签名不再抛看不懂的 asn1 错），且不留 `.tmp*`（★ N244：判据轮询 ≤1 秒到位、detail 逐项印）",
+    ok244(st244),
+    "目录=" + JSON.stringify(st244.list) + " · 新键长度=" + JSON.stringify(st244.lens) + " · .bad=" + st244.bad + " · .tmp=" + JSON.stringify(st244.tmp) + (st244.err ? " · err=" + st244.err : ""));
 
   /* ---- 订阅表：按 endpoint 去重、可删除 ---- */
   const AS = require(path.join(DIR, "src", "server", "alerts_server.js"));

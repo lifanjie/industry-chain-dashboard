@@ -112,9 +112,11 @@ const RULES = [
     id: "chain.product-missing", focus: "data", level: "blocker",
     when: (obs) => !!(obs.products && obs.products.missing.length),
     title: (obs) => obs.products.missing.length + " 个收盘链步骤的产物**一个都不存在**",
+    /* ★ N243：**不许把观测不到的原因写成结论** —— 旧文案写「这些步骤本轮大概率报过 error」，而环路**没有**
+     *   链的运行结果（观测面只有产物 mtime）⇒ "报错"是猜的，读的人会去翻一场不存在的 error。把边界说清。 */
     evidence: (obs) => obs.products.missing.map(k => stepLabel(obs, k) + "(" + k + ")").join("、") +
-      " —— 这些步骤本轮大概率报过 error",
-    actions: (obs) => obs.products.missing.map(k => ({ action: "data.chain-step", args: { step: k }, why: "产物缺失 = 该步没成功过" }))
+      " —— ⚠ 这是「**这个步骤从来没有过产物**」，**不是**「本轮报过 error」的判据：循环**看不到**链的运行结果（观测面只有产物 mtime）；要看 error 得去读链自己的输出",
+    actions: (obs) => obs.products.missing.map(k => ({ action: "data.chain-step", args: { step: k }, why: "产物缺失 = 该步从没成功过（⤷ 为什么没成，循环看不到）" }))
   },
   {
     id: "chain.product-stale", focus: "data", level: "warn",
@@ -133,17 +135,20 @@ const RULES = [
     evidence: (obs) => obs.products.items.filter(x => x.ageDays != null && x.ageDays >= obs.thresholds.staleErrDays)
       .map(x => stepLabel(obs, x.key) + " " + x.ageDays + " 天" + stepEndsText(x, obs)).join("、"),   /* ★ N241：严重超期这一步同样把两端报出来（"跑了一半"在这里更该说清） */
     actions: (obs) => obs.products.items.filter(x => x.ageDays != null && x.ageDays >= obs.thresholds.staleErrDays)
-      .map(x => ({ action: "data.chain-step", args: { step: x.key }, why: "严重超期" }))
+      .map(x => ({ action: "data.chain-step", args: { step: x.key }, why: "严重超期 " + x.ageDays + " 天（≥ 阈值 " + obs.thresholds.staleErrDays + "）⇒ 链实际上没在跑，重跑该步" }))   /* ★ N243：`why` 与其它两条链规则同口径（说清"发生了什么"，不猜成因） */
   },
   {
     id: "chain.step-lag", focus: "robust", level: "warn",
     when: (obs) => !!(obs.products && obs.products.lagging.length),
     title: (obs) => obs.products.lagging.length + " 个步骤落后「最新产物」超过 " + obs.thresholds.lagWarnDays + " 天",
+    /* ★ N243：判据与动作 `why` 都要说清**能判什么、不能判什么** —— 旧文案「专抓『链跑过了但某步被静默跳过』」
+     *   把两种成因里的**一种**写成了结论（另一头是"跑了但没落盘"）；而旧 `why` 只有两个字「掉队」。 */
     evidence: (obs) => obs.products.lagging.map(k => {
       const it = stepOf(obs, k);
       return stepLabel(obs, k) + " 落后 " + it.lagDays + " 天（最新产物来自 " + obs.products.newestKey + "）";
-    }).join("、") + " —— 这个判据与周末/节假日无关，专抓「链跑过了但某步被静默跳过」",
-    actions: (obs) => obs.products.lagging.map(k => ({ action: "data.chain-step", args: { step: k }, why: "掉队" }))
+    }).join("、") + " —— 这个判据与周末/节假日无关，专抓「链跑过了、但**这一步没跟上**」；⚠ 是「被守卫 SKIP」还是「跑了但没落盘」循环**看不到**（观测面只有产物 mtime）",
+    actions: (obs) => obs.products.lagging.map(k => ({ action: "data.chain-step", args: { step: k },
+      why: "掉队：该步最新产物落后全场最新产物 " + (stepOf(obs, k).lagDays) + " 天 ⇒ 重跑该步（是 SKIP 还是跑了没落盘，循环看不到 ⇒ 跑完看产物有没有变新）" }))
   },
 
   /* ---------------- 本机服务是不是**旧代码**（★ N199/N201）：动机见 N198；**重启有外部副作用 ⇒ 只给人工命令、不给动作**。

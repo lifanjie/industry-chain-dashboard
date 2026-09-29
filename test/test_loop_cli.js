@@ -605,6 +605,38 @@ chk("★ N242 负向：**非交易日**快照（`nonTrade:true`）⇒ `flow.carr
   (((DG240.diagnose(flowCarriedObs({ nonTrade: true, calSrc: "日历：非交易日" }), F.CTX_OK).issues.filter(i => i.id === "flow.carried")[0] || {}).actions || []).length === 0),
   "非交易日 actions = " + (((DG240.diagnose(flowCarriedObs({ nonTrade: true, calSrc: "日历：非交易日" }), F.CTX_OK).issues.filter(i => i.id === "flow.carried")[0] || {}).actions || []).length));
 
+/* ---------------- 42. ★ N243：链的三条规则要说清「能判什么、不能判什么」（观测面只有产物 mtime） ----------------
+ * 为什么加：旧文案把**观测不到的成因**写成了结论 —— `chain.product-missing` 写「这些步骤本轮**大概率报过 error**」、
+ *   `chain.step-lag` 写「专抓『链跑过了但某步**被静默跳过**』」（另一头是"跑了但没落盘"），而循环**没有**
+ *   链的运行结果（只有产物 mtime）⇒ 读的人会去追一场不存在的 error。同族的 `why` 也要同口径（旧 `step-lag` 的 why 只有「掉队」两个字）。 */
+sec("42. ★ N243 · 链的三条规则说清观测边界（不猜成因），`why` 与证据同口径");
+const obsN243 = (products) => F.dayObs({ products: Object.assign({ newest: F.NOW - 3600000, newestKey: "picks", items: [], missing: [], stale: [], lagging: [] }, products) });
+const iss243 = (obs, id) => (DG240.diagnose(obs, F.CTX_OK).issues.filter(i => i.id === id)[0] || {});
+const act243 = (obs, id, k) => ((iss243(obs, id).actions || []).filter(a => !k || a.args.step === k)[0] || {}).why || "";
+const ITEM243 = (o) => Object.assign({ key: "picks", label: "选股连榜", products: [], missing: [], newest: F.NOW - 3600000, oldestKey: "picks_data.js", ageDays: 0.1, lagDays: 0 }, o || {});
+chk("★ N243：`chain.product-missing` 的证据**不许**再说「大概率报过 error」（那是猜的）—— 要说「从没有过产物」并把观测边界讲明（循环看不到链的运行结果）",
+  (() => {
+    const obs = obsN243({ items: [], missing: ["cyq"] });
+    const e = String(iss243(obs, "chain.product-missing").evidence || "");
+    return !!iss243(obs, "chain.product-missing").id && /从来没有过产物/.test(e) && /看不到/.test(e) && !/大概率报过 error/.test(e) &&
+      /从没成功过/.test(act243(obs, "chain.product-missing", "cyq"));
+  })(),
+  "证据 = " + String(iss243(obsN243({ items: [], missing: ["cyq"] }), "chain.product-missing").evidence || "").slice(0, 110));
+chk("★ N243：`chain.step-lag` 的证据不许把两种成因里的**一种**写成结论（旧文案：「被静默跳过」）—— 要写「这一步没跟上」+ **循环看不到**是 SKIP 还是跑了没落盘；`why` 要带上落后天数与同一句边界（旧 `why` 只有「掉队」两个字）",
+  (() => {
+    const obs = obsN243({ items: [ITEM243({ lagDays: 1.8 })], lagging: ["picks"] });
+    const e = String(iss243(obs, "chain.step-lag").evidence || ""), w = act243(obs, "chain.step-lag", "picks");
+    return /1\.8 天/.test(e) && /这一步没跟上/.test(e) && /看不到/.test(e) && !/被静默跳过/.test(e) &&
+      /掉队/.test(w) && /1\.8 天/.test(w) && /看不到/.test(w);
+  })(),
+  "why = " + act243(obsN243({ items: [ITEM243({ lagDays: 1.8 })], lagging: ["picks"] }), "chain.step-lag", "picks").slice(0, 110));
+chk("★ N243：`chain.product-ancient`（blocker）的 `why` 与另两条同口径 —— 说清超期天数与阈值，不许只写「严重超期」四个字（`--dry` 的计划行直接印它）",
+  (() => {
+    const w = act243(obsN243({ items: [ITEM243({ ageDays: 8.5 })] }), "chain.product-ancient", "picks");
+    return /严重超期 8\.5 天/.test(w) && /阈值 7/.test(w) && /重跑该步/.test(w);
+  })(),
+  "why = " + act243(obsN243({ items: [ITEM243({ ageDays: 8.5 })] }), "chain.product-ancient", "picks").slice(0, 110));
+
 /* ---------------- 30. 本节已搬到 `test/test_loop_ledger_facts.js`（N99：那一类判据数的是"从盘上读到的事实"，与命令面分开） ---------------- */
 /* ---------------- 31. 本节已搬到 `test/test_loop_ledger_facts.js`（N99：那一类判据数的是"从盘上读到的事实"，与命令面分开） ---------------- */
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
