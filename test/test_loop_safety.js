@@ -555,6 +555,21 @@ const chk = H.chk, sec = H.sec;
     (() => { const ok = AC.defaultRunner("node -e \"process.stdout.write('hello')\"", [], { shell: true, timeoutMs: 10000 });
       return ok.code === 0 && ok.out === "hello" && ok.error === undefined; })());
 
+  /* ★ N229：**L3 的 `npm run check` 必须开着 shell** —— Windows 上 `npm` 是 `npm.cmd`，
+   *   而 `execFileSync("npm", …)` 不开 shell ⇒ `spawnSync npm ENOENT`（本机实测）；CI 跑在 Linux（`npm` 可执行）
+   *   ⇒ **只有本机断、CI 照绿**。用假 run 把这条契约钉住（顺带钉"原样跑 npm script、不自己拼命令清单"）。 */
+  const VR229 = require(P("src", "core", "loop_verify.js"));
+  const seen229 = [];
+  const g229 = VR229.verifyGate({ root: ".", gateCmd: "npm run check", run: (cmd, args, opts) => { seen229.push({ cmd: cmd, args: args, opts: opts }); return { code: 0, out: "✓ 全部通过（1 项）" }; } });
+  chk("★ N229：L3 必须**原样**跑 `npm run check` 且带 `shell:true`（Windows 上 npm 是 npm.cmd：不开 shell ⇒ `spawnSync npm ENOENT`，CI 在 Linux ⇒ 只有本机断、CI 照绿）",
+    g229.ok === true && seen229.length === 1 && seen229[0].cmd === "npm run check" && Array.isArray(seen229[0].args) && seen229[0].args.length === 0 &&
+    !!(seen229[0].opts && seen229[0].opts.shell === true),
+    "cmd=" + seen229[0].cmd + " args=" + JSON.stringify(seen229[0].args) + " shell=" + (seen229[0].opts && seen229[0].opts.shell));
+  chk("★ N229 前置（实测，不是猜的）：本机 `execFileSync(\"npm\", …)` **不开 shell 确实 ENOENT**、开 shell 能跑（非 Windows 上 `npm` 可执行 ⇒ 这条前置不适用，记判不了）",
+    process.platform !== "win32" ? true : (() => { try { require("child_process").execFileSync("npm", ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }); return false; } catch (e) { return String(e && e.code) === "ENOENT"; } })(),
+    process.platform !== "win32" ? "非 Windows ⇒ 前置不适用（记判不了）" +
+      " ｜ " + (() => { try { return "shell 下 npm " + String(require("child_process").execFileSync("npm", ["--version"], { encoding: "utf8", shell: true, stdio: ["ignore", "pipe", "pipe"] })).trim(); } catch (e) { return "shell 下也失败"; } })()
+      : "（无 shell ⇒ ENOENT；有 shell ⇒ npm " + String(require("child_process").execFileSync("npm", ["--version"], { encoding: "utf8", shell: true, stdio: ["ignore", "pipe", "pipe"] })).trim() + "）");
   chk("★ N35：**十二个**环路套件必须同时登记在 `npm run check` 与 `deploy/ci.sh`，且**几个新套件的断言站点不得低于实测**（**断言站点**：regressions **66**（N111 拆出 calendar 后）/ calendar 32 / report 84 / ledger_view 42 / cli 24 / round 28 / ledger_facts 62（N114 把 N113/N114 两节搬进 manual_cli 后**补回等价判据**，仍 ≥62 —— 不许为变绿下调门槛）/ cleanup 25 / manual_cli 20（N116 加整套取数流程的判据后从 14 涨上来 —— 下限只许涨，不许为变绿下调）—— ⚠ 这是 `chk(` 出现次数，与套件打印的**运行期项数**不是一回事：一个 `chk(` 可以带两个 detail 回调）。⚠ 本守卫**自己还没进棘轮基线**（本文件基线 73、现在 74）⇒ 删掉它不会报；记基线要 `constraints --update` / `assert-counts --update`（按红线先问人）",
     (() => { const PK = require(P("package.json")), CI = fsReal.readFileSync(P("deploy", "ci.sh"), "utf8"), CHK = String(PK.scripts.check), sites = f => (fsReal.readFileSync(P("test", f), "utf8").match(/chk\(/g) || []).length; return ["test_loop.js", "test_loop_safety.js", "test_loop_round.js", "test_loop_regressions.js", "test_loop_calendar.js", "test_loop_report.js", "test_loop_ledger_view.js", "test_loop_cli.js", "test_loop_ledger_facts.js", "test_loop_manual_cli.js", "test_loop_cleanup.js", "test_loop_docs.js"].every(f => CHK.indexOf(f) >= 0 && CI.indexOf(f) >= 0) && sites("test_loop_regressions.js") >= 66 && sites("test_loop_calendar.js") >= 32 && sites("test_loop_report.js") >= 84 && sites("test_loop_ledger_view.js") >= 42 && sites("test_loop_cli.js") >= 24 && sites("test_loop_round.js") >= 28 && sites("test_loop_ledger_facts.js") >= 62 && sites("test_loop_manual_cli.js") >= 20 && sites("test_loop_cleanup.js") >= 25; })());
   H.done();

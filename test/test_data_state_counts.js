@@ -127,6 +127,23 @@ chk("★ N208：`skipCheck` 调用站点只许减（现在 " + Object.keys(skipN
 chk("★ N208 负向对照：同一个计数函数对「多写一处 `skipCheck`」的源码确实报警（注释与定义行不计数）",
   countSkip('function skipCheck(a, b) { }\n// skipCheck("x", "y")\n/* skipCheck("z") */\nif (!x) skipCheck("真站点", "理由");') === 1,
   "假源码计数=" + countSkip('function skipCheck(a, b) { }\n// skipCheck("x", "y")\n/* skipCheck("z") */\nif (!x) skipCheck("真站点", "理由");') + "（应为 1）");
+/* ★ N230：`test_cyq.js` 的 `skipCheck` 站点**必须全在 `!CHROME` 闸门之后**（= 只在手工 `--browser` 档里）——
+ *   否则"数据/环境一变就少跑几条"会回到**非浏览器**的常态跑法里（N190/N196/N205 那一族的成因）。
+ *   这把"那 2 处**数据条件** skipCheck 无害"从一句**断言**升级成**机器钉住**（此前只是"人看过了"）。 */
+const cyqSites230 = (src) => {
+  const lines = String(src).split("\n");
+  const gate = lines.findIndex(l => /if \(!CHROME\)/.test(l));
+  const sites = lines.map((l, i) => (/skipCheck\(/.test(l) && !/const skipCheck/.test(l) ? i : -1)).filter(i => i >= 0);
+  return { gate: gate, sites: sites, afterGate: gate >= 0 && sites.length > 0 && sites.every(i => i >= gate) };
+};
+const cyq230 = cyqSites230(fs.readFileSync(path.join(ROOT, "test", "test_cyq.js"), "utf8"));
+chk("★ N230：`test_cyq.js` 的 `skipCheck` 站点**全部**落在 `!CHROME` 闸门之后（非浏览器档一条都不跳 ⇒ 三态项数不受数据影响；那 5 处「环境类」的理由由此**可核**）",
+  cyq230.gate >= 0 && cyq230.sites.length >= 4 && cyq230.afterGate,
+  "闸门第 " + (cyq230.gate + 1) + " 行 / 站点 " + JSON.stringify(cyq230.sites.map(i => i + 1)) + " / 全在闸门后=" + cyq230.afterGate);
+chk("★ N230 负向（守卫不许空转）：合成一份「闸门**之前**就有 skipCheck」的源码喂进同一判据必须判 false，而「只有闸门后」那份判 true",
+  cyqSites230("const skipCheck = () => {};\nif (!x) skipCheck(\"a\", \"b\");\nif (!CHROME) { skipCheck(\"c\", \"d\"); }").afterGate === false &&
+  cyqSites230("const skipCheck = () => {};\nif (!CHROME) { skipCheck(\"c\", \"d\"); }").afterGate === true,
+  "合成（闸门前有站点）=" + cyqSites230("const skipCheck = () => {};\nif (!x) skipCheck(\"a\", \"b\");\nif (!CHROME) { skipCheck(\"c\", \"d\"); }").afterGate);
 const absent = f => ["cyq_trend.js", "cyq_hist.js", "cyq_bars_long.js", "daily_bars_long.js", "picks_data.js"].filter(x => !fs.existsSync(path.join(f, x)));const aBare = absent(bare), aSlim = absent(slim);
 chk("★ N196 负向（夹具不许空转）：两个夹具都确实缺**运行时生成物**（未生成口径缺 ≥2、部署口径缺 ≥2）",
   aBare.length >= 2 && aSlim.length >= 2, "②缺 " + aBare.length + " 个[" + aBare.join("、") + "] · ③缺 " + aSlim.length + " 个[" + aSlim.join("、") + "]");
