@@ -509,6 +509,39 @@ chk("★ N239（端到端，负向）：窗口里**真跑过** ⇒ 照旧 `attem
   /自动修复已被证明无效/.test(hN239b) && !/从来没跑过自动修复/.test(hN239b),
   "attempted=" + (jN239b && jN239b.repeats && jN239b.repeats[0] && jN239b.repeats[0].attempted));
 
+/* ---------------- 38. ★ N240：计划行要说「等不出来」（`--dry` 才是运维的第一步） ----------------
+ * 为什么加（实测，2026-09-30 03:0x，真数据根）：`--status` 早就会说「等不出来」（N237），而运维的第一步是
+ *   `--once --dry` 看诊断与计划 —— 那一面只印「产物超期 = 该步被守卫跳过或失败」⇒ 读的人以为"现在真跑就能补上"，
+ *   真跑一轮还是 SKIP（白费一轮）。判据仍走 `clockStuckFacts()`（**唯一实现**），只往 `actions[].why` 追加一句。 */
+sec("38. ★ N240 · N237 那条「等不出来」必须出现在**诊断/计划面**（`--dry` 的计划行 + 证据包的候选动作行）");
+const DG240 = require(P("src", "core", "loop_diag.js"));
+const stuckLed240 = { rounds: [
+  { n: 35, at: "2026-09-28T03:00:00.000Z", executed: [{ action: "data.chain-step", args: { step: "picks" }, status: "pending", wait: "clock", detail: "未到收盘时间" }] },
+  { n: 36, at: "2026-09-28T04:00:00.000Z", executed: [{ action: "data.chain-step", args: { step: "picks" }, status: "pending", wait: "clock", detail: "未到收盘时间" }] },
+  { n: 49, at: "2026-09-29T16:00:00.000Z", executed: [{ action: "data.chain-step", args: { step: "picks" }, status: "pending", wait: "clock", detail: "未到收盘时间" }] }] };
+const mkIss240 = () => [{ id: "chain.product-stale", focus: "data", level: "warn", actions: [{ action: "data.chain-step", args: { step: "picks" }, why: "产物超期 = 该步被守卫跳过或失败" }] }];
+chk("★ N240：`clockStuckNotes()` 只贴给**同一件（动作 + 步骤）**并**返回贴上几条**（守卫数得清、不许空转）：别的 step ⇒ 0 条且原文一字不改；没有台账 ⇒ 0 条；贴上时要说清轮次与跨了多少小时",
+  (() => {
+    const a = mkIss240(), b = [{ id: "x", focus: "data", level: "warn", actions: [{ action: "data.chain-step", args: { step: "cyq" }, why: "原件" }] }], c = mkIss240();
+    const n1 = DG240.clockStuckNotes(a, stuckLed240), n2 = DG240.clockStuckNotes(b, stuckLed240), n3 = DG240.clockStuckNotes(c, undefined);
+    return n1 === 1 && /等不出来/.test(a[0].actions[0].why) && /37 小时/.test(a[0].actions[0].why) && /第 35、36、49 轮/.test(a[0].actions[0].why) &&
+      n2 === 0 && b[0].actions[0].why === "原件" && n3 === 0 && c[0].actions[0].why === "产物超期 = 该步被守卫跳过或失败";
+  })(),
+  "贴上 " + DG240.clockStuckNotes(mkIss240(), stuckLed240) + " 条 / 别的 step " + DG240.clockStuckNotes([{ actions: [{ action: "data.chain-step", args: { step: "cyq" }, why: "原件" }] }], stuckLed240) + " 条");
+chk("★ N240（接在 `diagnose` 上 —— 这就是 `--dry` 计划行读的那条链）：产物超期触发 `chain.product-stale` ⇒ 计划里那条的 `why` 带「等不出来」；换一份**没有**等不出来的台账 ⇒ `why` 就是规则原文（守卫不空转：先确认这条规则真被触发）",
+  (() => {
+    const obs = F.dayObs({ products: { newest: F.NOW - 3600000, newestKey: "picks",
+      items: [{ key: "picks", label: "选股连榜", products: ["picks_data.js"], missing: [], newest: F.NOW - 3 * F.DAY, oldestKey: "picks_data.js", ageDays: 3.2, lagDays: 0 }],
+      missing: [], stale: ["picks"], lagging: [] } });
+    const p1 = DG240.plan(DG240.diagnose(obs, Object.assign({}, F.CTX_OK, { ledger: stuckLed240 })).issues, {});
+    const p2 = DG240.plan(DG240.diagnose(obs, Object.assign({}, F.CTX_OK, { ledger: { rounds: [] } })).issues, {});
+    const e1 = p1.filter(x => x.action === "data.chain-step" && x.args.step === "picks")[0] || {};
+    const e2 = p2.filter(x => x.action === "data.chain-step" && x.args.step === "picks")[0] || {};
+    const hit = DG240.diagnose(obs, Object.assign({}, F.CTX_OK, { ledger: { rounds: [] } })).issues.filter(i => i.id === "chain.product-stale").length;
+    return hit === 1 && /等不出来/.test(e1.why) && !/等不出来/.test(e2.why) && /产物超期/.test(e2.why);
+  })(),
+  "（夹具确实触发了 chain.product-stale；有台账 ⇒ 带「等不出来」，无台账 ⇒ 只有规则原文）");
+
 /* ---------------- 30. 本节已搬到 `test/test_loop_ledger_facts.js`（N99：那一类判据数的是"从盘上读到的事实"，与命令面分开） ---------------- */
 /* ---------------- 31. 本节已搬到 `test/test_loop_ledger_facts.js`（N99：那一类判据数的是"从盘上读到的事实"，与命令面分开） ---------------- */
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }

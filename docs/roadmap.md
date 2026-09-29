@@ -1344,3 +1344,29 @@ rounds:[35,36,49], hours:37, step:"picks"}]`、`waitsClock[i].stuck=true`（3 �
 ＋ 聚合分两组 ＋ 两条端到端真 spawn 正负）；其余 10 套环路全绿（`test_loop` 58 · `round` 81 · `regressions` 97 ·
 `report` 111 · `ledger_facts` 76 · `ledger_view` 100 · `manual_cli` 31 · `docs` 25 · `calendar` 32 · `cleanup` 40 · `safety` 80）；
 `node scripts/lint.js` ⇒ ✓ 6 条规则；`npm run check` ⇒ **退出码 0**。
+
+---
+
+## 四百三十五、「等不出来」也要出现在**运维的第一步**：`--dry` 的计划行 + 证据包的候选动作行（N240）（2026-09-30）
+
+**起因（同一份真数据，换个面看）**：N237 把「等不出来」加进了 `--status`，而运维的**第一步**是
+`node scripts/loop.js --once --dry` 看诊断与计划（本仓的固定工作顺序就是这么写的）—— 那一面却只印
+「→ data.chain-step [picks]：产物超期 = 该步被守卫跳过或失败」⇒ 读的人（我）会以为"现在真跑就能补上"，
+真跑一轮还是 SKIP（**白费一轮 + 一轮台账**）。**事实就在同一份台账里，只是没出现在正在读的那一面。**
+
+**修法（只加一句，不动等级 / 动作 / 条数）**：新增 `loop_diag.clockStuckNotes(issues, ledger)`（导出、可单测）——
+判据仍走 `loop_ledger.clockStuckFacts()`（**唯一实现**，不另写"等了多久"），把**同一件**（`action` + `args.step`）
+的事实追加到该动作的 `why` 上；`diagnose()` 在排序前调它一次。`plan()` 原样透出 `why` ⇒ 立刻在 `--dry` 计划行生效；
+`loop_brief` 会打印「候选动作：`data.chain-step [picks]`（why）」⇒ **证据包（交给外部 agent 的那份输入）也同步带上**。
+
+**实测（真数据根，03:0x）**：`→ data.chain-step [picks]：产物超期 = 该步被守卫跳过或失败（⚠ **等不出来**：
+这件在台账最近 3 轮（第 35、36、49 轮）每一轮都被它自己的守卫挡下、跨 37 小时、**一次都没跑成** ⇒
+**现在真跑大概率还是 SKIP**（环路不是定时器）—— 去它自己的窗口内（如收盘后）真跑一轮）`。
+
+**空转防线**：函数**返回贴上几条**（守卫数得清）；守卫先确认夹具真的触发了 `chain.product-stale`，再核 `why`；
+别的 step / 没有台账 ⇒ **一个字都不加**（原文逐字不变）。
+
+**判据/证据**：`node test/test_loop_cli.js` ⇒ **54 项全通过**（+2）；其余 11 套环路全绿（`test_loop` 58 · `round` 81 ·
+`regressions` 97 · `report` 111 · `ledger_facts` 76 · `ledger_view` 100 · `manual_cli` 31 · `docs` 25 · `calendar` 32 ·
+`cleanup` 40 · `safety` 80）；`node scripts/lint.js` ⇒ ✓ 6 条规则；`node scripts/constraints.js --check` ⇒ ✓；
+`npm run check` ⇒ **退出码 0**。

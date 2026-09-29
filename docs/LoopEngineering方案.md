@@ -1105,6 +1105,16 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N240（「等不出来」也要出现在**运维的第一步**：`--dry` 的计划行 + 证据包的候选动作行；2026-09-30）**：
+  ① **起因**：N237 把那句事实加进了 `--status`，而运维的第一步是 `--once --dry` 看诊断与计划 —— 那一面只印
+  「产物超期 = 该步被守卫跳过或失败」⇒ 读的人以为"现在真跑就能补上"，真跑一轮还是 SKIP（白费一轮 + 一轮台账）。
+  **同一份台账里的事实，出现在没人读的那一面等于没有。**
+  ② **修法**：新增 `loop_diag.clockStuckNotes(issues, ledger)`（导出、可单测）—— 判据仍走 `loop_ledger.clockStuckFacts()`
+  （**唯一实现**），把同一件（`action` + `args.step`）的事实**追加到该动作的 `why`**；`diagnose()` 排序前调一次。
+  `plan()` 原样透出 `why` ⇒ `--dry` 计划行立刻生效；`loop_brief` 的「候选动作：`X`（why）」⇒ 证据包同步带上。
+  **等级 / 动作 / 条数一律不改。**
+  ③ **空转防线**：`clockStuckNotes` 返回贴上几条；守卫先确认夹具真触发了 `chain.product-stale`；别的 step / 无台账 ⇒ 原文不变。
+  ④ 判据：`test_loop_cli.js` **54 项**（+2）· 其余 11 套环路全绿 · `lint` ✓ · `constraints --check` ✓ · `npm run check` **退出码 0**。
 - **N239（「自动修复已证明无效」也要有证据：**一次都没跑过**的那条改口说「从来没跑过自动修复」；2026-09-30）**：
   ① **起因（实测，真台账第 47–49 轮）**：两个面都写着「连续 ≥3 轮未消（自动修复已证明无效）」，而 `flow.carried`
   的候选动作**只有** `agent.dossier`（要人/agent 动手），窗口里执行记录**全是 `pending`**（没配 `--agent-cmd`）

@@ -94,6 +94,7 @@ function diagnose(obs, ctx) {
       why: "同一个 `force` 动作（强制重取 ⇒ **真打上游**）在台账第 " + hit.round + " 轮已经**成功**跑过、而问题仍在 ⇒ 不再重打（R6：越重试越封）；交 agent/人工" }]);
     i.title += "（自省：同一条 `force` 动作台账第 " + hit.round + " 轮已成功打过上游而未消 ⇒ 不再重打）";
   });
+  clockStuckNotes(issues, c.ledger);   /* ★ N240：把"等不出来"贴在计划行的 `why` 上（唯一实现仍在 loop_ledger） */
   issues.sort((a, b) => (LEVEL_RANK[a.level] - LEVEL_RANK[b.level]) || a.id.localeCompare(b.id));
   const counts = { blocker: 0, warn: 0, info: 0 }; issues.forEach(i => { counts[i.level]++; });
   const focusCounts = {};
@@ -180,6 +181,27 @@ function repeats(obs, ctx) {
   return out;
 }
 
+/** ★ N240：**计划里"等不出来"的那条，要在诊断/计划面就点名** —— 运维的第一步是 `--dry` 看诊断与计划，
+ *  而 N237 那条事实此前只印在 `--status` 上。实测（2026-09-30 03:0x，真数据根）：`--dry` 的计划行只写
+ *  「产物超期 = 该步被守卫跳过或失败」⇒ 读的人以为"现在真跑就能补上"，而真跑一轮还是 SKIP（白费一轮）。
+ *  判据 = `loop_ledger.clockStuckFacts()`（**唯一实现**，不另写一套"等了多久"）；本函数只往 `actions[].why`
+ *  追加一句，**不改等级 / 不改动作 / 不改条数**（`plan()` 原样透出 `why` ⇒ 立刻在 `--dry` 的计划行上生效）。
+ *  @returns {number} 追加过几条（守卫据此数得清，也防"函数空转"） */
+function clockStuckNotes(issues, ledger) {
+  const stuck = require("./loop_ledger.js").clockStuckFacts(ledger, {});
+  if (!stuck.length) return 0;
+  let n = 0;
+  (issues || []).forEach(i => (i.actions || []).forEach(a => {
+    const hit = stuck.filter(s => s.action === a.action && ((a.args && a.args.step) || null) === s.step)[0];
+    if (!hit) return;
+    a.why = String(a.why == null ? "" : a.why) + "（⚠ **等不出来**：这件在台账最近 " + hit.rounds.length + " 轮（第 " +
+      hit.rounds.join("、") + " 轮）每一轮都被它自己的守卫挡下、跨 " + hit.hours + " 小时、**一次都没跑成** ⇒ " +
+      "**现在真跑大概率还是 SKIP**（环路不是定时器）—— 去它自己的窗口内（如收盘后）真跑一轮）";
+    n++;
+  }));
+  return n;
+}
+
 /** 去重后的动作计划（保序；同一动作+参数只出一次；chain-step 之间按 STEPS 顺序） */
 function plan(issues, opts) {
   const o = opts || {};
@@ -227,6 +249,6 @@ function orderChainSteps(list, steps) {
 /** 证据包渲染搬到了 `loop_brief.js`（文件长度棘轮：六个环路文件都是 0 行余量 ⇒ 按仓里做法拆），此处**再导出**，调用点不变 */
 const { dossier } = require("./loop_brief.js");
 
-module.exports = { RULES, FOCUS, LEVEL_RANK, diagnose, plan, orderChainSteps, dossier, repeats, healthActions, gateActions, issueDetailOf, skippedBlockers,
+module.exports = { RULES, FOCUS, LEVEL_RANK, diagnose, plan, orderChainSteps, dossier, repeats, clockStuckNotes, healthActions, gateActions, issueDetailOf, skippedBlockers,
   /* ★ N122：搬进 `loop_diag_conds.js` 的那批**照旧导出**（对外面一字不改，将来有调用方也不用回来找）。 */
   recently, recentGaps, broadGap, recentBroad, isNonTrade, stepOf, stepLabel, pct, fmtList };
