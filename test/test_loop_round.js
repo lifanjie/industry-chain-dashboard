@@ -775,14 +775,25 @@ const chk = H.chk, sec = H.sec;
   AC169.executeOne({ action: "agent.dossier", args: {} }, ctx169);
   chk("★ N169：同一个动作带不同 `args` ⇒ 执行日志两行**带身份且可分辨**（旧实现只印动作名 ⇒ 两行逐字相同）",
     lines169.length === 3 && lines169[0] !== lines169[1] &&
-    /agent\.dossier \[snapshot\]/.test(lines169[0]) && /agent\.dossier \[repeat-force:health\.error\]/.test(lines169[1]),
-    lines169.slice(0, 2).join(" ｜ ").slice(0, 170));
+    /agent\.dossier \[snapshot\]/.test(lines169[0]) && /agent\.dossier \[repeat-force:health\.error\]/.test(lines169[1]), lines169.slice(0, 2).join(" ｜ ").slice(0, 170));
   chk("★ N169 负向 + 唯一实现：没有身份的动作**不许加尾巴**（第三行是 `agent.dossier →`，动作名与箭头之间没有 `[…]`）；身份渲染器只有一份（`loop_brief.actTag`），三个读者都在用它",
     /agent\.dossier → /.test(lines169[2]) && LB169.actTag({ args: { step: "sectors" } }) === " [sectors]" && LB169.actTag({}) === "" &&
     /actTag\(item\)/.test(fsReal.readFileSync(P("src", "core", "loop_act.js"), "utf8")) &&
-    /require\("\.\/loop_brief\.js"\)\.actTag/.test(fsReal.readFileSync(P("src", "core", "loop_core.js"), "utf8")) &&
-    /actTag\(a\)/.test(fsReal.readFileSync(P("src", "core", "loop_brief.js"), "utf8")),
+    /require\("\.\/loop_brief\.js"\)\.actTag/.test(fsReal.readFileSync(P("src", "core", "loop_core.js"), "utf8")) && /actTag\(a\)/.test(fsReal.readFileSync(P("src", "core", "loop_brief.js"), "utf8")),
     "第三行=" + String(lines169[2] || "（没打印）").slice(0, 90));
+
+  /* ★ N231：门禁面必须在**动作之后重取一次**（夹具：第一次探针红、第二次绿；实测 `unactionableBlockers` 改前 **2** / 改后 **1**）——
+   *   否则复验诊断拿的是 R1 那次的旧门禁面：这一轮修好的 `gate.red` 仍被算成「还在」，`unactionableBlockers`/人看那行都跟着错。 */
+  const v231 = dataRepo({}), seen231 = { n: 0 };
+  const run231 = (cmd, args, opts) => {
+    const l231 = cmd + " " + (args || []).join(" ");
+    if (l231.indexOf("archive_roadmap.js") >= 0) { v231.fx._files["docs/roadmap.md"] = "# 合成\n\n## 甲、合成节（2026-09-30）\n"; return { code: 0, out: "✓ 归档完成\n" }; }   /* 归档器**真改文件** ⇒ `need` 才是 "code"（阶梯才会跑） */
+    if (l231.indexOf("lint.js") >= 0) { seen231.n++; return seen231.n === 1 ? { code: 1, out: "✗ lint 未过：1 处违例\n  - [roadmap 体量] roadmap.md 已 1600 行 > 上限 1500：先归档再追加\n" } : LINT_OK; }
+    return v231.run(cmd, args, opts);
+  };
+  const r231 = await CO.runRound(runOpts(v231, { focus: ["gate"], probe: true, run: run231 }));
+  chk("★ N231：门禁探针必须在**动作之后重取一次**（夹具：第一次红、第二次绿；`unactionableBlockers` 改前 **2** / 改后 **1**）—— 拿 R1 的旧门禁面 ⇒ 这一轮修好的 `gate.red` 仍被算成「还在」", seen231.n >= 2 && r231.unactionableBlockers === 1,
+    "探针调用 " + seen231.n + " 次 · phase=" + r231.phase + " · unactionableBlockers=" + r231.unactionableBlockers + " · level=" + (r231.verify && r231.verify.level) + " · plan=" + JSON.stringify(r231.plan));
 
   H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

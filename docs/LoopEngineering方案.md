@@ -1097,6 +1097,16 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N231（复验诊断用的是 **R1 那次的旧门禁面**：这一轮刚修好的 `gate.red` 仍被算成「还在」；2026-09-30）**：
+  `loop_core` 在 R1 跑一次 `probeGate()`（`lint.js --quiet`）放进 `dctx.gates`，而**动作之后**的复验诊断仍是
+  `Object.assign({}, dctx, { ledger: led })` ⇒ 门禁面是旧的；`fixer.*` 修的恰恰是那处违例（`loop_diag_actions` 把「roadmap 体量」
+  映射成 `fixer.roadmap-archive`）⇒ 这一轮**已修好**的 `gate.red` 在复验里**仍在** ⇒ `countBlockers(diagAfter)`
+  （`unactionableBlockers`）与人看那行跟着报高。（**不会**误回滚：代码动作的裁决看 L3 真跑 `npm run check`；坏的是复验诊断的数字本身。）
+  修法（一行、行数不变 —— `loop_core.js` 贴死 450 = 基线 445 + 容差 5）：复验诊断重建 `dctx` 时把门禁面**重取一次**
+  （`gates: o.probe === false ? null : probeGate({…})`，与 R1 同一个函数/开关）。
+  实测（夹具：探针第一次红、第二次绿；动作真改文件 ⇒ `need="code"`）：改前 **探针 1 次 / unactionableBlockers 2**，改后 **2 次 / 1**。
+  判据：`test_loop_round.js` 新增一条（`seen231.n >= 2 && unactionableBlockers === 1`）⇒ 套件 **80 → 81 项**；
+  ⚠ 该文件贴死 **800 硬上限**（新判据一度到 811 ⇒ 压成行内语句 + 并回两处旧语句，**一条断言都没删**，落 **800 整**）。
 - **N230（把两条**僵尸待办**变成可核的东西：`test_cyq` 的 5 处 `skipCheck` 机器钉住 + 「CLI 级虚拟仓库」重新措辞；2026-09-30）**：
   「还剩什么」里两条挂了十几轮、每轮被照抄一遍 —— 僵尸待办本身就是运维 agent 的缺陷。①`test_cyq.js` 的 `skipCheck` 站点实测在
   **733/742/749/859/904** 行，而 `!CHROME` 闸门就在**733** ⇒ 5 处**全在手工 `--browser` 档**、非浏览器跑法一条都不跳（这正是

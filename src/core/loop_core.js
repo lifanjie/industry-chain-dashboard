@@ -312,7 +312,7 @@ async function runRound(opts) {
   const obsAfter = need === "none" ? obs : observeMod.observe(
     { dir: dir, steps: o.steps, now: Date.now(), days: o.days, recentDays: o.recentDays, health: healthAfter || o.health },
     { fs: o.fs, steps: o.steps });
-  const diagAfter = need === "none" ? diag : diagMod.diagnose(obsAfter, Object.assign({}, dctx, { ledger: led }));
+  const diagAfter = need === "none" ? diag : diagMod.diagnose(obsAfter, Object.assign({}, dctx, { ledger: led, gates: o.probe === false ? null : probeGate({ root: root, run: run, timeoutMs: o.probeTimeoutMs }) }));   /* ★ N231：门禁面必须在**动作之后重取一次** —— 拿 R1 那次的旧结果 ⇒ 这一轮修好的 `gate.red` 仍被算成"还在"（实测 unactionableBlockers：改前 2 / 改后 1） */
   const v = verifyMod.ladder({
     need: need, touched: touched, root: root, run: run,
     diagBefore: diag, diagAfter: diagAfter, obsBefore: obs, obsAfter: obsAfter,
