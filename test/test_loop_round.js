@@ -527,6 +527,20 @@ const chk = H.chk, sec = H.sec;
   chk("★ A7：真的没事可做时才叫 noop/converged", r7b.phase === "noop" && r7b.converged === true, r7b.phase);
   chk("★ A7：源码里 converged 必须同时要求无 blocker（不再只是 `plan.length===0`）",
     /converged = plan\.length === 0 && diag\.counts\.blocker === 0/.test(fsReal.readFileSync(P("src", "core", "loop_core.js"), "utf8")));
+  /* ★ N200：起点脏把**全部**动作挡空时，`converged` 必须是 false，且不许印「无事可做 ⇒ 收敛」
+   *   （实测真数据根上这两句同屏打架；`phase` 有意**不**升级成 blocked —— 常态不许变永久报警，见 `dryWouldBlock` 注释）。 */
+  const PH200 = require(P("src", "core", "loop_phase.js"));
+  chk("★ N200：`planStuck` 只认两种**真·做不成**（起点挡空 / 全是未配 --agent-cmd 的 agent 动作），正常计划与真收敛都返回 null",
+    PH200.planStuck({ plan: [], planAll: 3, droppedByDirty: ["agent.dossier"] }) === "start-state" &&
+    PH200.planStuck({ plan: ["agent.dossier"] }) === "agent-pending" && PH200.planStuck({ plan: ["agent.dossier"] }, { agentCmd: "x" }) === null &&
+    PH200.planStuck({ plan: ["data.flow-gap"] }) === null && PH200.planStuck({ plan: [] }) === null);
+  const v200 = dataRepo({ shellBad: true, gateFail: true }), logs200 = [];
+  v200.fx._files["leftover200.js"] = "/* 起点脏 */";
+  const r200 = await CO.runRound(runOpts(v200, { dryRun: true, focus: ["gate"], probe: true, allowBaselineUpdate: true, log: s => logs200.push(String(s)) }));
+  chk("★ N200（端到端，dry + 起点脏）：计划被挡空 ⇒ `converged === false`、日志说「被挡空的」、**不许**说「无事可做 ⇒ 收敛」",
+    r200.plan.length === 0 && r200.droppedByDirty.length > 0 && r200.converged === false &&
+    logs200.some(l => /被挡空的/.test(l)) && logs200.every(l => !/无事可做 ⇒ 收敛/.test(l)),
+    "plan=" + r200.plan.length + " droppedByDirty=" + r200.droppedByDirty.length + " converged=" + r200.converged + " / 日志=" + logs200.filter(l => /挡|收敛/.test(l)).join(" ｜ ").slice(0, 150));
 
   /* ★ N1（复核者实跑抓到的高危残留）：计划**非空**但动作全被闸门挡下时，旧逻辑只记 `deferred`
    *   ⇒ 仍有 blocker 也以退出码 0 上报 ⇒ 门禁红了之后每轮都"绿"、永远不修。

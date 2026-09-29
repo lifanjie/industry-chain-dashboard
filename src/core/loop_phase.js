@@ -46,7 +46,8 @@ function derive(c) {
   if (unknown.length) log("  ✗ 计划里有 " + unknown.length + " 个**白名单外**的动作（" + Array.from(new Set(unknown)).join("、") +
     "）⇒ 它们**只会被拒执行**（`skipped`）：这是**动作表漂了**（`loop_act.ACTIONS` 与规则表不一致），**不是「没有可用动作」**——修好表再跑");
   if (!okActs.length) {
-    /* ★ A7 的第二形态：计划非空、动作全被闸门挡下，若还有 blocker 就必须让 cron 看出来。 */
+    /* ★ A7 的第二形态：计划非空、动作全被闸门挡下，若还有 blocker 就必须让 cron 看出来。
+     * ★ N200：**只**在"有 blocker"时升级（见 `dryWouldBlock` 那段注释：无 blocker 的"计划做不成"是常态，升级会变永久报警）。 */
     const blockedNow = !errActs.length && diag.counts.blocker > 0;
     result.phase = (errActs.length || unknown.length) ? "failed" : (blockedNow ? "blocked" : "deferred");
     result.stop = true;
@@ -144,6 +145,22 @@ function derive(c) {
   return { phase: result.phase, stop: !!result.stop, needsHuman: !!result.needsHuman };
 }
 
+/** ★ N200：这一轮的**计划为什么整批做不成** —— 两种成因，**与有没有 blocker 无关**：
+ *   ① `start-state`：计划被**起点状态**挡空（`planAll > 0` 而 `plan = []`，`droppedByDirty`/`droppedGitUnsafe` 非空）
+ *      —— 实测形态：工作区脏 ⇒ R2 把 3 个 `agent.dossier` 全拿掉；
+ *   ② `agent-pending`：计划非空、但**每一条都是未配 `--agent-cmd` 的 `agent.*`**（只会产出证据包）。
+ *   两类的共同点：**真跑也一个动作都做不成，而且要人**（先提交工作区 / 先配 `--agent-cmd`）。
+ *   N185 的①②把这两类限制在"有 blocker"时才判 ⇒ 同一状态**没有 blocker** 时每轮退 0
+ *   （实测：N199 收尾时真根 dry 就是 0，而人看面写着"这不是「没有可用动作」"）。
+ *   @returns {string|null} 成因名；null = 不是这两类（计划正常 / 真的没事可做）
+ */
+function planStuck(rec, opts) {
+  const r = rec || {}, o = opts || {}, plan = r.plan || [];
+  const dropped = (r.droppedByDirty || []).length + (r.droppedGitUnsafe || []).length;
+  if (!plan.length) return (dropped > 0 && (r.planAll || 0) > 0) ? "start-state" : null;
+  return (!o.agentCmd && plan.every(x => /^agent\./.test(String(x)))) ? "agent-pending" : null;
+}
+
 /** ★ N185：`--dry` 轮的"真跑会不会 `blocked`"**预判** —— 与 `derive()` 是同一条判据（`scripts/loop.js` 拿它补退出码）。
  *   `--dry` 不执行，所以大多数情形要跑完才知道；但有**两种**在 dry 时就能定：
  *     ① 计划为空 + 有 blocker（N46：旧行为是 dry 自己印着"这不是收敛"却退出 0）；
@@ -151,15 +168,20 @@ function derive(c) {
  *   ⚠ ②是实测补的：2026-09-29 真跑第 47 轮（3 个 `agent.dossier` 全 pending）⇒ `blocked` / **exit 4**，
  *   而**同一状态**的 `--dry` 退出 **0** —— N46 的注释把"只有计划为空这一种情形可判定"写成了事实，这条补上第二种。
  *   ⚠ 代理判据：`agent.` 前缀 ≈ "没有 `--agent-cmd` 就只会产出证据包"（今天白名单里只有 `agent.dossier` 一个）。
+ *   ★ N200：**有意**把①②整段挂在"有 blocker"上 —— 2026-09-29 我一度把它改成"计划整批做不成即 blocked（与 blocker 无关）"，
+ *   当场被两条守卫打回（`N1 反面：无 blocker 且只 pending ⇒ 才是 deferred`、`N185 负向：没有 blocker 也一律不 blocked`），
+ *   而它们的理由是**对的**：未配 `--agent-cmd`、"人在改代码导致起点脏"都是**常态**，做成每轮 exit 4 就是**永久报警**
+ *   （本仓纪律：常态不许报成报警）；"要人看"那一面由**人看行的警告** + **台账聚合**（N147/N161：含最近一轮 ⇒ 进「需要人工确认」）承担。
+ *   ⇒ 本函数只在"确实有 blocker 且做不成"时判 4；"计划被挡空"那一类走 `planStuck` 只影响 `converged` 与文案。
  * @returns {boolean} true = 真跑会记 `blocked`
  */
 function dryWouldBlock(round, opts) {
   const r = round || {}, o = opts || {};
   if (r.phase !== "dry") return false;
-  if (!((r.counts || {}).blocker > 0)) return false;                 /* 没有 blocker ⇒ 真跑也不会 blocked */
+  if (!((r.counts || {}).blocker > 0)) return false;                 /* 没有 blocker ⇒ 真跑也不会 blocked（有意，见上） */
   const plan = r.plan || [];
   if (!plan.length) return true;                                     /* ① N46 的口径：计划为空 */
   return !o.agentCmd && plan.every(x => /^agent\./.test(String(x))); /* ② N185：全是注定 pending 的 agent 动作 */
 }
 
-module.exports = { derive, lastBotched, dryWouldBlock };
+module.exports = { derive, lastBotched, dryWouldBlock, planStuck };

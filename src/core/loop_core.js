@@ -229,10 +229,11 @@ async function runRound(opts) {
   const lockNote = typeof o.onRoundStart === "function" ? o.onRoundStart(n) : null;
   if (lockNote) result.lockStale = lockNote;
 
+  const stuck = require("./loop_phase.js").planStuck(result, { agentCmd: o.agentCmd });   /* ★ N200：计划被起点状态挡空 ⇒ 不是收敛（但 phase 不升级：那是常态） */
   if (o.dryRun) {
     result.phase = "dry";
     result.stop = true;
-    result.converged = plan.length === 0 && diag.counts.blocker === 0;
+    result.converged = plan.length === 0 && diag.counts.blocker === 0 && stuck !== "start-state";
     result.ms = Date.now() - t0;
     log("  [dry] 计划 " + plan.length + " 个动作（data " + risk.data + " / code " + risk.code + " / agent " + risk.agent +
       (risk.baseline ? " / **baseline " + risk.baseline + "（需 --allow-baseline-update）**" : "") +
@@ -244,21 +245,23 @@ async function runRound(opts) {
     const actTag = require("./loop_brief.js").actTag;   /* ★ N169：身份渲染器的**唯一实现**搬进 loop_brief（与日志/证据包共用） */
     plan.forEach(p => log("    → " + p.action + actTag(p) + "：" + p.why));
     manual.forEach(x => log("    ⚠ 待人工：`" + x.cmd + "` —— " + x.why));
-    if (plan.length === 0) log(diag.counts.blocker ? "  [dry] ⚠ 有 " + diag.counts.blocker + " 条 blocker 但**没有可用动作** —— 这不是收敛" : "  [dry] 无事可做 ⇒ 收敛");
+    if (plan.length === 0) log(stuck === "start-state" ? "  [dry] ⚠ 计划为空**但它是被挡空的**（起点脏 / git 读不到把动作拿掉了）—— 这不是收敛：先提交/清理工作区再跑" : (diag.counts.blocker ? "  [dry] ⚠ 有 " + diag.counts.blocker + " 条 blocker 但**没有可用动作** —— 这不是收敛" : "  [dry] 无事可做 ⇒ 收敛"));
     return result;
   }
 
   /* ---- 计划为空：区分"真的没事"与"有事但我修不了"（审计 A7） ---- */
   if (plan.length === 0) {
+    /* ★ N200：**被挡空**的计划不算收敛（`phase` 仍照旧：有 blocker 才 blocked）—— 实测旧文案会同时印「无事可做 ⇒ 收敛」。 */
     result.phase = diag.counts.blocker > 0 ? "blocked" : "noop";
     result.stop = true;
-    result.converged = diag.counts.blocker === 0;
+    result.converged = diag.counts.blocker === 0 && stuck !== "start-state";
     result.ms = Date.now() - t0;
     log(diag.counts.blocker > 0
       ? "  ⚠ 计划为空但仍有 " + diag.counts.blocker + " 条 blocker ⇒ 记 `blocked`（**不是收敛**）：" +
         diag.issues.filter(i => i.level === "blocker").map(i => i.id).join("、") +
         "（多半是当前 focus / 白名单里没有能修它的动作）"
-      : "  ✓ 无事可做 ⇒ 本轮收敛（不产生任何改动、不提交）");
+      : (stuck === "start-state" ? "  ⚠ 计划为空**但它是被挡空的**（起点脏 / git 读不到把动作拿掉了）⇒ 记 `noop` 但**不叫收敛**：先提交/清理工作区再跑"
+        : "  ✓ 无事可做 ⇒ 本轮收敛（不产生任何改动、不提交）"));
     if (manual.length) manual.forEach(x => log("    ⚠ 待人工：`" + x.cmd + "` —— " + x.why));
     return record(dir, led, result, deps, log);
   }
@@ -325,6 +328,7 @@ async function runRound(opts) {
   require("./loop_phase.js").derive({
     result: result, okActs: okActs, errActs: errActs, deferredActs: deferredActs, diag: diag, git: git,
     need: need, v: v, gitLostMidRound: gitLostMidRound, revertUntracked: o.revertUntracked, log: log, gates: gates,
+    agentCmd: o.agentCmd,   /* ★ N200：`derive` 要用 `planStuck` 判"计划整批做不成"（未配 --agent-cmd 的 agent 动作） */
     /* ★ N160：**白名单外的动作**要进 phase 派生 —— 它此前只被写进记录（`unknownActions`）与一句日志，
      *   全仓**没有一处读它**：那一轮于是与"正常的 blocked/deferred"长得一模一样（实测：删掉 `data.flow-gap`
      *   的登记 ⇒ `unknownActions:["data.flow-gap"]`、`phase=blocked`、`needsHuman=false`）。 */

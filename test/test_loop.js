@@ -98,8 +98,8 @@ const chk = H.chk, sec = H.sec;
   });
   chk("★ 18 条规则**逐条**都能被触发（夹具驱动，不是只看表里有名字）", RULE_CASES.length === 18 && missingRules.length === 0, "未触发：" + (missingRules.join("、") || "无"));
   chk("规则表条数 = 18（加规则要同时加覆盖用例）", DG.RULES.length === 18, String(DG.RULES.length));
-  chk("★ N199 负向（守卫不许空转）：服务**刚起过**（源码都更旧）⇒ `server.stale` **不许**报",
-    !DG.diagnose(dayObs({ server: { started: true, at: new Date(Date.now() + 3600e3).toISOString(), newer: 0, stale: false } }), CTX_OK).issues.some(i => i.id === "server.stale"));
+  chk("★ N199 负向（守卫不许空转）：服务**刚起过**（源码都更旧）⇒ `server.stale` **不许**报", !DG.diagnose(dayObs({ server: { started: true, at: new Date(Date.now() + 3600e3).toISOString(), newer: 0, stale: false } }), CTX_OK).issues.some(i => i.id === "server.stale"));
+  chk("★ N200：`scanServer` 排除 `loop_*.js`（否则改环路自己的代码就误报「服务旧代码」—— 本机实测过）", /\/\^loop_\//.test(fsReal.readFileSync(P("src", "core", "loop_observe.js"), "utf8")));
 
   /* ---------------- 4. 诊断：真夹具下的定级与映射 ---------------- */
   sec("4. 诊断 · 真夹具下的定级与动作映射");

@@ -178,6 +178,7 @@ function scanServer(dir, root, deps) {
     let es = null; try { es = fsx.readdirSync(d, { withFileTypes: true }); } catch (e) { return; }
     (es || []).forEach(e => {
       const name = (e && e.name) || String(e);
+      if (/^loop_/.test(name)) return;                                  /* ★ N200：`loop_*.js` 是环路自己的代码，`server.js` 不加载它们 */
       if (e && typeof e.isDirectory === "function" && e.isDirectory()) { walk(path.join(d, name)); return; }
       if (/\.js$/.test(name)) take(path.join(d, name));
     });

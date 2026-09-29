@@ -1054,6 +1054,21 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N200（我上一轮那条「退出码缺陷」是**误读** —— 两条既有守卫当场打回，改动收窄成「文案 + `converged`」；2026-09-29）**：
+  上一轮把两个状态记成"退出码缺陷"（① 起点脏挡空计划、② 全是注定 pending 的 `agent.dossier`，都退 0）。这一轮先按
+  "`dryWouldBlock` 补第三类 + `converged` 排除挡空"改，**第一遍全场红两条**：`★ N1 反面：无 blocker 且动作只 pending ⇒ 才是 deferred`、
+  `★ N185 负向：…没有 blocker 也一律不 blocked`。读守卫的理由 ⇒ **它们是对的**：未配 `--agent-cmd`、人在改代码都是**常态**，
+  做成每轮 exit 4 就是**永久报警**（本仓纪律：常态不许报成报警）；"要人看"那一面由**人看行警告** + **台账聚合**（N147/N161）承担。
+  收窄后**只动读数与文案**（退出码/`phase` 一律不动）：① 新导出 `loop_phase.planStuck(rec, opts)` 给"计划整批做不成"的两种成因命名
+  （`start-state` / `agent-pending`）；② `loop_core` 里"被挡空"时 `converged` 不再为 true（dry 与真跑两支）＋ 人看行改印
+  「计划为空**但它是被挡空的**…—— 这不是收敛」，不再印「无事可做 ⇒ 收敛」；③ 把"为什么有意挂在 `blocker > 0` 上"写进
+  `dryWouldBlock` 注释（附本次被守卫打回的记录）。
+  实测：`test_loop_round.js` **80 项全通过**（78 → 80：纯函数 1 条 + **端到端 dry + 起点脏** 1 条 ⇒ `plan=0 / droppedByDirty=2 /
+  converged=false`，日志只有「被挡空的」）；`npm run check` ⇒ **exit 0**。⚠ `loop_core.js` 现在 **450 = 445+5**（零余量）。
+  教训：**先读守卫再改判据**；`needsHuman` 之外还有人看行与台账聚合两层；动退出码契约先答"这状态是不是常态"。
+  ★ 同一轮还修掉 N199 规则的**假阳性**：`scanServer` 原把 `src/**` 全算进"服务加载的代码" ⇒ 改了 `loop_phase.js`/`loop_core.js`
+  之后真根 dry 就报「服务旧代码（2 个源码文件比它新）」，而那两个文件 `server.js` **根本不加载**（实测枚举确认）
+  ⇒ 走文件时排除 `^loop_`，口径写进规则证据；两向复验：真根不报、`--dir`（at=00:34Z）仍报（真信号没被排掉）；加静态守卫。
 - **N199（环路补上一格观测：「跑着的服务是**旧代码**」（`server.stale`）；2026-09-29）**：
   动机（N198 实测）：服务进程跑着 5.4 小时前的旧代码，"改了、验了、没生效"跨四轮才被发现 —— 环路看不见这一格。
   做法：① `server.js` 启动写 `<数据根>/server_started.json`（pid/at/cwd/port，只写数据根、不进版本）；
