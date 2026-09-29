@@ -75,10 +75,22 @@ section("1. 归档器分片（端到端，临时目录，零副作用）");
   const t1 = sandbox(12, 40, "# 归档\n\n" + Array.from({ length: 8 }, (_, i) => mkSec("A" + i, 80, "2026-08-01")).join("\n\n") + "\n");
   try {
     const before = bodyHash(readIn(t1, "2026-Q3.md"));
+    /* ★ N251：**先看 dry-run 报的行数**，再由 `--apply` 兑现 —— 旧实现报的是"各节行数之和"（不含文件头、
+     *   也不去每节被 trim 的尾空行）⇒ 与磁盘上的行数系统性对不上。 */
+    const dryReb = runArch(t1, ["--rebalance", "--max-lines=300"]);
+    const planReb = (dryReb.match(/(2026-Q3(?:-\d+)?\.md)\((\d+) 行\)/g) || []).map(s => {
+      const m = s.match(/(2026-Q3(?:-\d+)?\.md)\((\d+) 行\)/); return { name: m[1], lines: Number(m[2]) };
+    });
     const out = runArch(t1, ["--rebalance", "--apply", "--max-lines=300"]);
     const fs1 = filesIn(t1);
     const lens = fs1.map(f => readIn(t1, f).split("\n").length);
     chk("★ rebalance 把超限片拆成多片（quarterOf 坏掉时会静默不拆）", fs1.length >= 3, fs1.length + " 个文件：" + fs1.join(","));
+    chk("★ N251：重排报告里每片报的行数 == 磁盘上的真行数（且每一片都被点名）—— 旧实现报的是「各节行数之和」，系统性偏小",
+      planReb.length === fs1.length && fs1.every(f => {
+        const p = planReb.filter(x => x.name === f)[0];
+        return p && p.lines === readIn(t1, f).split("\n").length;
+      }),
+      "计划 " + planReb.map(x => x.name + ":" + x.lines).join(",") + " ｜ 磁盘 " + fs1.map((f, i) => f + ":" + lens[i]).join(","));
     chk("★ 每片 ≤ max+10 行", lens.every(n => n <= 310), lens.join("/"));
     const after = fs1.flatMap(f => bodyHash(readIn(t1, f)));
     chk("★ 节内逐字节、零丢失", JSON.stringify(before) === JSON.stringify(after.filter(h => before.indexOf(h) >= 0).sort()) && after.length === before.length,
@@ -301,6 +313,60 @@ section("1. 归档器分片（端到端，临时目录，零副作用）");
     chk("★ ⑥ 改过没提交的那一季 ⇒ 单独点名「1/1 个分片不在 git 里」（不因为同批别人在 git 就放过）",
       /⚠ 1\/1 个分片\*\*不在 git 里\*\*/.test(out2), (out2.split("\n").filter(l => /·\s*2025-Q2/.test(l))[0] || "").trim().slice(0, 100));
   } finally { fs.rmSync(t11, { recursive: true, force: true }); }
+
+  /* ⑦ ★ N251：dry-run 的**计划行**必须与 `--apply` 真写下的东西**逐个对得上**（文件名 + 行数）
+   *   来历（实测 2026-09-30）：计划行印的是「季度**基名** + 各节行数之和」——真写的是 `2026-Q3-9.md`、
+   *   且因每节尾部空行被 trim 而少写 3 行（印 97 行、实插 94 行）⇒ 照 dry-run 去核对的人扑空、数字也对不上。
+   *   另一条（同一族）：`docs/roadmap/` 不存在时 dry-run 抛 `ENOENT: scandir`（退出码 1 + 栈）——
+   *   而它**刚刚**才印过「将归档 N 节 → docs/roadmap/…」。dry-run 的承诺是"未写盘"，所以是**读目录容错**，不是建目录。 */
+  const t12 = sandbox(10, 30, null);
+  try {
+    /* 造"目标**不是**基名"的情形：Q3 的片 1 与片 2 都在 ⇒ 本次该往**片 2**追加（旧实现会印片 1） */
+    fs.writeFileSync(path.join(t12, "docs", "roadmap", "2026-Q3.md"), "# Q3\n\n" + mkSec("OLD1", 20, "2026-07-01") + "\n");
+    fs.writeFileSync(path.join(t12, "docs", "roadmap", "2026-Q3-2.md"), "# Q3 续\n\n" + mkSec("OLD2", 20, "2026-08-01") + "\n");
+    const base12 = readIn(t12, "2026-Q3.md"), filesBefore12 = filesIn(t12).join(",");
+    const parsePlan = out => (out.match(/([\w-]+\.md)（(\d+) 行，(?:新增|既有 \d+ \+ (\d+))/g) || []).map(s => {
+      const m = s.match(/([\w-]+\.md)（(\d+) 行，(?:新增|既有 \d+ \+ (\d+))/);
+      return { name: m[1], after: Number(m[2]), inserted: m[3] ? Number(m[3]) : Number(m[2]) };
+    });
+    const dry12 = runArch(t12, ["--keep=4", "--max-lines=2500"]);
+    const plan12 = parsePlan(dry12);
+    chk("★ N251：dry-run 不许写盘（文件清单与基片内容都要一模一样）",
+      filesIn(t12).join(",") === filesBefore12 && readIn(t12, "2026-Q3.md") === base12, filesIn(t12).join(","));
+    chk("★ N251：计划行点名的是**真正要写的分片**（此处是 `2026-Q3-2.md`），**不是**季度基名 —— 旧实现印的是 `docs/roadmap/2026-Q3.md`（片 1 根本不会被写）",
+      plan12.length === 1 && plan12[0].name === "2026-Q3-2.md" && !/docs\/roadmap\/2026-Q3\.md/.test(dry12),
+      "计划行：" + (dry12.split("\n").filter(l => /←/.test(l))[0] || "").trim());
+    const shard12Before = readIn(t12, "2026-Q3-2.md").split("\n").length;
+    runArch(t12, ["--keep=4", "--apply", "--max-lines=2500"]);
+    const after12 = readIn(t12, "2026-Q3-2.md").split("\n").length;
+    const p12 = plan12[0] || { after: -1, inserted: -1 };   /* ⚠ 解析不到就**判失败**（别让守卫自己抛错） */
+    chk("★ N251：`--apply` 之后 —— 计划行报的**文件名与行数逐字兑现**（`after` == 磁盘上的真行数、`inserted` == 真增量），且基片一个字节没动",
+      filesIn(t12).join(",") === filesBefore12 && after12 === p12.after && (after12 - shard12Before) === p12.inserted && readIn(t12, "2026-Q3.md") === base12,
+      "计划 " + JSON.stringify(p12) + " ｜ 磁盘 " + shard12Before + " → " + after12);
+    /* 跨多片：计划行必须把**每一片**都点名，数量与真写完后的文件数一致 */
+    const t14 = sandbox(8, 30, null);
+    try {
+      fs.writeFileSync(path.join(t14, "docs", "roadmap", "2026-Q3.md"), "# Q3\n\n" + mkSec("OLD1", 20, "2026-07-01") + "\n");
+      const dry14 = runArch(t14, ["--keep=2", "--max-lines=60"]);
+      const plan14 = parsePlan(dry14);
+      const names14 = new Set(plan14.map(x => x.name));
+      runArch(t14, ["--keep=2", "--apply", "--max-lines=60"]);
+      const lens14 = filesIn(t14).map(n => ({ n: n, disk: readIn(t14, n).split("\n").length, plan: (plan14.filter(x => x.name === n)[0] || {}).after }));
+      chk("★ N251：跨多片时计划行**逐片点名**（片数 ≥2，含被追加的那个旧片），且每片报的行数 == 磁盘真行数",
+        plan14.length >= 2 && names14.size === plan14.length && filesIn(t14).length === plan14.length && lens14.length > 0 && lens14.every(x => x.disk === x.plan),
+        "计划 " + plan14.map(x => x.name + ":" + x.after).join(",") + " ｜ 磁盘 " + lens14.map(x => x.n + ":" + x.disk).join(","));
+    } finally { fs.rmSync(t14, { recursive: true, force: true }); }
+    /* 目录不存在：dry-run 不崩、也不建目录（旧实现 ENOENT + exit 1；建目录同样是"写盘"） */
+    const t13 = sandbox(3, 30, null);
+    try {
+      fs.rmSync(path.join(t13, "docs", "roadmap"), { recursive: true, force: true });
+      let dry13 = "", err13 = "";
+      try { dry13 = runArch(t13, ["--keep=1"]); } catch (e) { err13 = String(e.stdout || "") + String(e.stderr || ""); }
+      chk("★ N251：`docs/roadmap/` 不存在时 **dry-run 不崩**、仍印计划行，且**不建目录**（实测旧实现：ENOENT scandir、退出码 1 + 栈，而它上面刚印过「将归档 1 节」）",
+        !!dry13 && /将归档 \d+ 节/.test(dry13) && /写入 1 个分片/.test(dry13) && !fs.existsSync(path.join(t13, "docs", "roadmap")),
+        err13 ? "（真抛了）" + err13.trim().split("\n").pop() : (dry13.split("\n").filter(l => /←/.test(l))[0] || "").trim());
+    } finally { fs.rmSync(t13, { recursive: true, force: true }); }
+  } finally { fs.rmSync(t12, { recursive: true, force: true }); }
 }
 
 

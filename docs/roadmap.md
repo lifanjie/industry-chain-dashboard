@@ -15,7 +15,7 @@
 > · [docs/roadmap/2026-Q3-6.md](2026-Q3-6.md) —— 58 节（§二百零三 → §二百六十），2470 行
 > · [docs/roadmap/2026-Q3-7.md](2026-Q3-7.md) —— 59 节（§二百六十一 → §三百一十九），2485 行
 > · [docs/roadmap/2026-Q3-8.md](2026-Q3-8.md) —— 55 节（§三百二十 → §三百七十四），2491 行
-> · [docs/roadmap/2026-Q3-9.md](2026-Q3-9.md) —— 27 节（§三百七十五 → §四百〇一），1022 行
+> · [docs/roadmap/2026-Q3-9.md](2026-Q3-9.md) —— 29 节（§三百七十五 → §四百〇三），1097 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -28,83 +28,6 @@
 本轮目标：把看板从"信息齐全的盘面"推进到**"可回溯、可验证、会主动提醒"的决策台"**。
 
 ---
-
-## 四百〇二、拆 `test_dashboard.js`：§8o+§8p 整块搬进新套件 `test_dashboard_modules.js`（N204）（2026-09-29，用户授权）
-
-**为什么**：`test_dashboard.js` 贴死长度棘轮（**3149 = 基线 3145 + 容差 5**，零余量），而它还要做
-「数据缺一份也判得了」的分档（今天量过：数据未生成态 **8 条假红 + 1 处崩**）—— 本仓纪律是"热点文件只许拆分"。
-
-**怎么拆（机械、可核）**：搬的是**一个自包含的 IIFE**：原文件 **第 2458–2831 行**（§8o 补盲区四个模块 +
-§8p 拆出的 `picks_regime`/`sentiment_ledger`），**逐字照搬、判据一个字没改**；它只用到
-`fs`/`path`/`DIR`/`chk`/`section`（逐行扫过：**没有** `await`、没有 `snap`/`CODES`/页面标记等重型装配），
-所以新文件只需把这几样显式立起来 —— 与仓库既有 helper 的形状一致（`_loop_fixtures.js` 那一路）。
-
-**数字**：`test_dashboard.js` **3149 → 2777 行**（低于基线 3145 ⇒ 从此有 **368 行余量**）；新文件
-`test/test_dashboard_modules.js` **402 行**。两边的项数**对得上**：`519 + 71 = 590`（= 拆分前 dashboard 的 590）。
-新套件已接进 `npm run check`（**31 条命令**）与 `deploy/ci.sh`（CI 一致性门要求两边都在）。
-
-**两处基线各记了一次（都经用户授权 + 都用文档化的"这是搬走不是删"通道 + 写明数字）**：
-· `constraints_baseline.json`：断言站点 `test_dashboard.js` **616 → 554**、新增 `test/test_dashboard_modules.js` **72**
-  ⇒ 合计 **626**（比基线还多 10，那 10 是 N180–N184 那批新增的站点）；命令：`CONSTRAINTS_ALLOW_GATE_WEAKEN=1 node scripts/constraints.js --update --reason="…"`。
-· `assert_counts.json`：运行期项数 `test/test_dashboard.js` **588 → 519**、新套件 **71**（入基线）；
-  命令：`ASSERT_COUNTS_ALLOW_WEAKEN=1 node scripts/assert_counts.js --update --reason="…"`。
-
-**判据**：`node test/test_dashboard_modules.js` ⇒ **71 项全通过**；`node test/test_dashboard.js` ⇒ **519 项全通过**；
-`node scripts/assert_counts.js` ⇒ **26 个套件全部未下降**；`node scripts/constraints.js --check` ⇒ **通过**；
-`npm run check` ⇒ **exit 0**。
-
-**还剩什么**：① **下一轮用这 368 行余量做 dashboard 的数据分档**（loadVM 缺失判定 + 已量出的 8 条站点判不了）；
-② `test_ai.js` 的数据分档（要压 20+ 行，现在也有了腾挪空间）；③ `test_constraints.js`（clone 上 `lint` 的 4 处
-**claim 层假红** —— 属"要动基线"，未获授权，仍留红）；④ CLI 级虚拟仓库那条待拍板；⑤ 上游数据侧与第 46 轮 `failed` 不变。
-
-## 四百〇三、`test_dashboard.js` 从「数据缺一份就崩」到「三态同项数」：未生成口径 **0 项 + 崩** → **519 项 / exit 0**（N205）（2026-09-29）
-
-**为什么做**：上一节（N204）拆完文件时留了一句"下一轮用这 368 行余量做 dashboard 的数据分档"，
-并且已经量出「数据未生成态：8 条假红 + 1 处崩」。这一轮把它做完 —— 它属**判据的靶子耦合生产数据**那一类
-（N176/N177/N178/N184/N190/N196 同族）：判据挂在"某个数据文件此刻在不在"上，于是同一份代码在
-开发机绿、在全新 clone / 部署包口径上崩或假红，而运行期棘轮会把"少跑几条"读成"断言被掏空"。
-
-**三态实测（改之前）**：① 数据未生成（`DSH_DATA_DIR` 只放 3 个跟踪数据文件）＝ **exit 1、0 项**（`ENOENT … fin_data.js`，
-在装载期就死）；② 部署/slim 口径（`pack_deploy.DATA` 的 10 个数据文件）＝ **514 项 / exit 0**（`history/` 段 5 条整段消失）；
-③ 本机＝ **519 项 / exit 0**。
-
-**做了什么**（一律「判不了也登记站点」—— 不用 `skipCheck`、不整段 `if` 包住 `chk`）：
-
-1. `loadVM` 读数据文件前先看存在性（缺就空结构 + 记一笔）——此前**装载期**就抛 ENOENT，整场一项都不跑。
-2. 8c 历史对比：`data/history/` 读取加兜底；两日对比那 5 条从 `if (last && last.count > 600)` 里放出来（附注区分"没存档"与"存档覆盖不足"）。
-3. 8i 信号回测：`BT.run()` 会经 `fresh_require` 读 `daily_bars.js`/`character_data.js`/`fin_data.js`/`h1_data.js`
-   （实测崩在 `backtest_core.js:99`）⇒ 先查这四份在不在，缺就把 8 条按"判不了"登记（**不**用 `try/catch` 兜底：数据齐全时真跑出错仍必须是红）。
-4. 8m 数据新鲜度：日线裸 `readFileSync` 兜底；`ld` 覆盖与 `BARS_META.gen` 两条改为"没有日线缓存 ⇒ 判不了"。
-5. 8n 左侧清单：**35 条**原来整段包在 `if (ctx && !ctx.error)` 里 ⇒ 全部改成无条件登记
-   （`ifOut(fn)` 闸门 + `ctxNF`/`outNF` 附注）；顺手把三条**只读源码**的静态守卫（`liveBarState` 唯一定义 /
-   禁第二处日期比较 / `snap.date` 优先）提到最前 —— 现在它们在**任何**数据状态下都**真判**。
-6. 文档命令检查：把"是不是脚本"改成**静态**判定（名单取 `pack_deploy.DATA`，`isDataRef()`），
-   不再拿"数据文件此刻在不在"当判据 ⇒ **顺带抓到 `docs/deploy.md` 一处真漂移**：
-   `node --check fin_data.js` 在 P4 之后应是 `data/fin_data.js`（`fetch_fin.js` 读写都走 `DATA`），照抄必失败，已改。
-7. 覆盖 4 条（character/daily_bars/events/fin）＋ `h1note 区分精确/预告` ＋ `5/20/60 日涨幅` ＋ `仅看风险 = C/D 级`
-   ＋ `全库评估可出信号`：按对应数据文件存在性登记判不了。
-
-**做了什么（数字与判据）**：
-
-- 三态实测（改之后）：本机 **519 项 / exit 0** · 未生成口径 **519 项 / exit 0** · 部署口径 **519 项 / exit 0**；
-  逐节比对：25 个小节的项数三态**逐个相等**（`判不了` 条数 2 / 99 / 30，说明附注真的在说"判不了"）。
-- 常驻守卫：`test/test_data_state_counts.js` 收编 `test_dashboard.js`（判定 = 三态项数逐个相等且都 exit 0）⇒
-  `node test/test_data_state_counts.js` ⇒ **6 项全通过**（dashboard 那行实测 `本机 519/exit0 · 未生成 519/exit0 · 部署 519/exit0`），
-  代价 **4s → 14.1s**。
-- 全仓三态普查（`npm run check` 里的 25 个套件 × 三态各跑一次）：**22 个完全一致**；仍不一致的 3 个已写进 `deploy/ci.sh` 抬头：
-  `test_constraints.js`（100 → 97/exit1，claim 层假红、要动基线）、`test_loop_ledger_facts.js`（76 → **崩**：
-  `readLedger` 返回 null 时没兜底，**本轮新发现**）、`test_ai.js`（86 → 崩 / 82/exit0，待分档）。
-- **负向对照**（证明闸门只在"文件**不在**"时开，不是"坏了也放行"）：夹具里把 `fin_data.js` 换成 `const FIN = {};`
-  ⇒ **3 条真红**（fin 覆盖 / h1note / 仅看风险）；把 `daily_bars.js` 换成空表（带正确 `module.exports`）⇒ **6 条真红**
-  （daily_bars 覆盖 / 5·20·60 日涨幅 / 回测三条 / `BARS_META.gen`）。
-- ⚠ 一次差点踩到自己：8c 那两条**互斥**站点（`连续资金流天数可计算` 与 `…（条件跳过）`）被我合并成一条
-  ⇒ 断言站点数 **554 → 553**，而 `constraints` 的站点棘轮（只许增）会当场红 ⇒ 恢复 `if/else` 同形（两条站点、运行期仍只计 1 项）。
-- 门：`npm run check` ⇒ **exit 0**（31 条命令，本次实测 **349.7s**）；`assert_counts` 的 dashboard 基线 **519** 未变、
-  `constraints` 的站点数 **554** 未变（⇒ 这一轮**没有**动任何门禁基线）。
-
-**还剩什么**：① `test_ai.js` 的数据分档（未生成口径崩、部署口径 82 vs 86）；② `test_loop_ledger_facts.js` 在数据
-未生成口径**崩**（本轮普查新发现，`readLedger` → null 时 `real[real.length-1]` 抛 TypeError）；③ `test_constraints.js`
-克隆态 3 项（claim 层，属"要动基线"，未获授权）；④ CLI 级虚拟仓库那条待拍板；⑤ 上游数据侧不变。
 
 ## 四百〇四、把上一节普查出的**两个洞**堵掉：台账事实套件的"两个数据根"、`test_ai` 的分档（N206 / N207）（2026-09-29）
 
@@ -1466,3 +1389,34 @@ rounds:[35,36,49], hours:37, step:"picks"}]`、`waitsClock[i].stuck=true`（3 �
 ③ `assert-counts` 有 7 个**偏松**的棘轮基线（`--update` 属要问的那类）；④ 待人工三项（`ws-size` claim 改靶 /
 `--dry` 第三种"不可用"退出码 / 套件拆分基线）；⑤ 归档器 dry-run 计划行点名错片 —— ⚠ §444 那行把它记成「N250 候选」，
 而 **N250 这个号给了本轮的口径读数** ⇒ 改称 **N251**（编号只是台账里的名字，行为本身没变）。
+
+---
+
+## 四百四十六、归档器的「计划行」点名了假目标 + `docs/roadmap/` 不存在时 dry-run 直接崩（N251）（2026-09-30）
+
+**观测到的数字**（真仓，判据：`node scripts/archive_roadmap.js --keep=42` 的 dry-run 输出与 `--apply` 前后直读文件行数）：
+
+| 读数 | 旧实现 | 改后 |
+|---|---|---|
+| dry-run 计划行点名的目标 | `docs/roadmap/2026-Q3.md`（**季度基名**） | `docs/roadmap/2026-Q3-9.md`（真写的那一片） |
+| 该行报的行数 | `97`（各节行数之和） | `1097 行 = 既有 1022 + 75` |
+| `--apply` 实际写下的 | `2026-Q3-9.md`，插入 **94** 行 | 同左（**逐字兑现**） |
+| `docs/roadmap/` 不存在时 | `ENOENT: scandir` + 栈、**退出码 1**（上面刚印过「将归档 N 节」） | 正常印计划、**不建目录**、退出码 0 |
+| `--rebalance` 报告的行数 | 246 / 246 / 164（各节行数之和） | 248 / 251 / 169（**== 磁盘真行数**） |
+
+**判断**：这是「读数不诚实 + 健壮性」两件事，都是**代码改动**（不动 `data/`）：
+① 落位决策只存在于 `--apply` 那一支 ⇒ dry-run 只能印"基名 + 各节行数之和"，**同一件事两份算法必然漂移**；
+② 目录读取得太硬（`fs.readdirSync` 无保护）⇒ 计划都印完了才崩。
+
+**做了什么**：`scripts/archive_roadmap.js` —— 抽出 `planShards(q, secs)`（**唯一实现**，返回每片要写什么、多少行）、
+`describeShards(plan)`（计划行/执行行**同一份渲染**）、`reportPlan(write)`（`--apply` 按同一份计划写盘）、
+`shardTextOf()`（重排报告的行数与写盘文本同源）、`readDirSafe()`（不存在 ⇒ 空，**不建目录** —— dry-run 的承诺是"未写盘"）；
+上限判据从累加变量 `used` 改成 `nLines(text)`（真实行数）。⚠ **时序有意不动**：`--rebalance` 仍跑在归档写盘之前。
+
+**判据/证据**：`node test/test_archive_park.js` ⇒ **60 项全通过**（+6）；**负向对照**：`describeShards` + `readDirSafe` 临时回退 ⇒ **4 项红**，
+重排报告改回"行数之和" ⇒ **1 项红**。真仓一次实跑：dry-run 印 `2026-Q3-9.md（1097 行，既有 1022 + 75）` ⇒ `--apply` 后该片**正好 1097 行**、
+索引重算为 `29 节 / 1097 行`、`docs/roadmap.md` **1469 → 1392 行**。`node scripts/lint.js` ⇒ ✓；`node scripts/constraints.js --check` ⇒ ✓；
+`npm run check` ⇒ **退出码 0**。
+
+**还剩**：① 服务进程仍跑旧代码（重启由用户决定）；② `assert-counts` 那 7 个**偏松**的棘轮基线；③ 待人工三项
+（`ws-size` claim 改靶 / `--dry` 第三种"不可用"退出码 / 套件拆分基线）；④ 老存档 `20260929.json` 仍自相矛盾（读数已不受影响）。

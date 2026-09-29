@@ -1107,6 +1107,27 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N251（归档器的**读数**与健壮性：计划行点名的是季度基名而非真写的那一片、`docs/roadmap/` 不存在时 dry-run 直接崩；2026-09-30）**：
+  ① 病一（N250 那轮顺带发现，实测 2026-09-30）：`archive_roadmap.js --keep=42` 的**dry-run 计划行**印
+  `docs/roadmap/2026-Q3.md ← 3 节 / 97 行`，而 `--apply` 真写的是 **`2026-Q3-9.md`**、只插入 **94 行**
+  （每节的尾部空行会被 trim）⇒ 照 dry-run 去核对的人扑空、数字也对不上。根因：落位决策只存在于 `--apply` 那一支，
+  dry-run 只能报"季度基名 + 各节行数之和"（**同一件事两份算法，必然漂移**）。
+  ② 病二（本轮探针顺手撞出来的）：`docs/roadmap/` **不存在**时 `--keep=N` 的 dry-run 抛 `ENOENT: scandir`（退出码 1 + 栈），
+  而它**刚刚**才印过「将归档 N 节 → docs/roadmap/…」—— 读它的人以为计划成立、其实什么都没发生。
+  ③ 病三（同一族，在 `--rebalance` 上）：`将重新分片为 …` 报的是"各节行数之和"（不含文件头、也不去尾空行）
+  ⇒ 实测偏小 2–5 行/片。
+  ④ 修法：`planShards(q, secs)`（**唯一实现**：返回 `{orphan,total,first,writes:[{no,name,isNew,text,after,before,inserted}]}`）
+  + `describeShards(plan)`（计划行/执行行**同一份渲染**）+ `reportPlan(write)`（`--apply` 按同一份计划写盘）；
+  `shardTextOf()` 让"重排报告的行数"与"写盘文本"同源；`readDirSafe()`（**不存在 ⇒ 空**，且**不建目录** —— dry-run 的承诺是"未写盘"）。
+  上限判据从累加变量 `used` 改成 `nLines(text)`（**真实行数**）⇒ 报出来的行数就是磁盘上的行数。
+  ⚠ 时序**有意不动**：`--rebalance` 仍跑在归档写盘之前（`reportPlan` 的两个调用点位置不同，注释里写明原因）。
+  ⑤ 判据：`test/test_archive_park.js` 新增 **6 项**（dry-run 不写盘 · 计划行点名**真分片**而非基名 · `--apply` 后 `after`/`inserted`
+  **逐字兑现**且基片未动 · 跨多片**逐片点名**且行数 == 磁盘真行数 · 目录不存在时 dry-run 不崩也不建目录 · 重排报告行数 == 磁盘真行数）
+  ⇒ 54 → **60 项全通过**；**负向对照**：把 `describeShards` 与 `readDirSafe` 临时回退 ⇒ **4 项红**、把重排报告改回"行数之和" ⇒ **1 项红**
+  （实测旧写法 246/246/164 vs 磁盘 248/251/169）。
+  ⑥ 真仓实测（同一次 `--keep=42`）：dry-run 印 `2026-Q3-9.md（1097 行，既有 1022 + 75）` ⇒ `--apply` 后该片**正好 1097 行**
+  （索引也按磁盘重算成 `29 节 / 1097 行`）、`docs/roadmap.md` 1469 → **1392 行**。
+  ⑦ 判据：`test_archive_park.js` 60 · `test_constraints.js` · `lint` ✓ · **`npm run check` 退出码 0**。
 - **N250（「口径」有两个来源，读数不许混成一个：逐行 `src` 才是行内容，文件级 `flowSources` 在老存档里是矛盾值；2026-09-30）**：
   ① 病（N249 修完**当场**看出来的）：改完 `--dry` 的证据里印着 `flowSources={"eastmoney":0,"sina":0,"none":929}`，
   紧挨着结论「**不是**没取到真资金流」⇒ 读的人看到的是**判据自相矛盾**。真相是观测里本来就有两个分布：
@@ -1146,7 +1167,7 @@ node scripts/loop.js --list-actions
   真数据条件判据）⇒ 34 → **40 项全通过**；**负向对照**：把三处改动临时回退 ⇒ 其中 **4 项立刻红**
   （跨日那条与分档那条保持绿 —— 它们管的正是"别放宽过头"）。
   ⑥ 附带：`docs/roadmap.md` 加一节前先 `archive_roadmap.js --keep=42 --apply`（1464 → **1367** 行，46 → 43 节，3 节逐字节进 `docs/roadmap/2026-Q3-9.md`，该片 928 → 1022 行 / 27 节）。
-  ⚠ 顺带发现（N250 候选）：归档器 **dry-run 的计划行点名的是季度基名、不是真正要写的那一片**（印 `2026-Q3.md ← 3 节 / 97 行`，实际写 `2026-Q3-9.md` / 94 行插入）。
+  ⚠ 顺带发现（**N251 已修**）：归档器 **dry-run 的计划行点名的是季度基名、不是真正要写的那一片**（印 `2026-Q3.md ← 3 节 / 97 行`，实际写 `2026-Q3-9.md` / 94 行插入）。
   ⑦ 判据：`test_loop_docs.js` 25 项 · `test_loop.js` 58 · `test_loop_cli.js` 70 · `test_loop_cleanup.js` 41 · `test_loop_regressions.js` 97 ·
   `test_loop_report.js` 111 · `test_loop_ledger_view.js` 100 · `test_loop_round.js` 81 · `test_loop_ledger_facts.js` 76 ·
   `test_loop_manual_cli.js` 31 · `test_loop_safety.js` 80 · `test_ai.js` 87 · `test_snapshot_backoff.js` 42 · **`npm run check` 退出码 0**。

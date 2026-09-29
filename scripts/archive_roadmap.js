@@ -145,14 +145,9 @@ if (!old.length) console.log("没有需要归档的节（都在 " + currentQ + "
 
 const byQ = {};
 old.forEach(s => { const q = qOf(s.date) || "unknown"; (byQ[q] = byQ[q] || []).push(s); });
-if (old.length) {
-  console.log("");
-  console.log("将归档 " + old.length + " 节 → " + Object.keys(byQ).length + " 个季度文件；" + keep.length + " 节留在 roadmap.md");
-  Object.keys(byQ).sort().forEach(q => {
-    const n = byQ[q].reduce((s, x) => s + x.lines.length, 0);
-    console.log("  · docs/roadmap/" + q + ".md ← " + byQ[q].length + " 节 / " + n + " 行（首节：" + byQ[q][0].head.replace(/^##\s*/, "").slice(0, 40) + "…）");
-  });
-}
+/* ⚠ ★ N251：计划行（「将归档 N 节 → … 」）**不在这里印** —— 它要报**真实的落位目标与行数**，
+ *   而那要等分片助手（`shardName`/`planShards`/`describeShards`）定义之后才能算。见下面那一块。 */
+
 /* =============================================================================
  * 分片（`--max-lines`）—— 归档区自己也会长成胖子
  *   实测 2026-09-26：`--keep=15` 之后主文件 1185 行，而归档区 `2026-Q3.md` **9987 行 / 784.6KB**
@@ -186,12 +181,17 @@ const PARKGZ = process.argv.indexOf("--no-park-gzip") < 0;
 const shardName = (q, n) => (n === 1 ? q + ".md" : q + "-" + n + ".md");
 const shardPath = (q, n) => path.join(OUTDIR, shardName(q, n));
 const nLines = t => t.split("\n").length;
+/** ★ N251：目录内容（**不存在 ⇒ 空**）—— dry-run 不许因为"归档目录还没建"就崩。
+ *  实测 2026-09-30：`docs/roadmap/` 不存在时 `--keep=N` 的 **dry-run** 抛 `ENOENT: scandir`（退出码 1 + 栈），
+ *  而它**刚刚**才印过「将归档 N 节 → docs/roadmap/…」⇒ 读它的人以为计划成立、实际什么都没发生。
+ *  ⚠ 这里**不建目录**：dry-run 的承诺是"未写盘"（建目录也是一种写）。 */
+const readDirSafe = d => (fs.existsSync(d) ? fs.readdirSync(d) : []);
 /** 某季度在磁盘上的**全部**分片（容忍编号缺口 / 缺 base），按分片号排序。
  *  它与 `existingShards()` 的差 = "有孤儿分片"（例如 base 被删了但 -2 还在）⇒ 那里会告警。 */
 function allShards(q) {
   const esc = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const re = new RegExp("^" + esc + "(?:-(\\d+))?\\.md$");
-  return fs.readdirSync(OUTDIR).map(f => { const m = f.match(re); return m ? { f: f, n: m[1] ? Number(m[1]) : 1 } : null; })
+  return readDirSafe(OUTDIR).map(f => { const m = f.match(re); return m ? { f: f, n: m[1] ? Number(m[1]) : 1 } : null; })
     .filter(Boolean).sort((a, b) => a.n - b.n).map(x => path.join(OUTDIR, x.f));
 }
 /** 已存在的**连续**分片（1,2,3… 遇到第一个缺口即停）—— 写入时用它，保证 `-2` 只在 base 之后出现 */
@@ -223,9 +223,74 @@ function shardHeader(q, n, baseHead) {
     "> 查阅方式：`grep -n \"^## \" docs/roadmap/" + shardName(q, n) + "`，或直接搜关键字。\n\n";
 }
 
+/** ★ N251：**分片落位规划** —— `--apply` 按它写盘、dry-run 的计划行按它报数：**同一份判据**。
+ *  旧实现只在 apply 那一支里做落位决策，dry-run 只能印「季度基名 + 各节行数之和」
+ *  ⇒ 实测 2026-09-30：计划行印 `docs/roadmap/2026-Q3.md ← 3 节 / 97 行`，而真写的是 `2026-Q3-9.md`
+ *  且只插入 **94** 行（每节的尾部空行会被 trim）—— 照 dry-run 去核对的人扑空、数字也对不上。
+ *  ⚠ 上限判据用 `nLines(text)`（**真实行数**）而不是累加出来的 `used`：后者每节多算 1 行（被 trim 的尾空行），
+ *  于是 apply 那行印的「末片 N 行」与磁盘上的行数**系统性对不上**（同一族的读数不诚实）。
+ *  @returns `{q,total,orphan,first,writes:[{no,name,isNew,text,after,before,inserted}]}`（`writes` 只含**本次真要写**的片） */
+function planShards(q, secs) {
+  const files = existingShards(q);
+  const orphan = allShards(q).length - files.length;
+  const writes = [];
+  let no = files.length || 1, raw = null, text = null, isNew = true, hasContent = false, dirty = false;
+  const start = n => {
+    no = n; const p = shardPath(q, n);
+    isNew = !fs.existsSync(p);
+    raw = isNew ? null : fs.readFileSync(p, "utf8");
+    text = (isNew ? shardHeader(q, n, null) : raw).replace(/\s+$/, "");
+    hasContent = !isNew && splitSections(raw).length > 0;   /* 判据是"这一片**已经装了节**吗"，不是"本次加过吗" */
+    dirty = false;
+  };
+  const close = () => {
+    if (!dirty) return;
+    const after = nLines(text + "\n"), before = isNew ? 0 : nLines(raw);
+    writes.push({ no: no, name: shardName(q, no), isNew: isNew, text: text, after: after, before: before, inserted: after - before });
+  };
+  start(no);
+  if (MAXL > 0 && hasContent && nLines(text) > MAXL) { close(); start(no + 1); }   /* 既有片已超限 ⇒ 一个字节都不动它 */
+  secs.forEach(s => {
+    const n = s.lines.length + 1;
+    if (MAXL > 0 && hasContent && nLines(text) + n > MAXL) { close(); start(no + 1); }
+    text += "\n" + s.lines.join("\n").replace(/\s+$/, "");
+    hasContent = true; dirty = true;
+  });
+  close();
+  return { q: q, total: secs.length, orphan: orphan,
+    first: secs.length ? String(secs[0].head || "").replace(/^##\s*/, "").slice(0, 40) : "", writes: writes };
+}
+/** 计划行/执行行**同一份渲染**（唯一实现）—— dry-run 与 `--apply` 印的东西必须逐字一样，否则读 dry-run 的人核不上真跑。 */
+function describeShards(plan) {
+  return "  · " + plan.q + " ← " + plan.total + " 节（首节：" + plan.first + "…），写入 " + plan.writes.length + " 个分片：" +
+    plan.writes.map(w => "docs/roadmap/" + w.name + "（" + w.after + " 行，" + (w.isNew ? "新增" : "既有 " + w.before + " + " + w.inserted) +
+      (MAXL > 0 ? "，上限 " + MAXL : "") + "）").join("、");
+}
+/* ★ N251：**计划报告**（dry-run 与 `--apply` **同一实现**）——
+ *   `write=false` 只印计划（dry-run）；`write=true` 按同一份计划写盘再印**同一行**字。
+ *   ⚠ 两个调用点的**位置**不同（dry-run 在 `--rebalance` 报告之前、apply 在它之后并在写盘那一刻）：
+ *   这是有意保留的既有时序（`--rebalance --apply` 一直是"先重排、后追加"），别为了少一处调用点去改它。 */
+function reportPlan(write) {
+  if (!old.length) return;
+  console.log("");
+  console.log((write ? "归档 " : "将归档 ") + old.length + " 节 → " + Object.keys(byQ).length + " 个季度文件；" + keep.length + " 节留在 roadmap.md");
+  Object.keys(byQ).sort().forEach(q => {
+    const plan = planShards(q, byQ[q]);
+    /* 编号缺口（例如 base 被误删、只剩 -2）：告警而不是静默新建 base —— 否则同一季度会并存两份"片 1"语义 */
+    if (write && plan.orphan > 0) console.log("  ⚠ " + q + "：分片编号有缺口（" + plan.orphan + " 个孤儿分片）—— 本次按连续编号写；建议跑 `--rebalance --apply` 归一");
+    if (write) plan.writes.forEach(w => fs.writeFileSync(shardPath(q, w.no), w.text + "\n", "utf8"));
+    console.log(describeShards(plan));
+  });
+}
+if (!APPLY) reportPlan(false);
+
+/** ★ N251：重排后某一片的**完整文本** —— 写盘与「将重新分片为 …」的报告**同一实现**
+ *  （报告里的行数因此就是磁盘上的行数；旧实现报的是"各节行数之和"，不含文件头、也不去尾空行）。 */
+const shardTextOf = (q, no, chunk, baseHead) =>
+  shardHeader(q, no, baseHead) + chunk.map(s => s.lines.join("\n")).join("\n").replace(/\s+$/, "") + "\n";
 /** 把已超限的分片按节重新分配（`apply=false` 只报告） */
 function rebalance(apply) {
-  const quarters = [...new Set(fs.readdirSync(OUTDIR).filter(f => f.endsWith(".md")).map(quarterOf))].sort();
+  const quarters = [...new Set(readDirSafe(OUTDIR).filter(f => f.endsWith(".md")).map(quarterOf))].sort();
   for (const q of quarters) {
     const files = allShards(q);          /* 用 allShards：base 被误删时也能把剩下的片捞回来重排 */
     if (!files.length) continue;
@@ -241,14 +306,16 @@ function rebalance(apply) {
     files.forEach(f => secs.push(...splitSections(fs.readFileSync(f, "utf8"))));
     /* 按 ≤MAXL 切块（整节为单位，绝不切进节内） */
     const chunks = planChunks(secs, MAXL);
+    /* ★ N251：报出来的行数必须**就是写下去的行数** ⇒ 预测文本与写盘文本用**同一个函数**（旧实现报的是
+     *   "各节行数之和"：不含文件头、也不去掉每节被 trim 的尾空行 ⇒ 与磁盘上的行数系统性对不上）。 */
     console.log("   将重新分片为 " + chunks.length + " 个文件：" +
-      chunks.map((c, i) => shardName(q, i + 1) + "(" + c.reduce((a, s) => a + s.lines.length, 0) + " 行)").join("、"));
+      chunks.map((c, i) => shardName(q, i + 1) + "(" + nLines(shardTextOf(q, i + 1, c, baseHead)) + " 行)").join("、"));
     if (!apply) continue;
     const snapshot = files.map(f => ({ f: f, text: fs.readFileSync(f, "utf8") }));
     try {
       const tmps = chunks.map((c, i) => {
         const t = shardPath(q, i + 1) + ".tmp";
-        fs.writeFileSync(t, shardHeader(q, i + 1, baseHead) + c.map(s => s.lines.join("\n")).join("\n").replace(/\s+$/, "") + "\n", "utf8");
+        fs.writeFileSync(t, shardTextOf(q, i + 1, c, baseHead), "utf8");
         return t;
       });
       tmps.forEach((t, i) => fs.renameSync(t, shardPath(q, i + 1)));   /* 全部写好后才改名 */
@@ -263,7 +330,7 @@ function rebalance(apply) {
 }
 /** 磁盘上的季度，按**时间倒序**（新 → 旧）；`unknown`（无日期的节）永远排最后且不参与保留期计数 */
 function quarterList() {
-  const qs = [...new Set(fs.readdirSync(OUTDIR).filter(f => f.endsWith(".md")).map(quarterOf))];
+  const qs = [...new Set(readDirSafe(OUTDIR).filter(f => f.endsWith(".md")).map(quarterOf))];
   return qs.sort((a, b) => {
     const pa = a.match(/^(\d{4})-Q(\d)$/), pb = b.match(/^(\d{4})-Q(\d)$/);
     if (!pa || !pb) return (!pa && !pb) ? (a < b ? -1 : 1) : (pa ? -1 : 1);   /* 非季度名排最后 */
@@ -354,37 +421,8 @@ if (!APPLY) { pruneQuarters(false); compressPark(false); console.log("\n（dry-r
  *   · **既有分片一律不改写**：已超限的旧片不追加、不重排（要重排用 `--rebalance`）；
  *   · 一个季度本次搬入的节可能横跨多个分片（实测踩过：一次把 6 节全塞进新片 ⇒ 257 行 > 上限 100）。 */
 fs.mkdirSync(OUTDIR, { recursive: true });
-Object.keys(byQ).sort().forEach(q => {
-  const files = existingShards(q);
-  /* 编号缺口（例如 base 被误删、只剩 -2）：告警而不是静默新建 base —— 否则同一季度会并存两份"片 1"语义 */
-  const orphan = allShards(q).length - files.length;
-  if (orphan > 0) console.log("  ⚠ " + q + "：分片编号有缺口（" + orphan + " 个孤儿分片）—— 本次按连续编号写；建议跑 `--rebalance --apply` 归一");
-  let shardNo = files.length || 1;
-  let p = shardPath(q, shardNo);
-  const existing = fs.existsSync(p) ? fs.readFileSync(p, "utf8") : null;
-  let buf = (existing != null ? existing : shardHeader(q, shardNo, null)).replace(/\s+$/, "");
-  let used = nLines(buf), hasContent = false, dirty = false, nShards = 0;
-  /* ⚠ 判据是"这个 buf **已经装了节**吗"，不是"本次加了节吗"。
-   *   实测踩过：用"本次加过"当判据 ⇒ 本次的**第一节**会塞进一个已经 96 行的旧片（96+41=137 > 上限 100）。 */
-  if (existing != null) hasContent = splitSections(existing).length > 0;
-  const openNext = () => {
-    if (dirty) { fs.writeFileSync(p, buf + "\n", "utf8"); nShards++; }
-    shardNo++; p = shardPath(q, shardNo);
-    buf = shardHeader(q, shardNo, null).replace(/\s+$/, "");
-    used = nLines(buf); hasContent = false; dirty = false;
-  };
-  /* 既有片已超限 ⇒ 不动它，直接另起（`--rebalance` 才负责重排它） */
-  if (MAXL > 0 && hasContent && used > MAXL) openNext();
-  byQ[q].forEach(s => {
-    const n = s.lines.length + 1;
-    if (MAXL > 0 && hasContent && used + n > MAXL) openNext();
-    buf += "\n" + s.lines.join("\n").replace(/\s+$/, "");
-    used += n; hasContent = true; dirty = true;
-  });
-  if (dirty) { fs.writeFileSync(p, buf + "\n", "utf8"); nShards++; }
-  console.log("  · " + q + " ← " + byQ[q].length + " 节，写入 " + nShards + " 个分片（末片 " + shardName(q, shardNo) +
-    "，" + (dirty ? used : nLines(fs.readFileSync(p, "utf8"))) + " 行" + (MAXL > 0 ? " / 上限 " + MAXL : "") + "）");
-});
+/* ★ N251：落位决策全在 `planShards` 里（与 dry-run 的计划行**同一实现**）⇒ 这里只负责"按计划写盘 + 报同一行字"。 */
+reportPlan(true);
 
 /* 保留期：**写完之后**再清理 —— 本次可能刚建了一个新季度，先写后裁才看得到它；
  * 紧接着压缩停车区（默认开）：刚移出的季度当场压掉，不让它躺着长。 */
@@ -416,7 +454,7 @@ function scanArchive() {
   /* ⚠ **不能按文件名字典序排**：`2026-Q3.md`（= 片 1）字典序在 `2026-Q3-3.md` **之后**，
    *   于是索引会把片 1 列在最后（实测 2026-09-26 多季度探针里就这样）。
    *   排序键 = (季度, 分片号)。 */
-  const files = fs.readdirSync(OUTDIR).filter(n => n.endsWith(".md"))
+  const files = readDirSafe(OUTDIR).filter(n => n.endsWith(".md"))
     .map(f => ({ f: f, q: quarterOf(f), n: Number((f.match(/-(\d+)\.md$/) || [])[1] || 1) }))
     .sort((a, b) => (a.q === b.q ? a.n - b.n : (a.q < b.q ? -1 : 1)));
   for (const x of files) {
