@@ -99,7 +99,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 四类 focus 与用户勾选的四项一一对应：`data`（数据新鲜度自愈）、`picks`（选股质量迭代）、
 `gate`（代码与门禁健康）、`robust`（生产链路健壮性）。
 
-**表里就是这 17 条**（`loop_diag.RULES` 的长度被断言钉住：加规则必须同时加覆盖用例），
+**表里就是这 18 条**（`loop_diag.RULES` 的长度被断言钉住：加规则必须同时加覆盖用例），
 外加一条**运行时合成**的 `loop.repeat`：
 
 | # | id | focus | level | 触发 | 映射动作 |
@@ -325,6 +325,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   latest{date, rows, missing, carried, nonTrade, calSrc}|null,
   products{steps, items[{key, label, ageDays, lagDays, newest}], missing, stale, lagging},
   live{marketLatest{ageSec, size}, snapshotFail{count}}, health{level, headline}|null,
+  server{started, at, pid, port, codeFiles, newer, newestMs, stale}|null,
   thresholds{staleWarnDays, staleErrDays, lagWarnDays}}`
   ⚠ 只装**有缺口**的天（`flow.days` 在真数据根上是 19 条 ≈5.1KB，整段灌进台账会把每轮记录顶大一倍）：
   实测投影 **944B**（全量 7458B）、空数据根 **1934B**。
@@ -1053,6 +1054,20 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N199（环路补上一格观测：「跑着的服务是**旧代码**」（`server.stale`）；2026-09-29）**：
+  动机（N198 实测）：服务进程跑着 5.4 小时前的旧代码，"改了、验了、没生效"跨四轮才被发现 —— 环路看不见这一格。
+  做法：① `server.js` 启动写 `<数据根>/server_started.json`（pid/at/cwd/port，只写数据根、不进版本）；
+  ② `loop_observe.scanServer()` 读它 + 比 `server.js`/`src/**` 的 mtime（走注入 fs，拿不到就 null/0，**不猜**）；
+  ③ `loop_diag` 加规则 `server.stale`（`robust`/**warn**/**`actions: []`** —— 重启有外部副作用，只给人工命令）；
+  ④ 人看行加「· 服务 起于 …／**旧代码**（N 个源码文件比它新）／读不到启动记录」；⑤ `loop_obs_facts` 投影带 `server`。
+  判据＋活体两向：`test_loop.js` **57 项**（+1 负向：刚起过不许报）、`npm run check` **exit 0**；真根（服务 07:04Z）⇒
+  「服务 起于 2026-09-29 07:04Z」且不报；`--dir=<临时根 at=00:34Z>` ⇒「服务 **旧代码**（**10** 个源码文件比它新）」＋
+  `[warn] server.stale`（证据含重启命令、`actions=0`、`obs.server` 同源）。
+  `RULES` 17 → **18** ⇒ 同步改 claim「表里就是这 18 条」、`test_loop.js` 条数断言、§N38 变体夹具、§七 obs 形状（§7 逐层核）。
+  ⚠ 撞棘轮：`loop_diag.js` → **381**（基线 378+5）、`server.js` → **1478**（1473+5）；这一轮**又重启了一次服务**（新代码真生效）。
+  ★ 顺带撞到第二件事（下一轮）：重启后 blocker `health.error`→`health.warn` ⇒ 真根 dry **退出码 4 → 0**，而机器面
+  `converged: true` / `needsHuman: false`，尽管**3 个动作全被起点脏挡下**（`planAll:3`、`droppedByDirty:[3×agent.dossier]`、`plan:[]`）。
+  ⇒ `dryWouldBlock` 要求"有 blocker"、`converged` 只看"plan 为空"，都没把「**计划是被挡空的**」算进去（与 N46/N185 同族）。
 - **N198（把 N193 真正**部署生效**：服务进程跑着 5.4 小时前的旧代码，四轮里没人发现 —— 这是"运维 agent 的盲点"本身；2026-09-29）**：
   量清：监听 8008 的进程 PID 106660 = `node server.js`（**父进程已退出、无计划任务** ⇒ 手工起的孤儿进程），
   起于 `08:34:06`；N193 提交于 `13:52:20` ⇒ 修复没生效。

@@ -162,9 +162,35 @@ function scanLiveFiles(dir, deps) {
   return { marketLatest: stat("market_latest.json"), snapshotFail: Object.assign(stat("snapshot_fail.txt"), { count: failCount }) };
 }
 
+/** ★ N199：**跑着的服务是不是旧代码** —— 事实来源：服务启动时自己写的 `<数据根>/server_started.json`
+ *   （`server.js` 落盘）＋ `root/server.js`、`root/src/**` 的 mtime。
+ *   动机（N198）：服务进程跑着 5.4 小时前的旧代码，"改了、验了、没生效"跨四轮才被发现 —— 环路看不见这一格。
+ *   ⚠ 只读、**不判定**（判定在 `loop_diag` 的 `server.stale`）；拿不到就记 null/0，**不猜**（假 fs 注入时要能退化）。 */
+function scanServer(dir, root, deps) {
+  const fsx = (deps && deps.fs) || fsDefault;
+  let srv = null;
+  try { srv = JSON.parse(fsx.readFileSync(path.join(dir, "server_started.json"), "utf8")); } catch (e) { srv = null; }
+  const startedMs = srv && srv.at ? Date.parse(srv.at) : NaN;
+  const acc = { files: 0, ms: 0, newer: 0 };
+  const take = (p) => { try { const st = fsx.statSync(p); acc.files++; if (st.mtimeMs > acc.ms) acc.ms = st.mtimeMs;
+    if (isFinite(startedMs) && st.mtimeMs > startedMs) acc.newer++; } catch (e) { } };
+  const walk = (d) => {
+    let es = null; try { es = fsx.readdirSync(d, { withFileTypes: true }); } catch (e) { return; }
+    (es || []).forEach(e => {
+      const name = (e && e.name) || String(e);
+      if (e && typeof e.isDirectory === "function" && e.isDirectory()) { walk(path.join(d, name)); return; }
+      if (/\.js$/.test(name)) take(path.join(d, name));
+    });
+  };
+  if (root && fsx.statSync) { take(path.join(root, "server.js")); walk(path.join(root, "src")); }
+  return { started: !!srv, at: srv ? (srv.at || null) : null, pid: srv ? (srv.pid || null) : null, port: srv ? (srv.port || null) : null,
+    codeFiles: acc.files, newestMs: acc.ms || null, newer: acc.newer, stale: isFinite(startedMs) && acc.ms > startedMs };
+}
+
 /**
  * 观测总入口。
- * @param opts { dir, days, recentDays, now, steps, health }  steps = close_chain.STEPS；health = 已取到的 /api/health JSON（可空）
+ * @param opts { dir, days, recentDays, now, steps, health, root }  steps = close_chain.STEPS；health = 已取到的 /api/health JSON（可空）
+ *   `root` = 代码根（默认本模块的仓库根；只用于 N199 的"服务是不是旧代码"）
  * @param deps { fs, steps }  注入点（测试用夹具；不注入就读真 data/ 与真 STEPS）
  */
 function observe(opts, deps) {
@@ -173,6 +199,7 @@ function observe(opts, deps) {
   const dir = o.dir || d.dir || DATA;
   const now = o.now || d.now || Date.now();
   const steps = o.steps || d.steps || null;
+  const root = o.root || d.root || path.resolve(__dirname, "..", "..");
   const flow = scanFlow(dir, { days: o.days || DEFAULT_DAYS }, d);
   const products = steps ? scanProducts(dir, steps, { now: now }, d) : null;
   const live = scanLiveFiles(dir, { fs: d.fs, now: now });
@@ -186,6 +213,7 @@ function observe(opts, deps) {
     flow: flow,
     products: products,
     live: live,
+    server: scanServer(dir, root, d),                /* ★ N199：跑着的服务是旧代码吗（只陈述事实） */
     health: health,                                  /* 原样带过：判定权在 snapshot_health */
     /* 只看"最新一天"的两条，诊断规则最常用（省得每条规则各自取） */
     flowLatest: flow.latest,

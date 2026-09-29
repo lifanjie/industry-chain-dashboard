@@ -47,6 +47,9 @@ function obsFacts(obs, steps) {
     live: { marketLatest: (lv.marketLatest && { ageSec: lv.marketLatest.ageSec, size: lv.marketLatest.size }) || null,
       snapshotFail: (lv.snapshotFail && { count: lv.snapshotFail.count }) || null },
     health: o.health ? { level: o.health.level, headline: o.health.headline || null } : null,
+    /* ★ N199：跑着的服务是不是旧代码（`server_started.json` 的启动时间 vs 源码 mtime） */
+    server: o.server ? { started: !!o.server.started, at: o.server.at || null, pid: o.server.pid || null, port: o.server.port || null,
+      codeFiles: o.server.codeFiles || 0, newer: o.server.newer || 0, newestMs: o.server.newestMs || null, stale: !!o.server.stale } : null,
     thresholds: o.thresholds || null
   };
 }

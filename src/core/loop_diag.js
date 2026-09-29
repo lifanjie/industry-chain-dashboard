@@ -125,6 +125,16 @@ const RULES = [
     actions: (obs) => obs.products.lagging.map(k => ({ action: "data.chain-step", args: { step: k }, why: "掉队" }))
   },
 
+  /* ---------------- 本机服务是不是**旧代码**（★ N199）：动机见 N198；**重启有外部副作用 ⇒ 只给人工命令、不给动作** */
+  {
+    id: "server.stale", focus: "robust", level: "warn",
+    when: (obs) => !!(obs.server && obs.server.stale),
+    title: (obs) => "跑着的服务是**旧代码**：" + obs.server.newer + " 个源码文件比服务进程新（服务起于 " + obs.server.at + "）",
+    evidence: (obs) => "最新源码 mtime " + new Date(obs.server.newestMs).toISOString() + " · pid=" + (obs.server.pid || "—") +
+      " ⇒ `/api/*` 与页面仍在跑旧版、改了也不生效。重启：`systemctl restart dashboard`（Linux 服务）或 `node server.js`（本机手工起的）",
+    actions: () => []
+  },
+
   /* ---------------- 数据健康（消费 /api/health 的结论，不重算） ----------------
    * ★ A3：判据只在 `/api/health` 的返回值里 ⇒ 标 `freshRequired`（VERIFY 取不到重新取的健康面 ⇒ 记「无法复验」，不回滚别的） */
   {

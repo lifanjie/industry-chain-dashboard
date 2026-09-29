@@ -157,6 +157,9 @@ async function runRound(opts) {
   log("  观测：存档 " + obs.history.dates + " 天（" + (obs.history.first || "—") + " → " + (obs.history.last || "—") +
     "，资金流缺口 " + obs.flow.gaps.length + " 天）· 产物 " + (obs.products ? obs.products.items.length + " 步" : "未观测") +
     " · 健康 " + (obs.health ? obs.health.level : "未观测") +
+    /* ★ N199：跑着的服务是旧代码吗 —— 实测动机见 N198（5.4 小时的旧代码、跨四轮没人发现） */
+    " · 服务 " + (!obs.server ? "未观测" : (obs.server.stale ? "**旧代码**（" + obs.server.newer + " 个源码文件比它新）"
+      : (obs.server.started ? "起于 " + String(obs.server.at).slice(0, 16).replace("T", " ") + "Z" : "读不到启动记录"))) +
     (cov.days ? " · 交易日覆盖 " + cov.covered + "/" + cov.trading + (cov.missing.length ? "（**缺 " + cov.missing.join("、") + "**）" : "") +
       (cov.beyond ? "（另有 " + cov.beyond + " 天在日历外、判不了）" : "") : ""));
 

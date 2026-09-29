@@ -87,6 +87,8 @@ const chk = H.chk, sec = H.sec;
     ["gate.red", dayObs(), { gates: { ok: false, violations: [{ rule: "layers", msg: "结构门禁未过" }] } }],
     ["git.dirty", dayObs(), { gates: { ok: true, violations: [] }, git: { ok: true, dirty: true, files: ["a.js"] } }],
     ["repo.clean", dayObs(), CTX_OK],
+    /* ★ N199：服务进程比源码旧 ⇒ warn（事实来自 `obs.server`，读 <数据根>/server_started.json 比 mtime） */
+    ["server.stale", dayObs({ server: { started: true, at: "2026-09-29T00:34:06.000Z", pid: 106660, newestMs: Date.parse("2026-09-29T05:52:00.000Z"), newer: 3, stale: true } })],
     ["picks.dossier", dayObs(), Object.assign({}, CTX_OK, { withPicks: true })]
   ];
   const missingRules = [];
@@ -94,9 +96,10 @@ const chk = H.chk, sec = H.sec;
     const got = DG.diagnose(obs, ctx || Object.assign({}, CTX_OK, { withPicks: false })).issues.map(i => i.id);
     if (got.indexOf(id) < 0) missingRules.push(id);
   });
-  chk("★ 16 条规则**逐条**都能被触发（夹具驱动，不是只看表里有名字）",
-    RULE_CASES.length === 17 && missingRules.length === 0, "未触发：" + (missingRules.join("、") || "无"));
-  chk("规则表条数 = 17（加规则要同时加覆盖用例）", DG.RULES.length === 17, String(DG.RULES.length));
+  chk("★ 18 条规则**逐条**都能被触发（夹具驱动，不是只看表里有名字）", RULE_CASES.length === 18 && missingRules.length === 0, "未触发：" + (missingRules.join("、") || "无"));
+  chk("规则表条数 = 18（加规则要同时加覆盖用例）", DG.RULES.length === 18, String(DG.RULES.length));
+  chk("★ N199 负向（守卫不许空转）：服务**刚起过**（源码都更旧）⇒ `server.stale` **不许**报",
+    !DG.diagnose(dayObs({ server: { started: true, at: new Date(Date.now() + 3600e3).toISOString(), newer: 0, stale: false } }), CTX_OK).issues.some(i => i.id === "server.stale"));
 
   /* ---------------- 4. 诊断：真夹具下的定级与映射 ---------------- */
   sec("4. 诊断 · 真夹具下的定级与动作映射");
@@ -114,8 +117,7 @@ const chk = H.chk, sec = H.sec;
   })());
   chk("老缺口只有证据、没有自动动作（R6：不为陈年缺口打上游）", (() => {
     const d = DG.diagnose(dayObs({ flow: Object.assign(dayObs().flow, { gaps: [{ date: "20260101", rows: 4, missing: 3, carried: 0 }] }) }), CTX_OK);
-    return d.issues.filter(i => i.id === "flow.missing-old")[0].actions.length === 0;
-  })());
+    return d.issues.filter(i => i.id === "flow.missing-old")[0].actions.length === 0; })());
 
   /* ---------------- 5. 违例 → 修复器映射 ---------------- */
   sec("5. 诊断 · 门禁违例到确定性修复器的映射");

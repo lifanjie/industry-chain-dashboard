@@ -1234,6 +1234,7 @@ function handleRequest(req, res) {
 
 server.listen(PORT, HOST, () => {
   console.log("storage dashboard server: http://127.0.0.1:" + PORT + "/storage_dashboard.html");
+  try { fs.writeFileSync(path.join(DATA, "server_started.json"), JSON.stringify({ pid: process.pid, at: new Date().toISOString(), cwd: process.cwd(), port: PORT }, null, 1)); } catch (e) { }   /* ★ N199：启动记录 ⇒ 环路能发现「跑着的服务是旧代码」（动机见 N198） */
   /* ★ 堆上限自检（2026-09-25 补，同日随 panel LRU 下调门槛）。
    * 为什么要在启动时喊一声：收盘链的 `picks` 一步是**同进程同步**调用 `picksCore.refresh()`，
    * 它内含 buildPack/panelDays。2026-09-25 之前峰值 3.6–4.1GB（面板缓存无上限，十来份面板同时驻留），
