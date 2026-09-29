@@ -1053,6 +1053,19 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N196（把「数据少一份 ⇒ 项数静默下降」变成**常驻守卫**（待办②的便宜版）；2026-09-29）**：
+  缺口：`assert_counts` 只跑**数据齐全**那一次 ⇒ N190（`test_cyq` 少跑 62 条）/N191（两个 loop 套件崩）/
+  N194（`test_futures` 112→110）那一整类**没有常驻守卫**（这三轮全靠手工 `git clone` / `DSH_DATA_DIR` 探针）。
+  做法：新增 `test/test_data_state_counts.js`（**4 项 / 2.6s**）—— 三个代表套件各跑**两遍**（子进程）：
+  ① 本机数据根 ② 只放 3 个**跟踪**数据文件的夹具根（presets/us/futures ＋ 空目录）；项数取**套件自己打印**的那行
+  （解析器复用 `assert_counts.parseCount`，只有一份实现），两态**逐个相等**且都 exit 0；三套覆盖三种成因
+  （`cyq` 整段跳过 / `loop_calendar` 运行期产物＋日历 / `futures` if-else 闸门）；外加负向"夹具里至少 2 个生成物不在"。
+  已接进 `npm run check`（**29 → 30 条**）与 `deploy/ci.sh`。
+  判据＋负向控制（真跑）：本仓 **4 项全通过**（cyq 198=198 · calendar 32=32 · futures 113=113）；
+  **把 N194 的闸门种回去一行**（`if (FB_OK) chk(...)`）⇒ **失败 1 项**＋精确数字「齐全 113 / 夹具 112」；改回 ⇒ 全绿；
+  `npm run check` ⇒ exit 0；真 clone 里也全通过（两态都"没数据" ⇒ 相等，不假红），clone 违例仍 **6**。
+  还剩：守卫只覆盖 3 套（dashboard/ai 要先拆文件/压行）；`test_dashboard.js` 先拆文件；`test_ai.js` 压 20+ 行；
+  `test_constraints.js` 的 claim 层假红要人拍板；**N193 服务进程待重启**。
 - **N195（同一段里两处「起点脏 N」量纲不同（条动作 vs 轮）—— 真台账 3 条 vs 2+1 轮；2026-09-29）**：
   逐字读真 `--status`：N189 那支写「（起点脏 **3** / git 读不到 0）」＝**条动作**（最近一轮被挡下的动作数），
   同一段里 N147 那支写「（第 40、44、48 轮；**起点脏** 2 轮 · **git 读不到** 0 轮 · **两列都有** 1 轮）」＝**轮**。

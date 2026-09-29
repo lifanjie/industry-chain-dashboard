@@ -100,6 +100,7 @@ run "待人工清单形态"  node test/test_loop_manual_cli.js
   run "AI 接口套件"     node test/test_ai.js
   run "拆分接线套件"    node test/test_picks_split.js
   run "运行期断言数"    node scripts/assert_counts.js
+  run "数据状态项数不变" node test/test_data_state_counts.js
 fi
 
 printf '\n===== CI 汇总：%s 通过 / %s 失败 =====\n' "$pass" "$fail"

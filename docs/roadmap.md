@@ -1313,3 +1313,29 @@ hint: … }`（与既有 `stockPayload` 同一句话收口）—— 裸数据根
 **还剩什么**：① `test_dashboard.js`（先拆文件；拆完才好做数据分档）；② `test_ai.js`（套件侧要压 5+ 行才放得下）；
 ③ `test_constraints.js`（clone 上 `lint` 的 4 处 **claim 层假红** ⇒ 要人拍板）；④ ★ **N193 的服务进程仍未重启**；
 ⑤ 三条待拍板（拆 `test_dashboard.js` / 逐维夹具常驻化 / CLI 级虚拟仓库）不变；⑥ 上游数据侧与第 46 轮 `failed` 不变。
+
+## 三百九十五、把「数据少一份 ⇒ 项数静默下降」变成**常驻守卫**（待办②的便宜版）（N196）（2026-09-29）
+
+**动机（观测到的缺口）**：`scripts/assert_counts.js` 只把套件真跑**一遍** —— 跑的是**数据齐全**的那一次。
+于是 N190（`test_cyq` 少跑 62 条）、N191（`loop_calendar`/`loop_ledger_facts` 崩）、N194（`test_futures` 112→110）
+那一整类**没有任何常驻守卫**：这三轮全靠我手工探针（`git clone` / `DSH_DATA_DIR` 重定向）才发现。
+`test_dashboard.js` 里那条静态锁（★N178+N184：七处 `skipCheck` + 三处整段 `if`）只盯它自己一个套件。
+
+**做了什么**：新增 `test/test_data_state_counts.js`（**4 项 / 2.6s**）—— 三个代表套件各跑**两遍**（子进程）：
+① 本机数据根 ② 只放 3 个**跟踪**数据文件的夹具根（`git ls-files data` = `presets.js`/`us_data.js`/`futures_data.js`，
+外加空目录），项数一律取**套件自己打印**的那一行（解析器复用 `assert_counts.parseCount`，全仓只有一份实现），
+两态必须**逐个相等**且都 exit 0。三套故意覆盖三种成因：`cyq`=整段跳过闸门 · `loop_calendar`=运行期产物＋交易日历 ·
+`futures`=`if/else` 闸门。另加一条负向（夹具里至少 2 个生成物确实不在 ⇒ 防"夹具空转"）。已接进
+`npm run check`（**29 → 30 条命令**）与 `deploy/ci.sh`（CI 一致性门要求两边都在）。
+
+**判据与负向控制（真跑）**：本仓 `node test/test_data_state_counts.js` ⇒ **4 项全通过**（`cyq` 198=198、
+`loop_calendar` 32=32、`futures` 113=113）；**把 N194 的闸门种回去一行**（`if (FB_OK) chk(...)`）⇒ 同一命令
+**失败 1 项**并印出精确数字「齐全 113 / 夹具 112」（正是它该抓的）⇒ 改回 ⇒ 全绿；
+`npm run check` ⇒ **exit 0**；真 clone 里它也**全通过**（那里两态都是"没数据" ⇒ 相等，**不会假红**），
+且该 clone 的违例仍是 **6**（三个崩点都要先拆文件 / 动基线）。
+
+**还剩什么**：① 这个守卫只覆盖 3 套 —— `dashboard`/`ai` 的同类要先**拆文件**/压行才收得进来；
+② `test_dashboard.js`（load 期 `PUB` 兜底；3150/3150）；③ `test_ai.js`（套件侧要压 20+ 行）；
+④ `test_constraints.js`（clone 上 `lint` 的 4 处 **claim 层假红** ⇒ 要人拍板）；⑤ ★ **N193 的服务进程仍未重启**；
+⑥ "逐维夹具常驻化"这一条待拍板**已按便宜版落地**（上面这个守卫），剩下两条（拆 `test_dashboard.js` / CLI 级虚拟仓库）不变；
+⑦ 上游数据侧与第 46 轮 `failed` 不变。
