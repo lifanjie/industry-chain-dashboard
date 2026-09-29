@@ -1463,3 +1463,34 @@ CLI 级虚拟仓库要不要建）；② 本轮**只改了"说法"，没改行�
    （本轮只记录了位置，没改生成代码）；
 ④ `test_futures.js` 112→110（2 项随数据消失，未定位到具体站点）；
 ⑤ 三条待拍板（拆 `test_dashboard.js` / 逐维夹具常驻化 / CLI 级虚拟仓库）不变；⑥ 上游数据侧与第 46 轮 `failed` 不变。
+
+## 三百九十二、`/api/ai/*` 的 8 处调用把**项目根**传给要"数据根"的参数 —— AI 面在生产上一直是降级态（N193）（2026-09-29）
+
+**发现路径**：上一轮记下"`test_ai.js` 崩在生成代码里（`picks_screen.js:47` 的 `stocks.forEach`）"，这轮顺着查"数据未生成时
+AI 接口会怎样" —— 撞到更重的一条：`server.js` 的 AI 路由**传错根**。
+
+| 入口（同一份真数据，只换传参） | `(DATA)` ＝套件/CLI 的形状 | `(ROOT)` ＝server.js 的形状 |
+|---|---|---|
+| `/api/ai/picks` | `source="picks_data.js（收盘链产物，含连榜与验证）"`，条目带 `entryRisk` | `source="现算（picks_data.js 未生成）"`，**条目少 `entryRisk`** |
+| 消息面写读往返 `addNews(<根>)` → `newsPayload(<根>)` | 读回 **1** 条 | 读回 **0** 条（写入口用的是 `DATA` ⇒ **自己写的读不回来**） |
+| `/api/ai/news-board` 归档天数 | **5** 天 | **0** 天 |
+
+**根因**：`ai_api.js` / `news_archive.js` 里 `dir` 的语义都是**数据根**（`picks_data.js`/`cyq_data.js`/`ai_news.json`/
+`market_latest.json` 全在 `data/`），而 `server.js` 里 `ROOT = __dirname` 是**项目根**、`DATA` 才是数据根 —— 8 处
+`AI.*Payload(ROOT)` / `NA.boardPayload(ROOT)` 全传错（写入口 `AI.addNews(DATA, …)` 却是对的）。套件与 CLI 传的都是数据根
+⇒ **判据的靶子从来不是生产调用路径**，所以一直没红。
+
+**改了什么**：① 8 处 `ROOT` → `DATA`；② `ai_api.js` 的 `dir || DIR` —— `DIR` 在本模块**从未定义**（`dir` 为空即
+`ReferenceError` 地雷）⇒ 改 `DATA`；③ `picksPayload` / `bulkPayload` 补 `if (!ctx.stocks) return { error: "上下文不可用",
+hint: … }`（与既有 `stockPayload` 同一句话收口）—— 裸数据根上这两条原来**抛异常 ⇒ HTTP 500**，现在返回可读错误。
+
+**判据**：`test_ai.js` 新增 ★N193 静态守卫（`server.js` 里不许再把项目根传给 `*Payload`，且 ≥6 处传 `DATA`）；
+负向控制：同一条正则喂 `git show HEAD:server.js` ⇒ **命中**、喂当前文件 ⇒ 不命中（实测打印 `0 处 ROOT / 8 处 DATA`）；
+`node test/test_ai.js` ⇒ **86 项全通过**（85 → 86）；本仓 `npm run check` ⇒ **exit 0**；
+裸数据根探针 ⇒ 四个载荷入口**都不再抛**。⚠ `ai_api.js` 撞长度棘轮（539 基线 + 容差 5）：+8 到 547 ⇒ 把两条守卫各压成 1 行 ⇒ **543**。
+
+**还剩什么**：① **运行中的服务进程仍是旧代码** —— 要让本次改动生效需重启 `server.js`（我没动它）；
+② `test_ai.js` 在真 clone 上仍崩（套件自己直接调 `PC.pickDay(ctx)`，崩点在 `picks_screen.chainStrengthAt`）——
+与第 ③ 条同源，属"核心层没有上下文时怎么办"，未改生成代码；③ `test_dashboard.js`（load 期 `PUB` 兜底）、
+`test_constraints.js`（clone 上 lint 的 4 处 claim 层假红 ⇒ 要人拍板）、`test_futures.js` 112→110；
+④ 三条待拍板（拆 `test_dashboard.js` / 逐维夹具常驻化 / CLI 级虚拟仓库）不变；⑤ 上游数据侧与第 46 轮 `failed` 不变。

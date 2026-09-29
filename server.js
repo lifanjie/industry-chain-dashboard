@@ -1047,7 +1047,7 @@ function handleRequest(req, res) {
       try { NA = require("./src/fetch/news_archive.js"); } catch (e) { NA = null; }
       if (!NA) { res.writeHead(501, { "Content-Type": "application/json; charset=utf-8" }); res.end('{"error":"news_archive.js 缺失"}'); return; }
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
-      res.end(JSON.stringify(NA.boardPayload(ROOT)));
+      res.end(JSON.stringify(NA.boardPayload(DATA)));
       return;
     }
     const send = obj => {
@@ -1066,22 +1066,26 @@ function handleRequest(req, res) {
         aiOpts.dayIdx = dd.dayIdx; aiOpts.ctx = ctx;
       }
       aiOpts.ctx = ctx;
-      if (sub === "" || sub === "index") send(AI.indexPayload(ROOT, aiOpts));
+      /* ★ N193：这一整段的载荷都要**数据根**（`picks_data.js` / `cyq_data.js` / `ai_news.json` / `market_latest.json`
+       *   全在 `data/`）—— 原来传的是 `ROOT`（项目根）⇒ 文件永远找不到、**静默降级**成"现算/空消息面"，
+       *   而同一批路由的写入口（`AI.addNews(DATA, …)`）用的是 `DATA` ⇒ 写进去的消息面自己读不回来。
+       *   判据：`test_ai.js` 的 ★N193 静态守卫（`server.js` 里不许再把**项目根**传给 `*Payload`，见那条断言的正则）。 */
+      if (sub === "" || sub === "index") send(AI.indexPayload(DATA, aiOpts));
       else if (sub === "formula") send(AI.formulaPayload());
-      else if (sub === "picks") send(AI.picksPayload(ROOT, Object.assign({}, aiOpts, {
+      else if (sub === "picks") send(AI.picksPayload(DATA, Object.assign({}, aiOpts, {
         track: q.get("track") || "short",
         top: Math.max(1, Math.min(100, parseInt(q.get("top") || "10", 10) || 10))
       })));
       else if (sub === "stock") {
         const code = (q.get("code") || "").trim();
         if (!/^\d{6}$/.test(code)) { res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" }); res.end('{"error":"需要一个 6 位代码：?code=600519"}'); return; }
-        const r = AI.stockPayload(ROOT, code, aiOpts);
+        const r = AI.stockPayload(DATA, code, aiOpts);
         if (r && r.error) { res.writeHead(404, { "Content-Type": "application/json; charset=utf-8" }); res.end(JSON.stringify(r)); return; }
         send(r);
-      } else if (sub === "factors") send(AI.factorsPayload(ROOT, aiOpts));
-      else if (sub === "bulk") send(AI.bulkPayload(ROOT, Object.assign({}, aiOpts, { chain: q.get("chain") || null })));
-      else if (sub === "news") send(AI.newsPayload(ROOT));
-      else if (sub === "bundle") send(AI.bundlePayload(ROOT, Object.assign({}, aiOpts, { noBulk: q.get("noBulk") === "1" })));
+      } else if (sub === "factors") send(AI.factorsPayload(DATA, aiOpts));
+      else if (sub === "bulk") send(AI.bulkPayload(DATA, Object.assign({}, aiOpts, { chain: q.get("chain") || null })));
+      else if (sub === "news") send(AI.newsPayload(DATA));
+      else if (sub === "bundle") send(AI.bundlePayload(DATA, Object.assign({}, aiOpts, { noBulk: q.get("noBulk") === "1" })));
       else {
         res.writeHead(404, { "Content-Type": "application/json; charset=utf-8" });
         res.end(JSON.stringify({ error: "未知的 /api/ai 子路径：" + sub, see: "/api/ai" }));

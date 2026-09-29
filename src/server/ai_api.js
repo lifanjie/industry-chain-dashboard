@@ -236,7 +236,7 @@ function stockPayload(dir, code, opts) {
 function snapFreshness(dir, usedTs) {
   let latestTs = null;
   try {
-    latestTs = JSON.parse(fs.readFileSync(path.join(dir || DIR, "market_latest.json"), "utf8")).ts || null;
+    latestTs = JSON.parse(fs.readFileSync(path.join(dir || DATA, "market_latest.json"), "utf8")).ts || null;   /* ★ N193：`DIR` 在本模块里从未定义（地雷：dir 为空即 ReferenceError）⇒ 数据根是 DATA */
   } catch (e) { /* 快照缺失：不猜，按"无法判定"处理 */ }
   const used = usedTs || null;
   const stale = !!(used && latestTs && String(used) !== String(latestTs));
@@ -265,6 +265,7 @@ function picksPayload(dir, opts) {
   if (!P) {
     /* 数据包缺失时**现算**（部署后首次也能用）：直接调 pickDay，口径完全一致 */
     const ctx = o.ctx || ctxFor(dir, o);
+    if (!ctx.stocks) return { error: "上下文不可用", hint: "数据未生成？先跑收盘链：node src/server/close_chain.js" };   /* ★ N193：无上下文时 pickDay 会抛在 picks_screen ⇒ 原来 HTTP 500 */
     const dayIdx = o.dayIdx != null ? o.dayIdx : ctx.n - 1;
     const list = PC.pickDay(ctx, dayIdx, { live: true, top: o.top || 10 });
     return { apiVersion: API_VERSION, track: track, date: dateOf(ctx, dayIdx),
@@ -349,6 +350,7 @@ const BULK_COLUMNS = [
 function bulkPayload(dir, opts) {
   const o = opts || {};
   const ctx = o.ctx || ctxFor(dir, o);
+  if (!ctx.stocks) return { error: "上下文不可用", hint: "数据未生成？先跑收盘链：node src/server/close_chain.js" };   /* ★ N193：无上下文时 PC.segFor 会抛（实测 500） */
   const dayIdx = o.dayIdx != null ? o.dayIdx : ctx.n - 1;
   const MB = modeOf(ctx, dayIdx, o);
   const CYQ_DIR188 = dir || DATA;   /* ★ N188：`dir` 参数原来被忽略（与快照/上下文各读一个根） */

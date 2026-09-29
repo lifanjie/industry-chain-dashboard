@@ -261,11 +261,12 @@ section("8. 登记与纪律");
   const pack = fs.readFileSync(path.join(DIR, "tools", "pack_deploy.js"), "utf8");
   const api = fs.readFileSync(path.join(DIR, "src", "server", "ai_api.js"), "utf8");
   chk("server.js 注册了 /api/ai（索引 + 子路径）", /p === "\/api\/ai"/.test(srv) && /\/api\/ai\//.test(srv));
-  chk("★ 只读子路径拒绝非 GET（405），消息面是唯一写入口（POST）",
-    /sub === "news" && req.method === "POST"/.test(srv) && /req\.method !== "GET"/.test(srv) && /405/.test(srv));
-  chk("打包清单含 ai_api.js / ai_export.js / test_ai.js / ai_api.md", (function () {
-    return /"src\/server\/ai_api\.js"/.test(pack) && /"src\/server\/ai_export\.js"/.test(pack) && /"test\/test_ai\.js"/.test(pack) && /"docs\/ai_api\.md"/.test(pack);
-  })());
+  chk("★ 只读子路径拒绝非 GET（405），消息面是唯一写入口（POST）", /sub === "news" && req.method === "POST"/.test(srv) && /req\.method !== "GET"/.test(srv) && /405/.test(srv));
+  /* ★ N193：/api/ai/* 与消息面路由必须拿到**数据根**（picks_data/cyq_data/ai_news 都在 data/）—— 传 ROOT 会静默降级 */
+  const nRoot = (srv.match(/Payload\(ROOT/g) || []).length, nData = (srv.match(/Payload\(DATA/g) || []).length;
+  chk("★ N193：server.js 的 AI/消息面路由传的是**数据根**（实测传 ROOT：picks 退成「现算」、消息面读回 0 条、归档 5→0 天）",
+    !/Payload\(ROOT/.test(srv) && nData >= 6, nRoot + " 处 ROOT / " + nData + " 处 DATA");
+  chk("打包清单含 ai_api.js / ai_export.js / test_ai.js / ai_api.md", /"src\/server\/ai_api\.js"/.test(pack) && /"src\/server\/ai_export\.js"/.test(pack) && /"test\/test_ai\.js"/.test(pack) && /"docs\/ai_api\.md"/.test(pack));
   chk("ai_bundle.json / ai_news.json 明确排除在部署包外", /ai_bundle\.json/.test(pack) && /ai_news\.json/.test(pack));
   chk("★ 接口层不重算分数（总分取自 scoreAt 的返回，不自己累加）",
     /PC\.scoreAt\(/.test(api) && /total:\s*sc\.score/.test(api) && !/score\s*\+=/.test(api) && !/let score\s*=\s*0/.test(api),

@@ -1053,6 +1053,25 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N193（`/api/ai/*` 的 8 处调用把**项目根**传给要"数据根"的参数 —— AI 面在生产上一直是降级态；2026-09-29）**：
+  发现路径：N192 记下"`test_ai.js` 崩在生成代码里（`picks_screen.js:47` 的 `stocks.forEach`）"，顺着查"数据未生成时 AI
+  接口会怎样"，撞到更重的一条 —— `server.js` 的 AI 路由**传错根**。实测（同一份真数据，只换传参）：
+  `/api/ai/picks`：`(DATA)` ⇒ `source="picks_data.js（收盘链产物，含连榜与验证）"` 且条目带 `entryRisk`；
+  `(ROOT)` ⇒ `source="现算（picks_data.js 未生成）"` 且**少 `entryRisk`**。消息面写读往返：`(DATA)` 读回 **1** 条、
+  `(ROOT)` 读回 **0** 条（写入口 `AI.addNews(DATA,…)` 是对的 ⇒ **AI 自己写的消息面自己读不回来**）。
+  `/api/ai/news-board` 归档：`(DATA)` **5** 天 vs `(ROOT)` **0** 天。
+  根因：`ai_api.js`/`news_archive.js` 的 `dir` 语义都是**数据根**，而 `server.js` 的 `ROOT = __dirname` 是项目根
+  （`DATA` 才是数据根）—— 8 处 `AI.*Payload(ROOT)`/`NA.boardPayload(ROOT)` 全传错；套件与 `ai_export.js` 传的都是数据根
+  ⇒ **判据的靶子从来不是生产调用路径**，所以一直没红。
+  修法：① 8 处 `ROOT → DATA`；② `ai_api.js` 的 `dir || DIR`（`DIR` 本模块**从未定义**，`dir` 为空即 ReferenceError 地雷）→ `DATA`；
+  ③ `picksPayload`/`bulkPayload` 补 `!ctx.stocks ⇒ {error:"上下文不可用", hint:…}`（与 `stockPayload` 同一句话收口）——
+  裸数据根上这两条原来**抛异常 ⇒ HTTP 500**。
+  判据：`test_ai.js` 新增 ★N193 静态守卫（不许再传项目根、且 ≥6 处传 `DATA`）；负向控制用同一条正则喂
+  `git show HEAD:server.js` ⇒ 命中、喂当前文件 ⇒ 不命中（实测 `0 处 ROOT / 8 处 DATA`）；`node test/test_ai.js` ⇒ **86 项全通过**；
+  本仓 `npm run check` ⇒ exit 0；裸数据根探针四个入口都不再抛。⚠ `ai_api.js` 撞长度棘轮（539+5）：先 +8 到 547 ⇒ 压成 **543**。
+  还剩：**运行中的服务进程仍是旧代码（要重启 `server.js` 才生效）**；`test_ai.js` 在真 clone 上仍崩（崩点在核心层的
+  `picks_screen.chainStrengthAt`，未改生成代码）；`test_dashboard.js`（load 期 `PUB` 兜底）、`test_constraints.js`
+  （clone 上 lint 的 4 处 claim 层假红 ⇒ 要人拍板）、`test_futures.js` 112→110。
 - **N192（环路三套本不该依赖本机数据：`loop_report`/`loop_cli`/`loop_cleanup` 在真 clone 上崩或判红；2026-09-29）**：
   这三套的章程都是"虚拟仓库注入"，却各自读了本机数据 —— 修前：`loop_report` **崩**（`TD.dates()` null ⇒ `.map`，第 245 行）、
   `loop_cli` **1 项红**（§N98 对照读真台账 ⇒ `rootDirs.total=0`）、`loop_cleanup` **3 项红**（N96 对照要"有存档的真数据根"；
