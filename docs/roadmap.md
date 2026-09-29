@@ -1420,3 +1420,38 @@ rounds:[35,36,49], hours:37, step:"picks"}]`、`waitsClock[i].stuck=true`（3 �
 
 **还剩**：① 服务进程仍跑旧代码（重启由用户决定）；② `assert-counts` 那 7 个**偏松**的棘轮基线；③ 待人工三项
 （`ws-size` claim 改靶 / `--dry` 第三种"不可用"退出码 / 套件拆分基线）；④ 老存档 `20260929.json` 仍自相矛盾（读数已不受影响）。
+
+---
+
+## 四百四十七、复验面的「产物前进」只看最新那个产物 ⇒ "只写了一半"被判据自己盖住（N252）（2026-09-30）
+
+**观测到的数字**（真数据根，判据：`loop_observe.observe({dir:"data", steps: close_chain.STEPS})` 逐产物打印 mtime）：
+
+| 读数 | 值 |
+|---|---|
+| 13 步里有**多个产物**的步骤 | **4 步**（bars 2 · picks 2 · sectors 2 · cyq 4） |
+| `picks` 的两端 | `picks_log.json` 1.6 天 vs `picks_data.js` **3.2 天** ⇒ 两端差 **1.61 天** |
+| 复验判据「产物前进：picks」的 detail（旧） | `mtime 前进到 2026-09-30T…` —— **不点名是哪个前进的、也不说另一个没动** |
+| 该 detail（改后，合成夹具） | `mtime 前进到 …（1/2 个产物前进）；⚠ 另有 1 个产物**没动**：`picks_data.js` ⇒ 这一步**跑了一半**` |
+
+**判断**：这是**读数诚实**（复验面比诊断面还钝：N241 早就让诊断报"两端"）⇒ 代码改动，**判定不变**。
+
+**做了什么**：`src/core/loop_verify.js` —— `verifyData` 里逐产物比 `mtime`（数据来自**原始观测**的
+`items[].products[]`；`loop_obs_facts` 的投影只留 `newest`/`oldestKey`），detail 报「N/M 个产物前进」并点名没动的那些。
+⚠ **`ok` 有意不变**（还有一个前进过就算前进）：收紧会改变回滚行为，需要真实证据才动。
+⚠ 拿不到逐产物 ⇒ 判不了就不说（只有投影形状的老夹具详情逐字不变）。
+
+**行数棘轮当场抓了我两次**：第一版写在 `loop_verify.js`（**+22** 行）与 `test/test_loop_safety.js`（**+35** 行）⇒
+`npm run check` 里 `test_constraints.js` §N168 的**负向对照**（"没种坏文件时 lint 必须全绿"）当场红，实测
+`loop_verify.js 207→229` / `test_loop_safety.js 576→611`（容差 5）。处置：生产侧在该文件内**折 4 行**
+（`checks`/`done` 合并 · `beforeMt` 两行并一行 · 注释与 `split` 各并一行）⇒ **212 = 上限 207+5**；
+测试侧改放 `test/test_loop_calendar.js`（未入基线、上限 800 —— 与 N250 的"读数口径"同一处）⇒ safety 回到 **581 = 上限**。
+⚠ **两个文件现在都零余量**：下次动它们先减行或拆分（拆套件要 `assert-counts --update` ⇒ 要问人）。
+
+**判据/证据**：`node test/test_loop_calendar.js` ⇒ **49 项全通过**（45 → +4）；**负向对照**：detail 回退成旧写法 ⇒ **2 项红**。
+其余环路套件绿（58/81/111/97/84/70/41/100/76/31/25 项）· `lint` ✓ · **`npm run check` 退出码 0**。
+
+**还剩**：① 「产物前进」的 `ok` 是否该收紧成"**全部**产物都前进"（会把 `picks` 这类"跑了一半"判成失败 ⇒ 改变回滚行为，
+要有真实红/绿的对照数据再动）；② `loop_verify.js` 与 `test_loop_safety.js` 双双零余量（下一轮若还要动它们，先腾行）；
+③ 服务进程仍跑旧代码（重启由用户决定）；④ `assert-counts` 的偏松棘轮基线；⑤ 待人工三项（`ws-size` claim 改靶 /
+`--dry` 第三种"不可用"退出码 / 套件拆分基线）。

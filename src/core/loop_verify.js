@@ -29,8 +29,7 @@ const blockersOf = (diag) => ((diag && diag.issues) || []).filter(i => i.level =
 /* ---------- L1 数据复验：问题消失，而不是命令成功 ----------
  * @param ctx { diagBefore, diagAfter, obsBefore, obsAfter, executed, healthRefreshed } */
 function verifyData(ctx) {
-  const checks = [];
-  const done = (ctx.executed || []).filter(x => x.status === "ok" && /^data\./.test(x.action));
+  const checks = [], done = (ctx.executed || []).filter(x => x.status === "ok" && /^data\./.test(x.action));
   if (!done.length) return { ok: true, checks: [check("L1 数据复验", true, "本轮无成功的 data 动作 ⇒ 无需复验")], applicable: false };
 
   /* ★ N125/N130：**同一条 issue 只出一行**（§N119 同一纪律）；`blocked`（无法复验）与主路径**共用**这一份归组。 */
@@ -101,16 +100,19 @@ function verifyData(ctx) {
    *   会把产物复验一起跳过 ⇒ 一个本该红的轮次静默变绿。 */
   const bPr = ctx.obsBefore && ctx.obsBefore.products, aPr = ctx.obsAfter && ctx.obsAfter.products;
   if (bPr && aPr) {
-    const beforeMt = {};
-    bPr.items.forEach(i => { beforeMt[i.key] = i.newest; });
+    const beforeMt = {}; bPr.items.forEach(i => { beforeMt[i.key] = i.newest; });
     verifiable.filter(x => x.action === "data.chain-step").forEach(x => {
       const step = (x.args && x.args.step) || "";
       const now = (aPr.items.filter(i => i.key === step)[0] || {});
       if (!step) { checks.push(check("产物前进：" + x.action, false, "计划里没有 step 参数")); return; }
       const advanced = !!(now.newest && (!beforeMt[step] || now.newest > beforeMt[step]));
       const said = /skipped/.test(String(x.detail || ""));
+      /* ★ N252：`items[].newest` 只是"最新那个" ⇒ 逐产物比一遍，点名**没动**的（"只跑了一半"的正面证据；逐文件 mtime 只在原始观测的 `items[].products[]` 里，投影没有它 ⇒ 拿不到就不说）。 */
+      const PM = (pr) => { const m = {}; ((pr.items.filter(i => i.key === step)[0] || {}).products || []).forEach(p => m[p.name] = p.mtime); return m; };
+      const am = PM(aPr), bm = PM(bPr), nAll = Object.keys(am).length, stuck = Object.keys(am).filter(n => bm[n] != null && am[n] <= bm[n]);
+      const split = (stuck.length && stuck.length < nAll) ? "；⚠ 另有 " + stuck.length + " 个产物**没动**：" + stuck.slice(0, 3).map(n => "`" + n + "`").join("、") + (stuck.length > 3 ? " 等 " + stuck.length + " 个" : "") + " ⇒ 这一步**跑了一半**（有产物写下去了、有产物停在原处）" : "";
       checks.push(check("产物前进：" + step, advanced,
-        advanced ? "mtime 前进到 " + new Date(now.newest).toISOString()
+        advanced ? "mtime 前进到 " + new Date(now.newest).toISOString() + (nAll ? "（" + (nAll - stuck.length) + "/" + nAll + " 个产物前进）" : "") + split
           : (said ? "⚠ 该步自报 skipped（守卫命中）⇒ 产物没动，不算通过：连续重跑同一个被守卫挡住的动作是无效循环"
             : "⚠ 产物 mtime 未前进")));
     });

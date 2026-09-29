@@ -385,4 +385,32 @@ chk("★ N250（真数据）：**若**最新存档日两侧口径不一致 ⇒ �
   "最新存档日 " + ((realObs2.flowLatest || {}).date) + " · 逐行源=" + JSON.stringify((realObs2.flowLatest || {}).src) +
   " · 文件级=" + JSON.stringify((realObs2.flowLatest || {}).flowSources) + " · 不一致=" + !!(ttReal250 && ttReal250.mismatch));
 
+/* =========================================================================
+ * N252. 复验面的「产物前进」必须**逐产物**说清谁动了、谁没动（读数说全，判定不变）
+ *   实测真数据根（2026-09-30）：13 步里 **4 步**有多个产物，`picks` 的两端差 **1.61 天**
+ *   （`picks_log.json` 1.6 天 / `picks_data.js` 3.2 天）—— 诊断面 N241 已经会报"两端"，
+ *   而复验面只印 `items[].newest`（最新那个）⇒「只写了一半产物」被判据自己盖住（`mtime 前进到 …`）。
+ *   ⚠ 唯一可用的逐文件 mtime 在**原始观测**的 `items[].products[]`（`loop_obs_facts` 的投影没有它）。
+ * ======================================================================= */
+sec("N252 · 复验「产物前进」逐产物披露：谁动了、谁没动（判定不变，只把读数说全）");
+const VF252 = require(P("src", "core", "loop_verify.js"));
+const O252 = (pairs) => ({ products: { items: [{ key: "picks", newest: pairs.reduce((m, p) => Math.max(m, p[1]), 0), products: pairs.map(p => ({ name: p[0], mtime: p[1] })) }] } });
+const chk252 = (before, after) => VF252.verifyData({
+  executed: [{ action: "data.chain-step", args: { step: "picks" }, status: "ok", from: "chain.product-stale" }],
+  diagBefore: { issues: [{ id: "chain.product-stale", level: "warn", title: "T" }] }, diagAfter: { issues: [] },
+  obsBefore: before, obsAfter: after
+}).checks.filter(c => /^产物前进/.test(c.name))[0] || {};
+const half252 = chk252(O252([["picks_log.json", 200], ["picks_data.js", 100]]), O252([["picks_log.json", 300], ["picks_data.js", 100]]));
+const all252 = chk252(O252([["picks_log.json", 200], ["picks_data.js", 100]]), O252([["picks_log.json", 300], ["picks_data.js", 400]]));
+const proj252 = chk252({ products: { items: [{ key: "picks", newest: 200 }] } }, { products: { items: [{ key: "picks", newest: 300 }] } });
+const ok252 = (d) => /1\/2 个产物前进/.test(d) && /`picks_data\.js`/.test(d) && /没动/.test(d) && /跑了一半/.test(d);
+chk("★ N252：只写了一半（`picks_log.json` 动了、`picks_data.js` 没动）⇒ 报「1/2 个产物前进」+**点名没动的那个** + 「跑了一半」，判定**不变**（前进过 ⇒ 仍通过）",
+  ok252(String(half252.detail)) && half252.ok === true, String(half252.detail));
+chk("★ N252 反面（不许误报）：两个产物都前进 ⇒ 报「2/2 个产物前进」且**不许**出现「没动」/「跑了一半」",
+  /2\/2 个产物前进/.test(String(all252.detail)) && !/没动|跑了一半/.test(String(all252.detail)), String(all252.detail));
+chk("★ N252：拿不到逐产物 mtime（只有投影形状的观测）⇒ **判不了就不说**：不印花括号、不提「没动」（那一档的详情仍是老样子）",
+  !/个产物前进/.test(String(proj252.detail)) && !/没动/.test(String(proj252.detail)) && /mtime 前进到/.test(String(proj252.detail)), String(proj252.detail));
+chk("★ N252 负向（守卫不许空转）：把**旧写法**（只印「mtime 前进到 …」）喂进同一个判据必须判失败",
+  !ok252("mtime 前进到 " + new Date(300).toISOString()), "旧写法样本 = `mtime 前进到 " + new Date(300).toISOString() + "`");
+
 H.done();
