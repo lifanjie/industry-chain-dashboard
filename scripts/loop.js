@@ -189,7 +189,11 @@ function lockFacts(dir) {
   if (!cur.exists) return { exists: false, holder: null, alive: null, path: cur.path };
   if (!cur.ok) return { exists: true, holder: null, alive: null, path: cur.path, unreadable: true, error: cur.error };
   const alive = lk.pidAlive(cur.data.pid, {});
-  return { exists: true, holder: cur.data, alive: alive, path: cur.path, text: lk.holderText(cur.data) };
+  /* ★ N228：机器面也要带**心跳分档**（`{bucket,ageMs,text}`）—— 与 N227 给人看的那句话**同一份实现**
+   *   （`livenessOf`）。否则读 `--status --json` 的 agent 得自己把 ISO 心跳与"2 小时"那个阈值比一遍
+   *   = 第二份判定（本仓的老账：同一判定两份实现迟早漂开）。 */
+  return { exists: true, holder: cur.data, alive: alive, path: cur.path, text: lk.holderText(cur.data),
+    liveness: lk.livenessOf(cur.data, Date.now()) };
 }
 function listActions() {
   const A = require("../src/core/loop_act.js").ACTIONS;
@@ -409,7 +413,7 @@ function statusJson(o) {
       + "`planAccount` = **最近一轮的计划账**（N156，与人看面那一行**同源**，`loop_ledger.planAccount()` 是唯一实现）：`{recorded, fieldFrom, planAll, planned, droppedByFocus, droppedBySkip, droppedByDirty, droppedGitUnsafe, droppedFreshHealth}` —— 缺失一律 `null`（**不是 0**：这三个字段 N148/N149/N151 才进记录），`fieldFrom` = `planAll` **自第几轮起才有**（`null` = 本台账一轮都没有），`recorded:false` = 那一轮没记这三件新事；⚠ 这几个数**各自独立统计、不许相加**去凑 `planAll`（`--focus` 与 `--skip` 同时生效时被两者同时挡下的动作两边都不算）；⚠ **N157 之前**的轮次里 `droppedByDirty` 与 `droppedGitUnsafe` 可能**同值**（旧实现把同一个动作同时推进这两列，git 明明读得到也写 `droppedGitUnsafe`）⇒ 读历史轮次时以 `droppedByDirty` 为准；"
       + "`rootDirs` = 「这份台账是不是当前数据根跑的」的**覆盖率**（`allUncheckable` 为真时 `rootMismatch` 是 null，那是「判不了」不是「一致」）；"
       + "`attention`/`needsHuman` **只看台账**（相位/写失败那几条同样走 10 轮窗口）；数据面请另跑 `--dry` 看诊断；"
-      + "`lock` = 数据根里的并发锁（N127）：`exists` 为假 = 现在没有实例在跑；`alive:null` = **判不了** pid 死活（≠ 没人跑）；`unreadable:true` = 锁文件读不出来（判不了就不动，要人看）"
+      + "`lock` = 数据根里的并发锁（N127）：`exists` 为假 = 现在没有实例在跑；`alive:null` = **判不了** pid 死活（≠ 没人跑）；`unreadable:true` = 锁文件读不出来（判不了就不动，要人看）；★ N228：`liveness = {bucket,ageMs,text}` 是**心跳分档**（`fresh` / `stale` / `unknown`）—— `alive:true` **不等于**「有人正在跑」（pid 会被复用）"
   }, null, 2));
   return EXIT.OK;
 }
@@ -425,8 +429,17 @@ function showStatus(o) {
   const lkF = lockFacts(o.dir);
   if (!lkF.exists) console.log("  · 并发锁：**没有**（此刻没有实例在持有这把锁）");
   else if (lkF.unreadable) console.log("  ⚠ 并发锁：" + lkF.error + "（**判不了**谁在用 ⇒ 真跑会拒绝开跑，要人确认后用 `--break-lock`）");
-  else console.log("  ⚠ 并发锁：**有人正在跑**（" + lkF.text + "）" +
-    (lkF.alive === true ? " —— pid 还活着 ⇒ 真跑会被挡（退出码 4）" : lkF.alive === false ? " —— ⚠ **pid 已不在** ⇒ 下一轮真跑会自动接手并记进台账" : " —— 判不了 pid 死活 ⇒ 真跑会拒绝（要人看）"));
+  else {
+    /* ★ N228：`alive === true` **不等于**"有人正在跑"（pid 会被复用 / 卡死的实例也占着 pid）—— 与 N227 的
+     *   **拒绝理由**用同一份 `livenessOf()` 分档说清楚，别让两个面对同一把锁各说各话。 */
+    const lv = lkF.liveness || { bucket: "unknown", text: "读不出来" };
+    const head = lv.bucket === "fresh" ? "**有人正在跑**（心跳 " + lv.text + "）"
+      : lv.bucket === "stale" ? "**判不了它还在不在跑** —— pid 仍占着，但**心跳已停 " + lv.text + "**（阈值 2 小时；可能卡死、也可能那个 pid 已被别的进程复用）"
+        : "**判不了它还在不在跑** —— pid 仍占着，但**心跳读不出来**";
+    console.log("  ⚠ 并发锁：" + head + "（" + lkF.text + "）" +
+      (lkF.alive === true ? (lv.bucket === "fresh" ? " —— pid 还活着 ⇒ 真跑会被挡（退出码 4）" : " —— 真跑会被挡（退出码 4）；确认没人在跑之后用 `--break-lock` 显式接管")
+        : lkF.alive === false ? " —— ⚠ **pid 已不在** ⇒ 下一轮真跑会自动接手并记进台账" : " —— 判不了 pid 死活 ⇒ 真跑会拒绝（要人看）"));
+  }
   /* ★ N51：台账有 `LEDGER_CAP`（200）轮上限 ⇒ **"共 200 轮"不是全部历史**。旧输出里没有任何痕迹，
    *   读者只能以为这个台账一共就跑了 200 轮；而更早轮次的记录只剩 `data/loop_briefs/round-N.md`
    *   —— 那正是 `cleanup.js` 当"孤儿"看、可以用显式档位删掉的那批 ⇒ 不说明就可能**默默删掉唯一证据**。 */

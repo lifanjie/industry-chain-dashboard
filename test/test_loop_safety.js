@@ -451,14 +451,29 @@ const chk = H.chk, sec = H.sec;
       /* 非空转：这一轮**真的走过**接手分支（告警确实发生过），而 stdout 仍然只有一个 JSON 文档。 */
       return !!j && Array.isArray(j.rounds) && (led.rounds[0].lockStale || {}).pid === 999999; })(),
     "（接手告警确实发生（台账 `lockStale` 在）+ stdout 可解析 ⇒ 告警没污染机器面）");
-  chk("★ N127：`--status` 两面都看得见这把锁（人看面一行 + 机器面 `lock` 键，`note` 里点过名）", (() => {
-    const d = lkF("j", JSON.stringify({ pid: process.pid, host: require("os").hostname(), startedAt: "2026-09-28T10:00:00.000Z", heartbeatAt: "2026-09-28T10:05:00.000Z", round: 4 }));
-    const run = (a) => require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js")].concat(a), { encoding: "utf8" });
-    const t = String(run(["--status", "--dir=" + d]).stdout || "");
-    let j = null; try { j = JSON.parse(String(run(["--status", "--json", "--dir=" + d]).stdout || "")); } catch (e) { j = null; }
-    return /并发锁：\*\*有人正在跑\*\*/.test(t) && t.indexOf("pid " + process.pid) >= 0 && !!j && !!j.lock &&
-      j.lock.exists === true && j.lock.alive === true && j.lock.holder.pid === process.pid && String(j.note).indexOf("`lock`") >= 0; })(),
-    "（人看面「有人正在跑」+ 机器面 `lock.exists/alive/holder`）");
+  chk("★ N127：`--status` 两面都看得见这把锁（人看面一行 + 机器面 `lock` 键，`note` 里点过名）；★ N228：**心跳 30 小时前** ⇒ 两个面都必须说「判不了它还在不在跑」而不是断言「有人正在跑」，机器面还要带 `liveness.bucket`/`ageMs`",
+    (() => {
+      const d = lkF("j", JSON.stringify({ pid: process.pid, host: require("os").hostname(), startedAt: "2026-09-28T10:00:00.000Z", heartbeatAt: "2026-09-28T10:05:00.000Z", round: 4 }));
+      const run = (a) => require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js")].concat(a), { encoding: "utf8" });
+      const t = String(run(["--status", "--dir=" + d]).stdout || "");
+      let j = null; try { j = JSON.parse(String(run(["--status", "--json", "--dir=" + d]).stdout || "")); } catch (e) { j = null; }
+      return /并发锁：\*\*判不了它还在不在跑\*\*/.test(t) && /心跳已停/.test(t) && t.indexOf("pid " + process.pid) >= 0 && !!j && !!j.lock &&
+        j.lock.exists === true && j.lock.alive === true && j.lock.holder.pid === process.pid && String(j.note).indexOf("`lock`") >= 0 &&
+        !!j.lock.liveness && j.lock.liveness.bucket === "stale" && j.lock.liveness.ageMs > 2 * 3600 * 1000;
+    })(),
+    "（30 小时前的心跳：人看「判不了」+ 机器面 `lock.liveness.bucket=stale`）");
+  chk("★ N228：心跳**新鲜**时两面都说「有人正在跑（心跳 <年龄>）」；锁文件**读不出来**时机器面**不带** `liveness`（判不了就别编一档）—— 负向：一个没有 `liveness` 的载荷必须判不出分档",
+    (() => {
+      const run = (a) => require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js")].concat(a), { encoding: "utf8" });
+      const dF = lkF("m", JSON.stringify({ pid: process.pid, host: require("os").hostname(), startedAt: "S", heartbeatAt: new Date(Date.now() - 12000).toISOString(), round: 5 }));
+      const hF = String(run(["--status", "--dir=" + dF]).stdout || "");
+      const jF = JSON.parse(String(run(["--status", "--json", "--dir=" + dF]).stdout || ""));
+      const dB = lkF("n", "{ 坏 JSON");
+      const jB = JSON.parse(String(run(["--status", "--json", "--dir=" + dB]).stdout || ""));
+      const pred = (j) => !!(j && j.lock && j.lock.liveness && j.lock.liveness.bucket);
+      return /并发锁：\*\*有人正在跑\*\*/.test(hF) && /秒前/.test(hF) && jF.lock.liveness.bucket === "fresh" &&
+        jB.lock.unreadable === true && jB.lock.liveness === undefined && pred({ lock: { exists: true, alive: true } }) === false; })(),
+    "（新鲜 ⇒ fresh + 人看「有人正在跑」；读不出来 ⇒ 无 liveness；无 liveness 的载荷判不出分档）");
   try { fsReal.rmSync(tmpLK, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
   chk("★ N127：**「取不到锁」≠「有人在跑」** —— 数据根坏到写不下锁文件时（路径中间一层是文件）返回 `writeFailed:true` 且 `held:false`（调用方据此**继续跑**，让真实失败自己报退出码 1；实测 N5 的夹具正是这种根）",

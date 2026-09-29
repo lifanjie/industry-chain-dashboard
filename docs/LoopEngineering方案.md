@@ -1097,6 +1097,16 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N228（同一把锁，**两个面各说各话**：`--status` 仍断言「有人正在跑」，而拒绝理由已经改口；2026-09-30）**：
+  N227 只改了 `acquire()` 那一侧；把**同一把锁**的另一个面照一遍（构造心跳 12 秒前 / 2.5 小时前 / 读不出来三把锁实测）⇒
+  `--status` 的人看行**三种都写**「并发锁：**有人正在跑**」（只有括号里的心跳时间不同），与拒绝理由「判不了…」**互相矛盾**；
+  机器面更薄：`lock = {exists, holder, alive, path, text}` —— 只有 `alive:true` + **原始 ISO 心跳**，读 JSON 的 agent 要自己拿阈值比一遍（第二份判定）。
+  修法（同一份实现喂两个面）：`lockFacts()` 增 `liveness: lk.livenessOf(holder)`（`{bucket,ageMs,text}`，与 N227 拒绝理由**同一个函数**）；
+  人看行按三档分开说（fresh ⇒「有人正在跑（心跳 12 秒前）」；stale/unknown ⇒「**判不了它还在不在跑** —— pid 仍占着，但心跳已停 …」，并给 `--break-lock`）；
+  `--status --json` 的 `note` 补上 `lock.liveness` 说明。
+  判据：`test_loop_safety.js` §13 那条 N127「两面都看得见这把锁」的断言**写死了**「有人正在跑」（而它那把锁的心跳是 30 小时前 ⇒ 正是 stale）⇒
+  改成按分档判 + 加一条（30 小时前 ⇒ 判不了 + `bucket=stale` + `ageMs>2h`；新鲜 ⇒ fresh；**读不出来 ⇒ 机器面不带 `liveness`**；负向：无 `liveness` 的载荷判不出分档）
+  ⇒ 套件 **77 → 78 项**。
 - **N227（并发锁拒绝开跑时**断言「另一个实例正在跑」**，而心跳（唯一的证据）不参与判定；2026-09-30）**：
   `loop_lock.js` 的判定链是 `pidAlive(pid)`：**pid 上有进程** ⇒ 直接拒绝，`why` 写死「另一个实例**正在跑**」，
   而 `heartbeatAt` 只印绝对 ISO。问题是 `pidAlive` **只能**证明"那个 pid 上有个进程"—— **pid 会被复用**，

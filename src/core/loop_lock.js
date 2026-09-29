@@ -33,13 +33,14 @@ function heartAge(h, now) {
   if (!isFinite(t)) return null;
   return Math.max(0, Number(now == null ? Date.now() : now) - t);
 }
-/** 分档：`fresh`（心跳新）/ `stale`（心跳已停过阈值）/ `unknown`（没有心跳或读不出来）+ 人话年龄 */
+/** 分档：`fresh`（心跳新）/ `stale`（心跳已停过阈值）/ `unknown`（没有心跳或读不出来）+ 人话年龄
+ *   @returns {{bucket:string, ageMs:number|null, text:string}} */
 function livenessOf(h, now, opts) {
   const o = opts || {}, age = heartAge(h, now);
-  if (age == null) return { bucket: "unknown", age: null, text: "读不出来" };
+  if (age == null) return { bucket: "unknown", ageMs: null, text: "读不出来" };
   const mins = Math.round(age / 60000);
   const text = mins < 2 ? Math.round(age / 1000) + " 秒前" : (mins < 120 ? mins + " 分钟前" : (mins / 60).toFixed(1) + " 小时前");
-  return { bucket: age > (o.staleMs == null ? STALE_MS : o.staleMs) ? "stale" : "fresh", age: age, text: text };
+  return { bucket: age > (o.staleMs == null ? STALE_MS : o.staleMs) ? "stale" : "fresh", ageMs: age, text: text };
 }
 
 /** 锁的路径（数据根，与台账同级；`loop_ledger.ledgerPath` 同一处置） */
