@@ -260,7 +260,7 @@ function snapFreshness(dir, usedTs) {
 function picksPayload(dir, opts) {
   const o = opts || {};
   let P = null;
-  try { P = PC.freshRequire(path.join(DATA, "picks_data.js")).PICKS; } catch (e) { P = null; }
+  try { P = PC.freshRequire(path.join(dir || DATA, "picks_data.js")).PICKS; } catch (e) { P = null; }   /* ★ N188：`dir` 参数原来被忽略 */
   const track = o.track === "mid" ? "mid" : "short";
   if (!P) {
     /* 数据包缺失时**现算**（部署后首次也能用）：直接调 pickDay，口径完全一致 */
@@ -303,7 +303,9 @@ function picksPayload(dir, opts) {
 function factorsPayload(dir, opts) {
   const o = opts || {};
   let P = null;
-  try { P = PC.freshRequire(path.join(DATA, "picks_data.js")).PICKS; } catch (e) { P = null; }
+  /* ★ N188：这里原来写死 `path.join(DATA, …)` ⇒ **`dir` 参数被忽略**（同一函数里快照按 `dir` 读、选股包按 `DATA` 读 —
+   *   两个根混用，"用错不会报错、只会读错数据"）。实测：夹具根上 `factorsPayload(dir)` 拿到的是**默认根**的选股包。 */
+  try { P = PC.freshRequire(path.join(dir || DATA, "picks_data.js")).PICKS; } catch (e) { P = null; }
   const decl = (PC.EXTRA_FACTORS || []).concat(PC.IC_FACTORS || []).map(f => ({
     key: f.key, label: f.label, field: f.field, sign: f.sign, candidate: !!f.candidate,
     noComposite: !!f.noComposite, residOn: f.residOn || null, note: f.note || null
@@ -349,8 +351,9 @@ function bulkPayload(dir, opts) {
   const ctx = o.ctx || ctxFor(dir, o);
   const dayIdx = o.dayIdx != null ? o.dayIdx : ctx.n - 1;
   const MB = modeOf(ctx, dayIdx, o);
-  const chipMeta = (function () { try { return PC.freshRequire(path.join(DATA, "cyq_data.js")).CYQ_META || {}; } catch (e) { return {}; } })();
-  const chip = (function () { try { return PC.freshRequire(path.join(DATA, "cyq_data.js")).CYQ || {}; } catch (e) { return {}; } })();
+  const CYQ_DIR188 = dir || DATA;   /* ★ N188：`dir` 参数原来被忽略（与快照/上下文各读一个根） */
+  const chipMeta = (function () { try { return PC.freshRequire(path.join(CYQ_DIR188, "cyq_data.js")).CYQ_META || {}; } catch (e) { return {}; } })();
+  const chip = (function () { try { return PC.freshRequire(path.join(CYQ_DIR188, "cyq_data.js")).CYQ || {}; } catch (e) { return {}; } })();
   /* 筹码风险阈值来自台账 L26（单一真相源在 cyq_core.RISK_HINT → CYQ_META.risk）。
    * 它**不进分数**，但值得给 AI 一个可直接筛的布尔列：AI 最常问的就是"高分 + 筹码过热"这种组合。 */
   const wHigh = chipMeta.risk ? chipMeta.risk.wHigh : null;

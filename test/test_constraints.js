@@ -102,7 +102,10 @@ section("3. 壳缓存指纹 —— 改壳必须升 CACHE（且不能把生成数
     (() => { const tmpRoot = fs.mkdtempSync(path.join(require("os").tmpdir(), "sp179-")); try {
       fs.writeFileSync(path.join(tmpRoot, "probe179.json"), "{}", "utf8");
       const out = String(require("child_process").execFileSync(process.execPath, ["-e", "const S=require(" + JSON.stringify(path.join(DIR, "static_paths.js")) + ");process.stdout.write([S.resolveStatic('probe179.json')||'-',String(S.resolveStatic('../server.js'))].join('|'))"], { encoding: "utf8", env: Object.assign({}, process.env, { DSH_DATA_DIR: tmpRoot }) }));
-      return out.indexOf(tmpRoot) === 0 && /\|null$/.test(out) && SP.resolveStatic("../server.js") === null && SP.DATA_ROOT === path.join(DIR, "data");
+      return out.indexOf(tmpRoot) === 0 && /\|null$/.test(out) && SP.resolveStatic("../server.js") === null &&
+        /* ★ N188：这条**自己不许在设了 `DSH_DATA_DIR` 时判红**（实测：夹具 harness 里它会红 —— 是我的守卫写死了"默认根"）
+         *   ⇒ 跟着 env 走：设了就比它，没设才比 `<仓库>/data`。 */
+        SP.DATA_ROOT === path.resolve(process.env.DSH_DATA_DIR || path.join(DIR, "data"));
     } finally { try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) { } } })(),
     "重定向命中临时根 ｜ 越界 null ｜ `DATA_ROOT` 默认就是 `<仓库>/data`");
 }

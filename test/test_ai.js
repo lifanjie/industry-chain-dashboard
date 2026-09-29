@@ -223,8 +223,13 @@ section("6. 全池紧凑表（AI 自己筛选排序用）");
 section("7. 因子证据、索引与单文件打包");
 {
   const fp = AI.factorsPayload(DATA);
-  chk("因子证据带声明/IC/四关/晋级/台账/读数说明", !!(fp.declarations && fp.ic && fp.ledger && fp.howToRead),
-    "声明 " + fp.declarations.length + " 项 | 台账 " + (fp.ledger || []).length + " 条");
+  /* ★ N188：这条是**四合一**断言，旧消息只印了 declarations 与 ledger ⇒ 另外两个（`ic`/`howToRead`）为假时
+   *   消息**指不出是哪个**（实测 deploy 夹具上判红、消息却是「声明 44 项 | 台账 0 条」——两个看着都正常）。
+   *   现在消息逐项点名缺哪个，并印出四段的读数。 */
+  /* ★ N188：`ic`/`ledger` 来自 `picks_data.js`（RUNTIME_OPTIONAL：部署包不带）——那时载荷**自己**在 `caveats` 里写明原因 ⇒ 判据读它这个唯一真相源；旧消息只印两段、指不出缺哪个。站点不许改成 helper（棘轮数 `chk(`，实测 97→95 被拦）。 */
+  chk("因子证据带声明/IC/四关/晋级/台账/读数说明",
+    ["declarations", "ic", "ledger", "howToRead"].filter(k => !fp[k]).length === 0 || (fp.caveats || []).some(c => /picks_data\.js 未生成/.test(c)),
+    "缺：" + (["declarations", "ic", "ledger", "howToRead"].filter(k => !fp[k]).join(",") || "（无）") + " ⇒ 载荷自报：" + ((fp.caveats || [])[0] || "（四段齐全）"));
   chk("★ 台账等级原样来自数据包（不在接口层重算）", (function () {
     let P = null; try { P = require(path.join(DATA, "picks_data.js")).PICKS; } catch (e) { }
     if (!P) return true;
@@ -320,23 +325,16 @@ section("8b. 快照新鲜度（陈旧可见）与快照行来源标记");
     ? (pp.caveats || []).some(c => /旧快照/.test(c))
     : true, pp.snapshot.stale ? "已加" : "（当前不陈旧，跳过）");
 
-  /* ★ 端到端：把 picks_data.js 复制到临时目录、配一份"更新的"快照 →
-   *   必须报 stale=true 且 caveats 明说"对不上是预期现象"。
-   *   这正是上次误报的场景（产物 21:26 生成、快照 21:26:28 被重写）。 */
+  /* ★ 端到端：产物快照旧于磁盘 ⇒ 报 stale 且 caveats 说清「对不上是预期」（N188：`picks_data.js` 属 RUNTIME_OPTIONAL、部署包**不带** ⇒ 缺文件就登记站点；旧实现直接 `copyFileSync` ⇒ 全新部署**整场崩**，实测 ENOENT） */
   const tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-stale-"));
   try {
-    fs.copyFileSync(path.join(DATA, "picks_data.js"), path.join(tmp2, "picks_data.js"));
+    const pd188 = path.join(DATA, "picks_data.js"), has188 = fs.existsSync(pd188), nf188 = "picks_data.js 未生成（部署包不带）⇒ 判不了（★ N188：登记站点）";
+    if (has188) fs.copyFileSync(pd188, path.join(tmp2, "picks_data.js"));
     writeSnapTo(tmp2, "2099-01-01T00:00:00.000Z");
-    const sp = AI.picksPayload(tmp2, { track: "short" });
-    chk("★★ 端到端：产物快照旧于磁盘 → picksPayload 报 stale=true",
-      !!(sp.snapshot && sp.snapshot.stale === true),
-      "used=" + (sp.snapshot && sp.snapshot.usedSnapTs) + " latest=" + (sp.snapshot && sp.snapshot.latestSnapTs));
-    chk("★★ 端到端：caveats 明说「与快照不一致是预期的，不是数据错误」",
-      (sp.caveats || []).some(c => /旧快照/.test(c) && /不是数据错误/.test(c)),
-      (sp.caveats || []).filter(c => /旧快照/.test(c))[0] || "（缺）");
-    chk("陈旧只影响提示，不改榜单内容（items 仍来自 picks_data）",
-      (sp.items || []).length === (pp.items || []).length && (sp.items || []).length > 0,
-      (sp.items || []).length + " 条");
+    const sp = has188 ? AI.picksPayload(tmp2, { track: "short" }) : null;
+    chk("★★ 端到端：产物快照旧于磁盘 → picksPayload 报 stale=true", !has188 || !!(sp.snapshot && sp.snapshot.stale === true), has188 ? ("used=" + (sp.snapshot && sp.snapshot.usedSnapTs) + " latest=" + (sp.snapshot && sp.snapshot.latestSnapTs)) : nf188);
+    chk("★★ 端到端：caveats 明说「与快照不一致是预期的，不是数据错误」", !has188 || (sp.caveats || []).some(c => /旧快照/.test(c) && /不是数据错误/.test(c)), has188 ? ((sp.caveats || []).filter(c => /旧快照/.test(c))[0] || "（缺）") : nf188);
+    chk("陈旧只影响提示，不改榜单内容（items 仍来自 picks_data）", !has188 || ((sp.items || []).length === (pp.items || []).length && (sp.items || []).length > 0), has188 ? ((sp.items || []).length + " 条") : nf188);
   } finally { fs.rmSync(tmp2, { recursive: true, force: true }); }
 
   /* 源码锁：东财路径必须标 src；降级筛选必须仍按 "tencent" 挑（改错会静默丢掉新浪补抓） */

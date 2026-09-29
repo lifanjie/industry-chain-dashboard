@@ -1053,6 +1053,24 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N188（两种"没有数据"的口径逐个量：全新 clone 上自检**崩**、部署包上 `test_ai` 判红 + `ai_api` 三处**错根读**；2026-09-29）**：
+  手法：用 N179 的重定向造两种夹具根 ——① **部署包口径**（`NEVER ∪ RUNTIME_OPTIONAL` 都不在包里）；
+  ② **全新 clone 口径**（实测 `git ls-files data` = **3 个**：`futures_data.js`/`presets.js`/`us_data.js`，其余 **48 个**是生成物）。
+  实测（部署包口径、24 个套件逐个跑）：**20 个项数完全一致**（含 dashboard **590**）；
+  `test_cyq.js` **197 → 174**（−23：两段 `skipCheck` 包着的块 = 8 条趋势包 + 13 条直方图 + 1 条跨文件）；
+  `test_ai.js` 原来 **✗**（「缺 ic,ledger」）⇒ 修后 **exit 0 / 86 项**。
+  ⚠ 两行"看着也红"的（`test_constraints` / `test_loop_report`）是**探针自身的假象**（重定向打乱"按解析路径分类"
+  与"子进程继承 `DSH_DATA_DIR`"），不是部署态缺陷 —— 这条要写进判读口径，别误导下一个人。
+  全新 clone 口径：`test_dashboard.js` **崩**（`ENOENT … 'D:\dsh\fin_data.js'`，路径落在**仓库根** —— `PUB` 的
+  `|| path.join(DIR, rel)` 兜底）⇒ `deploy/ci.sh` 抬头那句「`data/` 缺失时相关断言自动跳过」**与实测不符**，已改成写清前提。
+  修的三处代码：① `ai_api.js` 的 `picksPayload`/`factorsPayload`/`bulkPayload` **收了 `dir` 却用模块级 `DATA`** 装载
+  `picks_data.js`/`cyq_data.js`（同一函数里快照按 `dir`、选股/筹码包按 `DATA` ⇒ **两个根混用**）⇒ 改 `dir || DATA`；
+  ② `test_ai.js` 的复合断言改成读**载荷自己的 `caveats`**（"picks_data.js 未生成 ⇒ 因子面板为空"是它自报的）并逐项点名缺哪个
+  （旧消息只印两段 ⇒ 另两个为假时指不出来）；③ **我自己的回归**：N179 那条守卫写死"`SP.DATA_ROOT === <仓库>/data`"
+  ⇒ 设了 `DSH_DATA_DIR` 时必红，改成跟 env 走。
+  机器门的两次意外收获：**断言站点棘轮**拦下我把 3 个 `chk(` 换成 helper（97 → 95 被判"删断言"）⇒ 改回字面 `chk(`；
+  **长度棘轮**（`test_ai.js` 基线 501 + 容差 5）拦下 +19 ⇒ 压到 **505**。
+  实测：`node test/test_ai.js` ⇒ 真数据 **85 项** / 部署口径 **86 项**（都全通过）；`npm run check` ⇒ exit 0。
 - **N187（`--dry` 退出码那句话写在**五处**，N185 只改了**三处** —— 漏的正是运维最先看到的两处；2026-09-29）**：
   实测（`grep` 全部提及点）：那句话在 **① CLI `--help`**、② 方案 §五、③ 方案 §九 N46 叙事、④ `AGENTS.md`、
   **⑤ `docs/deploy.md` 的 systemd unit 注释**里各写了一遍。N185 改了 ②③④，**漏了 ①⑤** ——

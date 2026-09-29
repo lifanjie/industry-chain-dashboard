@@ -14,7 +14,7 @@
 > · [docs/roadmap/2026-Q3-5.md](2026-Q3-5.md) —— 33 节（§一百七十 → §二百零二），2387 行
 > · [docs/roadmap/2026-Q3-6.md](2026-Q3-6.md) —— 58 节（§二百零三 → §二百六十），2470 行
 > · [docs/roadmap/2026-Q3-7.md](2026-Q3-7.md) —— 59 节（§二百六十一 → §三百一十九），2485 行
-> · [docs/roadmap/2026-Q3-8.md](2026-Q3-8.md) —— 35 节（§三百二十 → §三百五十四），1619 行
+> · [docs/roadmap/2026-Q3-8.md](2026-Q3-8.md) —— 40 节（§三百二十 → §三百五十九），1811 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -27,203 +27,6 @@
 本轮目标：把看板从"信息齐全的盘面"推进到**"可回溯、可验证、会主动提醒"的决策台"**。
 
 ---
-
-## 三百五十五、证据包**不带「本轮参数」与「计划被谁砍过」**（N150）（2026-09-28）
-
-**先观测**：`git log -1` = `b4b4044`（N149）、`git status --porcelain` **空**。接着 N147/N148/N149 往下走：
-那三轮修的是**人看面**（N147）与**台账记录**（N148/N149），而证据包是**第三种读者** —— 外部 agent。
-
-**找到了什么**：实测真证据包第 42 轮（**61 行**）：`focus` / `skip` / `dropped` / 「参数」**一个字都没有**
-⇒ 一个拿到证据包的 agent 会把「计划里就这些」当成「该做的就这些」，而真相可能是**人自己** `--skip` 掉了 **13** 条
-（它于是会去修一件人**明确排除**的事）。三种读者的覆盖情况：
-
-| 读者 | N147/N148/N149 之后 |
-|---|---|
-| 人看面（轮内进度 + 汇总） | ✅ 有警告（N44/N45/N147）+ 参数行（N148） |
-| 台账记录（`--json` / `loop_log.json`） | ✅ `focus`/`skip`（N148）+ `droppedBy*` 五个列表（N149） |
-| **证据包（交给 agent 的那份）** | ❌ **一个字都没有**（本轮补上） |
-
-**做了什么**（`loop_core` 传 2 个 meta 字段 + `loop_brief` 渲染；`loop_brief` 未入长度棘轮）：
-
-| | 内容 |
-|---|---|
-| `meta.params` | `{focus, skip, focusDefault}` ⇒ 证据包抬头「- 本轮参数：focus=… · skip=…」（默认值照印「全部（默认）/ 无」） |
-| `meta.dropped` | `{focus, skip, dirty, gitUnsafe, freshHealth}` ⇒ 「- ⚠ **计划被挡下**（**不是**「白名单里没有动作」）：--focus 挡在外面 N 条（…）；--skip 砍掉 N 条（…）」 |
-| 老调用方 | `meta` 里没有 `params` ⇒ **整块跳过**（不崩、不许编） —— `test_loop.js` 那条纯渲染断言仍绿 |
-
-⚠ 写这一节时又踩了一次 **ASCII 引号**（`loop_brief` 里写 `"这一轮本来能做多少"` ⇒ SyntaxError），改 `「」` 后过。
-
-**实测**：纯渲染（带参数与被挡动作）⇒ 两行都在、点名 `agent.dossier:{}` 与 `data.flow-gap:{"days":7}`；
-老调用方 ⇒ 无那两行且不崩；默认轮 ⇒ 「focus=全部（默认） · skip=无」且没有被挡块；
-**端到端真 CLI 真写盘**：`--focus=data --skip=data.chain-step,data.flow-gap` 那一轮的证据包（**47 行**）里带上参数行与
-「**--skip 砍掉 13 条**（`data.chain-step:{"step":"character"}`…）」（exit 4：计划全被 skip ⇒ `blocked`，但证据包照写）。
-
-| 判据命令 | 实测 |
-|---|---|
-| `node test/test_loop_report.js` | **105 项通过**（102 → 105：§N150 三条） |
-| `node scripts/lint.js` | 6 条规则 ✓（`loop_core` **445 = 基线**，未越线） |
-| `npm run check` | **exit 0** |
-
-**判据命令**：`node test/test_loop_report.js` · `npm run check`。
-
-**还剩什么**：① 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）——三个面都点着它、白名单里没有动作，这是设计；
-② `loop_core.js` **445 = 基线 445**（容差 5 ⇒ 实际余 **5** 行）⇒ 下一处改动必须压缩注释或拆分；`loop_verify.js` **210/212** 同理；
-③ 三种读者（人看面 / 台账 / 证据包）现在都带参数与「被挡下」，但它们**各写了一遍文案**（三处 log / 字段 / 渲染）—— 没有共同的「这一轮本来能做多少」结构；
-④ 余量：`test_loop.js` **264/266**、`loop_act.js` **309/316**、`loop_diag.js` **346/383**；主文件 roadmap **1142/1500**（本节加完后的实测）。
-
-## 三百五十六、还拆分债：`loop_core.js` 445 = 基线 445 ⇒ 搬出"计划 + 参数差集"并给出**减法账**（N151）（2026-09-28）
-
-**先观测**：`git log -1` = `0891559`（N150）、`git status --porcelain` **空**；每轮开头照例看一遍热点文件余量 ⇒
-**`loop_core.js` 445 = 基线 445**（容差 5 ⇒ 实际余 **5** 行）：N144–N150 七轮里我在它上面连着加了七处补丁。
-
-**做了什么**（按本仓既定做法「热点文件只许拆分」）：
-
-| | 改前 | 改后 |
-|---|---|---|
-| 计划 + 参数差集住在哪 | `loop_core.js` 里 7 行（N148/N149 三轮加的补丁） | `src/core/loop_plan_facts.js`（Loop Engineering **第十九件**），`loop_core` 只剩 **2 行**调用 |
-| `loop_core.js` 行数 | **445 = 基线 445**（余 5） | **437**（余 **13**） |
-| 减法账 | 五个平行列表，读者自己减 | 新模块同时给 `all`（**全量**）⇒ 记录新增 `planAll` ⇒ `planAll ≥ plan.length` 成了可断言的不变量 |
-| 身份键 | 散在 `loop_core` 的行内 | 与 `plan()` 自己的去重键同源（`action + JSON.stringify(args)`），**只有一处** |
-
-⚠ **搬而不改**的判据：N149/N150 的守卫**跨过这次搬迁仍然全绿**（`droppedByFocus`/`droppedBySkip` 的语义与身份键逐字未动）。
-⚠ AGENTS.md 的模块计数同步（93 → **94**、`src/core` 54 → **55**、十八件 → **十九件**）——
-约束门 `src-modules` 当场核到：`node scripts/constraints.js --check` ⇒ ✓ 一致（**94**）。
-
-**实测**：`loop_plan_facts.facts({issues:[]})` ⇒ `all`/`planned` 都是空数组、`idsOf([])` = `[]`；
-端到端减法账：`--skip=data.flow-gap` 那轮 `planAll=1 plan=0 droppedBySkip=1`（`planAll === plan.length + droppedBySkip.length` ✓）、
-默认轮 `planAll=1 plan=1` 且两个差集都空。
-
-| 判据命令 | 实测 |
-|---|---|
-| `node test/test_loop_round.js` | **55 项通过**（53 → 55：§N151 两条） |
-| `node test/test_loop_report.js` | **105 项通过**（搬迁不许动语义） |
-| `node test/test_loop_docs.js` | **12 项通过**（契约 36 → 37 必在字段：`planAll`） |
-| `node scripts/lint.js` | 6 条规则 ✓（无文件超过基线，**7 个已变短**） |
-| `npm run check` | **exit 0** |
-
-**判据命令**：`node test/test_loop_round.js` · `node test/test_loop_report.js` · `node scripts/lint.js` · `npm run check`。
-
-**还剩什么**：① 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）——三个面都点着它、白名单里没有动作，这是设计；
-② `loop_core` 余 13 行、`loop_verify` **210/212**（余 2）、`test_loop` **264/266**（余 2）—— 下次轮到它们要先拆/压缩；
-③ 「减法账」现在只覆盖**参数**那两处；起点脏 / git 读不到 / 健康面不可重取那三处仍只有各自的列表（`planAll` 与它们不等）；
-④ 余量：`loop_act.js` **309/316**、`loop_diag.js` **346/383**；主文件 roadmap **1179/1500**（本节加完后的实测）。
-
-## 三百五十七、"本轮预算不足"被当成**"在等开闸/等 agent"**（要人决定）（N152）（2026-09-28）
-
-**先观测**：`git log -1` = `099459c`（N151）、`git status --porcelain` **空**。顺着 N143 那句"按证据说成因"往下核**分类**。
-
-**找到了什么**（探针：`node scripts/loop.js --once --budget=1 --dir=<空根>`）：
-
-| 观察 | 实测 |
-|---|---|
-| `executed` 状态 | **12** 个 `skipped`（**无 `wait`**）+ 1 个 `deferred/gate` |
-| `--status` 的 `waits` / `waitsClock` | `["data.chain-step"]` / `[]` ⇒ 12 个预算跳过落进**「要人决定」**桶 |
-| `--status` 的聚合面原话 | 「13 个在等 **开闸**」—— 把 13 个**全说成在等开闸**（第二处假话） |
-
-⇒ `--budget` 用完那一支在 `executeOne` 里**不记 `wait`**，而 `waitItems` 把 `wait!=="clock"` 的都算 human ⇒
-无人值守会为一件「**下一轮有全新预算、会自己好**」的事被叫起来（N105/N110/N121 那条 clock vs human 分类的第三次漏网）。
-
-**做了什么**（两处，都是"按证据说"）：
-
-| | 改前 | 改后 |
-|---|---|---|
-| 预算支 | `status:"skipped"`、**无 `wait`** | `wait: "clock"`（既有 token，语义 = 会自己好）+ detail 写明「下一轮有全新预算 ⇒ 会自己好」 |
-| 聚合面 | 「<全部 N> 个在等 <某一种成因>」 | **按 `wait` 类别分组计数**（新助手 `waitCountsOf`；`waitWordOf` 只有那一个调用点 ⇒ 删掉）⇒「13 个（时钟/自愈类×12 · 开闸×1）」 |
-| `--status` 时钟文案 | 「在等步骤守卫放行（如未到收盘）」 | 「**在等（会自己好的）时钟**：步骤守卫放行 / **本轮预算不足 ⇒ 等下一轮**」 |
-
-**实测**（`test/test_loop_ledger_view.js` §N152）：动作层（`budget:{leftMs:()=>1000}`）⇒ `status="skipped"`、`wait="clock"`、detail 含「会自己好」；
-聚合面（12 clock + 1 gate）⇒「13 个（时钟/自愈类×12 · 开闸×1）」且**不再出现**「13 个在等」；
-§N143 四条断言改成新形态（`1 个（agent/人工×1）` / `2 个（agent/人工×2）` / `台账没记在等谁×1` / 计划空 ⇒「没有可用动作」）。
-
-| 判据命令 | 实测 |
-|---|---|
-| `node test/test_loop_ledger_view.js` | **95 项通过**（93 → 95：§N152 两条） |
-| 相邻套件 | `cli` 29 · `ledger_facts` 72 · `report` 105 · `docs` 12 —— 全绿 |
-| `node scripts/lint.js` / `npm run check` | 6 条规则 ✓ / **exit 0** |
-
-**判据命令**：`node test/test_loop_ledger_view.js` · `node scripts/loop.js --once --budget=1` · `npm run check`。
-
-**还剩什么**：① 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）——三个面都点着它、白名单里没有动作，这是设计；
-② `waitItems` **仍然忽略 `skipped`**（只看 `pending`/`deferred`）⇒ 预算跳过**不会**出现在「一直没跑」那一段（这是有意的：
-   它们不是"等某个闸门"，而是"这一轮没预算了"）；但这也意味着**只有聚合面**会提到它们；
-③ 「时钟/自愈类」现在**两种成因共用一个 token**（`clock`）—— 文案分得开，机器面**分不开**（要分开得加 `wait:"budget"` 之类的新 token，会动 `waitItems` 的分类与它的断言，本轮有意不做）；
-④ 余量：`loop_act.js` **309/316**（本轮 +0 行）、`loop_verify.js` **210/212**、`test_loop.js` **264/266**；主文件 roadmap **1220/1500**（本节加完后的实测）。
-
-## 三百五十八、同一轮的**三种读者**必须说同一句话（N153）（2026-09-28）
-
-**先观测**：`git log -1` = `b36fce5`（N152）、`git status --porcelain` **空**。这轮做的是**横向收口**：
-N147–N152 六轮分别在**三个读者**上补了「计划被谁砍过」，而**没有任何一条断言横着比**（本仓反复栽在"两个面各说各话"上）。
-
-**做了什么**（**只加守卫、不改产品代码**；一处真 CLI 整轮 + 三面读同一份事实）：
-
-| 判据 | 实测 |
-|---|---|
-| ① **参数**三面逐字一致 | 人看面 `["data","data.chain-step,data.flow-gap"]` == 证据包同串 == 记录 `focus`/`skip` |
-| ② **被挡下的动作**三面一致 | 证据包「--skip 砍掉 **13** 条」== 记录 `droppedBySkip.length`（13）== 人看面 N45 那条警告点名的 `chain.product-missing（动作 data.chain-step）` |
-| ③ 负向：**没发生的成因不许编** + 减法账真成立 | `droppedByFocus=0` ⇒ 证据包/人看面都不出现 focus 那种排除句；`planAll 13 == plan 0 + droppedBySkip 13` 且 `planAll > 0` |
-
-⚠ **负向对照实测**：把证据包参数行里的 `skip` 故意吞掉 ⇒ 第①条**当场红**
-（`人看面=["data","data.chain-step,data.flow-gap"] / 证据包=["data","无"] / 记录=[…]`），恢复后绿。
-⚠ 本轮**产品代码零改动**（只有 `test/test_loop_report.js` 一处在改）—— 这是第一轮"纯粹把已做的改进钉成横向不变量"的轮次。
-
-| 判据命令 | 实测 |
-|---|---|
-| `node test/test_loop_report.js` | **108 项通过**（105 → 108：§N153 三条） |
-| `node scripts/lint.js` / `npm run check` | 6 条规则 ✓ / **exit 0** |
-
-**判据命令**：`node test/test_loop_report.js` · `npm run check`。
-
-**还剩什么**：① 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）——三个面都点着它、白名单里没有动作，这是设计；
-② 三面现在**参数与被挡下的动作**一致；**其它**事实（issues / 计划条目 / 健康面）仍是各写一份（人看面有 `[level] id —— title + 证据`、
-   台账有 `issueDetail`、证据包有 `## 二、诊断出的问题`）—— 同样的横向守卫可以照着加，本轮只钉了最容易被三处各写一遍的那两件事；
-③ `loop_act.js` **309/316**、`loop_verify.js` **210/212**、`test_loop.js` **264/266**；主文件 roadmap **1249/1500**（本节加完后的实测）。
-
-## 三百五十九、`--agent-cmd` 的整轮路径从没被穿过 ⇒ 补上，并抓到「agent 失败后的半成品既没回滚也没人提」（N154）（2026-09-28）
-
-**先观测**：`git log -1` = `67fdf9a`（N153）、`git status --porcelain` **空**。这轮先补**覆盖缺口**：
-`--agent-cmd` 是"把活交给外部 agent"的**唯一生产路径**，而此前只有**动作层**单测
-（`agent.dossier.run` 直调 / N36 的引号探针 / N135 的去重）+ A5 那条"agent 改的文件进提交"——
-**A5 那个文件是「数据动作」的钩子造的，没经过 agent 那条命令** ⇒ 「起进程 → 改动面反推 → 门禁 → 提交」**从没被整轮穿过**。
-
-**补测试时抓到的真缺陷**（真临时仓库 + 真 git：假 agent 写一个未跟踪文件后退出 1）：
-
-| 观察（修前） | 实测 |
-|---|---|
-| 相位与提交 | `phase=failed`、`committed=false`、**`reverted=false`**（**根本没走回滚**） |
-| 轮内唯一相关的一句 | 「✗ 1 个动作全部失败 ⇒ 本轮 `failed`」——**不提**它可能改过文件 |
-| `needsHuman` | **false**（`--status` 的聚合面因此只会说"有 1 轮 failed"，不说"树上可能留着半成品"） |
-| agent 写的文件 | **还在**（`git status`：`?? agent_new.js`） |
-
-⚠ 根因：`derive` 里 `!okActs.length` 分支**先于** `codeFailed` 分支 ⇒ **全失败的那一轮不会回滚**，
-而失败的动作里若含**代码/agent 类**，**它可能已经改过文件** ⇒ 下一轮因**起点脏**禁用代码动作（R2），
-而**没人知道是这一轮留下的**（N147 那句只说"起点不干净"，不说**谁弄脏的**）。
-
-**做了什么**（`loop_phase.derive` 的全失败分支，`loop_phase.js` 105 → 118；**有意不自动回滚**）：
-
-| | 改后 |
-|---|---|
-| 判据 | `errActs` 里含 **`kind` 为 `code`/`agent`** 的动作 ⇒ 一句警告 + `needsHuman=true` |
-| 话术 | 「⚠ 其中 N 个是**代码/agent 类**动作（…）⇒ 这一轮**没有回滚**（R3 只回滚「跑过、门禁没过」的轮次），**工作区可能留着半成品/未跟踪文件**：人工 `git status` 看一眼（那会让下一轮的代码动作因起点不干净被禁用 —— 这不是「没有可用动作」）」 |
-| 为什么**不**自动回滚 | 那会销毁 agent 留下的半成品（可能正是人/git 要继续做的），而"报出来 + needsHuman"可逆；且 `revert()` 只还原**已跟踪**文件，未跟踪的半成品照样留下（要 `--revert-untracked`）⇒ 自动回滚并不能真正把树弄干净 |
-
-**实测（修后，同一探针）**：`needsHuman=true`、文件**仍留在树上**（行为不变）、轮内多出那句警告。
-
-| 判据命令 | 实测 |
-|---|---|
-| `node test/test_loop_round.js` | **59 项通过**（55 → 59：§N154 四条） |
-| 其中「agent 那条命令真的被起了」 | `plan=["agent.dossier"]`、命令行 `node fake-agent.js V\data\loop_briefs\round-1.md`、`exec=["agent.dossier:ok"]` |
-| 其中「它改的文件流进了提交」 | `added=["src/agent_new.js"]` |
-| 其中「agent 非 0」 | `exec=["agent.dossier:error"] / phase=failed / committed=false / reverted=false / needsHuman=true / 有那两句=true` |
-| 其中「只有数据动作全失败」负向 | `phase=failed` 且 `needsHuman=false`、不出现「半成品」那句（不许把纯数据失败也喊成人看） |
-| `node scripts/lint.js` / `npm run check` | 6 条规则 ✓ / **exit 0** |
-
-**判据命令**：`node test/test_loop_round.js` · `npm run check`。
-
-**还剩什么**：① 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）——三个面都点着它、白名单里没有动作，这是设计；
-② 「agent 失败留下的半成品」现在**报出来 + 要人看**，但**没有自动清理**（有意；`--revert-untracked` 是回滚时才生效的开关，
-   不是这里的）；
-③ `test_loop_report.js` **755/800**、`test_loop_ledger_facts.js` **770/800**（两个测试文件都逼近硬上限 ⇒ 下次轮到它们要先拆分）；
-④ 余量：`loop_act.js` **309/316**、`loop_verify.js` **210/212**、`test_loop.js` **264/266**；主文件 roadmap **1296/1500**（本节加完后的实测）。
 
 ## 三百六十、`--status` 这一面读不到「计划账」（`planAll` / 被谁砍下）—— 三种读者补上最后一个（N155）（2026-09-28）
 
@@ -1460,3 +1263,50 @@ CLI 级虚拟仓库要不要建）；② 本轮**又真跑了一轮**（第 48 �
 **还剩什么**：① 上一轮那三条仍在等人拍板（拆 `test_dashboard.js` 需 `constraints:update`；逐维夹具是否做成常驻判据；
 CLI 级虚拟仓库要不要建）；② 本轮**只改了"说法"，没改行为** —— 行为那一半（N185 的两类判定）上一轮已经在
 真仓库上复测过（干净树 `--dry` = 4、配 `--agent-cmd` = 0）；③ 上游数据侧不变。
+
+## 三百八十七、两种"没有数据"的口径逐个量：全新 clone 上自检**崩**、部署包上 `test_ai` 判红 + 三处**错根读**（N188）（2026-09-29）
+
+**手法**：用 N179 解锁的重定向，造两种口径的夹具根 ——① **部署包口径**（`pack_deploy` 的 `NEVER ∪ RUNTIME_OPTIONAL` 都不在包里）；
+② **全新 clone 口径**（实测 `git ls-files data` = **3 个**：`futures_data.js` / `presets.js` / `us_data.js`，其余 **48 个**都是生成物）。
+
+**① 部署包口径：24 个套件逐个跑（真数据 vs 夹具）**
+
+| 结果 | 套件 |
+|---|---|
+| **项数完全一致（20 个）** | dashboard **590**、sectors_verify 60、sina_flow 28、snapshot_backoff 42、archive_park 54、loop×12、auth 117、delegation 48、futures 112、picks_split 66 … |
+| **`test_cyq.js` 197 → 174**（−23） | 两段 `skipCheck` 包着的块：**8** 条趋势包（`cyq_trend.js`）+ **13** 条直方图（`cyq_hist.js`）+ **1** 条跨文件（长历史末日值 vs 趋势包）—— 这两个文件属 `RUNTIME_OPTIONAL`（部署包**不带**） |
+| **`test_ai.js` 原来 ✗**（缺 ic,ledger）→ **现在 exit 0 / 86 项** | 见下面"改了什么" |
+| ⚠ 另两行（`test_constraints` / `test_loop_report`）**是我探针自己的假象** | 重定向会打乱"按解析路径分类"（`shellState` 的 data 条目数）与"起子进程"的守卫（子进程继承了 `DSH_DATA_DIR`）——**不是**部署态的问题，别当成缺陷读 |
+
+**② 全新 clone 口径：`test_dashboard.js` **崩**（实测 `ENOENT … 'D:\dsh\fin_data.js'`）**
+—— 路径落在**仓库根**：`PUB(rel) = SP.resolveStatic(rel) || path.join(DIR, rel)` 的兜底在数据文件缺失时指向仓库根。
+⇒ `deploy/ci.sh` 抬头那句「全部离线… **`data/` 缺失时相关断言自动跳过**」**与实测不符**（"能跳过"只覆盖明确登记过的少数站点），
+已改成写清前提（"需要 `data/` 里已有当日生成物"）+ 上面这组实测数字。
+
+**改了什么（代码）**：
+1. **`ai_api.js` 三处**错根读**：`picksPayload` / `factorsPayload` / `bulkPayload` 都收 `dir` 参数，却用**模块级 `DATA`** 装载
+   `picks_data.js` / `cyq_data.js` ⇒ 同一个函数里快照按 `dir` 读、选股/筹码包按 `DATA` 读（**两个根混用** —— 本仓
+   "用错不会报错、只会读错数据"那一类）。改成 `dir || DATA`。（latent：目前的调用方都传 `DATA`，但 `test_ai` 的
+   stale 用例**故意**把 `picks_data.js` 复制进临时目录 ⇒ 它自己的意图就是"从那个目录读"。）
+2. **`test_ai.js` 的复合断言**「因子证据带声明/IC/四关/晋级/台账/读数说明」：`ic`/`ledger` 来自 `picks_data.js`
+   ⇒ 部署包上必然缺；而**载荷自己**在 `caveats` 里写着「picks_data.js 未生成 ⇒ 因子面板为空」⇒ 判据改成读**它**
+   （唯一真相源），并**逐项点名**缺哪个（旧消息只印 declarations/ledger ⇒ 另外两个为假时指不出来）。修后实测：
+   `✓ … ｜ 缺：ic,ledger ⇒ 载荷自报：picks_data.js 未生成 ⇒ 因子面板为空（跑 node picks_core.js --reexport 或等收盘链）`。
+3. **我自己的回归**：N179 那条守卫写死了"`SP.DATA_ROOT === <仓库>/data`" ⇒ **设了 `DSH_DATA_DIR` 时必红**（本探针就撞上了）
+   ⇒ 改成跟 env 走（`path.resolve(process.env.DSH_DATA_DIR || …)`）。
+
+**机器门的两次意外收获**（都是"门把我拦下"，值得记）：
+· **断言站点棘轮**：我先把 stale 那三条的 `chk(` 换成局部 helper `c188(` ⇒ 站点 **97 → 95**，被判「删断言让门变绿」
+  ⇒ 改回**字面 `chk(`**（helper 会把站点从计数器里藏起来 —— 正是它要防的）；
+· **长度棘轮**：`test_ai.js` 基线 **501** / 容差 5 ⇒ 我这轮一度 +19（520）⇒ 压到 **505**（合并注释、把三条 `chk` 写成单行）。
+
+**实测数字**：`node test/test_ai.js` ⇒ 真数据 **85 项全通过** / 部署口径 **86 项全通过（exit 0）**；
+`node scripts/lint.js` ⇒ 通过；`npm run check` ⇒ **exit 0**。
+
+**判据命令**：当轮的逐维夹具探针（临时，收尾即删）· `node test/test_ai.js` · `npm run check`。
+
+**还剩什么**：① `test_cyq.js` 的 **−23 项**没修（要改 22 个站点，而该文件的两段是"整段 `if/else`"形状 ⇒ 与 N184 同法可以做，
+但**部署端不跑项数棘轮**、所以在部署上是"静默少跑 23 条"而非红字 ⇒ 优先级低于下面那条）；
+② **全新 clone 上 `test_dashboard.js` 崩**（`PUB` 兜底指到仓库根）没修 —— 它说明**"clone 下来就能跑门禁"是假的**，
+  要么给那几处兜底加"缺失就登记站点"，要么把这条限制写进 `AGENTS.md`（`npm run check` 的前提是数据已生成）；
+③ 上一轮那三条待拍板（拆 `test_dashboard.js` / 逐维夹具常驻化 / CLI 级虚拟仓库）不变；④ 上游数据侧不变。

@@ -7,7 +7,12 @@
 #   ① 在 GitHub/Gitee CI 里跑；② 在服务器上手工跑（部署后自检）；③ 在开发机 pre-push 跑。
 #   换 CI 平台不用改一行检查逻辑。
 #
-# 跑什么（全部离线、不需要 data/ 之外的东西；`data/` 缺失时相关断言自动跳过）：
+# 跑什么（全部离线。⚠ **前提：`data/` 里已有当日生成物** —— 实测 2026-09-29：
+#   `git clone` 出来的树**只有 3 个**跟踪数据文件（`git ls-files data` = futures_data.js / presets.js / us_data.js），
+#   那种状态下 `test_dashboard.js` 会**崩**（`ENOENT …/fin_data.js`）、`test_ai.js` 也会崩 —— 旧抬头那句
+#   "`data/` 缺失时相关断言自动跳过"**与实测不符**（"能跳过"只覆盖明确登记过的少数站点，不是普遍行为）。
+#   ⇒ **在服务器上手工跑**（部署包口径：NEVER ∪ RUNTIME_OPTIONAL 不在包里）实测 24 个套件里 20 个项数完全一致，
+#   `test_cyq.js` 掉 23 项（两段 `skipCheck` 包着的块）、`test_ai.js` 多 1 项；本仓的项数棘轮只在**开发机**（数据齐全）跑。）：
 #   test_dashboard  静态一致性 + 前端/数据健康 + 打包链
 #   test_auth       鉴权/会话（自带临时数据目录与 HTTP 服务，**不需要服务在跑**）
 #   test_delegation 事件委托层语义（内联 on* 清零后的接线契约）
