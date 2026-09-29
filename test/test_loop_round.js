@@ -721,6 +721,33 @@ const chk = H.chk, sec = H.sec;
     DW({ phase: "blocked", plan: [], counts: { blocker: 1 } }, { agentCmd: null }) === false);
 
   /* =========================================================================
+   * ★ N186：证据包要写出**上一轮的结论**。它写于"动作执行之前"（`loop_core` 先落盘证据再执行 ⇒ 崩了也有留证），
+   *   所以**本轮**的结论不可能在里面；但**上一轮**的结论那时已经有了。
+   *   实测（真台账第 43–47 轮）：第 46 轮 phase=`failed`，而它的证据包里"failed / 回滚 / 判据"**一个字都没有**
+   *   ⇒ 读它的人（外部 agent / 人）分不清上一轮的改动是提交了、回滚了、还是留在工作树。
+   * ======================================================================= */
+  const LB186 = require(P("src", "core", "loop_brief.js"));
+  const rec186 = (over) => Object.assign({ n: 1, phase: "failed", git: { committed: false, reverted: false },
+    verify: { applicable: true, ok: false, codeOk: true, dataOk: false,
+      checks: [{ name: "issue 消失：health.warn", ok: false }, { name: "存档可读天数不减少", ok: true }] } }, over || {});
+  const po186 = LB186.prevOutcome(rec186());
+  chk("★ N186：上一轮结论要把四件事写清 —— 第几轮 / `phase` / **提交还是回滚** / 未过几条判据（点名最先没过的那条 + `codeOk`·`dataOk` 分档）",
+    /第 1 轮/.test(po186) && /`failed`/.test(po186) && /未提交/.test(po186) && /未过 1\/2 条判据/.test(po186) &&
+    /最先没过「issue 消失：health.warn」/.test(po186) && /代码侧 过 \/ 数据侧 \*\*未过\*\*/.test(po186), po186);
+  chk("★ N186：三种形态各自说对（已提交带 sha / **已回滚** / 没有需要验证的动作），且空记录 ⇒ `null`（第一轮、老台账**不许编**）",
+    /第 9 轮 `committed` · 已提交 deadbeef/.test(LB186.prevOutcome(rec186({ n: 9, phase: "committed", git: { committed: true, sha: "deadbeef1234" }, verify: { applicable: false } }))) &&
+    /\*\*已回滚\*\*/.test(LB186.prevOutcome(rec186({ n: 3, phase: "failed", git: { reverted: true } }))) &&
+    /本轮没有需要验证的动作/.test(LB186.prevOutcome(rec186({ phase: "verified", verify: { applicable: false } }))) &&
+    LB186.prevOutcome(null) === null && LB186.prevOutcome({}) === null && LB186.prevOutcome({ n: 2 }) === null);
+  const v186 = dataRepo({});
+  const r186 = await CO.runRound(runOpts(v186, { round: 2, ledger: { version: 1, rounds: [rec186()] } }));
+  const br186 = v186.fx._files[path.join(DIR, "loop_briefs", "round-2.md")] || "";
+  chk("★ N186（端到端，真一整轮）：第 2 轮的证据包抬头里**真有**「上一轮结论：第 1 轮 `failed` …」，且同一份文件点明**本轮**的结论要另读台账 —— 免得读的人把「写于执行之前的诊断」当成「整轮的记录」",
+    r186.phase !== "unsafe" && /上一轮结论：第 1 轮 `failed`/.test(br186) && /未过 1\/2 条判据/.test(br186) &&
+    /本文件写于\*\*动作执行之前\*\*/.test(br186) && /台账第 2 轮/.test(br186),
+    "phase=" + r186.phase + " / 证据包 " + br186.length + " 字符");
+
+  /* =========================================================================
    * N169 · **动作身份**要进运行日志与证据包 —— 真跑第 43 轮里两条 `agent.dossier` 的整行**逐字相同**
    *   （一条 `snapshot`、一条 `repeat-force:health.error`）⇒ 读日志的人分不清这一行是哪件事；
    *   证据包的「候选动作」行同样是两个一模一样的 `` `agent.dossier` ``。这与 N119（计划面要带身份）

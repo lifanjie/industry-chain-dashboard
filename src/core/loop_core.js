@@ -198,7 +198,9 @@ async function runRound(opts) {
     /* ★ N150：证据包也是**交给外部 agent 的输入** ⇒ 本轮参数与"计划被谁砍过"必须一起交出去
      *   （否则 agent 会把"计划里就这些"当成"该做的就这些"，而真相可能是人自己 `--skip` 掉了十几条）。 */
     params: { focus: focus, skip: (o.skip || []).slice(), focusDefault: !(o.focus && o.focus.length) },
-    dropped: { focus: droppedFocus, skip: droppedSkip, dirty: dropped, gitUnsafe: droppedGit, freshHealth: droppedFresh } });
+    dropped: { focus: droppedFocus, skip: droppedSkip, dirty: dropped, gitUnsafe: droppedGit, freshHealth: droppedFresh },
+    /* ★ N186：证据包写于**动作执行之前** ⇒ 只能写**上一轮**的结论（本轮的要另读台账；这一句由渲染层写清）。 */
+    prev: led.rounds[led.rounds.length - 1] || null });
   /* ★ N66：写证据包交给 `loop_brief.writeBrief`（本文件贴死行数棘轮），成败**如实记进本轮** `briefWrite`（与 `ledger` 对称）。实测见 loop_brief.js。 */
   const bw = o.dryRun ? null : briefMod.writeBrief(fsx, path.dirname(briefPath), briefPath, briefText);
   if (bw && !bw.ok) { log("  ⚠ 证据包写入失败：" + bw.error + "（已记进本轮 `briefWrite`，`--status` 会点名这一轮）"); console.error("  ⚠ 证据包写入失败：" + bw.error + "（那一轮的诊断证据丢了、不可重生成；本轮已记 briefWrite.ok=false）"); }

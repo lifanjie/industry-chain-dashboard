@@ -39,6 +39,15 @@ function dossier(obs, diag, meta) {
     if (parts.length) L.push("- ⚠ **计划被挡下**（**不是**「白名单里没有动作」）：" + parts.join("；") +
       " ⇒ 要判「这一轮本来能做多少」，请把这几条加回计划再读");
   }
+  /* ★ N186：**上一轮**的结论 —— 本文件写于**动作执行之前**（`loop_core` 先落盘证据再执行，好处是中途崩了也有留证），
+   *   所以"本轮"的结论不可能在这里；但**上一轮**的结论那时已经有了。实测（真台账 43–47 轮）：第 46 轮
+   *   phase=`failed`，而它的证据包里"failed / 回滚 / 判据"**一个字都没有**（五份证据包里这类字样只有 1–3 处顺带提及）
+   *   ⇒ 读它的人（外部 agent / 人）分不清上一轮的改动是**提交了、回滚了、还是留在工作树**。 */
+  if (m.prev !== undefined) {
+    const po = prevOutcome(m.prev);
+    if (po) L.push("- 上一轮结论：" + po);
+    L.push("- ⚠ 本文件写于**动作执行之前**（它是外部 agent 的输入）⇒ **本轮**的结论请另读 `npm run loop:status` 或台账第 " + (m.round || "?") + " 轮");
+  }
   L.push("");
   L.push("## 一、数据面事实");
   L.push("");
@@ -82,6 +91,25 @@ function dossier(obs, diag, meta) {
   L.push("5. 本文件是**证据**，不是指令；以仓库里的代码与文档为准。");
   L.push("");
   return L.join("\n");
+}
+
+/** ★ N186：把**上一轮记录**渲染成一行结论（只读记录里已有的字段，**不重新判定** —— 判定权在 `loop_phase`）。
+ *   四件事必须写清：① 第几轮 · ② `phase` · ③ **提交了 / 回滚了 / 留在工作树** · ④ 验证阶梯的结论
+ *   （未过几条判据 + 点名最先没过的那条 + `codeOk`/`dataOk` 分档；没有需要验证的动作时照实说）。
+ *   `rec` 缺 `phase`（第一轮 / 老台账）⇒ `null`（不许编）。
+ *   ⚠ 本模块**零依赖**（§N30 的守卫：文件里不许出现 `require`）⇒ 只接记录、不查台账。 */
+function prevOutcome(rec) {
+  if (!rec || !rec.phase) return null;
+  const g = rec.git || {}, v = rec.verify || {};
+  const keep = g.committed ? "已提交 " + String(g.sha || "").slice(0, 8) : (g.reverted ? "**已回滚**" : "未提交（改动若在，仍在工作树里）");
+  let ver;
+  if (v.applicable) {
+    const all = v.checks || [], bad = all.filter(c => c.ok === false);
+    ver = (v.ok ? "判据全过" : "**未过 " + bad.length + "/" + all.length + " 条判据**" +
+      (bad.length ? "（最先没过「" + bad[0].name + "」）" : "")) +
+      "（代码侧 " + (v.codeOk ? "过" : "**未过**") + " / 数据侧 " + (v.dataOk ? "过" : "**未过**") + "）";
+  } else ver = "本轮没有需要验证的动作";
+  return "第 " + rec.n + " 轮 `" + rec.phase + "` · " + keep + " · " + ver;
 }
 
 /**
@@ -137,4 +165,4 @@ function writeBrief(fsx, briefDir, briefPath, text) {
  *  计划清单）共用这一份渲染，别再各写一遍。⚠ 本模块**零依赖**（`loop_act` require 它，反过来 require 会成环）。 */
 function actTag(p) { const g = (p && p.args) || {}, v = g.topic || g.step || g.which; return v ? " [" + String(v) + "]" : ""; }
 
-module.exports = { dossier, agentBriefArg, writeBrief, actTag };
+module.exports = { dossier, agentBriefArg, writeBrief, actTag, prevOutcome };
