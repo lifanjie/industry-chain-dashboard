@@ -27,8 +27,7 @@ const SUITES = ["test_loop.js", "test_loop_safety.js", "test_loop_round.js", "te
 
 /** **唯一实现**：从 §二 红线表抽出「守卫编号」与「实现符号」，逐个回套件 / 源码里核。
  *   纯函数（读盘与"文件在不在"都从参数注入）⇒ **负向用例可以喂合成的表**，不必改真文档。 */
-function checkRedline(docText, read, exists) {
-  const a = docText.indexOf("## 二、"), b = docText.indexOf("## 三、");
+function checkRedline(docText, read, exists) {  const a = docText.indexOf("## 二、"), b = docText.indexOf("## 三、");
   const body = (a < 0 || b < a) ? "" : docText.slice(a, b);
   const rows = body.split("\n").filter(l => /^\| R\d/.test(l));
   /* ⚠ 表格里 `\|\|` 是**转义的字面量竖线**（R2 那行写的是 `if (!gitUsable \|\| git.dirty)`）——
@@ -272,7 +271,7 @@ const base139 = { at: 1, recentDays: 7,
   flow: { dates: [], scanned: 0, maxRows: 0, gaps: 0, errors: 0, daysWithGaps: [], gapDates: [], errorDates: [] },
   latest: null, products: { steps: 13, items: [{ key: "a", label: "b", ageDays: 1, lagDays: 0, newest: "x" }], missing: [], stale: [], lagging: [] },
   live: { marketLatest: { ageSec: 1, size: 2 }, snapshotFail: { count: 0 } }, health: null,
-  server: { started: true, at: "2026-09-29T06:41:38.000Z", pid: 1, port: 8008, codeFiles: 200, newer: 0, newestMs: 1, stale: false },   /* ★ N199 */
+  server: { started: true, at: "2026-09-29T06:41:38.000Z", pid: 1, port: 8008, alive: true, codeFiles: 200, newer: 0, newestMs: 1, stale: false },   /* ★ N199/N201 */
   thresholds: { staleWarnDays: 3, staleErrDays: 5, lagWarnDays: 2 } };
 const clone139 = (o) => JSON.parse(JSON.stringify(o));
 const drop139 = clone139(base139); delete drop139.flow.maxRows;
@@ -305,5 +304,16 @@ chk("★ N187 自测（守卫不许空转）：旧口径（只有「计划为空
   !both187("  --dry   只诊断（⚠ 退出码按同一份判断：`plan 为空 + 有 blocker` 也退出 4）") &&
   !both187("--dry 只诊断（退出码同判：plan 为空 + 有 blocker 退 4）" + "。".repeat(400) + "另见 --agent-cmd 的说明") &&
   both187("--dry 只诊断（两类都退 4：① plan 为空 + 有 blocker；② 计划非空但全是未配 --agent-cmd 的 agent.*）"));
+
+/* ★ N201：§三 的诊断规则表**逐行**都要与 `loop_diag.RULES` 对得上 —— 只改计数不改表，读表的人就会漏看一条
+ *   （实测 N199 加 `server.stale` 时正是这样：claim 的数字对上了、表里却没那一行）。`loop.repeat` 是运行时合成的，不进表。 */
+{
+  const ids201 = [...fs.readFileSync(P(DOC), "utf8").matchAll(/^\|\s*\d+[a-z]?\s*\|\s*`([a-z][\w.:-]+)`\s*\|/gm)].map(m => m[1]);
+  const rules201 = require(P("src", "core", "loop_diag.js")).RULES.map(r => r.id);
+  chk("★ N201：方案 §三 规则表与 `RULES` **互为子集**（表里每行都是真规则、每条真规则都在表里）",
+    ids201.length === rules201.length && rules201.every(id => ids201.indexOf(id) >= 0),
+    "表 " + ids201.length + " 行 / RULES " + rules201.length + " 条；缺：" + rules201.filter(id => ids201.indexOf(id) < 0).join("、") +
+    "；多余：" + ids201.filter(id => rules201.indexOf(id) < 0).join("、"));
+}
 
 H.done();

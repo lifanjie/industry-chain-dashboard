@@ -555,6 +555,12 @@ journalctl -u dashboard -f    # 看日志
 systemctl disable dashboard   # 取消开机自启
 ```
 
+⚠ **改了服务端代码（`server.js` / `src/**`）必须重启才生效** —— 跑着的进程用的是**加载那一刻**的模块，
+"改了、验了、没生效"曾经静默存活 5 个多小时（roadmap §三百九十七）。服务启动时会往 `<数据根>/server_started.json`
+写一份启动记录（pid/时间/cwd/端口，**只写数据根、不进版本**），环路据此在观测行里报「服务 **旧代码**（N 个源码文件比它新）」
+并给出一条 `server.stale` warn（**只给人工命令，不自动重启**；`loop_*.js` 不计 —— 那是环路自己的代码、
+服务不加载；服务已停时也不报：pid 探活为假 ⇒ 只显示「**已停** · 最后启动 …」）。
+
 ## 四、注意事项
 
 1. **端口占用**：若 8008 被占用，改用 `node --max-old-space-size=8192 server.js 8080`（systemd 里改 `ExecStart` 和防火墙端口即可）。

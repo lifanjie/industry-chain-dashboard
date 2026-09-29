@@ -163,7 +163,7 @@ function scanLiveFiles(dir, deps) {
 }
 
 /** ★ N199：**跑着的服务是不是旧代码** —— 事实来源：服务启动时自己写的 `<数据根>/server_started.json`
- *   （`server.js` 落盘）＋ `root/server.js`、`root/src/**` 的 mtime。
+ *   （`server.js` 落盘）＋ `root/server.js`、`root/src/**` 的 mtime（`loop_*.js` 除外 —— 服务不加载它们）。
  *   动机（N198）：服务进程跑着 5.4 小时前的旧代码，"改了、验了、没生效"跨四轮才被发现 —— 环路看不见这一格。
  *   ⚠ 只读、**不判定**（判定在 `loop_diag` 的 `server.stale`）；拿不到就记 null/0，**不猜**（假 fs 注入时要能退化）。 */
 function scanServer(dir, root, deps) {
@@ -172,8 +172,7 @@ function scanServer(dir, root, deps) {
   try { srv = JSON.parse(fsx.readFileSync(path.join(dir, "server_started.json"), "utf8")); } catch (e) { srv = null; }
   const startedMs = srv && srv.at ? Date.parse(srv.at) : NaN;
   const acc = { files: 0, ms: 0, newer: 0 };
-  const take = (p) => { try { const st = fsx.statSync(p); acc.files++; if (st.mtimeMs > acc.ms) acc.ms = st.mtimeMs;
-    if (isFinite(startedMs) && st.mtimeMs > startedMs) acc.newer++; } catch (e) { } };
+  const take = (p) => { try { const st = fsx.statSync(p); acc.files++; if (st.mtimeMs > acc.ms) acc.ms = st.mtimeMs; if (isFinite(startedMs) && st.mtimeMs > startedMs) acc.newer++; } catch (e) { } };
   const walk = (d) => {
     let es = null; try { es = fsx.readdirSync(d, { withFileTypes: true }); } catch (e) { return; }
     (es || []).forEach(e => {
@@ -184,8 +183,10 @@ function scanServer(dir, root, deps) {
     });
   };
   if (root && fsx.statSync) { take(path.join(root, "server.js")); walk(path.join(root, "src")); }
-  return { started: !!srv, at: srv ? (srv.at || null) : null, pid: srv ? (srv.pid || null) : null, port: srv ? (srv.port || null) : null,
-    codeFiles: acc.files, newestMs: acc.ms || null, newer: acc.newer, stale: isFinite(startedMs) && acc.ms > startedMs };
+  const pidAlive = (deps && deps.pidAlive) || ((p) => { if (!p) return null; try { process.kill(p, 0); return true; } catch (e) { return !!(e && e.code === "EPERM"); } });
+  const pid = srv ? (srv.pid || null) : null, alive = pidAlive(pid);   /* ★ N201：pid 探活（EPERM 也算活）、服务停了就不算"跑着的服务是旧代码" */
+  return { started: !!srv, at: srv ? (srv.at || null) : null, pid: pid, port: srv ? (srv.port || null) : null, alive: alive,
+    codeFiles: acc.files, newestMs: acc.ms || null, newer: acc.newer, stale: isFinite(startedMs) && acc.ms > startedMs && alive !== false };
 }
 
 /**

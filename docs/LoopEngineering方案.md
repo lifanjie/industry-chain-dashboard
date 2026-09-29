@@ -121,6 +121,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | 14 | `git.dirty` | gate | warn | 工作区有改动（或 `git status` 读不到） | 无（并触发 R2/R2b 的过滤） |
 | 15 | `repo.clean` | gate | info | 门禁探针全绿且工作区干净 | 无 |
 | 16 | `picks.dossier` | picks | info | 每轮（`--focus` 含 picks 时）固定产出 | `agent.dossier`（仅当配了 `--agent-cmd`） |
+| 17 | `server.stale` | robust | warn | **跑着的服务是旧代码**：`<数据根>/server_started.json` 的启动时间早于 `server.js`/`src/**` 的最新 mtime（`loop_*.js` 除外；**pid 不活就不算** —— 服务停了留下的记录不报，N201） | **无**（重启有外部副作用 ⇒ 只给人工命令：`systemctl restart dashboard` / `node server.js`） |
 | 合 | `loop.repeat` | robust | warn | 同一 issue **连续 ≥3 轮**未消 ⇒ 自动修复无效；⚠ `steady` 类不计（N23）；`freshRequired` 类的"连续"**只数观测到的轮次**（N26：健康面取不到的那轮缺席 = 不知道，不是"好了"）；**等级默认不改**（N27：只有规则显式声明 `escalateOnRepeat` 的才抬，今仅 `health.unobserved`） | **在位**分支：升级该 issue 并**撤下它的 `force` 动作**（N22）⇒ 改出 `agent.dossier`；**合成**分支（本轮未命中）：`agent.dossier`（**总是**给 —— N25：否则它会是个没有动作的 warn，整轮被报成「收敛」） |
 
 **`loop.repeat` 是这套东西的"自省"**：没有它，循环会永远重复同一件无效的事，并且每轮都"成功"。
@@ -325,7 +326,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   latest{date, rows, missing, carried, nonTrade, calSrc}|null,
   products{steps, items[{key, label, ageDays, lagDays, newest}], missing, stale, lagging},
   live{marketLatest{ageSec, size}, snapshotFail{count}}, health{level, headline}|null,
-  server{started, at, pid, port, codeFiles, newer, newestMs, stale}|null,
+  server{started, at, pid, port, alive, codeFiles, newer, newestMs, stale}|null,
   thresholds{staleWarnDays, staleErrDays, lagWarnDays}}`
   ⚠ 只装**有缺口**的天（`flow.days` 在真数据根上是 19 条 ≈5.1KB，整段灌进台账会把每轮记录顶大一倍）：
   实测投影 **944B**（全量 7458B）、空数据根 **1934B**。
@@ -1054,6 +1055,17 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N201（把 N199 规则的**残留假阳性**修掉（服务**停了**不算"旧代码"）＋ 规则表文档补齐；2026-09-29）**：
+  触发：上一轮那条 `server.stale` 上线后，我拿"临时根 + 死 pid"当**正向用例**演示 —— 而那个 pid（106660）早在第 162 轮
+  就被杀了 ⇒ 那两次"报得对"其实是**假阳性**（服务停了，盘上留下的 `server_started.json` 被读成"跑着的服务是旧代码"）。
+  停机是常态，每轮报就是永久噪音。改法：① `scanServer` 加 `alive`（pid 探活：注入点 `deps.pidAlive`，默认
+  `process.kill(pid,0)`，`EPERM` 也算活），`stale` 多一条 `alive !== false`；② `obs.server.alive` 进机器面；
+  ③ 人看行分三态（「**已停** · 最后启动 X」/「起于 X」/「**旧代码**（N 个源码文件比它新）」）；④ 方案 §三 规则表补上
+  `server.stale` 那一行（上一轮只改计数、漏了表）＋ `docs/deploy.md` 补"改了服务端代码必须重启"的读法（含 N198 的实测）。
+  判据（三向真跑）：真根（pid 活、无更新）⇒ `alive:true / stale:false`、行「服务 起于 07:04Z」；死 pid ⇒ `alive:false /
+  stale:false`、行「服务 **已停** · 最后启动 00:34Z」且无 `server.stale`；活 pid + 旧记录 ⇒ `stale:true`、行「服务 **旧代码**
+  （2 个源码文件比它新）」+ `[warn] server.stale`。新守卫：`test_loop_docs.js` §三规则表 ↔ `RULES` **互为子集**（17 项）、
+  `test_loop_regressions.js` pid 探活两向（89 项）；`npm run check` ⇒ exit 0。⚠ `loop_observe.js` **241 = 236+5**（零余量）。
 - **N200（我上一轮那条「退出码缺陷」是**误读** —— 两条既有守卫当场打回，改动收窄成「文案 + `converged`」；2026-09-29）**：
   上一轮把两个状态记成"退出码缺陷"（① 起点脏挡空计划、② 全是注定 pending 的 `agent.dossier`，都退 0）。这一轮先按
   "`dryWouldBlock` 补第三类 + `converged` 排除挡空"改，**第一遍全场红两条**：`★ N1 反面：无 blocker 且动作只 pending ⇒ 才是 deferred`、

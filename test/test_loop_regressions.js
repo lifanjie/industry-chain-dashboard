@@ -725,5 +725,16 @@ chk("★ N171（真台账）：`flow.missing-old` / `flow.missing-recent` 已不
     f161([r161(1, ["data.chain-step"]), r161(2)]).latest === false && !/起点状态挡下/.test(s161([r161(1, ["data.chain-step"]), r161(2)])) &&
     !/起点状态挡下/.test(s161([r161(1), r161(2)])) && f161([r161(1), r161(2)]).rounds.length === 0);
 
+  /* ★ N201：服务**已经停了**（pid 不活）时，盘上留下的那份启动记录不许被读成"跑着的服务是旧代码" ——
+   *   否则停机后每一轮都误报（"常态不许报成报警"）。用注入的 `pidAlive` 把两向都钉住。 */
+  const dir201 = fs.mkdtempSync(path.join(os.tmpdir(), "loop201-"));
+  fs.writeFileSync(path.join(dir201, "server_started.json"), JSON.stringify({ pid: 999999, at: "2020-01-01T00:00:00.000Z" }), "utf8");
+  const s201dead = OB.observe({ dir: dir201, root: ROOT }, { pidAlive: () => false }).server;
+  const s201live = OB.observe({ dir: dir201, root: ROOT }, { pidAlive: () => true }).server;
+  chk("★ N201：pid 不活 ⇒ `alive:false` 且 `stale:false`（服务停了不报）；同一份记录 + pid 活 ⇒ `stale:true`（真信号仍在）",
+    s201dead.alive === false && s201dead.stale === false && s201live.alive === true && s201live.stale === true,
+    "死 pid=" + JSON.stringify({ alive: s201dead.alive, stale: s201dead.stale }) + " / 活 pid=" + JSON.stringify({ alive: s201live.alive, stale: s201live.stale }));
+  fs.rmSync(dir201, { recursive: true, force: true });
+
   H.done();
 })().catch(e => { console.error("套件自身抛错：" + (e && e.stack)); process.exit(1); });

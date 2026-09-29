@@ -125,7 +125,8 @@ const RULES = [
     actions: (obs) => obs.products.lagging.map(k => ({ action: "data.chain-step", args: { step: k }, why: "掉队" }))
   },
 
-  /* ---------------- 本机服务是不是**旧代码**（★ N199）：动机见 N198；**重启有外部副作用 ⇒ 只给人工命令、不给动作** */
+  /* ---------------- 本机服务是不是**旧代码**（★ N199/N201）：动机见 N198；**重启有外部副作用 ⇒ 只给人工命令、不给动作**。
+   *   ⚠ N201：`obs.server.stale` 已经含"pid 还活着"这一条（服务停了就不算）—— R1 负责探活，本规则不重复判。 */
   {
     id: "server.stale", focus: "robust", level: "warn",
     when: (obs) => !!(obs.server && obs.server.stale),
