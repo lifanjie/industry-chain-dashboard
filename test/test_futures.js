@@ -18,6 +18,7 @@ const DIR = path.resolve(__dirname, "..");
  * 统一的 URL→文件 解析在 static_paths.js（server.js 用的是同一份）。 */
 const SP = require(path.join(DIR, "static_paths.js"));
 const PUB = rel => SP.resolveStatic(rel) || path.join(DIR, rel);
+const DATA = require(path.join(DIR, "data_root.js")).DATA;   /* ★ N194：数据根（跟着 DSH_DATA_DIR 走），别再写死 DIR/data */
 const args = process.argv.slice(2);
 const PORT = parseInt((args.find(a => /^\d+$/.test(a))) || "0", 10);
 const WITH_SERVER = args.includes("--server") || args.includes("--browser");
@@ -240,27 +241,30 @@ section("5b. 期货日线归档（futures_bars_fetch：只归档 / 不进排序 
   chk("归档**数据文件**已登记进 BACKEND_DATA（服务端专用清单；漏登记会静默不进包）",
     !!bdBlock && bdBlock.indexOf("futures_bars.js") >= 0,
     "BACKEND_DATA 块 " + bdBlock.length + " 字，命中=" + (bdBlock.indexOf("futures_bars.js") >= 0));
-  /* ④ 产物若已生成 → 校验内部一致性（等长 / 升序 / meta 对齐） */
-  let fb = null; try { fb = require(path.join(DIR, "data", "futures_bars.js")); } catch (e) { }
-  if (fb && fb.FUTURES_BARS) {
-    const ks = Object.keys(fb.FUTURES_BARS);
-    const bad = ks.filter(c => {
-      const b = fb.FUTURES_BARS[c];
-      return !(b.d.length === b.c.length && b.c.length === b.v.length && b.d.length > 20);
-    });
-    chk("归档产物 d/c/v 等长且非空（" + ks.length + " 个品种）", bad.length === 0, bad.join(","));
-    const mono = ks.every(c => {
-      const d = fb.FUTURES_BARS[c].d;
-      for (let i = 1; i < d.length; i++) if (d[i] <= d[i - 1]) return false;
-      return true;
-    });
-    chk("归档产物日期严格升序（升序约定不能被破坏）", mono);
-    chk("meta 与产物一致（codes / n / last 格式）",
-      fb.FUTURES_BARS_META.codes === ks.length && fb.FUTURES_BARS_META.n >= 20 &&
-      /^\d{4}-\d{2}-\d{2}$/.test(fb.FUTURES_BARS_META.last));
-  } else {
-    chk("归档产物未生成（跳过一致性检查）", true, "先跑 node src/fetch/futures_bars_fetch.js");
-  }
+  /* ④ 产物若已生成 → 校验内部一致性（等长 / 升序 / meta 对齐）
+   * ★ N194：原来写死成 `DIR` 与 `data` 两段拼接 ⇒ **`DSH_DATA_DIR` 重定向时它读的还是本仓**（同批套件两个数据根）。
+   * ★ N194：缺产物时**也登记站点**（N177/N190 纪律）—— 原来整段 `else { chk("未生成（跳过…）") }` ⇒ 项数 112→110。 */
+  let fb = null; try { fb = require(path.join(DATA, "futures_bars.js")); } catch (e) { }
+  const FB_OK = !!(fb && fb.FUTURES_BARS);
+  const NDF = "判不了：本机没有归档产物 `data/futures_bars.js`（先跑 node src/fetch/futures_bars_fetch.js）";
+  const ks = FB_OK ? Object.keys(fb.FUTURES_BARS) : [];
+  const badF = FB_OK ? ks.filter(c => {
+    const b = fb.FUTURES_BARS[c];
+    return !(b.d.length === b.c.length && b.c.length === b.v.length && b.d.length > 20);
+  }) : [];
+  chk("归档产物 d/c/v 等长且非空（" + ks.length + " 个品种）", FB_OK ? badF.length === 0 : true, FB_OK ? badF.join(",") : NDF);
+  const mono = FB_OK ? ks.every(c => {
+    const d = fb.FUTURES_BARS[c].d;
+    for (let i = 1; i < d.length; i++) if (d[i] <= d[i - 1]) return false;
+    return true;
+  }) : false;
+  chk("归档产物日期严格升序（升序约定不能被破坏）", FB_OK ? mono : true, FB_OK ? "" : NDF);
+  chk("meta 与产物一致（codes / n / last 格式）",
+    FB_OK ? (fb.FUTURES_BARS_META.codes === ks.length && fb.FUTURES_BARS_META.n >= 20 && /^\d{4}-\d{2}-\d{2}$/.test(fb.FUTURES_BARS_META.last)) : true,
+    FB_OK ? "" : NDF);
+  /* ★ N194：数据根不许写死（`DSH_DATA_DIR` 重定向时同批套件出现两个数据根 —— N179 那类） */
+  chk("★ N194：归档读的是**数据根**（源码里不再有写死的 `DIR/data` 拼接）",
+    !/path\.join\(DIR, "data"/.test(fs.readFileSync(__filename, "utf8")), "数据根=" + DATA);
   /* ⑤ 日线上下文 histCtx：纯函数，只陈述事实（20 日新低/新高、连涨连跌），**不给方向判断** */
   const up = []; for (let i = 0; i < 30; i++) up.push(100 + i);
   const mk = a => ({ d: a.map((_, i) => "2026-07-" + String(i + 1).padStart(2, "0")), c: a.slice(), v: a.map(() => 1) });

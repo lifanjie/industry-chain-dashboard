@@ -14,7 +14,7 @@
 > · [docs/roadmap/2026-Q3-5.md](2026-Q3-5.md) —— 33 节（§一百七十 → §二百零二），2387 行
 > · [docs/roadmap/2026-Q3-6.md](2026-Q3-6.md) —— 58 节（§二百零三 → §二百六十），2470 行
 > · [docs/roadmap/2026-Q3-7.md](2026-Q3-7.md) —— 59 节（§二百六十一 → §三百一十九），2485 行
-> · [docs/roadmap/2026-Q3-8.md](2026-Q3-8.md) —— 40 节（§三百二十 → §三百五十九），1811 行
+> · [docs/roadmap/2026-Q3-8.md](2026-Q3-8.md) —— 45 节（§三百二十 → §三百六十四），2037 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -27,237 +27,6 @@
 本轮目标：把看板从"信息齐全的盘面"推进到**"可回溯、可验证、会主动提醒"的决策台"**。
 
 ---
-
-## 三百六十、`--status` 这一面读不到「计划账」（`planAll` / 被谁砍下）—— 三种读者补上最后一个（N155）（2026-09-28）
-
-**先观测**：`git log -1` = `f738791`（N154）、`git status --porcelain` **空**。
-
-**这轮补什么**：N148/N149/N151 把这些字段写进了**记录**、N150 交给了**证据包**，而复盘时人读的是 `npm run loop:status`
-—— 实测那里**一个都不读**：
-
-| 判据命令 | 实测 |
-|---|---|
-| `grep -n "planAll\|droppedByFocus\|droppedBySkip" scripts/loop.js` | **零命中**（`src/core` 里只有写入方 `loop_core.js` / `loop_plan_facts.js`，读方一个都没有） |
-| `node scripts/loop.js --status --json` → `lastRound` | 只有 `n/at/phase` 三格；`rounds` 是**计数**（`42`）不是数组 ⇒ 机器面也读不到 |
-| 真台账第 37–42 轮 | `planAll`/`focus`/`skip` **一个都没有**；`droppedByDirty`/`droppedGitUnsafe`/`droppedFreshHealth` **有**（0/0/0） |
-| `fieldFrom.planAll` | `undefined`（本台账**一轮都没记过**那三个字段） |
-
-后果：第 42 轮那一行只能看见「动作=0」，**分不清**「本来就没动作」与「全量 13 条被人自己 `--skip` 砍掉了」。
-
-**改了什么**（`scripts/loop.js` 的 `showStatus`，表后加一行；该文件不在长度棘轮里）：
-
-| | 改后 |
-|---|---|
-| 人看面 | `· 最近一轮（第 42 轮）的计划账：全量 — 条 · 计划 2 条 · 被**参数**挡下 focus — / skip — · 被**起点与观测**挡下 起点脏 0 / git 读不到 0 / 健康面不可重取 0` |
-| 老台账 | 用 N84 的 `fieldFrom` 说清「**本台账一轮都没有**」/「`fieldFrom` 说它**自第 N 轮起才有**」，缺的格子打 `—` |
-| 不许凑账 | 明写「各自独立统计、**不保证**相加等于全量（`--focus` 与 `--skip` 同时生效时被两者同时挡下的动作两边都不算）⇒ 别拿它们去凑账」 |
-
-⚠ 两条**不许猜**都落在断言里：① 缺字段**不许印成 0**（真台账就是这个形状）；② 五个数**不许**相加凑全量
-（夹具故意给 `13 = 1 + 13` 这种对不上的账 ⇒ 将来谁补一行 `=` 算术就会红）。
-
-**实测（修后）**：
-
-| 判据命令 | 实测 |
-|---|---|
-| `node test/test_loop_ledger_facts.js` | **76 项通过**（72 → 76：§N155 四条） |
-| `node test/test_loop_ledger_view.js` | **95 项不变**（我先把那四条写在这里 ⇒ 文件涨到 **819 > lint 对非基线文件的 800 硬上限**，按纪律不许删断言腾地方 ⇒ 搬去台账事实套件，视图套件回到 785 行、站点数没下降） |
-| 负向对照（把那一行 `console.log` 临时掐掉） | **4 项全红**（守卫不空转），恢复后 **76 项全通过** |
-| `node scripts/loop.js --status`（真台账 42 轮） | 那行印出「全量 — 条 · 计划 2 条 · 起点脏 0 / git 读不到 0 / 健康面不可重取 0 ⇒ 上面的「—」是**没记**，不是 0」 |
-| `node scripts/loop.js --status --json` | 顶层 **38** 键**不变**（本轮**没动**机器面） |
-| `npm run check` | **exit 0**（29 条命令） |
-
-**判据命令**：`node test/test_loop_ledger_facts.js` · `node scripts/loop.js --status` · `npm run check`。
-
-**还剩什么**：① `--status --json` 的 `lastRound` 仍只有 `n/at/phase` ⇒ **只读 JSON 的 agent 仍拿不到计划账**
-（改它要动 §七 的键契约与 `note` 的逐键对，另算一轮）；② 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、
-18/20 存档覆盖）—— 三个面都点着它、白名单里没有动作，这是设计；③ `test_loop_report.js` **755/800**、
-`test_loop_ledger_facts.js` **792/800**（本轮加完只剩 8 行 ⇒ **下次轮到它必先拆分**）；
-④ 余量：`loop_act.js` **309/316**、`loop_verify.js` **210/212**、`test_loop.js` **264/266**；
-主文件 roadmap **1343/1500**（本节加完后的实测）。
-
-## 三百六十一、上一轮只补了人看面 ⇒ 机器面把同一批事实补上：「计划账」两面同源（N156）（2026-09-28）
-
-**先观测**：`git log -1` = `4714b05`（N155）、`git status --porcelain` **空**。
-
-**这轮补什么**（N155 那条"还剩什么"的第一项，直接量）：
-
-| 判据命令 | 实测（修前） |
-|---|---|
-| `node scripts/loop.js --status --json` → `lastRound` | `{n,at,phase}` 三格；`rounds` 是**计数**（`42`） |
-| 同上 → 顶层键 | **38** 个，没有一处带 `planAll`/`droppedBy*` |
-| `scripts/loop.js` 人看面（N155 那行） | 有数（`全量 — 条 · 计划 2 条 · …`）⇒ **人看得到、机器看不到** |
-
-⇒ 只读 JSON 的无人值守 agent 看见「动作 0」时，读不到「全量 13 条被人自己 `--skip` 砍掉了」——
-这是 §N8 的**反向形态**（那一条是"算出来了只有证据包看得到"）。
-
-**改了什么**（**两面同源**，不是各写一遍）：
-
-| | 改后 |
-|---|---|
-| 唯一实现 | `src/core/loop_ledger.js` 的 `planAccount(led)` ⇒ `{recorded, fieldFrom, planAll, planned, droppedByFocus, droppedBySkip, droppedByDirty, droppedGitUnsafe, droppedFreshHealth}`（缺失一格一格给 `null`，**不是 0**） |
-| 人看面 | 那一行改成**消费同一个对象**（渲染归渲染、算账归算账） |
-| 机器面 | `--status --json` 新增顶层键 `planAccount` ⇒ 顶层键 **38 → 39**；契约（§七 的键清单 + `note` 的逐键索引）同步更新 —— `test_loop_docs.js` §5 与 `test_loop_cli.js` §26 会当场判违例，不许偷懒 |
-
-⚠ 真台账那格仍是 `recorded:false` / `planAll:null` / `fieldFrom:null`（第 37–42 轮**就是没有**这三个字段），
-而 `droppedByDirty`/`droppedGitUnsafe`/`droppedFreshHealth` 是 `0` —— 同一行里"没记"与"真的 0"必须分得开。
-
-**实测（修后）**：
-
-| 判据命令 | 实测 |
-|---|---|
-| `node test/test_loop_report.js` | **110 项通过**（108 → 110：§N156 两条） |
-| 其中「两面同一组数」 | 人看 `["13","0","0","13","0","0","0"]` == JSON `planAll 13 / planned 0 / focus 0 / skip 13 / 脏0 / git0 / 健康0` == 记录 `droppedBySkip.length` **13** |
-| 其中「老台账不许当 0」 | 两面都 `recorded:false`、`planAll:null`、人看面「—」+「本台账一轮都没有」；`全量 0 条` 不出现 |
-| 负向对照（把 `planAccount` 那一格 `null` 临时改成 `0`） | 负向那条**红**（`JSON planAll:0` / 人看 `全量 0 条`），改回即绿 |
-| `node scripts/loop.js --status`（真台账 42 轮） | 与修前逐字相同（`全量 — 条 · 计划 2 条 · …`）；`--status --json` **39** 键 |
-| `node test/test_loop_docs.js` / `test_loop_cli.js` / `test_loop_ledger_view.js` / `test_loop_ledger_facts.js` | 12 / 29 / 95 / 76 项全通过 |
-| `node scripts/constraints.js --check` | 通过（断言站点棘轮 **28** 个文件未减少、`deploy/ci.sh` 覆盖 24 个套件） |
-| `npm run check` | **exit 0**（29 条命令） |
-
-**判据命令**：`node test/test_loop_report.js` · `node scripts/loop.js --status --json` · `npm run check`。
-
-**还剩什么**：① 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）—— 白名单里没有动作，这是设计；
-② `--status --json` 的 `lastRound` 仍是 `n/at/phase` 三格（有意：计划账走 `planAccount`，两者都只讲**最近一轮**）；
-③ `test_loop_report.js` **782/800**、`test_loop_ledger_facts.js` **792/800**（下次轮到它们必先拆分）；
-④ 余量：`loop_act.js` **309/316**、`loop_verify.js` **210/212**、`test_loop.js` **264/266**；
-主文件 roadmap **1390/1500**（本节加完后的实测）。
-
-## 三百六十二、五个读者里只有**运行日志**那一面是哑的 ⇒ 计划账进日志；顺手抓到「git 读不到」的假标签（N157）（2026-09-28）
-
-**先观测**：`git log -1` = `834a578`（N156）、`git status --porcelain` **空**。
-
-**这轮补什么**（同一件事实的**第五个读者**）：N155 补人看面、N156 补机器面，读者其实有五个 ——
-运行日志 / `--status` 人看面 / `--status --json` / 台账记录 / 证据包。实测（静态可核）：
-
-| 判据命令 | 实测 |
-|---|---|
-| `grep -rn "droppedFocus\|droppedSkip" src/` | 只有**写入方**（`loop_core` 算 + 进记录 + 进证据包 meta），**一次 `log()` 都没有** |
-| `node scripts/loop.js --once --dry`（真数据根） | 只有「计划 N 个动作」；**被挡下多少、被谁挡下一句都没有** |
-| 被 `--skip` 砍掉 13 条的那一轮（夹具） | 日志：`计划 0 个动作` ⇒ 读日志的人**推不出**"本来有 13 条" |
-
-⇒ 无人值守时 cron 日志常常是**唯一**看得见的东西（`--quiet` 下更只剩汇总）。
-
-**改了什么**（措辞只有一份）：
-
-| | 改后 |
-|---|---|
-| 唯一实现 | `loop_plan_facts.js` 新增 `accountOf()`（七个数量化）+ `line()`（那**一句话的唯一实现**，含"不许相加"的告诫） |
-| 运行日志 | `loop_core` 在计划定稿处 `log("  计划账：…")` —— ⚠ **真挡下了东西才印**（否则每轮多一行噪音） |
-| 人看面 | `--status` 那行改成**消费同一个 `line()`**（N155/N156 的渲染搬进唯一实现，措辞逐字不变 —— 由 §N156 的两面同源断言当场核过） |
-
-⚠ **本轮第二个发现（被自己新加的那行打脸）**：`loop_core` 旧实现把被 R2 挡下的动作**同时**推进
-`droppedByDirty` 与 `droppedGitUnsafe` ⇒ "git 读得到、只是起点脏"的一轮，记录里 `droppedGitUnsafe` 也非空，
-新那行于是印出：
-
-| | 实测 |
-|---|---|
-| 改前（真数据根，树脏但 git 读得好好的） | 「起点脏 **2** / git 读不到 **2**」—— 后半句是**假话** |
-| 改后（同一棵树） | 「起点脏 **2** / git 读不到 **0**」（两列按原因**互斥**；警告句用并集） |
-| 历史轮次 | N157 **之前**的轮次两列可能同值（真台账第 40 轮：`dD=2 / dU=2`）⇒ 读历史以 `droppedByDirty` 为准，已写进 `note` 与模块抬头 |
-
-**实测（修后）**：
-
-| 判据命令 | 实测 |
-|---|---|
-| `node test/test_loop_round.js` | **62 项通过**（59 → 62：§N157 三条） |
-| 其中「`--skip` 那一轮」 | 日志 `计划账：全量 1 条 · 计划 0 条 · … skip 1` == 记录 `planAll/plan/skip` |
-| 其中「起点脏那一轮」 | `droppedByDirty=2 / droppedGitUnsafe=0 / planAll=3 / plan=0`，日志 `起点脏 2 / git 读不到 0` |
-| 其中「没挡下就不许印」 | 默认轮 `planAll=1 plan=1`，日志里**没有**这一行 |
-| 负向对照（把 `log()` 那行临时改成 `if (false)`） | ①**红**（②③照绿：②判"不存在"、③判记录侧互斥），改回即绿 |
-| 本轮第一版踩的坑（已钉住） | 拿 `facts().plan`（**起点过滤前**）当「计划」⇒ 树脏时印「计划 2 条」而实际 0 条 ⇒ §N157 ③ 判红 |
-| `node scripts/lint.js` | 通过（`loop_core.js` **445 → 447**，在容差 5 内 —— 这是**加长热点文件**，见"还剩什么"） |
-| `node scripts/loop.js --status` / `--once --dry` | 两个面**逐字同源**；真台账 42 轮那行仍说「没记…不是 0」 |
-| `npm run check` | **exit 0**（29 条命令） |
-
-**判据命令**：`node test/test_loop_round.js` · `node scripts/loop.js --once --dry` · `npm run check`。
-
-**还剩什么**：① `loop_core.js` **447/450（基线 445 + 容差 5）** —— 本轮为"日志面"加了 2 行、为互斥列表加了 1 行；
-   按纪律热点文件**只许拆分**，下一轮若还要碰它**先拆**（候选：把"起点/观测挡下"那三段的**渲染**搬走）；
-② 历史轮次的 `droppedGitUnsafe` 可能同值（已写进 `note`，不改老记录）；
-③ 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）；
-④ `test_loop_report.js` **782/800**、`test_loop_ledger_facts.js` **792/800**（下次轮到它们必先拆分）；
-⑤ 主文件 roadmap **1446/1500**（本节加完后的实测）—— 紧接着就被 N158 那轮归档掉了（见下节）。
-
-## 三百六十三、还拆分债：`loop_core` 447/450 ⇒ 「计划守卫」搬进 `loop_plan_facts`；顺手归档 roadmap（N158）（2026-09-28）
-
-**先观测**：`git log -1` = `64d21f6`（N157）、`git status --porcelain` **空**。
-
-**这轮补什么**（N157 自己在"还剩什么"里写的下一件事）：热点文件余量盘点 —— `loop_core.js` **447** 行，
-而 `lint` 的长度棘轮上限 = 基线 **445** + 容差 **5** = **450** ⇒ 只剩 **3 行**；此前三处补丁（N155/N156/N157）
-都往同一个文件里塞。按纪律"热点文件**只许拆分**"：
-
-| | 改后 |
-|---|---|
-| 搬走什么 | 起点/观测挡下的**过滤**（R2 + A3）**与那两句警告** ⇒ `loop_plan_facts.dropUnrunnable(plan, {gitUsable, gitDirty, kindOf, freshAvailable})` |
-| 为什么放这里 | 这一段既不是观测也不是记账，是**计划的守卫**；与 N151 搬出去的减法账（`facts()`/`line()`）同一主题 |
-| 宿主剩什么 | `guard.lines.forEach(log)`（措辞与事实同一处，宿主不再抄一遍）；**顺序不许换**：先 R2 再 A3 |
-| 互斥两列 | 原样搬（起点脏 ⇒ `droppedByDirty`；git 读不到 ⇒ `droppedGitUnsafe`；警告句用并集）—— 不许退化回 N157 修掉的"两列一起推" |
-
-**实测**：
-
-| 判据命令 | 实测 |
-|---|---|
-| 两个文件的行数 | `loop_core.js` **447 → 433**（回到基线 445 以下）、`loop_plan_facts.js` 77 → 109 |
-| `node scripts/lint.js` | 通过，且现在报「已变短 `src/core/loop_core.js` 445 → 433 行（可跑 `--update-baseline` 收紧棘轮）」——本轮**不**收（收紧基线要人点头） |
-| `node test/test_loop_round.js` | **64 项通过**（62 → 64：§N158 两条，**直接单测纯函数**的四个分支 + 负向） |
-| 负向对照（把 `dropUnrunnable` 改回"两列一起推"） | **3 条**独立断言同时红（§N158 ① 与 §N157 ③ 都盯着这个假话），改回即绿 |
-| 既有整轮守卫（A2/A3/N147/N157） | 全绿 ⇒ 拆分**没改行为**（它们本来就是这些分支的端到端判据） |
-| `node scripts/archive_roadmap.js --keep=22 --apply` | 主文件 **1446 → 995 行**、33 → 23 节；10 节逐字节搬进 `docs/roadmap/2026-Q3-8.md`（574 → 1015 ≤ 2500），既有 7 片**未被改写** |
-| 自己写探针复核「搬家不是改写」（拿 `git show HEAD:docs/roadmap.md` 切节逐字节比） | **10/10 节逐字节一致** ✓（未静默改写） |
-| `npm run check` | **exit 0**（29 条命令） |
-
-**判据命令**：`node test/test_loop_round.js` · `node scripts/lint.js` · `npm run check`。
-
-**还剩什么**：① `loop_core.js` **433/450**（余 17 行）；
-② `test_loop_report.js` **782/800**、`test_loop_ledger_facts.js` **792/800**（下次轮到它们必先拆分）；
-③ 归档区最满的一片 `2026-Q3-7.md` **2485/2500**（下次归档要留意，`--rebalance` 可重排）；
-④ 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）；
-⑤ 主文件 roadmap **1031/1500**（归档后 + 本节加完的实测）。
-
-## 三百六十四、聚合面把那句的「条目」说成「个动作」—— 真台账放大 7× 与 20×（N159）（2026-09-28）
-
-**先观测**：`git log -1` = `d466cc6`（N158）、`git status --porcelain` **空**。
-
-**这轮补什么**（重读自己写的那句话）：`--status` 那句「最近 10 轮里有 **7** 个动作**一直没跑**；另有 **20** 个只是
-**在等步骤守卫放行**」—— 拿 `waitItems(真台账)` 量了一下：
-
-| 判据命令 | 实测 |
-|---|---|
-| `waitItems(真台账,{})` 的 human 桶 | **7 条条目 / 去重后 1 个动作**（`agent.dossier`） |
-| 同上的 clock 桶 | **20 条条目 / 去重后 1 个动作**（`data.chain-step`） |
-| 根因 | `waits`/`clockWaits` 是**逐轮条目**（同一条 blocker 每轮留一条，而它连着 40+ 轮没消），句子却写「N 个**动作**」 |
-
-后果不是"数字难看"：照这句话写 runbook 的 agent 会去找**一堆根本不存在的**"卡住的动作"，同时**低估**真正有用的
-结论 ——「其实只有 **1 个** `agent.dossier` 在反复等人、**1 个** `data.chain-step` 在等收盘」。
-
-**改了什么**（不新增键、不改任何判据）：`attentionItems()` 里那句改成**两个数都说**并**点名去重后的动作**：
-
-| | 改后（真台账实测） |
-|---|---|
-| 句子 | 「最近 10 轮里有 7 个**动作·轮次**条目一直没跑（等开闸 / 等 agent）—— 去重后只有 1 个动作：`agent.dossier`；另有 20 个条目只是在等步骤守卫放行（如未到收盘）—— 去重后只有 1 个动作：`data.chain-step`；那类会自己好、**不用你管**」 |
-| 两面 | `--status` 人看面与 `--status --json` 的 `attention[]` **同源** ⇒ 一改两处都准 |
-| 契约 | `waits`/`waitsClock` 数组**仍是逐轮条目**（机器面要轮号、能自己去重）⇒ 键契约与 `note` **一个字都不用改** |
-
-**实测（修后）**：
-
-| 判据命令 | 实测 |
-|---|---|
-| `node test/test_loop_regressions.js` | **71 项通过**（69 → 71：§N159 两条） |
-| 其中「同一动作跨 3 轮」 | 句子给出条目 3 与去重后 1，并点名 `agent.dossier` |
-| 其中负向「三个不同动作」 | 条目 3 / 去重后 3，三个名字都在（去重不许把不同的动作并掉） |
-| 负向对照（把去重那半句临时去掉） | **2 项全红**，改回即绿 |
-| 受影响套件（cleanup / facts / view / cli / report / round） | 全绿（`test_loop_ledger_view.js` 回到 **785** 行：本条判据放进了还有余量的 `test_loop_regressions.js`，因为视图套件加完是 **801 > 800** 硬上限） |
-| `node scripts/loop.js --status` | 真台账那句两个数都报、并点名两个动作 |
-| `npm run check` | **exit 0**（29 条命令） |
-
-**判据命令**：`node test/test_loop_regressions.js` · `node scripts/loop.js --status` · `npm run check`。
-
-**还剩什么**：① 同类"单位"问题值得再扫一遍别的聚合句（本轮只改了这一句；`staleTradingItem`/`repeats` 那几句
-   说的是"项/轮"，与内容一致）；② `test_loop_report.js` **782/800**、`test_loop_ledger_facts.js` **792/800**、
-   `test_loop_ledger_view.js` **785/800**（三套都逼近上限 ⇒ 下次轮到它们必先拆分，拆要动两份基线，得先问人）；
-③ 归档区最满一片 `2026-Q3-7.md` **2485/2500**；
-④ 上游那条 blocker 仍在（东财限流/降级、快照整轮失败、18/20 存档覆盖）；
-⑤ 主文件 roadmap **1076/1500**（本节加完后的实测）。
 
 ## 三百六十五、「动作表漂了」被吞成正常的 blocked/deferred —— `unknownActions` 全仓没有读者（N160）（2026-09-28）
 
@@ -1494,3 +1263,30 @@ hint: … }`（与既有 `stockPayload` 同一句话收口）—— 裸数据根
 与第 ③ 条同源，属"核心层没有上下文时怎么办"，未改生成代码；③ `test_dashboard.js`（load 期 `PUB` 兜底）、
 `test_constraints.js`（clone 上 lint 的 4 处 claim 层假红 ⇒ 要人拍板）、`test_futures.js` 112→110；
 ④ 三条待拍板（拆 `test_dashboard.js` / 逐维夹具常驻化 / CLI 级虚拟仓库）不变；⑤ 上游数据侧与第 46 轮 `failed` 不变。
+
+## 三百九十三、`test_futures.js` 的归档断言写死 `DIR/data` ＋ 缺产物整段跳过（项数 112→110）（N194）（2026-09-29）
+
+**观测**：上一轮真 clone 违例 7 处里还剩一条"项数静默下降"（`test_futures.js` **112→110**）。用**标签级 diff** 定位
+（比对两份输出的 ✓/✗/⏭ 行）：只在真数据态出现的是 3 条 —— 「归档产物 d/c/v 等长且非空」「归档产物日期严格升序」
+「meta 与产物一致」，在 clone 上被一条「归档产物未生成（跳过一致性检查）」替换掉（3 去 1 来 = −2）。
+
+**改了什么**：① 那 3 条站点改成**无条件登记**（N177/N190 纪律）—— 缺产物时 `chk(label, true, "判不了：…")`，
+两态都 113 项；② 顺带修掉一个 **N179 那类"两个数据根"**：它读的是写死拼接的 `DIR` + `data` + `futures_bars.js`，
+而其它套件跟 `data_root.DATA`（即 `DSH_DATA_DIR`）⇒ 重定向时**同一次运行里两个根**；改走 `DATA`；
+③ 新增常驻守卫：源码里不许再有写死的 `DIR` + `data` 拼接。
+
+**判据与负向控制（就地 A/B，真跑）**：
+· 本仓 `node test/test_futures.js` ⇒ **113 项全通过**（112 → 113，+1 是新守卫）；真 clone ⇒ **113 项全通过**（原 110）；
+· **重定向 A/B**（数据根里**故意不放** `futures_bars.js`，而本仓有）：把 `git show HEAD:test/test_futures.js` 就地写进 `test/`
+再跑 ⇒ 打印「**45 个品种**」（**无视重定向**、读的是本仓）；新版同一条命令 ⇒ 「**0 个品种** ｜ 判不了」（跟着数据根走）
+⇒ 两件事都真的改了（跑完删掉探针文件，`git status` 只剩 `test/test_futures.js`）；
+· 真 clone 上 `assert_counts` 违例 **7 → 6**、崩的套件仍是 3（`dashboard`/`constraints`/`ai`）；本仓 `npm run check` ⇒ exit 0；
+· roadmap 撞 1500 行上限 ⇒ 跑了门禁自己印的 `node scripts/archive_roadmap.js --keep=28 --apply`（**1497 → 1266 行**，
+5 节整节搬进 `docs/roadmap/2026-Q3-8.md`，逐字节照搬、幂等）。
+
+**还剩什么**：① `test_dashboard.js`（load 期 `PUB` 兜底指仓库根 ⇒ `ENOENT …/fin_data.js`；文件卡在 **3150/3150**，要先压行）；
+② `test_ai.js`（套件自己直接调 `PC.pickDay(ctx)`，崩点在核心层 `picks_screen.chainStrengthAt`）；
+③ `test_constraints.js`（clone 上 `lint` 的 4 处 **claim 层假红** ⇒ 要人拍板）；
+④ ★ **N193 的服务进程仍未重启**（实测：监听 8008 的进程起于 `2026-09-29 08:34:06`，而 N193 提交于 `13:52:20`
+⇒ 它还在跑旧代码，"AI 面读错根"在生产上仍是旧行为）；
+⑤ 三条待拍板（拆 `test_dashboard.js` / 逐维夹具常驻化 / CLI 级虚拟仓库）不变；⑥ 上游数据侧与第 46 轮 `failed` 不变。

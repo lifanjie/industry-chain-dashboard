@@ -1053,6 +1053,18 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N194（`test_futures.js` 的归档断言写死 `DIR/data` ＋ 缺产物整段跳过（项数 112→110）；2026-09-29）**：
+  真 clone 违例 7 处里最后一条"项数静默下降"（**112→110**）。用**标签级 diff**（比对两份输出的 ✓/✗/⏭ 行）定位：
+  只在真数据态出现 3 条（d/c/v 等长、日期升序、meta 一致），clone 上被一条「归档产物未生成（跳过一致性检查）」替换
+  （3 去 1 来 = −2）。改法：① 3 条站点改成**无条件登记**（缺产物 ⇒ `chk(label, true, "判不了：…")`），两态都 113 项；
+  ② 顺带修掉一个 **N179 那类"两个数据根"** —— 它读的是写死拼接的 `DIR`+`data`+`futures_bars.js`，其它套件跟
+  `data_root.DATA`（`DSH_DATA_DIR`）⇒ 重定向时同一次运行里两个根；改走 `DATA`；③ 加常驻守卫：不许再有写死的 `DIR`+`data`。
+  判据：本仓 **113 项全通过**、真 clone **113 项全通过**；**重定向 A/B**（数据根里故意不放该文件、本仓有）——
+  旧版就地跑 ⇒「**45 个品种**」（无视重定向）；新版 ⇒「**0 个品种** ｜ 判不了」（跟着数据根走）⇒ 两件事都真的改了；
+  真 clone 上 `assert_counts` 违例 **7 → 6**（崩的仍是 dashboard/constraints/ai）、本仓 `npm run check` ⇒ exit 0。
+  roadmap 撞 1500 行 ⇒ 跑门禁自印的 `archive_roadmap --keep=28 --apply`（1497 → **1266** 行，5 节整节搬进 `2026-Q3-8.md`）。
+  还剩：`test_dashboard.js`（load 期 `PUB` 兜底；3150/3150 要先压行）、`test_ai.js`（崩点在核心层）、`test_constraints.js`
+  （clone 上 lint 的 4 处 claim 层假红 ⇒ 要人拍板）、**N193 的服务进程仍未重启**（实测进程起于 08:34、N193 提交于 13:52）。
 - **N193（`/api/ai/*` 的 8 处调用把**项目根**传给要"数据根"的参数 —— AI 面在生产上一直是降级态；2026-09-29）**：
   发现路径：N192 记下"`test_ai.js` 崩在生成代码里（`picks_screen.js:47` 的 `stocks.forEach`）"，顺着查"数据未生成时 AI
   接口会怎样"，撞到更重的一条 —— `server.js` 的 AI 路由**传错根**。实测（同一份真数据，只换传参）：
