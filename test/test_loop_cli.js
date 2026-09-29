@@ -542,6 +542,33 @@ chk("★ N240（接在 `diagnose` 上 —— 这就是 `--dry` 计划行读的�
   })(),
   "（夹具确实触发了 chain.product-stale；有台账 ⇒ 带「等不出来」，无台账 ⇒ 只有规则原文）");
 
+/* ---------------- 39. ★ N241：同一步的产物**两端**都要说（不然分不清「整步没跑」与「跑了一半」） ----------------
+ * 为什么加（实测，2026-09-30 真数据根）：`picks` 的 `picks_data.js` **3.1** 天、`picks_log.json` **1.5** 天
+ *   ⇒ 上一次跑是"**日志写了、包没落盘**"（差 1.6 天），而证据里只有 N234 那句「最旧：picks_data.js」
+ *   ⇒ 读的人（我上一轮）把它读成"整步没跑"。两端一起报 + `spread ≥ 1 天` 才说「跑了一半」。 */
+sec("39. ★ N241 · `chain.product-stale` / `-ancient` 的证据报**两端**（最旧 + 最新 + 各多少天），`spread ≥ 1 天` 才说「跑了一半」");
+const endsObs = (o) => F.dayObs(Object.assign({ now: F.NOW, products: { newest: F.NOW - 3600000, newestKey: "picks",
+  items: [{ key: "picks", label: "选股连榜", products: o.products, missing: [], newest: o.products.length ? Math.max.apply(null, o.products.map(x => x.mtime)) : null,
+    oldestKey: "picks_data.js", ageDays: o.ageDays, lagDays: o.lagDays }], missing: [], stale: o.stale || [], lagging: [] } }, o.over || {}));
+const evOf241 = (obs, id) => ((DG240.diagnose(obs, F.CTX_OK).issues.filter(i => i.id === id)[0] || {}).evidence || "");
+const FAR241 = [{ name: "picks_data.js", mtime: F.NOW - 3.1 * F.DAY }, { name: "picks_log.json", mtime: F.NOW - 1.5 * F.DAY }];
+const NEAR241 = [{ name: "picks_data.js", mtime: F.NOW - 0.2 * F.DAY }, { name: "picks_log.json", mtime: F.NOW - 0.1 * F.DAY }];
+chk("★ N241：两个产物差 1.6 天 ⇒ 证据里**两端都点名**（最旧 `picks_data.js` 3.1 天 · 最新 `picks_log.json` 1.5 天）并说出「跑了一半」；`≥ staleErrDays` 那条（blocker）也报两端",
+  (() => {
+    const ev = evOf241(endsObs({ products: FAR241, ageDays: 3.1, lagDays: 1.5, stale: ["picks"] }), "chain.product-stale");
+    const evA = evOf241(endsObs({ products: FAR241, ageDays: 8.5, lagDays: 1.5, stale: [] }), "chain.product-ancient");
+    return /最旧：picks_data\.js 3\.1 天/.test(ev) && /最新：picks_log\.json 1\.5 天/.test(ev) && /跑了一半/.test(ev) &&
+      /3\.1 天/.test(evA) && /最新：picks_log\.json/.test(evA) && /跑了一半/.test(evA);
+  })(),
+  "stale ⇒ " + evOf241(endsObs({ products: FAR241, ageDays: 3.1, lagDays: 1.5, stale: ["picks"] }), "chain.product-stale").slice(0, 130));
+chk("★ N241 负向（守卫不许空转）：① 同一天写的两件（差 0.1 天）⇒ 两端照报、但**不许**说「跑了一半」（不许把「一起写的」说成「跑一半」）；② 拿不到 `products`（空清单）⇒ 退回 N234 那句「（最旧：X）」、不报错也不编",
+  (() => {
+    const near = evOf241(endsObs({ products: NEAR241, ageDays: 3.1, lagDays: 1.5, stale: ["picks"] }), "chain.product-stale");
+    const none = evOf241(endsObs({ products: [], ageDays: 3.1, lagDays: 1.5, stale: ["picks"] }), "chain.product-stale");
+    return /最新：picks_log\.json 0\.1 天/.test(near) && !/跑了一半/.test(near) && /（最旧：picks_data\.js）/.test(none) && !/最新：/.test(none);
+  })(),
+  "近端 = " + evOf241(endsObs({ products: NEAR241, ageDays: 3.1, lagDays: 1.5, stale: ["picks"] }), "chain.product-stale").slice(0, 110));
+
 /* ---------------- 30. 本节已搬到 `test/test_loop_ledger_facts.js`（N99：那一类判据数的是"从盘上读到的事实"，与命令面分开） ---------------- */
 /* ---------------- 31. 本节已搬到 `test/test_loop_ledger_facts.js`（N99：那一类判据数的是"从盘上读到的事实"，与命令面分开） ---------------- */
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }

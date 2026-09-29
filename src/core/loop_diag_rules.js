@@ -17,6 +17,29 @@ const { healthProbeText } = require("./loop_health.js");
 /* ★ N131：动作面（明细 → 白名单动作 id 的翻译）在 `loop_diag_actions.js`。 */
 const { healthActions, gateActions } = require("./loop_diag_actions.js");
 
+/** ★ N241：一步的**两个端点**（最旧 / 最新成员的名字与各多少天）—— 纯函数，只用 obs 里已有的
+ *  `items[].products[].{name,mtime}` 与 `obs.now`（**不新增任何观测字段**；`products` 为空/坏值 ⇒ `null`）。
+ *  为什么需要它：N234 只把**最旧**那个点名（`ageDays` 取 min），于是"**这一步跑了一半**"——同一个步骤里
+ *  有产物还在动、有产物停住了——仍然看不见。实测（2026-09-30，真数据根）：`picks` 的
+ *  `picks_data.js` **3.1** 天、`picks_log.json` **1.5** 天 ⇒ 上一次跑**日志写了、包没落盘**（差 1.6 天），
+ *  而证据里只有一句「最旧：picks_data.js」⇒ 读的人分不清"整步没跑"与"跑了一半"（我上一轮就分错了）。 */
+function stepEnds(it, obs) {
+  const ps = (((it || {}).products) || []).filter(x => x && x.mtime != null);
+  if (!ps.length) return null;
+  const now = Number(obs && obs.now) || Date.now(), r1 = (v) => Math.round(v * 10) / 10;
+  const o = ps.reduce((m, x) => (x.mtime < m.mtime ? x : m)), n = ps.reduce((m, x) => (x.mtime > m.mtime ? x : m));
+  const od = r1((now - o.mtime) / 86400000), nd = r1((now - n.mtime) / 86400000);
+  return { oldest: o.name, oldestDays: od, newest: n.name, newestDays: nd, spread: r1(od - nd) };
+}
+/** ★ N241：两个端点的**可读证据片段**（`products` 拿不到 ⇒ `""`，绝不猜）。`spread ≥ 1` 天才说「跑了一半」：
+ *  "不同天写"是**事实**，而"跑了一半"是它唯一说得通的解释（同一步的产物本该在同一次运行里一起落盘）。 */
+function stepEndsText(it, obs) {
+  const e = stepEnds(it, obs);
+  if (!e) return "";
+  return "（最旧：" + e.oldest + " " + e.oldestDays + " 天 · 最新：" + e.newest + " " + e.newestDays + " 天" +
+    (e.spread >= 1 ? " ⇒ **这一步跑了一半**：两件**不同天**写的 ⇒ 查该步的**落盘/导出**那一段，不是「整步没跑」" : "") + "）";
+}
+
 /* =============================================================================
  * 规则表：每条规则 { id, focus, level, when, title, evidence, actions }；`actions` 返回 [{action, args, why}]，
  *   白名单在 loop_act.js（未知 id 拒执行）；`steady:true` = 常态/成功类（设计上每轮都该命中 ⇒ 不进自省）；
@@ -97,7 +120,7 @@ const RULES = [
     title: (obs) => obs.products.stale.length + " 个步骤的产物偏旧",
     evidence: (obs) => obs.products.stale.map(k => {
       const it = stepOf(obs, k);
-      return stepLabel(obs, k) + "(" + k + ") " + it.ageDays + " 天" + (it.oldestKey ? "（最旧：" + it.oldestKey + "）" : "");   /* ★ N234：**点名**那一步里最旧的那个产物 */
+      return stepLabel(obs, k) + "(" + k + ") " + it.ageDays + " 天" + (it.oldestKey ? (stepEndsText(it, obs) || "（最旧：" + it.oldestKey + "）") : "");   /* ★ N234：**点名**最旧那个；★ N241：能拿到 `products` 时**两端都报**（最旧 + 最新 + 差多少天） */
     }).join("、") + "（阈值 " + obs.thresholds.staleWarnDays + " 天）",
     actions: (obs) => obs.products.stale.map(k => ({ action: "data.chain-step", args: { step: k }, why: "产物超期 = 该步被守卫跳过或失败" }))
   },
@@ -106,7 +129,7 @@ const RULES = [
     when: (obs) => !!(obs.products && obs.products.items.some(x => x.ageDays != null && x.ageDays >= obs.thresholds.staleErrDays)),
     title: (obs) => "有步骤产物 ≥ " + obs.thresholds.staleErrDays + " 天未更新（链实际上没在跑）",
     evidence: (obs) => obs.products.items.filter(x => x.ageDays != null && x.ageDays >= obs.thresholds.staleErrDays)
-      .map(x => stepLabel(obs, x.key) + " " + x.ageDays + " 天").join("、"),
+      .map(x => stepLabel(obs, x.key) + " " + x.ageDays + " 天" + stepEndsText(x, obs)).join("、"),   /* ★ N241：严重超期这一步同样把两端报出来（"跑了一半"在这里更该说清） */
     actions: (obs) => obs.products.items.filter(x => x.ageDays != null && x.ageDays >= obs.thresholds.staleErrDays)
       .map(x => ({ action: "data.chain-step", args: { step: x.key }, why: "严重超期" }))
   },
