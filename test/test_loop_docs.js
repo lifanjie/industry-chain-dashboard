@@ -282,7 +282,7 @@ const base139 = { at: 1, recentDays: 7,
   flow: { dates: [], scanned: 0, maxRows: 0, gaps: 0, errors: 0, daysWithGaps: [], gapDates: [], errorDates: [] },
   latest: null, products: { steps: 13, items: [{ key: "a", label: "b", ageDays: 1, lagDays: 0, newest: "x" }], missing: [], stale: [], lagging: [] },
   live: { marketLatest: { ageSec: 1, size: 2 }, snapshotFail: { count: 0 } }, health: null,
-  server: { started: true, at: "2026-09-29T06:41:38.000Z", pid: 1, port: 8008, alive: true, codeFiles: 200, newer: 0, newestMs: 1, stale: false },   /* ★ N199/N201 */
+  server: { started: true, at: "2026-09-29T06:41:38.000Z", pid: 1, port: 8008, alive: true, codeFiles: 200, newer: 0, newestMs: 1, newest: "src/server/close_chain.js", stale: false },   /* ★ N199/N201/N233 */
   thresholds: { staleWarnDays: 3, staleErrDays: 5, lagWarnDays: 2 } };
 const clone139 = (o) => JSON.parse(JSON.stringify(o));
 const drop139 = clone139(base139); delete drop139.flow.maxRows;

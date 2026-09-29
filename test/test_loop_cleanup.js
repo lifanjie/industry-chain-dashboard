@@ -428,4 +428,24 @@ chk("★ N164：`--apply` **只删旧的**（三份刚创建的原样还在）�
     (fs.existsSync(path.join(R10, "tools", "fresh.bak-cutblock")) && fs.existsSync(path.join(R10, "backups", "new.bak")) && fs.existsSync(path.join(R10, "archive", "dev-out", "new.log"))));
 chk("★ N164 负向（守卫不许空转）：`--days=9999` ⇒ 三档**一个都不进计划**（年龄闸真的按 `--days` 走）",
   !/\[(cutbak|backups|devout)\]/.test((cleanTxt(["--days=9999"], { DSH_CLEAN_ROOT: R10 }).split("报告")[0] || "")), "9999 天的计划里三档都为空");
+/* ---------------- 9. ★ N233：`server.stale` 要能**点名**是哪个文件（只报个数 ⇒ 运维得自己翻 mtime） ---------------- */
+sec("9. ★ N233 · `obs.server.newest` 必须**点名**最新那个源码文件（人看 / 证据包 / 记录三面同源）");
+{
+  const OB = require(P("src", "core", "loop_observe.js")), OF = require(P("src", "core", "loop_obs_facts.js"));
+  const root = path.join(tmp, "s233"), dir = path.join(root, "data");
+  fs.mkdirSync(path.join(root, "src", "server"), { recursive: true }); fs.mkdirSync(dir, { recursive: true });
+  const now = Date.now(), old = new Date(now - 10800000), mid = new Date(now - 10000000), fresh = new Date(now - 60000);   /* 前两个**都比服务启动早**（服务起于 now-2.5h）⇒ 只有 fresh.js 算"比它新" */
+  fs.writeFileSync(path.join(root, "server.js"), "// s\n", "utf8"); fs.writeFileSync(path.join(root, "src", "server", "old.js"), "// o\n", "utf8"); fs.writeFileSync(path.join(root, "src", "server", "fresh.js"), "// f\n", "utf8");
+  fs.utimesSync(path.join(root, "server.js"), old, old); fs.utimesSync(path.join(root, "src", "server", "old.js"), mid, mid); fs.utimesSync(path.join(root, "src", "server", "fresh.js"), fresh, fresh);
+  fs.writeFileSync(path.join(dir, "server_started.json"), JSON.stringify({ at: new Date(now - 9000000).toISOString(), pid: process.pid, port: 8008 }), "utf8");
+  const ob = OB.observe({ dir: dir, root: root, recentDays: 7, now: now }, {});
+  const s = (ob && ob.server) || {}, rec = (OF.obsFacts(ob, { length: 13 }) || {}).server || {};
+  const named = (v) => /fresh\.js$/.test(String(v || "").replace(/\\/g, "/"));
+  chk("★ N233：`obs.server.newest`（以及**投影后**的记录里同字段）**点名**最新的那个源码文件 —— 只报「N 个文件比它新」的话，读者还得自己翻 mtime（实测第 189 轮我就是这么干的）",
+    s.stale === true && s.newer === 1 && named(s.newest) && named(rec.newest) && s.newest === rec.newest,
+    "newer=" + s.newer + " · newest=" + String(s.newest || "?").replace(/\\/g, "/") + " · 投影=" + String(rec.newest || "?").replace(/\\/g, "/"));
+  chk("★ N233 负向（守卫不许空转）：判据必须**拒绝**旧形状（只有 `newer` 计数 / 空值 / 指到**旧**文件 ⇒ 都判不出「是哪个文件」）",
+    !named(undefined) && !named("") && !named(path.join(root, "src", "server", "old.js")) && !named(path.join(root, "server.js")),
+    "（旧形状只有计数 ⇒ 这条判据在它上面为假）");
+}
 H.done();

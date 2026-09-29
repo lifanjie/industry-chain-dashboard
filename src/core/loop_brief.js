@@ -68,7 +68,8 @@ function dossier(obs, diag, meta) {
   /* ★ N202：本地服务那一格也要进证据包 —— 它是**交给 agent 的那份输入**，只在人看行/台账里说就等于没说
    *   （N150「证据包不带输入」/N186「证据包不带结论」的同一课）。三态与 `loop_core` 人看行、`obs.server` 同源。 */
   if (obs.server) L.push("- 本地服务：" + (obs.server.stale ? "**旧代码** —— " + obs.server.newer + " 个源码文件比它新（服务起于 " + obs.server.at +
-    "）⇒ `/api/*` 与页面仍在跑旧版、**改了不生效**，要重启（`systemctl restart dashboard` / `node server.js`）"
+    /* ★ N233：**点名最新那个文件**（只报个数，读的人还得自己翻 mtime 才知道是哪个 —— 实测第 189 轮就是这样）。 */
+    "；最新改动 `" + String(obs.server.newest || "?").replace(/\\/g, "/") + "`）⇒ `/api/*` 与页面仍在跑旧版、**改了不生效**，要重启（`systemctl restart dashboard` / `node server.js`）"
     : (obs.server.started ? (obs.server.alive === false ? "**已停**（最后一次启动 " + obs.server.at + "）" : "在跑 · 起于 " + obs.server.at)
       : "**读不到启动记录**（服务没跑，或跑的是还没有这份记录的旧版本）")));
   L.push("");

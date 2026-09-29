@@ -326,7 +326,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   latest{date, rows, missing, carried, nonTrade, calSrc}|null,
   products{steps, items[{key, label, ageDays, lagDays, newest}], missing, stale, lagging},
   live{marketLatest{ageSec, size}, snapshotFail{count}}, health{level, headline}|null,
-  server{started, at, pid, port, alive, codeFiles, newer, newestMs, stale}|null,
+  server{started, at, pid, port, alive, codeFiles, newer, newestMs, newest, stale}|null,
   thresholds{staleWarnDays, staleErrDays, lagWarnDays}}`
   ⚠ 只装**有缺口**的天（`flow.days` 在真数据根上是 19 条 ≈5.1KB，整段灌进台账会把每轮记录顶大一倍）：
   实测投影 **944B**（全量 7458B）、空数据根 **1934B**。
@@ -1097,6 +1097,19 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N233（`server.stale` 只说「N 个文件比它新」，**不点名是哪个**；2026-09-30）**：
+  第 189 轮改了 `src/server/close_chain.js`（N232）⇒ 服务进程起于 07:04:29Z ⇒ `server.stale` 如实报「跑着的服务是旧代码」✓；
+  但想确认**是哪个文件**时发现三个面**都只给个数**：人看行、`obs.server = {…, codeFiles, newer, newestMs, stale}`、规则证据（只有 mtime）
+  —— 读者得自己把 `server.js` + `src/**` 逐个 `statSync` 翻一遍（实测我就是这么干的）。这正是本会话反复修的「读数带身份」那一家
+  （N219/N222/N227/N228），而且是**判"要不要重启服务"时唯一需要的那条信息**。
+  修法（**行数不变**，三处都改在同一行里）：`loop_observe` 扫描时顺手记 `acc.newest`（mtime 最大的路径），返回对象与
+  `loop_obs_facts` 投影各加 `newest`；人看 `--dry` 观测行与证据包**点名**它。⚠ `loop_diag` 那条规则**不动**（382 行贴死棘轮、零余量），
+  它仍只印 mtime —— 身份由另外两个面承担。
+  实测（真仓库）：`obs.server = {stale:true, newer:1, newest:"D:\\dsh\\src\\server\\close_chain.js"}`（正是 N232 改的那个文件）；
+  人看行「服务 **旧代码**（1 个源码文件比它新：`…close_chain.js`）」；证据包「（服务起于 …；最新改动 `D:/dsh/src/server/close_chain.js`）」。
+  判据：`test_loop_cleanup.js` §9 两条（真临时根 + `utimesSync`：`stale:true`、`newer===1`、人看/投影两面都点名最新那个；负向：只有计数/空值/旧文件都判不出）
+  ⇒ 套件 **36 → 38 项**。⚠ 加字段被两道**既有**机器门当场抓住并各补一处：`test_loop_docs.js` §7 的 `obs` 形状契约（文档 §七 的 `server{…}` 补 `newest`）
+  + 它的自测夹具 `base139`（补同字段）—— "文档与真跑的嵌套形状逐层对拍"那道门在起作用。
 - **N232（`--only=`（显式空值）被当成「不过滤」⇒ **静默跑整条收盘链**；2026-09-30）**：
   核「环路印的生成器命令真要能用」时量到：`node src/server/close_chain.js --only=` ⇒ **退出 0 且真从 `[1/13] character` 跑起**（`--only` 末尾缺值同理）——
   即**显式给了 `--only` 却挑不出步骤**时，旧实现当"没有过滤"⇒ 范围**扩到全部**，而链尾 `alerts` 是**会真推送**的那一步；

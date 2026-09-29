@@ -50,7 +50,7 @@ function obsFacts(obs, steps) {
     /* ★ N199：跑着的服务是不是旧代码（`server_started.json` 的启动时间 vs 源码 mtime） */
     server: o.server ? { started: !!o.server.started, at: o.server.at || null, pid: o.server.pid || null, port: o.server.port || null,
       alive: o.server.alive === undefined ? null : o.server.alive,   /* ★ N201：服务其实还活着吗（pid 探活） */
-      codeFiles: o.server.codeFiles || 0, newer: o.server.newer || 0, newestMs: o.server.newestMs || null, stale: !!o.server.stale } : null,
+      codeFiles: o.server.codeFiles || 0, newer: o.server.newer || 0, newestMs: o.server.newestMs || null, newest: o.server.newest || null, stale: !!o.server.stale } : null,   /* ★ N233：`newest` = 最新那个源码文件的路径（"1 个文件比它新"要能点名） */
     thresholds: o.thresholds || null
   };
 }

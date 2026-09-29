@@ -171,8 +171,8 @@ function scanServer(dir, root, deps) {
   let srv = null;
   try { srv = JSON.parse(fsx.readFileSync(path.join(dir, "server_started.json"), "utf8")); } catch (e) { srv = null; }
   const startedMs = srv && srv.at ? Date.parse(srv.at) : NaN;
-  const acc = { files: 0, ms: 0, newer: 0 };
-  const take = (p) => { try { const st = fsx.statSync(p); acc.files++; if (st.mtimeMs > acc.ms) acc.ms = st.mtimeMs; if (isFinite(startedMs) && st.mtimeMs > startedMs) acc.newer++; } catch (e) { } };
+  const acc = { files: 0, ms: 0, newer: 0, newest: null };
+  const take = (p) => { try { const st = fsx.statSync(p); acc.files++; if (st.mtimeMs > acc.ms) { acc.ms = st.mtimeMs; acc.newest = p; } if (isFinite(startedMs) && st.mtimeMs > startedMs) acc.newer++; } catch (e) { } };   /* ★ N233：顺手记下**最新那个文件是谁** —— 只报"N 个文件比它新"要运维自己去翻 mtime（实测第 189 轮我就是这么干的） */
   const walk = (d) => {
     let es = null; try { es = fsx.readdirSync(d, { withFileTypes: true }); } catch (e) { return; }
     (es || []).forEach(e => {
@@ -186,7 +186,7 @@ function scanServer(dir, root, deps) {
   const pidAlive = (deps && deps.pidAlive) || ((p) => { if (!p) return null; try { process.kill(p, 0); return true; } catch (e) { return !!(e && e.code === "EPERM"); } });
   const pid = srv ? (srv.pid || null) : null, alive = pidAlive(pid);   /* ★ N201：pid 探活（EPERM 也算活）、服务停了就不算"跑着的服务是旧代码" */
   return { started: !!srv, at: srv ? (srv.at || null) : null, pid: pid, port: srv ? (srv.port || null) : null, alive: alive,
-    codeFiles: acc.files, newestMs: acc.ms || null, newer: acc.newer, stale: isFinite(startedMs) && acc.ms > startedMs && alive !== false };
+    codeFiles: acc.files, newestMs: acc.ms || null, newest: acc.newest, newer: acc.newer, stale: isFinite(startedMs) && acc.ms > startedMs && alive !== false };
 }
 
 /**

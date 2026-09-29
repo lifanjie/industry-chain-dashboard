@@ -1398,3 +1398,27 @@ PS 重定向 + `--json` ⇒ **四种一致 = 0**；再连打 **15 次**（每次
 ②**纯函数**：`selectKeys({only:"",onlyGiven:true})` 与 `{only:" , "}` 都抛，`onlyGiven:false` ⇒ 全链、给了值 ⇒ 只那一步 ⇒ 该套件 **95 → 97 项全通过**。
 ⚠ 两个热点文件都在容差边缘：`close_chain.js` 283 → **288**（= 基线 283 + 容差 5，**零余量**；为腾行把一条两行的 `console.log` 并回一行）、
 `test_loop_regressions.js` 793 → 一度 **806**（> 800 硬上限）⇒ 并回 **7 处纯续行**（**一条断言都没删**）⇒ **799**。
+
+## 四百二十八、`server.stale` 只说「N 个文件比它新」，**不点名是哪个**（N233）（2026-09-30）
+
+**起点（本轮观察）**：`--once --dry --health-session=auto` ⇒ 第 49 轮 · 诊断 **7 条**（blocker 0 / **warn 3** / info 4）· 计划 **3 个动作**（全 `agent.dossier`）· 退出码 **0**；
+其中那条新 warn 是 `server.stale` —— 上一轮我改了 `src/server/close_chain.js`（N232），而服务进程起于 **2026-09-29T07:04:29Z** ⇒ N199 那条规则如实报「跑着的服务是**旧代码**」✓。
+
+**怎么发现的**：想确认"是哪个文件比它新"时发现**三个面都只给个数**：人看行「服务 **旧代码**（1 个源码文件比它新）」、
+`obs.server = {…, codeFiles, newer, newestMs, stale}`、规则证据只多一句「最新源码 mtime …」——**没有任何一处给出文件名**
+⇒ 读者（我）得自己把 `server.js` + `src/**` 逐个 `statSync` 翻一遍才知道是 `close_chain.js`。这正是本会话反复修的
+「读数带身份」那一家（N219/N222/N227/N228），而且它是**判"要不要重启服务"时唯一需要的那条信息**。
+
+**修法**（`loop_observe` 逐文件扫描时顺手记，**三处都改在同一行里** ⇒ 行数不变）：`acc.newest` 记下 mtime 最大的那个路径，
+返回对象与 `loop_obs_facts` 的投影各加一个 `newest` 字段；人看行与证据包**点名**它。
+⚠ `loop_diag` 里那条规则**不动**（它 382 行贴死长度棘轮，一行余量都没有）—— 它仍只印 mtime，身份由另外两个面承担。
+
+**实测**（真仓库）：`obs.server = {stale:true, newer:1, newest:"D:\dsh\src\server\close_chain.js"}`（正是 N232 改的那个文件）；
+人看行 = 「服务 **旧代码**（1 个源码文件比它新：`D:\dsh\src\server\close_chain.js`）」；
+证据包 = 「**旧代码** —— 1 个源码文件比它新（服务起于 …；最新改动 `D:/dsh/src/server/close_chain.js`）」；
+机器面 `obsFacts().server.newest` 同一路径 ✓。
+
+**判据**：`test/test_loop_cleanup.js` 新增 §9 两条（真临时根 + `utimesSync`：两个文件比服务启动早、一个最新 ⇒ `stale:true`、`newer === 1`、
+`obs.server.newest` 与**投影后**记录里的同字段都**点名** `fresh.js`；**负向**：只有计数/空值/指到旧文件都判不出）⇒ 该套件 **36 → 38 项全通过**。
+⚠ 加字段顺带被两道**既有**机器门当场抓住、并各补一处：`test_loop_docs.js` §7 的 **`obs` 形状契约**（文档 §七 的 `server{…}` 补 `newest`）
+与它的**自测夹具** `base139`（补同字段）—— 这正是"文档与真跑的形状逐层对拍"那道门在起作用（不是我发现的，是它报的）。
