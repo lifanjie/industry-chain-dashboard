@@ -1422,11 +1422,19 @@ hint: … }`（与既有 `stockPayload` 同一句话收口）—— 裸数据根
 撞长度棘轮两处：`loop_diag.js`（378+5）⇒ 压到 **381**；`server.js`（1473+5）⇒ **1478**（我那一行改成"代码 + 行尾注释"）。
 
 **★ 顺带撞到的第二件事（记下来，下一轮做）**：重启后真根 dry 的 blocker 从 `health.error` 变成 `health.warn`（快照变新了），
-于是**退出码从 4 变成 0**，机器面写着 `converged: true`、`needsHuman: false` —— 而**这一轮 3 个动作全被起点脏挡下**
-（`planAll: 3`、`droppedByDirty: [3×agent.dossier]`、`plan: []`）。人看面说得对（「这不是「没有可用动作」，是**起点状态**
-把它们挡下了」），但**机器面说的是"一切正常"**：`dryWouldBlock` 要求"有 blocker"、`converged` 只看"`plan` 为空"，
-两者都没把「**计划是被挡空的**」算进去。⇒ 下一轮：`converged` 加 `planAll>0 && dropped* 非空 ⇒ 不算收敛`，
-`dryWouldBlock` 补第三类（与 N46/N185 同族）。
+于是**退出码从 4 变成 0**，而"这一轮一个动作都做不成"这件事**机器面还在**——两个变体都实测到了：
+
+| 变体 | 机器面 | 退出码 |
+|---|---|---|
+| 起点脏把 3 个动作挡空 | `planAll: 3`、`droppedByDirty: [3×agent.dossier]`、`plan: []`、**`converged: true`**、`needsHuman: false`、`counts.blocker=0` | **0** |
+| 干净树、3 个动作全是**注定 pending** 的 `agent.dossier`（未配 `--agent-cmd`） | `plan: [3×agent.dossier]`、`planAll: 3`、`converged: false`、`stop: true`、`needsHuman: false`、`counts.blocker=0` | **0** |
+
+人看面两句都对（「这不是「没有可用动作」，是**起点状态**把它们挡下了」/「未配置 `--agent-cmd` ⇒ 只产出证据包」），
+但**退出码 0 会让无人值守的 runner 读成"一切正常"**，而实际是"要人：先提交工作区 / 先配 `--agent-cmd`"。
+根因：`dryWouldBlock` 第 159 行 **要求 `counts.blocker > 0`**（N185 的①②都挂在它下面），而 `derive` 在没有 blocker 时
+把这类轮次记 `deferred`（"等下一轮预算，会自己好"）—— 与 N152 定的语义（"等开闸/等 agent = 要人决定"）冲突。
+⇒ 下一轮：`dryWouldBlock` 补第三类（**计划里每一条都做不成**，与有没有 blocker 无关），并让 `converged`
+把「计划是被挡空的」排除掉（第一变体现在还写着 `converged: true`）。⚠ 这会改**退出码契约**（很多套件钉着），要单独一轮 + 负向用例。
 
 **还剩什么**：① 上面那条（`converged` / `dryWouldBlock` 的第三类）；② `test_ai.js` + `test_dashboard.js`（同批，先拆文件/分档）；
 ③ `test_constraints.js`（clone 上 `lint` 的 4 处 **claim 层假红** ⇒ 要人拍板）；④ 待拍板剩两条；⑤ 上游数据侧与第 46 轮 `failed` 不变。

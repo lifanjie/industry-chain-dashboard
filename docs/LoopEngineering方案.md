@@ -1065,9 +1065,14 @@ node scripts/loop.js --list-actions
   `[warn] server.stale`（证据含重启命令、`actions=0`、`obs.server` 同源）。
   `RULES` 17 → **18** ⇒ 同步改 claim「表里就是这 18 条」、`test_loop.js` 条数断言、§N38 变体夹具、§七 obs 形状（§7 逐层核）。
   ⚠ 撞棘轮：`loop_diag.js` → **381**（基线 378+5）、`server.js` → **1478**（1473+5）；这一轮**又重启了一次服务**（新代码真生效）。
-  ★ 顺带撞到第二件事（下一轮）：重启后 blocker `health.error`→`health.warn` ⇒ 真根 dry **退出码 4 → 0**，而机器面
-  `converged: true` / `needsHuman: false`，尽管**3 个动作全被起点脏挡下**（`planAll:3`、`droppedByDirty:[3×agent.dossier]`、`plan:[]`）。
-  ⇒ `dryWouldBlock` 要求"有 blocker"、`converged` 只看"plan 为空"，都没把「**计划是被挡空的**」算进去（与 N46/N185 同族）。
+  ★ 顺带撞到第二件事（下一轮）：重启后 blocker `health.error`→`health.warn` ⇒ 真根 dry **退出码 4 → 0**，
+  而"这一轮一个动作都做不成"两个变体都实测到了 —— ① 起点脏挡空：`planAll:3`、`droppedByDirty:[3×agent.dossier]`、
+  `plan:[]`、**`converged:true`**、`blocker=0` ⇒ **0**；② 干净树、3 个动作全是注定 pending 的 `agent.dossier`
+  （未配 `--agent-cmd`）：`plan:[3×…]`、`converged:false`、`stop:true`、`blocker=0` ⇒ **0**。
+  人看面两句都对，但**退出码 0 会被无人值守 runner 读成"一切正常"**。根因：`dryWouldBlock` 第 159 行要求
+  `counts.blocker > 0`（N185 的①②都挂在它下面），而 `derive` 在没有 blocker 时把这类记 `deferred`（"等下一轮预算"）
+  —— 与 N152 的语义（"等开闸/等 agent = 要人决定"）冲突。⇒ 下一轮补第三类（**计划里每一条都做不成**，与 blocker 无关）
+  ＋ `converged` 排除"被挡空"；⚠ 改**退出码契约**（很多套件钉着）⇒ 单独一轮 + 负向用例。
 - **N198（把 N193 真正**部署生效**：服务进程跑着 5.4 小时前的旧代码，四轮里没人发现 —— 这是"运维 agent 的盲点"本身；2026-09-29）**：
   量清：监听 8008 的进程 PID 106660 = `node server.js`（**父进程已退出、无计划任务** ⇒ 手工起的孤儿进程），
   起于 `08:34:06`；N193 提交于 `13:52:20` ⇒ 修复没生效。
