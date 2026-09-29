@@ -1053,6 +1053,19 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N198（把 N193 真正**部署生效**：服务进程跑着 5.4 小时前的旧代码，四轮里没人发现 —— 这是"运维 agent 的盲点"本身；2026-09-29）**：
+  量清：监听 8008 的进程 PID 106660 = `node server.js`（**父进程已退出、无计划任务** ⇒ 手工起的孤儿进程），
+  起于 `08:34:06`；N193 提交于 `13:52:20` ⇒ 修复没生效。
+  **生产前后对照**（同会话 HTTP，cookie 不打印）：`/api/ai/picks` 由 `source="现算（picks_data.js 未生成）"`
+  （文件就在盘上）变成 `source="picks_data.js（收盘链产物，含连榜与验证）"`；`/api/ai/news` 由 `items=0`
+  变成 `items=31`（AI 写的消息面终于读得回来）。
+  动作：`Stop-Process` 旧进程 ⇒ 确认端口释放 ⇒ **detached** 重起（stdout/stderr 落 `data/server-8008.*.log`）
+  ⇒ 验证新 PID 110300 监听、`/api/health` 200、上表两行、`sessions.json` 20 条未过期（重启不掉线）。
+  ⚠ 这是本仓唯一**不由 `git revert` 兜底**的动作，命令与结果都写进 roadmap，便于复盘。
+  **真正的产出是这个盲点**：环路有 24 套件、几十条红线、能读台账与健康面，却**看不见"跑着的服务是不是旧代码"**
+  ⇒ "改了、验了、没生效"能静默存活 5 小时、跨四轮。
+  **下一轮可做**（观测，不新功能）：服务启动时写 `<数据根>/server_started.json`（pid/时间/cwd），
+  环路 R1 把它与 `server.js`+`src/**` 最新 mtime 比 ⇒ 报 `server.stale` warn + 重启命令；顺带能报"本机服务没在跑"。
 - **N197（常驻守卫再扩一态：**部署/slim 口径**（N190 真正量过的那个状态）；2026-09-29）**：
   N196 的守卫只覆盖两态（本机 / 未生成），而 N190 实测的 **197→159** 那一个是**部署包口径**（只带
   `pack_deploy.DATA`、缺 RUNTIME_OPTIONAL/BACKEND_DATA）—— 真部署就长这样，所以它最该一直核。
