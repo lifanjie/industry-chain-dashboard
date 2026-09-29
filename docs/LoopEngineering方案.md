@@ -1047,6 +1047,37 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N183（`test_dashboard` 把 `pack_deploy` 的"运行时生成"名单**手抄了一份** ⇒ 全新部署自检假红 3 个；2026-09-29）**：
+  实测（全新部署口径夹具：无 `market_latest.json` / `history_recent.js` / `positions.json`）套件报
+  「✗ 白名单条目都有对应文件（或为运行时生成）｜ night_data.js, backtest_data.js, cyq_hist.js」+「✗ 回测数据包可解析」。
+  根因两条，都是同一类"两处各写一份口径"：
+  ① 测试里手写 `RUNTIME = new Set(["history_recent.js","picks_data.js","cyq_data.js","cyq_trend.js"])`（4 项），
+     而唯一真相源是 `tools/pack_deploy.js` 的 `RUNTIME_OPTIONAL`（含 `backtest_data.js`/`night_data.js`/`cyq_hist.js`/
+     `walkforward.json`/`picks_log.json`/`leftside_watch.json`…）+ `NEVER`（`market_latest.json`/`positions.json`…）；
+  ② 「回测数据包可解析」把"部署包**不带** `backtest_data.js`"当成失败。
+  修法：`RUNTIME` 改成**从 `pack_deploy.js` 源码里解析**那两张表（与文件里既有的 `TOOLS` 解析同一手法）——
+  手抄那份删掉；`allowMissing` 那条同时要求 `RUNTIME.size >= 8`（防解析失败后判据空转）。
+  判据：`node test/test_dashboard.js` ⇒ **590 项全通过**；全新部署口径夹具 ⇒ **582 项 / 0 崩 / 0 失败**（改前 2 红）。
+- **N182（全新部署跑自检**整场崩**：`history_recent.js` 是"有则带"的文件，而套件裸 `require` 它；2026-09-29）**：
+  实测（重定向夹具，剔掉 `history_recent.js`）：`Cannot find module … history_recent.js` @ `test_dashboard.js:1177`
+  ⇒ **整个套件死掉**（连"一片红"都不是）。而 `history_recent.js` 在 `pack_deploy` 的 `RUNTIME_OPTIONAL` 里
+  （部署包**不带**，服务器首次收盘才生成）⇒ **每个全新部署都会撞上**，正撞套件自己抬头那句"刚部署时依赖它们的
+  断言应记为跳过而不是失败"。
+  修法：§8g 那四处裸 `require(path.join(DATA, …))`（`daily_bars`×3 / `character_data`×1）与 `history_recent` 全部改走
+  本文件的 `requireIfExists`（缺文件只 `skipNote` + 兜底值）。
+  判据：全新部署口径 / 剔 hist 夹具 ⇒ **不再崩**（582 / 587 项，0 失败）。
+- **N181（`test_dashboard` 的**登记项数**随数据状态浮动 —— 同一台机器有没有快照会读成"断言少了 2 条"；2026-09-29）**：
+  实测：夹具根（无 `market_latest.json`）**587** vs 真数据 **589**，差值来自两处
+  ——`if (ctx.error) {…} else {…}`（两条路登记的项数不同：无快照 2 / 有快照 4）与 `if (held)` 包住的那条
+  （没持仓时整条消失）。修法：整段**无条件登记**（判不了的那几条照旧登记、理由写进消息；
+  「无快照时必须返回错误**字符串**」那条两种状态都有意义）。
+  判据：真数据 / 无快照 / 无快照+无持仓 三态 **590 / 590 / 590 项**（改前 589 / 587）。
+- **N180（"有日线、没有 `market_latest.json`"时套件**崩**：合成快照的键只取真快照；2026-09-29）**：
+  实测：`TypeError: Cannot read properties of null (reading 'stocks')` @ `test_dashboard.js:2329` ——
+  `mkSnap` 只遍历真快照的键 ⇒ 没有快照时退化成**空快照**（下面四条端到端断言等于没判），
+  而 `ctx.snap.stocks` 又被直接解引用 ⇒ 崩。修法：键改为"有真快照就用它的键，否则用**日线**的键"
+  （真数据路径逐字不变）；顺带把 `snapHasNewQuote` 那条从 `(q1 === false || q1 === true)`（近乎空转）
+  收紧为 `q1 === false`（合成快照下这是确定值，实测 `无扰动=false · 改一只=true`）。
 - **N179（`DSH_DATA_DIR` 说"可整体重定向"，可 `static_paths` 不认 —— 同一批套件里两台数据根真相；2026-09-29）**：
   起因（想给 N178 做**动态**对照时撞上）：`DSH_DATA_DIR=<空临时目录>` 下
   `data_root.DATA` = 临时目录 ✓，而 `static_paths.resolveStatic("market_latest.json")` 照旧回

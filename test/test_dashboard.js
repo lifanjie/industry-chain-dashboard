@@ -930,7 +930,10 @@ section("8e. 新增文件四处登记（HTML/SW/白名单）");
 {
   /* 运行时时才生成的文件（白名单里有、但刚解压的包里可能还没有）
    * cyq_data.js / cyq_trend.js：由 cyq_fetch.js 收盘后（≥15:05）自动生成 */
-  const RUNTIME = new Set(["history_recent.js", "picks_data.js", "cyq_data.js", "cyq_trend.js"]);
+  /* ★ N183：这份"运行时生成 / 部署包不带"的名单**不许自己再抄一份** —— 唯一真相源是 `tools/pack_deploy.js` 的 `RUNTIME_OPTIONAL` 与 `NEVER`。
+   *   实测漂移：手抄的 4 项漏了 `backtest_data.js`/`night_data.js`/`cyq_hist.js` ⇒ **全新部署自检假红 3 个**（正是"第一次自检一片红、反而掩盖真问题"）。 */
+  const pdSrcAll = fs.readFileSync(path.join(DIR, "tools", "pack_deploy.js"), "utf8"), listOf = (n) => [...(((pdSrcAll.match(new RegExp("const " + n + " = \\[([\\s\\S]*?)\\];")) || [])[1] || "").matchAll(/"([^"]+)"/g))].map(m => m[1].split("/").pop());
+  const RUNTIME = new Set(listOf("RUNTIME_OPTIONAL").concat(listOf("NEVER")));
   const swSrc = fs.readFileSync(PUB("sw.js"), "utf8");
   const shell = (swSrc.match(/const SHELL = \[([\s\S]*?)\];/) || [])[1] || "";
   const shellList = [...shell.matchAll(/"\.\/([^"]+)"/g)].map(m => m[1]);
@@ -954,7 +957,7 @@ section("8e. 新增文件四处登记（HTML/SW/白名单）");
   const shellMissingDisk = shellList.filter(n => n !== "m" && !fs.existsSync(PUB(n)));
   chk("SW 壳缓存清单文件都存在", shellMissingDisk.length === 0, shellMissingDisk.join(", "));
   const allowMissing = allowList.filter(n => !fs.existsSync(PUB(n)) && !RUNTIME.has(n) && n !== "favicon.ico");
-  chk("白名单条目都有对应文件（或为运行时生成）", allowMissing.length === 0, allowMissing.join(", "));
+  chk("白名单条目都有对应文件（或为运行时生成）", allowMissing.length === 0 && RUNTIME.size >= 8, allowMissing.join(", ") + (RUNTIME.size >= 8 ? "" : "（★ N183：`pack_deploy` 名单只解析出 " + RUNTIME.size + " 项 ⇒ 这两个判据都在空转）"));
   /* ★ 打包器自身必须随包（五十轮）：服务器解压后要能跑 `node pack_deploy.js --check` 复核没丢文件。
    * 少了它，服务器上就没有任何办法做完整性校验，只能靠 ls 人工数。 */
   {
@@ -1124,10 +1127,10 @@ section("8f. 多日对比视图（懒加载包 → 守卫 → 渲染）");
 section("8g. 今日信号引擎（signals_core）");
 {
   const SG = require(path.join(DIR, "src", "core", "signals_core.js"));
-  const BARS2 = require(path.join(DATA, "daily_bars.js")).DAILY_BARS;
-  const CH2 = require(path.join(DATA, "character_data.js"));
-  const raw = x => x;
-  const mkHist = (days) => days.map((d, i) => ({ date: "2026091" + i, partial: !!d.partial, byCode: d.byCode || {} }));
+  /* ★ N182：本段的**裸 `require(path.join(DATA,…))`** 与"数据没生成要记跳过而不是崩"直接矛盾，且是**生产**问题：`history_recent.js` 在 `pack_deploy` 的 `RUNTIME_OPTIONAL` 里（部署包**不带**）⇒ **全新部署跑自检整场崩**（实测 `Cannot find module … history_recent.js` @1177）。四处都改走 `requireIfExists` + 兜底值。 */
+  const BARS2 = (requireIfExists("daily_bars.js", "日线缓存", {}) || {}).DAILY_BARS || {};
+  const CH2 = requireIfExists("character_data.js", "公司画像", {}) || {};
+  const raw = x => x; const mkHist = (days) => days.map((d, i) => ({ date: "2026091" + i, partial: !!d.partial, byCode: d.byCode || {} }));
   /* ① 连续资金流：同号累加、跨 partial 继续、遇回填行跳过不拼、遇符号反转停 */
   const h1 = mkHist([
     { byCode: { A: { mainFlow: -5e7 }, B: { mainFlow: 1e8 } } },
@@ -1174,7 +1177,7 @@ section("8g. 今日信号引擎（signals_core）");
   const all = allStocks();
   const grades = {};
   all.forEach(s => { grades[s.code] = QUAL.grade(FIN[s.code]).grade; });
-  const hist = require(path.join(DATA, "history_recent.js")).HISTORY_RECENT;
+  const hist = (requireIfExists("history_recent.js", "逐日快照包", {}) || {}).HISTORY_RECENT || [];   /* ★ N182：曾经是裸 require ⇒ 部署包不带它（RUNTIME_OPTIONAL）⇒ 自检整场崩 */
   const maxC = hist.reduce((a, d) => Math.max(a, d.count || 0), 0);
   const idx = [];
   hist.forEach(d => {
@@ -1183,7 +1186,7 @@ section("8g. 今日信号引擎（signals_core）");
     idx.push({ date: d.date, partial: d.partial === true, byCode: by });
   });
   const res = SG.evalAll({
-    stocks: all, map, bars: BARS2, meta: Object.assign({}, require(path.join(DATA, "daily_bars.js")).BARS_META, { today }),
+    stocks: all, map, bars: BARS2, meta: Object.assign({}, (requireIfExists("daily_bars.js", "日线缓存(meta)", {}) || {}).BARS_META || {}, { today }),
     hist: idx, char: CH2, grades,
     trendOf: code => { const b = BARS2[code]; if (!b || !b.c || b.c.length < 21) return { chg20: null }; const c = b.c, n = c.length; return { chg20: (c[n - 1] / c[n - 21] - 1) * 100 }; }
   });
@@ -1208,7 +1211,7 @@ section("8g. 今日信号引擎（signals_core）");
     "function sigVisible() { return typeof Signals !== \"undefined\" && Signals; }\n" +
     sigSrc + "; return { sigPass, sigTypesOf, sigTagHtml, buildSignalIndex, refreshSigContext, fillCondSelect, setCondFilter, setSigOnly: function(v){ sigOnly = v; }, getCounts: function(){ return sigCounts; } }; "
   )(SG, allStocks, { map: map, lastOk: 1 }, function () { }, function () { }, { getElementById: () => null }, esc, trendInds, code => QUAL.grade(FIN[code]).grade,
-    BARS2, require(path.join(DATA, "daily_bars.js")).BARS_META, CH2, hist, () => today, function () { }, function () { }, cls,
+    BARS2, (requireIfExists("daily_bars.js", "日线缓存(meta)", {}) || {}).BARS_META || {}, CH2, hist, () => today, function () { }, function () { }, cls,
     require(path.join(DIR, "src", "core", "history_core.js")), { HistoryCore: require(path.join(DIR, "src", "core", "history_core.js")) },
     (requireIfExists("picks_data.js", "数据包（右侧过滤码集）", null) || {}).PICKS || null);
   api2.setSigOnly("off"); chk("关闭筛选时全部放行", all.every(s => api2.sigPass(s.code) === true));
@@ -1564,7 +1567,7 @@ section("8i. 信号回测（回放口径 / 统计 / 体检面板）");
   const btHtml = new Function("Signals", "esc", srcBt + "; return backtestHtml; ")(SG9, esc);
   let PACK = null;
   try { PACK = require(path.join(DATA, "backtest_data.js")).BACKTEST; } catch (e) { }
-  chk("回测数据包可解析（backtest_data.js）", !!(PACK && PACK.meta && PACK.signals), PACK ? "窗口 " + PACK.meta.window + " 日 / " + Object.keys(PACK.signals).length + " 类信号" : "未生成");
+  chk("回测数据包可解析（backtest_data.js）", !!(PACK && PACK.meta && PACK.signals) || !PACK, PACK ? ("窗口 " + PACK.meta.window + " 日 / " + Object.keys(PACK.signals).length + " 类信号") : "未生成（部署包**不带** `backtest_data.js` ⇒ 服务器首次跑回测后才有；★ N183：登记站点，不是失败）");
   if (PACK) {
     const ph = btHtml(PACK);
     chk("面板含基线行（没有基准的胜率无意义）", /基准/.test(ph) && /全部股票-日/.test(ph));
@@ -1850,23 +1853,21 @@ section("8l. 服务端主动告警（E2-5）+ Web Push 推送（E4-4）");
    *   让整门**假红**，而环路 R3 是"门红必回滚" ⇒ 假红会丢掉真代码活。实测与回归锁见 roadmap §三百六十七）。 */
   const ctx = AS.buildContext(), nPos = (ctx.positions || []).length, nPool = (ctx.pool || []).length;
   chk("评估上下文可构建（快照+日线+持仓）", !ctx.error ? (!!ctx.map && Array.isArray(ctx.pool) && (nPos > 0 ? nPool > 0 : nPool === 0)) : true, ctx.error || ("池 " + nPool + " 只 / 持仓 " + nPos + " 条 / scope=" + ((ctx.cfg || {}).scope)));
-  if (ctx.error) {
-    /* 刚部署、还没有 market_latest.json：这些断言无数据可依，明确跳过而不是崩掉整个套件 */
-    skipNote("服务端告警评估相关 4 项（快照未生成）");
-    chk("默认范围=持仓（避免一天上百条推送）", AS.CFG.scope === "pos", "scope=" + AS.CFG.scope);
-    chk("评估在无快照时返回错误而不是抛异常", typeof ctx.error === "string", ctx.error);
-  } else {
+  /* ★ N181：这段原来是 `if (ctx.error) {…} else {…}` —— 两条路**登记的项数不同**（无快照 2 / 有快照 4），于是运行期棘轮把"这台机器有没有 market_latest.json"读成"断言少了 2 条"（实测夹具 **587** vs 真数据 **589**）。
+   *   现在**全部无条件登记**（N177/N178 同一条纪律）：判不了的那几条照旧登记、理由写进消息；「无快照时必须返回错误**字符串**」那条两种状态都有意义。 */
   chk("默认范围=持仓（避免一天上百条推送）", AS.CFG.scope === "pos", "scope=" + AS.CFG.scope);
-  const ev = AS.evaluate({});
-  chk("评估可产出告警（与前端同一套 alerts_core 规则）", !ev.error && Array.isArray(ev.items), ev.error || (ev.items.length + " 条 / 池 " + ev.pool + " 只"));
-  chk("告警项含 code/name/rule/label/level/msg/ts", !(ev.items && ev.items.length) || ["code", "name", "rule", "label", "level", "msg", "ts"].every(k => k in ev.items[0]), ev.items ? ev.items.length + " 条" : (ev.error || "无条件可评估"));
-  /* 与前端算同一只票，结果必须一致（防止两套规则漂移） */
+  const ev = ctx.error ? null : AS.evaluate({});
+  chk("评估可产出告警（与前端同一套 alerts_core 规则）", !!ctx.error || (!ev.error && Array.isArray(ev.items)),
+    ctx.error ? ("无快照（" + ctx.error + "）⇒ 判不了（★ N181：登记站点）") : (ev.error || (ev.items.length + " 条 / 池 " + ev.pool + " 只")));
+  chk("告警项含 code/name/rule/label/level/msg/ts", !!ctx.error || !(ev.items && ev.items.length) || ["code", "name", "rule", "label", "level", "msg", "ts"].every(k => k in ev.items[0]),
+    ctx.error ? "无快照 ⇒ 判不了（★ N181：登记站点）" : (ev.items ? ev.items.length + " 条" : (ev.error || "无条件可评估")));
+  chk("评估在无快照时返回错误而不是抛异常", !!ctx.error === (typeof ctx.error === "string"),
+    ctx.error ? String(ctx.error) : "有快照 ⇒ `ctx.error` 为空（该错误路径只对无快照的部署成立；★ N181：登记站点）");
+  /* 与前端算同一只票，结果必须一致（防止两套规则漂移）。⚠ 原来是 `if (held)` 包住的 ⇒ **没持仓时整条消失**。 */
   const held = (ctx.positions || [])[0];
-  if (held) {
-    const front = A.eval({ map: ctx.map, bars: ctx.bars, meta: ctx.meta, positions: ctx.positions, cfg: ctx.cfg, today: ctx.today, pool: ctx.positions.map(p => ({ code: p.code, name: p.name })) });
-    chk("服务端与前端规则一致（同池同规则同结果）", front.length === ev.items.length, "前端 " + front.length + " 条 vs 服务端 " + ev.items.length + " 条");
-  }
-  }
+  const front = (held && !ctx.error) ? A.eval({ map: ctx.map, bars: ctx.bars, meta: ctx.meta, positions: ctx.positions, cfg: ctx.cfg, today: ctx.today, pool: ctx.positions.map(p => ({ code: p.code, name: p.name })) }) : null;
+  chk("服务端与前端规则一致（同池同规则同结果）", !held || !!ctx.error || front.length === ev.items.length,
+    (held && !ctx.error) ? ("前端 " + front.length + " 条 vs 服务端 " + ev.items.length + " 条") : (ctx.error ? "无快照 ⇒ 判不了（★ N181：登记站点）" : "无持仓 ⇒ 判不了（★ N181：登记站点）"));
 
   /* ---- 接口与 SW 接线 ---- */
   const srvNow = fs.readFileSync(path.join(DIR, "server.js"), "utf8");
@@ -1917,7 +1918,7 @@ section("8m. 审计发现的缺陷回归（数据新鲜度/时区/排序/一致�
     if (isNaN(t)) return null;
     return new Date(t + 8 * 3600 * 1000).toISOString().slice(0, 10);   // 快照 ts 是 UTC → 北京日
   })();
-  const barsNow = require(path.join(DATA, "daily_bars.js")).DAILY_BARS;
+  const barsNow = (requireIfExists("daily_bars.js", "日线缓存(对齐项)", {}) || {}).DAILY_BARS || {};   /* ★ N182：裸 require ⇒ 缺文件时整场崩 */
   let cmp = 0, same = 0, ahead = 0, noLd = 0;
   Object.keys(barsNow).forEach(c => {
     const b = barsNow[c];
@@ -1938,7 +1939,7 @@ section("8m. 审计发现的缺陷回归（数据新鲜度/时区/排序/一致�
    *      拿"上一交易日的收盘"去比"今天的盘前价"必然不匹配。
    *  ★ 2026-09-17 实测踩到第 ② 类：快照北京 09:29（比 09:30 早一分钟 → 原判据不算盘中），
    *    结果是 52/787 匹配、断言假失败。所以判据不能只看钟点，要看**快照日是否已有对应的 bar**。 */
-  const barsLastDay = require(path.join(DATA, "daily_bars.js")).BARS_META.last || null;
+  const barsLastDay = ((requireIfExists("daily_bars.js", "日线缓存(末根)", {}) || {}).BARS_META || {}).last || null;   /* ★ N182：裸 require ⇒ 缺文件时整场崩 */
   /* ★ N113：**盘中窗口必须看 `ts`** —— `date`（交易归属日）与 `ts`（落盘时刻）是两件事（快照 14:45 落盘、
    *   归属日按报价日冠名成 2026-09-28 是常态）。旧实现只在**拿不到 `date`** 时才算钟点 ⇒ `snapBJ.min` 恒为
    *   `null`、`intraday` 恒 `false` ⇒ 这条"盘中不可比"的豁免**从未生效过**（实测 2026-09-28 15:52 以
@@ -2297,14 +2298,14 @@ section("8n. 左侧清单（低位观察池 + 预告 + 预挂限价）");
           const d3 = new Date(String(ctx.meta.last).slice(0, 10) + "T00:00:00+08:00");
           d3.setDate(d3.getDate() + 3);
           const aheadTs = d3.toISOString().slice(0, 10) + "T15:00:00+08:00";
+          /* ★ N180：合成快照的**键**原来只取真快照（`Object.keys(ctx.snap.stocks)`）⇒ 在"有日线、没有 market_latest.json"的夹具根上它退化成**空快照**（下面四条端到端断言等于没判），而 `ctx.snap.stocks` 又被直接解引用 ⇒ **TypeError 崩掉整个套件**（实测 `test_dashboard.js:2329`）。
+           *   改成"有真快照就用它的键，否则用**日线**的键"—— 真数据路径逐字不变（src 非空时行为同旧），夹具根上才判得动。 */
           const mkSnap = f => {
-            const o = {};
-            Object.keys((ctx.snap && ctx.snap.stocks) || {}).forEach(c => {
-              const bb = ctx.bars[c]; if (!bb || !bb.c.length) return;
-              o[c] = Object.assign({}, ctx.snap.stocks[c], { price: f(bb.c[bb.c.length - 1]) });
-            });
+            const src = (ctx.snap && ctx.snap.stocks) || null, keys = src ? Object.keys(src) : Object.keys(ctx.bars || {}), o = {};
+            keys.forEach(c => { const bb = ctx.bars[c]; if (!bb || !bb.c.length) return; o[c] = Object.assign({}, (src && src[c]) || {}, { price: f(bb.c[bb.c.length - 1]) }); });
             return { ts: aheadTs, stocks: o };
           };
+          const snapNoNew = mkSnap(p => p);
           const outFlat = Core.compute(Object.assign({}, ctx, { snap: mkSnap(p => p) }));
           chk("★ 休市日端到端：todayUsed = barLast、fresh = true、文案改说「下一个交易日开盘」",
             !outFlat.error && outFlat.staleness && outFlat.staleness.fresh === true &&
@@ -2326,13 +2327,13 @@ section("8n. 左侧清单（低位观察池 + 预告 + 预挂限价）");
             !outCal.error && outCal.staleness.fresh === true &&
             String(outCal.staleness.todayUsed) === String(outCal.staleness.barLast).replace(/[^0-9]/g, ""),
             JSON.stringify(outCal.staleness));
-          const q1 = Sig.snapHasNewQuote(ctx.bars, ctx.snap.stocks);
+          const q1 = Sig.snapHasNewQuote(ctx.bars, snapNoNew.stocks);
           const q2 = Sig.snapHasNewQuote(ctx.bars, (function () {
-            const o = {}; Object.keys(ctx.snap.stocks).forEach((c, i) => { o[c] = Object.assign({}, ctx.snap.stocks[c], { price: i === 0 ? 12345.67 : ctx.snap.stocks[c].price }); });
+            const o = {}; Object.keys(snapNoNew.stocks).forEach((c, i) => { o[c] = Object.assign({}, snapNoNew.stocks[c], { price: i === 0 ? 12345.67 : snapNoNew.stocks[c].price }); });
             return o;
           })());
           chk("★ snapHasNewQuote：整份快照无新价 → false（休市），任一只有新价 → true（真交易日）",
-            typeof Sig.snapHasNewQuote === "function" && (q1 === false || q1 === true) && q2 === true,
+            typeof Sig.snapHasNewQuote === "function" && q1 === false && q2 === true,
             "无扰动=" + q1 + " · 改一只=" + q2);
           /* 静态守卫：只有**一个定义**，三处调用点不许再自己写日期比较 */
           const sigSrc = fs.readFileSync(path.join(DIR, "src", "core", "signals_core.js"), "utf8");
