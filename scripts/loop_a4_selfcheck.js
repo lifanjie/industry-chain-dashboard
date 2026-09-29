@@ -79,6 +79,103 @@ try {
   const names = GT.parsePorcelain(git(["status", "--porcelain"])).map(x => x.path);
   chk("含空格 + 中文的嵌套路径也能还原", names.indexOf(WEIRD) >= 0, names.join(" / ") || "（空）");
 
+  /* ==========================================================================
+   * ★ N225：**真 git 的"事务"此前没有任何门** —— `commit()` / `revert()` 只被夹具的**假 run** 覆盖过，
+   *   而它们才是"全自主 + 自动提交"那档真正的危险动作（按**整棵树**还原、`clean` 会删文件、
+   *   提交信息里承诺"可逐个 `git revert`"）。这里在一个真仓库里把三件事逐条钉死：
+   *     ① commit()：sha / 工作区转干净 / 主题 `loop(round-N): …` / 正文带**照抄式**回滚命令；
+   *     ② revert()：卸回**已提交**那版（逐字节）、清未跟踪、`git clean` 的**排除项**一个字节都不碰；
+   *     ③ 起点脏 ⇒ **拒绝回滚**且**一个 git 命令都不发**（按整棵树还原会销毁别人未提交的活）。
+   *   契约与红线见 `src/core/loop_git.js` 头注释（A5/R3(b)/N15）。
+   * ========================================================================== */
+  const run = (cmd, args, o) => {
+    try { return { code: 0, out: execFileSync(cmd, args, { cwd: (o && o.cwd) || process.cwd(), encoding: "utf8", timeout: (o && o.timeoutMs) || 120000, stdio: ["ignore", "pipe", "pipe"] }) }; }
+    catch (e) { return { code: e.status == null ? 1 : e.status, error: String(e.message || "").slice(0, 160), out: String(e.stdout || "") + String(e.stderr || "") }; }
+  };
+  const TX = fs.mkdtempSync(path.join(os.tmpdir(), "loopgtxn-"));
+  try {
+    const g = (args) => execFileSync("git", args, { cwd: TX, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    g(["init", "-q", "-b", "master"]);
+    g(["config", "user.email", "loop@localhost"]); g(["config", "user.name", "loop"]); g(["config", "commit.gpgsign", "false"]);
+    /* ⚠ 本机 `core.autocrlf=true`（实测），而真仓库靠 `.gitattributes` 的 `* text=auto eol=lf` 把检出钉成 LF
+     *   ⇒ 沙箱必须**照抄这份约定**，否则"逐字节回到已提交那版"这条判据会被 CRLF 假红（实测第一版就是这样）。 */
+    fs.copyFileSync(path.join(__dirname, "..", ".gitattributes"), path.join(TX, ".gitattributes"));
+    fs.writeFileSync(path.join(TX, ".gitignore"), "data/\n", "utf8");   /* 真仓库的数据根是被忽略的（见 dataDirInRepo 那条警告） */
+    fs.writeFileSync(path.join(TX, "a.js"), "// v1\n", "utf8");
+    fs.writeFileSync(path.join(TX, CN), "一\n", "utf8");
+    g(["add", "-A"]); g(["commit", "-q", "-m", "init"]);
+
+    const st0 = GT.status(TX, run);
+    chk("★ N225 status()：干净仓库 ⇒ `ok:true` 且**不脏**（真 git，不是假 run）", st0.ok === true && st0.dirty === false,
+      JSON.stringify({ ok: st0.ok, dirty: st0.dirty, head: String(st0.head || "").slice(0, 8) }));
+
+    fs.writeFileSync(path.join(TX, CN), "改\n", "utf8");
+    fs.writeFileSync(path.join(TX, "新增.js"), "// new\n", "utf8");
+    const st1 = GT.status(TX, run);
+    chk("★ N225 status()：改动 + 未跟踪都读得出来，且**含中文路径**（不解析 git 的人类可读输出）",
+      st1.ok === true && st1.dirty === true && st1.files.length === 2 && st1.files.indexOf(CN) >= 0 && st1.files.some(x => /新增\.js$/.test(x)),
+      JSON.stringify(st1.files));
+
+    const cm = GT.commit(TX, run, { round: 7, message: "合成改动", why: ["因为测试"], paths: [CN, "新增.js"], head: st0.head });
+    const topic = g(["log", "-1", "--format=%s"]).trim();
+    chk("★ N225 commit()：返回 sha、工作区转干净、主题是 `loop(round-N): …`（前缀就是「逐个 revert」的锚）",
+      cm.ok === true && /^[0-9a-f]{7,40}$/.test(String(cm.sha)) && topic === "loop(round-7): 合成改动" && GT.status(TX, run).dirty === false,
+      "sha=" + String(cm.sha).slice(0, 8) + " 主题=" + topic + " 干净=" + (GT.status(TX, run).dirty === false));
+    const body = g(["log", "-1", "--format=%B"]);
+    chk("★ N225 commit()：正文带证据与**照抄式**回滚命令（写的是**起点 HEAD** 那个 sha：`git revert <起点>..HEAD` 才覆盖本轮）",
+      /证据：/.test(body) && new RegExp("git revert " + String(st0.head).slice(0, 8) + "\\.\\.HEAD").test(body),
+      body.trim().split("\n").slice(0, 3).join(" / "));
+
+    /* 模拟"门红"：已跟踪文件有半成品 + 未跟踪垃圾 + data/ 里不可删的东西 */
+    fs.writeFileSync(path.join(TX, "a.js"), "// 门红时的半成品\n", "utf8");
+    fs.writeFileSync(path.join(TX, "junk.txt"), "x\n", "utf8");
+    fs.mkdirSync(path.join(TX, "data"), { recursive: true });
+    fs.writeFileSync(path.join(TX, "data", "keep.js"), "// 数据不可删\n", "utf8");
+    const rv = GT.revert(TX, run, { untracked: true });
+    const st2 = GT.status(TX, run);
+    chk("★ N225 revert()：卸暂存 + 还原已跟踪文件 + 清未跟踪，并**复验回到起点**（`commanded`/`restored` 都为真）",
+      rv.ok === true && rv.commanded === true && rv.restored === true && st2.dirty === false, rv.detail);
+    chk("★ N225 revert()：还原是**逐字节**的（回到已提交那版，不是「看着像」）", fs.readFileSync(path.join(TX, "a.js"), "utf8") === "// v1\n",
+      JSON.stringify(fs.readFileSync(path.join(TX, "a.js"), "utf8")));
+    chk("★ N225 revert()：开了 `untracked` 才清未跟踪（`junk.txt` 已消失）", !fs.existsSync(path.join(TX, "junk.txt")), "");
+    chk("★ N225 revert()：`git clean` 的**排除项真的生效** —— `data/` 一个字节都不许碰（红线：绝不用 `-x`）",
+      fs.existsSync(path.join(TX, "data", "keep.js")), "CLEAN_EXCLUDES=" + GT.CLEAN_EXCLUDES.join(","));
+
+    fs.writeFileSync(path.join(TX, "别人的活.js"), "// 别人未提交\n", "utf8");
+    const rv2 = GT.revert(TX, run, { startDirty: true });
+    chk("★ N225 revert()：起点脏 ⇒ **拒绝回滚**、`commanded:false`、且**一个 git 命令都不发**（按整棵树还原会销毁别人的活）",
+      rv2.ok === false && rv2.skipped === true && rv2.commanded === false && rv2.cmds.length === 0 && fs.existsSync(path.join(TX, "别人的活.js")),
+      rv2.detail);
+    fs.rmSync(path.join(TX, "别人的活.js"), { force: true });
+
+    /* 提交信息里承诺的那条命令，真跑一遍（"可逐个 revert"不是一句好话） */
+    let interop = true;
+    try { g(["revert", "--no-edit", String(cm.sha)]); } catch (e) { interop = String(e.stderr || e.message).split("\n")[0].slice(0, 140); }
+    chk("★ N225 互操作：`git revert <这一次的 sha>` **真能跑通**（逐轮 revert 是提交信息的承诺），且内容回到提交前（含中文路径那一份）",
+      interop === true && fs.readFileSync(path.join(TX, "a.js"), "utf8") === "// v1\n" && fs.readFileSync(path.join(TX, CN), "utf8") === "一\n",
+      String(interop));
+
+    /* ★ N225 边界（值得钉住，别被"顺手修好"）：**数据根没被 gitignore** 时 —— `clean -e data` 会留下 `?? data/`
+     *   ⇒ `restored:false`（如实报"回滚未完全成功"）**但数据一个字节都不许删**。这正是 `dataDirInRepo` 那条
+     *   警告要人先修的情形；把这里"顺成 clean" 就等于删数据。 */
+    const TX2 = fs.mkdtempSync(path.join(os.tmpdir(), "loopgtxn2-"));
+    try {
+      const g2 = (args) => execFileSync("git", args, { cwd: TX2, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+      g2(["init", "-q", "-b", "master"]); g2(["config", "user.email", "l@l"]); g2(["config", "user.name", "l"]);
+      fs.writeFileSync(path.join(TX2, "x.js"), "// v1\n", "utf8");
+      g2(["add", "-A"]); g2(["commit", "-q", "-m", "i"]);
+      fs.mkdirSync(path.join(TX2, "data"), { recursive: true });
+      fs.writeFileSync(path.join(TX2, "data", "keep.js"), "// 不可删\n", "utf8");
+      const rv3 = GT.revert(TX2, run, { untracked: true });
+      chk("★ N225 边界：数据根**未被 gitignore** ⇒ 如实报「未完全成功」并点名残留（`data/`），但 `data/` 里的文件**仍然在**（宁可报未干净，也不删数据）",
+        rv3.ok === false && rv3.restored === false && Array.isArray(rv3.remaining) && rv3.remaining.join(" ").indexOf("data") >= 0 &&
+        fs.existsSync(path.join(TX2, "data", "keep.js")),
+        "restored=" + rv3.restored + " remaining=" + JSON.stringify(rv3.remaining));
+    } finally { try { fs.rmSync(TX2, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ } }
+  } catch (e) {
+    chk("★ N225 真 git 事务", false, String(e && e.message).slice(0, 160));
+  } finally { try { fs.rmSync(TX, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ } }
+
   /* ★ 重命名的**方向**（2026-09-27 用真 git 定论，别凭直觉）：
    *   文本格式 `R  <旧> -> <新>` —— **新名在后**；`-z` 格式 `R  <新>\0<旧>\0` —— **新名在前**。
    *   方向取错的后果与 A4 一模一样：`git add` 指向一个已不存在的路径 ⇒ 必然失败 ⇒ 卸不掉的脏树。 */

@@ -446,13 +446,18 @@ const chk = H.chk, sec = H.sec;
   const A4r = require("child_process").spawnSync(process.execPath, [P("scripts", "loop_a4_selfcheck.js")], { encoding: "utf8", timeout: 120000 });
   const a4out = String(A4r.stdout || "") + String(A4r.stderr || "");
   const a4n = Number((a4out.match(/✓ A4 真 git 自检通过（(\d+) 项）/) || [])[1] || 0);
-  chk("★ N133：真 git 的 A4/N3 **往返**自检在门里真跑，且**自己打印的断言数 ≥8**（不许拿「退出码 0」冒充：脚本遇到「环境没有 git」时根本没有那句汇总）",
-    (A4r.status === 0 && a4n >= 8) || (A4r.status === 2 && /没有可用的 git/.test(a4out)),
+  chk("★ N133：真 git 的 A4/N3 **往返**自检在门里真跑，且**自己打印的断言数 ≥18**（不许拿「退出码 0」冒充：脚本遇到「环境没有 git」时根本没有那句汇总；★ N225 把「真 git 事务」那一段也收了进来 ⇒ 下限从 8 提到 18）",
+    (A4r.status === 0 && a4n >= 18) || (A4r.status === 2 && /没有可用的 git/.test(a4out)),
     "exit " + A4r.status + " / 断言 " + a4n + " 项" + (A4r.status === 2 ? "（环境没有 git ⇒ 如实记判不了）" : ""));
   chk("★ N133：那次跑里**反向对照**在（把旧实现交的字面量喂给真 git，确认它真 fatal）且**两种重命名格式**的方向都验过 —— 否则「新路径能用」可能只是碰巧；`npm run loop:a4` 也仍指着它",
     /反向对照：旧实现交的字面量\*\*确实\*\*让 git 失败/.test(a4out) && /重命名：文本格式取\*\*箭头之后\*\*的新名/.test(a4out) &&
     /`-z` 格式取\*\*第一段\*\*的新名/.test(a4out) && /loop_a4_selfcheck\.js/.test(String(require(P("package.json")).scripts["loop:a4"] || "")),
     "（脚本头写着「唯一跑真 git 的守卫」—— 现在每次门禁都会替人跑一遍）");
+  /* ★ N225：**"真 git 事务"那一段必须还在**（点名两条，防它被悄悄删掉而"退出码 0"照样成立）——
+   *   `commit()` / `revert()` 此前只被夹具的假 run 覆盖，它们才是"自动提交 + 回滚"真正的危险动作。 */
+  chk("★ N225：那次跑里**真 git 事务**那一段在（`commit()` 的 sha/主题 + `revert()` 的「起点脏 ⇒ 一个命令都不发」）—— 删掉这一段，退出码 0 与「断言 ≥18」都不会红",
+    /commit\(\)：返回 sha/.test(a4out) && /revert\(\)：起点脏/.test(a4out) && /排除项真的生效/.test(a4out),
+    "（commit/revert/排除项三条都出现在自检输出里）");
 
   /* =========================================================================
    * 15. ★ N135：agent 命令**一轮只起一次**（plan 里几个 agent.dossier 都对着同一份证据包）

@@ -350,6 +350,25 @@ chk("★ N187 自测（守卫不许空转）：旧口径（只有「计划为空
   !both187("--dry 只诊断（退出码同判：plan 为空 + 有 blocker 退 4）" + "。".repeat(400) + "另见 --agent-cmd 的说明") &&
   both187("--dry 只诊断（两类都退 4：① plan 为空 + 有 blocker；② 计划非空但全是未配 --agent-cmd 的 agent.*）"));
 
+/* ---------------- 10. ★ N226：环路自己的注释里**不许复述 `npm run check` 的条数** ----------------
+ * 为什么：`loop_verify.js` 自己就写着「条数见 `package.json` 的 `scripts.check` —— 这里**不写死数字**：
+ *   它已经漂过三次（15 → 17 → 18），每次都是"加了套件没人回来改"」。可 `loop_brief.js` 与 `loop_core.js`
+ *   的注释里各写了一份「31 条命令、实测 ≈354s」—— 下一轮加/减一个门内命令，两处立刻变假话，而**没有任何门**
+ *   会发现（N216 命令存在性 / N220 键集 / N221 标志面 都是"抄了会漂的东西却没有门"同一族）。
+ *   ⇒ 判据：`src/core/loop_*.js` 里 `\d+\s*条命令` **0 处**（要写就写"见 scripts.check"）。 */
+sec("10. ★ N226 · 环路源码注释不许复述 `npm run check` 的条数（会漂的数只有一处真相源）");
+const countTalk226 = (txt) => (String(txt).match(/\d+\s*条命令/g) || []);
+const loopSrcs226 = fs.readdirSync(P("src", "core")).filter(f => /^loop_.*\.js$/.test(f));
+const talk226 = loopSrcs226.map(f => ({ f: f, hits: countTalk226(fs.readFileSync(P("src", "core", f), "utf8")) })).filter(x => x.hits.length);
+chk("★ N226：`src/core/loop_*.js`（扫到 " + loopSrcs226.length + " 个）里**没有一处**复述 `npm run check` 的条数（要写就写「见 `package.json` 的 `scripts.check`」）",
+  loopSrcs226.length >= 15 && talk226.length === 0,
+  talk226.length ? "还在写：" + talk226.map(x => x.f + "×" + x.hits.length + "（" + x.hits.join("/") + "）").join("、") : loopSrcs226.length + " 个文件 · 0 处");
+chk("★ N226 负向（守卫不许空转）：把改前那两句（`31 条命令、实测 ≈354s` / `31 条命令 / 实测 ≈354s`）喂进同一判据必须各命中 1 处，而「见 scripts.check」那种写法 0 处",
+  countTalk226("而全门 `npm run check`（31 条命令、实测 ≈354s）只在真做代码动作时由 L3 跑。").length === 1 &&
+  countTalk226("那条现在 **31 条命令 / 实测 ≈354s**（≈6 分钟）").length === 1 &&
+  countTalk226("条数见 `package.json` 的 `scripts.check`").length === 0,
+  "合成 " + JSON.stringify(countTalk226("31 条命令、实测 ≈354s")) + " / " + JSON.stringify(countTalk226("31 条命令 / 实测 ≈354s")));
+
 /* ★ N201：§三 的诊断规则表**逐行**都要与 `loop_diag.RULES` 对得上 —— 只改计数不改表，读表的人就会漏看一条
  *   （实测 N199 加 `server.stale` 时正是这样：claim 的数字对上了、表里却没那一行）。`loop.repeat` 是运行时合成的，不进表。 */
 {

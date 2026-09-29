@@ -1097,6 +1097,23 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N226（环路自己的注释里抄着「31 条命令」，而 `loop_verify` 明说**不许写死**；2026-09-30）**：
+  `loop_verify.js` 自己的注释写着「条数见 `package.json` 的 `scripts.check` —— **不写死数字**：它已经漂过三次（15 → 17 → 18）」，
+  可 `loop_brief.js` 与 `loop_core.js` 的注释里**各写了一份**「31 条命令、实测 ≈354s」⇒ 下一轮加/减一个门内命令，两处立刻变假话，
+  而**没有任何门**（与 N216/N220/N221 同族）。修法：两处改成「条数见 `scripts.check`」（`loop_core.js` **行内改写、行数不变**，它贴死 450）；
+  `test_loop_docs.js` §10 新增静态锁：`src/core/loop_*.js`（19 个）里 `\d+\s*条命令` 必须 0 处 + **负向**（改前那两句喂进去必须各命中 1 处）
+  ⇒ 该套件 **22 → 24 项**。⚠ 归档区与 `roadmap.md` 的历史节是**快照**、按纪律不改，只有**活的**注释要改。
+- **N225（真 git 的**事务**此前没有任何门：`commit()` / `revert()` 只被夹具的假 `run` 覆盖过；2026-09-30）**：
+  `loop_git.js` 头注释自称"红线逐条由 `test_loop.js` 与 `loop_a4_selfcheck.js` 断言"，而那份真 git 自检**只覆盖路径往返**（8 项）
+  ⇒ `commit()`/`revert()`/`clean` 排除项/**起点脏拒绝**全都没在真 git 上验过，而它们才是"自动提交 + 回滚"真正的危险动作
+  （`revert()` 按**整棵树**还原、`clean` 会删文件、提交正文**承诺**可逐个 `git revert`）。
+  修法：`scripts/loop_a4_selfcheck.js` 加"真 git 事务"段（`status`/`commit` 的 sha+主题+起点 HEAD 式回滚命令/`revert` 的逐字节与排除项/
+  起点脏 ⇒ **一个 git 命令都不发**/`git revert` 互操作/未 gitignore 数据的边界）⇒ **8 → 19 项**（实测 3.7s）；
+  `test_loop_safety.js` §14 的门槛从「≥8」提到「**≥18** + 点名 `commit()`/`revert()`/排除项」，**删掉这一段就会红**⇒ 套件 **72 → 73 项**。
+  ⚠ 途中把两处环境耦合钉进沙箱：① 本机 `core.autocrlf=true` ⇒ 沙箱 checkout 出 CRLF ⇒ "逐字节"假红（真仓库靠 `.gitattributes` 的
+  `* text=auto eol=lf`；沙箱照抄）；② 数据根未被 gitignore ⇒ `clean -e data` 留下 `?? data/` ⇒ `restored:false` —— **如实报"未干净"、绝不删数据**，
+  并把它钉成断言。⚠ 顺带纠正一处文档假话：方案 §九 末尾原写「另有一条**不进程 `npm run check`** 的真 git 守卫」——
+  N133 之后它**进门**了（**不**动 check 的命令清单，而是由 `test_loop_safety.js` §14 **真 spawn**）。
 - **N224（门给的补救命令**可能一节都搬不动**：`--keep=40` 写死，而搬不走的节也占名额；2026-09-30）**：
   N222/N223 改完跑门禁 ⇒ `[roadmap 体量] roadmap.md 已 1522 行 > 上限 1500：先归档再追加 —— … --keep=40`。
   照它跑：`--keep=40` 与 `--keep=39` **都印「没有需要归档的节」**（文件仍 1522 ⇒ 门照旧红），`--keep=38` 才真搬 1 节 / 47 行。
@@ -3912,9 +3929,13 @@ node scripts/loop.js --list-actions
   ⚠ 只收**结构性数字**：行数、"第几步"、"实测分布"这类**每改必变/是历史快照**的不进 claim
   （要盯行数的是 `npm run lint` 的文件长度棘轮；基线在 `scripts/lint_baseline.json`）。
   负向用例在 `test/test_constraints.js` §2（逐条喂假数字必须报错），判据命令 `node scripts/constraints.js --check`。
-- 另有一条**不进程 `npm run check`** 的真 git 守卫：`scripts/loop_a4_selfcheck.js`（`npm run loop:a4`，
-  已登记进 `deploy/ci.sh`）。它跑真 git，验"git 的字节 → 还原 → 再交给 git"这条往返，
-  含**反向对照**（把旧的错误输入喂给 git，确认它真的失败）与**重命名方向**（文本 vs `-z` 相反）。
+- 真 git 守卫：`scripts/loop_a4_selfcheck.js`（`npm run loop:a4`，已登记进 `deploy/ci.sh`）。
+  ⚠ **它确实在本地门里跑** —— 不是靠把它塞进 `npm run check` 的命令清单（N133 有意**没动那份清单**），
+  而是**由 `test/test_loop_safety.js` §14 真 spawn 它**（"唯一守卫靠人记得跑"正是本仓点过名的缺口）。
+  它跑真 git，验两段：①"git 的字节 → 还原 → 再交给 git"这条**往返**（含**反向对照**：把旧的错误输入喂给 git，
+  确认它真的失败；以及**重命名方向**：文本 vs `-z` 相反）；②★ N225 新增的**事务**段 ——
+  `commit()` 的 sha/主题/回滚命令、`revert()` 的逐字节还原与 `git clean` 排除项（`data/` 一个字节都不许碰）、
+  起点脏 ⇒ **拒绝回滚且一个 git 命令都不发**、`git revert <sha>` 互操作、以及"数据根未被 gitignore"那条边界。
   离线套件不跑真 git（契约是 <1s、零副作用），两者分工不同，别合并。
 - 已登记：`npm run check`（含三套环路套件）→ `deploy/ci.sh` → `constraints` 基线。
 - 本文件里的"实测数字"（缺口分布等）来自 `data/history/` 实测，可随时用

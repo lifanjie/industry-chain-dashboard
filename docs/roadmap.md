@@ -15,7 +15,7 @@
 > · [docs/roadmap/2026-Q3-6.md](2026-Q3-6.md) —— 58 节（§二百零三 → §二百六十），2470 行
 > · [docs/roadmap/2026-Q3-7.md](2026-Q3-7.md) —— 59 节（§二百六十一 → §三百一十九），2485 行
 > · [docs/roadmap/2026-Q3-8.md](2026-Q3-8.md) —— 55 节（§三百二十 → §三百七十四），2491 行
-> · [docs/roadmap/2026-Q3-9.md](2026-Q3-9.md) —— 6 节（§三百七十五 → §三百八十），282 行
+> · [docs/roadmap/2026-Q3-9.md](2026-Q3-9.md) —— 8 节（§三百七十五 → §三百八十二），387 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -28,113 +28,6 @@
 本轮目标：把看板从"信息齐全的盘面"推进到**"可回溯、可验证、会主动提醒"的决策台"**。
 
 ---
-
-## 三百八十一、把上一轮那条纪律做完：数据条件判据**全部**登记站点；顺带让 `DSH_DATA_DIR` 真的能重定向（N178 + N179）（2026-09-29）
-
-**起因（做 N177 的收尾）**：上一轮只改了当场把门顶红的那 4 条 `skipCheck`，同一个套件里**还有**几处会随
-数据/钟点浮动（"今日无低位池标的 / 今日无右侧标的 / 快照没生成 / 从没写过持仓 / 开发期脚本不在包里"）。
-
-**N178（做了什么）**：同一条纪律「判不了也**登记站点**」——`chk(label, !(前提) || <真判据>)` 或
-`chk(label, true, 理由)`，理由照旧写进消息；"开发期脚本随包缺失（正常）"那条折进上一格 chk 的 message
-（它本来只是**汇报**，不是断言）。共 7 处 ⇒ 现在 `test_dashboard.js` 里**只剩**两处 `skipCheck`
-（都在 `--server`/`--deploy` 段里，`npm run check` 根本不跑那段 ⇒ 不影响运行期棘轮）。
-**常驻守卫**：新增 **★N178 静态锁**（剥注释后扫 `skipCheck(` 的 7 个标签负面清单 + 2 条正向锚点防空转）。
-**负向对照**：把「条件=低位观察」改回 `skipCheck` ⇒ 锁**红**，而且是**唯一**的失败项 ——
-那个分支今天根本没走到，纯靠静态锁抓住（这正是它的价值）。
-
-**N179（为什么这轮会碰它）**：想给 N178 做**动态**对照（把数据根指到夹具上真跑一遍）时撞上：
-`DSH_DATA_DIR=<空临时目录>` 下 `data_root.DATA` 跟着走 ✓，而 `static_paths.resolveStatic("market_latest.json")`
-照旧回 `D:\dsh\data\market_latest.json` ✗ —— AGENTS.md 那句"`DSH_DATA_DIR` 可整体重定向"**在这条路上不成立**。
-真后果：套件里 `PUB = SP.resolveStatic(rel) || path.join(DIR, rel)` 与 `data_root.DATA` 会**各读一个根**
-（同一轮两台"真相"，静默读错数据）。
-修法：`ABS_ROOTS` 逐根算绝对位置（除 `data` 外钉仓库；`data` 跟 `require("./data_root.js").DATA` 走 ——
-**唯一实现不变**）；**越界判据改成逐根**（旧实现只判"在不在仓库里"，实测从 `data` 根写 `../server.js`
-能解析到 `D:\dsh\server.js`）；导出 `DATA_ROOT`。
-实测：默认三条逐字未变（`market_latest.json` → `data/`、`ui_core.js` → `public/js/`、`server.js` → 仓库根）；
-`../server.js` 与 `../../package.json` 双双 `null`；重定向后 `probe179.json` 命中临时根、
-`market_latest.json` 为 `null`（夹具根没有它）、`ui_core.js` 仍走仓库。
-
-**动态对照（N179 解锁的那件事，这是本轮最有说服力的一个数）**：把**重定向夹具根**（除 `market_latest.json`
-外全拷、含 `history/`）喂进去真跑 ⇒ 三条判据实测打印「判不了」而**仍然登记**：
-`行情快照 覆盖` ｜ 运行时快照未生成 ⇒ 判不了、`预警可正常产出` ｜ 快照未生成 ⇒ 判不了、
-`链级涨幅/资金流均有值` ｜ 快照或日线缓存未生成 ⇒ 判不了（改前它们会**静静消失**）。
-
-**实测数字**：`node test/test_dashboard.js` ⇒ **589 项全通过（0 跳过）**（+1 = 那条静态锁，588 → 589）；
-`node test/test_constraints.js` ⇒ **98 项通过**（97 → 98）；`node scripts/lint.js` ⇒ 通过；
-`node scripts/check_requires.js` ⇒ 219 文件 / **399 处**；`npm run check` ⇒ **exit 0**。
-⚠ 顺带：`static_paths` 新增一处 `require` 把 AGENTS.md 的 `requires` claim 顶出容差（文档写 390、实测 399，
-带宽 ±8）⇒ 按本仓纪律**刷新文档数字**（390 → 399），**不动基线**。
-
-**判据命令**：`node test/test_dashboard.js` · `node test/test_constraints.js` · `node scripts/lint.js` ·
-`node scripts/check_requires.js` · `npm run check`。
-
-**还剩什么**：① 重定向到**部分**夹具根时 dashboard 套件仍会硬崩（`TypeError: Cannot read properties of null
-(reading 'stocks')`；连 `presets.js` 都没有时更早崩在 ENOENT）—— 下一轮已修（N180/N182），
-⚠ 而当时"这套件里还有整段守卫、段一掉项数就掉**几十条**"是**我的推测、不是实测**：下一轮逐维剔文件量过，
-真值是**一处 if/else 差 2 项**（N181 已拉到三态 590/590/590）；
-② 上一轮那两条**留给人拍板**的仍在：`force` 动作要不要按小时真冷却、运行期棘轮要不要改成"通过 + 跳过"；
-③ 上游那 929 行空资金流与快照止损仍是数据侧的事（本轮 `--dry` 已给出 `data.flow-gap` 动作，跑不跑由人定）。
-
-## 三百八十二、让"看板自检"在**任何数据状态**下都跑得通：逐维量出 4 个崩点与 2 个假红（N180 + N181 + N182 + N183）（2026-09-29）
-
-**手法（本轮第一次有）**：N179 让 `DSH_DATA_DIR` **真的**能重定向 `static_paths` ⇒ 可以造**逐维夹具根**
-（把 `data/` 整个拷过去、只剔掉一个文件）真跑套件，逐维量"少一个数据文件会发生什么"。
-下面每个数都是 `node test/test_dashboard.js` 在对应夹具根上的实测输出。
-
-| 数据状态（剔掉的文件） | 项数 | 崩？ | 失败 |
-|---|---|---|---|
-| （基线）真数据 | **590** | 否 | 0 |
-| `market_latest.json` | **590** | 否 | 0 |
-| `history_recent.js` | 587 | 否 | 0 |
-| `history_recent.js` + `market_latest.json` | 587 | 否 | 0 |
-| `sectors_data.js` | 577 | 否 | 0 |
-| `daily_bars.js` | — | **崩** `TypeError: undefined (reading 'v')` @1155 | — |
-| `character_data.js` + `events_data.js` | — | **崩** `undefined (reading 'code')` @1170 | — |
-| `daily_bars_long.js` + `flows_long.js`（长历史） | 590 | 否 | 0 |
-| **全新部署口径**（`pack_deploy` 的 NEVER ∪ RUNTIME_OPTIONAL：无快照/无逐日包/无持仓） | **582** | **否** | **0** |
-
-**N180（先修掉的崩）**：`market_latest.json` 一剔就崩在 `test_dashboard.js:2329`
-（`TypeError: Cannot read properties of null (reading 'stocks')`）—— `mkSnap` 只遍历**真快照**的键，
-没有快照时退化成**空快照**（下面四条端到端断言等于没判），而 `ctx.snap.stocks` 又被直接解引用。
-修法：键改为"有真快照就用它的键，否则用**日线**的键"（真数据路径逐字不变）；顺带把
-`snapHasNewQuote` 那条从 `(q1 === false || q1 === true)`（近乎空转）收紧成 `q1 === false`
-（合成快照下是确定值，实测 `无扰动=false · 改一只=true`）。⇒ 该维度 **590/590**。
-
-**N181（项数不许随数据浮动）**：修完 N180 后夹具根 587 vs 真数据 589，差值定位到两处
-—— 告警评估那个 `if (ctx.error) {…} else {…}`（无快照 2 项 / 有快照 4 项）与 `if (held)` 包住的一条
-（没持仓就整条消失）。整段**无条件登记**（判不了照旧登记、理由写进消息；「无快照时必须返回错误**字符串**」
-那条两种状态都有意义）。⇒ 真数据 / 无快照 / 无快照+无持仓 = **590 / 590 / 590**。
-
-**N182（生产问题：全新部署自检整场崩）**：§8g 有**五处裸 `require(path.join(DATA, …))`**
-（`daily_bars`×3、`character_data`×1、`history_recent`×1），而 `history_recent.js` 在
-`pack_deploy` 的 `RUNTIME_OPTIONAL` 里（**部署包不带**、服务器首次收盘才生成）⇒ **每个全新部署都会撞**
-（实测 `Cannot find module … history_recent.js` @1177，整个套件死掉 —— 连"一片红"都不是）。
-全部改走套件自己的 `requireIfExists`（缺文件只 `skipNote` + 兜底值）。⇒ 全新部署口径 **0 崩**。
-
-**N183（全新部署的 2 个**假红**：名单手抄漂了）**：修完崩之后，全新部署口径还剩
-「✗ 白名单条目都有对应文件｜ night_data.js, backtest_data.js, cyq_hist.js」+「✗ 回测数据包可解析」。
-根因：测试里手写 `RUNTIME = new Set([4 项])`，而唯一真相源是 `pack_deploy.js` 的
-`RUNTIME_OPTIONAL` + `NEVER`（手抄那份漏了 `backtest_data.js`/`night_data.js`/`cyq_hist.js`…）；
-「回测数据包可解析」则把"部署包**不带**它"当成失败。修法：`RUNTIME` 改成**从 `pack_deploy.js` 源码解析**那两张表
-（与文件里既有的 `TOOLS` 解析同一手法），手抄那份删掉；`allowMissing` 那条同时要求 `RUNTIME.size >= 8`（防空转）。
-⇒ 全新部署口径 **582 项 / 0 崩 / 0 失败**（改前 2 红）。
-
-**实测数字**：`node test/test_dashboard.js` ⇒ **590 项全通过**；`node scripts/lint.js` ⇒ 通过
-（`test_dashboard.js` 行数在 3145 + 容差 5 之内 —— 为此把本轮新增的注释压到最少，见下）；
-`node test/test_constraints.js` ⇒ 98 项；`npm run check` ⇒ **exit 0**。
-
-**判据命令**：`node test/test_dashboard.js` · `node D:\…\p184.js`（逐维夹具，本轮临时探针）· `npm run check`。
-⚠ 逐维夹具的造法已写进本轮报告；**临时探针不入库**（`D:\dsh-tmp-probe` 收尾即删）。
-
-**还剩什么**：① **两个崩点仍在**（都发生在包内文件被剔掉时 ⇒ 不是全新部署态，但同属"数据缺失要判得了"）：
-`daily_bars.js` @1155（`rb.v`）、`character_data.js` @1170（`top30.code`）—— 修法与 N182 同；
-② **两处项数仍随数据浮动**：`history_recent.js` −3、`sectors_data.js` −**13**（后者是那处
-「手工 `console.log` 跳过 9 项」+ 另外 4 项，连"跳过"都不计入 ⇒ 最该按 N177/N178 改成登记站点）；
-③ `test_dashboard.js` **3145 行的长度棘轮已经把"加行"变成每轮都要缴的税**（本轮为此压了 4 处注释）——
-**唯一干净的出路是拆套件**（如把 §8g 今日信号引擎 ~250 行拆成新套件），但**拆会减少本文件的 `chk(` 站点数**
-⇒ 撞 `constraints` 的断言站点棘轮 ⇒ 要先 `npm run constraints:update`（**改门禁基线，需人点头**）。
-这是本轮**要请人拍板的第一件事**；④ 上游数据侧（929 行空资金流、快照 30 分钟未更新）与
-上一轮那两条（`force` 冷却、棘轮语义）不变。
 
 ## 三百八十三、把"看板自检在任何数据状态都跑得通"做完：3 处整段 `if` + 2 个崩点（N184）（2026-09-29）
 
@@ -1489,3 +1382,42 @@ PS 重定向 + `--json` ⇒ **四种一致 = 0**；再连打 **15 次**（每次
 ②**负向**：把「全部节数」当 keep（旧写死那条的形状）**压不下去**；③**静态锁**：`constraints.js` 必须调 `adviseKeep(`、旧的 `--keep=40` 字样不许再出现
 ⇒ 该套件 **104 → 107 项**（含三条新项；`constraints` 自身 `--check` ✓）。实测：1522 行 / 40 节 ⇒ `adviseKeep(1500)` = **38**；
 跑 `--keep=38 --apply` ⇒ **roadmap.md 1522 → 1475 行**（≤1500）、该节落在 `2026-Q3-9.md`（6 节 / 282 行）、索引按磁盘重算。
+
+## 四百二十、真 git 的**事务**此前没有任何门：`commit()` / `revert()` 只被夹具的假 run 覆盖过（N225）（2026-09-30）
+
+**起点（本轮观察）**：`--once --dry --health-session=auto` ⇒ 第 49 轮 · 诊断 **6 条**（blocker 0 / warn 2 / info 4）· 计划 **3 个动作**（全 `agent.dossier`）· 退出码 **0**；
+头部已带上 N222 的时间与观测根（`──── 第 49 轮 ────（2026-09-29T16:26:02.865Z · 观测根 D:\dsh\data）`）✓。`npm run loop:status` ⇒ 台账 48 轮 · 需人工确认 4 项。
+
+**怎么发现的**：读 `loop_git.js` 的头注释 —— 它自己写着「红线（**逐条由 `test/test_loop.js` 与 `scripts/loop_a4_selfcheck.js` 断言**）」，
+而那份真 git 自检只覆盖**路径往返**（八进制/引号/空格/重命名方向 + `git add` 接受面），**8 项里没有一项碰事务**；
+`commit()` / `revert()` / `clean` 排除项 / 起点脏拒绝**只被夹具的假 `run` 覆盖过**（N133/N134 也确认过：它的职责一直只是 A4 那条往返）。
+而它们才是"全自主 + 自动提交"档真正的危险动作：`revert()` **按整棵树还原**、`clean` **会删文件**、提交正文**承诺**可逐个 `git revert`。
+
+**做了什么**：在 `scripts/loop_a4_selfcheck.js` 里加一段"**真 git 事务**"（在 `mkdtemp` 的真仓库里跑真命令）：
+`status()` 干净/脏+中文路径 → `commit()`（sha / 工作区转干净 / 主题 `loop(round-N): …` / 正文的**起点 HEAD** 式回滚命令）
+→ `revert()`（`commanded`/`restored` 都为真、**逐字节**回到已提交那版、`junk.txt` 被清、**`data/` 一个字节没碰**）
+→ 起点脏 ⇒ **拒绝回滚且 `cmds.length === 0`（一个 git 命令都不发）** → `git revert <sha>` 互操作 → 再加一条**边界**。
+并把门里那条断言（`test_loop_safety.js` §14）从「断言 ≥8」提到「**≥18** + **点名** `commit()`/`revert()`/排除项三条」——
+删掉这一段，既不会红「退出码 0」也不会红「≥8」。⇒ 自检 **8 → 19 项**（实测 **3.7s**）、`test_loop_safety.js` **72 → 73 项**。
+
+**途中踩到并把两处环境耦合钉进沙箱**（都是"判据的前提耦合环境"那一族，值得留在账上）：
+① 本机 `core.autocrlf=true`，沙箱里 `checkout` 出来的是 **CRLF** ⇒ "逐字节回到已提交那版"**假红**（真仓库靠 `.gitattributes` 的 `* text=auto eol=lf` 把检出钉成 LF）⇒ 沙箱**照抄那份约定**；
+② **数据根没被 gitignore** 时，`git clean -fd -e data` 会留下 `?? data/` ⇒ `restored:false`（如实报"回滚未完全成功"并点名残留）
+—— 这条**也钉成一条断言**：宁可报"未干净"，也**绝不删数据**（把这里"顺成 clean" 就等于删数据）。
+**顺带纠一处文档假话**：方案 §九 末尾写着「另有**一条不进程 `npm run check` 的**真 git 守卫」—— N133 之后它是**进门的**
+（不塞进 check 的命令清单，而是由 `test/test_loop_safety.js` §14 **真 spawn**），已改成事实。
+
+## 四百二十一、环路自己的注释里抄着「31 条命令」，而 `loop_verify` 明说**不许写死**（N226）（2026-09-30）
+
+**怎么发现的**：N225 让我去数"门里跑几条命令"，于是撞见两件事：`src/core/loop_verify.js` 的注释自己写着
+「条数见 `package.json` 的 `scripts.check` —— 这里**不写死数字**：它已经漂过三次（15 → 17 → 18），每次都是"加了套件没人回来改"」，
+可 `src/core/loop_brief.js` 与 `src/core/loop_core.js` 的注释里**各写了一份**「31 条命令、实测 ≈354s」。⇒ 下一轮加/减一个门内命令，
+两处立刻变假话，而**没有任何门**会发现（与 N216/N220/N221 同族：抄了会漂的东西、且没有门）。
+
+**修法**：两处注释改成「条数见 `package.json` 的 `scripts.check`」（`loop_core.js` **行内改写、行数不变** —— 它贴死 450 = 基线 445 + 容差 5）；
+`test/test_loop_docs.js` 新增 §10 静态锁：`src/core/loop_*.js`（实测 **19** 个）里 `\d+\s*条命令` 必须 **0 处**，**负向**把改前那两句喂进同一判据必须各命中 1 处 ⇒ 该套件 **22 → 24 项**。
+⚠ **范围**：归档区（`docs/roadmap/2026-Q3-*.md` 里成片的"29 条命令"）与 `docs/roadmap.md` 的**历史节**是**快照**，按本仓纪律**不改**
+（归档区"不要再改"、roadmap 是逐轮日志）—— 只有**活的**注释要改。
+
+**顺带（本轮归档）**：为了给这两节腾地方，用上一轮刚做的 `adviseKeep` 思路手工取 `--keep=37 --apply` ⇒ **roadmap.md 1492 → 1385 行**、
+2 节落 `2026-Q3-9.md`（8 节 / 387 行），并逐字节复核"该节全仓只出现 1 次"（**不接任何截断管道** —— 上一轮就是被它掐死在写盘中途的）。

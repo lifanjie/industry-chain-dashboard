@@ -24,7 +24,7 @@ function dossier(obs, diag, meta) {
   L.push("- 生成于 " + obs.at + "（观测根 `" + obs.dir + "`）");
   L.push("- 工作区：" + (m.git ? (m.git.dirty ? "**不干净（代码动作已禁用）** " + m.git.files.length + " 个改动" : "干净，HEAD " + String(m.git.head || "").slice(0, 8) + " on " + m.git.branch) : "未观测"));
   /* ★ N211：点名**lint 探针**，并写清它**不是全门** —— `m.gates` 来自 `scripts/lint.js --quiet`，
-   *   而全门 `npm run check`（31 条命令、实测 ≈354s）只在真做代码动作时由 L3 跑。
+   *   而全门 `npm run check`（**条数不写死**，见 `package.json` 的 `scripts.check`；实测≈6 分钟）只在真做代码动作时由 L3 跑。
    *   这行是**外部 agent 的输入**：把它读成"整门都绿"会让 agent 低估自己改动要过的门。 */
   L.push("- lint 探针：" + (m.gates ? (m.gates.ok ? "全绿" : "**" + m.gates.violations.length + " 处违例**") : "未跑") +
     "（⚠ 这是 `scripts/lint.js` 的探针，**不是全门** —— 全门 `npm run check` 只在做代码动作时由 L3 跑，见「验证阶梯」）");
