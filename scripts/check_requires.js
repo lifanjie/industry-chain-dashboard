@@ -28,6 +28,19 @@ const MAX_SCAN = 2 * 1024 * 1024;
 const RE = /require\(\s*["'](\.\.?\/[^"'\n]+)["']\s*\)/g;
 
 const files = [];
+/* ★ N191：**生成物不是路径漂移** —— 指向"清单里登记过、本机还没生成"的当日数据（实测：
+ *   `test/test_picks.js` 要 `../data/daily_bars.js`）此前会被判红 ⇒ 全新 clone / 收盘链没跑过的机器上
+ *   这条结构性检查直接失败（`test_constraints.js` 拿它当判据 ⇒ 整个门禁在那台机器上跑不起来）。
+ *   清单的**唯一真相源** = `tools/pack_deploy.js` 的数据三表（N183 定的同一条纪律，别再手抄一份）。
+ *   ⚠ 只放行 `data/` 下的条目 ⇒ `src/*` 那几条（DATA 表里也有）仍然**严格**判"文件必须存在"。 */
+const GEN = new Set((() => {
+  try {
+    const P = require(path.join(ROOT, "tools", "pack_deploy.js"));
+    return [].concat(P.DATA || [], P.RUNTIME_OPTIONAL || [], P.BACKEND_DATA || [])
+      .map(x => String(x).replace(/\\/g, "/")).filter(x => x.indexOf("data/") === 0);
+  } catch (e) { return []; }
+})());
+const genMissing = [];
 const walk = dir => {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name)) walk(path.join(dir, e.name)); continue; }
@@ -65,6 +78,9 @@ files.forEach(p => {
     if (fs.existsSync(abs)) continue;
     if (fs.existsSync(abs + ".js") || fs.existsSync(abs + ".json")) continue;
     if (fs.existsSync(path.join(abs, "index.js"))) continue;
+    /* ★ N191：登记过的当日数据（还没生成）⇒ 只记一笔，不算违例 */
+    const relAbs = path.relative(ROOT, abs).replace(/\\/g, "/");
+    if (GEN.has(relAbs)) { genMissing.push({ file: rel, line: line, target: target }); continue; }
     bad.push({ file: rel, line: line, target: target });
   }
 });
@@ -72,6 +88,11 @@ files.forEach(p => {
 console.log("=== require 路径完整性 ===");
 console.log("扫描 " + files.length + " 个 .js 文件，检查 " + checked + " 处静态相对 require");
 if (LIST) files.map(f => path.relative(ROOT, f).replace(/\\/g, "/")).sort().forEach(f => console.log("  · " + f));
+if (genMissing.length) {
+  console.log("· " + genMissing.length + " 处指向**当日生成物**（`pack_deploy` 清单里登记过、本机还没生成）—— 不是路径漂移：");
+  genMissing.forEach(g => console.log("    " + g.file + ":" + g.line + "  " + g.target +
+    "（生成后再跑本检查即为 0；数据清单见 tools/pack_deploy.js）"));
+}
 if (!bad.length) {
   console.log("✓ 全部指向真实存在的文件");
   process.exit(0);

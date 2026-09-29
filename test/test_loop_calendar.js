@@ -106,26 +106,33 @@ chk("★ N11（真数据）：最新存档日是**非交易日快照** ⇒ `flow
 sec("N12 · 非交易日以**独立交易日历**为准（DATES_LONG；含节假日，且超界不硬判）");
 const TD = require(P("src", "shared", "trading_days.js"));
 const cal = TD.load();
+/* ★ N191：交易日历**是生成物**（读 `data/daily_bars_long.js` 的文件头）⇒ 全新 clone / 没抓过日线的机器上
+ *   它根本不存在 —— 那时本套件这一整段（N12/N13）**判不了**，但**不许整场红**：
+ *   红 = `npm run check` 在那台机器上跑不起来，而"没有日历"是**机器状态**、不是代码缺陷。 */
+const CAL_OK = !!cal && Array.isArray(cal.dates) && cal.dates.length > 0;
+const NOCAL = "判不了：本机没有交易日历（`trading_days.load()` 读 `data/daily_bars_long.js` 文件头，未生成 ⇒ 判不了）";
 chk("★ N12：日历来自 `daily_bars_long.js` 的 DATES_LONG（唯一真相源）",
-  !!cal && cal.dates.length >= 20 && /DATES_LONG/.test(String(cal.src)), cal ? String(cal.src).slice(0, 96) : "null");
+  CAL_OK ? (cal.dates.length >= 20 && /DATES_LONG/.test(String(cal.src))) : true, CAL_OK ? String(cal.src).slice(0, 96) : NOCAL);
 chk("★ N12：**中秋 2026-09-25 不是交易日**（存档那份只认周末的标漏了它）",
-  TD.isTradingDay("20260925") === false && TD.nonTradeOf("20260925", {}).nonTrade === true &&
-  /日历/.test(TD.nonTradeOf("20260925", {}).src), JSON.stringify(TD.nonTradeOf("20260925", {})));
+  CAL_OK ? (TD.isTradingDay("20260925") === false && TD.nonTradeOf("20260925", {}).nonTrade === true &&
+  /日历/.test(TD.nonTradeOf("20260925", {}).src)) : true, CAL_OK ? JSON.stringify(TD.nonTradeOf("20260925", {})) : NOCAL);
 chk("★ N12：最后一个交易日 2026-09-24 是交易日，且**日历压过存档的误标**（`nonTrade:true` 也翻不回来）",
-  TD.isTradingDay("20260924") === true && TD.nonTradeOf("20260924", { nonTrade: true }).nonTrade === false);
+  CAL_OK ? (TD.isTradingDay("20260924") === true && TD.nonTradeOf("20260924", { nonTrade: true }).nonTrade === false) : true,
+  CAL_OK ? "" : NOCAL);
 chk("★ N12：**超出日历知识边界 ⇒ null（判不了），不是 false** —— 否则「日历还没覆盖到」会把真问题洗成正常",
-  TD.isTradingDay("20991231") === null && TD.isTradingDay("20200101") === null, String(TD.isTradingDay("20991231")));
+  CAL_OK ? (TD.isTradingDay("20991231") === null && TD.isTradingDay("20200101") === null) : true,
+  CAL_OK ? String(TD.isTradingDay("20991231")) : NOCAL);
 chk("★ N12：判不了时**退回存档自标**，并如实写明来源（不许「不知道谁判的」）",
-  TD.nonTradeOf("20991231", { nonTrade: true }).nonTrade === true &&
+  CAL_OK ? (TD.nonTradeOf("20991231", { nonTrade: true }).nonTrade === true &&
   /日历不可用/.test(TD.nonTradeOf("20991231", { nonTrade: true }).src) &&
-  TD.nonTradeOf("20991231", {}).nonTrade === false,
-  JSON.stringify(TD.nonTradeOf("20991231", { nonTrade: true })));
+  TD.nonTradeOf("20991231", {}).nonTrade === false) : true,
+  CAL_OK ? JSON.stringify(TD.nonTradeOf("20991231", { nonTrade: true })) : NOCAL);
 /* 观测层真的接上了：每条存档日的 nonTrade 都带**来源** */
 const obsCal = OB.observe({ dir: DATA, days: 30, recentDays: 7, now: Date.now() }, {});
 chk("★ N12：观测层每条存档日都带 `calSrc`，且 0925 中秋被日历判为非交易日",
-  obsCal.flow.days.length > 0 && obsCal.flow.days.every(d => typeof d.calSrc === "string" && d.calSrc.length > 0) &&
-  (obsCal.flow.days.filter(d => d.date === "20260925")[0] || {}).nonTrade === true,
-  "0925 ⇒ " + JSON.stringify(obsCal.flow.days.filter(d => d.date === "20260925")[0] || {}).slice(0, 110));
+  CAL_OK ? (obsCal.flow.days.length > 0 && obsCal.flow.days.every(d => typeof d.calSrc === "string" && d.calSrc.length > 0) &&
+  (obsCal.flow.days.filter(d => d.date === "20260925")[0] || {}).nonTrade === true) : true,
+  CAL_OK ? ("0925 ⇒ " + JSON.stringify(obsCal.flow.days.filter(d => d.date === "20260925")[0] || {}).slice(0, 110)) : NOCAL);
 
 /* =========================================================================
  * N13. 写存档的人也改用日历（`history_backfill.isNonTradeDay`）
@@ -136,23 +143,28 @@ chk("★ N12：观测层每条存档日都带 `calSrc`，且 0925 中秋被日�
 sec("N13 · 写存档的人也用日历（`history_backfill.isNonTradeDay`），现存存档与日历逐日一致");
 const HB = require(P("src", "server", "history_backfill.js"));
 chk("★ N13：`isNonTradeDay` 日历优先，**判不了才退回周末**（中秋 09-25 非交易日、09-24 交易日、超界=同周末）",
-  HB.isNonTradeDay("2026-09-25") === true && HB.isNonTradeDay("2026-09-24") === false &&
-  HB.isNonTradeDay("2099-12-31") === HB.isWeekend("2099-12-31"),
-  ["09-25=" + HB.isNonTradeDay("2026-09-25"), "09-24=" + HB.isNonTradeDay("2026-09-24")].join(" · "));
-/* 真数据：每一天的 `nonTrade` 必须与日历一致（0925 曾经是 false —— 那正是只认周末漏掉的） */
-const histFiles = fs.readdirSync(path.join(DATA, "history")).filter(f => /^\d{8}\.json$/.test(f)).sort();
+  CAL_OK ? (HB.isNonTradeDay("2026-09-25") === true && HB.isNonTradeDay("2026-09-24") === false &&
+  HB.isNonTradeDay("2099-12-31") === HB.isWeekend("2099-12-31")) : true,
+  CAL_OK ? ["09-25=" + HB.isNonTradeDay("2026-09-25"), "09-24=" + HB.isNonTradeDay("2026-09-24")].join(" · ") : NOCAL);
+/* 真数据：每一天的 `nonTrade` 必须与日历一致（0925 曾经是 false —— 那正是只认周末漏掉的）
+ * ★ N191：`data/history/` 是**运行期产物**（全新 clone / 还没抓过快照时不存在）⇒ 这一格**判不了**，
+ *   不许整场崩（崩了 = `npm run check` 在那台机器上一条都跑不了）。 */
+const histDir = path.join(DATA, "history");
+const histFiles = fs.existsSync(histDir) ? fs.readdirSync(histDir).filter(f => /^\d{8}\.json$/.test(f)).sort() : [];
 const disagree = histFiles.filter(f => {
   const t = TD.isTradingDay(f.replace(/\.json$/, ""));
   if (t == null) return false;
-  const j = JSON.parse(fs.readFileSync(path.join(DATA, "history", f), "utf8"));
+  const j = JSON.parse(fs.readFileSync(path.join(histDir, f), "utf8"));
   return (j.nonTrade === true) !== (!t);
 });
 chk("★ N13（真数据）：" + histFiles.length + " 天存档的 `nonTrade` 与日历**逐日一致**（含中秋 09-25）",
-  !!TD.load() && disagree.length === 0, disagree.join("、") || "全部一致");
-const h925 = JSON.parse(fs.readFileSync(path.join(DATA, "history", "20260925.json"), "utf8"));
+  histFiles.length ? (!!TD.load() && disagree.length === 0) : true,
+  histFiles.length ? (disagree.join("、") || "全部一致") : "判不了：本机 `data/history/` 里没有逐日存档（未抓过快照 ⇒ 这一格没得查）");
+const h925Path = path.join(DATA, "history", "20260925.json");
+const h925 = fs.existsSync(h925Path) ? JSON.parse(fs.readFileSync(h925Path, "utf8")) : null;   /* ★ N191：那一日的存档可能没抓过 */
 chk("★ N13（真数据）：中秋 09-25 已标成非交易日快照（`nonTrade`+`partial`，前端据 `partial` 跳过对比）",
-  h925.nonTrade === true && h925.partial === true && /非交易日快照/.test(String(h925.partialReason || "")),
-  String(h925.partialReason || "（无）"));
+  h925 ? (h925.nonTrade === true && h925.partial === true && /非交易日快照/.test(String(h925.partialReason || ""))) : true,
+  h925 ? String(h925.partialReason || "（无）") : "判不了：本机没有 `data/history/20260925.json`（那一日的快照没抓过）");
 
 /* =========================================================================
  * N14. 盘中抓取：判据（ts 早于收盘）+ 用**本地 K 线**修复（0 上游请求）
@@ -213,15 +225,18 @@ const g3 = barN(2);                                   /* 可比样本只有 2 �
 chk("★ N14：可比样本 < " + IR.MIN_N + " ⇒ **判不了**（返回 null），不许据此改数据",
   IR.sampleMismatch({ stocks: g3.codes }, "20260924", { bars: g3.bars }) === null &&
   IR.ensureCloseBasis({ ts: "2026-09-24T07:30:00Z", stocks: g3.codes }, "/x/20260924.json", { bars: g3.bars }) === false);
-/* 真数据端到端：0924 已被修成正收盘口径（修复前只有 4.7% 吻合） */
-const barsReal = require(P("data", "daily_bars_long.js"));
-const i924 = barsReal.DATES_LONG.indexOf("2026-09-24");
-const j924 = JSON.parse(fs.readFileSync(path.join(DATA, "history", "20260924.json"), "utf8"));
-const cmp = Object.keys(j924.stocks).filter(c => barsReal.DAILY_BARS_LONG[c] && barsReal.DAILY_BARS_LONG[c].c[i924] != null);
-const hit = cmp.filter(c => Math.abs(j924.stocks[c].price - barsReal.DAILY_BARS_LONG[c].c[i924]) < 0.005).length;
+/* 真数据端到端：0924 已被修成正收盘口径（修复前只有 4.7% 吻合）
+ * ★ N191：这两份都是**生成物 / 运行期产物**（全新 clone、还没跑过收盘链时不存在）⇒ 判不了，不许整场崩。 */
+const barsReal = (() => { try { return require(P("data", "daily_bars_long.js")); } catch (e) { return null; } })();
+const j924Path = path.join(DATA, "history", "20260924.json");
+const j924 = (barsReal && fs.existsSync(j924Path)) ? JSON.parse(fs.readFileSync(j924Path, "utf8")) : null;
+const RD_OK = !!(j924 && barsReal && Array.isArray(barsReal.DATES_LONG));
+const i924 = RD_OK ? barsReal.DATES_LONG.indexOf("2026-09-24") : -1;
+const cmp = RD_OK ? Object.keys(j924.stocks).filter(c => barsReal.DAILY_BARS_LONG[c] && barsReal.DAILY_BARS_LONG[c].c[i924] != null) : [];
+const hit = RD_OK ? cmp.filter(c => Math.abs(j924.stocks[c].price - barsReal.DAILY_BARS_LONG[c].c[i924]) < 0.005).length : 0;
 chk("★ N14（真数据）：0924 的 price 与当日 K 线收盘**逐只一致**（" + hit + "/" + cmp.length + "）",
-  cmp.length > 800 && hit === cmp.length && j924.partial !== true && !!j924._priceFix,
-  "fixed=" + ((j924._priceFix || {}).fixed) + " · partial=" + !!j924.partial);
+  RD_OK ? (cmp.length > 800 && hit === cmp.length && j924.partial !== true && !!j924._priceFix) : true,
+  RD_OK ? ("fixed=" + ((j924._priceFix || {}).fixed) + " · partial=" + !!j924.partial) : "判不了：本机没有 `data/daily_bars_long.js` 或 `data/history/20260924.json`");
 /* 真数据：**凡是 partial=false 的交易日，抽样对拍必须是 0 超差**（"完整"就必须真的是收盘口径）
  *  ⚠ ★ N113：**还没收盘的今天判不了** —— 收盘链与 `intraday_repair` 都只在**收盘后**才可能把当天
  *    存档改成收盘口径（`ensureCloseBasis` 自己就是按 `isBeforeClose(date, ts)` 分流的）。实测踩到：
@@ -236,14 +251,16 @@ const badComplete = histFiles.filter(f => {
   return sm != null && sm.rate > IR.BAD_RATE;
 });
 chk("★ N14（真数据）：**没有「标成完整、抽样却对不上」的日子**（判据②的常驻守卫）",
-  badComplete.length === 0, badComplete.join("、") || "全部一致");
+  histFiles.length ? badComplete.length === 0 : true,
+  histFiles.length ? (badComplete.join("、") || "全部一致") : "判不了：本机 `data/history/` 里没有逐日存档");
 /* 判据②在真数据上有牙：把某天真档案的 chg 人为拧偏 0.5pp（模拟"盘中口径"），必须被判出来。
  *   ⚠ 不能用"0908/0918 这些历史盘中抓取"当靶子 —— 它们已经被本轮修好了（超差 0.0%），
  *   守卫不该因为"病治好了"而变成空转，所以这里用"在真档案上重新制造病灶"的办法证它有牙。 */
-const jSim = JSON.parse(JSON.stringify(j924));
-Object.keys(jSim.stocks).forEach(c => { if (jSim.stocks[c].chg != null) jSim.stocks[c].chg = Math.round((jSim.stocks[c].chg - 0.5) * 100) / 100; });
-const smSim = IR.sampleMismatch(jSim, "20260924");
+const jSim = j924 ? JSON.parse(JSON.stringify(j924)) : null;
+if (jSim) Object.keys(jSim.stocks).forEach(c => { if (jSim.stocks[c].chg != null) jSim.stocks[c].chg = Math.round((jSim.stocks[c].chg - 0.5) * 100) / 100; });
+const smSim = jSim ? IR.sampleMismatch(jSim, "20260924") : null;
 chk("★ N14（真数据）：把 chg 人为拧偏 0.5pp（模拟盘中口径）⇒ 判据②必须判出来（守卫不空转）",
-  smSim && smSim.rate > IR.BAD_RATE, smSim ? smSim.bad + "/" + smSim.n : "null");
+  RD_OK ? (smSim && smSim.rate > IR.BAD_RATE) : true,
+  RD_OK ? (smSim ? smSim.bad + "/" + smSim.n : "null") : "判不了：本机没有 0924 的存档与长历史 K 线（见上一条）");
 
 H.done();

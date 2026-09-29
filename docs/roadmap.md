@@ -1387,3 +1387,50 @@ CLI 级虚拟仓库要不要建）；② 本轮**只改了"说法"，没改行�
 别把这些数字直接当成部署态缺陷；
 ② 全新 clone 上 `test_dashboard.js` 崩（`PUB` 兜底指仓库根）仍未修；
 ③ 三条待拍板（拆 `test_dashboard.js` / 逐维夹具常驻化 / CLI 级虚拟仓库）不变；④ 上游数据侧与第 46 轮 `failed` 不变。
+
+## 三百九十、**真 clone** 上量门禁：17 处违例 / **9 个套件崩** —— 结构性检查的靶子不许是"当日数据在不在"（N191）（2026-09-29）
+
+**观测（换了夹具：不再用 `DSH_DATA_DIR` 重定向，直接 `git clone --local` 一份真树）**：`node scripts/assert_counts.js` ⇒
+**17 处违例**、**9 个套件崩**（`dashboard`/`constraints`/`loop_calendar`/`loop_report`/`loop_cli`/`loop_ledger_facts`/
+`loop_cleanup`/`cyq`/`ai`）+ `test_futures` 112→110；`node scripts/lint.js` 另有 **4 处 claim 层假红**。
+⚠ 这比 N163 的"空数据根"表更完整（那时是 6 崩 + `cyq` 197→134）—— **重定向夹具会骗人**：它让子进程继承 `DSH_DATA_DIR`，
+而真 clone 是"连日历与台账都没有"（`git ls-files data` 实测只有 **3** 个跟踪文件）。
+
+**修了 5 处（全在**基线之外**的层：工具 / 套件 / 读数，没动任何基线）**：
+1. `scripts/check_requires.js` —— **工具自己的前提错了**：`test/test_picks.js:309` 的 `require("../data/daily_bars.js")`
+   指向的是**生成物**，却被判成"require 路径不存在"（＝搬迁漏改）。于是这条结构性检查在没生成数据的机器上失败，
+   `test_constraints.js` 崩、整个门禁跑不起来。改成：目标命中 `pack_deploy` 的**数据三表**且以 `data/` 开头 ⇒ 记一条 note、
+   **不算违例**（清单是唯一真相源，N183 的同一条纪律）；`src/*` 那几条（DATA 表里也有）**仍严格**。
+   实测：本仓 219 文件 / 400 处**逐字不变**、exit 0；clone 200 / 400、1 条 note、exit 0。
+   负向控制：种一个拼错的名字 `../data/daily_barz.js` ⇒ **仍 exit 1**（放行只认登记过的清单）。
+2. `test_loop_calendar.js` —— 4 处直接读**运行期产物**（`data/history/`、`data/history/20260925.json`、
+   `data/daily_bars_long.js`、交易日历）⇒ clone 上崩。现在"判不了就登记判不了"（日历缺 ⇒ N12/N13 共 7 个站点判不了）。
+   实测：本仓 **32 项全通过**、clone **32 项全通过**，两次 exit 0。
+3. `test_loop_ledger_facts.js` —— N100 那格直接读真 `data/loop_log.json` ⇒ clone 崩；改成读不到就判不了，
+   并把第二个 IIFE 里 `TD.dates()` 可能为 null 也一并 null-safe。实测：两态都 **76 项全通过**（文件 800 → **799** 行，
+   硬上限是 800 ⇒ 已经在刀口上，加行前先减行）。
+4. `test_cyq.js` —— clone 上「实调 buildCtx」判红：既无 `cyq_bars_long` 也无 `daily_bars_long` 时 `buildCtx` **根本不碰筹码**
+   ⇒ `cyqOk` 是 `undefined`（不是 `false`）。判不了 ⇒ 两态都 **198 项全通过**。
+5. `scripts/assert_counts.js` —— 判红时新增一句「**读法（N191）**」：把**机器没生成数据**与**断言被掏空**分开
+   （判据只看三个生成物在不在：`daily_bars.js` / `daily_bars_long.js` / `picks_data.js`）；**仍然 exit 1**（不放松门禁）。
+   常驻守卫 2 条进 `test_constraints.js`（97 → **100 项全通过**）。
+
+**实测（同一棵 clone，修前 → 修后）**：`17 → 13` 处违例、`9 → 6` 个套件崩；本仓 `npm run check` ⇒ **exit 0**。
+
+**没修，且分两类**：
+· **同类残留（可做）**：`test_dashboard.js:145`（`PUB` 兜底指仓库根 ⇒ `ENOENT …/fin_data.js`，load 期崩）、
+  `test_ai.js:75`（`.forEach` of undefined）、`test_loop_report.js:245`（`TD.dates()` 为 null ⇒ `.map` 崩）、
+  `test_loop_cli.js` 的「★ N98 对照」（读真台账 ⇒ `rootDirs.total=0` 判红）、`test_loop_cleanup.js` 3 项
+  （N96 对照要"有存档的真数据根"、N92 两条比真 `data/loop_briefs`/`dist`/`backups` 的文件名集合）、
+  `test_futures.js` 112→110。
+· **要人拍板（我没动）**：clone 上 `npm run lint` 的 4 处**claim 层假红** —— AGENTS.md 的 requires 219/实测 200、
+  ws-size 844/420 + 163MB/9MB + 95%/10%、`docs/deploy.md` 部署文件清单 **15/48 行**指向的文件不存在、
+  `sw.js` SHELL 里无法静态解析的条目集合变了。它们的靶子都是"**当日数据在不在**"，而这三类 claim 的松紧**写在基线里**
+  （`constraints --update` / `lint --baseline`）⇒ 按红线**不擅自改**。这也是 `test_constraints.js` 在 clone 上仍红的直接原因。
+
+**判据命令**：`git clone --local D:\dsh <tmp>` → 在该树里跑 `node scripts/assert_counts.js`（读那句「读法（N191）」与违例数）、
+`node scripts/check_requires.js`（note 与 exit 0）、`node test/test_loop_calendar.js` / `test_loop_ledger_facts.js` / `test_cyq.js`；
+本仓：`npm run check` ⇒ exit 0。
+
+**还剩什么**：① 上面"同类残留"6 个套件；② 4 处 claim 层假红需人拍板（改基线/claim，或正式把"结构门禁也要求数据齐全"写进文档）；
+③ 三条待拍板（拆 `test_dashboard.js` / 逐维夹具常驻化 / CLI 级虚拟仓库）不变；④ 上游数据侧与第 46 轮 `failed` 不变。

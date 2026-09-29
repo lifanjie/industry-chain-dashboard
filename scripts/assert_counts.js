@@ -111,6 +111,15 @@ function failEvidence(out, code) {
   return "套件**没打印 ✗ 行**（崩了/自己抛错？）⇒ 取末尾几行：\n      " + lines.slice(-4).map(l => l.trim()).join("\n      ");
 }
 
+/** ★ N191：把「本机没生成数据」与「断言被掏空」分开 —— 读这张表的人（运维/agent）必须先分清这两件事，
+ *  否则会把「数据没生成」当成代码缺陷去回滚。判据只看**生成物在不在**（别去猜套件的崩法，各套件不同）。
+ *  三类代表：快照 → 长历史 → 收盘链产物。纯函数（可离线单测）。 */
+function dataStateProblems(dir, exists) {
+  const need = ["daily_bars.js", "daily_bars_long.js", "picks_data.js"];
+  const ex = exists || (f => { try { return fs.existsSync(path.join(dir, f)); } catch (e) { return true; } });
+  return need.filter(f => !ex(f));
+}
+
 function main() {
   const args = process.argv.slice(2);
   const UPDATE = args.indexOf("--update") >= 0;
@@ -160,11 +169,19 @@ function main() {
   if (cmp.violations.length) {
     console.log("\n✗ 运行期断言数未过：" + cmp.violations.length + " 处违例");
     cmp.violations.forEach(v => console.log("  - " + v));
+    /* ★ N191：先说清「哪一类没跑通」—— 数据没生成 ≠ 断言被掏空（实测全新 clone：17 处违例 / 9 个套件崩）。 */
+    const miss = dataStateProblems(require(path.join(ROOT, "data_root.js")).DATA);
+    if (miss.length) {
+      console.log("\n⚠ 读法（N191）：本机数据根**缺生成物** [" + miss.join("、") + "] ⇒ 上面那些「没跑通／项数下降」" +
+        "里**有一部分是机器没生成数据**，不是「断言被掏空」。实测（全新 clone：`git ls-files data` 只有 3 个跟踪文件、" +
+        "其余 50 个是抓取/收盘链产物）：**17 处违例 / 9 个套件崩**；生成数据后同一棵树是 0 处违例。" +
+        "先把数据生成（`node src/server/close_chain.js`）或照 `deploy/ci.sh` 抬头那段前提办，再读这张表。");
+    }
     return 1;
   }
   console.log("✓ 运行期断言数未下降（" + Object.keys(cur).length + " 个套件；静态棘轮之外又挡了一层'运行期空转'）");
   return 0;
 }
 
-module.exports = { parseCount, suiteListFrom, compareRuntime, countWeakening, failEvidence, reasonOf };
+module.exports = { parseCount, suiteListFrom, compareRuntime, countWeakening, failEvidence, reasonOf, dataStateProblems };
 if (require.main === module) process.exit(main());

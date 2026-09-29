@@ -666,9 +666,13 @@ section("9. 不越界（允许进测量层，不许进决策层）");
     try {
       const ctx2 = PC.buildCtx(DATA, {});
       const hasLong = fs.existsSync(path.join(DATA, "cyq_bars_long.js"));
+      /* ★ N191：连输入都没有时（全新 clone：既无 cyq_bars_long 也无 daily_bars_long）`buildCtx` 根本不碰筹码
+       *   ⇒ `cyqOk` 是 undefined —— 那一格**判不了**，不许判红（红 = 门禁在那台机器上一条都跑不起来）。 */
+      const cyqInput = hasLong || fs.existsSync(path.join(DATA, "daily_bars_long.js"));
       chk("实调 buildCtx：有长历史时 cyqOk=true，缺/错位时 cyqOk=false 并有可读警告",
-        hasLong ? (ctx2.cyqOk === true && ctx2.cyqWarn === null) : (ctx2.cyqOk === false && !!ctx2.cyqWarn),
-        hasLong ? ("cyqOk=" + ctx2.cyqOk) : String(ctx2.cyqWarn));
+        !cyqInput ? true : (hasLong ? (ctx2.cyqOk === true && ctx2.cyqWarn === null) : (ctx2.cyqOk === false && !!ctx2.cyqWarn)),
+        !cyqInput ? "判不了：本机没有 `cyq_bars_long.js` / `daily_bars_long.js`（筹码那一栏没有输入）"
+          : (hasLong ? ("cyqOk=" + ctx2.cyqOk) : String(ctx2.cyqWarn)));
       /* ★ N190：无长历史时这条也要**登记站点**（否则项数 197→196，棘轮把"数据没生成"当成"断言被掏空"） */
       const CYQ_OK = !!ctx2.cyqOk;
       const T3 = fs.existsSync(path.join(DATA, "cyq_trend.js")) ? require(path.join(DATA, "cyq_trend.js")) : null;

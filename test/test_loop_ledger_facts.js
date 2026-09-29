@@ -330,12 +330,14 @@ chk("★ N100：**知识边界的算法只有一份**（`loop_ledger.calBoundary
   })(),
   (() => { const CB = require(P("src", "core", "loop_ledger.js")).calBoundary;
     return "周末用例=" + CB({ dates: ["2026-09-24"], gen: "2026-09-27T21:49:13+08:00" }) + " / 两空=" + JSON.stringify(CB({ dates: null, gen: null })); })());
+/* ★ N191：真台账是**运行期产物** ⇒ 全新 clone 上它不存在，原来直接 readFileSync ⇒ 整套件崩；判不了就登记判不了 */
+const realLed = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, "data", "loop_log.json"), "utf8")); } catch (e) { return null; } })();
 chk("★ N100：**真数据上不许假报** —— 真台账（最后一轮在周日晚）+ 真日历 ⇒ 这条**不报**；且**边界确实取了 `gen` 地平线**（真日历末日 `2026-09-24` 而 `gen` 是 `09-27` ⇒ 边界必须是 `20260927`，不是 `20260924`）—— 前半句防假报，后半句防「边界算法被改成只取日历末日」",
   (() => { const TD = require(P("src", "shared", "trading_days.js")), L = require(P("src", "core", "loop_ledger.js"));
+    if (!realLed) return true;                              /* 判不了：本机没有真台账（下面那格说明原因） */
     const real = TD.dates(), c = TD.load(false, path.join(ROOT, "data"));
     const bound = L.calBoundary({ dates: real, gen: c && c.gen });
-    const led = JSON.parse(fs.readFileSync(path.join(ROOT, "data", "loop_log.json"), "utf8"));
-    const lastAt = (led.rounds[led.rounds.length - 1] || {}).at;
+    const lastAt = (realLed.rounds[realLed.rounds.length - 1] || {}).at;
     const lastDay = String(real[real.length - 1]).replace(/\D/g, "");
     const horizon = (c && c.gen ? String(c.gen).slice(0, 10).replace(/\D/g, "") : "");
     return !!real && real.length > 0 && /^\d{8}$/.test(bound) &&
@@ -343,8 +345,9 @@ chk("★ N100：**真数据上不许假报** —— 真台账（最后一轮在�
       L.staleTradingItem(real, bound, lastAt, Date.now()) === null;  /* 真数据不假报 */
   })(),
   (() => { const TD = require(P("src", "shared", "trading_days.js")), L = require(P("src", "core", "loop_ledger.js"));
-    const real = TD.dates(), c = TD.load(false, path.join(ROOT, "data"));
-    return "真日历末日=" + real[real.length - 1] + " / gen=" + (c && c.gen) + " ⇒ 边界=" + L.calBoundary({ dates: real, gen: c && c.gen }) + "（不报 ✓）"; })());
+    const real = TD.dates() || [], c = TD.load(false, path.join(ROOT, "data"));   /* ★ N191：日历也可能没有（新机器） */
+    return "真日历末日=" + (real.length ? real[real.length - 1] : "（本机没有日历）") + " / gen=" + (c && c.gen) + " ⇒ 边界=" + L.calBoundary({ dates: real, gen: c && c.gen }) +
+      (realLed ? "（不报 ✓）" : "（判不了：本机没有 `data/loop_log.json` —— 运行期产物、不入版本）"); })());
 const oldRoot17 = path.join(tmp, "d17-old"), freshRoot17 = path.join(tmp, "d17-fresh");
 const mkRoot17 = (d, days) => {
   fs.mkdirSync(d, { recursive: true });

@@ -207,6 +207,7 @@ section("5b. 运行期断言数棘轮（assert_counts）—— 静态棘轮看�
   /* 为什么单独测：静态棘轮数 `chk(` 次数，拦不住 `if (false) chk(...)`／提前 return 这类**运行期空转**。
    * 这里把"解析 + 比较 + 防洗白"三件事都钉住，并防空转（基线必须真实存在且已接进 check）。 */
   const AC = require(path.join(DIR, "scripts", "assert_counts.js"));
+  const ACSRC = fs.readFileSync(path.join(DIR, "scripts", "assert_counts.js"), "utf8");
   chk("解析 `✓ 39 项通过`", AC.parseCount("  ✓ 39 项通过") === 39);
   chk("解析 `✓ 全部通过（578 项）`", AC.parseCount("✓ 全部通过（578 项）") === 578);
   chk("解析 `✓ 通过 197 项（全部通过）`", AC.parseCount("✓ 通过 197 项（全部通过）") === 197);
@@ -230,6 +231,12 @@ section("5b. 运行期断言数棘轮（assert_counts）—— 静态棘轮看�
     !AC.compareRuntime(rb, { "test/a.js": 12 }).notes.some(x => /偏松/.test(x)) &&
     !AC.compareRuntime(rb, { "test/a.js": 10 }).notes.some(x => /偏松/.test(x)) &&
     /\u504f\u677e/.test(fs.readFileSync(path.join(DIR, "scripts", "assert_counts.js"), "utf8")), "偏松提示在、正常/微升不提");
+  /* ★ N191：把「本机没生成数据」与「断言被掏空」分开 —— 这是**读表的人**（运维/agent）最容易搞错的一步。 */
+  chk("★ N191：数据根缺生成物 ⇒ 说得出**缺哪几个**（凭它把『机器没数据』与『断言被掏空』分开）",
+    AC.dataStateProblems("/x", () => true).length === 0 &&
+    JSON.stringify(AC.dataStateProblems("/x", f => f !== "picks_data.js")) === JSON.stringify(["picks_data.js"]));
+  chk("★ N191：门禁模式判红时**必须**印出那句读法（否则十几次违例会被当成代码缺陷去回滚）",
+    /读法（N191）/.test(ACSRC) && /dataStateProblems/.test(ACSRC), "看 assert_counts.js 的门禁分支");
   const abPath = path.join(DIR, "scripts", "assert_counts.json");
   const ab = fs.existsSync(abPath) ? JSON.parse(fs.readFileSync(abPath, "utf8")) : null;
   chk("★ 真实基线存在且 ≥9 个套件（<9 说明这套棘轮被拆过）", !!(ab && ab.counts && Object.keys(ab.counts).length >= 9),

@@ -1053,6 +1053,30 @@ node scripts/loop.js --list-actions
   互不相同且 ≥6 字（防"塞个 id 冒充 title"）。
   判据：`node test/test_loop_cleanup.js` ⇒ **28 项全通过**（18 → 21，N96 加 4 条 → 25，N97 加 3 条 → 28）；`node test/test_loop_cli.js` ⇒ **77 项全通过**；
   `npm run check` ⇒ exit 0（`test_loop_docs.js` §6 的字段契约不受影响 —— 它核的是**顶层**轮字段）。
+- **N191（**真 clone** 上量门禁：17 处违例 / **9 个套件崩** —— 结构性检查的靶子不许是"当日数据在不在"；2026-09-29）**：
+  夹具换了：不再用 `DSH_DATA_DIR` 重定向（那会让子进程继承同一个数据根，骗人），直接 `git clone --local` 一份真树再跑
+  `node scripts/assert_counts.js` ⇒ **17 处违例、9 个套件崩**（dashboard/constraints/loop_calendar/loop_report/loop_cli/
+  loop_ledger_facts/loop_cleanup/cyq/ai）+ `test_futures` 112→110；`node scripts/lint.js` 另有 **4 处 claim 层假红**
+  （N163 那张"空数据根"表只报了 6 崩 + `cyq` 197→134）。
+  修了 5 处（**全在基线之外**：工具 / 套件 / 读数）：
+  ① `scripts/check_requires.js` 的前提本身是错的 —— `test/test_picks.js:309` 的 `require("../data/daily_bars.js")` 指向
+     **生成物**却被判成"路径不存在"（＝搬迁漏改）⇒ 没生成数据的机器上这条结构性检查失败、`test_constraints.js` 崩。
+     改成：目标命中 `pack_deploy` 的**数据三表**且以 `data/` 开头 ⇒ note、不算违例（清单是唯一真相源）；
+     `src/*` 那几条仍严格。本仓 219/400 逐字不变 exit 0；clone 200/400 + 1 note exit 0；
+     负向控制：种一个拼错的 `../data/daily_barz.js` ⇒ **仍 exit 1**。
+  ② `test_loop_calendar.js`：4 处直接读运行期产物（`data/history/`、`…/20260925.json`、`data/daily_bars_long.js`、交易日历）
+     ⇒ 判不了就登记判不了（日历缺 ⇒ 7 个站点判不了）。两态都 **32 项全通过**。
+  ③ `test_loop_ledger_facts.js`：N100 那格直接读真 `data/loop_log.json` ⇒ 判不了；第二个 IIFE 里 `TD.dates()` 可能为 null
+     也一并 null-safe。两态都 **76 项全通过**（800 → **799** 行，硬上限 800）。
+  ④ `test_cyq.js`：既无 `cyq_bars_long` 也无 `daily_bars_long` 时 `buildCtx` **根本不碰筹码** ⇒ `cyqOk` 是 `undefined`
+     （不是 `false`），旧判据在 clone 上判红 ⇒ 改成判不了。两态都 **198 项全通过**。
+  ⑤ `scripts/assert_counts.js`：判红时多一句「**读法（N191）**」把"机器没生成数据"与"断言被掏空"分开
+     （只看 `daily_bars.js`/`daily_bars_long.js`/`picks_data.js` 在不在），**仍 exit 1**；`test_constraints.js` 加 2 条常驻守卫（97 → 100）。
+  实测（同一棵 clone）：**17 → 13 处违例、9 → 6 个套件崩**；本仓 `npm run check` ⇒ exit 0。
+  没修：同类残留 6 个（`test_dashboard.js:145` 的 `PUB` 兜底、`test_ai.js:75`、`test_loop_report.js:245` 的 `TD.dates()` null、
+  `loop_cli` 的 §N98 对照、`loop_cleanup` 的 3 项、`futures` 112→110）；**要人拍板**的是 clone 上 lint 的 4 处 claim 层假红
+  （AGENTS requires 219/200 · ws-size 844/420+163/9+95/10 · deploy.md 文件清单 15/48 行 · sw.js SHELL 条目集合）——
+  它们的靶子是"当日数据在不在"，而 claim 的松紧写在基线里（`constraints --update` / `lint --baseline`），按红线不擅自改。
 - **N190（数据"少一份"就少跑 62 条判据、还照印「全部通过」—— `test_cyq.js` 四个整段跳过闸门；2026-09-29）**：
   先量再改（N179 的重定向夹具，同一个套件三种数据状态）：真数据 **197 项**、部署口径（只带 `DATA`，
   缺 `cyq_trend/hist/长历史`）**159 项**、连 `cyq_data.js` 也没有时 **135 项**，**三次 exit 0 且都印「全部通过」**
