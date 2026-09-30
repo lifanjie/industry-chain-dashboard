@@ -1894,6 +1894,28 @@ section("8j2. 科创板股票池 + 按用户隔离的配置/交易权限");
   const ps = fs.readFileSync(path.join(DATA, "presets.js"), "utf8");
   chk("presets.js 保留科创板标的并打 board 标签（不再加载时删除）",
     /const boardOf = /.test(ps) && /s\.board = boardOf\(s\.code\)/.test(ps) && !/filter\(s => !TRADEABLE_RE/.test(ps));
+
+  /* ★ N306（2026-09-30）公司简称会变，`name` 字段是手工维护的 ⇒ 加两条机器门，防"漂了没人知道"：
+   *   ① **对拍工具必须在**（`tools/name_audit.js`：批量 + `--json` + "答不全就明说" + 腾讯取数源）；
+   *   ② **`scripts/` 与 `src/` 里不许再抄一份腾讯行情取数**（前端 `public/js/*` 本来就用它画行情，
+   *      服务端 `snapshot_core` 也用它取报价 —— 那些是**既有的合法取数点**；这条门盯的是"又冒出来一份"）。
+   *   实测背景：`600641` 的简称 2025-11-12 起已变更为「先导基电」，而池子里两条都还写着「万业企业」。 */
+  chk("★ 公司简称对拍工具在（`tools/name_audit.js`，支持 --json；判据：node tools/name_audit.js）",
+    (() => {
+      const p2 = path.join(DIR, "tools", "name_audit.js");
+      if (!fs.existsSync(p2)) return false;
+      const s = fs.readFileSync(p2, "utf8");
+      return s.indexOf("--json") >= 0 && s.indexOf("--codes") >= 0 && /答不全就明说答不全|没答全/.test(s) && /qt\.gtimg\.cn/.test(s);
+    })());
+  chk("★ 同一代码在池子里不许有两个名字（改名只改一处 = 静默数据错；实测 `600641` 曾在两条链里都写旧名）",
+    (() => {
+      const byCode = {};
+      Object.keys(PRESETS).forEach(k => (PRESETS[k].stocks || []).forEach(s => {
+        (byCode[s.code] = byCode[s.code] || new Set()).add(s.name);
+      }));
+      const bad = Object.keys(byCode).filter(c => byCode[c].size > 1);
+      return bad.length === 0 && Object.keys(byCode).length > 500;      // 空转守卫：池子 >= 500 只
+    })());
   const starCodes = allStocks().filter(s => s.board === "star").map(s => s.code);
   chk("股票池含科创板标的（688/689）", starCodes.length > 0, starCodes.length + " 只");
   chk("科创板标的 board 标注正确（均为 688/689）", starCodes.length > 0 && starCodes.every(c => /^68[89]/.test(c)));

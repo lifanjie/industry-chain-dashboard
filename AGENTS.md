@@ -1,8 +1,8 @@
 # AGENTS.md — 产业链每日监控看板（给 AI 助手的工作区约定）
 
 > 这份文件由 DSH 自动加载进每一轮上下文。目的只有一个：**别把时间花在噪音文件上**。
-> 工作树（**不含** `.git` / `node_modules`）实测 **870** 个文件 / **166** MB，其中 **95**% 的体积落在
-> `data/`+`archive/`+`backups/`+`dist/`+`history_quarantine/`；真正的源码/配置/测试/文档只有 **8** MB。
+> 工作树（**不含** `.git` / `node_modules`）实测 **887** 个文件 / **166** MB，其中 **95**% 的体积落在
+> `data/`+`archive/`+`backups/`+`dist/`+`history_quarantine/`；真正的源码/配置/测试/文档只有 **9** MB。
 > ⚠ 这组数**每天都在变**（`data/` 逐日追加、停车区随归档增删）⇒ **唯一实现是 `node scripts/ws_size.js`**，
 > 正文只引用它的输出；门禁按**带宽**盯着"量级跑偏或口径被悄悄换掉"（带宽写在 `scripts/constraints.js`
 > 的 `ws-size` / `ws-code-mb` 两条 claim 的 `tol` 里（±12/±2/±1，**只许收窄**）—— 别再往这一页抄一份数字），不抓每天的正常增长。

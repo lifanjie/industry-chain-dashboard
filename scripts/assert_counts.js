@@ -46,9 +46,15 @@ const reasonOf = (args) => { const h = (args || []).filter(a => String(a).indexO
 
 /** 从套件输出里解析"实际跑了多少项"（纯函数，可离线单测）。
  *  三套历史写法都要认：`✓ 39 项通过` / `✓ 全部通过（578 项）` / `✓ 通过 197 项（全部通过）`。
- *  ⚠ 取**最后一条**"含'项'且带 ✓/通过"的行 —— 摘要总在末尾，前面的分节行不能当结论。 */
+ *  ⚠ 取**最后一条**"含'项'且带 ✓/通过"的行 —— 摘要总在末尾，前面的分节行不能当结论。
+ *  ★ N306（2026-09-30 实测）：`test_loop_cli` 会把**夹具里模拟的中文日志**原样打印出来，其中一行是
+ *    `✗ 台账写入失败…（本轮结果只在内存里）` —— 它同时含"项"与"✗"，却**不是摘要**；
+ *    旧实现把它当成最后一条匹配行 ⇒ 匹配不到数字 ⇒ `parseCount` 返回 null ⇒ 整门误报「解析不出项数」。
+ *    ⇒ 排除"模拟日志"那一类行（`台账写入失败`/`本轮结果只在内存里`），它们永远不是套件摘要。 */
 function parseCount(out) {
-  const lines = String(out || "").split("\n").filter(l => /项/.test(l) && /✓|通过/.test(l));
+  const lines = String(out || "").split("\n")
+    .filter(l => /项/.test(l) && /✓|通过/.test(l))
+    .filter(l => !/台账写入失败|本轮结果只在内存里/.test(l));
   for (let i = lines.length - 1; i >= 0; i--) {
     const l = lines[i];
     const m = l.match(/通过\s*(\d+)\s*项/) || l.match(/(\d+)\s*项通过/) || l.match(/全部通过（\s*(\d+)\s*项/);

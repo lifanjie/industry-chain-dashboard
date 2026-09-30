@@ -1,9 +1,9 @@
 {
   "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
-  "updatedAt": "2026-09-30T12:45:00",
-  "reason": "N304：test/test_positions_http.js 14 → 22（补「老客户端裸数组」5 项 + 「中文字节在原子写里不许被改」3 项）",
+  "updatedAt": "2026-09-30T23:30:00",
+  "reason": "N306：test/test_dashboard.js 535 → 537（补两条守卫：公司简称对拍工具必须在 + 同一代码在池子里不许有两个名字）",
   "counts": {
-    "test/test_dashboard.js": 535,
+    "test/test_dashboard.js": 537,
     "test/test_dashboard_modules.js": 71,
     "test/test_sectors_verify.js": 60,
     "test/test_sina_flow.js": 28,

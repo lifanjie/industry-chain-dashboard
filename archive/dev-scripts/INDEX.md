@@ -75,6 +75,7 @@
 | `_pos_client_probe.js` | 一次性探针（2026-09-30）：**真 headless Chrome + 真 server.js** 验客户端那条"服务端回空不许覆盖本地"的守卫（11 项：本地 2 条 → 空数据根重启服务 → 本地仍 2 条 + 标脏 → 推回服务端恢复 2 条）。需要 Chrome/Edge；渲染面在本机 headless 下 `state` 未就绪 ⇒ 如实记"判不了"。 | 文档 1（`docs/roadmap.md` §四百九十三） |
 | `_pos_shape_probe.js` | 一次性探针（2026-09-30）：「**能 JSON.parse 但形状不对**」的持仓台账会不会静默回空（进而被下次保存覆盖）。9 条形状用例；修前 3 条泄漏、修后 0 条（裸数组/`accounts` 数组 ⇒ 迁移救回；未知对象/标量 ⇒ `.shapes-bad` 留证）。 | 文档 1（`docs/roadmap.md` §四百九十五） |
 | `_ledger_family_probe.js` | 一次性探针（2026-09-30）：把「读失败 ⇒ 当空 ⇒ 整份覆盖」这一族在**其余台账**上量一遍（`push_subs.json` 走真模块 · `memo.json` 走真 `server.js` 的 `/api/sync` · `alerts_log.json`）。修前 2 条泄漏（订阅被抹成 1 条、别的账号配置被清空），修后 9 项全过。 | 文档 1（`docs/roadmap.md` §四百九十六） |
+| `_apply_names.js` | 一次性改名器（2026-09-30）：把已核实的公司真改名写回 `data/presets.js` —— 前置约束是 `{name:"旧名", code:"代码"` 必须同时命中且命中数=1，改完逐条自证；**不做正则模糊匹配**。可作"下次改名怎么落盘"的范本。 | 文档 1（`docs/roadmap.md` §五百） |
 | `_ledger_src_diff.js` | 一次性：证"给 LEDGER_DEF.L24 补 source 字段"这次**内容改动**只动了这一个字段。 | 文档 3（`docs/P2_拆分与逐字节验证.md`、`docs/roadmap.md`…） |
 | `_ls_holdout.js` | 稳健性检验：把「距MA60 排序」这条唯一为正的改造，放到**训练段/留出段**上复核 | 代码 1（`public/js/picks_view.js`） · 文档 1（`docs/左侧交易改造方案.md`） |
 | `_ls_leftside.js` | 左侧交易（提前 1–2 天买在低位）候选规则实测 —— 以 002281 光迅科技为样本外check | 代码 1（`src/core/leftside_core.js`） · 文档 1（`docs/左侧交易改造方案.md`） |
