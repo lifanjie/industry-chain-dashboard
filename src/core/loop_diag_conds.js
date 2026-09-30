@@ -52,6 +52,10 @@ function flowSourceTruth(obs) {
     text: "逐行源=" + (row ? JSON.stringify(row) : "（未观测）") + "；文件级 flowSources=" + (file ? JSON.stringify(file) : "（未标）") +
       (mismatch ? "（⚠ **两者不一致 ⇒ 以逐行源为准**：文件级那格是生成器在补写 `mainFlowSrc` **之前**算的旧值 —— N249 已修生成侧，老存档不回溯重写）" : "") };
 }
+/** ★ N260：**"缺了一部分"的步骤** —— 顶层 `products.missing` 的判据是"这一**步**一个产物都没有"（`newest == null`），
+ *  于是"缺一半、另一半很新鲜"（实测 2026-09-30：只缺 `picks_data.js`、`picks_log.json` 是新的）**在诊断里一个字都没有**
+ *  —— 观测层其实记着（`items[].missing`），只是没人读。**唯一实现**：诊断的判据、标题、证据、动作都调它。 */
+const partialProducts = (obs) => (((obs || {}).products || {}).items || []).filter(x => (x.missing || []).length && x.newest != null);
 /* 非交易日快照（`nonTrade` 由 loop_observe.dayStats 判：存档自标 `nonTrade` 或自报 date 早于文件名） */
 const isNonTrade = (obs) => !!(obs.flowLatest && obs.flowLatest.nonTrade);
 /** ★ N213：`flow.carried` 的**判据分档** —— 日历说它是交易日 / 日历说是非交易日 / **日历只判不了、
@@ -108,4 +112,4 @@ function missingOldEvidence(obs) {
     : " —— 占比 <5% 且 <20 只 ⇒ 与「最近缺口」同一口径：**不打上游**（R6：越重试越封），停牌票 backfill 也补不到 ⇒ 只留证");
 }
 
-module.exports = { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowSourceTruth, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel };
+module.exports = { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowSourceTruth, partialProducts, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel };

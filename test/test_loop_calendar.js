@@ -524,4 +524,54 @@ chk("★ N259 负向（真数据根不许误报）：真根上 `sentiment` 是**
   "真根：notFile=" + JSON.stringify((realProd259.products || {}).notFile) + " · missing 含 sentiment=" + (((realProd259.products || {}).missing || []).indexOf("sentiment") >= 0) +
   " · marketLatest.notFile=" + ((realProd259.live.marketLatest || {}).notFile) + " · snapshotFail.count=" + (realProd259.live.snapshotFail || {}).count);
 
+/* =========================================================================
+ * N260. 某一步**缺了一部分**产物（其余新鲜）此前**一个字都不说**
+ *   实测（2026-09-30）：只缺 `picks_data.js` 而 `picks_log.json` 是新的 ⇒ 观测层记着 `items[].missing=["picks_data.js"]`，
+ *   但顶层 `products.missing` 只装"**整步**一个产物都没有"的步骤（`newest == null`）⇒ 诊断**一条链规则都不报**
+ *   （`ageDays` 用"现存最旧那个"= 日志，照样很新鲜）。⇒ 同一条规则收进来：全缺 blocker / **部分缺 warn**。
+ * ======================================================================= */
+sec("N260 · 某一步**缺了一部分**产物（其余新鲜）必须报出来：全缺是 blocker、部分缺是 warn（不许一个字都不说）");
+const mk260 = (drop) => {
+  const d = fs.mkdtempSync(path.join(TMD255, "loopcal260-"));
+  fs.mkdirSync(path.join(d, "history"), { recursive: true });
+  fs.writeFileSync(path.join(d, "history", "20260929.json"), JSON.stringify({ date: "2026-09-29", stocks: { A: { mainFlow: 1, mainFlowSrc: "eastmoney" } } }), "utf8");
+  PROD259.forEach(n => { if (drop.indexOf(n) < 0) fs.writeFileSync(path.join(d, n), "x", "utf8"); });
+  return d;
+};
+const PICKSPROD = ((STEPS255.filter(s => s.key === "picks")[0] || {}).products) || ["picks_data.js", "picks_log.json"];
+const mkIssue260 = (drop) => {
+  const d = mk260(drop), o = OB.observe({ dir: d, steps: STEPS255 }, { steps: STEPS255 });
+  const it = DG.diagnose(o, Object.assign({}, F.CTX_OK, { withPicks: false })).issues.filter(i => i.id === "chain.product-missing")[0];
+  try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+  return { o: o, it: it };
+};
+const half260 = mkIssue260(["picks_data.js"]), all260 = mkIssue260(PICKSPROD), none260 = mkIssue260([]);
+chk("★ N260：只缺 `picks_data.js`（其余新鲜）⇒ **必须报** `chain.product-missing`（**warn**，点名缺的是哪一个与哪一步），并带 `data.chain-step [picks]` 动作；①全缺仍是 **blocker** ②一个都不缺 ⇒ **不报**（两向都不许误伤）",
+  !!half260.it && half260.it.level === "warn" && /缺了一部分/.test(half260.it.title) && /`picks_data\.js`/.test(String(half260.it.evidence)) && /只跑了一半/.test(String(half260.it.evidence)) &&
+  half260.it.actions.some(a => a.action === "data.chain-step" && a.args.step === "picks") &&
+  /* ★ N260：`why` 也必须分档 —— 部分缺时说「从没成功过」会与同一格的证据自相矛盾（两向对照：全缺那一档**必须**说） */
+  half260.it.actions.every(a => !/从没成功过/.test(String(a.why))) && /只跑了一半/.test(String(half260.it.actions[0] && half260.it.actions[0].why)) &&
+  all260.it.actions.some(a => /从没成功过/.test(String(a.why))) &&
+  !!all260.it && all260.it.level === "blocker" && /一个都不存在/.test(all260.it.title) && !none260.it,
+  "只缺一个 ⇒ " + ((half260.it || {}).level || "无这条") + "·" + String((half260.it || {}).title || "").slice(0, 24) +
+  "；全缺 ⇒ " + ((all260.it || {}).level || "无这条") + "；一个都不缺 ⇒ " + (none260.it ? none260.it.level : "无这条"));
+/* ⚠ 台账那面**不许**再加「每步的 `missing`」：`test_loop_cleanup.js` §N96 正禁这一格（`products`/`missing` 逐条全发时投影 1277B → 2676B）。
+ *   上面那条断言里的 `evidence` 就是台账 `issues[].evidence` 的同一格里子（N95/N107 有全链路门）⇒ 机器面不缺这条事实。 */
+chk("★ N260 负向（真数据根不许误报，**三态都要成立**）：按本机真根的状态分档 —— ①产物齐全（整步缺失 0 且部分缺失 0）⇒ **不许**出现 `chain.product-missing`；②只有部分缺失（整步缺失 0）⇒ 只许 **warn** 且证据点名缺的产物；③有整步缺失（数据不全的夹具口径）⇒ **必须**报（那是真缺口，不是误报）。⚠ 第一版把「真根一定齐全」写死 ⇒ ②③两态当场红（`test_data_state_counts.js` §N196/N197 的三态项数不变量把它抓出来）",
+  (() => {
+    const rp = realProd259.products || {}, m = rp.missing || [];
+    const part = (rp.items || []).filter(x => (x.missing || []).length && x.newest != null);
+    const hit = DG.diagnose(realProd259, Object.assign({}, F.CTX_OK, { withPicks: false })).issues.filter(i => i.id === "chain.product-missing")[0];
+    if (!m.length && !part.length) return !hit;
+    if (!m.length) return !!hit && hit.level === "warn" && part.some(x => String(hit.evidence).indexOf(x.key) >= 0);
+    return !!hit;
+  })(),
+  (() => {
+    const rp = realProd259.products || {}, part = (rp.items || []).filter(x => (x.missing || []).length && x.newest != null);
+    const hit = DG.diagnose(realProd259, Object.assign({}, F.CTX_OK, { withPicks: false })).issues.filter(i => i.id === "chain.product-missing")[0];
+    return "真根：整步缺失=" + JSON.stringify(rp.missing || []) + " · 部分缺失=" + JSON.stringify(part.map(x => x.key)) + " · 本档诊断=" + (hit ? hit.level : "无这条");
+  })());
+
+/* ⚠ `H.done()` 会 `process.exit` ⇒ **它必须在本文件最后一句**。本轮实测踩过：N260 那一节被写在它后面 ⇒
+ *   三条新守卫**一条都没跑**（套件照样印「✓ 全部通过（58 项）」、exit 0）—— 判它的是 `test_loop_docs.js` §11。 */
 H.done();

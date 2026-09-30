@@ -1349,3 +1349,47 @@ require 的路径若**解析到已知源码模块**，就是源码不是数据�
 **还剩**：① `loop_verify.js` 的棘轮基线仍 207 ⇒ **偏松**（收紧要 `lint --baseline`，红线：先问人）；
 ② 「产物前进」的 `ok` 是否收紧成"全部产物都前进"（改回滚行为，需真实对照）；③ 服务进程仍跑旧代码（重启由用户决定）；
 ④ `assert-counts` 的 8 个偏松基线；⑤ 待人工三项（`ws-size` claim 改靶 / `--dry` 第三种"不可用"退出码 / 套件拆分基线）。
+
+## 四百五十五、某一步**缺了一部分**产物 ⇒ 链诊断**一个字都不说**；同轮我自己又造出 3 个真缺陷（N260）（2026-09-30）
+
+**症状**：`picks` 这一步的两个产物只写下一个（`picks_log.json` 新、`picks_data.js` 缺）时，观测层**一直记着**
+（每步 `missing` 早就在，`ageDays` 取"现存最旧那个"= 日志、照样很新鲜），但顶层 `products.missing` 只装
+「**整步**一个产物都没有」（`newest == null`）的步骤 ⇒ `chain.product-missing` 的 `when` 判不到 ⇒ **8 条诊断里一个字都不提**。
+
+**改前/改后实测**（探针 `D:\dsh-tmp-probe\n260.js`；改前那半是先把 HEAD 版 `loop_diag_rules.js`+`loop_diag_conds.js` **逐字节写回**再跑的，
+跑完再逐字节还原 —— 同一份夹具、同一个调用）：
+
+| 临时根的状态 | 改前 | 改后 |
+|---|---|---|
+| 一个都不缺 | `链诊断：（无）` | `（无）`（**不许误伤**） |
+| 只缺 `picks_data.js`（其余新鲜，`ageDays=0`） | **`（无）`** ← 本轮的缺陷 | **`warn:chain.product-missing`** |
+| `picks` 全部产物都缺（`ageDays=null`） | `blocker` | `blocker`（不许被放宽） |
+
+**改法**（**不新增规则** ⇒ 不动 `loop-rules` 那个 claim、不动 `test_loop.js` 的规则夹具）：
+`loop_diag_conds` 加 `partialProducts(obs)`（`missing.length && newest != null`）；`chain.product-missing` 的
+`when` = 整步全缺 **或** 有部分缺失；`levelOf` 分档：全缺 **blocker**（原文案不动）/ 部分缺 **warn**
+（标题「N 个步骤的产物**缺了一部分**（其余在用，所以行数/覆盖率都看不出来）」）；证据逐个点名缺的产物名 +
+「更像**上一次只跑了一半**」；`actions` 的 `why` **也分档**（说"从没成功过"会与同一条的证据自相矛盾）；动作仍 `data.chain-step:<step>`。
+
+**⚠ 同一轮被既有门抓出来的三个真缺陷（都是我自己造的）**：
+① **三条新守卫是死代码**：它们最初写在 `H.done()` **后面**，而 `done()` 里是 `process.exit` ⇒ **一条都没跑**，
+输出照样是「✓ 全部通过（58 项）」+ `exit 0` —— 与"真跑了且全过"**逐字相同**。修：`H.done()` 移回最后一句；并补**常驻守卫**
+`test_loop_docs.js` §11（**12 套**环路套件的最后一个 `H.done()` 之后不许再出现 `chk(`/`sec(`，且每套都必须真带 `H.done()`；
+负向对照：`done` 挪到断言前 / 整份没有 `done` ⇒ 都判失败）⇒ 该套 25 → **27 项**。
+② **投影体积政策**：我顺手把每步的 `missing` 加进 `loop_obs_facts` 的 `products.items[]` ⇒ 第一次跑全门时
+`test_loop_cleanup.js` §N96 **当场红**（那条门正禁这一格：逐条全发 1277B → 2676B）。**不改门**：改回"机器面看 `issues[].evidence`"
+（N95/N107 契约），把这条取舍写进 `loop_obs_facts` 注释与方案 §七 形状块的 `★ N260` 注。
+③ **真根负向对照写死了"真根一定产物齐全"** ⇒ `test_data_state_counts.js` §N196/N197 的**三态**里 ②未生成 / ③部署口径**两态红**
+（那两态本来就缺产物）。修成**按真根状态分档**：①齐全 ⇒ 不许出现；②只有部分缺失 ⇒ 只许 warn 且证据点名；③有整步缺失 ⇒ 必须报（真缺口必须报）。
+三态实测 **60 项 / exit 0 逐态一致**。
+
+**判据/证据**：`node test/test_loop_calendar.js` ⇒ **60 项全通过**（58 → +2；两向对照：部分缺 ⇒ warn+点名+动作、
+全缺 ⇒ blocker、一个都不缺 ⇒ 无这条）；`DSH_DATA_DIR=<②未生成夹具> / <③部署夹具>` 各 ⇒ **60 项 / exit 0**（三态同项数）；
+`node test/test_loop_docs.js` ⇒ **27 项**；真数据根 `--dry` ⇒ **8 条（blocker 0 / warn 4 / info 4）**、`chain.product-missing` **无这条**
+（真根 `products.missing=[]`、部分缺失 `[]`）；`lint` ✓（`loop_diag_rules.js` 262 行仍在容差内）· `npm run check` ⇒ **退出码 0**。
+`npm run loop:status` ⇒ 台账 **49 轮**、`needsHuman` 5 项（与上一轮同档，本轮未执行任何动作）。
+
+**还剩**：① 服务进程（pid 15140 / 8008）仍跑旧代码（26 个源文件比它新，`stale=true`）—— 重启由用户决定；
+② `data/picks_data.js` 偏旧 ⇒ 计划里那条 `data.chain-step [picks]` **等不出来**（台账第 35/36/49 轮都被它自己的收盘窗口挡下），
+要在收盘后真跑一轮才会生效；③ 待人工三项（`ws-size` claim 改靶 / `--dry` 第三种"不可用"退出码 / 套件拆分基线）
+与 ④ `assert-counts` 的偏松基线（含 `test_loop_calendar.js 32→60`）—— 都要 `--update`/`--baseline`，红线：先问人。

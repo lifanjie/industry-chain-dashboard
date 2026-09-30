@@ -416,4 +416,29 @@ const cleanWording = (diag, brief, row) => {
     cleanWording('title: () => "门禁探针全绿、工作区干净"', "- 门禁探针：全绿", "| 15 | `repo.clean` | gate | info | 门禁探针全绿且工作区干净 | 无 |") === false);
 }
 
+/* =========================================================================
+ * 11. ★ N260 · 套件的**最后一句必须是 `H.done()`**（`done()` 里是 `process.exit`）
+ *   本轮实测踩过：N260 那三条新守卫被写在 `H.done()` **后面** ⇒ 一条都没跑，
+ *   而输出照样是「✓ 全部通过（58 项）」+ 退出码 0 —— 与"真跑了且全过"**逐字相同**。
+ *   判据只认"真跑过"：最后一个 `H.done()` 之后不许再出现 `chk(` / `sec(`。
+ * ======================================================================= */
+const scanDone = (src) => {
+  const m = [...String(src).matchAll(/^[ \t]*H\.done\(\);$/gm)];
+  if (!m.length) return { ok: false, why: "没有 H.done()" };
+  const tail = String(src).slice(m[m.length - 1].index);
+  const after = (tail.match(/\b(?:chk|sec)\(/g) || []).length;
+  return { ok: after === 0, why: after + " 处断言/分节在 H.done() 之后" };
+};
+{
+  const names = SUITES.concat(["test_loop_docs.js"]);
+  const pairs = names.map(n => [n, fs.readFileSync(P("test", n), "utf8")]);
+  const dead = pairs.filter(x => !scanDone(x[1]).ok);
+  chk("★ N260：**12 套**环路套件一个都不许把断言写在 `H.done()` 之后（那些断言是**死代码**，而输出与「全过」逐字相同）；每套都必须真带 `H.done()`（防「扫了个空文件也算过」）",
+    names.length >= 12 && dead.length === 0,
+    "套件 " + pairs.length + " 个 · 有问题：" + (dead.length ? dead.map(x => x[0] + "（" + scanDone(x[1]).why + "）").join(" ") : "0 个"));
+  chk("★ N260 负向（守卫不许空转）：把 `H.done();` 挪到断言**之前**（正是本轮真实踩到的形态）⇒ 同一个扫描器必须判失败；挪回最后一句 ⇒ 判通过；整份没有 `done()` ⇒ 也是失败",
+    scanDone("H.done();\nchk(1);").ok === false && scanDone("sec(1);\nchk(1);\nH.done();").ok === true && scanDone("chk(1);").ok === false,
+    "done 在前=" + scanDone("H.done();\nchk(1);").why + " · done 在最后=" + scanDone("sec(1);\nchk(1);\nH.done();").ok + " · 没有 done=" + scanDone("chk(1);").why);
+}
+
 H.done();

@@ -11,7 +11,7 @@
  * ==========================================================================*/
 "use strict";
 /* ★ N122：规则用的叶子小工具的唯一实现在 `loop_diag_conds.js`（这里只 require 回来用）。 */
-const { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowSourceTruth, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel } = require("./loop_diag_conds.js");
+const { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowSourceTruth, partialProducts, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel } = require("./loop_diag_conds.js");
 /* ★ N115：探活结果的**唯一文案源**在 `loop_health.js`。 */
 const { healthProbeText } = require("./loop_health.js");
 /* ★ N131：动作面（明细 → 白名单动作 id 的翻译）在 `loop_diag_actions.js`。 */
@@ -120,15 +120,27 @@ const RULES = [
   /* ---------------- 生产链路：收盘链产物 ---------------- */
   {
     id: "chain.product-missing", focus: "data", level: "blocker",
-    when: (obs) => !!(obs.products && obs.products.missing.length),
-    title: (obs) => obs.products.missing.length + " 个收盘链步骤的产物**一个都不存在**",
+    /* ★ N260：**"缺了一部分"也要报** —— 顶层 `products.missing` 的判据是「这一**步**一个产物都没有」（`newest == null`），
+     *   于是"缺一半、另一半很新鲜"（实测：只缺 `picks_data.js`、`picks_log.json` 是新的）**在诊断里一个字都没有**
+     *   —— 观测层其实记着（`items[].missing`），只是没人读。⇒ 全缺仍 **blocker**、**部分缺降为 warn**（同一条规则、同款动作）。 */
+    when: (obs) => !!(obs.products && (obs.products.missing.length || partialProducts(obs).length)),
+    levelOf: (obs) => (obs.products.missing.length ? "blocker" : "warn"),
+    title: (obs) => (obs.products.missing.length
+      ? obs.products.missing.length + " 个收盘链步骤的产物**一个都不存在**"
+      : partialProducts(obs).length + " 个步骤的产物**缺了一部分**（其余在用，所以行数/覆盖率都看不出来）"),
     /* ★ N243：**不许把观测不到的原因写成结论** —— 旧文案写「这些步骤本轮大概率报过 error」，而环路**没有**
      *   链的运行结果（观测面只有产物 mtime）⇒ "报错"是猜的，读的人会去翻一场不存在的 error。把边界说清。
      *   ⚠ N259 第一版在这里加过「存在但不是文件 ⇒ 按没有产物算」，**当场在真根误报一个 blocker**（`data/sentiment/`
      *   就是合法的目录产物）⇒ 撤销：非文件只**登记**（见 `chain.product-stale` 与投影），不改"存在/缺失"的判据。 */
     evidence: (obs) => obs.products.missing.map(k => stepLabel(obs, k) + "(" + k + ")").join("、") +
-      " —— ⚠ 这是「**这个步骤从来没有过产物**」，**不是**「本轮报过 error」的判据：循环**看不到**链的运行结果（观测面只有产物 mtime）；要看 error 得去读链自己的输出",
-    actions: (obs) => obs.products.missing.map(k => ({ action: "data.chain-step", args: { step: k }, why: "产物缺失 = 该步从没成功过（⤷ 为什么没成，循环看不到）" }))
+      (partialProducts(obs).length ? (obs.products.missing.length ? "；另有 " : "") + "**缺了一部分**的：" +
+        partialProducts(obs).map(x => stepLabel(obs, x.key) + "(" + x.key + ") 缺 " + x.missing.map(n => "`" + n + "`").join("、")).join("、") : "") +
+      (obs.products.missing.length
+        ? " —— ⚠ 这是「**这个步骤从来没有过产物**」，**不是**「本轮报过 error」的判据：循环**看不到**链的运行结果（观测面只有产物 mtime）；要看 error 得去读链自己的输出"
+        : " —— ⚠ 「缺了一部分」更像**上一次只跑了一半**（有一个产物落盘、另一个没有）：重跑该步后看缺的那个有没有出现；这**不是**「本轮报过 error」的判据（观测面只有产物 mtime）"),
+    /* ★ N260：`why` 也分档 —— 部分缺时说「从没成功过」会与**同一条**的 evidence 自相矛盾（那是"跑了一半"，不是"没跑过"）。 */
+    actions: (obs) => obs.products.missing.concat(partialProducts(obs).map(x => x.key)).map(k => ({ action: "data.chain-step", args: { step: k },
+      why: obs.products.missing.indexOf(k) >= 0 ? "产物缺失 = 该步从没成功过（⤷ 为什么没成，循环看不到）" : "产物**缺了一部分** = 该步上一次大概率只跑了一半（其余产物还在用）" }))
   },
   {
     id: "chain.product-stale", focus: "data", level: "warn",

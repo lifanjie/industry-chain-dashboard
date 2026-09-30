@@ -334,7 +334,9 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   ★ N257：`server` 还有 `dirsUnreadable`/`filesUnreadable` = 扫源码时被**静默跳过**的目录/文件数（>0 ⇒ `stale:false` **不是结论**，由规则 `server.stale` 报「判不了」）；
   ★ N259：`live` 的 `marketLatest` 多一格 `notFile`（名字在但那**不是文件** ⇒ 不是"快照新鲜"）；`snapshotFail.count` 为 `null` = **读不到**（别当 0 条）；
   ★ N259：`products` 多一格 `notFile`（**非普通文件**的产物名 —— ⚠ **只登记不改判据**：真根 `data/sentiment/` 是合法的**目录**产物，
-  第一版把非文件一律当"没有产物"⇒ 当场在真根误报一个 `chain.product-missing` blocker）
+  第一版把非文件一律当"没有产物"⇒ 当场在真根误报一个 `chain.product-missing` blocker）；
+  ★ N260：顶层 `missing` 只装「**整步**一个产物都没有」（`newest == null`）的步骤；「缺了**一部分**（其余新鲜）」由规则
+  `chain.product-missing` 在**诊断**里点名（台账面上那半条事实在 `issues[].evidence` 里 —— `items[]` **有意不装**每步的 `missing`，见 §九 N260）；
   `{at, recentDays, history{dates, first, last, scanned, coverage{days, trading, covered, nonTrade, missing}},
   flow{dates, scanned, maxRows, gaps, errors, daysWithGaps[{date, rows, missing, carried, nonTrade, calSrc}], gapDates, errorDates},
   latest{date, rows, missing, carried, carriedCrossDay, carriedFrom, src, nonTrade, calSrc}|null,
@@ -1111,6 +1113,30 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N260（某一步**缺了一部分**产物 ⇒ 诊断**一个字都不说**；⚠ 同一轮我自己又造出两个真缺陷（死断言 / 三态红），都由既有门抓出来；2026-09-30）**：
+  ① 症状：`picks` 的两个产物只写下一个（`picks_log.json` 新、`picks_data.js` 缺）时，观测层**记着**
+  （每步 `missing` 一直在，`ageDays` 取"现存最旧那个"=日志、照样很新鲜），但顶层 `products.missing` 只装「**整步**一个产物都没有」
+  （`newest == null`）⇒ `chain.product-missing` 的 `when` 判不到 ⇒ **8 条诊断里一个字都不提**。
+  ② **改前/改后实测**（同一探针 `D:\dsh-tmp-probe\n260.js`，改前那半是把 HEAD 版 `loop_diag_rules.js` + `loop_diag_conds.js` 逐字节写回后跑的）：
+  只缺 `picks_data.js` ⇒ 改前 `链诊断：（无）`、改后 **`warn:chain.product-missing`**；全缺 ⇒ 前后都是 `blocker`；一个都不缺 ⇒ 前后都无。
+  ③ 修法（**不新增规则**）：`loop_diag_conds` 加 `partialProducts(obs)`（`missing.length && newest != null`）；
+  `chain.product-missing` 的 `when` = 整步全缺 **或** 有部分缺失；全缺仍是 **blocker**（原文案），部分缺是 **warn**
+  （标题「N 个步骤的产物**缺了一部分**（其余在用，所以行数/覆盖率都看不出来）」、证据逐个点名缺的产物 + 「更像**上一次只跑了一半**」）；
+  动作 `data.chain-step:<step>`。
+  ④ ⚠ **`items[].missing` 有意不进投影**（`loop_obs_facts`）：`test_loop_cleanup.js` §N96 正**禁**这一格
+  （逐条全发 1277B → 2676B 的体积政策），那条门在本轮第一次跑全门时**当场把这一版打红**——**不改门**，
+  改回"机器面看 `issues[].evidence`"（N95/N107 契约）：
+  我把这条取舍写进 `loop_obs_facts` 的注释与 §七 形状块的 `★ N260` 注里。
+  ⑤ ⚠ **本轮我自己造的第二个真缺陷**：三条新守卫最初写在 `H.done()` **后面** —— 而 `done()` 里是 `process.exit`
+  ⇒ 它们**一条都没跑**，输出照样是「✓ 全部通过（58 项）」+ exit 0（与"真跑了且全过"**逐字相同**）。
+  修：`H.done()` 移回最后一句（58 → **60 项**），并补常驻守卫 `test_loop_docs.js` §11
+  （**12 套**环路套件的最后一个 `H.done()` 之后不许再出现 `chk(`/`sec(`，且每套都必须真带 `H.done()`；
+  负向对照：`done` 挪到断言前 / 整份没有 `done` ⇒ 都判失败）⇒ 该套 25 → **27 项**。
+  ⑥ ⚠ **第三个**：真根负向对照把「真根一定产物齐全」写死 ⇒ **三态口径**（`test_data_state_counts.js` §N196/N197）里
+  ②未生成 / ③部署口径两态**当场红**（那两态本来就缺产物）。修成**按真根状态分档**：①齐全 ⇒ 不许出现；
+  ②只有部分缺失 ⇒ 只许 warn 且证据点名；③有整步缺失 ⇒ 必须报。三态实测 **60 项 / exit 0 逐态一致**。
+  ⑦ 判据：`test_loop_calendar.js` 58 → **60 项全通过**；真根 `--dry` **8 条（blocker 0 / warn 4 / info 4）**、
+  本档诊断 `无这条`（真根 `missing=[]`、部分缺失 `[]`）；`lint` ✓ · **`npm run check` 退出码 0**。
 - **N259（`statSync` 不查 `isFile()`：live 面把**目录**读成"快照 0 秒前"、失败清单读不到却报"0 条"；⚠ 我第一版还在真根误报过一个 blocker；2026-09-30）**：
   ① 实测：把产物名**建成目录** ⇒ 旧实现 `live.marketLatest` 报「快照 **0 秒前**」（假新鲜）、
   `snapshot_fail.txt`（目录）读不到却报「未归档失败清单 **0 条**」（假零）——两处都是 `fs.statSync` 对目录同样成功 + 没查 `isFile()`。

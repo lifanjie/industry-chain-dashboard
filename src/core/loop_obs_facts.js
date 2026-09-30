@@ -41,7 +41,9 @@ function obsFacts(obs, steps) {
     latest: fl ? { date: fl.date, rows: fl.rows, missing: fl.missing, carried: fl.carried, carriedCrossDay: fl.carriedCrossDay == null ? null : fl.carriedCrossDay, carriedFrom: fl.carriedFrom || {}, src: fl.src || {}, nonTrade: !!fl.nonTrade, calSrc: fl.calSrc || null } : null,   /* ★ N249：搬移**看来源日**（同日继承 vs 跨日）；★ N250：`src` = **逐行**口径分布（文件级的 `flowSources` 可能与它矛盾，见 `flowSourceTruth`） */
     products: { steps: Array.isArray(steps) ? steps.length : 0,
       /* ⚠ 每条只留 `key/label/ageDays/lagDays/newest/oldestKey`（★ N234 加 `oldestKey`：`ageDays` 现在取最旧那个产物，必须能点名是哪一个）：`products`（文件名清单）是**步骤表**里的静态内容、
-       *   `missing` 下面已有整段 —— 实测逐条全发 **2676B**（13 步），只留这几格降到 **1277B**。 */
+       *   `missing` 下面已有整段 —— 实测逐条全发 **2676B**（13 步），只留这几格降到 **1277B**。
+       *   ★ N260 有意**没有**把每步的 `missing` 加进来：`test_loop_cleanup.js` §N96 正**禁**这一格（体积政策），
+       *   而「哪一步缺了哪一半」在台账里由 `issues[].evidence` 照实点名（N95/N107 契约）⇒ 机器面并不缺这条事实。 */
       items: ((o.products && o.products.items) || []).map(it => ({ key: it.key, label: it.label, ageDays: it.ageDays == null ? null : it.ageDays, lagDays: it.lagDays == null ? null : it.lagDays, newest: it.newest || null, oldestKey: it.oldestKey || null })),
       missing: (o.products && o.products.missing) || [], notFile: (o.products && o.products.notFile) || [], stale: (o.products && o.products.stale) || [], lagging: (o.products && o.products.lagging) || [] },   /* ★ N259：`notFile` = **非普通文件**的产物名（真根 `data/sentiment/` 是合法目录产物 ⇒ 只登记，不改"存在/缺失"判据） */
     live: { marketLatest: (lv.marketLatest && { ageSec: lv.marketLatest.ageSec, size: lv.marketLatest.size, notFile: !!lv.marketLatest.notFile }) || null,
