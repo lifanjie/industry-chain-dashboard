@@ -1264,3 +1264,25 @@ L4 红（8 行带失败字样）⇒ 印「共 8 行 · 前 3 条 · **另有 5 �
 
 **归档**：加完本节后主文件到 **1497 / 1500 行**（只剩 3 行）⇒ `node scripts/archive_roadmap.js --keep=40 --apply`，
 **1497 → 1264 行**（11 节逐字节进 `docs/roadmap/2026-Q3-9.md`，该分片 1688 → 1910 行，仍低于单片上限 2500）。
+
+## 四百七十、投影里「哪几步落后」**不带参照** ⇒ 只读 JSON 的人没法解读（N275）（2026-09-30）
+
+**症状（真台账实测）**：第 **31–36 轮**的 `obs.products.lagging` 记着 6–7 个步骤名，而投影里**没有 `newestKey`**
+⇒ 读那份 JSON 的人只能看到"这几步落后"，**不知道相对于谁**（`参照=undefined`，6/19 轮非空）。丢参照的读数等于没读数。
+
+**改法**：`loop_obs_facts` 的 `products` 补两格 —— **`newestKey`**（`lagging` 的**参照步骤**）与 **`laggingPending`**
+（落后里**窗口还没开**的那些，N267 —— 机器面同样缺这半条事实）。两格都是单值 / ≤13 键的数组 ⇒ **不违 §N96 的体积政策**
+（实测投影 `products` 段 **2069 B**，`test_loop_cleanup.js` §N96 仍绿）。文档 §七 形状块同批更新（含 ★N275 注）。
+
+**判据/证据**：`node test/test_loop_calendar.js` ⇒ **78 项全通过**（76 → +2，§N275）：
+投影的 `newestKey`/`laggingPending` 与观测**逐字同源**、`laggingPending ⊆ lagging`、**只要 `lagging` 非空参照就必须点得出来**
+（守卫的靶子正是"有落后却没参照"那种形状）；**负向对照**：老形状的 obs（没有这两格）⇒ 投影给 `null`/`[]`（**判不了**，不许编一个参照）且**不满足**上面那条判据。
+`test_loop_docs.js` §7 的**逐层形状对拍**当场把两处配套要求逼出来：文档形状块 + 合成基准 `base139`（都补上后 27 项全绿）。
+真根实测：`lagging=["bars","index","events","history","picks","leftside","sentiment","cyq"] · 参照=futuresBars · 等窗口=同上`。
+相邻面全绿：cleanup 41 · report 111 · cli 77 · round 81 · safety 80 · ledger_view 100 · loop 58 · manual 49 · regressions 97 · `lint` ✓ · **`npm run check` 退出码 0**。
+
+**还剩**：① **语义变过的字段**（读老记录时注意）仍只在代码注释与 §九 里散着：`ageDays`（N234 起取**最旧**那个产物）、
+`converged`（A7 起还要"无 blocker"，第 1 轮是旧定义 —— 实测 `converged=true` 而 `blocker=1`）、`products.lagging`（N262/N267 起参照点变了）
+⇒ 值得单独一轮把它们列进 §七 契约并加守卫；② `picks_data.js` 3.4 天没导出的历史原因仍要等一次**收盘后**的链跑；
+③ 源头那句「服务可能已停止」等你批准 `sw.js` CACHE + `constraints:update`；④ 服务进程仍跑旧代码；
+⑤ 待人工三项 + `assert-counts` 偏松基线（含 `test_loop_calendar.js 32→78`）—— 要 `--update`/`--baseline`，红线：先问人。

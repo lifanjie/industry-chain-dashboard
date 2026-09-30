@@ -348,10 +348,13 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   第一版把非文件一律当"没有产物"⇒ 当场在真根误报一个 `chain.product-missing` blocker）；
   ★ N260：顶层 `missing` 只装「**整步**一个产物都没有」（`newest == null`）的步骤；「缺了**一部分**（其余新鲜）」由规则
   `chain.product-missing` 在**诊断**里点名（台账面上那半条事实在 `issues[].evidence` 里 —— `items[]` **有意不装**每步的 `missing`，见 §九 N260）；
+  ★ N275：`products` 还带 **`newestKey`**（`lagging` 的**参照步骤**）与 **`laggingPending`**（落后里**窗口还没开**的那些，N267）——
+  实测真台账第 **31–36 轮**：`products.lagging` 有 6–7 步、而投影里**没有 `newestKey`** ⇒ 只读 JSON 的人**没法解读**"落后"是相对于谁；
+  丢参照的读数等于没读数（这两格都是单值/≤13 键的数组，不违 §N96 的体积政策）。
   `{at, recentDays, history{dates, first, last, scanned, coverage{days, trading, covered, nonTrade, missing}},
   flow{dates, scanned, maxRows, gaps, errors, daysWithGaps[{date, rows, missing, carried, nonTrade, calSrc}], gapDates, errorDates},
   latest{date, rows, missing, carried, carriedCrossDay, carriedFrom, src, nonTrade, calSrc}|null,
-  products{steps, items[{key, label, ageDays, lagDays, newest, oldestKey}], missing, notFile, stale, lagging},
+  products{steps, items[{key, label, ageDays, lagDays, newest, oldestKey}], missing, notFile, stale, lagging, newestKey, laggingPending},
   live{marketLatest{ageSec, size, notFile}, snapshotFail{count}}, health{level, headline}|null,
   server{started, at, pid, port, alive, codeFiles, newer, newestMs, newest, newerList, dirsUnreadable, filesUnreadable, stale}|null,
   thresholds{staleWarnDays, staleErrDays, lagWarnDays}}`
@@ -1124,6 +1127,15 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N275（投影里「哪几步落后」**不带参照** ⇒ 只读 JSON 的人没法解读；2026-09-30）**：
+  ① 实测真台账第 **31–36 轮**：`obs.products.lagging` 记着 6–7 个步骤名，而投影里**没有 `newestKey`** ⇒ 读者只看到"这几步落后"、
+  **不知道相对于谁**（6/19 轮非空）—— 丢参照的读数等于没读数。
+  ② 改法：`loop_obs_facts` 的 `products` 补 **`newestKey`**（参照步骤）+ **`laggingPending`**（落后里**窗口还没开**的那些，N267）；
+  两格是单值 / ≤13 键数组 ⇒ 不违 §N96 的体积政策（投影 `products` 段 2069 B，§N96 仍绿）。文档 §七 形状块同批更新。
+  ③ 判据：`test_loop_calendar.js` §N275（76 → **78 项全通过**）：与观测**逐字同源**、`laggingPending ⊆ lagging`、
+  **`lagging` 非空时参照必须点得出来**；**负向对照**：老形状 ⇒ `null`/`[]`（判不了，不许编参照）且不满足该判据。
+  `test_loop_docs.js` §7 逐层形状对拍把配套的两处（文档形状块 + 合成基准 `base139`）逼出来 ⇒ 都补上后 27 项全绿。
+  相邻面全绿（cleanup 41 / report 111 / cli 77 / round 81 / safety 80 / ledger_view 100 / loop 58 / manual 49 / regressions 97）；`lint` ✓ · **`npm run check` 退出码 0**。
 - **N274（L4 深验红了**一个字都不印** —— L2 印 3 行、L3 印「共 N 行 + 样例 + 另有 M 行」，只有 L4 只剩 `exit 1；命中文件 …`；2026-09-30）**：
   ① 症状：`verifyDeep` 的失败详情不含任何输出 ⇒ 读的人看不出为什么红（⚠ 真台账里 L4 只出现过 1 次、还是「`--deep` 未开 ⇒ 跳过」⇒ 这是**前瞻性**的一条，如实记）。
   ② 改法：抽 `loop_verify.failRead(out, cap)`（**唯一实现**，L3/L4 共用）：`共 N 行**带失败字样**的输出（匹配行数，不是失败条数；完整输出只在本轮控制台、台账与证据包都不存）：前 cap 条 + …另有 M 行未列出`；

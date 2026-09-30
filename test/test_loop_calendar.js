@@ -760,6 +760,24 @@ chk("★ N272 负向（守卫不许空转）：那条记录**不是这一次写�
   "旧记录 ⇒ " + rOld272.status + " · detail=" + String(rOld272.detail).slice(0, 74));
 try { fs.rmSync(dRec272, { recursive: true, force: true }); fs.rmSync(dOld272, { recursive: true, force: true }); fs.rmSync(dNo272, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
+/* =========================================================================
+ * N275. 投影里「哪几步落后」此前**不带参照** —— 实测真台账第 31–36 轮：`products.lagging` 有 6–7 步，
+ *   而 `newestKey` 不在投影里 ⇒ 只读 JSON 的人不知道"落后"是**相对于谁**。丢参照的读数等于没读数。
+ * ======================================================================= */
+sec("N275 · 投影里「哪几步落后」必须带上**参照**（`newestKey`）与「窗口还没开」那一半（`laggingPending`）");
+const OF275 = require(P("src", "core", "loop_obs_facts.js"));
+const obsR275 = OB.observe({ dir: DATA, steps: CC267.STEPS, now: Date.now() }, { steps: CC267.STEPS });
+const pr275 = OF275.obsFacts(obsR275, CC267.STEPS).products, raw275 = obsR275.products;
+chk("★ N275：投影的 `newestKey`/`laggingPending` 与观测**同源**（逐字相等），且**只要 `lagging` 非空，参照就必须点得出来**（实测真台账第 31–36 轮正是「有 6–7 步落后、却没有参照」那种不可解读的读数）",
+  pr275.newestKey === (raw275.newestKey || null) && JSON.stringify(pr275.laggingPending || []) === JSON.stringify(raw275.laggingPending || []) &&
+  (pr275.laggingPending || []).every(k => (pr275.lagging || []).indexOf(k) >= 0) &&
+  ((pr275.lagging || []).length ? pr275.newestKey != null : true),
+  "真根：lagging=" + JSON.stringify(pr275.lagging) + " · 参照=" + pr275.newestKey + " · 等窗口=" + JSON.stringify(pr275.laggingPending));
+chk("★ N275 负向（守卫不许空转）：**老形状**的 obs（没有这两格）⇒ 投影必须给 `null`/`[]`（**判不了**，不许编一个参照出来），且那种形状**不满足**上面那条判据",
+  (() => { const p = OF275.obsFacts({ products: { steps: 1, items: [], missing: [], notFile: [], stale: [], lagging: ["bars"] } }, [{ key: "bars", products: [] }]).products;
+    return p.newestKey === null && JSON.stringify(p.laggingPending) === "[]" && !((p.lagging || []).length ? p.newestKey != null : true); })(),
+  "老形状 ⇒ newestKey=null / laggingPending=[]（判不了 ≠ 有参照）");
+
 /* ⚠ `H.done()` 会 `process.exit` ⇒ **它必须在本文件最后一句**。本轮实测踩过：N260 那一节被写在它后面 ⇒
  *   三条新守卫**一条都没跑**（套件照样印「✓ 全部通过（58 项）」、exit 0）—— 判它的是 `test_loop_docs.js` §11。 */
 H.done();

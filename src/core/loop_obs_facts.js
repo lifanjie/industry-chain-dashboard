@@ -45,7 +45,11 @@ function obsFacts(obs, steps) {
        *   ★ N260 有意**没有**把每步的 `missing` 加进来：`test_loop_cleanup.js` §N96 正**禁**这一格（体积政策），
        *   而「哪一步缺了哪一半」在台账里由 `issues[].evidence` 照实点名（N95/N107 契约）⇒ 机器面并不缺这条事实。 */
       items: ((o.products && o.products.items) || []).map(it => ({ key: it.key, label: it.label, ageDays: it.ageDays == null ? null : it.ageDays, lagDays: it.lagDays == null ? null : it.lagDays, newest: it.newest || null, oldestKey: it.oldestKey || null })),
-      missing: (o.products && o.products.missing) || [], notFile: (o.products && o.products.notFile) || [], stale: (o.products && o.products.stale) || [], lagging: (o.products && o.products.lagging) || [] },   /* ★ N259：`notFile` = **非普通文件**的产物名（真根 `data/sentiment/` 是合法目录产物 ⇒ 只登记，不改"存在/缺失"判据） */
+      missing: (o.products && o.products.missing) || [], notFile: (o.products && o.products.notFile) || [], stale: (o.products && o.products.stale) || [], lagging: (o.products && o.products.lagging) || [],
+      /* ★ N275：**`lagging` 必须带上它的参照** —— 只发"哪几步落后"而不发"相对谁落后"，机器面上那句话**没法解读**
+       *   （实测真台账第 31–36 轮：`products.lagging` 有 6–7 步，而 `newestKey` 不在投影里 ⇒ 读的人不知道比的是谁）。
+       *   `laggingPending` 同理（★ N267 起：落后里**窗口还没开**的那些不是掉队）—— 一格数组、≤13 个键，不违 §N96 的体积政策。 */
+      newestKey: (o.products && o.products.newestKey) || null, laggingPending: (o.products && o.products.laggingPending) || [] },   /* ★ N259：`notFile` = **非普通文件**的产物名（真根 `data/sentiment/` 是合法目录产物 ⇒ 只登记，不改"存在/缺失"判据） */
     live: { marketLatest: (lv.marketLatest && { ageSec: lv.marketLatest.ageSec, size: lv.marketLatest.size, notFile: !!lv.marketLatest.notFile }) || null,
       snapshotFail: (lv.snapshotFail && { count: lv.snapshotFail.count == null ? null : lv.snapshotFail.count }) || null },   /* ★ N259：`notFile` = 名字在但那不是文件；`snapshotFail.count` 为 `null` = **读不到**（不是 0 条） */
     health: o.health ? { level: o.health.level, headline: o.health.headline || null } : null,
