@@ -1302,3 +1302,37 @@ N262 只把 `alerts` 那个运行期状态步骤请出了参照点，**这条结
 **还剩**：① 上面那条（`chain.step-lag` 与服务每 5 分钟触发的链 + 各步窗口守卫）；
 ② 源头措辞要等上面的开闸批准；③ `chain.product-stale` 对运行期状态步骤仍只补注；④ 服务进程仍跑旧代码；
 ⑤ 待人工三项 + `assert-counts` 偏松基线（含 `test_loop_manual_cli.js 31→40`）—— 要 `--update`/`--baseline`，红线：先问人。
+
+## 四百六十二、`chain.step-lag` 报的 8 步「掉队」其实是**在等窗口**（服务每 5 分钟触发一条链 ⇒ 带收盘守卫的步骤必然落在后面）（N267）（2026-09-30）
+
+**症状（生产实测）**：每轮 `--dry` 都报 `chain.step-lag`：**8 个步骤**落后「最新链产物」≥1.5 天，并给出 **8 个 `data.chain-step` 重跑动作**
+（全量 10 / 计划 10 / data 8）。扎根查清：`server.js:1318` 的 `snap.startServerSnapshot({… 每次快照成功后跑一遍收盘链})`
+⇒ **服务每 5 分钟（`SNAPSHOT_INTERVAL` 默认 5）触发一整条收盘链**；实测 `2026-09-30T01:29:37Z` 那一轮只刷新了
+`character_data.js`/`backtest_data.js`/`futures_bars.js`（无收盘窗口的三步），而带收盘守卫（本地 ≥15:05，自报 `未到收盘时间`）的
+**9 步**（bars/index/events/history/picks/leftside/sectors/sentiment/cyq）秒过 ⇒ 它们的产物停在 1.7 天前。
+⇒ 「落后」这件事**是真的**，但成因是**在等窗口**，而它发出的 8 个重跑动作**只会 SKIP**（台账第 35/36/49 轮 `data.chain-step:picks` 已实测自报「未到收盘时间」）。
+
+**改法（数据驱动，不写死步骤名）**：
+① `close_chain.STEPS` 给这 9 步声明 **`window: "close"`**（含义写在表头：与各步自己的守卫同口径，本地 ≥15:05）；
+② `loop_observe.scanProducts`：`items[].window` + `pendingWindow`（`window==="close"` 且本地 <15:05），并输出 `laggingPending`（= `lagging` ∩ 等窗口的那些）；
+③ `chain.step-lag`：`levelOf` ⇒ 落后里**只要有一个窗口已开**就是 warn，**全在等窗口**就降为 **info**；标题/证据逐个点名「**在等窗口**」；
+`actions` **只给窗口已开的那几个**（全在等窗口 ⇒ **0 动作**）。⚠ 事实一项不丢：issue 照旧报出来（info），只是不再假装是掉队、也不再发注定 SKIP 的动作。
+
+**判据/证据**：`node test/test_loop_calendar.js` ⇒ **68 项全通过**（64 → +4）：
+10:00（窗口没开）⇒ **info / 0 动作**、标题与证据都写「在等窗口」；同一夹具把时钟挪到 **16:00** ⇒ **warn / 2 个动作**（真信号不许被降档吃掉）；
+**无窗口**的步骤落后（10:00）⇒ 照旧 warn + 给它动作（规则没被关掉）；**声明与守卫不许漂**（声明的每一步的模块含 require 闭包必须真含
+`未到收盘时间`，自己模块里含该守卫的步骤必须都声明 —— `picks` 的守卫在 `picks_build.js`、`alerts` 的闭包也能扫到它，所以反向只看自己的模块）；
+真根负向（**三态都成立**）：`laggingPending ⊆ lagging` 且每个 `pendingWindow` 的步骤 `window` 真是 `close`。
+三态夹具各 **68 项 / exit 0**。**真根 `--dry` 计划 10 → 1（data 1）**，只剩那条**真的**超期项（`chain.product-stale [picks]`：`picks_data.js` 已 **3.35 天**没更新）。
+相邻面全绿：`test_loop.js` 58 · `test_loop_cli.js` 77 · `test_loop_report.js` 111 · `test_loop_ledger_view.js` 100 · `test_loop_round.js` 81 · `test_loop_safety.js` 80 · `lint` ✓ · **`npm run check` 退出码 0**。
+⚠ 行数纪律：`close_chain.js` **288 = 基线 283 + 5**（贴死）⇒ 9 处声明全部写在同一行内（净 +0）；`loop_observe.js` **241 = 236 + 5**（贴死）⇒ 同样净 +0。
+
+**⚠ 本轮全门红过一次（偶发，已按纪律重跑整门）**：第一次 `npm run check` 在 `test_dashboard.js` §N238 那条（1880 行：
+「`init(dir)` 生效：键落在传入目录 + 不留 `.tmp*` + 新私钥解出 32 字节」）红了 **1 项（522/523）**；**第二次整门全绿**（3364 行），
+单跑该套件也 **523 项全绿**（复现 1/1 次未再现）。**而判不了是哪一半红的** —— 那条的 detail 只印 `KEY_FILE` / 传入目录 / 目录清单、
+**不印新键长度**，正是 N244 给**它旁边那条**（1899 行）补过的诊断性缺口。⇒ 下一轮候选：把「逐项印」补到 1880 那条上（判据一个字不放松）。
+
+**还剩**：① **`test_dashboard.js` §N238（1880 行）的诊断性缺口**（全门里偶发红过 1 次，detail 不印新键长度 ⇒ 判不了是哪一半；N244 已给它旁边那条补过）—— **下一轮首要候选**；
+② 源头那句「服务可能已停止」仍等开闸批准（改 `snapshot_health.js` 要升 `sw.js` CACHE + `constraints:update`）；
+② `chain.product-stale` 对运行期状态步骤仍只补注、不改判据；③ `data/chain.product-stale [picks]`——`picks_data.js` 3.35 天没更新是**真问题**，但它的动作在盘中同样会 SKIP（要不要一起按窗口降档，需单独一轮）；
+④ 服务进程仍跑旧代码；⑤ 待人工三项 + `assert-counts` 偏松基线（含 `test_loop_calendar.js 32→68`）—— 要 `--update`/`--baseline`，红线：先问人。

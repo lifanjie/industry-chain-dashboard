@@ -51,7 +51,7 @@ const VAL = n => {
  *   run(mod, dir, o)  实际动作
  *   async     是否是 Promise（决定是否 await）
  *   retry     是否套服务端同款有限重试（只在真失败时重试，守卫命中不重试）
- *   products  这一步产出的文件（跑完核对 mtime，让"跑了但没落盘"看得见）
+ *   products  这一步产出的文件（跑完核对 mtime，让"跑了但没落盘"看得见）；★ N267：`window: "close"` = 这一步的守卫要求**本地 ≥15:05**（自报「未到收盘时间」）⇒ **盘中的链触发不会让它动**，别把它读成「掉队」
  *   why       为什么排在这个位置 —— 顺序约束全部写在这里，不写在别处
  * ------------------------------------------------------------------------- */
 const STEPS = [
@@ -62,28 +62,28 @@ const STEPS = [
 
   { key: "bars", label: "日线缓存（浏览器 61/21 + 服务端 640 长历史）", module: "../fetch/bars_fetch.js", async: true, retry: true,
     run: (m, dir, o) => m.refresh(dir, o),
-    products: ["daily_bars.js", "daily_bars_long.js"],
+    products: ["daily_bars.js", "daily_bars_long.js"], window: "close",
     why: "链的地基：index/events/history/picks/backtest/cyq 全都要它，且必须是**当天**的" },
 
   { key: "index", label: "指数基准（index_bars.js）", module: "../fetch/index_fetch.js", async: true, retry: true,
     run: (m, dir, o) => m.refresh(dir, o),
-    products: ["index_bars.js"],
+    products: ["index_bars.js"], window: "close",
     why: "★ 必须早于 picks：picks 的 vsIndex / theme 直接读它；末根与日线不同日时面板会**如实降级为不可用**" },
 
   { key: "events", label: "事件与催化（解禁/龙虎榜/大宗/调研/预告/两融/披露）", module: "../fetch/events_fetch.js", async: true, retry: true,
     run: (m, dir, o) => m.refresh(dir, o),
-    products: ["events_data.js"],
+    products: ["events_data.js"], window: "close",
     why: "早于 picks/leftside：夜间作战单的「规避提示」与左侧预告都读它" },
 
   { key: "history", label: "多日对比数据包（history_recent.js）", module: "./history_export.js", async: false, retry: false,
     run: (m, dir, o) => m.refresh(dir, o),
-    products: ["history_recent.js"],
+    products: ["history_recent.js"], window: "close",
     why: "★ 必须晚于 bars：它用当天最新存档生成，否则对比榜停在手动导出的那天；" +
       "★ 必须早于 picks：选股的资金项要判「连续净流入」" },
 
   { key: "picks", label: "选股连榜（picks_log.json + picks_data.js）", module: "../core/picks_core.js", async: false, retry: false,
     run: (m, dir, o) => m.refresh(dir, Object.assign({}, o)),
-    products: ["picks_data.js", "picks_log.json"],
+    products: ["picks_data.js", "picks_log.json"], window: "close",
     why: "★ 链里最重的一步（峰值约 2.5–2.9GB，见文件头内存说明），且必须晚于 bars/index/history 三步" },
 
   { key: "leftside", label: "左侧清单（leftside_watch.json）", module: "../core/leftside_core.js", async: false, retry: false,
@@ -92,7 +92,7 @@ const STEPS = [
       const PC = require("../core/picks_core.js");
       return m.refresh(dir, Object.assign({}, o, { buildCtx: PC.buildCtx, panelDays: PC.panelDays }));
     },
-    products: ["leftside_watch.json"],
+    products: ["leftside_watch.json"], window: "close",
     why: "★ 必须晚于 picks：pack.leftside 由 picks 的 exportData 写进 picks_data.js，这一步只刷 json" },
 
   { key: "backtest", label: "信号体检（backtest_data.js）", module: "../core/backtest_core.js", async: false, retry: false,
@@ -102,17 +102,17 @@ const STEPS = [
 
   { key: "sectors", label: "板块/两融/北向/温度计（sectors_data.js）", module: "../fetch/fetch_sectors.js", async: true, retry: true,
     run: (m, dir, o) => m.refresh(dir, o),
-    products: ["sectors_data.js", "north_long.js"],
+    products: ["sectors_data.js", "north_long.js"], window: "close",
     why: "★ 必须早于 sentiment（后者读它冻当天截面）；限流时板块列表会**逐列表沿用上一份**而不是抹掉" },
 
   { key: "sentiment", label: "情绪/资金面逐日存档（sentiment/YYYYMMDD.json）", module: "../fetch/sentiment_archive.js", async: false, retry: false,
     run: (m, dir, o) => m.refresh(dir, Object.assign({}, o)),
-    products: ["sentiment"],
+    products: ["sentiment"], window: "close",
     why: "冻结「只有当前截面」的输入；自带一天一写守卫，重复跑是幂等的" },
 
   { key: "cyq", label: "筹码分布（cyq_data/trend/hist + 长历史）", module: "../fetch/cyq_fetch.js", async: true, retry: true,
     run: (m, dir, o) => m.refresh(dir, o),
-    products: ["cyq_data.js", "cyq_trend.js", "cyq_hist.js", "cyq_bars_long.js"],
+    products: ["cyq_data.js", "cyq_trend.js", "cyq_hist.js", "cyq_bars_long.js"], window: "close",
     why: "自带「≥15:05 且当天未生成」守卫：盘中那根 K 线换手率没走完，当日筹码增量会偏小" },
 
   { key: "futuresBars", label: "期货日线归档（futures_bars.js）", module: "../fetch/futures_bars_fetch.js", async: true, retry: true,

@@ -611,6 +611,57 @@ chk("★ N262 负向（真数据根 / 三态都要成立）：真根的**参照�
   (realProd259.products.lagging || []).indexOf("alerts") < 0,
   "真根：live=" + JSON.stringify(realProd259.products.live) + " · 参照=" + realProd259.products.newestKey + " · lagging=" + JSON.stringify(realProd259.products.lagging));
 
+/* =========================================================================
+ * N267. `chain.step-lag` 的「落后」在**窗口没开**时不是掉队
+ *   实测（2026-09-30 09:5x）：`server.js` 每次快照成功后（默认每 **5 分钟**）就触发一整条收盘链，
+ *   而带收盘守卫的 9 步会自报「未到收盘时间」秒过 ⇒ 它们**必然**落在参照点后面，规则却报 8 步「掉队」+ 8 个重跑动作
+ *   （发了也只会 SKIP：台账第 35/36/49 轮已实测）⇒ 判定降档 info + 不发动作，但**照旧报出来**（事实不丢）。
+ * ======================================================================= */
+sec("N267 · 收盘窗口没开的「落后」不是掉队：降档 info + **不发重跑动作**（窗口开了照旧 warn + 动作）");
+const CC267 = require(P("src", "server", "close_chain.js"));
+const STEPS267 = [{ key: "z", label: "无窗口步", products: ["z.js"] },
+  { key: "bars", label: "日线", products: ["bars.js"], window: "close" },
+  { key: "cyq", label: "筹码", products: ["cyq.js"], window: "close" }];
+const obs267 = (hour, oldKeys) => {
+  const d = new Date(); d.setHours(hour, 0, 0, 0);
+  const now = d.getTime();
+  const mk = (n, key) => ({ p: path.join(F.DIR, n), content: "x", mtime: oldKeys.indexOf(key) >= 0 ? now - 3 * F.DAY : now - 60000 });
+  return OB.scanProducts(F.DIR, STEPS267, { now: now }, { fs: F.memFs([mk("z.js", "z"), mk("bars.js", "bars"), mk("cyq.js", "cyq")]) });
+};
+const iss267 = (o) => DG.diagnose(F.dayObs({ products: o }), F.CTX_OK).issues.filter(i => i.id === "chain.step-lag")[0];
+const before267 = iss267(obs267(10, ["bars", "cyq"])), after267 = iss267(obs267(16, ["bars", "cyq"])), nowin267 = iss267(obs267(10, ["z"]));
+chk("★ N267：本地 **10:00**（窗口没开）+ 两个 `window:\"close\"` 步骤落后 ⇒ 判定必须降为 **info**、**一个重跑动作都不许发**，且标题与证据都点名「在等窗口」；同一份夹具把时钟挪到 **16:00**（窗口已开）⇒ 仍是 **warn** 且**两个动作都要发**（真信号不许被这次降档吃掉）",
+  before267.level === "info" && before267.actions.length === 0 && /在等窗口/.test(before267.title) && /在等窗口/.test(before267.evidence) &&
+  obs267(10, ["bars", "cyq"]).laggingPending.join(",") === "bars,cyq" &&
+  after267.level === "warn" && after267.actions.length === 2 && after267.actions.every(a => a.action === "data.chain-step"),
+  "10:00 ⇒ " + before267.level + " / " + before267.actions.length + " 个动作 ｜ 16:00 ⇒ " + after267.level + " / " + after267.actions.length + " 个动作");
+chk("★ N267：**没有窗口**的步骤落后（10:00）⇒ 照旧 **warn** 且给它动作（不许借这次降档把整条规则关掉）",
+  nowin267.level === "warn" && nowin267.actions.some(a => a.args.step === "z") && !/在等窗口/.test(nowin267.title),
+  "无窗口步落后 ⇒ " + nowin267.level + " / " + JSON.stringify(nowin267.actions.map(a => a.args.step)));
+chk("★ N267（声明与守卫**不许漂**）：声明的每一步的模块**（含 require 闭包）**必须真含「未到收盘时间」那句（`picks` 的守卫在 `picks_build.js`、不在 `picks_core.js`）；反过来，**自己模块里**含该守卫的步骤必须都在声明集里（`alerts` 的闭包也能扫到 `picks_build`，所以反向只看**自己的模块**，不误报）",
+  (() => {
+    const scan = (file, depth, own, seen) => {
+      if (seen[file] !== undefined) return seen[file];
+      let txt = ""; try { txt = fs.readFileSync(file, "utf8"); } catch (e) { return (seen[file] = false); }
+      if (/未到收盘时间/.test(txt)) return (seen[file] = true);
+      if (own || depth >= 3) return (seen[file] = false);
+      const reqs = txt.match(/require\("(\.[^"]+)"\)/g) || [];
+      return (seen[file] = reqs.some(r => scan(path.resolve(path.dirname(file), r.slice(9, -2)), depth + 1, false, seen)));
+    };
+    const modOf = s => CC267.resolveStepModule(s.module);
+    const declared = CC267.STEPS.filter(s => s.window === "close").map(s => s.key);
+    const anyG = CC267.STEPS.filter(s => scan(modOf(s), 0, false, {})).map(s => s.key);
+    const ownG = CC267.STEPS.filter(s => scan(modOf(s), 0, true, {})).map(s => s.key);
+    return declared.length === 9 && declared.every(k => anyG.indexOf(k) >= 0) && ownG.every(k => declared.indexOf(k) >= 0);
+  })(),
+  "声明 " + CC267.STEPS.filter(s => s.window === "close").length + " 步：" + CC267.STEPS.filter(s => s.window === "close").map(s => s.key).join(","));
+chk("★ N267 负向（真数据根 / 三态都要成立）：`laggingPending` 必须是 `lagging` 的**子集**，且每个 `pendingWindow` 的步骤 `window` 都真是 `close`（缺产物时同样成立 —— 不许把无关步骤也算成「在等窗口」）",
+  (() => { const o = OB.observe({ dir: DATA, steps: CC267.STEPS, now: Date.now() }, { steps: CC267.STEPS });
+    return (o.products.laggingPending || []).every(k => (o.products.lagging || []).indexOf(k) >= 0) &&
+      (o.products.items || []).filter(x => x.pendingWindow).every(x => x.window === "close");
+  })(),
+  "真根：laggingPending=" + JSON.stringify(OB.observe({ dir: DATA, steps: CC267.STEPS, now: Date.now() }, { steps: CC267.STEPS }).products.laggingPending));
+
 /* ⚠ `H.done()` 会 `process.exit` ⇒ **它必须在本文件最后一句**。本轮实测踩过：N260 那一节被写在它后面 ⇒
  *   三条新守卫**一条都没跑**（套件照样印「✓ 全部通过（58 项）」、exit 0）—— 判它的是 `test_loop_docs.js` §11。 */
 H.done();

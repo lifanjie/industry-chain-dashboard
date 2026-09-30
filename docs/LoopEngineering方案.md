@@ -114,7 +114,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | 6 | `chain.product-missing` | data | blocker | `STEPS` 里某步的产物一个都不存在 | `data.chain-step:<key>` |
 | 7 | `chain.product-stale` | data | warn | 产物 mtime ≥ 3 天 | `data.chain-step:<key>` |
 | 8 | `chain.product-ancient` | data | blocker | 产物 mtime ≥ 7 天（链实际上没在跑） | `data.chain-step:<key>` |
-| 9 | `chain.step-lag` | robust | warn | 某步产物落后"最新产物" > 1.5 天 ⇒ 链内有步骤掉队（★ N262：参照点**只取非运行期状态步骤**：`alerts` 的 `alerts_log.json` 由长驻服务随时追加，被排除且逐个点名） | `data.chain-step:<key>` |
+| 9 | `chain.step-lag` | robust | warn | 某步产物落后"最新产物" > 1.5 天 ⇒ 链内有步骤掉队（★ N262：参照点**只取非运行期状态步骤**：`alerts` 的 `alerts_log.json` 由长驻服务随时追加，被排除且逐个点名；★ N267：**收盘窗口没开的步骤不是掉队** —— 声明 `window:"close"` 的 9 步在本地 <15:05 时降为 **info** 且**不发动作**，窗口已开的照旧 warn + 动作） | `data.chain-step:<key>` |
 | 10 | `health.error` | data | blocker | `/api/health` 等级 error（**`freshRequired`**） | 由 health 明细映射（板块陈旧→`data.chain-step:sectors` 等） |
 | 11 | `health.warn` | data | warn | 等级 warn（含 `boardsStale` / 腾讯降级源 / 两融复核不一致）（**`freshRequired`**） | 同上 |
 | 12 | `health.unobserved` | robust | info | 本轮没取到 `/api/health` | 无（**不猜等级**）；N32：说明里必须给出**点亮方式**，否则这条告警不可行动 |
@@ -1120,6 +1120,19 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N267（`chain.step-lag` 报的 8 步「掉队」其实是**在等窗口**：服务每 5 分钟触发一整条收盘链，带收盘守卫的步骤必然落在后面、还被发 8 个注定 SKIP 的重跑动作；2026-09-30）**：
+  ① 扎根实测：`server.js:1318` 的 `snap.startServerSnapshot({… 每次快照成功后跑一遍收盘链})` ⇒ 服务每 **5 分钟**触发一条链；
+  `2026-09-30T01:29:37Z` 那一轮只刷新了 `character/backtest/futuresBars`（无窗口那三步），带收盘守卫（本地 ≥15:05、自报 `未到收盘时间`）的
+  **9 步**（bars/index/events/history/picks/leftside/sectors/sentiment/cyq）秒过 ⇒ 产物停在 1.7 天前，而规则报「8 步掉队」+ **8 个动作**（全量 10 / 计划 10）。
+  ② 改法（数据驱动）：`close_chain.STEPS` 给这 9 步声明 **`window:"close"`**（含义写在表头，与各步守卫同口径）；
+  `loop_observe` 出 `items[].window` / `item.pendingWindow` / `products.laggingPending`；
+  `chain.step-lag` 的 `levelOf`（有窗口已开的才 warn，全在等窗口 ⇒ **info**）、标题/证据**逐个点名在等窗口**、`actions` **只给窗口已开的**（全等窗口 ⇒ 0 动作）。
+  ⚠ 事实不丢：issue 照旧报（info），只是不再假装掉队、不再发注定 SKIP 的动作。
+  ③ 判据：`test_loop_calendar.js` §N267（64 → **68 项全通过**）：10:00 ⇒ info/0 动作；**16:00 ⇒ warn/2 动作**（真信号不许被降档吃掉）；
+  无窗口步骤落后 ⇒ 照旧 warn+动作；**声明与守卫不许漂**（闭包含守卫 + 反向只看自己的模块，避开 `alerts` 闭包扫到 `picks_build` 的误报）；
+  真根负向三态成立。**真根 `--dry` 计划 10 → 1**（只剩真超期的 `chain.product-stale [picks]`：`picks_data.js` **3.35 天**）。
+  ④ ⚠ 行数纪律：`close_chain.js` 288 = 283+5、`loop_observe.js` 241 = 236+5，两处都贴死 ⇒ 声明与计算全部写在同一行内（**净 +0**）。
+  相邻面全绿（loop 58 / cli 77 / report 111 / ledger_view 100 / round 81 / safety 80）；`lint` ✓ · **`npm run check` 退出码 0**。
 - **N266（健康面把「快照过期」归因成「服务可能已停止」——而这条正是**服务在跑时回的**；2026-09-30）**：
   ① 生产实测：`--dry` 报 blocker `health.error`「行情快照已 **1105 分钟**未更新（**服务可能已停止**）」，而 pid 15140 活着、
   `alerts_log.json` **8 分钟**前刚写（定时器在跑）、快照文件 mtime = 服务启动后 8 秒 ⇒ 这句话是**通过 `GET /api/health` 读到的**，

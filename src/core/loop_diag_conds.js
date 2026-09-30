@@ -60,6 +60,11 @@ const partialProducts = (obs) => (((obs || {}).products || {}).items || []).filt
  *  于是它**永远看着最新**：`ageDays` 小 **不代表**链跑到过它，也不许当别的步骤的参照点。
  *  实测 2026-09-30：服务 10 分钟 tick 写了一条期货异动告警 ⇒ 链 1.7 天没跑却报 8 个步骤「落后」+ 8 个重跑动作。 */
 const liveNote = (it) => (it && it.live) ? "（⚠ **运行期状态步骤**：产物由长驻服务随时追加 ⇒ `ageDays`/「最新」都**不代表链跑过它**）" : "";
+/** ★ N267：落后的步骤里**窗口还没开**的那些 —— 它们"落后"是**在等窗口**（各步守卫要求本地 ≥15:05），不是掉队：
+ *  服务**每 5 分钟**（快照成功后）就触发一整条收盘链，未到窗口的步骤会自报 `未到收盘时间` 秒过
+ *  （实测 2026-09-30 09:29 那一轮只刷新了 character/backtest/futuresBars，其余 **8 步**停在 1.7 天前）。
+ *  ⇒ 这类要降档为 **info** 且**不发重跑动作**（发了也只是 SKIP：台账第 35/36/49 轮已实测）。 */
+const lagPending = (obs) => (((obs || {}).products || {}).laggingPending || []);
 /** ★ N266：健康面那句「行情快照已 N 分钟未更新（**服务可能已停止**）」把成因指向一个**在它自己的信道里不可能成立**的方向
  *  —— 这条是通过 `GET /api/health` 读到的，而那是**服务在跑时**才答得出来的（真停了那一步会记 `health.unobserved`）。
  *  实测 2026-09-30：pid 15140 活着、`alerts_log.json` 8 分钟前刚写（定时器在跑），而快照 **1105 分钟**没更新 ——
@@ -128,4 +133,4 @@ function missingOldEvidence(obs) {
     : " —— 占比 <5% 且 <20 只 ⇒ 与「最近缺口」同一口径：**不打上游**（R6：越重试越封），停牌票 backfill 也补不到 ⇒ 只留证");
 }
 
-module.exports = { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowSourceTruth, partialProducts, liveNote, healthLinkNote, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel };
+module.exports = { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowSourceTruth, partialProducts, liveNote, lagPending, healthLinkNote, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel };

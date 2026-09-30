@@ -123,7 +123,7 @@ function scanProducts(dir, steps, opts, deps) {
     return {
       key: st.key,
       label: st.label, live: !!st.live,   /* ★ N262：**运行期状态步骤**（如 `alerts` 的 `alerts_log.json` 由长驻服务随时追加）—— 它不是"链跑到这一步"的证据 */
-      products: items,
+      products: items, window: st.window || null,   /* ★ N267：**收盘窗口**（步骤表声明，见 `close_chain` 表头）—— 窗口没开时这一步的"落后"不是掉队 */
       missing: items.filter(x => x.mtime == null).map(x => x.name), notFile: items.filter(x => x.notFile).map(x => x.name),
       newest: exists.length ? newest : null,
       ageDays: exists.length ? round1((now - oldest) / DAY_MS) : null, oldestKey: (exists.filter(x => x.mtime === oldest)[0] || {}).name || null
@@ -131,7 +131,7 @@ function scanProducts(dir, steps, opts, deps) {
   });
   const allNewest = list.filter(x => !x.live).reduce((m, x) => Math.max(m, x.newest || 0), 0);   /* ★ N262：参照点只取**非运行期状态步骤** —— 旧实现把 `alerts_log.json` 也算进去，而它由长驻服务的 10 分钟 tick 随时追加 ⇒ 链 1.7 天没跑也会报 8 个步骤「落后」（并给出 8 个重跑动作），实测 2026-09-30 盘中就是这样 */
   list.forEach(x => {
-    x.lagDays = (!x.live && x.newest && allNewest) ? round1((allNewest - x.newest) / DAY_MS) : null;   /* 运行期状态步骤**不参与**这条判据（它的"新"不代表链跑过它） */
+    x.lagDays = (!x.live && x.newest && allNewest) ? round1((allNewest - x.newest) / DAY_MS) : null; x.pendingWindow = (x.window === "close") && ((new Date(now).getHours() * 60 + new Date(now).getMinutes()) < 905);   /* 运行期状态步骤**不参与**这条判据（它的"新"不代表链跑过它）；★ N267：**窗口还没开**（与各步自己的守卫同口径：本地 ≥15:05）⇒ 它落后是**在等窗口**，不是掉队 */
   });
   return {
     newest: allNewest || null,
@@ -140,7 +140,7 @@ function scanProducts(dir, steps, opts, deps) {
     /* 一个产物都不在 = 这一步从没成功过（新克隆仓库里 data/ 为空时全会命中，属预期） */
     missing: list.filter(x => x.newest == null).map(x => x.key),
     stale: list.filter(x => x.ageDays != null && x.ageDays >= STALE_WARN_DAYS).map(x => x.key),
-    lagging: list.filter(x => x.lagDays != null && x.lagDays >= LAG_WARN_DAYS).map(x => x.key),
+    lagging: list.filter(x => x.lagDays != null && x.lagDays >= LAG_WARN_DAYS).map(x => x.key), laggingPending: list.filter(x => x.pendingWindow && x.lagDays != null && x.lagDays >= LAG_WARN_DAYS).map(x => x.key),   /* ★ N267：`laggingPending` = 落后里**窗口还没开**的那些 ⇒ 判据降档为 info 且**不发重跑动作**（服务每 5 分钟触发的链不会让它们动） */
     notFile: list.reduce((a, x) => a.concat(x.notFile), []), live: list.filter(x => x.live).map(x => x.key)   /* ★ N259：**存在但不是文件**的产物名（它们现在按"没有产物"算，必须点名，否则"一个都不存在"这句话是假的）· ★ N262：**运行期状态步骤**（被排除在 lag 参照之外 ⇒ 必须说出来） */  };
 }
 
