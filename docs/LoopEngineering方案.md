@@ -112,7 +112,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | 5 | `flow.unreadable` | data | blocker | 有存档日**读不出来**（JSON 解析失败） | `agent.dossier` |
 | 5b | `flow.archive-missing` | data | warn | 有**整天**没有存档的**交易日**（判据 = `trading_days.coverage`；日历**判不了**的日子不算缺，**无自动动作**：快照只能当天抓，无法追溯重建 ⇒ 只留证） | 无（R6 的老纪律） |
 | 6 | `chain.product-missing` | data | blocker | `STEPS` 里某步的产物一个都不存在 | `data.chain-step:<key>` |
-| 7 | `chain.product-stale` | data | warn | 产物 mtime ≥ 3 天 | `data.chain-step:<key>` |
+| 7 | `chain.product-stale` | data | warn | 产物 mtime ≥ 3 天（★ N269：证据里附**最近一次链跑**里这一步的结果 —— 是 SKIP（附它自报的原因）还是 error，此前只能写"循环看不到"） | `data.chain-step:<key>` |
 | 8 | `chain.product-ancient` | data | blocker | 产物 mtime ≥ 7 天（链实际上没在跑） | `data.chain-step:<key>` |
 | 9 | `chain.step-lag` | robust | warn | 某步产物落后"最新产物" > 1.5 天 ⇒ 链内有步骤掉队（★ N262：参照点**只取非运行期状态步骤**：`alerts` 的 `alerts_log.json` 由长驻服务随时追加，被排除且逐个点名；★ N267：**收盘窗口没开的步骤不是掉队** —— 声明 `window:"close"` 的 9 步在本地 <15:05 时降为 **info** 且**不发动作**，窗口已开的照旧 warn + 动作） | `data.chain-step:<key>` |
 | 10 | `health.error` | data | blocker | `/api/health` 等级 error（**`freshRequired`**） | 由 health 明细映射（板块陈旧→`data.chain-step:sectors` 等） |
@@ -1120,6 +1120,23 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N269（链的「这一次跑了什么」此前**只打到服务端 stdout** ⇒ 环路（另一个进程）看不到，三条链规则只能写「是 SKIP 还是跑了没落盘，循环看不到」；2026-09-30）**：
+  ① 症状（本轮起点）：`picks_data.js` 已 **3.35 天**没更新、而 `picks_log.json` 1.75 天前还更新过（"这一步跑了一半"）——
+  `chain.product-stale` 的读数已经说了"查该步的**落盘/导出**那一段"，但**是 SKIP 了还是 error 了，谁也说不清**：
+  链每个步骤都自报 `ok/skipped/error`、`close_chain.run()` 也把它们**返回**给调用方，可**没有任何一处落盘**
+  —— 服务端每 5 分钟跑一次链，日志只进 stdout；环路是另一个进程。
+  ② 改法：新增 **`src/core/chain_run_log.js`**（唯一落盘点）：`close_chain.run()` 结束时把
+  `{at,label,counts,ms,results}` **原子写**（`.tmp<pid>` → rename）到 `<数据根>/chain_last_run.json`（只记**最近一次**，不轮转）；
+  读侧 `read()` 分得开三态：**没有记录**（`exists:false`）/ **判不了**（`error` 非空，解析失败）/ 有记录；
+  `stepOf(rl,key)` 点名某一步的 `status/detail/changed`。链的三条规则（`product-stale`/`product-ancient`/`step-lag`）证据里用
+  `lastRunNote(obs, keys)` 把它说出来：有记录 ⇒ 「最近一次链跑 …：picks=skipped（未到收盘时间）」；
+  **没记录** ⇒ 明说「这**不是**「没跑过」的判据，是**没有记录**」+ 给出真跑命令；**判不了** ⇒ 说「仍然判不了」。
+  ③ 判据：`test_loop_calendar.js` §N269（68 → **72 项全通过**）：原子写无 `.tmp*` 残渣 + 读回逐项一致 + `stepOf` 点名；
+  **端到端真跑一次链**（临时目录 + `--only=history`，盘中自报 SKIP ⇒ 零上游）⇒ 记录真的落盘，且**真数据根那份一个字节都没被碰**；
+  规则的**三态读数**逐条；`lint` ✓（新模块被测试提到、`AGENTS.md` 的模块数 97→98 同步）· **`npm run check` 退出码 0**。
+  ④ 生产实测：`node src/server/close_chain.js --only=picks`（盘中秒 SKIP）后，`--dry` 的
+  `chain.product-stale` 证据末尾出现「（最近一次链跑 2026-09-30T02:09:44.275Z：**picks=skipped（未到收盘时间）**）」——
+  这一格此前永远是"循环看不到"。
 - **N267（`chain.step-lag` 报的 8 步「掉队」其实是**在等窗口**：服务每 5 分钟触发一整条收盘链，带收盘守卫的步骤必然落在后面、还被发 8 个注定 SKIP 的重跑动作；2026-09-30）**：
   ① 扎根实测：`server.js:1318` 的 `snap.startServerSnapshot({… 每次快照成功后跑一遍收盘链})` ⇒ 服务每 **5 分钟**触发一条链；
   `2026-09-30T01:29:37Z` 那一轮只刷新了 `character/backtest/futuresBars`（无窗口那三步），带收盘守卫（本地 ≥15:05、自报 `未到收盘时间`）的

@@ -205,9 +205,9 @@
     （页面标记 + 它加载的脚本 + 它 `<link>` 的样式表；**唯一实现** —— `test_dashboard` 以前自己又写了一份
     `srcPlus`，本轮就因为那份没同步而红了 7 条）；**纯标记**断言用 `htmlMarkup`/`mobMarkup`
     —— 混用会误判负向断言与"内联 `on*` 计数"。
-- **源码分层（P5+P7，已完成）**：**97** 个运行模块在 `src/`，按职责分四层 ——
-  `src/core/`（57：各 `*_core` + `quality`/`snapshot_health`/`futures_core` + **Loop Engineering 二十一件**（`scripts/loop.js` 是唯一入口；
-  含 N96 拆出的 `loop_obs_facts.js`、N113 的 `loop_manual.js`、N114 的 `loop_health.js`、N116 的 `loop_health_cli.js`、N118 的 `loop_phase.js`、N122 的 `loop_diag_conds.js`、N126 的 `loop_git_parse.js`、N127 的 `loop_lock.js`、N131 的 `loop_diag_actions.js`、N140 的 `loop_picks_deps.js`（L4 深验的命中面）、N151 的 `loop_plan_facts.js`（"这一轮本来能做多少"的减法账）、N236 的 `loop_diag_rules.js`（**规则表**整块搬出，让判据/措辞的改动有行数空间）、N253 的 `loop_verify_l1.js`（L1 数据复验整块搬出 —— `loop_verify.js` 贴死长度棘轮 207+5；⚠ 名字**不带 `_data`**：那条"裸 require 数据文件"守卫按后缀判）—— `loop_diag`/`loop_act`/`loop_observe`/`loop_core` 也是热点文件，加行会被长度棘轮判违例）
+- **源码分层（P5+P7，已完成）**：**98** 个运行模块在 `src/`，按职责分四层 ——
+  `src/core/`（58：各 `*_core` + `quality`/`snapshot_health`/`futures_core` + **Loop Engineering 二十二件**（`scripts/loop.js` 是唯一入口；
+  含 N96 拆出的 `loop_obs_facts.js`、N113 的 `loop_manual.js`、N114 的 `loop_health.js`、N116 的 `loop_health_cli.js`、N118 的 `loop_phase.js`、N122 的 `loop_diag_conds.js`、N126 的 `loop_git_parse.js`、N127 的 `loop_lock.js`、N131 的 `loop_diag_actions.js`、N140 的 `loop_picks_deps.js`（L4 深验的命中面）、N151 的 `loop_plan_facts.js`（"这一轮本来能做多少"的减法账）、N236 的 `loop_diag_rules.js`（**规则表**整块搬出，让判据/措辞的改动有行数空间）、N253 的 `loop_verify_l1.js`（L1 数据复验整块搬出 —— `loop_verify.js` 贴死长度棘轮 207+5；⚠ 名字**不带 `_data`**：那条"裸 require 数据文件"守卫按后缀判）、N269 的 `chain_run_log.js`（**收盘链**把"这一次跑了什么"落盘，给环路读 —— 此前链的 SKIP/error 只打到服务端 stdout，环路**看不到**）—— `loop_diag`/`loop_act`/`loop_observe`/`loop_core` 也是热点文件，加行会被长度棘轮判违例）
   + **从 `picks_core` 拆出的 22 个**）· `src/fetch/`（18：各 `*_fetch` + 期货日线归档 + character/news/cross/sentiment 存档 + **boards_fallback 板块第二源**）·
   `src/server/`（15：close_chain · auth_core+auth_sessions · alerts_server · push · ai_api+ai_export · snapshot* · history_* · news_measure · leftside_watch · **intraday_repair**）·
   `src/shared/`（7：fresh_require · tz · **req_body**（请求体读取的**唯一实现**）· **sina_flow**（新浪资金流的唯一实现）·
@@ -335,7 +335,7 @@
 | `data/flows_long.js` | 7.7MB（**12 行**） | 资金流长历史，一行 ~650KB，**读一行就废掉一段上下文** |
 | `data/cyq_bars_long.js` / `data/cyq_data.js` / `data/cyq_trend.js` / `data/cyq_hist.js` | ≈4.9MB（合计） | 筹码长历史与快照，`cyq_fetch.js` 生成 |
 | `data/index_bars.js`、`data/events_data.js`、`data/character_data.js`、`data/fin_data.js`、`data/h1_data.js`、`data/sectors_data.js`、`data/history_recent.js`、`data/picks_data.js`、`data/night_data.js` | 0.06–0.78MB | 收盘链生成 |
-| `data/picks_log.json`（**单行 0.7MB**）、`data/market_latest.json`、`data/alerts_log.json`、`data/leftside_watch.json`、`data/walkforward.json` | | 运行期状态/台账（P4 起都在 `data/`） |
+| `data/picks_log.json`（**单行 0.7MB**）、`data/market_latest.json`、`data/alerts_log.json`、`data/leftside_watch.json`、`data/walkforward.json`、`data/chain_last_run.json` | | 运行期状态/台账（P4 起都在 `data/`）。⚠ 末一件是 ★ N269 收盘链的**最近一次跑的结果**（每步 `ok/skipped/error` + 原因，原子写）—— 服务端与环路是**两个进程**，没有它，链的 SKIP/error 就只活在 stdout 里 |
 | `dist/dashboard-deploy.zip` | **≈12MB**（`--slim` ≈3.3MB） | 部署包产物（`node tools/pack_deploy.js` 可重生成，以它的输出为准） |
 | `archive/research/` 下的 `art_*.html`、`jk*.html`、`sina_*.html`、`jsst_*.html`、`zhk_ss.html`、`rf_*.html/txt`、`ls_*.txt`、`qt.txt` | 2.5MB | 2026-08 抓取的文章/财报原始原料，**无代码引用**，只作人工参考（P1 已归档，勿再放回根目录） |
 | `archive/dev-out/` 下的 `_*.txt` / `*.log` | 2.2MB | 开发期一次性脚本的历史输出与日志，可重生成（P1 已归档） |

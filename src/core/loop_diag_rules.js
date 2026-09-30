@@ -16,6 +16,21 @@ const { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, f
 const { healthProbeText } = require("./loop_health.js");
 /* ★ N131：动作面（明细 → 白名单动作 id 的翻译）在 `loop_diag_actions.js`。 */
 const { healthActions, gateActions } = require("./loop_diag_actions.js");
+/* ★ N269：**最近一次链跑的结果**（`close_chain` 现在把它落盘给环路读）—— 此前链的 SKIP/error 只打到服务端 stdout、环路看不到。 */
+const CL = require("./chain_run_log.js");
+/** ★ N269：这些步骤在**最近一次链跑**里各是什么结果。链的三条规则此前只能写「是 SKIP 还是跑了没落盘，循环看不到」，
+ *  现在读得到就说出来；**读不到（没记录 / 判不了）也照实说** —— 「没有记录」**不许**当成「没跑过」。最多点 3 个，其余报数。 */
+function lastRunNote(obs, keys) {
+  const ks = (keys || []).filter(Boolean);
+  if (!ks.length) return "";
+  const rl = CL.read((obs && obs.dir) || "");
+  if (rl.error) return "（⚠ 最近一次链跑的结果**读不到**（" + rl.error + "）⇒ 「是 SKIP 还是跑了没落盘」**仍然判不了**）";
+  if (!rl.exists) return "（⚠ 最近一次链跑的记录**不存在** ⇒ 这**不是**「没跑过」的判据，是**没有记录**：先真跑一次 `node src/server/close_chain.js --only=" + ks[0] + "` 再看）";
+  const hit = ks.map(k => ({ k: k, s: CL.stepOf(rl, k) })).filter(x => x.s), miss = ks.filter(k => !CL.stepOf(rl, k));
+  if (!hit.length) return "（最近一次链跑（" + (rl.at || "?") + "）的结果里**没有这些步骤** ⇒ 那一次没轮到它们）";
+  return "（最近一次链跑 " + (rl.at || "?") + "：" + hit.slice(0, 3).map(x => x.k + "=" + (x.s.status || "?") + (x.s.detail ? "（" + x.s.detail + "）" : "")).join(" · ") +
+    (hit.length > 3 ? " · …另有 " + (hit.length - 3) + " 步" : "") + (miss.length ? " · 另有 " + miss.length + " 步不在那次结果里" : "") + "）";
+}
 
 /** ★ N241：一步的**两个端点**（最旧 / 最新成员的名字与各多少天）—— 纯函数，只用 obs 里已有的
  *  `items[].products[].{name,mtime}` 与 `obs.now`（**不新增任何观测字段**；`products` 为空/坏值 ⇒ `null`）。
@@ -150,7 +165,7 @@ const RULES = [
       const it = stepOf(obs, k);
       return stepLabel(obs, k) + "(" + k + ") " + it.ageDays + " 天" + (it.oldestKey ? (stepEndsText(it, obs) || "（最旧：" + it.oldestKey + "）") : "") +
         ((it.notFile || []).length ? "（⚠ 它的产物里有**非普通文件**（目录/别的）：`" + it.notFile.join("`、`") + "` —— `statSync` 对目录同样成功、mtime 是**目录的**；`sentiment` 那种**本来就是目录**，别一律当成故障）" : "") + liveNote(it);   /* ★ N259：**登记但不判定**（真根 `data/sentiment/` 是合法目录产物 ⇒ 只陈述事实）· ★ N234：**点名**最旧那个 · ★ N241：能拿到 `products` 时**两端都报** · ★ N262：运行期状态步骤的 `ageDays` 不代表链跑过它 */
-    }).join("、") + "（阈值 " + obs.thresholds.staleWarnDays + " 天）",
+    }).join("、") + "（阈值 " + obs.thresholds.staleWarnDays + " 天）" + lastRunNote(obs, obs.products.stale),   /* ★ N269：**最近一次链跑里它是什么结果**（SKIP 的原因 / error 的原文）——「循环看不到」这一句从此有答案 */
     actions: (obs) => obs.products.stale.map(k => ({ action: "data.chain-step", args: { step: k }, why: "产物超期 = 该步被守卫跳过或失败" }))
   },
   {
@@ -158,7 +173,8 @@ const RULES = [
     when: (obs) => !!(obs.products && obs.products.items.some(x => x.ageDays != null && x.ageDays >= obs.thresholds.staleErrDays)),
     title: (obs) => "有步骤产物 ≥ " + obs.thresholds.staleErrDays + " 天未更新（链实际上没在跑）",
     evidence: (obs) => obs.products.items.filter(x => x.ageDays != null && x.ageDays >= obs.thresholds.staleErrDays)
-      .map(x => stepLabel(obs, x.key) + " " + x.ageDays + " 天" + stepEndsText(x, obs) + liveNote(x)).join("、"),   /* ★ N241：严重超期这一步同样把两端报出来（"跑了一半"在这里更该说清）；★ N262：运行期状态步骤补注 */
+      .map(x => stepLabel(obs, x.key) + " " + x.ageDays + " 天" + stepEndsText(x, obs) + liveNote(x)).join("、") +
+      lastRunNote(obs, obs.products.items.filter(x => x.ageDays != null && x.ageDays >= obs.thresholds.staleErrDays).map(x => x.key)),   /* ★ N241：严重超期这一步同样把两端报出来（"跑了一半"在这里更该说清）；★ N262：运行期状态步骤补注；★ N269：最近一次链跑的结果 */
     actions: (obs) => obs.products.items.filter(x => x.ageDays != null && x.ageDays >= obs.thresholds.staleErrDays)
       .map(x => ({ action: "data.chain-step", args: { step: x.key }, why: "严重超期 " + x.ageDays + " 天（≥ 阈值 " + obs.thresholds.staleErrDays + "）⇒ 链实际上没在跑，重跑该步" }))   /* ★ N243：`why` 与其它两条链规则同口径（说清"发生了什么"，不猜成因） */
   },
@@ -180,7 +196,7 @@ const RULES = [
       const it = stepOf(obs, k);
       return stepLabel(obs, k) + " 落后 " + it.lagDays + " 天（最新**链**产物来自 " + obs.products.newestKey + "）" +
         (lagPending(obs).indexOf(k) >= 0 ? "（**在等窗口**：这一步的守卫要求本地 ≥15:05 ⇒ 服务每 5 分钟触发的链**不会让它动**，`未到收盘时间` 秒过 —— **不是掉队**）" : "");
-    }).join("、") + ((obs.products.live || []).length ? "（⚠ 参照点**已排除 " + obs.products.live.length + " 个运行期状态步骤**：" + obs.products.live.join("、") + " —— 它们的产物由**长驻服务随时追加**，不代表「链跑到哪一步」）" : "") + " —— 这个判据与周末/节假日无关，专抓「链跑过了、但**这一步没跟上**」；⚠ 是「被守卫 SKIP」还是「跑了但没落盘」循环**看不到**（观测面只有产物 mtime）",
+    }).join("、") + ((obs.products.live || []).length ? "（⚠ 参照点**已排除 " + obs.products.live.length + " 个运行期状态步骤**：" + obs.products.live.join("、") + " —— 它们的产物由**长驻服务随时追加**，不代表「链跑到哪一步」）" : "") + lastRunNote(obs, obs.products.lagging) + " —— 这个判据与周末/节假日无关，专抓「链跑过了、但**这一步没跟上**」；⚠ 是「被守卫 SKIP」还是「跑了但没落盘」循环**看不到**（观测面只有产物 mtime）",   /* ★ N269：`lastRunNote` 把「看不到」的那一半补上（最近一次链跑里各步的 status/detail） */
     actions: (obs) => obs.products.lagging.filter(k => lagPending(obs).indexOf(k) < 0).map(k => ({ action: "data.chain-step", args: { step: k },
       why: "掉队：该步最新产物落后全场最新产物 " + (stepOf(obs, k).lagDays) + " 天（**窗口已开**：本地 ≥15:05）⇒ 重跑该步（是 SKIP 还是跑了没落盘，循环看不到 ⇒ 跑完看产物有没有变新）" }))
   },

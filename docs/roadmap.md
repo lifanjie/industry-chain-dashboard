@@ -1359,3 +1359,29 @@ detail 改成**逐项印**：`dirnameOk=true · 存在=true · 同名文件数=1
 
 **还剩**：① 上一节那几项（源头措辞等开闸 / `product-stale` 窗口 / 服务重启 / 偏松基线）；
 ② 这次只补了「诊断性」，**没有复现那次偶发红**（1 次全门 + 2 次单跑，1/3 红）—— 若再现，用新的逐项 detail 定位到具体子条件再决定要不要放宽时序假设。
+
+## 四百六十四、链的「这一次跑了什么」只活在服务端 stdout 里 ⇒ 环路永远只能写「看不到」（N269）（2026-09-30）
+
+**症状（本轮起点）**：`picks_data.js` 已 **3.4 天**没更新，而 `picks_log.json` 1.8 天前还更新过（`chain.product-stale` 已经如实说"这一步跑了一半、查落盘/导出那一段"）
+—— 但**是 SKIP 了还是 error 了，谁也说不清**：链的每一步都自报 `ok / skipped（未到收盘时间 / 当天已生成）/ error`，
+`close_chain.run()` 也把这些**返回**给调用方，可**没有一处落盘**：服务端每 5 分钟跑一次链（日志只进 stdout），而**环路是另一个进程**
+⇒ 三条链规则里那句「⚠ 是「被守卫 SKIP」还是「跑了但没落盘」循环**看不到**」是**结构性**的，不是懒得查。
+
+**改法**：新增 `src/core/chain_run_log.js`（**唯一落盘点**，原子写 `.tmp<pid>` → rename）：
+`close_chain.run()` 结束时把 `{at,label,counts,ms,results}` 写到 `<数据根>/chain_last_run.json`（只记**最近一次**，不轮转、不做审计账）；
+读侧 `read()` 把三态分开 —— **没有记录**（`exists:false`）/ **判不了**（`error`：读不到或解析失败）/ 有记录；`stepOf(rl,key)` 点名某一步。
+链的三条规则证据里加 `lastRunNote()`：有记录 ⇒ 说出 `status` 与它自报的 `detail`；没记录 ⇒ 明说「这**不是**「没跑过」的判据，是**没有记录**」+ 真跑命令；判不了 ⇒ 「仍然判不了」。
+
+**判据/证据**：`node test/test_loop_calendar.js` ⇒ **72 项全通过**（68 → +4）：原子写不留 `.tmp*` + 读回逐项一致 + `stepOf` 点名（点不到返回 `null`）；
+**端到端真跑一次链**（临时目录 + `close_chain --only=history`，盘中自报 SKIP ⇒ **零上游请求**）⇒ 记录真的落盘（`history=skipped（未到收盘时间）`），
+**且真数据根那份一个字节都没被碰**（mtime 前后相同）；规则读数三态逐条对上。三态（本机/②未生成/③部署夹具）各 72 项 / exit 0（本轮改动的守卫全走临时目录）。
+相邻面：loop 58 · cli 77 · report 111 · ledger_view 100 · round 81 · safety 80 · docs 27 · `lint` ✓（新模块已被测试提到；`AGENTS.md` 模块数 97→98、core 57→58、环路件数 二十一→二十二）· `constraints` ✓ · **`npm run check` 退出码 0**。
+⚠ 行数纪律：`close_chain.js` 288 = 基线 283 + 5 **贴死** ⇒ 落盘那一行写成单行 try/catch（并把三行计数合成一行腾出空间），**仍 287 行**。
+
+**生产实测（这一格的答案第一次出现在生产读数里）**：`node src/server/close_chain.js --only=picks`（盘中**秒 SKIP**，不进面板构建）之后，
+真根 `--dry` 的 `chain.product-stale` 证据末尾出现：
+`（最近一次链跑 2026-09-30T02:09:44.275Z：picks=skipped（未到收盘时间））` —— 此前这一格永远是"循环看不到"。
+
+**还剩**：① `picks_data.js` 3.4 天没导出的**历史原因**（09-27/28/29 那几次）仍查不到 —— 本记录只从**现在**开始写；要定位得等一次**收盘后**的真跑（记录会带上那一步的 `status/detail`）；
+② 源头那句「服务可能已停止」仍等你批准 `sw.js` CACHE + `constraints:update`；③ 服务进程仍跑旧代码（它写的还是老路径；重启后记录里才会出现**服务端**的链跑）；
+④ 待人工三项 + `assert-counts` 偏松基线（含 `test_loop_calendar.js 32→72`）—— 要 `--update`/`--baseline`，红线：先问人。

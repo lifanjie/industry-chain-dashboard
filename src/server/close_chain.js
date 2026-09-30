@@ -241,12 +241,11 @@ async function runSteps(d, o, log, label) {
       (changed.length ? "  → " + changed.join(", ") : ""));
   }
 
-  const okN = results.filter(r => r.status === "ok").length;
-  const skN = results.filter(r => r.status === "skipped").length;
-  const erN = results.filter(r => r.status === "error").length;
+  const okN = results.filter(r => r.status === "ok").length, skN = results.filter(r => r.status === "skipped").length, erN = results.filter(r => r.status === "error").length;
   log(label + "收盘链完成：成功 " + okN + " / 跳过 " + skN + " / 失败 " + erN + "，共 " + ((Date.now() - t0) / 1000).toFixed(1) + "s");
   if (skN) log(label + "  跳过的步骤多因**守卫命中**（未到收盘 / 当天已生成）——这是正常幂等行为，不是错误。");
   if (erN) log(label + "  ⚠ 失败步骤：" + results.filter(r => r.status === "error").map(r => r.key + "(" + r.detail + ")").join("；"));
+  try { require("../core/chain_run_log.js").write(d, { at: new Date().toISOString(), label: label, counts: { ok: okN, skipped: skN, error: erN }, ms: Date.now() - t0, results: results }); } catch (e) { log(label + "  ⚠ 链跑的记录**没写成**：" + e.message + "（不影响本次链的结果）"); }   /* ★ N269：把这一次的结果**落盘**（原子写）—— 服务每 5 分钟跑一次链，而环路是**另一个进程**：不落盘，链的三条规则就只能写「是 SKIP 还是跑了没落盘，循环看不到」；⚠ 记账失败**不许**影响链本身 */
   return { ok: erN === 0, results: results, dir: d,
     counts: { ok: okN, skipped: skN, error: erN }, ms: Date.now() - t0 };
 }

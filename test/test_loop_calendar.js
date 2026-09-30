@@ -662,6 +662,54 @@ chk("★ N267 负向（真数据根 / 三态都要成立）：`laggingPending` �
   })(),
   "真根：laggingPending=" + JSON.stringify(OB.observe({ dir: DATA, steps: CC267.STEPS, now: Date.now() }, { steps: CC267.STEPS }).products.laggingPending));
 
+/* =========================================================================
+ * N269. 链的「这一次跑了什么」此前**只打到服务端 stdout**，环路（另一个进程）看不到
+ *   ⇒ 三条链规则只能写「是 SKIP 还是跑了没落盘，循环看不到」。现在 `close_chain.run()` 把它原子落盘，
+ *   规则读它：读得到就说结果，**读不到（没记录 / 判不了）也照实说**。
+ * ======================================================================= */
+sec("N269 · 收盘链的「这一次跑了什么」必须落盘给环路读（读得到说结果；没记录 ≠ 没跑过；判不了说判不了）");
+const CL269 = require(P("src", "core", "chain_run_log.js"));
+const tmp269 = fs.mkdtempSync(path.join(TMD255, "loopcal269-"));
+const realRec269 = CL269.filePath(DATA);
+const realBefore269 = (() => { try { return fs.statSync(realRec269).mtimeMs; } catch (e) { return null; } })();
+const rec269 = { at: "2026-09-30T01:29:43.582Z", label: "[svc] ", counts: { ok: 3, skipped: 8, error: 0 }, ms: 1234,
+  results: [{ key: "picks", label: "选股连榜", status: "skipped", ms: 5, detail: "未到收盘时间", changed: [] }, { key: "bars", status: "ok", ms: 9, detail: "", changed: ["daily_bars.js"] }] };
+CL269.write(tmp269, rec269);
+const rt269 = CL269.read(tmp269);
+chk("★ N269：模块自带**原子写**（写完不留 `.tmp*` 残渣）+ 读回来逐项对得上（`at`/`label`/`counts`/`results`），`stepOf` 能点名某一步的 `status` 与 `detail`",
+  rt269.exists === true && rt269.error === null && rt269.at === rec269.at && rt269.counts.skipped === 8 &&
+  fs.readdirSync(tmp269).every(f => !/\.tmp/.test(f)) &&
+  (CL269.stepOf(rt269, "picks") || {}).status === "skipped" && (CL269.stepOf(rt269, "picks") || {}).detail === "未到收盘时间" && CL269.stepOf(rt269, "cyq") === null,
+  "目录=" + JSON.stringify(fs.readdirSync(tmp269)) + " · picks=" + JSON.stringify(CL269.stepOf(rt269, "picks")));
+const noRec269 = fs.mkdtempSync(path.join(TMD255, "loopcal269b-"));
+const rNo269 = CL269.read(noRec269);
+fs.writeFileSync(CL269.filePath(noRec269), "{坏 JSON", "utf8");
+const rBad269 = CL269.read(noRec269);
+chk("★ N269（判不了 ≠ 没有）：**没有那份记录** ⇒ `{exists:false, error:null}`；**记录损坏** ⇒ `{exists:true, error:\"解析失败…\"}` —— 两种必须分得开（旧写法没有这一格，只能猜）",
+  rNo269.exists === false && rNo269.error === null && rBad269.exists === true && /解析失败/.test(String(rBad269.error)) && rBad269.results.length === 0,
+  "没有 ⇒ " + JSON.stringify({ exists: rNo269.exists, error: rNo269.error }) + " · 损坏 ⇒ " + JSON.stringify({ exists: rBad269.exists, error: String(rBad269.error).slice(0, 24) }));
+/* 真跑一次链（**临时目录** + 只跑 `history`：盘中会被它自己的守卫秒过 ⇒ 零上游请求）——验证"写"这一半真的接在链上 */
+const child269 = "const CC=require(" + JSON.stringify(P("src", "server", "close_chain.js")) + ");" +
+  "CC.run(process.env.DSH269_DIR,{only:'history',log:function(){}}).then(function(r){process.exit(r.counts.error?1:0);},function(){process.exit(2);});";
+const run269 = require("child_process").spawnSync(process.execPath, ["-e", child269], { encoding: "utf8", timeout: 120000, env: Object.assign({}, process.env, { DSH269_DIR: tmp269 }) });
+const rl269 = CL269.read(tmp269), hist269 = CL269.stepOf(rl269, "history");
+chk("★ N269（端到端，真跑一次链）：`close_chain.run()` 跑完必须把结果落盘（含它自报的 `status` 与 `detail`）—— 这一步是 `history`，盘中自报 `skipped / 未到收盘时间`；且**真数据根**那份记录一个字节都没被这次临时跑动过",
+  run269.status === 0 && !!hist269 && hist269.status === "skipped" && /未到收盘时间/.test(hist269.detail) && !!rl269.counts &&
+  (() => { try { return fs.statSync(realRec269).mtimeMs; } catch (e) { return null; } })() === realBefore269,
+  "history=" + JSON.stringify(hist269) + " · counts=" + JSON.stringify(rl269.counts) + " · 真根记录 mtime 不变=" + (realBefore269 === null ? "（真根本来没有那份记录，现在也没有）" : "是"));
+const obs269 = (dir) => F.dayObs({ dir: dir, products: Object.assign({}, F.dayObs().products, { stale: ["picks"], items: [{ key: "picks", label: "选股连榜", products: ["picks_data.js"], missing: [], newest: F.NOW - 3 * F.DAY, oldestKey: "picks_data.js", ageDays: 3.4, lagDays: 0 }] }) });
+const ev269 = (dir) => String((DG.diagnose(obs269(dir), F.CTX_OK).issues.filter(i => i.id === "chain.product-stale")[0] || {}).evidence || "");
+const dRec269 = fs.mkdtempSync(path.join(TMD255, "loopcal269c-"));
+CL269.write(dRec269, rec269);
+const evHas269 = ev269(dRec269), evNone269 = ev269(fs.mkdtempSync(path.join(TMD255, "loopcal269d-")));
+fs.writeFileSync(CL269.filePath(dRec269), "{坏 JSON", "utf8");
+const evBad269 = ev269(dRec269);
+chk("★ N269（规则读数，三态都要说对）：有记录 ⇒ 证据里点名「最近一次链跑 … picks=skipped（未到收盘时间）」；**没有记录** ⇒ 明说「不是『没跑过』的判据，是没有记录」并给命令；**判不了**（损坏）⇒ 说「仍然判不了」—— 旧写法只有一句「循环看不到」",
+  /最近一次链跑 2026-09-30T01:29:43\.582Z：picks=skipped（未到收盘时间）/.test(evHas269) &&
+  /不是\*\*「没跑过」的判据/.test(evNone269) && /仍然判不了/.test(evBad269),
+  "有 ⇒ …" + evHas269.slice(-58) + " ｜ 无 ⇒ …" + evNone269.slice(-42) + " ｜ 坏 ⇒ …" + evBad269.slice(-30));
+try { fs.rmSync(tmp269, { recursive: true, force: true }); fs.rmSync(noRec269, { recursive: true, force: true }); fs.rmSync(dRec269, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+
 /* ⚠ `H.done()` 会 `process.exit` ⇒ **它必须在本文件最后一句**。本轮实测踩过：N260 那一节被写在它后面 ⇒
  *   三条新守卫**一条都没跑**（套件照样印「✓ 全部通过（58 项）」、exit 0）—— 判它的是 `test_loop_docs.js` §11。 */
 H.done();

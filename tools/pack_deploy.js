@@ -184,6 +184,9 @@ const BACKEND = [
    * 为什么必须随包：AI 助手（DeepSeek Harness 等）要在**服务器上**读这份口径与截面，
    * 少一个文件 /api/ai/* 全部 501。 */
   "src/server/ai_api.js", "src/server/ai_export.js",
+  /* ★ N269：收盘链的**链跑记录**（`close_chain.run()` 写 `<数据根>/chain_last_run.json`，环路读它）——
+   * `close_chain.js` 用**内联 require** 引它，闭包扫得到但清单里点名为宜（少它 ⇒ 服务器上链照跑、记录不落盘 ⇒ 环路又只能说"看不到"）。 */
+  "src/core/chain_run_log.js",
   "deploy/setup.sh", "deploy/dashboard.service", "deploy/backup.sh",
   /* nginx 部署配置与自检：服务器上直接可用，不用回开发机取 */
   "deploy/nginx-dashboard.conf", "deploy/nginx-dashboard-subpath.conf"
