@@ -444,10 +444,14 @@ const scanDone = (src) => {
 /* =========================================================================
  * 12. ★ N276 · 「**语义变过**的字段」清单：读老记录的下游靠它（否则拿旧口径的值当新口径比 ⇒ 得出错的结论）
  *   三件事必须同时成立：① 清单非空（守卫不许空转）；② 每一行点名的**字段**都能在**真跑输出**里解析到
- *   （`rounds[].converged` / `obs.…` / `verify.checks[].detail` 走 `--dry --json`；`failedRounds[].checks` 走 `--status --json`）；
+ *   （`rounds[].converged` / `verify.checks[].detail` 走台账记录夹具；`failedRounds[].checks` 走 `--status --json`）；
  *   ③ 每一行点名的 `★ N…` 记账在环路套件里**真的存在**（与 §2 同一条纪律：不许指着一个不存在的编号）。
+ *   ★ N278：这张清单**也**管「某一轮之后**才出现**」的字段（实测台账 19/19 轮的 `obs.latest` 没有 `carriedCrossDay`/
+ *   `carriedFrom`/`src` ⇒ 那 19 轮**分不出**「同日继承」还是「跨日搬移」）。于是顺手修掉一个守卫弱点：
+ *   `obs.*` 那几行此前只能拿**手写夹具**"解析到" —— 加一行 obs 就得再手写一个 obs 块，等于"自己写的夹具认自己写的键"，
+ *   把 `loop_obs_facts.js` 里那格删了守卫照样绿。现在 `obs.*` 一律对 `loop_obs_facts.obsFacts()` 的**真投影输出**解析。
  * ======================================================================= */
-sec("12. ★ N276 · §七 的「语义**变过**的字段」清单必须真的解析得到（字段在真输出里 / 记账编号在套件里）");
+sec("12. ★ N276 · §七 的「语义**变过**的字段」清单必须真的解析得到（字段在真输出里 / 记账编号在套件里；★ N278 补「后来才加的」4 行 + `obs.*` 改对真投影解析）");
 /** 唯一实现：`a[].b.c` 形状的路径取值（`[]` 取元素 0；取不到返回 `undefined`）。 */
 function pickPath(obj, pathTxt) {
   let cur = obj;
@@ -476,19 +480,43 @@ const fx276 = [{ n: 1, at: "2026-09-30T00:00:00.000Z", phase: "failed", issues: 
 const status276 = (() => { const d = fs.mkdtempSync(path.join(os.tmpdir(), "loopdocs276b-"));
   fs.writeFileSync(path.join(d, "loop_log.json"), JSON.stringify({ version: 1, rounds: fx276 }), "utf8");
   try { return JSON.parse(String(require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--status", "--json", "--dir=" + d], { encoding: "utf8" }).stdout)); } catch (e) { return null; } })();
-/* 三条解析源：`--dry --json` 的**当轮记录** / `--status --json` 的载荷 / **台账里那条记录**（`--status --json` 只发 `rounds` 的**计数**、
- *  不发全量记录 ⇒ `verify.checks[].detail` 这类只能拿台账记录当实例；台账字段契约本身由 §6 用真跑输出把着）。 */
+/* 四道解析源：`--dry --json` 的**当轮记录** / `--status --json` 的载荷 / **台账里那条记录**（`--status --json` 只发 `rounds` 的**计数**、
+ *  不发全量记录 ⇒ `verify.checks[].detail` 这类只能拿台账记录当实例；台账字段契约本身由 §6 用真跑输出把着）/
+ *  ★ N278 新增：**`obs` 的真投影输出**（`loop_obs_facts.obsFacts()` 是唯一实现 —— 手写一个 obs 块只证明"夹具里有这个键"）。 */
+const CC278 = require(P("src", "server", "close_chain.js"));
+const FX278 = {   /* 喂给真投影的**输入观测**（形状取自 `loop_observe.observe()`；本轮不关心取值是否像真数据，只关心投影会不会原样发出去） */
+  at: "2026-09-30T00:00:00.000Z", recentDays: 7,
+  history: { dates: 22, first: "20260906", last: "20260930", scanned: 22, coverage: { days: 22, trading: 15, covered: 15, nonTrade: 0, missing: [] } },
+  flow: { dates: [], scanned: 0, maxRows: 0, gaps: [], errors: [], days: [] },
+  flowLatest: { date: "20260930", rows: 929, missing: 0, carried: 929, carriedCrossDay: 0, carriedFrom: { "20260930": 929 }, src: { eastmoney: 929 }, nonTrade: false, calSrc: "x" },
+  products: { items: [{ key: "bars", label: "日线", ageDays: 1, lagDays: 1, newest: "/x/daily_bars.js", oldestKey: "daily_bars_long.js" }], missing: [], notFile: [], stale: [], lagging: ["bars"], newestKey: "bars", laggingPending: [] },
+  live: { marketLatest: { ageSec: 60, size: 10, notFile: false }, snapshotFail: { count: 3 } }, health: null,
+  server: { started: true, at: "x", pid: 1, port: 8008, alive: true, codeFiles: 99, newer: 2, newestMs: 1, newest: "/x/a.js", newerList: ["/x/a.js", "/x/b.js"], dirsUnreadable: 1, filesUnreadable: 2, stale: true },
+  thresholds: { staleWarnDays: 3 } };
+const projRoot278 = { obs: require(P("src", "core", "loop_obs_facts.js")).obsFacts(FX278, CC278.STEPS) };
 const roots276 = [
   Object.assign({ rounds: dry276 && dry276.rounds, failedRounds: status276 && status276.failedRounds }, (dry276 && dry276.rounds && dry276.rounds[0]) || {}),
-  Object.assign({ rounds: status276 && status276.rounds, failedRounds: status276 && status276.failedRounds }, (fx276 && fx276[0]) || {})];
+  Object.assign({ rounds: status276 && status276.rounds, failedRounds: status276 && status276.failedRounds }, (fx276 && fx276[0]) || {}),
+  projRoot278];
 const resolves276 = (p) => roots276.some(r => pickPath(r, p) !== undefined);
 const bad276 = semRows.filter(r => !resolves276(r.path));
 const badRef276 = semRows.filter(r => { const m = r.from.match(/★\s*(N\d+|A\d+)/); return m && !new RegExp("\\b" + m[1] + "\\b").test(suites276); });
-chk("★ N276：清单**非空**（≥5 行）且每一行都过两道门 —— 字段能在真跑输出里解析到（`--dry --json` / `--status --json` 任一）、`★ N…` 记账在环路套件里真的存在",
+chk("★ N276：清单**非空**（≥5 行）且每一行都过两道门 —— 字段能在真跑输出里解析到（`--dry --json` / `--status --json` / `obs` 真投影任一）、`★ N…` 记账在环路套件里真的存在",
   semRows.length >= 5 && bad276.length === 0 && badRef276.length === 0,
   "清单 " + semRows.length + " 行" + (bad276.length ? " · 字段取不到：" + bad276.map(r => r.path).join(",") : "") + (badRef276.length ? " · 记账不存在：" + badRef276.map(r => r.from).join(",") : ""));
 chk("★ N276 自测（守卫不许空转）：把**不存在的字段**（`rounds[].nope`）与**不存在的记账**（`★ N99999`）分别喂进两道门 ⇒ 都必须被抓出来",
   !resolves276("rounds[].nope") && resolves276("rounds[].converged") && !/\bN99999\b/.test(suites276) && /\bN234\b/.test(suites276),
   "坏字段 ⇒ 取不到；N99999 不在套件里=" + !/\bN99999\b/.test(suites276));
+/* ★ N278：清单必须**真的覆盖**那 4 个「后来才加的」字段（删掉一行就红），且它们能在**真投影**里解析到；
+ *   负向：投影里没有的路径必须取不到（否则这道门会退化成"什么都解析得到"）。 */
+const NEED278 = ["obs.latest.carried", "obs.products.newestKey", "obs.server.newerList", "obs.server.dirsUnreadable"];
+const lack278 = NEED278.filter(p => !semRows.some(r => r.path === p));
+chk("★ N278：清单里必须有这 4 个「**后来才加的**」字段（删一行即红）—— 老记录（实测第 31–49 轮 / 19 轮）里它们**整格不存在**；且它们都能在 `obsFacts()` 的**真投影输出**里解析到，同批的 `carriedCrossDay`/`laggingPending`/`filesUnreadable` 也发得出来",
+  lack278.length === 0 && NEED278.every(p => resolves276(p)) &&
+  resolves276("obs.latest.carriedCrossDay") && resolves276("obs.products.laggingPending") && resolves276("obs.server.filesUnreadable"),
+  "缺行：" + (lack278.join(",") || "无") + " ｜ 投影里不存在的路径被误判为取得到：" + (["obs.latest.nope", "obs.server.nope"].filter(p => resolves276(p)).join(",") || "无"));
+chk("★ N278 自测（守卫不许空转）：`obs` 那道根换成**真投影**之后，投影里不存在的路径（`obs.latest.nope`）必须取不到 —— 手写夹具那版**做不到**这一点（想把键写进夹具就能过）",
+  !resolves276("obs.latest.nope") && !resolves276("obs.server.nope") && !resolves276("obs.products.nope"),
+  "坏路径 ⇒ 取不到：" + !resolves276("obs.latest.nope"));
 
 H.done();

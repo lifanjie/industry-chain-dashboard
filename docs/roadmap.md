@@ -1352,3 +1352,36 @@ L4 红（8 行带失败字样）⇒ 印「共 8 行 · 前 3 条 · **另有 5 �
 **还剩**：① 真根 `--dry` 本轮 **9 条（blocker 1 / warn 3 / info 5）** —— warn 多出来的那条就是 `git.dirty` 自己（改动**未提交**时跑的），
 代码动作被 R2 挡下 **2 条**；② `picks_data.js` **3.5 天** / `picks_log.json` **1.8 天** 的「跑了一半」仍要等一次**收盘后**的链跑（`data.chain-step:picks` 仍「等不出来」，最近 3 轮一次没跑成）；
 ③ 服务进程仍跑旧代码（`server.stale` **28 个源码文件更新**）；④ 待人工三项 + `assert-counts` 偏松基线 —— 要 `--update`/`--baseline`，红线：先问人。
+
+---
+
+## 四百七十三、「后来才加的字段」没人管：台账 **19/19** 轮的 `obs.latest` 缺来源日 ⇒ 读老记录的人分不出「同日继承」与「跨日搬移」（N278）（2026-09-30）
+
+**症状（实测，读 `data/loop_log.json` 全 49 轮逐轮数）**：§七 那张「语义**变过**的字段」表只盖**含义变过**的字段，
+**没有**盖「某一轮之后**才出现**」的字段 —— 于是老记录里那几格**整格不存在**、谁都没说，而它们恰好是判据依赖的：
+
+| 字段 | 台账里出现 | 后果 |
+|---|---|---|
+| `obs.latest.carried`（来源日 `carriedCrossDay`/`carriedFrom`/`src`） | **19/19 轮都没有那三格**（带 `obs.latest` 的 19 轮 = 第 31–49 轮，且这 19 轮 `carried` **全 >0**） | 分不出「**同日继承**」（有效）还是「跨日搬移」（真问题）⇒ 正是 `flow.carried` 当年误报的那条（N249 才修） |
+| `obs.products.newestKey` / `laggingPending` | **0/49** | `lagging` 里那几个步骤名**没法解读**（不知道比的是谁 / 窗口开没开）—— 就是 N275 的动机 |
+| `obs.server.newerList` | **0/49** | 只剩 `newer` 计数、点不出名字 |
+| `obs.server.dirsUnreadable` / `filesUnreadable` | **0/49** | `stale:false` **不是结论**（可能是"没扫到"） |
+| 对照（已经在表里的） | `obs.products.items[0].oldestKey` **1/49**（第 49 轮第一次录到）· `verify.checks[0].detail` **32/49** | —— |
+
+**改法（只动文档 + 守卫）**：① §七 那节标题改成「语义**变过**的字段 / **后来才加的**字段」（**保留原锚点**，`test_loop_docs` §12 靠它定位）
+并补 **4 行**（`obs.latest.carried` / `obs.products.newestKey` / `obs.server.newerList` / `obs.server.dirsUnreadable`），
+「老记录怎么读」一列按本仓已有纪律写：**缺格 ⇒ 判不了**（不许当 0、不许反推；要判就去读那天的存档）。
+② 顺手修掉 §12 守卫自己的一个弱点：`obs.*` 那几行此前只能拿**手写夹具**"解析到" —— 要加一行 obs 就得再手写一个 obs 块，
+那等于「自己写的夹具认自己写的键」：**把 `loop_obs_facts.js` 里那格删了，守卫照样绿**。
+现在 `obs.*` 一律对 **`loop_obs_facts.obsFacts()` 的真投影输出**解析（喂一份合成观测进真函数）。
+
+**判据**（`node test/test_loop_docs.js` ⇒ 29 → **31 项全通过**，清单 **5 → 9 行**）＋**两次真变异测试**（都在本机做过、都已还原）：
+① 给表里 `obs.server.newerList` 那一行加上删除线标记（`~~`）⇒ 那一行**不再被解析进清单**（**9 → 8 行**）⇒ `✗ ★ N278 … 缺行：obs.server.newerList`，退出码 1；
+② 把 `loop_obs_facts.js` 的 `newestKey` 临时改成 `undefined` ⇒ `✗ ★ N276 … 字段取不到：obs.products.newestKey`（**这一条在旧写法下不会红** —— 这正是本轮改守卫的理由）。
+还原判据：`git status --porcelain` 里**没有** `src/core/loop_obs_facts.js`。
+机器门自身也留了负向自测：`obs.latest.nope` / `obs.server.nope` / `obs.products.nope` 必须取不到。
+
+**回归**：`test_loop_docs.js` 31 · `lint` ✓ · `constraints --check` ✓（18 条文档数字）· **`npm run check` 退出码 0**。
+
+**还剩**：① 本轮**没有**回填老记录（`data/` 不许手改）⇒ 第 31–49 轮那 19 条的 `carried` 仍只能靠读当天存档来判；
+② `picks_data.js`「跑了一半」、服务旧代码、待人工与偏松基线同上一轮。

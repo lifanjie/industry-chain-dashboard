@@ -362,11 +362,13 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   实测投影 **944B**（全量 7458B）、空数据根 **1934B**。
   ⚠ 改这里的字段要同时改这两行（`test/test_loop_docs.js` §6 核**顶层**轮字段；
   `test/test_loop_cleanup.js` §6/§7 核 `issueDetail[]` 与 `obs` 两条嵌套契约）。
-### 语义**变过**的字段（读**老**记录时注意）
+### 语义**变过**的字段 / **后来才加的**字段（读**老**记录时注意）
 
-> 读 `data/loop_log.json` 的下游（脚本 / agent）注意：下面这些字段的**含义**在某一轮之后变过 —— 老记录里的值是按**旧口径**算的，
-> 直接与新的比会得出错的结论。`自` 一列是那次改动的记账（`★ N…` 都能在环路套件里找到；A7 是审计条目）；
-> `字段` 一列必须能在**真跑输出**里解析到 —— 机器门在 `test/test_loop_docs.js` §12（少一条、字段名写错、`★` 记账不存在都会被判红）。
+> 读 `data/loop_log.json` 的下游（脚本 / agent）注意：下面这些字段的**含义**在某一轮之后变过、或者**某一轮之后才出现** ——
+> 老记录里的值是按**旧口径**算的（甚至**整格都不存在**），直接与新的比、或把缺格读成 0，都会得出错的结论。
+> `自` 一列是那次改动的记账（`★ N…` 都能在环路套件里找到；A7 是审计条目）；
+> `字段` 一列必须能在**真跑输出**里解析到 —— 机器门在 `test/test_loop_docs.js` §12（少一条、字段名写错、`★` 记账不存在都会被判红；
+> ★ N278：`obs.*` 那几行是对 **`loop_obs_facts.obsFacts()` 的真投影输出**解析的，不是拿手写夹具"认自己写的键"）。
 
 | 字段 | 自 | 语义 | 老记录怎么读 |
 |---|---|---|---|
@@ -375,6 +377,10 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | `obs.products.lagging` | N262 | 参照点**排除运行期状态步骤**（`alerts` 的 `alerts_log.json` 由长驻服务随时追加） | 老记录里的 `lagging` 是旧口径算的，别与新记录直接比（N267 起窗口未开的还降档 info） |
 | `verify.checks[].detail` | N265 | 超 400 字会**自报截断**（后多少字没记） | 老记录里那句"没记"**不存在**：长度正好 400 就是被静默切过 |
 | `failedRounds[].checks` | N264 | 最多 5 条（折叠后）并带 `checksNote` 报「另有 N 个未列出」 | 老记录只有 5 条时**不能**断定"只有 5 个不同判据" |
+| `obs.latest.carried` | N249 | 「搬移口径」的行数 —— **同日继承与跨日的合计**；来源日拆在 `carriedCrossDay`/`carriedFrom`，口径分布拆在 `src`（N250） | 第 **31–49** 轮（**19 轮**、`carried` 全 >0）**没有这三格** ⇒ **判不了**同日还是跨日；不许把 `carried>0` 读成"数据有问题"（要判就去读那天的 `data/history/<date>.json`） |
+| `obs.products.newestKey` | N275 | 「落后」是相对于**哪一个步骤**比出来的 | 第 31–49 轮的记录里没有 ⇒ `lagging` 里那几个步骤名**没法解读**（`laggingPending` 同理：缺 ⇒ 判不了"窗口开没开"） |
+| `obs.server.newerList` | N242 | 比服务进程新的**全部**源码文件（≤5 个，新→旧） | 缺 ⇒ 只剩 `newer` 计数、点不出名字（第 31–49 轮连 `newest` 都没有） |
+| `obs.server.dirsUnreadable` | N257 | 扫源码时被**静默跳过**的目录数（同批还有 `filesUnreadable`） | 缺 ⇒ `stale:false` **不是结论**（那可能是"没扫到"，不是"没有更新的文件"） |
 
 - **一轮运行的 `--json` 顶层 = 「退出码的解释」**（★ N97：顶层四个计数**不等于**退出码 —— 实测把
   `loop_log.json` 做成**同名目录**（rename 必失败）⇒ `--once --json` 退出码 **1**，而
@@ -1141,6 +1147,17 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N278（「后来才加的字段」没人管 —— 台账 19/19 轮的 `obs.latest` 缺来源日 ⇒ 读老记录的人分不出「同日继承」与「跨日搬移」；顺带修掉 §12 守卫"自己写的夹具认自己写的键"那个弱点；2026-09-30）**：
+  ① 实测（读全 49 轮台账）：带 `obs.latest` 的 **19 轮**（第 31–49 轮）里 `carried` **全 >0**，而这 19 轮**一个**都没有
+  `carriedCrossDay`/`carriedFrom`/`src`（N249/N250 之后才有）⇒ **0/19 可判**同日还是跨日；`obs.products.newestKey`/`laggingPending`（N275）、
+  `obs.server.newerList`（N242）、`obs.server.dirsUnreadable`/`filesUnreadable`（N257）同样 **0/49** —— 而 §七 那张表只管"含义变过"。
+  ② 改法：§七 那节标题改为「语义**变过**的字段 / **后来才加的**字段」（**保留 `语义**变过**的字段` 这个锚点**，§12 靠它定位）+ 补 4 行；
+  「老记录怎么读」按本仓既有纪律写「**缺格 ⇒ 判不了**，不许当 0 / 不许反推」（同 `repeats[].attempted` 的 `null` 口径）。
+  ③ 守卫弱点（本轮真修）：`obs.*` 行此前只能拿**手写夹具**解析 —— 加一行 obs 就要再手写一个 obs 块，删掉 `loop_obs_facts.js` 里那格也不会红。
+  现在 `obs.*` 一律对 **`obsFacts()` 的真投影输出**解析（合成观测喂进真函数）。判据：`test_loop_docs.js` 29 → **31 项全通过**（清单 5 → **9 行**）。
+  ④ 两次**真变异测试**（做完即还原，`git status` 里没有 `loop_obs_facts.js`）：文档删一行 ⇒ `✗ 缺行：obs.server.newerList`（清单 8 行、退出码 1）；
+  投影里 `newestKey` 改 `undefined` ⇒ `✗ 字段取不到：obs.products.newestKey`（旧写法下**不会红**）；自测另留 `obs.latest.nope` 必须取不到。
+  ⑤ 顺带：`lint` ✓ · `constraints --check` ✓（18 条）· **`npm run check` 退出码 0**。⚠ 老记录**不回填**（`data/` 不许手改）——那 19 轮要判只能去读当天的存档。
 - **N277（三条链规则的尾巴**还在说「循环看不到」**，而同一句证据的前半截已经给出答案 —— 上两轮自己造的自相矛盾；2026-09-30）**：
   ① 症状：N269/N270（`data/chain_last_run.json` + `--status` 的链跑那一行）已经让「链这一次跑了什么」看得见，四条**措辞**没跟改：
   `chain.step-lag` 证据尾与 `why`、`chain.product-missing` 证据与 `why` 都还写着「循环**看不到**（观测面只有产物 mtime）」——
