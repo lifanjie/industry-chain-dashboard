@@ -175,6 +175,15 @@ const TWO = [ROW, ROW2];
     chk("原子写用 tmp + rename（与 auth_core/auth_sessions 同法）", /const tmp\s*=\s*p\s*\+\s*"\.tmp"/.test(storeSrc) && /\.renameSync\(tmp,\s*p\)/.test(storeSrc));
     chk("损坏留证的写法正是 .corrupt-<ts>（与 loop_ledger 同约定）", /\.corrupt-" \+ new Date\(\)\.toISOString\(\)\.replace\(\/\[:\.\]\/g, "-"\)/.test(storeSrc));
     chk("模块不读环境变量、根由调用方注入（可测 + 数据根纪律）", !/process\.env/.test(storeSrc) && /function create\(dir/.test(storeSrc));
+
+    /* ★ N299 的客户端守卫（"服务端回空、本地有 ⇒ 不许覆盖本地"）必须常驻：
+     * 它在真浏览器里验过（探针 `_pos_client_probe.js`，11 项），但那条探针要 Chrome+服务、进不了离线门，
+     * 所以在这里加一条**静态锁**——把服务端这条 500/空响应变成"本地缓存再也不被覆盖"的那行代码钉住。 */
+    const cli = readF(path.join(DIR, "public", "js", "positions.js"));
+    chk("★ 客户端守卫在：服务端回空而本地有时不覆盖本地（三连同句）",
+      /positions\.length\s*&&\s*!j\.positions\.length/.test(cli) && /posDirty\s*=\s*true;\s*return;/.test(cli) && /posLoaded\s*=\s*true;\s*posDirty\s*=\s*true/.test(cli));
+    chk("★ 本地缓存的键走按账号隔离的命名空间（同一浏览器切账号不串账）",
+      /function posLocalKey\(\)\s*\{\s*return\s*"dsh_positions";\s*\}/.test(cli) && /const LS\b|LS\.getItem/.test(readF(path.join(DIR, "public", "js", "dashboard_boot.js"))));
   }
 
   console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项）"));

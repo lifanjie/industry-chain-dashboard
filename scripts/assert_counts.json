@@ -1,13 +1,13 @@
 {
   "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
-  "updatedAt": "2026-09-30T10:28:03",
-  "reason": "手工重设（应只用于记录既成事实）",
+  "updatedAt": "2026-09-30T10:53:12",
+  "reason": "N300：test/test_positions_store.js 46 → 48（补两条常驻静态锁：N299 的客户端「服务端回空不许覆盖本地」守卫 + 本地缓存键走按账号隔离的 LS 命名空间）；其余 26 套件为本次 --update 记录的既成事实（此前的基线偏低，多处已被记为「棘轮偏松」）",
   "counts": {
     "test/test_dashboard.js": 535,
     "test/test_dashboard_modules.js": 71,
     "test/test_sectors_verify.js": 60,
     "test/test_sina_flow.js": 28,
-    "test/test_positions_store.js": 46,
+    "test/test_positions_store.js": 48,
     "test/test_snapshot_backoff.js": 43,
     "test/test_constraints.js": 107,
     "test/test_archive_park.js": 60,
