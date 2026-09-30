@@ -11,7 +11,7 @@
  * ==========================================================================*/
 "use strict";
 /* ★ N122：规则用的叶子小工具的唯一实现在 `loop_diag_conds.js`（这里只 require 回来用）。 */
-const { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowSourceTruth, partialProducts, liveNote, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel } = require("./loop_diag_conds.js");
+const { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowSourceTruth, partialProducts, liveNote, healthLinkNote, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel } = require("./loop_diag_conds.js");
 /* ★ N115：探活结果的**唯一文案源**在 `loop_health.js`。 */
 const { healthProbeText } = require("./loop_health.js");
 /* ★ N131：动作面（明细 → 白名单动作 id 的翻译）在 `loop_diag_actions.js`。 */
@@ -205,14 +205,14 @@ const RULES = [
     id: "health.error", focus: "data", level: "blocker", freshRequired: true,
     when: (obs) => !!(obs.health && obs.health.level === "error"),
     title: (obs) => "数据健康 = error：" + obs.health.headline,
-    evidence: (obs) => (obs.health.items || []).filter(x => x.level !== "ok").map(x => "[" + x.level + "] " + x.text).join("；"),
+    evidence: (obs) => (obs.health.items || []).filter(x => x.level !== "ok").map(x => "[" + x.level + "] " + x.text).join("；") + healthLinkNote(obs),   /* ★ N266：健康面把「快照过期」的成因说成"服务可能已停止"时，用环路自己的 pid 探活事实纠正/确认它 */
     actions: (obs) => healthActions(obs)
   },
   {
     id: "health.warn", focus: "data", level: "warn", freshRequired: true,
     when: (obs) => !!(obs.health && obs.health.level === "warn"),
     title: (obs) => "数据健康 = warn：" + obs.health.headline,
-    evidence: (obs) => (obs.health.items || []).filter(x => x.level !== "ok").map(x => "[" + x.level + "] " + x.text).join("；"),
+    evidence: (obs) => (obs.health.items || []).filter(x => x.level !== "ok").map(x => "[" + x.level + "] " + x.text).join("；") + healthLinkNote(obs),   /* ★ N266：同上（warn 档也可能带那句） */
     actions: (obs) => healthActions(obs)
   },
   {

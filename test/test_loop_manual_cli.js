@@ -403,6 +403,29 @@ const done116 = (async () => {
     })() && !pred265(long265.slice(0, 400), String(long265).length),
     "旧写法（无标记）pred=" + pred265(long265.slice(0, 400), long265.length));
 
+  /* =====================================================================
+   * N266. 健康面那句「服务可能已停止」在**它自己的信道里不可能成立** —— 环路要用**自己的 pid 探活事实**纠正/确认它
+   *   实测 2026-09-30：快照 **1105 分钟**没更新、健康面照旧印「服务可能已停止」，而 pid 15140 活着、
+   *   `alerts_log.json` 8 分钟前刚写（定时器在跑）⇒ 那句话把运维指向一个不可能的成因。
+   * =================================================================== */
+  sec("N266 · 健康面把快照过期归因成「服务可能已停止」时，环路要用自己的 pid 探活事实**纠正或确认**它（判不了就不许替它断言）");
+  const DG266 = require(P("src", "core", "loop_diag.js"));
+  const H266 = { level: "error", headline: "行情快照已 1105 分钟未更新（服务可能已停止） 等 7 项",
+    items: [{ level: "error", text: "行情快照已 1105 分钟未更新（服务可能已停止）" }, { level: "warn", text: "东财限流，已降级腾讯行情（929 只）" }] };
+  const ev266 = (health, server) => String(((DG266.diagnose(F.dayObs({ health: health, server: server }), F.CTX_OK).issues.filter(i => i.id === "health.error")[0]) || {}).evidence || "");
+  const live266 = ev266(H266, { alive: true, pid: 15140 }), dead266 = ev266(H266, { alive: false, pid: 15140 }), unk266 = ev266(H266, null);
+  chk("★ N266：健康面说「服务可能已停止」而**本机 pid 探活=活** ⇒ 证据必须点明这句**在这里不成立**（这条是 `GET /api/health` 读到的；真停了会记 `health.unobserved`）、点名 pid、并把方向指到**抓取/落盘**；反过来 pid **探活=已停** ⇒ 必须说这句**成立**并给起服务的命令（**两向都要**）",
+    /服务可能已停止\*\*」这句在\*\*这里不成立\*\*/.test(live266) && /pid 15140/.test(live266) && /抓取\/落盘/.test(live266) && /health\.unobserved/.test(live266) &&
+    /探活=已停/.test(dead266) && /这句\*\*成立\*\*/.test(dead266) && /systemctl restart dashboard/.test(dead266),
+    "活 ⇒ …" + live266.slice(-86));
+  chk("★ N266：服务状态**判不了**（没有 `server` 段 / pid 读不到）⇒ 必须说「这句**既没被证实也没被否证**」，**不许**替它断言服务在跑（判不了 ≠ 没事）",
+    /这一轮判不了/.test(unk266) && /既没被证实也没被否证/.test(unk266) && !/探活=活/.test(unk266),
+    "判不了 ⇒ …" + unk266.slice(-66));
+  chk("★ N266 负向（守卫不许空转 + 不许每轮印）：**旧证据**（只有健康面那几句、没有纠正）喂进同一个判据必须判失败；健康面**没有**那句话时（只有别的过期项）**一个字的补注都不许有**",
+    !/这句在\*\*这里不成立\*\*/.test("[error] 行情快照已 1105 分钟未更新（服务可能已停止）") &&
+    ev266({ level: "error", headline: "别的问题", items: [{ level: "error", text: "日线缓存已 9 天未更新" }] }, { alive: true, pid: 15140 }) === "[error] 日线缓存已 9 天未更新",
+    "无那句话 ⇒ " + JSON.stringify(ev266({ level: "error", headline: "别的问题", items: [{ level: "error", text: "日线缓存已 9 天未更新" }] }, { alive: true, pid: 15140 })));
+
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
   H.done();
 })();

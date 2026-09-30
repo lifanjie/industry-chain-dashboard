@@ -60,6 +60,18 @@ const partialProducts = (obs) => (((obs || {}).products || {}).items || []).filt
  *  于是它**永远看着最新**：`ageDays` 小 **不代表**链跑到过它，也不许当别的步骤的参照点。
  *  实测 2026-09-30：服务 10 分钟 tick 写了一条期货异动告警 ⇒ 链 1.7 天没跑却报 8 个步骤「落后」+ 8 个重跑动作。 */
 const liveNote = (it) => (it && it.live) ? "（⚠ **运行期状态步骤**：产物由长驻服务随时追加 ⇒ `ageDays`/「最新」都**不代表链跑过它**）" : "";
+/** ★ N266：健康面那句「行情快照已 N 分钟未更新（**服务可能已停止**）」把成因指向一个**在它自己的信道里不可能成立**的方向
+ *  —— 这条是通过 `GET /api/health` 读到的，而那是**服务在跑时**才答得出来的（真停了那一步会记 `health.unobserved`）。
+ *  实测 2026-09-30：pid 15140 活着、`alerts_log.json` 8 分钟前刚写（定时器在跑），而快照 **1105 分钟**没更新 ——
+ *  生产上它当时印的正是这句。环路手里另有一份**独立**事实（`obs.server.alive` = pid 探活，N201）⇒ 两个方向都要说得出；
+ *  服务状态**判不了**时**不许**替它断言"服务在跑"（判不了 ≠ 没事）。只在那句话真的出现时才补注，别每轮印一遍。 */
+const healthLinkNote = (obs) => {
+  const w = (obs || {}).health, s = (obs || {}).server || null;
+  if (!(w && (w.items || []).some(x => /服务可能已停止/.test(String(x.text || ""))))) return "";
+  if (s && s.alive === true) return "（⚠ 「**服务可能已停止**」这句在**这里不成立**：这条是通过 `GET /api/health` 读到的 —— 真停了那一步会记 `health.unobserved`；本机 pid " + (s.pid || "?") + " **探活=活** ⇒ 去查**抓取/落盘**那一环，别去重启服务）";
+  if (s && s.alive === false) return "（⚠ 本机 pid " + (s.pid || "?") + " **探活=已停** ⇒ 「服务可能已停止」这句**成立**：先把它起起来（`systemctl restart dashboard` 或 `node server.js`））";
+  return "（⚠ 服务进程**这一轮判不了**（没读到启动记录 / pid）⇒ 「服务可能已停止」这句**既没被证实也没被否证**，别当成结论）";
+};
 /* 非交易日快照（`nonTrade` 由 loop_observe.dayStats 判：存档自标 `nonTrade` 或自报 date 早于文件名） */
 const isNonTrade = (obs) => !!(obs.flowLatest && obs.flowLatest.nonTrade);
 /** ★ N213：`flow.carried` 的**判据分档** —— 日历说它是交易日 / 日历说是非交易日 / **日历只判不了、
@@ -116,4 +128,4 @@ function missingOldEvidence(obs) {
     : " —— 占比 <5% 且 <20 只 ⇒ 与「最近缺口」同一口径：**不打上游**（R6：越重试越封），停牌票 backfill 也补不到 ⇒ 只留证");
 }
 
-module.exports = { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowSourceTruth, partialProducts, liveNote, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel };
+module.exports = { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowSourceTruth, partialProducts, liveNote, healthLinkNote, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel };

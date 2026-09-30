@@ -1267,3 +1267,38 @@ N39 把人看面补到"哪条断言红了"、N261 补到"几行"，但**交给�
 **还剩**：① 真正的解法（把尾部披露搬进 400 字预算内：给 `verifyGate` 的样本行加长度上限 / 少列 1 条）—— 会改读数形状，**要单独一轮 + 真实对照**；
 ② `chain.product-stale` 对运行期状态步骤仍只补注；③ 服务进程仍跑旧代码；④ `data.chain-step [picks]` 等收盘窗口；
 ⑤ 待人工三项 + `assert-counts` 偏松基线（含 `test_loop_manual_cli.js 31→37`）—— 要 `--update`/`--baseline`，红线：先问人。
+
+## 四百六十一、健康面把「快照过期」归因成「服务可能已停止」——而这条正是服务在跑时回的（N266）（2026-09-30）
+
+**症状（生产实测，本轮起点）**：`--dry` 报 blocker `health.error`：`行情快照已 1105 分钟未更新（服务可能已停止）`，
+而同一时刻：pid **15140 活着**、`data/alerts_log.json` **8 分钟前刚写**（服务的定时器在跑）、快照文件 `market_latest.json` 的 mtime
+= 服务启动后 8 秒（`2026-09-29T07:04:37Z`）。也就是说：**这句话是通过 `GET /api/health` 读到的，而那是服务在跑时才答得出来的**
+——「服务可能已停止」在这个信道里**不可能成立**（真停了那一步会记 `health.unobserved`）。
+
+**改法（本轮只动环路侧，见下「为什么不改源头」）**：新增 `loop_diag_conds.healthLinkNote(obs)`，在 `health.error`/`health.warn`
+的证据尾部补一句**环路自己那份独立事实**（`obs.server.alive` = pid 探活，N201）：
+pid 活 ⇒ 「这句**在这里不成立**」+ 点名 pid + 把方向指到**抓取/落盘**（并写「别去重启服务」）；pid 已停 ⇒ 「这句**成立**」+ 起服务的命令；
+**判不了**（没读到启动记录/pid）⇒ 「既没被证实也没被否证，别当成结论」。健康面**没有**那句话时**一个字的补注都不许有**（不许每轮印噪声）。
+
+**判据/证据**：`node test/test_loop_manual_cli.js` ⇒ **40 项全通过**（37 → +3）：三态（活 / 停 / 判不了）逐条 + **负向对照**
+（旧证据只有健康面那几句 ⇒ 判据失败）＋「没有那句话就不补注」。四态实测（`health.error` 证据尾部）：
+活 ⇒ `…这句在**这里不成立**…本机 pid 15140 探活=活 ⇒ 去查**抓取/落盘**那一环，别去重启服务`；
+停 ⇒ `…探活=已停 ⇒ 这句**成立**：先把它起起来（systemctl restart dashboard…）`；判不了 ⇒ `…既没被证实也没被否证…`；
+无那句话 ⇒ 证据**逐字等于**原来的健康明细。`lint` ✓ · **`npm run check` 退出码 0**。
+
+**⚠ 为什么不改源头（`snapshot_health.js` 第 88 行的措辞）**：该文件在 **`public/sw.js` 的 SHELL** 里（第 43 行，前端横幅与
+`/api/health` 共用），改它内容 ⇒ 缓存指纹变 ⇒ 必须 **升 `CACHE`（v62 → v63）+ `npm run constraints:update` 记新指纹**。
+按运维红线，`constraints --update` 属**要先问人**的动作 ⇒ 本轮不动它，改用不碰 shell 的环路侧补注（同一族的诚实读数）。
+**待你拍板**：批准「`public/sw.js` CACHE v62→v63 + `npm run constraints:update`」之后，源头那句就能一并改掉（改法已想好：
+`serverOk === true` 时说「**服务在跑**（这条就是它回的）⇒ 是**抓取/落盘**那一环」；`serverOk` 未知时才保留那个更弱的说法）。
+
+**⚠ 本轮顺带查清一件更大的事（下一轮的候选，已实测）**：`server.js:1318` 的 `snap.startServerSnapshot({… 每次快照成功后跑一遍收盘链})`
+⇒ **服务每 5 分钟（`SNAPSHOT_INTERVAL` 默认 5）就触发一整条收盘链**。实测 `2026-09-30T01:29:37Z` 那一轮只刷新了
+`character_data.js` / `backtest_data.js` / `futures_bars.js`（+`market_latest.json`），其余 **8 步**（bars/index/events/history/picks/leftside/sentiment/cyq）
+的产物停在 1.7 天前 —— 于是 `chain.step-lag` **结构性**地每轮报这 8 步「落后 1.7 天」并给出 **8 个 `close_chain --only=` 重跑动作**
+（它们各自又被窗口守卫 SKIP：台账第 35/36/49 轮 `data.chain-step:picks` 自报「未到收盘时间」）。
+N262 只把 `alerts` 那个运行期状态步骤请出了参照点，**这条结构性假阳性还在** ⇒ 下一轮主题。
+
+**还剩**：① 上面那条（`chain.step-lag` 与服务每 5 分钟触发的链 + 各步窗口守卫）；
+② 源头措辞要等上面的开闸批准；③ `chain.product-stale` 对运行期状态步骤仍只补注；④ 服务进程仍跑旧代码；
+⑤ 待人工三项 + `assert-counts` 偏松基线（含 `test_loop_manual_cli.js 31→40`）—— 要 `--update`/`--baseline`，红线：先问人。
