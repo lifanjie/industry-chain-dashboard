@@ -426,6 +426,39 @@ const done116 = (async () => {
     ev266({ level: "error", headline: "别的问题", items: [{ level: "error", text: "日线缓存已 9 天未更新" }] }, { alive: true, pid: 15140 }) === "[error] 日线缓存已 9 天未更新",
     "无那句话 ⇒ " + JSON.stringify(ev266({ level: "error", headline: "别的问题", items: [{ level: "error", text: "日线缓存已 9 天未更新" }] }, { alive: true, pid: 15140 })));
 
+  /* =====================================================================
+   * N271. `--status` 要答得出「链最近跑了吗、跑成什么样」（此前只能从产物 mtime 猜）
+   *   ⚠ 关键纪律：**单步跑不许冒充整条链**（CLI 的 `--only=X` 也是一次链跑，只覆盖一步）⇒ 必须报 `N/13`。
+   * =================================================================== */
+  sec("N271 · `--status` 的**最近一次链跑**：三态说清（没有记录 ≠ 没跑过 / 判不了 / 有记录），且**单步跑不许冒充整条链**");
+  const CR271 = require(P("src", "core", "chain_run_log.js"));
+  const mkRun271 = (rec) => { const d = path.join(tmp, "run271-" + Math.random().toString(36).slice(2, 7)); fs.mkdirSync(d, { recursive: true });
+    CO264.saveLedger(d, { version: 1, rounds: [{ n: 1, at: "2026-09-30T00:00:00.000Z", phase: "noop", issues: [], executed: [], counts: { blocker: 0, warn: 0, info: 0 }, verify: null, ledger: { ok: true } }] }, {});
+    if (rec) CR271.write(d, rec); return d; };
+  const one271 = mkRun271({ at: "2026-09-30T02:09:44.275Z", label: "[cli] ", counts: { ok: 0, skipped: 1, error: 0 }, ms: 7,
+    results: [{ key: "picks", status: "skipped", detail: "未到收盘时间", changed: [] }] });
+  const all271 = mkRun271({ at: "2026-09-30T07:30:00.000Z", label: null, counts: { ok: 12, skipped: 1, error: 1 }, ms: 900,
+    results: Array.from({ length: 13 }, (_, i) => ({ key: "s" + i, status: i === 12 ? "error" : (i === 11 ? "skipped" : "ok"), detail: i === 12 ? "抓取失败" : "", changed: [] })) });
+  const none271 = mkRun271(null);
+  const bad271 = mkRun271(null); fs.writeFileSync(CR271.filePath(bad271), "{坏 JSON", "utf8");
+  const txtR = (d) => txt(run(["--status", "--dir=" + d])), jsonR = (d) => { try { return JSON.parse(String(run(["--status", "--json", "--dir=" + d]).stdout)); } catch (e) { return null; } };
+  const l271 = (t) => (String(t).split("\n").filter(x => /最近一次链跑/.test(x))[0] || "").trim();
+  const tOne271 = txtR(one271), jOne271 = jsonR(one271), tNone271 = txtR(none271), jNone271 = jsonR(none271), tBad271 = txtR(bad271), jBad271 = jsonR(bad271), tAll271 = txtR(all271);
+  chk("★ N271：有记录 ⇒ 人看面报「**覆盖 1/13 步**」并明说「⚠ **不是整条链**」+ 点名跳过的步骤、报成功/跳过/失败；机器面 `chainRun` 同源（`steps:1` / `total:13` / `skipped:['picks']`）",
+    /覆盖 \*\*1\/13 步\*\*/.test(tOne271) && /\*\*不是整条链\*\*/.test(tOne271) && /跳过：picks/.test(tOne271) && /成功 0 \/ 跳过 1 \/ 失败 0/.test(tOne271) &&
+    !!jOne271 && jOne271.chainRun.steps === 1 && jOne271.chainRun.total === 13 && jOne271.chainRun.skipped.join(",") === "picks" && jOne271.chainRun.exists === true,
+    l271(tOne271).slice(0, 104));
+  chk("★ N271：**整条链**（13 步）⇒ 报覆盖数但**不许**再印「不是整条链」那句（两向都要，否则这句会变成噪声）；失败步骤点名",
+    /\*\*13\/13 步\*\*/.test(l271(tAll271)) && !/不是整条链/.test(l271(tAll271)) && /\*\*失败\*\*：s12/.test(l271(tAll271)),
+    l271(tAll271).slice(0, 104));
+  chk("★ N271（三态）：**没有记录** ⇒ 人看面明说「**没有记录** —— 这不是「没跑过」的判据」、机器面 `exists:false`；**记录损坏** ⇒ 说「**读不到** ⇒ **判不了**」、机器面 `error` 非空（判不了 ≠ 没有）",
+    /\*\*没有记录\*\*/.test(l271(tNone271)) && /不是\*\*「没跑过」的判据/.test(l271(tNone271)) && !!jNone271 && jNone271.chainRun.exists === false && jNone271.chainRun.error === null &&
+    /\*\*读不到\*\*/.test(l271(tBad271)) && /判不了/.test(l271(tBad271)) && !!jBad271 && /解析失败/.test(String(jBad271.chainRun.error)),
+    "无 ⇒ " + l271(tNone271).slice(0, 60) + " ｜ 坏 ⇒ " + l271(tBad271).slice(0, 56));
+  chk("★ N271 负向（守卫不许空转）：**旧行为**（`--status` 一个字都不提链跑）喂进同一判据必须判失败",
+    !/覆盖 \*\*\d+\/\d+ 步\*\*/.test("  · 证据包：台账 1 轮**逐轮都在**（`loop_briefs/`）。") && l271(tOne271).length > 0,
+    "旧行为行数=" + (l271("  · 证据包：台账 1 轮逐轮都在") ? 1 : 0));
+
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
   H.done();
 })();

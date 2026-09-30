@@ -266,7 +266,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   `{ledger, rounds, firstRound, detailFrom, fieldFrom, quarantined, quarantineError, quarantinePending, shapeEvidence,
   shapeEvidenceFresh, shapeEvidenceError, shapeEvidencePending, badRounds, conflicts, parkedRounds,
   unreadableConflicts, parkedNumbers, mergedRounds, collisionNumbers, rootEvidence, ledgerError, rootMismatch, rollback, revertedNoEvidence,
-  revertedNoEvidenceRounds, failedRounds, lock, planAccount,
+  revertedNoEvidenceRounds, failedRounds, lock, planAccount, chainRun,
   ledgerNotWritten, briefNotWritten, repeats, briefs, lastRound, waits, waitsClock, waitsClockStuck, attention, needsHuman, rootDirs, note}`
   ★ **N237：「会自己好」是个假设，要有证据才算数** —— 同一件「动作 + 步骤」（`args.step` 是**结构性字段**，
   不解析 prose）在最近 50 轮里被 `clock` 挡下 **≥2 轮**、跨 **≥12 小时**、期间**一次都没跑成**（全窗没有 `ok`）、
@@ -275,6 +275,10 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   `data.chain-step:picks` 跨 **37 小时**每轮都被守卫挡下、一次都没跑成，而两个面此前一直写着「会自己好、不用你管」，
   同期 `data/picks_data.js` 已 **3.06 天**没更新 ⇒ 那不是「等得起」，是**环路不是定时器**：没人在这段时间跑它就一直等下去
   （`loop_ledger.clockStuckFacts()` 是唯一实现；"最近一轮仍在等"这一条是防永久报警的 §N58 老规矩）。
+  ★ **N271：`chainRun`** —— **最近一次链跑**的事实（`<数据根>/chain_last_run.json`，N269 起由 `close_chain.run()` 落盘）：
+  `{exists, error, at, label, counts, steps, total, failed[], skipped[]}`。⚠ **`steps/total` 是必须的一格**：
+  CLI 的 `--only=X` 同样是"一次链跑"、却只覆盖一步 ⇒ 不报覆盖数就会把"单步手跑"读成"整条链刚跑过"；
+  三态分开：`exists:false` = **没有记录**（**不是**「没跑过」）/ `error` 非空 = **判不了** / 有记录。人看面同源一行。
   ★ **N264：`failedRounds[].checksNote`** —— 那一格的 `checks` **只列前 5 个**（折叠后），而 `failedCount` 是**原始**条数
   ⇒ 实测真台账第 31 轮：原始 12 条 / 折叠后 **7 个不同** / 只列 5 个，被丢掉的 `产物前进：sentiment`·`产物前进：cyq`
   在机器面上**根本不存在**（读者连"少了 2 个"都读不出来）⇒ 被截断时 `checksNote` **报数 + 点名**（最多 5 个），没截断就是 `null`；
@@ -1120,6 +1124,16 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N271（`--status` 答不出「链最近跑了吗、跑成什么样」——N269 落了盘却没人看；2026-09-30）**：
+  ① 实测：`--status` 里 `链跑` 命中 **false**（那一页只列台账/留证/证据包/等待项）；台账里还印着「`data.chain-step:picks` 等不出来 ⇒ 去它自己的窗口内真跑一轮」，
+  而"最近那次链跑**到底几步**、跳过的又是谁"没地方看得到 —— 只能从产物 mtime 猜。
+  ② 改法：`chainRunFacts(dir)`（唯一实现，两个面共用）读 N269 那份记录 ⇒ 人看面加一行、机器面加键 **`chainRun`**
+  （`{exists,error,at,label,counts,steps,total,failed[],skipped[]}`）。⚠ 三条纪律：**单步跑不许冒充整条链**（CLI `--only=X` 也是一次链跑 ⇒ 必须报 `steps/total`）；
+  三态分开（没有记录 **≠** 没跑过 / 读不到 ⇒ 判不了 / 有记录）；失败与跳过的步骤**逐个点名**。
+  ③ 判据：`test_loop_manual_cli.js` §N271（40 → **44 项全通过**）：有记录（1/13 步 + 点名）/ **整条链**（13/13，且不许印「不是整条链」——两向对照）/
+  三态 / **负向对照**（旧行为 ⇒ 判据失败）。契约面同批：§七 键清单加 `chainRun`（§5 键集对拍 41/41 ✓）、`test_loop_cli.js` 的 `NEED` 加它、
+  **`note` 口径索引也点名它**（§N86 那条「每个键都要在 note 里点过名」当场拦下一次：`键 40 个 / note 未提到：chainRun` ⇒ 补上后 0 个未提到）。
+  相邻面全绿（cli 77 / ledger_view 100 / docs 27 / loop 58 / report 111 / round 81 / safety 80 / calendar 74）；`lint` ✓ · **`npm run check` 退出码 0**。
 - **N270（记录里存了 `changed`（这一次哪些产物真的动了），规则却没读它 ⇒「**跑了没落盘**」被印成「ok」；2026-09-30）**：
   ① 症状（就在 N269 那行新代码里）：`lastRunNote()` 只印 `status（detail）`，把 `changed` 丢了 ⇒
   「`ok` 且产物动了（那次真成功）」与「`ok` 而产物**一个都没动**（**跑了没落盘**）」印成**同一句话** —— 而后者正是这三条链规则存在的理由。

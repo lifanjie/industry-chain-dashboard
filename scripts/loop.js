@@ -316,6 +316,21 @@ function tradingCal(o) {
     return { dates: cal, last: last };
   } catch (e) { return null; }
 }
+/* ★ N271：**最近一次链跑**的事实（唯一实现：两个面共用）—— 数据根里那份 `chain_last_run.json`（N269 起 `close_chain.run()` 落盘）。
+ *   为什么需要它：`--status` 此前只能从产物 mtime 猜"链跑过没有"，答不出"跑成什么样"（几个步骤真跑了 / 跳过与失败的是哪些）。
+ *   ⚠ `steps/total` 是**必须**的一格：CLI 的 `--only=X` 也是一次链跑，但它只覆盖 X 一步 —— 不报覆盖数就会把
+ *   "单步手跑"读成"整条链刚跑过"。三态照旧分开：没有记录（≠ 没跑过）/ 读不到（判不了）/ 有记录。 */
+function chainRunFacts(dir) {
+  const total = (() => { try { return require("../src/server/close_chain.js").KEYS.length; } catch (e) { return null; } })();
+  const rl = require("../src/core/chain_run_log.js").read(dir);
+  const base = { exists: rl.exists, error: rl.error || null, at: rl.at || null, label: rl.label || null, counts: rl.counts || null, steps: 0, total: total, failed: [], skipped: [] };
+  if (!rl.exists || rl.error) return base;
+  const res = rl.results || [];
+  return Object.assign(base, { steps: res.length,
+    failed: res.filter(x => x && x.status === "error").map(x => x.key),
+    skipped: res.filter(x => x && x.status === "skipped").map(x => x.key) });
+}
+
 /* ★ N60：`--status --json` —— **给脚本/运维 agent 的那一面**（此前 `--json` 被静默忽略，照样印人看的表）。
  *   它只是同一批纯函数（`loadLedger` / `attentionItems` / `repeats`）的**第二个视图**，所以不碰 `showStatus`：
  *   那边的分支/顺序（尤其"空台账先返回"那条，见 §N59）一行都不动。
@@ -376,6 +391,12 @@ function statusJson(o) {
     shapeEvidence: led.shapeEvidence || null, shapeEvidenceFresh: led.shapeEvidenceFresh === true, shapeEvidenceError: led.shapeEvidenceError || null, ledgerError: led.error || (led.readError ? ("台账读不到（" + led.readError + "）") : null),
     rootMismatch: rmF, rootDirs: rdF,
     rollback: rbFacts,
+    /* ★ N271：**最近一次链跑**（数据根里的 `chain_last_run.json`，N269 起由 `close_chain.run()` 落盘）——
+     *   运维的第一页此前答不出"链最近跑了吗、跑成什么样"（只能从产物 mtime 猜）。⚠ 三条纪律：
+     *   ① **单步跑不许冒充整条链**（CLI 的 `--only=X` 同样是一次链跑，但只覆盖 X 一步）⇒ 报 `steps/total`；
+     *   ② 三态分开：**没有记录**（`exists:false`，≠ 没跑过）/ **读不到**（`error` 非空 ⇒ 判不了）/ 有记录；
+     *   ③ 失败与跳过的步骤**逐个点名**（最多 5 个），不只印计数。 */
+    chainRun: chainRunFacts(o.dir),
     revertedNoEvidence: led.rounds.filter(r => r.git && r.git.reverted && !r.botched).length,
     /* ★ N124：**轮号**也要给 —— 那一（几）轮常常在"最近 10 轮"窗口**之外**，聚合面因此一句都不说
      *   （§N58 的窗口纪律，见 `test_loop_cleanup.js` §N93 那张表把它**有意**排除在外），而载荷此前只有个计数
@@ -428,7 +449,8 @@ function statusJson(o) {
       + "`planAccount` = **最近一轮的计划账**（N156，与人看面那一行**同源**，`loop_ledger.planAccount()` 是唯一实现）：`{recorded, fieldFrom, planAll, planned, droppedByFocus, droppedBySkip, droppedByDirty, droppedGitUnsafe, droppedFreshHealth}` —— 缺失一律 `null`（**不是 0**：这三个字段 N148/N149/N151 才进记录），`fieldFrom` = `planAll` **自第几轮起才有**（`null` = 本台账一轮都没有），`recorded:false` = 那一轮没记这三件新事；⚠ 这几个数**各自独立统计、不许相加**去凑 `planAll`（`--focus` 与 `--skip` 同时生效时被两者同时挡下的动作两边都不算）；⚠ **N157 之前**的轮次里 `droppedByDirty` 与 `droppedGitUnsafe` 可能**同值**（旧实现把同一个动作同时推进这两列，git 明明读得到也写 `droppedGitUnsafe`）⇒ 读历史轮次时以 `droppedByDirty` 为准；"
       + "`rootDirs` = 「这份台账是不是当前数据根跑的」的**覆盖率**（`allUncheckable` 为真时 `rootMismatch` 是 null，那是「判不了」不是「一致」）；"
       + "`attention`/`needsHuman` **只看台账**（相位/写失败那几条同样走 10 轮窗口）；数据面请另跑 `--dry` 看诊断；"
-      + "`lock` = 数据根里的并发锁（N127）：`exists` 为假 = 现在没有实例在跑；`alive:null` = **判不了** pid 死活（≠ 没人跑）；`unreadable:true` = 锁文件读不出来（判不了就不动，要人看）；★ N228：`liveness = {bucket,ageMs,text}` 是**心跳分档**（`fresh` / `stale` / `unknown`）—— `alive:true` **不等于**「有人正在跑」（pid 会被复用）"
+      + "`lock` = 数据根里的并发锁（N127）：`exists` 为假 = 现在没有实例在跑；`alive:null` = **判不了** pid 死活（≠ 没人跑）；`unreadable:true` = 锁文件读不出来（判不了就不动，要人看）；" + "★ N228：`liveness = {bucket,ageMs,text}` 是**心跳分档**（`fresh` / `stale` / `unknown`）—— `alive:true` **不等于**「有人正在跑」（pid 会被复用）；"
+      + "`chainRun` = **最近一次链跑**（★ N271，`chain_run_log` 是唯一实现）：`{exists,error,at,label,counts,steps,total,failed[],skipped[]}` —— ⚠ `steps/total` **必须读**：CLI 的 `--only=X` 同样是一次链跑、却只覆盖一步；`exists:false` = **没有记录**（**不是**「没跑过」）/ `error` 非空 = **判不了**（读不到或解析失败）"
   }, null, 2));
   return EXIT.OK;
 }
@@ -604,6 +626,18 @@ function showStatus(o) {
     "（`cleanup.js` 只报「孤儿」= 台账里没有的那些，**这个方向以前没人看**）⇒ 核对数据根是否搬过家 / 被显式清理过。");
   else console.log("  · 证据包：台账 " + bf.length + " 轮**逐轮都在**（`loop_briefs/`）。");  /* ★ N52：**并发留证**（`loop_log.json.conflict-<ts>`）也要看得见 —— 那是在"别的实例正在写台账"时
    *   本轮的**完整记录**（没进台账、也没覆盖对方）⇒ 不看这一行，那份记录就等于不存在。 */
+  /* ★ N271：**最近一次链跑** —— 运维第一页要看得出"链跑过没有、跑成什么样"（以前只能从产物 mtime 猜）。
+   *   ⚠ **覆盖步数**必须报：CLI 的 `--only=X` 也是一次链跑，只覆盖一步；不报就会把"单步手跑"读成"整条链刚跑过"。 */
+  const crH = chainRunFacts(o.dir);
+  const crTxt = crH.error ? ("**读不到**（" + crH.error + "）⇒ **判不了**链跑过没有（≠ 没跑过）")
+    : (!crH.exists ? "**没有记录** —— 这**不是**「没跑过」的判据（N269 起才落盘）⇒ 先真跑一次 `node src/server/close_chain.js` 再看"
+      : (String(crH.at).replace("T", " ").replace(/\.\d+Z$/, "Z") + (crH.label ? "（" + String(crH.label).trim() + "）" : "") +
+        " 覆盖 **" + crH.steps + "/" + (crH.total == null ? "?" : crH.total) + " 步**" +
+        (crH.total != null && crH.steps < crH.total ? "（⚠ **不是整条链**：`--only=` 的单步跑也算一次链跑）" : "") +
+        " · 成功 " + (crH.counts ? crH.counts.ok : "?") + " / 跳过 " + (crH.counts ? crH.counts.skipped : "?") + " / 失败 " + (crH.counts ? crH.counts.error : "?") +
+        (crH.failed.length ? " · **失败**：" + crH.failed.slice(0, 5).join("、") + (crH.failed.length > 5 ? " 等 " + crH.failed.length + " 步" : "") : "") +
+        (crH.skipped.length ? " · 跳过：" + crH.skipped.slice(0, 5).join("、") + (crH.skipped.length > 5 ? " 等 " + crH.skipped.length + " 步" : "") : "")));
+  console.log("  · 最近一次链跑：" + crTxt);
   if (cf.files.length) console.log("  ⚠ 有 " + cf.files.length + " 份**并发留证** `loop_log.json.conflict-*`（最新 " + cf.newest + "）：" +
     "那时**别的实例**正在写台账，本轮记录没进台账、也没覆盖对方" +
     /* ★ N77：**说清规模** —— "几份文件"读不出"台账因此缺了几轮"，而"缺几轮"才是判断历史完不完整的依据。 */
