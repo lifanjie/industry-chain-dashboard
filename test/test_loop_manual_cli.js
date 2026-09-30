@@ -499,6 +499,45 @@ const done116 = (async () => {
     !pred274("exit 1；命中文件 src/core/picks_core.js") && !pred274("exit 1；命中文件 src/core/picks_core.js（⚠ 闭包扫不出来 ⇒ 保守）"),
     "旧写法 pred=" + pred274("exit 1；命中文件 src/core/picks_core.js"));
 
+  /* =====================================================================
+   * N277. N269/N270 让链路「上一次跑了什么」**看得见**了，可三条规则的尾巴**还在说「循环看不到」** ——
+   *   同一条证据前脚给结果（`picks=skipped（未到收盘时间）`）、后脚说"看不到"，那是我自己留下的自相矛盾。
+   * =================================================================== */
+  sec("N277 · 链规则里那句「循环看不到」必须**跟着改口**：有记录时说明「先看记录、只有读不到/没有这一步时才退回看不到」");
+  const DG277 = require(P("src", "core", "loop_diag.js"));
+  const dRec277 = fs.mkdtempSync(path.join(tmp, "n277-"));
+  CR271.write(dRec277, { at: new Date().toISOString(), results: [{ key: "picks", status: "skipped", detail: "未到收盘时间", changed: [] }, { key: "cyq", status: "error", detail: "上游 500", changed: [] }] });
+  const IT277 = { key: "picks", label: "选股连榜", products: [], missing: [], newest: Date.now() - 3600000, oldestKey: "picks_data.js", ageDays: 3.4, lagDays: 1.8 };
+  const obs277 = (over) => F.dayObs({ dir: dRec277, products: Object.assign({ newest: Date.now() - 3600000, newestKey: "picks", items: [IT277], missing: [], notFile: [], stale: ["picks"], lagging: ["picks"], laggingPending: [] }, over || {}) });
+  const iss277 = (obs, id) => (DG277.diagnose(obs, F.CTX_OK).issues.filter(i => i.id === id)[0] || {});
+  /* 判据：**每一处**「看不到」都必须在它前 40 字内给出退回条件（读不到 / 没有这一步 / 记录没有时）。
+     只给条件不说结果、或只给结果不说条件，都算不合格 —— 后者正是本轮要修的自相矛盾。 */
+  const qual277 = (t) => {
+    const s = String(t); let i = -1, ok = true;
+    while ((i = s.indexOf("看不到", i + 1)) >= 0) if (!/读不到|没有这一步|记录没有时/.test(s.slice(Math.max(0, i - 40), i))) ok = false;
+    return ok;
+  };
+  const evLag277 = String(iss277(obs277(), "chain.step-lag").evidence || "");
+  const whyLag277 = String((iss277(obs277(), "chain.step-lag").actions || [])[0].why || "");
+  const evMiss277 = String(iss277(obs277({ items: [], missing: ["cyq"], stale: [], lagging: [] }), "chain.product-missing").evidence || "");
+  const whyMiss277 = String(((iss277(obs277({ items: [], missing: ["cyq"], stale: [], lagging: [] }), "chain.product-missing").actions || [])[0] || {}).why || "");
+  const Q4_277 = [evLag277, whyLag277, evMiss277, whyMiss277].map(qual277);
+  chk("★ N277：**有记录**时 —— `chain.step-lag` 的证据必须同时给出「最近一次链跑 …：picks=skipped（未到收盘时间）」**和**退回条件；`chain.product-missing`（证据与 `why`）和 `chain.step-lag` 的 `why` 同样**必须点名** `chain_last_run.json` 且不带绝对断言",
+    /最近一次链跑 .*：picks=skipped（未到收盘时间）/.test(evLag277) && /循环\*\*看不到\*\*/.test(evLag277) &&
+    /chain_last_run\.json/.test(evMiss277) && /chain_last_run\.json/.test(whyMiss277) &&
+    Q4_277[0] && Q4_277[1] && Q4_277[2] && Q4_277[3],
+    "lag 证据尾 = …" + evLag277.slice(-64) + " ｜ 四句 qual=" + Q4_277.join("/"));
+  /* 三条**旧写法**（本轮改动前的原文）：前脚报结果、后脚绝对断言「循环看不到」；合规写法作对照（守卫不许是空转的正向） */
+  const OLD277 = [
+    "picks 落后 1.8 天（最新**链**产物来自 futuresBars）（最近一次链跑 x：picks=skipped（未到收盘时间））—— ⚠ 是「被守卫 SKIP」还是「跑了但没落盘」循环**看不到**（观测面只有产物 mtime）",
+    " —— ⚠ 这是「**这个步骤从来没有过产物**」：循环**看不到**链的运行结果（观测面只有产物 mtime）；要看 error 得去读链自己的输出",
+    "产物缺失 = 该步从没成功过（⤷ 为什么没成，循环看不到）",
+  ];
+  const OK277 = "掉队：… ⇒ 重跑该步（跑完看产物有没有变新；链跑记录里一般也带着这一步的结果 —— 记录没有时才是「循环**看不到**」）";
+  chk("★ N277 负向（守卫不许空转）：**三条旧写法**喂进同一判据必须**全部判失败**（它们前脚给结果、后脚说「看不到」）；同一条改写后的合规句必须判通过 —— 判据不是「有『看不到』就红」",
+    OLD277.every(t => !qual277(t)) && qual277(OK277),
+    "旧句 qual=" + OLD277.map(qual277).join("/") + " ｜ 合规=" + qual277(OK277));
+
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
   H.done();
 })();

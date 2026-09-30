@@ -111,10 +111,10 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | 4 | `flow.coverage` | data | warn | 最新存档日行数 < 历史最大行数 × 0.95 | `agent.dossier` |
 | 5 | `flow.unreadable` | data | blocker | 有存档日**读不出来**（JSON 解析失败） | `agent.dossier` |
 | 5b | `flow.archive-missing` | data | warn | 有**整天**没有存档的**交易日**（判据 = `trading_days.coverage`；日历**判不了**的日子不算缺，**无自动动作**：快照只能当天抓，无法追溯重建 ⇒ 只留证） | 无（R6 的老纪律） |
-| 6 | `chain.product-missing` | data | blocker | `STEPS` 里某步的产物一个都不存在 | `data.chain-step:<key>` |
+| 6 | `chain.product-missing` | data | blocker | `STEPS` 里某步的产物一个都不存在（★ N277：证据与动作 `why` 必须点明「**先看** `chain_last_run.json` 里这一步的 status/detail；只有那份**读不到 / 没有这一步**时才叫『循环看不到』」） | `data.chain-step:<key>` |
 | 7 | `chain.product-stale` | data | warn | 产物 mtime ≥ 3 天（★ N269：证据里附**最近一次链跑**里这一步的结果 —— 是 SKIP（附它自报的原因）还是 error，此前只能写"循环看不到"；★ N270：那一格还**分类**说清 `ok`+产物动了 / `ok`+**一个都没动**（跑了没落盘）/ error / skipped） | `data.chain-step:<key>` |
 | 8 | `chain.product-ancient` | data | blocker | 产物 mtime ≥ 7 天（链实际上没在跑） | `data.chain-step:<key>` |
-| 9 | `chain.step-lag` | robust | warn | 某步产物落后"最新产物" > 1.5 天 ⇒ 链内有步骤掉队（★ N262：参照点**只取非运行期状态步骤**：`alerts` 的 `alerts_log.json` 由长驻服务随时追加，被排除且逐个点名；★ N267：**收盘窗口没开的步骤不是掉队** —— 声明 `window:"close"` 的 9 步在本地 <15:05 时降为 **info** 且**不发动作**，窗口已开的照旧 warn + 动作） | `data.chain-step:<key>` |
+| 9 | `chain.step-lag` | robust | warn | 某步产物落后"最新产物" > 1.5 天 ⇒ 链内有步骤掉队（★ N262：参照点**只取非运行期状态步骤**：`alerts` 的 `alerts_log.json` 由长驻服务随时追加，被排除且逐个点名；★ N267：**收盘窗口没开的步骤不是掉队** —— 声明 `window:"close"` 的 9 步在本地 <15:05 时降为 **info** 且**不发动作**，窗口已开的照旧 warn + 动作；★ N277：证据尾与动作 `why` 也必须改口 —— 先看 `chain_last_run.json`，只有读不到/没有这一步时才退回「循环看不到」） | `data.chain-step:<key>` |
 | 10 | `health.error` | data | blocker | `/api/health` 等级 error（**`freshRequired`**） | 由 health 明细映射（板块陈旧→`data.chain-step:sectors` 等） |
 | 11 | `health.warn` | data | warn | 等级 warn（含 `boardsStale` / 腾讯降级源 / 两融复核不一致）（**`freshRequired`**） | 同上 |
 | 12 | `health.unobserved` | robust | info | 本轮没取到 `/api/health` | 无（**不猜等级**）；N32：说明里必须给出**点亮方式**，否则这条告警不可行动 |
@@ -1141,6 +1141,19 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N277（三条链规则的尾巴**还在说「循环看不到」**，而同一句证据的前半截已经给出答案 —— 上两轮自己造的自相矛盾；2026-09-30）**：
+  ① 症状：N269/N270（`data/chain_last_run.json` + `--status` 的链跑那一行）已经让「链这一次跑了什么」看得见，四条**措辞**没跟改：
+  `chain.step-lag` 证据尾与 `why`、`chain.product-missing` 证据与 `why` 都还写着「循环**看不到**（观测面只有产物 mtime）」——
+  而同一条 `step-lag` 证据前 30 字就是 `（最近一次链跑 …：picks=skipped（未到收盘时间））`（真根 `--dry` 实测）。这不止措辞丑：
+  照它做判断的运维会去翻服务端 stdout（环路是**另一个进程**，那里没有）。
+  ② 改法（四处**同一行内**改写，零逻辑、行数净变 0）：一律改成「**先看** `chain_last_run.json`；**只有那份**读不到 / 没有这一步时**才**退回『循环看不到』」。
+  ③ 判据（`test/test_loop_manual_cli.js` §N277，2 条 ⇒ 49 → **51 项全通过**）：判据是**逐处**的 ——
+  「**每一处**『看不到』，在它**前 40 字**内必须给出退回条件（读不到 / 没有这一步 / 记录没有时）」；正向要求
+  `step-lag` 证据同时含记录结果与退回条件、`product-missing` 证据/`why` 与 step-lag 的 `why` 都点名 `chain_last_run.json`；
+  **负向对照**：改前那三条原文 ⇒ `qual=false/false/false`，改写后的合规句 ⇒ `qual=true`（判据不许退化成「有『看不到』就红」）。
+  ⚠ 这道守卫**第一版是空转的**：写成「含『链跑记录』才要求退回条件」⇒ 旧句（写的是「最近一次链跑」）恒判通过，负向对照当场抓到 ⇒ 改成**逐处**判定。
+  ④ 顺带生产确认：真根 `--dry`（退出码 0）里那一段已是新句（见 `docs/roadmap.md` §四百七十二 的原文照抄）；
+  `test_loop.js` 58 / `test_loop_cli.js` 77 / `test_loop_docs.js` 29 / `test_loop_calendar.js` 78 / `test_loop_round.js` 81 / `test_loop_report.js` 111 项全通过，**`npm run check` 退出码 0**。
 - **N276（「语义**变过**的字段」没有任何机器门 —— 读老记录的人会拿旧口径当新口径；2026-09-30）**：
   ① 症状：真台账里已有**三处**字段含义变过而无从得知 —— 第 1 轮 `converged=true` 却 `counts.blocker=1`（A7 之前 `converged` 只看"计划为空"）；
   `obs.products.items[].ageDays`（N234 起取**最旧**）、`obs.products.lagging`（N262/N267 换参照点）。它们只散在代码注释与 §九 里。

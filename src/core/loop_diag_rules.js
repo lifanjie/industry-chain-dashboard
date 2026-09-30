@@ -160,11 +160,11 @@ const RULES = [
       (partialProducts(obs).length ? (obs.products.missing.length ? "；另有 " : "") + "**缺了一部分**的：" +
         partialProducts(obs).map(x => stepLabel(obs, x.key) + "(" + x.key + ") 缺 " + x.missing.map(n => "`" + n + "`").join("、")).join("、") : "") +
       (obs.products.missing.length
-        ? " —— ⚠ 这是「**这个步骤从来没有过产物**」，**不是**「本轮报过 error」的判据：循环**看不到**链的运行结果（观测面只有产物 mtime）；要看 error 得去读链自己的输出"
+        ? " —— ⚠ 这是「**这个步骤从来没有过产物**」，**不是**「本轮报过 error」的判据：链的运行结果**只在** `chain_last_run.json` 那一份里（N269；上面若印了就是它）—— 那份**读不到 / 没有这一步**时才只能说「循环**看不到**」（观测面只剩产物 mtime）；要看 error 全文得去读链自己的输出"
         : " —— ⚠ 「缺了一部分」更像**上一次只跑了一半**（有一个产物落盘、另一个没有）：重跑该步后看缺的那个有没有出现；这**不是**「本轮报过 error」的判据（观测面只有产物 mtime）"),
     /* ★ N260：`why` 也分档 —— 部分缺时说「从没成功过」会与**同一条**的 evidence 自相矛盾（那是"跑了一半"，不是"没跑过"）。 */
     actions: (obs) => obs.products.missing.concat(partialProducts(obs).map(x => x.key)).map(k => ({ action: "data.chain-step", args: { step: k },
-      why: obs.products.missing.indexOf(k) >= 0 ? "产物缺失 = 该步从没成功过（⤷ 为什么没成，循环看不到）" : "产物**缺了一部分** = 该步上一次大概率只跑了一半（其余产物还在用）" }))
+      why: obs.products.missing.indexOf(k) >= 0 ? "产物缺失 = 该步从没成功过（⤷ 为什么没成：先看 `chain_last_run.json` 里这一步的 status/detail；那份也读不到时才只能说**看不到**）" : "产物**缺了一部分** = 该步上一次大概率只跑了一半（其余产物还在用）" }))
   },
   {
     id: "chain.product-stale", focus: "data", level: "warn",
@@ -205,9 +205,9 @@ const RULES = [
       const it = stepOf(obs, k);
       return stepLabel(obs, k) + " 落后 " + it.lagDays + " 天（最新**链**产物来自 " + obs.products.newestKey + "）" +
         (lagPending(obs).indexOf(k) >= 0 ? "（**在等窗口**：这一步的守卫要求本地 ≥15:05 ⇒ 服务每 5 分钟触发的链**不会让它动**，`未到收盘时间` 秒过 —— **不是掉队**）" : "");
-    }).join("、") + ((obs.products.live || []).length ? "（⚠ 参照点**已排除 " + obs.products.live.length + " 个运行期状态步骤**：" + obs.products.live.join("、") + " —— 它们的产物由**长驻服务随时追加**，不代表「链跑到哪一步」）" : "") + lastRunNote(obs, obs.products.lagging) + " —— 这个判据与周末/节假日无关，专抓「链跑过了、但**这一步没跟上**」；⚠ 是「被守卫 SKIP」还是「跑了但没落盘」循环**看不到**（观测面只有产物 mtime）",   /* ★ N269：`lastRunNote` 把「看不到」的那一半补上（最近一次链跑里各步的 status/detail） */
+    }).join("、") + ((obs.products.live || []).length ? "（⚠ 参照点**已排除 " + obs.products.live.length + " 个运行期状态步骤**：" + obs.products.live.join("、") + " —— 它们的产物由**长驻服务随时追加**，不代表「链跑到哪一步」）" : "") + lastRunNote(obs, obs.products.lagging) + " —— 这个判据与周末/节假日无关，专抓「链跑过了、但**这一步没跟上**」；⚠ 「被守卫 SKIP」还是「跑了没落盘」**现在先看** `chain_last_run.json`（上面那句就是它；N269/N270）—— 只有那份**读不到 / 没有这一步**时，才退回「观测面只有产物 mtime ⇒ 循环**看不到**」",   /* ★ N269：`lastRunNote` 把「看不到」的那一半补上；★ N277：尾巴那句**必须跟着改口** —— 否则同一条证据前脚给结果、后脚说"看不到" */
     actions: (obs) => obs.products.lagging.filter(k => lagPending(obs).indexOf(k) < 0).map(k => ({ action: "data.chain-step", args: { step: k },
-      why: "掉队：该步最新产物落后全场最新产物 " + (stepOf(obs, k).lagDays) + " 天（**窗口已开**：本地 ≥15:05）⇒ 重跑该步（是 SKIP 还是跑了没落盘，循环看不到 ⇒ 跑完看产物有没有变新）" }))
+      why: "掉队：该步最新产物落后全场最新产物 " + (stepOf(obs, k).lagDays) + " 天（**窗口已开**：本地 ≥15:05）⇒ 重跑该步（跑完看产物有没有变新；链跑记录里一般也带着这一步的结果，见台账证据 —— 记录没有时才是「循环看不到」）" }))
   },
 
   /* ---------------- 本机服务是不是**旧代码**（★ N199/N201）：动机见 N198；**重启有外部副作用 ⇒ 只给人工命令、不给动作**。
