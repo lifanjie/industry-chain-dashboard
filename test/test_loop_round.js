@@ -347,7 +347,7 @@ const chk = H.chk, sec = H.sec;
   })(v154.run);
   const r154 = await CO.runRound(runOpts(v154, { focus: ["picks"], agentCmd: "node fake-agent.js {brief}", autoCommit: true, probe: false, run: run154 }));
   chk("★ N154：`--agent-cmd` 那一轮真的起了那条命令（命令行里带**证据包路径**），动作记 `ok` 且 `cmds` 里有它",
-    (r154.plan || []).indexOf("agent.dossier") >= 0 && !!agentLine154 && /round-1\.md/.test(agentLine154) &&
+    (r154.plan || []).some(p => /^agent\.dossier(\[|$)/.test(p)) && !!agentLine154 && /round-1\.md/.test(agentLine154) &&
     (r154.executed || []).some(x => x.action === "agent.dossier" && x.status === "ok" && (x.cmds || []).some(c => /fake-agent/.test(String(c)))),
     "plan=" + JSON.stringify(r154.plan) + " / 命令行=" + String(agentLine154).slice(0, 90) + " / exec=" + JSON.stringify((r154.executed || []).map(x => x.action + ":" + x.status)));
   chk("★ N154：agent 改的文件**流进了提交**（改动面由 `git status` 反推 ⇒ 提交清单里有它）—— 这是「交给 agent」这条路唯一的验收点",
@@ -385,7 +385,7 @@ const chk = H.chk, sec = H.sec;
   const v108b = dataRepo({ shellBad: true });
   const r108b = await CO.runRound(runOpts(v108b, { focus: ["gate"], probe: true, allowBaselineUpdate: true }));
   chk("★ N108（开闸对照）：同一违例在**开了闸**时变成一对 `bump` → `record`（**顺序不许反**：先升 CACHE，工具才肯记基线）",
-    JSON.stringify(r108b.plan) === JSON.stringify(["fixer.shell-cache-bump", "fixer.baseline-record"]) &&
+    JSON.stringify(r108b.plan) === JSON.stringify(["fixer.shell-cache-bump", "fixer.baseline-record[constraints]"]) &&
     (r108b.executed || []).some(x => x.action === "fixer.shell-cache-bump" && x.status === "ok"),
     "plan=" + JSON.stringify(r108b.plan) + " / exec=" + JSON.stringify((r108b.executed || []).map(x => x.action + ":" + x.status)));
 
@@ -775,11 +775,11 @@ const chk = H.chk, sec = H.sec;
   AC169.executeOne({ action: "agent.dossier", args: {} }, ctx169);
   chk("★ N169：同一个动作带不同 `args` ⇒ 执行日志两行**带身份且可分辨**（旧实现只印动作名 ⇒ 两行逐字相同）",
     lines169.length === 3 && lines169[0] !== lines169[1] &&
-    /agent\.dossier \[snapshot\]/.test(lines169[0]) && /agent\.dossier \[repeat-force:health\.error\]/.test(lines169[1]), lines169.slice(0, 2).join(" ｜ ").slice(0, 170));
-  chk("★ N169 负向 + 唯一实现：没有身份的动作**不许加尾巴**（第三行是 `agent.dossier →`，动作名与箭头之间没有 `[…]`）；身份渲染器只有一份（`loop_brief.actTag`），三个读者都在用它",
-    /agent\.dossier → /.test(lines169[2]) && LB169.actTag({ args: { step: "sectors" } }) === " [sectors]" && LB169.actTag({}) === "" &&
-    /actTag\(item\)/.test(fsReal.readFileSync(P("src", "core", "loop_act.js"), "utf8")) &&
-    /require\("\.\/loop_brief\.js"\)\.actTag/.test(fsReal.readFileSync(P("src", "core", "loop_core.js"), "utf8")) && /actTag\(a\)/.test(fsReal.readFileSync(P("src", "core", "loop_brief.js"), "utf8")),
+    /agent\.dossier\[snapshot\]/.test(lines169[0]) && /agent\.dossier\[repeat-force:health\.error\]/.test(lines169[1]), lines169.slice(0, 2).join(" ｜ ").slice(0, 170));
+  chk("★ N169 负向 + 唯一实现：没有身份的动作**不许加尾巴**（第三行是 `agent.dossier →`，动作名与箭头之间没有 `[…]`）；身份渲染器只有一份（`loop_brief.actTag`，★ N282 起写法统一成 `动作[身份]`、不带空格），三个读者都在用它",
+    /agent\.dossier → /.test(lines169[2]) && LB169.actTag({ args: { step: "sectors" } }) === "[sectors]" && LB169.actTag({}) === "" &&
+    /actTag\(item\)/.test(fsReal.readFileSync(P("src", "core", "loop_act.js"), "utf8")) && /actTag\(p\)/.test(fsReal.readFileSync(P("src", "core", "loop_core.js"), "utf8")) &&
+    /briefMod\.actTag/.test(fsReal.readFileSync(P("src", "core", "loop_core.js"), "utf8")) && /actTag\(a\)/.test(fsReal.readFileSync(P("src", "core", "loop_brief.js"), "utf8")),
     "第三行=" + String(lines169[2] || "（没打印）").slice(0, 90));
 
   /* ★ N231：门禁面必须在**动作之后重取一次**（夹具：第一次探针红、第二次绿；实测 `unactionableBlockers` 改前 **2** / 改后 **1**）——

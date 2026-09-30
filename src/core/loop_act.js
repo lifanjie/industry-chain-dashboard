@@ -311,5 +311,5 @@ const { manualCommands, manualHints } = require("./loop_manual.js").create({
 
 module.exports = {
   ACTIONS, NODE, GATE_LOOSENING_ENV, SECRET_ENV, childEnv, defaultRunner,
-  isRegistered, sideEffectsOf, writesBaseline, planRisk, executeOne, executePlan, manualCommands, manualHints, tail
+  isRegistered, sideEffectsOf, writesBaseline, planRisk, executeOne, executePlan, manualCommands, manualHints, actTag, tail
 };

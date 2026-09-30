@@ -496,7 +496,12 @@ positions.push({ code: "300058", name: "蓝色光标", cost: 13.875, shares: 439
 /* 刚部署时没有行情快照 → 用一份确定价格的行情桩，保证这段算式校验在任何环境都能跑 */
 const POS_STUB = { "300058": { f2: 12.79, f3: -0.7, f62: -1.37e8 }, "600667": { f2: 14.0, f3: 1.2, f62: 5e6 } };
 if (!map["300058"]) { skipNote("持仓汇总使用行情桩（真实快照未生成）"); }
-const mapForPos = hasSnap ? map : Object.assign({}, map, POS_STUB);
+/* ★ N282：**这两个代码一律用桩价**（旧写法只在真快照缺失时才用桩 ⇒ 有快照时活行情会漏进来）——
+ *   实测 2026-10-01 13:44 服务写了一份新快照后 `stopRisk` 从 1 变 2、`npm run check` 当场红：
+ *   这是一条**依赖活行情**的守卫（作者原意就是"任何环境都能跑"，见上一行注释）。判据一个字没动，只钉住输入。 */
+const mapForPos = Object.assign({}, map, POS_STUB);
+chk("★ N282：这段算式校验的**输入必须是桩价**（`300058`=12.79 / `600667`=14.0）—— 实测有真快照时活行情会漏进来（13:44 的新快照让 `stopRisk` 1→2、整门红）；判据不是「结果恰好等于 1」，而是「输入不随行情变」",
+  mapForPos["300058"].f2 === 12.79 && mapForPos["600667"].f2 === 14.0, "现价 " + mapForPos["300058"].f2 + " / " + mapForPos["600667"].f2);
 const stateForPos = Object.assign({}, state, { map: mapForPos });
 const srcPos = ["posPrice", "watchStocksAll", "posPct", "posSummary", "posDetail"].map(grab).join("\n");
 const posApi = new Function("state", "positions", "allStocks", "fmt", srcPos + "; return { posSummary, posDetail }; ")(stateForPos, positions, allStocks, fmt);

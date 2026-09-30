@@ -277,6 +277,25 @@ chk("★ N107：`evidence` 不许是 `title` 的复读（它是**依据**：带�
   })(),
   det95.length ? "最短/最长 evidence = " + Math.min.apply(null, det95.map(x => (x.evidence || "").length)) + "/" + Math.max.apply(null, det95.map(x => (x.evidence || "").length)) : "");
 
+/* ★ N282：**动作身份**也要进 `issueDetail[]` —— `actionIds` 只有动作名，实测真台账 **13/36 轮**里同一个 issue 的
+ *   `actionIds` 出现重复值（第 31–36 轮 `chain.step-lag` 是 6–7 个 `data.chain-step`、`health.error` 是 2 个 `agent.dossier`）
+ *   ⇒ 读记录的人分不出是**哪几步**、**哪几件事**。`actionTags` 用渲染器的唯一实现（`loop_brief.actTag`）。 */
+const DG282 = require(P("src", "core", "loop_diag.js"));
+const mk282 = (list) => [{ id: "chain.step-lag", focus: "data", level: "info", title: "t", evidence: "e", actions: list.map(x => ({ action: "data.chain-step", args: { step: x } })) },
+  { id: "health.error", focus: "data", level: "blocker", title: "t", evidence: "e", actions: [{ action: "agent.dossier", args: { topic: "snapshot" } }, { action: "agent.dossier", args: { topic: "upstream-forced:health.error" } }] }];
+const d282 = DG282.issueDetailOf(mk282(["history", "index", "events", "picks", "leftside", "cyq"]));
+const tagsOk282 = (d) => !!d && !!d[0] && !!d[1] && Array.isArray(d[0].actionIds) && d[0].actionIds.length === 6 && new Set(d[0].actionIds).size === 1 &&
+  Array.isArray(d[0].actionTags) && new Set(d[0].actionTags).size === 6 && d[0].actionTags.indexOf("data.chain-step[history]") >= 0 &&
+  new Set((d[1].actionTags || [])).size === 2 && d[1].actionTags.indexOf("agent.dossier[upstream-forced:health.error]") >= 0 && new Set(d[1].actionIds).size === 1;
+chk("★ N282：`issueDetail[].actionTags` = 带**身份**的动作名 —— 6 个不同步骤（id 全是 `data.chain-step`）与 2 个不同主题（id 全是 `agent.dossier`）都必须**逐个分得开**（`actionIds` 保持原样：它是机器逻辑的键）",
+  tagsOk282(d282) && d282[0].actions === 6,
+  "第 1 条 id 去重 " + new Set(d282[0].actionIds).size + " / tag 去重 " + new Set(d282[0].actionTags).size + " · 第 2 条 tag=" + JSON.stringify(d282[1].actionTags));
+chk("★ N282 负向（守卫不许空转）：把**旧形状**（只有 `actionIds`、没有 `actionTags`）喂进同一判据必须判失败；台账写 `plan[]` 的那一处也不许回潮成 `action + \":\" + step`（那条写法直接丢 `topic`）",
+  (() => { const old = JSON.parse(JSON.stringify(d282)); old.forEach(x => { delete x.actionTags; }); return !tagsOk282(old); })() &&
+  /plan: plan\.map\(p => p\.action \+ actTag\(p\)\)/.test(fs.readFileSync(P("src", "core", "loop_core.js"), "utf8")) &&
+  !/p\.args\.step \? ":" \+ p\.args\.step/.test(fs.readFileSync(P("src", "core", "loop_core.js"), "utf8")),
+  "旧形状 ⇒ " + (() => { const old = JSON.parse(JSON.stringify(d282)); old.forEach(x => { delete x.actionTags; }); return tagsOk282(old); })());
+
 /* ★ N215：**人看面印出来的数字必须能复算那条判定**。审计 18 条规则时实测：`chain.product-stale` / `chain.step-lag`
  *   的夹具把 `stale`/`lagging` 写死成 `["sectors"]`，而那条 item 的 `ageDays`/`lagDays` 还是 **0**
  *   ⇒ 印出「板块(sectors) 0 天（阈值 3 天）」「板块 落后 0 天」：**判定说"偏旧"、数字自己说"不旧"**。

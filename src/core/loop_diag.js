@@ -18,6 +18,9 @@ const LEVEL_RANK = { blocker: 0, warn: 1, info: 2 };
 /* ★ N122：规则用的**叶子小工具**已搬进 `loop_diag_conds.js`；★ N236 起**规则表本身**也搬进了 `loop_diag_rules.js`。
  *   这里只 `require` 回来再导出（下面导出表里点名的那些）⇒ 对外的 `DG.*` 面**一字未改**。 */
 const { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, stepOf, stepLabel } = require("./loop_diag_conds.js");
+/* ★ N282：`loop_brief` 的两个**渲染**入口提到模块级（原来是两处内联 require ⇒ 只保留一处，新增字段不再加 require 处——
+ *   `AGENTS.md` 的「requires 处数」是一条 ±8 容差的文档数字门）。`dossier` 原在下面那个函数里 require、`actTag` 给 `issueDetailOf` 用。 */
+const { dossier, actTag } = require("./loop_brief.js");
 
 /* ★ N236：**规则表整块搬进 `loop_diag_rules.js`**（本文件贴死 383 = 基线 378 + 容差 5 ⇒ 零余量，而规则表最常改）。
  *   只搬不改：规则文本逐字节照搬（指纹 `435c16482c7981f8` 两边相同）；`require` 回来再导出 ⇒ 调用点一字不改。 */
@@ -110,7 +113,11 @@ function diagnose(obs, ctx) {
  *   后果与 §N8 同类：只读机器面的 agent 知道 `flow.carried` **这个名字**，却不知道这条规则自己写着
  *   "**非交易日快照 ⇒ 正常，不是数据问题**" ⇒ 会去修一个不是问题的问题。
  *   ⚠ 口径**原样透出**（`title` 是规则里唯一的可读结论，`diagnose()` 里已渲染成字符串），不在这里另写措辞。 */
-const issueDetailOf = (issues) => (issues || []).map(i => ({ id: i.id, focus: i.focus, level: i.level, baseLevel: i.baseLevel || i.level, escalated: !!i.escalated, repeated: i.repeated || 0, actions: (i.actions || []).length, actionIds: (i.actions || []).map(a => a.action), title: String(i.title == null ? "" : i.title), evidence: String(i.evidence == null ? "" : i.evidence) }));
+const issueDetailOf = (issues) => (issues || []).map(i => ({ id: i.id, focus: i.focus, level: i.level, baseLevel: i.baseLevel || i.level, escalated: !!i.escalated, repeated: i.repeated || 0, actions: (i.actions || []).length, actionIds: (i.actions || []).map(a => a.action), actionTags: (i.actions || []).map(a => a.action + require("./loop_brief.js").actTag(a)), title: String(i.title == null ? "" : i.title), evidence: String(i.evidence == null ? "" : i.evidence) }));
+/* ★ N282：`actionTags` = 带**身份**的动作名（`data.chain-step[history]` / `agent.dossier[snapshot]`，渲染器是 `loop_brief.actTag` 这个唯一实现）。
+ *   `actionIds` **不动**（它是机器逻辑的键：`skippedBlockers` 拿它比 `--skip`、`repeats()` 拿它判 `attempted`），
+ *   但只有名字 ⇒ 真台账实测 **13/36 轮**出现同一 issue 里重复的 id（第 31–36 轮 `chain.step-lag` 是 6–7 个 `data.chain-step`、
+ *   `health.error` 是 2 个 `agent.dossier`）—— 读记录的人分不出是**哪几步**、**哪几件事**。 */
 /** ★ N45：哪些 blocker 的可用动作**一个不剩地全被 `--skip` 排除**了 —— `scripts/loop.js` 的汇总靠它把
  *   "真的没有可用动作" 与 "有动作、但**人自己**跳过了" 分开（实测：空数据根上 13 个动作全被
  *   `--skip=data.chain-step` 排除 ⇒ 旧输出照样说"没有可用动作"）。放这里是为了**能单测边界**：
@@ -246,8 +253,8 @@ function orderChainSteps(list, steps) {
   return list;
 }
 
-/** 证据包渲染搬到了 `loop_brief.js`（文件长度棘轮：六个环路文件都是 0 行余量 ⇒ 按仓里做法拆），此处**再导出**，调用点不变 */
-const { dossier } = require("./loop_brief.js");
+/** 证据包渲染搬到了 `loop_brief.js`（文件长度棘轮：六个环路文件都是 0 行余量 ⇒ 按仓里做法拆），此处**再导出**，调用点不变
+ *  ★ N282：require 已提到文件头（与 `actTag` 合并成一处），这里不再重复 require。 */
 
 module.exports = { RULES, FOCUS, LEVEL_RANK, diagnose, plan, orderChainSteps, dossier, repeats, clockStuckNotes, healthActions, gateActions, issueDetailOf, skippedBlockers,
   /* ★ N122：搬进 `loop_diag_conds.js` 的那批**照旧导出**（对外面一字不改，将来有调用方也不用回来找）。 */

@@ -196,8 +196,13 @@ function writeBrief(fsx, briefDir, briefPath, text) {
   } catch (e) { return { ok: false, error: String((e && e.message) || e), path: briefPath }; }
 }
 
-/** ★ N169：动作的**身份**（`topic`/`step`/`which` 里那一个）—— 三个读者（运行日志 / 证据包的候选动作行 /
- *  计划清单）共用这一份渲染，别再各写一遍。⚠ 本模块**零依赖**（`loop_act` require 它，反过来 require 会成环）。 */
-function actTag(p) { const g = (p && p.args) || {}, v = g.topic || g.step || g.which; return v ? " [" + String(v) + "]" : ""; }
+/** ★ N169：动作的**身份**（`topic`/`step`/`which` 里那一个）—— 运行日志 / 证据包的候选动作行 / 计划清单共用这一份渲染，别再各写一遍。
+ *  ⚠ 本模块**零依赖**（`loop_act` require 它，反过来 require 会成环）。
+ *  ★ N282：**写法统一成 `动作[身份]`（不带空格）** —— 实测同一件事在记录里有三套写法（这里的 ` [x]`、`kind` 的 `action:step`、
+ *  N280/N281 新加的 `action[x]`），而 `loop_core` 写台账的 `plan[]` 当时用的是 `action:step` ⇒ **`topic` 丢掉**
+ *  （真台账第 42–49 轮：`plan` 里三条 `agent.dossier` 长得一模一样）。现在 `plan[]`/`issueDetail[].actionTags`/
+ *  `--status` 的等待行都用这里；`kind`（`clockStuckFacts` 的 `data.chain-step:picks`）**有意不动** —— 它是**键**、
+ *  被守卫按 `===` 比过，且它**带** step 身份（没丢信息）。 */
+function actTag(p) { const g = (p && p.args) || {}, v = g.topic || g.step || g.which; return v ? "[" + String(v) + "]" : ""; }
 
 module.exports = { dossier, agentBriefArg, writeBrief, actTag, prevOutcome };

@@ -334,8 +334,12 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   `loop_core` 打的就是 `[level] id —— title`；此前机器面**只有 id** ⇒ 只读 JSON 的 agent 知道
   `flow.carried` **这个名字**，却不知道这条规则自己写着「**非交易日快照 ⇒ 正常，不是数据问题**」
   ⇒ 会去修一个不是问题的问题。★ N107：**`evidence` = 判读依据**（哪一步落后几天 / 哪一天缺几行 /
-  下一步跑哪条命令），此前它**只在真跑才写的证据包里** ⇒ `--dry` 的两个面都读不到；现在两面都打）：
-  `{id, focus, level, baseLevel, escalated, repeated, actions, actionIds, title, evidence}`
+  下一步跑哪条命令），此前它**只在真跑才写的证据包里** ⇒ `--dry` 的两个面都读不到；现在两面都打。
+  ★ N282：**`actionTags` = 带身份的动作名**（`data.chain-step[history]` / `agent.dossier[snapshot]`，渲染器是 `loop_brief.actTag` 这个唯一实现）——
+  `actionIds` 只有动作名，实测真台账 **13/36 轮**里同一个 issue 的 `actionIds` 出现**重复值**（第 31–36 轮 `chain.step-lag` 是 6–7 个
+  `data.chain-step`、`health.error` 是 2 个 `agent.dossier`）⇒ 读记录的人分不出是**哪几步**、**哪几件事**。
+  同批：台账的**轮字段 `plan[]`** 也换成同一套写法（旧写法 `action + ":" + args.step` ⇒ `topic` 直接丢）：
+  `{id, focus, level, baseLevel, escalated, repeated, actions, actionIds, actionTags, title, evidence}`
   ⚠ **嵌套的 `obs` = 诊断的输入**（★ N96：人看那一行「观测：存档 N 天（a → b，资金流缺口 k 天）· 产物 M 步 ·
   健康 …」此前**一个字都没进机器面**；`obs` 是同一份 `loop_observe.observe()` 的**投影**，不另写判定）：
   ⚠ 下面这一块的每一个键都由 `test/test_loop_docs.js` §7 **逐层对真跑输出核**（★ N139：对象层比键集、
@@ -1153,6 +1157,21 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N282（「同一个动作哪一件」在记录里有**四套写法**：台账 `plan[]` 丢 `topic`、`issueDetail[].actionIds` 只剩动作名；2026-10-01）**：
+  ① 真台账实测：49 轮里带 `issueDetail` 的 36 轮中 **13 轮**某条 issue 的 `actionIds` 有重复值（第 31–36 轮 `chain.step-lag` = **6–7 个** `data.chain-step`、
+  `health.error` = **2 个** `agent.dossier`）；轮字段 `plan[]` 旧写法 `p.action + ":" + p.args.step` **只带 `step`** ⇒ 第 42–49 轮的
+  `agent.dossier` 多主题条目逐字相同。根因：同一件事**四套写法**（`actTag` 的 `" [x]"`、`kind` 的 `action:step`、两处内联 `action[x]`）。
+  ② 修法：`loop_brief.actTag` 定为**唯一渲染器**、统一成 `动作[身份]`（不带空格）；`plan[]`/`issueDetail[].actionTags`/运行日志/`--status` 两处/`identOf` 全用它；
+  `actionIds` **一字不动**（机器逻辑的键）；`kind` **有意不统一**（它是键、带 step 身份、被守卫按 `===` 比）。
+  ③ 判据：`test_loop_cleanup.js` 44 → **46 项**（6 步/2 主题逐个分得开 + 负向"旧形状必红" + 静态锁禁 `":" + step` 回潮）；`test_loop_docs.js` §7 **31 项**（形状块同批更新）；
+  `test_loop_round.js` **81 项**（N154/N108/N169 期望值随格式更新、强度不变）；12 套全绿；端到端真跑一轮 ⇒ `plan[]` 与 `actionTags` 条条可分辨。
+  ④ ⚠ **事故（自记）**：验收时用 `--once --quiet --dir=<临时根>` 跑了一轮**真**轮 —— `character`/`backtest`/`futuresBars` **没有收盘窗口守卫 ⇒ 真跑了**，
+  而 `data.*` 的子进程**不认 `--dir`**（`loop_act` 只传 `cwd`、全仓 `loop_*.js` 里 `DSH_DATA_DIR` **0 处**）⇒ 三个产物被写到**真数据根**（生成物、可重生成、无不可逆损失）。
+  ⇒ **下一轮修**：让 `data.*` 的子进程拿到 `DSH_DATA_DIR=ctx.dir`（今天先把事实写进 `--help`）。
+  ⑤ ⚠ 同轮工程约束：内联 `require("./loop_brief.js")` 让 `requires` 处数 **444 → 446**，撞穿 `AGENTS.md` 那条 ±8 容差的文档数字门 ⇒ `lint` 红 ⇒ 环路读成 `gate.red`。
+  **不写基线**（问人项），改成**复用已有绑定/合并重复 require** ⇒ **442**。教训：加 require 前先看那条门。
+  ⑥ 同轮顺带：`test_dashboard.js` 的「止损预警计数正确」是**依赖活行情**的守卫（`hasSnap ? map : 桩` ⇒ 有快照时桩不用），13:44 一份新快照就让 `stopRisk` 1→2、整门红；
+  改成一律用桩价 + 一条「判据不是『结果恰好等于 1』而是『输入不随行情变』」的判据 ⇒ 526 → **527 项全通过**（守卫不许依赖活数据/时钟）。
 - **N281（同一类第四次：机器面投影**又把四个「规则正在读」的诊断输入吃掉了**；2026-10-01）**：
   ① 这次**按机器扫**：把消费面（`loop_diag_rules`/`loop_diag_conds`/`loop_diag`/`loop_brief`）里所有 `obs.<路径>` 抽出来（去重 **70** 条），
   逐条拿**真投影**取值 ⇒ 直接取得到 49 条，其余逐条排除假阳性（方法是 `.map/.filter/.length`、`flowLatest` 在投影里叫 `latest`、`health.*` 本轮未取、`dir`/`now` 台账轮字段已有）⇒ **真缺口 4 处**。

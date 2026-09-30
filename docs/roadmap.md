@@ -957,3 +957,56 @@ detail 逐项印的是「目录=[`vapid_keys.json`,`vapid_keys.json.bad`] · **�
 
 **还剩**：① 服务重启才生效的是 N279（push）与 N280（显示面）那两处 —— **本轮只在环路/台账侧，不用重启**；
 ② `picks_data.js`「跑了一半」仍等收盘后的链跑；③ 待人工与偏松基线同上一轮。
+
+---
+
+## 四百七十七、「同一个动作哪一件」在记录里有**四套写法**：台账 `plan[]` 丢 `topic`、`issueDetail[].actionIds` 只剩动作名（真台账 13/36 轮重复）（N282）（2026-10-01）
+
+**症状（真台账实测）**：`data/loop_log.json` 全 49 轮里，带 `issueDetail` 的 36 轮中有 **13 轮**某个 issue 的 `actionIds` 出现**重复值** ——
+第 31–36 轮的 `chain.step-lag` 是 **6–7 个一模一样的 `data.chain-step`**、`health.error` 是 **2 个 `agent.dossier`**；
+轮字段 `plan[]` 同样丢身份（旧写法 `p.action + ":" + p.args.step` **只带 `step`** ⇒ 第 42–49 轮那几条 `agent.dossier` 逐字相同，
+它们其实是 `snapshot` / `upstream-forced:health.warn` / `flow-carried` 三件事）。读记录的人分不出**哪几步**、**哪几件事**。
+根因是同一件事在代码里有**四套写法**：`loop_brief.actTag`（`" [x]"`）、`clockStuckFacts` 的 `kind`（`action:step`）、
+`scripts/loop.js` 两处内联（`action[x]`）、`loop_ledger.identOf` 内联（`action[x]`）。
+
+**修法**：把 `loop_brief.actTag` 定为**唯一渲染器**并统一成 `动作[身份]`（不带空格）——`loop_brief` §二/§三、`loop_act` 运行日志、
+`scripts/loop.js` 两处内联、`loop_ledger.identOf` 全改用它；台账 `plan[]`（`loop_core`）改用它；`issueDetail` **新增 `actionTags`**
+（`actionIds` **一字不动**：它是机器逻辑的键 —— `skippedBlockers` 拿它比 `--skip`、`repeats()` 拿它判 `attempted`）。
+`kind`（`data.chain-step:picks`）**有意不统一**：它是键、被守卫按 `===` 比过，而且它**带** step 身份（没丢信息）。
+
+**判据**：`test/test_loop_cleanup.js` **44 → 46 项全通过**（§6 两条 N282：① 6 个不同步骤 + 2 个不同主题必须**逐个分得开**
+（id 去重 1 vs tag 去重 6）；② **负向**「旧形状（只有 `actionIds`）必红」+ 静态锁不许回潮 `":" + args.step`）；
+`test_loop_docs.js` §7 **31 项全通过**（§七 的 `issueDetail[]` 形状块**同批**更新 —— 少一格/多一格都红）；
+`test_loop_round.js` **81 项全通过**（N154/N108/N169 三条的**期望值**随格式更新，判据强度不变：仍是"两行必须可分辨 + 身份只有一份实现"）。
+12 套环路套件全绿（58/77/31/78/81/111/97/100/76/**46**/80/55 项）。
+**端到端**：临时数据根真跑一轮 ⇒ 台账 `plan[]` = `["data.chain-step[character]", …, "data.chain-step[alerts]"]`、
+`issueDetail[].actionTags` **14 条全不相同**（旧写法里这些全是同一个动作名）。
+
+**⚠ 事故记录（我自己踩的，必须记）**：为了验收"新字段进台账"，我跑了
+`node scripts/loop.js --once --quiet --health-session=auto --dir=<临时根>` —— 以为 `--dir` 会把这一轮**关在临时根里**。
+结果：plan 里除 9 个"等收盘窗口"的步骤外，`character` / `backtest` / `futuresBars` **三步没有窗口守卫 ⇒ 真跑了**，
+而 `data.*` 动作派生的子进程**只拿到 `cwd`、从不设 `DSH_DATA_DIR`**（`grep DSH_DATA_DIR src/core/loop*.js` **0 处**）
+⇒ 产物落在**真数据根**：`data/character_data.js`、`data/backtest_data.js`、`data/futures_bars.js` 于 **13:41** 被重写、
+`data/chain_last_run.json` 记成 `futuresBars:ok`（上游请求也可能真发了；`alerts` 那步被 `--allow-push` 挡住 ✓）。
+真数据是**生成物**（可重生成、不入版本）⇒ 没有不可逆损失，但这违反 R6「越重试越封」的自律。
+**结论 / 下一轮要修**：`--dir` 目前只重定向**观测 + 台账 + 证据包**，不重定向 `data.*` 动作的产物；今天先把事实写进
+`--help`（「⚠ 它**不**重定向 `data.*` 动作的产物 ⇒ 用临时根跑真轮会改真数据；只想看诊断用 `--dry`，或加 `--skip=data.chain-step`」），
+**修法（让数据动作的子进程拿到 `DSH_DATA_DIR=ctx.dir`）留到下一轮**，带自己的守卫。
+
+**⚠ 顺带一条工程约束（新增 require 处数会顶穿文档数字门）**：改动一开始在每个文件里**内联** `require("./loop_brief.js")` ⇒
+`requires` 处数 **444 → 446**，而 `AGENTS.md` 写 437、容差 **±8** ⇒ **9 > 8 违规** ⇒ `lint` 红 ⇒ 环路把它读成 `gate.red` blocker
+（并让 `test_loop_manual_cli` 的 N273 端到端"空根 blocker 1"变成 2）。处置：**不去写基线**（`constraints --update` 是问人项），
+改成**复用已有绑定** —— `scripts/loop.js` 顶部 `const ACT = require(loop_act)`、`listActions` 里 3 处重复 require 合并成 1 处、
+`loop_act` 再导出 `actTag`、`loop_diag` 把已有的 `loop_brief` require 提到模块级与 `actTag` 共用 ⇒ **446 → 442**（|442−437| = 5 ✓）。
+教训：**加 require 前先看这条门**（±8 容差 ≈ 3 个工作日的正常漂移）。
+
+**⚠ 顺带修掉一条「让本轮的门变红」的守卫脆弱性（同一轮内）**：本轮 `npm run check` 第一次跑**红在** `test_dashboard.js` 的
+`止损预警计数正确`（`stopRisk=2`）。查下来**与我的改动无关**（`git diff` 里 `public/`、`signals_core`、`alerts_core`、`test_dashboard` 一个字节都没动），
+成因是那条 Chk 拿**活行情**当输入：作者的注释写着「用一份确定价格的行情桩，保证这段算式校验在任何环境都能跑」，但代码是
+`hasSnap ? map : Object.assign({}, map, POS_STUB)` ⇒ **有真快照时桩根本不用**；**13:44** 服务写了一份新快照，`stopRisk` 就从 **1 变 2**。
+修法（判据一个字没动、只钉输入）：`mapForPos = Object.assign({}, map, POS_STUB)`（这两个代码**一律用桩价**）+ 新增一条
+`★ N282` 判据明写「判据不是『结果恰好等于 1』，而是『输入不随行情变』」⇒ `test_dashboard.js` **526 → 527 项全通过**（现价恒为 12.79 / 14.0）。
+这也是本仓那条老纪律的又一例：**守卫不许依赖活数据/时钟**。
+
+**还剩**：① 下一轮修 `--dir` 对 `data.*` 动作的重定向（含守卫：真轮不许写到真根）；② 服务重启才生效的是 N279/N280；
+③ `picks_data.js`「跑了一半」；④ 待人工与偏松基线。

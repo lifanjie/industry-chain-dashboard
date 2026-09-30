@@ -27,6 +27,11 @@ const ROOT = require("../data_root.js").ROOT;
 const DATA = require("../data_root.js").DATA;
 
 const args = process.argv.slice(2);
+/* ★ N282：动作**身份**的唯一渲染器（`action[topic|step|which]`）从 `loop_act` 复用（它自己那份 require 就在 `loop_act` 里）——
+ *   这样本文件**不新增** require 处（`AGENTS.md` 的「requires 处数」是一条带 ±8 容差的文档数字门，见 constraints）；
+ *   同一个 `ACT` 绑定顺带把下面几处**重复的** `require("../src/core/loop_act.js")` 合并掉（3 处 → 1 处，净减）。 */
+const ACT = require("../src/core/loop_act.js");
+const actTag = (p) => ACT.actTag(p);
 const HAS = n => args.indexOf(n) >= 0;
 const VAL = (n, d) => {
   const eq = args.filter(a => a.indexOf(n + "=") === 0)[0];
@@ -173,8 +178,10 @@ function help() {
     "  --break-lock            ★ N127：显式接管一把**读不出来 / 判不了持有者死活 / 别的机器写的**锁；",
     "                          默认这些情形一律**拒绝开跑**（判不了就宁可要人看），持有者 pid 已不在时自动接手",
     "  --help, -h              打印这份用法后退出",
-    "  --dir=DIR  --days=N  --recent-days=N   观测参数（默认数据根 / 30 / 7）",
-    "",
+    "  --dir=DIR  --days=N  --recent-days=N   观测与记账的根（默认数据根 / 30 / 7）。",
+    "                          ⚠ 它**不**重定向 `data.*` 动作的产物：那些动作派生的 `close_chain.js` / `history_backfill.js`",
+    "                          认的是 `DSH_DATA_DIR`（默认就是真数据根）⇒ **用临时根跑真轮会改真数据**（2026-10-01 实测踩过，",
+    "                          见 docs/roadmap.md §四百七十七）。只想看诊断请用 `--dry`，或再加 `--skip=data.chain-step`。",
     "退出码：0 正常 / 1 有轮次 failed、unsafe、硬判据失败或台账没写成 / 2 参数错 / 3 内部错 /",
     "        4 blocked（有 blocker 但没有做成任何动作 —— **不是收敛**）"
   ].join("\n"));
@@ -198,9 +205,7 @@ function lockFacts(dir) {
     liveness: lk.livenessOf(cur.data, Date.now()) };
 }
 function listActions() {
-  const A = require("../src/core/loop_act.js").ACTIONS;
-  const writesBaseline = require("../src/core/loop_act.js").writesBaseline;
-  const sideEffectsOf = require("../src/core/loop_act.js").sideEffectsOf;
+  const A = ACT.ACTIONS, writesBaseline = ACT.writesBaseline, sideEffectsOf = ACT.sideEffectsOf;   /* ★ N282：同一个 `ACT` 绑定（顶部）—— 这里原来**三次** require 同一个模块 */
   /* ★ N60：`--json` 此前被**静默忽略**（照样印人看的表）⇒ 脚本拿不到机器可读的白名单。
    *   这里把同一份 `ACTIONS` 原样发出去（`risk`/`kind`/`title`/两道闸门都标出来）。 */
   if (HAS("--json")) {
@@ -663,7 +668,7 @@ function showStatus(o) {
      *   `flow-carried` / `snapshot` / `upstream-forced:health.warn`），旧实现按 `action` 去重 ⇒ 只印一行、
      *   且那行里连 topic 都没有 ⇒ 运维看不到有三件事在等 agent。这里按**身份**（`动作[步骤|主题]`）去重取明细，
      *   并在计数句后追加身份账（只在身份数 > 动作数时出现）。 */
-    const id664 = (x) => (x.action || "（没记动作名）") + (x.step ? "[" + x.step + "]" : x.topic ? "[" + x.topic + "]" : "");
+    const id664 = (x) => (x.action || "（没记动作名）") + actTag({ args: { topic: x.topic, step: x.step } });
     const uniq664 = []; const seen664 = new Set();
     humanWaits.forEach(x => { const k = id664(x); if (!seen664.has(k)) { seen664.add(k); uniq664.push(x); } });
     /* ★ N172：**计数单位要说对**（与 N159 同一课，补在明细行上）：旧文案印「最近 7 轮里有动作一直没跑（11 个）」
@@ -675,7 +680,7 @@ function showStatus(o) {
     /* ★ N113：这一面要的是「**解除办法**」（N53 的断言按 `cmd` 逐字对），**不是"待人工的命令"** ——
      *   同一个函数此前同时喂两面，把 agent 的"配置 --agent-cmd 后由环路自动执行"也印进了
      *   `--dry` 的「待人工的**命令**」段 ⇒ 那段里真命令与假命令混排、照抄必失败。这里改用 `manualHints()`。 */
-    require("../src/core/loop_act.js").manualHints(uniq664.map(x => ({ action: x.action, args: x.topic ? { topic: x.topic } : (x.step ? { step: x.step } : null) }))).forEach(x => console.log("      → " + x.action + (x.args && x.args.topic ? "[" + x.args.topic + "]" : x.args && x.args.step ? "[" + x.args.step + "]" : "") + "：" + x.cmd + (x.why ? "（" + x.why + "）" : "")));
+    ACT.manualHints(uniq664.map(x => ({ action: x.action, args: x.topic ? { topic: x.topic } : (x.step ? { step: x.step } : null) }))).forEach(x => console.log("      → " + x.action + actTag(x) + "：" + x.cmd + (x.why ? "（" + x.why + "）" : "")));
     const lastWait = humanWaits[humanWaits.length - 1];
     if (lastWait.detail) console.log("      台账记的原因（第 " + lastWait.n + " 轮）：" + lastWait.detail.slice(0, 140));
   }
@@ -1019,7 +1024,7 @@ async function main() {
    *   「待开闸/待 agent」（实测第 33 轮的摘要印的就是 `data.chain-step`）⇒ 同一轮的两个面各说各话。 */
   const wq110 = require("../src/core/loop_ledger.js").waitItems({ rounds: results }, { windowSize: Math.max(1, results.length) });
   /* ★ N280：这一行也按**身份**（`动作[步骤|主题]`）去重 —— 只印动作名会让人以为"三件事=一件事"。 */
-  const idWait110 = (x) => x.action + (x.step ? "[" + x.step + "]" : x.topic ? "[" + x.topic + "]" : "");
+  const idWait110 = (x) => x.action + actTag({ args: { topic: x.topic, step: x.step } });
   const humanWait = Array.from(new Set(wq110.human.map(idWait110)));
   const clockWait = Array.from(new Set(wq110.clock.map(idWait110)));
   if (humanWait.length) say("  待开闸/待 agent：" + humanWait.join("、"));

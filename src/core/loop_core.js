@@ -35,7 +35,7 @@ const gitMod = require("./loop_git.js");
 
 /* 台账读写拆到了 `loop_ledger.js`（`loop_core` 贴死文件长度棘轮：见该文件头部），这里**再导出** ⇒ 调用点不变 */
 const { LEDGER_NAME, LEDGER_CAP, ledgerPath, loadLedger, saveLedger, nextRound } = require("./loop_ledger.js");
-const BRIEF_DIR = "loop_briefs", briefMod = require("./loop_brief.js");
+const BRIEF_DIR = "loop_briefs", briefMod = require("./loop_brief.js"), actTag = briefMod.actTag;   /* ★ N282：身份渲染器的唯一实现（`plan[]` 与运行日志共用；N119 的静态锁要的就是 `p.action + actTag(p)` 这个形状） */
 const NODE = process.execPath;
 /** 数据根在仓库内时，判"**循环要写的文件**会不会被 git 忽略"；不在仓库内返回 null。
  *  ⚠ 判据必须是写入物而不是目录本身：本仓 `.gitignore` 是**内容级** `data/*` ⇒
@@ -211,7 +211,7 @@ async function runRound(opts) {
   const result = {
     n: n, at: new Date(now).toISOString(), dir: dir,
     phase: "unknown", issues: diag.issues.map(i => i.id), counts: diag.counts, issueDetail: diagMod.issueDetailOf(diag.issues),
-    plan: plan.map(p => p.action + (p.args && p.args.step ? ":" + p.args.step : "")),
+    plan: plan.map(p => p.action + actTag(p)),   /* ★ N282：旧写法 `action + ":" + args.step` 只在有 `step` 时带身份 ⇒ `agent.dossier` 的多条 `topic` 在台账里长得一模一样（实测第 42–49 轮） */
     /* ★ N148：**这一轮的参数身份**（`--focus`/`--skip` 的**生效值**）要进记录 —— 此前台账里**没有它们**
      *   （真台账 42 轮实测：一个键都不带 focus/skip）⇒ 一份"计划为什么这么短"的记录**事后解释不了、也复现不了**
      *   （`--focus=data` 跑出来的一轮与默认那轮，从台账上看不出区别；本仓对读数的一贯要求是"带身份"，见 N119/N124）。 */

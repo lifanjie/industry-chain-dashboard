@@ -719,7 +719,7 @@ function attentionItems(led, opts) {
   /* ★ N280：**"1 个动作" ≠ "1 件事"** —— `agent.dossier` 的同一动作可以带不同 `topic`（实测真台账同一轮三个），
    *   按 `action` 去重会把它们并成"1 个动作"，读的人以为只有一件事要办。这里在**不动** N159 那句话的前提下
    *   追加一句身份账（`动作[步骤|主题]`），只在身份数 > 动作数时出现（不许变成噪声）。 */
-  const identOf = (x) => (x.action || "") + (x.step ? "[" + x.step + "]" : x.topic ? "[" + x.topic + "]" : "");
+  const identOf = (x) => (x.action || "") + require("./loop_brief.js").actTag({ args: { topic: x.topic, step: x.step } });   /* ★ N282：身份渲染器改用**唯一实现**（`loop_brief.actTag`；此前这里自己拼一份） */
   const identNames = (a) => { const u = Array.from(new Set((a || []).map(identOf))); return u.length > uniqActions(a).length
     ? "（⚠ **按「动作[步骤|主题]」算是 " + u.length + " 件**：" + u.slice(0, 3).map(s => "`" + s + "`").join("、") + (u.length > 3 ? " 等" : "") + "）" : ""; };
   if (waits.length) need.push("最近 " + win.length + " 轮里有 " + waits.length + " 个**动作·轮次**条目一直没跑（等开闸 / 等 agent）" + accNames(uniqActions(waits)) + identNames(waits) +
