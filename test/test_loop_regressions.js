@@ -190,7 +190,7 @@ sec("N17 · 孤儿证据包：只能显式档位清（默认含 --apply 都不�
 const tmpB = fs.mkdtempSync(path.join(os.tmpdir(), "loopbrief-"));
 try {
   fs.mkdirSync(path.join(tmpB, "scripts"), { recursive: true });
-  fs.copyFileSync(P("scripts", "cleanup.js"), path.join(tmpB, "scripts", "cleanup.js"));
+  fs.copyFileSync(P("scripts", "cleanup.js"), path.join(tmpB, "scripts", "cleanup.js")); fs.mkdirSync(path.join(tmpB, "src", "shared"), { recursive: true }); fs.copyFileSync(P("src", "shared", "cli_flags.js"), path.join(tmpB, "src", "shared", "cli_flags.js"));   /* ★ N293：夹具树里也得有 `src/shared/cli_flags.js` —— 它是 `cleanup.js` 的入参闸门，那个 require **不可吞**（吞掉 = 闸门静默失效）；`data_root.js`/`loop_ledger.js` 那两处**可以**缺（cleanup.js 自己 try/catch 降级） */
   const bd = path.join(tmpB, "data", "loop_briefs");
   fs.mkdirSync(bd, { recursive: true });
   const FIVE = "round-1.md,round-2.md,round-3.md,round-4.md,round-5.md";

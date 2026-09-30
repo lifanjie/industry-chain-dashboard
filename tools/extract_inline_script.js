@@ -17,6 +17,8 @@
  *   node tools/extract_inline_script.js --page=x.html --list      # 只列内联块（编号/行数）
  * `--index` 从 1 开始，与 `--list` 的编号一致。
  * ==========================================================================*/
+/* ★ N293：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**任何事之前**（连 require 都不做）。研发面最后一批收口，见 docs/roadmap.md §四百八十八。 */
+const KNOWN = ["--apply","--page","--index","--name","--list","--add","--no-page","--help","-h"]; const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node tools/extract_inline_script.js [--apply] [--page] [--index] [--name] [--list] [--add] [--no-page]"); if (_g.exit !== null) process.exit(_g.exit);
 const fs = require("fs");
 const path = require("path");
 const ROOT = path.join(__dirname, "..");

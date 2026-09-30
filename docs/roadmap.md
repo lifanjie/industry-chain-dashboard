@@ -1330,3 +1330,53 @@ detail 逐项印的是「目录=[`vapid_keys.json`,`vapid_keys.json.bad`] · **�
     其中 `cleanup.js` / `organize.js` / `cut_block.js` / `frontend_register.js` / `inline_events_to_delegation.js` 是"**显式 `--apply` 才动手**"，
     它们的风险方向相反（拼错标志 ⇒ 静默退化成 dry-run，"以为干了、其实没干"），是下一批；③ 贴顶文件（`test_loop_calendar.js` 800 / `test_loop_report.js` 800 /
     `test_snapshot_backoff.js` 154 / `snapshot_core.js` 589 / `snapshot.js` 92 / `leftside_watch.js` 118）；④ 待人工与偏松基线（`--update` 先问人）。
+
+---
+
+## 四百八十八、研发面入口闸门**收口完成**：24 个入口一次接上，"假闸门"由真 spawn 拦下（N293）（2026-09-30）
+
+**观测（本轮起点 16:41，工作区干净）**：`node scripts/loop.js --once --dry --health-session=auto` ⇒ 退出码 **0**、诊断 **7 条（blocker 0 / warn 2 / info 5）**、
+计划 **3**（data 1 / agent 2）；健康面 **6 项**（上一轮 N290 修掉的那条 phantom warn 仍不见踪影 —— 这是对上一轮的第二次复验）。
+
+**这条是上一轮"还剩 ②"的直接收尾**：`tools/` + `tools/dev/` + `scripts/` 共 **36 个读 argv 的入口**（判据：剥注释后含 `process.argv.slice(2)`），
+N292 把其中 3 个"默认就会真干活"的接上后**还剩 24 个**。本轮一次把它们全部接上 ⇒ **这一面 36/36 全挂闸门**，`TODO292` 账本清空（机制留着）。
+闸门统一用唯一实现 `src/shared/cli_flags.js`：`--help` 退 0、未知标志退 2。
+
+**插法（这一批的关键取舍）**：闸门插在每个文件的**首个语句之前**（跳过 shebang / 头部块注释 / `"use strict";`）——
+于是 `--help` **连 require 都不做**：48 次 spawn（24 个 × `--help` + 未知标志）实测共 **5.6 s**（每次 ≈115 ms），且零写盘、零上游、零浏览器。
+⚠ 三个 `tools/dev/_*.js` 的头部是 `const DATA = require(...)` 在最前、`"use strict";` 在 10~25 行之后（本来就**没进严格模式**）⇒ 闸门插在首语句前**不改变语义**（`node --check` 24/24 通过）。
+`KNOWN` 取自"剥注释后的所有 `--flag` 字面量 + 单字母短标志"，并**手工补上动态构造的那两个**（`opt("dir")` 这种正则抓不到）：
+`tools/data_snapshot.js` 补 `--dir/--out/--diff`、`tools/picks_split_plan.js` 补 `--top/--file`。
+
+**判据**：
+- `node test/test_dashboard.js` ⇒ **533 项全通过**；★N293 印「研发入口 **36** 个 · 有闸门 **36** / 待办 **0** · 未登记且无闸门的 `[]`」。
+- ★N293（真 spawn ×48）⇒ 24 个入口 `--help` **全部退 0 且打印用法**、未知标志**全部退 2**（退码表 `0/2` × 24）。
+- **负向对照 ①（拆掉一个闸门）**：`git checkout HEAD -- scripts/cleanup.js` ⇒ **三条 N293 全红**（研发入口 36 · 有闸门 **35** · 未登记的 `["scripts/cleanup.js"]`；spawn 那条该入口 `2/2` 不合格），**530 通过 / 3 失败**；还原即回 533。
+- **负向对照 ②（假闸门 —— 这一条最值钱）**：把 `scripts/check_requires.js` 的 `apply(...)` 调用删掉、**留着 `KNOWN`** ⇒ 静态那条**照旧绿**（"有闸门 36/36"）而 **spawn 那条红**（该入口退码 `0/0`：`--help` 与未知标志都跑去干真活了）
+  ⇒ **1 失败 / 532 通过**。这就是"静态判据只认源码里有 `KNOWN`、挡不住从不调用 `apply()`"的实测证明，也是这一层 spawn 存在的理由。
+- `node scripts/lint.js` ✓ · `node scripts/constraints.js --check` ✓ —— requires 实测 **228 文件 / 475 处**（本轮 +24 处静态 require），
+  踩过 claim 的 ±8 带宽 ⇒ 按 claim 纪律**刷新 `AGENTS.md` 的数字**（448 → 475，文件数不变；**没有**动 `constraints_baseline.json`）。
+- **`npm run check` 退出码 0**。
+- ⚠ **闸门接上后暴露的第一件事（也是本轮的一大半时间）**：`cleanup.js` 会被 **3 个套件复制进临时树**跑（`test_loop_regressions.js` 的 N17、`test_loop_ledger_view.js` 的 N48、`test_archive_park.js` 的停车区档），
+  而闸门那句 `require("../src/shared/cli_flags.js")` 是**不可吞**的（吞掉 = 闸门静默失效）⇒ 临时树里没有这只模块就直接 `MODULE_NOT_FOUND`：首跑 `npm run check` **红 3 项**（`test_loop_regressions.js`，530→530+3 形态：全部是 `Error: Cannot find module`）。
+  修法是**给夹具补这一只模块**（不是让闸门降级）：`test_loop_regressions.js` 与 `test_loop_ledger_view.js` 各在**原行内**补一次 `mkdirSync + copyFileSync`（**行数不变**，两套仍在 799 / 800 的硬上限内）；`test_archive_park.js` 的 `copyTool` **早就**会跟跨目录 require（N246 加的，注释里就写着同一件事）⇒ 不用改。
+  ⇒ 教训写在这里留给后来者：**"闸门接上"不是一行的事 —— 凡是把脚本复制到别处跑的夹具，都得把 `src/shared/cli_flags.js` 一起带上**。
+
+**③ N294（本轮被自己的门抓出来的第三件）：一条**挂钟依赖**的断言让整门在每天 16:40 之后必红** ——
+`test_loop_ledger_facts.js` 的 ★N100「真数据上不许假报」原来写死 `staleTradingItem(...) === null`，即"真台账 + 真日历 ⇒ 这条不报"。
+它当初成立，是因为那一轮台账的最新一轮**就在当天**；而 `staleTradingItem` 的规则是"最近一轮之后有**完整走过**的交易日（那天 16:40 之后）却没跑 ⇒ 报"，
+真钟一路过 **16:40**，今天（09-30，交易日，台账最近一轮 `2026-09-29T18:01:13.545Z` = 本地 09-30 **02:01**）就**真的**构成"该跑的那天没跑"⇒ 断言假了。
+本轮 `npm run check` 第一次跑在 16:35 附近（过门），第二次（16:55）就**红**——**同一份代码、同一份数据，只因为钟走过 16:40**。
+这不只是"一条断言写错"：它让**每个交易日的傍晚**全门必红，而红门会让环路 R3 **回滚真代码**（与 N269 / N14 同一族，本仓第三次踩）。
+**修法（净 0 行，文件仍 800 = 硬上限）**：判据改用**注入时钟**判"该报就报"这一向 ——
+① 边界必须等于 `max(日历末日, gen)`；② 取**边界日 23:59** 那一刻：日历里凡 > 本轮那天 的交易日都已走完 ⇒ **有则必报、没有则必不报**；
+③ 真钟那一路只判**形态**（真报了的话，句子里必须带「交易日」与「定时器 `Mon..Fri 15:40`」）—— 真报警不许被当成假报。
+**判据**：`node test/test_loop_ledger_facts.js` ⇒ **76 项全通过**（修前：`✗ 失败 1 项`，detail 印着「真日历末日=2026-09-30 / gen=2026-09-30T…」）；
+**负向对照**：把 `staleTradingItem` 改成恒 `return null`（`src/core/loop_ledger.js` 一行，改完 `git checkout --` 还原）⇒ ★N100 三条里**两条合成 + 这一条真数据**全红（`周一17:00="null"` / `周二17:00 报=false`）⇒ 新判据不是空转。
+⚠ 顺带确认这不是本轮代码引起的：`git diff HEAD -- src/` **为空**（本轮只动 `scripts/`、`tools/`、`test/`、`docs/`、`AGENTS.md`），且失败的是挂钟不是数据。
+
+**还剩**：① 服务重启（用户闸门：N279 / N280 / **N287**）才生效 —— 重启前每天的窗口步骤仍要手工补；
+② 三处"口径还偏松"：`assert-counts` 的 8 个套件基线、`snapshot_health.js` 里「服务可能已停止」的措辞（要连 `sw.js` CACHE + `constraints:update` 一起动）、以及 loop 台账里那 5 项待人工确认 —— **都要先问人**；
+③ 贴顶文件（`test_loop_calendar.js` 800 / `test_loop_report.js` 800 / `test_snapshot_backoff.js` 154 / `snapshot_core.js` 589 / `snapshot.js` 92 / `leftside_watch.js` 118），
+   外加本轮后 **`test_dashboard.js` 3070/3150**（≈80 行余量）—— 下一个想往它加断言的人**先拆一节**；
+④ 24 个研发入口现在都拒收未知标志了，但**它们的 `KNOWN` 是"字面量 + 手工补"得到的**：新增参数时忘了写进 `KNOWN` 就会被自己的闸门拦下（这是有意的，报错信息里带用法）。

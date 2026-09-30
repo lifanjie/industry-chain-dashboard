@@ -20,6 +20,8 @@
  *   node tools/frontend_register.js --add=event_delegate.js --after=ui_core.js --apply
  *   node tools/frontend_register.js --check                                     # 只校验+报告四处是否一致
  * ==========================================================================*/
+/* ★ N293：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**任何事之前**（连 require 都不做）。研发面最后一批收口，见 docs/roadmap.md §四百八十八。 */
+const KNOWN = ["--apply","--no-page","--check","--add","--after","--pages","--help","-h"]; const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node tools/frontend_register.js [--apply] [--no-page] [--check] [--add] [--after] [--pages]"); if (_g.exit !== null) process.exit(_g.exit);
 const fs = require("fs");
 const path = require("path");
 const ROOT = path.join(__dirname, "..");

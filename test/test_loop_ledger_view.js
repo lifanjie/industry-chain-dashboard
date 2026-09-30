@@ -61,7 +61,7 @@ sec("N48 · 清理报告要认识 `loop_botched/`（N47 让 `--status` 看得见
 const tmp48 = fs.mkdtempSync(path.join(os.tmpdir(), "loopbotched-"));
 /* 夹具照 N17 的做法：把**真** `cleanup.js` 复制进临时目录（它的 `ROOT` 就是临时目录 ⇒ 绝不碰真仓库的 data/） */
 fs.mkdirSync(path.join(tmp48, "scripts"), { recursive: true });
-fs.copyFileSync(P("scripts", "cleanup.js"), path.join(tmp48, "scripts", "cleanup.js"));
+fs.copyFileSync(P("scripts", "cleanup.js"), path.join(tmp48, "scripts", "cleanup.js")); fs.mkdirSync(path.join(tmp48, "src", "shared"), { recursive: true }); fs.copyFileSync(P("src", "shared", "cli_flags.js"), path.join(tmp48, "src", "shared", "cli_flags.js"));   /* ★ N293：闸门的 require **不可吞** ⇒ 夹具树里必须有它 */
 const bd48 = path.join(tmp48, "data", "loop_botched");
 fs.mkdirSync(bd48, { recursive: true });
 fs.writeFileSync(path.join(bd48, "round-1.patch"), "--- a/x\n+++ b/x\n+" + "y".repeat(4000) + "\n", "utf8");
@@ -85,7 +85,7 @@ chk("★ N48（负向）：**`--apply` 也不许删它**（进了删除计划就
   fs.existsSync(path.join(bd48, "round-1.patch")) && fs.existsSync(path.join(bd48, "round-9.patch")) && /loop_botched\//.test(ap48.out) &&
   !/^\s*·\s*\[.*loop_botched/m.test(ap48.out), "exit " + ap48.code + " / 删除清单里出现 loop_botched=" + /^\s*·\s*\[.*loop_botched/m.test(ap48.out));
 const tmp48b = fs.mkdtempSync(path.join(os.tmpdir(), "loopbotched-b-")); fs.mkdirSync(path.join(tmp48b, "scripts"), { recursive: true });
-fs.copyFileSync(P("scripts", "cleanup.js"), path.join(tmp48b, "scripts", "cleanup.js"));
+fs.copyFileSync(P("scripts", "cleanup.js"), path.join(tmp48b, "scripts", "cleanup.js")); fs.mkdirSync(path.join(tmp48b, "src", "shared"), { recursive: true }); fs.copyFileSync(P("src", "shared", "cli_flags.js"), path.join(tmp48b, "src", "shared", "cli_flags.js"));   /* ★ N293：同上 */
 fs.mkdirSync(path.join(tmp48b, "data"), { recursive: true });
 const out48b = clean48([], tmp48b).out;
 chk("★ N48：目录不存在时**明说**（还没红过门），而不是印「0 个」让人以为是空的",

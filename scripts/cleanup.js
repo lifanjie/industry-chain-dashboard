@@ -38,6 +38,8 @@
  *   `--only` 只认上面那几类（写错的类别 ⇒ 退出码 2，不许静默变空计划）；不认识的参数同样退出码 2。
  *   理由：这是唯一会真删东西的入口，"往宽里猜"（空串当 0 天）与"悄悄不干活"（拼错当成默认）都是事故形态。
  * ==========================================================================*/
+/* ★ N293：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**任何事之前**（连 require 都不做）。研发面最后一批收口，见 docs/roadmap.md §四百八十八。 */
+const KNOWN = ["--apply","--force","--days","--only","--list-park","--merge-conflicts","--break-lock","--help","-h"]; const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node scripts/cleanup.js [--apply] [--force] [--days] [--only] [--list-park] [--merge-conflicts] [--break-lock]"); if (_g.exit !== null) process.exit(_g.exit);
 const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");

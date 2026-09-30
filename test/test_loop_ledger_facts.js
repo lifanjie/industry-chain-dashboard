@@ -332,17 +332,17 @@ chk("★ N100：**知识边界的算法只有一份**（`loop_ledger.calBoundary
 /* ★ N191：真台账是**运行期产物** ⇒ 全新 clone 上它不存在，原来直接 readFileSync ⇒ 整套件崩；判不了就登记判不了 */
 /* ★ N206：台账与日历必须用**同一个数据根** —— 原来日历走 `TD.dates()` 的默认根（跟 `DSH_DATA_DIR` 走、台账却写死 `ROOT/data`）⇒ 数据根被重定向时"台账在、日历不在"、下面先索引后判空 ⇒ TypeError 崩；常驻守卫在 `test_data_state_counts.js`。 */
 const realLed = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, "data", "loop_log.json"), "utf8")); } catch (e) { return null; } })();
-chk("★ N100：**真数据上不许假报** —— 真台账（最后一轮在周日晚）+ 真日历 ⇒ 这条**不报**；且**边界确实取了 `gen` 地平线**（真日历末日 `2026-09-24` 而 `gen` 是 `09-27` ⇒ 边界必须是 `20260927`，不是 `20260924`）—— 前半句防假报，后半句防「边界算法被改成只取日历末日」",
+chk("★ N100：**真数据上不许假报** —— 判据走**注入时钟**（真钟那一路只判形态）：① 边界确实取 `max(日历末日, gen)`；② 边界日 23:59 那一刻：日历里凡 > 本轮那天 的交易日都已走完 ⇒ **有则必报、没有则必不报**；③ 真钟若真报了，句子里必须带「交易日」与定时器口径（★ N294：旧写法写死 `=== null` ⇒ 本机 09-30 16:40 之后**必然红** —— 那天 15:40 的确没跑，报警是真的、不是假报，而红门会让环路 R3 回滚真代码）",
   (() => { const TD = require(P("src", "shared", "trading_days.js")), L = require(P("src", "core", "loop_ledger.js"));
     if (!realLed) return true;                              /* 判不了：本机没有真台账（下面那格说明原因） */
     const real = TD.dates(path.join(ROOT, "data")), c = TD.load(false, path.join(ROOT, "data"));
     if (!real || !real.length) return true;                 /* ★ N206：日历取不到也判不了 —— 守卫必须在**索引之前** */
     const bound = L.calBoundary({ dates: real, gen: c && c.gen });
     const lastAt = (realLed.rounds[realLed.rounds.length - 1] || {}).at, lastDay = String(real[real.length - 1]).replace(/\D/g, "");
-    const horizon = (c && c.gen ? String(c.gen).slice(0, 10).replace(/\D/g, "") : "");
-    return /^\d{8}$/.test(bound) &&
-      (horizon <= lastDay || bound === horizon) &&                 /* 边界 = max(末日, gen) */
-      L.staleTradingItem(real, bound, lastAt, Date.now()) === null;  /* 真数据不假报 */
+    const horizon = (c && c.gen ? String(c.gen).slice(0, 10).replace(/\D/g, "") : ""), runDay = new Date(Date.parse(String(lastAt))).toISOString().slice(0, 10).replace(/\D/g, ""), late = L.staleTradingItem(real, bound, lastAt, Date.parse(bound.slice(0, 4) + "-" + bound.slice(4, 6) + "-" + bound.slice(6, 8) + "T23:59:00+08:00")), anyLater = real.some(d => { const s = String(d).replace(/\D/g, "").slice(0, 8); return s.length === 8 && s > runDay && s <= bound; }), res = L.staleTradingItem(real, bound, lastAt, Date.now());
+    return /^\d{8}$/.test(bound) && bound === (lastDay > horizon ? lastDay : horizon) &&
+      (anyLater ? late !== null : late === null) &&                 /* 边界日结束时：更晚的交易日有则必报、没有则必不报 */
+      (res === null || (/交易日/.test(res) && /Mon\.\.Fri 15:40/.test(res)));   /* 真钟只判形态（真报警不许被当成假报） */
   })(),
   (() => { const TD = require(P("src", "shared", "trading_days.js")), L = require(P("src", "core", "loop_ledger.js"));
     const real = TD.dates(path.join(ROOT, "data")) || [], c = TD.load(false, path.join(ROOT, "data"));   /* ★ N191：日历也可能没有（新机器）· ★ N206：与台账**同一个根** */

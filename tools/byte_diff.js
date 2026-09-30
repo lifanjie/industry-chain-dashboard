@@ -15,6 +15,8 @@
  *   node tools/byte_diff.js --hash <文件> [--mask-time]          # 只打印（归一化后的）sha256
  * 退出码：0 = 一致；1 = 有差异（差异清单已打印）；2 = 用法错误。
  */
+/* ★ N293：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**任何事之前**（连 require 都不做）。研发面最后一批收口，见 docs/roadmap.md §四百八十八。 */
+const KNOWN = ["--mask-time","--hash","--context","--max","--help","-h"]; const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node tools/byte_diff.js [--mask-time] [--hash] [--context] [--max]"); if (_g.exit !== null) process.exit(_g.exit);
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");

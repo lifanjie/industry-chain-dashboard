@@ -1005,36 +1005,52 @@ section("8d. 数据健康判定");
     chk("★ N291（真 spawn，空数据根）：`snapshot.js` / `ai_export.js` / `leftside_watch.js` / `character_fetch.js` 的 `--help` 一律退 **0**，且空数据根里**一个文件都不落**（旧实现把 `--help` 静默忽略 ⇒ 真抓 929 只上游 / 真写 `ai_bundle.json` / 照算清单）",
       n291C.every(c => c === 0) && n291W.length === 0,
       "退码 " + n291C.join(",") + " · 空数据根写入物 " + JSON.stringify(n291W));
-    /* ★ N292：**研发面（`tools/` + `scripts/`）的入口闸门覆盖率不许悄悄变差** —— 判据同 N291（剥注释后"读 argv 即算入口"）。
-     *   本轮先给**默认就会写盘/推送**的三个入口接上闸门（`push_news.js` 会真推到生产、`repo_inventory.js` 默认整个重写
-     *   `docs/仓库清单.md`、`tools/dev/_lead_timing.js` 无条件写研究件），剩下的**逐个登记**在 `TODO292`：
-     *   ① 新出现的「读 argv 又没闸门」的研发脚本**立刻红**（这一面不许静默长大）；② 登记过的那条如果**接了闸门或消失了**
-     *   也要同步改账本（否则账本会变假）；③ 账本里的路径必须**真的存在**（改名/删文件不留假条目）。
+    /* ★ N292/N293：**研发面（`tools/` + `scripts/`）的入口闸门** —— 判据同 N291（剥注释后"读 argv 即算入口"）。
+     *   N292 先给**默认就会写盘/推送**的三个接上（`push_news.js` 真推生产、`repo_inventory.js` 重写 `docs/仓库清单.md`、
+     *   `tools/dev/_lead_timing.js` 无条件写研究件），N293 把剩下 24 个全部收口 ⇒ 这一面 **36 个入口全挂闸门**。
+     *   `TODO292` 账本**清空但机制留着**：① 新出现的「读 argv 又没闸门」的入口**立刻红**（不许静默长大）；
+     *   ② 登记过的一条如果**接了闸门或消失了**也要同步改账本（否则账本变假）；③ 账本里的路径必须**真的存在**。
      *   ⚠ 放在这里而不是 `test_loop_cli.js` §44 的原因：那一节 795/800 行贴顶（N291 时已写明"下一个想加断言的人要先拆"），
      *   而"研发面覆盖率"与 §44 的"生产面入口"是同一条纪律的两个面。 */
-    const TODO292 = [
-      "scripts/check_requires.js", "scripts/cleanup.js", "scripts/organize.js", "scripts/screen_today.js", "scripts/screen_upside.js",
-      "tools/byte_diff.js", "tools/chase_audit.js", "tools/cut_block.js", "tools/data_snapshot.js", "tools/extract_inline_script.js",
-      "tools/frontend_register.js", "tools/frontend_survey.js", "tools/inline_events_to_delegation.js", "tools/nginx_lint.js",
-      "tools/nginx_vercheck.js", "tools/perf_api.js", "tools/perf_frontend.js", "tools/perf_render.js", "tools/perf_write.js",
-      "tools/picks_survey.js", "tools/picks_split_plan.js", "tools/dev/_logic_verify.js", "tools/dev/_mom_study.js", "tools/dev/_perf_picks.js"
-    ];
+    const TODO292 = [];
     const n292Strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, "").split("\n").map(l => l.replace(/\/\/.*$/, "")).join("\n");
     const n292Gated = (s) => /require\("[^"]*cli_flags\.js"\)/.test(s) || /const KNOWN[A-Za-z0-9]*\s*=\s*\[/.test(s);
     const n292Entries = ["scripts", "tools", "tools/dev"].reduce((a, d) => a.concat(fs.readdirSync(path.join(DIR, d))
       .filter(f => f.endsWith(".js")).map(f => d + "/" + f)), [])
       .filter(p => /process\.argv\.slice\(2\)/.test(n292Strip(fs.readFileSync(path.join(DIR, p), "utf8"))));
     const n292Ungated = n292Entries.filter(p => !n292Gated(fs.readFileSync(path.join(DIR, p), "utf8")));
-    chk("★ N292：研发面入口闸门覆盖率 —— 未接闸门的入口必须**逐个登记**在 `TODO292`（新来的没登记就红），登记过的一条一旦接了闸门/被删也要改账本，且账本路径必须真的存在（账本 = 事实，不是希望）",
-      n292Ungated.length > 0 && n292Ungated.every(p => TODO292.indexOf(p) >= 0) && TODO292.every(p => n292Ungated.indexOf(p) >= 0) &&
-      TODO292.every(p => fs.existsSync(path.join(DIR, p))),
-      "研发入口 " + n292Entries.length + " 个 · 有闸门 " + (n292Entries.length - n292Ungated.length) + " · 未接且已登记 " +
-      n292Ungated.length + " / 账本 " + TODO292.length + " · 未登记的：" + JSON.stringify(n292Ungated.filter(p => TODO292.indexOf(p) < 0)));
-    chk("★ N292 负向（守卫不许空转）：同一判据喂合成源码 —— 「读 argv 且没闸门」必须算未接、「只在注释里出现」不算入口、`cli_flags` 或自家 `KNOWN` 都算已接；且**真账本**里那条确实被判成未接（探测器不是恒「已接」）",
+    chk("★ N293：研发面入口**全部**过闸门（这一面收口完成；账本 `TODO292` 已清空但机制留着 —— 未登记且无闸门的入口必须 = 0，登记过的一条接了闸门/被删也要改账本）",
+      n292Entries.length >= 36 && n292Ungated.length === TODO292.length && n292Ungated.every(p => TODO292.indexOf(p) >= 0) &&
+      TODO292.every(p => n292Ungated.indexOf(p) >= 0),
+      "研发入口 " + n292Entries.length + " 个 · 有闸门 " + (n292Entries.length - n292Ungated.length) + " / 待办 " + TODO292.length +
+      " · 未登记且无闸门的：" + JSON.stringify(n292Ungated.filter(p => TODO292.indexOf(p) < 0)));
+    chk("★ N293 负向（守卫不许空转）：同一判据喂合成源码 —— 「读 argv 且没闸门」必须算未接、「只在注释里出现」不算入口、`cli_flags` 或自家 `KNOWN` 都算已接；且**刚收口的那个真文件**（`scripts/cleanup.js`）确实被判成已接（探测器不是恒「未接」）",
       n292Gated("const a = process.argv.slice(2);") === false && /process\.argv\.slice\(2\)/.test(n292Strip("/* 用法：process.argv.slice(2) */")) === false &&
       n292Gated('const _g = require("../src/shared/cli_flags.js");') === true && n292Gated("const KNOWN = [];") === true &&
-      n292Ungated.indexOf("scripts/cleanup.js") >= 0,
-      "合成：「读 argv 没闸门」⇒ 未接 · 「注释里的 argv」⇒ 不算入口 · `cli_flags` / `KNOWN` ⇒ 已接 · 真账本条目被判未接=" + (n292Ungated.indexOf("scripts/cleanup.js") >= 0));
+      n292Gated(fs.readFileSync(path.join(DIR, "scripts", "cleanup.js"), "utf8")) === true,
+      "合成：「读 argv 没闸门」⇒ 未接 · 「注释里的 argv」⇒ 不算入口 · `cli_flags` / `KNOWN` ⇒ 已接 · 真文件 cleanup.js 判已接=" + n292Gated(fs.readFileSync(path.join(DIR, "scripts", "cleanup.js"), "utf8")));
+    /* ★ N293（真 spawn ×48）：静态判据只认"源码里有 `KNOWN`/`require(cli_flags)`"，挡不住"有 `KNOWN` 却从不调用 `apply()`"
+     *   ⇒ 这一批**逐个真跑**：`--help` 必须退 0 **且打印用法**、未知标志必须退 2。实测 48 次 spawn 共 **5.6s**
+     *   （闸门插在 require 之前 ⇒ 每次 ~115ms），零写盘、零上游、零浏览器。 */
+    const N293 = [
+      "scripts/check_requires.js", "scripts/cleanup.js", "scripts/organize.js", "scripts/screen_today.js", "scripts/screen_upside.js",
+      "tools/byte_diff.js", "tools/chase_audit.js", "tools/cut_block.js", "tools/data_snapshot.js", "tools/extract_inline_script.js",
+      "tools/frontend_register.js", "tools/frontend_survey.js", "tools/inline_events_to_delegation.js", "tools/nginx_lint.js",
+      "tools/nginx_vercheck.js", "tools/perf_api.js", "tools/perf_frontend.js", "tools/perf_render.js", "tools/perf_write.js",
+      "tools/picks_survey.js", "tools/picks_split_plan.js", "tools/dev/_logic_verify.js", "tools/dev/_mom_study.js", "tools/dev/_perf_picks.js"
+    ];
+    const n293Sp = require("child_process").spawnSync, n293Bad = [], n293Codes = [];
+    N293.forEach(p => {
+      const run = process.execPath, file = path.join(DIR, p);
+      const h = n293Sp(run, [file, "--help"], { encoding: "utf8", timeout: 60000 });
+      const b = n293Sp(run, [file, "--definitely-not-a-flag"], { encoding: "utf8", timeout: 60000 });
+      const out = (h.stdout || "") + (h.stderr || "");
+      n293Codes.push(h.status + "/" + b.status);
+      if (!(h.status === 0 && b.status === 2 && out.indexOf("用法") >= 0)) n293Bad.push(p);
+    });
+    chk("★ N293（真 spawn ×48）：24 个新收口的研发入口 `--help` 一律退 **0 且打印用法**、未知标志一律退 **2**（有 `KNOWN` 却从不调用 `apply()` 的那种假闸门由这一条拦下）",
+      N293.length === 24 && n293Bad.length === 0,
+      "退码（`--help`/未知）：" + n293Codes.join(" ") + (n293Bad.length ? " · ✗ " + JSON.stringify(n293Bad) : ""));
   })();
   /* index_fetch 用 JSON.stringify 写 meta（`"gen":"…"`），existingFresh 正则必须带可选前引号，
    * 否则永远匹配不到 → 守卫失效、每次重启重抓指数。 */

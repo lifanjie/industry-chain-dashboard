@@ -24,6 +24,8 @@
  *   node tools/inline_events_to_delegation.js --only=closeModal  # 只翻这些处理函数（逗号分隔）
  *   node tools/inline_events_to_delegation.js --only=closeModal --apply
  * ==========================================================================*/
+/* ★ N293：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**任何事之前**（连 require 都不做）。研发面最后一批收口，见 docs/roadmap.md §四百八十八。 */
+const KNOWN = ["--apply","--only","--pages","--list-manual","--probe","--help","-h"]; const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node tools/inline_events_to_delegation.js [--apply] [--only] [--pages] [--list-manual] [--probe]"); if (_g.exit !== null) process.exit(_g.exit);
 const fs = require("fs");
 const path = require("path");
 const ROOT = path.join(__dirname, "..");

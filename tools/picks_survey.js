@@ -17,6 +17,8 @@
  *   node tools/picks_survey.js --data          # 数据包结构 + 时标扫描（绝不整文件打印）
  *   node tools/picks_survey.js --json          # 机器可读（供其它脚本消费）
  */
+/* ★ N293：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**任何事之前**（连 require 都不做）。研发面最后一批收口，见 docs/roadmap.md §四百八十八。 */
+const KNOWN = ["--top","--json","--data","--help","-h"]; const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node tools/picks_survey.js [--top] [--json] [--data]"); if (_g.exit !== null) process.exit(_g.exit);
 const fs = require("fs");
 const path = require("path");
 const ROOT = path.join(__dirname, "..");

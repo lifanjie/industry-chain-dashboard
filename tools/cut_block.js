@@ -16,6 +16,8 @@
  *   node tools/cut_block.js --from src/core/picks_core.js --lines 2758-2815 --expect=... --apply
  *   node tools/cut_block.js --from a.js --lines 10-20 --to /tmp/out.txt --apply   # 顺便把这段写给别处
  */
+/* ★ N293：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**任何事之前**（连 require 都不做）。研发面最后一批收口，见 docs/roadmap.md §四百八十八。 */
+const KNOWN = ["--apply","--from","--lines","--expect","--to","--append","--help","-h"]; const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node tools/cut_block.js [--apply] [--from] [--lines] [--expect] [--to] [--append]"); if (_g.exit !== null) process.exit(_g.exit);
 const fs = require("fs");
 const path = require("path");
 const ROOT = path.join(__dirname, "..");

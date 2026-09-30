@@ -16,6 +16,8 @@
  *   ai=81、drug=38、storage=36、defense=32…，全池唯一代码 792。
  * ==========================================================================*/
 "use strict";
+/* ★ N293：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**任何事之前**（连 require 都不做）。研发面最后一批收口，见 docs/roadmap.md §四百八十八。 */
+const KNOWN = ["--preset","--all","--headless","--disable-gpu","--no-sandbox","--remote-debugging-port","--user-data-dir","--help","-h"]; const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node tools/perf_render.js [--preset] [--all] [--headless] [--disable-gpu] [--no-sandbox] [--remote-debugging-port] [--user-data-dir]"); if (_g.exit !== null) process.exit(_g.exit);
 const path = require("path");
 const http = require("http");
 const { spawn } = require("child_process");

@@ -19,6 +19,8 @@
  *   node scripts/organize.js --rollback           # 按日志逆序回滚（含内容还原）
  * ==========================================================================*/
 "use strict";
+/* ★ N293：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**任何事之前**（连 require 都不做）。研发面最后一批收口，见 docs/roadmap.md §四百八十八。 */
+const KNOWN = ["--apply","--rollback","--phase","--help","-h"]; const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node scripts/organize.js [--apply] [--rollback] [--phase]"); if (_g.exit !== null) process.exit(_g.exit);
 const fs = require("fs");
 const path = require("path");
 

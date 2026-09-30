@@ -1157,6 +1157,29 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N293（研发面入口闸门**收口完成**：24 个一次接上，"假闸门"由真 spawn 拦下；2026-09-30）**：
+  ① 起点：N292 接掉 3 个"默认就真干活"的入口后，`tools/` + `tools/dev/` + `scripts/` 那 36 个读 argv 的入口里还剩 24 个没闸门 ⇒ 本轮全接上，**这一面 36/36**，`TODO292` 账本清空（机制留着）。
+  ② 插法：闸门插在**首个语句之前**（跳过 shebang / 头注释 / `"use strict";`）⇒ `--help` **连 require 都不做**：48 次 spawn 共 **5.6 s**（每次 ≈115 ms），零写盘/零上游/零浏览器。
+  ⚠ 三个 `tools/dev/_*.js` 的 `"use strict";` 本就在 10~25 行之后（**没进严格模式**）⇒ 插在首语句前不改变语义（`node --check` 24/24）；
+  `KNOWN` 除字面量外还**手工补了动态构造的两个**：`data_snapshot.js` 的 `--dir/--out/--diff`、`picks_split_plan.js` 的 `--top/--file`（`opt("x")` 形式正则抓不到）。
+  ③ 判据：`test_dashboard.js` **533 项全通过**（★N293 印「研发入口 36 · 有闸门 36 / 待办 0 · 未登记的 []」）；★N293 真 spawn ×48 ⇒ 24 个入口 `--help` 全退 0 且带用法、未知标志全退 2。
+  ④ 负向对照两向：① 拆掉 `scripts/cleanup.js` 的闸门 ⇒ **三条 N293 全红**（有闸门 35、未登记的 `["scripts/cleanup.js"]`，530 通过 / 3 失败）；
+  ② **假闸门**（删掉 `check_requires.js` 的 `apply()` 调用、留着 `KNOWN`）⇒ **静态那条照旧绿、spawn 那条红**（0/0）⇒ 1 失败 / 532 通过 ——
+  这是"静态判据只认源码里有 `KNOWN`、挡不住从不调用 `apply()`"的实测证明，也是这层 spawn 存在的理由。
+  ⑤ 顺带：requires 实测 228 文件 / **475 处**（本轮 +24）踩过 claim 带宽 ⇒ 按纪律刷新 `AGENTS.md` 的数字（448 → 475），**未动**基线。
+  ⑥ ⚠ 接上后暴露的集成面：`cleanup.js` 被 **3 个套件复制进临时树**跑（regressions N17 / ledger_view N48 / archive_park 停车区档），
+  而闸门的 `require("../src/shared/cli_flags.js")` **不可吞**（吞掉 = 闸门静默失效）⇒ 临时树缺这只就 `MODULE_NOT_FOUND`，首跑 `npm run check` **红 3 项**。
+  修法是**给夹具补模块**（不动闸门）：regressions 与 ledger_view 各自在**原行内**补 `mkdirSync + copyFileSync`（行数不变，仍在 799 / 800 上限内）；archive_park 的 `copyTool` 早在 N246 就会跟跨目录 require ⇒ 不用改。
+  **留给后来者的规矩：凡是把脚本复制到别处跑的夹具，都得把 `src/shared/cli_flags.js` 一起带上。**
+- **N294（一条**挂钟依赖**的断言让整门在每天 16:40 之后必红 —— 第三次同族；2026-09-30）**：
+  ① 症状：`test_loop_ledger_facts.js` 的 ★N100「真数据上不许假报」写死 `staleTradingItem(...) === null`。同一份代码、同一份数据，
+  `npm run check` **16:35 过门、16:55 变红** —— 只因真钟走过 **16:40**：`staleTradingItem` 的规则是"最近一轮之后有**完整走过**的交易日（那天 16:40 后）却没跑 ⇒ 报"，
+  而真台账最近一轮是本地 09-30 **02:01**（09-30 是交易日）⇒ 16:40 之后这条**真的**该报 ⇒ 断言假。危害不是"一条写错"：**每个交易日傍晚全门必红**，环路 R3 会据此**回滚真代码**（N269 → N14 → 这里，第三次）。
+  ② 修法（净 0 行，文件仍 800 硬上限）：改用**注入时钟**判"该报就报" —— 边界必须 = `max(日历末日, gen)`；取**边界日 23:59** 那一刻 ⇒ 日历里凡 > 本轮那天 的交易日都已走完 ⇒ **有则必报、没有则必不报**；
+  真钟那一路只判**形态**（真报了的话句子里必须带「交易日」与「定时器 `Mon..Fri 15:40`」）。
+  ③ 判据：`test_loop_ledger_facts.js` **76 项全通过**（修前 `✗ 失败 1 项`，detail 印「真日历末日=2026-09-30 / gen=2026-09-30T…」）；
+  负向对照：把 `staleTradingItem` 改成恒 `return null`（`src/core/loop_ledger.js` 一行、`git checkout --` 还原）⇒ ★N100 三条里两条合成 + 这条真数据全红 ⇒ 新判据不空转。
+  ⚠ `git diff HEAD -- src/` 为空 ⇒ 与本轮改动无关（本轮只动 `scripts/`、`tools/`、`test/`、`docs/`、`AGENTS.md`）；**结论：凡是"真数据 + 真钟"下的断言，必须把钟注进去再判**。
 - **N292（研发面（`tools/` + `scripts/`）的入口闸门：三个「`--help` 就会真干活」的先接上，其余 **点名入账**；2026-09-30）**：
   ① 起点是上一轮自己点名的"还剩"：`tools/` + `tools/dev/` + `scripts/` 共 55 个 .js 里，**读 argv 的入口 36 个**、其中 27 个没闸门（判据：剥注释后含 `process.argv.slice(2)` = 入口）。
   逐个体检后按"**默认路径会不会真动手**"分档，本轮收口三个：`scripts/push_news.js`（**全仓唯一会真推到生产**的研发入口 —— 默认就是"推"、要 `--dry` 才只看，

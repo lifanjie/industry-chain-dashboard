@@ -1,3 +1,5 @@
+/* ★ N293：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**任何事之前**（连 require 都不做）。研发面最后一批收口，见 docs/roadmap.md §四百八十八。 */
+const KNOWN = ["--code","--minAmt","--horizons","--help","-h"]; const _g = require("../../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node tools/dev/_mom_study.js [--code] [--minAmt] [--horizons]"); if (_g.exit !== null) process.exit(_g.exit);
 const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数据在 data/（URL 名不变，磁盘位置变了） */
 /* ============================================================================
  * _mom_study.js —— 「近期大涨的股票还该不该追」的**直接证据**脚本（一次性诊断，不进部署包）

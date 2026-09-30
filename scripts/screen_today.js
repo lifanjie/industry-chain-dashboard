@@ -14,6 +14,8 @@
  * 用法：node screen_today.js [--top 10] [--no-fetch]
  * ==========================================================================*/
 "use strict";
+/* ★ N293：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**任何事之前**（连 require 都不做）。研发面最后一批收口，见 docs/roadmap.md §四百八十八。 */
+const KNOWN = ["--top","--no-fetch","--help","-h"]; const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node scripts/screen_today.js [--top] [--no-fetch]"); if (_g.exit !== null) process.exit(_g.exit);
 const fs = require("fs"), path = require("path"), vm = require("vm"), https = require("https");
 const DIR = path.resolve(__dirname, "..");
 const argv = process.argv.slice(2);

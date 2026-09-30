@@ -9,6 +9,8 @@
  *       TEST_USER / TEST_PASS（默认 admin / admin123）
  * ==========================================================================*/
 "use strict";
+/* ★ N293：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**任何事之前**（连 require 都不做）。研发面最后一批收口，见 docs/roadmap.md §四百八十八。 */
+const KNOWN = ["--json","--help","-h"]; const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node tools/perf_api.js [--json]"); if (_g.exit !== null) process.exit(_g.exit);
 const http = require("http");
 const argv = process.argv.slice(2);
 const PORT = parseInt(argv.find(a => /^\d+$/.test(a)) || "8008", 10);

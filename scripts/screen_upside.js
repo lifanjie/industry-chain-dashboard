@@ -12,6 +12,8 @@
  * 用法：node screen_upside.js [--top 10] [--json]
  * ==========================================================================*/
 "use strict";
+/* ★ N293：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**任何事之前**（连 require 都不做）。研发面最后一批收口，见 docs/roadmap.md §四百八十八。 */
+const KNOWN = ["--top","--json","--signals","--flow-gap","--help","-h"]; const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node scripts/screen_upside.js [--top] [--json] [--signals] [--flow-gap]"); if (_g.exit !== null) process.exit(_g.exit);
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");

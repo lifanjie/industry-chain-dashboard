@@ -14,6 +14,8 @@
  *
  * 输出格式：每行 `<sha256 前 16 位>  <字节数>  <相对路径>`（按路径排序，可直接用 diff 比）。
  */
+/* ★ N293：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**任何事之前**（连 require 都不做）。研发面最后一批收口，见 docs/roadmap.md §四百八十八。 */
+const KNOWN = ["--dir","--out","--diff","--help","-h"]; const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node tools/data_snapshot.js [--dir] [--out] [--diff]"); if (_g.exit !== null) process.exit(_g.exit);
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
