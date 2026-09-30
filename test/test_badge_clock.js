@@ -123,6 +123,29 @@ section("2. 产物一致（方案 O3 的判据）：同数据日下，两条管�
   chk(L5, compared >= 1, "本轮真比了 " + compared + " 项（榜数据日 " + boardDay + " / 作战单 " + nightDay + "）");
 })();
 
+/* ── ③ 规则候选台账（方案 O5） ──────────────────────────────────────────── */
+section("3. 规则候选台账（方案 O5）：候选还在原处、冻结日与参数没被悄悄改");
+(function () {
+  const PC = require(path.join(ROOT, "src", "core", "picks_core.js"));
+  const WF = (PC.CFG.WALKFORWARD || {}).candidates || [];
+  const frozen = {};
+  WF.forEach(c => { if (c && c.variant) frozen[c.variant] = c.frozenAt; });
+  chk("★ N313：短线走查候选仍在 `CFG.WALKFORWARD.candidates` 且带冻结日（auto / mr1 / mom14 / pmom）",
+    ["auto", "mr1", "mom14", "pmom"].every(v => !!frozen[v]),
+    WF.map(c => c.variant + "@" + c.frozenAt).join(" · "));
+  chk("★ N313 负向（守卫不许空转）：候选表非空 ⇒ 上面那条不是「空表对空表」", WF.length >= 3, WF.length + " 个候选");
+  chk("★ N313：中线独立排序仍是 `off`（要开必须走走查协议，见 `docs/中线独立策略设计.md`）",
+    (PC.CFG.MID_FILTER || {}).independentSort === "off", String((PC.CFG.MID_FILTER || {}).independentSort));
+  const SC = fs.readFileSync(path.join(ROOT, "src", "core", "signals_core.js"), "utf8");
+  chk("★ N313：低位门槛收紧候选 `lsTight` 仍在 `signals_core.js` —— 冻结日 2026-09-25、三条参数 ≤25 / ≥3 / ≥1.5",
+    /LS_TIGHT_CANDIDATE/.test(SC) && /key:\s*"lsTight"/.test(SC) && /frozenAt:\s*"2026-09-25"/.test(SC) &&
+    /posMax:\s*25,\s*chgMin:\s*3,\s*volX:\s*1\.5/.test(SC));
+  const LC = fs.readFileSync(path.join(ROOT, "src", "core", "leftside_core.js"), "utf8");
+  chk("★ N313：强势回踩参数仍集中在 `RS_CFG` 一处（`r20Min` 只出现一次），且 `RS_EV` 仍带「长样本推翻」的披露",
+    /const RS_CFG = \{/.test(LC) && /r20Min:\s*20/.test(LC) && (LC.match(/r20Min:/g) || []).length === 1 &&
+    /RS_EV/.test(LC) && /长样本推翻了/.test(LC));
+})();
+
 console.log("\n" + "=".repeat(56));
 console.log(fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 全部通过（" + pass + " 项）");
 if (fail) { console.log("失败项：\n  - " + failures.join("\n  - ")); process.exit(1); }
