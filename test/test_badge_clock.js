@@ -337,6 +337,36 @@ section("9. 三处开仓闸门（短线 / 左侧 / 右侧）必须同口径（�
     "OPEN_GATE.states=" + JSON.stringify((Screen.OPEN_GATE || {}).states));
 })();
 
+/* ── ⑩ 界面标注（方案 O1 的界面那一半 / O4）★ N323 ───────────────────── */
+section("10. 界面标注（★ N323）：徽章要说清「数据日 + 时钟」，取不到就不编");
+(function () {
+  const L1 = "★ N323：主表徽章的 tooltip 必须带**数据日**与「收盘口径」（方案 §5 的「收 09-30」）";
+  const L2 = "★ N323 负向（不许编）：**取不到**数据日时 tooltip 里不许出现「数据日」字样";
+  const L3 = "★ N323：`signals_view` 的芯片 tip 同时说清两种时钟（侧别=收盘口径 / 信号=实时口径）";
+  if (!has("picks_data.js")) { [L1, L2, L3].forEach(l => chk(l, true, "产物未生成（picks_data.js 缺）⇒ 不比较")); return; }
+  const PV = (function () {   /* 与 test_picks 同款沙箱：只给 esc/fmt/cls/document */
+    const sb = {}; sb.window = sb;
+    sb.document = { readyState: "complete", getElementById: () => null,
+      createElement: () => ({ innerHTML: "", style: {}, appendChild() { }, addEventListener() { }, firstElementChild: null }),
+      head: { appendChild() { } }, addEventListener() { } };
+    sb.esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    sb.fmt = (v, d, sg) => (v == null || isNaN(v)) ? "\u2014" : (sg && v > 0 ? "+" : "") + Number(v).toFixed(d == null ? 2 : d);
+    sb.cls = v => v > 0.0001 ? "up" : (v < -0.0001 ? "down" : "flat");
+    vm.createContext(sb);
+    vm.runInContext(fs.readFileSync(path.join(ROOT, "public", "js", "picks_view.js"), "utf8"), sb);
+    return sb;
+  })();
+  const PK = js("picks_data.js", "PICKS");
+  const code = ((PK.tracks && PK.tracks.short && PK.tracks.short.today && PK.tracks.short.today.picks) || [])[0];
+  PV.pkData = PK;
+  const html = code ? PV.picksBadgeHtml(code.code) : "";
+  chk(L1, !!code && /数据日 /.test(html) && /收盘口径/.test(html), code ? "徽章 tooltip 含数据日=" + /数据日 /.test(html) : "当日没有短线入选 ⇒ 登记跳过");
+  PV.pkData = { meta: {}, leftside: {} };   /* 数据日取不到 */
+  chk(L2, PV.picksBadgeHtml(code ? code.code : "600000").indexOf("数据日") < 0, "空数据日 ⇒ 不出现「数据日」");
+  const sv = fs.readFileSync(path.join(ROOT, "public", "js", "signals_view.js"), "utf8");
+  chk(L3, /收盘口径/.test(sv) && /实时口径/.test(sv), "signals_view 里两种时钟都写明");
+})();
+
 console.log("\n" + "=".repeat(56));
 console.log(fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 全部通过（" + pass + " 项）");
 if (fail) { console.log("失败项：\n  - " + failures.join("\n  - ")); process.exit(1); }

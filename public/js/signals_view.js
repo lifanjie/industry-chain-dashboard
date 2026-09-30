@@ -127,6 +127,10 @@ function sigTypesOf(code) {
  *   芯片里本来就有那两项（实时口径），留着就是同一事实两个入口、还会给出不同答案
  *   （实测 489 vs 491、6 只不一致）。顺带省下数据包体积：`leftPool` 约 489 个代码（≈3.4KB）。 */
 const SIDE_KEYS = { rightSide: "强势回踩" };
+/* ★ N323（方案 O1）：侧别芯片是**收盘口径**（数据来自 `picks_data.js`），信号芯片（含低位观察/低位转折）是
+ *   **实时口径**（每次快照刷新重算）—— 两者并排 ⇒ tooltip 必须说清各是谁的时钟，否则"同一行两枚徽章不同答案"
+ *   会被读成数据出错（489 vs 491 那次误读就是这般）。 */
+function sideAsOf() { try { return (typeof PICKS !== "undefined" && PICKS && PICKS.leftside && PICKS.leftside.asOf) || ""; } catch (e) { return ""; } }
 let sideSets = null, sideEpoch = -1;
 function sideCodes() {
   try { return (typeof PICKS !== "undefined" && PICKS && PICKS.leftside) ? PICKS.leftside.filterCodes : null; }
@@ -349,7 +353,8 @@ function renderSigBar() {
         (act ? "取消筛选" : "只看这些标的") + '">' + label + ' <b>' + cnt + "</b></span>";
     };
     return chip("rightSide", "🚀 强势回踩", sideCount("rightSide"),
-      ">MA60/>MA20 · 近 20 日 ≥20% · 回到 MA10 ±3%：预挂限价 = MA10");
+      ">MA60/>MA20 · 近 20 日 ≥20% · 回到 MA10 ±3%：预挂限价 = MA10｜★ **收盘口径**，数据日 " +
+      (sideAsOf() || "—") + "（形态层只读日线，盘中不刷）");
   })();
   if (typeof Signals === "undefined") {
     row.innerHTML = sideChips;
@@ -362,7 +367,7 @@ function renderSigBar() {
   const chip = (key, label, cnt, level, tip) => {
     const act = (sigOnly === key) || (key === "any" && sigOnly === "any");
     return '<span class="chip sig ' + level + (act ? " active" : "") + (cnt ? "" : " empty") + '" data-act="setSigFilter" data-arg="[&quot;' + key + '&quot;]" title="' +
-      esc(tip) + '｜点击' + (act ? "取消筛选" : "只看这些标的") + '">' + label + ' <b>' + cnt + "</b></span>";
+      esc(tip) + "｜★ **实时口径**（随行情快照刷新）｜点击" + (act ? "取消筛选" : "只看这些标的") + '">' + label + ' <b>' + cnt + "</b></span>";
   };
   let h = sideChips + (sideChips ? '<span class="sigsep">│</span>' : "");
   h += chip("any", "全部信号", any, "level-any", "含任意一类信号的标的（全库扫描，不受当前产业链限制）");

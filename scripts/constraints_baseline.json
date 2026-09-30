@@ -1,6 +1,6 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-09-30T18:55:14",
+  "updatedAt": "2026-09-30T22:36:01",
   "reason": "手工重设（应只用于记录既成事实：升过 CACHE / 新增了套件）",
   "roadmap": {
     "maxLines": 1500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v64",
-    "digest": "dc05fa0227e2",
+    "cache": "dsh-shell-v66",
+    "digest": "471b5a42077c",
     "count": 41,
     "unresolved": [
       "m"
@@ -44,9 +44,9 @@
       "chart_view.js": "b26b4b9f0768",
       "cyq_view.js": "88c81c15fba5",
       "positions.js": "46c10b8f2de5",
-      "signals_view.js": "736bf6d12933",
+      "signals_view.js": "ab7c2a346113",
       "render_table.js": "c91eff2b0fb9",
-      "picks_view.js": "bab90d4f5b3a",
+      "picks_view.js": "68ffaaed1241",
       "futures_core.js": "0b878e145dd2",
       "futures_view.js": "06a0d53a41ca",
       "quality.js": "4072ca8d8428",
@@ -133,7 +133,7 @@
       "test_ai.js": 99,
       "test_archive_park.js": 60,
       "test_auth.js": 125,
-      "test_badge_clock.js": 31,
+      "test_badge_clock.js": 48,
       "test_constraints.js": 101,
       "test_cyq.js": 223,
       "test_dashboard.js": 577,

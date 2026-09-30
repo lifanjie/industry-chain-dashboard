@@ -33,10 +33,14 @@ function pkToggleLsSelect() { lsSelectOnly = !lsSelectOnly; renderPicksModal(); 
  * 短线 📈（沿用旧图标，老习惯不变）、中线 🎯。
  * **两个徽章都在**：只显示一个会让人以为"它只有那一条记录"。
  * 无数据 / 不在榜 → 空串，与 sigTagHtml 同款降级。 */
+/* ★ N323（方案 O1 的界面那一半）：徽章的**数据日**必须看得见（取不到就留空，**不许编**）。
+ *   `leftside.asOf` = 收盘链 leftside 步写的；`meta.barsLast` = 日线末根（短线/中线连榜同源）。 */
+function pkAsOf() { try { var L = (pkData && pkData.leftside) || {}; return L.asOf || L.barLast || (pkData && pkData.meta && pkData.meta.barsLast) || ""; } catch (e) { return ""; } }
 function pkBadgeTagHtml(icon, n, label) {
-  var tip = "连续 " + n + " 天被" + label + "选股选中（入选记录，不代表会涨；详见「📈 短线选股 / 🎯 中线选股」）";
-  return '<span class="pktag' + (n >= 3 ? " hot" : "") + (icon === "🎯" ? " mid" : "") +
-    '" title="' + esc(tip) + '">' + icon + n + "</span>";
+  var asOf = pkAsOf();
+  var tip = "连续 " + n + " 天被" + label + "选股选中（入选记录，不代表会涨；详见「📈 短线选股 / 🎯 中线选股」）" +
+    (asOf ? "｜**收盘口径**，数据日 " + asOf + "（盘中不刷新 —— 与「低位观察 / 低位转折」那两枚实时徽章不是同一个时钟）" : "");
+  return '<span class="pktag' + (n >= 3 ? " hot" : "") + (icon === "🎯" ? " mid" : "") + '" title="' + esc(tip) + '">' + icon + n + "</span>";
 }
 function picksBadgeHtml(code) {
   if (!pkData) return "";
@@ -409,7 +413,8 @@ function pkLeftsideBlock(L) {
     h += '<div class="pkhd" style="margin-top:8px;"><b>今日名单</b></div>';
     h += '<div class="fempty">今日无强势回踩标的 —— 条件：站上 MA60 且 MA20 · 近 20 日涨幅 ≥ 20% · 现价回到 MA10 ±3% 内。这时"没有就不动手"。</div>';
   } else {
-    h += '<div class="pkhd" style="margin-top:8px;"><b>今日名单（规则：' + esc((L.rule || {}).right || "—") + '）</b></div>' +
+    h += '<div class="pkhd" style="margin-top:8px;"><b>今日名单（规则：' + esc((L.rule || {}).right || "—") + '）</b>' +
+      '<span class="why">　★ 收 ' + esc(pkAsOf() || "—") + ' 口径（形态层只读日线，盘中不刷）· 预挂限价 = MA10</span></div>' +
       '<div class="pkhd">符合 <b>' + (L.rightTotal == null ? rs.length : L.rightTotal) + '</b> 只' +
       '，其中「质量 A/B + 成交额 ≥2 亿」的精选 <b>' + (L.rightSelectTotal == null ? rsSel.length : L.rightSelectTotal) + '</b> 只' +
       '，20 日涨幅 ≥60% 的过热票 <b>' + (cnt.rightHot == null ? "—" : cnt.rightHot) + '</b> 只（不给目标价）' +
@@ -2146,7 +2151,7 @@ function pkNightBlock() {
       '<br><span class="lim">' + esc(br.note || "") +
       "　<span style=\"opacity:.7\">（口径 " + esc(br.src === "snapshot" ? "收盘快照" : "日线") +
       "，快照日 " + esc(br.snapDay || "—") + " / 日线末根 " + esc(br.barDay || "—") +
-      (br.snapSameDay ? "" : "，两者不同日 → 已回退日线") + "）</span></span>";
+      (br.snapSameDay ? "" : (br.snapNewQuote === true ? "，快照报价已变新（日期仍同） → 已回退日线" : "，两者不同日 → 已回退日线")) + "）</span></span>";
     /* ★ 指数口径（第二只眼睛）：池内宽度只看自选产业链名单，池内大盘股扎堆 AI/光模块，
      *   与全市值加权的指数可能给出**相反**的市值风格结论 —— 两个都摆出来，冲突时不替使用者选。 */
     var ix = br.indices || {};

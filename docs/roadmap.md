@@ -863,3 +863,32 @@ O5 把四个**已预注册**的规则候选（`pmom`·`auto/mr1/mom14`·中线 `
   `pack_deploy --check` ✓ · `test_badge_clock` ✓37（本轮只动文档 ⇒ 代码侧判据沿用上一轮）。
 - **仍未做（需人点头）**：O1 的界面标注与 O4 的文案（含 `breadth` 那句「两者不同日」的精确化）；
   数据包要不要再砍一块（`split.byRegime` 4.3KB / `promotion` 15.6KB）—— 属产品决定。
+
+## 五百一十七、方案收尾：界面标注落地（O1 第三半 + O4）+ 壳缓存 v64→v66（N323）（2026-10-01）
+
+**触发**：目标第 14 轮。★ N322 之后只剩两件要动**前端壳文件**的事，而按本仓规矩那需要"升 `sw.js` CACHE ⇒
+`constraints --update` 同步基线"——即**改门禁基线**。这一轮用 `ask_user_question` 把选择摆给用户，
+**用户选「同意升 CACHE + 同步基线，下一轮做完这三处」** ⇒ 当轮落地。
+
+- **O1 的界面那一半**（徽章要说清"这份数据是哪天的"）：
+  · `picks_view.js`：新增 `pkAsOf()`（`leftside.asOf` → `barLast` → `meta.barsLast`，**取不到就留空，不许编**）；
+    主表 📈/🎯 徽章 tooltip 写「**收盘口径**，数据日 X（盘中不刷新 —— 与「低位观察 / 低位转折」那两枚实时徽章不是同一个时钟）」。
+  · `signals_view.js`：新增 `sideAsOf()`；🚀 侧别芯片 tip 写「**收盘口径**，数据日 X（形态层只读日线，盘中不刷）」，
+    信号芯片（含低位观察/低位转折）tip 一律写「**实时口径**（随行情快照刷新）」—— 两类时钟并排时各说各的。
+- **O4**：🚀 右侧「强势回踩」块内加「**收 X 口径**（形态层只读日线，盘中不刷）· 预挂限价 = MA10」。
+- **措辞精确化**（★ N319 留的那处瑕疵）：方向层的口径脚注改成按 `snapNewQuote` 分叉 ——
+  「快照报价已变新（日期仍同） → 已回退日线」，不再一律说"两者不同日"。
+- **壳缓存 v64 → v66**（中间 v65 因为随后又压缩了注释以过长度棘轮）：按规矩跑了
+  `node scripts/constraints.js --update --reason="N323 …（用户 2026-10-01 明确同意升 CACHE 并同步基线）"`，
+  `constraints --check` 与 `test_constraints`（含指纹负向用例）都绿。
+  ⚠ 顺序教训：**先把前端改完、再升版、再 `--update`** —— 我先升 v65 又改了一次内容，门禁立刻报
+  「壳文件内容变了但 CACHE 仍是 v65」。
+- 判据（`test/test_badge_clock.js` §10，新增 3 条）：① 真渲染 `picksBadgeHtml(code)` 的 tooltip 必带数据日与
+  「收盘口径」；② **负向**：数据日取不到时 tooltip 里不许出现「数据日」（不许编）；③ 静态：`signals_view` 里
+  两种时钟都写明。套件 **37 → 40 项**。
+- 门禁：`test_dashboard` ✓542 · `test_delegation` ✓48 · **`test_render_diff 8008` ✓41**（真浏览器：三页渲染 /
+  事件委托 / CSP / 外链样式都过）· `test_constraints` ✓107 · `test_badge_clock` ✓40 · `data_state_counts` ✓25 ·
+  `acceptance` ✓16 · `check_requires` ✓ · `pack_deploy --check` ✓ · `lint`（6 条，两个前端文件都恰好压到
+  基线 +5 = 上限）。
+- **方案至此全部落地**：`docs/生成规则与时机优化方案.md` §9 的 A–F 与 O1–O5 全部「已落地」，
+  只剩一件**产品决定**（数据包要不要再砍 `split.byRegime` / `promotion`）。
