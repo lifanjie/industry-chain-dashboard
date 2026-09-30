@@ -1376,3 +1376,51 @@ L1 四条判据：`✗ issue 消失：health.warn` · `✓ 存档可读天数不
 而是 **`test_cyq.js`**（三态里本机 195 项/exit 1、②未生成 198/exit 0、③部署口径 196/exit 1）——
 它属"要浏览器/服务"的套件；`test_loop_round` 的 N231 仍是确定性红（干净 HEAD 同样红，判据见 §五百）。
 两者都**不在**本轮的改动面（`presets.js`/`futures_data.js`/`name_audit.js`/测试守卫）上。
+
+## 五百零四、把五个徽章的「生成规则与时机」量成一张表，出优化方案（N310）（2026-10-01）
+
+**触发**：用户目标「优化短线、中线、强势回踩、低位观察、低位转折的生成规则和生成时机，提供优化的方案」。
+本轮**只观测与提案 —— 未改任何代码、未改任何数据**；方案落在新文档 `docs/生成规则与时机优化方案.md`。
+
+**实测（判据 = 方案 §6 的脚本；本轮它是临时脚本，放 `%TEMP%`、未入仓库，O1 落地时按 N292/N293 带 CLI 闸门收进 `tools/`）**：
+
+- **同一套规则一天算 3 遍**（左侧清单）：`picks_data.leftside` gen **15:50:39** / `leftside_watch.json` **15:53:26** /
+  `night_data.leftside` **23:45:58** —— 三份都是 turn **24** 只、right **3** 只，逐只对称差 **0**。
+- **短线/中线名单一天算 2 遍**：选股榜（15:47:18）与明日作战单（23:45:58）**10/10 逐只同名次**，
+  `score/weight/grade/rank/chg/amountYi` **逐字段 0 差异**（唯一差异：作战单多带 `lastClose`）；
+  而 `test/` 里 45 处命中 `night` 的断言**全是形状/元数据/可达性**，**没有一条比代码集**。
+- **低位两类 2×2**（bars 短 61 根/长 640 根 × `today` 前端本地日/服务端快照日）：四个组合**全部 `lsPool 514 / lsTurn 24`**，
+  两份快照（14:53 / 15:45）下都一样 ⇒ 当前一致来自"输入恰好相同"，**不是被守卫钉住的**
+  （历史上同一规则两条管道曾给出 **489 vs 491、6 只不同**，记载见 `signals_view.js:125-128`）。
+- **实时 vs 冻结**：同一交易日 **14:53 → 15:45**（52 分钟）`lsPool`/`lsTurn`/强势回踩形态/精选/`leftside.turns`
+  **全部 0 变化** —— 该样本证明不了"盘中不漂"，它证明的是**当前没有手段度量**（无 `asOf` 记录、无变化日志）。
+- **强势回踩形态层只读日线**（`leftside_core.js:160-174` 全用 `b.c`）：09-30 形态 **3** 只（`002708,601595,603328`）、
+  精选 **0** 只、`stateGates.right.allow=false`（t−1 状态"中性"）。
+- **健康面缺两支**：`/api/health` 的产物清单有 `bars/character/events/index/sectors/night/history`（`server.js:871-905`），
+  **没有 `picks` 与 `leftside`**；`snapshot_health.js` 只判 `bars/index/night`。
+
+**方案（五步，改动面/判据/回滚逐条写在文档里）**：O1 时钟声明进 `/api/health` + 界面可见（最小、先做）；
+O2 前端 `signals_view.js:56` 的 `todayStr()` 改吃服务端 `snapDay`（动壳文件 ⇒ 必须升 `sw.js` CACHE）；
+O3 把"两遍名单 / 三份产物"钉成**常驻断言**（只许加断言）；O4 强势回踩标 `收`（口径写在脸上，推荐 a）；
+O5 把四个**已预注册**的规则候选（`pmom`·`auto/mr1/mom14`·中线 `dev60`·左侧 `lsTight`）收成一张台账。
+
+**明确不动**：`CFG.ls` / `RS_CFG` / `MID_FILTER` 的**阈值**（改阈值只走预注册走查：净超额>0 · 非重叠窗口≥12 ·
+两半段同号 · 非重叠 |t|≥2，且人工提交）、`close_chain` 的 13 步顺序、15:05 / 21:30 / 22:00 / 23:00 的节拍本身、门禁基线。
+
+**本轮门禁实测**（`npm run check` 在第 10 条 `test_loop_round` 停住，故后者单跑补齐）：
+
+- **通过**：`test_dashboard` · `test_dashboard_modules` · `test_sectors_verify` · `test_sina_flow` · `test_positions_store` ·
+  `test_positions_http` · `test_snapshot_backoff` · `test_constraints` · `test_archive_park` · `test_loop` · `test_loop_safety`；
+  N231 之后单跑：`test_auth` ✓117 · `test_delegation` ✓48 · `test_futures` ✓113 · `test_ai` ✓87 · `test_picks_split` ✓66 ·
+  `acceptance` ✓16 · `check_requires` ✓ · `pack_deploy --check` ✓ · **`lint` ✓（6 条含约束门 ⇒ 新增文档与本节编辑没破坏任何文档数字/清单）**。
+- **红（都与本轮改动无关，逐条给判据）**：
+  ① `test_loop_round` 的 **N231** —— 在**干净 HEAD 的独立 worktree**（`git worktree add --detach $TEMP/dsh-clean HEAD`）里同样红、
+  签名逐字相同（`探针调用 2 次 · unactionableBlockers=0`）⇒ 与本轮无关（本轮只动 `docs/`）；
+  ② `test_cyq` ✗3 / 通过 195 —— **归因纠正**：§五百三 把它写成"要浏览器/服务的套件"，实测**不是**。
+  真因是**代码改了、依赖它的数据没跟着重生成**：`data/presets.js`（mtime **2026-10-01 01:28+08**，N309）已把 `301223` 换成 `300984`，
+  而 `data/cyq_*.js`（mtime **2026-09-30 15:55+08**）里仍是 `301223` ⇒ 断言「无池外代码（筹码包与 presets 股票池一致）｜301223」；
+  另一条是「链级中位数与独立复算一致」`robot.w 11.3 vs 11.2`（四舍五入层）。
+  ③ `test_data_state_counts` ✗1 + `scripts/assert_counts` ✗1 —— 都是被 ② 带出来的（三态里本机 exit 1、运行期项数 24→23）。
+- ② 的修法是**数据自愈**（不是改代码）：`node --expose-gc --max-old-space-size=4096 src/server/close_chain.js --only=cyq --force`
+  （`--force` = `--refetch`，按掉步骤自己的当日幂等守卫；`cyq_fetch` 有「抓取失败沿用旧快照、不删数据」的保护）。
+  **本轮未执行**——它要打上游、且下一次收盘链（下一交易日）本来就会重建；按"一轮一件事"留给下一轮定夺。
