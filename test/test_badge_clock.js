@@ -165,6 +165,27 @@ section("4. 落后时环路有可执行动作（观测 → 可修）：`badge_cl
     acts("明日作战单落后（数据日 2026-09-28 < 最后交易日 2026-09-30）").every(a => a.action !== "data.chain-step"));
 })();
 
+/* ── ⑤ 「为什么落后」：把链跑记录里这一步的状态接进文案 ───────────────── */
+section("5. 落后的**成因**：链跑记录里这一步的状态要出现在文案里（不是光说「旧」）");
+(function () {
+  const chain = { at: "2026-09-30T15:47:46.127Z", label: "[启动补算] ",
+    steps: { picks: { status: "skipped", detail: "当天已写入（20260930）" }, leftside: { status: "error", detail: "上游超时" } } };
+  const lag = BCLK.lagItems({ bars: { last: "2026-09-30" }, picks: { barsLast: "2026-09-29" }, leftside: { barLast: "2026-09-29" }, chain: chain });
+  const pk = (lag[0] || {}).text || "", lf = (lag[1] || {}).text || "";
+  chk("★ N315：落后的文案带出**这一步在最近一次链跑里的状态**（skipped / error + 原因）⇒ 读的人能分清「链没跑 / 报错 / 正常跳过」",
+    /最近一次链跑（/.test(pk) && /skipped/.test(pk) && /当天已写入/.test(pk) &&
+    /error/.test(lf) && /上游超时/.test(lf) && /\+08:00|\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(pk));
+  chk("★ N315 负向（缺就不猜）：载荷没有 `chain`（旧调用方 / 手搭对象）⇒ 文案**不许**带那个尾巴，且原意不变",
+    BCLK.lagItems({ bars: { last: "2026-09-30" }, picks: { barsLast: "2026-09-29" } })[0].text.indexOf("最近一次链跑") < 0);
+  chk("★ N315 负向（`--only=…` 的局部跑）：链跑记录里**没有这一步** ⇒ 同样不加尾巴（不许把别的步的状态安到它头上）",
+    BCLK.lagItems({ bars: { last: "2026-09-30" }, picks: { barsLast: "2026-09-29" }, chain: { at: "x", steps: { leftside: { status: "ok" } } } })[0].text.indexOf("最近一次链跑") < 0);
+  chk("★ N315：server.js 已把链跑记录读进 `/api/health`（只取徽章那两步），且缺文件时给 null（不编）",
+    (() => {
+      const s = fs.readFileSync(path.join(ROOT, "server.js"), "utf8");
+      return /out\.chain = \(\(\) => \{/.test(s) && /chain_last_run\.json/.test(s) && /picks: st\.picks \|\| null/.test(s);
+    })());
+})();
+
 console.log("\n" + "=".repeat(56));
 console.log(fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 全部通过（" + pass + " 项）");
 if (fail) { console.log("失败项：\n  - " + failures.join("\n  - ")); process.exit(1); }

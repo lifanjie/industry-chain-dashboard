@@ -901,6 +901,17 @@ function handleRequest(req, res) {
       /* 选股连榜 / 左侧清单的数据日（★ N311）：界面上的徽章全部来自这两份产物，此前 /api/health 不报它们
        * ⇒「这枚徽章是哪天的」在页面上无法核对。读取口径与判定文案的唯一实现在 src/core/badge_clock.js。 */
       try { Object.assign(out, require("./src/core/badge_clock.js").read(DATA)); } catch (e) { }
+      /* ★ N315：链**最近一次跑了什么**（`chain_last_run.json`，★ N269 的产物）—— 只取徽章那两步的状态，
+       *   给 `badge_clock` 的落后文案补上**成因**（"链没跑" / "error" / "skipped" 是三种完全不同的下一步）。
+       *   整份文件很小（≈2KB）⇒ 直接 parse；`--only=…` 的局部跑里没有这两步 ⇒ 那里如实为 null（不猜）。 */
+      out.chain = (() => {
+        try {
+          const j = JSON.parse(fs.readFileSync(path.join(DATA, "chain_last_run.json"), "utf8"));
+          const st = {};
+          (j.results || []).forEach(r => { if (r && r.key) st[r.key] = { status: r.status || "", detail: r.detail || "" }; });
+          return { at: j.at || null, label: j.label || "", counts: j.counts || null, steps: { picks: st.picks || null, leftside: st.leftside || null } };
+        } catch (e) { return null; }
+      })();
       /* 历史存档覆盖（只看最近 30 天，只回传统计不返回明细） */
       try {
         const hdir = path.join(DATA, "history");

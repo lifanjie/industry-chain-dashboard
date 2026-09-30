@@ -652,3 +652,27 @@ O5 把四个**已预注册**的规则候选（`pmom`·`auto/mr1/mom14`·中线 `
   `assert_counts` 仍只报 `test_loop_round` 的既有 N231。
 - **仍未做（要人点头）**：前端三件（O1 界面标注 / O2 前端一行 / O4 文案）—— 动壳文件 ⇒ `sw.js` CACHE 升版
   ⇒ `constraints:update`。
+
+## 五百零九、落后的**成因**进文案：把链跑记录接进 `/api/health`（N315）（2026-10-01）
+
+**触发**：目标第 6 轮。★ N311 的落后文案只说"徽章仍是上一交易日的"，**分不清三种成因** ——
+链**根本没跑** / 这一步 **error** / 这一步 **skipped** —— 三种对读的人是完全不同的下一步。
+
+- 改动面：`server.js` 的 `/api/health` 增 **`out.chain`**（读 ★ N269 的 `chain_last_run.json`，**只取 `picks` /
+  `leftside` 两步**的 `status` + `detail`；`--only=…` 的局部跑里没有这两步 ⇒ 如实给 `null`，不把别步的状态安过来）；
+  `badge_clock.whyOf()` 把该步状态接在两条 warn 文案后面（时间用 `tz.js` 这个唯一实现印成**本地 + 显式偏移**）。
+- 实测样例（实时跑一段探针、喂真实 `chain_last_run.json` 的时间戳）：
+  `[warn] 选股连榜落后（数据日 2026-09-29 < 最后交易日 2026-09-30）——📈短线 / 🎯中线 徽章仍是上一交易日的；最近一次链跑（2026-10-01 02:06）里这一步是 **skipped**（当天已写入（20260930））`
+- 判据（`test/test_badge_clock.js` §5，新增 4 条）：① 状态与原因都出现在文案里、时间是本地格式；
+  ② 负向：载荷没有 `chain`（旧调用方/手搭对象）⇒ 不加尾巴；③ 负向：链跑记录里**没有这一步**（局部跑）⇒ 不加尾巴；
+  ④ 静态：`server.js` 真读了它、缺文件给 `null`。套件 **16 → 20 项**，三态 **20/20/20**。
+- 门禁：`test_dashboard` ✓542 · `test_badge_clock` ✓20 · `data_state_counts` ✓25 · `lint`（6 条含约束门）·
+  `constraints --check` · `test_constraints` ✓107 · `acceptance` ✓16 · `check_requires` ✓ · `pack_deploy --check` ✓ ·
+  `test_loop` ✓59 · `test_loop_regressions` ✓97 全绿。
+- **仍未做（要人点头）**：前端三件（O1 界面标注 / O2 前端一行 / O4 文案）。
+- **顺手留证（★ 与 §五百零七 同一现象的第二例）**：提交前 `git status` 又出现 `scripts/constraints_baseline.json`
+  被**非本会话**改动（`updatedAt 2026-09-30T18:52:56`、reason 仍是 `constraints:update` 的**默认串**，mtime 02:52:56）。
+  这次**不还原、直接随本轮提交**：逐行看 diff 只有**收紧**（新增 `test_positions_http.js` / `test_badge_clock.js`
+  两条命令进 check 集合；断言站点 `test_dashboard 570→577`、`test_positions_store 46→75`、新增两套 27 / 22），
+  **没有任何变松** ⇒ 它是"记录既成事实"的正当动作（§五百零七 还原它反而毁掉了别人未提交的活，这次按"逐路径 add +
+  如实记账"处理）。

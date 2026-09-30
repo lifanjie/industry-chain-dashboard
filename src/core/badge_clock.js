@@ -17,6 +17,20 @@
  * ==========================================================================*/
 "use strict";
 const fs = require("fs"), path = require("path");
+const TZ = require("../shared/tz.js");   /* ★ N315：把链跑的 UTC 时间戳按**本地 + 显式偏移**印出来（时间戳口径的唯一实现） */
+
+/* 「**为什么**落后」：把 `chain_last_run.json`（★ N269 的链跑记录，服务端读进 `h.chain`）里**这一步**的状态接在文案后面。
+ * 为什么值得：只说"徽章是上一交易日的"分不清三种完全不同的成因 —— 链**根本没跑** / 这一步 **error** /
+ *   这一步 **skipped**（正常跳过）。三种对读的人是完全不同的下一步。
+ * ⚠ 纯函数：只读入参。`h.chain` 没给（旧载荷 / 手搭对象）⇒ 不加尾巴；最近一次链跑若是 `--only=…` 的**局部**跑
+ *   （`results` 里没有这一步）⇒ 同样不加尾巴（**缺就不猜**，与其它字段同一条纪律）。 */
+function whyOf(h, step) {
+  const c = (h && h.chain) || null, s = (c && c.steps) ? c.steps[step] : null;
+  if (!s || !s.status) return "";
+  return "；最近一次链跑（" + (c.at ? TZ.isoLocal(new Date(c.at)).slice(0, 16).replace("T", " ") : "时间未知") +
+    (c.label ? " " + String(c.label).trim() : "") + "）里这一步是 **" + s.status + "**" +
+    (s.detail ? "（" + s.detail + "）" : "");
+}
 
 /* 读两份产物的元信息。任一份读不到 **或形状不像**（旧版数据包）⇒ `{missing:true}` —— 如实说缺，不猜。
  * 返回 { picks: {gen, barsLast}, leftside: {gen, asOf, barLast} } */
@@ -40,12 +54,12 @@ function read(dir) {
 function lagItems(h) {
   const out = [], barsLast = (h && h.bars && h.bars.last) || null;
   const pk = (h && h.picks) || null, lf = (h && h.leftside) || null;
-  if (pk && pk.missing) out.push({ level: "warn", text: "选股连榜缺失（picks_data.js 未生成或不可读）——📈短线 / 🎯中线 徽章无数据" });
+  if (pk && pk.missing) out.push({ level: "warn", text: "选股连榜缺失（picks_data.js 未生成或不可读）——📈短线 / 🎯中线 徽章无数据" + whyOf(h, "picks") });
   else if (pk && pk.barsLast && barsLast && pk.barsLast < barsLast)
-    out.push({ level: "warn", text: "选股连榜落后（数据日 " + pk.barsLast + " < 最后交易日 " + barsLast + "）——📈短线 / 🎯中线 徽章仍是上一交易日的" });
-  if (lf && lf.missing) out.push({ level: "warn", text: "左侧清单缺失（leftside_watch.json 未生成或不可读）——🚀强势回踩 无数据" });
+    out.push({ level: "warn", text: "选股连榜落后（数据日 " + pk.barsLast + " < 最后交易日 " + barsLast + "）——📈短线 / 🎯中线 徽章仍是上一交易日的" + whyOf(h, "picks") });
+  if (lf && lf.missing) out.push({ level: "warn", text: "左侧清单缺失（leftside_watch.json 未生成或不可读）——🚀强势回踩 无数据" + whyOf(h, "leftside") });
   else if (lf && lf.barLast && barsLast && lf.barLast < barsLast)
-    out.push({ level: "warn", text: "左侧清单落后（数据日 " + lf.barLast + " < 最后交易日 " + barsLast + "）——🚀强势回踩 仍是上一交易日的" });
+    out.push({ level: "warn", text: "左侧清单落后（数据日 " + lf.barLast + " < 最后交易日 " + barsLast + "）——🚀强势回踩 仍是上一交易日的" + whyOf(h, "leftside") });
   return out;
 }
 
