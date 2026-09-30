@@ -351,15 +351,21 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   ★ N275：`products` 还带 **`newestKey`**（`lagging` 的**参照步骤**）与 **`laggingPending`**（落后里**窗口还没开**的那些，N267）——
   实测真台账第 **31–36 轮**：`products.lagging` 有 6–7 步、而投影里**没有 `newestKey`** ⇒ 只读 JSON 的人**没法解读**"落后"是相对于谁；
   丢参照的读数等于没读数（这两格都是单值/≤13 键的数组，不违 §N96 的体积政策）。
-  `{at, recentDays, history{dates, first, last, scanned, coverage{days, trading, covered, nonTrade, missing}},
+  ★ N281：**又抓到四处「规则/证据包正在读、投影却吃掉」**（同一类第四次：N96 投影 → N275 `products` → N280 `waits` → 这里）：
+  ⓐ `history.coverage.beyond` = 在日历知识边界**之外**、判定**判不了**的天数（证据包 §一「另有 N 天在日历外、判不了」印它；只留 `missing` ⇒ 只读机器面的人看不到"有天判不了"）；
+  ⓑ `latest.flowSources` = **文件级**口径（N250 的纪律是「两侧都印、并点名以逐行源为准」——只发逐行 `src` 等于把那个矛盾藏起来，真数据实测 逐行 `eastmoney:929` vs 文件级 `none:929`）；
+  ⓒ `products.live` = **运行期状态步骤**（`chain.step-lag` 的参照点**已排除**它们，投影漏了这格就没法复核"已排除 N 个"到底排除了谁）；
+  ⓓ `products.items[].live` = 同一件事**按步骤**的形态（规则里的 `liveNote()` 是逐条给的 ⇒ `alerts` 的年龄**不代表**掉队）。
+  这四处都是单值/≤13 键数组：实测投影 **3517B → 3764B**（+247B，+7%），远低于 §N96 的"别把 `flow.days` 整段灌进来"那条线。
+  `{at, recentDays, history{dates, first, last, scanned, coverage{days, trading, covered, nonTrade, beyond, missing}},
   flow{dates, scanned, maxRows, gaps, errors, daysWithGaps[{date, rows, missing, carried, nonTrade, calSrc}], gapDates, errorDates},
-  latest{date, rows, missing, carried, carriedCrossDay, carriedFrom, src, nonTrade, calSrc}|null,
-  products{steps, items[{key, label, ageDays, lagDays, newest, oldestKey}], missing, notFile, stale, lagging, newestKey, laggingPending},
+  latest{date, rows, missing, carried, carriedCrossDay, carriedFrom, src, flowSources, nonTrade, calSrc}|null,
+  products{steps, items[{key, label, ageDays, lagDays, newest, oldestKey, live}], missing, notFile, stale, lagging, newestKey, laggingPending, live},
   live{marketLatest{ageSec, size, notFile}, snapshotFail{count}}, health{level, headline}|null,
   server{started, at, pid, port, alive, codeFiles, newer, newestMs, newest, newerList, dirsUnreadable, filesUnreadable, stale}|null,
   thresholds{staleWarnDays, staleErrDays, lagWarnDays}}`
   ⚠ 只装**有缺口**的天（`flow.days` 在真数据根上是 19 条 ≈5.1KB，整段灌进台账会把每轮记录顶大一倍）：
-  实测投影 **944B**（全量 7458B）、空数据根 **1934B**。
+  实测投影 **3764B**（全量观测 14841B，2026-10-01 真数据根；2026-09-28 的旧读数 944B/7458B 已随存档增长作废 —— **投影仍只有全量的 1/4**）。
   ⚠ 改这里的字段要同时改这两行（`test/test_loop_docs.js` §6 核**顶层**轮字段；
   `test/test_loop_cleanup.js` §6/§7 核 `issueDetail[]` 与 `obs` 两条嵌套契约）。
 ### 语义**变过**的字段 / **后来才加的**字段（读**老**记录时注意）
@@ -1147,6 +1153,17 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N281（同一类第四次：机器面投影**又把四个「规则正在读」的诊断输入吃掉了**；2026-10-01）**：
+  ① 这次**按机器扫**：把消费面（`loop_diag_rules`/`loop_diag_conds`/`loop_diag`/`loop_brief`）里所有 `obs.<路径>` 抽出来（去重 **70** 条），
+  逐条拿**真投影**取值 ⇒ 直接取得到 49 条，其余逐条排除假阳性（方法是 `.map/.filter/.length`、`flowLatest` 在投影里叫 `latest`、`health.*` 本轮未取、`dir`/`now` 台账轮字段已有）⇒ **真缺口 4 处**。
+  ② 四处都有消费点 ⇒ 少一格 = 读的人看不到那条判定所依据的原始数：`latest.flowSources`（`loop_diag_conds:48`/`loop_brief:68` —— N250 要"两侧都印"，
+  只发逐行 `src` 等于把矛盾藏起来）、`coverage.beyond`（`loop_brief:62` —— **判不了 ≠ 没有**）、`products.live`（`loop_diag_rules:208` —— 引用点排除了谁）、
+  `products.items[].live`（`loop_diag_conds:62` 的 `liveNote()` —— `alerts` 的年龄不代表掉队）。
+  ③ 修法：`loop_obs_facts.js` 只增字段、值原样转发 ⇒ 投影 **3517B→3764B**（+7%，仍只有全量的 25%；套件形态 1622B/9652B = 17%，§N96 体积政策不动）；
+  §七 shape 块与 `test_loop_docs` §7 的 `base139` 夹具同批更新（§7 逐层双面对拍）；模块头部作废的体积数一并改成复测值。
+  ④ 判据：`test_loop_cleanup.js` 41 → **44 项全通过**（含"只缺一格也必须红"的负向 + 体积 < 全量一半）；`test_loop_docs.js` **31 项**；**变异测试**删 `flowSources` ⇒ 当场红；
+  12 套环路套件全绿。⑤ 教训：**加字段前先问"规则读不读它"，删字段前先扫一遍消费面** —— 这类已第四次（N96 → N275 → N280 → N281），
+  所以本轮把"怎么扫"写进该模块抬头，`test_loop_docs` §7 的逐层对拍就是防止"改了投影忘了改文档"的那道门。
 - **N280（「去重后只有 **1** 个动作」——实际有 **7 件事**在等：`agent.dossier` 的**主题**被三处投影吃掉；2026-10-01）**：
   ① 实测真台账（第 40–49 轮）：`--status` 印「去重后只有 **1** 个动作：`agent.dossier`」+ **7 行一模一样**的 `→ agent.dossier：（配置 --agent-cmd…）`，
   而那是 **7 件不同的事**（`snapshot`/`flow-carried`/`repeat:health.error`/`repeat-force:health.error`/`upstream-forced:health.error`/`upstream-forced:health.warn`/`gate:constraints`）；

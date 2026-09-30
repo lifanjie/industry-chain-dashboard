@@ -325,6 +325,51 @@ chk("★ N96：`obs` 的**形态**齐全且自洽：`at`/`recentDays`/`history.c
   obs96.products.items.every(it => it.products === undefined && it.missing === undefined) &&
   !!obs96.history.coverage && typeof obs96.history.coverage.trading === "number",
   obs96 ? "flow 摘要=" + JSON.stringify({ dates: obs96.flow.dates, gaps: obs96.flow.gaps, daysWithGaps: obs96.flow.daysWithGaps.length }) + " / 投影字节 " + JSON.stringify(obs96).length : "（没有 obs 段）");
+  /* ★ N281：**规则与证据包正在读、投影却吃掉**的四个诊断输入（同一类第四次：N96 投影 → N275 `products` → N280 `waits` → 这里）。
+   *   投影是**只读机器面**唯一的输入面（台账那一轮的 `obs`、`--dry --json` 都吃它）⇒ 少一格就等于那个人**看不到那条判定所依据的原始数**：
+   *   ① `coverage.beyond`（日历外、判不了的天数）② `latest.flowSources`（**文件级**口径 —— N250 要的是"两侧都印"）
+   *   ③ `products.live`（参照点排除了哪些运行期状态步骤）④ `products.items[].live`（同一件事按步骤）。 */
+  const OF281 = require(P("src", "core", "loop_obs_facts.js"));
+  const IN281 = { at: "T", recentDays: 7,
+    history: { dates: 22, first: "20260906", last: "20260930", scanned: 22, coverage: { days: 22, trading: 15, covered: 15, nonTrade: 5, beyond: 2, missing: ["20260921"] } },
+    flow: { dates: [], scanned: 0, maxRows: 0, gaps: [], errors: [], days: [] },
+    flowLatest: { date: "20260930", rows: 929, missing: 0, carried: 929, carriedCrossDay: 0, carriedFrom: { "20260930": 929 }, src: { eastmoney: 929 }, flowSources: { eastmoney: 0, sina: 0, none: 929 }, nonTrade: false, calSrc: "不可用" },
+    products: { items: [{ key: "alerts", label: "告警台账", ageDays: 0.5, lagDays: 0, newest: "x", oldestKey: "alerts_log.json", live: true },
+      { key: "picks", label: "选股连榜", ageDays: 3.5, lagDays: 1.8, newest: "y", oldestKey: "picks_data.js", live: false }],
+      missing: [], notFile: [], stale: ["picks"], lagging: ["picks"], newestKey: "alerts", laggingPending: [], live: ["alerts"] },
+    live: {}, health: null, server: null, thresholds: { staleWarnDays: 3 } };
+  const P281 = OF281.obsFacts(IN281, { length: 13 });
+  const has281 = (o) => !!o && !!o.history && !!o.history.coverage && o.history.coverage.beyond === 2 && !!o.latest &&
+    JSON.stringify(o.latest.flowSources) === JSON.stringify({ eastmoney: 0, sina: 0, none: 929 }) && JSON.stringify(o.latest.src) === JSON.stringify({ eastmoney: 929 }) &&
+    Array.isArray(o.products.live) && o.products.live.length === 1 && o.products.live[0] === "alerts" &&
+    !!(o.products.items || []).filter(i => i.key === "alerts")[0] && !!(o.products.items || []).filter(i => i.key === "alerts")[0].live &&
+    !(o.products.items || []).filter(i => i.key === "picks")[0].live;
+  chk("★ N281：投影必须带 `coverage.beyond` / `latest.flowSources` / `products.live` / `products.items[].live` —— 且**两侧口径都在**（逐行 `src` 与文件级 `flowSources` 同时发：N250 的纪律是「两侧都印、点数以逐行源为准」，只发一侧等于把矛盾藏起来）",
+    has281(P281),
+    "beyond=" + P281.history.coverage.beyond + " · 逐行=" + JSON.stringify(P281.latest.src) + " · 文件级=" + JSON.stringify(P281.latest.flowSources) +
+    " · products.live=" + JSON.stringify(P281.products.live) + " · items[].live=" + JSON.stringify(P281.products.items.map(i => i.key + ":" + i.live)));
+  const OLD281 = JSON.parse(JSON.stringify(P281));
+  delete OLD281.history.coverage.beyond; delete OLD281.latest.flowSources; delete OLD281.products.live;
+  OLD281.products.items.forEach(i => { delete i.live; });
+  chk("★ N281 负向（守卫不许空转）：把**旧投影形状**（手写一份缺这四格的）喂进同一判据必须判失败；**只缺一格**（只把 `flowSources` 删掉）也必须红 —— 判据不是「有 `src` 就绿」",
+    !has281(OLD281) && (() => { const one = JSON.parse(JSON.stringify(P281)); delete one.latest.flowSources; return !has281(one); })(),
+    "缺四格 ⇒ " + has281(OLD281) + " · 只缺 flowSources ⇒ " + (() => { const one = JSON.parse(JSON.stringify(P281)); delete one.latest.flowSources; return has281(one); })());
+  chk("★ N281（体积政策不破）：加上这四格后，**真数据根**上投影仍必须 < 全量观测的**一半** —— §N96 那条政策的原话是「别把 `flow.days` 整段灌进台账」",
+    (() => {
+      const hasHist281 = (() => { try { return fs.readdirSync(path.join(REAL_DATA, "history")).filter(f => /^\d{8}\.json$/.test(f)).length >= 1; } catch (e) { return false; } })();
+      if (!hasHist281) return true;                                  /* 全新 clone：靶子不存在 ⇒ 判不了（不许空转成失败） */
+      const OB = require(P("src", "core", "loop_observe.js"));
+      const full = OB.observe({ dir: REAL_DATA, root: path.dirname(REAL_DATA), recentDays: 7, now: Date.now() }, {});
+      const pj = OF281.obsFacts(full, { length: 13 });
+      return JSON.stringify(pj).length * 2 < JSON.stringify(full).length;
+    })(),
+    (() => { try {
+      if (!fs.readdirSync(path.join(REAL_DATA, "history")).filter(f => /^\d{8}\.json$/.test(f)).length) return "判不了：真数据根没有逐日存档";
+      const OB = require(P("src", "core", "loop_observe.js"));
+      const full = OB.observe({ dir: REAL_DATA, root: path.dirname(REAL_DATA), recentDays: 7, now: Date.now() }, {});
+      const pj = OF281.obsFacts(full, { length: 13 });
+      return "投影 " + JSON.stringify(pj).length + "B / 全量 " + JSON.stringify(full).length + "B = " + Math.round(JSON.stringify(pj).length / JSON.stringify(full).length * 100) + "%";
+    } catch (e) { return "（真数据根观测失败：" + e.message + "）"; } })());
 chk("★ N96 对照（守卫不许空转）：`obs` 是**从真磁盘观测的**、不是常量模板 —— 换一个**有存档**的数据根，`history.dates` 与首末日期必须跟着变（拿真数据根对照：它 19 天、且末日在 `history/` 里真的有那份文件）",
   (() => {
     /* ★ N191：真数据根里**没有逐日存档**（全新 clone / 没抓过快照）⇒ 这条对照的靶子不存在，判不了 */

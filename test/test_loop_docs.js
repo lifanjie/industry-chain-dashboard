@@ -289,9 +289,9 @@ chk("★ N139：**真数据根**（`data/` 在不在都跑）再核一次 ——
   !!cmpReal139 && clean139(cmpReal139),
   "真根：daysWithGaps " + ((obsReal139 && obsReal139.flow && obsReal139.flow.daysWithGaps) || []).length + " 条 / latest " + (obsReal139 && obsReal139.latest ? "有" : "null") + (cmpReal139 ? (clean139(cmpReal139) ? " / 逐层一致" : brief139(cmpReal139)) : "（取不到 obs）"));
 const base139 = { at: 1, recentDays: 7,
-  history: { dates: [], first: null, last: null, scanned: 0, coverage: { days: 0, trading: 0, covered: 0, nonTrade: 0, missing: 0 } },
+  history: { dates: [], first: null, last: null, scanned: 0, coverage: { days: 0, trading: 0, covered: 0, nonTrade: 0, beyond: 0, missing: 0 } },
   flow: { dates: [], scanned: 0, maxRows: 0, gaps: 0, errors: 0, daysWithGaps: [], gapDates: [], errorDates: [] },
-  latest: null, products: { steps: 13, items: [{ key: "a", label: "b", ageDays: 1, lagDays: 0, newest: "x", oldestKey: "a.js" }], missing: [], notFile: [], stale: [], lagging: [], newestKey: "a", laggingPending: [] },
+  latest: null, products: { steps: 13, items: [{ key: "a", label: "b", ageDays: 1, lagDays: 0, newest: "x", oldestKey: "a.js", live: false }], missing: [], notFile: [], stale: [], lagging: [], newestKey: "a", laggingPending: [], live: [] },
   live: { marketLatest: { ageSec: 1, size: 2, notFile: false }, snapshotFail: { count: 0 } }, health: null,
   server: { started: true, at: "2026-09-29T06:41:38.000Z", pid: 1, port: 8008, alive: true, codeFiles: 200, newer: 0, newestMs: 1, newest: "src/server/close_chain.js", newerList: [], dirsUnreadable: 0, filesUnreadable: 0, stale: false },   /* ★ N199/N201/N233/N242/N257 */
   thresholds: { staleWarnDays: 3, staleErrDays: 5, lagWarnDays: 2 } };
