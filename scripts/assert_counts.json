@@ -1,14 +1,14 @@
 {
   "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
-  "updatedAt": "2026-09-30T12:22:01",
-  "reason": "手工重设（应只用于记录既成事实）",
+  "updatedAt": "2026-09-30T12:45:00",
+  "reason": "N304：test/test_positions_http.js 14 → 22（补「老客户端裸数组」5 项 + 「中文字节在原子写里不许被改」3 项）",
   "counts": {
     "test/test_dashboard.js": 535,
     "test/test_dashboard_modules.js": 71,
     "test/test_sectors_verify.js": 60,
     "test/test_sina_flow.js": 28,
     "test/test_positions_store.js": 83,
-    "test/test_positions_http.js": 14,
+    "test/test_positions_http.js": 22,
     "test/test_snapshot_backoff.js": 43,
     "test/test_constraints.js": 107,
     "test/test_archive_park.js": 60,

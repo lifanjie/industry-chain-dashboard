@@ -108,14 +108,53 @@ const codesOf = j => { const a = (j && j.accounts) || {}; return Object.keys(a).
     "盘上账号 = " + JSON.stringify(codesOf(onDisk)));
   chk("admin 那份已被新值替换（cost 190.071 → 191.5）", !!onDisk.accounts.admin[0] && onDisk.accounts.admin[0].cost === 191.5);
 
-  section("2. 重启：进程重来之后盘上那份仍能读回（不只「写进去了」）");
+  section("2. 老客户端形状：POST **裸数组**（`allowArray: true` 存在的理由）");
+  /* `req_body.allowArray` 与 `cleanPositions(Array.isArray(j) ? j : j.positions)` 都明确支持裸数组
+   * （注释写着"老客户端/脚本用过这种形状"）。这条路径此前**没有任何端到端判据** —— 只测了 `{positions:[…]}`。 */
+  const bare = await req(PORT, "POST", "/api/positions", [{ code: "600519", name: "贵州茅台", cost: 1500.5, shares: 100, buyDate: "2026-09-01" }]);
+  chk("裸数组 POST ⇒ 200（老形状不许 400）", bare.code === 200, "HTTP " + bare.code + " " + bare.body.slice(0, 60));
+  const gBare = JSON.parse((await req(PORT, "GET", "/api/positions")).body);
+  chk("★ 裸数组被收进 admin 账号（`{admin:[…]}`）并回读一致",
+    (gBare.positions || []).length === 1 && gBare.positions[0].code === "600519" && gBare.positions[0].cost === 1500.5,
+    JSON.stringify(gBare.positions || []).slice(0, 120));
+  const dBare = disk();
+  chk("★ 裸数组落地后是 v2 结构（不是把裸数组原样写回盘）",
+    !!(dBare && dBare.accounts && Array.isArray(dBare.accounts.admin) && dBare.accounts.admin.length === 1) && !Array.isArray(dBare),
+    "盘上顶层键 = " + JSON.stringify(Object.keys(dBare || {})));
+  chk("★ 裸数组那次保存也没有抹掉另一个账号", !!dBare.accounts.liwei && dBare.accounts.liwei.length === 1, JSON.stringify(codesOf(dBare)));
+  /* 脏数据也要走同一份清洗：非法代码丢弃、长文本截断 */
+  await req(PORT, "POST", "/api/positions", [{ code: "600000", name: "x".repeat(50), note: "y".repeat(200), cost: "13.14159" }, { code: "abc" }, null]);
+  const gDirty = JSON.parse((await req(PORT, "GET", "/api/positions")).body);
+  chk("★ 裸数组里的脏数据被同一份清洗收口（非法代码丢弃 / 文本截断 / 数值 3 位小数）",
+    (gDirty.positions || []).length === 1 && gDirty.positions[0].name.length === 20 && gDirty.positions[0].note.length === 60 && gDirty.positions[0].cost === 13.142,
+    JSON.stringify(gDirty.positions[0] || {}).slice(0, 130));
+
+  section("2b. 中文字节：原子写（tmp→rename）不许把 UTF-8 名字写坏");
+  /* 实测教训（本轮）：用 PowerShell 的 `Invoke-WebRequest` 发中文时控制台编码把名字写成了 `???`，
+   * 于是**盘上、回读里都是 `???`** —— 看起来像"看板把中文写坏了"，其实是那个客户端的问题。
+   * 判据必须用一个**明确 UTF-8** 的客户端（本套件的 `req()` 就是），并且**直接读盘上的字节**来核。 */
+  const cnRow = { code: "600519", name: "贵州茅台🍶", note: "含中文与 emoji 的备注", cost: 1500.5, shares: 100 };
+  const cnPut = await req(PORT, "POST", "/api/positions", { positions: [cnRow] });
+  chk("中文名 POST ⇒ 200", cnPut.code === 200, cnPut.body.slice(0, 60));
+  const gCn = JSON.parse((await req(PORT, "GET", "/api/positions")).body);
+  chk("★ 接口回读的中文与 emoji **逐字符一致**（没被写成 ??? 或乱码）",
+    (gCn.positions[0] || {}).name === "贵州茅台🍶" && (gCn.positions[0] || {}).note === "含中文与 emoji 的备注",
+    JSON.stringify((gCn.positions[0] || {}).name));
+  const cnDisk = disk();
+  chk("★ 盘上的字节也是同一串（UTF-8 直读）",
+    !!(cnDisk && cnDisk.accounts.admin[0] && cnDisk.accounts.admin[0].name === "贵州茅台🍶"),
+    JSON.stringify(cnDisk && cnDisk.accounts.admin[0] && cnDisk.accounts.admin[0].name));
+
+  section("3. 重启：进程重来之后盘上那份仍能读回（不只「写进去了」）");
+  /* 先把 admin 那份还原成 §1 的形态，再验重启 */
+  await req(PORT, "POST", "/api/positions", { positions: [{ code: "603893", name: "瑞芯微", cost: 191.5, shares: 200, buyDate: "2026-09-21" }] });
   await restartServer();
   const g2 = JSON.parse((await req(PORT, "GET", "/api/positions")).body);
   chk("★ 重启后读回的是**新值**（cost 191.5）", (g2.positions[0] || {}).cost === 191.5, JSON.stringify(g2.positions[0] || {}).slice(0, 100));
   const onDisk2 = disk();
   chk("★ 重启没有把另一个账号写丢（liwei 仍在盘上）", !!(onDisk2.accounts.liwei && onDisk2.accounts.liwei.length === 1));
 
-  section("3. 接口层对「读不出来」的回码（模块对了，接口可能还回 200+空数组）");
+  section("4. 接口层对「读不出来」的回码（模块对了，接口可能还回 200+空数组）");
   /* 3a 文件不存在 ⇒ 200 + 空（全新部署的正常初态，**不能**是 500） */
   const emptyDir = path.join(TMP, "empty-root");
   fs.mkdirSync(emptyDir, { recursive: true });

@@ -1133,3 +1133,34 @@ L1 四条判据：`✗ issue 消失：health.warn` · `✓ 存档可读天数不
 - `npm run check` → **退出码 0**（lint 6 条 / constraints / assert-counts 28 套件未下降 / acceptance 16 项）。
 
 **还剩**：服务重启（用户闸门）——本轮这一格只证明"修复后的行为在真进程里成立"，生产生效仍要重启。
+
+## 四百九十八、把「老客户端裸数组」与「中文名」也钉上，并**验一次部署包**（N304）（2026-09-30）
+
+**动因**：§四百九十七 补了进程级套件，但还有两块**只靠注释保证**、没有判据的地方：
+① `req_body.allowArray` 与 `cleanPositions(Array.isArray(j) ? j : j.positions)` 都写明支持**裸数组**
+  （注释："老客户端/脚本用过这种形状"）——此前**没有任何端到端判据**，只测过 `{positions:[…]}`；
+② 中文名/备注走的也是这条原子写（tmp→rename），**字节会不会被写坏**没人验过。
+
+**实测（新增 8 项，`test/test_positions_http.js` 14 → 22）**：
+- **裸数组**：`POST /api/positions` 直接发 `[{…}]` ⇒ **200**（不是 400）；回读一致；
+  落盘是 **v2 结构**（`["updated","accounts"]`，不是把裸数组原样写回盘）；**也没有抹掉另一个账号**；
+  数组里的脏数据被**同一份清洗**收口（非法代码丢弃 / name→20 字 / note→60 字 / `13.14159 → 13.142`）；
+- **中文字节**：`贵州茅台🍶` + 含中文与 emoji 的备注 ⇒ 接口回读**逐字符一致**、**盘上字节也是同一串**。
+  ⚠ 这一条的动因是一次**假缺陷**：我先用 PowerShell 的 `Invoke-WebRequest` 发中文，控制台编码把名字写成了 `???`
+  —— 盘上和回读里都是 `???`，看起来像"看板把中文写坏了"。**换一个明确 UTF-8 的客户端（套件的 `req()`）就正常**。
+  教训：**验证数据面时，客户端自己也会是"编造证据"的那一环** —— 判据要直接读盘上的字节，而不是只看接口回显。
+
+**部署包实测（本轮新验的一格）**：`node tools/pack_deploy.js --slim --out <临时>` ⇒ 解包 ⇒ 逐条核：
+- 四个新模块**都在包里**：`ledger_file.js` / `positions_store.js` / `alerts_stores.js` / `api_ledgers.js`（缺一个线上服务直接起不来）；
+- **隐私文件一个都不在包里**：`positions.json` / `memo.json` / `users.json` / `sessions.json` / `push_subs.json`（逐条 `False`）；
+- 从**解包目录**起真服务（`node server.js`，数据根 = 包内 `data/`）：页面 `/storage_dashboard.html` **200**；
+  匿名 `/api/positions` **401**（鉴权守卫正确）；用默认口令登录后：空库 `GET → 200 {"positions":[]…"corrupt":null}`、
+  `POST → 200 {"ok":true,"count":1}`、回读一致、**落盘到包内 `data/positions.json`**。
+  ⇒ 部署包这条链路（解包 → 起服务 → 登录 → 持仓读写 → 落盘）**端到端成立**。
+
+**判据命令**：`node test/test_positions_http.js` → **✓ 全部通过（22 项）**；
+`node tools/pack_deploy.js --slim --out <临时 zip>` → 包内清单核过（上述 4 在 / 5 不在）；
+`npm run check` → **退出码 0**（28 个套件；`assert_counts` 同步 14 → 22，收紧）。
+⚠ 本轮的解包目录与临时 zip **已全部清理**（`%TEMP%` 下 0 份），没有留在仓库或数据根里。
+
+**还剩**：服务重启（用户闸门）——五轮的修复都只在"代码 / 真进程 / 生产副本 / 部署包"上验过，生产生效仍要重启。
