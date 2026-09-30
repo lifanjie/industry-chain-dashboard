@@ -100,7 +100,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 四类 focus 与用户勾选的四项一一对应：`data`（数据新鲜度自愈）、`picks`（选股质量迭代）、
 `gate`（代码与门禁健康）、`robust`（生产链路健壮性）。
 
-**表里就是这 18 条**（`loop_diag.RULES` 的长度被断言钉住：加规则必须同时加覆盖用例），
+**表里就是这 19 条**（`loop_diag.RULES` 的长度被断言钉住：加规则必须同时加覆盖用例），
 外加一条**运行时合成**的 `loop.repeat`：
 
 | # | id | focus | level | 触发 | 映射动作 |
@@ -123,6 +123,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | 15 | `repo.clean` | gate | info | **lint** 探针全绿且工作区干净（**不是**全门 —— 全门 `npm run check` 只在做代码动作时由 L3 跑；见 N211） | 无 |
 | 16 | `picks.dossier` | picks | info | 每轮（`--focus` 含 picks 时）固定产出 | `agent.dossier`（仅当配了 `--agent-cmd`） |
 | 17 | `server.stale` | robust | warn | **跑着的服务是旧代码**：`<数据根>/server_started.json` 的启动时间早于 `server.js`/`src/**` 的最新 mtime（`loop_*.js` 除外；**pid 不活就不算** —— 服务停了留下的记录不报，N201） | **无**（重启有外部副作用 ⇒ 只给人工命令：`systemctl restart dashboard` / `node server.js`） |
+| 18 | `ledger.stale-trading` | robust | warn | ★ N295：**环路自己"该跑的那天没跑"** —— 台账最近一轮之后有**完整走过**的交易日（那天 16:40 之后）却没跑（判据 = **唯一实现** `loop_ledger.staleTradingItem()`，与 `--status` 同一份；日历/台账/时钟由 `dctx` + `obs.now` 注入，判不了就不报）。动机：这条事实此前**只在 `--status` 那一面**，`--dry` 的诊断与证据包里一个字都没有（实测 2026-09-30：最近一轮本地 02:01、当天交易日、15:40 窗口早过） | **无**（补一轮是人工/定时器动作 —— 证据里给出 `npm run loop -- --once --auto-commit --health-session=auto`；⚠ 本轮正常完成即消除，"连续出现"才说明定时器没触发） |
 | 合 | `loop.repeat` | robust | warn | 同一 issue **连续 ≥3 轮**未消 ⇒ 自动修复无效；⚠ `steady` 类不计（N23）；`freshRequired` 类的"连续"**只数观测到的轮次**（N26：健康面取不到的那轮缺席 = 不知道，不是"好了"）；**等级默认不改**（N27：只有规则显式声明 `escalateOnRepeat` 的才抬，今仅 `health.unobserved`） | **在位**分支：升级该 issue 并**撤下它的 `force` 动作**（N22）⇒ 改出 `agent.dossier`；**合成**分支（本轮未命中）：`agent.dossier`（**总是**给 —— N25：否则它会是个没有动作的 warn，整轮被报成「收敛」） |
 
 **`loop.repeat` 是这套东西的"自省"**：没有它，循环会永远重复同一件无效的事，并且每轮都"成功"。
@@ -1171,6 +1172,17 @@ node scripts/loop.js --list-actions
   而闸门的 `require("../src/shared/cli_flags.js")` **不可吞**（吞掉 = 闸门静默失效）⇒ 临时树缺这只就 `MODULE_NOT_FOUND`，首跑 `npm run check` **红 3 项**。
   修法是**给夹具补模块**（不动闸门）：regressions 与 ledger_view 各自在**原行内**补 `mkdirSync + copyFileSync`（行数不变，仍在 799 / 800 上限内）；archive_park 的 `copyTool` 早在 N246 就会跟跨目录 require ⇒ 不用改。
   **留给后来者的规矩：凡是把脚本复制到别处跑的夹具，都得把 `src/shared/cli_flags.js` 一起带上。**
+- **N295（`--status` 里那条「该跑的那天没跑」从没进过诊断 —— 环路自己的节拍缺口要自己说；2026-09-30）**：
+  ① 实测三处缺口：`loop_ledger.staleTradingItem()` **只有一个消费方** `attentionItems()`（只喂 `--status`：`scripts/loop.js` 两处调用都在 `showStatus` 里）；
+  本轮 `--dry` 的 **7 条诊断里一个字都没提**它（规则表里搜不到 `ledger`/`该跑的那天`/`定时器`）；最新证据包 `round-49.md` 里同样搜不到 ⇒ 隔天读证据包的人看到"一切照旧"。
+  而 09-30 是交易日、15:40 窗口早过、台账最近一轮是本地 02:01 ⇒ **真缺口**。
+  ② 修法：新增规则 `ledger.stale-trading`（`robust` / `warn` / **无动作**），判据**复用唯一实现** `loop_ledger.staleTradingItem()`（与 `--status` 同一份，不重算）；
+  日历（唯一历法实现 `trading_days`）由 `scripts/loop.js` 读 → `loop_core` 放进 `dctx`，台账 `at` 来自 `dctx.ledger`，时钟取 `obs.now`（**可注入**）；判不了（日历缺/边界缺/`at` 坏/空台账）一律**不报**；
+  证据里给补救命令并注明"**本轮正常完成即消除**"。
+  ③ 判据：真数据 `--dry` 诊断 **7 → 9 条**（多出这条 warn + 当时脏树的 `git.dirty`）；`test_loop.js` **59 项全通过**（夹具表 18 → 19、两处条数断言同步、★N295 负向三条：刚跑过/空台账/日历 `null` 都不报）；
+  `test_loop_report.js` **111 项**（三变体命中 **19/19**）；`test_loop_docs.js` **31 项**（规则表补第 18 行 + claim 改「表里就是这 **19** 条」）。
+  ④ 行数纪律：`test_loop.js` 266（= 基线+容差，净 0：新用例与负向断言折进已有行）· `test_loop_report.js` 800（净 0）· `loop_core.js` 450（净 0）· `loop_diag_rules.js` 298 → 322；**未动任何门禁基线**。
+  ⑤ 还剩：**环路没有定时器** —— 今天 15:40 的窗口确实没人跑（新规则会每轮点名，直到有人/定时器补上；补一轮是人工/环境决定）。
 - **N294（一条**挂钟依赖**的断言让整门在每天 16:40 之后必红 —— 第三次同族；2026-09-30）**：
   ① 症状：`test_loop_ledger_facts.js` 的 ★N100「真数据上不许假报」写死 `staleTradingItem(...) === null`。同一份代码、同一份数据，
   `npm run check` **16:35 过门、16:55 变红** —— 只因真钟走过 **16:40**：`staleTradingItem` 的规则是"最近一轮之后有**完整走过**的交易日（那天 16:40 后）却没跑 ⇒ 报"，

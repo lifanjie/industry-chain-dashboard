@@ -907,6 +907,9 @@ async function main() {
     log: log
   };
   if (o.budget) common.budgetMs = o.budget * 60000;
+  /* ★ N295：**日历进 dctx** —— `ledger.stale-trading` 要用它判"环路自己该跑的那天没跑"（唯一实现 `trading_days` + `loop_ledger.staleTradingItem`）。
+   *   读不到就传空（规则据此不报，N12/N73）。 */
+  { const tc = tradingCal(o) || {}; common.tradingDates = tc.dates; common.calendarLast = tc.last; }
 
   /* ★ N61：`--quiet` 的文档是「不打印进度输出（**只留退出码**，给 cron / 测试用）」，
    *   但旧实现只压了 `log()`（轮内进度），**横幅与汇总仍走 `console.log`** ⇒ 实测 `--once --dry --quiet`

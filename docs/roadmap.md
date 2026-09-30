@@ -1380,3 +1380,34 @@ N292 把其中 3 个"默认就会真干活"的接上后**还剩 24 个**。本�
 ③ 贴顶文件（`test_loop_calendar.js` 800 / `test_loop_report.js` 800 / `test_snapshot_backoff.js` 154 / `snapshot_core.js` 589 / `snapshot.js` 92 / `leftside_watch.js` 118），
    外加本轮后 **`test_dashboard.js` 3070/3150**（≈80 行余量）—— 下一个想往它加断言的人**先拆一节**；
 ④ 24 个研发入口现在都拒收未知标志了，但**它们的 `KNOWN` 是"字面量 + 手工补"得到的**：新增参数时忘了写进 `KNOWN` 就会被自己的闸门拦下（这是有意的，报错信息里带用法）。
+
+---
+
+## 四百八十九、`--status` 里那条「该跑的那天没跑」**从没进过诊断**：环路自己的节拍缺口要自己说（N295）（2026-09-30）
+
+**观测（本轮起点 17:07，工作区干净）**：`node scripts/loop.js --once --dry --health-session=auto` ⇒ 退出码 **0**、诊断 **7 条（blocker 0 / warn 2 / info 5）**、计划 **3**（data 1 / agent 2）；
+台账 49 轮，最近一轮在**本地 02:01**。上一轮（N294）刚把"挂钟依赖的断言"钉好，本轮顺着它查"这条事实到底在哪些面出现过"。
+
+**缺口（实测三处证据）**：
+① `loop_ledger.staleTradingItem()`（"最近一轮之后有**完整走过**的交易日却没跑"）**只有一个消费方** —— `attentionItems()`，而它只喂 `--status` 那一面（`scripts/loop.js` 的两处调用都在 `showStatus` 里）；
+② 本轮 `--dry` 的 **7 条诊断里一个字都没提**它（诊断规则表 `loop_diag_rules.js` 里搜不到 `ledger` / `该跑的那天` / `定时器`）；
+③ 最新证据包 `data/loop_briefs/round-49.md` 里**既搜不到「该跑的那天没跑」也搜不到「定时器」** ⇒ 隔天回来读证据包的人看到的是"一切照旧"。
+而当天（09-30）是交易日、15:40 的定时窗口早过了 ⇒ 这是一条**真的**缺口，不是一个措辞问题。
+
+**修法**：新增诊断规则 `ledger.stale-trading`（`focus=robust`、`level=warn`、**无动作** —— 补一轮是人工/定时器动作）。
+判据**复用唯一实现** `loop_ledger.staleTradingItem()`（与 `--status` 同一份口径，不重算）；三样输入接起来：
+日历（`scripts/loop.js` 用**唯一历法实现** `trading_days` 读 → `loop_core` 放进 `dctx`）、台账最近一轮的 `at`（`dctx.ledger.rounds`）、
+时钟（`obs.now`，**可注入** ⇒ 判据不依赖真钟）；**判不了**（日历缺 / 边界缺 / `at` 坏 / 空台账）一律**不报**（N12/N73）。
+证据里给出可直接贴的补救命令 `npm run loop -- --once --auto-commit --health-session=auto`，并写明"**本轮正常完成即消除**，连续出现才说明定时器没触发"。
+
+**判据**：
+- 真数据 `--dry`：诊断 **7 → 9 条**，多出来的是 `[warn] ledger.stale-trading —— 环路**该跑的那天没跑**：自最近一轮之后已完整走过 **1 个交易日**却没跑…`（真报警）与当时**脏树**带来的 `git.dirty`。
+- `node test/test_loop.js` ⇒ **59 项全通过**：夹具表 18 → **19** 条（新用例：日历 `20260924/25` + 台账 `at=2026-09-23` + 夹具固定钟 `2026-09-27` ⇒ 两天都已走完 ⇒ 必报；`RULE_CASES.length` / `RULES.length` 两处断言同步 18 → 19，**不是删断言**）；
+  ★N295 负向三条：最近一轮**就在日历最末那天**跑过 ⇒ 不报 · 空台账（`rounds: []`）⇒ 不报 · 日历给 `null`（判不了）⇒ 不报。
+- `node test/test_loop_report.js` ⇒ **111 项全通过**（三变体夹具命中 **19/19** —— 该套件的覆盖守卫 `hits.size === RULES.length` 自动跟上）。
+- `node test/test_loop_docs.js` ⇒ **31 项全通过**（方案 §三 规则表补第 18 行；claim `loop-rules` 同步成「表里就是这 **19** 条」）。
+- 行数：`test_loop.js` **266 = 基线 261 + 容差 5**（新用例与负向断言都**折进已有行**，净 0）· `test_loop_report.js` 800（净 0）· `loop_core.js` 450（净 0，dctx 改在原来那一行里）· `loop_diag_rules.js` 298 → 322（未入基线）。**没有动任何门禁基线。**
+- `npm run check` 退出码 **0**。
+
+**还剩**：① 服务重启（用户闸门：N279 / N280 / N287）；② **环路没有定时器** —— 今天 15:40 的窗口确实没人跑（这条新规则现在会**每轮点名**直到补上；补一轮是人工/环境决定，我不擅自建 cron）；
+③ 贴顶文件再加一个 `test_loop.js` 266/266（下一个想加用例的先拆一节）；④ 偏松的 `assert-counts` 基线与 `snapshot_health` 措辞同步（都要先问人）。

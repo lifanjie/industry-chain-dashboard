@@ -377,7 +377,7 @@ const render = (obs, ctx) => {
   });
   return out;
 };
-/* 三个"什么都坏"的 obs 合起来应当命中**全部 18 条**（互斥的几组分成不同变体） */
+/* 三个"什么都坏"的 obs 合起来应当命中**全部 19 条**（互斥的几组分成不同变体） */
 const gapNow = { date: "20260925", rows: 4, missing: 2, carried: 0 }, gapOld = { date: "20260101", rows: 4, missing: 3, carried: 0 };
 const broken = (over) => F.dayObs(Object.assign({
   flow: Object.assign({}, F.dayObs().flow, { maxRows: 100, gaps: [gapNow, gapOld], errors: [{ date: "20260924", error: "boom" }],
@@ -388,14 +388,14 @@ const broken = (over) => F.dayObs(Object.assign({
   health: { level: "error", headline: "坏了", items: [{ level: "error", text: "日线缓存 9 天未更新" }] },
   server: { started: true, at: "2026-09-29T00:34:06.000Z", pid: 1, newestMs: Date.parse("2026-09-29T05:52:00.000Z"), newer: 3, stale: true }   /* ★ N199 */
 }, over || {}));
-const ctxRed = Object.assign({}, F.CTX_OK, { gates: { ok: false, violations: [{ rule: "layers", msg: "结构门禁未过" }] }, git: { ok: true, dirty: true, files: ["a.js"], head: "x", branch: "main" }, withPicks: true });
+const ctxRed = Object.assign({}, F.CTX_OK, { gates: { ok: false, violations: [{ rule: "layers", msg: "结构门禁未过" }] }, git: { ok: true, dirty: true, files: ["a.js"], head: "x", branch: "main" }, withPicks: true, ledger: { rounds: [{ n: 1, at: "2026-09-23T02:00:00Z" }] }, tradingDates: ["2026-09-24", "2026-09-25"], calendarLast: "20260925" });   /* ★ N295：后三项给 `ledger.stale-trading`（时钟取夹具的 `F.NOW` = 2026-09-27） */
 const r1 = render(broken(), ctxRed);
 const r2 = render(broken({ health: { level: "warn", headline: "留意", items: [{ level: "warn", text: "板块资金流本次未取到" }] } }), ctxRed);
 const r3 = render(broken({ flow: F.dayObs().flow, products: F.dayObs().products, history: F.dayObs().history, health: null }), Object.assign({}, F.CTX_OK, { withPicks: true }));
 const hits = new Set([].concat(r1.hits, r2.hits, r3.hits));
 let obs38 = null; try { obs38 = OB38.observe({ dir: path.join(ROOT, "data"), steps: STEPS38, now: Date.now(), recentDays: 7, days: 30 }, {}); } catch (e) { /* 真数据读不到就只跑夹具 */ }
 const rReal = obs38 ? render(obs38) : { hits: [], bad: ["（真观测读不到）"] };
-chk("★ N38：守卫**不许空转** —— 三个变体加起来必须命中全部 18 条规则",
+chk("★ N38：守卫**不许空转** —— 三个变体加起来必须命中全部 19 条规则",
   hits.size === DG.RULES.length, "命中 " + hits.size + "/" + DG.RULES.length + "，缺：" + DG.RULES.map(r => r.id).filter(id => !hits.has(id)).join("、"));
 chk("★ N38：夹具路径上命中的规则，title/evidence/actions **一律不许抛错或渲染失败**（`safe()` 会把抛错吞成一句「证据渲染失败」）",
   r1.bad.concat(r2.bad, r3.bad).length === 0, r1.bad.concat(r2.bad, r3.bad).join(" ｜ ").slice(0, 300));

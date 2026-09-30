@@ -18,6 +18,15 @@ const { healthProbeText } = require("./loop_health.js");
 const { healthActions, gateActions } = require("./loop_diag_actions.js");
 /* ★ N269：**最近一次链跑的结果**（`close_chain` 现在把它落盘给环路读）—— 此前链的 SKIP/error 只打到服务端 stdout、环路看不到。 */
 const CL = require("./chain_run_log.js");
+/** ★ N295：**"环路自己该跑的那天没跑"** 的判据 —— **唯一实现**仍是 `loop_ledger.staleTradingItem()`（与 `--status` 同一份口径），
+ *  这里只把三样输入接起来：日历（`dctx.tradingDates` / `dctx.calendarLast`，由 `scripts/loop.js` 用 `trading_days` 读、`loop_core` 放进 dctx）、
+ *  台账最近一轮的 `at`（`dctx.ledger.rounds`）、时钟（`obs.now`，**可注入** ⇒ 判据不依赖真钟）。判不了就返回 null ⇒ 规则不报（N12/N73）。 */
+function staleTrading(o, c) {
+  try {
+    const L = require("./loop_ledger.js"), rs = (c && c.ledger && c.ledger.rounds) || [];
+    return L.staleTradingItem((c && c.tradingDates) || null, c && c.calendarLast, (rs[rs.length - 1] || {}).at, o && o.now);
+  } catch (e) { return null; }
+}
 /** ★ N269：这些步骤在**最近一次链跑**里各是什么结果。链的三条规则此前只能写「是 SKIP 还是跑了没落盘，循环看不到」，
  *  现在读得到就说出来；**读不到（没记录 / 判不了）也照实说** —— 「没有记录」**不许**当成「没跑过」。最多点 3 个，其余报数。
  *  ★ N270：**`changed` 也要印**（记录里有、上一版却没读）：`ok` 而产物**一个都没动** = **跑了没落盘**，
@@ -228,6 +237,21 @@ const RULES = [
         " ⇒ `/api/*` 与页面仍在跑旧版、改了也不生效（口径：`server.js` + `src/**` **减** `loop_*.js` —— 那是环路自己的代码，服务不加载）。重启：`systemctl restart dashboard`（Linux 服务）或 `node server.js`（本机手工起的）"
       : "⚠ 读不到的目录/文件会被**静默跳过** ⇒ `codeFiles=" + obs.server.codeFiles + "`、`newer=" + obs.server.newer + "` 只是**读得到的那些**的计数，" +
         "**「不是旧代码」这个结论不成立**（实测：`src/core` 读不到时 `newer` 从 1 掉到 0、`stale` 从 true 变成 false）⇒ 先看那些路径的权限/是否存在，再决定要不要重启",
+    actions: () => []
+  },
+
+  /* ---------------- ★ N295：环路**自己**该跑的那天没跑 ----------------
+   *  动机（实测 2026-09-30）：最近一轮是本地 02:01、当天是交易日、15:40 的窗口早过了 —— 而 `--dry` 的诊断 **7 条里一个字都没提**，
+   *  最新证据包 `data/loop_briefs/round-49.md` 里既搜不到「该跑的那天没跑」也搜不到「定时器」（这条事实**只在 `--status` 那一面**）。
+   *  ⇒ 无人值守/隔天回来读证据包的人看到的是"一切照旧"。判据复用唯一实现，**不重算**：`loop_ledger.staleTradingItem()`。
+   *  ⚠ 措辞必须自洽：**本轮若正常完成即消除**（台账会多一轮），所以它出现 ≠ "现在还得做点什么"；
+   *  它是给"**连续出现**"读的 —— 那说明定时器（`Mon..Fri 15:40`）没触发，或跑了没写台账。 */
+  {
+    id: "ledger.stale-trading", focus: "robust", level: "warn",
+    when: (o, c) => !!staleTrading(o, c),
+    title: (o, c) => "环路**该跑的那天没跑**：" + staleTrading(o, c),
+    evidence: (o, c) => staleTrading(o, c) + " —— 环路**不是定时器**（没人跑就一直等）：本轮若正常完成即消除；**连续出现**说明定时器没触发（或跑了没写台账）。" +
+      "补一轮：`npm run loop -- --once --auto-commit --health-session=auto`（人工/定时器动作，不在动作白名单里；判据 = 唯一实现 `loop_ledger.staleTradingItem()`，与 `--status` 同一份口径）",
     actions: () => []
   },
 

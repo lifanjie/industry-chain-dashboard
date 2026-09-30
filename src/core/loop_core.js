@@ -164,7 +164,7 @@ async function runRound(opts) {
       (cov.beyond ? "（另有 " + cov.beyond + " 天在日历外、判不了）" : "") : ""));
 
   const focus = o.focus && o.focus.length ? o.focus : diagMod.FOCUS.slice();
-  const dctx = { gates: gates, git: git, ledger: led, agentCmd: o.agentCmd, withPicks: focus.indexOf("picks") >= 0, allowBaselineUpdate: !!o.allowBaselineUpdate };   /* ★ N108：诊断要知道"人开没开写基线的闸" —— 否则会发一个注定被回滚的动作 */
+  const dctx = { gates: gates, git: git, ledger: led, agentCmd: o.agentCmd, withPicks: focus.indexOf("picks") >= 0, allowBaselineUpdate: !!o.allowBaselineUpdate, tradingDates: o.tradingDates, calendarLast: o.calendarLast };   /* ★ N108：诊断要知道"人开没开写基线的闸" —— 否则会发一个注定被回滚的动作；★ N295：日历也进 dctx（`ledger.stale-trading` 要用，唯一实现仍是 `loop_ledger.staleTradingItem`） */
   const diag = diagMod.diagnose(obs, dctx);
   log("  诊断：" + diag.issues.length + " 条（blocker " + diag.counts.blocker + " / warn " + diag.counts.warn + " / info " + diag.counts.info + "）");
   diag.issues.forEach(i => log("    [" + i.level + "]" + (i.escalated ? "（⇧ 已升级：原等级 " + (i.baseLevel || "info") + " → " + i.level + "，连续 " + i.repeated + " 轮未消）" : "") + " " + i.id + " —— " + i.title + (i.evidence ? "\n          证据：" + i.evidence : "")));   /* ★ N107：判读依据（哪一步/哪一天/下一步怎么做）不能只在证据包里 —— 只读路径也要看得到 */

@@ -67,7 +67,7 @@ const chk = H.chk, sec = H.sec;
     .map(s => s.replace(/.*"([^"]+)".*/, "$1")).filter(id => /^(data|fixer|agent)\./.test(id))));
   chk("★ 跨表不变量：规则引用的**每一个**动作 id 都在白名单里（扫描面 = 每个 `loop_diag*.js`；覆盖面 <2 个文件即判失败 ⇒ 不许空转）", diagFiles.length >= 2 && used.length >= 5 && used.every(id => AC.isRegistered(id)), used.join(",") + " ｜ 扫了 " + diagFiles.join("、"));
 
-  /* 逐条触发：16 条规则各一个夹具，断言该 id 出现在诊断里 */
+  /* 逐条触发：19 条规则各一个夹具，断言该 id 出现在诊断里 */
   const gapRecent = [{ date: "20260925", rows: 4, missing: 2, carried: 0 }];
   const RULE_CASES = [
     ["flow.missing-recent", dayObs({ flow: Object.assign(dayObs().flow, { gaps: gapRecent }) })],
@@ -89,16 +89,16 @@ const chk = H.chk, sec = H.sec;
     ["repo.clean", dayObs(), CTX_OK],
     /* ★ N199：服务进程比源码旧 ⇒ warn（事实来自 `obs.server`，读 <数据根>/server_started.json 比 mtime） */
     ["server.stale", dayObs({ server: { started: true, at: "2026-09-29T00:34:06.000Z", pid: 106660, newestMs: Date.parse("2026-09-29T05:52:00.000Z"), newer: 3, stale: true } })],
-    ["picks.dossier", dayObs(), Object.assign({}, CTX_OK, { withPicks: true })]
+    ["picks.dossier", dayObs(), Object.assign({}, CTX_OK, { withPicks: true })], ["ledger.stale-trading", dayObs(), Object.assign({}, CTX_OK, { withPicks: false, ledger: { rounds: [{ n: 1, at: "2026-09-23T02:00:00Z" }] }, tradingDates: ["2026-09-24", "2026-09-25"], calendarLast: "20260925" })]   /* ★ N295：日历 + 台账最近一轮 + 固定钟（`dayObs().now` = 2026-09-27）⇒ 09-24/09-25 都已走完 ⇒ 必报 */
   ];
   const missingRules = [];
   RULE_CASES.forEach(([id, obs, ctx]) => {
     const got = DG.diagnose(obs, ctx || Object.assign({}, CTX_OK, { withPicks: false })).issues.map(i => i.id);
     if (got.indexOf(id) < 0) missingRules.push(id);
   });
-  chk("★ 18 条规则**逐条**都能被触发（夹具驱动，不是只看表里有名字）", RULE_CASES.length === 18 && missingRules.length === 0, "未触发：" + (missingRules.join("、") || "无"));
-  chk("规则表条数 = 18（加规则要同时加覆盖用例）", DG.RULES.length === 18, String(DG.RULES.length));
-  chk("★ N199 负向（守卫不许空转）：服务**刚起过**（源码都更旧）⇒ `server.stale` **不许**报", !DG.diagnose(dayObs({ server: { started: true, at: new Date(Date.now() + 3600e3).toISOString(), newer: 0, stale: false } }), CTX_OK).issues.some(i => i.id === "server.stale"));
+  chk("★ 19 条规则**逐条**都能被触发（夹具驱动，不是只看表里有名字）", RULE_CASES.length === 19 && missingRules.length === 0, "未触发：" + (missingRules.join("、") || "无"));
+  chk("规则表条数 = 19（加规则要同时加覆盖用例）", DG.RULES.length === 19, String(DG.RULES.length));
+  chk("★ N199 负向（守卫不许空转）：服务**刚起过**（源码都更旧）⇒ `server.stale` **不许**报", !DG.diagnose(dayObs({ server: { started: true, at: new Date(Date.now() + 3600e3).toISOString(), newer: 0, stale: false } }), CTX_OK).issues.some(i => i.id === "server.stale")); chk("★ N295 负向：`ledger.stale-trading` **不许空转** —— 最近一轮**就在日历最末那天**跑过 ⇒ 不报；空台账（`rounds: []`）⇒ 不报；日历给 `null`（判不了）⇒ 不报", !DG.diagnose(dayObs(), Object.assign({}, CTX_OK, { ledger: { rounds: [{ n: 1, at: "2026-09-25T02:00:00Z" }] }, tradingDates: ["2026-09-24", "2026-09-25"], calendarLast: "20260925" })).issues.some(i => i.id === "ledger.stale-trading") && !DG.diagnose(dayObs(), CTX_OK).issues.some(i => i.id === "ledger.stale-trading") && !DG.diagnose(dayObs(), Object.assign({}, CTX_OK, { ledger: { rounds: [{ n: 1, at: "2026-09-23T02:00:00Z" }] }, tradingDates: null, calendarLast: null })).issues.some(i => i.id === "ledger.stale-trading"));
   chk("★ N200：`scanServer` 排除 `loop_*.js`（否则改环路自己的代码就误报「服务旧代码」—— 本机实测过）", /\/\^loop_\//.test(fsReal.readFileSync(P("src", "core", "loop_observe.js"), "utf8")));
 
   /* ---------------- 4. 诊断：真夹具下的定级与映射 ---------------- */
