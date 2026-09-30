@@ -551,7 +551,7 @@ const PRESETS = {
       {name:"华峰测控", code:"688200", seg:"设备-量测/测试", note:"模拟测试机龙头(科创板)", def:false},
       {name:"中科飞测", code:"688361", seg:"设备-量测/测试", note:"量测检测设备(科创板)", def:false},
       {name:"芯源微", code:"688037", seg:"设备-量测/测试", note:"涂胶显影设备(科创板)", def:false},
-      {name:"华卓精科", code:"688380", seg:"设备-平台/核心", note:"光刻机双工件台/精密运动台(科创板)", def:false},
+      {name:"中微半导", code:"688380", seg:"设备-平台/核心", note:"MCU/触控芯片设计；2026 起切入 NOR FLASH 利基存储（原「华卓精科」，代码 688380 实为中微半导；华卓精科仍在 IPO 辅导、尚无代码）", def:false},
       {name:"安集科技", code:"688019", seg:"材料-CMP/靶材/硅片", note:"CMP 抛光液国产替代龙头(科创板)", def:false},
       {name:"沪硅产业", code:"688126", seg:"材料-CMP/靶材/硅片", note:"大硅片龙头；2025 亏损 15 亿，扩产前置(科创板)", def:false},
       {name:"联瑞新材", code:"688300", seg:"材料-CMP/靶材/硅片", note:"球形硅微粉，HBM 先进封装受益(科创板)", def:false},

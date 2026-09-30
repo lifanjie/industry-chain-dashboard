@@ -70,7 +70,12 @@ function getBuf(url, extraHeaders, timeoutMs) {
 const decode = (b, enc) => { try { return new TextDecoder(enc).decode(b); } catch (e) { return b.toString("latin1"); } };
 const TX_H = { Referer: "https://gu.qq.com/" };
 const SINA_H = { Referer: "https://finance.sina.com.cn/" };
-const sym = code => (/^(6|9)/.test(code) ? "sh" : "sz") + code;     // 6/9 开头=沪市（含北交所 920/8xx 的 sh 前缀），其余=深市
+/* 交易所前缀：**`920`=北交所（`bj`）必须排在最前** —— 否则 `^(6|9)` 会先把 `920961` 当成沪市。
+ * 其余：6 开头=沪市 · 4/8 开头（新三板/北交所老段）=北交所 · 剩下的=深市。
+ * ⚠ 实测踩过（两次）：北交所先写成 `sh`、再写成"`920` 但排在 `^(6|9)` 之后" ⇒ 腾讯返回的是
+ *   `v_bj920961=…创远信科…`，按 `sh` 取不到、新浪按 `sh`/`sz` 都回空串 ⇒ 工具把一只**正常股票**
+ *   报成"没答到"（会被误读成"可能退市"）。口径与本仓既有 `mktOf`（`server.js`/`market_data.js`）一致。 */
+const sym = code => (/^920/.test(code) ? "bj" : (/^(6|9)/.test(code) ? "sh" : (/^[48]/.test(code) ? "bj" : "sz"))) + code;
 
 /** 腾讯批量：返回 { code: name }；失败/未答的代码不在结果里（调用方据此判完整性） */
 async function fetchTencent(codes, log) {
@@ -87,7 +92,7 @@ async function fetchTencent(codes, log) {
     else {
       const got = {};
       txt.split(";").forEach(line => {
-        const m = line.match(/v_((?:sh|sz)\d{6})="([^"]*)"/);
+        const m = line.match(/v_((?:sh|sz|bj)\d{6})="([^"]*)"/);
         if (!m) return;
         const f = m[2].split("~");
         if (f.length < 4 || !f[1]) return;
