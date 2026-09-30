@@ -22,6 +22,7 @@
 #   test_dashboard  静态一致性 + 前端/数据健康 + 打包链
 #   test_dashboard_modules  从 test_dashboard 拆出的**模块级离线断言**（history_export / history_backfill / picks_regime / sentiment_ledger）
 #   test_positions_store    持仓台账「读不出来 ≠ 空」与写闸门（N298：损坏先留证 .corrupt-<ts> / 原子写 / 判不了就拒写；临时目录，< 1s）
+#   test_positions_http     持仓接口的**进程级**往返（N303：真 server.js + 临时数据根；重启后仍认账 / 保存一个账号不抹掉另一个账号 / 读不出来回 500；约 4s）
 #   test_auth       鉴权/会话（自带临时数据目录与 HTTP 服务，**不需要服务在跑**）
 #   test_delegation 事件委托层语义（内联 on* 清零后的接线契约）
 #   test_cyq/ai/futures   三条专项链
@@ -88,6 +89,7 @@ if [ "$FAST" = "0" ]; then
   run "两融复核套件"    node test/test_sectors_verify.js
   run "新浪资金流契约"  node test/test_sina_flow.js
   run "持仓台账套件"    node test/test_positions_store.js
+  run "持仓接口进程级"  node test/test_positions_http.js
   run "上游限流止损"    node test/test_snapshot_backoff.js
   run "约束门套件"      node test/test_constraints.js
   run "清理器停车区"    node test/test_archive_park.js
