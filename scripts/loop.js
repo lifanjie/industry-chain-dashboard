@@ -269,7 +269,7 @@ function conflictFacts(dir, rounds) {
  *   `loop_ledger.waitItems()`（唯一实现），两面才不会各说各话。 */
 function waitFacts(led) {
   const wq = require("../src/core/loop_ledger.js").waitItems(led, {});
-  const sh = x => ({ n: x.n, action: x.action, step: x.step || null, detail: x.detail, wait: x.wait, stuck: !!x.stuck });
+  const sh = x => ({ n: x.n, action: x.action, step: x.step || null, topic: x.topic || null, detail: x.detail, wait: x.wait, stuck: !!x.stuck });
   /* ★ N237：`stuck` 原样带给两面 —— `--status --json` 的 `waitsClockStuck` 与 `--status` 人看面同源。 */
   return { human: wq.human.map(sh), clock: wq.clock.map(sh), stuck: wq.stuck || [] };
 }
@@ -364,10 +364,11 @@ function statusJson(o) {
    *   `waitsClock` = **在等（会自己好的）时钟**的（步骤守卫放行如未到收盘 / **本轮预算不足 ⇒ 等下一轮**）—— 会自己好，所以**不进 `attention`/`needsHuman`**，
    *   但机器面必须看得到它（"不报警"≠"藏起来"）。分界由 `loop_ledger.waitItems()` 唯一实现。 */
   const wq = waitFacts(led);
-  const waits = wq.human.map(x => ({ round: roundNo(x), action: x.action, step: x.step, detail: x.detail.slice(0, 200), wait: x.wait }));
+  const waits = wq.human.map(x => ({ round: roundNo(x), action: x.action, step: x.step, topic: x.topic || null, detail: x.detail.slice(0, 200), wait: x.wait }));
   /* ★ N237：clock 条目多带 `step`（结构性字段，来自记录里的 `args.step`）与 `stuck`（这一条已被证据否证
-   *   「会自己好」）—— 逐条带出，下游不必去解析 `detail` 里的散文找是哪一步。 */
-  const waitsClock = wq.clock.map(x => ({ round: roundNo(x), action: x.action, step: x.step, detail: x.detail.slice(0, 200), wait: x.wait, stuck: x.stuck }));
+   *   「会自己好」）—— 逐条带出，下游不必去解析 `detail` 里的散文找是哪一步。
+   *   ★ N280：`topic` 也要带（`agent.dossier` 的同一动作可以有多个主题；不带 ⇒ 下游只看到"一个动作在等"）。 */
+  const waitsClock = wq.clock.map(x => ({ round: roundNo(x), action: x.action, step: x.step, topic: x.topic || null, detail: x.detail.slice(0, 200), wait: x.wait, stuck: x.stuck }));
   const waitsClockStuck = (wq.stuck || []).map(s => ({ kind: s.kind, action: s.action, step: s.step, rounds: s.rounds,
     firstAt: s.firstAt || null, lastAt: s.lastAt || null, hours: s.hours, detail: s.detail.slice(0, 200) }));
   const last = led.rounds[led.rounds.length - 1] || null;
@@ -658,15 +659,23 @@ function showStatus(o) {
   const humanWaits = wqH.human, clockWaits = wqH.clock, stuckWaits = wqH.stuck || [];
   if (humanWaits.length) {
     const acts = Array.from(new Set(humanWaits.map(x => x.action || "（没记动作名）")));
+    /* ★ N280：**"1 个动作" ≠ "1 件事"** —— `agent.dossier` 的同一动作可以带不同 `topic`（实测真台账同一轮三个：
+     *   `flow-carried` / `snapshot` / `upstream-forced:health.warn`），旧实现按 `action` 去重 ⇒ 只印一行、
+     *   且那行里连 topic 都没有 ⇒ 运维看不到有三件事在等 agent。这里按**身份**（`动作[步骤|主题]`）去重取明细，
+     *   并在计数句后追加身份账（只在身份数 > 动作数时出现）。 */
+    const id664 = (x) => (x.action || "（没记动作名）") + (x.step ? "[" + x.step + "]" : x.topic ? "[" + x.topic + "]" : "");
+    const uniq664 = []; const seen664 = new Set();
+    humanWaits.forEach(x => { const k = id664(x); if (!seen664.has(k)) { seen664.add(k); uniq664.push(x); } });
     /* ★ N172：**计数单位要说对**（与 N159 同一课，补在明细行上）：旧文案印「最近 7 轮里有动作一直没跑（11 个）」
      *   —— 两个数一个都不好读："7 轮"是**窗口里有等待的轮数**（窗口本身是 10 轮），"11 个"是**动作·轮次条目**
      *   （去重后其实只有 1 个动作）。真台账实测：11 个条目 / 7 轮 / 1 个动作（`agent.dossier`）。 */
     console.log("  · 有动作**一直没跑**：" + Array.from(new Set(humanWaits.map(x => x.n))).length + " 轮 / " + humanWaits.length +
-      " 个**动作·轮次**条目（等开闸 / 等 agent）—— 去重后 " + acts.length + " 个动作：" + acts.join("、"));
+      " 个**动作·轮次**条目（等开闸 / 等 agent）—— 去重后 " + acts.length + " 个动作：" + acts.join("、") +
+      (uniq664.length > acts.length ? "（⚠ **按「动作[步骤|主题]」算是 " + uniq664.length + " 件**：" + uniq664.slice(0, 3).map(x => "`" + id664(x) + "`").join("、") + (uniq664.length > 3 ? " 等" : "") + "）" : ""));
     /* ★ N113：这一面要的是「**解除办法**」（N53 的断言按 `cmd` 逐字对），**不是"待人工的命令"** ——
      *   同一个函数此前同时喂两面，把 agent 的"配置 --agent-cmd 后由环路自动执行"也印进了
      *   `--dry` 的「待人工的**命令**」段 ⇒ 那段里真命令与假命令混排、照抄必失败。这里改用 `manualHints()`。 */
-    require("../src/core/loop_act.js").manualHints(acts.map(a => ({ action: a }))).forEach(x => console.log("      → " + x.action + "：" + x.cmd + (x.why ? "（" + x.why + "）" : "")));
+    require("../src/core/loop_act.js").manualHints(uniq664.map(x => ({ action: x.action, args: x.topic ? { topic: x.topic } : (x.step ? { step: x.step } : null) }))).forEach(x => console.log("      → " + x.action + (x.args && x.args.topic ? "[" + x.args.topic + "]" : x.args && x.args.step ? "[" + x.args.step + "]" : "") + "：" + x.cmd + (x.why ? "（" + x.why + "）" : "")));
     const lastWait = humanWaits[humanWaits.length - 1];
     if (lastWait.detail) console.log("      台账记的原因（第 " + lastWait.n + " 轮）：" + lastWait.detail.slice(0, 140));
   }
@@ -1009,8 +1018,10 @@ async function main() {
    *   N105 已把"在等（会自己好的）时钟"（步骤守卫放行 / 本轮预算不足）从「需要人工确认」里分了出来，但**这一行**还在按老口径把它印成
    *   「待开闸/待 agent」（实测第 33 轮的摘要印的就是 `data.chain-step`）⇒ 同一轮的两个面各说各话。 */
   const wq110 = require("../src/core/loop_ledger.js").waitItems({ rounds: results }, { windowSize: Math.max(1, results.length) });
-  const humanWait = Array.from(new Set(wq110.human.map(x => x.action)));
-  const clockWait = Array.from(new Set(wq110.clock.map(x => x.action)));
+  /* ★ N280：这一行也按**身份**（`动作[步骤|主题]`）去重 —— 只印动作名会让人以为"三件事=一件事"。 */
+  const idWait110 = (x) => x.action + (x.step ? "[" + x.step + "]" : x.topic ? "[" + x.topic + "]" : "");
+  const humanWait = Array.from(new Set(wq110.human.map(idWait110)));
+  const clockWait = Array.from(new Set(wq110.clock.map(idWait110)));
   if (humanWait.length) say("  待开闸/待 agent：" + humanWait.join("、"));
   if (clockWait.length) say("  在等步骤守卫放行（如未到收盘）：" + clockWait.join("、") + " —— 那类**会自己好**、不算「需要人工确认」");
   if (blocked.length) say("  ⚠ " + blocked.length + " 轮 `blocked`：**有 blocker 但没有做成任何动作**（在等开闸/等 agent/等收盘，见下面几行）—— 这不是收敛，需要人来判断" +

@@ -104,7 +104,9 @@ function dossier(obs, diag, meta) {
   if (m.hints && m.hints.length) {
     L.push("");
     L.push("另外 " + m.hints.length + " 条**不是命令**的等待项（照抄不了，是「办法 / 在等谁」）：");
-    m.hints.forEach(x => L.push("- " + x.cmd + " —— " + x.why));
+    /* ★ N280：**每一行都要有身份** —— 实测真台账同一轮里 `agent.dossier` 有三个不同 topic，而这里三行开头
+     *   一字不差（`HINT_AGENT_CMD` + why）⇒ 交给 agent 的那份输入分不出是哪三件事。身份渲染器仍是 `actTag()`。 */
+    m.hints.forEach(x => L.push("- " + (x.action ? "`" + x.action + actTag(x) + "`：" : "") + x.cmd + " —— " + x.why));
   }
   L.push("");
   L.push("## 四、红线（改之前先读）");

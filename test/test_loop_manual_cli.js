@@ -338,6 +338,40 @@ const done116 = (async () => {
     /manualHints/.test(CORE218) ? "loop_core 里两处接线都在" : "loop_core 里**没有** manualHints");
 
   /* =====================================================================
+   * ★ N280 · 「**1 个动作 ≠ 1 件事**」：`agent.dossier` 的同一动作可以有多个 `topic`
+   *   实测真台账（第 40–49 轮）：`--status` 说「去重后只有 **1** 个动作：agent.dossier」而实际有 **7** 个主题
+   *   （snapshot / flow-carried / repeat-force:health.error / upstream-forced:health.* / repeat:health.error / gate:constraints），
+   *   明细行是 7 行一模一样的 `→ agent.dossier：（配置 --agent-cmd 后由环路自动执行）`；证据包 §三 那三行开头也一字不差。
+   *   旧实现按 `action` 去重、且投影（`waitFacts` / `waits` / `waitsClock`）里**没有 topic 这一格** ⇒ 修一处渲染没用。
+   * =================================================================== */
+  sec("N280 · `agent.dossier` 的**主题**（哪一件事）必须进三个面：证据包 §三 / `--status` 人看行 / `--status --json` 的 `waits[]`");
+  const PLAN280 = ["flow-carried", "snapshot", "upstream-forced:health.warn"].map(t => ({ action: "agent.dossier", args: { topic: t }, why: "同一句 why（只有 topic 不同）" }));
+  const HINTS280 = AC113.manualHints(PLAN280);
+  const S3280 = (hints) => sec3(LB218.dossier(OBS218, { issues: [] }, Object.assign({}, META218, { manual: [], hints: hints })), "## 三、", "## 四、");
+  const brief280 = S3280(HINTS280);
+  const idOk280 = (t) => ["flow-carried", "snapshot", "upstream-forced:health.warn"].every(x => t.indexOf("[" + x + "]") >= 0);
+  const OLD280 = "另外 3 条**不是命令**的等待项（照抄不了，是「办法 / 在等谁」）：\n- （配置 --agent-cmd 后由环路自动执行） —— 同一句 why\n- （配置 --agent-cmd 后由环路自动执行） —— 同一句 why\n- （配置 --agent-cmd 后由环路自动执行） —— 同一句 why";
+  chk("★ N280：`manualHints()` 必须带 `args`（渲染层要**身份**），证据包 §三 的每一条等待项都要写出 `agent.dossier[主题]` —— 三行同一前缀的形态（分不出是哪三件事）必须消失",
+    (HINTS280[0].args || {}).topic === "flow-carried" && idOk280(brief280) && (brief280.split("[flow-carried]").length - 1) === 1,
+    "第 1 条 args=" + JSON.stringify(HINTS280[0].args || null) + " ｜ §三 首行 = " + (brief280.split("\n").filter(l => /^- /.test(l))[0] || "（取不到）").slice(0, 110));
+  chk("★ N280 负向（守卫不许空转）：**旧渲染**（只有 cmd + why、没有身份）喂进同一判据必须判失败 —— 而「有身份」的那份必须过（判据不是「有 agent.dossier 就绿」）",
+    !idOk280(OLD280) && idOk280(brief280),
+    "旧渲染 ⇒ 三个身份命中 " + ["flow-carried", "snapshot", "upstream-forced:health.warn"].filter(x => OLD280.indexOf("[" + x + "]") >= 0).length + "/3");
+  const mkR280 = (topics) => ({ at: "2026-09-30T00:00:00.000Z", phase: "blocked", issues: [], counts: { blocker: 0, warn: 0, info: 0 }, verify: null, ledger: { ok: true }, git: {},
+    executed: topics.map(t => ({ action: "agent.dossier", args: { topic: t }, status: "pending", wait: "agent", detail: "未配置 --agent-cmd（" + t + "）" })) });
+  const d280 = path.join(tmp, "n280-data"); fs.mkdirSync(d280, { recursive: true });
+  require(P("src", "core", "loop_core.js")).saveLedger(d280, { version: 1, rounds: [Object.assign(mkR280(["flow-carried", "snapshot", "upstream-forced:health.warn"]), { n: 7 })] }, {});
+  const o280 = txt(run(["--status", "--dir=" + d280]));
+  chk("★ N280（端到端 · 人看面）：台账里同一动作带 3 个不同主题 ⇒ `--status` 必须**三个主题都点名**，且计数句后要追加身份账（N159 那句「去重后只有 1 个动作」一个字不改，只在其后补）",
+    idOk280(o280) && /去重后只有 1 个动作：agent\.dossier/.test(o280) && /按「动作\[步骤\|主题\]」算是 3 件/.test(o280),
+    (o280.split("\n").filter(l => /一直没跑|→ /.test(l))[0] || "（取不到那两行）").slice(0, 150));
+  let j280 = null; try { j280 = JSON.parse(run(["--status", "--json", "--dir=" + d280]).stdout); } catch (e) { j280 = null; }
+  chk("★ N280（端到端 · 机器面）：`--status --json` 的 `waits[].topic` 必须带出来（三个投影都要带上 —— 实测旧输出里 `topic` 一个字都没有 ⇒ 只读 JSON 的 agent 同样只看到「一个动作在等」）",
+    !!j280 && (j280.waits || []).length === 3 && (j280.waits || []).every(x => x.topic && x.topic !== undefined) &&
+    Array.from(new Set((j280.waits || []).map(x => x.topic))).length === 3,
+    "waits = " + JSON.stringify((j280 && j280.waits || []).map(x => x.action + "[" + x.topic + "]")));
+
+  /* =====================================================================
    * N263. 证据包的「上一轮结论」必须带**失败详情**（只印「最先没过「X」」⇒ 交给 agent 的那份说不出红在哪）
    *   实测（构造第 46 轮那种形态）：旧实现只印「未过 2/3 条判据（最先没过「L3 npm run check」）」——
    *   那一格的 `detail`（「共 13 行带失败字样的输出 ｜ 另有 9 行未列」那句）**整句丢掉** ⇒ 读它的人/agent

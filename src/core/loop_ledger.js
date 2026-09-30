@@ -510,7 +510,7 @@ function clockStuckFacts(led, opts) {
  *   既说「10 个动作**一直没跑**」又说「20 个只是**在等步骤守卫放行**……不用你管」—— 同一件事两个相反说法。
  *   修法：**`clock` 里的动作从 `human` 里去掉**（同一动作一旦**有过**"会自己好"的记录，就不该再被算成"一直没跑"）。
  *   ⚠ 这**不是**放宽判据：`clock` 只由**明确写过 `wait:"clock"`** 的记录产生；没有任何 clock 记录的动作照旧全算 `human`。
- *  @returns {{human:Array, clock:Array, stuck:Array}} 每项 `{n, action, step, detail, wait, stuck}`；两桶的 `action` 集合**不相交**
+ *  @returns {{human:Array, clock:Array, stuck:Array}} 每项 `{n, action, step, topic, detail, wait, stuck}`（★ N280 加 `topic`）；两桶的 `action` 集合**不相交**
  *  ★ N237：多回一个 `stuck`（`clockStuckFacts()` 是唯一实现）—— 它**只增事实、不改分桶**；
  *   同一个 `clock` 条目还会带 `stuck:true` 标出"这一条已经被证据否证过『会自己好』"。
  *  ⚠ 窗口必须与 `attentionItems()` 同为最近 `windowSize`（默认 10）轮，否则两面会各说各话。 */
@@ -520,7 +520,10 @@ function waitItems(led, opts) {
   win.forEach(r => (r.executed || []).forEach(x => {
     if (x.status !== "pending" && x.status !== "deferred") return;
     const step = (x.args && x.args.step != null && x.args.step !== "") ? String(x.args.step) : null;
-    const it = { n: r.n == null ? null : r.n, action: (x.action == null ? "" : String(x.action)), step: step,
+    /* ★ N280：`topic` 也要带出来 —— `agent.dossier` 的**同一动作可以有多个主题**（实测真台账同一轮三个：
+     *   `flow-carried` / `snapshot` / `upstream-forced:health.warn`），只按 `action` 去重会把它们并成"1 个动作"。 */
+    const topic = (x.args && x.args.topic != null && x.args.topic !== "") ? String(x.args.topic) : null;
+    const it = { n: r.n == null ? null : r.n, action: (x.action == null ? "" : String(x.action)), step: step, topic: topic,
       detail: String(x.detail == null ? "" : x.detail), wait: x.wait || null,
       stuck: stuckKinds.has((x.action == null ? "" : String(x.action)) + (step ? ":" + step : "")) };
     (it.wait === "clock" ? clock : human).push(it);
@@ -713,8 +716,14 @@ function attentionItems(led, opts) {
    *   blocker 在反复出现"这个真正有用的结论。⇒ 两个数都说，并点名去重后的动作。 */
   const uniqActions = (a) => Array.from(new Set((a || []).map(x => x.action)));
   const accNames = (u) => u.length ? "—— 去重后只有 " + u.length + " 个动作：" + u.slice(0, 3).join("、") + (u.length > 3 ? " 等" : "") : "";
-  if (waits.length) need.push("最近 " + win.length + " 轮里有 " + waits.length + " 个**动作·轮次**条目一直没跑（等开闸 / 等 agent）" + accNames(uniqActions(waits)) +
-    (clockWaits.length ? "；另有 " + clockWaits.length + " 个条目只是在等步骤守卫放行（如未到收盘）" + accNames(uniqActions(clockWaits)) +
+  /* ★ N280：**"1 个动作" ≠ "1 件事"** —— `agent.dossier` 的同一动作可以带不同 `topic`（实测真台账同一轮三个），
+   *   按 `action` 去重会把它们并成"1 个动作"，读的人以为只有一件事要办。这里在**不动** N159 那句话的前提下
+   *   追加一句身份账（`动作[步骤|主题]`），只在身份数 > 动作数时出现（不许变成噪声）。 */
+  const identOf = (x) => (x.action || "") + (x.step ? "[" + x.step + "]" : x.topic ? "[" + x.topic + "]" : "");
+  const identNames = (a) => { const u = Array.from(new Set((a || []).map(identOf))); return u.length > uniqActions(a).length
+    ? "（⚠ **按「动作[步骤|主题]」算是 " + u.length + " 件**：" + u.slice(0, 3).map(s => "`" + s + "`").join("、") + (u.length > 3 ? " 等" : "") + "）" : ""; };
+  if (waits.length) need.push("最近 " + win.length + " 轮里有 " + waits.length + " 个**动作·轮次**条目一直没跑（等开闸 / 等 agent）" + accNames(uniqActions(waits)) + identNames(waits) +
+    (clockWaits.length ? "；另有 " + clockWaits.length + " 个条目只是在等步骤守卫放行（如未到收盘）" + accNames(uniqActions(clockWaits)) + identNames(clockWaits) +
       (stuckW.length ? "；⚠ 但其中 " + stuckW.map(s => s.kind).join("、") + " **等不出来**（见下一条）—— 不许读成「不用你管」" : "；那类会自己好、**不用你管**") : ""));
   /* ★ N237：**"会自己好"是个假设，不是事实** —— 同一件「动作 + 步骤」被 clock 挡下 ≥2 轮、跨 ≥12 小时、
    *   期间**一次都没跑成**、且**最近一轮仍在等** ⇒ 这条自愈**不会自己发生**：环路不是定时器，没人在这段时间

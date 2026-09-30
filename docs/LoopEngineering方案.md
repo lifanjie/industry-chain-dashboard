@@ -1147,6 +1147,15 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N280（「去重后只有 **1** 个动作」——实际有 **7 件事**在等：`agent.dossier` 的**主题**被三处投影吃掉；2026-10-01）**：
+  ① 实测真台账（第 40–49 轮）：`--status` 印「去重后只有 **1** 个动作：`agent.dossier`」+ **7 行一模一样**的 `→ agent.dossier：（配置 --agent-cmd…）`，
+  而那是 **7 件不同的事**（`snapshot`/`flow-carried`/`repeat:health.error`/`repeat-force:health.error`/`upstream-forced:health.error`/`upstream-forced:health.warn`/`gate:constraints`）；
+  证据包 §三 3 行开头一字不差；`--status --json` 的 `waits[]` **没有 `topic` 这一格**。N159 只防了"不同动作被并掉"，防不住"同一动作多主题"。
+  ② 根因：**同一个字段被三处投影连吃三次** —— `loop_ledger.waitItems()` 条目只有 `step`（丢 `args.topic`）→ `scripts/loop.js` 的 `waitFacts()` 再投影（只留 6 格）→ `waits`/`waitsClock` 第三次投影。
+  ③ 修法（只增字段/措辞，判据一字不改）：`waitItems` 加 `topic`；三个投影都带上；`attentionItems()` 在 **N159 原句之后**追加身份账（`按「动作[步骤|主题]」算是 N 件`，**只在身份数 > 动作数时**才出现）；
+  `loop_manual.pool()` 带 `args`；`loop_brief` §三 每条写成 `` `agent.dossier[主题]`：… ``；`--status` 人看行按身份去重取明细。
+  ④ 判据：`test_loop_manual_cli.js` §N280 **4 条**（51 → **55 项全通过**）+ **负向**（旧渲染 0/3 命中）+ **两条端到端**（人看面三个主题都点名且 N159 原句仍在；机器面 `waits[].topic` 有值）；
+  12 套环路套件全绿。⑤ 教训（写给下一个人）：**加一格字段要顺着投影链数一遍** —— 本仓已第四次踩"投影吃掉新字段"（N96 的 `obsFacts`、N275 的 `products`、N280 的 `waits`）。⑥ 顺带按仓规归档 roadmap（1422→留 31 节）。
 - **N279（那条「偶发红」不是测试抖、是**生产代码 1/256 出错**：VAPID 私钥丢前导零 ⇒ 推送 JWT 验不过、下个进程还把密钥作废；2026-10-01）**：
   ① 起点：`node scripts/assert_counts.js` **3 次里红 1 次**（红的是 `test_dashboard.js`，detail「新键长度=[65,31]」）——
   而 N244/N268 当年给那两条守卫补轮询时，把这种红**解释**成「Windows 上 `rename` 被 AV/占用挡住」：**解释错了**，等一秒也等不出 32 字节。

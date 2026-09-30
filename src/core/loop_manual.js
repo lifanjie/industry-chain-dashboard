@@ -49,7 +49,11 @@ function baselineCmd(p, loosen) {
 function pool(plan, deps, withCmd) {
   const out = [];
   (plan || []).forEach(p => {
-    const put = (cmd) => { if (isCmdText(cmd) === withCmd) out.push({ action: p.action, cmd: cmd, why: p.why || "" }); };
+    /* ★ N280：`args` 也带上 —— 渲染层要**身份**（`agent.dossier[topic]` / `fixer.*[which]`）。
+     *   实测缺口：同一轮里 `agent.dossier` 有三个不同 topic（`flow-carried` / `snapshot` / `upstream-forced:health.warn`），
+     *   而证据包 §三 那三行**开头一字不差**（都只有 `HINT_AGENT_CMD` + why）⇒ 读的人分不出是哪三件事。
+     *   `cmd`/`why`/`action` 三个字段**一个字没改**（N53 的断言与 N37/N113 的守卫都对着它们）。 */
+    const put = (cmd) => { if (isCmdText(cmd) === withCmd) out.push({ action: p.action, args: p.args || null, cmd: cmd, why: p.why || "" }); };
     /* ① 白名单外的 id 与 ② agent 的"配置办法"：**从来不是命令**，但两档都要说得出它（说清"为什么不给命令"/"在等谁"）。 */
     if (!deps.is(p.action)) { put(HINT_UNREGISTERED); return; }
     if (p.action === "agent.dossier") { put(HINT_AGENT_CMD); return; }
@@ -62,7 +66,8 @@ function pool(plan, deps, withCmd) {
 }
 
 /**
- * 建两档清单。返回 `{manualCommands, manualHints}` —— 形状与拆分前**逐个字段一致**。
+ * 建两档清单。返回 `{manualCommands, manualHints}` —— 形状与拆分前**逐个字段一致**（★ N280 起多一个 `args`：只增，
+ *   给渲染层算**身份**用；`action`/`cmd`/`why` 一个字没动）。
  * ⚠ `is`/`eff`/`writesBaseline` 由宿主注入（`loop_act.js` 传 `ACTIONS` / `sideEffectsOf` / `writesBaseline`）
  *   —— 本模块**不认识动作白名单**，也**不 require 回 `loop_act.js`**（那会成环并静默拿到半成品 exports，
  *   本仓在本轮之外的 P2 拆分里踩过这个坑）。
