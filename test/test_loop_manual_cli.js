@@ -481,6 +481,24 @@ const done116 = (async () => {
     !pred273("无 blocker、无失败轮、台账都写成了；⚠ 0 只说「环路这一轮没失败」"),
     "旧文案 pred=" + pred273("无 blocker、无失败轮、台账都写成了"));
 
+  /* =====================================================================
+   * N274. L4（`test_picks --fast`）红了曾**一个字都不印**（只有 `exit 1；命中文件 …`）——
+   *   读者看不出为什么红，而 L2/L3 都印。现在 L3/L4 共用 `failRead()`（唯一实现）。
+   * =================================================================== */
+  sec("N274 · L4 深验红了也要印**输出里红在哪**（与 L3 同一份读法），绿门/空输出各有各的说法");
+  const VR274 = require(P("src", "core", "loop_verify.js"));
+  const many274 = Array.from({ length: 7 }, (_, i) => "  ✗ 断言 " + i + " 红了").concat(["✗ 失败 7 项"]).join("\n");
+  const l4274 = (code, out) => VR274.verifyDeep({ deep: true, root: ".", touched: ["src/core/picks_core.js"], run: () => ({ code: code, out: out }) }).checks[0].detail;
+  const red274 = l4274(1, many274), ok274 = l4274(0, "✓ 全部通过（1 项）"), empty274 = l4274(1, "");
+  const pred274 = (t) => /共 \d+ 行\*\*带失败字样\*\*的输出/.test(t) && /另有 \d+ 行未列出/.test(t) && /命中文件/.test(t);
+  chk("★ N274：L4 红（8 行带失败字样）⇒ 必须印「共 8 行 · 前 3 条 · **另有 5 行未列出**」+ 命中文件；绿门 ⇒ **不许**印那串行（只印 `exit 0；命中文件 …`）；**空输出** ⇒ 明说「一行都匹配不上 ≠ 没有失败」",
+    pred274(red274) && /共 8 行/.test(red274) && /另有 5 行未列出/.test(red274) && !/带失败字样/.test(ok274) && /命中文件/.test(ok274) &&
+    /一行都匹配不上/.test(empty274) && /⚠ 这\*\*不是\*\*「没有失败」/.test(empty274),
+    "红 ⇒ " + red274.slice(0, 92));
+  chk("★ N274 负向（守卫不许空转）：把**旧写法**（只有 `exit 1；命中文件 …`、不印输出）喂进同一判据必须判失败",
+    !pred274("exit 1；命中文件 src/core/picks_core.js") && !pred274("exit 1；命中文件 src/core/picks_core.js（⚠ 闭包扫不出来 ⇒ 保守）"),
+    "旧写法 pred=" + pred274("exit 1；命中文件 src/core/picks_core.js"));
+
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
   H.done();
 })();
