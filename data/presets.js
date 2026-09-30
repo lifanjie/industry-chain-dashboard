@@ -48,7 +48,7 @@ const PRESETS = {
       {name:"普冉股份", code:"688766", seg:"设计/接口", note:"NOR Flash+EEPROM，利基存储涨价受益", def:false},
       {name:"恒烁股份", code:"688416", seg:"设计/接口", note:"NOR Flash 设计，存储涨价弹性", def:false},
       {name:"联芸科技", code:"688449", seg:"设计/接口", note:"SSD 主控芯片设计", def:false},
-      {name:"易华录", code:"300212", seg:"模组/系统", note:"蓝光存储/数据湖，信创超级存储", def:false},
+      {name:"*ST易录", code:"300212", seg:"模组/系统", note:"蓝光存储/数据湖，信创超级存储", def:false},
       {name:"先导基电", code:"600641", seg:"半导体设备", note:"离子注入设备+半导体材料平台；股性22.8[高弹性]（2025-11-12 起证券简称由「万业企业」变更为「先导基电」）", def:true},
       {name:"长川科技", code:"300604", seg:"半导体设备", note:"测试机/分选机，存储测试受益；股性16.8[高弹性]", def:true},
       {name:"华峰测控", code:"688200", seg:"半导体设备", note:"模拟测试机龙头，平台化扩张", def:false},
@@ -228,7 +228,7 @@ const PRESETS = {
       {name:"宗申动力", code:"001696", seg:"商业航天/无人机", note:"无人机发动机/航空动力", def:true},
       // —— 科创板补缺（需交易权限） ——
       {name:"铂力特", code:"688333", seg:"军工材料", note:"金属增材制造(3D打印)龙头，航空航天(科创板)", def:false},
-      {name:"航天宏图", code:"688066", seg:"商业航天/无人机", note:"卫星遥感(SAR 星座)+无人机(科创板)", def:false}
+      {name:"*ST航图", code:"688066", seg:"商业航天/无人机", note:"卫星遥感(SAR 星座)+无人机(科创板)", def:false}
     ]
   },
   // ============ 电力电网核电 ============
@@ -386,7 +386,7 @@ const PRESETS = {
       {name:"华东医药", code:"000963", seg:"创新药", note:"创新药+医美双轮", def:true},
       {name:"丽珠集团", code:"000513", seg:"创新药", note:"微球制剂/创新药+原料药", def:true},
       {name:"健康元", code:"600380", seg:"创新药", note:"呼吸科用药+原料药", def:true},
-      {name:"人福医药", code:"600079", seg:"创新药", note:"麻醉药龙头", def:true},
+      {name:"ST人福", code:"600079", seg:"创新药", note:"麻醉药龙头", def:true},
       {name:"通化东宝", code:"600867", seg:"创新药", note:"胰岛素+GLP-1 布局", def:true},
       {name:"华海药业", code:"600521", seg:"创新药", note:"原料药+制剂出海", def:true},
       {name:"博腾股份", code:"300363", seg:"CXO", note:"CDMO", def:true},
@@ -475,7 +475,7 @@ const PRESETS = {
       {name:"雅化集团", code:"002497", seg:"锂矿/锂盐", note:"锂盐产能扩张，绑定特斯拉", def:false},
       {name:"盛新锂能", code:"002240", seg:"锂矿/锂盐", note:"锂盐+锂矿(萨比星矿)", def:false},
       {name:"鹏辉能源", code:"300438", seg:"电池", note:"储能电池弹性标的", def:false},
-      {name:"南都电源", code:"300068", seg:"电池", note:"储能系统集成+铅锂回收；股性19.3[高弹性]", def:true},
+      {name:"ST南都", code:"300068", seg:"电池", note:"储能系统集成+铅锂回收；股性19.3[高弹性]", def:true},
       {name:"龙蟠科技", code:"603906", seg:"正极材料", note:"常州锂源磷酸铁锂+润滑油双主业", def:false},
       {name:"翔丰华", code:"300890", seg:"负极材料", note:"负极材料+硅碳负极布局", def:false},
       {name:"多氟多", code:"002407", seg:"电解液/隔膜", note:"六氟磷酸锂龙头+钠电布局", def:false},
@@ -600,7 +600,7 @@ const PRESETS = {
       // —— 2026-09 补充：光伏小盘弹性标的 ——
       {name:"金刚光伏", code:"300093", seg:"电池/组件", note:"异质结(HJT)电池[弹性]，小市值高波动", def:true},
       {name:"帝科股份", code:"300842", seg:"辅材/电站", note:"光伏银浆龙头[弹性]，N 型浆料放量", def:true},
-      {name:"亿晶光电", code:"600537", seg:"电池/组件", note:"组件小盘[弹性]", def:true},
+      {name:"*ST亿晶", code:"600537", seg:"电池/组件", note:"组件小盘[弹性]", def:true},
       {name:"意华股份", code:"002897", seg:"辅材/电站", note:"光伏支架+高速连接器[弹性]", def:false},
       {name:"清源股份", code:"603628", seg:"辅材/电站", note:"光伏支架小盘[弹性]", def:false},
       {name:"拓日新能", code:"002218", seg:"辅材/电站", note:"光伏组件+电站小盘", def:false},
@@ -683,7 +683,7 @@ const PRESETS = {
       {name:"英搏尔", code:"300681", seg:"核心部件", note:"电机电控，飞行器动力配套", def:true},
       {name:"光洋股份", code:"002708", seg:"核心部件", note:"轴承/减速器，飞行器零部件", def:true},
       // —— 备选池 ——
-      {name:"中化岩土", code:"002542", seg:"空管/基建/运营", note:"低空机场基建", def:false},
+      {name:"*ST中岩", code:"002542", seg:"空管/基建/运营", note:"低空机场基建", def:false},
       {name:"设计总院", code:"603357", seg:"空管/基建/运营", note:"低空基建设计", def:false},
       {name:"欣锐科技", code:"300745", seg:"核心部件", note:"车载电源/飞行器电源", def:false},
       {name:"安泰科技", code:"000969", seg:"核心部件", note:"稀土永磁+非晶材料，电机材料", def:false},
@@ -740,7 +740,7 @@ const PRESETS = {
       {name:"立讯精密", code:"002475", seg:"果链/整机组装", note:"苹果核心组装+AI 服务器连接", def:true},
       {name:"歌尔股份", code:"002241", seg:"果链/整机组装", note:"声学/VR/AR 整机，AI 眼镜核心代工", def:true},
       {name:"蓝思科技", code:"300433", seg:"果链/整机组装", note:"玻璃/结构件龙头，AI 终端外观件", def:true},
-      {name:"闻泰科技", code:"600745", seg:"果链/整机组装", note:"ODM 龙头+功率半导体", def:true},
+      {name:"*ST闻泰", code:"600745", seg:"果链/整机组装", note:"ODM 龙头+功率半导体", def:true},
       {name:"领益智造", code:"002600", seg:"果链/整机组装", note:"精密功能件，果链核心", def:true},
       {name:"佳禾智能", code:"300793", seg:"AI眼镜/可穿戴", note:"智能耳机/AI 眼镜代工", def:true},
       {name:"漫步者", code:"002351", seg:"AI眼镜/可穿戴", note:"音频龙头，AI 耳机", def:true},
@@ -833,7 +833,7 @@ const PRESETS = {
       {name:"常熟银行", code:"601128", seg:"股份行/城商行", note:"小微农商行，成长性好[弹性]", def:true},
       {name:"紫金银行", code:"601860", seg:"股份行/城商行", note:"小盘农商行[弹性]", def:false},
       {name:"青岛银行", code:"002948", seg:"股份行/城商行", note:"小盘城商行", def:false},
-      {name:"天茂集团", code:"000627", seg:"保险", note:"国华人寿，小盘保险[弹性]", def:false}
+      {name:"*ST天茂", code:"000627", seg:"保险", note:"国华人寿，小盘保险[弹性]", def:false}
     ]
   },
   // ============ 白酒/消费（2026-08 新增：防御型消费，与成长板块形成对冲） ============
@@ -981,7 +981,7 @@ const PRESETS = {
       {name:"宝通科技", code:"300031", seg:"游戏-平台/运营", note:"游戏出海+工业互联网", def:false},
       {name:"上海电影", code:"601595", seg:"影视/动漫", note:"上影 IP+影院；股性24.4[高弹性]", def:true},
       {name:"博纳影业", code:"001330", seg:"影视/动漫", note:"主旋律电影出品；股性28.6[高弹性]", def:true},
-      {name:"华谊兄弟", code:"300027", seg:"影视/动漫", note:"老牌影视，实景娱乐；股性16.4[高弹性]", def:true},
+      {name:"ST华谊", code:"300027", seg:"影视/动漫", note:"老牌影视，实景娱乐；股性16.4[高弹性]", def:true},
       {name:"芒果超媒", code:"300413", seg:"影视/动漫", note:"长视频平台龙头(芒果TV)，会员+广告+内容制作，湖南广电系；AI 内容/短剧布局", def:false},
       {name:"省广集团", code:"002400", seg:"广告/营销/媒体", note:"广告营销，数字营销", def:false},
       {name:"利欧股份", code:"002131", seg:"广告/营销/媒体", note:"数字营销+泵业", def:false},
@@ -1037,7 +1037,7 @@ const PRESETS = {
       {name:"拓尔思", code:"300229", seg:"数据分析/数据要素", note:"政务大数据+AI(对标 Palantir)", def:true},
       {name:"国投智能", code:"300188", seg:"数据分析/数据要素", note:"大数据分析+AI 取证(对标 Palantir)", def:true},
       {name:"每日互动", code:"300766", seg:"数据分析/数据要素", note:"数据智能/用户画像", def:true},
-      {name:"易华录", code:"300212", seg:"数据分析/数据要素", note:"数据湖/超级存储，数据要素运营", def:true},
+      {name:"*ST易录", code:"300212", seg:"数据分析/数据要素", note:"数据湖/超级存储，数据要素运营", def:true},
       {name:"恒生电子", code:"600570", seg:"金融IT/行业软件", note:"金融 IT 龙头", def:true},
       {name:"同花顺", code:"300033", seg:"金融IT/行业软件", note:"金融信息+AI，交投弹性", def:true},
       // —— 备选池 ——
@@ -1103,7 +1103,7 @@ const PRESETS = {
       {name:"飞荣达", code:"300602", seg:"金刚石散热", note:"电磁屏蔽/散热材料，AI服务器配套", def:false},
       {name:"岱勒新材", code:"300700", seg:"超硬材料/金刚石", note:"金刚线(光伏/蓝宝石切割)", def:false},
       {name:"三超新材", code:"300554", seg:"超硬材料/金刚石", note:"金刚线+金刚石工具", def:false},
-      {name:"东尼电子", code:"603595", seg:"超硬材料/金刚石", note:"金刚线+碳化硅衬底", def:false},
+      {name:"ST东尼", code:"603595", seg:"超硬材料/金刚石", note:"金刚线+碳化硅衬底", def:false},
       {name:"老凤祥", code:"600612", seg:"珠宝零售/下游", note:"黄金珠宝龙头(稳健)", def:false},
       {name:"迪阿股份", code:"301177", seg:"珠宝零售/下游", note:"钻戒品牌(DR)，培育钻石转型", def:false},
       {name:"莱绅通灵", code:"603900", seg:"珠宝零售/下游", note:"珠宝零售，钻石镶嵌", def:false}
@@ -1122,7 +1122,7 @@ const PRESETS = {
       {name:"电科网安", code:"002268", seg:"安全芯片/信创安全", note:"电科系密码/安全芯片（原卫士通）", def:true},
       {name:"迪普科技", code:"300768", seg:"安全产品/服务", note:"应用交付+安全，小盘[弹性]", def:true},
       {name:"任子行", code:"300311", seg:"安全产品/服务", note:"网络安全+舆情，小盘[弹性]", def:true},
-      {name:"北信源", code:"300352", seg:"安全产品/服务", note:"终端安全管理，小盘[弹性]", def:true},
+      {name:"ST信源", code:"300352", seg:"安全产品/服务", note:"终端安全管理，小盘[弹性]", def:true},
       {name:"中新赛克", code:"002912", seg:"数据安全/认证", note:"网络可视化/数据安全[弹性]", def:true},
       {name:"格尔软件", code:"603232", seg:"数据安全/认证", note:"PKI/数字证书小盘[弹性]", def:true},
       {name:"中孚信息", code:"300659", seg:"数据安全/认证", note:"涉密数据安全，小盘[弹性]", def:true},
@@ -1145,7 +1145,7 @@ const PRESETS = {
     segOrder: ["超导材料/磁体", "核心部件/真空室", "电源/控制系统", "工程/低温"],
     stocks: [
       // —— 默认自选（弹性优先） ——
-      {name:"联创光电", code:"600363", seg:"超导材料/磁体", note:"高温超导磁体龙头，聚变装置核心[弹性]", def:true},
+      {name:"ST联光", code:"600363", seg:"超导材料/磁体", note:"高温超导磁体龙头，聚变装置核心[弹性]（原「联创光电」，2026-09-30 起因控股股东资金占用被实施其他风险警示 ⇒ 简称变更为 ST联光）", def:true},
       {name:"永鼎股份", code:"600105", seg:"超导材料/磁体", note:"超导带材+光缆，已有实际订单[弹性]", def:true},
       {name:"精达股份", code:"600577", seg:"超导材料/磁体", note:"特种导体/超导线材[弹性]", def:true},
       {name:"宝胜股份", code:"600973", seg:"超导材料/磁体", note:"超导电缆/特种线缆[弹性]", def:true},
@@ -1184,7 +1184,7 @@ const PRESETS = {
       {name:"隆平高科", code:"000998", seg:"种业", note:"种业龙头（转基因玉米）", def:true},
       {name:"登海种业", code:"002041", seg:"种业", note:"玉米种业龙头，转基因品种", def:true},
       {name:"大北农", code:"002385", seg:"种业", note:"转基因性状龙头+饲料", def:true},
-      {name:"荃银高科", code:"300087", seg:"种业", note:"水稻种业，中化系[弹性]", def:true},
+      {name:"ST荃银", code:"300087", seg:"种业", note:"水稻种业，中化系[弹性]", def:true},
       {name:"海大集团", code:"002311", seg:"饲料/动保", note:"饲料龙头，水产料领先", def:true},
       {name:"生物股份", code:"600201", seg:"饲料/动保", note:"动物疫苗龙头", def:true},
       {name:"中牧股份", code:"600195", seg:"饲料/动保", note:"动保央企（疫苗/兽药）", def:true},
@@ -1348,7 +1348,7 @@ const PRESETS = {
       {name:"皖仪科技", code:"688600", seg:"仪器分销/测试系统", note:"科学仪器，微波射频检测设备配套", def:false},
       // —— 上游射频微波器件 ——
       {name:"雷电微力", code:"301050", seg:"上游射频器件", note:"毫米波微波器件，VNA 仪器上游硬件元器件", def:true},
-      {name:"亚光科技", code:"300123", seg:"上游射频器件", note:"毫米波射频组件，供给测试仪器厂商", def:true},
+      {name:"ST亚光", code:"300123", seg:"上游射频器件", note:"毫米波射频组件，供给测试仪器厂商", def:true},
       {name:"国博电子", code:"688375", seg:"上游射频器件", note:"微波 T/R 组件，电科系射频器件供应链", def:false},
       // —— 下游需求：VNA 的采购方 / 测试对象（已在其他链中的按代码去重） ——
       {name:"沪电股份", code:"002463", seg:"下游需求(测试对象)", note:"AI 服务器高速 PCB 龙头，大量采购 VNA 做信号完整性测试", def:false},

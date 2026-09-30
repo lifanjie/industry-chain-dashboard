@@ -117,6 +117,32 @@ async function fetchSina(codes, log) {
 }
 
 /* ---------- 2. 对拍 ---------- */
+/* 归一化：剥掉**临时标记**再比 —— 否则"带 ST/XD/-U 的名字"只能被算成"漂移"，
+ * 而**临时标记 + 真改名**（例如 `*ST旧名` → `*ST新名`）会被标记**藏住** —— 这正是本工具要抓的那类盲区。
+ *   `XD`     除息日标记（`XD中国石` 当天的显示）
+ *   `ST/*ST` 风险警示（带不带 `*`）
+ *   `-U`/`-W`/`-UW` 科创板未盈利 / 表决权差异
+ * 归一化只用于**分类与提示**，不用于"自动判定该改成什么"。 */
+function stripMarkers(n) {
+  return String(n || "")
+    .replace(/^\*?ST/, "")
+    .replace(/^XD/, "")
+    .replace(/-UW$|-U$|-W$/, "")
+    .replace(/\s+/g, "")
+    /* 全角字母/数字 → 半角：源把 `京东方Ａ` 写成全角、池子写半角，两边都对（实测 3 只）。
+     * ⚠ 只在**比较**时归一；池子里的写法**不改**（半角更规范，且改了会牵动字符串判据）。 */
+    .replace(/[\uFF01-\uFF5E]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+    .trim();
+}
+function markerOf(n) {
+  const s = String(n || ""), out = [];
+  if (/^\*ST/.test(s)) out.push("*ST"); else if (/^ST/.test(s)) out.push("ST");
+  if (/^XD/.test(s)) out.push("XD");
+  const m = s.match(/-UW$|-U$|-W$/);
+  if (m) out.push(m[0]);
+  return out.join("+");
+}
+
 (async () => {
   const pool = loadPool();
   let codes = [...pool.keys()];
@@ -139,26 +165,47 @@ async function fetchSina(codes, log) {
     const live = answered[code] == null ? null : String(answered[code]).trim();
     if (live == null) continue;
     const poolNames = [...new Set(entries.map(e => e.name))];
-    if (poolNames.length === 1 && poolNames[0] === live) continue;
-    rows.push({ code, pool: poolNames, live, source: sourceOf(code), presets: entries.map(e => e.preset + (e.def ? "*" : "")) });
+    const same = poolNames.length === 1 && poolNames[0] === live;
+    /* ★ N307：**剥掉临时标记再比** —— 否则"带 ST/XD/-U 的名字"只能被算成漂移，
+     *   而「临时标记 + 真改名」（`*ST旧名` → `*ST新名`）会被标记**藏住**（这正是上一条代码错误之外的盲区）。
+     *   ⚠ 还要处理**源端截断**：源在名称前加 `XD` 后会把整串压到 N 个字，**尾字被吃掉**
+     *   （实测 `正泰电器` → `XD正泰电`）⇒ 仅凭"剥掉后不等"会把 5 处除息误判成改名。
+     *   判据：剥掉标记后的源名是池子名的**真前缀**（≥2 字）⇒ 只是截断，不是改名。 */
+    const bareLive = stripMarkers(live);
+    const barePool = [...new Set(poolNames.map(stripMarkers))];
+    const prefixTruncated = barePool.length === 1 && bareLive.length >= 2 && barePool[0] !== bareLive &&
+      barePool[0].indexOf(bareLive) === 0;
+    const bareSame = barePool.length === 1 && barePool[0] === bareLive;
+    if (same) continue;
+    rows.push({ code, pool: poolNames, live, source: sourceOf(code), presets: entries.map(e => e.preset + (e.def ? "*" : "")),
+      marker: markerOf(live), bareLive, barePool, bareSame, prefixTruncated,
+      kind: (bareSame || prefixTruncated) ? "marker" : "real" });
   }
   const changed = rows.filter(r => r.live != null);
+  const real = changed.filter(r => r.kind === "real");
+  const marked = changed.filter(r => r.kind !== "real");
   const out = { pool: codes.length, poolAll: pool.size, answered: Object.keys(answered).length,
-    changed: changed.length, unanswered: unanswered.length, unansweredCodes: unanswered,
+    changed: changed.length, real: real.length, markerOnly: marked.length,
+    unanswered: unanswered.length, unansweredCodes: unanswered,
     complete: unanswered.length === 0, rows };
-  if (JSONOUT) { console.log(JSON.stringify(out, null, 1)); process.exit(changed.length || unanswered.length ? 1 : 0); }
+  if (JSONOUT) { console.log(JSON.stringify(out, null, 1)); process.exit(real.length || unanswered.length ? 1 : 0); }
 
-  log("行情源答了 **" + out.answered + "/" + out.pool + "** 只 · 名称不一致 **" + changed.length + "** 只 · 没答到 " + unanswered.length + " 只");
+  log("行情源答了 **" + out.answered + "/" + out.pool + "** 只 · 名称不一致 **" + changed.length + "** 只（其中**剥离临时标记/截断后仍不一致 = " + real.length + "** 只）· 没答到 " + unanswered.length + " 只");
   if (!out.complete) {
     log("\n⚠ **本次没答全**：" + unanswered.length + " 只没拿到名字 ⇒ 下面的结论只对已答的那 " + out.answered + " 只有效");
     log("   没答到的（前 20）：" + unanswered.slice(0, 20).join(",") + (unanswered.length > 20 ? " …" : ""));
     log("   ⚠ 这些**不等于退市** —— 只是这个源没给名字（北交所/停牌/接口覆盖），别据此删池子里的条目。");
   }
-  if (changed.length) {
-    log("\n—— 需要更新（池子上写的 ≠ 行情源当前的）——");
-    changed.forEach(r => log("  " + r.code + "  「" + r.pool.join(" / ") + "」 → 「" + r.live + "」   [源 " + r.source + " · 出现在 " + r.presets.join(", ") + "]"));
-  } else log("\n✓ 已答到的代码里没有名称漂移");
-  process.exit(changed.length || unanswered.length ? 1 : 0);
+  if (real.length) {
+    log("\n—— ★ 真差异（剥离 `XD/ST/*ST/-U` 与源内空格后仍不等 ⇒ 改名或**代码对不上**）——");
+    real.forEach(r => log("  " + r.code + "  「" + r.pool.join(" / ") + "」 → 「" + r.live + "」   [源 " + r.source + " · 出现在 " + r.presets.join(", ") + "]"));
+  }
+  if (marked.length) {
+    log("\n—— 只是**临时标记 / 源端截断**（剥离后一致或互为前缀 ⇒ 池子记公司名、源带当天标记，**不用改**）——");
+    marked.forEach(r => log("  " + r.code + "  「" + r.pool.join(" / ") + "」 vs 源「" + r.live + "」   " + (r.prefixTruncated ? "（源截断）" : ("标记=" + r.marker))));
+  }
+  if (!changed.length) log("\n✓ 已答到的代码里没有名称漂移");
+  process.exit(real.length || unanswered.length ? 1 : 0);
 })().catch(e => { console.error("对拍自身抛错：" + (e && e.stack)); process.exit(2); });
 
 /* ── 源的选择（实测记录，别再重踩）──────────────────────────────────────────────
