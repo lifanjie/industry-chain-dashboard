@@ -146,6 +146,25 @@ section("3. 规则候选台账（方案 O5）：候选还在原处、冻结日�
     /RS_EV/.test(LC) && /长样本推翻了/.test(LC));
 })();
 
+/* ── ④ 落后时环路有可修的动作（观测 → 可修，闭环） ──────────────────────── */
+section("4. 落后时环路有可执行动作（观测 → 可修）：`badge_clock` 报的 warn 必须能被修");
+(function () {
+  const DG = require(path.join(ROOT, "src", "core", "loop_diag_actions.js"));
+  const acts = t => DG.healthActions({ health: { items: [{ level: "warn", text: t }] } });
+  const stepOf = (t, k) => acts(t).some(a => a.action === "data.chain-step" && a.args.step === k);
+  chk("★ N314：健康面报「选股连榜落后」⇒ 环路能重跑 `picks` 一步（此前这条 warn **一个动作都没有** ⇒ 结构上清不掉）",
+    stepOf("选股连榜落后（数据日 2026-09-29 < 最后交易日 2026-09-30）——📈短线 / 🎯中线 徽章仍是上一交易日的", "picks"));
+  chk("★ N314：「左侧清单落后 / 缺失」与「选股连榜缺失」都要能重跑对应那一步（缺文件同样是该步没跑成，不只是'陈旧'）",
+    stepOf("左侧清单落后（数据日 2026-09-28 < 最后交易日 2026-09-30）", "leftside") &&
+    stepOf("左侧清单缺失（leftside_watch.json 未生成或不可读）——🚀强势回踩 无数据", "leftside") &&
+    stepOf("选股连榜缺失（picks_data.js 未生成或不可读）", "picks"));
+  chk("★ N314 负向（守卫不许空转）：健康面**没有**这两条 ⇒ 不许凭空多出 `picks` / `leftside` 动作",
+    !stepOf("日线缓存 3 天未更新（2026-09-27）", "picks") && !stepOf("板块资金流本次未取到（东财接口限流/改版）", "leftside"));
+  chk("★ N314 负向（N296 的对偶，别把那条修复弄回去）：**明日作战单落后** ⇒ 仍然**不许**映射 `data.chain-step[picks]`（它不在 13 步里）",
+    stepOf("明日作战单落后（数据日 2026-09-28 < 最后交易日 2026-09-30）", "picks") === false &&
+    acts("明日作战单落后（数据日 2026-09-28 < 最后交易日 2026-09-30）").every(a => a.action !== "data.chain-step"));
+})();
+
 console.log("\n" + "=".repeat(56));
 console.log(fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 全部通过（" + pass + " 项）");
 if (fail) { console.log("失败项：\n  - " + failures.join("\n  - ")); process.exit(1); }

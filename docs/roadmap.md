@@ -631,3 +631,24 @@ O5 把四个**已预注册**的规则候选（`pmom`·`auto/mr1/mom14`·中线 `
   `assert_counts` 仍只报 `test_loop_round` 的既有 N231（§五百零四 已在干净 HEAD 上证过）。
 - **仍未做（要人点头）**：O1 的界面标注 / O2 的前端一行 / O4 的文案 —— 都要动**前端壳文件** ⇒
   `sw.js` CACHE 升版 ⇒ `constraints:update`（改门禁基线）。
+
+## 五百零八、把「徽章落后」接到**能修的动作**上（N314）（2026-10-01）
+
+**触发**：目标第 5 轮。★ N311 起 `/api/health` 会报「选股连榜落后 / 左侧清单落后/缺失」，
+但 `loop_diag_actions.healthActions()` 对它**一个动作都不映射** ⇒ 那两条 warn 在环路里**结构上清不掉**
+（正是 N22/N296 那一族的形态：观测到了、却没人能修）。而它们与 N296 的"作战单"**正相反** ——
+`picks` / `leftside` **就是收盘链的两步**（`close_chain` 的 STEPS 表），是真能重跑的。
+
+- 改动面：`src/core/loop_diag_actions.js` 加两条映射 —— `选股连榜(落后|缺失)` → `data.chain-step[picks]`、
+  `左侧清单(落后|缺失)` → `data.chain-step[leftside]`。**不加 `force`**：按数据日判新旧即可，
+  别按掉幂等守卫去打上游（R6）。两步都自带「≥15:05 且当天未生成」守卫 ⇒ 盘中跑会自报 SKIPPED，
+  环路按 N104 记 `pending`/等钟点、**不计成功**（不会把"还没到点"洗成修好了）。
+- 判据（`test/test_badge_clock.js` §4，**新增 4 条**）：① 落后 ⇒ 有 `[picks]`；② 落后/缺失 ⇒ 有 `[leftside]`；
+  ③ 负向：健康面没这两条 ⇒ 不许凭空多出这两个动作；④ **负向（N296 的对偶）**：`明日作战单落后` 仍然
+  **不许**映射 `data.chain-step[picks]`（防把上一轮的修复弄回去）。套件 **12 → 16 项**。
+- 门禁：12 套 loop 套件全绿（59 / 80 / 97 / 111 / 31 / 80 / 100 / 77 / 76 / 56 / 50）· `lint`（6 条）·
+  `constraints --check` · `test_constraints` ✓107 · `data_state_counts` ✓25（含本套件三态 16/16/16）·
+  `acceptance` ✓16 · `check_requires` ✓ · `pack_deploy --check` ✓ · `test_dashboard` ✓542；
+  `assert_counts` 仍只报 `test_loop_round` 的既有 N231。
+- **仍未做（要人点头）**：前端三件（O1 界面标注 / O2 前端一行 / O4 文案）—— 动壳文件 ⇒ `sw.js` CACHE 升版
+  ⇒ `constraints:update`。

@@ -28,6 +28,17 @@ function healthActions(obs) {
     out.push({ action: "data.chain-step", args: { step: "bars" }, why: "日线/指数基准陈旧 —— 注意 bars 必须先于 index 跑（顺序在 STEPS 表里）" });
     out.push({ action: "data.chain-step", args: { step: "index" }, why: "指数基准必须与日线同拍" });
   }
+  /* ★ N314：选股连榜 / 左侧清单的数据日落后或缺失（★ N311 起由 `badge_clock` 报进健康面）——
+   *   这两条与下面 N296 的"作战单"**正相反**：它们**就是**收盘链的产物（`picks` / `leftside` 两步，见 `close_chain` 的 STEPS 表）
+   *   ⇒ 可以映射成"重跑那一步"。两步都自带「≥15:05 且当天未生成」守卫：盘中跑会自报 SKIPPED ⇒ 环路按 N104 记
+   *   `pending`/等钟点，**不计成功**（不会把"还没到点"洗成修好了）。
+   *   不加 `force`：按数据日判新旧即可，别按掉幂等守卫去打上游（R6）。 */
+  if (/选股连榜(落后|缺失)/.test(texts)) {
+    out.push({ action: "data.chain-step", args: { step: "picks" }, why: "选股连榜落后/缺失 —— 它就是收盘链 `picks` 步的产物" });
+  }
+  if (/左侧清单(落后|缺失)/.test(texts)) {
+    out.push({ action: "data.chain-step", args: { step: "leftside" }, why: "左侧清单落后/缺失 —— 它是收盘链 `leftside` 步的产物" });
+  }
   /* ★ N296：**`/明日作战单落后/` 不再映射任何动作** —— 明日作战单（`night_data.js`）**不在收盘链的 13 步里**：
    *   它由**服务端**在当天 22:00 后生成（`server.js` 的 startNightPlan + `night_core` 的 `mins < 22*60` 守卫）。
    *   旧映射发 `data.chain-step[picks]`、why 写着"作战单由 picks 一步产出"—— **那是错的**：实测 2026-09-30 第 50 轮
