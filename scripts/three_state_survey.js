@@ -46,6 +46,20 @@ function runSuite(rel, env) {
         fault(e.stderr) || String(e.message || "").split("\n")[0].slice(0, 160)].filter(Boolean).join(" · ") };
   }
 }
+/** ★ N284：三态结论必须**分三档**（此前只有"一致/不一致"两档 ⇒ 两种误读）：
+ *   ① 「**三态同因红**」＝ 三态**项数相同**且**退出码相同且非 0** ⇒ 与数据态**无关**（多半是代码/测试本身红了）——
+ *      旧标签把它印成「★不一致」，读的人会去比对三态差异、白找数据态的锅（2026-10-01 实测：25 套里 2 套正是这种，
+ *      而它们只是我当时改了一半的代码）。
+ *   ② 「本机红、另两态绿且项数相同」—— 旧 `same` 判据**不查本机退出码**（`bare.code===0 && slim.code===0` 而已），
+ *      于是这种形态会被印成「一致✓」，与本文件抬头写的判据「三态项数逐个相等**且都 exit 0**」自相矛盾。
+ *   @param {{n:*,code:number}} a 本机 · b 未生成口径 · c 部署口径
+ *   @returns {"same"|"allRed"|"mismatch"} */
+function verdictOf(a, b, c) {
+  const s = [a, b, c];
+  if (s.every(x => x && x.code === 0 && x.n != null) && a.n === b.n && a.n === c.n) return "same";
+  if (s.every(x => x && x.n != null && x.n === a.n && x.code === a.code && x.code !== 0)) return "allRed";
+  return "mismatch";
+}
 /** 造一个"数据不全"的数据根：`files` 从本仓 `data/` 拷（缺的就空着），外加几个空存档目录 */
 function buildFixture(files, dir) {
   fs.rmSync(dir, { recursive: true, force: true });
@@ -80,7 +94,8 @@ function survey(opts) {
       full: { n: parseCount(full.out), code: full.code, why: full.why },
       bare: { n: parseCount(b.out), code: b.code, why: b.why },
       slim: { n: parseCount(d.out), code: d.code, why: d.why } };
-    row.same = row.bare.n === row.full.n && row.bare.code === 0 && row.slim.n === row.full.n && row.slim.code === 0;
+    row.verdict = verdictOf(row.full, row.bare, row.slim);   /* ★ N284：三档（same / allRed / mismatch），见 `verdictOf` */
+    row.same = row.verdict === "same";
     return row;
   });
   /* 夹具一般在返回前就被删了 ⇒ 数量必须**在删之前**数好带出去（否则打印时读到"?"——实测踩过一次） */
@@ -107,15 +122,19 @@ function main() {
     console.log("③ 部署口径：" + r.slimDir + "（" + r.slimCount + " 个数据文件；包清单 " + r.rows[0].lists.slim.length + " 个）");
     r.rows.forEach(x => {
       const f = y => (y.n == null ? "?" : y.n) + "/" + y.code;
-      console.log(["  " + x.suite, "本机 " + f(x.full), "未生成 " + f(x.bare), "部署 " + f(x.slim), x.same ? "一致✓" : "★不一致"].join("  |  "));
+      console.log(["  " + x.suite, "本机 " + f(x.full), "未生成 " + f(x.bare), "部署 " + f(x.slim),
+        x.verdict === "same" ? "一致✓" : (x.verdict === "allRed" ? "✗三态同红（与数据态无关）" : "★不一致（数据态相关）")].join("  |  "));
     });
-    const bad = r.rows.filter(x => !x.same);
-    console.log("\n套件数 " + r.rows.length + " · 三态一致 " + (r.rows.length - bad.length) + " · 不一致 " + bad.length);
-    bad.forEach(x => console.log("  ✗ " + x.suite + " 本机 " + x.full.n + "/" + x.full.code + " · 未生成 " + x.bare.n + "/" + x.bare.code + " · 部署 " + x.slim.n + "/" + x.slim.code +
+    const bad = r.rows.filter(x => !x.same), allRed = bad.filter(x => x.verdict === "allRed"), mis = bad.filter(x => x.verdict === "mismatch");
+    console.log("\n套件数 " + r.rows.length + " · 三态一致 " + (r.rows.length - bad.length) + " · 数据态相关不一致 " + mis.length +
+      " · **三态同红** " + allRed.length + "（与数据态无关 —— 先看套件自己那份 why）");
+    mis.forEach(x => console.log("  ✗ " + x.suite + " 本机 " + x.full.n + "/" + x.full.code + " · 未生成 " + x.bare.n + "/" + x.bare.code + " · 部署 " + x.slim.n + "/" + x.slim.code +
       " ⇒ 原因：" + [["本机", x.full], ["未生成", x.bare], ["部署", x.slim]].filter(y => y[1].code !== 0 || y[1].n == null).map(y => y[0] + "：" + (y[1].why || "（没记到原因）")).join(" ／ ")));   /* ★ N223：不一致时必须给**原因**，不能只给一个数 */
+    allRed.forEach(x => console.log("  ✗ " + x.suite + " 三态**同因**：项数都是 " + x.full.n + "、退出码都是 " + x.full.code +
+      " ⇒ **不是**三态不一致（数据态无关）：先修这份 why —— " + String(x.full.why || "（没记到原因）").slice(0, 200)));
   }
   process.exit(r.same ? 0 : 1);
 }
 /* ★ N248：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**跑套件之前**。 */
 if (require.main === module) { const KNOWN = ["--json", "--keep", "--slim", "--suites", "--help", "-h"]; const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node scripts/three_state_survey.js [--suites=a,b] [--slim=<真部署目录>] [--keep=N] [--json]"); if (_g.exit !== null) process.exit(_g.exit); main(); }
-module.exports = { runSuite, buildFixture, fixtureFileLists, survey };
+module.exports = { runSuite, buildFixture, fixtureFileLists, survey, verdictOf };

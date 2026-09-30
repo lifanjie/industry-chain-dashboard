@@ -159,6 +159,35 @@ chk("★ N223：跑不起来的套件必须把**原因**带出来（`why` 非空
   rBad223.code !== 0 && whyOk223(rBad223) && whyOk223({ code: 1, out: "", why: "exit 1 · Error: Cannot find module 'x'" }) && !whyOk223({ code: 1, out: "" }),
   "code=" + rBad223.code + " / why=" + String(rBad223.why).slice(0, 150));
 
+/* ★ N284：普查工具的**三态结论要分三档** —— 旧标签只有「一致✓ / ★不一致」，于是两种形态被读错：
+ *   ① 「**三态同因红**」（项数相同、退出码相同且非 0 ⇒ 与数据态**无关**，多半是代码/测试本身红了）被印成「★不一致」
+ *      ⇒ 读的人去比对三态差异、白找数据态的锅（2026-10-01 实测：25 套里那 2 套正是我当时改了一半的代码）；
+ *   ② 旧 `same` 判据**不查本机退出码**（只看 `bare.code===0 && slim.code===0`）⇒「本机红、另两态绿且项数相同」
+ *      会被印成「一致✓」，与本工具抬头写的判据「三态项数逐个相等**且都 exit 0**」自相矛盾。
+ *   判据落在**纯函数** `verdictOf()` 上（人看面与 `--json` 的行都用它），另加一次**真 survey**（拿最便宜的那个套件三态跑）证明接线。 */
+const V284 = TSS.verdictOf;
+const oldSame284 = (a, b, c) => b.n === a.n && b.code === 0 && c.n === a.n && c.code === 0;   /* 旧判据（照抄源码语义），只为负向对照 */
+chk("★ N284：`verdictOf()` 三档分得清 —— 三态都绿且项数相等 ⇒ `same`；三态**同因红**（项数同、退出码同且非 0）⇒ `allRed`；" +
+  "「本机红 / 另两态绿」与「项数不等」⇒ `mismatch`（旧判据会把前者印成一致、把 `allRed` 印成不一致）",
+  V284({ n: 5, code: 0 }, { n: 5, code: 0 }, { n: 5, code: 0 }) === "same" &&
+  V284({ n: 5, code: 1 }, { n: 5, code: 1 }, { n: 5, code: 1 }) === "allRed" &&
+  V284({ n: 5, code: 1 }, { n: 5, code: 0 }, { n: 5, code: 0 }) === "mismatch" &&
+  V284({ n: 5, code: 0 }, { n: 4, code: 0 }, { n: 5, code: 0 }) === "mismatch" &&
+  V284({ n: null, code: 1 }, { n: null, code: 1 }, { n: null, code: 1 }) === "mismatch",   /* 解析不出 ≠ 同因红（那是另一种失败） */
+  "三档 = " + [V284({ n: 5, code: 0 }, { n: 5, code: 0 }, { n: 5, code: 0 }), V284({ n: 5, code: 1 }, { n: 5, code: 1 }, { n: 5, code: 1 }),
+    V284({ n: 5, code: 1 }, { n: 5, code: 0 }, { n: 5, code: 0 })].join("/"));
+chk("★ N284 负向（守卫不许空转）：把**旧判据**喂进同一批判据必须露馅 —— 本机红/另两态绿时旧判据判「一致」而新判据判 `mismatch`；三态同红时旧判据判「不一致」而新判据判 `allRed`",
+  oldSame284({ n: 5, code: 1 }, { n: 5, code: 0 }, { n: 5, code: 0 }) === true &&
+  V284({ n: 5, code: 1 }, { n: 5, code: 0 }, { n: 5, code: 0 }) !== "same" &&
+  oldSame284({ n: 5, code: 1 }, { n: 5, code: 1 }, { n: 5, code: 1 }) === false &&
+  V284({ n: 5, code: 1 }, { n: 5, code: 1 }, { n: 5, code: 1 }) === "allRed",
+  "旧判据：本机红⇒" + oldSame284({ n: 5, code: 1 }, { n: 5, code: 0 }, { n: 5, code: 0 }) + " / 三态同红⇒" + oldSame284({ n: 5, code: 1 }, { n: 5, code: 1 }, { n: 5, code: 1 }));
+const sv284 = TSS.survey({ suites: ["test/test_sina_flow.js"], bare: bare, slim: slim, keep: true });
+chk("★ N284（端到端 · 真 survey）：`survey()` 的每一行都必须带 `verdict`，且**三态都绿的那个套件**必须落在 `same`（接线：`main()` 的标签与汇总都读它）",
+  !!sv284 && sv284.rows.length === 1 && sv284.rows[0].verdict === "same" && sv284.rows[0].same === true && sv284.same === true &&
+  /verdict/.test(fs.readFileSync(path.join(ROOT, "scripts", "three_state_survey.js"), "utf8")),
+  "verdict=" + (sv284 && sv284.rows[0] && sv284.rows[0].verdict) + " · 项数 " + (sv284 && sv284.rows[0] && sv284.rows[0].full.n));
+
 fs.rmSync(bare, { recursive: true, force: true }); fs.rmSync(slim, { recursive: true, force: true });
 console.log("\n========================================================");
 if (fail) { console.log("✗ 失败 " + fail + " 项（通过 " + pass + " 项）"); process.exit(1); }
