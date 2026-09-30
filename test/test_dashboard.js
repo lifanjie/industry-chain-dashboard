@@ -1876,11 +1876,36 @@ section("8l. 服务端主动告警（E2-5）+ Web Push 推送（E4-4）");
    *   键文件因此被所有进程共享、还会被非原子 `writeFileSync` 半写。 */
   const pushOther = fs.mkdtempSync(path.join(require("os").tmpdir(), "dshtest-push-key-"));
   Push.init(pushOther);
-  const kfOther = Push.KEY_FILE(), otherList = fs.readdirSync(pushOther);
-  chk("★ N238：`init(dir)` 生效 —— `KEY_FILE()` 落在**传入的那个目录**里、键就写在那儿，且不留 `.tmp*` 残渣（改前恒用 `DATA`：这条为假）",
-    path.dirname(kfOther) === pushOther && fs.existsSync(kfOther) && otherList.filter(f => /^vapid_keys\.json$/.test(f)).length === 1 &&
-    otherList.every(f => !/\.tmp\d+$/.test(f)) && Push.unb64u(JSON.parse(fs.readFileSync(kfOther, "utf8")).privateKey).length === 32,
-    "KEY_FILE=" + kfOther + " / 传入=" + pushOther + " / 目录里=" + JSON.stringify(otherList));
+  const kfOther = Push.KEY_FILE();
+  /* ★ N268：**与旁边那条（N244）同款纪律** —— 这条守卫在 2026-09-30 的全门里**偶发红过 1 次**（522/523，重跑即绿），
+   *   而它的 detail 只印 `KEY_FILE` / 传入目录 / 目录清单、**不印新键长度** ⇒ 事后**判不了是哪一半红的**（只能靠猜）。
+   *   N244 当年给它旁边那条补的正是这两件事：① 最多轮询 **1 秒**（Windows 上 rename 会被 AV/占用短暂挡住、半写的现场会自己稳定）；
+   *   ② detail **逐项印**。**判据一个字没放松**（五个子条件原样），只把"读一次就定生死"换成"给它一秒到位"、把子条件拆开印。
+   *   唯一实现：下面这个**纯读**小函数（判据与 detail 都调它）。 */
+  const keyState268 = (dir, kf) => {
+    const out = { dir: dir, keyFile: kf, dirnameOk: path.dirname(kf) === dir, exists: false, same: 0, list: [], tmp: [], privLen: null, err: null };
+    try {
+      out.list = fs.readdirSync(dir);
+      out.same = out.list.filter(f => /^vapid_keys\.json$/.test(f)).length;
+      out.tmp = out.list.filter(f => /\.tmp\d+$/.test(f));
+      out.exists = fs.existsSync(kf);
+      if (out.exists) out.privLen = Push.unb64u(JSON.parse(fs.readFileSync(kf, "utf8")).privateKey).length;
+    } catch (e) { out.err = String((e && e.message) || e); }
+    return out;
+  };
+  const ok268 = (s) => s.dirnameOk && s.exists && s.same === 1 && !s.tmp.length && s.privLen === 32 && !s.err;
+  let st268 = keyState268(pushOther, kfOther);
+  for (let i = 0; i < 20 && !ok268(st268); i++) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50); st268 = keyState268(pushOther, kfOther); }
+  chk("★ N238：`init(dir)` 生效 —— `KEY_FILE()` 落在**传入的那个目录**里、键就写在那儿，且不留 `.tmp*` 残渣（改前恒用 `DATA`：这条为假）（★ N268：轮询 ≤1 秒 + **逐项印**，判据没放松）",
+    ok268(st268),
+    "dirnameOk=" + st268.dirnameOk + " · 存在=" + st268.exists + " · 同名文件数=" + st268.same + " · 私钥长度=" + JSON.stringify(st268.privLen) +
+    " · .tmp=" + JSON.stringify(st268.tmp) + " · 目录=" + JSON.stringify(st268.list) + (st268.err ? " · err=" + st268.err : ""));
+  const empty268 = fs.mkdtempSync(path.join(require("os").tmpdir(), "dshtest-push-empty-"));
+  const stEmpty = keyState268(empty268, path.join(empty268, "vapid_keys.json"));
+  chk("★ N268 负向（守卫不许空转）：同一个状态函数在**空目录**上必须逐项报「没有」（`exists:false` / 同名 0 / 私钥长度 null）—— 证明新 detail 真能分辨是哪一半红，而不是一句恒真的套话",
+    stEmpty.exists === false && stEmpty.same === 0 && stEmpty.privLen === null && !stEmpty.tmp.length && !ok268(stEmpty),
+    "空目录 ⇒ " + JSON.stringify({ exists: stEmpty.exists, same: stEmpty.same, privLen: stEmpty.privLen }));
+  try { fs.rmSync(empty268, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
   fs.writeFileSync(path.join(pushOther, "vapid_keys.json"), "{\"publicKey\":\"AAAA\",\"privateKey\":\"BBBB\"}", "utf8");
   Push.init(pushOther);
   /* ★ N244：**判据要轮询到位、失败时还得说得清哪一半没过** —— 这条守卫在 2026-09-30（第 199 轮）的全门里偶发红过 1 次
