@@ -52,7 +52,7 @@ section("1. 时钟一致（方案 O2 的判据）：三种 `meta.today` ⇒ 同�
   const label = "★ N312：同一份行情下，`meta.today` 取（快照交易日 / 本机今天 / 次日）⇒ `lsPool` 与 `lsTurn` **逐只相同**";
   const neg = "★ N312 负向（守卫不许空转）：这一轮**真算出了**名单（`lsPool` 非空）⇒ 上面那条不是拿空集对空集";
   const wLabel = "★ N316：报价变新（快照价 ×1.01）时，**两个「非末根日」的时钟**（本机今天 / 次日）彼此仍同解";
-  const wNeg = "★ N316（**记录已知分歧 —— 这不是期望行为**）：报价变新、而 `snap.date` 仍 == 日线末根时，「按快照日」与「按本机日」**会分叉**：`liveBarState` 先按 `today === last` 短路成「日线已含当日」（不补那一根），前端按本机日则走到「报价变了 ⇒ 补一根」。⇒ **O2 落地（前端改吃服务端 `snapDay`）或服务端改 `effectiveSnapDay` 时必须一起改这条**";
+  const wNeg = "★ N316：`liveBarState` 对「哪一天」是**单点敏感**的 —— 同一个 `today` 只要等于日线末根就短路成「日线已含当日」、**不再比报价**（合成 ×1.01 实测差 40 只）。⇒ 「今天是哪天」必须由一条规则统一：前端按本机日、服务端 **★ N317 起在报价已变时也按本机日**（端到端同解见下面 §6）";
   const dLabel = "★ N316：真实漂移的**计数口径**与 `signals_core.snapHasNewQuote()` 同口径（1e-9 逐只比价）—— 断言的是「两套实现一致」，不是「必须为 0」（后者是数据态相关的）";
   if (!has("daily_bars.js") || !has("market_latest.json")) {
     /* ⚠ 五条断言都要登记（判不了也登记）：少登记一条，运行期项数就会随数据状态掉，
@@ -219,6 +219,33 @@ section("5. 落后的**成因**：链跑记录里这一步的状态要出现在�
       const s = fs.readFileSync(path.join(ROOT, "server.js"), "utf8");
       return /out\.chain = \(\(\) => \{/.test(s) && /chain_last_run\.json/.test(s) && /picks: st\.picks \|\| null/.test(s);
     })());
+})();
+
+/* ── ⑥ 服务端「今天」的判据（★ N317） ──────────────────────────────────── */
+section("6. 服务端「今天」的判据（★ N317）：`snap.date` == 日线末根**且报价已变** ⇒ 不许再说「日线已含当日」");
+(function () {
+  const LS = require(path.join(ROOT, "src", "core", "leftside_core.js"));
+  const LAST = "2020-01-02";   /* 固定的**过去**合成交易日 ⇒ 断言不含时间依赖（本仓的"时间依赖断言"是要修的一类缺陷） */
+  const mkBar = () => ({ c: new Array(61).fill(10), v: new Array(61).fill(1000), ld: LAST });
+  const bars = { "600001": mkBar(), "600002": mkBar() };
+  const stocks = [{ code: "600001", name: "甲", seg: "s" }, { code: "600002", name: "乙", seg: "s" }];
+  const mkCtx = price2 => ({
+    bars: bars, meta: { last: LAST, calendarLast: LAST }, stocks: stocks, grades: {}, char: null, n: 2,
+    snap: { date: LAST, dateSrc: "quote", ts: LAST + "T15:00:00+08:00",
+      stocks: { "600001": { name: "甲", price: 10, chg: 0, vol: 1000, amount: 1e8, mainFlow: 0 },
+        "600002": { name: "乙", price: price2, chg: 0, vol: 1000, amount: 1e8, mainFlow: 0 } } }
+  });
+  const A = LS.compute(mkCtx(10)), B = LS.compute(mkCtx(10.2));
+  const d = new Date();
+  const localYmd = d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate());
+  chk("★ N317（今天这条正常路径不许被改）：`snap.date` == 末根 **且报价与末根相同** ⇒ 仍认「日线已含当日」（todayUsed = 末根、fresh = true）",
+    !A.error && String(A.todayUsed) === "20200102" && A.staleness.fresh === true && /下一个交易日开盘/.test(A.staleness.note || ""),
+    JSON.stringify(A.staleness));
+  chk("★ N317：`snap.date` == 末根 **但报价已变** ⇒ 改按**本机日**算（与前端 `todayStr()` 同一口径）—— 旧实现在这里会说「日线已含当日」",
+    !B.error && String(B.todayUsed) === localYmd && B.staleness.fresh === false && /今天开盘/.test(B.staleness.note || ""),
+    JSON.stringify(B.staleness));
+  chk("★ N317 负向（守卫不许空转）：两种输入必须给出**不同**的 `todayUsed`（否则这条分支根本没被走到）",
+    String(A.todayUsed) !== String(B.todayUsed), "A=" + A.todayUsed + " / B=" + B.todayUsed);
 })();
 
 console.log("\n" + "=".repeat(56));

@@ -698,3 +698,37 @@ O5 把四个**已预注册**的规则候选（`pmom`·`auto/mr1/mom14`·中线 `
   两条命令进 check 集合；断言站点 `test_dashboard 570→577`、`test_positions_store 46→75`、新增两套 27 / 22），
   **没有任何变松** ⇒ 它是"记录既成事实"的正当动作（§五百零七 还原它反而毁掉了别人未提交的活，这次按"逐路径 add +
   如实记账"处理）。
+
+## 五百一十一、服务端侧的「今天」：报价变了就不许再说「日线已含当日」（N317）（2026-10-01）
+
+**触发**：目标第 8 轮，修 ★ N316 量出来的那个分叉。分叉那一侧**前端是对的**（它补上了新报价），
+服务端 `effectiveSnapDay()` 停在 `raw === lastBarDay` 的短路里 ⇒ 同一只票的两枚徽章会不同（合成再现差 **40 只**）。
+
+- 改动面：`src/core/leftside_core.js` 的 `effectiveSnapDay()` —— 那一支**不再无条件短路**，先看
+  `Signals.snapHasNewQuote(ctx.bars, sm.stocks)`（与 `lsState` 共用同一个 1e-9 比价判据）：
+  报价没变 ⇒ 仍认「日线已含当日」（**与旧实现逐字一致**；今天的数据实测 `snapHasNewQuote=false` ⇒ 生产路径不变）；
+  报价**真的变了** ⇒ 按 `TZ.ymdLocal()` 算（与前端 `todayStr()` 同一口径）⇒ 两端同解，且都保住"新报价补一根"。
+  ⚠ 本机日恰等于末根时（同一天更晚的一份快照）结果与旧实现一致 —— 那时前端也是 `sameDay`、两边都不补。
+- **O2 的判据随之改判**：原方案"前端改吃服务端 `snapshot.date`"**不要再执行** —— `snapshot.date` 在分叉场景里
+  正是**过时的那一份**；要统一的只是"取本机日"这条规则（现在前端/服务端各取一次、口径相同但不是同一份代码）。
+  计划与批注已写进 `docs/生成规则与时机优化方案.md` §4-O2 与 §2.6。
+- 判据（`test/test_badge_clock.js` §6，新增 3 条，**全用合成 ctx、零时间依赖** —— 固定合成交易日 `2020-01-02`）：
+  ① 报价没变 ⇒ `todayUsed = 末根`、`fresh=true`、文案「下一个交易日开盘」（正常路径不许被改）；
+  ② 报价变了 ⇒ `todayUsed = 本机日`、`fresh=false`、文案「今天开盘」（旧实现在这里会说「日线已含当日」）；
+  ③ 负向：两种输入必须给出**不同**的 `todayUsed`（否则分支没被走到）。套件 **23 → 26 项**。
+- 门禁：`test_dashboard` ✓542（含 `effectiveSnapDay` 的 4 条端到端）· `test_badge_clock` ✓26 ·
+  `test_data_state_counts` ✓25 · `test_picks --fast` ✓292 · `test_constraints` ✓107 · `acceptance` ✓16 ·
+  `lint`（6 条含约束门）· `constraints --check` · `check_requires` ✓ · `pack_deploy --check` ✓ 全绿。
+  ⚠ 本轮**改了选股链用到的 core**（`buildPack` 的 `pack.leftside`）⇒ 按纪律收尾跑了不带参数的全套 `test_picks.js`（见下）。
+- **全套 `test_picks.js`（≈28 分钟）：✓750 / ✗2，两项都与本轮无关**（逐项给判据）：
+  ① `§11` **数据包体积 229,841 B ≥ 预算 229,376 B（超 465 B）** —— `data/picks_data.js` 是 **2026-09-30 15:53:26**
+  生成的（早于本轮全部改动，本轮从未重生成数据包）⇒ 数据增长顶到预算，属**既有的数据驱动红**。按该断言自己的规矩
+  （"额度上调一律与**实测体积**绑定、不许悄悄放宽"）**要人拍板**：抬额度并写明实测理由，或砍一块证据。
+  ② `§11i5` 滚动评估 vs `shortPlan` auto 读数 `0.17% vs 0.15%` —— **A/B 验过**：把 `leftside_core.js` 还原到 HEAD 后
+  单跑 `--only=11i5` **同样红**（同一串读数），且这一条是选股面板/滚动前进的口径对齐、与 `leftside` 无关 ⇒ 既有红。
+- ⚠ **一条操作教训（本轮真踩到）**：A/B 时用 PowerShell `>` 存 `git diff` 的补丁（PS 5.1 默认写 **UTF-16**）⇒
+  `git apply` 报 `No valid patches`，而中途的 `git checkout --` 已把 N317 的改动**还原掉了**。已按编辑记录**原样恢复**，
+  并用 `test_badge_clock` ✓26 + `test_dashboard` ✓542 + `lint` 复验。**下次要么用 `git stash`，要么
+  `git diff … | Out-File -Encoding utf8`**（本仓的老坑：中文文件与编码）。
+- **仍未做（要人点头）**：前端三件里只剩两件 —— **O1 界面标注**与 **O4 文案**（O2 已按上面的改判处理掉）；
+  外加上面那两条既有红（数据包预算要拍板）。

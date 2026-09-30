@@ -62,7 +62,12 @@ function effectiveSnapDay(ctx) {
   const raw = (raw0 && /^\d{8}$/.test(raw0))
     ? raw0.slice(0, 4) + "-" + raw0.slice(4, 6) + "-" + raw0.slice(6, 8) : raw0;
   if (!raw) return { day: lastBarDay || null, why: "无快照日期 → 按日线末根" };
-  if (raw === lastBarDay) return { day: raw, why: "快照交易日 == 日线末根（收盘后口径）" };
+  /* ★ N317：这一支**不再无条件短路** —— 快照自报"还是末根那天"、但报价**真的变了**时，"日线已含当日"是假话
+   * （前端按本机日会补一根、服务端不补 ⇒ 同一只票两枚徽章不同；合成再现差 40 只）。判据与 `lsState` 共用
+   * `Signals.snapHasNewQuote`；报价没变时行为与旧实现逐字一致。来历见 `docs/roadmap.md` §五百一十一。 */
+  if (raw === lastBarDay) return Signals.snapHasNewQuote(ctx.bars, sm.stocks)
+    ? { day: TZ.ymdLocal(), why: "快照交易日 == 日线末根，但报价已变（新时段/迟到成交）⇒ 按本机日补一根（与前端同一口径）" }
+    : { day: raw, why: "快照交易日 == 日线末根且报价与末根相同（收盘后口径）" };
   /* `dateSrc === "tradingDayOf"` 是"一张票都没抓到时的日历兜底"，周末能算对、**节假日会算错** ⇒ 不信它 */
   const trusted = !!(sm.date && sm.dateSrc !== "tradingDayOf");
   if (trusted) return { day: raw, why: "行情自带交易日（dateSrc=" + (sm.dateSrc || "未标") + "）" };
