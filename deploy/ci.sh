@@ -111,6 +111,7 @@ run "待人工清单形态"  node test/test_loop_manual_cli.js
   run "期货套件"        node test/test_futures.js
   run "AI 接口套件"     node test/test_ai.js
   run "拆分接线套件"    node test/test_picks_split.js
+  run "徽章时机守卫"    node test/test_badge_clock.js
   run "运行期断言数"    node scripts/assert_counts.js
   run "数据状态项数不变" node test/test_data_state_counts.js
 fi

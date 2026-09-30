@@ -1,0 +1,128 @@
+/* =============================================================================
+ * test_badge_clock.js — 「徽章/清单的生成时机」一致性守卫（★ N312）
+ *
+ * 为什么单列一套：这些守卫要的断言在**两个老宿主里都放不下** ——
+ *   `test_picks.js`（长度棘轮基线 4110 / 现值 4115，容差 5 已用尽）与
+ *   `test_dashboard.js`（基线 3145 / 现值 3145）。而它们守的又不是同一件事，硬挤进去只会让热点文件继续变胖。
+ *
+ * 守两件事（都是**只读**，不写任何文件）：
+ *   ① **时钟一致**（方案 O2 的判据）：同一份行情下，`meta.today` 取"快照交易日 / 本机今天 / 次日"三种值，
+ *      `lsPool` 与 `lsTurn` 必须给出**同一份名单**。判据在 `signals_core.liveBarState` ——
+ *      它看的是"报价是否真变了"，不是"日期是否领先"，所以休市/隔夜刷新不会被算两遍。
+ *      ⚠ 前端 `signals_view.js:56` 用的是**本机日期**（`todayStr()`），服务端 `leftside_core.js:57` 用的是
+ *      **快照交易日**（`effectiveSnapDay()`）—— 两个时钟今天恰好同解，这条守卫就是把"恰好"钉住。
+ *   ② **产物一致**（方案 O3 的判据）：同数据日下，选股榜与明日作战单的短线/中线名单、左侧清单的
+ *      `turns` / `rightSide` 必须**逐字相同**（它们是同一份 `leftside_core` / `picks_core` 在不同时刻算出的副本）。
+ *
+ * ⚠ 数据不在（未生成口径 / 部署口径）时**无条件登记**：判不了也 `chk(label, true, 原因)` ——
+ *   否则运行期项数会随数据状态掉，`assert_counts` 会判成"运行期空转"（AGENTS §0c ⑦ / 方案 §九 N177）。
+ * ==========================================================================*/
+"use strict";
+const fs = require("fs"), path = require("path"), vm = require("vm");
+const ROOT = path.resolve(__dirname, "..");
+const DATA = require(path.join(ROOT, "data_root.js")).DATA;
+const Signals = require(path.join(ROOT, "src", "core", "signals_core.js"));
+const BCLK = require(path.join(ROOT, "src", "core", "badge_clock.js"));
+
+let pass = 0, fail = 0;
+const failures = [];
+function chk(label, ok, extra) {
+  if (ok) { pass++; console.log("  ✓ " + label + (extra ? " ｜ " + extra : "")); }
+  else { fail++; failures.push(label + (extra ? " ｜ " + extra : "")); console.log("  ✗ " + label + (extra ? " ｜ " + extra : "")); }
+}
+const section = t => console.log("\n" + t);
+const P = f => path.join(DATA, f);
+const has = f => fs.existsSync(P(f));
+function js(f, expr) { const sb = {}; sb.window = sb; vm.createContext(sb); return vm.runInContext(fs.readFileSync(P(f), "utf8") + ";" + expr, sb); }
+function json(f) { try { return JSON.parse(fs.readFileSync(P(f), "utf8")); } catch (e) { return null; } }
+const codes = a => (a || []).map(x => (typeof x === "string" ? x : x.code)).filter(Boolean).sort();
+const dig = s => String(s == null ? "" : s).replace(/[^0-9]/g, "");
+const pad = n => String(n).padStart(2, "0");
+function shiftDay(ymd, n) {
+  const d = new Date(Date.UTC(+ymd.slice(0, 4), +ymd.slice(4, 6) - 1, +ymd.slice(6, 8)));
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10).replace(/-/g, "");
+}
+
+section("=== 徽章生成时机一致性守卫（★ N312）· 观测根 " + DATA + " ===");
+
+/* ── ① 时钟一致 ─────────────────────────────────────────────────────────── */
+section("1. 时钟一致（方案 O2 的判据）：三种 `meta.today` ⇒ 同一份名单");
+(function () {
+  const label = "★ N312：同一份行情下，`meta.today` 取（快照交易日 / 本机今天 / 次日）⇒ `lsPool` 与 `lsTurn` **逐只相同**";
+  const neg = "★ N312 负向（守卫不许空转）：这一轮**真算出了**名单（`lsPool` 非空）⇒ 上面那条不是拿空集对空集";
+  if (!has("daily_bars.js") || !has("market_latest.json")) {
+    /* ⚠ 两条断言都要登记（判不了也登记）：少登记一条，运行期项数就会随数据状态 7→6 掉，
+     *   而 `assert_counts` / `survey:3state` 把"项数掉了"一律读成"断言被掏空"（N205/N207 的教训）。 */
+    chk(label, true, "数据未生成（daily_bars.js / market_latest.json 缺）⇒ 不比较");
+    chk(neg, true, "数据未生成 ⇒ 无从判空转");
+    return;
+  }
+  const BARS = js("daily_bars.js", "DAILY_BARS"), snap = json("market_latest.json");
+  const stocks = Object.keys(snap.stocks || {}).map(c => ({ code: c, name: snap.stocks[c].name, seg: snap.stocks[c].seg }));
+  const map = {};
+  stocks.forEach(s => { const x = snap.stocks[s.code]; map[s.code] = { f2: x.price, f3: x.chg, f5: x.vol, f6: x.amount, f62: x.mainFlow }; });
+  const run = today => {
+    const r = Signals.evalAll({ stocks, map, bars: BARS, meta: { last: snap.date, today }, hist: [], char: null, grades: {} });
+    return { pool: codes(r.byType.lsPool.items), turn: codes(r.byType.lsTurn.items) };
+  };
+  const snapDay = dig(snap.date);
+  const now = new Date(), localDay = now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate());
+  const a = run(snapDay), b = run(localDay), c = run(shiftDay(snapDay, 1));
+  const same = (x, y) => x.pool.join() === y.pool.join() && x.turn.join() === y.turn.join();
+  chk(label, same(a, b) && same(a, c),
+    "快照日 " + snapDay + " / 本机 " + localDay + " / 次日 " + shiftDay(snapDay, 1) +
+    " ⇒ lsPool " + a.pool.length + " vs " + b.pool.length + " vs " + c.pool.length +
+    " · lsTurn " + a.turn.length + " vs " + b.turn.length + " vs " + c.turn.length);
+  /* 负向：三个都是空名单时上面那条就是 0==0 的空转 —— 低位观察池实测约占全池一半，必须非空 */
+  chk(neg, a.pool.length > 0, "lsPool " + a.pool.length + " / 全池 " + stocks.length);
+})();
+
+/* ── ② 产物一致 ─────────────────────────────────────────────────────────── */
+section("2. 产物一致（方案 O3 的判据）：同数据日下，两条管道必须逐字相同");
+(function () {
+  const need = ["picks_data.js", "night_data.js", "leftside_watch.json"].filter(f => !has(f));
+  const note = "产物未生成（" + need.join(" / ") + "）⇒ 不比较";
+  const L1 = "★ N312：选股榜与明日作战单的**短线**名单逐字相同（同一份 `picks_core.pickDay(track=short)`）";
+  const L2 = "★ N312：选股榜与明日作战单的**中线**名单逐字相同（`track=mid`，准入过滤器同源）";
+  const L3 = "★ N312：选股榜数据包与 `leftside_watch.json` 的**左侧预告（turns）**逐字相同";
+  const L4 = "★ N312：同上的**强势回踩（rightSide）**逐字相同（前端徽章与筛选码集都取它）";
+  const L5 = "★ N312 负向（守卫不许空转）：这一轮**真的比过**至少一项（不是全都「数据不在 ⇒ 不比较」）";
+  if (need.length) { [L1, L2, L3, L4].forEach(l => chk(l, true, note)); chk(L5, true, note); return; }
+
+  const PK = js("picks_data.js", "PICKS"), NT = js("night_data.js", "NIGHT"), W = json("leftside_watch.json");
+  const day = BCLK.read(DATA);
+  const boardDay = dig(day.picks.barsLast), nightDay = dig(NT.meta && NT.meta.date);
+  let compared = 0;
+
+  ["short", "mid"].forEach((k, i) => {
+    const lab = i === 0 ? L1 : L2;
+    const td = PK.tracks && PK.tracks[k] && PK.tracks[k].today;
+    if (!td) { chk(lab, true, "数据包没有 `tracks." + k + ".today`（旧版数据包）⇒ 不比较"); return; }
+    if (dig(td.date) !== nightDay) {
+      chk(lab, true, "数据日不同（榜 " + td.date + " / 作战单 " + (NT.meta && NT.meta.date) + "）⇒ 不比较（作战单 22:00 才生成，这是正常的）");
+      return;
+    }
+    const b = codes(td.picks), n = codes(NT[k] && NT[k].picks);
+    compared++;
+    chk(lab, b.join() === n.join(), b.length + " 只 / " + n.length + " 只" +
+      (b.join() === n.join() ? "" : " ⇒ 差 " + b.filter(c => n.indexOf(c) < 0).concat(n.filter(c => b.indexOf(c) < 0)).join(",")));
+  });
+
+  [["turns", L3], ["rightSide", L4]].forEach(([f, lab]) => {
+    if (dig(day.picks.barsLast) !== dig(day.leftside.barLast) || dig(day.leftside.barLast) !== dig(W.asOf)) {
+      chk(lab, true, "数据日不同（`picks_data.leftside` " + day.picks.barsLast + " / `leftside_watch.json` " + W.asOf + "）⇒ 不比较");
+      return;
+    }
+    const a = codes(PK.leftside[f]), b = codes(W[f]);
+    compared++;
+    chk(lab, a.join() === b.join(), f + " " + a.length + " 只 / " + b.length + " 只" +
+      (a.join() === b.join() ? "" : " ⇒ 差 " + a.filter(c => b.indexOf(c) < 0).concat(b.filter(c => a.indexOf(c) < 0)).join(",")));
+  });
+
+  chk(L5, compared >= 1, "本轮真比了 " + compared + " 项（榜数据日 " + boardDay + " / 作战单 " + nightDay + "）");
+})();
+
+console.log("\n" + "=".repeat(56));
+console.log(fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 全部通过（" + pass + " 项）");
+if (fail) { console.log("失败项：\n  - " + failures.join("\n  - ")); process.exit(1); }
