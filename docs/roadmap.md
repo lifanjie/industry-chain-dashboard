@@ -732,3 +732,45 @@ O5 把四个**已预注册**的规则候选（`pmom`·`auto/mr1/mom14`·中线 `
   `git diff … | Out-File -Encoding utf8`**（本仓的老坑：中文文件与编码）。
 - **仍未做（要人点头）**：前端三件里只剩两件 —— **O1 界面标注**与 **O4 文案**（O2 已按上面的改判处理掉）；
   外加上面那两条既有红（数据包预算要拍板）。
+
+## 五百一十二、把数据包的账量清楚并**无损瘦身** 7.0KB（N318）（2026-10-01）
+
+**触发**：目标第 9 轮。上一轮的全套 `test_picks.js` 有一条既有红：数据包 229,841 B ≥ 预算 229,376 B（超 465 B）。
+本轮先**量清楚这笔账**，再做**无损**瘦身 —— 不动预算、不删证据。
+
+- **分块实测**（探针：load `picks_data.js` 后逐顶层键 JSON 序列化计字节）：
+  `leftside` 38.7KB · `split` 34.6 · `ledger` 32.5 · `tracks` 23.2 · `promotion` 19.0 · `walkforwardAll` 14.8 ·
+  `ic` 9.9 · `shortPlan` 7.3 · `days` 6.8 · `regime` 4.8 · `charCheck` 4.5 ……（合计 227,637 B；文件头注释 +
+  `const PICKS = ` = 2,204 B）。
+- **找"没人读的字节"**：按"键名整词是否出现在 `public/` 源码里"扫一遍大块，再**逐条人工复核**（动态访问会漏判）：
+  · `regime.volSeries`（3.48KB）+ `regime.amountSeries`（0.35KB）—— **全仓零读者**（判据：
+    `grep -rn "volSeries|amountSeries"` 只剩 `picks_env.js:125/129` 两处**创建点**，src/public/test/docs 全无引用），
+    且是**可重算**的派生数据（`daily_bars.v` 与 `history/` 存档都还在）⇒ **删**。
+  · `split.byRegime`（4.33KB）**看着像死的，其实是活的**：`picks_boards.js` 用它算两套作战板的"状态规则/路由"
+    （浏览器读的是算出来的 `boards`，不读 `split.byRegime`），`test_picks` §5d 也断言它在包里 ⇒ **不删**。
+    这条正是"按引用搜"会踩的坑，记在这里。
+- **瘦身实测**：`picks_env.js` 删掉那两个字段后 `node --expose-gc --max-old-space-size=4096 src/core/picks_core.js --reexport`
+  ⇒ 数据包 **229,841 → 222,331 B（217KB）**，预算 229,376 B 下**余量 7,045 B**；`regime` 块 4.8 → 0.92KB。
+  更新一次不会重生成数据包的下一步：链跑时本来就会重算。
+- **验（数据可信）**：新包与原包**逐块同构**（`meta.barsLast=2026-09-30` · 短线 picks 10 只 · `days` 74 日 ·
+  `leftside.turns` 24 · `rightSide` 3 · `filterCodes.rightSide` 3 码）；且 `test_badge_clock` §2 的**跨产物守卫**
+  （`picks_data.leftside` vs `leftside_watch.json` 的 turns/rightSide 逐字相同）**照样绿** ⇒ 重生成没有把包算歪。
+  ⚠ 上一轮那条 `§11i5` 红（`walkforward 0.17% vs shortPlan 0.15%`）也一并**重生成后消失**（现在 `0.17% vs 0.17%`），
+  但**成因没有逐字段坐实**（旧包已被覆盖，见下面的教训）。已能排除与已知的两条：
+  ① **不是**"实时快照那一根 K"——`--export`（链用的就是这条路，带实时快照）实测同样给出 **0.17/0.17**；
+  ② **不是**筹码数据陈旧——`CFG.VARIANTS` 的 v2/auto/s1/mr1/mom14/pmom 只用 `pos/trend/vol/chain`（**不含** cyq 因子），
+  所以短线的 `shortPlan`/`walkforward` 与筹码无关。
+  剩下最可能的解释是**数据包早于 N309 的股票池更正**：包生成于 **09-30 15:47**，而 `data/presets.js` 在
+  **10-01 01:28** 才把 `301223` 换成 `300984`（池子里换了一只是能造出 0.02pp 的），
+  —— ⚠ 这条只是**假设**，本轮没有对拍证据。
+  同一个陈旧也解释了 `promotion` 块 19.0 → 15.6KB 的一部分（候选网格随池子/面板变），同样**未对拍**。
+- **验（数据可信）**：新包与原包**逐块同构**（`meta.barsLast=2026-09-30` · 短线 picks 10 只 · `days` 74 日 ·
+  `leftside.turns` 24 · `rightSide` 3 · `filterCodes.rightSide` 3 码）；且 `test_badge_clock` §2 的**跨产物守卫**
+  （`picks_data.leftside` vs `leftside_watch.json` 的 turns/rightSide 逐字相同）**照样绿** ⇒ 重生成没有把包算歪。
+- **判据与实测**：全套 `test_picks.js` **✓752 / ✗0**（上一轮 ✓750 / ✗2 ⇒ 两条红都清了；该次跑在 222,331 B 的
+  重生成包上）· 之后做 `--export`/`--reexport` 对照实验，最终落盘 **222,207 B（余量 7,169 B）**，复验
+  `--only=11` ✓60（体积那条过）· `--only=11i5` ✓13 · `test_badge_clock` ✓26 · `test_dashboard` ✓542 ·
+  `acceptance` ✓16 · `test_constraints` ✓107 · `data_state_counts` ✓25 · `constraints --check` · `checks_requires` ✓ ·
+  `pack_deploy --check` ✓ · `lint`（6 条）。
+- ⚠ 过程教训：**动数据产物之前先留一份**（`tools/data_snapshot.js`）—— 本轮直接 `--reexport` 覆盖了旧包，
+  想逐字段对拍 `promotion` 那 3.4KB 时已经没有基线可比（只能靠"读它的段落全绿"背书）。

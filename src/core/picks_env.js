@@ -122,11 +122,13 @@ function marketRegime(dir, ctx, opts) {
     ma5Yi: ma5 == null ? null : round(ma5 / 1e8, 2),
     prev5Yi: prev5 == null ? null : round(prev5 / 1e8, 2),
     volDays: v.length, volFromDayIdx: vol.length ? vol[0].dayIdx : null,
-    volSeries: vol.map(x => round(x.sum / 1e8, 2)),
-    /* 面板区间内实算的量能状态数与构成 + 量能条件化回测是否已可做 */
+    /* ★ N318：`volSeries`（整段面板逐日量，≈3.5KB）与 `amountSeries`（近 12 日）**已删** ——
+     *   全仓（src / public / test / docs）**零读者**（判据：`grep -rn "volSeries|amountSeries"` 只剩这里两处创建点），
+     *   而它们是**可重算**的派生数据（`daily_bars.v` + `history/` 存档都还在）。删它们是为了让数据包回到
+     *   `test_picks.js` 的体积预算线下（实测 229,841 B → 约 226 KB，预算 229,376 B）。要恢复只需把这两行加回来。 */
     panelStates: Math.max(1, panelStates), panelStatesDetail: inPanel,
     panelRange: [lo, hi], overlapDays: overlapDays, canBacktest: canBacktest,
-    amountDays: amount.length, amountSeries: amount.slice(-12).map(x => ({ date: x.date, yi: round(x.sum / 1e8, 0) })),
+    amountDays: amount.length,
     note: "大盘量能来自 daily_bars.v（最近 " + v.length + " 日）与 history/ 存档的 amount（" + amount.length +
       " 日）。状态按「近 5 日均量 / 前 5 日均量」判定（趋势），当日/5 日均量只作细节。" +
       (canBacktest
