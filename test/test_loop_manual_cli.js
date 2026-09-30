@@ -8,6 +8,8 @@
  *   切法按**关注点**：这里管「**发给人的那些字符串**对不对」（命令 vs 不是命令、说得出哪一步没成），
  *   ledger_facts 那套管「从盘上读到的台账事实」。
  *   ⚠ **只搬不移除**：节内逐字节照搬（只重编号节标题），站点与运行期项数不许掉。
+ *   ★ 之后它成了「**对外读数**的形态」这一族的总部（同一关注点，故留在这里而不是再拆一套）：
+ *   N263 证据包的「上一轮结论」要带失败详情 / N264 `--status` 两面截断要报数+点名 / N265 验证阶梯 `detail` 上限要自报截断。
  * ==========================================================================*/
 "use strict";
 const fs = require("fs"), os = require("os"), path = require("path");
@@ -383,6 +385,23 @@ const done116 = (async () => {
     jFew264.failedRounds[0].checksNote === null && jFew264.failedRounds[0].checks.length === 3 && jFew264.failedRounds[0].failedCount === 3 &&
     !/未列出/.test(tFew264) && /✗ 产物前进：index/.test(tFew264) && /✗ 产物前进：events/.test(tFew264) && /✗ 产物前进：bars/.test(tFew264),
     "checksNote=" + JSON.stringify(jFew264.failedRounds[0].checksNote) + " · 人看含未列出=" + /未列出/.test(tFew264));
+
+  sec("N265 · 验证阶梯 `detail` 的 400 字上限必须**自己说出来**（静默切掉 N261 的「另有 M 行未列」就等于没说）");
+  const VL265 = require(P("src", "core", "loop_verify_l1.js"));
+  const long265 = "很长的一段详情".repeat(120);                     /* 840 字 */
+  const clip265 = (s) => VL265.check("t", false, s).detail;
+  const pred265 = (d, orig) => /被截断/.test(d) && d.indexOf("原文 " + orig + " 字") >= 0;
+  chk("★ N265：840 字的 `detail` ⇒ 存下来必须**明说被截断**（原文 840 字 / 后 480 字没记 / 上限 400），而不是无声地只留 400 字；**≤400 字的详情必须逐字节原样**（不许为这次改动添噪声）",
+    pred265(clip265(long265), 840) && clip265("通过") === "通过" && clip265("x".repeat(400)).length === 400 && !/被截断/.test(clip265("x".repeat(400))),
+    "840 字 ⇒ 存 " + clip265(long265).length + " 字，尾部 " + clip265(long265).slice(-46));
+  chk("★ N265（真实形态 + 负向对照）：`verifyGate` 的红门详情（4 条长 ✗ 行 ⇒ 明文近 1000 字）落库后**必须带截断披露**、且**头部的行数**（N261 的「共 13 行」）仍在；把**旧写法**（`slice(0, 400)` 无标记）喂进同一个判据必须判失败",
+    (() => { const VR = require(P("src", "core", "loop_verify.js"));
+      const L = "  ✗ ★ N196/N197：test/test_loop_calendar.js 在两种「数据不全」下**项数都不变**且三态都 exit 0（64 项） ｜ 本机 64 项/exit 0 · ②未生成 解析不出/exit 1";
+      const out = ["✓ 全部通过（1 项）"].concat([L, L, L, L]).concat(Array.from({ length: 8 }, (_, i) => "  ✗ 断言 " + (i + 2) + " 红了")).concat(["✗ 失败 5 项（通过 20 项）"]).join("\n");
+      const d = VR.verifyGate({ root: ".", gateCmd: "npm run check", run: () => ({ code: 1, out: out }) }).checks[0].detail;
+      return /被截断/.test(d) && /共 13 行/.test(d);
+    })() && !pred265(long265.slice(0, 400), String(long265).length),
+    "旧写法（无标记）pred=" + pred265(long265.slice(0, 400), long265.length));
 
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
   H.done();

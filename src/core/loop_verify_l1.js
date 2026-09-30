@@ -19,7 +19,13 @@
  * ==========================================================================*/
 "use strict";
 
-const check = (name, ok, detail, hard) => ({ name: name, ok: !!ok, hard: !!hard, detail: String(detail == null ? "" : detail).slice(0, 400) });
+/* ★ N265：`detail` 的上限**必须自己说出来** —— 实测（2026-09-30）：L3 红门那种"4 条长 ✗ 行"的详情明文 **989 字**，
+ *   落台账时被**静默**切在 400（尾部断在半个词上 —— 实测尾串 `"xit 1 · ③部"`），N261 刚加进去的
+ *   「另有 M 行未列出」与「输出末 2 行」**一句都没留下** ⇒ 读的人以为"就这么多"，而这正是**唯一**该看清门红的时刻。
+ *   ⇒ 超限时留 360 字 + 明说**原文多少字 / 后多少字没记**（上限是 `CHECK_CAP`，不是"原文就这么短"）。 */
+const CHECK_CAP = 400;
+const clipDetail = (s) => (s.length <= CHECK_CAP ? s : s.slice(0, 360) + " …（⚠ **详情被截断**：原文 " + s.length + " 字，这一格上限 " + CHECK_CAP + " 字 ⇒ 后 " + (s.length - 360) + " 字**没记在任何地方**）");
+const check = (name, ok, detail, hard) => ({ name: name, ok: !!ok, hard: !!hard, detail: clipDetail(String(detail == null ? "" : detail)) });
 const idsOf = (diag) => ((diag && diag.issues) || []).map(i => i.id);
 const blockersOf = (diag) => ((diag && diag.issues) || []).filter(i => i.level === "blocker");
 
