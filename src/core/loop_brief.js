@@ -122,7 +122,12 @@ function dossier(obs, diag, meta) {
  *   四件事必须写清：① 第几轮 · ② `phase` · ③ **提交了 / 回滚了 / 留在工作树** · ④ 验证阶梯的结论
  *   （未过几条判据 + 点名最先没过的那条 + `codeOk`/`dataOk` 分档；没有需要验证的动作时照实说）。
  *   `rec` 缺 `phase`（第一轮 / 老台账）⇒ `null`（不许编）。
- *   ⚠ 本模块**零依赖**（§N30 的守卫：文件里不许出现 `require`）⇒ 只接记录、不查台账。 */
+ *   ⚠ 本模块**零依赖**（§N30 的守卫：文件里不许出现 `require`）⇒ 只接记录、不查台账。
+ *   ★ N263：**失败详情也要带上** —— 旧实现只印「最先没过「<名>」」，那一格的 `detail`（真正说明红在哪里的那句话）
+ *   **整句丢掉**：实测第 46 轮那种形态，交给 agent 的证据包里只剩「未过 1/4 条判据（最先没过「L3 npm run check」）」
+ *   ⇒ 读它的人**不知道红在什么上**、也没法据此动手（N39/N261 把人看面/台账补到了"哪条断言 + 几行"，这一格是
+ *   **交给 agent 的那份**还没补）。改：带上最先没过那条的 `detail`（>240 字截断并标 `…`）、写清**还有几条也没过**；
+ *   `detail` 缺失 ⇒ **照实说"没记"**（判不了 ≠ 没有）。 */
 function prevOutcome(rec) {
   if (!rec || !rec.phase) return null;
   const g = rec.git || {}, v = rec.verify || {};
@@ -130,8 +135,11 @@ function prevOutcome(rec) {
   let ver;
   if (v.applicable) {
     const all = v.checks || [], bad = all.filter(c => c.ok === false);
+    const f = bad[0], fd = f ? String(f.detail == null ? "" : f.detail) : "";
+    const fTxt = f ? (fd ? (fd.length > 240 ? fd.slice(0, 240) + "…" : fd) : "⚠ 这一格**没记** `detail` ⇒ 「红在哪」这一轮根本没记下来") : "";
     ver = (v.ok ? "判据全过" : "**未过 " + bad.length + "/" + all.length + " 条判据**" +
-      (bad.length ? "（最先没过「" + bad[0].name + "」）" : "")) +
+      (f ? "（最先没过「" + f.name + "」：" + fTxt + (bad.length > 1 ? "；另有 " + (bad.length - 1) + " 条也没过" : "") + "）"
+        : "（⚠ `ok:false` 而**逐条判据都是过** ⇒ 这一格**自相矛盾**：去读台账原记录，别把「未过 0 条」当成没事）")) +
       "（代码侧 " + (v.codeOk ? "过" : "**未过**") + " / 数据侧 " + (v.dataOk ? "过" : "**未过**") + "）";
   } else ver = "本轮没有需要验证的动作";
   return "第 " + rec.n + " 轮 `" + rec.phase + "` · " + keep + " · " + ver;

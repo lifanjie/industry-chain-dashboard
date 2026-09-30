@@ -335,6 +335,27 @@ const done116 = (async () => {
     /actMod\.manualHints\(plan\)/.test(CORE218) && /hints:\s*manualHints/.test(CORE218),
     /manualHints/.test(CORE218) ? "loop_core 里两处接线都在" : "loop_core 里**没有** manualHints");
 
+  /* =====================================================================
+   * N263. 证据包的「上一轮结论」必须带**失败详情**（只印「最先没过「X」」⇒ 交给 agent 的那份说不出红在哪）
+   *   实测（构造第 46 轮那种形态）：旧实现只印「未过 2/3 条判据（最先没过「L3 npm run check」）」——
+   *   那一格的 `detail`（「共 13 行带失败字样的输出 ｜ 另有 9 行未列」那句）**整句丢掉** ⇒ 读它的人/agent
+   *   不知道红在什么上、也没法据此动手（N39/N261 把人看面与台账补到了"哪条断言 + 几行"，这一格漏了）。
+   * =================================================================== */
+  sec("N263 · 证据包的「上一轮结论」要带**失败详情**：最先没过那条的 `detail` + 还有几条没过（旧写法把 detail 整句丢掉）");
+  const LB263 = require(P("src", "core", "loop_brief.js"));
+  const DET263 = "exit 1：共 13 行**带失败字样**的输出（⚠ 这是**匹配行数**，不是失败条数）：  ✗ test/test_loop_calendar.js 项数不一致 ｜ …另有 9 行未列出";
+  const rec263 = (checks) => ({ n: 46, phase: "failed", git: {}, verify: { applicable: true, ok: false, codeOk: false, dataOk: true, checks: checks } });
+  const po263 = LB263.prevOutcome(rec263([{ name: "L3 npm run check", ok: false, detail: DET263 }, { name: "L4 test_picks --fast", ok: false, detail: "exit 1" }, { name: "L1 issue 消失：health.warn", ok: true, detail: "不再出现" }]));
+  const pred263 = (s) => /最先没过「L3 npm run check」/.test(s) && /共 13 行/.test(s) && /另有 9 行未列出/.test(s) && /另有 1 条也没过/.test(s);
+  chk("★ N263：上一轮红门 ⇒ 证据包要带上**最先没过那条的 `detail`**（N261 补的「共 N 行 / 还有几行未列」正在里面）、写清**另有 1 条也没过**，且不许丢掉原来那四件事（第几轮 / `phase` / 提交还是回滚 / `codeOk`·`dataOk` 分档）",
+    pred263(po263) && /第 46 轮/.test(po263) && /未提交/.test(po263) && /未过 2\/3 条判据/.test(po263) && /代码侧 \*\*未过\*\* \/ 数据侧 过/.test(po263),
+    po263.slice(0, 136));
+  chk("★ N263 负向（守卫不许空转）：**旧写法**（只印「最先没过「X」」、`detail` 整句丢掉）喂进同一个判据必须判失败；`detail` 缺失 ⇒ 照实说**没记**（判不了 ≠ 没有）；`ok:false` 而逐条判据都是过 ⇒ 必须点出**自相矛盾**，不许读成「未过 0 条 = 没事」",
+    !pred263("第 46 轮 `failed` · 未提交 · **未过 2/3 条判据**（最先没过「L3 npm run check」）（代码侧 **未过** / 数据侧 过）") &&
+    /没记/.test(LB263.prevOutcome(rec263([{ name: "issue 消失：health.warn", ok: false }, { name: "存档可读天数不减少", ok: true }]))) &&
+    /自相矛盾/.test(LB263.prevOutcome(rec263([{ name: "L2 语法", ok: true, detail: "通过" }]))),
+    "旧写法 pred=" + pred263("第 46 轮 `failed` · 未提交 · **未过 2/3 条判据**（最先没过「L3 npm run check」）（代码侧 **未过** / 数据侧 过）"));
+
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
   H.done();
 })();

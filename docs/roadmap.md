@@ -15,7 +15,7 @@
 > · [docs/roadmap/2026-Q3-6.md](2026-Q3-6.md) —— 58 节（§二百零三 → §二百六十），2470 行
 > · [docs/roadmap/2026-Q3-7.md](2026-Q3-7.md) —— 59 节（§二百六十一 → §三百一十九），2485 行
 > · [docs/roadmap/2026-Q3-8.md](2026-Q3-8.md) —— 55 节（§三百二十 → §三百七十四），2491 行
-> · [docs/roadmap/2026-Q3-9.md](2026-Q3-9.md) —— 37 节（§三百七十五 → §四百一十一），1434 行
+> · [docs/roadmap/2026-Q3-9.md](2026-Q3-9.md) —— 44 节（§三百七十五 → §四百一十八），1688 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -28,267 +28,6 @@
 本轮目标：把看板从"信息齐全的盘面"推进到**"可回溯、可验证、会主动提醒"的决策台"**。
 
 ---
-
-## 四百一十二、`--status` 把「最近 10 轮里 9 轮 `blocked`」**归错因**了（N217）（2026-09-29）
-
-**怎么发现的**：这一轮先把 `npm run loop:status` 的「需要人工确认」那段整段读了一遍（运维 agent 每轮都读它）。那段写着：
-
-> 最近 10 轮里有 **9 轮 `blocked`**（有 blocker 而**它那一轮的动作被起点状态挡下**（起点脏 **3** 条 / git 读不到 0 条）—— **不是「没有可用动作」**）
-> …最近 10 轮里有 **3 轮**的代码/agent 动作被起点状态挡下（第 40、44、48 轮…）
-
-⇒ 前半句把 9 轮**全**算到"起点状态挡下"上，而同一段后半句又说只有 **3** 轮 —— **同屏自相矛盾**。
-（我在本会话前面几轮的汇报里也照着念过"9 轮 blocked（起点脏）"，可见它确实会误导人。）
-
-**独立核对**（探针直读台账原始字段；正确字段名是 `droppedByDirty` / `droppedGitUnsafe` / `unactionableBlockers`）：
-最近 10 轮里 9 轮 `blocked` —— 其中**起点状态挡下 3 轮**（40/44/48：`droppedByDirty` = 2/2/3、`plan` 为空），
-**另外 6 轮**（39/41/42/43/45/47）是"计划里只有 `agent.dossier`、`executed` 全是 `pending`"（等 agent / 等开闸）。
-按新写的 `blockedCause()` 分档实测：`start 3 / waiting 6 / none 0 / other 0` ✓ 与手工核对一致。
-
-**根因**：聚合句只渲染**最近那一轮**（`b1`）的成因，而前半句报的是**窗口内**的轮数 ⇒ 那个成因被读成了全窗口的成因。
-（这也解释了为什么同一段里还要有 N189 那条"3 轮"的独立句子 —— 两句话**各自都没错**，拼在一屏就互相打脸。）
-
-**修法**：`loop_ledger.js` 新增 `blockedCause(r)`（只认台账里已有的证据：`plan` 空且 drops>0 ⇒ 起点挡下；
-`executed` 里有 `pending/deferred/skipped` ⇒ 等待型；`plan` 空且无 drops ⇒ 真的没有可用动作；其余 ⇒ 其它），
-聚合句改成**先给窗口内的成因分档**（各自点名轮号）、**再讲最近那一轮的细节**。真台账实测新句：
-
-```
-最近 10 轮里有 9 轮 `blocked`（成因分档：起点状态挡下 3 轮（第 40、44、48）；计划里只有等待型动作（pending/deferred/skipped） 6 轮（第 39、41、42、43、45、47）
-⇒ 不是收敛、需要人/agent）。最近第 48 轮，blocker `health.error`：有 blocker 而**它那一轮的动作被起点状态挡下**（起点脏 3 条 / git 读不到 0 条）—— **不是「没有可用动作」**
-```
-
-**判据**：`test_loop_ledger_view.js` 新增两条 —— 4 轮两种成因各 2 ⇒ 分档必须点名 `起点状态挡下 2 轮（第 2、4）` 与
-`等待型动作 2 轮（第 1、3）`；**负向**：4 轮全是起点挡下 ⇒ 分档里不许再出现「等待型动作」（分档不是照抄上一句）
-⇒ 该套件 **98 → 100 项全通过**，且 N132/N143/N189/N195 四条老判据在新句形下**逐条仍绿**
-（新句形保留了它们断言的全部子句）。
-⚠ 行数棘轮：该套件未入基线 ⇒ **800 硬上限**，本轮一度到 **813**；把新增那段压缩（17 → 9 行）＋把 6 处「两句可并」的既有语句
-并回（`const x = …` + `fs.mkdirSync(x, …)` 之类）⇒ 落到 **800 整**，**一条断言都没删**。
-
-**还剩什么**：① CLI 级虚拟仓库那条待拍板；② `test_loop_ledger_facts.js` 800 行硬顶；③ `test_cyq.js` 手工档那 2 处数据条件 `skipCheck`；
-④ 上游数据侧不变。
-
-## 四百一十三、证据包 §三「待人工的命令」把「不是命令的等待项」整档丢了（N218）（2026-09-29）
-
-**怎么发现的**：这一轮按运维顺序读**最近那一份真证据包**（`data/loop_briefs/round-48.md`，写于 `2026-09-29T03:03:33Z`），逐段核对
-"它说的和现在的代码一不一样"。三处旧措辞（门禁探针那句、交易日判断那句、缺口命令那句）都已被 N211/N213/N215 修掉，属历史留档；
-但**第三节**印着：「## 三、待人工的命令（环路默认不执行的那些）」/「（无）」——
-而同一份证据包第二节里明明列着候选动作、台账第 48 轮的 `plan` 是 **3 条 `agent.dossier`**
-（本会话 `--dry` 复现：6 issues · blocker 0 · plan 3 条 `agent.dossier`；⚠ **退出码 0** —— 这一点我上一轮写错过一次，见本节末尾的更正）。⇒ §三 印「（无）」会被读成"没有待办"，
-真相是"有 3 件在等 agent / 等人"。
-
-**根因**：N113 把「能照抄的命令」与「不是命令的办法/在等谁」拆成两档（`manualCommands` / `manualHints`），
-但**证据包**——那份交给外部 agent 的输入——只渲染了命令档（`loop_core` 也只把 `manual` 递进去）。
-于是"计划里只有 `agent.*`（未配 `--agent-cmd`）"这类**最常见的等候态**在证据包里完全静音：
-人看面（`--dry` / `--once` 汇总）早就两档都印，只有这份机器输入漏了。
-这是 N150（证据包不带参数）/N186（不带上轮结论）/N202（不带本地服务）同一课的第四次：**人看面有、证据包没有 = 对 agent 等于没有**。
-
-**修法**（两处，各一行）：
-· `loop_core.js`：`const manual = actMod.manualCommands(plan), manualHints = actMod.manualHints(plan);` 并把 `hints: manualHints` 一起交给 `dossier()`
-（注释里同时点明这是「两档都给证据包」）；
-· `loop_brief.js` 第三节：命令档为空而提示档非空时印「（无**命令** —— 见下面那几条在等谁）」，再补
-「另外 N 条**不是命令**的等待项（照抄不了，是「办法 / 在等谁」）」逐条列出；两档都空时**仍是**「（无）」
-（不许为了新句形编一句"另外 0 条…"）。
-
-**实测新渲染**（夹具，`manual: []` + 1 条 `agent.dossier` 提示）：
-`## 三、待人工的命令（环路默认不执行的那些）` → `（无**命令** —— 见下面那几条在等谁）` →
-`另外 1 条**不是命令**的等待项（照抄不了，是「办法 / 在等谁」）：` → `- 配置 --agent-cmd 后由环路自动执行：agent.dossier —— 口径问题要人来判断`。
-
-**判据**：`test/test_loop_manual_cli.js` 新增一节三条 —— ①提示档非空 ⇒ §三 必须**同时**含「无**命令**」与「另外 1 条**不是命令**的等待项」
-（并含那句 `--agent-cmd` 说明）；②**负向**：两档都空 ⇒ 仍「（无）」且不含"不是命令"（守卫不许空转）；③**接线静态锁**：`loop_core` 必须同时有
-`actMod.manualHints(plan)` 与 `hints: manualHints`（渲染层单测绿 ≠ 真跑会带上提示档 —— 少了这条，第①②条可以全绿而真证据包照旧是空的）。
-⇒ 该套件 **28 → 31 项全通过**（340 行，317 → 340）；`node scripts/lint.js` ✓（6 条规则：`loop_brief.js` 187 行未入基线、
-`loop_core.js` 445 → 450 在容差内）；`node scripts/constraints.js --check` ✓（断言站点棘轮 31 个测试文件「全部未减少」）。
-
-**还剩什么**：① CLI 级虚拟仓库那条待拍板；② `test_loop_ledger_facts.js` / `test_loop_ledger_view.js` / `test_loop_report.js` 800 行硬顶；
-③ `test_cyq.js` 手工档那 2 处数据条件 `skipCheck`；④ 上游数据侧不变；
-⑤ **同一课在 JSON 机器面上还没补**（本轮实测）：`node scripts/loop.js --once --dry --json` 的整份输出里 `hints` 字样 **0 处**，
-`rounds[].manual` 只有命令档（`--agent-cmd` 字样只在动作的 `why` 里）⇒ 只读 JSON 的 agent 仍要自己从 `plan` 反推"这几条在等人"（下一轮候选）。
-
-**⚠ 本轮自己的读数更正（N200 的纪律：读数错了留在账上 —— 这段被同一轮的我写错过一次，N219 才定案）**：本节初稿写着
-「`--dry` 复现：exit 0」，那是**假读数** —— `node … --once --dry … | Out-String | Select-String … | Select-Object -First 10`
-这条**管道**把 node 的退出码吃掉了（`Select-Object -First` 提前结束管道）；我随即「更正」成 **exit 4**（两次重定向读数）
-——**那次更正本身也是错的**。N219 用**四种方法**（`spawnSync` / `cmd` / PS 重定向 / PS 重定向+`--json`）与**连续 15 次**探测复核：
-**一律 exit 0**，当时状态 = `blocker 0` / `plan` 3 条 `agent.dossier`；按 §N200 的**有意**设计（判 4 必须**有 blocker**）**0 才是对的**。
-那个 4 **已无法复现、也无法归因** —— 我当时只记了码、**没记 `counts.blocker`**（最可能是瞬时 blocker，但**判不了**）。
-教训与补救见 §四百一十四（N219）。同日 `npm run loop:status` 实测：台账 **48 轮**、需要人工确认 **4 项**、
-最近 10 轮 = 9 `blocked` + 1 `failed`（第 46 轮，数据侧 1/4 判据未过、代码侧过门未回滚）。
-
-## 四百一十四、退出码**在日志里不印**、合成还写了**两遍** —— 所以我上一轮读错的那个 4 事后无法归因（N219）（2026-09-29）
-
-**起点（本轮的观察）**：`node scripts/loop.js --once --dry --health-session=auto` ⇒ 第 49 轮 · 诊断 **6 条**
-（blocker 0 / warn 2 / info 4）· 计划 **3 个动作**（data 0 / code 0 / agent 3，全是 `agent.dossier`）· 退出码 **0**。
-`npm run loop:status` ⇒ 台账 **48 轮** · 需要人工确认 **4 项** · 最近 10 轮 = 9 `blocked` + 1 `failed`（第 46 轮）。
-
-**为什么要重测退出码**：上一轮我把同一状态的退出码先读成 0、又「更正」成 4（写进了 roadmap 与方案），
-于是在这一轮用**四种方法**复核：`spawnSync(…).status` / `cmd /c … %ERRORLEVEL%` / PS `> $null` 后看 `$LASTEXITCODE` /
-PS 重定向 + `--json` ⇒ **四种一致 = 0**；再连打 **15 次**（每次解析 `--json` 的 `counts` 与 `plan`）⇒ **15/15 = 0**、
-`blocker 0` / `plan 3` 次次相同。按代码里的契约（`loop_phase.dryWouldBlock`：**必须 `counts.blocker > 0`** 才可能判 4）
-**0 是对的** —— 上一轮那个 4 已**无法复现**；更糟的是**无法归因**：我当时只记了码，**没记当时的 `counts.blocker`**。
-
-**由此查出的两个真缺陷（都在代码里）**：
-① **码的合成写了两遍**：`scripts/loop.js` 的 `--json` 分支（876–877）与汇总分支（943–944）逐字相同
-（`if (failed||ledgerBad||unsafe||hardData) return EXIT.FAILED; return blocked.length ? EXIT.BLOCKED : EXIT.OK;`，
-实测 `? EXIT.BLOCKED : EXIT.OK` **2 处**）—— 同一判定两份实现迟早漂移，而退出码是 cron/systemd/监控**唯一**读的数；
-② **日志里一个字都不提它**：`=== 汇总 ===` 那一段（20 行）只印轮次相位与各种计数，**没有退出码本身**
-⇒ 事后拿一份日志**没法**核对"当时那个数是多少、为什么"（这正是上一轮那个 4 无法归因的直接原因）。
-
-**修法**（唯一实现 + 印出来）：
-· `src/core/loop_phase.js` 新增 `exitCodeOf(buckets)`（失败类 ⇒ 1 优先 · 只有 blocked ⇒ 4 · 都没有 ⇒ 0）与
-`exitReasonOf(code, buckets, stuck)`（人话理由；`stuck` = 各轮 `planStuck()` 的结果）——**两处调用点都改成它**；
-· `scripts/loop.js` 的汇总末尾新增一行 `→ 退出码 N：理由`（`--json` 面不印、走同一个 `exitCodeOf`）；
-· 理由里**点名常态**：0 的时候若本批有 `agent-pending` / `start-state`，就写清「按 N200 有意不判 4」——
-防"退出码 0 = 一切正常"（红线：**0 不等于数据没问题**）。
-
-**实测三条新行**（夹具 / 真根，命令都带 `--dry`）：
-```
-空数据根                        → 退出码 0：无 blocker、无失败轮、台账都写成了；⚠ 0 只说「环路这一轮没失败」，数据面请另看 `--dry` 的诊断
-同根 + --skip=data.chain-step   → 退出码 4：有 blocker 而这一轮**一个动作都没做成**（含 1 轮 `--dry` 的预判） —— **不是收敛**，要人/agent 看（`npm run loop:status`）
-真根（当时工作区脏）             → 退出码 0：无 blocker、无失败轮、台账都写成了；有轮次的计划被**起点状态**挡空 ⇒ 按 N200 不判 4，但那**不是收敛**…
-```
-
-**判据**：`test/test_loop_cli.js` 新增 §33 五条 —— ①`exitCodeOf()` **8 档**逐档对得上；②**负向**：只有 `agent-pending`/`start-state`
-而**没有 blocker** ⇒ 仍 0，但理由里必须点名（且 `stuck` 喂非数组不许崩 —— 本轮实测第一版就是这样崩的）；
-③**单一实现静态锁**：`scripts/loop.js` 里手写 `? EXIT.BLOCKED : EXIT.OK` **必须 0 处**、`phaseMod.exitCodeOf(` ≥2 处
-（**负向对照**：把旧写法喂进同一条判据 ⇒ 数出 **1 处**）；④**端到端**（不依赖生产数据）：空数据根 ⇒ 真退出码 0 且日志印 0；
-同根 `--skip=data.chain-step`（计划被挡空而 blocker 还在）⇒ 真退出码 4 且日志印 4 —— **印的码必须等于进程真实退出码**；
-⑤**负向**：`exitLine` 对没有那行的输出必须判「取不到」（不许把任意输出读成 0）。⇒ 该套件 **29 → 34 项全通过**。
-
-**还剩什么**：① CLI 级虚拟仓库那条待拍板；② `test_loop_ledger_facts.js` / `test_loop_ledger_view.js` / `test_loop_report.js` 800 行硬顶；
-③ `test_cyq.js` 手工档那 2 处数据条件 `skipCheck`；④ 上游数据侧不变；⑤ JSON 机器面的等待项那一档（N218 留的）；
-⑥ `assert-counts` 提示两条棘轮偏松（`test_loop_manual_cli.js` 基线 25 实测 31、`test_data_state_counts.js` 5 → 18）—— 收紧要写门禁基线，**待授权**。
-
-## 四百一十五、文档管那块 `--json` 顶层叫「退出码的解释」，可它**自己不含那个码**、而且**全仓没有门**核它（N220）（2026-09-29）
-
-**起点（本轮观察）**：`node scripts/loop.js --once --dry --health-session=auto` ⇒ 第 49 轮 · 诊断 **6 条**（blocker 0 / warn 2 / info 4）·
-计划 **3 个动作**（全是 `agent.dossier`）· 退出码 **0**（含 N219 的新行：理由点名「计划全是注定 pending 的 `agent.*`」）；
-`npm run loop:status` ⇒ 台账 **48 轮** · 需要人工确认 **4 项** · 最近 10 轮 = 9 `blocked` + 1 `failed`。
-
-**怎么发现的**：顺着 N219（退出码的**唯一实现**）去核对文档那一块 —— 方案 §七 有一节叫
-「**一轮运行的 `--json` 顶层 = 「退出码的解释」**」，列着 `{rounds, blocked, unsafe, failed, hardDataFail, ledgerNotWritten, parkedRounds, conflicts}`。
-两个问题：
-① **它不含那个码本身**：想要那个数的人（cron / 外部 agent）只能按那段**散文**（`failed || ledgerNotWritten || unsafe || hardDataFail` ⇒ 1、
-`blocked` ⇒ 4）**自己再实现一遍** —— 而 N219 刚把这条规则收敛成 `loop_phase.exitCodeOf()` 的**唯一实现** ⇒ 散文那一份就是**第三份**；
-② **这一块没有任何机器门**：§5 的 N82 只对拍 `--status --json` 的键集；对这块，**全仓 `grep hardDataFail test/` 实测 0 处** ——
-那四个计数只活在文档与 `scripts/loop.js` 那行 `console.log` 里，改键名 / 加键都能**静默漂移**
-（文档自己写着「改这一块要同时改 `test_loop_cli.js` §4 的 N97 三连」，可 N97 三连只核 `ledgerNotWritten` **一个**键）。
-
-**修法**：
-· `scripts/loop.js`：退出码的三档输入**只组装一次**（`const buckets = {...}`，人看面与 `--json` 面共用），
-`--json` 顶层新增 `exitCode`（与 `return` 同一个 `phaseMod.exitCodeOf(buckets)`）；
-· 方案 §七 那一块：键清单补 `exitCode`，并写清它是**批级**的（`--rounds=N` 覆盖整批，不是"某一轮的码"）、
-以及它存在的理由（消费者不必按散文重算）+ 判据指路。
-
-**实测**（`--once --dry --json`，空数据根 / 同根 `--skip=data.chain-step`；退出码用 `spawnSync().status` 取，不经管道）：
-载荷键 **9 个** = `rounds, blocked, unsafe, failed, hardDataFail, ledgerNotWritten, parkedRounds, conflicts, exitCode`；
-空根 ⇒ `exitCode 0`（真码 0）；`--skip=data.chain-step`（计划被挡空而 blocker 还在）⇒ `exitCode 4`、`blocked 1`（真码 4）。
-
-**判据**：`test/test_loop_docs.js` 新增 §8 两条 —— ①文档那一块的键与实际 `--once --json` 顶层键**集合完全一致**
-（两侧都 ≥8；少写 = 照它读的人静默读不到、多写 = 承诺一个不存在的键）；②**自测**：解析器读**合成**的缺 `exitCode` 文档必须判出缺键，
-且 `exitCode` 真的在实际载荷里（否则"两边都少"会让第①条恒真）⇒ 该套件 **20 → 22 项**。
-`test/test_loop_cli.js` §33 加一条：`--json` 顶层的 `exitCode` 必须**等于进程真实退出码**（两个夹具 0 与 4，4 那档还要 `blocked:1`
-—— 写死 0 的实现会被当场抓住）⇒ 该套件 **34 → 35 项**。
-
-**还剩什么**：① CLI 级虚拟仓库那条待拍板；② `test_loop_ledger_facts.js` / `test_loop_ledger_view.js` / `test_loop_report.js` 800 行硬顶；
-③ `test_cyq.js` 手工档那 2 处数据条件 `skipCheck`；④ 上游数据侧不变；⑤ JSON 机器面「等待项那一档」（N218 留的：`hints` 键仍缺 —— 实测 `--once --json` 整份输出里 `hints` 字样 **0 处**；不过 `waits`/`executed[].wait` 已带各动作的等待原因，价值待重估）；
-⑥ `assert-counts` 提示 **3** 条棘轮偏松（`test_loop_cli.js` 29→35、`test_loop_manual_cli.js` 25→31、`test_data_state_counts.js` 5→18）—— 收紧要写门禁基线，**待授权**。
-
-## 四百一十六、环路**自己的标志面**没有任何门：`--help` / `KNOWN` / 拒绝信息 / 解析字面量 四方对拍（N221）（2026-09-29）
-
-**起点（本轮观察）**：`node scripts/loop.js --once --dry --health-session=auto` ⇒ 第 49 轮 · 诊断 **6 条**（blocker 0 / warn 2 / info 4）·
-计划 **3 个动作**（全 `agent.dossier`）· 退出码 **0**；`npm run loop:status` ⇒ 台账 **48 轮** · 需要人工确认 **4 项** · 最近 10 轮 = 9 `blocked` + 1 `failed`。
-
-**怎么发现的**：N216 给「环路印出来的**别人的**命令」（`node x.js` / `npm run x` / 它们的标志）加了门之后，顺着问一句：
-**它自己的标志呢？** 写探针把四个面逐字对拍（真扫，不是看注释）：
-
-| 面 | 实测 |
-|---|---|
-| `--help` 的**选项列** | **30** 个 |
-| 解析器的 `KNOWN` 数组 | **30** 个 |
-| 拒绝未知标志时印的「可用：」列表 | **30** 个（`--no-such-flag` ⇒ **exit 2**） |
-| 源码里解析处用到的 `"--flag"` 字面量 | **29** 个 + `-h` 别名 |
-
-⇒ **四方一致，今天没有既存缺陷**；但**没有任何判据盯着它**：加个标志忘了改 `--help`、或改了 `--help` 忘了进 `KNOWN`
-（前者让照抄的人撞 exit 2、后者让功能隐形）都能静默漂移。文档面也扫了一遍（AGENTS.md / `deploy.md` / 方案 / roadmap）：
-提到 `loop.js` 的行里出现的 **3** 处标志**全是别的命令**的（`snapshot.js --loop`、`systemctl --no-pager`）⇒ 文档面亦无真漂移。
-
-**过程中吃到两个「假标志」（必须写进判据的自测，否则这条门自己会出噪音）**：
-① `--fast` —— 来自 `--deep` 那行散文「改动落到选股链时加跑 `test_picks --fast`」（那是**别人命令**的标志）；
-② `-run` —— 来自 `--merge-conflicts` 的续行「默认 **dry-run** 不写盘」。
-⇒ 唯一正确的解析是「**只取缩进 2+ 空格行的选项列** = 行首连续标志 token，遇到说明文字就停」，而不是整行/全文扫 `--flag`。
-
-**判据**：`test/test_loop_cli.js` 新增 §34 三条 —— ①`--help` 选项列 ↔ `KNOWN` **集合完全一致**（两侧 ≥25，防扫描面缩水）；
-②拒绝信息的「可用：」列表 == `KNOWN`，且**解析字面量**都在 `KNOWN` 里（没有「解析了但会被拒」的死标志；`-h` 只该出现在别名两侧）
-—— 判据本身要求 `--no-such-flag` 退出码为 **2**；③**自测**：合成的 KNOWN 外标志必须被解析出来（否则①恒真）、
-**真 help 文本**里的 `--fast` / `-run` 不许被当选项、`--deep` 那行必须只解析出 `--deep`。⇒ 该套件 **35 → 38 项全通过**。
-
-**顺带复核（三态普查）**：这道门正好落在我最近三轮动过的两套件上，于是把 `npm run survey:3state` 跑了一遍：
-**套件数 25 · 三态一致 25 · 不一致 0**（exit 0；`test_loop_cli.js` 三态都是 **38 项 / 0 失败**，`test_loop_docs.js` 三态都是 22/0）。
-
-**还剩什么**：① CLI 级虚拟仓库那条待拍板；② `test_loop_ledger_facts.js` / `test_loop_ledger_view.js` / `test_loop_report.js` 800 行硬顶；
-③ `test_cyq.js` 手工档那 2 处数据条件 `skipCheck`；④ 上游数据侧不变；⑤ JSON 机器面「等待项那一档」（价值待重估，见 §四百一十五）；
-⑥ `assert-counts` 提示 **4** 条棘轮偏松（`test_loop_cli.js` 29→38、`test_loop_docs.js` 17→22、`test_loop_manual_cli.js` 25→31、`test_data_state_counts.js` 5→18）—— 收紧要写门禁基线，**待授权**。
-
-## 四百一十七、人看面那段输出**既没有时间、也没有观测根** —— 而 `--dry` 什么都不写（N222）（2026-09-30）
-
-**起点（本轮观察）**：墙钟已跨日（**2026-09-30 00:01 +08:00**）；`node scripts/loop.js --once --dry --health-session=auto` ⇒ 第 **49** 轮 ·
-诊断 **6 条**（blocker 0 / warn 2 / info 4）· 计划 **3 个动作**（全 `agent.dossier`）· 退出码 **0**；最新存档仍是 **20260929**（当天还没抓，正常）。
-`npm run loop:status` ⇒ 台账 **48 轮** · 需要人工确认 **4 项** · 最近 10 轮 = 9 `blocked` + 1 `failed`。
-
-**怎么发现的**：把「一轮的身份」在三个面之间对拍（顺着 N219/N220/N221 那条"读数要带身份 / 文档要有门"的线往下走）：
-
-| 面 | 时间 | 观测根 |
-|---|---|---|
-| 台账记录（`rounds[]`） | `at` ✓ | `dir` ✓ |
-| 证据包（`loop_brief.js`） | 「生成于 `obs.at`」 ✓ | 「（观测根 `obs.dir`）」 ✓ |
-| **人看面**（`--dry` / `--once` 每轮头部） | ✗ | ✗ |
-
-实测：`grep` 全仓，**「观测根」只出现在 `loop_brief.js` 一处**；人看头部此前只有 `──── 第 N 轮 ────`。
-为什么这条要紧：**`--dry` 一个文件都不写**（`npm run loop:dry` 的承诺就是"不写任何文件"）⇒ 终端那段输出是**唯一留证**，
-事后既看不出"什么时候跑的"、也看不出"看的是哪个数据根"（`--dir` 一给，同一台机器可以有好几份根 —— 本轮我自己就在
-真根 / 空根 / 部署口径三种之间切）。
-
-**修法**（一行，行内注释）：`loop_core.js` 的轮首头部改成
-`──── 第 N 轮 ────（<ISO> · 观测根 <dir>）`，时间**与记录里的 `at` 是同一个值**（同一个 `now`、同一个 `new Date(now).toISOString()`）。
-
-**实测**（探针，空数据根）：`──── 第 1 轮 ────（2026-09-29T16:02:27.285Z · 观测根 C:\…\probe-n222-Lufwzy）`
-= 本地 `2026-09-30 00:02 +08:00` ✓。
-
-**判据**：`test/test_loop_cli.js` 新增 §35 三条 —— ①头部必须同时有 **ISO 时间**与观测根，且根**逐字等于**这次 `--dir`、
-时间与本机时钟相差 <10 分钟；②**机器面同一件事**：`--once --dry --json` 的 `rounds[0].at`/`dir` 与头部指同一个值
-（实测相差 **1461ms**，两次 spawn 的正常差）；③**负向**：同一判据必须拒绝「没有观测根/时间的旧头部」（→ `null`）与「根对不上」（→ `false`），
-而正确的合成头部必须判 `true`。⇒ 该套件 **38 → 41 项全通过**。
-⚠ **行数棘轮**：`loop_core.js` 落到 **450** = 基线 **445** + 容差 **5** ⇒ **零余量**（本轮第一版带 3 行块注释 → 451，
-被 `lint` 当场判违例，压成**行内注释**才落地）；下次再动这个文件必须先腾出一行。
-
-**还剩什么**：① CLI 级虚拟仓库那条待拍板；② `test_loop_ledger_facts.js` / `test_loop_ledger_view.js` / `test_loop_report.js` 800 行硬顶；
-③ `test_cyq.js` 手工档那 2 处数据条件 `skipCheck`；④ 上游数据侧不变；⑤ JSON 机器面「等待项那一档」（价值待重估）；
-⑥ `assert-counts` 提示 **4** 条棘轮偏松（`test_loop_cli.js` 29→41、`test_loop_docs.js` 17→22、`test_loop_manual_cli.js` 25→31、`test_data_state_counts.js` 5→18）—— 收紧要写门禁基线，**待授权**。
-
-## 四百一十八、门红了一次「解析不出/exit 1」**事后无法归因** —— 三态普查把失败原因吞掉了（N223）（2026-09-30）
-
-**事故经过（本轮真发生）**：为 N222 跑 `npm run check` ⇒ **EXIT=1**：`test_data_state_counts.js` 18 项里红了 1 项 ——
-`test_picks_split.js` 在**未生成口径**下「**解析不出/exit 1**」（本机 66/exit 0、部署口径 66/exit 0）。
-① 单跑 `node test/test_data_state_counts.js` ⇒ **18/18 全绿**；② 写探针在未生成口径下 hammer **12 轮 × 3 套 = 36 次** spawn ⇒ **0 次失败**
-⇒ 是**偶发**的。**但红的那一行只有"解析不出/exit 1"** ⇒ 是不是同一件事、下次还会不会红、要不要修，**判不了** —— 只能重跑整门。
-
-**根因（结构性的，比那次偶发更要紧）**：`scripts/three_state_survey.js` 的 `runSuite()` 在 catch 里只回 `{code, out}`：
-`e.code`（spawn 层错误码）/`e.signal`/**`e.status == null` 的语义**（被杀/没退出码）/`e.message`/异常首行**全被丢掉**。
-而 spawn 层失败（Windows 偶发 `EPERM`/`EBUSY`、被杀、`maxBuffer` 超限）时 `e.stdout`/`e.stderr` 往往是**空的**
-⇒ 调用方看到的和"套件自己崩了"**一模一样**。这条链路的代价不是"多看一眼"：**门红 ⇒ 环路 R3 会回滚真代码**。
-
-**修法**：`runSuite()` 增回 `why` = `[e.code, signal, "exit n"/"**没有退出码**（spawn 层失败/被杀/maxBuffer 超限）", 异常首行（截断 200 字）]`；
-三态普查的坏行（人看面 + `--json`）与 `test_data_state_counts.js` 的失败项都把它带出来（「⇒ **失败原因** …」）。
-
-**判据**：`test/test_data_state_counts.js` 新增一条 —— 拿一个**不存在的套件**当靶子（spawn/加载层失败），
-`runSuite().why` 必须非空且**点得出是哪一种失败**；负向：旧形状 `{code, out}`（无 `why`）必须判 false、带原因的合成形状判 true
-⇒ 该套件 **18 → 19 项全通过**。实测 `why` = `exit 1 · Error: Cannot find module 'D:\dsh\test\__no_such_suite_n223__.js'`。
-
-⚠ 两点如实记：① 那次门红**与 N222 的改动无关**（N222 动的是 `loop_core` 的轮首头部，红的是 `picks_split` 的三态格），
-且是**提交之前**发现的 ⇒ 没有把红状态提交；② 那次偶发的**第一因**仍然不知道（36 次 hammer 不复现），
-本轮修的是"下次红了能一眼归因"，不是"保证不再偶发"。
-
-**还剩什么**：① CLI 级虚拟仓库那条待拍板；② `test_loop_ledger_facts.js` / `test_loop_ledger_view.js` / `test_loop_report.js` 800 行硬顶；
-③ `test_cyq.js` 手工档那 2 处数据条件 `skipCheck`；④ 上游数据侧不变；⑤ JSON 机器面「等待项那一档」（价值待重估）；
-⑥ `assert-counts` 提示 **4** 条棘轮偏松（`test_loop_cli.js` 29→41、`test_loop_docs.js` 17→22、`test_loop_manual_cli.js` 25→31、`test_data_state_counts.js` 5→19）；⑦ 三条 800 行硬顶套件 + 门禁基线的收紧仍**待授权**。
 
 ## 四百一十九、门给的补救命令**可能一节都搬不动**：`--keep=40` 是写死的，而搬不走的节也占名额（N224）（2026-09-30）
 
@@ -1463,3 +1202,28 @@ require 的路径若**解析到已知源码模块**，就是源码不是数据�
 **还剩**：① 同一族的下一处：`chain.product-stale` 对运行期状态步骤的 `ageDays` 只**补注**、没改判据（真要改判据得先定义"这一步算不算跑过"）；
 ② 证据包那面（`loop_brief.prevOutcome`）仍不印 L3 红门的行数读数；③ 服务进程仍跑旧代码；④ `data.chain-step [picks]` 等收盘窗口；
 ⑤ 待人工三项 + `assert-counts` 偏松基线（含 `test_loop_calendar.js 32→64`）—— 要 `--update`/`--baseline`，红线：先问人。
+
+## 四百五十八、证据包（交给 agent 的那份）的「上一轮结论」把失败详情整句丢掉（N263）（2026-09-30）
+
+**症状**（构造第 46 轮那种形态实测）：`loop_brief.prevOutcome(rec)` 旧写法只印
+
+> 第 46 轮 `failed` · 未提交（改动若在，仍在工作树里） · **未过 2/3 条判据**（最先没过「L3 npm run check」）（代码侧 **未过** / 数据侧 过）
+
+—— 那一格的 `detail`（N261 刚补上的「共 13 行带失败字样的输出 … 另有 9 行未列」）**整句丢掉**，而且 **2 条没过只点名 1 条**。
+N39 把人看面补到"哪条断言红了"、N261 补到"几行"，但**交给外部 agent 的那份证据包**一直只有一句话的名字 ⇒ agent 无法据此动手。
+
+**改法**（`loop_brief.js`，零依赖不变）：带上最先没过那条的 `detail`（>240 字截断并标 `…`）+「另有 N 条也没过」；
+`detail` 缺失 ⇒ 照实说**没记**（判不了 ≠ 没有）；另补一格：`ok:false` 而**逐条判据都是过** ⇒ 明说这一格**自相矛盾**、去读台账原记录
+（旧写法在这种形状下印的是「未过 0/1 条判据」，看着像没事）。
+
+**判据/证据**：`node test/test_loop_manual_cli.js` ⇒ **33 项全通过**（31 → +2）：① 红门 ⇒ 证据包里必须有 `共 13 行` / `另有 9 行未列出` / `另有 1 条也没过`，
+且原来四件事（第几轮 / `phase` / 提交还是回滚 / 分档）一个字不许丢；② **负向对照**：把**旧写法那一行原文**喂进同一个判据 ⇒ 判失败，
+再核两种边界（`detail` 缺失 ⇒ `没记`；`ok:false` 而全过 ⇒ `自相矛盾`）。
+另**同批加严**端到端那条（`test_loop_round.js` §N186，真跑一整轮读真证据包）：判据里加 `/没记/` —— 文件**仍 800 行**（贴死硬上限，只改条件不加行），
+⇒ 这条新读数**真的落在证据包文件上**、不只是渲染函数自测。`test_loop_report.js` **111 项** 不受影响 · `lint` ✓ · **`npm run check` 退出码 0**。
+
+**还剩**：① `chain.product-stale` 对运行期状态步骤仍只补注（要改判据得先定义"这一步算不算跑过"）；
+② 服务进程仍跑旧代码（pid 15140，重启由用户定）；③ `data.chain-step [picks]` 仍等收盘窗口；④ 待人工三项 + `assert-counts` 偏松基线（含 `test_loop_manual_cli.js 31→33`）—— 要 `--update`/`--baseline`，红线：先问人。
+
+**归档**：加完本节后主文件到 **1488 / 1500 行**（离上限只剩 12 行）⇒ `node scripts/archive_roadmap.js --keep=40 --apply`，
+**1488 → 1227 行**（7 节逐字节进 `docs/roadmap/2026-Q3-9.md`，该分片 1434 → 1688 行，仍低于单片上限 2500）。

@@ -756,8 +756,8 @@ const chk = H.chk, sec = H.sec;
   const v186 = dataRepo({});
   const r186 = await CO.runRound(runOpts(v186, { round: 2, ledger: { version: 1, rounds: [rec186()] } }));
   const br186 = v186.fx._files[path.join(DIR, "loop_briefs", "round-2.md")] || "";
-  chk("★ N186（端到端，真一整轮）：第 2 轮的证据包抬头里**真有**「上一轮结论：第 1 轮 `failed` …」，且同一份文件点明**本轮**的结论要另读台账 —— 免得读的人把「写于执行之前的诊断」当成「整轮的记录」",
-    r186.phase !== "unsafe" && /上一轮结论：第 1 轮 `failed`/.test(br186) && /未过 1\/2 条判据/.test(br186) &&
+  chk("★ N186（端到端，真一整轮）：第 2 轮的证据包抬头里**真有**「上一轮结论：第 1 轮 `failed` …」，且同一份文件点明**本轮**的结论要另读台账 —— 免得读的人把「写于执行之前的诊断」当成「整轮的记录」（★ N263：失败详情也在这行上落地 —— 夹具那条**没记** `detail`，证据包里必须**照实说没记**、不许装作没有更多可说的）",
+    r186.phase !== "unsafe" && /上一轮结论：第 1 轮 `failed`/.test(br186) && /未过 1\/2 条判据/.test(br186) && /没记/.test(br186) &&
     /本文件写于\*\*动作执行之前\*\*/.test(br186) && /台账第 2 轮/.test(br186),
     "phase=" + r186.phase + " / 证据包 " + br186.length + " 字符");
 
