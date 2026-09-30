@@ -1,0 +1,72 @@
+/* =============================================================================
+ * badge_clock.js — 「界面徽章的数据日」读取与判定（★ N311）
+ *
+ * 为什么要有它：界面上的 📈短线 / 🎯中线 / 🚀强势回踩 三枚徽章分别来自 `picks_data.js` 与
+ *   `leftside_watch.json`，而 `/api/health` 此前**完全不报这两份产物** —— 页面上没有任何字段
+ *   能回答「这枚徽章是哪天的」（起因与全部读数见 `docs/生成规则与时机优化方案.md` §2.6 / §3-A）。
+ *   本模块把它们的**数据日**读出来交给 `/api/health`，判定文案也写在这里。
+ *
+ * 判据（为什么这两份**不需要**钟点守卫，而 `night_data.js` 需要）：
+ *   · 这两份产物与日线是**同一次收盘链**写出的（`close_chain.js` 的 STEPS 顺序 bars → picks → leftside），
+ *     所以「数据日 < 日线末根」只对应一种真实故障：**日线已更新、清单没跟上**（链里那一步失败了）。
+ *     盘中/盘前：日线还停在上一交易日，两份清单也停在上一交易日 ⇒ 天然相等，不会假报。
+ *   · `night_data.js` 由**服务端 22:00 定时器**生成，"收盘后 ~ 22:00 落后"是**正常**的 ⇒
+ *     它必须带 22:00 钟点守卫（★ N296，在 `snapshot_health.js`），不属本模块。
+ *
+ * 只读文件头（不解析整份数据包）：`picks_data.js` 头部注释 ≈920 字节，meta 紧随其后；够用来取 gen/barsLast。
+ * ==========================================================================*/
+"use strict";
+const fs = require("fs"), path = require("path");
+
+/* 读两份产物的元信息。任一份读不到 **或形状不像**（旧版数据包）⇒ `{missing:true}` —— 如实说缺，不猜。
+ * 返回 { picks: {gen, barsLast}, leftside: {gen, asOf, barLast} } */
+function read(dir) {
+  const out = {};
+  try {
+    const head = fs.readFileSync(path.join(dir, "picks_data.js"), "utf8").slice(0, 1200);
+    const g = head.match(/"gen":"([^"]+)"/), b = head.match(/"barsLast":"([^"]+)"/);
+    out.picks = (g || b) ? { gen: g ? g[1] : null, barsLast: b ? b[1] : null } : { missing: true };
+  } catch (e) { out.picks = { missing: true }; }
+  try {
+    const head = fs.readFileSync(path.join(dir, "leftside_watch.json"), "utf8").slice(0, 400);
+    const g = head.match(/"gen":\s*"([^"]+)"/), a = head.match(/"asOf":\s*"([^"]+)"/), b = head.match(/"barLast":\s*"([^"]+)"/);
+    out.leftside = (g || a || b) ? { gen: g ? g[1] : null, asOf: a ? a[1] : null, barLast: b ? b[1] : null } : { missing: true };
+  } catch (e) { out.leftside = { missing: true }; }
+  return out;
+}
+
+/* 把"数据日落后"翻成健康项（与 `snapshot_health.assess` 的 items 同构：{level, text}）。
+ * ⚠ **纯函数**：只读入参 `h`（= `/api/health` 载荷），**不取本机时间** —— 理由见文件头。 */
+function lagItems(h) {
+  const out = [], barsLast = (h && h.bars && h.bars.last) || null;
+  const pk = (h && h.picks) || null, lf = (h && h.leftside) || null;
+  if (pk && pk.missing) out.push({ level: "warn", text: "选股连榜缺失（picks_data.js 未生成或不可读）——📈短线 / 🎯中线 徽章无数据" });
+  else if (pk && pk.barsLast && barsLast && pk.barsLast < barsLast)
+    out.push({ level: "warn", text: "选股连榜落后（数据日 " + pk.barsLast + " < 最后交易日 " + barsLast + "）——📈短线 / 🎯中线 徽章仍是上一交易日的" });
+  if (lf && lf.missing) out.push({ level: "warn", text: "左侧清单缺失（leftside_watch.json 未生成或不可读）——🚀强势回踩 无数据" });
+  else if (lf && lf.barLast && barsLast && lf.barLast < barsLast)
+    out.push({ level: "warn", text: "左侧清单落后（数据日 " + lf.barLast + " < 最后交易日 " + barsLast + "）——🚀强势回踩 仍是上一交易日的" });
+  return out;
+}
+
+/* 把上面那两条并进 `/api/health` 的总结论。**判级顺序与 headline 形状与 `snapshot_health.assess`
+ * 的尾部同款**（error > warn > ok；headline = 首条非 ok + 「 等 N 项」）。
+ *
+ * ⚠ 为什么没直接写进 `assess`：它已在**文件长度棘轮上限**（基线 202 行 / 现值 207 = 容差 5 已用尽），
+ *   并进它要么先拆文件，要么放宽棘轮（= 改门禁基线，须人点头）；而且本模块一旦被 `assess` require，
+ *   就必须也能在浏览器侧加载（改前端注册面 ⇒ `sw.js` CACHE 升版 ⇒ `constraints --update`，同一类决定）。
+ *   在那之前由服务端在这一层合并 —— 浏览器看到的就是服务端判好的 items（`fetchHealth` 原样返回，不二次判定）。
+ *   `test_dashboard` 有一条断言钉住"两边的判级规则一致"，别偷偷分叉。 */
+function applyTo(out) {
+  if (!out) return out;
+  const extra = lagItems(out);
+  if (!extra.length) return out;
+  out.items = (out.items || []).concat(extra);
+  const bad = out.items.filter(function (x) { return x.level !== "ok"; });
+  if (extra.some(function (x) { return x.level === "error"; })) out.level = "error";
+  else if (out.level === "ok") out.level = "warn";
+  out.headline = (bad[0] ? bad[0].text : "数据健康：需留意") + (bad.length > 1 ? " 等 " + bad.length + " 项" : "");
+  return out;
+}
+
+module.exports = { read, lagItems, applyTo };

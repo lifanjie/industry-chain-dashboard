@@ -908,6 +908,40 @@ section("8d. 数据健康判定");
     const s = fs.readFileSync(path.join(DIR, "server.js"), "utf8");
     return s.indexOf("out.night") > 0 && s.indexOf("night_data.js") > 0 && s.indexOf('"date":"') > 0;
   })());
+  /* ★ N311：`/api/health` 必须报出「徽章的数据日」—— 📈短线 / 🎯中线 / 🚀强势回踩 全来自 `picks_data.js`
+   * 与 `leftside_watch.json`，此前这两份产物在健康面上一个字都没有（页面上无法回答"这枚徽章是哪天的"）。
+   * 判据/文案的唯一实现在 `src/core/badge_clock.js`；断言全用**合成目录**，不随 `data/` 状态变。 */
+  (function () {
+    const BCLK = require(path.join(DIR, "src", "core", "badge_clock.js"));
+    const mk = (picks, ls) => {
+      const d = fs.mkdtempSync(path.join(require("os").tmpdir(), "dshtest-bclk-"));
+      if (picks) fs.writeFileSync(path.join(d, "picks_data.js"), picks);
+      if (ls) fs.writeFileSync(path.join(d, "leftside_watch.json"), ls);
+      return d;
+    };
+    const r = BCLK.read(mk('const PICKS = {"meta":{"gen":"2026-09-30T15:47:18+08:00","barsLast":"2026-09-30"}};\n',
+      '{\n "gen": "2026-09-30T15:53:26+08:00",\n "asOf": "2026-09-30",\n "barLast": "2026-09-30"\n}\n'));
+    const rm = BCLK.read(mk(null, null));
+    const H = l => ({ bars: { last: "2026-09-30" }, picks: { barsLast: l }, leftside: { barLast: l } });
+    const lag = BCLK.lagItems(H("2026-09-29"));
+    const miss = BCLK.lagItems({ bars: { last: "2026-09-30" }, picks: { missing: true }, leftside: { missing: true } });
+    const o = { level: "ok", headline: "数据健康：正常", items: [{ level: "ok", text: "日线缓存" }], bars: { last: "2026-09-30" }, picks: { barsLast: "2026-09-29" } };
+    BCLK.applyTo(o);
+    const s2 = fs.readFileSync(path.join(DIR, "server.js"), "utf8");
+    const sh = fs.readFileSync(path.join(DIR, "src", "core", "snapshot_health.js"), "utf8");
+    chk("★ N311：`read()` 读出两份产物的数据日（picks.barsLast / leftside.asOf+barLast）；缺文件 ⇒ `{missing:true}`（不猜、不静默）",
+      r.picks.barsLast === "2026-09-30" && r.leftside.barLast === "2026-09-30" && r.leftside.asOf === "2026-09-30" &&
+      rm.picks.missing === true && rm.leftside.missing === true, JSON.stringify(r));
+    chk("★ N311 负向（守卫不许空转）：与日线**同拍** ⇒ 一条都不许报；载荷没这两支（旧调用方）也整段不报",
+      BCLK.lagItems(H("2026-09-30")).length === 0 && BCLK.lagItems({ bars: { last: "2026-09-30" } }).length === 0);
+    chk("★ N311：落后 ⇒ 各报一条 warn 并点名是哪一份；读不到 ⇒ 报「缺失」（与「落后」分开）",
+      lag.length === 2 && lag.every(x => x.level === "warn") && /选股连榜落后/.test(lag[0].text) && /左侧清单落后/.test(lag[1].text) &&
+      miss.length === 2 && miss.every(x => /缺失/.test(x.text)), lag.map(x => x.text).join(" | "));
+    chk("★ N311（口径不许分叉）：并入总结论的判级与 headline 形状跟 `assess` 尾部同款（error > warn > ok；首条非 ok + 「 等 N 项」）",
+      o.level === "warn" && /选股连榜落后/.test(o.headline) && o.items.length === 2 && !/正常/.test(o.headline), o.headline);
+    chk("★ N311：server.js 已接线（读两支 + 并入总结论）；且**没有**写进 snapshot_health（那文件在长度棘轮上限）",
+      /require\("\.\/src\/core\/badge_clock\.js"\)\.read\(DATA\)/.test(s2) && /\.applyTo\(out\)/.test(s2) && sh.indexOf("badge_clock") < 0);
+  })();
   /* 收盘链**只有一份顺序定义**（2026-09-25 工程化）：STEPS 表在 close_chain.js，
    * server.js 直接消费它。这里钉住三件事：①表格里的重试标记；②server 不再自己列顺序；
    * ③两条触发（快照后 / 启动补算）都存在。 */

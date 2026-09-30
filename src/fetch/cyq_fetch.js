@@ -533,12 +533,15 @@ async function run(opts) {
     if (p) { p.src = raw[c].src; result[c] = p; }
     else fail.push(c + " 筹码计算失败");
   });
-  /* 合并旧缓存：本次抓失败的标的沿用旧值（**不删数据**） */
+  /* 合并旧缓存：本次抓失败的标的沿用旧值（**不删数据**）。★ N311：**只沿用当前池子里的代码** ——
+   * 旧实现复活上一份文件里的每个代码，已移出池子的（实测 `301223`，presets 已换成 `300984`）就永久留在包里：
+   * 池外代码 + 长历史整列 null + `coverage.have` 把真正抓失败的 `301689` 盖住。池内失败仍沿用旧值。 */
+  const inPool = {}; targets.forEach(t => { inPool[t.code] = 1; });
   const prev = readExisting(path.join(DIR, OUT), "CYQ");
   const prevTrend = readExistingArr(path.join(DIR, OUT_TREND), "CYQ_TDATES");
   let kept = 0;
   Object.keys(prev).forEach(c => {
-    if (result[c]) return;
+    if (result[c] || !inPool[c]) return;
     const s = prev[c];
     result[c] = {
       snap: s, src: "cache",

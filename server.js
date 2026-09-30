@@ -898,6 +898,9 @@ function handleRequest(req, res) {
           return m ? { date: m[1] } : null;
         } catch (e) { return null; }
       })();
+      /* 选股连榜 / 左侧清单的数据日（★ N311）：界面上的徽章全部来自这两份产物，此前 /api/health 不报它们
+       * ⇒「这枚徽章是哪天的」在页面上无法核对。读取口径与判定文案的唯一实现在 src/core/badge_clock.js。 */
+      try { Object.assign(out, require("./src/core/badge_clock.js").read(DATA)); } catch (e) { }
       /* 历史存档覆盖（只看最近 30 天，只回传统计不返回明细） */
       try {
         const hdir = path.join(DATA, "history");
@@ -914,6 +917,9 @@ function handleRequest(req, res) {
       } catch (e) { out.history = null; }
       const verdict = health.assess(out, new Date().toISOString());
       out.level = verdict.level; out.headline = verdict.headline; out.items = verdict.items;
+      /* ★ N311：把「两份产物的数据日落后」并进总结论（判级与 headline 形状与 assess 尾部同款；
+       * 判据/文案的唯一实现在 badge_clock.js，那里也写着"为什么这两份不需要钟点守卫"） */
+      try { require("./src/core/badge_clock.js").applyTo(out); } catch (e) { }
     } catch (e) {
       out.level = "warn"; out.headline = "健康判定模块缺失：" + e.message; out.items = [{ level: "warn", text: out.headline }];
     }

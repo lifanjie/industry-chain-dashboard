@@ -1424,3 +1424,44 @@ O5 把四个**已预注册**的规则候选（`pmom`·`auto/mr1/mom14`·中线 `
 - ② 的修法是**数据自愈**（不是改代码）：`node --expose-gc --max-old-space-size=4096 src/server/close_chain.js --only=cyq --force`
   （`--force` = `--refetch`，按掉步骤自己的当日幂等守卫；`cyq_fetch` 有「抓取失败沿用旧快照、不删数据」的保护）。
   **本轮未执行**——它要打上游、且下一次收盘链（下一交易日）本来就会重建；按"一轮一件事"留给下一轮定夺。
+
+## 五百零五、给 `/api/health` 装上「徽章是哪天的」，并修掉筹码包的两处真缺陷（N311）（2026-10-01）
+
+**触发**：目标第 2 轮 —— 执行 `docs/生成规则与时机优化方案.md` 的 **O1（时钟声明）**，并修掉上一轮门禁红查出来的真缺陷。
+
+**一、O1：`/api/health` 报得出「徽章的数据日」**（此前 📈短线 / 🎯中线 / 🚀强势回踩 三枚徽章的来源文件在健康面上**一个字都没有**）
+
+- 新模块 **`src/core/badge_clock.js`**：`read(dir)` 读 `picks_data.js`（`gen`/`barsLast`）与 `leftside_watch.json`（`gen`/`asOf`/`barLast`），
+  读不到 ⇒ `{missing:true}`（**不猜**成落后）；`lagItems()` / `applyTo()` 把「数据日 < 日线末根」翻成健康项并入总结论。
+- **为什么这两份不需要钟点守卫**（写进模块头）：它们与日线是**同一次收盘链**写出的（bars → picks → leftside）⇒
+  「数据日落后」只对应"日线已更新、清单没跟上"这一种真故障；盘中/盘前两边都停在上一交易日，天然相等。
+  `night_data.js` 不同（22:00 定时器生成，"收盘后~22:00 落后"是正常的）⇒ 它仍带钟点守卫（★ N296）。
+- **为什么没写进 `snapshot_health.assess`**：那文件在**长度棘轮上限**（基线 202 / 现值 207 = 容差 5 用尽）⇒
+  并进去要么拆文件、要么放宽棘轮；而且一旦被 `assess` require，`badge_clock` 就**必须也能在浏览器侧加载**
+  （改前端注册面 ⇒ `sw.js` CACHE 升版 ⇒ `constraints --update`，属"改门禁基线"，须人点头）。
+  在那之前由服务端这一层合并（浏览器渲染的就是服务端判好的 items，`fetchHealth` 不二次判定）。
+- 接线：`server.js`（读两支 + `applyTo(out)`）· `tools/pack_deploy.js` 的 BACKEND 登记（缺了它是 `try{}catch{}` ⇒ **静默少两行**）。
+- 判据：`node test/test_dashboard.js` **✓542**（5 条新断言：读出数据日 / 缺文件 `{missing:true}` / 同拍一条不报 /
+  落后各报一条且点名哪份 / 旧载荷整段不报 / 判级与 `assess` 尾部同款 / server 已接线且未写进 snapshot_health）。
+
+**二、数据自愈 + 生成器缺陷：筹码包与池子对不上**（上一轮那 3 条红的真因）
+
+- 先按规矩走既有生成器：`node --expose-gc --max-old-space-size=4096 src/server/close_chain.js --only=cyq --force`
+  ⇒ 实测 **928 只成功 / 65.6s**。但重生成后**仍然红**（4 条，还多一条）⇒ 顺下去查到生成器缺陷。
+- 真因：**`cyq_fetch.js` 合并旧缓存时复活上一份文件里的每一个代码**。N309 把 `presets.js` 里的 `301223` 换成 `300984` 之后，
+  `301223` 仍被"沿用旧快照"永久留在筹码包里 ⇒ ① 池外代码 ② 它没有趋势序列 ⇒ 长历史**整列 null**
+  ③ `coverage.have` 把它算进覆盖 ⇒ 报 **929/929**，把真正抓失败的 `301689`（不在包里）**盖住**。
+- 修法：合并前建 `inPool`（当前池子），**池外代码不沿用**；池内代码抓失败仍沿用旧值（`stale` 标记不变）。
+- 判据：`node test/test_cyq.js` **198/198 全绿**（修前 195 通过/3 红 → 中途 194/4 → 现在 198/0）；
+  包内 **928** 只 / 池外 **0** / `coverage` **928/929**（如实）/ stale **0** / `kept 0`。
+
+**三、门禁实测**（`npm run check` 仍在第 10 条 `test_loop_round` 停住 —— 那是 §五百零四 已在干净 HEAD 上证过的**既有**红）
+
+- 全绿：`lint`（6 条含约束门）· `test_constraints` ✓107 · `test_dashboard` ✓542 · `test_dashboard_modules` ✓71 ·
+  `test_cyq` ✓198 · `test_futures` ✓113 · `test_ai` ✓87 · `test_picks_split` ✓66 · `test_sectors_verify` ✓60 ·
+  `test_snapshot_backoff` ✓43 · `test_data_state_counts` ✓24 · `acceptance` ✓16 · `check_requires` ✓ · `pack_deploy --check` ✓。
+- 红：`test_loop_round` 的 **N231** ⇒ 连带 `assert_counts`（它把"退出码非 0"的套件一律记违例；本轮 3 次跑报的都是
+  `test_loop_round（退出码 1）`，与本轮改动无关 —— 本轮只加了一个核心模块、改了 `cyq_fetch` 的合并条件与文档）。
+- 本轮撞了**两次长度棘轮**（都照规矩压回去，**没有抬基线**）：`cyq_fetch.js` +10 → 压到 **+5**（恰好到顶）；
+  `test_dashboard.js` +13 → 压到 **+0**（7 条断言并成 5 条、去掉重复的合成目录构造函数与冗余注释）。
+  `AGENTS.md` 的可核数字同步：`103` 个运行模块 → **104**、`src/core/` 58 → **59**（新增 `badge_clock.js`）。

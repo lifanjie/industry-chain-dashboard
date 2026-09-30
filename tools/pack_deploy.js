@@ -147,6 +147,10 @@ const BACKEND = [
    * ② picks_core.js 的 buildPack 调它填 pack.leftside（少它则看板那一栏显示"不可用"）；
    * ③ 它是 CLI `node leftside_watch.js` 的计算核心。三处任一缺了都会静默降级。 */
   "src/core/leftside_core.js", "src/server/leftside_watch.js",
+  /* ★ N311：徽章数据日的读取与判定（`picks_data.js` / `leftside_watch.json` → `/api/health`）。
+   * 为什么必须随包：server.js 的 `/api/health` 用它报出「📈短线 / 🎯中线 / 🚀强势回踩 是哪天的」；
+   * 缺了它那段是 `try{}catch{}` ⇒ **静默少两行健康项**（页面上又是"看不出数据停在哪天"的老问题）。 */
+  "src/core/badge_clock.js",
   /* 筹码分布（CYQ）：cyq_core.js 是纯算法内核（浏览器/服务端/测试三用），
    * cyq_fetch.js 抓腾讯前复权日K（含换手率）并本地递推 → cyq_data.js + cyq_trend.js。
    * 为什么必须随包：筹码分布**没有公开查询接口**，不随包则新部署的看板永远没有这一维度。 */
