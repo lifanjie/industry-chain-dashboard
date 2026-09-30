@@ -572,6 +572,25 @@ const done116 = (async () => {
     OLD277.every(t => !qual277(t)) && qual277(OK277),
     "旧句 qual=" + OLD277.map(qual277).join("/") + " ｜ 合规=" + qual277(OK277));
 
+  /* =====================================================================
+   * ★ N288 · 冷却时刻必须**照着本地钟说**：健康面那句原文是 UTC（`冷却至 2026-09-30T05:39:32.589Z`），
+   *   而运维读的是本地日志（同一时刻服务日志写着 `15:44`）⇒ 同一件事两个写法、人得自己加 8 小时。
+   *   这条判据落在**纯函数** `snapBlockedNote` 上（时钟由 `obs.now` 注入 ⇒ 判据不依赖真钟）。
+   * ⚠ 放本套件而不是 `test_loop_calendar.js`（那条 N286 的 Chk 在那儿）：后者已 **800 行 = 硬上限**。
+   * =================================================================== */
+  sec("N288 · 上游冷却的结束时刻：把 UTC 换成**本地带偏移**并说清还剩多久；解析不到就说判不了（不许编时间）");
+  const COND288 = require(P("src", "core", "loop_diag_conds.js"));
+  const TZ288 = require(P("src", "shared", "tz.js"));
+  const NOW288 = Date.parse("2026-09-30T07:34:00Z");   /* = 本地 15:34 */
+  const n288 = (txt) => COND288.snapBlockedNote({ health: { items: [{ text: txt }] }, now: NOW288 });
+  const withISO = n288("东财限流：本轮快照已止损（约 107 分钟后重试）；错误样例：上游冷却中，本轮未发起请求（冷却至 2026-09-30T07:44:32.563Z）");
+  const localStamp = TZ288.isoLocal(new Date(Date.parse("2026-09-30T07:44:32.563Z")));
+  chk("★ N288：健康面给了冷却时刻 ⇒ 证据里必须是**本地带偏移**的那个时刻（与 `tz.isoLocal` 同一实现）+ 还剩约 11 分钟；**没有** ISO ⇒ 明说判不了、**不许**编一个时间；**没有**冷却字眼 ⇒ 一个字都不印",
+    withISO.indexOf(localStamp) >= 0 && /还剩约 11 分钟/.test(withISO) && withISO.indexOf("Z") < 0 &&
+    (() => { const noISO = n288("东财限流"); return /判不了还剩多久/.test(noISO) && !/冷却结束 /.test(noISO); })() &&
+    n288("历史存档 18/22 天覆盖不足") === "",
+    "本地时刻 " + localStamp + " ｜ 有 ISO ⇒ 含本地=" + (withISO.indexOf(localStamp) >= 0) + " · 无 ISO ⇒ " + (() => { const x = n288("东财限流"); return /判不了还剩多久/.test(x) ? "说判不了" : "（没说）"; })() + " · 无关项 ⇒ " + JSON.stringify(n288("历史存档 18/22 天覆盖不足")));
+
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
   H.done();
 })();

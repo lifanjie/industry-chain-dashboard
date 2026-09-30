@@ -82,12 +82,22 @@ const healthLinkNote = (obs) => {
  *  14:05–14:55：快照 90 分钟全失败、服务日志里 `[快照后] 收盘链完成` **0 次**，而环路照旧只写「8 个步骤**在等窗口** ⇒ 不是掉队」
  *  ⇒ 读的人会以为"过了 15:05 自己就好"，实际要等**上游恢复**（当天冷却到 15:44）。
  *  ⇒ 健康面出现「冷却 / 限流 / 熔断 / 抓取失败 / 未取到」这类字眼时，把这句话补成「**在等窗口 ≠ 会自己好**」。
- *  **唯一实现**：规则证据尾巴调它；**没有这类字眼时返回空串**（不许每轮印噪声）。 */
+ *  **唯一实现**：规则证据尾巴调它；**没有这类字眼时返回空串**（不许每轮印噪声）。
+ *  ★ N288：冷却那段原文是 **UTC**（`冷却至 2026-09-30T05:39:32.589Z`），而运维读的是**本地**钟 —— 现场实测：
+ *    环路自己的证据里写着 `05:39Z`、服务日志写着 `15:44`（本地），同一件事两个写法 ⇒ 人得自己加 8 小时。
+ *    ⇒ 命中时顺手把那个 ISO **换成本地带偏移**（`tz.isoLocal`，与 `--status`/日志同一实现）并说清还剩多久；
+ *    解析不到 ISO 时**只说原因、不编时间**（判不了 ≠ 现在）。时钟取 `obs.now`（观测自带）⇒ 判据可注入、不依赖真钟。 */
 const snapBlockedNote = (obs) => {
-  const w = (obs || {}).health, hit = ((w && w.items) || []).map(x => String((x && x.text) || "")).filter(t => /冷却|限流|熔断|抓取全部失败|抓取失败|未取到/.test(t));
+  const o = obs || {}, w = o.health;
+  const hit = ((w && w.items) || []).map(x => String((x && x.text) || "")).filter(t => /冷却|限流|熔断|抓取全部失败|抓取失败|未取到/.test(t));
   if (!hit.length) return "";
+  const iso = /(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)/.exec(hit.join(" "));
+  const end = iso ? Date.parse(iso[1]) : NaN;
+  const mins = isFinite(end) ? Math.round((end - (o.now || Date.now())) / 60000) : NaN;
+  const when = isFinite(end) ? "（冷却结束 **" + require("../shared/tz.js").isoLocal(new Date(end)) + "**" +
+    (mins > 0 ? "，还剩约 " + mins + " 分钟" : "，**已到点** ⇒ 下一轮应当已恢复") + "）" : "（⚠ 那句话里**没有可解析的冷却时刻** ⇒ 判不了还剩多久，别自己算）";
   return "（⚠ **在等窗口 ≠ 会自己好**：链的触发挂在「**快照成功后**」（服务端 `onAfterSave`）—— 健康面现在报的是「" +
-    hit[0].slice(0, 40) + "」⇒ 上游恢复前**一次都不会触发**，等到 15:05 也不会自己好 ⇒ 看健康面的冷却结束时间、或人工补跑（R6：别为此反复打上游））";
+    hit[0].slice(0, 40) + "」⇒ 上游恢复前**一次都不会触发**，等到 15:05 也不会自己好 ⇒ " + when + "，或人工补跑（R6：别为此反复打上游））";
 };
 /* 非交易日快照（`nonTrade` 由 loop_observe.dayStats 判：存档自标 `nonTrade` 或自报 date 早于文件名） */const isNonTrade = (obs) => !!(obs.flowLatest && obs.flowLatest.nonTrade);
 /** ★ N213：`flow.carried` 的**判据分档** —— 日历说它是交易日 / 日历说是非交易日 / **日历只判不了、
