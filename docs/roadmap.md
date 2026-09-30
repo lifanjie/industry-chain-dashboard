@@ -1010,3 +1010,32 @@ detail 逐项印的是「目录=[`vapid_keys.json`,`vapid_keys.json.bad`] · **�
 
 **还剩**：① 下一轮修 `--dir` 对 `data.*` 动作的重定向（含守卫：真轮不许写到真根）；② 服务重启才生效的是 N279/N280；
 ③ `picks_data.js`「跑了一半」；④ 待人工与偏松基线。
+
+---
+
+## 四百七十八、`--dir` 现在**真的**把这一轮关在那个根里：`data.*` 动作的子进程拿到 `DSH_DATA_DIR=ctx.dir`（N283）（2026-10-01）
+
+**上一轮事故的修法**（事故详情见 §四百七十七）：`loop_act.executeOne` 在调 `a.run(item, ctx)` 之前给 `kind === "data"` 的动作**接一层 `run`**，
+把 `DSH_DATA_DIR = path.resolve(ctx.dir)` 塞进子进程 env。要点三条：
+① **在父进程 `path.resolve`** —— `data_root.js` 那边是 `path.resolve(process.env.DSH_DATA_DIR)`，而子进程 `cwd` 是**仓库根**
+（`ctx.run` 只传 `cwd: ctx.root`）⇒ 相对 `--dir` 若原样传下去会解析到别处；
+② **只给 `data` 类** —— `code` 动作验的是**仓库**（套件自带三态纪律，不该被一个数据根重定向），`agent` 是**外部进程**、不替它决定数据根；
+③ 注入**不许挤掉**原有 `opts`（`cwd`/`timeoutMs` 照旧）与运行器自己带的 `env`（合并而不是覆盖）。
+
+**判据**：`test/test_loop_cleanup.js` **46 → 48 项全通过**（§N283 两条：① `data.chain-step` 的子进程 `env.DSH_DATA_DIR` **必须**等于
+`path.resolve(ctx.dir)` 且是绝对路径（夹具用的就是**带空格**的相对路径 `n283 数据根`），而 `fixer.baseline-record`（`code`）**不许**被注入；
+② **负向**：没有 `ctx.dir` 的老调用方**不许**凭空注入，且 `cwd`/`timeoutMs` 必须照旧传到子进程）。
+12 套环路套件 + `test_dashboard.js`（527 项）全绿 · `lint` ✓ · `constraints --check` ✓。
+
+**⚠ 又一次自己踩的（同轮，已还原）**：写守卫时拿 `fixer.shell-cache-bump` 当"code 动作"的对照 —— 它是**进程内**改 `public/sw.js` 的、
+**根本不调 `ctx.run`** ⇒ 夹具 `seen` 为空、断言崩；我在调试脚本里真把它跑了一次，**`public/sw.js` 的 CACHE 被从 `v62` 升到 `v67`**（未提交）。
+处置：`git checkout -- public/sw.js` 还原（`git status` 证明只剩本轮那两个文件），并把教训写进守卫注释：**对照动作必须挑真走 `ctx.run` 的那些**
+（改用 `fixer.baseline-record` + `allowBaselineUpdate`，它在 `ctx.run` 之前一个字节都不写）。
+**端到端复核（**不碰上游**，本轮实测）**：造一个「只差 `picks` 产物」的临时数据根（其余 12 步的产物都写桩、mtime 新鲜）⇒
+`--dry` 的计划**恰好只有 `data.chain-step[picks]`**（该步在收盘窗口前自报 SKIPPED ⇒ 不抓上游）⇒ 真跑一轮（exit **4** = blocked，正常）后：
+**临时根**里多了 `chain_last_run.json`（`{"at":"2026-09-30T06:22:41.984Z","counts":{"ok":0,"skipped":1,"error":0},"results":[{"key":"picks",…}]}`）、
+台账那一轮记 `data.chain-step{step:"picks"}:pending`；而**真根**的 `data/chain_last_run.json` mtime 仍是 **05:41:54Z**
+（上一轮事故写下的那份、内容照旧 `futuresBars:ok`）⇒ **这一轮真的被关在临时根里**。
+
+**还剩**：① 收盘后真跑一轮复核这条重定向（顺带解决 `picks_data.js`「跑了一半」）；② 服务重启才生效的是 N279/N280；
+③ 待人工与偏松基线（`--update` 先问人）；④ `survey:3state` 把「三态同因没跑通」也标成 `★不一致`，措辞该分档（候选）。

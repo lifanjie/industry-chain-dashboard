@@ -60,7 +60,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | R3b | **回不回滚只看代码侧**：校验阶梯分档 `codeOk`/`dataOk`，数据侧没复核成功**绝不推翻**已过 `npm run check` 的代码 | `loop_verify.ladder()` 的分档 + `loop_core` 的 `codeFailed` | 「数据侧无法复验但代码侧过全门 ⇒ 不回滚，只记 `dataUnverified`」 |
 | R3c | **提交失败也要如实报脏**：不假装回滚，明确说"工作区仍是脏的、下一轮会禁用代码动作、请人工处理" | `loop_git.commit()` 的两个失败分支都返回 `dirty:true` + 指引 | 「提交失败时如实报「工作区仍是脏的」并给人工指引」 |
 | R4 | **绝不自动写门禁基线**（`constraints --update` / `lint --update-baseline` / `assert-counts --update`）——除非显式 `--allow-baseline-update` | `loop_act.writesBaseline()`；拦截在 `executeOne` **调用 `run` 之前** | 「写基线的动作在调用 run 之前就被拦下」（不依赖动作首行自觉）+「`fixer.shell-cache-bump` 不写基线」 |
-| R4b | **不继承会放宽门禁的环境变量**：三个 `*_ALLOW_*` 在派生子进程前删掉 | `loop_act.childEnv()` / `GATE_LOOSENING_ENV` | 「`defaultRunner` 会剔掉三个会把门禁改松的环境变量」 |
+| R4b | **不继承会放宽门禁的环境变量**：三个 `*_ALLOW_*` 在派生子进程前删掉（★ N283：反过来，**`data.*` 动作的子进程必须拿到 `DSH_DATA_DIR=ctx.dir`** —— 否则 `--dir=<临时根>` 只重定向观测/台账/证据包、产物落进**真数据根**；只给 `data` 类，`code`/`agent` 有意不注入） | `loop_act.childEnv()` / `GATE_LOOSENING_ENV` / ★ N283 `executeOne` 的注入层 | 「`defaultRunner` 会剔掉三个会把门禁改松的环境变量」+「`data.*` 的子进程拿到 `DSH_DATA_DIR=ctx.dir`、`code` 不注入」 |
 | R5 | **绝不动 `data/`、`dist/`、`backups/`**：清理未跟踪文件默认关闭；开了也必须带 `-e` 且**绝不用 `-x`** | `loop_git.CLEAN_EXCLUDES` + `revert({untracked})` | 「必须带 -e data/dist/backups 且绝不用 -x」 |
 | R6 | **上游不许被打**：只对**最近 `--recent-days`（默认 7）个存档日**内的缺口出手 | `loop_diag` 的 `flow.missing-recent`（`args.days = recentDays`）；`flow.missing-old` **没有自动动作**；★ N175：`src/core/loop_diag_actions.js` 的 `forcedRecently()` —— 同一个 `force` 动作（强制重取 ⇒ 真打上游）在最近 8 轮里已经**成功**跑过而问题仍在 ⇒ 撤下、交 agent/人工（不数 issue id：健康面的 id 会随严重度换代，见 §九 N175） | 「老缺口只有证据、没有自动动作」+「最近窗口里**成功跑过**同一条 `force` 动作 ⇒ 本轮不再发它」（§N175） |
 | R7 | **每轮一个提交、可逐个 `revert`**：提交信息带轮次前缀，stdout 打印回滚命令 | `loop_git.commit()` + `loop_core` 的 `revertHint` | 「提交信息带轮次前缀与回滚命令；只 add 明确给出的路径」+「提交清单在门禁跑完之后重取」 |
@@ -1157,6 +1157,16 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N283（`--dir` 现在**真的**把这一轮关在那个根里：`data.*` 动作的子进程拿到 `DSH_DATA_DIR=ctx.dir`；2026-10-01）**：
+  ① 修上一轮的事故（§N282：`character`/`backtest`/`futuresBars` 三步没窗口守卫、真跑了、产物写进**真数据根**）：`loop_act.executeOne` 给
+  `kind === "data"` 的动作**接一层 `run`**，注入 `DSH_DATA_DIR = path.resolve(ctx.dir)`。三条要点：**父进程 `path.resolve`**（子进程 cwd 是仓库根 ⇒ 相对路径会解析到别处）、
+  **只给 `data` 类**（`code` 验的是仓库、`agent` 是外部进程）、**合并而非覆盖** `opts` 与运行器自带的 `env`。
+  ② 判据：`test_loop_cleanup.js` 46 → **48 项**（`data.chain-step` 的 `env.DSH_DATA_DIR` == `path.resolve(ctx.dir)` 且绝对；
+  `fixer.baseline-record` **不许**被注入；**负向**：没有 `ctx.dir` 时不许凭空注入、`cwd`/`timeoutMs` 照旧）。12 套件 + `test_dashboard` 527 项全绿。
+  ③ ⚠ 同轮第二次自踩：拿 `fixer.shell-cache-bump` 当对照（它**进程内**改 `public/sw.js`、不调 `ctx.run`）⇒ 夹具崩 + 真把 `sw.js` 的 CACHE `v62→v67`
+  （已 `git checkout --` 还原）。教训：**对照动作必须挑真走 `ctx.run` 的**（改用 `fixer.baseline-record`）。
+  ④ 端到端复核（**不碰上游**）：造"只差 `picks` 产物"的临时根 ⇒ `--dry` 计划**恰好只有 `data.chain-step[picks]`**（该步窗口前 SKIPPED ⇒ 不抓上游）⇒ 真跑一轮后
+  **临时根**多了 `chain_last_run.json`（`at=06:22:41Z`、`skipped:1`），而**真根**那份 mtime 仍是 **05:41:54Z**（内容照旧 `futuresBars:ok`）⇒ 这一轮真的关在临时根里。
 - **N282（「同一个动作哪一件」在记录里有**四套写法**：台账 `plan[]` 丢 `topic`、`issueDetail[].actionIds` 只剩动作名；2026-10-01）**：
   ① 真台账实测：49 轮里带 `issueDetail` 的 36 轮中 **13 轮**某条 issue 的 `actionIds` 有重复值（第 31–36 轮 `chain.step-lag` = **6–7 个** `data.chain-step`、
   `health.error` = **2 个** `agent.dossier`）；轮字段 `plan[]` 旧写法 `p.action + ":" + p.args.step` **只带 `step`** ⇒ 第 42–49 轮的

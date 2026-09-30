@@ -539,4 +539,32 @@ sec("10. ★ N234 · 一步有多个产物时 `ageDays` 取**最旧**那个（`o
   chk("★ N234 负向（守卫不许空转）：两个成员都新鲜 ⇒ `picks` **不进** `stale`（判据盯的是「最旧那个」，不是步骤名）",
     ob2.products.stale.indexOf("picks") < 0 && pk2.ageDays < 3, "stale=" + JSON.stringify(ob2.products.stale) + " · ageDays=" + pk2.ageDays);
 }
+
+/* =========================================================================
+ * ★ N283 · `--dir` 必须把**数据动作的子进程**也关在那个根里（否则"跑一轮"会改真数据）
+ *   事故（2026-10-01，我自己踩的）：为了验收台账新字段，跑了 `--once --quiet --dir=<临时根>`，以为那一轮关在临时根里 ——
+ *   计划的 9 步都在等收盘窗口、但 `character`/`backtest`/`futuresBars` **没有窗口守卫 ⇒ 真跑了**，
+ *   而 `data.*` 的子进程**只拿到 `cwd`、从不设 `DSH_DATA_DIR`** ⇒ 三个产物写进**真 `data/`**（见 roadmap §四百七十七）。
+ *   修法：`loop_act.executeOne` 给 `kind === "data"` 的动作接一层 `run`，把 `DSH_DATA_DIR=<父进程解析后的 ctx.dir>` 塞进子进程 env；
+ *   `code`（验的是**仓库**）与 `agent`（外部进程）**有意不注入**。
+ * ======================================================================= */
+const AC283 = require(P("src", "core", "loop_act.js"));
+const cap283 = () => { const seen = []; return { seen, run: (cmd, args, opts) => { seen.push({ cmd, args, opts: opts || {} }); return { code: 0, out: "✓ N283 假跑：不真起进程" }; } }; };
+const dir283 = path.join(tmp, "n283 数据根");                     /* 带空格 + 相对仓库根 ⇒ 必须被解析成绝对路径 */
+const ctx283 = (o) => Object.assign({ root: P("."), log: () => { } }, o || {});
+const capA = cap283(), capB = cap283();
+AC283.executeOne({ action: "data.chain-step", args: { step: "sectors" } }, ctx283({ dir: dir283, run: capA.run }));
+/* ⚠ 对照组必须挑**真走 `ctx.run`** 的动作：`fixer.shell-cache-bump` 是**进程内**改 `public/sw.js` 的（它根本不调 `ctx.run`）——
+ *   本轮第一版就拿它当对照，结果 `seen` 为空、断言崩；顺带在调试里**真把 `public/sw.js` 的 CACHE 从 v62 升到 v67**（已 `git checkout --` 还原）。 */
+AC283.executeOne({ action: "fixer.baseline-record", args: { which: "constraints" } }, ctx283({ dir: dir283, run: capB.run, allowBaselineUpdate: true }));
+const envA = (capA.seen[0] || {}).opts.env || {}, envB = (capB.seen[0] || {}).opts.env || {};
+chk("★ N283：`data.*` 动作的子进程必须拿到 `DSH_DATA_DIR` = **父进程解析后的** `ctx.dir`（`path.resolve`，否则子进程 cwd 是仓库根、相对路径会解析到别处）；`code` 动作**不许**被注入（它验的是仓库）",
+  capA.seen.length === 1 && envA.DSH_DATA_DIR === path.resolve(dir283) && path.isAbsolute(envA.DSH_DATA_DIR) &&
+  capB.seen.length === 1 && !("DSH_DATA_DIR" in envB),
+  "data ⇒ " + JSON.stringify(envA.DSH_DATA_DIR || null) + " / code ⇒ " + JSON.stringify(envB.DSH_DATA_DIR || null));
+chk("★ N283 负向（守卫不许空转）：**没有** `ctx.dir`（老调用方 / 别的宿主）时不许凭空注入 `DSH_DATA_DIR`，而 `cwd` 与超时**照旧**传给子进程（注入不许把原有 opts 挤掉）",
+  (() => { const c = cap283(); AC283.executeOne({ action: "data.chain-step", args: { step: "sectors" } }, ctx283({ run: c.run }));
+    const o = (c.seen[0] || {}).opts || {}; return c.seen.length === 1 && !("DSH_DATA_DIR" in (o.env || {})) && o.cwd === P(".") && typeof o.timeoutMs === "number"; })(),
+  (() => { const c = cap283(); AC283.executeOne({ action: "data.chain-step", args: { step: "sectors" } }, ctx283({ run: c.run }));
+    const o = (c.seen[0] || {}).opts || {}; return "无 dir ⇒ env=" + JSON.stringify(o.env || null) + " · cwd=" + o.cwd + " · timeoutMs=" + typeof o.timeoutMs; })());
 H.done();
