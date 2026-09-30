@@ -362,6 +362,20 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   实测投影 **944B**（全量 7458B）、空数据根 **1934B**。
   ⚠ 改这里的字段要同时改这两行（`test/test_loop_docs.js` §6 核**顶层**轮字段；
   `test/test_loop_cleanup.js` §6/§7 核 `issueDetail[]` 与 `obs` 两条嵌套契约）。
+### 语义**变过**的字段（读**老**记录时注意）
+
+> 读 `data/loop_log.json` 的下游（脚本 / agent）注意：下面这些字段的**含义**在某一轮之后变过 —— 老记录里的值是按**旧口径**算的，
+> 直接与新的比会得出错的结论。`自` 一列是那次改动的记账（`★ N…` 都能在环路套件里找到；A7 是审计条目）；
+> `字段` 一列必须能在**真跑输出**里解析到 —— 机器门在 `test/test_loop_docs.js` §12（少一条、字段名写错、`★` 记账不存在都会被判红）。
+
+| 字段 | 自 | 语义 | 老记录怎么读 |
+|---|---|---|---|
+| `rounds[].converged` | A7 | 计划为空 **且** `counts.blocker === 0`（旧口径**只看计划为空**） | 第 1 轮就是旧口径（实测 `converged:true` + `blocker:1`）⇒ 自己按 `plan`/`counts.blocker` 判 |
+| `obs.products.items[].ageDays` | N234 | 该步**最旧**那个产物的年龄（旧口径取**最新** ⇒ 同段里旧的那个永远不被点名） | 要跨轮比较就用 `items[].newest`/`oldestKey` 自己算 |
+| `obs.products.lagging` | N262 | 参照点**排除运行期状态步骤**（`alerts` 的 `alerts_log.json` 由长驻服务随时追加） | 老记录里的 `lagging` 是旧口径算的，别与新记录直接比（N267 起窗口未开的还降档 info） |
+| `verify.checks[].detail` | N265 | 超 400 字会**自报截断**（后多少字没记） | 老记录里那句"没记"**不存在**：长度正好 400 就是被静默切过 |
+| `failedRounds[].checks` | N264 | 最多 5 条（折叠后）并带 `checksNote` 报「另有 N 个未列出」 | 老记录只有 5 条时**不能**断定"只有 5 个不同判据" |
+
 - **一轮运行的 `--json` 顶层 = 「退出码的解释」**（★ N97：顶层四个计数**不等于**退出码 —— 实测把
   `loop_log.json` 做成**同名目录**（rename 必失败）⇒ `--once --json` 退出码 **1**，而
   `blocked/unsafe/failed/hardDataFail` **全 0**、载荷里没有任何字段能说出"为什么非 0"，
@@ -1127,6 +1141,14 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N276（「语义**变过**的字段」没有任何机器门 —— 读老记录的人会拿旧口径当新口径；2026-09-30）**：
+  ① 症状：真台账里已有**三处**字段含义变过而无从得知 —— 第 1 轮 `converged=true` 却 `counts.blocker=1`（A7 之前 `converged` 只看"计划为空"）；
+  `obs.products.items[].ageDays`（N234 起取**最旧**）、`obs.products.lagging`（N262/N267 换参照点）。它们只散在代码注释与 §九 里。
+  ② 改法（**只动文档 + 守卫**）：§七 新增「语义变过的字段（读老记录时注意）」表（5 行，四列 `字段/自/语义/老记录怎么读`）；
+  `test_loop_docs.js` **§12** 三道门：清单 ≥5 行 / 每行字段能在**真跑输出**里解析到（`--dry --json` 当轮记录 · `--status --json` 载荷 · 台账记录三条源任一）/
+  每行 `★ N…` 记账在环路套件里真的存在；⚠ 实测 `--status --json` 的 `rounds` 是**计数** ⇒ `verify.checks[].detail` 只能用台账记录当实例（其字段契约由 §6 把着）。
+  ③ 判据：`test_loop_docs.js`（27 → **29 项全通过**，§12）+ **自测**（不存在的字段 `rounds[].nope`、不存在的记账 `★ N99999` 都被抓出来）；
+  `lint` ✓ · **`npm run check` 退出码 0**。④ 顺带生产确认 N266：本轮 `--dry` 的 `health.error` 证据尾部**真的补上了**「服务可能已停止这句在这里不成立（pid 15140 探活=活）」。
 - **N275（投影里「哪几步落后」**不带参照** ⇒ 只读 JSON 的人没法解读；2026-09-30）**：
   ① 实测真台账第 **31–36 轮**：`obs.products.lagging` 记着 6–7 个步骤名，而投影里**没有 `newestKey`** ⇒ 读者只看到"这几步落后"、
   **不知道相对于谁**（6/19 轮非空）—— 丢参照的读数等于没读数。

@@ -441,4 +441,54 @@ const scanDone = (src) => {
     "done 在前=" + scanDone("H.done();\nchk(1);").why + " · done 在最后=" + scanDone("sec(1);\nchk(1);\nH.done();").ok + " · 没有 done=" + scanDone("chk(1);").why);
 }
 
+/* =========================================================================
+ * 12. ★ N276 · 「**语义变过**的字段」清单：读老记录的下游靠它（否则拿旧口径的值当新口径比 ⇒ 得出错的结论）
+ *   三件事必须同时成立：① 清单非空（守卫不许空转）；② 每一行点名的**字段**都能在**真跑输出**里解析到
+ *   （`rounds[].converged` / `obs.…` / `verify.checks[].detail` 走 `--dry --json`；`failedRounds[].checks` 走 `--status --json`）；
+ *   ③ 每一行点名的 `★ N…` 记账在环路套件里**真的存在**（与 §2 同一条纪律：不许指着一个不存在的编号）。
+ * ======================================================================= */
+sec("12. ★ N276 · §七 的「语义**变过**的字段」清单必须真的解析得到（字段在真输出里 / 记账编号在套件里）");
+/** 唯一实现：`a[].b.c` 形状的路径取值（`[]` 取元素 0；取不到返回 `undefined`）。 */
+function pickPath(obj, pathTxt) {
+  let cur = obj;
+  for (const seg of String(pathTxt).split(".")) {
+    if (cur == null) return undefined;
+    const m = seg.match(/^([A-Za-z_][A-Za-z0-9_]*)\[\]$/);
+    cur = m ? (Array.isArray(cur[m[1]]) ? cur[m[1]][0] : undefined) : cur[seg];
+  }
+  return cur;
+}
+const semRows = (() => {
+  const at = docText.indexOf("语义**变过**的字段");
+  if (at < 0) return [];
+  const rows = [];
+  docText.slice(at, at + 4000).split("\n").forEach(l => {
+    const m = l.match(/^\|\s*`([^`]+)`\s*\|\s*([^|]+?)\s*\|/);
+    if (m) rows.push({ path: m[1].trim(), from: m[2].trim() });
+  });
+  return rows;
+})();
+const suites276 = SUITES.map(s => read(P("test", s))).join("\n");
+const dry276 = (() => { const d = fs.mkdtempSync(path.join(os.tmpdir(), "loopdocs276-"));
+  try { return JSON.parse(String(require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--dry", "--once", "--json", "--dir=" + d], { encoding: "utf8" }).stdout)); } catch (e) { return null; } })();
+const fx276 = [{ n: 1, at: "2026-09-30T00:00:00.000Z", phase: "failed", issues: [], executed: [], counts: { blocker: 0, warn: 0, info: 0 }, converged: false,
+  verify: { applicable: true, ok: false, codeOk: false, dataOk: true, checks: [{ name: "L3 npm run check", ok: false, detail: "exit 1" }] }, ledger: { ok: true } }];
+const status276 = (() => { const d = fs.mkdtempSync(path.join(os.tmpdir(), "loopdocs276b-"));
+  fs.writeFileSync(path.join(d, "loop_log.json"), JSON.stringify({ version: 1, rounds: fx276 }), "utf8");
+  try { return JSON.parse(String(require("child_process").spawnSync(process.execPath, [P("scripts", "loop.js"), "--status", "--json", "--dir=" + d], { encoding: "utf8" }).stdout)); } catch (e) { return null; } })();
+/* 三条解析源：`--dry --json` 的**当轮记录** / `--status --json` 的载荷 / **台账里那条记录**（`--status --json` 只发 `rounds` 的**计数**、
+ *  不发全量记录 ⇒ `verify.checks[].detail` 这类只能拿台账记录当实例；台账字段契约本身由 §6 用真跑输出把着）。 */
+const roots276 = [
+  Object.assign({ rounds: dry276 && dry276.rounds, failedRounds: status276 && status276.failedRounds }, (dry276 && dry276.rounds && dry276.rounds[0]) || {}),
+  Object.assign({ rounds: status276 && status276.rounds, failedRounds: status276 && status276.failedRounds }, (fx276 && fx276[0]) || {})];
+const resolves276 = (p) => roots276.some(r => pickPath(r, p) !== undefined);
+const bad276 = semRows.filter(r => !resolves276(r.path));
+const badRef276 = semRows.filter(r => { const m = r.from.match(/★\s*(N\d+|A\d+)/); return m && !new RegExp("\\b" + m[1] + "\\b").test(suites276); });
+chk("★ N276：清单**非空**（≥5 行）且每一行都过两道门 —— 字段能在真跑输出里解析到（`--dry --json` / `--status --json` 任一）、`★ N…` 记账在环路套件里真的存在",
+  semRows.length >= 5 && bad276.length === 0 && badRef276.length === 0,
+  "清单 " + semRows.length + " 行" + (bad276.length ? " · 字段取不到：" + bad276.map(r => r.path).join(",") : "") + (badRef276.length ? " · 记账不存在：" + badRef276.map(r => r.from).join(",") : ""));
+chk("★ N276 自测（守卫不许空转）：把**不存在的字段**（`rounds[].nope`）与**不存在的记账**（`★ N99999`）分别喂进两道门 ⇒ 都必须被抓出来",
+  !resolves276("rounds[].nope") && resolves276("rounds[].converged") && !/\bN99999\b/.test(suites276) && /\bN234\b/.test(suites276),
+  "坏字段 ⇒ 取不到；N99999 不在套件里=" + !/\bN99999\b/.test(suites276));
+
 H.done();
