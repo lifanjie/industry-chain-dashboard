@@ -845,3 +845,21 @@ O5 把四个**已预注册**的规则候选（`pmom`·`auto/mr1/mom14`·中线 `
 - 门禁（只动测试 ⇒ 上一轮 `test_picks.js` ✓752/✗0 仍代表当前代码）：`test_badge_clock` ✓37 ·
   `data_state_counts` ✓25 · `test_dashboard` ✓542 · `test_picks_split` ✓66 · `acceptance` ✓16 ·
   `test_constraints` ✓107 · `lint`（6 条）· `constraints --check` · `check_requires` ✓ · `pack_deploy --check` ✓。
+
+## 五百一十六、把方案收口：实施状态与验收读数写进方案本体（N322）（2026-10-01）
+
+**触发**：目标第 13 轮。12 轮下来，方案的实施情况散在 roadmap 的十几个小节里 —— 想**验证这份方案**
+得翻十几节，而方案本身就是本轮交付物。
+
+- 做法：在 `docs/生成规则与时机优化方案.md` 追加 **§9 实施状态与验收读数**，把 §3 的六个问题（A–F）与
+  O1–O5 逐条映射到「**状态 + 判据命令 + 本轮实测读数**」，另加三块：§9.3 计划外顺路修掉的真缺陷（6 条，
+  各有判据/实测）· §9.4 待人决定的两件 · §9.5 一条命令复现全部读数。文档抬头改成
+  「方案已实施 —— 落地见 §9」（§0–§8 保留**起草时原貌**，已改判处就地批注，不覆盖历史判断）。
+- **本轮重新跑**（不抄旧账）的读数：主判据 `node test/test_badge_clock.js` **✓37**；
+  `badge_clock.read(data)` = `picks.barsLast 2026-09-30` / `leftside.asOf=barLast 2026-09-30`；
+  三时钟同解 `lsPool 514 / lsTurn 24`；短线 **10/10**、中线 **10/10**、`turns 24/24`、`rightSide 3/3`；
+  4 个候选与冻结日全在；数据包 **222,207 B**（预算 229,376 ⇒ 余量 **7,169 B**）。
+- 门禁：`lint`（6 条）· `constraints --check` · `acceptance` ✓16 · `test_constraints` ✓107 · `check_requires` ✓ ·
+  `pack_deploy --check` ✓ · `test_badge_clock` ✓37（本轮只动文档 ⇒ 代码侧判据沿用上一轮）。
+- **仍未做（需人点头）**：O1 的界面标注与 O4 的文案（含 `breadth` 那句「两者不同日」的精确化）；
+  数据包要不要再砍一块（`split.byRegime` 4.3KB / `promotion` 15.6KB）—— 属产品决定。
