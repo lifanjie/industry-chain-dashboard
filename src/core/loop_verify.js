@@ -54,11 +54,23 @@ function verifyGate(ctx) {
   const r = ctx.run(cmd, [], { cwd: ctx.root, shell: true, timeoutMs: ctx.gateTimeoutMs || 45 * 60 * 1000 });
   const out = String(r.out || "");
   const okLine = (out.match(/✓.*(全部通过|lint 全部通过|未下降)[^\n]*/g) || []).slice(-3).join(" ｜ ");
+  /* ★ N261：红门的读数**不许只留前 4 行、还不说总数** —— 实测 13 行失败读数被印成 4 行、一个字都不提另外 9 行
+   *   （读的人分不清"4 条"与"40 条"，而门红正是**唯一**该看清的时刻）；exit 非 0 而一行都匹配不上时，
+   *   旧写法印的是**一句空的**「exit 1：」（崩了 / 装不起来那一类，见 `test_loop_cli.js` §45）。
+   *   ⚠ 计数是**匹配 `/✗|失败|未过|Error/` 的行数**、不是失败条数 ⇒ 明说这是"哪一行的数"，不冒充条数；
+   *   ⚠ 完整输出**只在本轮控制台**（`gateOut` 至今没有任何读者，台账与证据包都不存）⇒ 如实说，别让人去找。 */
+  const lines = out.trim().split("\n").filter(l => l.trim());
+  const hit = lines.filter(l => /✗|失败|未过|Error/.test(l));
+  const tail = lines.length ? " ｜ 输出**末 2 行**（这段输出的收尾，**不是**失败清单）：" + lines.slice(-2).join(" ｜ ") : "";
   return {
     ok: r.code === 0,
     out: out,
     checks: [check("L3 " + cmd, r.code === 0, r.code === 0 ? ("exit 0；" + (okLine || "")) :
-      ("exit " + r.code + "：" + out.trim().split("\n").filter(l => /✗|失败|未过|Error/.test(l)).slice(0, 4).join(" ｜ ")))],
+      (hit.length
+        ? ("exit " + r.code + "：共 " + hit.length + " 行**带失败字样**的输出（⚠ 这是**匹配行数**，不是失败条数；完整输出只在本轮控制台、台账与证据包都不存）：" +
+          hit.slice(0, 4).join(" ｜ ") + (hit.length > 4 ? " ｜ …另有 " + (hit.length - 4) + " 行未列出" : "") + tail)
+        : ("exit " + r.code + "：输出里**一行都匹配不上** ✗/失败/未过/Error（⚠ 这**不是**「没有失败」，是这段输出匹配不上失败字样：装不起来 / 崩了 / 换了格式）⇒ " +
+          (lines.length ? "原文末 2 行：" + lines.slice(-2).join(" ｜ ") : "输出是**空的**（连一行都没有，别当成「没有失败」）"))))],
     applicable: true
   };
 }
