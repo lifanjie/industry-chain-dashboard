@@ -968,3 +968,33 @@ L1 四条判据：`✗ issue 消失：health.warn` · `✓ 存档可读天数不
    ② `data/positions.json` 现值仍是 admin 1 条（603893），且它是**运行期数据、不入版本** ⇒ 恢复只能走服务端或人工，
    本轮**没有**动 `data/` 下任何文件；③ `alerts_server.js` 里那份"全账号合并持仓"的读法还自己读一次 `positions.json`
    （与本次止血无关：它只读不写、且读的是全账号合并视图），留待需要时收口到同一实现。
+
+## 四百九十三、把 §四百九十二 的守卫拿到**真浏览器**里验一遍：服务端回空时本地缓存救回来了（N299）（2026-09-30）
+
+**为什么还要一轮**：§四百九十二 只做到"代码级 + 服务端 HTTP 级"（46 项离线 + 探针 HTTP），
+而"数据丢失"最现实的现场在**浏览器这一侧**：服务端台账丢了（或换了个空数据根），
+用户打开看板 → 客户端拿服务端那份**空数组**覆盖自己的本地缓存 ⇒ 最后一份副本也消失。
+这条路径只有真的把页面打开才算验过。
+
+**实测（探针 `archive/dev-scripts/_pos_client_probe.js`：临时数据根起**真** `server.js` + 真 headless Chrome/CDP）**：
+- 服务端先写 2 条真持仓（603893 瑞芯微 / 300058 蓝色光标）→ 页面 `loadPositions()` 拿到 **2 条**、`localStorage.dsh_positions` **2 条**；
+- 造现场：**删掉台账**并**换一个空数据根重启服务** → `GET /api/positions` 真的回 **0 条**；
+- 重新打开页面 → `positions.length` 仍是 **2**、`localStorage` 里仍是 **2 条**（`603893,300058`）、`posDirty=true`（标脏）；
+- 用户点一次保存（`persistPositions()`）→ 返回 `true`，服务端 `GET` 恢复为 **2 条**（`603893,300058`）。
+  ⇒ **丢的那份是从本地缓存救回来的**，这条自愈链在真浏览器里成立。
+- 探针同时如实记下一条**判不了**：本机 headless 下首屏 `state` 一直没就绪（`posPrice` 抛
+  `Cannot access 'state' before initialization` = 它仍在 TDZ，说明首屏 refresh() 没走完，取决于行情链路），
+  ⇒ 芯片/弹窗那两条渲染断言**既不算通过也不算失败**，如实标"判不了"（这与 N178/N184 的纪律一致：
+  判不了也要说出来，不许悄悄跳过）。探针为此改了三次才跑到这一步 —— 前两次是**探针自己的时序**问题，
+  不是产品缺陷，已写进它的注释（`state` 是经典脚本的顶层 `let`、不挂 `window` ⇒ CDP 读不到）。
+- 另做一次**只读**生产数据演练（不启动服务、不写盘）：`positions_store.create("data").read()`
+  → `ok=true / missing=false / 迁移=false`、账号 `admin`、**行数 1**、路径 `data/positions.json`，
+  读前读后目录清单逐字相同（`未改盘 = true`）⇒ 新读路径对**生产那份文件**成立，且没有副作用。
+
+**判据命令**：`node archive/dev-scripts/_pos_client_probe.js` → **✓ 全部通过（11 项）**
+（需要 Chrome/Edge 与空闲端口 8934/8794；与 `test_split_modules.js` 同属"要服务+浏览器的套件"，
+按仓库纪律仍在 `deploy/ci.sh` 抬头点名、**不进** `npm run check`）。
+
+**还剩**：① 服务重启（用户闸门）——重启后这条修复才在生产生效；
+   ② 重启后可再跑一次 `node test/test_split_modules.js <端口>` 复核持仓链的**加载与渲染**（它自带浏览器 + CDP，
+   验的是"拆分文件真的被页面加载、符号可用、弹窗画得出来"）。
