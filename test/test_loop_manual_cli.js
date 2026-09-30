@@ -459,6 +459,28 @@ const done116 = (async () => {
     !/覆盖 \*\*\d+\/\d+ 步\*\*/.test("  · 证据包：台账 1 轮**逐轮都在**（`loop_briefs/`）。") && l271(tOne271).length > 0,
     "旧行为行数=" + (l271("  · 证据包：台账 1 轮逐轮都在") ? 1 : 0));
 
+  /* =====================================================================
+   * N273. 「退出码 0」那句话曾经**凭空断言「无 blocker」** —— 而 0 也**可以有 blocker**
+   *   （有可做的动作就不判 4）⇒ 实测真根同一屏：上面「诊断：9 条（blocker 1…）」、下面「退出码 0：**无 blocker**…」。
+   * =================================================================== */
+  sec("N273 · 退出码 0 那句话**不许凭空断言「无 blocker」**：按这一批各轮 blocker 合计来说（没给数就不替它断言）");
+  const PH273 = require(P("src", "core", "loop_phase.js"));
+  const pred273 = (t) => /有 1 条 blocker/.test(t) && !/无 blocker/.test(t);
+  chk("★ N273：`blockers>0` ⇒ 必须说「**有 N 条 blocker**（有可做的动作 ⇒ 不判 4，**不是收敛**）」且**不许**出现「无 blocker」；`blockers=0` ⇒ 才说「无 blocker」；**没给这个数** ⇒ 说「没统计 ⇒ 不代它断言」（判不了 ≠ 没有）",
+    pred273(PH273.exitReasonOf(0, { blockers: 1 }, [])) && /无 blocker/.test(PH273.exitReasonOf(0, { blockers: 0 }, [])) &&
+    /没统计/.test(PH273.exitReasonOf(0, {}, [])) && !/无 blocker/.test(PH273.exitReasonOf(0, {}, [])),
+    PH273.exitReasonOf(0, { blockers: 1 }, []).slice(0, 84));
+  const d273 = fs.mkdtempSync(path.join(tmp, "n273-"));
+  const t273 = txt(run(["--once", "--dry", "--dir=" + d273]));   /* ⚠ 不加 `--quiet`：人看那行正是判据的靶子 */
+  let j273 = null; try { j273 = JSON.parse(String(run(["--once", "--dry", "--json", "--dir=" + d273, "--quiet"]).stdout)); } catch (e) { }
+  const line273 = (String(t273).split("\n").filter(x => /退出码 0/.test(x))[0] || "").trim();
+  chk("★ N273（端到端，空数据根 ⇒ blocker 1 且计划非空 ⇒ **退出码 0**）：人看面那行必须说「**有 1 条 blocker**」而不是「无 blocker」；机器面 `blockers` 同源（=1，与文档契约一致）",
+    /退出码 0/.test(line273) && pred273(line273) && !!j273 && j273.exitCode === 0 && j273.blockers === 1 && j273.blocked === 0,
+    "人看=" + line273.slice(0, 78) + " ｜ 机器 blockers=" + (j273 ? j273.blockers : "?") + " exitCode=" + (j273 ? j273.exitCode : "?"));
+  chk("★ N273 负向（守卫不许空转）：把**旧文案**（「无 blocker、无失败轮、台账都写成了」）喂进同一个判据必须判失败",
+    !pred273("无 blocker、无失败轮、台账都写成了；⚠ 0 只说「环路这一轮没失败」"),
+    "旧文案 pred=" + pred273("无 blocker、无失败轮、台账都写成了"));
+
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
   H.done();
 })();

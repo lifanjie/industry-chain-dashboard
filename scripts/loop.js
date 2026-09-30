@@ -950,7 +950,10 @@ async function main() {
 
   /* ★ N219/N220：退出码的输入**只在这里组装一次**（人看面 + `--json` 顶层共用）；码本身由
    *   `loop_phase.exitCodeOf()` 判（唯一实现），`dryBlocked` 只给人话理由用。 */
-  const buckets = { failed: failed.length, ledgerBad: ledgerBad.length, unsafe: unsafe.length, hardData: hardData.length, blocked: blocked.length };
+  /* ★ N273：`blockers` = 这一批各轮 blocker 数的**合计** —— 退出码 0 也**可以有 blocker**（有可做的动作就不判 4），
+   *   所以"退出码 0"那句话必须拿它来说，不能凭空写"无 blocker"（实测同一屏自相矛盾过）。 */
+  const buckets = { failed: failed.length, ledgerBad: ledgerBad.length, unsafe: unsafe.length, hardData: hardData.length, blocked: blocked.length,
+    blockers: results.reduce((a, r) => a + (((r.counts || {}).blocker) || 0), 0) };
 
   if (o.json) {
     /* ★ N220：这个顶层块在文档里叫「**退出码的解释**」，可是**它自己不含那个码** —— 消费者要按 §七 的散文
@@ -967,6 +970,9 @@ async function main() {
        *   ⚠ 它与 `failed` **不是一回事**：`record()` 在相位派生**之前**就落盘，台账失败不改变 `phase`
        *   （实测：同一轮 `phase=blocked`、`failed=0`）⇒ 少了这一格，那条退出码路径在机器面上**没有解释**。 */
       ledgerNotWritten: ledgerBad.length,
+      /* ★ N273：**这一批各轮 blocker 数的合计** —— 退出码 0 不等于"没有 blocker"（有可做的动作就不判 4），
+       *   而这份载荷此前只有"是否 blocked"，事后归因时读不出"当时到底有几条 blocker"（N219 的教训）。 */
+      blockers: buckets.blockers,
       parkedRounds: cfNow.rounds, conflicts: cfNow.files.length,
       exitCode: codeJ
     }, null, 2));

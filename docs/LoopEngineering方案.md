@@ -363,7 +363,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   `loop_log.json` 做成**同名目录**（rename 必失败）⇒ `--once --json` 退出码 **1**，而
   `blocked/unsafe/failed/hardDataFail` **全 0**、载荷里没有任何字段能说出"为什么非 0"，
   人看那面却有 `✗ N 轮的台账没写成（第 X 轮）：…`）：
-  `{rounds, blocked, unsafe, failed, hardDataFail, ledgerNotWritten, parkedRounds, conflicts, exitCode}`
+  `{rounds, blocked, unsafe, failed, hardDataFail, ledgerNotWritten, blockers, parkedRounds, conflicts, exitCode}`
   ⚠ **`ledgerNotWritten` 与 `failed` 不是一回事**：`record()` 在**相位派生之前**就落盘，台账写失败
   **不改变** `phase`（实测同一轮 `phase=blocked`、`failed=0`）⇒ 少了这一格，那条退出码路径在机器面上
   **没有解释**。⚠ 退出码 = `failed || ledgerNotWritten || unsafe || hardDataFail` ⇒ 非 0 时顶层**至少有一格非 0**；
@@ -1124,6 +1124,16 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N273（「退出码 0」那句话凭空断言「无 blocker」——而同一屏上面就写着 `blocker 1`；2026-09-30）**：
+  ① 实测（真根 `--dry` 同一屏）：`诊断：9 条（blocker 1 …）` 下面是 `→ 退出码 0：**无 blocker**、无失败轮…`——
+  退出码 0 的含义是"没有失败轮 / 台账写成 / **不构成 blocked**"，而**有 blocker 且这一轮有可做的动作**同样是 0 ⇒ 那句是凭空断言
+  （N219 的教训正是"日志里没有可对照的数 ⇒ 事后无法归因"）。
+  ② 改法：`buckets` 加 `blockers`（这一批各轮 blocker 数合计），`exitReasonOf()` 按它来说：`>0` ⇒ 「**有 N 条 blocker**（有可做的动作 ⇒ 不判 4，**不是收敛**）」；
+  `=0` ⇒ 才说"无 blocker"；**没给数** ⇒ 「没统计 ⇒ 不代它断言「一条都没有」」。机器面 `--once --json` 顶层同批加 `blockers`（文档 §七 键清单同步，§8 对拍 10/10）。
+  ③ 判据：`test_loop_manual_cli.js` §N273（44 → **47 项全通过**）：三态 + **负向对照**（旧文案 ⇒ 判失败）+
+  **端到端**（空数据根：blocker 1、计划 13 个动作 ⇒ 退出码 0 ⇒ 人看说「有 1 条 blocker」、机器面 `blockers=1`）。
+  ⚠ 两条守卫自己踩坑当场修：措辞里引用「无 blocker」⇒ 断言的 `!/无 blocker/` 自伤；人看那面误加 `--quiet` ⇒ 靶子行没印出来。
+  相邻面全绿（cli 77 / docs 27 / calendar 76 / round 81 / safety 80 / report 111 / ledger_view 100 / loop 58）；`lint` ✓ · **`npm run check` 退出码 0**。
 - **N272（「这一步 SKIP 了没有」靠**中文散文**判定 ⇒ 措辞一改就会被记成「执行成功」；2026-09-30）**：
   ① 症状：`data.chain-step` 的 SKIP 判定全靠 stdout 三段中文（`成功 0 / 跳过 N`、`未到收盘时间`）⇒ 措辞一改，SKIP 会被记成 `ok`
   —— 而 A11/N104 的纪律正是"SKIP 不许记成成功"。链从 N269 起已有**结构化**记录（`{status,detail,changed}` 落盘）⇒ 该问记录，不该猜散文。

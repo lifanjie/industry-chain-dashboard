@@ -1450,3 +1450,26 @@ N104 的四条既有守卫（`test_loop_round.js`，用假 `run` 不写记录）
 
 **还剩**：① `picks_data.js` 3.4 天没导出的历史原因仍要等一次**收盘后**的链跑；② 源头那句「服务可能已停止」等你批准 `sw.js` CACHE + `constraints:update`；
 ③ 服务进程仍跑旧代码；④ 待人工三项 + `assert-counts` 偏松基线（含 `test_loop_calendar.js 32→76`）—— 要 `--update`/`--baseline`，红线：先问人。
+
+## 四百六十八、「退出码 0」那句话凭空断言「无 blocker」——而同一屏上面就写着 `blocker 1`（N273）（2026-09-30）
+
+**症状（真根 `--dry` 实测，同一屏自相矛盾）**：
+```
+诊断：9 条（blocker 1 / warn 3 / info 5）
+→ 退出码 0：无 blocker、无失败轮、台账都写成了；⚠ 0 只说「环路这一轮没失败」，数据面请另看 --dry 的诊断
+```
+退出码 0 的含义是"没有失败轮 / 台账写成 / **不构成 blocked**"，而**有 blocker 且这一轮有可做的动作**同样是 0
+——那句「无 blocker」是**凭空断言**（N219 的教训正是"日志里没有可对照的数 ⇒ 事后无法归因"）。
+
+**改法**：`buckets` 加一格 `blockers`（这一批各轮 blocker 数的**合计**，`results[].counts.blocker` 求和），
+`loop_phase.exitReasonOf()` 按它来说：`>0` ⇒ 「**有 N 条 blocker**（但这一轮**有可做的动作** ⇒ 按 R10/N200 不判 4，**不是收敛**）」；
+`=0` ⇒ 才说「无 blocker」；**没给这个数** ⇒ 「没统计 ⇒ **不代它断言「一条都没有」**」（判不了 ≠ 没有）。
+机器面同批加上 `blockers`（`--once --json` 顶层，事后归因读得到当时的 blocker 数）⇒ 文档 §七 那块键清单同批更新（§8 键集对拍 **10/10** ✓）。
+
+**判据/证据**：`node test/test_loop_manual_cli.js` ⇒ **47 项全通过**（44 → +3，§N273）：三态（>0 / =0 / 没给数）+ **负向对照**（旧文案喂进同一判据 ⇒ 判失败）；
+**端到端**：空数据根（`--dry`，blocker 1 且计划 13 个动作 ⇒ **退出码 0**）⇒ 人看那行说「**有 1 条 blocker**」而不是「无 blocker」，机器面 `blockers=1 / exitCode=0 / blocked=0` 同源。
+⚠ 本轮两条守卫自己踩了两个坑、当场修掉：① 我第一版"没给数"的措辞里**引用了「无 blocker」** ⇒ 断言的 `!/无 blocker/` 自伤（改成「一条都没有」）；② 人看那面我顺手加了 `--quiet` ⇒ 靶子行根本没印出来（去掉 `--quiet`）。
+相邻面全绿：cli 77 · docs 27 · calendar 76 · round 81 · safety 80 · report 111 · ledger_view 100 · loop 58 · `lint` ✓ · `constraints` ✓ · **`npm run check` 退出码 0**。
+
+**还剩**：① `picks_data.js` 3.4 天没导出的历史原因仍要等一次**收盘后**的链跑；② 源头那句「服务可能已停止」等你批准 `sw.js` CACHE + `constraints:update`；
+③ 服务进程仍跑旧代码；④ 待人工三项 + `assert-counts` 偏松基线（含 `test_loop_manual_cli.js 31→47`）—— 要 `--update`/`--baseline`，红线：先问人。

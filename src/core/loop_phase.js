@@ -223,7 +223,13 @@ function exitReasonOf(code, b, stuck) {
     return "有 blocker 而这一轮**一个动作都没做成**" + (x.dryBlocked ? "（含 " + x.dryBlocked + " 轮 `--dry` 的预判）" : "") +
       " —— **不是收敛**，要人/agent 看（`npm run loop:status`）";
   }
-  return "无 blocker、无失败轮、台账都写成了" +
+  /* ★ N273：**「无 blocker」不许凭空断言** —— 退出码 0 的含义是"没有失败轮/台账写成/不构成 blocked"，
+   *   而 **有 blocker 且这一轮有可做的动作**同样是 0（实测真根 `--dry`：上面印「诊断：9 条（blocker 1…）」、
+   *   下面印「退出码 0：**无 blocker**、无失败轮…」——同一屏自相矛盾）。
+   *   `b.blockers` = 这一批各轮 blocker 数的合计（调用方给）；**没给**就不替它断言（判不了 ≠ 没有）。 */
+  const hasB = typeof x.blockers === "number";
+  return (hasB ? (x.blockers ? "**有 " + x.blockers + " 条 blocker**（但这一轮**有可做的动作** ⇒ 按 R10/N200 不判 4，**不是收敛**）" : "无 blocker")
+    : "（⚠ 这次**没统计** blocker 数 ⇒ 不代它断言「一条都没有」）") + "、无失败轮、台账都写成了" +
     (s.indexOf("agent-pending") >= 0 ? "；有轮次的计划**全是注定 pending** 的 `agent.*`（未配 `--agent-cmd`）⇒ 按 N200 有意不判 4，等谁见上面几行" : "") +
     (s.indexOf("start-state") >= 0 ? "；有轮次的计划被**起点状态**挡空 ⇒ 按 N200 不判 4，但那**不是收敛**" : "") +
     "；⚠ 0 只说「环路这一轮没失败」，数据面请另看 `--dry` 的诊断";
