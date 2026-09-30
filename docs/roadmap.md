@@ -774,3 +774,33 @@ O5 把四个**已预注册**的规则候选（`pmom`·`auto/mr1/mom14`·中线 `
   `pack_deploy --check` ✓ · `lint`（6 条）。
 - ⚠ 过程教训：**动数据产物之前先留一份**（`tools/data_snapshot.js`）—— 本轮直接 `--reexport` 覆盖了旧包，
   想逐字段对拍 `promotion` 那 3.4KB 时已经没有基线可比（只能靠"读它的段落全绿"背书）。
+
+## 五百一十三、方向层 `breadth` 的「当日」判据也收进唯一实现（N319）（2026-10-01）
+
+**触发**：目标第 10 轮。顺着 ★ N316/N317 那条线扫"还有谁自己判'当日是否已在日线里'"，抓到
+**`picks_env.js` 的 `breadthAt`**：它写着 `snapSameDay = (snapDay === barDay)` —— 正是 AGENTS §5 明令
+不许各处自写的那种日期比较（唯一实现是 `signals_core.snapHasNewQuote`）。
+
+- 危害与 N317 同类但方向相反：日期相同、而报价**真的变了**时，`breadthAt` 会拿快照的 `chg` 当
+  "末根那天的截面"，把**新时段**的涨跌标成**旧日期** —— 与 2026-09-24 那次"午盘宽度被算成 −1.30%
+  却标 date=09-23"是同一类前视/错标（那段注释就是当年为此写的）。
+- 修法（`picks_env.js`，3 行代码）：`snapHasNew = Signals.snapHasNewQuote(ctx.bars, snap)`；
+  `snapSameDay = 日期相同 && !snapHasNew`；并把事实以 **`snapNewQuote`** 明写给下游（含 `!n` 那条早返回）。
+  ⇒ 报价变了就 `src: "bars"`（回退日线、标签与数据同一天），与 `effectiveSnapDay`(N317) 的裁决一致。
+  ⚠ 已知的措辞瑕疵：这种情形下界面那句「两者不同日 → 已回退日线」不够精确（日期其实相同、是**报价**新），
+  但**不会静默**（仍然显示了"已回退日线"）—— 精确措辞要动前端壳文件，留给 O1/O4 那一批。
+- 判据（`test/test_badge_clock.js` §7，新增 5 条）：① 报价相同 ⇒ 仍 `src=snapshot / snapSameDay=true /
+  snapNewQuote=false`（正常路径不许被改）；② 报价变了 ⇒ `src=bars / snapSameDay=false / snapNewQuote=true`；
+  ③ 负向：两种输入必须给出**不同**的 `src`（否则分支没被走到）；④ 静态：判据确实来自
+  `Signals.snapHasNewQuote`（不许再有裸日期比较）；⑤ 产物侧同口径：夜单 `breadth` 必须满足
+  `snapSameDay ≡ (snapDay===barDay && snapNewQuote===false)`（老产物没有该字段 ⇒ 登记跳过；**不依赖当前数据**，
+  所以不会"某天变红"）。套件 **26 → 31 项**。
+- **实测**（合成 ctx，经 `picks_core.breadthAt` 真跑）：同报价 `{src:"snapshot", same:true, new:false}`；
+  新报价 `{src:"bars", same:false, new:true}`。
+- ⚠ 产物同步：`breadth` **不在 `picks_data.js` 里**（它进的是 `night_data.js`），所以 `--reexport` 不改变它；
+  现有夜单缺 `snapNewQuote`，但**语义上与新代码一致**（当前数据 `snapHasNewQuote=false` ⇒ 新代码同样给
+  `src=snapshot / snapSameDay=true`）⇒ 不强行重生成（22:00 那次会带上新字段）。
+- 门禁：`test_badge_clock` ✓31 · `test_picks_split` ✓66 · `test_dashboard` ✓542 · `test_snapshot_backoff` ✓43 ·
+  `lint`（6 条，`picks_env.js` 291 行 = 基线 286 + 容差上限）· **全套 `test_picks.js` ✓752 / ✗0**（≈28 分钟，
+  收尾跑；上一轮瘦身之后同样是 752 —— 说明本轮改的是**判据来源**而不是读数）· `acceptance` ✓16 ·
+  `test_constraints` ✓107 · `data_state_counts` ✓25 · `constraints --check` · `check_requires` ✓ · `pack_deploy --check` ✓。

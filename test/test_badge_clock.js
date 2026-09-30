@@ -248,6 +248,34 @@ section("6. 服务端「今天」的判据（★ N317）：`snap.date` == 日线
     String(A.todayUsed) !== String(B.todayUsed), "A=" + A.todayUsed + " / B=" + B.todayUsed);
 })();
 
+/* ── ⑦ 方向层（breadth）的「当日」判据（★ N319） ───────────────────────── */
+section("7. 方向层 `breadthAt` 的「当日」判据（★ N319）：不许只比日期、也不许把新报价标成旧日期");
+(function () {
+  const PC = require(path.join(ROOT, "src", "core", "picks_core.js"));
+  const mkBar = last => { const c = new Array(61).fill(10); c[60] = last; return { c: c, v: new Array(61).fill(1000), ld: "2020-01-02" }; };
+  const mkCtx = price => ({
+    bars: { "600001": mkBar(10) }, meta: { last: "2020-01-02" }, n: 61, index: null, char: null,
+    stocks: [{ code: "600001", name: "甲", seg: "s", preset: "p" }],
+    snap: { date: "2020-01-02", dateSrc: "quote", stocks: { "600001": { name: "甲", price: price, chg: 1, vol: 1000, fcap: 1e10 } } }
+  });
+  const A = PC.breadthAt(mkCtx(10), 60, { live: true });      /* 报价 == 日线末根（收盘后那一路） */
+  const B = PC.breadthAt(mkCtx(10.5), 60, { live: true });    /* 日期相同、报价**真的变了** */
+  chk("★ N319（正常路径不许被改）：报价与末根相同 ⇒ 仍用快照（`src=snapshot`、`snapSameDay=true`、`snapNewQuote=false`）",
+    A.src === "snapshot" && A.snapSameDay === true && A.snapNewQuote === false, JSON.stringify({ src: A.src, same: A.snapSameDay, new: A.snapNewQuote }));
+  chk("★ N319：日期相同但报价变了 ⇒ **回退日线**（旧实现只看日期 ⇒ 会把新时段的涨跌标成旧日期，与 2026-09-24「午盘宽度贴到 09-23」同一类错）",
+    B.src === "bars" && B.snapSameDay === false && B.snapNewQuote === true, JSON.stringify({ src: B.src, same: B.snapSameDay, new: B.snapNewQuote }));
+  chk("★ N319 负向（守卫不许空转）：两种输入必须给出**不同**的 `src`（否则那条分支根本没被走到）",
+    A.src !== B.src, "A=" + A.src + " / B=" + B.src);
+  chk("★ N319：判据来自**唯一实现** `signals_core.snapHasNewQuote`（`picks_env.js` 不许再自写日期比较）",
+    /Signals\.snapHasNewQuote\(ctx\.bars, snap\)/.test(fs.readFileSync(path.join(ROOT, "src", "core", "picks_env.js"), "utf8")));
+  /* 产物侧同口径：夜单的 `breadth` 是这条判据的消费者。老产物没有 `snapNewQuote` ⇒ 登记跳过；
+   * 有它就必须满足「snapSameDay ≡ 日期相同 且 报价未变新」——**不依赖当前数据**，所以不会在某天变红。 */
+  const nb = has("night_data.js") ? (js("night_data.js", "NIGHT").breadth || {}) : null;
+  chk("★ N319：明日作战单 `breadth` 的内部一致性（`snapSameDay` ≡「`snapDay === barDay` 且 `snapNewQuote === false`」）",
+    !nb || nb.snapNewQuote === undefined ? true : (nb.snapSameDay === (String(nb.snapDay) === String(nb.barDay) && nb.snapNewQuote === false)),
+    nb ? JSON.stringify({ day: nb.snapDay, bar: nb.barDay, same: nb.snapSameDay, new: nb.snapNewQuote }) : "night_data.js 未生成");
+})();
+
 console.log("\n" + "=".repeat(56));
 console.log(fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 全部通过（" + pass + " 项）");
 if (fail) { console.log("失败项：\n  - " + failures.join("\n  - ")); process.exit(1); }

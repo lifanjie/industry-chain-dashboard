@@ -18,7 +18,7 @@
  * ==========================================================================*/
 "use strict";
 const fs = require("fs"), path = require("path");
-const Stats = require("./picks_stats.js");
+const Stats = require("./picks_stats.js"), Signals = require("./signals_core.js");   /* Signals：只借 ★ N319 的 `snapHasNewQuote` */
 const round = Stats.round, round1 = Stats.round1, round2 = Stats.round2;
 /* `DIR` = **数据/台账目录**（`data_root.js` 的 DATA，可被 DSH_DATA_DIR 重定向）—— `marketRegime` 要读
  * `data/history/*.json` 的成交额存档；写成仓库根就会静默读不到（P4 之前的真实事故）。 */
@@ -164,7 +164,10 @@ function breadthAt(ctx, dayIdx, opts) {
   const snapDay = ymd((ctx.snap && ctx.snap.date) || (ctx.snap && ctx.snap.ts));
   const barDay = ymd(ctx.meta && ctx.meta.last);
   const snapDateSrc = (ctx.snap && ctx.snap.date) ? (ctx.snap.dateSrc || "snap.date") : "ts(兜底)";
-  const snapSameDay = !!(snapDay && barDay && snapDay === barDay);
+  /* ★ N319：`snapSameDay` **不再只比日期** —— 判据用唯一实现 `Signals.snapHasNewQuote`（AGENTS §5 不许各处自写日期比较）。
+   *   日期相同但报价真的变了（新时段首批/尾盘迟到成交）⇒ 把快照 chg 当成"末根那天的截面"就是把新时段标成旧日期 ⇒ 回退日线。 */
+  const snapHasNew = !!(snap && ctx.bars) ? Signals.snapHasNewQuote(ctx.bars, snap) : false;
+  const snapSameDay = !!(snapDay && barDay && snapDay === barDay && !snapHasNew);
   const useSnap = !!snap && (o.useSnap === true || (live && snapSameDay));
   let up = 0, dn = 0, flat = 0, lu = 0, ld = 0, n = 0;
   const chgs = [];
@@ -200,7 +203,7 @@ function breadthAt(ctx, dayIdx, opts) {
   });
   if (!n) return { n: 0, up: 0, dn: 0, flat: 0, medChg: null, dnShare: null, limitUp: 0, limitDn: 0,
     meanChg: null, level: "unknown", verdict: "宽度不可算（无行情）", note: "",
-    src: "none", snapDay: snapDay || null, barDay: barDay || null, snapSameDay: snapSameDay };
+    src: "none", snapDay: snapDay || null, barDay: barDay || null, snapSameDay: snapSameDay, snapNewQuote: snapHasNew };
   chgs.sort((a, b) => a - b);
   const med = chgs.length % 2 ? chgs[(chgs.length - 1) / 2] : (chgs[chgs.length / 2 - 1] + chgs[chgs.length / 2]) / 2;
   const mean = chgs.reduce((a, b) => a + b, 0) / chgs.length;
@@ -217,7 +220,7 @@ function breadthAt(ctx, dayIdx, opts) {
     dnShare: round2(dnShare * 100), limitUp: lu, limitDn: ld,
     /* 口径透明：用的哪一份数据、两边日期是否一致。不一致时一律回退日线。 */
     src: useSnap ? "snapshot" : "bars", snapDay: snapDay || null, barDay: barDay || null,
-    snapSameDay: snapSameDay, snapDateSrc: snapDateSrc,
+    snapSameDay: snapSameDay, snapNewQuote: snapHasNew, snapDateSrc: snapDateSrc,
     /* ★ 指数口径（方向层的第二只眼睛）。池内宽度只看池子，而池子是**自选产业链名单**
      *   （大盘股扎堆光模块/AI）—— 2026-09-24 实测"池内小盘抗跌 +0.36pp"与
      *   "中证1000 比沪深300 多跌"方向相反。只给一个口径就会得出片面结论。 */
