@@ -1925,6 +1925,37 @@ section("8l. 服务端主动告警（E2-5）+ Web Push 推送（E4-4）");
     ok244(st244),
     "目录=" + JSON.stringify(st244.list) + " · 新键长度=" + JSON.stringify(st244.lens) + " · .bad=" + st244.bad + " · .tmp=" + JSON.stringify(st244.tmp) + (st244.err ? " · err=" + st244.err : ""));
 
+  /* ★ N279：上面那两条守卫**偶发红**（2026-09-30–10-01 的 `assert-counts`：3 次里 1 次，detail 是「新键长度=[65,31]」），
+   *   当时按"Windows 上 rename 被 AV/占用挡住"解释 —— 真正的成因在**生产代码**里：`createECDH.getPrivateKey()` 在标量
+   *   最高字节为 0 时**去掉那个前导零**（实测 20000 对里 74 对 = 0.37% ≈ 1/256）⇒ 31 字节私钥被写进 `vapid_keys.json`、
+   *   同进程还会拿它签出**验不过**的 JWT（push 端点 403），下个进程读到时判"长度不对"⇒ 改名 `.bad` + 重新生成
+   *   ⇒ **所有订阅失效**（服务端只有一个日志行）。这里把那个 1/256 **确定地**注入进来（`init(dir, {ecdh})` 是 N279 加的注射口）。
+   *   判据：文件里的私钥必须 32 字节且**逐字节等于真标量**、公钥 65 字节、`jwt()` 能被**公布的那把公钥**验过、**不许**出现 `.bad`。 */
+  const C279 = require("crypto");
+  const e279 = C279.createECDH("prime256v1");
+  const priv279 = Buffer.concat([Buffer.alloc(1), C279.randomBytes(31)]);   /* 最高字节 0x00 ⇒ Node 只交 31 字节出来 */
+  e279.setPrivateKey(priv279);
+  const pub279 = e279.getPublicKey();
+  const dir279 = fs.mkdtempSync(path.join(require("os").tmpdir(), "dshtest-push-pad-"));
+  Push.init(dir279, { ecdh: { generateKeys() { }, getPublicKey: () => pub279, getPrivateKey: () => priv279.slice(1) } });
+  const j279 = JSON.parse(fs.readFileSync(path.join(dir279, "vapid_keys.json"), "utf8"));
+  const fp279 = Push.unb64u(j279.privateKey), fq279 = Push.unb64u(j279.publicKey);
+  const t279 = Push.jwt("https://fcm.googleapis.com", "mailto:admin@localhost").split(".");
+  let vOk279 = false;
+  try {
+    vOk279 = C279.verify("sha256", Buffer.from(t279[0] + "." + t279[1]), { key: C279.createPublicKey({ key: { kty: "EC", crv: "P-256", x: Push.b64u(fq279.slice(1, 33)), y: Push.b64u(fq279.slice(33, 65)) }, format: "jwk" }), dsaEncoding: "ieee-p1363" }, Push.unb64u(t279[2]));
+  } catch (e) { vOk279 = false; }
+  const bad279 = fs.readdirSync(dir279).indexOf("vapid_keys.json.bad") >= 0;
+  chk("★ N279：前导零标量（1/256 的偶发）⇒ 写盘的私钥必须**左补零到 32 字节**（逐字节等于真标量）、`jwt()` 能被公布公钥验过、且**不产生** `.bad`（出现 `.bad` = 旧键被弃、所有推送订阅失效）",
+    fp279.length === 32 && fp279.equals(priv279) && fq279.length === 65 && vOk279 && !bad279,
+    "私钥=" + fp279.length + " 字节 · 等于真标量=" + fp279.equals(priv279) + " · 公钥=" + fq279.length + " · 验签=" + vOk279 + " · .bad=" + bad279);
+  chk("★ N279 负向（守卫不许空转）：**修复前**那种输入（31 字节直接当私钥，≠ 真标量）必须被同一批判据判红；且第二个进程再 `init()` 同一目录必须**复用**它（私钥不变、不再冒出 `.bad`）—— 修复前这一步必然重新生成",
+    priv279.slice(1).length === 31 && !priv279.slice(1).equals(priv279) && priv279.slice(1).length !== 32 &&
+    (() => { const k2 = Push.init(dir279); return k2.priv.length === 32 && k2.priv.equals(priv279) && fs.readdirSync(dir279).indexOf("vapid_keys.json.bad") < 0; })(),
+    "31 字节输入 ⇒ 「32 字节」判据=" + (priv279.slice(1).length === 32) + " · 「等于真标量」=" + priv279.slice(1).equals(priv279));
+  try { fs.rmSync(dir279, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+  try { Push.init(pushOther); } catch (e) { /* 把模块状态还给上面那两条守卫的目录 */ }
+
   /* ---- 订阅表：按 endpoint 去重、可删除 ---- */
   const AS = require(path.join(DIR, "src", "server", "alerts_server.js"));
   const subsFile = path.join(DIR, "push_subs.json");

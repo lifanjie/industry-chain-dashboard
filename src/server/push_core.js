@@ -54,7 +54,7 @@ function init(dir, opts) {
     if (j.publicKey && j.privateKey) {
       const pub = unb64u(j.publicKey), priv = unb64u(j.privateKey);
       if (pub.length === 65 && priv.length === 32) { KEYS = { pub: pub, priv: priv }; return KEYS; }
-      throw new Error("密钥长度不对（公钥 " + pub.length + " / 私钥 " + priv.length + " 字节）");
+      throw new Error("密钥长度不对（公钥 " + pub.length + " / 私钥 " + priv.length + " 字节" + (priv.length === 31 ? "；★ N279：旧版生成器会丢前导零，升级后不再产生这种文件" : "") + "）");
     }
     throw new Error("缺少 publicKey/privateKey 字段");
   } catch (e) {
@@ -65,9 +65,9 @@ function init(dir, opts) {
       try { fs.renameSync(KEY_FILE(), KEY_FILE() + ".bad"); } catch (e2) { }
     }
   }
-  const ecdh = crypto.createECDH("prime256v1");
-  ecdh.generateKeys();
-  KEYS = { pub: ecdh.getPublicKey(), priv: ecdh.getPrivateKey() };
+  const ecdh = o.ecdh || crypto.createECDH("prime256v1"); if (!o.ecdh) ecdh.generateKeys();   /* ★ N279：`opts.ecdh` 只为**可测**（把"前导零私钥"这种 1/256 的偶发**确定地**注入进来） */
+  const p0 = ecdh.getPrivateKey();   /* ★ N279：**`getPrivateKey()` 在标量最高字节为 0 时会去掉那个前导零**（实测 20000 对里 74 对短一字节 = 0.37% ⇒ 与 1/256 相符）：31 字节的私钥写进文件、同进程还会拿它签出**验不过**的 JWT（push 端点 403），下个进程读到时又判"长度不对"⇒ 改名 `.bad` 重新生成 ⇒ **所有订阅失效**。左补零到 32 字节是**同一个标量**，必须补 */
+  KEYS = { pub: ecdh.getPublicKey(), priv: p0.length === 32 ? p0 : Buffer.concat([Buffer.alloc(Math.max(0, 32 - p0.length)), p0]) };
   try {
     /* ★ N238：**原子落盘**（同目录 `tmp` + `rename`）—— 非原子写会让"正好在写"的读者看到**半个文件**；实测 2026-09-30
      *   `npm run check` 的③部署口径就崩在 `jwt()` 的 `createPrivateKey`（asn1 not enough data），`rename` 后读者只见完整版。 */
