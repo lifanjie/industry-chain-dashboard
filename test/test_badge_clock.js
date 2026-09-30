@@ -51,24 +51,37 @@ section("1. 时钟一致（方案 O2 的判据）：三种 `meta.today` ⇒ 同�
 (function () {
   const label = "★ N312：同一份行情下，`meta.today` 取（快照交易日 / 本机今天 / 次日）⇒ `lsPool` 与 `lsTurn` **逐只相同**";
   const neg = "★ N312 负向（守卫不许空转）：这一轮**真算出了**名单（`lsPool` 非空）⇒ 上面那条不是拿空集对空集";
+  const wLabel = "★ N316：报价变新（快照价 ×1.01）时，**两个「非末根日」的时钟**（本机今天 / 次日）彼此仍同解";
+  const wNeg = "★ N316（**记录已知分歧 —— 这不是期望行为**）：报价变新、而 `snap.date` 仍 == 日线末根时，「按快照日」与「按本机日」**会分叉**：`liveBarState` 先按 `today === last` 短路成「日线已含当日」（不补那一根），前端按本机日则走到「报价变了 ⇒ 补一根」。⇒ **O2 落地（前端改吃服务端 `snapDay`）或服务端改 `effectiveSnapDay` 时必须一起改这条**";
+  const dLabel = "★ N316：真实漂移的**计数口径**与 `signals_core.snapHasNewQuote()` 同口径（1e-9 逐只比价）—— 断言的是「两套实现一致」，不是「必须为 0」（后者是数据态相关的）";
   if (!has("daily_bars.js") || !has("market_latest.json")) {
-    /* ⚠ 两条断言都要登记（判不了也登记）：少登记一条，运行期项数就会随数据状态 7→6 掉，
+    /* ⚠ 五条断言都要登记（判不了也登记）：少登记一条，运行期项数就会随数据状态掉，
      *   而 `assert_counts` / `survey:3state` 把"项数掉了"一律读成"断言被掏空"（N205/N207 的教训）。 */
     chk(label, true, "数据未生成（daily_bars.js / market_latest.json 缺）⇒ 不比较");
     chk(neg, true, "数据未生成 ⇒ 无从判空转");
+    chk(wLabel, true, "数据未生成 ⇒ 不比较");
+    chk(wNeg, true, "数据未生成 ⇒ 无从判分叉");
+    chk(dLabel, true, "数据未生成 ⇒ 无从计数");
     return;
   }
   const BARS = js("daily_bars.js", "DAILY_BARS"), snap = json("market_latest.json");
   const stocks = Object.keys(snap.stocks || {}).map(c => ({ code: c, name: snap.stocks[c].name, seg: snap.stocks[c].seg }));
-  const map = {};
-  stocks.forEach(s => { const x = snap.stocks[s.code]; map[s.code] = { f2: x.price, f3: x.chg, f5: x.vol, f6: x.amount, f62: x.mainFlow }; });
-  const run = today => {
-    const r = Signals.evalAll({ stocks, map, bars: BARS, meta: { last: snap.date, today }, hist: [], char: null, grades: {} });
+  const mapOf = shift => {
+    const m = {};
+    stocks.forEach(s => {
+      const x = snap.stocks[s.code];
+      m[s.code] = { f2: x.price == null ? x.price : x.price * shift, f3: x.chg, f5: x.vol, f6: x.amount, f62: x.mainFlow };
+    });
+    return m;
+  };
+  const run = (today, m) => {
+    const r = Signals.evalAll({ stocks, map: m, bars: BARS, meta: { last: snap.date, today }, hist: [], char: null, grades: {} });
     return { pool: codes(r.byType.lsPool.items), turn: codes(r.byType.lsTurn.items) };
   };
   const snapDay = dig(snap.date);
   const now = new Date(), localDay = now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate());
-  const a = run(snapDay), b = run(localDay), c = run(shiftDay(snapDay, 1));
+  const M0 = mapOf(1);
+  const a = run(snapDay, M0), b = run(localDay, M0), c = run(shiftDay(snapDay, 1), M0);
   const same = (x, y) => x.pool.join() === y.pool.join() && x.turn.join() === y.turn.join();
   chk(label, same(a, b) && same(a, c),
     "快照日 " + snapDay + " / 本机 " + localDay + " / 次日 " + shiftDay(snapDay, 1) +
@@ -76,6 +89,28 @@ section("1. 时钟一致（方案 O2 的判据）：三种 `meta.today` ⇒ 同�
     " · lsTurn " + a.turn.length + " vs " + b.turn.length + " vs " + c.turn.length);
   /* 负向：三个都是空名单时上面那条就是 0==0 的空转 —— 低位观察池实测约占全池一半，必须非空 */
   chk(neg, a.pool.length > 0, "lsPool " + a.pool.length + " / 全池 " + stocks.length);
+  /* ★ N316：**报价变新**那一支 —— 上面三条都落在"报价与末根相同"（休市/隔夜刷新）分支，
+   *   这里把快照价整体 ×1.01 造出"新报价"，看两个时钟还同不同解。实测：**分叉**（见下）。 */
+  const M1 = mapOf(1.01);
+  const a1 = run(snapDay, M1), b1 = run(localDay, M1), c1 = run(shiftDay(snapDay, 1), M1);
+  chk(wLabel, same(b1, c1),
+    "（×1.01）本机 " + b1.pool.length + " vs 次日 " + c1.pool.length + " ⇒ lsPool " + b1.pool.length +
+    " · lsTurn " + b1.turn.length + " vs " + c1.turn.length);
+  const drift = a1.pool.filter(x => b1.pool.indexOf(x) < 0).concat(b1.pool.filter(x => a1.pool.indexOf(x) < 0));
+  chk(wNeg, !same(a1, b1),
+    "（×1.01）按快照日 lsPool " + a1.pool.length + "/lsTurn " + a1.turn.length +
+    " vs 按本机日 " + b1.pool.length + "/" + b1.turn.length + " ⇒ **分叉 " + drift.length + " 只**（快照日那一侧停在「日线已含当日」的短路里）");
+  /* ★ N316：上面那个分叉**今天真实发生了吗**？判据 = 逐只比「快照价 vs 日线末根」（1e-9，与
+   *   `signals_core.snapHasNewQuote` 同一规则）。这里**不**断言"必须为 0"（那是数据态相关的），
+   *   而是断言**两套实现同口径** —— 真实漂移只数与 `snapHasNewQuote()` 的结论必须一致（永远可断言、且不空转）。 */
+  const driftNow = Object.keys(snap.stocks).filter(c => {
+    const s = snap.stocks[c], b = BARS[c];
+    if (!s || !(s.price > 0) || !b || !Array.isArray(b.c) || !b.c.length) return false;
+    return Math.abs(s.price - b.c[b.c.length - 1]) > 1e-9;
+  }).length;
+  chk(dLabel, Signals.snapHasNewQuote(BARS, snap.stocks) === (driftNow > 0),
+    "实测逐只不同的 " + driftNow + " 只 / `snapHasNewQuote` = " + Signals.snapHasNewQuote(BARS, snap.stocks) +
+    "（这一份数据是 " + (driftNow ? "**有**真实漂移 ⇒ 今天就有票的两枚徽章可能不同" : "一致的 ⇒ 那个分叉今天**没有**真实发生，只是潜在") + "）");
 })();
 
 /* ── ② 产物一致 ─────────────────────────────────────────────────────────── */

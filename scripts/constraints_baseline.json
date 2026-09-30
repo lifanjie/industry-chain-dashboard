@@ -1,6 +1,6 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-09-30T18:52:56",
+  "updatedAt": "2026-09-30T18:55:14",
   "reason": "手工重设（应只用于记录既成事实：升过 CACHE / 新增了套件）",
   "roadmap": {
     "maxLines": 1500,
@@ -133,7 +133,7 @@
       "test_ai.js": 99,
       "test_archive_park.js": 60,
       "test_auth.js": 125,
-      "test_badge_clock.js": 27,
+      "test_badge_clock.js": 31,
       "test_constraints.js": 101,
       "test_cyq.js": 223,
       "test_dashboard.js": 577,

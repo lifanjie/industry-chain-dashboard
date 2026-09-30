@@ -670,6 +670,28 @@ O5 把四个**已预注册**的规则候选（`pmom`·`auto/mr1/mom14`·中线 `
   `constraints --check` · `test_constraints` ✓107 · `acceptance` ✓16 · `check_requires` ✓ · `pack_deploy --check` ✓ ·
   `test_loop` ✓59 · `test_loop_regressions` ✓97 全绿。
 - **仍未做（要人点头）**：前端三件（O1 界面标注 / O2 前端一行 / O4 文案）。
+
+## 五百一十、把「两个今天」的分叉条件量出来：`sameDay` 短路 vs 报价比较（N316）（2026-10-01）
+
+**触发**：目标第 7 轮。上一轮的守卫只测了"报价与日线末根相同"那一支（收盘后/休市/隔夜刷新），
+**盘中那一支没测** —— 而方案 §3-B「两个今天」的风险正在那一支上。
+
+- 做法：把快照价整体 **×1.01** 造出"新报价"，再跑同样那三个 `meta.today`（快照日 / 本机今天 / 次日）。
+  **实测抓到分叉**：按快照日 `lsPool 514 / lsTurn 24`、按本机日 `474 / 20` ⇒ **差 40 只**。
+  机制：`liveBarState` 先按 `today === meta.last` **短路**成「日线已含当日」（不补那一根），
+  而前端按本机日（≠ 末根）会走到「报价变了 ⇒ 补一根」。
+- **真实发生了吗**（不吃合成数据）：按 `snapHasNewQuote` 同一套 **1e-9 逐只比价**实测这份快照 vs 日线末根 ——
+  **不同的 0 只**（一致）⇒ 那个分叉今天**只是潜在**、不是正在发生。所以判据从"必须为 0"改成
+  **"计数口径与 `signals_core.snapHasNewQuote()` 同口径"**（数据态无关、永远可断言、且不空转）。
+- 判据（`test/test_badge_clock.js` §1，新增 3 条）：① 两个「非末根日」时钟彼此同解；② **记录已知分歧**
+  （合成条件 + 实测 40 只，明写"这不是期望行为"）；③ 真实漂移计数与 `snapHasNewQuote` 同口径。
+  套件 **20 → 23 项**，两态 23/23（`test_data_state_counts` 一并跑）。
+- 门禁：`test_badge_clock` ✓23 · `data_state_counts` ✓25 · `test_dashboard` ✓542 · `lint`（6 条含约束门）·
+  `constraints --check` · `test_constraints` ✓107 · `acceptance` ✓16 · `check_requires` ✓ · `pack_deploy --check` ✓ 全绿。
+- ⚠ **O2 的方向必须在落地前定**：分叉那一侧**前端更对**（它补上了那根新报价），服务端 `effectiveSnapDay` 停在
+  `sameDay` 短路里 ⇒ 若照原方案"前端改吃服务端 `snapDay`"，会把前端**正确**的行为一起改成错的。
+  两条路：① 服务端也看报价（`effectiveSnapDay` 在 `raw === lastBarDay` 这一支里加一次 `snapHasNewQuote` 判据）；
+  ② O2 只统一"没有新报价"的那些情形。**这条与"界面标注"一起，等用户点头后再动**。
 - **顺手留证（★ 与 §五百零七 同一现象的第二例）**：提交前 `git status` 又出现 `scripts/constraints_baseline.json`
   被**非本会话**改动（`updatedAt 2026-09-30T18:52:56`、reason 仍是 `constraints:update` 的**默认串**，mtime 02:52:56）。
   这次**不还原、直接随本轮提交**：逐行看 diff 只有**收紧**（新增 `test_positions_http.js` / `test_badge_clock.js`
