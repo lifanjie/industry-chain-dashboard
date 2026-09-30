@@ -32,12 +32,52 @@ const path = require("path");
 const FILE = "positions.json";
 const MIN_BAK = 40;        // 比这短的旧内容不值得备份（也避免把空白文件当备份）
 
+/* 一个"普通对象"（不是 null / 数组 / 标量）——判定 v2 结构的唯一谓词 */
+function isPlainObj(x) { return !!x && typeof x === "object" && !Array.isArray(x); }
+/* 一行"像持仓"（只认 6 位代码；不要求齐全，齐全与否由 cleanList 收口） */
+function looksLikeRow(x) { return isPlainObj(x) && /^\d{6}$/.test(String(x.code || "")); }
+/* 全是持仓行的**非空**数组（空数组没有任何可救的行 ⇒ 不算"可救形状"） */
+function rowsArray(x) { return Array.isArray(x) && x.length > 0 && x.every(looksLikeRow); }
+
+/* 形状分诊（纯函数）—— 与"JSON 能不能解析"是**两件事**：
+ * 解析成功也可能形状不对（裸数组 / 未知对象 / accounts 是数组），旧实现一律回"空 store"
+ * ⇒ 下一次保存把真持仓覆盖掉。这里把"能救的救、不能救的拒"分出来。
+ *   返回 { kind, accounts?, why? }；kind: "v2" | "v2-no-accts"(异常形状) | "legacy-positions" |
+ *        "legacy-bare-array"(旧客户端/老格式) | "legacy-accounts-array"(形状坏但**行全在**) | "unknown" */
+function shapeOf(j) {
+  if (isPlainObj(j)) {
+    if (isPlainObj(j.accounts)) return { kind: "v2" };
+    /* ⚠ 空数组不算"可救的形状"：没有任何行可救，`{positions:[]}`/`{accounts:[]}` 与"空台账"等价
+     *   （旧版写出过这种形状；把它当 v2-legacy 迁移只会在盘上多出一个 `{admin:[]}`）。 */
+    if (Array.isArray(j.positions)) return rowsArray(j.positions)
+      ? { kind: "legacy-positions" }
+      : { kind: "unknown", why: "positions 不是持仓行数组" };
+    if (Array.isArray(j.accounts)) return rowsArray(j.accounts)
+      ? { kind: "legacy-accounts-array" }
+      : { kind: "unknown", why: "accounts 是数组但不是持仓行数组" };
+    if (j.accounts == null && j.positions == null) {
+      /* 空对象是全新部署的合理初始状态；**有别的字段**却是"像 v2 但缺 accounts" —— 两种都按空 store 读，
+       * 但后者要**留证**（它可能是被别的程序改坏的）。 */
+      const hasOther = Object.keys(j).length > 0;
+      return hasOther ? { kind: "v2-no-accts", why: "JSON 对象里既没有 accounts 也没有 positions 字段" } : { kind: "v2" };
+    }
+    return { kind: "unknown", why: "accounts 存在但既不是对象也不是数组" };
+  }
+  if (Array.isArray(j)) return rowsArray(j)
+    ? { kind: "legacy-bare-array" }
+    : { kind: "unknown", why: "顶层是数组但不是持仓行数组" };
+  return { kind: "unknown", why: "顶层不是 JSON 对象/数组（" + (j === null ? "null" : typeof j) + "）" };
+}
+
 /* 旧版格式 → v2（纯函数，便于单测） */
 function migrate(j) {
-  if (j && j.accounts && typeof j.accounts === "object" && !Array.isArray(j.accounts)) {
-    return { updated: j.updated || null, accounts: j.accounts, migrated: false };
+  if (isPlainObj(j)) {
+    if (isPlainObj(j.accounts)) return { updated: j.updated || null, accounts: j.accounts, migrated: false };
+    if (rowsArray(j.positions)) return { updated: j.updated || null, accounts: { admin: j.positions }, migrated: true };
+    if (rowsArray(j.accounts)) return { updated: j.updated || null, accounts: { admin: j.accounts }, migrated: true };
+    return { updated: null, accounts: {}, migrated: false };
   }
-  if (j && Array.isArray(j.positions)) return { updated: j.updated || null, accounts: { admin: j.positions }, migrated: true };
+  if (rowsArray(j)) return { updated: null, accounts: { admin: j }, migrated: true };   // 裸数组：老客户端发过这种形状（`allowArray`）
   return { updated: null, accounts: {}, migrated: false };
 }
 
@@ -70,10 +110,27 @@ function create(dir, deps) {
   const p = path.join(dir, FILE);
   let chain = Promise.resolve();     // 写队列：同进程内串行（Node 单进程 ⇒ 足够挡住并发 POST 互相覆盖）
 
-  /* 读：**区分**"没有"与"读不出来"，损坏先留证。
-   * 返回 { path, ok, store, error, quarantined, quarantineError, missing, migrated }
+  /* 读：**区分**"没有"与"读不出来/形状不对"，异常先留证再处置。
+   * 返回 { path, ok, store, error, quarantined, shapeEvidence, quarantineError, missing, migrated }
    *   ok:false ⇒ 调用方**不许**把结果当内容写回（写会丢数据） */
   function read() {
+    /* 异常留证：`<file>.corrupt-<ts>`（解析失败，带时间戳 ⇒ 多次事故各自留证）与
+     * `<file>.shapes-bad`（**能解析但形状不对**，固定名只存第一次 —— 与 `loop_ledger` 的
+     *  `shapeEvidence` 同约定同后缀）。两者都**不改动**原始字节。 */
+    const keepEvidence = (suffix, ts, text) => {
+      const target = p + suffix + (ts ? "-" + new Date().toISOString().replace(/[:.]/g, "-") : "");
+      try {
+        if (ts) {
+          if (!fsx.existsSync(p)) return { saved: target, note: "文件已被其它实例留证" };
+          fsx.renameSync(p, target);
+          return { saved: target, note: null };
+        }
+        if (fsx.existsSync(target)) return { saved: target, note: "已有更早的一份留证，本次不再覆盖" };   // 只存第一次
+        fsx.writeFileSync(target, text, "utf8");
+        return { saved: target, note: null };
+      } catch (e) { return { saved: null, note: e.message }; }
+    };
+
     let raw = null;
     try {
       if (!fsx.existsSync(p)) return { path: p, ok: true, store: { updated: null, accounts: {} }, missing: true, migrated: false };
@@ -86,24 +143,32 @@ function create(dir, deps) {
     let j = null, parseErr = null;
     try { j = JSON.parse(raw); } catch (e) { parseErr = e.message; }
     if (parseErr) {
-      /* 损坏：先**留证**（改名，一字节不改），再按空 store 继续。这是"救得回来"的前提。
-       * ⚠ 并发/重入：另一个实例可能已经把它改名走了（文件在 rename 之前消失）—— 那说明**留证
-       *   已经发生过了**，按"已留证"处理，不要判失败（否则会把一次正常的保存拒掉）。 */
-      const bad = p + ".corrupt-" + new Date().toISOString().replace(/[:.]/g, "-");
-      let saved = null, why = null;
-      try {
-        if (!fsx.existsSync(p)) { saved = bad; why = "文件已被其它实例留证"; }
-        else { fsx.renameSync(p, bad); saved = bad; }
-      } catch (e) { why = e.message; }
-      if (!saved) {
+      const ev = keepEvidence(".corrupt", true, raw);
+      if (!ev.saved) {
         return { path: p, ok: false, store: { updated: null, accounts: {} }, error: "JSON 解析失败：" + parseErr,
-          quarantineError: "损坏留证失败（" + why + "）⇒ 保留原件、本轮不写回" };
+          quarantineError: "损坏留证失败（" + ev.note + "）⇒ 保留原件、本轮不写回" };
       }
       return { path: p, ok: true, store: { updated: null, accounts: {} }, error: "JSON 解析失败：" + parseErr,
-        quarantined: saved, quarantineNote: why, migrated: false };
+        quarantined: ev.saved, quarantineNote: ev.note, migrated: false };
+    }
+    /* ★ 解析成功 ≠ 形状对。旧实现在这里直接 migrate()，而 migrate 对"认不出的形状"回空 store
+     *   ⇒ 看起来"这人没有持仓"，下一次保存就把**真持仓覆盖成空**（实测三例：裸数组 / 未知对象 /
+     *   accounts 是数组，见 §四百九十五）。能救的救回（并留证），救不了的**拒写**。 */
+    const sh = shapeOf(j);
+    if (sh.kind === "unknown" || sh.kind === "v2-no-accts") {
+      const ev = keepEvidence(".shapes-bad", false, raw);
+      if (!ev.saved) {
+        return { path: p, ok: false, store: { updated: null, accounts: {} }, error: "台账形状不对：" + sh.why,
+          quarantineError: "形状留证失败（" + ev.note + "）⇒ 保留原件、本轮不写回" };
+      }
+      return { path: p, ok: true, store: { updated: null, accounts: {} }, error: "台账形状不对：" + sh.why,
+        shapeEvidence: ev.saved, shapeNote: ev.note, migrated: false,
+        shapeDetail: "那份原件已留证（" + path.basename(ev.saved) + "），本轮按空台账读" };
     }
     const m = migrate(j);
-    return { path: p, ok: true, store: { updated: m.updated, accounts: m.accounts }, migrated: m.migrated, migratedFrom: m.migrated ? "旧版 { positions:[…] }" : null };
+    return { path: p, ok: true, store: { updated: m.updated, accounts: m.accounts }, migrated: m.migrated,
+      migratedFrom: m.migrated ? (sh.kind === "legacy-bare-array" ? "顶层裸数组 [{…}]"
+        : (sh.kind === "legacy-accounts-array" ? "accounts 字段是数组" : "旧版 { positions:[…] }")) : null };
   }
 
   /* 写：串行 + 原子 + 写前备份。返回 { ok, error, bak } */

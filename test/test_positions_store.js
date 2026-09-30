@@ -47,7 +47,7 @@ const TWO = [ROW, ROW2];
     const m2 = PS.migrate({ updated: "T", positions: TWO });
     chk("旧版 { positions:[…] } 迁移到 admin", m2.migrated === true && m2.accounts.admin.length === 2 && m2.updated === "T");
     const m3 = PS.migrate({ accounts: [] });
-    chk("accounts 是数组 ⇒ 不当成 v2（退回空 store）", m3.migrated === false && Object.keys(m3.accounts).length === 0);
+    chk("accounts 是数组（行不像持仓）⇒ 不当成 v2（退回空 store）", m3.migrated === false && Object.keys(m3.accounts).length === 0);
     chk("null / 垃圾输入 ⇒ 空 store（不抛）", !!PS.migrate(null).accounts && !!PS.migrate("x").accounts);
 
     const cl = PS.cleanList([ROW, ROW2, { code: "abc" }, { code: "12" }, null,
@@ -128,7 +128,55 @@ const TWO = [ROW, ROW2];
     rm(d2);
   }
 
-  /* ---------------- 4. 写：原子 / 队列 ---------------- */
+  /* ---------------- 4. 形状不对（能解析）：能救的救、不能救的留证 ---------------- */
+  section("4. 形状不对：解析成功 ≠ 形状对（旧实现在这里静默回空 ⇒ 下次保存覆盖真持仓）");
+  {
+    const put = txt => { const d = tmp("shape"); fs.writeFileSync(path.join(d, "positions.json"), txt, "utf8"); return { d, r: PS.create(d).read() }; };
+    const rowsOf = r => Object.values(r.store.accounts || {}).reduce((a, x) => a + (Array.isArray(x) ? x.length : 0), 0);
+
+    /* 4a 裸数组（老客户端 POST 裸数组、老格式）⇒ 救回 admin 名下 */
+    const bare = put(JSON.stringify(TWO));
+    chk("★ 顶层裸数组 ⇒ 迁移到 admin（2 行不丢）", bare.r.ok && bare.r.migrated && bare.r.store.accounts.admin.length === 2, "migratedFrom=" + bare.r.migratedFrom);
+    chk("裸数组不该被当成损坏（没有 .shapes-bad / .corrupt）", !bare.r.shapeEvidence && !bare.r.quarantined);
+    rm(bare.d);
+
+    /* 4b accounts 字段是数组 ⇒ 救回 admin 名下 */
+    const acc = put(JSON.stringify({ accounts: TWO }));
+    chk("★ accounts 是数组 ⇒ 迁移到 admin（2 行不丢）", acc.r.ok && acc.r.migrated && acc.r.store.accounts.admin.length === 2, "migratedFrom=" + acc.r.migratedFrom);
+    rm(acc.d);
+
+    /* 4c 认不出的形状 ⇒ 留证（`.shapes-bad`，固定名）+ 按空台账读 + 原件逐字节不改 */
+    const strange = [["未知对象 {\"rows\":[…]}", JSON.stringify({ rows: TWO })], ["标量 null", "null"],
+      ["标量字符串", JSON.stringify("两条持仓")], ["accounts 不是对象/数组", JSON.stringify({ accounts: "x" })],
+      ["positions 不是行数组", JSON.stringify({ positions: [{ nope: 1 }] })]];
+    strange.forEach(([name, txt]) => {
+      const { d, r } = put(txt);
+      const base = path.basename(r.shapeEvidence || "");
+      chk("★ 形状认不出 ⇒ 留证并说明（" + name + "）", r.ok && !!r.shapeEvidence && rowsOf(r) === 0 && /^positions\.json\.shapes-bad$/.test(base), base || r.error || "");
+      if (r.shapeEvidence) chk("留证是**原件逐字节**（" + name + "）", readF(r.shapeEvidence) === txt);
+      rm(d);
+    });
+
+    /* 4d 留证只存**第一次**（固定名，不许被后一份覆盖 —— 与 loop_ledger 的 shapeEvidence 同约定） */
+    const d4 = tmp("shape2"), P4 = path.join(d4, "positions.json"), S4 = PS.create(d4);
+    fs.writeFileSync(P4, JSON.stringify({ first: 1, rows: TWO }), "utf8");
+    const r4a = S4.read();
+    fs.writeFileSync(P4, JSON.stringify({ second: 2, rows: TWO }), "utf8");
+    const r4b = S4.read();
+    chk("★ 形状留证只存第一次（后一份不覆盖前一份）",
+      !!r4a.shapeEvidence && r4a.shapeEvidence === r4b.shapeEvidence && /"first"/.test(readF(r4a.shapeEvidence)),
+      "留证仍含 first=" + /"first"/.test(readF(r4a.shapeEvidence)));
+    /* 4e 空对象是全新部署的合理初态 ⇒ **不**留证（否则每次全新部署都多一个噪音文件） */
+    const empty = put("{}");
+    chk("空对象 ⇒ 按空台账读、不留证（全新部署初态）", empty.r.ok && !empty.r.shapeEvidence && !empty.r.quarantined);
+    rm(empty.d);
+    /* 4f 留证文件不许被后续保存清掉 */
+    const r4c = await S4.write({ accounts: { admin: [ROW] } });
+    chk("★ 形状留证在后续保存之后仍在（保存不许把它清掉）", r4c.ok && fs.existsSync(r4a.shapeEvidence));
+    rm(d4);
+  }
+
+  /* ---------------- 5. 写：原子 / 队列 ---------------- */
   section("4. 写：原子、失败不留半成品、串行不互相覆盖");
   {
     /* 4a rename 失败（磁盘满/被占用）⇒ 原文件完好、不留 .tmp */
@@ -173,7 +221,7 @@ const TWO = [ROW, ROW2];
 
     const storeSrc = readF(MOD);
     chk("原子写用 tmp + rename（与 auth_core/auth_sessions 同法）", /const tmp\s*=\s*p\s*\+\s*"\.tmp"/.test(storeSrc) && /\.renameSync\(tmp,\s*p\)/.test(storeSrc));
-    chk("损坏留证的写法正是 .corrupt-<ts>（与 loop_ledger 同约定）", /\.corrupt-" \+ new Date\(\)\.toISOString\(\)\.replace\(\/\[:\.\]\/g, "-"\)/.test(storeSrc));
+    chk("损坏留证的写法正是 .corrupt-<ts>（与 loop_ledger 同约定）", /p \+ suffix \+ \(ts \? "-" \+ new Date\(\)\.toISOString\(\)\.replace\(\/\[:\.\]\/g, "-"\) : ""\)/.test(storeSrc) || (/keepEvidence\("\.corrupt", true/.test(storeSrc) && /new Date\(\)\.toISOString\(\)\.replace\(\/\[:\.\]\/g, "-"\)/.test(storeSrc)));
     chk("模块不读环境变量、根由调用方注入（可测 + 数据根纪律）", !/process\.env/.test(storeSrc) && /function create\(dir/.test(storeSrc));
 
     /* ★ N299 的客户端守卫（"服务端回空、本地有 ⇒ 不许覆盖本地"）必须常驻：
