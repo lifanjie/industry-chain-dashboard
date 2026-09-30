@@ -329,7 +329,7 @@ const PRESETS = {
       {name:"拓普集团", code:"601689", seg:"总成/结构件", note:"汽车+机器人执行器总成", def:true},
       // —— 扩充默认 ——
       {name:"汇川技术", code:"300124", seg:"整机", note:"工控/伺服龙头，机器人核心部件", def:true},
-      {name:"新松机器人", code:"300024", seg:"整机", note:"机器人国家队", def:true},
+      {name:"机器人", code:"300024", seg:"整机", note:"机器人国家队", def:true},
       {name:"卧龙电驱", code:"600580", seg:"电机/执行器", note:"电机龙头+机器人布局", def:true},
       {name:"国茂股份", code:"603915", seg:"减速器/丝杠", note:"通用减速机", def:true},
       {name:"长盛轴承", code:"300718", seg:"减速器/丝杠", note:"自润滑轴承+丝杠", def:true},
@@ -351,7 +351,7 @@ const PRESETS = {
       // —— 2026-09 补缺：行星滚柱丝杠 / 灵巧手 ——
       {name:"长龄液压", code:"605389", seg:"减速器/丝杠", note:"减速器+行星滚柱丝杠(人形机器人线性执行器)", def:true},
       {name:"双林股份", code:"300100", seg:"减速器/丝杠", note:"汽车零部件+机器人丝杠(10万套产线)", def:true},
-      {name:"金沃股份", code:"301223", seg:"减速器/丝杠", note:"精密零部件+丝杠(轴承套圈转型)，净利+84%", def:true},
+      {name:"金沃股份", code:"300984", seg:"减速器/丝杠", note:"精密零部件+丝杠(轴承套圈转型)，净利+84%", def:true},
       {name:"日发精机", code:"002520", seg:"减速器/丝杠", note:"机床+丝杠(航空/机器人)", def:true},
       {name:"精锻科技", code:"300258", seg:"减速器/丝杠", note:"精密锻造+丝杠(齿轮/差速器)", def:true},
       {name:"震裕科技", code:"300953", seg:"总成/结构件", note:"电池结构件+机器人丝杠/灵巧手(已在锂电链)", def:false},
