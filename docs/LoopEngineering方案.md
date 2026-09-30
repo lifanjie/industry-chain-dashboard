@@ -114,7 +114,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | 6 | `chain.product-missing` | data | blocker | `STEPS` 里某步的产物一个都不存在 | `data.chain-step:<key>` |
 | 7 | `chain.product-stale` | data | warn | 产物 mtime ≥ 3 天 | `data.chain-step:<key>` |
 | 8 | `chain.product-ancient` | data | blocker | 产物 mtime ≥ 7 天（链实际上没在跑） | `data.chain-step:<key>` |
-| 9 | `chain.step-lag` | robust | warn | 某步产物落后"最新产物" > 1.5 天 ⇒ 链内有步骤掉队 | `data.chain-step:<key>` |
+| 9 | `chain.step-lag` | robust | warn | 某步产物落后"最新产物" > 1.5 天 ⇒ 链内有步骤掉队（★ N262：参照点**只取非运行期状态步骤**：`alerts` 的 `alerts_log.json` 由长驻服务随时追加，被排除且逐个点名） | `data.chain-step:<key>` |
 | 10 | `health.error` | data | blocker | `/api/health` 等级 error（**`freshRequired`**） | 由 health 明细映射（板块陈旧→`data.chain-step:sectors` 等） |
 | 11 | `health.warn` | data | warn | 等级 warn（含 `boardsStale` / 腾讯降级源 / 两融复核不一致）（**`freshRequired`**） | 同上 |
 | 12 | `health.unobserved` | robust | info | 本轮没取到 `/api/health` | 无（**不猜等级**）；N32：说明里必须给出**点亮方式**，否则这条告警不可行动 |
@@ -1113,6 +1113,23 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N262（`chain.step-lag` 的参照点被**长驻服务随时在写的运行期状态文件**顶到最新 ⇒ 链没跑也报 8 步落后、发 8 个重跑动作；2026-09-30）**：
+  ① 实测（同一棵干净的树、隔 12 分钟两次 `--dry`）：`00:29Z` **8 条 / 计划 3**；`00:41Z` **9 条 / 计划 10**。
+  中间唯一的写入是 `data/alerts_log.json`（`00:34:29Z`，一条期货异动告警），由**跑着的服务**的 `setInterval(tick, 10*60000)`
+  → `alerts_server.refresh()` 追加（`server.js:1410/1438`），而收盘链最后一次跑是 **09-28 07:37Z**。
+  观测层实测（探针 `D:\dsh-tmp-probe\n262.js`）：参照 `newestKey` = **`alerts`**、`lagging` = **8 步**（各 1.7 天）、`chain.step-lag` **1 条 / 8 个动作**。
+  ② 病因：`allNewest` 取**所有步骤**产物 mtime 的最大值，而 `alerts` 的产物是**运行期状态文件** ⇒ 它永远看着最新，
+  链 1.7 天没跑反而把 8 个真产物报成「落后」——**假读数 + 假动作源**（8 个 `close_chain --only=…`，`picks` 那件是 2.5–2.9GB 的重活）。
+  ③ 改法（数据驱动，**不写死步骤名**）：`close_chain.STEPS` 的 `alerts` 步声明 **`live: true`**（运行期状态步骤 + 理由）；
+  `loop_observe.scanProducts` 的 lag 参照**只取非 `live` 步骤**、`live` 步骤 `lagDays` 恒 `null`、`items[].live` 与 `products.live` 都登记
+  （⚠ **净 +0 行**：该文件贴死 236+5=241 行）；规则面标题改「最新**链**产物」、证据**逐个点名**被排除的步骤，
+  新增 `liveNote()` 补到两条偏旧规则的证据里（`ageDays` 不代表链跑过它）。
+  ④ 判据：`test_loop_calendar.js` §N262（60 → **64 项全通过**）：不许误报 + **反向对照**（真链步骤落后 3 天仍要报，规则没被关掉）
+  + 两条偏旧规则的补注 + 真根负向（**三态都成立**：参照不许是 `live` 步骤、`lagging` 不许含它）；三态夹具各 **64 项 / exit 0**。
+  改后真根：`newestKey=futuresBars`、`lagging=[]`、**0 动作**，`--dry` 计划回到 **3 条（data 1）**。
+  `test_loop.js` 58 项 / `test_loop_cli.js` 77 项不受影响；`lint` ✓ · **`npm run check` 退出码 0**。
+  ⑤ ⚠ 顺手更正：roadmap §四百五十五 里「`loop_diag_rules.js` 262 行仍在容差内」不准 —— 实测（含 N260 提交时）是 **264 行**（本文件 §九 N260 那条没抄这个数），
+  且它**不在长度基线里**（受硬上限 800 约束）。
 - **N261（L3 门禁红时的读数缺一半：13 行失败只印 4 行、还不说总数；exit 非 0 而一行都匹配不上时印的是**一句空的**「exit 1：」；2026-09-30）**：
   ① 实测（探针 `D:\dsh-tmp-probe\n261.js` 喂假门输出）：13 行带失败字样的输出 ⇒ 旧详情只有 **4 行**、**一个字都不提**另外 9 行
   ⇒ 读台账 / `--status` 的人分不清「4 条」与「40 条」，而门红正是**唯一**该看清的时刻；`exit≠0` 且输出里一行都匹配不上

@@ -572,6 +572,45 @@ chk("★ N260 负向（真数据根不许误报，**三态都要成立**）：�
     return "真根：整步缺失=" + JSON.stringify(rp.missing || []) + " · 部分缺失=" + JSON.stringify(part.map(x => x.key)) + " · 本档诊断=" + (hit ? hit.level : "无这条");
   })());
 
+/* =========================================================================
+ * N262. `chain.step-lag` 的参照点曾被一个**长驻服务随时在写的运行期状态文件**顶到最新
+ *   实测（2026-09-30 盘中，真根）：`alerts_log.json` 由服务的 10 分钟 tick 追加了一条期货异动告警
+ *   ⇒ 它的 mtime 比最后一次链跑晚 **4.5 天** ⇒ 参照变成它 ⇒ **8 个步骤**被报「落后 1.7 天」+ **8 个重跑动作**，
+ *   而链根本没跑。修法：步骤表声明 `live:true`（运行期状态步骤），观测层把它排除在 lag 参照之外、并逐个点名。
+ * ======================================================================= */
+sec("N262 · `chain.step-lag` 的参照点不许是**运行期状态步骤**（长驻服务随时追加的产物）—— 否则链没跑也会报一堆「落后」并给出重跑动作");
+const STEPS262 = [{ key: "a", label: "甲步", products: ["a.js"] }, { key: "z", label: "乙步", products: ["z.js"] },
+  { key: "alerts", label: "服务端告警评估", products: ["alerts_log.json"], live: true }];
+const obs262 = (spec) => {
+  const d = fs.mkdtempSync(path.join(TMD255, "loopcal262-")), old = new Date(Date.now() - 3 * 86400000);
+  Object.keys(spec).forEach(n => { fs.writeFileSync(path.join(d, n), "x", "utf8"); if (spec[n] === "old") fs.utimesSync(path.join(d, n), old, old); });
+  const o = OB.observe({ dir: d, steps: STEPS262 }, { steps: STEPS262 });
+  try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+  return o;
+};
+const iss262 = (o) => DG.diagnose(o, Object.assign({}, F.CTX_OK, { withPicks: false })).issues;
+const liveFresh = obs262({ "a.js": "old", "alerts_log.json": "new" });
+chk("★ N262：**不许拿运行期状态步骤当参照** —— `alerts_log.json`（长驻服务刚追加）比真链产物新 3 天 ⇒ `lagging` 必须**空**、`newestKey` 不许是 `alerts`、诊断里不许有 `chain.step-lag`、**一个动作都不许发**（旧实现：`lagging=[\"a\"]` + 1 个重跑动作；真根上它一次报了 **8 步 + 8 动作**）",
+  liveFresh.products.lagging.length === 0 && liveFresh.products.newestKey === "a" && liveFresh.products.live.join(",") === "alerts" &&
+  !iss262(liveFresh).some(i => i.id === "chain.step-lag"),
+  "lagging=" + JSON.stringify(liveFresh.products.lagging) + " · newestKey=" + liveFresh.products.newestKey + " · live=" + JSON.stringify(liveFresh.products.live) +
+  " · 诊断=" + JSON.stringify(iss262(liveFresh).map(i => i.id)));
+const realLag = obs262({ "z.js": "new", "a.js": "old" });
+const lag262 = iss262(realLag).filter(i => i.id === "chain.step-lag")[0];
+chk("★ N262 反向对照（守卫不许空转）：**真链步骤**落后 3 天 ⇒ `chain.step-lag` 必须照旧报（warn + `data.chain-step [a]`）—— 不许借这次改动把规则关掉；证据里还要点出「已排除 1 个运行期状态步骤」并说清它的产物由长驻服务随时追加",
+  realLag.products.lagging.join(",") === "a" && !!lag262 && lag262.level === "warn" &&
+  lag262.actions.some(x => x.action === "data.chain-step" && x.args.step === "a") &&
+  /已排除 1 个运行期状态步骤/.test(lag262.evidence) && /长驻服务随时追加/.test(lag262.evidence),
+  "lagging=" + JSON.stringify(realLag.products.lagging) + " · 证据=" + String((lag262 || {}).evidence || "").slice(0, 96));
+const stale262 = iss262(obs262({ "a.js": "new", "alerts_log.json": "old" })).filter(i => i.id === "chain.product-stale")[0];
+chk("★ N262：运行期状态步骤自己的 `ageDays` 大时照旧进 `chain.product-stale`，但证据必须补注**「不代表链跑过它」**（否则读的人会去追一场没发生过的「服务端告警这一步没跑」；它平时又永远看着最新 ⇒ 这一格是它唯一会被点到的机会）",
+  !!stale262 && /运行期状态步骤/.test(stale262.evidence) && /不代表链跑过它/.test(stale262.evidence),
+  "证据=" + String((stale262 || {}).evidence || "").slice(0, 120));
+chk("★ N262 负向（真数据根 / 三态都要成立）：真根的**参照步骤**不许是运行期状态步骤（`alerts`），`lagging` 里也不许出现它 —— 这一条与数据齐不齐无关（缺产物时同样成立）",
+  (realProd259.products.live || []).indexOf("alerts") >= 0 && (realProd259.products.live || []).indexOf(realProd259.products.newestKey) < 0 &&
+  (realProd259.products.lagging || []).indexOf("alerts") < 0,
+  "真根：live=" + JSON.stringify(realProd259.products.live) + " · 参照=" + realProd259.products.newestKey + " · lagging=" + JSON.stringify(realProd259.products.lagging));
+
 /* ⚠ `H.done()` 会 `process.exit` ⇒ **它必须在本文件最后一句**。本轮实测踩过：N260 那一节被写在它后面 ⇒
  *   三条新守卫**一条都没跑**（套件照样印「✓ 全部通过（58 项）」、exit 0）—— 判它的是 `test_loop_docs.js` §11。 */
 H.done();

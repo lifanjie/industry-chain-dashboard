@@ -123,7 +123,7 @@ const STEPS = [
 
   { key: "alerts", label: "服务端告警评估 + 推送", module: "./alerts_server.js", async: true, retry: false,
     run: (m, dir, o) => m.refresh(dir, Object.assign({}, o)),
-    products: ["alerts_log.json"],
+    products: ["alerts_log.json"], live: true,   /* ★ N262：**运行期状态步骤** —— `alerts_log.json` 由**长驻服务**的 10 分钟 tick（`server.js` 的 `setInterval` → `alerts_server.refresh`）随时追加，实测它的 mtime 比最后一次链跑晚 **4.5 天**（盘中一条期货异动告警）。⇒ 它不是「链跑到这一步」的证据，**不许**当 `chain.step-lag` 的参照点 */
     why: "放最后：它读快照与持仓，前面任何一步失败都不该阻断推送" }
 ];
 const KEYS = STEPS.map(s => s.key);

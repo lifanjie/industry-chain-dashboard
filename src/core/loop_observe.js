@@ -122,16 +122,16 @@ function scanProducts(dir, steps, opts, deps) {
     const newest = exists.reduce((m, x) => Math.max(m, x.mtime), 0), oldest = exists.reduce((m, x) => Math.min(m, x.mtime), Infinity);   /* ★ N234：`ageDays` 改取**最旧**那个产物（"这一步只有当**全部**产物都新才算新"）—— 旧实现取 max，于是同一步里旧的那个成员永远不被点名（实测 2026-09-30 `picks` 的 `picks_data.js` 已 3.03 天，而 `picks_log.json` 天天写 ⇒ ageDays 报 1.4、`stale` 一声不吭）；`newest` 仍留给 `lagDays`（比"最后一次活动"），`oldestKey` 点名最旧那个 */
     return {
       key: st.key,
-      label: st.label,
+      label: st.label, live: !!st.live,   /* ★ N262：**运行期状态步骤**（如 `alerts` 的 `alerts_log.json` 由长驻服务随时追加）—— 它不是"链跑到这一步"的证据 */
       products: items,
       missing: items.filter(x => x.mtime == null).map(x => x.name), notFile: items.filter(x => x.notFile).map(x => x.name),
       newest: exists.length ? newest : null,
       ageDays: exists.length ? round1((now - oldest) / DAY_MS) : null, oldestKey: (exists.filter(x => x.mtime === oldest)[0] || {}).name || null
     };
   });
-  const allNewest = list.reduce((m, x) => Math.max(m, x.newest || 0), 0);
+  const allNewest = list.filter(x => !x.live).reduce((m, x) => Math.max(m, x.newest || 0), 0);   /* ★ N262：参照点只取**非运行期状态步骤** —— 旧实现把 `alerts_log.json` 也算进去，而它由长驻服务的 10 分钟 tick 随时追加 ⇒ 链 1.7 天没跑也会报 8 个步骤「落后」（并给出 8 个重跑动作），实测 2026-09-30 盘中就是这样 */
   list.forEach(x => {
-    x.lagDays = (x.newest && allNewest) ? round1((allNewest - x.newest) / DAY_MS) : null;
+    x.lagDays = (!x.live && x.newest && allNewest) ? round1((allNewest - x.newest) / DAY_MS) : null;   /* 运行期状态步骤**不参与**这条判据（它的"新"不代表链跑过它） */
   });
   return {
     newest: allNewest || null,
@@ -141,7 +141,7 @@ function scanProducts(dir, steps, opts, deps) {
     missing: list.filter(x => x.newest == null).map(x => x.key),
     stale: list.filter(x => x.ageDays != null && x.ageDays >= STALE_WARN_DAYS).map(x => x.key),
     lagging: list.filter(x => x.lagDays != null && x.lagDays >= LAG_WARN_DAYS).map(x => x.key),
-    notFile: list.reduce((a, x) => a.concat(x.notFile), [])   /* ★ N259：**存在但不是文件**的产物名（它们现在按"没有产物"算，必须点名，否则"一个都不存在"这句话是假的） */  };
+    notFile: list.reduce((a, x) => a.concat(x.notFile), []), live: list.filter(x => x.live).map(x => x.key)   /* ★ N259：**存在但不是文件**的产物名（它们现在按"没有产物"算，必须点名，否则"一个都不存在"这句话是假的）· ★ N262：**运行期状态步骤**（被排除在 lag 参照之外 ⇒ 必须说出来） */  };
 }
 
 /** 实时快照面的**事实**（不判定新鲜度 —— 那是 `/api/health` 的活） */

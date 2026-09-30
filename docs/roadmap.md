@@ -1386,7 +1386,7 @@ require 的路径若**解析到已知源码模块**，就是源码不是数据�
 **判据/证据**：`node test/test_loop_calendar.js` ⇒ **60 项全通过**（58 → +2；两向对照：部分缺 ⇒ warn+点名+动作、
 全缺 ⇒ blocker、一个都不缺 ⇒ 无这条）；`DSH_DATA_DIR=<②未生成夹具> / <③部署夹具>` 各 ⇒ **60 项 / exit 0**（三态同项数）；
 `node test/test_loop_docs.js` ⇒ **27 项**；真数据根 `--dry` ⇒ **8 条（blocker 0 / warn 4 / info 4）**、`chain.product-missing` **无这条**
-（真根 `products.missing=[]`、部分缺失 `[]`）；`lint` ✓（`loop_diag_rules.js` 262 行仍在容差内）· `npm run check` ⇒ **退出码 0**。
+（真根 `products.missing=[]`、部分缺失 `[]`）；`lint` ✓（`loop_diag_rules.js` **264** 行、未入长度基线 ⇒ 受**硬上限 800** 约束 —— 本节初写时抄的是加那 2 行之前的测量值，N262 已更正）· `npm run check` ⇒ **退出码 0**。
 `npm run loop:status` ⇒ 台账 **49 轮**、`needsHuman` 5 项（与上一轮同档，本轮未执行任何动作）。
 
 **还剩**：① 服务进程（pid 15140 / 8008）仍跑旧代码（26 个源文件比它新，`stale=true`）—— 重启由用户决定；
@@ -1420,3 +1420,46 @@ require 的路径若**解析到已知源码模块**，就是源码不是数据�
 **还剩**：① 证据包那一面（`loop_brief.prevOutcome`）仍只印「最先没过「L3 npm run check」」、不印这个行数读数 —— 下一轮候选；
 ② 服务进程仍跑旧代码（重启由用户决定）；③ `data.chain-step [picks]` 仍要**收盘窗口内**真跑一轮；
 ④ 待人工三项 + `assert-counts` 偏松基线（含 `test_loop_cli.js 74→77`）—— 要 `--update`/`--baseline`，红线：先问人。
+
+## 四百五十七、`chain.step-lag` 的参照点被「长驻服务随时在写的运行期状态文件」顶到最新 ⇒ 链没跑也报 8 步落后、发 8 个重跑动作（N262）（2026-09-30）
+
+**症状（同一棵干净的树、相隔 12 分钟两次 `--dry`，差的就是它）**：
+`00:29Z` ⇒ 诊断 **8 条 / 计划 3 个动作**；`00:41Z` ⇒ 诊断 **9 条 / 计划 10 个动作**。中间唯一的写入是
+`data/alerts_log.json`（`00:34:29Z`，一条**期货异动**告警：日经225指数期货 ▲+1.27%），它由**跑着的服务**的
+`setInterval(tick, 10*60000)` → `alerts_server.refresh()` 追加（`server.js:1410/1438`），而**收盘链最后一次跑是 09-28 07:37Z**。
+
+**扎根在观测层的实测**（探针 `D:\dsh-tmp-probe\n262.js`，真根真步骤表）：
+| | 改前 | 改后 |
+|---|---|---|
+| 参照步骤 `newestKey` | **`alerts`**（该文件 0.0 天） | **`futuresBars`**（0.0 天，真链产物） |
+| `lagging` | **8 个**：bars/index/events/history/picks/leftside/sentiment/cyq（各 1.7 天） | **`[]`**（最大 1.4 天 < 阈值 1.5） |
+| `chain.step-lag` | 1 条 warn / **8 个动作** | **0 条 / 0 个动作** |
+| 真根 `--dry` 计划 | 全量 10（data 8） | 全量 3（data 1 = `picks`，那件本来就该等收盘窗口） |
+
+病因：`allNewest` 取的是**所有步骤**产物的最大 mtime，而 `alerts` 这一步的产物是**运行期状态文件** ——
+长驻服务盘中随时追加它 ⇒ 它**永远看着最新**，链 1.7 天没跑反而把 8 个真产物报成"落后"。
+这既是**假读数**（读的人以为链掉队了），更是**假动作源**（8 个 `close_chain --only=…`，其中 `picks` 是 2.5–2.9GB 的重活）。
+
+**改法**（数据驱动，不写死步骤名）：
+① `close_chain.STEPS` 的 `alerts` 步声明 **`live: true`**（运行期状态步骤）并写清理由（服务 10 分钟 tick 追加、实测比链跑晚 4.5 天）；
+② `loop_observe.scanProducts`：lag 参照**只取非 `live` 步骤**、`live` 步骤的 `lagDays` 恒为 `null`、`items[].live` 与顶层 `products.live` 都登记
+（⚠ 净 +0 行：`loop_observe.js` 贴死 236+5=241 行）；
+③ 规则面：`chain.step-lag` 的标题改成「最新**链**产物」、证据在排除时**逐个点名**（「已排除 1 个运行期状态步骤：alerts —— 产物由长驻服务随时追加，不代表链跑到哪一步」）；
+新增 `liveNote()`（`loop_diag_conds`）补到两条偏旧规则的证据里：**「运行期状态步骤」的 `ageDays` 不代表链跑过它**（它平时永远看着最新 ⇒ 这一格是它唯一会被点到的机会）。
+⚠ 判据分工没变：**绝对阈值**那两条（`product-stale` 3 天 / `product-ancient` 7 天）照旧报「整条链都没跑」；这次只改**相对**判据的参照 —— 它该回答的是「链内谁没跟上」。
+
+**判据/证据**：`node test/test_loop_calendar.js` ⇒ **64 项全通过**（60 → +4）：
+① 运行期状态文件刚写、真链产物 3 天前 ⇒ `lagging` **空** + `newestKey=a` + **无** `chain.step-lag`（旧实现 `lagging=["a"]` + 1 个动作）；
+② **反向对照**：两个真链步骤、一个落后 3 天 ⇒ **仍报** warn + `data.chain-step [a]`（规则没被关掉）且证据点名「已排除 1 个运行期状态步骤」；
+③ 运行期状态步骤 `ageDays` 大 ⇒ 照旧进 `chain.product-stale`，证据补注「不代表链跑过它」；
+④ 真根负向（**三态都成立**）：`newestKey` 不许是 `alerts`、`lagging` 不许含 `alerts`。
+三态实测（②未生成 / ③部署口径夹具）各 **64 项 / exit 0**。`test_loop.js` **58 项**、`test_loop_cli.js` **77 项**不受影响 · `lint` ✓ · **`npm run check` 退出码 0**。
+
+**顺手更正上一节的数字**：§四百五十五 写的「`loop_diag_rules.js` 262 行仍在容差内」有两处不准 ——
+实测该文件此刻与 N260 提交时都是 **264 行**（我在那次测量之后又加了 2 行 `why` 分档，却没重量），
+而且它**不在长度基线里**（`scripts/lint_baseline.json` 的 `sizes` 无此文件）⇒ 约束它的是**硬上限 800**、不是容差。
+本轮该文件 266 行，仍远在硬上限内。
+
+**还剩**：① 同一族的下一处：`chain.product-stale` 对运行期状态步骤的 `ageDays` 只**补注**、没改判据（真要改判据得先定义"这一步算不算跑过"）；
+② 证据包那面（`loop_brief.prevOutcome`）仍不印 L3 红门的行数读数；③ 服务进程仍跑旧代码；④ `data.chain-step [picks]` 等收盘窗口；
+⑤ 待人工三项 + `assert-counts` 偏松基线（含 `test_loop_calendar.js 32→64`）—— 要 `--update`/`--baseline`，红线：先问人。
