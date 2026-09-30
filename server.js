@@ -622,6 +622,11 @@ const AUTH_ON = process.env.AUTH_OFF !== "1";
 const auth = require("./src/server/auth_core.js");
 if (AUTH_ON) auth.init(DATA); else console.log("[auth] AUTH_OFF=1，登录校验已关闭（任何人均可访问）");
 
+/* ★ N302：「状态台账」两个路由（/api/sync 与 /api/push/*）的唯一实现，见该文件抬头 */
+const apiLedgers = require("./src/server/api_ledgers.js").init({
+  DATA: DATA, auth: auth, readJsonBody: readJsonBody, SNAPSHOT_DIR: process.env.SNAPSHOT_DIR || null
+});
+
 /* ---------- 安全响应头（统一注入） ----------
  * 为什么在 createServer 里集中注入、而不是逐个 writeHead 加：
  * 本文件有 20 多处 res.writeHead，鉴权响应还在 auth_core.js 里另有一套；
@@ -789,106 +794,14 @@ function handleRequest(req, res) {
     res.writeHead(405); res.end("405"); return;
   }
 
-  if (p === "/api/sync") {
-    /* 多端同步（自选/预警阈值/列配置/字号/密度）：按账号隔离存 memo.json
-     * 只接受白名单 key 与 JSON 值，单账号上限 64KB —— 不接收任意键，避免变成通用文件存储 */
-    const me = auth.currentUser(req) || { name: "admin" };
-    const SKEY = new Set(["watch", "usalerts", "aacfg", "cols", "ui", "fs", "density", "posonly", "showfin", "riskonly", "trendonly", "qsonly", "sort", "preset", "perm"]);
-    /* ⚠ 这里原来也是 `|| ROOT`（同 POS_PATH）：写进项目根 memo.json，而 `alerts_server.futCfg()` 读的是
-     * `DATA/memo.json` ⇒ 前端调完阈值，推送仍按旧阈值判定（`test_futures --browser` 的两条断言实测红）。 */
-    const MEMO_PATH = path.join(process.env.SNAPSHOT_DIR || DATA, "memo.json");
-    const readMemo = () => { try { const j = JSON.parse(fs.readFileSync(MEMO_PATH, "utf8")); return (j && j.accounts && typeof j.accounts === "object") ? j : { accounts: {} }; } catch (e) { return { accounts: {} }; } };
-    if (req.method === "GET") {
-      const store = readMemo();
-      const mine = store.accounts[me.name] || {};
-      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
-      res.end(JSON.stringify({ user: me.name, data: mine, count: Object.keys(mine).length }));
-      return;
-    }
-    if (req.method === "POST") {
-      readJsonBody(req, res, j => {
-        if (!j) return;
-        const patch = j && j.data ? j.data : j;
-        if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
-          res.writeHead(400, { "Content-Type": "application/json" }); res.end('{"error":"bad json"}'); return;
-        }
-        const store = readMemo();
-        const mine = store.accounts[me.name] || {};
-        let n = 0;
-        Object.keys(patch).forEach(k => {
-          if (!SKEY.has(k)) return;
-          try { JSON.stringify(patch[k]); } catch (e) { return; }     // 只收可序列化的值
-          mine[k] = patch[k]; n++;
-        });
-        const size = JSON.stringify({ [me.name]: mine }).length;
-        if (size > 65536) {
-          res.writeHead(413, { "Content-Type": "application/json" }); res.end(JSON.stringify({ error: "too large", size: size })); return;
-        }
-        store.accounts[me.name] = mine;
-        store.updated = new Date().toISOString();
-        try { fs.writeFileSync(MEMO_PATH, JSON.stringify({ updated: store.updated, accounts: store.accounts }, null, 1)); }
-        catch (e) { res.writeHead(500, { "Content-Type": "application/json" }); res.end(JSON.stringify({ error: e.message })); return; }
-        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-        res.end(JSON.stringify({ ok: true, saved: n, user: me.name }));
-      });
-      return;
-    }
-    res.writeHead(405); res.end("405"); return;
+  /* ★ N302：`/api/sync`（memo.json）与 `/api/push/*`（push_subs.json）两个路由整块搬到唯一实现
+   * `src/server/api_ledgers.js` —— 一是这两条路当天实测有"读失败 ⇒ 当空 ⇒ 整份覆盖"的丢数据缺陷
+   * （`memo.json` 损坏后一次保存把**别的账号**的配置全抹掉；`push_subs.json` 损坏后一次订阅请求把
+   * **所有人**的订阅抹成 1 条），二是修法与判据没地方塞（本文件行数贴死长度棘轮）。 */
+  if (p === "/api/sync" || p === "/api/push/key" || p === "/api/push/subscribe" || p === "/api/push/unsubscribe" || p === "/api/push/test" || p === "/api/alerts") {
+    if (apiLedgers.handle(req, res, p)) return;
   }
 
-  if (p === "/api/push/key" || p === "/api/push/subscribe" || p === "/api/push/unsubscribe" || p === "/api/push/test" || p === "/api/alerts") {
-    /* Web Push 订阅管理 + 服务端告警查询（E4-4 / E2-5） */
-    const me = auth.currentUser(req) || { name: "admin" };
-    let alertsApi = null;
-    try { alertsApi = require("./src/server/alerts_server.js"); } catch (e) { }
-    if (!alertsApi) { res.writeHead(500, { "Content-Type": "application/json" }); res.end('{"error":"alerts_server.js 未加载"}'); return; }
-
-    if (p === "/api/push/key" && req.method === "GET") {
-      let pub = null;
-      try { const pc = require("./src/server/push_core.js"); pc.init(DATA); pub = pc.publicKey(); } catch (e) { }
-      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
-      res.end(JSON.stringify({ publicKey: pub, supported: !!pub, subs: alertsApi.readSubs().subs.length }));
-      return;
-    }
-    if (p === "/api/push/subscribe" && req.method === "POST") {
-      readJsonBody(req, res, j => {
-        if (!j) return;
-        const sub = j.subscription || j;
-        const r = alertsApi.addSub(sub, me.name);
-        res.writeHead(r.error ? 400 : 200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify(r));
-        if (!r.error) console.log("[push] 新增/更新订阅：" + me.name + "（当前 " + r.total + " 个）");
-      });
-      return;
-    }
-    if (p === "/api/push/unsubscribe" && req.method === "POST") {
-      readJsonBody(req, res, j => {
-        if (!j) return;
-        const ep = j.endpoint || (j.subscription && j.subscription.endpoint);
-        const r = alertsApi.removeSub(ep);
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify(r));
-      });
-      return;
-    }
-    if (p === "/api/push/test" && req.method === "POST") {
-      alertsApi.pushToAll([{ code: "TEST", name: "测试通知", rule: "test", level: "down", label: "推送测试", msg: "如果你看到这条，服务端 → 浏览器 推送链路是通的" }])
-        .then(r => { res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify(r)); })
-        .catch(e => { res.writeHead(500, { "Content-Type": "application/json" }); res.end(JSON.stringify({ error: e.message })); });
-      return;
-    }
-    if (p === "/api/alerts" && req.method === "GET") {
-      const store = alertsApi.readLog();
-      const since = u.searchParams.get("since") || "";
-      const items = since ? store.items.filter(x => String(x.ts || "") > since) : store.items.slice(-50);
-      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
-      res.end(JSON.stringify({ updated: store.updated, total: store.items.length, items: items }));
-      return;
-    }
-    res.writeHead(405); res.end("405"); return;
-  }
-
-  /* 只读 GET 接口：明确拒绝其它方法（此前 PUT /api/health 会返回 200，实测发现） */
   if (p === "/api/health" && req.method !== "GET") { res.writeHead(405, { "Content-Type": "application/json", "Allow": "GET" }); res.end('{"error":"method not allowed"}'); return; }
   if (p === "/api/ulist" && req.method !== "GET") { res.writeHead(405, { "Content-Type": "application/json", "Allow": "GET" }); res.end('{"error":"method not allowed"}'); return; }
   if ((p === "/api/kline" || p === "/api/txmin" || p === "/api/px" || p === "/api/fflow" || p === "/api/sflow" || p === "/api/fx" || p === "/api/futures" || p === "/api/uskline" || p === "/api/alerts") && req.method !== "GET") {

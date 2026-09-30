@@ -28,6 +28,7 @@
 "use strict";
 const fs = require("fs");
 const path = require("path");
+const LedgerFile = require("./ledger_file.js");   /* ★ N302：字节层（读判据/留证/原子写/拒写）的唯一实现 */
 
 const FILE = "positions.json";
 const MIN_BAK = 40;        // 比这短的旧内容不值得备份（也避免把空白文件当备份）
@@ -104,66 +105,38 @@ function cleanList(list) {
 }
 
 /* `deps.fs` 只为测试注入（模拟 ENOSPC / EPERM / 写一半）；生产一律用真 fs。
- * 之所以要能注入：这份模块的**全部价值**就在"坏情况下会发生什么"，而坏情况没法靠真磁盘造出来。 */
+ * 之所以要能注入：这份模块的**全部价值**就在"坏情况下会发生什么"，而坏情况没法靠真磁盘造出来。
+ * ⚠ 2026-09-30（N302）起，**字节层**（读得出来吗 / 损坏留证 / 原子写 / 写前备份 / 串行队列 / 拒写）
+ *   收口到 `ledger_file.js` —— 同一族缺陷在 `push_subs.json`（推送订阅）与 `memo.json`（多端配置）
+ *   上被实测复现（见 §四百九十六），三个台账各抄一遍必然漂移。这里只剩**持仓自己**的语义：
+ *   形状分诊（`shapeOf`）+ 迁移（`migrate`）+ 清洗（`cleanList`）。 */
 function create(dir, deps) {
-  const fsx = (deps && deps.fs) || fs;
-  const p = path.join(dir, FILE);
-  let chain = Promise.resolve();     // 写队列：同进程内串行（Node 单进程 ⇒ 足够挡住并发 POST 互相覆盖）
+  const L = LedgerFile.create(dir, FILE, deps);
+  const p = L.path;
+  const empty = () => ({ updated: null, accounts: {} });
 
-  /* 读：**区分**"没有"与"读不出来/形状不对"，异常先留证再处置。
+  /* 读：**区分**"没有"、"读不出来"、"形状不对"三种情形。
    * 返回 { path, ok, store, error, quarantined, shapeEvidence, quarantineError, missing, migrated }
    *   ok:false ⇒ 调用方**不许**把结果当内容写回（写会丢数据） */
   function read() {
-    /* 异常留证：`<file>.corrupt-<ts>`（解析失败，带时间戳 ⇒ 多次事故各自留证）与
-     * `<file>.shapes-bad`（**能解析但形状不对**，固定名只存第一次 —— 与 `loop_ledger` 的
-     *  `shapeEvidence` 同约定同后缀）。两者都**不改动**原始字节。 */
-    const keepEvidence = (suffix, ts, text) => {
-      const target = p + suffix + (ts ? "-" + new Date().toISOString().replace(/[:.]/g, "-") : "");
-      try {
-        if (ts) {
-          if (!fsx.existsSync(p)) return { saved: target, note: "文件已被其它实例留证" };
-          fsx.renameSync(p, target);
-          return { saved: target, note: null };
-        }
-        if (fsx.existsSync(target)) return { saved: target, note: "已有更早的一份留证，本次不再覆盖" };   // 只存第一次
-        fsx.writeFileSync(target, text, "utf8");
-        return { saved: target, note: null };
-      } catch (e) { return { saved: null, note: e.message }; }
-    };
-
-    let raw = null;
-    try {
-      if (!fsx.existsSync(p)) return { path: p, ok: true, store: { updated: null, accounts: {} }, missing: true, migrated: false };
-      raw = fsx.readFileSync(p, "utf8");
-    } catch (e) {
-      /* 存在但读不出来：权限 / 是目录 / I/O —— 判不了，绝不当作空 */
-      return { path: p, ok: false, store: { updated: null, accounts: {} }, error: e.message,
-        quarantineError: "文件存在但读不出来（" + e.message + "）⇒ 保留原件、本轮不写回" };
-    }
-    let j = null, parseErr = null;
-    try { j = JSON.parse(raw); } catch (e) { parseErr = e.message; }
-    if (parseErr) {
-      const ev = keepEvidence(".corrupt", true, raw);
-      if (!ev.saved) {
-        return { path: p, ok: false, store: { updated: null, accounts: {} }, error: "JSON 解析失败：" + parseErr,
-          quarantineError: "损坏留证失败（" + ev.note + "）⇒ 保留原件、本轮不写回" };
-      }
-      return { path: p, ok: true, store: { updated: null, accounts: {} }, error: "JSON 解析失败：" + parseErr,
-        quarantined: ev.saved, quarantineNote: ev.note, migrated: false };
+    const r = L.read();
+    if (r.missing) return { path: p, ok: true, store: empty(), missing: true, migrated: false };
+    if (!r.ok) return { path: p, ok: false, store: empty(), error: r.error, quarantineError: r.quarantineError };
+    if (r.corrupt) {
+      /* 解析失败：`ledger_file` 已把原件留证（`.corrupt-<ts>`，一字节不改）⇒ 按空台账继续 */
+      return { path: p, ok: true, store: empty(), error: r.error, quarantined: r.corrupt,
+        quarantineNote: r.corruptNote, migrated: false };
     }
     /* ★ 解析成功 ≠ 形状对。旧实现在这里直接 migrate()，而 migrate 对"认不出的形状"回空 store
      *   ⇒ 看起来"这人没有持仓"，下一次保存就把**真持仓覆盖成空**（实测三例：裸数组 / 未知对象 /
      *   accounts 是数组，见 §四百九十五）。能救的救回（并留证），救不了的**拒写**。 */
-    const sh = shapeOf(j);
+    const j = r.json, sh = shapeOf(j);
     if (sh.kind === "unknown" || sh.kind === "v2-no-accts") {
-      const ev = keepEvidence(".shapes-bad", false, raw);
-      if (!ev.saved) {
-        return { path: p, ok: false, store: { updated: null, accounts: {} }, error: "台账形状不对：" + sh.why,
-          quarantineError: "形状留证失败（" + ev.note + "）⇒ 保留原件、本轮不写回" };
-      }
-      return { path: p, ok: true, store: { updated: null, accounts: {} }, error: "台账形状不对：" + sh.why,
-        shapeEvidence: ev.saved, shapeNote: ev.note, migrated: false,
-        shapeDetail: "那份原件已留证（" + path.basename(ev.saved) + "），本轮按空台账读" };
+      const ev = L.keepShapeEvidence(r.text, sh.why);
+      if (!ev.saved) return { path: p, ok: false, store: empty(), error: "台账形状不对：" + sh.why,
+        quarantineError: ev.error };
+      return { path: p, ok: true, store: empty(), error: "台账形状不对：" + sh.why,
+        shapeEvidence: ev.saved, shapeNote: ev.note, migrated: false, shapeDetail: ev.detail };
     }
     const m = migrate(j);
     return { path: p, ok: true, store: { updated: m.updated, accounts: m.accounts }, migrated: m.migrated,
@@ -171,34 +144,13 @@ function create(dir, deps) {
         : (sh.kind === "legacy-accounts-array" ? "accounts 字段是数组" : "旧版 { positions:[…] }")) : null };
   }
 
-  /* 写：串行 + 原子 + 写前备份。返回 { ok, error, bak } */
+  /* 写：字节层（原子 / .bak / 串行 / 拒写）全在 `ledger_file`；这里只负责把 store 序列化成 v2 正文 */
   function write(store) {
-    const run = () => {
-      try {
-        const body = JSON.stringify({ updated: new Date().toISOString(), accounts: (store && store.accounts) || {} }, null, 1);
-        try { fsx.mkdirSync(path.dirname(p), { recursive: true }); } catch (e) { /* 建不了就让写操作如实报错 */ }
-        let bak = false;
-        try {
-          if (fsx.existsSync(p)) {
-            const cur = fsx.readFileSync(p, "utf8");
-            if (cur && cur.length > MIN_BAK) { fsx.writeFileSync(p + ".bak", cur); bak = true; }
-          }
-        } catch (e) { /* 备份失败不阻塞写入 */ }
-        const tmp = p + ".tmp";
-        fsx.writeFileSync(tmp, body);
-        fsx.renameSync(tmp, p);
-        return { ok: true, bak: bak, path: p };
-      } catch (e) {
-        /* 写失败：把可能残留的 .tmp 清掉，别让它伪装成"未完成的一次写" */
-        try { fsx.unlinkSync(p + ".tmp"); } catch (e2) { }
-        return { ok: false, error: e.message, path: p };
-      }
-    };
-    chain = chain.then(run, run);
-    return chain;
+    const body = JSON.stringify({ updated: new Date().toISOString(), accounts: (store && store.accounts) || {} }, null, 1);
+    return L.write(body);
   }
 
-  return { path: p, read: read, write: write, _clean: cleanList };
+  return { path: p, read: read, write: write, _clean: cleanList, _blocked: L.blocked };
 }
 
 module.exports = { create: create, migrate: migrate, cleanList: cleanList, FILE: FILE, MIN_BAK: MIN_BAK };

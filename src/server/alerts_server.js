@@ -60,48 +60,19 @@ const CFG = {
 };
 
 const P = f => path.join(DIR, f);
-const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(P(f), "utf8")); } catch (e) { return d; } };
-const writeJson = (f, o) => { try { fs.writeFileSync(P(f), JSON.stringify(o, null, 1)); return true; } catch (e) { return false; } };
+/* ★ N302：订阅表 / 告警历史的读写收口到唯一实现 `alerts_stores.js`（字节层是 `ledger_file.js`）。
+ *   原来这一层是 `try { readFileSync + JSON.parse } catch { 回默认值 }` ⇒ 实测：
+ *   `push_subs.json` 损坏后一次订阅请求把**所有人**的订阅抹成 1 条；`alerts_log.json` 同理。 */
+const Stores = require("./alerts_stores.js").init(DIR);
+const POS_STORE = require("./positions_store.js").create(DIR);
 
-/* ---------- 订阅表 ---------- */
-function subsPath() { return "push_subs.json"; }
-function readSubs() {
-  const j = readJson(subsPath(), null);
-  return (j && Array.isArray(j.subs)) ? j : { updated: null, subs: [] };
-}
-function writeSubs(store) {
-  store.updated = new Date().toISOString();
-  return writeJson(subsPath(), store);
-}
-/* 订阅按 endpoint 去重；返回 {added, total} */
-function addSub(sub, user) {
-  if (!sub || !sub.endpoint || !sub.keys) return { added: false, error: "缺少 endpoint/keys" };
-  const store = readSubs();
-  const i = store.subs.findIndex(s => s.endpoint === sub.endpoint);
-  const row = { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth }, user: user || "unknown", ua: String(sub.ua || "").slice(0, 80), at: new Date().toISOString() };
-  if (i >= 0) { store.subs[i] = Object.assign(store.subs[i], row); writeSubs(store); return { added: false, total: store.subs.length }; }
-  store.subs.push(row);
-  writeSubs(store);
-  return { added: true, total: store.subs.length };
-}
-function removeSub(endpoint) {
-  const store = readSubs();
-  const before = store.subs.length;
-  store.subs = store.subs.filter(s => s.endpoint !== endpoint);
-  writeSubs(store);
-  return { removed: before - store.subs.length, total: store.subs.length };
-}
-
-/* ---------- 告警日志 + 去重 ---------- */
-function readLog() {
-  const j = readJson("alerts_log.json", null);
-  return (j && Array.isArray(j.items)) ? j : { updated: null, items: [] };
-}
-function writeLog(store) {
-  store.items = store.items.slice(-500);       // 只留最近 500 条
-  store.updated = new Date().toISOString();
-  return writeJson("alerts_log.json", store);
-}
+/* ---------- 订阅表 / 告警历史（实现住在 `alerts_stores.js`；这里只做转发，保住对外符号） ---------- */
+const subsPath = () => "push_subs.json";
+const readSubs = () => Stores.subs.read();
+const addSub = (sub, user) => Stores.subs.add(sub, user);
+const removeSub = endpoint => Stores.subs.remove(endpoint);
+const readLog = () => Stores.log.read();
+const writeLog = (store, force) => Stores.log.write(store, force);
 function dedupFilter(items, store, dedupMin) {
   const now = Date.now(), winMs = dedupMin * 60000;
   const recent = {};
@@ -121,7 +92,7 @@ function dedupFilter(items, store, dedupMin) {
 /* ---------- 上下文：把服务端数据拼成 alerts_core 需要的形状 ---------- */
 function buildContext() {
   const AAlerts = require("../core/alerts_core.js");
-  const snap = readJson("market_latest.json", null);
+  const snap = Stores.read("market_latest.json", null).store;
   if (!snap || !snap.stocks) return { error: "market_latest.json 缺失" };
   const bars = (() => { try { return require(P("daily_bars.js")).DAILY_BARS; } catch (e) { return null; } })();
   const meta = (() => { try { return require(P("daily_bars.js")).BARS_META; } catch (e) { return null; } })();
@@ -138,7 +109,7 @@ function buildContext() {
   Object.keys(presets).forEach(k => (presets[k].stocks || []).forEach(s => { if (!seen[s.code]) { seen[s.code] = 1; all.push({ code: s.code, name: s.name, preset: k }); } }));
 
   /* 预警配置：优先用多端同步存下来的 aacfg（用户在前端调过的阈值），否则用引擎默认 */
-  const memo = readJson("memo.json", null);
+  const memo = Stores.read("memo.json", null).store;
   const fromMemo = memo && memo.accounts ? memo.accounts : {};
   let aacfg = null;
   Object.keys(fromMemo).forEach(u => { if (!aacfg && fromMemo[u] && fromMemo[u].aacfg) aacfg = fromMemo[u].aacfg; });
@@ -150,10 +121,11 @@ function buildContext() {
     const w = fromMemo[u] && fromMemo[u].watch;
     if (w && typeof w === "object") Object.keys(w).forEach(k => (w[k] || []).forEach(c => { watchCodes[c] = 1; }));
   });
-  /* 持仓：全账号合并（服务端不知道你此刻在看哪个账号） */
-  const posStore = readJson("positions.json", readJson("positions.json", { accounts: {} }));
+  /* 持仓：全账号合并（服务端不知道你此刻在看哪个账号）。★ N302：走**唯一实现**读（只读、不写回），
+   * 这样"形状不对/损坏"的口径与 `/api/positions` 完全一致，不再各读一份。 */
   const positions = [];
-  const posAccts = (posStore && posStore.accounts) || {};
+  const pr = POS_STORE.read();
+  const posAccts = (pr.ok && pr.store && pr.store.accounts) || {};
   Object.keys(posAccts).forEach(u => (posAccts[u] || []).forEach(p => positions.push(p)));
 
   let pool;
@@ -218,7 +190,7 @@ function evaluate(opts) {
  * 与股票规则同一套默认值，保证"面板上看到的阈值"和"推送依据的阈值"是同一个数。 */
 function futCfg() {
   const AAlerts = require("../core/alerts_core.js");
-  const memo = readJson("memo.json", null);
+  const memo = Stores.read("memo.json", null).store;
   const accts = (memo && memo.accounts) || {};
   let fromMemo = null;
   Object.keys(accts).forEach(u => {
@@ -270,7 +242,7 @@ function stampPicks(list) { return stampItems(list, require("../core/alerts_core
  * 阈值用同一份 aacfg 就自动跟着 /api/sync 走，不需要第二条同步链路。 */
 function pickCfg() {
   const AAlerts = require("../core/alerts_core.js");
-  const memo = readJson("memo.json", null);
+  const memo = Stores.read("memo.json", null).store;
   const accts = (memo && memo.accounts) || {};
   let fromMemo = null;
   Object.keys(accts).forEach(u => {
@@ -437,7 +409,7 @@ if (require.main === module) {
   const args = process.argv.slice(2);
   const HAS = n => args.indexOf(n) >= 0;
   (async () => {
-    if (HAS("--clear-log")) { writeLog({ updated: new Date().toISOString(), items: [] }); console.log("[alerts] 已清空 alerts_log.json"); return; }
+    if (HAS("--clear-log")) { writeLog({ updated: new Date().toISOString(), items: [] }, true); console.log("[alerts] 已清空 alerts_log.json"); return; }
     if (HAS("--test-push")) {
       const r = await pushToAll([{ code: "TEST", name: "测试标的", rule: "test", level: "down", label: "测试通知", msg: "如果你看到这条，推送链路是通的" }]);
       console.log("[alerts] 测试推送：", JSON.stringify(r));

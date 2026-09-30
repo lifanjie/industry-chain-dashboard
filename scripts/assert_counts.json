@@ -1,13 +1,13 @@
 {
   "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
-  "updatedAt": "2026-09-30T11:30:00",
-  "reason": "N301：test/test_positions_store.js 48 → 64（补「形状不对：能解析 ≠ 形状对」整节 16 项：裸数组/accounts 数组 ⇒ 迁移救回；未知对象/标量/字段类型不对 ⇒ .shapes-bad 留证且原件逐字节不改；留证只存第一次；空对象留证不许有噪音）",
+  "updatedAt": "2026-09-30T12:00:00",
+  "reason": "N302：test/test_positions_store.js 64 → 83（新增「同一族其余台账」整节 19 项：alerts_stores 的订阅表/告警历史行为判据 —— 去重/落盘/留证/拒写/force 清空 —— 与 api_ledgers 的唯一实现/写闸门/错误分类）",
   "counts": {
     "test/test_dashboard.js": 535,
     "test/test_dashboard_modules.js": 71,
     "test/test_sectors_verify.js": 60,
     "test/test_sina_flow.js": 28,
-    "test/test_positions_store.js": 64,
+    "test/test_positions_store.js": 83,
     "test/test_snapshot_backoff.js": 43,
     "test/test_constraints.js": 107,
     "test/test_archive_park.js": 60,

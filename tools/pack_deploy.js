@@ -191,6 +191,15 @@ const BACKEND = [
    * 少它 ⇒ 服务起不来（`/api/positions` 全线 500）；它同时是"读不出来 ≠ 空 + 判不了拒写"这条
    * 止血纪律的落点（损坏先留证 `.corrupt-<ts>`），不能只靠"自动并入闭包"。 */
   "src/server/positions_store.js",
+  /* ★ N302：「按账号/整份存的一次性 JSON 台账」的**字节层唯一实现**（读判据 / 损坏留证 /
+   *   形状留证 / 原子写 / 写前 .bak / 串行队列 / 拒写）—— `positions_store` 与 `alerts_server`
+   *   都 require 它（`server.js` 的 /api/sync 也用它）。少它 ⇒ 服务起不来，且五个台账各自
+   *   再抄一遍"读失败当空"的老写法。 */
+  "src/server/ledger_file.js",
+  /* ★ N302：`/api/sync` 与 `/api/push/*` 两个路由的唯一实现（`server.js` 委派给它）。 */
+  "src/server/api_ledgers.js",
+  /* ★ N302：告警侧两个台账（`push_subs.json` / `alerts_log.json`）的读写唯一实现。 */
+  "src/server/alerts_stores.js",
   "deploy/setup.sh", "deploy/dashboard.service", "deploy/backup.sh",
   /* nginx 部署配置与自检：服务器上直接可用，不用回开发机取 */
   "deploy/nginx-dashboard.conf", "deploy/nginx-dashboard-subpath.conf"

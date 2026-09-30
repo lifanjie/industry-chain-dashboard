@@ -1060,3 +1060,50 @@ L1 四条判据：`✗ issue 消失：health.warn` · `✓ 存档可读天数不
 **还没做的同族一处（点名，不顺手改）**：`/api/sync` 的 `memo.json`（自选/阈值/列配置…）是**同一类**读-改-写：
 `readJson("memo.json", {})` 读失败同样回空、随后整份覆盖。它丢的是**配置**不是持仓（影响面小一档），
 但修法与位置都清楚（把 `positions_store` 那套判据复用到 `memo.json`），留作下一轮或用户点单时再做。
+
+## 四百九十六、同一族的第 4、5 处：`push_subs.json` 与 `memo.json`（外加 `alerts_log.json`）——量出来之后**收口成一份公共实现**（N302）（2026-09-30）
+
+**怎么找到的**：§四百九十二（解析失败）· §四百九十五（形状不对）之后，本轮把"这一族到底还有几处"**量出来**
+（探针 `archive/dev-scripts/_ledger_family_probe.js`：临时数据根、`push_subs.json` 走真模块、
+`memo.json` 走真 `server.js` 的 `/api/sync`、`alerts_log.json` 同族对照）。**实测 2 条新泄漏**：
+- **`push_subs.json`**（推送订阅）：文件截断后一次 `addSub` ⇒ 落盘 `subs` **只剩 1 条**（新加的那条），
+  **所有人原来的订阅被抹掉** ⇒ 服务器**再也推不到那些设备**（用户看到的是"推送忽然不来了"，且无从恢复）；
+- **`memo.json`**（多端同步）：文件截断后一次 `/api/sync` 保存 ⇒ 落盘 `accounts` 里**只剩当前账号刚存的那个键**，
+  `liwei` 的自选/阈值/列配置**整份消失**；
+- `alerts_log.json`（告警历史）同族，但丢的是"最近 500 条告警"（非用户数据）——一并收口。
+
+**修法：不再各抄一遍，抽成一份公共实现**（这是本轮真正的结构决定）：
+- `src/server/ledger_file.js`（179 行）——**字节层唯一实现**：读判据（`ok` / `missing` / `corrupt`）、
+  损坏留证 `.corrupt-<ts>`、形状留证 `.shapes-bad`（固定名只存第一次）、**原子写**（tmp→rename）、
+  写前 `.bak`、失败清 `.tmp`、读判据不通过 ⇒ **`blockWrite` 拒写**。根由调用方注入、可注入 `fs`。
+- `src/server/positions_store.js` 改为**只用**它（自己的语义只剩形状分诊 `shapeOf` + 迁移 `migrate` + 清洗）；
+- `src/server/alerts_stores.js`（新）——订阅表 / 告警历史的读写与去重/删除/`force` 清空；
+- `src/server/api_ledgers.js`（新）——`/api/sync` 与 `/api/push/*` 两个**路由**的唯一实现（`server.js` 只留一行委派）；
+- `alerts_server.js` 的订阅/日志符号**转发**到 `alerts_stores`（对外签名不变）。
+- ⚠ 顺带**拆**而不是加长：门禁的 file-length 棘轮当场拦下"改法堆在入口文件"（`server.js` +31、`alerts_server.js` +46
+  > 容差 5）⇒ `server.js` **1512 → 1391 行**、`alerts_server.js` **452 → 427 行**，两个新文件都在 800 行上限内。
+
+**过程中被"自己的改动"打出的两个真缺陷（都留了判据）**：
+① 我先把 `ledger_file` 的写做成 **Promise 队列**，于是同步调用方（`addSub`）写完立刻返回、
+   下一次**读**可能早于队列落定 ⇒ 读到旧内容（实测第二次 `addSub` 判不出重复、去重判据红）；
+   补"读前先兑现未落定的写"又引出更隐蔽的一个：那次兑现发生在**新写排进队列之前**，队列里躺的是**旧内容**
+   （实测：`removeSub` 之后盘上**又出现**那条订阅）。
+   **最终改成同步写**（对外仍返回 Promise，`await` 不受影响）—— 这一整类时序问题消失。
+   ⚠ 教训：**"给同步调用方配异步队列"这种设计，光靠读代码看不出来，是判据逼出来的。**
+② `keepEvidence` 的命名一开始拼成 `positions.json.corrupt.<ts>`（少一个连字符、与本仓 `.corrupt-<ts>` 约定不符）——
+   被套件里的命名判据当场抓住。
+
+**判据与实测**：
+- `node archive/dev-scripts/_ledger_family_probe.js` → **✓ 全部通过（9 项）**：订阅表损坏 ⇒ 原件**逐字节留证**且之后仍能登记新订阅；
+  目录占位 ⇒ **拒写**且占位目录原样；`memo.json` 损坏 ⇒ 逐字节留证 + 保存照常；读不出来 ⇒ GET/POST **双向 500**；告警历史损坏 ⇒ 留证；
+- `node test/test_positions_store.js` → **✓ 全部通过（83 项）**（64 → 83：新增第 6 节「同一族其余台账」19 项行为判据）；
+- `node test/test_dashboard.js` → **✓ 全部通过（535 项）**（含 §8 的订阅去重/删除、`/api/sync` 契约那几条）；
+- `node tools/pack_deploy.js --check` → 后端依赖闭包 **69** 个模块、无未登记；
+- `npm run check` → **退出码 0**（lint 6 条 / constraints / assert-counts 27 套件未下降 / acceptance 16 项）。
+
+**同批登记**：三个新模块进 `pack_deploy` 的 BACKEND；`AGENTS.md` 模块数 **101 → 103**、require 处数刷成 233 文件；
+`test_dashboard` 三条静态断言按"断言该看接到哪个实现"改指 `api_ledgers.js`；`assert_counts` 同步 64 → 83（收紧）。
+
+**还剩**：① 服务重启（用户闸门）——§四百九十二/四百九十五/四百九十六 三条修复都要**重启服务**才在生产生效；
+② `sessions.json`（会话表）**不在这一族**：它早就有原子写（`auth_sessions.save()`），但读失败同样回空 ——
+   影响是"所有人被登出"（不是丢数据），留待需要时并入同一实现。

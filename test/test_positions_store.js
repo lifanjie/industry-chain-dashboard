@@ -220,9 +220,19 @@ const TWO = [ROW, ROW2];
     chk("清单位置仍走同一份 cleanPositions（旧调用方兼容）", /const cleanPositions = list => posStore\._clean\(list\)/.test(srv));
 
     const storeSrc = readF(MOD);
-    chk("原子写用 tmp + rename（与 auth_core/auth_sessions 同法）", /const tmp\s*=\s*p\s*\+\s*"\.tmp"/.test(storeSrc) && /\.renameSync\(tmp,\s*p\)/.test(storeSrc));
-    chk("损坏留证的写法正是 .corrupt-<ts>（与 loop_ledger 同约定）", /p \+ suffix \+ \(ts \? "-" \+ new Date\(\)\.toISOString\(\)\.replace\(\/\[:\.\]\/g, "-"\) : ""\)/.test(storeSrc) || (/keepEvidence\("\.corrupt", true/.test(storeSrc) && /new Date\(\)\.toISOString\(\)\.replace\(\/\[:\.\]\/g, "-"\)/.test(storeSrc)));
-    chk("模块不读环境变量、根由调用方注入（可测 + 数据根纪律）", !/process\.env/.test(storeSrc) && /function create\(dir/.test(storeSrc));
+    chk("★ 字节层收口到 ledger_file.js（positions_store 只留形状/迁移/清洗）",
+      /require\("\.\/ledger_file\.js"\)/.test(storeSrc) && /LedgerFile\.create\(dir, FILE, deps\)/.test(storeSrc) &&
+      !/fs\.writeFileSync\(/.test(storeSrc) && !/fs\.renameSync\(/.test(storeSrc) && !/fs\.existsSync\(/.test(storeSrc));
+    const ledgerSrc = readF(path.join(DIR, "src", "server", "ledger_file.js"));
+    chk("原子写用 tmp + rename（与 auth_core/auth_sessions 同法）", /const tmp = p \+ "\.tmp"/.test(ledgerSrc) && /fsx\.renameSync\(tmp, p\)/.test(ledgerSrc));
+    chk("损坏留证的写法正是 .corrupt-<ts>（与 loop_ledger 同约定）", /CORRUPT_SUFFIX \+ "-" \+ SHA1_FREE_TS\(\)/.test(ledgerSrc) && /new Date\(\)\.toISOString\(\)\.replace\(\/\[:\.\]\/g, "-"\)/.test(ledgerSrc));
+    chk("形状留证是固定名 .shapes-bad（只存第一次 —— 与 loop_ledger 的 shapeEvidence 同后缀）",
+      /SHAPE_SUFFIX = "\.shapes-bad"/.test(ledgerSrc) && /已有更早的一份留证，本次不再覆盖/.test(ledgerSrc));
+    chk("读判据不通过时 write() 拒写（blockWrite 闸门）", /if \(blockWrite\) return Promise\.resolve\(\{ ok: false, blocked: true/.test(ledgerSrc));
+    chk("★ 写是**同步**执行（原来是 Promise 队列 ⇒ 下一次读会看到旧内容；实测两次 addSub 去重判据红、removeSub 被撤销）",
+      /function write\(text\) \{\s*if \(blockWrite\)/.test(ledgerSrc) && /return Promise\.resolve\(res\);/.test(ledgerSrc) &&
+      !/pendingText/.test(ledgerSrc) && !/let chain = Promise\.resolve\(\)/.test(ledgerSrc));
+    chk("模块不读环境变量、根由调用方注入（可测 + 数据根纪律）", !/process\.env/.test(storeSrc) && !/process\.env/.test(ledgerSrc) && /function create\(dir/.test(storeSrc));
 
     /* ★ N299 的客户端守卫（"服务端回空、本地有 ⇒ 不许覆盖本地"）必须常驻：
      * 它在真浏览器里验过（探针 `_pos_client_probe.js`，11 项），但那条探针要 Chrome+服务、进不了离线门，
@@ -232,6 +242,54 @@ const TWO = [ROW, ROW2];
       /positions\.length\s*&&\s*!j\.positions\.length/.test(cli) && /posDirty\s*=\s*true;\s*return;/.test(cli) && /posLoaded\s*=\s*true;\s*posDirty\s*=\s*true/.test(cli));
     chk("★ 本地缓存的键走按账号隔离的命名空间（同一浏览器切账号不串账）",
       /function posLocalKey\(\)\s*\{\s*return\s*"dsh_positions";\s*\}/.test(cli) && /const LS\b|LS\.getItem/.test(readF(path.join(DIR, "public", "js", "dashboard_boot.js"))));
+
+    /* ---------------- 6. 同一族的其余台账（N302） ----------------
+     * `ledger_file.js` 现在是**五个**台账的字节层；这里覆盖另外三个模块的**行为**：
+     *   `alerts_stores.js`（push_subs/alerts_log）· `alerts_server.js`（转发）· `api_ledgers.js`（/api/sync 与 /api/push/*）。 */
+    section("6. 同一族其余台账：alerts_stores / api_ledgers（行为判据，临时目录）");
+    {
+      const AS = require(path.join(DIR, "src", "server", "alerts_stores.js"));
+      const d = tmp("alerts-store"), S6 = AS.init(d);
+      const r0 = S6.subs.readState();
+      chk("订阅表：文件不存在 ⇒ 可读空表（全新部署初态）", r0.ok === true && S6.subs.read().subs.length === 0);
+      const a1 = S6.subs.add({ endpoint: "https://push.example/A", keys: { p256dh: "k", auth: "a" } }, "admin");
+      const a2 = S6.subs.add({ endpoint: "https://push.example/A", keys: { p256dh: "k2", auth: "a2" } }, "admin");
+      chk("订阅表：按 endpoint 去重（重复只更新）", a1.added === true && a2.added === false && a2.total === 1, JSON.stringify(a2));
+      chk("订阅表：键值真的落了盘（原子写）", fs.existsSync(path.join(d, "push_subs.json")) && /push\.example\/A/.test(readF(path.join(d, "push_subs.json"))));
+      chk("订阅表：删除生效", S6.subs.remove("https://push.example/A").removed === 1);
+      /* 损坏 ⇒ 留证 + 拿回写权限（下一步能存） */
+      fs.writeFileSync(path.join(d, "push_subs.json"), '{"subs":[{"endpoint":"x"', "utf8");
+      const rz = S6.subs.readState();
+      chk("★ 订阅表损坏 ⇒ 留证 `.corrupt-<ts>`（不静默当空）", !!rz.corrupt && /push_subs\.json\.corrupt-/.test(path.basename(rz.corrupt)), rz.corrupt || "");
+      chk("★ 损坏留证后仍能继续登记订阅（用户侧可用）", S6.subs.add({ endpoint: "https://push.example/B", keys: { p256dh: "k", auth: "a" } }, "admin").added === true);
+      /* 读不出来（目录占位）⇒ 拒写，原始目录不动 */
+      const d2 = tmp("alerts-store2"), P2 = path.join(d2, "push_subs.json");
+      fs.mkdirSync(P2);
+      const S7 = AS.init(d2);
+      const bad = S7.subs.add({ endpoint: "https://push.example/C", keys: { p256dh: "k", auth: "a" } }, "admin");
+      chk("★ 订阅表读不出来 ⇒ 拒写且如实带 error（路由据此回 500）", !bad.added && !!bad.error && fs.statSync(P2).isDirectory());
+      rm(d2);
+      /* 告警历史：损坏 ⇒ 留证；`force` 是唯一允许覆盖的入口（--clear-log） */
+      fs.writeFileSync(path.join(d, "alerts_log.json"), '{"items":[{"code":"600519"', "utf8");
+      const lz = AS.init(d);
+      const lr = lz.log.read();
+      chk("★ 告警历史损坏 ⇒ 按空读 + 留证（不静默）", !!lr && lr.items.length === 0 && fs.readdirSync(d).some(f => /^alerts_log\.json\.corrupt-/.test(f)));
+      chk("★ `--clear-log` 那条路（force）仍能清空", lz.log.write({ items: [] }, true) === true && JSON.parse(readF(path.join(d, "alerts_log.json"))).items.length === 0);
+      rm(d);
+
+      /* api_ledgers：唯一实现 + 只暴露 handle/init（server.js 委派它，不再自己实现） */
+      const led = readF(path.join(DIR, "src", "server", "api_ledgers.js"));
+      chk("★ /api/sync 与 /api/push/* 都住在 api_ledgers.js（唯一实现）",
+        /p === "\/api\/sync"/.test(led) && /\/api\/push\/key/.test(led) && /\/api\/push\/subscribe/.test(led));
+      chk("★ 写闸门在：配置读不出来时**拒写**（POST 不回 200）", /拒绝保存：盘上的配置读不出来/.test(led));
+      chk("★ 同步白名单仍在（perm 等 15 个键）", /const SKEY = new Set\(\[/.test(led) && /"perm"\]/.test(led));
+      chk("★ 订阅的错误分类：读不出来/写入被拒 ⇒ 500，参数错 ⇒ 400",
+        /读不出来\|写入被拒/.test(led) && /codeOf/.test(led));
+      chk("api_ledgers 只导出 init/handle（不 require server.js，成环会被层门禁抓）",
+        /module\.exports = \{ init: init, handle: handle/.test(led) && !/require\("\.\.\/\.\.\/server\.js"\)/.test(led));
+      chk("alerts_server 的订阅/日志符号转发到 alerts_stores（对外签名不变）",
+        /const addSub = \(sub, user\) => Stores\.subs\.add/.test(readF(path.join(DIR, "src", "server", "alerts_server.js"))));
+    }
   }
 
   console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项）"));

@@ -1861,10 +1861,13 @@ section("8j. 资金纵深（板块·两融·温度计）+ 多端同步 + 备份"
       [path.join(DIR, "server.js"), PUB("sw.js")].every(f => !/north_long\.js/.test(fs.readFileSync(f, "utf8"))) && pdm.BACKEND_DATA.indexOf("data/north_long.js") >= 0);
   }
 
-  /* 多端同步：服务端白名单与前端接入点 */
+  /* 多端同步：服务端白名单与前端接入点
+   * ★ N302：`/api/sync` 整块搬进唯一实现 `src/server/api_ledgers.js`（server.js 行数贴死长度棘轮）
+   *   ⇒ 这几条静态断言改指那个文件：**断言该看"接到哪个实现"，不是"代码在哪个文件"**。 */
   const srv = fs.readFileSync(path.join(DIR, "server.js"), "utf8");
-  chk("服务端实现 /api/sync（按账号隔离）", /p === "\/api\/sync"/.test(srv) && /accounts\[me\.name\]/.test(srv));
-  chk("同步只收白名单 key 且有体积上限", /const SKEY = new Set\(\[/.test(srv) && /65536/.test(srv));
+  const ledgers = fs.readFileSync(path.join(DIR, "src", "server", "api_ledgers.js"), "utf8");
+  chk("服务端实现 /api/sync（按账号隔离）", /p === "\/api\/sync"/.test(ledgers) && /accounts\[me\.name\]/.test(ledgers) && /apiLedgers\.handle\(req, res, p\)/.test(srv));
+  chk("同步只收白名单 key 且有体积上限", /const SKEY = new Set\(\[/.test(ledgers) && /65536/.test(ledgers));
   chk("看板已接入 syncPush 与 loadSync", /function syncPush/.test(html) && /function loadSync/.test(html) && /loadSync\(\);/.test(html));
   /* saveWatch/saveAACfg/saveCols/saveUI 已拆到 render_table.js、stepFont 留在 HTML → 查 PAGE_SRC */
   const pushHooks = ["saveWatch", "saveAACfg", "saveCols", "saveUI", "stepFont"].filter(fn => {
@@ -1899,7 +1902,8 @@ section("8j2. 科创板股票池 + 按用户隔离的配置/交易权限");
     boardOf("688008") === "star" && boardOf("603986") === "main" && boardOf("920123") === "bj");
 
   const srv = fs.readFileSync(path.join(DIR, "server.js"), "utf8");
-  chk("同步白名单含 perm（交易权限按账号隔离）", /"preset",\s*"perm"\]/.test(srv));
+  const ledgers = fs.readFileSync(path.join(DIR, "src", "server", "api_ledgers.js"), "utf8");
+  chk("同步白名单含 perm（交易权限按账号隔离）", /"preset",\s*"perm"\]/.test(ledgers));
 
   const dash = DASH_SRC;
   chk("前端有按用户命名空间（ukey + LS 包装 localStorage）", /function ukey\(k\)/.test(dash) && /const LS = \{/.test(dash) && /const RAW_LS = window\.localStorage/.test(dash));
@@ -2285,7 +2289,7 @@ section("8m. 审计发现的缺陷回归（数据新鲜度/时区/排序/一致�
     /const SYNC_DEBOUNCE_MS = 600;/.test(html) && /if \(sig === syncLastSig\)/.test(html) &&
     /if \(use\.indexOf\("preset"\) < 0\) use\.push\("preset"\);/.test(html) &&
     /body: JSON\.stringify\(\{ data: payload \}\)/.test(html) &&
-    /Object\.keys\(patch\)\.forEach\(k => \{/.test(fs.readFileSync(path.join(DIR, "server.js"), "utf8")));
+    /Object\.keys\(patch\)\.forEach\(k => \{/.test(fs.readFileSync(path.join(DIR, "src", "server", "api_ledgers.js"), "utf8")));
   chk("手机端排序行对象带 chg/pe/rsi/chg20 字段", /chg: d\.f3 != null \? d\.f3 : null, pe: d\.f9/.test(mobNow) && /rsi: tr\.rsi, chg20: tr\.chg20/.test(mobNow));
   chk("手机端切换产业链会失效信号缓存与恢复排序", /sigEpochM = -1;/.test(mobNow) && /function loadUIM\(\)/.test(mobNow));
   /* ⑤ 桌面端：切链跳转必须反查产业链（presets 成员没有 preset 字段） */

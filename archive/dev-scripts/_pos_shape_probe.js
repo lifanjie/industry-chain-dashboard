@@ -34,3 +34,24 @@ for (const [name, txt] of cases) {
   fs.rmSync(d, { recursive: true, force: true });
 }
 console.log("\n泄漏用例数 = " + leak + " / 共 " + cases.length + " 条");
+
+/* ---- 端到端（同一个模块实例，模拟服务端 GET→POST 两步）：
+ * 形状坏的文件被读一次（留证 + 按空台账）之后，**紧接着一次保存**要能正常落盘 v2，
+ * 且留证文件与原件都不许被动过。用真 HTTP 服务再跑一遍会重复，这里用 store 实例等价覆盖。 */
+(async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-shape-e2e-"));
+  const P = path.join(d, "positions.json");
+  const bad = JSON.stringify({ rows: TWO });
+  fs.writeFileSync(P, bad, "utf8");
+  const St = S.create(d);
+  const r1 = St.read();                                     // = GET /api/positions 的读
+  const w = await St.write({ accounts: { admin: [{ code: "600000", name: "新买的" }] } });   // = POST 的写
+  const after = fs.readFileSync(P, "utf8");
+  const okE2E = r1.ok && !!r1.shapeEvidence && w.ok && /"600000"/.test(after) && /"accounts"/.test(after);
+  console.log("\n端到端（GET 读到形状坏 → POST 保存）:");
+  console.log((okE2E ? "  ✓ " : "  ✗ ") + "留证后仍能正常保存 v2（当前盘上 = " + JSON.parse(after).accounts.admin.map(x => x.code).join(",") + "）");
+  console.log("  " + (fs.readFileSync(r1.shapeEvidence, "utf8") === bad ? "✓" : "✗") + " 留证文件仍是**原来那份坏形状的原样字节**");
+  console.log("  " + (fs.existsSync(r1.shapeEvidence) ? "✓" : "✗") + " 保存之后留证文件仍在（" + path.basename(r1.shapeEvidence) + "）");
+  fs.rmSync(d, { recursive: true, force: true });
+  process.exit(leak === 0 && okE2E ? 0 : 1);
+})();
