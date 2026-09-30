@@ -1175,3 +1175,32 @@ detail 逐项印的是「目录=[`vapid_keys.json`,`vapid_keys.json.bad`] · **�
 
 **还剩**：① 冷却结束（本地 15:44）后**用环路真跑一轮**补今天的 8 个窗口步骤（顺带解决 `picks_data.js`「跑了一半」、复核 N283 的重定向）；
 ② 服务重启才生效的是 **N279（push 私钥补零）/ N280（显示面）/ N287（收盘后补一次快照）**；③ 待人工与偏松基线（`--update` 先问人）；④ 两个套件贴顶（`test_loop_calendar.js` / `test_loop_report.js` 各 800）⇒ 下次动它们先拆。
+
+---
+
+## 四百八十四、**今天的数据补上了**：盘后快照 + 整条收盘链补跑（blocker 1 → 0、`picks_data.js` 3.5 天 → 2.2 分钟）（2026-10-01）
+
+**这是数据面动作（走既有生成器、非代码改动）**，记在这里是因为它是本轮的主结果，也因为两条踩点值得留给下一个人。
+
+**起点（15:44，冷却刚过）**：真根 `--dry` = **9 条（blocker 1 / warn 3 / info 5）**、计划 **10（data 8 / agent 2）**；
+当天存档 `data/history/20260930.json` 还是 **13:44 的盘中截面**（服务在 15:05 后不再快照，见 N287），`picks_data.js` **3.5 天**没动。
+
+**动作 1 · 盘后快照**：`node src/server/snapshot.js` ⇒ **929/929 成功、0 重试**（东财这一轮恢复了）→ 只写了 `market_latest.json`；
+⚠ **踩点**：这个 CLI **默认不写当天存档**（服务用的是 `keep: true`）⇒ 补跑必须 `node src/server/snapshot.js --keep`（再跑一次：东财未返回 929 只 ⇒ **降级腾讯补回 929**），
+于是 `data/history/20260930.json` 更新为**收盘截面**（mtime `07:45:20Z` = 本地 15:45、368700B）。**这两次是我手工发的，没有走环路**（属数据面，见下"为什么没走环路"）。
+
+**动作 2 · 整条收盘链补跑**（AGENTS §4 那条"服务器上补跑一次收盘链"的路径）：
+`node --expose-gc --max-old-space-size=4096 src/server/close_chain.js` ⇒ **成功 13 / 跳过 0 / 失败 0，共 604.1s**（对比服务平时的「成功 3 / 跳过 10」），
+`chain_last_run.json`：`at=2026-09-30T07:55:32.461Z`、**覆盖 13/13**、`counts={"ok":13,"skipped":0,"error":0}`；
+13 个产物全部新鲜（实测最旧的 `history/20260930.json` 也只 **10.3 分钟**，`picks_data.js` **2.2 分钟**、`picks_log.json` 8.4、`leftside_watch.json` 2.1、`cyq_data.js` 0.3、`futures_bars.js` 0.1）。
+
+**效果（判据 = 同一份 `--dry`）**：诊断 **9 → 7 条**、**blocker 1 → 0**（`health.error` → `health.warn`，健康面自己那条「快照已 N 分钟未更新」随新快照消失）、
+`chain.product-stale` 与 `chain.step-lag` **整条消失**、直接观测 `products.stale=[]` / `products.lagging=[]`、计划 **10 → 3 个动作**。
+**顺手清掉三件悬单**：① `picks_data.js` 的 3.5 天「跑了一半」；② 当天存档从盘中截面变收盘截面；③ N287 那条"没人触发链"的现实后果（今天靠**手工**补了）。
+
+**为什么没走环路动作**：那个状态下环路的 `health.*` 动作会被 `upstream-forced` 自省撤掉（第 46 轮成功打过上游而未消），
+而 `chain.step-lag` 的 8 个 `data.chain-step` 正是"补跑一次收盘链"——两者做的是同一件事、且文档指明**补跑整条链**要用 `close_chain.js`（顺序+自带重试+串行锁都在链里）。
+⇒ 结果：本轮**台账里没有这一轮的记录**（不是失败，是**有意**）。下一轮可以让环路跑一轮（此时计划里只剩 `data.chain-step[picks]`，那是**服务端那份 15:04 的旧健康面**映射出来的，真跑只会 SKIP）。
+
+**还剩**：① 服务重启才生效的三件（N279 push 私钥补零 / N280 显示面 / **N287 收盘后补一次快照**）—— 重启前**每天**的窗口步骤都得手工补；
+② 待人工与偏松基线（`--update` 先问人）；③ 两个套件贴顶（`test_loop_calendar.js` / `test_loop_report.js` 各 800）⇒ 下次动它们先拆。
