@@ -22,6 +22,9 @@ const ROOT = path.resolve(__dirname, "..");
 const args = process.argv.slice(2);
 const HAS = n => args.indexOf(n) >= 0;
 const argOf = n => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : null; };
+/* ★ N292：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**重写清单之前**停住。
+ *   它默认就把受版本控制的 `docs/仓库清单.md` **整个重写**（只有 `--stdout` 不写）⇒ 旧形状下敲错一个字母会静默改一份跟踪中的文档。 */
+const KNOWN = ["--stdout", "--json", "--help", "-h"]; const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node scripts/repo_inventory.js [--stdout] [--json F]"); if (_g.exit !== null) process.exit(_g.exit);
 
 /* ---------- ① 读 pack_deploy.js 的清单（唯一真值来源） ---------- */
 /* 工程化 P2：打包器已移到 tools/，这里按新位置读（旧位置兜底，便于回滚后仍可用） */

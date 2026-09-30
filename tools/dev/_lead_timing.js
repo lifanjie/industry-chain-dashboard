@@ -30,6 +30,9 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
 const fs = require("fs"), path = require("path");
 const DIR = path.resolve(__dirname, "../..");
 const args = process.argv.slice(2);
+/* ★ N292：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**这项研究跑起来之前**停住。
+ *   它跑完一定会写出研究件（`OUTJ`，无条件）且全程数分钟 ⇒ 旧形状下敲错一个字母会静默重算一遍。 */
+const KNOWN = ["--minn", "--zon", "--zev", "--zpre", "--quiet", "--h", "--cluster-k", "--boot", "--fdr", "--fullmin", "--help", "-h"]; const _g = require("../../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node tools/dev/_lead_timing.js [--minn N] [--h 1,3,5,10] [--zon X] [--zev X] [--zpre X] [--quiet N] [--cluster-k N] [--boot N] [--fdr Q] [--fullmin N]"); if (_g.exit !== null) process.exit(_g.exit);
 const gi = (n, d) => { const i = args.indexOf(n); return i >= 0 ? parseFloat(args[i + 1]) : d; };
 const MINN = gi("--minn", 30);                 /* 单日单组最少只数 */
 const ZON = gi("--zon", 1.0);                  /* "资金已进场"的 z 阈值（组合层用） */

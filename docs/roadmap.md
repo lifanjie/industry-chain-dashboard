@@ -1296,3 +1296,37 @@ detail 逐项印的是「目录=[`vapid_keys.json`,`vapid_keys.json.bad`] · **�
 ② `tools/`、`scripts/` 里还有 **28 个**读 argv 的研发脚本没过闸门（不进部署包，本轮只收口生产面；其中 `scripts/cleanup.js` 会真删文件、`tools/data_snapshot.js` 会写数据 ——
    它们都要求显式档位才动手，但 `--help` 确实会被静默忽略，是下一批该收口的）；③ 贴顶文件（`test_loop_calendar.js` 800 / `test_loop_report.js` 800 / `test_snapshot_backoff.js` 154 / `snapshot_core.js` 589 / `snapshot.js` 92 / `leftside_watch.js` 118）；
 ④ 待人工与偏松基线（`--update` 先问人）。
+
+---
+
+## 四百八十七、研发面的入口闸门：三个「`--help` 就会真干活」的先接上，剩下的**点名入账**（N292）（2026-09-30）
+
+**观测（本轮起点 16:29，工作区干净）**：`node scripts/loop.js --once --dry --health-session=auto` ⇒ 退出码 **0**、诊断 **7 条（blocker 0 / warn 2 / info 5）**、计划 **3**（data 1 / agent 2）；
+健康面从 7 项掉到 **6 项** —— 上一轮（N290）修掉的那条 `snapshot_fail.txt` phantom warn 确实不再出现；台账 49 轮。
+
+**这条缺口是上一轮自己点名的"还剩 ②"**：`tools/`（21 个 .js）+ `tools/dev/`（15）+ `scripts/`（19）共 **55** 个研发脚本里，**读 argv 的入口 36 个**，
+其中 **9 个**有闸门、**27 个**没有（判据：剥注释后含 `process.argv.slice(2)` = 入口；有 `require("…cli_flags.js")` 或自家 `const KNOWN = [` = 有闸门）。
+逐个体检后按"**默认路径会不会真动手**"分档，本轮先收口三个：
+
+| 入口 | 旧形状下 `--help` 会做什么 |
+|---|---|
+| `scripts/push_news.js` | **真推到生产**：它默认就是"推"（要 `--dry` 才只看），会登录 `https://lifanjie.cn` 并 `POST /api/ai/news` |
+| `scripts/repo_inventory.js` | **整个重写**受版本控制的 `docs/仓库清单.md`（只有 `--stdout` 不写） |
+| `tools/dev/_lead_timing.js` | 跑完**无条件**写研究件（`OUTJ`），全程数分钟 |
+
+**修法**：三个入口接共享闸门（`--help` 退 0 / 未知标志退 2，都在干活之前）；其余 **24 个**逐个登记进 `TODO292` 账本
+（都是只读，或"显式 `--apply` 才动手"的研发工具）。
+
+**判据**：
+- `node test/test_dashboard.js` ⇒ **532 项全通过**；★N292 印出「研发入口 **36** 个 · 有闸门 **12** · 未接且已登记 **24** / 账本 24 · 未登记的 `[]`」。
+- ★N292 负向（合成源码）：读 argv 没闸门 ⇒ 判**未接**；只在**注释**里出现 ⇒ 不算入口；`cli_flags` / 自家 `KNOWN` ⇒ 判**已接**；且真账本条目确实被判未接（探测器不是恒"已接"）。
+- **负向对照（真文件）**：塞一个 `tools/_n292_probe.js`（内容只有 `process.argv.slice(2)`）⇒ **只有这一条红**（研发入口 37、未登记的 `["tools/_n292_probe.js"]`，**531 通过 / 1 失败**），删掉即恢复 532 项 ⇒ 这一面**不许静默长大**。
+- **负向对照（行为）**：HEAD 的 `repo_inventory.js --help` **真改写了** `docs/仓库清单.md`（mtime 变，随后 `git checkout --` 还原）；
+  HEAD 的 `push_news.js --help` 走的是**推送路径**（凭证隔离：`DSH_PUSH_CRED` 指向不存在的文件 ⇒ 它已去读凭证、报「缺少密码」exit 1），修好后同一个命令 ⇒ exit 0 只印用法。
+  ⚠ `push_news` 的**真**负向对照（带真凭证跑 HEAD）**故意不做** —— 那会真登录生产并写消息面（`archive/dev-out/dev-json/_push_cred.json` 存在）。
+- `--help` / 未知标志：三个新入口 6 次 spawn = `0 / 2 / 0 / 2 / 0 / 2` ✓。
+
+**还剩**：① 服务重启（用户闸门：N279 / N280 / **N287**）才生效；② `TODO292` 里那 **24 个**研发入口还没接闸门 ——
+    其中 `cleanup.js` / `organize.js` / `cut_block.js` / `frontend_register.js` / `inline_events_to_delegation.js` 是"**显式 `--apply` 才动手**"，
+    它们的风险方向相反（拼错标志 ⇒ 静默退化成 dry-run，"以为干了、其实没干"），是下一批；③ 贴顶文件（`test_loop_calendar.js` 800 / `test_loop_report.js` 800 /
+    `test_snapshot_backoff.js` 154 / `snapshot_core.js` 589 / `snapshot.js` 92 / `leftside_watch.js` 118）；④ 待人工与偏松基线（`--update` 先问人）。

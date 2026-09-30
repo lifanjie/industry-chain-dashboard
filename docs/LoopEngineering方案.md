@@ -1157,6 +1157,19 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N292（研发面（`tools/` + `scripts/`）的入口闸门：三个「`--help` 就会真干活」的先接上，其余 **点名入账**；2026-09-30）**：
+  ① 起点是上一轮自己点名的"还剩"：`tools/` + `tools/dev/` + `scripts/` 共 55 个 .js 里，**读 argv 的入口 36 个**、其中 27 个没闸门（判据：剥注释后含 `process.argv.slice(2)` = 入口）。
+  逐个体检后按"**默认路径会不会真动手**"分档，本轮收口三个：`scripts/push_news.js`（**全仓唯一会真推到生产**的研发入口 —— 默认就是"推"、要 `--dry` 才只看，
+  会登录 `lifanjie.cn` 并 `POST /api/ai/news`）· `scripts/repo_inventory.js`（默认**整个重写**受版本控制的 `docs/仓库清单.md`，只有 `--stdout` 不写）·
+  `tools/dev/_lead_timing.js`（跑完**无条件**写研究件、全程数分钟）。
+  ② 修法：三个入口接共享闸门（`--help` 退 0 / 未知标志退 2，都在干活之前）；其余 24 个逐个登记进 `test_dashboard.js` 的 `TODO292` 账本。
+  ③ 判据：`test_dashboard.js` **532 项全通过**（★N292 印「研发入口 36 · 有闸门 12 · 未接且已登记 24 / 账本 24 · 未登记的 `[]`」）；
+  ★N292 负向（合成源码：读 argv 没闸门 ⇒ 未接 / 只在注释里 ⇒ 不算入口 / `cli_flags`·`KNOWN` ⇒ 已接 / 真账本条目确实被判未接）；
+  **负向对照（真文件）**：塞一个只有 `process.argv.slice(2)` 的 `tools/_n292_probe.js` ⇒ **只有这一条红**（531 通过 / 1 失败、未登记的 `["tools/_n292_probe.js"]`），删掉即恢复；
+  **负向对照（行为）**：HEAD 的 `repo_inventory.js --help` **真改写了** `docs/仓库清单.md`（已 `git checkout --` 还原）、HEAD 的 `push_news.js --help` 走的是**推送路径**
+  （凭证隔离下报「缺少密码」exit 1 ⇒ 它已去读凭证），修好后只印用法。
+  ⚠ `push_news` 的真负向对照（带真凭证跑 HEAD）**故意不做**：那会真登录生产并写消息面。
+  ④ 还剩：`TODO292` 里那 24 个还没接 —— 其中 5 个是"**显式 `--apply` 才动手**"，风险方向相反（拼错标志 ⇒ 静默退化成 dry-run，"以为干了、其实没干"），是下一批。
 - **N291（CLI 入口判定漏掉一整批「没有 `require.main` 守卫」的脚本 ⇒ `snapshot.js --help` 真跑了一次 929 只的上游抓取；2026-09-30）**：
   ① 事故（本机实测 16:12）：我想看用法、敲了 `node src/server/snapshot.js --help` —— 它**静默忽略**这个参数、**真跑了一次上游抓取**
   （日志：`[snapshot] ⚠ 没加 --keep …` → `[snapshot] 共 929 只，开始抓取（东财 ulist）…`，被 `Select-Object` 提前掐断才没写盘）。

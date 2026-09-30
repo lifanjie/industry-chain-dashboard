@@ -29,6 +29,10 @@ const CRED_LEGACY = path.join(DIR, "_push_cred.json");
 const args = process.argv.slice(2);
 const has = n => args.indexOf(n) >= 0;
 const val = (n, d) => { const i = args.indexOf(n); return i >= 0 && args[i + 1] ? args[i + 1] : d; };
+/* ★ N292：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**任何网络/推送之前**停住。
+ *   这是全仓唯一会**真推到生产**（`POST https://lifanjie.cn/api/ai/news`）的研发入口，而它默认就是"推"（要 `--dry` 才只看）⇒
+ *   旧形状下敲错一个字母（连 `--help`）都会真登录生产并写消息面；与 N232（`close_chain --only=` 静默跑整条链）、N245、N291 同一族。 */
+const KNOWN = ["--dry", "--base", "--name", "--help", "-h"]; const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node scripts/push_news.js [--dry] [--base URL] [--name 账号]"); if (_g.exit !== null) process.exit(_g.exit);
 
 async function main() {
   /* ① 凭证 */
