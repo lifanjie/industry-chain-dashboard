@@ -272,6 +272,10 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   `data.chain-step:picks` 跨 **37 小时**每轮都被守卫挡下、一次都没跑成，而两个面此前一直写着「会自己好、不用你管」，
   同期 `data/picks_data.js` 已 **3.06 天**没更新 ⇒ 那不是「等得起」，是**环路不是定时器**：没人在这段时间跑它就一直等下去
   （`loop_ledger.clockStuckFacts()` 是唯一实现；"最近一轮仍在等"这一条是防永久报警的 §N58 老规矩）。
+  ★ **N264：`failedRounds[].checksNote`** —— 那一格的 `checks` **只列前 5 个**（折叠后），而 `failedCount` 是**原始**条数
+  ⇒ 实测真台账第 31 轮：原始 12 条 / 折叠后 **7 个不同** / 只列 5 个，被丢掉的 `产物前进：sentiment`·`产物前进：cyq`
+  在机器面上**根本不存在**（读者连"少了 2 个"都读不出来）⇒ 被截断时 `checksNote` **报数 + 点名**（最多 5 个），没截断就是 `null`；
+  人看面同一段（只列 3 条）也补了「…另有 N 个**不同**的失败判据未列出（折叠后共 M 个）：<点名>」。
   ⚠ ★ N156：`planAccount = {recorded, fieldFrom, planAll, planned, droppedByFocus, droppedBySkip, droppedByDirty,
   droppedGitUnsafe, droppedFreshHealth}` 是**最近一轮的计划账**（"本来能做多少、被谁挡下"），与人看面那一行
   **同源**（`loop_ledger.planAccount()` 是唯一实现）。缺失一律 `null`（**不许**读成 0：这三个字段 N148/N149/N151
@@ -1113,6 +1117,17 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N264（`--status` 两面都把失败判据**截断**且一个字不说：机器面只给 5 条 / 人看面只给 3 条；真台账第 31 轮被丢掉 2 个不同判据；2026-09-30）**：
+  ① 实测（真台账第 31 轮）：原始失败判据 **12 条** → `foldChecks` 折叠后 **7 个不同** → `failedRounds[].checks` 只列 **5 个**
+  ⇒ 被丢掉的 `产物前进：sentiment` 与 `产物前进：cyq` 在**机器面上不存在**，而 `failedCount` 是**原始**条数（12），
+  读者拿 `5 条 + same 合计` 也**凑不出 12**、更读不出"少了 2 个不同的"。人看面更窄（只列 3 条），
+  抬头那句「最多 3 轮 × 3 条，全量读台账文件」是**段落级**的，逐轮那一段本身不报数。
+  ② 改法：机器面加一格 **`checksNote`**（被截断时「折叠后共 M 个**不同**的失败判据，这里列 5 个 ⇒ 另有 K 个未列出：<点名，最多 5 个>」，
+  没截断就是 `null` ⇒ 不印噪声）；人看面在 3 条之后补一行「…另有 K 个**不同**的失败判据未列出（折叠后共 M 个）：<点名> ⇒ 全量读台账 `rounds[].verify.checks`」。
+  ③ 判据：`test_loop_manual_cli.js` §N264（33 → **35 项全通过**，真 spawn `--status` / `--status --json`，台账夹具直落临时目录）：
+  8 条失败（折叠后 6 个不同）⇒ 机器面 `checksNote` 报「共 6 个 · 另有 1 个未列出：产物前进：cyq」+ 人看面报「另有 3 个…未列出」并点名；
+  **负向对照**：只有 3 个不同（没被截断）⇒ `checksNote === null`、人看面**不许**出现「未列出」，且 3 条明细照旧给全。
+  `test_loop_ledger_view.js` **100 项**（同一段的 N125 守卫）· `test_loop_cli.js` 77 项 · `test_loop_docs.js` 27 项 全绿；`lint` ✓ · **`npm run check` 退出码 0**。
 - **N263（证据包——交给 agent 的那份——的「上一轮结论」把失败详情**整句丢掉**：2 条没过只点名 1 条、`detail` 一个字不印；2026-09-30）**：
   ① 实测（构造第 46 轮形态）：旧 `prevOutcome` 只印「**未过 2/3 条判据**（最先没过「L3 npm run check」）」——
   那一格的 `detail`（N261 刚补的「共 13 行带失败字样的输出 … 另有 9 行未列」）**整句丢掉**，且 2 条没过只点名 1 条。

@@ -392,8 +392,15 @@ function statusJson(o) {
      *   `checks:null` = 那一轮**没留下**判据明细（`unsafe` 那类就是如此），不是"没有失败"。同窗（最近 10 轮）。 */
     failedRounds: led.rounds.slice(-10).filter(r => r.phase === "failed" || r.phase === "unsafe").map(r => {
       const v = r.verify || {}, cs = Array.isArray(v.checks) ? v.checks : null, fs = cs ? cs.filter(c => !c.ok) : null;
+      const folded = fs ? foldChecks(fs) : null, rest = folded ? folded.slice(5) : null;
+      /* ★ N264：**截断必须自己说出来** —— `checks` 一直只列前 5 个（折叠后），而 `failedCount` 是**原始**条数
+       *   ⇒ 实测真台账第 31 轮：原始 12 条、折叠后 **7 个不同**判据、这里只列 5 个 ⇒ 被丢掉的
+       *   `产物前进：sentiment` / `产物前进：cyq` **在机器面上不存在**，读者连"少了 2 个"都读不出来。
+       *   ⇒ 加一格 `checksNote`：被截断时**报数 + 点名**（最多 5 个），没截断就是 `null`（不印噪声）。 */
       return { n: roundNo(r), phase: r.phase || null, level: v.level || null, codeOk: v.codeOk === undefined ? null : v.codeOk, dataOk: v.dataOk === undefined ? null : v.dataOk,
-        failedCount: fs ? fs.length : null, checks: fs ? foldChecks(fs).slice(0, 5).map(c => ({ name: c.name, hard: c.hard, same: c.same, detail: c.detail.slice(0, 200) })) : null };
+        failedCount: fs ? fs.length : null,
+        checksNote: (rest && rest.length) ? "⚠ 折叠后共 " + folded.length + " 个**不同**的失败判据，这里列 5 个 ⇒ 另有 " + rest.length + " 个未列出：" + rest.slice(0, 5).map(c => c.name).join("、") + (rest.length > 5 ? " 等 " + rest.length + " 个" : "") : null,
+        checks: folded ? folded.slice(0, 5).map(c => ({ name: c.name, hard: c.hard, same: c.same, detail: c.detail.slice(0, 200) })) : null };
     }),
     /* ★ N94：**"连续 ≥3 轮未消"到底是哪几项** —— 人看那一面（`showStatus`）列了 id 与连续轮数，
      *   而机器面此前只有 `attention` 里那句**汇总**（「N 项连续 ≥3 轮未消」，**不点名**）⇒
@@ -550,6 +557,9 @@ function showStatus(o) {
       console.log("      · 第 " + RL(r).padStart(3) + " 轮  " + (typeof r.phase === "string" && r.phase ? r.phase : "?") +
         (fs ? "  判据 " + fs.length + "/" + all.length + " 条没过；代码侧" + (v.codeOk === false ? "**没过（已回滚）**" : "过门（未回滚）") : "  （这一轮没留下判据明细）"));
       (fs ? foldChecks(fs).slice(0, 3).forEach(c => console.log("          ✗ " + c.name + (c.same > 1 ? "（另有 " + (c.same - 1) + " 条同名判据）" : "") + " —— " + c.detail.slice(0, 140))) : null);
+      /* ★ N264：这一行只列 3 条 ⇒ 被截掉的那些**必须报数 + 点名**（否则"最多 3 条"要靠读者记得抬头的括号）。 */
+      if (fs) { const fl = foldChecks(fs), restH = fl.slice(3);
+        if (restH.length) console.log("          …另有 " + restH.length + " 个**不同**的失败判据未列出（折叠后共 " + fl.length + " 个）：" + restH.slice(0, 5).map(c => c.name).join("、") + (restH.length > 5 ? " 等 " + restH.length + " 个" : "") + " ⇒ 全量读台账 `rounds[].verify.checks`"); }
     });
   }
   /* ★ N47：**回滚了，但活留下了** —— 上面那行只印「已回滚」会让人以为那一轮白干了（N43 留的 patch 谁都没提，

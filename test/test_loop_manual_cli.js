@@ -356,6 +356,34 @@ const done116 = (async () => {
     /自相矛盾/.test(LB263.prevOutcome(rec263([{ name: "L2 语法", ok: true, detail: "通过" }]))),
     "旧写法 pred=" + pred263("第 46 轮 `failed` · 未提交 · **未过 2/3 条判据**（最先没过「L3 npm run check」）（代码侧 **未过** / 数据侧 过）"));
 
+  /* =====================================================================
+   * N264. 失败判据被**截断**（机器面 ≤5 / 人看面 ≤3 条）时必须**报数 + 点名**
+   *   实测真台账第 31 轮：原始 12 条失败判据 → 折叠后 **7 个不同** → 机器面只列 5 个
+   *   ⇒ 被丢掉的 `产物前进：sentiment` / `产物前进：cyq` 在机器面上**根本不存在**，读者连"少了 2 个"都读不出来。
+   * =================================================================== */
+  sec("N264 · 失败判据被截断（机器面 ≤5 / 人看面 ≤3 条）要**报数 + 点名**，不许静默少给（真台账第 31 轮实测：7 个不同、只列 5 个）");
+  const CO264 = require(P("src", "core", "loop_ledger.js"));
+  const CK264 = (n, ok) => ({ name: n, ok: !!ok, hard: false, detail: "细节：" + n });
+  const many264 = [CK264("存档可读天数不减少", true)].concat([0, 1, 2].map(() => CK264("issue 消失：chain.step-lag", false)),
+    ["index", "events", "bars", "sentiment", "cyq"].map(k => CK264("产物前进：" + k, false)));
+  const few264 = [CK264("存档可读天数不减少", true), CK264("产物前进：index", false), CK264("产物前进：events", false), CK264("产物前进：bars", false)];
+  const mk264 = (sub, checks) => { const d = path.join(tmp, sub); fs.mkdirSync(d, { recursive: true });
+    CO264.saveLedger(d, { version: 1, rounds: [{ n: 31, at: "2026-09-28T00:00:00.000Z", phase: "failed", issues: [], executed: [],
+      counts: { blocker: 0, warn: 0, info: 0 }, verify: { ok: false, codeOk: false, dataOk: true, level: "data", applicable: true, checks: checks }, ledger: { ok: true } }] }, {});
+    return d; };
+  const dMany264 = mk264("many", many264), dFew264 = mk264("few", few264);
+  const jMany264 = JSON.parse(run(["--status", "--json", "--dir=" + dMany264]).stdout), tMany264 = txt(run(["--status", "--dir=" + dMany264]));
+  const jFew264 = JSON.parse(run(["--status", "--json", "--dir=" + dFew264]).stdout), tFew264 = txt(run(["--status", "--dir=" + dFew264]));
+  chk("★ N264：8 条失败判据（折叠后 **6 个不同**）⇒ 机器面 `checksNote` 必须报「共 6 个 · 另有 1 个未列出」**并点名** `产物前进：cyq`；人看面也要有「另有 3 个不同…未列出 + 点名」（旧实现两面都只给 5 / 3 条、一个字都不说）",
+    jMany264.failedRounds[0].checks.length === 5 && jMany264.failedRounds[0].failedCount === 8 &&
+    /共 6 个\*\*不同\*\*的失败判据，这里列 5 个 ⇒ 另有 1 个未列出：产物前进：cyq/.test(String(jMany264.failedRounds[0].checksNote)) &&
+    /另有 3 个\*\*不同\*\*的失败判据未列出（折叠后共 6 个）：产物前进：bars、产物前进：sentiment、产物前进：cyq/.test(tMany264),
+    "checksNote = " + String(jMany264.failedRounds[0].checksNote).slice(0, 96));
+  chk("★ N264 负向（不许印噪声）：只有 3 个不同的失败判据（**没被截断**）⇒ 机器面 `checksNote` 必须 `null`、人看面**不许**出现「未列出」那行，且 3 条明细照旧逐条给全",
+    jFew264.failedRounds[0].checksNote === null && jFew264.failedRounds[0].checks.length === 3 && jFew264.failedRounds[0].failedCount === 3 &&
+    !/未列出/.test(tFew264) && /✗ 产物前进：index/.test(tFew264) && /✗ 产物前进：events/.test(tFew264) && /✗ 产物前进：bars/.test(tFew264),
+    "checksNote=" + JSON.stringify(jFew264.failedRounds[0].checksNote) + " · 人看含未列出=" + /未列出/.test(tFew264));
+
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
   H.done();
 })();
