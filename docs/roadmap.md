@@ -1204,3 +1204,34 @@ detail 逐项印的是「目录=[`vapid_keys.json`,`vapid_keys.json.bad`] · **�
 
 **还剩**：① 服务重启才生效的三件（N279 push 私钥补零 / N280 显示面 / **N287 收盘后补一次快照**）—— 重启前**每天**的窗口步骤都得手工补；
 ② 待人工与偏松基线（`--update` 先问人）；③ 两个套件贴顶（`test_loop_calendar.js` / `test_loop_report.js` 各 800）⇒ 下次动它们先拆。
+
+---
+
+## 四百八十五、`snapshot.js` 的 `--keep` 是个**静默的岔路口**：不加就只写 `market_latest.json`、不写当天存档（N289）（2026-10-01）
+
+**症状（上一轮我自己踩的，本轮补上判据与文档）**：补今天的数据时先跑 `node src/server/snapshot.js`（**没加 `--keep`**）⇒ 929/929 抓到了、`market_latest.json` 也更新了，
+但 `data/history/20260930.json` **纹丝不动**（还是 13:44 的盘中截面）—— 而收盘链的 `history`/`bars`/`picks` 恰恰读**存档** ⇒ 链会拿旧截面算（"当天截面看着是新的、存档是旧的"这种不一致最难发现）。
+`saveResult(snap, dir, keep)` 的 `keep` 分支只在服务端被写成 `true`（`snapshot_core.startServerSnapshot` 的 `cfg.keep !== false`），CLI 侧默认 `false` 且**一个字都不说**。
+顺带抓到一处**文档漂移**：`docs/deploy.md` 附录 B 写着存档名是 `history/YYYYMMDD_HHmm.json`，而实测 `data/history/` 里 **22 份全是 `YYYYMMDD.json`、`_HHmm` 命名 0 份**。
+
+**修法**：① `snapshot.js` 在 `!keep` 时印一句
+`⚠ 没加 --keep ⇒ 只更新 market_latest.json，**不写当天存档** history/<date>.json（服务端用的是 keep: true）⇒ 要补跑收盘链请先 node src/server/snapshot.js --keep`；
+② `docs/deploy.md` 附录 B 把存档名改成 `history/YYYYMMDD.json`（一天一份、覆盖式）+ 写明"必须 `--keep` 才写"与那条实测（22/0）。
+
+**判据**：`node test/test_snapshot_backoff.js` ⇒ **42 → 43 项全通过**（新增 §N289 静态锁：那句提醒必须在、必须点名 `--keep`，且 `keep` 必须**真的**传进 `saveResult`（否则提醒是空话）——
+**不真跑 CLI**：那会打上游）。⚠ 该套件因此到 **154 行 = 基线 149 + 容差 5**（贴顶，和 `test_loop_calendar.js`/`test_loop_report.js` 一样 ⇒ 下一个想加断言的人要先拆）。
+`lint` ✓ · `constraints --check` ✓ · **`npm run check` 退出码 0**。
+
+**同轮第二件（同一族：判据用错了口径）**：修完 `--keep` 跑全门 ⇒ `npm run check` 红在
+`test/test_loop_calendar.js` 的 `★ N14（真数据）：0924 的 price 与当日 K 线收盘**逐只一致**（909/928）`。
+查下来是**判据自己错了**：`intraday_repair.js` 抬头写着「为什么比 `chg` 不比绝对价：`daily_bars` 是**前复权**价，除权后绝对价整体平移」，
+而那条 Chk **正是拿 `price` 逐只比绝对价**。它此前一直绿只是因为样本里没有除权股；**今天 15:46 的 `bars` 重建**把 0924 的 K 线重新复权
+⇒ 19/928（2.0%，比例差 0.15%–3.64%）成了"不一致"，而**模块自己的判据**（`IR.sampleMismatch`：抽样 30 只比 `chg`）说 `bad=0 / rate=0.0%`（阈值 `IR.BAD_RATE` 20%），
+同文件里那条姊妹 Chk（判据②的常驻守卫）也**照旧绿** ✓ ⇒ 只有这条手写的绝对价比法假红（这就是"同一条规则两份实现"的又一例）。
+**修法**：改用**唯一实现** `IR.sampleMismatch(j924,"20260924")` + `IR.BAD_RATE` 判（`n ≥ IR.MIN_N`；绝对价吻合数只作为**信息**印出来，不当判据），
+并把机制写进标签（前复权 ⇒ 不许比绝对价；旧写法 2026-10-01 假红 19/928；「修复前只有 4.7% 吻合」那种病态仍远高于 20% 阈值）。
+**判据**：`node test/test_loop_calendar.js` ⇒ **80 项全通过**（实测印出 `rate=0.0%（阈值 20%） · n=30 · bad=0 · 绝对价不一致 19 · fixed=928 · partial=false`），
+文件**仍是 800 行 = 硬上限**（改法是"把新变量并到既有行"，一行没多）。
+
+**还剩**：① 服务重启才生效的三件（N279 / N280 / **N287**）—— 重启前每天的窗口步骤都得手工补（`snapshot.js --keep` + `close_chain.js`）；
+② 待人工与偏松基线（`--update` 先问人）；③ **三个套件贴顶**（`test_loop_calendar.js` 800 / `test_loop_report.js` 800 / `test_snapshot_backoff.js` 154）⇒ 动它们之前先拆一节出来。

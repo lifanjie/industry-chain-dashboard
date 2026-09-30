@@ -1157,6 +1157,18 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N289（`snapshot.js` 的 `--keep` 是个**静默的岔路口**：不加就只写 `market_latest.json`、不写当天存档；2026-10-01）**：
+  ① 实测（上一轮补数据时我自己踩的）：`node src/server/snapshot.js`（**没 `--keep`**）⇒ 929/929 抓到、`market_latest.json` 更新，
+  但 `data/history/20260930.json` **没动**（还是 13:44 的盘中截面）—— 而收盘链的 `history`/`bars`/`picks` 读**存档** ⇒ 链会拿旧截面算。
+  `saveResult(..., keep)` 的 `keep` 只有服务端写成 `true`（`snapshot_core` 的 `cfg.keep !== false`），CLI 默认 `false` 且**不说一个字**。
+  顺带一处文档漂移：`deploy.md` 附录 B 写存档名是 `history/YYYYMMDD_HHmm.json`，实测 `data/history/` **22 份全是 `YYYYMMDD.json`、`_HHmm` 0 份**。
+  ② 修法：`snapshot.js` 在 `!keep` 时印一句提醒（点名 `--keep` 与"不写当天存档"）+ `deploy.md` 附录 B 改存档名并写明"必须 `--keep`"（附 22/0 实测）。
+  ③ 判据：`test_snapshot_backoff.js` 42 → **43 项**（静态锁：提醒在 + 点名 `--keep` + `keep` 真传进 `saveResult`；**不真跑 CLI**：那会打上游）。
+  ⚠ 该套件因此到 **154 = 基线 149 + 容差 5**（贴顶，与 `test_loop_calendar`/`test_loop_report` 同病）。
+  ④ 同轮第二件（判据用错口径）：全门红在 `test_loop_calendar.js` 的 `★ N14（真数据）` —— 它拿 `price` 逐只比**绝对价**，
+  而 `intraday_repair.js` 抬头就写着「`daily_bars` 是**前复权**价、除权后绝对价整体平移 ⇒ 比 `chg` 不比绝对价」；
+  今天 15:46 的 `bars` 重建把 0924 重新复权 ⇒ 19/928（2.0%）假红，而模块自己的 `IR.sampleMismatch` 说 `rate=0.0%`（阈值 20%）、姊妹 Chk 照旧绿。
+  ⇒ 改用唯一实现 `IR.sampleMismatch` + `IR.BAD_RATE` 判（绝对价吻合数只当信息印）；`test_loop_calendar.js` **80 项全通过**且仍是 800 行。
 - **N288（冷却时刻**照 UTC 印**：环路证据写 `05:39Z`、服务日志写 `15:44` —— 同一件事两个写法，人得自己加 8 小时；2026-10-01）**：
   ① 实测：`health.error` 证据里是 `（冷却至 2026-09-30T05:39:32.589Z）`（UTC），而 N286 那条注记恰恰要求"看冷却结束时间" ⇒
   人要自己换算（本机 +08:00），同一时刻服务日志抬头却是本地钟。② 修法：`snapBlockedNote()` 命中时解析那句里的 ISO、

@@ -234,10 +234,10 @@ const j924 = (barsReal && fs.existsSync(j924Path)) ? JSON.parse(fs.readFileSync(
 const RD_OK = !!(j924 && barsReal && Array.isArray(barsReal.DATES_LONG));
 const i924 = RD_OK ? barsReal.DATES_LONG.indexOf("2026-09-24") : -1;
 const cmp = RD_OK ? Object.keys(j924.stocks).filter(c => barsReal.DAILY_BARS_LONG[c] && barsReal.DAILY_BARS_LONG[c].c[i924] != null) : [];
-const hit = RD_OK ? cmp.filter(c => Math.abs(j924.stocks[c].price - barsReal.DAILY_BARS_LONG[c].c[i924]) < 0.005).length : 0;
-chk("★ N14（真数据）：0924 的 price 与当日 K 线收盘**逐只一致**（" + hit + "/" + cmp.length + "）",
-  RD_OK ? (cmp.length > 800 && hit === cmp.length && j924.partial !== true && !!j924._priceFix) : true,
-  RD_OK ? ("fixed=" + ((j924._priceFix || {}).fixed) + " · partial=" + !!j924.partial) : "判不了：本机没有 `data/daily_bars_long.js` 或 `data/history/20260924.json`");
+const hit = RD_OK ? cmp.filter(c => Math.abs(j924.stocks[c].price - barsReal.DAILY_BARS_LONG[c].c[i924]) < 0.005).length : 0; const sm924 = RD_OK ? IR.sampleMismatch(j924, "20260924") : null;   /* ★ N289：判据用**唯一实现**（`sampleMismatch` 比 `chg`、不比绝对价 —— K 线是前复权价） */
+chk("★ N14（真数据）：0924 已修成收盘口径 —— `IR.sampleMismatch` 的**超差率 ≤ `IR.BAD_RATE`**（★ N289：`daily_bars` 是**前复权**价、除权后绝对价整体平移 ⇒ **不许拿 `price` 逐只比**（旧写法正是那么比的：2026-10-01 一次 bars 重建后 19/928 假红）；「修复前只有 4.7% 吻合」那种病态仍远高于阈值）｜ 绝对价吻合 " + hit + "/" + cmp.length,
+  RD_OK ? (!!sm924 && sm924.n >= IR.MIN_N && sm924.rate <= IR.BAD_RATE && j924.partial !== true && !!j924._priceFix) : true,
+  RD_OK ? ("rate=" + (sm924 ? (100 * sm924.rate).toFixed(1) + "%（阈值 " + (100 * IR.BAD_RATE) + "%）" : "判不了") + " · n=" + (sm924 || {}).n + " · bad=" + (sm924 || {}).bad + " · 绝对价不一致 " + (cmp.length - hit) + " · fixed=" + ((j924._priceFix || {}).fixed) + " · partial=" + !!j924.partial) : "判不了：本机没有 `data/daily_bars_long.js` 或 `data/history/20260924.json`");
 /* 真数据：**凡是 partial=false 的交易日，抽样对拍必须是 0 超差**（"完整"就必须真的是收盘口径）
  *  ⚠ ★ N113：**还没收盘的今天判不了** —— 收盘链与 `intraday_repair` 都只在**收盘后**才可能把当天
  *    存档改成收盘口径（`ensureCloseBasis` 自己就是按 `isBeforeClose(date, ts)` 分流的）。实测踩到：

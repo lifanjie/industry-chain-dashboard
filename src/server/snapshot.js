@@ -26,6 +26,9 @@ async function main() {
   const loopMinIdx = args.indexOf("--loop");
   const fixMode = args.indexOf("--fix") >= 0;
   const target = outDir || DATA;
+  /* ★ N289：**没加 `--keep` 就只写 `market_latest.json`、不写当天存档**（服务端用的是 `keep: true`）——
+   *   手工补跑（尤其"补跑收盘链之前"）漏了它，链就会拿**旧存档**算（当天截面与存档不一致）。2026-10-01 实测踩过。 */
+  if (!keep) console.log("[snapshot] ⚠ 没加 --keep ⇒ 只更新 market_latest.json，**不写当天存档** history/<date>.json（服务端用的是 keep: true）⇒ 要补跑收盘链请先 `node src/server/snapshot.js --keep`");
 
   console.log("[snapshot] 标的读取…");
   const codes = core.loadCodes();
