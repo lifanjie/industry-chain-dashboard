@@ -369,7 +369,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   server{started, at, pid, port, alive, codeFiles, newer, newestMs, newest, newerList, dirsUnreadable, filesUnreadable, stale}|null,
   thresholds{staleWarnDays, staleErrDays, lagWarnDays}}`
   ⚠ 只装**有缺口**的天（`flow.days` 在真数据根上是 19 条 ≈5.1KB，整段灌进台账会把每轮记录顶大一倍）：
-  实测投影 **3764B**（全量观测 14841B，2026-10-01 真数据根；2026-09-28 的旧读数 944B/7458B 已随存档增长作废 —— **投影仍只有全量的 1/4**）。
+  实测投影 **3764B**（全量观测 14841B，2026-09-30 真数据根；2026-09-28 的旧读数 944B/7458B 已随存档增长作废 —— **投影仍只有全量的 1/4**）。
   ⚠ 改这里的字段要同时改这两行（`test/test_loop_docs.js` §6 核**顶层**轮字段；
   `test/test_loop_cleanup.js` §6/§7 核 `issueDetail[]` 与 `obs` 两条嵌套契约）。
 ### 语义**变过**的字段 / **后来才加的**字段（读**老**记录时注意）
@@ -1157,7 +1157,30 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
-- **N289（`snapshot.js` 的 `--keep` 是个**静默的岔路口**：不加就只写 `market_latest.json`、不写当天存档；2026-10-01）**：
+- **N291（CLI 入口判定漏掉一整批「没有 `require.main` 守卫」的脚本 ⇒ `snapshot.js --help` 真跑了一次 929 只的上游抓取；2026-09-30）**：
+  ① 事故（本机实测 16:12）：我想看用法、敲了 `node src/server/snapshot.js --help` —— 它**静默忽略**这个参数、**真跑了一次上游抓取**
+  （日志：`[snapshot] ⚠ 没加 --keep …` → `[snapshot] 共 929 只，开始抓取（东财 ulist）…`，被 `Select-Object` 提前掐断才没写盘）。
+  根因：`cli_flags.js` 的闸门在 N246/N247/N248 三轮里已接上 32 个入口，而 `test_loop_cli.js` §44 的**入口判定只认 `require.main === module`** ⇒
+  直接调 `main()`／直接往下跑的脚本**从来不算入口**：`snapshot.js`、`character_fetch.js`（真抓上游）、`ai_export.js`（`--help` 掉进默认分支**真写 `ai_bundle.json`**）、
+  `leftside_watch.js`（照样把清单算一遍）⇒ 那句「全仓每个 CLI 入口都有闸门（未接 = 0）」是**假覆盖**。
+  ② 修法：四个入口都接共享闸门（`--help` 退 0 / 未知标志退 2，都在干活之前；`character_fetch` 按 fetch 层规矩放进 `require.main` 块内）；
+  §44 的判据**按面分档**——`src/**` 只要读 `process.argv.slice(2)` 就算入口，`tools/`、`scripts/`（不进部署包）仍按 `require.main` 判；
+  `picks_cli.js` 进 `TODO247` 账本（它不是独立入口：argv 在 `main(PC)` 里读，而 `picks_core` 的白名单闸门在调用它**之前**已过一遍 ⇒ 再放一个闸门 = 两份白名单会漂）。
+  ③ 判据：`test_loop_cli.js` **77 项全通过**（入口 **30 → 35**、fetch **13 → 14**、有闸门 34 / 待办 1、未登记且无闸门 `[]`）；
+  `test_dashboard.js` 新增 ★N291（真 spawn + `DSH_DATA_DIR` 指向**空**临时目录）⇒ **530 项全通过**（四入口 `--help` 退码 `0,0,0,0` 且空根里一个文件都没落）。
+  ④ 负向对照两向：入口探测喂 `git show HEAD:<file>` ⇒ HEAD **5 个**「读 argv 没闸门」、现在 **1 个**（账本那条）；
+  行为面上 HEAD 的 `ai_export.js --help` **写出 719 KB**（`[ai] → …（719 KB，1s）`），修好后同一个命令只印用法、不写文件。
+  ⚠ 行数贴顶：`snapshot.js` 92 = 基线 87+5、`leftside_watch.js` 118 = 113+5（下一个想加注释的人要先拆）。
+  ⑤ 同轮订正 **40 处**把 09-30 写成 `2026-10-01` 的日期（docs 28 + 注释 12；判据 `git log --date=short` 全是 09-30、`chain_last_run` 也是 09-30；`data/` 里的 2 处是市场数据日期、不动）。
+- **N290（`snapshot_fail.txt` 的契约是「最近一轮未取到的标的」，而写入方只在"有失败"时才写它 ⇒ 健康面长期挂着一条**并不存在的失败**；2026-09-30）**：
+  ① 实测：15:45 那轮完整快照（**929/929、0 失败**）之后，`data/snapshot_fail.txt` 仍是 15:04 那轮的 **6502 字节 / 929 行**；
+  读方 `snapshot_health` ④ 只看 `failList.count > 0`（**没有**时间戳比较）⇒ 照报「最近一轮有 929 只未取到（snapshot_fail.txt）」。
+  同一个健康面里 `market_snapshot_error.json`（③）**有** `ts` 比较 ⇒ 被如实降成「历史上出现过抓取全失败（2026-09-30 07:04），当前快照已恢复」—— 两条的差别正是本轮的修点。
+  ② 修法：`snapshot_core.saveResult()` 成功分支**无条件重写**失败清单（`(failed || []).join("\n")`，0 失败 ⇒ 0 字节）；零成功那条保护分支不变（那一次**确实**失败了）。
+  文件仍是 **589 行 = 584+5**（贴顶 ⇒ 注释写成行内，一行没加）。
+  ③ 判据三层：写入方 `test_dashboard.js` ★N290（真 `saveResult` + 临时根：有失败逐行写出 / `failed:[]` ⇒ **0 字节** / 零成功仍写）+ **负向对照**（换回 HEAD ⇒ **只此一条红**：0 失败仍是上一轮的 13 字节，528 通过 / 1 失败）；
+  读方合成健康面（同一份 `h`，`failList.count` 929 → 0 ⇒ 条目 **3 → 2**、那句话消失）；真数据面 `node src/server/snapshot.js --keep`（16:12，腾讯降级补回 929 只）⇒ 文件 **6502B/929 行 → 0B**，收尾 `--dry` 的健康面 7 项里不再有那条 phantom warn。
+- **N289（`snapshot.js` 的 `--keep` 是个**静默的岔路口**：不加就只写 `market_latest.json`、不写当天存档；2026-09-30）**：
   ① 实测（上一轮补数据时我自己踩的）：`node src/server/snapshot.js`（**没 `--keep`**）⇒ 929/929 抓到、`market_latest.json` 更新，
   但 `data/history/20260930.json` **没动**（还是 13:44 的盘中截面）—— 而收盘链的 `history`/`bars`/`picks` 读**存档** ⇒ 链会拿旧截面算。
   `saveResult(..., keep)` 的 `keep` 只有服务端写成 `true`（`snapshot_core` 的 `cfg.keep !== false`），CLI 默认 `false` 且**不说一个字**。
@@ -1169,13 +1192,13 @@ node scripts/loop.js --list-actions
   而 `intraday_repair.js` 抬头就写着「`daily_bars` 是**前复权**价、除权后绝对价整体平移 ⇒ 比 `chg` 不比绝对价」；
   今天 15:46 的 `bars` 重建把 0924 重新复权 ⇒ 19/928（2.0%）假红，而模块自己的 `IR.sampleMismatch` 说 `rate=0.0%`（阈值 20%）、姊妹 Chk 照旧绿。
   ⇒ 改用唯一实现 `IR.sampleMismatch` + `IR.BAD_RATE` 判（绝对价吻合数只当信息印）；`test_loop_calendar.js` **80 项全通过**且仍是 800 行。
-- **N288（冷却时刻**照 UTC 印**：环路证据写 `05:39Z`、服务日志写 `15:44` —— 同一件事两个写法，人得自己加 8 小时；2026-10-01）**：
+- **N288（冷却时刻**照 UTC 印**：环路证据写 `05:39Z`、服务日志写 `15:44` —— 同一件事两个写法，人得自己加 8 小时；2026-09-30）**：
   ① 实测：`health.error` 证据里是 `（冷却至 2026-09-30T05:39:32.589Z）`（UTC），而 N286 那条注记恰恰要求"看冷却结束时间" ⇒
   人要自己换算（本机 +08:00），同一时刻服务日志抬头却是本地钟。② 修法：`snapBlockedNote()` 命中时解析那句里的 ISO、
   用 `tz.isoLocal` 换成本地带偏移 + 「还剩约 N 分钟」/「已到点 ⇒ 下一轮应当已恢复」；**解析不到就说判不了、绝不编时间**；
   时钟取 `obs.now`（判据可注入、不依赖真钟）。③ 判据：`test_loop_manual_cli.js` 55 → **56 项**（三种输入：有 ISO / 无 ISO / 无冷却字眼；
   并断言输出里**不含 `Z`**）。④ 放 `test_loop_manual_cli` 的原因：N286 那条 Chk 所在的 `test_loop_calendar.js` 已 800 行贴顶。
-- **N287（**收盘后的链一次都没跑过**：周期快照的相位从不让 tick 落进 15:05 那一分钟；2026-10-01）**：
+- **N287（**收盘后的链一次都没跑过**：周期快照的相位从不让 tick 落进 15:05 那一分钟；2026-09-30）**：
   ① 起点是查"服务为什么没有 tick"（15:20 时日志最后一行停在 15:04:30，而 pid 探活=活、`GET /` 仍 200），查出的是更根本的事实：
   `snapshot_core.inTradingWindow()` = **09:25–15:05**（含 15:05 那一分钟），9 个收盘步骤要 **≥15:05** ⇒ 一天里**只有落在 15:05 那一分钟的 tick** 才能既快照又让窗口步骤真跑；
   而 `setInterval(5min)` 的相位跟着**服务启动时刻**：本服务起于 15:04:29 ⇒ 实测 **68 次** tick 的分钟 **mod 5 全是 4**（`:04:30/:09:30/…`）⇒ 15:05 **永不命中**；
@@ -1186,7 +1209,7 @@ node scripts/loop.js --list-actions
   新模块进 `tools/pack_deploy.js` 的 BACKEND 闭包；`AGENTS.md` 模块数 **98 → 99**、`src/server/` **15 → 16**（文档数字门当场抓到）。
   ③ 判据：`test_dashboard.js` 新增 §N287（判定表 + 静态锁宿主真调 `sched.dueSnapshot(`；**同一条 Chk 内**证明旧判据 `inTradingWindow(15:06) === false`）；`pack_deploy --check` ✓ · `lint` ✓ · `constraints --check` ✓ · 全门绿。
   ④ ⚠ 修复**要等服务重启才生效**（需批准）⇒ 今天的窗口步骤仍不会自动跑，得靠环路真跑一轮补数据。
-- **N286（「在等窗口 ⇒ 不是掉队」有个隐含前提：链真的会被触发 —— 而链只在**快照成功后**跑；2026-10-01）**：
+- **N286（「在等窗口 ⇒ 不是掉队」有个隐含前提：链真的会被触发 —— 而链只在**快照成功后**跑；2026-09-30）**：
   ① 实测：14:5x 的 `chain.step-lag` 写「8 步在等窗口（≥15:05 才轮得到）⇒ **不是掉队**」，让人以为"过了 15:05 自己就好"；
   而同一时刻服务日志近 90 分钟每轮都是「东财冷却中（至本地 **15:44**）⇒ 本轮跳过」、`[快照后] 收盘链完成` **0 次**，
   `server.js:1323` 的 `onAfterSave: function () { runChain("快照后"); }` 说明**链的触发挂在"快照成功"上**。
@@ -1201,7 +1224,7 @@ node scripts/loop.js --list-actions
   （该套件在 `check`/`assert-counts`/`ci.sh` 三处都跑；环路 R3 会把那段时间的好代码回滚 —— 我此前每轮都在 15:05 前跑，所以一直没撞上）。
   修法：`ok269()` = `skipped` + 原因在**已知集合**里（`未到收盘时间|无可用存档`），并加三条负向（未知原因/空原因/状态不符）⇒ 修后本套件 **80 项**、
   `test_data_state_counts` **24 项**、全门绿。⚠ 该套件因此**到 800 行硬上限**，下次改它先拆。
-- **N285（审计那条高位红线只被"盖了两半"：旗标用假 run 钉、解析器喂合成串 —— 没有一条真的起 git；2026-10-01）**：
+- **N285（审计那条高位红线只被"盖了两半"：旗标用假 run 钉、解析器喂合成串 —— 没有一条真的起 git；2026-09-30）**：
   ① 动因：本轮先手工复核过一遍（真中文名文件 ⇒ `status()` 给出原样路径、逐条 `existsSync` 为真 ⇒ A4 确实已修），
   但两次手工探针各有代价（签名传错一次；**两次都把未跟踪文件留在了真仓库里**）⇒ 这条红线该有**常驻门**，不该靠"下次再手工验"。
   ② 缺口：`test_loop_safety.js` §9 用**假 `run`** 钉 `status()` 的旗标、另一半钉解析器（**合成串**）—— **没有一条真的起 git**，
@@ -1211,8 +1234,8 @@ node scripts/loop.js --list-actions
   （字面量取不到 ⇒ 正是那条 `fatal: Invalid path`），`unquotePath()` 还原后才命中磁盘。不碰真仓库、不碰 `data/`。
   ④ 判据：`test_loop_cleanup.js` 48 → **50 项全通过**（⚠ 放这套件而不是 `test_loop_safety.js`：后者 581 行 = 基线 576 + 容差 5，**贴顶**）。
   ⑤ 教训：**"旗标对了 + 解析器对了" ≠ "组合对了"** —— 安全攸关的红线要有一条**从真工具真输出**穿到底的常驻门；手工探针顺手就把真仓库弄脏。
-- **N284（普查工具的三态结论只有"一致/不一致"两档 ⇒ 两种形态被读错：「三态同因红」被印成不一致、「本机红另两态绿」被印成一致；2026-10-01）**：
-  ① 实测（2026-10-01，`npm run survey:3state` 25 套）：冒号后那 2 套标 `★不一致` 的套件，三态其实是**同因**（`本机 ?/1 · 未生成 ?/1 · 部署 ?/1`，
+- **N284（普查工具的三态结论只有"一致/不一致"两档 ⇒ 两种形态被读错：「三态同因红」被印成不一致、「本机红另两态绿」被印成一致；2026-09-30）**：
+  ① 实测（2026-09-30，`npm run survey:3state` 25 套）：冒号后那 2 套标 `★不一致` 的套件，三态其实是**同因**（`本机 ?/1 · 未生成 ?/1 · 部署 ?/1`，
   都是我改了一半的代码）⇒ 标签把"与数据态**无关**"读成"数据态不一致"，读的人会去比对三态差异、白找数据态的锅；
   ② 同一条判据还有第二个洞：旧 `same = bare.n===full.n && bare.code===0 && slim.n===full.n && slim.code===0` **不查本机退出码**
   ⇒「本机红、另两态绿且项数相同」会被印成「一致✓」，与本工具抬头写的判据「三态项数逐个相等**且都 exit 0**」自相矛盾。
@@ -1221,7 +1244,7 @@ node scripts/loop.js --list-actions
   ④ 判据：`test_data_state_counts.js` 21 → **24 项全通过**（三档表 + **负向**「旧判据在本机红时判 true、在三态同红时判 false」+ **真 survey** 接线）；
   **实测两次**：拿一个"项数固定 6、退出码固定 1"的临时探针套件 ⇒ 印成 `✗三态同红（与数据态无关）`（旧代码会印 `★不一致`），拿 `test_sina_flow.js` ⇒ `一致✓`；
   探针文件用完即删（`git status` 证明树干净）。⑤ `AGENTS.md` §4 那一行同批改口。
-- **N283（`--dir` 现在**真的**把这一轮关在那个根里：`data.*` 动作的子进程拿到 `DSH_DATA_DIR=ctx.dir`；2026-10-01）**：
+- **N283（`--dir` 现在**真的**把这一轮关在那个根里：`data.*` 动作的子进程拿到 `DSH_DATA_DIR=ctx.dir`；2026-09-30）**：
   ① 修上一轮的事故（§N282：`character`/`backtest`/`futuresBars` 三步没窗口守卫、真跑了、产物写进**真数据根**）：`loop_act.executeOne` 给
   `kind === "data"` 的动作**接一层 `run`**，注入 `DSH_DATA_DIR = path.resolve(ctx.dir)`。三条要点：**父进程 `path.resolve`**（子进程 cwd 是仓库根 ⇒ 相对路径会解析到别处）、
   **只给 `data` 类**（`code` 验的是仓库、`agent` 是外部进程）、**合并而非覆盖** `opts` 与运行器自带的 `env`。
@@ -1231,7 +1254,7 @@ node scripts/loop.js --list-actions
   （已 `git checkout --` 还原）。教训：**对照动作必须挑真走 `ctx.run` 的**（改用 `fixer.baseline-record`）。
   ④ 端到端复核（**不碰上游**）：造"只差 `picks` 产物"的临时根 ⇒ `--dry` 计划**恰好只有 `data.chain-step[picks]`**（该步窗口前 SKIPPED ⇒ 不抓上游）⇒ 真跑一轮后
   **临时根**多了 `chain_last_run.json`（`at=06:22:41Z`、`skipped:1`），而**真根**那份 mtime 仍是 **05:41:54Z**（内容照旧 `futuresBars:ok`）⇒ 这一轮真的关在临时根里。
-- **N282（「同一个动作哪一件」在记录里有**四套写法**：台账 `plan[]` 丢 `topic`、`issueDetail[].actionIds` 只剩动作名；2026-10-01）**：
+- **N282（「同一个动作哪一件」在记录里有**四套写法**：台账 `plan[]` 丢 `topic`、`issueDetail[].actionIds` 只剩动作名；2026-09-30）**：
   ① 真台账实测：49 轮里带 `issueDetail` 的 36 轮中 **13 轮**某条 issue 的 `actionIds` 有重复值（第 31–36 轮 `chain.step-lag` = **6–7 个** `data.chain-step`、
   `health.error` = **2 个** `agent.dossier`）；轮字段 `plan[]` 旧写法 `p.action + ":" + p.args.step` **只带 `step`** ⇒ 第 42–49 轮的
   `agent.dossier` 多主题条目逐字相同。根因：同一件事**四套写法**（`actTag` 的 `" [x]"`、`kind` 的 `action:step`、两处内联 `action[x]`）。
@@ -1246,7 +1269,7 @@ node scripts/loop.js --list-actions
   **不写基线**（问人项），改成**复用已有绑定/合并重复 require** ⇒ **442**。教训：加 require 前先看那条门。
   ⑥ 同轮顺带：`test_dashboard.js` 的「止损预警计数正确」是**依赖活行情**的守卫（`hasSnap ? map : 桩` ⇒ 有快照时桩不用），13:44 一份新快照就让 `stopRisk` 1→2、整门红；
   改成一律用桩价 + 一条「判据不是『结果恰好等于 1』而是『输入不随行情变』」的判据 ⇒ 526 → **527 项全通过**（守卫不许依赖活数据/时钟）。
-- **N281（同一类第四次：机器面投影**又把四个「规则正在读」的诊断输入吃掉了**；2026-10-01）**：
+- **N281（同一类第四次：机器面投影**又把四个「规则正在读」的诊断输入吃掉了**；2026-09-30）**：
   ① 这次**按机器扫**：把消费面（`loop_diag_rules`/`loop_diag_conds`/`loop_diag`/`loop_brief`）里所有 `obs.<路径>` 抽出来（去重 **70** 条），
   逐条拿**真投影**取值 ⇒ 直接取得到 49 条，其余逐条排除假阳性（方法是 `.map/.filter/.length`、`flowLatest` 在投影里叫 `latest`、`health.*` 本轮未取、`dir`/`now` 台账轮字段已有）⇒ **真缺口 4 处**。
   ② 四处都有消费点 ⇒ 少一格 = 读的人看不到那条判定所依据的原始数：`latest.flowSources`（`loop_diag_conds:48`/`loop_brief:68` —— N250 要"两侧都印"，
@@ -1257,7 +1280,7 @@ node scripts/loop.js --list-actions
   ④ 判据：`test_loop_cleanup.js` 41 → **44 项全通过**（含"只缺一格也必须红"的负向 + 体积 < 全量一半）；`test_loop_docs.js` **31 项**；**变异测试**删 `flowSources` ⇒ 当场红；
   12 套环路套件全绿。⑤ 教训：**加字段前先问"规则读不读它"，删字段前先扫一遍消费面** —— 这类已第四次（N96 → N275 → N280 → N281），
   所以本轮把"怎么扫"写进该模块抬头，`test_loop_docs` §7 的逐层对拍就是防止"改了投影忘了改文档"的那道门。
-- **N280（「去重后只有 **1** 个动作」——实际有 **7 件事**在等：`agent.dossier` 的**主题**被三处投影吃掉；2026-10-01）**：
+- **N280（「去重后只有 **1** 个动作」——实际有 **7 件事**在等：`agent.dossier` 的**主题**被三处投影吃掉；2026-09-30）**：
   ① 实测真台账（第 40–49 轮）：`--status` 印「去重后只有 **1** 个动作：`agent.dossier`」+ **7 行一模一样**的 `→ agent.dossier：（配置 --agent-cmd…）`，
   而那是 **7 件不同的事**（`snapshot`/`flow-carried`/`repeat:health.error`/`repeat-force:health.error`/`upstream-forced:health.error`/`upstream-forced:health.warn`/`gate:constraints`）；
   证据包 §三 3 行开头一字不差；`--status --json` 的 `waits[]` **没有 `topic` 这一格**。N159 只防了"不同动作被并掉"，防不住"同一动作多主题"。
@@ -1266,7 +1289,7 @@ node scripts/loop.js --list-actions
   `loop_manual.pool()` 带 `args`；`loop_brief` §三 每条写成 `` `agent.dossier[主题]`：… ``；`--status` 人看行按身份去重取明细。
   ④ 判据：`test_loop_manual_cli.js` §N280 **4 条**（51 → **55 项全通过**）+ **负向**（旧渲染 0/3 命中）+ **两条端到端**（人看面三个主题都点名且 N159 原句仍在；机器面 `waits[].topic` 有值）；
   12 套环路套件全绿。⑤ 教训（写给下一个人）：**加一格字段要顺着投影链数一遍** —— 本仓已第四次踩"投影吃掉新字段"（N96 的 `obsFacts`、N275 的 `products`、N280 的 `waits`）。⑥ 顺带按仓规归档 roadmap（1422→留 31 节）。
-- **N279（那条「偶发红」不是测试抖、是**生产代码 1/256 出错**：VAPID 私钥丢前导零 ⇒ 推送 JWT 验不过、下个进程还把密钥作废；2026-10-01）**：
+- **N279（那条「偶发红」不是测试抖、是**生产代码 1/256 出错**：VAPID 私钥丢前导零 ⇒ 推送 JWT 验不过、下个进程还把密钥作废；2026-09-30）**：
   ① 起点：`node scripts/assert_counts.js` **3 次里红 1 次**（红的是 `test_dashboard.js`，detail「新键长度=[65,31]」）——
   而 N244/N268 当年给那两条守卫补轮询时，把这种红**解释**成「Windows 上 `rename` 被 AV/占用挡住」：**解释错了**，等一秒也等不出 32 字节。
   ② 真成因：`crypto.createECDH().getPrivateKey()` 在标量最高字节为 0 时**去掉那个前导零**（20000 对里 74 对 = **0.37% ≈ 1/256**）⇒ 31 字节私钥被写进

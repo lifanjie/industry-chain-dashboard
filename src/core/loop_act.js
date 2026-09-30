@@ -272,7 +272,7 @@ function executeOne(item, ctx) {
     return Object.assign({}, item, { status: "skipped", wait: "clock", detail: "本轮预算不足 1 分钟 ⇒ 不启动新动作（**下一轮有全新预算 ⇒ 会自己好**，不用人管）" });   /* ★ N152：`wait:"clock"`（会自己好那类）—— 旧实现没记 `wait`，于是它被算进「要人决定」 */
   }
 
-  let r;   /* ★ N283：`data.*` 动作的子进程必须拿到 `DSH_DATA_DIR=ctx.dir`（旧实现只传 `cwd` ⇒ `--dir=<临时根>` 只重定向观测/台账/证据包，而 `close_chain.js`/`history_backfill.js` 认真数据根 ⇒ 用临时根跑真轮会写进真 `data/`，2026-10-01 实测、见 roadmap §四百七十七）；`path.resolve` 在**父进程**解析；只给 `data` 类：`code` 验的是**仓库**、`agent` 是外部进程，都不替它们决定数据根。详细判据见 `test_loop_cleanup.js` §N283。 */
+  let r;   /* ★ N283：`data.*` 动作的子进程必须拿到 `DSH_DATA_DIR=ctx.dir`（旧实现只传 `cwd` ⇒ `--dir=<临时根>` 只重定向观测/台账/证据包，而 `close_chain.js`/`history_backfill.js` 认真数据根 ⇒ 用临时根跑真轮会写进真 `data/`，2026-09-30 实测、见 roadmap §四百七十七）；`path.resolve` 在**父进程**解析；只给 `data` 类：`code` 验的是**仓库**、`agent` 是外部进程，都不替它们决定数据根。详细判据见 `test_loop_cleanup.js` §N283。 */
   try { r = a.run(item, a.kind === "data" && ctx.dir ? Object.assign({}, ctx, { run: (c, ar, op) => ctx.run(c, ar, Object.assign({}, op, { env: Object.assign({}, (op || {}).env || {}, { DSH_DATA_DIR: path.resolve(ctx.dir) }) })) }) : ctx); }
   catch (e) { r = { ok: false, detail: "动作抛错：" + String((e && e.message) || e) }; }
   /* ★ A11：`pending` 是独立状态，**不计入成功**（旧实现返回 ok:true 会把"什么都没做"记成"做成了"）。

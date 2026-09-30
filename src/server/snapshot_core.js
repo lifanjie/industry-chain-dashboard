@@ -517,7 +517,7 @@ function saveResult(snap, dir, keep, opts) {
       fs.writeFileSync(dayFile, JSON.stringify(store));
     }
   }
-  if (failed && failed.length) fs.writeFileSync(path.join(outDir, "snapshot_fail.txt"), failed.join("\n"));
+  /* ★ N290：**无条件重写**失败清单（没失败就写成 0 行）—— 旧写法 `if (failed.length)` 只在"有失败"时写 ⇒ 上一轮的清单一直挂着：实测 2026-09-30 15:45 的完整快照（929/929、0 失败）之后文件里仍是 15:04 那轮的 **929 只**，`snapshot_health` ④（无 ts 比较，与 ③ 的 `market_snapshot_error.json` 不同）照报「最近一轮有 929 只未取到」= 一个**并不存在**的失败。契约"最近一轮"由写入方维持；读方 `server.js:945` / `loop_observe` 都把空文件与 ENOENT 读成 0 条。 */ fs.writeFileSync(path.join(outDir, "snapshot_fail.txt"), (failed || []).join("\n"));
   return { path: latestPath, saved: true, count: store.count, merged: store.mergedFromPrev || 0 };
 }
 

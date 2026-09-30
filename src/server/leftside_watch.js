@@ -37,6 +37,8 @@ const DO_WRITE = argv.includes("--write");
 const FORCE = argv.includes("--force");
 const DO_VERIFY = argv.includes("--verify");
 const POOL_N = (() => { const i = argv.indexOf("--pool"); return i >= 0 ? +argv[i + 1] : 25; })();
+/* ★ N291：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**算/写之前**停住。旧实现把任何不认识的参数当成"没给"，于是 `--help` 照样把清单算一遍（`--write` 档还会写盘）。 */
+const KNOWN = ["--pool", "--json", "--write", "--force", "--verify", "--help", "-h"]; const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/server/leftside_watch.js [--json] [--write] [--force] [--verify] [--pool N]"); if (_g.exit !== null) process.exit(_g.exit);
 
 function main() {
   /* --write 走 refresh（带"≥15:05 且当天未生成"守卫 + doneDay 去重）；只看清单则直接算，

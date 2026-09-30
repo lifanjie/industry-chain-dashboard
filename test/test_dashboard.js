@@ -497,7 +497,7 @@ positions.push({ code: "300058", name: "蓝色光标", cost: 13.875, shares: 439
 const POS_STUB = { "300058": { f2: 12.79, f3: -0.7, f62: -1.37e8 }, "600667": { f2: 14.0, f3: 1.2, f62: 5e6 } };
 if (!map["300058"]) { skipNote("持仓汇总使用行情桩（真实快照未生成）"); }
 /* ★ N282：**这两个代码一律用桩价**（旧写法只在真快照缺失时才用桩 ⇒ 有快照时活行情会漏进来）——
- *   实测 2026-10-01 13:44 服务写了一份新快照后 `stopRisk` 从 1 变 2、`npm run check` 当场红：
+ *   实测 2026-09-30 13:44 服务写了一份新快照后 `stopRisk` 从 1 变 2、`npm run check` 当场红：
  *   这是一条**依赖活行情**的守卫（作者原意就是"任何环境都能跑"，见上一行注释）。判据一个字没动，只钉住输入。 */
 const mapForPos = Object.assign({}, map, POS_STUB);
 chk("★ N282：这段算式校验的**输入必须是桩价**（`300058`=12.79 / `600667`=14.0）—— 实测有真快照时活行情会漏进来（13:44 的新快照让 `stopRisk` 1→2、整门红）；判据不是「结果恰好等于 1」，而是「输入不随行情变」",
@@ -967,6 +967,44 @@ section("8d. 数据健康判定");
     chk("★ close_chain 有并发锁（上一轮没跑完就跳过本次触发，避免异步步骤互相赛跑）",
       /let RUNNING = false/.test(fs.readFileSync(path.join(DIR, "src", "server", "close_chain.js"), "utf8")) &&
       /上一轮收盘链仍在运行/.test(fs.readFileSync(path.join(DIR, "src", "server", "close_chain.js"), "utf8")));
+    /* ★ N290：`snapshot_fail.txt` 的契约是**最近一轮**未取到的标的 ⇒ 写入方必须每次成功落盘都重写它（0 失败 = 0 行）。
+     *   旧写法 `if (failed && failed.length) write(...)` 只在"有失败"时写 ⇒ 上一轮的清单一直挂着：实测 2026-09-30
+     *   15:45 跑出完整快照（929/929、0 失败）之后文件里仍是 15:04 那轮的 **929 只** ⇒ `snapshot_health` ④
+     *   （读 `failList.count`、**没有**时间戳比较 —— 与 ③ 对 `market_snapshot_error.json` 的"当前已恢复"降级不同）
+     *   照报「最近一轮有 929 只未取到（snapshot_fail.txt）」，即**一个并不存在的失败**。
+     *   判据直接调**真 `saveResult`**（纯文件操作：零网络、零上游、零交易时段依赖）+ 临时数据根，三向都钉： */
+    const N290 = fs.mkdtempSync(path.join(require("os").tmpdir(), "dshtest-n290-"));
+    try {
+      const s290 = require(path.join(DIR, "src", "server", "snapshot_core.js"));
+      const f290 = path.join(N290, "snapshot_fail.txt");
+      const snap290 = (failed, n) => ({ ts: "2026-09-30T07:45:20.000Z", date: "2026-09-30", count: n == null ? 3 : n, source: "test",
+        stocks: { "600000": { chg: 1 }, "000001": { chg: 2 }, "300750": { chg: 3 } }, failed: failed });
+      const read290 = () => fs.readFileSync(f290, "utf8").trim().split("\n").filter(Boolean);
+      const dirty290 = s290.saveResult(snap290(["600000", "000001"]), N290, false);
+      const afterDirty = read290();
+      const clean290 = s290.saveResult(snap290([]), N290, false);
+      const afterClean = read290(), size290 = fs.statSync(f290).size;
+      const zero290 = s290.saveResult(snap290(["000001", "300750"], 0), N290, false);
+      const afterZero = read290();
+      chk("★ N290：`saveResult()` 每次成功都**重写**失败清单 —— 有失败时逐行写出代码、`failed:[]` 时清成 **0 字节**（负向对照：清掉之后不得把「真失败」也一起吞掉）",
+        dirty290.saved === true && afterDirty.join(",") === "600000,000001" && clean290.saved === true && afterClean.length === 0 &&
+        size290 === 0 && zero290.saved === false && afterZero.join(",") === "000001,300750" &&
+        fs.existsSync(path.join(N290, "market_snapshot_error.json")),
+        "有失败 ⇒ " + JSON.stringify(afterDirty) + " · 0 失败 ⇒ " + JSON.stringify(afterClean) + "（" + size290 + " 字节）· 零成功（保护1，仍写清单）⇒ " + JSON.stringify(afterZero));
+    } finally { try { fs.rmSync(N290, { recursive: true, force: true }); } catch (e) { /* 临时目录清不掉不影响判据 */ } }
+    /* ★ N291（真 spawn + 空数据根）：刚接上入参闸门的四个「`--help` 会真干活」的 CLI —— 退 0 且**一个文件都不写**。
+     *   旧形状（实测 2026-09-30 16:12：`node src/server/snapshot.js --help` ⇒ 真跑了一次 929 只的上游抓取）：这类脚本
+     *   **没有** `require.main` 守卫 ⇒ 被 N247/N248 的入口判定整批漏掉，一个参数都不认也照跑。判据零上游、零写盘。 */
+    const n291Sp = require("child_process").spawnSync;
+    const n291T = fs.mkdtempSync(path.join(require("os").tmpdir(), "dshtest-n291-"));
+    const n291E = Object.assign({}, process.env, { DSH_DATA_DIR: n291T });
+    const n291C = ["src/server/snapshot.js", "src/server/ai_export.js", "src/server/leftside_watch.js", "src/fetch/character_fetch.js"]
+      .map(p => n291Sp(process.execPath, [path.join(DIR, p), "--help"], { encoding: "utf8", timeout: 30000, env: n291E }).status);
+    const n291W = fs.readdirSync(n291T);
+    try { fs.rmSync(n291T, { recursive: true, force: true }); } catch (e) { /* 临时目录清不掉不影响判据 */ }
+    chk("★ N291（真 spawn，空数据根）：`snapshot.js` / `ai_export.js` / `leftside_watch.js` / `character_fetch.js` 的 `--help` 一律退 **0**，且空数据根里**一个文件都不落**（旧实现把 `--help` 静默忽略 ⇒ 真抓 929 只上游 / 真写 `ai_bundle.json` / 照算清单）",
+      n291C.every(c => c === 0) && n291W.length === 0,
+      "退码 " + n291C.join(",") + " · 空数据根写入物 " + JSON.stringify(n291W));
   })();
   /* index_fetch 用 JSON.stringify 写 meta（`"gen":"…"`），existingFresh 正则必须带可选前引号，
    * 否则永远匹配不到 → 守卫失效、每次重启重抓指数。 */

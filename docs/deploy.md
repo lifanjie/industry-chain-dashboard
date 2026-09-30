@@ -695,7 +695,7 @@ leftside → backtest → sectors → sentiment → cyq → alerts`。
 - `snapshot_fail.txt` — 抓取失败清单
 
 ⚠ **★ N289：手工补跑（尤其"补跑收盘链之前"）一定要带 `--keep`** —— CLI 默认**只**更新 `market_latest.json`、**不写当天存档**（服务端用的是 `keep: true`），
-漏了它链就会拿**旧存档**算（2026-10-01 实测：补跑快照后 `history/20260930.json` 还是 13:44 的盘中截面）。没加 `--keep` 时 CLI 自己也会印一句提醒。
+漏了它链就会拿**旧存档**算（2026-09-30 实测：补跑快照后 `history/20260930.json` 还是 13:44 的盘中截面）。没加 `--keep` 时 CLI 自己也会印一句提醒。
 
 **字段**（每股一条，含所属预设/板块）：`price 现价 / chg 涨跌幅 / chgAmt 涨跌额 / amount 成交额 / turnover 换手 / pe 市盈率 / high low open prevClose / mcap 总市值 / fcap 流通市值 / mainFlow 主力净流入 / xlFlow 超大单净额 / mainPct 主力净占比`
 

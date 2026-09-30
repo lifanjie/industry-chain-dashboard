@@ -235,7 +235,7 @@ const RD_OK = !!(j924 && barsReal && Array.isArray(barsReal.DATES_LONG));
 const i924 = RD_OK ? barsReal.DATES_LONG.indexOf("2026-09-24") : -1;
 const cmp = RD_OK ? Object.keys(j924.stocks).filter(c => barsReal.DAILY_BARS_LONG[c] && barsReal.DAILY_BARS_LONG[c].c[i924] != null) : [];
 const hit = RD_OK ? cmp.filter(c => Math.abs(j924.stocks[c].price - barsReal.DAILY_BARS_LONG[c].c[i924]) < 0.005).length : 0; const sm924 = RD_OK ? IR.sampleMismatch(j924, "20260924") : null;   /* ★ N289：判据用**唯一实现**（`sampleMismatch` 比 `chg`、不比绝对价 —— K 线是前复权价） */
-chk("★ N14（真数据）：0924 已修成收盘口径 —— `IR.sampleMismatch` 的**超差率 ≤ `IR.BAD_RATE`**（★ N289：`daily_bars` 是**前复权**价、除权后绝对价整体平移 ⇒ **不许拿 `price` 逐只比**（旧写法正是那么比的：2026-10-01 一次 bars 重建后 19/928 假红）；「修复前只有 4.7% 吻合」那种病态仍远高于阈值）｜ 绝对价吻合 " + hit + "/" + cmp.length,
+chk("★ N14（真数据）：0924 已修成收盘口径 —— `IR.sampleMismatch` 的**超差率 ≤ `IR.BAD_RATE`**（★ N289：`daily_bars` 是**前复权**价、除权后绝对价整体平移 ⇒ **不许拿 `price` 逐只比**（旧写法正是那么比的：2026-09-30 一次 bars 重建后 19/928 假红）；「修复前只有 4.7% 吻合」那种病态仍远高于阈值）｜ 绝对价吻合 " + hit + "/" + cmp.length,
   RD_OK ? (!!sm924 && sm924.n >= IR.MIN_N && sm924.rate <= IR.BAD_RATE && j924.partial !== true && !!j924._priceFix) : true,
   RD_OK ? ("rate=" + (sm924 ? (100 * sm924.rate).toFixed(1) + "%（阈值 " + (100 * IR.BAD_RATE) + "%）" : "判不了") + " · n=" + (sm924 || {}).n + " · bad=" + (sm924 || {}).bad + " · 绝对价不一致 " + (cmp.length - hit) + " · fixed=" + ((j924._priceFix || {}).fixed) + " · partial=" + !!j924.partial) : "判不了：本机没有 `data/daily_bars_long.js` 或 `data/history/20260924.json`");
 /* 真数据：**凡是 partial=false 的交易日，抽样对拍必须是 0 超差**（"完整"就必须真的是收盘口径）
@@ -707,7 +707,7 @@ const child269 = "const CC=require(" + JSON.stringify(P("src", "server", "close_
 const run269 = require("child_process").spawnSync(process.execPath, ["-e", child269], { encoding: "utf8", timeout: 120000, env: Object.assign({}, process.env, { DSH269_DIR: tmp269 }) });
 const rl269 = CL269.read(tmp269), hist269 = CL269.stepOf(rl269, "history");
 /* ⚠ ★ N286：**判据不许把"某个时刻的 SKIP 原因"写死** —— 旧断言要求 `detail` 里必有「未到收盘时间」（盘中成立），
- *   而过 15:05 后这一步在临时根里换了原因（`history/ 无可用存档`）⇒ 15:05 之后必红（实测 2026-10-01 15:08：本套件红 1 项 ⇒ 三态同红 ⇒ 整门红）。 */
+ *   而过 15:05 后这一步在临时根里换了原因（`history/ 无可用存档`）⇒ 15:05 之后必红（实测 2026-09-30 15:08：本套件红 1 项 ⇒ 三态同红 ⇒ 整门红）。 */
 const ok269 = (h) => !!h && h.status === "skipped" && /未到收盘时间|无可用存档/.test(String(h.detail));
 chk("★ N269（端到端，真跑一次链）：`close_chain.run()` 跑完必须把结果落盘（含它自报的 `status` 与 `detail`）—— `history` 在临时根里必然 SKIP，**原因随时钟变**（窗口没开 ⇒ `未到收盘时间`；窗口开了 ⇒ `history/ 无可用存档`）⇒ 只认「skipped + 原因在已知集合里」（写死某一时刻的写法 15:05 之后必红）；且**真数据根**那份记录一个字节都没被这次临时跑动过",
   run269.status === 0 && ok269(hist269) && !!rl269.counts && !ok269({ status: "skipped", detail: "走了" }) && !ok269({ status: "skipped", detail: "" }) && !ok269({ status: "ok", detail: "未到收盘时间" }) &&

@@ -49,6 +49,9 @@ const LIMIT = getArg("--limit", 0);
 const CONC = getArg("--conc", 4);
 const OUT_NAME = args.indexOf("--out") >= 0 ? args[args.indexOf("--out") + 1] : "character_data.js";
 const FORCE_SRC = args.indexOf("--src") >= 0 ? args[args.indexOf("--src") + 1] : null;
+/* ★ N291：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**抓取之前**停住。与 `src/fetch/*` 同规矩：闸门必须在 `require.main` 块内（本文件被收盘链之外的脚本 require 时，别拿父进程的 argv 判）。 */
+const KNOWN = ["--days", "--limit", "--conc", "--out", "--src", "--help", "-h"];
+if (require.main === module) { const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/fetch/character_fetch.js [--days N] [--limit N] [--conc N] [--out F] [--src S]"); if (_g.exit !== null) process.exit(_g.exit); }
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36";
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 

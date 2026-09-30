@@ -143,7 +143,7 @@ const FAST = { gap: 0, backoff: () => 0 };
     return s.indexOf("out.upstream = { quoteCooldownMs") > 0 && s.indexOf("blockedUntil: j.blockedUntil") > 0;
   })());
   /* ★ N289：CLI 默认 `keep=false` ⇒ 只写 market_latest.json、**不写当天存档**（服务端用 keep: true）——
-   *   手工补跑漏了 `--keep`，链就会拿旧存档算（2026-10-01 实测：补跑快照后 `history/20260930.json` 还是 13:44 的盘中截面）。判据是**静态锁**（不真跑 CLI：那会打上游）。 */
+   *   手工补跑漏了 `--keep`，链就会拿旧存档算（2026-09-30 实测：补跑快照后 `history/20260930.json` 还是 13:44 的盘中截面）。判据是**静态锁**（不真跑 CLI：那会打上游）。 */
   const snap289 = require("fs").readFileSync(path.join(path.resolve(__dirname, ".."), "src", "server", "snapshot.js"), "utf8");
   chk("★ N289：没加 `--keep` 时 CLI 必须**明说**「只写 market_latest.json、不写当天存档」并指向 `--keep`；而 `keep` 必须**真的**传进 `saveResult`（否则这句是空话）",
     /没加 --keep/.test(snap289) && /不写当天存档/.test(snap289) && /--keep/.test(snap289) && /saveResult\(snap,[^)]*\bkeep\b/.test(snap289));

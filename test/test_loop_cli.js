@@ -723,15 +723,23 @@ const CLI_DIRS247 = ["src/core", "src/fetch", "src/server", "scripts", "tools"];
 /* ★ N248：**先剥注释**再判"是不是 CLI 入口" —— 与 `lint` ⑤ 的同一课：`picks_cli.js` 只在**抬头注释**里
  *   写着 `require.main === module`（那是解释拆分历史的散文），按字面扫会把它当成一个"永远接不上闸门的入口"。 */
 const stripC247 = (s) => s.replace(/\/\*[\s\S]*?\*\//g, "").split("\n").map(l => l.replace(/\/\/.*$/, "")).join("\n");
+/* ★ N291：入口判定把「**没有 `require.main` 守卫**、直接调 `main()`／直接往下跑」的 CLI 整批漏掉 —— 实测
+ *   2026-09-30 16:12：`node src/server/snapshot.js --help` 被静默忽略、**真跑了一次 929 只的上游抓取**；
+ *   同形态还有 `character_fetch`（抓上游）/ `ai_export`（真写 ai_bundle.json）/ `leftside_watch`（照算清单）。
+ *   新口径：`src/**` 里**只要读 `process.argv.slice(2)`** 就算入口；`tools/`、`scripts/` 是研发工具、不进部署包 ⇒
+ *   仍按 `require.main` 判（那批未收口的清单见 `docs/roadmap.md` §四百八十七的"还剩什么"）。 */
+const cliEntry247 = (dir, src) => /^src\//.test(dir) ? /process\.argv\.slice\(2\)/.test(stripC247(src)) : /require\.main\s*===\s*module/.test(stripC247(src));
 const cliEntries247 = CLI_DIRS247.reduce((a, d) => a.concat(fs.readdirSync(P(d)).filter(f => f.endsWith(".js") &&
-  /require\.main\s*===\s*module/.test(stripC247(fs.readFileSync(P(d, f), "utf8")))).map(f => d + "/" + f)), []);
+  cliEntry247(d, fs.readFileSync(P(d, f), "utf8"))).map(f => d + "/" + f)), []);
 /* ⚠ 判据**不许**拿 `cli_flags` 的子串当"接了闸门"：实测 `tools/pack_deploy.js` 只在 **BACKEND 清单**里写着
  *   `src/shared/cli_flags.js`（那是"这个文件要进包"），子串判据当场被骗过 ⇒ 收紧成"真的 require 了它"。 */
 const gated247 = (rel) => { const s = fs.readFileSync(P(rel), "utf8"); return /require\("[^"]*cli_flags\.js"\)/.test(s) || /const KNOWN[A-Za-z0-9]*\s*=\s*\[/.test(s); };
 const KNOWN_OF247 = (rel) => { const m = fs.readFileSync(P(rel), "utf8").match(/const KNOWN[A-Za-z0-9]*\s*=\s*\[([\s\S]*?)\];/); return m ? (m[1].match(/--[A-Za-z][A-Za-z-]*/g) || []) : null; };
 /* ★ 待办账本（口径 = 既不用共享闸门、也没有自家 `KNOWN`）：**N248 起已清空**（全仓 CLI 入口都有闸门）；
- *   机制留着 —— 将来新增一条入口时，要么接闸门、要么**登记在这里**并写明为什么暂时不接。 */
-const TODO247 = [];
+ *   机制留着 —— 将来新增一条入口时，要么接闸门、要么**登记在这里**并写明为什么暂时不接。
+ *   ★ N291 起只剩一条：`picks_cli.js` **不是独立入口** —— 它只是 `picks_core.js` 的 `main()` 分派出来的正文
+ *   （argv 在 `main(PC)` 里读，而 `picks_core` 的白名单闸门在**调用它之前**已经过了一遍；再放一个闸门 = 两份白名单会漂）。 */
+const TODO247 = ["src/core/picks_cli.js"];
 const fetch247 = cliEntries247.filter(p => /^src\/fetch\//.test(p));
 chk("★ N247：`src/fetch/*` 的**每个** CLI 入口都接了闸门（这批「真打上游」、最危险）、都有可提取的 `KNOWN` 白名单，且闸门在 `require.main` 块内（**不在模块顶层** —— 这些文件被收盘链 require，别拿父进程的 argv 判）",
   fetch247.length >= 13 && fetch247.every(p => gated247(p) && (KNOWN_OF247(p) || []).length > 0 &&
@@ -742,18 +750,18 @@ chk("★ N247（真 spawn，13 个全量）：`--help` 一律退 **0**、未知�
     const h = fetch247.map(p => sp(p, ["--help"])), b = fetch247.map(p => sp(p, ["--definitely-not-a-flag"]));
     return h.length >= 13 && h.every(c => c === 0) && b.every(c => c === 2); })(),
   "（" + fetch247.length + " 个入口；`--help` 退码 " + fetch247.map(p => spawnSync(process.execPath, [P(p), "--help"], { encoding: "utf8", timeout: 30000 }).status).join(",") + "）");
-chk("★ N248：**全仓每个 CLI 入口都有闸门**（剥注释后判入口；`TODO247` 待办账本已清空）—— 源码里「既没闸门又不在账本里」的入口 **= 0**，账本里每条也必须**确实还没接**（**新入口不登记就红**）",
+chk("★ N248 + N291：**每个 CLI 入口都有闸门**（★ N291 起判据按面分档：`src/**` 只要读 `process.argv.slice(2)` 就算入口 —— 旧判据只认 `require.main` 守卫，整批直接跑 `main()` 的 CLI 因此**隐形**；`tools/`、`scripts/` 不进部署包，仍按 `require.main` 判）—— 源码里「既没闸门又不在账本里」的入口 **= 0**，账本里每条也必须**确实还没接**（**新入口不登记就红**）",
   (() => { const un = cliEntries247.filter(p => !gated247(p));
     return cliEntries247.length >= 30 && un.length === TODO247.length && un.every(p => TODO247.indexOf(p) >= 0) && TODO247.every(p => !gated247(p)); })(),
   "入口 " + cliEntries247.length + " 个 · 有闸门 " + (cliEntries247.length - cliEntries247.filter(p => !gated247(p)).length) + " / 待办 " + TODO247.length +
   " · 未登记且无闸门的：" + JSON.stringify(cliEntries247.filter(p => !gated247(p) && TODO247.indexOf(p) < 0)));
-chk("★ N248（真 spawn，全量）：**每一个** CLI 入口 `--help` 退 **0**、未知标志退 **2** —— 覆盖 `fetch` 之外的 17 个（`picks_core`/`night_core`/`alerts_server`（真推送）/`push_core`/`backtest_core`/`history_*`/`structure_audit`/…），逐条都是「错一个字母就停住」",
+chk("★ N248（真 spawn，全量）：**每一个** CLI 入口 `--help` 退 **0**、未知标志退 **2** —— 覆盖 `fetch` 之外的 17 个（`picks_core`/`night_core`/`alerts_server`（真推送）/`push_core`/`backtest_core`/`history_*`/`structure_audit`/…），逐条都是「错一个字母就停住」（`TODO247` 账本里那几条不是独立入口 ⇒ 不 spawn）",
   (() => { const sp = (p, a) => spawnSync(process.execPath, [P(p)].concat(a), { encoding: "utf8", timeout: 60000 }).status;
-    const others = cliEntries247.filter(p => !/^src\/fetch\//.test(p));
+    const others = cliEntries247.filter(p => !/^src\/fetch\//.test(p) && TODO247.indexOf(p) < 0);
     const h = others.map(p => sp(p, ["--help"])), b = others.map(p => sp(p, ["--definitely-not-a-flag"]));
     return others.length >= 17 && h.every(c => c === 0) && b.every(c => c === 2); })(),
-  "（非 fetch 入口 " + cliEntries247.filter(p => !/^src\/fetch\//.test(p)).length + " 个；`--help` 退码 " +
-  cliEntries247.filter(p => !/^src\/fetch\//.test(p)).map(p => spawnSync(process.execPath, [P(p), "--help"], { encoding: "utf8", timeout: 60000 }).status).join(",") + "）");
+  "（非 fetch 入口 " + cliEntries247.filter(p => !/^src\/fetch\//.test(p) && TODO247.indexOf(p) < 0).length + " 个；`--help` 退码 " +
+  cliEntries247.filter(p => !/^src\/fetch\//.test(p) && TODO247.indexOf(p) < 0).map(p => spawnSync(process.execPath, [P(p), "--help"], { encoding: "utf8", timeout: 60000 }).status).join(",") + "）");
 
 /* =========================================================================
  * 45. ★ N261 · L3 门禁（`npm run check`）红时的读数：**说得出有几行**、一行都不匹配时不许印一句空的

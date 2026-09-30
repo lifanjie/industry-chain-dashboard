@@ -23,6 +23,8 @@ const has = n => args.indexOf(n) >= 0;
 const val = (n, d) => { const i = args.indexOf(n); return i >= 0 && args[i + 1] ? args[i + 1] : d; };
 const OUT = val("--out", "ai_bundle.json");
 const TOP = Math.max(1, Math.min(100, parseInt(val("--top", "20"), 10) || 20));
+/* ★ N291：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**写盘之前**停住。旧实现在这里不分档：任何没被认出的参数（含 `--help`）都会掉进文件末尾的默认分支，**真写一份 `ai_bundle.json`**。 */
+const KNOWN = ["--out", "--top", "--digest", "--news", "--track", "--by", "--compact", "--no-bulk", "--help", "-h"]; const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/server/ai_export.js [--out F] [--top N] [--track short|mid] [--by id] [--compact] [--no-bulk] [--digest [链]] [--news]"); if (_g.exit !== null) process.exit(_g.exit);
 
 if (has("--digest")) {
   /* Markdown 摘要：给"直接贴进对话"的场景。刻意**不**包含 792 只明细（那是 bulk 的活）。 */

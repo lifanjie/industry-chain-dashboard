@@ -18,6 +18,8 @@ const path = require("path");
 const core = require("./snapshot_core.js");
 /* 工程化 P4：快照产物落在 data/；`--out` 仍可覆盖（默认不再取 CWD —— 那是"跟着启动目录走"的隐患） */
 const DATA = require("../../data_root.js").DATA;
+/* ★ N291：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**抓取之前**停住（不抓取、不写盘）。实测 2026-09-30：`node src/server/snapshot.js --help` 被静默忽略 ⇒ **真跑了一次 929 只的上游抓取**；N247/N248 扫"入口"时它因没有 `require.main` 守卫而根本不算入口 ⇒ 整批同类脚本漏在闸门之外。 */
+const KNOWN = ["--keep", "--loop", "--fix", "--out", "--help", "-h"]; const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/server/snapshot.js [--keep] [--loop N] [--fix] [--out DIR]"); if (_g.exit !== null) process.exit(_g.exit);
 
 async function main() {
   const args = process.argv.slice(2);
@@ -27,7 +29,7 @@ async function main() {
   const fixMode = args.indexOf("--fix") >= 0;
   const target = outDir || DATA;
   /* ★ N289：**没加 `--keep` 就只写 `market_latest.json`、不写当天存档**（服务端用的是 `keep: true`）——
-   *   手工补跑（尤其"补跑收盘链之前"）漏了它，链就会拿**旧存档**算（当天截面与存档不一致）。2026-10-01 实测踩过。 */
+   *   手工补跑（尤其"补跑收盘链之前"）漏了它，链就会拿**旧存档**算（当天截面与存档不一致）。2026-09-30 实测踩过。 */
   if (!keep) console.log("[snapshot] ⚠ 没加 --keep ⇒ 只更新 market_latest.json，**不写当天存档** history/<date>.json（服务端用的是 keep: true）⇒ 要补跑收盘链请先 `node src/server/snapshot.js --keep`");
 
   console.log("[snapshot] 标的读取…");
