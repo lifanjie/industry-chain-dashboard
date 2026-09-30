@@ -553,49 +553,19 @@ function serveUSKlines(res, symbols, fresh) {
  *   `static_paths` 的 data 根、测试的 `SP.resolveStatic("positions.json")`）都在 `data/` 找：
  *   表现为"前端改了预警阈值、推送却按旧阈值走"（实测：`test_futures --browser` 的两条断言因此红）与
  *   "持仓列表看着是空的"。**写入方与读取方必须同一个根** —— 默认值改成 DATA，`SNAPSHOT_DIR` 仍是显式覆盖。 */
-const POS_PATH = path.join(process.env.SNAPSHOT_DIR || DATA, "positions.json");
-function readPosStore() {
-  try {
-    const j = JSON.parse(fs.readFileSync(POS_PATH, "utf8"));
-    if (j && j.accounts && typeof j.accounts === "object") return { updated: j.updated, accounts: j.accounts };
-    if (j && Array.isArray(j.positions)) return { updated: j.updated, accounts: { admin: j.positions } };   // 旧格式迁移
-    return { updated: null, accounts: {} };
-  } catch (e) { return { updated: null, accounts: {} }; }
-}
-function writePosStore(store) {
-  try {
-    if (fs.existsSync(POS_PATH)) {
-      const cur = fs.readFileSync(POS_PATH, "utf8");
-      if (cur && cur.length > 40) fs.writeFileSync(POS_PATH + ".bak", cur);
-    }
-  } catch (e) { /* 备份失败不阻塞 */ }
-  /* ★ 目录必须先确保存在：`SNAPSHOT_DIR` 若指向一个还没建的目录（附录 C 里就建议过
-   *   `Environment=SNAPSHOT_DIR=/opt/dashboard`，换目录时很容易忘建），
-   *   这里会以 `ENOENT ... open '<dir>/positions.json'` 失败 —— 与全新部署上
-   *   "positions.json 不存在"是**同一类**错误（都是把"目录/文件已就绪"当成前提）。
-   *   mkdir(recursive) 是幂等的，已有目录时零开销。 */
-  try { fs.mkdirSync(path.dirname(POS_PATH), { recursive: true }); } catch (e) { /* 建不了就让下面的写操作如实报错 */ }
-  fs.writeFileSync(POS_PATH, JSON.stringify({ updated: new Date().toISOString(), accounts: store.accounts }, null, 1));
-}
-function cleanPositions(list) {
-  if (!Array.isArray(list)) return [];
-  const out = [];
-  list.forEach(x => {
-    if (!x || !/^\d{6}$/.test(String(x.code || ""))) return;
-    const n = v => (v == null || v === "" || isNaN(parseFloat(v))) ? null : Math.round(parseFloat(v) * 1000) / 1000;
-    out.push({
-      code: String(x.code),
-      name: String(x.name || "").slice(0, 20),
-      cost: n(x.cost),
-      shares: n(x.shares),
-      stop: n(x.stop),
-      target: n(x.target),
-      buyDate: String(x.buyDate || "").slice(0, 10),
-      note: String(x.note || "").slice(0, 60)
-    });
-  });
-  return out;
-}
+/* ★★ 2026-09-30（用户报"持仓数据会丢"）实测缺陷：上面那两行"读不出来 ⇒ 当空 store"的写法，
+ *   与"写前不判读"合起来会把真持仓**永久**抹掉。探针 `archive/dev-scripts/_pos_loss_probe.js`
+ *   （临时数据根 + 真 server.js，不碰 data/）：把 positions.json 截断（模拟写一半/断电/权限），
+ *   ① `GET /api/positions` 回 **0 条**；② 紧接着一次保存 ⇒ 空 store 落盘 ⇒
+ *   两条真持仓（603893 / 300058）**在盘上消失**。根因有两条，缺一不可：
+ *     · 读失败与"文件不存在"走了同一个分支（判不了被当成"没有"）；
+ *     · 覆盖式写入之前从不检查"我读到的东西是不是可信的"。
+ *   处置（与本仓既有规矩一致：`auth_core` 对坏 users.json **拒绝启动**、`loop_ledger` 对坏台账
+ *   先改名 `.corrupt-<ts>` **留证**）：判据与写权限都收进**唯一实现** `src/server/positions_store.js`。
+ *   这里只保留两个薄壳，调用方（/api/positions）照旧。 */
+const posStore = require("./src/server/positions_store.js").create(process.env.SNAPSHOT_DIR || DATA);
+const POS_PATH = posStore.path;
+const cleanPositions = list => posStore._clean(list);
 /* ---------- 请求体读取 ----------
  * 已收口到 `src/shared/req_body.js`（与 `auth_core.js` 共用同一实现）：原先本文件那份
  * 上限 1MB、不校验 Content-Type、没有超时、回调给字符串（5 个调用点各自 parse + 各自回 400），
@@ -764,25 +734,55 @@ function handleRequest(req, res) {
 
   if (p === "/api/positions") {
     const me = auth.currentUser(req) || { name: "admin" };   // AUTH_OFF 时视为单机模式
-    const store = readPosStore();
+    const rr = posStore.read();
     if (req.method === "GET") {
+      /* 读不出来（不是"不存在"）：**不把"判不了"说成"你没有持仓"**。
+       * 历史上就是这一步让前端拿到 0 条，然后下一次保存把空 store 写回盘。 */
+      if (!rr.ok) {
+        res.writeHead(500, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ error: "持仓文件读不出来：" + (rr.error || "未知"), path: POS_PATH, hint: rr.quarantineError || "" }));
+        return;
+      }
+      if (rr.quarantined) console.log("[positions] 损坏的持仓文件已留证改名：" + path.basename(rr.quarantined) + "（" + rr.error + "）⇒ 从空台账继续");
+      if (rr.migrated) console.log("[positions] 检测到旧版 { positions:[…] } 格式 ⇒ 迁移到 admin 名下（下一次保存写回 v2）");
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
-      res.end(JSON.stringify({ positions: store.accounts[me.name] || [], user: me.name, path: POS_PATH }));
+      res.end(JSON.stringify({ positions: rr.store.accounts[me.name] || [], user: me.name, path: POS_PATH,
+        corrupt: rr.quarantined ? path.basename(rr.quarantined) : null }));
       return;
     }
     if (req.method === "POST") {
+      /* ★ 写闸门：**读判据不可信 ⇒ 一个字都不许写**（这是"持仓丢失"的止血点在服务端这一侧）。
+       *   真跑条件：文件存在但读不出来（权限/是目录/IO）或损坏且留证失败。 */
+      if (!rr.ok) {
+        res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ error: "拒绝保存：盘上的持仓文件读不出来，保存会把已有持仓覆盖掉",
+          detail: rr.error || "", hint: rr.quarantineError || "", path: POS_PATH }));
+        return;
+      }
       readJsonBody(req, res, j => {
         if (!j) return;                                  // 坏 JSON/超限/超时：模块已回 400/413/408
         const list = cleanPositions(Array.isArray(j) ? j : j.positions);
-        try {
-          store.accounts[me.name] = list;
-          writePosStore(store);
+        /* ★ 同一轮再读一次（**在异步读体之后**）：body 是异步读的，这中间的窗口里别人可能刚存过；
+         *   拿请求开头那份快照写回会把对方那一次抹掉（实测：两个标签页各存一次 ⇒ 只剩一条）。
+         *   再读一次也顺带把"窗口内文件变成损坏"挡在写之前。 */
+        const rr2 = posStore.read();
+        if (!rr2.ok) {
+          res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ error: "拒绝保存：读不回当前持仓（写入会覆盖别人的改动）", detail: rr2.error || "" }));
+          return;
+        }
+        const store = rr2.store;
+        store.accounts[me.name] = list;
+        posStore.write(store).then(w => {
+          if (!w.ok) {
+            res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ error: w.error }));
+            return;
+          }
+          if (rr.quarantined) console.log("[positions] 损坏原件已留证：" + path.basename(rr.quarantined));
           res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
           res.end(JSON.stringify({ ok: true, count: list.length, user: me.name }));
-        } catch (e) {
-          res.writeHead(500, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ error: e.message }));
-        }
+        });
       }, { allowArray: true });                          // 持仓允许裸数组（老客户端/脚本用过这种形状）
       return;
     }

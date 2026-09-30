@@ -21,6 +21,7 @@
 #       `--slim=<真部署目录>` 把线上数据根当第三态 · 退出码 1 = 有不一致）。它与上面那个套件**共用同一份口径实现**。）：
 #   test_dashboard  静态一致性 + 前端/数据健康 + 打包链
 #   test_dashboard_modules  从 test_dashboard 拆出的**模块级离线断言**（history_export / history_backfill / picks_regime / sentiment_ledger）
+#   test_positions_store    持仓台账「读不出来 ≠ 空」与写闸门（N298：损坏先留证 .corrupt-<ts> / 原子写 / 判不了就拒写；临时目录，< 1s）
 #   test_auth       鉴权/会话（自带临时数据目录与 HTTP 服务，**不需要服务在跑**）
 #   test_delegation 事件委托层语义（内联 on* 清零后的接线契约）
 #   test_cyq/ai/futures   三条专项链
@@ -86,6 +87,7 @@ if [ "$FAST" = "0" ]; then
   run "看板模块套件"    node test/test_dashboard_modules.js
   run "两融复核套件"    node test/test_sectors_verify.js
   run "新浪资金流契约"  node test/test_sina_flow.js
+  run "持仓台账套件"    node test/test_positions_store.js
   run "上游限流止损"    node test/test_snapshot_backoff.js
   run "约束门套件"      node test/test_constraints.js
   run "清理器停车区"    node test/test_archive_park.js

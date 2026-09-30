@@ -187,6 +187,10 @@ const BACKEND = [
   /* ★ N269：收盘链的**链跑记录**（`close_chain.run()` 写 `<数据根>/chain_last_run.json`，环路读它）——
    * `close_chain.js` 用**内联 require** 引它，闭包扫得到但清单里点名为宜（少它 ⇒ 服务器上链照跑、记录不落盘 ⇒ 环路又只能说"看不到"）。 */
   "src/core/chain_run_log.js",
+  /* ★ N298：持仓台账（positions.json）的**唯一实现** —— `server.js` 顶层 require 它。
+   * 少它 ⇒ 服务起不来（`/api/positions` 全线 500）；它同时是"读不出来 ≠ 空 + 判不了拒写"这条
+   * 止血纪律的落点（损坏先留证 `.corrupt-<ts>`），不能只靠"自动并入闭包"。 */
+  "src/server/positions_store.js",
   "deploy/setup.sh", "deploy/dashboard.service", "deploy/backup.sh",
   /* nginx 部署配置与自检：服务器上直接可用，不用回开发机取 */
   "deploy/nginx-dashboard.conf", "deploy/nginx-dashboard-subpath.conf"

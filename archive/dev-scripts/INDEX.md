@@ -70,6 +70,8 @@
 | `_health_check.js` | H1 合并进 FIN（与看板逻辑一致） | 无 |
 | `_histcore_probe.js` | 一次性探针（2026-09-26） | 代码 2（`public/js/signals_view.js`、`test/test_dashboard.js`） · 文档 2（`AGENTS.md`、`docs/roadmap.md`） |
 | `_lastday_use_probe.js` | 四条选股规则到底"读到哪一天"？（一次性探查 · 只读） | 文档 1（`docs/roadmap.md`） |
+| `_pos_loss_probe.js` | 一次性探针（2026-09-30）：**持仓数据丢失**的服务端路径复现 —— 临时数据根 + 真 `server.js`，验「`positions.json` 读不出来 ⇒ GET 静默回 0 条 ⇒ 下一次保存把空 store 写回盘」。**修前**跑（P2 印「已永久丢失」）。 | 文档 1（`docs/roadmap.md` §四百九十二） |
+| `_pos_loss_probe2.js` | 同上，**修后**复跑（A 往返/原子写 · B 损坏留证且真持仓可从 `.corrupt-<ts>` 恢复 · C 目录占位 ⇒ GET/POST 双向 500 且原件不动 · D 并发两次 POST 不互相清空）。 | 文档 1（`docs/roadmap.md` §四百九十二） |
 | `_ledger_src_diff.js` | 一次性：证"给 LEDGER_DEF.L24 补 source 字段"这次**内容改动**只动了这一个字段。 | 文档 3（`docs/P2_拆分与逐字节验证.md`、`docs/roadmap.md`…） |
 | `_ls_holdout.js` | 稳健性检验：把「距MA60 排序」这条唯一为正的改造，放到**训练段/留出段**上复核 | 代码 1（`public/js/picks_view.js`） · 文档 1（`docs/左侧交易改造方案.md`） |
 | `_ls_leftside.js` | 左侧交易（提前 1–2 天买在低位）候选规则实测 —— 以 002281 光迅科技为样本外check | 代码 1（`src/core/leftside_core.js`） · 文档 1（`docs/左侧交易改造方案.md`） |

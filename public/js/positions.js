@@ -31,6 +31,11 @@ async function loadPositions() {
       /* 服务端可写但浏览器 localStorage 里还有未推上去的改动：不要用服务端覆盖本地（否则刚编辑的持仓会消失）
        * 判据：本地与服务端不一致 且 上次写入服务端失败 */
       const same = JSON.stringify(j.positions) === JSON.stringify(positions);
+      /* ★ 2026-09-30（用户报"持仓数据会丢"）：**服务端回空、本地却有**时不许就此覆盖本地。
+       *   两条现实路径都会走到这里：① 盘上 positions.json 读不出来（服务端 500 前那版会静默回 0 条）；
+       *   ② 服务端刚被换成空台账（损坏留证 .corrupt-<ts> 之后）。此时本地缓存是**唯一还在的副本**，
+       *   覆盖掉就真没了 —— 宁可"多留一份"，也不要"一律以服务端为准"。用户要清空，走「清空」按钮。 */
+      if (!same && positions.length && !j.positions.length) { posLoaded = true; posDirty = true; return; }
       if (!same && posDirty) { posLoaded = true; return; }
       positions = j.positions;
       posDirty = false;

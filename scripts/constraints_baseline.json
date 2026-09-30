@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-09-30T09:25:26",
-  "reason": "N296：snapshot_health.js（在 SHELL 里，浏览器侧健康面用同一份判定）加了「当天 22:00 之后才判作战单落后」的时间窗 ⇒ 按规则ⓒ升 public/sw.js 的 CACHE v62→v63 并同步壳指纹基线",
+  "updatedAt": "2026-09-30T10:18:23",
+  "reason": "N298 持仓台账读判据+写闸门：新模块 src/server/positions_store.js（AGENTS 模块数 99→100）、新增套件 test/test_positions_store.js（ci.sh 与 check 同批接入）、public/js/positions.js 改动升壳缓存 v63→v64；ws-size 随 data/ 正常增长（857→870，带宽 ±12）",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v63",
-    "digest": "64a9b4cee655",
+    "cache": "dsh-shell-v64",
+    "digest": "dc05fa0227e2",
     "count": 41,
     "unresolved": [
       "m"
@@ -43,7 +43,7 @@
       "market_data.js": "d2367a36120e",
       "chart_view.js": "b26b4b9f0768",
       "cyq_view.js": "88c81c15fba5",
-      "positions.js": "f7ba8738b851",
+      "positions.js": "46c10b8f2de5",
       "signals_view.js": "736bf6d12933",
       "render_table.js": "c91eff2b0fb9",
       "picks_view.js": "bab90d4f5b3a",
@@ -66,6 +66,7 @@
       "node test/test_dashboard_modules.js",
       "node test/test_sectors_verify.js",
       "node test/test_sina_flow.js",
+      "node test/test_positions_store.js",
       "node test/test_snapshot_backoff.js",
       "node test/test_constraints.js",
       "node test/test_archive_park.js",
@@ -98,6 +99,7 @@
       "node test/test_dashboard.js",
       "node test/test_sectors_verify.js",
       "node test/test_sina_flow.js",
+      "node test/test_positions_store.js",
       "node test/test_snapshot_backoff.js",
       "node test/test_constraints.js",
       "node test/test_archive_park.js",
@@ -148,6 +150,7 @@
       "test_loop_safety.js": 82,
       "test_picks.js": 804,
       "test_picks_split.js": 5,
+      "test_positions_store.js": 46,
       "test_render_diff.js": 43,
       "test_sectors_verify.js": 60,
       "test_sina_flow.js": 28,

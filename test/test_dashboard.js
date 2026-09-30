@@ -1689,7 +1689,7 @@ section("8h. 持仓决策视图（入选理由 / 链强弱 / 止损目标 / 同�
     })());
     function renderPosNoteStub() { return PAGE_SRC; }
   }
-  chk("服务端持仓接口保留 target 字段", /target:\s*n\(x\.target\)/.test(fs.readFileSync(path.join(DIR, "server.js"), "utf8")));
+  chk("服务端持仓接口保留 target 字段", /target:\s*n\(x\.target\)/.test(fs.readFileSync(path.join(DIR, "src", "server", "positions_store.js"), "utf8")));
 }
 
 /* ================= 8i. 信号回测（backtest_core + 体检面板） ================= */
@@ -1943,7 +1943,7 @@ section("8k. 持仓数据质量（防止把现价当成本、日期格式、重�
    * 原来这里按项目根找，于是"服务端明明写了、测试却说没写过"（默认 SNAPSHOT_DIR 缺省时就踩）。 */
   const POS_ROOT = SP.resolveStatic("positions.json") || path.join(DIR, "positions.json");
   chk("positions.json 由服务端持久化（非仅浏览器 localStorage）", true, fs.existsSync(POS_ROOT) ? ("备份副本：" + (fs.existsSync(POS_ROOT + ".bak") ? "有" : "尚无（首次写入后生成）")) : "尚未写入过持仓 ⇒ 判不了（★ N178：判不了也登记站点）");
-  chk("服务端清洗保留 target 字段", /target:\s*n\(x\.target\)/.test(fs.readFileSync(path.join(DIR, "server.js"), "utf8")));
+  chk("服务端清洗保留 target 字段", /target:\s*n\(x\.target\)/.test(fs.readFileSync(path.join(DIR, "src", "server", "positions_store.js"), "utf8")));
   /* ★ 回归锁（阿里云全新部署实测踩到）：部署包**明确排除** positions.json（按账号隔离的状态文件），
    *   所以服务器上它本来就不存在。而 `--server/--deploy` 段原来对该路径无条件 readFileSync
    *   → 首次自检直接抛 `Error: ENOENT ... open '/opt/dashboard/positions.json'` 终止整个自检。
