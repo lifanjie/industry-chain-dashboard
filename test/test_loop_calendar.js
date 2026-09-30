@@ -710,6 +710,31 @@ chk("★ N269（规则读数，三态都要说对）：有记录 ⇒ 证据里�
   "有 ⇒ …" + evHas269.slice(-58) + " ｜ 无 ⇒ …" + evNone269.slice(-42) + " ｜ 坏 ⇒ …" + evBad269.slice(-30));
 try { fs.rmSync(tmp269, { recursive: true, force: true }); fs.rmSync(noRec269, { recursive: true, force: true }); fs.rmSync(dRec269, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 
+/* =========================================================================
+ * N270. 记录里存了 `changed`（这一次哪些产物真的动了），而上一版**没读它** ⇒
+ *   `ok` 且产物一个都没动（**跑了没落盘**）与 `ok` 且产物动了（那次真成功）印成同一句话。
+ *   这四种事必须分得开：ok+动了 / **ok+没动** / error / skipped。
+ * ======================================================================= */
+sec("N270 · 链规则的证据要把「最近一次链跑」**分类说清**（ok+产物动了 / ok+产物没动=跑了没落盘 / error / skipped），不许都印成一句 status");
+const mk270 = (rec) => { const d = fs.mkdtempSync(path.join(TMD255, "loopcal270-")); CL269.write(d, { at: "2026-09-30T07:10:00.000Z", label: "svc", counts: { ok: 1, skipped: 0, error: 0 }, ms: 9, results: [rec] }); return d; };
+const ev270 = (rec) => { const d = mk270(rec); const o = F.dayObs({ dir: d, products: Object.assign({}, F.dayObs().products, { stale: ["picks"], items: [{ key: "picks", label: "选股连榜", products: ["picks_data.js"], missing: [], newest: F.NOW - 4 * F.DAY, oldestKey: "picks_data.js", ageDays: 4, lagDays: 2 }] }) });
+  const s = String((DG.diagnose(o, F.CTX_OK).issues.filter(i => i.id === "chain.product-stale")[0] || {}).evidence || ""); fs.rmSync(d, { recursive: true, force: true }); return s; };
+const okMoved270 = ev270({ key: "picks", status: "ok", detail: "", changed: ["picks_data.js", "picks_log.json"] });
+const okStuck270 = ev270({ key: "picks", status: "ok", detail: "", changed: [] });
+const err270 = ev270({ key: "picks", status: "error", detail: "抓取全部失败(0只)", changed: [] });
+const skip270 = ev270({ key: "picks", status: "skipped", detail: "未到收盘时间", changed: [] });
+const pred270 = (s) => /最近一次链跑/.test(s);
+chk("★ N270：`ok` **且产物动了** ⇒ 点名动了哪些产物（那次真成功了）；`ok` **而产物一个都没动** ⇒ 必须点破「**跑了没落盘**」（旧写法两句一模一样 ⇒ 分不出「没轮到它」和「跑了没写」）；`error` ⇒ 印 **error** 与它的原因；`skipped` ⇒ 印 skipped 与守卫原因",
+  /picks=ok（产物动了：picks_data\.js、picks_log\.json）/.test(okMoved270) &&
+  /picks=ok 但\*\*产物一个都没动\*\* ⇒ 这一次是\*\*跑了没落盘\*\*/.test(okStuck270) &&
+  /picks=\*\*error\*\*（抓取全部失败\(0只\)）/.test(err270) && /picks=skipped（未到收盘时间）/.test(skip270) && !/跑了没落盘/.test(okMoved270) && !/跑了没落盘/.test(skip270),
+  "ok+动=" + okMoved270.slice(-46) + " ｜ ok+没动=" + okStuck270.slice(-40));
+chk("★ N270 负向（守卫不许空转）：**旧写法**（只印 `status（detail）`、不看 `changed`）喂进同一判据必须判失败；记录里的 `changed` 必须**原样**存下来（模块契约，别在读侧丢）",
+  !/跑了没落盘/.test("（最近一次链跑 2026-09-30T07:10:00.000Z：picks=ok）") &&
+  (() => { const d = fs.mkdtempSync(path.join(TMD255, "loopcal270b-")); CL269.write(d, { at: "x", results: [{ key: "k", status: "ok", changed: ["a.js", "b.js"] }] });
+    const ch = (CL269.stepOf(CL269.read(d), "k") || {}).changed; fs.rmSync(d, { recursive: true, force: true }); return JSON.stringify(ch) === '["a.js","b.js"]'; })(),
+  "旧写法 pred=" + pred270("（最近一次链跑 x：picks=ok）"));
+
 /* ⚠ `H.done()` 会 `process.exit` ⇒ **它必须在本文件最后一句**。本轮实测踩过：N260 那一节被写在它后面 ⇒
  *   三条新守卫**一条都没跑**（套件照样印「✓ 全部通过（58 项）」、exit 0）—— 判它的是 `test_loop_docs.js` §11。 */
 H.done();

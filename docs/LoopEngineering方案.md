@@ -112,7 +112,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | 5 | `flow.unreadable` | data | blocker | 有存档日**读不出来**（JSON 解析失败） | `agent.dossier` |
 | 5b | `flow.archive-missing` | data | warn | 有**整天**没有存档的**交易日**（判据 = `trading_days.coverage`；日历**判不了**的日子不算缺，**无自动动作**：快照只能当天抓，无法追溯重建 ⇒ 只留证） | 无（R6 的老纪律） |
 | 6 | `chain.product-missing` | data | blocker | `STEPS` 里某步的产物一个都不存在 | `data.chain-step:<key>` |
-| 7 | `chain.product-stale` | data | warn | 产物 mtime ≥ 3 天（★ N269：证据里附**最近一次链跑**里这一步的结果 —— 是 SKIP（附它自报的原因）还是 error，此前只能写"循环看不到"） | `data.chain-step:<key>` |
+| 7 | `chain.product-stale` | data | warn | 产物 mtime ≥ 3 天（★ N269：证据里附**最近一次链跑**里这一步的结果 —— 是 SKIP（附它自报的原因）还是 error，此前只能写"循环看不到"；★ N270：那一格还**分类**说清 `ok`+产物动了 / `ok`+**一个都没动**（跑了没落盘）/ error / skipped） | `data.chain-step:<key>` |
 | 8 | `chain.product-ancient` | data | blocker | 产物 mtime ≥ 7 天（链实际上没在跑） | `data.chain-step:<key>` |
 | 9 | `chain.step-lag` | robust | warn | 某步产物落后"最新产物" > 1.5 天 ⇒ 链内有步骤掉队（★ N262：参照点**只取非运行期状态步骤**：`alerts` 的 `alerts_log.json` 由长驻服务随时追加，被排除且逐个点名；★ N267：**收盘窗口没开的步骤不是掉队** —— 声明 `window:"close"` 的 9 步在本地 <15:05 时降为 **info** 且**不发动作**，窗口已开的照旧 warn + 动作） | `data.chain-step:<key>` |
 | 10 | `health.error` | data | blocker | `/api/health` 等级 error（**`freshRequired`**） | 由 health 明细映射（板块陈旧→`data.chain-step:sectors` 等） |
@@ -1120,6 +1120,14 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N270（记录里存了 `changed`（这一次哪些产物真的动了），规则却没读它 ⇒「**跑了没落盘**」被印成「ok」；2026-09-30）**：
+  ① 症状（就在 N269 那行新代码里）：`lastRunNote()` 只印 `status（detail）`，把 `changed` 丢了 ⇒
+  「`ok` 且产物动了（那次真成功）」与「`ok` 而产物**一个都没动**（**跑了没落盘**）」印成**同一句话** —— 而后者正是这三条链规则存在的理由。
+  ② 改法：四态分类 —— `ok`+动了（点名动了哪些）/ `ok`+**一个都没动**（点破「跑了没落盘」）/ `error`（印它自报的原因）/ `skipped`（印守卫原因）；
+  读不到 / 没记录 / 那一步不在结果里 三档照旧（N269）。
+  ③ 判据：`test_loop_calendar.js` §N270（72 → **74 项全通过**）：四种形态逐条 + **负向对照**（旧写法那一行喂进同一判据必须失败）
+  + 模块契约（`changed` 原样存下、读侧不许丢）；真根回归：`picks=skipped（未到收盘时间）` 那行与上一轮**逐字一致**。
+  相邻面全绿（loop 58 / cli 77 / report 111 / ledger_view 100 / round 81 / safety 80）；`lint` ✓ · **`npm run check` 退出码 0**。
 - **N269（链的「这一次跑了什么」此前**只打到服务端 stdout** ⇒ 环路（另一个进程）看不到，三条链规则只能写「是 SKIP 还是跑了没落盘，循环看不到」；2026-09-30）**：
   ① 症状（本轮起点）：`picks_data.js` 已 **3.35 天**没更新、而 `picks_log.json` 1.75 天前还更新过（"这一步跑了一半"）——
   `chain.product-stale` 的读数已经说了"查该步的**落盘/导出**那一段"，但**是 SKIP 了还是 error 了，谁也说不清**：

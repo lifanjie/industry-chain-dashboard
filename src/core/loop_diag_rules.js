@@ -19,7 +19,9 @@ const { healthActions, gateActions } = require("./loop_diag_actions.js");
 /* ★ N269：**最近一次链跑的结果**（`close_chain` 现在把它落盘给环路读）—— 此前链的 SKIP/error 只打到服务端 stdout、环路看不到。 */
 const CL = require("./chain_run_log.js");
 /** ★ N269：这些步骤在**最近一次链跑**里各是什么结果。链的三条规则此前只能写「是 SKIP 还是跑了没落盘，循环看不到」，
- *  现在读得到就说出来；**读不到（没记录 / 判不了）也照实说** —— 「没有记录」**不许**当成「没跑过」。最多点 3 个，其余报数。 */
+ *  现在读得到就说出来；**读不到（没记录 / 判不了）也照实说** —— 「没有记录」**不许**当成「没跑过」。最多点 3 个，其余报数。
+ *  ★ N270：**`changed` 也要印**（记录里有、上一版却没读）：`ok` 而产物**一个都没动** = **跑了没落盘**，
+ *  与 `ok` 且产物动了（那次真成功了）、`error`（真报错）、`skipped`（没轮到它）是**四种不同的事**，不许都印成一句 status。 */
 function lastRunNote(obs, keys) {
   const ks = (keys || []).filter(Boolean);
   if (!ks.length) return "";
@@ -28,7 +30,14 @@ function lastRunNote(obs, keys) {
   if (!rl.exists) return "（⚠ 最近一次链跑的记录**不存在** ⇒ 这**不是**「没跑过」的判据，是**没有记录**：先真跑一次 `node src/server/close_chain.js --only=" + ks[0] + "` 再看）";
   const hit = ks.map(k => ({ k: k, s: CL.stepOf(rl, k) })).filter(x => x.s), miss = ks.filter(k => !CL.stepOf(rl, k));
   if (!hit.length) return "（最近一次链跑（" + (rl.at || "?") + "）的结果里**没有这些步骤** ⇒ 那一次没轮到它们）";
-  return "（最近一次链跑 " + (rl.at || "?") + "：" + hit.slice(0, 3).map(x => x.k + "=" + (x.s.status || "?") + (x.s.detail ? "（" + x.s.detail + "）" : "")).join(" · ") +
+  const fmt = (x) => {
+    const s = x.s, ch = s.changed || [];
+    if (s.status === "error") return x.k + "=**error**（" + (s.detail || "没记原因") + "）";
+    if (s.status === "ok" && !ch.length) return x.k + "=ok 但**产物一个都没动** ⇒ 这一次是**跑了没落盘**";
+    if (s.status === "ok") return x.k + "=ok（产物动了：" + ch.join("、") + "）";
+    return x.k + (s.status === "skipped" ? "=skipped" : "=" + (s.status || "?")) + (s.detail ? "（" + s.detail + "）" : "");
+  };
+  return "（最近一次链跑 " + (rl.at || "?") + "：" + hit.slice(0, 3).map(fmt).join(" · ") +
     (hit.length > 3 ? " · …另有 " + (hit.length - 3) + " 步" : "") + (miss.length ? " · 另有 " + miss.length + " 步不在那次结果里" : "") + "）";
 }
 
