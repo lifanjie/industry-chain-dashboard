@@ -638,6 +638,19 @@ chk("★ N267：本地 **10:00**（窗口没开）+ 两个 `window:\"close\"` �
 chk("★ N267：**没有窗口**的步骤落后（10:00）⇒ 照旧 **warn** 且给它动作（不许借这次降档把整条规则关掉）",
   nowin267.level === "warn" && nowin267.actions.some(a => a.args.step === "z") && !/在等窗口/.test(nowin267.title),
   "无窗口步落后 ⇒ " + nowin267.level + " / " + JSON.stringify(nowin267.actions.map(a => a.args.step)));
+/* ★ N286：**「在等窗口」有个隐含前提：链真的会被触发** —— 而链的触发挂在「**快照成功后**」（`server.js` 的 `onAfterSave`）。
+ *   实测 2026-09-30 14:05–14:55：快照 90 分钟全失败、服务日志里 `[快照后] 收盘链完成` **0 次**，环路却只写
+ *   「8 个步骤**在等窗口** ⇒ 不是掉队」⇒ 读的人会以为"过了 15:05 自己就好"（那天上游冷却到 **15:44**）。 */
+const COOL286 = { level: "error", headline: "x", items: [{ level: "warn", text: "东财限流：本轮快照已止损（约 107 分钟后重试）" }] };
+const s286 = (o, h) => DG.diagnose(F.dayObs({ products: o, health: h }), F.CTX_OK).issues.filter(i => i.id === "chain.step-lag")[0];
+const cool286 = s286(obs267(10, ["bars", "cyq"]), COOL286), quiet286 = s286(obs267(10, ["bars", "cyq"]), null);
+chk("★ N286：健康面报**上游冷却/抓取失败** ⇒ `chain.step-lag` 的证据必须补一句「**在等窗口 ≠ 会自己好**」（链只在**快照成功后**被触发）；**没有**这类字眼时一个字都不许加（判据不是每轮印）",
+  /在等窗口 ≠ 会自己好/.test(cool286.evidence) && /快照成功后/.test(cool286.evidence) && /在等窗口/.test(cool286.evidence) &&
+  !/在等窗口 ≠ 会自己好/.test(quiet286.evidence) && /在等窗口/.test(quiet286.evidence),
+  "有冷却 ⇒ 注记=" + /在等窗口 ≠ 会自己好/.test(cool286.evidence) + " ｜ 无冷却 ⇒ 注记=" + /在等窗口 ≠ 会自己好/.test(quiet286.evidence));
+chk("★ N286 反向（不许借这次改动把判据关掉）：窗口**已开**的真掉队 + 同一份冷却事实 ⇒ 仍 **warn**、两个动作照发，注记照给（「在等窗口」与「真掉队」两种情况都要说那句）",
+  obs267(16, ["bars", "cyq"]).laggingPending.length === 0 && (() => { const w = s286(obs267(16, ["bars", "cyq"]), COOL286); return w.level === "warn" && w.actions.length === 2 && w.actions.every(a => a.action === "data.chain-step") && /在等窗口 ≠ 会自己好/.test(w.evidence); })(),
+  (() => { const w = s286(obs267(16, ["bars", "cyq"]), COOL286); return "16:00+冷却 ⇒ " + w.level + " / " + w.actions.length + " 个动作 / 注记=" + /在等窗口 ≠ 会自己好/.test(w.evidence); })());
 chk("★ N267（声明与守卫**不许漂**）：声明的每一步的模块**（含 require 闭包）**必须真含「未到收盘时间」那句（`picks` 的守卫在 `picks_build.js`、不在 `picks_core.js`）；反过来，**自己模块里**含该守卫的步骤必须都在声明集里（`alerts` 的闭包也能扫到 `picks_build`，所以反向只看**自己的模块**，不误报）",
   (() => {
     const scan = (file, depth, own, seen) => {
@@ -693,8 +706,11 @@ const child269 = "const CC=require(" + JSON.stringify(P("src", "server", "close_
   "CC.run(process.env.DSH269_DIR,{only:'history',log:function(){}}).then(function(r){process.exit(r.counts.error?1:0);},function(){process.exit(2);});";
 const run269 = require("child_process").spawnSync(process.execPath, ["-e", child269], { encoding: "utf8", timeout: 120000, env: Object.assign({}, process.env, { DSH269_DIR: tmp269 }) });
 const rl269 = CL269.read(tmp269), hist269 = CL269.stepOf(rl269, "history");
-chk("★ N269（端到端，真跑一次链）：`close_chain.run()` 跑完必须把结果落盘（含它自报的 `status` 与 `detail`）—— 这一步是 `history`，盘中自报 `skipped / 未到收盘时间`；且**真数据根**那份记录一个字节都没被这次临时跑动过",
-  run269.status === 0 && !!hist269 && hist269.status === "skipped" && /未到收盘时间/.test(hist269.detail) && !!rl269.counts &&
+/* ⚠ ★ N286：**判据不许把"某个时刻的 SKIP 原因"写死** —— 旧断言要求 `detail` 里必有「未到收盘时间」（盘中成立），
+ *   而过 15:05 后这一步在临时根里换了原因（`history/ 无可用存档`）⇒ 15:05 之后必红（实测 2026-10-01 15:08：本套件红 1 项 ⇒ 三态同红 ⇒ 整门红）。 */
+const ok269 = (h) => !!h && h.status === "skipped" && /未到收盘时间|无可用存档/.test(String(h.detail));
+chk("★ N269（端到端，真跑一次链）：`close_chain.run()` 跑完必须把结果落盘（含它自报的 `status` 与 `detail`）—— `history` 在临时根里必然 SKIP，**原因随时钟变**（窗口没开 ⇒ `未到收盘时间`；窗口开了 ⇒ `history/ 无可用存档`）⇒ 只认「skipped + 原因在已知集合里」（写死某一时刻的写法 15:05 之后必红）；且**真数据根**那份记录一个字节都没被这次临时跑动过",
+  run269.status === 0 && ok269(hist269) && !!rl269.counts && !ok269({ status: "skipped", detail: "走了" }) && !ok269({ status: "skipped", detail: "" }) && !ok269({ status: "ok", detail: "未到收盘时间" }) &&
   (() => { try { return fs.statSync(realRec269).mtimeMs; } catch (e) { return null; } })() === realBefore269,
   "history=" + JSON.stringify(hist269) + " · counts=" + JSON.stringify(rl269.counts) + " · 真根记录 mtime 不变=" + (realBefore269 === null ? "（真根本来没有那份记录，现在也没有）" : "是"));
 const obs269 = (dir) => F.dayObs({ dir: dir, products: Object.assign({}, F.dayObs().products, { stale: ["picks"], items: [{ key: "picks", label: "选股连榜", products: ["picks_data.js"], missing: [], newest: F.NOW - 3 * F.DAY, oldestKey: "picks_data.js", ageDays: 3.4, lagDays: 0 }] }) });

@@ -77,8 +77,19 @@ const healthLinkNote = (obs) => {
   if (s && s.alive === false) return "（⚠ 本机 pid " + (s.pid || "?") + " **探活=已停** ⇒ 「服务可能已停止」这句**成立**：先把它起起来（`systemctl restart dashboard` 或 `node server.js`））";
   return "（⚠ 服务进程**这一轮判不了**（没读到启动记录 / pid）⇒ 「服务可能已停止」这句**既没被证实也没被否证**，别当成结论）";
 };
-/* 非交易日快照（`nonTrade` 由 loop_observe.dayStats 判：存档自标 `nonTrade` 或自报 date 早于文件名） */
-const isNonTrade = (obs) => !!(obs.flowLatest && obs.flowLatest.nonTrade);
+/** ★ N286：**"在等窗口" 有个隐含前提：链真的会被触发** —— 而链的触发挂在**外部条件**上：服务是「**快照成功后**跑一遍
+ *  收盘链」（`server.js` 的 `onAfterSave`）。上游冷却 / 快照全失败时它**一次都不会触发** —— 实测 2026-09-30
+ *  14:05–14:55：快照 90 分钟全失败、服务日志里 `[快照后] 收盘链完成` **0 次**，而环路照旧只写「8 个步骤**在等窗口** ⇒ 不是掉队」
+ *  ⇒ 读的人会以为"过了 15:05 自己就好"，实际要等**上游恢复**（当天冷却到 15:44）。
+ *  ⇒ 健康面出现「冷却 / 限流 / 熔断 / 抓取失败 / 未取到」这类字眼时，把这句话补成「**在等窗口 ≠ 会自己好**」。
+ *  **唯一实现**：规则证据尾巴调它；**没有这类字眼时返回空串**（不许每轮印噪声）。 */
+const snapBlockedNote = (obs) => {
+  const w = (obs || {}).health, hit = ((w && w.items) || []).map(x => String((x && x.text) || "")).filter(t => /冷却|限流|熔断|抓取全部失败|抓取失败|未取到/.test(t));
+  if (!hit.length) return "";
+  return "（⚠ **在等窗口 ≠ 会自己好**：链的触发挂在「**快照成功后**」（服务端 `onAfterSave`）—— 健康面现在报的是「" +
+    hit[0].slice(0, 40) + "」⇒ 上游恢复前**一次都不会触发**，等到 15:05 也不会自己好 ⇒ 看健康面的冷却结束时间、或人工补跑（R6：别为此反复打上游））";
+};
+/* 非交易日快照（`nonTrade` 由 loop_observe.dayStats 判：存档自标 `nonTrade` 或自报 date 早于文件名） */const isNonTrade = (obs) => !!(obs.flowLatest && obs.flowLatest.nonTrade);
 /** ★ N213：`flow.carried` 的**判据分档** —— 日历说它是交易日 / 日历说是非交易日 / **日历只判不了、
  *  靠存档自标** / **两边都判不了**。第三、四类最容易说错话：`trading_days.nonTradeOf()` 在"日历知识边界
  *  之外"（实测：日历末日 `2026-09-28` 而存档是 `20260929`）返回 `{nonTrade:存档自标, src:"日历不可用 ⇒ …"}`，
@@ -133,4 +144,4 @@ function missingOldEvidence(obs) {
     : " —— 占比 <5% 且 <20 只 ⇒ 与「最近缺口」同一口径：**不打上游**（R6：越重试越封），停牌票 backfill 也补不到 ⇒ 只留证");
 }
 
-module.exports = { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowSourceTruth, partialProducts, liveNote, lagPending, healthLinkNote, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel };
+module.exports = { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowSourceTruth, partialProducts, liveNote, lagPending, snapBlockedNote, healthLinkNote, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel };

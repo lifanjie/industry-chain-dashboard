@@ -11,7 +11,7 @@
  * ==========================================================================*/
 "use strict";
 /* ★ N122：规则用的叶子小工具的唯一实现在 `loop_diag_conds.js`（这里只 require 回来用）。 */
-const { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowSourceTruth, partialProducts, liveNote, lagPending, healthLinkNote, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel } = require("./loop_diag_conds.js");
+const { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowSourceTruth, partialProducts, liveNote, lagPending, snapBlockedNote, healthLinkNote, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel } = require("./loop_diag_conds.js");
 /* ★ N115：探活结果的**唯一文案源**在 `loop_health.js`。 */
 const { healthProbeText } = require("./loop_health.js");
 /* ★ N131：动作面（明细 → 白名单动作 id 的翻译）在 `loop_diag_actions.js`。 */
@@ -205,7 +205,7 @@ const RULES = [
       const it = stepOf(obs, k);
       return stepLabel(obs, k) + " 落后 " + it.lagDays + " 天（最新**链**产物来自 " + obs.products.newestKey + "）" +
         (lagPending(obs).indexOf(k) >= 0 ? "（**在等窗口**：这一步的守卫要求本地 ≥15:05 ⇒ 服务每 5 分钟触发的链**不会让它动**，`未到收盘时间` 秒过 —— **不是掉队**）" : "");
-    }).join("、") + ((obs.products.live || []).length ? "（⚠ 参照点**已排除 " + obs.products.live.length + " 个运行期状态步骤**：" + obs.products.live.join("、") + " —— 它们的产物由**长驻服务随时追加**，不代表「链跑到哪一步」）" : "") + lastRunNote(obs, obs.products.lagging) + " —— 这个判据与周末/节假日无关，专抓「链跑过了、但**这一步没跟上**」；⚠ 「被守卫 SKIP」还是「跑了没落盘」**现在先看** `chain_last_run.json`（上面那句就是它；N269/N270）—— 只有那份**读不到 / 没有这一步**时，才退回「观测面只有产物 mtime ⇒ 循环**看不到**」",   /* ★ N269：`lastRunNote` 把「看不到」的那一半补上；★ N277：尾巴那句**必须跟着改口** —— 否则同一条证据前脚给结果、后脚说"看不到" */
+    }).join("、") + ((obs.products.live || []).length ? "（⚠ 参照点**已排除 " + obs.products.live.length + " 个运行期状态步骤**：" + obs.products.live.join("、") + " —— 它们的产物由**长驻服务随时追加**，不代表「链跑到哪一步」）" : "") + lastRunNote(obs, obs.products.lagging) + snapBlockedNote(obs) + " —— 这个判据与周末/节假日无关，专抓「链跑过了、但**这一步没跟上**」；⚠ 「被守卫 SKIP」还是「跑了没落盘」**现在先看** `chain_last_run.json`（上面那句就是它；N269/N270）—— 只有那份**读不到 / 没有这一步**时，才退回「观测面只有产物 mtime ⇒ 循环**看不到**」",   /* ★ N269：`lastRunNote` 把「看不到」的那一半补上；★ N277：尾巴那句**必须跟着改口**；★ N286：**有在等窗口的步骤**时，若健康面报上游冷却/抓取失败，必须补一句「在等窗口 ≠ 会自己好」（链只在**快照成功后**被触发） */
     actions: (obs) => obs.products.lagging.filter(k => lagPending(obs).indexOf(k) < 0).map(k => ({ action: "data.chain-step", args: { step: k },
       why: "掉队：该步最新产物落后全场最新产物 " + (stepOf(obs, k).lagDays) + " 天（**窗口已开**：本地 ≥15:05）⇒ 重跑该步（跑完看产物有没有变新；链跑记录里一般也带着这一步的结果，见台账证据 —— 记录没有时才是「循环看不到」）" }))
   },

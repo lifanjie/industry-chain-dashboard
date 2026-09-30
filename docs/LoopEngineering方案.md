@@ -114,7 +114,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | 6 | `chain.product-missing` | data | blocker | `STEPS` 里某步的产物一个都不存在（★ N277：证据与动作 `why` 必须点明「**先看** `chain_last_run.json` 里这一步的 status/detail；只有那份**读不到 / 没有这一步**时才叫『循环看不到』」） | `data.chain-step:<key>` |
 | 7 | `chain.product-stale` | data | warn | 产物 mtime ≥ 3 天（★ N269：证据里附**最近一次链跑**里这一步的结果 —— 是 SKIP（附它自报的原因）还是 error，此前只能写"循环看不到"；★ N270：那一格还**分类**说清 `ok`+产物动了 / `ok`+**一个都没动**（跑了没落盘）/ error / skipped） | `data.chain-step:<key>` |
 | 8 | `chain.product-ancient` | data | blocker | 产物 mtime ≥ 7 天（链实际上没在跑） | `data.chain-step:<key>` |
-| 9 | `chain.step-lag` | robust | warn | 某步产物落后"最新产物" > 1.5 天 ⇒ 链内有步骤掉队（★ N262：参照点**只取非运行期状态步骤**：`alerts` 的 `alerts_log.json` 由长驻服务随时追加，被排除且逐个点名；★ N267：**收盘窗口没开的步骤不是掉队** —— 声明 `window:"close"` 的 9 步在本地 <15:05 时降为 **info** 且**不发动作**，窗口已开的照旧 warn + 动作；★ N277：证据尾与动作 `why` 也必须改口 —— 先看 `chain_last_run.json`，只有读不到/没有这一步时才退回「循环看不到」） | `data.chain-step:<key>` |
+| 9 | `chain.step-lag` | robust | warn | 某步产物落后"最新产物" > 1.5 天 ⇒ 链内有步骤掉队（★ N262：参照点**只取非运行期状态步骤**：`alerts` 的 `alerts_log.json` 由长驻服务随时追加，被排除且逐个点名；★ N267：**收盘窗口没开的步骤不是掉队** —— 声明 `window:"close"` 的 9 步在本地 <15:05 时降为 **info** 且**不发动作**，窗口已开的照旧 warn + 动作；★ N277：证据尾与动作 `why` 也必须改口 —— 先看 `chain_last_run.json`，只有读不到/没有这一步时才退回「循环看不到」；★ N286：证据尾还要挂 `snapBlockedNote()` —— 健康面报上游冷却/抓取失败时明说「**在等窗口 ≠ 会自己好**」（链只在**快照成功后**被触发，`server.js` 的 `onAfterSave`）） | `data.chain-step:<key>` |
 | 10 | `health.error` | data | blocker | `/api/health` 等级 error（**`freshRequired`**） | 由 health 明细映射（板块陈旧→`data.chain-step:sectors` 等） |
 | 11 | `health.warn` | data | warn | 等级 warn（含 `boardsStale` / 腾讯降级源 / 两融复核不一致）（**`freshRequired`**） | 同上 |
 | 12 | `health.unobserved` | robust | info | 本轮没取到 `/api/health` | 无（**不猜等级**）；N32：说明里必须给出**点亮方式**，否则这条告警不可行动 |
@@ -1157,6 +1157,21 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N286（「在等窗口 ⇒ 不是掉队」有个隐含前提：链真的会被触发 —— 而链只在**快照成功后**跑；2026-10-01）**：
+  ① 实测：14:5x 的 `chain.step-lag` 写「8 步在等窗口（≥15:05 才轮得到）⇒ **不是掉队**」，让人以为"过了 15:05 自己就好"；
+  而同一时刻服务日志近 90 分钟每轮都是「东财冷却中（至本地 **15:44**）⇒ 本轮跳过」、`[快照后] 收盘链完成` **0 次**，
+  `server.js:1323` 的 `onAfterSave: function () { runChain("快照后"); }` 说明**链的触发挂在"快照成功"上**。
+  （`lagPending` 的注释里早就写着"每 5 分钟（**快照成功后**）"，**但证据文本没有这半句** ⇒ 读数与事实相反。）
+  ② 修法：`loop_diag_conds.snapBlockedNote(obs)`（唯一实现）—— 健康面 items 命中「冷却/限流/熔断/抓取（全部）失败/未取到」时补一句
+  「**在等窗口 ≠ 会自己好**：链的触发挂在「快照成功后」（服务端 `onAfterSave`）⇒ 上游恢复前一次都不会触发…看冷却结束时间、或人工补跑（R6）」；
+  **没命中时返回空串**（不许每轮印）。`chain.step-lag` 证据尾挂上它（「在等窗口」与「真掉队」两档都要说）。
+  ③ 判据：`test_loop_calendar.js` 78 → **80 项全通过**（有冷却 ⇒ 注记在 / 没有 ⇒ 一个字都不加 + 原来那句照旧在；**反向**：窗口已开 + 冷却 ⇒ 仍 warn、**2 个动作照发**、注记照给）。
+  ④ 生产确认：真根 `--dry --json` 的 `chain.step-lag` 证据 **1559** 字符、第 **1246** 位起就是这句，并点名当前那条真事实（东财限流、已降级腾讯 929 只）。
+  ⑤ **同轮第二个（更贵的）**：修完上面那条跑全门 ⇒ `test_data_state_counts.js` 报 `test_loop_calendar.js` **三态同红**；单跑（**15:08**）红 1 项 ——
+  `★ N269（端到端）`把 `history` 的 SKIP 原因写死成「未到收盘时间」，而**过 15:05** 后同一个临时根换成了「无可用存档」⇒ **每天 15:05 之后整门红**
+  （该套件在 `check`/`assert-counts`/`ci.sh` 三处都跑；环路 R3 会把那段时间的好代码回滚 —— 我此前每轮都在 15:05 前跑，所以一直没撞上）。
+  修法：`ok269()` = `skipped` + 原因在**已知集合**里（`未到收盘时间|无可用存档`），并加三条负向（未知原因/空原因/状态不符）⇒ 修后本套件 **80 项**、
+  `test_data_state_counts` **24 项**、全门绿。⚠ 该套件因此**到 800 行硬上限**，下次改它先拆。
 - **N285（审计那条高位红线只被"盖了两半"：旗标用假 run 钉、解析器喂合成串 —— 没有一条真的起 git；2026-10-01）**：
   ① 动因：本轮先手工复核过一遍（真中文名文件 ⇒ `status()` 给出原样路径、逐条 `existsSync` 为真 ⇒ A4 确实已修），
   但两次手工探针各有代价（签名传错一次；**两次都把未跟踪文件留在了真仓库里**）⇒ 这条红线该有**常驻门**，不该靠"下次再手工验"。
