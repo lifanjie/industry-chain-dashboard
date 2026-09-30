@@ -804,3 +804,23 @@ O5 把四个**已预注册**的规则候选（`pmom`·`auto/mr1/mom14`·中线 `
   `lint`（6 条，`picks_env.js` 291 行 = 基线 286 + 容差上限）· **全套 `test_picks.js` ✓752 / ✗0**（≈28 分钟，
   收尾跑；上一轮瘦身之后同样是 752 —— 说明本轮改的是**判据来源**而不是读数）· `acceptance` ✓16 ·
   `test_constraints` ✓107 · `data_state_counts` ✓25 · `constraints --check` · `check_requires` ✓ · `pack_deploy --check` ✓。
+
+## 五百一十四、给「拿日期当判据」上全局棘轮：新增必须登记理由（N320）（2026-10-01）
+
+**触发**：目标第 11 轮。上一轮（N319）那个漏网之鱼（`picks_env.breadthAt` 自己写 `snapDay === barDay`）是
+**顺着线人工扫**出来的 ⇒ 说明**机器没在看**：既有静态守卫只点了三个调用点
+（`signals_core.volBreak` / `lsState` + `alerts_core.prevAvgVol`）与两个文件（`signals_core` / `alerts_core`）。
+
+- 做法：把判据升成**全 `src/` 扫描**（剥注释后，一行里同时出现 `===`/`!==` 与**两个**「日」类标识符即命中），
+  并给命中的文件建**登记表**（每条写清"它为什么有权这么写"）⇒ **新增文件立刻红**，必须登记理由；
+  **反向也钉着**（登记表里的文件不再命中 ⇒ 也报"名单要同步"），防止登记表烂成假话。
+- 实测命中 **8 个文件 / 9 行**：`signals_core`（唯一实现）· `picks_env`（★ N319：判据是 `snapHasNewQuote`，日期只用来限定
+  同一交易日）· `history_core`（存档按日期去重）· `picks_build`（日志同日去重）· `picks_cli`（走查按 date+variant 去重）·
+  `futures_bars_fetch`（**期货侧**口径，与 A 股日线不是同一条）· `news_archive`（按日期筛消息面）·
+  `trading_days`（**交易日历的唯一实现**）。
+- 判据（`test/test_badge_clock.js` §8，新增 2 条）：① 命中文件集合必须逐字等于登记表；② 负向：合成源码
+  `lastBarDay === today` 必须命中、普通话句必须不命中。套件 **31 → 33 项**，两态 33/33。
+- 门禁（本轮**只动测试**，`src/` 一行未改 ⇒ 上一轮的 `test_picks.js` ✓752/✗0 仍代表当前代码）：
+  `test_badge_clock` ✓33 · `data_state_counts` ✓25 · `test_dashboard` ✓542（它自己那条更窄的守卫照旧）·
+  `acceptance` ✓16 · `test_constraints` ✓107 · `lint`（6 条）· `constraints --check` · `check_requires` ✓ ·
+  `pack_deploy --check` ✓。

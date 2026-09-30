@@ -276,6 +276,45 @@ section("7. 方向层 `breadthAt` 的「当日」判据（★ N319）：不许�
     nb ? JSON.stringify({ day: nb.snapDay, bar: nb.barDay, same: nb.snapSameDay, new: nb.snapNewQuote }) : "night_data.js 未生成");
 })();
 
+/* ── ⑧ 全局棘轮：拿日期当判据的写法只许在已登记的文件里 ─────────────────── */
+section("8. 「拿日期当判据」的全局棘轮（★ N320）：新出现的必须登记理由（N319 那个漏网之鱼就是它的护栏）");
+(function () {
+  const files = [];
+  (function walk(d) { fs.readdirSync(d, { withFileTypes: true }).forEach(e => { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (e.name.endsWith(".js")) files.push(p); }); })(path.join(ROOT, "src"));
+  /* 判据（有意保守）：一行里同时出现 `===`/`!==` 与**两个**「日」类标识符。剥注释后再判。 */
+  const DAYISH = "(?:snapDay|barDay|lastBarDay|lastBar|lastDate|todayDash|todayStr|ymdLocal|ld|td|today|date)";
+  const CMP = new RegExp("\\b" + DAYISH + "\\b[^\\n]*?(?:===|!==)[^\\n]*?\\b" + DAYISH + "\\b");
+  const ALLOW = {
+    "src/core/signals_core.js": "「当日是否已在日线里」的**唯一实现**（`liveBarState` 的 sameDay 短路）",
+    "src/core/picks_env.js": "★ N319：方向层也判它，但**判据是 `snapHasNewQuote`**；这里的日期比较只用来限定「同一交易日」",
+    "src/core/history_core.js": "多日存档按日期去重 / 判「两个存档日相同」—— 与日线口径无关",
+    "src/core/picks_build.js": "日志追加前查「该日是否已写」—— 与日线口径无关",
+    "src/core/picks_cli.js": "走查评估按 (date, variant) 去重 —— 与日线口径无关",
+    "src/fetch/futures_bars_fetch.js": "期货侧「末根是否已是目标日」—— 与 A 股日线**不是同一条口径**（期货含夜盘，理由在它自己那段注释里）",
+    "src/fetch/news_archive.js": "按日期筛消息面存档 —— 与日线口径无关",
+    "src/shared/trading_days.js": "**交易日历的唯一实现**（有权判「快照日 ≠ 目标日」）"
+  };
+  const hits = {};
+  files.forEach(f => {
+    const rel = path.relative(ROOT, f).replace(/\\/g, "/");
+    let inBlock = false;
+    fs.readFileSync(f, "utf8").split("\n").forEach(l => {
+      const s = l.replace(/\/\/.*$/, "");
+      if (/\/\*/.test(s)) inBlock = true;
+      if (inBlock) { if (/\*\//.test(s)) inBlock = false; return; }
+      if (CMP.test(s)) hits[rel] = (hits[rel] || 0) + 1;
+    });
+  });
+  const got = Object.keys(hits).sort(), want = Object.keys(ALLOW).sort();
+  const unknown = got.filter(f => want.indexOf(f) < 0), gone = want.filter(f => got.indexOf(f) < 0);
+  chk("★ N320：全 `src/` 里「拿日期当判据」的行只许出现在**已登记**的 " + want.length + " 个文件里（新增必须登记理由；★ N319 的 `picks_env.js` 当年就是这类漏网之鱼）",
+    unknown.length === 0 && gone.length === 0,
+    "命中 " + got.length + " 个文件" + (unknown.length ? " ⚠ 未登记：" + unknown.join("、") : "") + (gone.length ? " ⚠ 已消失（名单要同步）：" + gone.join("、") : "") +
+    " ｜ " + got.map(k => k.split("/").pop() + "×" + hits[k]).join(" · "));
+  chk("★ N320 负向（守卫不许空转）：同一判据喂合成源码 —— 「`lastBarDay === today`」必须命中、普通话句必须不命中",
+    CMP.test("if (lastBarDay === today) {") && !CMP.test("const n = 1; // 今天不动"), "合成命中=" + CMP.test("if (lastBarDay === today) {"));
+})();
+
 console.log("\n" + "=".repeat(56));
 console.log(fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 全部通过（" + pass + " 项）");
 if (fail) { console.log("失败项：\n  - " + failures.join("\n  - ")); process.exit(1); }
