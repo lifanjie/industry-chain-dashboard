@@ -20,6 +20,7 @@ const path = require("path");
 const DIR = DATA;   /* 工程化 P4：DIR 的语义是「数据/台账目录」；代码一律走 require 相对路径 */
 const sinaFlow = require("../shared/sina_flow.js");   /* 新浪日级资金流的唯一实现（URL 参数/取数/缓存） */
 const backoff = require("../shared/upstream_backoff.js");   /* 上游限流「止损 + 指数退避」的唯一实现 */
+const sched = require("./snapshot_schedule.js");   /* ★ N287：「该不该自动快照一次」的唯一实现（含**收盘后补一次**） */
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36";
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const read = p => fs.readFileSync(path.join(DIR, p), "utf8");
@@ -553,7 +554,7 @@ function startServerSnapshot(opts) {
   const log = (...a) => { if (!silent) console.log(...a); };
 
   let running = false;
-  let snapshotting = false;
+  let snapshotting = false, lastPostCloseDay = null;   /* ★ N287：收盘后补一次 —— 记住"哪一天已补过"（判定见 snapshot_schedule.js） */
   async function doSnapshot(reason) {
     if (snapshotting) return;
     snapshotting = true;
@@ -575,12 +576,12 @@ function startServerSnapshot(opts) {
 
   // 服务启动立即快照一次（不受交易时段限制：便于验证 + 非交易时段也留当日底稿）
   setTimeout(() => doSnapshot("服务启动"), 3000);
-  // 之后仅在交易时段按周期快照
+  // ★ N287：交易时段外**收盘后还补一次**（15:05–15:59，一天一次）—— 否则 9 个收盘步骤当天一次都不跑：tick 相位跟着启动时刻走，只有启动分钟 ≡0 (mod 5) 才恰好命中 15:05（实测起于 15:04:29 ⇒ 68 次 tick 全落在 :0x:30、8 次链跑全是「成功 3 / 跳过 10」）
   setInterval(() => {
-    const now = new Date();
-    if (inTradingWindow(now)) doSnapshot("定时");
+    const due = sched.dueSnapshot(new Date(), { inWindow: inTradingWindow, lastPostCloseDay: lastPostCloseDay });
+    if (due) { if (due.day) lastPostCloseDay = due.day; doSnapshot(due.kind === "in-session" ? "定时" : "收盘后补一次"); }
   }, intervalMin * 60 * 1000);
-  log("[snapshot] 已启动：交易时段每 " + intervalMin + " 分钟自动快照 → " + dir);
+  log("[snapshot] 已启动：交易时段每 " + intervalMin + " 分钟自动快照，收盘后（15:05–15:59）补一次 → " + dir);
   return { doSnapshot };
 }
 

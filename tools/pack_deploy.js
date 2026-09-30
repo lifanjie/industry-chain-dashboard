@@ -42,7 +42,7 @@ const SLIM = HAS("--slim");
 /* ① 后端运行必需 */
 const BACKEND = [
   "server.js", "src/server/auth_core.js", "src/server/auth_sessions.js", "src/server/alerts_server.js", "src/server/push_core.js",
-  "src/server/snapshot_core.js", "src/server/snapshot.js", "src/fetch/character.js", "src/fetch/character_fetch.js",
+  "src/server/snapshot_core.js", "src/server/snapshot_schedule.js", "src/server/snapshot.js", "src/fetch/character.js", "src/fetch/character_fetch.js",
   "src/fetch/bars_fetch.js", "src/fetch/bars_len.js", "src/fetch/events_fetch.js", "src/fetch/fetch_fin.js",
   /* 指数日线抓取：选股面板的**大盘基准**（此前全项目一个指数都没有，只有"池内相对"超额） */
   "src/fetch/index_fetch.js",

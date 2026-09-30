@@ -948,6 +948,22 @@ section("8d. 数据健康判定");
     chk("★ 收盘链的两条触发都在（快照后 / 启动补算）",
       /onAfterSave:\s*function\s*\(\)\s*\{\s*runChain\("快照后"\)/.test(srv) &&
       /setTimeout\(function\s*\(\)\s*\{\s*runChain\("启动补算"\)/.test(srv));
+    /* ★ N287：**"收盘后有人触发"是个被打破的前提** —— 周期快照的旧守卫是 `inTradingWindow()`（09:25–15:05，含 15:05 那一分钟），
+     *   而 `setInterval(5min)` 的相位跟着**服务启动时刻**走 ⇒ 只有启动分钟 ≡0 (mod 5) 才会恰好命中 15:05 那一分钟。
+     *   实测 2026-09-30：服务起于 15:04:29 ⇒ 日志 **68 次** `行情快照开始(定时)` 的分钟 **mod 5 全是 4**、
+     *   **8 次** `收盘链完成` 全是「成功 3 / 跳过 10」（只有三个无窗口守卫的步骤跑）⇒ 9 个收盘步骤的产物停在 **1.9 天**前，
+     *   而 `server.js` 的注释还写着「收盘后的第一次触发才真正干活」。⇒ 抽 `snapshot_schedule.dueSnapshot()`（唯一实现）加**收盘后补一次**。 */
+    const SCH287 = require(path.join(DIR, "src", "server", "snapshot_schedule.js"));
+    const SC287 = require(path.join(DIR, "src", "server", "snapshot_core.js"));
+    const at287 = (h, m, day) => new Date(2026, 8, day || 30, h, m, 30);
+    const due287 = (h, m, last, day) => SCH287.dueSnapshot(at287(h, m, day), { inWindow: SC287.inTradingWindow, lastPostCloseDay: last || null });
+    const sc287 = fs.readFileSync(path.join(DIR, "src", "server", "snapshot_core.js"), "utf8");
+    chk("★ N287：`dueSnapshot()` 的判定表 —— 交易时段内照旧「定时」；**15:05–15:59 补一次**（且一天只补一次）；夜里/周末/已补过都不许补；而**旧判据**（只认 `inTradingWindow`）在 15:06 恒为 false（= 收盘后永不触发链，这就是实测那个 1.9 天）",
+      due287(10, 0).kind === "in-session" && due287(15, 4).kind === "in-session" && due287(15, 5).kind === "in-session" &&
+      due287(15, 6).kind === "post-close" && due287(15, 6).day === "2026-9-30" && due287(15, 6, "2026-9-30") === null &&
+      due287(20, 0) === null && due287(15, 6, null, 27) === null && SC287.inTradingWindow(at287(15, 6)) === false &&
+      /sched\.dueSnapshot\(/.test(sc287) && /收盘后补一次/.test(sc287) && /snapshot_schedule\.js/.test(sc287),
+      "15:04 ⇒ " + due287(15, 4).kind + " · 15:06 ⇒ " + JSON.stringify(due287(15, 6)) + " · 15:06 已补过 ⇒ " + JSON.stringify(due287(15, 6, "2026-9-30")) + " · 20:00 ⇒ " + JSON.stringify(due287(20, 0)) + " · 周六 ⇒ " + JSON.stringify(due287(15, 6, null, 27)));
     chk("★ close_chain 有并发锁（上一轮没跑完就跳过本次触发，避免异步步骤互相赛跑）",
       /let RUNNING = false/.test(fs.readFileSync(path.join(DIR, "src", "server", "close_chain.js"), "utf8")) &&
       /上一轮收盘链仍在运行/.test(fs.readFileSync(path.join(DIR, "src", "server", "close_chain.js"), "utf8")));
