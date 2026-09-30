@@ -28,7 +28,11 @@ function healthActions(obs) {
     out.push({ action: "data.chain-step", args: { step: "bars" }, why: "日线/指数基准陈旧 —— 注意 bars 必须先于 index 跑（顺序在 STEPS 表里）" });
     out.push({ action: "data.chain-step", args: { step: "index" }, why: "指数基准必须与日线同拍" });
   }
-  if (/明日作战单落后/.test(texts)) out.push({ action: "data.chain-step", args: { step: "picks" }, why: "作战单由 picks 一步产出" });
+  /* ★ N296：**`/明日作战单落后/` 不再映射任何动作** —— 明日作战单（`night_data.js`）**不在收盘链的 13 步里**：
+   *   它由**服务端**在当天 22:00 后生成（`server.js` 的 startNightPlan + `night_core` 的 `mins < 22*60` 守卫）。
+   *   旧映射发 `data.chain-step[picks]`、why 写着"作战单由 picks 一步产出"—— **那是错的**：实测 2026-09-30 第 50 轮
+   *   picks 自报 SKIPPED（当天已写入）、issue 照旧、产物没前进 ⇒ 环路把**自己**记成 failed（退出码 1），
+   *   而这条动作**结构上永远清不掉它**（每轮重复一次）。人工/定时器动作与判据见 `loop_diag_conds.nightPlanNote()`。 */
   /* ★ N129：`&& !out.length`（首版兜底）会让「快照整轮失败」在已有别的健康动作时**连动作都没有**（实测 2026-09-28：
    *   `snapshot_fail.txt` 929 只、收盘后那次抓取全失败，计划里却只有一句重跑 sectors）⇒ 它与别的动作**并存**、不是替代。 */
   if (/快照|抓取失败/.test(texts)) {

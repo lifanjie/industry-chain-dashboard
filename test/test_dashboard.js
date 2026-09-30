@@ -884,21 +884,26 @@ section("8d. 数据健康判定");
     return s.indexOf('const OUT = gs("--out"') > 0 && s.indexOf('const OUT_LONG = gs("--out-long"') > 0 && s.indexOf('const OUT_HIST = gs("--out-hist"') > 0;
   })());
   /* 明日作战单（night_data.js）：数据日必须 = 最后交易日，落后 = 还在用上一交易日收盘出计划。
-   * 实测出过 night_data 停在 09-17 而日线已 09-18 的静默陈旧。 */
-  const nightStale = SH.assess({
+   * 实测出过 night_data 停在 09-17 而日线已 09-18 的静默陈旧。
+   * ★ N296：**只在当天 22:00 之后才判**（服务端 22:00 后生成；"收盘后 ~ 22:00"那段落后是**正常**的）。 */
+  const nightH = {
     serverOk: true, tradeTime: false,
     snapshot: { ts: new Date().toISOString(), ageSec: 60, count: 792, pool: 792, source: "eastmoney", fallbackCount: 0 },
-    bars: { gen: "2026-09-18T18:02:45+08:00", last: "2026-09-18" },
-    night: { date: "2026-09-17" }
-  });
-  chk("明日作战单数据日落后最后交易日 → 警告", nightStale.items.some(x => /明日作战单落后/.test(x.text)), nightStale.items.map(x => x.text).join(" | "));
+    bars: { gen: "2026-09-18T18:02:45+08:00", last: "2026-09-18" }, night: { date: "2026-09-17" }
+  };
+  const nightStale = SH.assess(nightH, "2026-09-18T23:10:00+08:00");        /* 22:00 之后 ⇒ 真落后 */
+  const nightEarly = SH.assess(nightH, "2026-09-18T17:20:00+08:00");        /* 收盘后、22:00 前 ⇒ **不许报** */
+  chk("明日作战单数据日落后最后交易日 → 警告（**22:00 之后**）", nightStale.items.some(x => /明日作战单落后/.test(x.text)), nightStale.items.map(x => x.text).join(" | "));
+  chk("★ N296：**收盘后 ~ 22:00 这段不算落后** —— 那份计划本来就是上一交易日出、给次日用的（旧写法 2026-09-30 17:2x 报假落后 ⇒ 看板挂横幅、环路还据此发了个**结构上永远清不掉**的动作）",
+    nightEarly.items.every(x => !/明日作战单落后/.test(x.text)) && nightEarly.items.some(x => /22:00 后由服务端生成/.test(x.text)),
+    nightEarly.items.map(x => x.text).join(" | "));
   const nightFresh = SH.assess({
     serverOk: true, tradeTime: false,
     snapshot: { ts: new Date().toISOString(), ageSec: 60, count: 792, pool: 792, source: "eastmoney", fallbackCount: 0 },
     bars: { gen: new Date().toISOString(), last: "2026-09-18" },
     night: { date: "2026-09-18" }
-  });
-  chk("明日作战单数据日与最后交易日同拍 → 不误报", nightFresh.items.every(x => !/明日作战单落后/.test(x.text)));
+  }, "2026-09-18T23:10:00+08:00");
+  chk("★ N296 负向（守卫不许空转）：**同拍**（night.date == bars.last）在 22:00 之后也**不许**报", nightFresh.items.every(x => !/明日作战单落后/.test(x.text)), nightFresh.items.map(x => x.text).join(" | "));
   chk("/api/health 透出明日作战单数据日", (() => {
     const s = fs.readFileSync(path.join(DIR, "server.js"), "utf8");
     return s.indexOf("out.night") > 0 && s.indexOf("night_data.js") > 0 && s.indexOf('"date":"') > 0;
@@ -1051,6 +1056,16 @@ section("8d. 数据健康判定");
     chk("★ N293（真 spawn ×48）：24 个新收口的研发入口 `--help` 一律退 **0 且打印用法**、未知标志一律退 **2**（有 `KNOWN` 却从不调用 `apply()` 的那种假闸门由这一条拦下）",
       N293.length === 24 && n293Bad.length === 0,
       "退码（`--help`/未知）：" + n293Codes.join(" ") + (n293Bad.length ? " · ✗ " + JSON.stringify(n293Bad) : ""));
+    /* ★ N296：健康面那条「明日作战单落后」**不许**再映射成 `data.chain-step[picks]` —— 作战单（`night_data.js`）**不在收盘链的 13 步里**：
+     *   它由服务端在当天 22:00 后生成。旧映射的 why 写着"作战单由 picks 一步产出"，实测 2026-09-30 第 50 轮：picks 自报 SKIPPED
+     *   （当天已写入）、issue 照旧、产物没前进 ⇒ **环路把自己记成 failed（退出码 1）**，而这条动作**结构上永远清不掉它**。 */
+    const DG296 = require(path.join(DIR, "src", "core", "loop_diag.js")), R296 = DG296.RULES.find(r => r.id === "health.warn");
+    const obs296 = { health: { level: "warn", headline: "留意", items: [{ level: "warn", text: "明日作战单落后（数据日 2026-09-28 < 最后交易日 2026-09-30）" }] } };
+    const act296 = R296.actions(obs296, {}), ev296 = R296.evidence(obs296, {});
+    chk("★ N296：「明日作战单落后」不再发 `data.chain-step[picks]`，且证据里要说清**它不是收盘链的活**（服务端 22:00 后生成 · 人工补 `night_core.js`）",
+      !act296.some(a => a.action === "data.chain-step" && a.args && a.args.step === "picks") &&
+      /不在收盘链的 13 步里/.test(ev296) && /22:00 后/.test(ev296) && /night_core\.js/.test(ev296),
+      "动作=" + JSON.stringify(act296) + " · 证据含 22:00 口径=" + /22:00 后/.test(ev296) + " · 含 night_core.js=" + /night_core\.js/.test(ev296));
   })();
   /* index_fetch 用 JSON.stringify 写 meta（`"gen":"…"`），existingFresh 正则必须带可选前引号，
    * 否则永远匹配不到 → 守卫失效、每次重启重抓指数。 */

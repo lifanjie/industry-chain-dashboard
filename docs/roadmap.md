@@ -1411,3 +1411,40 @@ N292 把其中 3 个"默认就会真干活"的接上后**还剩 24 个**。本�
 
 **还剩**：① 服务重启（用户闸门：N279 / N280 / N287）；② **环路没有定时器** —— 今天 15:40 的窗口确实没人跑（这条新规则现在会**每轮点名**直到补上；补一轮是人工/环境决定，我不擅自建 cron）；
 ③ 贴顶文件再加一个 `test_loop.js` 266/266（下一个想加用例的先拆一节）；④ 偏松的 `assert-counts` 基线与 `snapshot_health` 措辞同步（都要先问人）。
+
+---
+
+## 四百九十、**真跑一轮**（第 50 轮）当场暴露两条：「明日作战单落后」是**假落后**（N296a）、环路给它的动作**永远清不掉**（N296b）（2026-09-30）
+
+**动机**：上一轮（N295）新增的 `ledger.stale-trading` 每轮点名"环路该跑的那天没跑"，而它给出的补救命令就是"跑一轮"。
+本轮按工作顺序先观测（17:21，树干净：`--dry` 退出码 0 · 诊断 **8 条（blocker 0 / warn 3 / info 5）** · 计划 3），然后**照那条命令真跑了一轮**：
+`node scripts/loop.js --once --auto-commit --health-session=auto`。
+
+**第 50 轮的真实结果（实测）**：退出码 **1** · `phase=failed`（台账已记：`at=2026-09-30T09:21:43Z`、`executed=[data.chain-step:ok, agent.dossier:pending, agent.dossier:pending]`）·
+L1 四条判据：`✗ issue 消失：health.warn` · `✓ 存档可读天数不减少` · `✓ 没有新出现的 blocker` · **`✗ 产物前进：picks —— 该步自报 skipped（守卫命中）⇒ 产物没动，不算通过：连续重跑同一个被守卫挡住的动作是无效循环`**。
+即：**环路的 L1 判据是对的**（它拒绝把"什么都没改变"记成成功）；错的是**喂给它的那条动作**。
+
+**N296a（健康面）——「假落后」**：`snapshot_health` 那句本来**没有时间窗**：`night.date < bars.last ⇒ warn`。
+而明日作战单是**服务端当天 22:00 后**生成的（`server.js` 的 `startNightPlan` + `night_core` 的 `mins < 22*60` 守卫）⇒
+**"收盘后 ~ 22:00"这段，最新那份计划本来就是上一交易日出、给次日用的**，拿它跟"最后交易日"比必报假落后。
+实测现场：`night_data.js` 数据日 **09-28**（09-29 22:04 生成，当时 picks 还是 09-28 —— 那是 N287 那阵子的遗留）、`bars.last=09-30` ⇒ 17:2x 报 warn。
+**修法**：加"当天 22:00 之后才判"的窗口（与生成侧同一口径；缺钟/坏钟退回本机钟 —— 浏览器那两处 `assess(h)` 本来就不传 now）。
+
+**N296b（环路侧）——动作结构上永远清不掉它**：`loop_diag_actions.healthActions` 把 `/明日作战单落后/` 映射成 `data.chain-step[picks]`，why 写着"作战单由 picks 一步产出"——**这句是错的**：
+`close_chain.STEPS` 的 13 步里**没有 night**（`picks` 的产物只有 `picks_data.js` / `picks_log.json`），作战单由 `night_core.js` 单独产出。
+于是每轮都是：动作跑（picks 守卫 SKIPPED）→ issue 照旧 → L1 判 failed → 退出码 1（cron 会告警）→ 下一轮**再来一遍**。
+**修法**：删掉这条映射（**不发任何动作**）；健康面那条 warn 的证据里挂 `nightPlanNote()`（`loop_diag_conds.js`）说清"它不在收盘链的 13 步里，
+服务端 22:00 后生成（`NIGHT_OFF=1` 会关），22:00 后仍落后 ⇒ 先看服务在不在，人工补 `node src/core/night_core.js`（R6：别反复重试）"。
+
+**判据**：
+- `node test/test_dashboard.js` ⇒ **535 项全通过**：新的三条作战单 chk ——
+  ① **22:00 之后**落后 ⇒ warn（注入 `2026-09-18T23:10+08:00`）；② **收盘后 ~ 22:00**（注入 `17:20+08:00`）⇒ **不许报**且要说"22:00 后由服务端生成"；
+  ③ 负向：**同拍**（`night.date == bars.last`）在 22:00 之后也**不许**报。
+  另加 ★N296：`health.warn` 对那条健康文本**不再**产出 `data.chain-step[picks]`，且证据里含「不在收盘链的 13 步里」+「22:00 后」+「`night_core.js`」。
+- `node test/test_loop.js` 59 项 ✓ · `node test/test_snapshot_backoff.js` 43 项 ✓ · `node test/test_sectors_verify.js` 60 项 ✓（都是被 `snapshot_health` 改动波及的面）。
+- 行数：`snapshot_health.js` **207 = 基线 202 + 容差 5**（差一点超顶，注释折成一行才收住）· `test_dashboard.js` 3085/3150 · `loop_diag_actions.js` / `loop_diag_conds.js` / `loop_diag_rules.js` 均未入基线。**没有动任何门禁基线。**
+- **`npm run check` 退出码 0**。
+
+**还剩**：① 服务重启（用户闸门）—— 重启后服务自己会在 22:00 重新生成作战单，N296a 的现场（数据日 09-28）也会随之自愈；
+② **环路仍然没有定时器**（今天 15:40 那次确实没人跑；本轮是人工照 N295 的补救命令补的，台账现在有第 50 轮，`ledger.stale-trading` 应当消失）；
+③ 贴顶文件又多一个 `snapshot_health.js` 207/207；④ 偏松基线与 `snapshot_health` 措辞（先问人）。

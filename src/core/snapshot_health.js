@@ -160,12 +160,17 @@
       if (sd != null && sd >= SECTORS_WARN_DAYS) push("warn", "板块资金流 " + sd + " 天未更新（" + sec.gen.slice(0, 10) + "）");
       else push("ok", "板块资金流 " + String(sec.gen).slice(0, 10));
     }
-    /* 明日作战单（night_data.js）：数据日必须 = 最后交易日，落后 = 还在用上一交易日收盘出计划 */
+    /* 明日作战单（night_data.js）：数据日必须 = 最后交易日，落后 = 还在用上一交易日收盘出计划。
+     * ★ N296：**只在当天 22:00 之后才判**（与生成本身同一口径：`night_core` 的 `mins < 22*60` 守卫 + `server.js` 的 22:00 定时）。
+     *   收盘后~22:00 这段，最新那份计划**本来就**是上一交易日出、给**次日**用的 ⇒ 那是**假落后**（实测 2026-09-30 17:2x：night 数据日 09-28 / bars.last 09-30
+     *   ⇒ 看板挂横幅，而环路据此发了个**结构上永远清不掉**的动作、被自己的 L1 判 failed）。缺钟/坏钟 ⇒ 退回本机钟（浏览器那两处调用**不传** now）。 */
     var ng = h.night || null;
     if (ng && ng.date) {
-      var barsRef = h.bars || null;
-      if (barsRef && barsRef.last && ng.date < barsRef.last) push("warn", "明日作战单落后（数据日 " + ng.date + " < 最后交易日 " + barsRef.last + "）");
-      else push("ok", "明日作战单数据日 " + ng.date);
+      var barsRef = h.bars || null, nD = now ? new Date(now) : new Date(), nightDue = isFinite(nD.getTime()) && (nD.getHours() * 60 + nD.getMinutes() >= 22 * 60);
+      if (barsRef && barsRef.last && ng.date < barsRef.last) {
+        if (nightDue) push("warn", "明日作战单落后（数据日 " + ng.date + " < 最后交易日 " + barsRef.last + "）");
+        else push("ok", "明日作战单数据日 " + ng.date + "（当天 22:00 后由服务端生成，现在还没到点）");
+      } else push("ok", "明日作战单数据日 " + ng.date);
     }
 
     /* ⑥ 历史存档覆盖（多日对比的前提） */

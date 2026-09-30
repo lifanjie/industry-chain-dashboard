@@ -1172,6 +1172,19 @@ node scripts/loop.js --list-actions
   而闸门的 `require("../src/shared/cli_flags.js")` **不可吞**（吞掉 = 闸门静默失效）⇒ 临时树缺这只就 `MODULE_NOT_FOUND`，首跑 `npm run check` **红 3 项**。
   修法是**给夹具补模块**（不动闸门）：regressions 与 ledger_view 各自在**原行内**补 `mkdirSync + copyFileSync`（行数不变，仍在 799 / 800 上限内）；archive_park 的 `copyTool` 早在 N246 就会跟跨目录 require ⇒ 不用改。
   **留给后来者的规矩：凡是把脚本复制到别处跑的夹具，都得把 `src/shared/cli_flags.js` 一起带上。**
+- **N296（**真跑一轮**当场暴露两条：「明日作战单落后」是**假落后**、环路给它的动作**永远清不掉**；2026-09-30）**：
+  ① 本轮按 N295 的补救命令真跑了第 50 轮（`--once --auto-commit --health-session=auto`）⇒ 退出码 **1**、`phase=failed`
+  （`executed=[data.chain-step:ok, agent.dossier:pending×2]`；L1：`✗ issue 消失：health.warn` + **`✗ 产物前进：picks —— 该步自报 skipped（守卫命中）⇒ 连续重跑同一个被守卫挡住的动作是无效循环`**）
+  —— **L1 是对的**（拒绝把"什么都没改变"记成成功），错的是喂给它的动作。
+  ② `snapshot_health` 那条**没有时间窗**：`night.date < bars.last ⇒ warn`；而作战单由**服务端当天 22:00 后**生成
+  （`server.js` 的 `startNightPlan` + `night_core` 的 `mins < 22*60` 守卫）⇒ "收盘后 ~ 22:00"那份计划本来就是上一交易日出、给次日用的 ⇒ **假落后**
+  （现场：night 数据日 09-28 / bars.last 09-30）。修法：加"22:00 之后才判"的窗口（与生成侧同一口径；缺钟退回本机钟 —— 浏览器那两处 `assess(h)` 不传 now）。
+  ③ `loop_diag_actions.healthActions` 把 `/明日作战单落后/` 映射成 `data.chain-step[picks]`（why："作战单由 picks 一步产出"）—— **错**：
+  `close_chain.STEPS` 13 步里**没有 night**，作战单由 `night_core.js` 单独产出 ⇒ 动作每轮 SKIPPED、issue 照旧、L1 判 failed、退出码 1，**下一轮再来一遍**。
+  修法：删掉该映射（不发动作），改由 `nightPlanNote()`（`loop_diag_conds.js`）在证据里说清"不是收盘链的活：服务端 22:00 后生成（`NIGHT_OFF=1` 可关）；22:00 后仍落后 ⇒ 人工 `node src/core/night_core.js`"。
+  ④ 判据：`test_dashboard.js` **535 项**（22:00 后 ⇒ warn / 收盘后~22:00 ⇒ **不许报** / 同拍负向；★N296 映射与证据静态锁）· `test_loop.js` 59 · `test_snapshot_backoff.js` 43 · `test_sectors_verify.js` 60；
+  `snapshot_health.js` 207 = 基线+容差（差一点超顶）；`npm run check` 退出码 0。
+  ⑤ 还剩：服务重启（重启后服务 22:00 会自己重生成作战单、现场自愈）；**环路仍无定时器**（本轮是人工补跑，台账已有第 50 轮）。
 - **N295（`--status` 里那条「该跑的那天没跑」从没进过诊断 —— 环路自己的节拍缺口要自己说；2026-09-30）**：
   ① 实测三处缺口：`loop_ledger.staleTradingItem()` **只有一个消费方** `attentionItems()`（只喂 `--status`：`scripts/loop.js` 两处调用都在 `showStatus` 里）；
   本轮 `--dry` 的 **7 条诊断里一个字都没提**它（规则表里搜不到 `ledger`/`该跑的那天`/`定时器`）；最新证据包 `round-49.md` 里同样搜不到 ⇒ 隔天读证据包的人看到"一切照旧"。

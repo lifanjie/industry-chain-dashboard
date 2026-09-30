@@ -154,4 +154,14 @@ function missingOldEvidence(obs) {
     : " —— 占比 <5% 且 <20 只 ⇒ 与「最近缺口」同一口径：**不打上游**（R6：越重试越封），停牌票 backfill 也补不到 ⇒ 只留证");
 }
 
-module.exports = { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowSourceTruth, partialProducts, liveNote, lagPending, snapBlockedNote, healthLinkNote, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel };
+/** ★ N296：健康面报「明日作战单落后」时，说清**它不是收盘链的活**（唯一判据 = 健康面原文，不重算）。
+ *  动机：环路旧映射发 `data.chain-step[picks]`（why 写"作战单由 picks 一步产出"）⇒ 实测 2026-09-30 第 50 轮
+ *  picks 自报 SKIPPED、issue 照旧、产物没前进 ⇒ 那一轮被 L1 判 **failed**（退出码 1），而这条动作**结构上永远清不掉它**。 */
+function nightPlanNote(obs) {
+  const t = ((obs && obs.health && obs.health.items) || []).filter(x => x.level !== "ok").map(x => x.text).join(" ");
+  if (!/明日作战单落后/.test(t)) return "";
+  return " —— ⚠ **明日作战单不在收盘链的 13 步里**：它由**服务端**在当天 **22:00 后**生成（`server.js` 的 startNightPlan；`NIGHT_OFF=1` 会关掉它），"
+    + "所以 22:00 之后仍落后 ⇒ 先看服务在不在（pid 探活那一条）与 `NIGHT_OFF`，人工补：`node src/core/night_core.js`（会打美股/期货上游，R6：别反复重试）";
+}
+
+module.exports = { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowSourceTruth, partialProducts, liveNote, lagPending, snapBlockedNote, nightPlanNote, healthLinkNote, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel };
