@@ -315,6 +315,28 @@ section("8. 「拿日期当判据」的全局棘轮（★ N320）：新出现的
     CMP.test("if (lastBarDay === today) {") && !CMP.test("const n = 1; // 今天不动"), "合成命中=" + CMP.test("if (lastBarDay === today) {"));
 })();
 
+/* ── ⑨ 三处「允许开新仓」闸门：同一条规则的**三次实现**，口径必须一致 ───── */
+section("9. 三处开仓闸门（短线 / 左侧 / 右侧）必须同口径（★ N321）：都 t−1、都只认「放量」");
+(function () {
+  const L1 = "★ N321：三处闸门都必须是 **t−1** 基准（`basis: prevDay`）—— 当日状态收盘后才成立，用它择时是操作性前视";
+  const L2 = "★ N321：三处的**允许集合必须一致**：`allow ≡ (state === \"放量\")`（短线 `OPEN_GATE.states` / 左右两侧 `stateGateOf`）";
+  const L3 = "★ N321 静态：两处实现都取 `volStateAt(… n - 2)`（t−1，不是当日 `n − 1`）—— 改口径必须三处一起复核";
+  const L4 = "★ N321 静态：允许集合的字面量就是 `放量`（`OPEN_GATE.states` 与 `leftside_core` 的 `state === \"放量\"`）";
+  if (!has("picks_data.js")) { [L1, L2, L3, L4].forEach(l => chk(l, true, "产物未生成（picks_data.js 缺）⇒ 不比较")); return; }
+  const PK = js("picks_data.js", "PICKS");
+  const sg = PK.shortGate || {}, g = (PK.leftside && PK.leftside.stateGates) || {};
+  const trio = [["短线", sg], ["左侧", g.left || {}], ["右侧", g.right || {}]];
+  chk(L1, trio.every(x => x[1].basis === "prevDay"), trio.map(x => x[0] + "=" + x[1].basis).join(" · "));
+  chk(L2, trio.every(x => x[1].allow === (x[1].state === "放量")), trio.map(x => x[0] + ":" + x[1].state + "/" + x[1].allow).join(" · "));
+  const scrSrc = fs.readFileSync(path.join(ROOT, "src", "core", "picks_screen.js"), "utf8");
+  const lcSrc = fs.readFileSync(path.join(ROOT, "src", "core", "leftside_core.js"), "utf8");
+  chk(L3, /volStateAt\([^)]*n\s*-\s*2/.test(scrSrc) && /volStateAt\([^)]*n\s*-\s*2/.test(lcSrc),
+    "picks_screen / leftside_core 都取 n − 2");
+  const Screen = require(path.join(ROOT, "src", "core", "picks_screen.js"));
+  chk(L4, !!Screen.OPEN_GATE && (Screen.OPEN_GATE.states || []).join() === "放量" && /state === "放量"/.test(lcSrc),
+    "OPEN_GATE.states=" + JSON.stringify((Screen.OPEN_GATE || {}).states));
+})();
+
 console.log("\n" + "=".repeat(56));
 console.log(fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 全部通过（" + pass + " 项）");
 if (fail) { console.log("失败项：\n  - " + failures.join("\n  - ")); process.exit(1); }

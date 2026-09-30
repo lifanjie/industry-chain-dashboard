@@ -824,3 +824,24 @@ O5 把四个**已预注册**的规则候选（`pmom`·`auto/mr1/mom14`·中线 `
   `test_badge_clock` ✓33 · `data_state_counts` ✓25 · `test_dashboard` ✓542（它自己那条更窄的守卫照旧）·
   `acceptance` ✓16 · `test_constraints` ✓107 · `lint`（6 条）· `constraints --check` · `check_requires` ✓ ·
   `pack_deploy --check` ✓。
+
+## 五百一十五、三处「允许开新仓」闸门：把同口径钉住（N321）（2026-10-01）
+
+**触发**：目标第 12 轮，接着"同一规则第二处实现"这条线查**非日期类**的候选：三个"今天能不能开新仓"的闸门 ——
+短线的 `picks_screen.shortOpenGate`（`OPEN_GATE`）与左右两侧的 `leftside_core.stateGateOf`（`stateGates`）。
+
+- **查证结论：不是分叉，是"同一形状 + 各自证据表"的三次实现**（且这是有意的：左右两侧各自独立成规则、
+  短线闸门只作用于短线轨，三者的 `OPEN_GATE_EV` / `LS_EV` / `RS_EV` 是三份不同的实测面板）。
+  共同形状：**t−1 状态 ∈ {放量} ⇒ 允许**；取不到状态 ⇒ 一律**不允许**（"宁可不用"）。
+- 风险在于**改一处忘另两处**（例：长样本显示左侧"缩量档也转正"，若据此把左侧集合放宽，短线/右侧不会跟着变）。
+  ⇒ 把"同口径"钉成常驻断言（本轮**只动测试**，`src/` 一行未改）。
+- 判据（`test/test_badge_clock.js` §9，新增 4 条）：
+  ① 三处 `basis === "prevDay"`（t−1 是开盘前唯一可得的读数，用当日状态择时属操作性前视）；
+  ② 三处 `allow ≡ (state === "放量")`（从产物 `picks_data.js` 的 `shortGate` / `leftside.stateGates` 读）；
+  ③ 静态：两处实现都取 `volStateAt(… n - 2)`（**不是**当日 `n − 1`）；
+  ④ 静态：允许集合的字面量就是 `放量`（`OPEN_GATE.states` 与 `leftside_core` 的 `state === "放量"`）。
+  套件 **33 → 37 项**，两态 37/37。
+- 实测（当前产物）：三处都是 `state=中性 / allow=false / basis=prevDay`；`OPEN_GATE.states=["放量"]`。
+- 门禁（只动测试 ⇒ 上一轮 `test_picks.js` ✓752/✗0 仍代表当前代码）：`test_badge_clock` ✓37 ·
+  `data_state_counts` ✓25 · `test_dashboard` ✓542 · `test_picks_split` ✓66 · `acceptance` ✓16 ·
+  `test_constraints` ✓107 · `lint`（6 条）· `constraints --check` · `check_requires` ✓ · `pack_deploy --check` ✓。
