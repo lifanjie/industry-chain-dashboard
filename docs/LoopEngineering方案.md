@@ -1124,6 +1124,16 @@ node scripts/loop.js --list-actions
   详细理由落在本节与 §三。
   判据：`test_loop_docs.js` 新增 `cleanWording()` 三处一致判据 + **负向对照**（把旧写法「门禁探针全绿」喂进同一个判据必须报错）⇒ 18 → **20 项全通过**；
   `lint` 通过（两个文件都在容差内）；`test_loop_regressions.js` **89 项全通过**。
+- **N272（「这一步 SKIP 了没有」靠**中文散文**判定 ⇒ 措辞一改就会被记成「执行成功」；2026-09-30）**：
+  ① 症状：`data.chain-step` 的 SKIP 判定全靠 stdout 三段中文（`成功 0 / 跳过 N`、`未到收盘时间`）⇒ 措辞一改，SKIP 会被记成 `ok`
+  —— 而 A11/N104 的纪律正是"SKIP 不许记成成功"。链从 N269 起已有**结构化**记录（`{status,detail,changed}` 落盘）⇒ 该问记录，不该猜散文。
+  ② 改法：`chain_run_log.probeStep(dir, key, sinceMs)`（**只认 `at` 不早于起子进程时刻**的那份记录，≈2s 容差）+ `probeNote()` 一句话读数；
+  `loop_act` 的链步骤动作**先看记录**（`skipped`/`未到收盘` 取结构化字段），记录读不到/不存在/**是旧的**/没有这一步 ⇒ **退回 stdout 判据**
+  （detail 里如实写明是哪种、为什么退）。⚠ **旧记录不许给这一次下结论**：否则"这次真失败"会被上一轮的 SKIP 洗成"在等收盘"。
+  ③ 判据：`test_loop_calendar.js` §N272（74 → **76 项全通过**）：记录可判（stdout 无中文）+ 无记录退回 stdout（两向）；
+  **负向**：旧记录 ⇒ 照 stdout 判 `ok` 且明说「是旧的」。N104 的四条既有守卫（`test_loop_round.js`）仍绿 ⇒ 兜底没退化。
+  `lint` 两次拦下行数超限（`loop_act.js` 311→326→318→**316 = 上限**）⇒ 逻辑与措辞整块搬进 `chain_run_log.js`，`loop_act` 只剩 3 行接线。
+  相邻面全绿（calendar 76 / round 81 / safety 80 / regressions 97 / report 111 / cli 77 / ledger_view 100 / manual 44）；`lint` ✓ · **`npm run check` 退出码 0**。
 - **N271（`--status` 答不出「链最近跑了吗、跑成什么样」——N269 落了盘却没人看；2026-09-30）**：
   ① 实测：`--status` 里 `链跑` 命中 **false**（那一页只列台账/留证/证据包/等待项）；台账里还印着「`data.chain-step:picks` 等不出来 ⇒ 去它自己的窗口内真跑一轮」，
   而"最近那次链跑**到底几步**、跳过的又是谁"没地方看得到 —— 只能从产物 mtime 猜。

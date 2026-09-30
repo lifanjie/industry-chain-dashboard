@@ -48,4 +48,19 @@ function stepOf(rl, key) {
   return r ? { status: r.status || null, detail: r.detail || "", changed: r.changed || [], ms: r.ms == null ? null : r.ms } : null;
 }
 
-module.exports = { NAME, filePath, write, read, stepOf };
+/** ★ N272：动作面的**一次性探针** —— "**这一次**跑写出来的结果里，某一步是什么"。
+ *  ⚠ 只认 `at` **不早于 `sinceMs`** 的那份记录（`sinceMs` = 起子进程前取的时刻）：拿**上一轮的旧记录**给这一次下结论，
+ *  会把"这次真失败"洗成"在等收盘"（比不读记录更糟）。`fresh:false` 时 `st` 恒为 `null` ⇒ 调用方退回 stdout 那套判据。 */
+function probeStep(dir, key, sinceMs) {
+  const r = read(dir);
+  const fresh = !r.error && r.exists && !!r.at && Date.parse(r.at) >= (sinceMs || 0) - 2000;
+  return { rec: r, fresh: fresh, st: fresh ? stepOf(r, key) : null };
+}
+/** 探针的**一句话读数**（`loop_act` 的 detail 用）：说清是"记录说的"还是"退回 stdout 判的"，以及为什么退。 */
+function probeNote(p, key) {
+  if (p.st) return "链跑记录：" + key + "=" + p.st.status + (p.st.detail ? "（" + p.st.detail + "）" : "");
+  return "链跑记录" + (p.rec.error ? "**读不到**（" + p.rec.error + "）"
+    : (!p.rec.exists ? "**不存在**" : (!p.fresh ? "**是旧的**（at=" + (p.rec.at || "?") + "，这一次没写进来）" : "里**没有这一步**"))) + " ⇒ 按 stdout 判";
+}
+
+module.exports = { NAME, filePath, write, read, stepOf, probeStep, probeNote };

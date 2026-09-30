@@ -1428,3 +1428,25 @@ detail 改成**逐项印**：`dirnameOk=true · 存在=true · 同名文件数=1
 **还剩**：① `picks_data.js` 3.4 天没导出的历史原因仍要等一次**收盘后**的链跑（记录只从 N269 起写入）；
 ② 源头那句「服务可能已停止」等你批准 `sw.js` CACHE + `constraints:update`；③ 服务进程仍跑旧代码；
 ④ 待人工三项 + `assert-counts` 偏松基线（含 `test_loop_manual_cli.js 31→44`）—— 要 `--update`/`--baseline`，红线：先问人。
+
+## 四百六十七、「这一步 SKIP 了没有」靠**中文散文**判定 ⇒ 措辞一改就会被记成「执行成功」（N272）（2026-09-30）
+
+**症状**：动作面 `data.chain-step` 判「这一步是不是 SKIP 了」全靠 stdout 的三段中文：
+`/成功 0 \/ 跳过 [1-9]/`、`!/失败 [1-9]/`、`/未到收盘时间/` ⇒ 链的汇总措辞一改（或日志被包一层），
+SKIP 就会被记成 **`ok`（执行成功）** —— 而 A11/N104 那条纪律正是"SKIP 不许记成成功"（收盘前每轮 `failed`/退出码 1 的那次教训）。
+链从 N269 起已经把每一步的 `{status, detail, changed}` **结构化落盘**了 ⇒ 该问记录，不该猜散文。
+
+**改法**：`chain_run_log.probeStep(dir, key, sinceMs)` —— 只认 **`at` 不早于起子进程时刻**的那份记录（≈2s 容差），
+`probeNote()` 给一句话读数；`loop_act` 的链步骤动作**先看记录**（`skipped` / `未到收盘` 直接取结构化字段），
+记录读不到 / 不存在 / **是旧的** / 没有这一步 ⇒ **退回原来的 stdout 判据**（三种情形都在 detail 里如实写明是哪种、为什么退）。
+⚠ **旧记录不许给这一次下结论**：否则"这次真失败"会被上一轮的 SKIP 洗成"在等收盘"（比不读记录更糟）。
+
+**判据/证据**：`node test/test_loop_calendar.js` ⇒ **76 项全通过**（74 → +2，§N272）：
+① 记录说 `skipped（未到收盘时间）` 而 **stdout 一个中文字都没有** ⇒ 仍判 `pending` + `wait:"clock"`（**不许记成成功**），detail 点名记录；
+无记录时**退回 stdout** 也仍判 pending（老路没关掉）。② **负向**：`at` 在启动之前（**旧记录**）⇒ 不许用它下结论（照 stdout 判 `ok`），detail 明说「**是旧的**」。
+N104 的四条既有守卫（`test_loop_round.js`，用假 `run` 不写记录）**逐条仍绿** ⇒ 兜底路径没退化。
+`lint` 当场拦下两次行数超限（`loop_act.js` 311→326→318→**316 = 311+5，贴死**）⇒ 逻辑与措辞整块搬进 `chain_run_log.js`
+（`probeStep`/`probeNote`），`loop_act` 只剩 3 行接线。相邻面全绿：calendar 76 · round 81 · safety 80 · regressions 97 · report 111 · cli 77 · ledger_view 100 · manual 44 · `lint` ✓ · **`npm run check` 退出码 0**。
+
+**还剩**：① `picks_data.js` 3.4 天没导出的历史原因仍要等一次**收盘后**的链跑；② 源头那句「服务可能已停止」等你批准 `sw.js` CACHE + `constraints:update`；
+③ 服务进程仍跑旧代码；④ 待人工三项 + `assert-counts` 偏松基线（含 `test_loop_calendar.js 32→76`）—— 要 `--update`/`--baseline`，红线：先问人。

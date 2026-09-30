@@ -735,6 +735,31 @@ chk("★ N270 负向（守卫不许空转）：**旧写法**（只印 `status（
     const ch = (CL269.stepOf(CL269.read(d), "k") || {}).changed; fs.rmSync(d, { recursive: true, force: true }); return JSON.stringify(ch) === '["a.js","b.js"]'; })(),
   "旧写法 pred=" + pred270("（最近一次链跑 x：picks=ok）"));
 
+/* =========================================================================
+ * N272. 动作面判「这一步 SKIP 了没有」原本全靠 stdout 的**中文散文**（「成功 0 / 跳过 N」「未到收盘时间」）——
+ *   措辞一改，SKIP 就会被记成"执行成功"（A11/N104 那条纪律从后门回来）。现在先问链自己的**结构化记录**（N269 落盘），
+ *   stdout 只当兜底；⚠ 且只认**这一次跑写出来的**那份（拿旧记录给这一次下结论同样是错）。
+ * ======================================================================= */
+sec("N272 · 「链步骤 SKIP 了」先看链自己的记录（结构化），stdout 只兜底；**旧记录不许给这一次下结论**");
+const AC272 = require(P("src", "core", "loop_act.js"));
+const mk272 = () => fs.mkdtempSync(path.join(TMD255, "loopcal272-"));
+const act272 = (dir, run) => AC272.executeOne({ action: "data.chain-step", args: { step: "index" } }, { root: ".", dir: dir, run: run, log: () => { } });
+const dRec272 = mk272();
+const rRec272 = act272(dRec272, () => { CL269.write(dRec272, { at: new Date().toISOString(), results: [{ key: "index", status: "skipped", detail: "未到收盘时间", changed: [] }] }); return { code: 0, out: "[1/1] index SKIPPED 0.0s\n" }; });
+const dOld272 = mk272();
+CL269.write(dOld272, { at: "2026-09-29T00:00:00.000Z", results: [{ key: "index", status: "skipped", detail: "未到收盘时间", changed: [] }] });
+const rOld272 = act272(dOld272, () => ({ code: 0, out: "[1/1] index OK 0.1s\n" }));
+const dNo272 = mk272();
+const rNo272 = act272(dNo272, () => ({ code: 0, out: "收盘链完成：成功 0 / 跳过 1 / 失败 0\n未到收盘时间\n" }));
+chk("★ N272：记录说 `skipped（未到收盘时间）` 而 stdout **一个中文字都没有**（措辞被换掉的那种）⇒ 仍必须判 `pending` + `wait:\"clock\"`（**不许记成执行成功**），且 detail 里点名记录；**没有记录**时退回 stdout 那套判据（不许因为这次改动把老路关掉）",
+  rRec272.status === "pending" && rRec272.wait === "clock" && /链跑记录：index=skipped（未到收盘时间）/.test(String(rRec272.detail)) &&
+  rNo272.status === "pending" && rNo272.wait === "clock" && /链跑记录\*\*不存在\*\*/.test(String(rNo272.detail)),
+  "有记录=" + rRec272.status + "/" + rRec272.wait + " ｜ 无记录（兜底）=" + rNo272.status + "/" + rNo272.wait);
+chk("★ N272 负向（守卫不许空转）：那条记录**不是这一次写的**（`at` 在启动之前）⇒ **不许**拿它给这一次下结论（否则一次真失败的跑会被上一轮的 SKIP 洗成 pending）；旧记录 + stdout 说 OK ⇒ 照旧 `ok`，且 detail 说清「**是旧的**」",
+  rOld272.status === "ok" && rOld272.wait === null && /链跑记录\*\*是旧的\*\*/.test(String(rOld272.detail)),
+  "旧记录 ⇒ " + rOld272.status + " · detail=" + String(rOld272.detail).slice(0, 74));
+try { fs.rmSync(dRec272, { recursive: true, force: true }); fs.rmSync(dOld272, { recursive: true, force: true }); fs.rmSync(dNo272, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
+
 /* ⚠ `H.done()` 会 `process.exit` ⇒ **它必须在本文件最后一句**。本轮实测踩过：N260 那一节被写在它后面 ⇒
  *   三条新守卫**一条都没跑**（套件照样印「✓ 全部通过（58 项）」、exit 0）—— 判它的是 `test_loop_docs.js` §11。 */
 H.done();
