@@ -14,7 +14,7 @@
  * ==========================================================================*/
 "use strict";
 const fs = require("fs"), os = require("os"), path = require("path");
-const { spawnSync } = require("child_process");
+const { spawnSync, execFileSync } = require("child_process");
 const ROOT = path.resolve(__dirname, "..");
 const P = (...a) => path.join(ROOT, ...a);
 const F = require("./_loop_fixtures.js");
@@ -567,4 +567,34 @@ chk("★ N283 负向（守卫不许空转）：**没有** `ctx.dir`（老调用�
     const o = (c.seen[0] || {}).opts || {}; return c.seen.length === 1 && !("DSH_DATA_DIR" in (o.env || {})) && o.cwd === P(".") && typeof o.timeoutMs === "number"; })(),
   (() => { const c = cap283(); AC283.executeOne({ action: "data.chain-step", args: { step: "sectors" } }, ctx283({ run: c.run }));
     const o = (c.seen[0] || {}).opts || {}; return "无 dir ⇒ env=" + JSON.stringify(o.env || null) + " · cwd=" + o.cwd + " · timeoutMs=" + typeof o.timeoutMs; })());
+/* =========================================================================
+ * ★ N285 · 审计那条高位红线的**组合面**必须有常驻门：中文路径从 git 读出来必须**真能用**
+ *   审计 A4：`--porcelain` 默认 `core.quotepath=true` ⇒ 非 ASCII 路径写成八进制字面量，旧实现 strip 引号后直接交给 git
+ *   ⇒ `git add -A -- "\346…"` → **exit 128 fatal: Invalid path** ⇒ 含中文路径的提交必然失败、且不回滚 ⇒ **永久脏树**。
+ *   现有守卫各自只盖一半：`test_loop_safety.js` §9 用**假 run** 钉 `status()` 的旗标（`-c core.quotepath=false … -z`），
+ *   另一半钉解析器（喂**合成字符串**）。**没有一条真的起 git** —— 而当年出事的正是"旗标 × 真实 git 输出"这个组合。
+ *   ⚠ 放本套件而不是 `test_loop_safety.js`：后者 581 行 = 基线 576 + 容差 5（**贴顶**，与 N159 同一处境）。
+ *   本守卫只在**临时 git 仓库**里造中文名文件（不碰真仓库、不碰 `data/`）。
+ * ======================================================================= */
+const G285 = require(P("src", "core", "loop_git.js"));
+const d285 = path.join(tmp, "n285git"); fs.mkdirSync(d285, { recursive: true });
+const run285 = (cmd, args) => {
+  try { return { code: 0, out: String(execFileSync(cmd, args, { cwd: d285, encoding: "utf8", timeout: 30000 })) }; }
+  catch (e) { return { code: e.status == null ? 1 : e.status, out: String(e.stdout || "") + String(e.stderr || "") }; }
+};
+const CN285 = "方案 A：中文 路径.md";
+const raw285 = (quote) => String(run285("git", ["-c", "core.quotepath=" + quote, "status", "--porcelain"]).out).split("\n").filter(Boolean)[0] || "";
+run285("git", ["init", "-q"]);
+fs.writeFileSync(path.join(d285, CN285), "x\n", "utf8");
+run285("git", ["add", "--", CN285]);
+run285("git", ["-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "-m", "init"]);
+fs.writeFileSync(path.join(d285, CN285), "y\n", "utf8");                     /* 已跟踪 + 被改动（不是 `??` 那条形态） */
+const st285 = G285.status(d285, run285);
+chk("★ N285：**真 git + 真中文路径**走一遍 `loop_git.status()` —— 路径必须**原样**（无八进制残渣、无引号）、且**逐条在磁盘上存在**（解析错一个字节，提交就是 `fatal: Invalid path`）",
+  st285.ok && st285.dirty && st285.entries.some(e => e.path === CN285) && st285.files.some(f => f.indexOf(CN285) >= 0) &&
+  st285.files.every(f => fs.existsSync(path.join(d285, f.replace(/^\?\? /, "")))) && !/\\\d{3}/.test(st285.files.join(" ")),
+  "files=" + JSON.stringify(st285.files) + " · entries=" + JSON.stringify(st285.entries));
+chk("★ N285 负向（守卫不许空转）：同一条改动、**默认 quotepath=true** 的「人可读」输出必须**不能**直接当路径用 —— 字面量在磁盘上取不到（正是 A4 那条 fatal），而 `unquotePath()` 还原**之后**必须命中磁盘",
+  (() => { const line = raw285("true"), bare = line.slice(3); return /\\\d{3}/.test(line) && !fs.existsSync(path.join(d285, bare)) && fs.existsSync(path.join(d285, G285.unquotePath(bare))); })(),
+  "原始首行=" + raw285("true").slice(0, 120));
 H.done();
