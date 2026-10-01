@@ -20,6 +20,14 @@
  *     ⇒ 同一只票在 ⭐ 与 🚀 两条通道里同价、锚点却写得不一样，照抄的人会看错这一单有多激进。
  *   ⚠ 低位转折一天可以几十上百只（实测 2026-09-18 = 101 只）⇒ **绝不逐只推**。
  *
+ * ★ N368：**每条汇总的尾巴上再挂一句「你的池子里还有哪些没列出来」**（`opts.mine` = 自选 ∪ 持仓，调用方给）——
+ *   三个通道列的都是**全市场**名单、每条只列前 `ALERT_SIDE_TOP` 只，于是用户自己关心的那只
+ *   **大概率被截在「等共 N 只」里**（实测：用户点名的 7 只在 91 个交易日里亮过 **52 条**，
+ *   现口径只列得出 **35 条**；若这 7 只在自选里，加这一句就是 52/52 都点名）。
+ *   ⚠ 只点**被 `top` 截掉**的那些：已经列出来的名字再念一遍没有信息量（实测生产池子 = 834/941 只）。
+ *   ⚠ 它是**展示层**：不改任何判定、不挑票、不加消息条数（`wh` 条数不变 ⇒ 演练/台账的口径都不用动）。
+ *   `opts.mine` 缺省/空 ⇒ 一个字符都不加（老行为逐字节不变）。
+ *
  * 开关（只有环境变量；前端「⚙ 预警设置」里没有侧别项，以后要加再走 memo）：
  *   ALERT_SIDE=0        关闭侧别信号告警（**默认开** —— 用户 2026-10-01 明确拍板"做，并默认开启"）
  *   ALERT_SIDE_TOP=n    每条最多列几只（默认 8）
@@ -54,6 +62,16 @@ function collect(logStore, opts) {
   const seen = ((logStore && logStore.items) || []).some(x => x && String(x.code) === date);
   if (seen) return { items: [], skipped: "这一天的留痕已经推过（" + date + "）", meta: { date: date } };
   const top = Math.max(1, parseInt(process.env.ALERT_SIDE_TOP || "8", 10) || 8);
+  /* ★ N368：用户的池子（自选 ∪ 持仓，**由调用方给**：合并所有账号 watch 的口径在 `alerts_server`） */
+  const mineSet = {};
+  (Array.isArray(o.mine) ? o.mine : Object.keys(o.mine || {})).forEach(c => { if (c) mineSet[String(c)] = 1; });
+  const fmtRow = function (x) {
+    if (!x) return "";
+    const base = x.n ? x.n + "(" + x.c + ")" : String(x.c);
+    if (x.p == null) return base + (("p" in x) ? " 不给价" : "");
+    return base + " 挂" + Number(x.p).toFixed(2);
+  };
+  let mineHits = 0;
   const items = [];
   CHANNEL.forEach(function (c) {
     const arr = row[c[1]] || [];
@@ -61,21 +79,24 @@ function collect(logStore, opts) {
     /* ★ N344：每条带**预挂限价**（有则写"挂X.XX"，规则当日不给价就写"不给价"）——
      *   推送的价值从"这几只亮过"变成"挂多少"，这才是能照着下单的建仓信号。
      *   `p` 缺（老留痕行只有 c/n）时**不编**：省略价格，绝不拿现价凑。 */
-    const names = arr.slice(0, top).map(function (x) {
-      if (!x) return "";
-      const base = x.n ? x.n + "(" + x.c + ")" : String(x.c);
-      if (x.p == null) return base + (("p" in x) ? " 不给价" : "");
-      return base + " 挂" + Number(x.p).toFixed(2);
-    });
+    const names = arr.slice(0, top).map(fmtRow);
+    /* ★ N368：只点**在用户池子里、却又没挤进上面那 `top` 个**的那些 —— 已经列出来的名字再念一遍
+     *   没有信息量（实测：生产池子里有 834/941 只，全念一遍等于把整条消息抄两遍）。 */
+    const hit = arr.slice(top).filter(x => x && mineSet[String(x.c)]);
+    mineHits += hit.length;
+    const mineTxt = hit.length
+      ? "　★你的池子里还有：" + hit.slice(0, top).map(fmtRow).filter(Boolean).join("、") + (hit.length > top ? " 等共 " + hit.length + " 只" : "")
+      : "";
     const anchor = c[3];   /* ★ N353：锚点取自表里那一列（不再按通道名推） */
     items.push({
       code: date, rule: c[0], level: "up",
       name: c[2] + " " + arr.length + " 只",
-      msg: names.filter(Boolean).join("、") + anchor + (arr.length > top ? " 等共 " + arr.length + " 只" : "")
+      msg: names.filter(Boolean).join("、") + anchor + (arr.length > top ? " 等共 " + arr.length + " 只" : "") + mineTxt
     });
   });
   return { items: items, meta: { date: date, top: top, turn: (row.turn || []).length,
-    right: (row.right || []).length, select: (row.select || []).length } };
+    right: (row.right || []).length, select: (row.select || []).length,
+    mine: Object.keys(mineSet).length, mineHits: mineHits } };
 }
 
 module.exports = { LABEL: LABEL, CHANNEL: CHANNEL, collect: collect };

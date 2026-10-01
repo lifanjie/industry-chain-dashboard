@@ -99,6 +99,47 @@ section("1b. ★ N344：推送带**预挂限价**（「挂X.XX」）—— 从�
     old.items[0].msg);
 })();
 
+section("1c. ★ N368：**点名「你的池子里」的那些** —— 哪怕它排在 `ALERT_SIDE_TOP` 之外（用户收得到才算数）");
+(function () {
+  /* 自带一个数据根：不碰 §1b/§2 共用的那个（`collect` 只读**最新一行**，多写一行会把 §2 读到的行换掉）。 */
+  const d368 = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-side368-"));
+  const codes = [];
+  for (let i = 0; i < 15; i++) codes.push("6001" + (100 + i));   /* 6001100 … 6001114 */
+  const MINE = "6001111";   /* 涨幅降序第 12 名 ⇒ 现口径**列不到它**（只列前 8） */
+  const IN8 = "6001102";    /* 第 3 名 ⇒ 上面那串里已经列出来了，★ 那一句**不该**再念一遍 */
+  SR.update(d368, { asOf: "2026-10-02", turns: codes.map((c, i) => ({ code: c, name: "T" + c, limitHint: 10 + i })),
+    rightSide: [], rightSelect: [] });
+  const args = { dir: d368 };
+  const plain = withEnv("ALERT_SIDE_TOP", "8", () => Side.collect({ items: [] }, args));
+  const mineRow = withEnv("ALERT_SIDE_TOP", "8", () => Side.collect({ items: [] }, { dir: d368, mine: { [MINE]: 1, 999999: 1, [IN8]: 1 } }));
+  const other = withEnv("ALERT_SIDE_TOP", "8", () => Side.collect({ items: [] }, { dir: d368, mine: { "999999": 1 } }));
+  const p0 = plain.items[0].msg, m0 = mineRow.items[0].msg, head = m0.split("★")[0], tail = m0.split("★")[1] || "";
+  chk("★ N368：**被 `top` 截掉**的池内票也要被点到名（15 只只列前 8，第 12 名的票在 ★ 那一句里出现，且挂价一起给）",
+    plain.items.length === 1 && !plain.items[0].msg.includes(MINE) &&
+    tail.indexOf("你的池子里还有：T" + MINE + "(" + MINE + ") 挂21.00") >= 0,
+    "★ 句：" + tail);
+  chk("★ N368：**已经列出来的**池内票不重复念（否则池子一大就是把整条消息抄两遍）—— 它在正文里、不在 ★ 句里",
+    head.indexOf(IN8) >= 0 && tail.indexOf(IN8) < 0,
+    "正文含" + IN8 + "=" + (head.indexOf(IN8) >= 0) + " · ★ 句含" + IN8 + "=" + (tail.indexOf(IN8) >= 0));
+  chk("★ N368：整串「等共 15 只」排在 ★ **之前**（否则读起来像「你的池子里还有 15 只」—— 口径会看错）",
+    m0.indexOf("等共 15 只") >= 0 && m0.indexOf("等共 15 只") < m0.indexOf("★你的池子里还有"),
+    "位次 等共=" + m0.indexOf("等共 15 只") + " · ★=" + m0.indexOf("★你的池子里还有"));
+  chk("★ N368 负向（守卫不许空转）：没给池子 / 池子里全是**没亮**的票 ⇒ 一个字符串都不加（老消息逐字节不变）",
+    !/★/.test(p0) && !/★/.test(other.items[0].msg) && other.items[0].msg === p0,
+    "无池子有★=" + /★/.test(p0) + " · 无交集有★=" + /★/.test(other.items[0].msg));
+  chk("★ N368：池子规模与**被截掉的命中数**进 `meta`（台账/健康面能核对「这一句到底按多大的池子算的」）",
+    mineRow.meta.mine === 3 && mineRow.meta.mineHits === 1 && plain.meta.mineHits === 0,
+    "meta.mine=" + mineRow.meta.mine + " · mineHits=" + mineRow.meta.mineHits + " · 无池子 mineHits=" + plain.meta.mineHits);
+  /* 接线：池子必须由 `alerts_server`（合并**所有账号** watch 的唯一实现）喂进来 —— 少了这一喂，
+   *   这一段就是死代码（"写了但没人用"正是本仓反复踩的那个形状）。 */
+  const srvSrc = fs.readFileSync(path.join(ROOT, "src", "server", "alerts_server.js"), "utf8");
+  chk("★ N368：`alerts_server` 真把池子喂进 `Side.collect(… mine: mine)`，且池子 = **自选 ∪ 持仓**、与 `cfg.scope` 无关",
+    /Side\.collect\(store, \{ dir: DIR, mine: mine \}\)/.test(srvSrc) &&
+    /Object\.keys\(watchCodes\)\.forEach\(c => \{ if \(c\) mine\[c\] = 1; \}\)/.test(srvSrc) &&
+    /positions\.forEach\(p => \{ if \(p && p\.code\) mine\[p\.code\] = 1; \}\)/.test(srvSrc),
+    "接线与合并口径都在");
+})();
+
 section("2. 不重复推：以告警日志的 `code`（交易日）为准");
 (function () {
   const days = SR.read(tmp).days;
@@ -134,7 +175,7 @@ section("4. 接线：主流程真的采了它、CLI 有验收入口、webhook �
 (function () {
   const src = fs.readFileSync(path.join(ROOT, "src", "server", "alerts_server.js"), "utf8");
   chk("★ N343 静态：`run()` 真的把侧别信号并进 picked，并报出 `sideEvaluated` / `side` / `sideSkipped`",
-    /Side\.collect\(store, \{ dir: DIR \}\)/.test(src) && /sideEvaluated: sdItems\.length/.test(src) && /sideSkipped: sd\.skipped/.test(src),
+    /Side\.collect\(store, \{ dir: DIR, mine: mine \}\)/.test(src) && /sideEvaluated: sdItems\.length/.test(src) && /sideSkipped: sd\.skipped/.test(src),
     "采集 + 三个输出字段都在");
   chk("★ N343 静态：侧别走**独立通道**（不受 `ALERT_MIN_LEVEL` 影响）—— 与连榜告警同一套做法，注释里写明理由",
     /不受 ALERT_MIN_LEVEL 约束/.test(src) && /机会类/.test(src), "独立通道注释在");

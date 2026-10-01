@@ -134,6 +134,7 @@ function buildContext() {
   const pr = POS_STORE.read();
   const posAccts = (pr.ok && pr.store && pr.store.accounts) || {};
   Object.keys(posAccts).forEach(u => (posAccts[u] || []).forEach(p => positions.push(p)));
+  const mine = {}; Object.keys(watchCodes).forEach(c => { if (c) mine[c] = 1; }); positions.forEach(p => { if (p && p.code) mine[p.code] = 1; });   /* ★ N368：用户自己的池子 = 自选 ∪ 持仓（**与 `cfg.scope` 无关**）—— 只给 `alerts_side` 做展示层的点名，不参与任何判定 */
 
   let pool;
   if (cfg.scope === "all") pool = all;
@@ -147,7 +148,7 @@ function buildContext() {
     pool.forEach(s => { if (!uniq[s.code]) { uniq[s.code] = 1; out.push(s); } });
     pool = out;
   }
-  return { AAlerts: AAlerts, map: map, bars: bars, meta: meta, positions: positions, cfg: cfg, pool: pool,
+  return { AAlerts: AAlerts, map: map, bars: bars, meta: meta, positions: positions, cfg: cfg, pool: pool, mine: mine,
     /* ★ 2026-09-26：优先用**行情自带的交易日** `snap.date`（snapshot_core 按各票报价日期多数票定出），
      *   `snap.ts` 只是文件写入时间 —— 休市日照样刷新，用它会把休市日当成"今天"
      *   （消费者 `prevAvgVol` 已改走 `Signals.liveBarState`（唯一定义），这里是第二道口径）。 */
@@ -189,7 +190,7 @@ function evaluate(opts) {
     code: x.code, name: x.name, rule: x.rule, level: x.level,
     label: LABEL[x.rule] || x.rule, msg: x.msg, ts: new Date().toISOString()
   }));
-  return { items: items, groups: groups, cfg: cfg, pool: ctx.pool.length, snapTs: ctx.snapTs, today: ctx.today };
+  return { items: items, groups: groups, cfg: cfg, pool: ctx.pool.length, snapTs: ctx.snapTs, today: ctx.today, mine: ctx.mine };
 }
 
 /* ---------- 期货：阈值配置 + 行情 + 评估 ---------- */
@@ -330,7 +331,7 @@ async function pushToAll(items) {
 async function run(opts) {
   const o = opts || {};
   if (CFG.off && !o.force) return { skipped: "ALERT_OFF=1" };
-  let stockPicked = [], evaluated = 0, pool = 0, snapTs = "", stockErr = "";
+  let stockPicked = [], evaluated = 0, pool = 0, snapTs = "", stockErr = "", mine = null;
   if (!o.futuresOnly && !o.picksOnly) {
     const r = evaluate(o);
     /* ★ N349：股票上下文读不出来**不许把另外三条通道一起丢掉**。本文件头、步骤表的 `why` 都写着
@@ -341,7 +342,7 @@ async function run(opts) {
     else {
       /* 等级过滤：默认只推风险类（down），机会类留给页面看 */
       stockPicked = CFG.minLevel === "all" ? r.items : r.items.filter(x => x.level === "down");
-      evaluated = r.items.length; pool = r.pool; snapTs = r.snapTs;
+      evaluated = r.items.length; pool = r.pool; snapTs = r.snapTs; mine = r.mine;
     }
   }
   /* 期货走独立通道：不受 ALERT_MIN_LEVEL 约束（见文件头说明），只受 fut.on / fut.dir 控制 */
@@ -357,7 +358,7 @@ async function run(opts) {
    * ⚠ 日志要在采集**之前**读：它要判"这一个交易日的留痕推过没有"（见该文件抬头）。 */
   const Side = require("./alerts_side.js");
   const store = readLog();
-  const sd = o.futuresOnly ? { items: [], skipped: "仅期货模式" } : Side.collect(store, { dir: DIR });
+  const sd = o.futuresOnly ? { items: [], skipped: "仅期货模式" } : Side.collect(store, { dir: DIR, mine: mine });
   const sdItems = stampItems(sd.items, Side.LABEL);
   const picked = stockPicked.concat(futItems).concat(pkItems).concat(sdItems);
   const dd = dedupFilter(picked, store, CFG.dedupMin);
