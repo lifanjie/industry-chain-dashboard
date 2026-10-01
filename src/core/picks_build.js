@@ -255,8 +255,8 @@ function buildPack(log, ctx, opts) {
           pack.leftside = LS.trim(LSout, 20);
           /* ★ N342：顺手记一笔「近 N 日留痕」（`side_recent`）—— 传**未裁剪**的 LSout：
            *   `trim` 只留 top 30，普涨日会把真实规模截掉，而留痕要的是真实名单。
-           *   留痕是附加物，写失败不影响主包（吞在这里，与下面 verify 同一套兜底）。 */
-          try { require("./side_recent.js").update(o.dir || DIR, LSout); } catch (e6s) { }
+           *   留痕是附加物，写失败不影响主包；★ N348 起**不再静默** —— 它是侧别推送的唯一输入，吞掉就等于「这一天没生成信号」而无人知晓。 */
+          try { require("./side_recent.js").update(o.dir || DIR, LSout); } catch (e6s) { console.log("[side] 侧别留痕写入失败（这一天的建仓信号推送会没有输入）：" + e6s.message); }
           /* 左侧历史复盘（前瞻收益验证）进包：三策略对照页要用（与短线/中线 verify 并排）。
            * 传 panelDays 避免 leftside_core 反向 require picks_core（此时仍在加载 → 拿到空导出）。 */
           pack.leftside.verify = LS.verify(ctx, { horizons: [3, 5, 10] }, panelDays);

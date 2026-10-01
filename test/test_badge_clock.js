@@ -686,6 +686,27 @@ section("15. 侧别信号推送的体检（★ N346）：该推的推出去没�
     srcOf("src/server/alerts_server.js").indexOf("await postWebhook(dd.keep)") < srcOf("src/server/alerts_server.js").indexOf("store.items = store.items.concat(dd.keep)"),
     "顺序：投递 → 打结果 → 记账");
   fs.rmSync(tmp3, { recursive: true, force: true });
+  /* ★ N348：留痕**比最后交易日旧** ⇒ 这一天的建仓信号根本没生成（写留痕在 `picks_build` 里、失败被吞）。
+   *   这一态此前是**假成功**：`sentForPanel` 数的是 `panelDate` **那天**的条数，不与参照点比就报「已推 1 条」，
+   *   而那 1 条是**前一天**的 ⇒ 「今天没有信号」被读成「今天推过了」。 */
+  const staleState = Object.assign({}, base, { panelDate: "2026-10-08", sentForPanel: 1, sentAt: "2026-10-08T07:20:00Z" });
+  const P2 = (st, bl) => BCLK.pushItems(st, bl);
+  chk("★ N348：留痕停在 2026-10-08、最后交易日已是 2026-10-09 ⇒ 判 **warn**「侧别信号**没有生成**」并把两个日期都写出来",
+    P2(staleState, "2026-10-09").length === 1 && P2(staleState, "2026-10-09")[0].level === "warn" &&
+    /没有生成/.test(P2(staleState, "2026-10-09")[0].text) && /2026-10-08/.test(P2(staleState, "2026-10-09")[0].text) &&
+    /2026-10-09/.test(P2(staleState, "2026-10-09")[0].text) && /picks_build/.test(P2(staleState, "2026-10-09")[0].text),
+    P2(staleState, "2026-10-09")[0].text.slice(0, 80));
+  chk("★ N348 负向（不许误报）：留痕 == 最后交易日 ⇒ 照旧 ok（正常态）；参照点**没给**（旧载荷 / 手搭对象）⇒ 不判、照旧 ok（缺就不猜）",
+    P2(staleState, "2026-10-08")[0].level === "ok" && /已推 1 条/.test(P2(staleState, "2026-10-08")[0].text) &&
+    P2(staleState, undefined)[0].level === "ok" && P2(staleState, undefined).length === 1, "两态都还判 ok");
+  const staleOut = { level: "ok", headline: "数据健康：正常（快照 941 只 · 覆盖 100%）", bars: { last: "2026-10-09" },
+    items: [{ level: "ok", text: "日线缓存" }], sidePush: staleState };
+  BCLK.applyTo(staleOut);
+  chk("★ N348：`applyTo` 拿 **`out.bars.last`** 当参照点传下去（与 `lagItems` 同一个数，不另算一份）⇒ 停滞态真的进得了 `/api/health`：level 抬 warn、headline 换成它",
+    staleOut.items.length === 2 && staleOut.level === "warn" && /没有生成/.test(staleOut.headline), staleOut.headline);
+  chk("★ N348 静态：写留痕失败**不许静默**（原来 `catch (e6s) { }` 什么都不留）—— 它是侧别推送的唯一输入，吞掉就等于「这一天没生成信号」而无人知晓",
+    /catch \(e6s\) \{ console\.log\("\[side\] 侧别留痕写入失败/.test(srcOf("src/core/picks_build.js")) &&
+    !/catch \(e6s\) \{ \}/.test(srcOf("src/core/picks_build.js")), "catch 里已打日志");
   const sv2 = srcOf("server.js");
   chk("★ N346 静态：服务端在 `applyTo` **之前**填 `out.sidePush`（没填 = 这项永远不出，静默失效）",
     /out\.sidePush = require\("\.\/src\/core\/badge_clock\.js"\)\.pushState\(DATA, new Date\(\)\)/.test(sv2) &&

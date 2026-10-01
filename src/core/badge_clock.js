@@ -95,12 +95,21 @@ function pushState(dir, now) {
   } catch (e) { /* 日历不可用 ⇒ dayState=null，下面走「交易日且已收盘」这条更严的路 */ }
   return out;
 }
-/* 纯函数：把上面那份状态翻成健康项。⚠ `s` 缺失（旧载荷 / 手搭对象）⇒ **空数组**（缺就不猜，也不扰既有项数与 headline）。 */
-function pushItems(s) {
+/* 纯函数：把上面那份状态翻成健康项。⚠ `s` 缺失（旧载荷 / 手搭对象）⇒ **空数组**（缺就不猜，也不扰既有项数与 headline）。
+ *  `barsLast` = 最后交易日（`/api/health` 的 `bars.last`，与 `lagItems` 同一个参照点）：留痕比它旧 ⇒ 判「没生成」。 */
+function pushItems(s, barsLast) {
   if (!s) return [];
   if (s.error) return [{ level: "warn", text: "侧别信号推送：状态读不出来（" + s.error + "）——无法确认今天的建仓信号推没推" }];
   if (!s.panelDate) return [];      /* 还没有留痕 ⇒ 收盘链没跑过，与其它「未生成」同处置：不报 */
   const tag = "侧别信号推送（数据日 " + s.panelDate + "）";
+  /* ★ N348：**留痕停在上一个交易日** ⇒ 这一天的建仓信号**根本没生成**（写留痕那一步在 `picks_build` 里、
+   *   失败被 `try{}catch{}` 吞掉）。这一态最会骗人：`sentForPanel` 数出来的是 `panelDate` **那天**的条数，
+   *   不跟参照点比就会把「今天没有信号」报成「今天推过了」。参照点与 `lagItems` **同源**（日线末根 = 最后交易日），
+   *   `barsLast` 没给（旧载荷 / 手搭对象）⇒ 不判（缺就不猜，与其它字段同一条纪律）。 */
+  if (barsLast && s.panelDate < barsLast)
+    return [{ level: "warn", text: "侧别信号**没有生成**（留痕停在 " + s.panelDate + " < 最后交易日 " + barsLast +
+      "）：这一天的建仓信号一条都没有 —— 写留痕在 `picks_build`（`side_recent.update`）里，失败会被静默吞掉" +
+      "；已推的 " + s.sentForPanel + " 条是 " + s.panelDate + " 那天的" }];
   /* ★ N347：**先看投递结果**。台账里记着这一天、但 `wh` 说没发出去 —— 这正是最会骗人的那一态：
    *   「已推 3 条」是数日志得出的，而日志先于投递写；不看 `wh` 就会把「用户一条没收到」报成成功。 */
   if (s.failedForPanel > 0)
@@ -126,8 +135,9 @@ function pushItems(s) {
 function applyTo(out) {
   if (!out) return out;
   /* ★ N346：侧别推送那条也并进来。`out.sidePush` 由服务端填（`pushState(DATA, new Date())`）——
-   *   本函数保持**纯**（只读入参），所以测试拿手搭对象调它时不会被真实数据干扰。 */
-  const extra = lagItems(out).concat(pushItems(out.sidePush));
+   *   本函数保持**纯**（只读入参），所以测试拿手搭对象调它时不会被真实数据干扰。
+   *   ★ N348：参照点（最后交易日）**取 `out.bars.last`** —— 与 `lagItems` 同一个数，不再自己算一份。 */
+  const extra = lagItems(out).concat(pushItems(out.sidePush, (out.bars && out.bars.last) || null));
   if (!extra.length) return out;
   out.items = (out.items || []).concat(extra);
   const bad = out.items.filter(function (x) { return x.level !== "ok"; });
