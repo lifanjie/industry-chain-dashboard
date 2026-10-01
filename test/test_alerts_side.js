@@ -152,6 +152,35 @@ section("4. 接线：主流程真的采了它、CLI 有验收入口、webhook �
     "不回显地址");
 })();
 
+/* ── §4b ★ N366：链的**步序**不变量 —— 「当天的留痕先生成，再推送」──────────────
+ * 为什么值得一条常驻断言：推送读的是 `side_recent.json` 的**最后一行**（它心里想的「最新的一天」），
+ *   而这个「最新」只有在**写留痕那一步跑在告警步骤之前**时才等于「今天」：
+ *   · 若告警排在写留痕之前 ⇒ 它读到的是**上一个交易日**那一行；那一行通常已经推过（采集端按 `code`
+ *     判「这一天推过没有」）⇒ **当天这一批一条都发不出去**，而面板照样报「已推 N 条」（推的是昨天那批）。
+ *     这正是用户那句「我都没有买到」的静默形态。
+ *   · 步序靠「顺序即依赖顺序」这条人为约定维持，此前**没有任何判据**盯着它 —— 有人调换两步就是静默故障。
+ * 判据按**产物**定位（不是按步骤名）：写 `side_recent.json` 的那一步 < 写 `alerts_log.json` 的那一步。
+ *   步骤改名判据仍成立；产物声明被删 ⇒ 找不到 ⇒ 判失败（宁可红，也不要静默放行）。 */
+{
+  const CC = require(path.join(ROOT, "src", "server", "close_chain.js"));
+  const stepOf = (steps, file) => steps.filter(s => (s.products || []).indexOf(file) >= 0)[0] || null;
+  const orderOk = steps => {
+    const a = stepOf(steps, "side_recent.json"), b = stepOf(steps, "alerts_log.json");
+    return !!(a && b && steps.indexOf(a) < steps.indexOf(b));
+  };
+  const a = stepOf(CC.STEPS, "side_recent.json"), b = stepOf(CC.STEPS, "alerts_log.json");
+  section("4b. ★ N366：链的步序不变量 —— 当天的留痕必须**先生成、再推送**（推送只读最新那一行）");
+  chk("★ N366：写 `side_recent.json` 的那一步排在写 `alerts_log.json` 的那一步之前（否则推送读到的是上一天的名单：采集端会把它当「已推过」跳掉 ⇒ 当天信号一条都收不到）",
+    orderOk(CC.STEPS), "写留痕=" + (a ? a.key : "**找不到**") + "（第 " + (a ? CC.STEPS.indexOf(a) + 1 : "—") + " 步）· 告警=" +
+    (b ? b.key : "**找不到**") + "（第 " + (b ? CC.STEPS.indexOf(b) + 1 : "—") + " 步）");
+  const swapped = CC.STEPS.slice(), ia = swapped.indexOf(a), ib = swapped.indexOf(b);
+  if (ia >= 0 && ib >= 0) { swapped[ia] = b; swapped[ib] = a; }
+  chk("★ N366 负向（守卫不许空转）：把这两步**调换**必须判不过；任一步找不到（产物声明被删/改名）也必须判不过",
+    !orderOk(swapped) && !orderOk(CC.STEPS.filter(s => s !== a)) && !orderOk(CC.STEPS.filter(s => s !== b)),
+    "调换后=" + orderOk(swapped) + " · 缺留痕步=" + orderOk(CC.STEPS.filter(s => s !== a)) +
+    " · 缺告警步=" + orderOk(CC.STEPS.filter(s => s !== b)));
+}
+
 /* ── §5 ★ N347：端到端（真 CLI + 本机回环桩）─────────────────────────────────
  * 为什么必须有它：「配好 webhook ⇒ 用户**真的**收得到」此前**只被人工验过一次**（N343 的 `--test-webhook`），
  *   而当时的机器门只做**静态**检查（`hookUrl` 里有没有 `.alert_webhook` 兜底）——

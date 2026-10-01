@@ -62,10 +62,15 @@ const CH = gs("--channels", "turn,right,rightSelect").split(",").map(s => s.trim
 const COST = CFG.roundTripCostPct != null ? CFG.roundTripCostPct : 0.3;
 const HS = [5, 10];
 if (!(DAYS > 0 && DAYS <= 250)) { console.error("--days 只接受 1..250（收到 " + DAYS + "）"); process.exit(2); }
-const FIELD = { pool: "pool", turn: "turns", right: "rightSide", rightSelect: "rightSelect" };
-const LABEL = { pool: "🎯低位观察", turn: "🎯低位转折", right: "🚀强势回踩", rightSelect: "⭐精选" };
+/* ★ N367：`turnSelect`/`poolSelect` = 面板「精选」开关背后那两列（质量 A/B + 成交额 ≥2 亿），
+ *   此前回放看不见它们 ⇒ 「推送该不该改推这一列」这类问题**无法用真数据回答**（`side_recent.json` 只存
+ *   了 turn/right/select 三列）。字段名取自 `leftside_core.compute()` 的返回，**不重算任何判定**。 */
+const FIELD = { pool: "pool", turn: "turns", turnSelect: "turnsSelect", poolSelect: "poolSelect",
+  right: "rightSide", rightSelect: "rightSelect" };
+const LABEL = { pool: "🎯低位观察", turn: "🎯低位转折", turnSelect: "🎯精选预告",
+  poolSelect: "🌅精选观察", right: "🚀强势回踩", rightSelect: "⭐精选" };
 for (const c of CH) if (!FIELD[c]) {
-  console.error("--channels 只接受 pool,turn,right,rightSelect（收到 " + c + "）"); process.exit(2);
+  console.error("--channels 只接受 pool,poolSelect,turn,turnSelect,right,rightSelect（收到 " + c + "）"); process.exit(2);
 }
 
 const ctx = PC.buildCtx(DATA, {});
@@ -125,7 +130,7 @@ for (let i = START; i <= N - 1; i++) {
         /* ★ 末根那一日**还没有次日** ⇒ 那不是"买不到"（尚未发生 ≠ 一字涨停买不到），
          *   两者混在一起会让"可买笔数"凭空少一截（09-30 那一批全被算成买不到，实测）。 */
         pending: i + 1 >= N,
-        read: ch === "turn" || ch === "pool"
+        read: ch === "turn" || ch === "pool" || ch === "turnSelect" || ch === "poolSelect"
           ? { pos: r.pos, dev60: r.dev60, volRatio: r.volRatio }
           : { r20: r.r20, dev10: r.dev10, dev60: r.dev60, pos61: r.pos61, grade: r.grade,
               amountYi: r.amountYi, hot: r.hot === true, limitHint: r.limitHint },
@@ -183,7 +188,7 @@ if (AS_JSON) {
     const rs = byCode[c];
     console.log("── " + c + " " + rs[0].name + "（" + rs[0].seg + "）" + rs.length + " 次");
     rs.forEach(r => {
-      const rd = r.channel === "turn" || r.channel === "pool"
+      const rd = r.channel === "turn" || r.channel === "pool" || r.channel === "turnSelect" || r.channel === "poolSelect"
         ? "区间位 " + (r.read.pos == null ? "—" : r.read.pos.toFixed(0)) + "% · 距MA60 " + (r.read.dev60 == null ? "—" : r.read.dev60.toFixed(1)) + "%" +
           (r.read.volRatio == null ? "" : " · 量比 " + r.read.volRatio.toFixed(2))
         : "r20 " + (r.read.r20 == null ? "—" : r.read.r20.toFixed(1)) + "% · 距MA10 " + (r.read.dev10 == null ? "—" : r.read.dev10.toFixed(2)) + "%" +
