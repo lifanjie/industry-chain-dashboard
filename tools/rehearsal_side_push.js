@@ -20,6 +20,10 @@
  * 用法：
  *   node tools/rehearsal_side_push.js [--port=8131] [--keep] [--timeout=240]
  *   退出码：0 = 全绿；1 = 有判据没过；2 = 参数错 / 服务起不来。
+ *
+ * ⚠ 本工具里**故意重复**了一份规则阈值（区间位 ≤35 / 量比 ≥1.3 / 20 日涨幅 ≥20 / …）：那是**判据的 oracle**，
+ *   不是第二条生产实现 —— 生产路径仍然只有 `signals_core.lsState` 与 `leftside_core` 的 rightRaw 一份。
+ *   重复的用处正是"规则被改了而我没意识到"时当场红（阈值写死在工具里就是它的意义）。
  * ==========================================================================*/
 "use strict";
 const fs = require("fs"), path = require("path"), os = require("os"), http = require("http"), cp = require("child_process");
@@ -58,10 +62,51 @@ const nextDay = (d, n) => { const t = new Date(d + "T00:00:00Z"); t.setUTCDate(t
    *   「消息里挂的价 == 我按日线算出来的锚」，锚点写错或算法跑偏都会当场红。
    *   代码/名称取自真留痕的最后一行（保证票在真池子里、名字是真的）。 */
   const D = require(path.join(tmp, "daily_bars.js")), B = D.DAILY_BARS;
+  const SNAP = (function () { try { return (JSON.parse(fs.readFileSync(path.join(tmp, "market_latest.json"), "utf8")).stocks) || {}; } catch (e) { return {}; } })();
+  const snapOf = c => SNAP[String(c)] || null;
   const r2 = x => +Number(x).toFixed(2);
   const closeOf = c => (B[c] && B[c].c && B[c].c.length) ? r2(B[c].c[B[c].c.length - 1]) : null;
   const ma10Of = c => (B[c] && B[c].c && B[c].c.length >= 10) ? r2(B[c].c.slice(-10).reduce((a, x) => a + x, 0) / 10) : null;
   const mk = (arr, fn) => (arr || []).slice(0, 2).map(x => ({ c: String(x.c), n: x.n || String(x.c), p: fn(String(x.c)) })).filter(x => x.p != null);
+  /* ★ N355：**规则对拍**（oracle，故意把阈值写成字面量）：真留痕里的票必须满足它所属通道声明的规则 ——
+   *   🎯低位转折 = 区间位 ≤35% · 距MA60 <0 · 量比 ≥1.3 · 当日涨幅 ≥2%（`signals_core.lsState`）；
+   *   🚀/⭐ = 距MA60 >0 · 距MA20 >0 · 20 日涨幅 ∈[20,100] · |距MA10| ≤3%（`leftside_core` 的 rightRaw）。
+   *   谓词**全部由日线独立重算**（不复用 compute 的输出）；阈值刻意写死，规则一改就会在这里现形。 */
+  const RULE = { posMax: 35, volX: 1.3, chgMin: 2, r20Min: 20, r20Max: 100, band: 3, amtMinYi: 2 };
+  const calc1 = (code) => {
+    const b = B[code]; if (!b || !b.c || b.c.length < 61) return null;
+    const c = b.c, v = b.v || [], n = c.length, p = c[n - 1];
+    const win = c.slice(-61), hi = Math.max.apply(null, win), lo = Math.min.apply(null, win);
+    const ma10 = c.slice(-10).reduce((a, x) => a + x, 0) / 10, ma20 = c.slice(-20).reduce((a, x) => a + x, 0) / 20, ma60 = c.slice(-60).reduce((a, x) => a + x, 0) / 60;
+    const prev5 = v.slice(-6, -1).filter(x => x != null && x > 0);              /* ⚠ 量序列比收盘短、与末日对齐 */
+    const tv = (snapOf(code) && snapOf(code).vol > 0) ? snapOf(code).vol : (v.length ? v[v.length - 1] : null);
+    return { close: p, ma10: ma10, pos: hi > lo ? (p - lo) / (hi - lo) * 100 : null,
+      dev60: (p / ma60 - 1) * 100, dev20: (p / ma20 - 1) * 100, dev10: (p / ma10 - 1) * 100,
+      r20: c[n - 21] > 0 ? (p / c[n - 21] - 1) * 100 : null,
+      volRatio: (prev5.length >= 3 && tv > 0) ? tv / (prev5.reduce((a, x) => a + x, 0) / prev5.length) : null,
+      chg: (p / c[n - 2] - 1) * 100 };
+  };
+  function ruleBad(kind, x, k) {
+    const out = [];
+    if (!k) return ["日线不足 61 根"];
+    if (kind === "turn") {
+      if (!(k.pos != null && k.pos <= RULE.posMax)) out.push("区间位 " + (k.pos == null ? "—" : k.pos.toFixed(1)) + " > " + RULE.posMax);
+      if (!(k.dev60 < 0)) out.push("距MA60 " + k.dev60.toFixed(1) + " 不 < 0");
+      if (!(k.volRatio != null && k.volRatio >= RULE.volX)) out.push("量比 " + (k.volRatio == null ? "—" : k.volRatio.toFixed(2)) + " < " + RULE.volX);
+      if (!(k.chg >= RULE.chgMin)) out.push("当日涨幅 " + k.chg.toFixed(1) + " < " + RULE.chgMin);
+      if (Math.abs(x.p - k.close) > 0.005) out.push("挂价 " + x.p + " ≠ 今收 " + k.close.toFixed(2));
+    } else {
+      if (!(k.dev60 > 0)) out.push("距MA60 " + k.dev60.toFixed(1) + " 不 > 0");
+      if (!(k.dev20 > 0)) out.push("距MA20 " + k.dev20.toFixed(1) + " 不 > 0");
+      if (!(k.r20 != null && k.r20 >= RULE.r20Min && k.r20 <= RULE.r20Max)) out.push("20日涨幅 " + (k.r20 == null ? "—" : k.r20.toFixed(1)) + " 不在 [" + RULE.r20Min + "," + RULE.r20Max + "]");
+      if (!(Math.abs(k.dev10) <= RULE.band)) out.push("距MA10 " + k.dev10.toFixed(1) + "% 超 ±" + RULE.band);
+      if (Math.abs(x.p - k.ma10) > 0.005) out.push("挂价 " + x.p + " ≠ MA10 " + k.ma10.toFixed(2));
+      if (kind === "select") { const a = snapOf(x.c) && snapOf(x.c).amount != null ? snapOf(x.c).amount / 1e8 : null;
+        if (!(a != null && a >= RULE.amtMinYi)) out.push("成交额 " + (a == null ? "—" : a.toFixed(1)) + " 亿 < " + RULE.amtMinYi); }
+    }
+    return out;
+  }
+  const auditRow = (kind, arr) => { const bad = []; (arr || []).forEach(x => { const o = ruleBad(kind, x, calc1(String(x.c))); if (o.length) bad.push(x.n + "(" + x.c + ")：" + o.join(" / ")); }); return { n: (arr || []).length, bad: bad }; };
   const ROW = { date: DAY, select: mk(baseRow && baseRow.select, ma10Of), right: mk(baseRow && baseRow.right, ma10Of), turn: mk(baseRow && baseRow.turn, closeOf) };
   fs.writeFileSync(path.join(tmp, "side_recent.json"), JSON.stringify({ gen: "rehearsal", keep: 10, days: [ROW] }));
   const line = (arr, anchor) => arr.map(x => x.n + "(" + x.c + ") 挂" + x.p.toFixed(2)).join("、") + anchor;
@@ -85,6 +130,13 @@ const nextDay = (d, n) => { const t = new Date(d + "T00:00:00Z"); t.setUTCDate(t
     "查了 " + FLAT.length + " 条 · 名字表 " + Object.keys(NM).length + " 只 · 不一致 " + badName.length + (badName.length ? "：" + badName.map(x => x.c + " 留痕名 " + x.n + " vs presets " + NM[x.c]).join("、") : ""));
   chk("★ N354：合成行里没有**停牌 / 长期无报价**的票被挂价（日线末根落后全池末根 ⇒ 那个价是「最后成交那天」的）",
     staleRow.length === 0, "末根落后 " + staleRow.length + " 条" + (staleRow.length ? "：" + staleRow.map(x => x.n + "(" + x.c + ")").join("、") : ""));
+  /* ★ N355：**名单 vs 规则**（真留痕那一行，全部条目；谓词由日线独立重算，阈值是工具里的字面量） */
+  const A1 = auditRow("turn", baseRow && baseRow.turn), A2 = auditRow("right", baseRow && baseRow.right), A3 = auditRow("select", baseRow && baseRow.select);
+  chk("★ N355：🎯低位转折 的每一条都满足它声明的规则（区间位 ≤35% · 距MA60 <0 · 量比 ≥1.3 · 当日涨幅 ≥2% · 挂价=今收）",
+    A1.n > 0 && A1.bad.length === 0, "查了 " + A1.n + " 条 · 违规 " + A1.bad.length + (A1.bad.length ? "：" + A1.bad.slice(0, 3).join("、") : ""));
+  chk("★ N355：🚀强势回踩 / ⭐精选 的每一条都满足它声明的规则（距MA60 >0 · 距MA20 >0 · 20 日涨幅 ≥20% · |距MA10| ≤3% · 挂价=MA10 · 精选另需成交额 ≥2 亿）",
+    A2.n > 0 && A2.bad.length === 0 && A3.n > 0 && A3.bad.length === 0,
+    "🚀 " + A2.n + " 条违规 " + A2.bad.length + " · ⭐ " + A3.n + " 条违规 " + A3.bad.length + ((A2.bad.concat(A3.bad)).length ? "：" + A2.bad.concat(A3.bad).slice(0, 3).join("、") : ""));
 
   const got = [];
   const srv = http.createServer((rq, rs) => {
