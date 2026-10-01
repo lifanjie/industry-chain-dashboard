@@ -179,6 +179,23 @@ section("3. 规则候选台账（方案 O5）：候选还在原处、冻结日�
   chk("★ N313：强势回踩参数仍集中在 `RS_CFG` 一处（`r20Min` 只出现一次），且 `RS_EV` 仍带「长样本推翻」的披露",
     /const RS_CFG = \{/.test(LC) && /r20Min:\s*20/.test(LC) && (LC.match(/r20Min:/g) || []).length === 1 &&
     /RS_EV/.test(LC) && /长样本推翻了/.test(LC));
+  /* ── ★ N332：**闸门**的预注册待裁决项（左侧「缩量放行」+ 右侧「长样本推翻放量」）─────
+   * 与 lsTight 同一套约定：登记在代码里、冻结日写死、**默认一行不动**、复核入口可复算。
+   * 这里最要紧的一条是"登记 ≠ 生效"：谁把候选直接实现进 `stateGateOf`（没走完走查），
+   * 第 2 条立刻红 —— 否则"待裁决"会在某次顺手改动里静默变成"已生效"。 */
+  const GS = (require(path.join(ROOT, "src", "core", "gate_candidates.js")).SIDE_GATES) || [];
+  const GKEYS = ["lsGateShortVolume", "rsGateLongOverridesVolume"];
+  chk("★ N332：闸门待裁决项仍在 `gate_candidates.js`（左「缩量放行」/ 右「长样本推翻放量」），两条都带冻结日 2026-10-01 与预注册判据",
+    GS.length === 2 && GKEYS.every(k => GS.some(g => g.key === k)) &&
+    GS.every(g => g.frozenAt === "2026-10-01" && /非重叠 \|t\| ≥ 2/.test(g.criteria || "") && !!g.why && !!g.candidate &&
+      Array.isArray(g.verify) && g.verify.length === 2 && /没有区间参数|无区间参数/.test(g.verifyGap || "")),
+    GS.map(g => g.key + "@" + g.frozenAt).join(" · "));
+  chk("★ N332：**登记 ≠ 生效** —— `stateGateOf` 的 allow 仍是单档「放量」（候选只许躺在登记里，改动作必须先走完预注册走查）",
+    /const allow = state === "放量" && b != null && b\.net > 0;/.test(LC) && !/allow\s*=\s*[^;]*缩量/.test(LC),
+    "leftside_core.stateGateOf 仍为单档");
+  const SYN = 'const allow = state === "放量" || state === "缩量";';
+  chk("★ N332 负向（守卫不许空转）：把「缩量进允许集合」喂给同一条判据必须命中", /allow\s*=\s*[^;]*缩量/.test(SYN),
+    "合成源码命中=" + /allow\s*=\s*[^;]*缩量/.test(SYN));
 })();
 
 /* ── ④ 落后时环路有可修的动作（观测 → 可修，闭环） ──────────────────────── */
