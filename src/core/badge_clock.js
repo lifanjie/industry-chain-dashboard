@@ -69,7 +69,7 @@ function lagItems(h) {
  * 两半分写：`pushState()` 读盘 + 看钟（**不纯**，只由服务端调）；`pushItems()` 纯函数（判据与文案，测试可直接喂）。 */
 function pushState(dir, now) {
   const t = now || new Date();
-  const out = { panelDate: null, sentForPanel: 0, sentTotal: 0, sentAt: null, failedForPanel: 0, whForPanel: "", dayState: null, afterClose: null, error: null };
+  const out = { panelDate: null, sentForPanel: 0, sentTotal: 0, sentAt: null, failedForPanel: 0, whForPanel: "", dayState: null, afterClose: null, today: null, deadline: false, error: null };
   try {
     const row = (require("./side_recent.js").read(dir).days || []).slice(-1)[0];
     if (row) out.panelDate = String(row.date);
@@ -92,7 +92,17 @@ function pushState(dir, now) {
     out.dayState = TD.dayStateOf(t, dir).state;
     /* `afterClose`：本机现在是否已过当日 15:00（= `isBeforeClose` 的反面）。时钟判不了就按「还没到收盘」算（宁可少报） */
     out.afterClose = TD.isBeforeClose(TD.ymd(t), t.toISOString()) === true ? false : true;
-  } catch (e) { /* 日历不可用 ⇒ dayState=null，下面走「交易日且已收盘」这条更严的路 */ }
+    /* ★ N352：**「今天该有的那份」的参照点** —— 不能用 `bars.last`：日线自己停住时
+     *   `panelDate == bars.last`，两个"落后"判据会**一起静默**（`snapshot_health` 对日线只按**日历天数**
+     *   ≥3 天才 warn ⇒ 单个交易日抓取失败时整页仍全绿，而那晚用户一条都收不到）。
+     *   `deadline` = 「今天该有数据的钟点已过」：过 16:00（收盘链 15:05–15:59 的窗口之后再等一刻），
+     *   且今天**算交易日**。⚠「算交易日」不只是"在日线日历里"：`dayStateOf` 对**已穷举休市日的年份**里的
+     *   工作日一律判 `trading`（`src` 会写明"该年休市日已穷举"）—— 漏抓那天要用的正是这一支；
+     *   只有**未公告的年份**才 `unknown`，那时按星期退回（与 `sessionOf()` 同一条口径："绝不把没公告当成休市"）。 */
+    const mins = t.getHours() * 60 + t.getMinutes(), wd = t.getDay();
+    out.today = TD.iso(t);
+    out.deadline = mins >= 16 * 60 && (out.dayState === "trading" || (out.dayState === "unknown" && wd >= 1 && wd <= 5));
+  } catch (e) { /* 日历不可用 ⇒ dayState=null、deadline 不置位（下面走「交易日且已收盘」这条更严的路） */ }
   return out;
 }
 /* 纯函数：把上面那份状态翻成健康项。⚠ `s` 缺失（旧载荷 / 手搭对象）⇒ **空数组**（缺就不猜，也不扰既有项数与 headline）。
@@ -102,6 +112,12 @@ function pushItems(s, barsLast) {
   if (s.error) return [{ level: "warn", text: "侧别信号推送：状态读不出来（" + s.error + "）——无法确认今天的建仓信号推没推" }];
   if (!s.panelDate) return [];      /* 还没有留痕 ⇒ 收盘链没跑过，与其它「未生成」同处置：不报 */
   const tag = "侧别信号推送（数据日 " + s.panelDate + "）";
+  /* ★ N352：**「今天该有的那份」有没有生出来** —— 参照点是 `today`，不是 `bars.last`。留痕停在昨天而日线
+   *   也停在昨天（抓取失败）时，`barsLast` 那条判据**照样静默**，面板会报「已推 N 条」（推的是昨天那批）。 */
+  if (s.deadline && s.today && s.panelDate < s.today)
+    return [{ level: "warn", text: "侧别信号**没有生成**（留痕停在 " + s.panelDate + " < 今天 " + s.today +
+      "）：今天这一批建仓信号一条都没有 —— 常见成因是**日线没抓下来**（链的 `bars` 步失败 ⇒ 留痕与日线一起停在昨天，"
+      + "而面板两处判据都只看对方）。⚠ 若刚过 16:00，也可能只是收盘链**还在跑**，过几分钟再看" }];
   /* ★ N348：**留痕停在上一个交易日** ⇒ 这一天的建仓信号**根本没生成**（写留痕那一步在 `picks_build` 里、
    *   失败被 `try{}catch{}` 吞掉）。这一态最会骗人：`sentForPanel` 数出来的是 `panelDate` **那天**的条数，
    *   不跟参照点比就会把「今天没有信号」报成「今天推过了」。参照点与 `lagItems` **同源**（日线末根 = 最后交易日），

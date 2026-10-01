@@ -724,6 +724,27 @@ section("15. 侧别信号推送的体检（★ N346）：该推的推出去没�
   chk("★ N350：留痕缺失时环路观测面**点名它**（此前 `missing: []` —— 推送的输入没了，无人值守那边一声不吭）",
     (pk5.missing || []).indexOf("side_recent.json") >= 0, "missing=" + JSON.stringify(pk5.missing));
   fs.rmSync(tmp5, { recursive: true, force: true });
+  /* ★ N352：**「今天该有的那份」有没有生出来** —— 参照点必须是 `today`（不是 `bars.last`）：
+   *   日线抓取失败那天，留痕与日线**一起**停在昨天 ⇒ 上面那条 `barsLast` 判据照样静默，
+   *   面板会报「已推 N 条」（推的是昨天那批），而用户当晚一条都收不到。 */
+  const tmp6 = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-today-"));
+  SR.update(tmp6, { asOf: "2026-10-08", turns: [{ code: "600641", name: "先导基电" }], rightSide: [], rightSelect: [], counts: { turn: 1 } });
+  const sT = BCLK.pushState(tmp6, new Date("2026-10-08T16:30:00+08:00"));
+  const sE = BCLK.pushState(tmp6, new Date("2026-10-08T15:02:00+08:00"));
+  chk("★ N352：`pushState` 给出**今天**与「该有数据的钟点已过」(`deadline`)：16:30 ⇒ today=当日、deadline=真；15:02（收盘链还在跑）⇒ deadline=假",
+    sT.today === "2026-10-08" && sT.deadline === true && sT.dayState === "trading" && sE.today === "2026-10-08" && sE.deadline === false,
+    JSON.stringify({ today: sT.today, deadline1630: sT.deadline, dayState: sT.dayState, deadline1502: sE.deadline }));
+  const stale2 = Object.assign({}, base, { panelDate: "2026-10-08", today: "2026-10-09", deadline: true, sentForPanel: 3 });
+  chk("★ N352：过了 16:00、今天是 10-09 而留痕停在 10-08 ⇒ 判 **warn**「今天这一批建仓信号一条都没有」并点名成因（日线没抓下来）与「可能还在跑」",
+    P2(stale2, "2026-10-08").length === 1 && P2(stale2, "2026-10-08")[0].level === "warn" &&
+    /没有生成/.test(P2(stale2, "2026-10-08")[0].text) && /2026-10-09/.test(P2(stale2, "2026-10-08")[0].text) &&
+    /日线没抓下来/.test(P2(stale2, "2026-10-08")[0].text) && /还在跑/.test(P2(stale2, "2026-10-08")[0].text),
+    P2(stale2, "2026-10-08")[0].text.slice(0, 76));
+  chk("★ N352 负向（不许天天误报）：①还没过 16:00（`deadline=false`）⇒ 不判、照旧「已推 3 条」；②留痕就是今天 ⇒ 不判；③`today` 缺（旧载荷）⇒ 不判",
+    P2(Object.assign({}, stale2, { deadline: false }), "2026-10-08")[0].level === "ok" &&
+    P2(Object.assign({}, stale2, { today: "2026-10-08" }), "2026-10-08")[0].level === "ok" &&
+    P2(Object.assign({}, stale2, { today: null }), "2026-10-08")[0].level === "ok", "三态都还判 ok");
+  fs.rmSync(tmp6, { recursive: true, force: true });
   const sv2 = srcOf("server.js");
   chk("★ N346 静态：服务端在 `applyTo` **之前**填 `out.sidePush`（没填 = 这项永远不出，静默失效）",
     /out\.sidePush = require\("\.\/src\/core\/badge_clock\.js"\)\.pushState\(DATA, new Date\(\)\)/.test(sv2) &&
