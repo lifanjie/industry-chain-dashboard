@@ -10,7 +10,8 @@
  *
  * 产物：`<数据根>/side_recent.json` —— `{ gen, keep, days: [ { date, turn[], right[], select[] } ] }`
  *   · `date` = 该面板的**交易日**（`leftside_core.compute()` 的 `asOf`，不是墙钟）；
- *   · 三列分别是 🎯低位转折 / 🚀强势回踩 / ⭐精选（`[{c:代码, n:名称}]`），
+ *   · 三列分别是 🎯低位转折 / 🚀强势回踩 / ⭐精选（`[{c:代码, n:名称, p:预挂限价}]`；`p` 可为 null
+ *     = 规则当日不给预挂价），
  *     名称**随行存**：留痕里的票未必还在今天的名单里，界面无法从当日包反查（存名字是为了
  *     让消费者不必再复制一份"代码→名称"的真相源）。
  *   · **按日期去重**：同一天重复跑（收盘链重试 / CLI 手动跑 / 快照补跑）= **覆盖**那一行，不追加。
@@ -33,7 +34,12 @@ const fileOf = dir => path.join(dir || DATA, FILE);
 
 /** 只留「代码 + 名称」两个字段：面板行有十几个字段，整行存进来是白占体积且会随面板口径漂移。 */
 function pick(list) {
-  return (list || []).filter(r => r && r.code).map(r => ({ c: String(r.code), n: r.name || null }));
+  /* ★ N344：把**预挂限价**一起存 —— 那是这三张名单唯一的"照着下单"信息：
+   *   🚀强势回踩 的锚是 MA10、🎯低位转折/⭐精选 的锚是今收（都是 `leftside_core` 定的，这里只搬运）。
+   *   少它，推送只能说"这几只亮过"；有它，推送能说"挂多少"。`limitHint` 为 null 是**规则的正常输出**
+   *   （当日涨停附近 ⇒ 规则不给预挂价），原样传下去，由消费方显示"不给价"。 */
+  return (list || []).filter(r => r && r.code).map(r => ({ c: String(r.code), n: r.name || null,
+    p: (r.limitHint == null || !(r.limitHint > 0)) ? null : r.limitHint }));
 }
 
 /** 读留痕。**文件不存在 / 读不动 / 形状不对 / 坏 JSON 一律当"还没有留痕"**（空列表），不抛 ——

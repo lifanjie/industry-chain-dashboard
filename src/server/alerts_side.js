@@ -10,7 +10,9 @@
  *   在每个交易日的收盘链里写。本模块**只读取与格式化**：不重算名单、不改判定、不挑票。
  *
  * 一条消息 = 一个交易日的一类通道（最多 3 条：⭐精选 / 🚀强势回踩 / 🎯低位转折），
- *   列出前 `ALERT_SIDE_TOP` 只（默认 8）的「名称(代码)」，其余写「等共 N 只」。
+ *   列出前 `ALERT_SIDE_TOP` 只（默认 8）的「名称(代码) **挂X.XX**」，其余写「等共 N 只」。
+ *   ★ N344：价格 = 面板的**预挂限价**（🚀 锚 MA10、🎯/⭐ 锚今收，由 `leftside_core` 定）——
+ *     推送从"这几只亮过"变成"挂多少"，这才是能照着下单的建仓信号；规则当日不给价就写「不给价」。
  *   ⚠ 低位转折一天可以几十上百只（实测 2026-09-18 = 101 只）⇒ **绝不逐只推**。
  *
  * 开关（只有环境变量；前端「⚙ 预警设置」里没有侧别项，以后要加再走 memo）：
@@ -48,11 +50,20 @@ function collect(logStore, opts) {
   CHANNEL.forEach(function (c) {
     const arr = row[c[1]] || [];
     if (!arr.length) return;
-    const names = arr.slice(0, top).map(x => (x && x.n) ? x.n + "(" + x.c + ")" : String((x && x.c) || x));
+    /* ★ N344：每条带**预挂限价**（有则写"挂X.XX"，规则当日不给价就写"不给价"）——
+     *   推送的价值从"这几只亮过"变成"挂多少"，这才是能照着下单的建仓信号。
+     *   `p` 缺（老留痕行只有 c/n）时**不编**：省略价格，绝不拿现价凑。 */
+    const names = arr.slice(0, top).map(function (x) {
+      if (!x) return "";
+      const base = x.n ? x.n + "(" + x.c + ")" : String(x.c);
+      if (x.p == null) return base + (("p" in x) ? " 不给价" : "");
+      return base + " 挂" + Number(x.p).toFixed(2);
+    });
+    const anchor = (c[1] === "right") ? "（锚 MA10）" : "（锚今收）";
     items.push({
       code: date, rule: c[0], level: "up",
       name: c[2] + " " + arr.length + " 只",
-      msg: names.join("、") + (arr.length > top ? " 等共 " + arr.length + " 只" : "")
+      msg: names.filter(Boolean).join("、") + anchor + (arr.length > top ? " 等共 " + arr.length + " 只" : "")
     });
   });
   return { items: items, meta: { date: date, top: top, turn: (row.turn || []).length,

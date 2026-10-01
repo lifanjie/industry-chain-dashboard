@@ -59,6 +59,31 @@ section("1. 采集：产物 → 每个通道一条汇总（名称+代码），�
     off.items.length === 0 && /ALERT_SIDE=0/.test(off.skipped || ""), off.skipped);
 })();
 
+section("1b. ★ N344：推送带**预挂限价**（「挂X.XX」）—— 从「这几只亮过」变成「挂多少」");
+(function () {
+  const px = (d, turnPx, rightPx) => ({ asOf: d,
+    turns: turnPx.map(x => ({ code: x.c, name: "T" + x.c, limitHint: x.p })),
+    rightSide: rightPx.map(x => ({ code: x.c, name: "R" + x.c, limitHint: x.p })),
+    rightSelect: [], counts: { turn: turnPx.length } });
+  /* 01-01 比 2026-* 晚？不 —— 用 2027 保证它是"最新那一行" */
+  SR.update(tmp, px("2027-01-04", [{ c: "603906", p: 19.04 }, { c: "000568", p: null }], [{ c: "603328", p: 13.95 }]));
+  const r = Side.collect({ items: [] }, { dir: tmp });
+  const turn = r.items.filter(x => x.rule === "sideTurn")[0] || {};
+  const right = r.items.filter(x => x.rule === "sideRight")[0] || {};
+  chk("★ N344：价格进消息（`挂19.04`），且**锚点写明**（🚀 锚 MA10 / 🎯⭐ 锚今收）—— 用户照抄就能挂单",
+    /挂19\.04/.test(turn.msg || "") && /（锚今收）/.test(turn.msg || "") && /挂13\.95/.test(right.msg || "") && /（锚 MA10）/.test(right.msg || ""),
+    turn.msg);
+  chk("★ N344：规则当日**不给预挂价**（涨停附近，`limitHint=null`）⇒ 写「不给价」，**不拿现价凑**",
+    /000568\) 不给价/.test(turn.msg || ""), turn.msg);
+  /* 老留痕行（N343 格式，只有 c/n）⇒ 一个价都不许编：既不写"挂"，也不写"不给价" */
+  fs.writeFileSync(path.join(tmp, SR.FILE), JSON.stringify({ gen: "x", keep: SR.KEEP,
+    days: [{ date: "2027-01-05", turn: [{ c: "600000", n: "老格式" }], right: [], select: [] }] }));
+  const old = Side.collect({ items: [] }, { dir: tmp });
+  chk("★ N344 负向（守卫不许空转）：老格式（没有 `p` 字段）⇒ 只报名字，**绝不**输出「挂」或「不给价」",
+    old.items.length === 1 && /老格式/.test(old.items[0].msg) && !/挂/.test(old.items[0].msg) && !/不给价/.test(old.items[0].msg),
+    old.items[0].msg);
+})();
+
 section("2. 不重复推：以告警日志的 `code`（交易日）为准");
 (function () {
   const days = SR.read(tmp).days;
