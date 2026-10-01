@@ -844,3 +844,5 @@ alerts 步有一个 **300s 评估节流**（`ALERT_MIN_GAP_SEC`，`alerts_server
 **⑤ 过程里撞到的一道门（记下来，免得下次再撞）**：N293 的探测器判定"入口接了闸门"只认**两种形状** —— 字面量 `require("…cli_flags.js")`，或 `const KNOWN… = [`。我第一版写成 `require(path.join(ROOT, "src", "shared", "cli_flags.js"))` + 内联数组：**功能上明明接了闸门**（`--help` 退 0、未知标志退 2 都实测过）却被判"未登记且无闸门"。已按探测器认的形状改写 —— **改的是写法，不是那道门**。
 
 **⑥ 还剩什么**：① 这条预检**已进 10-08 开盘前的检查清单**（连同 §565 的六件终检）；② 「密钥还有效」「消息到了手机」仍只能靠 `node src/server/alerts_server.js --test-webhook`（**会真发一条**，我没替你发）；③ 单一通道 / 排序 / 成交 / 守护，与 §565 相同。
+
+**⑦ 环路在这一轮当场抓到我自己的两处文档漂移（记账）**：本轮提交后跑环路，**退出码 4（blocked）**、`[blocker] gate.red` —— 探针 `scripts/lint.js` 报 `[文档数字/ws-size] AGENTS.md 写 913，实测 926（超出容差 ±12）`。成因是这一整轮陆续新增的文件（`test_flow_health.js`、`tools/side_history.js` 的新通道、`tools/webhook_preflight.js` 等）把工作树从 913 推到 926，而 AGENTS.md 那一句只许"加到上限"、没人回去改。按**权威命令**的读数改了：`node scripts/ws_size.js` ⇒ **926 个文件 / 167.84 MB**（写进 AGENTS.md），顺带把 `check_requires` 那句从「251 个文件 / 507 处」改成实测 **252 个文件 / 509 处**（原本在 ±3 带内、不红，但既然量了就对一次）。⚠ **改的是文档里的实测数字，不是门禁基线**（`constraints --update` 一次都没跑）—— 这正是那条 claim 存在的意义：**AI 会照着假数字做判断**。
