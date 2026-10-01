@@ -365,12 +365,17 @@ async function run(opts) {
     webhookCfg: hookUrl() ? "configured" : "missing" };
   if (o.dry) return Object.assign(out, { dry: true, sample: dd.keep.slice(0, 10) });
   if (dd.keep.length) {
-    store.items = store.items.concat(dd.keep);
-    writeLog(store);
     const wh = await postWebhook(dd.keep);
     const pu = await pushToAll(dd.keep);
     out.webhook = wh.ok ? "ok" : (wh.skipped || wh.error || ("HTTP " + wh.status));
     out.push = pu.ok ? ("sent " + pu.sent + (pu.gone ? " / 失效清理 " + pu.gone : "")) : (pu.skipped || JSON.stringify(pu.errors || []));
+    /* ★ N347：**投递结果必须记进台账**（`wh`）。健康面「已推几条」与「这一天推过没有」的口径都是数这份
+     *   日志 —— 不记结果，`HTTP 500` / 未配置就会被读成「推过了」：用户那边一条都没到，面板却说已推
+     *   （2026-10-01 实测：桩返回 500，台账照旧记 3 条、`wh` 为空）。记账放在投递**之后**：进程若在
+     *   投递中途死掉，这一天不会被记成「推过」，下一次评估会自然重推。 */
+    dd.keep.forEach(x => { x.wh = out.webhook; });
+    store.items = store.items.concat(dd.keep);
+    writeLog(store);
   }
   out.log = { total: store.items.length, path: P("alerts_log.json") };
   return out;

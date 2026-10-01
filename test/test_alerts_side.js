@@ -137,7 +137,94 @@ section("4. 接线：主流程真的采了它、CLI 有验收入口、webhook �
     "不回显地址");
 })();
 
-fs.rmSync(tmp, { recursive: true, force: true });
-console.log("\n" + "=".repeat(56));
-console.log(fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 全部通过（" + pass + " 项）");
-if (fail) { console.log("失败项：\n  - " + failures.join("\n  - ")); process.exit(1); }
+/* ── §5 ★ N347：端到端（真 CLI + 本机回环桩）─────────────────────────────────
+ * 为什么必须有它：「配好 webhook ⇒ 用户**真的**收得到」此前**只被人工验过一次**（N343 的 `--test-webhook`），
+ *   而当时的机器门只做**静态**检查（`hookUrl` 里有没有 `.alert_webhook` 兜底）——
+ *   「生成器 → 采集 → 去重 → 台账 → 那一次 HTTP POST」这一整条链没有一个断言真跑过。
+ * 本节拿**真 CLI**（子进程）+ **本机回环桩**把两半都钉住：
+ *   ① 发得出去：桩收到 POST，标题/名称/代码/预挂限价逐项对得上，台账记下这一天的 `code`；
+ *   ② 发不出去：如实报失败（**不许**把 500 说成 ok），并把投递结果**记进台账** —— 否则"已推几条"
+ *      的口径（数日志）会把失败说成成功，用户那边其实一条都没有。
+ * ⚠ 隔离：子进程带 `DSH_DATA_DIR=<临时目录>`（连 `push_core.init` 生成的 vapid 键都只落在这里），
+ *   桩在 127.0.0.1 回环、**不发任何真实通知**；子进程 stdout 走**文件**而不是管道。
+ * ⚠ 两条"现状"断言（失败那天不补推）**有意保留**：它们是"要不要让失败可重试"那次裁决的判据，
+ *   不是"应该这样"的背书 —— 要改先改这两条，别让改动悄悄发生。 */
+section("5. ★ N347 端到端（真 CLI + 本机回环桩）：配好 webhook 真发得出去；发不出去必须如实报、且不许冒充成功");
+const section5 = (async function () {
+  const cp = require("child_process"), http = require("http");
+  const tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-side-wire-"));
+  const seen = []; let reply = 200;
+  const srv = http.createServer((rq, rs) => {
+    let b = ""; rq.setEncoding("utf8"); rq.on("data", c => b += c);
+    rq.on("end", () => {
+      seen.push({ m: rq.method, p: String(rq.url || ""), ct: String(rq.headers["content-type"] || ""), body: b });
+      rs.writeHead(reply, { "Content-Type": "application/json" }); rs.end('{"errno":0}');
+    });
+  });
+  await new Promise(r => srv.listen(0, "127.0.0.1", r));
+  const url = "http://127.0.0.1:" + srv.address().port + "/send";
+  /* 跑一次真 CLI。环境里那几个开关**显式删掉**：否则跑套件的人本机的 ALERT_* 会改这套判据的结论 */
+  const runOnce = (tag) => new Promise((resolve) => {
+    const f = path.join(tmp2, "cli-" + tag + ".txt"), fd = fs.openSync(f, "w");
+    const env = Object.assign({}, process.env, { DSH_DATA_DIR: tmp2, ALERT_WEBHOOK: url });
+    ["ALERT_OFF", "ALERT_WEBHOOK_TPL", "ALERT_MIN_LEVEL", "ALERT_SCOPE", "ALERT_SIDE", "ALERT_SIDE_TOP"].forEach(k => delete env[k]);
+    const ch = cp.spawn(process.execPath, [path.join(ROOT, "src", "server", "alerts_server.js"), "--once", "--picks-only"],
+      { cwd: ROOT, env: env, stdio: ["ignore", fd, fd] });
+    const kill = setTimeout(() => { try { ch.kill(); } catch (e) { } }, 30000);
+    ch.on("exit", (code) => {
+      clearTimeout(kill); fs.closeSync(fd);
+      const txt = fs.readFileSync(f, "utf8"), m = txt.match(/\{[\s\S]*\}\s*$/);
+      let j = null; try { j = m ? JSON.parse(m[0]) : null; } catch (e) { j = null; }
+      resolve({ code: code, txt: txt, json: j });
+    });
+  });
+  const logOf = () => JSON.parse(fs.readFileSync(path.join(tmp2, "alerts_log.json"), "utf8"));
+  const rowOf = (d, px) => ({ asOf: d, turns: px, rightSide: [], rightSelect: [], counts: { turn: px.length } });
+  const PX3 = [{ code: "603906", name: "普洛药业", limitHint: 19.04 }];
+
+  SR.update(tmp2, { asOf: "2026-10-02",
+    turns: [{ code: "603906", name: "普洛药业", limitHint: 19.04 }],
+    rightSide: [{ code: "603328", name: "奥士康", limitHint: 13.95 }],
+    rightSelect: [{ code: "002708", name: "光洋股份", limitHint: 8.8 }], counts: { turn: 1 } });
+  const A = await runOnce("a");
+  const body = (seen.length === 1) ? JSON.parse(seen[0].body) : {};
+  chk("★ N347：真 CLI 配好 webhook ⇒ 回环桩**真的收到一次 POST**，标题是机会类（`📈 看板机会 3 条`，不许叫「告警」）",
+    seen.length === 1 && seen[0].m === "POST" && /json/.test(seen[0].ct) && /^📈 看板机会 3 条/.test(body.title || "") &&
+    !!A.json && A.json.webhook === "ok" && A.json.sideEvaluated === 3,
+    "POST " + seen.length + " 次 · 标题=" + (body.title || "(无)") + " · sideEvaluated=" + (A.json && A.json.sideEvaluated));
+  chk("★ N347：消息体里是**能照着下单的东西** —— 名称+代码+预挂限价，三条通道各一份（锚点也写明）",
+    /普洛药业\(603906\) 挂19\.04/.test(body.desp || "") && /奥士康\(603328\) 挂13\.95/.test(body.desp || "") &&
+    /光洋股份\(002708\) 挂8\.80/.test(body.desp || "") && /（锚 MA10）/.test(body.desp || "") && /（锚今收）/.test(body.desp || ""),
+    String(body.desp || "").split("\n\n")[0]);
+  const logA = logOf();
+  chk("★ N347：台账按**交易日**记下这三条（面板「已推几条」与「别再推」读的都是它）",
+    (logA.items || []).length === 3 && logA.items.every(x => x.code === "2026-10-02" && /^side/.test(x.rule)),
+    "条数 " + (logA.items || []).length + " · code=" + ((logA.items || [])[0] || {}).code);
+  chk("★ N347：成功那次把投递结果 `wh:\"ok\"` 记进了台账（健康面要能分「真发出去了」和「只记了一笔账」）",
+    (logA.items || []).every(x => x.wh === "ok"), "wh=" + JSON.stringify((logA.items || []).map(x => x.wh)));
+
+  const B = await runOnce("b");
+  chk("★ N347：同一天再评估一次（休市日一天评估上百次）⇒ **不再发**（桩仍只有 1 次、`fresh=0`，不刷屏）",
+    seen.length === 1 && !!B.json && B.json.fresh === 0, "POST " + seen.length + " 次 · fresh=" + (B.json && B.json.fresh));
+
+  reply = 500;
+  SR.update(tmp2, rowOf("2026-10-03", PX3));
+  const C = await runOnce("c");
+  chk("★ N347：桩返回 500 ⇒ 真 CLI **如实报失败**（`webhook` 非 ok 且带 500 —— 失败不许被吞成成功）",
+    !!C.json && C.json.webhook !== "ok" && /500/.test(String(C.json.webhook || "")), "webhook=" + (C.json && C.json.webhook));
+  const row3 = (logOf().items || []).filter(x => x.code === "2026-10-03");
+  chk("★ N347：失败那天的投递结果也**记进台账**（`wh` 带 HTTP 500）—— 不记的话健康面只能数条数，把「没发出去」说成「已推 3 条」",
+    row3.length === 1 && row3[0].wh === "HTTP 500", "wh=" + JSON.stringify(row3.map(x => x.wh)));
+  reply = 200;
+  const D = await runOnce("d");
+  chk("★ N347（现状，有意钉住）：webhook 恢复后**也不补推**那一天 —— 桩仍只有 2 次 POST（采集端按「日志里有这个交易日」判推过了）⇒ 「要不要让失败可重试」要先裁决，见本节抬头",
+    seen.length === 2 && !!D.json && D.json.fresh === 0, "POST " + seen.length + " 次 · fresh=" + (D.json && D.json.fresh));
+  try { srv.close(); } catch (e) { /* 已关 */ }
+})().catch(e => { chk("★ N347：本节自己抛异常 ⇒ 判失败（不许静默跳过、更不许假绿）", false, e && e.message); });
+
+section5.then(function () {
+  fs.rmSync(tmp, { recursive: true, force: true });
+  console.log("\n" + "=".repeat(56));
+  console.log(fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 全部通过（" + pass + " 项）");
+  if (fail) { console.log("失败项：\n  - " + failures.join("\n  - ")); process.exit(1); }
+});

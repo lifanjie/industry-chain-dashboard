@@ -662,6 +662,30 @@ section("15. 侧别信号推送的体检（★ N346）：该推的推出去没�
   chk("★ N346：只数 `side*` 规则、且只数**这一个数据日**的（同一份日志里别的日期与别的规则都不算）",
     st1.sentForPanel === 1 && st1.sentTotal === 2 && !!st1.sentAt, JSON.stringify(st1));
   fs.rmSync(tmp2, { recursive: true, force: true });
+  /* ★ N347：投递结果 (`wh`) —— 「记了账」不等于「发出去了」。台账先于投递写、健康面又是数台账 ⇒
+   *   不看 `wh` 就会把「用户一条没收到」报成「已推 3 条」（2026-10-01 实测：桩返回 500，照旧记 3 条）。 */
+  const tmp3 = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-push-"));
+  SR.update(tmp3, { asOf: "2026-10-08", turns: [{ code: "600641", name: "先导基电" }], rightSide: [], rightSelect: [], counts: { turn: 1 } });
+  const L3 = items => fs.writeFileSync(path.join(tmp3, "alerts_log.json"), JSON.stringify({ updated: "x", items: items }));
+  L3([{ code: "2026-10-08", rule: "sideTurn", level: "up", wh: "HTTP 500", ts: "2026-10-08T07:20:00Z" }]);
+  const stF = BCLK.pushState(tmp3, new Date("2026-10-08T16:00:00+08:00"));
+  chk("★ N347：台账有这一天但 `wh=\"HTTP 500\"` ⇒ `failedForPanel=1`（`sentForPanel` 仍是 1 —— 两个数各有含义，不许混成一个）",
+    stF.sentForPanel === 1 && stF.failedForPanel === 1 && stF.whForPanel === "HTTP 500",
+    JSON.stringify({ sent: stF.sentForPanel, failed: stF.failedForPanel, wh: stF.whForPanel }));
+  chk("★ N347：投递失败 ⇒ 判 **warn** 且点名「投递失败」+给补推命令（此前那条「已推 1 条」正是最会骗人的一态：面板说推过了、用户一条没收到）",
+    P(Object.assign({}, base, stF), "warn").length === 1 && P(Object.assign({}, base, stF), "ok").length === 0 &&
+    /投递失败/.test(P(Object.assign({}, base, stF), "warn")[0].text) && /alerts_server\.js --once/.test(P(Object.assign({}, base, stF), "warn")[0].text),
+    P(Object.assign({}, base, stF), "warn")[0].text.slice(0, 78));
+  L3([{ code: "2026-10-08", rule: "sideTurn", level: "up", ts: "2026-10-08T07:20:00Z" }]);
+  const stO = BCLK.pushState(tmp3, new Date("2026-10-08T16:00:00+08:00"));
+  chk("★ N347 负向（不许凭空报失败）：老记录**没有 `wh` 字段** ⇒ 算「不知道」，照旧报「已推 1 条」——缺就不猜，与其它字段同一条纪律",
+    stO.failedForPanel === 0 && P(Object.assign({}, base, stO), "ok").length === 1 && /已推 1 条/.test(P(Object.assign({}, base, stO), "ok")[0].text),
+    P(Object.assign({}, base, stO), "ok")[0].text);
+  chk("★ N347：投递结果由 `alerts_server` 在**投递之后**写进台账（`x.wh = out.webhook`），且记账在投递之后 ⇒ 中途死掉不会被记成「推过」",
+    /dd\.keep\.forEach\(x => \{ x\.wh = out\.webhook; \}\)/.test(srcOf("src/server/alerts_server.js")) &&
+    srcOf("src/server/alerts_server.js").indexOf("await postWebhook(dd.keep)") < srcOf("src/server/alerts_server.js").indexOf("store.items = store.items.concat(dd.keep)"),
+    "顺序：投递 → 打结果 → 记账");
+  fs.rmSync(tmp3, { recursive: true, force: true });
   const sv2 = srcOf("server.js");
   chk("★ N346 静态：服务端在 `applyTo` **之前**填 `out.sidePush`（没填 = 这项永远不出，静默失效）",
     /out\.sidePush = require\("\.\/src\/core\/badge_clock\.js"\)\.pushState\(DATA, new Date\(\)\)/.test(sv2) &&

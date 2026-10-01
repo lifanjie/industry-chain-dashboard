@@ -69,7 +69,7 @@ function lagItems(h) {
  * 两半分写：`pushState()` 读盘 + 看钟（**不纯**，只由服务端调）；`pushItems()` 纯函数（判据与文案，测试可直接喂）。 */
 function pushState(dir, now) {
   const t = now || new Date();
-  const out = { panelDate: null, sentForPanel: 0, sentTotal: 0, sentAt: null, dayState: null, afterClose: null, error: null };
+  const out = { panelDate: null, sentForPanel: 0, sentTotal: 0, sentAt: null, failedForPanel: 0, whForPanel: "", dayState: null, afterClose: null, error: null };
   try {
     const row = (require("./side_recent.js").read(dir).days || []).slice(-1)[0];
     if (row) out.panelDate = String(row.date);
@@ -79,7 +79,13 @@ function pushState(dir, now) {
     const side = ((log && log.items) || []).filter(x => x && /^side/.test(String(x.rule || "")));
     out.sentTotal = side.length;
     if (side.length) out.sentAt = String(side[side.length - 1].ts || side[side.length - 1].at || "") || null;
-    out.sentForPanel = out.panelDate ? side.filter(x => String(x.code) === out.panelDate).length : 0;
+    const day = out.panelDate ? side.filter(x => String(x.code) === out.panelDate) : [];
+    out.sentForPanel = day.length;
+    /* ★ N347：这一天的**投递结果**（`wh` 由 `alerts_server.run` 在投递之后写进台账）。
+     *   ⚠ 老记录没有 `wh` ⇒ 算「不知道」，**不猜**：照旧按"已推"报，不许凭空报失败（缺就不猜，与其它字段同一条纪律）。 */
+    const bad = day.filter(x => x.wh && x.wh !== "ok");
+    out.failedForPanel = bad.length;
+    out.whForPanel = bad.length ? String(bad[0].wh) : "";
   } catch (e) { /* 日志读不到/不存在 ⇒ 一条都没推过（下面按「没推」判，不假装成功） */ }
   try {
     const TD = require("../shared/trading_days.js");
@@ -95,6 +101,12 @@ function pushItems(s) {
   if (s.error) return [{ level: "warn", text: "侧别信号推送：状态读不出来（" + s.error + "）——无法确认今天的建仓信号推没推" }];
   if (!s.panelDate) return [];      /* 还没有留痕 ⇒ 收盘链没跑过，与其它「未生成」同处置：不报 */
   const tag = "侧别信号推送（数据日 " + s.panelDate + "）";
+  /* ★ N347：**先看投递结果**。台账里记着这一天、但 `wh` 说没发出去 —— 这正是最会骗人的那一态：
+   *   「已推 3 条」是数日志得出的，而日志先于投递写；不看 `wh` 就会把「用户一条没收到」报成成功。 */
+  if (s.failedForPanel > 0)
+    return [{ level: "warn", text: tag + "：**投递失败**（" + s.whForPanel + "）—— 台账记了 " + s.sentForPanel +
+      " 条，但一条都没发出去：**用户收不到，面板却显示推过了**。查 webhook（`<数据根>/.alert_webhook` 或 `ALERT_WEBHOOK`）后手动补推：" +
+      "`node src/server/alerts_server.js --once`" }];
   if (s.sentForPanel > 0) return [{ level: "ok", text: tag + "：已推 " + s.sentForPanel + " 条" + (s.sentAt ? "，最近 " + s.sentAt : "") }];
   if (s.dayState === "holiday" || s.dayState === "weekend")
     return [{ level: "ok", text: tag + "：休市日**不重复推**（正常，不是故障）" }];
