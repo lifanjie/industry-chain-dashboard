@@ -577,3 +577,22 @@ alerts 步有一个 **300s 评估节流**（`ALERT_MIN_GAP_SEC`，`alerts_server
 **⑤ 本轮没改代码**（是**读数**不是改动）：只记 ①逐只时间线 ②配套配重 ③命令与窗口。**没有**动任何规则、阈值、推送文案；想改的（例如给推送加一句"本类未验证超额"的注脚）属**产品措辞**，等你点头。
 
 **⑥ 还剩什么**：① 服务守护（需你点头）② 失败重试策略（需你拍板）③ 停牌票仍会被挂价（未命中、未改）④ 那次 flake（累计 1/7）⑤ `10-08` 真实读数。
+
+## 五百五十四、把无人值守那条路自己跑一遍：环路第 51 轮（deferred / 退出码 0）（N360）（2026-10-02）
+
+**① 为什么跑它**：20 轮里我一直只跑 `--dry` 看诊断，**从没让环路真跑一轮**（台账停在 2026-09-29 的第 50 轮）。这一轮按章程把它跑掉，顺带验两件事：①当前状态下它会怎么判；②`--health-session=auto`（★ N128）能不能真把健康面点亮（不带凭据时诊断里就是 `health.unobserved`）。
+
+**② 实测**（`node scripts/loop.js --once --health-session=auto`；**无** `--auto-commit`、无任何 `--allow-*`）
+- 台账写入**第 51 轮**：`2026-10-02 00:00:18+08:00 · deferred · issues=6 · 动作=0 · 验证=无需`
+- **退出码 0**（N200 口径：计划里全是**注定 pending** 的 `agent.*`（未配 `--agent-cmd`）⇒ 有意**不**判 4）
+- 分档：**blocker 0 / warn 1 / info 5**。唯一 warn = `health.warn`（「东财限流，已降级腾讯行情」—— **既存的上游降级**，不是新故障）；info = `flow.carried` · `flow.missing-old` · `flow.missing-recent`（今天 20261001 有 13/941 行缺资金流，休市日 ⇒ 只留证、不打上游）· `picks.dossier` · `repo.clean`
+- **健康面真的点亮了**：不带 `--health-session=auto` 时是 `health.unobserved`；带上之后它读到 warn 并据此派生了 `agent.dossier[upstream-forced:health.warn]` ⇒ **★ N128 的 auto 会话通道在本机可用**（无人值守时不必把密码放进环境变量）
+- 两个候选动作**都 pending**（`agent.dossier[snapshot]`、`agent.dossier[upstream-forced:health.warn]`）：未配 `--agent-cmd` ⇒ 只产证据包 `data/loop_briefs/round-51.md`（4KB / 73 行），**代码零改动**
+- **仓库没被这轮动过**：`git status` 仍 **0 行**（环路只写 `data/`，那儿不入版本）
+
+**③ 读出来的三件事**
+1. **环路是活的、判得也对**：当前是「没有能自动做的事」—— 6 条问题里 1 条是既存上游降级、5 条是 info/留证，**没有一条能靠确定性修复器消掉**。要它干活只有两条路：配 `--agent-cmd`，或人来看 —— 这正是台账里 `agent.dossier` 连续多轮 pending 的含义。
+2. **侧别推送那一格没被点名**：`/api/health` 现在带着 §546/§547 加的三层判据（`today/deadline` / `failedForPanel` / `wh` 相关的文案），环路观测到它时**没有派生任何新 issue** ⇒ 与 §547/§548/§552 的结论一致（当前状态下这条链没毛病）。
+3. 台账的「需要人工确认」从 **4 项变 5 项** —— 因为我这轮是 `deferred`（**不算成功**）。这不是故障，是「环路没活可干」的如实标记；别把它当新问题。
+
+**④ 还剩什么**：① 服务守护（需你点头）② 失败重试策略（需你拍板）③ **要不要配 `--agent-cmd`**（那两个 pending 动作的唯一出路，也是你的事）④ 停牌票挂价（未命中未改）⑤ 演练 flake（1/7）⑥ `10-08` 真实读数。
