@@ -63,6 +63,46 @@ function lagItems(h) {
   return out;
 }
 
+/* ── ★ N346：侧别信号推送的体检（「该推的，推出去了没有」）────────────────────────
+ * 为什么要有它：§537 给用户接上了推送（webhook 实测能到微信），但**没有任何地方看着它有没有真的发出去** ——
+ *   「此后能不能收到」此前只被人工验证过一次。这里把它变成 `/api/health` 的一项，每轮观测都能看见。
+ * 两半分写：`pushState()` 读盘 + 看钟（**不纯**，只由服务端调）；`pushItems()` 纯函数（判据与文案，测试可直接喂）。 */
+function pushState(dir, now) {
+  const t = now || new Date();
+  const out = { panelDate: null, sentForPanel: 0, sentTotal: 0, sentAt: null, dayState: null, afterClose: null, error: null };
+  try {
+    const row = (require("./side_recent.js").read(dir).days || []).slice(-1)[0];
+    if (row) out.panelDate = String(row.date);
+  } catch (e) { out.error = "side_recent 读不出来：" + e.message; }
+  try {
+    const log = JSON.parse(fs.readFileSync(path.join(dir, "alerts_log.json"), "utf8"));
+    const side = ((log && log.items) || []).filter(x => x && /^side/.test(String(x.rule || "")));
+    out.sentTotal = side.length;
+    if (side.length) out.sentAt = String(side[side.length - 1].ts || side[side.length - 1].at || "") || null;
+    out.sentForPanel = out.panelDate ? side.filter(x => String(x.code) === out.panelDate).length : 0;
+  } catch (e) { /* 日志读不到/不存在 ⇒ 一条都没推过（下面按「没推」判，不假装成功） */ }
+  try {
+    const TD = require("../shared/trading_days.js");
+    out.dayState = TD.dayStateOf(t, dir).state;
+    /* `afterClose`：本机现在是否已过当日 15:00（= `isBeforeClose` 的反面）。时钟判不了就按「还没到收盘」算（宁可少报） */
+    out.afterClose = TD.isBeforeClose(TD.ymd(t), t.toISOString()) === true ? false : true;
+  } catch (e) { /* 日历不可用 ⇒ dayState=null，下面走「交易日且已收盘」这条更严的路 */ }
+  return out;
+}
+/* 纯函数：把上面那份状态翻成健康项。⚠ `s` 缺失（旧载荷 / 手搭对象）⇒ **空数组**（缺就不猜，也不扰既有项数与 headline）。 */
+function pushItems(s) {
+  if (!s) return [];
+  if (s.error) return [{ level: "warn", text: "侧别信号推送：状态读不出来（" + s.error + "）——无法确认今天的建仓信号推没推" }];
+  if (!s.panelDate) return [];      /* 还没有留痕 ⇒ 收盘链没跑过，与其它「未生成」同处置：不报 */
+  const tag = "侧别信号推送（数据日 " + s.panelDate + "）";
+  if (s.sentForPanel > 0) return [{ level: "ok", text: tag + "：已推 " + s.sentForPanel + " 条" + (s.sentAt ? "，最近 " + s.sentAt : "") }];
+  if (s.dayState === "holiday" || s.dayState === "weekend")
+    return [{ level: "ok", text: tag + "：休市日**不重复推**（正常，不是故障）" }];
+  if (s.dayState === "trading" && s.afterClose === false)
+    return [{ level: "ok", text: tag + "：等收盘链跑完才推（现在还没到收盘）" }];
+  return [{ level: "warn", text: tag + "：**一条都没推出去** ⇒ 查 ALERT_SIDE=0？还是 webhook（`<数据根>/.alert_webhook`）失效 —— 面板有名单而用户收不到，正是「我都没有买到」的那一类故障" }];
+}
+
 /* 把上面那两条并进 `/api/health` 的总结论。**判级顺序与 headline 形状与 `snapshot_health.assess`
  * 的尾部同款**（error > warn > ok；headline = 首条非 ok + 「 等 N 项」）。
  *
@@ -73,14 +113,18 @@ function lagItems(h) {
  *   `test_dashboard` 有一条断言钉住"两边的判级规则一致"，别偷偷分叉。 */
 function applyTo(out) {
   if (!out) return out;
-  const extra = lagItems(out);
+  /* ★ N346：侧别推送那条也并进来。`out.sidePush` 由服务端填（`pushState(DATA, new Date())`）——
+   *   本函数保持**纯**（只读入参），所以测试拿手搭对象调它时不会被真实数据干扰。 */
+  const extra = lagItems(out).concat(pushItems(out.sidePush));
   if (!extra.length) return out;
   out.items = (out.items || []).concat(extra);
   const bad = out.items.filter(function (x) { return x.level !== "ok"; });
   if (extra.some(function (x) { return x.level === "error"; })) out.level = "error";
-  else if (out.level === "ok") out.level = "warn";
-  out.headline = (bad[0] ? bad[0].text : "数据健康：需留意") + (bad.length > 1 ? " 等 " + bad.length + " 项" : "");
+  else if (out.level === "ok" && bad.length) out.level = "warn";
+  /* ⚠ 只在**真有非 ok 项**时改写 headline：否则"全是 ok"的附加项（如"侧别推送已发"）会把
+   *   `assess` 那句更具体的「数据健康：正常（…）」冲成泛泛的兜底话。 */
+  if (bad.length) out.headline = bad[0].text + (bad.length > 1 ? " 等 " + bad.length + " 项" : "");
   return out;
 }
 
-module.exports = { read, lagItems, applyTo };
+module.exports = { read, lagItems, applyTo, pushState, pushItems };

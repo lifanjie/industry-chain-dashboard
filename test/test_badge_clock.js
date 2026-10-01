@@ -615,6 +615,59 @@ section("14. 侧别通道「近 N 日留痕」（★ N342）：产物、去重�
   fs.rmSync(tmp, { recursive: true, force: true });
 })();
 
+section("15. 侧别信号推送的体检（★ N346）：该推的推出去没有 —— 判据纯函数 + 服务端接线");
+(function () {
+  const os = require("os");
+  const SR = require(path.join(ROOT, "src", "core", "side_recent.js"));
+  const srcOf = rel => fs.readFileSync(path.join(ROOT, rel), "utf8");
+  const P = (s, lv) => BCLK.pushItems(s).filter(x => x.level === lv);
+  const base = { panelDate: "2026-10-08", sentForPanel: 0, sentTotal: 0, sentAt: null, dayState: "trading", afterClose: true, error: null };
+  chk("★ N346：**推成功** ⇒ ok 一条，把数据日与条数写清楚（用户能在健康面板上看到「推送是通的」）",
+    P(Object.assign({}, base, { sentForPanel: 3, sentAt: "2026-10-08T07:20:00Z" }), "ok").length === 1 &&
+    /已推 3 条/.test(P(Object.assign({}, base, { sentForPanel: 3 }), "ok")[0].text) &&
+    /数据日 2026-10-08/.test(P(Object.assign({}, base, { sentForPanel: 3 }), "ok")[0].text),
+    P(Object.assign({}, base, { sentForPanel: 3 }), "ok")[0].text);
+  chk("★ N346：**交易日已收盘却没推** ⇒ warn（这正是「面板有名单而用户收不到」那类故障，不许静默）",
+    P(base, "warn").length === 1 && /一条都没推出去/.test(P(base, "warn")[0].text), P(base, "warn")[0].text.slice(0, 90));
+  chk("★ N346 负向（不许误报）：还没到收盘 ⇒ ok「等收盘链」；休市日没推 ⇒ ok「休市日不重复推」（都不是故障）",
+    P(Object.assign({}, base, { afterClose: false }), "ok").length === 1 && P(Object.assign({}, base, { afterClose: false }), "warn").length === 0 &&
+    P(Object.assign({}, base, { dayState: "holiday" }), "ok").length === 1 && P(Object.assign({}, base, { dayState: "holiday" }), "warn").length === 0 &&
+    P(Object.assign({}, base, { dayState: "weekend" }), "warn").length === 0, "两种正常态都判 ok");
+  chk("★ N346：**还没有留痕**（收盘链没跑过）⇒ 不出项（与其它「未生成」同处置，不给用户添噪音）；状态读不出来 ⇒ warn",
+    BCLK.pushItems(Object.assign({}, base, { panelDate: null })).length === 0 &&
+    BCLK.pushItems(null).length === 0 &&
+    BCLK.pushItems(Object.assign({}, base, { error: "boom" }), "warn").length === 1,
+    "空/坏两态各自正确");
+  /* `applyTo` 的两条不变量：① `sidePush` 缺失 ⇒ 一条都不加（既有项数与 headline 不变）；
+   * ② 附加项全是 ok ⇒ **不许**把 assess 那句更具体的 headline 冲掉。 */
+  const noPush = { level: "ok", headline: "数据健康：正常（快照 941 只 · 覆盖 100%）", items: [{ level: "ok", text: "日线缓存" }], bars: { last: "2026-10-08" } };
+  BCLK.applyTo(noPush);
+  chk("★ N346：`sidePush` 缺失（旧载荷 / 手搭对象）⇒ `applyTo` 一条都不加、headline 一字不改（既有断言与旧客户端的形状不受影响）",
+    noPush.items.length === 1 && /正常（快照 941/.test(noPush.headline) && noPush.level === "ok", noPush.headline);
+  const okOnly = { level: "ok", headline: "数据健康：正常（快照 941 只 · 覆盖 100%）", items: [{ level: "ok", text: "日线缓存" }], bars: { last: "2026-10-08" }, sidePush: Object.assign({}, base, { sentForPanel: 2 }) };
+  BCLK.applyTo(okOnly);
+  chk("★ N346：附加项**全是 ok** ⇒ 只增一条 ok 项，**不改** headline（否则「推送已发」会把更具体的「正常（快照…）」冲成泛泛兜底话）",
+    okOnly.items.length === 2 && /正常（快照 941/.test(okOnly.headline) && okOnly.level === "ok", okOnly.headline);
+  /* 读盘那一半：临时数据根 + 两个真产物形状的夹具 */
+  const tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-push-"));
+  SR.update(tmp2, { asOf: "2026-10-08", turns: [{ code: "600641", name: "先导基电" }], rightSide: [], rightSelect: [], counts: { turn: 1 } });
+  const st0 = BCLK.pushState(tmp2, new Date("2026-10-08T16:00:00+08:00"));
+  chk("★ N346：`pushState` 从 `side_recent.json` 取到**数据日**、从 `alerts_log.json` 数出该数据日推过几条（没有日志 ⇒ 0，不假装成功）",
+    st0.panelDate === "2026-10-08" && st0.sentForPanel === 0 && st0.sentTotal === 0, JSON.stringify(st0));
+  fs.writeFileSync(path.join(tmp2, "alerts_log.json"), JSON.stringify({ updated: "x", items: [
+    { code: "2026-10-08", rule: "sideTurn", level: "up", ts: "2026-10-08T07:20:00Z" },
+    { code: "2026-10-07", rule: "sideRight", level: "up", ts: "2026-10-07T07:20:00Z" },
+    { code: "2026-10-08", rule: "chgUp", level: "down", ts: "2026-10-08T07:25:00Z" }] }));
+  const st1 = BCLK.pushState(tmp2, new Date("2026-10-08T16:00:00+08:00"));
+  chk("★ N346：只数 `side*` 规则、且只数**这一个数据日**的（同一份日志里别的日期与别的规则都不算）",
+    st1.sentForPanel === 1 && st1.sentTotal === 2 && !!st1.sentAt, JSON.stringify(st1));
+  fs.rmSync(tmp2, { recursive: true, force: true });
+  const sv2 = srcOf("server.js");
+  chk("★ N346 静态：服务端在 `applyTo` **之前**填 `out.sidePush`（没填 = 这项永远不出，静默失效）",
+    /out\.sidePush = require\("\.\/src\/core\/badge_clock\.js"\)\.pushState\(DATA, new Date\(\)\)/.test(sv2) &&
+    sv2.indexOf("out.sidePush =") < sv2.indexOf(".applyTo(out)"), "接线顺序正确");
+})();
+
 console.log("\n" + "=".repeat(56));
 console.log(fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 全部通过（" + pass + " 项）");
 if (fail) { console.log("失败项：\n  - " + failures.join("\n  - ")); process.exit(1); }

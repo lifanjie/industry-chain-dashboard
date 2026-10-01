@@ -936,6 +936,9 @@ function handleRequest(req, res) {
       out.level = verdict.level; out.headline = verdict.headline; out.items = verdict.items;
       /* ★ N311：把「两份产物的数据日落后」并进总结论（判级与 headline 形状与 assess 尾部同款；
        * 判据/文案的唯一实现在 badge_clock.js，那里也写着"为什么这两份不需要钟点守卫"） */
+      /* ★ N346：侧别信号推送的体检（"该推的，推出去了没有"）—— 状态由服务端读（有钟、有盘），
+       * 判据与文案的唯一实现在 `badge_clock.pushItems()`（纯函数，可被测试直接喂）。 */
+      try { out.sidePush = require("./src/core/badge_clock.js").pushState(DATA, new Date()); } catch (e) { }
       try { require("./src/core/badge_clock.js").applyTo(out); } catch (e) { }
     } catch (e) {
       out.level = "warn"; out.headline = "健康判定模块缺失：" + e.message; out.items = [{ level: "warn", text: out.headline }];
