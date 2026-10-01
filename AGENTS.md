@@ -1,7 +1,7 @@
 # AGENTS.md — 产业链每日监控看板（给 AI 助手的工作区约定）
 
 > 这份文件由 DSH 自动加载进每一轮上下文。目的只有一个：**别把时间花在噪音文件上**。
-> 工作树（**不含** `.git` / `node_modules`）实测 **912** 个文件 / **167** MB，其中 **94**% 的体积落在
+> 工作树（**不含** `.git` / `node_modules`）实测 **913** 个文件 / **167** MB，其中 **94**% 的体积落在
 > `data/`+`archive/`+`backups/`+`dist/`+`history_quarantine/`；真正的源码/配置/测试/文档只有 **9** MB。
 > ⚠ 这组数**每天都在变**（`data/` 逐日追加、停车区随归档增删）⇒ **唯一实现是 `node scripts/ws_size.js`**，
 > 正文只引用它的输出；门禁按**带宽**盯着"量级跑偏或口径被悄悄换掉"（带宽写在 `scripts/constraints.js`
@@ -40,7 +40,7 @@
   名字被任何代码文件**消费**就不搬（只被写入的输出/日志才允许搬）。
   但它改不了**别人对它的引用**（`path.join(DIR, "x.js")`、`execFileSync(..., ["x.js"])`、文档里的命令）——
   那些按 `--apply` 末尾打印的"引用点清单"逐条同步（P2 的做法见 `tools/dev/_p2_fix_refs.js`）。
-- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 248 个文件 / 501 处；
+- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 249 个文件 / 502 处；
   `archive/` 有意排除在外 —— 那里面是历史脚本，不再随重构维护）：每搬一步都要跑。
 - **拆大文件的验证链（P2，改 `picks_core.js` 前必读）**：`docs/P2_拆分与逐字节验证.md`。三条固定动作：
   ① 用 **`DSH_DATA_DIR`** 指向**冻结的数据副本**再跑 `--reexport`（产物依赖 `data/` 里逐日增长的存档，
@@ -401,6 +401,7 @@
 | `node tools/ls_fill_audit.js [--h=5] [--code=xxxxxx] [--split] [--holdout]` | **~12s** | 想量「左侧『预挂限价 = 今收』这张单**成不成交**」时、或**改左侧买法之前**（只读）——命中集合与 `leftside_watch.js --verify` 同一份面板样本；输出成交率 + **价格效应 / 选择效应**分解（限价买单只在"次日跌回前收"时成交 ⇒ 它**系统性漏掉高开那批**）。`--split` 另量**收窄层**：「精选」（质量 A/B + 成交额≥2 亿）与 verify 同统计量 ⇒ 两条支路都远不到 \|t\|≥2 ⇒ **能点名、但没有一层已验证的"替你排序"**。`--holdout` 跑**买法候选的预注册留出检验**（现行 预挂限价 vs 候选 次日开盘市价）——统计量与判据的唯一实现在 `src/core/exec_eval.js`。⚠ 精确读数不写在这页（面板逐日增长会漂）；⚠ 它**只量**，改规则属方法论证伪（预注册 + 留出段） |
 | `node --max-old-space-size=8192 tools/rs_fill_audit.js [--h=5] [--code=xxxxxx] [--split] [--holdout]` | **~9s** | 同上，但对象是「🚀 强势回踩『预挂限价 = **MA10**』」——**逐日调 `leftside_core.compute()`** 复算（右侧形态没有导出的单只求值器 ⇒ **不重写判定**）取页面显示的那 top 15。`--split` 给精选/非精选但报的是**绝对收益**（`RS_EV`/闸门文案引的是**池内超额**，两者不可比）；`--holdout` 同左侧（同一份 `exec_eval.js`）。⚠ 末行有**口径对拍**（复算 vs 生产 ctx 的末日清单，不一致即退 1） |
 | `node --max-old-space-size=4096 tools/gate_walkforward.js [--json]` | **~1 分钟** | **闸门待裁决项的「按 `frozenAt` 切片」复核**（只读）——给**同一个** `tools/dev/_rsp_study.js` 传 `--from=<frozenAt>`（切片加在同一份事件研究上 ⇒ **不是**第二份实现），再套 `gate_candidates.SIDE_GATES` 冻结的四关 +（右侧）「两段面板方向一致」。0 天新样本时**如实报「待样本（还差约 N 个交易日）」**，不装作通过。⚠ `--frozen-at=` **只给自检用**（证明脚本不空转），覆盖时会打印警告且**不作裁决依据**；⚠ 它**只复核、不改动作** —— 解冻仍要一次人工提交 |
+| `node --max-old-space-size=8192 tools/turn_universe_study.js [--days=250] [--json]` | **~1–3 分钟** | **怀疑"验证样本的宇宙歪了"时**（只读）——看板/留痕/推送用 `leftside_core.compute()`（**全池 941**），而 `verify`/`ls_fill_audit`/各类事件研究用 `picks_core.panelDays`（**先过 `passes()` 硬性剔除**，实测每天排除约 328 只 / 34.9%）。它把**同一套 `verify`** 喂四份面板（真面板 / 全池 / 样本内那一半 / 样本外那一半），池内超额基准始终是**全池**。⚠ 口径：因子取生产 `scoreAt`、入场取生产 `entryOpenAt`，**只量不改**（改样本口径属方法学决定，先定判据） |
 
 > ⚠ **内存**：单链用 `--expose-gc --max-old-space-size=4096`；全套 `test_picks.js` 用 `--max-old-space-size=8192`。
 > 为什么是这两个数、峰值怎么读、OOM 后的中间态怎么补 —— 实测与判据见 §16。
