@@ -21,6 +21,7 @@ const DIR = DATA;   /* 工程化 P4：DIR 的语义是「数据/台账目录」�
 const sinaFlow = require("../shared/sina_flow.js");   /* 新浪日级资金流的唯一实现（URL 参数/取数/缓存） */
 const backoff = require("../shared/upstream_backoff.js");   /* 上游限流「止损 + 指数退避」的唯一实现 */
 const sched = require("./snapshot_schedule.js");   /* ★ N287：「该不该自动快照一次」的唯一实现（含**收盘后补一次**） */
+const TD = require("../shared/trading_days.js");   /* ★ 「今天是不是交易日/现在是否该抓行情」的唯一判定（含法定节假日） */
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36";
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const read = p => fs.readFileSync(path.join(DIR, p), "utf8");
@@ -521,13 +522,11 @@ function saveResult(snap, dir, keep, opts) {
   return { path: latestPath, saved: true, count: store.count, merged: store.mergedFromPrev || 0 };
 }
 
-/* ---------- 5. 交易时段判断（周一~五，9:25 开盘前至 15:05 收盘存档） ---------- */
-function inTradingWindow(now) {
-  const d = now || new Date();
-  if (d.getDay() === 0 || d.getDay() === 6) return false;
-  const m = d.getHours() * 60 + d.getMinutes();
-  return m >= 9 * 60 + 25 && m <= 15 * 60 + 5;
-}
+/* ---------- 5. 交易时段判断 —— **唯一判定在 `src/shared/trading_days.js` 的 `sessionOf()`** ----------
+ * ★ 2026-10-01 修：这一段原先自己写着"周一~五 + 钟点"（同一规则的第二份实现、认不出节假日）⇒ 国庆长假里
+ *   天天返回 true：每 5 分钟打 929 只上游、15:05 照触发收盘链、界面还显示「交易中」。现在连节假日一起判；
+ *   判不了（没公告的年份）时退回本窗口的旧口径 —— 绝不因为"没公告"就说休市。 */
+function inTradingWindow(now) { return TD.sessionOf(now, DIR).open; }
 
 /* ---------- 5b. 数据所属交易日（历史存档命名用） ----------
  * 开盘前（<09:25）抓到的行情仍是上一交易日的收盘截面，必须归到上一交易日；
@@ -578,7 +577,8 @@ function startServerSnapshot(opts) {
   setTimeout(() => doSnapshot("服务启动"), 3000);
   // ★ N287：交易时段外**收盘后还补一次**（15:05–15:59，一天一次）—— 否则 9 个收盘步骤当天一次都不跑：tick 相位跟着启动时刻走，只有启动分钟 ≡0 (mod 5) 才恰好命中 15:05（实测起于 15:04:29 ⇒ 68 次 tick 全落在 :0x:30、8 次链跑全是「成功 3 / 跳过 10」）
   setInterval(() => {
-    const due = sched.dueSnapshot(new Date(), { inWindow: inTradingWindow, lastPostCloseDay: lastPostCloseDay });
+    /* ★ closedDay：长假里"收盘后补一次"也不补 —— 否则每个假日 15:05 都白跑一遍收盘链 */
+    const due = sched.dueSnapshot(new Date(), { inWindow: inTradingWindow, lastPostCloseDay: lastPostCloseDay, closedDay: (d) => ["holiday", "weekend"].indexOf(TD.dayStateOf(d, DIR).state) >= 0 });
     if (due) { if (due.day) lastPostCloseDay = due.day; doSnapshot(due.kind === "in-session" ? "定时" : "收盘后补一次"); }
   }, intervalMin * 60 * 1000);
   log("[snapshot] 已启动：交易时段每 " + intervalMin + " 分钟自动快照，收盘后（15:05–15:59）补一次 → " + dir);

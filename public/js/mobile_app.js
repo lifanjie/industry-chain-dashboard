@@ -110,6 +110,9 @@ function mktStatus() {
   const h = parseInt(parts.hour, 10), m = parseInt(parts.minute, 10);
   const min = h * 60 + m, hm = h + ":" + String(m).padStart(2, "0");
   const wd = parts.weekday || "";
+  /* ★ 休市（法定节假日/周末）：以服务端开市态为准（`/api/health` 的 `session`，唯一判定 trading_days）；拿不到才退回本地钟点 */
+  const se = state.session;
+  if (se && (se.state === "holiday" || se.state === "weekend")) return { cls: "closed", txt: (se.state === "holiday" ? "休市（" + se.why + "）" : "周末休市") + " · " + hm + (se.nextOpen ? "（" + se.nextOpen.slice(5) + " 开市）" : "") };
   if (wd.includes("六") || wd.includes("日")) return { cls: "closed", txt: "周末休市 · " + hm };
   if (min < 9 * 60 + 15) return { cls: "pre", txt: "未开盘 · " + hm };
   if (min < 9 * 60 + 25) return { cls: "pre", txt: "集合竞价 · " + hm };
@@ -118,6 +121,11 @@ function mktStatus() {
   if (min < 13 * 60) return { cls: "closed", txt: "午间休市 · " + hm };
   if (min < 15 * 60) return { cls: "open", txt: "交易中(下午) · " + hm };
   return { cls: "closed", txt: "已收盘 · " + hm };
+}
+function renderMkt() {   /* 徽章落 DOM：健康面拿到服务端开市态后要立刻重画一次（renderHealthM） */
+  const mk = mktStatus(), md = document.getElementById("mktDot"), mt = document.getElementById("mktTxt");
+  if (md) md.className = "dot " + mk.cls;
+  if (mt) mt.textContent = "A股 " + mk.txt;
 }
 
 /* ========== 数据获取：行情+资金流 ========== */
@@ -310,11 +318,7 @@ function renderAlertsM() {
 }
 
 function render() {
-  const mk = mktStatus();
-  const md = document.getElementById("mktDot");
-  if (md) md.className = "dot " + mk.cls;
-  const mt = document.getElementById("mktTxt");
-  if (mt) mt.textContent = "A股 " + mk.txt;
+  renderMkt();   // 大盘状态灯（休市态 = 服务端 session，见 mktStatus/renderMkt）
   const fl = document.getElementById("freshLine");
   applyFontM();
   applyHCM();
@@ -1593,6 +1597,7 @@ function renderHealthM(h) {
   const box = document.getElementById("healthBox");
   if (!box) return;
   const v = (window.SnapHealth && SnapHealth.assess(h)) || { level: "warn", headline: "健康判定模块未加载", items: [] };
+  if (h && h.session) { state.session = h.session; renderMkt(); }   /* ★ 休市态（服务端判定，含节假日）→ 立刻重画徽章 */
   const bad = v.items.filter(x => x.level !== "ok");
   box.className = "hb lv-" + v.level;
   box.title = v.items.map(x => x.text).join("\n");

@@ -13,8 +13,9 @@
  * 本模块只做**一个纯判定**（不 require 任何东西 ⇒ 不会与 `snapshot_core` 成环）：
  *   ① 在交易时段内 ⇒ `{kind:"in-session"}`（照旧）；
  *   ② 收盘之后、且**当天还没补过** ⇒ `{kind:"post-close", day}`（一天恰好一次）—— 这是新加的那条；
- *   ③ 其余（夜里/周末/已经补过）⇒ `null`（不快照）。
- * `inWindow` 由调用方**注入**（宿主用 `snapshot_core.inTradingWindow`，守卫用真/假两种），本模块不自带第二份时段判据。
+ *   ③ 其余（夜里/周末/节假日/已经补过）⇒ `null`（不快照）。
+ * `inWindow` / `closedDay` 由调用方**注入**（宿主用 `snapshot_core.inTradingWindow` 与
+ * `trading_days.dayStateOf`，守卫用真/假两种），本模块不自带第二份时段/休市判据。
  * ==========================================================================*/
 "use strict";
 
@@ -24,13 +25,15 @@ const dayKey = (d) => d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDa
 
 /**
  * @param {Date} now
- * @param {{inWindow:Function, lastPostCloseDay?:string|null}} o
+ * @param {{inWindow:Function, closedDay?:Function, lastPostCloseDay?:string|null}} o
  * @returns {{kind:"in-session"|"post-close", day?:string}|null}
  */
 function dueSnapshot(now, o) {
   const c = o || {}, d = now || new Date(), inWindow = c.inWindow;
   if (typeof inWindow === "function" && inWindow(d)) return { kind: "in-session" };
-  if (d.getDay() === 0 || d.getDay() === 6) return null;                 /* 周末不补（与 inTradingWindow 同口径） */
+  /* 周末/节假日不补（★ 2026-10-01：节假日由注入的 `closedDay` 给 —— 宿主传 `trading_days.dayStateOf`，
+   * 本模块仍不自带第二份判据；没注入时退回周末） */
+  if (typeof c.closedDay === "function" ? c.closedDay(d) === true : (d.getDay() === 0 || d.getDay() === 6)) return null;
   const m = d.getHours() * 60 + d.getMinutes();
   if (m < CLOSE_MIN || m > CLOSE_TAIL) return null;
   const day = dayKey(d);

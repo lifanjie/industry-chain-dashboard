@@ -380,6 +380,87 @@ section("11. 数据包体积预算（★ N324）：`npm run check` 不必等 28 
     "test_picks.js §11 里仍写着 `size < 224 * 1024`");
 })();
 
+/* ── ⑫ 休市（法定节假日）：交易日历的**另一半** —— DATES_LONG 只认识过去 ────── */
+section("12. 休市态（★ N325）：长假里不许再说「交易中」，也不许拿「没公告」当休市");
+(function () {
+  const TD = require(path.join(ROOT, "src", "shared", "trading_days.js"));
+  const SC = require(path.join(ROOT, "src", "server", "snapshot_core.js"));
+  const SCH = require(path.join(ROOT, "src", "server", "snapshot_schedule.js"));
+  const SH = require(path.join(ROOT, "src", "core", "snapshot_health.js"));
+  const S = s => TD.sessionOf(new Date(s));
+  const L1 = "★ N325：休市表照抄交易所公告（2026 年 7 段：国庆 10-01~10-07、中秋 09-25…）——中秋那条与本仓存档实测的 nonTrade 互为交叉验证";
+  chk(L1, TD.HOLIDAY_BLOCKS.length === 7 && !!TD.holidayOf("2026-10-05") && TD.holidayOf("2026-09-25").name === "中秋节",
+    TD.HOLIDAY_BLOCKS.map(b => b[2] + b[0].slice(5).replace("-", "/")).join(" · "));
+  const s1 = S("2026-10-01T10:00:00"), s7 = S("2026-10-07T14:00:00");
+  chk("★ N325：国庆盘中（10-01 10:00 / 10-07 14:00）⇒ `state=holiday`、`open=false`、且给出下一个交易日 10-08（界面那句「休市（国庆节假期）」直接读它）",
+    s1.state === "holiday" && s1.open === false && s1.nextOpen === "2026-10-08" && s7.open === false && /国庆节/.test(s1.why),
+    s1.day + " " + s1.state + "/open=" + s1.open + " → " + s1.nextOpen + "（" + s1.src + "）");
+  chk("★ N325 负向（修过头就红）：节前最后一个交易日（09-30）与节后首个交易日（10-08）都必须是 `open=true` —— 只许拦住休市日",
+    S("2026-09-30T10:00:00").open === true && S("2026-10-08T10:00:00").open === true,
+    "09-30=" + S("2026-09-30T10:00:00").open + " · 10-08=" + S("2026-10-08T10:00:00").open);
+  chk("★ N325：服务端守卫 `snapshot_core.inTradingWindow`（每 5 分钟快照的门）与 `sessionOf` 同解 —— 长假里不再打上游、15:05 不再触发收盘链",
+    SC.inTradingWindow(new Date("2026-10-01T10:00:00")) === false && SC.inTradingWindow(new Date("2026-10-08T10:00:00")) === true &&
+    SC.inTradingWindow(new Date("2026-09-30T10:00:00")) === true, "10-01=false · 10-08=true · 09-30=true");
+  chk("★ N325 诚实性：**没有公告表的年份**（2027）判不了 ⇒ `state=unknown` 且退回旧口径（`open` 仍按星期+钟点）——绝不把「没公告」当成休市",
+    S("2027-01-04T10:00:00").state === "unknown" && S("2027-01-04T10:00:00").open === true && /判不了/.test(S("2027-01-04T10:00:00").why),
+    "2027-01-04 " + S("2027-01-04T10:00:00").state + "/open=" + S("2027-01-04T10:00:00").open);
+  chk("★ N325：长假**前后**的周末也要给对「下一个交易日」——02-14（周六，次日起春节）→ 02-24；10-03（长假中的周六）属国庆 ⇒ 10-08（旧文案那句「周一 9:30 开盘」在这两处都是错的）",
+    S("2026-02-14T10:00:00").nextOpen === "2026-02-24" && S("2026-10-03T10:00:00").state === "holiday" && S("2026-10-03T10:00:00").nextOpen === "2026-10-08",
+    "02-14→" + S("2026-02-14T10:00:00").nextOpen + " · 10-03→" + S("2026-10-03T10:00:00").nextOpen);
+  chk("★ N325：`nextOpen` 判不了就返回 `null`（2026-12-31 往后是未公告的 2027）——不许把猜出来的日期当承诺",
+    TD.nextOpen(new Date("2026-12-31T10:00:00")) === null, "2026-12-31 → null");
+  const isClosed = d => TD.dayStateOf(d).state !== "trading";
+  chk("★ N325：收盘后补一次（`dueSnapshot` 15:05–15:59）在节假日也不补 —— `closedDay` 注入真判据 ⇒ `null`；恒为 false 时同一分钟仍是 `post-close`（证明是休市判据起的作用，不是钟点）",
+    SCH.dueSnapshot(new Date("2026-10-01T15:06:00"), { inWindow: () => false, closedDay: isClosed, lastPostCloseDay: null }) === null &&
+    !!SCH.dueSnapshot(new Date("2026-10-01T15:06:00"), { inWindow: () => false, closedDay: () => false, lastPostCloseDay: null }),
+    "节假日 15:06 → null · 注入「不闭市」→ post-close");
+  const snapOld = { ts: new Date(Date.now() - 4 * 86400000).toISOString(), ageSec: 4 * 86400, count: 929, pool: 929, source: "eastmoney" };
+  const base = { serverOk: true, tradeTime: false, snapshot: snapOld, bars: { gen: new Date().toISOString(), last: "2026-09-30", codes: 929 } };
+  const hHol = SH.assess(Object.assign({}, base, { session: { state: "holiday", why: "国庆节假期", open: false, nextOpen: "2026-10-08" } }));
+  const hOld = SH.assess(Object.assign({}, base));
+  chk("★ N325：长假里快照 4 天没刷新 ⇒ 健康面说 **ok**（文案含「休市…停在哪个截面 + 10-08 开市」），不再报「服务可能已停止」",
+    hHol.level === "ok" && /休市/.test(hHol.items[0].text) && /2026-10-08/.test(hHol.items[0].text), hHol.level + "｜" + hHol.items[0].text);
+  chk("★ N325 负向（对照）：同一份 payload **去掉 `session`** ⇒ 仍按老口径判 `error`（4 天 > 3 天）——证明放宽只由休市态触发，没顺手改掉别人的行为",
+    hOld.level === "error" && /未更新/.test(hOld.items[0].text), hOld.level + "｜" + hOld.items[0].text);
+  const srcOf = rel => fs.readFileSync(path.join(ROOT, rel), "utf8");
+  const srvSrc = srcOf("server.js");
+  chk("★ N325 静态：`/api/health` 真下发 `session`，且 `tradeTime` 取自它（唯一判定 = `trading_days.sessionOf`）",
+    /out\.session = require\("\.\/src\/shared\/trading_days\.js"\)\.sessionOf\(new Date\(\), DATA\)/.test(srvSrc) && /out\.tradeTime = out\.session \? out\.session\.open/.test(srvSrc),
+    "server.js：out.session + out.tradeTime 同源");
+  const rt = srcOf("public/js/render_table.js"), mb = srcOf("public/js/mobile_app.js"), da = srcOf("public/js/dashboard_app.js");
+  chk("★ N325 静态：两页徽章都读服务端开市态（`state.session` + `holiday` 分支），两个健康面拿到后立即重画（`renderMkt`）——桌面/手机不许各判一套",
+    /state\.session/.test(rt) && /se\.state === "holiday"/.test(rt) && /renderMkt\(\)/.test(rt) &&
+    /state\.session/.test(mb) && /se\.state === "holiday"/.test(mb) && /renderMkt\(\)/.test(mb) &&
+    /state\.session = h\.session; renderMkt\(\)/.test(da) && /state\.session = h\.session; renderMkt\(\)/.test(mb),
+    "render_table / mobile_app / dashboard_app 三处接线");
+  const scc = srcOf("src/server/snapshot_core.js");
+  chk("★ N325 静态：`snapshot_core` 里**不再有第二份**时段判据（`inTradingWindow` 直接委托 `TD.sessionOf`）——防止这次修完又被人抄回来",
+    /function inTradingWindow\(now\) \{ return TD\.sessionOf\(now, DIR\)\.open; \}/.test(scc) && !/return m >= 9 \* 60 \+ 25 && m <= 15 \* 60 \+ 5/.test(scc),
+    "inTradingWindow → TD.sessionOf(now, DIR).open");
+  /* 端到端：直接跑**已发布文件**里的 `mktStatus()`（vm 里只给 `state` + 假钟）——
+   * 静态接线只能证明"读了"，这里证明"真会写出那句话"，而且交易日照旧（修过头就红）。 */
+  const badgeOf = f => {
+    const fn = srcOf(f).match(/function mktStatus\(\)[\s\S]*?\n\}/)[0];
+    return (s, sess) => {
+      const sb = {}; sb.window = sb; sb.state = { session: sess }; sb.Intl = Intl;
+      sb.Date = class extends Date { constructor() { super(s); } };
+      vm.createContext(sb); vm.runInContext(fn, sb); return sb.mktStatus();
+    };
+  };
+  const S2 = s => TD.sessionOf(new Date(s));
+  const pages = [["render_table", badgeOf("public/js/render_table.js")], ["mobile_app", badgeOf("public/js/mobile_app.js")]];
+  chk("★ N325 端到端（真跑两页已发布的 `mktStatus()`）：国庆盘中拿到休市态 ⇒ 徽章写「休市（国庆节假期）· 10:05（10-08 开市）」（两页文案各自带不带 9:30 不强求）；**拿不到**开市态时仍是旧文案「交易中（上午）」（= 服务端不可达时的退路）",
+    pages.every(([f, b]) => /^休市（国庆节假期） · 10:05（10-08[^）]*开市）$/.test(b("2026-10-01T10:05:00", S2("2026-10-01T10:05:00")).txt) && /交易中[（(]上午[）)]/.test(b("2026-10-01T10:05:00", null).txt)),
+    pages.map(([f, b]) => f + "：" + b("2026-10-01T10:05:00", S2("2026-10-01T10:05:00")).txt).join(" ｜ "));
+  chk("★ N325 端到端负向（修过头就红）：10-08 是真交易日 ⇒ 给了 `trading` 态也必须是「交易中（上午）」，不许把交易日一起拦下",
+    pages.every(([f, b]) => /交易中[（(]上午[）)]/.test(b("2026-10-08T10:05:00", S2("2026-10-08T10:05:00")).txt)),
+    pages.map(([f, b]) => b("2026-10-08T10:05:00", S2("2026-10-08T10:05:00")).txt).join(" ｜ "));
+  chk("★ N325：长假里的周六（10-03）属国庆、说「休市（国庆节假期）…（10-08 开市）」；普通周末（02-14，次日起春节）说「周末休市 · 10:05（02-24 开市）」——旧文案硬写的「周一 9:30 开盘」在这两处都是错话",
+    pages.every(([f, b]) => /^休市（国庆节假期） · 10:05（10-08[^）]*开市）$/.test(b("2026-10-03T10:05:00", S2("2026-10-03T10:05:00")).txt) &&
+      /^周末休市 · 10:05（02-24[^）]*开市）$/.test(b("2026-02-14T10:05:00", S2("2026-02-14T10:05:00")).txt)),
+    pages.map(([f, b]) => f + "：10-03→" + b("2026-10-03T10:05:00", S2("2026-10-03T10:05:00")).txt + " · 02-14→" + b("2026-02-14T10:05:00", S2("2026-02-14T10:05:00")).txt).join(" ｜ "));
+})();
+
 console.log("\n" + "=".repeat(56));
 console.log(fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 全部通过（" + pass + " 项）");
 if (fail) { console.log("失败项：\n  - " + failures.join("\n  - ")); process.exit(1); }

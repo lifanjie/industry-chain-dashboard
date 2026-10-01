@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /* =============================================================================
- * trading_days.js — **真实交易日历**（唯一真相源：`daily_bars_long.js` 的 `DATES_LONG`）
+ * trading_days.js — **真实交易日历**（两半合一：`daily_bars_long.js` 的 `DATES_LONG` 管**过去**、
+ *   法定休市表 `HOLIDAY_BLOCKS` 管**今天与将来**；`dayStateOf` / `sessionOf` 是唯一判定）
  *
  * 为什么需要它：`flow.carried`（"最新存档日几乎全是搬移口径"）是不是**问题**，取决于
  * "那天到底有没有新报价" —— 周末/节假日没有新报价 ⇒ 搬移是正确的、不是故障。
@@ -62,8 +63,12 @@ function load(force, root) {
   return cache;
 }
 
-/** `20260925` / `2026-09-25` / `2026/09/25` ⇒ `20260925` */
-const ymd = (d) => String(d == null ? "" : d).replace(/\D/g, "").slice(0, 8);
+/** `20260925` / `2026-09-25` / `2026/09/25` / `Date` ⇒ `20260925`。
+ *  ⚠ `Date` 必须**按本地日历**取年月日（`String(date)` 里混着星期与时区数字，走正则解析会得到垃圾）。 */
+const ymd = (d) => {
+  if (d instanceof Date) { const p = (n) => String(n).padStart(2, "0"); return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()); }
+  return String(d == null ? "" : d).replace(/\D/g, "").slice(0, 8);
+};
 const iso = (d) => { const s = ymd(d); return s.length === 8 ? s.slice(0, 4) + "-" + s.slice(4, 6) + "-" + s.slice(6, 8) : null; };
 
 /** 某日是不是**真实交易日**：`true`/`false`，**`null` = 判不了**（日历不可用 / 该日超出它的知识边界）。
@@ -85,6 +90,74 @@ function isTradingDay(date, root) {
   if (s <= last) return c.set.has(s);    /* ① 日历覆盖范围内：权威 */
   if (s <= horizon) return false;        /* ② 日历在 horizon 抓过 ⇒ 那天确实没开市 */
   return null;                           /* ③ 知识边界之外：判不了 */
+}
+
+/* ── 法定休市表（节假日）—— 日历的**另一半**：`DATES_LONG` 只认识过去 ────────────────
+ * `DATES_LONG` 是**从已发生的日线里推出来的**："今天是不是节假日"它**答不了**（今天的日线要等收盘后才有）。
+ * 于是所有"按星期 + 钟点"的判定在长假里一律误判成"交易中"：实测 2026-10-01（国庆，周四）界面左上角
+ * 仍显示「A股 交易中（上午）」，服务端还在每 5 分钟打上游、15:05 照样触发起收盘链。
+ * 本表照抄**上交所《2026年部分节假日休市安排》**（2025-12-22 公告；深交所同期同表），只记
+ * "哪几天休市"（含首尾）。**没有该年份的表 = `unknown`**（调用方退回旧口径，绝不猜"休市"）。
+ * 校对：2026-09-25（中秋，周五）休市 ← 与本仓存档实测的 `nonTrade` 一致（交叉验证通过）。 */
+const HOLIDAY_SRC = "上交所《2026年部分节假日休市安排》(2025-12-22)";
+const HOLIDAY_BLOCKS = [
+  ["2026-01-01", "2026-01-03", "元旦"], ["2026-02-15", "2026-02-23", "春节"],
+  ["2026-04-04", "2026-04-06", "清明节"], ["2026-05-01", "2026-05-05", "劳动节"],
+  ["2026-06-19", "2026-06-21", "端午节"], ["2026-09-25", "2026-09-27", "中秋节"],
+  ["2026-10-01", "2026-10-07", "国庆节"]
+];
+const HOLIDAYS = {};                                        /* "2026-10-01" → {name, note} */
+const HOLIDAY_YEARS = {};                                   /* 公告过的年份（**该年未列出的工作日就是交易日**） */
+HOLIDAY_BLOCKS.forEach(function (b) {
+  HOLIDAY_YEARS[b[0].slice(0, 4)] = true;
+  for (const d = new Date(b[0] + "T12:00:00"), e = new Date(b[1] + "T12:00:00"); d <= e; d.setDate(d.getDate() + 1)) {
+    HOLIDAYS[iso(d)] = { name: b[2], note: b[2] + "：" + b[0] + " 至 " + b[1] + " 休市" };
+  }
+});
+/** 该日是否在**法定休市表**里（只覆盖公告过的年份；没公告的年份返回 `null` = 不知道） */
+function holidayOf(date) { const s = iso(date); return (s && HOLIDAYS[s]) ? HOLIDAYS[s] : null; }
+
+/** 某日的**开市状态** —— 「为什么不开市」的**唯一判定**（节假日表 → 周末 → 日线日历 → 判不了）。
+ *  @returns {{state:"holiday"|"weekend"|"trading"|"unknown", why:string, note:string|null, src:string|null}} */
+function dayStateOf(date, root) {
+  const s = iso(date);
+  if (s == null) return { state: "unknown", why: "判不了（日期读不出）", note: null, src: null };
+  const hol = HOLIDAYS[s];
+  /* 表在周末之前判：长假里的周六周日也属于公告的休市期（徽章该说"国庆假期"而不是"周末休市"） */
+  if (hol) return { state: "holiday", why: hol.name + "假期", note: hol.note, src: HOLIDAY_SRC };
+  const dow = (date instanceof Date) ? date.getDay() : new Date(s + "T12:00:00").getDay();
+  if (dow === 0 || dow === 6) return { state: "weekend", why: "周末休市", note: null, src: "周末（交易所不开市）" };
+  const t = isTradingDay(s, root);
+  if (t === true) return { state: "trading", why: "交易日", note: null, src: "日历：DATES_LONG" };
+  if (t === false) return { state: "holiday", why: "非交易日", note: s + " 不在日线日历里（节假日或临时休市）", src: "日历：DATES_LONG" };
+  /* 日历判不了（这一天的日线还没生成）时，**公告年的未列出工作日就是交易日** —— 交易所的休市公告
+   * 是"该关的都列了"的穷举表（实测：国庆 10-08 既不在表里、也不在日历里，退回 unknown 会让
+   * 「10-08 开市」这句提示和真正的开市判定一起丢掉）。没公告的年份仍然 `unknown`。 */
+  if (HOLIDAY_YEARS[s.slice(0, 4)]) return { state: "trading", why: "交易日", note: null, src: HOLIDAY_SRC + "：该年休市日已穷举" };
+  return { state: "unknown", why: "判不了（日历未覆盖到这一天）", note: null, src: null };
+}
+/** 下一个**交易日**：逐日往后找，碰到判不了的日子就返回 `null`（**不许瞎猜**成交易日） */
+function nextOpen(date, root) {
+  const d = new Date(date instanceof Date ? date.getTime() : Date.parse(iso(date) + "T12:00:00"));
+  if (isNaN(d.getTime())) return null;
+  for (let i = 0; i < 40; i++) {
+    d.setDate(d.getDate() + 1);
+    const st = dayStateOf(d, root).state;
+    if (st === "trading") return iso(d);
+    if (st === "unknown") return null;
+  }
+  return null;
+}
+/** 当前（或给定时刻）的**开市态** —— `/api/health` 下发、界面徽章与健康面都读这一份。
+ *  `open` = 「现在该不该抓行情」（周一~五 09:25–15:05 且当天不是周末/节假日；与旧口径同窗口，
+ *  节假日那一支是新增的）。`unknown` 一律**退回旧口径**（按星期+钟点），绝不把"没公告"当成"休市"。 */
+function sessionOf(now, root) {
+  const d = now || new Date();
+  const st = dayStateOf(d, root);
+  const mins = d.getHours() * 60 + d.getMinutes();
+  const closed = st.state === "holiday" || st.state === "weekend";
+  return Object.assign({ day: iso(d), open: !closed && mins >= 9 * 60 + 25 && mins <= 15 * 60 + 5,
+    nextOpen: closed ? nextOpen(d, root) : null }, st);
 }
 
 function last(root) { const c = load(false, root); return c ? c.dates[c.dates.length - 1] : null; }
@@ -131,6 +204,7 @@ function coverage(list, root) {
 
 module.exports = {
   load: load, isTradingDay: isTradingDay, last: last, dates: dates, nonTradeOf: nonTradeOf, isBeforeClose: isBeforeClose,
-  coverage: coverage,
+  coverage: coverage, dayStateOf: dayStateOf, holidayOf: holidayOf, nextOpen: nextOpen, sessionOf: sessionOf,
+  HOLIDAY_BLOCKS: HOLIDAY_BLOCKS, HOLIDAY_SRC: HOLIDAY_SRC,
   ymd: ymd, iso: iso, FILE: FILE, HEAD_BYTES: HEAD_BYTES
 };

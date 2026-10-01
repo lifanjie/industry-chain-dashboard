@@ -815,6 +815,10 @@ function handleRequest(req, res) {
     const out = { serverOk: true, now: new Date().toISOString(), tradeTime: null };
     try {
       const health = require("./src/core/snapshot_health.js");
+      /* ★ 2026-10-01：**开市态**（唯一判定 = `src/shared/trading_days.js` 的 `sessionOf`，含法定节假日）。
+       *   它给三处用：界面徽章的「休市（国庆节假期）· 10:05（10-08 开市）」、健康面的"休市中快照不刷新属正常"、
+       *   以及下面的 `tradeTime`。以前这里只有"周一~五 + 钟点"，长假里天天说"交易中"。 */
+      try { out.session = require("./src/shared/trading_days.js").sessionOf(new Date(), DATA); } catch (e) { out.session = null; }
       /* 交易时段判断：优先用 snapshot_core 的实现，缺失时按同一口径本地判断（周一~五 09:25~11:30 / 13:00~15:05） */
       const snapcore = require("./src/server/snapshot_core.js");
       const localTrade = () => {
@@ -823,7 +827,8 @@ function handleRequest(req, res) {
         const m = d.getHours() * 60 + d.getMinutes();
         return (m >= 9 * 60 + 25 && m <= 11 * 60 + 30) || (m >= 13 * 60 && m <= 15 * 60 + 5);
       };
-      out.tradeTime = (snapcore && typeof snapcore.isTradeTime === "function") ? snapcore.isTradeTime()
+      out.tradeTime = out.session ? out.session.open
+        : (snapcore && typeof snapcore.isTradeTime === "function") ? snapcore.isTradeTime()
         : (snapcore && typeof snapcore.inTradingWindow === "function" ? snapcore.inTradingWindow(new Date()) : localTrade());
       /* 快照元数据（只取元信息，不回传 792 只明细） */
       /* ★ P3 lint（check_data_paths）抓出的**P4 漏网点**：这三处（含下面的 genOf）原来读 `ROOT`，

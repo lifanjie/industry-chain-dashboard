@@ -1936,6 +1936,8 @@ function renderHealth(h) {
   if (!box) return;
   const v = (window.SnapHealth && SnapHealth.assess(h)) || { level: "warn", headline: "健康判定模块未加载", items: [] };
   state.health = v;
+  /* ★ 休市态（服务端唯一判定，含法定节假日）→ 立刻重画徽章：它 60 秒才刷新一次，不能等下一次行情轮询 */
+  if (h && h.session) { state.session = h.session; renderMkt(); }
   const detail = v.items.map(x => x.text).join("\n");
   const bad = v.items.filter(x => x.level !== "ok");
   box.className = "hb lv-" + v.level;

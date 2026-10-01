@@ -1,7 +1,7 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v66";   /* ★ N323（方案 O1/O4）：picks_view.js / signals_view.js 加了"数据日与时钟"标注 ⇒ 必须升版 */
+const CACHE = "dsh-shell-v67";   /* ★ N325：休市态上屏 —— 两个徽章（render_table / mobile_app）改读 /api/health 的 session ⇒ 必须升版 */
 /* 壳文件：首屏秒开 + 弱网可用（均为同源静态资源）
  *
  * 为什么 presets.js / daily_bars.js 等数据文件仍留在壳里（曾计划移出，评估后否决）：

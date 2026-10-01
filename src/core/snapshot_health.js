@@ -11,20 +11,14 @@
  *   error 不可信（快照抓取大面积失败 / 服务端不可达 / 数据严重过期）
  *
  * 输入（与服务端 /api/health 返回同构，前端可直传）：
- *   {
- *     serverOk: true,                 // /api/health 是否可达
- *     tradeTime: true,                // 服务端判断的当前是否交易时段
+ *   { serverOk, tradeTime,                                      // 可达性 + 服务端判的"是否交易时段"
+ *     session: { day, state, why, note, open, nextOpen },        // ★ 开市态（含法定节假日；见下"休市中"）
  *     snapshot: { ts, ageSec, count, pool, source, fallbackCount, mergedFromPrev },
- *     lastError: { ts, error, diag }, // market_snapshot_error.json（可能不存在）
- *     failList: { at, count },        // snapshot_fail.txt
- *     bars: { gen, last, codes, staleDays },
- *     character: { gen, codes },
- *     events: { gen, codes },
- *     index: { gen, last, codes },     // 指数日线缓存（picks 的 vsIndex/theme 大盘基准）
- *     sectors: { gen },                // 板块资金流 / 两融 / 北向（sectors_data.js）
- *     night: { date },                 // 明日作战单的数据日（night_data.js meta.date）
- *     history: [{ date, count, pool, partial }]
- *   }
+ *     lastError: { ts, error, diag }, failList: { at, count },
+ *     bars: { gen, last, codes, staleDays }, character: { gen, codes }, events: { gen, codes },
+ *     index: { gen, last, codes },       // 指数日线缓存（picks 的 vsIndex/theme 大盘基准）
+ *     sectors: { gen },                  // 板块资金流 / 两融 / 北向（sectors_data.js）
+ *     night: { date }, history: [{ date, count, pool, partial }] }
  * ==========================================================================*/
 "use strict";
 (function () {
@@ -38,11 +32,8 @@
 
   function num(v) { return (typeof v === "number" && isFinite(v)) ? v : null; }
   /* 时间解析：兼容三种写法，避免把"刚刚生成"误判成"8 小时前"
-   *   ① "2026-09-15T09:49:59.123Z"   UTC（market_latest.json 的 ts）
-   *   ② "2026-09-15T17:49:59"        无时区后缀 → 按北京时间(UTC+8)解释
-   *      （character_fetch.js / events_fetch.js 用本地时间拼的 gen 字段）
-   *   ③ "2026-09-15 17:49:59"        同上，空格分隔
-   */
+   *   ① "…T09:49:59.123Z" UTC（market_latest.json 的 ts）；② "…T17:49:59" 无时区后缀 → 按北京时间
+   *   (UTC+8) 解释（character_fetch / events_fetch 用本地时间拼的 gen）；③ "… 17:49:59" 同上、空格分隔 */
   function parseTs(iso) {
     if (!iso) return null;
     var s = String(iso).trim();
@@ -80,14 +71,20 @@
       push("error", "服务端健康接口不可达（离线或服务未启动）");
     }
 
-    /* ② 快照新鲜度 */
+    /* ② 快照新鲜度 —— ★ 2026-10-01：**休市中**（`h.session` 由 /api/health 下发：周末/法定节假日）
+     *   行情本来就不刷新 ⇒ 阈值放宽到 15d/30d，文案改说"停在哪个截面 + 几号开市"，
+     *   别把长假里正常的不刷新报成「服务可能已停止」（那正是长假期间会出现的假告警）。 */
     var s = h.snapshot || null;
     if (s && num(s.ageSec) != null) {
       var mins = Math.round(s.ageSec / 60);
-      var stale = s.ageSec > (h.tradeTime === false ? 24 * 3600 : SNAP_FRESH_SEC);
-      if (s.ageSec > (h.tradeTime === false ? 3 * 24 * 3600 : SNAP_STALE_SEC)) push("error", "行情快照已 " + mins + " 分钟未更新（服务可能已停止）");
-      else if (stale) push("warn", "行情快照距今 " + mins + " 分钟（阈值 " + (h.tradeTime === false ? "24h" : "15min") + "）");
-      else push("ok", "行情快照 " + (mins < 1 ? "刚刚" : mins + " 分钟前") + "更新");
+      var closed = !!(h.session && (h.session.state === "holiday" || h.session.state === "weekend"));
+      var stale = s.ageSec > (closed ? 15 * 24 * 3600 : h.tradeTime === false ? 24 * 3600 : SNAP_FRESH_SEC);
+      var dead = s.ageSec > (closed ? 30 * 24 * 3600 : h.tradeTime === false ? 3 * 24 * 3600 : SNAP_STALE_SEC);
+      if (dead) push("error", "行情快照已 " + mins + " 分钟未更新（服务可能已停止）");
+      else if (stale) push("warn", "行情快照距今 " + mins + " 分钟（阈值 " + (closed ? "15d" : h.tradeTime === false ? "24h" : "15min") + "）");
+      else push("ok", closed
+        ? "休市（" + h.session.why + "）：行情快照停在 " + String(s.ts || "").slice(0, 16).replace("T", " ") + "，休市中不再刷新属正常" + (h.session.nextOpen ? "（" + h.session.nextOpen + " 开市）" : "")
+        : "行情快照 " + (mins < 1 ? "刚刚" : mins + " 分钟前") + "更新");
       if (num(s.pool) && num(s.count) != null && s.count < s.pool) push(s.count < s.pool * 0.9 ? "error" : "warn", "快照覆盖 " + s.count + "/" + s.pool + " 只");
       if (num(s.mergedFromPrev) > 0) push("warn", "有 " + s.mergedFromPrev + " 只用上一份快照补齐（stale 标记）");
       if (s.source && String(s.source).indexOf("tencent") >= 0) push("warn", "东财限流，已降级腾讯行情" + (num(s.fallbackCount) ? "（" + s.fallbackCount + " 只）" : ""));

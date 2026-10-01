@@ -343,6 +343,10 @@ function mktStatus() {
   const h = parseInt(parts.hour, 10), m = parseInt(parts.minute, 10);
   const min = h * 60 + m, hm = h + ":" + String(m).padStart(2, "0");
   const wd = parts.weekday || "";
+  /* ★ 休市（法定节假日/周末）：以服务端开市态为准（唯一判定 `trading_days.js`，经 /api/health 的 `session`
+   *   下发）——本地只看星期会漏节假日，且"（周一 9:30 开盘）"在长假前的周末也是错的；拿不到才退回本地钟点。 */
+  const se = state.session;
+  if (se && (se.state === "holiday" || se.state === "weekend")) return { cls: "closed", txt: (se.state === "holiday" ? "休市（" + se.why + "）" : "周末休市") + " · " + hm + (se.nextOpen ? "（" + se.nextOpen.slice(5) + " 9:30 开市）" : "") };
   if (wd.includes("六") || wd.includes("日")) return { cls: "closed", txt: "周末休市 · " + hm + "（周一 9:30 开盘）" };
   if (min < 9 * 60 + 15) return { cls: "pre", txt: "未开盘 · " + hm };
   if (min < 9 * 60 + 25) return { cls: "pre", txt: "集合竞价 9:15–9:25 · " + hm };
@@ -351,6 +355,11 @@ function mktStatus() {
   if (min < 13 * 60) return { cls: "closed", txt: "午间休市 11:30–13:00 · " + hm };
   if (min < 15 * 60) return { cls: "open", txt: "交易中（下午）· " + hm };
   return { cls: "closed", txt: "已收盘 · " + hm };
+}
+function renderMkt() {   /* 徽章落 DOM：健康面拿到服务端开市态后要立刻重画一次（dashboard_app.renderHealth） */
+  const mk = mktStatus(), md = document.getElementById("mktDot"), mt = document.getElementById("mktTxt");
+  if (md) md.className = "dot " + mk.cls;
+  if (mt) mt.textContent = "A股 " + mk.txt;
 }
 /* 数据新鲜度分色：fresh项=绿，stale项=橙 */
 function freshLineHtml() {
@@ -741,11 +750,7 @@ function render() {
   else if (state.source === "tencent") { src.textContent = "数据源：腾讯行情（无资金流数据）"; src.className = "badge warn"; }
   if (state.lastOk) document.getElementById("lastUpdate").textContent = new Date(state.lastOk).toLocaleTimeString("zh-CN", {hour12:false});
   // 大盘状态灯 + 数据新鲜度
-  const mk = mktStatus();
-  const md = document.getElementById("mktDot");
-  if (md) md.className = "dot " + mk.cls;
-  const mt = document.getElementById("mktTxt");
-  if (mt) mt.textContent = "A股 " + mk.txt;
+  renderMkt();   // 大盘状态灯（休市态 = 服务端 session，见 mktStatus/renderMkt）
   const fl = document.getElementById("freshLine");
   if (fl) fl.innerHTML = freshLineHtml();
   document.getElementById("stockCount").textContent = visibleStocks().length;
