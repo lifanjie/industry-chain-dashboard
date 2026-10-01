@@ -372,6 +372,10 @@ async function run(opts) {
   /* ★ N349：股票通道自己的失败**照实报**（链会把这步记 `error`、`chain_last_run` 留证），
    *   但它是在另外三条通道都跑完、该发的发出去了之后才并入 —— 失败要看得见，却不许连坐。 */
   if (stockErr) { out.stockError = stockErr; out.error = stockErr; }
+  /* ★ N353：**这一轮什么都没推**时把**为什么**留下 —— 链只记 `status`/`detail`，不写 reason 的话
+   *   `alerts OK 0.0s` 与"侧别通道被跳过、一条都没推"在记录里长得一模一样（本轮演练真遇到过一次
+   *   无从诊断的"没推"）；`chain_run_log` 会把 `reason` 落进那一步的 `detail`。 */
+  if (!dd.keep.length) out.reason = "本次没有可推的条目（" + [sd.skipped, pk.skipped, fut.skipped].filter(Boolean).join(" / ") + "）";
   if (o.dry) return Object.assign(out, { dry: true, sample: dd.keep.slice(0, 10) });
   if (dd.keep.length) {
     const wh = await postWebhook(dd.keep);

@@ -11,8 +11,13 @@
  *
  * 一条消息 = 一个交易日的一类通道（最多 3 条：⭐精选 / 🚀强势回踩 / 🎯低位转折），
  *   列出前 `ALERT_SIDE_TOP` 只（默认 8）的「名称(代码) **挂X.XX**」，其余写「等共 N 只」。
- *   ★ N344：价格 = 面板的**预挂限价**（🚀 锚 MA10、🎯/⭐ 锚今收，由 `leftside_core` 定）——
- *     推送从"这几只亮过"变成"挂多少"，这才是能照着下单的建仓信号；规则当日不给价就写「不给价」。
+ *   ★ N344：价格 = 面板的**预挂限价**（由 `leftside_core` 定：**右侧**通道 ⭐精选/🚀强势回踩 锚 **MA10**，
+ *     左侧 🎯低位转折 锚**今收**）—— 推送从"这几只亮过"变成"挂多少"，这才是能照着下单的建仓信号；
+ *     规则当日不给价就写「不给价」。
+ *   ⚠ ★ N353：锚点**写在 `CHANNEL` 表里**，别再按"名字里有没有 right"推 —— 此前 `select` 不在 `right` 里
+ *     就被错标成「锚今收」，可它其实是 `out.rightSelect`（右侧通道的质量子集，`limitHint` = MA10）。
+ *     实测 2026-09-30：光洋股份 挂 17.02 是 **MA10**（今收 17.43）、依顿电子 挂 13.95 是 **MA10**（今收 13.83）
+ *     ⇒ 同一只票在 ⭐ 与 🚀 两条通道里同价、锚点却写得不一样，照抄的人会看错这一单有多激进。
  *   ⚠ 低位转折一天可以几十上百只（实测 2026-09-18 = 101 只）⇒ **绝不逐只推**。
  *
  * 开关（只有环境变量；前端「⚙ 预警设置」里没有侧别项，以后要加再走 memo）：
@@ -28,8 +33,11 @@ const DATA = require("../../data_root.js").DATA;
 /* 规则名 → 展示名。**只服务端推送用**，所以不并进 `alerts_core` 那份前后端共享的 LABEL 表。 */
 const LABEL = { sideSelect: "精选", sideRight: "强势回踩", sideTurn: "低位转折" };
 /* 顺序有意：先把**门槛最高**的那条放最前（精选 = 质量 A/B + 成交额 ≥2 亿），
- * 用户扫一眼就知道"要不要看下去"；低位转折最宽，放最后。 */
-const CHANNEL = [["sideSelect", "select", "⭐精选"], ["sideRight", "right", "🚀强势回踩"], ["sideTurn", "turn", "🎯低位转折"]];
+ * 用户扫一眼就知道"要不要看下去"；低位转折最宽，放最后。
+ * 第 4 项 = 该通道的**锚点文案**（★ N353）：锚点是**规则的性质**，必须写死在表里 ——
+ * `select` 与 `right` 同出于右侧通道（`out.rightSelect` / `out.rightSide`），预挂限价都是 MA10；
+ * 只有 `turn` 来自左侧（`out.turns`），锚今收。（`side_recent.js` 的 `update` 就是按这个映射存的。） */
+const CHANNEL = [["sideSelect", "select", "⭐精选", "（锚 MA10）"], ["sideRight", "right", "🚀强势回踩", "（锚 MA10）"], ["sideTurn", "turn", "🎯低位转折", "（锚今收）"]];
 
 /** 采集（纯函数：只读产物 + 只读日志，不写任何文件）。
  *  @param logStore 告警日志（`readLog()` 的返回值；用它判"这一天推过没有"）
@@ -59,7 +67,7 @@ function collect(logStore, opts) {
       if (x.p == null) return base + (("p" in x) ? " 不给价" : "");
       return base + " 挂" + Number(x.p).toFixed(2);
     });
-    const anchor = (c[1] === "right") ? "（锚 MA10）" : "（锚今收）";
+    const anchor = c[3];   /* ★ N353：锚点取自表里那一列（不再按通道名推） */
     items.push({
       code: date, rule: c[0], level: "up",
       name: c[2] + " " + arr.length + " 只",

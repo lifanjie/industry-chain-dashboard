@@ -70,11 +70,26 @@ section("1b. ★ N344：推送带**预挂限价**（「挂X.XX」）—— 从�
   const r = Side.collect({ items: [] }, { dir: tmp });
   const turn = r.items.filter(x => x.rule === "sideTurn")[0] || {};
   const right = r.items.filter(x => x.rule === "sideRight")[0] || {};
-  chk("★ N344：价格进消息（`挂19.04`），且**锚点写明**（🚀 锚 MA10 / 🎯⭐ 锚今收）—— 用户照抄就能挂单",
+  chk("★ N344：价格进消息（`挂19.04`），且**锚点写明**（🎯 锚今收；⭐/🚀 同出自右侧通道 ⇒ 锚 MA10）—— 用户照抄就能挂单",
     /挂19\.04/.test(turn.msg || "") && /（锚今收）/.test(turn.msg || "") && /挂13\.95/.test(right.msg || "") && /（锚 MA10）/.test(right.msg || ""),
     turn.msg);
   chk("★ N344：规则当日**不给预挂价**（涨停附近，`limitHint=null`）⇒ 写「不给价」，**不拿现价凑**",
     /000568\) 不给价/.test(turn.msg || ""), turn.msg);
+  /* ★ N353：锚点是**规则的性质**，不是名字猜出来的 —— ⭐精选（`select`）与 🚀强势回踩（`right`）同出自
+   *   右侧通道（`side_recent.update` 里 `select: pick(out.rightSelect)`、`right: pick(out.rightSide)`），
+   *   预挂限价都是 **MA10**；只有 🎯低位转折（`turn`）来自左侧、锚**今收**。
+   *   改前实测（真数据 2026-09-30）：光洋股份 挂 17.02 是 MA10（今收 17.43）、依顿电子 挂 13.95 是 MA10
+   *   （今收 13.83），而消息里两条通道都写着「锚今收」⇒ **同一只票同价、锚点两种说法**。 */
+  SR.update(tmp, { asOf: "2027-01-06", turns: [{ code: "600641", name: "先导基电", limitHint: 12.34 }],
+    rightSide: [{ code: "002708", name: "光洋股份", limitHint: 17.02 }],
+    rightSelect: [{ code: "002708", name: "光洋股份", limitHint: 17.02 }], counts: { turn: 1 } });
+  const sel = Side.collect({ items: [] }, { dir: tmp }).items;
+  const m = r2 => (sel.filter(x => x.rule === r2)[0] || {}).msg || "";
+  chk("★ N353：⭐精选 的锚点必须写 **MA10**（它与 🚀 同源、预挂价都是 MA10）—— 而不是按「名字里有没有 right」推成「锚今收」",
+    /（锚 MA10）/.test(m("sideSelect")) && !/（锚今收）/.test(m("sideSelect")), "⭐：" + m("sideSelect"));
+  chk("★ N353：同一只票出现在 ⭐ 与 🚀 两条通道时，**锚点必须一致**（改前两条同价却一个写今收、一个写 MA10，照抄的人会看错这一单有多激进）",
+    /（锚 MA10）/.test(m("sideRight")) && m("sideSelect").replace(/^[^：]*：/, "") === m("sideRight").replace(/^[^：]*：/, ""),
+    "⭐=" + m("sideSelect") + " ｜ 🚀=" + m("sideRight"));
   /* 老留痕行（N343 格式，只有 c/n）⇒ 一个价都不许编：既不写"挂"，也不写"不给价" */
   fs.writeFileSync(path.join(tmp, SR.FILE), JSON.stringify({ gen: "x", keep: SR.KEEP,
     days: [{ date: "2027-01-05", turn: [{ c: "600000", n: "老格式" }], right: [], select: [] }] }));

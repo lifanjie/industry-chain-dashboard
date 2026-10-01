@@ -228,6 +228,7 @@ async function runSteps(d, o, log, label) {
     else if (r && r.error) { status = "error"; detail = r.error; }
     else if (r && r.skipped) { status = "skipped"; detail = r.reason || "守卫命中"; }
     else if (r && r.saved === false && r.reason) { status = "skipped"; detail = r.reason; }
+    else if (r && r.reason) detail = r.reason;   /* ★ N353：步骤**自报"为什么什么都没动"**（不改状态）—— 否则 `alerts OK 0.0s` 与"侧别通道被跳过、一条都没推"在记录里长得一模一样 */
 
     /* 产物核对：跑了但没落盘 = 静默失败，必须报出来 */
     const changed = [];

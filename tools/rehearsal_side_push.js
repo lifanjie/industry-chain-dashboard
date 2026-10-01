@@ -48,17 +48,26 @@ const nextDay = (d, n) => { const t = new Date(d + "T00:00:00Z"); t.setUTCDate(t
   fs.cpSync(SRC, tmp, { recursive: true });
   [".alert_webhook", "sessions.json"].forEach(f => { try { fs.rmSync(path.join(tmp, f)); } catch (e) { } });
 
-  let base = "2026-01-01";
-  try { const r = JSON.parse(fs.readFileSync(path.join(tmp, "side_recent.json"), "utf8")); const d = (r.days || []).slice(-1)[0]; if (d) base = String(d.date); } catch (e) { }
+  let base = "2026-01-01", baseRow = null;
+  try { const r = JSON.parse(fs.readFileSync(path.join(tmp, "side_recent.json"), "utf8")); const d = (r.days || []).slice(-1)[0]; if (d) { base = String(d.date); baseRow = d; } } catch (e) { }
   let logged = [];
   try { const l = JSON.parse(fs.readFileSync(path.join(tmp, "alerts_log.json"), "utf8")); logged = ((l.items || []).filter(x => /^side/.test(String(x.rule || "")))).map(x => String(x.code)); } catch (e) { }
   let DAY = nextDay(base);
   for (let i = 0; i < 6 && logged.indexOf(DAY) >= 0; i++) DAY = nextDay(DAY);
-  fs.writeFileSync(path.join(tmp, "side_recent.json"), JSON.stringify({ gen: "rehearsal", keep: 10, days: [{ date: DAY,
-    select: [{ c: "002913", n: "奥士康", p: 83.45 }],
-    right: [{ c: "300369", n: "绿盟科技", p: 8.76 }, { c: "300363", n: "博腾股份", p: 23.27 }],
-    turn: [{ c: "600641", n: "先导基电", p: 12.34 }, { c: "000739", n: "普洛药业", p: 19.04 }] }] }));
+  /* ★ N353：合成留痕的价**由真日线独立算出来**（🎯 锚今收；⭐/🚀 锚 MA10）—— 这样下面那条断言才有意义：
+   *   「消息里挂的价 == 我按日线算出来的锚」，锚点写错或算法跑偏都会当场红。
+   *   代码/名称取自真留痕的最后一行（保证票在真池子里、名字是真的）。 */
+  const D = require(path.join(tmp, "daily_bars.js")), B = D.DAILY_BARS;
+  const r2 = x => +Number(x).toFixed(2);
+  const closeOf = c => (B[c] && B[c].c && B[c].c.length) ? r2(B[c].c[B[c].c.length - 1]) : null;
+  const ma10Of = c => (B[c] && B[c].c && B[c].c.length >= 10) ? r2(B[c].c.slice(-10).reduce((a, x) => a + x, 0) / 10) : null;
+  const mk = (arr, fn) => (arr || []).slice(0, 2).map(x => ({ c: String(x.c), n: x.n || String(x.c), p: fn(String(x.c)) })).filter(x => x.p != null);
+  const ROW = { date: DAY, select: mk(baseRow && baseRow.select, ma10Of), right: mk(baseRow && baseRow.right, ma10Of), turn: mk(baseRow && baseRow.turn, closeOf) };
+  fs.writeFileSync(path.join(tmp, "side_recent.json"), JSON.stringify({ gen: "rehearsal", keep: 10, days: [ROW] }));
+  const line = (arr, anchor) => arr.map(x => x.n + "(" + x.c + ") 挂" + x.p.toFixed(2)).join("、") + anchor;
+  const EXP = { select: line(ROW.select, "（锚 MA10）"), right: line(ROW.right, "（锚 MA10）"), turn: line(ROW.turn, "（锚今收）") };
   console.log("② 合成留痕：数据日 " + DAY + "（真根最新是 " + base + "，台账里没推过这一天）");
+  console.log("   价由真日线独立算：🎯 锚今收 / ⭐🚀 锚 MA10 ⇒ " + JSON.stringify({ select: ROW.select.length, right: ROW.right.length, turn: ROW.turn.length }) + " 只");
 
   const got = [];
   const srv = http.createServer((rq, rs) => {
@@ -88,11 +97,10 @@ const nextDay = (d, n) => { const t = new Date(d + "T00:00:00Z"); t.setUTCDate(t
   const desp = String(body.desp || "");
   chk("启动补算链真的把这一天的侧别信号**投递出去了**（桩收到 POST，标题是机会类）",
     got.length === 1 && /^📈 看板机会 3 条/.test(body.title || ""), "POST " + got.length + " 次 · 标题=" + (body.title || "(无)"));
-  chk("三条通道都在消息里、且**带预挂限价与锚点**（用户照着就能挂单）",
-    /⭐精选 1 只/.test(desp) && /🚀强势回踩 2 只/.test(desp) && /🎯低位转折 2 只/.test(desp) &&
-    /奥士康\(002913\) 挂83\.45/.test(desp) && /绿盟科技\(300369\) 挂8\.76/.test(desp) &&
-    /先导基电\(600641\) 挂12\.34/.test(desp) && /\(002913\) 挂83\.45（锚今收）/.test(desp) &&
-    /（锚 MA10）/.test(desp) && /（锚今收）/.test(desp), desp.split("\n")[0]);
+  chk("三条通道都在消息里、且**挂的价 == 按真日线独立算出来的锚**（🎯 今收；⭐🚀 MA10）—— 锚点写错或算法跑偏都当场红",
+    EXP.select.length > 0 && EXP.right.length > 0 && EXP.turn.length > 0 &&
+    desp.indexOf(EXP.select) >= 0 && desp.indexOf(EXP.right) >= 0 && desp.indexOf(EXP.turn) >= 0,
+    "期望 ⭐=" + EXP.select + " ｜ 实际首行 " + desp.split("\n")[0]);
   let log3 = [];
   try { const l = JSON.parse(fs.readFileSync(path.join(tmp, "alerts_log.json"), "utf8")); log3 = (l.items || []).filter(x => String(x.code) === DAY); } catch (e) { }
   chk("台账按交易日记下这一天，且投递结果 `wh` 全是 ok（" + DAY + "）",
@@ -111,6 +119,11 @@ const nextDay = (d, n) => { const t = new Date(d + "T00:00:00Z"); t.setUTCDate(t
   const ast = ((cj.results || []).filter(r => r.key === "alerts")[0] || {}).status;
   chk("链自己的记录里 `alerts` 步是 `ok`（换机/重启后也能从这份读出来）",
     ast === "ok" && (cj.counts || {}).error === 0, "alerts=" + ast + " · counts=" + JSON.stringify(cj.counts || null));
+  /* 诊断面：链的这一步到底做了什么（`alerts` 的 detail 会写"这一天的留痕已经推过"之类的原因） */
+  const al = (cj.results || []).filter(r => r.key === "alerts")[0] || {};
+  console.log("\n诊断：alerts 步 detail=" + JSON.stringify(al.detail || "") +
+    " · 临时根留痕最新日=" + (JSON.parse(fs.readFileSync(path.join(tmp, "side_recent.json"), "utf8")).days || []).slice(-1).map(d => d.date).join(""));
+  console.log("服务进程输出尾（最后 8 行）：\n" + (fs.existsSync(outf) ? fs.readFileSync(outf, "utf8").trim().split("\n").slice(-8).join("\n") : "（无输出文件）"));
   console.log("\n⚠ 边界：本工具证明到 **webhook 2xx** 为止；到没到微信/手机本地证明不了，真实交易日仍需那天实测。");
   return done(fail ? 1 : 0);
 })().catch(e => { console.log("✗ 演练自身异常：" + e.message); process.exit(2); });
