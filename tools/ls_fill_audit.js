@@ -24,17 +24,27 @@
  *   ⚠ 这一条**不改任何规则**：它只回答"照这行字下单，会买到哪些、买不到哪些"。
  *     要改买法（例如高开也追）属**方法论证伪**，必须预注册 + 留出段，不许按这段结果直接改。
  *
+ * ★ `--split` 另量**收窄层**：看板自己那层「精选」（质量 A/B + 成交额 ≥2 亿）到底有没有用。
+ *   统计量与 `leftside_core.verify` 逐字同款（逐日平均池内超额 + 非重叠 t），只把样本切开。
+ *   ★ 实测（同上，5 日 · 8814 笔）：全部命中 净超额 **−0.00%（t 0.76）** · 精选 **−0.07%（t 1.41）** ·
+ *     非精选 **+0.31%（t 0.29）**；拆开看：质量 A/B **+0.01%（t 1.37）** vs C/D/无 −0.39%（t 0.32）·
+ *     成交额 ≥2 亿 **−0.08%（t 1.34）** vs <2 亿 **+0.42%（t 1.23）**。
+ *     ⇒ **两条支路都远不到 |t| ≥ 2、方向还偏向"被剔掉的那批"** ⇒ 「精选」是工程约束（拿得住/可操作），
+ *       **不是**选股优势 —— 也就是说：**看板能点名，但没有一层已验证的"替你排序"**。
+ *     ⚠ 成交额在回放里只能用 量×价 估算（实盘口径是快照 f6）⇒ 这一层是近似，只当方向读。
+ *
  * 用法：
- *   node tools/ls_fill_audit.js                 # 3/5/10 日
+ *   node tools/ls_fill_audit.js                 # 3/5/10 日成交口径
  *   node tools/ls_fill_audit.js --h=5           # 只跑一个期限
  *   node tools/ls_fill_audit.js --code=300684   # 另打这只票的逐笔命中明细
- *   node tools/ls_fill_audit.js --json          # 机器面
+ *   node tools/ls_fill_audit.js --split         # 另打「精选 vs 非精选」的收窄层对照
+ *   node tools/ls_fill_audit.js --json          # 机器面（含 split）
  * ==========================================================================*/
 "use strict";
 /* 入参闸门（唯一实现 `src/shared/cli_flags.js`）：`--help` 退 0、未知标志退 2，都在**任何事之前**。 */
-const KNOWN = ["--h", "--code", "--json", "--help", "-h"];
+const KNOWN = ["--h", "--code", "--split", "--json", "--help", "-h"];
 const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN,
-  "用法：node tools/ls_fill_audit.js [--h=3|5|10] [--code=300684] [--json]");
+  "用法：node tools/ls_fill_audit.js [--h=3|5|10] [--code=300684] [--split] [--json]");
 if (_g.exit !== null) process.exit(_g.exit);
 
 const path = require("path");
@@ -61,6 +71,7 @@ const gi = (k, d) => { const v = valOf(k); return v == null ? d : Number(v); };
 const gs = (k, d) => { const v = valOf(k); return v == null ? d : String(v); };
 const WANT = gi("--h", null);
 const CODE = gs("--code", null);
+const SPLIT = args.indexOf("--split") >= 0;
 const HS = WANT ? [WANT] : [3, 5, 10];
 if (WANT != null && !(WANT > 0 && WANT <= 60)) { console.error("--h 只接受 1..60（收到 " + WANT + "）"); process.exit(2); }
 
@@ -79,12 +90,14 @@ const B = ctx.bars;
 const isTurn = r => r.fx_dev60 != null && r.fx_dev60 < 0 && r.f_pos != null && r.f_pos <= LS.posMax &&
   r.f_vol != null && r.f_vol >= LS.volX && r.chg1 != null && r.chg1 >= LS.chgMin;
 
-const out = { panelDays: panel.days.length, cost: COST, rule: LS, byH: {}, detail: [] };
+const out = { panelDays: panel.days.length, cost: COST, rule: LS, byH: {}, rowsH: {}, detail: [], split: {} };
 HS.forEach(h => {
   const foKey = "fo" + h;
   const all = [];            // { open, limit, fill }
   const picks = [];
   panel.days.forEach(d => {
+    /* 当日全池等权均值（verify 的基准口径：先滤掉 null 再取均值） */
+    const pool = mean(d.rows.filter(r => r[foKey] != null).map(r => r[foKey]));
     d.rows.forEach(r => {
       if (!isTurn(r) || r[foKey] == null) return;
       const bb = B[r.code];
@@ -93,7 +106,12 @@ HS.forEach(h => {
       const limit = (bb.c[i + h] / bb.c[i] - 1) * 100;
       const rec = { code: r.code, name: r.name, date: DATES[i], i: i,
         close: bb.c[i], nextOpen: bb.o ? bb.o[i + 1] : null, nextLow: bb.l[i + 1],
-        openRet: r[foKey], limit: limit, fill: bb.l[i + 1] <= bb.c[i] + 1e-9 };
+        openRet: r[foKey], limit: limit, fill: bb.l[i + 1] <= bb.c[i] + 1e-9,
+        /* 收窄层要用：质量走 **point-in-time**（回放口径）；成交额**只能用 量×价 估算**
+         * （`leftside_core` 的实盘口径是快照 f6，回放拿不到 ⇒ 这一点必须如实标注）。 */
+        grade: ctx.gradeAt ? ctx.gradeAt(r.code, i) : (ctx.grades[r.code] || null),
+        amountYi: bb.v && bb.v[i] > 0 ? bb.v[i] * 100 * bb.c[i] / 1e8 : null,
+        pool: pool, exc: pool == null ? null : r[foKey] - pool };
       all.push(rec);
       if (CODE && r.code === CODE) picks.push(rec);
     });
@@ -103,8 +121,57 @@ HS.forEach(h => {
   out.byH[h] = { n: all.length, filled: F.length, fillRate: +(F.length / all.length * 100).toFixed(1),
     openAll: mAllOpen, openFilled: mFO, limitFilled: mFL, openMissed: mNO,
     priceEffect: mFL - mFO, selectionEffect: mFO - mAllOpen };
+  out.rowsH[h] = all;
   if (CODE) out.detail = out.detail.concat(picks);
 });
+
+/* ── 收窄层：看板自己那层「精选」（质量 A/B + 成交额 ≥2 亿）到底有没有用 ──────────────
+ * 统计量与 `leftside_core.verify` **逐字同款**（逐日平均池内超额 + 非重叠 t），只是把样本切开。
+ * ⚠ 回放里成交额只能由 量×价 估算（实盘口径是快照 f6）⇒ 这一层是**近似**，结论只当方向读。 */
+const isNum = v => v != null && isFinite(v);
+const statOf = a => { const x = a.filter(isNum); if (!x.length) return { n: 0, mean: null, sd: null };
+  const m = x.reduce((p, q) => p + q, 0) / x.length;
+  return { n: x.length, mean: m, sd: x.length > 1 ? Math.sqrt(x.reduce((p, q) => p + (q - m) * (q - m), 0) / (x.length - 1)) : null }; };
+const tIndepOf = (daily, h) => { const s = []; for (let i = 0; i < daily.length; i += h) if (isNum(daily[i])) s.push(daily[i]);
+  const st = statOf(s); return { n: st.n, t: (st.n && st.sd > 0) ? st.mean / (st.sd / Math.sqrt(st.n)) : null }; };
+const AB = g => g === "A" || g === "B";
+function groupOf(tag, h, filter, quiet) {
+  const rows = (out.rowsH[h] || []).filter(filter);
+  const byDay = {};
+  rows.forEach(r => { if (r.exc != null) (byDay[r.i] = byDay[r.i] || []).push(r.exc); });
+  const daily = Object.keys(byDay).map(Number).sort((a, b) => a - b).map(i => statOf(byDay[i]).mean);
+  const raw = statOf(rows.map(r => r.openRet)), ex = statOf(rows.map(r => r.exc)), ti = tIndepOf(daily, h);
+  const win = rows.length ? rows.filter(r => r.openRet > 0).length / rows.length * 100 : null;
+  const o = { tag, n: rows.length, dayN: daily.length, rawMean: raw.mean, winPct: win,
+    netExMean: ex.mean == null ? null : ex.mean - COST, tIndep: ti.t, nIndep: ti.n };
+  out.split[tag] = o;
+  if (quiet) return o;
+  console.log("  " + tag.padEnd(22) + String(o.n).padStart(6) + String(o.dayN).padStart(8) +
+    pct(o.rawMean).padStart(10) + (o.winPct == null ? "—" : o.winPct.toFixed(1) + "%").padStart(8) +
+    pct(o.netExMean).padStart(10) + (o.tIndep == null ? "—" : o.tIndep.toFixed(2)).padStart(8) + String(o.nIndep).padStart(7));
+  return o;
+}
+/* 收窄层（`--split`）：**先算后印** —— JSON 面也要带上它，所以在 `if (AS_JSON)` 之前跑。 */
+if (SPLIT) {
+  const SH = WANT || 5, quiet = AS_JSON;
+  if (!quiet) {
+    console.log("\n── 收窄层：看板那层「精选」（质量 A/B + 成交额 ≥2 亿）有没有用 ──（" + SH + " 日 · 与 verify 同统计量）");
+    console.log("  " + "分组".padEnd(22) + "笔数".padStart(6) + "有命中天".padStart(8) + "毛均值".padStart(10) +
+      "胜率".padStart(8) + "净超额".padStart(10) + "非重叠t".padStart(8) + "独立样本".padStart(7));
+  }
+  groupOf("全部命中", SH, () => true, quiet);
+  groupOf("精选(A/B 且 ≥2亿)", SH, r => AB(r.grade) && r.amountYi != null && r.amountYi >= 2, quiet);
+  groupOf("非精选", SH, r => !(AB(r.grade) && r.amountYi != null && r.amountYi >= 2), quiet);
+  if (!quiet) console.log("  ── 拆开看是哪一条在起作用 ──");
+  groupOf("只看质量 A/B", SH, r => AB(r.grade), quiet);
+  groupOf("只看质量 C/D/无", SH, r => !AB(r.grade), quiet);
+  groupOf("只看 成交额≥2亿", SH, r => r.amountYi != null && r.amountYi >= 2, quiet);
+  groupOf("只看 成交额<2亿", SH, r => r.amountYi != null && r.amountYi < 2, quiet);
+  if (!quiet) {
+    console.log("  ⚠ 成交额在回放里只能用 量×价 估算（实盘口径是快照 f6）⇒ 这一层是**近似**，只当方向读；");
+    console.log("    判据仍是 |非重叠 t| ≥ 2 —— 两条支路都远不到，所以「精选」是工程约束，不是选股优势。");
+  }
+}
 
 if (AS_JSON) { console.log(JSON.stringify(out, null, 1)); process.exit(0); }
 
@@ -128,5 +195,20 @@ if (CODE) {
   console.log(["日        ", "收盘", "次日开", "次日低", "成交?", "开盘口径", "限价口径"].join("\t"));
   out.detail.forEach(r => console.log([r.date, r.close.toFixed(2), r.nextOpen == null ? "—" : r.nextOpen.toFixed(2),
     r.nextLow.toFixed(2), r.fill ? "✓" : "✗ 挂不到", pct(r.openRet), pct(r.limit)].join("\t")));
+}
+if (SPLIT) {
+  const SH = WANT || 5;
+  console.log("\n── 收窄层：看板那层「精选」（质量 A/B + 成交额 ≥2 亿）有没有用 ──（" + SH + " 日 · 与 verify 同统计量）");
+  console.log("  " + "分组".padEnd(22) + "笔数".padStart(6) + "有命中天".padStart(8) + "毛均值".padStart(10) +
+    "胜率".padStart(8) + "净超额".padStart(10) + "非重叠t".padStart(8) + "独立样本".padStart(7));
+  Object.keys(out.split).forEach(k => {
+    if (k === "只看质量 A/B") console.log("  ── 拆开看是哪一条在起作用 ──");
+    const o = out.split[k];
+    console.log("  " + k.padEnd(22) + String(o.n).padStart(6) + String(o.dayN).padStart(8) +
+      pct(o.rawMean).padStart(10) + (o.winPct == null ? "—" : o.winPct.toFixed(1) + "%").padStart(8) +
+      pct(o.netExMean).padStart(10) + (o.tIndep == null ? "—" : o.tIndep.toFixed(2)).padStart(8) + String(o.nIndep).padStart(7));
+  });
+  console.log("  ⚠ 成交额在回放里只能用 量×价 估算（实盘口径是快照 f6）⇒ 这一层是**近似**，只当方向读；");
+  console.log("    判据仍是 |非重叠 t| ≥ 2 —— 两条支路都远不到，所以「精选」是工程约束，不是选股优势。");
 }
 console.log("⚠ 这不是选股规则，也不改任何默认值：它只量「照这行字下单，会买到哪些、买不到哪些」。");
