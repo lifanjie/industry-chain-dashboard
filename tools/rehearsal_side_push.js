@@ -58,7 +58,12 @@ const nextDay = (d, n) => { const t = new Date(d + "T00:00:00Z"); t.setUTCDate(t
   let logged = [];
   try { const l = JSON.parse(fs.readFileSync(path.join(tmp, "alerts_log.json"), "utf8")); logged = ((l.items || []).filter(x => /^side/.test(String(x.rule || "")))).map(x => String(x.code)); } catch (e) { }
   let DAY = nextDay(base);
-  for (let i = 0; i < 6 && logged.indexOf(DAY) >= 0; i++) DAY = nextDay(DAY);
+  /* ★ N371：合成的应当是**下一个交易日**，不是"下一个日历日" —— 真根最新是 09-30 时，`nextDay` 给的是
+   *   **10-01（国庆休市）**，于是整个演练跑在一根"休市日"的留痕上：健康面那条会走 `dayState=holiday`
+   *   的分支、`⏰ 对 … 开盘有效` 也永远等于"下一个自然日"那一类的巧合值。改成跳过休市日后，
+   *   现在演练的就是 **10-08**（节后首个交易日）—— 与用户真正会经历的那一天同形。 */
+  const TDC = require(path.join(ROOT, "src", "shared", "trading_days.js"));
+  for (let i = 0; i < 20 && (logged.indexOf(DAY) >= 0 || TDC.dayStateOf(DAY, SRC).state !== "trading"); i++) DAY = nextDay(DAY);
   /* ★ N353：合成留痕的价**由真日线独立算出来**（🎯 锚今收；⭐/🚀 锚 MA10）—— 这样下面那条断言才有意义：
    *   「消息里挂的价 == 我按日线算出来的锚」，锚点写错或算法跑偏都会当场红。
    *   代码/名称取自真留痕的最后一行（保证票在真池子里、名字是真的）。 */
@@ -193,6 +198,15 @@ const nextDay = (d, n) => { const t = new Date(d + "T00:00:00Z"); t.setUTCDate(t
     EXP.select.length > 0 && EXP.right.length > 0 && EXP.turn.length > 0 &&
     desp.indexOf(EXP.select) >= 0 && desp.indexOf(EXP.right) >= 0 && desp.indexOf(EXP.turn) >= 0,
     "期望 ⭐=" + EXP.select + " ｜ 实际首行 " + desp.split("\n")[0]);
+  /* ★ N371：`⏰ 对 X 开盘有效` 不能只是"印了一句话" —— X 必须**独立推得出来**：从数据日 +1 起逐个问交易日历，
+   *   第一个 `trading` 就是它（比"再调一次 nextOpen 对答案"结实：nextOpen 差一天会被这条抓住）。 */
+  const vd = (desp.match(/⏰ 对 (\d{4}-\d{2}-\d{2}) 开盘有效/g) || []).map(s => s.slice(4, 14));
+  const uniq = Array.from(new Set(vd));
+  let firstTrade = null;
+  for (let dd = nextDay(DAY), i = 0; i < 40 && !firstTrade; i++, dd = nextDay(dd)) if (TDC.dayStateOf(dd, SRC).state === "trading") firstTrade = dd;
+  chk("★ N371：每条汇总都带「⏰ 对 <下一个交易日> 开盘有效」，且那个日期**独立推出来**对得上（数据日 " + DAY + " ⇒ 有效期 " + firstTrade + "）",
+    vd.length === 3 && uniq.length === 1 && uniq[0] === firstTrade && firstTrade > DAY,
+    "消息里 " + vd.length + " 处：" + uniq.join("、") + " · 独立推 " + firstTrade);
   let log3 = [];
   try { const l = JSON.parse(fs.readFileSync(path.join(tmp, "alerts_log.json"), "utf8")); log3 = (l.items || []).filter(x => String(x.code) === DAY); } catch (e) { }
   chk("台账按交易日记下这一天，且投递结果 `wh` 全是 ok（" + DAY + "）",
