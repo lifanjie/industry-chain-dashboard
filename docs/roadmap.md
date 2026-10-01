@@ -1293,3 +1293,27 @@ npm run check                                                                # e
 2. **服务本身没人守** —— 这一轮观测到的**最大剩余风险**：本机（Windows）**没有任何自启动或守护**（`Get-ScheduledTask` 里没有相关项；`deploy/` 给的是 Linux 的 `dashboard.service` + `setup.sh`，说明正式部署面在 Linux）。机器重启或进程被杀 ⇒ 收盘链与推送**一起消失**，而且**所有体检也一起消失**（服务不在，`/api/health` 打不开、看板也打不开），用户那边只剩「安静」。要加计划任务/看门狗属**系统级改动，需人点头**。
 3. **失败不可自动重试**仍待裁决（§541 ④.1：非期货的告警评估一天只跑一次；选项 (a) 维持现状 + 人工 `--once` 补推 / (b) 有界重试）。
 4. `close_chain.js:126` 注释口径与实际调用不符（行数贴死棘轮，仍只留痕）；本地能证明的仍只到 **webhook 2xx**；Web Push 仍 **0 订阅**；`AGENTS.md` 仍余 254 字节。
+
+## 五百四十四、留痕「算谁的产物」没人管：无人值守的环路观测看不见侧别推送的输入（N350）（2026-10-01）
+
+**① 缺口**：到这轮为止，「确保此后能收到」这条链已经有五层判据 —— 链跑了没有（N287 / `chain_last_run`）、留痕是不是**今天**的（N348）、推没推（N346）、推出去了没有（N347 的 `wh`）、三条独立通道会不会连坐（N349）。但**「这个文件算哪一步的产物」这一层没人管**：`side_recent.json` 由 `picks` 步里的 `picks_build.buildPack` 写出，却**不是任何一步声明的产物** ⇒ 无人值守的环路观测面（`loop_observe.scanProducts` 只扫步骤表的 `products`）**根本看不到它**。
+实测夹具（临时根里放好 `picks_data.js` + `picks_log.json`、**故意不放 `side_recent.json`**）：`picks` 步的 `missing` = **`[]`** —— 推送的唯一输入没了，而那个「没人看着的时候唯一会看的东西」一声不吭。
+
+**② 改了什么**
+1. `src/server/close_chain.js`：`picks` 步的 `products` 加 `side_recent.json`（**同一行内**：该文件 287 行，贴在棘轮上限 283+5 上，一行都不能多）。
+2. `tools/pack_deploy.js`：`RUNTIME_OPTIONAL` 登记 `data/side_recent.json`（约 22KB，服务端首次收盘会自动重生成 ⇒ 与 `leftside_watch.json` / `picks_log.json` 同性质）。⚠ **这一步是已有门禁逼出来的，不是我想到的**：第一次跑 `npm run check` 直接红在 `test_dashboard` 的「收盘链产物无未登记项」，`node tools/pack_deploy.js --check` 点名「`picks → data/side_recent.json`」—— 新增一个链产物必须同批登记进打包清单，否则部署包里少一块且不报错。
+3. `test/test_badge_clock.js` §15 加 2 条判据（见③）。
+
+**③ 实测（判据可复现）**
+- 同一夹具：改前 `missing=[]`（看不见）⇒ 改后 `missing=["side_recent.json"]`（点名）。
+- 不变量（同一条断言里钉住）：`side_recent.json` 是 `picks` 步产物，且 **`picks` 下标 5 < `alerts` 下标 12** —— 留痕由**同一次链跑**在推送之前写出，所以那一次推送必定拿得到当天的留痕。
+- 门禁：`npm run check` **exit 0**（30 套件、运行期项数未下降）· `lint` 6 条 · `test_badge_clock.js` 100 → **102 项**。
+
+**④ 一条**实测的负结果**（有意排除，别再去「修」它）**
+alerts 步有一个 **300s 评估节流**（`ALERT_MIN_GAP_SEC`，`alerts_server.refresh`），我此前怀疑它能吞掉「当天该推的那一次」。实测（`refresh` 连打三态）确实第 2 次起判 `距上次评估不足 300s`；但生产里**写留痕的步（`picks`，下标 5）与推送的步（`alerts`，下标 12）在同一次链跑里**，中间隔着 leftside/backtest/sectors/sentiment/cyq/futuresBars **六步**（分钟级），且 `lastEvalMs` 是**进程内**变量 —— 所以「上一次评估」与本轮评估的间隔必然 > 300s。**结论：这条路径不会丢推送**，不改成 `force`（那还会让链条绕过 `ALERT_OFF`，把「全局关闭」变成可绕过的开关 —— 值不得）。
+
+**⑤ 还剩什么**
+1. `10-08` 真实交易日的自动那一发仍待验。
+2. **服务没人守**（本机无自启动/守护，`deploy/` 只有 Linux 的 systemd）⇒ 需要你点头才能加计划任务/看门狗。
+3. **失败不可自动重试**仍待裁决（§541 ④.1）。
+4. `close_chain.js:126` 注释口径仍不符（行数贴死棘轮）；本地能证明的仍只到 **webhook 2xx**；Web Push 仍 **0 订阅**；`AGENTS.md` 仍余 254 字节。

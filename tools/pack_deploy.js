@@ -292,7 +292,11 @@ const RUNTIME_OPTIONAL = ["data/history_recent.js", "data/backtest_data.js", "da
    *   裸文件名（P4 数据搬进 `data/` 之前的写法）⇒ `push()` 去仓库根找、找不到就**静默跳过**，
    *   于是这三个文件从来没进过部署包（而注释和文档都以为"有则带"）。同批已改成 `data/…`，
    *   并在 audit() 里加了一条 note（见下）专门盯"清单里写了但磁盘上没有"的路径。 */
-  "data/leftside_watch.json"];
+  "data/leftside_watch.json",
+  /* ★ N350：侧别信号「近 N 日留痕」（`picks` 步产物，约 22KB）—— 它同时是**侧别推送的唯一输入**
+   *   （`alerts_side.collect` 读它的最新一行）与 `/api/side-history`（界面「🕒 近 10 日留痕」）的数据源。
+   *   缺了不影响其它链路：服务端首次收盘会重生成。 */
+  "data/side_recent.json"];
 /* ④·B 服务端专用日线长历史（picks/backtest 的回放基础，长度见 bars_fetch.js 的 LONG_C/LONG_V，当前 600+600）。
  * **故意不进 STATIC_ALLOW**：它不该被浏览器拉到 —— 浏览器只用 61/21 的 daily_bars.js。
  * cyq_bars_long.js 同理：筹码逐日长历史（600 天、与 DATES_LONG 按位对齐），只给 picks/backtest 回放用；

@@ -707,6 +707,23 @@ section("15. 侧别信号推送的体检（★ N346）：该推的推出去没�
   chk("★ N348 静态：写留痕失败**不许静默**（原来 `catch (e6s) { }` 什么都不留）—— 它是侧别推送的唯一输入，吞掉就等于「这一天没生成信号」而无人知晓",
     /catch \(e6s\) \{ console\.log\("\[side\] 侧别留痕写入失败/.test(srcOf("src/core/picks_build.js")) &&
     !/catch \(e6s\) \{ \}/.test(srcOf("src/core/picks_build.js")), "catch 里已打日志");
+  /* ★ N350：留痕的**产物面** —— 它此前不是任何一步的产物 ⇒ 无人值守的环路观测**看不见它**
+   *   （实测夹具：放好 picks 的另外两个产物、故意不放 `side_recent.json` ⇒ `missing: []`，一声不吭，
+   *   而它正是侧别推送的**唯一输入**）。同一条还钉住「写留痕的步早于推送步」这条不变量：留痕由
+   *   **同一次链跑**在推送之前写出 ⇒ 那一次推送必定拿得到当天的留痕（300s 节流因此吞不掉它）。 */
+  const CC = require(path.join(ROOT, "src", "server", "close_chain.js"));
+  const pkStep = CC.STEPS.filter(s => s.key === "picks")[0] || {};
+  const hi = CC.KEYS.indexOf("picks"), ha = CC.KEYS.indexOf("alerts");
+  chk("★ N350：`side_recent.json` 是 `picks` 步声明的产物，且 `picks`（下标 " + hi + "）**早于** `alerts`（下标 " + ha + "）",
+    (pkStep.products || []).indexOf("side_recent.json") >= 0 && hi >= 0 && ha > hi, "products=" + JSON.stringify(pkStep.products));
+  const tmp5 = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-prod-"));
+  fs.writeFileSync(path.join(tmp5, "picks_data.js"), "var PICKS={};\n");
+  fs.writeFileSync(path.join(tmp5, "picks_log.json"), '{"days":[]}');
+  const obs5 = require(path.join(ROOT, "src", "core", "loop_observe.js")).observe({ dir: tmp5, steps: CC.STEPS, now: Date.now() }, { steps: CC.STEPS });
+  const pk5 = (obs5.products.items || []).filter(x => x.key === "picks")[0] || {};
+  chk("★ N350：留痕缺失时环路观测面**点名它**（此前 `missing: []` —— 推送的输入没了，无人值守那边一声不吭）",
+    (pk5.missing || []).indexOf("side_recent.json") >= 0, "missing=" + JSON.stringify(pk5.missing));
+  fs.rmSync(tmp5, { recursive: true, force: true });
   const sv2 = srcOf("server.js");
   chk("★ N346 静态：服务端在 `applyTo` **之前**填 `out.sidePush`（没填 = 这项永远不出，静默失效）",
     /out\.sidePush = require\("\.\/src\/core\/badge_clock\.js"\)\.pushState\(DATA, new Date\(\)\)/.test(sv2) &&

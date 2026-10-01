@@ -83,7 +83,7 @@ const STEPS = [
 
   { key: "picks", label: "选股连榜（picks_log.json + picks_data.js）", module: "../core/picks_core.js", async: false, retry: false,
     run: (m, dir, o) => m.refresh(dir, Object.assign({}, o)),
-    products: ["picks_data.js", "picks_log.json"], window: "close",
+    products: ["picks_data.js", "picks_log.json", "side_recent.json"], window: "close",
     why: "★ 链里最重的一步（峰值约 2.5–2.9GB，见文件头内存说明），且必须晚于 bars/index/history 三步" },
 
   { key: "leftside", label: "左侧清单（leftside_watch.json）", module: "../core/leftside_core.js", async: false, retry: false,
