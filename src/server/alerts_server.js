@@ -330,13 +330,19 @@ async function pushToAll(items) {
 async function run(opts) {
   const o = opts || {};
   if (CFG.off && !o.force) return { skipped: "ALERT_OFF=1" };
-  let stockPicked = [], evaluated = 0, pool = 0, snapTs = "";
+  let stockPicked = [], evaluated = 0, pool = 0, snapTs = "", stockErr = "";
   if (!o.futuresOnly && !o.picksOnly) {
     const r = evaluate(o);
-    if (r.error) return { error: r.error };
-    /* 等级过滤：默认只推风险类（down），机会类留给页面看 */
-    stockPicked = CFG.minLevel === "all" ? r.items : r.items.filter(x => x.level === "down");
-    evaluated = r.items.length; pool = r.pool; snapTs = r.snapTs;
+    /* ★ N349：股票上下文读不出来**不许把另外三条通道一起丢掉**。本文件头、步骤表的 `why` 都写着
+     *   「侧别/期货/连榜**不受股票通道影响**」「前面任何一步失败都不该阻断推送」，可原来这一行是
+     *   `return { error }` —— 实测（临时数据根只放 `side_recent.json`、不给 `market_latest.json`）：
+     *   侧别信号**一条都发不出去**，用户当晚什么也收不到。现在只把它记下来，最后如实并进 `out.error`。 */
+    if (r.error) stockErr = r.error;
+    else {
+      /* 等级过滤：默认只推风险类（down），机会类留给页面看 */
+      stockPicked = CFG.minLevel === "all" ? r.items : r.items.filter(x => x.level === "down");
+      evaluated = r.items.length; pool = r.pool; snapTs = r.snapTs;
+    }
   }
   /* 期货走独立通道：不受 ALERT_MIN_LEVEL 约束（见文件头说明），只受 fut.on / fut.dir 控制 */
   const fut = o.picksOnly ? { items: [], skipped: "仅连榜模式" } : await collectFutures(o);
@@ -363,6 +369,9 @@ async function run(opts) {
     side: sd.meta || null, sideSkipped: sd.skipped || "",
     /* 只报"配了没有"，**绝不回显地址**（它是密钥） */
     webhookCfg: hookUrl() ? "configured" : "missing" };
+  /* ★ N349：股票通道自己的失败**照实报**（链会把这步记 `error`、`chain_last_run` 留证），
+   *   但它是在另外三条通道都跑完、该发的发出去了之后才并入 —— 失败要看得见，却不许连坐。 */
+  if (stockErr) { out.stockError = stockErr; out.error = stockErr; }
   if (o.dry) return Object.assign(out, { dry: true, sample: dd.keep.slice(0, 10) });
   if (dd.keep.length) {
     const wh = await postWebhook(dd.keep);

@@ -219,6 +219,34 @@ const section5 = (async function () {
   const D = await runOnce("d");
   chk("★ N347（现状，有意钉住）：webhook 恢复后**也不补推**那一天 —— 桩仍只有 2 次 POST（采集端按「日志里有这个交易日」判推过了）⇒ 「要不要让失败可重试」要先裁决，见本节抬头",
     seen.length === 2 && !!D.json && D.json.fresh === 0, "POST " + seen.length + " 次 · fresh=" + (D.json && D.json.fresh));
+  /* ★ N349：**股票上下文失败不许连坐另外三条通道**。文件头、`CHANNEL` 注释、步骤表的 `why` 都写着
+   *   「侧别/期货/连榜**不属于股票通道**」「前面任何一步失败都不该阻断推送」，而 `run()` 原来是
+   *   `if (r.error) return { error }` ⇒ `market_latest.json` 一缺，当晚**一条都发不出去**。
+   *   本节走**真收盘链**（`close_chain.js --only=alerts`，即生产那条调用路径），夹具里**只放留痕**。 */
+  const tmp4 = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-side-nostock-"));
+  SR.update(tmp4, { asOf: "2026-10-09", turns: [{ code: "600641", name: "先导基电", limitHint: 12.34 }],
+    rightSide: [], rightSelect: [], counts: { turn: 1 } });
+  const E = await new Promise((resolve) => {
+    const f = path.join(tmp4, "chain.txt"), fd = fs.openSync(f, "w");
+    const env = Object.assign({}, process.env, { DSH_DATA_DIR: tmp4, ALERT_WEBHOOK: url, ALERT_FUT: "0" });
+    ["ALERT_OFF", "ALERT_WEBHOOK_TPL", "ALERT_MIN_LEVEL", "ALERT_SCOPE", "ALERT_SIDE", "ALERT_SIDE_TOP"].forEach(k => delete env[k]);
+    const ch = cp.spawn(process.execPath, [path.join(ROOT, "src", "server", "close_chain.js"), "--only=alerts"],
+      { cwd: ROOT, env: env, stdio: ["ignore", fd, fd] });
+    const kill = setTimeout(() => { try { ch.kill(); } catch (e) { } }, 60000);
+    ch.on("exit", (code) => { clearTimeout(kill); fs.closeSync(fd); resolve({ code: code, txt: fs.readFileSync(f, "utf8") }); });
+  });
+  const body4 = (seen.length === 3) ? JSON.parse(seen[2].body) : {};
+  chk("★ N349：股票上下文读不出来（数据根里没有 `market_latest.json`）时，侧别信号**照样发得出去** —— 桩收到 POST，内容就是那条低位转折汇总（含预挂限价）",
+    seen.length === 3 && /先导基电\(600641\) 挂12\.34/.test(body4.desp || "") && /^📈 看板机会 1 条/.test(body4.title || ""),
+    "POST " + seen.length + " 次 · 标题=" + (body4.title || "(无)") + " · desp=" + String(body4.desp || "").slice(0, 60));
+  chk("★ N349：失败**照样如实报**（不静默）：这一步记 `error`、链退出码非 0，而产物已落盘 —— 「失败看得见」与「该发的发出去了」两件事都要成立",
+    E.code !== 0 && /market_latest\.json/.test(E.txt) && fs.existsSync(path.join(tmp4, "alerts_log.json")),
+    "退出码=" + E.code + " · 输出提到 market_latest.json=" + /market_latest\.json/.test(E.txt));
+  const cl4 = JSON.parse(fs.readFileSync(path.join(tmp4, "chain_last_run.json"), "utf8"));
+  const a4 = (cl4.results || []).filter(r => r.key === "alerts")[0] || {};
+  chk("★ N349：链跑记录里这一步是 `error` **且** `changed` 带 `alerts_log.json`（既留下失败证据，也留下「真发出去了」的证据）",
+    a4.status === "error" && (a4.changed || []).indexOf("alerts_log.json") >= 0, JSON.stringify({ status: a4.status, changed: a4.changed }));
+  fs.rmSync(tmp4, { recursive: true, force: true });
   try { srv.close(); } catch (e) { /* 已关 */ }
 })().catch(e => { chk("★ N347：本节自己抛异常 ⇒ 判失败（不许静默跳过、更不许假绿）", false, e && e.message); });
 
