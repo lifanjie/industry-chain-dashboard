@@ -68,6 +68,23 @@ const nextDay = (d, n) => { const t = new Date(d + "T00:00:00Z"); t.setUTCDate(t
   const EXP = { select: line(ROW.select, "（锚 MA10）"), right: line(ROW.right, "（锚 MA10）"), turn: line(ROW.turn, "（锚今收）") };
   console.log("② 合成留痕：数据日 " + DAY + "（真根最新是 " + base + "，台账里没推过这一天）");
   console.log("   价由真日线独立算：🎯 锚今收 / ⭐🚀 锚 MA10 ⇒ " + JSON.stringify({ select: ROW.select.length, right: ROW.right.length, turn: ROW.turn.length }) + " 只");
+  /* ★ N354：内容对拍之二三 —— ①**名字与代码必须对得上**（对不上 = 用户会买错票）；
+   *   ②**没有停牌 / 长期无报价的票被挂价**（`leftside_core` 会给这类票标 `stale` 并说明"价格是最后成交那天的"，
+   *   但 `side_recent.pick()` 只存 `{c,n,p}`、`stale` 丢了 ⇒ 推送会照旧报一个挂价）。两条都对**真留痕**的票做。 */
+  let NM = {};
+  try {
+    const vm = require("vm"), vb = {}; vm.createContext(vb);
+    vm.runInContext(fs.readFileSync(path.join(tmp, "presets.js"), "utf8") + "; this.__R=PRESETS;", vb);
+    Object.keys((vb.__R) || {}).forEach(k2 => ((vb.__R[k2] || {}).stocks || []).forEach(s => { if (s && s.code) NM[String(s.code)] = s.name; }));
+  } catch (e) { }
+  const FLAT = [].concat(ROW.select, ROW.right, ROW.turn);
+  const badName = FLAT.filter(x => NM[x.c] && String(NM[x.c]) !== String(x.n));
+  const staleRow = FLAT.filter(x => { const b = B[x.c]; return !b || !b.c || !b.ld || String(b.ld) !== String(D.BARS_META.last); });
+  chk("★ N354：每条的名称与 `presets.js` 里该代码的名称一致（对不上 = 用户照着买会买错票）",
+    FLAT.length > 0 && Object.keys(NM).length > 0 && badName.length === 0,
+    "查了 " + FLAT.length + " 条 · 名字表 " + Object.keys(NM).length + " 只 · 不一致 " + badName.length + (badName.length ? "：" + badName.map(x => x.c + " 留痕名 " + x.n + " vs presets " + NM[x.c]).join("、") : ""));
+  chk("★ N354：合成行里没有**停牌 / 长期无报价**的票被挂价（日线末根落后全池末根 ⇒ 那个价是「最后成交那天」的）",
+    staleRow.length === 0, "末根落后 " + staleRow.length + " 条" + (staleRow.length ? "：" + staleRow.map(x => x.n + "(" + x.c + ")").join("、") : ""));
 
   const got = [];
   const srv = http.createServer((rq, rs) => {
