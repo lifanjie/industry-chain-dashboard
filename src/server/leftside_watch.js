@@ -57,7 +57,7 @@ function main() {
 
   /* --verify：左侧交易历史复盘（前瞻收益验证） */
   if (DO_VERIFY) {
-    const v = Core.verify(ctx, {});
+    const v = Core.verify(ctx, {}, pc.panelDays);   /* ⚠ 第三参必须注入：自 P5 拆分起这里漏传 ⇒ `--verify` 一直返回「未注入 panelDays」（★ N327 修） */
     if (v.error) { console.error("复盘失败：" + v.error); process.exit(1); }
     if (AS_JSON) { console.log(JSON.stringify(v, null, 1)); return; }
     console.log("===== 左侧交易 · 历史复盘（前瞻收益验证）=====");

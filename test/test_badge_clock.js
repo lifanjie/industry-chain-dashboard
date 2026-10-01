@@ -461,6 +461,33 @@ section("12. 休市态（★ N325）：长假里不许再说「交易中」，�
     pages.map(([f, b]) => f + "：10-03→" + b("2026-10-03T10:05:00", S2("2026-10-03T10:05:00")).txt + " · 02-14→" + b("2026-02-14T10:05:00", S2("2026-02-14T10:05:00")).txt).join(" ｜ "));
 })();
 
+/* ── ⑬ 左侧复盘入口的**注入面**（★ N327）━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ * 故障形态（2026-10-01 实测抓到）：`leftside_core.verify(ctx, opts, panelDaysFn)` 要求调用方**注入**
+ *   面板函数（core 不再反向 require picks_core，否则成环）。`refresh` 注入了、`picks_build` 注入了，
+ *   **只有 CLI 的 `--verify` 分支漏了第三参** ⇒ 文件头写着用法的这条命令 100% 返回
+ *   「未注入 panelDays：core 不直接依赖 picks_core」。
+ * 为什么由这一套守：它盯的正是「左侧清单/复盘的读数是不是真的」（§2 产物一致、§4 落后可修）。
+ * 判据命令：`node src/server/leftside_watch.js --verify`（修好后真打印复核表）。 */
+section("13. 左侧复盘入口（`leftside_watch.js --verify`）的注入面必须真的接上（★ N327）");
+(function () {
+  const VOK = /Core\.verify\(ctx,\s*\{[^}]*\},\s*pc\.panelDays\)/;
+  const cliSrc = fs.readFileSync(path.join(ROOT, "src", "server", "leftside_watch.js"), "utf8");
+  const call = (cliSrc.match(/Core\.verify\([^\n]*/) || ["（没找到 Core.verify 调用 —— 命令入口可能被改名/删掉了）"])[0].trim();
+  chk("★ N327 静态：CLI 的 `--verify` 分支必须把 `pc.panelDays` 当**第三参**传给 `Core.verify`（漏传 = 命令必失败，而且在别人手里才炸）",
+    VOK.test(cliSrc), call.slice(0, 140));
+  chk("★ N327 负向（守卫不许空转）：把**修复前**的调用形态喂给同一条判据必须不通过（`Core.verify(ctx, {})`）",
+    !VOK.test("const v = Core.verify(ctx, {});"), "合成源码：`Core.verify(ctx, {});` ⇒ 判据不通过 = " + !VOK.test("const v = Core.verify(ctx, {});"));
+  const LC = require(path.join(ROOT, "src", "core", "leftside_core.js"));
+  const miss = LC.verify({ meta: {}, cfg: null }, {});
+  chk("★ N327：`verify` 拿不到面板函数时**必须显性报错**（宁可红，也不许静默返回空表 —— 空表会被读成「没有优势」）",
+    !!(miss && /panelDays/.test(miss.error || "")), "返回 " + JSON.stringify(miss && miss.error));
+  const stub = () => ({ days: [{ rows: [{ fo5: 3, fx_dev60: -5, f_pos: 10, f_vol: 2, chg1: 3 }] }] });
+  const okv = LC.verify({ meta: {}, cfg: null }, { horizons: [5] }, stub);
+  chk("★ N327 正向（守卫不许空转）：注入 stub 面板后真算得出 `byH`（1 次触发 / 1 天）—— 证明原先缺的只是那一参",
+    !!(okv && okv.byH && okv.byH[5] && okv.byH[5].turnN === 1 && okv.byH[5].dayN === 1),
+    "byH[5]=" + JSON.stringify(okv && okv.byH && okv.byH[5]));
+})();
+
 console.log("\n" + "=".repeat(56));
 console.log(fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 全部通过（" + pass + " 项）");
 if (fail) { console.log("失败项：\n  - " + failures.join("\n  - ")); process.exit(1); }
