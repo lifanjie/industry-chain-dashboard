@@ -42,6 +42,19 @@ console.log = function () {
 const HS = [1, 3, 5, 10, 20];
 const COOL = 10;                                  // 事件冷却期（交易日）：同一只票 10 日内只记一次
 
+/* ★ N334：`--from=YYYY-MM-DD` 只取**该日之后**的交易日（预注册走查用 —— 冻结日之后才算"新样本"）；
+ *   `--json` 另出机器面（`__RSP_JSON__` 一行），供 `tools/gate_walkforward.js` 套**预注册判据**。
+ *   ⚠ 这一支**不是**第二份事件研究：切片加在**同一个** `dayRecs` 上、口径一字未改 ——
+ *     本仓吃过"同一形态两份实现、各自漂移"的亏，所以宁可给旧脚本加参数，也不新写一份。 */
+const FROM = (function () {
+  const i = process.argv.indexOf("--from");
+  if (i >= 0 && process.argv[i + 1]) return String(process.argv[i + 1]).slice(0, 10);
+  const eq = process.argv.filter(a => a.indexOf("--from=") === 0)[0];
+  return eq ? eq.slice(7, 17) : null;
+})();
+const JSON_OUT = process.argv.indexOf("--json") >= 0;
+const JSONOUT = [];
+
 function r2(v) { return v == null || !isFinite(v) ? null : Math.round(v * 100) / 100; }
 function r1(v) { return v == null || !isFinite(v) ? null : Math.round(v * 10) / 10; }
 function mean(a) { return a.length ? a.reduce((x, y) => x + y, 0) / a.length : null; }
@@ -62,6 +75,9 @@ console.log("=== 池 " + stocks.length + " 只 · 日线 " + N + " 根 · 日历
 const start = 121, end = N - 1 - Math.max.apply(null, HS);
 const dayRecs = [];
 for (let i = start; i <= end; i++) {
+  /* ★ N334：只取 frozenAt **之后**的交易日（`cal[i]` 是 YYYY-MM-DD）——
+   *   特征窗口仍用完整历史（这里是"样本切片"，不是"数据切片"）⇒ 与全窗口跑的每一天逐位相同。 */
+  if (FROM && cal.length && String(cal[i]).slice(0, 10) <= FROM) continue;
   const rows = [];
   stocks.forEach(st => {
     const b = bars[st.code]; if (!b || !Array.isArray(b.c) || b.c.length <= i) return;
@@ -101,7 +117,9 @@ for (let i = start; i <= end; i++) {
   dayRecs.push({ i: i, date: cal.length ? String(cal[i]).replace(/-/g, "") : String(i), rows: rows });
 }
 const MID = Math.floor(dayRecs.length / 2);
-console.log("=== 事件窗口 " + dayRecs.length + " 个交易日（" + dayRecs[0].date + " ~ " + dayRecs[dayRecs.length - 1].date + "）");
+console.log("=== 事件窗口 " + dayRecs.length + " 个交易日" + (dayRecs.length
+  ? "（" + dayRecs[0].date + " ~ " + dayRecs[dayRecs.length - 1].date + "）"
+  : "（**空**：`--from " + (FROM || "?") + "` 之后没有交易日 ⇒ 0 天新样本；下面各表都会是空表，这是正常的）"));
 
 /* ── 事件定义（全部只用 T 日及之前的数据） ──────────────────────────────── */
 const RULES = [
@@ -196,6 +214,9 @@ function statesFor(ev, field, h, amtMin) {
     B.win = B.raw.length ? r1(B.raw.filter(x => x > 0).length / B.raw.length * 100) : null;
     B.t = r1(tstat(daily)); B.tIndep = r1(tstat(no)); B.nIndep = no.length;
     B.net = r2((mean(B.raw) || 0) - PC.CFG.roundTripCostPct);
+    /* ★ N334：该状态的**两半段**（判据要"同号"）—— 与池化口径同款：按事件序对半 */
+    const mid = Math.floor(B.raw.length / 2);
+    B.h1 = r2(mean(B.raw.slice(0, mid))); B.h2 = r2(mean(B.raw.slice(mid)));
   });
   return out;
 }
@@ -222,9 +243,18 @@ function runRule(rule, cool, amtMin) {
    * 否则池化口径的正均值可能只是"这段样本放量天多"。 */
   console.log("\n  【按大盘量能状态分档 · 次日开盘成交】池内超额%（状态由 ctx.volStateAt 逐日给定）");
   const st = statesFor(ev, "eo", 5, amtMin);
+  /* ★ N334：机器面（供 `tools/gate_walkforward.js` 套预注册判据；只搬运标量，不搬 raw/byDay） */
+  JSONOUT.push({ rule: rule.key, from: FROM, sampleDays: dayRecs.length, daysByState: st.daysByState,
+    byState: Object.keys(st.byState).reduce((o, k) => {
+      const B = st.byState[k];
+      o[k] = { n: B.n, days: B.days, mean: B.mean, net: B.net, t: B.t, tIndep: B.tIndep, nIndep: B.nIndep, h1: B.h1, h2: B.h2 };
+      return o;
+    }, {}) });
   const stNames = Object.keys(st.byState);
   console.log("    该因子窗口内各状态天数：" + JSON.stringify(st.daysByState));
-  if (!stNames.length) console.log("    （volStateAt 不可用 → 无法条件化，只能报池化口径）");
+  if (!stNames.length) console.log("    " + (dayRecs.length === 0
+    ? "**0 天新样本**（`--from` 之后没有交易日）⇒ 这一节判不了，不是「volStateAt 不可用」"
+    : "（volStateAt 不可用 → 无法条件化，只能报池化口径）"));
   else {
     console.log("    " + padR("状态", 8) + pad("事件数", 8) + pad("日均值", 9) + pad("净超额", 9) + pad("中位", 9) +
       pad("胜率%", 8) + pad("日t", 8) + pad("非重叠t", 9) + pad("窗口", 7) + pad("覆盖天数", 9));
@@ -305,3 +335,5 @@ if (b) {
   }
 }
 console.log("\n=== 用时 " + ((Date.now() - t0) / 1000).toFixed(1) + "s");
+/* ★ N334：机器面走 `process.stdout.write`（**不经过被覆盖的 console.log**，免得混进 OUT 文件） */
+if (JSON_OUT) process.stdout.write("__RSP_JSON__" + JSON.stringify({ from: FROM, rules: JSONOUT }) + "\n");

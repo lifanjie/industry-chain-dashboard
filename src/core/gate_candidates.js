@@ -42,13 +42,12 @@ const VERIFY = [
   "node --max-old-space-size=4096 tools/dev/_rsp_study.js",
   "DSH_DATA_DIR=<仓库>/backups/longhist/data node --max-old-space-size=4096 tools/dev/_rsp_study.js"
 ];
-/* ⚠ 缺口（**解冻前必须先补**）：按 frozenAt「只取新样本」的复核器还没有 —— `_rsp_study.js` 只认 `--code`、
- *   没有起始日/区间参数，直接重跑会把**训练段**混进来，"新样本"就名不副实。
- *   补法照 `archive/dev-scripts/_ls_tight_walkforward.js`（那个脚本默认只取常量 frozenAt 之后）。
- *   ★ 不自己重写一份事件研究：那会造出第二套口径（本项目吃过这种亏）⇒ 缺口要点名，不许糊过去。 */
-const VERIFY_GAP = "缺「按 frozenAt 只取新样本」的复核器：`_rsp_study.js` 无区间参数 ⇒ 直接重跑会把训练段混进来；" +
-  "解冻前须照 `archive/dev-scripts/_ls_tight_walkforward.js` 补一个（默认取本常量 frozenAt 之后）。" +
-  "⚠ 不许为它另写一份事件研究（会变成第二套口径）。";
+/* ★ N334：**新样本复核入口**（按 `frozenAt` 只取之后的交易日）—— 缺口已补。
+ *   `tools/gate_walkforward.js` 给同一个事件研究传 `--from=<frozenAt>`（该参数为此新增，切片加在
+ *   同一个 `dayRecs` 上 ⇒ **不是**第二份事件研究），再套本文件冻结的四关判据。
+ *   ⚠ 仍不许为它另写一份事件研究（会变成第二套口径）—— 要改统计口径就改 `_rsp_study.js` 那一处。 */
+const VERIFY_NEW = "node --max-old-space-size=4096 tools/gate_walkforward.js" +
+  "（按 frozenAt 切片；`--json` 给机器面；`--frozen-at=` 只给自检用，覆盖时不作裁决依据）";
 
 const SIDE_GATES = [
   {
@@ -64,7 +63,7 @@ const SIDE_GATES = [
     status: "待裁决（0 天新样本）",
     why: "两段面板一致支持的是「中性不动手」；长样本里唯一 |t|≥2 的是**缩量**档，而现行闸门连它也拦。" +
       "⚠ 直接放行 = 在同一段数据上二次筛选（多重比较）⇒ 只许等新样本。",
-    verify: VERIFY, verifyGap: VERIFY_GAP,
+    verify: VERIFY, verifyNew: VERIFY_NEW,
     note: "默认一行未动；本模块只作登记与复核靶子，没有任何生产路径读它。"
   },
   {
@@ -81,7 +80,7 @@ const SIDE_GATES = [
     status: "待裁决（口径冲突 · 0 天新样本）",
     why: "现行闸门要求「只在放量档动手」，而长样本上放量是**最差**档（非重叠 t −2.2）。" +
       "本轮只披露冲突、不改动作：口径互相矛盾时，任何方向的改动都能被另一半样本否掉。",
-    verify: VERIFY, verifyGap: VERIFY_GAP,
+    verify: VERIFY, verifyNew: VERIFY_NEW,
     note: "默认一行未动；`leftside_core.RS_EV.caveat` 仍照原文披露冲突。"
   }
 ];
@@ -149,4 +148,4 @@ const EXEC_CANDIDATES = [
   }
 ];
 
-module.exports = { SIDE_GATES, EXEC_CANDIDATES, FROZEN_AT, CRITERIA, MIN_WINDOWS, MIN_TINDEP, VERIFY, VERIFY_GAP };
+module.exports = { SIDE_GATES, EXEC_CANDIDATES, FROZEN_AT, CRITERIA, MIN_WINDOWS, MIN_TINDEP, VERIFY, VERIFY_NEW };

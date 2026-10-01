@@ -188,7 +188,8 @@ section("3. 规则候选台账（方案 O5）：候选还在原处、冻结日�
   chk("★ N332：闸门待裁决项仍在 `gate_candidates.js`（左「缩量放行」/ 右「长样本推翻放量」），两条都带冻结日 2026-10-01 与预注册判据",
     GS.length === 2 && GKEYS.every(k => GS.some(g => g.key === k)) &&
     GS.every(g => g.frozenAt === "2026-10-01" && /非重叠 \|t\| ≥ 2/.test(g.criteria || "") && !!g.why && !!g.candidate &&
-      Array.isArray(g.verify) && g.verify.length === 2 && /没有区间参数|无区间参数/.test(g.verifyGap || "")),
+      Array.isArray(g.verify) && g.verify.length === 2 && /tools\/gate_walkforward\.js/.test(g.verifyNew || "") &&
+      /按 frozenAt 切片/.test(g.verifyNew || "")),
     GS.map(g => g.key + "@" + g.frozenAt).join(" · "));
   chk("★ N332：**登记 ≠ 生效** —— `stateGateOf` 的 allow 仍是单档「放量」（候选只许躺在登记里，改动作必须先走完预注册走查）",
     /const allow = state === "放量" && b != null && b\.net > 0;/.test(LC) && !/allow\s*=\s*[^;]*缩量/.test(LC),
@@ -196,6 +197,14 @@ section("3. 规则候选台账（方案 O5）：候选还在原处、冻结日�
   const SYN = 'const allow = state === "放量" || state === "缩量";';
   chk("★ N332 负向（守卫不许空转）：把「缩量进允许集合」喂给同一条判据必须命中", /allow\s*=\s*[^;]*缩量/.test(SYN),
     "合成源码命中=" + /allow\s*=\s*[^;]*缩量/.test(SYN));
+  /* ★ N334：**新样本复核器**（按 frozenAt 切片）真的在，而且切片加在**同一个**事件研究上
+   *   —— 这是"待裁决项有可执行解冻路径"的判据本身；没有它，那两条永远只能"待裁决"。 */
+  const WFSRC = fs.existsSync(path.join(ROOT, "tools", "gate_walkforward.js"))
+    ? fs.readFileSync(path.join(ROOT, "tools", "gate_walkforward.js"), "utf8") : "";
+  chk("★ N334：新样本复核器在（`tools/gate_walkforward.js`）· 事件研究已支持 `--from=` 切片 · 复核器支持 `--frozen-at=` 自检覆盖",
+    !!WFSRC && /--from/.test(fs.readFileSync(path.join(ROOT, "tools", "dev", "_rsp_study.js"), "utf8")) &&
+    /--frozen-at/.test(WFSRC) && /按 frozenAt 切片/.test(WFSRC),
+    WFSRC ? "同一份 `_rsp_study.js` + 切片参数（不是第二份事件研究）" : "缺 tools/gate_walkforward.js");
   /* ── ★ N333：**买法候选**（预挂限价 → 次日开盘市价 =「高开也追」）已裁决为**不通过** ────────
    * 判据（五条合取）与统计量在 `src/core/exec_eval.js`（唯一实现），工具用 `--holdout` 复算。
    * 这里钉两件事：① 裁决结果不许被悄悄改成"通过"；② **登记 ≠ 生效** —— 生产仍用预挂限价。 */
