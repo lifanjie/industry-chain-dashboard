@@ -34,9 +34,10 @@ const args = process.argv.slice(2);
 const VAL = (n, d) => { const a = args.filter(x => x.indexOf(n + "=") === 0)[0]; return a == null ? d : a.slice(n.length + 1); };
 /* ★ N351：入参闸门走**唯一实现** `src/shared/cli_flags.js`（`--help` 退 0、未知标志退 2，都在"做任何事之前"）——
  *   本工具会起服务并让收盘链真跑一遍，拼错一个字母就变成"跑一件别的事"，闸门必须最先。 */
-const KNOWN = ["--port", "--keep", "--timeout"];
-const _g = require("../src/shared/cli_flags.js").apply(args, KNOWN, "用法：node tools/rehearsal_side_push.js [--port=8131] [--keep] [--timeout=240]");
+const KNOWN = ["--port", "--keep", "--timeout", "--producer"];
+const _g = require("../src/shared/cli_flags.js").apply(args, KNOWN, "用法：node tools/rehearsal_side_push.js [--port=8131] [--keep] [--timeout=240] [--producer]");
 if (_g.exit !== null) process.exit(_g.exit);
+const PRODUCER = args.indexOf("--producer") >= 0;
 const PORT = parseInt(VAL("--port", "8131"), 10), KEEP = args.indexOf("--keep") >= 0, BUDGET = parseInt(VAL("--timeout", "240"), 10);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let pass = 0, fail = 0;
@@ -108,6 +109,28 @@ const nextDay = (d, n) => { const t = new Date(d + "T00:00:00Z"); t.setUTCDate(t
   }
   const auditRow = (kind, arr) => { const bad = []; (arr || []).forEach(x => { const o = ruleBad(kind, x, calc1(String(x.c))); if (o.length) bad.push(x.n + "(" + x.c + ")：" + o.join(" / ")); }); return { n: (arr || []).length, bad: bad }; };
   const ROW = { date: DAY, select: mk(baseRow && baseRow.select, ma10Of), right: mk(baseRow && baseRow.right, ma10Of), turn: mk(baseRow && baseRow.turn, closeOf) };
+  /* ★ N356（`--producer`，**默认关**）：把留痕**删掉**再跑真链的 `picks` 步 —— 证的是"**链能自己把推送的内容生产出来**"。
+   *   为什么值得单独跑：`picks_build → side_recent.update` 这条路**在真根上一次都没被观察到过**（现有 10 行留痕全是
+   *   §540 那轮用 `tools/side_history.js --write` 补的），而它是推送内容的**生产者**。⚠ 重算整块面板：实测 **~6 分钟 / 约 2.5GB**。 */
+  if (PRODUCER) {
+    console.log("①b 生产者验证：删掉副本里的 side_recent.json，跑真链 `--only=picks --force`（实测 ~6 分钟 / ~2.5GB）…");
+    try { fs.rmSync(path.join(tmp, "side_recent.json")); } catch (e) { }
+    const pt0 = Date.now();
+    const pr = cp.spawnSync(process.execPath, ["--expose-gc", "--max-old-space-size=4096", path.join("src", "server", "close_chain.js"), "--only=picks", "--force"],
+      { cwd: ROOT, encoding: "utf8", timeout: 1500000, env: Object.assign({}, process.env, { DSH_DATA_DIR: tmp }) });
+    const psec = Math.round((Date.now() - pt0) / 1000);
+    let pj = null; try { pj = JSON.parse(fs.readFileSync(path.join(tmp, "side_recent.json"), "utf8")); } catch (e) { }
+    const prow = pj && (pj.days || []).slice(-1)[0];
+    const pc = (prow && prow.turn || []).length + "/" + (prow && prow.right || []).length + "/" + (prow && prow.select || []).length;
+    chk("★ N356：链自己能把留痕**从零写出来**（删掉文件后跑 `picks` 步 ⇒ 文件被创建、行 = 面板日、三通道都有内容）",
+      pr.status === 0 && !!prow && prow.date === base && (prow.turn || []).length > 0 && (prow.right || []).length > 0,
+      "退出码=" + pr.status + " · " + psec + "s · 行日=" + ((prow || {}).date || "—") + " · turn/right/select=" + pc);
+    const PO = ["turn", "right", "select"].map(k2 => auditRow(k2, prow && prow[k2]));
+    chk("★ N356：链写出来的那一行**也满足规则**（谓词独立重算 ⇒ 生产者与规则同源，不是只有我手搓的行才对）",
+      PO[0].n > 0 && PO.reduce((a, z) => a + z.bad.length, 0) === 0,
+      PO.map((z, i) => ["🎯", "🚀", "⭐"][i] + " " + z.n + " 条违规 " + z.bad.length).join(" · "));
+    console.log("   （生产者那一行稍后被合成行覆盖，继续做投递演练）");
+  }
   fs.writeFileSync(path.join(tmp, "side_recent.json"), JSON.stringify({ gen: "rehearsal", keep: 10, days: [ROW] }));
   const line = (arr, anchor) => arr.map(x => x.n + "(" + x.c + ") 挂" + x.p.toFixed(2)).join("、") + anchor;
   const EXP = { select: line(ROW.select, "（锚 MA10）"), right: line(ROW.right, "（锚 MA10）"), turn: line(ROW.turn, "（锚今收）") };
