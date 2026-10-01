@@ -305,6 +305,45 @@ section("4. 接线：主流程真的采了它、CLI 有验收入口、webhook �
     fail.items[0].text.slice(0, 70));
 }
 
+/* ── §4e ★ N373：投递端点预检（连通性 + **绝不回显密钥**）──────────────────────
+ * 「配了没有」只看 `hookUrl()` 非空、「发没发出去」只能事后读台账 —— 中间那一段
+ * （域名还解析得出来吗 / 主机还连得上吗 / 证书还受信吗）此前**没有任何检查**，而它们一坏，
+ * 收盘链那一步就把失败记进台账、**当天再也补不回来**（有界重试只有几秒钟）。
+ * 本节的靶子是那个预检工具，**判据里有两条是安全属性**：绝不 POST、绝不回显地址。 */
+section("4e. ★ N373：投递端点预检 —— 开盘前就能问「今晚这条发得出去吗」，且**绝不回显地址**");
+(function () {
+  const cp = require("child_process");
+  const d373 = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-hook373-"));
+  const TOOL = path.join(ROOT, "tools", "webhook_preflight.js");
+  const fl = path.join(d373, "out.txt");
+  const run = (dir, extra) => {
+    const fd = fs.openSync(fl, "w");
+    const r = cp.spawnSync(process.execPath, [TOOL, "--dir=" + dir].concat(extra || []), {
+      cwd: ROOT, stdio: ["ignore", fd, fd], timeout: 60000,
+      env: Object.assign({}, process.env, { ALERT_WEBHOOK: "" }) });
+    fs.closeSync(fd);
+    return { code: r.status, text: fs.readFileSync(fl, "utf8") };
+  };
+  const empty = run(d373);
+  chk("★ N373：没配置 ⇒ 退 **1** 且说清「看过哪些地方」（不是静默 0：那会让「发不出去」看起来像「体检通过」）",
+    empty.code === 1 && /没有配置投递端点/.test(empty.text) && empty.text.indexOf(".alert_webhook") >= 0,
+    "exit=" + empty.code + " · " + empty.text.split("\n").slice(-1)[0]);
+  const KEY = "SECRETKEY-N373-abcdef";
+  fs.writeFileSync(path.join(d373, ".alert_webhook"), "https://example.invalid/" + KEY + ".send");
+  const fake = run(d373, ["--timeout=1500"]);
+  chk("★ N373：假主机 ⇒ 退 1 并点名 **DNS 解析失败**；⚠ 输出里**一个字都不许出现密钥**（它就在 URL 的路径里）",
+    fake.code === 1 && /DNS/.test(fake.text) && fake.text.indexOf(KEY) < 0 && fake.text.indexOf(".send") < 0,
+    "exit=" + fake.code + " · 含密钥=" + (fake.text.indexOf(KEY) >= 0) + " · 尾行 " + fake.text.split("\n").slice(-1)[0]);
+  const js = run(d373, ["--json", "--timeout=1500"]);
+  let jj = null; try { jj = JSON.parse(js.text); } catch (e) { }
+  chk("★ N373：`--json` 给机器面，且**只报主机不报路径**（`configured`/`host`/`dns.code` 都在，URL 本身不在）",
+    !!jj && jj.configured === true && jj.host === "example.invalid" && jj.dns && jj.dns.ok === false && jj.ok === false &&
+    JSON.stringify(jj).indexOf(KEY) < 0, jj ? JSON.stringify({ host: jj.host, dns: jj.dns.code, ok: jj.ok }) : "JSON 解析失败");
+  const h = run(d373, ["--help"]), bad = run(d373, ["--nope"]);
+  chk("★ N373：仍守 N246 的入参契约（`--help` 退 0、未知标志退 2）—— 预检工具拼错一个字母就变成「跑一件别的事」",
+    h.code === 0 && bad.code === 2, "help=" + h.code + " · 未知=" + bad.code);
+})();
+
 /* ── §5 ★ N347：端到端（真 CLI + 本机回环桩）─────────────────────────────────
  * 为什么必须有它：「配好 webhook ⇒ 用户**真的**收得到」此前**只被人工验过一次**（N343 的 `--test-webhook`），
  *   而当时的机器门只做**静态**检查（`hookUrl` 里有没有 `.alert_webhook` 兜底）——
