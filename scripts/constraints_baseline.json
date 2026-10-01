@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-01T02:22:35",
-  "reason": "N326 新增 mlcc 链（33 套/1122 条/941 只）：两页 tooltip 与 render_table 日志里的「32 条链」改成 33 ⇒ SHELL 内容变、CACHE v67→v68（只同步壳指纹与文档数字，未放宽棘轮）",
+  "updatedAt": "2026-10-01T04:46:09",
+  "reason": "N330 左侧通道文案补实测（限价单成交率 88.9%/选择效应 −1.2pp/精选无优势）⇒ picks_view.js 内容变、CACHE v68→v69（用户同意）",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v68",
-    "digest": "7207048b892b",
+    "cache": "dsh-shell-v69",
+    "digest": "c861d1d14e90",
     "count": 41,
     "unresolved": [
       "m"
@@ -46,7 +46,7 @@
       "positions.js": "46c10b8f2de5",
       "signals_view.js": "ab7c2a346113",
       "render_table.js": "270c2e5a0375",
-      "picks_view.js": "68ffaaed1241",
+      "picks_view.js": "aab93e683e4e",
       "futures_core.js": "0b878e145dd2",
       "futures_view.js": "06a0d53a41ca",
       "quality.js": "4072ca8d8428",
@@ -133,7 +133,7 @@
       "test_ai.js": 99,
       "test_archive_park.js": 60,
       "test_auth.js": 125,
-      "test_badge_clock.js": 72,
+      "test_badge_clock.js": 76,
       "test_constraints.js": 101,
       "test_cyq.js": 223,
       "test_dashboard.js": 577,

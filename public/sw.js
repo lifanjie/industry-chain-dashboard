@@ -1,7 +1,7 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v68";   /* ★ N326：新增 mlcc 链 ⇒ 两页 tooltip 与前端日志里的「32 条链」改成 33（壳文件内容变了） */
+const CACHE = "dsh-shell-v69";   /* ★ N330：左侧通道文案补实测（成交率 88.9% / 选择效应 / 「精选」不是优势）⇒ picks_view.js 内容变了 */
 /* 壳文件：首屏秒开 + 弱网可用（均为同源静态资源）
  *
  * 为什么 presets.js / daily_bars.js 等数据文件仍留在壳里（曾计划移出，评估后否决）：
