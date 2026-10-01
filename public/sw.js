@@ -1,7 +1,7 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v69";   /* ★ N330：左侧通道文案补实测（成交率 88.9% / 选择效应 / 「精选」不是优势）⇒ picks_view.js 内容变了 */
+const CACHE = "dsh-shell-v73";   /* ★ 2026-10-01：选股连榜弹窗表格单元格一律居中（含 :first-child 覆盖）⇒ picks_view.js 内容变了 */
 /* 壳文件：首屏秒开 + 弱网可用（均为同源静态资源）
  *
  * 为什么 presets.js / daily_bars.js 等数据文件仍留在壳里（曾计划移出，评估后否决）：
@@ -19,7 +19,7 @@ const SHELL = [
   "./mobile.html",
   "./storage_dashboard.html",
   "./dashboard.css", "./mobile.css", "./auth.css",
-  "./ui_core.js", "./auth_app.js", "./mobile_app.js", "./mobile_boot.js", "./dashboard_app.js", "./dashboard_boot.js", "./event_delegate.js", "./pw_policy.js", "./sort_registry.js",
+  "./ui_core.js", "./picks_side_view.js", "./auth_app.js", "./mobile_app.js", "./mobile_boot.js", "./dashboard_app.js", "./dashboard_boot.js", "./event_delegate.js", "./pw_policy.js", "./sort_registry.js",
   "./market_data.js",
   "./chart_view.js",
   "./cyq_view.js",

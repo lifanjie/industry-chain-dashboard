@@ -202,9 +202,41 @@ function coverage(list, root) {
   return out;
 }
 
+/** 给**逐日存档**盖「非交易日」戳 —— 这是这一条规则的**唯一实现**（两个写入方都调它）。
+ *  为什么必须有：存档的两个写入方（`snapshot_core.saveResult` 的 `keep` 分支、`history_backfill.writeCoverage`）
+ *  各自写自己那份 `nonTrade/partial/partialReason` 时**只有一处真的盖了**（回填路径）；
+ *  快照路径从不盖章 ⇒ 节假日/周末的搬移快照与日历对不上，`test_loop_calendar` 的 N13（真数据）反复红，
+ *  而且当天手工补好、下次重启快照又把它覆盖回去（2026-10-01 实测）。
+ *  @param snap 该存档的顶层对象（**就地**改） @param date 存档日（`YYYYMMDD` / `YYYY-MM-DD` / 文件名 / 完整路径都收）
+ *  @param knownNonTrade 调用方**已经**判出"非交易日"时传 true（例：`history_backfill.isNonTradeDay` 对日历判不了的日子
+ *    会退回周末口径 —— 那是它有意的降级，这里不替它推翻）；不传则由日历判，`null`（判不了）**不盖章**
+ *  @param root 数据根（读日线日历用；不传 = 默认数据根，与改动前的 `isTradingDay(d)` 同根）。公告过的节假日/周末**不需要**它。
+ *  @returns {boolean} 盖了戳 ⇒ true；交易日或**判不了** ⇒ false（不猜） */
+function stampNonTrade(snap, date, knownNonTrade, root) {
+  if (!snap) return false;
+  /* 先剥目录与 `.json`：直接拿路径喂 `ymd()` 会把路径里的数字当日期（`D:/dsh2/…/20261001.json` ⇒ `22026100`） */
+  const d = ymd(String(date == null ? "" : date).replace(/^.*[\\/]/, "").replace(/\.json$/, ""));
+  if (d.length !== 8) return false;
+  /* ★ N326 修（2026-10-01，三态普查红）：判「非交易日」必须走 `dayStateOf` —— 本模块的**唯一判定**
+   *   （节假日表 → 周末 → 日线日历 → 判不了），而不是只问日历那一半。
+   *   只问 `isTradingDay` 的实测后果：它**只读** `daily_bars_long.js`，文件缺/还没生成 ⇒ `null` ⇒
+   *   **公告过的**国庆 10-01 也盖不上戳（`test_badge_clock` N326 在「未生成/部署」两态红、本机绿，
+   *   项数 71 → 70）。而快照路径最需要盖戳的场景（换机、新部署、日线还没抓）恰好就是"日历文件缺失"。
+   *   公告表与周末口径都不依赖那个文件 ⇒ 与徽章/健康面（`sessionOf`）自此同一份判据。
+   *   `unknown`（没公告的年份 且 日历判不了）仍**不盖章**：判不了就不猜。 */
+  const st = dayStateOf(d, root).state;
+  const nt = knownNonTrade === true || st === "holiday" || st === "weekend";
+  if (!nt) return false;
+  snap.partial = true;
+  snap.nonTrade = true;
+  snap.partialReason = "非交易日快照（周末/节假日），不代表完整交易日截面";
+  return true;
+}
+
 module.exports = {
   load: load, isTradingDay: isTradingDay, last: last, dates: dates, nonTradeOf: nonTradeOf, isBeforeClose: isBeforeClose,
   coverage: coverage, dayStateOf: dayStateOf, holidayOf: holidayOf, nextOpen: nextOpen, sessionOf: sessionOf,
+  stampNonTrade: stampNonTrade,
   HOLIDAY_BLOCKS: HOLIDAY_BLOCKS, HOLIDAY_SRC: HOLIDAY_SRC,
   ymd: ymd, iso: iso, FILE: FILE, HEAD_BYTES: HEAD_BYTES
 };

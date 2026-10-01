@@ -118,7 +118,7 @@ const pack = fs.readFileSync(path.join(DIR, "tools", "pack_deploy.js"), "utf8");
 const PICKS_SRC = fs.readdirSync(path.join(DIR, "src", "core")).filter(f => /^picks_.*\.js$/.test(f))
   .map(f => fs.readFileSync(path.join(DIR, "src", "core", f), "utf8")).join("\n");
 
-/* ---------- 在 vm 里加载 picks_view.js（浏览器文件），用于离线断言 picksHtml ---------- */
+/* ---------- 在 vm 里加载 picks_view.js + picks_side_view.js（浏览器文件，**按页面顺序**：side 在前），用于离线断言 picksHtml ---------- */
 function loadPicksView() {
   const sb = {};
   sb.window = sb;
@@ -133,7 +133,7 @@ function loadPicksView() {
   sb.fmt = (v, d, sign) => (v == null || isNaN(v)) ? "—" : (sign && v > 0 ? "+" : "") + Number(v).toFixed(d == null ? 2 : d);
   sb.cls = v => v > 0.0001 ? "up" : (v < -0.0001 ? "down" : "flat");
   vm.createContext(sb);
-  vm.runInContext(fs.readFileSync(PUB("picks_view.js"), "utf8"), sb);
+  ["picks_side_view.js", "picks_view.js"].forEach(f => vm.runInContext(fs.readFileSync(PUB(f), "utf8"), sb));
   return sb;
 }
 const PV = loadPicksView();
@@ -3257,8 +3257,8 @@ const getJSON = u => new Promise((res, rej) => {
         chk("弹窗含四条局限", /前视偏差/.test(body) && /幸存者偏差/.test(body) && /交易成本/.test(body) && /不构成收益预测/.test(body));
         chk("弹窗不出现 undefined/NaN", !/undefined|NaN/.test(body));
         /* ★ 两个按钮 + 榜切换条：真实点击（不是只看源码） */
-        chk("★ 面板顶部渲染出榜切换条（两榜对照 / 📈短线 / 🎯中线）",
-          /class="pktabs"/.test(body) && /pkSetTrack\('short'\)/.test(body) && /pkSetTrack\('mid'\)/.test(body));
+        /* 两种接线都收（P2 #9 后切换条走委托 `data-act`，DOM 里没有内联 `pkSetTrack('x')`）；与离线 §8 同一判据 */
+        chk("★ 面板顶部渲染出榜切换条（两榜对照 / 📈短线 / 🎯中线）", /class="pktabs"/.test(body) && /pkSetTrack\('short'\)|data-act="pkSetTrack"[^>]*short/.test(body) && /pkSetTrack\('mid'\)|data-act="pkSetTrack"[^>]*mid/.test(body));
         await ev("document.getElementById('pkBtnMid').click()");
         await sleep(400);
         const bodyMid = await ev("(document.getElementById('picksView')||{}).innerHTML||''");

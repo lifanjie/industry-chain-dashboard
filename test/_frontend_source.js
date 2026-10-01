@@ -19,8 +19,8 @@ const PUB = rel => SP.resolveStatic(rel) || path.join(__dirname, "..", rel);
 
 /* 按页面里的加载顺序（阅读时便于与 `<script src>` 对照） */
 const DESKTOP_JS = ["dashboard_boot.js", "ui_core.js", "event_delegate.js", "pw_policy.js", "market_data.js", "chart_view.js",
-  "cyq_view.js", "positions.js", "signals_view.js", "picks_view.js", "render_table.js", "futures_view.js", "dashboard_app.js"];
-const MOBILE_JS = ["event_delegate.js", "ui_core.js", "futures_view.js", "picks_view.js", "cyq_view.js",
+  "cyq_view.js", "positions.js", "signals_view.js", "picks_side_view.js", "picks_view.js", "render_table.js", "futures_view.js", "dashboard_app.js"];
+const MOBILE_JS = ["event_delegate.js", "ui_core.js", "futures_view.js", "picks_side_view.js", "picks_view.js", "cyq_view.js",
   "mobile_boot.js", "mobile_app.js"];
 const AUTH_JS = ["event_delegate.js", "pw_policy.js", "auth_app.js"];
 

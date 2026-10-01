@@ -87,8 +87,8 @@ function findBrowser() {
  *   （`indexOf` 返回 −1 后 `slice(-1,-1)` 得到空串）。唯一实现里已经把 CSS 并进合并源。 */
 const FR = require("./_frontend_source.js");
 const srcPlus = (pageFile, list) => FR.withScripts(pageFile, list);
-const FRONTEND_JS = ["dashboard_boot.js", "ui_core.js", "event_delegate.js", "pw_policy.js", "market_data.js", "chart_view.js", "cyq_view.js", "positions.js", "signals_view.js", "picks_view.js", "render_table.js", "futures_view.js", "dashboard_app.js"];   // 前端脚本（按页面加载顺序；P2 #9 已把内联 <script> 全部外链化 → boot/app 两个文件也要在这里，否则跨文件静态检查会悄悄失效）
-const MOBILE_JS = ["event_delegate.js", "ui_core.js", "futures_view.js", "picks_view.js", "cyq_view.js", "mobile_boot.js", "mobile_app.js"];
+const FRONTEND_JS = ["dashboard_boot.js", "ui_core.js", "event_delegate.js", "pw_policy.js", "market_data.js", "chart_view.js", "cyq_view.js", "positions.js", "signals_view.js", "picks_side_view.js", "picks_view.js", "render_table.js", "futures_view.js", "dashboard_app.js"];   // 前端脚本（按页面加载顺序；P2 #9 已把内联 <script> 全部外链化 → boot/app 两个文件也要在这里，否则跨文件静态检查会悄悄失效）
+const MOBILE_JS = ["event_delegate.js", "ui_core.js", "futures_view.js", "picks_side_view.js", "picks_view.js", "cyq_view.js", "mobile_boot.js", "mobile_app.js"];
 
 /* ★ `html` / `mob` / `mob2` = **页面 + 它加载的前端脚本（+ 外链 CSS）**，与"外链化之前内联 JS 就在页面里"完全等价
  * ⇒ 几十条静态断言（搜函数/常量/字符串、以及那些"旧写法必须消失"的负向断言）语义一字不变。
@@ -1427,7 +1427,8 @@ section("8g. 今日信号引擎（signals_core）");
    *   行内只保留右侧一枚，且标签改名「强势回踩」。 */
   {
     const rtSrc = fs.readFileSync(PUB("render_table.js"), "utf8");
-    const pkSrc = fs.readFileSync(PUB("picks_view.js"), "utf8");
+    /* 左侧/右侧两块的渲染已拆到 picks_side_view.js（2026-10-01）⇒ 这组静态断言读**合并源**（页面顺序：side 在前），判据一字未改 */
+    const pkSrc = fs.readFileSync(PUB("picks_view.js"), "utf8") + fs.readFileSync(PUB("picks_side_view.js"), "utf8");
     chk("★ 名称格里只再调 sideBadgeHtml + sigTagHtml（去重参数已撤掉）",
       /sideBadgeHtml\(r\.st\.code\)\}\$\{sigTagHtml\(r\.st\.code\)\}/.test(rtSrc) &&
       !/sideHasLeft/.test(rtSrc) && !/function sigTagHtml\(code, opts\)/.test(fs.readFileSync(PUB("signals_view.js"), "utf8")));

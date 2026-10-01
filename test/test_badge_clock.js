@@ -392,7 +392,7 @@ section("10. 界面标注（★ N323）：徽章要说清「数据日 + 时钟�
     sb.fmt = (v, d, sg) => (v == null || isNaN(v)) ? "\u2014" : (sg && v > 0 ? "+" : "") + Number(v).toFixed(d == null ? 2 : d);
     sb.cls = v => v > 0.0001 ? "up" : (v < -0.0001 ? "down" : "flat");
     vm.createContext(sb);
-    vm.runInContext(fs.readFileSync(path.join(ROOT, "public", "js", "picks_view.js"), "utf8"), sb);
+    ["picks_side_view.js", "picks_view.js"].forEach(f => vm.runInContext(fs.readFileSync(path.join(ROOT, "public", "js", f), "utf8"), sb));
     return sb;
   })();
   const PK = js("picks_data.js", "PICKS");
@@ -476,6 +476,20 @@ section("12. 休市态（★ N325）：长假里不许再说「交易中」，�
   chk("★ N325 静态：`snapshot_core` 里**不再有第二份**时段判据（`inTradingWindow` 直接委托 `TD.sessionOf`）——防止这次修完又被人抄回来",
     /function inTradingWindow\(now\) \{ return TD\.sessionOf\(now, DIR\)\.open; \}/.test(scc) && !/return m >= 9 \* 60 \+ 25 && m <= 15 \* 60 \+ 5/.test(scc),
     "inTradingWindow → TD.sessionOf(now, DIR).open");
+  /* ★ N326（2026-10-01）：逐日存档的「非交易日戳」必须由**快照路径**也盖上 ——
+   *   此前只有 `history_backfill.writeCoverage` 盖，`snapshot_core.saveResult` 的 keep 分支从不盖 ⇒
+   *   节假日/周末的搬移快照与日历对不上（N13 真数据判据红；当天手工补好后，**一次重启快照又覆盖回去**，实测）。
+   *   判据落在**唯一实现** `trading_days.stampNonTrade` 上，正反两面都钉：非交易日盖、交易日不盖、判不了不猜。 */
+  const st = TD.stampNonTrade, holSnap = { count: 900 }, daySnap = { count: 900 }, farSnap = { count: 900 };
+  const holOk = st(holSnap, "20261001") === true && holSnap.nonTrade === true && holSnap.partial === true && /非交易日快照/.test(holSnap.partialReason);
+  const pathOk = st({ count: 900 }, "D:/dsh2/data/history/20261001.json") === true;   /* 路径里有数字也要取对日期 */
+  chk("★ N326：非交易日戳 —— 节假日（含**完整路径**入参）盖 `nonTrade`+`partial`+原因文案；交易日不盖；日历之外（判不了）也**不盖**（绝不猜）",
+    holOk && pathOk && st(daySnap, "20260930") === false && daySnap.nonTrade === undefined &&
+    st(farSnap, "20991231") === false && farSnap.nonTrade === undefined,
+    "10-01 盖=" + !!holSnap.nonTrade + " · 09-30 盖=" + !!daySnap.nonTrade + " · 2099-12-31 盖=" + !!farSnap.nonTrade);
+  chk("★ N326 静态：快照路径**真的调了**它（否则这条规则又只剩回填那一条路在盖）",
+    /TD\.stampNonTrade\(store, dayFile\)/.test(scc) && /TD\.stampNonTrade\(snap, fp, true\)/.test(srcOf("src/server/history_backfill.js")),
+    "snapshot_core 的 keep 分支 + history_backfill.writeCoverage 两处接线");
   /* 端到端：直接跑**已发布文件**里的 `mktStatus()`（vm 里只给 `state` + 假钟）——
    * 静态接线只能证明"读了"，这里证明"真会写出那句话"，而且交易日照旧（修过头就红）。 */
   const badgeOf = f => {

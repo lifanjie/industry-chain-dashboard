@@ -38,7 +38,7 @@ const chk = (label, cond, extra) => { if (cond) pass++; else fail++; console.log
 /* 从 HTML 里解析出实际的 <script src> 顺序（以此为准，而不是手写清单） */
 const htmlSrc = fs.readFileSync(path.join(path.resolve(__dirname, ".."), "public", "storage_dashboard.html"), "utf8");
 const SCRIPTS = [...htmlSrc.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
-const SPLIT = SCRIPTS.filter(f => /^(ui_core|positions|market_data|render_table|signals_view|chart_view|futures_view|picks_view|cyq_view)\.js$/.test(f));
+const SPLIT = SCRIPTS.filter(f => /^(ui_core|positions|market_data|render_table|signals_view|chart_view|futures_view|picks_side_view|picks_view|cyq_view)\.js$/.test(f));
 
 (async () => {
   if (!CHROME) { console.error("找不到 Chrome/Edge"); process.exit(2); }

@@ -303,7 +303,7 @@ function writeCoverage(fp, snap, pool, opts) {
   });
   /* ★ N14：盘中抓取（ts 早于 15:00 收盘）—— 能按本地 K 线修就修，修不了才标 partial（判据/修复见 intraday_repair.js） */
   const intra = !o.nonTrade && IR.ensureCloseBasis(snap, fp);
-  if (o.nonTrade) { snap.partial = true; snap.nonTrade = true; snap.partialReason = "非交易日快照（周末/节假日），不代表完整交易日截面"; }
+  if (o.nonTrade) TD.stampNonTrade(snap, fp, true);   /* 非交易日戳的唯一实现在 trading_days（与 snapshot_core 同源） */
   else if (intra) { snap.partial = true; snap.partialReason = "盘中快照（ts 早于当日 15:00 收盘，且本地 K 线补不了）：price/chg 是盘中值"; }
   else if (o.stillFailed != null) {
     /* noData（当日无K线＝停牌/退市）不参与 partial 判定——这正是 buildRow 里

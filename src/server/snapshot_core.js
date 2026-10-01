@@ -513,9 +513,9 @@ function saveResult(snap, dir, keep, opts) {
       if (!fs.existsSync(hdir)) fs.mkdirSync(hdir, { recursive: true });
       // 每日一份：当天快照覆盖同一文件（YYYYMMDD.json），避免每5分钟产生大量文件。
       // 文件名取"数据所属交易日"而非墙钟日期：09-16 00:51 启动时抓到的仍是 09-15
-      // 收盘截面，按墙钟命名会凭空多出一个交易日，虚增连续资金流天数。
+      // 收盘截面，按墙钟命名会凭空多出一个交易日，虚增连续资金流天数。★ 2026-10-01：非交易日（周末/节假日）的搬移快照必须**自标** nonTrade/partial，否则与日历对不上（N13 真数据判据反复红：当天手工补好、一次重启快照又覆盖回去）—— 下一行走 trading_days 的唯一实现。
       const dayFile = path.join(hdir, stamp(tradingDayOf(new Date())).slice(0, 8) + ".json");
-      fs.writeFileSync(dayFile, JSON.stringify(store));
+      TD.stampNonTrade(store, dayFile); fs.writeFileSync(dayFile, JSON.stringify(store));
     }
   }
   /* ★ N290：**无条件重写**失败清单（没失败就写成 0 行）—— 旧写法 `if (failed.length)` 只在"有失败"时写 ⇒ 上一轮的清单一直挂着：实测 2026-09-30 15:45 的完整快照（929/929、0 失败）之后文件里仍是 15:04 那轮的 **929 只**，`snapshot_health` ④（无 ts 比较，与 ③ 的 `market_snapshot_error.json` 不同）照报「最近一轮有 929 只未取到」= 一个**并不存在**的失败。契约"最近一轮"由写入方维持；读方 `server.js:945` / `loop_observe` 都把空文件与 ENOENT 读成 0 条。 */ fs.writeFileSync(path.join(outDir, "snapshot_fail.txt"), (failed || []).join("\n"));

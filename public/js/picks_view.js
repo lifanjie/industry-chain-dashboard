@@ -140,14 +140,21 @@ function pkEnsureCss() {
     "html[data-fsbig='1'] .pktag{display:none;}",
     ".pkwrap{font-size:calc(13px * var(--fs));}",
     ".pkwrap table{width:100%; border-collapse:collapse; margin:6px 0 10px;}",
-    ".pkwrap th{text-align:left; color:var(--sub); font-weight:600; font-size:calc(11px * var(--fs));",
+    /* 2026-10-01 用户要求：弹窗表格里**所有单元格一律居中**（此前 th 左对齐、td 继承左对齐 ⇒ 数字列参差） */
+    ".pkwrap th{text-align:center; color:var(--sub); font-weight:600; font-size:calc(11px * var(--fs));",
     "  border-bottom:1px solid var(--line); padding:4px 6px; white-space:nowrap;}",
-    ".pkwrap td{padding:4px 6px; border-bottom:1px solid var(--line); vertical-align:top;}",
+    ".pkwrap td{padding:4px 6px; border-bottom:1px solid var(--line); vertical-align:top; text-align:center;}",
+    /* ⚠ 必须显式覆盖**第一列**：`dashboard.css` 的 `thead th:first-child` / `tbody td:first-child` 是**页面级**规则
+     *   （特指度 0,1,2 > `.pkwrap th/td` 的 0,1,1）⇒ 不写这条，第一列（# / 名称）会独自留在左对齐。 */
+    ".pkwrap th:first-child, .pkwrap td:first-child{text-align:center;}",
     ".pkwrap tr:hover td{background:var(--panel2);}",
     ".pkwrap .code{color:var(--sub); font-size:calc(11px * var(--fs)); margin-left:4px;}",
     ".pkwrap .why{color:var(--sub); font-size:calc(11px * var(--fs));}",
     ".pkwrap .sec{margin:12px 0 2px; font-size:calc(12px * var(--fs)); color:var(--accent); font-weight:700;",
     "  border-bottom:1px solid var(--line); padding-bottom:4px;}",
+    /* 五个「出手区」的一级标题（短线 / 中线 / 明日作战单 / 左侧 / 右侧）：比 .sec 更重，一眼能分区 */
+    ".pkwrap .sec.pkBig{margin:20px 0 4px; padding:5px 8px; font-size:calc(13px * var(--fs));",
+    "  background:var(--panel2); border-left:3px solid var(--accent); border-bottom:0;}",
     ".pkwrap .lim{color:var(--sub); font-size:calc(11px * var(--fs)); line-height:1.7;}",
     ".pkwrap .num{font-variant-numeric:tabular-nums;}",
     ".pkwrap .pkhd{color:var(--sub); font-size:calc(12px * var(--fs)); margin-bottom:6px; line-height:1.7;}",
@@ -195,9 +202,9 @@ function loadPicks(force, focus) {
   document.head.appendChild(s);
 }
 
-/* 就地切换聚焦的榜（只重绘面板，不重新取数） */
+/* 就地切换聚焦的内容块（只重绘面板，不重新取数）。未知键一律回落到「全部」 */
 function pkSetTrack(k) {
-  pkFocus = (k === "short" || k === "mid") ? k : "all";
+  pkFocus = PK_SEC_KEYS.indexOf(k) >= 0 ? k : "all";
   renderPicksModal();
   /* 弹窗/页面滚动回顶部：切换后停在半空中会看不到刚切换的结果 */
   try {
@@ -207,292 +214,14 @@ function pkSetTrack(k) {
   } catch (e) { }
 }
 
-/* ============================================================================
- * 🌅 左侧「预挂单」清单（提前埋伏用）
- *
- * 这一块回答的是「我偏向提前埋伏，怎么提前建仓」。它与上面所有块的关系：
- *   上面的榜是**右侧**的（②站上MA20 + ③温和放量 都是"转折已经发生"的结果），
- *   结构上买不到低位 —— 实测 002281 在低位两天只给 4.7/50（名次 431/792）。
- *   所以左侧另给一份清单，而它**唯一确定的优势是入场价**：
- *   实测转折日开盘仅高于前收盘 0.37%（169.00 对 188.00 的确认日开盘，差 11.4pp）。
- *
- * ⚠ 前端一个数字都不写死：规则、计数、清单、免责全部来自 pack.leftside（leftside_core 算的）。
- *   缺失（旧数据包）时只显示一句"请重跑 --reexport"，不抛。
- * ==========================================================================*/
-function pkLeftsideBlock(L) {
-  var h = '<div class="sec" style="border:0;margin-top:10px;">🌅 左侧「预挂单」清单：提前埋伏怎么落地</div>';
-  if (!L || L.error) {
-    h += '<div class="fempty">左侧清单不可用' + (L && L.error ? "：" + esc(L.error) : "（旧版 picks_data.js）") +
-      " —— 请重跑 <code>node picks_core.js --reexport</code>；或直接 <code>node leftside_watch.js</code></div>";
-    return h;
-  }
-  var st = L.staleness || {};
-  /* ★ 左右两侧**各自的**量能状态适用规则（用户要求"左右两侧各自独立成规则"）。
-   *   两条规则的触发与执行互不相同，只有"什么时候可以用"共用同一套实测依据
-   *   —— 这一栏必须放在清单**之前**，因为"今天该不该动手"比"买哪只"更靠前。 */
-  var SG = L.stateGates;
-  if (SG && SG.left && SG.right) {
-    var gcls = function (g) { return g.allow ? "up" : "down"; };
-    /* ★ 两侧的实测依据**从 pack 读**。旧版在这里写死了「放量 +0.95%（非重叠 t 0.7）／…」这两串数字，
-     *   后端 2026-09-25 补跑长历史（另一条复权序列）之后，前端那串就成了**假数字**。
-     *   两段面板并列，功效一律用**非重叠 t**（i），重叠口径的日 t 会高估。 */
-    var gateEv = function (g) {
-      var EV = (g && g.evidence) || {};
-      var f = function (bs, label) {
-        if (!bs) return "";
-        return label + " " + ["放量", "中性", "缩量"].map(function (k) {
-          var b = bs[k]; if (!b) return k + " —";
-          return k + " <b>" + (b.net > 0 ? "+" : "") + pkNum(b.net, 2) + "%</b>（i" + pkNum(b.ti, 1) +
-            " · " + b.days + " 天）";
-        }).join("／");
-      };
-      return f(EV.byState, "生产") + (EV.byStateLong ? "<br>" + f(EV.byStateLong, "长历史") : "") +
-        (EV.caveat ? '<br><span class="why">' + esc(EV.caveat) + "</span>" : "");
-    };
-    h += '<div class="pkhd"><b>🚦 今天这两侧能不能用（各自独立判断，依据 = t−1 量能状态「' +
-      esc(SG.prevState || "—") + '」）</b></div>' +
-      '<table><tr><th>侧</th><th>形态</th><th>该侧规则</th><th>今天</th><th>依据（同状态实测净超额 · 5 日 · i = 非重叠 t）</th></tr>' +
-      '<tr><td><b>左侧</b></td><td class="why">低位转折：跌透了会反转</td>' +
-      '<td class="why">收盘 &lt; MA60 且区间位 ≤35% + 当日涨 ≥2% + 量比 ≥1.3；<b>预挂限价 = 今收</b>，止损 −8%</td>' +
-      '<td class="' + gcls(SG.left) + '"><b>' + (SG.left.allow ? "✅ 可动用" : "⛔ 不动手") + '</b></td>' +
-      '<td class="why">' + gateEv(SG.left) + '</td></tr>' +
-      '<tr><td><b>右侧</b></td><td class="why">强势回踩：强势股回均线再上</td>' +
-      '<td class="why">收盘 &gt; MA60 且 &gt; MA20 · 近 20 日 ≥20% · 现价在 MA10 ±3% 内；<b>预挂限价 = MA10</b>，止损 −8%</td>' +
-      '<td class="' + gcls(SG.right) + '"><b>' + (SG.right.allow ? "✅ 可动用" : "⛔ 不动手") + '</b></td>' +
-      '<td class="why">' + gateEv(SG.right) + '</td></tr></table>' +
-      '<div class="pkhd why">' + esc(SG.left.reason) + '<br>' + esc(SG.right.reason) + '<br>' +
-      esc(SG.note) + '<br>⚠ 两条的**非重叠 t 都 < 2**（左侧放量 0.7~0.8、右侧放量 0.4 / 长样本 −2.2）' +
-      '⇒ 这是「少在负期望状态里动手」的纪律，不是「放量就一定赚」。基准：' + esc((SG.left.evidence || {}).panel || "") + '</div>';
-  }
-  h += '<div class="pkhd">现行选股榜是<b>右侧</b>的（②站上 MA20 + ③温和放量 都是「转折已发生」的结果），' +
-    '结构上买不到低位 → 本栏另给一份低位清单。它<b>不参与排序</b>：入场价上确有一点优势（实测转折日开盘仅高于前收盘 <b>0.37%</b>，002281），' +
-    '但按「预挂限价 = 今收」下单<b>只有 88.9% 能成交</b> —— 挂不到的 11.1% 全是高开票（5 日 <b>+8.32%</b> 对成交组 +1.23%）。</div>';
-
-  /* 时效：这一行是这块的"保质期标签"，判错的后果是照着一份过期清单挂单 */
-  h += '<div class="pkhd ' + (st.fresh ? "" : "why") + '">生成 <b>' + esc(L.gen || "—") + '</b> · 日线至 ' +
-    esc(L.barLast || "—") + ' · 快照 ' + esc(L.snapTs || "—") + ' · <b>' + esc(st.note || "") + '</b></div>';
-  if (!st.fresh) {
-    h += '<div class="pkhd why">⚠ 盘前口径：日线还没含当日，清单用<b>快照价补了一根</b>算出来的 —— ' +
-      '它比收盘口径更"活"（成交量还是半截的，量比会变）。收盘链会在 15:05 后自动重算成收盘口径。</div>';
-  }
-
-  var c = L.counts || {};
-  h += '<div class="pkhd">规则：' + esc((L.rule || {}).pool || "—") + '；预告 = 池 + 当日涨 ≥ ' +
-    esc(String((L.rule || {}).chgMin)) + '% + 量比 ≥ ' + esc(String((L.rule || {}).volX)) +
-    ' · 观察池 <b>' + (c.pool == null ? "—" : c.pool) + '</b> 只（' + (c.poolPct == null ? "—" : c.poolPct) + '%）' +
-    ' · 预告 <b>' + (c.turn == null ? "—" : c.turn) + '</b> 只 · 日线停更 <b>' + (c.stale == null ? "—" : c.stale) + '</b> 只（†）</div>';
-
-  /* 预挂单表：这是"能照着下单"的那张表。精选开关同样过滤预告（质量A/B + 成交额≥2亿）。 */
-  h += '<div class="pkhd" style="margin-top:8px;"><b>① 预告（低位转折：当天已放量收阳）—— ' +
-    '次日开盘前按「预挂限价」挂单</b>' +
-    (lsSelectOnly ? ' <span class="why">（精选：质量A/B + 成交额≥2亿）</span>' : '') + '</div>';
-  var turns = lsSelectOnly ? (L.turnsSelect || []) : (L.turns || []);
-  var turnsTotal = lsSelectOnly ? (L.turnsSelectTotal == null ? turns.length : L.turnsSelectTotal)
-    : (L.turnsTotal == null ? turns.length : L.turnsTotal);
-  if (!turns.length) {
-    h += '<div class="fempty">' + (lsSelectOnly
-      ? '今日无精选预告 —— 触发且「质量 A/B + 成交额≥2亿」的标的为空。'
-      : '今日无预告 —— 触发条件较严（实测平均 26 只/天、只覆盖 149/335 天）。这时左侧要做的就是"没有就不动手"。') + '</div>';
-  } else {
-    if (turnsTotal > turns.length) {
-      h += '<div class="pkhd why">⚠ 共 <b>' + turnsTotal + '</b> 只，此处只展示前 <b>' + turns.length +
-        '</b> 只（按当日涨幅降序）—— 完整清单：<code>node leftside_watch.js</code></div>';
-    }
-    h += "<table><tr><th>代码</th><th>名称</th><th>环节</th><th>现价</th><th>涨跌%</th>" +
-      "<th>区间位%</th><th>距MA60%</th><th>量比</th><th>预挂限价</th><th>止损价(−8%)</th></tr>";
-    turns.forEach(function (r) {
-      h += "<tr><td>" + esc(r.code) + "</td><td><b>" + esc(r.name) + (r.stale ? "†" : "") + "</b></td>" +
-        '<td class="why">' + esc(r.seg || "—") + "</td>" +
-        '<td class="num">' + pkNum(r.price, 2) + "</td>" +
-        '<td class="num ' + cls(r.chg) + '">' + pkPct(r.chg) + "</td>" +
-        '<td class="num">' + pkNum(r.pos, 0) + "</td>" +
-        '<td class="num ' + cls(r.dev60) + '">' + pkPct(r.dev60) + "</td>" +
-        '<td class="num">' + pkNum(r.volRatio, 2) + "</td>" +
-        '<td class="num"><b>' + pkNum(r.limitHint, 2) + "</b></td>" +
-        '<td class="num" style="color:var(--warn);">' + pkNum(r.stopPrice, 2) + "</td></tr>";
-    });
-    h += "</table>";
-  }
-
-  /* 观察池：不是"精选名单"，是"还在地上"的全集 → 必须把规模说清。
-   * 精选观察池：加「质量 A/B + 成交额 ≥2 亿」工程约束（与中线榜同阈值），
-   * 只是把全集收窄成可操作名单，不声称 alpha（两个视图并存，点开关切换）。 */
-  var pool = lsSelectOnly ? (L.poolSelect || []) : (L.pool || []);
-  var poolTotal = lsSelectOnly ? (L.poolSelectTotal == null ? pool.length : L.poolSelectTotal)
-    : (L.poolTotal == null ? pool.length : L.poolTotal);
-  var shown = lsSelectOnly ? (L.poolSelectShown == null ? pool.length : L.poolSelectShown)
-    : (L.poolShown == null ? pool.length : L.poolShown);
-  if ((L.pool || []).length) {
-    h += '<div class="pkhd" style="margin-top:8px;"><b>② 观察池</b>' +
-      '<span style="float:right;font-weight:400;"><button data-act="@seq" data-arg="[[&quot;@stop&quot;,[]],[&quot;pkToggleLsSelect&quot;,[]]]" style="cursor:pointer;">' +
-      (lsSelectOnly ? "🔍 精选（质量A/B + ≥2亿）" : "🔍 看精选") + "</button></span>" +
-      "<br>按距 MA60 从深到浅，展示前 " + shown +
-      " / " + poolTotal + "）—— " + (lsSelectOnly ? "精选名单（质量 A/B + 成交额 ≥2 亿）" : "它是<b>超集</b>，不是精选名单") + "</div>";
-    h += "<table><tr><th>代码</th><th>名称</th><th>环节</th><th>现价</th><th>涨跌%</th>" +
-      "<th>区间位%</th><th>距MA60%</th><th>量比</th></tr>";
-    pool.forEach(function (r) {
-      h += "<tr><td>" + esc(r.code) + "</td><td>" + esc(r.name) + (r.stale ? "†" : "") + "</td>" +
-        '<td class="why">' + esc(r.seg || "—") + "</td>" +
-        '<td class="num">' + pkNum(r.price, 2) + "</td>" +
-        '<td class="num ' + cls(r.chg) + '">' + pkPct(r.chg) + "</td>" +
-        '<td class="num">' + pkNum(r.pos, 0) + "</td>" +
-        '<td class="num ' + cls(r.dev60) + '">' + pkPct(r.dev60) + "</td>" +
-        '<td class="num">' + pkNum(r.volRatio, 2) + "</td></tr>";
-    });
-    h += "</table>";
-  }
-
-  /* 执行四条：这一块真正值钱的部分（纯机制，不依赖预测力） */
-  h += '<div class="pkhd" style="margin-top:8px;"><b>③ 执行（左侧的钱在这里，不在选得更准）</b></div>' +
-    '<div class="lim">' +
-    "1) <b>开盘前挂限价单</b>，限价锚 = 今收 —— 转折日开盘只比前收盘高 0.37%（买到的<b>价</b>更好）；但限价单<b>只成交 88.9%</b>，挂不到的高开票 5 日 +8.32% 对成交组 +1.23% ⇒ 这条买法自己扣掉约 1.2pp（判据 <code>node tools/ls_fill_audit.js</code>）。<br>" +
-    "2) <b>分 3 笔</b>：触发日 1/3、次日 1/3、确认后 1/3 —— 左侧的早期触发要先挨 −2.4% ~ −8.0% 的浮亏（002281 实测）。<br>" +
-    "3) <b>持有 5–10 天</b>：成本/天 1日 0.30% → 5日 0.06% → 10日 0.03%，套短线 5 日档会把优势吃光。<br>" +
-    "4) <b>止损 −8% ~ −10%</b>（不是 −4%）、单票 5–8%：左侧是「多次小亏 + 少数大赚」，靠盈亏比不靠胜率。<br>" +
-    "5) 第 3 笔的条件用实测的那一条：首仓后第 3 个交易日看<b>资金是否持续</b>（+0.57% 对 −0.96%）；" +
-    "缩量整理 / 仍站上 MA20 / 首仓后浮盈 <b>都不加分</b>。</div>";
-
-  h += '<div class="lim"><b>⚠ 这不是买入信号</b>：' +
-    '<b>没有已验证的超额</b>（文档口径：扣费后净 +0.07%/3日、+0.05%/5日，非重叠 t≈1.9 &lt; 2，留出段与三段切分均反号；' +
-    '当前窗口全部触发：5 日池内净超额 −0.00%、非重叠 t 0.76）。8 条左侧排序 + 16 个「触发×排序」组合<b>全部过不了留出检验</b>；' +
-    '「精选」（质量 A/B + 成交额 ≥2 亿）与非精选两组也都 |t| &lt; 2 ⇒ 它只回答「拿不拿得住」，<b>不是选股优势</b>。见 <code>左侧交易改造方案.md</code>。</div>';
-  h += '<div class="pkhd why">复现：<code>node leftside_watch.js --pool 25</code> · ' +
-    '<code>node _ls_holdout.js</code>（推翻结论的那一步）</div>';
-
-  /* ⑤ 右侧「强势回踩」—— 用户要求"大涨的票多考虑"，先量了追涨、再给能落地的那一半。
-   * 数据全部来自 pack.leftside.rightSide / rightNote（leftside_core 算的），前端不写死数字。
-   * ★ 排序里**不参与**：这条形态只到"方向一致的待验证假设"（非重叠 t 未达 2），所以它只出现在这一栏。 */
-  var rs = L.rightSide || [];
-  var rsSel = L.rightSelect || rs.filter(function (r) { return (r.grade === "A" || r.grade === "B") && r.amountYi >= 2; });
-  var cnt = L.counts || {};
-  var RN = (L.rightNote && typeof L.rightNote === "object") ? L.rightNote : null;
-  h += '<div class="sec" style="border:0;margin-top:14px;">🚀 右侧「强势回踩」：大涨过的票，只能这样买</div>';
-  /* ① 追涨为什么不成立 —— 这一节必须放在名单**前面**：先给反证，再给能挂单的行。 */
-  if (RN && RN.chase) {
-    h += '<div class="pkhd"><b>' + esc(RN.chase.title) + '</b></div><table>';
-    RN.chase.rows.forEach(function (r) {
-      h += '<tr><td class="why" style="width:46%;">' + esc(r.label) + '</td><td>' + esc(r.v) + "</td></tr>";
-    });
-    h += "</table>";
-    h += '<div class="pkhd why">' + esc(RN.chase.verdict) + '</div>';
-    /* ★ 来源与"能不能当精确读数用"必须一起显示（本轮复检发现这组数**无法用当前脚本逐数复现**） */
-    if (RN.chase.source) h += '<div class="pkhd why">' + esc(RN.chase.source) + '</div>';
-  }
-  /* ② 能落地的那一半 + 量能状态分档（§九十八 的教训：同一形态的超额由大盘量能状态决定）
-   *   ★ 2026-09-25 复检：两段面板并列（生产 499 天 / 冻结长历史 859 天，另一条复权序列）。
-   *     后端 499 天那列与旧文案同源并逐数复现，长历史那列是本轮补跑的 —— 前端两段都渲染，
-   *     否则"长样本推翻放量最强"这个结论在界面上就看不见。 */
-  if (RN && RN.pullback) {
-    var pbRows = function (rows) {
-      var t = "<table><tr><th>大盘量能状态</th><th>事件/覆盖天数</th><th>次日开盘超额(5日)</th><th>扣费净</th>" +
-        "<th>中位</th><th>胜率</th><th>日t</th><th>非重叠t</th></tr>";
-      (rows || []).forEach(function (s) {
-        t += "<tr><td><b>" + esc(s.state) + "</b></td><td class=\"num\">" + esc(s.n) + "</td>" +
-          '<td class="num ' + cls(parseFloat(s.mean)) + '">' + esc(s.mean) + "</td>" +
-          '<td class="num ' + cls(parseFloat(s.net)) + '">' + esc(s.net) + "</td>" +
-          '<td class="num why">' + esc(s.med) + "</td><td class=\"num\">" + esc(s.win) + "</td>" +
-          '<td class="num">' + esc(s.t) + '</td><td class="num">' + esc(s.ti) + "</td></tr>";
-      });
-      return t + "</table>";
-    };
-    h += '<div class="pkhd" style="margin-top:8px;"><b>' + esc(RN.pullback.title) + '</b></div>';
-    h += '<div class="pkhd">' + esc((RN.pullback.pooled || {}).label || "") + "：<b>" + esc((RN.pullback.pooled || {}).v || "") + "</b></div>";
-    if (RN.pullback.pooledLong) {
-      h += '<div class="pkhd">' + esc(RN.pullback.pooledLong.label || "") + "：<b>" + esc(RN.pullback.pooledLong.v || "") + "</b></div>";
-    }
-    h += pbRows(RN.pullback.byState);
-    if (RN.pullback.byStateLong) {
-      h += '<div class="pkhd why" style="margin-top:6px;">↓ 同口径 · <b>冻结长历史 859 天</b>（另一条复权序列）—— 顺序会反过来</div>';
-      h += pbRows(RN.pullback.byStateLong);
-    }
-    h += '<div class="pkhd why">' + esc(RN.pullback.verdict) + '</div>';
-  }
-  if (RN && RN.basis) h += '<div class="pkhd why">' + esc(RN.basis) + '</div>';
-  /* ③ 名单 */
-  if (!rs.length) {
-    h += '<div class="pkhd" style="margin-top:8px;"><b>今日名单</b></div>';
-    h += '<div class="fempty">今日无强势回踩标的 —— 条件：站上 MA60 且 MA20 · 近 20 日涨幅 ≥ 20% · 现价回到 MA10 ±3% 内。这时"没有就不动手"。</div>';
-  } else {
-    h += '<div class="pkhd" style="margin-top:8px;"><b>今日名单（规则：' + esc((L.rule || {}).right || "—") + '）</b>' +
-      '<span class="why">　★ 收 ' + esc(pkAsOf() || "—") + ' 口径（形态层只读日线，盘中不刷）· 预挂限价 = MA10</span></div>' +
-      '<div class="pkhd">符合 <b>' + (L.rightTotal == null ? rs.length : L.rightTotal) + '</b> 只' +
-      '，其中「质量 A/B + 成交额 ≥2 亿」的精选 <b>' + (L.rightSelectTotal == null ? rsSel.length : L.rightSelectTotal) + '</b> 只' +
-      '，20 日涨幅 ≥60% 的过热票 <b>' + (cnt.rightHot == null ? "—" : cnt.rightHot) + '</b> 只（不给目标价）' +
-      ' —— 展示前 ' + rs.length + ' 只（按距 MA10 由近到远）</div>';
-    h += "<table><tr><th>代码</th><th>名称</th><th>环节</th><th>现价</th><th>涨跌%</th><th>20日%</th>" +
-      "<th>距MA10%</th><th>区间位%</th><th>质量</th><th>成交额亿</th><th>预挂限价(=MA10)</th><th>止损(−8%)</th><th>目标(+10%)</th></tr>";
-    rs.forEach(function (r) {
-      h += "<tr><td>" + esc(r.code) + "</td><td><b>" + esc(r.name) + (r.stale ? "†" : "") + "</b></td>" +
-        '<td class="why">' + esc(r.seg || "—") + "</td>" +
-        '<td class="num">' + pkNum(r.price, 2) + "</td>" +
-        '<td class="num ' + cls(r.chg) + '">' + pkPct(r.chg) + "</td>" +
-        '<td class="num ' + (r.hot ? "why" : "") + '">' + pkPct(r.r20) + (r.hot ? " ⚠热" : "") + "</td>" +
-        '<td class="num ' + cls(r.dev10) + '">' + pkPct(r.dev10) + "</td>" +
-        '<td class="num">' + pkNum(r.pos61, 0) + "</td>" +
-        '<td class="num">' + esc(r.grade || "—") + "</td>" +
-        '<td class="num">' + pkNum(r.amountYi, 2) + "</td>" +
-        '<td class="num"><b>' + (r.nearLimit ? "涨停附近不挂" : pkNum(r.limitHint, 2)) + "</b></td>" +
-        '<td class="num" style="color:var(--warn);">' + pkNum(r.stopPrice, 2) + "</td>" +
-        '<td class="num">' + (r.takePrice == null ? "过热带不给" : pkNum(r.takePrice, 2)) + "</td></tr>";
-    });
-    h += "</table>";
-  }
-  /* ④ 执行四条 */
-  if (RN && RN.action) {
-    h += '<div class="pkhd" style="margin-top:8px;"><b>' + esc(RN.action.title) + '</b></div><div class="lim">';
-    (RN.action.items || []).forEach(function (t, i) { h += (i + 1) + ") " + esc(t) + "<br>"; });
-    h += "</div>";
-  }
-  /* ⑤ 用户提到的个例（万业企业）现在的位置：逐条给数，不给结论性形容词 */
-  if (RN && RN.meyer) {
-    h += '<div class="pkhd" style="margin-top:8px;"><b>' + esc(RN.meyer.title) + '</b></div><table>';
-    RN.meyer.rows.forEach(function (r) {
-      h += '<tr><td class="why" style="width:46%;">' + esc(r.label) + '</td><td>' + esc(r.v) + "</td></tr>";
-    });
-    h += "</table>";
-  }
-  /* ⑥ 本项目最像「买活跃股」的那条信号（股性升温）point-in-time 复核为负 + 它的股性画像 */
-  [RN && RN.heat, RN && RN.sustained].forEach(function (sec) {
-    if (!sec) return;
-    h += '<div class="pkhd" style="margin-top:8px;"><b>' + esc(sec.title) + '</b></div><table>';
-    (sec.rows || []).forEach(function (r) {
-      h += '<tr><td class="why" style="width:46%;">' + esc(r.label) + '</td><td>' + esc(r.v) + "</td></tr>";
-    });
-    h += "</table>";
-    if (sec.verdict) h += '<div class="pkhd why">' + esc(sec.verdict) + '</div>';
-  });
-
-  /* ④ 历史复盘（前瞻收益）：来自 pack.leftside.verify（leftside_core.verify 算的）。
-   * 把"无已验证超额"从免责里的一句话，变成一行可读的数字（过去 N 日预告的实测收益）。 */
-  var v = L.verify;
-  if (v && v.byH && !v.error) {
-    h += '<div class="pkhd" style="margin-top:8px;"><b>④ 历史复盘（过去 ' + esc(v.days) +
-      ' 天预告的实测收益）</b></div>';
-    h += "<table><tr><th>期限</th><th>触发次数</th><th>原始均值</th><th>胜率</th>" +
-      "<th>超额(减池均值)</th><th>非重叠t</th><th>独立样本</th></tr>";
-    (v.horizons || []).forEach(function (h) {
-      var b = v.byH[h]; if (!b) return;
-      h += "<tr><td>" + h + "日</td>" +
-        '<td class="num">' + b.turnN + "</td>" +
-        '<td class="num ' + cls(b.rawMean) + '">' + pkPct(b.rawMean) + "</td>" +
-        '<td class="num">' + (b.winPct == null ? "—" : b.winPct + "%") + "</td>" +
-        '<td class="num ' + cls(b.exMean) + '">' + pkPct(b.exMean) + "</td>" +
-        '<td class="num">' + (b.tIndep == null ? "—" : b.tIndep) + "</td>" +
-        '<td class="num">' + b.nIndep + "</td></tr>";
-    });
-    h += "</table>";
-  }
-  return h;
-}
-
 /* ---------- 渲染 ---------- */
 function renderPicksModal() {
   var box = document.getElementById("picksView");
   if (!box) return;
   box.innerHTML = picksHtml(pkData, pkFocus);
-  /* 作战单是独立文件（要用美股当晚与夜盘行情），异步加载到位后只重绘这一块，
-   * 不重绘整页 —— 否则每次打开面板都要把两份数据都等到齐才显示。 */
-  loadNight(false, function () {
+  /* 作战单是独立文件（要用美股当晚与夜盘行情），异步到位后只重绘这一块，不重绘整页。
+   * ★ 只在「全部 / 🌙 明日作战单」下才拉它 —— 看短线时白下 200KB 没意义；切到 🌙 会重跑本函数，pkNight 已在内存则直接回调。 */
+  if (pkFocus === "all" || pkFocus === "night") loadNight(false, function () {
     var nb = document.getElementById("pkNightBox");
     if (nb) nb.innerHTML = pkNightBlock();
   });
@@ -532,14 +261,14 @@ function mcGradeHtml(grade, why) {
 }
 
 /* 纯渲染（可离线测试）：返回完整 HTML 字符串。
- * focus：'all'（默认，两榜对照）/ 'short' / 'mid' —— 只影响**渲染哪几节**，
- * 共享证据（两假设拆分 / IC / 作战板 / 方法论 / 局限）始终都在。 */
+ * focus：'all'（默认，六个块按顺序铺开）/ 'short' / 'mid' / 'night' / 'left' / 'right' / 'research'
+ * —— 只影响**渲染哪一块**（顶部 pktabs 按钮切换）；「局限」始终显示，不受 focus 影响。 */
 function picksHtml(P, focus) {
   var box = (typeof pkErr === "string") ? pkErr : "";
   if (box) return '<div class="pkwrap"><div class="fempty">' + esc(box) + "</div></div>";
   if (pkLoading && !P) return '<div class="pkwrap"><div class="fempty">正在加载选股数据（picks_data.js）…</div></div>';
   if (!P || !P.meta) return '<div class="pkwrap"><div class="fempty">选股数据格式不正确</div></div>';
-  var FOCUS = (focus === "short" || focus === "mid") ? focus : "all";
+  var FOCUS = PK_SEC_KEYS.indexOf(focus) >= 0 ? focus : "all";
   var m = P.meta;
   var h = '<div class="pkwrap">';
 
@@ -592,57 +321,46 @@ function picksHtml(P, focus) {
       " ⇒ 量能条件化回测" + (rg.canBacktest ? "<b>数据前提已满足</b>（但尚未实现）" : "仍不可做") + "</div>";
   }
 
-  /* ① 首日上榜（观测名单）—— 文案必须带等级，不能只写"更好"：
-   *    当前等级是 E2（未过 G3/G4），所以只能说"方向上有这个迹象"，不能说"是买点"。
-   * ★ 拆榜后这一节**两榜各一份**：首日上榜的名单本来就不同（准入不同）。
-   *   焦点为某一榜时只渲染那一份（工具栏两个按钮进来的语义）。 */
-  h += pkFreshBlocks(P, FOCUS);
+  /* ══ 六个内容块：📈 短线 / 🎯 中线 / 🌙 明日作战单 / 🌅 左侧交易方案 / 🚀 右侧「强势回踩」/ 🔬 研究区 ══
+   * ★ 由顶部 pktabs 的按钮选择：focus='all' ⇒ 按顺序全铺开；focus=<块> ⇒ **只渲染那一块**。
+   *   短线/中线两块内部再按榜分组，次序固定 = 首日上榜 → 今日清单 → 连榜 → 验证 → 该榜作战板。 */
+  var pick = function (k) { return FOCUS === "all" || FOCUS === k; };
+  (FOCUS === "all" || FOCUS === "short" || FOCUS === "mid" ? pkTracksOf(P, FOCUS) : []).forEach(function (tk) {
+    h += '<div class="sec pkBig">' + pkIconOf(tk) + " " + esc(tk.label) + "</div>" +
+      pkFreshBlocks(P, tk.key) + pkTodayBlocks(P, tk.key) + pkStreakBlocks(P, tk.key) + pkVerifyBlocks(P, tk.key) +
+      (tk.key === "short" ? pkShortBlock(P.shortPlan, P) + pkWfBlock(P.walkforward, P.walkforwardAll)
+        : tk.key === "mid" ? pkMidBlock(P.midPlan) : "");
+  });
+  /* 旧数据包（无 tracks）取不到 short/mid 两键 ⇒ 作战板要补一次：降级渲染不等于少掉两块 */
+  if (!(P.tracks && (P.tracks.short || P.tracks.mid))) h += pkShortBlock(P.shortPlan, P) + pkWfBlock(P.walkforward, P.walkforwardAll) + pkMidBlock(P.midPlan);
+  /* 🌙 明日作战单：包一层 #pkNightBox —— 独立数据文件，异步到位后只重绘这一块 */
+  if (pick("night")) h += '<div id="pkNightBox">' + pkNightBlock() + "</div>";
+  /* 🌅 左侧交易方案 与 🚀 右侧「强势回踩」：**两个**出手区（此前黏在同一个函数里 ⇒ 看不出是两件事） */
+  if (pick("left")) h += pkLeftsideBlock(P.leftside);
+  if (pick("right")) h += pkRightsideBlock(P.leftside);
+  /* 🔬 研究区（**不是**出手区）：面板口径证据 + 三策略对照 + 两套作战板对照 */
+  if (pick("research")) h += pkSplitBlock(P.split, m.topGrade) + pkVerifyCompare(P) + pkBoardsBlock(P.boards);
 
-  /* ② 今日清单：每榜一张表（v2 的标签列 + 建议仓位 + 该榜的进入/退出口径） */
-  h += pkTodayBlocks(P, FOCUS);
+  /* 🔬 研究区其余部分：因子 × 期限 IC / 候选筛选 / 股性 / 晋级检验 / 成本 / 粘性 / 组合约束 + 方法论 */
+  if (pick("research")) {
+    /* ③c 因子 × 期限 IC 矩阵：「尺度匹配」的证据 */
+    h += pkIcBlock(P.ic);
+    /* ③d 候选因子筛选：「还能不能优化」的直接答案（四关 + 组合层） */
+    h += pkIcScreenBlock(P.icScreen);
+    /* ③d2 股性专项：把"股性该不该进排序"这张可判的表放在候选筛选后面（同一个问题域） */
+    h += pkCharBlock(P.charCheck);
+    /* ③d3 晋级检验：四关只是 IC 层 —— 那 4 个过四关的候选到底能不能用，看这一块 */
+    h += pkPromoteBlock(P.promotion);
+    /* ③e 成本侧作战计划：承接"因子全部卡在成本"的结论 —— 能动的只有成本 */
+    h += pkCostBlock(P.costPlan);
+    /* ③f 换手粘性实验：成本侧唯一"已经确定有效"的方向上的**一次实测**（结论：预注册 band 不采纳） */
+    h += pkStickyBlock(P.stickyPlan);
+    /* ③g 组合约束粒度 A/B：这一块解释"为什么 capByFamily 默认开"，数字可复核 */
+    h += pkCapBlock(P.capPlan);
 
-  /* ③ 连榜榜（记录，不是信号）—— 两榜各一份，连榜天数**不可跨榜比较** */
-  h += pkStreakBlocks(P, FOCUS);
-
-  /* ④ 验证表（日志口径，样本小）—— 两榜各一份 */
-  h += pkVerifyBlocks(P, FOCUS);
-
-  /* ③b 两假设拆分：新进 vs 持续（全池面板口径，样本远大于上面的日志分桶） */
-  h += pkSplitBlock(P.split, m.topGrade);
-
-  /* ③ 两套作战板 + 两板对照：用户的持有习惯在短线，但中线板必须一起看（成本/样本/输入的差别）
-   * 顺序：对照表（决定用哪块）→ 短线板 → 中线板 */
-  /* ③a 🌙 明日作战单：放在最前面 —— 用户 22:00 后打开看的就是这一块。
-   * 包一层 #pkNightBox：它是独立数据文件，异步到位后只重绘这一块。 */
-  h += '<div id="pkNightBox">' + pkNightBlock() + "</div>";
-  /* ③a2 🌅 左侧「预挂单」清单：与作战单同属"明天怎么做"，紧挨着放。
-   * 它存在的理由写在块内（现行榜是右侧的、买不到低位），数据全部来自 pack.leftside。 */
-  h += pkLeftsideBlock(P.leftside);
-  /* 🆚 三策略历史复盘对照：短线/中线/左侧的 verify 并排，一眼看哪个策略在哪个期限有优势 */
-  h += pkVerifyCompare(P);
-  h += pkBoardsBlock(P.boards);
-  h += pkShortBlock(P.shortPlan, P);
-  /* ③b1 滚动前进协议：紧接短线板 —— 它回答的正是"要不要换掉现行 v2 默认" */
-  h += pkWfBlock(P.walkforward, P.walkforwardAll);
-  h += pkMidBlock(P.midPlan);
-
-  /* ③c 因子 × 期限 IC 矩阵：「尺度匹配」的证据 */
-  h += pkIcBlock(P.ic);
-  /* ③d 候选因子筛选：「还能不能优化」的直接答案（四关 + 组合层） */
-  h += pkIcScreenBlock(P.icScreen);
-  /* ③d2 股性专项：把"股性该不该进排序"这张可判的表放在候选筛选后面（同一个问题域） */
-  h += pkCharBlock(P.charCheck);
-  /* ③d3 晋级检验：四关只是 IC 层 —— 那 4 个过四关的候选到底能不能用，看这一块 */
-  h += pkPromoteBlock(P.promotion);
-  /* ③e 成本侧作战计划：承接"因子全部卡在成本"的结论 —— 能动的只有成本 */
-  h += pkCostBlock(P.costPlan);
-  /* ③f 换手粘性实验：成本侧唯一"已经确定有效"的方向上的**一次实测**（结论：预注册 band 不采纳） */
-  h += pkStickyBlock(P.stickyPlan);
-  /* ③g 组合约束粒度 A/B：这一块解释"为什么 capByFamily 默认开"，数字可复核 */
-  h += pkCapBlock(P.capPlan);
-
-  /* ⑤ 方法论：等级定义 + 禁用清单 + 证据台账（每条含被推翻的历史） */
-  h += mcMethodHtml(P);
+    /* ⑤ 方法论：等级定义 + 禁用清单 + 证据台账（每条含被推翻的历史） */
+    h += mcMethodHtml(P);
+  }
 
   /* ⑤ 局限（必须始终显示） */
   h += '<div class="sec">局限（读数前请先看这里）</div><div class="lim">';
@@ -663,6 +381,9 @@ function picksHtml(P, focus) {
  * ==========================================================================*/
 var PK_TRACK_ORDER = ["short", "mid"];
 var PK_TRACK_ICON = { short: "📈", mid: "🎯" };
+/* 弹窗的**六个内容块**：数组顺序 = 按钮顺序 = 页面顺序（唯一清单，pkTabsHtml 与 picksHtml 都读它）；PK_SEC_KEYS 带 'all'（"全部"按钮）供 focus 校验 */
+var PK_SECS = [["short", "📈", "短线"], ["mid", "🎯", "中线"], ["night", "🌙", "明日作战单"], ["left", "🌅", "左侧交易方案"], ["right", "🚀", "右侧强势回踩"], ["research", "🔬", "研究区"]];
+var PK_SEC_KEYS = PK_SECS.map(function (s) { return s[0]; }).concat(["all"]);
 
 /* 台账索引：块函数各自置一次，单独调用（离线测试）也能拿到等级 */
 var pkLedger = {};
@@ -697,22 +418,20 @@ function pkTracksOf(P, focus) {
 }
 /* 榜切换条：ALL + 每条轨道一个按钮。切换是**就地重绘**，不重新取数。 */
 function pkTabsHtml(P, focus) {
-  var f = (focus === "short" || focus === "mid") ? focus : "all";
+  var f = PK_SEC_KEYS.indexOf(focus) >= 0 ? focus : "all";
   var all = pkTracksOf(P, "all");
   if (all.length < 2) {
     return '<div class="pktabs"><span class="why">' +
       esc(all.length === 1 ? "只有一份名单（" + all[0].label + "）" : "无选股数据") + "</span></div>";
   }
-  var h = '<div class="pktabs">';
-  h += '<button class="' + (f === "all" ? "active" : "") + '" data-act="pkSetTrack" data-arg="[&quot;all&quot;]">两榜对照</button>';
-  all.forEach(function (t) {
-    h += '<button class="' + (f === t.key ? "active" : "") + '" data-act="pkSetTrack" data-arg="[&quot;' + t.key + '&quot;]">' +
-      pkIconOf(t) + " " + esc(t.label) + "</button>";
+  var h = '<div class="pktabs"><span class="why">内容块：</span>';
+  h += '<button class="' + (f === "all" ? "active" : "") + '" data-act="pkSetTrack" data-arg="[&quot;all&quot;]">全部</button>';
+  PK_SECS.forEach(function (s) {
+    h += '<button class="' + (f === s[0] ? "active" : "") + '" data-act="pkSetTrack" data-arg="[&quot;' + s[0] + '&quot;]">' + s[1] + " " + s[2] + "</button>";
   });
-  var cur = all.filter(function (t) { return t.key === f; })[0];
-  h += '<span class="pkthint">' + (cur
-    ? "当前只显示 <b>" + pkIconOf(cur) + " " + esc(cur.label) + "</b> 的名单与验证（口径对照表始终显示两榜）"
-    : "两榜并列（连榜天数不可跨榜比较）") + "</span>";
+  var cur = PK_SECS.filter(function (s) { return s[0] === f; })[0];
+  h += '<span class="pkthint">' + (cur ? "当前只显示 <b>" + cur[1] + " " + cur[2] + "</b> 这一块（口径对照表始终显示两榜）"
+    : "两榜并列 · 六个内容块按顺序铺开（连榜天数不可跨榜比较）") + "</span>";
   h += "</div>";
   return h;
 }
@@ -2130,7 +1849,7 @@ function pkNightBuckets(n) {
     histDays: ((n.plan || {}).poolHistory || {}).days || 0 };
 }
 function pkNightBlock() {
-  var h = '<div class="sec">🌙 明日作战单（次日可建仓 / 加仓 / 减仓）</div>';
+  var h = '<div class="sec pkBig">🌙 明日作战单（次日可建仓 / 加仓 / 减仓）</div>';
   if (pkNightErr) {
     h += '<div class="fempty">' + esc(pkNightErr) + "</div>";
     return h + '<div class="pkhd"><button data-act="loadNight" data-arg="[true,&quot;@fn:renderPicksModal&quot;]">重试 / 重新加载</button></div>';
