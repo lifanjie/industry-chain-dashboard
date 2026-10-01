@@ -939,6 +939,9 @@ function handleRequest(req, res) {
       /* ★ N346：侧别信号推送的体检（"该推的，推出去了没有"）—— 状态由服务端读（有钟、有盘），
        * 判据与文案的唯一实现在 `badge_clock.pushItems()`（纯函数，可被测试直接喂）。 */
       try { out.sidePush = require("./src/core/badge_clock.js").pushState(DATA, new Date()); } catch (e) { }
+      /* ★ N362：资金流「搬移口径」的体检（`carriedFlow` 此前**没人读** ⇒ 连续资金流全市场为空而页面上
+       * 一个字都不说）。与上面同款：状态由服务端读，判据/文案的唯一实现在 `badge_clock.flowItems()`。 */
+      try { out.flowState = require("./src/core/badge_clock.js").flowState(DATA); } catch (e) { }
       try { require("./src/core/badge_clock.js").applyTo(out); } catch (e) { }
     } catch (e) {
       out.level = "warn"; out.headline = "健康判定模块缺失：" + e.message; out.items = [{ level: "warn", text: out.headline }];

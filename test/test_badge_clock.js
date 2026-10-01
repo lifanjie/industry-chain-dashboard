@@ -159,33 +159,28 @@ section("2. 产物一致（方案 O3 的判据）：同数据日下，两条管�
 })();
 
 /* ── ②b 看板重算 ↔ 面板产物（★ N358）───────────────────────────────────────
- * §2 比的是**两份产物之间**（榜数据包 vs `leftside_watch.json`）—— 那两份都是 `leftside_core` 写的，天然同源。
- * 这里比的是**另一条管道**：表里 🎯低位转折 / 🎯低位观察 两枚徽章是**浏览器拿 `signals_core` 现算的**（实时），
- * 而推送与留痕走 `leftside_core` 的面板。同一条规则、两条管道 —— 历史上量过 489 vs 491（6 只给不同答案，
- * 见 roadmap §一百六十二/一百六十三）。同一份输入下重算一遍再对拍：**必须同数同名**。 */
+ * §2 比的是**两份产物之间**（榜数据包 vs `leftside_watch.json`，都是 `leftside_core` 写的、天然同源）；
+ * 这里比**另一条管道**：表里 🎯低位转折 / 🎯低位观察 是**浏览器拿 `signals_core` 现算的**（实时），
+ * 推送与留痕走面板。同一条规则、两条管道 —— 历史上量过 489 vs 491（6 只给不同答案）。 */
 section("2b. ★ N358：浏览器重算的那套信号 与 面板产物 必须同数同名（同一条规则、两条管道）");
 (function () {
-  const L6 = "★ N358：`signals_core` 现算的 🎯低位转折 与 `leftside_watch.json` 的 `turns` 同数同名（表里徽章 vs 推送/留痕）";
-  const L7 = "★ N358：同理 🎯低位观察（`lsPool`）与面板 `pool` 同数同名（池子是超集，实测约占全池一半）";
-  const L8 = "★ N358 负向（守卫不许空转）：重算出来的两条名单**都非空**（都是空集时「相等」是空转）";
+  const L = { turn: "★ N358：`signals_core` 现算的 🎯低位转折 与 `leftside_watch.json` 的 `turns` 同数同名（徽章 vs 推送/留痕）",
+    pool: "★ N358：同理 🎯低位观察（`lsPool`）与面板 `pool` 同数同名（池子是超集，实测约占全池一半）",
+    neg: "★ N358 负向（守卫不许空转）：重算出来的两条名单**都非空**（都是空集时「相等」是空转）" };
   const need = ["daily_bars.js", "market_latest.json", "leftside_watch.json"].filter(f => !has(f));
-  if (need.length) { [L6, L7, L8].forEach(l => chk(l, true, "数据/产物不在（" + need.join(" / ") + "）⇒ 不比较")); return; }
-  const BARS = js("daily_bars.js", "DAILY_BARS"), META = js("daily_bars.js", "BARS_META") || {};
-  const snap = json("market_latest.json"), W = json("leftside_watch.json");
-  const stocks = Object.keys(snap.stocks || {}).map(c => ({ code: c, name: snap.stocks[c].name, seg: snap.stocks[c].seg }));
-  const map = {};
+  if (need.length) { Object.keys(L).forEach(k => chk(L[k], true, "数据/产物不在（" + need.join(" / ") + "）⇒ 不比较")); return; }
+  const BARS = js("daily_bars.js", "DAILY_BARS"), META = js("daily_bars.js", "BARS_META") || {}, snap = json("market_latest.json"), W = json("leftside_watch.json");
+  const stocks = Object.keys(snap.stocks || {}).map(c => ({ code: c, name: snap.stocks[c].name, seg: snap.stocks[c].seg })), map = {};
   Object.keys(snap.stocks || {}).forEach(c => { const d = snap.stocks[c]; map[c] = { f2: d.price, f3: d.chg, f5: d.vol, f6: d.amount, f62: d.mainFlow }; });
-  /* 收盘后那一刻的输入（日线已含当日、报价与末根相同）—— 与推送生成时的口径一致 */
-  const last = META.last || snap.date;
-  const rec = Signals.evalAll({ stocks: stocks, map: map, bars: BARS, meta: { last: last, today: last, calendarLast: last }, hist: [], char: null, grades: {} });
-  const items = rec.list || [];
+  const last = META.last || snap.date;      /* 收盘后口径：日线已含当日、报价与末根相同 —— 与推送生成时一致 */
+  const items = Signals.evalAll({ stocks: stocks, map: map, bars: BARS, meta: { last: last, today: last, calendarLast: last }, hist: [], char: null, grades: {} }).list || [];
   const of = t => items.filter(x => (x.signals || []).some(z => z && z.key === t)).map(x => String(x.code)).sort();
   const wOf = k => (W[k] || []).map(x => String(x.code || x)).sort();
   const ft = of("lsTurn"), fp = of("lsPool"), wt = wOf("turns"), wp = wOf("pool");
   const dT = ft.filter(c => wt.indexOf(c) < 0).concat(wt.filter(c => ft.indexOf(c) < 0));
-  chk(L6, ft.join() === wt.join(), "看板重算 " + ft.length + " 只 vs 面板 " + wt.length + " 只" + (dT.length ? " ⇒ 差异 " + dT.join(",") : ""));
-  chk(L7, fp.join() === wp.join(), "看板重算 " + fp.length + " 只 vs 面板 " + wp.length + " 只");
-  chk(L8, ft.length > 0 && fp.length > 0, "重算 lsTurn=" + ft.length + " / lsPool=" + fp.length + "（全池 " + stocks.length + "）");
+  chk(L.turn, ft.join() === wt.join(), "看板重算 " + ft.length + " 只 vs 面板 " + wt.length + " 只" + (dT.length ? " ⇒ 差异 " + dT.join(",") : ""));
+  chk(L.pool, fp.join() === wp.join(), "看板重算 " + fp.length + " 只 vs 面板 " + wp.length + " 只");
+  chk(L.neg, ft.length > 0 && fp.length > 0, "重算 lsTurn=" + ft.length + " / lsPool=" + fp.length + "（全池 " + stocks.length + "）");
 })();
 
 /* ── ③ 规则候选台账（方案 O5） ──────────────────────────────────────────── */
@@ -780,6 +775,15 @@ section("15. 侧别信号推送的体检（★ N346）：该推的推出去没�
     /out\.sidePush = require\("\.\/src\/core\/badge_clock\.js"\)\.pushState\(DATA, new Date\(\)\)/.test(sv2) &&
     sv2.indexOf("out.sidePush =") < sv2.indexOf(".applyTo(out)"), "接线顺序正确");
 })();
+
+/* ── ⑯ ★ N362：资金流「搬移口径」的体检 ────────────────────────────────────
+ * `carriedFlow` 由 `snapshot_core` 写下、此前**没有任何消费者**（与当年 `boardsStale` 同款"打标没人读"）。
+ * 代价实测 2026-10-02：资金流自 09-24 起被搬移（09-29/09-30 是 929/929 行）⇒ `flowStreak` 不跨 partial 日
+ * 拼连涨 ⇒ 连续资金流两类信号**全市场为空**、选股那 +3 分最后一次发出是 **2026-09-23**。 */
+/* ── ⑯ ★ N362：资金流「搬移口径」的体检已**拆到 `test/test_flow_health.js`** ─────────────
+ * 为什么拆：本文件已到**新文件硬上限**（800 行，它不在长度棘轮基线里 ⇒ 归"新文件"那一档），
+ * 而那条判据属**另一个主题**（不是"数据日/徽章"，而是"资金流还是不是活水"）⇒ 拆出去两边都清爽。
+ * ⚠ 它的接线断言（`server.js` 在 `applyTo` 前填 `out.flowState`）也跟着搬过去了，别在两处各留一份。 */
 
 console.log("\n" + "=".repeat(56));
 console.log(fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 全部通过（" + pass + " 项）");

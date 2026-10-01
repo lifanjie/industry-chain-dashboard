@@ -140,6 +140,43 @@ function pushItems(s, barsLast) {
   return [{ level: "warn", text: tag + "：**一条都没推出去** ⇒ 查 ALERT_SIDE=0？还是 webhook（`<数据根>/.alert_webhook`）失效 —— 面板有名单而用户收不到，正是「我都没有买到」的那一类故障" }];
 }
 
+/* ── ★ N362：资金流「搬移口径」的体检（连续资金流 / 选股的资金项会不会因此为空）────────────
+ * 为什么要有它：`snapshot_core` 早就写下了 `carriedFlow`（逐日存档里 N 行资金流是**搬移**来的）与逐只的
+ *   `mainFlowCarriedFrom`，但**没有任何消费者读它** —— 与当年 `boardsStale` 一模一样的「光打标没人读 = 没有」。
+ * 代价实测（2026-10-02）：资金流自 09-24 起被搬移（09-29 / 09-30 是 **929/929 行**），`flowStreak` 按规矩
+ *   **不跨 partial 日拼连涨** ⇒ 连续资金流两类信号**全市场 0 只**；`picks_engine` 里「连续净流入 +3 分（满分 50）」
+ *   最后一次发出去是 **2026-09-23**（74 天台账里出现过 36 天）⇒ 这几天的选股是**没有那一项**在排序的。
+ * ⚠ `history_backfill --flow-gap` **补不了它**：那个模式只认「mainFlow 为空」的缺口，而搬移行是**非空**的。
+ * ⚠ 休市日（`nonTrade`）的搬移是**正常**的 ⇒ 必须跳过它们再找"最近一个**交易日**的存档"，否则天天误报。 */
+function flowState(dir) {
+  const out = { date: null, carried: null, count: null, src: null, error: null };
+  try {
+    const hd = path.join(dir, "history");
+    const files = fs.readdirSync(hd).filter(f => /^\d{8}\.json$/.test(f)).sort().reverse();
+    for (const f of files.slice(0, 8)) {
+      const j = JSON.parse(fs.readFileSync(path.join(hd, f), "utf8"));
+      if (j.nonTrade) continue;                       /* 休市日的搬移正常 ⇒ 跳过它，找最近一个交易日 */
+      out.date = String(j.date || f.replace(/\.json$/, ""));
+      out.count = j.count != null ? j.count : null;
+      out.carried = j.carriedFlow != null ? j.carriedFlow : 0;
+      const s = j.flowSources || {};
+      out.src = "eastmoney " + (s.eastmoney || 0) + " / sina " + (s.sina || 0) + " / none " + (s.none || 0);
+      break;
+    }
+  } catch (e) { out.error = e.message; }
+  return out;
+}
+/* 纯函数：把上面那份状态翻成健康项。没有搬移行 / 读不出来 ⇒ **空数组**（不扰既有项数） */
+function flowItems(s) {
+  if (!s || s.error || !s.date || !(s.carried > 0)) return [];
+  const pct = s.count ? Math.round(s.carried / s.count * 100) : null;
+  return [{ level: "warn", text: "资金流是**搬移口径**（" + s.date + "）：最近一个交易日的资金流有 **" + s.carried +
+    (s.count ? "/" + s.count : "") + "** 行是搬移来的" + (pct != null ? "（" + pct + "%）" : "") + "，字段来源计数 " + s.src +
+    "（搬移行按**原始来源**记，别当成「这次是新抓的」）" +
+    " ⇒ 按规矩**不跨这些日子拼连涨**，所以「连续净流入/净流出」两类信号**全市场为空**，选股打分里那 +3 分（满分 50）也没发出去。" +
+    "⚠ `history_backfill --flow-gap` **补不了**（它只认 `mainFlow` 为空的缺口，搬移行是非空的）—— 要恢复得出上游的活水" }];
+}
+
 /* 把上面那两条并进 `/api/health` 的总结论。**判级顺序与 headline 形状与 `snapshot_health.assess`
  * 的尾部同款**（error > warn > ok；headline = 首条非 ok + 「 等 N 项」）。
  *
@@ -153,7 +190,7 @@ function applyTo(out) {
   /* ★ N346：侧别推送那条也并进来。`out.sidePush` 由服务端填（`pushState(DATA, new Date())`）——
    *   本函数保持**纯**（只读入参），所以测试拿手搭对象调它时不会被真实数据干扰。
    *   ★ N348：参照点（最后交易日）**取 `out.bars.last`** —— 与 `lagItems` 同一个数，不再自己算一份。 */
-  const extra = lagItems(out).concat(pushItems(out.sidePush, (out.bars && out.bars.last) || null));
+  const extra = lagItems(out).concat(pushItems(out.sidePush, (out.bars && out.bars.last) || null)).concat(flowItems(out.flowState));
   if (!extra.length) return out;
   out.items = (out.items || []).concat(extra);
   const bad = out.items.filter(function (x) { return x.level !== "ok"; });
@@ -165,4 +202,4 @@ function applyTo(out) {
   return out;
 }
 
-module.exports = { read, lagItems, applyTo, pushState, pushItems };
+module.exports = { read, lagItems, applyTo, pushState, pushItems, flowState, flowItems };
