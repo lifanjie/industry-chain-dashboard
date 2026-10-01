@@ -28,8 +28,9 @@ const fs = require("fs");
 const path = require("path");
 
 /* ★ 输出**由脚本自己写 UTF-8**：`node x.js > out.txt`（PowerShell）会把中文写成 U+FFFD 替换字符，
- * 文件"有内容"但编码已坏（本项目 AGENTS.md 警告过）。SEL_OUT="" 可关闭、只看终端。 */
-const OUT = process.env.SEL_OUT === "" ? null : (process.env.SEL_OUT || path.join(path.resolve(__dirname, "../.."), "_mom_study_out.txt"));
+ * 文件"有内容"但编码已坏（本项目 AGENTS.md 警告过）。SEL_OUT="" 可关闭、只看终端。
+ * ⚠ 2026-10-01（N331）：默认落点改 `os.tmpdir()` —— 原默认的仓库根文件会被结构门禁判成"不在预期清单里"。 */
+const OUT = process.env.SEL_OUT === "" ? null : (process.env.SEL_OUT || path.join(require("os").tmpdir(), "_mom_study_out.txt"));
 if (OUT) fs.writeFileSync(OUT, "", "utf8");
 const _log = console.log.bind(console);
 console.log = function () {

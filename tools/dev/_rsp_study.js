@@ -25,8 +25,12 @@ const fs = require("fs");
 const path = require("path");
 
 /* ★ 输出**由脚本自己写 UTF-8**（见 _mom_study.js 同一段注释）：PowerShell 的 `>` 会写坏中文。
- * SEL_OUT="" 可关闭、只看终端。 */
-const OUT = process.env.SEL_OUT === "" ? null : (process.env.SEL_OUT || path.join(path.resolve(__dirname, "../.."), "_rsp_study_out.txt"));
+ * SEL_OUT="" 可关闭、只看终端。
+ * ⚠ 2026-10-01（N331）改：默认落点从**仓库根**改成 `os.tmpdir()` —— 原默认会在项目根留下
+ *   `_rsp_study_out.txt`，而 `scripts/lint.js` 的结构门禁把它判成「不在预期清单里（应归档或忽略）」⇒
+ *   照文档跑一次这条判据命令，整门就红了（本轮实测踩到：PowerShell 里 `$env:SEL_OUT=""` 传到子进程时
+ *   可能被当成"未设置"，于是走了默认落点）。 */
+const OUT = process.env.SEL_OUT === "" ? null : (process.env.SEL_OUT || path.join(require("os").tmpdir(), "_rsp_study_out.txt"));
 if (OUT) fs.writeFileSync(OUT, "", "utf8");
 const _log = console.log.bind(console);
 console.log = function () {

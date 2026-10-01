@@ -21,8 +21,9 @@ const PC = require("../../src/core/picks_core.js");
 const fs = require("fs");
 const path = require("path");
 
-/* ★ 输出**由脚本自己写 UTF-8**（见 _mom_study.js 同一段注释）。SEL_OUT="" 可关闭。 */
-const OUT = process.env.SEL_OUT === "" ? null : (process.env.SEL_OUT || path.join(path.resolve(__dirname, "../.."), "_heat_study_out.txt"));
+/* ★ 输出**由脚本自己写 UTF-8**（见 _mom_study.js 同一段注释）。SEL_OUT="" 可关闭。
+ * ⚠ 2026-10-01（N331）：默认落点改 `os.tmpdir()` —— 原默认的仓库根文件会被结构门禁判成"不在预期清单里"。 */
+const OUT = process.env.SEL_OUT === "" ? null : (process.env.SEL_OUT || path.join(require("os").tmpdir(), "_heat_study_out.txt"));
 if (OUT) fs.writeFileSync(OUT, "", "utf8");
 const _log = console.log.bind(console);
 console.log = function () {
