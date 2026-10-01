@@ -697,6 +697,10 @@ section("15. 侧别信号推送的体检（★ N346）：该推的推出去没�
   chk("★ N347：台账有这一天但 `wh=\"HTTP 500\"` ⇒ `failedForPanel=1`（`sentForPanel` 仍是 1 —— 两个数各有含义，不许混成一个）",
     stF.sentForPanel === 1 && stF.failedForPanel === 1 && stF.whForPanel === "HTTP 500",
     JSON.stringify({ sent: stF.sentForPanel, failed: stF.failedForPanel, wh: stF.whForPanel }));
+  L3([{ code: "2026-10-08", rule: "sideTurn", level: "up", wh: "ok（重试 2 次）", ts: "2026-10-08T07:20:00Z" }]);
+  const stR = BCLK.pushState(tmp3, new Date("2026-10-08T16:00:00+08:00"));
+  chk("★ N363：**重试成功**（`wh` = `ok（重试 2 次）`）⇒ 算**成功**，`failedForPanel=0`（判失败只认不以 ok 开头的，否则面板会反过来说「投递失败」）",
+    stR.sentForPanel === 1 && stR.failedForPanel === 0 && stR.whForPanel === "", JSON.stringify({ sent: stR.sentForPanel, failed: stR.failedForPanel }));
   chk("★ N347：投递失败 ⇒ 判 **warn** 且点名「投递失败」+给补推命令（此前那条「已推 1 条」正是最会骗人的一态：面板说推过了、用户一条没收到）",
     P(Object.assign({}, base, stF), "warn").length === 1 && P(Object.assign({}, base, stF), "ok").length === 0 &&
     /投递失败/.test(P(Object.assign({}, base, stF), "warn")[0].text) && /alerts_server\.js --once/.test(P(Object.assign({}, base, stF), "warn")[0].text),

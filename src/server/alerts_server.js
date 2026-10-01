@@ -380,7 +380,7 @@ async function run(opts) {
   if (dd.keep.length) {
     const wh = await postWebhook(dd.keep);
     const pu = await pushToAll(dd.keep);
-    out.webhook = wh.ok ? "ok" : (wh.skipped || wh.error || ("HTTP " + wh.status));
+    out.webhook = (wh.ok ? "ok" : (wh.skipped || wh.error || ("HTTP " + wh.status))) + (wh.attempts > 1 ? "（重试 " + (wh.attempts - 1) + " 次）" : "");
     out.push = pu.ok ? ("sent " + pu.sent + (pu.gone ? " / 失效清理 " + pu.gone : "")) : (pu.skipped || JSON.stringify(pu.errors || []));
     /* ★ N347：**投递结果必须记进台账**（`wh`）。健康面「已推几条」与「这一天推过没有」的口径都是数这份
      *   日志 —— 不记结果，`HTTP 500` / 未配置就会被读成「推过了」：用户那边一条都没到，面板却说已推

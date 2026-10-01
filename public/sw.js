@@ -1,7 +1,7 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v74";   /* ★ N342：弹窗新增「🕒 近 10 日留痕」内容块（picks_view.js / picks_side_view.js 内容变了）⇒ 老客户端必须换壳 */
+const CACHE = "dsh-shell-v75";   /* ★ N363：`signals_core.js` 的 `flowStreak` 改了（日级 `partial` 不再当逐只否决 ⇒ 连续资金流从 0 → 138 只）⇒ 老客户端必须换壳 */
 /* 壳文件：首屏秒开 + 弱网可用（均为同源静态资源）
  *
  * 为什么 presets.js / daily_bars.js 等数据文件仍留在壳里（曾计划移出，评估后否决）：

@@ -48,27 +48,51 @@ function webhookBody(items) {
   }
   return JSON.stringify({ title: title, desp: lines.join("\n\n") });   // Server酱 / 企业微信 兼容
 }
-/** POST 一次。**永不 reject**：调用方（收盘链的 alerts 步骤）不该因为外部服务抖动而整步失败，
- *  一律以 `{ ok:false, error|skipped }` 回报。 */
-function postWebhook(items, dir) {
+/* ★ N363：**有界重试**（用户 2026-10-02 拍板）。为什么需要：非期货的告警评估一天只跑一次（收盘链最后一步）
+ *   ⇒ webhook 一次失败＝**当天不补**，「确保此后能收到」就断在一次网络抖动上。
+ *   规矩**有意收窄**（宁可少一条，不要重复扰）：
+ *     · 重试**连接层失败**（ECONNREFUSED / ENOTFOUND / EAI_AGAIN / ECONNRESET / EPIPE）与 **5xx**；
+ *     · **超时不重试** —— 对端可能已经收到并发出去了，重发会变成两条微信；
+ *     · 4xx / 未配置 不重试（地址或密钥错，重试只是白打）；
+ *     · 有界：共 **3** 次（1 + 2），退避 800ms / 2000ms；最坏 3×12s + 2.8s ≈ 39s，落在收盘链最后一步上。
+ *   `tag` 里带上次数（健康面「已推/投递失败」与台账的 `wh` 读的都是它）—— 失败也要看得出"我们试过几次"。 */
+const RETRY_MS = [800, 2000];
+const RETRYABLE = ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ECONNRESET", "EPIPE"];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+/** 一次 POST。**永不 reject**：调用方（收盘链的 alerts 步骤）不该因为外部服务抖动而整步失败。 */
+function postOnce(url, body) {
   return new Promise((resolve) => {
-    const url = hookUrl(dir);
-    if (!url) return resolve({ ok: false, skipped: "未配置 ALERT_WEBHOOK（也没找到 <数据根>/.alert_webhook）" });
     let u;
     try { u = new URL(url); } catch (e) { return resolve({ ok: false, error: "webhook 地址无效" }); }
     const lib = u.protocol === "http:" ? require("http") : require("https");
-    const body = Buffer.from(webhookBody(items), "utf8");
     const req = lib.request({
       hostname: u.hostname, port: u.port || (u.protocol === "http:" ? 80 : 443), path: u.pathname + (u.search || ""),
       method: "POST", headers: { "Content-Type": "application/json", "Content-Length": body.length }, timeout: 12000
     }, r => {
       let d = ""; r.setEncoding("utf8"); r.on("data", c => d += c);
-      r.on("end", () => resolve({ ok: r.statusCode >= 200 && r.statusCode < 300, status: r.statusCode, body: d.slice(0, 120) }));
+      r.on("end", () => resolve({ ok: r.statusCode >= 200 && r.statusCode < 300, status: r.statusCode, body: d.slice(0, 120),
+        retryable: r.statusCode >= 500 }));
     });
-    req.on("error", e => resolve({ ok: false, error: e.message }));
-    req.on("timeout", () => { req.destroy(); resolve({ ok: false, error: "超时" }); });
+    req.on("error", e => resolve({ ok: false, error: e.message, retryable: RETRYABLE.indexOf(e.code) >= 0 }));
+    req.on("timeout", () => { req.destroy(); resolve({ ok: false, error: "超时" }); });   /* ⚠ 超时**不**可重试 */
     req.end(body);
   });
+}
+/** POST 一次（带上面那套有界重试）。`dir` 给了才走 `<数据根>/.alert_webhook` 兜底。
+ *  返回值在原来基础上多一个 `attempts`（实际尝试次数）—— 调用方把它写进 `wh`，失败也看得出"试过几次"。 */
+async function postWebhook(items, dir) {
+  const url = hookUrl(dir);
+  if (!url) return { ok: false, skipped: "未配置 ALERT_WEBHOOK（也没找到 <数据根>/.alert_webhook）", attempts: 0 };
+  const body = Buffer.from(webhookBody(items), "utf8");
+  let r = null, attempts = 0;
+  for (let i = 0; i <= RETRY_MS.length; i++) {
+    if (i) await sleep(RETRY_MS[i - 1]);
+    r = await postOnce(url, body);
+    attempts++;
+    if (r.ok || !r.retryable) break;      /* 成功 / 不可安全重发（4xx、超时、未配置）⇒ 就此打住 */
+  }
+  r.attempts = attempts;
+  return r;
 }
 
 module.exports = { levelIcon: levelIcon, levelWord: levelWord, hookUrl: hookUrl, webhookBody: webhookBody, postWebhook: postWebhook };

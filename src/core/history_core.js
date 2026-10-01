@@ -71,6 +71,9 @@
       invalid: raw,                               // 无效行数（price<=0 / 无价）
       pool: pool,
       partial: partial,
+      /* ★ N363：把「**休市快照**」单独立出来 —— `partial` 是**日级**覆盖旗标（为"多日对比"设的），
+       *   而 `flowStreak`（逐只连续资金流）只需要**这一只票那一行**有效（详见 signals_core 里它的注释）。 */
+      nonTrade: !!(snap && (snap.nonTrade === true || String(snap.partialReason || "").indexOf("非交易日") >= 0)),
       backfilled: !!(snap && snap._backfill),
       noData: (cov && num(cov.noData)) || 0,
       rejected: null,                             // 对比时若被守卫拒绝，填原因

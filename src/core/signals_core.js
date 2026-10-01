@@ -121,10 +121,14 @@
     let sign = 0, days = 0, usable = 0, backfilled = 0, sum = 0, partialSkipped = 0;
     for (let i = hist.length - 1; i >= 0; i--) {
       const day = hist[i];
-      const by = day && !day.partial ? (day.byCode || null) : null;
-      if (!by) { partialSkipped++; continue; }          // 残缺日：跳过该日继续往前找
+      /* ★ N363：**只跳过"休市快照"**（它的资金流是同一交易日更早那份的同日累计值 ⇒ 会被数两遍）。
+       *   原来 `!day.partial` 就整天跳过 —— 那是**日级**旗标（为"多日对比"设的：12 只没取到就算整天不算），
+       *   可连续资金流只需要**这一只票那一行**有效，于是 1.3% 的缺口把功能打死（实测 09-24 起全市场 0 只，
+       *   而 09-30 的 929/929 行其实是新鲜的：逐日对拍只有 2/929 相同）。逐只的诚实由下面 `!row` / `f == null` 守。 */
+      const by = (day && !day.nonTrade) ? (day.byCode || null) : null;
+      if (!by) { partialSkipped++; continue; }          // 休市快照：跳过该日继续往前找
       const row = by[code];
-      if (!row) { partialSkipped++; continue; }
+      if (!row) { partialSkipped++; continue; }          // 这只票当天不在池里（如新上市）：跳过该日
       const f = num(row.mainFlow);
       if (f == null) break;                              // 有行但资金流缺失：序列到此为止
       usable++;
@@ -388,12 +392,13 @@
     /* 每类按当日涨幅降序（先看到最强的）；列表整体按信号数降序 */
     Object.keys(byType).forEach(k => byType[k].items.sort((a, b) => (b.chg == null ? -999 : b.chg) - (a.chg == null ? -999 : a.chg)));
     list.sort((a, b) => (b.signals.length - a.signals.length) || ((b.chg == null ? -999 : b.chg) - (a.chg == null ? -999 : a.chg)));
-    /* 数据可用性说明：让用户知道"连续资金流"为什么没出现 */
+    /* 数据可用性说明（"连续资金流为什么没出现"）。★ N363：口径必须与 `flowStreak` **同一条**（只跳休市快照；
+     *   日级 `partial` 不再是逐只否决）—— 否则这里报"可算天数 1"而规则其实算得出 3 天，会误导读者。 */
     const hist = ctx.hist || [];
     const complete = hist.filter(d => !d.partial);
-    let flowDays = 0;                       // 从最新往前，连续"完整截面"的天数 = 连续资金流可算的天数上限
+    let flowDays = 0;                       // 从最新往前，`flowStreak` 真正会用的天数（跳过休市快照）
     for (let i = hist.length - 1; i >= 0; i--) {
-      if (hist[i].partial) break;
+      if (hist[i].nonTrade) continue;
       flowDays++;
     }
     return { count: list.length, list: list, byType: byType, cfg: cfg, days: { hist: hist.length, complete: complete.length, flowDays: flowDays } };

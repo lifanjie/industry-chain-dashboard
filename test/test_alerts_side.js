@@ -201,12 +201,14 @@ const section5 = (async function () {
     turns: [{ code: "603906", name: "普洛药业", limitHint: 19.04 }],
     rightSide: [{ code: "603328", name: "奥士康", limitHint: 13.95 }],
     rightSelect: [{ code: "002708", name: "光洋股份", limitHint: 8.8 }], counts: { turn: 1 } });
+  const mark = () => seen.length;                       /* ★ N363：用**增量**数 POST —— 有界重试会改变绝对次数 */
+  const a0 = mark();
   const A = await runOnce("a");
-  const body = (seen.length === 1) ? JSON.parse(seen[0].body) : {};
+  const body = (mark() - a0 === 1) ? JSON.parse(seen[seen.length - 1].body) : {};
   chk("★ N347：真 CLI 配好 webhook ⇒ 回环桩**真的收到一次 POST**，标题是机会类（`📈 看板机会 3 条`，不许叫「告警」）",
-    seen.length === 1 && seen[0].m === "POST" && /json/.test(seen[0].ct) && /^📈 看板机会 3 条/.test(body.title || "") &&
+    mark() - a0 === 1 && seen[0].m === "POST" && /json/.test(seen[0].ct) && /^📈 看板机会 3 条/.test(body.title || "") &&
     !!A.json && A.json.webhook === "ok" && A.json.sideEvaluated === 3,
-    "POST " + seen.length + " 次 · 标题=" + (body.title || "(无)") + " · sideEvaluated=" + (A.json && A.json.sideEvaluated));
+    "POST " + (mark() - a0) + " 次 · 标题=" + (body.title || "(无)") + " · sideEvaluated=" + (A.json && A.json.sideEvaluated));
   chk("★ N347：消息体里是**能照着下单的东西** —— 名称+代码+预挂限价，三条通道各一份（锚点也写明）",
     /普洛药业\(603906\) 挂19\.04/.test(body.desp || "") && /奥士康\(603328\) 挂13\.95/.test(body.desp || "") &&
     /光洋股份\(002708\) 挂8\.80/.test(body.desp || "") && /（锚 MA10）/.test(body.desp || "") && /（锚今收）/.test(body.desp || ""),
@@ -218,22 +220,42 @@ const section5 = (async function () {
   chk("★ N347：成功那次把投递结果 `wh:\"ok\"` 记进了台账（健康面要能分「真发出去了」和「只记了一笔账」）",
     (logA.items || []).every(x => x.wh === "ok"), "wh=" + JSON.stringify((logA.items || []).map(x => x.wh)));
 
+  const b0 = mark();
   const B = await runOnce("b");
-  chk("★ N347：同一天再评估一次（休市日一天评估上百次）⇒ **不再发**（桩仍只有 1 次、`fresh=0`，不刷屏）",
-    seen.length === 1 && !!B.json && B.json.fresh === 0, "POST " + seen.length + " 次 · fresh=" + (B.json && B.json.fresh));
+  chk("★ N347：同一天再评估一次（休市日一天评估上百次）⇒ **不再发**（`fresh=0`，不刷屏）",
+    mark() - b0 === 0 && !!B.json && B.json.fresh === 0, "POST " + (mark() - b0) + " 次 · fresh=" + (B.json && B.json.fresh));
 
+  /* ★ N363（用户 2026-10-02 拍板选 (b)）：**有界重试** —— 只重试连接层失败与 5xx（超时不可安全重发），共 3 次。
+   *   先测"一直 500"⇒ 3 次尝试、如实报失败；再测"500 两次后成功"⇒ 当天那一条**真的发出去了**。 */
   reply = 500;
   SR.update(tmp2, rowOf("2026-10-03", PX3));
+  const c0 = mark();
   const C = await runOnce("c");
-  chk("★ N347：桩返回 500 ⇒ 真 CLI **如实报失败**（`webhook` 非 ok 且带 500 —— 失败不许被吞成成功）",
-    !!C.json && C.json.webhook !== "ok" && /500/.test(String(C.json.webhook || "")), "webhook=" + (C.json && C.json.webhook));
+  chk("★ N363：桩一直 500 ⇒ 尝试 **3 次**（1 + 2 次重试）后**如实报失败**，且文案里看得出「重试过几次」",
+    mark() - c0 === 3 && !!C.json && C.json.webhook !== "ok" && /500/.test(String(C.json.webhook || "")) && /重试 2 次/.test(String(C.json.webhook || "")),
+    "尝试 " + (mark() - c0) + " 次 · webhook=" + (C.json && C.json.webhook));
   const row3 = (logOf().items || []).filter(x => x.code === "2026-10-03");
-  chk("★ N347：失败那天的投递结果也**记进台账**（`wh` 带 HTTP 500）—— 不记的话健康面只能数条数，把「没发出去」说成「已推 3 条」",
-    row3.length === 1 && row3[0].wh === "HTTP 500", "wh=" + JSON.stringify(row3.map(x => x.wh)));
-  reply = 200;
+  chk("★ N363：失败那天的投递结果也**记进台账**（`wh` 带 HTTP 500 与次数）—— 不记的话健康面只能数条数，把「没发出去」说成「已推 3 条」",
+    row3.length === 1 && /^HTTP 500/.test(String(row3[0].wh)) && /重试 2 次/.test(String(row3[0].wh)), "wh=" + JSON.stringify(row3.map(x => x.wh)));
+  /* 桩：前两次 500、第三次 200 —— 这一次**必须发出去**（这正是重试的用处） */
+  let n3 = 0;
+  const oldReply = reply;
+  srv.removeAllListeners("request");
+  srv.on("request", (rq, rs) => { let b = ""; rq.setEncoding("utf8"); rq.on("data", c => b += c);
+    rq.on("end", () => { n3++; seen.push({ m: rq.method, p: String(rq.url || ""), ct: String(rq.headers["content-type"] || ""), body: b });
+      rs.writeHead(n3 < 3 ? 500 : 200, { "Content-Type": "application/json" }); rs.end('{"errno":0}'); }); });
+  SR.update(tmp2, rowOf("2026-10-04", PX3));
+  const c1 = mark();
+  const C2 = await runOnce("c2");
+  const row4 = (logOf().items || []).filter(x => x.code === "2026-10-04");
+  chk("★ N363：桩 **500 两次后成功** ⇒ 当天那一条**真的发出去了**（`webhook` 以 ok 开头、带「重试 2 次」），台账 `wh` 同样",
+    mark() - c1 === 3 && !!C2.json && /^ok/.test(String(C2.json.webhook || "")) && /重试 2 次/.test(String(C2.json.webhook || "")) &&
+    row4.length === 1 && /^ok/.test(String(row4[0].wh)), "尝试 " + (mark() - c1) + " 次 · webhook=" + (C2.json && C2.json.webhook) + " · wh=" + JSON.stringify(row4.map(x => x.wh)));
+  reply = oldReply;
+  const d0 = mark();
   const D = await runOnce("d");
-  chk("★ N347（现状，有意钉住）：webhook 恢复后**也不补推**那一天 —— 桩仍只有 2 次 POST（采集端按「日志里有这个交易日」判推过了）⇒ 「要不要让失败可重试」要先裁决，见本节抬头",
-    seen.length === 2 && !!D.json && D.json.fresh === 0, "POST " + seen.length + " 次 · fresh=" + (D.json && D.json.fresh));
+  chk("★ N363（有意钉住）：**跨日不补推** —— 失败那天在后续评估里仍按「日志里有这个交易日」判推过了（当天那次已经重试到底）",
+    mark() - d0 === 0 && !!D.json && D.json.fresh === 0, "POST " + (mark() - d0) + " 次 · fresh=" + (D.json && D.json.fresh));
   /* ★ N349：**股票上下文失败不许连坐另外三条通道**。文件头、`CHANNEL` 注释、步骤表的 `why` 都写着
    *   「侧别/期货/连榜**不属于股票通道**」「前面任何一步失败都不该阻断推送」，而 `run()` 原来是
    *   `if (r.error) return { error }` ⇒ `market_latest.json` 一缺，当晚**一条都发不出去**。
@@ -241,6 +263,7 @@ const section5 = (async function () {
   const tmp4 = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-side-nostock-"));
   SR.update(tmp4, { asOf: "2026-10-09", turns: [{ code: "600641", name: "先导基电", limitHint: 12.34 }],
     rightSide: [], rightSelect: [], counts: { turn: 1 } });
+  const e0 = mark();                                    /* ⚠ 要在这次跑之前取——POST 发生在子进程里 */
   const E = await new Promise((resolve) => {
     const f = path.join(tmp4, "chain.txt"), fd = fs.openSync(f, "w");
     const env = Object.assign({}, process.env, { DSH_DATA_DIR: tmp4, ALERT_WEBHOOK: url, ALERT_FUT: "0" });
@@ -250,10 +273,10 @@ const section5 = (async function () {
     const kill = setTimeout(() => { try { ch.kill(); } catch (e) { } }, 60000);
     ch.on("exit", (code) => { clearTimeout(kill); fs.closeSync(fd); resolve({ code: code, txt: fs.readFileSync(f, "utf8") }); });
   });
-  const body4 = (seen.length === 3) ? JSON.parse(seen[2].body) : {};
+  const body4 = JSON.parse(seen[seen.length - 1].body);
   chk("★ N349：股票上下文读不出来（数据根里没有 `market_latest.json`）时，侧别信号**照样发得出去** —— 桩收到 POST，内容就是那条低位转折汇总（含预挂限价）",
-    seen.length === 3 && /先导基电\(600641\) 挂12\.34/.test(body4.desp || "") && /^📈 看板机会 1 条/.test(body4.title || ""),
-    "POST " + seen.length + " 次 · 标题=" + (body4.title || "(无)") + " · desp=" + String(body4.desp || "").slice(0, 60));
+    mark() - e0 === 1 && /先导基电\(600641\) 挂12\.34/.test(body4.desp || "") && /^📈 看板机会 1 条/.test(body4.title || ""),
+    "POST " + (mark() - e0) + " 次 · 标题=" + (body4.title || "(无)") + " · desp=" + String(body4.desp || "").slice(0, 60));
   chk("★ N349：失败**照样如实报**（不静默）：这一步记 `error`、链退出码非 0，而产物已落盘 —— 「失败看得见」与「该发的发出去了」两件事都要成立",
     E.code !== 0 && /market_latest\.json/.test(E.txt) && fs.existsSync(path.join(tmp4, "alerts_log.json")),
     "退出码=" + E.code + " · 输出提到 market_latest.json=" + /market_latest\.json/.test(E.txt));

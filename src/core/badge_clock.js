@@ -83,7 +83,9 @@ function pushState(dir, now) {
     out.sentForPanel = day.length;
     /* ★ N347：这一天的**投递结果**（`wh` 由 `alerts_server.run` 在投递之后写进台账）。
      *   ⚠ 老记录没有 `wh` ⇒ 算「不知道」，**不猜**：照旧按"已推"报，不许凭空报失败（缺就不猜，与其它字段同一条纪律）。 */
-    const bad = day.filter(x => x.wh && x.wh !== "ok");
+    /* ★ N363：判"失败"要认**前缀** —— 有界重试成功后 `wh` 是 `"ok（重试 2 次）"`（成功！），
+     *   拿 `!== "ok"` 去比会把它算成失败 ⇒ 面板反过来误报「投递失败」。失败只认不以 ok 开头的。 */
+    const bad = day.filter(x => x.wh && !/^ok/.test(x.wh));
     out.failedForPanel = bad.length;
     out.whForPanel = bad.length ? String(bad[0].wh) : "";
   } catch (e) { /* 日志读不到/不存在 ⇒ 一条都没推过（下面按「没推」判，不假装成功） */ }
@@ -140,24 +142,27 @@ function pushItems(s, barsLast) {
   return [{ level: "warn", text: tag + "：**一条都没推出去** ⇒ 查 ALERT_SIDE=0？还是 webhook（`<数据根>/.alert_webhook`）失效 —— 面板有名单而用户收不到，正是「我都没有买到」的那一类故障" }];
 }
 
-/* ── ★ N362：资金流「搬移口径」的体检（连续资金流 / 选股的资金项会不会因此为空）────────────
- * 为什么要有它：`snapshot_core` 早就写下了 `carriedFlow`（逐日存档里 N 行资金流是**搬移**来的）与逐只的
- *   `mainFlowCarriedFrom`，但**没有任何消费者读它** —— 与当年 `boardsStale` 一模一样的「光打标没人读 = 没有」。
- * 代价实测（2026-10-02）：资金流自 09-24 起被搬移（09-29 / 09-30 是 **929/929 行**），`flowStreak` 按规矩
- *   **不跨 partial 日拼连涨** ⇒ 连续资金流两类信号**全市场 0 只**；`picks_engine` 里「连续净流入 +3 分（满分 50）」
- *   最后一次发出去是 **2026-09-23**（74 天台账里出现过 36 天）⇒ 这几天的选股是**没有那一项**在排序的。
- * ⚠ `history_backfill --flow-gap` **补不了它**：那个模式只认「mainFlow 为空」的缺口，而搬移行是**非空**的。
- * ⚠ 休市日（`nonTrade`）的搬移是**正常**的 ⇒ 必须跳过它们再找"最近一个**交易日**的存档"，否则天天误报。 */
+/* ── ★ N362/N363：资金流「这一格今天能不能算」的体检 ─────────────────────────────
+ * ⚠ N362 的第一版**判错了**（当日也写了"搬移口径 = 陈旧"）：`carriedFlow` 的语义是**同一交易日更早那份快照**的
+ *   同日累计值继承（`snapshot_core` 的"同日继承"，**跨日继承被明文禁止**）—— 值仍然有效，**不是**陈旧。
+ *   实测：09-29 与 09-30 逐只对拍只有 **2/929** 相同（若真是跨日搬移应当几乎全同）⇒ 第一版那条是**假 warn**
+ *   （`snapshot_core` 里 N249 的注释早就点过这个坑："环路报了个假 warn"）。
+ * 现在只报**真缺口**：最近一个**交易日**的存档里 `mainFlow` 为空的行数占比 —— `flowStreak` 遇 null **就停**
+ *   （不跨缺口硬拼），所以缺口大就意味着「连续净流入/净流出」与选股打分里那 +3 分都算不出来；
+ *   补法是数据侧 `node src/server/history_backfill.js --flow-gap`（它只补 `mainFlow` 为空的缺口）。
+ * ⚠ 休市日的快照不算"最近一个交易日"（它的资金流是同一交易日更早那份 ⇒ 拿来数会把同一天算两遍）。 */
 function flowState(dir) {
-  const out = { date: null, carried: null, count: null, src: null, error: null };
+  const out = { date: null, count: null, nulls: null, carried: null, src: null, error: null };
   try {
     const hd = path.join(dir, "history");
     const files = fs.readdirSync(hd).filter(f => /^\d{8}\.json$/.test(f)).sort().reverse();
     for (const f of files.slice(0, 8)) {
       const j = JSON.parse(fs.readFileSync(path.join(hd, f), "utf8"));
-      if (j.nonTrade) continue;                       /* 休市日的搬移正常 ⇒ 跳过它，找最近一个交易日 */
+      if (j.nonTrade === true || String(j.partialReason || "").indexOf("非交易日") >= 0) continue;
+      const rows = Object.keys(j.stocks || {});
       out.date = String(j.date || f.replace(/\.json$/, ""));
-      out.count = j.count != null ? j.count : null;
+      out.count = rows.length;
+      out.nulls = rows.filter(c => !j.stocks[c] || j.stocks[c].mainFlow == null).length;
       out.carried = j.carriedFlow != null ? j.carriedFlow : 0;
       const s = j.flowSources || {};
       out.src = "eastmoney " + (s.eastmoney || 0) + " / sina " + (s.sina || 0) + " / none " + (s.none || 0);
@@ -166,15 +171,15 @@ function flowState(dir) {
   } catch (e) { out.error = e.message; }
   return out;
 }
-/* 纯函数：把上面那份状态翻成健康项。没有搬移行 / 读不出来 ⇒ **空数组**（不扰既有项数） */
+/* 纯函数：缺口不大就**一条都不出**（缺就不猜、也不扰既有项数）。真实缺口（≥20%）才判 warn。 */
 function flowItems(s) {
-  if (!s || s.error || !s.date || !(s.carried > 0)) return [];
-  const pct = s.count ? Math.round(s.carried / s.count * 100) : null;
-  return [{ level: "warn", text: "资金流是**搬移口径**（" + s.date + "）：最近一个交易日的资金流有 **" + s.carried +
-    (s.count ? "/" + s.count : "") + "** 行是搬移来的" + (pct != null ? "（" + pct + "%）" : "") + "，字段来源计数 " + s.src +
-    "（搬移行按**原始来源**记，别当成「这次是新抓的」）" +
-    " ⇒ 按规矩**不跨这些日子拼连涨**，所以「连续净流入/净流出」两类信号**全市场为空**，选股打分里那 +3 分（满分 50）也没发出去。" +
-    "⚠ `history_backfill --flow-gap` **补不了**（它只认 `mainFlow` 为空的缺口，搬移行是非空的）—— 要恢复得出上游的活水" }];
+  if (!s || s.error || !s.date || !(s.count > 0) || !(s.nulls > 0)) return [];
+  const pct = s.nulls / s.count;
+  if (pct < 0.2) return [];
+  return [{ level: "warn", text: "最近一个交易日（" + s.date + "）的资金流缺 **" + s.nulls + "/" + s.count + "** 行（" +
+    Math.round(pct * 100) + "%）：`flowStreak` 遇 `mainFlow=null` **就停**（不跨缺口硬拼）⇒「连续净流入/净流出」会在这些票上断掉，" +
+    "选股打分里那 +3 分（满分 50）也发不出去。补法是**数据侧**：`node src/server/history_backfill.js --flow-gap`（它只补 `mainFlow` 为空的缺口）。" +
+    "⚠ 同日继承的 " + (s.carried == null ? 0 : s.carried) + " 行**不是**缺口（同一交易日更早那份的累计值，仍有效）" }];
 }
 
 /* 把上面那两条并进 `/api/health` 的总结论。**判级顺序与 headline 形状与 `snapshot_health.assess`
