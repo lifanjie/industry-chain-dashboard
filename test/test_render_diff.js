@@ -546,7 +546,7 @@ const chk = (label, cond, extra) => {
     await ev('setPreset("infra"); 1');
     await sleep(900);
     /* ★ 自动「放出来」：本套件用的是全新浏览器 profile（localStorage 空）⇒ 版本键 `dsh_watch_release`
-     *   没设过，页面 load 时应当已经**自动**把 32 条链的备选池写进各自的自选。
+     *   没设过，页面 load 时应当已经**自动**把 33 条链的备选池写进各自的自选。
      *   这里先量它（在手动 resetWatch 之前），证明"不用点任何按钮也看得见"。 */
     const auto = JSON.parse(await ev(`JSON.stringify({
       rows: document.querySelectorAll('#tbody tr.stock').length,
@@ -582,7 +582,7 @@ const chk = (label, cond, extra) => {
       "行数 " + before + " → " + after + "（期望 " + meta.n + "）；含金螳螂=" + detail.jin + "；自选计数=" + detail.wcnt);
     chk("加入后备选列清空 + 按钮变「已全部加入」", detail.poolEmpty === true && detail.labelNow === "已全部加入", detail.labelNow);
     chk("「恢复默认」能一键退回（放出来这件事不留一次性状态）", back === meta.def, back + " 行（期望 " + meta.def + "）");
-    /* 32 条链一起放：写的是各链自己的 `dsh_watch_<k>`（经 `LS` 包装 ⇒ 真实键 `dsh:<user>:dsh_watch_<k>`）。
+    /* 33 条链一起放：写的是各链自己的 `dsh_watch_<k>`（经 `LS` 包装 ⇒ 真实键 `dsh:<user>:dsh_watch_<k>`）。
      * ⚠ 必须用页面的 `LS.getItem` 读；直接读 localStorage 拿到 null（命名空间在 dashboard_boot.js 里）。 */
     const chains = JSON.parse(await ev(`(function () {
       watchAddAllChains();
@@ -590,7 +590,7 @@ const chk = (label, cond, extra) => {
       ks.forEach(function (k) { try { var v = JSON.parse(LS.getItem('dsh_watch_' + k) || '[]'); if (v.length !== PRESETS[k].stocks.length) miss.push(k); } catch (e) { miss.push(k); } });
       return JSON.stringify({ chains: ks.length, miss: miss, rowsNow: document.querySelectorAll('#tbody tr.stock').length, cur: state.preset });
     })()`));
-    chk("「🌐 全部链」把 32 条产业链的备选池都写进各自的自选（经 LS 命名空间）", chains.chains >= 30 && chains.miss.length === 0,
+    chk("「🌐 全部链」把 33 条产业链的备选池都写进各自的自选（经 LS 命名空间）", chains.chains >= 30 && chains.miss.length === 0,
       chains.chains + " 条链，缺 " + chains.miss.length + " 条；当前链行数 " + chains.rowsNow);
     /* 收拾干净：当前链回默认、预设切回本套件的 PRESET。 */
     await ev("resetWatch(); 1");

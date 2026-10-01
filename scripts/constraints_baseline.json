@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-01T01:49:51",
-  "reason": "N325 休市态上屏：public/js/render_table.js + mobile_app.js 徽章改读 /api/health 的 session（节假日休市）、dashboard_app.js 回填后立即重画 ⇒ SHELL 内容变、CACHE v66→v67（只同步壳指纹，未放宽任何棘轮）",
+  "updatedAt": "2026-10-01T02:22:35",
+  "reason": "N326 新增 mlcc 链（33 套/1122 条/941 只）：两页 tooltip 与 render_table 日志里的「32 条链」改成 33 ⇒ SHELL 内容变、CACHE v67→v68（只同步壳指纹与文档数字，未放宽棘轮）",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v67",
-    "digest": "ddc1773a2c6b",
+    "cache": "dsh-shell-v68",
+    "digest": "7207048b892b",
     "count": 41,
     "unresolved": [
       "m"
@@ -26,8 +26,8 @@
       "us_data.js"
     ],
     "files": {
-      "mobile.html": "758ebd3fd120",
-      "storage_dashboard.html": "4aeb8694b74e",
+      "mobile.html": "0d854d47d524",
+      "storage_dashboard.html": "4efc7c11209b",
       "dashboard.css": "f3be883efb19",
       "mobile.css": "e4c89e2632a1",
       "auth.css": "fe9f99f81ffb",
@@ -45,7 +45,7 @@
       "cyq_view.js": "88c81c15fba5",
       "positions.js": "46c10b8f2de5",
       "signals_view.js": "ab7c2a346113",
-      "render_table.js": "386cd57c1c65",
+      "render_table.js": "270c2e5a0375",
       "picks_view.js": "68ffaaed1241",
       "futures_core.js": "0b878e145dd2",
       "futures_view.js": "06a0d53a41ca",
@@ -133,7 +133,7 @@
       "test_ai.js": 99,
       "test_archive_park.js": 60,
       "test_auth.js": 125,
-      "test_badge_clock.js": 69,
+      "test_badge_clock.js": 72,
       "test_constraints.js": 101,
       "test_cyq.js": 223,
       "test_dashboard.js": 577,

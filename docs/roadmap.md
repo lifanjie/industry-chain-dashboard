@@ -1012,3 +1012,63 @@ O5 把四个**已预注册**的规则候选（`pmom`·`auto/mr1/mom14`·中线 `
 - 长假里**启动快照**仍会各写一份 `history/2026MMDD.json`（非交易日快照，标 `nonTrade`）—— 这是**有意保留**的旧行为：
   改按交易日命名反而会覆盖节前那份做过资金流回填的存档（`saveResult` 里 `preOpen` 那段的教训）。
 
+## 五百二十、新增「📦 MLCC/被动元件」链（33 套 / 1122 条 / 941 只）+ 补齐全链数据（N326）（2026-10-01）
+
+**触发**：用户指令「补充MLCC相关的股票」（三个范围决定由用户拍板：新建链 / 改「32 条链」文案并升 CACHE / 数据补到 picks 那一档）。
+
+**① 名单怎么定的（可复核）**
+
+- 先查现池：32 套 / 1106 条 / 929 只，**没有** MLCC 或被动元件链；候选里 火炬电子 603678 / 鸿远电子 603267 / 宏达电子 300726（`defense` 军工电子）、
+  国瓷材料 300285（`chem` 新材料）**已在池** ⇒ 走**跨链复用**（链可以共享代码，如 联瑞新材在 3 条链里）。
+- 用仓里同一份行情源逐只核**代码 + 当前简称**（`tools/name_audit.js` 的源与解码：腾讯 `qt.gtimg.cn`，GBK）：
+  18 个候选全部答到名字；**300460 现在叫「ST惠伦」**（原惠伦晶体）⇒ 剔除；600330 天通股份属磁材/压电晶体、不是 MLCC 主链 ⇒ 不纳入。
+- 最终 **16 条（净新增 12 只 ⇒ 941 只）**：MLCC 制造 6（三环集团 300408 · 风华高科 000636 · 火炬电子 603678 · 鸿远电子 603267 ·
+  宏达电子 300726 · 达利凯普 301566）· 上游粉体/耗材 3（国瓷材料 300285 · 博迁新材 605376 · 洁美科技 002859）·
+  电容(铝电解/薄膜) 4（艾华集团 603989 · 江海股份 002484 · 法拉电子 600563 · 铜峰电子 600237）·
+  电感/晶振 3（顺络电子 002138 · 麦捷科技 300319 · 泰晶科技 603738）。
+  ⚠ 每条 `note` 只写**业务与产业链位置**（定性），**不编营收/净利数字** —— 没当场核过的数不进池子。
+- 实测（`node -e` 直读 `presets.js`）：**33 套 / 1122 条 / 941 只唯一代码**；链内无重复代码、seg 全在 `segOrder` 内、`def:true` 16/16（首次加载即自选可见）。
+
+**② 数据补齐（只走既有生成器，**没手改 `data/`**）**
+
+- `node --expose-gc --max-old-space-size=8192 src/server/close_chain.js --only=character,bars,cyq,picks --refetch`
+  ⇒ **498.6s / 成功 4 / 跳过 0 / 失败 0**：`bars` 941 只（腾讯 940、失败 1 合并旧缓存）· `cyq` 覆盖 **940/941**、
+  `CYQ_CHAINS.mlcc={n:16,pool:16,w:3.2,k90:11.85,tw5:-48.5,conv:15,div:1,deep:13,band:"深度套牢",enough:1}` · `picks` 395.1s。
+- 覆盖判据（`test_dashboard` §2「每个源缺 ≤2 只」）当场抓出四处没吃到新代码，逐个用生成器补：
+  `character_fetch.js`（K线版主口径：941 成功、942 条带 s30）· `close_chain --only=events --refetch`（940/941）·
+  `node src/fetch/fetch_fin.js --apply`（fin/h1 **928 → 940**，新增 13）· `node src/server/snapshot.js`
+  （东财连续 6 批连接层失败 ⇒ **止损降级腾讯**，补回 **941 只**、`date=2026-09-30`、`dateSrc=quote`）。
+- ⚠ **两个坑（都不是"过门"而是真会漏数据）**：
+  ① 链里的 `character` 步骤是 **history 版**（只补 hs/hd），主口径三窗口在 `character_fetch.js`（**不在链里**）⇒ 新代码要单独跑它；
+     而 `character_fetch` 会**整文件重写** `character_data.js`，把 history 版的 hs/hd 冲掉 ⇒ 必须**再按链内顺序跑一次** `character`（实测：hs/hd 929 · s30 942）。
+  ② 先跑的 picks 用的是**残缺输入**（那时新代码没有 fin/character/快照）⇒ 包只有 **171,242 B**；补完输入**重跑 picks** 得 **222,924 B**
+     （预算 229,376 B ⇒ 余量 6,452 B）。**包变小不等于省了**，是候选被质量门槛刷掉了 —— 这一步不能省。
+- 覆盖终值：`character 941/941 · events 940/941 · fin 940/941 · snapshot 941/941 · daily_bars/cyq 941/941`（缺的那只是 `000627` 天茂集团，停牌/退市，属既有缺口）。
+  新链已进 `picks_data.leftside.pool/poolSelect`（605376 博迁新材、002484 江海股份）。
+
+**③ 门禁抓到的另一件真事：`history/20261001.json` 没被标成非交易日快照**
+
+- 第二轮 `npm run check` 只剩 1 红：`test_loop_calendar` §N13「23 天存档的 `nonTrade` 与日历逐日一致」点名 **`20261001.json`**。
+  根因是**数据侧时序**、不是代码：休市日 02:03 服务启动快照先写了这份存档（未标记），而当时 `DATES_LONG` 的 `gen` 还停在 09-30
+  ⇒ `isTradingDay("2026-10-01")` 返回 `null`（判不了 ⇒ N13 跳过它）；**本轮 bars 重跑把 `gen` 推到 10-01** ⇒ 判据变成 `false`
+  ⇒ 恰好照出"这份存档没正名"。
+- 修法 = **既有生成器的自愈路径**：`node src/server/history_backfill.js --flow-gap --days 3`（先 `--dry` 看计划：3 份存档、`20261001` 缺 1 只资金流）
+  ⇒ 该文件经 `writeCoverage(..., {nonTrade:true})` 正名为 `nonTrade:true / partial:true / partialReason:"非交易日快照（周末/节假日）…"`；
+  `test_loop_calendar` **✓80**。（缺的那 1 只补不上：`000627` 停牌/退市。）
+
+**④ 前端登记与文案**：「32 条链」是**写死的字面量**（两页 tooltip + `render_table.js` 的日志/注释 + `test_render_diff.js` 的注释与标签）⇒ 全改 33；
+`public/sw.js` CACHE **v67 → v68** 并跑 `npm run constraints:update --reason=…`（壳指纹 `7207048b892b`，**用户同意**，未放宽棘轮）。
+可核数字同步：`docs/deploy.md`（32 套/1106 条/929 只 → **33/1122/941**，并记新增链的段位构成）与 `AGENTS.md` 三处（ⓕ 的 claim 行 / 全池条数 / 33 条链）。
+`data/picks_data.js` 是**未跟踪**数据文件（gitignored）⇒ 比不了 diff，只能靠包内结构与套件判据。
+
+**⑤ 判据命令**：`npm run check`（**exit 0**，含 `assert_counts` 运行期棘轮）· `node test/test_picks.js --fast`（✓292）·
+本轮另跑**全套** `node --max-old-space-size=8192 test/test_picks.js` ⇒ **✓752 / ✗0**（含 §11 的 224 KB 预算与 HEAVY 小节；新池没有打穿任何断言）·
+看数据的三个套件复跑：`test_dashboard` **✓542** · `test_badge_clock` **✓58** · `test_cyq` **✓198** ·
+服务端返回与磁盘**逐字节一致**（`presets.js` 147,564 B · `picks_data.js` 222,924 B · `night_data.js` 92,821 B · `daily_bars.js` 515,022 B）·
+`node scripts/constraints.js --check`（文档数字 18 条全过）· `node src/server/close_chain.js --only=picks,leftside --refetch` 之后必须**同步重算 `night_core.js`**
+（否则 `test_badge_clock` §2 的「选股榜与作战单逐字相同」会红 —— 它正是这么抓到本轮那次不同步的）。
+
+**⑥ 还剩什么**：`events`/`fin` 各缺 1 只（`000627`，既有缺口，在"缺 ≤2"判据内）· 长假里 `night_data.js` 只在 22:00 由服务端生成（本轮手动补跑了一次；下一档自动在今晚 22:00）·
+`trading_days.nonTradeOf` 仍不认休市表（见 §五百一十九 ⑤，本轮 N13 那件事走的是 `history_backfill` 的自愈路径，没动它）。
+
+
