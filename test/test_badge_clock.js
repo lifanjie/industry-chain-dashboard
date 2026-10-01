@@ -541,6 +541,80 @@ section("13. 左侧复盘入口（`leftside_watch.js --verify`）的注入面必
     "byH[5]=" + JSON.stringify(okv && okv.byH && okv.byH[5]));
 })();
 
+section("14. 侧别通道「近 N 日留痕」（★ N342）：产物、去重、裁剪、原子写，以及两个消费者真的接上了");
+(function () {
+  /* 全部用**临时目录 + 合成面板**：与 `DATA` 的实际内容无关 ⇒ 三态项数恒定（不靠 skipCheck 遮） */
+  const srcOf = rel => fs.readFileSync(path.join(ROOT, rel), "utf8");
+  const SR = require(path.join(ROOT, "src", "core", "side_recent.js"));
+  const tmp = fs.mkdtempSync(path.join(require("os").tmpdir(), "dsh-sr-"));
+  const f = path.join(tmp, SR.FILE);
+  const mk = (d, turn, right, sel) => ({ asOf: d, counts: { turn: turn.length },
+    turns: turn.map(c => ({ code: c, name: "T" + c })), rightSide: right.map(c => ({ code: c, name: "R" + c })),
+    rightSelect: sel.map(c => ({ code: c, name: "S" + c })) });
+  const empty = SR.read(tmp);
+  chk("★ N342：产物缺失 ⇒ 读成「还没有留痕」（`days: []`、不抛）—— 新部署 / 收盘链还没跑过是**正常态**，不是错误",
+    empty.days.length === 0 && empty.keep === SR.KEEP && empty.gen === null, JSON.stringify(empty).slice(0, 56));
+  const first = SR.update(tmp, mk("2026-09-30", ["600641"], ["300684"], []));
+  chk("★ N342：`update` 用生产面板的输出记当天一行（代码 + 名称随行存），并**原子落盘**（不留 .tmp）",
+    first.length === 1 && first[0].date === "2026-09-30" && first[0].turn[0].c === "600641" && first[0].turn[0].n === "T600641" &&
+    fs.existsSync(f) && !fs.existsSync(f + ".tmp"), JSON.stringify(first[0]).slice(0, 76));
+  const again = SR.update(tmp, mk("2026-09-30", ["600641", "002913"], [], []));
+  chk("★ N342：同一天重复跑（链重试 / CLI 手动跑 / 快照补跑）⇒ **覆盖**那一行，不追加 —— 否则留痕会凭空多出交易日",
+    again.length === 1 && again[0].turn.length === 2, "行数 " + again.length + " · turn " + again[0].turn.length);
+  for (let i = 1; i <= 12; i++) SR.update(tmp, mk("2026-08-" + pad(i), ["60000" + i], [], []));
+  const r = SR.read(tmp);
+  chk("★ N342：只留最近 " + SR.KEEP + " 行，且保留的是**最新**那批（旧的先出局）",
+    r.days.length === SR.KEEP && r.days[r.days.length - 1].date === "2026-09-30" && r.days[0].date === "2026-08-04",
+    "天数 " + r.days.length + " · " + r.days[0].date + " → " + r.days[r.days.length - 1].date);
+  const before = fs.readFileSync(f, "utf8");
+  const bads = [null, { error: "x" }, { turns: [] }, { asOf: "" }, { asOf: "not-a-date" }];
+  chk("★ N342 负向：判不了就**不写**（无 out / 带 error / 没 asOf / asOf 不是 `YYYY-MM-DD`）—— 宁可少一行，也不拿墙钟日期冒充交易日；文件内容一字未动",
+    bads.every(b => SR.update(tmp, b) === null) && fs.readFileSync(f, "utf8") === before, "试了 " + bads.length + " 种");
+  fs.writeFileSync(f, "{坏 JSON");
+  chk("★ N342 负向：坏 JSON ⇒ 读成「还没有留痕」而不是抛（展示用的附加物不该把弹窗/健康面拖红）",
+    SR.read(tmp).days.length === 0 && SR.read(tmp).days.length === 0);
+  fs.rmSync(f, { force: true });
+  SR.update(tmp, Object.assign(mk("2026-09-29", ["600641"], [], []),
+    { pool: new Array(500).fill(0).map((_, i) => ({ code: "9" + pad(i), name: "P" })) }));
+  const row = SR.read(tmp).days[0];
+  chk("★ N342：留痕只记 🎯低位转折 / 🚀强势回踩 / ⭐精选 三类，**不含**低位观察池（注入 500 只也不写）—— 实测 09-18 那天预告 101 只（包的 top-30 只留 30）、池子 500+ ⇒ 写池子会把产物撑成另一个数量级",
+    row.turn.length === 1 && row.pool === undefined && Object.keys(row).sort().join(",") === "date,right,select,turn",
+    "字段 " + Object.keys(row).sort().join(","));
+  /* 静态锁（与 N326「两个写入方都真的调了它」同一套路）：生产路径与只读路由都要真的接上 */
+  const sbc = srcOf("src/core/picks_build.js"), sv = srcOf("server.js");
+  chk("★ N342 静态：收盘链算完左侧面板**真的**记了一笔（`picks_build` → `side_recent.update`），且传的是**未裁剪**的 LSout（`trim` 只留 top 30，普涨日会截掉真实规模）",
+    /const LSout = LS\.compute\(ctx\)/.test(sbc) && /require\("\.\/side_recent\.js"\)\.update\(o\.dir \|\| DIR, LSout\)/.test(sbc),
+    "LSout=" + /const LSout = LS\.compute\(ctx\)/.test(sbc) + " update=" + /side_recent\.js"\)\.update\(o\.dir/.test(sbc));
+  chk("★ N342 静态：`/api/side-history` 只读路由 + 非 GET 退 405（与 `/api/health` 同一套闸门写法）",
+    /p === "\/api\/side-history" && req\.method !== "GET"/.test(sv) && /if \(p === "\/api\/side-history"\) \{/.test(sv),
+    "server.js：路由与 405 闸门都在");
+  /* 界面这一半：块本身四态渲染（纯函数，合成数据 ⇒ 与本机数据无关）+ 门控与接线（静态） */
+  const pvSrc = srcOf("public/js/picks_view.js"), psvSrc = srcOf("public/js/picks_side_view.js");
+  const sb = {}; sb.window = sb;
+  sb.document = { readyState: "complete", getElementById: () => null,
+    createElement: () => ({ innerHTML: "", style: {}, appendChild() { }, addEventListener() { }, firstElementChild: null }),
+    head: { appendChild() { } }, addEventListener() { } };
+  sb.esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  sb.fmt = (v, d, sg) => (v == null || isNaN(v)) ? "\u2014" : (sg && v > 0 ? "+" : "") + Number(v).toFixed(d == null ? 2 : d);
+  sb.cls = v => v > 0.0001 ? "up" : (v < -0.0001 ? "down" : "flat");
+  vm.createContext(sb);
+  ["picks_side_view.js", "picks_view.js"].forEach(f => vm.runInContext(fs.readFileSync(path.join(ROOT, "public", "js", f), "utf8"), sb));
+  const blk = sb.pkRecentBlock;
+  const row1 = { date: "2026-09-30", turn: [{ c: "600641", n: "先导基电" }], right: [{ c: "002913", n: "奥士康" }], select: [] };
+  chk("★ N342 界面：留痕块四态都给出正确文案（加载中 / 空 / 有数据 / 取数失败），且**名称随行显示**（不再让消费者反查代码→名称）",
+    typeof blk === "function" && /正在加载/.test(blk(null)) && /还没有留痕/.test(blk({ days: [] })) &&
+    /先导基电/.test(blk({ days: [row1] })) && /奥士康/.test(blk({ days: [row1] })) &&
+    /取不到/.test(blk({ days: [], error: "取不到近 N 日留痕：HTTP 401" })), "四态文案齐");
+  chk("★ N342 界面：块受 `pick(\"recent\")` 门控（只显示那一块时不白渲染），且实现**只有一份**（在手 `picks_side_view.js`，`picks_view.js` 不复制）",
+    /if \(pick\("recent"\)\) h \+= '<div id="pkRecentBox">'/.test(pvSrc) &&
+    !/function pkRecentBlock/.test(pvSrc) && /function pkRecentBlock/.test(psvSrc),
+    "picks_view 只调用 · picks_side_view 提供实现");
+  chk("★ N342 界面：取数走 `/api/side-history`（动态小产物走 API ⇒ 不必在 STATIC_ALLOW / sw / pack 四处登记），且导出 `window.loadSideHistory`",
+    /fetch\("\/api\/side-history", \{ credentials: "same-origin" \}\)/.test(pvSrc) && /window\.loadSideHistory = loadSideHistory/.test(pvSrc),
+    "URL + 导出都在");
+  fs.rmSync(tmp, { recursive: true, force: true });
+})();
+
 console.log("\n" + "=".repeat(56));
 console.log(fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 全部通过（" + pass + " 项）");
 if (fail) { console.log("失败项：\n  - " + failures.join("\n  - ")); process.exit(1); }

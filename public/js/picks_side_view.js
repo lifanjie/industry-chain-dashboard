@@ -292,3 +292,40 @@ function pkRightsideBlock(L) {
   }
   return h;
 }
+
+/* ============================================================================
+ * 🕒 近 10 日信号留痕（★ N342）—— 数据来自 `GET /api/side-history`
+ *   产物 = `<数据根>/side_recent.json`，唯一实现在 `src/core/side_recent.js`。
+ *
+ * 为什么要有这一块（用户目标实测，2026-10-01）：用户点名的 7 只「近期大涨却没买到」的票，
+ *   逐日回放显示**全都亮过**信号；漏的不是"发现"，是**留痕** —— 面板每天重算并覆盖
+ *   `leftside_watch.json`、只留当天名单，而 🚀强势回踩 每只只亮 2~7 天、🎯低位转折 只亮 1 天
+ *   （61 个交易日窗口实测）⇒ 亮完即消失，当天没看就永久错过、事后也查不到"哪天亮过"。
+ *   这一块把那几天**留在页面上**（补看也可用 `node tools/side_history.js --days=60`）。
+ * ⚠ 它只**陈列**：不改判定、不排序、不参与选股 —— 阈值/形态要改一律走 `gate_candidates` 预注册。
+ * ⚠ 名称随行存（`side_recent` 里存了 `n`）⇒ 这里**不再**复制一份"代码→名称"的真相源。
+ * ==========================================================================*/
+function pkRecentBlock(data) {
+  var head = '<div class="sec pkBig">🕒 近 10 日信号留痕：这几张名单只亮一两天，别指望明天还在</div>';
+  if (!data) return head + '<div class="pkhd why">正在加载（/api/side-history）…</div>';
+  if (data.error) return head + '<div class="pkhd"><span class="down">' + esc(data.error) + "</span></div>";
+  var days = (data.days || []).slice();
+  if (!days.length) {
+    return head + '<div class="fempty">还没有留痕：收盘链跑过一次之后才会有' +
+      '（也可 `node tools/side_history.js --write --days=10` 补）</div>';
+  }
+  var h = head + '<div class="pkhd why">每个交易日一行 · 最近 <b>' + days.length + '</b> 天（最新在最上）· ' +
+    "与自己比对：面板当天显示的正是这份名单的末行 · 未另算超额（那是 `leftside_watch --verify` 的口径）</div>";
+  h += "<table><tr><th>交易日</th><th>🎯低位转折</th><th>🚀强势回踩</th><th>⭐精选</th></tr>";
+  days.reverse().forEach(function (d) {
+    var cell = function (a) {
+      if (!a || !a.length) return '<td class="why">—</td>';
+      return "<td>" + a.map(function (x) { return esc((x.n ? x.n + " " : "") + x.c); }).join("、") + "</td>";
+    };
+    h += '<tr><td><b>' + esc(d.date) + "</b></td>" + cell(d.turn) + cell(d.right) + cell(d.select) + "</tr>";
+  });
+  h += "</table>";
+  h += '<div class="pkhd why">⚠ 这是**历史触发记录**，不是"今天该买"：同一窗口里通道的**全样本**原始收益并不为正，' +
+    "别用自己点名的那几只（幸存者样本）反推通道有效 —— 逐笔数字见研究区的三策略对照。</div>";
+  return h;
+}

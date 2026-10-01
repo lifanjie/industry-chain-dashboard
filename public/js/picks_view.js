@@ -225,6 +225,11 @@ function renderPicksModal() {
     var nb = document.getElementById("pkNightBox");
     if (nb) nb.innerHTML = pkNightBlock();
   });
+  /* 近 10 日留痕同理（★ N342）：同样是独立取数，同样只重绘自己那一块 */
+  if (pkFocus === "all" || pkFocus === "recent") loadSideHistory(function () {
+    var rb = document.getElementById("pkRecentBox");
+    if (rb) rb.innerHTML = pkRecentBlock(pkRecent);
+  });
 }
 
 function pkPct(v) { return v == null ? "—" : (v > 0 ? "+" : "") + fmt(v, 2) + "%"; }
@@ -338,6 +343,9 @@ function picksHtml(P, focus) {
   /* 🌅 左侧交易方案 与 🚀 右侧「强势回踩」：**两个**出手区（此前黏在同一个函数里 ⇒ 看不出是两件事） */
   if (pick("left")) h += pkLeftsideBlock(P.leftside);
   if (pick("right")) h += pkRightsideBlock(P.leftside);
+  /* 🕒 近 10 日信号留痕（★ N342）：独立小接口（`/api/side-history`），异步到位后**只重绘这一块**。
+   *   放这里是因为它解释的正是左右两侧那两张名单 —— 它们只亮一两天就消失。 */
+  if (pick("recent")) h += '<div id="pkRecentBox">' + pkRecentBlock(pkRecent) + "</div>";
   /* 🔬 研究区（**不是**出手区）：面板口径证据 + 三策略对照 + 两套作战板对照 */
   if (pick("research")) h += pkSplitBlock(P.split, m.topGrade) + pkVerifyCompare(P) + pkBoardsBlock(P.boards);
 
@@ -382,7 +390,7 @@ function picksHtml(P, focus) {
 var PK_TRACK_ORDER = ["short", "mid"];
 var PK_TRACK_ICON = { short: "📈", mid: "🎯" };
 /* 弹窗的**六个内容块**：数组顺序 = 按钮顺序 = 页面顺序（唯一清单，pkTabsHtml 与 picksHtml 都读它）；PK_SEC_KEYS 带 'all'（"全部"按钮）供 focus 校验 */
-var PK_SECS = [["short", "📈", "短线"], ["mid", "🎯", "中线"], ["night", "🌙", "明日作战单"], ["left", "🌅", "左侧交易方案"], ["right", "🚀", "右侧强势回踩"], ["research", "🔬", "研究区"]];
+var PK_SECS = [["short", "📈", "短线"], ["mid", "🎯", "中线"], ["night", "🌙", "明日作战单"], ["left", "🌅", "左侧交易方案"], ["right", "🚀", "右侧强势回踩"], ["recent", "🕒", "近 10 日留痕"], ["research", "🔬", "研究区"]];
 var PK_SEC_KEYS = PK_SECS.map(function (s) { return s[0]; }).concat(["all"]);
 
 /* 台账索引：块函数各自置一次，单独调用（离线测试）也能拿到等级 */
@@ -431,7 +439,7 @@ function pkTabsHtml(P, focus) {
   });
   var cur = PK_SECS.filter(function (s) { return s[0] === f; })[0];
   h += '<span class="pkthint">' + (cur ? "当前只显示 <b>" + cur[1] + " " + cur[2] + "</b> 这一块（口径对照表始终显示两榜）"
-    : "两榜并列 · 六个内容块按顺序铺开（连榜天数不可跨榜比较）") + "</span>";
+    : "两榜并列 · 七个内容块按顺序铺开（连榜天数不可跨榜比较）") + "</span>";
   h += "</div>";
   return h;
 }
@@ -1733,6 +1741,29 @@ function loadNight(force, cb) {
   };
   document.head.appendChild(s);
 }
+/* ---------- 🕒 近 10 日信号留痕（★ N342）：`GET /api/side-history` ----------
+ * 与作战单同款：独立取数、单飞、到位后只重绘自己那一块（`#pkRecentBox`）。
+ * ⚠ 走 **API** 而不是静态数据文件：它是每天重写的动态小产物（≈10KB），走 API 就不必在
+ *   `STATIC_ALLOW` / `sw.js` 的 DATA_FILES / `pack_deploy` 四处登记（少一个"改了却不生效"的缺口）。
+ * ⚠ 取不到**不抛**：把错误文案交给块里显示（留痕是附加物，不该让整个弹窗失败）。 */
+var pkRecent = null, pkRecentLoading = false;
+function loadSideHistory(cb) {
+  if (pkRecent) { if (cb) cb(); return; }
+  if (pkRecentLoading) return;
+  pkRecentLoading = true;
+  fetch("/api/side-history", { credentials: "same-origin" }).then(function (r) {
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.json();
+  }).then(function (j) {
+    pkRecentLoading = false;
+    pkRecent = (j && Array.isArray(j.days)) ? j : { days: [] };
+    if (cb) cb();
+  }).catch(function (e) {
+    pkRecentLoading = false;
+    pkRecent = { days: [], error: "取不到近 N 日留痕：" + ((e && e.message) || e) };
+    if (cb) cb();
+  });
+}
 /* 持仓（positions.js 的全局 positions，字段：code/cost/shares/stop） */
 function pkPositions() {
   try { return (typeof positions !== "undefined" && Array.isArray(positions)) ? positions : []; }
@@ -2098,7 +2129,7 @@ if (typeof window !== "undefined") {
   window.pkShortBlock = pkShortBlock;
   window.pkNightBlock = pkNightBlock;
   window.pkIcScreenBlock = pkIcScreenBlock; window.pkCostBlock = pkCostBlock; window.pkCharBlock = pkCharBlock;
-  window.pkCutReason = pkCutReason; window.pkMaOf = pkMaOf; window.pkPxOf = pkPxOf; window.loadNight = loadNight; window.pkNightBuckets = pkNightBuckets;
+  window.pkCutReason = pkCutReason; window.pkMaOf = pkMaOf; window.pkPxOf = pkPxOf; window.loadNight = loadNight; window.loadSideHistory = loadSideHistory; window.pkNightBuckets = pkNightBuckets;
   window.pkMidBlock = pkMidBlock;
   window.pkBoardsBlock = pkBoardsBlock;
   window.pkWfBlock = pkWfBlock;

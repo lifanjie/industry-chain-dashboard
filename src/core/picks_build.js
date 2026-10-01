@@ -251,7 +251,12 @@ function buildPack(log, ctx, opts) {
          *   失败不影响主包 —— 与 promotion/charCheck 同一套兜底写法。 */
         try {
           const LS = require("./leftside_core.js");
-          pack.leftside = LS.trim(LS.compute(ctx), 20);
+          const LSout = LS.compute(ctx);
+          pack.leftside = LS.trim(LSout, 20);
+          /* ★ N342：顺手记一笔「近 N 日留痕」（`side_recent`）—— 传**未裁剪**的 LSout：
+           *   `trim` 只留 top 30，普涨日会把真实规模截掉，而留痕要的是真实名单。
+           *   留痕是附加物，写失败不影响主包（吞在这里，与下面 verify 同一套兜底）。 */
+          try { require("./side_recent.js").update(o.dir || DIR, LSout); } catch (e6s) { }
           /* 左侧历史复盘（前瞻收益验证）进包：三策略对照页要用（与短线/中线 verify 并排）。
            * 传 panelDays 避免 leftside_core 反向 require picks_core（此时仍在加载 → 拿到空导出）。 */
           pack.leftside.verify = LS.verify(ctx, { horizons: [3, 5, 10] }, panelDays);

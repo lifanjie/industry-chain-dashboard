@@ -25,12 +25,14 @@
  *   node tools/side_history.js --channels=turn,right   # 只看两类
  *   node tools/side_history.js --channels=pool --days=5  # 低位观察池（很大，慎用）
  *   node tools/side_history.js --json
+ *   node tools/side_history.js --write --days=10         # ★ 只此一档会**落盘**：把近 N 日留痕补进
+ *                                                        #   `<数据根>/side_recent.json`（收盘链每天也会写当天那一行）
  * ==========================================================================*/
 "use strict";
 /* 入参闸门（唯一实现 `src/shared/cli_flags.js`）：`--help` 退 0、未知标志退 2，都在**任何事之前**。 */
-const KNOWN = ["--days", "--code", "--channels", "--json", "--help", "-h"];
+const KNOWN = ["--days", "--code", "--channels", "--write", "--json", "--help", "-h"];
 const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN,
-  "用法：node tools/side_history.js [--days=20] [--code=600641] [--channels=turn,right,rightSelect] [--json]");
+  "用法：node tools/side_history.js [--days=20] [--code=600641] [--channels=turn,right,rightSelect] [--write] [--json]");
 if (_g.exit !== null) process.exit(_g.exit);
 
 const path = require("path");
@@ -44,6 +46,7 @@ const DATES = require(path.join(ROOT, "data", "daily_bars_long.js")).DATES_LONG;
 
 const args = process.argv.slice(2);
 const AS_JSON = args.indexOf("--json") >= 0;
+const WRITE = args.indexOf("--write") >= 0;   /* ★ N342：唯一会落盘的一档（补留痕），默认全程只读 */
 /* ⚠ 两种写法都认（`cli_flags` 的判据只看 `=` 左边）—— 只按 `indexOf("--days")` 取会**静默忽略** `--days=60`。 */
 const valOf = k => {
   const i = args.indexOf(k);
@@ -95,9 +98,15 @@ function dayCtx(i) {
 const START = Math.max(61, N - 1 - DAYS);
 const t0 = Date.now();
 const rows = [];
+/* ★ `--write` = 把这几天的留痕补进 `<数据根>/side_recent.json`（**唯一写入方**仍是
+ *   `src/core/side_recent.update`，这里只提供回放出来的面板）。⚠ 它**不受** `--code`/`--channels`
+ *   影响：留痕记的是**当天全量**的真实名单，不是"我这次想看的那几只"。 */
+const SR = WRITE ? require(path.join(ROOT, "src", "core", "side_recent.js")) : null;
+let wrote = [];
 for (let i = START; i <= N - 1; i++) {
   const out = LS.compute(dayCtx(i));
   if (out.error) { console.error("[side_history] compute: " + out.error); process.exit(1); }
+  if (SR) { const kept = SR.update(DATA, out); if (kept) wrote = kept; }
   CH.forEach(ch => {
     (out[FIELD[ch]] || []).forEach(r => {
       if (CODE && r.code !== CODE) return;
@@ -141,11 +150,14 @@ const summary = CH.map(ch => {
 
 if (AS_JSON) {
   console.log(JSON.stringify({ window: [DATES[START], DATES[N - 1]], days: N - START, costPct: COST,
-    channels: CH, elapsedSec: +elapsed.toFixed(1), summary: summary, rows: rows }, null, 1));
+    channels: CH, elapsedSec: +elapsed.toFixed(1), summary: summary, rows: rows,
+    wrote: SR ? wrote.map(d => d.date) : null }, null, 1));
 } else {
-  console.log("===== 信号回看（只读）=====");
+  console.log("===== 信号回看" + (SR ? "（★ --write：已落盘留痕）" : "（只读）") + "=====");
   console.log("窗口 " + DATES[START] + " → " + DATES[N - 1] + "（" + (N - START) + " 个交易日）· 回放 " + elapsed.toFixed(1) + "s" +
     (CODE ? " · 只看 " + CODE : ""));
+  if (SR) console.log("★ 已写留痕 " + wrote.length + " 天 → " + path.join(DATA, "side_recent.json") +
+    "（" + wrote.map(d => d.date).join(", ") + "）");
   console.log("判定 = 生产实现 LS.compute()；收益 = 次日**开盘**买入 → 第 h 日收盘的**原始**收益（未扣往返成本 " + COST + "%、**非**池内超额）");
   console.log("⚠ 「买不到」= 次日开盘一字涨停（entryOpenAt）⇒ 不计入均值；「待次日」= 那一日就是日线末根，次日还没发生");
   console.log("");

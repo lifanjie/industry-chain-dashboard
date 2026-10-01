@@ -151,6 +151,9 @@ const BACKEND = [
    * 为什么必须随包：server.js 的 `/api/health` 用它报出「📈短线 / 🎯中线 / 🚀强势回踩 是哪天的」；
    * 缺了它那段是 `try{}catch{}` ⇒ **静默少两行健康项**（页面上又是"看不出数据停在哪天"的老问题）。 */
   "src/core/badge_clock.js",
+  /* ★ N342：侧别通道「近 N 日留痕」的唯一实现（`picks_build` 算完左侧面板时记一笔，`/api/side-history` 读它）。
+   * 缺了它：收盘链那处是 try{}catch{} ⇒ **静默不留痕**，弹窗「🕒 近 N 日留痕」永远空着。 */
+  "src/core/side_recent.js",
   /* 筹码分布（CYQ）：cyq_core.js 是纯算法内核（浏览器/服务端/测试三用），
    * cyq_fetch.js 抓腾讯前复权日K（含换手率）并本地递推 → cyq_data.js + cyq_trend.js。
    * 为什么必须随包：筹码分布**没有公开查询接口**，不随包则新部署的看板永远没有这一维度。 */

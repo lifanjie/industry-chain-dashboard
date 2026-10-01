@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-01T09:47:53",
-  "reason": "选股连榜弹窗表格单元格居中（picks_view.js 的 pkEnsureCss 改了 th/td 对齐 + :first-child 覆盖），CACHE v72→v73",
+  "updatedAt": "2026-10-01T10:57:29",
+  "reason": "N342 弹窗新增「近 10 日信号留痕」块 ⇒ picks_view.js / picks_side_view.js 内容变、CACHE v73→v74（同步壳指纹）",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v73",
-    "digest": "4026045b28e8",
+    "cache": "dsh-shell-v74",
+    "digest": "290370d0f790",
     "count": 42,
     "unresolved": [
       "m"
@@ -32,7 +32,7 @@
       "mobile.css": "e4c89e2632a1",
       "auth.css": "fe9f99f81ffb",
       "ui_core.js": "77a0a2151892",
-      "picks_side_view.js": "943650b47afc",
+      "picks_side_view.js": "de6be19978e2",
       "auth_app.js": "7d637fa1ec6d",
       "mobile_app.js": "5f81cac3ad6e",
       "mobile_boot.js": "ccbac203999e",
@@ -47,7 +47,7 @@
       "positions.js": "46c10b8f2de5",
       "signals_view.js": "ab7c2a346113",
       "render_table.js": "270c2e5a0375",
-      "picks_view.js": "0e4fe91e3e28",
+      "picks_view.js": "141e6bc843c2",
       "futures_core.js": "0b878e145dd2",
       "futures_view.js": "06a0d53a41ca",
       "quality.js": "4072ca8d8428",
@@ -134,7 +134,7 @@
       "test_ai.js": 99,
       "test_archive_park.js": 60,
       "test_auth.js": 125,
-      "test_badge_clock.js": 83,
+      "test_badge_clock.js": 97,
       "test_constraints.js": 101,
       "test_cyq.js": 223,
       "test_dashboard.js": 577,

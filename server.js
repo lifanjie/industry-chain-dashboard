@@ -803,6 +803,7 @@ function handleRequest(req, res) {
   }
 
   if (p === "/api/health" && req.method !== "GET") { res.writeHead(405, { "Content-Type": "application/json", "Allow": "GET" }); res.end('{"error":"method not allowed"}'); return; }
+  if (p === "/api/side-history" && req.method !== "GET") { res.writeHead(405, { "Content-Type": "application/json", "Allow": "GET" }); res.end('{"error":"method not allowed"}'); return; }
   if (p === "/api/ulist" && req.method !== "GET") { res.writeHead(405, { "Content-Type": "application/json", "Allow": "GET" }); res.end('{"error":"method not allowed"}'); return; }
   if ((p === "/api/kline" || p === "/api/txmin" || p === "/api/px" || p === "/api/fflow" || p === "/api/sflow" || p === "/api/fx" || p === "/api/futures" || p === "/api/uskline" || p === "/api/alerts") && req.method !== "GET") {
     res.writeHead(405, { "Content-Type": "application/json", "Allow": "GET" }); res.end('{"error":"method not allowed"}'); return;
@@ -941,6 +942,20 @@ function handleRequest(req, res) {
     }
     res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
     res.end(JSON.stringify(out));
+    return;
+  }
+
+  /* ---------- /api/side-history：三条侧别通道的「近 N 日留痕」（★ N342） ----------
+   * 为什么走 API 而不是静态数据文件：它是**动态小产物**（≈10KB，随收盘链每天重写）。
+   * 走 API 就不必在 `STATIC_ALLOW` / `sw.js` 的 DATA_FILES / `pack_deploy` 三处登记，
+   * 也不必因为壳文件没变而升 CACHE 版本 —— 少一个"改了却不生效"的静默缺口。
+   * 产品与口径都在 `src/core/side_recent.js`（唯一实现）；这里只读、只转发。
+   * ⚠ 文件**还没生成**（新部署 / 收盘链还没跑过）时 `days: []` + `gen: null` —— 那是"还没有留痕"，
+   *   不是错误：界面按空态显示，不报错也不假装有数据。 */
+  if (p === "/api/side-history") {
+    const SR = require("./src/core/side_recent.js");
+    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+    res.end(JSON.stringify(Object.assign({ ok: true }, SR.read(DATA))));
     return;
   }
 
