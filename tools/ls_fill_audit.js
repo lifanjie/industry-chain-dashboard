@@ -42,9 +42,9 @@
  * ==========================================================================*/
 "use strict";
 /* 入参闸门（唯一实现 `src/shared/cli_flags.js`）：`--help` 退 0、未知标志退 2，都在**任何事之前**。 */
-const KNOWN = ["--h", "--code", "--split", "--json", "--help", "-h"];
+const KNOWN = ["--h", "--code", "--split", "--holdout", "--json", "--help", "-h"];
 const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN,
-  "用法：node tools/ls_fill_audit.js [--h=3|5|10] [--code=300684] [--split] [--json]");
+  "用法：node tools/ls_fill_audit.js [--h=3|5|10] [--code=300684] [--split] [--holdout] [--json]");
 if (_g.exit !== null) process.exit(_g.exit);
 
 const path = require("path");
@@ -58,6 +58,7 @@ const LS = { posMax: 35, chgMin: 2, volX: 1.3 };        // = signals_core.CFG.ls
 
 const args = process.argv.slice(2);
 const AS_JSON = args.indexOf("--json") >= 0;
+const HOLDOUT = args.indexOf("--holdout") >= 0;
 /* ⚠ 取值必须**两种写法都认**：`cli_flags` 的判据是"看 `=` 左边"，所以 `--code=300684` 能过闸门；
  *   若这里只按 `args.indexOf("--code")` 取，就会**静默忽略**它（照跑不带该参数的活）——
  *   正是 cli_flags 存在的理由。 */
@@ -124,6 +125,32 @@ HS.forEach(h => {
   out.rowsH[h] = all;
   if (CODE) out.detail = out.detail.concat(picks);
 });
+
+/* ── 买法候选的**预注册留出检验**（`--holdout`）：现行「预挂限价」vs 候选「次日开盘市价」────────
+ * 设计（冻结在 `src/core/gate_candidates.js` 的 `EXEC_CANDIDATES`，判据与切分规则都不许事后调）：
+ *   · 政策 A（现行）= 预挂限价：**未成交的那笔不交易**（计 0，钱没投出去），成交的按限价买入；
+ *   · 政策 B（候选）= 次日开盘市价：**全部按次日开盘买入**；开盘一字涨停买不到 ⇒ 那笔也计 0；
+ *   · 每笔都扣往返成本（COST）；逐日取平均 ⇒ 逐日配对，`d = B − A` 就是"纯买法差"；
+ *   · 留出段长度 = `max(CFG.PROMOTION.minHoldoutDays, minWindows × h)`（沿用既有规则，**不看结果**）。
+ * ⚠ 两侧评估的是**同一批命中行**（含"当日涨停附近、现行不给预挂价"的行只在它们两侧都计 0 时可比）。 */
+const EXEC = require(path.join(__dirname, "..", "src", "core", "exec_eval.js"));
+const PCFG = require(path.join(__dirname, "..", "src", "core", "picks_cfg.js")).CFG;
+const execOf = (rows, h) => {
+  const byDay = {};
+  rows.forEach(r => {
+    const b = (r.openRet != null) ? r.openRet - COST : 0;      /* 开盘买不到 ⇒ 不交易 */
+    const a = r.fill ? r.limit - COST : 0;                     /* 限价没成交 ⇒ 不交易 */
+    (byDay[r.i] = byDay[r.i] || []).push({ a: a, b: b });
+  });
+  return Object.keys(byDay).map(Number).sort((x, y) => x - y)
+    .map(i => ({ i: i, a: mean(byDay[i].map(r => r.a)), b: mean(byDay[i].map(r => r.b)) }));
+};
+if (HOLDOUT) {
+  const EH = WANT || 5;
+  const ev = EXEC.evalExec(execOf(out.rowsH[EH] || [], EH), { h: EH, minWindows: PCFG.PROMOTION.minWindows,
+    minTIndep: PCFG.PROMOTION.minTIndep, minHoldoutDays: PCFG.PROMOTION.minHoldoutDays });
+  out.exec = { h: EH, pendingKey: "lsEntryOpenMarket", ...ev };
+}
 
 /* ── 收窄层：看板自己那层「精选」（质量 A/B + 成交额 ≥2 亿）到底有没有用 ──────────────
  * 统计量与 `leftside_core.verify` **逐字同款**（逐日平均池内超额 + 非重叠 t），只是把样本切开。
@@ -210,5 +237,22 @@ if (SPLIT) {
   });
   console.log("  ⚠ 成交额在回放里只能用 量×价 估算（实盘口径是快照 f6）⇒ 这一层是**近似**，只当方向读；");
   console.log("    判据仍是 |非重叠 t| ≥ 2 —— 两条支路都远不到，所以「精选」是工程约束，不是选股优势。");
+}
+if (HOLDOUT && out.exec) {
+  const E = out.exec, T = E.train, Hh = E.holdout;
+  const fmt = x => x == null ? "—" : (x >= 0 ? "+" : "") + x.toFixed(2) + "%";
+  const tt = x => x == null ? "—" : x.toFixed(2);
+  console.log("\n── 买法候选「次日开盘市价」（= 高开也追）的**预注册留出检验** ──（" + E.h + " 日 · 成本已逐笔扣）");
+  console.log("  切分规则（沿用 CFG.PROMOTION，不看结果）：留出段 = max(" + PCFG.PROMOTION.minHoldoutDays + ", " +
+    PCFG.PROMOTION.minWindows + "×" + E.h + ") = **" + E.holdoutDays + " 个交易日** ⇒ 训练 " + T.days + " 天 / 留出 " + Hh.days + " 天");
+  console.log("  " + "段".padEnd(8) + "日均A(限价)".padStart(12) + "日均B(开盘)".padStart(12) + "配对差B−A".padStart(12) +
+    "非重叠t(B)".padStart(11) + "非重叠t(差)".padStart(12) + "窗口".padStart(7));
+  [["训练段", T], ["留出段", Hh], ["全样本", E.all]].forEach(([tag, S]) => console.log("  " + tag.padEnd(8) +
+    fmt(S.meanA).padStart(12) + fmt(S.meanB).padStart(12) + fmt(S.meanDiff).padStart(12) +
+    tt(S.tB.t).padStart(11) + tt(S.tD.t).padStart(12) + String(S.tB.n).padStart(7)));
+  console.log("  五条判据（合取；**全样本只作披露、不作判据**）：");
+  E.criteria.forEach((c, k) => console.log("    " + (c.ok ? "✓" : "✗") + " " + (k + 1) + ". " + c.key +
+    " ｜ " + (Array.isArray(c.v) ? c.v.map(x => x == null ? "—" : (typeof x === "number" ? x.toFixed(2) : x)).join(" / ") : (c.v == null ? "—" : c.v.toFixed(2)))));
+  console.log("  ⇒ **" + (E.pass ? "通过" : "不通过") + "**：" + E.next);
 }
 console.log("⚠ 这不是选股规则，也不改任何默认值：它只量「照这行字下单，会买到哪些、买不到哪些」。");

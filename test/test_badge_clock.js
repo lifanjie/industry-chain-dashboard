@@ -196,6 +196,19 @@ section("3. 规则候选台账（方案 O5）：候选还在原处、冻结日�
   const SYN = 'const allow = state === "放量" || state === "缩量";';
   chk("★ N332 负向（守卫不许空转）：把「缩量进允许集合」喂给同一条判据必须命中", /allow\s*=\s*[^;]*缩量/.test(SYN),
     "合成源码命中=" + /allow\s*=\s*[^;]*缩量/.test(SYN));
+  /* ── ★ N333：**买法候选**（预挂限价 → 次日开盘市价 =「高开也追」）已裁决为**不通过** ────────
+   * 判据（五条合取）与统计量在 `src/core/exec_eval.js`（唯一实现），工具用 `--holdout` 复算。
+   * 这里钉两件事：① 裁决结果不许被悄悄改成"通过"；② **登记 ≠ 生效** —— 生产仍用预挂限价。 */
+  const EC = (require(path.join(ROOT, "src", "core", "gate_candidates.js")).EXEC_CANDIDATES) || [];
+  chk("★ N333：买法候选「次日开盘市价」两条仍登记着（冻结日 2026-10-01 · 五条预注册判据 · 已裁决 **不通过**）",
+    EC.length === 2 && EC.every(c => c.frozenAt === "2026-10-01" && /配对差/.test(c.criteria || "") &&
+      c.eval && c.eval.pass === false && (c.eval.failed || []).length > 0 && c.eval.holdoutDays >= 120),
+    EC.map(c => c.key + "：" + (c.eval ? (c.eval.pass ? "过" : "不过(" + c.eval.failed.length + "/5)") : "未跑")).join(" · "));
+  chk("★ N333：**登记 ≠ 生效** —— 左侧预挂价仍是「今收」(`limitHint: d.f2`)、右侧仍是 MA10（`rule.right` 文案）",
+    /limitHint: d\.f2/.test(LC) && /预挂限价 = MA10/.test(LC), "候选只许躺在登记里");
+  const SYN2 = "limitHint: ent.price,   /* 改成开盘市价成交 */";
+  chk("★ N333 负向（守卫不许空转）：把「预挂价改成开盘价」的合成源码喂给同一条判据必须不通过",
+    !/limitHint: d\.f2/.test(SYN2), "合成源码不含 limitHint: d.f2 ⇒ 判据不通过");
 })();
 
 /* ── ④ 落后时环路有可修的动作（观测 → 可修，闭环） ──────────────────────── */

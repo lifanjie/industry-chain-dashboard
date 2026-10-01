@@ -86,4 +86,67 @@ const SIDE_GATES = [
   }
 ];
 
-module.exports = { SIDE_GATES, FROZEN_AT, CRITERIA, MIN_WINDOWS, MIN_TINDEP, VERIFY, VERIFY_GAP };
+/* ══ 买法候选（★ N333）：「预挂限价」→「**次日开盘市价**」（= 高开也追）═══════════════════════
+ * 触发器：两个成交审计（`ls_fill_audit` / `rs_fill_audit`）都测出**限价单倒扣** ——
+ *   左 5 日 +1.72% → +0.54%（−1.2pp）、右 5 日 +0.91% → −0.21%（由正转负）。
+ *   用户要求："试试'高开也追'这类改法，属方法论证伪（预注册 + 留出段）"。
+ *
+ * 设计（**预注册，先写死再跑**）：
+ *   政策 A（现行）= 预挂限价：**未成交的那笔不交易**（计 0，钱没投出去），成交的按限价买入；
+ *   政策 B（候选）= 次日开盘市价：全部按次日开盘买入；开盘一字涨停买不到 ⇒ 那笔也计 0；
+ *   两侧用**同一批命中行**、每笔扣往返成本、**逐日取平均** ⇒ 逐日配对，`d = B − A` 就是纯买法差。
+ *   留出段长度 = `max(CFG.PROMOTION.minHoldoutDays, minWindows × h)`（既有规则算出，**切分点不看结果**）。
+ * 判据（合取，预注册）：① 留出段 B 日均 > 0 ② 留出段非重叠窗口 ≥ 12 ③ 留出段 B 两半段**同为正**
+ *   ④ 留出段 B 非重叠 |t| ≥ 2 ⑤ 留出段**配对差** (B−A) > 0 且非重叠 t ≥ 2。
+ *   ⚠ 全样本读数只作披露、**不作判据**。
+ *
+ * ★ 2026-10-01 实测（h=5 · 成本 0.30% · 留出段 120 天）—— **两条通道都"不通过"**：
+ *   左：训练 416 天 / 留出 120 天；留出段 A −0.71% / B **−0.10%** / 差 **+0.61%（t 6.35）**；
+ *       判据 ✗①（B 为负）✗③（两半段 −0.56 / +0.36）✗④（t −0.10）✓②✓⑤ ⇒ **3/5 不过**。
+ *   右：训练 441 天 / 留出 120 天；留出段 A +0.02% / B **+1.23%** / 差 **+1.21%（t 2.29）**；
+ *       判据 ✓①✓② ✗③（两半段 4.60 / −2.13 反号）✗④（t 0.78）✓⑤ ⇒ **2/5 不过**。
+ *   ⇒ **不改动作**（判据是合取）。但第 ⑤ 条**两条都过**且 t 不小 —— 买法确实变好了
+ *     （限价单漏掉的高开票是最好那批，这一条两侧都成立）；**"买法改进 ≠ 规则赚钱"**：
+ *     通道自身在留出段仍没有正期望 ⇒ 别把第 ⑤ 条单独拿出来当转正理由。
+ * ⚠ 口径提醒：本检验的日均 A/B 是**逐日等权**（每天一票），与 `verify` 的 `rawMean`（逐笔等权）
+ *   不是同一个数 ⇒ 不要拿 `--holdout` 的 B 去对 `--verify` 的表。 */
+const EXEC_CANDIDATES = [
+  {
+    key: "lsEntryOpenMarket", side: "left", label: "左侧买法：**次日开盘市价（高开也追）** 取代 预挂限价 = 今收",
+    frozenAt: FROZEN_AT,
+    current: "预挂限价 = 今收（未成交不交易）",
+    candidate: "次日开盘市价（全部买入；开盘一字涨停买不到的那笔不交易）",
+    design: "同一批命中行 · 逐笔扣往返成本 · 逐日等权配对（d = B − A）· 留出段 = max(minHoldoutDays, minWindows×h)",
+    criteria: "① 留出段 B 日均 > 0 ② 留出段非重叠窗口 ≥ 12 ③ 留出段 B 两半段同为正 ④ 留出段 B 非重叠 |t| ≥ 2 ⑤ 留出段配对差 (B−A) > 0 且非重叠 t ≥ 2",
+    eval: {
+      h: 5, holdoutDays: 120, trainDays: 416, holdoutTradingDays: 120,
+      train: { a: -0.25, b: 0.76, diff: 1.00, tDiff: 2.33, windows: 84 },
+      holdout: { a: -0.71, b: -0.10, diff: 0.61, tDiff: 6.35, windows: 24, halvesB: [-0.56, 0.36] },
+      all: { a: -0.35, b: 0.57, diff: 0.92, tDiff: 2.77, windows: 108 },
+      failed: ["留出段 B 日均 > 0", "留出段 B 两半段同为正", "留出段 B 非重叠 |t| ≥ 2"], pass: false
+    },
+    status: "已裁决：**不通过（3/5）** ⇒ 不改动作",
+    verify: ["node --max-old-space-size=8192 tools/ls_fill_audit.js --holdout --h=5"],
+    note: "第 ⑤ 条（配对差）在留出段 +0.61%、非重叠 t 6.35 —— 买法改进是真的，但通道本身没有正期望。"
+  },
+  {
+    key: "rsEntryOpenMarket", side: "right", label: "右侧买法：**次日开盘市价（高开也追）** 取代 预挂限价 = MA10",
+    frozenAt: FROZEN_AT,
+    current: "预挂限价 = MA10（未成交不交易）",
+    candidate: "次日开盘市价（全部买入；开盘一字涨停买不到的那笔不交易）",
+    design: "同上（统计量与判据在 src/core/exec_eval.js，**唯一实现**，两个工具共用）",
+    criteria: "① 留出段 B 日均 > 0 ② 留出段非重叠窗口 ≥ 12 ③ 留出段 B 两半段同为正 ④ 留出段 B 非重叠 |t| ≥ 2 ⑤ 留出段配对差 (B−A) > 0 且非重叠 t ≥ 2",
+    eval: {
+      h: 5, holdoutDays: 120, trainDays: 441, holdoutTradingDays: 120,
+      train: { a: -0.37, b: 0.68, diff: 1.05, tDiff: 3.98, windows: 89 },
+      holdout: { a: 0.02, b: 1.23, diff: 1.21, tDiff: 2.29, windows: 24, halvesB: [4.60, -2.13] },
+      all: { a: -0.28, b: 0.80, diff: 1.09, tDiff: 4.68, windows: 113 },
+      failed: ["留出段 B 两半段同为正", "留出段 B 非重叠 |t| ≥ 2"], pass: false
+    },
+    status: "已裁决：**不通过（2/5）** ⇒ 不改动作",
+    verify: ["node --max-old-space-size=8192 tools/rs_fill_audit.js --holdout --h=5"],
+    note: "留出段两半段 4.60 / −2.13 反号 ⇒ 候选买法自己也不稳；配对差 +1.21%（t 2.29）过。"
+  }
+];
+
+module.exports = { SIDE_GATES, EXEC_CANDIDATES, FROZEN_AT, CRITERIA, MIN_WINDOWS, MIN_TINDEP, VERIFY, VERIFY_GAP };

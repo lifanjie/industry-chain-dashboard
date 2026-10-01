@@ -27,9 +27,9 @@
  * ==========================================================================*/
 "use strict";
 /* 入参闸门（唯一实现 `src/shared/cli_flags.js`）：`--help` 退 0、未知标志退 2，都在**任何事之前**。 */
-const KNOWN = ["--h", "--code", "--split", "--json", "--help", "-h"];
+const KNOWN = ["--h", "--code", "--split", "--holdout", "--json", "--help", "-h"];
 const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN,
-  "用法：node tools/rs_fill_audit.js [--h=3|5|10] [--code=300684] [--split] [--json]");
+  "用法：node tools/rs_fill_audit.js [--h=3|5|10] [--code=300684] [--split] [--holdout] [--json]");
 if (_g.exit !== null) process.exit(_g.exit);
 
 const path = require("path");
@@ -45,6 +45,7 @@ const COST = CFG.roundTripCostPct != null ? CFG.roundTripCostPct : 0.3;
 const args = process.argv.slice(2);
 const AS_JSON = args.indexOf("--json") >= 0;
 const SPLIT = args.indexOf("--split") >= 0;
+const HOLDOUT = args.indexOf("--holdout") >= 0;
 /* ⚠ 两种写法都认（`cli_flags` 的判据只看 `=` 左边）—— 只按 `indexOf("--h")` 取会**静默忽略** `--h=5`。 */
 const valOf = k => {
   const i = args.indexOf(k);
@@ -210,6 +211,45 @@ if (CODE) {
   out.detail.forEach(r => say([r.date, r.r20, r.dev10, r.limit == null ? "（无价）" : r.limit,
     r.nextLow == null ? "—" : r.nextLow, r.fill === true ? "✓" : (r.fill === false ? "✗ 挂不到" : "—"),
     r.isSelect ? "是" : "否", pct(r.ret.open5), pct(r.ret.limit5)].join("\t")));
+}
+
+/* ── 买法候选的**预注册留出检验**（`--holdout`）：现行「预挂限价 = MA10」vs 候选「次日开盘市价」──
+ * 设计与判据冻结在 `src/core/gate_candidates.js` 的 `EXEC_CANDIDATES`；统计量在 `src/core/exec_eval.js`
+ * （**唯一实现**，左侧那个工具用的是同一份）。
+ *   · 政策 A（现行）= 预挂 MA10：**没成交的那笔不交易**（计 0），成交的按 MA10 买入；
+ *   · 政策 B（候选）= 次日开盘市价：全部按次日开盘买入；开盘一字涨停买不到 ⇒ 那笔也计 0；
+ *   · 每笔扣往返成本；逐日取平均 ⇒ 逐日配对，`d = B − A` 是"纯买法差"；
+ *   · 留出段 = `max(CFG.PROMOTION.minHoldoutDays, minWindows × h)`（沿用既有规则，不看结果）。 */
+if (HOLDOUT) {
+  const EXEC = require(path.join(ROOT, "src", "core", "exec_eval.js"));
+  /* ⚠ 面板**永远按 [3,5,10] 算**（同 @ls_fill_audit 的理由）：样本不随 `--h` 漂。 */
+  const EH = WANT || 5, oK = "open" + EH, lK = "limit" + EH;
+  const byDay = {};
+  auditable.forEach(r => {
+    const b = (r.ret[oK] != null) ? r.ret[oK] - COST : 0;      /* 开盘买不到 ⇒ 不交易 */
+    const a = r.fill ? (r.ret[lK] != null ? r.ret[lK] - COST : 0) : 0;
+    (byDay[r.i] = byDay[r.i] || []).push({ a: a, b: b });
+  });
+  const daily = Object.keys(byDay).map(Number).sort((x, y) => x - y)
+    .map(i => ({ i: i, a: mean(byDay[i].map(r => r.a)), b: mean(byDay[i].map(r => r.b)) }));
+  const E = EXEC.evalExec(daily, { h: EH, minWindows: CFG.PROMOTION.minWindows,
+    minTIndep: CFG.PROMOTION.minTIndep, minHoldoutDays: CFG.PROMOTION.minHoldoutDays });
+  out.exec = { h: EH, pendingKey: "rsEntryOpenMarket", ...E };
+  const T = E.train, Hh = E.holdout;
+  say("\n── 买法候选「次日开盘市价」（= 高开也追）的**预注册留出检验** ──（" + EH + " 日 · 成本已逐笔扣）");
+  say("  切分规则（沿用 CFG.PROMOTION，不看结果）：留出段 = max(" + CFG.PROMOTION.minHoldoutDays + ", " +
+    CFG.PROMOTION.minWindows + "×" + EH + ") = **" + E.holdoutDays + " 个交易日** ⇒ 训练 " + T.days + " 天 / 留出 " + Hh.days + " 天");
+  say("  " + "段".padEnd(8) + "日均A(限价)".padStart(12) + "日均B(开盘)".padStart(12) + "配对差B−A".padStart(12) +
+    "非重叠t(B)".padStart(11) + "非重叠t(差)".padStart(12) + "窗口".padStart(7));
+  [["训练段", T], ["留出段", Hh], ["全样本", E.all]].forEach(([tag, S]) => say("  " + tag.padEnd(8) +
+    pct(S.meanA).padStart(12) + pct(S.meanB).padStart(12) + pct(S.meanDiff).padStart(12) +
+    (S.tB.t == null ? "—" : S.tB.t.toFixed(2)).padStart(11) + (S.tD.t == null ? "—" : S.tD.t.toFixed(2)).padStart(12) +
+    String(S.tB.n).padStart(7)));
+  say("  五条判据（合取；**全样本只作披露、不作判据**）：");
+  E.criteria.forEach((c, k) => say("    " + (c.ok ? "✓" : "✗") + " " + (k + 1) + ". " + c.key + " ｜ " +
+    (Array.isArray(c.v) ? c.v.map(x => x == null ? "—" : (typeof x === "number" ? x.toFixed(2) : x)).join(" / ")
+      : (c.v == null ? "—" : c.v.toFixed(2)))));
+  say("  ⇒ **" + (E.pass ? "通过" : "不通过") + "**：" + E.next);
 }
 
 if (AS_JSON) { console.log(JSON.stringify(out, null, 1)); process.exit(selfCheck ? 0 : 1); }
