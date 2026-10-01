@@ -222,6 +222,38 @@ section("4. 接线：主流程真的采了它、CLI 有验收入口、webhook �
     " · 缺告警步=" + orderOk(CC.STEPS.filter(s => s !== b)));
 }
 
+/* ── §4c ★ N369：**「这一天到底会不会自动跑一次」** —— 推送的最后一道前置条件 ────────
+ * 到这里为止，链的每一环都有判据了（留痕会写、投推送得出去、步序对、消息点名对），
+ * 但**长假后第一个交易日谁把链叫起来**这件事只在「注入的判据」上测过：`test_badge_clock` 的 N325
+ * 用的是 `() => false`/`() => true` 两种对照，而生产那行注入的是 `dayStateOf(...).state ∉ {holiday, weekend}`
+ * —— 「这一行注入 × `dueSnapshot`」在节后首个交易日是什么结论，此前**没人验过**。
+ * 实测（本轮探针跑的就是生产那两个注入器）：10-02…10-07 全**不跑**；**10-08 15:07 →
+ * `{"kind":"post-close","day":"2026-10-8"}`**；同一分钟把判据反相 ⇒ 不跑（证明是休市判据起的作用，不是钟点）。 */
+{
+  const TD = require(path.join(ROOT, "src", "shared", "trading_days.js"));
+  const SCH = require(path.join(ROOT, "src", "server", "snapshot_schedule.js"));
+  const SC = require(path.join(ROOT, "src", "server", "snapshot_core.js"));
+  const TDATA = require(path.join(ROOT, "data_root.js")).DATA;
+  const prodClosed = d => ["holiday", "weekend"].indexOf(TD.dayStateOf(d, TDATA).state) >= 0;
+  const dueAt = (s, closed) => SCH.dueSnapshot(new Date(s + "+08:00"), { inWindow: SC.inTradingWindow, closedDay: closed || prodClosed, lastPostCloseDay: null });
+  const srvSrc = fs.readFileSync(path.join(ROOT, "src", "server", "snapshot_core.js"), "utf8");
+  section("4c. ★ N369：长假后第一个交易日**会自动补跑一次**（否则那天一条推送都不会有）");
+  chk("★ N369 接线：`snapshot_core` 注入的 `closedDay` 就是 `dayStateOf(...).state ∈ {holiday, weekend}`（这一段是可注入的缝 —— 缝上没接东西时，注入式测试照样全绿）",
+    /closedDay: \(d\) => \["holiday", "weekend"\]\.indexOf\(TD\.dayStateOf\(d, DIR\)\.state\) >= 0/.test(srvSrc),
+    "生产注入行在 snapshot_core 里");
+  chk("★ N369：国庆 10-02…10-07 的 15:07 **都不跑**（休市日不许补），而 **10-08（节后首个交易日）15:07 ⇒ post-close** —— 那天 09:30 照旧 in-session",
+    ["2026-10-02", "2026-10-05", "2026-10-06", "2026-10-07"].every(d => dueAt(d + "T15:07:00") === null) &&
+    JSON.stringify(dueAt("2026-10-08T15:07:00")) === '{"kind":"post-close","day":"2026-10-8"}' &&
+    JSON.stringify(dueAt("2026-10-08T09:30:00")) === '{"kind":"in-session"}',
+    "10-08 15:07 → " + JSON.stringify(dueAt("2026-10-08T15:07:00")) + " · 09:30 → " + JSON.stringify(dueAt("2026-10-08T09:30:00")));
+  chk("★ N369 负向（守卫不许空转）：判据反相（把交易日当闭市）⇒ 10-08 不跑；15:04 仍是 `in-session`（还在时段内，走盘中那条路）；**16:05 之后不再补** —— 收盘窗口与休市判据各自都有作用",
+    dueAt("2026-10-08T15:07:00", () => true) === null &&
+    JSON.stringify(dueAt("2026-10-08T15:04:00")) === '{"kind":"in-session"}' && dueAt("2026-10-08T16:05:00") === null,
+    "反相=" + JSON.stringify(dueAt("2026-10-08T15:07:00", () => true)) + " · 15:04=" + JSON.stringify(dueAt("2026-10-08T15:04:00")) + " · 16:05=" + JSON.stringify(dueAt("2026-10-08T16:05:00")));
+  chk("★ N369：窗口必须**远长于 tick 周期**（55 分钟 ≥ 30）—— N287 那次事故正是「5 分钟相位永远错过只有一分钟宽的窗口」",
+    SCH.CLOSE_TAIL - SCH.CLOSE_MIN + 1 >= 30, "窗口 " + (SCH.CLOSE_TAIL - SCH.CLOSE_MIN + 1) + " 分钟（" + SCH.CLOSE_MIN + "→" + SCH.CLOSE_TAIL + "）");
+}
+
 /* ── §5 ★ N347：端到端（真 CLI + 本机回环桩）─────────────────────────────────
  * 为什么必须有它：「配好 webhook ⇒ 用户**真的**收得到」此前**只被人工验过一次**（N343 的 `--test-webhook`），
  *   而当时的机器门只做**静态**检查（`hookUrl` 里有没有 `.alert_webhook` 兜底）——
