@@ -45,11 +45,14 @@ function buildText(index, days) {
         `${r.mainFlow == null ? "null" : r.mainFlow},${r.mainPct == null ? "null" : r.mainPct},` +
         `${r.amount == null ? "null" : Math.round(r.amount)},${r.bf}]`;
     });
-    return `  {date:"${d.date}",count:${d.count},invalid:${d.invalid},partial:${d.partial},backfilled:${d.backfilled},rows:{` + rows.join(",") + "}}";
+    /* ★ N365：**必须把 `nonTrade` 一起导出** —— `flowStreak` 现在只跳"休市快照"（N363），而浏览器那侧的索引
+     *   就是拿这个包建的：少了它，浏览器会把休市日当交易日数进去（同一天被数两遍）⇒ 同一规则两边**不同解**。
+     *   `partial` 仍导出（"多日对比"的覆盖守卫还在用）。 */
+    return `  {date:"${d.date}",count:${d.count},invalid:${d.invalid},partial:${d.partial},nonTrade:${d.nonTrade === true},backfilled:${d.backfilled},rows:{` + rows.join(",") + "}}";
   });
   return "/* history_recent.js — 最近 " + recent.length + " 日快照（由 history_export.js 于 " + new Date().toISOString().slice(0, 19) + " 生成）\n" +
     " * 每行数组字段顺序：[name, price, chg, mainFlow(元), mainPct(%), amount(元), bf(=1 表示历史回填行，无 turnover/pe/mcap)]\n" +
-    " * 消费方：看板「多日对比」（懒加载）；判定口径在 history_core.js（partial / 无效行 / 覆盖守卫）\n" +
+    " * 消费方：看板「多日对比」（懒加载）；判定口径在 history_core.js（partial / nonTrade / 无效行 / 覆盖守卫）\n" +
     " * 不要放进 sw.js 壳缓存：它每天变，走 network-first 的 DATA_FILES 名单 */\n" +
     "const HISTORY_RECENT = [\n" + lines.join(",\n") + "\n];\n" +
     "if (typeof window !== \"undefined\") window.HISTORY_RECENT = HISTORY_RECENT;\n" +

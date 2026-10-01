@@ -175,9 +175,10 @@
     };
   }
 
-  /* ---------- 连续资金流天数（供信号面板复用） ----------
-   * 从最新一日往前数：mainFlow 同号连续天数；返回 {days, sign}
-   */
+  /* ---------- 连续资金流天数（**只服务"多日对比"面板的逐日读数，不是信号规则**） ----------
+   * ⚠ 信号用的那份是 `signals_core.flowStreak`（**唯一实现**：只跳休市日 + 逐只 null 即停 + 日均门槛）；
+   *   本函数不认"休市快照"、也不做日均判定 ⇒ **别往它上面接新消费方**（接了=第二份实现，两端必然漂）。目前只有测试用它。
+   * 从最新一日往前数：mainFlow 同号连续天数；返回 {days, sign} */
   function flowStreak(index, code, iFrom) {
     var i = (iFrom == null) ? index.length - 1 : iFrom;
     var sign = 0, days = 0;

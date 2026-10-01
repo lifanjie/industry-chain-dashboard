@@ -678,3 +678,23 @@ alerts 步有一个 **300s 评估节流**（`ALERT_MIN_GAP_SEC`，`alerts_server
 **④ 连带修正（差点埋雷）**：`badge_clock.pushState` 原来拿 `wh !== "ok"` 判失败 ⇒ 重试成功后 `"ok（重试 2 次）"` 会被算成**失败**、面板反过来误报「投递失败」。已改成**按前缀判**（`!/^ok/`）并加守卫（`test_badge_clock.js` 108 → **109 项**）。
 
 **⑤ 还剩什么**：① **服务守护 —— 你已拍板"先不加"**：记在案，本机无自启动/守护 ⇒ 进程死或机器重启时链与体检**一起消失**这个风险**仍然存在**，随时可以再提 ② 停牌票仍会被挂价（未命中未改）③ 演练 flake（1/7）④ **`10-08` 真实读数**（那天第一次跑上"修复后的连续资金流"与"有界重试"）⑤ 配不配 `--agent-cmd`。
+
+## 五百五十九、一条规则两条路：`nonTrade` 必须走到浏览器（N365）（2026-10-02）
+
+**① 上一轮留下的缺口**（§557 只改了……一半）：`signals_core.flowStreak` 是**服务端与浏览器共用**的壳文件，但**历史索引的来源两端不同** —— 服务端/测试走 `history_core.buildIndex(存档)`，浏览器走 `HISTORY_RECENT.map(…)`（**数据包** `data/history_recent.js`）。N363 改的是"跳过休市快照"，而**导出器从来就没把 `nonTrade` 写进包里** ⇒ 浏览器那侧 `d.nonTrade === undefined` ⇒ 休市日照旧被当交易日数进去（**同一天被数两遍**）⇒ 同一条规则**两端不同解**。这正是 2026-09-26 那次 `HistoryCore` 事故的同一个形状（规则一份、管道两份），所以这轮把它补齐**并加常驻对拍**。
+
+**② 改了什么**（4 处，全部只往"两端同一份事实"上收）：
+- `src/server/history_export.js`：逐日行加 `nonTrade:${d.nonTrade === true}`（包与存档同源）；
+- `public/js/signals_view.js`：包→索引的映射**原样搬** `nonTrade: d.nonTrade === true`；
+- `src/core/history_core.js`：给**另一个**（生产不用的）`flowStreak` 补警示注释 —— 信号用的那份是 `signals_core.flowStreak`（唯一实现），别往它上面接消费方；
+- `data/history_recent.js` 重生成（`node src/server/close_chain.js --only=history --force`，**没有手改数据**）。
+
+**③ 实测判据**：`node test/test_flow_health.js` ⇒ **13 项全绿**（§557 时 10 项，本轮 +3），其中新增 3 条就是"这条路走完没有"：导出器静态带 `nonTrade` ✓ / 浏览器映射静态带 `nonTrade` ✓ / **包与存档逐日对拍** ⇒ 打印 `包 19 天（其中休市 4 天）· 存档 19 天 · 不一致 0` ✓。同轮把 `test_dashboard_modules.js` 里写死的包行格式同步成新形状（那是**格式按设计变了**，不是放宽断言）。
+
+**④ 门与流程**：`public/js/signals_view.js` 在 `sw.js` 的 SHELL 里 ⇒ 按既有规矩升 `CACHE v76 → v77` + `node scripts/constraints.js --update --reason=…` 重记壳指纹（**2442598be297**）。`npm run check` **exit 0**（31 套件 / 36 条命令 / lint 6 条规则 / 运行期断言数棘轮"31 个套件未下降"）；动了信号 → 选股链那条 `+3`，故另跑 `node test/test_picks.js --fast` **exit 0（292 项）**。真服务重启（1384 → **13124**），`/api/health` = `warn | 东财限流，已降级腾讯行情（941 只） 等 6 项`，`flowState={"date":"2026-09-30","count":929,"nulls":0,"carried":929}`、`sidePush` 面板项 `ok | 已推 3 条` ✓。
+
+**⑤ 本轮自己制造又自己修掉的 2 处红**（记下来免得重犯）：第一次 `npm run check` 红，**不是**新缺陷，而是我改的两个热点文件同时越了长度棘轮 —— `public/js/signals_view.js` **450 > 448**（基线 443 + 容差 5）、`src/core/history_core.js` **229 > 228**（基线 223 + 5）。修法是**压注释**（447 / 227），**没有**动基线、也没有删任何断言。⚠ 代价：压注释本身又改了壳文件内容 ⇒ **必须再升一次 CACHE**（v76 → v77 就是这一下）——"改热点壳文件"和"压回行数"是**两次**内容变更。
+
+**⑥ 环路观测**（`--once --dry --health-session=auto`，第 52 轮）：诊断 **7 条**（blocker 0 / warn 3 / info 4），退出码 **0**；`[warn] git.dirty`（9 个文件）把 2 个代码动作挡成 `droppedByDirty` ⇒ 计划为空**是被挡空的、不是收敛**（这正是这一页要读对的地方）。同时浮出真话一条：服务当时是**旧代码**（2 个源码文件比进程新）—— 重启后消失。
+
+**⑦ 还剩什么**：① **`10-08`（节后首个交易日）的真实读数** —— 那天才第一次同时跑上"修好的连续资金流"与"有界重试"，也是这套 parity 对拍第一次拿到**真正新写的**包；② 服务守护**你已拍板"先不加"**，进程死/机器重启仍会让链与体检**一起消失**；③ 停牌票仍会被挂价（未命中未改）；④ 演练 flake（1/7）；⑤ `--agent-cmd` 未配。

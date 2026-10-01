@@ -1337,7 +1337,7 @@ section("8g. 今日信号引擎（signals_core）");
   chk("连续净流入天数与合计正确", fsA.days === 3 && fsA.sign === 1 && Math.abs(fsA.amount - 1.2e8) < 1, fsA.days + " 日 / " + (fsA.amount / 1e8).toFixed(1) + "亿");
   chk("符号反转即停（B 只算最近 1 日流出）", fsB.days === 1 && fsB.sign === -1, fsB.days + " 日 / 方向 " + fsB.sign);
   const h2 = mkHist([{ partial: true, byCode: {} }, { byCode: { A: { mainFlow: 1e8 } } }, { byCode: { A: { mainFlow: 1e8 } } }, { byCode: { A: { mainFlow: 1e8 } } }]);
-  chk("partial 日不参与拼接（跳过它继续数）", SG.flowStreak(h2, "A", 1).days === 3);
+  chk("最旧那天没有这只票的行（`byCode` 空）⇒ 跳过它、不影响已数的 3 天（★ N363：天数口径看 signals_core.flowStreak，日级 partial 不再是逐只否决）", SG.flowStreak(h2, "A", 1).days === 3);
   const h3 = mkHist([{ byCode: { A: { mainFlow: 1e8 } } }, { byCode: { A: { mainFlow: 1e8, bf: 1 } } }, { byCode: { A: { mainFlow: 1e8 } } }]);
   const fs3 = SG.flowStreak(h3, "A", 1);
   chk("回填行参与但被计数标注", fs3.days === 3 && fs3.backfilled === 1, "回填 " + fs3.backfilled + " 日");

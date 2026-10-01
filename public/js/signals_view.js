@@ -64,18 +64,17 @@ function sigGrades() {
   allStocks().forEach(st => { g[st.code] = riskGrade(st.code); });
   return g;
 }
-/* 历史索引：优先用已加载的 HISTORY_RECENT（多日对比包），否则用服务端 api/health 的 coverage 不足以代替 → 返回 []
- * ⚠ 全局名是 **`HistCore`**（`history_core.js` 末尾 `window.HistCore = api`）。
- *   2026-09-26 实测缺陷：这里曾写 `window.HistoryCore`（多一个 ry）⇒ 永远 undefined
- *   ⇒ 历史索引永远是空数组 ⇒ **连续净流入/净流出两类信号恒为 0 只**（"条件无效"的真因），
- *   而且「📊 多日对比」弹窗会显示"history_core.js 未加载"（脚本其实早就加载了）。
- *   探针证据见 `archive/dev-scripts/_histcore_probe.js`；`test_dashboard` 有静态守卫禁 HistoryCore。 */
+/* 历史索引：优先用已加载的 HISTORY_RECENT（多日对比包），拿不到就返回 []。
+ * ⚠ 全局名是 **`HistCore`**（`history_core.js` 末尾 `window.HistCore = api`）。2026-09-26 实测：写 `window.HistoryCore`
+ *   永远 undefined ⇒ **连续净流入/净流出两类信号恒为 0 只**，且「📊 多日对比」报"history_core.js 未加载"。
+ *   探针 `archive/dev-scripts/_histcore_probe.js`；`test_dashboard` 有静态守卫禁 HistoryCore。 */
 function sigHistIndex() {
   if (typeof HISTORY_RECENT === "undefined" || !HISTORY_RECENT || !HISTORY_RECENT.length) return [];
   if (!window.HistCore || !HistCore.buildIndex) return [];
   const maxCount = HISTORY_RECENT.reduce((a, d) => Math.max(a, d.count || 0), 0);
   const snaps = HISTORY_RECENT.map(d => ({
-    date: d.date, partial: d.partial === true, coverage: { pool: maxCount },
+    /* ★ N365：`nonTrade` **必须一并搬** —— `flowStreak` 只跳休市快照（N363），少了它浏览器会把休市日当交易日数（同一天数两遍）⇒ 两端不同解。 */
+    date: d.date, partial: d.partial === true, nonTrade: d.nonTrade === true, coverage: { pool: maxCount },
     stocks: Object.keys(d.rows || {}).reduce((o, c) => {
       const r = d.rows[c];
       o[c] = { name: r[0], price: r[1], chg: r[2], mainFlow: r[3], mainPct: r[4], amount: r[5], bf: r[6] };

@@ -61,6 +61,24 @@ chk("★ N363：中间那天**有行但 mainFlow 为空** ⇒ 序列到此为止
 chk("★ N363：这只票当天**不在池里**（如新上市）⇒ 跳过该日继续往前找（不是「断」，也不是「补 0」）",
   SIG.flowStreak([mk("20260928", false, false, { 600000: 1e8 }), mk("20260929", false, false, {}), mk("20260930", false, false, { 600000: 3e8 })], "600000", 0).days === 2, "缺行 ⇒ 跳过");
 
+console.log("\n5. ★ N365：`nonTrade` 必须走完**两条路**（导出器 → 包 → 浏览器映射），否则两端不同解");
+const expSrc = fs.readFileSync(path.join(ROOT, "src", "server", "history_export.js"), "utf8");
+chk("★ N365 静态：导出器把 `nonTrade` 写进 `history_recent.js` 的每一天（浏览器那侧的索引就是拿这个包建的）",
+  /partial:\$\{d\.partial\},nonTrade:\$\{d\.nonTrade === true\}/.test(expSrc), "导出器已带 nonTrade");
+const svSrc = fs.readFileSync(path.join(ROOT, "public", "js", "signals_view.js"), "utf8");
+chk("★ N365 静态：浏览器把包转成索引时**原样搬** `nonTrade`（少了它，浏览器会把休市日当交易日数进去）",
+  /partial: d\.partial === true, nonTrade: d\.nonTrade === true/.test(svSrc), "映射已带 nonTrade");
+const packPath = path.join(ROOT, "data", "history_recent.js");
+if (!fs.existsSync(packPath)) { chk("★ N365：包已生成（数据不在 ⇒ 判不了）", true, "data/history_recent.js 不在 ⇒ 不比较"); }
+else {
+  const pack = require(packPath).HISTORY_RECENT || [];
+  const idxA = (require(path.join(ROOT, "src", "core", "history_index.js")).loadIndex(path.join(ROOT, "data")) || []);
+  const byDate = {}; idxA.forEach(d => { byDate[d.date] = d.nonTrade === true; });
+  const bad = pack.filter(d => (d.nonTrade === true) !== !!byDate[d.date] && byDate[d.date] !== undefined);
+  chk("★ N365：包与**存档**逐日对拍 `nonTrade` 一致（同一份事实、两条路各拿一份，今天实测对齐）",
+    pack.length > 0 && idxA.length > 0 && bad.length === 0 && pack.filter(d => d.nonTrade === true).length > 0,
+    "包 " + pack.length + " 天（其中休市 " + pack.filter(d => d.nonTrade === true).length + " 天）· 存档 " + idxA.length + " 天 · 不一致 " + bad.length);
+}
 console.log("\n4. ★ N362：它要真的进得了 `/api/health`");
 const out = { level: "ok", headline: "数据健康：正常（快照 941 只 · 覆盖 100%）", items: [{ level: "ok", text: "日线缓存" }], flowState: ST({ nulls: 300 }) };
 BCLK.applyTo(out);
