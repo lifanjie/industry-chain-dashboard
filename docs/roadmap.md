@@ -1097,3 +1097,38 @@ npm run check                                                                # e
 2. **回放口径 vs 当天口径**有细微差（已写进 `side_recent` 注释）：回放的成交额是 `量×价` 估的，实测 09-30 的 ⭐精选 回放 **2** 只 / 当天面板 **1** 只；同一天被收盘链覆盖后自动纠正（按日期覆盖）。
 3. **表格行内徽章**（"近 5 日也亮过"）未做：现在只在弹窗的独立块里看得见，主表上看不到。
 4. 留痕**还没有写进部署包的 `RUNTIME_OPTIONAL`**：它由收盘链每天重建，缺了只是那块显示"还没有留痕"（已按这个前提设计空态）；要不要随包可再议。
+
+## 五百三十七、「确保此后能收到建仓信号」的最后一段路：侧别信号推送 + webhook 投递（N343）（2026-10-01）
+
+**① 前两轮各做了一半**：§535 给了**事后查得到**的回看工具、§536 给了**看板上看得见**的留痕块 —— 用户原话要的是「**收到**」。这一轮把它接到手机上。
+
+**② 先量清楚"为什么一直收不到"**（判据 `node src/server/alerts_server.js --dry`，全部实测）：
+- `data/push_subs.json` 的 `subs` = **0** ⇒ Web Push **无人可投**；
+- **没有任何 webhook 配置**（无 `.env`、无 `ALERT_WEBHOOK`）；
+- `alerts_log.json` 500 条里最新一条是 **2026-09-25T20:48**（期货异动）⇒ **6 天没推过任何东西**；
+- 当日 dry：`evaluated 2 · pool 1`（`scope=pos`，只盯持仓）`· picked 0`；
+- 连榜告警**关着**，且默认 `ALERT_MIN_LEVEL=down` **只推风险类** ⇒ **买点（机会类）被结构性丢掉**。
+⇒ 结论：不是"没有信号"，是**投递链路空着**，而且机会类默认被过滤 —— 这解释了用户"我都没有买到/收到"的全部现象。
+
+**③ 改了什么**（**用户拍板**：「做，并默认开启」+ 给了 Server酱 SendKey）
+1. **新增 `src/server/alerts_side.js`**（74 行）：读 `side_recent.json` 的**最新一行** → 每个有内容的通道**一条汇总**（⭐精选 / 🚀强势回踩 / 🎯低位转折，带「名称(代码)」与「等共 N 只」）。**"这一天推过没有"以告警日志里的 `code`（= 交易日）判** —— 留痕一行代表**一个交易日**，而休市日一天会评估上百次，30 分钟去重窗口拦不住。
+2. `alerts_server.run()` 把侧别并进 `picked` —— 与连榜新进**同一套"机会类独立通道"**，**不受 `ALERT_MIN_LEVEL` 影响**（这是既有设计，本轮沿用并写进注释）；输出 `sideEvaluated / side / sideSkipped`。
+3. **通知标题按等级说话**：全机会 `📈 看板机会 N 条` / 全风险 `📉 看板告警 N 条` / 混合 `🔔 看板提醒 N 条`。此前标题**恒为 `📉 看板告警`** —— 把买点推成"告警"是**错话**（用户会当成风险）。
+4. **webhook 地址支持 `<数据根>/.alert_webhook` 兜底**：它是**密钥**（Server酱 SendKey），写进 `deploy/*.service` 会进版本库；而不落一处又会出现"重启就丢配置 ⇒ 静默收不到"。`data/*` 已被 `.gitignore` 忽略（`git check-ignore` 实测命中）。
+5. CLI 加 **`--test-webhook`**（订阅数为 0 时它是**唯一**能验收的通道）；`--dry` 只报 `webhookCfg: configured|missing`，**绝不回显地址**。
+6. ⚠ **长度棘轮触发的一次拆分**：`alerts_server.js` 427 → **471** 超过基线 452+5 ⇒ `[file-length]` 红 ⇒ 把 webhook 投递整块搬到 **`src/server/alerts_delivery.js`**（75 行），`alerts_server` 降回 **437**，只留一行转发（`hookUrl/levelIcon/levelWord/webhookBody/postWebhook` 仍从它导出，对外签名不变）。
+
+**④ 实测（判据可复现）**
+- **采集**：`--dry` ⇒ `sideEvaluated: 3`，样例 = ⭐精选 **1** 只（光洋股份 002708）· 🚀强势回踩 **3** 只（依顿电子 / 上海电影 / 光洋股份）· 🎯低位转折 **24** 只（列前 8 + 「等共 24 只」）。
+- **投递**：`--test-webhook` ⇒ `{"ok":true,"status":200,…"error":"SUCCESS","errno":0}`（**用户微信真收到**）；`--once` ⇒ `webhook: "ok"`、`side: {date: 2026-09-30, turn: 24, right: 3, select: 1}`。
+- **不重复推**：紧接着 `--dry` ⇒ `sideSkipped: 这一天的留痕已经推过（2026-09-30）`。
+- **新增 `test/test_alerts_side.js`**（**17 项**，已登记进 `npm run check` 与 `deploy/ci.sh`）：采集四态 · `ALERT_SIDE_TOP` 截断 · `ALERT_SIDE=0` 开关 · 当天推过跳过 · **负向**（日志里只有别的日期 ⇒ 照样推）· `stampItems` 的 ts 不变量 · 标题三档 📈/📉/🔔 · 静态接线（`run()` 真采集 / CLI 标志 / 文件兜底 / **不回显地址**）。
+- **门禁**：`npm run check` **exit 0**（**30 套件**；`assert_counts` 30 套件运行期项数未下降）· `npm run lint` 6 条 · `test_dashboard` 542 项 · 打包器「后端依赖无未登记项」（**两次抓到**：新模块 `alerts_side` / `alerts_delivery` 都必须登记进 `pack_deploy.BACKEND`）。
+- **记账**：`AGENTS.md` 的 check_requires **245/496 → 248/501**、src 运行模块 **108 → 109**、工作树 **899 → 912 文件**（那是唯一实现 `ws_size.js` 的口径，超带宽就按它改）；`docs/结构体检报告.md` 重新生成。
+- **服务**：重启生效（旧 pid 3704 → 新 pid 19444，8008）。⚠ Web Push 那条仍报 **"无订阅（请在手机/浏览器点「开启推送」）"** ⇒ 在那之前 **webhook 是唯一到达用户的通道**。
+
+**⑤ 还剩什么**
+1. **Web Push 仍是 0 订阅**：要手机原生通知就得在看板页点一次「开启推送」；否则靠 webhook（已能到微信）。
+2. 侧别推送现在是**日频汇总**（一个交易日/通道一条）；要"盘中即时"得挂快照钩子（每 5 分钟）——那会把同一批票反复推，**先得设计冷却**，现在靠"按交易日 code 判"从根上避免。
+3. `alerts_server.js` 仍在 437/457 余量内，但**下一次加功能还得拆**。
+4. `.alert_webhook` 是**机器本地**的密钥文件：换 SendKey / 换机器要重放；Linux 部署建议用 systemd drop-in 给 `ALERT_WEBHOOK`（**不要**写进进版本库的 `deploy/*.service`）。

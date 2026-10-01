@@ -154,6 +154,12 @@ const BACKEND = [
   /* ★ N342：侧别通道「近 N 日留痕」的唯一实现（`picks_build` 算完左侧面板时记一笔，`/api/side-history` 读它）。
    * 缺了它：收盘链那处是 try{}catch{} ⇒ **静默不留痕**，弹窗「🕒 近 N 日留痕」永远空着。 */
   "src/core/side_recent.js",
+  /* ★ N343：侧别信号告警的采集（`alerts_server.run()` 调它 → Webhook / Web Push）。
+   * 缺了它：那一段会整体抛 ⇒ 收盘链的 alerts 步骤直接失败（不是"静默少一条"，是整步红）。 */
+  "src/server/alerts_side.js",
+  /* ★ N343：webhook 投递（从 `alerts_server` 拆出的那一半，它是长度棘轮热点）。
+   * 缺了它：`alerts_server` 的 require 直接抛 ⇒ 收盘链的 alerts 步骤整步红（不只是少一条推送）。 */
+  "src/server/alerts_delivery.js",
   /* 筹码分布（CYQ）：cyq_core.js 是纯算法内核（浏览器/服务端/测试三用），
    * cyq_fetch.js 抓腾讯前复权日K（含换手率）并本地递推 → cyq_data.js + cyq_trend.js。
    * 为什么必须随包：筹码分布**没有公开查询接口**，不随包则新部署的看板永远没有这一维度。 */

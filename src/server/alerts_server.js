@@ -23,6 +23,12 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
  *   ALERT_MIN_LEVEL  down（默认，只推风险类）| all（含机会类）
  *   ALERT_DEDUP_MIN  去重窗口（分钟，默认 30）
  *   ALERT_OFF=1      关闭服务端告警
+ *   ALERT_SIDE=0     关闭「侧别信号」告警（**默认开**：🎯低位转折 / 🚀强势回踩 / ⭐精选 当天触发就推一条汇总；
+ *                    采集与口径在 `alerts_side.js`，它不属于股票通道 ⇒ 不受 ALERT_MIN_LEVEL 影响）
+ *   ALERT_SIDE_TOP=n 侧别汇总每条最多列几只（默认 8；低位转折一天可上百只，绝不逐只推）
+ *   ⚠ `ALERT_WEBHOOK` 未设置时读 `<数据根>/.alert_webhook` —— 它是**密钥**（Server酱 SendKey）：
+ *     写进 `deploy/*.service` 会进版本库，而不落一处又会让"重启就丢配置、静默收不到推送"。
+ *     该文件在 `data/` 下，已被 `.gitignore` 的 `data/*` 忽略。
  *
  * 期货异动告警（复用同一条投递链路：去重 → alerts_log.json → Webhook → Web Push）：
  *   ALERT_FUT=0        关闭期货告警（默认开）
@@ -38,6 +44,7 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
  *   node alerts_server.js --dry           # 只评估+打印，不推送不写文件
  *   node alerts_server.js --dry --futures-only   # 只评估期货阈值
  *   node alerts_server.js --test-push     # 给所有已登记订阅发一条测试通知
+ *   node alerts_server.js --test-webhook  # 给 webhook 发一条测试通知（订阅数为 0 时它是唯一可验证的通道）
  *   node alerts_server.js --clear-log     # 清空 alerts_log.json
  * ==========================================================================*/
 "use strict";
@@ -279,43 +286,29 @@ function collectPicks() {
 }
 
 /* ---------- 投递：Webhook + Web Push ---------- */
-function webhookBody(items) {
-  const title = "📉 看板告警 " + items.length + " 条";
-  const lines = items.map(x => "· " + x.name + "(" + x.code + ") " + x.label + "：" + x.msg);
-  if (CFG.webhookTpl) {
-    return CFG.webhookTpl.replace(/\{title\}/g, title).replace(/\{count\}/g, String(items.length)).replace(/\{body\}/g, lines.join("\n"));
-  }
-  return JSON.stringify({ title: title, desp: lines.join("\n\n") });   // Server酱 / 企业微信 兼容
-}
-function postWebhook(items) {
-  return new Promise((resolve) => {
-    if (!CFG.webhook) return resolve({ ok: false, skipped: "未配置 ALERT_WEBHOOK" });
-    let u;
-    try { u = new URL(CFG.webhook); } catch (e) { return resolve({ ok: false, error: "webhook 地址无效" }); }
-    const lib = u.protocol === "http:" ? require("http") : require("https");
-    const body = Buffer.from(webhookBody(items), "utf8");
-    const req = lib.request({
-      hostname: u.hostname, port: u.port || (u.protocol === "http:" ? 80 : 443), path: u.pathname + (u.search || ""),
-      method: "POST", headers: { "Content-Type": "application/json", "Content-Length": body.length }, timeout: 12000
-    }, r => {
-      let d = ""; r.setEncoding("utf8"); r.on("data", c => d += c);
-      r.on("end", () => resolve({ ok: r.statusCode >= 200 && r.statusCode < 300, status: r.statusCode, body: d.slice(0, 120) }));
-    });
-    req.on("error", e => resolve({ ok: false, error: e.message }));
-    req.on("timeout", () => { req.destroy(); resolve({ ok: false, error: "超时" }); });
-    req.end(body);
-  });
-}
+/* 等级 → 前缀。⚠ 通知标题如果永远写 `📉 看板告警`，机会类（连榜新进 / 侧别信号）推出去就是**错话** ——
+ * 用户看到"告警"会当成风险，而它其实是买点。三档：全机会 📈 / 全风险 📉 / 混合 🔔。 */
+/* ★ N343：投递（webhook 那一半）已拆到 `alerts_delivery.js` —— 本文件是长度棘轮热点
+ * （基线 452 + 容差 5），加侧别通道后涨到 471 ⇒ 门禁红（"热点文件只许拆分、不许加长"）。
+ * 投递本来就与"评估"无关：评估产 items，投递只把它变成一次 HTTP POST。 */
+const Delivery = require("./alerts_delivery.js");
+const levelIcon = Delivery.levelIcon, levelWord = Delivery.levelWord;
+
+/* webhook 地址：环境变量优先；没给就读 `<数据根>/.alert_webhook`（**密钥不进版本库**，
+ * 且避免"重启就丢配置 ⇒ 静默收不到推送"）。返回值**绝不打印**。 */
+function hookUrl() { return Delivery.hookUrl(DIR); }
+function webhookBody(items) { return Delivery.webhookBody(items); }
+function postWebhook(items) { return Delivery.postWebhook(items, DIR); }
 /* 推送一条聚合通知给所有订阅；失效订阅（404/410）自动删除 */
 async function pushToAll(items) {
   if (!Push || !items.length) return { ok: false, skipped: Push ? "无告警" : "push_core 未加载" };
   Push.init(DATA);
   const store = readSubs();
   if (!store.subs.length) return { ok: false, skipped: "无订阅（请在手机/浏览器点「开启推送」）" };
-  const head = items.length === 1 ? items[0].name + " " + items[0].label : items.length + " 条告警";
+  const head = items.length === 1 ? items[0].name + " " + items[0].label : items.length + " 条" + levelWord(items).replace("看板", "");
   const body = items.slice(0, 4).map(x => x.name + " " + x.label + " " + x.msg).join("；") + (items.length > 4 ? " 等" + items.length + "条" : "");
   const payload = {
-    title: "📉 " + head, body: body, tag: "dsh-alerts",
+    title: levelIcon(items) + " " + head, body: body, tag: "dsh-alerts",
     url: "/storage_dashboard.html", ts: Date.now(),
     items: items.slice(0, 8).map(x => ({ code: x.code, name: x.name, label: x.label, msg: x.msg }))
   };
@@ -353,13 +346,23 @@ async function run(opts) {
    * 若并入股票通道会被默认配置静默丢掉。开关由 pick.on / ALERT_PICK 控制。 */
   const pk = o.futuresOnly ? { items: [], skipped: "仅期货模式" } : collectPicks();
   const pkItems = stampPicks(pk.items);
-  const picked = stockPicked.concat(futItems).concat(pkItems);
+  /* ★ N343：侧别信号（🎯低位转折 / 🚀强势回踩 / ⭐精选）—— 同为"机会类"，走**独立通道**
+   * （采集与口径在 `alerts_side.js`；不受 ALERT_MIN_LEVEL 约束，开关是 ALERT_SIDE）。
+   * ⚠ 日志要在采集**之前**读：它要判"这一个交易日的留痕推过没有"（见该文件抬头）。 */
+  const Side = require("./alerts_side.js");
   const store = readLog();
+  const sd = o.futuresOnly ? { items: [], skipped: "仅期货模式" } : Side.collect(store, { dir: DIR });
+  const sdItems = stampItems(sd.items, Side.LABEL);
+  const picked = stockPicked.concat(futItems).concat(pkItems).concat(sdItems);
   const dd = dedupFilter(picked, store, CFG.dedupMin);
-  const out = { evaluated: evaluated, futEvaluated: futItems.length, pickEvaluated: pkItems.length, picked: picked.length,
+  const out = { evaluated: evaluated, futEvaluated: futItems.length, pickEvaluated: pkItems.length,
+    sideEvaluated: sdItems.length, picked: picked.length,
     fresh: dd.keep.length, deduped: dd.dropped.length, pool: pool, snapTs: snapTs,
     fut: fut.meta || null, futSkipped: fut.skipped || "",
-    pick: pk.meta || null, pickSkipped: pk.skipped || "" };
+    pick: pk.meta || null, pickSkipped: pk.skipped || "",
+    side: sd.meta || null, sideSkipped: sd.skipped || "",
+    /* 只报"配了没有"，**绝不回显地址**（它是密钥） */
+    webhookCfg: hookUrl() ? "configured" : "missing" };
   if (o.dry) return Object.assign(out, { dry: true, sample: dd.keep.slice(0, 10) });
   if (dd.keep.length) {
     store.items = store.items.concat(dd.keep);
@@ -399,13 +402,13 @@ async function refreshFutures(dir, opts) {
 
 module.exports = { CFG, run, evaluate, refresh, refreshFutures, buildContext, futCfg, collectFutures, readFuturesData, stampFutures,
   pickCfg, collectPicks, stampPicks, stampItems,
-  addSub, removeSub, readSubs, readLog, writeLog, pushToAll, dedupFilter, webhookBody };
+  addSub, removeSub, readSubs, readLog, writeLog, pushToAll, dedupFilter, webhookBody, hookUrl, levelIcon };
 
 /* ---------- CLI ---------- */
 if (require.main === module) {
   /* ★ N248：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**任何推送/写盘之前**。
    *   这个入口**有外部后果**（`--test-push` 真发通知、`--once` 真推送告警）⇒ 拼错标志必须当场停住。 */
-  const KNOWN = ["--clear-log", "--dry", "--futures-only", "--once", "--picks-only", "--test-push", "--help", "-h"]; const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/server/alerts_server.js [--once] [--dry] [--picks-only|--futures-only] [--test-push] [--clear-log]"); if (_g.exit !== null) process.exit(_g.exit);
+  const KNOWN = ["--clear-log", "--dry", "--futures-only", "--once", "--picks-only", "--test-push", "--test-webhook", "--help", "-h"]; const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/server/alerts_server.js [--once] [--dry] [--picks-only|--futures-only] [--test-push|--test-webhook] [--clear-log]"); if (_g.exit !== null) process.exit(_g.exit);
   const args = process.argv.slice(2);
   const HAS = n => args.indexOf(n) >= 0;
   (async () => {
@@ -413,6 +416,13 @@ if (require.main === module) {
     if (HAS("--test-push")) {
       const r = await pushToAll([{ code: "TEST", name: "测试标的", rule: "test", level: "down", label: "测试通知", msg: "如果你看到这条，推送链路是通的" }]);
       console.log("[alerts] 测试推送：", JSON.stringify(r));
+      return;
+    }
+    /* ★ N343：订阅数为 0 时 Web Push 那条路验不了；webhook 才是真正会到手机的那条 —— 单独给一个验收入口。
+     * 只报结果（ok/HTTP 码），**不回显地址**。 */
+    if (HAS("--test-webhook")) {
+      const r = await postWebhook([{ code: "TEST", name: "看板", rule: "test", level: "up", label: "测试通知", msg: "如果你在微信/群里看到这条，说明 webhook 投递链路是通的" }]);
+      console.log("[alerts] 测试 webhook：", JSON.stringify(r));
       return;
     }
     if (HAS("--dry")) {

@@ -1,0 +1,62 @@
+/* =============================================================================
+ * alerts_side.js — 「侧别信号」告警采集（★ N343）
+ *
+ * 为什么需要它（用户目标：「确保此后能收到建仓信号」）：
+ *   实测（2026-10-01）用户点名的 7 只**全都亮过**侧别信号，但那条链路**从来没推送过** ——
+ *   ① 侧别信号根本不在告警规则里；② 机会类默认被 `ALERT_MIN_LEVEL=down` 结构性丢掉。
+ *   连榜告警（`collectPicks`）早就为同一类问题单开了一条"机会类独立通道"，这里沿用同一套做法。
+ *
+ * 数据来源：`<数据根>/side_recent.json` 的**最新一行** —— 由 `src/core/side_recent.js`（唯一实现）
+ *   在每个交易日的收盘链里写。本模块**只读取与格式化**：不重算名单、不改判定、不挑票。
+ *
+ * 一条消息 = 一个交易日的一类通道（最多 3 条：⭐精选 / 🚀强势回踩 / 🎯低位转折），
+ *   列出前 `ALERT_SIDE_TOP` 只（默认 8）的「名称(代码)」，其余写「等共 N 只」。
+ *   ⚠ 低位转折一天可以几十上百只（实测 2026-09-18 = 101 只）⇒ **绝不逐只推**。
+ *
+ * 开关（只有环境变量；前端「⚙ 预警设置」里没有侧别项，以后要加再走 memo）：
+ *   ALERT_SIDE=0        关闭侧别信号告警（**默认开** —— 用户 2026-10-01 明确拍板"做，并默认开启"）
+ *   ALERT_SIDE_TOP=n    每条最多列几只（默认 8）
+ *
+ * 「这一天推过没有」以**告警日志本身**为准（`code` = 交易日，如 `2026-09-30`）：日志里已有该 code
+ *   ⇒ 跳过。为什么不只靠 30 分钟去重窗口：留痕一行代表**一个交易日**，而休市日一天里评估上百次。
+ * ==========================================================================*/
+"use strict";
+const DATA = require("../../data_root.js").DATA;
+
+/* 规则名 → 展示名。**只服务端推送用**，所以不并进 `alerts_core` 那份前后端共享的 LABEL 表。 */
+const LABEL = { sideSelect: "精选", sideRight: "强势回踩", sideTurn: "低位转折" };
+/* 顺序有意：先把**门槛最高**的那条放最前（精选 = 质量 A/B + 成交额 ≥2 亿），
+ * 用户扫一眼就知道"要不要看下去"；低位转折最宽，放最后。 */
+const CHANNEL = [["sideSelect", "select", "⭐精选"], ["sideRight", "right", "🚀强势回踩"], ["sideTurn", "turn", "🎯低位转折"]];
+
+/** 采集（纯函数：只读产物 + 只读日志，不写任何文件）。
+ *  @param logStore 告警日志（`readLog()` 的返回值；用它判"这一天推过没有"）
+ *  @param opts { dir } 数据根 @returns { items, meta?, skipped? } */
+function collect(logStore, opts) {
+  const o = opts || {};
+  if (process.env.ALERT_SIDE === "0") return { items: [], skipped: "侧别信号告警已关闭（ALERT_SIDE=0）" };
+  let SR = null;
+  try { SR = require("../core/side_recent.js"); } catch (e) { return { items: [], skipped: "side_recent.js 未加载：" + e.message }; }
+  const r = SR.read(o.dir || DATA);
+  const row = (r.days || [])[r.days.length - 1];
+  if (!row) return { items: [], skipped: "还没有留痕（side_recent.json 为空或未生成）" };
+  const date = String(row.date);
+  const seen = ((logStore && logStore.items) || []).some(x => x && String(x.code) === date);
+  if (seen) return { items: [], skipped: "这一天的留痕已经推过（" + date + "）", meta: { date: date } };
+  const top = Math.max(1, parseInt(process.env.ALERT_SIDE_TOP || "8", 10) || 8);
+  const items = [];
+  CHANNEL.forEach(function (c) {
+    const arr = row[c[1]] || [];
+    if (!arr.length) return;
+    const names = arr.slice(0, top).map(x => (x && x.n) ? x.n + "(" + x.c + ")" : String((x && x.c) || x));
+    items.push({
+      code: date, rule: c[0], level: "up",
+      name: c[2] + " " + arr.length + " 只",
+      msg: names.join("、") + (arr.length > top ? " 等共 " + arr.length + " 只" : "")
+    });
+  });
+  return { items: items, meta: { date: date, top: top, turn: (row.turn || []).length,
+    right: (row.right || []).length, select: (row.select || []).length } };
+}
+
+module.exports = { LABEL: LABEL, CHANNEL: CHANNEL, collect: collect };
