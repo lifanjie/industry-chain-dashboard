@@ -28,6 +28,14 @@
  *   ⚠ 它是**展示层**：不改任何判定、不挑票、不加消息条数（`wh` 条数不变 ⇒ 演练/台账的口径都不用动）。
  *   `opts.mine` 缺省/空 ⇒ 一个字符都不加（老行为逐字节不变）。
  *
+ * ★ N370：**每条汇总还要说清「这一串对哪一个开盘有效」** —— 消息里的日期是**数据日**，而这串
+ *   是给**下一个交易日开盘**用的（长假里能差 8 天：数据日 09-30 → 有效期 **10-08**）。面板那侧早有
+ *   一句「清单对下一个交易日开盘有效」（`leftside_core.staleness`），推送这侧没有 ⇒ 用户看到
+ *   「(2026-09-30) 先导基电 挂31.90」会当成过期信息，而这正是"我没买到"的一种形态。
+ *   ⚠ 用 **`DATA`（模块级数据根）** 走 `trading_days.nextOpen`（**唯一实现**，判不了就返回 null ⇒
+ *   不加这一句、绝不编日期）。日历真相源是数据根里的 `daily_bars_long.js`，与 `opts.dir` 无关
+ *   （与 `test_badge_clock` 里直接用 `TD.sessionOf(...)` 同一口径）。
+ *
  * 开关（只有环境变量；前端「⚙ 预警设置」里没有侧别项，以后要加再走 memo）：
  *   ALERT_SIDE=0        关闭侧别信号告警（**默认开** —— 用户 2026-10-01 明确拍板"做，并默认开启"）
  *   ALERT_SIDE_TOP=n    每条最多列几只（默认 8）
@@ -37,6 +45,7 @@
  * ==========================================================================*/
 "use strict";
 const DATA = require("../../data_root.js").DATA;
+const TD = require("../shared/trading_days.js");   /* ★ N370：下一个交易日（唯一实现：源是数据根里的交易日历） */
 
 /* 规则名 → 展示名。**只服务端推送用**，所以不并进 `alerts_core` 那份前后端共享的 LABEL 表。 */
 const LABEL = { sideSelect: "精选", sideRight: "强势回踩", sideTurn: "低位转折" };
@@ -62,6 +71,9 @@ function collect(logStore, opts) {
   const seen = ((logStore && logStore.items) || []).some(x => x && String(x.code) === date);
   if (seen) return { items: [], skipped: "这一天的留痕已经推过（" + date + "）", meta: { date: date } };
   const top = Math.max(1, parseInt(process.env.ALERT_SIDE_TOP || "8", 10) || 8);
+  /* ★ N370：这一串挂价是给**下一个交易日开盘**用的（数据日 ≠ 有效期；长假里能差 8 天）。判不了 ⇒ 空串。 */
+  const validDay = TD.nextOpen(date, DATA);
+  const validTxt = validDay ? "　⏰ 对 " + validDay + " 开盘有效" : "";
   /* ★ N368：用户的池子（自选 ∪ 持仓，**由调用方给**：合并所有账号 watch 的口径在 `alerts_server`） */
   const mineSet = {};
   (Array.isArray(o.mine) ? o.mine : Object.keys(o.mine || {})).forEach(c => { if (c) mineSet[String(c)] = 1; });
@@ -91,11 +103,11 @@ function collect(logStore, opts) {
     items.push({
       code: date, rule: c[0], level: "up",
       name: c[2] + " " + arr.length + " 只",
-      msg: names.filter(Boolean).join("、") + anchor + (arr.length > top ? " 等共 " + arr.length + " 只" : "") + mineTxt
+      msg: names.filter(Boolean).join("、") + anchor + (arr.length > top ? " 等共 " + arr.length + " 只" : "") + validTxt + mineTxt
     });
   });
   return { items: items, meta: { date: date, top: top, turn: (row.turn || []).length,
-    right: (row.right || []).length, select: (row.select || []).length,
+    right: (row.right || []).length, select: (row.select || []).length, validDay: validDay,
     mine: Object.keys(mineSet).length, mineHits: mineHits } };
 }
 

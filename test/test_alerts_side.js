@@ -140,6 +140,25 @@ section("1c. ★ N368：**点名「你的池子里」的那些** —— 哪怕�
     "接线与合并口径都在");
 })();
 
+section("1e. ★ N370：每条汇总要说清「这一串挂价对**哪一个开盘**有效」（数据日 ≠ 有效期，长假里能差 8 天）");
+(function () {
+  const d370 = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-side370-"));
+  const at = date => { SR.update(d370, { asOf: date, turns: [{ code: "600641", name: "先导基电", limitHint: 31.9 }], rightSide: [], rightSelect: [] });
+    return Side.collect({ items: [] }, { dir: d370 }); };
+  const pre = at("2026-09-30");   /* 节前最后一个交易日 ⇒ 下一个开盘是 10-08 */
+  const back = at("2026-10-08");  /* 节后首个交易日 ⇒ 下一个开盘是 10-09 */
+  const unknowable = at("2027-01-04");   /* 未公告的年份 ⇒ `nextOpen` 判不了 ⇒ 不许编日期 */
+  chk("★ N370：数据日 09-30 那一条必须写「对 **2026-10-08** 开盘有效」—— 长假里数据日与有效期差 8 天，只给数据日会被当成过期信息（这正是「我没买到」的一种形态）",
+    /⏰ 对 2026-10-08 开盘有效/.test(pre.items[0].msg) && pre.meta.validDay === "2026-10-08",
+    pre.items[0].msg.slice(-26));
+  chk("★ N370：节后首个交易日（10-08）⇒「对 2026-10-09 开盘有效」（算出来的那一天，不是含糊的「次日」）",
+    /⏰ 对 2026-10-09 开盘有效/.test(back.items[0].msg) && back.meta.validDay === "2026-10-09",
+    back.items[0].msg.slice(-26));
+  chk("★ N370 负向（懂得装懂就红）：未公告的年份（2027-01-04）`nextOpen` 判不了 ⇒ **一个日期都不许写**（消息里不许出现 ⏰）",
+    !/⏰/.test(unknowable.items[0].msg) && unknowable.meta.validDay === null,
+    "validDay=" + unknowable.meta.validDay + " · 消息尾：" + unknowable.items[0].msg.slice(-20));
+})();
+
 section("2. 不重复推：以告警日志的 `code`（交易日）为准");
 (function () {
   const days = SR.read(tmp).days;
