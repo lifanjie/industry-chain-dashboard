@@ -892,3 +892,44 @@ O5 把四个**已预注册**的规则候选（`pmom`·`auto/mr1/mom14`·中线 `
   基线 +5 = 上限）。
 - **方案至此全部落地**：`docs/生成规则与时机优化方案.md` §9 的 A–F 与 O1–O5 全部「已落地」，
   只剩一件**产品决定**（数据包要不要再砍 `split.byRegime` / `promotion`）。
+
+## 五百一十八、重启服务验健康面 · 修掉 N231 的**时间依赖** · 预算检查进快门（N324）（2026-10-01）
+
+**触发**：用户指令「重启服务验证健康面，然后去做上面第 3/4 项」。
+
+**① 重启服务并验健康面（第 1 项）**：停掉旧进程 pid 2836（09-30 23:45 起），按**同样的命令行** `node server.js 8008`
+以分离进程重启（stdout/stderr 落 `%TEMP%\dsh_server.log`）。实测（用 `data/sessions.json` 里未过期的 admin 会话，
+**不打印 cookie**）：
+
+- `GET /api/health` → **HTTP 200 / 3,333 字节**，顶层键含 **`picks` / `leftside` / `chain`**：
+  `picks={gen, barsLast:"2026-09-30"}` · `leftside={gen, asOf:"2026-09-30", barLast:"2026-09-30"}` ·
+  `chain={at, label:"[启动补算] ", counts:{ok:4,skipped:9,error:0}, steps:{picks:{status:"skipped",detail:"未到收盘时间"}, leftside:{…}}}`
+  ⇒ **时钟声明 + 落后成因**都真的对外了。同轮 `level=warn`（东财限流 → 降级腾讯 929 只）。
+- 闭环复核（循环自己的观测面）：`node scripts/loop.js --once --dry --health-url=http://127.0.0.1:8008/api/health --health-session=auto`
+  ⇒ 第一行变成「**健康观测：warn** · …｜用 admin 的未过期会话」（此前恒为"未观测"），诊断 5 条（blocker 0 / warn 1 / info 4），
+  N175 自省正确撤下了重复的 `force` 动作。
+
+**② 第 3 项：`test_loop_round` 的 N231 是时间依赖红 —— 已修（不是删断言）**
+
+- 症状：`unactionableBlockers` 期望 **1**、实测 **0**（干净 HEAD 上同样红）。
+- 定位（用共享夹具直调 `loop_observe.observe` + `loop_diag.diagnose` 复刻该夹具）：夹具播种
+  `history/20260924.json`（4 行缺 2 行 ⇒ 成规模缺口 ⇒ `flow.missing-recent` blocker），夹具时钟 `NOW=2026-09-27`；
+  **第一轮观测**用注入的 `now`，而**动作之后那次重观测**在 `loop_core.js:313` 写死 `now: Date.now()` —— 真实时钟走到
+  2026-10-01 后，`20260924` 掉出「最近 7 天」窗口 ⇒ 那条残留 blocker 消失 ⇒ 期望 1 变 0。
+  **复刻实测**：同一份夹具，`now=NOW` ⇒ blocker **1**；`now=Date.now()` ⇒ blocker **0**。
+- 修法（1 处、**行数中性**，`loop_core.js` 已贴长度上限）：第二轮观测改用**同一个 `now`** —— 「一轮 = 一个时钟」，
+  两个观测面不许一个用注入钟、一个用墙上钟（否则"最近 N 天"的窗口会在同一轮里漂，夹具随之变成时间依赖断言）。
+- 判据：`node test/test_loop_round.js` **✓81 / exit 0**；11 套 loop 套件全绿（59/80/97/111/80/100/77/76/56/50/31）。
+
+**③ 第 4 项：数据包要不要再砍一块 ⇒ 结论「不砍」，并把预算检查搬进快门**
+
+- 实测 `data/picks_data.js` = **222,207 B** / 预算 229,376 B ⇒ **余量 7,169 B**，**不需要砍**。
+- 两个候选都**承重**：`split.byRegime`（4.33KB）在**构建期**被 `picks_boards` 用来算两套作战板（浏览器读的是算出来的
+  `boards`），且 `test_picks` §5d 断言它在包里；`promotion`（15.6KB）在弹窗里**真渲染**。砍它们 = 减证据/减界面，
+  不是无损优化 ⇒ 归为**产品决定**，本轮建议保持。
+- 真正的问题是**可见性**：那条预算红原先**只有 28 分钟的全套**才看得见。⇒ 在 `test/test_badge_clock.js` §11 加
+  2 条**快**判据（进 `npm run check`）：① 体积 < 预算（打印余量）；② 预算值只写在 `test_picks.js` §11 一处
+  （本套件里的 `224` 必须与它同步 —— 改一处会让另一处红）。套件 **40 → 42 项**。
+
+**④ `npm run check` 首次全绿**：`exit=0`，链一路跑到最后一条 `lint`（此前固定停在第 10 条 `test_loop_round`）。
+本轮另跑：`test_render_diff 8008` ✓41（真浏览器）· 全套 `test_picks.js` ✓752/✗0 · `test_badge_clock` ✓42。

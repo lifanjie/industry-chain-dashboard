@@ -310,9 +310,9 @@ async function runRound(opts) {
   }
   result.healthRefreshed = !!healthAfter;
   const obsAfter = need === "none" ? obs : observeMod.observe(
-    { dir: dir, steps: o.steps, now: Date.now(), days: o.days, recentDays: o.recentDays, health: healthAfter || o.health },
+    { dir: dir, steps: o.steps, now: now, days: o.days, recentDays: o.recentDays, health: healthAfter || o.health },
     { fs: o.fs, steps: o.steps });
-  const diagAfter = need === "none" ? diag : diagMod.diagnose(obsAfter, Object.assign({}, dctx, { ledger: led, gates: o.probe === false ? null : probeGate({ root: root, run: run, timeoutMs: o.probeTimeoutMs }) }));   /* ★ N231：门禁面必须在**动作之后重取一次** —— 拿 R1 那次的旧结果 ⇒ 这一轮修好的 `gate.red` 仍被算成"还在"（实测 unactionableBlockers：改前 2 / 改后 1） */
+  const diagAfter = need === "none" ? diag : diagMod.diagnose(obsAfter, Object.assign({}, dctx, { ledger: led, gates: o.probe === false ? null : probeGate({ root: root, run: run, timeoutMs: o.probeTimeoutMs }) }));   /* ★ N231：门禁面必须在**动作之后重取一次** —— 拿 R1 那次的旧结果 ⇒ 这一轮修好的 `gate.red` 仍被算成"还在"（实测 unactionableBlockers：改前 2 / 改后 1）。★ N324：两个观测面**共用同一个时钟 `now`**（原来第二轮写死 `Date.now()`）—— 否则"最近 N 天"的窗口会在同一轮里漂，夹具随之变成**时间依赖断言**（实测：真实时钟走到 2026-10-01 后，夹具里 20260924 那个缺口掉出 7 天窗口 ⇒ 期望的残留 1 变成 0，N231 在干净 HEAD 上恒红） */
   const v = verifyMod.ladder({
     need: need, touched: touched, root: root, run: run,
     diagBefore: diag, diagAfter: diagAfter, obsBefore: obs, obsAfter: obsAfter,
