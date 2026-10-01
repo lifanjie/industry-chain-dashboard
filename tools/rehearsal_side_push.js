@@ -1,0 +1,116 @@
+#!/usr/bin/env node
+/* =============================================================================
+ * rehearsal_side_push.js — 「今天这一天的建仓信号，真的会推出去吗」的**全链路演练**（★ N351）
+ *
+ * 为什么要它：到 N350 为止，这条链的每一环都有判据，但**没有一次是把它们串起来跑的** ——
+ *   链在服务进程里跑、投递要真上游、健康面要真装配。本工具用**真服务 + 真收盘链 + 合成的一个
+ *   交易日留痕 + 本机回环桩**把这四件事一次跑通，回答一个问题：
+ *     「服务起来了 ⇒ 启动补算链跑到 alerts 步 ⇒ 侧别采集 ⇒ 投递出去 ⇒ /api/health 说 '已推 N 条'」
+ *   这条**只有真实交易日才会走**的路径，今天是不是通的。
+ *
+ * ⚠ 边界（诚实说清）：本工具证明到 **webhook 收到 2xx** 为止 —— **到没到微信/手机本地证明不了**。
+ *   它也不能替代真实交易日：它用的是**合成留痕**与**本机桩**，真实那天的上游数据、真实 Server酱
+ *   与真实到达只能等那天。
+ *
+ * 隔离（三条都要）：
+ *   ① 数据根 = **临时副本**（`fs.cpSync` 一份真 `data/`），所有写入都落在副本里，真 `data/` 只被读；
+ *   ② 投递 = **本机回环桩**（`ALERT_WEBHOOK` 指向它，并删掉副本里的 `.alert_webhook`）⇒ 绝不发真消息；
+ *   ③ 端口取一个与真服务不同的（默认 8131，`--port=` 可改），不碰正在跑的那一个。
+ *
+ * 用法：
+ *   node tools/rehearsal_side_push.js [--port=8131] [--keep] [--timeout=240]
+ *   退出码：0 = 全绿；1 = 有判据没过；2 = 参数错 / 服务起不来。
+ * ==========================================================================*/
+"use strict";
+const fs = require("fs"), path = require("path"), os = require("os"), http = require("http"), cp = require("child_process");
+const ROOT = path.resolve(__dirname, "..");
+const SRC = path.join(ROOT, "data");
+
+const args = process.argv.slice(2);
+const VAL = (n, d) => { const a = args.filter(x => x.indexOf(n + "=") === 0)[0]; return a == null ? d : a.slice(n.length + 1); };
+/* ★ N351：入参闸门走**唯一实现** `src/shared/cli_flags.js`（`--help` 退 0、未知标志退 2，都在"做任何事之前"）——
+ *   本工具会起服务并让收盘链真跑一遍，拼错一个字母就变成"跑一件别的事"，闸门必须最先。 */
+const KNOWN = ["--port", "--keep", "--timeout"];
+const _g = require("../src/shared/cli_flags.js").apply(args, KNOWN, "用法：node tools/rehearsal_side_push.js [--port=8131] [--keep] [--timeout=240]");
+if (_g.exit !== null) process.exit(_g.exit);
+const PORT = parseInt(VAL("--port", "8131"), 10), KEEP = args.indexOf("--keep") >= 0, BUDGET = parseInt(VAL("--timeout", "240"), 10);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let pass = 0, fail = 0;
+const chk = (label, ok, extra) => { if (ok) { pass++; console.log("  ✓ " + label + (extra ? " ｜ " + extra : "")); } else { fail++; console.log("  ✗ " + label + (extra ? " ｜ " + extra : "")); } };
+
+/* 合成「还没推过的下一个交易日」：真根最新留痕日 + 1 天，且保证台账里没有它 */
+const nextDay = (d, n) => { const t = new Date(d + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() + (n || 1)); return t.toISOString().slice(0, 10); };
+
+(async function () {
+  if (!fs.existsSync(SRC)) { console.log("✗ 找不到真数据根：" + SRC); process.exit(2); }
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-rehearse-"));
+  console.log("① 拷一份真数据根（只读真根）→ " + tmp);
+  fs.cpSync(SRC, tmp, { recursive: true });
+  [".alert_webhook", "sessions.json"].forEach(f => { try { fs.rmSync(path.join(tmp, f)); } catch (e) { } });
+
+  let base = "2026-01-01";
+  try { const r = JSON.parse(fs.readFileSync(path.join(tmp, "side_recent.json"), "utf8")); const d = (r.days || []).slice(-1)[0]; if (d) base = String(d.date); } catch (e) { }
+  let logged = [];
+  try { const l = JSON.parse(fs.readFileSync(path.join(tmp, "alerts_log.json"), "utf8")); logged = ((l.items || []).filter(x => /^side/.test(String(x.rule || "")))).map(x => String(x.code)); } catch (e) { }
+  let DAY = nextDay(base);
+  for (let i = 0; i < 6 && logged.indexOf(DAY) >= 0; i++) DAY = nextDay(DAY);
+  fs.writeFileSync(path.join(tmp, "side_recent.json"), JSON.stringify({ gen: "rehearsal", keep: 10, days: [{ date: DAY,
+    select: [{ c: "002913", n: "奥士康", p: 83.45 }],
+    right: [{ c: "300369", n: "绿盟科技", p: 8.76 }, { c: "300363", n: "博腾股份", p: 23.27 }],
+    turn: [{ c: "600641", n: "先导基电", p: 12.34 }, { c: "000739", n: "普洛药业", p: 19.04 }] }] }));
+  console.log("② 合成留痕：数据日 " + DAY + "（真根最新是 " + base + "，台账里没推过这一天）");
+
+  const got = [];
+  const srv = http.createServer((rq, rs) => {
+    let b = ""; rq.setEncoding("utf8"); rq.on("data", c => b += c);
+    rq.on("end", () => { got.push(b); rs.writeHead(200, { "Content-Type": "application/json" }); rs.end('{"errno":0}'); });
+  });
+  await new Promise(r => srv.listen(0, "127.0.0.1", r));
+  const hook = "http://127.0.0.1:" + srv.address().port + "/send";
+  console.log("③ 回环桩 " + hook + "（真消息一条都不会发）");
+
+  const outf = path.join(tmp, "server.out.txt"), fd = fs.openSync(outf, "w");
+  const ch = cp.spawn(process.execPath, ["--expose-gc", "--max-old-space-size=4096", "server.js", String(PORT)], {
+    cwd: ROOT, stdio: ["ignore", fd, fd],
+    env: Object.assign({}, process.env, { DSH_DATA_DIR: tmp, ALERT_WEBHOOK: hook, ALERT_FUT: "0", AUTH_OFF: "1", PORT: String(PORT) })
+  });
+  const get = p => new Promise(res => { http.get({ host: "127.0.0.1", port: PORT, path: p }, r => { let b = ""; r.on("data", d => b += d); r.on("end", () => res({ code: r.statusCode, body: b })); }).on("error", e => res({ code: 0, body: String(e.message) })); });
+  const done = (code) => { try { ch.kill(); } catch (e) { } try { srv.close(); } catch (e) { } console.log("\n" + (fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 全部通过（" + pass + " 项）")); if (KEEP) console.log("临时数据根保留（--keep）：" + tmp); else { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { } } process.exit(code); };
+
+  let up = 0;
+  for (let i = 0; i < 40; i++) { const h = await get("/api/health"); if (h.code === 200) { up = i + 1; break; } await sleep(1500); }
+  if (!up) { console.log("✗ 服务没起来（40 次探测都没拿到 /api/health 200）—— 看 " + outf); return done(2); }
+  console.log("④ 服务就绪（第 " + up + " 次探测 HTTP 200，端口 " + PORT + "）");
+  console.log("⑤ 等启动补算链跑到 alerts 步（真根实测 ~2 分钟，上限 " + BUDGET + "s）…");
+  for (let i = 0; i < Math.ceil(BUDGET / 2) && !got.length; i++) await sleep(2000);
+
+  const body = got.length ? JSON.parse(got[0]) : {};
+  const desp = String(body.desp || "");
+  chk("启动补算链真的把这一天的侧别信号**投递出去了**（桩收到 POST，标题是机会类）",
+    got.length === 1 && /^📈 看板机会 3 条/.test(body.title || ""), "POST " + got.length + " 次 · 标题=" + (body.title || "(无)"));
+  chk("三条通道都在消息里、且**带预挂限价与锚点**（用户照着就能挂单）",
+    /⭐精选 1 只/.test(desp) && /🚀强势回踩 2 只/.test(desp) && /🎯低位转折 2 只/.test(desp) &&
+    /奥士康\(002913\) 挂83\.45/.test(desp) && /绿盟科技\(300369\) 挂8\.76/.test(desp) &&
+    /先导基电\(600641\) 挂12\.34/.test(desp) && /\(002913\) 挂83\.45（锚今收）/.test(desp) &&
+    /（锚 MA10）/.test(desp) && /（锚今收）/.test(desp), desp.split("\n")[0]);
+  let log3 = [];
+  try { const l = JSON.parse(fs.readFileSync(path.join(tmp, "alerts_log.json"), "utf8")); log3 = (l.items || []).filter(x => String(x.code) === DAY); } catch (e) { }
+  chk("台账按交易日记下这一天，且投递结果 `wh` 全是 ok（" + DAY + "）",
+    log3.length === 3 && log3.every(x => x.wh === "ok"), "条数 " + log3.length + " · wh=" + JSON.stringify(log3.map(x => x.wh)));
+  let hj = {};
+  try { hj = JSON.parse((await get("/api/health")).body); } catch (e) { }
+  const side = (hj.items || []).filter(x => /侧别/.test(x.text))[0] || {};
+  chk("真服务装配出来的 `/api/health` 说「已推 N 条」而不是 warn（这是用户/运维看的那一格）",
+    side.level === "ok" && /已推 3 条/.test(side.text || "") && (hj.sidePush || {}).sentForPanel === 3 && (hj.sidePush || {}).failedForPanel === 0,
+    "[" + (side.level || "?") + "] " + String(side.text || "").slice(0, 70) + " · sidePush=" + JSON.stringify(hj.sidePush || null));
+  const sh = await get("/api/side-history");
+  chk("`/api/side-history`（界面「🕒 近 10 日留痕」的数据源）拿得到这一天的行",
+    sh.code === 200 && sh.body.indexOf(DAY) >= 0, "HTTP " + sh.code + " · 含 " + DAY + "=" + (sh.body.indexOf(DAY) >= 0));
+  let cj = {};
+  try { cj = JSON.parse(fs.readFileSync(path.join(tmp, "chain_last_run.json"), "utf8")); } catch (e) { }
+  const ast = ((cj.results || []).filter(r => r.key === "alerts")[0] || {}).status;
+  chk("链自己的记录里 `alerts` 步是 `ok`（换机/重启后也能从这份读出来）",
+    ast === "ok" && (cj.counts || {}).error === 0, "alerts=" + ast + " · counts=" + JSON.stringify(cj.counts || null));
+  console.log("\n⚠ 边界：本工具证明到 **webhook 2xx** 为止；到没到微信/手机本地证明不了，真实交易日仍需那天实测。");
+  return done(fail ? 1 : 0);
+})().catch(e => { console.log("✗ 演练自身异常：" + e.message); process.exit(2); });
