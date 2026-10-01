@@ -69,7 +69,7 @@ function lagItems(h) {
  * 两半分写：`pushState()` 读盘 + 看钟（**不纯**，只由服务端调）；`pushItems()` 纯函数（判据与文案，测试可直接喂）。 */
 function pushState(dir, now) {
   const t = now || new Date();
-  const out = { panelDate: null, sentForPanel: 0, sentTotal: 0, sentAt: null, failedForPanel: 0, whForPanel: "", dayState: null, afterClose: null, today: null, deadline: false, error: null };
+  const out = { panelDate: null, sentForPanel: 0, sentTotal: 0, sentAt: null, failedForPanel: 0, unrecordedForPanel: 0, whForPanel: "", dayState: null, afterClose: null, today: null, deadline: false, error: null };
   try {
     const row = (require("./side_recent.js").read(dir).days || []).slice(-1)[0];
     if (row) out.panelDate = String(row.date);
@@ -88,6 +88,12 @@ function pushState(dir, now) {
     const bad = day.filter(x => x.wh && !/^ok/.test(x.wh));
     out.failedForPanel = bad.length;
     out.whForPanel = bad.length ? String(bad[0].wh) : "";
+    /* ★ N372：**「结果没记」既不是成功也不是失败**，但也不能被读成「已推」。本轮实测（2026-10-02）：
+     *   生产台账里 2026-09-30 那 3 条侧别行是**旧格式行**（`msg` 还是「光洋股份(002708)」—— 没有挂价、
+     *   没有锚），`wh` 键**根本不存在**，而健康面照旧报「已推 3 条，最近 10-01T11:47Z」 ⇒ 读的人会以为
+     *   **带挂价的那一套已经发出去过了**（实际那次投递的内容是旧格式，发没发成功也无从确认）。
+     *   这里把「没记」单独数出来，**仍不判失败**（缺就不猜，与其它字段同一条纪律），但健康面不再说「已推」。 */
+    out.unrecordedForPanel = day.filter(x => x.wh == null).length;
   } catch (e) { /* 日志读不到/不存在 ⇒ 一条都没推过（下面按「没推」判，不假装成功） */ }
   try {
     const TD = require("../shared/trading_days.js");
@@ -134,6 +140,11 @@ function pushItems(s, barsLast) {
     return [{ level: "warn", text: tag + "：**投递失败**（" + s.whForPanel + "）—— 台账记了 " + s.sentForPanel +
       " 条，但一条都没发出去：**用户收不到，面板却显示推过了**。查 webhook（`<数据根>/.alert_webhook` 或 `ALERT_WEBHOOK`）后手动补推：" +
       "`node src/server/alerts_server.js --once`" }];
+  /* ★ N372：`unrecordedForPanel` 只在**生产载荷**里才有（老的/手搭的载荷没有这个键 ⇒ undefined ⇒
+   *   照旧走"已推"那一支：缺就不猜）。有它且 >0 ⇒ 说清"结果没记"，不许说「已推」。 */
+  if (s.unrecordedForPanel > 0)
+    return [{ level: "ok", text: tag + "：台账记了 " + s.sentForPanel + " 条，其中 **" + s.unrecordedForPanel +
+      " 条投递结果未记录**（旧格式行 —— 无法确认发出，也可能不是当前格式；新行都会带 `wh`）" }];
   if (s.sentForPanel > 0) return [{ level: "ok", text: tag + "：已推 " + s.sentForPanel + " 条" + (s.sentAt ? "，最近 " + s.sentAt : "") }];
   if (s.dayState === "holiday" || s.dayState === "weekend")
     return [{ level: "ok", text: tag + "：休市日**不重复推**（正常，不是故障）" }];

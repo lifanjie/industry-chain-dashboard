@@ -273,6 +273,38 @@ section("4. 接线：主流程真的采了它、CLI 有验收入口、webhook �
     SCH.CLOSE_TAIL - SCH.CLOSE_MIN + 1 >= 30, "窗口 " + (SCH.CLOSE_TAIL - SCH.CLOSE_MIN + 1) + " 分钟（" + SCH.CLOSE_MIN + "→" + SCH.CLOSE_TAIL + "）");
 }
 
+/* ── §4d ★ N372：「投递结果没记」不是「已推」（读数诚实性）──────────────────────
+ * 实测（2026-10-02）：生产台账里 2026-09-30 那 3 条侧别行是**旧格式行**（`msg` 还是「光洋股份(002708)」——
+ *   没挂价、没锚），`wh` 键**根本不存在**，而健康面照旧报「已推 3 条，最近 10-01T11:47Z」⇒ 读的人会以为
+ *   **带挂价的那一套已经发出去过了**（实际那次投递是不是成功也无从确认）。这里把它拆成两个数：
+ *   `failedForPanel`（真失败）与 `unrecordedForPanel`（没记）。两者都**不是**"已推"。 */
+{
+  const BCLK = require(path.join(ROOT, "src", "core", "badge_clock.js"));
+  const d372 = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-side372-"));
+  const DAY = "2026-10-08";
+  SR.update(d372, { asOf: DAY, turns: [{ code: "600641", name: "先导基电", limitHint: 31.9 }], rightSide: [], rightSelect: [] });
+  const row = (rule, wh) => { const o = { code: DAY, rule: rule, level: "up", label: "x", msg: "m", ts: "2026-10-08T07:10:00.000Z" }; if (wh !== undefined) o.wh = wh; return o; };
+  const three = wh => [row("sideSelect", wh), row("sideRight", wh), row("sideTurn", wh)];
+  const look = wh => {
+    fs.writeFileSync(path.join(d372, "alerts_log.json"), JSON.stringify({ updated: "x", items: three(wh) }));
+    const st = BCLK.pushState(d372, new Date("2026-10-08T18:00:00+08:00"));
+    return { st: st, items: BCLK.pushItems(st, DAY) };
+  };
+  const okAll = look("ok"), retried = look("ok（重试 2 次）"), mis = look(undefined), fail = look("HTTP 500");
+  section("4d. ★ N372：健康面不许把「投递结果没记」说成「已推」");
+  chk("★ N372：`wh` 全是 `ok`（或有界重试成功）⇒ 照旧「已推 3 条」，`unrecordedForPanel=0` —— 这张旧口径不许被本轮改动弄松",
+    okAll.st.sentForPanel === 3 && okAll.st.unrecordedForPanel === 0 && /已推 3 条/.test(okAll.items[0].text) &&
+    retried.st.unrecordedForPanel === 0 && /已推 3 条/.test(retried.items[0].text),
+    okAll.items[0].text + " ｜ 重试成功：" + retried.items[0].text);
+  chk("★ N372：`wh` **键不存在**（旧格式行）⇒ **不说「已推」**，改说「3 条投递结果未记录」，且**仍不判失败**（`failedForPanel=0` —— 缺就不猜）",
+    mis.st.sentForPanel === 3 && mis.st.unrecordedForPanel === 3 && mis.st.failedForPanel === 0 &&
+    !/已推/.test(mis.items[0].text) && /投递结果未记录/.test(mis.items[0].text) && mis.items[0].level === "ok",
+    mis.items[0].text);
+  chk("★ N372 负向（守卫不许空转）：`wh=\"HTTP 500\"` ⇒ 仍是**失败**那一支（`failedForPanel=3`、warn、文案点名补推命令），不会被「未记录」那一支盖住",
+    fail.st.failedForPanel === 3 && fail.st.unrecordedForPanel === 0 && fail.items[0].level === "warn" && /投递失败/.test(fail.items[0].text),
+    fail.items[0].text.slice(0, 70));
+}
+
 /* ── §5 ★ N347：端到端（真 CLI + 本机回环桩）─────────────────────────────────
  * 为什么必须有它：「配好 webhook ⇒ 用户**真的**收得到」此前**只被人工验过一次**（N343 的 `--test-webhook`），
  *   而当时的机器门只做**静态**检查（`hookUrl` 里有没有 `.alert_webhook` 兜底）——

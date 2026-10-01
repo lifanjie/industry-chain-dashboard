@@ -707,8 +707,9 @@ section("15. 侧别信号推送的体检（★ N346）：该推的推出去没�
     P(Object.assign({}, base, stF), "warn")[0].text.slice(0, 78));
   L3([{ code: "2026-10-08", rule: "sideTurn", level: "up", ts: "2026-10-08T07:20:00Z" }]);
   const stO = BCLK.pushState(tmp3, new Date("2026-10-08T16:00:00+08:00"));
-  chk("★ N347 负向（不许凭空报失败）：老记录**没有 `wh` 字段** ⇒ 算「不知道」，照旧报「已推 1 条」——缺就不猜，与其它字段同一条纪律",
-    stO.failedForPanel === 0 && P(Object.assign({}, base, stO), "ok").length === 1 && /已推 1 条/.test(P(Object.assign({}, base, stO), "ok")[0].text),
+  chk("★ N347 负向（不许凭空报失败）+ ★ N372：老记录**没有 `wh` 字段** ⇒ **照旧不判失败**（`failedForPanel=0`），但也**不再报「已推」** —— 改报「投递结果未记录」：缺就不猜 ≠ 可以当成推成功（实测生产里那 3 条旧格式行正是这一态：`msg` 连挂价都没有，而健康面报「已推 3 条」）",
+    stO.failedForPanel === 0 && stO.unrecordedForPanel === 1 && P(Object.assign({}, base, stO), "ok").length === 1 &&
+    !/已推/.test(P(Object.assign({}, base, stO), "ok")[0].text) && /投递结果未记录/.test(P(Object.assign({}, base, stO), "ok")[0].text),
     P(Object.assign({}, base, stO), "ok")[0].text);
   chk("★ N347：投递结果由 `alerts_server` 在**投递之后**写进台账（`x.wh = out.webhook`），且记账在投递之后 ⇒ 中途死掉不会被记成「推过」",
     /dd\.keep\.forEach\(x => \{ x\.wh = out\.webhook; \}\)/.test(srcOf("src/server/alerts_server.js")) &&
