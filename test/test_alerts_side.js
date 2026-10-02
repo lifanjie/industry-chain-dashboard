@@ -344,6 +344,68 @@ section("4e. ★ N373：投递端点预检 —— 开盘前就能问「今晚这
     h.code === 0 && bad.code === 2, "help=" + h.code + " · 未知=" + bad.code);
 })();
 
+/* ── §4f ★ N374：**事后验收**一条命令 —— 留痕/台账/投递结果/消息内容（⏰ 与 ★）逐条对 ──────
+ * 靶子：`tools/side_push_accept.js`。判据的构造方式是"**用生产的采集器造一天**，再让验收工具去读它" ——
+ * 这样"合格的一天长什么样"不是我在测试里手写的，而是生产实现自己产出的（手写的话两边会一起漂）。 */
+section("4f. ★ N374：事后验收 `side_push_accept` —— 该有的都在、内容都对（用好日子与三种坏日子对拍）");
+(function () {
+  const cp = require("child_process");
+  const d374 = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-accept374-"));
+  const DAY374 = "2026-10-08";
+  const codes = [];
+  for (let i = 0; i < 12; i++) codes.push("6001" + (100 + i));   /* 6001100…6001111；top=8 ⇒ 尾部 4 只 */
+  const POOL = [codes[0], codes[9], codes[10]];                  /* 一只在正文里、两只在尾部 */
+  fs.writeFileSync(path.join(d374, "memo.json"), JSON.stringify({ accounts: { admin: { watch: { chain: POOL } } } }));
+  fs.writeFileSync(path.join(d374, "positions.json"), JSON.stringify({ accounts: {} }));
+  SR.update(d374, { asOf: DAY374, turns: codes.map((c, i) => ({ code: c, name: "T" + c, limitHint: 10 + i })),
+    rightSide: [{ code: codes[1], name: "T" + codes[1], limitHint: 20 }], rightSelect: [] });
+  const mineAp = {}; POOL.forEach(c => { mineAp[c] = 1; });
+  const items = withEnv("ALERT_SIDE_TOP", "8", () => Side.collect({ items: [] }, { dir: d374, mine: mineAp })).items;
+  const TOOL = path.join(ROOT, "tools", "side_push_accept.js");
+  const fl = path.join(d374, "accept.txt");
+  const run = logItems => {
+    fs.writeFileSync(path.join(d374, "alerts_log.json"), JSON.stringify({ updated: "x", items: logItems }));
+    const fd = fs.openSync(fl, "w");
+    const r = cp.spawnSync(process.execPath, [TOOL, "--dir=" + d374], { cwd: ROOT, stdio: ["ignore", fd, fd], timeout: 60000, env: Object.assign({}, process.env, { ALERT_WEBHOOK: "" }) });
+    fs.closeSync(fd);
+    return { code: r.status, text: fs.readFileSync(fl, "utf8") };
+  };
+  const good = items.map(x => Object.assign({ wh: "ok" }, x));
+  const g = run(good);
+  chk("★ N374：合格的一天（生产的采集器造的行 + `wh=ok`）⇒ 退 **0** 且六项全过 —— 其中 ⏰ 那个日期是工具**独立推**出来的（数据日 " + DAY374 + " ⇒ 下一交易日 2026-10-09）、★ 只出现在「池内名字被 top 截掉」的通道",
+    g.code === 0 && /全部通过/.test(g.text) && /✗/.test(g.text) === false, g.text.split("\n").slice(-2).join(" ｜ ").slice(0, 150));
+  const noWh = run(good.map((x, i) => { const o = Object.assign({}, x); if (i === 0) delete o.wh; return o; }));
+  chk("★ N374 负向①：某一条**没记投递结果** ⇒ 退 1 且点名 `log.wh`（「未记录」不许算通过）",
+    noWh.code === 1 && /✗ log\.wh/.test(noWh.text) && /未记录=1/.test(noWh.text), noWh.text.split("\n").filter(l => /log\.wh|未记录/.test(l))[0] || noWh.text.slice(0, 80));
+  const noTick = run(good.map(x => Object.assign({}, x, { msg: String(x.msg).replace(/⏰ 对 [0-9-]+ 开盘有效/, "") })));
+  chk("★ N374 负向②：消息里**没有 ⏰ 那一句** ⇒ 退 1 且点名 `msg.valid`（「数据日 ≠ 有效期」这条信息缺了就不算合格）",
+    noTick.code === 1 && /✗ msg\.valid/.test(noTick.text), noTick.text.split("\n").filter(l => /msg\.valid/.test(l))[0] || noTick.text.slice(0, 80));
+  const bad500 = run(good.map(x => Object.assign({}, x, { wh: "HTTP 500" })));
+  chk("★ N374 负向③：投递失败（`wh=HTTP 500`）⇒ 退 1，且 `face` 与 `log.wh` **两项**都要红（健康面那一格与逐条台账各说一遍）",
+    bad500.code === 1 && /✗ face/.test(bad500.text) && /✗ log\.wh/.test(bad500.text) && /失败=[1-9]/.test(bad500.text),
+    bad500.text.split("\n").filter(l => /✗ /.test(l)).map(l => l.trim().slice(0, 26)).join(" ｜ "));
+  const h = cp.spawnSync(process.execPath, [TOOL, "--help"], { encoding: "utf8", timeout: 60000 });
+  const b = cp.spawnSync(process.execPath, [TOOL, "--nope"], { encoding: "utf8", timeout: 60000 });
+  chk("★ N374：守 N246 入参契约（`--help` 退 0、未知标志退 2）—— 验收工具拼错一个字母就变成「验收了别的东西」",
+    h.status === 0 && b.status === 2, "help=" + h.status + " · 未知=" + b.status);
+})();
+
+section("4g. ★ N375：body 里那个「收没收下」的字段怎么读（三种真实形态 + 认不出来就不猜）");
+(function () {
+  const DL = require(path.join(ROOT, "src", "server", "alerts_delivery.js"));
+  const V = s => DL.bodyVerdict(s);
+  chk("★ N375：认三个字段里**第一个数字字段** —— Server酱 `code:0` ✓ / `code:40001` ✗（带出 `无效的SendKey`）/ 企业微信 `errcode:93000` ✗ / 自定义端点 `errno:1` ✗",
+    V('{"code":0,"message":"","data":{"error":"SUCCESS","errno":0}}').ok === true &&
+    V('{"code":40001,"message":"无效的SendKey"}').ok === false && /40001/.test(V('{"code":40001,"message":"无效的SendKey"}').why) &&
+    V('{"errcode":93000,"errmsg":"invalid webhook url"}').ok === false && /93000/.test(V('{"errcode":93000}').why) &&
+    V('{"errno":1}').ok === false,
+    "四种形态都判对");
+  chk("★ N375 负向（不许凭空报失败）：**认不出来就不猜** —— 非 JSON（`ok`）、空 body、JSON 里没有这三个字段 ⇒ `judged:false`（仍按 HTTP 状态论）",
+    V("ok").judged === false && V("").judged === false && V('{"hello":"world"}').judged === false &&
+    V("ok").ok === true && V("").ok === true && V('{"hello":"world"}').ok === true,
+    "非 JSON / 空 / 无字段 ⇒ 都不判");
+})();
+
 /* ── §5 ★ N347：端到端（真 CLI + 本机回环桩）─────────────────────────────────
  * 为什么必须有它：「配好 webhook ⇒ 用户**真的**收得到」此前**只被人工验过一次**（N343 的 `--test-webhook`），
  *   而当时的机器门只做**静态**检查（`hookUrl` 里有没有 `.alert_webhook` 兜底）——
@@ -443,6 +505,25 @@ const section5 = (async function () {
   chk("★ N363：桩 **500 两次后成功** ⇒ 当天那一条**真的发出去了**（`webhook` 以 ok 开头、带「重试 2 次」），台账 `wh` 同样",
     mark() - c1 === 3 && !!C2.json && /^ok/.test(String(C2.json.webhook || "")) && /重试 2 次/.test(String(C2.json.webhook || "")) &&
     row4.length === 1 && /^ok/.test(String(row4[0].wh)), "尝试 " + (mark() - c1) + " 次 · webhook=" + (C2.json && C2.json.webhook) + " · wh=" + JSON.stringify(row4.map(x => x.wh)));
+  /* ★ N375：**HTTP 200 ≠ 对方收下了** —— Server酱 / 企业微信 都用 body 里的一个计数字段表意（实测成功响应
+   *   `{"code":0,…,"error":"SUCCESS","errno":0}`）。桩回 200 + `code:40001`（key 失效就是这个形状）。 */
+  let n4 = 0;
+  srv.removeAllListeners("request");
+  srv.on("request", (rq, rs) => { let b = ""; rq.setEncoding("utf8"); rq.on("data", c => b += c);
+    rq.on("end", () => { n4++; seen.push({ m: rq.method, p: String(rq.url || ""), ct: String(rq.headers["content-type"] || ""), body: b });
+      rs.writeHead(200, { "Content-Type": "application/json" }); rs.end('{"code":40001,"message":"无效的SendKey"}'); }); });
+  SR.update(tmp2, rowOf("2026-10-05", PX3));
+  const c2 = mark();
+  const C3 = await runOnce("c3");
+  const row5 = (logOf().items || []).filter(x => x.code === "2026-10-05");
+  chk("★ N375：桩回 **HTTP 200 + `code=40001`（「无效的SendKey」）** ⇒ 判**对方拒收**（不是 ok）、`wh` 带 code 与原因，且**只尝试 1 次**（拿失效的 key 重打 3 次毫无意义）",
+    mark() - c2 === 1 && !!C3.json && !/^ok/.test(String(C3.json.webhook || "")) && /对方拒收/.test(String(C3.json.webhook || "")) &&
+    row5.length === 1 && /对方拒收/.test(String(row5[0].wh)) && /40001/.test(String(row5[0].wh)),
+    "尝试 " + (mark() - c2) + " 次 · webhook=" + (C3.json && C3.json.webhook) + " · wh=" + JSON.stringify(row5.map(x => x.wh)));
+  srv.removeAllListeners("request");   /* 复原桩：**固定 200 + errno:0**（后面「跨日不补推」与 N349 都指望它成功） */
+  srv.on("request", (rq, rs) => { let b = ""; rq.setEncoding("utf8"); rq.on("data", c => b += c);
+    rq.on("end", () => { seen.push({ m: rq.method, p: String(rq.url || ""), ct: String(rq.headers["content-type"] || ""), body: b });
+      rs.writeHead(200, { "Content-Type": "application/json" }); rs.end('{"errno":0}'); }); });
   reply = oldReply;
   const d0 = mark();
   const D = await runOnce("d");

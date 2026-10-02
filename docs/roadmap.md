@@ -846,3 +846,24 @@ alerts 步有一个 **300s 评估节流**（`ALERT_MIN_GAP_SEC`，`alerts_server
 **⑥ 还剩什么**：① 这条预检**已进 10-08 开盘前的检查清单**（连同 §565 的六件终检）；② 「密钥还有效」「消息到了手机」仍只能靠 `node src/server/alerts_server.js --test-webhook`（**会真发一条**，我没替你发）；③ 单一通道 / 排序 / 成交 / 守护，与 §565 相同。
 
 **⑦ 环路在这一轮当场抓到我自己的两处文档漂移（记账）**：本轮提交后跑环路，**退出码 4（blocked）**、`[blocker] gate.red` —— 探针 `scripts/lint.js` 报 `[文档数字/ws-size] AGENTS.md 写 913，实测 926（超出容差 ±12）`。成因是这一整轮陆续新增的文件（`test_flow_health.js`、`tools/side_history.js` 的新通道、`tools/webhook_preflight.js` 等）把工作树从 913 推到 926，而 AGENTS.md 那一句只许"加到上限"、没人回去改。按**权威命令**的读数改了：`node scripts/ws_size.js` ⇒ **926 个文件 / 167.84 MB**（写进 AGENTS.md），顺带把 `check_requires` 那句从「251 个文件 / 507 处」改成实测 **252 个文件 / 509 处**（原本在 ±3 带内、不红，但既然量了就对一次）。⚠ **改的是文档里的实测数字，不是门禁基线**（`constraints --update` 一次都没跑）—— 这正是那条 claim 存在的意义：**AI 会照着假数字做判断**。
+
+## 五百六十七、验收一条命令 + 「HTTP 200 ≠ 对方收下了」（N374 / N375）（2026-10-02）
+
+> 本节含用户当场给的一条指令：把投递端点配成他的 Server酱。配置落在 `<数据根>/.alert_webhook`（**在 `.gitignore` 的 `data/*` 里、未进版控**），密钥**全程不回显**。
+
+**① 事前演练有了，缺的是事后验收**：`rehearsal_side_push` 管"事前"（合成一天、真起服务、走完整条链、打到本机桩），而"那一天**真实**的产物对不对"只能靠人一条条读六个文件 —— 正是本仓反复出问题的形态。新增 **`tools/side_push_accept.js`**：一条命令给出**六项 PASS/FAIL**（留痕在不在 / 健康面那一格 / 台账条目数 / 每条 `wh` / **⏰ 的日期独立推得出来** / **★ 只在"池内且有名字被 top 截掉"的通道出现**）。判据**全部复用已有实现**：健康面用 `badge_clock.pushState + pushItems`（同一份逻辑）、⏰ 用 `trading_days` 逐日问、通道表用 `alerts_side.CHANNEL`、池子用与 `alerts_server` 同口径的 `watch ∪ positions`。退出码 0/1/2。
+- **实测（真数据，今天数据日仍是 09-30）**：`✓ row` `✓ face` `✓ log.count(3=3)` · **`✗ log.wh`（ok=0 · 未记录=3）** · **`✗ msg.valid`（独立推出 2026-10-08，消息里没这一句）** · **`✗ msg.pool`（该出 ★ 的 16 条一条没点名）** ⇒ **退 1、3/6 没过**。这不是工具坏了：09-30 那 3 条是**旧格式行**（§565 已查明）—— 工具如实说出"那一天的信号生成了，但**内容不是现在这套**、且投递结果没记"。
+- **判据**：`test/test_alerts_side.js` §4f（56 → **62 项**）：**用生产的采集器造一个合格的一天**（不是我手写消息文本），工具必须 6/6 通过；再三种坏日子各点一条名 —— `wh` 缺一条 ⇒ 红 `log.wh`、消息少了 ⏰ ⇒ 红 `msg.valid`、`wh=HTTP 500` ⇒ `face` 与 `log.wh` **两项**都红。
+
+**② 用户给的 Server酱 地址：配置 + 一次真测试 + 顺带查出一个盲点**
+- 配置写进 `data/.alert_webhook`；投递是**每次现读**该文件（`alerts_delivery.js:84`）⇒ **不用重启服务**就生效。`tools/webhook_preflight.js`：DNS ✓ / TCP 37ms ✓ / TLS 证书可信 ✓。
+- 用户拍板"发一条" ⇒ `node src/server/alerts_server.js --test-webhook` 实测：`{"ok":true,"status":200,"body":"{\"code\":0,…\"error\":\"SUCCESS\",\"errno\":0}"}` —— **key 有效、Server酱 收下了**（用户手机上应该有一条测试通知）。
+- ⚠ 这条响应顺手暴露一个**判据盲点**：`postOnce` 原来**只看 HTTP 状态**（2xx 就算 ok）。而 Server酱/企业微信都是用 **HTTP 200 + body 里的一个计数字段**表意（成功是 `code:0` / `errcode:0`）⇒ **key 失效被拒时很可能仍是 200**，那就会被记成"已推"——正是这十几轮一直在堵的那类假成功。
+
+**③ 于是有了 N375**：`alerts_delivery.bodyVerdict(body)` —— 认 `code` / `errcode` / `errno` 里**第一个数字字段**，必须为 0，否则判 **「对方拒收（code=…）」**（带出对端给的原因，如 `无效的SendKey`），`wh` 照实记；**认不出来（非 JSON / 没有这三个字段）⇒「缺就不猜」**，仍按 HTTP 状态论。⚠ 对方**明确拒收**时不重试（拿失效的 key 重打 3 次毫无意义）—— `retryable` 仍是"只认 5xx 与连接层失败"。
+- **判据**：§4g 两类形态（Server酱 / 企业微信 / 自定义 `errno` + 认不出来就不猜）+ §5 端到端（桩回 **200 + `code:40001`** ⇒ `wh` = 对方拒收、**只尝试 1 次**）。套件 62 → **64 项**。
+- **未再发第二条测试消息**：新规则是拿**真端点实测到的那段响应文本**（`code:0` ⇒ ok）单元对拍的；真端点整条路径会在 **10-08 第一次真推**时由台账 `wh` 自然验证。
+
+**④ 判据与门**：`node test/test_alerts_side.js` **64 项**全绿；`npm run check` **exit 0**（31 套件 / lint 6 条规则 / 运行期断言数未下降）；新增的两个工具都过 N293 入口闸门（字面量 `require("…cli_flags.js")` + `const KNOWN… = [`）。
+
+**⑤ 还剩什么**：① **10-08 收盘后跑 `node tools/side_push_accept.js` 一条命令**即可验收（今天它在真数据上是 ✗ 3/6，那天应当是 ✓ 6/6）；② 排序（待样本 ≈2027-01）与成交（预注册候选）两个真杠杆；③ 单一通道（浏览器推送 0 订阅）；④ 服务守护按你的裁决不加。

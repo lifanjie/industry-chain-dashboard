@@ -59,6 +59,22 @@ function webhookBody(items) {
 const RETRY_MS = [800, 2000];
 const RETRYABLE = ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ECONNRESET", "EPIPE"];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+/** ★ N375：**HTTP 2xx ≠ 对方收下了**。Server酱 / 企业微信都用 `200 + body 里的一个计数字段` 表意：
+ *  实测 2026-10-02 成功响应 `{"code":0,"message":"","data":{"error":"SUCCESS","errno":0}}`（企业微信是 `{"errcode":0,"errmsg":"ok"}`）。
+ *  只认**认得的**字段：`code` / `errcode` / `errno` 里出现**第一个数字字段** ⇒ 必须为 0，否则判"对方拒收"（例如 key 失效）。
+ *  字段一个都没有（自定义端点回 `ok` 这种非 JSON）⇒ **缺就不猜**，仍按 HTTP 状态论 —— 与仓里其它字段同一条纪律。
+ *  返回值：{judged, ok, why}；`judged=false` 表示"看不出对方说了什么"。 */
+function bodyVerdict(text) {
+  let j = null;
+  try { j = JSON.parse(String(text || "")); } catch (e) { return { judged: false, ok: true, why: "" }; }
+  if (!j || typeof j !== "object") return { judged: false, ok: true, why: "" };
+  const keys = ["code", "errcode", "errno"];
+  for (const k of keys) {
+    if (typeof j[k] === "number") return { judged: true, ok: j[k] === 0,
+      why: k + "=" + j[k] + (j.message || j.errmsg ? "（" + (j.message || j.errmsg) + "）" : "") };
+  }
+  return { judged: false, ok: true, why: "" };
+}
 /** 一次 POST。**永不 reject**：调用方（收盘链的 alerts 步骤）不该因为外部服务抖动而整步失败。 */
 function postOnce(url, body) {
   return new Promise((resolve) => {
@@ -70,8 +86,14 @@ function postOnce(url, body) {
       method: "POST", headers: { "Content-Type": "application/json", "Content-Length": body.length }, timeout: 12000
     }, r => {
       let d = ""; r.setEncoding("utf8"); r.on("data", c => d += c);
-      r.on("end", () => resolve({ ok: r.statusCode >= 200 && r.statusCode < 300, status: r.statusCode, body: d.slice(0, 120),
-        retryable: r.statusCode >= 500 }));
+      r.on("end", () => {
+        const httpOk = r.statusCode >= 200 && r.statusCode < 300;
+        const v = httpOk ? bodyVerdict(d) : { judged: false, ok: false, why: "" };   /* ★ N375 */
+        resolve({ ok: httpOk && v.ok, status: r.statusCode, body: d.slice(0, 120),
+          /* 对方**明确拒收**（HTTP 通了、body 说没成）⇒ 不可重试：拿一把失效的 key 重打 3 次毫无意义 */
+          error: (httpOk && !v.ok) ? "对方拒收（" + v.why + "）" : undefined,
+          retryable: r.statusCode >= 500 });
+      });
     });
     req.on("error", e => resolve({ ok: false, error: e.message, retryable: RETRYABLE.indexOf(e.code) >= 0 }));
     req.on("timeout", () => { req.destroy(); resolve({ ok: false, error: "超时" }); });   /* ⚠ 超时**不**可重试 */
@@ -95,4 +117,4 @@ async function postWebhook(items, dir) {
   return r;
 }
 
-module.exports = { levelIcon: levelIcon, levelWord: levelWord, hookUrl: hookUrl, webhookBody: webhookBody, postWebhook: postWebhook };
+module.exports = { levelIcon: levelIcon, levelWord: levelWord, hookUrl: hookUrl, webhookBody: webhookBody, postWebhook: postWebhook, bodyVerdict: bodyVerdict };
