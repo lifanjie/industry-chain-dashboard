@@ -516,8 +516,8 @@ function toggleSigM() { sigOnlyM = !sigOnlyM; rebuildList(); }
 function openToolM(title, html) {
   document.getElementById("toolTitle").textContent = title;
   document.getElementById("toolBody").innerHTML = html;
-  document.getElementById("toolMask").classList.add("show");
-  document.getElementById("toolDrawer").classList.add("show");
+  document.getElementById("toolMask").style.display = "block";     /* ⚠ 不许用 classList.add("show")：mobile.css 里没有 .show 规则，浮层会永远 display:none（判据见 test_dashboard「移动端浮层可见性」） */
+  document.getElementById("toolDrawer").style.display = "block";
 }
 function chainRowsM() {
   const out = [];
@@ -636,8 +636,8 @@ async function openNewsM() {
     h += "</tbody></table>";
   });
   openToolM(title, h);
-  /* ★ N376：自动抓取由**共用视图**补进弹窗（桌面/手机唯一实现）；异步补，台账读不到不拖住上面已渲染的明细 */
-  if (window.NewsFeedView) window.NewsFeedView.attach("toolBody", { mobile: true });
+  /* ★ N376：自动抓取 + 🎯 参考选股连榜由**共用视图**补进弹窗（桌面/手机唯一实现）；异步补，台账读不到不拖住上面已渲染的明细。`board: d` = 把已经取到的那一份递交进去（不重复打 /api/ai/news-board）。 */
+  if (window.NewsFeedView) window.NewsFeedView.attach("toolBody", { mobile: true, board: d });
 }
 
 /* ========== 虚拟滚动列表 ==========
@@ -857,7 +857,7 @@ function closeModal(mask) {
   if (!mask) { document.querySelectorAll(".dmask").forEach(x => x.style.display = "none"); document.querySelectorAll(".drawer").forEach(x => x.style.display = "none"); return; }
   mask.style.display = "none";
   const id = mask.id;
-  const map = { usmapMask: "usmapDrawer", useditMask: "useditDrawer", usalertMask: "usalertDrawer", watchMask: "watchDrawer", moreMask: "moreDrawer" };
+  const map = { usmapMask: "usmapDrawer", useditMask: "useditDrawer", usalertMask: "usalertDrawer", watchMask: "watchDrawer", moreMask: "moreDrawer", toolMask: "toolDrawer" };
   if (map[id]) document.getElementById(map[id]).style.display = "none";
 }
 function chartTab(mode) {

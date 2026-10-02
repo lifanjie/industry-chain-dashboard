@@ -1864,6 +1864,18 @@ section("8j. 资金纵深（板块·两融·温度计）+ 多端同步 + 备份"
   const mob = MOB_SRC;
   chk("手机端已接入链级轮动与事件日历", /openChainM/.test(mob) && /openEventsM/.test(mob) && /id="toolDrawer"/.test(mob));
   chk("手机端链级聚合用本地日线（零请求）", /function chainRowsM/.test(mob) && /DAILY_BARS\[st\.code\]/.test(mob));
+  /* ★ 2026-10-02：移动端四个浮层（链级轮动 / 事件日历 / 📰 消息面 / 筹码）**曾经一个都看不见** ——
+   * `openToolM` 原来加的是 `.show` 类，而 `mobile.css` 里 `.dmask`/`.drawer` 只有 `display:none`、
+   * **没有** `.show` 规则（真浏览器实测：`getComputedStyle` 仍 none、`getBoundingClientRect` 0×0）。
+   * 静态断言只查 `id="toolDrawer"` 在不在页面上 ⇒ 这条静默失效一直没红。两条判据：
+   *   ① 打开必须走**内联 display**（与 openDrawer/closeModal 同一套机制）；
+   *   ② 关闭必须**成对**（`closeModal` 的 mask→drawer 表里有 toolMask → toolDrawer），
+   *      否则 ✕ / 点遮罩只关掉遮罩、浮层留在屏幕上。 */
+  chk("★ 移动端浮层用内联 display 打开（`.show` 在这份 CSS 里没有规则 ⇒ 加了也永远 display:none）",
+    /toolMask"\)\.style\.display = "block"/.test(mob) && /toolDrawer"\)\.style\.display = "block"/.test(mob) &&
+    !/toolMask"\)\.classList\.add\("show"\)/.test(mob));
+  chk("★ 关闭路径成对：closeModal 的 mask→drawer 映射里有 toolMask → toolDrawer",
+    /toolMask: "toolDrawer"/.test(mob) && /usmapMask: "usmapDrawer"/.test(mob));
 
   /* 备份脚本 */
   const bk = fs.readFileSync(path.join(DIR, "deploy", "backup.sh"), "utf8");

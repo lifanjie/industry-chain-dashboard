@@ -362,6 +362,133 @@ section("5. 抓取（注入 fetcher；分页/去重/错误如实报）");
     /esc\(kTxt\(x\.kind\)\)/.test(dapp) && /NewsFeedView\.kindTxt/.test(dapp) &&
     !/esc\(x\.kind \|\| "news"\)/.test(dapp) && /KIND_TXT\[k\] \|\| k \|\| "新闻"/.test(nfv2));
 
+  /* =========== 8. 🎯 参考选股连榜（分类 → 按钮选择 → 榜单） ===========
+   * 用户点名：「消息面参考选股连榜，对内容做分类，支持按钮选择」。
+   * 三件事各有一条主场：① 连榜的**语义**（连续 vs 中断、坏日期不充数、无代码不上榜）；
+   * ② 分类计数的**口径**（与当前筛选无关，否则点一次就再也点不回来）；
+   * ③ 按钮选择真的**筛到了**（含取消、未知轴不猜）。
+   * 负向取向与 `sigPass` 一致：判不了/不认识时，宁可"没筛"或"说清为什么空"，也不要一张没有解释的空表。 */
+  section("8. 🎯 参考选股连榜（分类 / 按钮选择 / 连榜语义）");
+  {
+    const VIEW = require(path.join(ROOT, "public", "js", "news_feed_view.js"));
+    const items = [
+      { code: "600030", name: "中信证券", date: "2026-09-16", kind: "policy", sentiment: "bear", impact: "high", title: "t1" },
+      { code: "600030", name: "中信证券", date: "2026-09-17", kind: "news", sentiment: "bull", impact: "mid", title: "t2" },
+      { code: "600030", name: "中信证券", date: "2026-09-18", kind: "news", sentiment: "bull", impact: "mid", title: "t3" },
+      { code: "300750", name: "宁德时代", date: "2026-09-18", kind: "news", sentiment: "bull", impact: "mid", title: "t4" },
+      { code: "999999", name: "已断票", date: "2026-09-15", kind: "industry", sentiment: "neutral", impact: "low", title: "t5" },
+      { code: null, name: "无码", date: "2026-09-18", kind: "news", sentiment: "bull", title: "t6" },
+      { code: "111111", name: "坏日期", date: "2026-9-18", kind: "news", sentiment: "bull", title: "t7" }
+    ];
+    const board = { items: items };
+    const all = VIEW.rankOf(items, {});
+    const A = all.rows.filter(x => x.code === "600030")[0];
+    chk("连榜：三个消息日连续出现 ⇒ 连榜 3 天 / 上榜 3 天 / 3 条 / 在榜",
+      !!A && A.streak === 3 && A.days === 3 && A.n === 3 && A.isCurrent === true, A && JSON.stringify(A));
+    const C = all.rows.filter(x => x.code === "999999")[0];
+    chk("★ 中断后重新计数：只在最早那天出现过 ⇒ 连榜 1 天但**已断**（不假装还连着）",
+      !!C && C.streak === 1 && C.days === 1 && C.isCurrent === false, C && JSON.stringify(C));
+    chk("★ 排序是全序：在榜 → 连榜 → 上榜天数 → 条数 → 代码（同输入必同输出，不靠运气）",
+      all.rows.map(x => x.code).join(",") === "600030,300750,999999,111111", all.rows.map(x => x.code).join(","));
+    chk("★ 没有代码的消息面**不进榜**（进榜会算出一只名字都指不出的票）",
+      all.rows.every(x => x.code && x.code !== "null") && all.codes === 4, "codes=" + all.codes);
+    const D = all.rows.filter(x => x.code === "111111")[0];
+    chk("★ 坏日期不充数：条数算它、但上榜 0 天 / 连榜 0 天 / 最近提及为空（不拿 2026-9-18 当日期排）",
+      !!D && D.n === 1 && D.days === 0 && D.streak === 0 && D.latest === null, D && JSON.stringify(D));
+    chk("日期序列只认 YYYY-MM-DD（升序去重）", VIEW.dayList(items).join(",") === "2026-09-15,2026-09-16,2026-09-17,2026-09-18");
+
+    const cats = VIEW.catsOf(items);
+    chk("分类计数按类型/方向两轴给出（含 0 条之外的每一类）",
+      cats.kind.map(c => c.key + ":" + c.n).join(",") === "industry:1,news:5,policy:1" &&
+      cats.sentiment.map(c => c.key + ":" + c.n).join(",") === "bear:1,bull:5,neutral:1",
+      JSON.stringify(cats.kind));
+    chk("★ 分类标签走**共用词表**（policy→政策，与消息明细那一列同一份 `KIND_TXT`）",
+      cats.kind.filter(c => c.key === "policy")[0].label === VIEW.kindTxt("policy") &&
+      cats.sentiment.filter(c => c.key === "bull")[0].label === "偏多");
+
+    const pol = VIEW.rankOf(items, { kind: "policy" });
+    chk("★ 按类型筛：只剩该类的条目，读数在**子集**里重算（连榜/天数都跟着筛）",
+      pol.n === 1 && pol.rows.length === 1 && pol.rows[0].code === "600030" &&
+      pol.rows[0].n === 1 && pol.rows[0].days === 1 && pol.rows[0].isCurrent === true,
+      JSON.stringify(pol.rows));
+    const bull = VIEW.rankOf(items, { sentiment: "bull" });
+    chk("按方向筛：两轴可叠加（bull 5 条里**没有代码的那条不上榜** ⇒ 4 条 / 3 只）",
+      bull.n === 4 && bull.codes === 3, JSON.stringify({ n: bull.n, codes: bull.codes }));
+    chk("★ 未知筛选值 ⇒ 0 条（不崩、不猜），空态由渲染层**说清原因**",
+      VIEW.rankOf(items, { kind: "不存在" }).rows.length === 0 &&
+      /该分类下没有条目/.test(VIEW.rankHtml(board, { kind: "不存在" }, {})));
+
+    /* 渲染层：芯片 + 表格 + 纪律句；空/坏输入都要说话 */
+    const h0 = VIEW.rankHtml(board, {}, { mobile: false });
+    chk("★ 芯片数 = 两条轴 ×（全部 + 每一类）：2 轴各 4 枚",
+      (h0.match(/data-act="newsRankPick"/g) || []).length === 8,
+      String((h0.match(/data-act="newsRankPick"/g) || []).length));
+    chk("★ 参数是 JSON 数组（`[&quot;轴&quot;,&quot;值&quot;]`）—— 委托层解析失败会静默错参",
+      /data-arg="\[&quot;kind&quot;,&quot;policy&quot;\]"/.test(h0) && !/\['|'\]|','/.test(h0));
+    chk("渲染无内联 on*（CSP 已禁；按钮只走委托层）", !/\son[a-z]+\s*=/.test(h0));
+    chk("★ 文案纪律：不出现 建议/买入/看多/看空，且写明「不是买点」与 E0",
+      !/建议|买入|看多|看空/.test(h0) && /不是买点/.test(h0) && /E0/.test(h0));
+    chk("★ 连榜列不着色（`up`/`down` 在本页是涨跌方向；连榜只是提及记录，不许被染成「好/坏」）",
+      /<td class="flat"><b>3 天（在榜）<\/b>/.test(h0) && !/<td class="up">/.test(h0) && !/<td class="down">/.test(h0));
+    chk("榜单表列头给全（连榜 / 上榜天数 / 条数 / 最近提及 / 类型 / 最近一条）",
+      /<th>连榜<\/th>/.test(h0) && /<th>上榜天数<\/th>/.test(h0) && /<th>条数<\/th>/.test(h0) &&
+      /<th>最近提及<\/th>/.test(h0) && /<th>类型<\/th>/.test(h0));
+    const h1 = VIEW.rankHtml(board, { kind: "policy" }, { mobile: false });
+    chk("★ 筛过之后表里只剩该类（点按钮 → 榜单真的变了，不是只换芯片高亮）",
+      /chip sig flat active/.test(h1) && /中信证券/.test(h1) && !/宁德时代/.test(h1) &&
+      (h1.match(/<tbody>/g) || []).length === 1);
+    const hm = VIEW.rankHtml(board, {}, { mobile: true });
+    chk("手机口径走另一套表格类与更短的截断（同一份实现，两种渲染）",
+      /class='mtbl longtxt'/.test(hm) && /class='postbl longtxt'/.test(h0));
+    chk("★ 手机只排两列、桌面排八列：窄屏塞 8 列实测被横向截断（类型/最近一条整片在屏幕外）" +
+      "⇒ 统计量折进名称下的小字，口径仍同源",
+      (hm.match(/<th>/g) || []).length === 2 && (h0.match(/<th>/g) || []).length === 8 &&
+      /连榜 3 天（在榜） · 上榜 3 天 · 3 条 · 2026-09-18 · 新闻\/政策/.test(hm));
+    chk("★ 手机小字必须自带 `white-space:normal`：`.mtbl.longtxt` 只放开末列，不放开时那一格把自己撑满整屏" +
+      "、把「最近一条」挤成一列一个字（截图实测）",
+      /<div class="code" style="white-space:normal;overflow-wrap:anywhere">/.test(hm));
+    chk("★ board 读不到 ⇒ 说清是哪一个端点没读到（不是一张空表）",
+      /\/api\/ai\/news-board/.test(VIEW.rankHtml(null, {}, {})) && /读不到/.test(VIEW.rankHtml(null, {}, {})));
+
+    /* 按钮选择：真点一次（假 document 只提供 getElementById，够验"就地重绘 + 选中态"） */
+    const box = { innerHTML: "" };
+    global.document = { getElementById: id => (id === "newsRankWrap" ? box : null) };
+    const sec = VIEW.rankSection(board, { mobile: false });
+    chk("可重绘容器 #newsRankWrap 已给出，且初始两轴都停在「全部」（换个弹窗不继承上次筛选）",
+      /id="newsRankWrap"/.test(sec) && (sec.match(/chip sig flat active/g) || []).length === 2 &&
+      /class="chip sig flat active" title="全部类型 · 6 条/.test(sec));
+    VIEW.rankPick("kind", "policy");
+    chk("★ 点一下：筛到该类、选中态跟着变、只重绘榜单区",
+      /class="chip sig flat active" title="政策 · 1 条/.test(box.innerHTML) &&
+      !/class="chip sig flat active" title="全部类型/.test(box.innerHTML) &&
+      /中信证券/.test(box.innerHTML) && !/宁德时代/.test(box.innerHTML));
+    VIEW.rankPick("kind", "policy");
+    chk("★ 再点一次取消（回到全部：全部类型那枚重新高亮、被筛掉的票回来）",
+      /class="chip sig flat active" title="全部类型/.test(box.innerHTML) && /宁德时代/.test(box.innerHTML));
+    const frozen = box.innerHTML;
+    VIEW.rankPick("bogus", "x");
+    chk("★ 不认识的分类轴：什么也不做（不猜、不重绘、不抛）", box.innerHTML === frozen);
+    let threw = false;
+    try { VIEW.rankPick("kind", null); } catch (e) { threw = true; }
+    chk("值为 null 也不抛（缺值等价于「全部」那一枚）", !threw);
+    delete global.document;
+
+    /* 静态接线：委托层函数 / 两页把 board 递进来 / 类型词表不抄第二份 */
+    const nfv3 = fs.readFileSync(path.join(ROOT, "public", "js", "news_feed_view.js"), "utf8");
+    const dapp3 = fs.readFileSync(path.join(ROOT, "public", "js", "dashboard_app.js"), "utf8");
+    const mob3 = fs.readFileSync(path.join(ROOT, "public", "js", "mobile_app.js"), "utf8");
+    chk("★ 委托层能解析：`window.newsRankPick` 已导出（否则按钮点了只会在控制台留一行 warn）",
+      /window\.newsRankPick\s*=\s*rankPick/.test(nfv3));
+    chk("★ 两页都把**已经取到的那一份** board 递进 attach（不重复打 /api/ai/news-board）",
+      /NewsFeedView\.attach\("newsBody", \{ mobile: false, board: d \}\)/.test(dapp3) &&
+      /NewsFeedView\.attach\("toolBody", \{ mobile: true, board: d \}\)/.test(mob3));
+    chk("attach：注入的 board 优先、连榜区与自动抓取区一起追加",
+      /o\.board \? Promise\.resolve\(o\.board\) : fetchJson\("\/api\/ai\/news-board"\)/.test(nfv3) &&
+      /rankSection\(res\[1\], o\) \+ render\(res\[0\], o\)/.test(nfv3));
+    chk("★ 类型中文只此一份：连榜的「类型」列也走 `kindTxt`（不抄第二份映射）",
+      /return kindTxt\(k\);/.test(nfv3) && !/kindTxt\s*=\s*function[\s\S]{0,200}KIND_TXT\s*=\s*\{[\s\S]{0,200}KIND_TXT\s*=\s*\{/.test(nfv3));
+  }
+
   console.log("\n" + (fail ? "✗ " : "✓ ") + pass + " 项通过" + (fail ? "，" + fail + " 项失败" : ""));
   process.exit(fail ? 1 : 0);
 })();

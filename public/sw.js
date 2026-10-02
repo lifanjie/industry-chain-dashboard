@@ -1,7 +1,7 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v88";   /* ★ 2026-10-02（v88）：消息面「类型」列由英文白名单值（industry/research/news/…）改成中文标签 —— 词表只有一份（`news_feed_view.js` 的 `KIND_TXT`，与 `NEWS_KINDS` 六条一一对应、未知值原样显示），桌面弹窗取它显示。动的是 news_feed_view.js / dashboard_app.js。⚠ 注意顺序：shell 文件改一次就要再升一次，`constraints --update` 必须在**文案全部定稿之后**才跑（提前跑会被「拒绝更新基线」的守卫挡下） */
+const CACHE = "dsh-shell-v90";   /* ★ 2026-10-02（v90）：① 消息面弹窗新增「🎯 参考选股连榜」（提及条数/连榜天数 + 内容类型·方向两轴按钮筛选，桌面+手机共用 `news_feed_view.js`）；② 修移动端浮层**永远不可见**（`openToolM` 原用 `.show` 类，而 mobile.css 没有该规则 ⇒ 链级轮动/事件日历/消息面/筹码四个浮层实测 computedStyle=none；改内联 display + closeModal 补 toolMask→toolDrawer 映射）。动的是 news_feed_view.js / dashboard_app.js / mobile_app.js。⚠ 顺序：CACHE 先升，再跑 `node scripts/constraints.js --update` 同步壳指纹基线（"只改 SHELL 不升 CACHE"那条会被 --update 拒绝记录）。v88/v89 的说明见 git 历史 */
 /* 壳文件：首屏秒开 + 弱网可用（均为同源静态资源）
  *
  * 为什么 presets.js / daily_bars.js 等数据文件仍留在壳里（曾计划移出，评估后否决）：

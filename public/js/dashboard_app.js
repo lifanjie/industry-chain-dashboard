@@ -1392,8 +1392,10 @@ async function renderNewsModal() {
   });
   h += '<div class="hwarn">⚠ 消息面是 <b>E0</b>（没进过本项目回测）：这里<b>只并列展示、不进分、不改榜</b>。它能不能当因子，要等逐日存档攒够 60 个交易日后走「先测量、再上线」。</div>';
   box.innerHTML = h;
-  /* 自动抓取那一块由**共用视图**补进来（`news_feed_view.js` 是桌面/手机的唯一实现）——台账读得慢或读不到，都不该拖住上面这份已经能看的内容。 */
-  if (window.NewsFeedView) window.NewsFeedView.attach("newsBody", { mobile: false });
+  /* 自动抓取 + 🎯 参考选股连榜两块由**共用视图**补进来（`news_feed_view.js` 是桌面/手机的唯一实现）——
+   * 台账读得慢或读不到，都不该拖住上面这份已经能看的内容。`board: d` 把**已经取到的那一份**递进去，
+   * 不再重复打一次 /api/ai/news-board。 */
+  if (window.NewsFeedView) window.NewsFeedView.attach("newsBody", { mobile: false, board: d });
 }
 
 let evScope = "chain";   // chain=当前产业链 / all=全库
