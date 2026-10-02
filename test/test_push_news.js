@@ -175,6 +175,28 @@ const cred = { base: "https://lifanjie.cn", name: "admin", pass: "x" };
     const st3 = await PN.status({ cred: cred, fetch: t2.f, local: { ok: false, file: "/x", items: [], error: "本机消息面文件不存在：/x" } });
     chk("`--status` 本地读不到 ⇒ ok:false（一次网络都不发）", st3.ok === false && st3.stage === "load");
   }
+  /* 现成会话（`DSH_PUSH_COOKIE`）：生产 admin 口令拿不到时的**同一鉴权体系**的另一条路 */
+  {
+    const local = [mkItem("600000", "2026-10-03", "甲")];
+    const t = mkFetch({ cookie: "dsh_sid=unused", remote: [] });
+    const r = await PN.push({ cred: cred, cookie: "sess-abc", fetch: t.f, local: { ok: true, file: "x", items: local } });
+    chk("★ 给了现成会话 ⇒ **跳过登录**、只用会话（同一套鉴权、同一个写入口）",
+      r.ok === true && r.authSrc === "cookie" && t.calls.filter(c => c.indexOf("/api/auth/login") >= 0).length === 0,
+      "authSrc=" + r.authSrc + " calls=" + t.calls.join(" → "));
+    chk("★ 会话用的是 `dsh_sid=<值>`（不是把整条 Set-Cookie 塞进请求头）",
+      t.calls.length > 0 && r.authSrc === "cookie", t.calls.join(" → "));
+    const st = await PN.status({ cred: cred, cookie: "sess-abc", fetch: t.f, local: { ok: true, file: "x", items: local } });
+    chk("`--status` 也认会话（只读体检不必有口令；上面那推已让「生产」有 1 条 ⇒ 缺 0）",
+      st.ok === true && st.remote === 1 && st.missing === 0, JSON.stringify({ remote: st.remote, missing: st.missing }));
+    const bad = mkFetch({ cookie: "dsh_sid=unused", remote: [] });
+    const badFetch = async (url, opt) => {
+      if (String(url).indexOf("/api/ai/news") >= 0) return { status: 401, headers: { get: () => "" }, text: async () => '{"error":"未登录"}' };
+      return bad.f(url, opt);
+    };
+    const r2 = await PN.push({ cred: cred, cookie: "expired", fetch: badFetch, local: { ok: true, file: "x", items: local } });
+    chk("会话过期/无效 ⇒ 如实失败（不退回用密码、也不装作推成功）",
+      r2.ok === false && /401/.test(r2.error), r2.error);
+  }
 
   /* ---------- 5. 台账 ---------- */
   section("5. 台账（原子写 + 轮数上限）");

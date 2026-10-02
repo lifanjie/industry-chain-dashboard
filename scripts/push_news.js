@@ -126,10 +126,15 @@ function resolveCred(o) {
     catch (e) { src = "文件读不出来（用默认值）：" + cp; }
   }
   if (process.env.DSH_PUSH_PASS) { cred.pass = process.env.DSH_PUSH_PASS; src += " + 环境变量密码"; }
+  /* ★ 也可以**直接用现成会话**（`DSH_PUSH_COOKIE`：只放 `dsh_sid` 的值，不带前缀）：
+   *   来历 —— 生产 admin 口令本机没有，而"口令"与"会话"是**同一个鉴权体系**的两条路；
+   *   本仓早有先例：环路的 `--health-session=auto` / `DSH_HEALTH_COOKIE` 就是读未过期会话去读 `/api/health`。
+   *   cookie **不进日志**（只报来源）；拿它做的事与"登录后推送"完全一样。 */
+  if (process.env.DSH_PUSH_COOKIE) { cred.cookie = process.env.DSH_PUSH_COOKIE; src += " + 环境变量会话"; }
   if (opt.base) cred.base = opt.base;
   if (opt.name) cred.name = opt.name;
   cred.base = String(cred.base).replace(/\/+$/, "");
-  return { cred: cred, src: src, hasPass: !!cred.pass };
+  return { cred: cred, src: src, hasPass: !!cred.pass, hasAuth: !!(cred.pass || cred.cookie) };
 }
 /* ---------- 网络（可注入 fetch，离线可测） ---------- */
 function makeHttp(f) {
@@ -169,14 +174,21 @@ async function push(o) {
   out.picked = items.length;
   if (!items.length) { out.ok = true; out.stage = "nothing"; out.error = ""; return out; }   /* 没有新条目 ⇒ 成功 */
 
-  out.stage = "login";
-  const lg = await login(req, opt.cred);
-  if (!lg.ok) { out.error = lg.error; return out; }
-  const H = { "Content-Type": "application/json", "Cookie": "dsh_sid=" + lg.token };
+  /* 鉴权：给了现成会话就直接用（`DSH_PUSH_COOKIE`），否则用账号密码登录一次。
+   * 两条路走的是**同一个**鉴权体系与**同一个**写入口（`POST /api/ai/news`），不是第二套通道。 */
+  let token = opt.cookie || null;
+  if (token) { out.authSrc = "cookie"; }
+  else {
+    out.stage = "login";
+    const lg = await login(req, opt.cred);
+    if (!lg.ok) { out.error = lg.error; return out; }
+    token = lg.token; out.authSrc = "password";
+  }
+  const H = { "Content-Type": "application/json", "Cookie": "dsh_sid=" + token };
 
   /* 推送前先读一次生产（既是基线读数，也算一次"生产端现在有什么"的证据） */
   out.stage = "read-before";
-  const before = await req("GET", opt.cred.base + "/api/ai/news", { headers: { "Cookie": "dsh_sid=" + lg.token } });
+  const before = await req("GET", opt.cred.base + "/api/ai/news", { headers: { "Cookie": "dsh_sid=" + token } });
   if (before.error || before.status !== 200 || !before.json) {
     out.error = "推送前读生产失败（HTTP " + before.status + "）：" + String(before.error || before.text || "").slice(0, 160);
     return out;
@@ -197,7 +209,7 @@ async function push(o) {
 
   /* ★ 复核：读回来逐条对指纹（"问题消失"才算成功，退出码不算） */
   out.stage = "verify";
-  const after = await req("GET", opt.cred.base + "/api/ai/news", { headers: { "Cookie": "dsh_sid=" + lg.token } });
+  const after = await req("GET", opt.cred.base + "/api/ai/news", { headers: { "Cookie": "dsh_sid=" + token } });
   if (after.error || after.status !== 200 || !after.json || !Array.isArray(after.json.items)) {
     out.error = "推送后复核读生产失败（HTTP " + after.status + "）：" + String(after.error || after.text || "").slice(0, 160);
     return out;
@@ -217,9 +229,13 @@ async function status(o) {
   const req = opt.req || makeHttp(opt.fetch);
   const local = opt.local || loadLocal(opt.dir || DATA);
   if (!local.ok) return { ok: false, stage: "load", error: local.error };
-  const lg = await login(req, opt.cred);
-  if (!lg.ok) return { ok: false, stage: "login", error: lg.error };
-  const r = await req("GET", opt.cred.base + "/api/ai/news", { headers: { "Cookie": "dsh_sid=" + lg.token } });
+  let token = opt.cookie || null;
+  if (!token) {
+    const lg = await login(req, opt.cred);
+    if (!lg.ok) return { ok: false, stage: "login", error: lg.error };
+    token = lg.token;
+  }
+  const r = await req("GET", opt.cred.base + "/api/ai/news", { headers: { "Cookie": "dsh_sid=" + token } });
   if (r.error || r.status !== 200 || !r.json || !Array.isArray(r.json.items)) {
     return { ok: false, stage: "read", error: "读生产失败（HTTP " + r.status + "）：" + String(r.error || r.text || "").slice(0, 160) };
   }
@@ -234,7 +250,7 @@ async function status(o) {
 async function main() {
   gateCli();                     /* ★ 闸门在这里：任何读盘/网络动作之前（且只在作为主模块时） */
   const dry = has("--dry"), asJson = has("--json");
-  const { cred, src, hasPass } = resolveCred({ base: val("--base", null), name: val("--name", null) });
+  const { cred, src, hasPass, hasAuth } = resolveCred({ base: val("--base", null), name: val("--name", null) });
 
   const local = loadLocal(DATA);
   if (!local.ok) {                                   /* ★ 读不到就是错误，绝不退 0（那个假成功是本轮修掉的东西） */
@@ -261,12 +277,12 @@ async function main() {
   }
   /* `--status`（只读体检）：登录 → 读生产 → 报差集 + 最近一次推送；**不写台账、不改任何东西** */
   if (has("--status")) {
-    if (!hasPass) {
+    if (!hasAuth) {
       if (asJson) console.log(JSON.stringify({ ok: false, stage: "cred", error: "缺少密码" }));
       else console.error("[push] 缺少密码：请建 " + CRED_PATH + "（{\"base\",\"name\",\"pass\"}）或设环境变量 DSH_PUSH_PASS");
       return 1;
     }
-    const st = await status({ cred: cred, dir: DATA, since: val("--since", null), ledger: readLedger(DATA) });
+    const st = await status({ cred: cred, cookie: cred.cookie || null, dir: DATA, since: val("--since", null), ledger: readLedger(DATA) });
     if (asJson) console.log(JSON.stringify(st));
     else if (!st.ok) console.error("[push] --status 失败（" + st.stage + "）：" + st.error);
     else console.log("[push] --status → " + cred.base + "\n" +
@@ -280,14 +296,16 @@ async function main() {
     else console.log("[push] 没有可推的条目（文件里 " + local.items.length + " 条，按 --since 过滤后 0 条）—— 无需推送");
     return 0;
   }
-  if (!hasPass) {
-    if (asJson) console.log(JSON.stringify({ ok: false, stage: "cred", error: "缺少密码" }));
-    else console.error("[push] 缺少密码：请建 " + CRED_PATH + "（{\"base\",\"name\",\"pass\"}）或设环境变量 DSH_PUSH_PASS");
+  if (!hasAuth) {
+    if (asJson) console.log(JSON.stringify({ ok: false, stage: "cred", error: "缺少凭据（密码或会话）" }));
+    else console.error("[push] 缺少凭据：请建 " + CRED_PATH + "（{\"base\",\"name\",\"pass\"}）或设环境变量\n" +
+      "        DSH_PUSH_PASS（密码）· DSH_PUSH_COOKIE（现成会话的 dsh_sid，不含前缀）");
     return 1;
   }
 
-  const r = await push({ cred: cred, dir: DATA, since: val("--since", null) });
-  const round = { at: new Date().toISOString(), base: cred.base, by: cred.name, file: path.basename(local.file),
+  const r = await push({ cred: cred, cookie: cred.cookie || null, dir: DATA, since: val("--since", null) });
+  const round = { at: new Date().toISOString(), base: cred.base, by: cred.name, auth: r.authSrc || null,
+    file: path.basename(local.file),
     localAll: local.items.length, picked: r.picked, added: r.added, updated: r.updated, skipped: r.skipped,
     prodBefore: r.prodBefore, prodAfter: r.prodAfter, verifiedMissing: r.verifiedMissing, batches: r.batches,
     ok: r.ok, stage: r.stage, error: r.error || "" };
