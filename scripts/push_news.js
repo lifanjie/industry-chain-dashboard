@@ -61,11 +61,16 @@ const val = (n, d) => {
   return eq ? eq.slice(n.length + 1) : d;
 };
 /* 入参闸门（唯一实现 `src/shared/cli_flags.js`）：`--help` 退 0、未知标志退 2，都在**任何网络动作之前**。
- * 这是全仓唯一会真写到生产的研发入口，而它默认就是"推"（要 `--dry` 才只看）。 */
-const KNOWN = ["--dry", "--base", "--name", "--since", "--json", "--help", "-h"];
-const _g = require("../src/shared/cli_flags.js").apply(args, KNOWN,
-  "用法：node scripts/push_news.js [--dry] [--base URL] [--name 账号] [--since=YYYY-MM-DD] [--json]");
-if (_g.exit !== null) process.exit(_g.exit);
+ * 这是全仓唯一会真写到生产的研发入口，而它默认就是"推"（要 `--dry` 才只看）。
+ * ⚠ **只在作为主模块时判**（`gateCli()` 由 `require.main` 那一支调用）：被 `require` 时 `process.argv`
+ *   是**调用方**的参数 —— 实测踩过：`test/test_push_news.js --e2e` 在加载本模块时被这个闸门拦下并 exit 2
+ *   （测试自己的旗标被当成本脚本的未知参数）。仓里其它 CLI 也都是把这个闸门放在 `require.main === module` 里。 */
+const KNOWN = ["--dry", "--status", "--base", "--name", "--since", "--json", "--help", "-h"];
+const USAGE = "用法：node scripts/push_news.js [--dry|--status] [--base URL] [--name 账号] [--since=YYYY-MM-DD] [--json]";
+function gateCli() {
+  const g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, USAGE);
+  if (g.exit !== null) process.exit(g.exit);
+}
 
 /* ---------- 纯函数（可离线测） ---------- */
 /** 去重键：**必须与 `ai_api.addNews` 的 key 逐字相同**（同 code+date+标题前 80 字 = 同一条）。 */
@@ -205,8 +210,29 @@ async function push(o) {
   return out;
 }
 
+/** 只读体检（`--status`）：登录 → 读生产 → 报"本机有、生产缺"的差集 + 最近一次推送台账。
+ *  不改任何东西（连台账都不写）—— 推之前想知道"还欠多少条"就用它。退出码：0 = 读到了；1 = 读不到/登录失败。 */
+async function status(o) {
+  const opt = o || {};
+  const req = opt.req || makeHttp(opt.fetch);
+  const local = opt.local || loadLocal(opt.dir || DATA);
+  if (!local.ok) return { ok: false, stage: "load", error: local.error };
+  const lg = await login(req, opt.cred);
+  if (!lg.ok) return { ok: false, stage: "login", error: lg.error };
+  const r = await req("GET", opt.cred.base + "/api/ai/news", { headers: { "Cookie": "dsh_sid=" + lg.token } });
+  if (r.error || r.status !== 200 || !r.json || !Array.isArray(r.json.items)) {
+    return { ok: false, stage: "read", error: "读生产失败（HTTP " + r.status + "）：" + String(r.error || r.text || "").slice(0, 160) };
+  }
+  const picked = filterSince(local.items, opt.since);
+  const m = missingIn(picked, r.json.items);
+  const last = (opt.ledger && opt.ledger.rounds && opt.ledger.rounds.length) ? opt.ledger.rounds[opt.ledger.rounds.length - 1] : null;
+  return { ok: true, stage: "status", local: local.items.length, picked: picked.length, remote: r.json.count,
+    missing: m.missing.length, samples: m.missing.slice(0, 3), last: last };
+}
+
 /* ---------- CLI ---------- */
 async function main() {
+  gateCli();                     /* ★ 闸门在这里：任何读盘/网络动作之前（且只在作为主模块时） */
   const dry = has("--dry"), asJson = has("--json");
   const { cred, src, hasPass } = resolveCred({ base: val("--base", null), name: val("--name", null) });
 
@@ -232,6 +258,22 @@ async function main() {
       "  类型：" + (Object.keys(kinds).map(k => k + " " + kinds[k]).join(" · ") || "—") + "\n" +
       "  目标：" + cred.base + "（账号 " + cred.name + "，凭证来源 " + src + "）");
     return 0;
+  }
+  /* `--status`（只读体检）：登录 → 读生产 → 报差集 + 最近一次推送；**不写台账、不改任何东西** */
+  if (has("--status")) {
+    if (!hasPass) {
+      if (asJson) console.log(JSON.stringify({ ok: false, stage: "cred", error: "缺少密码" }));
+      else console.error("[push] 缺少密码：请建 " + CRED_PATH + "（{\"base\",\"name\",\"pass\"}）或设环境变量 DSH_PUSH_PASS");
+      return 1;
+    }
+    const st = await status({ cred: cred, dir: DATA, since: val("--since", null), ledger: readLedger(DATA) });
+    if (asJson) console.log(JSON.stringify(st));
+    else if (!st.ok) console.error("[push] --status 失败（" + st.stage + "）：" + st.error);
+    else console.log("[push] --status → " + cred.base + "\n" +
+      "  本机 " + st.local + " 条（按 --since 过滤后 " + st.picked + " 条）· 生产 " + st.remote + " 条\n" +
+      "  生产还缺 " + st.missing + " 条" + (st.missing ? "（例：" + st.samples.join(" · ") + "）" : " ✓ 已同步") + "\n" +
+      "  最近一次推送：" + (st.last ? (st.last.at + " · 新增 " + st.last.added + " / 跳过 " + st.last.skipped + " · " + (st.last.ok ? "成功" : "失败：" + st.last.error)) : "（台账里还没有记录）"));
+    return st.ok ? 0 : 1;
   }
   if (!items.length) {
     if (asJson) console.log(JSON.stringify({ ok: true, stage: "nothing", file: local.file, items: 0, all: local.items.length }));
@@ -269,7 +311,7 @@ async function main() {
   return r.ok ? 0 : 1;
 }
 
-module.exports = { keyOf, loadLocal, filterSince, missingIn, readLedger, writeLedger, resolveCred, makeHttp, login, push,
+module.exports = { keyOf, loadLocal, filterSince, missingIn, readLedger, writeLedger, resolveCred, makeHttp, login, push, status,
   LEDGER_NAME, LEDGER_CAP, BATCH, CRED_PATH };
 
 /* ★ 用 `process.exitCode` 而不是 `process.exit()`：Node 25 + undici 在**还有 keep-alive 句柄时**硬退会撞

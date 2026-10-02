@@ -160,6 +160,21 @@ const cred = { base: "https://lifanjie.cn", name: "admin", pass: "x" };
     const r = await PN.push({ dir: tmp, cred: cred, fetch: t.f, local: { ok: false, file: "/nope/ai_news.json", items: [], error: "本机消息面文件不存在：/nope/ai_news.json" } });
     chk("读不到本地文件 ⇒ 立刻 ok:false（不登录、不推送）", r.ok === false && r.stage === "load" && t.calls.length === 0);
   }
+  /* `--status`：只读体检（推之前先问"生产还缺几条"） */
+  {
+    const local = [mkItem("600000", "2026-10-03", "甲"), mkItem("600001", "2026-10-03", "乙")];
+    const t = mkFetch({ cookie: "dsh_sid=abc", remote: [local[0]] });
+    const st = await PN.status({ cred: cred, fetch: t.f, local: { ok: true, file: "x", items: local }, ledger: { rounds: [{ at: "t", added: 1, skipped: 0, ok: true }] } });
+    chk("★ `--status`：报出「生产还缺几条」+ 差集样例（推之前先看得见）",
+      st.ok === true && st.local === 2 && st.remote === 1 && st.missing === 1 && st.samples.length === 1, JSON.stringify(st));
+    chk("★ `--status` 是**只读**：只有 登录 + GET，没有任何 POST",
+      t.calls.filter(c => c.indexOf("POST /api/ai/news") >= 0).length === 0, t.calls.join(" → "));
+    const t2 = mkFetch({ loginFail: true, remote: [] });
+    const st2 = await PN.status({ cred: cred, fetch: t2.f, local: { ok: true, file: "x", items: local } });
+    chk("`--status` 登录失败 ⇒ ok:false + stage:login（不装作「没差异」）", st2.ok === false && st2.stage === "login", st2.error);
+    const st3 = await PN.status({ cred: cred, fetch: t2.f, local: { ok: false, file: "/x", items: [], error: "本机消息面文件不存在：/x" } });
+    chk("`--status` 本地读不到 ⇒ ok:false（一次网络都不发）", st3.ok === false && st3.stage === "load");
+  }
 
   /* ---------- 5. 台账 ---------- */
   section("5. 台账（原子写 + 轮数上限）");
@@ -203,6 +218,71 @@ const cred = { base: "https://lifanjie.cn", name: "admin", pass: "x" };
       r3.code === 0 && !!j && j.stage === "dry" && j.items === 2 && typeof j.hasPass === "boolean", JSON.stringify(j));
     const r4 = run(["--dry", "--since=2026-10-03"], have);
     chk("`--since` 在 CLI 上也生效（2 → 1 条）", r4.code === 0 && /条目：1/.test(r4.out));
+  }
+
+  /* ---------- 7. 端到端（默认跳过，加 `--e2e` 才跑）----------
+   * 为什么值得单独一格：前面的用例都是**注入**的 fetch（证明编排对），而"真把条目写进一个看板、
+   * 再读回来复核"只有在**真服务**上才验得到 —— 生产不敢拿来测，所以起一个**临时看板**：
+   * 自己的数据根（`DSH_DATA_DIR`）、四个离线开关全开（不抓上游）、只借本机 `users.json` 的 admin 账号。
+   * 记的是真数字：本机 N 条 → 临时看板 0 → N（新增路径），再推一次全部幂等跳过。 */
+  section("7. 端到端（--e2e）：真起一个临时看板，把本机条目推过去并复核");
+  if (process.argv.indexOf("--e2e") < 0) {
+    console.log("  （跳过：加 `--e2e` 才跑；它真起一个临时服务、约 5 秒，不进 `npm run check` 的快门）");
+  } else {
+    const { spawn } = require("child_process");
+    const crypto = require("crypto");
+    const PORT = parseInt(process.env.PUSH_E2E_PORT || "8137", 10);
+    const base = "http://127.0.0.1:" + PORT;
+    const srvRoot = path.join(tmp, "e2e-srv"), srcRoot = path.join(tmp, "e2e-src");
+    fs.mkdirSync(srvRoot, { recursive: true }); fs.mkdirSync(srcRoot, { recursive: true });
+    /* 账号：借本机 users.json 的 admin；口令用本机那份（先离线验一遍，验不过就如实跳过而不是乱试） */
+    const realUsers = path.join(ROOT, "data", "users.json");
+    const u0 = JSON.parse(fs.readFileSync(realUsers, "utf8")).users[0];
+    const PASS = "admin123";
+    const okPass = crypto.scryptSync(PASS, u0.salt, 64).toString("hex") === u0.pass;
+    chk("临时看板用本机 admin 账号（口令先离线核对，不猜）", okPass, okPass ? "" : "本机 admin 口令不是默认值 ⇒ §7 判不了（登记）");
+    if (!okPass) {
+      chk("★ 端到端：跳过（口令不是默认值）—— 不拿不确定的凭据去试生产/本机", true, "已登记");
+    } else {
+      fs.copyFileSync(realUsers, path.join(srvRoot, "users.json"));
+      const src = path.join(ROOT, "data", "ai_news.json");
+      fs.copyFileSync(src, path.join(srcRoot, "ai_news.json"));
+      const N = JSON.parse(fs.readFileSync(src, "utf8")).items.length;
+      const env = Object.assign({}, process.env, { DSH_DATA_DIR: srvRoot, SNAPSHOT_OFF: "1", NEWS_FEED_OFF: "1",
+        NEWS_SCAN_OFF: "1", NIGHT_OFF: "1", ALERT_FUT: "0" });
+      const srv = spawn(process.execPath, [path.join(ROOT, "server.js"), String(PORT), "--host=127.0.0.1"],
+        { cwd: ROOT, env: env, stdio: "ignore" });
+      const sleep = ms => new Promise(r => setTimeout(r, ms));
+      let up = false;
+      for (let i = 0; i < 40; i++) {
+        await sleep(250);
+        try { const r = await fetch(base + "/api/health"); if (r.status === 401 || r.status === 200) { up = true; break; } } catch (e) { }
+      }
+      chk("临时看板起来了（/api/health 有响应）", up, up ? base : "没起来（端口被占用？换 PUSH_E2E_PORT）");
+      if (up) {
+        const push = args => {
+          try {
+            const out = execFileSync(process.execPath, [path.join(ROOT, "scripts", "push_news.js")]
+              .concat(["--base", base, "--name", "admin", "--json"]).concat(args || []),
+              { encoding: "utf8", env: Object.assign({}, process.env, { DSH_DATA_DIR: srcRoot, DSH_PUSH_PASS: PASS }) });
+            return { code: 0, json: JSON.parse(out.trim().split("\n").pop()) };
+          } catch (e) { return { code: e.status == null ? -1 : e.status, out: String((e.stdout || "") + (e.stderr || "")) }; }
+        };
+        const p1 = push();
+        chk("★ 第一次推：本机 " + N + " 条 → 临时看板 0 ⇒ **全部新增**（真写进去、读回来复核过）",
+          p1.code === 0 && p1.json && p1.json.ok === true && p1.json.added === N && p1.json.prodBefore === 0 &&
+          p1.json.prodAfter === N && p1.json.verifiedMissing === 0, JSON.stringify(p1.json || p1));
+        const onDisk = JSON.parse(fs.readFileSync(path.join(srvRoot, "ai_news.json"), "utf8")).items.length;
+        chk("★ 目标端的 `ai_news.json` 真的长到 " + N + " 条（不只看回执）", onDisk === N, "磁盘上 " + onDisk + " 条");
+        const p2 = push();
+        chk("★ 再推一次：**幂等**（新增 0 / 跳过 " + N + " / 总数不变）",
+          p2.code === 0 && p2.json && p2.json.added === 0 && p2.json.skipped === N && p2.json.prodAfter === N, JSON.stringify(p2.json || p2));
+        chk("★ 台账写在**源数据根**（本机侧留证），两轮都在",
+          PN.readLedger(srcRoot).rounds.length === 2 && PN.readLedger(srcRoot).rounds.every(r => r.ok === true));
+      }
+      try { srv.kill(); } catch (e) { }
+      await sleep(300);
+    }
   }
 
   console.log("\n" + (fail ? "✗ " : "✓ ") + pass + " 项通过" + (fail ? "，" + fail + " 项失败" : ""));
