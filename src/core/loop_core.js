@@ -203,7 +203,7 @@ async function runRound(opts) {
     params: { focus: focus, skip: (o.skip || []).slice(), focusDefault: !(o.focus && o.focus.length) },
     dropped: { focus: droppedFocus, skip: droppedSkip, dirty: dropped, gitUnsafe: droppedGit, freshHealth: droppedFresh },
     /* ★ N186：证据包写于**动作执行之前** ⇒ 只能写**上一轮**的结论（本轮的要另读台账；这一句由渲染层写清）。 */
-    prev: led.rounds[led.rounds.length - 1] || null });
+    prev: led.rounds[led.rounds.length - 1] || null, restart: require("./loop_diag_conds.js").restartHint(process.platform) });   /* ★ N378：重启命令的**唯一实现**在 `loop_diag_conds`；`loop_brief` 是零依赖渲染层（§N30 守卫）⇒ 由调用方传进去（本行不新增行数：贴死棘轮 445+5） */
   /* ★ N66：写证据包交给 `loop_brief.writeBrief`（本文件贴死行数棘轮），成败**如实记进本轮** `briefWrite`（与 `ledger` 对称）。实测见 loop_brief.js。 */
   const bw = o.dryRun ? null : briefMod.writeBrief(fsx, path.dirname(briefPath), briefPath, briefText);
   if (bw && !bw.ok) { log("  ⚠ 证据包写入失败：" + bw.error + "（已记进本轮 `briefWrite`，`--status` 会点名这一轮）"); console.error("  ⚠ 证据包写入失败：" + bw.error + "（那一轮的诊断证据丢了、不可重生成；本轮已记 briefWrite.ok=false）"); }

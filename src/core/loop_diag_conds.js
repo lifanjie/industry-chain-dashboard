@@ -65,6 +65,25 @@ const liveNote = (it) => (it && it.live) ? "（⚠ **运行期状态步骤**：�
  *  （实测 2026-09-30 09:29 那一轮只刷新了 character/backtest/futuresBars，其余 **8 步**停在 1.7 天前）。
  *  ⇒ 这类要降档为 **info** 且**不发重跑动作**（发了也只是 SKIP：台账第 35/36/49 轮已实测）。 */
 const lagPending = (obs) => (((obs || {}).products || {}).laggingPending || []);
+/** ★ N378：**「怎么重启这儿这个服务」的唯一实现** —— 诊断里两处给过重启命令（`server.stale` 的证据、
+ *  `healthLinkNote` 那句「探活=已停」），两处都写死 `systemctl restart dashboard`。
+ *  实测缺口（2026-10-03 本机）：这台 Windows 机器上**根本没有 systemd** —— `deploy/register_task.ps1` 抬头
+ *  第一句就写着"There is NO systemd here"，真正的形状是计划任务 `dsh-dashboard` + 包装脚本
+ *  `deploy\run_dashboard.cmd`（写死堆参数与 `--host=127.0.0.1`、日志按天落盘）。
+ *  而原文给的第二条建议 `node server.js` **在这台机器上会失败**：旧进程仍占着 8008
+ *  （那个坑 2026-10-02 真踩过，见 `docs/roadmap.md` §578 ⑧ —— 当时被误当成"代码挂了"排查了一阵）。
+ *  给错命令的代价不是"少一句话"：照做的人会得出"重启过了/起不来是代码 bug"的错误结论。
+ *  ⚠ 只按 `process.platform` 分支（**可注入** ⇒ 两条分支都能单测）；不探测部署方式、不猜。
+ *  ⚠ 返回值是**裸命令短语**（不带「重启：」前缀）—— 三处消费点的句式各不相同（「先把它起起来 —— X」「…不生效，重启：X」），
+ *   前缀由各消费点自己写，这样才不会有「先把它起起来（重启（Windows）：…）」这种套娃。
+ *  ⚠ 只有这一处许写 `systemctl` / `run_dashboard.cmd` 这些字面量（`test_loop_manual_cli.js` §N378 有静态守卫）。 */
+function restartHint(platform) {
+  const p = String(platform == null ? process.platform : platform);
+  if (p === "win32") return "计划任务 `dsh-dashboard`：先 `schtasks /End /TN dsh-dashboard` 再 `schtasks /Run /TN dsh-dashboard`；"
+    + "没注册任务时用包装脚本 `deploy\\run_dashboard.cmd` —— ⚠ **先停掉占着 8008 的旧进程**，直接再起一个 `node server.js` 会因端口被占而失败（见 roadmap §578 ⑧）";
+  return "`systemctl restart dashboard`（systemd 服务，见 `deploy/dashboard.service`）或 `node server.js`（本机手工起的）";
+}
+
 /** ★ N266：健康面那句「行情快照已 N 分钟未更新（**服务可能已停止**）」把成因指向一个**在它自己的信道里不可能成立**的方向
  *  —— 这条是通过 `GET /api/health` 读到的，而那是**服务在跑时**才答得出来的（真停了那一步会记 `health.unobserved`）。
  *  实测 2026-09-30：pid 15140 活着、`alerts_log.json` 8 分钟前刚写（定时器在跑），而快照 **1105 分钟**没更新 ——
@@ -74,7 +93,7 @@ const healthLinkNote = (obs) => {
   const w = (obs || {}).health, s = (obs || {}).server || null;
   if (!(w && (w.items || []).some(x => /服务可能已停止/.test(String(x.text || ""))))) return "";
   if (s && s.alive === true) return "（⚠ 「**服务可能已停止**」这句在**这里不成立**：这条是通过 `GET /api/health` 读到的 —— 真停了那一步会记 `health.unobserved`；本机 pid " + (s.pid || "?") + " **探活=活** ⇒ 去查**抓取/落盘**那一环，别去重启服务）";
-  if (s && s.alive === false) return "（⚠ 本机 pid " + (s.pid || "?") + " **探活=已停** ⇒ 「服务可能已停止」这句**成立**：先把它起起来（`systemctl restart dashboard` 或 `node server.js`））";
+  if (s && s.alive === false) return "（⚠ 本机 pid " + (s.pid || "?") + " **探活=已停** ⇒ 「服务可能已停止」这句**成立**：先把它起起来 —— " + restartHint() + "）";
   return "（⚠ 服务进程**这一轮判不了**（没读到启动记录 / pid）⇒ 「服务可能已停止」这句**既没被证实也没被否证**，别当成结论）";
 };
 /** ★ N286：**"在等窗口" 有个隐含前提：链真的会被触发** —— 而链的触发挂在**外部条件**上：服务是「**快照成功后**跑一遍
@@ -164,4 +183,4 @@ function nightPlanNote(obs) {
     + "所以 22:00 之后仍落后 ⇒ 先看服务在不在（pid 探活那一条）与 `NIGHT_OFF`，人工补：`node src/core/night_core.js`（会打美股/期货上游，R6：别反复重试）";
 }
 
-module.exports = { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowSourceTruth, partialProducts, liveNote, lagPending, snapBlockedNote, nightPlanNote, healthLinkNote, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel };
+module.exports = { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowSourceTruth, partialProducts, liveNote, lagPending, restartHint, snapBlockedNote, nightPlanNote, healthLinkNote, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel };

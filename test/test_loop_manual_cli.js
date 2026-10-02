@@ -444,13 +444,18 @@ const done116 = (async () => {
    * =================================================================== */
   sec("N266 · 健康面把快照过期归因成「服务可能已停止」时，环路要用自己的 pid 探活事实**纠正或确认**它（判不了就不许替它断言）");
   const DG266 = require(P("src", "core", "loop_diag.js"));
+  const COND266 = require(P("src", "core", "loop_diag_conds.js"));   /* ★ N378：重启命令的**唯一实现**在这儿 */
   const H266 = { level: "error", headline: "行情快照已 1105 分钟未更新（服务可能已停止） 等 7 项",
     items: [{ level: "error", text: "行情快照已 1105 分钟未更新（服务可能已停止）" }, { level: "warn", text: "东财限流，已降级腾讯行情（929 只）" }] };
   const ev266 = (health, server) => String(((DG266.diagnose(F.dayObs({ health: health, server: server }), F.CTX_OK).issues.filter(i => i.id === "health.error")[0]) || {}).evidence || "");
   const live266 = ev266(H266, { alive: true, pid: 15140 }), dead266 = ev266(H266, { alive: false, pid: 15140 }), unk266 = ev266(H266, null);
   chk("★ N266：健康面说「服务可能已停止」而**本机 pid 探活=活** ⇒ 证据必须点明这句**在这里不成立**（这条是 `GET /api/health` 读到的；真停了会记 `health.unobserved`）、点名 pid、并把方向指到**抓取/落盘**；反过来 pid **探活=已停** ⇒ 必须说这句**成立**并给起服务的命令（**两向都要**）",
     /服务可能已停止\*\*」这句在\*\*这里不成立\*\*/.test(live266) && /pid 15140/.test(live266) && /抓取\/落盘/.test(live266) && /health\.unobserved/.test(live266) &&
-    /探活=已停/.test(dead266) && /这句\*\*成立\*\*/.test(dead266) && /systemctl restart dashboard/.test(dead266),
+    /探活=已停/.test(dead266) && /这句\*\*成立\*\*/.test(dead266) &&
+    /* ★ N378：这句话里的重启方式走**唯一实现**，且必须与**这台机器的平台**相符（Windows 上不许再叫人去敲 `systemctl`）。
+     *   ⚠ 先 `typeof` 再调：守卫要能**干净地判红**（回退源码后是 ✗，不是整段崩）。 */
+    (typeof COND266.restartHint === "function" ? dead266.indexOf(COND266.restartHint()) >= 0 : false) &&
+    (process.platform === "win32" ? !/systemctl/.test(dead266) && /run_dashboard\.cmd/.test(dead266) : /systemctl restart dashboard/.test(dead266)),
     "活 ⇒ …" + live266.slice(-86));
   chk("★ N266：服务状态**判不了**（没有 `server` 段 / pid 读不到）⇒ 必须说「这句**既没被证实也没被否证**」，**不许**替它断言服务在跑（判不了 ≠ 没事）",
     /这一轮判不了/.test(unk266) && /既没被证实也没被否证/.test(unk266) && !/探活=活/.test(unk266),
@@ -594,6 +599,133 @@ const done116 = (async () => {
     (() => { const noISO = n288("东财限流"); return /判不了还剩多久/.test(noISO) && !/冷却结束 /.test(noISO); })() &&
     n288("历史存档 18/22 天覆盖不足") === "",
     "本地时刻 " + localStamp + " ｜ 有 ISO ⇒ 含本地=" + (withISO.indexOf(localStamp) >= 0) + " · 无 ISO ⇒ " + (() => { const x = n288("东财限流"); return /判不了还剩多久/.test(x) ? "说判不了" : "（没说）"; })() + " · 无关项 ⇒ " + JSON.stringify(n288("历史存档 18/22 天覆盖不足")));
+
+  /* =====================================================================
+   * ★ N377 · 没给 `--health-url` 时，用**服务自己写下**的端口去探（证据 ≠ 「默认 8008」那种假设）。
+   *   动机（2026-10-03 量了真台账 63 轮）：健康面**只有 30/63 轮被观测到**（另 33 轮「未观测」），
+   *   而 `health.unobserved` 是整张规则表里**唯一**一句写「判不了是哪一种」的话 —— 运维读到的那句里，
+   *   「门户挂了」与「门户好好的、只是没凭据」处理起来完全不同。
+   *   而这个数观测面**早就有**：`obs.server.port`（`<数据根>/server_started.json`，`server.js` 启动时自己写的）；
+   *   改动前 `grep '\bport\b' src/core/loop_*.js` 只命中**观测**与**投影**两处 ⇒ **一个消费者都没有**。
+   *   ⚠ 除最后一条真 TCP 外，判据全落在纯函数/注入上（不依赖这台机器上有没有真服务在跑）。
+   * =================================================================== */
+  sec("N377 · `obs.server.port` 有消费者了：没给地址时用**服务自报**的端口探");
+  const st377 = (server) => ({ server: server });
+  chk("★ N377：pid **活着** + 端口是数 ⇒ 给出**回环**探活地址；pid 已不在 / 没启动记录 / 端口不是数 / 没有 server ⇒ 一律 `null`（判不了就不探，绝不猜）",
+    /* ⚠ 先 `typeof` 再调：这条守卫要能**干净地判红**（回退源码后是 4 条 ✗，不是整段崩）—— 与 `assert_counts` 的纪律同源。 */
+    typeof LH114.probeUrlFromState === "function" &&
+    LH114.probeUrlFromState(st377({ started: true, alive: true, port: 8008 })) === "http://127.0.0.1:8008/api/health" &&
+    LH114.probeUrlFromState(st377({ started: true, alive: false, port: 8008 })) === null &&
+    LH114.probeUrlFromState(st377({ started: false, alive: null, port: 8008 })) === null &&
+    LH114.probeUrlFromState(st377({ started: true, alive: true, port: "x" })) === null &&
+    LH114.probeUrlFromState(st377({ started: true, alive: true, port: 0 })) === null &&
+    LH114.probeUrlFromState({}) === null,
+    "probeUrlFromState 存在=" + (typeof LH114.probeUrlFromState) +
+    " ｜ alive+port=" + (typeof LH114.probeUrlFromState === "function" ? LH114.probeUrlFromState(st377({ started: true, alive: true, port: 8008 })) : "—") +
+    " ｜ pid 已不在=" + (typeof LH114.probeUrlFromState === "function" ? LH114.probeUrlFromState(st377({ started: true, alive: false, port: 8008 })) : "—"));
+  const calls377 = [];
+  const probe377 = (url) => { calls377.push(url); return Promise.resolve({ listening: true, host: "127.0.0.1", port: 8008, why: "" }); };
+  const oUp377 = { health: null, server: { started: true, alive: true, port: 8123 } };
+  const pUp377 = await LH114.probeIfUnobserved(oUp377, null, probe377);
+  const pDead377 = await LH114.probeIfUnobserved({ health: null, server: { started: true, alive: false, port: 8123 } }, null, probe377);
+  const pNoSrv377 = await LH114.probeIfUnobserved({ health: null }, null, probe377);
+  const pExplicit377 = await LH114.probeIfUnobserved({ health: null, server: { started: true, alive: true, port: 8123 } }, "http://127.0.0.1:9/api/health", probe377);
+  const oHas377 = { health: { level: "ok" }, server: { started: true, alive: true, port: 8123 } };
+  const pHas377 = await LH114.probeIfUnobserved(oHas377, null, probe377);
+  chk("★ N377：`probeIfUnobserved` 真的**把那个地址用出去**了；且三处**有意不探** —— pid 已不在、没有启动记录、以及**已经有健康面**时（那时探活没有意义；只探了 2 次是这条判据的关键）",
+    calls377.length === 2 && calls377[0] === "http://127.0.0.1:8123/api/health" && calls377[1] === "http://127.0.0.1:9/api/health" &&
+    pUp377 && pUp377.listening === true && pDead377 === null && pNoSrv377 === null && pExplicit377 && pExplicit377.listening === true &&
+    pHas377 === null && oHas377.healthProbe === null,
+    "探了 " + calls377.length + " 次：" + JSON.stringify(calls377) + " ｜ pid 已不在=" + JSON.stringify(pDead377) + " ｜ 无记录=" + JSON.stringify(pNoSrv377) + " ｜ 有健康面=" + JSON.stringify(pHas377));
+  const dg377 = (server) => {
+    const o = mkObs115(null); o.server = server;
+    return DG115.diagnose(o, { gates: { ok: true, violations: [] }, git: { ok: true, dirty: false, head: "x", branch: "main" }, ledger: { rounds: [] } })
+      .issues.filter(x => x.id === "health.unobserved")[0] || {};
+  };
+  const dead377 = dg377({ started: true, alive: false, pid: 19420, port: 8008 });
+  const unk377 = dg377({ started: false, alive: null });
+  chk("★ N377：服务自报的 pid **已不在** ⇒ 诊断直接说「门户没在跑」并点名那条记录（不再是「判不了」）；**没有启动记录**时**照旧**说「判不了」（不许把「读不到」升级成「没在跑」，也不许给凭据开错药方）",
+    /门户没在跑/.test(String(dead377.title)) && /pid 19420/.test(String(dead377.title)) && !/判不了/.test(String(dead377.title)) &&
+    !/给凭据/.test(String(dead377.title)) &&
+    /没探/.test(String(unk377.title)) && /判不了是哪一种/.test(String(unk377.evidence)) && !/门户没在跑/.test(String(unk377.title)),
+    String(dead377.title).slice(0, 110) + " ｜ 无记录：" + String(unk377.title).slice(0, 80));
+  const srv377 = require("net").createServer();
+  await new Promise((res) => srv377.listen(0, "127.0.0.1", res));
+  const port377 = srv377.address().port;
+  const live377 = { health: null, server: { started: true, alive: true, port: port377 } };
+  await LH114.probeIfUnobserved(live377, null, LH114.probeHealth);
+  await new Promise((res) => srv377.close(res));
+  const gone377 = { health: null, server: { started: true, alive: true, port: port377 } };
+  await LH114.probeIfUnobserved(gone377, null, LH114.probeHealth);
+  chk("★ N377（真 TCP）：同一条证据路喂给**真的** `probeHealth` ⇒ 有人在听 = `listening:true`、关掉后 = `false` + `ECONNREFUSED`（证明这个地址真被用出去了，不只是字符串对得上）",
+    !!(live377.healthProbe && live377.healthProbe.listening === true && live377.healthProbe.port === port377 &&
+      gone377.healthProbe && gone377.healthProbe.listening === false && /ECONNREFUSED/.test(gone377.healthProbe.why)),
+    "端口 " + port377 + "：在听=" + JSON.stringify(live377.healthProbe && live377.healthProbe.listening) +
+    " ｜ 关掉后=" + JSON.stringify(gone377.healthProbe && gone377.healthProbe.listening) + " / " + String((gone377.healthProbe || {}).why));
+
+  /* =====================================================================
+   * ★ N378 · 诊断里那句「**怎么重启这儿这个服务**」只有**一份实现**，且必须与**这台机器的平台**相符。
+   *   实测缺口（2026-10-03 本机）：`server.stale` 的证据、`healthLinkNote`、证据包 `loop_brief` **三处各写一遍**
+   *   `systemctl restart dashboard`；而 `deploy/register_task.ps1` 抬头第一句就写着"There is NO systemd here"
+   *   —— 真正的形状是计划任务 `dsh-dashboard` + 包装脚本 `deploy\run_dashboard.cmd`。
+   *   第二条建议 `node server.js` 在这台机器上**也会失败**（旧进程仍占着 8008；2026-10-02 真踩过，roadmap §578 ⑧，
+   *   当时被当成"代码挂了"查了一阵）。给错命令不是"少一句话"，它会把运维引到一个不存在的故障上。
+   * =================================================================== */
+  sec("N378 · 「怎么重启」唯一实现 + 与平台相符（Windows 上不许再让人敲 `systemctl`）");
+  const COND378 = require(P("src", "core", "loop_diag_conds.js"));
+  /* ⚠ 先 `typeof` 再调（回退源码后要**干净地判红**，不是整段崩）—— 与 `assert_counts` 的纪律同源。 */
+  const RH378 = (p) => (typeof COND378.restartHint === "function" ? COND378.restartHint(p) : "（没有 restartHint）");
+  const win378 = RH378("win32"), lin378 = RH378("linux"), cur378 = RH378();
+  chk("★ N378：win32 ⇒ 点名计划任务 `dsh-dashboard`（含 `/End` 与 `/Run` 两条）与包装脚本 `deploy\\run_dashboard.cmd`，并**警告**直接再起 `node server.js` 会因 8008 被占而失败；非 win32 ⇒ 照旧给 systemd 那条；**平台是注入的**（判据不依赖跑测试的这台机器）；不传参 ⇒ 用真平台",
+    /dsh-dashboard/.test(win378) && /schtasks \/End \/TN dsh-dashboard/.test(win378) && /schtasks \/Run \/TN dsh-dashboard/.test(win378) &&
+    /run_dashboard\.cmd/.test(win378) && /8008/.test(win378) && /578/.test(win378) && !/systemctl/.test(win378) &&
+    /systemctl restart dashboard/.test(lin378) && !/dsh-dashboard/.test(lin378) && !/run_dashboard\.cmd/.test(lin378) &&
+    cur378 === COND378.restartHint(process.platform),
+    "win32=" + win378.slice(0, 80) + " ｜ linux=" + lin378.slice(0, 56));
+  chk("★ N378（唯一实现，守卫不许空转）：全仓 `src/` 里 `systemctl` / `run_dashboard.cmd` / `dsh-dashboard` 这些字面量**只许出现在 `loop_diag_conds.js` 一处**（三个消费点都不许再抄一份；⚠ 先**剥注释**再扫 —— 注释里正是要**点名**这些字面量）；把**旧写法**（写死 `systemctl restart dashboard`）喂进同一判据必须判失败",
+    (() => {
+      /* ⚠ 剥注释走**唯一实现** `test/_frontend_source.js` 的 `stripComments`（状态机：注释抹成空格、**字符串原样保留**）。
+       *   第一版我在这里自己写了个正则剥块注释 —— **当场漏报**：源码里 `` `/api/*` `` 这句字符串里含**块注释起始符**，
+       *   非贪婪匹配会从那里一直吞到下一个**块注释结束符**，把紧跟其后的 `systemctl`（真代码里的重复实现）**一起抹掉**
+       *   ⇒ 回退三个源文件时这条守卫照旧"通过"。剥注释必须按词法做，不能靠正则 —— 与 `lint.js` ⑤ 的老坑同源。 */
+      const strip = require(P("test", "_frontend_source.js")).stripComments;
+      const bad = [];
+      const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach(e => {
+        const p = path.join(d, e.name);
+        if (e.isDirectory()) return walk(p);
+        if (!/\.js$/.test(e.name)) return;
+        if (/systemctl|run_dashboard\.cmd|dsh-dashboard/.test(strip(fs.readFileSync(p, "utf8")))) bad.push(path.relative(ROOT, p).replace(/\\/g, "/"));
+      });
+      walk(P("src"));
+      return bad.length === 1 && /loop_diag_conds\.js$/.test(bad[0]);
+    })() &&
+    !/systemctl/.test(RH378("win32")) &&
+    !/dsh-dashboard/.test("要重启（`systemctl restart dashboard` / `node server.js`）"),
+    "唯一实现落在：" + (() => {
+      const strip = require(P("test", "_frontend_source.js")).stripComments;
+      const bad = [];
+      const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach(e => {
+        const p = path.join(d, e.name);
+        if (e.isDirectory()) return walk(p);
+        if (!/\.js$/.test(e.name)) return;
+        if (/systemctl|run_dashboard\.cmd|dsh-dashboard/.test(strip(fs.readFileSync(p, "utf8")))) bad.push(path.relative(ROOT, p).replace(/\\/g, "/"));
+      });
+      walk(P("src"));
+      return bad.join("、") || "（一处都没有？！）";
+    })());
+  /* ★ N378：**证据包**那处也走同一条唯一实现 —— 但 `loop_brief` 是**零依赖渲染层**
+   *   （`test_loop_report.js` §N30 的 `!/require(/` 守卫钉着），所以命令由调用方（`loop_core`）经 `meta.restart` 传进去；
+   *   老调用点没传时**退回一句指路**，不许编一条命令。 */
+  const LB378 = require(P("src", "core", "loop_brief.js"));
+  const DG378 = require(P("src", "core", "loop_diag.js"));
+  const obs378 = F.dayObs({ server: { started: true, alive: true, stale: true, newer: 1, newerList: [], newest: "D:/dsh/src/core/x.js", at: "2026-10-03T00:00:00.000Z", pid: 1 } });
+  const br378 = LB378.dossier(obs378, DG378.diagnose(obs378, F.CTX_OK), { round: 1, restart: win378 });
+  const br378b = LB378.dossier(obs378, DG378.diagnose(obs378, F.CTX_OK), { round: 1 });
+  chk("★ N378：证据包那一格**跟着平台走**（调用方传进来就用它，本机 Windows ⇒ 不出现 `systemctl`）；**没传**时退回一句指路、绝不编命令",
+    br378.indexOf(win378) >= 0 && /dsh-dashboard/.test(br378) && !/systemctl/.test(br378) &&
+    /命令见 `server\.stale` 诊断的证据行/.test(br378b) && !/systemctl/.test(br378b) && !/dsh-dashboard/.test(br378b),
+    "传了 ⇒ " + String(br378.split("\n").filter(x => /重启/.test(x))[0] || "（没有那一行！）").slice(0, 70) +
+    " ｜ 没传 ⇒ " + String(br378b.split("\n").filter(x => /重启/.test(x))[0] || "（没有那一行！）").slice(-40));
 
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
   H.done();

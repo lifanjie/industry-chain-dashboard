@@ -148,16 +148,41 @@ function healthProbeText(obs, fix) {
   if (p && p.listening === false) return out("**门户不在 " + who + " 上监听**（" + p.why + "）",
     " ⇒ **先起服务**（这时候给凭据没用）：把它起起来、`--health-url` 指到正确地址；起好后再按需给凭据（`DSH_HEALTH_USER`/`--health-session`）",
     " ⇒ 先把它起起来（`--health-url` 指到正确的地址）");
+  /* ★ N377：**服务自报的 pid 已经不在了** ⇒ 这条事实本身就把"门户挂了 / 缺凭据"回答掉了（不必再探）。
+   *   ⚠ 只断言观测到的事实（`server_started.json` 里那个 pid 已不在）+ 一句留出口的推断（也可用 `--health-url` 指别处）。 */
+  const sv = (obs && obs.server) || {};
+  if (sv.started && sv.alive === false) return out("**门户没在跑**（`server_started.json` 记的 pid " + (sv.pid || "?") + " 已不在）",
+    " ⇒ **先起服务**（这时候给凭据没用）；⚠ 若它其实换过端口/数据根在跑，用 `--health-url` 指过去",
+    " ⇒ 先把它起起来");
   return out("服务没在跑**或**没给凭据（" + ((p && p.why) || "本轮没探") + "）",
     " ⇒ **判不了是哪一种**：先确认门户在不在监听（`--health-url` 指到它），再按下条给凭据" + HEAL,
     " ⇒ 给 `DSH_HEALTH_USER`/`DSH_HEALTH_PASS`，或给 --health-url 即可点亮");
 }
 
+/* ★ N377：没给 `--health-url` 时，用**服务进程自己写下**的端口去探（= **证据**，不是"默认 8008"那种假设）。
+ *  动机（2026-10-03 量了真台账 63 轮）：健康面**只有 30/63 轮被观测到**，而 `health.unobserved` 是整张诊断表里
+ *  **唯一**一句「判不了是哪一种」——运维读到「服务没在跑**或**没给凭据」，可这两种处境处理起来完全不同。
+ *  而这个数观测面**早就有**：`obs.server.port`（来自 `<数据根>/server_started.json`，`server.js` 启动时自己写的），
+ *  此前**一个消费者都没有**（`grep '\bport\b' src/core/loop_*.js` 只命中观测与投影两处）。
+ *  ⚠ 三条纪律：① 只在**服务自报的 pid 还活着**（`alive===true`）时用它的端口 —— pid 已不在就不替人假设
+ *   那个端口上有人（照旧不探；但下面 `healthProbeText` 会用"pid 已不在"这条事实把话说清）；
+ *  ② 只探**本机回环**（`probeHealth` 自己就会拒绝非本机地址 —— 不对外发连接）；③ 只探**通不通**，不带凭据、
+ *   不取数据、**不判定数据健康**（判定权仍在 `snapshot_health`）。读不到/不是数字 ⇒ `null`（判不了就不探）。 */
+function probeUrlFromState(obs) {
+  const s = (obs && obs.server) || {};
+  if (!s.started || s.alive !== true) return null;
+  const port = Number(s.port);
+  if (!isFinite(port) || port <= 0 || port >= 65536) return null;
+  return "http://127.0.0.1:" + port + "/api/health";
+}
+
 /** 探活并**贴进观测**（`obs.healthProbe`）。取不到健康面时才有意义 —— 已经有健康面就不必探。
- *  `healthUrl` 没给 ⇒ 不探（没有地址可探，如实记 `null` = 判不了，绝不猜）。在 `loop_core` 里就是一行。 */
+ *  `healthUrl` 没给 ⇒ 退回 ★ N377 那条**证据路**（服务自报端口，且 pid 活着）；两条都没有 ⇒ 不探
+ *  （如实记 `null` = 判不了，绝不猜）。在 `loop_core` 里就是一行。 */
 async function probeIfUnobserved(obs, healthUrl, probe) {
-  obs.healthProbe = (!obs.health && healthUrl && probe) ? await probe(healthUrl) : null;
+  const url = healthUrl || probeUrlFromState(obs);
+  obs.healthProbe = (!obs.health && url && probe) ? await probe(url) : null;
   return obs.healthProbe;
 }
 
-module.exports = { fetchHealth, sessionFromFile, resolveSessionFile, probeHealth, probeIfUnobserved, healthProbeText };
+module.exports = { fetchHealth, sessionFromFile, resolveSessionFile, probeHealth, probeIfUnobserved, probeUrlFromState, healthProbeText };

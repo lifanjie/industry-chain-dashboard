@@ -11,7 +11,7 @@
  * ==========================================================================*/
 "use strict";
 /* ★ N122：规则用的叶子小工具的唯一实现在 `loop_diag_conds.js`（这里只 require 回来用）。 */
-const { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowSourceTruth, partialProducts, liveNote, lagPending, snapBlockedNote, nightPlanNote, healthLinkNote, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel } = require("./loop_diag_conds.js");
+const { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowSourceTruth, partialProducts, liveNote, lagPending, restartHint, snapBlockedNote, nightPlanNote, healthLinkNote, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel } = require("./loop_diag_conds.js");
 /* ★ N115：探活结果的**唯一文案源**在 `loop_health.js`。 */
 const { healthProbeText } = require("./loop_health.js");
 /* ★ N131：动作面（明细 → 白名单动作 id 的翻译）在 `loop_diag_actions.js`。 */
@@ -234,7 +234,7 @@ const RULES = [
     evidence: (obs) => obs.server.stale
       ? ((obs.server.newerList || []).length ? "比它新的源文件（新→旧）：" + obs.server.newerList.map(p => "`" + p + "`").join("、") +
         (obs.server.newer > obs.server.newerList.length ? "（另有 " + (obs.server.newer - obs.server.newerList.length) + " 个未列出）" : "") + " · " : "最新源码 mtime " + new Date(obs.server.newestMs).toISOString() + " · ") + "pid=" + (obs.server.pid || "—") +
-        " ⇒ `/api/*` 与页面仍在跑旧版、改了也不生效（口径：`server.js` + `src/**` **减** `loop_*.js` —— 那是环路自己的代码，服务不加载）。重启：`systemctl restart dashboard`（Linux 服务）或 `node server.js`（本机手工起的）"
+        " ⇒ `/api/*` 与页面仍在跑旧版、改了也不生效（口径：`server.js` + `src/**` **减** `loop_*.js` —— 那是环路自己的代码，服务不加载）。重启：" + restartHint(process.platform)
       : "⚠ 读不到的目录/文件会被**静默跳过** ⇒ `codeFiles=" + obs.server.codeFiles + "`、`newer=" + obs.server.newer + "` 只是**读得到的那些**的计数，" +
         "**「不是旧代码」这个结论不成立**（实测：`src/core` 读不到时 `newer` 从 1 掉到 0、`stale` 从 true 变成 false）⇒ 先看那些路径的权限/是否存在，再决定要不要重启",
     actions: () => []

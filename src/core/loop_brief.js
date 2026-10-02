@@ -74,7 +74,13 @@ function dossier(obs, diag, meta) {
    *   （N150「证据包不带输入」/N186「证据包不带结论」的同一课）。三态与 `loop_core` 人看行、`obs.server` 同源。 */
   if (obs.server) L.push("- 本地服务：" + (obs.server.stale ? "**旧代码** —— " + obs.server.newer + " 个源码文件比它新（服务起于 " + obs.server.at +
     /* ★ N233：**点名最新那个文件**（只报个数，读的人还得自己翻 mtime 才知道是哪个 —— 实测第 189 轮就是这样）。 */
-    "；最新改动 `" + String(obs.server.newest || "?").replace(/\\/g, "/") + "`）⇒ `/api/*` 与页面仍在跑旧版、**改了不生效**，要重启（`systemctl restart dashboard` / `node server.js`）"
+    "；最新改动 `" + String(obs.server.newest || "?").replace(/\\/g, "/") + "`）⇒ `/api/*` 与页面仍在跑旧版、**改了不生效**，" +
+    /* ★ N378：重启方式**不再在这里抄一份**（原文写死 `systemctl restart dashboard`，在本机是错的命令）。
+     *   ⚠ 本模块**零依赖**（`test_loop_report.js` §N30 有一条**整文件**静态守卫：本文件里不许出现引入其它模块的调用，
+     *   否则成环并静默拿到半成品 exports）⇒ 命令由**调用方**（`loop_core`，它可以引模块）经 `meta.restart` 传进来。
+     *   没传（老调用点/单测）时**退回一句指路**，绝不编一条命令出来。
+     *   ⚠ 写这条注释时踩到一次：那条守卫**不剥注释**，我第一版注释里直接写出了它的判据表达式，当场被判红 ⇒ 这里只用文字描述。 */
+    "重启：" + (m.restart || "（命令见 `server.stale` 诊断的证据行，按平台给）")
     : (obs.server.started ? (obs.server.alive === false ? "**已停**（最后一次启动 " + obs.server.at + "）" : "在跑 · 起于 " + obs.server.at)
       : "**读不到启动记录**（服务没跑，或跑的是还没有这份记录的旧版本）")));
   L.push("");

@@ -1,9 +1,9 @@
 {
   "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
-  "updatedAt": "2026-10-02T13:20:44",
-  "reason": "§583 记账后收紧运行期项数棘轮（用户明确点头）：test_news_feed 86→123（本轮新增 §8 连榜/分类/按钮选择守卫 37 条）、test_dashboard 518→520（移动端浮层可见性 2 条）、test_data_state_counts 29→30；并补登记一直漏在表外的新套件 test_boot_timers=23。只增不减；123 与 520 在 test_data_state_counts 的三态实测里各态同值。",
+  "updatedAt": "2026-10-02T19:01:37",
+  "reason": "§五百九十 运维 Agent 优化：test_loop_manual_cli 56→63（§N377 四条观测探活 + §N378 三条重启命令唯一实现）",
   "counts": {
-    "test/test_dashboard.js": 520,
+    "test/test_dashboard.js": 542,
     "test/test_backtest.js": 39,
     "test/test_dashboard_modules.js": 71,
     "test/test_freshness_guard.js": 6,
@@ -24,7 +24,7 @@
     "test/test_loop_ledger_view.js": 100,
     "test/test_loop_cli.js": 77,
     "test/test_loop_ledger_facts.js": 76,
-    "test/test_loop_manual_cli.js": 56,
+    "test/test_loop_manual_cli.js": 63,
     "test/test_loop_cleanup.js": 50,
     "test/test_loop_docs.js": 31,
     "test/test_auth.js": 117,
@@ -40,6 +40,7 @@
     "test/test_news_agent.js": 57,
     "test/test_news_agent_night.js": 35,
     "test/test_boot_timers.js": 23,
+    "test/test_push_news.js": 41,
     "test/test_data_state_counts.js": 30
   }
 }
