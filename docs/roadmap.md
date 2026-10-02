@@ -1360,6 +1360,45 @@ node tools/news_agent.js --state                           # 看现状：抓到 
 `ai_api.addNews` 回执 `updated:1 / added:0`，消息面总数 **46 → 46 不变**（确实是就地更新，不是新增）。
 现在 agent 推的 11 条里，**9 条是真分析、2 条是这条已标注的验证痕迹**。
 
+## 五百七十六、夜间 22:00 自动准备「消息面待分析队列」（★ 用户拍板）（2026-10-02）
+
+**用户口径**：问「Agent 分析 + 推回看板多久执行一次」，我先答了实测与建议（环路里没有这条节拍、
+`agent.dossier` 是诊断触发；该对的是"消息累积"的节拍），用户随即拍板：**「我希望夜里 22:00 后执行」**。
+
+**① 先把"自动"的边界摆清（这是这一节的核心决策）**：看板**没有大模型**这个能力（用户自己点明的前提）
+⇒ 22:00 那条定时器**不做语义分析**，它只做两件**可复现**的事：
+① 把「待分析清单」冻成 `<数据根>/news_pending_agent.json`（**含原 id**，正是 `--push` 要的 `ref`）；
+② 若配了 `NEWS_AGENT_CMD`，把那个命令**叫一次**（那才轮到外部大模型）。
+没配 ⇒ **只留队列**，并在返回值/日志里说清「**未配置 NEWS_AGENT_CMD** ⇒ 只准备了队列」
+—— **绝不假装分析过了，也绝不代推**（它连 `ai_news.json` 都不写；写盘只有 `ai_api.addNews` 这一条路）。
+
+**② 为什么单独一个模块**：`src/server/news_agent_night.js`（88 行）。`server.js`（1473 基线，余 1 行）与
+`alerts_server.js`（452 基线）都**贴着长度棘轮**，而这条定时器 + 幂等 + 队列至少 30 行 —— 塞进去必然红。
+落点也是同一纪律：`server.js` 只留**一行** `require("./src/server/news_agent_night.js").start(DATA)`，
+接线（`setInterval` + 启动补一次 + 日志）全在新模块里（`start(dir, log)` 可注入 `log` ⇒ 可测）。
+
+**③ 判据（四条"错了也不报错"的地方，全钉住）**：
+`dueAt()`（22:00 前 false / 22:00 起 true / `NEWS_AGENT_HOUR` 可改点）· **当天只做一次**（`lastDay`）·
+**写失败不算做过**（标记放在写盘**之后** ⇒ 下一轮还会试）· 没配 agent **不产生任何"已分析"的迹象**。
+`test/test_news_agent_night.js` **30 项**（含队列与原 id 口径对拍：队列里那条真 id 能被 `buildPush` 收下）。
+
+**④ 真跑过（生产数据根 + 注入时钟）**：
+`21:30` ⇒ `{"skipped":"未到 22:00…"}` · `22:30` ⇒ `pendingN 28 / noText 118 / queue D:\dsh\data\news_pending_agent.json`，
+`agent` 如实报「未配置 `NEWS_AGENT_CMD` ⇒ 只准备了队列」· `22:40` ⇒ `{"skipped":"今天（20261002）已经做过一次"}`；
+队列落盘 **8841 字节 / 28 条**（首条：景昱医疗脑机接口 DBS 系统研究，财联社）。
+
+**⑤ 顺带修的一处**：`tools/news_agent.js` 现在**一个标志都不给时只打用法**（此前会静默输出一份清单）——
+`--agent-cmd="node tools/news_agent.js"` 这种"忘了 `--brief`"的拼法必须立刻停住（与 `cli_flags` 的
+"绝不尽力而为"同一条纪律）。`--brief` 本身是环路的交接面：`agent.dossier` 会把证据包路径**追加**到命令行。
+
+**⑥ 门禁侧同步**：`package.json` 的 `check`/`test:all` + `deploy/ci.sh` + `test_data_state_counts` 三态登记各加一套
+（**28 → 29 项**）· `assert_counts` 基线 **37 个套件** · `pack_deploy` 的 BACKEND 加新模块、
+运行期产物 `news_pending_agent.json` / `news_agent_state.json` 进 `NEVER`（不进包）·
+`AGENTS.md` 数字按实测改（模块 **116 → 117**、requires **270 文件 / 533 处**）· 文档见
+`docs/deploy.md` 模块行与 `docs/ai_news_agent.md` 的「夜间 22:00 的自动节拍」一节。
+**判据**：`npm run check` **exit 0**（37 套件）· `lint` 6 条全绿 · `test_news_agent_night.js` 30 项。
+
+
 
 
 

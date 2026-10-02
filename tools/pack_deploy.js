@@ -67,6 +67,10 @@ const BACKEND = [
   /* ★ 目标 2：agent 侧的消息面工作流工具（`--pending` 把原文端给大模型 / `--push` 把判断推回看板，
    * 走 `ai_export`→`ai_api.addNews` 同一条写入路径）。随包是为了让**服务器上的 agent** 也能直接用。 */
   "tools/news_agent.js",
+  /* ★ 用户点名「夜里 22:00 后执行」：夜间消息面分析队列（22:00 后当天一次 —— 冻待分析清单 +
+   * 按需叫 `NEWS_AGENT_CMD`；**不做语义分析**）。单独成模块是因为 server.js / alerts_server.js
+   * 都贴着长度棘轮。 */
+  "src/server/news_agent_night.js",
   /* 「消息面 → 池内标的」匹配的**唯一实现**（纯函数叶子）：股票名 + 链关键词，字面匹配。
    * news_feed 用它决定一条快讯归哪只票，不给任何"看多/看空"结论。 */
   "src/core/news_hits.js",
@@ -407,8 +411,12 @@ const NEVER = ["users.json", "sessions.json", "positions.json", "memo.json", "al
   "flows_long.js", "character_60.js", "character_120.js", "fin_data_add.js", "lead_timing.json",
   /* AI 那一层：消息面叠加层与离线单文件包都是**本机运行时产物**（各自环境里现生成），
    * 不进部署包 —— ai_news.json 还含使用者自己写的判断，属于机器相关数据。
-   * news_pending.json 是 news_scan.js 的候选清单（机器产物，运行时现生成），同样不进包。 */
-  "ai_news.json", "ai_bundle.json", "news_pending.json"];
+   * news_pending.json 是 news_scan.js 的候选清单（机器产物，运行时现生成），同样不进包。
+   * ★ news_pending_agent.json 是**夜间 22:00 那一轮的待分析队列**（`news_agent_night.js` 写，
+   *   给 agent 读）—— 也是运行期产物：按当天快照现生成，不同机器的池子不同 ⇒ 不进包。 */
+  "ai_news.json", "ai_bundle.json", "news_pending.json", "news_pending_agent.json",
+  /* ★ 夜间队列还要有**台账**：`news_agent_state.json` 记 agent push 过几次（`tools/news_agent.js` 写） */
+  "news_agent_state.json"];
 
 const NODE_MODULES_HINT = "依赖：零 npm 依赖（只用 Node 内置模块：http/https/crypto/zlib/fs/vm/path）";
 

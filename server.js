@@ -1407,14 +1407,11 @@ try {
   console.log("[news-archive] 已启用：每天 23:00 后把 ai_news.json 的消息面冻结成 news/YYYYMMDD.json");
 })();
 
-/* ===== 消息面自动抓取（★ N376）：把用户手机上刷的财联社/金十快讯接进看板（独立计时器）=====
- * 为什么独立：消息面是**全天**的事；快照钩子只在交易时段、news_scan 等 21:30、news_archive 等 23:00。
- * 抓取与联动提醒都在 `alerts_server.refreshNews`（默认只抓不推；ALERT_NEWS=1 才推）。 */
+/* ===== 消息面自动抓取（★ N376）：全天独立计时器 —— 抓取与联动提醒都在 alerts_server.refreshNews（ALERT_NEWS=1 才推）===== */
 (function startNewsFeed() {
   if (process.env.NEWS_FEED_OFF === "1") { console.log("[news-feed] NEWS_FEED_OFF=1，消息面自动抓取关闭"); return; }
   let srv = null;
   try { srv = require("./src/server/alerts_server.js"); } catch (e) { console.log("[news-feed] 模块未找到：" + e.message); return; }
-  /* 写入的唯一实现仍是 ai_api.addNews（同一把去重键、同一份 schema），在这里注入 —— 免得 news_feed 反向依赖 server 层 */
   srv.setNewsWriter();
   let busy = false;
   const min = Math.max(2, parseInt(process.env.NEWS_FEED_MIN || "10", 10));
@@ -1474,3 +1471,6 @@ try {
   setTimeout(tick, 12000);                  // 启动后补一次：凌晨重启服务器正好抓住隔夜行情
   console.log("[fut-alerts] 已启用：每 " + min + " 分钟评估外盘/夜盘异动（阈值在 alerts_core.FUT_DEFAULT，可用 ALERT_FUT_DIR / ALERT_FUT_PCT 覆盖）");
 })();
+
+/* ★ 夜间消息面分析队列（22:00 后当天一次）：逻辑与接线都在 src/server/news_agent_night.js（本文件贴长度棘轮） */
+require("./src/server/news_agent_night.js").start(DATA);

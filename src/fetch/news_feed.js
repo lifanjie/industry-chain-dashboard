@@ -313,6 +313,23 @@ function mergeClsCache(dir, incoming) {
   return { items: out, error: error };
 }
 
+/* ---------- 夜间 agent 队列（★ 用户点名「夜里 22:00 后执行」） ----------
+ * `<数据根>/news_pending_agent.json`：22:00 后那一轮把"待分析清单"**冻在盘上**（含原 id），
+ * 供 agent（会话里的我，或配了 `NEWS_AGENT_CMD` 的外部 agent）拿去 `--push`。
+ * 为什么冻盘上而不是只打印：22:00 那轮的 stdout 可能没人看，而**待分析清单会随新快讯一直变**
+ * （金十窗口滑走、财联社缓存滚动）⇒ 不冻就等于"那天夜里那一批"事后取不回来。 */
+const QUEUE_NAME = "news_pending_agent.json";
+function writeQueue(dir, q) {
+  const p = path.join(dir || DATA, QUEUE_NAME);
+  const tmp = p + ".tmp";
+  fs.writeFileSync(tmp, JSON.stringify(q, null, 1));
+  fs.renameSync(tmp, p);
+  return { path: p, bytes: fs.statSync(p).size };
+}
+function readQueue(dir) {
+  try { return JSON.parse(fs.readFileSync(path.join(dir || DATA, QUEUE_NAME), "utf8")) || null; } catch (e) { return null; }
+}
+
 /* ---------- 归一化：统一形状 → `ai_news.json` 的 item + 看板摘要 ---------- */
 function toNewsItem(e, hit, opts) {
   const o = opts || {};
@@ -555,6 +572,7 @@ module.exports = { refresh: refresh, setWriter: setWriter, fetchSources: fetchSo
   parseJin10: parseJin10, parseCls: parseCls, parseJin10Time: parseJin10Time, toNewsItem: toNewsItem,
   digest: digest, loadIndex: loadIndex, readLedger: readLedger, trimRounds: trimRounds, feedPayload: feedPayload,
   fullItems: fullItems, capFull: capFull, FULL_CAP: FULL_CAP, BODY_MAX: BODY_MAX,
+  writeQueue: writeQueue, readQueue: readQueue, QUEUE_NAME: QUEUE_NAME,
   SOURCE_JIN10: SOURCE_JIN10, SOURCE_CLS: SOURCE_CLS, LEDGER_NAME: LEDGER_NAME, CLS_CACHE_NAME: CLS_CACHE_NAME };
 
 if (require.main === module) {

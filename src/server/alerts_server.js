@@ -406,7 +406,12 @@ async function refreshNews(dir, opts) {
   return out;
 }
 
-module.exports = { CFG, run, evaluate, refresh, refreshFutures, refreshNews, setNewsWriter, buildContext, futCfg, collectFutures, readFuturesData, stampFutures,
+/* ★ 夜间消息面分析（2026-10-02 用户点名「夜里 22:00 后执行」）已**独立成模块**
+ * `news_agent_night.js` —— 本文件与 `server.js` 都贴着长度棘轮（只许拆分、不许加长），
+ * 而那条定时器 + 队列 + 校验至少要 30 行。它只做准备队列与（可选）叫外部 agent，**不做语义分析**。 */
+
+module.exports = { CFG, run, evaluate, refresh, refreshFutures, refreshNews, setNewsWriter,
+  buildContext, futCfg, collectFutures, readFuturesData, stampFutures,
   pickCfg, collectPicks, stampPicks, stampNews, stampItems,
   addSub, removeSub, readSubs, readLog, writeLog, pushToAll, dedupFilter, webhookBody, hookUrl, levelIcon };
 

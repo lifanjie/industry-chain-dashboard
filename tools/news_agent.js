@@ -292,7 +292,10 @@ if (require.main === module) {
       }
       process.exit(r.error ? 1 : 0);
     }
-    /* 默认动作（或 --pending）：出待分析清单 */
+    /* 默认动作（或 --pending）：出待分析清单。⚠ **一个标志都不给时只打用法** ——
+     *   `--agent-cmd="node tools/news_agent.js"` 这种拼法（忘了 `--brief`）必须立刻停住，
+     *   而不是静默输出一份没人接的清单（与 `cli_flags` 的"绝不尽力而为"同一条纪律）。 */
+    if (!args.length) { console.log("用法：node tools/news_agent.js [--pending [--markdown] [--limit=N] | --state | --brief FILE | --push FILE.json] [--json]"); process.exit(0); }
     const d = pending(DATA, { limit: parseInt(val("--limit", "0"), 10) || 0 });
     console.log(HAS("--markdown") ? toMarkdown(d) : JSON.stringify(d, null, 1));
     process.exit(0);

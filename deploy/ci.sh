@@ -121,6 +121,7 @@ run "待人工清单形态"  node test/test_loop_manual_cli.js
   run "侧别告警套件"    node test/test_alerts_side.js
   run "消息面抓取/联动"  node test/test_news_feed.js
   run "消息面 agent 工作流" node test/test_news_agent.js
+  run "消息面夜间队列"   node test/test_news_agent_night.js
   run "运行期断言数"    node scripts/assert_counts.js
   run "数据状态项数不变" node test/test_data_state_counts.js
 fi
