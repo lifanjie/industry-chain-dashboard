@@ -1473,3 +1473,13 @@ node tools/news_agent_run.js --state      # 跑过几次 / 成功几次 / 累计
 **⑦ 要你知道的一个取舍**：那台夜里跑分析的 agent 拿到的是 **`danger-full-access` + `approval never`**
 （它必须能无提示跑 `node tools/news_agent.js`）。这是有意的、可一条命令撤销的，但**不是没有代价**：
 它能无提示读写这台机器。不放心的用法是 `--disable`（回到"只冻队列，第二天你说一句我再分析"）。
+
+**⑧ 一次重启踩到的坑（记下来，别再当代码 bug 查）**：我连着起了两次服务，第二次的 `npm start` 最后报
+**exit code 1**、日志停在 `[chain] 启动补算 结束`。原因不是代码：**第一次起的那个 node 还活着并占着 8008**
+（结束包装层 ≠ 结束 node 子进程），第二个实例在绑定端口那一层就退了；我只看到它 stdout 的尾巴，误以为服务挂了。
+判据（三行，别猜）：`Get-NetTCPConnection -State Listen -LocalPort 8008` 看**谁在听** →
+`data/server_started.json` 看**服务自报的 pid 与启动时刻** → 环路 `--dry` 的 `服务 起于 …`
+（**只有出现 `server.stale` 才是真旧代码**）。实测：`19180`（17:46:49 起）在跑，服务侧源码
+（`src/*` + `server.js`）**没有**比它启动更新的文件，`/mobile.html` 200、环路诊断 7 条无 `server.stale`
+⇒ **服务是新的、健康正常**，那个 exit 1 只是"重复启动"的噪音。
+
