@@ -39,7 +39,7 @@ function pkAsOf() { try { var L = (pkData && pkData.leftside) || {}; return L.as
 function pkBadgeTagHtml(icon, n, label) {
   var asOf = pkAsOf();
   var tip = "连续 " + n + " 天被" + label + "选股选中（入选记录，不代表会涨；详见「📈 短线选股 / 🎯 中线选股」）" +
-    (asOf ? "｜**收盘口径**，数据日 " + asOf + "（盘中不刷新 —— 与「低位观察 / 低位转折」那两枚实时徽章不是同一个时钟）" : "");
+    (asOf ? "｜按**收盘口径**算，数据日 " + asOf + "（盘中不刷新 —— 与「低位观察 / 低位转折」那两枚实时口径的徽章不是同一个时钟）" : "");
   return '<span class="pktag' + (n >= 3 ? " hot" : "") + (icon === "🎯" ? " mid" : "") + '" title="' + esc(tip) + '">' + icon + n + "</span>";
 }
 function picksBadgeHtml(code) {
@@ -285,14 +285,14 @@ function picksHtml(P, focus) {
   /* ★ 榜切换条放最前：工具栏是两个按钮进来的，这里要能就地换榜（且写清当前在只看哪一榜） */
   h += pkTabsHtml(P, FOCUS);
 
-  h += '<div class="pkhd">记分卡 <b>' + esc(m.scorecard || m.rule) + "</b>（<b>两榜排序相同</b>）· 每日 top" + m.top +
-    " · 往返成本 " + pkNum(m.roundTripCostPct) + "%" +
-    " · 日志 <b>" + (P.meta.logDays || 0) + "</b> 日" +
+  h += '<div class="pkhd">打分规则 <b>' + esc(m.scorecard || m.rule) + "</b>（<b>两榜排序相同</b>）· 每榜每日取 top" + m.top +
+    " · 买卖各一次的成本合计 " + pkNum(m.roundTripCostPct) + "%" +
+    " · 入选日志 <b>" + (P.meta.logDays || 0) + "</b> 天" +
     (P.logRules && Object.keys(P.logRules).length > 1
-      ? "（<b>规则混合：" + esc(Object.keys(P.logRules).map(function (k) { return k + " " + P.logRules[k] + " 天"; }).join(" / ")) + "</b>）"
+      ? "（<b>日志跨了 " + Object.keys(P.logRules).length + " 版规则：" + esc(Object.keys(P.logRules).map(function (k) { return k + " 记了 " + P.logRules[k] + " 天"; }).join(" / ")) + "</b>）"
       : "") +
-    " · 日线截至 " + esc(m.barsLast || "—") + "（<b>" + (m.barsN || "?") + "</b> 根，来源 " +
-    esc(m.barsSource || "—") + (m.barsLong ? " 长历史" : " ⚠ 短历史回退") + "）" +
+    " · 日线截至 " + esc(m.barsLast || "—") + "（" + (m.barsN || "?") + " 根 · 来源 " +
+    esc(m.barsSource || "—") + (m.barsLong ? " 长历史" : " ⚠ 退回短历史") + "）" +
     " · 生成 " + esc(m.gen) + "</div>";
 
   /* ★ 拆榜的第一句话：两榜口径不同，不是两套参数 */
@@ -432,14 +432,14 @@ function pkTabsHtml(P, focus) {
     return '<div class="pktabs"><span class="why">' +
       esc(all.length === 1 ? "只有一份名单（" + all[0].label + "）" : "无选股数据") + "</span></div>";
   }
-  var h = '<div class="pktabs"><span class="why">内容块：</span>';
+  var h = '<div class="pktabs"><span class="why">显示：</span>';
   h += '<button class="' + (f === "all" ? "active" : "") + '" data-act="pkSetTrack" data-arg="[&quot;all&quot;]">全部</button>';
   PK_SECS.forEach(function (s) {
     h += '<button class="' + (f === s[0] ? "active" : "") + '" data-act="pkSetTrack" data-arg="[&quot;' + s[0] + '&quot;]">' + s[1] + " " + s[2] + "</button>";
   });
   var cur = PK_SECS.filter(function (s) { return s[0] === f; })[0];
-  h += '<span class="pkthint">' + (cur ? "当前只显示 <b>" + cur[1] + " " + cur[2] + "</b> 这一块（口径对照表始终显示两榜）"
-    : "两榜并列 · 七个内容块按顺序铺开（连榜天数不可跨榜比较）") + "</span>";
+  h += '<span class="pkthint">' + (cur ? "当前只显示 <b>" + cur[1] + " " + cur[2] + "</b>；口径对照表仍显示两榜"
+    : "两榜并列 · 七块按顺序铺开；连榜天数不可跨榜比较") + "</span>";
   h += "</div>";
   return h;
 }
@@ -454,22 +454,23 @@ function pkTrackHead(P) {
   pkSetLedger(P);
   var ts = pkTracksOf(P);
   if (!ts.length) return "";
-  var h = '<div class="sec">选股连榜：短线 / 中线 两条轨道</div>';
-  h += '<div class="pkhd">拆的是<b>记录与评估口径</b>，不是选股规则：两榜排序都是 <b>' +
-    esc((P.meta || {}).scorecard || "v2（只用可回放项）") + "</b>，差别在<b>准入</b>与<b>期限 / 退出</b>。" +
-    "连榜天数、前瞻收益<b>都不可跨榜比较</b>（同一句「连榜 3 天」在两榜里含义不同）。</div>";
-  h += "<table><tr><th>榜</th><th>评估期限</th><th>退出规则</th><th>准入（中线多出来的条件）</th><th>可测量日志</th><th>当前在榜</th></tr>";
+  var h = '<div class="sec">📈 短线榜 vs 🎯 中线榜：口径差别</div>';
+  h += '<div class="pkhd">两榜<b>排序完全相同</b>（都用 <b>' +
+    esc((P.meta || {}).scorecard || "v2（只用可回放项）") + "</b> 打分），差别只有两处：" +
+    "<b>准入门槛</b>与<b>看多远 / 怎么退出</b>。所以「连榜 3 天」这句话在两榜里含义不同 —— " +
+    "下面所有读数都<b>只能在自己榜内比</b>，不可跨榜比较。</div>";
+  h += "<table><tr><th>榜</th><th>看多远</th><th>怎么退出</th><th>准入（中线多出来的门槛）</th><th>有记录的日志</th><th>当前在榜</th></tr>";
   ts.forEach(function (t) {
     var m = pkMetaOf(t);
     var mf = m.midFilter;
     var cur = (t.streak || []).filter(function (x) { return x.isCurrent; }).length;
     h += "<tr><td><b>" + pkIconOf(t) + " " + esc(t.label) + "</b></td>" +
       '<td class="num">' + ((m.horizons || []).join(" / ") || "—") + " 日" +
-      (m.mainH ? '<span class="why">（主口径 ' + m.mainH + " 日）</span>" : "") + "</td>" +
+      (m.mainH ? '<span class="why">（主看 ' + m.mainH + " 日）</span>" : "") + "</td>" +
       '<td class="why">' + esc(m.exitRule || "—") + "</td>" +
       '<td class="why">' + (mf ? "质量 " + esc((mf.grades || []).join("/")) + " · 成交额 ≥" + mf.amountMinYi +
         "亿 · 收盘 > MA60 · 近 5 日 ≤+" + mf.maxChg5Pct + "%" +
-        (mf.sameRanking ? "<br><b>排序与短线相同</b>（窗口不足，无证据改排序）" : "")
+        (mf.sameRanking ? "<br><b>排序与短线相同</b>（窗口不足，没有证据改排序）" : "")
         : "现有门槛（与拆分前一致）") + "</td>" +
       '<td class="num">' + (t.statDays == null ? "—" : t.statDays) +
       (t.unmeasuredDays ? '<span class="why">（漏测 ' + t.unmeasuredDays + " 日）</span>" : "") + "</td>" +
@@ -478,14 +479,15 @@ function pkTrackHead(P) {
   h += "</table>";
   var ov = P.trackOverlap;
   if (ov && ov.midN != null) {
-    h += '<div class="pkhd">今日两榜重叠：短线 ' + ov.shortN + " 只 / 中线 " + ov.midN + " 只 → <b>" +
-      (ov.pct == null ? "—" : ov.pct + "%") + "</b>（" + ov.both + "/" + ov.midN + "）—— " + esc(ov.note || "") + "</div>";
+    h += '<div class="pkhd"><b>两榜重叠</b>（今日）：短线 ' + ov.shortN + " 只 · 中线 " + ov.midN + " 只 → 重合 <b>" +
+      (ov.pct == null ? "—" : ov.pct + "%") + "</b>（" + ov.both + "/" + ov.midN + " 只）" +
+      (ov.note ? "；" + esc(ov.note) : "") + "</div>";
   }
   ts.forEach(function (t) {
     if (t.todayMissing) {
       h += '<div class="pkhd">⚠ <b>' + esc(t.label) + "榜在当前日志日（" + esc(t.latestDate || "—") +
-        "）没有记录</b>：这是拆榜前写下的旧日志格式，它<b>既不算入选也不算缺席</b>（不当成「今天没入选」，" +
-        "否则会凭空打断连榜）。补齐：<b>node picks_core.js --backfill 60 --export</b></div>";
+        "）没有记录</b>：这是拆榜前写下的旧日志格式。<b>既不算入选、也不算缺席</b> —— " +
+        "当成「今天没入选」会凭空打断连榜。补齐：<b>node picks_core.js --backfill 60 --export</b></div>";
     }
   });
   return h;
@@ -500,9 +502,10 @@ function pkFreshBlocks(P, focus) {
     if (!t.today || !t.today.picks || !t.today.picks.length) return;
     var badges = t.badges || {};
     var fresh = t.today.picks.filter(function (p) { return (badges[p.code] || 1) === 1; });
-    h += pkSecTitle(t, "首日上榜（观察名单 " + fresh.length + " 只）", "L2");
-    h += '<div class="pkhd">今天第一次进入该榜 top' + (m.top || 10) + "（昨天不在榜）。在 <b>v2 现行记分卡</b>（只用可回放项）下，" +
-      "新进的方向好于持续；但该结论<b>等级不足</b> —— 见下方「两假设拆分」的档位一致性与独立交易日数。" +
+    h += pkSecTitle(t, "首日上榜（今天才进的 " + fresh.length + " 只）", "L2");
+    h += '<div class="pkhd"><b>首日上榜</b>＝今天第一次进该榜 top' + (m.top || 10) + "，昨天还不在榜上。" +
+      "在 <b>v2 打分规则</b>（只用可回放的项）下，这类新进的后续表现好于「昨天就在榜」的那些；" +
+      "但这个结论<b>证据等级不足</b> —— 见下面「两假设拆分」里的分档一致性与独立交易日数。" +
       "<b>当观察名单用，不当买点用。</b>「连榜越长越好」已被否证，见底部台账。</div>";
     if (fresh.length) {
       h += "<table><tr><th>#</th><th>名称</th><th>涨跌</th><th>评分</th><th>依据</th></tr>";
@@ -515,7 +518,7 @@ function pkFreshBlocks(P, focus) {
       });
       h += "</table>";
     } else {
-      h += '<div class="fempty">该榜今天没有首日上榜的标的（全部是昨日已在榜）</div>';
+      h += '<div class="fempty">该榜今天没有首日上榜的标的 —— 今日清单里每一只昨天就已经在榜上了</div>';
     }
   });
   return h;
@@ -531,17 +534,18 @@ function pkTodayBlocks(P, focus) {
   pkTracksOf(P, focus).forEach(function (t) {
     if (!t.today || !t.today.picks || !t.today.picks.length) {
       h += pkSecTitle(t, "今日入选", "L6");
-      h += '<div class="fempty">该榜还没有记录。收盘后服务端会自动写入，或手动跑 node picks_core.js --export' +
-        (t.key === "mid" ? "（中线还要 --backfill 才能补齐历史）" : "") + "</div>";
+      h += '<div class="fempty">该榜今天还没有记录。收盘后服务端会自动写入；也可以手动跑 node picks_core.js --export' +
+        (t.key === "mid" ? "（中线补历史还要加 --backfill）" : "") + "</div>";
       return;
     }
     var T = t.today, mm = pkMetaOf(t);
     var badges = t.badges || {};
     h += pkSecTitle(t, "今日入选全部（" + esc(T.date) + (T.bf ? " · 回放日" : "") +
       (T.flowOk ? " · 含资金确认" : " · 无资金确认") + " · 退出 " + esc(mm.exitRule || "—") + "）", "L6");
-    h += '<div class="pkhd">评分为 <b>' + esc(m.scorecard || "") + "</b>（只用可回放项）。" +
-      "股性/流通/成交额/主力<b>不参与排序</b>，只作门槛与标签 —— 它们是当前快照或仅实盘可得，拿去排序就没法回测。</div>";
-    h += "<table><tr><th>#</th><th>名称</th><th>涨跌</th><th>连榜</th><th>评分</th><th>建议仓位</th><th>标签（不计分）</th><th>依据</th></tr>";
+    h += '<div class="pkhd">评分只认 <b>' + esc(m.scorecard || "") + "</b> 里那些<b>能拿历史数据重算</b>的项。" +
+      "股性 / 流通盘 / 成交额 / 主力资金<b>不参与打分排序</b>，只当准入门槛与标签 —— " +
+      "它们要么是「今天」的快照、要么只有实盘才拿得到，拿去排序就没法回测。</div>";
+    h += "<table><tr><th>#</th><th>名称</th><th>今日涨跌</th><th>连榜天数</th><th>评分 / 满分</th><th>建议仓位</th><th>标签（不参与排序）</th><th>入选依据</th></tr>";
     T.picks.forEach(function (p) {
       var nn = badges[p.code] || 1;
       var ic = pkIconOf(t);
@@ -562,8 +566,8 @@ function pkTodayBlocks(P, focus) {
     h += "</table>";
     var pf = t.portfolio;
     if (pf) {
-      h += '<div class="pkhd">组合：' + pf.n + " 只 / <b>" + pf.distinctSegs + "</b> 个环节（单一环节上限 " +
-        pf.maxPerSeg + " 只，超出会被挤掉）· 环节分布：" +
+      h += '<div class="pkhd">组合：' + pf.n + " 只 · 覆盖 <b>" + pf.distinctSegs + "</b> 个环节（同一个环节最多 " +
+        pf.maxPerSeg + " 只，多出来的会被挤掉）· 环节分布：" +
         esc(Object.keys(pf.bySeg || {}).map(function (k) { return k + "×" + pf.bySeg[k]; }).join("、")) + "</div>";
       h += '<div class="pkhd">建议仓位合计 <b>' + pkNum(pf.weightSum, 1) + "%</b> —— " + esc(pf.weightNote) + "</div>";
     }
@@ -571,14 +575,14 @@ function pkTodayBlocks(P, focus) {
     if (T.midRejectedN != null) {
       h += '<div class="pkhd">中线准入：候选 <b>' + (T.shortCandidates == null ? "—" : T.shortCandidates) +
         "</b> 只 → 放行 <b>" + (T.midCandidates == null ? "—" : T.midCandidates) + "</b> 只，剔除 <b>" +
-        T.midRejectedN + "</b> 只（逐条：<b>只记第一条未过的条件</b>，所以剔除只数 = 候选 − 放行）：" +
-        esc(Object.keys(T.midRejected || {}).map(function (k) { return k + " " + T.midRejected[k]; }).join(" · ") || "—") + "</div>";
+        T.midRejectedN + "</b> 只（每只<b>只记第一条没过的门槛</b> ⇒ 剔除只数 = 候选 − 放行）。按门槛分：" +
+        esc(Object.keys(T.midRejected || {}).map(function (k) { return k + " " + T.midRejected[k] + " 只"; }).join(" · ") || "—") + "</div>";
     }
     if (T.coverage) {
-      h += '<div class="pkhd">门槛覆盖率（<b>跳过 = 回放里没有这条约束</b>）：' +
+      h += '<div class="pkhd">门槛覆盖率（<b>「跳过」＝ 回放那天没有这条约束可用，这一天整条不算</b>）：' +
         esc(Object.keys(T.coverage).map(function (k) {
-          return k + " 评估 " + T.coverage[k].checked + "/跳过 " + T.coverage[k].skipped;
-        }).join(" · ")) + "</div>";
+          return k + "：评估 " + T.coverage[k].checked + " 天 · 跳过 " + T.coverage[k].skipped + " 天";
+        }).join("；")) + "</div>";
     }
   });
   return h;
@@ -592,30 +596,30 @@ function pkStreakBlocks(P, focus) {
     var st = (t.streak || []).filter(function (x) { return x.isCurrent; });
     var ic = pkIconOf(t);
     h += pkSecTitle(t, "连榜（记录，不是买入信号）—— 当前在榜 " + st.length + " 只", "L1");
-    h += '<div class="pkhd">这一节只说明“它连续被选中了几天”。<b>连榜长不代表更值得买</b>：' +
-      "纯净口径下日级配对是新进占优（见下）—— 而这条否证是在 <b>3 日</b>口径下得到的；" +
-      "20 日口径下持续组是唯一出现正净收益的地方，但只有 6 个非重叠窗口 → <b>不可判</b>。" +
-      "这正是要拆榜的原因：<b>" + esc(t.label) + "的连榜天数只在" + esc(t.label) + "的口径下可读</b>。</div>";
+    h += '<div class="pkhd">「连榜 N 天」＝ 连续 N 天被这一榜选中。<b>连榜长不代表更值得买</b>：' +
+      "剔除不可回放项后，新进反而略占优（见下）。而这条否证出自 <b>3 日</b>口径；" +
+      "拉长到 20 日，持续组是唯一出现正净收益的地方，但只有 6 个不重叠的窗口 ⇒ <b>判不了</b>。" +
+      "这也正是要拆榜的原因：<b>" + esc(t.label) + "的连榜天数只在" + esc(t.label) + "榜内可比</b>。</div>";
     if (st.length) {
-      h += "<table><tr><th>连榜</th><th>名称</th><th>跨度</th><th>资金确认</th><th>最近入选</th><th>评分</th></tr>";
+      h += "<table><tr><th>连榜天数</th><th>名称</th><th>跨度（自然日）</th><th>有资金确认</th><th>最近入选</th><th>评分</th></tr>";
       st.forEach(function (r) {
         var tip = "跨度 " + r.spanDays + " 个自然日，其中 " + r.gaps + " 天无记录（含周末/服务未运行）；" +
           "回放日 " + r.bfDays + " 天，有资金确认 " + r.flowDays + " 天";
         h += '<tr title="' + esc(tip) + '"><td class="num">' + r.streak + " 天</td>" +
           "<td>" + esc(r.name) + '<span class="code">' + r.code + "</span></td>" +
           '<td class="num">' + r.spanDays + " 天</td>" +
-          '<td class="num">' + r.flowDays + " / " + r.streak + "</td>" +
+          '<td class="num">' + r.flowDays + " / " + r.streak + " 天</td>" +
           '<td class="num">' + esc(r.lastDate) + "</td>" +
           '<td class="num">' + pkNum(r.lastScore, 1) + "</td></tr>";
       });
       h += "</table>";
     } else {
-      h += '<div class="fempty">该榜当前无在榜标的' +
-        (t.unmeasuredDays ? "（该榜有 " + t.unmeasuredDays + " 个日志日没有记录）" : "") + "</div>";
+      h += '<div class="fempty">该榜当前没有在榜标的' +
+        (t.unmeasuredDays ? " —— 另有 " + t.unmeasuredDays + " 个日志日根本没记这一榜，不是「当天没选中」" : "") + "</div>";
     }
     if (t.unmeasuredDays) {
-      h += '<div class="pkhd">可测量日志 <b>' + t.statDays + "</b> / " + t.totalDays + " 日（另有 " +
-        t.unmeasuredDays + " 日没有这份名单）—— 缺字段<b>既不算入选也不算缺席</b>，不会凭空打断连榜。</div>";
+      h += '<div class="pkhd">有记录的日志 <b>' + t.statDays + "</b> / " + t.totalDays + " 天（另有 " +
+        t.unmeasuredDays + " 天没记这一榜）—— 缺字段<b>既不算入选、也不算缺席</b>，不会凭空打断连榜。</div>";
     }
     h += '<div class="pkhd">全量连榜（含已掉出）：<b>node picks_core.js --streak</b> · 主表徽章 ' + ic +
       (ic === "🎯" ? "（中线）" : "（短线）") + "</div>";
@@ -637,10 +641,10 @@ function pkVerifyBlocks(P, focus) {
     ths = ths.filter(function (x) { return hs.indexOf(x) >= 0; });
     if (!ths.length) ths = hs;
     h += '<div class="sec">' + mcGradeHtml(vl.grade, vl.why) + " <b>" + pkIconOf(t) + " " + esc(t.label) +
-      "</b> · 连榜档位 × 前瞻收益（日志口径，样本小）—— 样本远更大的面板口径见下一节</div>";
+      "</b> · 连榜档位 × 前瞻收益（来自入选日志，样本少）—— 样本更大的面板口径在研究区</div>";
     if (v.buckets && Object.keys(v.buckets).length) {
-      h += "<table><tr><th>档位</th>";
-      ths.forEach(function (x) { h += "<th>" + x + "日 均值/胜率/n</th>"; });
+      h += "<table><tr><th>连榜档位</th>";
+      ths.forEach(function (x) { h += "<th>" + x + "日：均值 / 胜率 / 笔数</th>"; });
       h += "<th>结论</th></tr>";
       ["1", "2", "3", "4+"].forEach(function (b) {
         if (!v.buckets[b]) return;
@@ -654,8 +658,8 @@ function pkVerifyBlocks(P, focus) {
       });
       h += "</table>";
       if (v.flow) {
-        h += '<div class="pkhd" style="margin-top:2px;">按当日是否有资金确认拆分（' +
-          (ths[ths.length - 1] || 20) + "日）</div><table><tr><th>分组</th><th>n</th><th>均值</th><th>胜率</th></tr>";
+        h += '<div class="pkhd" style="margin-top:2px;">按「入选当天有没有资金确认」拆开看（' +
+          (ths[ths.length - 1] || 20) + "日）—— 用来检查资金确认是不是在替我们挑票</div><table><tr><th>分组</th><th>笔数</th><th>均值</th><th>胜率</th></tr>";
         Object.keys(v.flow).forEach(function (b) {
           var r = v.flow[b][ths[ths.length - 1] || 20] || v.flow[b][hs[hs.length - 1]] || v.flow[b][ths[0]] || {};
           h += "<tr><td>" + esc(b) + '</td><td class="num">' + (r.n || 0) + '</td><td class="num ' + cls(r.mean) + '">' +
@@ -663,12 +667,12 @@ function pkVerifyBlocks(P, focus) {
         });
         h += "</table>";
       }
-      h += '<div class="pkhd">样本：成熟 ' + ((v.sample || {}).matured || 0) + " 笔 / 未成熟 " +
-        ((v.sample || {}).pending || 0) + " 笔（未成熟＝前瞻窗口还没走完，不计入统计）· 独立交易日 <b>" +
-        ((v.sample || {}).maturedDays || 0) + "</b>（样本量 ≠ 证据量）</div>";
+      h += '<div class="pkhd">样本：前瞻窗口已走完 <b>' + ((v.sample || {}).matured || 0) + "</b> 笔 · 还没走完 " +
+        ((v.sample || {}).pending || 0) + " 笔（没走完的不计入统计）· 覆盖 <b>" +
+        ((v.sample || {}).maturedDays || 0) + "</b> 个独立交易日（<b>笔数多 ≠ 证据强</b>）</div>";
     } else {
-      h += '<div class="fempty">该榜样本不足，暂无法验证' +
-        (t.unmeasuredDays ? "（" + t.unmeasuredDays + " 个日志日没有这份名单）" : "") + "</div>";
+      h += '<div class="fempty">该榜样本不足，暂时验证不了' +
+        (t.unmeasuredDays ? "（另有 " + t.unmeasuredDays + " 个日志日没记这一榜）" : "") + "</div>";
     }
   });
   return h;
@@ -700,8 +704,8 @@ function pkVerifyCompare(P) {
       " · t" + (l.tIndep == null ? "—" : l.tIndep) : "—") + "</td></tr>";
   });
   h += "</table>";
-  h += '<div class="lim">⚠ 这是**对照**不是结论：t &lt; 2 或均值约等于 0 都读作「无已验证优势」。' +
-    '完整口径看各自原表（📈/🎯 连榜验证、🌅 左侧历史复盘）。</div>';
+  h += '<div class="lim">⚠ 这张表是<b>方向对照，不是结论</b>：t &lt; 2、或均值约等于 0，都读作「无已验证优势」。' +
+    "完整口径看各自原表（📈/🎯 连榜验证、🌅 左侧历史复盘）。</div>";
   return h;
 }
 
@@ -715,15 +719,15 @@ function mcMethodHtml(P) {
   var m = (P && P.meta) || {};
   var g = m.gates || {};
   var h = '<div class="sec">方法论：证据等级 · 上线门槛 · 禁用清单</div>';
-  h += '<div class="pkhd">所有选股结论按同一套门槛评级，<b>等级由实测数字算出而非手写</b>——手写会随数据变化变成假话。</div>';
+  h += '<div class="pkhd">所有选股结论都按下面这套门槛评级，<b>等级是用实测数字算出来的，不是手写的</b> —— 手写会随数据变化变成假话。</div>';
   h += "<table><tr><th>等级</th><th>含义</th></tr>";
   MC_LEVELS.forEach(function (x) {
     h += "<tr><td>" + mcGradeHtml(x[0]) + '</td><td class="why">' + esc(x[1]) + "</td></tr>";
   });
   h += "</table>";
-  h += '<div class="pkhd">门槛：G1 可回放 · G2 纯净口径对照 · G3 独立交易日 ≥ <b>' + (g.indepDays || 60) +
-    "</b> 且日级配对占优 · G4 三档定义（top10 / top30 / top100）结论一致 · G5 反例留档</div>";
-  h += '<div class="pkhd"><b>禁用清单</b>（违反其中任一条得出的结论一律无效）</div>';
+  h += '<div class="pkhd">五道门槛（要当结论就必须全过）：G1 能用历史数据重算 · G2 剔除不可回放项后对照 · G3 独立交易日 ≥ <b>' + (g.indepDays || 60) +
+    "</b> 且逐日配对占优 · G4 换三档候选池（top10 / top30 / top100）结论一致 · G5 反例留档</div>";
+  h += '<div class="pkhd"><b>禁用清单</b>（违反任何一条，得出的结论一律无效）</div>';
   h += '<div class="lim">' + MC_BANNED.map(function (x, i) { return (i + 1) + ". " + esc(x); }).join("<br>") + "</div>";
 
   /* 输入可用性台账：哪些输入"根本不可回放"。
@@ -831,7 +835,7 @@ function pkSplitBlock(sp, topGrade) {
   var P = sp.panel, H = P.mainHorizon, hs = P.horizons || [], old = sp.legacy;
 
   h += '<div class="pkhd">面板 <b>' + P.days + "</b> 个交易日 × <b>" + P.universe + "</b> 只 × 定义 " +
-    (P.definitions || []).join(" / ") + " · 主口径 " + H + " 日 · 记分卡 " + esc(P.scorecard || "—") +
+    (P.definitions || []).join(" / ") + " · 主看 " + H + " 日 · 打分规则 " + esc(P.scorecard || "—") +
     "（满分 " + (P.maxScore || "—") + "）· 日线 " + (P.barsN || "?") + " 根（" + esc(P.barsSource || "—") +
     (P.barsLong ? " 长历史" : " ⚠ 短历史回退") + "）<br>" +
     "<b>非重叠窗口 " + (P.indepWindows == null ? "—" : P.indepWindows) + " 个</b>（= " + P.days + " 天 ÷ " + H +
@@ -952,7 +956,7 @@ function pkSplitBlock(sp, topGrade) {
       });
     });
     h += "</table>";
-    h += '<div class="pkhd">这一节的作用是：<b>同一套记分卡、只换期限，结论会不会变</b>。' +
+    h += '<div class="pkhd">这一节的作用是：<b>同一套打分规则、只换期限，结论会不会变</b>。' +
       "若两个期限都指向同一个方向，说明结论对期限稳健；若相反，就必须按自己的持有期取用。</div>";
   }
 
@@ -990,10 +994,10 @@ function pkIcBlock(ic) {
     return h;
   }
   var hs = ic.horizons || [];
-  h += '<div class="pkhd">把记分卡的每个因子<b>单独</b>拎出来，在 ' + hs.join(" / ") +
+  h += '<div class="pkhd">把打分规则里的每个因子<b>单独</b>拎出来，在 ' + hs.join(" / ") +
     ' 日上量它的预测力。rank-IC（Spearman 秩相关）<b>逐日算完再平均</b>（不是把股票日混在一起），' +
     "样本 " + (ic.days || 0) + " 个交易日 × 全池。<b>带 * 的格子＝前后半段反号（不稳定，该期限不可用）</b>。" +
-    "「设计方向」是记分卡给分的方向；<b>aligned=与设计方向是否一致</b>。</div>";
+    "「设计方向」是打分规则给分的方向；<b>aligned=与设计方向是否一致</b>。</div>";
 
   h += "<table><tr><th>因子</th><th>设计方向</th>" +
     hs.map(function (x) { return "<th>" + x + "日 IC</th>"; }).join("") + "<th>1–5 日可用性</th></tr>";
@@ -1495,7 +1499,7 @@ function pkShortBlock(sp, P) {
       cls(rcMain.net) + "\">" + pkPct(rcMain.net) + "</b></b><br>" +
       '<span class="why">' + esc(RC.note || "") + "。**全样本那一列会被更早的行情拉正**，所以两列必须一起看 —— " +
       "本项目实测：②趋势 / ②站上MA20 / ③量比 在最近一年**全部显著反向**（IC 约 −0.03、日 t −2.1~−2.9），" +
-      "而这三项占 50 分里的 40 分 ⇒ 短线记分卡当前是「多数权重压错方向」。" +
+      "而这三项占 50 分里的 40 分 ⇒ 短线打分规则当前是「多数权重压错方向」。" +
       "⚠ 不许据此翻符号（同段数据二次假设）；这一列的作用是**别让全样本给假信心**。</span></div>";
   }
   h += "<table><tr><th>口径</th><th>全样本 n</th><th>全样本超额</th><th>全样本净</th><th>前半超额</th>" +

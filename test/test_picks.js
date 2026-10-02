@@ -890,7 +890,7 @@ if (want("8. 面板渲染（picksHtml 纯函数）")) {
   chk("空数据有兜底文案（不空白、不抛）", /选股数据格式不正确/.test(PV.picksHtml(null)));
   /* ★ 拆榜后的渲染：两榜各有今日清单 / 连榜 / 验证，且口径来自数据（不写死） */
   chk("★ 渲染出两榜的口径总表（期限 / 退出规则 / 准入 / 漏测日）",
-    /选股连榜：短线 \/ 中线 两条轨道/.test(h) && /评估期限/.test(h) && /中线多出来的条件/.test(h) &&
+    /📈 短线榜 vs 🎯 中线榜/.test(h) && /看多远/.test(h) && /中线多出来的门槛/.test(h) &&
     /排序与短线相同/.test(h) && /两榜重叠/.test(h));
   chk("★ 两榜的今日清单 / 连榜 / 验证各自成节（不是同一张表读两遍）",
     (h.match(/今日入选全部/g) || []).length >= 2 && (h.match(/连榜（记录，不是买入信号）/g) || []).length >= 2 &&
@@ -928,7 +928,7 @@ if (want("8. 面板渲染（picksHtml 纯函数）")) {
   chk("★ 两榜对照表在 focus 下仍显示两榜（它是口径对照，不是某一榜的名单）",
     (function () {
       const hs = PV.picksHtml(P, "short");
-      return /评估期限/.test(hs) && /📈 短线/.test(hs) && /🎯 中线/.test(hs) && /两榜重叠/.test(hs);
+      return /看多远/.test(hs) && /📈 短线/.test(hs) && /🎯 中线/.test(hs) && /两榜重叠/.test(hs);
     })());
   chk("pkSetTrack 已导出（内联 onclick 才能调到），且非法值回落到两榜对照",
     typeof PV.pkSetTrack === "function" && (PV.pkSetTrack("xyz"), PV.pkFocus === "all"));
