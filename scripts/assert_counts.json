@@ -1,7 +1,7 @@
 {
   "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
-  "updatedAt": "2026-10-02T04:55:35",
-  "reason": "2026-10-02 信号体检：test_backtest 38→39（统计原语同源判据）；test_dashboard 518 不变",
+  "updatedAt": "2026-10-02T06:24:59",
+  "reason": "N376 新增 test/test_news_feed.js（70 项）入基线；总数只增不减",
   "counts": {
     "test/test_dashboard.js": 518,
     "test/test_backtest.js": 39,
@@ -36,6 +36,7 @@
     "test/test_badge_clock.js": 109,
     "test/test_flow_health.js": 13,
     "test/test_alerts_side.js": 64,
-    "test/test_data_state_counts.js": 26
+    "test/test_news_feed.js": 70,
+    "test/test_data_state_counts.js": 27
   }
 }
