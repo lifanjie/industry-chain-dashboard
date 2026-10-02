@@ -67,6 +67,22 @@
       });
       s += "</tbody></table>";
     }
+    /* ★ 今日抓到（★ 目标 1）：光看"命中了什么"会让人以为一天只有几条 —— 这里把**抓到的原文标题**
+     *   摆出来，用户才知道"今天是真没什么，还是抓取坏了"，也才看得见这层数据到底有多少。 */
+    const feed = d.feed || [];
+    if (feed.length) {
+      s += '<div class="aasec" style="font-size:12px">今天自动抓到（' + feed.length + " / 共 " + (d.feedN || 0) + " 条，未命中池内标的的不进消息面）</div>";
+      s += "<table class='" + cls + "'><tbody>";
+      feed.forEach(function (x) {
+        /* 外链只给 http(s)（`javascript:` 之类一律不落成链接）；外部文本一律转义 */
+        const href = /^https?:\/\//.test(String(x.url || "")) ? String(x.url) : "";
+        const t = esc((x.title || "").slice(0, o.mobile ? 46 : 120));
+        s += '<tr><td class="code">' + esc(when(x.ts)) + "</td><td>" + esc(x.source || "") + "</td><td>"
+          + (href ? '<a href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + t + "</a>" : t)
+          + (x.important ? ' <span class="up">源标重要</span>' : "") + "</td></tr>";
+      });
+      s += "</tbody></table>";
+    }
     s += '<div class="' + sub + '">' + esc(d.discipline || "") + "</div>";
     return s;
   }

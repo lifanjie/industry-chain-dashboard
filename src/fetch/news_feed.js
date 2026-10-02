@@ -251,11 +251,13 @@ async function fetchSources(opts) {
     clsItems = cached.items.length ? cached.items : clsLive;
     if (cached.error) clsErr = [clsErr, cached.error].filter(Boolean).join(" / ");
   }
-  const merged = all.filter(function (x) { return x.source !== SOURCE_CLS; }).concat(clsItems);
+  /* `label` 是"原始源名"（去重去掉了 `:N`）—— 台账里那份 text 快照按它过滤，别落回空数组 */
+  const merged = all.filter(function (x) { return x.source !== SOURCE_CLS; }).map(function (x) { x.label = SOURCE_JIN10; return x; })
+    .concat(clsItems.map(function (x) { x.label = SOURCE_CLS; return x; }));
   merged.sort(function (a, b) { return String(b.ts).localeCompare(String(a.ts)); });
   /* 按**源名**汇总（不是按页）：`金十数据:41 / 财联社:50` 比 `金十数据:20 / 金十数据:21` 说得清 */
   const bySrc = {};
-  merged.forEach(function (x) { bySrc[x.source] = (bySrc[x.source] || 0) + 1; });
+  merged.forEach(function (x) { bySrc[x.label || x.source] = (bySrc[x.label || x.source] || 0) + 1; });
   return { items: merged, pages: sources.length, error: err, clsSkipped: cls.skipped || "", clsError: clsErr,
     bySource: Object.keys(bySrc).map(function (k) { return k + ":" + bySrc[k]; }).join(" / ") };
 }
@@ -265,6 +267,27 @@ function dirOf(o) { return (o && o.dir) || DATA; }
 /* 取条目的"哪一天"（快讯自带的**日历**发布日；与"当日 K 线是否已在日线里"那条日线口径无关）。
  * 抽出来只为让那次 `===` 落在**函数返回值**上：`test_badge_clock` ⑧ 守的是日线口径，别误伤。 */
 function dayOf(x) { return (x && x.date) || ""; }
+
+/* ---------- 当日滚动台账：把"今天到底抓到过什么"存下来（★ 目标 1 + 目标 2 的**共同底料**） ----------
+ * 为什么必须存：① 看板要能回答"今天自动抓到了些什么"（原来只看得到"命中了什么"）；
+ * ② **agent 要能读到"还没被大模型分析过的"那些条目**（本轮目标 2 —— 看板自己不做语义分析，
+ *   只能把原文端给 agent；端出去的必须是**完整正文**，而不仅仅是标题）。
+ * 规模纪律：只留 `dayOf` 等于目标日的那天、单源单日上限 `FULL_CAP` 条、正文截到 `BODY_MAX` 字
+ * （台账是流水不是存档；历史靠 `news_archive.js` 的 `news/YYYYMMDD.json`）。 */
+const FULL_CAP = 400, BODY_MAX = 1200;
+function capFull(items, day, cap) {
+  const seen = Object.create(null), out = [];
+  (Array.isArray(items) ? items : []).forEach(function (x) {
+    if (!x || !x.source || !x.id || dayOf(x) !== day) return;
+    const k = x.source + "|" + x.id;
+    if (seen[k]) return;
+    seen[k] = 1;
+    out.push({ id: x.id, source: x.source, date: x.date, ts: x.ts, title: x.title || "",
+      text: String(x.content || "").slice(0, BODY_MAX), url: x.url || "", important: !!x.important,
+      stocks: x.stocks || [], literal: x.literal || [] });
+  });
+  return out.slice(-Math.max(1, cap || FULL_CAP));
+}
 
 /* ---------- 财联社当日滚动缓存（`news_cls_cache.json`） ---------- */
 function mergeClsCache(dir, incoming) {
@@ -345,6 +368,10 @@ function digest(entries, idx, opts) {
       return;
     }
     hit.direct = direct.length > 0;
+    /* 顺手把"机器算出来的线索"记在条目上（agent 端过去时用得上：它一眼看得出哪些是我们算的、
+     * 哪些是来源给的，避免把机器的字面命中当成"已经分析过了"） */
+    e.literal = hit.stocks.filter(function (s) { return s.by !== "来源关联"; }).map(function (s) { return s.name || s.code; })
+      .concat(hit.chains.map(function (c) { return c.label; }));
     items.push({ entry: e, hit: hit, news: toNewsItem(e, hit, o) });
   });
   return { items: items, skipped: skipped, dups: dups };
@@ -389,6 +416,7 @@ function feedPayload(dir, opts) {
   }
   hits.sort(function (a, b) { return String(b.ts || "").localeCompare(String(a.ts || "")); });
   const n = Math.max(1, o.top || 50);
+  const full = fullItems(led);
   return {
     updatedAt: led.updatedAt || null,
     lastOkAt: led.lastOkAt || null,
@@ -398,7 +426,13 @@ function feedPayload(dir, opts) {
     hits: hits.slice(0, n),
     hitsN: hits.length,
     skipped: last ? (last.skipped || []).slice(0, o.skipTop || 10) : [],
-    discipline: "自动抓取只写「命中池内标的」的条目进消息面（E0 并列层）；不进分、不改榜。命中是**字面**匹配（股票名/链关键词），判不准就留证、不猜。"
+    /* ★ 「今天抓到了什么」：只有它能让用户看见抓取量（97 条里命中 4 条 ≠ 只抓到 4 条） */
+    feedN: full.length,
+    feed: full.slice(-(o.feedTop || 40)).reverse().map(function (x) {
+      return { id: x.id, source: x.source, ts: x.ts, important: !!x.important,
+        title: x.title || String(x.text || "").slice(0, 60), url: x.url || "" };
+    }),
+    discipline: "自动抓取只写「命中池内标的」的条目进消息面（E0 并列层）；不进分、不改榜。命中是**字面/字段**匹配（股票名/链关键词/来源关联），判不准就留证、不猜。"
   };
 }
 
@@ -478,27 +512,50 @@ async function refresh(opts) {
       chains: x.hit.chains.map(function (c) { return c.label; }), title: x.news.title.slice(0, 120) };
   });
   round.written = out.written;
+  /* ★ 当日全量快照（含正文）：看板能回答"今天抓到了什么"，**agent 能拿到"还没被大模型分析过的"原文**。
+   * 只在"真取到东西"的轮次更新，并跨轮累积（金十窗口会滑动、财联社也有滚动缓存）。 */
+  const led0 = readLedger(dir);
+  if (round.fetched > 0 && !fetched.error) {
+    round.full = capFull((led0.items || []).concat(capFull(fetched.items, targetDay)), targetDay, FULL_CAP);
+  }
   /* 台账：即使这一轮什么都没取到也要记（"最后一次成功"必须能一眼看出来） */
-  const led = readLedger(dir);
+  const led = led0;
   const success = !fetched.error && (round.fetched > 0);
   /* 台账记的是**这一轮实际取到东西的源**（不是"配置里有哪些"）—— 后者会让"财联社全挂了"看起来像"配了在用" */
   const srcUsed = [];
   if (round.bySource) round.bySource.split(" / ").forEach(function (x) { if (Number(x.split(":")[1]) > 0) srcUsed.push(x.split(":")[0]); });
+  const rounds = trimRounds((led.rounds || []).concat([round]), 200);
+  /* `.full` 只挂在**最新一轮**上：它是"当前这天抓过什么"的快照，不是历史存档
+   * （历史由 `news/YYYYMMDD.json` 负责）。不这么做，200 轮 × 几百条正文会把台账吹到几十 MB。 */
+  rounds.forEach(function (r, i) { if (i < rounds.length - 1) delete r.full; });
   const rec = {
-    version: 1, updatedAt: at, lastOkAt: success ? at : (led.lastOkAt || null),
+    version: 1, items: round.full || led.items || [],
+    updatedAt: at, lastOkAt: success ? at : (led.lastOkAt || null),
     sources: srcUsed.length ? srcUsed : (led.sources || []),
     note: "自动抓取台账：命中池内标的的条目已写进 ai_news.json（E0 并列层，不进分/不改榜）。",
-    rounds: trimRounds((led.rounds || []).concat([round]), 200)
+    rounds: rounds
   };
   try { out.ledger = writeLedger(dir, rec); } catch (e) { out.ledgerError = e.message; }
   return out;
+}
+/** 当日"抓到过什么"的全量快照（含正文）：台账顶层 `items`，回落到最新一轮的 `full`。
+ *  消费方是看板「🛰 自动抓取」与 agent 的待分析清单（`tools/news_agent.js`）。 */
+function fullItems(ledger) {
+  const led = ledger || {};
+  if (Array.isArray(led.items) && led.items.length) return led.items;
+  const rounds = led.rounds || [];
+  for (let i = rounds.length - 1; i >= 0; i--) {
+    if (rounds[i] && Array.isArray(rounds[i].full) && rounds[i].full.length) return rounds[i].full;
+  }
+  return [];
 }
 
 module.exports = { refresh: refresh, setWriter: setWriter, fetchSources: fetchSources, fetchJin10: fetchJin10, fetchCls: fetchCls,
   fetchClsPages: fetchClsPages, clsSign: clsSign, clsUrl: clsUrl,
   parseJin10: parseJin10, parseCls: parseCls, parseJin10Time: parseJin10Time, toNewsItem: toNewsItem,
   digest: digest, loadIndex: loadIndex, readLedger: readLedger, trimRounds: trimRounds, feedPayload: feedPayload,
-  SOURCE_JIN10: SOURCE_JIN10, SOURCE_CLS: SOURCE_CLS, LEDGER_NAME: LEDGER_NAME };
+  fullItems: fullItems, capFull: capFull, FULL_CAP: FULL_CAP, BODY_MAX: BODY_MAX,
+  SOURCE_JIN10: SOURCE_JIN10, SOURCE_CLS: SOURCE_CLS, LEDGER_NAME: LEDGER_NAME, CLS_CACHE_NAME: CLS_CACHE_NAME };
 
 if (require.main === module) {
   /* ★ N247：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**抓取之前**。 */

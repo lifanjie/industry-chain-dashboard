@@ -88,6 +88,44 @@ curl -b jar.txt -H 'Content-Type: application/json' -d '{"items":[...]}' http://
 `count` 要与 `items.length` 一致，否则读端（`ai_api.loadNews`）会退回 `items` 但计数错乱。
 **能走 A/B 就别走 C** —— A/B 自动做幂等去重、kind 归一、时间戳。
 
+### 路 D · ★ 看板已经替你抓好了：`tools/news_agent.js`（2026-10-02 起推荐）
+
+看板每 10 分钟自动抓**金十数据 + 财联社**（`src/fetch/news_feed.js`）。它自己**只会做字面匹配**
+（股票名 / 链关键词 / 财联社自带的 `stock_list`），**不会**判断"这条消息说的是哪门生意、利好哪个环节"——
+那正是你（大模型）要补的那一半。三步交接：
+
+```bash
+# ① 拿清单（默认 JSON 给机器；加 --markdown 给你自己读，里面自带输出模板）
+node tools/news_agent.js --pending --markdown --limit=20
+
+# ② 用你的语义能力分析这一批：这条消息说的是哪门生意 / 利好利空哪些**池内**个股或产业链环节 /
+#    是情绪催化还是基本面变化 / 有什么可观测信号能验证。按五段式写 note。
+
+# ③ 推回看板（走 ai_api.addNews，与手写同一条路、同一把去重键）
+node tools/news_agent.js --push analysis.json      # 也可用 --json 看逐条回执
+node tools/news_agent.js --state                   # 看现状：抓到多少 / 消息面多少 / 你推过多少 / 还欠多少
+```
+
+**`analysis.json` 的形状**（`ref` 是清单里那条的 `id`，**必填**）：
+
+```json
+{ "items": [
+  { "ref": "20261002151441290800", "code": "600547", "name": "山东黄金",
+    "kind": "news", "sentiment": "bull", "impact": "mid", "confidence": 0.35,
+    "note": "摘要：…｜传导：…｜性质：…｜验证：…｜量化：E0 不改分" }
+] }
+```
+
+**它会替你做的事**（所以别自己抄）：`date` / `title` / `url` / `source` 由看板那份**抓到过的原文**补齐；
+非法 `kind`/`sentiment`/`impact` 按白名单兜底；`confidence` 不在 0~1 就记 `null`（不编数）；
+同 `code+date+title` 重复推 = 就地更新（幂等）。
+
+**它会拒绝的事**（**防幻觉**）：`ref`（或 `source`+`title`）对不上任何**抓到过的**条目 ⇒ 拒收并说明为什么；
+`code` 不是 6 位 ⇒ 拒收。回执里逐条列出 `why`，别把拒收当成"推成功了"。
+
+⚠ 清单里**只会有"有字可读"的条目**：金十有一批只有图/视频的快讯（标题与正文都空），
+它们会被跳过并计数报出来（`noText`）—— 别对着空串编内容。
+
 ## 3. 每日工作流（agent 的任务清单）
 
 ### 输入（读新闻）

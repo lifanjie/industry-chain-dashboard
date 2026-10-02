@@ -64,6 +64,9 @@ const BACKEND = [
    * 的条目（只写"命中了池内标的"的那些），台账落 news_feed.json。由 server.js 的独立计时器调用
    * （默认每 10 分钟），不参与名单/分数。 */
   "src/fetch/news_feed.js",
+  /* ★ 目标 2：agent 侧的消息面工作流工具（`--pending` 把原文端给大模型 / `--push` 把判断推回看板，
+   * 走 `ai_export`→`ai_api.addNews` 同一条写入路径）。随包是为了让**服务器上的 agent** 也能直接用。 */
+  "tools/news_agent.js",
   /* 「消息面 → 池内标的」匹配的**唯一实现**（纯函数叶子）：股票名 + 链关键词，字面匹配。
    * news_feed 用它决定一条快讯归哪只票，不给任何"看多/看空"结论。 */
   "src/core/news_hits.js",
@@ -364,7 +367,12 @@ const DYNAMIC_REQUIRES = [
   { file: "src/core/cross_core.js", expr: "require(path.resolve(process.env.CROSS_US_FETCH))", target: null, why: "离线测试注入" },
   { file: "src/core/cross_core.js", expr: "require(path.resolve(process.env.CROSS_FUT_FETCH))", target: null, why: "离线测试注入" },
   { file: "src/core/backtest_core.js", expr: 'require(path.join(__dirname, "quality.js"))', target: "src/core/quality.js", why: "人工维护的评分代码" },
-  { file: "src/core/backtest_core.js", expr: "require(path.resolve(process.env.BACKTEST_PICKS))", target: null, why: "离线测试注入" }
+  { file: "src/core/backtest_core.js", expr: "require(path.resolve(process.env.BACKTEST_PICKS))", target: null, why: "离线测试注入" },
+  /* 三、`tools/news_agent.js`（★ 目标 2 的 agent 交接带）：它用 `path.join(ROOT, …)` 拼路径，
+   *   静态闭包同样看不见 —— 四处逐个登记，免得"服务器上 agent 一跑就 MODULE_NOT_FOUND"。 */
+  { file: "tools/news_agent.js", expr: 'require(path.join(ROOT, "data_root.js"))', target: "data_root.js", why: "数据根（`DATA`）—— 与 server.js 同一份真相源" },
+  { file: "tools/news_agent.js", expr: 'require(path.join(ROOT, "src", "fetch", "news_feed.js"))', target: "src/fetch/news_feed.js", why: "读当日全量快照（待分析清单的原文来源，唯一实现）" },
+  { file: "tools/news_agent.js", expr: 'require(path.join(ROOT, "src", "server", "ai_api.js"))', target: "src/server/ai_api.js", why: "读消息面 + 写入的唯一实现（`loadNews`）" }
 ];
 /* ⑤ 目录 */
 const DIRS = ["public/icons"];

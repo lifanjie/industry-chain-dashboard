@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-02T05:58:14",
-  "reason": "N376 消息面自动抓取：新增 public/js/news_feed_view.js 并进了 sw.js 的 SHELL（壳内容变了 ⇒ CACHE v84→v85，必须同步指纹，否则这条门禁失效）；test:all / check 的命令集合只增不减（新增 node test/test_news_feed.js，test_alerts_side 仍在）",
+  "updatedAt": "2026-10-02T07:30:54",
+  "reason": "目标1+2：news_feed_view.js 补「今天自动抓到」清单（shell 内容变了 ⇒ CACHE v85→v86，同步指纹）+ check/test:all 新增 node test/test_news_agent.js（只增不减）",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v85",
-    "digest": "9a7bb9f99fa6",
+    "cache": "dsh-shell-v86",
+    "digest": "46fabd0b279f",
     "count": 44,
     "unresolved": [
       "m"
@@ -32,7 +32,7 @@
       "mobile.css": "e4c89e2632a1",
       "auth.css": "fe9f99f81ffb",
       "ui_core.js": "77a0a2151892",
-      "news_feed_view.js": "6ab090a0e8a5",
+      "news_feed_view.js": "33b171c6a6fd",
       "picks_side_view.js": "de6be19978e2",
       "auth_app.js": "7d637fa1ec6d",
       "mobile_app.js": "72224ff546df",
@@ -99,6 +99,7 @@
       "node test/test_flow_health.js",
       "node test/test_alerts_side.js",
       "node test/test_news_feed.js",
+      "node test/test_news_agent.js",
       "node test/test_data_state_counts.js",
       "node scripts/assert_counts.js",
       "node scripts/acceptance.js",
@@ -138,7 +139,8 @@
       "node test/test_badge_clock.js",
       "node test/test_flow_health.js",
       "node test/test_alerts_side.js",
-      "node test/test_news_feed.js"
+      "node test/test_news_feed.js",
+      "node test/test_news_agent.js"
     ],
     "lintRules": 6,
     "asserts": {
@@ -171,7 +173,8 @@
       "test_loop_report.js": 111,
       "test_loop_round.js": 81,
       "test_loop_safety.js": 82,
-      "test_news_feed.js": 69,
+      "test_news_agent.js": 47,
+      "test_news_feed.js": 86,
       "test_picks.js": 804,
       "test_picks_split.js": 5,
       "test_positions_http.js": 22,

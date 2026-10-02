@@ -1257,4 +1257,70 @@ npm run check                                 # exit 0，见下
 ② 当下（长假）近 250 条里**0 条**带 `stock_list` ⇒ 盘中/交易日才是它的主场，本轮只能拿 09-30 的历史条目验证链路；
 ③ 财联社每轮 1 次请求（`NEWS_FEED_CLS_PAGES` 可调），**没有**做"一次拉一整天"——`rn` 上限 50、且请求频率是对家的礼貌问题。
 
+## 五百七十五、消息面「抓取可见」+ 「agent 交接带」（★ 目标 1 / 目标 2）（2026-10-02）
+
+**用户口径（本轮目标，两句话）**：① 优化看板**查询并保存**金十/财联社新闻的能力；
+② 增强**运维 Agent 分析新闻并关联标的股**的能力 —— 「这种分析能力依赖 Agent 的大模型分析，
+看板不具备这种能力，**所以需要 Agent 把结果推送**给看板」。
+
+**① 先把边界摆清（决定了要造什么）**：看板侧已有的能力是**字面/字段级**匹配
+（`news_hits`：股票名 + 链关键词 + 财联社自带的 `stock_list`），它**不会**判断"这条消息说的是哪门生意、
+利好哪个环节、是情绪还是基本面"。那一半只能由大模型做 ⇒ 缺的**不是又一个匹配器，而是一条交接带**：
+把原文端出去、把判断收回来。已有 `docs/ai_news_agent.md` 写清了"怎么写"（字段表/五步 note/三条铁律），
+但没有"**写什么**"的机械化入口 —— 之前要 agent 自己去读快讯。本轮补的就是这一段。
+
+**② 目标 1：抓取可见 + 原文可查（`news_feed.js`）**：
+- 台账 `news_feed.json` 顶层新增**当日全量快照 `items`**（`capFull()`：只留目标日、按 `source|id` 去重、
+  单日上限 400 条、正文截 1200 字）；`.full` 只挂在**最新一轮**（200 轮 × 几百条正文会把台账吹爆）。
+- `feedPayload()` 新增 `feedN` / `feed[40]`（标题 + 时间 + 来源 + 链接 + "源标重要"），看板
+  `news_feed_view.js` 新增「**今天自动抓到（N 条）**」清单 —— 之前只能看见"命中了什么"，
+  97 条抓取量在界面上完全不可见（用户会以为一天只有几条）。CACHE **v85 → v86**。
+- 顺带修一处一致性：`bySource` 原来按**页**汇总（`金十数据:20 / 金十数据:21`），现在按**源名**
+  （`金十数据:41 / 财联社:50`）—— 用 `label` 字段，台账顶层 `sources` 也从"配置里有哪些"改成"**实际取到东西的**"。
+
+**③ 目标 2：`tools/news_agent.js`（agent 交接带，三段式）**：
+
+```bash
+node tools/news_agent.js --pending --markdown --limit=20   # ① 端给模型：原文 + 机器线索 + 输出模板
+#  ② 大模型分析（这一步在 agent 侧 —— 工具**不假装**会做）
+node tools/news_agent.js --push analysis.json              # ③ 推回看板（ai_export → ai_api.addNews）
+node tools/news_agent.js --state                           # 看现状：抓到 N / 消息面 M / agent 推过 K / 待分析 P
+```
+
+**四条"不报错就出事"的地方，都有判据**：
+- **端的东西对**：清单里**只**有"有字可读 + 还没进过消息面"的条目。实测当日 **98** 条快照里
+  **66** 条是只有图/视频的金十快讯（`title` 与正文都空）⇒ 被跳过并计数报出（`noText:66`），
+  否则模型只能对着空串编；已分析过的（按 `source|title 前 60 字` 对上 `ai_news.json`）也不再端（省 token）。
+- **收的东西真**：`ref`（或 `source`+`title`）**必须**对得上抓到过的条目 —— 实测拿一条编造的
+  `ref:"不存在的-id-000"` 去推，**被拒收**并给出 `why`；`code` 不是 6 位也拒收。
+- **补齐不给 agent 添活**：`date/title/url/source` 由快照补；非法 `kind/sentiment/impact` 按白名单**归一**；
+  `confidence` 不在 0~1 记 `null`（不编数）。
+- **幂等**：同 `code+date+title` 重复推 = 就地更新（实测推两次：消息面条数 **36 → 36** 不变）。
+
+**④ 真跑过的证据（本机 2026-10-02）**：
+`--state` ⇒ `{feedN:98, newsN:36, agentN:1, feedAgentN:4, pendingN:29, pushRuns:1}`；
+`--push` 一条真条目（`ref` 用快照里的真 id）⇒ 消息面 **35 → 36**、`addedBy=agent` ✓；
+同批里那条编造 `ref` 被拒收 ✓。（验证写入的那条 `addedBy=agent` 记录已在 `note` 里写明
+"**这是运维验证链路时写入的测试条目，不是真实判断**"，留痕不删。）
+
+**⑤ 门禁侧的四处同步**：`npm run check` **exit 0**（新增 `node test/test_news_agent.js`，**39 项**）·
+`deploy/ci.sh` 同步加一行（CI 一致性）· `test_data_state_counts.js` 三态登记加它（**27 → 28 项**）·
+`assert_counts` 基线 **36 个套件** · `constraints --update` 同步壳指纹（**v86**；`check` 命令 **41 条**）。
+`AGENTS.md` 的 `check_requires` 数字按实测改（**266/529 → 268/530**，新工具 + 新套件各带一处静态 require）。
+
+**⑥ 顺手被门禁抓出来的三件**（都不是"改基线"了事）：
+① `test_dashboard` 的 **N293「研发面入口全部过闸门」** 立刻红（新工具读了 `process.argv` 却没接闸门）
+   ⇒ 闸门从 `path.join(ROOT,…)` 改成 `require("../src/shared/cli_flags.js")`（静态可解析，两道门都看得见），
+   研发入口 **46/46 全部挂闸门**；② `pack_deploy` 的**动态 require 登记**要求逐处申报 ⇒ 这个工具用
+   `path.join(ROOT,…)` 拼了 3 处（`data_root` / `news_feed` / `ai_api`），三处逐个登记进 `DYNAMIC_REQUIRES`
+   （否则"服务器上 agent 一跑就 MODULE_NOT_FOUND"）；③ `test_badge_clock` ⑧ 的日线口径棘轮
+   又抓到我在 `mergeClsCache` 里写的日期比较 ⇒ 抽成 `dayOf()`（与上一轮的 `byDay()` 同一处置）。
+
+**⑦ 有意不做 / 留给下一轮**：
+① **没有**把"语义分析"塞进看板（那是把两种能力混在一起，也违反 E0 的"机器只做可核的事"）；
+② **没有**做自动调度（谁在什么时候跑 `--pending` → 分析 → `--push` 属于 agent 侧编排：可以是
+   `scripts/loop.js --agent-cmd`、也可以是人/会话触发）—— 需要用户拍板；
+③ 推送**不进分、不改榜**：消息面仍是 E0，要进排序得先攒够 60 天存档走 `news_measure.js`。
+
+
 
