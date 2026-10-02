@@ -984,16 +984,22 @@ section("8d. 数据健康判定");
       CC.STEPS.every(s => Array.isArray(s.products) && s.products.length && s.why));
 
     const srv = fs.readFileSync(path.join(DIR, "server.js"), "utf8");
-    chk("★ server.js 消费 close_chain 的步骤表（require 它 + 两条触发调用 run）",
-      /require\("\.\/src\/server\/close_chain\.js"\)/.test(srv) && (srv.match(/runChain\(/g) || []).length >= 2);
-    chk("★ server.js 不再自己列一遍顺序（旧的 doXxx 调用列表已删除）", (() => {
-      const callList = /doCharacter\(\)\s*;/.test(srv);
-      const closures = /const do[A-Z][A-Za-z]* = function/.test(srv);
+    /* ★ 2026-10-02：这段启动装配（快照定时器 + 收盘链两条触发）已**整块搬到 src/server/boot_timers.js**
+     * （纯搬家，逐字节验证过；见 roadmap §580）。所以判据从"只读 server.js"改成"读**接线落点**"：
+     * 搬家前是 server.js 自己，搬家后是 boot_timers.js —— 两处**都**读，位置换了但判据不变（更强：还要求 server.js 真的接线）。 */
+    const boot = (function () { try { return fs.readFileSync(path.join(DIR, "src", "server", "boot_timers.js"), "utf8"); } catch (e) { return ""; } })();
+    const wiring = boot || srv;
+    chk("★ 消费 close_chain 的步骤表（require 它 + 两条触发调用 run）",
+      /require\((?:ROOT \+ ")?\.?\/?src\/server\/close_chain\.js"?\)/.test(wiring) && (wiring.match(/runChain\(/g) || []).length >= 2,
+      "接线在 " + (boot ? "boot_timers.js" : "server.js"));
+    chk("★ 不再自己列一遍顺序（旧的 doXxx 调用列表已删除）", (() => {
+      const callList = /doCharacter\(\)\s*;/.test(wiring);
+      const closures = /const do[A-Z][A-Za-z]* = function/.test(wiring);
       return !callList && !closures;
     })());
     chk("★ 收盘链的两条触发都在（快照后 / 启动补算）",
-      /onAfterSave:\s*function\s*\(\)\s*\{\s*runChain\("快照后"\)/.test(srv) &&
-      /setTimeout\(function\s*\(\)\s*\{\s*runChain\("启动补算"\)/.test(srv));
+      /onAfterSave:\s*function\s*\(\)\s*\{\s*runChain\("快照后"\)/.test(wiring) &&
+      /setTimeout\(function\s*\(\)\s*\{\s*runChain\("启动补算"\)/.test(wiring));
     /* ★ N287：**"收盘后有人触发"是个被打破的前提** —— 周期快照的旧守卫是 `inTradingWindow()`（09:25–15:05，含 15:05 那一分钟），
      *   而 `setInterval(5min)` 的相位跟着**服务启动时刻**走 ⇒ 只有启动分钟 ≡0 (mod 5) 才会恰好命中 15:05 那一分钟。
      *   实测 2026-09-30：服务起于 15:04:29 ⇒ 日志 **68 次** `行情快照开始(定时)` 的分钟 **mod 5 全是 4**、
@@ -2470,7 +2476,12 @@ section("8m. 审计发现的缺陷回归（数据新鲜度/时区/排序/一致�
  *   ③ 清单内部的计数守恒（turns ⊆ pool、预挂限价非空、stale 计数一致）。 */
 section("8n. 左侧清单（低位观察池 + 预告 + 预挂限价）");
 {
-  const srvSrc = fs.readFileSync(path.join(DIR, "server.js"), "utf8");
+  /* ★ 2026-10-02：启动装配（含收盘链两条触发）已整块搬到 boot_timers.js（roadmap §580）⇒
+   * 接线判据读**落点**（搬家前后都成立），而不是死盯 server.js。 */
+  const srvSrc = (function () {
+    try { return fs.readFileSync(path.join(DIR, "src", "server", "boot_timers.js"), "utf8"); }
+    catch (e) { return fs.readFileSync(path.join(DIR, "server.js"), "utf8"); }
+  })();
   let Core = null;
   try { Core = require(path.join(DIR, "src", "core", "leftside_core.js")); } catch (e) { }
 

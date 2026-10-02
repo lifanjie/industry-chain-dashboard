@@ -55,7 +55,9 @@ const mobMarkup = fs.readFileSync(PUB("mobile.html"), "utf8");
 const html = FS_SRC.DESKTOP_SRC();
 const mob = FS_SRC.MOBILE_SRC();
 const sw = fs.readFileSync(PUB("sw.js"), "utf8");
+/* ★ 2026-10-02：`srv` 仍是 **server.js**（下面还有 STATIC_ALLOW 一类断言读它）；只有"收盘链两条触发在哪"搬到了 boot_timers.js（§580） */
 const srv = fs.readFileSync(path.join(DIR, "server.js"), "utf8");
+const wiring = (function () { try { return fs.readFileSync(path.join(DIR, "src", "server", "boot_timers.js"), "utf8"); } catch (e) { return srv; } })();
 const view = fs.readFileSync(PUB("cyq_view.js"), "utf8");
 const fetchSrc = fs.readFileSync(path.join(DIR, "src", "fetch", "cyq_fetch.js"), "utf8");
 const coreSrc = fs.readFileSync(path.join(DIR, "src", "core", "cyq_core.js"), "utf8");
@@ -289,7 +291,7 @@ section("6. 收盘链守卫、0 成功保护、数据源不新增依赖");
     const inTable = CC.KEYS.indexOf("cyq") >= 0;
     const step = CC.STEPS.filter(s => s.key === "cyq")[0] || {};
     return inTable && /cyq_fetch\.js/.test(step.module || "") &&
-      /require\("\.\/src\/server\/close_chain\.js"\)/.test(srv) && (srv.match(/runChain\(/g) || []).length >= 2;
+      /require\((?:ROOT \+ ")?\.?\/?src\/server\/close_chain\.js"?\)/.test(wiring) && (wiring.match(/runChain\(/g) || []).length >= 2;
   })(), "cyq 步骤产物 " + (((require(path.join(DIR, "src", "server", "close_chain.js")).STEPS.filter(s => s.key === "cyq")[0]) || {}).products || []).join(", "));
   /* ★ 四十四轮：换手率的**第二来源**（腾讯快照）与两条守卫。
    * 主源（腾讯 newfqkline 第 8 字段）偶发缺字段/为 0 ⇒ 当日筹码增量为 0、分布当天不更新且不报错；

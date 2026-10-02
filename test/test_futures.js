@@ -380,12 +380,13 @@ section("8. 告警管线不变量（时间戳 / 去重 / 独立通道）");
   const src = fs.readFileSync(path.join(DIR, "src", "server", "alerts_server.js"), "utf8");
   chk("期货条目在 stockPicked 之后拼接（不受 ALERT_MIN_LEVEL 过滤）",
     /const picked = stockPicked\.concat\(futItems\)/.test(src));
+  const wiring = (function () { try { return fs.readFileSync(path.join(DIR, "src", "server", "boot_timers.js"), "utf8"); } catch (e) { return ""; } })();
   chk("期货有独立节拍 refreshFutures（快照钩子只覆盖A股时段，夜里靠它）",
-    /async function refreshFutures/.test(src) && /function startFuturesAlerts/.test(fs.readFileSync(path.join(DIR, "server.js"), "utf8")));
+    /async function refreshFutures/.test(src) && /function startFuturesAlerts/.test(wiring));
   chk("阈值取自 alerts_core 这唯一规则源（不另写一份）",
     /AAlerts\.FUT_DEFAULT/.test(src) && /AAlerts\.evalFutures/.test(src));
   chk("若禁用则明确关闭（ALERT_FUT=0 / ALERT_FUT_MIN=0）",
-    /ALERT_FUT === "0"/.test(src) && /ALERT_FUT_MIN === "0"/.test(fs.readFileSync(path.join(DIR, "server.js"), "utf8")));
+    /ALERT_FUT === "0"/.test(src) && /ALERT_FUT_MIN === "0"/.test(wiring));
 
   /* 阈值编辑界面（前端「⚙ 预警设置」） */
   const RT = fs.readFileSync(PUB("render_table.js"), "utf8");

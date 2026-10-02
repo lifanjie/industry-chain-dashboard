@@ -181,11 +181,13 @@ section("6. `start()`：关闸不回定时器；开闸挂上定时器且**不抛
 section("7. 接线与纪律：server.js 挂钩 / 打包随包 / 文档 / 不碰分数");
 {
   const srv = fs.readFileSync(path.join(ROOT, "server.js"), "utf8");
+  /* ★ 2026-10-02：这条定时器的接线随启动装配搬到 src/server/boot_timers.js（纯搬家，roadmap §580）⇒ 读**落点** */
+  const wiring = (function () { try { return fs.readFileSync(path.join(ROOT, "src", "server", "boot_timers.js"), "utf8"); } catch (e) { return srv; } })();
   const mod = fs.readFileSync(path.join(ROOT, "src", "server", "news_agent_night.js"), "utf8");
   const pack = fs.readFileSync(path.join(ROOT, "tools", "pack_deploy.js"), "utf8");
   const doc = fs.readFileSync(path.join(ROOT, "docs", "LoopEngineering方案.md"), "utf8");
   const agentDoc = fs.readFileSync(path.join(ROOT, "docs", "ai_news_agent.md"), "utf8");
-  chk("★ server.js 里挂上了这条定时器（一行：`.start(DATA)`）", /news_agent_night\.js"\)\.start\(DATA\)/.test(srv));
+  chk("★ 挂上了这条定时器（一行：`.start(DATA)`，在接线落点里）", /news_agent_night\.js"\)\.start\(DATA\)/.test(wiring));
   chk("★ 新模块随包（否则服务器上 `require` 直接 MODULE_NOT_FOUND）",
     pack.indexOf('"src/server/news_agent_night.js"') >= 0);
   chk("★ 队列文件也在打包/清理的视野里（`news_pending_agent.json` 是运行期产物，不入版本）",

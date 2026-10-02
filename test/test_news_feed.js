@@ -297,14 +297,17 @@ section("5. 抓取（注入 fetcher；分页/去重/错误如实报）");
   /* ============================ 7. 接线静态守卫 ============================ */
   section("7. 接线静态守卫（计时器 / 打包 / 路由 / 纪律）");
   const srv = fs.readFileSync(path.join(ROOT, "server.js"), "utf8");
+  /* ★ 2026-10-02：计时器与它的开关已搬到 src/server/boot_timers.js（纯搬家，roadmap §580）。
+   * `srv` 仍是 server.js（下面的路由断言读它）；计时器类判据读 `wiring`（落点，搬家前后都成立）。 */
+  const wiring = (function () { try { return fs.readFileSync(path.join(ROOT, "src", "server", "boot_timers.js"), "utf8"); } catch (e) { return srv; } })();
   const pack = fs.readFileSync(path.join(ROOT, "tools", "pack_deploy.js"), "utf8");
   const asrv = fs.readFileSync(path.join(ROOT, "src", "server", "alerts_server.js"), "utf8");
   const aiApi = fs.readFileSync(path.join(ROOT, "src", "server", "ai_api.js"), "utf8");
   const nf = fs.readFileSync(path.join(ROOT, "src", "fetch", "news_feed.js"), "utf8");
-  chk("server.js：消息面自动抓取的计时器已接入（startNewsFeed 每 NEWS_FEED_MIN 分钟跑一次，NEWS_FEED_OFF 可关）",
-    /startNewsFeed/.test(srv) && /srv\.refreshNews\(DATA, \{ force: true \}\)/.test(srv) && /NEWS_FEED_OFF/.test(srv) && /NEWS_FEED_MIN/.test(srv));
+  chk("消息面自动抓取的计时器已接入（startNewsFeed 每 NEWS_FEED_MIN 分钟跑一次，NEWS_FEED_OFF 可关）",
+    /startNewsFeed/.test(wiring) && /srv\.refreshNews\(DATA, \{ force: true \}\)/.test(wiring) && /NEWS_FEED_OFF/.test(wiring) && /NEWS_FEED_MIN/.test(wiring));
   chk("★ 联动提醒只有 ALERT_NEWS=1 才推（判断在 alerts_server.refreshNews 里，与外部副作用同一处）",
-    /process\.env\.ALERT_NEWS !== "1"/.test(asrv) && /refreshNews/.test(srv));
+    /process\.env\.ALERT_NEWS !== "1"/.test(asrv) && /refreshNews/.test(wiring));
   chk("server.js：/api/ai/news-feed 只读路由已接 feedPayload（且拿的是数据根）",
     /sub === "news-feed"/.test(srv) && /feedPayload\(DATA\)/.test(srv));
   /* 判据写得**精确一点**：只禁"自己拿 `ai_news.json` 这个名字去读写"，不禁注释里提到它
@@ -321,7 +324,7 @@ section("5. 抓取（注入 fetcher；分页/去重/错误如实报）");
   chk("★ 纪律：ai_api 的 schema/白名单没被改动（E0 并列层仍是原样）",
     /NEWS_KINDS = \["news", "announcement", "policy", "research", "rumor", "industry"\]/.test(aiApi));
   chk("★ 纪律：news_scan / news_archive 没有被本通道改口径（仍是半自动 + 23:00 存档）",
-    /news_scan/.test(srv) && /startNewsArchive/.test(srv));
+    /news_scan/.test(wiring) && /startNewsArchive/.test(wiring));
 
   console.log("\n" + (fail ? "✗ " : "✓ ") + pass + " 项通过" + (fail ? "，" + fail + " 项失败" : ""));
   process.exit(fail ? 1 : 0);

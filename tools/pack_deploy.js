@@ -75,6 +75,10 @@ const BACKEND = [
    * 按需叫 `NEWS_AGENT_CMD`；**不做语义分析**）。单独成模块是因为 server.js / alerts_server.js
    * 都贴着长度棘轮。 */
   "src/server/news_agent_night.js",
+  /* ★ 2026-10-02：从 server.js **纯搬家**出来的启动装配（8 条独立计时器 + 收盘链接线，§580）。
+   * 它的 require 全是 `ROOT + "/…"` 的动态形式（正文一字不改）⇒ 形态上闭包看不见它，
+   * 必须由 server.js 的静态 `require("./src/server/boot_timers.js")` 拉进来，所以这里也要登记。 */
+  "src/server/boot_timers.js",
   /* 「消息面 → 池内标的」匹配的**唯一实现**（纯函数叶子）：股票名 + 链关键词，字面匹配。
    * news_feed 用它决定一条快讯归哪只票，不给任何"看多/看空"结论。 */
   "src/core/news_hits.js",
@@ -385,7 +389,23 @@ const DYNAMIC_REQUIRES = [
   { file: "tools/news_agent_run.js", expr: 'require(path.join(ROOT, "data_root.js"))', target: "data_root.js", why: "数据根（`DATA`）—— 与 server.js 同一份真相源" },
   { file: "tools/news_agent_run.js", expr: 'require(path.join(ROOT, "src", "fetch", "news_feed.js"))', target: "src/fetch/news_feed.js", why: "取队列/快照的条数（留证要用）" },
   { file: "tools/news_agent_run.js", expr: 'require(path.join(ROOT, "tools", "news_agent.js"))', target: "tools/news_agent.js", why: "生成任务文本 + 读队列（唯一实现）" },
-  { file: "tools/news_agent_run.js", expr: 'require(path.join(ROOT, "src", "server", "ai_api.js"))', target: "src/server/ai_api.js", why: "数「消息面推回了几条」（留证）" }
+  { file: "tools/news_agent_run.js", expr: 'require(path.join(ROOT, "src", "server", "ai_api.js"))', target: "src/server/ai_api.js", why: "数「消息面推回了几条」（留证）" },
+  /* 五、`src/server/boot_timers.js`（★ 2026-10-02 从 server.js **纯搬家**出来的启动装配：8 条独立计时器 +
+   *   收盘链接线）：正文一字不改 ⇒ 它的 require 全是 `ROOT + "/…"` 形式的**动态 require**，逐个登记
+   *   （漏一个 = 部署包静默少模块，服务起得来但那条节拍永远不跑）。 */
+  { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/data_root.js")', target: "data_root.js", why: "数据根（`DATA`）—— 与 server.js 同一份真相源" },
+  { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/snapshot_core.js")', target: "src/server/snapshot_core.js", why: "行情快照定时器" },
+  { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/close_chain.js")', target: "src/server/close_chain.js", why: "收盘链（快照后 / 启动补算两种触发）" },
+  { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/core/picks_core.js")', target: "src/core/picks_core.js", why: "就绪日志里的 `CFG.top`" },
+  { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/core/night_core.js")', target: "src/core/night_core.js", why: "22:00 后生成明日作战单" },
+  { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/fetch/cross_archive.js")', target: "src/fetch/cross_archive.js", why: "隔夜跨市场逐日存档" },
+  { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/fetch/us_fetch.js")', target: "src/fetch/us_fetch.js", why: "夜间的美股抓取器（注入进 night_core）" },
+  { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/fetch/futures_fetch.js")', target: "src/fetch/futures_fetch.js", why: "夜间的期货抓取器（注入进 night_core）" },
+  { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/fetch/news_scan.js")', target: "src/fetch/news_scan.js", why: "21:30 后消息面候选清单" },
+  { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/fetch/news_archive.js")', target: "src/fetch/news_archive.js", why: "23:00 后冻结当天消息面" },
+  { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/alerts_server.js")', target: "src/server/alerts_server.js", why: "消息面抓取节拍（startNewsFeed）" },
+  { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/alerts_server.js")', target: "src/server/alerts_server.js", why: "期货/夜盘告警节拍（startFuturesAlerts）—— 与上一条**逐字相同**，但文件里确实是两处，按处数登记" },
+  { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/news_agent_night.js")', target: "src/server/news_agent_night.js", why: "22:00 后的消息面待分析队列" }
 ];
 /* ⑤ 目录 */
 const DIRS = ["public/icons"];
