@@ -1363,3 +1363,47 @@ node tools/news_agent_run.js --state      # 跑过几次 / 成功几次 / 累计
 `cmd /c deploy\run_push.cmd`（真跑一次，日志按天）· `npm run check` **exit 0**（39 套件 / lint 6 条 / 约束门 / 打包校验）。
 
 **⑦ 仍未做（等授权/凭据，不是能力问题）**：生产数据推送（口令）· 生产代码部署（SSH 公钥）。
+
+
+## 五百八十八、生产代码更新：SSH 授权到位，一次完整部署（版本指纹 14004dda34ad → 35b789c8ca75，8/8 文件逐字节一致）（2026-10-03）
+
+**① 授权到位了（本轮开头探活）**：`ssh -o BatchMode=yes root@47.116.72.228 'echo OK'` ⇒ **exit 0**
+（用户按"给 SSH 授权"那条把本机 `id_rsa.pub` 加进了生产 `authorized_keys`）⇒ 生产**代码**通道打通。
+口令那一条还没到：`_push_cred.json` 的 mtime 仍是 2026-09-19、环境里没有 `DSH_PUSH_PASS` ⇒ 数据推送仍等口令。
+
+**② 部署前的观测（生产布局是实测，不是照文档抄）**：`iZuf6ev6e814cg6n9p9yncZ`，up 45 天，**Node v22.13.1**；
+`/opt/dashboard` 上次部署时间 **Oct 2 19:16–19:24**（比本机落后两个提交）；
+`systemctl is-active dashboard` = active，`ExecStart = node --max-old-space-size=8192 /opt/dashboard/server.js 8008`；
+`public/js/sectors_view.js` **不存在** ⇒ 确实缺"资金纵深两页共用"那一批。
+
+**③ 一次完整更新（每一步都有读数）**
+1. **备份代码**：`/opt/dashboard-code-backup-20261003_015811.tgz`（1.35MB，`tar` 排除 `data/` 与 `backups/`）。
+2. **打包 + 上传**：`node tools/pack_deploy.js --slim` ⇒ `dist/dashboard-deploy.zip`（231 文件 / 4.59MB）；
+   `scp` 后两端 sha256 前 16 位一致（**4b360c78c73f2a05**）。
+3. **只更新代码**：`unzip -o -q ... -x 'data/*'` —— 有意**不覆盖生产的 `data/`**：
+   它自己的链在 23:05 生成过 `picks_data.js`/`sectors_data.js`/`picks_log.json` 与 `news/` 存档，
+   拿本机副本盖上去有丢生产侧台账的风险（`ai_news.json`/`users.json`/`sessions.json` 本来就在打包器的排除表里）。
+4. **重启**：`systemctl restart dashboard` ⇒ active，新 PID **98687**；启动补算收盘链
+   **成功 4 / 跳过 9 / 失败 0**（6.6s；跳过多因守卫命中，属正常幂等）。
+5. **验证（内容级，不是"命令退 0"）**：版本指纹 **14004dda34ad → 35b789c8ca75**；
+   `server.js` / `public/js/sectors_view.js` / `dashboard_app.js` / `mobile.html` / `sw.js` /
+   `src/fetch/sectors_heat.js` / `fetch_sectors.js` / `src/server/ai_api.js` **8 个文件 sha256 与本机逐字节一致**；
+   生产本机 `curl`：`/api/health` **401**、`/storage_dashboard.html` **302**（匿名转登录）；
+   外网 HTTPS 登录页 **200 / 4305B**。
+
+**④ 只观测未改的两条生产现状**
+1. systemd 的 `ExecStart` **没有 `--expose-gc`**（`deploy/dashboard.service` 里是
+   `--expose-gc --max-old-space-size=4096`）；服务自己的启动日志也在建议加回
+   （实测原文：`堆上限 8216MB…；建议加 --expose-gc：picks 会在安全点主动回收，峰值约 2.5GB → 约 1.8GB`）。
+   ⚠ 这是**你在生产上的调参**，我不擅自改；要改就 `systemctl edit dashboard` 加一个字。
+2. `~/.ssh/known_hosts` 里 `43.142.51.236` 是旧 IP（域名 A 记录已是 `47.116.72.228`）；
+   新主机 ED25519 指纹 `SHA256:AfsDolEDwy/+RNwrKO8BPkFOanrMEqfpoIuZO7mKB6M`（两次复扫一致）。
+
+**⑤ 判据命令**：`ssh -o BatchMode=yes root@47.116.72.228 'systemctl is-active dashboard'` ·
+`ssh ... "cd /opt/dashboard && sha256sum public/js/sectors_view.js"`（与本机 `Get-FileHash` 对拍）·
+`ssh ... 'head -4 /opt/dashboard/.pack_info.txt'` ·
+外网 `https://lifanjie.cn/api/health`（401）与 `/storage_dashboard.html`（200 登录页）。
+
+**⑥ 还剩一件**：生产**数据**推送 —— 等 admin 口令（用户选的是"用环境变量带一次"）。
+口令一到即执行 `DSH_PUSH_PASS=… node scripts/push_news.js`（幂等 + 读回复核 + 台账），
+并用 `--status` 复核"还缺 0 条"。⚠ 本轮之前那次 401 已用掉 1 次尝试（脚本故意不重试）。
