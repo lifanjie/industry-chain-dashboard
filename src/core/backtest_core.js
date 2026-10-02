@@ -33,6 +33,12 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 const Signals = require("./signals_core.js");
+/* 报表与 CLI 数值参数闸门（`runReport` / `cliArg`）—— 从本文件拆出，长度棘轮 + 口径不许分叉 */
+const BR = require("./backtest_report.js");
+/* ★ 2026-10-02：`statsOf`/`maeOf`/`verdict` 搬到**零依赖叶子** `backtest_stats.js` ——
+ *   8 个 `picks_*.js` 子模块在模块顶层取用它们，留在这里会形成加载期环
+ *   （`backtest_core --long` 实测打出 14 条 circular dependency 警告）。这里**只转出、不重写**。 */
+const Stats = require("./backtest_stats.js");
 /* ★ 数据文件走新鲜读取（指纹缓存）：收盘链里 doBars/doCharacter/doFetchFin 先写、
  *   doBacktest 再读，同一个进程里裸 require 会**静默拿到前一天的内容**。
  *   （外审发现的第三处同类隐患，见 fresh_require.js 与 roadmap §四十四。） */
@@ -46,32 +52,10 @@ const CFG = {
   winThreshold: 0.5          // 胜率判定的"有效上涨"门槛（%）：扣掉手续费/滑点的粗口径
 };
 
-/* ---------- 统计 ---------- */
-function statsOf(arr) {
-  const a = arr.filter(x => x != null && isFinite(x));
-  if (!a.length) return { n: 0, mean: null, median: null, win: null, std: null };
-  const mean = a.reduce((s, x) => s + x, 0) / a.length;
-  const s2 = a.slice().sort((x, y) => x - y);
-  const median = s2.length % 2 ? s2[(s2.length - 1) / 2] : (s2[s2.length / 2 - 1] + s2[s2.length / 2]) / 2;
-  const win = a.filter(x => x > CFG.winThreshold).length / a.length * 100;
-  const sd = Math.sqrt(a.reduce((s, x) => s + (x - mean) * (x - mean), 0) / a.length);
-  return { n: a.length, mean: mean, median: median, win: win, std: sd };
-}
-/* 最大不利偏移（MAE）：信号后到第 h 日中，最深一次浮亏% */
-function maeOf(closes, i, h) {
-  const entry = closes[i];
-  if (!(entry > 0)) return null;
-  let lo = entry;
-  for (let j = i + 1; j <= Math.min(i + h, closes.length - 1); j++) { if (closes[j] < lo) lo = closes[j]; }
-  return (lo / entry - 1) * 100;
-}
-function verdict(st, minSample) {
-  if (!st || !st.n) return "无样本";
-  if (st.n < minSample) return "样本不足";
-  if (st.mean > 0 && st.win >= 55) return "有效";
-  if (st.mean > 0) return "偏正但胜率一般";
-  return "未见优势";
-}
+/* ---------- 统计（唯一实现在 `backtest_stats.js`，这里只做同名别名） ----------
+ * ⚠ 别再往本文件里搬回来：8 个 `picks_*.js` 子模块在**模块顶层**取用这三条，
+ *   留在这里会让 `backtest_core --long` 出现加载期环（实测 14 条 Node 警告）。 */
+const statsOf = Stats.statsOf, maeOf = Stats.maeOf, verdict = Stats.verdict;
 
 /* ---------- 主回测 ----------
  * ⚠ 数据窗口与**股性升温的口径**（2026-09-25 修）：
@@ -95,6 +79,9 @@ function run(ctx) {
   const baseCfg = Object.assign({}, CFG, c.cfg || {});
   /* 回测口径：qMom 去掉资金流维度（历史没有逐日主力净流入），graded note 会在报告与页面标注 */
   const cfg = Object.assign({}, baseCfg, { qMom: Object.assign({}, baseCfg.qMom, { skipFlow: true }) });
+  /* 把本轮门槛同步给统计叶子（`statsOf` 的"胜率"用它判断什么叫"有效上涨"）——
+   * 调用方覆盖 `cfg.winThreshold` 时，报表里的阈值行与统计口径必须是同一个数。 */
+  Stats.setWinThreshold(cfg.winThreshold);
   const log = c.log || function () { };
   const bars = c.bars || FR.freshRequire(path.join(DATA, "daily_bars.js")).DAILY_BARS;
   const meta = c.meta || FR.freshRequire(path.join(DATA, "daily_bars.js")).BARS_META;
@@ -108,9 +95,16 @@ function run(ctx) {
   /* 交易日序列：以成交量最长的标的为准（v 只有 21 日，收盘有 61 日 → 用收盘日期数）
    * 注意：daily_bars 只存数值不存日期，这里用"最新日 = meta.last，往前逐日回推"的索引口径 */
   const n = Number(meta && meta.n) || 61;
-  const usable = Math.max(1, Math.min(cfg.window, n - Math.max.apply(null, cfg.horizons) - 1));
+  const maxH = Math.max.apply(null, cfg.horizons);
+  /* 可回放日上限 = `n − 最长前瞻 − 1`（原式，保留）：**每一档前瞻都留得出**。
+   *   ⚠ 2026-10-02 一度改成"用最短前瞻夹"，实测是退步（5 日那格凭空多 15 天）—— 别改回去。 */
+  const usable = Math.max(1, Math.min(cfg.window, n - maxH - 1));
   const lastIdx = n - 1;
   log("[backtest] 标的 " + stocks.length + " 只 | 收盘序列 " + n + " 日 | 可回放 " + usable + " 个交易日 | 前瞻 " + cfg.horizons.join("/") + " 日");
+  if (usable < Number(cfg.window)) {
+    log("  ⚠ 窗口按数据夹到 " + usable + " 日（要的是 " + cfg.window + " 日）：序列只有 " + n +
+      " 根，最长前瞻 " + maxH + " 日必须在窗口里留出来 —— 不然最后那些日子算不出前瞻收益，基线会被算歪");
+  }
 
   /* 第 i 日的日期：daily_bars 只存数值不存日期 → 从 meta.last 往前推（用自然日近似交易日，
    * 只要"最新日"对得上，signals_core 就能正确判断 bars 是否已含当日） */
@@ -160,15 +154,19 @@ function run(ctx) {
   Signals.ORDER.forEach(k => { sigAcc[k] = {}; sigMae[k] = {}; firings[k] = 0; cfg.horizons.forEach(h => { sigAcc[k][h] = []; sigMae[k][h] = []; }); });
   cfg.horizons.forEach(h => { baseAcc[h] = []; });
 
-  /* 逐日回放：i 从 lastIdx-usable 到 lastIdx（需要 i+h 存在才能算收益） */
+  /* 逐日回放：i 从 lastIdx-usable 到 lastIdx（需要 i+h 存在才能算收益）
+   * ★ 2026-10-02 修：**基线与信号必须分日对账** —— 原来基线判 `i+h < b.c.length`、信号判 `i+h >= b.c.length → return`，
+   *   是两句不同的判据 ⇒ 短序列票（次新/停牌久）上会出现"基线没样本、信号有样本"，超额就不是同一天的差。
+   *   现在两支都只看同一个上界 `i ≤ b.c.length − 1 − h`。 */
   for (let i = lastIdx - usable + 1; i <= lastIdx; i++) {
     for (let s = 0; s < stocks.length; s++) {
       const code = stocks[s].code;
       const b = bars[code];
       if (!b || !Array.isArray(b.c) || b.c.length <= i + 1) continue;
-      /* 基线：所有股票-日的同期收益 */
+      const pxOk = b.c[i] > 0;
+      /* 基线：所有股票-日的同期收益（每一档各自一个上界） */
       cfg.horizons.forEach(h => {
-        if (i + h < b.c.length && b.c[i] > 0) baseAcc[h].push((b.c[i + h] / b.c[i] - 1) * 100);
+        if (pxOk && i <= b.c.length - 1 - h) baseAcc[h].push((b.c[i + h] / b.c[i] - 1) * 100);
       });
       const sigs = Signals.evalForDay({
         bars: bars,
@@ -187,7 +185,7 @@ function run(ctx) {
         if (!firings[sg.key]) firings[sg.key] = 0;
         firings[sg.key]++;
         cfg.horizons.forEach(h => {
-          if (i + h >= b.c.length || !(b.c[i] > 0)) return;
+          if (!pxOk || i > b.c.length - 1 - h) return;     /* 与基线**同一句**判据 */
           sigAcc[sg.key][h].push((b.c[i + h] / b.c[i] - 1) * 100);
           sigMae[sg.key][h].push(maeOf(b.c, i, h));
         });
@@ -202,6 +200,10 @@ function run(ctx) {
   Signals.ORDER.forEach(k => {
     const t = Signals.TYPES[k];
     const row = { key: k, label: t.label, level: t.level, tip: t.tip, firings: firings[k], horizons: {}, backtestable: firings[k] > 0 || (k !== "flowIn" && k !== "flowOut") };
+    /* ★ 口径标记要先于结论算出来：结论里的"口径不可信"是从它派生的（见 verdict 的第三参）。
+     *   现在唯一的来源是 heat（snapshot 口径 = 用今天的股性给历史日打分），
+     *   将来哪一格又要披露同类口径问题，**填这里**、不要在各处再写一遍 if。 */
+    if (k === "heat") row.fwdBias = !PIT;
     cfg.horizons.forEach(h => {
       const st = statsOf(sigAcc[k][h]);
       const bs = baseline[h];
@@ -209,7 +211,7 @@ function run(ctx) {
       row.horizons[h] = {
         n: st.n, mean: st.mean, median: st.median, win: st.win, std: st.std,
         excess: (st.mean != null && bs.mean != null) ? st.mean - bs.mean : null,
-        mae: mae.mean, verdict: verdict(st, cfg.minSample)
+        mae: mae.mean, verdict: verdict(st, cfg.minSample, row.fwdBias)
       };
     });
     out.signals[k] = row;
@@ -220,12 +222,11 @@ function run(ctx) {
     out.signals.qMom.note = "回测口径已去掉「主力净流入」维度（历史无逐日资金流），只验证 质量+20日动量";
     /* ★ 股性升温：点破它的前视来源。**不许**让这一格以"有效"出现在界面上而不带这句。 */
     if (out.signals.heat) {
-      out.signals.heat.fwdBias = !PIT;
       out.signals.heat.note = PIT
         ? "股性（s30/s60）与排名已按**回放日逐日重建**（point-in-time，只用到该日及之前 K 线）"
         : "⚠ **前视偏差**：股性（s30/s60）与排名取自 character_data 的**当前快照** —— " +
-          "等于「用今天的股性给 40 天前的股价打分」。本窗口（61 根日线）**算不出** point-in-time 的 30/60 日股性，" +
-          "所以此处的均值/胜率**不能作为证据**；真 point-in-time 复核见 _heat_study.js（长历史 640 根）" +
+          "等于「用今天的股性给 " + usable + " 天前的股价打分」。本窗口（" + n + " 根日线）**算不出** point-in-time 的 30/60 日股性，" +
+          "所以此处的均值/胜率**不能作为证据**（结论一栏直接写作`口径不可信`）；真 point-in-time 复核见 _heat_study.js（长历史 640 根）" +
           "与 roadmap §一百〇六·E：该信号 1/3/5 日次日开盘池内超额 = −0.59% / −1.70% / −2.24%（负）。";
     }
   }
@@ -299,9 +300,11 @@ if (require.main === module) {
   const KNOWN = ["--export", "--horizons", "--json", "--long", "--min", "--promote", "--window", "--help", "-h"]; const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/core/backtest_core.js [--horizons a,b] [--window N] [--min N] [--long] [--promote] [--export F] [--json]"); if (_g.exit !== null) process.exit(_g.exit);
   const args = process.argv.slice(2);
   const HAS = n => args.indexOf(n) >= 0;
-  const gi = (n, d) => { const i = args.indexOf(n); return i >= 0 ? parseInt(args[i + 1], 10) : d; };
+  /* ★ 2026-10-02：数值参数闸门搬到 `backtest_report.js` 的 `cliArg`（同一个模块里还有报表）——
+   *   缺陷与判据写在那个函数的注释里：`--min abc` 原来静默变 NaN ⇒ 样本门槛整条失效。 */
+  const USAGE = "用法：node src/core/backtest_core.js [--horizons a,b] [--window N] [--min N] [--long] [--promote] [--export F] [--json]";
   const hs = (() => { const i = args.indexOf("--horizons"); return i >= 0 ? String(args[i + 1]).split(",").map(x => parseInt(x, 10)).filter(x => x > 0) : CFG.horizons; })();
-  const cfg = { horizons: hs, window: gi("--window", CFG.window), minSample: gi("--min", CFG.minSample) };
+  const cfg = { horizons: hs, window: BR.cliArg(args, "--window", CFG.window, USAGE), minSample: BR.cliArg(args, "--min", CFG.minSample, USAGE) };
   /* `--long`：改用长历史（daily_bars_long.js）并把**股性做成 point-in-time**。
    * 这是让 `heat` 那一格从"当前快照"变成真回放的唯一办法（61 根日线算不出 30/60 日股性）。
    * 取不到长历史就**如实降级**并打印一行，不假装做到了。 */
@@ -355,29 +358,8 @@ if (require.main === module) {
         : "[backtest] --long 不可用（" + ((longCtx && longCtx.error) || "未知") + "）→ 退回快照口径，heat 仍带前视，已如实标注");
     }
     if (HAS("--json")) { console.log(JSON.stringify(r, null, 1)); process.exit(0); }
-    const fmt = (v, d) => (v == null ? "—" : v.toFixed(d == null ? 2 : d));
-    console.log("\n===== 信号回测（窗口 " + r.meta.window + " 日 / 前瞻 " + r.meta.horizons.join("·") + " 日 / 标的 " + r.meta.stocks + " 只）=====");
-    console.log("基线（全部股票-日）：" + r.meta.horizons.map(h => h + "日 " + fmt(r.meta.baseline[h].mean) + "%（胜率 " + fmt(r.meta.baseline[h].win, 1) + "%，n=" + r.meta.baseline[h].n + "）").join("　｜　"));
-    console.log("");
-    const head = "信号".padEnd(12) + r.meta.horizons.map(h => (h + "日 均值/胜率/超额/样本").padEnd(24)).join("") + "结论";
-    console.log(head);
-    Signals.ORDER.forEach(k => {
-      const row = r.signals[k];
-      if (!row) return;
-      let line = (row.label + (row.note ? "*" : "") + (row.fwdBias ? "⚠前视" : "")).padEnd(12);
-      r.meta.horizons.forEach(h => {
-        const x = row.horizons[h] || {};
-        line += (fmt(x.mean) + "% / " + fmt(x.win, 0) + "% / " + (x.excess == null ? "—" : (x.excess > 0 ? "+" : "") + fmt(x.excess)) + "% / " + x.n).padEnd(24);
-      });
-      const first = row.horizons[r.meta.horizons[0]] || {};
-      console.log(line + (first.verdict || ""));
-      if (row.fwdBias) console.log("            └ " + row.note);
-    });
-    console.log("\n* 需要逐日资金流快照，历史存档不足，未参与回测");
-    console.log("判定阈值：样本 ≥" + r.meta.minSample + " 且 平均收益>0 且 胜率≥55% → 有效；胜率按 >" + r.meta.winThreshold + "% 计（粗口径，未计交易成本）");
-    console.log("局限：① heat 的股性口径 = " + r.meta.heatPit +
-      (r.meta.heatPit === "snapshot" ? "（⚠ 前视：用今天的股性给历史日打分，不可作证据；加 --long 可做真 point-in-time）" : "（真回放）") +
-      " ② 质量仍用当前评级 ③ 股票池含幸存者偏差 ④ 未计成本与滑点");
+    /* 表与脚注在 `backtest_report.js`（**唯一实现**：长度棘轮 + 口径不许分叉，见那个文件的抬头） */
+    BR.runReport(r, Signals.ORDER, msg => console.log(msg));
     if (HAS("--export")) {
       const e = exportData(DIR, { cfg: cfg });
       if (e.saved) console.log("\n→ " + e.path + "（约 " + Math.round(e.bytes / 1024) + " KB，看板「信号体检」按需加载）");

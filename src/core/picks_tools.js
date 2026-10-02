@@ -17,9 +17,9 @@
  *   **绝不 require 回 picks_core**（那会成环并静默拿到半成品 exports）。
  * ==========================================================================*/
 "use strict";
-const BT = require("./backtest_core.js");
+const BTStats = require("./backtest_stats.js");   /* ★ 统计原语是零依赖叶子：不再反向 require backtest_core（那会成加载期环） */
 const Stats = require("./picks_stats.js");
-const statsOf = BT.statsOf;
+const statsOf = BTStats.statsOf;
 const round = Stats.round, round1 = Stats.round1;   /* wfStats / verifyOut 的取整工具 */
 
 /* 注入项（由宿主 picks_core.js 提供；名字与原地一致 ⇒ 搬过来的代码一行都不用改）。 */

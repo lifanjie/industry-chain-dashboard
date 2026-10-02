@@ -38,7 +38,7 @@ const parseCount = require(path.join(ROOT, "scripts", "assert_counts.js")).parse
  *   本套件与那个工具**共用同一份** `buildFixture`/`runSuite`/`fixtureFileLists`，
  *   免得"什么算未生成口径/部署口径"在两处各写一份、然后悄悄漂开（我在 N205–N209 每轮都临时重写过一次探针）。 */
 const TSS = require(path.join(ROOT, "scripts", "three_state_survey.js"));
-const SUITES = ["test/test_cyq.js", "test/test_loop_calendar.js", "test/test_futures.js", "test/test_dashboard.js", "test/test_ai.js",
+const SUITES = ["test/test_cyq.js", "test/test_loop_calendar.js", "test/test_futures.js", "test/test_dashboard.js", "test/test_backtest.js", "test/test_ai.js",
   "test/test_dashboard_modules.js", "test/test_picks_split.js", "test/test_sectors_verify.js", "test/test_sina_flow.js", "test/test_snapshot_backoff.js", "test/test_delegation.js",
   /* ★ N312：徽章时机守卫（数据不在时逐条登记 ⇒ 三态都 7 项；它自己那两条「不比较」分支就是这么写的，这里把它钉住） */
   "test/test_badge_clock.js"];

@@ -65,6 +65,17 @@ const BACKEND = [
    * 它**只测量**，不改任何分数/名单。随包是为让服务器上也能直接跑 `node news_measure.js`。 */
   "src/server/news_measure.js",
   "src/fetch/fetch_sectors.js", "src/fetch/sectors_verify.js", "src/core/backtest_core.js", "src/server/history_export.js",
+  /* 终端报表的**按宽度排版**（全角算 2 列）：`backtest_core.js` 的 `--json` 之外的报表用它；
+   *   抽成独立模块是为了让"表头与数据行逐行列宽一致"有个**唯一实现**可被测试直接钉住
+   *   （原来用 `padEnd` 按 UTF-16 长度补 ⇒ 中文列全错位，实测 `… / 206-1.96% / …`）。 */
+  "src/core/text_width.js",
+  /* 「信号体检」的**控制台报表 + CLI 数值参数闸门**（`runReport`/`cliArg`）：2026-10-02 从
+   *   `backtest_core.js` 拆出（那边是长度棘轮热点 389 行；报表口径也只许有一份实现，
+   *   测试直接 require 它的 `runReport` 逐行比显示宽度）。 */
+  "src/core/backtest_report.js",
+  /* 统计原语（`statsOf`/`maeOf`/`verdict`）的**唯一实现**：8 个 `picks_*.js` 在模块顶层取用它，
+   *   放在 `backtest_core` 里会让 `--long` 出现加载期环（实测 14 条 Node 警告）。 */
+  "src/core/backtest_stats.js",
   "src/core/history_core.js", "src/server/history_compare.js", "src/server/history_backfill.js", "src/shared/tz.js",
   /* 盘中快照 → 收盘口径的**修复器**（`history_backfill.js` **顶层** require 它）：
    * 少它 ⇒ 存档回填这一步直接 MODULE_NOT_FOUND（`node history_backfill.js --flow-gap` 在服务器上跑不起来）。

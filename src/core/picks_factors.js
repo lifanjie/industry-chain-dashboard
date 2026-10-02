@@ -28,11 +28,11 @@
  * ==========================================================================*/
 "use strict";
 const Stats = require("./picks_stats.js");
-const BT = require("./backtest_core.js");
+const BTStats = require("./backtest_stats.js");   /* ★ 统计原语是零依赖叶子：不再反向 require backtest_core（那会成加载期环） */
 const Screen = require("./picks_screen.js");
 
 const fitOLS = Stats.fitOLS, round = Stats.round, round1 = Stats.round1, rankIC = Stats.rankIC, avgRanks = Stats.avgRanks;
-const statsOf = BT.statsOf;
+const statsOf = BTStats.statsOf;
 const SCREEN = Screen.SCREEN;
 
 /* 宿主注入（对象本身，不拷贝；函数是引用，宿主重新赋值 memo 包装也不影响这里已经拿到的那份）。 */

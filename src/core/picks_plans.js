@@ -25,10 +25,10 @@
  *   把包装后的版本换进来；`init` 是**合并式**的（只覆盖传入的键，然后校验 11 个依赖都到位）。
  * ==========================================================================*/
 "use strict";
-const BT = require("./backtest_core.js");
+const BTStats = require("./backtest_stats.js");   /* ★ 统计原语是零依赖叶子：不再反向 require backtest_core（那会成加载期环） */
 const Stats = require("./picks_stats.js");
 
-const statsOf = BT.statsOf;
+const statsOf = BTStats.statsOf;
 const round = Stats.round, round1 = Stats.round1;
 
 /* 11 个注入项（由宿主 `picks_core.js` 提供；名字与原地一致 ⇒ 搬过来的代码一行都不用改）。 */

@@ -17,13 +17,13 @@
  *   **再 init 一次**）。这是「两阶段注入」的第三个应用点（前两个见 §五·5.2 与 §十）。
  * ==========================================================================*/
 "use strict";
-const BT = require("./backtest_core.js");
+const BTStats = require("./backtest_stats.js");   /* ★ 统计原语是零依赖叶子：不再反向 require backtest_core（那会成加载期环） */
 const Stats = require("./picks_stats.js");
 const Engine = require("./picks_engine.js");
 const Factors = require("./picks_factors.js");
 const Screen = require("./picks_screen.js");
 const Admit = require("./picks_admit.js");
-const statsOf = BT.statsOf, verdict = BT.verdict;
+const statsOf = BTStats.statsOf, verdict = BTStats.verdict;
 const round = Stats.round, round1 = Stats.round1, volumeStates = Stats.volumeStates, avgRanks = Stats.avgRanks;
 const panelDays = Engine.panelDays, profileOf = Engine.profileOf, selectTop = Engine.selectTop, varKey = Engine.varKey;
 const IC_FACTORS = Factors.IC_FACTORS;

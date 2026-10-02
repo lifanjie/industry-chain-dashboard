@@ -19,10 +19,10 @@
  * ==========================================================================*/
 "use strict";
 const Signals = require("./signals_core.js");
-const BT = require("./backtest_core.js");
+const BTStats = require("./backtest_stats.js");   /* ★ 统计原语是零依赖叶子：不再反向 require backtest_core（那会成加载期环） */
 const Stats = require("./picks_stats.js");
 const Screen = require("./picks_screen.js");
-const statsOf = BT.statsOf;
+const statsOf = BTStats.statsOf;
 const maAt = Stats.maAt, chgNAt = Stats.chgNAt, round = Stats.round, round1 = Stats.round1;
 const chainStrengthAt = Screen.chainStrengthAt;
 

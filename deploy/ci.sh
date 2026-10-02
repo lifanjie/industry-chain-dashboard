@@ -87,6 +87,7 @@ run "结构体检"          node scripts/structure_audit.js --check
 
 if [ "$FAST" = "0" ]; then
   run "看板套件"        node test/test_dashboard.js
+  run "信号体检套件"    node test/test_backtest.js
   run "推送弹窗接线"    node test/test_push_ui.js
   run "看板模块套件"    node test/test_dashboard_modules.js
   run "新鲜度外审"      node test/test_freshness_guard.js

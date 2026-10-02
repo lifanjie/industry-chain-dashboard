@@ -21,7 +21,10 @@ const fs = require("fs"), path = require("path");
  * 读的是仓库根、找不到文件、于是每个 loader 都走 catch 分支返回空（P4 之前的真实事故）。 */
 const DIR = require("../../data_root.js").DATA;
 const freshRequire = require("../shared/fresh_require.js").freshRequire;   /* 同进程"先写后读"必须走它 */
-const BT = require("./backtest_core.js");                                  /* loadGrades 读质量等级 */
+/* ★ 2026-10-02：`loadGrades` 里的 backtest_core 改成**运行期懒 require** —— 顶层 require 会让
+ *   `backtest_core --long`（它注入 picks_core）形成加载期环，Node 打出十几条 circular dependency 警告。 */
+let _BT = null;
+const backtestCore = () => (_BT || (_BT = require("./backtest_core.js")));
 const Stats = require("./picks_stats.js");                                 /* buildCtx 的 volumeStates */
 const Gates = require("./picks_gates.js");                                 /* buildCtx 的 hasOHLC */
 const volumeStates = Stats.volumeStates, hasOHLC = Gates.hasOHLC;
@@ -75,7 +78,7 @@ function loadStocks(dir) {
   } catch (e) { return []; }
 }
 function loadGrades(dir) {
-  try { return BT.loadGrades(); } catch (e) { return {}; }
+  try { return backtestCore().loadGrades(); } catch (e) { return {}; }
 }
 /* 财务原始记录：point-in-time 分级要用到中报公告日 nd，光有等级不够。
  * fin_data.js 是 `module.exports = FIN`（直接导出对象），不是 {FIN}，两种形状都兼容。 */

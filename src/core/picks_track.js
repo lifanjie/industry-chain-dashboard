@@ -17,7 +17,7 @@
  * ★ 依赖注入（2 项）：`CFG`（对象本身）· `profileOf`（引擎的口径表，留在 core）。
  * ==========================================================================*/
 "use strict";
-const BT = require("./backtest_core.js");
+const BTStats = require("./backtest_stats.js");   /* ★ 统计原语是零依赖叶子：不再反向 require backtest_core（那会成加载期环） */
 const Stats = require("./picks_stats.js");
 const Gates = require("./picks_gates.js");
 /* 出包时补入场可行性标记：日志**逐日写入**、历史行不会被回放重写 ⇒ 只能在**服务时**算（否则老行永远没有它）。
@@ -29,7 +29,7 @@ function enrichRisk(picks, dayDate, ctx) {
     return r ? Object.assign({}, p, { entryRisk: r }) : p;
   });
 }
-const statsOf = BT.statsOf, maeOf = BT.maeOf, verdict = BT.verdict;
+const statsOf = BTStats.statsOf, maeOf = BTStats.maeOf, verdict = BTStats.verdict;
 const round = Stats.round;
 const Tools = require("./picks_tools.js");
 const verifyOut = Tools.verifyOut;   /* 验证输出 → 界面用的舍入版（模块间直接 require，不成环） */

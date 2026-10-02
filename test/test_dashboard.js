@@ -288,6 +288,9 @@ section("1b. 安全响应头（A2）与后端只绑内网（A1）");
     /* ★ 跨目录闭包（2026-09-27）：只认「./」时所有 `../` 依赖连同下游全部隐形 ⇒ `src/shared/trading_days.js` 一直在包外，
      *   而消费方是**顶层 require** ⇒ 服务器上一跑就 MODULE_NOT_FOUND。判据取下界：闭包只随拆分变大（实测 58 → 62）。 */
     let pdOut = ""; try { pdOut = execFileSync(process.execPath, ["tools/pack_deploy.js", "--check"], { cwd: DIR, encoding: "utf8" }); } catch (e) { pdOut = String(e.stdout || "") + String(e.message || ""); }
+    /* ★ 2026-10-02：判据从 `indexOf("后端依赖") < 0` 改成 `indexOf("未登记进 BACKEND") < 0` ——
+     *   提示行「后端依赖但未登记进 BACKEND」里**本来就含**「后端依赖」四个字 ⇒ 旧写法一见提示就红，
+     *   而它想拦的是"有模块没登记"。 */
     chk("★ 打包器：闭包认跨目录「../」（下界 62，只认「./」时掉到 58）· 后端依赖无未登记项 · 动态 require 无未登记项 · 收盘链产物无未登记项", pdOut.indexOf("未登记进 BACKEND") < 0 && pdOut.indexOf("动态 require") < 0 && pdOut.indexOf("收盘链产物未登记") < 0 && Number((/后端依赖闭包 (\d+) 个模块/.exec(pdOut) || [])[1] || 0) >= 62, "闭包数见 --check 输出");
   })();
   chk("deploy.md 写明 HOST 未设会监听 0.0.0.0", /HOST.*0\.0\.0\.0|0\.0\.0\.0.*HOST/s.test(fs.readFileSync(path.join(DIR, "docs", "deploy.md"), "utf8")));
@@ -1731,74 +1734,10 @@ section("8h. 持仓决策视图（入选理由 / 链强弱 / 止损目标 / 同�
   chk("服务端持仓接口保留 target 字段", /target:\s*n\(x\.target\)/.test(fs.readFileSync(path.join(DIR, "src", "server", "positions_store.js"), "utf8")));
 }
 
-/* ================= 8i. 信号回测（backtest_core + 体检面板） ================= */
-section("8i. 信号回测（回放口径 / 统计 / 体检面板）");
-{
-  const BT = require(path.join(DIR, "src", "core", "backtest_core.js"));
-  const SG9 = require(path.join(DIR, "src", "core", "signals_core.js"));
-  /* 统计函数：已知输入 → 已知输出 */
-  const st = BT.statsOf([1, -1, 2, -2, 0]);
-  chk("统计：均值/中位/胜率口径可算", Math.abs(st.mean - 0) < 1e-9 && st.median === 0 && Math.abs(st.win - 40) < 1e-9, JSON.stringify({ mean: st.mean, median: st.median, win: st.win }));
-  chk("统计：空数组返回 n=0（不抛错）", BT.statsOf([]).n === 0 && BT.statsOf([null, undefined, NaN]).n === 0);
-  chk("胜率口径：>0.5% 才算有效上涨", Math.abs(BT.statsOf([0.4, 0.6]).win - 50) < 1e-9, BT.statsOf([0.4, 0.6]).win + "%");
-  const mae = BT.maeOf([10, 11, 9, 12, 10], 0, 4);
-  chk("最大不利偏移(MAE)：取区间最深浮亏", Math.abs(mae - (-10)) < 1e-9, mae + "%");
-  chk("结论判定：样本不足优先于收益", BT.verdict({ n: 5, mean: 99, win: 99 }, 20) === "样本不足");
-  chk("结论判定：均值>0 且胜率≥55 → 有效", BT.verdict({ n: 100, mean: 2, win: 60 }, 20) === "有效");
-  chk("结论判定：均值<0 → 未见优势", BT.verdict({ n: 100, mean: -1, win: 40 }, 20) === "未见优势");
-  /* ★ N205：`BT.run()` 默认从**数据根**读 `daily_bars.js` / `character_data.js` —— 全新 clone 与
-   *   部署包都没有这两份 ⇒ 原来会在这里抛 ENOENT **把整个套件打死**（后面的小节一条都跑不到）。
-   *   改成：先看这两份在不在，缺了就把下面这几条按「判不了」**登记**（项数两种状态一致），
-   *   并且**不用 `try/catch` 兜底** —— 数据齐全时真跑出错仍必须是红。 */
-  const btDeps = ["daily_bars.js", "character_data.js", "fin_data.js", "h1_data.js"].filter(f => !fs.existsSync(path.join(DATA, f)));
-  const r = btDeps.length ? null : BT.run({ cfg: { horizons: [5, 10], window: 20 }, log: () => { } });
-  const btNF2 = btDeps.length ? ("缺 " + btDeps.join(" / ") + "（本地未生成）⇒ 判不了（★ N205：登记站点）") : "";
-  const ifR = fn => !r || fn();
-  chk("回测可运行并有基线样本", ifR(() => r.meta.baseline["5"].n > 5000 && r.meta.baseline["10"].n > 5000), r ? ("5日 n=" + r.meta.baseline["5"].n) : btNF2);
-  chk("回测信号结构完整（4 类都有 buckets）", ifR(() => SG9.ORDER.every(k => r.signals[k] && typeof r.signals[k].horizons["5"].n === "number")), btNF2);
-  chk("资金流类信号明确标注未参与回测", ifR(() => /未参与回测/.test(r.signals.flowIn.note || "") && r.signals.flowIn.firings === 0), btNF2);
-  chk("质量动量标注回测口径去掉资金流", ifR(() => /去掉/.test(r.signals.qMom.note || "")), btNF2);
-  chk("回测里股性/质量类信号有触发（不再因口径问题恒为 0）", ifR(() => (r.signals.heat.firings + r.signals.qMom.firings) > 0), r ? ("heat=" + r.signals.heat.firings + " qMom=" + r.signals.qMom.firings) : btNF2);
-  chk("放量新高在回测里可触发（成交量切片对齐）", ifR(() => r.signals.volBreak.firings > 0), r ? (r.signals.volBreak.firings + " 次") : btNF2);
-  chk("超额 = 信号均值 − 基线均值", ifR(() => {
-    const row = r.signals.heat, h = "5";
-    const b = r.meta.baseline[h].mean;
-    if (row.horizons[h].n === 0 || row.horizons[h].mean == null) return true;
-    return Math.abs(row.horizons[h].excess - (row.horizons[h].mean - b)) < 1e-6;
-  }), btNF2);
-  chk("回测结论都在允许取值内", ifR(() => SG9.ORDER.every(k => ["有效", "偏正但胜率一般", "未见优势", "样本不足", "无样本"].indexOf(r.signals[k].horizons["5"].verdict) >= 0)), btNF2);
-  /* 体检面板渲染（真实渲染函数 + 真实数据包） */
-  const srcBt = ["backtestHtml"].map(n => {
-    const mm = DASH_SRC.match(new RegExp("function " + n + "\\([^)]*\\)\\s*\\{[\\s\\S]*?\\n\\}", "m"));
-    if (!mm) throw new Error("看板中找不到 " + n);
-    return mm[0];
-  }).join("\n");
-  const btHtml = new Function("Signals", "esc", srcBt + "; return backtestHtml; ")(SG9, esc);
-  let PACK = null;
-  try { PACK = require(path.join(DATA, "backtest_data.js")).BACKTEST; } catch (e) { }
-  chk("回测数据包可解析（backtest_data.js）", !!(PACK && PACK.meta && PACK.signals) || !PACK, PACK ? ("窗口 " + PACK.meta.window + " 日 / " + Object.keys(PACK.signals).length + " 类信号") : "未生成（部署包**不带** `backtest_data.js` ⇒ 服务器首次跑回测后才有；★ N183：登记站点，不是失败）");
-  /* ★ N184：这 5 条原来包在 `if (PACK)` 里 ⇒ 部署包**不带** `backtest_data.js` 时它们整段消失（实测全新部署口径
-   *   585 vs 真数据 590，差的就是这 5 条）。改成登记站点：判不了也占位，理由写进消息。 */
-  const ph = PACK ? btHtml(PACK) : "";
-  const btNF = "回测数据包未生成（部署包**不带** `backtest_data.js` ⇒ 服务器首次跑回测后才有）⇒ 判不了（★ N184：登记站点）";
-  chk("面板含基线行（没有基准的胜率无意义）", !PACK || (/基准/.test(ph) && /全部股票-日/.test(ph)), PACK ? "" : btNF);
-  /* ★ 2026-09-25：局限说明改成按**股性口径**分支表述（snapshot = 前视 / point-in-time = 真回放），
-   *   所以断言的对象从"固定那句话"改成"四类局限都必须出现 + 必须写明当前口径 + 必须给出真复核值"。 */
-  chk("面板含四条局限说明，且写明股性口径与真 point-in-time 复核值",
-    !PACK || (/前视|逐日重建/.test(ph) && /幸存者偏差/.test(ph) && /未计交易成本/.test(ph) && /没有回测/.test(ph) &&
-    /股性口径/.test(ph) && /snapshot|point-in-time/.test(ph) &&
-    (/61 根日线窗口算不出/.test(ph) || /逐日重建/.test(ph)) && /−0\.59%/.test(ph)),
-    PACK ? ("含 heatPit=" + ((PACK.meta && PACK.meta.heatPit) || "—")) : btNF);
-  chk("面板逐类列出信号与结论", !PACK || SG9.ORDER.every(k => ph.indexOf(SG9.TYPES[k].label) > 0), PACK ? "" : btNF);
-  chk("面板不出现 undefined/NaN", !PACK || !/undefined|NaN/.test(ph), PACK ? "" : btNF);
-  chk("无样本的类别显示'无样本'", !PACK || ph.indexOf("无样本") > 0, PACK ? "" : btNF);
-  /* 懒加载 URL 必须**不带** `?_=` 时间戳：URL 每次都变会让 ETag/304 永不命中，
-   * backtest_data.js / sectors_data.js / history_recent.js 每开一次模态就整份重传。 */
-  chk("看板已接入体检入口与懒加载（且 URL 不带时间戳）",
-    /id="btBtn"/.test(html) && /s\.src = "backtest_data\.js"/.test(html) && !/backtest_data\.js\?_=/.test(html) && /id="btMask"/.test(html));
-  chk("服务端收盘后会刷新回测数据包", chainHas("backtest"));
-  chk("回测数据包走 network-first（每日刷新）", /backtest_data\.js/.test(fs.readFileSync(PUB("sw.js"), "utf8")));
-}
+/* ================= 8i. 信号回测（backtest_core + 体检面板） =================
+ * ★ 2026-10-02：整节**搬进 `test/test_backtest.js`**（长度棘轮：本文件是 3145 行的热点，只许拆分）——
+ *   信号体检是 `backtest_core`/`backtest_report`/`text_width`/面板四件东西的联合契约，
+ *   跟"看板静态一致性"不是一件事。那里的 §1–§4 覆盖统计、回放口径、数据包/面板、CLI 契约。 */
 
 /* ================= 8j. 资金纵深 / 多端同步 / 备份 ================= */
 section("8j. 资金纵深（板块·两融·温度计）+ 多端同步 + 备份");

@@ -1052,3 +1052,60 @@ alerts 步有一个 **300s 评估节流**（`ALERT_MIN_GAP_SEC`，`alerts_server
 ② 本次只覆盖**短文案**（说明文字/列头/空表/术语），`🔬 研究区` 里那些**纯技术标签**（`aligned` / `rank-IC` / 变量名那一类）**未动**，
 用户若觉得那片更费解，应另开一轮（那里的读者是复核者，不是日常使用者）；
 ③ `picks_view.js` 约 **2150 行**，远超新文件硬上限 800（靠基线容差活着）—— 真要长期加内容还是得拆模块，属结构活、不在本轮口径内。
+
+## 五百七十二、「🧪 信号体检（历史回放）」功能体检：四个真缺陷 + 一件结构活（2026-10-02）
+
+**口径**：本轮只做**测试 + 修复 + 完善**，不加新功能、不动方法学（阈值/规则一律没碰）。
+观测起点是 `node scripts/loop.js --once --dry`（7 条诊断、blocker 0）与 `npm run loop:status`（63 轮台账），
+工作区干净（HEAD `3f7667f`）后才动代码。
+
+**① 观测到的四个真缺陷**（都是实测复现，不是读代码猜的）：
+
+| # | 缺陷 | 实测证据（修改前） | 修法 |
+|---|---|---|---|
+| 1 | **基线与信号的"这一格有前瞻吗"不是同一句判据**：基线判 `i+h < b.c.length`、信号判 `i+h >= b.c.length → return`，而 `b.c.length` 是**各票自己的序列长度** ⇒ 短序列票（次新/停牌久）上某个 (日, 档) 会"基线没样本、信号有样本"，超额就不是同一天里算的差 | 真数据（941 只 / 61 日）：20 日档基线 `n=18800` 对信号侧 8198，同一个"可回放 40 日"窗口两支并不对账 | 两支改用**同一个上界** `i ≤ b.c.length − 1 − h`（`backtest_core.js` 逐日回放） |
+| 2 | **`--min abc` / `--window abc` 静默变 NaN**：`parseInt` 冒泡成 NaN，既不报错也不退 2，照跑，末尾印「样本 ≥NaN」；而 `n < NaN` **恒 false** ⇒ **每一格都跳过"样本不足"**（小样本被当成有效） | `node src/core/backtest_core.js --min abc` → 报告末行「样本 ≥NaN」、退出码 0 | 新 `cliArg()`（`backtest_report.js`）：给了标志就必须**正整数**，否则跑回测之前退 **2** 并点名是哪一条 |
+| 3 | **前视行的结论"两个说法"**：只有**面板**把 snapshot 口径的股性升温翻译成"口径不可信"，`--json` / 控制台 / 导出包那格照样写"**有效**" | `--min 5` 让样本过门槛时：`--json` 里 `heat.verdict="有效"`，面板同一格渲染"口径不可信" | `verdict(st, min, bias)` 增加第三参，`bias=true ⇒ "口径不可信"`（**优先于一切数字结论**）；CLI/JSON/导出包/面板四路同词 |
+| 4 | **终端表格按 UTF-16 长度对齐**：`padEnd(24)` 给中文列只摆了 23 列，而数据格 27 列 ⇒ 表头与每一行错位、列与列粘在一起 | 实测打印出 `… / 206-1.96% / 87…`（两个数字粘成一个） | 宽度算法抽成 `text_width.js`（全角计 2 列），列宽由表头与全部单元格取最大；**结论列也补齐再 `trimEnd`** |
+
+**② 一件结构活（被门禁逼出来的，不是我想重构）**：`src/core/backtest_core.js` 与 `test/test_dashboard.js`
+**都在长度棘轮上**（基线 389 / 3145 行，只许拆分、不许加长）——上面四条一修，两个文件当场双双爆基线。
+于是分两步拆（每一步都单独过门）：
+- `text_width.js`（宽度排版）+ `backtest_report.js`（控制台报表 + `cliArg`）：`backtest_core.js` **389 → 373 行**；
+- 整节 8i 搬成 **`test/test_backtest.js`**（§1 统计 / §2 回放口径 / §3 数据包与面板 / §4 CLI 契约）：
+  `test_dashboard.js` **3145 → 3046 行**、**518 项**；新套件 **39 项**，已进 `npm run check` 与 `deploy/ci.sh`、
+  并登记进 `test_data_state_counts.js`（三态都是 39 项，实测）。
+
+**③ 顺手拆掉的加载期环**：`backtest_core --long`（它注入 `picks_core` 拿长历史）会形成
+`backtest_core → picks_core → picks_* → backtest_core` 的加载期环 —— **8 个 `picks_*.js` 在模块顶层
+`const statsOf = BT.statsOf`**，Node 打出 **14 条** `Accessing non-existent property … inside circular dependency`。
+修法：`statsOf`/`maeOf`/`verdict` 抽成**零依赖叶子** `backtest_stats.js`（`winThreshold` 由
+`Stats.setWinThreshold()` 注入，避免抄成常量后静默分叉），8 个消费方改指它，`picks_load.loadGrades`
+里的 `backtest_core` 改**运行期懒 require**。
+**判据**：`--long` 跑完 stderr 的 `circular dependency` 行数 **14 → 0**、退出码 **0**。
+
+**④ 判据命令与实测数字**（本机 2026-10-02）：
+
+```bash
+node scripts/loop.js --once --dry        # 起点观测：7 条诊断 / blocker 0（退出码 0）
+node src/core/backtest_core.js           # 可回放 40 日 / 941 只；表头与数据行逐列对齐
+node src/core/backtest_core.js --min abc # → 退出码 2 + 点名 --min（修前：照跑、印「样本 ≥NaN」）
+node src/core/backtest_core.js --long --horizons 5 --min 5   # 退出码 0、circular 警告 0 条
+node test/test_backtest.js               # 39 项全绿（含逐档对账 / 短序列票 / 报表逐行等宽）
+node test/test_dashboard.js              # 518 项全绿
+node test/test_picks.js --fast           # 292 项通过（统计原语搬家后选股链没动）
+npm run check                            # exit 0（34 个套件；lint 6 条规则全绿）
+```
+
+**⑤ 两处棘轮基线的收紧（已问过用户，且都是"只升不降"方向）**：
+`constraints` 断言站点 **581 → 591**、`assert_counts` 运行期项数 **542 → 556**（净增 10 / 14）；
+`AGENTS.md` 的运行模块数 **110 → 113**（新 3 个 `src/core` 模块）。
+⚠ 该守卫按**逐文件**比，表达不了"整套件搬家"这种合法拆分（`test_dashboard` 单文件必然下降），
+所以两条 `--update` 都带了文档化的 `ALLOW_GATE_WEAKEN=1`，理由逐字写进基线文件的 `reason` 里 ——
+**总数是上升的，不是删断言**。
+
+**⑥ 已知、本轮有意不修的两件**：
+① `verdict` 的"样本不足"门槛（默认 20）会不会太小、以及 `firings`（评估次数）与各档 `n`（有前瞻收益的样本数）
+   在最末几档前瞻上不等 —— 那是**口径选择**，属方法学，先留证；
+② `--long` 的 `picks_core` 注入仍靠 `BACKTEST_PICKS` 环境变量（成环风险已消，但"要人手写环境变量"这件事没变）；
+   改成正式入口属接口变更，等有人真要用再说。

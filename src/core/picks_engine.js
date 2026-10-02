@@ -19,14 +19,14 @@
  * ==========================================================================*/
 "use strict";
 const Signals = require("./signals_core.js");
-const BT = require("./backtest_core.js");
+const BTStats = require("./backtest_stats.js");   /* ★ 统计原语是零依赖叶子：不再反向 require backtest_core（那会成加载期环） */
 const Stats = require("./picks_stats.js");
 const Admit = require("./picks_admit.js");
 const Gates = require("./picks_gates.js");
 const Screen = require("./picks_screen.js");
 const Factors = require("./picks_factors.js");
 const Track = require("./picks_track.js");
-const statsOf = BT.statsOf;
+const statsOf = BTStats.statsOf;
 const lerpScore = Stats.lerpScore, round1 = Stats.round1, round2 = Stats.round2, maAt = Stats.maAt;
 const autoRoute = Admit.autoRoute, segFor = Admit.segFor, midAdmission = Admit.midAdmission,
   suggestWeights = Admit.suggestWeights, chainFamilyOf = Admit.chainFamilyOf;
