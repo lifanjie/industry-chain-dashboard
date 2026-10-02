@@ -1265,4 +1265,17 @@ node tools/news_agent_run.js --state      # 跑过几次 / 成功几次 / 累计
 （放在已注册的共用视图 `news_feed_view.js` 里 —— 桌面与手机同一份实现，避免口径分叉）；
 ③b 只修浮层可见性与关闭路径，**不**去动那四个面板各自的内容。
 
+**⑧ 运行期项数棘轮：本轮当场收紧（★ 用户点头后才跑，红线要求）**。`npm run check` 末位的 `assert_counts`
+在报告里挂了一句「棘轮偏松：`test_news_feed.js` 86→123，可跑 `assert-counts:update` 收紧」——
+按红线（`assert-counts --update` 属"改门禁基线"）**先问人**，用户选「收紧」后才执行
+`node scripts/assert_counts.js --update --reason=…`。基线 `scripts/assert_counts.json` 的 diff **只有 6 处**：
+`test_news_feed 86→123`（本轮 §8 的 37 条守卫）· `test_dashboard 518→520`（移动端浮层可见性 2 条）·
+`test_data_state_counts 29→30`（存量漂移）· **补登记 `test_boot_timers = 23`**（它此前**根本没进这张表** ⇒
+掉项数也不会红，属顺带补上的盲区）· updatedAt / reason。**全部是增加或新增，没有一处被调低**
+（脚本自己拒绝记低：有套件没跑通、或会让棘轮变松，都会直接 `✗ 拒绝更新基线` 并退 1；本次两次执行都 exit 0）。
+为什么敢记 123 / 520：`test_data_state_counts.js` 的三态普查里这两个数在「本机 / 未生成口径 / 部署口径」
+**各态同值**（123/123/123、520/520/520）⇒ 收紧不会造成"数据态假红"。收紧后 `npm run check` 复跑 **exit 0**。
+另两条按用户选择**保持默认关闭、本轮未碰**：`--allow-push`（会让收盘链 alerts 真推送）与
+`--allow-baseline-update`（会让环路自动写门禁基线）。
+
 
