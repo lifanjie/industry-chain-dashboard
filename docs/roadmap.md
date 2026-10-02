@@ -1203,3 +1203,16 @@ npm run check                                 # exit 0，见下
 ⚠ 本轮观测到 **8008 的服务已停**（`loop --dry` 的 `服务 已停`；`Get-Process node` 为空）⇒ 抓取计时器与
 `/api/ai/news-feed` 都还**没有**在生产里跑过；服务由用户自行重启（§⑧①）。
 
+**⑪ 服务起来之后的端到端复核（同日 14:35–14:45，用户改为让 agent 起）**：
+`npm start`（受管后台作业）⇒ 启动日志里 **`[news-feed] 已启用：每 10 分钟抓一次消息面…`**，
+随后第一轮即接线成功：**`[news-feed] 取回 40 条 · 命中标的 0 条 / 0 只 · 写入新增 0`** +
+**`[news-feed] 提醒跳过：消息面联动提醒未开启（ALERT_NEWS=1 才推）`**（默认关这条**在真进程里验证了**）。
+台账 `data/news_feed.json` **三轮**：14:31:14（CLI 那次）· **14:35:20**（启动补算）· **14:45:12**（计时器第二次）
+⇒ **10 分钟节拍真的在重复**（不是只跑一次）。带会话访问：
+`/api/ai/news-feed` **200**（JSON：`rounds:3` · `sources:["金十数据"]` · `skippedN:40` · `cls:"未配置 NEWS_FEED_CLS…"`）·
+`/news_feed_view.js` **200 `text/javascript` 5596 字节**（含 `NewsFeedView` 与 `function render`）· `/api/health` **200**；
+匿名三者都 401（**在鉴权守卫之后，与既有 `/api/*` 同一处理** —— 不是 404）。
+`npm start` 那轮顺带记下两条既有事实（与本轮改动无关）：东财连续 6 批连接层失败 ⇒ 快照按**既有** `upstream_backoff` 止损、
+降级腾讯补回 **941/941**；期货日线归档 45 品种 × 250 根落盘。
+`node scripts/loop.js --once --dry` 复核：工作区干净 · 探针全绿 · **服务 起于 06:35Z（fresh，`server.stale` 消失）** · 退出码 0。
+
