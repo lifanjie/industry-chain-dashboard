@@ -1405,3 +1405,61 @@ node tools/news_agent_run.js --state      # 跑过几次 / 成功几次 / 累计
 `lbHeight` 不区分"一字板/换手板"，也不回溯历史（只给**当天**的连板高度）；概念端不做流出榜之外的新排行。
 
 
+## 五百八十六、消息面推送体系：本机分析 → 阿里云生产（设计 + 修掉静默假成功 + 端到端实测到本地；生产卡在两处要你定）（2026-10-03）
+
+**① 需求**（用户原话）：「我在阿里云也部署了产业链每日监控看板的生产环境，地址是
+`https://lifanjie.cn/storage_dashboard.html`，我希望能把消息面分析数据推送到生产环境，帮我设计一套完整的体系，
+可以用本电脑的 deepseek-harness，同时更新本地测试环境和阿里云生产环境。」
+
+**② 先观测（三条都是实测，不是推断）**
+- **域名指向的生产 IP 变了**：`lifanjie.cn` 现在解析到 **47.116.72.228**（持有 `lifanjie.cn` 的有效 DigiCert DV 证书，
+  2026-09-15 签发 / 2027-03-16 到期；`/api/health` 匿名 401 ⇒ 服务在跑、且装了鉴权）；
+  而 `~/.ssh/known_hosts` 里那条是 **43.142.51.236（旧 IP）**——`ssh` 到它立刻报
+  `REMOTE HOST IDENTIFICATION HAS CHANGED`（三把 host key 全不同）⇒ **那条记录已不是这台机器，别用**。
+- **本机对生产没有 SSH 授权**：`ssh -o BatchMode=yes root@47.116.72.228` ⇒ `Permission denied (publickey,…)`
+  （本机 `id_rsa.pub` 不在生产的 `authorized_keys`）。→ 生产**代码**更新这条通道目前不通。
+- **既有的推送脚本是个静默假成功**：`scripts/push_news.js` 读的是项目根下的 `ai_news.json`
+  （P4 之前的老位置），而数据早就在 `data/` ⇒ 它**永远读到 0 条**、打印「本地 ai_news.json 无消息面，跳过」
+  并 **exit 0**（实测复现）。"今天没推送"与"推送坏了"完全分不开 —— 这正是本轮的核心修复。
+
+**③ 修好并补全的（`scripts/push_news.js` 重写，四条纪律都带判据）**
+1. **数据根唯一来源** = `data_root.DATA`；**读不到文件 = 错误（exit 1）**，与"文件在但 0 条"严格区分；
+   去掉"回退读项目根那份凭证"的死代码 —— ⚠ 那行**当场被 lint 规则①抓住**
+   （`✗ scripts/push_news.js:46 通过 ROOT 访问项目根的数据文件`），连注释里写那个形状也会被抓（已改写措辞）。
+2. **幂等**：去重键与 `ai_api.addNews` **逐字同源**（`code|date|标题前 80 字`），单次请求 ≤200 条（服务端 413 硬限）⇒ 自动分批。
+3. **复核才算成功**：推完**再 GET `/api/ai/news`** 逐条对指纹，缺一条即 exit 1（"HTTP 200 / 退出码 0"都不是判据）。
+4. **留证**：每轮写 `<数据根>/news_push_log.json`（原子换名、上限 200 轮、砍最早）。
+   另修一个**退出码缺陷**：`process.exit()` 在还有 undici keep-alive 句柄时会撞 libuv
+   `Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)` ⇒ 失败那轮退出码成了 `-1073740791` 而不是 1；
+   现在改 `process.exitCode`（退出码确定）。顺带支持 `--since=…` / `--since …` 两种写法与 `--json`。
+
+**④ 守卫**：新增 `test/test_push_news.js`（**33 项，全离线**：注入 fetch + 真 spawn CLI）——
+数据根读取（含"读不到必须退 1"的负向钉子，**就是本轮修掉的假成功**）· 与 `ai_api` 对拍幂等键 ·
+`--since`/差集 · 登录失败**只试一次**（避免 IP 锁）· 450 条 ⇒ 3 批 · 写失败（413）如实报 ·
+**复核不一致必须失败** · 台账原子写 + 上限 · CLI 退出码（`--help`=0 / 未知=2 / 读不到=1 / dry=0）·
+`--dry` 不打印密码。登记进 `package.json` 的 `check` / `test:all` / `test:news` 与 `deploy/ci.sh`。
+
+**⑤ 实测（可复核的读数）**
+- 本机只读：`node scripts/push_news.js --dry` ⇒ `data/ai_news.json` **65 条**（2026-09-16 ~ 10-02；
+  policy 6 · industry 16 · news 31 · announcement 10 · research 2）。
+- **端到端（打到本机看板 = 测试环境）**：`DSH_PUSH_PASS=… node scripts/push_news.js --base http://127.0.0.1:8008 --name admin`
+  ⇒ 登录 ✓ · 读前 65 · 写入 1 批（**幂等跳过 65**，本机本来就有）· 读后 65 · **复核全部指纹都能读回** ·
+  **exit 0** · 台账第 2 轮。这条证明整条链路（登录/分批/复核/台账）是通的。
+- **生产**：`node scripts/push_news.js` ⇒ `HTTP 401 用户名或密码错误（还可尝试 4 次）` ——
+  `_push_cred.json` 里的口令在生产上被拒（**脚本故意不重试**：5 次锁 5 分钟，而本机出口 IP 与你浏览器同一个）。
+
+**⑥ 体系文档**：`docs/消息面推送体系.md`（数据流图 · 组件与唯一实现表 · 四条纪律与其判据 · 用法与退出码表 ·
+凭证与"登录失败不重试"的理由 · 日常怎么跑（含 23:30 计划任务建议）· **两端更新的完整流程** · 验收判据表 · 卡点清单）。
+
+**⑦ 待你定（两处，都是"要凭据/要授权"的闸门，不是能力问题）**
+1. **生产口令**：更新 `archive/dev-out/dev-json/_push_cred.json` 的 `pass`（或临时设 `DSH_PUSH_PASS`）⇒ 我立刻重跑，
+   预期把本机 65 条推上去、生产条数 N → N+k、复核缺 0 条。
+2. **生产代码更新通道**（要更新的是**代码**；`node tools/pack_deploy.js --slim` 已产出 `dist/dashboard-deploy.zip`：
+   231 文件 / 4.59MB，含隐私排除校验）：
+   ① 给 SSH 授权（把本机 `~/.ssh/id_rsa.pub` 加进生产 `authorized_keys`）⇒ 我 scp + `systemctl restart dashboard`；
+   ② 你自己跑我给的两条命令；③ 授权我 `git push` 到 gitee（**本会话红线，未获授权前不做**）让生产 `git pull`。
+
+**⑧ 未做（有意）**：不在生产上跑 Agent/抓取（分工：本机分析、生产接收与展示）；不自动挂计划任务
+（要用户点头；命令已写进体系文档）；不动生产 nginx/systemd 配置；不改任何记分卡/榜单（消息面仍是 E0 并列层）。
+
+

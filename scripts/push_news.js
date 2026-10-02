@@ -1,93 +1,279 @@
 #!/usr/bin/env node
 /* =============================================================================
- * push_news.js — 把本地 ai_news.json 的消息面推送到生产看板（lifanjie.cn）
+ * push_news.js — 把**本机分析出来的消息面**推送到生产看板（lifanjie.cn）
  *
- * 为什么不用 scp：DSH 在本机沙箱里到生产服务器的 22 端口不通，但 HTTPS(443) 通。
- * 生产服务器本来就有写接口 `POST /api/ai/news`（ai_api.addNews，幂等去重），
- * 所以走 HTTP 最省事：登录拿会话 Cookie → 带着 Cookie POST 消息面。
+ * ---------- 它在整条链路里的位置 ----------
+ *   本机 DSH Agent 分析（`tools/news_agent.js --queue/--push`、夜间队列、金十/财联社自动抓取）
+ *     → 本机 `data/ai_news.json`（唯一写入实现仍是 `ai_api.addNews`）
+ *     → **本文件**（HTTPS）→ 生产 `POST /api/ai/news`（同一份 `ai_api.addNews`，幂等 upsert）
+ *     → 生产看板「📰 消息面」；生产 23:00 的 `news_archive` 会把它们冻结成逐日存档。
+ *   为什么走 HTTP 而不是 scp：生产只开 443（nginx 反代到 127.0.0.1:8008），22 端口本机没有可用凭据；
+ *   而写入口本来就有一个（`POST /api/ai/news`，全仓唯一允许的写操作）。
  *
- * 凭证：优先读本机 `_push_cred.json`（{"base","name","pass"}，**不进部署包**，pack_deploy 白名单制）；
- *       密码也可用环境变量 DSH_PUSH_PASS 覆盖（避免明文落盘）。
- * 幂等：ai_api.addNews 按 code+date+title 去重 —— 重复推送不会重复入库，可以放心每天跑。
+ * ---------- 四条纪律（这个入口会**真写生产**，所以每条都要能被复核）----------
+ *   ① **数据根只有一个来源**：本机条目读 `data_root.DATA + /ai_news.json`。
+ *      ⚠ 这里曾经写死 `path.join(__dirname, "..", "ai_news.json")`（P4 之前的老位置）⇒ P4 把数据搬进
+ *      `data/` 之后它**永远读不到**，于是打印「本地 ai_news.json 无消息面，跳过」并 **exit 0** ——
+ *      一个静默的假成功（实测 2026-10-03 复现）。现在读不到文件是**错误**（exit 1），不是"没有消息"。
+ *   ② **幂等**：去重键与 `ai_api.addNews` **逐字同源**（`code|date|title 前 80 字`）⇒ 同一批推 N 次结果相同；
+ *      单次请求 ≤200 条（服务端硬限，413），所以本文件分批。
+ *   ③ **复核才算成功**：推完**再 GET 一次** `/api/ai/news`，逐条确认生产端能读回我们的指纹；
+ *      缺任何一条 ⇒ exit 1（"退出码 0"从来不是判据）。读数写进台账。
+ *   ④ **留证**：每轮追加 `data/news_push_log.json`（推了什么、生产前后各多少条、复核缺了几条、错误），
+ *      与 `picks_log.json` / `news_feed.json` 同一处置（都在数据根、不入版本、有轮数上限）。
  *
- * 用法：
- *   node push_news.js                          # 推送本地 ai_news.json 全部条目
- *   node push_news.js --dry                    # 只打印不推送
- *   node push_news.js --base https://lifanjie.cn --name admin
+ * ---------- 凭证（都不进日志）----------
+ *   优先级：`--name/--base` 覆盖 > `DSH_PUSH_PASS`（只覆盖密码）> 凭证文件
+ *   （`DSH_PUSH_CRED` 或 `<仓库>/archive/dev-out/dev-json/_push_cred.json`，兼容老的根目录位置）。
+ *   文件形状：`{"base":"https://lifanjie.cn","name":"admin","pass":"…"}`。**绝不打印密码与会话 cookie**。
+ *
+ * ---------- 用法 ----------
+ *   node scripts/push_news.js --dry                 # 只看本机有什么（不登录、不推送）
+ *   node scripts/push_news.js                       # 推送全部本地条目（幂等）
+ *   node scripts/push_news.js --since=2026-10-01    # 只推某天起的条目
+ *   node scripts/push_news.js --base https://lifanjie.cn --name admin
+ *   node scripts/push_news.js --json                # 机器可读的一行汇总
+ *   退出码：0 = 推送完成 / 已全部在生产；1 = 失败（读不到数据 / 登录失败 / 写入失败 / **复核不一致**）；2 = 入参错
  * ==========================================================================*/
 "use strict";
 const fs = require("fs");
 const path = require("path");
+const { ROOT, DATA } = require("../data_root.js");
 
-const DIR = path.resolve(__dirname, "..");
-/* 工程化 P1：本机凭证不再放项目根（根目录只留入口/常量/配置）。
- * 位置可用 `DSH_PUSH_CRED` 覆盖；默认在归档目录，搬家前的旧位置仍兼容读取。 */
 const CRED_PATH = process.env.DSH_PUSH_CRED
   ? path.resolve(process.env.DSH_PUSH_CRED)
-  : path.join(DIR, "archive", "dev-out", "dev-json", "_push_cred.json");
-const CRED_LEGACY = path.join(DIR, "_push_cred.json");
+  : path.join(ROOT, "archive", "dev-out", "dev-json", "_push_cred.json");
+/* ⚠ **不再回退读"项目根下的那份凭证"**（P1 之前的旧位置）：读它要拿 ROOT 去拼文件名，而 lint 规则①
+ *   （数据根纪律）**当场就抓到了那一行** —— 2026-10-03 实测：`✗ scripts/push_news.js:46 通过 ROOT 访问项目根
+ *   的数据文件`。旧位置的文件在 P1 搬迁时已经挪进 archive（实测根目录已无此文件）⇒ 那条回退本来就是死代码。
+ *   要换位置请用 `DSH_PUSH_CRED`（显式、可测）。 */
+const LEDGER_NAME = "news_push_log.json";
+const LEDGER_CAP = 200;        /* 台账最多留多少轮（与 news_feed 的 cap 同一处置：只留事实） */
+const BATCH = 200;             /* 服务端硬限：单次最多 200 条（server.js 对 >200 直接 413） */
+
 const args = process.argv.slice(2);
 const has = n => args.indexOf(n) >= 0;
-const val = (n, d) => { const i = args.indexOf(n); return i >= 0 && args[i + 1] ? args[i + 1] : d; };
-/* ★ N292：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**任何网络/推送之前**停住。
- *   这是全仓唯一会**真推到生产**（`POST https://lifanjie.cn/api/ai/news`）的研发入口，而它默认就是"推"（要 `--dry` 才只看）⇒
- *   旧形状下敲错一个字母（连 `--help`）都会真登录生产并写消息面；与 N232（`close_chain --only=` 静默跑整条链）、N245、N291 同一族。 */
-const KNOWN = ["--dry", "--base", "--name", "--help", "-h"]; const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node scripts/push_news.js [--dry] [--base URL] [--name 账号]"); if (_g.exit !== null) process.exit(_g.exit);
+/* `--x V` 与 `--x=V` **两种写法都认**（只有一种时用户会以为自己传了参数） */
+const val = (n, d) => {
+  const i = args.indexOf(n);
+  if (i >= 0 && args[i + 1]) return args[i + 1];
+  const eq = args.filter(a => a.indexOf(n + "=") === 0)[0];
+  return eq ? eq.slice(n.length + 1) : d;
+};
+/* 入参闸门（唯一实现 `src/shared/cli_flags.js`）：`--help` 退 0、未知标志退 2，都在**任何网络动作之前**。
+ * 这是全仓唯一会真写到生产的研发入口，而它默认就是"推"（要 `--dry` 才只看）。 */
+const KNOWN = ["--dry", "--base", "--name", "--since", "--json", "--help", "-h"];
+const _g = require("../src/shared/cli_flags.js").apply(args, KNOWN,
+  "用法：node scripts/push_news.js [--dry] [--base URL] [--name 账号] [--since=YYYY-MM-DD] [--json]");
+if (_g.exit !== null) process.exit(_g.exit);
 
-async function main() {
-  /* ① 凭证 */
-  let cred = { base: "https://lifanjie.cn", name: "admin", pass: "" };
+/* ---------- 纯函数（可离线测） ---------- */
+/** 去重键：**必须与 `ai_api.addNews` 的 key 逐字相同**（同 code+date+标题前 80 字 = 同一条）。 */
+function keyOf(x) {
+  return [x && x.code, (x && x.date) || "", String((x && x.title) || "").slice(0, 80)].join("|");
+}
+/** 读本机消息面。⚠ 文件不存在 / 坏掉 = **错误**（不是"没有消息"）—— 见抬头纪律①。 */
+function loadLocal(dir) {
+  const p = path.join(dir || DATA, "ai_news.json");
+  if (!fs.existsSync(p)) return { ok: false, file: p, items: [], error: "本机消息面文件不存在：" + p };
+  let j = null;
+  try { j = JSON.parse(fs.readFileSync(p, "utf8")); }
+  catch (e) { return { ok: false, file: p, items: [], error: "本机消息面文件读不出来：" + e.message }; }
+  const items = (j && Array.isArray(j.items)) ? j.items : [];
+  return { ok: true, file: p, items: items, updatedAt: (j && j.updatedAt) || null };
+}
+/** 只留 `--since` 之后的条目（按 date 字符串比较，取前 10 位归一）。 */
+function filterSince(items, since) {
+  if (!since) return (items || []).slice();
+  const s = String(since).replace(/\//g, "-").slice(0, 10);
+  return (items || []).filter(x => String((x && x.date) || "").replace(/\//g, "-").slice(0, 10) >= s);
+}
+/** 本地指纹 vs 生产指纹 → 缺哪些。返回 {missing:[key…], have:n}。 */
+function missingIn(localItems, remoteItems) {
+  const have = {};
+  (remoteItems || []).forEach(x => { have[keyOf(x)] = 1; });
+  const missing = [];
+  const seen = {};
+  (localItems || []).forEach(x => { const k = keyOf(x); if (seen[k]) return; seen[k] = 1; if (!have[k]) missing.push(k); });
+  return { missing: missing, have: Object.keys(have).length };
+}
+function readLedger(dir) {
   try {
-    const cp = fs.existsSync(CRED_PATH) ? CRED_PATH : CRED_LEGACY;    /* P1：兼容旧位置 */
-    const c = JSON.parse(fs.readFileSync(cp, "utf8"));
-    if (c && typeof c === "object") cred = Object.assign(cred, c);
-  } catch (e) { /* 缺文件就用默认 + 环境变量 */ }
-  cred.base = val("--base", cred.base).replace(/\/+$/, "");
-  cred.name = val("--name", cred.name);
-  if (process.env.DSH_PUSH_PASS) cred.pass = process.env.DSH_PUSH_PASS;
-  if (!cred.pass) { console.error("[push] 缺少密码：请建 _push_cred.json（{\"base\",\"name\",\"pass\"}）或设环境变量 DSH_PUSH_PASS"); process.exit(1); }
+    const j = JSON.parse(fs.readFileSync(path.join(dir || DATA, LEDGER_NAME), "utf8"));
+    return { updatedAt: j.updatedAt || null, rounds: Array.isArray(j.rounds) ? j.rounds : [] };
+  } catch (e) { return { updatedAt: null, rounds: [] }; }
+}
+function writeLedger(dir, round) {
+  const old = readLedger(dir);
+  const rec = { updatedAt: new Date().toISOString(), note: "消息面推送台账：每轮一条（本地→生产）。", rounds: old.rounds.concat([round]).slice(-LEDGER_CAP) };
+  const p = path.join(dir || DATA, LEDGER_NAME), tmp = p + ".tmp";
+  fs.writeFileSync(tmp, JSON.stringify(rec));
+  fs.renameSync(tmp, p);                     /* 原子换名：读到半份台账比读不到更糟 */
+  return { path: p, rounds: rec.rounds.length, capped: old.rounds.length + 1 > LEDGER_CAP };
+}
+/** 凭证：文件 + 环境变量 + 命令行覆盖（只回显来源，**不回显内容**）。 */
+function resolveCred(o) {
+  const opt = o || {};
+  let cred = { base: "https://lifanjie.cn", name: "admin", pass: "" }, src = "默认值";
+  const cp = fs.existsSync(CRED_PATH) ? CRED_PATH : null;
+  if (cp) {
+    try { const c = JSON.parse(fs.readFileSync(cp, "utf8")); if (c && typeof c === "object") { cred = Object.assign(cred, c); src = "文件 " + cp; } }
+    catch (e) { src = "文件读不出来（用默认值）：" + cp; }
+  }
+  if (process.env.DSH_PUSH_PASS) { cred.pass = process.env.DSH_PUSH_PASS; src += " + 环境变量密码"; }
+  if (opt.base) cred.base = opt.base;
+  if (opt.name) cred.name = opt.name;
+  cred.base = String(cred.base).replace(/\/+$/, "");
+  return { cred: cred, src: src, hasPass: !!cred.pass };
+}
+/* ---------- 网络（可注入 fetch，离线可测） ---------- */
+function makeHttp(f) {
+  const fetchFn = f || (typeof fetch === "function" ? fetch : null);
+  if (!fetchFn) throw new Error("没有可用的 fetch（Node ≥18 自带；测试时注入 opts.fetch）");
+  return async function req(method, url, opt) {
+    const o = opt || {};
+    try {
+      const r = await fetchFn(url, { method: method, headers: o.headers || {}, body: o.body, redirect: "manual" });
+      let json = null, text = "";
+      try { text = await r.text(); } catch (e) { }
+      try { json = text ? JSON.parse(text) : null; } catch (e) { }
+      return { status: r.status, json: json, text: text, setCookie: (r.headers && r.headers.get) ? (r.headers.get("set-cookie") || "") : "" };
+    } catch (e) { return { status: 0, json: null, text: "", setCookie: "", error: e.message }; }
+  };
+}
+/** 登录一次。⚠ **失败不重试**：服务端按 IP 计失败次数（5 次锁 5 分钟），重试只会把自己锁死。 */
+async function login(req, cred) {
+  const r = await req("POST", cred.base + "/api/auth/login",
+    { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: cred.name, pass: cred.pass }) });
+  if (r.error) return { ok: false, error: "登录请求失败（网络）：" + r.error };
+  const token = (String(r.setCookie).match(/dsh_sid=([^;]+)/) || [])[1];
+  if (!token) return { ok: false, error: "登录失败（HTTP " + r.status + "）：" + String(r.text || "").slice(0, 200) };
+  return { ok: true, token: token };
+}
+/** 推送主流程（纯编排，网络全走注入的 req ⇒ 离线可测）。 */
+async function push(o) {
+  const opt = o || {};
+  const req = opt.req || makeHttp(opt.fetch);
+  const dir = opt.dir || DATA;
+  const local = opt.local || loadLocal(dir);
+  const out = { ok: false, stage: "load", local: (local.items || []).length, file: local.file,
+    added: 0, updated: 0, skipped: 0, prodBefore: null, prodAfter: null, verifiedMissing: null, batches: 0, error: "" };
+  if (!local.ok) { out.error = local.error; return out; }
 
-  /* ② 读本地消息面 */
-  let items = [];
-  try { const j = JSON.parse(fs.readFileSync(path.join(DIR, "ai_news.json"), "utf8")); items = Array.isArray(j.items) ? j.items : []; } catch (e) { }
-  if (!items.length) { console.log("[push] 本地 ai_news.json 无消息面，跳过"); process.exit(0); }
-  console.log("[push] 本地消息面 " + items.length + " 条 → " + cred.base);
+  const items = filterSince(local.items, opt.since);
+  out.picked = items.length;
+  if (!items.length) { out.ok = true; out.stage = "nothing"; out.error = ""; return out; }   /* 没有新条目 ⇒ 成功 */
 
-  if (has("--dry")) {
-    console.log("[push] --dry：只打印不推送");
-    items.forEach(x => console.log("  - " + (x.date || "?") + " " + x.code + " [" + (x.kind || "news") + "/" + (x.sentiment || "neutral") + "] " + (x.title || "").slice(0, 40)));
-    process.exit(0);
+  out.stage = "login";
+  const lg = await login(req, opt.cred);
+  if (!lg.ok) { out.error = lg.error; return out; }
+  const H = { "Content-Type": "application/json", "Cookie": "dsh_sid=" + lg.token };
+
+  /* 推送前先读一次生产（既是基线读数，也算一次"生产端现在有什么"的证据） */
+  out.stage = "read-before";
+  const before = await req("GET", opt.cred.base + "/api/ai/news", { headers: { "Cookie": "dsh_sid=" + lg.token } });
+  if (before.error || before.status !== 200 || !before.json) {
+    out.error = "推送前读生产失败（HTTP " + before.status + "）：" + String(before.error || before.text || "").slice(0, 160);
+    return out;
+  }
+  out.prodBefore = before.json.count;
+
+  out.stage = "push";
+  for (let i = 0; i < items.length; i += BATCH) {
+    const chunk = items.slice(i, i + BATCH);
+    const r = await req("POST", opt.cred.base + "/api/ai/news", { headers: H, body: JSON.stringify({ items: chunk }) });
+    out.batches++;
+    if (r.error || r.status !== 200 || !r.json || r.json.ok !== true) {
+      out.error = "第 " + out.batches + " 批写入失败（HTTP " + r.status + "）：" + String(r.error || r.text || "").slice(0, 200);
+      return out;
+    }
+    out.added += r.json.added || 0; out.skipped += r.json.skipped || 0; out.updated += r.json.updated || 0;
   }
 
-  /* ③ 登录拿会话 Cookie */
-  let token = null;
-  try {
-    const lr = await fetch(cred.base + "/api/auth/login", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: cred.name, pass: cred.pass })
-    });
-    const sc = lr.headers.get("set-cookie") || "";
-    token = (sc.match(/dsh_sid=([^;]+)/) || [])[1];
-    if (!token) { const t = await lr.text(); console.error("[push] 登录失败（HTTP " + lr.status + "）：" + t.slice(0, 200)); process.exit(1); }
-    console.log("[push] 登录成功（" + cred.name + "）");
-  } catch (e) { console.error("[push] 登录请求失败：" + e.message); process.exit(1); }
-
-  /* ④ 推送 */
-  try {
-    const res = await fetch(cred.base + "/api/ai/news", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Cookie": "dsh_sid=" + token },
-      body: JSON.stringify({ items: items })
-    });
-    const r = await res.json();
-    if (r && r.ok) {
-      console.log("[push] 完成：新增 " + r.added + " 条、更新(内容变化) " + (r.updated || 0) + " 条、跳过(重复) " + r.skipped + " 条、生产当前共 " + r.total + " 条");
-      console.log("[push] " + r.warning);
-    } else {
-      console.error("[push] 推送失败（HTTP " + res.status + "）：" + JSON.stringify(r).slice(0, 300));
-      process.exit(1);
-    }
-  } catch (e) { console.error("[push] 推送请求失败：" + e.message); process.exit(1); }
+  /* ★ 复核：读回来逐条对指纹（"问题消失"才算成功，退出码不算） */
+  out.stage = "verify";
+  const after = await req("GET", opt.cred.base + "/api/ai/news", { headers: { "Cookie": "dsh_sid=" + lg.token } });
+  if (after.error || after.status !== 200 || !after.json || !Array.isArray(after.json.items)) {
+    out.error = "推送后复核读生产失败（HTTP " + after.status + "）：" + String(after.error || after.text || "").slice(0, 160);
+    return out;
+  }
+  out.prodAfter = after.json.count;
+  const m = missingIn(items, after.json.items);
+  out.verifiedMissing = m.missing.length;
+  if (m.missing.length) { out.error = "复核不一致：生产端读不回 " + m.missing.length + " 条（例：" + m.missing[0] + "）"; return out; }
+  out.ok = true; out.stage = "done";
+  return out;
 }
 
-main().catch(e => { console.error("[push] 异常：" + e.message); process.exit(1); });
+/* ---------- CLI ---------- */
+async function main() {
+  const dry = has("--dry"), asJson = has("--json");
+  const { cred, src, hasPass } = resolveCred({ base: val("--base", null), name: val("--name", null) });
+
+  const local = loadLocal(DATA);
+  if (!local.ok) {                                   /* ★ 读不到就是错误，绝不退 0（那个假成功是本轮修掉的东西） */
+    if (asJson) console.log(JSON.stringify({ ok: false, stage: "load", error: local.error, file: local.file }));
+    else console.error("[push] " + local.error + "\n        数据根由 data_root.DATA 决定（当前 " + DATA + "，可用 DSH_DATA_DIR 重定向）");
+    return 1;
+  }
+  const items = filterSince(local.items, val("--since", null));
+  const dates = items.map(x => String(x.date || "")).filter(Boolean).sort();
+  const kinds = {};
+  items.forEach(x => { const k = x.kind || "news"; kinds[k] = (kinds[k] || 0) + 1; });
+
+  if (dry) {
+    const sum = { ok: true, stage: "dry", base: cred.base, file: local.file, items: items.length,
+      all: local.items.length, from: dates[0] || null, to: dates[dates.length - 1] || null, kinds: kinds, credSrc: src, hasPass: hasPass };
+    if (asJson) console.log(JSON.stringify(sum));
+    else console.log("[push] --dry（不登录、不推送）\n" +
+      "  本机文件：" + local.file + "\n" +
+      "  条目：" + items.length + (items.length !== local.items.length ? "（全量 " + local.items.length + "，按 --since 过滤后）" : "") +
+      "　日期：" + (dates[0] || "—") + " ~ " + (dates[dates.length - 1] || "—") + "\n" +
+      "  类型：" + (Object.keys(kinds).map(k => k + " " + kinds[k]).join(" · ") || "—") + "\n" +
+      "  目标：" + cred.base + "（账号 " + cred.name + "，凭证来源 " + src + "）");
+    return 0;
+  }
+  if (!items.length) {
+    if (asJson) console.log(JSON.stringify({ ok: true, stage: "nothing", file: local.file, items: 0, all: local.items.length }));
+    else console.log("[push] 没有可推的条目（文件里 " + local.items.length + " 条，按 --since 过滤后 0 条）—— 无需推送");
+    return 0;
+  }
+  if (!hasPass) {
+    if (asJson) console.log(JSON.stringify({ ok: false, stage: "cred", error: "缺少密码" }));
+    else console.error("[push] 缺少密码：请建 " + CRED_PATH + "（{\"base\",\"name\",\"pass\"}）或设环境变量 DSH_PUSH_PASS");
+    return 1;
+  }
+
+  const r = await push({ cred: cred, dir: DATA, since: val("--since", null) });
+  const round = { at: new Date().toISOString(), base: cred.base, by: cred.name, file: path.basename(local.file),
+    localAll: local.items.length, picked: r.picked, added: r.added, updated: r.updated, skipped: r.skipped,
+    prodBefore: r.prodBefore, prodAfter: r.prodAfter, verifiedMissing: r.verifiedMissing, batches: r.batches,
+    ok: r.ok, stage: r.stage, error: r.error || "" };
+  let led = null;
+  try { led = writeLedger(DATA, round); } catch (e) { round.error = (round.error ? round.error + "；" : "") + "台账写入失败：" + e.message; }
+
+  if (asJson) {
+    console.log(JSON.stringify({ ok: r.ok, stage: r.stage, picked: r.picked, added: r.added, updated: r.updated, skipped: r.skipped,
+      prodBefore: r.prodBefore, prodAfter: r.prodAfter, verifiedMissing: r.verifiedMissing, batches: r.batches,
+      error: r.error || null, ledger: led ? led.path : null }));
+  } else if (r.ok) {
+    console.log("[push] 完成 → " + cred.base + "\n" +
+      "  本机 " + local.items.length + " 条（本轮推 " + r.picked + " 条，分 " + r.batches + " 批）\n" +
+      "  生产：新增 " + r.added + " · 更新 " + r.updated + " · 幂等跳过 " + r.skipped + "\n" +
+      "  生产条数：" + r.prodBefore + " → " + r.prodAfter + "　复核：全部指纹都能读回 ✓\n" +
+      "  台账：" + (led ? led.path + "（" + led.rounds + " 轮）" : "未写成"));
+  } else {
+    console.error("[push] 失败（" + r.stage + "）：" + r.error);
+    if (led) console.error("        台账已记这一轮：" + led.path);
+  }
+  return r.ok ? 0 : 1;
+}
+
+module.exports = { keyOf, loadLocal, filterSince, missingIn, readLedger, writeLedger, resolveCred, makeHttp, login, push,
+  LEDGER_NAME, LEDGER_CAP, BATCH, CRED_PATH };
+
+/* ★ 用 `process.exitCode` 而不是 `process.exit()`：Node 25 + undici 在**还有 keep-alive 句柄时**硬退会撞
+ * libuv 的 `Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)`（实测 2026-10-03：登录失败那一轮
+ * 退出码成了 -1073740791 而不是 1）—— 退出码必须确定，所以让它自然退出、只设码。 */
+if (require.main === module) main().then(code => { process.exitCode = typeof code === "number" ? code : 0; })
+  .catch(e => { console.error("[push] 异常：" + (e && e.message)); process.exitCode = 1; });

@@ -123,6 +123,7 @@ run "待人工清单形态"  node test/test_loop_manual_cli.js
   run "消息面 agent 工作流" node test/test_news_agent.js
   run "消息面夜间队列"   node test/test_news_agent_night.js
   run "启动装配搬家守卫" node test/test_boot_timers.js
+  run "消息面推送（本机→生产）" node test/test_push_news.js
   run "运行期断言数"    node scripts/assert_counts.js
   run "数据状态项数不变" node test/test_data_state_counts.js
 fi
