@@ -1,7 +1,7 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v77";   /* ★ N365：`signals_view.js` 的包→索引映射补上 `nonTrade`（N363 的流修复在浏览器那侧才真正生效）⇒ 老客户端必须换壳 */
+const CACHE = "dsh-shell-v79";   /* ★ 2026-10-02：`push_view.js`（推送弹窗整块从 `dashboard_app.js` 拆出）+ 桌面端**注册 Service Worker**（修「开启推送/发送测试通知/关闭本机推送 三个按钮点了没反应」）+ 「失败必须说出来」⇒ 老客户端必须换壳 */
 /* 壳文件：首屏秒开 + 弱网可用（均为同源静态资源）
  *
  * 为什么 presets.js / daily_bars.js 等数据文件仍留在壳里（曾计划移出，评估后否决）：
@@ -19,7 +19,7 @@ const SHELL = [
   "./mobile.html",
   "./storage_dashboard.html",
   "./dashboard.css", "./mobile.css", "./auth.css",
-  "./ui_core.js", "./picks_side_view.js", "./auth_app.js", "./mobile_app.js", "./mobile_boot.js", "./dashboard_app.js", "./dashboard_boot.js", "./event_delegate.js", "./pw_policy.js", "./sort_registry.js",
+  "./ui_core.js", "./picks_side_view.js", "./auth_app.js", "./mobile_app.js", "./mobile_boot.js", "./dashboard_app.js", "./push_view.js", "./dashboard_boot.js", "./event_delegate.js", "./pw_policy.js", "./sort_registry.js",
   "./market_data.js",
   "./chart_view.js",
   "./cyq_view.js",

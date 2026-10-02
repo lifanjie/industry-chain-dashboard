@@ -608,7 +608,7 @@ function gzCachePut(file, size, mtime, enc, buf) {
 const STATIC_ALLOW = new Set([  "storage_dashboard.html", "mobile.html", "auth.html",
   "dashboard.css", "mobile.css", "auth.css",
   "manifest.webmanifest", "sw.js", "favicon.ico",
-  "ui_core.js", "picks_side_view.js", "auth_app.js", "mobile_app.js", "mobile_boot.js", "dashboard_app.js", "dashboard_boot.js", "event_delegate.js", "pw_policy.js", "sort_registry.js", "market_data.js", "chart_view.js", "positions.js", "signals_view.js", "render_table.js",
+  "ui_core.js", "picks_side_view.js", "auth_app.js", "mobile_app.js", "mobile_boot.js", "dashboard_app.js", "push_view.js", "dashboard_boot.js", "event_delegate.js", "pw_policy.js", "sort_registry.js", "market_data.js", "chart_view.js", "positions.js", "signals_view.js", "render_table.js",
   "presets.js", "fin_data.js", "h1_data.js", "quality.js", "us_data.js",
   "futures_core.js", "futures_data.js", "futures_view.js",
   "picks_view.js", "picks_data.js", "night_data.js",

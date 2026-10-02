@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-01T17:14:13",
-  "reason": "N365：signals_view.js 的包→索引映射补 nonTrade（N363 流修复的浏览器侧收尾）；同时把该文件与 history_core.js 压回长度棘轮内 ⇒ CACHE v76→v77，重记壳指纹",
+  "updatedAt": "2026-10-02T02:05:42",
+  "reason": "2026-10-02 修「推送弹窗三个按钮没反应」：桌面端注册 SW + push_view.js 拆分 + 失败提示；壳 SHELL 变 ⇒ CACHE v78→v79",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,9 +9,9 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v77",
-    "digest": "2442598be297",
-    "count": 42,
+    "cache": "dsh-shell-v79",
+    "digest": "c546f6199ce5",
+    "count": 43,
     "unresolved": [
       "m"
     ],
@@ -27,7 +27,7 @@
     ],
     "files": {
       "mobile.html": "7a05026eecf1",
-      "storage_dashboard.html": "0faec8469481",
+      "storage_dashboard.html": "c5cedaf2b4d6",
       "dashboard.css": "f3be883efb19",
       "mobile.css": "e4c89e2632a1",
       "auth.css": "fe9f99f81ffb",
@@ -36,7 +36,8 @@
       "auth_app.js": "7d637fa1ec6d",
       "mobile_app.js": "5f81cac3ad6e",
       "mobile_boot.js": "ccbac203999e",
-      "dashboard_app.js": "c91bcdefc1af",
+      "dashboard_app.js": "a0a562ff673e",
+      "push_view.js": "36496d870034",
       "dashboard_boot.js": "664f4de7a9b9",
       "event_delegate.js": "f4424ad95adf",
       "pw_policy.js": "392718dfd302",
@@ -65,6 +66,7 @@
     "checkCmds": [
       "node test/test_dashboard.js",
       "node test/test_dashboard_modules.js",
+      "node test/test_freshness_guard.js",
       "node test/test_sectors_verify.js",
       "node test/test_sina_flow.js",
       "node test/test_positions_store.js",
@@ -136,7 +138,7 @@
       "_frontend_source.js": 0,
       "_loop_fixtures.js": 0,
       "test_ai.js": 99,
-      "test_alerts_side.js": 36,
+      "test_alerts_side.js": 66,
       "test_archive_park.js": 60,
       "test_auth.js": 125,
       "test_badge_clock.js": 124,
@@ -147,6 +149,7 @@
       "test_data_state_counts.js": 14,
       "test_delegation.js": 46,
       "test_flow_health.js": 15,
+      "test_freshness_guard.js": 7,
       "test_futures.js": 155,
       "test_loop.js": 59,
       "test_loop_calendar.js": 80,
@@ -164,6 +167,7 @@
       "test_picks_split.js": 5,
       "test_positions_http.js": 22,
       "test_positions_store.js": 75,
+      "test_push_ui.js": 5,
       "test_render_diff.js": 43,
       "test_sectors_verify.js": 60,
       "test_sina_flow.js": 28,

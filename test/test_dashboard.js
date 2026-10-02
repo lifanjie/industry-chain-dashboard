@@ -87,8 +87,12 @@ function findBrowser() {
  *   （`indexOf` 返回 −1 后 `slice(-1,-1)` 得到空串）。唯一实现里已经把 CSS 并进合并源。 */
 const FR = require("./_frontend_source.js");
 const srcPlus = (pageFile, list) => FR.withScripts(pageFile, list);
-const FRONTEND_JS = ["dashboard_boot.js", "ui_core.js", "event_delegate.js", "pw_policy.js", "market_data.js", "chart_view.js", "cyq_view.js", "positions.js", "signals_view.js", "picks_side_view.js", "picks_view.js", "render_table.js", "futures_view.js", "dashboard_app.js"];   // 前端脚本（按页面加载顺序；P2 #9 已把内联 <script> 全部外链化 → boot/app 两个文件也要在这里，否则跨文件静态检查会悄悄失效）
-const MOBILE_JS = ["event_delegate.js", "ui_core.js", "futures_view.js", "picks_side_view.js", "picks_view.js", "cyq_view.js", "mobile_boot.js", "mobile_app.js"];
+/* ★ 2026-10-02：`FRONTEND_JS` / `MOBILE_JS` **不再在本文件抄一份** —— 直接引用 `_frontend_source.js` 的
+ *   `DESKTOP_JS`/`MOBILE_JS`（AGENTS.md §0 把那份叫"唯一实现"，而这里此前还留着一份副本）。
+ *   实测代价：新脚本 `push_view.js` 只登记进那份唯一实现、这份副本没跟着改 ⇒ 「看板已接入推送弹窗」
+ *   一条**假红**（正是文档里记过的"两份清单漂开"那个形状）。 */
+const FRONTEND_JS = FR.DESKTOP_JS;
+const MOBILE_JS = FR.MOBILE_JS;
 
 /* ★ `html` / `mob` / `mob2` = **页面 + 它加载的前端脚本（+ 外链 CSS）**，与"外链化之前内联 JS 就在页面里"完全等价
  * ⇒ 几十条静态断言（搜函数/常量/字符串、以及那些"旧写法必须消失"的负向断言）语义一字不变。
@@ -2021,7 +2025,7 @@ section("8k. 持仓数据质量（防止把现价当成本、日期格式、重�
     /posExisted \? \(fs\.readFileSync\(posPath, "utf8"\) === before\) : !fs\.existsSync\(posPath\)/.test(TDCODE),
     "已改为：先判存在 → 分类断言 → 按原状还原（原本没有就删掉，不留假持仓）");
   chk("本地未推送的持仓改动不会被服务端快照覆盖", /posDirty/.test(PAGE_SRC) && /if \(!same && posDirty\)/.test(PAGE_SRC));
-  chk("★ 回归锁（roadmap §三百六十七）：池子断言按数据分档（`scope=pos` ⇒ 无持仓时空池才是对的），不许写死 `pool.length > 0`（否则合法状态让整门假红 ⇒ 环路回滚真活）", /nPos > 0 \? nPool > 0 : nPool === 0/.test(TDCODE) && !/ctx\.pool\.length > 0/.test(TDCODE), "分档写法在、写死写法不在");
+  chk("★ 回归锁（roadmap §三百六十七）：池子断言按数据分档（`scope=pos` ⇒ 池子=持仓；其它范围 ⇒ 非空），不许写死 `pool.length > 0`（否则合法状态让整门假红 ⇒ 环路回滚真活）", /scopeNow === "pos" \? nPool === nPos : nPool > 0/.test(TDCODE) && !/ctx\.pool\.length > 0/.test(TDCODE), "分档写法在、写死写法不在");
   /* ★ N178：数据条件类判据一律**无条件登记** —— `skipCheck` 不进运行期项数，而基线固定 ⇒ "今天没有低位池标的/快照没生成/从没写过持仓"这类**合法状态**会让项数掉下去 ⇒ 整门红 ⇒ 环路 R3 回滚真代码（与上一行 §三百六十七 同一条纪律）。负面清单只扫**代码**（TDCODE 已剥注释），两条正向锚点防空转。 */
   chk("★ N178 + N184：数据条件类判据不许退回 `skipCheck`，也不许**整段 `if` 包住**（跳过/整段消失都不计项数 ⇒ 合法数据状态会让整门假红）", !/skipCheck\((?:n \+ " 覆盖"|"预警可正常产出"|"链级涨幅\/资金流均有值"|"条件=低位观察（只放行该类）"|"条件=强势回踩（只放行右侧清单）"|"positions\.json 持久化"|"开发期脚本随包缺失（正常）")/.test(TDCODE) && /chk\(n \+ " 覆盖", !req \|\|/.test(TDCODE) && /chk\("预警可正常产出", !HAVE\.snapshot \|\|/.test(TDCODE) && !/if \(PACK\) \{/.test(TDCODE) && !/if \(SEC && SEC\.boards\) \{/.test(TDCODE) && /const btNF = /.test(TDCODE) && /const secNF = /.test(TDCODE), "七处 skipCheck + 三处整段 if（回测面板 5 条 / 板块 12 条 / 多日包 3 条）全部改成「判不了也登记站点」；条数只许增不许减（本锁同时是 N176/N177/N178/N184 的锚点）");
   chk("成本价填成现价时提交前会追问", /posCheckCost/.test(PAGE_SRC));
@@ -2139,6 +2143,31 @@ section("8l. 服务端主动告警（E2-5）+ Web Push 推送（E4-4）");
 
   /* ---- 订阅表：按 endpoint 去重、可删除 ---- */
   const AS = require(path.join(DIR, "src", "server", "alerts_server.js"));
+  /* ★ 2026-10-02：上下文的读盘面（原 `buildContext`）拆到 `alerts_context.js` —— 这里直接引它，
+   *   既让"测试文件提到它"（结构门禁的覆盖判据），也能单独钉住"日线走新鲜读取"这一条。 */
+  const ACtx = require(path.join(DIR, "src", "server", "alerts_context.js"));
+  chk("★ 2026-10-02：告警上下文的日线读取走 `FR.freshRequire`（裸 require 会让长驻服务里的 MA20/放量一直用**进程启动那天**的 K 线）",
+    /FR\.freshRequire\(barsFile\)/.test(fs.readFileSync(path.join(DIR, "src", "server", "alerts_context.js"), "utf8")) &&
+    typeof ACtx.build === "function" && typeof ACtx.init === "function" && typeof ACtx.readPresets === "function",
+    "实现符号 " + Object.keys(ACtx).join("/"));
+  /* ★ 2026-10-02：**那条漏审的两半都要钉住** —— ① 宿主不再自己读日线（否则同一条缝会以另一种写法回来）；
+   *   ② 读盘面只经 `Ctx.build(DIR, …)` 注入（数据根与 Stores 由宿主给，模块自己不猜）。 */
+  {
+    const asSrc2 = fs.readFileSync(path.join(DIR, "src", "server", "alerts_server.js"), "utf8");
+    chk("★ 2026-10-02：`alerts_server` 不再自己 require 日线（统一走 `Ctx.build(DIR, { defaultScope: CFG.scope })`）",
+      /function buildContext\(\) \{ return Ctx\.build\(DIR, \{ defaultScope: CFG\.scope \}\); \}/.test(asSrc2) &&
+      !/daily_bars\.js/.test(asSrc2), "宿主只剩转发，日线装载点在 alerts_context.js");
+    chk("★ 2026-10-02：上架面跟着拆分走（`pack_deploy` 的 BACKEND 登记 `alerts_context.js`、动态装载登记它的新鲜读取；缺了它是收盘链 alerts 步骤整步红，不是少一条）",
+      /"src\/server\/alerts_context\.js"/.test(fs.readFileSync(path.join(DIR, "tools", "pack_deploy.js"), "utf8")) &&
+      /FR\.freshRequire\(barsFile\)/.test(fs.readFileSync(path.join(DIR, "tools", "pack_deploy.js"), "utf8")),
+      "BACKEND + DYNAMIC_REQUIRES 两处");
+    /* 日线装载点**只有一个**（宿主不再手拼路径；`alerts_context` 里也只有那一条 `barsFile`）——
+     * 防"同一条缝换个写法回来"（宿主里再冒一处 `path.join(DIR, "daily_bars.js")` 就会绕过新鲜读取）。 */
+    chk("★ 2026-10-02：日线装载点在 `alerts_context` 里**只有一条**、且路径由 `barsFile` 变量拼出（全仓 `src/` 里 `daily_bars.js` 的装载点唯一）",
+      (fs.readFileSync(path.join(DIR, "src", "server", "alerts_context.js"), "utf8").match(/FR\.freshRequire\(barsFile\)/g) || []).length === 1 &&
+      !/daily_bars\.js/.test(asSrc2),
+      "宿主 0 处 + 上下文 1 处");
+  }
   const subsFile = path.join(DIR, "push_subs.json");
   const subsBefore = fs.existsSync(subsFile) ? fs.readFileSync(subsFile, "utf8") : null;
   const fakeSub = { endpoint: "https://example.invalid/push/abc", keys: { p256dh: "x", auth: "y" } };
@@ -2167,12 +2196,45 @@ section("8l. 服务端主动告警（E2-5）+ Web Push 推送（E4-4）");
   chk("webhook 默认载荷含 title/desp 且带标的与规则", !!bj.title && /蓝色光标/.test(bj.desp) && /跌破止损/.test(bj.desp), bj.title);
   /* ---- 评估上下文：能读快照/日线/持仓，并按范围给出池子 ----
    * ⚠ 默认 `scope:"pos"` ⇒ 池子就是持仓：**没有持仓时空池才是对的**（旧断言写死 `pool > 0` ⇒ "无持仓"这个合法状态
-   *   让整门**假红**，而环路 R3 是"门红必回滚" ⇒ 假红会丢掉真代码活。实测与回归锁见 roadmap §三百六十七）。 */
+   *   让整门**假红**，而环路 R3 是"门红必回滚" ⇒ 假红会丢掉真代码活。实测与回归锁见 roadmap §三百六十七）。
+   * ★ 2026-10-02：范围口径改成 **显式 `ALERT_SCOPE` > `memo.aacfg.scope`（用户「⚙ 预警设置」选的）> 内置 "pos"**
+   *   （此前 `buildContext` 里 `{ scope: CFG.scope }` 把它一律盖成 pos —— 实测生产 memo 写着 watch、池子却只有 1 只）。
+   *   ⇒ 池子断言必须**按解析出来的 scope 分档**，不能假设它一定是 pos（本机 memo.scope=watch ⇒ 无持仓时池子也不空）。 */
   const ctx = AS.buildContext(), nPos = (ctx.positions || []).length, nPool = (ctx.pool || []).length;
-  chk("评估上下文可构建（快照+日线+持仓）", !ctx.error ? (!!ctx.map && Array.isArray(ctx.pool) && (nPos > 0 ? nPool > 0 : nPool === 0)) : true, ctx.error || ("池 " + nPool + " 只 / 持仓 " + nPos + " 条 / scope=" + ((ctx.cfg || {}).scope)));
+  const scopeNow = (ctx.cfg || {}).scope;
+  chk("评估上下文可构建（快照+日线+持仓，池子口径随解析出的 scope 分档）",
+    !ctx.error ? (!!ctx.map && Array.isArray(ctx.pool) && (scopeNow === "pos" ? nPool === nPos : nPool > 0)) : true,
+    ctx.error || ("池 " + nPool + " 只 / 持仓 " + nPos + " 条 / scope=" + scopeNow));
   /* ★ N181：这段原来是 `if (ctx.error) {…} else {…}` —— 两条路**登记的项数不同**（无快照 2 / 有快照 4），于是运行期棘轮把"这台机器有没有 market_latest.json"读成"断言少了 2 条"（实测夹具 **587** vs 真数据 **589**）。
    *   现在**全部无条件登记**（N177/N178 同一条纪律）：判不了的那几条照旧登记、理由写进消息；「无快照时必须返回错误**字符串**」那条两种状态都有意义。 */
   chk("默认范围=持仓（避免一天上百条推送）", AS.CFG.scope === "pos", "scope=" + AS.CFG.scope);
+  /* ★ 2026-10-02：范围解析的三档口径（**显式环境变量 > 用户同步的配置 > 内置默认**）。
+   *   判据要**只看解析结果**、不看本机 memo 里恰好写着什么（否则"这台机器的配置"会被读成"代码对不对"）。
+   *   ① 显式给 `ALERT_SCOPE=pos` ⇒ 必须压过 memo 里的 watch；② 清掉环境变量 ⇒ 回到 memo（本机数据根有 memo 时）。 */
+  {
+    const oldScope = process.env.ALERT_SCOPE;
+    process.env.ALERT_SCOPE = "pos";
+    const cEnv = AS.buildContext();
+    process.env.ALERT_SCOPE = "all";
+    const cAll = AS.buildContext();
+    if (oldScope === undefined) delete process.env.ALERT_SCOPE; else process.env.ALERT_SCOPE = oldScope;
+    const cMemo = AS.buildContext();
+    const memoScope = (function () {   /* 读本机 memo 里用户选的 scope（没有 memo ⇒ 判不了这一档） */
+      try { const m = JSON.parse(fs.readFileSync(path.join(DIR, "data", "memo.json"), "utf8"));
+        const us = Object.keys((m && m.accounts) || {});
+        for (const u of us) { const a = m.accounts[u] && m.accounts[u].aacfg; if (a && a.scope) return a.scope; }
+        return "（none）"; } catch (e) { return null; }
+    })();
+    /* ⚠ 数据根里没有 `market_latest.json` 时 `buildContext` 返回 `{error}`（没有 cfg）⇒ **不算失败**：
+     *   "判不了也登记"（N177 同一条纪律），否则数据不全的部署口径会少一条断言（三态项数守卫会红）。 */
+    chk("★ 范围口径：显式 `ALERT_SCOPE` 压过 memo 与内置默认；撤掉环境变量后回到 memo 里用户选的那个（三档都通）",
+      cEnv.error ? true :
+        (cEnv.cfg.scope === "pos" && cAll.cfg.scope === "all" &&
+         (memoScope === null ? true : (memoScope === "（none）" ? cMemo.cfg.scope === "pos" : cMemo.cfg.scope === memoScope))),
+      cEnv.error ? ("无快照（" + cEnv.error + "）⇒ 判不了（★ N181：登记站点）") :
+        "env=pos ⇒ " + cEnv.cfg.scope + " · env=all ⇒ " + cAll.cfg.scope +
+        " · 无 env ⇒ " + cMemo.cfg.scope + "（memo 里 " + memoScope + "）");
+  }
   const ev = ctx.error ? null : AS.evaluate({});
   chk("评估可产出告警（与前端同一套 alerts_core 规则）", !!ctx.error || (!ev.error && Array.isArray(ev.items)),
     ctx.error ? ("无快照（" + ctx.error + "）⇒ 判不了（★ N181：登记站点）") : (ev.error || (ev.items.length + " 条 / 池 " + ev.pool + " 只")));
@@ -2180,11 +2242,15 @@ section("8l. 服务端主动告警（E2-5）+ Web Push 推送（E4-4）");
     ctx.error ? "无快照 ⇒ 判不了（★ N181：登记站点）" : (ev.items ? ev.items.length + " 条" : (ev.error || "无条件可评估")));
   chk("评估在无快照时返回错误而不是抛异常", !!ctx.error === (typeof ctx.error === "string"),
     ctx.error ? String(ctx.error) : "有快照 ⇒ `ctx.error` 为空（该错误路径只对无快照的部署成立；★ N181：登记站点）");
-  /* 与前端算同一只票，结果必须一致（防止两套规则漂移）。⚠ 原来是 `if (held)` 包住的 ⇒ **没持仓时整条消失**。 */
+  /* 与前端算同一只票，结果必须一致（防止两套规则漂移）。⚠ 原来是 `if (held)` 包住的 ⇒ **没持仓时整条消失**。
+   * ★ 2026-10-02：这一条此前拿**两套不同池子**对拍（前端只喂持仓、服务端喂全套解析出来的池）——
+   *   在 `scope` 恒为 pos 时两者恰好相等，所以它一直"绿"；范围口径一改（watch ⇒ 池 834 只）它就红。
+   *   现在改成**引擎级同池**：同一个 ctx、同一份 cfg、同一个 pool 喂两边 —— 这才是"规则没漂移"的真正判据，
+   *   且与 scope/池子大小无关。它与「服务端 evaluate 用的是 buildContext 的池」由上面那条断言守着。 */
   const held = (ctx.positions || [])[0];
-  const front = (held && !ctx.error) ? A.eval({ map: ctx.map, bars: ctx.bars, meta: ctx.meta, positions: ctx.positions, cfg: ctx.cfg, today: ctx.today, pool: ctx.positions.map(p => ({ code: p.code, name: p.name })) }) : null;
-  chk("服务端与前端规则一致（同池同规则同结果）", !held || !!ctx.error || front.length === ev.items.length,
-    (held && !ctx.error) ? ("前端 " + front.length + " 条 vs 服务端 " + ev.items.length + " 条") : (ctx.error ? "无快照 ⇒ 判不了（★ N181：登记站点）" : "无持仓 ⇒ 判不了（★ N181：登记站点）"));
+  const engine = (!ctx.error && held) ? A.eval({ map: ctx.map, bars: ctx.bars, meta: ctx.meta, positions: ctx.positions, cfg: ctx.cfg, today: ctx.today, pool: ctx.pool }) : null;
+  chk("服务端与前端规则一致（同池同规则同结果）", !held || !!ctx.error || (engine.length === ev.items.length && !!ev.items.length),
+    (held && !ctx.error) ? ("同一池 " + ctx.pool.length + " 只上：前端 " + engine.length + " 条 vs 服务端 " + ev.items.length + " 条") : (ctx.error ? "无快照 ⇒ 判不了（★ N181：登记站点）" : "无持仓 ⇒ 判不了（★ N181：登记站点）"));
 
   /* ---- 接口与 SW 接线 ---- */
   const srvNow = fs.readFileSync(path.join(DIR, "server.js"), "utf8");
@@ -2451,108 +2517,12 @@ section("8m. 审计发现的缺陷回归（数据新鲜度/时区/排序/一致�
     /function loadSessions\(\)/.test(DASH_SRC) && /function revokeOthers\(\)/.test(DASH_SRC) &&
     /function revokeSession\(sid\)/.test(DASH_SRC) && /"\/api\/auth\/sessions"/.test(DASH_SRC) &&
     /data-act="revokeOthers"/.test(DASH_SRC) && /data-act="revokeSession"/.test(DASH_SRC));
-
-  /* ⑫ ★ 数据新鲜度外审（四十四轮）：把"同进程先写后读"的隐患**用一条测试钉住**，而不是靠人记。
-   * 背景：require() 的模块缓存存活整个进程，收盘链（onAfterSave）里 doBars/doCharacter/doFetchFin
-   * 先写、doPicks/doBacktest/doSectors/doCyq 再读 ⇒ 服务器长期不重启时会**静默用前一天的数据**
-   * （实测过一次：连榜从此不再增长）。本轮外审发现 picks 之外还有三处同样的裸 require。
-   * 判据：生产模块里凡 require 到"收盘链会重新生成的数据文件"，必须走 FR.freshRequire；
-   * 只有列进 `fresh_require.STATIC_OK` 的"代码/配置"才允许裸 require（改它们本就要重启）。 */
-  {
-    const FR = require(path.join(DIR, "src", "shared", "fresh_require.js"));
-    const OKSTATIC = new Set(FR.STATIC_OK);
-    const DATAISH = /(_data\.js|_bars\.js|_bars_long\.js|daily_bars_long\.js|index_bars\.js|picks_log\.json|history_recent\.js|backtest_data\.js|night_data\.js|sectors_data\.js|events_data\.js|snapshot_health\.js|alerts_core\.js|signals_core\.js|quality\.js|presets\.js|tz\.js|us_data\.js|cyq_data\.js|cyq_trend\.js|cyq_hist\.js|character_data\.js|fin_data\.js|h1_data\.js|futures_data\.js|futures_core\.js)$/;
-    const RE = /(?:freshRequire|require)\s*\(\s*(?:path\.join\([^)]*?["']([^"']+\.(?:js|json))["']|["']\.?\/?([^"']+\.(?:js|json))["'])/;
-    /* 工程化 P5/P7：生产模块在 `src/<子目录>/` —— **递归**扫描。
-     * 教训：P5 时它只扫 `src/` 一层，P7 分子目录后又差点退化成"扫到 0 个文件却通过"。 */
-    const srcMods = [];
-    (function scanSrc(d) {
-      fs.readdirSync(d, { withFileTypes: true }).forEach(e => {
-        const abs = path.join(d, e.name);
-        if (e.isDirectory()) { scanSrc(abs); return; }
-        if (/\.js$/.test(e.name)) srcMods.push({ rel: path.relative(DIR, abs).replace(/\\/g, "/"), abs: abs });
-      });
-    })(path.join(DIR, "src"));
-    const mods = srcMods
-      .concat(fs.readdirSync(DIR).filter(f => f.endsWith(".js") && !/^test_/.test(f) && !/^_/.test(f))
-        .map(f => ({ rel: f, abs: path.join(DIR, f) })));
-    /* ★ N254：扫描抽成**唯一实现**（真树与下面的正/负向对照都调它）—— 只有它能说"哪些算漏审"。
-     *   修掉一处**假阳性**：`DATAISH` 是**后缀**正则（`_data\.js$` 之类）⇒ 任何**源码模块**只要名字像数据文件
-     *   （实测 N253 拆出的 `loop_verify_data.js`）都会被当成"裸 require 数据文件"而判红。
-     *   加一条排除：require 的路径若**解析到已知源码模块**，那它是源码、不是数据。
-     *   ⚠ 为什么这不算"放宽"：数据文件不在 `src/`、也不在根目录（P4 起都在 `data/`）⇒ 真漏审的写法
-     *   （`require("./picks_data.js")` / `require("../data/cyq_data.js")`）解析到的路径**不在**源码集里，一条都跑不掉
-     *   —— 下面那两条对照把它**证出来**，而不是只写一句注释。 */
-    const resolveRel = (fromRel, raw) => path.posix.normalize(path.posix.join(path.posix.dirname(fromRel), raw));
-    const scanLeaks = (files) => {
-      const SRCREL = new Set(files.map(x => x.rel)), out = { fresh: [], staticOk: [], leaks: [], srcLike: [] };
-      files.forEach(({ rel: f, text }) => {
-        String(text).split(/\r?\n/).forEach((line, i) => {
-          const m = line.match(RE);
-          if (!m) return;
-          const raw = m[1] || m[2], base = raw.split(/[\\/]/).pop();
-          if (!DATAISH.test(base)) return;
-          const at = f + ":" + (i + 1);
-          /* ★ N254：解析到**已知源码模块** ⇒ 它是源码不是数据（单独记一档，好让"数字为什么变了"看得见） */
-          if (SRCREL.has(resolveRel(f, raw))) { out.srcLike.push(at + " " + base); return; }
-          if (/freshRequire/.test(line)) out.fresh.push(at + " " + base);
-          else if (OKSTATIC.has(base)) out.staticOk.push(at + " " + base);
-          else out.leaks.push(at + " " + base);
-        });
-      });
-      return out;
-    };
-    const scanned = scanLeaks(mods.map(m => ({ rel: m.rel, text: fs.readFileSync(m.abs, "utf8") })));
-    const fresh = scanned.fresh, staticOk = scanned.staticOk, leaks = scanned.leaks;
-    chk("★ 全仓无「裸 require 收盘链数据文件」（四十四轮外审，防静默用旧数据）", leaks.length === 0,
-      leaks.length ? leaks.slice(0, 4).join(" | ") : "0 处漏审（" + staticOk.length + " 处静态豁免；另有 " + scanned.srcLike.length + " 处是 require **源码模块**（名字像数据文件）⇒ 不计）");
-    /* ★ N254：这两条是**同一判据的正/负向对照**。旧实现只断言 `leaks.length === 0` ⇒ 把整段删掉它也绿
-     *   （只是少了统计），**从没证明它抓得住一次真漏审**；假阳性却当场命中。 */
-    const fx = (rel, text) => ({ rel: rel, text: text });
-    const ctl = scanLeaks([
-      fx("src/a.js", 'const d = require("./night_data.js");'),                            /* 真漏审 ①：裸 require 数据文件 */
-      fx("src/b.js", 'const d = require("../data/cyq_data.js");'),                        /* 真漏审 ②：写到 data/ 的写法 */
-      fx("r.js", 'const d = require("./picks_data.js");'),                                /* 真漏审 ③：根目录模块的写法 */
-      fx("src/c.js", 'const d = FR.freshRequire(path.join(DATA, "sectors_data.js"));'),   /* 合格：freshRequire */
-      fx("src/z.js", 'const d = require("../data/presets.js");'),                         /* 合格：静态豁免（STATIC_OK） */
-      fx("src/core/signals_core.js", "module.exports = {};"),                             /* 源码模块（真身） */
-      fx("src/core/x.js", 'const d = require("./signals_core.js");'),                     /* require 源码 ⇒ 不进任何一档 */
-      fx("src/core/loop_verify_data.js", "module.exports = {};"),                         /* 负向对照：源码模块，名字像数据文件 */
-      fx("src/core/y.js", 'const d = require("./loop_verify_data.js");')                  /* 同上：不许记漏审 */
-    ]);
-    const hitOf = (n) => ctl.leaks.concat(ctl.fresh, ctl.staticOk).filter(x => x.indexOf(n) >= 0).length;
-    chk("★ N254 正向对照（守卫不许空转）：合成的 3 份真漏审**全部**被抓住（含 `../data/…` 与根目录两种写法），`freshRequire` 与静态豁免各自归对档",
-      ctl.leaks.length === 3 && /night_data\.js/.test(ctl.leaks.join(" ")) && /cyq_data\.js/.test(ctl.leaks.join(" ")) &&
-      /picks_data\.js/.test(ctl.leaks.join(" ")) && ctl.fresh.length === 1 && ctl.staticOk.length === 1,
-      "抓到 " + ctl.leaks.length + " 条：" + (ctl.leaks.join(" | ") || "（一条都没抓到）") + " ｜ fresh=" + ctl.fresh.length + " staticOk=" + ctl.staticOk.length);
-    chk("★ N254 负向对照（不许误报）：require 一个**源码模块**不算漏审 —— 旧的后缀判据在这里会假红（`loop_verify_data.js` 名字像数据文件，N253 实测撞过）",
-      hitOf("loop_verify_data.js") === 0 && hitOf("signals_core.js") === 0 && ctl.srcLike.length === 2 &&
-      DATAISH.test("loop_verify_data.js") && !OKSTATIC.has("loop_verify_data.js"),
-      "旧判据会不会冤枉它：" + (DATAISH.test("loop_verify_data.js") && !OKSTATIC.has("loop_verify_data.js") ? "会" : "不会") +
-      "；新判据把它归进 `srcLike` 那一档（" + ctl.srcLike.length + " 处，应为 2）");
-    chk("★ 四个曾漏审的模块都改走 FR.freshRequire（picks/backtest/sectors/cyq）",
-      /* P5：模块进了 src/，路径前缀要容许（判据仍是"这个文件里有没有新鲜读取"）；
-       * P2 第 10 步：装载族搬到了 `picks_load.js` ⇒ 新鲜读取的**归属**跟着走（否则这条会假红）。 */
-      (fresh.some(x => /(^|\/)(picks_core|picks_load)\.js/.test(x))) && fresh.some(x => /(^|\/)backtest_core\.js/.test(x)) &&
-      fresh.some(x => /(^|\/)fetch_sectors\.js/.test(x)) && fresh.some(x => /(^|\/)cyq_fetch\.js/.test(x)),
-      fresh.length + " 处新鲜读取");
-    chk("★ 指纹缓存真的在命中（改文件必重读，未改文件必复用）", (function () {
-      const os = require("os");
-      try {
-        FR.freshCacheClear();
-        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "frq"));
-        const p = path.join(tmp, "x_data.js");
-        fs.writeFileSync(p, "module.exports={v:1};");
-        const a1 = FR.freshRequire(p), a2 = FR.freshRequire(p);
-        fs.writeFileSync(p, "module.exports={v:2};");
-        const a3 = FR.freshRequire(p);
-        const st = FR.freshCacheStats();
-        fs.rmSync(tmp, { recursive: true, force: true });
-        return a1.v === 1 && a1 === a2 && a3.v === 2 && a3 !== a1 && st.hits >= 1 && st.misses >= 2;
-      } catch (e) { return false; }
-    })());
-  }
 }
+
+/* ★ 2026-10-02：8m 里那段**数据新鲜度外审（四十二/四十四轮的裸 require 守卫）**按本仓纪律
+ * （热点文件只许拆分、不许加长）整块搬到了 `test/test_freshness_guard.js`，并在那里补上了
+ * 「包装函数形态 `require(P("x.js"))`」这一条 —— `alerts_server` 的真漏审正是从那个缝里过去的。
+ * 搬的是**整节逐字**，判据一条没改。 */
 
 /* ================= 8n. 左侧清单（提前埋伏的执行入口） =================
  * 这一节锁的是"提前建仓"这条链路的**三处接线 + 口径守恒**：
@@ -2648,10 +2618,12 @@ section("8n. 左侧清单（低位观察池 + 预告 + 预挂限价）");
             !/lastDate\s*\.replace\([^)]*\)\s*===/.test(alcSrc) && !/lastDate\s*===/.test(alcSrc));
           /* 静态守卫二：「快照交易日」不能再用**文件写入时间**推 —— 休市日 ts 会领先（09-26 vs 09-24） */
           const lsSrc = fs.readFileSync(path.join(DIR, "src", "core", "leftside_core.js"), "utf8");
-          const asSrc = fs.readFileSync(path.join(DIR, "src", "server", "alerts_server.js"), "utf8");
+          /* ★ 2026-10-02：这句话（`snap.date || snap.ts`）随上下文拆分搬到了 `alerts_context.js` ——
+           *   判据跟着实现走（原来只读 `alerts_server.js` ⇒ 拆分后会**假红**）。 */
+          const acSrc2 = fs.readFileSync(path.join(DIR, "src", "server", "alerts_context.js"), "utf8");
           chk("★ 「快照交易日」优先取 snap.date（行情自带），不许只用 snap.ts（文件写入时间）",
-            /sm\.date/.test(lsSrc) && /snap\.date\s*\|\|\s*snap\.ts/.test(asSrc),
-            "leftside_core 有 sm.date；alerts_server 有 snap.date || snap.ts");
+            /sm\.date/.test(lsSrc) && /snap\.date\s*\|\|\s*snap\.ts/.test(acSrc2),
+            "leftside_core 有 sm.date；alerts_context 有 snap.date || snap.ts");
           /* ── 以下要真日线上下文（★ N205：算不动就登记判不了，不再整段消失）── */
           const b0 = ctxOK ? ctx.bars[ctx.stocks[0].code] : null;
           const lastClose = b0 ? b0.c[b0.c.length - 1] : null;

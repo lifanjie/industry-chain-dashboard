@@ -14,7 +14,7 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
  *            → 推送：Web Push（手机/桌面通知）+ Webhook（Server酱/企业微信/自定义）
  *
  * 为什么告警范围默认"持仓 + 自选"：全库 792 只 × 11 条规则每天会推上百条，等于没告警。
- *   要改就在 memo.json 的 aacfg.scope 里改（或环境变量 ALERT_SCOPE=all）。
+ *   要改就在 memo.json 的 aacfg.scope 里改（或环境变量 ALERT_SCOPE=all，**显式设了就以它为准**）；见 CFG.scope 那行。
  *
  * 环境变量：
  *   ALERT_WEBHOOK    webhook 地址（Server酱 / 企业微信机器人 / 任意 POST JSON 的地址）
@@ -50,6 +50,7 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
 "use strict";
 const fs = require("fs");
 const path = require("path");
+const FR = require("../shared/fresh_require.js");   /* ★ 2026-10-02：日线必须**新鲜读取**（见 buildContext 里的判据） */
 
 let DIR = DATA;   /* 工程化 P4：DIR 的语义是「数据/台账目录」（init(dir) 可覆盖） */
 let Push = null;
@@ -57,7 +58,8 @@ try { Push = require("./push_core.js"); } catch (e) { /* 缺 push_core 时只做
 
 const CFG = {
   /* 默认只推"持仓"：全库扫描一天能出上百条，等于没有告警。
-   * 想看自选或全库：改 ALERT_SCOPE=watch|all，或在 memo.json 的 aacfg.scope 里改（前端「⚙ 预警设置」也能调） */
+   * ⚠ 这里只是**没配置时的兜底**（"默认 pos"）——显式设了 `ALERT_SCOPE` 就用它，没设就用前端同步上来的
+   *   `memo.aacfg.scope`（用户「⚙ 预警设置」里选的那个），两者都没有才回落到 "pos"。见 buildContext 里的 cfg 合成。 */
   scope: process.env.ALERT_SCOPE || "pos",
   minLevel: process.env.ALERT_MIN_LEVEL || "down",
   dedupMin: parseInt(process.env.ALERT_DEDUP_MIN || "30", 10),
@@ -72,6 +74,7 @@ const P = f => path.join(DIR, f);
  *   `push_subs.json` 损坏后一次订阅请求把**所有人**的订阅抹成 1 条；`alerts_log.json` 同理。 */
 const Stores = require("./alerts_stores.js").init(DIR);
 const POS_STORE = require("./positions_store.js").create(DIR);
+const Ctx = require("./alerts_context.js").init(DIR, { stores: Stores, positions: POS_STORE, defaultScope: CFG.scope });
 
 /* ---------- 订阅表 / 告警历史（实现住在 `alerts_stores.js`；这里只做转发，保住对外符号） ---------- */
 const subsPath = () => "push_subs.json";
@@ -96,86 +99,12 @@ function dedupFilter(items, store, dedupMin) {
   return { keep: keep, dropped: dropped };
 }
 
-/* ---------- 上下文：把服务端数据拼成 alerts_core 需要的形状 ---------- */
-function buildContext() {
-  const AAlerts = require("../core/alerts_core.js");
-  const snap = Stores.read("market_latest.json", null).store;
-  if (!snap || !snap.stocks) return { error: "market_latest.json 缺失" };
-  const bars = (() => { try { return require(P("daily_bars.js")).DAILY_BARS; } catch (e) { return null; } })();
-  const meta = (() => { try { return require(P("daily_bars.js")).BARS_META; } catch (e) { return null; } })();
-  const presets = readPresets();
-  if (!presets) return { error: "presets.js 解析失败" };
-
-  const map = {};                       // code → {f2,f3,f5,f62}（与前端同构）
-  Object.keys(snap.stocks).forEach(c => {
-    const d = snap.stocks[c];
-    map[c] = { f2: d.price, f3: d.chg, f5: d.vol, f62: d.mainFlow };
-  });
-  const all = [];
-  const seen = {};
-  Object.keys(presets).forEach(k => (presets[k].stocks || []).forEach(s => { if (!seen[s.code]) { seen[s.code] = 1; all.push({ code: s.code, name: s.name, preset: k }); } }));
-
-  /* 预警配置：优先用多端同步存下来的 aacfg（用户在前端调过的阈值），否则用引擎默认 */
-  const memo = Stores.read("memo.json", null).store;
-  const fromMemo = memo && memo.accounts ? memo.accounts : {};
-  let aacfg = null;
-  Object.keys(fromMemo).forEach(u => { if (!aacfg && fromMemo[u] && fromMemo[u].aacfg) aacfg = fromMemo[u].aacfg; });
-  const cfg = Object.assign({}, AAlerts.DEFAULT, aacfg || {}, { scope: CFG.scope });
-
-  /* 自选：把所有账号的 watch 合并（服务端视角"你最关心的池子"） */
-  const watchCodes = {};
-  Object.keys(fromMemo).forEach(u => {
-    const w = fromMemo[u] && fromMemo[u].watch;
-    if (w && typeof w === "object") Object.keys(w).forEach(k => (w[k] || []).forEach(c => { watchCodes[c] = 1; }));
-  });
-  /* 持仓：全账号合并（服务端不知道你此刻在看哪个账号）。★ N302：走**唯一实现**读（只读、不写回），
-   * 这样"形状不对/损坏"的口径与 `/api/positions` 完全一致，不再各读一份。 */
-  const positions = [];
-  const pr = POS_STORE.read();
-  const posAccts = (pr.ok && pr.store && pr.store.accounts) || {};
-  Object.keys(posAccts).forEach(u => (posAccts[u] || []).forEach(p => positions.push(p)));
-  const mine = {}; Object.keys(watchCodes).forEach(c => { if (c) mine[c] = 1; }); positions.forEach(p => { if (p && p.code) mine[p.code] = 1; });   /* ★ N368：用户自己的池子 = 自选 ∪ 持仓（**与 `cfg.scope` 无关**）—— 只给 `alerts_side` 做展示层的点名，不参与任何判定 */
-
-  let pool;
-  if (cfg.scope === "all") pool = all;
-  else if (cfg.scope === "pos") pool = positions.map(p => ({ code: p.code, name: p.name }));
-  else {
-    /* watch：自选优先；没同步过自选就退化为"持仓 + 默认自选" */
-    const picked = all.filter(s => watchCodes[s.code]);
-    const base = picked.length ? picked : all.filter(s => seen[s.code] && (s.preset === "storage" || (presets[s.preset] || {}).stocks.some(x => x.code === s.code && x.def)));
-    pool = base.concat(positions.map(p => ({ code: p.code, name: p.name })));
-    const uniq = {}, out = [];
-    pool.forEach(s => { if (!uniq[s.code]) { uniq[s.code] = 1; out.push(s); } });
-    pool = out;
-  }
-  return { AAlerts: AAlerts, map: map, bars: bars, meta: meta, positions: positions, cfg: cfg, pool: pool, mine: mine,
-    /* ★ 2026-09-26：优先用**行情自带的交易日** `snap.date`（snapshot_core 按各票报价日期多数票定出），
-     *   `snap.ts` 只是文件写入时间 —— 休市日照样刷新，用它会把休市日当成"今天"
-     *   （消费者 `prevAvgVol` 已改走 `Signals.liveBarState`（唯一定义），这里是第二道口径）。 */
-    today: String((snap.date || snap.ts) || "").slice(0, 10).replace(/-/g, ""), snapTs: snap.ts,
-    snapDay: snap.date || null, snapDaySrc: snap.dateSrc || null };
-}
-
-function readPresets() {
-  try {
-    const vm = require("vm");
-    const sb = {}; vm.createContext(sb);
-    vm.runInContext(fs.readFileSync(P("presets.js"), "utf8") + "; this.__R = PRESETS;", sb);
-    return sb.__R;
-  } catch (e) { return null; }
-}
-
-/* 期货看板配置（分组/默认清单/期货→A股联动表）。与 readPresets 同法读取，
- * 这样服务端不依赖前端是否加载过 futures_data.js。 */
-function readFuturesData() {
-  try {
-    const vm = require("vm");
-    const sb = {}; vm.createContext(sb);
-    vm.runInContext(fs.readFileSync(P("futures_data.js"), "utf8") +
-      "; this.__R = { FUT_MAP: (typeof FUT_MAP!=='undefined'?FUT_MAP:null), FUT_DEFAULT: (typeof FUT_DEFAULT!=='undefined'?FUT_DEFAULT:null) };", sb);
-    return sb.__R;
-  } catch (e) { return null; }
-}
+/* ---------- 上下文：把服务端数据拼成 alerts_core 需要的形状 ----------
+ * ★ 2026-10-02：整块搬到 `alerts_context.js`（本文件是长度棘轮热点，只许拆分不许加长）——
+ *   那里同时住着本轮修掉的两条缺陷（日线走新鲜读取 / scope 三档口径），来历见那边的文件头。 */
+function buildContext() { return Ctx.build(DIR, { defaultScope: CFG.scope }); }
+/* 期货看板配置（分组/默认清单/期货→A股联动表）—— 实现搬到 `alerts_context.js`，这里保住对外符号 */
+function readFuturesData(dir) { return Ctx.readFuturesData(dir || DIR); }
 
 /* ---------- 评估 ---------- */
 function evaluate(opts) {
@@ -398,7 +327,7 @@ async function run(opts) {
 /* ---------- 收盘后自动评估（server.js 调用） ---------- */
 let lastEvalMs = 0;
 async function refresh(dir, opts) {
-  if (dir) DIR = dir;
+  if (dir) { DIR = dir; Ctx.init(dir, { stores: Stores, positions: POS_STORE }); }
   const o = opts || {};
   const gap = parseInt(process.env.ALERT_MIN_GAP_SEC || "300", 10) * 1000;
   if (!o.force && Date.now() - lastEvalMs < gap) return { skipped: "距上次评估不足 " + (gap / 1000) + "s" };

@@ -157,6 +157,9 @@ const BACKEND = [
   /* ★ N343：侧别信号告警的采集（`alerts_server.run()` 调它 → Webhook / Web Push）。
    * 缺了它：那一段会整体抛 ⇒ 收盘链的 alerts 步骤直接失败（不是"静默少一条"，是整步红）。 */
   "src/server/alerts_side.js",
+  /* ★ 2026-10-02：告警**上下文**的读盘面（从 `alerts_server` 拆出，它是长度棘轮热点）。
+   * 缺了它：`alerts_server` 的 require 直接抛 ⇒ 收盘链的 alerts 步骤整步红（一条告警都发不出）。 */
+  "src/server/alerts_context.js",
   /* ★ N343：webhook 投递（从 `alerts_server` 拆出的那一半，它是长度棘轮热点）。
    * 缺了它：`alerts_server` 的 require 直接抛 ⇒ 收盘链的 alerts 步骤整步红（不只是少一条推送）。 */
   "src/server/alerts_delivery.js",
@@ -224,7 +227,7 @@ const FRONTEND = [
   /* P2 前端拆分：页面 <style> 外链成的样式表（URL 扁平：/dashboard.css 等，磁盘在 public/css/） */
   "public/css/dashboard.css", "public/css/mobile.css", "public/css/auth.css",
   /* C 阶段拆出的前端脚本（顺序与 HTML 里的 <script src> 一致） */
-  "public/js/ui_core.js", "public/js/picks_side_view.js", "public/js/auth_app.js", "public/js/mobile_app.js", "public/js/mobile_boot.js", "public/js/dashboard_app.js", "public/js/dashboard_boot.js", "public/js/event_delegate.js", "public/js/pw_policy.js", "public/js/sort_registry.js", "public/js/market_data.js", "public/js/chart_view.js", "public/js/positions.js", "public/js/signals_view.js", "public/js/render_table.js",
+  "public/js/ui_core.js", "public/js/picks_side_view.js", "public/js/auth_app.js", "public/js/mobile_app.js", "public/js/mobile_boot.js", "public/js/dashboard_app.js", "public/js/push_view.js", "public/js/dashboard_boot.js", "public/js/event_delegate.js", "public/js/pw_policy.js", "public/js/sort_registry.js", "public/js/market_data.js", "public/js/chart_view.js", "public/js/positions.js", "public/js/signals_view.js", "public/js/render_table.js",
   /* 期货看板渲染（自包含：自带挂载/弹窗/刷新） */
   "public/js/futures_view.js",
   /* 选股连榜面板渲染（同上；并给主表名称列提供连榜徽章） */
@@ -323,9 +326,11 @@ const BACKEND_DATA = ["data/daily_bars_long.js", "data/index_bars.js", "data/cyq
  *   `src/server/`），静态检查与打包闭包都看不见 ⇒ 那个 CLI 自搬迁起一直是 `MODULE_NOT_FOUND`。
  *   已改成静态相对路径（两道门都看得见），所以这里现在只剩下面两条。 */
 const DYNAMIC_REQUIRES = [
-  /* 一、生成数据文件的**动态装载**（路径由数据根拼出；目标文件都在 DATA / BACKEND_DATA 清单里） */
-  { file: "src/server/alerts_server.js", expr: 'require(P("daily_bars.js"))', target: "data/daily_bars.js", why: "告警读当日短日线" },
-  { file: "src/server/alerts_server.js", expr: 'require(P("daily_bars.js"))', target: "data/daily_bars.js", why: "同上，读 BARS_META.last" },
+  /* 一、生成数据文件的**动态装载**（路径由数据根拼出；目标文件都在 DATA / BACKEND_DATA 清单里）。
+   * ★ 2026-10-02：告警那条日线装载（原两行 `require(P("daily_bars.js"))`）随上下文拆分搬到了
+   *   `alerts_context.js`，并改成 `FR.freshRequire(barsFile)` —— 路径由变量拼出，静态闭包与
+   *   "裸 require" 守卫都看不见它 ⇒ 这里按动态装载登记（目标仍是 `data/daily_bars.js`）。 */
+  { file: "src/server/alerts_context.js", expr: 'FR.freshRequire(barsFile)', target: "data/daily_bars.js", why: "告警读当日短日线（DAILY_BARS）与 BARS_META.last —— 必须新鲜读取，见该文件抬头" },
   { file: "src/fetch/character_fetch.js", expr: "require(outPath)", target: "data/character_data.js", why: "写完自己读回来做增量" },
   { file: "src/fetch/index_fetch.js", expr: "require(outPath)", target: "data/index_bars.js", why: "同上（指数日线）" },
   { file: "src/fetch/sentiment_archive.js", expr: 'require(path.join(path.resolve(dir || DIR), "index_bars.js"))', target: "data/index_bars.js", why: "存档时算大盘基准" },

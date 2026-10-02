@@ -21,6 +21,8 @@
 #       `--slim=<真部署目录>` 把线上数据根当第三态 · 退出码 1 = 有不一致）。它与上面那个套件**共用同一份口径实现**。）：
 #   test_dashboard  静态一致性 + 前端/数据健康 + 打包链
 #   test_dashboard_modules  从 test_dashboard 拆出的**模块级离线断言**（history_export / history_backfill / picks_regime / sentiment_ledger）
+#   test_freshness_guard    从 test_dashboard 拆出的**数据新鲜度外审**（裸 require 收盘链数据文件；含「包装函数形态」`require(P("x.js"))` 的负向对照）
+#   test_push_ui            从 test_delegation 拆出的**推送弹窗接线契约**（桌面端必须自己注册 Service Worker + 等它就绪必须带超时）
 #   test_positions_store    持仓台账「读不出来 ≠ 空」与写闸门（N298：损坏先留证 .corrupt-<ts> / 原子写 / 判不了就拒写；临时目录，< 1s）
 #   test_positions_http     持仓接口的**进程级**往返（N303：真 server.js + 临时数据根；重启后仍认账 / 保存一个账号不抹掉另一个账号 / 读不出来回 500；约 4s）
 #   test_auth       鉴权/会话（自带临时数据目录与 HTTP 服务，**不需要服务在跑**）
@@ -85,7 +87,9 @@ run "结构体检"          node scripts/structure_audit.js --check
 
 if [ "$FAST" = "0" ]; then
   run "看板套件"        node test/test_dashboard.js
+  run "推送弹窗接线"    node test/test_push_ui.js
   run "看板模块套件"    node test/test_dashboard_modules.js
+  run "新鲜度外审"      node test/test_freshness_guard.js
   run "两融复核套件"    node test/test_sectors_verify.js
   run "新浪资金流契约"  node test/test_sina_flow.js
   run "持仓台账套件"    node test/test_positions_store.js

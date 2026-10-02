@@ -1,10 +1,12 @@
 {
   "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
-  "updatedAt": "2026-09-30T23:30:00",
-  "reason": "N306：test/test_dashboard.js 535 → 537（补两条守卫：公司简称对拍工具必须在 + 同一代码在池子里不许有两个名字）",
+  "updatedAt": "2026-10-02T02:09:48",
+  "reason": "2026-10-02 修推送弹窗三个按钮没反应：新增 test/test_push_ui.js（5 项，从 test_delegation 拆出，断言站点数不变）；test_dashboard 542 不变",
   "counts": {
-    "test/test_dashboard.js": 537,
+    "test/test_dashboard.js": 542,
     "test/test_dashboard_modules.js": 71,
+    "test/test_freshness_guard.js": 6,
+    "test/test_push_ui.js": 5,
     "test/test_sectors_verify.js": 60,
     "test/test_sina_flow.js": 28,
     "test/test_positions_store.js": 83,
@@ -30,6 +32,9 @@
     "test/test_futures.js": 113,
     "test/test_ai.js": 87,
     "test/test_picks_split.js": 66,
-    "test/test_data_state_counts.js": 24
+    "test/test_badge_clock.js": 109,
+    "test/test_flow_health.js": 13,
+    "test/test_alerts_side.js": 64,
+    "test/test_data_state_counts.js": 25
   }
 }

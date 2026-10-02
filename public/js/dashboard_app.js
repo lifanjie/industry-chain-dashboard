@@ -1092,142 +1092,9 @@ function syncPush(key) {
   }, SYNC_DEBOUNCE_MS);
 }
 
-/* ==================== 推送与服务端告警（E4-4 / E2-5） ====================
- * 两层能力：
- *   ① 页面内展示**服务端**产生的告警（/api/alerts）：即使页面开着也不依赖前端的 15s 轮询窗口
- *   ② Web Push 订阅：关掉页面后，跌破止损/主力异动等风险类告警仍能推到手机
- * 说明：前端预警（alerts_core 在浏览器里算）与服务端告警**共用同一个规则引擎**，所以不会出现
- *       "页面上有、推送没有"的漂移；服务端默认只推风险类（down）且范围默认=持仓。 */
-let pushInfo = null, alertLog = [], pushBusy = false;
-async function loadPush() {
-  try {
-    const j = await fetchJson("/api/push/key", 8000);
-    pushInfo = j || { supported: false };
-  } catch (e) { pushInfo = { supported: false, error: String(e && e.message || e) }; }
-  return pushInfo;
-}
-async function loadAlerts(limit) {
-  try {
-    const j = await fetchJson("/api/alerts", 8000);
-    alertLog = (j && j.items) ? j.items.slice(-(limit || 30)).reverse() : [];
-  } catch (e) { alertLog = []; }
-  return alertLog;
-}
-async function renderPushModal(refresh) {
-  const box = document.getElementById("pushBody");
-  if (!box) return;
-  box.innerHTML = '<div class="fempty">正在读取推送状态…</div>';
-  if (refresh || !pushInfo) await loadPush();
-  await loadAlerts(40);
-  box.innerHTML = pushHtml();
-}
-/* 纯渲染（可离线测试） */
-function pushHtml() {
-  const info = pushInfo || {};
-  const sub = window.__pushSub || null;
-  const supported = !!(navigator.serviceWorker && "PushManager" in window);
-  const perm = (typeof Notification !== "undefined") ? Notification.permission : "unsupported";
-  const esc2 = s => esc(String(s == null ? "" : s));
-  const badge = (ok, txt) => '<span class="pdtag ' + (ok ? "up" : "warn") + '">' + txt + "</span>";
-
-  let h = '<div class="aasec">推送状态</div><div class="note" style="margin-top:0;">';
-  h += "浏览器支持：<b>" + (supported ? "是" : "否（需 HTTPS 或 localhost + 支持 Push 的浏览器）") + "</b>　·　";
-  h += "通知权限：<b>" + perm + "</b>　·　";
-  h += "服务端订阅数：<b>" + (info.subs == null ? "—" : info.subs) + "</b>　·　";
-  h += "本机订阅：" + badge(!!sub, sub ? "已订阅" : "未订阅") + "　·　";
-  h += "VAPID 公钥：" + (info.publicKey ? "已生成" : "缺失（push_core 未初始化）");
-  h += "</div>";
-  h += '<div class="fbar2">' +
-    '<button style="width:auto;padding:5px 12px;" data-act="doSubscribe" data-arg="[]" title="在系统层请求通知权限并登记订阅（关掉页面也能收到）">' + (sub ? "↻ 重新订阅" : "🔔 开启推送") + "</button>" +
-    '<button style="width:auto;padding:5px 12px;" data-act="doTestPush" data-arg="[]" title="让服务端给所有已登记设备发一条测试通知">🧪 发送测试通知</button>' +
-    '<button style="width:auto;padding:5px 12px;" data-act="doUnsubscribe" data-arg="[]" title="在本机取消订阅">🔕 关闭本机推送</button>' +
-    "</div>";
-  h += '<div class="fnote">' +
-    "· 推送需要 <b>HTTPS</b>（本地 127.0.0.1/localhost 例外，浏览器视为安全上下文）<br>" +
-    "· iOS 必须「添加到主屏幕」后从桌面图标打开才支持推送（Safari 16.4+）<br>" +
-    "· 服务端范围默认 <b>持仓</b>、等级默认 <b>仅风险类</b>：全库扫描一天上百条等于没有告警<br>" +
-    "· 想推自选/全库：启动服务时设 <code>ALERT_SCOPE=watch|all</code>；想让机会类也推：<code>ALERT_MIN_LEVEL=all</code><br>" +
-    "· Webhook（Server酱/企业微信）：启动时设 <code>ALERT_WEBHOOK=...</code>" +
-    "</div>";
-
-  h += '<div class="aasec">服务端告警记录（最近 ' + alertLog.length + " 条）</div>";
-  if (!alertLog.length) {
-    h += '<div class="fempty">暂无记录。服务端每轮快照后按同一套规则评估一次，触发即写入 <code>alerts_log.json</code>；可用 <code>node alerts_server.js --dry</code> 立刻试算。</div>';
-  } else {
-    h += '<table class="postbl"><thead><tr><th>时间</th><th>标的</th><th>规则</th><th>说明</th></tr></thead><tbody>';
-    alertLog.forEach(x => {
-      h += '<tr class="cmpRow" data-act="@seq" data-arg="[[&quot;closeModal&quot;,[]],[&quot;openChart&quot;,[&quot;' + x.code + '&quot;]]]" title="点击查看该股资金流曲线">' +
-        "<td>" + esc2(String(x.ts || "").slice(5, 16).replace("T", " ")) + "</td>" +
-        "<td><b>" + esc2(x.name) + '</b> <span class="code">' + esc2(x.code) + "</span></td>" +
-        '<td class="' + (x.level === "down" ? "down" : "up") + '">' + esc2(x.label) + "</td>" +
-        "<td>" + esc2(x.msg) + "</td></tr>";
-    });
-    h += "</tbody></table>";
-  }
-  return h;
-}
-/* VAPID 公钥 base64url → Uint8Array（PushManager.subscribe 要求） */
-function urlB64ToUint8(base64) {
-  const pad = "=".repeat((4 - base64.length % 4) % 4);
-  const s = (base64 + pad).replace(/-/g, "+").replace(/_/g, "/");
-  const raw = atob(s);
-  const out = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
-  return out;
-}
-async function doSubscribe() {
-  const box = document.getElementById("pushBody");
-  const msg = t => { if (box) box.innerHTML = '<div class="fempty">' + esc(t) + "</div>"; };
-  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return msg("当前浏览器不支持 Web Push（需 HTTPS 且非无痕模式）");
-  if (!pushInfo || !pushInfo.publicKey) { await loadPush(); }
-  if (!pushInfo || !pushInfo.publicKey) return msg("服务端未生成 VAPID 公钥（push_core.js 未初始化）");
-  try {
-    const p = await Notification.requestPermission();
-    if (p !== "granted") { await renderPushModal(); return; }
-    const reg = await navigator.serviceWorker.ready;
-    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8(pushInfo.publicKey) });
-    window.__pushSub = sub;
-    const r = await fetch("/api/push/subscribe", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ subscription: sub.toJSON(), ua: navigator.userAgent })
-    });
-    const j = await r.json().catch(() => null);
-    await loadPush();
-    await renderPushModal();
-    if (j && !j.error) alert("已开启推送（服务端登记 " + j.total + " 个设备）" + (j.added ? "" : "，本设备此前已登记（已更新）"));
-  } catch (e) {
-    msg("订阅失败：" + String(e && e.message || e));
-  }
-}
-async function doUnsubscribe() {
-  try {
-    const reg = await navigator.serviceWorker.ready;
-    const sub = await reg.pushManager.getSubscription() || window.__pushSub;
-    if (!sub) { alert("本机未订阅"); return; }
-    await fetch("/api/push/unsubscribe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ endpoint: sub.endpoint }) });
-    await sub.unsubscribe();
-    window.__pushSub = null;
-    await loadPush();
-    await renderPushModal();
-  } catch (e) { alert("取消订阅失败：" + String(e && e.message || e)); }
-}
-async function doTestPush() {
-  const box = document.getElementById("pushBody");
-  if (box) box.innerHTML = '<div class="fempty">正在发送测试通知…（若 10 秒内没收到，检查系统通知权限与 ALERT_WEBHOOK/订阅数）</div>';
-  try {
-    const r = await fetch("/api/push/test", { method: "POST" });
-    const j = await r.json().catch(() => null);
-    await renderPushModal();
-    alert(j ? ("测试推送结果：" + JSON.stringify(j)) : "测试推送已发起");
-  } catch (e) { await renderPushModal(); alert("测试推送失败：" + String(e && e.message || e)); }
-}
-async function initPushSub() {
-  try {
-    if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
-    const reg = await navigator.serviceWorker.ready;
-    window.__pushSub = await reg.pushManager.getSubscription();
-  } catch (e) { }
-}
+/* ★ 2026-10-02：本文件的**推送与服务端告警**整块（原 E4-4 / E2-5，约 135 行）已搬到 `public/js/push_view.js`。
+   搬的原因 + 顺手修掉的 BUG（桌面端从不注册 Service Worker ⇒ `navigator.serviceWorker.ready` 永不 resolve
+   ⇒ 「开启推送 / 发送测试通知 / 关闭本机推送」三个按钮点了没反应）见该文件抬头。 */
 
 /* ==================== 资金纵深（板块资金流 / 两融 / 温度计） ====================
  * 数据：sectors_data.js（fetch_sectors.js 生成；server.js 收盘后自动刷新），按需懒加载（约 90KB）
@@ -1960,7 +1827,9 @@ loadHealth();
 setInterval(loadHealth, 60000);
 loadMe();     // 登录态：显示用户名/管理员入口/默认口令提示（配置隔离的用户名在更早的同步 XHR 里已就位）
 loadSync();   // 多端同步：本地为空时从服务端恢复自选/配置（无服务端则静默跳过）
-initPushSub(); // 若本机已订阅推送，记住订阅对象用于「关闭本机推送」
+/* ★ 2026-10-02：`initPushSub()`（注册 SW + 记住本机订阅）**跟着 push_view.js 走** —— 它在本脚本
+ *   **之后**加载，在这里调用会 `ReferenceError: initPushSub is not defined`（实测），而且整段顶层
+ *   执行会就此中断（后面 `pollServerAlerts` 的接线都不再注册）。该文件自己挂 load 钩子自举。 */
 /* 服务端告警：页面开着时每 60 秒拉一次，命中就并入顶部预警条（与前端规则同一套，不会重复刷屏） */
 async function pollServerAlerts() {
   if (document.hidden) return;

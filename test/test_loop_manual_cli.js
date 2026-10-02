@@ -508,8 +508,12 @@ const done116 = (async () => {
   const t273 = txt(run(["--once", "--dry", "--dir=" + d273]));   /* ⚠ 不加 `--quiet`：人看那行正是判据的靶子 */
   let j273 = null; try { j273 = JSON.parse(String(run(["--once", "--dry", "--json", "--dir=" + d273, "--quiet"]).stdout)); } catch (e) { }
   const line273 = (String(t273).split("\n").filter(x => /退出码 0/.test(x))[0] || "").trim();
-  chk("★ N273（端到端，空数据根 ⇒ blocker 1 且计划非空 ⇒ **退出码 0**）：人看面那行必须说「**有 1 条 blocker**」而不是「无 blocker」；机器面 `blockers` 同源（=1，与文档契约一致）",
-    /退出码 0/.test(line273) && pred273(line273) && !!j273 && j273.exitCode === 0 && j273.blockers === 1 && j273.blocked === 0,
+  chk("★ N273（端到端，空数据根 ⇒ 计划非空 ⇒ **退出码 0**）：人看面那行必须**按机器面报的 `blockers` 数**说「有 N 条 blocker」而不是「无 blocker」（两处同源）",
+    /退出码 0/.test(line273) && /有 \d+ 条 blocker/.test(line273) && !/无 blocker/.test(line273) &&
+    !!j273 && j273.exitCode === 0 && j273.blocked === 0 &&
+    /* ⚠ 不再写死 `blockers===1`：那个数**含 lint 那一格**（`gate.red`）—— 工作区不干净/门禁红时会变成 2，
+     *   于是**与代码无关**地假红 ⇒ 环路 R3 会回滚真代码（本仓最忌讳的那类）。要钉的是「人看面说的数 = 机器面报的数」。 */
+    new RegExp("有 " + j273.blockers + " 条 blocker").test(line273),
     "人看=" + line273.slice(0, 78) + " ｜ 机器 blockers=" + (j273 ? j273.blockers : "?") + " exitCode=" + (j273 ? j273.exitCode : "?"));
   chk("★ N273 负向（守卫不许空转）：把**旧文案**（「无 blocker、无失败轮、台账都写成了」）喂进同一个判据必须判失败",
     !pred273("无 blocker、无失败轮、台账都写成了；⚠ 0 只说「环路这一轮没失败」"),

@@ -891,3 +891,83 @@ alerts 步有一个 **300s 评估节流**（`ALERT_MIN_GAP_SEC`，`alerts_server
 **④ 判据**：`node src/server/alerts_server.js --dry`（`futSkipped` 两态对拍，见上）；`/api/health` 仍 `warn | 东财限流…`、无期货相关项；`npm run check` 未受影响（本轮**零代码改动**，只改配置与记账）。
 
 **⑤ 还剩什么**：① **10-08 开盘前** `node tools/webhook_preflight.js`、**收盘后** `node tools/side_push_accept.js`（那天应当 ✓ 6/6）；② 排序（待样本 ≈2027-01）与成交（预注册候选）；③ 浏览器推送 0 订阅（第二通道）；④ 服务守护按你的裁决不加；⑤ 那个 `ALERT_FUT=0` 的**持久化**（界面按一下）。
+
+## 五百六十九、告警链两条**真 BUG**：日线读的是进程启动那天的、范围配置被静默丢掉（2026-10-02）
+
+本轮按用户点名的「A股预警设置 / 推送 / 服务端告警」做**缺陷检查**（不是加功能）。两条都用真实探针复现过，
+**修前/修后是同一段探针代码**（`archive/dev-scripts/_alerts_fix_verify.js`）。
+
+**① 服务端告警的 MA20 / 放量一直用「进程启动那天」的 K 线**（`alerts_server.buildContext` 的裸 `require`）
+- **复现**（同进程内）：先 require 一次 d0 日线（25 根，`require.cache` 就满了 —— 长驻服务就是这样）→ 模拟收盘链把它重写成 d1（26 根、末根 12.00）→ 换新快照（现价 13.00）→ 评估。
+  修前报 **`站上 MA20(10.00)`**（d0 那 25 根算出来的值）；按 d1 应当是 **`MA20(10.10)`** ⇒ **同一个穿越判成相反的事**。
+- **机制**：`require()` 的模块缓存**活整个进程**，而日线由收盘链每天重写 ⇒ 服务不重启就永远读启动那天那份。它坏了 MA20 与「放量」两条规则（`prevAvgVol` 的基线跟着旧）。
+- **为什么此前全绿**：`test_dashboard` 8m 的新鲜度守卫只认 `require("x")` / `require(path.join(…))` 两种写法，而这行是 `require(P("daily_bars.js"))`（本地 `P = f => path.join(DIR, f)` 包了一层）⇒ **从来不在扫描面上**；实测全仓 **15 处**嵌套式 `freshRequire(path.join(DATA, "daily_bars.js"))` 在那条判据的 `fresh` 档里数出来也是 **0** —— 那一档**恒为空**。
+- **修**：读日线改走 `FR.freshRequire`；把「读盘 + 拼 ctx」整块拆成 **`src/server/alerts_context.js`**（`alerts_server.js` 是长度棘轮热点，452+5 只能拆分不能加长）；守卫补上**第三种写法**并把两条负向对照钉住（`require(P("x.js"))` 必须判漏审、同形态的 `FR.freshRequire(P(…))` 必须归 fresh、`someRun("picks")` 不许命中）。
+- **代价**：`buildContext` 实测 **8.16 ms/次**（20 次平均，含 stat + 128B 指纹比对；缓存命中不重解析）。
+
+**② 服务端扫描范围恒为「只推持仓」，`⚙ 预警设置` 里选的 scope 与 `ALERT_SCOPE` 全都不生效**
+- **实测**：生产 `memo.aacfg.scope="watch"`、memo 里 watch 覆盖 33 条链 968 个代码，而 `evaluate()` 报 `pool=1`（= 那唯一一条持仓）。
+- **机制**：`buildContext` 里 `Object.assign({}, DEFAULT, aacfg, { scope: CFG.scope })` 把 `CFG.scope`（默认 `"pos"`）**最后**盖上去 ⇒ 用户配置与被文档推荐的 `ALERT_SCOPE` 一起被丢掉（与文件头说明、`futCfg`/`pickCfg` 的"环境变量优先"口径自相矛盾）。
+- **修**（用户拍板"按文档口径"）：三档 **显式 `ALERT_SCOPE` > `memo.aacfg.scope` > 内置默认 `pos`**。判据（`test_dashboard` 8j2 新增一条，按**解析结果**判、不假设本机 memo 写了什么）：
+  `env=all ⇒ all（池 3）· env=pos ⇒ pos（池 1）· 无 env ⇒ watch（memo 写 watch；池 3）`；真数据根上 `scope=watch · 池 834 只 · 持仓 1`。
+- ⚠ **范围一变，风险类条数就从 ~1 条/天变成一批**：真数据实测 258 条（风险类 **115** 条、去重后 115 个「标的|规则」，`ma20dn 36 · flowOut 56 · chgDown 19 · vol 19 …`）。这是"用户选的 watch"该有的量；嫌多就在界面上改回"仅持仓"，或用 `ALERT_SCOPE=pos`（现在真管用了）。
+
+**③ 判据与门**：`node test/test_dashboard.js` **542 项 / exit 0**（三态 542/542/542 逐态一致，`test_data_state_counts` **25 项**绿）；
+新套件 `node test/test_freshness_guard.js`（数据新鲜度外审整节从 `test_dashboard` 拆出 + 第三种写法，**6 项**）；
+`node test/test_alerts_side.js` **64 项**（N368 那条接线判据跟着实现走：喂在 `alerts_server`、算在 `alerts_context`）；
+`node tools/pack_deploy.js --check` 通过（`BACKEND` 补登 `alerts_context.js`、动态装载登记改成 `FR.freshRequire(barsFile)`）；
+`npm run check` **exit 0**（32 套件，含运行期断言数棘轮）。
+
+**④ 还剩什么**：① 范围变大后的**实推量**要你 10-08 收盘后看一次台账（是否要改回"仅持仓"）；② ② 修好后自选池里 `ma20dn/flowOut` 类会明显变多 —— 若嫌吵，界面上有「仅持仓」这一档，不必改代码；③ 上一轮点的 10-08 两件事（`webhook_preflight` / `side_push_accept`）照旧；④ 本轮**没有**动 `ALERT_FUT`（进程里那个 `=0` 仍在）。
+
+## 五百七十、「推送」弹窗三个按钮**点了没反应**：桌面端从来没注册过 Service Worker（2026-10-02）
+
+**① 用户报的现象**：桌面看板「🔔 推送」里 **开启推送 / 发送测试通知 / 关闭本机推送** 三个按钮无效。
+
+**② 真因（实测复现，不是猜的）**：`doSubscribe` / `doUnsubscribe` / `initPushSub` 都在
+`await navigator.serviceWorker.ready` 上等，而**桌面页从来不注册 Service Worker** ——
+全仓只有 `mobile_app.js` 有 `navigator.serviceWorker.register("sw.js")`。
+⇒ `ready` **永不 resolve**：
+- **全新浏览器 profile 对生产实例**（用 `data/sessions.json` 里一个未过期会话，token 不打印）：
+  `getRegistrations().length === 0`、`navigator.serviceWorker.controller === false`、
+  直接调 `doUnsubscribe()` **6 秒不 resolve**（外挂超时判它），而 `fetch("/sw.js")` 是 **200**
+  —— 是"**没人注册**"，不是"取不到"；
+- 纯桌面用户（没打开过 `/m`、或清过站点数据）**必定**踩到；老用户可能因为以前打开过手机页而侥幸有 SW。
+- 同一批还有两个"静默"：`msg()` 写的提示会被紧随其后的 `renderPushModal()` **覆盖**（用户只看到「正在读取推送状态…」）；
+  通知权限被拒时**什么都不说**（弹窗照旧、按钮像没反应）。
+
+**③ 修法**（+ 顺手拆出 `public/js/push_view.js`：`dashboard_app.js` 是长度棘轮热点 1990，加行即违例）：
+- 本文件**自己注册** SW（`register` 幂等；`/m` 已注册时直接复用），并给"等 SW"加 **15s 超时外挂**
+  （`Promise.race`）—— 超时/失败一律**把原因与下一步写进弹窗**，绝不静默；
+- 三个动作全部改走 `pushReady()`；`doUnsubscribe` 即使拿不到注册也**不早退**（用 `window.__pushSub` 兜底销号）；
+- `showPushMsg(t, rerender)`：失败先把话留下、成功才回渲染；`perm === "denied"` 时弹窗里直接写**怎么恢复**；
+- 自举挂 `window load`（**不能在宿主里调** —— `push_view.js` 在 `dashboard_app.js` 之后加载，
+  实测 `ReferenceError: initPushSub is not defined` 会让宿主那一段顶层执行**整体中断**，连
+  `pollServerAlerts` 的接线都不再注册）。
+
+**④ 判据（修后，同一套探针）**：
+| 检查 | 修前 | 修后 |
+|---|---|---|
+| `getRegistrations().length` | **0** | **1**（`controller=true`，scope `http://127.0.0.1:8124/`） |
+| `doUnsubscribe()` | **6s 不 resolve** | 立刻 resolve 并给出「本机未订阅（无需关闭）」 |
+| 弹窗三个按钮 | 不出现（卡在"正在读取…"） | **3/3 在**，点击进 `delegate.stats.byAct` |
+| 「发送测试通知」 | 无反应 | 真发一次并回 `{"ok":false,"skipped":"无订阅…"}` 的 alert |
+| 权限 denied 时 | 什么都不说 | 弹窗留下「站点设置 / chrome://settings/content/notifications」恢复指引 |
+| 加载期未捕获异常 | 2 条（另有 mock 数据缺失导致的 `US_DEFAULT`） | **0 条** |
+- 常驻守卫：新套件 `node test/test_push_ui.js`（**5 项**，从 `test_delegation.js` 拆出）——
+  正向（注册 + 超时外挂 + 失败提示）+ **负向对照**（把"修前写法"喂进同一批判据必须判不过）+ 页面/SW 登记面；
+  ⚠ 判据**先剥注释**（`push_view.js` 抬头就写着旧写法，不剥会假红——第一版就这么红的）。
+- `npm run check` **exit 0**：**33 套件** / 运行期项数 33 个全部未下降 / lint 6 条规则 / 约束门 / 结构门禁 / 打包校验 全绿。
+
+**⑤ 顺手修掉的两处"假红源"**（都是**与代码无关**就会红的东西）：
+- `test/test_dashboard.js` 里 `FRONTEND_JS` 是**第二份**前端脚本清单（唯一实现在 `test/_frontend_source.js`）——
+  新脚本只登记进唯一实现、这份副本没同步 ⇒ 「看板已接入推送弹窗」**假红**。现在直接引用 `FR.DESKTOP_JS/FR.MOBILE_JS`；
+- `test/test_loop_manual_cli.js` 的 N273 把 blocker 数写死成 **1**，而它**含 lint 那一格**（`gate.red`）——
+  工作区一脏/门禁一红就变 2 ⇒ **假红 ⇒ 环路 R3 会回滚真代码**（正是该套件要防的那类）。
+  改成"人看面说的数 = 机器面报的数"（两处同源），不再写死具体条数。
+- `AGENTS.md` 的两处文档数字（requires 文件数、工作树文件数/MB）长期偏大 ⇒ 约束门**一直红着**（基线状态下也是），
+  已按 `node scripts/check_requires.js`（**257 文件 / 513 处**）与 `node scripts/ws_size.js`（**935 文件 / 168 MB**）实测改正。
+
+**⑥ 还剩什么**：① 生产实例仍跑着**旧代码**（本轮改动要**重启服务**才生效）；② 你本机若已注册过 SW（打开过 `/m`），
+  点「开启推送」会走真实订阅流程 —— 需要在**浏览器里点一次并允许通知**（headless 环境只能验到"权限非 granted"那条支路）；
+③ `manifest.webmanifest` 存在但两个页面都没 `<link rel="manifest">`（不影响本轮三个按钮，未动）。

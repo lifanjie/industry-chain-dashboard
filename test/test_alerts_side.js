@@ -131,13 +131,18 @@ section("1c. ★ N368：**点名「你的池子里」的那些** —— 哪怕�
     mineRow.meta.mine === 3 && mineRow.meta.mineHits === 1 && plain.meta.mineHits === 0,
     "meta.mine=" + mineRow.meta.mine + " · mineHits=" + mineRow.meta.mineHits + " · 无池子 mineHits=" + plain.meta.mineHits);
   /* 接线：池子必须由 `alerts_server`（合并**所有账号** watch 的唯一实现）喂进来 —— 少了这一喂，
-   *   这一段就是死代码（"写了但没人用"正是本仓反复踩的那个形状）。 */
+   *   这一段就是死代码（"写了但没人用"正是本仓反复踩的那个形状）。
+   * ★ 2026-10-02：合并口径（自选 ∪ 持仓 = `mine`）随上下文拆分搬到了 `alerts_context.js` ——
+   *   判据跟着实现走：**喂的位置**（`Side.collect(… mine: mine)`）仍在 `alerts_server`，
+   *   **算的位置**在新模块（原来只读 `alerts_server` ⇒ 拆分后会假红）。 */
   const srvSrc = fs.readFileSync(path.join(ROOT, "src", "server", "alerts_server.js"), "utf8");
+  const ctxSrc = fs.readFileSync(path.join(ROOT, "src", "server", "alerts_context.js"), "utf8");
   chk("★ N368：`alerts_server` 真把池子喂进 `Side.collect(… mine: mine)`，且池子 = **自选 ∪ 持仓**、与 `cfg.scope` 无关",
     /Side\.collect\(store, \{ dir: DIR, mine: mine \}\)/.test(srvSrc) &&
-    /Object\.keys\(watchCodes\)\.forEach\(c => \{ if \(c\) mine\[c\] = 1; \}\)/.test(srvSrc) &&
-    /positions\.forEach\(p => \{ if \(p && p\.code\) mine\[p\.code\] = 1; \}\)/.test(srvSrc),
-    "接线与合并口径都在");
+    /Object\.keys\(watchCodes\)\.forEach\(c => \{ if \(c\) mine\[c\] = 1; \}\)/.test(ctxSrc) &&
+    /positions\.forEach\(p => \{ if \(p && p\.code\) mine\[p\.code\] = 1; \}\)/.test(ctxSrc) &&
+    /mine: mine/.test(ctxSrc),
+    "喂在 alerts_server（转 `ctx.mine`）、算在 alerts_context（自选 ∪ 持仓）");
 })();
 
 section("1e. ★ N370：每条汇总要说清「这一串挂价对**哪一个开盘**有效」（数据日 ≠ 有效期，长假里能差 8 天）");
