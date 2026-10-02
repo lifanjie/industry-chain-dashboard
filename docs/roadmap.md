@@ -1109,3 +1109,82 @@ npm run check                            # exit 0（34 个套件；lint 6 条规
    在最末几档前瞻上不等 —— 那是**口径选择**，属方法学，先留证；
 ② `--long` 的 `picks_core` 注入仍靠 `BACKTEST_PICKS` 环境变量（成环风险已消，但"要人手写环境变量"这件事没变）；
    改成正式入口属接口变更，等有人真要用再说。
+
+## 五百七十三、消息面**自动抓取** + 联动提醒（★ N376）（2026-10-02）
+
+**口径**：用户原话——「我在手机上用财联社和金十数据获取消息面来判断股票走势，希望看板运维 Agent 具备
+**定时搜索消息面**、推送给看板的消息面数据、并且**联动提醒检查股票**的能力」。
+这一轮把"手机上刷的"接进看板，并给"点到我的池子"配一条提醒；**不改任何分数/名单/阈值**（消息面仍是 E0 并列层）。
+
+**① 起点观测（先看再动，判据可复现）**：
+`node scripts/loop.js --once --dry`：7 条诊断 / blocker 0 / 退出码 0，但 **23 个文件有改动 ⇒ 本轮禁用代码动作**（R2）；
+`npm run loop:status`：台账 63 轮；`git status --porcelain` 23 改 4 未跟踪 —— 那是上一轮（§572）**已验收但没提交**的活。
+先跑 `npm run check` **exit 0**（34 套件全绿）确认它完整，再按"每轮一个提交、可逐个 revert"落盘成干净起点
+（提交 `cf45ec3`，提交信息写明"本轮只做观测与门禁复核，未改其中任何一行"）。
+
+**② 来源可达性实测（不是选型文章，是当场打的）**：
+
+| 来源 | 端点 | 结果 |
+|---|---|---|
+| 金十数据 | `flash-api.jin10.com/get_flash_list?channel=-8200&vip=1` | ✅ 200 / 21 条 / 含 `id,time,important,data.{title,content,source_link}`（**已接入**） |
+| 财联社 | `www.cls.cn/v1/roll/get_roll_list` | ❌ `{"errno":"10012","msg":"签名错误"}`（要签名，无签全拦） |
+| 财联社 | `m.cls.cn/telegraph`、`www.cls.cn/rss/*` | ❌ 客户端渲染（HTML 里没有数据）/ 302 到下载 App 页 |
+
+⇒ 财联社**不内建**（不写"猜签名"的实现：对方前端一改就会静默失效），改成可配置入口
+`NEWS_FEED_CLS=<已带签的 URL>`；给不出就**如实报**"未配置"，不假装有数据。
+
+**③ 命中可行性实测（决定了"只写命中标的的条目"这条纪律）**：金十 40 条（翻 2 页）× 池内 941 个唯一名，
+**命中 0 条**（几乎全是宏观/外盘）；链关键词命中 1 条。
+过程中抓到一处**真假阳性**：讲**特朗普与 Grok** 的国际快讯里带"机器人"三字，命中了池内公司简称就叫
+**机器人(300024)** 的那只 ⇒ 修法是 `news_hits.js` 的 `LITERAL` 表（**简称本身是常用词 ⇒ 只认别名**）
++ `data/presets.js` 给它加 `alias:"新松"`；可用 `NEWS_HITS_LITERAL=` 追加。**判据**：同一批 40 条重跑，命中 1 → **0**。
+
+**④ 落地形状（四层，各只有一份实现）**：
+- `src/core/news_hits.js`（纯函数叶子）：`index()` / `match()` / `impactOf()` / `sentimentOf()` / `describe()`；
+  情绪**只用可核关键词**且多空同现判 neutral，档位只按"源标重要 / 命中标的 / 只命中链"三档。
+- `src/fetch/news_feed.js`：抓取（`max_time` 翻页、按 `source|id` 去重）+ 归一化 + 台账 + `feedPayload()`（看板面）。
+  ⚠ **写入不许自己 require `ai_api`**（`fetch → server` 是**反向依赖**，`structure_audit --check` 当场判违例，
+  第一版就是这么红的）⇒ 改成 `setWriter()` 依赖注入：`server.js` 与 CLI 各注入一次（CLI 走既有的
+  `ai_export.js --news <文件>` 入口，仍是同一份 `addNews`）。
+- `src/server/alerts_news.js`：第五条告警通道（默认关）+ `newsId` 幂等（同一条快讯只推一次）。
+- `public/js/news_feed_view.js`：桌面/手机**共用**的「🛰 自动抓取」面板（渲染是纯字符串）。
+
+**⑤ 判据命令与实测数字（本机 2026-10-02）**：
+
+```bash
+node src/fetch/news_feed.js --dry --pages=2   # 页 2 · 取回 40 条 · 命中标的 1 条 → 修 LITERAL 后 0 条
+node src/fetch/news_feed.js --bogus           # 退出码 2（CLI 入参闸门，抓取之前就停）
+node src/fetch/news_feed.js --help            # 退出码 0
+node test/test_news_feed.js                   # 69 项全绿（含 LITERAL 负向 / 去重 / 幂等 / 默认关 / 接线静态守卫）
+npm run lint                                  # 6 条规则全绿（长度棘轮：mobile_app +5、server.js +4，都在容差内）
+npm run check                                 # exit 0，见下
+```
+- **闭环验证（临时数据根，注入 writer）**：`refresh()` 一次跑通"抓 → 匹配 → 写 → 台账"，
+  台账 `news_feed.json` 原子写不留 `.tmp`，`--dry`/`--offline` **不写盘**、上游报错时 `lastOkAt` **不被刷掉**。
+- **联动提醒**：注入两条合成命中 ⇒ `collect()` 出 1 条汇总（level 取最严重档），
+  紧接着把 `newsId` 放进告警日志再跑 ⇒ **一条都不再推**（"推过了"而不是"没有快讯"）；`ALERT_NEWS` 未设时**零动作**。
+
+**⑥ 门禁侧的四处同步（都不许绕过）**：
+① `AGENTS.md` 的可核数字按**实测**改：运行模块 **113 → 116**、`check_requires` **257/513 → 266/529**、
+   分层拆解按 `docs/结构体检报告.md` 重出（core 64→66 / fetch 18→19 / server 18→24，合计 116）——
+   ⚠ 重出报告时才发现文档里的 64/18/18 早已漂到 65/18/23：**加 claim 抓漂移，加总数也会抓**；
+② `sw.js` 的 `CACHE` **v84 → v85**（shell 内容变了：两页各加载 `news_feed_view.js`）⇒ 跑
+   `node scripts/constraints.js --update --reason="…"` 同步**壳指纹**（同一条命令还把 `check` 命令集合记成 **40 条**、
+   断言站点记成 **40 个文件**；`test_alerts_side.js` 仍在门里，**只增不减**）；
+③ `deploy/ci.sh` 同步新增 `node test/test_news_feed.js`（CI 一致性：本机跑、CI 不跑 = 假绿）；
+④ `test/test_data_state_counts.js` 的 `SUITES` 加它（三态项数必须一致；套件全用注入夹具、不打网络）。
+
+**⑦ 全门抓到的两处真违例（改完立刻复验，都不是"改基线"了事）**：
+① `test_badge_clock` ⑧ 的**日线口径棘轮**（★ N320）：新文件里写的 `x.news.date === today` 被判成
+   "拿日期当判据"（那条规则守的是**日线口径**，快讯的**日历**发布日不属于它）——处理是**改代码**：
+   把按日筛选抽成 `byDay(items, day)`，日线口径棘轮回到 **8 个已登记文件**（不再新增登记）；
+② `npm run check` 首轮 `EXIT=1`：`test_news_feed.js` 里三条**接线静态守卫**在重构（注入写入器）后过期 ⇒
+   断言改指新接线（`srv.refreshNews` / `alerts_server` 里的 `ALERT_NEWS` / `NF.setWriter`），
+   并**新增**两条纪律守卫（`news_feed` 不许再 `require` 上层、不许自己写 `ai_news.json`）⇒ 该套件 **69 → 70 项**。
+
+**⑧ 有意不做 / 留给下一轮**：① **联动提醒默认关**（`ALERT_NEWS=1` 才推）：它有外部副作用（会真推送），而环路对这类动作要 `--allow-push`；
+   且实测命中太少，默认开只会在台账里留噪声。**要不要默认开、以及财联社那条通道要不要接，请用户拍板**；
+② 财联社接口的签名/网页可达性**没有**去逆（B 方案：对方一改就静默失效）；
+③ 自动写入的条目 `sentiment` 仍是关键词法（`confidence` 0.6/0.4/`null`）——它**只用于展示**，
+   不参与任何分数；要把它变成"可排序因子"仍须走 `news_measure.js` 的 ≥60 天测量门槛。
+

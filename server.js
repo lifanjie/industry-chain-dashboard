@@ -608,7 +608,7 @@ function gzCachePut(file, size, mtime, enc, buf) {
 const STATIC_ALLOW = new Set([  "storage_dashboard.html", "mobile.html", "auth.html",
   "dashboard.css", "mobile.css", "auth.css",
   "manifest.webmanifest", "sw.js", "favicon.ico",
-  "ui_core.js", "picks_side_view.js", "auth_app.js", "mobile_app.js", "mobile_boot.js", "dashboard_app.js", "push_view.js", "dashboard_boot.js", "event_delegate.js", "pw_policy.js", "sort_registry.js", "market_data.js", "chart_view.js", "positions.js", "signals_view.js", "render_table.js",
+  "ui_core.js", "news_feed_view.js", "picks_side_view.js", "auth_app.js", "mobile_app.js", "mobile_boot.js", "dashboard_app.js", "push_view.js", "dashboard_boot.js", "event_delegate.js", "pw_policy.js", "sort_registry.js", "market_data.js", "chart_view.js", "positions.js", "signals_view.js", "render_table.js",
   "presets.js", "fin_data.js", "h1_data.js", "quality.js", "us_data.js",
   "futures_core.js", "futures_data.js", "futures_view.js",
   "picks_view.js", "picks_data.js", "night_data.js",
@@ -1006,6 +1006,17 @@ function handleRequest(req, res) {
       res.end(JSON.stringify(NA.boardPayload(DATA)));
       return;
     }
+    /* ★ N376：看板「消息面自动抓取」面板：同样轻量只读（只读 news_feed.json 台账，不抓网络、不装上下文）。
+     * 它回答的是「自动抓到的快讯里，哪些点到了我的池子」以及「为什么今天没点到」——
+     * 两者都要看得见，否则用户只能看到"没有"，分不清"真没有"与"抓取坏了"。 */
+    if (sub === "news-feed") {
+      let NF = null;
+      try { NF = require("./src/fetch/news_feed.js"); } catch (e) { NF = null; }
+      if (!NF) { res.writeHead(501, { "Content-Type": "application/json; charset=utf-8" }); res.end('{"error":"news_feed.js 缺失"}'); return; }
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(JSON.stringify(NF.feedPayload(DATA)));
+      return;
+    }
     const send = obj => {
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
       res.end(JSON.stringify(obj));
@@ -1394,6 +1405,38 @@ try {
   setInterval(tick, 10 * 60000);
   setTimeout(tick, 15000);        // 启动后补一次：23 点后重启服务器正好补齐
   console.log("[news-archive] 已启用：每天 23:00 后把 ai_news.json 的消息面冻结成 news/YYYYMMDD.json");
+})();
+
+/* ===== 消息面自动抓取（★ N376）：把用户手机上刷的财联社/金十快讯接进看板（独立计时器）=====
+ * 为什么独立：消息面是**全天**的事；快照钩子只在交易时段、news_scan 等 21:30、news_archive 等 23:00。
+ * 抓取与联动提醒都在 `alerts_server.refreshNews`（默认只抓不推；ALERT_NEWS=1 才推）。 */
+(function startNewsFeed() {
+  if (process.env.NEWS_FEED_OFF === "1") { console.log("[news-feed] NEWS_FEED_OFF=1，消息面自动抓取关闭"); return; }
+  let srv = null;
+  try { srv = require("./src/server/alerts_server.js"); } catch (e) { console.log("[news-feed] 模块未找到：" + e.message); return; }
+  /* 写入的唯一实现仍是 ai_api.addNews（同一把去重键、同一份 schema），在这里注入 —— 免得 news_feed 反向依赖 server 层 */
+  srv.setNewsWriter();
+  let busy = false;
+  const min = Math.max(2, parseInt(process.env.NEWS_FEED_MIN || "10", 10));
+  const tick = function () {
+    if (busy) return;                                     // 上游慢时不要叠加请求
+    busy = true;
+    srv.refreshNews(DATA, { force: true }).then(a => {
+      busy = false;
+      if (!a) return;
+      const f = a.fetch || {};
+      if (f.error) console.log("[news-feed] 上游报错：" + f.error);
+      const w = f.written || {};
+      console.log("[news-feed] 取回 " + (f.fetched || 0) + " 条 · 命中标的 " + (f.matched || 0) + " 条 / " +
+        (f.matchedStocks || 0) + " 只 · 写入新增 " + (w.added || 0) + (w.error ? " · 写失败：" + w.error : ""));
+      if (a.skipped) { console.log("[news-feed] 提醒跳过：" + a.skipped); return; }
+      console.log("[news-feed] 联动提醒：命中 " + ((a.news && a.news.fresh) || 0) + " 条 → 推送 " +
+        (a.push || "-") + " / webhook " + (a.webhook || "-"));
+    }).catch(e => { busy = false; console.log("[news-feed] 异常：" + e.message); });
+  };
+  setInterval(tick, min * 60000);
+  setTimeout(tick, 8000);                 // 启动后补一次：刚重启也能立刻接上最新快讯
+  console.log("[news-feed] 已启用：每 " + min + " 分钟抓一次消息面（金十快讯 → ai_news.json；NEWS_FEED_OFF=1 可关，联动提醒需 ALERT_NEWS=1）");
 })();
 
 /* =============================================================================

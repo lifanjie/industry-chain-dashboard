@@ -173,6 +173,8 @@ function stampItems(list, labels) {
 }
 function stampFutures(list) { return stampItems(list, require("../core/alerts_core.js").FUT_LABEL); }
 function stampPicks(list) { return stampItems(list, require("../core/alerts_core.js").PICK_LABEL); }
+/* ★ N376（2026-10-02）：消息面命中也有自己的 label 表（在 `alerts_news.js`，只服务端推送用） */
+function stampNews(list) { return stampItems(list, require("./alerts_news.js").LABEL); }
 
 /* ---------- 连榜新进：读 picks_log.json 的连榜表 ---------- */
 /* 配置来源：环境变量 > memo.json 的 aacfg.pick（前端「⚙ 预警设置」调的）> alerts_core 默认。
@@ -223,6 +225,8 @@ function collectPicks() {
  * 投递本来就与"评估"无关：评估产 items，投递只把它变成一次 HTTP POST。 */
 const Delivery = require("./alerts_delivery.js");
 const levelIcon = Delivery.levelIcon, levelWord = Delivery.levelWord;
+/* ★ N376：消息面联动提醒的采集器（第五条告警通道）—— 模块级引用：`run` 与 `refreshNews` 共用同一个。 */
+const News = require("./alerts_news.js");
 
 /* webhook 地址：环境变量优先；没给就读 `<数据根>/.alert_webhook`（**密钥不进版本库**，
  * 且避免"重启就丢配置 ⇒ 静默收不到推送"）。返回值**绝不打印**。 */
@@ -289,14 +293,21 @@ async function run(opts) {
   const store = readLog();
   const sd = o.futuresOnly ? { items: [], skipped: "仅期货模式" } : Side.collect(store, { dir: DIR, mine: mine });
   const sdItems = stampItems(sd.items, Side.LABEL);
-  const picked = stockPicked.concat(futItems).concat(pkItems).concat(sdItems);
+  /* ★ N376（2026-10-02）：消息面联动提醒（自动抓到的快讯命中了池内哪只票）—— 第五条独立通道，
+   * 开关 `ALERT_NEWS=1`（**默认关**，理由见 `alerts_news.js` 抬头：有外部副作用 + 实测命中极少）。
+   * `now = snapTs` 与侧别通道同一口径：日线比数据旧时不许用挂钟判"最近 48 小时"。 */
+  const nw = (o.futuresOnly || o.picksOnly) ? { items: [], skipped: "仅期货/仅连榜模式" }
+    : News.collect(store, { dir: DIR, now: snapTs || null });
+  const nwItems = stampNews(nw.items);
+  const picked = stockPicked.concat(futItems).concat(pkItems).concat(sdItems).concat(nwItems);
   const dd = dedupFilter(picked, store, CFG.dedupMin);
   const out = { evaluated: evaluated, futEvaluated: futItems.length, pickEvaluated: pkItems.length,
-    sideEvaluated: sdItems.length, picked: picked.length,
+    sideEvaluated: sdItems.length, newsEvaluated: nwItems.length, picked: picked.length,
     fresh: dd.keep.length, deduped: dd.dropped.length, pool: pool, snapTs: snapTs,
     fut: fut.meta || null, futSkipped: fut.skipped || "",
     pick: pk.meta || null, pickSkipped: pk.skipped || "",
     side: sd.meta || null, sideSkipped: sd.skipped || "",
+    news: nw.meta || null, newsSkipped: nw.skipped || "",
     /* 只报"配了没有"，**绝不回显地址**（它是密钥） */
     webhookCfg: hookUrl() ? "configured" : "missing" };
   /* ★ N349：股票通道自己的失败**照实报**（链会把这步记 `error`、`chain_last_run` 留证），
@@ -305,7 +316,7 @@ async function run(opts) {
   /* ★ N353：**这一轮什么都没推**时把**为什么**留下 —— 链只记 `status`/`detail`，不写 reason 的话
    *   `alerts OK 0.0s` 与"侧别通道被跳过、一条都没推"在记录里长得一模一样（本轮演练真遇到过一次
    *   无从诊断的"没推"）；`chain_run_log` 会把 `reason` 落进那一步的 `detail`。 */
-  if (!dd.keep.length) out.reason = "本次没有可推的条目（" + [sd.skipped, pk.skipped, fut.skipped].filter(Boolean).join(" / ") + "）";
+  if (!dd.keep.length) out.reason = "本次没有可推的条目（" + [sd.skipped, pk.skipped, fut.skipped, nw.skipped].filter(Boolean).join(" / ") + "）";
   if (o.dry) return Object.assign(out, { dry: true, sample: dd.keep.slice(0, 10) });
   if (dd.keep.length) {
     const wh = await postWebhook(dd.keep);
@@ -348,8 +359,55 @@ async function refreshFutures(dir, opts) {
   try { return await run(o); } catch (e) { return { error: e.message }; }
 }
 
-module.exports = { CFG, run, evaluate, refresh, refreshFutures, buildContext, futCfg, collectFutures, readFuturesData, stampFutures,
-  pickCfg, collectPicks, stampPicks, stampItems,
+/* ★ N376：把"写入消息面"的入口注入给 `news_feed`（它自己不许 require 本层 —— 那是反向依赖）。
+ * 唯一实现仍是 `ai_api.addNews`；`news_feed` 只认"一个 items → {added,…} 的函数"。 */
+function setNewsWriter() {
+  try {
+    const NF = require("../fetch/news_feed.js");
+    const AI = require("./ai_api.js");
+    NF.setWriter(function (items, meta) { return AI.addNews(DATA, items, meta); });
+    return true;
+  } catch (e) { return false; }
+}
+
+/* ---------- 消息面抓取 + 联动提醒的独立节拍（★ N376，server.js 的计时器调用） ----------
+ * 抓（`news_feed.refresh` 写 ai_news.json + 台账）与推（命中项过既有的评估/去重/投递链路）
+ * 放在**同一个函数**里：server.js 只认识一个入口，两个模块的接线就不会在别处再抄一份。
+ * ⚠ 抓取失败**不阻断**推送（用上一次台账里的命中）—— 与 N349 同一纪律：一条通道坏了不连坐。 */
+let lastNewsMs = 0;
+async function refreshNews(dir, opts) {
+  if (dir) DIR = dir;
+  const o = opts || {};
+  const gap = parseInt(process.env.ALERT_NEWS_GAP_SEC || "600", 10) * 1000;
+  if (!o.force && Date.now() - lastNewsMs < gap) return { skipped: "距上次消息面评估不足 " + (gap / 1000) + "s" };
+  lastNewsMs = Date.now();
+  if (o.fetch !== false && process.env.NEWS_FEED_OFF !== "1") {
+    try { const NF = require("../fetch/news_feed.js"); o.fetchResult = await NF.refresh({ dir: DIR, pages: o.pages }); }
+    catch (e) { o.fetchError = e.message; }
+  }
+  if (process.env.ALERT_NEWS !== "1") {
+    return { skipped: "消息面联动提醒未开启（ALERT_NEWS=1 才推）", fetch: o.fetchResult || null, fetchError: o.fetchError || "" };
+  }
+  const store = readLog();
+  /* `collect` 内部已按告警日志判过"这条快讯推过没有"（`newsId`）⇒ 这里只需要再做时间窗去重 */
+  const r = News.collect(store, { dir: DIR, now: null });
+  const items = stampNews(r.items);
+  const fresh = dedupFilter(items, store, CFG.dedupMin);
+  const out = { fetch: o.fetchResult || null, fetchError: o.fetchError || "",
+    news: r.meta || null, newsSkipped: r.skipped || "", eval: items.length, fresh: fresh.keep.length, deduped: fresh.dropped.length };
+  if (!fresh.keep.length) { out.skipped = r.skipped || "没有可推的条目"; return out; }
+  const wh = await postWebhook(fresh.keep);
+  const pu = await pushToAll(fresh.keep);
+  out.webhook = (wh.ok ? "ok" : (wh.skipped || wh.error || ("HTTP " + wh.status))) + (wh.attempts > 1 ? "（重试 " + (wh.attempts - 1) + " 次）" : "");
+  out.push = pu.ok ? ("sent " + pu.sent) : (pu.skipped || JSON.stringify(pu.errors || []));
+  fresh.keep.forEach(x => { x.wh = out.webhook; });
+  store.items = store.items.concat(fresh.keep);
+  writeLog(store);
+  return out;
+}
+
+module.exports = { CFG, run, evaluate, refresh, refreshFutures, refreshNews, setNewsWriter, buildContext, futCfg, collectFutures, readFuturesData, stampFutures,
+  pickCfg, collectPicks, stampPicks, stampNews, stampItems,
   addSub, removeSub, readSubs, readLog, writeLog, pushToAll, dedupFilter, webhookBody, hookUrl, levelIcon };
 
 /* ---------- CLI ---------- */

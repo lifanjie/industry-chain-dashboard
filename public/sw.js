@@ -1,7 +1,7 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v84";   /* ★ 2026-10-02（v84）：`picks_view.js` 的**选股连榜文案**可读性优化（术语白话化 / 长段落拆短句 / 空表与失败态说清「为什么没有」/ 列头带单位）。⚠ 注意顺序：shell 文件改一次就要再升一次，`constraints --update` 必须在**文案全部定稿之后**才跑（提前跑会被「拒绝更新基线」的守卫挡下） */
+const CACHE = "dsh-shell-v85";   /* ★ 2026-10-02（v85）：消息面**自动抓取**面板（★ N376）—— 桌面 `dashboard_app.js` 与手机 `mobile_app.js` 的「📰 消息面」弹窗各加一段「🛰 自动抓取」（读 `/api/ai/news-feed`）。⚠ 注意顺序：shell 文件改一次就要再升一次，`constraints --update` 必须在**文案全部定稿之后**才跑（提前跑会被「拒绝更新基线」的守卫挡下） */
 /* 壳文件：首屏秒开 + 弱网可用（均为同源静态资源）
  *
  * 为什么 presets.js / daily_bars.js 等数据文件仍留在壳里（曾计划移出，评估后否决）：
@@ -19,7 +19,7 @@ const SHELL = [
   "./mobile.html",
   "./storage_dashboard.html",
   "./dashboard.css", "./mobile.css", "./auth.css",
-  "./ui_core.js", "./picks_side_view.js", "./auth_app.js", "./mobile_app.js", "./mobile_boot.js", "./dashboard_app.js", "./push_view.js", "./dashboard_boot.js", "./event_delegate.js", "./pw_policy.js", "./sort_registry.js",
+  "./ui_core.js", "./news_feed_view.js", "./picks_side_view.js", "./auth_app.js", "./mobile_app.js", "./mobile_boot.js", "./dashboard_app.js", "./push_view.js", "./dashboard_boot.js", "./event_delegate.js", "./pw_policy.js", "./sort_registry.js",
   "./market_data.js",
   "./chart_view.js",
   "./cyq_view.js",

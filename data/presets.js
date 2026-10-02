@@ -329,7 +329,7 @@ const PRESETS = {
       {name:"拓普集团", code:"601689", seg:"总成/结构件", note:"汽车+机器人执行器总成", def:true},
       // —— 扩充默认 ——
       {name:"汇川技术", code:"300124", seg:"整机", note:"工控/伺服龙头，机器人核心部件", def:true},
-      {name:"机器人", code:"300024", seg:"整机", note:"机器人国家队", def:true},
+      {name:"机器人", code:"300024", seg:"整机", note:"机器人国家队", alias:"新松", def:true},
       {name:"卧龙电驱", code:"600580", seg:"电机/执行器", note:"电机龙头+机器人布局", def:true},
       {name:"国茂股份", code:"603915", seg:"减速器/丝杠", note:"通用减速机", def:true},
       {name:"长盛轴承", code:"300718", seg:"减速器/丝杠", note:"自润滑轴承+丝杠", def:true},

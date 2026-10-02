@@ -19,11 +19,11 @@
 (function () {
   const DEFAULT = { on: true, scope: "watch", chgUp: 5, chgDown: 5, vol: 2.5, flow: 1, ma20: true, surge: true, cost: 5, stop: true, notify: false };
   /* 展示优先级（数字小的排前面：风险类优先） */
-  const ORDER = { stop: 0, ma20dn: 1, flowOut: 2, chgDown: 3, surge: 4, chgUp: 5, futPct: 6, flowIn: 6, vol: 7, ma20up: 8, cost: 9, costUp: 9 };
+  const ORDER = { stop: 0, ma20dn: 1, flowOut: 2, chgDown: 3, newsHit: 4, surge: 4, chgUp: 5, futPct: 6, flowIn: 6, vol: 7, ma20up: 8, cost: 9, costUp: 9 };
   const LABEL = {
     stop: "跌破止损", ma20dn: "跌破MA20", flowOut: "主力净流出", chgDown: "跌幅超阈值", surge: "涨跌停异动",
     chgUp: "涨幅超阈值", flowIn: "主力净流入", vol: "放量", ma20up: "站上MA20", cost: "持仓亏损", costUp: "持仓盈利",
-    futPct: "期货异动"
+    futPct: "期货异动", newsHit: "消息面命中"
   };
 
   /* 前 20 日均量（当日已在日线里时排除最后一条）。

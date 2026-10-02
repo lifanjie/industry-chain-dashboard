@@ -600,9 +600,7 @@ function openEventsM() {
   openToolM("📅 事件日历", h);
 }
 
-/* ========== 📰 消息面（E0 并列层，只读） ==========
- * 数据源：/api/ai/news-board（news_archive.boardPayload，轻量只读，不触发选股上下文）。
- * 手机上只做「看得到」：最新交易日 up/down/watch 名单 + 全部消息明细；细看回桌面端。 */
+/* ========== 📰 消息面（E0 并列层，只读）：最新交易日 up/down/watch 名单 + 明细 + 🛰 自动抓取（★ N376）========== */
 async function openNewsM() {
   const title = "📰 消息面（E0 · 并列层）";
   let d;
@@ -638,6 +636,8 @@ async function openNewsM() {
     h += "</tbody></table>";
   });
   openToolM(title, h);
+  /* ★ N376：自动抓取由**共用视图**补进弹窗（桌面/手机唯一实现）；异步补，台账读不到不拖住上面已渲染的明细 */
+  if (window.NewsFeedView) window.NewsFeedView.attach("toolBody", { mobile: true });
 }
 
 /* ========== 虚拟滚动列表 ==========

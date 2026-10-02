@@ -1,0 +1,269 @@
+#!/usr/bin/env node
+/* =============================================================================
+ * test_news_feed.js — 消息面**自动抓取 + 联动提醒**的专项测试（★ N376，全离线、零网络）
+ *
+ * 为什么单独测（这一层有两个"错了也不报错"的方向）：
+ *   ① **假阳性**：池里 941 个公司简称里有"本身是常用词"的（实测：快讯讲特朗普与 Grok，
+ *      却命中「机器人(300024)」）。命中错了不会红，只会让用户开始不信整条链路。
+ *   ② **静默空转**：抓取坏了 / 上游报错 / 台账读不出来时，界面只会说"今天没有" ——
+ *      用户分不清"真没有"与"坏了"。所以这里把"判不了要说出来"也钉住。
+ *
+ * 覆盖：来源解析（金十条目/财联社缺字段）· 索引与匹配（含 LITERAL 负向）· 归一化 ·
+ *       台账（原子写/裁剪/形状）· 抓取（注入 fetcher，**绝不打网络**）· refresh 全链（注入 writer）
+ *       · 联动提醒（窗口/去重/口径/默认关）· 接线静态守卫（server 计时器 / 打包 / 规则 label）。
+ *
+ * 用法：node test/test_news_feed.js
+ * ==========================================================================*/
+"use strict";
+const fs = require("fs"), path = require("path"), os = require("os");
+const ROOT = path.resolve(__dirname, "..");
+const DATA = path.join(ROOT, "data");
+
+let pass = 0, fail = 0;
+const chk = (label, cond, extra) => { if (cond) pass++; else fail++; console.log((cond ? "  ✓ " : "  ✗ ") + label + (extra ? " ｜ " + extra : "")); };
+const section = t => console.log("\n=== " + t + " ===");
+
+const Hits = require(path.join(ROOT, "src", "core", "news_hits.js"));
+const NF = require(path.join(ROOT, "src", "fetch", "news_feed.js"));
+const AN = require(path.join(ROOT, "src", "server", "alerts_news.js"));
+const AC = require(path.join(ROOT, "src", "core", "alerts_core.js"));
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dshnews-"));
+const cleanup = () => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { } };
+process.on("exit", cleanup);
+
+/* 最小 presets.js（**不能**用生产那份：测试要能自己定池子，也得能在没有 data/ 的机器上跑） */
+function writePresets(dir) {
+  fs.writeFileSync(path.join(dir, "presets.js"),
+    "const PRESETS = {\n" +
+    "  storage: { label: \"🧠 存储产业链\", stocks: [\n" +
+    "    {name:\"兆易创新\", code:\"603986\"},\n" +
+    "    {name:\"北方华创\", code:\"002371\"},\n" +
+    "    {name:\"机器人\", code:\"300024\", alias:\"新松\"}\n" +
+    "  ] },\n" +
+    "  robots: { label: \"🤖 机器人\", stocks: [\n" +
+    "    {name:\"汇川技术\", code:\"300124\"}\n" +
+    "  ] }\n" +
+    "};\n");
+  return dir;
+}
+writePresets(tmp);
+
+/* ============================ 1. 来源解析 ============================ */
+section("1. 来源解析（金十 / 财联社；形状变了必须报错，不许静默空）");
+{
+  const j = { data: [
+    { id: "20261002134410390800", time: "2026-10-02 13:44:10", important: 1,
+      data: { title: "", content: "法国财长：国债发行情况良好。", source_link: "" } },
+    { id: "X2", time: "2026-10-02 13:43:59", important: 0,
+      data: { title: "【崔东树：前8月中国占世界汽车份额32%】", content: "乘联分会……" } },
+    /* 坏条目：时间解析不出来 ⇒ **丢掉**（时间错一条快讯就没有意义了） */
+    { id: "X3", time: "坏时间", data: { content: "无时间" } },
+    /* 坏条目：没有 id ⇒ 仍要读，但 id 为空串（不能因此丢掉整批） */
+    { id: null, time: "2026-10-02 13:40:00", data: { content: "无 id" } }
+  ] };
+  const items = NF.parseJin10(j);
+  chk("金十：坏时间条目被丢掉、其余保留", items.length === 3, "读到 " + items.length + " 条");
+  chk("金十：日期/时间戳带 +08:00（本地口径，不是 UTC）",
+    items[1].date === "2026-10-02" && /\+08:00$/.test(items[1].ts), items[1].ts);
+  chk("金十：important=1 归一成 true，0/缺省为 false",
+    items[0].important === true && items[1].important === false);
+  chk("金十：条目自带 url（推送里能点回去）", /^https:\/\/www\.jin10\.com/.test(items[0].url), items[0].url);
+  chk("★ 金十：形状变了（没有 data 数组）⇒ 空数组，不是抛异常", NF.parseJin10({ nope: 1 }).length === 0);
+  chk("★ 金十：时间解析是唯一实现（非法输入返回 null）",
+    NF.parseJin10Time("2026-10-02 13:44:10").date === "2026-10-02" && NF.parseJin10Time("x") === null);
+
+  const c = { data: { roll_data: [
+    { id: 1, title: "标题", content: "正文", ctime: 1780000000, level: "A" },
+    { id: 2, title: "无时间", ctime: null }
+  ] } };
+  const ci = NF.parseCls(c);
+  chk("财联社：ctime 秒 → 本地日期；无时间的丢掉", ci.length === 1 && /^\d{4}-\d{2}-\d{2}$/.test(ci[0].date), JSON.stringify(ci.map(x => x.date)));
+  chk("★ 财联社：形状不认识（没有 roll_data）⇒ 空数组", NF.parseCls({ data: {} }).length === 0);
+}
+
+/* ============================ 2. 索引与匹配 ============================ */
+section("2. 索引与匹配（唯一实现在 news_hits；LITERAL 负向用例必须成立）");
+{
+  const idx = NF.loadIndex(tmp);
+  chk("索引：股票全进来（含别名票）", idx.stocks.length === 4, "stocks=" + idx.stocks.length);
+  chk("索引：链关键词剥掉 emoji 与「产业链」尾巴", idx.chainKw.some(k => k.kw === "存储") && idx.chainKw.some(k => k.kw === "机器人"),
+    idx.chainKw.map(k => k.kw).join("/"));
+  const m1 = Hits.match("北方华创公告：拟回购股份", idx);
+  chk("命中具体标的（按名字）", m1.stocks.length === 1 && m1.stocks[0].code === "002371" && m1.by === "stock", JSON.stringify(m1.stocks));
+  const m2 = Hits.match("【存储芯片涨价】据渠道消息……", idx);
+  chk("只命中链时 by=chain、stocks 为空", m2.stocks.length === 0 && m2.chains.length >= 1 && m2.by === "chain",
+    JSON.stringify(m2.chains.map(c => c.label)));
+  /* ★ 负向：这是本轮**实测抓出来的**假阳性 —— 讲特朗普与 Grok 的国际快讯里带"机器人"三个字 */
+  const m3 = Hits.match("特朗普曾就抓捕马杜罗询问Grok，并认为其表现十分出色（机器人话题）", idx);
+  chk("★ 负向：常用词简称（机器人）**不再**字面命中", m3.stocks.length === 0, "命中 " + m3.stocks.length + " 只");
+  const m4 = Hits.match("新松机器人发布新一代协作机器人", idx);
+  chk("同一只票：**别名**照常命中（新松 → 300024，by 记下实际命中的字）",
+    m4.stocks.length === 1 && m4.stocks[0].code === "300024" && m4.stocks[0].by === "新松", JSON.stringify(m4.stocks));
+  chk("LITERAL 可用环境变量追加（不改代码救急）",
+    Hits.isLiteral("机器人") === true && (process.env.NEWS_HITS_LITERAL = "兆易创新", Hits.isLiteral("兆易创新") === true));
+  delete process.env.NEWS_HITS_LITERAL;
+  chk("命中描述（看板与推送共用同一句）", /命中 1 只：北方华创\(002371\)/.test(Hits.describe(m1)), Hits.describe(m1));
+  chk("★ 空文本 ⇒ 空命中（绝不猜）", Hits.match("", idx).stocks.length === 0 && Hits.match(null, idx).chains.length === 0);
+}
+
+/* ============================ 3. 归一化与档位 ============================ */
+section("3. 归一化（sentiment/impact/note）与档位规则");
+{
+  const idx = NF.loadIndex(tmp);
+  const e = { id: "N1", source: "金十数据", date: "2026-10-02", ts: "2026-10-02T10:00:00+08:00",
+    title: "北方华创中标 12 亿元设备订单", content: "", important: false, url: "https://x" };
+  const hit = Hits.match(e.title + " " + e.content, idx);
+  const ni = NF.toNewsItem(e, hit, {});
+  chk("命中标的的 code/name 来自池子（不是猜的）", ni.code === "002371" && ni.name === "北方华创");
+  chk("kind 落在消息面白名单里（addNews 只认这几个）", ["news", "announcement", "policy", "research", "rumor", "industry"].indexOf(ni.kind) >= 0);
+  chk("情绪只用可核关键词（中标 → bull）", ni.sentiment === "bull" && ni.confidence > 0, ni.sentiment + "/" + ni.confidence);
+  chk("★ 多空词同时出现 ⇒ neutral（宁可中性，不硬猜方向）",
+    Hits.sentimentOf("公司预增但股东减持").sentiment === "neutral");
+  chk("★ 没有任何关键词 ⇒ neutral 且 confidence=null（不是编一个 0.5）",
+    Hits.sentimentOf("今日天气不错").confidence === null);
+  chk("档位：源标记重要 ⇒ high", Hits.impactOf(hit, { important: true }) === "high");
+  chk("档位：命中标的但源没标重要 ⇒ mid", Hits.impactOf(hit, { important: false }) === "mid");
+  chk("档位：只命中链 ⇒ low", Hits.impactOf({ stocks: [], chains: [{ key: "storage" }] }, {}) === "low");
+  chk("note 里写清来源与「不改分」纪律", /自动抓取/.test(ni.note) && /E0/.test(ni.note) && /关联链|同现|关键词/.test(ni.note));
+  chk("addedBy 标成 news-feed（与 AI 手写的 addedBy=ai 分得开）", ni.addedBy === "news-feed");
+}
+
+/* ============================ 4. digest：只留命中标的的 ============================ */
+section("4. digest —— 只写「命中了池内标的」的条目（宏观快讯不许冒充成某只票的消息）");
+{
+  const idx = NF.loadIndex(tmp);
+  const entries = [
+    { id: "A", source: "金十数据", date: "2026-10-02", ts: "2026-10-02T09:00:00+08:00", title: "北方华创：拟回购", content: "", important: false },
+    { id: "B", source: "金十数据", date: "2026-10-02", ts: "2026-10-02T09:01:00+08:00", title: "美国9月非农前瞻：就业增速料放缓", content: "", important: true },
+    { id: "C", source: "金十数据", date: "2026-10-02", ts: "2026-10-02T09:02:00+08:00", title: "存储芯片现货价格继续上涨", content: "", important: false }
+  ];
+  const dg = NF.digest(entries, idx, {});
+  chk("写进去的只有命中标的的那条", dg.items.length === 1 && dg.items[0].news.code === "002371", "items=" + dg.items.length);
+  chk("只命中链 / 无关的都进 skipped（**留证**，不是丢掉）", dg.skipped.length === 2 && dg.skipped.map(x => x.id).join(",") === "B,C",
+    dg.skipped.map(x => x.id).join(","));
+  chk("★ skipped 里带上「关联链」，看板才能解释「为什么它没进」",
+    (dg.skipped.find(x => x.id === "C") || {}).chains.length === 1);
+  chk("★ 没有命中任何东西的条目**不写 code**（不许塞假 code）", dg.items.every(x => x.news.code && x.news.code.length === 6));
+}
+
+/* ============================ 5. 抓取：注入 fetcher，绝不打网络 ============================ */
+section("5. 抓取（注入 fetcher；分页/去重/错误如实报）");
+(async function () {
+  const pages = [];
+  const fetcher = o => {
+    pages.push(o.pages == null ? "default" : o.pages);
+    return Promise.resolve({ pages: 2, error: "", clsSkipped: "未配置", items: [
+      { id: "P1", source: "金十数据", date: "2026-10-02", ts: "2026-10-02T10:00:00+08:00", title: "北方华创：拟回购", content: "", important: false, url: "u1" },
+      { id: "P1", source: "金十数据", date: "2026-10-02", ts: "2026-10-02T10:00:00+08:00", title: "北方华创：拟回购", content: "", important: false, url: "u1" }
+    ] });
+  };
+  const r = await NF.refresh({ dir: tmp, fetcher: fetcher, writer: () => ({ added: 1, skipped: 0, updated: 0, total: 1 }) });
+  chk("refresh：注入 fetcher ⇒ 零网络（fetcher 被调用一次）", pages.length === 1);
+  chk("refresh：写入走注入的 writer（同一个 ai_api.addNews 契约）", r.written.added === 1 && r.written.total === 1, JSON.stringify(r.written));
+  chk("★ 台账落盘：news_feed.json 可读、原子写不留 .tmp",
+    fs.existsSync(path.join(tmp, "news_feed.json")) && !fs.existsSync(path.join(tmp, "news_feed.json.tmp")));
+  const led = NF.readLedger(tmp);
+  chk("台账：记下最近一轮的取回/命中数，且重复条目被去重（否则「命中 N 条」是假的）",
+    led.rounds.length === 1 && led.rounds[0].fetched === 2 && led.rounds[0].matchedItems === 1 && led.rounds[0].dups === 1,
+    JSON.stringify(led.rounds[0] && { f: led.rounds[0].fetched, m: led.rounds[0].matchedItems, d: led.rounds[0].dups }));
+  chk("台账：lastOkAt 只在**真取到东西**时才更新", !!led.lastOkAt);
+  const dry = await NF.refresh({ dir: tmp, dry: true, fetcher: fetcher });
+  chk("★ --dry：不写盘（台账轮数不变）", NF.readLedger(tmp).rounds.length === 1 && dry.dry === true && dry.written === undefined);
+  const off = await NF.refresh({ dir: tmp, offline: true });
+  chk("★ --offline：不打网络且**如实说明**为什么没有条目", off.fetched === 0 && /offline/.test(off.error), off.error);
+  const bad = await NF.refresh({ dir: tmp, fetcher: () => Promise.resolve({ pages: 0, error: "ETIMEDOUT", items: [] }) });
+  chk("★ 上游报错：如实返回 error（不把「没抓到」写成「没有消息」）", bad.error === "ETIMEDOUT" && bad.fetched === 0);
+  chk("★ 上游报错时 lastOkAt **不被刷掉**（「最近一次成功」仍说的是上一次）", NF.readLedger(tmp).lastOkAt === led.lastOkAt);
+  /* 台账裁剪：不许无界增长 */
+  const cap = NF.trimRounds(Array.from({ length: 250 }, (_, i) => ({ at: "t" + i })), 200);
+  chk("台账裁剪：最多留 200 轮，且留的是**最新的**（末尾）", cap.length === 200 && cap[cap.length - 1].at === "t249");
+  /* feedPayload：看板面 */
+  const fp = NF.feedPayload(tmp, { top: 10 });
+  chk("feedPayload：命中明细去重后照给（历轮累积），而 recent 那格如实报**最近一轮**（哪怕是失败的）",
+    Array.isArray(fp.hits) && fp.hits.length === 1 && fp.last && fp.last.fetched === 0 && fp.last.error === "ETIMEDOUT" &&
+    !!fp.lastOkAt && typeof fp.discipline === "string",
+    JSON.stringify({ hits: fp.hits.length, rounds: fp.rounds, last: fp.last, lastOkAt: fp.lastOkAt }));
+  chk("★ feedPayload：**只读**（不抓网络、不改文件）", fs.readFileSync(path.join(tmp, "news_feed.json"), "utf8").length > 0);
+
+  /* ============================ 6. 联动提醒 ============================ */
+  section("6. 联动提醒（alerts_news）：窗口 / 去重 / 口径 / 默认关");
+  const now = Date.now();
+  const ts1 = new Date(now - 3600 * 1000).toISOString();
+  const tsOld = new Date(now - 72 * 3600 * 1000).toISOString();
+  const mkLed = items => ({ version: 1, lastOkAt: ts1, rounds: [{ at: ts1, fetched: items.length, matchedItems: items.length, items: items }] });
+  const hitA = { id: "H1", code: "603986", name: "兆易创新", ts: ts1, impact: "mid", by: "兆易创新", chains: [], title: "拟回购" };
+  const hitB = { id: "H2", code: "002371", name: "北方华创", ts: ts1, impact: "high", important: true, by: "北方华创", chains: [], title: "股东减持" };
+  const hitOld = { id: "H3", code: "002371", name: "北方华创", ts: tsOld, impact: "high", by: "北方华创", chains: [], title: "旧闻" };
+  const hitChainOnly = { id: "H4", code: "603986", name: "兆易创新", ts: ts1, impact: "low", by: "", chains: ["🧠 存储产业链"], title: "存储涨价" };
+  chk("recentHits：窗口外的旧闻被排除（默认 48h）",
+    AN.recentHits(mkLed([hitA, hitOld]), { windowH: 48, now: now }).length === 1);
+  chk("recentHits：同 id 在多轮里重复出现只算一次（取最早那次）",
+    AN.recentHits({ rounds: [{ items: [hitA] }, { items: [hitA] }] }, { windowH: 48, now: now }).length === 1);
+  chk("recentHits：最新的排前面（推送标题取第一条）",
+    AN.recentHits({ rounds: [{ items: [{ ...hitA, ts: tsOld, id: "old" }, hitA] }] }, { windowH: 48 * 24, now: now })[0].id === "H1");
+  const ev = AN.evaluate([hitA, hitB, hitChainOnly], { kinds: "stock" });
+  chk("evaluate：默认只推「点到具体标的」的（只命中链的被过滤）", ev.length === 2, "eval=" + ev.length);
+  chk("evaluate：源标重要 ⇒ 当**风险**推（level=down），其余当机会提醒（up）",
+    ev.find(x => x.code === "002371").level === "down" && ev.find(x => x.code === "603986").level === "up");
+  chk("evaluate：每条都带 newsId（去重的键）", ev.every(x => x.newsId));
+  chk("evaluate：锚点/结论都不写（只给「哪只票、什么消息、什么时候」）",
+    !/建议|看多|看空|买入/.test(ev.map(x => x.msg).join(" ")));
+  chk("evaluate：kinds=chain 时才推只命中链的", AN.evaluate([hitChainOnly], { kinds: "stock,chain" }).length === 1);
+  chk("evaluate：importantOnly=1 时只留源标重要的", AN.evaluate([hitA, hitB], { importantOnly: true }).length === 1);
+  chk("★ 规则 label 已在共享表里（推送标题不会变成 undefined）", AC.LABEL.newsHit === "消息面命中" && AN.LABEL.newsHit === "消息面命中");
+  chk("★ 规则有展示优先级（ORDER 里有 newsHit）", typeof AC.ORDER.newsHit === "number", String(AC.ORDER.newsHit));
+
+  /* collect：默认关 / 开了才推 / 推过的不再推 */
+  delete process.env.ALERT_NEWS;
+  const off2 = AN.collect([], { dir: tmp, now: now });
+  chk("★ 默认关：ALERT_NEWS 未设 ⇒ 一条都不产生（有外部副作用，默认不推）", off2.items.length === 0 && /未开启/.test(off2.skipped), off2.skipped);
+  process.env.ALERT_NEWS = "1";
+  fs.writeFileSync(path.join(tmp, "news_feed.json"), JSON.stringify(mkLed([hitA, hitB, hitOld])));
+  const c1 = AN.collect([], { dir: tmp, now: now });
+  chk("★ 开了才推：命中 2 条（窗口外的旧闻不算）", c1.items.length === 1 && c1.meta.fresh === 2, JSON.stringify(c1.meta));
+  chk("collect：一条汇总里带最近几条（最新的在前）+ 每条可核的 newsId",
+    Array.isArray(c1.items[0].hits) && c1.items[0].hits.length === 2 && c1.items[0].hits.every(x => x.newsId));
+  chk("collect：level 取最严重的那档（有 high ⇒ down）", c1.items[0].level === "down");
+  const store = { items: c1.items[0].hits.map(x => ({ rule: "newsHit", newsId: x.newsId })) };
+  const c2 = AN.collect(store, { dir: tmp, now: now });
+  chk("★ 幂等：同一条快讯已在告警日志里 ⇒ 不再推（休市日一天评估上百次也不刷屏）",
+    c2.items.length === 0 && /推过了/.test(c2.skipped), c2.skipped);
+  chk("★ 窗口内没有**新的**命中时，如实说「推过了」而不是「没有快讯」", c2.meta && c2.meta.hits === 2 && c2.meta.fresh === 0);
+  delete process.env.ALERT_NEWS;
+  const empty = AN.collect([], { dir: path.join(tmp, "nope"), now: now });
+  chk("★ 台账读不出来（目录不存在）⇒ 说清是「没有台账」，不是「没有消息」",
+    empty.items.length === 0 && /未开启|台账/.test(empty.skipped), empty.skipped);
+
+  /* ============================ 7. 接线静态守卫 ============================ */
+  section("7. 接线静态守卫（计时器 / 打包 / 路由 / 纪律）");
+  const srv = fs.readFileSync(path.join(ROOT, "server.js"), "utf8");
+  const pack = fs.readFileSync(path.join(ROOT, "tools", "pack_deploy.js"), "utf8");
+  const asrv = fs.readFileSync(path.join(ROOT, "src", "server", "alerts_server.js"), "utf8");
+  const aiApi = fs.readFileSync(path.join(ROOT, "src", "server", "ai_api.js"), "utf8");
+  const nf = fs.readFileSync(path.join(ROOT, "src", "fetch", "news_feed.js"), "utf8");
+  chk("server.js：消息面自动抓取的计时器已接入（startNewsFeed 每 NEWS_FEED_MIN 分钟跑一次，NEWS_FEED_OFF 可关）",
+    /startNewsFeed/.test(srv) && /srv\.refreshNews\(DATA, \{ force: true \}\)/.test(srv) && /NEWS_FEED_OFF/.test(srv) && /NEWS_FEED_MIN/.test(srv));
+  chk("★ 联动提醒只有 ALERT_NEWS=1 才推（判断在 alerts_server.refreshNews 里，与外部副作用同一处）",
+    /process\.env\.ALERT_NEWS !== "1"/.test(asrv) && /refreshNews/.test(srv));
+  chk("server.js：/api/ai/news-feed 只读路由已接 feedPayload（且拿的是数据根）",
+    /sub === "news-feed"/.test(srv) && /feedPayload\(DATA\)/.test(srv));
+  /* 判据写得**精确一点**：只禁"自己拿 `ai_news.json` 这个名字去读写"，不禁注释里提到它
+   * （`nf` 里出现 `ai_news.json` 的只有注释与说明文字 —— 真去写那是 `ai_api` 的活）。 */
+  chk("★ 纪律一：写入的唯一实现仍是 ai_api.addNews —— news_feed **不许**自己写 ai_news.json",
+    !/NEWS_NAME\s*=/.test(nf) && !/["'][^"']*ai_news\.json["']/.test(nf) && /setWriter/.test(nf) &&
+    /function setWriter/.test(nf) && /writer = o\.writer \|\| DEFAULT_WRITER/.test(nf));
+  chk("★ 纪律二：`fetch → server` 的反向依赖不许出现（注入写入器，而不是 require 上层）",
+    !/require\([^)]*server\/ai_api\.js/.test(nf) && /AI\.addNews\(DATA, items, meta\)/.test(asrv) && /NF\.setWriter/.test(asrv));
+  chk("alerts_server：第五条通道已接（collect + stampNews + newsEvaluated）",
+    /News\.collect\(store/.test(asrv) && /stampNews/.test(asrv) && /refreshNews/.test(asrv));
+  chk("打包清单：三个新模块都随包（服务器上才跑得起来）",
+    pack.indexOf('"src/fetch/news_feed.js"') >= 0 && pack.indexOf('"src/core/news_hits.js"') >= 0 && pack.indexOf('"src/server/alerts_news.js"') >= 0);
+  chk("★ 纪律：ai_api 的 schema/白名单没被改动（E0 并列层仍是原样）",
+    /NEWS_KINDS = \["news", "announcement", "policy", "research", "rumor", "industry"\]/.test(aiApi));
+  chk("★ 纪律：news_scan / news_archive 没有被本通道改口径（仍是半自动 + 23:00 存档）",
+    /news_scan/.test(srv) && /startNewsArchive/.test(srv));
+
+  console.log("\n" + (fail ? "✗ " : "✓ ") + pass + " 项通过" + (fail ? "，" + fail + " 项失败" : ""));
+  process.exit(fail ? 1 : 0);
+})();

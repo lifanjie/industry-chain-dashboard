@@ -16,7 +16,7 @@
 #       `test_ai.js`（N207）未生成口径**崩**、部署口径 82 项 ⇒ 三态 **87/exit 0**；`test_loop_ledger_facts.js`（N206）夹具口径**崩**
 #       （同一个守卫里两个数据根）⇒ 三态 **76/exit 0**；`test_constraints.js`（N209）克隆态 97/exit 1（壳缓存指纹把「数据根」耦合进来
 #       ⇒ 两条假违例、连带 `lint` 也红）⇒ 三态 **100/exit 0**。
-#     常驻守卫 = `test/test_data_state_counts.js`（收编 11 套三态跑 + `skipCheck` 只许减 + `constraints --check` 输出三态逐字节一致）。
+#     常驻守卫 = `test/test_data_state_counts.js`（收编 **12** 套三态跑 + `skipCheck` 只许减 + `constraints --check` 输出三态逐字节一致）。
 #     ✅ **这条数不用手测**：`npm run survey:3state`（N212 常驻普查工具，≈10 分钟；`--suites=` 只看几套 ·
 #       `--slim=<真部署目录>` 把线上数据根当第三态 · 退出码 1 = 有不一致）。它与上面那个套件**共用同一份口径实现**。）：
 #   test_dashboard  静态一致性 + 前端/数据健康 + 打包链
@@ -119,6 +119,7 @@ run "待人工清单形态"  node test/test_loop_manual_cli.js
   run "徽章时机守卫"    node test/test_badge_clock.js
   run "资金流体检"      node test/test_flow_health.js
   run "侧别告警套件"    node test/test_alerts_side.js
+  run "消息面抓取/联动"  node test/test_news_feed.js
   run "运行期断言数"    node scripts/assert_counts.js
   run "数据状态项数不变" node test/test_data_state_counts.js
 fi

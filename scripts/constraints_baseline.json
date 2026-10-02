@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-02T04:52:03",
-  "reason": "2026-10-02 信号体检：统计原语抽成零依赖叶子 backtest_stats.js（解 --long 的加载期环，14 条警告→0）；test_backtest 断言站点 39→40；AGENTS 运行模块 112→113",
+  "updatedAt": "2026-10-02T05:58:14",
+  "reason": "N376 消息面自动抓取：新增 public/js/news_feed_view.js 并进了 sw.js 的 SHELL（壳内容变了 ⇒ CACHE v84→v85，必须同步指纹，否则这条门禁失效）；test:all / check 的命令集合只增不减（新增 node test/test_news_feed.js，test_alerts_side 仍在）",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,9 +9,9 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v84",
-    "digest": "100a1ba09e2a",
-    "count": 43,
+    "cache": "dsh-shell-v85",
+    "digest": "9a7bb9f99fa6",
+    "count": 44,
     "unresolved": [
       "m"
     ],
@@ -26,17 +26,18 @@
       "us_data.js"
     ],
     "files": {
-      "mobile.html": "7a05026eecf1",
-      "storage_dashboard.html": "c5cedaf2b4d6",
+      "mobile.html": "5664ffe44f7b",
+      "storage_dashboard.html": "50ddc0db6afc",
       "dashboard.css": "f3be883efb19",
       "mobile.css": "e4c89e2632a1",
       "auth.css": "fe9f99f81ffb",
       "ui_core.js": "77a0a2151892",
+      "news_feed_view.js": "6ab090a0e8a5",
       "picks_side_view.js": "de6be19978e2",
       "auth_app.js": "7d637fa1ec6d",
-      "mobile_app.js": "5f81cac3ad6e",
+      "mobile_app.js": "72224ff546df",
       "mobile_boot.js": "ccbac203999e",
-      "dashboard_app.js": "a0a562ff673e",
+      "dashboard_app.js": "c92033ffae09",
       "push_view.js": "36496d870034",
       "dashboard_boot.js": "664f4de7a9b9",
       "event_delegate.js": "f4424ad95adf",
@@ -52,7 +53,7 @@
       "futures_core.js": "0b878e145dd2",
       "futures_view.js": "06a0d53a41ca",
       "quality.js": "4072ca8d8428",
-      "alerts_core.js": "0f8d3fb7d049",
+      "alerts_core.js": "1c100c3f7a14",
       "signals_core.js": "041608806eae",
       "snapshot_health.js": "bf1c85c84079",
       "history_core.js": "82a103a17f13",
@@ -97,6 +98,7 @@
       "node test/test_badge_clock.js",
       "node test/test_flow_health.js",
       "node test/test_alerts_side.js",
+      "node test/test_news_feed.js",
       "node test/test_data_state_counts.js",
       "node scripts/assert_counts.js",
       "node scripts/acceptance.js",
@@ -135,7 +137,8 @@
       "node test/test_picks_split.js",
       "node test/test_badge_clock.js",
       "node test/test_flow_health.js",
-      "node test/test_alerts_side.js"
+      "node test/test_alerts_side.js",
+      "node test/test_news_feed.js"
     ],
     "lintRules": 6,
     "asserts": {
@@ -168,6 +171,7 @@
       "test_loop_report.js": 111,
       "test_loop_round.js": 81,
       "test_loop_safety.js": 82,
+      "test_news_feed.js": 69,
       "test_picks.js": 804,
       "test_picks_split.js": 5,
       "test_positions_http.js": 22,

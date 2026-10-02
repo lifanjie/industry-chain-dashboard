@@ -41,7 +41,9 @@ const TSS = require(path.join(ROOT, "scripts", "three_state_survey.js"));
 const SUITES = ["test/test_cyq.js", "test/test_loop_calendar.js", "test/test_futures.js", "test/test_dashboard.js", "test/test_backtest.js", "test/test_ai.js",
   "test/test_dashboard_modules.js", "test/test_picks_split.js", "test/test_sectors_verify.js", "test/test_sina_flow.js", "test/test_snapshot_backoff.js", "test/test_delegation.js",
   /* ★ N312：徽章时机守卫（数据不在时逐条登记 ⇒ 三态都 7 项；它自己那两条「不比较」分支就是这么写的，这里把它钉住） */
-  "test/test_badge_clock.js"];
+  "test/test_badge_clock.js",
+  /* ★ N376：消息面抓取/匹配/联动提醒（纯函数 + 注入夹具 ⇒ 三态项数必须一致，不打网络、不读生产数据） */
+  "test/test_news_feed.js"];
 let pass = 0, fail = 0;
 const chk = (label, cond, extra) => { if (cond) { pass++; console.log("  ✓ " + label + (extra ? " ｜ " + extra : "")); } else { fail++; console.log("  ✗ " + label + (extra ? " ｜ " + extra : "")); } };
 const runSuite = TSS.runSuite;

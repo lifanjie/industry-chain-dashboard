@@ -60,6 +60,16 @@ const BACKEND = [
   /* 消息面**逐日存档**：把 ai_news.json（AI 写的并列层）冻结成 news/YYYYMMDD.json，为验证
    * 「消息面 → 收益」积累可回放样本。由 server.js 的独立计时器 23:00 后调用，不参与名单/分数。 */
   "src/fetch/news_archive.js",
+  /* 消息面**自动抓取**（★ N376）：把用户手机上刷的财联社/金十快讯取回来、归一化成 ai_news.json
+   * 的条目（只写"命中了池内标的"的那些），台账落 news_feed.json。由 server.js 的独立计时器调用
+   * （默认每 10 分钟），不参与名单/分数。 */
+  "src/fetch/news_feed.js",
+  /* 「消息面 → 池内标的」匹配的**唯一实现**（纯函数叶子）：股票名 + 链关键词，字面匹配。
+   * news_feed 用它决定一条快讯归哪只票，不给任何"看多/看空"结论。 */
+  "src/core/news_hits.js",
+  /* 消息面**联动提醒**（★ N376）：读 news_feed.json 的命中明细 → 走既有告警链路推送。
+   * **默认关**（`ALERT_NEWS=1` 才推）：它有外部副作用，且环路对这类动作要 `--allow-push`。 */
+  "src/server/alerts_news.js",
   /* 消息面 → 收益 **测量台**（E0 因子，先测量、再上线）：读 news/ 逐日存档 + daily_bars_long，
    * 量信号（sentiment/impact/confidence）与后续收益的 rankIC / 方向 / 显著性。攒够 60 天后一条命令出结论；
    * 它**只测量**，不改任何分数/名单。随包是为让服务器上也能直接跑 `node news_measure.js`。 */
@@ -238,7 +248,7 @@ const FRONTEND = [
   /* P2 前端拆分：页面 <style> 外链成的样式表（URL 扁平：/dashboard.css 等，磁盘在 public/css/） */
   "public/css/dashboard.css", "public/css/mobile.css", "public/css/auth.css",
   /* C 阶段拆出的前端脚本（顺序与 HTML 里的 <script src> 一致） */
-  "public/js/ui_core.js", "public/js/picks_side_view.js", "public/js/auth_app.js", "public/js/mobile_app.js", "public/js/mobile_boot.js", "public/js/dashboard_app.js", "public/js/push_view.js", "public/js/dashboard_boot.js", "public/js/event_delegate.js", "public/js/pw_policy.js", "public/js/sort_registry.js", "public/js/market_data.js", "public/js/chart_view.js", "public/js/positions.js", "public/js/signals_view.js", "public/js/render_table.js",
+  "public/js/ui_core.js", "public/js/news_feed_view.js", "public/js/picks_side_view.js", "public/js/auth_app.js", "public/js/mobile_app.js", "public/js/mobile_boot.js", "public/js/dashboard_app.js", "public/js/push_view.js", "public/js/dashboard_boot.js", "public/js/event_delegate.js", "public/js/pw_policy.js", "public/js/sort_registry.js", "public/js/market_data.js", "public/js/chart_view.js", "public/js/positions.js", "public/js/signals_view.js", "public/js/render_table.js",
   /* 期货看板渲染（自包含：自带挂载/弹窗/刷新） */
   "public/js/futures_view.js",
   /* 选股连榜面板渲染（同上；并给主表名称列提供连榜徽章） */
