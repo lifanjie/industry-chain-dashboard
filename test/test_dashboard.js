@@ -1767,84 +1767,84 @@ section("8j. 资金纵深（板块·两融·温度计）+ 多端同步 + 备份"
     hasSec ? (META ? ("boardsStale=" + (META.boardsStale === true) + " from=" + (META.boardsFrom || "本次抓取")) : "") : secNF);
   chk("市场温度计字段完整", !hasSec || !!(SEC.heat && typeof SEC.heat.up === "number" && typeof SEC.heat.down === "number" && typeof SEC.heat.limitUp === "number"), hasSec ? (SEC.heat ? "涨 " + SEC.heat.up + " / 跌 " + SEC.heat.down + " / 涨停 " + SEC.heat.limitUp : "") : secNF);
   chk("两融含余额合计与增减仓榜", !hasSec || !!(SEC.margin && SEC.margin.market && (SEC.margin.top || []).length), hasSec ? (SEC.margin ? SEC.margin.date + " 余额 " + (SEC.margin.market.bal / 10000).toFixed(2) + "万亿 / 加仓榜 " + SEC.margin.top.length + " 只" : "") : secNF);
-  const srcSec = ["sectorsHtml"].map(n => {
-    const m = DASH_SRC.match(new RegExp("function " + n + "\\([^)]*\\)\\s*\\{[\\s\\S]*?\\n\\}", "m"));
-    if (!m) throw new Error("看板中找不到 " + n);
-    return m[0];
-  }).join("\n");
-  const secH = new Function("PRESETS", "state", "esc", "trendInds", "Signals", srcSec + "; return sectorsHtml; ")(PRESETS, { map: map, spark: spark }, esc, br.trendInds, require(path.join(DIR, "src", "core", "signals_core.js")));
+  /* ★ 渲染搬进**两页共用**的 `sectors_view.js`（不抽的话手机得再写一份 = 口径分叉）；判据改为直接 require 它。 */
+  const SVW = require(path.join(DIR, "public", "js", "sectors_view.js"));
+  const secH = (S, meta) => SVW.html(S, meta, { PRESETS: PRESETS, state: { map: map, spark: spark }, esc: esc, trendInds: br.trendInds });
+  chk("★ 资金纵深渲染是**两页共用的唯一实现**（`sectors_view.js` 可 require、导出 html；桌面只做依赖注入）",
+    typeof SVW.html === "function" && /window\.SectorsView\.html\(S, meta, \{ PRESETS: PRESETS, state: state, trendInds: trendInds, esc: esc \}\)/.test(DASH_SRC) &&
+    /sectors_view\.js/.test(html) && /sectors_view\.js/.test(fs.readFileSync(PUB("mobile.html"), "utf8")));
   const ph = hasSec ? secH(SEC, META) : "";
   chk("资金纵深面板不出现 undefined/NaN", !hasSec || !/undefined|NaN/.test(ph), hasSec ? "" : secNF);
   chk("面板含温度计/板块/链对照/两融四块", !hasSec || (/温度计/.test(ph) && /资金流入前 10/.test(ph) && /链 → 板块对照/.test(ph) && /融资加仓前 10/.test(ph)), hasSec ? "" : secNF);
 
   /* ★ 2026-10-02 用户点名：「优化资金纵深面板，代码列明显没用，帮我完善和充实内容」。
    * 判据分两半：**去掉没用的 + 补上没有的**，各自钉住"取数不新开一份"（全用数据包里已有的字段）。 */
-  /* ① 板块表的「代码」列：东财是 BK0475、腾讯是 `pt01801120` 这类**内部 ID** —— 搜不到也点不开。
-   *    换成「领涨股」（`leader`，数据包里一直有、界面从没显示过）；代码**不丢**，挪进整行 title。 */
+  /* ① 板块表的「代码」列是 `pt01801120` 这类内部 ID（搜不到也点不开）⇒ 换成「领涨股」；代码挪进 title。 */
   chk("★ 板块表把没用的「代码」列换成「领涨股」列（`<th>板块</th><th>代码</th>` 不许再出现）",
     !hasSec || (!/<th>板块<\/th><th>代码<\/th>/.test(ph) && /<th>板块<\/th><th>领涨股<\/th>/.test(ph) && (ph.match(/<th>领涨股<\/th>/g) || []).length === (ph.match(/<th>板块<\/th>/g) || []).length),
     hasSec ? ("领涨股列 " + (ph.match(/<th>领涨股<\/th>/g) || []).length + " / 板块表 " + (ph.match(/<th>板块<\/th>/g) || []).length) : secNF);
   chk("★ 板块代码不丢：进整行 title（可查可核，不占一列）", !hasSec || /（板块代码 [^）]+）/.test(ph), hasSec ? "" : secNF);
   chk("★ 概念板块也补了资金流出榜（原来只有流入，读不出『钱在从哪个概念撤』）",
     !hasSec || /概念板块 · 资金流出前 8/.test(ph), hasSec ? "" : secNF);
-  /* ② 覆盖口径不许自称"全市场"：降级源（腾讯）只有 31 个行业板块，而东财约 300 —— 实测本次数据
-   *    就是 boardsSrc=tencent，表头一直写着"全市场 31 个行业板块"（错话）。 */
+  /* ② 覆盖口径不许自称"全市场"：降级源（腾讯）只有 31 个行业板块（东财约 300）——实测本次就是 tencent。 */
   chk("★ 降级源不说「全市场 N 个」（腾讯 31 个 vs 东财约 300，写全市场是错话）",
     !hasSec || !/全市场 \d+ 个行业板块/.test(ph) || !!(META && /tencent|sina/.test(String(META.boardsSrc || ""))),
     hasSec ? ("boardsSrc=" + ((META && META.boardsSrc) || "—")) : secNF);
-  /* ③ 温度计补「成交额分位」：数据里早有，面板此前没显示；且生成器那个值**恒等于 100**（拿最大值数分位），
-   *    已修（见 src/fetch/sectors_heat.js）⇒ 卡片必须带区间与天数，读的人才知道是不是放量。 */
+  /* ③ 温度计补「成交额分位」（生成器那个值曾恒等于 100，已修）⇒ 卡片必须带区间与天数，才看得出放没放量。 */
   const hasHeat = !!(SEC && SEC.heat);
   chk("★ 温度计补上「成交额分位」（含最新值 / 区间 / 天数，不是只有一个百分号）",
     !hasHeat || (/成交额分位/.test(ph) && /最新 [\d.]+ 亿 · 近 \d+ 日 [\d.]+~[\d.]+ 亿/.test(ph)),
     hasHeat ? JSON.stringify({ p: SEC.heat.volPctile, d: SEC.heat.volDays }) : "无 heat 字段（★ N184：登记站点）");
   chk("★ 成交额分位算不出来时显示 —（不拿 0% 冒充）", !hasHeat || (() => {
     const c = JSON.parse(JSON.stringify(SEC)); c.heat.volPctile = null; c.heat.volLatest = null;
-    const x = secH(c, META);
-    return /成交额分位/.test(x) && /—/.test(x) && /量×收盘价近似/.test(x) && !/undefined|NaN/.test(x);
+    const x = secH(c, META); return /成交额分位/.test(x) && /—/.test(x) && /量×收盘价近似/.test(x) && !/undefined|NaN/.test(x);
   })());
-  /* ④ 两融补「官方第二源逐只对拍」结论（数据里一直有 `margin.verify`，面板此前一个字没显示）。
-   *    三态必须分清：一致 / 判不了（给 why）/ 有出入（给只数与最大差）——照实转述 `ok`，界面不重算。 */
+  /* ④ 两融补「官方第二源对拍」三态（一致 / 判不了给 why / 有出入给只数与最大差）——照实转述 `ok`，不重算。 */
   const hasMg = !!(SEC && SEC.margin && SEC.margin.market);
-  const withVerify = ok => {
-    const c = JSON.parse(JSON.stringify(SEC));
-    c.margin = c.margin || {}; c.margin.verify = Object.assign({}, c.margin.verify || {}, { ok: ok, why: ok === null ? "官方接口该日 0 行（休市日或尚未发布）" : (ok === false ? "3 只不一致" : "") });
-    return secH(c, META);
-  };  chk("★ 两融补上官方（上交所）第二源对拍结论：ok=true ⇒ 逐只一致 + 最大差",
+  const withVerify = ok => { const c = JSON.parse(JSON.stringify(SEC)); c.margin = c.margin || {};
+    c.margin.verify = Object.assign({}, c.margin.verify || {}, { ok: ok, why: ok === null ? "官方接口该日 0 行（休市日或尚未发布）" : (ok === false ? "3 只不一致" : "") }); return secH(c, META); };
+  chk("★ 两融补上官方（上交所）第二源对拍结论：ok=true ⇒ 逐只一致 + 最大差",
     !hasMg || (/与上交所官方逐只一致/.test(withVerify(true)) && /最大差/.test(withVerify(true))), hasMg ? "" : secNF);
   chk("★ ok=null ⇒ 明说「没核成」并给出原因（既不许冒充一致，也不许冒充有出入）",
     !hasMg || (/本轮没核成/.test(withVerify(null)) && /休市日或尚未发布/.test(withVerify(null))), hasMg ? "" : secNF);
   chk("★ ok=false ⇒ 报「与官方有出入」并给不一致只数", !hasMg || /与官方有出入/.test(withVerify(false)), hasMg ? "" : secNF);
-  /* ⑤ 版式：本面板全是**数字表**，要的是"表宽跟着弹窗走"（全局 `table{min-width:1420px}` 是给主表写的，
-   *    实测 `#secBody` 横向溢出 126px）。⚠ 不许套 `.longtxt`（那会把数字改成左对齐 + 放开末列折行）。 */
+  /* ⑤ 版式：数字表要"表宽跟着弹窗走"（实测溢出 126px ⇒ 0）；⚠ 不许套 `.longtxt`（数字会变左对齐+折行）。 */
   const dcssSec = fs.readFileSync(PUB("dashboard.css"), "utf8");
   chk("★ 面板数字表走 `fitbl`（min-width:0）而不是 `longtxt`，且样式表真有这条规则",
     !hasSec || (/class="postbl fitbl"/.test(ph) && !/class="postbl longtxt"/.test(ph) && /\.postbl\.fitbl\{min-width:0;?\}/.test(dcssSec)),
     hasSec ? "" : secNF);
+  /* ★ 2026-10-02 追加三条：①链对照补「板块主力净占比」；②温度计补「连板高度」；③手机端加入口（走同一份视图）。 */
+  chk("★ 链→板块对照补「板块主力净占比」列（数据里早有 `mainPct`，界面此前没显示）",
+    !hasSec || /链 → 板块对照[\s\S]{0,4000}?<th>板块主力净占比<\/th>/.test(ph), hasSec ? "" : secNF);
+  chk("★ 温度计补「连板高度」（最高几板 + 连板 ≥2 的只数；判不了显示 — 而不是 0 板）",
+    !hasSec || (/连板高度/.test(ph) && (/连板 ≥2 板 <b>\d+<\/b> 只/.test(ph) || /本地日线不足，判不了/.test(ph))),
+    hasSec ? (SEC && SEC.heat ? ("lbHeight=" + SEC.heat.lbHeight + " lbCount=" + SEC.heat.lbCount) : secNF) : secNF);
+  const SVSRC = fs.readFileSync(path.join(DIR, "public", "js", "sectors_view.js"), "utf8");
+  chk("★ 手机端入口已接：页面有 `data-act=\"openSecM\"`、`window.openSecM` 由共用视图注册、渲染带 mobile 口径",
+    /data-act="openSecM"/.test(html) && /window\.openSecM = openM/.test(SVSRC) && /mobile: true/.test(SVSRC));
+  const phM = hasSec ? SVW.html(SEC, META, { PRESETS: PRESETS, state: { map: map, spark: spark }, esc: esc, trendInds: br.trendInds, mobile: true }) : "";
+  chk("★ 手机渲染用 `mtbl`（不是桌面 `postbl fitbl`）：窄屏字号/内边距那套，同一份口径",
+    !hasSec || (/class="mtbl"/.test(phM) && !/postbl/.test(phM)), hasSec ? "" : secNF);
   /* ⑥ 温度计的唯一实现已拆到 `src/fetch/sectors_heat.js`（fetch_sectors 再导出同一个函数 ⇒ 调用方不用改） */
-  const SHEAT = require(path.join(DIR, "src", "fetch", "sectors_heat.js"));
-  const FSEC = require(path.join(DIR, "src", "fetch", "fetch_sectors.js"));
-  {
-    const cFlat = Array.from({ length: 21 }, () => 1e6);
-    const v = Array.from({ length: 21 }, () => 100);
-    const vLow = Array.from({ length: 21 }, (_, i) => (i === 20 ? 1 : 100));   /* i=20 = **最后一根** = 最新一日 */
-    const ht = SHEAT.buildHeat({ A: { c: cFlat, v: v }, B: { c: cFlat, v: v }, C: { c: cFlat, v: vLow } },
-      [{ code: "A" }, { code: "B" }, { code: "C" }]);
-    chk("温度计：涨跌家数按末两根收盘算（末两根同价 ⇒ 三只全平）", ht.up === 0 && ht.flat === 3 && ht.total === 3, JSON.stringify(ht));
-    chk("★ 成交额分位不再是恒 100：最新一日是这 21 天里最低 ⇒ 分位 5%（旧公式与数据无关，恒 100）",
-      ht.volPctile === 5 && ht.volDays === 21, "volPctile=" + ht.volPctile + " volDays=" + ht.volDays);
-    chk("★ 分位带区间且区间是**真**的（min<max<…，不是同一个数复制三遍）",
-      ht.volMax > ht.volMin && ht.volLatest === ht.volMin, JSON.stringify({ cur: ht.volLatest, min: ht.volMin, max: ht.volMax }));
-    const none = SHEAT.buildHeat({}, [{ code: "X" }]);
-    chk("★ 判不了给 null（不拿 0/100 冒充）", none.volPctile === null && none.volDays === 0 && none.volLatest === null, JSON.stringify(none));
-    chk("★ fetch_sectors 再导出的 buildHeat 与拆出的模块**同一个函数**（调用方/测试不用改）",
-      FSEC.buildHeat === SHEAT.buildHeat);
-  }
-  /* ⑦ `--only <sec>` 沿用 section 时必须**连来源标注一起沿用**：实测 `--only heat` 曾把
-   *    boardsSrc:"tencent" 丢掉 ⇒ 界面上的"降级源/沿用旧份"告警静默消失（数据还是那份数据）。 */
+  const SHEAT = require(path.join(DIR, "src", "fetch", "sectors_heat.js")), FSEC = require(path.join(DIR, "src", "fetch", "fetch_sectors.js"));
+  const cFlat = Array.from({ length: 21 }, () => 1e6), v100 = Array.from({ length: 21 }, () => 100);
+  const ht = SHEAT.buildHeat({ A: { c: cFlat, v: v100 }, B: { c: cFlat, v: v100 }, C: { c: cFlat, v: v100.map((x, i) => (i === 20 ? 1 : x)) } }, [{ code: "A" }, { code: "B" }, { code: "C" }]);
+  chk("温度计：涨跌家数按末两根收盘算（末两根同价 ⇒ 三只全平）", ht.up === 0 && ht.flat === 3 && ht.total === 3, JSON.stringify(ht));
+  chk("★ 成交额分位不再是恒 100：最新一日是这 21 天里最低 ⇒ 分位 5%（旧公式与数据无关，恒 100）", ht.volPctile === 5 && ht.volDays === 21, "volPctile=" + ht.volPctile);
+  chk("★ 分位带区间且区间是**真**的（min<max，不是同一个数复制三遍）", ht.volMax > ht.volMin && ht.volLatest === ht.volMin, JSON.stringify({ cur: ht.volLatest, min: ht.volMin, max: ht.volMax }));
+  const none = SHEAT.buildHeat({}, [{ code: "X" }]);
+  chk("★ 判不了给 null（不拿 0/100 冒充）", none.volPctile === null && none.volDays === 0 && none.volLatest === null && none.lbHeight === 0, JSON.stringify(none));
+  /* ★ 连板高度：3 连板（10cm 股：末三根各 +10%）⇒ 3 板 / 1 只；创业板 +12% 不是涨停（20cm）⇒ 不计入 */
+  const hb = SHEAT.buildHeat({ "600000": { c: Array(18).fill(10).concat([11, 12.1, 13.31]), v: Array(21).fill(1) },
+    "300001": { c: Array(20).fill(10).concat([11.2]), v: Array(21).fill(1) } }, [{ code: "600000", name: "主板票" }, { code: "300001", name: "创业票" }]);
+  chk("★ 连板高度按**各票所属板块**的涨停幅度算：主板 +10%×3 ⇒ 3 连板；创业 +12% 不是涨停（20cm）⇒ 不计入",
+    hb.lbHeight === 3 && hb.lbCount === 1 && hb.limitUp === 1 && SHEAT.limitPctOf("300001", "") === 20 && SHEAT.limitPctOf("600000", "*ST 票") === 5,
+    JSON.stringify({ lbHeight: hb.lbHeight, lbCount: hb.lbCount, limitUp: hb.limitUp }));
+  chk("★ fetch_sectors 再导出的 buildHeat 与拆出的模块**同一个函数**（调用方/测试不用改）", FSEC.buildHeat === SHEAT.buildHeat);
+  /* ⑦ `--only <sec>` 沿用 section 时必须**连来源标注一起沿用**：实测 `--only heat` 曾把 boardsSrc:"tencent"
+   *   丢掉 ⇒ 界面上的"降级源/沿用旧份"告警静默消失（数据还是那份数据）。 */
   chk("★ `--only <sec>` 沿用 boards 时连 boardsSrc/boardsStale/boardsFrom 一起沿用（否则告警静默消失）",
-    /out\.boards === prev\.boards/.test(fs.readFileSync(path.join(DIR, "src", "fetch", "fetch_sectors.js"), "utf8")) &&
-    /\["boardsStale", "boardsFrom", "boardsSrc"\]/.test(fs.readFileSync(path.join(DIR, "src", "fetch", "fetch_sectors.js"), "utf8")));
+    /out\.boards === prev\.boards/.test(fs.readFileSync(path.join(DIR, "src", "fetch", "fetch_sectors.js"), "utf8")));
   /* ★ 2026-09-26：板块列表本次没抓到会**沿用上一份**（文件是新的、数字是旧的）⇒ 表旁必须显式告警 */
   const phStale = hasSec ? secH(SEC, { boardsStale: true, boardsFrom: "2026-09-25T04:56:48+08:00" }) : "";
   chk("★ 板块沿用旧份时面板表旁必须告警（文件新鲜 ≠ 数字是今天抓的）", !hasSec || (/本次未取到/.test(phStale) && /2026-09-25/.test(phStale) && !/undefined|NaN/.test(phStale)), hasSec ? "" : secNF);

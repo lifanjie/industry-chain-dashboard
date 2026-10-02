@@ -27,6 +27,12 @@ const Hits = require(path.join(ROOT, "src", "core", "news_hits.js"));
 const NF = require(path.join(ROOT, "src", "fetch", "news_feed.js"));
 const AN = require(path.join(ROOT, "src", "server", "alerts_news.js"));
 const AC = require(path.join(ROOT, "src", "core", "alerts_core.js"));
+const TZ = require(path.join(ROOT, "src", "shared", "tz.js"));
+/* ★ 2026-10-03：`refresh()` **只写「今天」的条目**（`TZ.ymdLocal()`，见 news_feed.js 的 targetDay），
+ *   而 §5 的夹具原来写死 `2026-10-02` ⇒ 跨过午夜之后 "今天" 变成 10-03，命中集为空、注入的 writer
+ *   一次都不被调用，那条断言就**假红**（实测 2026-10-03 00:4x 撞上：`{"added":0,…,total":null}`）。
+ *   夹具跟着今天走，测的才是"今天写今天"这条语义本身，而不是"夹具日期恰好等于运行日"。 */
+const TODAY = TZ.ymdLocal();
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dshnews-"));
 const cleanup = () => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { } };
@@ -213,8 +219,8 @@ section("5. 抓取（注入 fetcher；分页/去重/错误如实报）");
   const fetcher = o => {
     pages.push(o.pages == null ? "default" : o.pages);
     return Promise.resolve({ pages: 2, error: "", clsSkipped: "未配置", items: [
-      { id: "P1", source: "金十数据", date: "2026-10-02", ts: "2026-10-02T10:00:00+08:00", title: "北方华创：拟回购", content: "", important: false, url: "u1" },
-      { id: "P1", source: "金十数据", date: "2026-10-02", ts: "2026-10-02T10:00:00+08:00", title: "北方华创：拟回购", content: "", important: false, url: "u1" }
+      { id: "P1", source: "金十数据", date: TODAY, ts: TODAY + "T10:00:00+08:00", title: "北方华创：拟回购", content: "", important: false, url: "u1" },
+      { id: "P1", source: "金十数据", date: TODAY, ts: TODAY + "T10:00:00+08:00", title: "北方华创：拟回购", content: "", important: false, url: "u1" }
     ] });
   };
   const r = await NF.refresh({ dir: tmp, fetcher: fetcher, writer: () => ({ added: 1, skipped: 0, updated: 0, total: 1 }) });

@@ -1339,3 +1339,69 @@ node tools/news_agent_run.js --state      # 跑过几次 / 成功几次 / 累计
 概念流出榜是**同一批板块排序的尾端**，不是另一个独立抓来的"流出"列表（数据源只给全量排序，已在表旁 hint 写明）。
 
 
+## 五百八十五、资金纵深三连：链对照补「主力净占比」· 温度计补「连板高度」（含涨停口径修正）· **手机端加入口**（2026-10-03）
+
+**① 需求**（用户对上一条的追加）：「1. 链→板块对照表可加『板块主力净占比』列；温度计可加连板高度（数据里没有，
+需要动生成器）2. 手机端添加金纵深入口」。
+
+**② 链→板块对照补「板块主力净占比」**：数据里早有 `chainMatch[k].mainPct`（与板块表同一个字段），
+表头加 `<th>板块主力净占比</th>`、行里按同一套 `cl()/toFixed(2)%` 渲染。实测（真实服务 + headless Chrome）：
+该表 6 列表头 `产业链 / 匹配板块 / 板块今日 / 板块主力净流入 / 板块主力净占比 / 链内 20 日等权`，
+首行 `🍷 白酒/消费 | 食品饮料 | +1.68% | +14.28亿 | 5.71% | —`（末列 `—` 是 `spark` 未加载的既有空态）。
+
+**③ 温度计补「连板高度」+ 修正涨停幅度（生成器活）**：`src/fetch/sectors_heat.js` 新增
+`lbHeight`（从**最新一根**往回连续涨停的天数里的全池最大值）与 `lbCount`（连板 ≥2 的只数）。
+⚠ 同时**修正一个真错**：旧口径一律用 **9.8%** 判涨停 ⇒ **创业板/科创板 +12%（20cm 板还没涨停）被算成涨停**。
+现在 `limitPctOf(code,name)` 按板块判（主板 10 / 创业·科创 20 / 北交 30 / ST 5），**涨停跌停与连板高度共用它**
+（同一张卡片里不许有两套涨停口径）。实测重生成（`node src/fetch/fetch_sectors.js --only heat`，零网络）：
+**涨停 9 → 10、跌停 2 → 1、连板高度 2 板 · ≥2 板 1 只**（上海洗霸 603200）。
+**独立复核**：另写一个不 import 该模块的脚本直接读 `daily_bars.js` + `presets.js` 重算 ⇒
+涨 476 / 跌 453 / 平 11 · 涨停 10 / 跌停 1 · 连板高度 2 · ≥2 板 1 只，与数据包**逐项一致**。
+重生成对拍：`boards / chainMatch / margin / north / boardsSrc` **逐字节不变**，只有 `heat` 变（161 → 187 字节）。
+
+**④ 手机端加「🌐 资金纵深」入口（渲染抽成两页共用）**：原来面板渲染只长在 `dashboard_app.js` 里
+（手机页不加载它）⇒ 直接在手机再写一份就是**口径分叉**。所以把整块渲染搬进新文件
+**`public/js/sectors_view.js`**（`html(S, meta, deps)`，依赖 `PRESETS/state/trendInds/esc/mobile` **注入**；
+与 `picks_view` / `news_feed_view` 同一处置），桌面只留 2 行注入包装；手机侧由该模块自己注册
+`window.openSecM`（`data-act="openSecM"`）+ 懒加载 `sectors_data.js`（90KB，不点不开）⇒
+`mobile_app.js` **一行都没加**（它正贴着长度棘轮，base+5）。四处登记走 `node tools/frontend_register.js`。
+实测（420×900，真点芯片走委托层）：`window.SectorsView` 已加载、`EVDelegate.stats.missing = 0`、
+抽屉 `display:block` rect **420×756**、**8 张表**且表类为 **`mtbl`**（不是桌面 `postbl fitbl`）、
+表头与桌面逐字相同、卡片含「连板高度 2 板 / 连板 ≥2 板 1 只」、抽屉横向溢出 **0**、无 undefined/NaN、控制台异常 **0**。
+
+**⑤ 顺带发现并处理的两件事（都不属上面三条，但必须先处理）**
+1. **一个与时钟有关的假红**：跨过午夜（本机 2026-10-03 00:4x）后 `test_news_feed.js` §5 的一条断言变红 ——
+   夹具写死 `date:"2026-10-02"`，而 `news_feed.refresh()` **只写「今天」的条目**（`TZ.ymdLocal()`，见它的 `targetDay`）
+   ⇒ 命中集为空、注入的 writer 一次都没被调用（实测回执 `{"added":0,…,total:null}`）。
+   **改夹具不改逻辑**：日期改用 `TZ.ymdLocal()`，测的才是"今天写今天"这条语义。修后 **123 项全绿**。
+   ⚠ 这类"夹具日期恰好等于运行日"的坑会让环路 R3 半夜回滚真代码 —— 留证在此。
+2. **我自己的负向脚本捅了一次娄子（如实记录）**：那个一次性变异脚本用**固定目录**存备份，
+   一轮 `restore` 把**更早一轮**的备份（`sectors_heat.js` / `dashboard_app.js` 的改造前版本）盖回了工作区。
+   发现方式是紧接着跑套件报出「`H.limitPctOf is not a function`」/「找不到 sectors_view 调用」。
+   **已修复**：重新补回两处改动 + 独立复核（见③④的实测数字），并把脚本改成**每次跑用带时间戳的备份目录**、
+   restore 只认本次的（新脚本 `dsh-sec-negative2.js`）。教训写在这里：**变异测试的备份必须与这一轮绑定**。
+
+**⑥ 守卫**：`test/test_dashboard.js` §8j **520 → 542 项**（新增 6 条：两页共用视图 / 链对照净占比列 /
+连板高度卡（含"判不了显示 —"）/ 手机入口接线 / 手机 `mtbl` 口径 / `buildHeat` 的连板与涨停口径单元用例）；
+`test/test_sectors_verify.js` 两条"表旁告警"断言改读 `sectors_view.js`（渲染搬走了，判据跟着代码走）；
+`test/_frontend_source.js` 的两个清单都加 `sectors_view.js`（否则 `DESKTOP_SRC/MOBILE_SRC` 看不到它）。
+**负向实测**（新脚本，一次跑两处变异）：把涨停口径退回一律 9.8% + 板块表列头退回「代码」+ 去掉净占比列 ⇒
+`✗ 失败 3 项 / 通过 539`（正是那三条），还原后 **542 全绿** ⇒ 守卫不空转。
+
+**⑦ 判据命令**：`npm run check` **exit 0**（38 套件：`test_dashboard` **542** · `test_news_feed` **123** ·
+`test_sectors_verify` **60** · lint 6 条 / acceptance 16 项 / assert-counts / pack_deploy `--check`）·
+`node src/fetch/fetch_sectors.js --only heat`（零网络）· 探针：桌面 `8 表 / 表宽 1294 / 溢出 0 / 控制台 0`，
+手机 `mtbl / 8 表 / rect 420×756 / 溢出 0 / missing 0`。
+
+**⑧ 连带（逐条可 revert）**：`public/sw.js` CACHE **v91 → v92**（SHELL 新增 `sectors_view.js`，
+另 `mobile.html` / `storage_dashboard.html` / `dashboard_app.js` 变）⇒ `node scripts/constraints.js --update`
+（diff 只动事实字段：cache/digest/3 个文件指纹/新增条目/断言站点 571 → 577，**无一处调松**）；
+**`server.js` 的 STATIC_ALLOW 改了 ⇒ 必须重启服务进程**（实测重启前 `/sectors_view.js` 返回 **401**、重启后 **200 / 22246B**）——
+本次以文档里的同一条命令（`node --expose-gc --max-old-space-size=4096 server.js 8008 --host=127.0.0.1`）重启，
+日志按约定追加到 `data/logs/dashboard-20261003.log`；`AGENTS.md` 的 ws-size 数字按实测刷新（960/169 → **973/170**，
+`node scripts/ws_size.js` 是唯一实现）；`tools/pack_deploy.js` FRONTEND 加新前端文件；`docs/结构体检报告.md` 重生成。
+
+**⑨ 有意未做**：手机端**只做"看得到"**（不搬面板里的点击跳图/自选等桌面交互，与手机其它工具弹窗一致）；
+`lbHeight` 不区分"一字板/换手板"，也不回溯历史（只给**当天**的连板高度）；概念端不做流出榜之外的新排行。
+
+

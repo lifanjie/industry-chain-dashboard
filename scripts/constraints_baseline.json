@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-02T13:36:13",
-  "reason": "§584 资金纵深面板优化（用户点名代码列明显没用）：① 板块表「代码」列（pt01801120 这类内部 ID）换成「领涨股」；② 补概念资金流出榜 / 温度计「成交额分位」（顺带修生成器里恒等于 100 的死指标，拆出 src/fetch/sectors_heat.js）/ 两融「上交所官方逐只对拍」结论 / 北向近 5 日活跃度；③ 数字表加 .fitbl 修掉 #secBody 126px 横向溢出。SHELL 文件 dashboard_app.js / dashboard.css 内容变 ⇒ CACHE v90→v91 并同步壳指纹；顺带记录 test_dashboard 断言站点 555→571（只增不减）。",
+  "updatedAt": "2026-10-02T16:42:17",
+  "reason": "§585 用户追加三条：① 链→板块对照补「板块主力净占比」；② 温度计补「连板高度」+ 涨停幅度按板块判（主板10/创业科创20/北交30/ST5，旧的一律 9.8% 会把创业板 +12% 当涨停 —— 实测涨停 9→10、跌停 2→1、连板高度 2 板 1 只）；③ 手机端加「🌐 资金纵深」入口，渲染抽成两页共用的 public/js/sectors_view.js（新 SHELL 条目，四处登记）。SHELL 文件 dashboard_app.js / mobile_app.js / mobile.html / sw.js / sectors_view.js 内容变 ⇒ CACHE v91→v92 并同步壳指纹；顺带记录 test_dashboard 断言站点 571→587、test_news_feed 123（未变）。",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,9 +9,9 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v91",
-    "digest": "1c18b4065b66",
-    "count": 44,
+    "cache": "dsh-shell-v92",
+    "digest": "11522aed61e4",
+    "count": 45,
     "unresolved": [
       "m"
     ],
@@ -26,18 +26,19 @@
       "us_data.js"
     ],
     "files": {
-      "mobile.html": "5664ffe44f7b",
-      "storage_dashboard.html": "50ddc0db6afc",
+      "mobile.html": "52654d34d3e1",
+      "storage_dashboard.html": "3f7878a9dfcc",
       "dashboard.css": "e6a81bd89a33",
       "mobile.css": "3aeaa34ed056",
       "auth.css": "fe9f99f81ffb",
       "ui_core.js": "77a0a2151892",
       "news_feed_view.js": "c3eb285fe46c",
+      "sectors_view.js": "4ab82a341717",
       "picks_side_view.js": "de6be19978e2",
       "auth_app.js": "7d637fa1ec6d",
       "mobile_app.js": "886f86873e31",
       "mobile_boot.js": "ccbac203999e",
-      "dashboard_app.js": "2ce07375bff6",
+      "dashboard_app.js": "6f694bb39514",
       "push_view.js": "36496d870034",
       "dashboard_boot.js": "664f4de7a9b9",
       "event_delegate.js": "f4424ad95adf",
@@ -159,7 +160,7 @@
       "test_boot_timers.js": 17,
       "test_constraints.js": 101,
       "test_cyq.js": 223,
-      "test_dashboard.js": 571,
+      "test_dashboard.js": 577,
       "test_dashboard_modules.js": 72,
       "test_data_state_counts.js": 14,
       "test_delegation.js": 46,

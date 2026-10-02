@@ -1,7 +1,7 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v91";   /* ★ 2026-10-02（v91）：「🌐 资金纵深」面板按用户点名优化 —— ① 板块表把没用的「代码」列（pt01801120 这类内部 ID）换成「领涨股」；② 补概念资金流出榜 · 温度计「成交额分位」· 两融「上交所官方逐只对拍」结论 · 北向近 5 日活跃度；③ 数字表加 `.fitbl`（min-width:0）修掉面板 126px 横向溢出。动的是 dashboard_app.js / dashboard.css（另 src/fetch/sectors_heat.js 是新拆的后端模块，不进壳）。⚠ 顺序：CACHE 先升，再跑 `node scripts/constraints.js --update` 同步壳指纹基线（"只改 SHELL 不升 CACHE"那条会被 --update 拒绝记录）。v88–v90 的说明见 git 历史 */
+const CACHE = "dsh-shell-v92";   /* ★ 2026-10-03（v92）：用户追加三条 —— ① 链→板块对照补「板块主力净占比」列；② 温度计补「连板高度」（并按板块判涨停幅度：主板 10 / 创业·科创 20 / 北交 30 / ST 5，旧口径一律 9.8% 会把创业板 +12% 当涨停）；③ **手机端加「🌐 资金纵深」入口**且渲染抽成两页共用的 `public/js/sectors_view.js`（新 SHELL 条目）。动的是 dashboard_app.js / mobile_app.js / mobile.html / sw.js(+sectors_view.js)。⚠ 顺序：CACHE 先升，再跑 `node scripts/constraints.js --update` 同步壳指纹基线（"只改 SHELL 不升 CACHE"那条会被 --update 拒绝记录）。v88–v91 的说明见 git 历史 */
 /* 壳文件：首屏秒开 + 弱网可用（均为同源静态资源）
  *
  * 为什么 presets.js / daily_bars.js 等数据文件仍留在壳里（曾计划移出，评估后否决）：
@@ -19,7 +19,7 @@ const SHELL = [
   "./mobile.html",
   "./storage_dashboard.html",
   "./dashboard.css", "./mobile.css", "./auth.css",
-  "./ui_core.js", "./news_feed_view.js", "./picks_side_view.js", "./auth_app.js", "./mobile_app.js", "./mobile_boot.js", "./dashboard_app.js", "./push_view.js", "./dashboard_boot.js", "./event_delegate.js", "./pw_policy.js", "./sort_registry.js",
+  "./ui_core.js", "./news_feed_view.js", "./sectors_view.js", "./picks_side_view.js", "./auth_app.js", "./mobile_app.js", "./mobile_boot.js", "./dashboard_app.js", "./push_view.js", "./dashboard_boot.js", "./event_delegate.js", "./pw_policy.js", "./sort_registry.js",
   "./market_data.js",
   "./chart_view.js",
   "./cyq_view.js",
