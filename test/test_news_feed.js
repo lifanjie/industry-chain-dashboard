@@ -347,6 +347,21 @@ section("5. 抓取（注入 fetcher；分页/去重/错误如实报）");
     /\.postbl\.longtxt th:last-child, \.postbl\.longtxt td:last-child\{white-space:normal/.test(dcss) &&
     /\.postbl\.longtxt th, \.postbl\.longtxt td\{text-align:left; white-space:nowrap/.test(dcss));
 
+  /* ★ 2026-10-02：消息面「类型」列的中文标签（用户点名：「industry、research、news 应该用中文展示含义」）。
+   * 白名单（6 条）在服务端 `ai_api.NEWS_KINDS`，中文词表在**共用视图** `news_feed_view.js` 的 `KIND_TXT`
+   * —— 两处必须**逐条**对齐：白名单加了新 kind 而词表没跟上，界面就会悄悄改回印英文（正是本轮修的现象）。
+   * 判据是"逐条命中"，不是"词表里至少有中文"。 */
+  const KIND_WL = ((aiApi.match(/NEWS_KINDS = \[([^\]]*)\]/) || [])[1] || "")
+    .split(",").map(s => s.trim().replace(/^"|"$/g, "")).filter(Boolean);
+  const KIND_MAP = ((nfv2.match(/const KIND_TXT = \{([^}]*)\}/) || [])[1] || "");
+  const kindHit = k => new RegExp("(^|[,{\\s])" + k + "\\s*:").test(KIND_MAP);
+  chk("★ 类型中文化：白名单六条**逐条**都有中文标签（词表与 `NEWS_KINDS` 同源，不许漏一条）",
+    KIND_WL.length === 6 && KIND_WL.every(kindHit),
+    "白名单 " + KIND_WL.length + " 条 ｜ 命中 " + KIND_WL.filter(kindHit).length + " 条");
+  chk("★ 类型中文化：消息明细的「类型」列取**共用词表**（不许再直接印 x.kind），且缺值时兜底不空白",
+    /esc\(kTxt\(x\.kind\)\)/.test(dapp) && /NewsFeedView\.kindTxt/.test(dapp) &&
+    !/esc\(x\.kind \|\| "news"\)/.test(dapp) && /KIND_TXT\[k\] \|\| k \|\| "新闻"/.test(nfv2));
+
   console.log("\n" + (fail ? "✗ " : "✓ ") + pass + " 项通过" + (fail ? "，" + fail + " 项失败" : ""));
   process.exit(fail ? 1 : 0);
 })();

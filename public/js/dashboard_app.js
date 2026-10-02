@@ -1350,6 +1350,10 @@ async function renderNewsModal() {
   const sCls = s => s === "bull" ? "up" : (s === "bear" ? "down" : "flat");
   const sTxt = s => s === "bull" ? "看多" : (s === "bear" ? "看空" : "中性");
   const iTxt = i => i === "high" ? "强" : (i === "mid" ? "中" : "弱");
+  /* 类型（kind）→ 中文：「**唯一实现在 `news_feed_view.js`**」（桌面/手机共用那一份，见它的 `KIND_TXT`）。
+   * 这里只做"取值 + 兜底"：它没加载时**原样显示**（露出英文 token 也比空白强），绝不另抄一份词表。 */
+  const kTxt = k => (typeof window !== "undefined" && window.NewsFeedView && window.NewsFeedView.kindTxt)
+    ? window.NewsFeedView.kindTxt(k) : (k || "news");
   const nm = x => esc(x.name || "") + '<span class="code">' + esc(String(x.code || "")) + "</span>";
   let h = '<div class="possum">'
     + '<div class="poscard"><div class="k">消息面累计</div><div class="v">' + (d.count || 0) + ' 条</div><div class="code">最新 ' + (d.latestDate || "—") + "</div></div>"
@@ -1380,7 +1384,7 @@ async function renderNewsModal() {
     h += '<table class="postbl longtxt"><thead><tr><th>股票</th><th>类型</th><th>方向</th><th>标题</th></tr></thead><tbody>';
     byDate[dt].forEach(x => {
       h += '<tr data-act="@seq" data-arg="[[&quot;closeModal&quot;,[]],[&quot;openChart&quot;,[&quot;' + esc(String(x.code || "")) + '&quot;]]]" style="cursor:pointer"><td>' + nm(x) + "</td>"
-        + '<td class="flat">' + esc(x.kind || "news") + "</td>"
+        + '<td class="flat">' + esc(kTxt(x.kind)) + "</td>"
         + '<td class="' + sCls(x.sentiment) + '">' + sTxt(x.sentiment) + "/" + iTxt(x.impact) + "</td>"
         + '<td>' + esc(x.title || "") + (x.note ? '<div style="font-size:11px;color:#8a94a6;margin-top:3px;line-height:1.5;">' + esc(x.note) + "</div>" : "") + "</td></tr>";
     });

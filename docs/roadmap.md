@@ -1158,3 +1158,42 @@ node tools/news_agent_run.js --state      # 跑过几次 / 成功几次 / 累计
 - **只留证、本轮不动**：那个 `min-width:1420px` 是所有 `.postbl` 表共有的（持仓 / 回测 / 融资弹窗同样要横向滚）。
   要不要给全体 `.postbl` 解掉是另一个决定（会改十几个弹窗的观感），按"用户点名一处、只修一处"处理。
 
+## 五百八十二、消息面「类型」列中文化：白名单在服务端、词表在共用视图，两处**逐条对齐**（2026-10-02）
+
+用户点名：「消息面板里类型里面的内容：industry、research、news 应该帮我用中文展示含义」。
+
+**① 先量清"哪一处要改"（不许凭印象）**：`kind` 只在**桌面**「🗞 消息明细」那一列被印出来
+（`dashboard_app.js` 的 `esc(x.kind || "news")`）；手机 `openNewsM` 的明细只给 名称/方向/标题，**不显示 kind**；
+`picks_view` / 事件日历里那些 `kind` 是另一套词（短线/中线、解禁/龙虎榜，本来就是中文）⇒ 不能一起改。
+
+**② 改法：词表放进**唯一**的共用视图，桌面**取用**而不是抄一份**。
+`public/js/news_feed_view.js`（桌面 + 手机共用的消息面视图）新增
+`KIND_TXT = { news:"新闻", announcement:"公告", policy:"政策", research:"研报", rumor:"传闻", industry:"行业" }`
++ `kindTxt()`（与它已有的 `impactTxt` 同一处置），并导出；
+`dashboard_app.js` 那一列改成 `esc(kTxt(x.kind))`，`kTxt` 只做「取共用词表 + 兜底」。
+⚠ 两条纪律写进代码：① **未知/缺失值原样显示**（露英文 token 也比空白强 —— 白名单以后加新 kind，
+界面要先"看得见它"；与 `sigPass` 对未知筛选键放行同一道理）；② **不在 dashboard_app.js 里再抄一份词表**
+（那份是"两页会慢慢不一致"的老路）。
+
+**③ 实测（headless Chrome + 真实服务 8008，同一探针）**：「类型」列 **59 行**里
+**带 ASCII 字母的行 = 0**（修前每一行都是 `industry` / `research` / `news` …）；
+分布 **新闻 26 · 行业 15 · 公告 10 · 政策 6 · 研报 2**（今天的数据里没有 `rumor` ⇒ 第 6 条标签只由单元守卫覆盖）。
+`NewsFeedView.kindTxt` 在页面上确实是 `function`（模块真的加载了）。
+
+**④ 守卫（`test/test_news_feed.js` §7，90 → 92 项）**：
+- 「白名单六条**逐条**都有中文标签」——白名单从 `ai_api.js` 现场解析 `NEWS_KINDS`、词表从 `news_feed_view.js`
+  现场解析 `KIND_TXT`，两边**同源比对**（白名单加一条而词表没跟上 ⇒ 红；这正是不许"悄悄回到印英文"的判据）；
+- 「消息明细那一列取共用词表」——断言 `esc(kTxt(x.kind))` 在、`NewsFeedView.kindTxt` 在、
+  **并且旧的 `esc(x.kind || "news")` 不在了**、兜底表达式 `KIND_TXT[k] || k || "新闻"` 也在。
+**负向实测**：把 `news_feed_view.js` / `dashboard_app.js` 两个文件回退（`git stash` 路径限定）、守卫留在测试里
+⇒ 这 2 条**全红**、`✗ 90 项通过，2 项失败`（exit 1）；上一轮那 4 条 `.longtxt` 守卫照旧 ✓（回退到的是已提交的 HEAD）⇒ 守卫不空转。
+
+**⑤ 判据命令**：`npm run check` **exit 0**（38 套件）· `node test/test_news_feed.js` **92 项全绿** ·
+探针 `{rows:59, asciiRows:0, uniq:{新闻:26,行业:15,公告:10,政策:6,研报:2}}`。
+
+**⑥ 连带**：`public/sw.js` CACHE **v87 → v88**（两个 SHELL 文件内容变了）⇒ 按 §0c⑥ 的路径
+`node scripts/constraints.js --update` 同步壳指纹（基线只记事实；"只改 SHELL 不升 CACHE"仍被拒绝记录）。
+未做（有意）：手机上不加这一列（窄屏 4 列会挤坏，且用户没点它）；`scripts/push_news.js` 的命令行仍印英文 token
+（那是给运维看的机器面，改它属另一件事）。
+
+

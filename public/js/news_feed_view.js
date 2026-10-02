@@ -21,6 +21,12 @@
   const when = function (t) { return t ? String(t).slice(5, 16).replace("T", " ") : "—"; };
   /* 档位 → 人话（与 `news_hits.impactOf` 的三档一一对应：high=源标重要 / mid=命中标的 / low=只命中链） */
   const impactTxt = function (v) { return v === "high" ? "高" : (v === "mid" ? "中" : "低"); };
+  /* 类型 → 中文（`ai_api.NEWS_KINDS` 的 6 个白名单值）。与 `impactTxt` 同一处置：**只在视图层做一次**、
+   *  桌面/手机共用这一份（消息面的「类型」列不许再抄第二份）。
+   *  ⚠ 未知/缺失值**原样显示**（宁可露出英文 token，也不要印出空白或硬猜一个中文 —— 与 `sigPass`
+   *  对未知筛选键一律放行同一个道理：白名单以后加了新 kind，界面要先"看得见它"，而不是"看不见"。 */
+  const KIND_TXT = { news: "新闻", announcement: "公告", policy: "政策", research: "研报", rumor: "传闻", industry: "行业" };
+  const kindTxt = function (v) { const k = String(v == null ? "" : v); return KIND_TXT[k] || k || "新闻"; };
 
   /** 渲染（纯函数）：`d` = `/api/ai/news-feed` 的响应；`opt.mobile` 用手机的表格类。
    *  `d` 缺失/形状不对时返回一句**说清楚**的失败态（不是空白）。 */
@@ -103,7 +109,7 @@
       .catch(function () { return false; });
   }
 
-  const api = { render: render, attach: attach, when: when, impactTxt: impactTxt, esc: esc };
+  const api = { render: render, attach: attach, when: when, impactTxt: impactTxt, kindTxt: kindTxt, esc: esc };
   if (typeof window !== "undefined") window.NewsFeedView = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

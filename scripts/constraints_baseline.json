@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-02T11:39:19",
-  "reason": "消息面长文本表 .longtxt（要点/标题/快讯：左对齐 + 只给末列折行 + 解掉主表 1420px 最小宽）改了 SHELL 内 4 个文件（dashboard.css / mobile.css / news_feed_view.js / dashboard_app.js）⇒ public/sw.js CACHE v86→v87，同步壳指纹基线；同时按门禁自己的提示记录三条既成事实（lint TOLERANCE=5 / HARD_CAP=800 / 文档数字容差带宽 3 条）。test_news_feed.js 断言站点 86→90 项（只增不减）。",
+  "updatedAt": "2026-10-02T12:07:09",
+  "reason": "消息面「类型」列中文化：唯一词表 KIND_TXT 落在共用视图 news_feed_view.js（与 ai_api.NEWS_KINDS 六条逐条对齐，未知值原样显示），桌面弹窗 dashboard_app.js 取它显示 ⇒ 两个 SHELL 文件内容变、public/sw.js CACHE v87→v88，同步壳指纹基线；test_news_feed.js 断言站点 90→92 项（只增不减）。",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v87",
-    "digest": "88f49c08974e",
+    "cache": "dsh-shell-v88",
+    "digest": "2e6590e056fd",
     "count": 44,
     "unresolved": [
       "m"
@@ -32,12 +32,12 @@
       "mobile.css": "3aeaa34ed056",
       "auth.css": "fe9f99f81ffb",
       "ui_core.js": "77a0a2151892",
-      "news_feed_view.js": "20acfadd027a",
+      "news_feed_view.js": "be57d6185ee2",
       "picks_side_view.js": "de6be19978e2",
       "auth_app.js": "7d637fa1ec6d",
       "mobile_app.js": "72224ff546df",
       "mobile_boot.js": "ccbac203999e",
-      "dashboard_app.js": "c91e619b8134",
+      "dashboard_app.js": "6b30673c7f26",
       "push_view.js": "36496d870034",
       "dashboard_boot.js": "664f4de7a9b9",
       "event_delegate.js": "f4424ad95adf",
@@ -180,7 +180,7 @@
       "test_loop_safety.js": 82,
       "test_news_agent.js": 65,
       "test_news_agent_night.js": 35,
-      "test_news_feed.js": 90,
+      "test_news_feed.js": 92,
       "test_picks.js": 804,
       "test_picks_split.js": 5,
       "test_positions_http.js": 22,
