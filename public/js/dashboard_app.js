@@ -1359,7 +1359,7 @@ async function renderNewsModal() {
   h += '<div class="aasec">📰 消息面调整名单（' + (d.latestDate || "—") + "，E0 只观察）</div>";
   const adjBlock = (title, arr, clsName) => {
     if (!arr.length) return '<div class="fempty">' + title + "：无</div>";
-    let s = '<table class="postbl"><thead><tr><th>' + title + "</th><th>方向</th><th>要点</th></tr></thead><tbody>";
+    let s = '<table class="postbl longtxt"><thead><tr><th>' + title + "</th><th>方向</th><th>要点</th></tr></thead><tbody>";
     arr.slice(0, 20).forEach(x => {
       s += '<tr data-act="@seq" data-arg="[[&quot;closeModal&quot;,[]],[&quot;openChart&quot;,[&quot;' + esc(String(x.code || "")) + '&quot;]]]" style="cursor:pointer"><td>' + nm(x) + "</td>"
         + '<td class="' + clsName + '">' + (clsName === "up" ? "偏多" : (clsName === "down" ? "偏空" : "观察")) + "</td>"
@@ -1377,7 +1377,7 @@ async function renderNewsModal() {
   if (!dates.length) h += '<div class="fempty">暂无消息面（AI 写入后自动出现在这里）</div>';
   dates.forEach(dt => {
     h += '<div class="aasec" style="font-size:12px">' + dt + "（" + byDate[dt].length + " 条）</div>";
-    h += '<table class="postbl"><thead><tr><th>股票</th><th>类型</th><th>方向</th><th>标题</th></tr></thead><tbody>';
+    h += '<table class="postbl longtxt"><thead><tr><th>股票</th><th>类型</th><th>方向</th><th>标题</th></tr></thead><tbody>';
     byDate[dt].forEach(x => {
       h += '<tr data-act="@seq" data-arg="[[&quot;closeModal&quot;,[]],[&quot;openChart&quot;,[&quot;' + esc(String(x.code || "")) + '&quot;]]]" style="cursor:pointer"><td>' + nm(x) + "</td>"
         + '<td class="flat">' + esc(x.kind || "news") + "</td>"

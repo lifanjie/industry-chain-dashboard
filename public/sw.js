@@ -1,7 +1,7 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v86";   /* ★ 2026-10-02（v86）：消息面自动抓取面板补「今天自动抓到（N 条）」清单（★ 目标 1：抓取量要看得见）+ 外链安全渲染。⚠ 注意顺序：shell 文件改一次就要再升一次，`constraints --update` 必须在**文案全部定稿之后**才跑（提前跑会被「拒绝更新基线」的守卫挡下） */
+const CACHE = "dsh-shell-v87";   /* ★ 2026-10-02（v87）：消息面「长文本表」加 `.longtxt`（要点/标题/快讯 左对齐 + 允许折行 + 解掉主表 1420px 最小宽）—— 实测 `#newsBody` 横向溢出 4518px → 0、末列右缘最多越界 4506px → 0。动的是 dashboard.css / mobile.css / news_feed_view.js / dashboard_app.js。⚠ 注意顺序：shell 文件改一次就要再升一次，`constraints --update` 必须在**文案全部定稿之后**才跑（提前跑会被「拒绝更新基线」的守卫挡下） */
 /* 壳文件：首屏秒开 + 弱网可用（均为同源静态资源）
  *
  * 为什么 presets.js / daily_bars.js 等数据文件仍留在壳里（曾计划移出，评估后否决）：

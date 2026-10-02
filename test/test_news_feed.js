@@ -326,6 +326,27 @@ section("5. 抓取（注入 fetcher；分页/去重/错误如实报）");
   chk("★ 纪律：news_scan / news_archive 没有被本通道改口径（仍是半自动 + 23:00 存档）",
     /news_scan/.test(wiring) && /startNewsArchive/.test(wiring));
 
+  /* ★ 2026-10-02：消息面**长文本表**的修饰类 `.longtxt`（用户点名：「要点和标题的内容太长会贴右边，导致看不到」）。
+   * 它修的是**继承**：桌面 `.postbl` 只声明 padding/border，于是把给主表 `#tbl` 写的
+   * `table{min-width:1420px}` 与 `tbody td{text-align:right;white-space:nowrap}` 一起继承了过去
+   * ⇒ headless Chrome 实测：`#newsBody` 横向溢出 **4518px**、表格被顶到 **5812px**、末列右缘越界 **4506px**
+   *   （那一列整片在屏幕外）。加类后同一探针：溢出 **0**、末列右缘 −12px（在容器内）。
+   * 这里钉住"改法本身"的三件事，防的是"类加了、规则没写"与"把折行放开到全体列"这两条静默回退。 */
+  const nfv2 = fs.readFileSync(path.join(ROOT, "public", "js", "news_feed_view.js"), "utf8");
+  const dapp = fs.readFileSync(path.join(ROOT, "public", "js", "dashboard_app.js"), "utf8");
+  const dcss = fs.readFileSync(path.join(ROOT, "public", "css", "dashboard.css"), "utf8");
+  const mcss = fs.readFileSync(path.join(ROOT, "public", "css", "mobile.css"), "utf8");
+  chk("★ 长文本表：自动抓取面板带 `.longtxt`（桌面/手机**同一处**决定，不许分叉）",
+    /const cls = \(o\.mobile \? "mtbl" : "postbl"\) \+ " longtxt"/.test(nfv2));
+  chk("★ 长文本表：消息面弹窗的两张表（调整名单 / 消息明细）都带 `.longtxt`",
+    (dapp.match(/class="postbl longtxt"/g) || []).length >= 2,
+    "命中 " + (dapp.match(/class="postbl longtxt"/g) || []).length + " 处");
+  chk("★ 长文本表：两页样式表都**真**定义了规则（只加类不写规则 = 静默无效）",
+    /\.postbl\.longtxt\{min-width:0/.test(dcss) && /\.mtbl\.longtxt\{min-width:0/.test(mcss));
+  chk("★ 长文本表：折行只给**末列**、其余列保持 nowrap（放开全体会把窄列挤成「一列一字」）",
+    /\.postbl\.longtxt th:last-child, \.postbl\.longtxt td:last-child\{white-space:normal/.test(dcss) &&
+    /\.postbl\.longtxt th, \.postbl\.longtxt td\{text-align:left; white-space:nowrap/.test(dcss));
+
   console.log("\n" + (fail ? "✗ " : "✓ ") + pass + " 项通过" + (fail ? "，" + fail + " 项失败" : ""));
   process.exit(fail ? 1 : 0);
 })();

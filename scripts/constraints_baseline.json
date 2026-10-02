@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-02T07:30:54",
-  "reason": "目标1+2：news_feed_view.js 补「今天自动抓到」清单（shell 内容变了 ⇒ CACHE v85→v86，同步指纹）+ check/test:all 新增 node test/test_news_agent.js（只增不减）",
+  "updatedAt": "2026-10-02T11:39:19",
+  "reason": "消息面长文本表 .longtxt（要点/标题/快讯：左对齐 + 只给末列折行 + 解掉主表 1420px 最小宽）改了 SHELL 内 4 个文件（dashboard.css / mobile.css / news_feed_view.js / dashboard_app.js）⇒ public/sw.js CACHE v86→v87，同步壳指纹基线；同时按门禁自己的提示记录三条既成事实（lint TOLERANCE=5 / HARD_CAP=800 / 文档数字容差带宽 3 条）。test_news_feed.js 断言站点 86→90 项（只增不减）。",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v86",
-    "digest": "46fabd0b279f",
+    "cache": "dsh-shell-v87",
+    "digest": "88f49c08974e",
     "count": 44,
     "unresolved": [
       "m"
@@ -28,16 +28,16 @@
     "files": {
       "mobile.html": "5664ffe44f7b",
       "storage_dashboard.html": "50ddc0db6afc",
-      "dashboard.css": "f3be883efb19",
-      "mobile.css": "e4c89e2632a1",
+      "dashboard.css": "3b1d20da8793",
+      "mobile.css": "3aeaa34ed056",
       "auth.css": "fe9f99f81ffb",
       "ui_core.js": "77a0a2151892",
-      "news_feed_view.js": "33b171c6a6fd",
+      "news_feed_view.js": "20acfadd027a",
       "picks_side_view.js": "de6be19978e2",
       "auth_app.js": "7d637fa1ec6d",
       "mobile_app.js": "72224ff546df",
       "mobile_boot.js": "ccbac203999e",
-      "dashboard_app.js": "c92033ffae09",
+      "dashboard_app.js": "c91e619b8134",
       "push_view.js": "36496d870034",
       "dashboard_boot.js": "664f4de7a9b9",
       "event_delegate.js": "f4424ad95adf",
@@ -100,6 +100,8 @@
       "node test/test_alerts_side.js",
       "node test/test_news_feed.js",
       "node test/test_news_agent.js",
+      "node test/test_news_agent_night.js",
+      "node test/test_boot_timers.js",
       "node test/test_data_state_counts.js",
       "node scripts/assert_counts.js",
       "node scripts/acceptance.js",
@@ -140,7 +142,9 @@
       "node test/test_flow_health.js",
       "node test/test_alerts_side.js",
       "node test/test_news_feed.js",
-      "node test/test_news_agent.js"
+      "node test/test_news_agent.js",
+      "node test/test_news_agent_night.js",
+      "node test/test_boot_timers.js"
     ],
     "lintRules": 6,
     "asserts": {
@@ -152,6 +156,7 @@
       "test_auth.js": 125,
       "test_backtest.js": 38,
       "test_badge_clock.js": 124,
+      "test_boot_timers.js": 17,
       "test_constraints.js": 101,
       "test_cyq.js": 223,
       "test_dashboard.js": 553,
@@ -173,8 +178,9 @@
       "test_loop_report.js": 111,
       "test_loop_round.js": 81,
       "test_loop_safety.js": 82,
-      "test_news_agent.js": 47,
-      "test_news_feed.js": 86,
+      "test_news_agent.js": 65,
+      "test_news_agent_night.js": 35,
+      "test_news_feed.js": 90,
       "test_picks.js": 804,
       "test_picks_split.js": 5,
       "test_positions_http.js": 22,

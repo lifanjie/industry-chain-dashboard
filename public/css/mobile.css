@@ -94,6 +94,12 @@
   .mtbl th{text-align:left; color:var(--sub); font-weight:500; padding:6px 6px; border-bottom:1px solid var(--line); font-size:calc(11px * var(--fs));}
   .mtbl td{padding:7px 6px; border-bottom:1px solid #1b2230;}
   .mtbl tr:active td{background:#1b2230;}
+  /* ★ 消息面「长文本表」（要点/标题/快讯）与桌面 `.postbl.longtxt` 同一条意图。
+     手机这份 `.mtbl` 目前没有全局 `min-width`/`nowrap` 泄漏（那是桌面 dashboard.css 的 `table{}`/`tbody td{}`），
+     写出来是为了**显式**声明意图：将来谁给手机加一条全局表格规则，这两张表也不会静默复发。 */
+  .mtbl.longtxt{min-width:0;}
+  .mtbl.longtxt th, .mtbl.longtxt td{text-align:left; white-space:nowrap; vertical-align:top;}
+  .mtbl.longtxt th:last-child, .mtbl.longtxt td:last-child{white-space:normal; overflow-wrap:anywhere;}
   .mnote{color:var(--sub); font-size:calc(11.5px * var(--fs)); padding:4px 2px 8px;}
   .sigchip{cursor:pointer; font-size:calc(11.5px * var(--fs)); padding:3px 10px; border-radius:12px; border:1px solid var(--line); background:var(--panel2); color:#c9d6e4;}
   .sigchip.active{background:#1f6feb33; border-color:var(--accent); color:#9ecbff; font-weight:600;}

@@ -26,7 +26,7 @@
    *  `d` 缺失/形状不对时返回一句**说清楚**的失败态（不是空白）。 */
   function render(d, opt) {
     const o = opt || {};
-    const cls = o.mobile ? "mtbl" : "postbl";
+    const cls = (o.mobile ? "mtbl" : "postbl") + " longtxt";
     const sub = o.mobile ? "empty" : "fempty";
     if (!d || typeof d !== "object") return '<div class="' + sub + '">自动抓取台账读不到（/api/ai/news-feed）</div>';
     const last = d.last || {};

@@ -321,6 +321,18 @@
   .postbl td{padding:7px 8px; border-bottom:1px solid #1b2230;}
   .postbl input{width:76px; padding:3px 6px; background:#0d1117; color:#dbe4ee; border:1px solid var(--line); border-radius:6px; font-size:calc(12.5px * var(--fs));}
   .postbl .del{cursor:pointer; color:#f85149;}
+  /* ★ 消息面的「长文本表」（要点 / 标题 / 快讯）：必须**显式**左对齐 + 允许折行 + 解掉主表最小宽。
+     根因（2026-10-02 用 headless Chrome 实测，不是猜）：全站 `table{min-width:1420px}` 与
+     `tbody td{text-align:right; white-space:nowrap}` 本是给主数据表 `#tbl` 写的，而 `.postbl`
+     只声明了 padding/border ⇒ **照样继承**：标题不折行、贴着右边画，表格被顶到 1948~5812px 宽，
+     而弹窗正文只有 1314px ⇒ 实测 `#newsBody` 横向溢出 **4518px**、末列（标题/要点）右缘最多越过
+     容器 **4506px**（"内容太长贴右边、看不到"）。加 `.longtxt` 后这些数必须为 0。
+     `overflow-wrap:anywhere` 与折行只给**末列**（要点/标题/快讯 永远是末列）：其余列（名称+代码 / 类型 /
+     方向 / 时间）保持 `nowrap`，否则窄列会被挤成"多/性/弱"那样一列一字（实测：`方向` 列从 100px 缩到 26px
+     就断成三行）—— **解长文本的同时不许把窄列挤坏**。 */
+  .postbl.longtxt{min-width:0; font-variant-numeric:normal;}
+  .postbl.longtxt th, .postbl.longtxt td{text-align:left; white-space:nowrap; vertical-align:top;}
+  .postbl.longtxt th:last-child, .postbl.longtxt td:last-child{white-space:normal; overflow-wrap:anywhere;}
   .uscard h4 .avg{cursor:pointer; border-bottom:1px dashed #58a6ff55;}
   .uscard h4 .avg:hover{color:#79c0ff;}
   .fintbl{max-width:640px; margin:0 auto; border:1px solid var(--line); border-radius:10px; overflow:hidden;}
