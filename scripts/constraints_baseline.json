@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-02T03:20:55",
-  "reason": "选股连榜文案优化定稿（含研究区残留术语统一）⇒ CACHE v82→v83 并同步壳指纹",
+  "updatedAt": "2026-10-02T03:58:13",
+  "reason": "选股连榜文案优化补漏：作战板/成本计划的「往返成本」「主口径」也白话化 ⇒ CACHE v83→v84 并同步壳指纹",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v83",
-    "digest": "804774bf53f7",
+    "cache": "dsh-shell-v84",
+    "digest": "100a1ba09e2a",
     "count": 43,
     "unresolved": [
       "m"
@@ -48,7 +48,7 @@
       "positions.js": "46c10b8f2de5",
       "signals_view.js": "3fc00d2f88cb",
       "render_table.js": "270c2e5a0375",
-      "picks_view.js": "406c4a7404fb",
+      "picks_view.js": "7418ac2733b8",
       "futures_core.js": "0b878e145dd2",
       "futures_view.js": "06a0d53a41ca",
       "quality.js": "4072ca8d8428",

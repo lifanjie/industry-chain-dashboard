@@ -942,7 +942,7 @@ function pkSplitBlock(sp, topGrade) {
   var op = sp.otherProfile;
   if (op && op.defs && op.defs.top10) {
     h += '<div class="sec" style="border:0; margin-top:12px;">对照：波段口径（' + esc(op.panel.profileLabel || op.panel.profile) +
-      " · 主口径 " + op.panel.mainHorizon + " 日 · 非重叠窗口 " + (op.panel.indepWindows == null ? "—" : op.panel.indepWindows) +
+      " · 主看 " + op.panel.mainHorizon + " 日 · 非重叠窗口 " + (op.panel.indepWindows == null ? "—" : op.panel.indepWindows) +
       "）<span class=\"why\">—— 这一块只作「为什么只做短线」的证据，不是可选策略</span></div>";
     h += "<table><tr><th>定义</th><th>分组</th><th>n</th><th>净收益</th><th>净收益(开盘入场)</th><th>超额</th></tr>";
     ["top10"].forEach(function (k) {
@@ -1058,7 +1058,7 @@ function pkIcScreenBlock(sc) {
   h += '<div class="pkhd">本轮把日线上**能算出的、此前从未量过**的 <b>' + sc.cands +
     "</b> 个可回放因子一次性摆上来量（前 1/5 日收益、隔夜跳空、振幅、收盘位置、距 MA5/20/60、" +
     "20 日波动率、上涨占比、5日/20日量比）。<br>" +
-    "过四关才算可用：<b>两半段同号 + |t|≥2 + 与方向假设一致 + |有效价差| ≥ 往返成本 " + pkNum(sc.cost, 2) + "%</b></div>";
+    "过四关才算可用：<b>两半段同号 + |t|≥2 + 与方向假设一致 + |有效价差| ≥ 买卖各一次的成本 " + pkNum(sc.cost, 2) + "%</b></div>";
   h += '<div class="pkhd">通过：' + (sc.passed
     ? "<b class=\"up\">" + sc.passed + " 个</b>（" + esc((sc.passedList || []).join(" · ")) + "）"
     : "<b class=\"down\">0 个</b> —— 没有一个单因子能同时过硬门槛") + "</div>";
@@ -1390,8 +1390,8 @@ function pkShortBlock(sp, P) {
       " —— 请重跑 node picks_core.js --reexport</div>";
     return h;
   }
-  h += '<div class="pkhd">面板 <b>' + sp.days + "</b> 天 × " + sp.universe + " 只 · 主口径 <b>" + sp.mainH +
-    "</b> 日 · 非重叠窗口 <b>" + sp.indepWindows + "</b> 个 · 往返成本 <b>" + pkNum(sp.roundTripCostPct, 2) + "%</b><br>" +
+  h += '<div class="pkhd">面板 <b>' + sp.days + "</b> 天 × " + sp.universe + " 只 · 主看 <b>" + sp.mainH +
+    "</b> 日 · 非重叠窗口 <b>" + sp.indepWindows + "</b> 个 · 买卖各一次的成本合计 <b>" + pkNum(sp.roundTripCostPct, 2) + "%</b><br>" +
     "退出规则：" + sp.hold.maxDays + " 日内先触发的先离场 —— 止损 " + sp.hold.stopPct + "% / 止盈 +" +
     sp.hold.takePct + "% / 收盘跌破 MA" + sp.hold.maExit + " / 到期平仓</div>";
 
@@ -1429,7 +1429,7 @@ function pkShortBlock(sp, P) {
   if (ex) {
     h += '<div class="pkhd" style="margin-top:8px;"><b>① 持仓时间</b>（三个不同的量，别混成一个数）</div>';
     h += '<div class="lim">' +
-      "① <b>评估前瞻期限</b>：" + (ex.horizons || []).join(" / ") + " 日（主口径 " + ex.mainH + " 日）—— 用来量收益的<br>" +
+      "① <b>评估前瞻期限</b>：" + (ex.horizons || []).join(" / ") + " 日（主看 " + ex.mainH + " 日）—— 用来量收益的<br>" +
       "② <b>退出规则上限</b>：" + ex.maxDays + " 个交易日（" + ex.stopPct + "% / +" + ex.takePct + "% / 破 MA" +
       ex.maExit + " / 到期），<b>从次日起判定（T+1，当天买不能当天卖）</b><br>" +
       "③ <b>实测持有</b>：均值 <b>" + pkNum(ex.mean, 2) + " 天</b>，中位 <b>" + pkNum(ex.median, 0) +
@@ -1573,14 +1573,14 @@ function pkMidBlock(mp) {
     (g.ok ? "可判" : "<span class=\"down\">不可判</span>") + "</div>";
   h += '<div class="lim">非重叠窗口 <b>' + g.indepWindows + "</b> 个（G3 要求 ≥ " + g.need + "）—— " +
     esc(g.why || "") + "</div>";
-  h += '<div class="pkhd">面板 <b>' + mp.days + "</b> 天 × " + mp.universe + " 只 · 主口径 <b>" + mp.mainH +
-    "</b> 日 · 往返成本 <b>" + pkNum(mp.cost, 2) + "%</b><br>退出规则：" + mp.hold.maxDays + " 日内先触发的先离场 —— 止损 " +
+  h += '<div class="pkhd">面板 <b>' + mp.days + "</b> 天 × " + mp.universe + " 只 · 主看 <b>" + mp.mainH +
+    "</b> 日 · 买卖各一次的成本合计 <b>" + pkNum(mp.cost, 2) + "%</b><br>退出规则：" + mp.hold.maxDays + " 日内先触发的先离场 —— 止损 " +
     mp.hold.stopPct + "% / 止盈 +" + mp.hold.takePct + "% / 收盘跌破 MA" + mp.hold.maExit + " / 到期平仓</div>";
 
   var ex = mp.exit;
   h += '<div class="pkhd" style="margin-top:8px;"><b>① 持仓时间</b>（三个不同的量）</div>';
   h += '<div class="lim">' +
-    "① <b>评估前瞻期限</b>：" + (ex.horizons || []).join(" / ") + " 日（主口径 " + ex.mainH + " 日）<br>" +
+    "① <b>评估前瞻期限</b>：" + (ex.horizons || []).join(" / ") + " 日（主看 " + ex.mainH + " 日）<br>" +
     "② <b>退出规则上限</b>：" + ex.maxDays + " 个交易日（<b>从次日起判定，T+1</b>）<br>" +
     "③ <b>实测持有</b>：均值 <b>" + pkNum(ex.mean, 2) + " 天</b>，中位 <b>" + pkNum(ex.median, 0) +
     " 天</b>（n=" + (ex.n || 0) + "；未入选对照 " + pkNum(ex.controlMean, 2) + " 天）</div>";
@@ -2072,7 +2072,7 @@ function pkCostBlock(cp) {
     return h;
   }
   var tn = cp.turnover || {};
-  h += '<div class="pkhd">面板 <b>' + cp.days + "</b> 天 · 每日 top" + cp.topN + " · 往返成本 <b>" +
+  h += '<div class="pkhd">面板 <b>' + cp.days + "</b> 天 · 每日 top" + cp.topN + " · 买卖各一次的成本合计 <b>" +
     pkNum(cp.cost, 2) + "%</b></div>";
 
   h += '<div class="pkhd"><b>① 换手率</b>（含环节上限，与实盘同一套 selectTop）</div>';
