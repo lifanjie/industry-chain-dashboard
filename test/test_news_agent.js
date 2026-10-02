@@ -196,6 +196,22 @@ section("6. CLI 契约（--help 退 0 / 未知标志退 2 / --push 缺参数退 
   chk("★ 未知标志 ⇒ 退出码 2（绝不静默忽略）", run(["--bogus"]).code === 2);
   chk("★ --push 缺文件名 ⇒ 退出码 2", run(["--push"]).code === 2, String(run(["--push"]).code));
   chk("--state ⇒ 退出码 0 且是 JSON", (function () { const r = run(["--state"]); return r.code === 0 && (() => { try { JSON.parse(r.out); return true; } catch (e) { return false; } })(); })());
+  /* ★ 用户点名：接进环路 `--agent-cmd` —— 那个动作会把**证据包路径**当参数追加到命令行
+   *   （`loop_brief.agentBriefArg`），所以本工具必须**接受**它；不接受就是 CLI 闸门退 2、环路只看到 exit 2。 */
+  chk("★ `--brief <证据包>` 被接受且退 0（环路的 --agent-cmd 交接面）", (function () {
+    const r = run(["--brief", path.join(tmp, "round-1.md")]);
+    return r.code === 0;
+  })(), "exit=" + run(["--brief", "x"]).code);
+  chk("★ `--brief` 是**只读**的：不打推送、不写文件（免得一次试探就污染 E0）", (function () {
+    const before = fs.existsSync(path.join(tmp, NA.STATE_NAME)) ? fs.statSync(path.join(tmp, NA.STATE_NAME)).mtimeMs : 0;
+    const txt = NA.briefOut(tmp, "round-1.md", 0);
+    const after = fs.existsSync(path.join(tmp, NA.STATE_NAME)) ? fs.statSync(path.join(tmp, NA.STATE_NAME)).mtimeMs : 0;
+    return before === after && /只读/.test(txt) && /--push/.test(txt) && /E0/.test(txt);
+  })());
+  chk("★ `--brief` 输出里给出「抓到 / 已分析 / 待分析」三个数与三步工作流", (function () {
+    const txt = NA.briefOut(tmp, "b.md", 0);
+    return /看板已抓到（当日）/.test(txt) && /待分析/.test(txt) && /--pending --markdown/.test(txt);
+  })());
 }
 
 /* ============================ 7. 接线与纪律（静态守卫） ============================ */

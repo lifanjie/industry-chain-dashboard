@@ -433,6 +433,15 @@ node scripts/loop.js --rounds=5 --every=30 --auto-commit --budget=40
 # ⑤ 接上外部 agent 做"发明性"改进（选股迭代那一类）
 node scripts/loop.js --once --auto-commit --agent-cmd="dsh exec -p {brief}"
 
+# ⑤b 接上外部 agent 做**消息面分析**（★ 2026-10-02：看板只会字面匹配，语义那一半靠大模型）
+#     被调用的命令会**额外收到一个参数**：证据包路径（`data/loop_briefs/round-N.md`）
+#     —— 那个路径在这条链路里只是**"你在环路里"的凭据**；要分析的东西在下面第 1 步拿。
+node scripts/loop.js --once --agent-cmd="node tools/news_agent.js --brief"
+#     ⚠ 这两条命令只把"要你做什么 + 待分析有几个"打给 agent，**不写任何文件、不推送**：
+#       真正的三步在 agent 侧（① --pending --markdown 拿原文 → ② 大模型判断 → ③ --push 推回）。
+#       环路拿不回结构化结果（它只看退出码与输出尾部），所以**推送必须由 agent 自己发起** ——
+#       这是有意的：消息面是 E0 并列层，一次 `--agent-cmd` 试探不该污染它。
+
 # ⑥ 看台账 / 看动作清单（清单里会标出"写基线 / 有副作用"两道闸门）
 node scripts/loop.js --status
 node scripts/loop.js --list-actions

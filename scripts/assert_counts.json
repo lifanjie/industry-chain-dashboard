@@ -1,7 +1,7 @@
 {
   "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
-  "updatedAt": "2026-10-02T07:40:39",
-  "reason": "目标 2 新增 test/test_news_agent.js（39 项）入基线；test_data_state_counts 27 → 28 项（三态登记多一套）；总数只增不减",
+  "updatedAt": "2026-10-02T08:00:08",
+  "reason": "目标 2：test_news_agent 39 → 42 项（--brief 交接面：接受证据包参数 / 只读 / 输出三数）",
   "counts": {
     "test/test_dashboard.js": 518,
     "test/test_backtest.js": 39,
@@ -37,7 +37,7 @@
     "test/test_flow_health.js": 13,
     "test/test_alerts_side.js": 64,
     "test/test_news_feed.js": 86,
-    "test/test_news_agent.js": 39,
+    "test/test_news_agent.js": 42,
     "test/test_data_state_counts.js": 28
   }
 }

@@ -47,8 +47,8 @@ const KNOWN_KINDS = ["news", "announcement", "policy", "research", "rumor", "ind
 
 /* ---------- 入参闸门（唯一实现 `src/shared/cli_flags.js`）：--help 退 0、未知标志退 2，都在**做事之前** ---------- */
 const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2),
-  ["--pending", "--markdown", "--limit", "--push", "--state", "--json", "--by", "--help", "-h"],
-  "用法：node tools/news_agent.js [--pending [--markdown] [--limit=N] | --state | --push FILE.json] [--json]");
+  ["--pending", "--markdown", "--limit", "--push", "--state", "--brief", "--json", "--by", "--help", "-h"],
+  "用法：node tools/news_agent.js [--pending [--markdown] [--limit=N] | --state | --brief FILE | --push FILE.json] [--json]");
 if (_g.exit !== null) process.exit(_g.exit);
 const args = process.argv.slice(2);
 const HAS = n => args.indexOf(n) >= 0;
@@ -231,10 +231,52 @@ function state(dir) {
     byKind: news.reduce((m, x) => { m[x.kind || "?"] = (m[x.kind || "?"] || 0) + 1; return m; }, {}) };
 }
 
+/* ---------- `--brief <路径>`：环路的 `--agent-cmd` 交接面（★ 用户点名接进环路） ----------
+ * 环路的 `agent.dossier` 动作会把**证据包路径**（`data/loop_briefs/round-N.md`）拼进 `--agent-cmd`
+ * 那行命令（没写 `{brief}` 时直接追加一个参数，见 `loop_brief.agentBriefArg`）。所以本工具必须
+ * **接受**这个参数（否则 CLI 闸门直接退 2，环路只会看到 exit 2）。
+ * 它不把分析结果写进环路 —— 环路的 `run()` 只看退出码与输出尾部，**拿不回结构化结果**；
+ * 真正的交接是：本命令**把待分析清单与工作流指令打给 agent**，agent 分析完自己再跑
+ * `--push <file>`（`docs/ai_news_agent.md` 路 D / `docs/LoopEngineering方案.md` §14）。
+ * ⚠ 它**不写任何文件、不推送**（纯只读 + 打印）—— 免得一次 `--agent-cmd` 试探就污染 E0 并列层。 */
+function briefOut(dir, briefPath, limit) {
+  const d = pending(dir, { limit: limit || 0 });
+  const L = [];
+  L.push("# 消息面 agent 任务（由环路 `--agent-cmd` 交接）");
+  L.push("");
+  L.push("- 证据包（环路本轮交给你的那份）：`" + (briefPath || "（没给）") + "`");
+  L.push("- 看板已抓到（当日）：**" + d.total + "** 条；已分析 **" + d.done + "** 条；" +
+    (d.noText ? "只有图/视频、无字可读 **" + d.noText + "** 条；" : "") + "**待分析 " + d.pendingN + "** 条");
+  L.push("- 本命令**不动任何文件、不推送**（只读）。要写回看板，请用下面的第二步。");
+  L.push("");
+  L.push("## 三步");
+  L.push("1. `node tools/news_agent.js --pending --markdown --limit=N` —— 拿原文（含输出模板）");
+  L.push("2. 用你的语义能力判断：说的是哪门生意 / 利好利空**池内**哪只票或哪个环节 / 情绪还是基本面 / 拿什么验伪");
+  L.push("3. `node tools/news_agent.js --push <file.json>` —— 推回看板（`ref` 必须对得上抓到过的条目，否则拒收）");
+  L.push("");
+  L.push("## 纪律（与 `docs/ai_news_agent.md` 同一份）");
+  L.push("- 消息面是 **E0 并列层**：推回去**不进分、不改榜**；`note` 五段式，末段以「量化：E0 不改分」开头；");
+  L.push("- **不许编**：`ref` 只能是清单里出现过的 id，`code` 只能是 6 位且必须真在池内（`presets.js`）；");
+  L.push("- 没把握就写低 `confidence`（吃不准 0.3~0.5），宁可少推几条，也不要凑数。");
+  L.push("");
+  if (d.pendingN) {
+    L.push("## 待分析清单（前 " + Math.min(d.pendingN, 20) + " 条的标题，全文用第 1 步拿）");
+    d.pending.slice(0, 20).forEach((x, i) => L.push((i + 1) + ". [" + x.source + "] " + (x.title || x.text).slice(0, 60)));
+  } else {
+    L.push("## 待分析清单：空（今天抓到的都分析过了，或都只有图/视频）");
+  }
+  return L.join("\n");
+}
+
 /* ---------- CLI ---------- */
 if (require.main === module) {
   try {
     if (HAS("--state")) { console.log(JSON.stringify(state(DATA), null, 1)); process.exit(0); }
+    /* ★ 环路 `--agent-cmd` 的交接面：接受 `--brief <证据包>`，只读打印"要你做什么" */
+    if (HAS("--brief")) {
+      console.log(briefOut(DATA, val("--brief", ""), parseInt(val("--limit", "0"), 10) || 0));
+      process.exit(0);
+    }
     if (HAS("--push")) {
       const f = val("--push", "");
       if (!f) { console.error("--push 需要一个 JSON 文件（形如 {\"items\":[…] }；模板见 --pending --markdown）"); process.exit(2); }
@@ -258,4 +300,4 @@ if (require.main === module) {
 }
 
 module.exports = { pending: pending, buildPush: buildPush, push: push, state: state, toMarkdown: toMarkdown,
-  feedSnapshot: feedSnapshot, keyOf: keyOf, STATE_NAME: STATE_NAME };
+  briefOut: briefOut, feedSnapshot: feedSnapshot, keyOf: keyOf, STATE_NAME: STATE_NAME };
