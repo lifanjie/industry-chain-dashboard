@@ -80,6 +80,34 @@ section("1. 来源解析（金十 / 财联社；形状变了必须报错，不�
   const ci = NF.parseCls(c);
   chk("财联社：ctime 秒 → 本地日期；无时间的丢掉", ci.length === 1 && /^\d{4}-\d{2}-\d{2}$/.test(ci[0].date), JSON.stringify(ci.map(x => x.date)));
   chk("★ 财联社：形状不认识（没有 roll_data）⇒ 空数组", NF.parseCls({ data: {} }).length === 0);
+
+  /* ★ 签名（现算）：算法是从公开前端读出来的，**逐字节**钉住 —— 换了算法这里立刻红 */
+  chk("★ 财联社签名 = MD5(SHA1(排序后的 query))，且排序**不区分大小写**",
+    NF.clsSign({ app: "CailianpressWeb", os: "web", sv: "8.7.9", category: "", rn: 50, last_time: "", refresh_type: 1 }) ===
+    NF.clsSign({ refresh_type: 1, last_time: "", rn: 50, category: "", sv: "8.7.9", os: "web", app: "CailianpressWeb" }),
+    "同参数不同书写顺序 ⇒ 同一签名");
+  chk("★ 签名对参数敏感（少一个键 = 另一个签名）",
+    NF.clsSign({ app: "CailianpressWeb", os: "web", sv: "8.7.9" }) !== NF.clsSign({ app: "CailianpressWeb", os: "web", sv: "8.7.9", rn: 50 }));
+  chk("★ 签名是 32 位小写 md5，且 URL 里带上 sign / rn / sv",
+    /^[0-9a-f]{32}$/.test(NF.clsSign({ a: 1 })) &&
+    /sign=[0-9a-f]{32}/.test(NF.clsUrl("", 50)) && /rn=50/.test(NF.clsUrl("", 50)) && /last_time=/.test(NF.clsUrl(1790910218, 50)),
+    NF.clsUrl("", 50).slice(0, 88) + "…");
+  chk("★ NEWS_FEED_CLS_URL 可覆盖（调试/应急用）", (function () {
+    process.env.NEWS_FEED_CLS_URL = "https://example.com/x?sign=1";
+    const u = NF.clsUrl("", 50);
+    delete process.env.NEWS_FEED_CLS_URL;
+    return u === "https://example.com/x?sign=1";
+  })());
+  /* 财联社条目：brief 当正文（实测很多条目 title 为空、正文在 brief），level=A 才算"重要" */
+  const c2 = NF.parseCls({ errno: 0, data: { roll_data: [
+    { id: 9, title: "", brief: "财联社10月2日电，日经225指数收盘下跌0.94%。", ctime: 1790922733, level: "C",
+      stock_list: [{ name: "寒武纪", StockID: "sh688256" }] },
+    { id: 10, title: "A 级要闻", brief: "", ctime: 1790922733, level: "A" }
+  ] } });
+  chk("★ 财联社：title 为空时用 brief 当正文（实测一半条目如此）", c2[0].content.indexOf("日经225") >= 0 && c2[0].title === "");
+  chk("★ 财联社：level=A ⇒ important（C 不算）", c2[1].important === true && c2[0].important === false);
+  chk("★ 财联社：stock_list 原样带着走（关联股票的来源）", (c2[0].stocks || []).length === 1 && c2[0].stocks[0].StockID === "sh688256");
+  chk("★ 财联社：url 指向 detail/<id>（点得回去）", /cls\.cn\/detail\/9$/.test(c2[0].url), c2[0].url);
 }
 
 /* ============================ 2. 索引与匹配 ============================ */
@@ -145,6 +173,37 @@ section("4. digest —— 只写「命中了池内标的」的条目（宏观快
   chk("★ skipped 里带上「关联链」，看板才能解释「为什么它没进」",
     (dg.skipped.find(x => x.id === "C") || {}).chains.length === 1);
   chk("★ 没有命中任何东西的条目**不写 code**（不许塞假 code）", dg.items.every(x => x.news.code && x.news.code.length === 6));
+
+  /* ★ 来源直接关联（财联社 stock_list）：**权威字段**，文本里没写公司名也要能命中 */
+  const dg2 = NF.digest([
+    { id: "D1", source: "财联社", date: "2026-10-02", ts: "2026-10-02T09:03:00+08:00",
+      title: "公司：前副总经理变更诉讼 公司称不影响日常经营", content: "", important: false,
+      stocks: [{ name: "北方华创", StockID: "sz002371" }, { name: "某只不在池内", StockID: "sh600000" }] },
+    { id: "D2", source: "财联社", date: "2026-10-02", ts: "2026-10-02T09:04:00+08:00",
+      title: "行业快讯：需求回暖", content: "", important: false, stocks: [] }
+  ], idx, {});
+  const hitD = dg2.items[0];
+  chk("★ 来源直接关联 ⇒ 文本里没有公司名也能命中，且 code 规范化成 6 位",
+    !!hitD && hitD.news.code === "002371" && hitD.hit.direct === true && hitD.news.name === "北方华创",
+    hitD ? hitD.news.code + "/" + hitD.news.name : "未命中");
+  chk("★ 同一个 stock_list 里的**池外**代码也留着（别的模块可能用得上），但主 code 取池内那只",
+    hitD.hit.stocks.map(s => s.code).join(",") === "002371,600000", hitD.hit.stocks.map(s => s.code).join(","));
+  chk("★ 来源关联那条的 by 写「来源关联」（看得出是别人给的，不是我们算的）",
+    hitD.hit.stocks.find(s => s.code === "002371").by === "来源关联");
+  chk("★ 来源只给代码没给名字 ⇒ 用池内 code→name 反查补齐", (function () {
+    const d3 = NF.digest([{ id: "D3", source: "财联社", date: "2026-10-02", ts: "2026-10-02T09:05:00+08:00",
+      title: "无名字的关联", content: "", stocks: [{ StockID: "sz002371" }] }], idx, {});
+    return d3.items.length === 1 && d3.items[0].news.name === "北方华创";
+  })());
+  chk("★ note 里点名「来源直接关联」（与字面匹配分得开）", /来源直接关联/.test(hitD.news.note));
+  chk("★ 空 stock_list ⇒ 不算命中（不因为「有字段」就放行）", dg2.items.length === 1 && dg2.skipped.length === 1);
+  /* 负向：stock_list 是坏形状（没有 6 位数字）⇒ 不猜、当作没有 */
+  chk("★ 负向：stock_list 形状不认识 ⇒ 不产生命中（宁可漏，不猜）",
+    NF.digest([{ id: "D4", source: "财联社", date: "2026-10-02", ts: "2026-10-02T09:06:00+08:00",
+      title: "无关文本", content: "", stocks: [{ StockID: "abc" }, "xyz", null] }], idx, {}).items.length === 0);
+  chk("★ 代码规范化只认 6 位数字（sh688256 / 688256.SH / 688256 都归一）",
+    Hits.parseStockCode("sh688256") === "688256" && Hits.parseStockCode("688256.SH") === "688256" &&
+    Hits.parseStockCode(688256) === "688256" && Hits.parseStockCode("abc") === null);
 }
 
 /* ============================ 5. 抓取：注入 fetcher，绝不打网络 ============================ */

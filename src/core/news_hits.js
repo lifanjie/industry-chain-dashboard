@@ -7,9 +7,12 @@
  *   要把快讯自动接进来，缺的**不是抓取**（`news_feed.js` 管抓），而是这一层判定：
  *   **一条快讯到底说的是哪只票 / 哪条链**。判定只许有一份，故本模块是纯函数叶子。
  *
- * 两条匹配（都只做**字面**匹配，不做语义、不调模型、不打网络）：
+ * 三条匹配（都只做**字面/字段**层面的判定，不做语义、不调模型）：
  *   ① 股票名（`presets.js` 里 941 个唯一名字，长度 ≥2）：命中即"这条消息点到了这只票"；
- *   ② 链关键词（链 label 去掉 emoji 与「产业链/链」尾巴后的词）：命中即"这条消息与这条链有关"。
+ *   ② 链关键词（链 label 去掉 emoji 与「产业链/链」尾巴后的词）：命中即"这条消息与这条链有关"；
+ *   ③ **来源直接给了关联股票**（财联社快讯的 `stock_list[].StockID`，形如 `sh688256`）：
+ *      这是**权威字段**，查到就采信 —— 摘要文本里没写公司简称（"寒武纪：前副总经理变更诉讼"里
+ *      有名字，但很多快讯标题只写"公司/控股股东"）时，只有它能救回来。
  *
  * ⚠ 纪律（本模块**只给证据，不改分数**）：
  *   · 输出里**没有**"建议买入/看多"这类结论 —— 消息面在本项目里是 **E0 并列层**
@@ -107,6 +110,55 @@ function aliasIndex(stocks) {
   return m;
 }
 
+/* ---------- 来源自带的关联股票（③）：财联社 `stock_list[].StockID` ----------
+ * 实测形状（2026-10-02）：`{"name":"寒武纪","StockID":"sh688256","RiseRange":-3.54,"last":1009.01,…}`
+ * ⇒ 代码是 **`sh`/`sz` + 6 位**。本函数只做一件事：把它规范化成 6 位代码；
+ *   **`sh688256` 这类与 `688256.SH` 都能吃**（只取头 6 位数字），其它形状一律返回 null（不猜）。 */
+function parseStockCode(v) {
+  const s = String(v == null ? "" : v);
+  const m = s.match(/(\d{6})/);
+  return m ? m[1] : null;
+}
+/** 取一条快讯**来源自带的**关联股票（③）。没给 / 形状不认识 ⇒ `[]`（绝不猜）。 */
+function stockOf(entry) {
+  const arr = (entry && entry.stocks) || [];
+  const out = [];
+  (Array.isArray(arr) ? arr : []).forEach(function (x) {
+    /* 允许两种形状：`"sh688256"` 或 `{ StockID:"sh688256", name:"寒武纪" }` */
+    const raw = typeof x === "string" ? x : (x && (x.StockID || x.stock_id || x.code));
+    const code = parseStockCode(raw);
+    if (!code) return;
+    if (out.some(function (y) { return y.code === code; })) return;
+    out.push({ code: code, name: (x && x.name) ? String(x.name) : null, by: "cls" });
+  });
+  return out;
+}
+
+/** 把"来源直接关联"合并进字面匹配结果：同一只票只留一条（`by` 记下**实际命中的那串字**，
+ *  来源直接关联的 `by` 写 `"来源关联"` —— 事后看得出这条命中是**算出来的**还是**别人给的**）。
+ *  @param codeMap 可选：`code → {name,preset}`（由 `codeIndex()` 建），用来给来源只给了代码的条补齐名字。 */
+function mergeStocks(hit, direct, codeMap) {
+  const out = (hit && Array.isArray(hit.stocks) ? hit.stocks.slice() : []);
+  const mp = codeMap || {};
+  (Array.isArray(direct) ? direct : []).forEach(function (d) {
+    if (!d || !d.code) return;
+    if (out.some(function (x) { return x.code === d.code; })) return;
+    const m = mp[d.code] || null;
+    out.push({ code: d.code, name: d.name || (m && m.name) || null,
+      preset: (m && m.preset) || null, by: "来源关联" });
+  });
+  return out;
+}
+/** `code → {name,preset}`：池内标的按**代码**反查（`presets.js` 是唯一真相源）。 */
+function codeIndex(stocks) {
+  const m = Object.create(null);
+  (Array.isArray(stocks) ? stocks : []).forEach(function (s) {
+    if (!s || s.code == null || m[String(s.code)]) return;
+    m[String(s.code)] = { name: s.name || null, preset: s.preset || null };
+  });
+  return m;
+}
+
 /** 纯匹配：文本 → { stocks:[{code,name,preset,by}], chains:[{key,label,kw}], by }
  *  @param text  标题+正文（调用方拼好；空白/换行无所谓）
  *  @param idx   `index()` 的返回值（idx.stocks / idx.chainKw）；也可直接给 `{stocks,chainKw}`
@@ -181,6 +233,7 @@ function describe(hit, opts) {
 }
 
 module.exports = { index: index, nameIndex: nameIndex, aliasIndex: aliasIndex, isLiteral: isLiteral,
-  literalWords: literalWords, match: match, impactOf: impactOf,
+  literalWords: literalWords, parseStockCode: parseStockCode, stockOf: stockOf, mergeStocks: mergeStocks,
+  codeIndex: codeIndex, match: match, impactOf: impactOf,
   sentimentOf: sentimentOf, describe: describe,
   BULL: BULL, BEAR: BEAR, GENERIC: GENERIC, LITERAL: LITERAL, DECOR: DECOR, TAIL: TAIL };

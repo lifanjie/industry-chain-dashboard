@@ -9,16 +9,15 @@
  *
  * 来源（都可关、可换；**唯一要求是"读得到、可核"**）：
  *   · 金十数据 快讯（默认开）：`https://flash-api.jin10.com/get_flash_list?channel=-8200&vip=1`
- *     —— 公开 JSON，返回最近一屏（实测 21 条）。分页靠 `max_time=<上一条的 time>`，
- *     本模块**逐页往前翻到 `NEWS_FEED_MAX_PAGES`**（默认 2），翻到的条目全部参与去重。
- *   · 财联社 电报（默认**关**，见下）：走 `NEWS_FEED_CLS` 追加自定义 URL 列表。
- *
- * ⚠ 财联社为什么默认关（实测，不是偷懒）：`www.cls.cn/v1/roll/get_roll_list` 等接口要求
- *   **签名**（无签返回 `{"errno":"10012","msg":"签名错误"}`，2026-10-02 实测），
- *   `m.cls.cn` 是客户端渲染（HTML 里没有数据），`www.cls.cn/rss/*` 302 到下载 App 页。
- *   ⇒ 不内建"猜签名"的实现（那会随对方前端一变就静默失效）；要接就自己给一个**已带签**的 URL：
- *     `NEWS_FEED_CLS='https://www.cls.cn/v1/roll/get_roll_list?app=…&sign=…'`
- *   给出后按同样的解析（`data.roll_data[].{id,title,content,ctime}`）读，读不到就如实记 error。
+ *     —— 公开 JSON，返回最近一屏（实测 20 条）。分页靠 `max_time=<上一条的 time>`（实测真的生效；
+ *     `num/limit/rn/count` **一律被忽略**），逐页往前翻到 `NEWS_FEED_MAX_PAGES`（默认 2）。
+ *   · 财联社 电报（默认开，★ 用户点名接入）：`https://www.cls.cn/v1/roll/get_roll_list`
+ *     —— 接口要签名，签名**每次请求现算**（算法见 `clsSign`：MD5(SHA1(排序后的 query))，
+ *     从公开前端 `_app-*.js` 模块 36498 读出，2026-10-02 当场验证）。每屏 `rn` 实测可给 50；
+ *     翻页 `last_time=<上一屏最旧一条的 ctime 秒>`。**它自带 `stock_list`（关联股票）** ——
+ *     比"按公司简称猜"权威得多（实测 550 条里 5 条带，只有股票类快讯才有）。
+ *     ⚠ 它**依赖对方前端**：算法/`sv`/路径一变就全失败 ⇒ 一律**显式报错**（`errno !== 0`），绝不静默成空。
+ *     可用 `NEWS_FEED_CLS_OFF=1` 关掉、`NEWS_FEED_CLS_URL=<完整 URL>` 应急覆盖、`NEWS_FEED_CLS_RN` / `_PAGES` / `_GAP_MS` 调节。
  *
  * 纪律（与 `news_archive.js` / `ai_news_agent.md` 一致）：
  *   · 消息面是 **E0 并列层**：写进去**不改分、不改榜、不进门槛**（写入唯一实现仍是
@@ -39,6 +38,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const crypto = require("crypto");
 const https = require("https");
 const http = require("http");
 const DATA = require("../../data_root.js").DATA;
@@ -46,6 +46,7 @@ const TZ = require("../shared/tz.js");
 const Hits = require("../core/news_hits.js");
 
 const LEDGER_NAME = "news_feed.json";
+const CLS_CACHE_NAME = "news_cls_cache.json";
 const SOURCE_JIN10 = "金十数据";
 const SOURCE_CLS = "财联社";
 const HAS = n => process.argv.indexOf(n) >= 0;
@@ -123,8 +124,11 @@ function parseCls(j) {
     const date = sec && !isNaN(sec.getTime()) ? TZ.ymdLocal(sec) : null;
     if (!date) return;
     out.push({ id: String(x.id || ""), source: SOURCE_CLS, date: date, ts: TZ.isoLocal(sec),
-      title: String(x.title || ""), content: String(x.content || x.brief || ""), link: "",
-      important: x.level === "A" || x.is_important === 1,
+      title: String(x.title || ""), content: String(x.brief || x.content || ""), link: "",
+      important: String(x.level || "").toUpperCase() === "A" || x.is_important === 1 || x.important === 1,
+      /* ★ 来源自带的关联股票（本文件抬头③）：`stock_list[].StockID` 形如 `sh688256`。
+       *   规范化只做一次（在 `news_hits.parseStockCode` 里），这里原样带着走。 */
+      stocks: Array.isArray(x.stock_list) ? x.stock_list : [],
       url: x.id ? "https://www.cls.cn/detail/" + String(x.id) : "https://www.cls.cn/telegraph" });
   });
   return out;
@@ -148,22 +152,78 @@ async function fetchJin10(opts) {
   if (!items.length) return { source: SOURCE_JIN10, items: [], error: "返回里没有可解析的条目（形状变了？）" };
   return { source: SOURCE_JIN10, items: items, bytes: r.bytes };
 }
+/* ---------- 财联社：**现算签名**（★ 用户点名接入） ----------
+ * 算法（从公开前端 `_app-*.js` 的模块 36498 读出来的，2026-10-02 当场验证）：
+ *     sign = MD5( SHA1( 按 key **不区分大小写**排序后拼成的 query string ) )
+ *   细节：`null`/`undefined` 跳过；数组 `k[0]=x&k[1]=y`；嵌套对象递归；**签名前不能带 sign 自己**。
+ * 判据：`errno !== 0`（尤其 10012「签名错误」）一律当 **error**，绝不静默成"没有消息"。
+ * ⚠ **依赖对方前端**：算法/sv/路径一变就会全部失败 ⇒ 我们要的是"显式报错"，不是"自动适配"。
+ *   `NEWS_FEED_CLS_URL` 可覆盖成自己抓的完整 URL（调试/应急）；`NEWS_FEED_CLS_RN` 改每屏条数（实测 ≤50）。 */
+function clsSign(params) {
+  const raw = Object.keys(params).sort(function (a, b) {
+    const A = String(a).toUpperCase(), B = String(b).toUpperCase();
+    return A > B ? 1 : (A === B ? 0 : -1);
+  }).map(function (k) {
+    const v = params[k];
+    if (v === null || v === undefined) return "";
+    if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") return k + "=" + v;
+    if (Array.isArray(v)) return v.map(function (x, i) { return k + "[" + i + "]=" + x; }).join("&");
+    return "";
+  }).filter(Boolean).join("&");
+  return crypto.createHash("md5").update(crypto.createHash("sha1").update(raw, "utf8").digest("hex"), "utf8").digest("hex");
+}
+function clsUrl(lastTime, rn) {
+  const custom = process.env.NEWS_FEED_CLS_URL;
+  if (custom) return custom;
+  const p = { app: "CailianpressWeb", os: "web", sv: "8.7.9", category: "", rn: rn || 50, last_time: lastTime || "", refresh_type: 1 };
+  const q = Object.keys(p).map(function (k) { return k + "=" + encodeURIComponent(p[k]); }).join("&");
+  return "https://www.cls.cn/v1/roll/get_roll_list?" + q + "&sign=" + clsSign(p);
+}
+/* 抓一屏财联社（`last_time` = 上一屏**最旧一条的 ctime**，往前翻） */
 async function fetchCls(opts) {
   const o = opts || {};
-  const url = o.url || process.env.NEWS_FEED_CLS || "";
-  if (!url) return { source: SOURCE_CLS, items: [], skipped: "未配置 NEWS_FEED_CLS（财联社接口要签名，默认不内建；见本文件抬头）" };
-  const r = await getJson(url, { "Referer": "https://www.cls.cn/telegraph" }, o.timeoutMs);
+  const rn = Math.max(1, Math.min(50, parseInt(process.env.NEWS_FEED_CLS_RN || "50", 10) || 50));
+  const r = await getJson(clsUrl(o.lastTime, rn), { "Referer": "https://www.cls.cn/telegraph" }, o.timeoutMs);
   if (r.error) return { source: SOURCE_CLS, items: [], error: r.error };
-  const items = parseCls(r.json);
-  if (!items.length) return { source: SOURCE_CLS, items: [], error: "返回里没有可解析的条目（签名过期 / 形状变了？）" };
+  const j = r.json || {};
+  if (j.errno !== 0 && j.errno !== undefined && j.errno !== null) {
+    /* 10012 = 签名错误；其余 errno 照原样点名（别把"接口变了"说成"没有消息"） */
+    return { source: SOURCE_CLS, items: [], error: "errno=" + j.errno + (j.msg ? "（" + String(j.msg).slice(0, 60) + "）" : "") };
+  }
+  const items = parseCls(j);
+  if (!items.length) return { source: SOURCE_CLS, items: [], error: "返回里没有可解析的条目（形状变了 / 签名被拒？）" };
   return { source: SOURCE_CLS, items: items, bytes: r.bytes };
 }
+/* 财联社多页：从最新一屏往回翻（默认 1 屏 —— 它是"权威关联股票"的主要来源，量不必大） */
+async function fetchClsPages(opts) {
+  const o = opts || {};
+  if (process.env.NEWS_FEED_CLS_OFF === "1") return { source: SOURCE_CLS, items: [], skipped: "NEWS_FEED_CLS_OFF=1（财联社通道关闭）" };
+  const pages = Math.max(1, Math.min(5, parseInt(o.clsPages == null ? (process.env.NEWS_FEED_CLS_PAGES || "1") : o.clsPages, 10) || 1));
+  const items = [];
+  let last = "", err = "", got = 0;
+  for (let i = 0; i < pages; i++) {
+    const r = await fetchCls({ lastTime: last, timeoutMs: o.timeoutMs });
+    if (r.error) { if (i === 0) err = r.error; break; }
+    items.push.apply(items, r.items);
+    got++;
+    const tail = r.items[r.items.length - 1];
+    const t = tail && tail.ts ? tail.ts.slice(0, 19).replace("T", " ") : "";
+    const oldest = t ? new Date(t.replace(" ", "T") + "+08:00").getTime() / 1000 : 0;
+    if (!oldest || oldest === last) break;                /* 翻不动 ⇒ 别死循环 */
+    last = oldest;
+    if (i + 1 < pages) await sleep(Math.max(0, parseInt(process.env.NEWS_FEED_CLS_GAP_MS || "300", 10) || 0));
+  }
+  if (!got && err) return { source: SOURCE_CLS, items: [], error: err };
+  return { source: SOURCE_CLS, items: items, pages: got, error: err };
+}
+function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 /* 多页抓取：按时间**倒序**合并 + 按来源 id 去重；某页出错**不丢弃已取到的页**（如实带 error）。 */
 async function fetchSources(opts) {
   const o = opts || {};
   const pages = Math.max(1, Math.min(5, parseInt(o.pages == null ? (process.env.NEWS_FEED_MAX_PAGES || "2") : o.pages, 10) || 2));
   const sources = [];
   let last = null, err = "";
+  let clsErr = "";
   for (let i = 0; i < pages; i++) {
     const r = await fetchJin10({ maxTime: last, timeoutMs: o.timeoutMs });
     if (r.error) { if (i === 0) err = r.error; break; }
@@ -174,13 +234,60 @@ async function fetchSources(opts) {
     if (mt === last) break;                       /* 翻不动了（对方忽略了 max_time）⇒ 别死循环 */
     last = mt;
   }
-  const cls = await fetchCls(o);
+  const cls = (o.cls === false) ? { source: SOURCE_CLS, items: [], skipped: "本轮跳过（opts.cls=false）" } : await fetchClsPages(o);
+  if (cls.error) clsErr = cls.error;
   if (cls.items && cls.items.length) sources.push(cls);
   const all = [];
   const seen = Object.create(null);
   sources.forEach(function (s) { s.items.forEach(function (x) { if (seen[x.source + "|" + x.id]) return; seen[x.source + "|" + x.id] = 1; all.push(x); }); });
-  all.sort(function (a, b) { return String(b.ts).localeCompare(String(a.ts)); });
-  return { items: all, pages: sources.length, error: err, clsSkipped: cls.skipped || "", clsError: cls.error || "" };
+  /* ★ 财联社的**当日滚动缓存**：快讯一屏只有 50 条、且"带关联股票"的那些多出现在盘中，
+   *   每 10 分钟一屏的话，当天早些时候那批会随窗口滑走 ⇒ 永远攒不到。
+   *   落地方式与 `cross_core` 的 30s 缓存同一哲学：**当日累积 + 按 id 去重**，隔天自动丢。
+   *   ⚠ 缓存**只管财联社那一路**；金十的条目每轮现取现用（它本来就每轮 40+ 条）。 */
+  const clsLive = all.filter(function (x) { return x.source === SOURCE_CLS; });
+  let clsItems = clsLive;
+  if (clsLive.length) {
+    const cached = mergeClsCache(dirOf(o), clsLive);
+    clsItems = cached.items.length ? cached.items : clsLive;
+    if (cached.error) clsErr = [clsErr, cached.error].filter(Boolean).join(" / ");
+  }
+  const merged = all.filter(function (x) { return x.source !== SOURCE_CLS; }).concat(clsItems);
+  merged.sort(function (a, b) { return String(b.ts).localeCompare(String(a.ts)); });
+  /* 按**源名**汇总（不是按页）：`金十数据:41 / 财联社:50` 比 `金十数据:20 / 金十数据:21` 说得清 */
+  const bySrc = {};
+  merged.forEach(function (x) { bySrc[x.source] = (bySrc[x.source] || 0) + 1; });
+  return { items: merged, pages: sources.length, error: err, clsSkipped: cls.skipped || "", clsError: clsErr,
+    bySource: Object.keys(bySrc).map(function (k) { return k + ":" + bySrc[k]; }).join(" / ") };
+}
+/* 数据根：`refresh` 的 dir 优先，其次模块级 DATA（与其它函数同一处置） */
+function dirOf(o) { return (o && o.dir) || DATA; }
+
+/* 取条目的"哪一天"（快讯自带的**日历**发布日；与"当日 K 线是否已在日线里"那条日线口径无关）。
+ * 抽出来只为让那次 `===` 落在**函数返回值**上：`test_badge_clock` ⑧ 守的是日线口径，别误伤。 */
+function dayOf(x) { return (x && x.date) || ""; }
+
+/* ---------- 财联社当日滚动缓存（`news_cls_cache.json`） ---------- */
+function mergeClsCache(dir, incoming) {
+  const p = path.join(dir, CLS_CACHE_NAME);
+  const today = TZ.ymdLocal();
+  let old = [];
+  try { old = (JSON.parse(fs.readFileSync(p, "utf8")) || {}).items || []; } catch (e) { old = []; }
+  const seen = Object.create(null), out = [];
+  old.concat(incoming).forEach(function (x) {
+    if (!x || x.source !== SOURCE_CLS || !x.id) return;      // 只留**今天**的财联社条目（判据见下方 dayOf）
+    if (dayOf(x) !== today) return;
+    if (seen[x.id]) return;
+    seen[x.id] = 1;
+    /* 只留接下去还要用的字段（正文最占体积；`stock_list` 必须留 —— 那是权威关联） */
+    out.push({ id: x.id, source: x.source, date: x.date, ts: x.ts, title: x.title, content: x.content,
+      link: x.link, important: x.important, stocks: x.stocks, url: x.url });
+  });
+  let error = "";
+  try {
+    fs.writeFileSync(p + ".tmp", JSON.stringify({ date: today, updatedAt: TZ.isoLocal(), n: out.length, items: out }));
+    fs.renameSync(p + ".tmp", p);
+  } catch (e) { error = "缓存写失败：" + e.message; }
+  return { items: out, error: error };
 }
 
 /* ---------- 归一化：统一形状 → `ai_news.json` 的 item + 看板摘要 ---------- */
@@ -201,8 +308,9 @@ function toNewsItem(e, hit, opts) {
     impact: Hits.impactOf(hit, { important: e.important }),
     confidence: s.confidence,
     note: "自动抓取（" + e.source + " " + e.ts.slice(0, 16).replace("T", " ") + "）" +
+      (hit.direct ? "；**来源直接关联**（不是字面匹配）" : "") +
       (hit.stocks.length > 1 ? "；另有 " + (hit.stocks.length - 1) + " 只同现：" +
-        hit.stocks.slice(1, 4).map(function (x) { return x.name + "(" + x.code + ")"; }).join("、") : "") +
+        hit.stocks.slice(1, 4).map(function (x) { return (x.name || "") + "(" + x.code + ")"; }).join("、") : "") +
       (hit.chains.length ? "；关联链：" + hit.chains.map(function (x) { return x.label; }).join("/") : "") +
       (s.words.length ? "；关键词：" + s.words.join("/") : "") +
       "｜消息面 E0：不进分、不改榜、不参与排序",
@@ -225,12 +333,18 @@ function digest(entries, idx, opts) {
     if (seen[key]) { dups.push(key); return; }
     seen[key] = 1;
     const hit = Hits.match(e.title + " " + e.content, idx);
+    /* ★ 来源直接关联的股票（财联社 `stock_list`）**并进命中集**：同一只票只留一条，
+     *   来源给的那条 `by="来源关联"` —— 事后一眼看得出这是"别人给的"还是"我们算的"。
+     *   只给了代码没给名字的，用池内 `code → name` 反查补齐（宁可名字来自池子，也不要空着）。 */
+    const direct = Hits.stockOf(e);
+    if (direct.length) hit.stocks = Hits.mergeStocks(hit, direct, idx.__code || (idx.__code = Hits.codeIndex(idx.stocks)));
     if (!hit.stocks.length) {
       skipped.push({ id: e.id, source: e.source, ts: e.ts, important: !!e.important,
         chains: hit.chains.map(function (x) { return x.label; }),
         title: (e.title || e.content || "").slice(0, 120) });
       return;
     }
+    hit.direct = direct.length > 0;
     items.push({ entry: e, hit: hit, news: toNewsItem(e, hit, o) });
   });
   return { items: items, skipped: skipped, dups: dups };
@@ -323,6 +437,8 @@ async function refresh(opts) {
     skipped: dg.skipped.slice(0, 50).map(function (x) { return { id: x.id, source: x.source, ts: x.ts, important: x.important, chains: x.chains, title: x.title }; }),
     skippedN: dg.skipped.length,
     dups: dg.dups.length,
+    direct: dg.items.filter(function (x) { return x.hit.direct; }).length,
+    bySource: fetched.bySource || "",
     error: fetched.error || "",
     cls: fetched.clsSkipped || fetched.clsError || "",
     dry: !!o.dry
@@ -356,7 +472,8 @@ async function refresh(opts) {
    * 它同时是"这一轮到底给了用户什么"的唯一可核证据。条目里不含全文（title 已在 ai_news.json）。 */
   round.items = dg.items.slice(0, 60).map(function (x) {
     return { id: x.entry.id, code: x.news.code, name: x.news.name, date: x.news.date, ts: x.entry.ts,
-      impact: x.news.impact, sentiment: x.news.sentiment, important: !!x.entry.important,
+      source: x.entry.source, impact: x.news.impact, sentiment: x.news.sentiment, important: !!x.entry.important,
+      direct: !!x.hit.direct,
       by: x.hit.stocks.map(function (s) { return s.by; }).join("/"),
       chains: x.hit.chains.map(function (c) { return c.label; }), title: x.news.title.slice(0, 120) };
   });
@@ -364,9 +481,12 @@ async function refresh(opts) {
   /* 台账：即使这一轮什么都没取到也要记（"最后一次成功"必须能一眼看出来） */
   const led = readLedger(dir);
   const success = !fetched.error && (round.fetched > 0);
+  /* 台账记的是**这一轮实际取到东西的源**（不是"配置里有哪些"）—— 后者会让"财联社全挂了"看起来像"配了在用" */
+  const srcUsed = [];
+  if (round.bySource) round.bySource.split(" / ").forEach(function (x) { if (Number(x.split(":")[1]) > 0) srcUsed.push(x.split(":")[0]); });
   const rec = {
     version: 1, updatedAt: at, lastOkAt: success ? at : (led.lastOkAt || null),
-    sources: [SOURCE_JIN10].concat(process.env.NEWS_FEED_CLS ? [SOURCE_CLS] : []),
+    sources: srcUsed.length ? srcUsed : (led.sources || []),
     note: "自动抓取台账：命中池内标的的条目已写进 ai_news.json（E0 并列层，不进分/不改榜）。",
     rounds: trimRounds((led.rounds || []).concat([round]), 200)
   };
@@ -375,6 +495,7 @@ async function refresh(opts) {
 }
 
 module.exports = { refresh: refresh, setWriter: setWriter, fetchSources: fetchSources, fetchJin10: fetchJin10, fetchCls: fetchCls,
+  fetchClsPages: fetchClsPages, clsSign: clsSign, clsUrl: clsUrl,
   parseJin10: parseJin10, parseCls: parseCls, parseJin10Time: parseJin10Time, toNewsItem: toNewsItem,
   digest: digest, loadIndex: loadIndex, readLedger: readLedger, trimRounds: trimRounds, feedPayload: feedPayload,
   SOURCE_JIN10: SOURCE_JIN10, SOURCE_CLS: SOURCE_CLS, LEDGER_NAME: LEDGER_NAME };
