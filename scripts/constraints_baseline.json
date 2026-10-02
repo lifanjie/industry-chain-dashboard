@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-02T12:52:04",
-  "reason": "消息面弹窗新增「🎯 参考选股连榜」（提及/连榜 + 内容类型·方向按钮筛选，桌面八列/手机两列）+ 修移动端四个浮层永远不可见（openToolM 改内联 display、closeModal 补 toolMask→toolDrawer）：SHELL 文件 news_feed_view.js / dashboard_app.js / mobile_app.js 内容已变 ⇒ CACHE v89→v90 并同步壳指纹；顺带记录 test_news_feed 断言站点 121→123、test_dashboard 520（新增 2 条移动端浮层可见性守卫）。",
+  "updatedAt": "2026-10-02T13:36:13",
+  "reason": "§584 资金纵深面板优化（用户点名代码列明显没用）：① 板块表「代码」列（pt01801120 这类内部 ID）换成「领涨股」；② 补概念资金流出榜 / 温度计「成交额分位」（顺带修生成器里恒等于 100 的死指标，拆出 src/fetch/sectors_heat.js）/ 两融「上交所官方逐只对拍」结论 / 北向近 5 日活跃度；③ 数字表加 .fitbl 修掉 #secBody 126px 横向溢出。SHELL 文件 dashboard_app.js / dashboard.css 内容变 ⇒ CACHE v90→v91 并同步壳指纹；顺带记录 test_dashboard 断言站点 555→571（只增不减）。",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v90",
-    "digest": "a1f004fa49c4",
+    "cache": "dsh-shell-v91",
+    "digest": "1c18b4065b66",
     "count": 44,
     "unresolved": [
       "m"
@@ -28,7 +28,7 @@
     "files": {
       "mobile.html": "5664ffe44f7b",
       "storage_dashboard.html": "50ddc0db6afc",
-      "dashboard.css": "3b1d20da8793",
+      "dashboard.css": "e6a81bd89a33",
       "mobile.css": "3aeaa34ed056",
       "auth.css": "fe9f99f81ffb",
       "ui_core.js": "77a0a2151892",
@@ -37,7 +37,7 @@
       "auth_app.js": "7d637fa1ec6d",
       "mobile_app.js": "886f86873e31",
       "mobile_boot.js": "ccbac203999e",
-      "dashboard_app.js": "0d6c12b2b00c",
+      "dashboard_app.js": "2ce07375bff6",
       "push_view.js": "36496d870034",
       "dashboard_boot.js": "664f4de7a9b9",
       "event_delegate.js": "f4424ad95adf",
@@ -159,7 +159,7 @@
       "test_boot_timers.js": 17,
       "test_constraints.js": 101,
       "test_cyq.js": 223,
-      "test_dashboard.js": 555,
+      "test_dashboard.js": 571,
       "test_dashboard_modules.js": 72,
       "test_data_state_counts.js": 14,
       "test_delegation.js": 46,

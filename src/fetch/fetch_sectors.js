@@ -427,30 +427,12 @@ async function updateNorthLong(dir, opts) {
     bytes: fs.statSync(p2).size, meta: meta };
 }
 
-/* ---------- ④ 市场温度计（用本地日线缓存算，零请求） ---------- */
-function buildHeat(bars, stocks) {
-  /* 用最近一日收盘 vs 前一日收盘统计涨跌家数；成交额用快照不可得 → 用成交量分位近似 */
-  const up = { n: 0 }, down = { n: 0 }, flat = { n: 0 };
-  let limitUp = 0, limitDown = 0;
-  const amounts = [];
-  stocks.forEach(st => {
-    const b = bars[st.code];
-    if (!b || !Array.isArray(b.c) || b.c.length < 21) return;
-    const n = b.c.length;
-    const c1 = b.c[n - 1], c0 = b.c[n - 2];
-    if (!(c0 > 0)) return;
-    const chg = (c1 / c0 - 1) * 100;
-    if (chg > 0.0001) up.n++; else if (chg < -0.0001) down.n++; else flat.n++;
-    if (chg >= 9.8) limitUp++;
-    if (chg <= -9.8) limitDown++;
-    if (b.v && b.v.length) amounts.push(b.v.slice(-20).reduce((s, x) => s + (x || 0), 0) / Math.min(20, b.v.length));
-  });
-  const total = up.n + down.n + flat.n;
-  const sorted = amounts.slice().sort((a, b) => a - b);
-  const cur = sorted.length ? sorted[sorted.length - 1] : null;   // 近似：用当前 20 日均量分位
-  const pctile = sorted.length ? Math.round(sorted.filter(x => x <= cur).length / sorted.length * 100) : null;
-  return { up: up.n, down: down.n, flat: flat.n, total: total, limitUp: limitUp, limitDown: limitDown, upRatio: total ? Math.round(up.n / total * 1000) / 10 : null, volPctile: pctile };
-}
+/* ---------- ④ 市场温度计（用本地日线缓存算，零请求） ----------
+ * ★ 2026-10-02：整块搬到 `./sectors_heat.js`（**唯一实现**）—— 本文件的长度棘轮只剩几行余量，
+ *   而那一块要修一个**恒等于 100 的死指标**（`volPctile` 拿最大值去数分位）并补区间/天数，
+ *   放不下。这里只保留**再导出**（`buildHeat` 仍是本模块的对外名字，调用方与测试不用改）。 */
+const HEAT = require("./sectors_heat.js");
+const buildHeat = HEAT.buildHeat;
 
 /* ---------- 主流程 ---------- */
 /* ★ 读上一份 sectors_data.js（用于**字段级**的"别抹掉好数据"保护）。
@@ -572,12 +554,22 @@ async function run() {
    *   这里按本仓"失败绝不抹数据"的纪律：**只补 null 的 section，能沿用的沿用上一份**。 */
   if (ONLY) {
     try {
-      const prev = FR.freshRequire(path.join(DATA, "sectors_data.js")).SECTORS || {};
+      const prevM = FR.freshRequire(path.join(DATA, "sectors_data.js"));
+      const prev = (prevM && prevM.SECTORS) || {},
+        prevMeta = (prevM && prevM.SECTORS_META) || {};
       let kept = 0;
       ["boards", "chainMatch", "margin", "north", "heat"].forEach(k => {
         if (out[k] == null && prev[k] != null) { out[k] = prev[k]; kept++; }
       });
-      if (kept) console.log("[sectors] ↺ --only " + ONLY + "：沿用上一份未重抓的 " + kept + " 个 section（不写 null）");
+      /* ★ 2026-10-02：沿用 section 必须**连它的来源标注一起沿用** —— 否则 `node fetch_sectors.js --only heat`
+       *   之后数据仍是"腾讯降级源的 31 个行业板块"，而 `boardsSrc/boardsStale/boardsFrom` 全被丢掉
+       *   ⇒ 界面上那两条"降级源 / 沿用旧份"的告警**静默消失**（实测撞上：boardsSrc:"tencent" 没了）。
+       *   ⚠ 只在**这一份确实沿用了**（同一个对象）时才带标注：真重抓的那份由本次抓取自己写。 */
+      if (out.boards && out.boards === prev.boards) {
+        ["boardsStale", "boardsFrom", "boardsSrc"].forEach(k => { if (out[k] == null && prevMeta[k] != null) out[k] = prevMeta[k]; });
+      }
+      if (kept) console.log("[sectors] ↺ --only " + ONLY + "：沿用上一份未重抓的 " + kept + " 个 section（不写 null）" +
+        (out.boards === prev.boards && prevMeta.boardsSrc ? "（含来源标注 " + prevMeta.boardsSrc + "）" : ""));
     } catch (e) { /* 首次生成，没有可沿用的 */ }
   }
   if (!ok) { console.log("[sectors] ⚠️ 全部数据源失败，未覆盖 sectors_data.js（保护已有文件）"); return { saved: false, reason: "zero-success-protected" }; }

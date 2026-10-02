@@ -333,6 +333,11 @@
   .postbl.longtxt{min-width:0; font-variant-numeric:normal;}
   .postbl.longtxt th, .postbl.longtxt td{text-align:left; white-space:nowrap; vertical-align:top;}
   .postbl.longtxt th:last-child, .postbl.longtxt td:last-child{white-space:normal; overflow-wrap:anywhere;}
+  /* ★ 2026-10-02：**数字表**版的同一个根因（`table{min-width:1420px}` 是给主表写的）。
+     资金纵深面板全是数字表（板块/链对照/两融），要的是"表宽跟着弹窗走"，而**不要** `.longtxt` 的
+     左对齐 + 末列折行（数字右对齐 + nowrap 才读得顺：`+14.28亿` 断行就没法一眼比大小）。
+     实测：加 `.longtxt` 那一套是错的解法；只解 `min-width` 之后 `#secBody` 横向溢出 126px → 0。 */
+  .postbl.fitbl{min-width:0;}
   .uscard h4 .avg{cursor:pointer; border-bottom:1px dashed #58a6ff55;}
   .uscard h4 .avg:hover{color:#79c0ff;}
   .fintbl{max-width:640px; margin:0 auto; border:1px solid var(--line); border-radius:10px; overflow:hidden;}

@@ -1139,6 +1139,11 @@ function sectorsHtml(S, meta) {
   const pct = v => (v == null ? "—" : (v > 0 ? "+" : "") + v.toFixed(2) + "%");
   const yi = v => (v == null ? "—" : (v > 0 ? "+" : "") + v.toFixed(2) + "亿");
   const cl = v => (v == null ? "flat" : (v > 0 ? "up" : (v < 0 ? "down" : "flat")));
+  /* 本面板所有表的表格类。★ 2026-10-02：全局 `table{min-width:1420px}` 是给**主表**写的，
+   *   弹窗正文只有约 1294px ⇒ headless Chrome 实测 `#secBody` 横向溢出 **126px**（末列被切）。
+   *   加 `.fitbl`（= `min-width:0`）让表宽跟着弹窗走。⚠ **不套 `.longtxt`**：那条会把所有单元格
+   *   改成左对齐 + 放开末列折行，而这里是数字表（右对齐 + nowrap 才读得顺）。 */
+  const tcls = "postbl fitbl";
   let h = "";
 
   /* ① 市场温度计 */
@@ -1149,6 +1154,13 @@ function sectorsHtml(S, meta) {
     h += '<div class="possum"><div class="poscard"><div class="k">涨 / 跌 / 平</div><div class="v ' + tone + '">' + t.up + " / " + t.down + " / " + t.flat + "</div></div>" +
       '<div class="poscard"><div class="k">上涨占比</div><div class="v ' + tone + '">' + (t.upRatio == null ? "—" : t.upRatio.toFixed(1) + "%") + "</div></div>" +
       '<div class="poscard"><div class="k">涨停 / 跌停</div><div class="v"><span class="up">' + t.limitUp + '</span> / <span class="down">' + t.limitDown + "</span></div></div>" +
+      /* ★ 2026-10-02 补：成交额分位（数据里早就有，面板此前没显示）。旧值恒等于 100 —— 生成器拿
+       *   "全池 20 日均量的最大值"去数分位，与数据无关（已修，见 `src/fetch/sectors_heat.js` 抬头）。
+       *   卡片必须同时给出**区间与天数**：只报一个分位，读的人没法判断它是不是"放量"。 */
+      '<div class="poscard"><div class="k">成交额分位</div><div class="v ' + (t.volPctile == null ? "flat" : (t.volPctile >= 70 ? "up" : t.volPctile <= 30 ? "down" : "flat")) + '">' +
+        (t.volPctile == null ? "—" : t.volPctile + "%") + '</div><div class="code">' +
+        (t.volLatest == null ? "池内成交额（量×收盘价近似）"
+          : ("最新 " + t.volLatest + " 亿 · 近 " + t.volDays + " 日 " + t.volMin + "~" + t.volMax + " 亿")) + "</div></div>" +
       '<div class="poscard"><div class="k">样本</div><div class="v">' + t.total + " 只</div></div></div>";
   }
 
@@ -1162,15 +1174,27 @@ function sectorsHtml(S, meta) {
     h += '<div class="fnote warnc">⚠ 板块资金流本轮来自 <b>腾讯降级源</b>（' + esc(meta.boardsSrc) + '）——覆盖与口径与东财不同（行业 31 vs 约 300），别与平时直接比</div>';
   }
   if (bi.length || bc.length) {
-    const row = b => '<tr title="' + esc(b.name) + " 主力净流入 " + yi(b.mainFlow) + '">' +
-      "<td><b>" + esc(b.name) + "</b></td><td>" + esc(b.code) + '</td><td class="' + cl(b.chg) + '">' + pct(b.chg) +
+    /* ★ 2026-10-02：把没用的「代码」列换成「领涨股」（`leader`，数据里一直有、界面从没显示过）。
+     *   板块代码在东财口径下是 BK0475 那类、在腾讯口径下是 `pt01801120` 这类**内部 ID** ——
+     *   对读的人没有任何可操作价值（既搜不到、也点不开）。代码**不丢**：挪进整行的 title 里备查。
+     *   「领涨股」才是读板块时真正要看的那一格（谁在带这个板块）。 */
+    const row = b => '<tr title="' + esc(b.name + "（板块代码 " + (b.code || "—") + "）· 领涨股 " + (b.leader || "—") +
+      " · 主力净流入 " + yi(b.mainFlow) + (b.flowSrc ? " · 源 " + b.flowSrc : "")) + '">' +
+      "<td><b>" + esc(b.name) + "</b></td><td>" + esc(b.leader || "—") + '</td><td class="' + cl(b.chg) + '">' + pct(b.chg) +
       '</td><td class="' + cl(b.mainFlow) + '">' + yi(b.mainFlow) + '</td><td class="' + cl(b.mainPct) + '">' + (b.mainPct == null ? "—" : b.mainPct.toFixed(2) + "%") + "</td></tr>";
     const table = (title, arr, hint) => '<div class="aasec">' + title + (hint ? '<span class="aahint">' + hint + "</span>" : "") + "</div>" +
-      (arr.length ? '<table class="postbl"><thead><tr><th>板块</th><th>代码</th><th>今日涨跌</th><th>主力净流入</th><th>主力净占比</th></tr></thead><tbody>' +
+      (arr.length ? '<table class="' + tcls + '"><thead><tr><th>板块</th><th>领涨股</th><th>今日涨跌</th><th>主力净流入</th><th>主力净占比</th></tr></thead><tbody>' +
         arr.map(row).join("") + "</tbody></table>" : '<div class="fempty">（无）</div>');
-    h += table("行业板块 · 资金流入前 10", bi.slice(0, 10), "全市场 " + bi.length + " 个行业板块");
+    /* 覆盖口径：降级源（腾讯）只有 31 个行业板块 —— 写成"全市场 31 个"是**错话**（东财约 300）。
+     *   实测 2026-10-02 就是这种状态（boardsSrc=tencent），而表头一直印着"全市场 31 个"。 */
+    const bSrc = (meta && meta.boardsSrc) ? String(meta.boardsSrc) : "";
+    const cov = (n, kind) => (/tencent|sina/.test(bSrc)
+      ? "本次覆盖 " + n + " 个" + kind + "（降级源 " + esc(bSrc) + "，不是全市场）"
+      : "全市场 " + n + " 个" + kind);
+    h += table("行业板块 · 资金流入前 10", bi.slice(0, 10), cov(bi.length, "行业板块"));
     h += table("行业板块 · 资金流出前 10", bi.slice(-10).reverse());
-    h += table("概念板块 · 资金流入前 8", bc.slice(0, 8), "全市场 " + bc.length + " 个概念板块");
+    h += table("概念板块 · 资金流入前 8", bc.slice(0, 8), cov(bc.length, "概念板块"));
+    h += table("概念板块 · 资金流出前 8", bc.slice(-8).reverse(), "与流入榜**同一批**板块的尾端（东财/腾讯都只给全量排序）");
 
     const cm = S.chainMatch || {};
     const keys = Object.keys(cm).filter(k => k !== "__unmatched");
@@ -1181,11 +1205,12 @@ function sectorsHtml(S, meta) {
         const rows = (typeof PRESETS !== "undefined" && PRESETS[k]) ? PRESETS[k].stocks.map(s => trendInds(state.spark[s.code] || null)) : [];
         const vals = rows.map(r => (r && r.chg20 != null) ? r.chg20 : null).filter(v => v != null);
         const chain20 = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
-        return { label: label, board: m.board, boardChg: m.chg, boardFlow: m.mainFlow, chain20: chain20 };
+        return { label: label, board: m.board, boardChg: m.chg, boardFlow: m.mainFlow, chain20: chain20, why: m.matched };
       }).sort((a, b) => (b.boardFlow == null ? -1e9 : b.boardFlow) - (a.boardFlow == null ? -1e9 : a.boardFlow));
       h += '<div class="aasec">链 → 板块对照<span class="aahint">板块涨幅=全市场口径，链内 20 日=你的池子口径；背离大说明池子不代表该板块</span></div>' +
-        '<table class="postbl"><thead><tr><th>产业链</th><th>匹配板块</th><th>板块今日</th><th>板块主力净流入</th><th>链内 20 日等权</th></tr></thead><tbody>' +
-        chainRows.slice(0, 20).map(r => '<tr><td>' + esc(r.label) + "</td><td>" + esc(r.board) + '</td><td class="' + cl(r.boardChg) + '">' + pct(r.boardChg) +
+        '<table class="' + tcls + '"><thead><tr><th>产业链</th><th>匹配板块</th><th>板块今日</th><th>板块主力净流入</th><th>链内 20 日等权</th></tr></thead><tbody>' +
+        chainRows.slice(0, 20).map(r => '<tr title="' + esc("匹配依据：" + (typeof r.why === "number" ? "链名/环节关键词最长匹配（" + r.why + " 字）" : String(r.why || "—"))) + '">' +
+          "<td>" + esc(r.label) + "</td><td>" + esc(r.board) + '</td><td class="' + cl(r.boardChg) + '">' + pct(r.boardChg) +
           '</td><td class="' + cl(r.boardFlow) + '">' + yi(r.boardFlow) + '</td><td class="' + cl(r.chain20) + '">' + pct(r.chain20) + "</td></tr>").join("") +
         "</tbody></table>";
       const un = (cm.__unmatched || []);
@@ -1208,8 +1233,25 @@ function sectorsHtml(S, meta) {
       '</td><td class="' + cl(x.chgBal) + '">' + yi(x.chgBal) + '</td><td class="' + cl(x.chgPct) + '">' + pct(x.chgPct) +
       '</td><td>' + (x.pct == null ? "—" : x.pct.toFixed(2) + "%") + "</td></tr>";
     const mgTable = (title, arr, hint) => '<div class="aasec">' + title + (hint ? '<span class="aahint">' + hint + "</span>" : "") + "</div>" +
-      (arr && arr.length ? '<table class="postbl"><thead><tr><th>名称</th><th>代码</th><th>融资余额</th><th>日增额</th><th>日增幅</th><th>占流通市值</th></tr></thead><tbody>' +
+      (arr && arr.length ? '<table class="' + tcls + '"><thead><tr><th>名称</th><th>代码</th><th>融资余额</th><th>日增额</th><th>日增幅</th><th>占流通市值</th></tr></thead><tbody>' +
         arr.map((x, i) => mgRow(x, i + 1)).join("") + "</tbody></table>" : '<div class="fempty">（无）</div>');
+    /* ★ 2026-10-02 补：**独立第二源**（上交所官方）逐只对拍结论 —— 数据里一直有（`margin.verify`），
+     *   面板此前一个字都没显示，于是"两融数字可不可信"只能去翻服务端日志。
+     *   三态必须分清（这是 `sectors_verify.js` 的判据，界面照实转述、**不重算**）：
+     *     ok=true 逐元一致 / ok=null 判不了（把 why 说出来）/ ok=false 有出入（给出只数与最大差）。 */
+    const vf = mg.verify;
+    if (vf) {
+      const vt = vf.ok === true ? '<span class="up">✓ 与上交所官方逐只一致</span>'
+        : (vf.ok == null ? '<span class="flat">○ 本轮没核成（不下结论）</span>'
+          : '<span class="down">⚠ 与官方有出入</span>');
+      h += '<div class="fnote">' + vt + "：官方接口逐只对拍" +
+        (vf.n != null ? "　可比 <b>" + vf.n + "</b> 只" : "") +
+        (vf.ok === true ? "　全部逐元一致（最大差 " + (vf.maxAbs == null ? 0 : vf.maxAbs) + " 元）" : "") +
+        (vf.ok === false ? "　不一致 <b>" + (vf.mismatch == null ? "?" : vf.mismatch) + "</b> 只（最大差 " + vf.maxAbs + " 元）" : "") +
+        (vf.truncated ? "　·　官方单页上限 2000 行，本轮 " + (vf.covered == null ? "?" : vf.covered) + "/" + (vf.poolSSE == null ? "?" : vf.poolSSE) + " 只被覆盖" : "") +
+        (vf.why ? "　·　" + esc(String(vf.why)) : "") +
+        "　·　只核不改（复核结论不动任何一个数字）</div>";
+    }
     h += mgTable("融资加仓前 10", (mg.top || []).slice(0, 10), "余额单日增幅最大");
     h += mgTable("融资减仓前 10", (mg.bottom || []).slice(0, 10), "余额单日降幅最大（杠杆撤离）");
     h += mgTable("杠杆拥挤度前 10", (mg.crowded || []).slice(0, 10), "融资余额占流通市值越高，回撤时越容易踩踏");
@@ -1228,8 +1270,21 @@ function sectorsHtml(S, meta) {
         ? ("最新 " + esc(S.north.date) + " 净买入 " + yi(S.north.net) + "（" + esc(S.north.src || "") + "）")
         : "<b>北向净流入自 2024-08 起停止披露</b>（接口不再返回 NET_DEAL_AMT 字段）→ 本项目不展示北向净流入数字，避免用停更数据推断资金流向。")) +
     "</div>";
-  h += '<div class="note">💡 用法：先看<b>温度计</b>定基调（上涨占比高=进攻），再看<b>板块资金流</b>找钱流向哪，' +
-    "用<b>链→板块对照</b>检查自己的池子是否跟着板块走；<b>两融加仓榜</b>是杠杆在加的地方（也是回撤时最容易踩踏的地方）。" +
+  /* ★ 2026-10-02 补：近 5 日活跃度 + 20 日区间（同口径：每日成交额 ÷ 该序列均值）。
+   *   只给一个孤零零的 0.81× 看不出"在升温还是在降温" —— 而这正是活跃度唯一的用法。 */
+  if (S.north && S.north.metric === "dealAmt" && Array.isArray(S.north.series)) {
+    const ser = S.north.series.map(x => (x && typeof x.dealAmt === "number" && x.dealAmt > 0) ? x.dealAmt : null).filter(v => v != null);
+    if (ser.length >= 6) {
+      const mean = ser.reduce((a, b) => a + b, 0) / ser.length;
+      const f = v => (v / mean).toFixed(2) + "×";
+      h += '<div class="fnote">近 5 日活跃度（左新右旧）：<b>' + ser.slice(0, 5).map(f).join(" · ") + "</b>　20 日区间 " +
+        f(Math.min.apply(null, ser)) + " ~ " + f(Math.max.apply(null, ser)) +
+        '<span class="aahint">比值口径与上面那个 0.81× 同源（同一份 series），不另算第二套</span></div>';
+    }
+  }
+  h += '<div class="note">💡 用法：先看<b>温度计</b>（上涨占比定基调 · <b>成交额分位</b>看放量还是缩量），再看<b>板块资金流</b>找钱流向哪，' +
+    "用<b>链→板块对照</b>检查自己的池子是否跟着板块走（鼠标停在行上可看匹配依据）；<b>两融加仓榜</b>是杠杆在加的地方（也是回撤时最容易踩踏的地方），" +
+    "榜上的数字还能用上交所官方接口**逐只复核**（结论就在两融小字里）。" +
     (meta ? "　数据生成于 " + esc(String(meta.gen || "").slice(0, 16).replace("T", " ")) + "。" : "") + "</div>";
   return h;
 }

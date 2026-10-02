@@ -90,6 +90,10 @@ const BACKEND = [
    * 它**只测量**，不改任何分数/名单。随包是为让服务器上也能直接跑 `node news_measure.js`。 */
   "src/server/news_measure.js",
   "src/fetch/fetch_sectors.js", "src/fetch/sectors_verify.js", "src/core/backtest_core.js", "src/server/history_export.js",
+  /* 市场温度计（**唯一实现**，纯函数）：2026-10-02 从 `fetch_sectors.js` 拆出（那边贴着长度棘轮），
+   *   顺手修掉恒等于 100 的 `volPctile` ⇒ 改成真实的"池内成交额（量×收盘价近似）近 N 日分位"。
+   *   少它 ⇒ `fetch_sectors.js` 直接 MODULE_NOT_FOUND（收盘链的 sectors 步骤起不来）。 */
+  "src/fetch/sectors_heat.js",
   /* 终端报表的**按宽度排版**（全角算 2 列）：`backtest_core.js` 的 `--json` 之外的报表用它；
    *   抽成独立模块是为了让"表头与数据行逐行列宽一致"有个**唯一实现**可被测试直接钉住
    *   （原来用 `padEnd` 按 UTF-16 长度补 ⇒ 中文列全错位，实测 `… / 206-1.96% / …`）。 */

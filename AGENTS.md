@@ -205,10 +205,10 @@
     （页面标记 + 它加载的脚本 + 它 `<link>` 的样式表；**唯一实现** —— `test_dashboard` 以前自己又写了一份
     `srcPlus`，本轮就因为那份没同步而红了 7 条）；**纯标记**断言用 `htmlMarkup`/`mobMarkup`
     —— 混用会误判负向断言与"内联 `on*` 计数"。
-- **源码分层（P5+P7，已完成）**：**118** 个运行模块在 `src/`，按职责分四层 ——
+- **源码分层（P5+P7，已完成）**：**119** 个运行模块在 `src/`，按职责分四层 ——
   `src/core/`（66：各 `*_core` + `quality`/`snapshot_health`/`badge_clock`（★ N311 的徽章数据日）/`futures_core` + **★ N332 的 `gate_candidates.js`**（闸门 / 买法的**预注册待裁决项**，无生产路径读它）+ **★ N333 的 `exec_eval.js`**（买法留出检验的**唯一实现**，两个成交审计工具共用）+ **2026-10-02 的三件**（`text_width`/`backtest_report`/`backtest_stats`：终端按宽度排版 · 信号体检报表 · 统计原语叶子）+ **Loop Engineering 二十二件**（`scripts/loop.js` 是唯一入口；
   含 N96 拆出的 `loop_obs_facts.js`、N113 的 `loop_manual.js`、N114 的 `loop_health.js`、N116 的 `loop_health_cli.js`、N118 的 `loop_phase.js`、N122 的 `loop_diag_conds.js`、N126 的 `loop_git_parse.js`、N127 的 `loop_lock.js`、N131 的 `loop_diag_actions.js`、N140 的 `loop_picks_deps.js`（L4 深验的命中面）、N151 的 `loop_plan_facts.js`（"这一轮本来能做多少"的减法账）、N236 的 `loop_diag_rules.js`（**规则表**整块搬出，让判据/措辞的改动有行数空间）、N253 的 `loop_verify_l1.js`（L1 数据复验整块搬出 —— `loop_verify.js` 贴死长度棘轮 207+5；⚠ 名字**不带 `_data`**：那条"裸 require 数据文件"守卫按后缀判）、N269 的 `chain_run_log.js`（**收盘链**把"这一次跑了什么"落盘，给环路读 —— 此前链的 SKIP/error 只打到服务端 stdout，环路**看不到**）—— `loop_diag`/`loop_act`/`loop_observe`/`loop_core` 也是热点文件，加行会被长度棘轮判违例）
-  + **从 `picks_core` 拆出的 22 个**）· `src/fetch/`（19：各 `*_fetch` + 期货日线归档 + character/news/cross/sentiment 存档 + **boards_fallback 板块第二源** + ★ N376 的 `news_feed.js` 消息面自动抓取）·
+  + **从 `picks_core` 拆出的 22 个**）· `src/fetch/`（20：各 `*_fetch` + 期货日线归档 + character/news/cross/sentiment 存档 + **boards_fallback 板块第二源** + ★ N376 的 `news_feed.js` 消息面自动抓取）·
   `src/server/`（24：close_chain · auth_core+auth_sessions · alerts_server（+ ★ N343 `alerts_side.js` / ★ N376 `alerts_news.js` 两条独立通道 与 `alerts_delivery.js` webhook 投递）· push · ai_api+ai_export · snapshot*（含 ★ N287 的 `snapshot_schedule.js` —— 「该不该自动快照一次」的唯一实现，补掉了"收盘后没人触发链"那个相位坑）· history_* · news_measure · leftside_watch · **intraday_repair**）·
   `src/shared/`（7：fresh_require · tz · **req_body**（请求体读取的**唯一实现**）· **sina_flow**（新浪资金流的唯一实现）·
   **upstream_backoff**（上游限流的唯一实现）· **trading_days**（交易日历的唯一实现）· **cli_flags**（CLI 入参闸门的唯一实现：
