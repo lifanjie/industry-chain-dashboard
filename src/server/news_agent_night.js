@@ -59,7 +59,8 @@ function tick(dir, now, opts) {
       agent = "外部 agent 已执行：" + cmd + "（⚠ 它必须自己跑 `--push` 才算推回，本模块不代它推）";
     } catch (e) { agent = "外部 agent 执行失败：" + (e.status == null ? e.message : "退出码 " + e.status) + "；队列仍在 " + path; }
   } else {
-    agent = "**未配置 NEWS_AGENT_CMD** ⇒ 只准备了队列；要推回，让会话里的 agent 读 " + path + " 后 `--push`";
+    agent = "**未配置 NEWS_AGENT_CMD** ⇒ 只准备了队列；要推回，让会话里的 agent 读 " + path + " 后 `--push`" +
+      "（看板**不会**自己去叫 DSH 会话：那条 CLI 不在服务进程的 PATH 上 —— 定时器只把「这一批」冻住，省得它滑走）";
   }
   return { day: day, pendingN: dg.pendingN, noText: dg.noText, queue: path, agentCmd: !!cmd, agent: agent };
 }

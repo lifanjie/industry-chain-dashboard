@@ -47,8 +47,8 @@ const KNOWN_KINDS = ["news", "announcement", "policy", "research", "rumor", "ind
 
 /* ---------- 入参闸门（唯一实现 `src/shared/cli_flags.js`）：--help 退 0、未知标志退 2，都在**做事之前** ---------- */
 const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2),
-  ["--pending", "--markdown", "--limit", "--push", "--state", "--brief", "--json", "--by", "--help", "-h"],
-  "用法：node tools/news_agent.js [--pending [--markdown] [--limit=N] | --state | --brief FILE | --push FILE.json] [--json]");
+  ["--pending", "--queue", "--markdown", "--limit", "--push", "--state", "--brief", "--json", "--by", "--help", "-h"],
+  "用法：node tools/news_agent.js [--queue|--pending [--markdown] [--limit=N] | --state | --brief FILE | --push FILE.json] [--json]");
 if (_g.exit !== null) process.exit(_g.exit);
 const args = process.argv.slice(2);
 const HAS = n => args.indexOf(n) >= 0;
@@ -95,10 +95,33 @@ function pending(dir, opts) {
     noText: noText, pendingN: pend.length, pending: pend.slice(0, limit) };
 }
 
+/* ---------- 从**夜间队列**读（★ 用户口径「夜里 22:00 后执行」的另一半） ----------
+ * `alerts_server` 那条定时器（`src/server/news_agent_night.js`）22:00 后会把当时的待分析清单**冻在盘上**
+ * （`<数据根>/news_pending_agent.json`，含原 id）。为什么分析时要**优先读它**：
+ *   · **不漏**：之后新抓到的快讯会把旧条目挤出窗口（金十窗口滑走、财联社缓存滚动）——队列是那一夜的快照；
+ *   · **不重复**：队列写的时候就已经把"进过消息面的"剔掉了；我们在它之后再 push 的，这里再剔一次；
+ *   · **可追溯**：`--queue` 与 `--pending` 走**同一套 `buildPush`/`ref` 口径**，推回去对得上。
+ * 返回形状与 `pending()` 一致 ⇒ 下游（markdown / push）不用分叉。 */
+function fromQueue(dir, opts) {
+  const o = opts || {};
+  const q = NF.readQueue(dir || DATA);
+  if (!q || !q.pending || !q.pending.length) return null;      // 没有队列 ⇒ 调用方回退到 live
+  const done = analyzedKeys(dir);
+  /* 与 live 那一路同一道闸：队列里的空条目（只有图/视频）一样不许端给模型 ——
+   * 22:00 那一刻的队列是"那时看起来可读"的快照，之后正文可能被上游清空，所以这里**再筛一次**。 */
+  const pend = q.pending.filter(x => x && x.id && (String(x.title || "").trim() || String(x.text || "").trim()) &&
+    !done[keyOf(x.source, x.title || x.text)]);
+  pend.sort((a, b) => String(b.ts).localeCompare(String(a.ts)));
+  const limit = Math.max(1, parseInt(o.limit || 0, 10) || pend.length || 1);
+  return { day: q.day || null, queuedAt: q.at || null, total: q.total || 0, done: (q.done || 0) + (q.pending.length - pend.length),
+    noText: q.noText || 0, pendingN: pend.length, pending: pend.slice(0, limit), fromQueue: true };
+}
+
 /* ---------- 输出（给机器 / 给模型读） ---------- */
 function toMarkdown(d) {
   const L = [];
-  L.push("# 待分析消息面（agent 任务）｜可读 " + d.pendingN + " 条 / 当日抓到 " + d.total + " 条" +
+  L.push("# 待分析消息面（agent 任务）｜可读 " + d.pendingN + " 条 / " +
+    (d.fromQueue ? "22:00 队列冻结" : "当日抓到 " + d.total + " 条") +
     "（已分析 " + d.done + " 条" + (d.noText ? " · " + d.noText + " 条只有图/视频、无字可读已跳过" : "") + "）");
   L.push("");
   L.push("> 下面是**看板自动抓到的原文**（金十/财联社）。看板只会做字面匹配，请用你的语义能力判断：");
@@ -240,17 +263,18 @@ function state(dir) {
  * `--push <file>`（`docs/ai_news_agent.md` 路 D / `docs/LoopEngineering方案.md` §14）。
  * ⚠ 它**不写任何文件、不推送**（纯只读 + 打印）—— 免得一次 `--agent-cmd` 试探就污染 E0 并列层。 */
 function briefOut(dir, briefPath, limit) {
-  const d = pending(dir, { limit: limit || 0 });
+  const d = fromQueue(dir, { limit: limit || 0 }) || pending(dir, { limit: limit || 0 });
   const L = [];
   L.push("# 消息面 agent 任务（由环路 `--agent-cmd` 交接）");
   L.push("");
   L.push("- 证据包（环路本轮交给你的那份）：`" + (briefPath || "（没给）") + "`");
+  L.push("- 数据来源：" + (d.fromQueue ? "**22:00 的队列冻结**（`" + NF.QUEUE_NAME + "`，写于 " + d.queuedAt + "）" : "**实时快照**（还没有夜间队列）"));
   L.push("- 看板已抓到（当日）：**" + d.total + "** 条；已分析 **" + d.done + "** 条；" +
     (d.noText ? "只有图/视频、无字可读 **" + d.noText + "** 条；" : "") + "**待分析 " + d.pendingN + "** 条");
   L.push("- 本命令**不动任何文件、不推送**（只读）。要写回看板，请用下面的第二步。");
   L.push("");
   L.push("## 三步");
-  L.push("1. `node tools/news_agent.js --pending --markdown --limit=N` —— 拿原文（含输出模板）");
+  L.push("1. `node tools/news_agent.js --queue --markdown --limit=N` —— 拿原文（含输出模板；`--queue` 优先读 22:00 的冻结队列）");
   L.push("2. 用你的语义能力判断：说的是哪门生意 / 利好利空**池内**哪只票或哪个环节 / 情绪还是基本面 / 拿什么验伪");
   L.push("3. `node tools/news_agent.js --push <file.json>` —— 推回看板（`ref` 必须对得上抓到过的条目，否则拒收）");
   L.push("");
@@ -292,15 +316,18 @@ if (require.main === module) {
       }
       process.exit(r.error ? 1 : 0);
     }
-    /* 默认动作（或 --pending）：出待分析清单。⚠ **一个标志都不给时只打用法** ——
+    /* 默认动作（或 --pending / --queue）：出待分析清单。⚠ **一个标志都不给时只打用法** ——
      *   `--agent-cmd="node tools/news_agent.js"` 这种拼法（忘了 `--brief`）必须立刻停住，
-     *   而不是静默输出一份没人接的清单（与 `cli_flags` 的"绝不尽力而为"同一条纪律）。 */
-    if (!args.length) { console.log("用法：node tools/news_agent.js [--pending [--markdown] [--limit=N] | --state | --brief FILE | --push FILE.json] [--json]"); process.exit(0); }
-    const d = pending(DATA, { limit: parseInt(val("--limit", "0"), 10) || 0 });
+     *   而不是静默输出一份没人接的清单（与 `cli_flags` 的"绝不尽力而为"同一条纪律）。
+     *   ★ `--queue`：**优先**读 22:00 那条定时器冻下的队列（不漏、不重复），没有队列就回退实时快照。 */
+    const usage = "用法：node tools/news_agent.js [--queue|--pending [--markdown] [--limit=N] | --state | --brief FILE | --push FILE.json] [--json]";
+    if (!args.length) { console.log(usage); process.exit(0); }
+    const lim = parseInt(val("--limit", "0"), 10) || 0;
+    const d = (HAS("--queue") ? fromQueue(DATA, { limit: lim }) : null) || pending(DATA, { limit: lim });
     console.log(HAS("--markdown") ? toMarkdown(d) : JSON.stringify(d, null, 1));
     process.exit(0);
   } catch (e) { console.error("[news-agent] 异常：" + e.message); process.exit(1); }
 }
 
-module.exports = { pending: pending, buildPush: buildPush, push: push, state: state, toMarkdown: toMarkdown,
-  briefOut: briefOut, feedSnapshot: feedSnapshot, keyOf: keyOf, STATE_NAME: STATE_NAME };
+module.exports = { pending: pending, fromQueue: fromQueue, buildPush: buildPush, push: push, state: state,
+  toMarkdown: toMarkdown, briefOut: briefOut, feedSnapshot: feedSnapshot, keyOf: keyOf, STATE_NAME: STATE_NAME };

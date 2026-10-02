@@ -85,6 +85,35 @@ section("2. --markdown：给模型读的清单必须自带口径与输出模板"
   chk("空清单也不崩", typeof NA.toMarkdown({ pending: [], pendingN: 0, total: 0, done: 0 }) === "string");
 }
 
+/* ============================ 2b. 夜间队列模式（★ 用户口径：夜里 22:00 后执行） ============================ */
+section("2b. --queue：优先读 22:00 冻下的队列（不漏、不重复、可回退）");
+{
+  /* 造一份"夜里 22:00 的队列"：两条有字可读（其中一条已被分析过）+ 一条空条目 */
+  NF.writeQueue(tmp, { at: DAY + "T22:00:00+08:00", day: "20261002", total: 5, done: 2, noText: 1, pendingN: 3, pending: [
+    { id: "J1", source: "金十数据", ts: DAY + "T10:00:00+08:00", title: "北方华创：拟回购股份", text: "公告正文……", url: "u-j1" },
+    { id: "J3", source: "金十数据", ts: DAY + "T09:57:00+08:00", title: "国际金价走高", text: "现货金涨 1%", url: "u-j3" },
+    { id: "J2", source: "金十数据", ts: DAY + "T09:58:00+08:00", title: "", text: "", url: "u-j2" }
+  ] });
+  const q = NA.fromQueue(tmp, { limit: 0 });
+  chk("★ `--queue` 给出队列里的条目，并如实标 `fromQueue` + 队列写入时间",
+    !!q && q.fromQueue === true && q.queuedAt === DAY + "T22:00:00+08:00", JSON.stringify(q && { n: q.pendingN, at: q.queuedAt }));
+  chk("★ 队列里那条**已经进过消息面的**被再剔一次（队列可能比推送早，也可能晚）",
+    q.pending.every(x => x.id !== "J1"), q.pending.map(x => x.id).join(","));
+  chk("队列里的空条目也被挡住（与 live 同一道闸）", q.pending.every(x => (x.title || x.text) && x.id !== "J2"));
+  chk("★ 队列模式的 `ref` 口径与推送面一致（队列里的真 id 能被 buildPush 收下）",
+    NA.buildPush({ items: [{ ref: q.pending[0].id, code: "002371", note: "x" }] }, NF.fullItems(NF.readLedger(tmp)), {}).items.length === 1);
+  chk("★ 没有队列文件 ⇒ 返回 null（调用方回退实时快照，不崩、不空转）", (function () {
+    const noq = fs.mkdtempSync(path.join(os.tmpdir(), "dshagent-noq-"));
+    fs.writeFileSync(path.join(noq, "presets.js"), "const PRESETS = {};\n");
+    const r = NA.fromQueue(noq, {});
+    fs.rmSync(noq, { recursive: true, force: true });
+    return r === null;
+  })());
+  chk("★ markdown 头会**明说数据来自队列**（读的人分得清「这一批」是哪一刻的）",
+    /22:00 队列冻结/.test(NA.toMarkdown(q)), NA.toMarkdown(q).split("\n")[0]);
+  chk("★ `--brief` 也优先用队列（环路那条命令拿到的是同一批）", /数据来源：\*\*22:00 的队列冻结\*\*/.test(NA.briefOut(tmp, "b.md", 0)));
+}
+
 /* ============================ 3. 推回：校验 + 补齐 + 拒收 ============================ */
 section("3. --push 的校验与补齐（防幻觉：编出来的新闻写不进去）");
 {
@@ -210,7 +239,7 @@ section("6. CLI 契约（--help 退 0 / 未知标志退 2 / --push 缺参数退 
   })());
   chk("★ `--brief` 输出里给出「抓到 / 已分析 / 待分析」三个数与三步工作流", (function () {
     const txt = NA.briefOut(tmp, "b.md", 0);
-    return /看板已抓到（当日）/.test(txt) && /待分析/.test(txt) && /--pending --markdown/.test(txt);
+    return /看板已抓到（当日）/.test(txt) && /待分析/.test(txt) && /--queue --markdown/.test(txt);
   })());
 }
 

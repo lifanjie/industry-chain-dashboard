@@ -138,6 +138,29 @@ node tools/news_agent.js --state                   # 看现状：抓到多少 / 
 再晚就撞上 23:00 的 `news_archive.js` 冻结当天存档。开关：`NEWS_AGENT_OFF=1` 关、
 `NEWS_AGENT_HOUR=22` 改点、`NEWS_AGENT_CMD="…"` 交给外部 agent。
 
+**⚠ 看板不会自己去叫 DSH 会话**（2026-10-02 实测）：`dsh` 那条 CLI **不在服务进程的 PATH 上**
+（用户 PATH 里没有它，安装目录下也没有可执行的 shim）。所以「用当前 DSH 看板运维 Agent 分析消息面」
+的正确用法是**两条腿**：
+
+| 谁 | 什么时候 | 做什么 |
+|---|---|---|
+| 看板定时器 | 每天 22:00 后一次（自动） | 把「待分析清单」**冻住**（`news_pending_agent.json`，含原 id）—— 免得那一批随金十窗口滑走 |
+| DSH 会话里的运维 Agent | 你发一句话时（手动） | `--queue --markdown` 拿原文 → 语义判断 → `--push` 推回（**E0 并列层，不进分**） |
+
+想在 DSH 里让它跑，**一句话就够**：「读 `data/news_pending_agent.json`，按 `docs/ai_news_agent.md` 路 D 分析并推回」。
+要在终端里自己跑那三步（`--queue` 会优先读 22:00 的冻队列，没有就回退实时快照）：
+
+```bash
+node tools/news_agent.js --brief data/news_pending_agent.json   # 只看"要你做什么 + 还有几条"
+node tools/news_agent.js --queue --markdown --limit=20          # 拿原文（含输出模板）
+node tools/news_agent.js --push analysis.json                   # 推回（ref 对不上就拒收）
+```
+
+如果你确实想让 22:00 那一下**全自动**，就得告诉我 `dsh` 那条 CLI 的**完整路径**（例如某个 `dsh.cmd`），
+我把它写进 `NEWS_AGENT_CMD` —— 在那之前**不要**凭空写一个路径：命令不存在时定时器只会如实报
+「外部 agent 执行失败」，不会假装分析过。
+
+
 **你的第二天早上要做的**（如果没配 `NEWS_AGENT_CMD`）：读一眼
 `node tools/news_agent.js --state`（`pendingN` 与 `lastPush`），
 把队列里那批按路 D 分析完 `--push` —— 队列只是**把"夜里那一批"冻住**，分析始终在你这边。
