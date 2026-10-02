@@ -45,14 +45,20 @@ const AI = require(path.join(ROOT, "src", "server", "ai_api.js"));
 const STATE_NAME = "news_agent_state.json";
 const KNOWN_KINDS = ["news", "announcement", "policy", "research", "rumor", "industry"];
 
-/* ---------- 入参闸门（唯一实现 `src/shared/cli_flags.js`）：--help 退 0、未知标志退 2，都在**做事之前** ---------- */
-const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2),
-  ["--pending", "--queue", "--markdown", "--limit", "--push", "--state", "--brief", "--json", "--by", "--help", "-h"],
-  "用法：node tools/news_agent.js [--queue|--pending [--markdown] [--limit=N] | --state | --brief FILE | --push FILE.json] [--json]");
-if (_g.exit !== null) process.exit(_g.exit);
-const args = process.argv.slice(2);
+/* ---------- 入参闸门（唯一实现 `src/shared/cli_flags.js`）：--help 退 0、未知标志退 2，都在**做事之前** ----------
+ * ⚠ 只在**直接运行本文件时**才闸：`tools/news_agent_run.js` 会 `require` 它拿纯函数，
+ *   那时 `process.argv` 是**调用方**的参数（`--run` / `--prompt`），照闸会"不认识的参数 ⇒ 退 2"把对方整个打断
+ *   （实测：`news_agent_run.js --prompt` 直接被本文件退出掉）。这是"模块被 require 时不该执行 CLI 副作用"的通用纪律。 */
+let args = [];
 const HAS = n => args.indexOf(n) >= 0;
 const val = (n, d) => { const i = args.indexOf(n); return i >= 0 && args[i + 1] && args[i + 1][0] !== "-" ? args[i + 1] : d; };
+if (require.main === module) {
+  const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2),
+    ["--pending", "--queue", "--markdown", "--limit", "--push", "--state", "--brief", "--json", "--by", "--help", "-h"],
+    "用法：node tools/news_agent.js [--queue|--pending [--markdown] [--limit=N] | --state | --brief FILE | --push FILE.json] [--json]");
+  if (_g.exit !== null) process.exit(_g.exit);
+  args = process.argv.slice(2);
+}
 
 /* ---------- 读两侧数据（都用**唯一实现**：快照走 news_feed，消息面走 ai_api） ---------- */
 function feedSnapshot(dir) { return NF.fullItems(NF.readLedger(dir || DATA)); }

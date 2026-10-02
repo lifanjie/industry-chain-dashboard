@@ -1,7 +1,7 @@
 {
   "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
-  "updatedAt": "2026-10-02T08:59:33",
-  "reason": "--queue 模式：test_news_agent 42 → 49 项（队列口径/空条目再筛/回退 null/ref 一致/brief 优先队列）",
+  "updatedAt": "2026-10-02T09:29:28",
+  "reason": "DSH headless 交接层：test_news_agent 49 → 57 项（任务文本/留证/开关/decode/失败如实报）；test_news_agent_night 30 → 35 项（配置来源：文件开关、失败如实报、env 优先）；总数只增不减",
   "counts": {
     "test/test_dashboard.js": 518,
     "test/test_backtest.js": 39,
@@ -37,8 +37,8 @@
     "test/test_flow_health.js": 13,
     "test/test_alerts_side.js": 64,
     "test/test_news_feed.js": 86,
-    "test/test_news_agent.js": 49,
-    "test/test_news_agent_night.js": 30,
+    "test/test_news_agent.js": 57,
+    "test/test_news_agent_night.js": 35,
     "test/test_data_state_counts.js": 29
   }
 }

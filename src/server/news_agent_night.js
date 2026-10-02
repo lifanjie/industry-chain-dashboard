@@ -23,6 +23,19 @@ const NF = require("../fetch/news_feed.js");
 
 let lastDay = "";        /* "22:00 后当天只做一次"的唯一实现 */
 
+/* 配置的**唯一真相源**：先环境变量、再 `<数据根>/news_agent_cmd.txt`。
+ * 为什么要一个文件：服务（systemd / 手动 `npm start`）**不会**带着我们临时 export 的环境变量重启，
+ * 而"夜里自动分析"这个开关必须能**持久**、能被用户一条命令打开/关掉。文件内容就是一条命令（可空）。 */
+function resolveCmd(dir) {
+  const env = String(process.env.NEWS_AGENT_CMD || "").trim();
+  if (env) return { cmd: env, from: "env" };
+  try {
+    const f = String(require("fs").readFileSync(require("path").join(dir, "news_agent_cmd.txt"), "utf8")).trim();
+    if (f && !/^#/.test(f)) return { cmd: f, from: "file" };
+  } catch (e) { /* 没有这个文件是常态 */ }
+  return { cmd: "", from: "" };
+}
+
 /** 纯函数：该不该在这一刻做（与"做过没有"分开，便于测试）。 */
 function dueAt(now, hour) {
   const t = now || new Date();
@@ -50,20 +63,29 @@ function tick(dir, now, opts) {
   let path = "";
   try { path = NF.writeQueue(d, q).path; } catch (e) { return { error: "队列写入失败：" + e.message, pendingN: dg.pendingN }; }
   lastDay = day;                     /* ⚠ 放在写盘**之后**：写失败不算"做过了"，下一轮还会试 */
-  const cmd = String(process.env.NEWS_AGENT_CMD || "").trim();
+  const cfg = resolveCmd(d);
+  const cmd = cfg.cmd;
   let agent = "";
   if (cmd) {
     try {
       const { execFileSync } = require("child_process");
-      execFileSync(cmd, { stdio: "inherit", shell: true, timeout: 15 * 60 * 1000 });
-      agent = "外部 agent 已执行：" + cmd + "（⚠ 它必须自己跑 `--push` 才算推回，本模块不代它推）";
-    } catch (e) { agent = "外部 agent 执行失败：" + (e.status == null ? e.message : "退出码 " + e.status) + "；队列仍在 " + path; }
+      const out = execFileSync(cmd, { cwd: require("path").resolve(__dirname, "../.."), shell: true,
+        timeout: 45 * 60 * 1000, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+      const tail = String(out || "").trim().split("\n").filter(Boolean).slice(-1)[0] || "";
+      agent = "外部 agent 已执行（" + cfg.from + "：" + cmd + "）：" + tail.slice(0, 300);
+    } catch (e) {
+      agent = "外部 agent 执行失败（" + cfg.from + "：" + cmd + "）：" +
+        (e.status == null ? e.message : "退出码 " + e.status) + "；队列仍在 " + path0(d) + " —— **不要**把这当成分析过了";
+    }
   } else {
-    agent = "**未配置 NEWS_AGENT_CMD** ⇒ 只准备了队列；要推回，让会话里的 agent 读 " + path + " 后 `--push`" +
+    agent = "**未配置 NEWS_AGENT_CMD**（环境变量或 <数据根>/news_agent_cmd.txt）⇒ 只准备了队列；要推回，" +
+      "让会话里的 agent 读 " + path0(d) + " 后 `--push`" +
       "（看板**不会**自己去叫 DSH 会话：那条 CLI 不在服务进程的 PATH 上 —— 定时器只把「这一批」冻住，省得它滑走）";
   }
-  return { day: day, pendingN: dg.pendingN, noText: dg.noText, queue: path, agentCmd: !!cmd, agent: agent };
+  return { day: day, pendingN: dg.pendingN, noText: dg.noText, queue: path, agentCmd: !!cmd, agentCmdFrom: cfg.from, agent: agent };
 }
+/** 队列文件全路径（只用于提示文案） */
+function path0(dir) { return require("path").join(dir, NF.QUEUE_NAME); }
 /** 复位"今天做过了"（测试/手工重跑用；生产不会调）。 */
 function reset() { lastDay = ""; }
 

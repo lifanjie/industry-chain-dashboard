@@ -139,26 +139,38 @@ node tools/news_agent.js --state                   # 看现状：抓到多少 / 
 `NEWS_AGENT_HOUR=22` 改点、`NEWS_AGENT_CMD="…"` 交给外部 agent。
 
 **⚠ 看板不会自己去叫 DSH 会话**（2026-10-02 实测）：`dsh` 那条 CLI **不在服务进程的 PATH 上**
-（用户 PATH 里没有它，安装目录下也没有可执行的 shim）。所以「用当前 DSH 看板运维 Agent 分析消息面」
-的正确用法是**两条腿**：
+（用户 PATH 里没有它）—— 但它**在安装目录里**：`D:\Program Files (x86)\deepseek-harness\resources\runtime\cli\bin\dsh.cmd`
+（就是 `DeepSeek Harness.exe --expose-internals …\dsh-desktop-host\lib\cli.js`），而且它支持
+**`dsh headless "<任务>"`**（「answer one task, print the result, and exit」）。所以**能全自动**，分两层：
 
-| 谁 | 什么时候 | 做什么 |
-|---|---|---|
-| 看板定时器 | 每天 22:00 后一次（自动） | 把「待分析清单」**冻住**（`news_pending_agent.json`，含原 id）—— 免得那一批随金十窗口滑走 |
-| DSH 会话里的运维 Agent | 你发一句话时（手动） | `--queue --markdown` 拿原文 → 语义判断 → `--push` 推回（**E0 并列层，不进分**） |
+### ① 只想让它把队列冻住（默认，当前就是这个）
 
-想在 DSH 里让它跑，**一句话就够**：「读 `data/news_pending_agent.json`，按 `docs/ai_news_agent.md` 路 D 分析并推回」。
-要在终端里自己跑那三步（`--queue` 会优先读 22:00 的冻队列，没有就回退实时快照）：
+22:00 后当天一次，写 `news_pending_agent.json`。第二天你在 DSH 里说一句
+「读队列，按 `docs/ai_news_agent.md` 路 D 分析并推回」，我照做。
+
+### ② 想让 22:00 那一下**真自动跑完**（一条命令开）
 
 ```bash
-node tools/news_agent.js --brief data/news_pending_agent.json   # 只看"要你做什么 + 还有几条"
-node tools/news_agent.js --queue --markdown --limit=20          # 拿原文（含输出模板）
-node tools/news_agent.js --push analysis.json                   # 推回（ref 对不上就拒收）
+node tools/news_agent_run.js --enable       # 写 <数据根>/news_agent_cmd.txt → 夜间定时器会执行它
+node tools/news_agent_run.js --disable      # 关回去（只留队列）
+node tools/news_agent_run.js --state        # 看跑过几次、成功几次、累计推回几条
+node tools/news_agent_run.js --prompt       # 只看"要交给 agent 的任务"长什么样（只读）
 ```
 
-如果你确实想让 22:00 那一下**全自动**，就得告诉我 `dsh` 那条 CLI 的**完整路径**（例如某个 `dsh.cmd`），
-我把它写进 `NEWS_AGENT_CMD` —— 在那之前**不要**凭空写一个路径：命令不存在时定时器只会如实报
-「外部 agent 执行失败」，不会假装分析过。
+`--enable` 写下的命令是 `node tools/news_agent_run.js --run --timeout-min=30`：它把**那一批**（队列优先）
+拼成任务、交给 `dsh headless`，agent 在里面按上面第 1/2/3 步跑（`--queue --markdown` → 写判断 JSON → `--push`），
+跑完把**提示词 / 退出码 / 前后条数 / 它的回报**记进 `<数据根>/news_agent_runs.json`。
+
+**⚠ 这里有一个必须知道的权限取舍**：`headless` profile 默认 `sandbox: read-only` + `approval: ask`，
+无人值守的夜里没人点批准 ⇒ agent 拿不到任何工具（实测它只会回一句"请给我权限"、**exit 0 却什么都没干**）。
+所以 `--run` 会在命令行上临时套一份 patch（`deploy/dsh_headless_patch.yml`）把这一跑抬到
+**`danger-full-access` + `approval: never`** —— 它能**无提示**读写这台机器并执行命令。
+profile 本身没被改（只对这一跑生效），撤销 = `--disable`（或删掉那个 patch 文件）。
+**不放心的用法**：别 `--enable`，改用 ①；或者 `NEWS_AGENT_DSH_PATCH=` 指一个更保守的 patch。
+
+开关的**唯一真相源**是 `<数据根>/news_agent_cmd.txt`（环境变量 `NEWS_AGENT_CMD` 优先）。
+为什么用文件而不是环境变量：服务（`npm start` / systemd）**不会**带着你临时 `export` 的变量重启，
+而"夜里自动跑"这个开关必须能持久、能被一条命令打开/关掉。
 
 
 **你的第二天早上要做的**（如果没配 `NEWS_AGENT_CMD`）：读一眼

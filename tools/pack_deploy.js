@@ -67,6 +67,10 @@ const BACKEND = [
   /* ★ 目标 2：agent 侧的消息面工作流工具（`--pending` 把原文端给大模型 / `--push` 把判断推回看板，
    * 走 `ai_export`→`ai_api.addNews` 同一条写入路径）。随包是为了让**服务器上的 agent** 也能直接用。 */
   "tools/news_agent.js",
+  /* ★ 用户点名「用当前 DSH 的看板运维 Agent 分析消息面并推送」：这条工具把「那一批」交给
+   * `dsh headless`（DSH 安装目录里的 CLI，实测可用），并把每次跑的提示词/退出码/前后条数留证。
+   * 随包是为了让服务器上也能手跑一次（夜里那条定时器由 `<数据根>/news_agent_cmd.txt` 决定是否调它）。 */
+  "tools/news_agent_run.js",
   /* ★ 用户点名「夜里 22:00 后执行」：夜间消息面分析队列（22:00 后当天一次 —— 冻待分析清单 +
    * 按需叫 `NEWS_AGENT_CMD`；**不做语义分析**）。单独成模块是因为 server.js / alerts_server.js
    * 都贴着长度棘轮。 */
@@ -376,7 +380,12 @@ const DYNAMIC_REQUIRES = [
    *   静态闭包同样看不见 —— 四处逐个登记，免得"服务器上 agent 一跑就 MODULE_NOT_FOUND"。 */
   { file: "tools/news_agent.js", expr: 'require(path.join(ROOT, "data_root.js"))', target: "data_root.js", why: "数据根（`DATA`）—— 与 server.js 同一份真相源" },
   { file: "tools/news_agent.js", expr: 'require(path.join(ROOT, "src", "fetch", "news_feed.js"))', target: "src/fetch/news_feed.js", why: "读当日全量快照（待分析清单的原文来源，唯一实现）" },
-  { file: "tools/news_agent.js", expr: 'require(path.join(ROOT, "src", "server", "ai_api.js"))', target: "src/server/ai_api.js", why: "读消息面 + 写入的唯一实现（`loadNews`）" }
+  { file: "tools/news_agent.js", expr: 'require(path.join(ROOT, "src", "server", "ai_api.js"))', target: "src/server/ai_api.js", why: "读消息面 + 写入的唯一实现（`loadNews`）" },
+  /* 四、`tools/news_agent_run.js`（把"那一批"交给 `dsh headless`，并留证）：同样用 `path.join(ROOT, …)` 拼路径 */
+  { file: "tools/news_agent_run.js", expr: 'require(path.join(ROOT, "data_root.js"))', target: "data_root.js", why: "数据根（`DATA`）—— 与 server.js 同一份真相源" },
+  { file: "tools/news_agent_run.js", expr: 'require(path.join(ROOT, "src", "fetch", "news_feed.js"))', target: "src/fetch/news_feed.js", why: "取队列/快照的条数（留证要用）" },
+  { file: "tools/news_agent_run.js", expr: 'require(path.join(ROOT, "tools", "news_agent.js"))', target: "tools/news_agent.js", why: "生成任务文本 + 读队列（唯一实现）" },
+  { file: "tools/news_agent_run.js", expr: 'require(path.join(ROOT, "src", "server", "ai_api.js"))', target: "src/server/ai_api.js", why: "数「消息面推回了几条」（留证）" }
 ];
 /* ⑤ 目录 */
 const DIRS = ["public/icons"];
@@ -415,8 +424,10 @@ const NEVER = ["users.json", "sessions.json", "positions.json", "memo.json", "al
    * ★ news_pending_agent.json 是**夜间 22:00 那一轮的待分析队列**（`news_agent_night.js` 写，
    *   给 agent 读）—— 也是运行期产物：按当天快照现生成，不同机器的池子不同 ⇒ 不进包。 */
   "ai_news.json", "ai_bundle.json", "news_pending.json", "news_pending_agent.json",
-  /* ★ 夜间队列还要有**台账**：`news_agent_state.json` 记 agent push 过几次（`tools/news_agent.js` 写） */
-  "news_agent_state.json"];
+  /* ★ 夜间队列还要有**台账**：`news_agent_state.json` 记 agent push 过几次（`tools/news_agent.js` 写），
+   * `news_agent_runs.json` 记"自动跑"每次的提示词/退出码/前后条数（`news_agent_run.js` 写），
+   * `news_agent_cmd.txt` 是那台机器自己的开关命令（都可能带机器相关路径 ⇒ 都不进包）。 */
+  "news_agent_state.json", "news_agent_runs.json", "news_agent_cmd.txt"];
 
 const NODE_MODULES_HINT = "依赖：零 npm 依赖（只用 Node 内置模块：http/https/crypto/zlib/fs/vm/path）";
 

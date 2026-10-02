@@ -1,0 +1,30 @@
+# =============================================================================
+# dsh_headless_patch.yml — 给 `dsh headless` 用的**权限覆盖**（★ 消息面夜间自动分析专用）
+#
+# 为什么需要它：`headless` profile 的默认权限是 `sandbox: read-only` + `approval: ask`。
+# 无人值守的夜里**没人点批准** ⇒ agent 拿不到任何工具，只能回一句
+# 「一旦你切到完全权限（或给我一次可用的批准），我会立刻按原三步走…」（2026-10-02 实测，exit 0 但它什么都没干）。
+#
+# 本文件把这一跑的权限抬到 `danger-full-access` + `approval: never`（与用户的 `desktop` profile 一致）。
+# ⚠ **这是有意的取舍，不是顺手打开**：
+#   · 拿到这个权限的进程能**无提示**读写这台机器上的任何文件、并执行命令 —— 所以它**只**用在
+#     「用户明确要求「夜里自动分析消息面并推送」」这一条路径上（`tools/news_agent_run.js` 显式 `--patch` 本文件）；
+#   · 其它任何 `dsh headless` 调用**不受影响**（本文件不会被自动加载，profile 本身没被改）；
+#   · 撤销 = 不传 `--patch`（或删掉这个文件）。
+#
+# 结构：profile patch 层是「按 id 覆盖」的数组；`name` 是**断言**，名字不符就告警跳过（不会静默改错目标）。
+# =============================================================================
+- id: permission
+  name: "@deepseek-ai/dsh-permission-presets"
+  config:
+    presets:
+      read-only:
+        sandbox: read-only
+        approval: ask
+      workspace-write:
+        sandbox: workspace-write
+        approval: ask
+      danger-full-access:
+        sandbox: danger-full-access
+        approval: never
+    defaultPreset: danger-full-access

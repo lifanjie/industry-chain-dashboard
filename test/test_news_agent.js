@@ -243,8 +243,39 @@ section("6. CLI 契约（--help 退 0 / 未知标志退 2 / --push 缺参数退 
   })());
 }
 
-/* ============================ 7. 接线与纪律（静态守卫） ============================ */
-section("7. 接线与纪律（唯一实现 / E0 / 文档）");
+/* ============================ 7b. 自动跑那一层（tools/news_agent_run.js，全离线） ============================ */
+section("7b. `dsh headless` 交接层：任务文本 / 留证 / 开关 / 失败如实报（不烧 token）");
+{
+  const RUN = require(path.join(ROOT, "tools", "news_agent_run.js"));
+  const p = RUN.promptFor(tmp, { limit: 0 });
+  chk("★ 任务文本把三步写死（`--queue --markdown` / 写 JSON / `--push`），agent 只剩语义判断",
+    /--queue --markdown/.test(p) && /--push/.test(p) && /"items"/.test(p));
+  chk("★ 任务文本写明 E0 与「不许编」（`ref` 只能来自清单、不确定就推空数组）",
+    /不进分、不改榜/.test(p) && /不许编/.test(p) && /空数组/.test(p));
+  chk("★ 要求把判断 JSON 写到**数据根**（写仓库根会被结构门禁判「不在预期清单里」—— 实测踩过）",
+    /写到数据根里/.test(p) && p.indexOf("news_analysis_") > 0);
+  chk("★ 任务文本明确「不碰代码、不提交」（夜里那一跑不许改仓）", /不碰代码/.test(p) && /不 git 提交/.test(p));
+  chk("★ `decode` 认 UTF-8 与 UTF-16LE（cmd 的代码页不可信），解不出来就如实说而不是输出乱码",
+    RUN.decode(Buffer.from("中文 ok", "utf8")) === "中文 ok" &&
+    RUN.decode(Buffer.concat([Buffer.from([0xFF, 0xFE]), Buffer.from("hi", "utf16le")])) === "hi" &&
+    /非 UTF-8/.test(RUN.decode(Buffer.from([0x81, 0x40, 0x82, 0x41]))));
+  chk("★ 跑不动时**不假装**：exe 路径不存在 ⇒ ok:false + error 里点名路径",
+    (function () { const r = RUN.run(tmp, { exe: path.join(tmp, "没有这个.exe") }); return r.ok === false && /找不到 DSH 主程序/.test(r.err); })());
+  chk("★ 每次跑都留证（提示词跑了哪一批 / 退出码 / 前后条数）", (function () {
+    const led = RUN.readRuns(tmp);
+    const last = led.runs[led.runs.length - 1];
+    return !!last && typeof last.pendingIn === "number" && typeof last.newsBefore === "number" && last.code === null;
+  })());
+  chk("★ 开关的唯一实现是**数据根里的文件**（服务重启不会带着环境变量）", (function () {
+    const on = RUN.setCmd(tmp, { cmd: "node tools/news_agent_run.js --run --timeout-min=30" });
+    const wrote = fs.readFileSync(on.path, "utf8").trim();
+    const off = RUN.setCmd(tmp, { off: true });
+    return on.on === true && /--run --timeout-min=30/.test(wrote) && !fs.existsSync(off.path);
+  })());
+}
+
+/* ============================ 8. 接线与纪律（静态守卫） ============================ */
+section("8. 接线与纪律（唯一实现 / E0 / 文档）");
 {
   const tool = fs.readFileSync(path.join(ROOT, "tools", "news_agent.js"), "utf8");
   const agentDoc = fs.readFileSync(path.join(ROOT, "docs", "ai_news_agent.md"), "utf8");

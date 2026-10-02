@@ -141,6 +141,28 @@ section("5. 没配 `NEWS_AGENT_CMD`：明说「要谁来做」，不假装分析
   })());
 }
 
+/* ============================ 5b. 配置来源：环境变量优先，其次 <数据根>/news_agent_cmd.txt ============================ */
+section("5b. agent 命令的配置来源：服务重启不会带着环境变量 ⇒ 必须有个**文件**开关");
+{
+  delete process.env.NEWS_AGENT_CMD;
+  N.reset();
+  /* 文件里配一条**注定失败**的命令：判据是"如实报失败"，而不是"有没有真跑" */
+  fs.writeFileSync(path.join(tmp, "news_agent_cmd.txt"), "node -e \"process.exit(3)\"\n");
+  const r = N.tick(tmp, new Date(DAY + "T22:05:00"));
+  chk("★ 读 `<数据根>/news_agent_cmd.txt` 里的命令（服务重启后开关仍在）", r.agentCmd === true && r.agentCmdFrom === "file", JSON.stringify({ cmd: r.agentCmd, from: r.agentCmdFrom }));
+  chk("★ 命令失败 ⇒ 如实报「退出码 3」并点明『不要把这当成分析过了』",
+    /退出码 3/.test(r.agent) && /不要/.test(r.agent), String(r.agent).slice(0, 120));
+  chk("★ 失败也**不吞掉队列**（队列仍写得成，下一轮可重试）", fs.existsSync(path.join(tmp, NF.QUEUE_NAME)));
+  /* 环境变量优先于文件（无人值守时用 env 覆盖文件里的命令） */
+  N.reset();
+  process.env.NEWS_AGENT_CMD = "node -e \"process.exit(0)\"";
+  const r2 = N.tick(tmp, new Date(DAY + "T22:06:00"));
+  chk("★ 环境变量优先于文件（`from: env`）", r2.agentCmdFrom === "env", JSON.stringify({ from: r2.agentCmdFrom }));
+  chk("★ 命令成功也**只有一行回执**（stdout 尾部），不把整段输出灌进队列", /外部 agent 已执行/.test(r2.agent), String(r2.agent).slice(0, 120));
+  delete process.env.NEWS_AGENT_CMD;
+  N.reset();
+}
+
 /* ============================ 6. `start()` 的接线契约 ============================ */
 section("6. `start()`：关闸不回定时器；开闸挂上定时器且**不抛**");
 {
