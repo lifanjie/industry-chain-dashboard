@@ -16,8 +16,8 @@
   },
   "main": "server.js",
   "scripts": {
-    "start": "node --expose-gc --max-old-space-size=4096 server.js 8008",
-    "serve": "node server.js 8008",
+    "start": "node --expose-gc --max-old-space-size=4096 server.js 8008 --host=127.0.0.1",
+    "serve": "node server.js 8008 --host=127.0.0.1",
     "chain": "node --expose-gc --max-old-space-size=4096 src/server/close_chain.js",
     "chain:list": "node src/server/close_chain.js --list",
     "test": "node test/test_dashboard.js",

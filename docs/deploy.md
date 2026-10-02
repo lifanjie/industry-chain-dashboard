@@ -354,11 +354,8 @@ node -v   # 应显示 v20.x 或更高
 ```bash
 cd /opt/dashboard
 # ① 前台测试（看到 "storage dashboard server: http://127.0.0.1:8008/..." 即成功，Ctrl+C 停）
-#    ★ 两个参数都留着：收盘链的 doPicks 是**同进程**跑 picksCore.refresh。
-#      面板缓存加 LRU 上限（CFG.PANEL_CACHE_MAX，默认 2 份）之前峰值 3.6–4.1GB，
-#      默认堆（约 4.3GB）不够、OOM 会整个进程退出；现在实测峰值约 2.5–2.9GB，
-#      再带 --expose-gc（picks 在安全点主动回收）约 1.8GB。
-node --expose-gc --max-old-space-size=4096 server.js 8008
+#    ★ 三个参数都留着：后两个与「只监听回环 + 够用的堆」两条纪律一一对应（见下面各自的理由）。
+node --expose-gc --max-old-space-size=4096 server.js 8008 --host=127.0.0.1
 
 # ② 正式常驻（systemd，推荐——开机自启+崩溃自动拉起）
 chmod +x setup.sh
@@ -367,6 +364,45 @@ systemctl status dashboard   # 查看状态
 ```
 
 `setup.sh` 会：装 Node → 拷贝文件到 `/opt/dashboard` → 安装 `dashboard.service` → 启动并检查。
+
+> **★ 为什么留 `--expose-gc` 与 `--max-old-space-size=4096`**：收盘链的 `doPicks` 是**同进程**跑
+> `picksCore.refresh`。面板缓存加 LRU 上限之前峰值 3.6–4.1GB（默认堆约 4.3GB 不够），
+> 现在实测峰值约 2.5–2.9GB、再带 `--expose-gc`（picks 在安全点主动回收）约 1.8GB。
+> **V8 的 OOM 是 `FATAL ERROR`，catch 不住** —— 不是"选股那一步失败"，而是**整个看板进程退出**
+> （而这台 Windows 机器上以前**没有**任何东西会把它拉起来，见 3b）。
+>
+> **★ 为什么 `--host=127.0.0.1`（2026-10-02 补）**：`server.js` 的默认监听地址是 `0.0.0.0`
+> —— 也就是**全网卡**。Linux 那边靠 `dashboard.service` 的 `Environment=HOST=127.0.0.1` 关掉，
+> 但 **Windows 上 `npm start` 没法写 `HOST=… node …` 这种前缀**（npm 在 Windows 用 cmd 执行 script）
+> ⇒ 用户直接用启动命令时**带不上**这个开关。实测本机就踩到了：`netstat` 显示 `0.0.0.0:8008 LISTENING`，
+> 局域网任何机器都能直连它、**绕过 HTTPS**（口令以明文过网）。所以加了命令行开关
+> `--host=<addr>`（优先级：`--host` > `env.HOST` > `0.0.0.0`），`package.json` 的 `start`/`serve` 也一并写上。
+
+### 3b. Windows 上的常驻与自动重启（2026-10-02 补）
+
+**背景（实测）**：这台机器**没有** systemd（`dashboard.service` 只适用于 Linux），也**没有任何计划任务**
+⇒ 看板进程一旦退出，**没有任何东西会把它拉起来**。2026-10-02 一天里它死了 3 次，
+每次都是「看板静默下线」，只能等环路下一轮才报「该跑的那天没跑」。
+
+```powershell
+# 注册计划任务：登录后自启 + 进程退出（不论退出码）自动重拉 + 日志按天落盘
+# ⚠ 需要**管理员权限**的终端（Task Scheduler 写 C:\Windows\System32\Tasks 要提权；普通权限会 Access is denied）
+powershell -NoProfile -ExecutionPolicy Bypass -File D:\dsh\deploy\register_task.ps1
+Start-ScheduledTask -TaskName dsh-dashboard      # 立刻起一次
+Get-ScheduledTask -TaskName dsh-dashboard | Get-ScheduledTaskInfo   # 看上次结果/下次时间
+powershell -NoProfile -ExecutionPolicy Bypass -File D:\dsh\deploy\register_task.ps1 -Unregister  # 撤销
+```
+
+- 任务动作 = `cmd.exe /c D:\dsh\deploy\run_dashboard.cmd`（**包装**，不是直接跑 node）：
+  包装里写死了堆参数与 `--host=127.0.0.1`，并把 stdout/stderr **按天**追加进 `<数据根>\logs\dashboard-YYYYMMDD.log`
+  （Task Scheduler 的重定向插不进日期，直接跑 node 会让所有轮次挤进一个无上限文件）。
+- **退出码原样透传**（`exit /b %errorlevel%`）：`RestartCount/RestartInterval` 的重拉靠它判断异常退出，
+  包装里吞掉退出码 = 静默关掉自动重拉。
+- 触发用 **AtLogOn**（**不存密码**）。代价：机器重启后**要先有用户登录**看板才起。
+  要"无人登录也起"（真·开机自启）就加 `-Startup`，那一步需要 SYSTEM 或带密码的账号 —— 属凭据决定，别默认开。
+- 这两个文件**故意写成纯 ASCII**：Windows PowerShell 5.1 读 `.ps1` 时按 ANSI 解码（除非有 UTF-8 BOM），
+  `run_dashboard.cmd` 又跑在 cmd 的旧代码页下 —— 中文注释在这两处会被解错、甚至把脚本解析坏（实测踩过）。
+  理由写在这里（UTF-8 文档）而不是写进那两个文件。
 
 ### 4. 开放防火墙端口（关键！）
 

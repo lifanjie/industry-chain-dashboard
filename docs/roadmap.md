@@ -17,7 +17,7 @@
 > · [docs/roadmap/2026-Q3-8.md](2026-Q3-8.md) —— 55 节（§三百二十 → §三百七十四），2491 行
 > · [docs/roadmap/2026-Q3-9.md](2026-Q3-9.md) —— 73 节（§三百七十五 → §四百四十七），2482 行
 > · [docs/roadmap/2026-Q3-10.md](2026-Q3-10.md) —— 56 节（§四百四十八 → §五百零三），1781 行
-> · [docs/roadmap/2026-Q4.md](2026-Q4.md) —— 30 节（§五百零四 → §五百三十三），1045 行
+> · [docs/roadmap/2026-Q4.md](2026-Q4.md) —— 31 节（§五百零四 → §五百三十四），1075 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -30,37 +30,6 @@
 本轮目标：把看板从"信息齐全的盘面"推进到**"可回溯、可验证、会主动提醒"的决策台"**。
 
 ---
-
-## 五百三十四、§533 的「非交易日戳」在**另两个数据态**下其实是红的：判据改走 `dayStateOf`（N340）（2026-10-01）
-
-**① 现象**：接手时工作区 **20 项改动 + 2 项未跟踪**，先跑门禁 ⇒ `npm run check` **红**：`test/test_badge_clock.js` 本机 **71 项 / exit 0**，而「未生成口径」与「部署口径」两态都是 **70 项 / exit 1**，失败项正是 §533 新增的 ★ N326（非交易日戳）。
-判据命令：`npm run survey:3state -- --suites=test_badge_clock.js`（单态复现：`DSH_DATA_DIR=<只有 3 个数据文件的临时根> node test/test_badge_clock.js`）。
-⚠ §533 ④ 写的是"全套 exit 0"，**与本轮实测不符** —— 那条结论只在**本机数据态**下成立。
-
-**② 根因**：`stampNonTrade` 判「是不是非交易日」只问了日历的**一半** `isTradingDay(d)`，而它**只读 `daily_bars_long.js`**：本机有该文件 ⇒ `20261001` > 日历末日 `0930` 且 ≤ `gen` 知识边界 ⇒ `false` ⇒ 盖戳 ⇒ 绿；②③ 两态的夹具**不含** `daily_bars_long.js`（它属运行时生成物，不在普查的跟踪清单里）⇒ `load()` 给 null ⇒ `isTradingDay` 给 **null（判不了）** ⇒ 不盖戳 ⇒ 红。
-`trading_days.js` 自己的抬头写着"**两半合一**：`DATES_LONG` 管过去、`HOLIDAY_BLOCKS` 管今天与将来"，`dayStateOf` 才是那句"唯一判定"。**只问一半**的代价不止测试：快照路径最需要盖戳的场景（换机 / 新部署 / 日线还没抓）恰好就是"日历文件缺失"，那时**公告过的**国庆 10-01 也盖不上 —— 正是 §533 要修的那个故障本身。
-
-**③ 改了什么**（1 个文件、1 行判据 + 注释）
-`src/shared/trading_days.js` 的 `stampNonTrade`：`isTradingDay(d) === false` → `dayStateOf(d, root).state ∈ {holiday, weekend}`；`unknown`（没公告的年份且日历判不了）**仍不盖章**（判不了不猜）。顺带补出可选第 4 参 `root`（与 `isTradingDay`/`dayStateOf` 同形）。
-⚠ **`snapshot_core.js` 的调用行字符未动** —— 那条静态断言锁的就是 `TD.stampNonTrade(store, dayFile)` 这个形态（改调用形态等于要改断言，不做）；该文件 589/589 零余量。
-**未改任何断言**：N326 的两条 `chk` 一字未动（修的是实现，不是判据）。
-
-**④ 实测（判据可复现）**
-- 三态：`node test/test_badge_clock.js` = **71/71 项 exit 0**（本机）· **71/71 exit 0**（未生成）· **71/71 exit 0**（部署）⇒ 普查从 ★不一致 转 **一致**。
-- 全门：`npm run check` = **exit 0** —— 三态项数 25/25 全过 · `assert-counts` 29 套件运行期项数**全部未下降** · `acceptance` 16 项 · `lint` 6 条规则（含 ⑥ 约束门）。
-- 副作用核对：交易日仍不盖章（`20260930`），日历之外仍不盖章（`20991231`），`test_loop_calendar.js` 的 N13 真数据判据不受影响。
-
-**⑤ 用户目标「这 7 只我都没有买到」的实测复盘**（只读；判据：`%TEMP%\dsh_miss7.js`，逐日回放**生产实现** `LS.compute()`，窗口 2026-07-07→09-30 = 61 个交易日，耗时 1.7s）
-- **7 只全部出过信号**（不是"规则没覆盖"）：🚀 强势回踩 —— 先导基电 3 天 / 奥士康 7 / 中石科技 3 / 博腾股份 2 / 药石科技 2 / 绿盟科技 3 / 普洛药业 2；精选（A/B + ≥2 亿）—— 奥士康 8 / 中石科技 3 / 博腾 2 / 药石 2 / 普洛 2，**先导基电与绿盟 0**（被质量或成交额挡下）。
-- **但强势回踩都在"涨幅已经发生"之后**：首次触发时的 20 日涨幅中位数 ≈ **32%**（20.2% ~ 87.8%）—— 这条通道的定义就要求 r20 ≥ 20%，它天然只给"回踩再上"的第二次机会。
-- **真正在前面的是「低位转折」**：先导基电 07-21 / 07-31 / 09-14、奥士康 07-14 / 07-22 / 08-05、中石科技 08-07。次日**开盘**买入持有 10 日的收益：中石科技 08-07 **+62.0%** · 先导基电 09-14 **+52.9%** · 先导基电 07-31 **+35.2%** · 奥士康 08-05 **+21.5%** · 奥士康 07-22 +7.0% · 先导基电 07-21 **−21.3%** · 奥士康 07-14 **−19.4%**（7 单 5 正 2 负）。
-  ⚠ **n=7，不足以主张这条通道有优势**：它全样本的独立 t 在 `leftside_watch.json` 的 `verify` 里是 **−0.28**（nIndep 179）—— 界面那句"只作预告，不是买入信号"是**对的**，本轮**不动**它。
-- ⇒ 诊断结论（**本轮不改任何阈值**）：漏掉的不是"发现"，是**留痕与交付**。面板每天重算、只留当天名单（`leftside_watch.json` 只有 `asOf` + 当前清单），三条通道都是"只亮一两天就消失"；当天没看/看漏就永久错过，事后也查不到"哪天亮过、之后涨了多少"。
-
-**⑥ 还剩什么**
-1. 下一步（**不改阈值 ⇒ 不需要预注册**）：给三条通道加**近 N 日触发留痕 + 事后复盘**（滚动日志 + 弹窗里"近期信号回顾"）。**本轮未开工** —— 工作区仍有 20 项未提交改动，按纪律（起点不干净不动代码）先停手。
-2. 需要改**阈值/形态**的改进一律走 `src/core/gate_candidates.js` 预注册 + `exec_eval.js` 留出检验（现有两条待裁决项在等样本）。
-3. `data/history/20261001.json` 的 `nonTrade` 戳已由既有生成器补齐（§533 ④），本次只复核未重写。
 
 ## 五百三十五、给「当天没看就永久错过的信号」补一个回看入口：`tools/side_history.js`（N341）（2026-10-01）
 
@@ -1483,3 +1452,40 @@ node tools/news_agent_run.js --state      # 跑过几次 / 成功几次 / 累计
 （`src/*` + `server.js`）**没有**比它启动更新的文件，`/mobile.html` 200、环路诊断 7 条无 `server.stale`
 ⇒ **服务是新的、健康正常**，那个 exit 1 只是"重复启动"的噪音。
 
+## 五百七十九、启动命令体检：堆参数不用动，缺的是**回环绑定**与**自动重拉**（2026-10-02）
+
+**用户问**：「现在的启动命令是 `node --expose-gc --max-old-space-size=4096 server.js 8008`，还需要优化吗」。
+
+**① 结论先说**：**堆参数一个字都不用改**（`--expose-gc` + `--max-old-space-size=4096` 有实测依据，
+见 `deploy/dashboard.service` 抬头与 `docs/deploy.md` §3）；真正缺的是**另外两件事**，都不是"调参"：
+**它监听着 `0.0.0.0:8008`**（局域网可直连、绕过 HTTPS），以及**这台机器上没有任何东西会把它拉起来**。
+实测依据：`netstat -ano` ⇒ `TCP 0.0.0.0:8008 LISTENING`；`server.js` 的 `HOST = process.env.HOST || "0.0.0.0"`；
+`deploy/dashboard.service` 里那句警告（"不设这一行就等于把 8008 暴露到全网卡"）**在 Windows 上没人替它执行**
+（npm 在 Windows 用 cmd 跑 script ⇒ `HOST=127.0.0.1 node …` 这种前缀写不进 `package.json`）。
+
+**② 加了个命令行开关 `--host=<addr>`**（优先级 `--host` > `env.HOST` > `0.0.0.0`），
+`package.json` 的 `start`/`serve` 一起写上；**实测生效**：包装启动后 `netstat` 变成
+`TCP 127.0.0.1:8008 LISTENING`（不再是 `0.0.0.0`）。`server.js` 行数 1473 → 1478（贴长度棘轮容差 5，靠把
+那段说明压成一行换来的 —— 这也说明这个文件**真到了该继续拆分的时候**，留给下一轮）。
+
+**③ 补上 Windows 的常驻与自动重拉**（新增 `deploy/run_dashboard.cmd` + `deploy/register_task.ps1`）：
+- 包装 `run_dashboard.cmd`：写死堆参数与 `--host=127.0.0.1`，把 stdout/stderr **按天**追加进
+  `<数据根>\logs\dashboard-YYYYMMDD.log`，并**原样透传退出码**（Task Scheduler 的重拉靠它判断异常退出）。
+- `register_task.ps1`：注册计划任务 `dsh-dashboard`（AtLogOn 触发 + `RestartCount=999` / 每 1 分钟重拉）。
+  **不存密码**（AtLogOn 不需要凭据），代价是"机器重启后要先有用户登录"；要真·开机自启得加 `-Startup` 并让系统提供凭据。
+- **实测跑通的部分**：`cmd /c deploy\run_dashboard.cmd` ⇒ node 起在 `127.0.0.1:8008`、
+  `data\logs\dashboard-20261002.log` 有当日日志（从 126 字节起、随收盘链增长）。
+- ⚠ **未完成的一步，如实记**：**计划任务我没能注册成功** —— 本会话是普通权限，
+  `schtasks /Create` 报 `Access is denied`、`Register-ScheduledTask` 报 `0x80004005`
+  （写 `C:\Windows\System32\Tasks` 需要提权）。⇒ **需要你在一个管理员权限的终端跑一次**：
+  `powershell -NoProfile -ExecutionPolicy Bypass -File D:\dsh\deploy\register_task.ps1`
+  然后 `Start-ScheduledTask -TaskName dsh-dashboard`。在那之前服务仍在跑（我已用**包装**方式重启，
+  与计划任务将来的形状一致），但"崩了自动重拉 + 登录自启"这两条**还没生效**。
+
+**④ 两个文件故意写成纯 ASCII**：Windows PowerShell 5.1 读 `.ps1` 按 ANSI 解码（除非有 UTF-8 BOM），
+`run_dashboard.cmd` 又跑在 cmd 旧代码页下 —— 中文注释在这两处会被解错、甚至把脚本解析坏
+（实测：`register_task.ps1` 第一版带中文，直接 `Unexpected token` 解析失败）。理由写在
+`docs/deploy.md` §3b（UTF-8 文档）里，而不是塞进那两个文件。
+
+**⑤ 判据**：`npm run check` **exit 0** · `lint` 6 条全绿 · `constraints` 通过 ·
+运行期实证 `netstat` = `127.0.0.1:8008` + 服务日志按天落盘。

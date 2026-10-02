@@ -21,7 +21,8 @@ const sinaFlow = require("./src/shared/sina_flow.js");
 /* 上游限流「止损 + 指数退避」的**唯一实现**（与 snapshot_core 共用同一套纪律与错误分类） */
 const upstreamBackoff = require("./src/shared/upstream_backoff.js");
 const PORT = parseInt(process.argv[2] || process.env.PORT || "8008", 10);
-const HOST = process.env.HOST || "0.0.0.0";
+/* 监听地址：`--host=<addr>` > `env.HOST` > `0.0.0.0`（2026-10-02 加开关：Windows 上 `npm start` 写不了 `HOST=… node …` 前缀，而回环绑定是部署纪律） */
+const HOST = (process.argv.slice(2).filter(x => /^--host=/.test(x)).pop() || "").split("=").slice(1).join("=") || process.env.HOST || "0.0.0.0";
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
