@@ -404,6 +404,38 @@ powershell -NoProfile -ExecutionPolicy Bypass -File D:\dsh\deploy\register_task.
   `run_dashboard.cmd` 又跑在 cmd 的旧代码页下 —— 中文注释在这两处会被解错、甚至把脚本解析坏（实测踩过）。
   理由写在这里（UTF-8 文档）而不是写进那两个文件。
 
+### 3c. Windows 上的运维环路定时器（2026-10-03 补）
+
+**背景（实测）**：运维环路（`scripts/loop.js`，即看板运维 Agent）此前**没有触发器** —— 台账 63 轮**每一轮都是人手工敲命令**跑起来的，
+`docs/LoopEngineering方案.md` §九里两处实测记录写着「环路仍无定时器」。规则 `ledger.stale-trading`（★ N295）存在的唯一理由就是报这件事。
+
+```powershell
+# 注册：每周一至五 15:40 跑一次（收盘 15:00 + 链的收盘窗口之后）
+powershell -NoProfile -ExecutionPolicy Bypass -File D:\dsh\deploy\register_loop_task.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File D:\dsh\deploy\register_loop_task.ps1 -WhatIfOnly   # 只看会注册成什么
+Start-ScheduledTask -TaskName dsh-loop                                     # 立刻跑一次
+Get-ScheduledTask -TaskName dsh-loop | Get-ScheduledTaskInfo               # 上次结果 / 下次时间
+powershell -NoProfile -ExecutionPolicy Bypass -File D:\dsh\deploy\register_loop_task.ps1 -Unregister  # 撤销
+```
+
+- 任务动作 = `cmd.exe /c D:\dsh\deploy\run_loop.cmd`（**包装**），包装跑的是
+  `node scripts\loop.js --once --auto-commit --health-session=auto`，stdout/stderr 按天追加进 `<仓库>\data\logs\loop-YYYYMMDD.log`。
+  `--auto-commit` = 每轮一个**可逐个 `git revert`** 的提交（这是环路的设计前提，`npm run loop:status` 能逐轮看到）。
+- **退出码原样透传，而且它才是无人值守唯一读得到的维度**：`0` = 没有失败轮、台账写成；
+  **`1` = 有轮次 failed（或台账没写成）**；**`4` = blocked（有 blocker 但一个动作都没做成 ⇒ 要人来看，不是收敛）**。
+  ⚠ `0` **不等于**"数据没问题" —— 数据面要另跑 `npm run loop:status` 读台账。
+- **三个开闸开关一个都不传**（`--allow-baseline-update` / `--allow-push` / `--allow-restart`）：开闸是人的决定，定时器必须留在默认关的一侧。
+- `--health-session=auto` 是**显式**开关：只在给了它（或别的凭据路）时才读 `<数据根>/sessions.json` 里**未过期**的会话；
+  没它环路看不见 `/api/health`，所有由健康面派生的数据动作（重跑 sectors / bars / index / picks / leftside）**一条都不会触发**（实测 33/63 轮处于这个状态）。
+- **注册路由实测（这条与 3b 不同，值得记）**：`Register-ScheduledTask`（CIM）在**普通权限**终端里报
+  `Unspecified error / 远程过程调用失败`（写 `C:\Windows\System32\Tasks` 要提权）；而 **`schtasks.exe /Create` 在同一个普通权限终端里成功**
+  （实测：`schtasks /Query` 显示 `Status: Ready`、`Next Run Time` = 下一个周一 15:40）。
+  ⇒ `register_loop_task.ps1` **先试 CIM、被拒就退回 `schtasks`，并**打印**用的是哪一条（退回档没有 `StartWhenAvailable`：
+  机器在 15:40 没开机 ⇒ 那天就跳过，而不是醒来自动补跑）。⚠ 3b 那条「需要管理员权限」对 **CIM** 路由仍然成立。
+- 这台机器上的**环路**与**看板**是两个独立任务（`dsh-loop` / `dsh-dashboard`）：环路会改代码并提交 ⇒
+  它必须是检出目录里的工具，而**不能**挂进 `server.js`（生产进程 OOM 会连带杀掉提交中的环路；见 AGENTS.md §0c 与方案 §十.4）。
+- 这两个文件同样**故意纯 ASCII**（理由同 3b）。
+
 ### 4. 开放防火墙端口（关键！）
 
 > **⚠️ 腾讯云轻量与阿里云 ECS 在这一步不同，按你的平台操作：**
