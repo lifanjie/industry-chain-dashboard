@@ -216,6 +216,7 @@ let shortPlan = Boards.shortPlan;
  *   **必须两阶段注入**（这是第三个应用点：§五·5.2 的 `panelReport`、§十的 `shortPlan`）。
  * ⚠ `panelReport` / `screenPortfolio` 必须是 **`let`**：EOF 处的 `memoWrap` 仍要重新赋值（与 `factorIC`/`shortPlan` 同理）。 */
 const Panel = require("./picks_panel.js");
+const Promote = require("./picks_promote.js");   /* ★ 晋级检验（Panel.promotionCheck 是它的转发；依赖声明较晚 ⇒ 注入见下） */
 const winNetOf = Panel.winNetOf, SPLIT_H = Panel.SPLIT_H, SPLIT_DEFS = Panel.SPLIT_DEFS,
   SPLIT_GROUPS = Panel.SPLIT_GROUPS, promotionCheck = Panel.promotionCheck;
 let panelReport = Panel.panelReport, screenPortfolio = Panel.screenPortfolio;
@@ -332,11 +333,11 @@ Plans.init({ panelReport: panelReport });
  *   判据：`PC.memoStats().hits` 在 `boardsPlan` 调用后必须增加（见 `_p2_13_smoke.js`）。 */
 Boards.init({ panelReport: panelReport, shortPlan: shortPlan });
 
-/* ★ P2 拆分（第 15 步）补注：`factorIC` 也被 `memoWrap` 换了包装版，而 `picks_panel.js` 的
- *   `promotionCheck` 内部会调它（`factorIC` 是"晋级检验"的输入）⇒ 同样补注一次。
- *   至此**三个两阶段注入点**齐全：`panelReport`（第 8 步）· `shortPlan`（第 13 步）· `factorIC`（第 15 步），
- *   都是"被 `memoWrap` 重新赋值的函数" + "它的调用方搬进了模块"这同一个成因。 */
+/* ★ P2 拆分（第 15 步）补注：`factorIC` 也被 `memoWrap` 换了包装版，而 `picks_panel.js` 与
+ *   `picks_promote.js`（2026-10-03 拆出的晋级检验）内部都会调它 ⇒ 两边各补注一次。`Promote.init` 还要
+ *   `statsOf`/`screenIC`/`round`/`round1`（本文件声明较晚 ⇒ 注入只能放这里，TDZ）。 */
 Panel.init({ factorIC: factorIC });
+Promote.init({ CFG: CFG, factorIC: factorIC, panelDays: panelDays, screenIC: screenIC, IC_FACTORS: IC_FACTORS, statsOf: statsOf, round: round, round1: round1 });
 
 /* ★ P2 拆分（第 18 步）补注：**两阶段注入的第 4 个应用点**。`picks_build.js`（总装层）要调上面那四个
  *   被 `memoWrap` 重新赋值的函数 ⇒ 接线之后再把它交回去一次。少了这一步，`buildPack` 内部的
@@ -345,7 +346,6 @@ Panel.init({ factorIC: factorIC });
  *   判据：`PC.memoStats().hits` 在一次 `PC.buildPack(...)` 之后必须增长（见 `_p2_18_smoke.js`）。 */
 Build.init({ panelReport: panelReport, factorIC: factorIC,
   screenPortfolio: screenPortfolio, shortPlan: shortPlan });
-
 module.exports = { CFG, runToday, pickDay, pickBothTracks, scoreAt, backfill, buildCtx, segFor, chainStrengthAt,
   loadBars, loadCyq, freshRequire, freshCacheStats, freshCacheClear, selectTop, stickyPlan, promotionCheck, capPlan, chainFamilyOf,
   loadLog, saveLog, mergeDays, logPath, streaks, listDays, verify, buildPack, buildText, exportData, refresh,

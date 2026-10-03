@@ -32,23 +32,30 @@
 "use strict";
 
 /* 表即契约。新增一条 = 加一行，并在 `test/test_picks_split.js` 的 SPLIT 表里带上本模块。 */
+/* 表即契约。新增一条 = 加一行，并在 `test/test_picks_split.js` 的 SPLIT 表里带上本模块。 */
 const EXT_FORMULAS = [
-  { key: "atr14", label: "ATR(14)/收盘（真实波幅）", sign: -1, residOn: "x_rng20", residLabel: "20日波动率", win: 14 },
+  { key: "atr14", label: "ATR(14)/收盘（真实波幅）", sign: -1, residOn: "fx_rng20", residLabel: "20日波动率", win: 14 },
   /* sign: 0 = **不设先验方向**：布林 %b 就是①位置的另一种写法，它只作正交化对照，
    * 因此它在四关里**永远不可能 pass**（`aligned` 恒 null）—— 这是有意的，不是漏配。 */
   { key: "bollPos", label: "布林 %b(20,2)", sign: 0, residOn: "f_pos", residLabel: "①位置 61日区间位", win: 20 },
-  { key: "rsi14", label: "RSI(14)", sign: -1, residOn: "x_rev5", residLabel: "前5日收益", win: 14 },
-  { key: "macdHist", label: "MACD 柱(12,26,9)", sign: -1, residOn: "x_dev20", residLabel: "距 MA20 偏离", win: 68 },
-  { key: "kdjJ", label: "KDJ J(9,3,3)", sign: -1, residOn: "x_clv", residLabel: "收盘位于当日区间位置", win: 38 },
-  { key: "obvSlope", label: "OBV 20日斜率/均量", sign: 1, residOn: "x_amt5_20", residLabel: "5日均量/20日均量", win: 20 },
+  { key: "rsi14", label: "RSI(14)", sign: -1, residOn: "fx_rev5", residLabel: "前5日收益", win: 14 },
+  { key: "macdHist", label: "MACD 柱(12,26,9)", sign: -1, residOn: "fx_dev20", residLabel: "距 MA20 偏离", win: 68 },
+  { key: "kdjJ", label: "KDJ J(9,3,3)", sign: -1, residOn: "fx_clv", residLabel: "收盘位于当日区间位置", win: 38 },
+  { key: "obvSlope", label: "OBV 20日斜率/均量", sign: 1, residOn: "fx_amt5_20", residLabel: "5日均量/20日均量", win: 20 },
   /* ⚠ Amihud 分母本该是**成交额**；本地长历史只有成交量，故用 `v×收盘` 作**代理**（标签已写明）。
    * ×1e8 只是量纲常数，不影响秩 ⇒ 不影响 IC。 */
   { key: "amihudProxy", label: "Amihud 非流动性（成交额代理 v×c）", sign: 1, residOn: "f_vol", residLabel: "③量比", win: 20 },
-  { key: "downVol", label: "下行波动占比(20日)", sign: -1, residOn: "x_rng20", residLabel: "20日波动率", win: 20 },
-  { key: "skew20", label: "已实现偏度(20日)", sign: -1, residOn: "x_rev1", residLabel: "前1日收益", win: 20 },
-  { key: "range120", label: "距120日高点（**不是52周**）", sign: -1, residOn: "x_dev60", residLabel: "距 MA60 偏离", win: 120 },
-  { key: "volPriceCorr", label: "量价相关(20日)", sign: 1, residOn: "x_amt5_20", residLabel: "5日均量/20日均量", win: 20 },
-  { key: "vr60", label: "量比 60（**不是换手率**）", sign: -1, residOn: "x_amt5_20", residLabel: "5日均量/20日均量", win: 60 }
+  /* ⚠⚠ `residOn` 必须是**面板行的字段名**（`fx_<已有候选 key>` 或 `f_<记分卡项>`），
+   *   不是 key 的裸名 —— `picks_factors.factorIC` 是拿它**直接去行里取值**做正交化的：
+   *   取不到就**静默跳过**整段诊断（`corrWith`/`icResid`/`tResid` 全缺，判读只剩"样本不足"）。
+   *   2026-10-03 实测：本表 12 条里有 **10 条**写成了裸键（`x_rng20` / `x_rev5` / …）⇒
+   *   正交化诊断**一次都没跑过**，而表上写着"每条都必须报秩相关与增量 IC"。
+   *   常驻守卫 = `picks_factors.init()` 的行名解析（名字不在 `ALL_KEYS`/记分卡集合里就**在启动时抛错**）。 */
+  { key: "downVol", label: "下行波动占比(20日)", sign: -1, residOn: "fx_rng20", residLabel: "20日波动率", win: 20 },
+  { key: "skew20", label: "已实现偏度(20日)", sign: -1, residOn: "fx_rev1", residLabel: "前1日收益", win: 20 },
+  { key: "range120", label: "距120日高点（**不是52周**）", sign: -1, residOn: "fx_dev60", residLabel: "距 MA60 偏离", win: 120 },
+  { key: "volPriceCorr", label: "量价相关(20日)", sign: 1, residOn: "fx_amt5_20", residLabel: "5日均量/20日均量", win: 20 },
+  { key: "vr60", label: "量比 60（**不是换手率**）", sign: -1, residOn: "fx_amt5_20", residLabel: "5日均量/20日均量", win: 60 }
 ];
 const KEYS = EXT_FORMULAS.map(f => f.key);
 
@@ -279,4 +286,25 @@ function selftest() {
   return cases;
 }
 
-module.exports = { EXT_FORMULAS, KEYS, compute, rowOf, selftest };
+/* ★ 行名解析守卫（**启动时抛错，不静默**）：
+ * `residOn` 必须是面板行的字段名（`fx_<已有候选 key>` 或 `f_<记分卡项 key>`），因为
+ * `picks_factors.factorIC` 拿它**直接去行里取值**做正交化 —— 取不到就**静默跳过整段诊断**。
+ * 2026-10-03 实测：本表 12 条里 **10 条**曾写成 key 的裸名（`x_rng20` / `x_rev5` / …）⇒
+ * `corrWith`/`icResid`/`tResid` 全缺、判读只剩"样本不足"，而表上写着"residOn 必填、
+ * 每条都要报秩相关与正交化增量 IC"。判据由 `picks_factors.init(...)` 调用（那里才知道
+ * 行里有哪些 key。`fx_` 前缀 ⇒ 去掉前缀后必须是 `knownKeys` 里的某个 key）。
+ * ⚠ 放在文件尾：必须排在 `EXT_FORMULAS` 之后，否则调用即 TDZ 报错。 */
+function assertResidOnResolvable(knownKeys) {
+  const pool = new Set((knownKeys || []).map(k => String(k)));
+  const bad = [];
+  EXT_FORMULAS.forEach(f => {
+    if (!f.residOn) { bad.push(f.key + "：缺 residOn"); return; }
+    if (/^f_/.test(f.residOn)) return;
+    if (/^fx_/.test(f.residOn) && pool.has(f.residOn.slice(3))) return;
+    bad.push(f.key + " 的 residOn=\"" + f.residOn + "\" 解析不到行字段（应为 \"fx_<已有候选 key>\" 或 \"f_<记分卡项>\"）");
+  });
+  if (bad.length) throw new Error("formulas_ext 的 residOn 行名解析失败：" + bad.join("；"));
+  return EXT_FORMULAS.length;
+}
+
+module.exports = { EXT_FORMULAS, KEYS, compute, rowOf, selftest, assertResidOnResolvable };

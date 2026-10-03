@@ -43,6 +43,7 @@ function init(deps) {
   if (typeof deps.panelDays !== "function") throw new Error("picks_factors.init 需要 panelDays（宿主注入，避免 require 成环）");
   if (typeof deps.hasOHLC !== "function") throw new Error("picks_factors.init 需要 hasOHLC（同上）");
   CFG = deps.CFG; panelDays = deps.panelDays; hasOHLC = deps.hasOHLC;
+  ExtFormulas.assertResidOnResolvable(ALL_KEYS);   /* ★ 行名解析守卫：错名在这里炸，不静默跳过正交化 */
   return module.exports;
 }
 const need = () => { if (!CFG) throw new Error("picks_factors 未 init：请先 require(\"./picks_factors.js\").init({ CFG, panelDays, hasOHLC })"); return CFG; };

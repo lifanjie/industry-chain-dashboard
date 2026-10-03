@@ -52,6 +52,37 @@ const r1 = v => (v == null || !isFinite(v)) ? null : Math.round(v * 10) / 10;
 const r2 = v => (v == null || !isFinite(v)) ? null : Math.round(v * 100) / 100;
 const fmt = x => (x == null ? "—" : (x > 0 ? "+" : "") + x.toFixed(2));
 const tOf = a => { const s = statsOf(a); return (s.n > 1 && s.std > 0) ? s.mean / (s.std / Math.sqrt(s.n)) : null; };
+/* ★ 判据 ③ 的**唯一算法**（与 `picks_promote.promotionCheck` 同一口径）：把日序列每 h 天取一个样本
+ * ⇒ 前瞻窗口互不重叠。h>1 时相邻日的 h 日前瞻高度重叠，日级 t 把 n 当成了独立样本数，
+ * 真正的独立读数只有 n/h 个 ⇒ **日级 t 系统性高估**（实测 h=20 留出段：日级 1.48 / 非重叠 −0.47，**反号**）。
+ * 入参是 `screenPortfolio` 的 `dailyHold[h]`（每项 `{i, v}`；纯数字数组也认）。 */
+const tIndepOf = (rows, h) => {
+  const arr = (rows || []).map(x => (x != null && typeof x === "object") ? x.v : x).filter(v => v != null && isFinite(v));
+  const no = []; for (let i = 0; i < arr.length; i += h) no.push(arr[i]);
+  const s = statsOf(no);
+  return { t: (s.n > 1 && s.std > 0) ? s.mean / (s.std / Math.sqrt(s.n)) : null,
+    n: s.n, windows: Math.floor(arr.length / h), mean: s.mean, sd: s.std };
+};
+/* ★ 逐项对拍：`dailyHold` 必须**就是** `rows[h].full` 那几格统计量所依据的那份序列 ——
+ * 否则判据 ③ 就成了"第二套口径"（本项目一贯拒绝的东西）。判据**逐列对应**（别拿不同列互比）：
+ *   日级均值 === `rows[h].full.mean` ∧ **日级** t === `rows[h].full.t` ∧ 天数 === `full.days`
+ *   ∧ `floor(天数/h)` === `full.indep`。
+ * ⚠ 2026-10-03 第一版就写错了：拿**非重叠** t（−0.47）去比 `full.t`（日级 1.48）⇒ **假红**。
+ *   非重叠 t 是**判据 ③ 的读数**、不是"出处对拍"的靶子；对拍只认同一列。
+ * 对不上 ⇒ **判失败**（不是警告）：宁可拒绝出结论，也不拿来源不明的序列当判据。 */
+function crossCheckArm(label, arm, h) {
+  const row = (arm && arm.rows) ? arm.rows.filter(r => r.h === h)[0] : null;
+  const vals = ((arm && arm.dailyHold && arm.dailyHold[h]) || [])
+    .map(x => (x != null && typeof x === "object") ? x.v : x).filter(v => v != null && isFinite(v));
+  const st = vals.length ? statsOf(vals) : null;
+  const tDay = (st && st.n > 1 && st.std > 0) ? st.mean / (st.std / Math.sqrt(st.n)) : null;
+  const ti = tIndepOf(arm && arm.dailyHold ? arm.dailyHold[h] : null, h);
+  const got = { days: vals.length, mean: r2(st ? st.mean : null), t: r2(tDay), indep: Math.floor(vals.length / h) };
+  const want = row ? { days: row.full.days, mean: row.full.mean, t: row.full.t, indep: row.full.indep } : null;
+  const ok = !!(want && got.days === want.days && got.mean === want.mean && got.t === want.t && got.indep === want.indep);
+  return { arm: label, h: h, ok: ok, dailyHold: got, reported: want, ti: ti,
+    why: ok ? null : (want == null ? "取不到 rows[h]" : "dailyHold 的**日级**逐列统计量与报出值不等（取整后仍不同）") };
+}
 /* bootstrap 95% 区间（配对差）：判据 ① 要求"区间不含 0"，所以这里必须真做，不许拿 t 代替。 */
 function boot95(a, iters, seed) {
   const n = a.length;
@@ -142,48 +173,57 @@ function stageCombo() {
   const W = COMBO.icWeights(byKey, { h: H, minEdge: PC.CFG.roundTripCostPct });
   const out = { stage: "combo", h: H, panelDays: D.length, trainDays: trainD.length, holdoutDays: holdD.length,
     cost: PC.CFG.roundTripCostPct, criteria: COMBO.PRE_REG, weights: W };
-  /* 对照臂 = 现行**等权**（不传 weights ⇒ 与数据包里那份逐字同一口径） */
-  const base = PC.screenPortfolio(ctx, { horizons: [H], days: { days: holdD } });
+  /* 对照臂 = 现行**等权**（不传 weights ⇒ 与数据包里那份逐字同一口径）。
+   * `holdFrom` = 留出段首日的**日序号** ⇒ `screenPortfolio` 顺带把留出段的逐日序列切好（判据③用）。 */
+  const holdFrom = holdD[0].i;
+  const base = PC.screenPortfolio(ctx, { horizons: [H], days: { days: holdD }, holdFrom: holdFrom });
   out.equalWeight = base.error ? base : { keys: base.keys.length, rows: base.rows };
   if (W.error) { out.verdict = "训练段没有合格分量 ⇒ 不构造加权合成（**不是**找不到更好的权重，是分量本身不过关）：" + W.error; return out; }
   const keys = Object.keys(W.weights);
   if (keys.length < 2) { out.verdict = "合格分量只有 " + keys.length + " 个（<2）⇒ 加权合成无意义，不评。"; return out; }
-  const wt = PC.screenPortfolio(ctx, { horizons: [H], weights: W.weights, keys: keys, days: { days: holdD } });
+  const wt = PC.screenPortfolio(ctx, { horizons: [H], weights: W.weights, keys: keys, days: { days: holdD }, holdFrom: holdFrom });
   if (wt.error) { out.error2 = wt.error; return out; }
   const bw = wt.rows[0], be = base.rows[0];
   const netW = bw.full.mean == null ? null : bw.full.mean - PC.CFG.roundTripCostPct;
   const netE = be.full.mean == null ? null : be.full.mean - PC.CFG.roundTripCostPct;
   out.weighted = { rows: wt.rows };
-  /* ⚠⚠ **判据 ③ 的已知缺口，读结论前必读**（2026-10-03 实测确认，本轮只如实标注、未改判据）：
-   *   预注册判据 ③ 是「**非重叠** |t| ≥ 2」（与 `CFG.PROMOTION.minTIndep` / `picks_panel.promotionCheck` 同口径），
-   *   但 `screenPortfolio` 返回的 `full.t` 是**日级** t —— h>1 时相邻日的 h 日前瞻高度重叠，独立读数只有
-   *   `days/h` 个 ⇒ **日级 t 系统性高估**。实测 h=20 的加权合成留出段：**日级 t 1.48 → 非重叠 t ≈ −0.47**
-   *   （用 `picks_panel.promotionCheck` 的同一套抽稀口径复算，`n=12`）⇒ **结论相反**。
-   *   ⇒ 所以下面那句"同时满足四条"**不等于晋级**：判据 ③ 在这里是**未计算**的，
-   *     真判据在 `promotionCheck`（单因子路径，唯一实现）与 `--stage=combo` 的后续补算里。
-   *   为什么不在这里再算一遍：那要复刻 `screenPortfolio` 内部的加权排序循环（`screenPortfolio` 不导出逐日序列），
-   *     本轮试过并要求两套口径逐项对拍 —— 对拍没降下来 ⇒ 按项目纪律**宁可标注缺口，也不要第二套口径**。 */
-  const TINDEP_UNKNOWN = "⚠ **判据③（非重叠 |t| ≥ " + PR.minTIndep + "）在本 stage 未计算**：这里只有**日级** t " +
-    fmt(bw.full.t) + "，而日级 t 会**系统性高估**（h>1 时相邻窗口重叠）。实测同口径复算 h=20 的加权合成留出段为 " +
-    "**非重叠 t ≈ −0.47（n=12）**，与日级 t 反号 ⇒ **本 stage 的「通过」不构成晋级**，" +
-    "真判据请走 `picks_panel.promotionCheck`（单因子路径的唯一实现）。";
+  /* ★★ 判据 ③（**非重叠** |t| ≥ 2）现在**真算**（2026-10-03 补上，此前只标注缺口）：
+   *   来源是 `screenPortfolio` 的 `dailyHold`（留出段逐日序列，由 `holdFrom` 切好）。
+   *   ⚠ 必须先用 `crossCheckArm` **逐项对拍**（dailyHold 的日级均值/日级 t 必须等于 `rows[h]` 报出的那两个数）：
+   *     对拍不过就说不出"这两套是同一个口径"，判据 ③ 也就不成立 ⇒ **判失败**，不发结论。
+   *   实测（h=20）：日级 t 1.48 / **非重叠 t −0.47（n=12）** ⇒ 这正是"日级 t 会给出相反结论"的现场。 */
+  const ccW = crossCheckArm("加权合成", wt, H), ccE = crossCheckArm("等权对照", base, H);
+  const crossCheck = { weighted: ccW, equal: ccE, allMatch: ccW.ok && ccE.ok };
+  const tiW = ccW.ti, tiE = ccE.ti;
+  const windowsOk = tiW.windows >= PR.minWindows;
+  const sigOk = tiW.t != null && Math.abs(tiW.t) >= PR.minTIndep;
   out.judged = {
     weightedNetHoldout: r2(netW), equalNetHoldout: r2(netE),
     diffNet: (netW == null || netE == null) ? null : r2(netW - netE),
-    windowsOk: bw.full.indep >= PR.minWindows, bothHalvesPositive: bw.bothPositive,
-    dailyT: bw.full.t, tIndepComputed: false,
+    windowsOk: windowsOk, bothHalvesPositive: bw.bothPositive,
+    dailyT: bw.full.t, tIndep: r2(tiW.t), tIndepN: tiW.n, tIndepEqual: r2(tiE.t), tIndepOk: sigOk,
+    tIndepThreshold: PR.minTIndep,
+    crossCheckOk: crossCheck.allMatch,
     beatsEqual: (netW != null && netE != null) ? netW > netE : null
   };
+  out.crossCheck = crossCheck;
   const J = out.judged;
-  const head = (J.weightedNetHoldout > 0 && J.windowsOk && J.bothHalvesPositive && J.beatsEqual)
-    ? "★ 加权合成在**留出段**满足判据 ①②④⑤四条（**判据③未计算**）⇒ 只到「值得用 promotionCheck 复核」这一步，"
+  /* 对拍不过 ⇒ 判失败（不发"通过"），并把两边的数都摊开给人看 */
+  const head = !crossCheck.allMatch
+    ? "✗ **口径对拍失败**（`dailyHold` 的逐日统计量 ≠ `screenPortfolio` 报出的 ⇒ 判据③依据的序列来源不明，**不发言**）：" +
+      JSON.stringify({ 加权: ccW, 等权: ccE })
+    : (J.weightedNetHoldout > 0 && J.windowsOk && J.bothHalvesPositive && J.tIndepOk && J.beatsEqual)
+    ? "★ 加权合成在**留出段**同时满足五条（判据③按**非重叠** t = " + fmt(J.tIndep) + "，n=" + J.tIndepN + "）" +
+      " ⇒ 可进入「要不要进数据包」的人工裁决（**本工具不改任何默认**）。"
     : "不通过：" + [
       J.weightedNetHoldout > 0 ? null : "留出段净超额 " + fmt(J.weightedNetHoldout) + "% ≤ 0",
-      J.windowsOk ? null : "非重叠窗口 " + bw.full.indep + " < " + PR.minWindows,
+      J.windowsOk ? null : "留出段非重叠窗口 " + tiW.windows + " < " + PR.minWindows,
       J.bothHalvesPositive ? null : "留出段两半段未同为正",
+      J.tIndepOk ? null : "留出段**非重叠** |t| " + fmt(J.tIndep) + " < " + PR.minTIndep +
+        "（日级 t " + fmt(J.dailyT) + " 是**高估**，不作判据；等权对照非重叠 t " + fmt(J.tIndepEqual) + "）",
       J.beatsEqual ? null : "没有优于等权对照（" + fmt(J.diffNet) + "pp）"
     ].filter(Boolean).join("；") + " ⇒ 按预注册判据 **不采纳**，等权合成一行不改。";
-  out.verdict = (head + " " + TINDEP_UNKNOWN);
+  out.verdict = head;
   return out;
 }
 
@@ -218,6 +258,19 @@ if (stage === "cost") {
   console.log("  被挡下的分量 " + (res.weights.skipped || []).length + " 个（方向错/反号/不显著/盖不住成本）");
   if (res.equalWeight && res.equalWeight.rows) console.log("\n等权对照（留出段）：" + JSON.stringify(res.equalWeight.rows[0]));
   if (res.weighted && res.weighted.rows) console.log("加权合成（留出段）：" + JSON.stringify(res.weighted.rows[0]));
+  if (res.crossCheck) {
+    const c = res.crossCheck;
+    console.log("\n★ 判据 ③（非重叠 |t| ≥ " + (res.judged ? res.judged.tIndepThreshold : 2) +
+      "）的**对拍**（不通过就判失败、不发言）：");
+    [c.weighted, c.equal].forEach(x => console.log("  " + x.arm.padEnd(10) +
+      "dailyHold 天数 " + String(x.dailyHold.days).padStart(4) + " / 报出 " + String(x.reported ? x.reported.days : "—").padStart(4) +
+      " · 日级均值 " + fmt(x.dailyHold.mean) + " / " + fmt(x.reported ? x.reported.mean : null) +
+      " · 日级 t " + fmt(x.dailyHold.t) + " / " + fmt(x.reported ? x.reported.t : null) +
+      "  ⇒ " + (x.ok ? "一致" : "**不一致： " + x.why + "**")));
+    if (res.judged) console.log("  判据 ③ 读数：加权 **非重叠 t " + fmt(res.judged.tIndep) + "（n=" + res.judged.tIndepN + "）**" +
+      " · 等权非重叠 t " + fmt(res.judged.tIndepEqual) +
+      " · 日级 t（高估，仅披露）" + fmt(res.judged.dailyT));
+  }
   console.log("\n判据：" + res.criteria.criteria);
   console.log("结论：" + res.verdict);
 }

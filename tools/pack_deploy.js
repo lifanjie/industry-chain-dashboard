@@ -185,6 +185,10 @@ const BACKEND = [
    *   require 它们，与 `gate_candidates.js` / `exec_eval.js` 同一处置 —— 由 `tools/formulas_eval.js` 调用
    *   （`tools/` 不进部署包）。判据：`node tools/pack_deploy.js --check` 不再提示"未登记进 BACKEND"。 */
   "src/core/formulas_ext.js",
+  /* ★ 2026-10-03：`picks_toprows.js`（按合成分取当日 top-N 的唯一实现）与 `picks_promote.js`
+   *   （晋级检验，原在 `picks_panel` 里）—— 两个都是**生产路径**上的（`picks_panel` 顶层 require
+   *   前者、并转发后者的 `promotionCheck`），少了它收盘链的 picks 步骤就 MODULE_NOT_FOUND。 */
+  "src/core/picks_toprows.js", "src/core/picks_promote.js",
   /* 收盘链**一键 CLI**：顺序、依赖、产物的唯一来源（server.js 的 doXxx 调用列表由测试与它比对）。
    * 随包的理由：服务器上补跑一次收盘链（换机/重启/漏了一天）过去只能凭记忆按顺序敲十条命令，
    * 顺序错了不报错、只静默产出错数据。 */
