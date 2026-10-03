@@ -31,6 +31,8 @@
 #   test_picks_split  P2 拆出的 9 个 core 模块的接线自检（导出面 / 别名同源 / init 守卫，< 1s）
 #   test_picks_frozen **固定向量**：合成面板（5 日 × 20 行）→ 已知逐日序列与整段统计（零生成数据依赖，< 1s）
 #                     补的是"出处对拍对不出『两处一起漂』"那条缺口（2026-10-03）
+#   test_picks_promote_frozen **固定向量**：合成面板 + 受控四关 → 冻结 promotionCheck 输出（同上，< 1s）
+#                     补的是"picks_promote 拆出时只验过逐数一致、没有合成输入→冻结输出向量"那条缺口
 #   test_loop        Loop Engineering 的观测/诊断/计划/白名单（离线、< 1s）
 #   test_loop_round 环路**整轮编排**安全不变量：虚拟仓库注入（A1/A2/A3/A5/A7/A11/A13/A14 + N103 回滚没成功也置 needsHuman）（< 1s）
 #   test_loop_safety 环路**跨层安全不变量**：git 事务 / 验证阶梯 / 整轮编排 / 退出码契约（< 1s）
@@ -121,6 +123,7 @@ run "待人工清单形态"  node test/test_loop_manual_cli.js
   run "AI 接口套件"     node test/test_ai.js
   run "拆分接线套件"    node test/test_picks_split.js
   run "选股固定向量"    node test/test_picks_frozen.js
+  run "晋级固定向量"    node test/test_picks_promote_frozen.js
   run "徽章时机守卫"    node test/test_badge_clock.js
   run "资金流体检"      node test/test_flow_health.js
   run "侧别告警套件"    node test/test_alerts_side.js

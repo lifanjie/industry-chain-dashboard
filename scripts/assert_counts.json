@@ -1,7 +1,7 @@
 {
   "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
-  "updatedAt": "2026-10-03T12:13:02",
-  "reason": "复跑确认：无低值、退出码原因",
+  "updatedAt": "2026-10-03T12:37:46",
+  "reason": "N390：test_picks_promote_frozen.js 首次入基线（13 项，promotionCheck 的固定向量）",
   "counts": {
     "test/test_dashboard.js": 542,
     "test/test_backtest.js": 39,
@@ -35,6 +35,7 @@
     "test/test_ai.js": 87,
     "test/test_picks_split.js": 88,
     "test/test_picks_frozen.js": 9,
+    "test/test_picks_promote_frozen.js": 13,
     "test/test_badge_clock.js": 109,
     "test/test_flow_health.js": 13,
     "test/test_alerts_side.js": 64,
