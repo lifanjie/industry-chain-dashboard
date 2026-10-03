@@ -256,6 +256,15 @@ chk("⑤ 同一链内没有重复代码（跨链复用允许 —— 那是既有
     miss.length ? "取不到的：" + miss.join(", ")
       : "character=" + String(out.character.gen).slice(0, 10) + " · bars.codes=" + out.bars.codes
         + " · events=" + String(out.events.gen).slice(0, 10) + " · index=" + String(out.index.gen).slice(0, 10));
+
+  /* ⑩b ★ 2026-10-04 首读**活** `/api/health` 时钉下的一件事：**离线复刻 ≠ 线上状态**。
+   *   实测（活服务）：`character.gen = null` —— 因为它跑的是**修 N400 之前的代码**；而上面 ⑩ 用**当前源码**
+   *   复刻得到的是真时间。两者都对，只是**不是同一份代码**。
+   *   ⇒ 这条判据的意义：把"源码侧的期望值"记下来；活服务什么时候跟上要**另看** `npm run loop:dry` 的
+   *   「服务 **旧代码**（N 个源码文件比它新）」/ `--allow-restart`。⚠ 服务端代码改动**必须重启**才生效
+   *   （静态数据是按请求读盘的，所以只改 `data/` 不需要重启 —— 那个结论见 roadmap §六百〇八）。 */
+  chk("⑩b 记录「源码侧期望」：⑩ 读到的 `character.gen` 非空（活服务若仍为 null ⇒ 那是**没重启**，不是判据坏了）",
+    !!(out.character && out.character.gen), "源码侧 character.gen=" + String((out.character || {}).gen).slice(0, 19));
 })();
 
 console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项：" + chains.length + " 条链 / " + all.length + " 条条目 / " + segTotal + " 个段）"));
