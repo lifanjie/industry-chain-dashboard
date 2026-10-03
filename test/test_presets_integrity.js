@@ -198,6 +198,78 @@ chk("⑤ 同一链内没有重复代码（跨链复用允许 —— 那是既有
   const detects = !/pool:\s*\(typeof\s+j\.pool[\s\S]{0,90}?:\s*j\.count/.test(stripped);
   chk("⑨d ★ 守卫不许空转（负向）：抹掉 `pool` 透传后，同一判据必须判「没透传」",
     detects, detects ? "抹掉后判据确实报负（与线上真实缺陷同形）" : "**判据恒真** ⇒ 它守不住任何东西");
+
+  /* ★ ⑨e 2026-10-04：把**整条接线**钉住 —— 不是只钉 `pool` 一个字段。
+   *   来历：`pool`（N401）与 `character.gen`（N400）**是同一个缺陷形态**：`assess` 读一个字段，
+   *   `server.js` 组装 `out` 时从来没给过 ⇒ 判据恒假、**看起来永远"正常"**。
+   *   两天内连出两次 ⇒ 值得一条覆盖面的判据：**`assess` 每个读点都必须真的喂到**（不是只钉一个）。
+   *   判据做法：静态扫 `snapshot_health.js` 的读点字段名，逐个在 `server.js` 组装 `out` 的那段源码里找；
+   *   找不到就说出来（并列出名字），找到了才算过。⚠ 白名单是**给了理由的例外**，不是"找不到就加进去"。 */
+  const healthSrc = fs.readFileSync(path.join(DIR, "src", "core", "snapshot_health.js"), "utf8");
+  /* 只保留"顶层字段"（`h.x` / `s.x` 分别归到 character 段与 snapshot 段），嵌套名归并到顶层 */
+  const readTops = new Set();
+  healthSrc.split("\n").filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).forEach(l => {
+    let mm;
+    const r1 = /\bh\.([A-Za-z_$][\w$]*)/g;
+    while ((mm = r1.exec(l))) readTops.add(mm[1]);
+    const r2 = /\bs\.([A-Za-z_$][\w$]*)/g;
+    while ((mm = r2.exec(l))) readTops.add("snapshot:" + mm[1]);
+  });
+  /* 合法例外（每条都要有理由）：都不是"server.js 从没给过"的字段 —— 白名单**本身也要被检查**
+   *   （见下面的反向判据），否则它就成了"找不到就加进去"的黑洞。 */
+  const NOT_FROM_SERVER = new Set(["serverOk", "now", "tradeTime", "session", "upstream", "lastError", "failList",
+    "history", "chain", "sidePush", "picks", "leftside", "flowState", "level", "headline", "items"]);
+  const cand = [...readTops].filter(f => !f.startsWith("snapshot:") && !NOT_FROM_SERVER.has(f));
+  /* ⚠ 段边界要**精确**：原来我截"起点后 20000 字符"，而健康段实测 ~10000 字符 ⇒
+   *   会把**后面的路由**（`/api/side-history` / `/api/ai` …）也算进去，字段名只要在别处出现过就"算喂过"（假阳）。
+   *   真实边界 = 健康段起点之后**同缩进的下一个 `if (p === …)`**（实测 `/api/health` 在 814 行、下一个在 979 行）。 */
+  const healthStart = srv.indexOf('if (p === "/api/health")');
+  const rel = srv.slice(healthStart + 1).search(/\n\s{2,8}if \(p === "/);
+  const healthEnd = rel >= 0 ? healthStart + 1 + rel : srv.length;
+  const healthSeg = srv.slice(healthStart, healthEnd);
+  const unfed = cand.filter(f => !new RegExp("\\b" + f + "\\b").test(healthSeg));
+  chk("⑨e ★ 覆盖面：`snapshot_health` 读到的**每个**顶层段名都在 `/api/health` 段内出现过（防「判据读一个从没喂过的字段」这类死代码）",
+    unfed.length === 0 && cand.length >= 4, "扫了 " + cand.length + " 个段名（段长 " + healthSeg.length + " 字符）· 没喂到的：" + (unfed.join(", ") || "无 ✓"));
+  /* ⑨e2 ★★ 两个**正实缺陷**的靶子必须被认出（这两条才是真有判别力的部分）：
+   *   ① `snapshot.pool`：`assess` 读 `s.pool`，快照段里必须有 `pool:` 的**赋值**（N401 的形态）；
+   *   ② `character.gen`：段内必须有 `out.character =`（N400 的形态）。
+   *   ⚠ 匹配要按**赋值形态**、且**排除反引号里的提及**：我上一轮在 `server.js` 里写的说明注释含 `` `pool` `` 这个词，
+   *   用裸 `\bpool\b` 判会把**注释**当成"喂过了" ⇒ 抹掉赋值也照样"通过"（我第一版就是这样假绿的，实测抓出）。
+   *   `s.replace` 是 `s = s.replace(" ", "T")` 的 **String 方法**，不是 payload 字段，明确排除。 */
+  const snapReads = ["ageSec", "blocked", "blockedUntil", "count", "fallbackCount", "mergedFromPrev", "pool", "source", "ts"];
+  /* ⚠ 快照字段必须**只在 `out.snapshot = { … }` 这个对象字面量里**查：`pool` 在段内别处**合法地**也出现
+   *   （history 数组的 `pool: pool`、`H.assess(out…)` 的传参）⇒ 用"段内含 `pool:`"分辨不出抹没抹掉。 */
+  const snapBlock = (seg) => {
+    const i = seg.indexOf("out.snapshot = {");
+    if (i < 0) return "";
+    let d = 0, k = seg.indexOf("{", i);
+    for (let j = k; j < seg.length; j++) {
+      if (seg[j] === "{") d++;
+      else if (seg[j] === "}") { d--; if (d === 0) return seg.slice(k, j + 1); }
+    }
+    return seg.slice(k);
+  };
+  const assignOf = (blk, name) => new RegExp("(^|[^`\\w])" + name + "\\s*:").test(blk.replace(/`[^`]*`/g, ""));
+  const probe = (src) => {
+    const s = src.indexOf('if (p === "/api/health")');
+    const r = src.slice(s + 1).search(/\n\s{2,8}if \(p === "/);
+    const seg = src.slice(s, r >= 0 ? s + 1 + r : src.length);
+    const blk = snapBlock(seg);
+    return {
+      snap: snapReads.filter(f => !assignOf(blk, f)),
+      char: !/out\.character\s*=/.test(seg),
+      ghost: !assignOf(blk, "thisFieldIsNeverFed"),
+      blkLen: blk.length,
+    };
+  };
+  const killPool = probe(srv.replace(/pool:\s*\(typeof j\.pool[\s\S]{0,90}?:\s*j\.count,/, "/* gone */"));
+  const killChar = probe(srv.replace(/out\.character\s*=[\s\S]{0,220}?;\n/, "/* gone */\n"));
+  const base = probe(srv);
+  chk("⑨e2 ★★ 两条真靶子必须被判负（抹掉 `pool:` 赋值 ⇒ 认得出；抹掉 `out.character =` ⇒ 认得出；造字段 ⇒ 判负），且源码原样必须**全过**",
+    base.snap.length === 0 && !base.char && base.ghost &&
+    killPool.snap.indexOf("pool") >= 0 && killChar.char,
+    "源码原样：快照缺 " + (base.snap.join(",") || "无") + " · 抹 `pool` 后认出=" + (killPool.snap.indexOf("pool") >= 0)
+      + " · 抹 `character` 后认出=" + killChar.char + " · 造字段判负=" + base.ghost);
 })();
 
 /* ── ⑪ 带"池规模"字段的产物都必须**用现池**重生成 ───────────────────────────────
