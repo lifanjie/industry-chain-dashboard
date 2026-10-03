@@ -19,6 +19,7 @@ const path = require("path");
 
 const DIR = DATA;   /* 工程化 P4：DIR 的语义是「数据/台账目录」；代码一律走 require 相对路径 */
 const sinaFlow = require("../shared/sina_flow.js");   /* 新浪日级资金流的唯一实现（URL 参数/取数/缓存） */
+const PrevRead = require("./snapshot_prev_read.js");   /* ★ 读「上一份快照」的唯一实现（三态 + 损坏时存证） */
 const backoff = require("../shared/upstream_backoff.js");   /* 上游限流「止损 + 指数退避」的唯一实现 */
 const sched = require("./snapshot_schedule.js");   /* ★ N287：「该不该自动快照一次」的唯一实现（含**收盘后补一次**） */
 const TD = require("../shared/trading_days.js");   /* ★ 「今天是不是交易日/现在是否该抓行情」的唯一判定（含法定节假日） */
@@ -438,10 +439,9 @@ function saveResult(snap, dir, keep, opts) {
     if (failed && failed.length) fs.writeFileSync(path.join(outDir, "snapshot_fail.txt"), failed.join("\n"));
     return { path: errPath, saved: false, reason: "zero-success-protected" };
   }
-
-  // 保护2：本次抓取不完整时，用上一个快照补全缺失标的（仅同一交易日内合并，避免混入过期价格）
-  let prev = null;
-  try { prev = JSON.parse(fs.readFileSync(latestPath, "utf8")); } catch (e) { prev = null; }
+  /* 保护2：本次抓取不完整时用上一份补全（仅同一交易日）。★ 读上一份的**三态与留证**见 `snapshot_prev_read.js` 文件头。 */
+  const _r = PrevRead.read(latestPath), prev = _r.prev;
+  if (_r.mode === "unreadable") { PrevRead.preserve(latestPath, _r.raw); store.$corruptPrev = _r.mode; console.log("[快照] ⚠ " + PrevRead.why(_r.mode, store.count)); }
   if (prev && prev.stocks) {
     const prevN = Object.keys(prev.stocks).length;
     const sameDay = String(prev.ts || "").slice(0, 10) === String(store.ts || "").slice(0, 10);

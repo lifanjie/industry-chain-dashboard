@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-03T20:38:53",
-  "reason": "N401：test_presets_integrity.js 新增 ⑪/⑪b（产物自报池规模必须跟上现池，部分补跑不许静默混用）",
+  "updatedAt": "2026-10-03T21:10:42",
+  "reason": "N403：新增 snapshot_prev_read.js（读上一份快照的三态+留证，修静默丢数据）+ test_snapshot_prev_read.js（6 项），并同步 AGENTS.md 模块数 127→128",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -97,6 +97,7 @@
       "node test/test_futures.js",
       "node test/test_ai.js",
       "node test/test_selftest_wiring.js",
+      "node test/test_snapshot_prev_read.js",
       "node test/test_presets_integrity.js",
       "node test/test_picks_split.js",
       "node test/test_picks_frozen.js",
@@ -147,6 +148,7 @@
       "node test/test_futures.js",
       "node test/test_ai.js",
       "node test/test_selftest_wiring.js",
+      "node test/test_snapshot_prev_read.js",
       "node test/test_presets_integrity.js",
       "node test/test_picks_split.js",
       "node test/test_picks_frozen.js",
@@ -212,6 +214,7 @@
       "test_selftest_wiring.js": 7,
       "test_sina_flow.js": 28,
       "test_snapshot_backoff.js": 43,
+      "test_snapshot_prev_read.js": 7,
       "test_split_modules.js": 37
     },
     "lintKnobs": {

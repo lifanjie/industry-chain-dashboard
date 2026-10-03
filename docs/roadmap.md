@@ -583,3 +583,73 @@
 且它已被**固定向量 + 真实喂入**两路覆盖（§六百〇七 的 ⑨ 系列 + `test_dashboard` 8d）。
 
 **门禁**：`npm run check` **exit 0**（本轮无代码改动，只有本页记录）· 约束门 ✓ · lint 6 条全绿。
+
+---
+
+## §六百一十 抓到一个**静默丢数据**的真缺陷：上一份快照读不出来时，连备份都不写（2026-10-04）
+
+**换手法的一轮**。前两轮用"生产者↔消费者契约核对"、第五轮零发现，说明那条路在这仓接近收敛。
+本轮转向"**被静默吞掉的失败**"：先做了一次全 `src/` 的 `catch` 分类普查（**空 catch 0 处**、
+`silentDefault 96 处**、带日志/rethrow 的其余），再收敛到"生产数据路径上、`catch` 里把字段置空"（56 处，
+其中 11 处字段名也出现在 health/server 源码里）。逐条看下去大多是**有意兜底**（`req_body` 的坏 JSON
+其实是**响亮**的 `fail(400,"bad json")`），但 `snapshot_core.saveResult` 那处是**真的**。
+
+### 缺陷与实证
+
+`snapshot_core.js` 的「保护2」（用上一份快照补全本轮缺失标的）原来是：
+
+```js
+let prev = null;
+try { prev = JSON.parse(fs.readFileSync(latestPath, "utf8")); } catch (e) { prev = null; }
+if (prev && prev.stocks) { …合并…; fs.writeFileSync("market_prev.json", …备份…); }
+```
+
+它把「**上一份存在但读不出来**」（半写 / 截断 / 磁盘错误）与「本来就没有上一份」**一视同仁**。
+**构造实验**（上一份 800 只、本次只抓到 5 只）：
+
+| 场景 | 结果 |
+|---|---|
+| A) 上一份**完好** | 合并成 **804 只**、`merged:799`、**写了 `market_prev.json`** ✓ |
+| **B) 上一份截断** | **只剩 5 只**、`merged:0`、**备份也没写**、**无任何痕迹** |
+
+⇒ 这**正是 09-23 那次「792 只被盖成 5 只」的形态**（代码注释里就记着那次事故）——
+当年只修了「文件**完好**但本次不完整」那条路，**读不出来**这条路没接上；而且读不出来时连
+「备份上一份」也一起跳过，于是**唯一可回滚的来源**也丢了。
+
+### 修法（按项目自己的纪律做，没硬塞进热点文件）
+
+`snapshot_core.js` 贴死长度棘轮（584+5），硬加会超限 ⇒ 按"热点文件只许**拆分**"的纪律，把"读上一份"
+收口成新模块 **`src/server/snapshot_prev_read.js`**（54 行，文件头写全来历）：
+
+- `read(path)` → `{ prev, mode }`，`mode ∈ "ok" | "missing" | "unreadable"` —— **把三态分开**；
+- `preserve(path, raw, stamp)` → 损坏时把原文写成 `.corrupt-<ts>`（**不删原文**，内容还在、可人工救回）；
+  这条沿用 `ledger_file.js` 对 `alerts_log.json` / `sessions.json` 的同一形态（"坏数据必须留下 `.corrupt-` 副本"）；
+- `why(mode, count)` → 措辞只有一处（`unreadable` 与 `missing` **必须不同**）。
+
+`snapshot_core.js` 只留一行指针注释 + 两行调用，**净增 1 行**（拆出去 6 行、加回 7 行），长度门过。
+
+### 实证（同一个探针，修前 vs 修后）
+
+修后场景 B：**① 醒目警告**（`[快照] ⚠ 上一份 market_latest.json **读不出来**（原文已改名存证）⇒
+本次无法合并旧数据，写入的 5 只会更少，不是「本来就这么多」`）· **② 快照里带
+`$corruptPrev:"unreadable"`**（供健康面看见）· **③ `market_latest.json.corrupt-<ts>` 落盘存证**。
+场景 A/C 行为不变。
+
+**新增套件** `test/test_snapshot_prev_read.js`（**6 项，纯函数 + 临时目录，零网络**）：
+三态各一条 · 留证内容**逐字节一致**且原文不动 · `why()` 两模式措辞不同、`ok` 为空串 ·
+**反空转**（`preserve(null)` 不许凭空造 `.corrupt-` 文件）。
+
+### 附带修掉的三处文档数字漂移（都是门禁按设计抓到的）
+
+1. **`AGENTS.md` 模块数 127 → 128**（新增一个 src 模块）；
+2. **`requires` claim 291/541 → 296/543** —— ⚠ 这 5 个文件的增量是**本会话历轮累积的**
+   （`test_presets_integrity` · `test_selftest_wiring` · `tools/pool_scan` · 本轮的 `snapshot_prev_read` …），
+   **直到本轮才越过 ±4 带宽** ⇒ 门禁按设计生效，不是本轮的错；
+3. **打包器 `BACKEND` 清单补登记 `snapshot_prev_read.js`** —— 打包器其实**已自动并入**（闭包 83 个），
+   但清单没登记导致"闭包数下界"判据红；补登记后 `--check` 全绿。
+
+**登记**：`package.json` 的 `check` + `test:all`（`check` 里 test 套件 **46** 个）· `deploy/ci.sh` 的
+`run "读上一份快照"` + 抬头点名 · 断言站点基线 · `tools/pack_deploy.js` 的 `BACKEND`。
+
+**门禁**：`npm run check` **exit 0** · 约束门 ✓ · lint 6 条全绿（`snapshot_core.js` 590/589+5）·
+`test_snapshot_prev_read` **6 项** · `pack_deploy --check` ✓（前端 38 / 后端闭包 83）。
