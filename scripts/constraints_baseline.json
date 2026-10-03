@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-03T19:39:25",
-  "reason": "N397：test_presets_integrity.js 新增 ⑧/⑧b（接 tools/pool_scan.js 的 selftest 与require",
+  "updatedAt": "2026-10-03T19:59:11",
+  "reason": "N399：新增 test/test_selftest_wiring.js（模块自证接线判据 5 项，含反空转负向用例）并入 check/ci",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -96,6 +96,7 @@
       "node test/test_cyq.js",
       "node test/test_futures.js",
       "node test/test_ai.js",
+      "node test/test_selftest_wiring.js",
       "node test/test_presets_integrity.js",
       "node test/test_picks_split.js",
       "node test/test_picks_frozen.js",
@@ -145,6 +146,7 @@
       "node test/test_cyq.js",
       "node test/test_futures.js",
       "node test/test_ai.js",
+      "node test/test_selftest_wiring.js",
       "node test/test_presets_integrity.js",
       "node test/test_picks_split.js",
       "node test/test_picks_frozen.js",
@@ -207,6 +209,7 @@
       "test_push_ui.js": 5,
       "test_render_diff.js": 43,
       "test_sectors_verify.js": 60,
+      "test_selftest_wiring.js": 7,
       "test_sina_flow.js": 28,
       "test_snapshot_backoff.js": 43,
       "test_split_modules.js": 37
