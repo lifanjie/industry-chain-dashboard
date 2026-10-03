@@ -140,5 +140,27 @@ chk("⑤ 同一链内没有重复代码（跨链复用允许 —— 那是既有
   })();
 })();
 
+/* ── ⑧ 工具自证：`tools/pool_scan.js` 的三处"错过一次"的逻辑 ────────────────────
+ * 为什么接在这里：那是**补池工具**（用它扫出池外候选），与本套件同属"池相关"。
+ *   ① `allCodes()` 段位枚举（第一版漏了深主板 001/002/003 ⇒ 只拿到 2448 只，靠完整性闸门拦下）；
+ *   ② `sym()` 交易所前缀（北交所 `920` **踩过两次**）；
+ *   ③ `isAlive`/`isStaleName`（6 只退市/残留代码带着巨大"20 日涨幅"混进候选）。
+ * ⚠ 2026-10-04 实测：加 `selftest()` 时发现 **`require` 该工具会立刻触发整个全市场网络扫描**
+ *   （280 批报价 + 几千次日线）⇒ `pool_scan.js` 补了 `require.main === module` 真入口守卫；
+ *   下面这条顺带**钉住"require 无副作用"**（否则本套件会变成一次联网扫描）。 */
+(function () {
+  const t0 = Date.now();
+  let T = null, err = null;
+  try { T = require(path.join(DIR, "tools", "pool_scan.js")); } catch (e) { err = e; }
+  const ms = Date.now() - t0;
+  if (err) { chk("⑧ `tools/pool_scan.js` 可 require", false, "抛异常：" + err.message.slice(0, 90)); return; }
+  chk("⑧ `tools/pool_scan.js` 可 require 且**无副作用**（真入口守卫：require 不许联网扫描）",
+    ms < 500 && typeof T.selftest === "function", "耗时 " + ms + "ms（> 500ms 说明它在 require 时就联网了）");
+  const cs = T.selftest();
+  const bad = cs.filter(c => !c[1]);
+  chk("⑧b 补池工具自证（" + cs.length + " 项：段位枚举 / 交易所前缀 / 陈旧代码判据）",
+    bad.length === 0, bad.length ? bad.map(c => c[0]).join("；") : "全过");
+})();
+
 console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项：" + chains.length + " 条链 / " + all.length + " 条条目 / " + segTotal + " 个段）"));
 process.exit(fail ? 1 : 0);

@@ -193,7 +193,84 @@ async function txReturns(code, log) {
   return { ok: true, ret20: (last / c20 - 1) * 100, ret60: c60 ? (last / c60 - 1) * 100 : null, bars: n };
 }
 
-(async () => {
+/* ★ 陈旧代码判据（模块层，供 `selftest()` 直接测）：报价串 `f[30]` 是**报价时间戳**。
+ *   在用的标的是当日 `16:1x`（或盘中正常时段），而**已退市/长期停牌的残留记录**是 `09:00~09:10`
+ *   且涨跌幅恒 `0.00%`。2026-10-03 实测抓出 6 只（`000562 宏源证券`（已退市）· `600205 S山东铝` ·
+ *   `600296 S兰铝` · `601299 中国北车`（已合并）· `600832 东方明珠`（已变更）· `000549 S湘火炬`）
+ *   —— 它们**会带着巨大的"20 日涨幅"混进候选**，只按 `ST/退` 过滤是拦不住的。 */
+const ST_NAME_RE = /ST|退/i;
+const S_NAME_RE = /^S[A-Z\u4e00-\u9fa5]/;
+const isStaleName = nm => ST_NAME_RE.test(String(nm || "")) || S_NAME_RE.test(String(nm || ""));
+const isAlive = f => {
+  const ts = String((f || [])[30] || "");                 // 例 20260930161457
+  if (ts.length >= 12) {
+    const hh = Number(ts.slice(8, 10)), mm = Number(ts.slice(10, 12));
+    if (hh < 9 || (hh === 9 && mm < 15)) return false;    // 09:15 之前 ⇒ 不是当日有效报价
+  }
+  const pct = Number((f || [])[32]);
+  return isFinite(pct) && !(f[3] !== "" && Number(f[3]) > 0 && pct === 0 && Number(f[4]) === Number(f[3]));
+};
+
+/* 自证（`test/test_picks_split.js` 会调）：**三处"错过一次"的逻辑**的固定向量，零联网、< 1s。
+ *   ① `allCodes()` 段位枚举（第一版漏了深主板 001/002/003 ⇒ 只拿到 2448 只，靠完整性闸门拦下）；
+ *   ② `sym()` 交易所前缀（北交所 `920` **踩过两次**：先写 `sh`、再写成"`920` 但排在 `^(6|9)` 之后"）；
+ *   ③ `isAlive` / `isStaleName`（6 只退市/残留代码带着巨大涨幅混进候选，只按 ST/退 拦不住）。 */
+function selftest() {
+  const cases = [];
+  const mk = (o) => {
+    const f = new Array(61).fill("");
+    f[1] = o.name == null ? "某某" : o.name;
+    f[3] = o.price == null ? "10.00" : String(o.price);
+    f[4] = o.prev == null ? "10.00" : String(o.prev);
+    f[30] = o.ts == null ? "20261003161457" : o.ts;
+    f[32] = o.pct == null ? "1.00" : String(o.pct);
+    f[44] = "50"; f[45] = "60";
+    return f;
+  };
+  /* ① 代码段枚举 */
+  const codes = allCodes();
+  cases.push(["allCodes 非空且都是 6 位数字", codes.length > 0 && codes.every(c => /^\d{6}$/.test(c)), codes.length + " 个"]);
+  cases.push(["allCodes 无重复（不把同一代码枚举两遍白花请求）", new Set(codes).size === codes.length, "唯一 " + new Set(codes).size]);
+  const pre = new Set(codes.map(c => c.slice(0, 3)));
+  cases.push(["★ 覆盖各市场前三位（沪主板/科创/深主板/创业板/北交所都在）",
+    ["600", "601", "688", "000", "001", "002", "003", "300", "301", "920"].every(x => pre.has(x)),
+    [...pre].sort().join(",")]);
+  cases.push(["★ 深主板 001/002/003 必须在（第一版就漏在这里 ⇒ 只拿到 2448 只，被完整性闸门拦下）",
+    ["001", "002", "003"].every(x => pre.has(x)), "深主板段 " + ["000", "001", "002", "003"].filter(x => pre.has(x)).join("/")]);
+  /* ② 交易所前缀（北交所 920 必须排在最前） */
+  cases.push(["sym: 沪市 6 开头 ⇒ sh", sym("600000") === "sh600000" && sym("601988") === "sh601988"]);
+  cases.push(["sym: 深市 0/3 开头 ⇒ sz", sym("000001") === "sz000001" && sym("300750") === "sz300750"]);
+  cases.push(["★ sym: 北交所 920 ⇒ bj（**踩过两次**：先写成 sh、再写成排在 ^(6|9) 之后）",
+    sym("920961") === "bj920961" && sym("920819") === "bj920819", sym("920961")]);
+  cases.push(["sym: 北交所 4xx/8xx ⇒ bj", sym("430047") === "bj430047" && sym("831010") === "bj831010"]);
+  /* ③ 陈旧代码 / ST 名 */
+  cases.push(["isAlive: 当日 16:1x 正常报价 ⇒ 活", isAlive(mk({})) === true]);
+  cases.push(["★ isAlive: 时间戳 09:00~09:10 ⇒ **死**（那 6 只残留记录的形态）",
+    isAlive(mk({ ts: "20260930091000", pct: "0.00" })) === false &&
+    isAlive(mk({ ts: "20260930090000", pct: "0.00" })) === false]);
+  cases.push(["★ isAlive: 09:14 仍算死、09:30 起算活（边界只许在这个方向）",
+    isAlive(mk({ ts: "20260930091400", pct: "0.00" })) === false &&
+    isAlive(mk({ ts: "20260930093000", pct: "1.20" })) === true]);
+  cases.push(["★ isAlive: 有价但涨跌幅恒 0 且现价=昨收 ⇒ 死（长期停牌的另一形态）",
+    isAlive(mk({ price: 25.41, prev: 25.41, pct: "0.00" })) === false]);
+  cases.push(["isAlive: 涨跌幅非 0 ⇒ 活（不把盘中边缘情况误判成退市）",
+    isAlive(mk({ price: 10, prev: 10, pct: "0.01" })) === true]);
+  cases.push(["isStaleName: ST/*ST/退 命中", isStaleName("*ST亿晶") && isStaleName("ST信源") && isStaleName("某某退")]);
+  cases.push(["★ isStaleName: `S` 开头的未股改残留命中（S山东铝 / S兰铝 / S湘火炬）",
+    isStaleName("S山东铝") && isStaleName("S兰铝") && isStaleName("S湘火炬")]);
+  cases.push(["isStaleName: 正常名不命中（不误杀）",
+    !isStaleName("斯菱智驱") && !isStaleName("近岸蛋白") && !isStaleName("绿的谐波") && !isStaleName("双林股份")]);
+  cases.push(["空/undefined 名字不抛且不算陈旧",
+    isStaleName("") === false && isStaleName(null) === false && isStaleName(undefined) === false]);
+  return cases;
+}
+
+/* ★ 真入口守卫：**只有直接运行才扫描**。
+ *   ⚠ 这一条是实测踩出来的：本轮给本文件加 `selftest()` 后，`require("…/pool_scan.js")`
+ *     会**立刻触发整个全市场网络扫描**（280 批报价 + 几千次日线）—— 一个只想跑自证的探针
+ *     把它全跑了。工具被 `require` 时必须只导出、不产生副作用。 */
+if (require.main === module) {
+  (async () => {
   const log = m => { if (!AS_JSON) console.log(m); };
   const pool = loadPool();
   const poolCodes = new Set(pool.keys());
@@ -238,29 +315,17 @@ async function txReturns(code, log) {
   log("实得上市股票：" + listed.length + " 只" + (unanswered.length ? "（未答 " + unanswered.length + " 个代码位，空号属正常）" : ""));
   if (listed.length < 3000) { console.log("✗ 只拿到 " + listed.length + " 只（< 3000）⇒ 宇宙不完整，不发言"); process.exit(1); }
 
-  /* 收窄：流通 ≥ 门槛、剔 ST/退、**剔已经不在用的代码**、剔池内。
-   * ★ 判据（2026-10-03 实测）：报价串 `f[30]` 是**报价时间戳**。在用标的是当日 `16:1x`
-   *   （或盘中时段的正常时间），而**已退市/长期停牌的残留记录**是 `09:00~09:10` 且涨跌幅恒 `0.00%`。
-   *   本轮实测抓出 6 只（`000562 宏源证券`（已退市）· `600205 S山东铝` · `600296 S兰铝` ·
-   *   `601299 中国北车`（已合并）· `600832 东方明珠`（已变更）· `000549 S湘火炬`）
-   *   —— 它们**会带着巨大的"20 日涨幅"混进候选**，只按 `ST/退` 过滤是拦不住的。 */
-  const isAlive = f => {
-    const ts = String(f[30] || "");                       // 例 20260930161457
-    if (ts.length >= 12) { const hh = Number(ts.slice(8, 10)), mm = Number(ts.slice(10, 12));
-      if (hh < 9 || (hh === 9 && mm < 15)) return false; }  // 09:15 之前 ⇒ 不是当日有效报价
-    const pct = Number(f[32]);
-    return isFinite(pct) && !(f[3] !== "" && Number(f[3]) > 0 && pct === 0 && Number(f[4]) === Number(f[3]));
-  };
+  /* 收窄：流通 ≥ 门槛、剔 ST/退、**剔已经不在用的代码**、剔池内（判据见模块层 `isAlive` / `isStaleName`） */
   const narrowed = listed.map(c => {
     const f = quotes[c];
     const nm = String(f[1] || "");
     return { code: c, name: nm, floatMv: Number(f[44]), totalMv: Number(f[45]), pct: Number(f[32]),
-      _alive: isAlive(f), _stale: /ST|退/i.test(nm) || /^S[A-Z\u4e00-\u9fa5]/.test(nm) };
+      _alive: isAlive(f), _stale: isStaleName(nm) };
   }).filter(x => isFinite(x.floatMv) && x.floatMv >= MIN_MV && !x._stale && x._alive && !poolCodes.has(x.code));
   const stale = listed.filter(c => {
     const f = quotes[c]; const nm = String(f[1] || "");
     return isFinite(Number(f[44])) && Number(f[44]) >= MIN_MV && !poolCodes.has(c) &&
-      (/ST|退/i.test(nm) || /^S[A-Z\u4e00-\u9fa5]/.test(nm) || !isAlive(f));
+      (isStaleName(nm) || !isAlive(f));
   });
   log("池外 · 非ST · 流通≥" + MIN_MV + "亿：" + narrowed.length + " 只 ⇒ 逐只取日线算 20 日涨幅" +
     "（另剔除 ST/退/S/残留代码 " + stale.length + " 只）");
@@ -295,4 +360,7 @@ async function txReturns(code, log) {
   /* 完整性（照 N383「缺 ≤2」的精神，但这里分母大）：**没答到**的比例 > 2% ⇒ 不发言（退非 0）。
    * ⚠ 这不是"没找到"，是"没问全" —— 两者绝不能混（实测踩过：混了之后同一输入两次给出 9 vs 0 命中）。 */
   if (failRate > 0.02) { console.log("✗ 没答到 " + (failRate * 100).toFixed(1) + "%（> 2%）⇒ 宇宙不完整，不发言"); process.exit(1); }
-})().catch(e => { console.log("✗ 扫描失败：" + e.message); process.exit(1); });
+  })().catch(e => { console.log("✗ 扫描失败：" + e.message); process.exit(1); });
+}
+
+module.exports = { selftest, sym, allCodes, isAlive, isStaleName };
