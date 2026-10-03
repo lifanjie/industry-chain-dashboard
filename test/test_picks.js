@@ -1322,8 +1322,8 @@ if (want("11. 两假设拆分面板（新进 vs 持续，全池横截面）")) {
       "+ `verdict.recentText`）；§一百一十 新增 **短线持有纪律**（`shortHoldGate`）；§一百一十三 起 " +
       "**过滤码集只发界面真的会筛的那一类**（`filterCodes.rightSide`；原先还带 `leftPool` 489 个码 ≈3.4KB，" +
       "§一百六十三 按用户决定删掉 —— 左侧低位改由信号家族的「低位观察/低位转折」表达）。" +
-      "**★ 214 → 224KB（2026-09-29，用户拍板）的实测理由**：面板已到 **560–575 天**、长历史 **640 根**，逐日/逐期限格子数随数据继续变多；分块实测 `split` **31.3KB** · `leftside` **27.2KB** · `tracks` 19.8KB · `promotion` 18.4KB · `ledger` 17.7KB · `ic` 8.8KB · `walkforwardAll` 8.5KB · `days` 6.8KB · `shortPlan` 6.4KB；文件 **224,986 B**（≈220KB）。★ 额度上调一律与**实测体积**绑定（见下面读出的 KB），超限即失败，不许悄悄放宽。",
-      fs.statSync(path.join(DATA, "picks_data.js")).size < 224 * 1024,
+      "**★ 214 → 224KB（2026-09-29，用户拍板）的实测理由**：面板已到 **560–575 天**、长历史 **640 根**，逐日/逐期限格子数随数据继续变多；分块实测 `split` **31.3KB** · `leftside` **27.2KB** · `tracks` 19.8KB · `promotion` 18.4KB · `ledger` 17.7KB · `ic` 8.8KB · `walkforwardAll` 8.5KB · `days` 6.8KB · `shortPlan` 6.4KB；文件 **224,986 B**（≈220KB）。★ 额度上调一律与**实测体积**绑定（见下面读出的 KB），超限即失败，不许悄悄放宽。**★ 224 → 240KB（2026-10-04）**：**用户点名**补进 8 只（`301550 斯菱智驱` 等，池 **967→975 只 / 1149→1156 条**，见 roadmap §六百〇三）⇒ 带画像的分块随之变大，重跑 picks 实测 **232,522 B**（超 224KB 3,146 B）。⚠ 待办优化：包内仍带**全精度浮点**（`pos: 6.934306569343071`），而前端 `pkNum/pkPct` 自己会格式化 ⇒ 生成器侧降精度**无损**、比抬预算健康（本轮未做）。",
+      fs.statSync(path.join(DATA, "picks_data.js")).size < 240 * 1024,
       Math.round(fs.statSync(path.join(DATA, "picks_data.js")).size / 1024) + " KB");
     chk("split 含三种定义与 new/hold 分组",
       ["top10", "top30", "top100"].every(k => P2.split.defs[k] && P2.split.defs[k].groups.new && P2.split.defs[k].groups.hold));

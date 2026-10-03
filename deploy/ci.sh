@@ -29,6 +29,8 @@
 #   test_delegation 事件委托层语义（内联 on* 清零后的接线契约）
 #   test_cyq/ai/futures   三条专项链
 #   test_picks_split  P2 拆出的 9 个 core 模块的接线自检（导出面 / 别名同源 / init 守卫，< 1s）
+#   test_presets_integrity **股票池结构不变量**（只读 presets.js，零联网）：seg ⊆ segOrder（防"某档永远不出芯片"）
+#                     / 无空段 / 字段形状 / def:true 规模 / 链内无重复（来历见该文件头：solar 逆变器/设备 那次）
 #   test_picks_frozen **固定向量**：合成面板（5 日 × 20 行）→ 已知逐日序列与整段统计（零生成数据依赖，< 1s）
 #                     补的是"出处对拍对不出『两处一起漂』"那条缺口（2026-10-03）
 #   test_picks_promote_frozen **固定向量**：合成面板 + 受控四关 → 冻结 promotionCheck 输出（同上，< 1s）
@@ -124,6 +126,7 @@ run "待人工清单形态"  node test/test_loop_manual_cli.js
   run "期货套件"        node test/test_futures.js
   run "AI 接口套件"     node test/test_ai.js
   run "拆分接线套件"    node test/test_picks_split.js
+  run "股票池不变量"    node test/test_presets_integrity.js
   run "选股固定向量"    node test/test_picks_frozen.js
   run "晋级固定向量"    node test/test_picks_promote_frozen.js
   run "端到端门定向"    node test/test_picks_gates_frozen.js

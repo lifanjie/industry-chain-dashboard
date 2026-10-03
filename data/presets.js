@@ -588,7 +588,7 @@ const PRESETS = {
   // ============ 光伏产业链（2026-08 新增：十五五新型电力系统 28 亿千瓦风光装机 + 产能出清反转预期） ============
   solar: {
     label: "☀️ 光伏产业链",
-    segOrder: ["硅料/硅片", "电池/组件", "逆变器", "制造设备", "辅材/电站"],
+    segOrder: ["硅料/硅片", "电池/组件", "逆变器/设备", "制造设备", "辅材/电站"],
     stocks: [
       // —— 默认 20 只（全部可交易） ——
       {name:"通威股份", code:"600438", seg:"硅料/硅片", note:"硅料+电池双龙头，N 型硅料成本领先", def:true},
@@ -601,10 +601,10 @@ const PRESETS = {
       {name:"爱旭股份", code:"600732", seg:"电池/组件", note:"ABC 电池组件，N 型新势力", def:true},
       {name:"横店东磁", code:"002056", seg:"电池/组件", note:"组件+磁材双主业，盈利稳健", def:true},
       {name:"协鑫集成", code:"002506", seg:"电池/组件", note:"BC 组件海外批量出货；德国 100MW+华电 68 亿订单；⚠️H1 预亏 3.2~4.5 亿(BC 转型期)", def:true},
-      {name:"阳光电源", code:"300274", seg:"逆变器", note:"逆变器+储能全球龙头", def:true},
-      {name:"锦浪科技", code:"300763", seg:"逆变器", note:"组串逆变器出口龙头", def:true},
-      {name:"德业股份", code:"605117", seg:"逆变器", note:"逆变器+热交换器，微型逆变器出口", def:true},
-      {name:"上能电气", code:"300827", seg:"逆变器", note:"大功率逆变器+储能变流器", def:true},
+      {name:"阳光电源", code:"300274", seg:"逆变器/设备", note:"逆变器+储能全球龙头", def:true},
+      {name:"锦浪科技", code:"300763", seg:"逆变器/设备", note:"组串逆变器出口龙头", def:true},
+      {name:"德业股份", code:"605117", seg:"逆变器/设备", note:"逆变器+热交换器，微型逆变器出口", def:true},
+      {name:"上能电气", code:"300827", seg:"逆变器/设备", note:"大功率逆变器+储能变流器", def:true},
       {name:"捷佳伟创", code:"300724", seg:"制造设备", note:"电池片设备龙头(TOPCon/HJT)", def:true},
       {name:"迈为股份", code:"300751", seg:"制造设备", note:"HJT 整线设备龙头", def:true},
       {name:"帝尔激光", code:"300776", seg:"制造设备", note:"光伏激光设备(SE/修复)", def:true},

@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-03T18:01:07",
-  "reason": "N393：池内补进 8 只（含用户点名的 301550 斯菱智驱）⇒ presets.js 1149→1156 条 / 967→975 只；同步 sw.js CACHE v93→v94 的壳指纹与 deploy.md presets 数字；同批复核断点站点无下降",
+  "updatedAt": "2026-10-03T18:38:14",
+  "reason": "N394：登记新套件 test_presets_integrity.js（股票池结构不变量 7 项）的断言站点；同批复核无任何文件站点数变低",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -96,6 +96,7 @@
       "node test/test_cyq.js",
       "node test/test_futures.js",
       "node test/test_ai.js",
+      "node test/test_presets_integrity.js",
       "node test/test_picks_split.js",
       "node test/test_picks_frozen.js",
       "node test/test_picks_promote_frozen.js",
@@ -144,6 +145,7 @@
       "node test/test_cyq.js",
       "node test/test_futures.js",
       "node test/test_ai.js",
+      "node test/test_presets_integrity.js",
       "node test/test_picks_split.js",
       "node test/test_picks_frozen.js",
       "node test/test_picks_promote_frozen.js",
@@ -200,6 +202,7 @@
       "test_picks_split.js": 6,
       "test_positions_http.js": 22,
       "test_positions_store.js": 75,
+      "test_presets_integrity.js": 8,
       "test_push_news.js": 48,
       "test_push_ui.js": 5,
       "test_render_diff.js": 43,

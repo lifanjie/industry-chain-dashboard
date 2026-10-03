@@ -1,0 +1,92 @@
+#!/usr/bin/env node
+/* =============================================================================
+ * test_presets_integrity.js — **股票池的结构不变量**（只读，不读生成数据、不联网）
+ *
+ * 为什么单开一套：`test_dashboard.js` 贴死长度棘轮（3145+5），加一行都不行；而这类"池子自洽"
+ *   的判据**不属于**任何单个渲染套件。**来历（2026-10-04 实测）**：`solar` 链的两条标的
+ *   （`688390 固德威` / `688516 奥特维`）写着 `seg:"逆变器/设备"`，而该链 `segOrder` 里只有
+ *   `"逆变器"` ⇒ 桌面端 `renderChips()` 与移动端的芯片都按 `segOrder` 生成
+ *   （`segOrder.filter(s => visibleStocks().some(x => x.seg === s))`）⇒ **这一档永远不出芯片**，
+ *   那 2 只只能靠在「全部」里翻到。**静默、不报错、只在视觉上少一档。**
+ *   ⇒ 于是有本套件：把"每个 `seg` 都必须在自己的 `segOrder` 里"变成机器判据。
+ *
+ * 判据（全部零注入、纯读 `data/presets.js`）：
+ *   ① `seg` 必须在该链 `segOrder` 里（否则前端不出芯片）；
+ *   ② `segOrder` 里的每一段都必须真有标的（否则芯片是空的、点了什么都没有）；
+ *   ③ 代码必须是 6 位数字；`name`/`note` 非空、`def` 是布尔（前端与打包器都依赖这三项）；
+ *   ④ `def:true` 的条目数是**可预期**的默认自选规模（不许静默归零/暴涨）。
+ *
+ * ⚠ 反空转：靶子（链数 / 条目数 / 段数）少于阈值即判失败 —— 免得"池子被读空"变成"没有违例"。
+ * 判据：`node test/test_presets_integrity.js`（< 1s）。
+ * ==========================================================================*/
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const DIR = path.resolve(__dirname, "..");
+const { DATA } = require(path.join(DIR, "data_root.js"));
+
+let pass = 0, fail = 0;
+function chk(label, ok, detail) {
+  if (ok) { pass++; console.log("  ✓ " + label + (detail ? " ｜ " + detail : "")); }
+  else { fail++; console.log("  ✗ " + label + " ｜ " + (detail || "")); }
+}
+
+console.log("=== 股票池结构不变量（只读 data/presets.js）===\n");
+
+const sb = {}; vm.createContext(sb);
+vm.runInContext(fs.readFileSync(path.join(DATA, "presets.js"), "utf8") + "; this.__R = { PRESETS };", sb);
+const P = sb.__R.PRESETS;
+const chains = Object.keys(P || {});
+const all = [];
+chains.forEach(k => (P[k].stocks || []).forEach(s => all.push(Object.assign({ preset: k }, s))));
+const segTotal = chains.reduce((a, k) => a + (P[k].segOrder || []).length, 0);
+
+/* ── 反空转：靶子够不够 ──────────────────────────────────────────────────── */
+chk("★ 反空转：池子真读到了（链 / 条目 / 段都够多）",
+  chains.length >= 20 && all.length >= 500 && segTotal >= 80,
+  "链 " + chains.length + " / 条目 " + all.length + " / 段 " + segTotal);
+
+/* ── ① seg ⊆ segOrder ──────────────────────────────────────────────────── */
+const orphan = [];
+chains.forEach(k => {
+  const so = P[k].segOrder || [];
+  (P[k].stocks || []).forEach(s => { if (so.indexOf(s.seg) < 0) orphan.push(k + "/" + s.name + "(" + s.code + ") seg=" + s.seg); });
+});
+chk("① 每条标的的 `seg` 都在本链 `segOrder` 里（否则前端**不出这一档芯片**）",
+  orphan.length === 0, orphan.length ? orphan.join(" ｜ ") : "0 条孤儿");
+
+/* ── ② segOrder 里没有空段 ─────────────────────────────────────────────── */
+const emptySeg = [];
+chains.forEach(k => {
+  const used = new Set((P[k].stocks || []).map(s => s.seg));
+  (P[k].segOrder || []).forEach(s => { if (!used.has(s)) emptySeg.push(k + "/" + s); });
+});
+chk("② `segOrder` 里没有空段（空段会生成一张点进去什么都没有的芯片）",
+  emptySeg.length === 0, emptySeg.length ? emptySeg.join("、") : "0 个空段");
+
+/* ── ③ 字段形状 ────────────────────────────────────────────────────────── */
+const badCode = all.filter(x => !/^\d{6}$/.test(String(x.code || "")));
+chk("③ 代码都是 6 位数字", badCode.length === 0,
+  badCode.length ? badCode.slice(0, 5).map(x => x.preset + "/" + x.code).join(",") : all.length + " 条全合规");
+const badField = all.filter(x => !x.name || !x.note || typeof x.def !== "boolean");
+chk("③b `name`/`note` 非空且 `def` 是布尔（前端与打包器都按这三项取数）",
+  badField.length === 0, badField.length ? badField.slice(0, 5).map(x => x.preset + "/" + (x.name || "?")).join(",") : "0 条缺项");
+
+/* ── ④ 默认自选规模可预期 ──────────────────────────────────────────────── */
+const dt = all.filter(x => x.def === true).length;
+chk("④ `def:true`（默认自选）规模在合理区间（400–1000 条：不许静默归零、也不许整池默认可见）",
+  dt >= 400 && dt <= 1000, dt + " 条 / 全池 " + all.length + " 条");
+
+/* ── ⑤ 代码 ↔ 链 的唯一性口径：跨链复用是允许的，但同一链内不许同代码重复 ── */
+const dupInChain = [];
+chains.forEach(k => {
+  const seen = new Set();
+  (P[k].stocks || []).forEach(s => { if (seen.has(s.code)) dupInChain.push(k + "/" + s.code); seen.add(s.code); });
+});
+chk("⑤ 同一链内没有重复代码（跨链复用允许 —— 那是既有设计）",
+  dupInChain.length === 0, dupInChain.length ? dupInChain.join("、") : "0 条链内重复");
+
+console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项：" + chains.length + " 条链 / " + all.length + " 条条目 / " + segTotal + " 个段）"));
+process.exit(fail ? 1 : 0);
