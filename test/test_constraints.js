@@ -353,6 +353,17 @@ section("5c. roadmap 体量门（主文件上限 + **归档单片上限**）");{
     fs.readFileSync(path.join(DIR, "scripts", "constraints.js"), "utf8").indexOf("adviseKeep(") >= 0 &&
     C.compareRoadmap(Object.assign({}, cur, { lines: 1600 }), base).violations.join(" ").indexOf("--keep=") >= 0 &&
     fs.readFileSync(path.join(DIR, "scripts", "constraints.js"), "utf8").indexOf("archive_roadmap.js --keep=40") < 0);
+  /* ★ N382：上面那条 `left224` 是**模型**（movable 口径）—— 2026-10-03 实测它和归档器的真实口径**不一致**：
+   *   归档器当时写的是 `sections.slice(0, sections.length - KEEP)`（**全部**节口径）⇒ 首节搬不走时会吃掉名额，
+   *   门建议的 `--keep=28/29` **两次都空转**（印「没有需要归档的节」），`--keep=24` 才真搬 6 节（1499 → 1367 行）。
+   *   修法：口径收进 `sectionsByKeep()`（归档器与门共用）——下面两格钉住"只有一份口径"这件事。 */
+  const archSrc382 = fs.readFileSync(path.join(DIR, "scripts", "archive_roadmap.js"), "utf8");
+  const mvL384 = RS.markKeepAlways(RS.splitSections(L224));
+  chk("★ N382：`--keep=N` 的**口径只有一份** —— 归档器必须调 `sectionsByKeep(...)`、不许再自己写 `sections.length - KEEP`（那条会**把搬不走的节算进 N**）",
+    archSrc382.indexOf("sectionsByKeep(sections, KEEP)") >= 0 && archSrc382.indexOf("sections.length - KEEP") < 0 &&
+    RS.sectionsByKeep(mvL384, 3).length === 0 && RS.sectionsByKeep(mvL384, 2).length === 1,
+    "sectionsByKeep(k=3)=" + RS.sectionsByKeep(mvL384, 3).length + " 节（留满 3 节可搬的）· k=2=" + RS.sectionsByKeep(mvL384, 2).length +
+    " 节 · 旧口径 k=3 会搬 0 节（命中的是搬不走的首节）");
 }
 
 section("6. 真实基线非空（防门禁整体空转）");{

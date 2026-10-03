@@ -31,7 +31,7 @@ const { execFileSync } = require("child_process");
 /** ★ N224：切节/`keepAlways` 的**唯一实现**在 `scripts/roadmap_sections.js`（纯模块，`constraints` 的门也用它算
  *   "该留几节"）—— 此前主流程自己内联抄了一份 `^## ` 切法、`splitSections()` 又有一份。
  *   ⚠ 必须**在第一次用到之前** require（本文件是线性顶层代码，`const` 解构晚一行就是 TDZ：实测踩过）。 */
-const { splitSections, markKeepAlways } = require("./roadmap_sections.js");
+const { splitSections, markKeepAlways, sectionsByKeep } = require("./roadmap_sections.js");
 const ROOT = path.resolve(__dirname, "..");
 /* ★ N246：**入参闸门（共享唯一实现）** —— 放在**任何搬动之前**（`--apply` 是"真搬"）：`--help` 退 0、未知标志退 2。
  *   白名单**宁松勿严**：本文件里出现过的标志全认（漏一个真标志 = 一条归档工作流被闸门挡死）。 */
@@ -135,9 +135,12 @@ console.log("roadmap.md：" + lines.length + " 行 / " + sections.length + " 节
 /* 归档判据（两条取并集，都是显式规则，不猜）：
  *   ① 日期落在当前季度之前；
  *   ② 给定了 `--keep=N` 时，除最近 N 节之外的全部 —— 用于"整个季度都挤在一个文件里"的情况
- *      （实测：6872 行 / 127 节全在 2026-Q3，光靠季度规则一条都搬不动）。 */
+ *      （实测：6872 行 / 127 节全在 2026-Q3，光靠季度规则一条都搬不动）。
+ *   ⚠ ★ N382：`N` 数的是**搬得动的**节（`sectionsByKeep()`，与门给的 `adviseKeep()` **同一口径**）——
+ *     文件开头那些搬不走的"结论先行/摘要"节**不占名额**。旧写法按**全部**节数减 N，
+ *     于是门建议的 N 会被那些节吃掉，命令**一节都搬不动**（2026-10-03 实测踩过，见 roadmap_sections.js）。 */
 const old = (KEEP
-  ? sections.slice(0, Math.max(0, sections.length - KEEP))
+  ? sectionsByKeep(sections, KEEP)
   : sections.filter(s => qOf(s.date) && qOf(s.date) < currentQ)
 ).filter(s => !s.keepAlways);
 const keep = sections.filter(s => old.indexOf(s) < 0);

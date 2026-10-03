@@ -43,10 +43,11 @@ function markKeepAlways(secs) {
  *   @returns {number|null} 能压到 `cap` 以下的最小 keep；压不下去（或本来就没超）返回 `null` */
 function adviseKeep(lines, cap) {
   if (lines.length <= cap) return null;                     /* 本来就没超 ⇒ 不用搬（也别给一条无意义的命令） */
-  const movable = markKeepAlways(splitSections(lines)).filter(s => !s.keepAlways);
+  const all = markKeepAlways(splitSections(lines));
+  const movable = all.filter(s => !s.keepAlways);
   for (let keep = movable.length - 1; keep >= 0; keep--) {
-    /* 「留 keep 节」时真正被搬走的是 movable 里最早的 `movable.length - keep` 节（keepAlways 那些永远留下） */
-    const drop = movable.slice(0, Math.max(0, movable.length - keep));
+    /* ★ N382：要搬走的=按**同一个** `sectionsByKeep()`（CLI 也用这条）算出来的那批 —— 两边口径必须一致 */
+    const drop = sectionsByKeep(all, keep);
     if (!drop.length) break;
     const left = lines.length - drop.reduce((a, s) => a + s.lines.length, 0);
     if (left <= cap) return Math.max(1, keep);              /* 至少留 1 节，别把日志清空 */
@@ -54,4 +55,16 @@ function adviseKeep(lines, cap) {
   return null;
 }
 
-module.exports = { splitSections, markKeepAlways, adviseKeep };
+/** ★ N382：**`--keep=N` 该搬哪些节**的**唯一实现**（归档器与门共用这一条）。
+ *   `N` 数的是**搬得动的**节 —— 文件开头那些 `keepAlways` 的"结论先行/摘要"节**不占名额**
+ *   （它们永远留下，拿它们去抵 N 只会让命令"一节都搬不动"）。
+ *   ⚠ 旧写法 `sections.slice(0, sections.length - N)` 数的是**全部**节 ⇒ 与 `adviseKeep()` 差一个
+ *   `keepAlways` 的个数：2026-10-03 实测主文件 1499 行 / 31 节，门建议 `--keep=28`/`--keep=29` **两次都是空转**
+ *   （印「没有需要归档的节」），而 `--keep=24` 真搬 6 节、1499 → 1367 行。
+ *   @returns {object[]} 要搬走的节（最早的若干节；调用方再去 `keepAlways` 兜一道） */
+function sectionsByKeep(sections, keep) {
+  const mv = (sections || []).filter(s => !s.keepAlways);
+  return mv.slice(0, Math.max(0, mv.length - (Number(keep) || 0)));
+}
+
+module.exports = { splitSections, markKeepAlways, adviseKeep, sectionsByKeep };
