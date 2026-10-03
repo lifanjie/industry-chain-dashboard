@@ -18,6 +18,10 @@
 /* 注入项（名字与原地一致 ⇒ 搬过来的代码一行都不用改）。 */
 let CFG = null, factorIC = null, panelDays = null, screenIC = null, IC_FACTORS = null;
 let statsOf = null, round = null, round1 = null;
+/* ★ N392：「按分取当日 top-N」的**唯一实现**。本模块**直接 require** 它（不进注入表）：
+ *   `picks_toprows.js` 是**零依赖叶子**（不 require 任何同层模块）⇒ 没有循环 require 的风险，
+ *   也不该给宿主再加一个必须注入的名字（那会让 `test_picks_split` 的 init 守卫多一格）。 */
+const TopRows = require("./picks_toprows.js");
 const REQUIRED = ["CFG", "factorIC", "panelDays", "screenIC", "IC_FACTORS", "statsOf", "round", "round1"];
 const depValue = {
   CFG: () => CFG, factorIC: () => factorIC, panelDays: () => panelDays, screenIC: () => screenIC,
@@ -96,11 +100,17 @@ function promotionCheck(ctx, opts) {
       const field = f.field, eKey = "e" + h, sign = f.sign;
       const series = [];
       holdD.forEach(d => {
-        const cand = d.rows.map(x => ({ v: x[field], o: x[eKey] })).filter(x => isNum(x.v) && isNum(x.o));
-        if (cand.length < 30) return;
-        cand.sort((a, b) => (sign > 0 ? (b.v - a.v) : (a.v - b.v)));
-        const top = cand.slice(0, topN);
-        series.push({ di: d.i, exc: top.reduce((a, x) => a + x.o, 0) / top.length });
+        /* ★ N392：抽到 `picks_toprows.pickTopRows`（**唯一实现**）。
+         *   这里原来是**第二份**取行逻辑，且 `sort` **没有 tie-break** ⇒ 并列时顺序未定义
+         *   （实测 top-N 内部并列 25.4%、第 N 名边界并列 16.9%）—— 合并后统一为"分数降序 + code 升序"。
+         *   方向挪进**分数的符号**（`sign > 0 ? 值 : −值`），于是"升序/降序"这条分支不再两边各写一次。 */
+        const picked = TopRows.pickTopRows({
+          rows: d.rows, topN: topN, minRows: 30, eKey: eKey,
+          pass: x => isNum(x[field]) && isNum(x[eKey]),
+          scoreOf: x => (sign > 0 ? x[field] : -x[field])
+        });
+        if (!picked.rows.length) return;              /* 有效行不足 30 ⇒ 这天不计入（原行为） */
+        series.push({ di: d.i, exc: picked.e.reduce((a, x) => a + x, 0) / picked.e.length });
       });
       const stat = arr => {
         const sd = statsOf(arr), n = sd.n;

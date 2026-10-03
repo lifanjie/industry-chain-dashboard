@@ -40,7 +40,7 @@
   名字被任何代码文件**消费**就不搬（只被写入的输出/日志才允许搬）。
   但它改不了**别人对它的引用**（`path.join(DIR, "x.js")`、`execFileSync(..., ["x.js"])`、文档里的命令）——
   那些按 `--apply` 末尾打印的"引用点清单"逐条同步（P2 的做法见 `tools/dev/_p2_fix_refs.js`）。
-- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 289 个文件 / 540 处；
+- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 291 个文件 / 541 处；
   `archive/` 有意排除在外 —— 那里面是历史脚本，不再随重构维护）：每搬一步都要跑。
 - **拆大文件的验证链（P2，改 `picks_core.js` 前必读）**：`docs/P2_拆分与逐字节验证.md`。三条固定动作：
   ① 用 **`DSH_DATA_DIR`** 指向**冻结的数据副本**再跑 `--reexport`（产物依赖 `data/` 里逐日增长的存档，
@@ -381,6 +381,7 @@
 | `node test/test_cyq.js` | <1s | 改筹码链后 |
 | `node test/test_futures.js` | ~1s | 改期货链后 |
 | `node test/test_picks_split.js` | **< 1s** | 拆/改 `src/core/picks_*.js` 拆分模块后（导出面 / 宿主别名同源 / `init` 守卫；`npm run check` 已含它）。新拆一个模块就往它的 `SPLIT` 表加一行 |
+| `node test/test_picks_frozen.js` / `test_picks_promote_frozen.js` / `test_picks_gates_frozen.js` | **各 < 1s** | **三套固定向量**（都已在 `npm run check` 里）：**合成输入 → 冻结输出**，零生成数据依赖。① 取行+逐日序列（`screenPortfolio`）；② 受控四关 → `promotionCheck` 三层；③ **不注入任何 IC 读数**的端到端（合成面板 → 真实 `factorIC` → 真实 `screenIC` → 真实 `promotionCheck`）。⚠ 改**任何**取行/四关/晋级逻辑后必跑 —— 它们是"出处对拍追不到『两处一起漂』"的那一层。⚠ 合成面板的每列有效值必须 ≥8（`screenPortfolio` 有 `idx.length<8` 静默跳过） |
 | `node test/test_sectors_verify.js` | <1s | 改 `src/fetch/sectors_verify.js`（两融官方第二源）后（纯函数 + 注入 HTTP，零网络） |
 | `node test/test_sina_flow.js` | **< 1s** | 改 `src/shared/sina_flow.js` 或**任何抓新浪日级资金流的地方**后（URL 参数 / 缓存 / 失败回退 + **静态守卫**：全仓只许该模块持有接口字面 URL）。⚠ 新浪那个接口**会忽略 `num`**：漏 `page=1&sort=opendate&asc=0` 就回 4020 天 / **1067KB**（实测 `server.js` 两处 + `snapshot_core` 一处都漏过）⇒ 手机页每 15 秒轮询一次、每只票白下 1MB |
 | `node test/test_constraints.js` | <1s | 改 `scripts/constraints.js` 或它的基线后（含**负向用例**：喂坏数据必须报错） |

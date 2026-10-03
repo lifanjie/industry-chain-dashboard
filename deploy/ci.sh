@@ -33,6 +33,8 @@
 #                     补的是"出处对拍对不出『两处一起漂』"那条缺口（2026-10-03）
 #   test_picks_promote_frozen **固定向量**：合成面板 + 受控四关 → 冻结 promotionCheck 输出（同上，< 1s）
 #                     补的是"picks_promote 拆出时只验过逐数一致、没有合成输入→冻结输出向量"那条缺口
+#   test_picks_gates_frozen **端到端固定向量**：合成面板 → **真实** factorIC → **真实** screenIC
+#                     → 四关通过名单 → **真实** promotionCheck（不注入任何 IC 读数，< 1s）
 #   test_loop        Loop Engineering 的观测/诊断/计划/白名单（离线、< 1s）
 #   test_loop_round 环路**整轮编排**安全不变量：虚拟仓库注入（A1/A2/A3/A5/A7/A11/A13/A14 + N103 回滚没成功也置 needsHuman）（< 1s）
 #   test_loop_safety 环路**跨层安全不变量**：git 事务 / 验证阶梯 / 整轮编排 / 退出码契约（< 1s）
@@ -124,6 +126,7 @@ run "待人工清单形态"  node test/test_loop_manual_cli.js
   run "拆分接线套件"    node test/test_picks_split.js
   run "选股固定向量"    node test/test_picks_frozen.js
   run "晋级固定向量"    node test/test_picks_promote_frozen.js
+  run "端到端门定向"    node test/test_picks_gates_frozen.js
   run "徽章时机守卫"    node test/test_badge_clock.js
   run "资金流体检"      node test/test_flow_health.js
   run "侧别告警套件"    node test/test_alerts_side.js

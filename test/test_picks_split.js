@@ -38,7 +38,7 @@ const SPLIT = {
   "picks_boards.js": ["shortPlan", "fmtPctAny", "REAL_MID_SORT", "midPlan", "boardsPlan"],
   "picks_engine.js": ["scoreAt", "varKey", "varOf", "selectTop", "pickDay", "profileOf", "exitOutcome", "panelDays"],
   "picks_promote.js": ["promotionCheck"],
-  "picks_toprows.js": ["topRowsOf"],
+  "picks_toprows.js": ["pickTopRows", "topRowsOf"],
   "picks_panel.js": ["SPLIT_H", "SPLIT_DEFS", "SPLIT_GROUPS", "winNetOf", "panelReport", "screenPortfolio"],
   "picks_run.js": ["LOG_NAME", "logPath", "loadLog", "saveLog", "pickBothTracks", "runToday", "backfill"],
   "picks_wf.js": ["WF_NAME", "wfPath", "loadWalkforward", "saveWalkforward", "wfSeries", "walkforward", "walkforwardAll"],

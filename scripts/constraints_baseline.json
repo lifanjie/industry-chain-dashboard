@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-03T12:48:53",
-  "reason": "N391 收尾：记下 test_constraints.js 新增的 N391 断言站点（并复核无任何文件站点数变低）",
+  "updatedAt": "2026-10-03T13:52:15",
+  "reason": "N392：登记新套件 test_picks_gates_frozen.js（端到端固定向量 12 项）的断言站点；同批复核无任何文件站点数变低",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -99,6 +99,7 @@
       "node test/test_picks_split.js",
       "node test/test_picks_frozen.js",
       "node test/test_picks_promote_frozen.js",
+      "node test/test_picks_gates_frozen.js",
       "node test/test_badge_clock.js",
       "node test/test_flow_health.js",
       "node test/test_alerts_side.js",
@@ -146,6 +147,7 @@
       "node test/test_picks_split.js",
       "node test/test_picks_frozen.js",
       "node test/test_picks_promote_frozen.js",
+      "node test/test_picks_gates_frozen.js",
       "node test/test_badge_clock.js",
       "node test/test_flow_health.js",
       "node test/test_alerts_side.js",
@@ -193,6 +195,7 @@
       "test_news_feed.js": 123,
       "test_picks.js": 804,
       "test_picks_frozen.js": 10,
+      "test_picks_gates_frozen.js": 13,
       "test_picks_promote_frozen.js": 14,
       "test_picks_split.js": 6,
       "test_positions_http.js": 22,
