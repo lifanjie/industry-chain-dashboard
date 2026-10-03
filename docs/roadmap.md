@@ -1227,6 +1227,43 @@ node scripts/archive_roadmap.js --keep=20 --apply
 
 1. **4 条"反向残差"没被使用**（`macdHist`/`downVol`/`obvSlope`/`volPriceCorr`）：它们**显著且两半段同号**，但按纪律不许在**同一段数据**上翻符号 ⇒ 要变成候选必须**预注册 + 换样本重测**（入口 `CFG.WALKFORWARD.candidates`）。
 2. **`amihudProxy` @10 日**是唯一过了"正交化四关"的格子，但留出段非重叠 t 只有 **0.68** ⇒ 停在 E2，记档不采纳。
-3. **`crossCheckArm` 是"出处对拍"，不是"取行逻辑对拍"**：它查 `dailyHold` 与 `rows[h].full` 同源；若有人把 `picks_toprows.topRowsOf` 的 tie-break 改掉、而**两处同时**改，对拍仍会一致（变的是"两处一起漂"）。要盯这个得另加"已知冻结输入 → 已知名单"的固定向量用例（**本轮没做**）。
+3. **`crossCheckArm` 是"出处对拍"，不是"取行逻辑对拍"** —— **本轮已补**（见 §五百九十八）：`test/test_picks_frozen.js` 用**合成面板**把逐日序列与整段统计冻结成常数。
 4. **`picks_core.js` 余量又回到 0**（377 = 基线 372 + 容差 5）⇒ 下一轮再往它加任何一行都要先并账或拆分。
 5. **归档区 `2026-Q4` 片余量只剩 90 行** ⇒ 再搬同一季必须 `--rebalance`。
+
+---
+
+## §五百九十八 补上"出处对拍对不出『两处一起漂』"那条缺口：**固定向量**（2026-10-03）
+
+**缺口本身**（§五百九十七 风险 3）：`tools/formulas_eval.js --stage=combo` 的判据③ 有一条"`dailyHold` 必须与 `rows[h].full` 同源"的逐列对拍。但那是**出处对拍** —— 两侧读的是同一份 `screenPortfolio` 内部状态，所以「有人把 `picks_toprows.topRowsOf` 的 tie-break 与调用点**一起**改掉」它对不出来（改动后依然自洽）。**判据必须与实现无关**。
+
+**做法：合成面板 → 冻结常数。** 新增 [test/test_picks_frozen.js](test/test_picks_frozen.js)（**9 项，0.1s，零生成数据依赖**）：喂一份 5 日 × 20 行 × 2 个真实候选键（`x_rev1` / `x_rev5`，sign 都是 −1）的**合成面板**，把"选了哪几行、逐日均值、整段统计"冻成常数：
+
+| 断言 | 冻结值 |
+|---|---|
+| 日序号 | `200,201,202,203,204` |
+| **逐日均值** | `5.5, 11.5, 17.5, 5.5, 11.5` |
+| 整段统计 | `{days:5, mean:10.3, t:5.13, indep:5}` |
+| 分量口径 | `minK=2`、`topN=10` |
+| **独立复算**（只用公开原语 `Stats.avgRanks` + `TopRows.topRowsOf`） | 与冻结的逐日均值**逐值相等** |
+
+任一环节被改动就会红：取行规则的 tie-break / 秩归一化的分母（`(rank−0.5)/n`，而 `avgRanks` 是 **1-based**）/ `minK` 与 `need` 的口径 / 三个过滤条件（`idx.length < 8`、`f<h0>` 非数、`s == null`）。
+
+**取行规则自身也冻结成向量**：`picks_toprows.selftest()`（**9 项**，由 `test_picks_split.js` 调用）覆盖并列破法（**code 升序**）、`s == null` 出局、`f<h0>` 非数出局、topN 截断取**高分**前 N、`e` 序列同步过滤与同序、同输入两次逐字相同、空输入。
+
+**★ 本轮的四处自查（都是机器/负向用例抓出来的，不是读代码看出来的）**：
+1. **第一版向量是恒真的**：分值把前 10 名与后几名分得很开 ⇒ 改成反向破并列**名单不变**，负向用例⑨ 当场判失败。
+2. **第二版并列位置错了**：11 个并列但 top-10 全在并列组内 ⇒ **反向只换顺序、不换集合**，⑨ 仍然失败。**正确条件是"并列恰好发生在第 `topN` 名这个位置上"**（9 个无并列 + 3 个并列争最后 1 个名额）⇒ 反向把入选者从 `C010` 换成 `C012`，逐日均值 **5.5 → 13.5**，⑨ 才真的成立。
+3. **`sign=−1` 的方向搞反过一次**：`x_rev1`/`x_rev5` 是"越小越好"，所以"好"要给**小值** —— 给反了会让"高分"拿低 `e1`，向量能跑但语义是反的。
+4. **`e1` 五天完全相同 ⇒ 日级 σ=0 ⇒ `full.t` 恒为 null**（冻结了一个 null 当"统计量"）。改成随日变化后才有真 t 可冻（`5.13`）。这条已写进测试文件注释。
+
+**⚠ 一条硬约束（也写进了文件头）**：合成面板每列有效值必须 **≥ 8** 个 —— `screenPortfolio` 里有 `if (idx.length < 8) return;`。**第一版 4 行的面板就是被这一条静默跳过的**：逐日序列为空、`days:0`、而且**不报错**。所以本套件的第一条断言就是"逐日序列**非空**"，防止向量空转。
+
+**登记面（新套件必须两处登记，否则本机绿、CI 假绿）**：`package.json` 的 `check` 与 `test:all` 各插一处（锚点 `test_picks_split.js` 之后）、`deploy/ci.sh` 的 `run "选股固定向量"` + 抬头点名。
+
+**门禁（判据命令 → 实测）**：`npm run check` **exit 0** · `node test/test_picks_frozen.js` **9 项全过** · `node test/test_picks_split.js` **84 项** · `node scripts/check_requires.js` **287 文件 / 539 处**全指向真实文件 · `node scripts/acceptance.js` **16 项全过** · 约束门 ✓（18 条文档数字）。
+⚠ `scripts/assert_counts.js` **如实报「新套件 test/test_picks_frozen.js = 9 项（未入基线）」** —— 记基线要跑 `npm run assert-counts --update`，那是**基线更新动作，按红线不擅自执行**，留给人决定（不记也不红：它这一步只出 note，不改判据）。
+
+**还剩什么 / 风险**：
+1. **固定向量只覆盖"合成 + 取行"这一层**（`screenPortfolio` 的日级统计与排序）。`promotionCheck` 那条路径（`screenIC` 的四关 + 留出段）**仍只有出处对拍**（`picks_promote` 拆出去时验过"逐数一致"，但没有合成输入→冻结输出的向量）。
+2. **`test/test_picks_frozen.js` 未入 `assert_counts` 基线** ⇒ 它的运行期 9 项还没进棘轮；记基线是人的一次显式动作。
