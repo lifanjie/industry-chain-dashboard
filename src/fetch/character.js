@@ -25,6 +25,7 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
  * ==========================================================================*/
 "use strict";
 const TZ = require("../shared/tz.js");
+const PrevRead = require("./prev_data_read.js");   /* ★ 读上一份生成数据的唯一实现（受限沙箱，不用 eval） */
 const fs = require("fs");
 const path = require("path");
 
@@ -101,15 +102,9 @@ function compute(histDir, maxDays, minDays) {
   return { data: out, days: snaps.length, dates: snaps.map(x => x.date) };
 }
 
-/* 读取已有 character_data.js 的对象（不用 require，避免长驻进程命中缓存） */
-function readExisting(outPath) {
-  try {
-    const txt = fs.readFileSync(outPath, "utf8");
-    const m = txt.match(/const CHARACTER\s*=\s*(\{[\s\S]*?\n\};)/);
-    if (!m) return {};
-    return eval("(" + m[1].replace(/;\s*$/, "") + ")") || {};
-  } catch (e) { return {}; }
-}
+/* 读取已有 character_data.js 的对象（不用 require，避免长驻进程命中缓存）。
+ * ★ 解析走 `prev_data_read.js` 的受限沙箱 —— 原来这里用 `eval`，与"别处一律 vm"的自身口径冲突。 */
+function readExisting(outPath) { return PrevRead.readConst(outPath, "CHARACTER"); }
 
 /* 字段序列化（保留三窗口等全部字段） */
 const FIELD_ORDER = ["s", "s30", "s60", "s120", "sigma", "amp", "to", "big", "lu", "cum", "days", "w", "hs", "hd"];

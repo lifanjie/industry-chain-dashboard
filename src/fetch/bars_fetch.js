@@ -29,6 +29,7 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
 "use strict";
 const TZ = require("../shared/tz.js");
 const fs = require("fs");
+const PrevRead = require("./prev_data_read.js");   /* ★ 读上一份生成数据的唯一实现（受限沙箱，不用 eval） */
 const https = require("https");
 const vm = require("vm");
 const path = require("path");
@@ -215,13 +216,8 @@ function renderBars(result, codes, nc, nv, o) {
  *   于是读长历史文件永远解析失败 → 抓取失败的那几只在长文件里只剩短文件的 61 根，
  *   与全局 n 错位（这正是长度守卫要挡的情形）。 */
 function readExisting(outPath, constName) {
-  try {
-    const txt = fs.readFileSync(outPath, "utf8");
-    const re = new RegExp("const " + (constName || "DAILY_BARS") + "\\s*=\\s*(\\{[\\s\\S]*?\\n\\};)");
-    const m = txt.match(re);
-    if (!m) return {};
-    return eval("(" + m[1].replace(/;\s*$/, "") + ")") || {};
-  } catch (e) { return {}; }
+  /* ★ 解析走 `prev_data_read.js` 的受限沙箱 —— 原来这里用 `eval`，与"别处一律 vm"的自身口径冲突。 */
+  return PrevRead.readConst(outPath, constName || "DAILY_BARS");
 }
 
 /* ---------- 主流程 ---------- */

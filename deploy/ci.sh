@@ -35,6 +35,8 @@
 #                     否则自证是死代码；反向查接线表里的 `selftest` 是否真存在；自带两条**负向用例**（不空转）
 #   test_snapshot_prev_read 「读上一份快照」的三态（ok/missing/**unreadable**）+ 损坏留证：实测过
 #                     "上一份损坏 + 本次部分成功 ⇒ 800 只静默盖成 5 只"，现在损坏必须留证并说出来
+#   test_prev_data_read  「读上一份**生成数据**」的唯一实现：与旧 `eval` 实现**逐键对拍**（三个真实产物）
+#                     + 沙箱隔离语义（宿主同名变量影响不到解析结果）+ 失败一律 `{}`
 #   test_picks_frozen **固定向量**：合成面板（5 日 × 20 行）→ 已知逐日序列与整段统计（零生成数据依赖，< 1s）
 #                     补的是"出处对拍对不出『两处一起漂』"那条缺口（2026-10-03）
 #   test_picks_promote_frozen **固定向量**：合成面板 + 受控四关 → 冻结 promotionCheck 输出（同上，< 1s）
@@ -132,6 +134,7 @@ run "待人工清单形态"  node test/test_loop_manual_cli.js
   run "拆分接线套件"    node test/test_picks_split.js
   run "股票池不变量"    node test/test_presets_integrity.js
   run "读上一份快照"    node test/test_snapshot_prev_read.js
+  run "读上一份数据"    node test/test_prev_data_read.js
   run "自证接线判据"    node test/test_selftest_wiring.js
   run "选股固定向量"    node test/test_picks_frozen.js
   run "晋级固定向量"    node test/test_picks_promote_frozen.js

@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-03T21:10:42",
-  "reason": "N403：新增 snapshot_prev_read.js（读上一份快照的三态+留证，修静默丢数据）+ test_snapshot_prev_read.js（6 项），并同步 AGENTS.md 模块数 127→128",
+  "updatedAt": "2026-10-03T21:23:27",
+  "reason": "N404：把三处 eval 解析换成受限沙箱（新增 src/fetch/prev_data_read.js + test/test_prev_data_read.js 9 项）；同步模块数 129、requires 298/546、worktree 1018",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -97,6 +97,7 @@
       "node test/test_futures.js",
       "node test/test_ai.js",
       "node test/test_selftest_wiring.js",
+      "node test/test_prev_data_read.js",
       "node test/test_snapshot_prev_read.js",
       "node test/test_presets_integrity.js",
       "node test/test_picks_split.js",
@@ -148,6 +149,7 @@
       "node test/test_futures.js",
       "node test/test_ai.js",
       "node test/test_selftest_wiring.js",
+      "node test/test_prev_data_read.js",
       "node test/test_snapshot_prev_read.js",
       "node test/test_presets_integrity.js",
       "node test/test_picks_split.js",
@@ -207,6 +209,7 @@
       "test_positions_http.js": 22,
       "test_positions_store.js": 75,
       "test_presets_integrity.js": 28,
+      "test_prev_data_read.js": 9,
       "test_push_news.js": 48,
       "test_push_ui.js": 5,
       "test_render_diff.js": 43,

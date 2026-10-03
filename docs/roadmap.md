@@ -653,3 +653,51 @@ if (prev && prev.stocks) { …合并…; fs.writeFileSync("market_prev.json", �
 
 **门禁**：`npm run check` **exit 0** · 约束门 ✓ · lint 6 条全绿（`snapshot_core.js` 590/589+5）·
 `test_snapshot_prev_read` **6 项** · `pack_deploy --check` ✓（前端 38 / 后端闭包 83）。
+
+---
+
+## §六百一十一 三处用 `eval` 解析生成数据 → 换受限沙箱（与项目自身口径对齐，2026-10-04）
+
+**继续"被静默吞掉的失败"那条线**，但这一轮的发现来自**另一处**：先系统排查了「读上一份 → 合并 → 写回」
+这个模式在各 `*_fetch.js` 里的失败分支（探针在窗口里同时找"合并"和"写回"，共 24 处候选），逐条看下去：
+
+- **`sentiment_archive.js` 那两处是误报**（它其实是"读输入失败返回 null"；而且它**每天一个文件** + 有
+  "已存在则跳过"守卫 ⇒ 损坏只影响当天、**不丢历史**）。我的探针"24 行窗口"把相邻代码当成了合并——**如实记下**。
+- **`character_fetch.js:286` 与 `character.js:111` 确有"`catch` 里置空 ⇒ 合并静默失效"**，与 §六百一十 的
+  `snapshot_core` 同形态。但实证其后果后判定**不动**：它们与"每只票都重新抓一遍"的完整抓取绑在一起，
+  失败时 `result` 为空会先被"保护①"拦住；要丢数据得"文件半写 **且** 本轮只抓到一部分"，且症状自愈
+  （次日完整抓取即补齐）、`character_data` 的陈旧也有健康面兜着。**收益 < 成本，记录而不修。**
+
+### 真正的发现：三处 `eval`
+
+查 `character.js` 的读旧实现时看到 **`eval("(" + m[1] + ")")`** —— 全仓排查后共 **3 处**：
+`src/fetch/bars_fetch.js:223` · `src/fetch/character.js:110` · `src/fetch/cyq_fetch.js:479`。
+而本项目**所有别处**解析生成物一律走受限沙箱（`vm.runInContext`：`presets.js` / `futures_data.js` /
+`us_data.js` / `sectors_data.js` / `index_bars.js` / `character_data.js` …），`server.js` 的 CSP 注释也明确写着
+"`script-src` 只留 `'self'`，**去掉 `'unsafe-inline'`/`'unsafe-eval'`**" ⇒ **这三处与项目自身口径冲突**。
+而且 `eval` 在**本函数作用域**里求值：生成物里若出现与本地变量同名的标识符，会**静默读到错误的值** ——
+这又是一条"假读数"通道（不是"能不能被利用"的问题，是**语义**问题）。
+
+### 修法：收口成唯一实现（也顺带腾出行数）
+
+新增 **`src/fetch/prev_data_read.js`**（46 行，文件头写全来历）：`readConst(outPath, constName)` =
+读文件 + 抠字面量 + **在只有该字面量自己名字空间的 vm 里**求值；失败一律 `{}`（与原来 `catch { return {} }`
+**行为一致**）。三处各自的 `readExisting` 改成一行委托 —— **三个文件都是热点文件且余量 0~3 行，
+这一改反而净减 2 行/处**（`cyq_fetch` 余量 0 → 4）。
+
+### 验证（三层，都是实测）
+
+1. **与旧 `eval` 逐键对拍**（套件里）：三个真实产物 **975 / 976 / 974 键全等**；
+2. **与 `require` 出来的对象对拍**（探针）：`character_data` / `daily_bars` / `cyq_data`
+   `JSON.stringify` **完全一致** —— 即新实现与 Node 自己的模块求值同结果；
+3. **沙箱语义**：宿主作用域里放一个与产物键**同名**的变量 ⇒ 新实现读到**产物真值**；产物引用宿主全局变量 ⇒
+   新实现**失败成 `{}`**（**不静默读到宿主的值**）。
+
+新增 **`test/test_prev_data_read.js`**（**9 项**：对拍 3 · 沙箱 2 · 失败分支 4）。
+**全仓 `eval(` 已为 0**（`readExistingArr` 本来就是安全的 `JSON.parse`；`AAlerts.eval(...)` 是模块方法不是内建）。
+
+**登记**：`package.json` 的 `check` + `test:all`（`check` 里 test 套件 **47** 个）· `deploy/ci.sh` 的
+`run "读上一份数据"` + 抬头点名 · 断言站点基线 · `tools/pack_deploy.js` 的 `BACKEND`（闭包 83 → 84）。
+
+**门禁**：`npm run check` **exit 0** · 约束门 ✓ · lint 6 条全绿 · `test_prev_data_read` **9 项** ·
+同步的三处文档数字（模块数 **129** · requires **298/546** · worktree **1018**）。

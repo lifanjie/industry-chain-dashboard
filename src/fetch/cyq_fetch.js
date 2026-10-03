@@ -30,6 +30,7 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
  * ==========================================================================*/
 "use strict";
 const TZ = require("../shared/tz.js");
+const PrevRead = require("./prev_data_read.js");   /* ★ 读上一份生成数据的唯一实现（受限沙箱，不用 eval） */
 const fs = require("fs");
 const https = require("https");
 const vm = require("vm");
@@ -471,13 +472,8 @@ function renderHist(result, meta) {
 
 /* ---------- 读已有缓存（合并用） ---------- */
 function readExisting(outPath, constName) {
-  try {
-    const txt = fs.readFileSync(outPath, "utf8");
-    const re = new RegExp("const " + constName + "\\s*=\\s*(\\{[\\s\\S]*?\\n\\};)");
-    const m = txt.match(re);
-    if (!m) return {};
-    return eval("(" + m[1].replace(/;\s*$/, "") + ")") || {};
-  } catch (e) { return {}; }
+  /* ★ 解析走 `prev_data_read.js` 的受限沙箱 —— 原来这里用 `eval`，与"别处一律 vm"的自身口径冲突。 */
+  return PrevRead.readConst(outPath, constName);
 }
 function readExistingArr(outPath, constName) {
   try {
