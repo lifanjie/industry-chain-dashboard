@@ -233,12 +233,12 @@ function buildPack(log, ctx, opts) {
          *   所以这一步几乎不增加耗时。只评估，不改默认值。 */
         try {
           const all = walkforwardAll(ctx, o);
-          /* 包内保留两份：主候选（= auto，L23 的判级依赖它，形状不变）
-           * + 全部候选（界面要把两条候选并排，否则"哪些规则正在被复核"看不见）。 */
+          /* 包内两份：主候选（= auto）+ 全部候选（界面并排）。★ 每条不带 `protocol`（与顶层那份
+           * 逐字节相同的 5.9KB × 每条）：理由与判据见 `test_presets_integrity` 的「包不变量」节。 */
           pack.walkforward = all[0];
           pack.walkforwardAll = all.map(x => ({ date: x.date, variant: x.variant, frozenAt: x.frozenAt,
             mainH: x.mainH, train: x.train, fresh: x.fresh, passed: x.passed, reason: x.reason,
-            note: x.note, candidateNote: x.candidateNote, protocol: x.protocol }));
+            note: x.note, candidateNote: x.candidateNote }));
         }
         catch (e5) { pack.walkforward = { error: "滚动前进评估失败：" + e5.message }; }
         gcPoint("walkforward");

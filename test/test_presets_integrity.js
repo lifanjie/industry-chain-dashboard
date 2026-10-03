@@ -88,5 +88,25 @@ chains.forEach(k => {
 chk("⑤ 同一链内没有重复代码（跨链复用允许 —— 那是既有设计）",
   dupInChain.length === 0, dupInChain.length ? dupInChain.join("、") : "0 条链内重复");
 
+/* ── ⑥ 包不变量：`picks_data.js` 里**不许有逐字节相同的重复块** ─────────────
+ * 来历（2026-10-04 实测）：`walkforwardAll` 的**每条**都带一份 `protocol`，而它与顶层
+ *   `pack.walkforward.protocol`（= `all[0]`）**逐字节相同** ⇒ 5.9KB × 每条 = **29,468 B = 12.8%**
+ *   纯冗余（前端 `pkWfBlock` **只读顶层那份**，循环里从不读每条自己的）。
+ *   ⇒ 现在判据钉住它：**每条都不许再带 `protocol`**，顶层那份必须还在（否则界面就没数据可读）。 */
+(function () {
+  const P = (() => { try { return require(path.join(DATA, "picks_data.js")).PICKS; } catch (e) { return null; } })();
+  if (!P || !P.walkforward || !P.walkforwardAll) {
+    chk("⑥ 包不变量：`picks_data.js` 未生成 / 形状异常 ⇒ 不比较（**不算过**，如实标注）",
+      false, "读不到 PICKS.walkforward / walkforwardAll —— 请先 `close_chain --only=picks`");
+    return;
+  }
+  const bad = (P.walkforwardAll || []).filter(x => x.protocol !== undefined).length;
+  chk("⑥ `walkforwardAll` 的每条**都不带** `protocol`（逐字节重复的 5.9KB × 每条 = 12.8% 冗余）",
+    bad === 0, bad ? bad + " 条仍带 protocol" : (P.walkforwardAll.length + " 条，全部干净"));
+  chk("⑥b 顶层 `walkforward.protocol` **仍在**（界面只读这一份；删了它就没数据可读）",
+    !!P.walkforward.protocol && typeof P.walkforward.protocol === "object",
+    P.walkforward.protocol ? Object.keys(P.walkforward.protocol).length + " 键" : "**缺**");
+})();
+
 console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项：" + chains.length + " 条链 / " + all.length + " 条条目 / " + segTotal + " 个段）"));
 process.exit(fail ? 1 : 0);
