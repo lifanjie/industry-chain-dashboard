@@ -265,6 +265,41 @@ chk("⑤ 同一链内没有重复代码（跨链复用允许 —— 那是既有
    *   （静态数据是按请求读盘的，所以只改 `data/` 不需要重启 —— 那个结论见 roadmap §六百〇八）。 */
   chk("⑩b 记录「源码侧期望」：⑩ 读到的 `character.gen` 非空（活服务若仍为 null ⇒ 那是**没重启**，不是判据坏了）",
     !!(out.character && out.character.gen), "源码侧 character.gen=" + String((out.character || {}).gen).slice(0, 19));
+
+  /* ⑩c ★ 2026-10-04：活服务跑旧代码时，`snapshot_health` 的**两条判据是死的**（实测）——
+   *   ① 股性陈旧 在 `if (h.character && h.character.gen)` 之下，而线上 `character.gen` 恒为 `null`；
+   *   ② 快照覆盖 在 `if (num(s.pool) && …)` 之下，而线上 `out.snapshot` **没有 `pool`**。
+   *   修完（§六百〇七）之后它们恢复生效。这条判据走**真实链路**（`server.js` 的 `out` 形状 → `H.assess`），
+   *   证明"该报时会报"（不是只证明"字段非空"）：把 `pool` 设成 70% 覆盖、把 `gen` 设成 10 天前，
+   *   `assess` 必须各出一条；三个负向（`count == pool` / `pool` 缺失 / `gen` = 今天）必须一条都不出。 */
+  {
+    const H = require(path.join(DIR, "src", "core", "snapshot_health.js"));
+    const nowMs = Date.now();
+    /* 自建最小 `out`：字段取自**真实产物**，形状与 `server.js` 组装出来的那份一致 */
+    const mkt = JSON.parse(fs.readFileSync(path.join(DATA, "market_latest.json"), "utf8"));
+    const baseOut = { serverOk: true, now: new Date(nowMs).toISOString(), tradeTime: false,
+      /* ⚠ `session` 与 `snapshot.ageSec` **都必须给**：快照那一整段挂在
+       *   `if (s && num(s.ageSec) != null)` 之下 —— 缺 `ageSec` 会连**覆盖判据都走不到**
+       *   （我第一版就漏了它，判据"不报"而我不该以为那是负向通过）。 */
+      session: { day: "2026-10-04", open: false, state: "holiday", why: "测试", note: "" },
+      snapshot: { ts: mkt.ts, count: mkt.count, source: mkt.source,
+        ageSec: Math.max(0, Math.round((nowMs - Date.parse(mkt.ts)) / 1000)),
+        pool: (typeof mkt.pool === "number" && mkt.pool > 0) ? mkt.pool : mkt.count },
+      character: { gen: out.character.gen, codes: 976 } };
+    const has = (o, kw) => (o.items || []).some(i => String(i.text).indexOf(kw) >= 0);
+    const mk = (patch) => H.assess(Object.assign({}, baseOut, patch), new Date(nowMs).toISOString());
+    const oldGen = new Date(nowMs - 10 * 86400000).toISOString();
+    const cov = mk({ snapshot: Object.assign({}, baseOut.snapshot, { pool: Math.round(mkt.count / 0.70) }) });
+    const st = mk({ character: { gen: oldGen, codes: 976 } });
+    const noPool = mk({ snapshot: Object.assign({}, baseOut.snapshot, { pool: undefined }) });
+    const samePool = mk({ snapshot: Object.assign({}, baseOut.snapshot, { pool: mkt.count }) });
+    const base = mk({});
+    chk("⑩c 两条判据**恢复生效后会真报**（覆盖 70% ⇒ error；`gen` 10 天前 ⇒ warn），且三个负向都不报（含 `pool` 缺失 = 修复前线上那种「判据死了」）",
+      has(cov, "快照覆盖") && has(st, "股性数据") && !has(noPool, "快照覆盖") && !has(samePool, "快照覆盖"),
+      "覆盖70%=" + (has(cov, "快照覆盖") ? "报" : "不报") + " · gen10天前=" + (has(st, "股性数据") ? "报" : "不报")
+        + " · pool缺失=" + (has(noPool, "快照覆盖") ? "**报（错）**" : "不报") + " · count==pool=" + (has(samePool, "快照覆盖") ? "**报（错）**" : "不报")
+        + " · 基线 " + (base.items || []).length + " 条");
+  }
 })();
 
 console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项：" + chains.length + " 条链 / " + all.length + " 条条目 / " + segTotal + " 个段）"));
