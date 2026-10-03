@@ -436,6 +436,42 @@ powershell -NoProfile -ExecutionPolicy Bypass -File D:\dsh\deploy\register_loop_
   它必须是检出目录里的工具，而**不能**挂进 `server.js`（生产进程 OOM 会连带杀掉提交中的环路；见 AGENTS.md §0c 与方案 §十.4）。
 - 这两个文件同样**故意纯 ASCII**（理由同 3b）。
 
+### 3d. Windows 上的看板服务定时器（`dsh-dashboard`，2026-10-03 补）
+
+**它解决的问题**：看板服务此前**没有任何自动拉起**（3b 提的那三次"静默死掉"就是它）。现在有一个
+**5 分钟轮询的看门狗任务**把"开机后自己起来 + 死了自动回来"补齐。
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy\register_task.ps1   # 注册（普通权限即可）
+schtasks /Query /TN dsh-dashboard /FO LIST /V                                  # 状态 / Task To Run / 下次时间
+schtasks /Run   /TN dsh-dashboard                                              # 立刻拉起一次（等价于 5 分钟后那一轮）
+schtasks /End   /TN dsh-dashboard                                              # 停掉（会连带结束看板进程）
+```
+
+**为什么是"每 5 分钟轮询"而不是"登录触发 + 失败重启"**（这台机器上三条路都实测过）：
+
+| 路由 | 结果（本机实测） |
+|---|---|
+| `Register-ScheduledTask`（CIM，含 `AtLogOn` + `RestartCount=999`） | ✗ `远程过程调用失败`（普通权限写不了任务库） |
+| `schtasks /Create /XML`（登录触发 + `RestartOnFailure`） | ✗ 进程**启动就被拒**：`Program 'schtasks.exe' failed to run: Access is denied`；且**登录触发**本身也要管理员 |
+| **`schtasks /Create /SC MINUTE /MO 5`**（时间型） | ✓ **普通权限成功**（兄弟任务 `dsh-loop` 同一条路） |
+
+**它为什么真的算看门狗**（不是降级）：`deploy/run_dashboard.cmd` 在服务运行期间**一直阻塞** ⇒ 任务状态是 `Running`；
+而 `schtasks` 建的默认并发策略是 `IgnoreNew` ⇒ **不可能重复启动**（不会两个进程抢 8008）。
+服务一死，那个动作就退出 ⇒ 任务回到 `Ready`，**下一轮（≤5 分钟）把它拉起来**。
+代价两条：① 开机后 ≤5 分钟才起来（不是登录瞬间）；② 恢复时间 ≤5 分钟（不是 1 分钟）。
+
+**实测判据**（2026-10-03 09:34 / 09:41 各一次）：`Stop-Process` 掉在跑的那个 → `schtasks /Run` ⇒
+`data\server_started.json` 里 **2 秒内出现新 pid**（`at` 是新的）、`http://127.0.0.1:8008/auth.html` 返回 **200**、
+`data\logs\dashboard-YYYYMMDD.log` 追加一轮启动横幅、任务状态 `Running`。
+**顺带修掉一条真故障**：旧进程一直在跑**旧代码**（环路会报 `server.stale`）——重启后该 warn 消失。
+
+⚠ **脚本不许假装成功**：`register_task.ps1` 逐条打印每个路由的拒绝原因，全都失败时**打印可直接粘贴的
+`schtasks` 命令行并 `exit 1`**（"没注册上"绝不能长得像成功）；末尾那段 `as registered:` 是从**任务库里读回的真设置**
+（本机实测 `MultipleInstancesIgnoreNew=True RestartOnFailure=False`），不是我们以为写进去的。
+⚠ 从**嵌套** PowerShell（`powershell -File …` 再起子进程）里调 `schtasks`/`cmd` 会在**进程启动层**被拒
+（`Access is denied`）——所以脚本里那些路由是"**试着跑，跑不了就说清楚 + 给人可粘贴的命令**"，而不是把失败吞掉。
+
 ### 4. 开放防火墙端口（关键！）
 
 > **⚠️ 腾讯云轻量与阿里云 ECS 在这一步不同，按你的平台操作：**

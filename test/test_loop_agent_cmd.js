@@ -136,5 +136,31 @@ chk("★ G5（端到端，只读 `--dry`）：开关**关**时环路不提 agent
   !/文件开关/.test(off7) && /未配置 --agent-cmd/.test(off7) && !/本轮将用 --agent-cmd/.test(off7),
   "关=" + /文件开关/.test(on5) + "/用上=" + /本轮将用 --agent-cmd/.test(on5) + " ｜ 开=" + /文件开关/.test(on6) + "/用上=" + /本轮将用 --agent-cmd/.test(on6) + " ｜ 再关=" + /文件开关/.test(off7) + "/用上=" + /本轮将用 --agent-cmd/.test(off7));
 
+/* ============================ 6. ★ N381 取值两种写法（回归） ============================ */
+sec("6. ★ N381：标志取值**两种写法**（`--x=v` 与 `--x v`）—— 自己抄的那份 `val()` 曾把 `=` 形式**静默忽略**");
+const CF381 = require(P("src", "shared", "cli_flags.js"));
+chk("★ N381：共用取值器两种写法都认、`--x --y` **不许**把 `--y` 吃成值、`--x=`（显式空）能被点名（R12/N232 同一课）",
+  CF381.value(["--dsh-exe=A B\\c.exe"], "--dsh-exe", "") === "A B\\c.exe" &&
+  CF381.value(["--dsh-exe", "P"], "--dsh-exe", "") === "P" &&
+  CF381.value(["--x", "--y"], "--x", "DEF") === "DEF" && CF381.value([], "--x", "DEF") === "DEF" &&
+  CF381.has(["--x=1"], "--x") === true && CF381.has(["--x", "1"], "--x") === true && CF381.has(["--y"], "--x") === false &&
+  CF381.emptyValued(["--dsh-exe=", "--limit=3"], ["--dsh-exe", "--limit"]).join() === "--dsh-exe",
+  "`=`形=" + JSON.stringify(CF381.value(["--a=1"], "--a", "-")) + " · 空格形=" + JSON.stringify(CF381.value(["--a", "1"], "--a", "-")) +
+  " · `--x --y`=" + JSON.stringify(CF381.value(["--x", "--y"], "--x", "DEF")) + " · 空值=" + JSON.stringify(CF381.emptyValued(["--dsh-exe="], ["--dsh-exe"])));
+chk("★ N381（端到端，**真 spawn**）：`--dsh-exe=<假 exe>` 必须**真的被用上**（留证里 `exe` 就是它、`timeoutMin` 也是 `--timeout-min=1`），**绝不回落**到环境变量里的那个 —— 这一条正是「静默回落默认 exe ⇒ **真起了一个 DSH 会话**」的回归判据",
+  (() => {
+    const d6 = path.join(tmp, "d6"); fs.mkdirSync(d6, { recursive: true });
+    const fakeA = path.join(d6, "a.js"), fakeB = path.join(d6, "b.js");
+    fs.writeFileSync(fakeA, 'let b="";process.stdin.on("data",d=>b+=d).on("end",()=>{console.log("FAKE-A 收到字节="+Buffer.byteLength(b,"utf8"));process.exit(0);});', "utf8");
+    fs.writeFileSync(fakeB, 'console.log("FAKE-B（env 回落，绝不该出现）");process.exit(0);', "utf8");
+    /* ⚠ `DSH_DATA_DIR` 指向临时根 ⇒ 留证/开关都落在那儿，**不碰真数据根**（套件不许往生产台账里写东西）。 */
+    const r = spawnSync(process.execPath, [P("tools", "loop_agent_run.js"), "--run", brief99, "--dsh-exe=" + process.execPath, "--dsh-cli=" + fakeA, "--timeout-min=1", "--json"],
+      { encoding: "utf8", timeout: 90000, cwd: ROOT, env: Object.assign({}, process.env, { DSH_DATA_DIR: d6, NEWS_AGENT_DSH_EXE: process.execPath, NEWS_AGENT_DSH_CLI: fakeB }) });
+    const j = (() => { try { return JSON.parse(String(r.stdout)); } catch (e) { return {}; } })();
+    return r.status === 0 && j.ok === true && j.exe === process.execPath && j.timeoutMin === 1 &&
+      /FAKE-A/.test(String(j.answer)) && !/FAKE-B/.test(String(r.stdout)) &&
+      fs.existsSync(path.join(d6, LA.RUNS_NAME));
+  })(), "本格自证：留证写在临时根、exe = 真 node 路径、输出里没有 FAKE-B");
+
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 H.done();

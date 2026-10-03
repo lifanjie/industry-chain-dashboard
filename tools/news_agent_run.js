@@ -63,13 +63,19 @@ const DEFAULT_EXE = DSH_DIR + "\\DeepSeek Harness.exe";
 const DEFAULT_CLI = DSH_DIR + "\\resources\\app.asar\\dsh\\node_modules\\@deepseek-ai\\dsh-desktop-host\\lib\\cli.js";
 
 /* ---------- 入参闸门（唯一实现）：--help 退 0、未知标志退 2 ---------- */
-const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2),
+const CF = require("../src/shared/cli_flags.js");
+const _g = CF.apply(process.argv.slice(2),
   ["--prompt", "--run", "--enable", "--disable", "--dsh-exe", "--dsh-cli", "--timeout-min", "--limit", "--state", "--json", "--help", "-h"],
   "用法：node tools/news_agent_run.js [--prompt[=FILE|-] | --state | --run [--dsh-exe=路径] [--dsh-cli=路径] [--timeout-min=N] [--limit=N]] [--json]");
 if (_g.exit !== null) process.exit(_g.exit);
 const args = process.argv.slice(2);
-const HAS = n => args.indexOf(n) >= 0;
-const val = (n, d) => { const i = args.indexOf(n); return i >= 0 && args[i + 1] && args[i + 1][0] !== "-" ? args[i + 1] : (i >= 0 ? String(args[i]).split("=").slice(1).join("=") || d : d); };
+const HAS = n => CF.has(args, n);
+/* ★ N381：取值走**共用实现** —— 原来自己那份只认 `--x v`，把本文件抬头与用法里写的
+ *   `--dsh-exe="<…>"` / `--prompt=-` 静默忽略（前者回落成默认 exe、后者直接打印用法退出 0）。 */
+const val = (n, d) => CF.value(args, n, d);
+/* ★ N381：**显式空值不是"没给"** —— `--dsh-exe=` 回落默认 exe 会真起 DSH 会话（与 R12/N232 同一课）。 */
+const _empty = CF.emptyValued(args, ["--dsh-exe", "--dsh-cli", "--timeout-min", "--limit"]);
+if (_empty.length) { console.error("[news-agent-run] 这些标志给了**空值**：" + _empty.join("、") + "（显式空值不是「没给」：要么给值、要么去掉这个标志）"); process.exit(2); }
 
 /* 取本轮要分析的条目：**优先** 22:00 冻下的队列（不漏、不重复），没有就回退实时快照 */
 function batch(dir, limit) {

@@ -52,13 +52,20 @@ const DEFAULT_TIMEOUT_MIN = 45;
  * ⚠ 这一行必须写成**字面量相对路径**（与 `news_agent_run.js` 同一形状）：`test_dashboard.js` §N293 的
  *   静态守卫按 `require("<…>cli_flags.js")` 认"这个入口接了闸门"，`path.join(ROOT, …)` 那种拼法它认不出来
  *   ⇒ 会被判成"未接闸门的研发入口"（这一轮实测被它当场拦下）。 */
-const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2),
+const CF = require("../src/shared/cli_flags.js");
+const _g = CF.apply(process.argv.slice(2),
   ["--prompt", "--run", "--enable", "--disable", "--state", "--cmd", "--timeout-min", "--dsh-exe", "--dsh-cli", "--json", "--help", "-h"],
   "用法：node tools/loop_agent_run.js [--prompt <brief> | --run <brief> [--timeout-min=N] [--dsh-exe=路径] | --enable [--cmd=\"…{brief}…\"] | --disable | --state] [--json]");
 if (_g.exit !== null) process.exit(_g.exit);
 const args = process.argv.slice(2);
-const HAS = n => args.indexOf(n) >= 0;
-const val = (n, d) => { const i = args.indexOf(n); if (i < 0) return d; const nxt = args[i + 1]; return nxt && nxt[0] !== "-" ? nxt : (String(args[i]).split("=").slice(1).join("=") || d); };
+/* ★ N381：`HAS`/`val` 走**共用实现**（`cli_flags.value/has`）—— 本文件原来自己那份只认 `--x v`、
+ *   把文档里写的 `--dsh-exe=<路径>` 静默回落成默认 exe（实测每次都真起了 DSH 会话，见 cli_flags 抬头）。 */
+const HAS = n => CF.has(args, n);
+const val = (n, d) => CF.value(args, n, d);
+/* ★ N381：**显式空值不是"没给"** —— `--dsh-exe=` 若被当成"没给"，就会回落默认 exe（= 真起 DSH 会话）。
+ *   与 R12/N232 同一课：拒绝，而不是照跑一件别的事。 */
+const _empty = CF.emptyValued(args, ["--run", "--prompt", "--cmd", "--timeout-min", "--dsh-exe", "--dsh-cli"]);
+if (_empty.length) { console.error("[loop-agent] 这些标志给了**空值**：" + _empty.join("、") + "（显式空值不是「没给」—— 静默回落等于照跑另一件事；要么给值、要么去掉这个标志）"); process.exit(2); }
 /** `--run <brief>` 的位置参数（`--run=路径` 也认） */
 const briefArg = () => val("--run", null) || val("--prompt", null);
 

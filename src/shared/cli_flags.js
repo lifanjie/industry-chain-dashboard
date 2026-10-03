@@ -39,4 +39,42 @@ function apply(argv, known, usage) {
   return r;
 }
 
-module.exports = { checkFlags, apply };
+/* =============================================================================
+ * ★ N381：**取值的唯一实现**（`--x=v` 与 `--x v` 都认）。
+ *
+ * 为什么必须放在这里（2026-10-03 实测，代价是**真起了一个 DSH 会话**）：`checkFlags` 早就写着"兼容两种写法"
+ *   （第 28 行按 `a.split("=")[0]` 认标志），但**取值**没有共用实现 ⇒ 两个工具各自抄了一份 `val()`，
+ *   而两份都写成"先 `args.indexOf(name)`、`=` 只在**精确命中之后**才当兜底"：
+ *       `--dsh-exe=<路径>` ⇒ `indexOf("--dsh-exe")` = **-1** ⇒ 返回默认值 ⇒ **静默回落成默认 exe**
+ *   ⇒ 我用 `--dsh-exe=<假的 node.exe>` 想验"交接工具真能跑"，实际每次都起了**真的** DSH headless
+ *   （连 `--timeout-min=1` 也一起被忽略、回落到 45 分钟）。表现是"命令挂住不返回"——查了半天才定位到"参数没被认"。
+ *   这条与 R12（数值参数不许静默回落默认值）是同一族，只是入口在"参数的**写法**"上。
+ *
+ * 取值顺序：**`--x=v` 优先**（与 `scripts/loop.js` 既有的 `VAL()` 同口径），否则取紧邻的位置参数；
+ *   ⚠ 紧邻参数以 `-` 开头时**不当值**（否则 `--x --y` 会把 `--y` 吃成 x 的值）；都没有 ⇒ `def`。
+ * ==========================================================================*/
+function value(argv, name, def) {
+  const args = (argv || []).map(String);
+  const eq = args.filter(a => a.indexOf(name + "=") === 0)[0];
+  if (eq != null) return eq.slice(String(name).length + 1);
+  const i = args.indexOf(name);
+  const nxt = i >= 0 ? args[i + 1] : undefined;
+  return nxt != null && nxt[0] !== "-" ? nxt : (def === undefined ? null : def);
+}
+
+/** 这个标志**出现过**没有（`--x=v` 与 `--x v` 都算 —— 与 `value()` 同一口径，别在两处各自判断）。 */
+function has(argv, name) {
+  const args = (argv || []).map(String);
+  return args.some(a => a === name || a.indexOf(name + "=") === 0);
+}
+
+/** **显式给了空值**的标志（`--x=`），按给定顺序返回标志名。
+ *  为什么要单列：`--x=` 与"没给 `--x`"在 `value()` 眼里都得到默认值 ⇒ 又一次**静默回落**
+ *  （R12 / N232 的同一课：`close_chain --only=` 曾被当成"不过滤"⇒ 静默跑了整条链）。
+ *  调用方应当**拒绝**（exit 2），而不是照跑一件"看起来像我要的、其实是别的事"的活。 */
+function emptyValued(argv, names) {
+  const args = (argv || []).map(String);
+  return (names || []).filter(n => args.indexOf(n + "=") >= 0);
+}
+
+module.exports = { checkFlags, apply, value, has, emptyValued };

@@ -1487,3 +1487,13 @@ pid 已不在时诊断说得出「门户没在跑」而**没有记录时照旧�
 本机此刻**仍然是关的**（`data/loop_agent_cmd.txt` 不存在）⇒ 要开：`node tools/loop_agent_run.js --enable`，
 看状态 `--state`，撤销 `--disable`。
 
+## 五百九十三、开 G5 开关 · `dsh-dashboard` 定时器 · `AGENTS.md` 瘦身（2026-10-03）
+1. **开 G5 开关**（用户拍板）：`--enable` 后 `npm run loop:dry` 印「agent：由**文件开关**启用」，**计划 1 → 3 个动作**（agent 2 个，此前注定 pending）。"真起 DSH"的链路用**假 exe** 验过：留证里 `exe`/`timeoutMin` 就是给的值、提示词 **2013 字节**且含红线/三个 `--update` 门禁/`npm run check` 自验；**假台账已删**（不把假跑记成真跑）。
+2. **`dsh-dashboard` 已注册 + 实测救活一次**：`/SC MINUTE /MO 5 /TR "cmd /c …run_dashboard.cmd"`，**普通权限成功**
+   （CIM 报 RPC 失败、`/XML` 进程启动就被拒、`AtLogOn` 要管理员 —— 三条路由与判据见 `docs/deploy.md` §3d）。
+   实测 `Stop-Process` → `schtasks /Run` ⇒ **2 秒内** `server_started.json` 出现新 pid、`/auth.html` **200**、任务 `Running`；**顺带修掉 `server.stale`**（旧进程在跑旧代码）。
+3. **`AGENTS.md` 65161 → 61825 字节**（余量 39 → **3375**）：归档/停车区**运维细则**整段搬到 `docs/roadmap瘦身方案.md` §8，本页留指针；18 条 claim 仍全绿。
+4. **顺手抓到真缺陷 ★ N381**：两个工具各自的 `val()` 把 `--dsh-exe=<路径>`（带等号，**正是文档里写的写法**）**静默忽略** ⇒ **回落默认 exe = 真起 DSH 会话**（`--timeout-min=1` 同样被吃 ⇒ 回落 45 分钟；症状是"命令挂住不返回"）。
+   修法：取值走共用 `cli_flags.value/has/emptyValued`（**显式空值不是"没给"** ⇒ exit 2）。**仓库未被改动**（`git status` 干净），我起的 headless 会话已按 pid 清掉。判据：`test_loop_agent_cmd.js` **14 → 16 项**（两种写法/`--x --y`/空值 + **真 spawn 端到端**：`--dsh-exe=` 必须真用上、**绝不回落**环境变量里的那个；用 `DSH_DATA_DIR` 指临时根 ⇒ 套件不碰生产台账）。
+5. **判据**：`npm run check` **exit 0**（40 套件）· `lint` 6 条全绿 · `constraints --check` 18 条一致 · `test_loop_agent_cmd` **16 项** · `test_news_agent` 57 项。
+
