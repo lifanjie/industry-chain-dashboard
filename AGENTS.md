@@ -40,7 +40,7 @@
   名字被任何代码文件**消费**就不搬（只被写入的输出/日志才允许搬）。
   但它改不了**别人对它的引用**（`path.join(DIR, "x.js")`、`execFileSync(..., ["x.js"])`、文档里的命令）——
   那些按 `--apply` 末尾打印的"引用点清单"逐条同步（P2 的做法见 `tools/dev/_p2_fix_refs.js`）。
-- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 272 个文件 / 523 处；
+- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 277 个文件 / 529 处；
   `archive/` 有意排除在外 —— 那里面是历史脚本，不再随重构维护）：每搬一步都要跑。
 - **拆大文件的验证链（P2，改 `picks_core.js` 前必读）**：`docs/P2_拆分与逐字节验证.md`。三条固定动作：
   ① 用 **`DSH_DATA_DIR`** 指向**冻结的数据副本**再跑 `--reexport`（产物依赖 `data/` 里逐日增长的存档，
@@ -205,8 +205,8 @@
     （页面标记 + 它加载的脚本 + 它 `<link>` 的样式表；**唯一实现** —— `test_dashboard` 以前自己又写了一份
     `srcPlus`，本轮就因为那份没同步而红了 7 条）；**纯标记**断言用 `htmlMarkup`/`mobMarkup`
     —— 混用会误判负向断言与"内联 `on*` 计数"。
-- **源码分层（P5+P7，已完成）**：**119** 个运行模块在 `src/`，按职责分四层 ——
-  `src/core/`（66：各 `*_core` + `quality`/`snapshot_health`/`badge_clock`（★ N311 的徽章数据日）/`futures_core` + **★ N332 的 `gate_candidates.js`**（闸门 / 买法的**预注册待裁决项**，无生产路径读它）+ **★ N333 的 `exec_eval.js`**（买法留出检验的**唯一实现**，两个成交审计工具共用）+ **2026-10-02 的三件**（`text_width`/`backtest_report`/`backtest_stats`：终端按宽度排版 · 信号体检报表 · 统计原语叶子）+ **Loop Engineering 二十二件**（`scripts/loop.js` 是唯一入口；
+- **源码分层（P5+P7，已完成）**：**120** 个运行模块在 `src/`，按职责分四层 ——
+  `src/core/`（67：各 `*_core` + `quality`/`snapshot_health`/`badge_clock`（★ N311 的徽章数据日）/`futures_core` + **★ N332 的 `gate_candidates.js`**（闸门 / 买法的**预注册待裁决项**，无生产路径读它）+ **★ N333 的 `exec_eval.js`**（买法留出检验的**唯一实现**，两个成交审计工具共用）+ **2026-10-02 的三件**（`text_width`/`backtest_report`/`backtest_stats`：终端按宽度排版 · 信号体检报表 · 统计原语叶子）+ **Loop Engineering 二十二件**（`scripts/loop.js` 是唯一入口；
   含 N96 拆出的 `loop_obs_facts.js`、N113 的 `loop_manual.js`、N114 的 `loop_health.js`、N116 的 `loop_health_cli.js`、N118 的 `loop_phase.js`、N122 的 `loop_diag_conds.js`、N126 的 `loop_git_parse.js`、N127 的 `loop_lock.js`、N131 的 `loop_diag_actions.js`、N140 的 `loop_picks_deps.js`（L4 深验的命中面）、N151 的 `loop_plan_facts.js`（"这一轮本来能做多少"的减法账）、N236 的 `loop_diag_rules.js`（**规则表**整块搬出，让判据/措辞的改动有行数空间）、N253 的 `loop_verify_l1.js`（L1 数据复验整块搬出 —— `loop_verify.js` 贴死长度棘轮 207+5；⚠ 名字**不带 `_data`**：那条"裸 require 数据文件"守卫按后缀判）、N269 的 `chain_run_log.js`（**收盘链**把"这一次跑了什么"落盘，给环路读 —— 此前链的 SKIP/error 只打到服务端 stdout，环路**看不到**）—— `loop_diag`/`loop_act`/`loop_observe`/`loop_core` 也是热点文件，加行会被长度棘轮判违例）
   + **从 `picks_core` 拆出的 22 个**）· `src/fetch/`（20：各 `*_fetch` + 期货日线归档 + character/news/cross/sentiment 存档 + **boards_fallback 板块第二源** + ★ N376 的 `news_feed.js` 消息面自动抓取）·
   `src/server/`（24：close_chain · auth_core+auth_sessions · alerts_server（+ ★ N343 `alerts_side.js` / ★ N376 `alerts_news.js` 两条独立通道 与 `alerts_delivery.js` webhook 投递）· push · ai_api+ai_export · snapshot*（含 ★ N287 的 `snapshot_schedule.js` —— 「该不该自动快照一次」的唯一实现，补掉了"收盘后没人触发链"那个相位坑）· history_* · news_measure · leftside_watch · **intraday_repair**）·
@@ -271,7 +271,7 @@
   ⚠ 其中**非交易日**的搬移是正常的：存档自标 `nonTrade`／自报 date 早于文件名，规则按 N11 降为 info 且不给动作）。
 - **动作是白名单**（`loop_act.js`）：白名单外的动作 id **拒执行**；会**写门禁基线**的动作
   （`constraints --update` / `lint --update-baseline` / `assert-counts --update`）默认只出人工命令，
-  要显式 `--allow-baseline-update`；有**外部副作用**的动作（收盘链 `alerts` 会真推送告警）要 `--allow-push`。
+  要显式 `--allow-baseline-update`；有**外部副作用**的动作（收盘链 `alerts` 会真推送告警 / 重启本机服务）要 `--allow-push`/`--allow-restart`。
   拦截点在 `executeOne` **调用 run 之前**，不靠动作自己的首行自觉；派生子进程前还会**删掉三个
   `*_ALLOW_*` 环境变量**（否则启动环境里残留一个就成了"把门禁改松"的洗白通道）。
 - **验证判据是"问题消失"，不是"命令退出码 0"**：`history_backfill --flow-gap` 在无缺口时同样退出 0，

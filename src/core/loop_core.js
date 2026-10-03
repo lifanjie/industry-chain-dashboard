@@ -74,7 +74,7 @@ function probeGate(ctx) {
  * @param opts {
  *   root, dir, round, now, steps, fs, run, log,
  *   health, fetchHealth (async), focus[], skip[], agentCmd,
- *   allowBaselineUpdate, allowPush, revertUntracked,
+ *   allowBaselineUpdate, allowPush, allowRestart, revertUntracked,
  *   dryRun, autoCommit, budgetMs, probe:false, deep, gateCmd, ledger
  * }
  * ==========================================================================*/
@@ -273,13 +273,13 @@ async function runRound(opts) {
      *   在生产里走真 fs（对），但**注入式测试永远够不到它那条分支**。传下去，两件事都对。 */
     fs: fsx,
     agentCmd: o.agentCmd, allowBaselineUpdate: !!o.allowBaselineUpdate,
-    allowPush: !!o.allowPush, budget: budget
+    allowPush: !!o.allowPush, allowRestart: !!o.allowRestart, budget: budget
   };
   result.executed = actMod.executePlan(plan, actCtx);
   const okActs = result.executed.filter(x => x.status === "ok");
   const errActs = result.executed.filter(x => x.status === "error");
   const deferredActs = result.executed.filter(x => x.status === "deferred" || x.status === "pending" || x.status === "skipped");
-  const actedData = okActs.some(x => /^data\./.test(x.action));
+  const actedData = okActs.some(x => /^(data|ops)\./.test(x.action));   /* ★ N379：`ops.*`（重启服务）也属于"动作之后必须重取观测复验"那一类 —— 判据是**动作前缀**（旧实现只认 `data.`） */
   const touchedSet = {};
   okActs.forEach(x => (x.touched || []).forEach(f => { touchedSet[f] = 1; }));
 

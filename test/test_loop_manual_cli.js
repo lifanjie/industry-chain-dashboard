@@ -40,11 +40,16 @@ chk("★ N113：`manualCommands()` 的每一条都能贴进终端（`node `/`npm
   !LM113.isCmdText(LM113.HINT_AGENT_CMD) && !LM113.isCmdText(LM113.HINT_UNREGISTERED) && !LM113.isCmdText("") && !LM113.isCmdText(null) &&
   CMDS113.length > 0 && CMDS113.every(x => /^(node |npm run )/.test(String(x.cmd).trim())),
   "命令 " + CMDS113.length + " 条 / 不像命令的：" + JSON.stringify(CMDS113.filter(x => !/^(node |npm run )/.test(String(x.cmd).trim())).map(x => x.action + "=" + x.cmd)));
-/* ②守不丢：那些文本一条都不能少（`--status` 的"解除办法"那一面靠它说清"在等谁"），只是归了 `manualHints()`。 */
-chk("★ N113：**不是命令**的入口一条不丢（归了 `manualHints()`）—— agent 的配置办法 + 白名单外的 id 都在，且**都不进命令段**",
-  HINTS113.length === 2 && /--agent-cmd/.test(HINTS113[0].cmd) && /未登记/.test(HINTS113[1].cmd) &&
-  CMDS113.every(x => x.action !== "agent.dossier" && x.action !== "__no_such_action__"),
-  "hints=" + JSON.stringify(HINTS113.map(x => x.action)) + " / cmds=" + JSON.stringify(CMDS113.map(x => x.action)));
+/* ②守不丢：那些文本一条都不能少（`--status` 的"解除办法"那一面靠它说清"在等谁"），只是归了 `manualHints()`。
+ *   ⚠ 判据不写"hints 恰好 N 条"（那是**过指定**：★N379 加了 `ops.restart-service` 之后它必然要改一次），
+ *     改守**性质**：hints 里**每一条都真的不是命令**（`isCmdText` 为假 ⇒ 没人会把提示当命令照抄）+
+ *     三个已知的非命令入口**逐条点名**在、且都**不进命令段**。 */
+chk("★ N113：**不是命令**的入口一条不丢（归了 `manualHints()`）—— agent 的配置办法 + 白名单外的 id + ★N379 的「重启本机服务」都在，且**都不进命令段**；反过来 hints 里**每一条**都必须真的不是命令",
+  [["agent.dossier", /--agent-cmd/], ["__no_such_action__", /未登记/], ["ops.restart-service", /不是一条 node 命令/]]
+    .every(x => { const h = HINTS113.filter(y => y.action === x[0])[0]; return !!h && x[1].test(h.cmd) && !LM113.isCmdText(h.cmd); }) &&
+  HINTS113.every(x => !LM113.isCmdText(x.cmd)) &&
+  CMDS113.every(x => x.action !== "agent.dossier" && x.action !== "__no_such_action__" && x.action !== "ops.restart-service"),
+  "hints=" + JSON.stringify(HINTS113.map(x => x.action)) + " / cmds=" + JSON.stringify(CMDS113.map(x => x.action)) + " / 混进命令段的=" + JSON.stringify(HINTS113.filter(x => LM113.isCmdText(x.cmd)).map(x => x.action)));
 chk("★ N113 负向（守卫不许空转）：同一个 id 在**有**副作用时两档表现不同 —— `data.chain-step --step=alerts` 进命令段、不进提示段",
   CMDS113.some(x => x.action === "data.chain-step" && /close_chain\.js --only=alerts/.test(x.cmd)) && !HINTS113.some(x => x.action === "data.chain-step"),
   "cmds 含 chain-step=" + CMDS113.some(x => x.action === "data.chain-step") + " / hints 含 chain-step=" + HINTS113.some(x => x.action === "data.chain-step"));
@@ -726,6 +731,62 @@ const done116 = (async () => {
     /命令见 `server\.stale` 诊断的证据行/.test(br378b) && !/systemctl/.test(br378b) && !/dsh-dashboard/.test(br378b),
     "传了 ⇒ " + String(br378.split("\n").filter(x => /重启/.test(x))[0] || "（没有那一行！）").slice(0, 70) +
     " ｜ 没传 ⇒ " + String(br378b.split("\n").filter(x => /重启/.test(x))[0] || "（没有那一行！）").slice(-40));
+
+  /* =====================================================================
+   * ★ N379 · 重启本机服务：**默认关**的闸（`--allow-restart`）+ 「新进程真起来了吗」的复查。
+   *   用户 2026-10-03 拍板加这个开关。判据的重点全在**不许假成功**：
+   *   缺启动器 / 读不到状态 / 新 pid 不出现 / systemctl 非 0 ⇒ 一律 `ok:false`
+   *   （最坏情形是"杀了旧的、新的没起来" ⇒ 看板静默下线）。
+   *   ⚠ 放本套件而不是 `test_loop_safety.js`（闸门那条 A16 在那儿）：后者 **581 行 = 基线 576 + 容差 5 ⇒ 零余量**，
+   *     而 `calendar` / `report` / `round` / `ledger_view` / `ledger_facts` 都**已经 800 行 = 硬上限**
+   *     （同一处置见 §N288 抬头那句"后者已 800 行"）。
+   * =================================================================== */
+  sec("N379 · `ops.restart-service`：默认关的闸（与 `--allow-push` **互不相通**）+ 复查新 pid（不许假成功）");
+  const OPS379 = require(P("src", "core", "loop_act_ops.js"));
+  const ACT379 = require(P("src", "core", "loop_act.js"));
+  /* 一个可注入的"世界"：`state` 是**依次**读到的启动记录（第 1 次是"现在跑着的"，之后是"新的"）。
+   *   ⚠ 记账字段叫 `calls`/`spawns`（不叫 `run`/`spawn`）—— 第一版我用了同名，`Object.assign` 把
+   *   记录数组**覆盖成函数**，断言里 `w.run.length` 直接 TypeError。 */
+  const world379 = (state, over) => {
+    const q = state.slice(), rec = { calls: [], spawns: 0 };
+    return Object.assign(rec, {
+      root: "R", dir: "D", platform: "win32", waitMs: 40, pollMs: 2,
+      fs: { existsSync: () => true, readFileSync: () => JSON.stringify(q.length > 1 ? q.shift() : q[0]) },
+      run: (c, a) => { rec.calls.push([c].concat(a).join(" ")); return { code: 0, out: "" }; },
+      spawn: () => { rec.spawns++; return { unref: () => { } }; }
+    }, over || {});
+  };
+  const mkState = (pid) => ({ pid: pid, at: "2026-10-03T00:0" + (pid % 10) + ":00.000Z", port: 8008 });
+  const wGate379 = world379([mkState(101), mkState(202)]);
+  const gOff379 = ACT379.executeOne({ action: "ops.restart-service", args: {} }, { root: ".", dir: "D", fs: wGate379.fs, run: wGate379.run, log: () => { } });
+  const gPush379 = ACT379.executeOne({ action: "ops.restart-service", args: {} }, { root: ".", dir: "D", fs: wGate379.fs, run: wGate379.run, log: () => { }, allowPush: true });
+  const wOn379 = world379([mkState(101), mkState(202)]);
+  const gOn379 = ACT379.executeOne({ action: "ops.restart-service", args: {} }, { root: ".", dir: "D", fs: wOn379.fs, run: wOn379.run, spawn: wOn379.spawn, log: () => { }, allowRestart: true, platform: "win32" });
+  chk("★ N379：闸默认关 ⇒ `deferred` + 点名 `--allow-restart`，且**一个子进程都没起**；**`--allow-push` 开不了它**（两条闸互不相通：这正是「重启」独立于「推送」的意义）；`--allow-restart` 才真执行（杀掉旧 pid、分离起包装、读出**新 pid** ⇒ `ok`）",
+    gOff379.status === "deferred" && /--allow-restart/.test(gOff379.detail) && wGate379.calls.length === 0 &&
+    gPush379.status === "deferred" && wGate379.calls.length === 0 && wGate379.spawns === 0 &&
+    gOn379.status === "ok" && /101 → 202/.test(gOn379.detail) && wOn379.calls[0] === "taskkill.exe /PID 101 /F" && wOn379.spawns === 1,
+    "闸关=" + gOff379.status + "/" + (gOff379.detail || "").slice(-14) + " ｜ 只开 push=" + gPush379.status + " ｜ 开 restart=" + gOn379.status + "（" + wOn379.calls.join(" ") + " spawn=" + wOn379.spawns + "）");
+  const wNoLauncher379 = world379([mkState(101), mkState(202)], { fs: { existsSync: () => false, readFileSync: () => "{}" } });
+  const noLauncher379 = OPS379.restartService(wNoLauncher379);
+  const wNoState379 = world379([mkState(101)], { fs: { existsSync: () => true, readFileSync: () => "不是 JSON" } });
+  const noState379 = OPS379.restartService(wNoState379);
+  const wDead379 = world379([mkState(101)], { waitMs: 20 });   /* 只读得到旧 pid ⇒ 新进程永远不出现 */
+  const dead379 = OPS379.restartService(wDead379);
+  const wLin379 = world379([mkState(101)], { platform: "linux", run: () => ({ code: 3, out: "denied" }) });
+  const lin379 = OPS379.restartService(wLin379);
+  chk("★ N379（负向：**不许假成功**，这是这个动作真正的风险）：找不到启动器 ⇒ `ok:false` 且**一个进程都不杀**；读不到启动记录 ⇒ 不杀；杀了但新 pid 始终不出现 ⇒ `ok:false` 并说「**服务很可能没起来**」+ 给日志与人工命令；Linux 上重启命令非 0 ⇒ `ok:false`（都不许退化成 ok）",
+    noLauncher379.ok === false && wNoLauncher379.calls.length === 0 && /拒绝杀进程/.test(noLauncher379.detail) &&
+    noState379.ok === false && wNoState379.calls.length === 0 && /不重启/.test(noState379.detail) &&
+    dead379.ok === false && /没起来/.test(dead379.detail) && wDead379.calls.length === 1 && wDead379.spawns === 1 &&
+    lin379.ok === false && /重启命令失败/.test(lin379.detail) && wLin379.spawns === 0,
+    "无启动器=" + noLauncher379.ok + "（杀了 " + wNoLauncher379.calls.length + " 个）｜ 无记录=" + noState379.ok + "（杀了 " + wNoState379.calls.length + " 个）｜ 新进程不出现=" + dead379.ok + " ｜ linux 失败=" + lin379.ok);
+  const DG379 = require(P("src", "core", "loop_diag.js"));
+  const i379 = (server) => (DG379.diagnose(F.dayObs({ server: server }), F.CTX_OK).issues.filter(x => x.id === "server.stale")[0] || { actions: [] });
+  chk("★ N379：规则面 —— 「跑着旧代码」时**发出**这个动作（否则没人知道有这条路）；而「判不了」那一档（目录/文件读不到）**不发**（那时连是不是旧代码都不知道，重启是无的放矢）",
+    (i379({ started: true, alive: true, stale: true, newer: 1, newerList: [], newest: "x.js", pid: 1, dirsUnreadable: 0, filesUnreadable: 0 }).actions || []).map(a => a.action).join() === "ops.restart-service" &&
+    (i379({ started: true, alive: true, stale: false, newer: 0, newerList: [], pid: 1, dirsUnreadable: 1, filesUnreadable: 0 }).actions || []).length === 0,
+    "旧代码 ⇒ " + JSON.stringify((i379({ started: true, alive: true, stale: true, newer: 1, newerList: [], pid: 1, dirsUnreadable: 0, filesUnreadable: 0 }).actions || []).map(a => a.action)));
 
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
   H.done();

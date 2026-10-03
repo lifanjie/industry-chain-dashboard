@@ -69,7 +69,7 @@ function badNumbers() {
 
 /* ---------- 认识的参数（其余一律拒绝） ---------- */
 const KNOWN = ["--once", "--rounds", "--every", "--budget", "--dry", "--auto-commit",
-  "--focus", "--skip", "--agent-cmd", "--allow-baseline-update", "--allow-push", "--revert-untracked",
+  "--focus", "--skip", "--agent-cmd", "--allow-baseline-update", "--allow-push", "--allow-restart", "--revert-untracked",
   "--health-url", "--health-cookie", "--health-session", "--health-user", "--health-pass", "--deep", "--json", "--status", "--list-actions", "--dir", "--days",
   "--recent-days", "--quiet", "--help", "-h", "--merge-conflicts", "--apply", "--break-lock"];
 
@@ -82,7 +82,7 @@ function parse() {
     focus: (VAL("--focus", "") || "").split(",").map(s => s.trim()).filter(Boolean),
     skip: (VAL("--skip", "") || "").split(",").map(s => s.trim()).filter(Boolean),
     agentCmd: VAL("--agent-cmd", null), allowBaselineUpdate: HAS("--allow-baseline-update"),
-    allowPush: HAS("--allow-push"), revertUntracked: HAS("--revert-untracked"),
+    allowPush: HAS("--allow-push"), allowRestart: HAS("--allow-restart"), revertUntracked: HAS("--revert-untracked"),
     healthUrl: VAL("--health-url", null), json: HAS("--json"), quiet: HAS("--quiet"),
     /* ★ 凭据通道（2026-09-27）：`/api/health` 在登录守卫**之后**（匿名 401），裸 `--health-url` 取不到。
      *   三种给法：① `--health-cookie`（现成会话，一次性）② 账号（**循环自己登录换会话**，无人值守用这个；
@@ -153,6 +153,9 @@ function help() {
     "  --auto-commit           验证全绿后自动 git commit（每轮一个提交、可逐个 revert）",
     "  --allow-baseline-update 允许执行会写门禁基线的动作（默认只出人工命令）",
     "  --allow-push            允许执行有外部副作用的动作（收盘链的 alerts 会真推送告警）",
+    "  --allow-restart         ★ N379（用户 2026-10-03 拍板）：允许执行**重启本机服务**（`ops.restart-service`）——",
+    "                          服务是旧代码时唯一能真的修掉它的动作。默认关：它**短暂中断 /api/* 与页面**，",
+    "                          且最坏情形是\"杀了旧进程、新的没起来\"（动作会复查新 pid 是否出现，没出现就如实报失败）",
     "  --revert-untracked      回滚时连**本轮新增**的未跟踪文件一起清理（绝不用 -x，绝不动 data/dist/backups）",
     "  --agent-cmd=CMD         证据包交给外部 agent；CMD 里可用 {brief} 占位（不给则只产出证据包）",
     "  --health-url=URL        取 /api/health 当观测输入；给了它，健康驱动的动作才能在动作后**重取**复验",
@@ -228,7 +231,7 @@ function listActions() {
     if (writesBaseline(item)) flags.push("写门禁基线·默认关闭（需 --allow-baseline-update）");
     /* 用**函数是否存在**判断，而不是某一次具体调用：`data.chain-step` 只在 step=alerts 时
      * 才有副作用，只看 `args:{}` 会把这道闸门从清单里漏掉。 */
-    if (typeof a.sideEffects === "function") flags.push("可能有外部副作用（需 --allow-push，例如 alerts 会真推送）");
+    if (typeof a.sideEffects === "function") flags.push("可能有外部副作用（需 " + (a.gateTxt || "--allow-push") + "，例如 alerts 会真推送 / 重启会短暂中断服务）");
     console.log("  " + id.padEnd(26) + " kind=" + a.kind.padEnd(6) + " risk=" + (a.risk || "normal") +
       (flags.length ? "  ← " + flags.join("；") : ""));
     console.log("      " + String((typeof a.title === "function" ? a.title(item) : a.title) || "").slice(0, 120));
@@ -899,7 +902,7 @@ async function main() {
      *   `PORT`/默认 8008 —— 没人配过就别替人假设那里该有服务（免得每轮误报"门户没在跑"）。 */
     healthUrl: hUrl, healthProbe: observeMod.probeHealth,
     focus: o.focus, skip: o.skip,
-    agentCmd: o.agentCmd, allowBaselineUpdate: o.allowBaselineUpdate, allowPush: o.allowPush,
+    agentCmd: o.agentCmd, allowBaselineUpdate: o.allowBaselineUpdate, allowPush: o.allowPush, allowRestart: o.allowRestart,
     revertUntracked: o.revertUntracked,
     dryRun: o.dry, autoCommit: o.autoCommit, deep: o.deep, days: o.days, recentDays: o.recentDays,
     /* ★ N127：**每轮心跳** + 第一轮记下"接手了哪把陈旧锁"（`loop_core.runRound` 把返回值记进本轮记录）。 */

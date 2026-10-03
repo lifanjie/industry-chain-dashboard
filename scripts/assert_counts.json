@@ -1,7 +1,7 @@
 {
   "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
-  "updatedAt": "2026-10-02T19:01:37",
-  "reason": "§五百九十 运维 Agent 优化：test_loop_manual_cli 56→63（§N377 四条观测探活 + §N378 三条重启命令唯一实现）",
+  "updatedAt": "2026-10-03T00:17:33",
+  "reason": "§五百九十一 G1+G4：test_loop_manual_cli 63→66（§N379 三条）",
   "counts": {
     "test/test_dashboard.js": 542,
     "test/test_backtest.js": 39,
@@ -24,7 +24,7 @@
     "test/test_loop_ledger_view.js": 100,
     "test/test_loop_cli.js": 77,
     "test/test_loop_ledger_facts.js": 76,
-    "test/test_loop_manual_cli.js": 63,
+    "test/test_loop_manual_cli.js": 66,
     "test/test_loop_cleanup.js": 50,
     "test/test_loop_docs.js": 31,
     "test/test_auth.js": 117,

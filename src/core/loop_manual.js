@@ -59,8 +59,12 @@ function pool(plan, deps, withCmd) {
     if (p.action === "agent.dossier") { put(HINT_AGENT_CMD); return; }
     if (deps.writesBaseline(p)) { if (withCmd) put(baselineCmd(p, deps.loosen)); return; }
     const fx = deps.eff(p);
-    if (fx.length) put("node src/server/close_chain.js --only=" + ((p.args && p.args.step) || "?") + (p.args && p.args.force ? " --refetch" : "") +
-      "   # ← 有外部副作用 [" + fx.join("、") + "]，人工看着跑");
+    /* ★ N379：**重启本机服务**也是一种"有外部副作用"的动作，但它**不是一条 `node` 命令** ——
+     *   走 `restartHint()`（唯一实现）说清按平台怎么重启；`isCmdText` 会把它自动归进**提示档**（"不是命令"那一档），
+     *   这正是对的：`schtasks /End …` 与 `deploy\run_dashboard.cmd` 不是能盲贴进本项目终端的 node 命令。 */
+    if (fx.length) put(/restart/.test(fx.join(" ")) ? ("「重启本机服务」不是一条 node 命令 —— " + require("./loop_diag_conds.js").restartHint() +
+      "   # ← 有外部副作用 [" + fx.join("、") + "] ⇒ 要开闸 `--allow-restart` 才由环路自己执行") : ("node src/server/close_chain.js --only=" + ((p.args && p.args.step) || "?") + (p.args && p.args.force ? " --refetch" : "") +
+      "   # ← 有外部副作用 [" + fx.join("、") + "]，人工看着跑"));
   });
   return out;
 }

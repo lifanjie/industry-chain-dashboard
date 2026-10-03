@@ -204,7 +204,7 @@ const ACTIONS = {
       return { ok: r.code === 0, detail: "agent exit " + r.code + "；" + tail(r.out, 3), cmds: [cmdline] };
     }
   }
-};
+}; Object.assign(ACTIONS, require("./loop_act_ops.js").ACTIONS);   /* ★ N379：运维类动作（重启本机服务）整块在 `loop_act_ops.js` —— 本文件行数顶死棘轮（316=311+5）零余量，只能挂进来、不能长一行 */
 
 function tail(s, n) {
   const lines = String(s || "").trim().split("\n").filter(Boolean);
@@ -235,7 +235,7 @@ function planRisk(plan) {
     if (!a) { out.unknown.push(p.action); return; }
     out[a.kind]++;
     if (writesBaseline(p)) out.baseline++;
-    sideEffectsOf(p).forEach(s => { if (out.sideEffects.indexOf(s) < 0) out.sideEffects.push(s); });
+    sideEffectsOf(p).forEach(s => { if (out.sideEffects.indexOf(s) < 0) out.sideEffects.push(s + (a.gateTxt ? "（需 " + a.gateTxt + "）" : "")); });
   });
   return out;
 }
@@ -259,11 +259,11 @@ function executeOne(item, ctx) {
     });
   }
 
-  const fx = sideEffectsOf(item);
-  if (fx.length && !ctx.allowPush) {
+  const fx = sideEffectsOf(item), gateFlag = fx.length ? (a.gateFlag || "allowPush") : null;
+  if (fx.length && !ctx[gateFlag]) {
     return Object.assign({}, item, {
       status: "deferred", wait: "gate",
-      detail: "有外部副作用 [" + fx.join("、") + "]（例如 alerts 会真的推送告警）：默认不自动执行。确需执行加 --allow-push",
+      detail: "有外部副作用 [" + fx.join("、") + "]（例如 alerts 会真的推送告警 / 重启会短暂中断服务）：默认不自动执行。确需执行加 " + (a.gateTxt || "--allow-push"),
       cmds: manualCommands([item]).map(x => x.cmd)
     });
   }

@@ -332,7 +332,7 @@ const ITEMS37 = [
   { action: "fixer.baseline-record", args: { which: "constraints", reason: "r" } },
   { action: "fixer.baseline-record", args: { which: "lint", reason: "r" } },
   { action: "fixer.baseline-record", args: { which: "assert", reason: "r" } },
-  { action: "agent.dossier", args: { topic: "t" } }
+  { action: "agent.dossier", args: { topic: "t" } }, { action: "ops.restart-service", args: {} }   /* ★ N379：重启本机服务（它自己的闸 `--allow-restart`；本夹具没开 ⇒ 记 deferred，不会去起子进程） */
 ];
 chk("★ N37：这条守卫必须**覆盖全部已登记动作**（新增动作不补夹具 ⇒ 判失败，守卫不许空转）",
   Object.keys(AC.ACTIONS).every(id => ITEMS37.some(it => it.action === id)),

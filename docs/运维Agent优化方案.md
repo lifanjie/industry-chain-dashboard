@@ -42,22 +42,15 @@
   与「**环路没有定时器** —— 今天 15:40 的窗口确实没人跑」；本机 `deploy/` 下**没有任何** loop 的 runner/计划任务
   （只有 dashboard 与 push 各一套：`deploy/run_dashboard.cmd` + `register_task.ps1`、`deploy/run_push.cmd` + `news_push_task.ps1`）。
 - **为什么它值最高**：观测层与动作层再准，**不跑就等于没有**。这条不补，其余条目的收益上限就是"你记得敲命令"。
-- **修法（两条命令，**需要你拍板**）**：
-  1. **只读档**（什么都不写、只有退出码，适合先观察；`--dry` 不写台账）：
-     ```powershell
-     schtasks /Create /TN dsh-loop-dry /SC WEEKLY /D MON,TUE,WED,THU,FRI /ST 15:40 /TR "cmd /c cd /d D:\dsh && node scripts\loop.js --once --dry --quiet --health-session=auto"
-     ```
-  2. **真跑档**（每轮一个**可逐个 `git revert`** 的提交；**不带** `--allow-baseline-update` / `--allow-push`）：
-     ```powershell
-     schtasks /Create /TN dsh-loop /SC WEEKLY /D MON,TUE,WED,THU,FRI /ST 15:40 /TR "cmd /c cd /d D:\dsh && node scripts\loop.js --once --auto-commit --quiet --health-session=auto"
-     ```
-     读结果：`Get-ScheduledTaskInfo -TaskName dsh-loop | Select LastTaskResult,LastRunTime`（`0` 正常 / `1` 有失败轮 / `4` blocked 要人看）
-     ＋ `npm run loop:status`。
-- **判据（修好之后）**：连续 5 个交易日 `npm run loop:status` 里"最近一轮"的时间落在 15:40–16:10，
-  且 `ledger.stale-trading` 不再出现（它现在是 warn，只要有人跑就自己消）。
-- **⚠ 为什么本轮**只**写了条目、没替你注册**：定时器一旦注册就是**无人值守自动 git commit**——
-  那是运维决定（谁读退出码、失败轮次谁看、要不要开 `--auto-commit`），不是"顺手加一个文件"。
-  按 §579 的做法（脚本先落地、注册留给有权限的人），本条目给的是**可复制粘贴的两条命令**。
+- **✅ 已落地（2026-10-03，你选了"真跑档"）**：[run_loop.cmd](deploy/run_loop.cmd) + [register_loop_task.ps1](deploy/register_loop_task.ps1)
+  ⇒ 任务 `dsh-loop`，每周一至五 **15:40** 跑 `--once --auto-commit --health-session=auto`，日志按天落 `data\logs\loop-YYYYMMDD.log`，
+  退出码原样透传；**三个开闸一个都不传**。
+  **实测**：注册路由上 `Register-ScheduledTask`（CIM）在普通权限终端失败、**`schtasks /Create` 成功**
+  （`Status: Ready`、`Next Run Time` = 下周一 15:40）⇒ 脚本先试 CIM、被拒退回 `schtasks` 并打印用的是哪一条；
+  `Start-ScheduledTask` ⇒ `LastTaskResult 0`，台账多出**第 64 轮**（`deferred`、**健康 warn**、工作区干净）——
+  即"定时器在跑"这句话此后是**可核的**。
+- **判据（验收）**：`Get-ScheduledTask -TaskName dsh-loop | Get-ScheduledTaskInfo`（`LastTaskResult` ∈ {0,1,4}）
+  ＋ `npm run loop:status` 里"最近一轮"的时间落在 15:40–16:10、`ledger.stale-trading` 不再出现。
 
 ### G2 · 观测层：默认全盲（**已执行**，★ N377）
 
@@ -118,9 +111,10 @@
 
 - **判断**：这 7 条**不建议**为了"让 Agent 多做点事"硬塞动作。`server.stale` 若不慎自动重启，
   最坏情形是**服务起不来且无人知道**（环路只验代码、验不了端口）；`flow.*` 若自动打上游，直接撞 R6。
-- **唯一的候选**（留给后续轮次/你拍板）：`server.stale` 可以加一个**开闸**动作（形如 `--allow-restart`，
-  默认关、与 `--allow-push` 同级），做"停旧进程 → 用 `deploy\run_dashboard.cmd` 起 → **复查端口与 `/api/health`**"。
-  ⚠ 它需要一个新的**开闸开关**，按红线**必须整轮交给你**，不能自己加。
+- **唯一的候选**（**已落地**，见下）：`server.stale` 加了 `--allow-restart`（默认关、与 `--allow-push` 同级）与动作
+  `ops.restart-service` —— 停旧进程 → 用 `deploy\run_dashboard.cmd` 起 → **复查新 pid 是否出现**（写在 `server.listen`
+  回调里的那份 `server_started.json`：出现 = 端口绑上了）。三条前置/失败档一律 `ok:false`（找不到启动器 ⇒ **拒绝杀进程**）。
+  实测：变异（闸泄漏到 `--allow-push`、新 pid 不出现也报成功）⇒ 两条判据全红。
 
 ### G5 · 动作层：`agent.dossier` 是死路（86/108 条执行记录停在 `pending`）
 
@@ -153,10 +147,9 @@
 
 | 轮次 | 做什么 | 出口判据 | 谁做 |
 |---|---|---|---|
-| **本轮的** | G2 + G3（代码，均可 `git revert`） | `npm run check` 全绿 · `node test/test_loop_manual_cli.js` **63 项** · 两条负向实测见上 | 已做 |
-| 下一轮 | **G1**（定时器） | 连续 5 个交易日"最近一轮"落在 15:40–16:10；`ledger.stale-trading` 不再出现 | **你拍板**（两条命令） |
-| 之后 | **G5**（`agent.dossier` 接外部 agent） | 台账里 `agent.dossier` 首次 `ok`，且改动过了 L3 | **你拍板** |
-| 可选 | G4 的 `server.stale` 开闸动作 | 新开闸默认关；开闸后**必须复查端口 + `/api/health`** | **你拍板** |
+| **本轮（一）** | G2 + G3（代码，均可 `git revert`） | `npm run check` 全绿 · `node test/test_loop_manual_cli.js` **63 项** · 两条负向实测见上 | 已做 |
+| **本轮（二）** | **G1**（定时器）+ **G4**（`--allow-restart`） | `npm run check` **exit 0**（39 套件）· 任务 `dsh-loop` 实测 `LastTaskResult 0` + 台账第 64 轮 · G4 变异实测两条判据全红 | 已做（你拍板） |
+| 下一轮 | **G5**（`agent.dossier` 接外部 agent，文件开关默认关） | 台账里 `agent.dossier` 首次 `ok`，且改动过了 L3 | 你已拍板"做开关但默认关" |
 
 **总判据（任何一步都不许放松）**：`npm run check` 全绿（38 套件）·
 `npm run loop:status` 里"需要人工确认"的项只剩**真正**需要你的 ·
