@@ -37,6 +37,8 @@
 #                     "上一份损坏 + 本次部分成功 ⇒ 800 只静默盖成 5 只"，现在损坏必须留证并说出来
 #   test_prev_data_read  「读上一份**生成数据**」的唯一实现：与旧 `eval` 实现**逐键对拍**（三个真实产物）
 #                     + 沙箱隔离语义（宿主同名变量影响不到解析结果）+ 失败一律 `{}`
+#   test_day_key        「日期键」唯一实现：与旧内联 `dstr`/`ymd` **逐字对拍** + 本地口径（不是 UTC）
+#                     + 旧 `dstr` 喂字符串会抛、新实现不抛
 #   test_picks_frozen **固定向量**：合成面板（5 日 × 20 行）→ 已知逐日序列与整段统计（零生成数据依赖，< 1s）
 #                     补的是"出处对拍对不出『两处一起漂』"那条缺口（2026-10-03）
 #   test_picks_promote_frozen **固定向量**：合成面板 + 受控四关 → 冻结 promotionCheck 输出（同上，< 1s）
@@ -135,6 +137,7 @@ run "待人工清单形态"  node test/test_loop_manual_cli.js
   run "股票池不变量"    node test/test_presets_integrity.js
   run "读上一份快照"    node test/test_snapshot_prev_read.js
   run "读上一份数据"    node test/test_prev_data_read.js
+  run "日期键"          node test/test_day_key.js
   run "自证接线判据"    node test/test_selftest_wiring.js
   run "选股固定向量"    node test/test_picks_frozen.js
   run "晋级固定向量"    node test/test_picks_promote_frozen.js

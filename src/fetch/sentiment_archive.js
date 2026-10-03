@@ -48,10 +48,7 @@ const TOP_BOARD = 12;         // 每个板块类别冻结前 N 名（按主力�
 const LEDGER = require("../core/sentiment_ledger.js");
 const subDir = LEDGER.subDir, fileOf = LEDGER.fileOf;
 const coverage = LEDGER.coverage, inputLedger = LEDGER.inputLedger;
-function dstr(d) {
-  const x = d || new Date();
-  return x.getFullYear() + String(x.getMonth() + 1).padStart(2, "0") + String(x.getDate()).padStart(2, "0");
-}
+function dstr(d) { return TZ.ymdCompact(d); }   /* ★ 紧凑日走 `tz.js` 的唯一实现（原先此处内联了一遍日期算术） */
 function rd(v, d) { return (v == null || isNaN(v)) ? null : Math.round(v * Math.pow(10, d == null ? 2 : d)) / Math.pow(10, d == null ? 2 : d); }
 
 /* 从 sectors_data.js 读（它是 `const SECTORS = {...}` + window/module 双导出） */

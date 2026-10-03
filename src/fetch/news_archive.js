@@ -40,6 +40,7 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
  * ==========================================================================*/
 "use strict";
 const TZ = require("../shared/tz.js");
+const DayKey = require("../shared/day_key.js");   /* ★ 日期键（归一成 8 位紧凑日）的唯一实现 */
 const fs = require("fs");
 const path = require("path");
 
@@ -52,15 +53,10 @@ const NEWS_NAME = "ai_news.json";   // 与 ai_api.js 的 NEWS_NAME 同一份约�
 
 function subDir(dir) { return path.join(dir || DIR, SUB); }
 function fileOf(dir, date) { return path.join(subDir(dir), date + ".json"); }
-function dstr(d) {
-  const x = d || new Date();
-  return x.getFullYear() + String(x.getMonth() + 1).padStart(2, "0") + String(x.getDate()).padStart(2, "0");
-}
-/* "YYYY-MM-DD" → "YYYYMMDD"；直接给 "YYYYMMDD" 也原样返回；无法归一成 8 位则 null */
-function ymd(s) {
-  const t = String(s == null ? "" : s).replace(/-/g, "").replace(/\//g, "").slice(0, 8);
-  return /^\d{8}$/.test(t) ? t : null;
-}
+function dstr(d) { return TZ.ymdCompact(d); }   /* ★ 紧凑日走 `tz.js` 的唯一实现（原先此处内联了一遍日期算术） */
+/* "YYYY-MM-DD" → "YYYYMMDD"；直接给 "YYYYMMDD" 也原样返回；无法归一成 8 位则 null。
+ * ★ 走 `day_key.js` 的唯一实现（原先此处又写了一遍去横线/去斜杠/取前 8 位）。 */
+function ymd(s) { return DayKey.compactOf(s); }
 
 /* ---------- 读 ai_news.json（直接 fs 读，不 require ai_api —— 避免把 picks_core 拖进存档链） ---------- */
 function readNews(dir) {

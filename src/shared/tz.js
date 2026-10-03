@@ -23,12 +23,15 @@ function isoLocal(d) {
   return t.getFullYear() + "-" + pad(t.getMonth() + 1) + "-" + pad(t.getDate()) +
     "T" + pad(t.getHours()) + ":" + pad(t.getMinutes()) + ":" + pad(t.getSeconds()) + sign + oh + ":" + om;
 }
-/* 日期部分：2026-09-15（本地） */
+/* 日期部分：2026-09-15（本地）—— 归一到"日期键"的实现住在 `day_key.js`（唯一实现，见其文件头） */
 function ymdLocal(d) {
-  return isoLocal(d).slice(0, 10);
+  return require("./day_key.js").ymdLocal(d);
+}
+function ymdCompact(d) {
+  return require("./day_key.js").ymdCompact(d);
 }
 
-module.exports = { isoLocal, ymdLocal };
+module.exports = { isoLocal, ymdLocal, ymdCompact };
 
 if (require.main === module) {
   console.log("isoLocal():", isoLocal());

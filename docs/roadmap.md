@@ -701,3 +701,54 @@ if (prev && prev.stocks) { …合并…; fs.writeFileSync("market_prev.json", �
 
 **门禁**：`npm run check` **exit 0** · 约束门 ✓ · lint 6 条全绿 · `test_prev_data_read` **9 项** ·
 同步的三处文档数字（模块数 **129** · requires **298/546** · worktree **1018**）。
+
+---
+
+## §六百一十二 「同一语义多份实现」查出一条主线：**日期键**散在 24 处、且带一个 UTC/本地差一天的陷阱（2026-10-04）
+
+**线索**：上一轮的 `eval` 三处收口证明"同一语义多份实现"是可捞的。本轮先扫**逐字重复的小函数**
+（200 个文件 / 32 组重复），结论要分清两类：
+
+- **`tools/dev/` 里的重复是有意的**（一次性研究脚本自包含）；
+- **生产侧有一处真信号**：三个逐日存档（`news/` `cross/` `sentiment/`）**各自重写了同一段日期算术**
+  `getFullYear()+padStart(...)`，而 `src/core/sentiment_ledger.js` 里已经住着 `subDir/fileOf/has/load/save` 的共享实现。
+
+**顺着查下去，问题比"三处重复"大**：`tz.js` **没有**"日期 → 8 位紧凑"这个语义的导出（只有带横线的 `ymdLocal`），
+于是全仓 **24 处**各自换算，**四态各不相同**：
+
+| 形态 | 例 | 风险 |
+|---|---|---|
+| 先 `slice(0,10)` 再 `replace(/-/g,"")` | `signals_core:175-176` · `picks_run:81` · `night_core:188` · `alerts_context:123` | 还行 |
+| 还要 `replace(/\//g,"")` + `slice(0,8)` | `news_archive:61` 的 `ymd` | 还行（更宽松） |
+| **走 `toISOString()`（= UTC）** | `loop_ledger:430` · `snapshot_core:240` · `news_scan:49` | ★ **本地/UTC 差一天** |
+| 直接对 `Date` 做本地算术 | 三个 archive 的 `dstr` | 只接 `Date`，**喂字符串会抛** |
+
+**本轮实测到的那个陷阱是活的**：跑判据时此刻 **本地 20261004 / UTC 20261003** —— 走 `toISOString` 的那三处
+在同一个瞬间会给出**前一天的日键**。而"日键"正是逐日存档文件名与 `sameDay` 比较的依据。
+
+### 修法与验证
+
+- 新增 **`src/shared/day_key.js`**（45 行）：`ymdLocal` / `ymdCompact` / `compactOf`；**入参宽松**（`Date` 或日期串）、
+  失败返回 `""`/`null` 而**不抛**。放在 `shared/` 而不是塞进 `tz.js` —— 后者长度棘轮已贴顶（38+5），
+  按项目纪律"热点文件只许拆分"；`tz.js` 的 `ymdLocal`/`ymdCompact` 现在**委托**给它（那份日期算术原先在 `tz.js` 里也有一份）。
+- 三个 archive 的 `dstr` 与 `news_archive` 的 `ymd` 改成一行委托。
+- **三层验证**：① 旧 `dstr`（6 个边界：个位月日/年初/年末/闰日）与 `tz.ymdCompact` **逐字一致**；
+  ② 旧 `ymd`（9 个用例：ISO/紧凑/斜杠/非补零/非法/null）与 `day_key.compactOf` **逐字一致**；
+  ③ **本地口径**：结果取本机本地日（判据运行时恰好命中"本地与 UTC 不同日"那一瞬）；
+  ④ 旧 `dstr` 喂字符串**会抛**、新实现**不抛**。
+- 新增 **`test/test_day_key.js`**（**5 项**）。
+
+### ★ 明确**没做**的部分（留给下一轮，已量清规模）
+
+那 24 处里**只收了 4 处**（三个 archive + `news_archive.ymd`），其余 20 处**没动**，理由是它们分散在
+`signals_core` / `picks_run` / `night_core` / `news_scan` / `alerts_context` / `loop_ledger` / `snapshot_core` 等
+**热点文件**里，很多只有一行、且语义**确实略有差别**（有的在归一"输入已经是日期串"，有的在归一 `Date` 对象）。
+**逐处改的收益 < 触碰热点文件的风险**。⇒ 把"谁在用哪种形态"记在这里，下一轮若要收，从**走 `toISOString` 的三处**
+（`loop_ledger` / `snapshot_core` / `news_scan`）开始 —— 它们才是真会差一天的那批。
+
+**连带同步的文档数字**（都是门禁按设计抓到的）：模块数 **129 → 130** · `requires` **298/546 → 300/549** ·
+worktree **1018 → 1020** · 代码体量 **9 → 10 MB**（⚠ 这一条不是本轮小文件涨的：实测各目录
+`docs` 就占 **4.03 MB**，是本会话几轮 roadmap 追加 + 一次归档新开分片累积的）。
+
+**门禁**：`npm run check` **exit 0** · 约束门 ✓ · lint 6 条全绿（`tz.js` 41/43 · 三个 archive 各余 6 行）·
+`test_day_key` **5 项** · `pack_deploy --check` ✓（后端闭包 85）。

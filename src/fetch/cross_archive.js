@@ -50,10 +50,7 @@ const GATE_DAYS = 60;   // methodology.md 的门槛：独立交易日 ≥ 60 才
 
 function subDir(dir) { return path.join(dir || DIR, SUB); }
 function fileOf(dir, date) { return path.join(subDir(dir), date + ".json"); }
-function dstr(d) {
-  const x = d || new Date();
-  return x.getFullYear() + String(x.getMonth() + 1).padStart(2, "0") + String(x.getDate()).padStart(2, "0");
-}
+function dstr(d) { return TZ.ymdCompact(d); }   /* ★ 紧凑日走 `tz.js` 的唯一实现（原先此处内联了一遍日期算术） */
 function rd(v, d) { return (v == null || isNaN(v)) ? null : Math.round(v * Math.pow(10, d == null ? 2 : d)) / Math.pow(10, d == null ? 2 : d); }
 
 /* ---------- 数据常量：美股/期货品种映射（价格序列抓实时，映射来自版本化数据文件） ---------- */

@@ -105,7 +105,7 @@ const BACKEND = [
   /* 统计原语（`statsOf`/`maeOf`/`verdict`）的**唯一实现**：8 个 `picks_*.js` 在模块顶层取用它，
    *   放在 `backtest_core` 里会让 `--long` 出现加载期环（实测 14 条 Node 警告）。 */
   "src/core/backtest_stats.js",
-  "src/core/history_core.js", "src/server/history_compare.js", "src/server/history_backfill.js", "src/shared/tz.js",
+  "src/core/history_core.js", "src/server/history_compare.js", "src/server/history_backfill.js", "src/shared/tz.js", "src/shared/day_key.js",
   /* 盘中快照 → 收盘口径的**修复器**（`history_backfill.js` **顶层** require 它）：
    * 少它 ⇒ 存档回填这一步直接 MODULE_NOT_FOUND（`node history_backfill.js --flow-gap` 在服务器上跑不起来）。
    * ⚠ 它自己顶层 require `../shared/trading_days.js` ⇒ 两者必须**同进同出**（2026-09-27 抓到的真漏包）。 */
