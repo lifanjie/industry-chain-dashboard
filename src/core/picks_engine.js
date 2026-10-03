@@ -511,22 +511,10 @@ function panelDays(ctx, opts) {
          * 此前只存总分，于是"哪个因子适合哪个期限"根本无法回答。 */
         f_pos: m.posPct, f_trend: m.chg20, f_vol: m.volRatio, f_chain: m.seg20,
         f_ma20: m.aboveMa20 === true ? 1 : 0,
-        /* ★ 候选因子池（可回放）：IC 矩阵逐格量它们 —— 没量过的因子不等于没用的因子 */
-        fx_rev1: m.extra && m.extra.rev1, fx_rev5: m.extra && m.extra.rev5,
-        fx_gap1: m.extra && m.extra.gap1, fx_amp1: m.extra && m.extra.amp1,
-        fx_clv: m.extra && m.extra.clv, fx_dev5: m.extra && m.extra.dev5,
-        fx_dev20: m.extra && m.extra.dev20, fx_dev60: m.extra && m.extra.dev60,
-        fx_rng20: m.extra && m.extra.rng20, fx_up20: m.extra && m.extra.up20,
-        fx_amt5_20: m.extra && m.extra.amt5_20,
-        /* ★ 股性（可回放版）：σ/振幅/大涨/涨停四项，30 日窗口（与 s30 同一套定义，不含换手项） */
-        fx_char30: m.extra && m.extra.char30,
-        /* ★ PIT 基本面（本轮新增）：公告日门槛已在 extraFactors 里把住 */
-        fx_fyq1: m.extra && m.extra.fyq1, fx_froeH1: m.extra && m.extra.froeH1,
-        /* ★ 环节广度：读当日 segCache 的 breadth（成员站上 MA20 占比） */
-        fx_chainBreadth: m.extra && m.extra.chainBreadth,
-        /* ★ 筹码（CYQ）：与日线同一日期轴的长历史（cyq_bars_long.js），缺失即整列 null */
-        fx_cyqW: m.extra && m.extra.cyqW, fx_cyqK: m.extra && m.extra.cyqK,
-        fx_cyqTw5: m.extra && m.extra.cyqTw5, fx_cyqTk20: m.extra && m.extra.cyqTk20,
+        /* ★ 候选因子池（可回放）：IC 矩阵逐格量它们 —— 没量过的因子不等于没用的因子。
+         * 行映射改由 `formulas_ext.rowOf` 按**已登记的表**生成（只映射登记键 ⇒ 调试字段不会渗进 IC 面；
+         * 未取到的键仍存在且为 undefined，与旧写法逐字同一形状）。 */
+        ...Factors.rowOf(m.extra, Factors.ALL_KEYS),
         prev20: (i >= 20 && c[i - 20] > 0) ? (c[i] / c[i - 20] - 1) * 100 : null };
       hs.forEach(h => { if (i + h <= c.length - 1 && c[i] > 0) r["f" + h] = (c[i + h] / c[i] - 1) * 100; });
       /* 次日开盘入场：这是短线真正拿得到的价格。与上面的"收盘价入场"并列输出，

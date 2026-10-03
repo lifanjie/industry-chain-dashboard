@@ -307,9 +307,9 @@ function section(t) { console.log("\n=== " + t + " ==="); }
   const FACTS_EXPORTS = ["init", "charAt", "EXTRA_FACTORS", "extraFactors", "IC_FACTORS", "verdictIC", "factorIC", "charCheck", "compositeIC"];
   chk("picks_factors 导出面完整（" + FACTS_EXPORTS.join("/") + "）",
     FACTS_EXPORTS.every(k => k in Facts), FACTS_EXPORTS.filter(k => !(k in Facts)).join(", ") || "9 个键都在");
-  chk("picks_factors 与 picks_core 共用**同一批**因子定义（别名指向同一个对象，不是拷贝）",
+  chk("picks_factors 与 picks_core 共用**同一批**因子定义（别名指向同一个对象，不是拷贝；★ 候选数取**结构等式**「内置 19 + `formulas_ext` 登记数」，两张表不同步即红）",
     Facts.EXTRA_FACTORS === PCore.EXTRA_FACTORS && Facts.IC_FACTORS === PCore.IC_FACTORS &&
-    Facts.EXTRA_FACTORS.length === 19 && Facts.IC_FACTORS.filter(f => f.candidate).length === 19);
+    Facts.EXTRA_FACTORS.length === 19 + Facts.EXT_FORMULAS.length && Facts.IC_FACTORS.filter(f => f.candidate).length === Facts.EXTRA_FACTORS.length);
   /* 注入契约：要测"未 init"就必须拿到**一份全新实例**（单例已被 picks_core init 过）。
    * ⚠ 不能用"复制到 tmp 再 require"的老办法：本模块有相对 require（`./picks_stats.js` 等），
    *    换个目录就解析失败（实测：`Cannot find module`）。改用 vm + 定向 require —— 既拿到新实例，

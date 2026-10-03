@@ -1403,3 +1403,53 @@ pid 已不在时诊断说得出「门户没在跑」而**没有记录时照旧�
 **本轮跑完后的新观测（如实记账）**：`node scripts/loop.js --once --dry` 退 0，诊断 7 条（**blocker 1** / warn 1 / info 5），比本轮开始时多出一条 blocker —— `flow.missing-recent`：`20261001（13/941 行）` + `20261003（**27/968 行**）` 缺 mainFlow。成因是**今天是非交易日**（国庆假期，日历判）**且池子是在假期中途扩容的**：那 27 只昨天还不在池里 ⇒ 没有"上一份可搬移"的资金流，搬移口径（941/968 carried）填不上它们。数据自愈试过了：`node src/server/history_backfill.js --flow-gap` → **补齐 0 条 / 失败 43 条**（非交易日上游没有数据可补；那 13 只是既有停牌票，环路几周来一直接"只留证/不打上游"）。⇒ 属**会自己好**的一类：节后第一个交易日的快照就会给这 27 只填上（它们已进 bars / character / cyq / 行情快照，`history_recent` 27/27）。⚠ 环路 L1 的硬判据是"缺口行数必须下降"，所以**下一轮它不会被误报成'修好了'**。
 
 **还剩什么 / 风险**：① `docs/deploy.md` 里仍有 792 只时代的旧描述（`daily_bars` / `cyq` 的"792 只 × 210 日"、体积、早期章节），本轮只同步了 claim 覆盖的 presets 数字与三处"覆盖 X/Y"，其余属**既有文档债**，没动；② `backtest_data.js` / `sectors_data.js` 未重跑（都不在门里；后者自带"沿用旧份"告警）；③ 27 只新票全标 `def:false`（备选池）—— 要进默认自选得点「＋ 全部加入」，或让运维改成 `def:true`。
+
+---
+
+## §五百九十五 借入量化公式：外部先验池 12 条 + 两张「借来的公式」都被自己的数据否掉（2026-10-03）
+
+**需求**：「借用量化的计算公式，优化我的选股策略，给我一些可行性和建议」。三族（成本·风险预算 / 外部技术指标 / 组合权重）摆上**同一套预注册判据**；方案、可借公式清单与复现命令见新增的 `docs/选股公式借入可行性.md`。
+
+**动手前先核源码 ⇒ 范围被改写**：阶段 A 的四条里**三条本仓早已实现** —— `picks_plans.costPlan` 的 `netPerDay` / `best`(=H\*) / `costPerDayList·costPerDayHold`、`stickyPlan` 的名次带 A/B、`capPlan` 的组合约束 A/B。⇒ A 的**唯一缺口**是风险预算那一族（波动率目标 / 风险平价）。照原计划写会凭空多出**第二套成本口径**。
+
+**实测底盘**（判据命令见方案 §六）：可回放面板 **560 天** × 全池 968 只；长历史 640 根（`c/o/h/l/v` 各 640，2024-02-07~2026-09-30）；⚠ 生产日线 `c=61 / v=21` 且**无 OHLC**；19 条候选**全样本过四关 7 格、全在 h≥5，1 日/3 日一格都没有**；晋级检验**训练段过四关 21 格 → 留出段 0 格**（留出段不为正 ×16 / 不显著 ×21 / 两半段不同为正 ×19）；等权合成 11 分量 1/3/5 日 −0.01/−0.04/+0.05%、两半段全反号；往返成本 **0.30%** vs 最强短边 `dev20@1日` 的有效价差 **0.08%**。⇒ **公式供给不是瓶颈**，瓶颈是净成本与留出段样本。
+
+**落地**（三个新模块 + 两处**可选**入参，默认行为一行未改）：
+
+| 文件 | 变化 | 说明 |
+|---|---|---|
+| `src/core/formulas_ext.js` | 新 282 行 | 外部先验池 **12 条**（ATR / 布林 %b / RSI / MACD / KDJ / OBV / Amihud 代理 / 下行波动 / 偏度 / 距120日高点 / 量价相关 / 量比60）+ `compute` + `rowOf` + `selftest`（11 项） |
+| `src/core/cost_formulas.js` | 新 215 行 | 波动率目标 / 风险平价原始预算 + 风险指标 + `selftest`（12 项） |
+| `src/core/combo_formulas.js` | 新 136 行 | 训练段 IC 定权 / 正交化增量定权 + `selftest`（10 项） |
+| `src/core/picks_factors.js` | 644→648 | 外部池并入 `EXTRA_FACTORS`（19→31）、`IC_FACTORS`（25→37）+ 行键表 `ALL_KEYS` |
+| `src/core/picks_engine.js` | 565→553 | 15 行硬编码 `fx_*` → 1 行 `rowOf`（**净减 12 行**） |
+| `src/core/picks_admit.js` | 186→189 | `suggestWeights(…, raw)` 可选入参（水填充上限仍**只一份**实现） |
+| `src/core/picks_panel.js` | 717→722 | `screenPortfolio(…, {weights})`（不传 ⇒ `need === minK`，逐字等价） |
+| `test/test_picks_split.js` | 108→113 | 三模块进 `SPLIT` 表并跑各自 `selftest()`（合计 **33** 项断言） |
+| `tools/formulas_eval.js` | 新 196 行 | 阶段 A/C 的**只读**评估入口（不进包） |
+| `tools/pack_deploy.js` | +6 | `formulas_ext.js` 登记进 `BACKEND`（它在后端闭包里 ⇒ 不登记则 `--check` 报未登记） |
+
+**结论 1（阶段 A · 风控）：借来的两个风险预算公式**主动加波动**，比「没差别」更差。**
+全窗口 **575 天同日配对**（topN=10）平均组合日波动：**逆波动率（现行）1.39% < 风险平价 1.46% < 波动率目标 1.50%**；
+配对差（候选 − 现行）：`volTarget` **+0.11%（日级 t 24.15，bootstrap95 [0.10,0.12]）**、`riskParity` **+0.07%（t 7.05，[0.05,0.10]）**
+⇒ 两个区间**整段为正 = 显著更高**，预注册判据 ① 不过 ⇒ **不采纳**，`suggestWeights` 一行不改。
+⚠ 第一次跑时我的文案把 `[0.10,0.12]` 说成「区间含 0」——那是**错的**（含 0 = 不显著，整段为正 = 显著变差），已改成三档分述（显著更低 / 显著更高 / 不显著）；否则一次真实的变差会被文案掩盖。
+判据：`node --max-old-space-size=8192 tools/formulas_eval.js --stage=cost`
+
+**结论 2（阶段 C · 组合层）：加权确实改善，但**扣成本后仍为负** —— 顺带抓到我自己代码的一处量纲缺陷。**
+第一次跑出 **`days: 0`**：我给 `screenPortfolio` 加 `weights` 时漏了 `minK` 的**量纲** —— 它数的是**分量个数**，加权后 `cnt[i]` 成了**权重和**（3 分量合计 1.0 < minK 2）⇒ 每一行都落空、**静默出空表**（不报错）。修法：`need = 权重占比 × minK`，不传权重时 `need === minK` ⇒ **逐字不变**。
+修后（h=3 · 训练 457 天 / 留出 120 天 · 成本 0.30%）：训练段选出 3 个合格分量 `x_rev5`/`x_dev20`/`x_range120`（权重 0.33/0.39/0.28，另 **28** 个被挡下）；
+留出段 **等权对照 −0.21%（净 −0.51%、两半段 −0.47/+0.05 反号）→ 加权合成 +0.11%（t 0.30、两半段 +0.10/+0.11 **同为正**、40 个非重叠窗口）**，
+但**净 = 0.11 − 0.30 = −0.19% ≤ 0** ⇒ 预注册判据 ① 不过 ⇒ **不采纳**，等权合成一行不改。
+⇒ 这条最有信息量：**「毛改善」（−0.21% → +0.11%）不等于「净为正」** —— 0.30% 往返成本仍是那道过不去的墙。
+判据：`node --max-old-space-size=8192 tools/formulas_eval.js --stage=combo --h=3`
+
+**门禁（判据命令 → 实测）**：`npm run check` **exit 0**（lint 6 条 / 结构门禁 / 打包器 / `assert-counts` / `acceptance` / `constraints` 18 条口径）· `node --max-old-space-size=8192 test/test_picks.js` **全量 752/752 通过** · `node test/test_picks.js --fast` **292/0** · `node test/test_dashboard.js` **542/542** · `node test/test_dashboard_modules.js` **71/71** · `node test/test_picks_split.js` **78 项**（25 模块 / 97 处别名同源 / 17 个 init 守卫）· `node tools/pack_deploy.js --check` 四项一致且**无「未登记进 BACKEND」** · `node scripts/check_requires.js` **283 文件 / 535 处**。
+**全程一次都没跑门禁基线更新**（`lint:baseline` / `constraints:update` / `assert-counts:update`）；`AGENTS.md` 只同步**实测数字**（运行模块 121→124、`src/core` 68→71、require 277/529→283/535）。红线复核：起点干净（`git status --porcelain` 空）、未 `push`、未 `reset --hard`、未手改任何 `data/` 文件、12 条新公式**一条都没进排序权重**（`CFG.W2` 未动）。
+
+**★ 本轮门禁抓出的三处（都不是"顺手改测试"，而是把弱断言换成强断言）**：
+1. **N293（研发面入口必须过闸门）**：新加的 `tools/formulas_eval.js` 一读 `process.argv` 就被账本判成「未登记且无闸门」⇒ 立刻红。修法是给它接 `src/shared/cli_flags.js`（**字面量** require —— 静态判据认 `/require\("[^"]*cli_flags\.js"\)/`，`path.join` 写法它看不见），闸门插在 require `picks_core` **之前**，取值也改走 `cli_flags.value/has`（取值的唯一实现），并把它登记进 N293 的**真 spawn** 清单（24 → 25）。判据：`node tools/formulas_eval.js --help` 退 **0** 且打印用法、`--definitely-not-a-flag` 退 **2**。
+2. **两处「候选 19 个」是写死的数**（`test/test_picks.js:2426/2430`、`test/test_dashboard_modules.js:312`）：全量 `test_picks` 因此红 **2 项**（正是那两条）。**没有把 19 改成 31 了事**，而是改成**结构等式**「内置 19 ＋ `formulas_ext.EXT_FORMULAS.length`」，并要求每一条登记项都能在 `EXTRA_FACTORS` 里找到同 key —— 两张表不同步即红，比原来的魔数**更强**；`sign` 的判据补上 `0`（= 不设先验方向，布林 %b 只作正交化对照）。三处改动都做到**行数不变**（棘轮余量为 0）。
+3. **`picks_core` 没转发 `EXT_FORMULAS`**：与 `rowOf` 是**同一类漏**（模块导出了、宿主没转发 ⇒ 测试一读 `PC.EXT_FORMULAS` 就是 TypeError）。已在**同一行**补上转发，`picks_core.js` 仍 377 行（基线 372 + 容差 5）。
+
+**还剩什么 / 风险**：① 12 条外部公式的**全样本 IC 与四关结论尚未产生**（本轮只验到「入池 + 行映射 + 缺席语义 + 结构等式」这一层，要跑 `node src/core/picks_core.js --ic` 或收盘链重算才出数）—— 所以**本文不写它们的好坏**；② `--stage=combo` 只跑了 h=3，1/5/10/20 日未跑；③ 阶段 A/C 的两个模块**有意不随包**（与 `gate_candidates` / `exec_eval` 同一处置），由 `tools/formulas_eval.js` 调用；④ 长度棘轮在 `picks_core.js` / `test_picks.js` / `test_dashboard.js` / `picks_panel.js` / `test_picks_split.js` 上**余量已为 0** ⇒ 下一轮再往这几个文件加任何一行都要先拆分。

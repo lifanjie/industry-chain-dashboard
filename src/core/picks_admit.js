@@ -137,9 +137,12 @@ function chainFamilyOf(seg) {
  *   归一化会把被截断的值重新推过上限（实测出现 20.8%）。正确做法是把超限的钉在上限，
  *   超额部分只在**未钉死**的人里按原比例再分，迭代到收敛。
  * n 很少时 n×cap < 1 无解，此时把有效上限抬到 1/n，保证"合计 = 100% 且单人 ≤ 上限"两条同时成立。 */
-function suggestWeights(rows, ctx, dayIdx) {
+function suggestWeights(rows, ctx, dayIdx, raw) {
   const n = rows.length || 1;
-  const inv = rows.map(m => {
+  /* ★ 阶段 A：可选**原始风险预算**入参（波动率目标 / 风险平价那两个臂走它）。
+   * 归一化与"水填充"上限**仍然只有下面这一份实现**；不传 `raw` 时行为与旧版逐字相同
+   * （生产路径 `picks_engine.js` 走的就是这一支）⇒ 既有建议仓位不会漂。 */
+  const inv = (typeof raw === "function") ? raw(rows, ctx, dayIdx) : rows.map(m => {
     const bb = Signals.barsAt(ctx.bars, m.code, dayIdx);
     if (!bb || bb.c.length < 21) return null;
     const c = bb.c.slice(-21), rets = [];

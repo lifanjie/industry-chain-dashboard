@@ -103,7 +103,7 @@ const mergeDays = PicksLog.mergeDays, trimLegacy = PicksLog.trimLegacy;
  *   仍然照旧生效，键名与"重新赋值函数声明"的语义一个都没变。组内没有互相调用（实测），
  *   所以不存在"模块内调用绕过 memo"的问题。 */
 const Factors = require("./picks_factors.js");
-const charAt = Factors.charAt, EXTRA_FACTORS = Factors.EXTRA_FACTORS, extraFactors = Factors.extraFactors,
+const charAt = Factors.charAt, EXTRA_FACTORS = Factors.EXTRA_FACTORS, extraFactors = Factors.extraFactors, EXT_FORMULAS = Factors.EXT_FORMULAS,   /* ★ 阶段 B：登记表也转发（测试用它做「内置19+登记数」的结构等式；漏转发 ⇒ 一读就 TypeError，`rowOf` 此前正是漏在这类转发上） */
   IC_FACTORS = Factors.IC_FACTORS, charCheck = Factors.charCheck, compositeIC = Factors.compositeIC;
 let factorIC = Factors.factorIC;
 /* ⚠ `Factors.init(…)` **不在这一行**（第 10 步起）：它要注入 `hasOHLC`，而 `hasOHLC` 已搬到
@@ -356,7 +356,7 @@ module.exports = { CFG, runToday, pickDay, pickBothTracks, scoreAt, backfill, bu
   gatesOf, gateReasonText, breadthAt, breadthVerdict, indexContextAt, styleVerdict, regimeAdviceOf,
   exitOutcome, suggestWeights, hasOHLC, lockedAt, entryOpenAt,
   volumeStates, lerpScore, profileOf, factorIC, rankIC, IC_FACTORS, loadIndex, indexPrimaryFor,
-  shortPlan, autoRoute, varKey, midPlan, boardsPlan, screenIC, SCREEN, extraFactors, EXTRA_FACTORS, compositeIC, screenPortfolio, costPlan, charAt, charCheck,
+  shortPlan, autoRoute, varKey, midPlan, boardsPlan, screenIC, SCREEN, extraFactors, EXTRA_FACTORS, EXT_FORMULAS, compositeIC, screenPortfolio, costPlan, charAt, charCheck,
   shortOpenGate, OPEN_GATE, shortHoldGate,
   walkforward, walkforwardAll, loadWalkforward, saveWalkforward, wfPath, WF_NAME, wfSeries, wfStats,
   memoStats, memoClear, memoConfig, gcStats, gcPoint };

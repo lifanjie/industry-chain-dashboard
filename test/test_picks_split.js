@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /* =============================================================================
  * test_picks_split.js — P2 从 `picks_core.js` 拆出的 **22 个 core 模块**的接线自检
+ *   ＋（2026-10-03）阶段 A/B/C 的三个**公式模块**（不是拆出来的，但同样按表登记并跑各自的 `selftest()`）。
  *
  * 为什么单列一套（而不是继续往 test_dashboard 里加）：
  *   这些不变量（导出面齐全 / `init` 守卫真的会抛 / **宿主里的同名别名与模块指向同一个函数**）
@@ -53,6 +54,9 @@ const SPLIT = {
   "picks_cfg.js": ["CFG"],
   "picks_build.js": ["OUT_NAME", "buildPack", "exportData", "refresh"],
   "picks_cli.js": ["main"],
+  "formulas_ext.js": ["EXT_FORMULAS", "KEYS", "compute", "rowOf", "selftest"],
+  "cost_formulas.js": ["VOL_FORMULAS", "PRE_REG", "retsOf", "volTargetBudget", "riskParityBudget", "riskMetrics", "selftest"],
+  "combo_formulas.js": ["PRE_REG", "icWeights", "residWeights", "selftest"],
 };
 
 /* ⚠ 豁免：这两个符号在宿主里被 `memoWrap(…)` **重新赋值**（结果级缓存），
@@ -100,6 +104,7 @@ Object.keys(SPLIT).forEach(f => {
   } else {
     chk("  无 init（纯叶子模块）", true, "只导出纯函数/常量");
   }
+  if (typeof M.selftest === "function") { const cs = M.selftest(), bad = cs.filter(x => !x[1]); chk("  模块自证 selftest（" + cs.length + " 项）", bad.length === 0, bad.map(x => x[0]).join("；") || "ok"); }
 });
 
 console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项："

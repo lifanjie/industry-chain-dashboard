@@ -2422,14 +2422,14 @@ if (want("11g. 明日作战单：隔夜跨市场环境 + 短线/中线两池 + �
 
 section("11i. 候选因子筛选：「还能不能优化」的直接答案");
 if (want("11i. 候选因子筛选：「还能不能优化」的直接答案")) {
-  /* ---------- ① 候选因子池：全部可回放、全部只用日线 OHLCV ---------- */
-  chk("候选因子池 19 个（11 OHLCV + 股性 + 2 个 PIT 基本面 + 环节广度 + 4 个筹码），每个都有 key/label/sign（方向假设是**先验**，不是发现）",
-    Array.isArray(PC.EXTRA_FACTORS) && PC.EXTRA_FACTORS.length === 19 &&
-    PC.EXTRA_FACTORS.every(f => f.key && f.label && (f.sign === 1 || f.sign === -1)),
+  /* ---------- ① 候选因子池：全部可回放（★ 2026-10-03 起 = 内置 19 ＋ `formulas_ext` 登记的**外部先验池**；判据取**结构等式**「内置+登记数」，两张表不同步即红；`sign` 可显式给 **0 = 不设先验方向**） ---------- */
+  chk("候选因子池 = 内置 19 + 外部登记 " + PC.EXT_FORMULAS.length + "，每项都有 key/label/显式 sign（±1 或 0）",
+    PC.EXTRA_FACTORS.length === 19 + PC.EXT_FORMULAS.length && PC.EXT_FORMULAS.every(f => PC.EXTRA_FACTORS.some(g => g.key === f.key)) &&
+    PC.EXTRA_FACTORS.every(f => f.key && f.label && (f.sign === 1 || f.sign === -1 || f.sign === 0)),
     PC.EXTRA_FACTORS.map(f => f.key).join(","));
-  chk("IC 因子表 = 记分卡 6 个 + 候选 19 个（候选带 candidate 标记，单独成块）",
+  chk("IC 因子表 = 记分卡 6 个 + 候选 " + PC.EXTRA_FACTORS.length + " 个（候选带 candidate 标记，单独成块）",
     PC.IC_FACTORS.filter(f => !f.candidate).length === 6 &&
-    PC.IC_FACTORS.filter(f => f.candidate).length === 19 &&
+    PC.IC_FACTORS.filter(f => f.candidate).length === PC.EXTRA_FACTORS.length &&
     PC.IC_FACTORS.filter(f => f.candidate).every(f => /^fx_/.test(f.field)));
 
   /* ---------- ② extraFactors 的数学（合成数据，不依赖真数据） ---------- */

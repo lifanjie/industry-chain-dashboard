@@ -519,6 +519,9 @@ function screenPortfolio(ctx, opts) {
   const comps = keys.map(k => byKey[k]).filter(Boolean);
   if (comps.length < 2) return { error: "可用分量不足 2 个" };
   const minK = o.minK || Math.max(2, Math.ceil(comps.length * 0.6));
+  const WT = o.weights || null;   /* ★ 阶段 C：可选权重（键→权重）；不传 ⇒ w=1 ⇒ 与旧式**逐字等价** */
+  /* ★ 加权口径等价门槛：`minK` 数的是**分量个数**，加权后 `cnt[i]` 是**权重和** ⇒ 直接比会让每一行落空（实测 3 分量权重和 1.0 < minK 2 ⇒ `days:0` 出空表）。不传权重时 `need === minK`，逐字不变。 */
+  const need = (WT ? comps.reduce((a, f) => a + ((WT[f.key] != null) ? WT[f.key] : 1), 0) / comps.length : 1) * minK;
   const isNum = v => v != null && isFinite(v);
   const MID = Math.floor(built.days.length / 2);
   const sc = built.days.map(d => {
@@ -529,13 +532,14 @@ function screenPortfolio(ctx, opts) {
       const idx = []; vals.forEach((v, i) => { if (isNum(v)) idx.push(i); });
       if (idx.length < 8) return;
       const rk = avgRanks(idx.map(i => vals[i]));
+      const wt = (WT && WT[f.key] != null) ? WT[f.key] : 1;
       idx.forEach((i, j) => {
         let nm = (rk[j] - 0.5) / idx.length;
         if (f.sign < 0) nm = 1 - nm;
-        sum[i] += nm; cnt[i]++;
+        sum[i] += nm * wt; cnt[i] += wt;
       });
     });
-    return rows.map((r, i) => (cnt[i] >= minK ? sum[i] / cnt[i] : null));
+    return rows.map((r, i) => (cnt[i] >= need ? sum[i] / cnt[i] : null));
   });
   const dailyOf = (from, to) => {
     const res = {}; HS.forEach(h => { res[h] = []; });
@@ -564,11 +568,12 @@ function screenPortfolio(ctx, opts) {
     bothPositive: (h1[h].mean != null && h2[h].mean != null && h1[h].mean > 0 && h2[h].mean > 0),
     sameSign: (h1[h].mean != null && h2[h].mean != null &&
       Math.sign(h1[h].mean) === Math.sign(h2[h].mean)) }));
-  return { keys: comps.map(f => f.key), labels: comps.map(f => f.label), minK: minK, topN: topN,
+  return { keys: comps.map(f => f.key), labels: comps.map(f => f.label), minK: minK, topN: topN, weighted: !!WT,
     days: built.days.length, rows: rows,
     /* ★ "IC 显著但组合不行"这件事本身要写进结论，否则下一个人会重犯 */
     note: "★ 合成因子的**组合层**检验：IC 正不代表选出的票能赚（IC 由分布中段贡献），" +
-      "而且 t 必须按**日**算（同日 10 只高度相关，按股票日算会把 t 高估数倍）。" };
+      "而且 t 必须按**日**算（同日 10 只高度相关，按股票日算会把 t 高估数倍）。" +
+      (WT ? " ⚠ 本次是**加权**合成（`weights` 入参）：权重必须只从**训练段**算 —— 用全样本 IC 定权再留出检验就是自己给自己判卷。" : "") };
 }
 /* ============================================================================
  * 候选因子的晋级路径：过四关 → 组合层 → 留出检验

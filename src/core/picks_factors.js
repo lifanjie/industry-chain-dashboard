@@ -30,6 +30,7 @@
 const Stats = require("./picks_stats.js");
 const BTStats = require("./backtest_stats.js");   /* ★ 统计原语是零依赖叶子：不再反向 require backtest_core（那会成加载期环） */
 const Screen = require("./picks_screen.js");
+const ExtFormulas = require("./formulas_ext.js");   /* ★ 阶段 B：外部先验公式池（12 条，表驱动） */
 
 const fitOLS = Stats.fitOLS, round = Stats.round, round1 = Stats.round1, rankIC = Stats.rankIC, avgRanks = Stats.avgRanks;
 const statsOf = BTStats.statsOf;
@@ -152,11 +153,14 @@ const EXTRA_FACTORS = [
   { key: "cyqTw5", label: "筹码·获利盘5日变化", sign: 1, residOn: "f_trend", residLabel: "②趋势 20日涨幅", noComposite: true },
   { key: "cyqTk20", label: "筹码·集中度20日变化", sign: -1, residOn: "f_trend", residLabel: "②趋势 20日涨幅", noComposite: true }
 ];
+EXTRA_FACTORS.push.apply(EXTRA_FACTORS, ExtFormulas.EXT_FORMULAS);   /* ★ 外部先验公式并入候选表（加一条公式只改 formulas_ext.js） */
+const ALL_KEYS = EXTRA_FACTORS.map(f => f.key);   /* 行映射的唯一键表（内置 19 + 外部 12；`Formulas.rowOf` 只映射登记键） */
 
 /* 全部按**绝对索引**读原始数组（barsAt 只给 c/v；OHLC 要直接读，且必须用 dayIdx 而不是切片末尾） */
 function extraFactors(ctx, code, dayIdx) {
   const b = ctx.bars ? ctx.bars[code] : null;
   const out = {};
+  Object.assign(out, ExtFormulas.compute(ctx.bars, code, dayIdx));   /* ★ 外部公式：缺席即不设键，绝不给 0 */
   if (!b || !Array.isArray(b.c) || dayIdx < 1 || dayIdx >= b.c.length) return out;
   const c = b.c, i = dayIdx, pct = (a, z) => (a > 0 && z > 0) ? (z / a - 1) * 100 : null;
   if (i >= 1) out.rev1 = pct(c[i - 1], c[i]);
@@ -640,4 +644,4 @@ function compositeIC(ctx, opts) {
   return out;
 }
 
-module.exports = { init, charAt, EXTRA_FACTORS, extraFactors, IC_FACTORS, verdictIC, factorIC, charCheck, compositeIC };
+module.exports = { init, charAt, EXTRA_FACTORS, EXT_FORMULAS: ExtFormulas.EXT_FORMULAS, ALL_KEYS, rowOf: ExtFormulas.rowOf, extraFactors, IC_FACTORS, verdictIC, factorIC, charCheck, compositeIC };

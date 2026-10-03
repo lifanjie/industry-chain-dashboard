@@ -178,6 +178,13 @@ const BACKEND = [
   "src/core/picks_boards.js", "src/core/picks_engine.js", "src/core/picks_panel.js",
   "src/core/picks_run.js", "src/core/picks_wf.js", "src/core/picks_memo.js", "src/core/picks_cfg.js",
   "src/core/picks_build.js", "src/core/picks_cli.js",
+  /* ★ 2026-10-03「借入量化公式」阶段 B：**外部先验公式池**（`EXT_FORMULAS` 12 条 + `compute` + `rowOf`）。
+   * 为什么必须随包：`picks_factors.js` **顶层** require 它，且 `picks_engine` 的候选因子行映射改成走它的
+   *   `rowOf` ⇒ 少了它，收盘链的 picks 步骤直接 MODULE_NOT_FOUND（不是静默降级）。
+   * ⚠ 阶段 A/C 的 `cost_formulas.js` / `combo_formulas.js` **有意不随包**：后端闭包里没有任何生产路径
+   *   require 它们，与 `gate_candidates.js` / `exec_eval.js` 同一处置 —— 由 `tools/formulas_eval.js` 调用
+   *   （`tools/` 不进部署包）。判据：`node tools/pack_deploy.js --check` 不再提示"未登记进 BACKEND"。 */
+  "src/core/formulas_ext.js",
   /* 收盘链**一键 CLI**：顺序、依赖、产物的唯一来源（server.js 的 doXxx 调用列表由测试与它比对）。
    * 随包的理由：服务器上补跑一次收盘链（换机/重启/漏了一天）过去只能凭记忆按顺序敲十条命令，
    * 顺序错了不报错、只静默产出错数据。 */

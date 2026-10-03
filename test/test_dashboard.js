@@ -1059,7 +1059,7 @@ section("8d. 数据健康判定");
       "退码 " + n291C.join(",") + " · 空数据根写入物 " + JSON.stringify(n291W));
     /* ★ N292/N293：**研发面（`tools/` + `scripts/`）的入口闸门** —— 判据同 N291（剥注释后"读 argv 即算入口"）。
      *   N292 先给**默认就会写盘/推送**的三个接上（`push_news.js` 真推生产、`repo_inventory.js` 重写 `docs/仓库清单.md`、
-     *   `tools/dev/_lead_timing.js` 无条件写研究件），N293 把剩下 24 个全部收口 ⇒ 这一面 **36 个入口全挂闸门**。
+     *   `tools/dev/_lead_timing.js` 无条件写研究件），N293 把剩下 24 个全部收口 ⇒ 这一面 **36 个入口全挂闸门**；★ 2026-10-03 新增 `tools/formulas_eval.js`（阶段 A/C 只读评估入口）⇒ 第 25 个收口、这一面 **37 个入口全挂闸门**。
      *   `TODO292` 账本**清空但机制留着**：① 新出现的「读 argv 又没闸门」的入口**立刻红**（不许静默长大）；
      *   ② 登记过的一条如果**接了闸门或消失了**也要同步改账本（否则账本变假）；③ 账本里的路径必须**真的存在**。
      *   ⚠ 放在这里而不是 `test_loop_cli.js` §44 的原因：那一节 795/800 行贴顶（N291 时已写明"下一个想加断言的人要先拆"），
@@ -1089,7 +1089,7 @@ section("8d. 数据健康判定");
       "tools/byte_diff.js", "tools/chase_audit.js", "tools/cut_block.js", "tools/data_snapshot.js", "tools/extract_inline_script.js",
       "tools/frontend_register.js", "tools/frontend_survey.js", "tools/inline_events_to_delegation.js", "tools/nginx_lint.js",
       "tools/nginx_vercheck.js", "tools/perf_api.js", "tools/perf_frontend.js", "tools/perf_render.js", "tools/perf_write.js",
-      "tools/picks_survey.js", "tools/picks_split_plan.js", "tools/dev/_logic_verify.js", "tools/dev/_mom_study.js", "tools/dev/_perf_picks.js"
+      "tools/picks_survey.js", "tools/picks_split_plan.js", "tools/dev/_logic_verify.js", "tools/dev/_mom_study.js", "tools/dev/_perf_picks.js", "tools/formulas_eval.js"
     ];
     const n293Sp = require("child_process").spawnSync, n293Bad = [], n293Codes = [];
     N293.forEach(p => {
@@ -1100,8 +1100,8 @@ section("8d. 数据健康判定");
       n293Codes.push(h.status + "/" + b.status);
       if (!(h.status === 0 && b.status === 2 && out.indexOf("用法") >= 0)) n293Bad.push(p);
     });
-    chk("★ N293（真 spawn ×48）：24 个新收口的研发入口 `--help` 一律退 **0 且打印用法**、未知标志一律退 **2**（有 `KNOWN` 却从不调用 `apply()` 的那种假闸门由这一条拦下）",
-      N293.length === 24 && n293Bad.length === 0,
+    chk("★ N293（真 spawn ×50）：25 个新收口的研发入口 `--help` 一律退 **0 且打印用法**、未知标志一律退 **2**（有 `KNOWN` 却从不调用 `apply()` 的那种假闸门由这一条拦下）",
+      N293.length === 25 && n293Bad.length === 0,
       "退码（`--help`/未知）：" + n293Codes.join(" ") + (n293Bad.length ? " · ✗ " + JSON.stringify(n293Bad) : ""));
     /* ★ N296：健康面那条「明日作战单落后」**不许**再映射成 `data.chain-step[picks]` —— 作战单（`night_data.js`）**不在收盘链的 13 步里**：
      *   它由服务端在当天 22:00 后生成。旧映射的 why 写着"作战单由 picks 一步产出"，实测 2026-09-30 第 50 轮：picks 自报 SKIPPED
