@@ -539,7 +539,33 @@ function compareGates(cur, base) {
     if (now == null) { dropped++; v.push("测试文件 test/" + f + " 不见了（基线里有 " + base.asserts[f] + " 个断言站点）"); return; }
     if (now < base.asserts[f]) { dropped++; v.push("test/" + f + " 的断言站点从 " + base.asserts[f] + " 降到 " + now + "（删断言让门变绿是最危险的改法）"); }
   });
-  n.push("断言站点棘轮覆盖 " + Object.keys(base.asserts || {}).length + " 个测试文件" + (dropped ? "" : "，全部未减少"));
+  /* ★ N391：**新套件必须先入断言站点基线**。
+   *   上面那个循环只遍历 `base.asserts` 的键 ⇒ 新加的 `test_*.js` **一律无人看守**：
+   *   它在 `checkCmds` 里跑、在 `assert_counts` 里出项数，但**删光它内部的 `chk(` 也不会红**。
+   *   实测（2026-10-03）：47 个 test/*.js 里 45 个有基线，缺的正是刚建的两套固定向量 ⇒ 这条洞
+   *   是"新文件悄悄绕开棘轮"，不是偶发。清单取 `cur.suites`（`gateState()` 从 `package.json` 的
+   *   `check` 解析，**单一真相源**）—— 不另抄一份清单，也不看 `assert_counts`。 */
+  const suiteList = Array.isArray(cur.suites) ? cur.suites : null;
+  if (!suiteList) v.push("断言站点棘轮：取不到 CHECK 里的套件清单（`gateState().suites`）—— 新文件入基线这道闸门失效，不许静默放行");
+  else {
+    /* ⚠ 键形：`cur.suites` 是**全路径**（`test/x.js`，来自 package.json 的 check 命令），
+     *   而 `base.asserts` 是**裸文件名**（`x.js`）—— 比较必须用全路径那一侧做查找，
+     *   只把裸名用于**显示**。写反了会把全部套件都报成"未覆盖"（本轮实测踩过）。 */
+    const uncovered = suiteList.filter(f => !(f.replace(/^test\//, "") in (base.asserts || {})));
+    if (uncovered.length) v.push("断言站点棘轮**没有覆盖**这些 CHECK 里的套件（新测试文件必须入基线，否则它内部的断言被删光也不会红）：" +
+      uncovered.map(f => f.replace(/^test\//, "")).join("、") + " —— 跑 `npm run constraints:update -- --reason=\"…\"` 登记");
+    /* ★ 反空转：清单或被核集合**空掉** ⇒ 判失败（否则"没有未覆盖项"可能只是因为清单是空的）。
+     *   ⚠ 阈值只能是 **≥1**：本函数是**纯比较**，`test/test_constraints.js` §4 喂的是**合成**夹具
+     *     （1 个套件 / 1 个文件）—— 写成 `≥8` 会把合成用例一起判红（本轮实测踩过）。
+     *     真实仓库的"靶子够不够"由 §1 的 `nonzero ≥ 8` 与 `--list` 打印的 47/42 盯着。 */
+    if (suiteList.length < 1 || Object.keys(base.asserts || {}).length < 1) {
+      v.push("断言站点棘轮的靶子为空（CHECK 套件 " + suiteList.length + " 个 / 基线 " +
+        Object.keys(base.asserts || {}).length + " 个）—— 守卫不许空转");
+    }
+  }
+  n.push("断言站点棘轮覆盖 " + Object.keys(base.asserts || {}).length + " 个测试文件（CHECK 里 " +
+    (suiteList ? suiteList.length : "?") + " 个套件）" + (!dropped && suiteList &&
+    !suiteList.some(f => !(f.replace(/^test\//, "") in (base.asserts || {}))) ? "，全部未减少且无遗漏" : ""));
   /* ★ N167：**棘轮自己的常量**只许收紧（硬上限写在代码里，不依赖基线 ⇒ 立刻生效；
    *   基线里还没有这两格时只给提示，留给下一次 `--update` 记录）。 */
   const kc = cur.lintKnobs || {}, kb = base.lintKnobs || null;
@@ -723,7 +749,12 @@ function main() {
       roadmap: { maxLines: newCap, maxShardLines: newShard, maxQuarters: newQ },
       shell: { rule: SHELL_RULE, cache: shellCur.cache, digest: shellCur.digest, count: shellCur.count,
         unresolved: shellCur.unresolved, dataEntries: shellCur.dataEntries, files: shellCur.files },
-      gates: { checkCmds: gateCur.checkCmds, testAllCmds: gateCur.testAllCmds, lintRules: gateCur.lintRules, asserts: gateCur.asserts },
+      /* ★ N391：`lintKnobs` / `claimTols` 必须**落盘** —— 门禁的提示与 `compareGates` 都以为
+       *   基线里会有这两格，但旧写法没把它们写进 `gates` ⇒ 提示"下次 --update 记上"是**永远不兑现**的
+       *   （实测 2026-10-03：两组值都算得出来，基线里 `in` 判定双双为 false）。
+       *   N167 立这两格棘轮就是为了防"把 TOLERANCE 调到 999 / 把 claim 带宽放宽"。 */
+      gates: { checkCmds: gateCur.checkCmds, testAllCmds: gateCur.testAllCmds, lintRules: gateCur.lintRules, asserts: gateCur.asserts,
+        lintKnobs: gateCur.lintKnobs, claimTols: gateCur.claimTols },
       checks: evaluated.slice().sort()
     };
     fs.writeFileSync(BASE_FILE, JSON.stringify(next, null, 2) + "\n", "utf8");

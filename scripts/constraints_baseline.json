@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-03T03:31:43",
-  "reason": "2026-10-03 池内新增 27 只近期强势股：render_table.js/mobile_app.js 的备选池一次性释放版本键 1→2、sw.js CACHE v92→v93 ⇒ 同步壳指纹基线（用户批准；只改 shell 指纹，未动任何阈值/棘轮）",
+  "updatedAt": "2026-10-03T12:48:53",
+  "reason": "N391 收尾：记下 test_constraints.js 新增的 N391 断言站点（并复核无任何文件站点数变低）",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -97,6 +97,8 @@
       "node test/test_futures.js",
       "node test/test_ai.js",
       "node test/test_picks_split.js",
+      "node test/test_picks_frozen.js",
+      "node test/test_picks_promote_frozen.js",
       "node test/test_badge_clock.js",
       "node test/test_flow_health.js",
       "node test/test_alerts_side.js",
@@ -142,6 +144,8 @@
       "node test/test_futures.js",
       "node test/test_ai.js",
       "node test/test_picks_split.js",
+      "node test/test_picks_frozen.js",
+      "node test/test_picks_promote_frozen.js",
       "node test/test_badge_clock.js",
       "node test/test_flow_health.js",
       "node test/test_alerts_side.js",
@@ -162,7 +166,7 @@
       "test_backtest.js": 38,
       "test_badge_clock.js": 124,
       "test_boot_timers.js": 17,
-      "test_constraints.js": 102,
+      "test_constraints.js": 106,
       "test_cyq.js": 223,
       "test_dashboard.js": 577,
       "test_dashboard_modules.js": 72,
@@ -188,7 +192,9 @@
       "test_news_agent_night.js": 35,
       "test_news_feed.js": 123,
       "test_picks.js": 804,
-      "test_picks_split.js": 5,
+      "test_picks_frozen.js": 10,
+      "test_picks_promote_frozen.js": 14,
+      "test_picks_split.js": 6,
       "test_positions_http.js": 22,
       "test_positions_store.js": 75,
       "test_push_news.js": 48,
@@ -198,6 +204,24 @@
       "test_sina_flow.js": 28,
       "test_snapshot_backoff.js": 43,
       "test_split_modules.js": 37
+    },
+    "lintKnobs": {
+      "tolerance": 5,
+      "hardCap": 800
+    },
+    "claimTols": {
+      "requires": [
+        4,
+        8
+      ],
+      "ws-size": [
+        12,
+        2,
+        1
+      ],
+      "ws-code-mb": [
+        1
+      ]
     }
   },
   "checks": [

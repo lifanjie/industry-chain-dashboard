@@ -121,20 +121,36 @@ section("3. 壳缓存指纹 —— 改壳必须升 CACHE（且不能把生成数
 
 section("4. 门禁只许变强 —— 命令 / 规则数 / 断言数");
 {
-  const base = { checkCmds: ["node a.js", "node b.js"], testAllCmds: ["node a.js"], lintRules: 6, asserts: { "x.js": 10 } };
-  const same = C.compareGates({ checkCmds: ["node a.js", "node b.js"], testAllCmds: ["node a.js"], lintRules: 6, asserts: { "x.js": 10 } }, base);
+  const base = { checkCmds: ["node a.js", "node b.js"], testAllCmds: ["node a.js"], lintRules: 6, asserts: { "x.js": 10 }, suites: ["test/x.js"] };
+  /* ★ N391：`suites` 是 checklist 的**全路径**（`test/x.js`），`asserts` 的键是**裸名**（`x.js`）。
+   *   helper 一次写对 ⇒ 下面每条用例都带上它（否则"新套件未入基线"那条守卫会把**既有用例**也判成违例）。 */
+  const G4 = (o) => Object.assign({ checkCmds: base.checkCmds, testAllCmds: base.testAllCmds, lintRules: 6, asserts: { "x.js": 10 }, suites: ["test/x.js"] }, o || {});
+  const same = C.compareGates(G4(), base);
   chk("完全一致 ⇒ 无违例", same.violations.length === 0, same.violations.join(";"));
-  const added = C.compareGates({ checkCmds: ["node a.js", "node b.js", "node c.js"], testAllCmds: ["node a.js"], lintRules: 7, asserts: { "x.js": 12 } }, base);
+  const added = C.compareGates(G4({ checkCmds: ["node a.js", "node b.js", "node c.js"], lintRules: 7, asserts: { "x.js": 12 } }), base);
   chk("变强（加命令/加规则/加断言）⇒ 放行", added.violations.length === 0);
-  const dropped = C.compareGates({ checkCmds: ["node a.js"], testAllCmds: ["node a.js"], lintRules: 6, asserts: { "x.js": 10 } }, base);
+  const dropped = C.compareGates(G4({ checkCmds: ["node a.js"] }), base);
   chk("★ 从 check 里摘掉一条命令 ⇒ 违例", dropped.violations.some(v => /node b\.js/.test(v) && /被移除/.test(v)), dropped.violations.join(";"));
-  const fewerRules = C.compareGates({ checkCmds: base.checkCmds, testAllCmds: base.testAllCmds, lintRules: 5, asserts: { "x.js": 10 } }, base);
+  const fewerRules = C.compareGates(G4({ lintRules: 5 }), base);
   chk("★ lint 规则数下降 ⇒ 违例", fewerRules.violations.some(v => /规则数从 6 降到 5/.test(v)));
-  const fewerAsserts = C.compareGates({ checkCmds: base.checkCmds, testAllCmds: base.testAllCmds, lintRules: 6, asserts: { "x.js": 4 } }, base);
+  const fewerAsserts = C.compareGates(G4({ asserts: { "x.js": 4 } }), base);
   chk("★ 删断言让门变绿 ⇒ 违例", fewerAsserts.violations.some(v => /断言站点从 10 降到 4/.test(v)), fewerAsserts.violations.join(";"));
-  const goneTest = C.compareGates({ checkCmds: base.checkCmds, testAllCmds: base.testAllCmds, lintRules: 6, asserts: {} }, base);
+  const goneTest = C.compareGates(G4({ asserts: {} }), base);
   chk("★ 整个测试文件消失 ⇒ 违例", goneTest.violations.some(v => /不见了/.test(v)));
-  const noBase = C.compareGates({ checkCmds: [], testAllCmds: [], lintRules: 0, asserts: {} }, undefined);
+  /* ★ N391：**新套件必须先入断言站点基线** —— 旧实现只遍历 `base.asserts` 的键，
+   *   于是新加的 `test_*.js` 一律无人看守（实测 2026-10-03：47 个文件里 45 个有基线，
+   *   缺的正是刚建的两套固定向量）。三条用例：全盖住 ⇒ 放行；漏一个 ⇒ 点名；清单取不到 ⇒ 违例。 */
+  const covOk = C.compareGates(G4({ suites: ["test/x.js"] }), base);
+  chk("★ N391：CHECK 里的套件都入过基线 ⇒ 放行", !covOk.violations.some(v => /没有覆盖/.test(v)), covOk.violations.join(";"));
+  const covGap = C.compareGates(G4({ suites: ["test/x.js", "test/new_one.js"] }), base);
+  chk("★ N391：**新套件未入基线 ⇒ 违例并点名**（否则它内部的断言被删光也不会红）",
+    covGap.violations.some(v => /没有覆盖/.test(v) && /new_one\.js/.test(v)) && !/没有覆盖[^]*x\.js/.test(covGap.violations.join(";")),
+    covGap.violations.join(";"));
+  const noSuites = C.compareGates(G4({ suites: undefined }), base);
+  chk("★ N391：取不到套件清单 ⇒ 违例（守卫不得静默放行）", noSuites.violations.some(v => /取不到 CHECK 里的套件清单/.test(v)));
+  const noSuites2 = C.compareGates(G4({ suites: undefined, asserts: { "x.js": 10 } }), { checkCmds: base.checkCmds, testAllCmds: base.testAllCmds, lintRules: 6, asserts: { "x.js": 10 } });
+  chk("★ N391 自测（守卫不许空转）：**旧基线**（无 `suites` 概念）喂进来也判违例，不是「没意见」", noSuites2.violations.some(v => /取不到/.test(v)));
+  const noBase = C.compareGates({ checkCmds: [], testAllCmds: [], lintRules: 0, asserts: {}, suites: [] }, undefined);
   chk("没有基线 ⇒ 违例", noBase.violations.length === 1);
   /* ★ N167：**棘轮自己的常量**此前没有任何守卫（实测 `grep HARD_CAP|TOLERANCE test/` = **0 处**）——
    *   把 `lint.js` 的容差从 5 调到 999，文件长度规则就**一条都不报**（门面上还写着"热点文件只许拆分"）；
