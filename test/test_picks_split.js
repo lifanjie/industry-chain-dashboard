@@ -1,17 +1,9 @@
 #!/usr/bin/env node
 /* =============================================================================
- * test_picks_split.js — P2 从 `picks_core.js` 拆出的 **22 个 core 模块**的接线自检
- *   ＋（2026-10-03）阶段 A/B/C 的三个**公式模块**（不是拆出来的，但同样按表登记并跑各自的 `selftest()`）。
- *
- * 为什么单列一套（而不是继续往 test_dashboard 里加）：
- *   这些不变量（导出面齐全 / `init` 守卫真的会抛 / **宿主里的同名别名与模块指向同一个函数**）
- *   每拆一步都要回来加几行 —— 而 `test_dashboard.js` 与 `test_picks.js` 都在长度棘轮上，
- *   加一行就要在别处挤掉一行（本文件自己也在棘轮上 ⇒ 加模块时按"换行"处理，别只加不删）。
- *
- * 它守的到底是什么（都是**静默**故障）：
- *   ① 模块导出面变了（改名/漏导出）⇒ 宿主那边是 `undefined`，要等跑到那一行才 ReferenceError； *   ② **别名指向了拷贝而不是同一个函数**（有人在 picks_core 里又写了一份）⇒ 改一边另一边不生效，
- *      "拆分后行为一致"立即失效，而且两边都能跑、都不报错；
- *   ③ 忘了注入 / 守卫没生效 ⇒ 模块拿着 `null` 配置继续算（算出一堆 undefined 分数）。
+ * test_picks_split.js — `picks_*.js` **按表登记**的接线自检（含阶段 A/B/C 的公式模块与预注册登记）
+ * 每条守的都是**静默**故障：① 导出面改名/漏导出 ⇒ 宿主那边是 `undefined`，跑到那一行才 ReferenceError；
+ *   ② **别名指向了拷贝而不是同一个函数**（有人在 picks_core 里又写了一份）⇒ 改一边另一边不生效；
+ *   ③ 忘了注入 ⇒ 模块拿着 `null` 配置继续算（算出一堆 undefined 分数）。
  * 用法：node test/test_picks_split.js      （纯加载检查，不重算、不读生成数据，< 1s）
  * ==========================================================================*/
 "use strict";
@@ -55,6 +47,7 @@ const SPLIT = {
   "picks_build.js": ["OUT_NAME", "buildPack", "exportData", "refresh"],
   "picks_cli.js": ["main"],
   "formulas_ext.js": ["EXT_FORMULAS", "KEYS", "compute", "rowOf", "selftest"],
+  "picks_reverse.js": ["REVERSE_CANDIDATES", "HORIZON", "SECONDARY", "criteriaOf", "VERIFY"],
   "cost_formulas.js": ["VOL_FORMULAS", "PRE_REG", "retsOf", "volTargetBudget", "riskParityBudget", "riskMetrics", "selftest"],
   "combo_formulas.js": ["PRE_REG", "icWeights", "residWeights", "selftest"],
 };
