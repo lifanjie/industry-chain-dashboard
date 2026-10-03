@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-03T13:52:15",
-  "reason": "N392：登记新套件 test_picks_gates_frozen.js（端到端固定向量 12 项）的断言站点；同批复核无任何文件站点数变低",
+  "updatedAt": "2026-10-03T18:01:07",
+  "reason": "N393：池内补进 8 只（含用户点名的 301550 斯菱智驱）⇒ presets.js 1149→1156 条 / 967→975 只；同步 sw.js CACHE v93→v94 的壳指纹与 deploy.md presets 数字；同批复核断点站点无下降",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v93",
-    "digest": "a51734922b85",
+    "cache": "dsh-shell-v94",
+    "digest": "3567fccb1e1d",
     "count": 45,
     "unresolved": [
       "m"
@@ -36,7 +36,7 @@
       "sectors_view.js": "4ab82a341717",
       "picks_side_view.js": "de6be19978e2",
       "auth_app.js": "7d637fa1ec6d",
-      "mobile_app.js": "9513c4288afd",
+      "mobile_app.js": "624f80ccd416",
       "mobile_boot.js": "ccbac203999e",
       "dashboard_app.js": "6f694bb39514",
       "push_view.js": "36496d870034",
@@ -49,7 +49,7 @@
       "cyq_view.js": "88c81c15fba5",
       "positions.js": "46c10b8f2de5",
       "signals_view.js": "3fc00d2f88cb",
-      "render_table.js": "b8ab1b7362de",
+      "render_table.js": "b7d4c1aee814",
       "picks_view.js": "7418ac2733b8",
       "futures_core.js": "0b878e145dd2",
       "futures_view.js": "06a0d53a41ca",

@@ -1428,14 +1428,14 @@ function watchAddAllChains() {
 }
 /* 一次性「备选池放出来」（与桌面端 render_table.js 同名同语义、同一个版本键）：
  * 每台设备/每个账号只自动跑一次，之后再改由用户手动「＋ 全部 / 恢复默认」说了算。 */
-const WATCH_RELEASE_KEY = "dsh_watch_release";   /* 值 = 已放出到第几版（与桌面端同一口径）：2 = 2026-10-03 池内新增 27 只后再放一次 */
+const WATCH_RELEASE_KEY = "dsh_watch_release";   /* 值 = 已放出到第几版（与桌面端同一口径）：2 = 2026-10-03 新增 27 只；3 = 同日再补 8 只（斯菱智驱等）⇒ 再放一次 */
 function releaseBackupPoolOnce() {
   try {
-    if (LS.getItem(WATCH_RELEASE_KEY) === "2") return false;
+    if (LS.getItem(WATCH_RELEASE_KEY) === "3") return false;
     Object.keys(PRESETS).forEach(k => {
       LS.setItem("dsh_watch_" + k, JSON.stringify(PRESETS[k].stocks.map(s => s.code)));
     });
-    LS.setItem(WATCH_RELEASE_KEY, "2");
+    LS.setItem(WATCH_RELEASE_KEY, "3");
     return true;
   } catch (e) { return false; }
 }
