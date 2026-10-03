@@ -13,6 +13,8 @@
  *   阶段 A（风控结论，不是收益主张）：① 组合日波动显著更低（同日配对差 bootstrap 95% 区间不含 0）
  *                                     ∧ ② 收益不显著更差（此处只判 ①，② 需收益序列，见 --stage=combo）
  *   阶段 C：留出段组合层净超额 > 0 ∧ 非重叠窗口 ≥12 ∧ 两半段同为正 ∧ 优于现行等权对照
+ *     ⚠ **判据 ③「非重叠 |t| ≥ 2」本工具没算**（只有日级 t，会系统性高估）—— 见 `stageCombo` 里的缺口说明；
+ *       真判据在 `picks_panel.promotionCheck`。文字上写着、代码里没算的那类缺口，宁可**显式标注**。
  *
  * 用法：
  *   node --max-old-space-size=8192 tools/formulas_eval.js --stage=cost  [--days=N] [--top=10] [--json]
@@ -26,7 +28,7 @@ const CF = require("../src/shared/cli_flags.js");
 const ARGS = process.argv.slice(2);
 const USAGE = "用法：node tools/formulas_eval.js [--stage=cost|combo] [--top=10] [--days=N] [--h=3] [--json]\n" +
   "  cost ：三臂（逆波动率 / 波动率目标 / 风险平价）同日配对的组合波动 + bootstrap 区间（阶段 A）\n" +
-  "  combo：训练段 IC 定权 → 留出段「加权 vs 等权」对照（阶段 C）\n" +
+  "  combo：训练段 IC 定权 → 留出段「加权 vs 等权」对照（阶段 C）；⚠ 判据 ③（非重叠 t）本工具未算，见文件头\n" +
   "  ⚠ 只读：不写任何文件、不改任何默认值、不改 data/。";
 const gate = CF.apply(ARGS, ["--stage", "--top", "--days", "--h", "--json"], USAGE);
 if (gate.exit !== null) process.exit(gate.exit);
@@ -152,21 +154,36 @@ function stageCombo() {
   const netW = bw.full.mean == null ? null : bw.full.mean - PC.CFG.roundTripCostPct;
   const netE = be.full.mean == null ? null : be.full.mean - PC.CFG.roundTripCostPct;
   out.weighted = { rows: wt.rows };
+  /* ⚠⚠ **判据 ③ 的已知缺口，读结论前必读**（2026-10-03 实测确认，本轮只如实标注、未改判据）：
+   *   预注册判据 ③ 是「**非重叠** |t| ≥ 2」（与 `CFG.PROMOTION.minTIndep` / `picks_panel.promotionCheck` 同口径），
+   *   但 `screenPortfolio` 返回的 `full.t` 是**日级** t —— h>1 时相邻日的 h 日前瞻高度重叠，独立读数只有
+   *   `days/h` 个 ⇒ **日级 t 系统性高估**。实测 h=20 的加权合成留出段：**日级 t 1.48 → 非重叠 t ≈ −0.47**
+   *   （用 `picks_panel.promotionCheck` 的同一套抽稀口径复算，`n=12`）⇒ **结论相反**。
+   *   ⇒ 所以下面那句"同时满足四条"**不等于晋级**：判据 ③ 在这里是**未计算**的，
+   *     真判据在 `promotionCheck`（单因子路径，唯一实现）与 `--stage=combo` 的后续补算里。
+   *   为什么不在这里再算一遍：那要复刻 `screenPortfolio` 内部的加权排序循环（`screenPortfolio` 不导出逐日序列），
+   *     本轮试过并要求两套口径逐项对拍 —— 对拍没降下来 ⇒ 按项目纪律**宁可标注缺口，也不要第二套口径**。 */
+  const TINDEP_UNKNOWN = "⚠ **判据③（非重叠 |t| ≥ " + PR.minTIndep + "）在本 stage 未计算**：这里只有**日级** t " +
+    fmt(bw.full.t) + "，而日级 t 会**系统性高估**（h>1 时相邻窗口重叠）。实测同口径复算 h=20 的加权合成留出段为 " +
+    "**非重叠 t ≈ −0.47（n=12）**，与日级 t 反号 ⇒ **本 stage 的「通过」不构成晋级**，" +
+    "真判据请走 `picks_panel.promotionCheck`（单因子路径的唯一实现）。";
   out.judged = {
     weightedNetHoldout: r2(netW), equalNetHoldout: r2(netE),
     diffNet: (netW == null || netE == null) ? null : r2(netW - netE),
     windowsOk: bw.full.indep >= PR.minWindows, bothHalvesPositive: bw.bothPositive,
+    dailyT: bw.full.t, tIndepComputed: false,
     beatsEqual: (netW != null && netE != null) ? netW > netE : null
   };
   const J = out.judged;
-  out.verdict = (J.weightedNetHoldout > 0 && J.windowsOk && J.bothHalvesPositive && J.beatsEqual)
-    ? "★ 加权合成在**留出段**同时满足四条 ⇒ 可进入「要不要进数据包」的人工裁决（**本工具不改任何默认**）。"
+  const head = (J.weightedNetHoldout > 0 && J.windowsOk && J.bothHalvesPositive && J.beatsEqual)
+    ? "★ 加权合成在**留出段**满足判据 ①②④⑤四条（**判据③未计算**）⇒ 只到「值得用 promotionCheck 复核」这一步，"
     : "不通过：" + [
       J.weightedNetHoldout > 0 ? null : "留出段净超额 " + fmt(J.weightedNetHoldout) + "% ≤ 0",
       J.windowsOk ? null : "非重叠窗口 " + bw.full.indep + " < " + PR.minWindows,
       J.bothHalvesPositive ? null : "留出段两半段未同为正",
       J.beatsEqual ? null : "没有优于等权对照（" + fmt(J.diffNet) + "pp）"
     ].filter(Boolean).join("；") + " ⇒ 按预注册判据 **不采纳**，等权合成一行不改。";
+  out.verdict = (head + " " + TINDEP_UNKNOWN);
   return out;
 }
 
