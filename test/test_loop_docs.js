@@ -28,7 +28,7 @@ const DOC = "docs/LoopEngineering方案.md";
  *   现在下面那条 `chk` 把"清单 = 全部 `test_loop*.js` 减去本文档"钉死。
  *   ★ G5：`test_loop_agent_cmd.js`（外部 agent 开关）是第 13 套 ⇒ 加进来后清单 12 个（它同样**不读**本文档，
  *   按上面那条闭合判据必须列）。 */
-const SUITES = ["test_loop.js", "test_loop_safety.js", "test_loop_round.js", "test_loop_regressions.js", "test_loop_calendar.js", "test_loop_report.js", "test_loop_ledger_view.js", "test_loop_cli.js", "test_loop_ledger_facts.js", "test_loop_manual_cli.js", "test_loop_cleanup.js", "test_loop_agent_cmd.js"];
+const SUITES = ["test_loop.js", "test_loop_safety.js", "test_loop_round.js", "test_loop_regressions.js", "test_loop_calendar.js", "test_loop_report.js", "test_loop_ledger_view.js", "test_loop_cli.js", "test_loop_ledger_facts.js", "test_loop_manual_cli.js", "test_loop_cleanup.js", "test_loop_agent_cmd.js", "test_loop_ledger_daykey.js"];
 {
   const ALL_LOOP = fs.readdirSync(P("test")).filter(f => /^test_loop.*\.js$/.test(f));
   const missLoop = ALL_LOOP.filter(f => f !== "test_loop_docs.js" && SUITES.indexOf(f) < 0);

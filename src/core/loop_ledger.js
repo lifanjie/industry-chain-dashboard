@@ -17,6 +17,7 @@
  * ==========================================================================*/
 "use strict";
 const fs = require("fs"), path = require("path");
+const TZ = require("../shared/tz.js");   /* ★ 日键（本地日）走唯一实现，别用 toISOString（那是 UTC，凌晨会差一天） */
 
 const LEDGER_NAME = "loop_log.json";
 const LEDGER_CAP = 200;
@@ -427,7 +428,12 @@ function staleTradingItem(dates, calLast, lastAt, now, days) {
   const lim = (days == null ? 0 : Number(days));   /* ⚠ 默认 **0**：只要"有一个完整交易日没跑"就报 —— 这是日更看板
                                                     *   （`lim=1` 会把"漏了一整天"放过去，探针第一版就是这么写的，见下） */
   if (!isFinite(t) || !isFinite(now)) return null;              /* 时刻读不出来 ⇒ 不判（同 §N73） */
-  const runDay = new Date(t).toISOString().slice(0, 10).replace(/-/g, "");   /* 本轮是**哪一天**跑的 */
+  /* ★ 2026-10-04 修：这里原来走 `new Date(t).toISOString()` —— 那是 **UTC 日**，而下面比对的 `dates` /
+   *   `bound` 都是**本地日**（定时器注释写的是 `Mon..Fri 15:40`，北京时）。凌晨那次跑（本地 00:00~07:59）
+   *   的 UTC 日会**少一天** ⇒ 当"当天 16:40 之后"再查时，**已经是本轮那天**的那一天会被算成"漏跑的交易日"
+   *   ⇒ 假警报（实测格子：`lastAt=2026-10-02T00:30+08:00` + `now=2026-10-02T18:00+08:00` ⇒ 报"走过 1 个
+   *   交易日没跑"，而本地口径为 `null`）。日键统一走 `day_key`（`tz.ymdCompact` 委托它）。 */
+  const runDay = TZ.ymdCompact(t);                    /* 本轮是**哪一天**跑的（**本地日**） */
   let n = 0;
   for (const d of dates) {
     /* ⚠ `trading_days.dates()` 真返回的是 `YYYY-MM-DD`（带横线），而 `ymd()` 也收 `YYYYMMDD` ——

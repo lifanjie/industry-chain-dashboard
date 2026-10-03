@@ -39,6 +39,8 @@
 #                     + 沙箱隔离语义（宿主同名变量影响不到解析结果）+ 失败一律 `{}`
 #   test_day_key        「日期键」唯一实现：与旧内联 `dstr`/`ymd` **逐字对拍** + 本地口径（不是 UTC）
 #                     + 旧 `dstr` 喂字符串会抛、新实现不抛
+#   test_loop_ledger_daykey `staleTradingItem` 的日键必须按**本地日**：凌晨跑（本地 00:00~07:59）的 UTC 日
+#                     少一天 ⇒ 当天 16:40 后查会把自己那天算成「漏跑」⇒ 假警报（实测格子已钉）
 #   test_picks_frozen **固定向量**：合成面板（5 日 × 20 行）→ 已知逐日序列与整段统计（零生成数据依赖，< 1s）
 #                     补的是"出处对拍对不出『两处一起漂』"那条缺口（2026-10-03）
 #   test_picks_promote_frozen **固定向量**：合成面板 + 受控四关 → 冻结 promotionCheck 输出（同上，< 1s）
@@ -138,6 +140,7 @@ run "待人工清单形态"  node test/test_loop_manual_cli.js
   run "读上一份快照"    node test/test_snapshot_prev_read.js
   run "读上一份数据"    node test/test_prev_data_read.js
   run "日期键"          node test/test_day_key.js
+  run "台账日键(本地)"  node test/test_loop_ledger_daykey.js
   run "自证接线判据"    node test/test_selftest_wiring.js
   run "选股固定向量"    node test/test_picks_frozen.js
   run "晋级固定向量"    node test/test_picks_promote_frozen.js

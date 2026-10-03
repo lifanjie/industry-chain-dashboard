@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-03T21:43:10",
-  "reason": "N405：test_day_key.js 入断言站点基线；同步 AGENTS.md 模块数 130 / requires 300-549 / worktree 1020 / 代码体量 10MB（后者是 docs 累积涨的，非本轮小文件）",
+  "updatedAt": "2026-10-03T22:12:25",
+  "reason": "N406：登记新套件 test_loop_ledger_daykey.js（4 项）；环路守卫 13→14 套（两处文档已同步）；同步 worktree 1021 / requires 301-550",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -84,6 +84,7 @@
       "node test/test_loop_regressions.js",
       "node test/test_loop_calendar.js",
       "node test/test_loop_report.js",
+      "node test/test_loop_ledger_daykey.js",
       "node test/test_loop_ledger_view.js",
       "node test/test_loop_cli.js",
       "node test/test_loop_ledger_facts.js",
@@ -137,6 +138,7 @@
       "node test/test_loop_regressions.js",
       "node test/test_loop_calendar.js",
       "node test/test_loop_report.js",
+      "node test/test_loop_ledger_daykey.js",
       "node test/test_loop_ledger_view.js",
       "node test/test_loop_cli.js",
       "node test/test_loop_ledger_facts.js",
@@ -194,6 +196,7 @@
       "test_loop_cleanup.js": 50,
       "test_loop_cli.js": 77,
       "test_loop_docs.js": 34,
+      "test_loop_ledger_daykey.js": 5,
       "test_loop_ledger_facts.js": 76,
       "test_loop_ledger_view.js": 100,
       "test_loop_manual_cli.js": 66,
