@@ -1,7 +1,7 @@
 # AGENTS.md — 产业链每日监控看板（给 AI 助手的工作区约定）
 
 > 这份文件由 DSH 自动加载进每一轮上下文。目的只有一个：**别把时间花在噪音文件上**。
-> 工作树（**不含** `.git` / `node_modules`）实测 **978** 个文件 / **162** MB，其中 **94**% 的体积落在
+> 工作树（**不含** `.git` / `node_modules`）实测 **991** 个文件 / **163** MB，其中 **94**% 的体积落在
 > `data/`+`archive/`+`backups/`+`dist/`+`history_quarantine/`；真正的源码/配置/测试/文档只有 **9** MB。
 > ⚠ 这组数**每天都在变**（`data/` 逐日追加、停车区随归档增删）⇒ **唯一实现是 `node scripts/ws_size.js`**，
 > 正文只引用它的输出；门禁按**带宽**盯着"量级跑偏或口径被悄悄换掉"（带宽写在 `scripts/constraints.js`
@@ -205,8 +205,8 @@
     （页面标记 + 它加载的脚本 + 它 `<link>` 的样式表；**唯一实现** —— `test_dashboard` 以前自己又写了一份
     `srcPlus`，本轮就因为那份没同步而红了 7 条）；**纯标记**断言用 `htmlMarkup`/`mobMarkup`
     —— 混用会误判负向断言与"内联 `on*` 计数"。
-- **源码分层（P5+P7，已完成）**：**120** 个运行模块在 `src/`，按职责分四层 ——
-  `src/core/`（67：各 `*_core` + `quality`/`snapshot_health`/`badge_clock`（★ N311 的徽章数据日）/`futures_core` + **★ N332 的 `gate_candidates.js`**（闸门 / 买法的**预注册待裁决项**，无生产路径读它）+ **★ N333 的 `exec_eval.js`**（买法留出检验的**唯一实现**，两个成交审计工具共用）+ **2026-10-02 的三件**（`text_width`/`backtest_report`/`backtest_stats`：终端按宽度排版 · 信号体检报表 · 统计原语叶子）+ **Loop Engineering 二十二件**（`scripts/loop.js` 是唯一入口；
+- **源码分层（P5+P7，已完成）**：**121** 个运行模块在 `src/`，按职责分四层 ——
+  `src/core/`（68：各 `*_core` + `quality`/`snapshot_health`/`badge_clock`（★ N311 的徽章数据日）/`futures_core` + **★ N332 的 `gate_candidates.js`**（闸门 / 买法的**预注册待裁决项**，无生产路径读它）+ **★ N333 的 `exec_eval.js`**（买法留出检验的**唯一实现**，两个成交审计工具共用）+ **2026-10-02 的三件**（`text_width`/`backtest_report`/`backtest_stats`：终端按宽度排版 · 信号体检报表 · 统计原语叶子）+ **Loop Engineering 二十二件**（`scripts/loop.js` 是唯一入口；
   含 N96 拆出的 `loop_obs_facts.js`、N113 的 `loop_manual.js`、N114 的 `loop_health.js`、N116 的 `loop_health_cli.js`、N118 的 `loop_phase.js`、N122 的 `loop_diag_conds.js`、N126 的 `loop_git_parse.js`、N127 的 `loop_lock.js`、N131 的 `loop_diag_actions.js`、N140 的 `loop_picks_deps.js`（L4 深验的命中面）、N151 的 `loop_plan_facts.js`（"这一轮本来能做多少"的减法账）、N236 的 `loop_diag_rules.js`（**规则表**整块搬出，让判据/措辞的改动有行数空间）、N253 的 `loop_verify_l1.js`（L1 数据复验整块搬出 —— `loop_verify.js` 贴死长度棘轮 207+5；⚠ 名字**不带 `_data`**：那条"裸 require 数据文件"守卫按后缀判）、N269 的 `chain_run_log.js`（**收盘链**把"这一次跑了什么"落盘，给环路读 —— 此前链的 SKIP/error 只打到服务端 stdout，环路**看不到**）—— `loop_diag`/`loop_act`/`loop_observe`/`loop_core` 也是热点文件，加行会被长度棘轮判违例）
   + **从 `picks_core` 拆出的 22 个**）· `src/fetch/`（20：各 `*_fetch` + 期货日线归档 + character/news/cross/sentiment 存档 + **boards_fallback 板块第二源** + ★ N376 的 `news_feed.js` 消息面自动抓取）·
   `src/server/`（24：close_chain · auth_core+auth_sessions · alerts_server（+ ★ N343 `alerts_side.js` / ★ N376 `alerts_news.js` 两条独立通道 与 `alerts_delivery.js` webhook 投递）· push · ai_api+ai_export · snapshot*（含 ★ N287 的 `snapshot_schedule.js` —— 「该不该自动快照一次」的唯一实现，补掉了"收盘后没人触发链"那个相位坑）· history_* · news_measure · leftside_watch · **intraday_repair**）·
@@ -252,15 +252,16 @@
 ## 0c. Loop Engineering（自主环路：自己观测 / 自愈 / 验证 / 记账）
 
 `node scripts/loop.js` 是**唯一的自主入口**，一轮 = 观测 → 诊断 → 行动 → 验证 → 记账。
-方案与"不建议做"清单在 `docs/LoopEngineering方案.md`；守卫在**十二套**（共用 `test/_loop_fixtures.js` 的夹具）：
+方案与"不建议做"清单在 `docs/LoopEngineering方案.md`；守卫在**十三套**（共用 `test/_loop_fixtures.js` 的夹具）：
 `test/test_loop.js`（§1–§8 观测/诊断/计划/白名单）+ `test/test_loop_safety.js`（§9–§12 git/验证/编排/CLI）
 + `test/test_loop_regressions.js`（实跑回归：数值参数必须 exit 2 / 数据根"被忽略"的判据是**写入物**）
-+ `test/test_loop_calendar.js`（**交易日历与逐日存档口径**：缺口分级只留证 / 非交易日搬移正常 / 日历是唯一真相源 / 写存档的人也用它 / 盘中抓取与本地 K 线修复；N111 从 regressions 那套拆出，因为后者到了 799/800）
-+ `test/test_loop_report.js`（读数诚实性）+ `test/test_loop_ledger_view.js`（**台账视图与运行闸门**：`--status` 的回滚留证/在等谁/时钟/轮号/裁剪/并发留证/聚合条 ＋ `--budget` 墙钟 ＋ L4 `--deep`；N109 从 report 那套拆出，因为后者到了 800/800）+ `test/test_loop_cli.js`（CLI 对外契约：退化输入/JSON 面/`--quiet`，真 spawn）
-+ `test/test_loop_round.js`（**整轮编排**安全不变量：虚拟仓库注入 —— A1 全失败必须 failed / A2 git 读不到 / A3 无健康面 / A5 提交清单 / A7 blocked / A11 stop / A13 台账留证 / A14 台账结果 / **N103 回滚没成功也置 `needsHuman`**；N103 从 safety 那套拆出）
-+ `test/test_loop_ledger_facts.js`（**台账事实**契约：留证/坏字段/证据包/并发留证/聚合面 —— 与人看面和磁盘对得上，真 spawn；N99 从 CLI 那套拆出，因为后者到了 794/800）
++ `test/test_loop_calendar.js`（**交易日历与逐日存档口径**：缺口分级只留证 / 非交易日搬移正常 / 日历是唯一真相源 / 写存档的人也用它 / 盘中抓取与本地 K 线修复）
++ `test/test_loop_report.js`（读数诚实性）+ `test/test_loop_ledger_view.js`（**台账视图与运行闸门**：`--status` 的回滚留证/在等谁/时钟/轮号/裁剪/并发留证/聚合条 ＋ `--budget` 墙钟 ＋ L4 `--deep`）+ `test/test_loop_cli.js`（CLI 对外契约：退化输入/JSON 面/`--quiet`，真 spawn）
++ `test/test_loop_round.js`（**整轮编排**安全不变量：虚拟仓库注入 —— A1 全失败必须 failed / A2 git 读不到 / A3 无健康面 / A5 提交清单 / A7 blocked / A11 stop / A13 台账留证 / A14 台账结果 / **N103 回滚没成功也置 `needsHuman`**）
++ `test/test_loop_ledger_facts.js`（**台账事实**契约：留证/坏字段/证据包/并发留证/聚合面 —— 与人看面和磁盘对得上，真 spawn）
 + `test/test_loop_manual_cli.js`（**待人工清单的形态 + 健康观测的归因**：命令 vs **不是命令**（N113 —— 此前 agent 的"配置办法"被印在「待人工的**命令**」标题下，照抄必失败）/ 取不到 `/api/health` 时说得出**是哪一步没成**（N114，真 HTTP 回环；ledger_facts 到 835/800 后按同一纪律拆出）
 + `test/test_loop_cleanup.js`（**清理器**对外契约：唯一会真删东西的入口 —— 判不了不许动 / 坏参数不许静默变松，真 spawn）
++ `test/test_loop_agent_cmd.js`（★ G5 **外部 agent 开关**：`<数据根>/loop_agent_cmd.txt` **默认关** / 判不了不许当「没配」/ DSH 调用只有一份实现）
 + `test/test_loop_docs.js`（方案 §二 红线表点名的守卫编号与实现符号**必须真的存在** —— 那张表写着"表里的符号都是真的"，此前无人核），
 **都已在 `npm run check` 与 `deploy/ci.sh` 里**（⚠ **项数不写在这里**：它漂过三次——
 "项数由套件自己打印"是本仓自己的纪律，见 §4 那张表的开头一句）。核心纪律五条：

@@ -21,12 +21,14 @@ const chk = H.chk, sec = H.sec;
 
 const DOC = "docs/LoopEngineering方案.md";
 /* ⚠ 这份清单要**跟着套件面走**（N92 拆出 `test_loop_cleanup.js` 时就漏登记过一次：新套件里的守卫编号
- *   会"找不到"却没人知道是清单旧了）。判据 ② 的闭合面 = **十一个不读本文档的环路套件**（`test_loop_docs.js`
+ *   会"找不到"却没人知道是清单旧了）。判据 ② 的闭合面 = **十二个不读本文档的环路套件**（`test_loop_docs.js`
  *   自己不列 —— 它在读的就是本文档，列进来等于自证）。
  *   ★ N210：上面这句"要跟着套件面走"此前**只是注释、没有机器门** ⇒ 本节确实又漂了一次（方案 §九 写着"十套"
  *   而仓库里是 12 套，漏的正是 N103 的 `test_loop_round.js` 与 N113 的 `test_loop_manual_cli.js`）。
- *   现在下面那条 `chk` 把"清单 = 全部 `test_loop*.js` 减去本文档"钉死。 */
-const SUITES = ["test_loop.js", "test_loop_safety.js", "test_loop_round.js", "test_loop_regressions.js", "test_loop_calendar.js", "test_loop_report.js", "test_loop_ledger_view.js", "test_loop_cli.js", "test_loop_ledger_facts.js", "test_loop_manual_cli.js", "test_loop_cleanup.js"];
+ *   现在下面那条 `chk` 把"清单 = 全部 `test_loop*.js` 减去本文档"钉死。
+ *   ★ G5：`test_loop_agent_cmd.js`（外部 agent 开关）是第 13 套 ⇒ 加进来后清单 12 个（它同样**不读**本文档，
+ *   按上面那条闭合判据必须列）。 */
+const SUITES = ["test_loop.js", "test_loop_safety.js", "test_loop_round.js", "test_loop_regressions.js", "test_loop_calendar.js", "test_loop_report.js", "test_loop_ledger_view.js", "test_loop_cli.js", "test_loop_ledger_facts.js", "test_loop_manual_cli.js", "test_loop_cleanup.js", "test_loop_agent_cmd.js"];
 {
   const ALL_LOOP = fs.readdirSync(P("test")).filter(f => /^test_loop.*\.js$/.test(f));
   const missLoop = ALL_LOOP.filter(f => f !== "test_loop_docs.js" && SUITES.indexOf(f) < 0);

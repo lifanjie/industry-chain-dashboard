@@ -158,6 +158,8 @@ function help() {
     "                          且最坏情形是\"杀了旧进程、新的没起来\"（动作会复查新 pid 是否出现，没出现就如实报失败）",
     "  --revert-untracked      回滚时连**本轮新增**的未跟踪文件一起清理（绝不用 -x，绝不动 data/dist/backups）",
     "  --agent-cmd=CMD         证据包交给外部 agent；CMD 里可用 {brief} 占位（不给则只产出证据包）",
+    "                          ★ G5：不给它时还会看 `<数据根>/loop_agent_cmd.txt`（**默认关**的文件开关；",
+    "                          `node tools/loop_agent_run.js --enable` 开、`--disable` 关）与环境变量 DSH_LOOP_AGENT_CMD",
     "  --health-url=URL        取 /api/health 当观测输入；给了它，健康驱动的动作才能在动作后**重取**复验",
     "  --health-cookie=CK      /api/health **需要登录**（匿名 401）⇒ 带上会话 Cookie，如 `dsh_sid=…`；",
     "                          推荐用环境变量 DSH_HEALTH_COOKIE（命令行参数会进进程列表）",
@@ -857,6 +859,17 @@ async function main() {
    *   会让整份输出解析失败，N97 那两条当场变红），所以 `--json` 时改走 stderr；`--quiet` 按约不印。
    *   ⚠ **不许调 `say()`**：它在下面才初始化，而取锁发生在更早 ⇒ 会撞 TDZ（实测 N5 因此从 exit 1 变 exit 3）。 */
   const warn = (s) => { if (o.json) console.error(s); else if (!o.quiet) console.log(s); };
+  /* ★ G5：agent 命令有三个来源，优先级 **CLI > 环境变量 `DSH_LOOP_AGENT_CMD` > 文件开关**
+   *   （`<数据根>/loop_agent_cmd.txt`，唯一实现 `src/core/loop_agent_cmd.js`；写它的工具是
+   *   `node tools/loop_agent_run.js --enable`）。**默认关**：三样都没有 ⇒ `agentCmd:null` ⇒
+   *   `agent.dossier` 只产出证据包、代码零改动（与加这个开关之前逐字相同的行为）。
+   *   ⚠ 判不了要说出来：开关文件**读不出来**（权限/目录）时 `why` 非空 —— 那与"没配"不是一回事。 */
+  const acMod = require("../src/core/loop_agent_cmd.js");
+  const acRes = acMod.resolveAgentCmd({ cli: o.agentCmd }, o.dir);
+  o.agentCmd = acRes.cmd;
+  if (acRes.from === "file") warn("agent：由**文件开关**启用（`" + path.join(o.dir, acMod.CMD_FILE) + "`）⇒ 本轮证据包会交给外部 agent");
+  else if (acRes.from === "env") warn("agent：由环境变量 `DSH_LOOP_AGENT_CMD` 启用 ⇒ 本轮证据包会交给外部 agent");
+  if (acRes.why) warn("⚠ " + acRes.why);
   let lockHeld = false, lockStale = null, lockMod = null;
   if (!o.dry) {
     lockMod = require("../src/core/loop_lock.js");

@@ -140,48 +140,52 @@ function appendRun(dir, rec) {
 }
 
 /* ---------- 真跑 ---------- */
+/* ★ N380：**DSH headless 的调用契约只有这一份** —— 第二个使用者（`tools/loop_agent_run.js`，环路的 agent 交接）
+ *   必须调它、**不许再拼一遍 argv**。那段顺序是实测出来的（`--patch/--profile` 必须在 app 名**之前**、
+ *   `-` 必须是**唯一**的任务参数、`ELECTRON_RUN_AS_NODE=1` 一个都不能少），抄第二份就是将来两处一起漂。
+ *   本函数**只负责起进程**：不判定成败、不打印、不写台账（那些是调用方的事）。
+ * @returns {{exe,cli,patch,timeoutMs, code:number|null, stdout, stderr, preErr:string|null}}
+ *   `preErr` 非空 = **根本没跑起来**（exe 不在 / spawn 抛错）—— 调用方必须如实报，绝不记成成功。 */
+function spawnHeadless(prompt, opts) {
+  const o = opts || {};
+  const exe = String(o.exe || process.env.NEWS_AGENT_DSH_EXE || DEFAULT_EXE);
+  const cli = String(o.cli || process.env.NEWS_AGENT_DSH_CLI || DEFAULT_CLI);
+  const patch = String(o.patch || process.env.NEWS_AGENT_DSH_PATCH || DEFAULT_PATCH);
+  const timeoutMs = Math.max(1, Number(o.timeoutMs) || 30 * 60000);
+  const base = { exe: exe, cli: cli, patch: patch, timeoutMs: timeoutMs, code: null, stdout: null, stderr: null };
+  if (!fs.existsSync(exe)) return Object.assign({}, base, { preErr: "找不到 DSH 主程序：" + exe + "（用 --dsh-exe= 指定；**不假装分析过**）" });
+  /* 任务走 **stdin**（`-`）：提示词几千字，塞 argv 会撞命令行长度上限。
+   * env 必须带 `ELECTRON_RUN_AS_NODE=1`（否则 Electron 去开 GUI 而不是当 Node 跑 cli.js）。
+   * ⚠ 参数顺序是实测出来的：`--patch/--profile` 是 **dsh 启动器**的标志，必须**在 app 名之前**、
+   *   且 `-` 必须是**唯一的任务参数** —— 写成 `--profile headless headless -` 会把 `-` 当成第二个任务参数，
+   *   直接报 `` `-` must be the only task argument ``（实测）。 */
+  const argv = ["--expose-internals", cli];
+  if (patch && fs.existsSync(patch)) argv.push("--patch", patch);
+  argv.push("--profile", "headless", "-");
+  try {
+    const r = spawnSync(exe, argv, {
+      cwd: ROOT, stdio: ["pipe", "pipe", "pipe"], input: Buffer.from(String(prompt == null ? "" : prompt), "utf8"),
+      encoding: "buffer", timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024,
+      env: Object.assign({}, process.env, { ELECTRON_RUN_AS_NODE: "1" })
+    });
+    return Object.assign({}, base, { code: r.status, stdout: r.stdout, stderr: r.stderr,
+      preErr: (r.status === null && r.error) ? ("调用失败：" + String(r.error.message || r.error)) : null });
+  } catch (e) { return Object.assign({}, base, { preErr: "调用失败：" + e.message }); }
+}
+
 function run(dir, opts) {
   const o = opts || {};
   const d = dir || DATA;
   const at = new Date().toISOString();
-  const exe = String(o.exe || process.env.NEWS_AGENT_DSH_EXE || DEFAULT_EXE);
-  const cli = String(o.cli || process.env.NEWS_AGENT_DSH_CLI || DEFAULT_CLI);
-  const patch = String(o.patch || process.env.NEWS_AGENT_DSH_PATCH || DEFAULT_PATCH);
-  const timeoutMs = Math.max(1, parseInt(o.timeoutMin || process.env.NEWS_AGENT_TIMEOUT_MIN || "30", 10)) * 60000;
   const before = { news: AI.loadNews(d).items.length, pending: batch(d, 0).pendingN };
   const prompt = promptFor(d, { limit: o.limit, root: ROOT });
-  const rec = { at: at, mode: "headless", exe: exe, patch: patch, timeoutMin: Math.round(timeoutMs / 60000), pendingIn: before.pending,
-    newsBefore: before.news, code: null, ok: false, pushed: 0, out: "", err: "" };
-  if (!fs.existsSync(exe)) {
-    rec.err = "找不到 DSH 主程序：" + exe + "（用 --dsh-exe= 指定；**不假装分析过**）";
-    appendRun(d, rec);
-    return rec;
-  }
-  let r = null;
-  try {
-    /* 任务走 **stdin**（`-`）：提示词几千字，塞 argv 会撞命令行长度上限。
-     * env 必须带 `ELECTRON_RUN_AS_NODE=1`（否则 Electron 去开 GUI 而不是当 Node 跑 cli.js）。
-     * ⚠ 参数顺序是实测出来的：`--patch/--profile` 是 **dsh 启动器**的标志，必须**在 app 名之前**、
-     *   且 `-` 必须是**唯一的任务参数** —— 写成 `--profile headless headless -` 会把 `-` 当成第二个任务参数，
-     *   直接报 `` `-` must be the only task argument ``（实测）。 */
-    const argv = ["--expose-internals", cli];
-    if (patch && fs.existsSync(patch)) argv.push("--patch", patch);
-    argv.push("--profile", "headless", "-");
-    r = spawnSync(exe, argv, {
-      cwd: ROOT, stdio: ["pipe", "pipe", "pipe"], input: Buffer.from(prompt, "utf8"),
-      encoding: "buffer", timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024,
-      env: Object.assign({}, process.env, { ELECTRON_RUN_AS_NODE: "1" })
-    });
-  } catch (e) {
-    rec.err = "调用失败：" + e.message;
-  }
-  if (r) {
-    rec.code = r.status;
-    rec.ok = r.status === 0;
-    rec.out = decode(r.stdout).slice(-8000);
-    rec.err = decode(r.stderr).slice(-2000) || rec.err;
-    if (r.error) rec.err = (rec.err ? rec.err + " ｜ " : "") + String(r.error.message || r.error);
-  }
+  const sp = spawnHeadless(prompt, { exe: o.exe, cli: o.cli, patch: o.patch,
+    timeoutMs: Math.max(1, parseInt(o.timeoutMin || process.env.NEWS_AGENT_TIMEOUT_MIN || "30", 10)) * 60000 });
+  const rec = { at: at, mode: "headless", exe: sp.exe, patch: sp.patch, timeoutMin: Math.round(sp.timeoutMs / 60000), pendingIn: before.pending,
+    newsBefore: before.news, code: sp.code, ok: !sp.preErr && sp.code === 0, pushed: 0, out: "", err: "" };
+  if (sp.stdout) rec.out = decode(sp.stdout).slice(-8000);
+  if (sp.stderr) rec.err = decode(sp.stderr).slice(-2000);
+  if (sp.preErr) rec.err = (rec.err ? sp.preErr + " ｜ " + rec.err : sp.preErr);
   const after = { news: AI.loadNews(d).items.length };
   rec.newsAfter = after.news;
   rec.pushed = Math.max(0, after.news - before.news);
@@ -257,5 +261,5 @@ if (require.main === module) {
 }
 
 module.exports = { promptFor: promptFor, run: run, state: state, setCmd: setCmd, batch: batch, readRuns: readRuns,
-  appendRun: appendRun, decode: decode, RUNS_NAME: RUNS_NAME, CMD_FILE: CMD_FILE, DEFAULT_EXE: DEFAULT_EXE, DEFAULT_CLI: DEFAULT_CLI,
+  appendRun: appendRun, decode: decode, spawnHeadless: spawnHeadless, RUNS_NAME: RUNS_NAME, CMD_FILE: CMD_FILE, DEFAULT_EXE: DEFAULT_EXE, DEFAULT_CLI: DEFAULT_CLI,
   DEFAULT_PATCH: DEFAULT_PATCH };

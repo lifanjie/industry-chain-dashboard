@@ -492,10 +492,10 @@ node scripts/loop.js --once --agent-cmd="node tools/news_agent.js --brief"
 
 ## 九、测试与门禁（本方案自己不例外）
 
-- 守卫在**十二套**里（共用 `test/_loop_fixtures.js` 的夹具与脚手架，**不各抄一份**；
+- 守卫在**十三套**里（共用 `test/_loop_fixtures.js` 的夹具与脚手架，**不各抄一份**；
   ⚠ **这个数进 claim 了**（`loop-guards-plan` / `loop-guards-agents` ↔ `test/test_loop*.js` 的个数）——
-  它此前**没人核**，实测已经漂过：本节写着"十套"而仓库里是 **12 套**（漏的正是 N103 的 `test_loop_round.js`
-  与 N113 的 `test_loop_manual_cli.js`，两份文档的枚举都没跟上）；
+  它此前**没人核**，实测已经漂过两次：本节写着"十套"而仓库里是 **12 套**（漏的正是 N103 的 `test_loop_round.js`
+  与 N113 的 `test_loop_manual_cli.js`，两份文档的枚举都没跟上）；★ G5 加 `test_loop_agent_cmd.js` 后为 **13 套**；
   ⚠ **项数不写死** —— 本仓纪律是"项数由套件自己打印"（它在这一节里漂过两次：103 → 111 → 128），
   离线注入、不跑真 git / 真 npm / 真网络、< 1s；**最后四套真 spawn CLI / 真 spawn 清理器 / 真读文档**）：
   `test/test_loop.js` 管四层单元，`test/test_loop_safety.js` 管跨层安全不变量，
@@ -2232,7 +2232,7 @@ node scripts/loop.js --once --agent-cmd="node tools/news_agent.js --brief"
   **口径只有一份实现**：那个常驻套件改用本工具的 `buildFixture`/`runSuite`/`fixtureFileLists`。
   判据：`npm run survey:3state` ⇒ **25 · 25 一致 · 0 不一致 / exit 0**（≈10 分钟）；负向：**空目录**当部署口径 ⇒ `test_dashboard 519/0 → null/1`、exit 1 并点名；
   `test_data_state_counts.js` 改用共享实现后仍 **18 项全通过**；登记在 `AGENTS.md` §4 命令表与 `deploy/ci.sh` 抬头（**不进 `check`**：10 分钟太贵）。
-- **N210（「守卫在**十二套**里」这句话此前**没人核**，而它已经漂了：实测 10 ≠ 12；2026-09-29）**：
+- **N210（「守卫在十二套里」这句话此前**没人核**，而它已经漂了：实测 10 ≠ 12；2026-09-29）**：
   `AGENTS.md` §0c 写「十二套」（**对的**，目录里正好 12 个 `test/test_loop*.js`），但**本文件 §九**同一句写着「**十套**」，
   且它下面那份枚举真的只列了 10 个 —— 漏的正是 N103 的 `test_loop_round.js` 与 N113/N114 的 `test_loop_manual_cli.js`。
   这个数此前**没有机器门**（`loop-rules`/`loop-phases`/`loop-chain-steps`/`loop-ledger-cap`/`loop-recent-days` 都进了 claim，唯独"几套守卫"没有）。

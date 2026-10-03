@@ -116,7 +116,7 @@
   回调里的那份 `server_started.json`：出现 = 端口绑上了）。三条前置/失败档一律 `ok:false`（找不到启动器 ⇒ **拒绝杀进程**）。
   实测：变异（闸泄漏到 `--allow-push`、新 pid 不出现也报成功）⇒ 两条判据全红。
 
-### G5 · 动作层：`agent.dossier` 是死路（86/108 条执行记录停在 `pending`）
+### G5 · 动作层：`agent.dossier` 是死路（86/108 条执行记录停在 `pending`）（**已执行**）
 
 - **现象**：不给 `--agent-cmd` 时，`agent.dossier` 只产出一份证据包（`data/loop_briefs/round-N.md`），**代码零改动**；
   台账里它连续 10 轮 / 21 个"动作·轮次"条目一直都是 `pending`，`--status` 因此常年挂着"需要人工确认 3 项"。
@@ -126,11 +126,20 @@
   （`docs/roadmap.md` §578：`tools/news_agent_run.js` + `deploy/dsh_headless_patch.yml`，
   用**文件开关** `news_agent_cmd.txt` 让服务进程也能启用它；实测 exit=0、真改了文件）。
   也就是说：**把 `agent.dossier` 接到外部 agent 上，技术路已经通了**，缺的只是决定。
-- **修法（**需要你拍板**：它花 token、且 agent 会拿到 `danger-full-access`）**：
-  照 `news_agent_run.js` 的形状给环路做一个同款文件开关（`<数据根>/loop_agent_cmd.txt`），
-  用 `--enable` / `--disable` 控制，默认关。**不做**"默认开"。
-- **判据**：`--enable` 后跑一轮，台账 `executed[].status` 里 `agent.dossier` 首次出现 `ok`（而不是 `pending`），
+- **修法（**你已拍板"做开关但默认关"**）**：照 `news_agent_run.js` 的形状给环路做了一个同款文件开关
+  （`<数据根>/loop_agent_cmd.txt`），用 `--enable` / `--disable` 控制，**默认关**（三样来源都没有 ⇒ 行为与加开关前逐字相同）。
+- **✅ 已落地（2026-10-03）**：`src/core/loop_agent_cmd.js`（开关唯一实现；优先级 **CLI > 环境变量 `DSH_LOOP_AGENT_CMD` > 文件**）
+  + `tools/loop_agent_run.js`（把证据包交给 `dsh headless`，任务文本写死红线与"唯一自验判据 `npm run check` 全绿"，
+  每跑留证 `<数据根>/loop_agent_runs.json` —— 含**前后脏文件数**）
+  + `scripts/loop.js` 三档来源解析（来源透明）。同时把 DSH 的 argv 契约抽成 `news_agent_run.spawnHeadless()`**一份**，
+  两个工具共用（静态守卫 + 负向对照）。
+  ⚠ 纪律：**判不了不许当"没配"**（开关文件读不出来 ⇒ `on:null` + `why`）；**空文件按关处理**；**跑不动如实报错，绝不假装跑过**。
+- **判据**：`node test/test_loop_agent_cmd.js` **14 项**（含端到端：开关开 ⇒ `--dry` 里出现"本轮将用 --agent-cmd"；
+  关 ⇒ 回退）+ **变异实测 3 条全红**（读不出来当没配 / 没跑也报成功 / 忽略文件开关）。
+  真开之后跑一轮，台账 `executed[].status` 里 `agent.dossier` 首次出现 `ok`（而不是 `pending`），
   且该轮改动**走既有门禁**（L3 `npm run check` 全绿才提交、红了按 R3 回滚）。
+- **⚠ 本机此刻仍是"关"**（`data/loop_agent_cmd.txt` 不存在）——**开它是一个决定**：花 token，
+  且那个 agent 拿 `danger-full-access` + `approval never`。要开：`node tools/loop_agent_run.js --enable`。
 
 ### G6 · 明确**不建议**做的事（「不做」清单增补，与方案 §十 同性质）
 
@@ -149,8 +158,8 @@
 |---|---|---|---|
 | **本轮（一）** | G2 + G3（代码，均可 `git revert`） | `npm run check` 全绿 · `node test/test_loop_manual_cli.js` **63 项** · 两条负向实测见上 | 已做 |
 | **本轮（二）** | **G1**（定时器）+ **G4**（`--allow-restart`） | `npm run check` **exit 0**（39 套件）· 任务 `dsh-loop` 实测 `LastTaskResult 0` + 台账第 64 轮 · G4 变异实测两条判据全红 | 已做（你拍板） |
-| 下一轮 | **G5**（`agent.dossier` 接外部 agent，文件开关默认关） | 台账里 `agent.dossier` 首次 `ok`，且改动过了 L3 | 你已拍板"做开关但默认关" |
+| **本轮（三）** | **G5**（`agent.dossier` 接外部 agent，文件开关默认关） | `node test/test_loop_agent_cmd.js` **14 项** · 变异 3 条全红 · `npm run check` exit 0（40 套件） | 已做（你拍板） |
 
-**总判据（任何一步都不许放松）**：`npm run check` 全绿（38 套件）·
+**总判据（任何一步都不许放松）**：`npm run check` 全绿（40 套件）·
 `npm run loop:status` 里"需要人工确认"的项只剩**真正**需要你的 ·
 每条代码改动都能被 `git revert` 单独撤销。
