@@ -108,7 +108,7 @@ const FS_SRC = require("./_frontend_source.js");
 const html = FS_SRC.DESKTOP_SRC();
 const mob = FS_SRC.MOBILE_SRC();
 const sw = fs.readFileSync(PUB("sw.js"), "utf8");
-const srv = fs.readFileSync(path.join(DIR, "server.js"), "utf8");
+const srv = fs.readFileSync(path.join(DIR, "server.js"), "utf8") + "\n" + fs.readFileSync(path.join(DIR, "src", "server", "boot_timers.js"), "utf8");   /* ★ 2026-10-03：定时器早已抽进 `src/server/boot_timers.js`（server.js 只剩职责分发）⇒ 三条「已接入」断言只读 server.js 会**假红**（实测：cross_archive / news_archive / news_scan 全在 boot_timers 里）。按"断言该看接到哪个函数、不是写在哪个文件"合并两处源；boot_timers 不含 STATIC_ALLOW / daily_bars_long，合并对其它断言无影响（实测 STATIC_ALLOW 块长度 927 未变） */
 const tst = fs.readFileSync(path.join(DIR, "test", "test_dashboard.js"), "utf8");
 const tsm = fs.readFileSync(path.join(DIR, "test", "test_split_modules.js"), "utf8");
 const pack = fs.readFileSync(path.join(DIR, "tools", "pack_deploy.js"), "utf8");
@@ -1697,9 +1697,9 @@ if (want("11d. 情绪/资金面逐日存档（为将来积累可回放样本）"
     try { CC = require(path.join(DIR, "src", "server", "close_chain.js")); } catch (e) { return false; }
     const st = CC.STEPS.filter(s => s.key === "sentiment")[0];
     /* ① 步骤表里有这一步、且指向真正的存档模块（不是"名字对、模块缺"）；
-     * ② server.js 确实是**消费这张表**跑的（而不是自己另有一套顺序）。 */
+     * ② 服务端**消费这张表**跑的（★ 2026-10-03：接线已搬进 `src/server/boot_timers.js`，写成 `require(ROOT + "/src/server/close_chain.js")`；旧断言只认 `./` 一种字面写法 ⇒ 会在全量跑里假红 —— 实测就是唯一那条）。 */
     return !!st && /sentiment_archive\.js$/.test(st.module) &&
-      /require\("\.\/src\/server\/close_chain\.js"\)/.test(srv);
+      /require\([^()]*["'][^"']*src\/server\/close_chain\.js["']\)/.test(srv);
   })(), "步骤表：sentiment 在第 " + ((function () { try { return require(path.join(DIR, "src", "server", "close_chain.js")).KEYS.indexOf("sentiment") + 1; } catch (e) { return "?"; } })()) + " 步");
 
   fs.rmSync(tmp, { recursive: true, force: true });

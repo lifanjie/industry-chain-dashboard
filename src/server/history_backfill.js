@@ -296,7 +296,7 @@ function writeCoverage(fp, snap, pool, opts) {
   Object.keys(stocks).forEach(c => { if (stocks[c] && stocks[c].price != null) withPrice++; });
   snap.count = Object.keys(stocks).length;
   snap.coverage = Object.assign({}, snap.coverage, {
-    have: snap.count, pool: pool.length, withPrice: withPrice,
+    have: snap.count, pool: (o.poolN != null ? o.poolN : pool.length), withPrice: withPrice,
     noData: (o.noData != null ? o.noData : (snap.coverage && snap.coverage.noData) || 0),
     flowMissing: countFlowMissing(stocks),
     flowSina: countFlowSina(stocks)
@@ -372,7 +372,9 @@ async function runFlowGap(pool) {
      * 把两者混为一谈正是本次要修的毛病：0908 价格行 791/792 齐全，
      * 仅 13 只取不到资金流，不该因此被判 partial。停牌的 noData 同样不算缺口。 */
     const noDataCnt = (snap.coverage && snap.coverage.noData) || 0;
-    const rowShort = Math.max(0, pool.length - Object.keys(stocks).length - noDataCnt);
+    const rowsN = Object.keys(stocks).length, recPool = (snap.coverage && snap.coverage.pool) || null;   /* ★ 2026-10-03：参照池不许拿**当前池**顶替历史日 —— 实测 0924（行数 929 = 当日池 929、本来完整）被写成「仍有 39 只未取到数据」，而 39 = 968−929 全是后来扩池加进来的票；0907–0915 记着的 `pool=792` 也被覆盖成 968。记的池 ≥ 当前池、又不是最新那份 ⇒ 那是本工具的判定、不可信 ⇒ 以本日行数为参照（判不了就不制造缺口） */
+    const refPool = (recPool != null && (f === files[files.length - 1] || recPool < pool.length)) ? recPool : rowsN;
+    const rowShort = Math.max(0, refPool - rowsN - noDataCnt);
 
     /* 缺口 = ①mainFlow 为空（上次 --no-flow 回填留下的行）
      *        ②整日假零（抓取失败被写成 0）——见下方 fakeZero 判定 */
@@ -410,7 +412,7 @@ async function runFlowGap(pool) {
       /* 必须写回覆盖信息：partial 口径本身刚被修正（noData 不再计入），
        * 而"无缺口"的日期（如 0914 只差停牌的 000627）恰恰最需要被重新判定——
        * 之前直接 continue，导致修好的口径对这些天完全无效。 */
-      if (!DRY) writeCoverage(fp, snap, pool, { nonTrade: nonTradeDay, stillFailed: rowShort, noData: noDataCnt });
+      if (!DRY) writeCoverage(fp, snap, pool, { nonTrade: nonTradeDay, stillFailed: rowShort, noData: noDataCnt, poolN: refPool });
       continue;
     }
     console.log("\n[flow-gap] " + f + "（" + date + "）：缺口 " + gap.length + " 只" +
@@ -482,13 +484,15 @@ async function runFlowGap(pool) {
     writeCoverage(fp, snap, pool, {
       nonTrade: nonTradeDay,
       stillFailed: rowShort,
-      noData: noDataCnt
+      noData: noDataCnt,
+      poolN: refPool
     });
     console.log("  ✓ 补资金流 " + patched + " 只 → " + f + "（仍缺 " + stillNoFlow + " 只）");
   }
 
   if (failLines.length) fs.writeFileSync(path.join(DATA, "history_flowgap_fail.txt"), failLines.join("\n"), "utf8");
-  console.log("\n[flow-gap] 完成：补齐 " + totalPatched + " 条，失败 " + totalFail + " 条");
+  /* ★ 2026-10-03 修（实测：`--flow-gap --dry` 报「补齐 43 条，失败 0 条」，紧接着真跑报「补齐 0 条，失败 43 条」）：DRY 分支没发过请求却把"缺口数"记成"补齐数" ⇒ 读那行的人会以为补得上（环路自己不带来 --dry，只坑读 dry 的人）。 */
+  console.log("\n[flow-gap] 完成：" + (DRY ? "**DRY 只数缺口、没发请求**（候选 " + totalPatched + " 条）" : "补齐 " + totalPatched + " 条") + "，失败 " + totalFail + " 条");
   return { patched: totalPatched, failed: totalFail };
 }
 

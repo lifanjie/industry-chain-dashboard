@@ -432,8 +432,10 @@ const L237 = require(P("src", "core", "loop_ledger.js"));
 const ex237 = (step, o) => Object.assign({ action: "data.chain-step", args: { step: step }, status: "pending", wait: "clock",
   detail: "exit 0（自报 SKIPPED：未到收盘时间 ⇒ 产物没动，在等收盘，记 pending 不计成功）；[1/1] " + step + " SKIPPED 0.0s 未到收盘时间" }, o || {});
 const AGENT237 = { action: "agent.dossier", status: "pending", wait: "agent", detail: "未配置 --agent-cmd ⇒ 只产出证据包" };
-/* 时间基准固定（与真实钟点无关）：判据只比**小时差** ⇒ 不会因为跑的日期不同而飘。 */
-const at237 = (h) => new Date(Date.UTC(2026, 8, 28, 3, 0, 0) + h * 3600000).toISOString();
+/* 时间基准**以运行时刻为锚**（★ 2026-10-03 实测：写死 `Date.UTC(2026,8,28,3)` 时，过了 5 天就会被 `--status` 的
+ * 「最近一轮在 > 5 天前 ⇒ 定时那一环可能已经停了」规则命中 ⇒ 同一条端到端断言**按钟点红绿**；纯函数那几条只比**小时差**，锚在哪都一样）。 */
+const BASE237 = Date.now() - 37 * 3600000;
+const at237 = (h) => new Date(BASE237 + h * 3600000).toISOString();
 const led237 = (rows, dir) => ({ version: 1, rounds: rows.map(r => ({ n: r.n, at: at237(r.h), dir: dir || "D", phase: r.phase || "blocked", issues: [], executed: r.ex, ledger: { ok: true } })) });
 const ROWS237 = [{ n: 35, h: 0, ex: [ex237("picks"), ex237("index"), AGENT237] }, { n: 36, h: 1, ex: [ex237("picks"), AGENT237] }, { n: 49, h: 37, ex: [ex237("picks"), AGENT237] }];
 const stuck237 = L237.clockStuckFacts(led237(ROWS237), {});

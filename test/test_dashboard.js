@@ -1373,7 +1373,8 @@ section("8g. 今日信号引擎（signals_core）");
   const top30 = pool.slice().sort((a, b) => CH2[b.code].s30 - CH2[a.code].s30)[0];
   const rising = pool.filter(s => ranks.r30[s.code] <= ranks.total * 0.15 && ranks.r60[s.code] > ranks.total * 0.40 && (CH2[s.code].w == null ? 0 : CH2[s.code].w) >= 1)
     .sort((a, b) => ranks.r30[a.code] - ranks.r30[b.code])[0];
-  chk("30日前 15% 且 60日不进前 40% → 升温", !top30 || (!!rising && !!SG.heat(CH2, rising.code, SG.CFG, ranks)), top30 ? (rising ? rising.code + "（r30=" + ranks.r30[rising.code] + " r60=" + ranks.r60[rising.code] + "）" : "无样本（该类信号今日为空）") : noChar184);
+  const heatSyn = (() => { const C = {}, P = []; for (let i = 0; i < 20; i++) { const c = "S" + i; C[c] = { s30: 100 - i, s60: i + 1, w: 1 }; P.push({ code: c }); } const R = SG.heatRanks(C, P); return { ok: !!SG.heat(C, "S0", SG.CFG, R), r: R.r30["S0"] + "/" + R.r60["S0"] + " of " + R.total }; })();   /* ★ 2026-10-03：真实池的「升温」样本数随行情/股性版本来回跳（实测 09-25 版 3 只 → 10-03 版 0 只）⇒ 缺席时用**合成样本**判同一套三个闸门（r30≤15% · r60>40% · w≥1），别让行情决定门禁红绿 */
+  chk("30日前 15% 且 60日不进前 40% → 升温", !top30 || (rising ? !!SG.heat(CH2, rising.code, SG.CFG, ranks) : heatSyn.ok), top30 ? (rising ? rising.code + "（r30=" + ranks.r30[rising.code] + " r60=" + ranks.r60[rising.code] + "）" : "今日全库无真实样本 ⇒ 改判合成样本 " + heatSyn.r) : noChar184);
   chk("长期活跃（60日也进前列）不算升温", !top30 || SG.heat(CH2, top30.code, SG.CFG, ranks) === null, top30 ? ("样本 " + top30.code + " r60=" + ranks.r60[top30.code] + "（阈值 " + Math.round(ranks.total * SG.CFG.heat.rank60) + "）") : noChar184);
   /* ④ 质量动量 */
   chk("质量 A + 20日正 + 资金流入 → 触发", !!SG.qMom("A", { chg20: 5 }, 1e8, SG.CFG));

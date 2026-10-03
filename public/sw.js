@@ -1,7 +1,7 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v92";   /* ★ 2026-10-03（v92）：用户追加三条 —— ① 链→板块对照补「板块主力净占比」列；② 温度计补「连板高度」（并按板块判涨停幅度：主板 10 / 创业·科创 20 / 北交 30 / ST 5，旧口径一律 9.8% 会把创业板 +12% 当涨停）；③ **手机端加「🌐 资金纵深」入口**且渲染抽成两页共用的 `public/js/sectors_view.js`（新 SHELL 条目）。动的是 dashboard_app.js / mobile_app.js / mobile.html / sw.js(+sectors_view.js)。⚠ 顺序：CACHE 先升，再跑 `node scripts/constraints.js --update` 同步壳指纹基线（"只改 SHELL 不升 CACHE"那条会被 --update 拒绝记录）。v88–v91 的说明见 git 历史 */
+const CACHE = "dsh-shell-v93";   /* ★ 2026-10-03（v93）：池内新增 27 只近期强势股（data/presets.js 1122→1149 条 / 941→968 只），并把一次性「备选池放出来」的版本键 1→2 让老客户端再放一次；动的是 render_table.js / mobile_app.js / sw.js。⚠ 顺序：CACHE 先升，再跑 `node scripts/constraints.js --update` 同步壳指纹基线（"只改 SHELL 不升 CACHE"那条会被 --update 拒绝记录）。v88–v92 的说明见 git 历史 */
 /* 壳文件：首屏秒开 + 弱网可用（均为同源静态资源）
  *
  * 为什么 presets.js / daily_bars.js 等数据文件仍留在壳里（曾计划移出，评估后否决）：

@@ -1368,3 +1368,38 @@ pid 已不在时诊断说得出「门户没在跑」而**没有记录时照旧�
    **1499 → 1367 行**（6 节逐字节落进 `docs/roadmap/2026-Q4.md`，1814 → 1939 行，未超单片 2500）。根因是**两份口径**：`adviseKeep()` 数"搬得动的节"、
    归档器数"全部节"（开头的"结论先行"节搬不走却吃名额）⇒ 口径收进 `scripts/roadmap_sections.js` 的 `sectionsByKeep()`（归档器与门共用），
    `test_constraints` **107 → 108 项**（★ N382：静态锁"必须调它、不许再写 `sections.length - KEEP`" + "首节搬不走"的合成用例）。细则见 `docs/roadmap瘦身方案.md` §8。
+
+## 五百九十四、给股票池补进 27 只「20 日涨幅 ≥35%」的近期强势股（941 → 968 只）+ 备选池一次性释放升到第 2 版（★ N383）（2026-10-03）
+
+**触发**：用户指令「为股票池添加更多近期大涨的股票（如舒泰神目前就没有）」。三个范围决定由用户拍板：① 口径 = 池外 · 非 ST / 非次新 · 流通市值 ≥30 亿 · **20 日涨幅 ≥35%** · 能挂到现有链的具体环节；② 舒泰神照加进 `drug/创新药`；③ 升一次性释放版本键（全浏览器自动放出）。
+
+**先观测**：`git status --porcelain` 空 · HEAD `340dddd9` · `node scripts/loop.js --once --dry` 退 0（8 条诊断：blocker 0 / warn 1 / info 7）· `npm run loop:status` 台账 64 轮 + 1 项待人工（`health.warn` 连续 16 轮、从来没跑过自动修复）· 池 = 33 套 / 1122 条 / 941 只，`300204` 不在池。
+
+**事实核对（腾讯行情源，2026-09-30 收盘）**：`300204 舒泰神` 今日 +3.55% · 5 日 −1.02% · **20 日 −4.13%** · 60 日 −16.57% · 52 周 −41.62% · 年初至今 −25.18% ⇒ **不符合「近期大涨」口径**；按用户点名当「补齐创新药覆盖」加进池，note 只写业务、不写"大涨"。全市场 4606 只的 d20 分位：p50 −3.8 / p90 +7.5 / p95 +13.6 / **p99 +35.4** / max +663（判据源：腾讯 `proxy.finance.qq.com/cgi/cgi-bin/rank/hs/getBoardRankList?board_code=aStock`，24 页 × 200 全量落盘；⚠ 本机**东财 push2 的 clist 全部节点 socket hang up**（只有 `datacenter-web` 通），所以这条路走不通 —— 换成腾讯排行）。
+
+**改了什么**（`data/presets.js` 只追加，27 条，全部 `def:false` 备选池）：drug 5（百普赛斯 301080 · 义翘神州 301047 · 采纳股份 301122 · 南华生物 000504 · 舒泰神 300204）· game 4（600825 / 601811 / 603230 / 605577，`数字阅读/出版`）· ai 4（605058 / 300852 / 000823 / 301251，`PCB/网络/连接`）· consume 5（601579 / 600059 / 003006 / 002242 / 002614）· consumer 2（300939 / 300691，`光学/面板`）· auto 1（301560）· chem 2（301190 / 002388）· power 1（000993）· infra 1（600802）· robot 1（000678）· software 1（300300）。
+**核名判据**：`qt.gtimg.cn`（GBK）逐只对拍「代码 ↔ 当前简称」，60 只候选全部一致（唯一"不一致"是 `万  科Ａ` 的全角空格）；**被涨幅选中但挂不上任何链的 2 只已剔除**（科德教育 +38.3 · 联域股份 +51.4），已在池的 6 只（上海电影 / 依顿电子 / 华正新材 / 明阳电路 / 江淮汽车 / 欣旺达）不重复加。
+池 **1122 → 1149 条 / 941 → 968 只**（默认自选 737 条；备选 412 条 / **359 唯一代码**）。
+
+**壳与可见性**（`loadWatch()` 已存的自选优先 ⇒ 光加池看不见）：`render_table.js` / `mobile_app.js` 的 `WATCH_RELEASE_KEY` 值 `1 → 2`（**不加行**：1088/1083+5、1631/1626+5），`test_render_diff.js` 期望值同步 `"2"`（不改断言强度），`sw.js` CACHE `v92 → v93`。`node scripts/constraints.js --update`（用户批准）同步壳指纹：实测 **0 条删除**、只把两套**早已在 `npm run check` 里却漏登记**的套件（`test_loop_agent_cmd.js` / `test_push_news.js`）补进棘轮、断言站点 0 下降，`roadmap.maxLines` 1500 / `maxShardLines` 2500 / `lintRules` 6 **全未变**。
+
+**数据补齐（只走既有生成器，未手改任何生成物）**：`node src/fetch/fetch_fin.js --apply`（fin / h1 941 → 967，缺的 1 只是既有停牌 `000627 *ST天茂`）→ `close_chain --only=character,bars,events,cyq --refetch`（**161.3s**，4/4 成）→ `node src/fetch/character_fetch.js`（968/968；东财 K 线 socket hang up ⇒ 全程降级腾讯）→ `node src/server/snapshot.js`（968/968；东财 ulist 连 6 批**连接层失败按闸门止损**、降级腾讯）+ `--keep`（写当天存档 —— 不写则 `history_recent` 里没有新票）→ `close_chain --only=character,history,picks,leftside --refetch`（**455.1s**）→ 再 `--only=history,picks,leftside --refetch`（**451.4s**）→ `node src/core/night_core.js`。
+**判据（5 源覆盖，口径同 `test_dashboard.js:406` 的「缺 ≤2 只」）**：character **968/968** · daily_bars 967/968（缺 `301689` 电科思仪，上市不足 21 根）· events 967/968 · fin 967/968（均缺既有的 `000627`）· 行情快照 **968/968** · cyq 967/968（不在门里）。下游：`history_recent` **27/27** · `night_data` 24/27 · `picks_data` 5/27（其余本来就没上榜）· 左侧预挂单里已出现**舒泰神 300204（预挂 20.44 / 止损 18.8）**。
+
+**门禁（判据命令 → 实测）**：`npm run check` **exit 0**（46 步；含 `constraints --check` 18 条一致 · lint 6 条 · `deploy/ci.sh` 覆盖 40 套件）· `npm run assert-counts` **exit 0（40 个套件全未下降）** · `node test/test_dashboard.js` **542/542** · `node test/test_picks.js --fast` **292/0** · `node --max-old-space-size=8192 test/test_picks.js` **全套 752/752**（24 分钟，收尾口径） · `node scripts/check_requires.js` 280 文件 / 532 处 · `node tools/pack_deploy.js --check` 四项一致。
+
+**顺带修掉六个既有红/假读数（前四个不是我改出来的，第五、六个有明确归属，各有实测证据）**：
+1. `test_picks.js` 三条「定时器已接入」**假红** —— 定时器早已抽进 `src/server/boot_timers.js`（`ca.refresh` / `na.refresh` / `startNewsScan` 都在里面：`boot_timers.js:144 / 199 / 168`），而断言只读 `server.js`。判据：`git diff --name-only -- server.js` → 空（一个字没改）。修法：`srv` 合并两处源（**行数不变** 4115 = 基线 4110 + 容差 5），并实测 `boot_timers` 不含 `STATIC_ALLOW` / `daily_bars_long` ⇒ 合并后 STATIC_ALLOW 块长 **927 未变**，对其它断言无影响。
+2. `test_dashboard.js:1376` 的「股性升温」断言**硬要真实池里存在样本** —— 实测样本数随股性版本来回跳：`backups/.../character_data.js`（09-25 版，929 条）3 只 → 现值（10-03 版，969 条）**0 只**；两版的 `w` 分布几乎一样（739/76/58/56 vs 777/77/62/53）⇒ **不是"池扩容"造成的**（探针：`node -e` 复现该节同一口径）。修法：真实样本缺席时改用**合成样本**判同一套三个闸门（r30 ≤15% · r60 >40% · w ≥1）—— **chk 站点 577 不变、运行期项数 542 不变、只 +1 行**（3150 = 基线 3145 + 容差 5），"判不了也登记站点"而不是让行情决定门禁红绿。
+
+3. `test_picks.js` **全量跑里唯一那条红**「收盘链里 sentiment 已接入」—— 判据 ② 硬写只认 `require("./src/server/close_chain.js")` 一种字面写法，而接线早已搬进 `boot_timers.js:56` 的 `require(ROOT + "/src/server/close_chain.js")`。**这条在 HEAD 上同样红**（探针用旧口径 `srv` = 只读 server.js 跑同一判据 → 依旧 false），只是它落在 `--fast` 跳过的 §11d（重算节），要跑满 24 分钟才浮出来。修法：判据改成"任意 `require(...)` 表达式 + 同一路径"，并用 `--only=11d`（**20 项全过**）当场验证；**行数不变** 4115 = 基线 4110 + 容差 5。
+
+4. `test_loop_cli.js:436` 的 **N237 端到端断言被「时钟引信」定时炸** —— fixture 的时间基准写死 `Date.UTC(2026,8,28,3)`，而 `--status` 有一条「最近一轮在 > 5 天前 ⇒ 定时那一环可能已经停了」的规则：`2026-09-28T04:00Z + 5 天 = 2026-10-03T04:00Z`，所以**同一份代码、12:0x 那次 `npm run check` 全绿、13:3x 这次红**（失败行自己点名：`attention=["最近一轮在 5.1 天前（> 5 天没跑）…"]`）。修法：基准改成 `Date.now() - 37h`（纯函数那几条只比**小时差**，锚在哪都一样；端到端不再撞那条规则），`--only` 不必跑 —— 整套 `test_loop_cli` **77/77** 当场验过；`test_loop_cli.js` 未入长度棘轮（硬上限 800），797 行。
+
+5. `history_backfill.js` 的 **dry 读数说假话**：`node src/server/history_backfill.js --flow-gap --dry` 报「补齐 **43** 条，失败 0 条」，紧接着真跑报到「补齐 **0** 条，失败 **43** 条」—— 因为 DRY 分支（`:419`）把"缺口数"直接记进 `totalPatched` 却**从没发过请求**。修法：DRY 下如实说「**DRY 只数缺口、没发请求**（候选 N 条）」（真跑那行一字不改，`test_loop_regressions` **97/97** 照旧）；行数 589 → 592（容差 5 内）。⚠ 环路自己不带 `--dry`（`loop_act.js:96`），所以它**没有**被这条误导过 —— 坑的是读 dry 的人（本轮就坑了我一次）。
+
+6. `history_backfill.js` 的 `--flow-gap` 分支**拿"当前池"重判历史日的行覆盖** —— 这**是我自己的数据动作制造的**（我跑的是**全量**，环路那个动作带的是 `--days=7`）：一次全量跑就把 25 天的 `coverage/partial` 按**今天的池子**重写。现场判据：① `data/history/20260924.json` 的 mtime = 我跑那一刻（`2026-10-03T05:22:56Z`）；② 与 `backups/pre_p2_data/frozen_data/history/20260924.json`（09-24 冻结副本）对比：冻结件 `partial=undefined`、无 `coverage`，而现值被写成 `partial:true` + 「仍有 **39** 只未取到数据」——**39 正好 = 968−929**，全是后来扩池加进来的票（那天的池子就是 929，一行都不缺）；`0907–0915` 原本记着 `coverage.pool=792`（冻结件可查）也被覆盖成 968 ⇒ 它还会连带把 `npm run check` 的 `test_loop_calendar` N14（`0924 必须不是 partial`）判红。修法：参照池**只能用这份存档自己记的**（= 当日写档池）；记的池 ≥ 当前池、又不是最新那份 ⇒ 那是本工具的判定、**不可信** ⇒ 以本日行数为参照（**判不了就不制造缺口**），`coverage.pool` 也跟着写参照池。重跑一遍后：25 天里 **17 天 `partial=false`、8 天是非交易日理由，假理由一条不剩**；`node test/test_loop_calendar.js` **80/80** —— N14 那条原始判据**原样通过（没有为了让门变绿去改测试）**；行数 589 → 593（容差 5 内）。⚠ 只影响**行覆盖**那一维，与下面那条资金流 blocker 无关。
+
+**本轮跑完后的新观测（如实记账）**：`node scripts/loop.js --once --dry` 退 0，诊断 7 条（**blocker 1** / warn 1 / info 5），比本轮开始时多出一条 blocker —— `flow.missing-recent`：`20261001（13/941 行）` + `20261003（**27/968 行**）` 缺 mainFlow。成因是**今天是非交易日**（国庆假期，日历判）**且池子是在假期中途扩容的**：那 27 只昨天还不在池里 ⇒ 没有"上一份可搬移"的资金流，搬移口径（941/968 carried）填不上它们。数据自愈试过了：`node src/server/history_backfill.js --flow-gap` → **补齐 0 条 / 失败 43 条**（非交易日上游没有数据可补；那 13 只是既有停牌票，环路几周来一直接"只留证/不打上游"）。⇒ 属**会自己好**的一类：节后第一个交易日的快照就会给这 27 只填上（它们已进 bars / character / cyq / 行情快照，`history_recent` 27/27）。⚠ 环路 L1 的硬判据是"缺口行数必须下降"，所以**下一轮它不会被误报成'修好了'**。
+
+**还剩什么 / 风险**：① `docs/deploy.md` 里仍有 792 只时代的旧描述（`daily_bars` / `cyq` 的"792 只 × 210 日"、体积、早期章节），本轮只同步了 claim 覆盖的 presets 数字与三处"覆盖 X/Y"，其余属**既有文档债**，没动；② `backtest_data.js` / `sectors_data.js` 未重跑（都不在门里；后者自带"沿用旧份"告警）；③ 27 只新票全标 `def:false`（备选池）—— 要进默认自选得点「＋ 全部加入」，或让运维改成 `def:true`。

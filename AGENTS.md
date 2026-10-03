@@ -85,7 +85,7 @@
      ⓔ **文档清单**：`docs/deploy.md` 的「部署文件清单」**每一行都要能解析到真实文件**
        （扁平 URL 名走 `static_paths.resolveStatic`，与 server.js/打包器同一份真相源）。P1–P7 把文件全搬进
        `src/*`/`public/*`/`data/` 之后，"文档列着、文件早改名/搬走"不会让任何测试变红，只会让照文档部署的人撞墙。
-     ⓕ **deploy.md 的可核数字**（与 AGENTS.md 同一套 claim 机制）：`presets` 的 33 套/1122 条/941 只、
+     ⓕ **deploy.md 的可核数字**（与 AGENTS.md 同一套 claim 机制）：`presets` 的 33 套/1149 条/968 只、
        `futures_data` 的 8 分组/45 品种/190 条联动、`engines.node` 下限 —— ⚠ 加这条 claim 时**当场抓到一处真漂移**：
        文档写着"7 分组 / 37 个默认品种 / 179 条"，实测 **8 / 45 / 190**（期货扩到三族后没人回来改部署文档）。
      ⓖ **环路方案的可核数字**（2026-09-27 用户点名追加）：`docs/LoopEngineering方案.md` 里的
@@ -184,7 +184,7 @@
     `ok:null`（休市 0 行/接口不通/样本<20）与 `ok:false` **必须区分**（否则节假日会被误报成数据出错）；
     官方端点**单页硬顶 2000 且 `pageNo` 无效**；**只覆盖上交所**（60/68），深市无第二源。
   - **表格范围 = 自选（`visibleStocks() = preset.stocks ∩ watch`），`presets.js` 的"备选池"默认不可见**：
-    每条产业链都有 20–40% 的条目是 `def:false`（全池 1122 条 / 941 只代码；备选池 385 条 / **332 个唯一代码**）。
+    每条产业链都有 20–40% 的条目是 `def:false`（全池 1149 条 / 968 只代码；备选池 412 条 / **359 个唯一代码**）。
     2026-09-26 用户拍板"把备选池放出来" ⇒ 三档机制（都可逆，存储仍是 `dsh_watch_<preset>` 经 `LS` 命名空间）：
     ① **首次加载自动放出来**：`render_table.js` / `mobile_app.js` 的 `releaseBackupPoolOnce()`，
        版本键 `dsh_watch_release` 只跑一次（挂 `window load` —— `watch` 声明在 `dashboard_app.js`，本文件顶层拿不到）；
@@ -402,7 +402,7 @@
 | `node tools/ls_fill_audit.js [--h=5] [--code=xxxxxx] [--split] [--holdout]` | **~12s** | 想量「左侧『预挂限价 = 今收』这张单**成不成交**」时、或**改左侧买法之前**（只读）——命中集合与 `leftside_watch.js --verify` 同一份面板样本；输出成交率 + **价格效应 / 选择效应**分解（限价买单只在"次日跌回前收"时成交 ⇒ 它**系统性漏掉高开那批**）。`--split` 另量**收窄层**：「精选」（质量 A/B + 成交额≥2 亿）与 verify 同统计量 ⇒ 两条支路都远不到 \|t\|≥2 ⇒ **能点名、但没有一层已验证的"替你排序"**。`--holdout` 跑**买法候选的预注册留出检验**（现行 预挂限价 vs 候选 次日开盘市价）——统计量与判据的唯一实现在 `src/core/exec_eval.js`。⚠ 精确读数不写在这页（面板逐日增长会漂）；⚠ 它**只量**，改规则属方法论证伪（预注册 + 留出段） |
 | `node --max-old-space-size=8192 tools/rs_fill_audit.js [--h=5] [--code=xxxxxx] [--split] [--holdout]` | **~9s** | 同上，但对象是「🚀 强势回踩『预挂限价 = **MA10**』」——**逐日调 `leftside_core.compute()`** 复算（右侧形态没有导出的单只求值器 ⇒ **不重写判定**）取页面显示的那 top 15。`--split` 给精选/非精选但报的是**绝对收益**（`RS_EV`/闸门文案引的是**池内超额**，两者不可比）；`--holdout` 同左侧（同一份 `exec_eval.js`）。⚠ 末行有**口径对拍**（复算 vs 生产 ctx 的末日清单，不一致即退 1） |
 | `node --max-old-space-size=4096 tools/gate_walkforward.js [--json]` | **~1 分钟** | **闸门待裁决项的「按 `frozenAt` 切片」复核**（只读）——给**同一个** `tools/dev/_rsp_study.js` 传 `--from=<frozenAt>`（切片加在同一份事件研究上 ⇒ **不是**第二份实现），再套 `gate_candidates.SIDE_GATES` 冻结的四关 +（右侧）「两段面板方向一致」。0 天新样本时**如实报「待样本（还差约 N 个交易日）」**，不装作通过。⚠ `--frozen-at=` **只给自检用**（证明脚本不空转），覆盖时会打印警告且**不作裁决依据**；⚠ 它**只复核、不改动作** —— 解冻仍要一次人工提交 |
-| `node --max-old-space-size=8192 tools/turn_universe_study.js [--days=250] [--json]` | **~1–3 分钟** | **怀疑"验证样本的宇宙歪了"时**（只读）——看板/留痕/推送用 `leftside_core.compute()`（**全池 941**），而 `verify`/`ls_fill_audit`/各类事件研究用 `picks_core.panelDays`（**先过 `passes()` 硬性剔除**，实测每天排除约 328 只 / 34.9%）。它把**同一套 `verify`** 喂四份面板（真面板 / 全池 / 样本内那一半 / 样本外那一半），池内超额基准始终是**全池**。⚠ 口径：因子取生产 `scoreAt`、入场取生产 `entryOpenAt`，**只量不改**（改样本口径属方法学决定，先定判据） |
+| `node --max-old-space-size=8192 tools/turn_universe_study.js [--days=250] [--json]` | **~1–3 分钟** | **怀疑"验证样本的宇宙歪了"时**（只读）——看板/留痕/推送用 `leftside_core.compute()`（**全池 968**），而 `verify`/`ls_fill_audit`/各类事件研究用 `picks_core.panelDays`（**先过 `passes()` 硬性剔除**，实测每天排除约 328 只 / 34.9%）。它把**同一套 `verify`** 喂四份面板（真面板 / 全池 / 样本内那一半 / 样本外那一半），池内超额基准始终是**全池**。⚠ 口径：因子取生产 `scoreAt`、入场取生产 `entryOpenAt`，**只量不改**（改样本口径属方法学决定，先定判据） |
 
 > ⚠ **内存**：单链用 `--expose-gc --max-old-space-size=4096`；全套 `test_picks.js` 用 `--max-old-space-size=8192`。
 > 为什么是这两个数、峰值怎么读、OOM 后的中间态怎么补 —— 实测与判据见 §16。

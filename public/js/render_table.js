@@ -963,18 +963,18 @@ function watchAddAllChains() {
  *     保证每台设备/每个账号只自动跑一次 —— 跑过之后用户手动点的「＋ 全部加入 / 恢复默认」不会再被覆盖。
  *   · 只写各链自己的 `dsh_watch_<preset>`（与按钮同一份存储约定），所以「恢复默认」逐链可退回。
  *   · 返回是否真的跑过（调用方据此重载 watch 并重绘）。 */
-const WATCH_RELEASE_KEY = "dsh_watch_release";
+const WATCH_RELEASE_KEY = "dsh_watch_release";   /* 值 = 已放出到第几版：1 = 首发（2026-09-26 备选池放出来）；2 = 2026-10-03 池内新增 27 只近期强势股 ⇒ 再放一次 */
 function releaseBackupPoolOnce() {
   try {
-    if (LS.getItem(WATCH_RELEASE_KEY) === "1") return false;
+    if (LS.getItem(WATCH_RELEASE_KEY) === "2") return false;
     let n = 0;
     Object.keys(PRESETS).forEach(k => {
       const codes = PRESETS[k].stocks.map(s => s.code);
       LS.setItem("dsh_watch_" + k, JSON.stringify(codes));
       n += codes.length;
     });
-    LS.setItem(WATCH_RELEASE_KEY, "1");
-    console.log("[watch] 首次加载：已把 33 条产业链的备选池自动放出来（共 " + n + " 条；" +
+    LS.setItem(WATCH_RELEASE_KEY, "2");
+    console.log("[watch] 备选池自动放出（版本键=2，池内已含 2026-10-03 新增的 27 只）：共 " + n + " 条；" +
       "要收回请各链点「恢复默认」，或删掉 " + WATCH_RELEASE_KEY + " 这个键）");
     return true;
   } catch (e) { return false; }

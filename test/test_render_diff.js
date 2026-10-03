@@ -553,7 +553,7 @@ const chk = (label, cond, extra) => {
       released: String(LS.getItem('dsh_watch_release')),
       n: curPreset().stocks.length
     })`));
-    chk("首次加载就自动把备选池放出来（不用点按钮）——版本键一次性", auto.released === "1" && auto.rows === auto.n,
+    chk("首次加载就自动把备选池放出来（不用点按钮）——版本键一次性", auto.released === "2" && auto.rows === auto.n,
       "自选版本键=" + auto.released + "，行数 " + auto.rows + "（该链全池 " + auto.n + "）");
     await ev("resetWatch(); 1");
     await sleep(400);
