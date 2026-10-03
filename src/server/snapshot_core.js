@@ -367,7 +367,7 @@ async function fetchAll(opts) {
   let codes = load();
   if (cfg.codes && cfg.codes.length) codes = codes.filter(x => cfg.codes.indexOf(x.code) >= 0);
   if (cfg.limit) codes = codes.slice(0, cfg.limit);
-  const out = { ts: nowIso(), count: 0, source: "eastmoney", stocks: {} };
+  const out = { ts: nowIso(), count: 0, pool: codes.length, source: "eastmoney", stocks: {} };
   /* ★ 上游冷却中 ⇒ **连一次东财请求都不发**（见本文件顶部的实测说明：越打越封）。
    *   仍返回一个"0 只 + blocked"的快照对象：调用方（saveResult）遇到 0 只会保留上次有效文件，
    *   不会把好数据覆盖掉；降级链（腾讯）也不走 —— 冷却期内没必要每 5 分钟重跑一遍全池。 */

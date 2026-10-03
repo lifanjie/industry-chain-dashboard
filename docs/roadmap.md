@@ -461,3 +461,40 @@
 **登记**：`package.json` 的 `check` + `test:all`（`check` 里 test 套件 **45** 个）· `deploy/ci.sh` 的 `run "自证接线判据"` + 抬头点名 · 断言站点基线 50 个文件。
 
 **门禁**：`npm run check` **exit 0** · 约束门 ✓ · lint 6 条全绿 · `test_selftest_wiring` **5 项**（含两条负向）。
+
+---
+
+## §六百〇七 运维观测面上的**两处契约对不上**：健康判据从没被喂过、股性生成时间恒为 null（2026-10-04）
+
+**动机**：上一轮核了"服务不缓存池"，这一轮继续核**运维 Agent 最重要的观测面** —— `/api/health` 有没有
+如实报告池覆盖与各产物的新鲜度。方法是**把 `server.js` 里那段读盘代码原样跑一遍**（零网络、不需要
+服务和鉴权），拿到与 `/api/health` 同一份输入再喂 `snapshot_health`。
+
+### 缺陷 ①：`snapshot_health` 的「快照覆盖」判据**在真实部署里从未触发**
+
+`snapshot_health.js` 第 88 行：`if (num(s.pool) && num(s.count) != null && s.count < s.pool) push(...)`。
+而 `server.js` 组 `out.snapshot` 时**从来没给过 `pool`** ⇒ `num(undefined)` 恒假 ⇒ 整条判据是死代码。
+**为什么两边都"绿"**：`test_dashboard` 8d 的用例**总是显式喂 `pool`**（`{count:792, pool:792}`）⇒ 模块侧永远正确，
+只有**真实喂入**是缺的 —— 这正是"模块单测全绿、集成却少一个字段"那一类。
+
+**修**：让**产物自己带池规模**（`snapshot_core.fetchAll` 在 `out` 里加 `pool: codes.length`，与 `count` **同一次生成**，
+比值才有意义），`server.js` 透传 `j.pool`（旧产物缺这个键时退回 `count` ⇒ 不误报）。
+**实测（真实产物 count=975 / pool=975）**：正常态 `level=ok` **无噪音**；`count` 砍到 70% ⇒ **`error`「快照覆盖 682/975 只」**；
+砍到 95% ⇒ **`warn`**；旧产物兜底 ⇒ **0 条**（不误报）。
+
+### 缺陷 ②：`out.character.gen` **恒为 null**（`||` 对"没命中"短路不了）
+
+`server.js` 原文：`genOf(…「补充」) || genOf(…「生成」)`。而 `genOf` **总是返回对象**（没命中时 `{gen:null}`）⇒ 真值
+⇒ **`||` 永远短路** ⇒ 第二个正则从不执行。更关键：`character_data.js` 里**根本没有「补充」这个词**
+（实测 `indexOf("补充") === -1`，文件头只写「于 <时间> 生成」）⇒ **健康面永远取不到股性数据的生成时间**。
+**修**：按**有没有命中**兜底（看 `.gen`），而不是按对象真值。实测 `character.gen = 2026-10-04T01:56:10+08:00`。
+
+### 判据（都钉进 `test_presets_integrity.js`，那套件已与本类"池/健康契约"同族）
+
+- ⑨ 快照产物带 `pool` · ⑨b 池规模与当前 `presets.js` 一致（池当天改过而快照没重抓 ⇒ **如实点名**，不硬失败）·
+  ⑨c `server.js` 透传 `j.pool` · **⑨d 负向**：抹掉透传后同一判据必须报负（否则守卫恒真）；
+- ⑩ **真跑 `server.js` 的 `genOf` 段**（注入 `fs`/`path`/`DATA`），断言 `character/events/index/sectors/bars` 的
+  生成时间与 `bars.codes` 都取得到 —— 这类"`||` 短路"坑靠静态读代码看不出来，**必须真跑**。
+  反空转已验：把源码在内存里改回缺陷版 ⇒ 判据报出 `character.gen = null`。
+
+**门禁**：`npm run check` **exit 0** · 约束门 ✓ · lint 6 条全绿（`server.js` 1254/1473、`snapshot_core.js` 589/589 余量 0）· `test_presets_integrity` **17 项**。

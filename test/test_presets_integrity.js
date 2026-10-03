@@ -162,5 +162,70 @@ chk("⑤ 同一链内没有重复代码（跨链复用允许 —— 那是既有
     bad.length === 0, bad.length ? bad.map(c => c[0]).join("；") : "全过");
 })();
 
+/* ── ⑨ 健康面的「快照覆盖」判据**必须真的被喂到** `pool`（同步，只读产物）────────────────
+ * 来历（2026-10-04 实测抓到的真缺陷）：`snapshot_health.js` 第 88 行有
+ *   `if (num(s.pool) && num(s.count) != null && s.count < s.pool) push(...)`，
+ *   而 `server.js` 组 `out.snapshot` 时**从来没给过 `pool`** ⇒ `num(undefined)` 恒假 ⇒
+ *   **那条判据在真实部署里从未触发过**。测试里总是显式喂 `pool`（`test_dashboard` 8d）⇒ 两边都"绿"。
+ * 本判据钉：① 快照产物**自己带 `pool`**（与 `count` 同一次生成 ⇒ 比值才有意义）；② `server.js` **透传**它。
+ * ⚠ 快照是**当日**产物；池子当天改过之后、「重抓快照」之前，两者的池规模本来就不同 ⇒ 那种情况
+ *   如实标注（照 `test_dashboard` 的既有做法），**不硬失败**。 */
+(function () {
+  const SC = require(path.join(DIR, "src", "server", "snapshot_core.js"));
+  const snapPath = path.join(DATA, "market_latest.json");
+  if (!fs.existsSync(snapPath)) {
+    chk("⑨ 快照产物带 `pool`（供健康面算覆盖率）", true, "产物未生成 ⇒ 不比较（如实标注）");
+  } else {
+    const snap = JSON.parse(fs.readFileSync(snapPath, "utf8"));
+    const nowCodes = SC.loadCodes().map(x => x.code);
+    chk("⑨ 快照产物带 `pool`（= 产出这次快照时**要抓的池规模**，健康面靠它算覆盖率）",
+      typeof snap.pool === "number" && snap.pool > 0,
+      "pool=" + snap.pool + " / count=" + snap.count);
+    chk("⑨b 池规模与当前 `presets.js` 一致（池当天改过而快照没重抓时，这条会点名）",
+      snap.pool === nowCodes.length,
+      snap.pool === nowCodes.length
+        ? "快照 " + snap.pool + " = 现池 " + nowCodes.length
+        : "⚠ 快照 " + snap.pool + " ≠ 现池 " + nowCodes.length + " ⇒ 快照早于本次池变更（重跑 snapshot 即可），不是数据缺失");
+  }
+  const srv = fs.readFileSync(path.join(DIR, "server.js"), "utf8");
+  const passes = /pool:\s*\(typeof\s+j\.pool\s*===\s*"number"[\s\S]{0,90}?:\s*j\.count/.test(srv);
+  chk("⑨c `server.js` 把 `j.pool` 透传给健康面（旧产物缺 `pool` 时退回 `count` ⇒ 不误报覆盖不足）",
+    passes, passes ? "已透传（含旧产物兜底）" : "**没透传** ⇒ snapshot_health 的覆盖判据又变死代码");
+  /* ★ ⑨d 守卫不许空转（负向，**不改仓库**）：把透传那行从源码里抹掉，同一判据必须**报出来**。
+   *    这正是本轮抓到的那个缺陷形态（`server.js` 从没给过 `pool`）—— 判据要能一眼认出它。 */
+  const stripped = srv.replace(/pool:\s*\(typeof\s+j\.pool[\s\S]{0,90}?:\s*j\.count/, "/* 抹掉 pool 透传 */");
+  const detects = !/pool:\s*\(typeof\s+j\.pool[\s\S]{0,90}?:\s*j\.count/.test(stripped);
+  chk("⑨d ★ 守卫不许空转（负向）：抹掉 `pool` 透传后，同一判据必须判「没透传」",
+    detects, detects ? "抹掉后判据确实报负（与线上真实缺陷同形）" : "**判据恒真** ⇒ 它守不住任何东西");
+})();
+
+/* ── ⑩ 健康面各段的"生成时间"必须真的取得到（**真跑 server.js 里那段读取代码**）────────────
+ * 来历（2026-10-04 实测抓到的第二个真缺陷）：`out.character` 那行写成
+ *   `genOf(…「补充」) || genOf(…「生成」)`，而 `genOf` **总是返回对象**（没命中时 `{gen:null}`）
+ *   ⇒ 真值 ⇒ `||` **永远短路** ⇒ 第二个正则从不执行、第一个又永远不命中（`character_data.js` 里
+ *   **根本没有「补充」这个词**）⇒ `out.character.gen` **恒为 null**，健康面永远说股性数据取不到生成时间。
+ * 判据：把 `server.js` 里那段 `genOf(...)` 赋值**原样**跑一遍（注入 `fs`/`path`/`DATA`，零网络），
+ *   断言 `character.gen` / `bars.gen` / `bars.codes` / `events.gen` / `index.gen` / `sectors.gen` 都有值。 */
+(function () {
+  const srv = fs.readFileSync(path.join(DIR, "server.js"), "utf8");
+  const s = srv.indexOf("const genOf = (file, re, extra) =>");
+  const e = srv.indexOf("/* ★ 板块本次没抓到会标 boardsStale", s);
+  if (s < 0 || e < 0) { chk("⑩ 定位 server.js 的 genOf 段", false, "标记找不到（源码结构变了？）"); return; }
+  let out = null, why = "";
+  try {
+    out = new Function("path", "fs", "DATA", "out", srv.slice(s, e) + "\nreturn out;")
+      (path, require("fs"), DATA, {});
+  } catch (err) { why = err.message.slice(0, 90); }
+  if (!out) { chk("⑩ 真跑 server.js 的 genOf 段", false, "抛异常：" + why); return; }
+  const miss = ["character", "events", "index", "sectors"].filter(k => !out[k] || !out[k].gen);
+  if (!out.bars || !out.bars.gen) miss.push("bars.gen");
+  if (!out.bars || out.bars.codes == null) miss.push("bars.codes");
+  chk("⑩ 真跑 `server.js` 的 genOf 段：各段生成时间/规模都取得到（`||` 短路那类坑的判据）",
+    miss.length === 0,
+    miss.length ? "取不到的：" + miss.join(", ")
+      : "character=" + String(out.character.gen).slice(0, 10) + " · bars.codes=" + out.bars.codes
+        + " · events=" + String(out.events.gen).slice(0, 10) + " · index=" + String(out.index.gen).slice(0, 10));
+})();
+
 console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项：" + chains.length + " 条链 / " + all.length + " 条条目 / " + segTotal + " 个段）"));
 process.exit(fail ? 1 : 0);

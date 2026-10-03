@@ -842,6 +842,12 @@ function handleRequest(req, res) {
         const tsMs = Date.parse(j.ts);
         out.snapshot = {
           ts: j.ts, count: j.count, source: j.source,
+          /* ★ 2026-10-04 补上 `pool`：`snapshot_health.js` 的**「快照覆盖 count/pool」**判据（第 88 行）
+           *   一直要这个键，而这里**从来没给过** ⇒ `num(s.pool)` 恒假 ⇒ **那条判据在真实部署里从未触发**
+           *   （测试里总是显式喂 `pool`，所以两边都"绿"）。池规模由 `snapshot_core.fetchAll` 随产物一起写
+           *   （与 `count` **同一次生成**，比值才有意义；池是否变旧由 ageSec 那条管）。
+           *   旧产物没有这个键时退回 `count`（等于"不知道分母"⇒ 不误报覆盖不足）。 */
+          pool: (typeof j.pool === "number" && j.pool > 0) ? j.pool : j.count,
           fallbackCount: j.fallbackCount || 0, mergedFromPrev: j.mergedFromPrev || 0,
           /* 资金流口径分布：{eastmoney, sina, none}。降级行的 mainFlow 来自新浪，
            * 与东财不可比 —— 前端据此给"主力净流入"列加注（资金流口径核查.md §二）。 */
@@ -879,7 +885,18 @@ function handleRequest(req, res) {
         const c = h.match(/codes:\s*(\d+)/); const n = h.match(/last:\s*"([^"]+)"/);
         return { codes: c ? +c[1] : null, last: n ? n[1] : null };
       });
-      out.character = genOf("character_data.js", /于\s*([0-9T:\-\.+Z ]+?)\s*补充/) || genOf("character_data.js", /于\s*([0-9T:\-\.+Z ]+?)\s*生成/);
+      /* ★ 2026-10-04 修的第二个"契约对不上"：`character_data.js` 的文件头只写 **「于 <时间> 生成」**
+       *   （全仓实测**没有**「补充」这个词 —— `grep -c 补充` 为 0）。原来那行写成
+       *   `genOf(…/补充/) || genOf(…/生成/)`，可 `genOf` **总是返回对象**（没命中时 `{gen:null}`）
+       *   ⇒ 真值 ⇒ `||` **永远短路** ⇒ 第二个正则**从不执行**，而第一个又永远不命中
+       *   ⇒ `out.character.gen` **恒为 null**（健康面就永远说"股性数据陈旧/取不到生成时间"）。
+       *   修法：按**有没有命中**兜底（看 `.gen`），而不是按对象真值。`补充` 那条留着 ——
+       *   那是给"被 character.js 回写过的产物"预留的，写错的是兜底纪律，不是这条正则。 */
+      const genOfEither = (file, re1, re2) => {
+        const a = genOf(file, re1);
+        return (a && a.gen) ? a : (genOf(file, re2) || a);
+      };
+      out.character = genOfEither("character_data.js", /于\s*([0-9T:\-\.+Z ]+?)\s*补充/, /于\s*([0-9T:\-\.+Z ]+?)\s*生成/);
       out.events = genOf("events_data.js", /于\s*([0-9T:\-\.+Z ]+?)\s*生成/);
       /* 指数基准（picks 的 vsIndex/theme 直接读它）与板块资金流：同样只从文件头读元信息 */
       out.index = genOf("index_bars.js", /于\s*([0-9T:\-\.+Z ]+?)\s*生成/, h => {
