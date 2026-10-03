@@ -20,7 +20,10 @@ const fs = require("fs");
 const vm = require("vm");
 
 /* 从 `src` 里抠出 `const <name> = { …\n};` 的那段字面量；找不到返回 null。
- * ⚠ 正则与原来三处**逐字一致**（`[\s\S]*?` 非贪婪到行首 `};`）—— 换实现不许顺手改口径。 */
+ * ⚠ 正则与原来各处**逐字一致**（`[\s\S]*?` 非贪婪到行首 `};`）—— 换实现不许顺手改口径。
+ * ★ 2026-10-04：这条正则**也是唯一实现** —— `futures_bars_fetch.js` 原先自己又写了一份同样的
+ *   `match(/const FUTURES_BARS\s*=\s*(\{[\s\S]*?\n\};)/)`；两处正则只要有一处漂了，"读上一份"
+ *   就会一边成功一边静默返回空（合并保护随之失效）。现在两边都走这里。 */
 function literalOf(src, constName) {
   const re = new RegExp("const " + constName + "\\s*=\\s*(\\{[\\s\\S]*?\\n\\};)");
   const m = String(src == null ? "" : src).match(re);
@@ -36,7 +39,11 @@ function parseLiteral(literal) {
   return (v && typeof v === "object") ? v : {};
 }
 
-/* 读并解析。失败（文件不在 / 抠不到 / 不是对象）一律返回 `{}` —— 调用方据此走"没有上一份"的分支。 */
+/* 读并解析。失败（文件不在 / 抠不到 / 不是对象）一律返回 `{}` —— 调用方据此走"没有上一份"的分支。
+ * ⚠ 只走沙箱这一条路：`literalOf` 抠出来的字面量**以 `\n};` 结尾**。沙箱里 `runInContext` 求值的是
+ *   **表达式**，对 JS 记法（裸键）与 JSON 记法（带引号键）**都吃得下** —— 这是选它而不选 `JSON.parse`
+ *   的理由（后者只认 JSON 记法）。实测两者在**本仓现有的 4 个产物上等价**（`futures_bars` 45 键 /
+ *   `daily_bars` 975 / `character_data` 976 / `cyq_data` 974，旧实现与新实现逐个相同）。 */
 function readConst(outPath, constName) {
   try { return parseLiteral(literalOf(fs.readFileSync(outPath, "utf8"), constName)); }
   catch (e) { return {}; }

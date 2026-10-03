@@ -805,3 +805,55 @@ worktree **1018 → 1020** · 代码体量 **9 → 10 MB**（⚠ 这一条不是
 
 **门禁**：`npm run check` **exit 0** · 约束门 ✓ · lint 6 条全绿 · `test_loop_ledger_daykey` **5 项** ·
 `test_loop_ledger_facts` **76 项** · `test_loop_ledger_view` **100 项** · `test_loop_docs` **31 项**。
+
+---
+
+## §六百一十四 分诊"`catch` 里置空"这一批 —— 以及**我在同一轮里错了四次**（2026-10-04）
+
+上一轮列下的靶子：那 56 处"`catch` 里置空"里未逐条看过的约 45 处。本轮把范围**量清并分完类**，
+同时——**这一轮真正值得记的是方法：我在同一个问题上连续错了四次，每一次都被另一种验证拦住**。
+
+### 一、分诊结论（先把面收掉）
+
+扫「读文件 + 失败返回空默认」的函数：**22 个**，其中 **16 个无任何痕迹**。但按**后果**分完类就不一样了：
+
+| 类别 | 数量 | 判定 |
+|---|---|---|
+| **只读计算侧**（`leftside_core.readJson` · `picks_load.loadSnap` · `alerts_context.readPresets` · `sentiment_archive.readSnap` · `loop_act_ops.readState` …） | 14 | **不动**：失败后那段计算自然降级（返回 `null`/`{}` ⇒ 调用方走"没有这份数据"的分支），**没有写/合并**，不会让磁盘上的好数据变小 |
+| **写/合并侧** | 2 | `futures_bars_fetch.readExisting` · `cyq_fetch.readExistingArr` —— 见下 |
+
+⇒ 与 `snapshot_core`（会造成**文件被盖小 + 备份也丢**）不同，这 2 处的失败模式是"**合并保护失效（等于不合并）**"，
+后果**自愈**（次日全量重抓补齐；`futures_bars` 也不进排序，只给面板补"20日新高/连跌"这类事实标注）。
+**记录，不在本轮修**。
+
+### 二、真正做的改动：把"从生成物里读上一份常量"收口成一份实现
+
+`futures_bars_fetch.readExisting` 与上一轮建的 `prev_data_read` 是**同一语义两份实现**（都是"抠 `const X = {…}` 再解析"）
+⇒ `readExisting` 改成一行委托（`futures_bars_fetch` 余量 0 → 4），`prev_data_read` 的文件头与 `literalOf` 注释
+写明"这条正则也是唯一实现"。
+
+### 三、★ 四次自我纠错（这是本轮的主要产出）
+
+| # | 我的判定 | 怎么被推翻的 |
+|---|---|---|
+| 1 | "`futures_bars_fetch` 的 `JSON.parse` 因为字面量以 `\n};` 结尾而**一直解析失败**，我修好了一个从未生效的守卫" | 用**照抄的旧实现**重测 ⇒ 旧实现 **45 键**、与新实现相同 ⇒ **旧实现本来是好的** |
+| 2 | "`character.js` 的收口实现一直读不到（0 键）" | 探针的**正则被 PowerShell 转义写坏**（`/;\\s*\$/` 里的 `\$` 在 JS 里是字面 `$`）⇒ 那个"0"是假的 |
+| 3 | "`character_fetch` 的 `require` 读法坏了（0 键）" | 那是在**临时目录**里测的 ⇒ `require` 解析不到模块；换**生产路径**测 ⇒ **976 键** |
+| 4 | "四个产物旧读法与收口实现逐个一致" | 新判据当场测出 **`character_data.js` 的 `JSON.parse` 式读法得 0 键** —— 因为它的字面量里有**裸键**（`{s:1,s30:1,…}`），`JSON.parse` 不吃；另三个是合法 JSON |
+
+**第 4 条修正了最终结论**：`character_data.js` 的消费方（`character.js`）原文用的是 **`eval`** ⇒ 它一直是好的
+（也正因如此 J 那一轮把它换成沙箱是对的）。所以：
+
+- **收口没有"修复失效的守卫"**（我第 1 条的判断是错的，已把写进代码的假注释改掉）；
+- 它的真实价值是"**这条正则与这个解析各只有一份**"，并且**顺手拆掉一颗地雷**：谁要是把 `character.js`
+  的读法从 `eval` 换成 `JSON.parse`，合并保护会**当场静默失效**（因为裸键解析不出来）。
+
+### 四、把结论钉成判据（防我这类错误再犯）
+
+`test/test_prev_data_read.js` 的 ④ 把四个产物的**语义差异显式钉住**（不是"必须一致"）：
+`futures_bars` / `daily_bars` / `cyq_data` ⇒ `JSON.parse` 式与收口实现**逐键一致**；
+`character_data` ⇒ `JSON.parse` 式**读不出来**（0 键）而收口实现**能读**（976 键）。
+⇒ 以后谁再声称"某个读法失效"，必须先过这条门。**套件 9 → 13 项。**
+
+**门禁**：`npm run check` **exit 0** · 约束门 ✓ · lint 6 条全绿（`futures_bars_fetch` 余量 4）·
+`test_prev_data_read` **13 项**。

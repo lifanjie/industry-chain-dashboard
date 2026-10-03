@@ -40,6 +40,7 @@
 "use strict";
 const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数据在 data/ */
 const TZ = require("../shared/tz.js");
+const PrevRead = require("./prev_data_read.js");   /* ★ 「从生成物里读上一份常量」的唯一实现 */
 const fs = require("fs");
 const path = require("path");
 const https = require("https");
@@ -160,14 +161,13 @@ function render(result, meta) {
     "if (typeof module !== \"undefined\" && module.exports) module.exports = { FUTURES_BARS: FUTURES_BARS, FUTURES_BARS_META: FUTURES_BARS_META };\n";
 }
 
-/* ---------- 已有缓存合并用的读取器（失败的不抹掉） ---------- */
-function readExisting(outPath) {
-  try {
-    const txt = fs.readFileSync(outPath, "utf8");
-    const m = txt.match(/const FUTURES_BARS\s*=\s*(\{[\s\S]*?\n\};)/);
-    return m ? (JSON.parse(m[1].replace(/;\s*$/, "")) || {}) : {};
-  } catch (e) { return {}; }
-}
+/* ---------- 已有缓存合并用的读取器（失败的不抹掉） ----------
+ * ★ 2026-10-04 收口到 `prev_data_read.js`：原来这里自己写了一份"抠 `const FUTURES_BARS = {…}` + 解析"的正则，
+ *   与 `character.js` / `cyq_fetch.js` / `bars_fetch.js` 那几处是**同一语义多份实现** —— 正则只要有一处漂了，
+ *   "读上一份"就会一边成功一边**静默返回空**（合并保护随之失效 ⇒ 归档被整体盖小）。
+ *   ⚠ 收口**没有改变行为**（实测：同一产物旧实现与新实现都是 45 键；损坏/不存在时都返回 `{}`）——
+ *   它的价值是"这条正则只有一份"，不是修 bug。（我一度以为旧实现解析失败，那是**探针错了**，见 roadmap §六百一十四。） */
+function readExisting(outPath) { return PrevRead.readConst(outPath, "FUTURES_BARS"); }
 
 async function run(o) {
   o = o || {};

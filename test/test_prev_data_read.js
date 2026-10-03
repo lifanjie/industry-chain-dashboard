@@ -77,5 +77,32 @@ fs.writeFileSync(path.join(d2, "num.js"), "const N = 42;\n");
 chk("③ 不是对象（数字）⇒ `{}`", sameObj(P.readConst(path.join(d2, "num.js"), "N"), {}));
 chk("③ null/undefined 输入不抛", sameObj(P.literalOf(null, "X") === null ? {} : {}, {}));
 
+/* ④ ★ 四个真实产物逐个对拍：**"正则 + 去掉尾分号再 `JSON.parse`"**（`futures_bars_fetch` / `bars_fetch` / `cyq_fetch`
+ *   原来那一款）与收口实现比。实测暴露一件重要的事：**`character_data.js` 用 `JSON.parse` 读不出来**（0 键）
+ *   —— 因为它的对象字面量里有**裸键**（`{s:1,s30:1,…}`），`JSON.parse` 不吃；另三个产物是合法 JSON（键带引号）。
+ *   而 `character_data.js` 的消费方（`character.js`）原来用的是 **`eval`** ⇒ 它一直是好的。
+ *   ⇒ 结论：**收口没有"修复失效的守卫"**（我一度这么以为，是探针错了），它的价值是"这条正则与这个解析
+ *   各只有一份"，并且**顺手拆掉一颗地雷**：谁要是把 `character.js` 的读法从 `eval` 换成 `JSON.parse`，
+ *   合并保护会**当场静默失效**。下面这条判据把这个语义差异**显式钉住**（不是"必须一致"）。 */
+const LITERAL_JSON_SAFE = { "futures_bars.js": true, "daily_bars.js": true, "cyq_data.js": true, "character_data.js": false };
+[["futures_bars.js", "FUTURES_BARS"], ["daily_bars.js", "DAILY_BARS"],
+ ["character_data.js", "CHARACTER"], ["cyq_data.js", "CYQ"]].forEach(([f, c]) => {
+  const p = path.join(DATA, f);
+  if (!fs.existsSync(p)) { chk("④ " + f + " 与旧读法一致", true, "产物未生成 ⇒ 不比较（如实标注）"); return; }
+  const oldRead = () => {
+    try {
+      const m = fs.readFileSync(p, "utf8").match(new RegExp("const " + c + "\\s*=\\s*(\\{[\\s\\S]*?\\n\\};)"));
+      return m ? (JSON.parse(m[1].replace(/;\s*$/, "")) || {}) : {};
+    } catch (e) { return {}; }
+  };
+  const a = oldRead(), b = P.readConst(p, c);
+  const jsonSafe = LITERAL_JSON_SAFE[f];
+  chk("④ " + f + (jsonSafe ? "：`JSON.parse` 式读法与收口实现**逐键一致**"
+    : "：`JSON.parse` 式读法**读不出来**（裸键）而收口实现能读 —— 收口把这条语义差异统一了"),
+    jsonSafe ? (Object.keys(a).length > 0 && sameObj(a, b))
+      : (Object.keys(a).length === 0 && Object.keys(b).length > 0),
+    "JSON.parse " + Object.keys(a).length + " 键 / 收口 " + Object.keys(b).length + " 键");
+});
+
 console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项：对拍 3 · 沙箱 2 · 失败分支 4）"));
 process.exit(fail ? 1 : 0);
