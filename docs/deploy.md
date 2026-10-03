@@ -472,6 +472,21 @@ schtasks /End   /TN dsh-dashboard                                              #
 ⚠ 从**嵌套** PowerShell（`powershell -File …` 再起子进程）里调 `schtasks`/`cmd` 会在**进程启动层**被拒
 （`Access is denied`）——所以脚本里那些路由是"**试着跑，跑不了就说清楚 + 给人可粘贴的命令**"，而不是把失败吞掉。
 
+**登录瞬间就起来：两条路，按你有没有管理员权限挑一条**
+
+| 路 | 怎么做 | 拿到什么 |
+|---|---|---|
+| **A（最全，要提权）** | **以管理员身份**开 PowerShell ⇒ `cd D:\dsh` ⇒ `powershell -NoProfile -ExecutionPolicy Bypass -File deploy\register_task.ps1` | `AtLogOn` **+ `RestartOnFailure`（1 分钟）+ `StartWhenAvailable` + 无执行时限**（脚本会先试 CIM，被拒再试 `schtasks /XML`，并打印用的是哪条） |
+| **B（不用提权，已装好）** | `… -LogonStart` | 用户启动目录里一个 `%APPDATA%\…\Startup\dsh-dashboard-logon.cmd`，内容只有一句 `Start-ScheduledTask -TaskName dsh-dashboard`。任务仍是**进程的唯一所有者**（`IgnoreNew` 依旧防重复启动），这个项只决定**什么时候**起 |
+
+- 两者**不冲突**：A 注册成功之后 B 就多余了，删它：`… -RemoveLogonStart`。
+- ⚠ **实测（2026-10-03）：`.cmd` 里调 `schtasks /Run` 会死** —— 报 `ERROR: The stub received bad data.`（两次确定性复现、退出码 1、任务仍是 `Ready`）；
+  **同一位置改调调度器 API `Start-ScheduledTask` 就成功**（退出码 0、看板 2 秒内起来）。所以 B 用的是 API，多花一个 powershell 进程（`-WindowStyle Hidden`）。
+- ⚠ **本脚本现在会先 `schtasks /End` 掉正在跑的实例再注册**（运行中的任务无法干净替换），**注册成功后立刻 `schtasks /Run` 起一次**
+  —— 否则"新的登录触发"要等到你**下一次登录**才生效，这中间看板一直是停的。
+- **实测判据（B）**：`schtasks /End` 把任务停掉（端口此时 `000`）⇒ 执行那个 `.cmd` ⇒ 退出码 0 ⇒ `data\server_started.json` **2 秒内**出现新 pid（实测 17816）、`/auth.html` **200**、任务回到 `Running`。
+  ⚠ **"登录那一刻真的会跑它"这件事我验不了**（要真登录/重启）：能验的是"**它的内容被原样执行时，确实能把看板从停着拉起来**"。第一次重启后请看一眼 `Status` 与日志确认。
+
 ### 4. 开放防火墙端口（关键！）
 
 > **⚠️ 腾讯云轻量与阿里云 ECS 在这一步不同，按你的平台操作：**

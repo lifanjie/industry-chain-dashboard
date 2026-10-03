@@ -23,12 +23,26 @@
 # Usage (registering/changing a scheduled task is a system-level change; read first):
 #   powershell -NoProfile -ExecutionPolicy Bypass -File deploy\register_task.ps1
 #   powershell -NoProfile -ExecutionPolicy Bypass -File deploy\register_task.ps1 -Startup
+#   powershell -NoProfile -ExecutionPolicy Bypass -File deploy\register_task.ps1 -LogonStart       # no admin needed
+#   powershell -NoProfile -ExecutionPolicy Bypass -File deploy\register_task.ps1 -RemoveLogonStart
 #   powershell -NoProfile -ExecutionPolicy Bypass -File deploy\register_task.ps1 -Unregister
+#
+# Two ways to get "the board is up right after I log in":
+#   A) ELEVATED task with a logon trigger (run this script as administrator) -- richest:
+#      AtLogOn + RestartOnFailure(1 min) + StartWhenAvailable + no time limit.
+#   B) NO-ADMIN logon item: `-LogonStart` drops a tiny .cmd in the user's Startup
+#      folder that just runs `schtasks /Run /TN <task>`. Measured 2026-10-03: a
+#      logon-trigger task needs elevation on this box, the Startup folder does not.
+#      The TASK remains the single owner of the process (its IgnoreNew policy still
+#      prevents a double start); the item only decides WHEN. Once (A) succeeds you no
+#      longer need (B): remove it with -RemoveLogonStart.
 # =============================================================================
 param(
   [string]$TaskName = "dsh-dashboard",
   [string]$Repo = "D:\dsh",
   [switch]$Startup,
+  [switch]$LogonStart,
+  [switch]$RemoveLogonStart,
   [switch]$Unregister
 )
 $ErrorActionPreference = "Stop"
@@ -41,6 +55,32 @@ if ($Unregister) {
 
 $cmd = Join-Path $Repo "deploy\run_dashboard.cmd"
 if (-not (Test-Path $cmd)) { throw "wrapper not found: $cmd" }
+
+# ---------- optional: the no-admin "start it at logon" item (route B) ----------
+# It writes exactly one file and does exactly one thing. It is NOT a second owner of
+# the server: it asks the task to start (so IgnoreNew still guards against a double
+# start). Windows runs Startup-folder items right after the user logs on, which is the
+# same moment a logon-trigger task would fire.
+$logonItem = Join-Path ([Environment]::GetFolderPath("Startup")) ($TaskName + "-logon.cmd")
+if ($RemoveLogonStart) {
+  if (Test-Path $logonItem) { Remove-Item $logonItem -Force; Write-Host ("[dsh-task] removed logon item: " + $logonItem) }
+  else { Write-Host ("[dsh-task] no logon item at " + $logonItem) }
+  Write-Host "[dsh-task] (the scheduled task itself is untouched)"
+  return
+}
+if ($LogonStart) {
+  # MEASURED 2026-10-03: inside a .cmd, `schtasks /Run /TN <task>` failed with
+  # "ERROR: The stub received bad data." (twice, deterministically) while the scheduler
+  # API call `Start-ScheduledTask` from the same .cmd chain returned 0 and brought the
+  # board up. So the item uses the API, not schtasks. It costs one powershell process at
+  # logon (hidden window), which is cheaper than a board that does not start.
+  $body = "@echo off`r`nrem Start the dashboard at logon. This only ASKS the scheduled task to`r`nrem start, so the task stays the single owner of the process (its IgnoreNew`r`nrem policy still prevents a double start).`r`nrem Measured 2026-10-03: schtasks /Run inside a .cmd dies with 'The stub`r`nrem received bad data.' -- the scheduler API below works.`r`npowershell -NoProfile -WindowStyle Hidden -Command `"Start-ScheduledTask -TaskName " + $TaskName + "`"`r`n"
+  [IO.File]::WriteAllText($logonItem, $body, [Text.Encoding]::ASCII)
+  Write-Host ("[dsh-task] logon item installed: " + $logonItem)
+  Write-Host ("[dsh-task]   it runs: Start-ScheduledTask -TaskName " + $TaskName + "  (hidden; the task still owns the process)")
+  Write-Host "[dsh-task]   remove it with: -RemoveLogonStart"
+  return
+}
 
 $action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c `"$cmd`"" -WorkingDirectory $Repo
 $triggers = @(New-ScheduledTaskTrigger -AtLogOn)
@@ -60,6 +100,16 @@ $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoi
 # So: try CIM (richer/self-documenting); if refused, fall back to schtasks /XML and
 # SAY WHICH ROUTE WAS USED -- silently pretending we got the same settings would be
 # exactly the kind of false record this repo forbids.
+# A task that is currently RUNNING cannot be replaced cleanly (it holds the instance),
+# and re-registering would also leave the old server process orphaned. End it first --
+# we start it again right after registering, so the board is never left down.
+$isRunning = ((& schtasks.exe /Query /TN $TaskName /FO LIST 2>$null) -join "`n") -match "Running"
+if ($isRunning) {
+  Write-Host "[dsh-task] task is currently running -> ending it before re-registering"
+  & schtasks.exe /End /TN $TaskName | Out-Null
+  Start-Sleep -Seconds 2
+}
+
 $registered = $false
 try {
   Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $triggers -Settings $settings `
@@ -162,6 +212,21 @@ if (-not $registered) {
 Write-Host ("[dsh-task] action: cmd.exe /c `"{0}`" (cwd {1})" -f $cmd, $Repo)
 Write-Host ("[dsh-task] as registered: MultipleInstancesIgnoreNew={0} RestartOnFailure={1} StartWhenAvailable={2}" -f `
   [bool]($xmlText -match "IgnoreNew"), [bool]($xmlText -match "<RestartOnFailure>"), [bool]($xmlText -match "<StartWhenAvailable>true"))
-Write-Host "[dsh-task] start it now:      Start-ScheduledTask -TaskName $TaskName"
+if ($registered) {
+  if ($xmlText -match "<LogonTrigger>") {
+    Write-Host "[dsh-task] THIS task has a LOGON trigger -> the board starts by itself when you log on."
+    Write-Host "[dsh-task] if you installed the no-admin item earlier, you can drop it now: -RemoveLogonStart"
+  } else {
+    Write-Host "[dsh-task] this task has NO logon trigger (time-based only) -> after a logon the board is up within <= 5 min."
+    Write-Host "[dsh-task] want it up the INSTANT you log on, without elevation?  run: -LogonStart"
+    Write-Host "[dsh-task] want the richest task (logon trigger + restart-on-failure)? re-run this script as ADMINISTRATOR."
+  }
+}
+if ($registered) {
+  # A logon trigger does NOT fire for the session you are already in, so without this
+  # the board would stay down until the next logon/reboot. Start it once, now.
+  Write-Host "[dsh-task] starting it once now (a logon trigger will not fire until your next logon)"
+  & schtasks.exe /Run /TN $TaskName | Out-Null
+}
 Write-Host "[dsh-task] inspect last runs: Get-ScheduledTask -TaskName $TaskName | Get-ScheduledTaskInfo"
 if (-not $registered) { exit 1 }   # "not registered" must not look like success to a caller
