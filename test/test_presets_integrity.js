@@ -106,6 +106,38 @@ chk("⑤ 同一链内没有重复代码（跨链复用允许 —— 那是既有
   chk("⑥b 顶层 `walkforward.protocol` **仍在**（界面只读这一份；删了它就没数据可读）",
     !!P.walkforward.protocol && typeof P.walkforward.protocol === "object",
     P.walkforward.protocol ? Object.keys(P.walkforward.protocol).length + " 键" : "**缺**");
+
+  /* ── ⑦ ★ 直接**渲染**那块界面（把"删了逐条 protocol"的风险变成可验证） ──────────
+   * 为什么必须补这条：⑥ 只证明"数据里没有重复块"，**证不了界面还能渲染**。
+   *   `pkWfBlock` 只在顶部读 `wf.protocol` —— 本判据就**真调它**（在 vm 里载入 `ui_core.js` + `picks_view.js`，
+   *   喂真实 `picks_data.js`），断言：① 不抛；② 顶部 protocol 的三个数字**出现在 HTML 里**；
+   *   ③ **每个候选的名字都出现在 HTML 里**（若哪天有人顺手删了 `walkforwardAll` 或改了循环，这里会红）。 */
+  (function () {
+    const vm2 = require("vm");
+    const sandbox = { console: console, setTimeout, clearTimeout, Date, Math, JSON,
+      document: { getElementById: () => null, createElement: () => ({ style: {}, classList: { add() {} }, appendChild() {} }),
+        querySelector: () => null, querySelectorAll: () => [], addEventListener() {} },
+      window: {}, localStorage: { getItem: () => null, setItem() {} } };
+    sandbox.window.document = sandbox.document;
+    sandbox.PICKS_FOR_TEST = P;          /* 渲染入口要的那份包（与页面同形状） */
+    vm2.createContext(sandbox);
+    let ok = true, why = "";
+    try {
+      vm2.runInContext(fs.readFileSync(path.join(DIR, "public", "js", "ui_core.js"), "utf8"), sandbox, { filename: "ui_core.js" });
+      vm2.runInContext(fs.readFileSync(path.join(DIR, "public", "js", "picks_view.js"), "utf8"), sandbox, { filename: "picks_view.js" });
+    } catch (e) { ok = false; why = "载入失败：" + e.message.slice(0, 90); }
+    if (!ok) { chk("⑦ 渲染 `pkWfBlock`（vm 里载入 ui_core + picks_view）", false, why); return; }
+    let html = "";
+    try { html = vm2.runInContext("pkWfBlock(PICKS_FOR_TEST.walkforward, PICKS_FOR_TEST.walkforwardAll)", sandbox); }
+    catch (e) { chk("⑦ 渲染 `pkWfBlock`", false, "调用抛异常：" + e.message.slice(0, 90)); return; }
+    const W = P.walkforward.protocol;
+    const numsShown = [W.cadenceDays, W.minWindows, W.minTIndep].every(v => html.indexOf(String(v)) >= 0);
+    const namesShown = (P.walkforwardAll || []).every(x => html.indexOf(x.variant) >= 0);
+    chk("⑦ ★ 渲染 `pkWfBlock`（真实包）：不抛 + 顶部 protocol 三个数字都出现 + 4 个候选全出现",
+      numsShown && namesShown && html.length > 200,
+      "HTML " + html.length + " 字符 · 协议数字 " + (numsShown ? "齐" : "缺") + " · 候选 " +
+      (P.walkforwardAll || []).length + " 条 " + (namesShown ? "全在" : "**有缺**"));
+  })();
 })();
 
 console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项：" + chains.length + " 条链 / " + all.length + " 条条目 / " + segTotal + " 个段）"));
