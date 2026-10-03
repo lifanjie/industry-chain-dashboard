@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-03T20:19:45",
-  "reason": "N400：test_presets_integrity.js 新增 ⑩（真跑 server.js 的 genOf 段，防 || 短路那类契约坑）",
+  "updatedAt": "2026-10-03T20:38:53",
+  "reason": "N401：test_presets_integrity.js 新增 ⑪/⑪b（产物自报池规模必须跟上现池，部分补跑不许静默混用）",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -204,7 +204,7 @@
       "test_picks_split.js": 6,
       "test_positions_http.js": 22,
       "test_positions_store.js": 75,
-      "test_presets_integrity.js": 25,
+      "test_presets_integrity.js": 28,
       "test_push_news.js": 48,
       "test_push_ui.js": 5,
       "test_render_diff.js": 43,

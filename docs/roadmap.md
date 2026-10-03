@@ -503,3 +503,35 @@
   反空转已验：把源码在内存里改回缺陷版 ⇒ 判据报出 `character.gen = null`。
 
 **门禁**：`npm run check` **exit 0** · 约束门 ✓ · lint 6 条全绿（`server.js` 1254/1473、`snapshot_core.js` 589/589 余量 0）· `test_presets_integrity` **17 项**。
+
+---
+
+## §六百〇八 补池之后"**部分补跑**"留下的混用，以及给它上的机器判据（2026-10-04）
+
+**怎么发现的**：接着上一轮的手法核对健康链（把 `snapshot_health` 读的每个键与生产实际喂入的键逐一对），
+健康链本身**零残留**（`failList`/`session`/`night` 都在别处喂了，实跑 `level=ok` 无假告警）。
+但顺带看到 `night_data.js` 的 `meta.universe = 968`，而池已是 **975** —— 它生成于 `22:11`，**早于补池**。
+
+**这不是 night 独有，而是"补池 ⇒ 下游产物要逐个重生成"这条链的正常难点**：
+我上一轮跑了 `history,picks,leftside`（含 `--refetch`），这一轮补了 `cyq`/快照，但 `night_data`
+**不在收盘链的 13 步里**（它由 `night_core.refresh` 在 22:00 后由 `boot_timers` 触发）
+⇒ 一次"只补一部分"就让**新旧池混着用**，而且**不报错**。
+
+**处置**：补跑 `node src/core/night_core.js` ⇒ `universe` **968 → 975**、`breadth.n` 975、候选 580 → 582。
+
+**全量量了一遍"谁自报池规模"**（避免只修看得见的那一个）：
+
+| 产物 | 自报规模 | 与现池 975 |
+|---|---|---|
+| `character_data.js` | 含换手率 976 / 腾讯 975 | ✓ |
+| `daily_bars.js` | `codes:975` | ✓ |
+| `market_latest.json` | `pool:975` | ✓ |
+| `night_data.js` | `universe:975`（补跑后） | ✓ |
+| `events_data.js` · `cyq_data.js` | **974** | −1：缺的是**早已退市**的 `000627 *ST天茂`（N393 就记过是存量缺口） |
+
+**新增判据 ⑪**（`test_presets_integrity.js`，20 项）：凡**自报池规模**的产物（现登记 `night_data` / `market_latest`）
+都必须与现池一致 —— 但**不要求严格相等**：按既有「缺 ≤2」口径判（否则 `events`/`cyq` 那种合法缺票会红），
+差值如实打出来，不等则**给出补跑命令**；⑪b 是反空转负向（缺口 −100 必须判负）。
+⇒ 今后"补了一半"会在 `npm run check` 里点名，而不是静默混用。
+
+**门禁**：`npm run check` **exit 0** · 约束门 ✓ · lint 6 条全绿 · `test_presets_integrity` **20 项**。

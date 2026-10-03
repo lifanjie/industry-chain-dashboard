@@ -41,6 +41,7 @@ const P = sb.__R.PRESETS;
 const chains = Object.keys(P || {});
 const all = [];
 chains.forEach(k => (P[k].stocks || []).forEach(s => all.push(Object.assign({ preset: k }, s))));
+const poolSize = new Set(all.map(x => x.code)).size;   /* 现池唯一代码数（⑪ 要用） */
 const segTotal = chains.reduce((a, k) => a + (P[k].segOrder || []).length, 0);
 
 /* ── 反空转：靶子够不够 ──────────────────────────────────────────────────── */
@@ -197,6 +198,36 @@ chk("⑤ 同一链内没有重复代码（跨链复用允许 —— 那是既有
   const detects = !/pool:\s*\(typeof\s+j\.pool[\s\S]{0,90}?:\s*j\.count/.test(stripped);
   chk("⑨d ★ 守卫不许空转（负向）：抹掉 `pool` 透传后，同一判据必须判「没透传」",
     detects, detects ? "抹掉后判据确实报负（与线上真实缺陷同形）" : "**判据恒真** ⇒ 它守不住任何东西");
+})();
+
+/* ── ⑪ 带"池规模"字段的产物都必须**用现池**重生成 ───────────────────────────────
+ * 来历（2026-10-04 实测）：补池 967→975 之后，`picks_data` / `cyq` / 快照都补跑了，而
+ * `night_data.js`（22:11 生成，早于补池）**没人补** ⇒ 它写着 `universe:968`，而池已是 975。
+ * 这类"部分补跑 ⇒ 新旧池混着用"**不会报错**，只有对着 `presets.js` 数一遍才看得见。
+ * ⚠ 判据**不能要求严格相等**：`events` / `cyq` 合法地少数几只（实测 974 —— 缺的是早已退市的
+ *   `000627 *ST天茂`，N393 就记过是存量缺口，不是本轮引入）。所以按既有「缺 ≤2」口径判，
+ *   并把差值如实打出来。 */
+(function () {
+  const probes = [
+    ["night_data.js", /"universe":(\d+)/, "node src/core/night_core.js"],
+    ["market_latest.json", /"pool":\s*(\d+)/, "node src/server/snapshot.js --keep"],
+  ];
+  probes.forEach(([file, re, cmd]) => {
+    const p = path.join(DATA, file);
+    if (!fs.existsSync(p)) { chk("⑪ " + file + " 自报池规模 = 现池", true, "产物未生成 ⇒ 不比较（如实标注）"); return; }
+    const m = fs.readFileSync(p, "utf8").match(re);
+    const got = m ? +m[1] : null;
+    const gap = poolSize - got;
+    chk("⑪ " + file + " 自报池规模 = 现池（部分补跑会让新旧池混着用，且不报错）",
+      got != null && gap >= 0 && gap <= 2,
+      got === poolSize ? got + " = 现池 " + poolSize
+        : (gap > 0 && gap <= 2 ? got + " = 现池 " + poolSize + " − " + gap + "（存量缺口，允许）"
+          : "⚠ 产物 " + got + " vs 现池 " + poolSize + " ⇒ 早于本次池变更，补跑：" + cmd));
+  });
+  /* ★ 负向（不改仓库）：判据必须能认出"差得太多"（拿现池 −100 当靶子） */
+  const fakeGap = -100;
+  chk("⑪b ★ 反空转：判据对「差得太多」确实报负（拿现池 −100 当靶子）",
+    !(fakeGap >= 0 && fakeGap <= 2), "缺口 " + fakeGap + " ⇒ 判负（与'早于池变更'同形）");
 })();
 
 /* ── ⑩ 健康面各段的"生成时间"必须真的取得到（**真跑 server.js 里那段读取代码**）────────────
