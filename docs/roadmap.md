@@ -543,3 +543,43 @@
 **没有在这条路上再发明第二个机制。**
 
 **门禁**：`npm run check` **exit 0** · 约束门 ✓ · lint 6 条全绿 · `test_presets_integrity` **20 项**。
+
+---
+
+## §六百〇九 告警/持仓那条消费链**查完无缺陷**（排除性一轮，2026-10-04）
+
+**做了什么**：把前两轮奏效的手法（生产者↔消费者契约）用到**唯一还没查过的面** —— 告警/持仓消费链。
+**不听叙述、直接跑**：按 `alerts_server.js` 的注入方式（`alerts_stores.init(DATA)` + `positions_store.create(DATA)`
++ `alerts_context.init(DATA, {stores, positions})`）真跑 `build` + `AAlerts.eval` + `group`。
+
+**结论：这条链是健康的。** 实测：
+
+| 检查 | 实测 |
+|---|---|
+| `buildContext` 的键 | `AAlerts` `bars(975)` `cfg(12)` `map(975)` `meta(6)` `mine(863)` `pool(863)` `positions(1)` `snapDay` `snapTs` `today` |
+| `evalAlerts` 的 7 个入参契约 | **7/7 都给了、形状对** |
+| 真跑结果 | **296 条告警 / 9 类规则**（`ma20up 67 · flowOut 61 · flowIn 45 · ma20dn 36 · vol 25 · chgDown 23 · surge 20 · chgUp 18 · costUp 1`）· `group` 出 **236 组** |
+
+### 查过、确认不是缺陷的三件（都留证，免得下一个人重查）
+
+1. **`today` 是紧凑格式（`20260930`）而 `bars.last` 是 `2026-09-30`** —— 起先怀疑比较会失配。
+   查 `signals_core.liveBarState`：**两侧都做了归一化**（`String(x).replace(/-/g, "")`）⇒ 混合格式是**有意且安全**的。
+2. **`alerts_log.json` 的 500 条帽只覆盖 2 天**（10-02 有 136 条 / 10-03 有 364 条）。它**是**唯一的告警历史
+   （`data/` 下没有 `alerts/` 逐日归档）。但这条链已被 **N262/N346/N347/N366** 守着：`alerts_log.json` 在
+   `close_chain.STEPS` 里被**显式标成运行期状态**（`live:true`，不许当 `chain.step-lag` 的参照点）、
+   `pushState` 从它数出"该数据日推过几条"、投递结果记进 `wh`（N347 实测桩返回 500 时台账照旧记 3 条 ⇒ 修掉）。
+   **不在这上面加东西** —— 一个已被四轮守卫覆盖的面，再加只会增加维护面。
+3. **`data/news_analysis_*.json` 出现两套日期格式**（`news_analysis_2026-10-02.json` 与 `news_analysis_20261002.json`，
+   同一天两份、mtime 相差 5 小时）—— 先当成命名口径漂移。核实后：`tools/news_agent_run.js` 只在**提示词**里
+   要求 agent 输出 `news_analysis_<日期>.json`，**格式由 agent 自定**；这些文件
+   **gitignored**（`.gitignore:36` 的 `data/*`）、**源码里一处都不读** ⇒ **不是本仓的产物**，
+   属"agent 侧输出卫生"。**本仓不改**（连它按什么格式落盘都不该管；本仓真正的消息面存档是
+   `data/news/YYYYMMDD.json`，由 `news_archive.js` 写、`coverage()` 只认 `^\d{8}\.json$`）。
+
+### 顺带确认：本轮改的 `/api/health` 形状对前端安全
+
+前端**不直接读** `snapshot.pool` —— 它把 `/api/health` 的原始 JSON 交给 `SnapHealth.assess`
+（`dashboard_app.js` / `mobile_app.js` 同一个模块）。而那个模块正是我改的 `snapshot_health.js`，
+且它已被**固定向量 + 真实喂入**两路覆盖（§六百〇七 的 ⑨ 系列 + `test_dashboard` 8d）。
+
+**门禁**：`npm run check` **exit 0**（本轮无代码改动，只有本页记录）· 约束门 ✓ · lint 6 条全绿。
