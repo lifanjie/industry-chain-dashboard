@@ -452,8 +452,7 @@ function cardHtml(r) {
 }
 
 /* ========== 🎯 今日信号（与桌面端共用 signals_core.js，全库扫描） ==========
- * 移动端只做"计数 + 只看有信号"这一件事：手机上逐类清单太挤，真要细看回桌面端。
- * 连续资金流两类依赖 HISTORY_RECENT（对比包），手机上不强求加载 → 那两类自然为空，注释里说明。 */
+ * 移动端只做"计数 + 只看有信号"：逐类清单太挤，细看回桌面端；连续资金流两类依赖对比包、手机**没有**加载入口 ⇒ 手机上恒空。 */
 let sigOnlyM = false, sigIdxM = null, sigEpochM = -1, sigSparkM = null, sigCountM = 0;
 function sigHitM(code) {
   const idx = sigIndexM();
@@ -503,10 +502,11 @@ function renderSigBarM() {
   const days = idx && idx.days ? idx.days : { flowDays: 0, hist: 0 };
   const byType = idx ? Signals.ORDER.filter(k => (idx.byType[k] && idx.byType[k].items.length)).map(k => Signals.TYPES[k].label + " " + idx.byType[k].items.length).join(" · ") : "";
   box.style.display = "";
+  /* ★ 2026-10-04：手机**没有**加载对比包的入口 ⇒ 原措辞让用户做做不到的事；改成说清"只在桌面页"（见 roadmap §六百三十三）。 */
   box.innerHTML = '<span class="sigchip' + (n ? "" : " empty") + (sigOnlyM ? " active" : "") + '" data-act="toggleSigM" data-arg="[]" title="' +
-    esc(byType || "今日无信号") + (days.hist ? "" : "（连续资金流需先加载多日对比包）") + '">🎯 信号 <b>' + n + "</b>" +
+    esc(byType || "今日无信号") + (days.hist ? "" : "（连续资金流两类只在桌面页；手机不加载多日对比包）") + '">🎯 信号 <b>' + n + "</b>" +
     (sigOnlyM ? "（已筛）" : "") + "</span>" +
-    '<span class="signote">' + (days.hist ? ("资金流可算 " + days.flowDays + " 日") : "资金流序列未加载") + "</span>";
+    '<span class="signote">' + (days.hist ? ("资金流可算 " + days.flowDays + " 日") : "连续资金流：仅在桌面页") + "</span>";
 }
 function toggleSigM() { sigOnlyM = !sigOnlyM; rebuildList(); }
 

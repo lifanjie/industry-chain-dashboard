@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-04T03:35:10",
-  "reason": "N421：三个页面挂 icon-192.png 声明图标 + 删掉 STATIC_ALLOW 的遗留 favicon.ico 条目（磁盘上根本没这个文件，浏览器每次加载白 404）+ 打包器对应例外；CACHE v94→v95",
+  "updatedAt": "2026-10-04T05:00:27",
+  "reason": "N426：手机信号条文案改为正确指引（手机无加载对比包入口）+ CACHE v95→v96",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v95",
-    "digest": "8f98de72acac",
+    "cache": "dsh-shell-v96",
+    "digest": "ad1571a89eb4",
     "count": 45,
     "unresolved": [
       "m"
@@ -36,7 +36,7 @@
       "sectors_view.js": "4ab82a341717",
       "picks_side_view.js": "de6be19978e2",
       "auth_app.js": "7d637fa1ec6d",
-      "mobile_app.js": "624f80ccd416",
+      "mobile_app.js": "4afa504816d6",
       "mobile_boot.js": "ccbac203999e",
       "dashboard_app.js": "6f694bb39514",
       "push_view.js": "36496d870034",
@@ -177,6 +177,7 @@
       "_frontend_source.js": 0,
       "_loop_fixtures.js": 0,
       "_page_errs.js": 0,
+      "page_probe.js": 0,
       "test_ai.js": 99,
       "test_alerts_side.js": 66,
       "test_archive_park.js": 60,

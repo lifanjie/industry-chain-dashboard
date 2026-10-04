@@ -85,6 +85,8 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
      *   有没有"模块未加载"那句兜底（静默降级）。⚠ 只**报告**，不当失败判据
      *   （手机若为精简页、不加载 SnapHealth，是合法的）。 */
     healthText: await ev("(function(){var b=document.getElementById('healthBox');return b?(b.textContent||'').replace(/\\s+/g,' ').trim().slice(0,60):'';})()"),
+    /* 信号条文本（仅手机页有 `#sigBarM`）—— 2026-10-04 改过它的提示措辞，这里让它**可验证** */
+    sigBarText: await ev("(function(){var b=document.getElementById('sigBarM');return b?(b.textContent||'').replace(/\\s+/g,' ').trim().slice(0,80):'';})()"),
     healthCmp: await ev(`(async function(){
       try {
         if (!window.SnapHealth || !SnapHealth.assess) return '无 SnapHealth';
@@ -118,6 +120,7 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
       " · 排序下拉 " + dom.sortSel + " · 链下拉 " + dom.presetSel + " · 破图 " + dom.brokenImgs);
     console.log("控制台 error = " + errs.length + "（共 " + logs.length + " 条日志）" + (errs.length ? "：" + errs.slice(0, 3).join(" ｜ ") : ""));
     console.log("健康盒 = " + JSON.stringify(dom.healthText) + " ｜ 两端判定 = " + dom.healthCmp);
+    if (dom.sigBarText) console.log("信号条 = " + JSON.stringify(dom.sigBarText));
     console.log(bad.length ? "✗ 不合格：" + bad.join("；") : "✓ 通过");
   }
   ws.close(); try { chrome.kill(); } catch (e) { }
