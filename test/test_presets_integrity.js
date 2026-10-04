@@ -270,6 +270,23 @@ chk("⑤ 同一链内没有重复代码（跨链复用允许 —— 那是既有
     killPool.snap.indexOf("pool") >= 0 && killChar.char,
     "源码原样：快照缺 " + (base.snap.join(",") || "无") + " · 抹 `pool` 后认出=" + (killPool.snap.indexOf("pool") >= 0)
       + " · 抹 `character` 后认出=" + killChar.char + " · 造字段判负=" + base.ghost);
+
+  /* ⑩d ★ 2026-10-04：「跑着的那份服务是不是当前代码」的唯一实现是 `scripts/check_deploy_state.js`。
+   *   它不在 `check` 的套件里（是脚本不是测试）⇒ 没人跑就会悄悄腐坏。这里钉两条可测的不变量：
+   *   ① 闭包口径**必须**用打包器那份（不许自己再走一遍 require 图 —— 实测差 33 个文件：75 vs 108）；
+   *   ② `inspect()` 只读、不抛，且"落后清单"口径与闭包一致（口径混用时最容易在这里露馅）。
+   *   ⚠ 不在这里测"读不到 `server_started.json` 时判不了" —— 那要挪数据根，属脚本自己的事
+   *   （它的 `started === null` 分支已在源码里写死为"判不了就不判"）。 */
+  {
+    const ds = require(path.join(DIR, "scripts", "check_deploy_state.js"));
+    const info = ds.inspect();
+    const packer = (require(path.join(DIR, "tools", "pack_deploy.js")).BACKEND || []).length;
+    chk("⑩d 部署状态工具：闭包口径 = 打包器那份（" + packer + " 个）、只读不抛、" +
+      (info.started ? "落后清单 " + info.newer.length + " 个" : "读不到启动时刻时判不了"),
+      info.closureSize === packer && Array.isArray(info.newer) && Array.isArray(info.dual),
+      "闭包 " + info.closureSize + " vs 打包器 " + packer + " · 落后 " + info.newer.length + " 个 · 双身份 " + info.dual.length + " 个"
+        + " · 启动时刻=" + (info.started ? new Date(info.started.at).toISOString() : "**读不到（判不了）**"));
+  }
 })();
 
 /* ── ⑪ 带"池规模"字段的产物都必须**用现池**重生成 ───────────────────────────────
