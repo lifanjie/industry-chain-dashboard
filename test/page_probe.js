@@ -119,7 +119,9 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
      *        （偏移设得上、只是没有可见内容跟着动）⇒ **分不清"真能滚"与"被裁剪"**。
      *   ⇒ 终版用**决定性**的量法：把 `scrollLeft` 设到极大，看**可见元素的 `getBoundingClientRect().left`
      *     有没有真的变**。变了 = 有可滚内容（用户能平移）；纹丝不动 = 偏移是空的。
-     *   实测（桌面页）：320px ⇒ −28（真的移了）、340px ⇒ −8（真的移了）、360px ⇒ 不动、无溢出。 */
+     *   ⚠ **判据还取决于是"桌面语境"还是"移动语境"**（2026-10-04 实测，桌面页 @320px）：
+     *     桌面 UA ⇒ `userCanPan:true`（真的平移）；移动 UA ⇒ 同样有 20px 溢出但 `userCanPan:false`
+     *     （被裁剪、不平移）。⇒ 用本读数时必须**连语境一起说**，否则同一个数字可以得出相反结论。 */
     scrollMetrics: await ev(`(function(){
       try {
         var de = document.documentElement, b = document.body;
@@ -177,7 +179,7 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
     console.log("健康盒 = " + JSON.stringify(dom.healthText) + " ｜ 两端判定 = " + dom.healthCmp);
     if (dom.sigBarText) console.log("信号条 = " + JSON.stringify(dom.sigBarText));
     console.log("大盘状态灯 = " + JSON.stringify(dom.mktText));
-    console.log("视口/布局 = " + dom.layout + " ｜ 横向：" + dom.scrollMetrics + (MOBILE_VP ? "（--mobile 390x844 DPR3 移动 UA）" : ""));
+    console.log("视口/布局 = " + dom.layout + " ｜ 横向：" + dom.scrollMetrics + (MOBILE_VP ? "（**移动语境**：移动 UA + DPR3 + 触控）" : "（**桌面语境**：桌面 UA + mobile:false）"));
     console.log(bad.length ? "✗ 不合格：" + bad.join("；") : "✓ 通过");
   }
   ws.close(); try { chrome.kill(); } catch (e) { }
