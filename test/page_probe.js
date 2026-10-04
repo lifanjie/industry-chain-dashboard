@@ -1,0 +1,102 @@
+#!/usr/bin/env node
+/* =============================================================================
+ * test/page_probe.js — **任一页面**的浏览器级体检（可复用的探针）
+ *
+ * 为什么有它（2026-10-04）：两个浏览器套件（`test_render_diff` / `test_split_modules`）
+ *   都**只测桌面页**（`storage_dashboard.html`）。**手机页（`mobile.html`）从未在浏览器里被验过**
+ *   —— 它有自己的模块（`mobile_app.js` / `mobile_boot`）、自己的壳、自己的 SW 缓存键，
+ *   却只被静态断言扫过。这类"另一个入口"最容易长期带着坏点（同族教训见 roadmap §六百二十八 的 favicon）。
+ *
+ * 用法：node test/page_probe.js [--port=8008] [--page=mobile] [--json]
+ *   页面别名：desk（默认）/ mobile / auth
+ * 判据（只读，不改任何文件）：
+ *   ① 页面**真的到达**（不是被重定向到 /login）；
+ *   ② 控制台无 error 级消息、无同源 4xx/5xx（过滤口径与 `test/_page_errs.js` **同一实现**）；
+ *   ③ 无破图（`img.complete && naturalWidth === 0`）；
+ *   ④ 报告关键 DOM 计数（如手机页的行数 / 信号条 / 健康盒），供人对照。
+ * 退出码：0 = 全过 · 1 = 有条目不合格 · 2 = 环境不满足（Chrome / 服务 / 登录）。
+ * ==========================================================================*/
+"use strict";
+const { spawn } = require("child_process");
+const http = require("http"), path = require("path"), fs = require("fs"), os = require("os");
+const DIR = path.resolve(__dirname, "..");
+const PAGES = { desk: "storage_dashboard.html", mobile: "mobile.html", auth: "auth.html" };
+const args = process.argv.slice(2);
+const opt = (n, d) => { const a = args.find(x => x.indexOf("--" + n + "=") === 0); return a ? a.slice(n.length + 3) : d; };
+const PORT = parseInt(opt("port", "8008"), 10);
+const PAGE = PAGES[opt("page", "desk")] || PAGES.desk;
+const JSONOUT = args.indexOf("--json") >= 0;
+const CDP_PORT = 9341 + (process.pid % 200);
+const CHROME = process.env.CHROME_PATH || ["C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"].find(p => { try { return fs.statSync(p).isFile(); } catch (e) { return false; } });
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const getJSON = (u) => new Promise((res, rej) => http.get(u, r => { let d = ""; r.on("data", c => d += c); r.on("end", () => { try { res(JSON.parse(d)); } catch (e) { res(null); } }); }).on("error", rej));
+const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o, r => { let d = ""; r.on("data", c => d += c); r.on("end", () => res({ code: r.statusCode, headers: r.headers })); }); rq.on("error", rej); rq.write(b); rq.end(); });
+
+(async () => {
+  if (!CHROME) { console.error("找不到 Chrome/Edge（可用 CHROME_PATH 指定）"); process.exit(2); }
+  /* 登录换会话（与两个套件同一做法） */
+  const body = JSON.stringify({ name: "admin", pass: "admin123" });
+  const lg = await postJSON({ host: "127.0.0.1", port: PORT, path: "/api/auth/login", method: "POST",
+    headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) } }, body).catch(() => ({ code: 0 }));
+  if (lg.code !== 200) { console.error("登录失败 " + lg.code + "（服务在 " + PORT + " 上吗？）"); process.exit(2); }
+  const cookie = ((lg.headers["set-cookie"] || [])[0] || "").split(";")[0];
+
+  const chrome = spawn(CHROME, ["--headless", "--disable-gpu", "--no-sandbox", "--remote-debugging-port=" + CDP_PORT,
+    "--user-data-dir=" + path.join(os.tmpdir(), "dsh-probe-" + process.pid), "about:blank"], { stdio: "ignore" });
+  let ver = null;
+  for (let i = 0; i < 60; i++) { try { ver = await getJSON("http://127.0.0.1:" + CDP_PORT + "/json/version"); if (ver && ver.webSocketDebuggerUrl) break; } catch (e) { } await sleep(200); }
+  if (!ver) { console.error("CDP 没起来"); try { chrome.kill(); } catch (e) { } process.exit(2); }
+  const ws = new globalThis.WebSocket(ver.webSocketDebuggerUrl);
+  await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
+  let id = 0; const pend = new Map(), logs = [];
+  ws.onmessage = e => {
+    let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+    if (m.method === "Log.entryAdded" && m.params && m.params.entry) logs.push(m.params.entry);
+    if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); }
+  };
+  const send = (me, p, s) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify(s ? { id: i, method: me, params: p, sessionId: s } : { id: i, method: me, params: p })); });
+  const t = await send("Target.createTarget", { url: "about:blank" });
+  const at = await send("Target.attachToTarget", { targetId: t.result.targetId, flatten: true });
+  const sid = at.result.sessionId;
+  await send("Network.enable", {}, sid);
+  await send("Network.setCookie", { name: cookie.split("=")[0], value: cookie.split("=").slice(1).join("="), domain: "127.0.0.1", path: "/" }, sid);
+  /* ⚠ 登录页必须**匿名**取（带会话访问会被服务端重定向到看板 —— `test_render_diff` 里记过这个坑）；
+   *   `--anon` 就是给这种"要看不登录时的样子"用的：设完 cookie 再删掉。 */
+  if (args.indexOf("--anon") >= 0) await send("Network.deleteCookies", { name: cookie.split("=")[0], domain: "127.0.0.1", path: "/" }, sid);
+  await send("Page.navigate", { url: "http://127.0.0.1:" + PORT + "/" + PAGE }, sid);
+  let ready = false;
+  for (let i = 0; i < 40 && !ready; i++) { await sleep(300); ready = await send("Runtime.evaluate", { expression: "document.readyState === 'complete'", returnByValue: true }, sid).then(r => r.result && r.result.result && r.result.result.value === true); }
+  await sleep(3500);   /* 留给首屏数据渲染 */
+  const ev = async (x) => { const r = await send("Runtime.evaluate", { expression: x, returnByValue: true, awaitPromise: true }, sid); return r.result && r.result.result ? r.result.result.value : undefined; };
+
+  const landed = await ev("location.pathname");
+  const dom = {
+    rows: await ev("document.querySelectorAll('[data-code]').length"),
+    listItems: await ev("document.querySelectorAll('#list > *').length"),
+    sigBar: await ev("!!document.getElementById('sigBarM')"),
+    healthBox: await ev("document.querySelectorAll('#healthBox').length"),
+    sortSel: await ev("!!document.getElementById('sortSel')"),
+    presetSel: await ev("!!document.getElementById('presetSel')"),
+    brokenImgs: await ev("Array.from(document.images).filter(i => i.complete && i.naturalWidth === 0).length"),
+    title: await ev("document.title"),
+  };
+  const errs = require("./_page_errs.js").browserErrors(logs, PORT);
+
+  const bad = [];
+  const landRe = PAGE === "auth.html" ? /\/(auth|login)/ : /\/(storage_dashboard|mobile)\.html$|\/$/;
+  if (!landRe.test(landed)) bad.push("页面落点不对：期望 " + PAGE + " 一侧，实际 " + landed + (PAGE === "auth.html" ? "（带会话访问会被重定向到看板 ⇒ 登录页请加 --anon）" : "（会话没带进去？）"));
+  if (errs.length) bad.push("控制台 error：" + errs.slice(0, 3).join(" ｜ "));
+  if (dom.brokenImgs) bad.push("破图 " + dom.brokenImgs + " 张");
+  const out = { page: PAGE, landed: landed, dom: dom, consoleErrors: errs.length, bad: bad };
+  if (JSONOUT) { console.log(JSON.stringify(out, null, 1)); }
+  else {
+    console.log("页面 = " + PAGE + " ｜ 落点 = " + landed + " ｜ 标题 = " + dom.title);
+    console.log("DOM：行 " + dom.rows + " · 列表项 " + dom.listItems + " · 信号条 " + dom.sigBar + " · 健康盒 " + dom.healthBox +
+      " · 排序下拉 " + dom.sortSel + " · 链下拉 " + dom.presetSel + " · 破图 " + dom.brokenImgs);
+    console.log("控制台 error = " + errs.length + "（共 " + logs.length + " 条日志）" + (errs.length ? "：" + errs.slice(0, 3).join(" ｜ ") : ""));
+    console.log(bad.length ? "✗ 不合格：" + bad.join("；") : "✓ 通过");
+  }
+  ws.close(); try { chrome.kill(); } catch (e) { }
+  process.exit(bad.length ? 1 : 0);
+})().catch(e => { console.error("探针失败：" + String(e && e.message || e).slice(0, 160)); process.exit(2); });
