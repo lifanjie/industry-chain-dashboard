@@ -638,16 +638,14 @@ const chk = (label, cond, extra) => {
         const t = (en.text || "") + " " + (en.url || "");
         if (/Content Security Policy|Refused to|violates the following/i.test(t)) found.push(label + "：" + (en.text || "").slice(0, 120));
       });
-      /* ★ P2：`<style>` 已外链成 `public/css/*.css` —— 静态断言只能证明"页面引用了它"，
-       * 证明不了"浏览器真的解析到了"（404 / 没进 STATIC_ALLOW / 路径写错都会静默无样式：
-       * 页面能开、布局全乱）。这里读 `document.styleSheets`：外链样式表必须在、且规则数达标。 */
+      /* ★ P2：`<style>` 已外链成 `public/css/*.css` —— 静态断言只能证明"页面引用了它"，证明不了
+       * "浏览器真的解析到了"（404 / 没进 STATIC_ALLOW / 路径写错都会**静默无样式**）。这里读 `document.styleSheets`。 */
       if (wantCss && !(await cssOf(wantCss, minRules))) {
         const raw = await ev(`JSON.stringify(Array.from(document.styleSheets).filter(s => s.href && /\\.css(\\?|$)/.test(s.href)).map(s => s.href.split('/').pop()))`);
         cssBad.push(label + "：期望 " + wantCss + " 且规则 ≥" + minRules + "，实际 " + raw);
       }
     }
-    /* 登录页要**匿名**才能拿到（带会话访问 /auth.html 会被服务端重定向到看板，实测）：
-     * 删掉 cookie 再访问 /login。这是本套件最后一步，不需要还原会话。 */
+    /* 登录页要**匿名**才能拿到（带会话访问 /auth.html 会被重定向到看板）；最后一步，不必还原会话。 */
     await send("Network.deleteCookies", { name: cookie.split("=")[0], domain: "127.0.0.1", path: "/" }, sid);
     await send("Page.navigate", { url: "http://127.0.0.1:" + PORT + "/login" }, sid);
     let authCssOk = false;
@@ -657,6 +655,9 @@ const chk = (label, cond, extra) => {
       found.length ? found.slice(0, 3).join(" ｜ ") : "桌面/手机/登录 各 " + securityLogs.length + " 条日志中无 security 违规");
     chk("三个页面的外链样式表都真的被浏览器解析（在 + 规则数达标，防「静默无样式」）", cssBad.length === 0,
       cssBad.length ? cssBad.join(" ｜ ") : "dashboard.css(≥200) / mobile.css(≥100) / auth.css(≥20) 各 1 张，全部达标");
+    /* ★ 2026-10-04：控制台错误 / 破图（理由见 `_page_errs.js` 抬头与 roadmap §六百二十八）。 */
+    const pageErrs = require("./_page_errs.js").browserErrors(securityLogs, PORT), brokenImgs = await ev("Array.from(document.images).filter(i => i.complete && i.naturalWidth === 0).length");
+    chk("三个页面控制台**无 error 级消息**（脚本异常 / 资源 404 都算）、且无破图", pageErrs.length === 0 && !brokenImgs, (pageErrs.length ? pageErrs.slice(0, 3).join(" ｜ ") : ("0 条 error（共 " + securityLogs.length + " 条日志）") + (brokenImgs ? " ｜ 破图 " + brokenImgs : "")));
   }
 
   console.log("\n" + (fail === 0 ? "✓ 全部通过（" + pass + " 项）" : "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项"));

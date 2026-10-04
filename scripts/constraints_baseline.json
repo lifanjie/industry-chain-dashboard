@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-04T02:04:02",
-  "reason": "N417：新增 test_coverage_ratio.js（3 项）与 test/_coverage_ratio.js，把覆盖比例三处一致性钉成常驻判据；test_dashboard.js 留在长度棘轮内（3150/3150），不抬基线",
+  "updatedAt": "2026-10-04T03:35:10",
+  "reason": "N421：三个页面挂 icon-192.png 声明图标 + 删掉 STATIC_ALLOW 的遗留 favicon.ico 条目（磁盘上根本没这个文件，浏览器每次加载白 404）+ 打包器对应例外；CACHE v94→v95",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v94",
-    "digest": "3567fccb1e1d",
+    "cache": "dsh-shell-v95",
+    "digest": "8f98de72acac",
     "count": 45,
     "unresolved": [
       "m"
@@ -26,8 +26,8 @@
       "us_data.js"
     ],
     "files": {
-      "mobile.html": "52654d34d3e1",
-      "storage_dashboard.html": "3f7878a9dfcc",
+      "mobile.html": "981fe1a47e4e",
+      "storage_dashboard.html": "8766f6dfcdb7",
       "dashboard.css": "e6a81bd89a33",
       "mobile.css": "3aeaa34ed056",
       "auth.css": "fe9f99f81ffb",
@@ -176,6 +176,7 @@
       "_coverage_ratio.js": 0,
       "_frontend_source.js": 0,
       "_loop_fixtures.js": 0,
+      "_page_errs.js": 0,
       "test_ai.js": 99,
       "test_alerts_side.js": 66,
       "test_archive_park.js": 60,
@@ -222,7 +223,7 @@
       "test_prev_data_read.js": 11,
       "test_push_news.js": 48,
       "test_push_ui.js": 5,
-      "test_render_diff.js": 43,
+      "test_render_diff.js": 44,
       "test_sectors_verify.js": 60,
       "test_selftest_wiring.js": 7,
       "test_sina_flow.js": 28,

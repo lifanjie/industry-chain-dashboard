@@ -490,7 +490,10 @@ function audit() {
    *   两边必须按 basename 比，否则这两条安全校验会"看起来通过、实际失效"。 */
   const base = f => f.split("/").pop();
   const runtimeNames = RUNTIME_OPTIONAL.map(base);
-  const notUsed = allow.filter(a => a.indexOf(".html") < 0 && a !== "favicon.ico" && tags.indexOf(a) < 0 && runtimeNames.indexOf(a) < 0);
+  /* ★ 2026-10-04：去掉了 `a !== "favicon.ico"` 这条例外 —— 那个条目是**遗留的**（磁盘上根本没这个文件，
+   *   也没有页面引用它），而浏览器每次加载都会请求 `/favicon.ico` ⇒ 白 404。现在三个页面都挂了
+   *   `<link rel="icon" href="…/icon-192.png">`，`STATIC_ALLOW` 里那条也删了（见 roadmap §六百二十八）。 */
+  const notUsed = allow.filter(a => a.indexOf(".html") < 0 && tags.indexOf(a) < 0 && runtimeNames.indexOf(a) < 0);
   if (notUsed.length) notes.push("STATIC_ALLOW 里存在但前端未引用（可能是懒加载或历史遗留）：" + notUsed.join(", "));
 
   /* 1b. 服务端专用数据**不得**进入 STATIC_ALLOW —— 进了就等于把长历史/指数原始序列

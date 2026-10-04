@@ -608,7 +608,7 @@ function gzCachePut(file, size, mtime, enc, buf) {
  * 这样 URL 空间不变（PWA 壳缓存/书签/nginx 缓存键都不受影响），分层只发生在磁盘上。 */
 const STATIC_ALLOW = new Set([  "storage_dashboard.html", "mobile.html", "auth.html",
   "dashboard.css", "mobile.css", "auth.css",
-  "manifest.webmanifest", "sw.js", "favicon.ico",
+  "manifest.webmanifest", "sw.js",
   "ui_core.js", "news_feed_view.js", "sectors_view.js", "picks_side_view.js", "auth_app.js", "mobile_app.js", "mobile_boot.js", "dashboard_app.js", "push_view.js", "dashboard_boot.js", "event_delegate.js", "pw_policy.js", "sort_registry.js", "market_data.js", "chart_view.js", "positions.js", "signals_view.js", "render_table.js",
   "presets.js", "fin_data.js", "h1_data.js", "quality.js", "us_data.js",
   "futures_core.js", "futures_data.js", "futures_view.js",

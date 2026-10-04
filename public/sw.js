@@ -1,7 +1,7 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v94";   /* ★ 2026-10-03（v94）：池内再补 8 只（data/presets.js 1149→1157 条 / 967→975 只；含用户点名的 301550 斯菱智驱，def:true），并把一次性「备选池放出来」的版本键 2→3 让老客户端再放一次；动的是 data/presets.js / render_table.js / mobile_app.js / test_render_diff.js。⚠ 顺序：CACHE 先升，再跑 `node scripts/constraints.js --update` 同步壳指纹基线（"只改 SHELL 不升 CACHE"那条会被 --update 拒绝记录）。v88–v93 的说明见 git 历史 */
+const CACHE = "dsh-shell-v95";   /* ★ 2026-10-04（v95）：给三个页面挂 `<link rel="icon" href="icons/icon-192.png">` —— 此前**没有任何页面声明图标**，浏览器每次都去请求 `/favicon.ico` 而那个文件**根本不存在**（`STATIC_ALLOW` 里那条是遗留条目）⇒ 每访问一次白 404 一次（实测由 `test_render_diff` 新增的"控制台无 error"判据抓到，见 roadmap §六百二十八）。同时删掉 `server.js` 的遗留 `favicon.ico` 条目与该打包器例外。⚠ 顺序：CACHE 先升，再跑 `node scripts/constraints.js --update` 同步壳指纹基线。v88–v94 的说明见 git 历史 */
 /* 壳文件：首屏秒开 + 弱网可用（均为同源静态资源）
  *
  * 为什么 presets.js / daily_bars.js 等数据文件仍留在壳里（曾计划移出，评估后否决）：
