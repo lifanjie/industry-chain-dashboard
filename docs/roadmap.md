@@ -1430,3 +1430,55 @@ test_picks.js:1055  /dsh-shell-v(1[8-9]|[2-9][0-9])/     ← 只认 18–99
   （⚠ 与本地的 v100 **只差 `AGENTS.md` 一个文档壳文件**，不影响功能；要完全一致得再发一次包）。
 
 **门禁**：本地 **exit 0**；线上外网 **全 200**。
+
+---
+
+## 【事故】2026-10-04 · 发布后线上 **OOM 崩溃循环**（每 ~3 分钟重启一次）—— 已止血
+
+### 一、现象（发布后 ~25 分钟）
+
+```
+systemctl show dashboard.service → NRestarts=11、当前进程只跑了 2 分 13 秒
+ps: RSS = 1,219,848 KB ≈ 1.19 GB（机器总共 1870 MB）
+curl 127.0.0.1:8008/ ⇒ HTTP 000（连不上）
+dmesg: Out of memory: Killed process <pid> (node) anon-rss:1509816kB
+```
+
+### 二、根因链（**三层，我逐个查清**）
+
+1. **表面**：`ExecStart` 带 `--max-old-space-size=8192` ⇒ 在 1870MB / **无 swap** 的机器上**等于不设限**
+   ⇒ 进程涨到 ~1.5GB anon-rss 被内核 OOM killer 干掉 ⇒ `Restart=always` 每 ~3 分钟重来；
+2. **关键**：我按用户批准改了 `/etc/systemd/system/dashboard.service` 的 `ExecStart` ⇒ **改了完全无效**
+   —— 真正生效的是 drop-in **`/etc/systemd/system/dashboard.service.d/override.conf`**（9-25 建、107 字节），
+   它用 systemd 的"**清空赋值**"技巧 `ExecStart=` 后重设 ⇒ **drop-in 覆盖主单元**。
+   判据：`systemctl cat dashboard.service`（**只有它会列出 drop-in**）+ `/proc/<pid>/cmdline`；
+3. **本质（服务自己打印的）**：
+   `[server] ⚠ 堆上限 1404MB < 建议 3072MB：picks 一步实测峰值约 2.5–2.9GB，再小的堆下会 OOM 且整个进程退出`
+   ⇒ **本机物理上很紧**（1870MB + 1GB swap ≈ 2.87GB vs picks 峰值 1.8–2.9GB）。
+
+### 三、处置（按用户选择：降堆上限 + 加 1GB swap）
+
+- **加 swap**：`fallocate -l 1G /swapfile` → `chmod 600` → `mkswap` → `swapon` → **入 `/etc/fstab`**（重启后仍在）；
+- **改对地方**：改 drop-in（保留 drop-in 机制，只改参数）为
+  `ExecStart=/usr/local/bin/node --expose-gc --max-old-space-size=1380 /opt/dashboard/server.js 8008`
+  ⇒ `daemon-reload` + `restart`；
+- **留证**：`dashboard.service.bak-20261004-185145`、`override.conf.bak-20261004-185251`。
+
+### 四、验证（实测）
+
+```
+systemctl show → ExecStart={ ... --expose-gc --max-old-space-size=1380 ... }   ✓ 参数真的进去了
+/proc/102799/cmdline → 同样                          ✓ 最硬口径
+NRestarts=0 · is-active=active · curl / ⇒ 302 ×3      ✓
+链正常推进：[1/13] character OK → [2/13] bars OK 53.9s → [3/13] index SKIPPED
+RSS 170–317MB 波动正常 · 无新 OOM · swap 0 使用       ✓
+```
+
+### 五、报告：**这台机器对 picks 那一步仍然偏紧**
+
+`picks` 峰值 1.8–2.9GB，而本机 1870MB + 1GB swap ≈ 2.87GB ⇒ **收盘链跑到 picks 时仍有 OOM 风险**。
+服务建议 `--max-old-space-size=4096`（**比本机物理内存还大**，在 1.87G 的机器上做不到）。
+⇒ 真正的解法是**升级实例规格**（或把 picks 挪出服务进程），**这不是我能靠改参数解决的**。
+⚠ 我**没有**擅自做这件事。
+
+**门禁**：本地 `npm run check` **exit 0** · 线上 `NRestarts=0` · 外网 200。
