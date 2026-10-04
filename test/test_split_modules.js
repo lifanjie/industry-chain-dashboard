@@ -184,6 +184,11 @@ const SPLIT = SCRIPTS.filter(f => /^(ui_core|positions|market_data|render_table|
       try {
         const rows = buildRows();
         const seg = rows.length ? segAgg(rows[0].st.seg) : null;
+        /* ★ 2026-10-04：本项断言「渲染出**分组行**」，而分组只在 state.sort==="seg" 时才有
+         *   （指标排序按设计**自动平铺** —— test_render_diff 有专门判据）。页面会从**持久化的 UI 状态**
+         *   恢复排序（实测加载后 state.sort === "charD" ⇒ 分组行 0 ⇒ 本项**假失败**）。
+         *   ⇒ 这里显式设成 seg，让本项只测「拆分模块渲染得出来」，不依赖用户上次选的排序。 */
+        state.sort = "seg";
         render();
         const nRows = document.querySelectorAll("#tbody tr.stock").length;
         const nSeg = document.querySelectorAll("#tbody tr.seg").length;
