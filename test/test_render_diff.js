@@ -417,9 +417,13 @@ const chk = (label, cond, extra) => {
         empties.length + " 个空条件" + (noHint.length ? " ｜ ✗ 没说明：" + noHint.join(",") :
           (empties.length ? " ｜ 例：" + d.keys[empties[0]].empty : " ｜ 今天没有空条件")));
       const flows = ['flowIn', 'flowOut'].filter(k => d.keys[k].n === 0);
-      /* 允许三种**数据侧**原因：存档没加载 / 完整截面天数不足 / 存档里整列缺主力净流入（实测 20260923） */
-      chk("★ 连续资金流为空时说明的是数据侧原因（没加载/天数不足/整列缺列），而不是「今天没有」",
-        flows.every(k => /连续资金流要 ≥3 天|正在加载多日快照存档|缺主力净流入/.test(d.keys[k].empty)),
+      /* ★ 2026-10-04 修正假设（详见 roadmap §六百二十七）：还有第四种正当情形 ——
+       *   存档已加载、全库确有该类标的，但它们与当前产业链的可见集不相交（措辞"换个产业链"是对的）。
+       *   意图不变：只接受三种**数据侧**原因，或**同时点名「全库 N 只」与「当前范围 M 只」**。 */
+      const DATA_SIDE = /连续资金流要 ≥3 天|正在加载多日快照存档|缺主力净流入/;
+      const NAMES_BOTH = /全库\s*<b>\d+<\/b>\s*只[\s\S]{0,80}?只里一只都没有|全库\s*\d+\s*只[\s\S]{0,80}?里一只都没有/;
+      chk("★ 连续资金流为空时说的是**可行动的原因**（数据侧三选一，或点名「全库 N 只 vs 当前 M 只」，不许只说「今天没有」）",
+        flows.every(k => DATA_SIDE.test(d.keys[k].empty) || NAMES_BOTH.test(d.keys[k].empty)),
         flows.map(k => k + "：" + d.keys[k].empty).join(" ｜ ") || "两类今日都有行");
       chk("★ 「全部信号」（下拉里没有这一项，只有芯片）= 各类的并集：点一次筛、再点一次取消",
         !!d.any && d.any.n === d.any.exp && d.any.ok && d.any.cls > 0 && d.any.chips === 1 && d.nAfterAny === d.n0,
