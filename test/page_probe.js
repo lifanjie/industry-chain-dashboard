@@ -71,12 +71,13 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
   /* ⚠ 登录页必须**匿名**取（带会话访问会被服务端重定向到看板 —— `test_render_diff` 里记过这个坑）；
    *   `--anon` 就是给这种"要看不登录时的样子"用的：设完 cookie 再删掉。 */
   if (args.indexOf("--anon") >= 0) await send("Network.deleteCookies", { name: cookie.split("=")[0], domain: "127.0.0.1", path: "/" }, sid);
-  if (MOBILE_VP || args.some(a => a.indexOf("--width=") === 0)) {
-    await send("Emulation.setDeviceMetricsOverride", { width: VP_W, height: MOBILE_VP ? 844 : 1080, deviceScaleFactor: MOBILE_VP ? 3 : 1, mobile: MOBILE_VP }, sid);
-    if (MOBILE_VP) {
-      await send("Emulation.setUserAgentOverride", { userAgent: UA }, sid);
-      await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, sid);
-    }
+  /* ★ 2026-10-04 修正（第一版有 bug）：**无条件**下发视口 —— 原来只在 `--mobile` 或 `--width=` 时才下发，
+   *   于是**默认路径根本没设视口**、读到的是 headless Chrome 的默认窗口（实测 **764×485**），
+   *   报告里却写着"桌面默认" ⇒ **探针在骗人**。两个套件都写死 1920×1080 ⇒ 探针默认也必须是 1920×1080。 */
+  await send("Emulation.setDeviceMetricsOverride", { width: VP_W, height: MOBILE_VP ? 844 : 1080, deviceScaleFactor: MOBILE_VP ? 3 : 1, mobile: MOBILE_VP }, sid);
+  if (MOBILE_VP) {
+    await send("Emulation.setUserAgentOverride", { userAgent: UA }, sid);
+    await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, sid);
   }
   await send("Page.navigate", { url: "http://127.0.0.1:" + PORT + "/" + PAGE }, sid);
   let ready = false;
@@ -101,6 +102,12 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
     healthText: await ev("(function(){var b=document.getElementById('healthBox');return b?(b.textContent||'').replace(/\\s+/g,' ').trim().slice(0,60):'';})()"),
     /* 信号条文本（仅手机页有 `#sigBarM`）—— 2026-10-04 改过它的提示措辞，这里让它**可验证** */
     sigBarText: await ev("(function(){var b=document.getElementById('sigBarM');return b?(b.textContent||'').replace(/\\s+/g,' ').trim().slice(0,80):'';})()"),
+    /* ★ 2026-10-04：大盘状态灯（休市/开市）与"下一个交易日" —— 用户直接读的两处文案，
+     *   判定权在服务端 `trading_days.sessionOf()`（经 `/api/health` 的 `session`）。
+     *   这里读出**页面实际显示的字**，供与日历对拍（节假日最容易错）。 */
+    session: await ev("(function(){try{var h=window.__lastHealth;return '';}catch(e){return '';}})()"),
+    /* 大盘状态灯：桌面与手机**同一个 id**（`#mktTxt`，见两个页面的标记） */
+    mktText: await ev("(function(){var e=document.getElementById('mktTxt');return e?(e.textContent||'').replace(/\\s+/g,' ').trim().slice(0,70):'(无 #mktTxt)';})()"),
     /* ★ 布局类读数（2026-10-04）：`innerWidth` 与"是否有横向溢出"—— 后者是**手机视口才会暴露**的
      *   那类 CSS 问题（桌面 1920 宽下永远不出现）。`overflow` > 0 通常意味着某元素撑破了视口。 */
     layout: await ev("JSON.stringify({w: innerWidth, h: innerHeight, doc: document.documentElement.scrollWidth, overflow: document.documentElement.scrollWidth - innerWidth})"),
@@ -143,6 +150,7 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
     console.log("控制台 error = " + errs.length + "（共 " + logs.length + " 条日志）" + (errs.length ? "：" + errs.slice(0, 3).join(" ｜ ") : ""));
     console.log("健康盒 = " + JSON.stringify(dom.healthText) + " ｜ 两端判定 = " + dom.healthCmp);
     if (dom.sigBarText) console.log("信号条 = " + JSON.stringify(dom.sigBarText));
+    console.log("大盘状态灯 = " + JSON.stringify(dom.mktText));
     console.log("视口/布局 = " + dom.layout + " ｜ 可横向滚动 " + dom.canScrollX + "px" + (MOBILE_VP ? "（--mobile 390x844 DPR3 移动 UA）" : ""));
     console.log(bad.length ? "✗ 不合格：" + bad.join("；") : "✓ 通过");
   }
