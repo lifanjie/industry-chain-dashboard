@@ -1203,3 +1203,46 @@ test/test_presets_integrity.js | 本机 24/0 | 未生成 ?/1 | 部署 ?/1 | ★�
 
 **门禁**：`npm run check` **exit 0** · 约束门 ✓ · lint 6 条全绿 ·
 `npm run survey:3state --suites=test_presets_integrity.js` → **三态一致 ✓（各 24 项、各 exit 0）**。
+
+---
+
+## §六百二十三 全量三态普查：**48/48 一致** —— 并纠正上一轮我一句不准确的话（2026-10-04）
+
+### 一、结果
+
+`npm run survey:3state`（48 个套件 × 三态）：
+
+```
+套件数 48 · 三态一致 48 · 数据态相关不一致 0 · **三态同红** 0
+exit 0
+```
+
+⇒ 上一轮修掉的 `test_presets_integrity.js` 是**唯一的离群者**；其余 47 个套件本来都守
+"N177：判不了也登记 ⇒ 项数与数据在不在无关"。这也正面回答了"我新加的那几个套件有没有同类问题"：
+
+| 我本会话新增的套件 | 本机 / 未生成 / 部署 |
+|---|---|
+| `test_day_key.js` | 5 / 5 / 5 ✓ |
+| `test_prev_data_read.js` | 13 / 13 / 13 ✓ |
+| `test_snapshot_prev_read.js` | 6 / 6 / 6 ✓ |
+| `test_loop_ledger_daykey.js` | 5 / 5 / 5 ✓ |
+| `test_presets_integrity.js` | 24 / 24 / 24 ✓（本轮刚修） |
+
+### 二、★ 纠正上一轮我写的一句话
+
+上一轮我在 commit 里写"**首次让套件通过三态普查**"——**不准确**：那次我只跑了
+`--suites=test_presets_integrity.js` **一个**套件。准确说法是：
+**那次是让一个离群套件回到与其他套件相同的纪律**；而**全量普查的口径结论现在才第一次有实测支撑**
+（48/48）。⇒ 这正是本会话反复出现的那类错误的又一个实例：**一句话的范围比它的证据大**。
+
+### 三、顺带核准的登记面
+
+`npm run check` 跑 **49** 套件；`test/` 下共 **52** 个 `test_*.js`，差集恰是三个**有意排除**的，
+且都在 `deploy/ci.sh` 抬头**逐条点名**（L69–72）：
+
+- `test/test_picks.js`（全套约 24 分钟、峰值 2.8GB）⇒ 提交前手工跑（本会话 §六百二十 已补跑：**752 项全过**）；
+- `test/test_render_diff.js <端口>` / `test/test_split_modules.js <端口>` ⇒ 需要服务+浏览器。
+
+⇒ **没有任何套件漏登记**（`test_constraints.js` 的 CI 一致性门 + 抬头点名两重覆盖）。
+
+**门禁**：`npm run check` **exit 0** · 约束门 ✓ · 全量 `survey:3state` **48/48 一致 · exit 0**。
