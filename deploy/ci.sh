@@ -70,10 +70,14 @@
 #     node --max-old-space-size=8192 test/test_picks.js
 # ⚠ 也不含两个**要跑着的服务 + headless Chrome** 的浏览器套件（发布前手工跑，见 `docs/deploy.md` 的验证一段）：
 #     node test/test_render_diff.js <端口>      ·  node test/test_split_modules.js <端口>
-#   另有**页面探针**（同上要服务；一次体检任一页面的"落点 / 控制台 error / 破图 / 关键 DOM"）：
+#   另有**页面探针**（同上要服务；一次体检任一页面的"落点 / 控制台 error / 破图 / 关键 DOM / 视口溢出"）：
 #     node test/page_probe.js --page=mobile        # 手机页（2026-10-04 前**从未**在浏览器里被验过）
 #     node test/page_probe.js --page=auth --anon   # 登录页（必须匿名取，否则被重定向到看板）
 #     node test/page_probe.js --page=desk --json   # 桌面页 + 机器面
+#     node test/page_probe.js --page=mobile --mobile          # ★ 手机视口 390×844 DPR3 移动 UA
+#     node test/page_probe.js --page=desk --width=320         # ★ 任意视口宽（窄视口查横向溢出）
+#   ⚠ 视口这件事的必要性：两个浏览器套件**都写死 1920×1080** ⇒ 手机视口从未被验过，
+#     而 `mobile.css` 的媒体查询、以及"桌面页在窄屏上会不会横向溢出"只有在这里才看得见。
 #   ⇒ 离线门**跑不到**的套件在这里**逐条点名**（「有意不跑」必须与「忘了接」分得开）；
 #     守卫：`test/test_constraints.js` §5b2（每个 `test_*.js` 要么在 `npm run check` 里、要么在本文件的这段话里）。
 #

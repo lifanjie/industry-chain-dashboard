@@ -26,6 +26,13 @@ const opt = (n, d) => { const a = args.find(x => x.indexOf("--" + n + "=") === 0
 const PORT = parseInt(opt("port", "8008"), 10);
 const PAGE = PAGES[opt("page", "desk")] || PAGES.desk;
 const JSONOUT = args.indexOf("--json") >= 0;
+/* ★ 2026-10-04：现有浏览器验证**全部在 1920×1080 桌面视口**下跑
+ *   （`test_render_diff.js` 写死 `Emulation.setDeviceMetricsOverride 1920x1080`）⇒
+ *   **手机视口从未被验证过**，而 `mobile.css` 的媒体查询正是它存在的理由。
+ *   `--mobile` 用 iPhone 一类的常见尺寸（390×844 / DPR 3 / 移动 UA）跑同一套体检。 */
+const MOBILE_VP = args.indexOf("--mobile") >= 0;
+const VP_W = parseInt(opt("width", MOBILE_VP ? "390" : "1920"), 10);   /* `--width=N` 单独指定视口宽（配合 --mobile 或独立用） */
+const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
 const CDP_PORT = 9341 + (process.pid % 200);
 const CHROME = process.env.CHROME_PATH || ["C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
   "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"].find(p => { try { return fs.statSync(p).isFile(); } catch (e) { return false; } });
@@ -64,6 +71,13 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
   /* ⚠ 登录页必须**匿名**取（带会话访问会被服务端重定向到看板 —— `test_render_diff` 里记过这个坑）；
    *   `--anon` 就是给这种"要看不登录时的样子"用的：设完 cookie 再删掉。 */
   if (args.indexOf("--anon") >= 0) await send("Network.deleteCookies", { name: cookie.split("=")[0], domain: "127.0.0.1", path: "/" }, sid);
+  if (MOBILE_VP || args.some(a => a.indexOf("--width=") === 0)) {
+    await send("Emulation.setDeviceMetricsOverride", { width: VP_W, height: MOBILE_VP ? 844 : 1080, deviceScaleFactor: MOBILE_VP ? 3 : 1, mobile: MOBILE_VP }, sid);
+    if (MOBILE_VP) {
+      await send("Emulation.setUserAgentOverride", { userAgent: UA }, sid);
+      await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, sid);
+    }
+  }
   await send("Page.navigate", { url: "http://127.0.0.1:" + PORT + "/" + PAGE }, sid);
   let ready = false;
   for (let i = 0; i < 40 && !ready; i++) { await sleep(300); ready = await send("Runtime.evaluate", { expression: "document.readyState === 'complete'", returnByValue: true }, sid).then(r => r.result && r.result.result && r.result.result.value === true); }
@@ -87,6 +101,24 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
     healthText: await ev("(function(){var b=document.getElementById('healthBox');return b?(b.textContent||'').replace(/\\s+/g,' ').trim().slice(0,60):'';})()"),
     /* 信号条文本（仅手机页有 `#sigBarM`）—— 2026-10-04 改过它的提示措辞，这里让它**可验证** */
     sigBarText: await ev("(function(){var b=document.getElementById('sigBarM');return b?(b.textContent||'').replace(/\\s+/g,' ').trim().slice(0,80):'';})()"),
+    /* ★ 布局类读数（2026-10-04）：`innerWidth` 与"是否有横向溢出"—— 后者是**手机视口才会暴露**的
+     *   那类 CSS 问题（桌面 1920 宽下永远不出现）。`overflow` > 0 通常意味着某元素撑破了视口。 */
+    layout: await ev("JSON.stringify({w: innerWidth, h: innerHeight, doc: document.documentElement.scrollWidth, overflow: document.documentElement.scrollWidth - innerWidth})"),
+    /* ★ 溢出时**点名是哪个元素**撑破的（只找 scrollWidth 超过视口的那些，按超出量降序）——
+     *   否则只知道"溢出了"，不知道该修哪里。 */
+    overflowers: await ev(`(function(){
+      try {
+        var w = innerWidth, out = [];
+        document.querySelectorAll('*').forEach(function (el) {
+          var r = el.getBoundingClientRect();
+          if (r.right > w + 1 || r.width > w + 1) out.push({
+            sel: el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\\s+/).slice(0,2).join('.') : ''),
+            right: Math.round(r.right), wide: Math.round(r.width)
+          });
+        });
+        return JSON.stringify(out.sort(function (a, b) { return b.right - a.right; }).slice(0, 6));
+      } catch (e) { return 'ERR:' + e.message; }
+    })()`),
     healthCmp: await ev(`(async function(){
       try {
         if (!window.SnapHealth || !SnapHealth.assess) return '无 SnapHealth';
@@ -121,6 +153,12 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
     console.log("控制台 error = " + errs.length + "（共 " + logs.length + " 条日志）" + (errs.length ? "：" + errs.slice(0, 3).join(" ｜ ") : ""));
     console.log("健康盒 = " + JSON.stringify(dom.healthText) + " ｜ 两端判定 = " + dom.healthCmp);
     if (dom.sigBarText) console.log("信号条 = " + JSON.stringify(dom.sigBarText));
+    console.log("视口/布局 = " + dom.layout + (MOBILE_VP ? "（--mobile 390x844 DPR3 移动 UA）" : "（桌面默认）"));
+    try {
+      const ov = JSON.parse(dom.overflowers || "[]");
+      const over = JSON.parse(dom.layout || "{}").overflow;
+      if (over > 0 && ov.length) console.log("撑破视口的元素 = " + ov.map(x => x.sel + "(right " + x.right + "/宽 " + x.wide + ")").join(" · "));
+    } catch (e) { }
     console.log(bad.length ? "✗ 不合格：" + bad.join("；") : "✓ 通过");
   }
   ws.close(); try { chrome.kill(); } catch (e) { }
