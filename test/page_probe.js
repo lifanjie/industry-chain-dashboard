@@ -80,6 +80,28 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
     presetSel: await ev("!!document.getElementById('presetSel')"),
     brokenImgs: await ev("Array.from(document.images).filter(i => i.complete && i.naturalWidth === 0).length"),
     title: await ev("document.title"),
+    /* ★ 2026-10-04：健康判定是**两端各自重算**的（`SnapHealth.assess(h)`）⇒ 顺手抓一次载荷、
+     *   核对"浏览器端算出来的"与服务端**下发**的 `level` 是否一致，并看健康盒文案里
+     *   有没有"模块未加载"那句兜底（静默降级）。⚠ 只**报告**，不当失败判据
+     *   （手机若为精简页、不加载 SnapHealth，是合法的）。 */
+    healthText: await ev("(function(){var b=document.getElementById('healthBox');return b?(b.textContent||'').replace(/\\s+/g,' ').trim().slice(0,60):'';})()"),
+    healthCmp: await ev(`(async function(){
+      try {
+        if (!window.SnapHealth || !SnapHealth.assess) return '无 SnapHealth';
+        /* 两页的加载函数名不同：桌面 loadHealth、手机 loadHealthM（同源逻辑、不同入口） */
+        var fn = (typeof loadHealth === 'function') ? 'loadHealth' : (typeof loadHealthM === 'function' ? 'loadHealthM' : null);
+        if (!fn) return '找不到健康加载函数';
+        var ren = (typeof renderHealth === 'function') ? 'renderHealth' : (typeof renderHealthM === 'function' ? 'renderHealthM' : null);
+        if (!ren) return '找不到健康渲染函数';
+        var orig = window[ren], cap = null;
+        window[ren] = function (h) { cap = h; return orig.apply(this, arguments); };
+        await window[fn]();
+        window[ren] = orig;
+        if (!cap) return '没抓到载荷';
+        var mine = SnapHealth.assess(cap).level;
+        return JSON.stringify({ server: cap.level, browser: mine, same: cap.level === mine });
+      } catch (e) { return 'ERR:' + e.message; }
+    })()`),
   };
   const errs = require("./_page_errs.js").browserErrors(logs, PORT);
 
@@ -95,6 +117,7 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
     console.log("DOM：行 " + dom.rows + " · 列表项 " + dom.listItems + " · 信号条 " + dom.sigBar + " · 健康盒 " + dom.healthBox +
       " · 排序下拉 " + dom.sortSel + " · 链下拉 " + dom.presetSel + " · 破图 " + dom.brokenImgs);
     console.log("控制台 error = " + errs.length + "（共 " + logs.length + " 条日志）" + (errs.length ? "：" + errs.slice(0, 3).join(" ｜ ") : ""));
+    console.log("健康盒 = " + JSON.stringify(dom.healthText) + " ｜ 两端判定 = " + dom.healthCmp);
     console.log(bad.length ? "✗ 不合格：" + bad.join("；") : "✓ 通过");
   }
   ws.close(); try { chrome.kill(); } catch (e) { }
