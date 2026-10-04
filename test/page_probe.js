@@ -141,10 +141,18 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
   if (!landRe.test(landed)) bad.push("页面落点不对：期望 " + PAGE + " 一侧，实际 " + landed + (PAGE === "auth.html" ? "（带会话访问会被重定向到看板 ⇒ 登录页请加 --anon）" : "（会话没带进去？）"));
   if (errs.length) bad.push("控制台 error：" + errs.slice(0, 3).join(" ｜ "));
   if (dom.brokenImgs) bad.push("破图 " + dom.brokenImgs + " 张");
-  const out = { page: PAGE, landed: landed, dom: dom, consoleErrors: errs.length, bad: bad };
+  /* ★ 2026-10-04：**探针自检** —— 本探针已经 8 次"自己给错读数"（最近一次：默认视口压根没下发，
+   *   读到 headless 的 764×485 却标着"桌面默认"）。所以先把"我量到的确实是请求的那个东西"钉住：
+   *   ① 视口宽必须等于请求的 `--width`/默认值；② 报告必须能自证它是哪一档视口。
+   *   任何一条不成立 ⇒ 这份读数**不可用**，按"不合格"报错（退出码 1），而不是当成结论。
+   *   判别力实测（2026-10-04）：把下发宽改成 `VP_W - 7` ⇒ 自检判负、退出码 1（打印"请求 1920 ｜ 实测 1913"）。 */
+  const vw = (() => { try { return JSON.parse(dom.layout).w; } catch (e) { return null; } })();
+  if (vw !== VP_W) bad.push("★ 探针自检失败：请求视口宽 " + VP_W + "，实测 " + vw + " ⇒ **本份读数不可用**");
+  const out = { page: PAGE, landed: landed, requestedViewport: VP_W, measuredViewport: vw, mobile: MOBILE_VP, dom: dom, consoleErrors: errs.length, bad: bad };
   if (JSONOUT) { console.log(JSON.stringify(out, null, 1)); }
   else {
     console.log("页面 = " + PAGE + " ｜ 落点 = " + landed + " ｜ 标题 = " + dom.title);
+    console.log("视口自检：请求 " + VP_W + " ｜ 实测 " + vw + (vw === VP_W ? " ✓" : " ✗ **读数不可用**"));
     console.log("DOM：行 " + dom.rows + " · 列表项 " + dom.listItems + " · 信号条 " + dom.sigBar + " · 健康盒 " + dom.healthBox +
       " · 排序下拉 " + dom.sortSel + " · 链下拉 " + dom.presetSel + " · 破图 " + dom.brokenImgs);
     console.log("控制台 error = " + errs.length + "（共 " + logs.length + " 条日志）" + (errs.length ? "：" + errs.slice(0, 3).join(" ｜ ") : ""));
