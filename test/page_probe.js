@@ -104,21 +104,11 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
     /* ★ 布局类读数（2026-10-04）：`innerWidth` 与"是否有横向溢出"—— 后者是**手机视口才会暴露**的
      *   那类 CSS 问题（桌面 1920 宽下永远不出现）。`overflow` > 0 通常意味着某元素撑破了视口。 */
     layout: await ev("JSON.stringify({w: innerWidth, h: innerHeight, doc: document.documentElement.scrollWidth, overflow: document.documentElement.scrollWidth - innerWidth})"),
-    /* ★ 溢出时**点名是哪个元素**撑破的（只找 scrollWidth 超过视口的那些，按超出量降序）——
-     *   否则只知道"溢出了"，不知道该修哪里。 */
-    overflowers: await ev(`(function(){
-      try {
-        var w = innerWidth, out = [];
-        document.querySelectorAll('*').forEach(function (el) {
-          var r = el.getBoundingClientRect();
-          if (r.right > w + 1 || r.width > w + 1) out.push({
-            sel: el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\\s+/).slice(0,2).join('.') : ''),
-            right: Math.round(r.right), wide: Math.round(r.width)
-          });
-        });
-        return JSON.stringify(out.sort(function (a, b) { return b.right - a.right; }).slice(0, 6));
-      } catch (e) { return 'ERR:' + e.message; }
-    })()`),
+    /* ★ 2026-10-04 修正（第一版**误导**）：判"有没有溢出"不能只看 `scrollWidth`，也不能列出
+     *   "比视口宽的元素" —— 实测桌面页 320px 下有 **2370 个**元素比视口宽，绝大多数在
+     *   `#chips`（`overflow-x:auto`）里被裁剪、**不**让页面出滚动条。
+     *   可靠判据是**页面能不能真的横向滚**：`scrollTo(极大值)` 后看 `scrollX`。 */
+    canScrollX: await ev("(function(){ var before = window.scrollX; window.scrollTo(99999, 0); var max = window.scrollX; window.scrollTo(before, window.scrollY); return max; })()"),
     healthCmp: await ev(`(async function(){
       try {
         if (!window.SnapHealth || !SnapHealth.assess) return '无 SnapHealth';
@@ -153,12 +143,7 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
     console.log("控制台 error = " + errs.length + "（共 " + logs.length + " 条日志）" + (errs.length ? "：" + errs.slice(0, 3).join(" ｜ ") : ""));
     console.log("健康盒 = " + JSON.stringify(dom.healthText) + " ｜ 两端判定 = " + dom.healthCmp);
     if (dom.sigBarText) console.log("信号条 = " + JSON.stringify(dom.sigBarText));
-    console.log("视口/布局 = " + dom.layout + (MOBILE_VP ? "（--mobile 390x844 DPR3 移动 UA）" : "（桌面默认）"));
-    try {
-      const ov = JSON.parse(dom.overflowers || "[]");
-      const over = JSON.parse(dom.layout || "{}").overflow;
-      if (over > 0 && ov.length) console.log("撑破视口的元素 = " + ov.map(x => x.sel + "(right " + x.right + "/宽 " + x.wide + ")").join(" · "));
-    } catch (e) { }
+    console.log("视口/布局 = " + dom.layout + " ｜ 可横向滚动 " + dom.canScrollX + "px" + (MOBILE_VP ? "（--mobile 390x844 DPR3 移动 UA）" : ""));
     console.log(bad.length ? "✗ 不合格：" + bad.join("；") : "✓ 通过");
   }
   ws.close(); try { chrome.kill(); } catch (e) { }
