@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-04T10:24:50",
-  "reason": "N441：AGENTS.md 工作树数字对齐实测（1029/176）；CACHE v99→v100",
+  "updatedAt": "2026-10-04T12:15:02",
+  "reason": "N442：新增 test_chain_skip.js + src/server/chain_skip.js（CHAIN_SKIP 契约）；src 模块 130→131；打包器登记 chain_skip",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -68,6 +68,7 @@
     "checkCmds": [
       "node test/test_dashboard.js",
       "node test/test_coverage_ratio.js",
+      "node test/test_chain_skip.js",
       "node test/test_api_routes.js",
       "node test/test_backtest.js",
       "node test/test_dashboard_modules.js",
@@ -126,6 +127,7 @@
     "testAllCmds": [
       "node test/test_dashboard.js",
       "node test/test_coverage_ratio.js",
+      "node test/test_chain_skip.js",
       "node test/test_api_routes.js",
       "node test/test_backtest.js",
       "node test/test_push_ui.js",
@@ -189,6 +191,7 @@
       "test_backtest.js": 38,
       "test_badge_clock.js": 124,
       "test_boot_timers.js": 17,
+      "test_chain_skip.js": 6,
       "test_constraints.js": 106,
       "test_coverage_ratio.js": 4,
       "test_cyq.js": 223,

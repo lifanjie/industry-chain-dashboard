@@ -148,6 +148,7 @@ run "待人工清单形态"  node test/test_loop_manual_cli.js
   run "读上一份快照"    node test/test_snapshot_prev_read.js
   run "读上一份数据"    node test/test_prev_data_read.js
   run "覆盖比例一致"    node test/test_coverage_ratio.js
+  run "链步骤可跳过"    node test/test_chain_skip.js
   run "前端端点对拍"    node test/test_api_routes.js
   run "日期键"          node test/test_day_key.js
   run "台账日键(本地)"  node test/test_loop_ledger_daykey.js

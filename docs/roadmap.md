@@ -928,3 +928,37 @@ RSS 170–317MB 波动正常 · 无新 OOM · swap 0 使用       ✓
 ⚠ 我**没有**擅自做这件事。
 
 **门禁**：本地 `npm run check` **exit 0** · 线上 `NRestarts=0` · 外网 200。
+
+---
+
+## 【处置】2026-10-04 · 把 `picks` 挪出常驻服务：`CHAIN_SKIP` + 独立 timer（**代码侧**）
+
+### 一、为什么必须挪（4GB 上两次实测）
+
+- `picks` 峰值 **3.2GB**（池子 975 只）；4GB 机器实际可用 **3.5GB**，减去服务(155–240MB)+OS
+  ⇒ 只给得出约 **3.1GB** ⇒ **差 100–200MB**；
+- 作链内步骤：**`SIGKILL(137)`**；作**独立进程**：**不被杀，但 9 分钟仍不结束**（`available` 长期 48–88MB、swap 用 1.5GB）
+  ⇒ 从"崩溃"变成"长时间颠簸"。
+
+### 二、代码侧改动（全部可回滚）
+
+- **新增 `src/server/chain_skip.js`**（叶子，唯一实现）：读 `CHAIN_SKIP`（逗号分隔 key），
+  **未知 key 一律抛错**（拒绝静默忽略 —— 写错等于没跳，正是要避免的那件事）；
+- **`close_chain.js` 接线**（⚠ 长度棘轮 **288/288 余量 0** ⇒ 按纪律**净增 0 行**：
+  新增 1 行 require，用原有的 `--skip` 那行改成 `…concat(ChainSkip.envSkip(KEYS))` 抵账）；
+- **`tools/pack_deploy.js`**：把 `src/server/chain_skip.js` 登记进 `BACKEND`
+  （不登记则 `test_dashboard` 的打包器判据红 ——"后端依赖未登记项"）；
+- **新增 `test/test_chain_skip.js`（5 项）** + 登记进 `check` / `test:all` / `deploy/ci.sh`；判据：
+  ① 前提 13 步 ② 不设 ⇒ 13 步 ③ `=picks,leftside` ⇒ 11 步且两步被剔除 ④ **反例：未知 key 必须抛错** ⑤ 防回归：`--skip=alerts` 仍生效；
+- `AGENTS.md`：src 模块 **130 → 131**（字节数不变，未超 65200 上限）。
+
+### 三、部署侧文件（写进仓留证）
+
+- `deploy/dsh-picks.service`：oneshot，`WorkingDirectory=/opt/dashboard`、
+  `ExecStart=… node --expose-gc --max-old-space-size=4096 src/server/close_chain.js --only=picks,leftside`、
+  `TimeoutStartSec=1200`、`Restart=no`（重试只会叠加内存压力）；
+- `deploy/dsh-picks.timer`：`OnCalendar=*-*-* 03:10:00`、`Persistent=true`、`AccuracySec=1min`。
+  ⚠ **放在 03:10 是有意取舍**（不是遗漏）：那几分钟整机可用内存只剩几十 MB ⇒ 不宜压在有人访问的时段；
+  该时点当天数据已齐、且 `close_chain` 每步幂等。
+
+**门禁**：`npm run check` **exit 0**（`test_chain_skip` 5 项 · `test_dashboard` 542 项全过）。

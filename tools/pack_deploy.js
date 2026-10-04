@@ -193,6 +193,9 @@ const BACKEND = [
    * 随包的理由：服务器上补跑一次收盘链（换机/重启/漏了一天）过去只能凭记忆按顺序敲十条命令，
    * 顺序错了不报错、只静默产出错数据。 */
   "src/server/close_chain.js",
+  /* 2026-10-04：链的「跳过哪几步」由环境变量 `CHAIN_SKIP` 控制（把最重的 `picks` 挪给独立 timer）。
+   * 为什么必须随包：`close_chain.js` 顶层 require 它 ⇒ 少了它，服务器上一跑就 MODULE_NOT_FOUND（整条链起不来）。 */
+  "src/server/chain_skip.js",
   /* 左侧「低位观察池 + 预告 + 预挂限价」：算法唯一实现。
    * 为什么必须随包：① server.js 的 doLeftside 在收盘链里调它（少它则清单永不刷新、只会过期）；
    * ② picks_core.js 的 buildPack 调它填 pack.leftside（少它则看板那一栏显示"不可用"）；

@@ -1,0 +1,31 @@
+[Unit]
+Description=产业链看板 · 收盘链重步骤（picks + leftside，独立进程跑完退出）
+Documentation=file:/opt/dashboard/docs/上线发布清单.md
+
+# 为什么要独立成单元（2026-10-04 生产事故的收尾处置）：
+#   `picks` 一步实测峰值 **3.2GB**（池子 975 只；`picks_core --reexport` 隔离副本实测）。
+#   它原先在**常驻服务进程**里跑 ⇒ 服务涨到 1.5GB 被内核 OOM 杀 / 或与其它步骤互相挤内存。
+#   4GB 机器给常驻服务只剩约 3.1GB，差 100–200MB ⇒ **只能把这个重步骤挪出来单独跑**。
+#   拆出来后服务常驻仅 **155–240MB**，本单元在**低峰时段**整机独占 ≈3.3GB（+3GB swap 兜底）。
+#
+# ⚠ 为什么不用 `close_chain` 的默认链路：那会把 bars/index/history 等已由服务刷新的步骤再跑一遍。
+#   本单元只跑 picks 与 leftside（`--only=`），顺序由链的 STEPS 表保证（leftside 必须晚于 picks）。
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/dashboard
+Environment=NODE_ENV=production
+# 与常驻服务同一份数据根（默认即 /opt/dashboard/data；此处显式写出，便于将来换根）
+Environment=DSH_DATA_DIR=/opt/dashboard/data
+# 堆上限 4096：本步骤单独跑时整机基本全给它（服务常驻仅约 200MB）；--expose-gc 让它主动回收
+ExecStart=/usr/local/bin/node --expose-gc --max-old-space-size=4096 src/server/close_chain.js --only=picks,leftside
+
+# 失败要让日志里看得见，但不要拖着重试（下一步会重新算；重试只会叠加内存压力）
+Restart=no
+# 单次最多 20 分钟（正常 <6 分钟）；超时即放弃并留日志
+TimeoutStartSec=1200
+# 让 journald 能定位是哪一档跑出来的（配合下方的 Environment 覆写单元）
+SyslogIdentifier=dsh-picks
+
+[Install]
+WantedBy=multi-user.target

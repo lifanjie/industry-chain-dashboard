@@ -1,10 +1,11 @@
 {
   "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
-  "updatedAt": "2026-10-04T06:36:19",
-  "reason": "N431：登记新套件 test_api_routes.js 的运行期项数（4 项）",
+  "updatedAt": "2026-10-04T12:19:22",
+  "reason": "N442：登记 test_chain_skip.js（5 项）",
   "counts": {
     "test/test_dashboard.js": 542,
     "test/test_coverage_ratio.js": 3,
+    "test/test_chain_skip.js": 5,
     "test/test_api_routes.js": 4,
     "test/test_backtest.js": 39,
     "test/test_dashboard_modules.js": 71,

@@ -127,12 +127,12 @@ const STEPS = [
     why: "放最后：它读快照与持仓，前面任何一步失败都不该阻断推送" }
 ];
 const KEYS = STEPS.map(s => s.key);
-
+const ChainSkip = require("./chain_skip.js");   /* 服务侧按 CHAIN_SKIP 跳过步骤（如把 picks 挪给独立 timer）；详见其抬头 */
 function selectKeys(o) {
   const only = (o.only || "").split(",").map(s => s.trim()).filter(Boolean);
   /* ★ N232：**显式给了 `--only` 但挑不出任何步骤**（`--only=` / `--only=  ` / `--only=,` / 末尾缺值）必须拒绝 —— 旧实现当"不过滤"⇒ 静默跑**整条链**（实测退出 0 并从 `[1/13] character` 跑起，链尾 `alerts` 会真推送）。只拦 `--only`：`--skip=`/`--from=` 空值只是"少做"。 */
   if (o.onlyGiven && !only.length) throw new Error("`--only` 给了但**挑不出任何步骤** —— 那**不是**「跑全部」的意思（跑全部就别给 `--only`）：要选步骤就写 key（可用：" + KEYS.join(",") + "）");
-  const skip = (o.skip || "").split(",").map(s => s.trim()).filter(Boolean);
+  const skip = (o.skip || "").split(",").map(s => s.trim()).filter(Boolean).concat(ChainSkip.envSkip(KEYS));
   let ks = KEYS.slice();
   if (only.length) {
     const bad = only.filter(k => KEYS.indexOf(k) < 0);

@@ -1,0 +1,21 @@
+[Unit]
+Description=产业链看板 · 每天 03:10 跑重步骤（picks + leftside）
+Documentation=file:/opt/dashboard/docs/上线发布清单.md
+
+# 为什么放在 **03:10**（低峰时段）而不是收盘后（15:30）：
+#   picks 实测要 3.2GB，本机 4GB 只勉强装下 ⇒ 跑的那几分钟 `available` 会掉到几十 MB、
+#   swap 会被用到 1.5GB 左右 ⇒ **整机在那段时间对 HTTP 请求不友好**（经 nginx 的看板访问可能超时）。
+#   放在 03:10（无人访问、且当天数据已齐）⇒ 颠簸代价可接受。**这是有意的取舍，不是遗忘。**
+#
+# ⚠ 幂等：`close_chain` 的每一步自带守卫（当天已生成/已写入就 SKIPPED）⇒ 多跑一次无害。
+# ⚠ 与常驻服务不冲突：服务侧已用 `CHAIN_SKIP=picks,leftside` 把这两步排除（见 dashboard.service 的 drop-in）。
+
+[Timer]
+OnCalendar=*-*-* 03:10:00
+# 机器若在 03:10 处于关机/休眠，开机后补跑一次（幂等，安全）
+Persistent=true
+AccuracySec=1min
+Unit=dsh-picks.service
+
+[Install]
+WantedBy=timers.target
