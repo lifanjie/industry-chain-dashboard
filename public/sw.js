@@ -1,7 +1,7 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v96";   /* ★ 2026-10-04（v96）：改 `public/js/mobile_app.js` 的两处文案 —— 手机信号条的提示原本写着"连续资金流需先加载多日对比包"，而**手机页根本没有加载对比包的入口**（`loadHistoryPack` 零引用）⇒ 那是在指引用户做一件做不到的事。改成"连续资金流两类只在桌面页"，并把 ⚠ 说明挪到 roadmap §六百三十三。⚠ 顺序：CACHE 先升，再跑 `node scripts/constraints.js --update` 同步壳指纹基线。v88–v95 的说明见 git 历史 */
+const CACHE = "dsh-shell-v98";   /* ★ 2026-10-04（v98）：`cyq_view.js` 去掉那条**全局** `.warnc` 注入 —— 它是全仓**唯一**一处"注入样式覆盖样式表"的陷阱（同优先级、后追加者胜 ⇒ 改 `dashboard.css` 对它无效且假性安全）。来历：`.warnc` 的定义**只**来自 `cyq_view.js` 的运行时注入（且只在筹码弹窗渲染时才注入）⇒ 手机端那段从不发生 ⇒ 个股详情的「获利盘」警示色**一直是正文色**（实测 `rgb(219,228,238)`，而 `--warn` 是 `#d29922`）；⚠ 我给 `mobile.css` 补的那条**不生效**（被 `.card .mi b{color:#dbe4ee}` 的更高优先级盖住）⇒ 已回退，**手机端那条仍未修**。⚠ 顺序：CACHE 先升，再跑 `node scripts/constraints.js --update` 同步壳指纹基线。v88–v97 的说明见 git 历史 */
 /* 壳文件：首屏秒开 + 弱网可用（均为同源静态资源）
  *
  * 为什么 presets.js / daily_bars.js 等数据文件仍留在壳里（曾计划移出，评估后否决）：

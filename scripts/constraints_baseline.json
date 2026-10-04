@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-04T06:36:34",
-  "reason": "N431 登记新套件断言站点",
+  "updatedAt": "2026-10-04T07:48:51",
+  "reason": "N435：v97 基线是在 mobile.css 那版上记的；回退后升 v98 重新同步壳指纹",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v96",
-    "digest": "ad1571a89eb4",
+    "cache": "dsh-shell-v98",
+    "digest": "f73faa165933",
     "count": 45,
     "unresolved": [
       "m"
@@ -46,7 +46,7 @@
       "sort_registry.js": "20364db99e68",
       "market_data.js": "d2367a36120e",
       "chart_view.js": "b26b4b9f0768",
-      "cyq_view.js": "88c81c15fba5",
+      "cyq_view.js": "6bd7dee064be",
       "positions.js": "46c10b8f2de5",
       "signals_view.js": "3fc00d2f88cb",
       "render_table.js": "b7d4c1aee814",

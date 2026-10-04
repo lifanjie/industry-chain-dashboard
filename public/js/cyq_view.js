@@ -145,9 +145,14 @@ function cyqEnsureCss() {
     ".cyqwrap th:first-child,.cyqwrap td:first-child{text-align:left;}",
     ".cyqwrap td.code{color:var(--sub);}",
     ".cyqwrap tr:hover td{background:var(--panel2);}",
-    ".cyqwrap .warnc{color:var(--warn);font-weight:600;}",
-    /* 全局 .warnc：手机端卡片指标里也要用（手机页面自己没有这条规则），桌面端本来就有、不冲突 */
-    ".warnc{color:var(--warn);font-weight:600;}"
+    ".cyqwrap .warnc{color:var(--warn);font-weight:600;}"
+    /* ★ 2026-10-04：原来这里还有一条**全局** `.warnc{...}`（逐字复制 `dashboard.css` 的同名规则），
+     *   理由是"手机端卡片指标里也要用（手机页面自己没有这条规则）"。**那个理由不成立**：
+     *   `appendChild(document.head)` 让它是**整页全局**的，而它只在**筹码弹窗渲染时**才注入。
+     *   实测：手机端 `.warnc`（个股详情的「获利盘」）计算颜色是正文色 `rgb(219,228,238)`、
+     *   而 `--warn` 是 `#d29922` —— **警示色一直没生效**；同时在桌面上这条注入**覆盖**了
+     *   `dashboard.css` 的同名规则（同优先级、后追加者胜）⇒ "改了 css 却没生效"的陷阱。
+     *   现改为各自端在**样式表**里定义：桌面 `dashboard.css`、手机 `mobile.css`（两处都已有）。 */
   ].join("\n") + "</style>";
   document.head.appendChild(box.firstElementChild);
 }
