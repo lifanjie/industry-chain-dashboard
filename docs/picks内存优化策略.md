@@ -282,16 +282,26 @@ node test/test_chain_skip.js          # 实测 8 项全过；把 --refetch 删�
 | `CHAIN_SKIP` | 保留 `picks,leftside` | 常驻服务只需几百 MB，这一步要 ~5GB 峰值 |
 | `Restart` | `no` | 重试只会叠加内存压力 |
 
-**真跑交付物留证**（这就是"跑通了"的硬证据）：
+**真跑交付物留证**（这就是"跑通了"的硬证据；**两次都是全绿**）：
 
 ```
+# ① 手动触发（02:07）—— 为了让"能不能产出"当天就有答案
 Oct 05 02:41:21  dsh-picks[10312]: [1/2] picks      OK  2047.6s  → picks_data.js, picks_log.json, side_recent.json
 Oct 05 02:42:15  dsh-picks[10312]: [2/2] leftside   OK    53.9s  → leftside_watch.json
 Oct 05 02:42:15  dsh-picks[10312]: 收盘链完成：成功 2 / 跳过 0 / 失败 0，共 2101.5s
 Oct 05 02:42:15  systemd[1]: dsh-picks.service: Succeeded.
+
+# ② ★ 定时器自己触发（03:10:16）—— 这才是"无人值守会不会产出"的答案
+Oct 05 03:44:33  dsh-picks[11528]: [1/2] picks      OK  2057.0s  → picks_data.js, picks_log.json, side_recent.json
+Oct 05 03:45:28  dsh-picks[11528]: [2/2] leftside   OK    55.0s  → leftside_watch.json
+Oct 05 03:45:28  dsh-picks[11528]: 收盘链完成：成功 2 / 跳过 0 / 失败 0，共 2112.1s
+Oct 05 03:45:28  systemd[1]: dsh-picks.service: Succeeded.   （NEXT = 次日 03:10，已 armed）
 ```
 
-`picks_data.js` 223KB / mtime 02:41:21（此前**从 2026-10-04 20:37 起就没变过**）；服务 `NRestarts=0`。
+`picks_data.js` 223KB / mtime 03:44:33（此前**从 2026-10-04 20:37 起就没变过**）；服务全程 `NRestarts=0`。
+⚠ 同一夜跑两次（02:07 与 03:10）的台账核查：`days=74 unique=74 dup=0` ⇒ **`--refetch` 的重跑是"按日替换"**，
+没有把日志撑重复（这是 §6.1 那条安全性结论的实测确认）。
+⚠ 两跑 2101.5s / 2112.1s（差 0.5%）⇒ 墙钟稳定；`TimeoutStartSec=3000` = 1.42× 余量。
 ⚠ 面板逐日增长 ⇒ 墙钟会缓慢上抬：journalctl 里某天 **>2500s** 就该再抬 `TimeoutStartSec`。
 
 ### 6.3 上线后的判据（**不是"服务起来了"**）

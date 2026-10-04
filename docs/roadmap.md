@@ -1166,9 +1166,12 @@ scp 上去、`cp -a` 一份源码树与数据副本，`DSH_DATA_DIR` 指过去�
 | 单元 | `ExecStart=… --max-old-space-size=4096 … --only=picks,leftside --refetch` · `TimeoutStartSec=3600` |
 | 服务 | `is-active=active` · 本机 `HTTP=302` · `NRestarts=0` · 重启于 02:06:57 |
 | ★★ **真跑（端到端）** | 02:07 手动触发本单元：`[1/2] picks OK 2047.6s → picks_data.js/picks_log.json/side_recent.json` · `[2/2] leftside OK 53.9s` · **`成功 2 / 跳过 0 / 失败 0，共 2101.5s`** · `Succeeded` · `picks_data.js` 223KB / mtime 02:41:21 |
+| ★★ **定时器自己触发（03:10:16）** | `[1/2] picks OK 2057.0s` · `[2/2] leftside OK 55.0s` · **`成功 2 / 跳过 0 / 失败 0，共 2112.1s`** · `Succeeded` · `picks_data.js` mtime **03:44:33** · `NEXT=次日 03:10`（armed） |
+| 台账完整性（同一夜跑两次） | `days=74 unique=74 **dup=0**` ⇒ `--refetch` 的重跑是**按日替换**，没把日志撑重复 |
 
 ⇒ **这一步在生产上第一次真正产出了**（此前 `picks_data.js` 从 2026-10-04 20:37 起就没动过，
-而那次还是解压覆盖过的开发机副本）。`TimeoutStartSec` 于是按实测收紧到 **3000**（2101.5s × 1.43）。
+而那次还是解压覆盖过的开发机副本）。**同一夜两次全绿**：手动 2101.5s + **定时器自己触发 2112.1s**
+（差 0.5%）⇒ `TimeoutStartSec` 按实测收紧到 **3000**（= 2112.1s × 1.42）。
 
 ### 六、遗留（小但记着）
 
