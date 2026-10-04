@@ -54,7 +54,6 @@
     "loop:status": "node scripts/loop.js --status",
     "loop:a4": "node scripts/loop_a4_selfcheck.js",
     "inventory": "node scripts/repo_inventory.js",
-    "organize": "node scripts/organize.js",
-    "state:check": "node scripts/check_deploy_state.js"
+    "organize": "node scripts/organize.js"
   }
 }
