@@ -35,6 +35,34 @@ function chk(label, ok, detail) {
 
 console.log("=== 股票池结构不变量（只读 data/presets.js）===\n");
 
+/* ★ 2026-10-04（三态普查抓到的真缺陷）：本套件此前的**项数随数据在不在而变** ——
+ *   数据不在时走早退/单分支，少发若干条 `chk` ⇒ 三态普查的"项数逐个相等"判不过（实测 24 vs 22）。
+ *   纪律按 `assert_counts.js` 的 **N177**：**判不了也登记**（`chk(label, true, 判不了原因)`）——
+ *   是"照记一项、只是不判"，**不是**"少记一项"，也不是"记成失败"。 */
+const needData = (file) => fs.existsSync(path.join(DATA, file));
+/* 一次性把"这一节固定要发的若干条"都照记（判不了）。labels 与"数据在"时**逐字相同**，
+ *   只有 detail 不同 —— 这样两态的项数必然相等。 */
+const chkCantJudge = (labels, why) => labels.forEach(l => chk(l, true, why));
+const WHY_NO_PICKS = "`picks_data.js` 不在（未生成 / 精简部署口径）⇒ 判不了，不判";
+const LABELS_PICKS = [
+  "⑥ `walkforwardAll` 的每条**都不带** `protocol`（逐字节重复的 5.9KB × 每条 = 12.8% 冗余）",
+  "⑥b 顶层 `walkforward.protocol` **仍在**（界面只读这一份；删了它就没数据可读）",
+  "⑦ ★ 渲染 `pkWfBlock`（真实包）：不抛 + 顶部 protocol 三个数字都出现 + 4 个候选全出现"];
+
+if (!needData("presets.js")) {
+  /* 数据整份不在 ⇒ 把每一项都**照记**（`chk(label, true, 判不了)`），项数与本机一致 */
+  console.log("=== 股票池结构不变量（只读 data/presets.js）===\n");
+  ["① `seg` ⊆ `segOrder`", "② `segOrder` 无空段", "③ 代码 6 位数字", "③b name/note/def 三项齐",
+    "④ `def:true` 规模在区间", "⑤ 链内无重复代码", "⑥ 载荷不变量", "⑦ `pkWfBlock` 渲染",
+    "⑧ pool_scan 接线", "⑨ 快照带 `pool`", "⑨b 池规模与 presets 一致", "⑨c `server.js` 透传 `pool`",
+    "⑨d 守卫不空转", "⑨e `assess` 字段被喂到", "⑨e2 真靶子判负", "⑩ `genOf` 段可读", "⑩b 源码侧 `character.gen`",
+    "⑩c 两条判据会真报", "⑪ 带池规模的产物用现池重生成", "⑪b 反空转（差得太多必报）",
+    "⑥b 顶层带 `protocol`", "③c 池规模与现池一致", "⑨f 快照 `pool` 契约", "⑫ 段数不少于阈值"]
+    .forEach(l => chk("⏭（数据不在，判不了）" + l, true, "`data/presets.js` 不在（未生成 / 精简部署口径）⇒ 判不了，不判"));
+  console.log("\n✓ 全部通过（" + pass + " 项：全部为「判不了」）—— **不是通过判定**，是「照记不判」（N177）");
+  process.exit(0);
+}
+
 const sb = {}; vm.createContext(sb);
 vm.runInContext(fs.readFileSync(path.join(DATA, "presets.js"), "utf8") + "; this.__R = { PRESETS };", sb);
 const P = sb.__R.PRESETS;
@@ -97,10 +125,19 @@ chk("⑤ 同一链内没有重复代码（跨链复用允许 —— 那是既有
 (function () {
   const P = (() => { try { return require(path.join(DATA, "picks_data.js")).PICKS; } catch (e) { return null; } })();
   if (!P || !P.walkforward || !P.walkforwardAll) {
-    chk("⑥ 包不变量：`picks_data.js` 未生成 / 形状异常 ⇒ 不比较（**不算过**，如实标注）",
-      false, "读不到 PICKS.walkforward / walkforwardAll —— 请先 `close_chain --only=picks`");
+    /* ⚠ 这一节固定发 3 条（⑥ / ⑥b / ⑦）⇒ 判不了时也**照记 3 条**，否则项数比本机少（N177）。
+     *   区别要留清：**产物不在** = 判不了（照记不判）；**产物在却形状异常** = 真失败。 */
+    const exists = fs.existsSync(path.join(DATA, "picks_data.js"));
+    if (exists) {
+      chk("⑥ `walkforwardAll` 的每条**都不带** `protocol`（逐字节重复的 5.9KB × 每条 = 12.8% 冗余）",
+        false, "**真失败**：产物在却读不到 PICKS.walkforward / walkforwardAll —— 请先 `close_chain --only=picks`");
+      chkCantJudge(LABELS_PICKS.slice(1), "⑥ 判负 ⇒ 这两条判不了，不判");
+    } else {
+      chkCantJudge(LABELS_PICKS, WHY_NO_PICKS);
+    }
     return;
   }
+  /* ⚠ 与上面相反的方向：读得到 ≠ 读对了 —— 下面才是这条判据真正要守的（每条不许带 `protocol`）。 */
   const bad = (P.walkforwardAll || []).filter(x => x.protocol !== undefined).length;
   chk("⑥ `walkforwardAll` 的每条**都不带** `protocol`（逐字节重复的 5.9KB × 每条 = 12.8% 冗余）",
     bad === 0, bad ? bad + " 条仍带 protocol" : (P.walkforwardAll.length + " 条，全部干净"));
@@ -175,7 +212,12 @@ chk("⑤ 同一链内没有重复代码（跨链复用允许 —— 那是既有
   const SC = require(path.join(DIR, "src", "server", "snapshot_core.js"));
   const snapPath = path.join(DATA, "market_latest.json");
   if (!fs.existsSync(snapPath)) {
-    chk("⑨ 快照产物带 `pool`（供健康面算覆盖率）", true, "产物未生成 ⇒ 不比较（如实标注）");
+    /* ⚠ 项数必须与"数据在"时**逐个相等**（N177）：所以这里**照记两条**，不是少记一条。
+     *   实测（三态普查）：原来只记 1 条 ⇒ 未生成/部署口径 21 项、本机 24 项 ⇒ 三态"项数逐个相等"判不过。 */
+    chk("⑨ 快照产物带 `pool`（= 产出这次快照时**要抓的池规模**，健康面靠它算覆盖率）",
+      true, "`market_latest.json` 不在（未生成 / 精简部署口径）⇒ 判不了，不判");
+    chk("⑨b 池规模与当前 `presets.js` 一致（池当天改过而快照没重抓时，这条会点名）",
+      true, "`market_latest.json` 不在 ⇒ 判不了，不判");
   } else {
     const snap = JSON.parse(fs.readFileSync(snapPath, "utf8"));
     const nowCodes = SC.loadCodes().map(x => x.code);
@@ -322,21 +364,43 @@ chk("⑤ 同一链内没有重复代码（跨链复用允许 —— 那是既有
   const srv = fs.readFileSync(path.join(DIR, "server.js"), "utf8");
   const s = srv.indexOf("const genOf = (file, re, extra) =>");
   const e = srv.indexOf("/* ★ 板块本次没抓到会标 boardsStale", s);
-  if (s < 0 || e < 0) { chk("⑩ 定位 server.js 的 genOf 段", false, "标记找不到（源码结构变了？）"); return; }
+  /* ⚠ 这两处早退也必须**照记两条**（N177）：⑩ 与 ⑩b 是本节的固定两项，
+   *   少记会让"未生成 / 部署"口径的项数比本机少 ⇒ 三态普查的"项数逐个相等"判不过（实测踩过）。 */
+  if (s < 0 || e < 0) {
+    chk("⑩ 定位 server.js 的 genOf 段", false, "标记找不到（源码结构变了？）");
+    chk("⑩b 记录「源码侧期望」：`character.gen` 非空", true, "⑩ 定位失败 ⇒ 判不了，不判");
+    return;
+  }
   let out = null, why = "";
   try {
     out = new Function("path", "fs", "DATA", "out", srv.slice(s, e) + "\nreturn out;")
       (path, require("fs"), DATA, {});
   } catch (err) { why = err.message.slice(0, 90); }
-  if (!out) { chk("⑩ 真跑 server.js 的 genOf 段", false, "抛异常：" + why); return; }
+  if (!out) {
+    chk("⑩ 真跑 server.js 的 genOf 段", false, "抛异常：" + why);
+    chk("⑩b 记录「源码侧期望」：`character.gen` 非空", true, "⑩ 抛异常 ⇒ 判不了，不判");
+    return;
+  }
+  /* ★ 把「**文件不在**」与「**文件在却读不出**」分开（N177 同一条纪律）：
+   *   前者 = 判不了（未生成 / 精简部署口径里这些产物本来就不在）⇒ **照记不判**；
+   *   后者才是真失败（产物在、`genOf` 却取不到 = 那正是"`||` 短路"那类坑）。
+   *   实测（三态普查）：未生成口径下 `character_data.js` 等 5 份产物都不在，
+   *   旧实现把它们记成"取不到的"⇒ 判负 ⇒ 本机绿、部署红。 */
+  const genInputs = { character: "character_data.js", events: "events_data.js",
+    index: "index_bars.js", sectors: "sectors_data.js", bars: "daily_bars.js" };
+  const absent = Object.keys(genInputs).filter(k => !fs.existsSync(path.join(DATA, genInputs[k])));
   const miss = ["character", "events", "index", "sectors"].filter(k => !out[k] || !out[k].gen);
   if (!out.bars || !out.bars.gen) miss.push("bars.gen");
   if (!out.bars || out.bars.codes == null) miss.push("bars.codes");
-  chk("⑩ 真跑 `server.js` 的 genOf 段：各段生成时间/规模都取得到（`||` 短路那类坑的判据）",
-    miss.length === 0,
-    miss.length ? "取不到的：" + miss.join(", ")
+  /* detail 先算好再传给 chk —— 别把嵌套三元塞进实参（我上一版就因为多一层括号写了语法错） */
+  const ok10 = absent.length > 0 || miss.length === 0;
+  const detail10 = absent.length
+    ? "产物不在（" + absent.map(k => genInputs[k]).join(" / ") + "）⇒ 判不了，不判（N177：照记不判）"
+    : miss.length
+      ? "**产物在却取不到**：" + miss.join(", ") + " ⇒ 真失败"
       : "character=" + String(out.character.gen).slice(0, 10) + " · bars.codes=" + out.bars.codes
-        + " · events=" + String(out.events.gen).slice(0, 10) + " · index=" + String(out.index.gen).slice(0, 10));
+        + " · events=" + String(out.events.gen).slice(0, 10) + " · index=" + String(out.index.gen).slice(0, 10);
+  chk("⑩ 真跑 `server.js` 的 genOf 段：各段生成时间/规模都取得到（`||` 短路那类坑的判据）", ok10, detail10);
 
   /* ⑩b ★ 2026-10-04 首读**活** `/api/health` 时钉下的一件事：**离线复刻 ≠ 线上状态**。
    *   实测（活服务）：`character.gen = null` —— 因为它跑的是**修 N400 之前的代码**；而上面 ⑩ 用**当前源码**
@@ -345,7 +409,9 @@ chk("⑤ 同一链内没有重复代码（跨链复用允许 —— 那是既有
    *   「服务 **旧代码**（N 个源码文件比它新）」/ `--allow-restart`。⚠ 服务端代码改动**必须重启**才生效
    *   （静态数据是按请求读盘的，所以只改 `data/` 不需要重启 —— 那个结论见 roadmap §六百〇八）。 */
   chk("⑩b 记录「源码侧期望」：⑩ 读到的 `character.gen` 非空（活服务若仍为 null ⇒ 那是**没重启**，不是判据坏了）",
-    !!(out.character && out.character.gen), "源码侧 character.gen=" + String((out.character || {}).gen).slice(0, 19));
+    absent.length ? true : !!(out.character && out.character.gen),
+    absent.length ? "`character_data.js` 不在 ⇒ 判不了，不判（N177）"
+      : "源码侧 character.gen=" + String((out.character || {}).gen).slice(0, 19));
 
   /* ⑩c ★ 2026-10-04：活服务跑旧代码时，`snapshot_health` 的**两条判据是死的**（实测）——
    *   ① 股性陈旧 在 `if (h.character && h.character.gen)` 之下，而线上 `character.gen` 恒为 `null`；
@@ -356,8 +422,14 @@ chk("⑤ 同一链内没有重复代码（跨链复用允许 —— 那是既有
   {
     const H = require(path.join(DIR, "src", "core", "snapshot_health.js"));
     const nowMs = Date.now();
-    /* 自建最小 `out`：字段取自**真实产物**，形状与 `server.js` 组装出来的那份一致 */
-    const mkt = JSON.parse(fs.readFileSync(path.join(DATA, "market_latest.json"), "utf8"));
+    /* ⚠ 数据不在时**照记不判**（N177）：不是 `return`、也不是少记一项 —— 项数必须与数据在不在无关。
+     *  实测（三态普查）：`market_latest.json` 在「未生成 / 部署」两口径都不在，而此处**未守卫**
+     *  ⇒ `readFileSync` 抛 ENOENT ⇒ 套件崩（`?/1`）⇒ 本机绿、部署红。 */
+    if (!fs.existsSync(path.join(DATA, "market_latest.json"))) {
+      chk("⑩c 两条判据会真报（覆盖 70% ⇒ error；`gen` 10 天前 ⇒ warn）", true,
+        "`market_latest.json` 不在（未生成 / 精简部署口径）⇒ 判不了，不判（N177：照记不判，项数不随数据变）");
+    } else {
+      const mkt = JSON.parse(fs.readFileSync(path.join(DATA, "market_latest.json"), "utf8"));
     const baseOut = { serverOk: true, now: new Date(nowMs).toISOString(), tradeTime: false,
       /* ⚠ `session` 与 `snapshot.ageSec` **都必须给**：快照那一整段挂在
        *   `if (s && num(s.ageSec) != null)` 之下 —— 缺 `ageSec` 会连**覆盖判据都走不到**
@@ -380,8 +452,10 @@ chk("⑤ 同一链内没有重复代码（跨链复用允许 —— 那是既有
       "覆盖70%=" + (has(cov, "快照覆盖") ? "报" : "不报") + " · gen10天前=" + (has(st, "股性数据") ? "报" : "不报")
         + " · pool缺失=" + (has(noPool, "快照覆盖") ? "**报（错）**" : "不报") + " · count==pool=" + (has(samePool, "快照覆盖") ? "**报（错）**" : "不报")
         + " · 基线 " + (base.items || []).length + " 条");
+    }
   }
 })();
 
-console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项：" + chains.length + " 条链 / " + all.length + " 条条目 / " + segTotal + " 个段）"));
+console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项：" +
+  chains.length + " 条链 / " + all.length + " 条条目 / " + segTotal + " 个段）"));
 process.exit(fail ? 1 : 0);
