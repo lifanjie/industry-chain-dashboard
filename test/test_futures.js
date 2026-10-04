@@ -314,7 +314,7 @@ section("6. 五处登记一致性（漏登记会让静态检查静默失效）")
   chk("test_dashboard FRONTEND_JS 含 futures_view.js", tst.indexOf('"futures_view.js"') >= 0);
   chk("test_dashboard 的四处自检正则已覆盖 futures_view",
     /futures_view/.test((tst.match(/const split=tags\.filter\(f=>\/\^\(([^)]+)\)/) || [])[1] || ""));
-  chk("sw.js 缓存版本已提升（壳文件变了必须 bump）", /dsh-shell-v(1[7-9]|[2-9][0-9])/.test(sw));
+  chk("sw.js 缓存版本已提升（壳文件变了必须 bump）", /dsh-shell-v(\d{3,}|1[7-9]|[2-9][0-9])/.test(sw));
   chk("桌面 HTML 有容器 #futStrip 与 #futTheme", /id="futStrip"/.test(html) && /id="futTheme"/.test(html));
   /* ★ P2 #9：`switchTab('FUT')` 的接线方式可能是内联 `onclick=`，也可能是事件委托 `data-act="switchTab" data-arg='["FUT"]'`。
    * 断言只关心"期货 tab 能不能切过去"，两种写法都接受。 */

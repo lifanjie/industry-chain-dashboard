@@ -558,7 +558,9 @@ section("8. 登记（五处）与界面接线");
     chk("sw.js DATA_FILES 登记 " + f, new RegExp('"' + f + '"').test((sw.match(/const DATA_FILES = \[([\s\S]*?)\];/) || [])[1] || ""));
     chk("cyq_view.js 用字面量 .src 加载 " + f + "（否则懒加载白名单检查会失去覆盖）", view.indexOf('.src = "' + f + '"') >= 0);
   });
-  chk("sw.js 缓存版本已提升（壳文件变了必须 bump）", /dsh-shell-v(2[3-9]|[3-9][0-9])/.test(sw), (sw.match(/dsh-shell-v\d+/) || [""])[0]);
+  /* ★ 2026-10-04：原来的 `(2[3-9]|[3-9][0-9])` **只认到 v99** —— v100 上线当天就漏出去了
+   *   （"棘轮写到上限就失效"）。改成 `\d{3,}` 明确接住三位数及以上，二位段保留原带宽。 */
+  chk("sw.js 缓存版本已提升（壳文件变了必须 bump）", /dsh-shell-v(\d{3,}|2[3-9]|[3-9][0-9])/.test(sw), (sw.match(/dsh-shell-v\d+/) || [""])[0]);
   chk("筹码数据包**不进** SW 壳缓存（首屏不预下载 176KB）", !/\.\/cyq_data\.js/.test((sw.match(/const SHELL = \[([\s\S]*?)\];/) || [])[1] || ""));
   /* 主表列 */
   chk("桌面主表新增「获利盘%」列（BASE_COLS）", /\{ k: "cyq", l: "获利盘%"/.test(html));

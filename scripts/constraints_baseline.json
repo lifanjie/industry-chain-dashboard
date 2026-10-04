@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-04T08:07:04",
-  "reason": "N436：mobile.css 修好手机端 .warnc（改 .card .mi b.warnc）；CACHE v98→v99",
+  "updatedAt": "2026-10-04T10:24:50",
+  "reason": "N441：AGENTS.md 工作树数字对齐实测（1029/176）；CACHE v99→v100",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,7 +9,7 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v99",
+    "cache": "dsh-shell-v100",
     "digest": "f0554131cc6e",
     "count": 45,
     "unresolved": [

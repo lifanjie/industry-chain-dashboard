@@ -1341,3 +1341,92 @@ desk --width=1920   ⇒ w=1920 h=1080   ← 对
 `（**移动语境**：移动 UA + DPR3 + 触控）`），并把这条写进 `scrollMetrics` 的源码注。
 
 **门禁**：`npm run check` **exit 0** · 约束门 ✓ · 探针在两种语境下都自证（`desk@1920` ✓ / `mobile@390` ✓）。
+
+---
+
+## 【发布】2026-10-04 · **首次把本会话的修复发布到阿里云生产环境**（用户授权）
+
+### 一、目标与凭据（**只读核实后才动手**）
+
+- 目标：**`47.116.72.228`**（`Alibaba Cloud Linux 3`，主机名 `iZuf6ev6e814cg6n9p9yncZ`），`ssh` 密钥可登录；
+- ⚠ `known_hosts` 里另一台 **`43.142.51.236` 主机密钥已变**（`REMOTE HOST IDENTIFICATION HAS CHANGED`）
+  ⇒ **我没有绕过这个警告、也没有碰它**；
+- 上线入口：`https://lifanjie.cn/`（nginx **active** 反代 → 127.0.0.1:8008）。
+
+### 二、发布过程（备份 → 发布 → 验证，每步留实测输出）
+
+1. 本地门：工作区干净（`c3b0b09`）· `pack_deploy --check` ✓ · 重打 `dist/dashboard-deploy.zip`（13.17 MB）；
+2. `sha256 = cc7b1888…2d053` ⇒ scp 上传 ⇒ **远端校验逐字符一致**；
+3. 停旧进程（PID 98687，`/ ⇒ 302` 基线存档）⇒ **全量备份 45M**：`/opt/dashboard-backup-20261004-181740`；
+4. `unzip -o` **原地覆盖**（包的 `data/` 已排除 ⇒ **绝不动运行期数据**）：`server.js`/`src/**`/`public/**` 全部 **18:15**；
+5. 重启既有服务 ⇒ **active + enabled**、新 PID **102056**、监听 8008、本机 `/ ⇒ 302`、`/api/health 匿名 ⇒ 401`；
+6. 外网：`https://lifanjie.cn/` **200** · `/sw.js` **200** · `/icons/icon-192.png` **200** · `/mobile.html` **200**；
+   **外网 `sw.js` 的 `CACHE` 读出来是 `dsh-shell-v99`**（= 本地）⇒ **前端确实换新了**（双证据）；
+7. 包名规范化（旧包留证为 `.old-20261002`）、`nginx` 与 `dashboard` 均 **enabled**。
+
+### 三、★ 一次**我自己的观测错误**（差点改坏生产，必须记）
+
+我最初查 `dsh-dashboard.service`（**我猜的名字**）不存在、且进程 `PPID=1` ⇒ 判定"**没有守护、重启机器就没了**"，
+于是**新建了一个 `dsh-dashboard.service`** ⇒ 它与既有服务**抢 8008** ⇒ **崩溃循环**（`status=1`）。
+
+**真相**：线上**一直有** systemd 守护，单元名是 **`dashboard.service`**
+（`ExecStart=/usr/local/bin/node /opt/dashboard/server.js 8008`、`Restart=always`、`enabled`）；
+**systemd 服务的主进程本来就以 `PPID=1` 呈现** —— 我把"正常现象"读成了"没守护"。
+⇒ 立即 `stop/disable/rm` 掉我加的重复单元（已验证单元文件不存在、服务列表只剩 `dashboard.service`），
+并用**既有的** `dashboard.service` 完成发布。**教训**：查守护要按"**service 列表**"查（`systemctl list-units`），
+不能按**猜的单元名**查、更不能把 `PPID=1` 当证据。
+
+### 四、顺带查清的两件"看着像故障、实际不是"
+
+- **`/dashboard.css` 匿名 401**：`auth_core.PUBLIC` 白名单只收登录页所需（`/auth.css`、`/pw_policy.js`、
+  `/auth_app.js`、`/event_delegate.js`、`/sw.js`、`/manifest.webmanifest`、`/favicon.ico` + **`/icons/` 整段**）
+  ⇒ 看板资源**要求登录是有意设计**。我一度说"新访客会拿到没样式的登录页"，**撤回**；
+- ⇒ 也顺带证明**favicon 那条修复在外网真生效**：三页现在声明 `/icons/icon-192.png`，而 `/icons/` **在白名单里、匿名 200**。
+
+### 五、报告的两点
+
+- 机器 **1.8G 物理内存**，而 `dashboard.service` 的 `ExecStart` **不带**堆上限（`systemctl show` 里那串
+  `--max-old-space-size=8192` 是**运行态残留**，单元文件里没有）⇒ 若按运行态理解成"8192 堆"，对 1.8G 机器是**误导性配置**。
+  ⚠ **我没有改它**（1.8G 上任何堆上限都偏大；要不要加一条 `--max-old-space-size=512` 属你们的决策）；
+- 旧包与旧目录都留证（`/opt/dashboard-deploy.zip.old-20261002`、`/opt/dashboard-backup-20261004-181740`），
+  回滚 = 恢复备份目录 + `systemctl restart dashboard`。
+
+**门禁**：本地 `npm run check` **exit 0** · 线上外网 4 条 URL **全 200** · 线上 `CACHE` = 本地 `dsh-shell-v99`。
+
+---
+
+## 【发布·续】2026-10-04 · 发布**收尾时连撞三处门禁**，其中一处是**真缺陷**（棘轮写到上限就失效）
+
+发布完成后照规矩跑 `npm run check`，红了。**三处，逐个查清**：
+
+### 一、`AGENTS.md` 的工作树数字漂了（**真漂移，我造成的**）
+
+`约束门 ⓐ` 报：写 **166 MB**，实测 **176 MB**（超容差 ±2）。根因是**我在本地重打了部署包**
+（`dist/dashboard-deploy.zip` 13.17 MB）⇒ 工作树变大。⇒ 量准后对齐实测
+（`node scripts/ws_size.js` ⇒ **1029 个文件 / 176.24 MB**）：`1021→1029`、`166→176`。
+
+### 二、★ **v100 让三条断言静默失效**（真缺陷：棘轮写到上限）
+
+`AGENTS.md` 在 SHELL 里 ⇒ 升 CACHE 到 **v100** ⇒ 立刻红了三条：
+
+```
+test_cyq.js:561     /dsh-shell-v(2[3-9]|[3-9][0-9])/     ← 只认 23–99
+test_futures.js:317 /dsh-shell-v(1[7-9]|[2-9][0-9])/     ← 只认 17–99
+test_picks.js:1055  /dsh-shell-v(1[8-9]|[2-9][0-9])/     ← 只认 18–99
+```
+
+**v100 直接漏出去** ⇒ 这三条"必须 bump"的守卫**在 v99 之后就不再守任何东西**了。已修成
+`\d{3,}` 明确接住三位数（二位段保留原带宽），并**验了反空转**（`dsh-shell-v3` 仍不误过）。
+
+### 三、行数棘轮拦住了我（**正确行为**）
+
+我给 `test_futures.js` / `test_picks.js` 各加了 3 行注释 ⇒ `+6 > 容差 5` ⇒ 被拒。
+⇒ 压到 1 行仍超 1 行 ⇒ **彻底撤掉那两处注释**，把理由留在本节（`test_cyq.js` 有 6 行余量，注释保留）。
+
+### 四、收尾状态
+
+- 本地：`npm run check` **exit 0**（`test_cyq` **198 项** / `test_futures` **113 项** 全过、lint 6 条全绿）；
+- 线上：`dashboard.service` **active + enabled**、外网 4 条 URL **全 200**、`CACHE` = **`dsh-shell-v99`**
+  （⚠ 与本地的 v100 **只差 `AGENTS.md` 一个文档壳文件**，不影响功能；要完全一致得再发一次包）。
+
+**门禁**：本地 **exit 0**；线上外网 **全 200**。

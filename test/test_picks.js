@@ -1052,7 +1052,7 @@ if (want("10. 登记一致性（漏一处会让守卫静默失效）")) {
   chk("test_dashboard 部署懒加载可达性列表含 picks_data.js", /"\/picks_data\.js"/.test(tst));
   chk("test_dashboard 数据新鲜度列表含 picks_data.js", /const fresh = \[[^\]]*"picks_data\.js"/.test(tst));
   chk("test_split_modules SPLIT 正则已覆盖 picks_view", /picks_view/.test(tsm));
-  chk("sw.js 缓存版本已提升（壳文件变了必须 bump）", /dsh-shell-v(1[8-9]|[2-9][0-9])/.test(sw));
+  chk("sw.js 缓存版本已提升（壳文件变了必须 bump）", /dsh-shell-v(\d{3,}|1[8-9]|[2-9][0-9])/.test(sw));
   chk("SW 壳缓存没有把 picks_data.js 也放进去（它是每日数据，必须 network-first）",
     !/"\.\/picks_data\.js"/.test((sw.match(/const SHELL = \[([\s\S]*?)\];/) || [])[1] || ""));
   /* ★ P2 #9：接线有两种守法 —— 内联 `onclick="openModal('pkMask');loadPicks(false,'short')"`

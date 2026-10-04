@@ -1,7 +1,7 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v99";   /* ★ 2026-10-04（v99）：`mobile.css` 补 **`.card .mi b.warnc{color:var(--warn)}`** —— `.up`/`.down` 都有按 `.mi` 收紧的规则、只有 `.warnc` 漏了，于是个股详情的「获利盘」落回 `.card .mi b{color:#dbe4ee}` ⇒ 警示色**一直是正文色**（实测 `rgb(219,228,238)`，修后 `rgb(210,153,34)` = `--warn`）。⚠ 裸 `.warnc{}` **不生效**（0,1,0 < `.card .mi b` 的 0,1,2 —— 已实测一次）；⚠ 并列的 v98 删掉了 `cyq_view.js` 里那条**全局** `.warnc` 注入（全仓唯一"注入覆盖样式表"的陷阱）。⚠ 顺序：CACHE 先升，再跑 `node scripts/constraints.js --update` 同步壳指纹基线。v88–v98 的说明见 git 历史 */
+const CACHE = "dsh-shell-v100";   /* ★ 2026-10-04（v100）：只改文档壳 —— `AGENTS.md` 的工作树数字对齐实测（1021→1029 文件 / 166→176 MB；来历：本地重打部署包让 `dist/` 增大，约束门按 ±2 容差如实报红）。无前端行为变化，但 `AGENTS.md` 在 SHELL 里，按门禁必须升版本。v99 的说明见 git 历史 */
 /* 壳文件：首屏秒开 + 弱网可用（均为同源静态资源）
  *
  * 为什么 presets.js / daily_bars.js 等数据文件仍留在壳里（曾计划移出，评估后否决）：
