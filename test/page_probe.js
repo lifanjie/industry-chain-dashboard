@@ -111,14 +111,29 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
     /* ★ 布局类读数（2026-10-04）：`innerWidth` 与"是否有横向溢出"—— 后者是**手机视口才会暴露**的
      *   那类 CSS 问题（桌面 1920 宽下永远不出现）。`overflow` > 0 通常意味着某元素撑破了视口。 */
     layout: await ev("JSON.stringify({w: innerWidth, h: innerHeight, doc: document.documentElement.scrollWidth, overflow: document.documentElement.scrollWidth - innerWidth})"),
-    /* ★ 2026-10-04 修正（第一版**误导**）：判"有没有溢出"不能只看 `scrollWidth`，也不能列出
-     *   "比视口宽的元素" —— 实测桌面页 320px 下有 **2370 个**元素比视口宽，绝大多数在
-     *   `#chips`（`overflow-x:auto`）里被裁剪、**不**让页面出滚动条。
-     *   ⚠ **但 `scrollTo` 这一招也有它的盲区**（2026-10-04 实测）：给它加 `html{overflow-x:hidden}` 后
-     *   **这个读数仍是 28**（`scrollTo` 能把偏移设上、只是没有可见内容跟着动）⇒
-     *   本读数**分不清"用户真能滚"与"内容被裁剪"**。当判据用时要记住这一点，
-     *   或改看 `scrollWidth > clientWidth`（那量的是"有没有内容溢出"，同样不是"用户能不能滚"）。 */
-    canScrollX: await ev("(function(){ var before = window.scrollX; window.scrollTo(99999, 0); var max = window.scrollX; window.scrollTo(before, window.scrollY); return max; })()"),
+    /* ★ 2026-10-04（第 3 版，**这版可靠**）：判"用户能不能真的横向滚"。
+     *   踩过的两个坑：
+     *     ① 看 `scrollWidth` / 列"比视口宽的元素" ⇒ 桌面页 320px 下有 **2370 个**元素比视口宽，
+     *        绝大多数在 `#chips`（`overflow-x:auto`）里被裁剪、**不**让页面出滚动条；
+     *     ② 看 `scrollTo(99999)` 后的 `scrollX` ⇒ 给根元素加 `overflow-x:hidden` 之后**它仍非零**
+     *        （偏移设得上、只是没有可见内容跟着动）⇒ **分不清"真能滚"与"被裁剪"**。
+     *   ⇒ 终版用**决定性**的量法：把 `scrollLeft` 设到极大，看**可见元素的 `getBoundingClientRect().left`
+     *     有没有真的变**。变了 = 有可滚内容（用户能平移）；纹丝不动 = 偏移是空的。
+     *   实测（桌面页）：320px ⇒ −28（真的移了）、340px ⇒ −8（真的移了）、360px ⇒ 不动、无溢出。 */
+    scrollMetrics: await ev(`(function(){
+      try {
+        var de = document.documentElement, b = document.body;
+        var probes = [document.querySelector('header'), document.querySelector('.wrap'), document.querySelector('.tablebox')].filter(Boolean);
+        var before = probes.map(function (e) { return Math.round(e.getBoundingClientRect().left); });
+        de.scrollLeft = 99999; b.scrollLeft = 99999;
+        var after = probes.map(function (e) { return Math.round(e.getBoundingClientRect().left); });
+        var moved = before.some(function (v, i) { return v !== after[i]; });
+        var out = { hasOverflow: de.scrollWidth > de.clientWidth, delta: de.scrollWidth - de.clientWidth,
+          forcedScrollX: window.scrollX, userCanPan: moved };
+        de.scrollLeft = 0; b.scrollLeft = 0;
+        return JSON.stringify(out);
+      } catch (e) { return JSON.stringify({ err: e.message }); }
+    })()`),
     healthCmp: await ev(`(async function(){
       try {
         if (!window.SnapHealth || !SnapHealth.assess) return '无 SnapHealth';
@@ -162,7 +177,7 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
     console.log("健康盒 = " + JSON.stringify(dom.healthText) + " ｜ 两端判定 = " + dom.healthCmp);
     if (dom.sigBarText) console.log("信号条 = " + JSON.stringify(dom.sigBarText));
     console.log("大盘状态灯 = " + JSON.stringify(dom.mktText));
-    console.log("视口/布局 = " + dom.layout + " ｜ 可横向滚动 " + dom.canScrollX + "px（⚠ 含「被裁剪」的情形，见源码注）" + (MOBILE_VP ? "（--mobile 390x844 DPR3 移动 UA）" : ""));
+    console.log("视口/布局 = " + dom.layout + " ｜ 横向：" + dom.scrollMetrics + (MOBILE_VP ? "（--mobile 390x844 DPR3 移动 UA）" : ""));
     console.log(bad.length ? "✗ 不合格：" + bad.join("；") : "✓ 通过");
   }
   ws.close(); try { chrome.kill(); } catch (e) { }
