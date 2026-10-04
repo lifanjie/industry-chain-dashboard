@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-04T05:00:27",
-  "reason": "N426：手机信号条文案改为正确指引（手机无加载对比包入口）+ CACHE v95→v96",
+  "updatedAt": "2026-10-04T06:36:34",
+  "reason": "N431 登记新套件断言站点",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -68,6 +68,7 @@
     "checkCmds": [
       "node test/test_dashboard.js",
       "node test/test_coverage_ratio.js",
+      "node test/test_api_routes.js",
       "node test/test_backtest.js",
       "node test/test_dashboard_modules.js",
       "node test/test_freshness_guard.js",
@@ -125,6 +126,7 @@
     "testAllCmds": [
       "node test/test_dashboard.js",
       "node test/test_coverage_ratio.js",
+      "node test/test_api_routes.js",
       "node test/test_backtest.js",
       "node test/test_push_ui.js",
       "node test/test_sectors_verify.js",
@@ -173,6 +175,7 @@
     ],
     "lintRules": 6,
     "asserts": {
+      "_api_routes.js": 0,
       "_coverage_ratio.js": 0,
       "_frontend_source.js": 0,
       "_loop_fixtures.js": 0,
@@ -180,6 +183,7 @@
       "page_probe.js": 0,
       "test_ai.js": 99,
       "test_alerts_side.js": 66,
+      "test_api_routes.js": 5,
       "test_archive_park.js": 60,
       "test_auth.js": 125,
       "test_backtest.js": 38,
