@@ -155,6 +155,11 @@
   .card .mi b{color:#dbe4ee; font-weight:600; margin-left:2px;}
   .card .mi b.up{color:var(--up);}
   .card .mi b.down{color:var(--down);}
+  /* ★ 2026-10-04：`.up` / `.down` 都有一条按 .mi 收紧的规则，**`.warnc` 却漏了** ⇒ 个股详情的
+   *   「获利盘」（`mobile_app.js` 的 `mi()` 会挂 `class="warnc"`）落回上面那条 `b{color:#dbe4ee}`
+   *   ⇒ 警示色**一直是正文色**（实测计算值 `rgb(219,228,238)`，而 `--warn` 是 `#d29922`）。
+   *   ⚠ 光加一条裸 `.warnc{}` **不生效**：`.card .mi b`（0,1,2）比 `.warnc`（0,1,0）更具体 —— 已实测。 */
+  .card .mi b.warnc{color:var(--warn);}
   .card .r4{display:flex; align-items:center; margin-top:7px; gap:8px; font-size:calc(11.5px * var(--fs));}
   .card .flow{font-weight:700;}
   .card .spark{margin-left:auto; display:flex; align-items:center; gap:2px;}

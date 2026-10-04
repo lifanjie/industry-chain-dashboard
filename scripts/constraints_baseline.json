@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-04T07:48:51",
-  "reason": "N435：v97 基线是在 mobile.css 那版上记的；回退后升 v98 重新同步壳指纹",
+  "updatedAt": "2026-10-04T08:07:04",
+  "reason": "N436：mobile.css 修好手机端 .warnc（改 .card .mi b.warnc）；CACHE v98→v99",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v98",
-    "digest": "f73faa165933",
+    "cache": "dsh-shell-v99",
+    "digest": "f0554131cc6e",
     "count": 45,
     "unresolved": [
       "m"
@@ -29,7 +29,7 @@
       "mobile.html": "981fe1a47e4e",
       "storage_dashboard.html": "8766f6dfcdb7",
       "dashboard.css": "e6a81bd89a33",
-      "mobile.css": "3aeaa34ed056",
+      "mobile.css": "0f2b54e378ed",
       "auth.css": "fe9f99f81ffb",
       "ui_core.js": "77a0a2151892",
       "news_feed_view.js": "c3eb285fe46c",
