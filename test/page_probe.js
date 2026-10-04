@@ -114,7 +114,10 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
     /* ★ 2026-10-04 修正（第一版**误导**）：判"有没有溢出"不能只看 `scrollWidth`，也不能列出
      *   "比视口宽的元素" —— 实测桌面页 320px 下有 **2370 个**元素比视口宽，绝大多数在
      *   `#chips`（`overflow-x:auto`）里被裁剪、**不**让页面出滚动条。
-     *   可靠判据是**页面能不能真的横向滚**：`scrollTo(极大值)` 后看 `scrollX`。 */
+     *   ⚠ **但 `scrollTo` 这一招也有它的盲区**（2026-10-04 实测）：给它加 `html{overflow-x:hidden}` 后
+     *   **这个读数仍是 28**（`scrollTo` 能把偏移设上、只是没有可见内容跟着动）⇒
+     *   本读数**分不清"用户真能滚"与"内容被裁剪"**。当判据用时要记住这一点，
+     *   或改看 `scrollWidth > clientWidth`（那量的是"有没有内容溢出"，同样不是"用户能不能滚"）。 */
     canScrollX: await ev("(function(){ var before = window.scrollX; window.scrollTo(99999, 0); var max = window.scrollX; window.scrollTo(before, window.scrollY); return max; })()"),
     healthCmp: await ev(`(async function(){
       try {
@@ -159,7 +162,7 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
     console.log("健康盒 = " + JSON.stringify(dom.healthText) + " ｜ 两端判定 = " + dom.healthCmp);
     if (dom.sigBarText) console.log("信号条 = " + JSON.stringify(dom.sigBarText));
     console.log("大盘状态灯 = " + JSON.stringify(dom.mktText));
-    console.log("视口/布局 = " + dom.layout + " ｜ 可横向滚动 " + dom.canScrollX + "px" + (MOBILE_VP ? "（--mobile 390x844 DPR3 移动 UA）" : ""));
+    console.log("视口/布局 = " + dom.layout + " ｜ 可横向滚动 " + dom.canScrollX + "px（⚠ 含「被裁剪」的情形，见源码注）" + (MOBILE_VP ? "（--mobile 390x844 DPR3 移动 UA）" : ""));
     console.log(bad.length ? "✗ 不合格：" + bad.join("；") : "✓ 通过");
   }
   ws.close(); try { chrome.kill(); } catch (e) { }
