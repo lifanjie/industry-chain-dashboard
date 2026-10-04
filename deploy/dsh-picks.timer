@@ -1,6 +1,8 @@
 [Unit]
 Description=产业链看板 · 每天 03:10 跑重步骤（picks + leftside）
-Documentation=file:/opt/dashboard/docs/上线发布清单.md
+# 相关文档（写成注释而不是 `Documentation=`：中文路径在 systemd 里会被判 "Invalid URL"，
+# 每次启动都往 journal 多写一行噪音 —— 而 journal 是本单元唯一的验证通道）：
+#   docs/上线发布清单.md（发布流程）· docs/picks内存优化策略.md（这一步的内存定档与判据）
 
 # 为什么放在 **03:10**（低峰时段）而不是收盘后（15:30）：
 #   picks 实测要 3.2GB，本机 4GB 只勉强装下 ⇒ 跑的那几分钟 `available` 会掉到几十 MB、
@@ -8,6 +10,8 @@ Documentation=file:/opt/dashboard/docs/上线发布清单.md
 #   放在 03:10（无人访问、且当天数据已齐）⇒ 颠簸代价可接受。**这是有意的取舍，不是遗忘。**
 #
 # ⚠ 幂等：`close_chain` 的每一步自带守卫（当天已生成/已写入就 SKIPPED）⇒ 多跑一次无害。
+#   ★ 但正因为这些守卫**在 03:10 也会命中**（"本地 <15:05 ⇒ 未到收盘时间"），本单元的 ExecStart
+#     必须带 `--refetch` 才真的会跑 —— 见 dsh-picks.service 里的说明与 test_chain_skip ⑥⑦⑧。
 # ⚠ 与常驻服务不冲突：服务侧已用 `CHAIN_SKIP=picks,leftside` 把这两步排除（见 dashboard.service 的 drop-in）。
 
 [Timer]

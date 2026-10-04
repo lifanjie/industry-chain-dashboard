@@ -1165,5 +1165,17 @@ scp 上去、`cp -a` 一份源码树与数据副本，`DSH_DATA_DIR` 指过去�
 | 代码生效 | `grep -c 'f1: null, f2: null' /opt/dashboard/src/core/picks_engine.js` ⇒ **1** |
 | 单元 | `ExecStart=… --max-old-space-size=4096 … --only=picks,leftside --refetch` · `TimeoutStartSec=3600` |
 | 服务 | `is-active=active` · 本机 `HTTP=302` · `NRestarts=0` · 重启于 02:06:57 |
+| ★★ **真跑（端到端）** | 02:07 手动触发本单元：`[1/2] picks OK 2047.6s → picks_data.js/picks_log.json/side_recent.json` · `[2/2] leftside OK 53.9s` · **`成功 2 / 跳过 0 / 失败 0，共 2101.5s`** · `Succeeded` · `picks_data.js` 223KB / mtime 02:41:21 |
+
+⇒ **这一步在生产上第一次真正产出了**（此前 `picks_data.js` 从 2026-10-04 20:37 起就没动过，
+而那次还是解压覆盖过的开发机副本）。`TimeoutStartSec` 于是按实测收紧到 **3000**（2101.5s × 1.43）。
+
+### 六、遗留（小但记着）
+
+- `Documentation=file:/opt/dashboard/docs/上线发布清单.md` 每次启动都往 journal 写一行
+  `Invalid URL, ignoring`（systemd 不接受带中文的 `file:` URL）⇒ 已改成注释里的文档指引，
+  省掉那行噪音（journal 是本单元唯一的验证通道）。
+- **03:10 的定时器会再跑一次**（`--refetch` 每晚都会重算）—— 这是设计意图，不是重复劳动；
+  本次手动那跑只是为了让"能不能产出"当天就有答案。
 
 **门禁**：`npm run check` exit 0 · 未 push / 未 reset --hard。

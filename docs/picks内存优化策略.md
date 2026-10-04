@@ -277,9 +277,22 @@ node test/test_chain_skip.js          # 实测 8 项全过；把 --refetch 删�
 | 参数 | 值 | 依据 |
 |---|---|---|
 | `--max-old-space-size` | **4096** | 生产隔离实测：3072 → **134 OOM @3.9GB / 769s**；4096 → **退出码 0 / 峰值 5.22GB / 2099s** |
-| `TimeoutStartSec` | **3600** | 实测 2099s（35 分钟），留 ~1.7× 余量；旧值 1200 **不够**（跑不到一半就被杀） |
+| `TimeoutStartSec` | **3000** | ★ **生产真跑实测**（2026-10-05 02:07 手动触发）：`[1/2] picks OK 2047.6s` + `[2/2] leftside OK 53.9s` = **2101.5s**，3000 是 **1.43×** 余量 |
+| `--refetch` | **必须有** | 见 6.1；实测那一跑是 `成功 2 / 跳过 0 / 失败 0`（不带它就会是"跳过 2"） |
 | `CHAIN_SKIP` | 保留 `picks,leftside` | 常驻服务只需几百 MB，这一步要 ~5GB 峰值 |
 | `Restart` | `no` | 重试只会叠加内存压力 |
+
+**真跑交付物留证**（这就是"跑通了"的硬证据）：
+
+```
+Oct 05 02:41:21  dsh-picks[10312]: [1/2] picks      OK  2047.6s  → picks_data.js, picks_log.json, side_recent.json
+Oct 05 02:42:15  dsh-picks[10312]: [2/2] leftside   OK    53.9s  → leftside_watch.json
+Oct 05 02:42:15  dsh-picks[10312]: 收盘链完成：成功 2 / 跳过 0 / 失败 0，共 2101.5s
+Oct 05 02:42:15  systemd[1]: dsh-picks.service: Succeeded.
+```
+
+`picks_data.js` 223KB / mtime 02:41:21（此前**从 2026-10-04 20:37 起就没变过**）；服务 `NRestarts=0`。
+⚠ 面板逐日增长 ⇒ 墙钟会缓慢上抬：journalctl 里某天 **>2500s** 就该再抬 `TimeoutStartSec`。
 
 ### 6.3 上线后的判据（**不是"服务起来了"**）
 
