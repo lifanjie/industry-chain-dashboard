@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-03T22:12:25",
-  "reason": "N406：登记新套件 test_loop_ledger_daykey.js（4 项）；环路守卫 13→14 套（两处文档已同步）；同步 worktree 1021 / requires 301-550",
+  "updatedAt": "2026-10-04T02:04:02",
+  "reason": "N417：新增 test_coverage_ratio.js（3 项）与 test/_coverage_ratio.js，把覆盖比例三处一致性钉成常驻判据；test_dashboard.js 留在长度棘轮内（3150/3150），不抬基线",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -67,6 +67,7 @@
   "gates": {
     "checkCmds": [
       "node test/test_dashboard.js",
+      "node test/test_coverage_ratio.js",
       "node test/test_backtest.js",
       "node test/test_dashboard_modules.js",
       "node test/test_freshness_guard.js",
@@ -123,6 +124,7 @@
     ],
     "testAllCmds": [
       "node test/test_dashboard.js",
+      "node test/test_coverage_ratio.js",
       "node test/test_backtest.js",
       "node test/test_push_ui.js",
       "node test/test_sectors_verify.js",
@@ -171,6 +173,7 @@
     ],
     "lintRules": 6,
     "asserts": {
+      "_coverage_ratio.js": 0,
       "_frontend_source.js": 0,
       "_loop_fixtures.js": 0,
       "test_ai.js": 99,
@@ -181,6 +184,7 @@
       "test_badge_clock.js": 124,
       "test_boot_timers.js": 17,
       "test_constraints.js": 106,
+      "test_coverage_ratio.js": 4,
       "test_cyq.js": 223,
       "test_dashboard.js": 577,
       "test_dashboard_modules.js": 72,
@@ -214,8 +218,8 @@
       "test_picks_split.js": 6,
       "test_positions_http.js": 22,
       "test_positions_store.js": 75,
-      "test_presets_integrity.js": 28,
-      "test_prev_data_read.js": 9,
+      "test_presets_integrity.js": 40,
+      "test_prev_data_read.js": 11,
       "test_push_news.js": 48,
       "test_push_ui.js": 5,
       "test_render_diff.js": 43,
