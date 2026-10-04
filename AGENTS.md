@@ -467,5 +467,6 @@ node tools/dev/_perf_picks.js --fast          # 只量便宜项（约 1 分钟�
     ⚠ 这三条的**细则**（实测数字、端到端守卫在哪、`--list-park` 是唯一真相源）2026-10-03 已搬到
     **`docs/roadmap瘦身方案.md` §8**（本页只留"什么时候该跑哪条命令"；动归档前先读那一节）。
 `docs/roadmap/` 是**归档区**：里面的内容不要再改（要改就改主文件的新节；**分片是搬家，不是改写**）。
-同类：`docs/deploy.md` 147KB、`docs/methodology.md` 100KB。
+同类：`docs/deploy.md`、`docs/methodology.md`。
+**发布上线前先读 `docs/上线发布清单.md`**（五步流程 + 四个致命坑 + OOM 定标 + 回滚）。
 写完改动后：在 `docs/roadmap.md` 追加本轮小节（含实测数字），必要时同步 `docs/deploy.md` 的变更清单。
