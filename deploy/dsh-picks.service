@@ -17,13 +17,21 @@ WorkingDirectory=/opt/dashboard
 Environment=NODE_ENV=production
 # 与常驻服务同一份数据根（默认即 /opt/dashboard/data；此处显式写出，便于将来换根）
 Environment=DSH_DATA_DIR=/opt/dashboard/data
-# 堆上限 4096：本步骤单独跑时整机基本全给它（服务常驻仅约 200MB）；--expose-gc 让它主动回收
-ExecStart=/usr/local/bin/node --expose-gc --max-old-space-size=4096 src/server/close_chain.js --only=picks,leftside
+# 堆上限：生产实况是 **3072**（与本文件此前写的 4096 不一致，以生产为准，2026-10-05 核实）。
+#   ⚠ 修掉行对象 dictionary mode 之后实测：开发机(node25) 3072 能跑完；**生产(node22) 3072 仍 OOM**
+#     ⇒ 真正的档位待生产隔离实测定（见"★ 定档"一节）。
+ExecStart=/usr/local/bin/node --expose-gc --max-old-space-size=3072 src/server/close_chain.js --only=picks,leftside --refetch
+
+# ★★ `--refetch` 不是可选的（2026-10-05 抓到的真缺陷，判据在 test/test_chain_skip.js ⑥⑦⑧）：
+#   `picks`/`leftside` 两个 refresh 的守卫都是 `if (!o.force) { if (本地时 < 15:05) return "未到收盘时间" }`，
+#   而本单元的定时器定在 **03:10** ⇒ 不带 `--refetch` 时那一跑**每晚自报「跳过 2 步」并退出 0**：
+#   systemd 记成功、`picks_data.js` 永不更新 —— "失败被记成了幂等跳过"。
 
 # 失败要让日志里看得见，但不要拖着重试（下一步会重新算；重试只会叠加内存压力）
 Restart=no
-# 单次最多 20 分钟（正常 <6 分钟）；超时即放弃并留日志
-TimeoutStartSec=1200
+# 单次上限 60 分钟（先给足；真值由生产 **journalctl -u dsh-picks** 的墙钟定档后收紧）。
+#   ⚠ 旧值 1200s 已确认不够：修好的版本在生产 3072 上 769s 才 OOM，成功的跑只会更长。
+TimeoutStartSec=3600
 # 让 journald 能定位是哪一档跑出来的（配合下方的 Environment 覆写单元）
 SyslogIdentifier=dsh-picks
 

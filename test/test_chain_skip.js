@@ -9,12 +9,16 @@
  *   尤其**反例**：key 写错时必须**报错**，绝不许静默忽略（静默忽略 = 等于没跳 =
  *   服务照常跑重内存步骤，正是要避免的那件事）。
  *
- * 判据（四条，③ 是反例、④ 防回归）：
+ * 判据（八条，③⑦ 是反例、④ 防回归、⑥⑦⑧ 钉"挪出去之后那一步真能跑起来"）：
  *   ① 不设 `CHAIN_SKIP` ⇒ 13 步全在（含 picks/leftside）；
  *   ② `CHAIN_SKIP=picks,leftside` ⇒ 11 步，且这两步确实被剔除；
  *   ③ ★ **反例**：`CHAIN_SKIP=nope` ⇒ **抛错**（消息里点名未知步骤与可用步骤）；
- *   ④ 防回归：原有的 `--skip=alerts`（CLI 参数）仍然生效 ⇒ 12 步、无 alerts。
- * 零数据依赖（只 require 模块 + 调 `selectKeys`，不跑链、不读 data/）⇒ 三态一致。
+ *   ④ 防回归：原有的 `--skip=alerts`（CLI 参数）仍然生效 ⇒ 12 步、无 alerts；
+ *   ⑤⑥ ★ **2026-10-05 补的真缺陷**：timer 定在 03:10，而两个 refresh 都有"本地 <15:05 ⇒ 未到收盘时间"
+ *      的守卫、单元 ExecStart 又没带 `--refetch` ⇒ 那一跑每晚"跳过 2 步 / 退出 0"、产物永不更新；
+ *   ⑦ ★ **反例**：带 `--refetch`(force) 必须**不再**是那句原因（证明守卫能按掉）；
+ *   ⑧ 单元/定时器文件必须与 ⑥⑦ 一致（ExecStart 两者都有、OnCalendar 早于 15:05、TimeoutStartSec ≥1800）。
+ * 零数据依赖（require 模块 + `selectKeys` + 用**空临时目录**跑守卫）⇒ 三态一致。
  * ==========================================================================*/
 "use strict";
 const path = require("path");
@@ -62,5 +66,53 @@ chk("⑤ 防回归：原有的 `--skip=alerts` 仍然生效 ⇒ 12 步、无 ale
   e2.length === 12 && e2.indexOf("alerts") < 0,
   e2.length + " 步（含 alerts=" + (e2.indexOf("alerts") >= 0) + "）");
 
-console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项：前提 1 · 默认 1 · 跳过 1 · 反例 1 · 防回归 1）"));
+/* ── ⑥⑦⑧ ★ 2026-10-05 补：**"跳过"挪出去之后，那一步到底能不能真的跑起来** ─────────────
+ * 真缺陷：`dsh-picks.timer` 定在 **03:10**，而 `picks` / `leftside` 两个 refresh 的守卫都是
+ *   `if (!o.force) { if (本地时 < 15:05) return {saved:false, reason:"未到收盘时间"} }`，
+ *   单元文件的 ExecStart 又**没有** `--refetch` ⇒ 那一跑每晚都自报「跳过 2 步 / 成功 0 / 失败 0」
+ *   ⇒ **退出码 0**，systemd 记成功、`picks_data.js` 永不更新。**失败被记成了幂等跳过**，
+ *   这正是本仓最忌讳的形态（"失败必须是失败"）。三条一起才成立，所以三条一起钉：
+ *   ⑥ 守卫真的会在 03:10 挡住这两步（**时钟注入**，不看代码字面）；
+ *   ⑦ ★ 反例：同一条命令带 `--refetch`(force) 就**不再是**这个原因 ⇒ 证明这道守卫能被按掉；
+ *   ⑧ 单元/定时器文件必须与上面两条一致（ExecStart 带 `--refetch`、OnCalendar 早于 15:05）。
+ * ⚠ 用**空临时目录**当数据根：force 那条会走到 buildCtx 才失败 ⇒ **不读真数据、零数据依赖**。 */
+const os = require("os"), fs = require("fs");
+const PC = require(path.join(DIR, "src", "core", "picks_core.js"));
+const LS = require(path.join(DIR, "src", "core", "leftside_core.js"));
+const EMPTY = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-chain-skip-"));
+const RealDate = Date;
+const atClock = (h, m) => {           /* 只改"无参 new Date()"，静态方法照旧 */
+  function F(...a) { const d = a.length ? new RealDate(...a) : new RealDate(); if (!a.length) d.setHours(h, m, 0, 0); return d; }
+  F.prototype = RealDate.prototype; F.now = RealDate.now; F.parse = RealDate.parse; F.UTC = RealDate.UTC;
+  global.Date = F;
+};
+let rp, rl, fp, fl;
+try {
+  atClock(3, 10);
+  rp = PC.refresh(EMPTY, {});
+  rl = LS.refresh(EMPTY, { buildCtx: PC.buildCtx, panelDays: PC.panelDays });
+  fp = PC.refresh(EMPTY, { force: true });
+  fl = LS.refresh(EMPTY, { force: true, buildCtx: PC.buildCtx, panelDays: PC.panelDays });
+} finally { global.Date = RealDate; fs.rmSync(EMPTY, { recursive: true, force: true }); }
+
+chk("⑥ ★ 03:10（timer 的时刻）picks 与 leftside **都会被守卫挡住**（各自自报同一句原因）",
+  rp.reason === "未到收盘时间" && rl.reason === "未到收盘时间",
+  "picks=" + JSON.stringify(rp.reason) + " · leftside=" + JSON.stringify(rl.reason));
+
+chk("⑦ ★ 反例：同一条命令带 `--refetch`(force) 就**不再是**『未到收盘时间』⇒ 这道守卫真能按掉",
+  rp.reason === "未到收盘时间" && fp.reason !== "未到收盘时间" &&
+  rl.reason === "未到收盘时间" && fl.reason !== "未到收盘时间",
+  "force 后 picks=" + JSON.stringify(String(fp.reason).slice(0, 46)));
+
+const svc = fs.readFileSync(path.join(DIR, "deploy", "dsh-picks.service"), "utf8");
+const tmr = fs.readFileSync(path.join(DIR, "deploy", "dsh-picks.timer"), "utf8");
+const exec = ((svc.match(/^ExecStart=(.*)$/m) || [])[1] || "").trim();
+const cal = ((tmr.match(/^OnCalendar=\S*\s+(\d{1,2}):(\d{2})/m) || []).slice(1));
+const calH = cal.length ? parseInt(cal[0], 10) : NaN;
+const toSec = parseInt(((svc.match(/^TimeoutStartSec=(\d+)/m) || [])[1] || "0"), 10);
+chk("⑧ ★ 单元必须与 ⑥⑦ 一致：ExecStart 带 `--only=picks,leftside` **和** `--refetch`，且定时器早于 15:05",
+  /--only=picks,leftside/.test(exec) && /--refetch/.test(exec) && calH < 15 && toSec >= 1800,
+  "OnCalendar 时=" + calH + "（<15 才是低峰窗口）· TimeoutStartSec=" + toSec + " · exec 尾=" + exec.slice(-60));
+
+console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项：前提 1 · 默认 1 · 跳过 1 · 反例 1 · 防回归 1 · 守卫 2 · 单元 1）"));
 process.exit(fail ? 1 : 0);

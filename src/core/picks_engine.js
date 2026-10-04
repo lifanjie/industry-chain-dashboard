@@ -515,6 +515,14 @@ function panelDays(ctx, opts) {
          * 行映射改由 `formulas_ext.rowOf` 按**已登记的表**生成（只映射登记键 ⇒ 调试字段不会渗进 IC 面；
          * 未取到的键仍存在且为 undefined，与旧写法逐字同一形状）。 */
         ...Factors.rowOf(m.extra, Factors.ALL_KEYS),
+        /* ★★ 内存（判据与实测见 docs/picks内存优化策略.md）：f/fo/e/r 四族键必须**先在字面量里占位** ——
+         *   事后用 `r["f"+h]=…` 这类**计算键**加字段会把整行推进 dictionary mode（一份面板 1543MB→602MB）。 */
+        f1: null, f2: null, f3: null, f5: null, f10: null, f20: null,
+        fo1: null, fo2: null, fo3: null, fo5: null, fo10: null, fo20: null,
+        e1: null, e2: null, e3: null, e5: null, e10: null, e20: null,
+        r1: null, r2: null, r3: null, r5: null, r10: null, r20: null,
+        entryOpen: null, entryBlocked: null, xg: null, xn: null, xd: null, xw: null,
+        xdef: null, scoreRank: 0,
         prev20: (i >= 20 && c[i - 20] > 0) ? (c[i] / c[i - 20] - 1) * 100 : null };
       hs.forEach(h => { if (i + h <= c.length - 1 && c[i] > 0) r["f" + h] = (c[i + h] / c[i] - 1) * 100; });
       /* 次日开盘入场：这是短线真正拿得到的价格。与上面的"收盘价入场"并列输出，
