@@ -604,6 +604,28 @@ function audit() {
   const risky = ["users.json", "sessions.json", "positions.json", "memo.json", "vapid_keys.json"].filter(f => NEVER.indexOf(f) < 0);
   if (risky.length) problems.push("隐私文件未被排除：" + risky.join(", "));
 
+  /* 5. ★★ 解压命令必须排除 data/（2026-10-05 抓到的**数据回退**缺陷）
+   *    这个包**确实带 data/**（`BACKEND_DATA`/`DATA` 里全是生成物：`picks_data.js` / `picks_log.json` /
+   *    `daily_bars_long.js` / `history/`/`sentiment/`/`cross/`/`news/` 存档…）。而
+   *    `docs/上线发布清单.md` 原来一边写着"它**也排除 data/**、解压不会覆盖生产数据"，一边在步骤 3
+   *    给的是**不带 `-x 'data/*'`** 的 `unzip` ⇒ 照做会把**生产账本与日线历史**换成开发机的副本。
+   *    ⚠ 实测证据（不是推测）：2026-10-04 那次发布之后，生产的 `picks_log.json` / `picks_data.js` /
+   *    `walkforward.json` 的 mtime 正好停在**解压时刻 20:37**，而 `daily_bars.js` 是 21:12
+   *    （服务随后自己重算过）—— 即"数据确实被解压覆盖过"。 */
+  const shipData = BACKEND_DATA.concat(DATA).filter(f => /^data\//.test(f));
+  if (!shipData.length) notes.push("本包不含 data/ ⇒「解压必须排除 data/」这条要求的前提变了，请复核");
+  else {
+    let docTxt = "";
+    try { docTxt = fs.readFileSync(path.join(DIR, "docs", "上线发布清单.md"), "utf8"); }
+    catch (e) { problems.push("读不到 docs/上线发布清单.md：" + e.message + "（解压命令的判据失效，不许静默放行）"); }
+    const cmds = docTxt.split(/\r?\n/).filter(l => /unzip\b/.test(l) && /dashboard-deploy/.test(l));
+    const bad = cmds.filter(l => !/-x\s+['"]?data\/\*/.test(l));
+    if (docTxt && !cmds.length) problems.push("docs/上线发布清单.md 里找不到解压命令（判据失效，不许静默放行）");
+    else if (bad.length) problems.push("解压命令没有排除 data/（本包含 " + shipData.length +
+      " 个 data/ 文件）⇒ 会把生产数据换成开发机副本：\n      " + bad.join("\n      "));
+    else if (cmds.length) notes.push("解压命令都带 -x 'data/*'（本包含 " + shipData.length + " 个 data/ 文件，必须排除）");
+  }
+
   return { problems, notes, tags, allow, need: [...need] };
 }
 

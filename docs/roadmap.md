@@ -1093,3 +1093,77 @@ cgroup 限流（`cgroup OOM 计数 = 0`、无上限）· overcommit（`Committed
 
 **门禁**：`npm run check` exit 0 · `node test/test_picks.js --fast` 通过 · 未 push / 未 reset --hard。
 策略全文与判据命令：`docs/picks内存优化策略.md`。
+
+---
+
+## §六百三十八 生产落地：内存修复 + **顺手抓出的两个真缺陷**（timer 每晚空转 / 解压会覆盖生产数据）（2026-10-05）
+
+用户点名两件事：① 在生产上核一次 `TimeoutStartSec`（上一轮 3600 是**反推值**）；② 策略页 §五 的剩余杠杆。
+②按证据否掉了（见 §四），①做完并**多抓到两个真缺陷**。
+
+### 一、生产隔离实测：★ **本机结论不能给生产定档**
+
+做法照 `docs/上线发布清单.md` §4.3（只写 `/tmp`，不碰 `/opt/dashboard/data`）：把修好的 `picks_engine.js`
+scp 上去、`cp -a` 一份源码树与数据副本，`DSH_DATA_DIR` 指过去跑 `--reexport`，脚本自己采样 `/proc/<pid>/status` 的 `VmHWM`。
+
+| | node | `heap_size_limit`（3072 档） | 核 | 修后 heap 3072 | 修后 heap 4096 |
+|---|---|---|---|---|---|
+| 开发机（Windows） | v25.2.1 | **3264MB** | 多核 | **0 @818s** | — |
+| **生产**（Alibaba Cloud Linux） | v22.13.1 | **3120MB** | **2** | **134 OOM @3.9GB / 769s** | **0 @2099s（35 分钟）/ 峰值 5.22GB** |
+
+- 两次跑批的 `heapUsed` 读数几乎逐段相同（面板 1 份 425MB / 2 份 755MB / swing 段 1336MB）
+  ⇒ 差的是**上限与 GC 行为**，不是数据：同一 `-max-old-space-size=3072` 在两边**不是同一个上限**（差 144MB），
+  叠加只有 2 个核（并发标记更弱）⇒ 生产更容易顶破。**档位只能在目标机器上量。**
+- ⇒ **生产定档 `4096`**；`TimeoutStartSec=3600`（实测 2099s，~1.7× 余量）。
+- 顺带留证：两边的 `market_latest.json` md5 与体积都不同（462,898B vs 499,247B）⇒
+  **跨机器比产物字节没有意义**（差的是数据），上一轮那份 222,927B 与生产 222,424B 的差就是这么来的。
+
+### 二、★ 真缺陷 1：`dsh-picks` 定时器**每晚空转**，而且"失败被记成了幂等跳过"
+
+`picks_build.refresh` 与 `leftside_core.refresh` 的第一句守卫都是
+`if (!o.force) { if (本地时 < 15:05) return { saved:false, reason:"未到收盘时间" } }`，
+而 timer 定在 **03:10**、`ExecStart` **没有 `--refetch`** ⇒ 那一跑每晚自报
+「**跳过 2 步 / 成功 0 / 失败 0**」并**退出码 0**：systemd 记成功、`picks_data.js` 永不更新。
+**这与内存无关** —— 即使内存修好了，不修这个也照样什么都不产出。
+
+- 判据（新增，已入 `npm run check`）：`test/test_chain_skip.js` ⑥⑦⑧ ——
+  ⑥ **时钟注入**（把时钟拨到 03:10）证明两步都会被挡；⑦ **反例**证明带 `--refetch` 就不再是那句原因；
+  ⑧ 单元文件静态核对（ExecStart 两者都有 + OnCalendar 早于 15:05 + `TimeoutStartSec ≥1800`）。
+  **判别力已验证**：把 `--refetch` 删掉 ⇒ ⑧ 当场变红。
+- 安全性：`picks_log.mergeDays` 是**按 date 并集、新数据为准**（实盘日不被回放日覆盖）⇒ 同日重跑是**替换**。
+
+### 三、★ 真缺陷 2：**部署文档的解压命令会把生产数据换成开发机副本**
+
+`docs/上线发布清单.md` 一边写着"它**也排除 `data/`**、解压不会覆盖生产数据"，一边在步骤 3 给的是
+**不带 `-x 'data/*'`** 的 `unzip` —— 而这个包**确实带 `data/`**（250 个条目里 85 个在 `data/` 下：
+`picks_data.js` / `picks_log.json` / `daily_bars_long.js` / `history|sentiment|cross|news/*` 存档）。
+⚠ **实测证据（不是推测）**：2026-10-04 那次发布后，生产的 `picks_log.json` / `picks_data.js` /
+`walkforward.json` 的 mtime 正好停在**解压时刻 20:37**，而 `daily_bars.js` 是 21:12（服务随后自己重算过）
+⇒ **数据确实被解压覆盖过**。
+
+- 修法：文档三处（30 秒版 / 步骤 3 / 排除说明）全部补 `-x 'data/*'` 并写明为什么；
+- 机器门（新增）：`tools/pack_deploy.js --check` 现在会核对本文里**每一条** `unzip` 命令是否带 `-x 'data/*'`，
+  漏了直接红（并且先自证"本包确实含 data/"这个前提，前提没了就出 note 提醒复核）。
+
+### 四、②"剩余杠杆"按证据否掉了（不是我偷懒）
+
+实测：修后跑批的**强制 GC 后活对象峰值 = 2270MB**（`shortPlan` 段），而 2048 的堆装不下 2270MB 的**活对象**
+⇒ **L1（面板内 GC 压力点）单独做不可能降到 2048**，它只能压 churn 峰值与峰值 RSS；
+而生产实测 4096 / 峰值 5.22GB 对 6.9GB 可用**够用** ⇒ 没有理由再动选股链的计分热路径（L3 风险最高）。
+⇒ 用户拍板"都不做，保持现状"，四条杠杆留在策略页 §五 当备选（并把 L1 的预期按实测收窄了）。
+
+### 五、发布记录（五步，每步留证）
+
+| 步骤 | 实测留证 |
+|---|---|
+| 门禁 | `npm run check` exit 0 · `test_picks --fast` 292 项 · `test_picks` 全量 **752 项** · `pack_deploy --check` ✓ |
+| 打包 | `dist/dashboard-deploy.zip` sha256 `6b8002b2…e150a` / 13,823,107B |
+| 上传 | 远端 `sha256sum` **逐字符一致** |
+| 备份 | `cp -a /opt/dashboard /opt/dashboard-backup-20261005-020656`（47M，复制不移动） |
+| 解压 | **`unzip -o -q … -x 'data/*'`**；`server.js` mtime → 02:06:40 |
+| ★ 数据未被动 | 解压前后 `data/` 都是 **104 个文件 / 41M**，`picks_log.json`/`daily_bars.js`/`picks_data.js` **三个 md5 逐项一致** |
+| 代码生效 | `grep -c 'f1: null, f2: null' /opt/dashboard/src/core/picks_engine.js` ⇒ **1** |
+| 单元 | `ExecStart=… --max-old-space-size=4096 … --only=picks,leftside --refetch` · `TimeoutStartSec=3600` |
+| 服务 | `is-active=active` · 本机 `HTTP=302` · `NRestarts=0` · 重启于 02:06:57 |
+
+**门禁**：`npm run check` exit 0 · 未 push / 未 reset --hard。
