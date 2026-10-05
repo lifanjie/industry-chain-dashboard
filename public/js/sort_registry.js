@@ -44,6 +44,9 @@
     { base: "cyq", g: "筹码", col: "cyq", f: "cyqW", m: { D: "获利盘 ↓", A: "获利盘 ↑" } },
     { base: "cyqk", g: "筹码", col: "cyq", f: "cyqK", m: { A: "筹码集中度 ↑（最集中优先）", D: "筹码集中度 ↓（最分散优先）" } },
     { base: "cyqtw5", g: "筹码", col: "cyq", f: "cyqTW5", m: { D: "获利盘5日变化 ↓" } },
+    /* ★ 2026-10-05：形态有独立列了（此前只有下拉项、表头点不到）⇒ 表头点击与下拉都由这一条生成。
+     *   `cyqShapeR` 是峰形序（多=2/双=1/单=0）：排序按"峰最多优先"，同序内由 sortRows 的稳定序决定。 */
+    { base: "cyqshape", g: "筹码", col: "cyqShape", f: "cyqShapeR", m: { D: "筹码形态：峰多优先（多峰→双峰→单峰）", A: "筹码形态：峰少优先（单峰→双峰→多峰）" } },
     { base: "price", g: "行情", col: "price", f: "price", m: { D: "现价 ↓", A: "现价 ↑" } },
     { base: "chgAmt", g: "行情", col: "chgAmt", f: "chgAmt", m: { D: "涨跌额 ↓", A: "涨跌额 ↑" } },
     { base: "open", g: "行情", col: "open", f: "open", m: { D: "今开 ↓", A: "今开 ↑" } },

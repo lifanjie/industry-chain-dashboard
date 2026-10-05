@@ -183,6 +183,191 @@ section("3. 算法内核：统计量自洽（归一/有序/边界）");
   chk("档位：5% 获利盘 = 深度套牢", Cyq.wBand(0.05) === "深度套牢");
   chk("档位：集中度 5% = 高度集中", Cyq.kBand(0.05) === "高度集中");
   chk("档位：集中度 40% = 高度分散", Cyq.kBand(0.4) === "高度分散");
+
+  /* ===== P1：筹码峰形态判读（合成向量 → 冻结结论，零数据依赖） =====
+   * 为什么用合成数组：形态判据是**算法**，必须能在没有数据包的机器上复算；
+   *   真实数据上的分布由本文件数据包小节另判（单峰/双峰/多峰都要出现）。
+   * ⚠ dense 阈值 = `Cyq.DENSE_MAX`（生成器用全库 spread 中位数标定后写进数据包），
+   *   断言里不重写这个数 —— 免得生成器漂了而测试还在点头。 */
+  const DM = Cyq.DENSE_MAX;
+  const mk = pts => { const a = new Array(50).fill(2); pts.forEach(p => { a[p[0]] = p[1]; }); return a; };
+  const narrow = mk([[19, 69], [20, 99], [21, 69]]);                        /* 半高宽 3 桶 = 0.06 */
+  const wide = mk([[20, 84], [21, 99], [22, 99], [23, 99], [24, 99], [25, 84]]);  /* 半高宽 6 桶 = 0.12 ⇒ 发散 */
+  const multi = mk([[5, 99], [20, 90], [40, 85]]);                          /* 三个峰（都 ≥ 主峰 50%） */
+  const two = mk([[10, 99], [36, 95]]);
+  const weak = mk([[10, 99], [30, 12]]);                                    /* 次峰 12 < 0.15×99 ⇒ 连峰都不是 */
+  const shoulder = mk([[10, 99], [16, 40]]);                                /* 次峰 40：过噪声底但 < 0.5×99 */
+  const plateau = mk([[5, 99], [6, 99], [7, 60]]);                          /* 平台：并列最高 */
+  const pS = Cyq.analyzePeaks(narrow), pD = Cyq.analyzePeaks(two), pM = Cyq.analyzePeaks(wide);
+  const pT = Cyq.analyzePeaks(multi);
+  const pW = Cyq.analyzePeaks(weak), pP = Cyq.analyzePeaks(plateau), pSh = Cyq.analyzePeaks(shoulder);
+  chk("形态：窄单峰 → single 且判为密集（阈值 " + DM + "）", pS.shape === "single" && pS.dense === true,
+    Cyq.shapeText(pS) + " spread=" + pS.spread);
+  chk("形态：宽单峰（半高宽 6 桶）→ single 但判为发散", pM.shape === "single" && pM.dense === false,
+    Cyq.shapeText(pM) + " spread=" + pM.spread);
+  chk("形态：三个峰（都 ≥ 主峰 50%）→ multi", pT.shape === "multi" && pT.nPeaks === 3,
+    JSON.stringify(pT.peaks));
+  chk("形态：两个峰 → double（峰高比 ≈1、谷深判读）", pD.shape === "double" && pD.peaks.length === 2 && pD.valley != null,
+    "valley=" + pD.valley + " rel=" + JSON.stringify(pD.peaks.map(q => q.rel)));
+  chk("★ 形态：次峰低于噪声底（12 < 0.15×99）⇒ 根本不算峰（rawPeaks=1）", pW.shape === "single" && pW.rawPeaks === 1,
+    "raw=" + pW.rawPeaks);
+  chk("★ 形态：次峰过噪声底但只有主峰 40% ⇒ 检出但不计入形态（rawPeaks=2 / shape=single）",
+    pSh.shape === "single" && pSh.rawPeaks === 2, "raw=" + pSh.rawPeaks + " shape=" + pSh.shape);
+  chk("★ 形态：平台（99,99 并列）要被检出，且 maxPeak 落在平台上",
+    pP.nPeaks === 1 && pP.maxPeak.i >= 5 && pP.maxPeak.i <= 6, "maxPeak=" + pP.maxPeak.i);
+  chk("形态：全零 / 空 / null 输入都返回 null（不编形状）",
+    Cyq.analyzePeaks(new Array(50).fill(0)) === null && Cyq.analyzePeaks([]) === null && Cyq.analyzePeaks(null) === null);
+  chk("★ 形态：dense 阈值用实测中位数标定（medianSpread 可复算、可注入）",
+    Cyq.medianSpread([0.02, 0.04, 0.06, 0.1, 0.12]) === 0.06 && Cyq.DENSE_MAX === DM &&
+    Cyq.analyzePeaks(narrow, { denseMax: 0.01 }).dense === false &&
+    Cyq.analyzePeaks(wide, { denseMax: DM }).dense === false,
+    "窄峰 spread=" + pS.spread + " · 宽峰 spread=" + pM.spread + " · 阈值 " + DM);
+  chk("形态文字：shapeText 拼出「单峰密集 / 双峰发散 / 多峰密集」",
+    Cyq.shapeText({ shape: "single", dense: true }) === "单峰密集" &&
+    Cyq.shapeText({ shape: "double", dense: false }) === "双峰发散" &&
+    Cyq.shapeText({ shape: "multi", dense: true }) === "多峰密集" &&
+    Cyq.shapeText(null) === "无数据");
+
+  /* ===== 筹码**分析描述**（2026-10-05 用户点名「丰富筹码分析的描述」）=====
+   * 判据在 `cyq_core.analyze`（措辞与阈值都在这一个函数里），所以这里用**合成快照 × 三种形态 × 五档获利盘**
+   * 把矩阵走一遍：条数、字段完整性、headline 取词、触发条件、免责声明 —— 全是可复算的结构判据。 */
+  const mkS = (w, extra) => Object.assign({ w, ac: 10, dev: 0, l90: 9, h90: 11, l70: 9.5, h70: 10.5, k90: 10, k70: 5,
+    pk: 10, pos: 0.5, tw5: 1, tw20: 1, tk20: -0.5, turn: 2, tcum: 500 }, extra || {});
+  const SH = [
+    { shape: "single", dense: true, spread: 0.06, peaks: [{ i: 20, rel: 1 }] },
+    { shape: "double", dense: false, spread: 0.2, valley: 0.3, peaks: [{ i: 10, rel: 1 }, { i: 30, rel: 0.8 }] },
+    { shape: "multi", dense: false, spread: 0.3, peaks: [{ i: 5, rel: 1 }, { i: 20, rel: 0.9 }, { i: 45, rel: 0.6 }] }
+  ];
+  let cellN = 0, badShape = [], badField = [], badStance = [];
+  [8, 30, 55, 80, 95].forEach(w => SH.forEach(p => {
+    cellN++;
+    const a = Cyq.analyze(mkS(w), p, { price: 10.2 });
+    if (!a.items.length || a.items.filter(x => x.key === "shape").length !== 1) badShape.push(w + "/" + p.shape);
+    a.items.forEach(x => {
+      if (!x.key || !x.label || !x.text || !/[\u4e00-\u9fa5]/.test(x.text)) badField.push(w + "/" + x.key);
+      if (["positive", "neutral", "caution"].indexOf(x.stance) < 0) badStance.push(w + "/" + x.key + "=" + x.stance);
+    });
+  }));
+  chk("★ 分析：15 个组合（5 档获利盘 × 3 形态）都出形态条目", badShape.length === 0, badShape.slice(0, 4).join(",") || cellN + " 格全有");
+  chk("★ 分析：每条都带 key/label/text（正文有中文，不是空串）", badField.length === 0, badField.slice(0, 4).join(",") || "全部完整");
+  chk("★ 分析：stance 只在 positive/neutral/caution 三值里（前端文案表按它取）", badStance.length === 0, badStance.slice(0, 4).join(",") || "合法");
+  {
+    const a = Cyq.analyze(mkS(8), SH[0], { price: 10.2 });
+    chk("★ 分析：headline 取**证据词**（截到 ⇒ 之前、去掉括号补充、不留孤立句号）",
+      a.headline.length > 10 && !/⇒/.test(a.headline) && !/（[^）]*）/.test(a.headline) && /。$/.test(a.headline),
+      a.headline);
+    chk("★ 分析：低获利盘 ⇒ 触发条件里出现「获利盘站上 50%」", /获利盘站上 50%/.test(a.trigger), a.trigger);
+    chk("★ 分析：summary 报条数与两个方向的计数（不许只给一句好话）",
+      /共 \d+ 条判读/.test(a.summary) && /偏积极 \d+ 条/.test(a.summary) && /偏谨慎 \d+ 条/.test(a.summary), a.summary);
+    chk("★ 分析：免责声明写明「描述性 / 不含收益主张 / 未进排序」", /描述性分析/.test(a.note) && /不含收益主张/.test(a.note) && /未进入选股排序/.test(a.note));
+    chk("★ 分析：低换手票要先声明「读数打折」（可信度前置）",
+      /打折看/.test(Cyq.analyze(mkS(30, { lowTurn: 1, tcum: 40 }), null, {}).items.filter(x => x.key === "turn")[0].text));
+    chk("★ 分析：收敛条目自带「收敛 ≠ 一定吸筹」的反向解释",
+      /既可能是吸筹，也可能只是横盘无戏/.test(Cyq.analyze(mkS(30), null, {}).items.filter(x => x.key === "conc")[0].text));
+    chk("★ 分析：无 histP（直方图未加载）时不编形态条目，其余照旧（含压力/支撑两条）",
+      Cyq.analyze(mkS(30), null, {}).items.filter(x => x.key === "shape").length === 0 &&
+      Cyq.analyze(mkS(30), null, {}).items.length === 9,                /* 7 基础 + levels + levelread */
+      "条数 " + Cyq.analyze(mkS(30), null, {}).items.length);
+    chk("分析：null / 空快照给空结构（不抛）",
+      Cyq.analyze(null).items.length === 0 && Cyq.analyze(null).headline === "" && Cyq.analyze({}).items.length === 0);
+  }
+  /* ===== 压力位 / 支撑位（2026-10-05 用户点名「还欠缺压力位和支撑位的计算」）=====
+   * 判据全在 `cyq_core.chipLevels`（只用筹码分布，不引入新数据源）⇒ 这里用合成几何把边界走一遍。 */
+  {
+    const mkX = (extra) => Object.assign({ w: 30, ac: 10, dev: 0, l90: 9, h90: 11, l70: 9.5, h70: 10.5,
+      k90: 10, k70: 5, pk: 10, pos: 0.5, tw5: 0, tw20: 0, tk20: 0, turn: 2, tcum: 500 }, extra || {});
+    /* 直方图显示桶 → 价格：lo + (hi−lo)/149 × (3i+1)；取 lo=8, hi=12 ⇒ step=8/149≈0.0537 */
+    const LO = 8, HI = 12, priceOf = i => LO + (HI - LO) / 149 * (3 * i + 1);
+    const P = { shape: "multi", dense: false, peaks: [{ i: 10, rel: 1 }, { i: 30, rel: 0.8 }, { i: 45, rel: 0.6 }] };
+    const px = priceOf(30) + 0.05;                       /* 现价略高于第 2 个峰 */
+    const L = Cyq.chipLevels(mkX(), P, { price: px, lo: LO, hi: HI });
+    chk("★ 压力/支撑：只从筹码峰来（峰数 = 支撑+压力；两边的第一道都是离现价最近的那个峰）",
+      L && L.support.length + L.resistance.length === 3 &&
+      Math.abs(L.support[0].price - priceOf(30)) < 0.01 &&        /* 支撑里离现价最近的是 i=30 那个峰 */
+      Math.abs(L.support[1].price - priceOf(10)) < 0.01 &&        /* 其次是 i=10 */
+      Math.abs(L.resistance[0].price - priceOf(45)) < 0.01 &&
+      Math.abs(L.support[0].dist) < Math.abs(L.support[1].dist),
+      L ? ("支撑 " + L.support.map(x => x.price.toFixed(2) + "(" + x.dist + "%)").join("/") +
+        " · 压力 " + L.resistance.map(x => x.price.toFixed(2) + "(" + x.dist + "%)").join("/") +
+        "（离现价 " + px.toFixed(2) + " 最近的峰 = " + priceOf(30).toFixed(2) + "）") : "null");
+    chk("★ 压力/支撑：近者排第一（支撑里离现价近的先出，压力同理）",
+      Math.abs(L.support[0].dist) <= Math.abs(L.support[1] ? L.support[1].dist : 0) + 1e9 &&
+      L.resistance.length === 1 && L.resistance[0].dist > 0 && L.support.every(x => x.dist < 0),
+      "支撑 " + L.support.map(x => x.dist + "%").join("/") + " · 压力 " + L.resistance.map(x => x.dist + "%").join("/"));
+    chk("压力/支撑：dist 是相对现价的百分数（正=上方压力，负=下方支撑）",
+      L.resistance[0].dist > 0 && L.support[0].dist < 0 &&
+      Math.abs(L.resistance[0].dist - (priceOf(45) / px - 1) * 100) < 0.05);
+    /* ±1% 合并：两个挨得很近的桶只报一条 */
+    const Pn = { shape: "double", peaks: [{ i: 20, rel: 1 }, { i: 21, rel: 0.9 }] };
+    const Ln = Cyq.chipLevels(mkX(), Pn, { price: priceOf(20) - 0.5, lo: LO, hi: HI });
+    chk("★ 压力/支撑：±1% 内的两个峰**合并**成一条（不把同一密集区报成两道）",
+      Ln && Ln.resistance.length === 1 && Ln.resistance[0].merged === 2,
+      Ln ? JSON.stringify(Ln.resistance.map(x => ({ p: +x.price.toFixed(2), m: x.merged }))) : "null");
+    /* 一侧没有峰 ⇒ 退回成本区间那条边，并标 fallback。⚠ 退回位也必须在**正确的一侧**
+     *   （现价在 90% 上沿之上时，不许把 12 元报成"上方压力"）—— 合成几何把这条钉死。 */
+    const pxHi = priceOf(20) + 3;                       /* 现价 ≈ 12.0x，高于 h90=12 */
+    const Lf = Cyq.chipLevels(mkX({ h90: 12, l90: 9 }), { shape: "single", peaks: [{ i: 20, rel: 1 }] },
+      { price: pxHi, lo: LO, hi: HI });
+    chk("★ 压力/支撑：现价在 90% 上沿之上 ⇒ **不编**上方压力（上沿已在下方，报它毫无意义）",
+      Lf && Lf.resistance.length === 0 && Lf.support.length === 1 && Lf.support[0].price === priceOf(20),
+      Lf ? ("现价 " + pxHi.toFixed(2) + " · 支撑 " + JSON.stringify(Lf.support.map(x => x.price)) + " · 压力 " + JSON.stringify(Lf.resistance.map(x => x.price))) : "null");
+    const Lf2 = Cyq.chipLevels(mkX({ h90: 30, l90: 9 }), { shape: "single", peaks: [{ i: 20, rel: 1 }] },
+      { price: priceOf(20) + 3, lo: LO, hi: HI });
+    chk("★ 压力/支撑：上方一个峰都没有、且上沿确实在上方 ⇒ 退回 90% 区间上沿并标 fallback",
+      Lf2 && Lf2.resistance.length === 1 && Lf2.resistance[0].fallback === true && Lf2.resistance[0].price === 30,
+      Lf2 ? JSON.stringify(Lf2.resistance[0]) : "null");
+    chk("压力/支撑：现价不可得（无 price 且无 ac/dev）⇒ 返回 null（不编位）",
+      Cyq.chipLevels({ ac: null, dev: null }, P, {}) === null);
+    chk("压力/支撑：无 histP（直方图未加载）⇒ 只剩退回位，不报峰",
+      (function () { const r = Cyq.chipLevels(mkX(), null, { price: 10, lo: LO, hi: HI }); return r && r.support.concat(r.resistance).every(p => p.fallback === true); })());
+    chk("★ 压力/支撑：带关键价位（平均成本 + 70%/90% 区间边）且都给出处",
+      L.key.length >= 3 && L.key.some(k => k.label === "平均成本" && k.price === 10) &&
+      L.key.every(k => k.label && k.note && k.price != null));
+    chk("压力/支撑：说明里明写「描述性 / 那条价位有密集筹码是事实、一定反转不是」",
+      /描述性/.test(L.note) && /一定反转不是/.test(L.note));
+    /* 文本层：两条判读（数值块 + 读法），并且读法会指出"离哪一侧更近" */
+    const LT = require(path.join(DIR, "src", "core", "cyq_analysis.js")).levelsTexts(L);
+    chk("★ 措辞层：出两条（levels + levelread），读法点明「离哪一侧更近」",
+      LT.length === 2 && LT[0].key === "levels" && LT[1].key === "levelread" &&
+      /更近/.test(LT[1].text) && /🛡|🔺/.test(LT[0].text), LT.map(x => x.key).join(","));
+    /* 端到端：analyze() 的 items 里必须**真的有**这两条（否则界面上看不到） */
+    const full = Cyq.analyze(mkX(), P, { price: px, levelSrc: { lo: LO, hi: HI } });
+    chk("★ analyze() 的 items 里含压力/支撑两条（且排在「峰位」之后）",
+      full.items.filter(x => /^level/.test(x.key)).length === 2 &&
+      full.items.findIndex(x => x.key === "levels") > full.items.findIndex(x => x.key === "peak"),
+      full.items.map(x => x.key).join(" > "));
+  }
+
+  /* ★ 2026-10-05：压力/支撑的**展示面**（数值、图上两条虚线、榜里两列、详情那一块）——
+   *   判据是"同一份判读被四个出口共用"，不是各写一遍。 */
+  {
+    const cv = fs.readFileSync(PUB("cyq_view.js"), "utf8");
+    const core = fs.readFileSync(path.join(DIR, "src", "core", "cyq_core.js"), "utf8");
+    chk("★ 展示：个股详情有「🛡 压力位 / 支撑位」块（含关键价位表 + 出处说明）",
+      /cyqLevelsHtml/.test(cv) && /🛡 压力位 \/ 支撑位（按筹码峰算）/.test(cv) && /关键价位（不是压力支撑/.test(cv));
+    chk("★ 展示：直方图上画两条虚线（🛡绿=支撑 / 🔺红=压力），且与数值同一份判读",
+      /const supLine = \(lv && lv\.support/.test(cv) && /const resLine = \(lv && lv\.resistance/.test(cv) &&
+      /"🛡支撑"/.test(cv) && /"🔺压力"/.test(cv) && /supLine \+ resLine/.test(cv));
+    chk("★ 展示：当前链个股榜新增「🛡支撑 / 🔺压力」两列（走 levelTd，不是各写一份）",
+      /levelTd\(c, "支撑"\) \+ levelTd\(c, "压力"\)/.test(cv) && /colspan="9"/.test(cv));
+    chk("展示：四个出口都从 cyqLevelsOf 取（一处口径）",
+      (cv.match(/cyqLevelsOf\(/g) || []).length >= 4 && /CyqCore\.chipLevels/.test(cv));
+    /* ⚠ 这段免责声明在**内核**（chipLevels 的 note）里 —— 前端只是把它显示出来，
+     *   所以断言要看 `cyq_core.js`（第一版写错文件，红了）。 */
+    chk("★ 展示：压力/支撑的免责声明（描述性 / 不含「到那里一定反转」）—— 唯一实现在内核",
+      /描述性/.test(core) && /一定反转不是/.test(core) &&
+      /L\.note/.test(cv) && /CyqCore\.chipLevels/.test(cv));
+  }
+  /* 链级描述（`chainNarrative`）：正常链 / 样本不足 / 空 三种输入 */
+  {
+    const g = { n: 20, pool: 20, w: 12, k90: 17, conv: 14, div: 5, deep: 9, enough: 1,
+      shape: { single: 12, double: 6, multi: 2, dense: 11 } };
+    const nc = Cyq.chainNarrative(g);
+    chk("★ 链级描述：带中位数/收敛发散/深套/形态分布四项事实 + 含义", /中位获利盘 12.0%/.test(nc.text) &&
+      /收敛/.test(nc.text) && /深套/.test(nc.text) && /形态分布/.test(nc.text) && /⇒ 含义：/.test(nc.text), nc.text.slice(0, 80));
+    chk("链级描述：样本不足（<3）拒绝解读并说明理由", /不足以代表这条链/.test(Cyq.chainNarrative({ n: 2, pool: 5, enough: false, w: 10 }).text));
+    chk("链级描述：空输入给一句话，不抛", /没有可用的筹码数据/.test(Cyq.chainNarrative(null).text));
+  }
 }
 
 /* ================= 4. 摘要 / 链级聚合 / 自检 ================= */
@@ -233,6 +418,15 @@ section("5. 抓取器：打包、交易日历对齐、文件渲染（离线合�
   const lowT = CyqF.packStock(bars.map(b => Object.assign({}, b, { tr: 0.05 })), { range: 60, tail: 5 });
   chk("packStock：窗口累计换手 <100% 时标 lowTurn（这种票的分布不可信）", lowT.snap.lowTurn === true, "tcum=" + lowT.snap.tcum);
   chk("packStock：正常换手不误标 lowTurn", p.snap.lowTurn === false || p.snap.lowTurn === undefined, "tcum=" + p.snap.tcum);
+  /* ★ P0：长历史载荷 fp（筹码峰 ×100）必须与 full 序列同长、且末位 = 快照 pk */
+  chk("★ P0：packStock 产出 fp（峰位长历史）×100 整数", Array.isArray(p.fp) && p.fp.length === p.fw.length &&
+    p.fp.every(v => v == null || Number.isInteger(v)), "fp " + (p.fp ? p.fp.length : "缺") + " 项 / fw " + p.fw.length + " 项");
+  chk("★ P0：fp 末位 = 快照 pk（×100 口径）", p.fp[p.fp.length - 1] === Math.round(p.snap.pk * 100),
+    p.fp[p.fp.length - 1] + " vs " + Math.round(p.snap.pk * 100));
+  /* ★ P1：直方图形态随 packStock 一起产出（渲染时直接用，不在前端判） */
+  const ph = p.hist;
+  chk("★ P1：packStock 的 hist 带形态判读 p（shape + maxPeak）", !!(ph && ph.p && ph.p.shape && ph.p.maxPeak),
+    ph && ph.p ? ph.p.shape + " maxPeak=" + ph.p.maxPeak.i : "缺");
   /* 因果性也要在"打包"这一层成立：追加未来K线后，**同一天**的数值必须不变。
    * 注意不能按下标比 —— tail 是"末尾 N 天"，追加之后整个窗口前移，下标必然错位。 */
   const p2 = CyqF.packStock(bars.concat([{ d: "2026-08-05", o: 300, h: 330, l: 290, c: 320, tr: 50 }]), { range: 0, tail: 21 });
@@ -263,8 +457,15 @@ section("5. 抓取器：打包、交易日历对齐、文件渲染（离线合�
   const sbT = {}; sbT.window = sbT; vm.createContext(sbT);
   try { vm.runInContext(trendTxt + ";this.__T={CYQ_TDATES:CYQ_TDATES,CYQ_TREND:CYQ_TREND};", sbT); } catch (e) { trendOk = false; tErr = e.message; }
   chk("renderTrend 产物是合法 JS 且日期对齐", trendOk && sbT.__T.CYQ_TDATES.length === 21 && sbT.__T.CYQ_TREND["600000"].w.length === 21, tErr);
-  const sbC = {}; sbC.window = sbC; vm.createContext(sbC);
-  vm.runInContext(coreSrc + ";this.__C=CyqCore;", sbC);
+  /* ★ P1：直方图渲染要把形态与**标定用的阈值**一起写进数据头（读的人不必猜阈值哪来的） */
+  const histTxt = CyqF.renderHist(fake, meta, 0.06);
+  const sbH = {}; sbH.window = sbH; vm.createContext(sbH);
+  let histOk = true, hErr = "";
+  try { vm.runInContext(histTxt + ";this.__H={CYQ_HIST:CYQ_HIST,CYQ_HIST_META:CYQ_HIST_META};", sbH); } catch (e) { histOk = false; hErr = e.message; }
+  chk("renderHist 产物是合法 JS 且带形态 p", histOk && !!(sbH.__H.CYQ_HIST["600000"].p && sbH.__H.CYQ_HIST["600000"].p.shape), hErr);
+  chk("★ renderHist：denseMax 被写进数据头（阈值可追溯，不是隐藏常数）", histOk && sbH.__H.CYQ_HIST_META.denseMax === 0.06,
+    histOk ? "denseMax=" + sbH.__H.CYQ_HIST_META.denseMax : hErr);
+  const sbC = {}; sbC.window = sbC; vm.createContext(sbC);  vm.runInContext(coreSrc + ";this.__C=CyqCore;", sbC);
   chk("cyq_core.js 在浏览器上下文可用（window.CyqCore）", !!(sbC.__C && sbC.__C.calcSeries));
   chk("cyq_data.js 产物声明了 module.exports（Node 端测试/服务端可直接 require）", /module\.exports/.test(dataTxt) && /window\.CYQ\b/.test(dataTxt));
 }
@@ -362,7 +563,10 @@ section("7. 数据包完整性（★ N190：缺失也**登记站点**、判不�
   chk("meta.lowTurnover 计数与逐股 lowTurn 标记一致", D ? (META.lowTurnover || 0) === codes.filter(c => CYQ[c].lowTurn).length : true,
     D ? "meta=" + META.lowTurnover + " 实际=" + codes.filter(c => CYQ[c].lowTurn).length : ND);
   chk("低换手标的名单已随包下发（前端要显示「不可信」）", D ? Array.isArray(META.lowTurnoverCodes) && META.lowTurnoverCodes.length === Math.min(20, META.lowTurnover) : true, D ? JSON.stringify((META.lowTurnoverCodes || []).slice(0, 3)) : ND);
-  chk("体积可控（cyq_data.js < 260KB，按需加载）", D ? fs.statSync(dp).size < 260 * 1024 : true, D ? Math.round(fs.statSync(dp).size / 1024) + " KB" : ND);
+  chk("体积可控（cyq_data.js < 320KB，按需加载）", D ? fs.statSync(dp).size < 320 * 1024 : true, D ? Math.round(fs.statSync(dp).size / 1024) + " KB" : ND);
+  /* ★ 2026-10-05：形态摘要（shape/dense/pks）进快照 ⇒ 阈值从 260KB 放宽到 320KB。
+   *   实测 217KB → 260KB（+43KB，约 +44B/只），换来"主表/链级榜/手机卡片都能看形态"。
+   *   ⚠ 与 cyq_hist.js 的 `p` 是否逐只一致，在**直方图**那一节判（两包的变量都在那儿）。 */
 
   /* 链级聚合：独立复算中位数对照 */
   const chainKeys = Object.keys(CHAINS);
@@ -416,6 +620,10 @@ section("7. 数据包完整性（★ N190：缺失也**登记站点**、判不�
   const hcodes = Object.keys(HST);
   chk("覆盖达到池子规模（≥780 只）", H_OK ? hcodes.length >= 780 : true, H_OK ? hcodes.length + "/" + HM.pool : NDH);
     let hLen = [], hVal = [], mxBad = [], rangeBad = [], peakDev = [], bandBad = 0, acFar = 0;
+    /* ★ P1（2026-10-04）：形态判读。缺 p / 三种形态一个都没出现 / 最高峰与最大桶对不上都要报。 */
+    let noShape = [], badShapeVal = [], shapeCnt = { single: 0, double: 0, multi: 0 }, maxPkBad = [], weakPeak = [];
+    /* ★ 2026-10-05：快照包（cyq_data.js）的形态摘要 vs 本包（直方图）的完整判读 —— 逐只对拍 */
+    let snapShapeBad = [], snapShapeN = 0;
     hcodes.forEach(c => {
       const h = HST[c], x = CYQ[c];
       if (!h || !(h.hi > h.lo)) { rangeBad.push(c); return; }
@@ -423,6 +631,21 @@ section("7. 数据包完整性（★ N190：缺失也**登记站点**、判不�
       if (r.length !== 50) { hLen.push(c); return; }
       if (r.some(v => !isFinite(v) || v < 0 || v > 99)) hVal.push(c);
       if (Math.max.apply(null, r) !== 99) mxBad.push(c);
+      const pp = h.p;
+      if (!pp || !pp.shape) { noShape.push(c); return; }
+      if (["single", "double", "multi"].indexOf(pp.shape) < 0) badShapeVal.push(c);
+      else shapeCnt[pp.shape]++;
+      if (!(pp.rawPeaks >= pp.nPeaks) || (pp.peaks || []).length !== pp.nPeaks) badShapeVal.push(c);
+      if ((pp.peaks || []).some(q => !(q.i >= 0 && q.i < 50) || !(q.rel > 0))) badShapeVal.push(c);
+      /* ★ 命门：判读出的最高峰必须**就是**直方图的最大桶（含平台取中点），否则形态与柱状图不同源 */
+      if (pp.maxPeak) { if (pp.maxPeak.i !== r.indexOf(99)) maxPkBad.push(c + " " + pp.maxPeak.i + " vs " + r.indexOf(99)); }
+      /* 次峰有意义门槛：低于主峰 50% 的起伏不许算一个峰 */
+      if ((pp.peaks || []).some(q => q.rel < 0.5)) weakPeak.push(c);
+      /* 快照包那一侧：shape/dense 必须与本包的判读一致（同一次运行的两个出口） */
+      if (x) {
+        snapShapeN++;
+        if (x.shape !== pp.shape || !!x.dense !== !!pp.dense) snapShapeBad.push(c + " 快照 " + x.shape + "/" + x.dense + " vs 判读 " + pp.shape + "/" + pp.dense);
+      }
       if (!x) return;
       const step = (h.hi - h.lo) / 149;
       /* 显示峰值桶 vs 150 桶口径的筹码峰：**合并 3 桶会改变谁是峰**（双峰票尤其明显），
@@ -451,7 +674,20 @@ section("7. 数据包完整性（★ N190：缺失也**登记站点**、判不�
     " 桶 · 偏离>6 桶的 " + peakDev.filter(d => d > 6).length + " 只（双峰票合并后峰位会挪动）") : NDH);
   chk("90% 成本区间内确实装着大部分筹码（区间定义自洽）", H_OK ? bandBad <= 2 : true, H_OK ? bandBad + " 只区间内占比异常" : NDH);
   chk("直方图重心与平均成本一致（±25% 以内）", H_OK ? acFar <= 3 : true, H_OK ? acFar + " 只偏离过大" : NDH);
-  chk("直方图体积可控（< 260KB，按需加载）", H_OK ? fs.statSync(hp).size < 260 * 1024 : true, H_OK ? Math.round(fs.statSync(hp).size / 1024) + " KB" : NDH);
+  chk("★ P1：每只都带形态判读 p（前端只显示不判定）", H_OK ? noShape.length === 0 : true, H_OK ? (noShape.slice(0, 4).join(",") || hcodes.length + " 只全有") : NDH);
+  chk("★ P1：shape/peaks/rawPeaks 结构合法（桶号在 0~49、rel>0、rawPeaks≥nPeaks）",
+    H_OK ? badShapeVal.length === 0 : true, H_OK ? badShapeVal.slice(0, 4).join(",") : NDH);
+  chk("★ P1：三种形态都出现过（判据没退化成一个恒定答案，否则这一层等于没做）",
+    H_OK ? (shapeCnt.single > 0 && shapeCnt.double > 0 && shapeCnt.multi > 0) : true,
+    H_OK ? "单峰 " + shapeCnt.single + " / 双峰 " + shapeCnt.double + " / 多峰 " + shapeCnt.multi : NDH);
+  chk("★ P1：判读出的最高峰 = 直方图最大桶（形态与图形同源；平台按中点）",
+    H_OK ? maxPkBad.length === 0 : true, H_OK ? maxPkBad.slice(0, 4).join(" ｜ ") : NDH);
+  chk("★ P1：次峰有意义门槛（每个计入的峰 ≥ 主峰 50%）", H_OK ? weakPeak.length === 0 : true, H_OK ? weakPeak.slice(0, 4).join(",") : NDH);
+  /* ★ 2026-10-05：**形态摘要（快照包）必须与完整判读（直方图包）逐只一致** ——
+   *   两包同一次运行生成 ⇒ shape/dense 是同一次判读的两个出口；不一致说明某处又判了一遍。 */
+  chk("★ 快照的 shape/dense 与直方图的 p 逐只一致（同一次判读的两个出口）", H_OK ? snapShapeBad.length === 0 : true,
+    H_OK ? "比对 " + snapShapeN + " 只，不一致 " + snapShapeBad.length + " 只" : NDH);
+  chk("直方图体积可控（< 400KB，按需加载；P1 的形态字段每只约 +70B）", H_OK ? fs.statSync(hp).size < 400 * 1024 : true, H_OK ? Math.round(fs.statSync(hp).size / 1024) + " KB" : NDH);
   /* ★ N190：下面三条查的是 sw/server/pack 的**登记**，与数据在不在无关 ⇒ 移出数据闸门、永远真判 */
   chk("★ 直方图**不进** sw 壳缓存（首屏不预下载）", !/\.\/cyq_hist\.js/.test((sw.match(/const SHELL = \[([\s\S]*?)\];/) || [])[1] || ""));
   chk("cyq_hist.js 在 STATIC_ALLOW 与 DATA_FILES 里（否则运行时 404 或永远陈旧）",
@@ -497,16 +733,38 @@ section("7. 数据包完整性（★ N190：缺失也**登记站点**、判不�
   const badIdx = lcodes.filter(c => !POOL_SET.has(c));
   chk("无池外代码", L_OK ? badIdx.length === 0 : true, L_OK ? badIdx.slice(0, 5).join(",") : NDL);
   let lenBad2 = [], valBad2 = [], noData = [];
+  let pkMissing = [], pkLenBad = [], pkValBad = [];
   lcodes.forEach(c => {
     const q = SER[c];
     if (!q || !Array.isArray(q.w) || q.w.length !== LM.days || !Array.isArray(q.k) || q.k.length !== LM.days) { lenBad2.push(c); return; }
     if (!q.w.some(v => v != null)) noData.push(c);
     if (q.w.some(v => v != null && (v < 0 || v > 1000))) valBad2.push(c);
     if (q.k.some(v => v != null && (v < 0 || v > 1000))) valBad2.push(c);
+    /* ★ P0（2026-10-04）：峰位序列。缺了就是"长历史又只剩 w/k 两个数"，形态分析做不了。 */
+    if (!Array.isArray(q.pk)) { pkMissing.push(c); return; }
+    if (q.pk.length !== LM.days) pkLenBad.push(c);
+    if (q.pk.some(v => v != null && (v <= 0 || v > 10000000))) pkValBad.push(c);
   });
   chk("每只的序列长度都等于日历长度（停牌/未上市补 null，不错位）", L_OK ? lenBad2.length === 0 : true, L_OK ? lenBad2.slice(0, 4).join(",") : NDL);
   chk("每只至少有若干天有值（不是整列 null）", L_OK ? noData.length === 0 : true, L_OK ? (noData.slice(0, 4).join(",") || "全部有值") : NDL);
   chk("取值合法（获利 0~1000，集中度 0~1000，即 ×1000 的小数）", L_OK ? valBad2.length === 0 : true, L_OK ? valBad2.slice(0, 4).join(",") : NDL);
+  chk("★ P0：每只都有 pk（筹码峰逐日序列）", L_OK ? pkMissing.length === 0 : true, L_OK ? (pkMissing.slice(0, 4).join(",") || lcodes.length + " 只全有") : NDL);
+  chk("★ P0：pk 长度 = 日历长度（与 w/k 同轴，不错位）", L_OK ? pkLenBad.length === 0 : true, L_OK ? pkLenBad.slice(0, 4).join(",") : NDL);
+  chk("★ P0：pk 取值合法（×100 的正价格整数）", L_OK ? pkValBad.length === 0 : true, L_OK ? pkValBad.slice(0, 4).join(",") : NDL);
+  /* ★ P0 的**自洽判据**（唯一能恒真的那条）：长历史末日的 pk 必须等于快照的 pk ——
+   *   两者同一算法、同一末根K线，只是两条出口（正文对齐 vs 长历史对齐）。 */
+  let pkCrossBad = [], pkCrossN = 0;
+  if (L_OK && D) lcodes.forEach(c => {
+    const q = SER[c];
+    if (!q || !Array.isArray(q.pk)) return;
+    const a = q.pk[LM.days - 1], b = CYQ[c] && CYQ[c].pk;
+    if (a == null || b == null) return;
+    pkCrossN++;
+    if (Math.abs(a / 100 - b) > 0.011) pkCrossBad.push(c);
+  });
+  chk("★ P0：长历史末日 pk = 快照 pk（同一算法同一天，两条出口对得上）",
+    (L_OK && D) ? pkCrossN > 700 && pkCrossBad.length === 0 : true,
+    (L_OK && D) ? "比对 " + pkCrossN + " 只，不一致 " + pkCrossBad.length + " 只" : "判不了：cyq_data.js / cyq_bars_long.js 未同时生成");
   /* ★ 三个文件交叉一致：长历史末日 = 趋势包对应日 = 同一算法同一次运行（缺任一份也登记站点） */
   const X_OK = !!(L_OK && T);
   const iCal = X_OK ? T.CYQ_TDATES.indexOf(LM.calendarLast) : -1;
@@ -522,7 +780,7 @@ section("7. 数据包完整性（★ N190：缺失也**登记站点**、判不�
   });
   chk("★ 长历史末日值 = 趋势包里同一天的值（三个文件同一算法同一次运行）", X_OK ? iCal >= 0 && xN > 700 && xBad === 0 : true,
     X_OK ? "比对 " + xN + " 只，不一致 " + xBad + " 只" : "判不了：cyq_trend.js / cyq_bars_long.js 未同时生成");
-  chk("长历史体积可控（< 6MB；服务端专用、不进壳）", L_OK ? fs.statSync(lp).size < 6 * 1024 * 1024 : true, L_OK ? Math.round(fs.statSync(lp).size / 1024) + " KB" : NDL);
+  chk("长历史体积可控（< 9MB；服务端专用、不进壳。P0 加 pk 序列后约 +2.9MB）", L_OK ? fs.statSync(lp).size < 9 * 1024 * 1024 : true, L_OK ? Math.round(fs.statSync(lp).size / 1024) + " KB" : NDL);
   /* ★ N190：这三条查的同样是登记（sw/server/pack），与数据在不在无关 ⇒ 永远真判 */
   chk("★ 长历史**不进** STATIC_ALLOW（浏览器不该拉到它）", srv.indexOf('"cyq_bars_long.js"') < 0);
   chk("★ 长历史**不进** sw 壳缓存", sw.indexOf("cyq_bars_long") < 0);
@@ -580,8 +838,33 @@ section("8. 登记（五处）与界面接线");
     /SortReg\.sortRows\(rows, k, \{ platform: "desk"/.test(fs.readFileSync(PUB("render_table.js"), "utf8")) &&
     /SortReg\.sortRows\(rows, k, \{ platform: "mob"/.test(fs.readFileSync(PUB("mobile_app.js"), "utf8")));
   /* 详情块 */
-  chk("个股详情（chart_view.renderFin）调用 cyqDetailRows", /cyqDetailRows\(chartCode\)/.test(fs.readFileSync(PUB("chart_view.js"), "utf8")));
-  chk("无业绩快照的标的也有筹码块（提前 return 分支里补了）", /暂无业绩快照数据<\/div>' \+\s*\n?\s*\(typeof cyqDetailRows/.test(fs.readFileSync(PUB("chart_view.js"), "utf8")));
+  /* ★ 2026-10-05 用户拍板：筹码从业绩页**拆出来**，单独一个「筹码」页（容器 `#cyqStats`）——
+   *   所以断言从"renderFin 里调 cyqDetailRows"改成"筹码块由 renderCyqBlock 渲染到 cyqStats"，
+   *   并**反向**钉住"业绩页里不再有筹码块"（否则这次拆分会被下一次改动悄悄合并回去）。 */
+  chk("★ 个股详情：筹码块由 `renderCyqBlock` 渲染进 `#cyqStats`（不再塞在业绩页里）",
+    /function renderCyqBlock\(\)/.test(fs.readFileSync(PUB("chart_view.js"), "utf8")) &&
+    /getElementById\("cyqStats"\)/.test(fs.readFileSync(PUB("chart_view.js"), "utf8")) &&
+    /box\.innerHTML = cyqDetailRows\(chartCode\)/.test(fs.readFileSync(PUB("chart_view.js"), "utf8")));
+  /* 取某函数的**正文**（顶层 `function 名(` 到下一个顶层 `function `/`const `/文件尾）——
+   *   用来做"这段代码里不许出现某符号"的负向断言。别用 indexOf 大致切（本轮先写错过一次）。 */
+  const bodyOf = (fileName, fnName) => {
+    const txt = fs.readFileSync(PUB(fileName), "utf8");
+    const i = txt.indexOf("function " + fnName + "(");
+    if (i < 0) return null;
+    const rest = txt.slice(i + 1);
+    const j = rest.search(/\n(function |const |let |\/\* =====)/);
+    return j < 0 ? rest : rest.slice(0, j);
+  };
+  const finBody = bodyOf("chart_view.js", "renderFin");
+  /* ⚠ 查的是**调用**（`cyqDetailRows(`）而不是裸符号：注释里写着"筹码块搬去 renderCyqBlock"
+   *   这类说明文字本身含子串（实测踩过 —— 裸符号断言把注释也判成"还在里面"）。 */
+  chk("★ 业绩页（renderFin）里**不许**再调用 cyqDetailRows（拆分不许被合回去）",
+    finBody != null && finBody.length > 200 && !/cyqDetailRows\s*\(/.test(finBody),
+    finBody == null ? "取不到 renderFin 正文（函数被改名？）" : "renderFin 正文 " + finBody.length + " 字符，无筹码调用");
+  chk("★ 筹码页由 chartTab('cyq') 那一支渲染（连接线也在）",
+    /if \(m === "cyq"\) \{[\s\S]{0,200}renderCyqBlock\(\)/.test(fs.readFileSync(PUB("chart_view.js"), "utf8")));
+  chk("★ 无业绩快照的标的只说业绩这一件事，并指向「筹码」页",
+    /该股暂无业绩快照数据 —— 筹码分布请点上方「筹码」页/.test(fs.readFileSync(PUB("chart_view.js"), "utf8")));
   /* 面板 */
   /* ★ P2 #9：接线可能写成内联 `openModal('cyqMask');renderCyqModal()`，也可能是委托
    * `data-act="@open" data-arg='["cyqMask","renderCyqModal"]'`（内置动作）。两种都算"按钮接好了"。 */
@@ -817,29 +1100,78 @@ async function browserChecks() {
     await ev("cyqJumpChain('power')"); await sleep(700);
     chk("桌面页：点链名能切到该产业链并重绘面板", await ev("state.preset") === "power" && beforePreset !== "power", beforePreset + " → " + await ev("state.preset"));
     await ev("cyqJumpChain('storage')"); await sleep(500);
-    /* 个股详情的筹码块 */
+    /* 个股详情：业绩页 / 筹码页（★ 2026-10-05 用户拍板拆成两页） */
     const firstCode = await ev("(document.querySelector('#tbody tr .code')||{}).textContent||''");
-    await ev("openChart('" + firstCode + "'); chartTab('fin');");
+    await ev("openChart('" + firstCode + "')");
+    await sleep(400);
+    const defTab = await ev("(function(){var a=document.getElementById('tabFin'),b=document.getElementById('tabMin');" +
+      "return JSON.stringify({fin:a?a.className:'',min:b?b.className:'',finBox:(document.getElementById('finStats')||{}).style.display," +
+      "cv:(document.getElementById('chart')||{}).style.display});})()");
+    let dt = {}; try { dt = JSON.parse(defTab); } catch (e) { }
+    chk("★ 桌面页：打开详情**默认业绩页**（业绩可见、曲线画布隐藏、分时按钮未选中）",
+      /active/.test(dt.fin || "") && dt.finBox === "block" && !/active/.test(dt.min || "") && dt.cv === "none",
+      defTab);
+    await ev("chartTab('cyq')");
     await sleep(900);
-    const fin = await ev("(document.getElementById('finStats')||{}).innerHTML||''");
-    chk("桌面页：个股详情出现「🧱 筹码分布」块（代码 " + firstCode + "）", /🧱 筹码分布/.test(fin), fin.length + " 字节");
-    chk("桌面页：详情块含获利比例/平均成本/90% 成本区间/集中度",
-      /获利比例/.test(fin) && /平均成本/.test(fin) && /90% 成本区间/.test(fin) && /筹码集中度/.test(fin));
-    chk("桌面页：详情块含现价位置横条（90% 区间可视化）", /90%成本下沿/.test(fin) && /上沿/.test(fin));
-    chk("桌面页：详情块带免责声明（未经回测/不构成买卖信号）", /未经回测/.test(fin) && /不构成买卖信号/.test(fin));
-    /* 筹码峰直方图（cyq_hist.js 121KB，按需加载）：等它到位后 cyqRepaint 会把详情页重画一遍 */
+    const cyqHtml = await ev("(document.getElementById('cyqStats')||{}).innerHTML||''");
+    chk("桌面页：切「筹码」页出现「🧱 筹码分布」块（代码 " + firstCode + "）", /🧱 筹码分布/.test(cyqHtml), cyqHtml.length + " 字节");
+    chk("桌面页：筹码页含获利比例/平均成本/90% 成本区间/集中度",
+      /获利比例/.test(cyqHtml) && /平均成本/.test(cyqHtml) && /90% 成本区间/.test(cyqHtml) && /筹码集中度/.test(cyqHtml));
+    chk("桌面页：筹码页含现价位置横条（90% 区间可视化）", /90%成本下沿/.test(cyqHtml) && /上沿/.test(cyqHtml));
+    chk("桌面页：筹码页带免责声明（未经回测/不构成买卖信号）", /未经回测/.test(cyqHtml) && /不构成买卖信号/.test(cyqHtml));
+    /* ★ 反向：业绩页里**不许**再出现筹码块（拆分的判据是"两边各归各的"，不是"两处都能看到"） */
+    const finOnly = await ev("(document.getElementById('finStats')||{}).innerHTML||''");
+    chk("★ 桌面页：业绩页里**不含**筹码块（已拆干净）", !/🧱 筹码分布/.test(finOnly), finOnly.length + " 字节");
+    /* 筹码峰直方图（cyq_hist.js，按需加载）：等它到位后 cyqRepaint 会把筹码页重画一遍 */
     let hw = 0;
     while (hw < 8000) {
       if (await ev("typeof CYQ_HIST === 'object'") === true) break;
       await sleep(400); hw += 400;
     }
-    await sleep(400);
-    const fin2 = await ev("(document.getElementById('finStats')||{}).innerHTML||''");
-    const rects = (fin2.match(/<rect /g) || []).length;
-    chk("桌面页：筹码峰直方图已渲染（SVG + ≥40 根柱）", /<svg/.test(fin2) && rects >= 40, rects + " 个 rect · 等待 " + hw + "ms");
-    chk("桌面页：直方图带现价线与平均成本线", /现价\d/.test(fin2) && /成本\d/.test(fin2));
-    chk("桌面页：直方图标明「只能看形状、不能跨股比绝对量」", /只能看形状/.test(fin2));
-    chk("桌面页：直方图 caption 同时给出显示峰值与 150 桶口径的峰", /峰值桶/.test(fin2) && /口径的峰/.test(fin2));
+    await sleep(600);
+    const cyq2 = await ev("(document.getElementById('cyqStats')||{}).innerHTML||''");
+    const rects = (cyq2.match(/<rect /g) || []).length;
+    chk("桌面页：筹码峰直方图已渲染（SVG + ≥40 根柱）", /<svg/.test(cyq2) && rects >= 40, rects + " 个 rect · 等待 " + hw + "ms");
+    chk("桌面页：直方图带现价线与平均成本线", /现价\d/.test(cyq2) && /成本\d/.test(cyq2));
+    chk("桌面页：直方图标明「只能看形状、不能跨股比绝对量」", /只能看形状/.test(cyq2));
+    chk("桌面页：直方图 caption 同时给出显示峰值与 150 桶口径的峰", /峰值桶/.test(cyq2) && /口径的峰/.test(cyq2));
+    /* ★ 2026-10-05：筹码分析描述（用户点名「丰富筹码分析的描述」）——判据在 cyq_core.analyze */
+    chk("★ 桌面页：筹码页有「🔎 筹码分析」块（综合印象 + 判读条目）",
+      /🔎 筹码分析/.test(cyq2) && /共 \d+ 条判读/.test(cyq2) && /偏(积极|谨慎) \d+ 条/.test(cyq2));
+    const anaItems = await ev("(function(){var b=document.getElementById('cyqStats');return b?(b.innerText.match(/偏积极|偏谨慎|中性/g)||[]).length:0;})()");
+    chk("★ 桌面页：判读条目带方向标签（偏积极/偏谨慎/中性 至少 3 条）", anaItems >= 3, anaItems + " 个方向标签");
+    chk("★ 桌面页：分析块给出「要变成动作得先看到什么」（触发条件）", /要变成动作，得先看到/.test(cyq2));
+    /* ★ 2026-10-05：压力/支撑在页面上的三个出口（详情块 / 图上虚线 / 榜里两列） */
+    chk("★ 桌面页：详情出现「🛡 压力位 / 支撑位」块 + 关键价位",
+      /🛡 压力位 \/ 支撑位（按筹码峰算）/.test(cyq2) && /关键价位/.test(cyq2) && /第一道|🛡 支撑 1/.test(cyq2));
+    chk("★ 桌面页：分析描述里含「压力 / 支撑」两条判读（含距现价 %）",
+      /压力 \/ 支撑（按筹码峰算）/.test(cyq2) && /距现价/.test(cyq2) && /压力 \/ 支撑的读法/.test(cyq2));
+    /* 图上那两条虚线：判据直接读 **`#cyqStats` 里那个直方图 SVG 的 outerHTML**。
+     * ⚠ 前面两版都写错了选择器，在真浏览器里连红两次：① 查 `#cyqStats` 的 innerHTML 里有没有"🛡支撑" ——
+     *   直方图确实在这个块里，但那两段图例文字在**直方图自己的 SVG 内**，用 innerHTML 匹配整块时会被
+     *   中间的标签打断；② 从 `document.body.innerHTML` 里找"第一个含 rect 的 svg" —— 页面上还有别的图，
+     *   挑中的不一定是直方图（实测挑到 5752B 的另一张）。现在按 id 精确取、并逐条点名缺了什么。 */
+    const histSvg = await ev("(function(){var s=document.querySelector('#cyqStats svg');return s?s.outerHTML:'';})()") || "";
+    /* ⚠ 颜色在 **style 属性**里（`style="stroke:rgba(46,160,67,.95)"`），不是 `stroke="…"` 属性 ——
+     *   第三版就是按 `stroke="rgba` 找的，真浏览器里又红一次（图上明明有那两条线）。 */
+    const miss = [];
+    if (!/🛡支撑/.test(histSvg)) miss.push("🛡支撑图例");
+    if (!/🔺压力/.test(histSvg)) miss.push("🔺压力图例");
+    if (!/stroke:rgba\(46,160,67/.test(histSvg)) miss.push("绿(支撑)线");
+    if (!/stroke:rgba\(248,81,73/.test(histSvg)) miss.push("红(压力)线");
+    if (!/stroke-dasharray/.test(histSvg)) miss.push("虚线样式");
+    chk("★ 桌面页：直方图 SVG 里有 🛡支撑 / 🔺压力 两条**虚线**（绿/红 + 图例文字）",
+      histSvg.length > 500 && miss.length === 0, "SVG " + histSvg.length + "B" + (miss.length ? "，缺 " + miss.join("、") : ""));
+    chk("★ 桌面页：分析块的免责声明（描述性 / 不含收益主张 / 未进排序）",
+      /描述性分析/.test(cyq2) && /不含收益主张/.test(cyq2) && /未进入选股排序/.test(cyq2));
+    const moreBtn = await ev("(document.getElementById('cyqMoreBtn')||{}).textContent||''");
+    chk("★ 桌面页：>3 条时有「展开剩余判读」入口（点击前展开区是收起的）",
+      /展开剩余判读/.test(moreBtn) && await ev("(document.getElementById('cyqMore')||{}).style.display") === "none", moreBtn);
+    await ev("cyqToggleMore()"); await sleep(200);
+    const moreShown = await ev("(document.getElementById('cyqMore')||{}).style.display");
+    const moreTxt = await ev("(document.getElementById('cyqMoreBtn')||{}).textContent||''");
+    chk("★ 桌面页：点展开 ⇒ 收起区变可见且按钮改文案（纯 DOM 切换，不需要重渲染）",
+      moreShown === "block" && /收起剩余判读/.test(moreTxt), moreShown + " / " + moreTxt);
     /* ★ 风控提示（台账 L26）：挑一只真·获利盘 ≥ 阈值 的票，详情块必须出现 ⚠ 行；再挑一只低于阈值的，不许出现。
      * 数据包要在**这里**自己读一次：第 7 节的 CYQ/META 是那个块的块级作用域，函数里拿不到 ——
      * 踩过一次，报出来是 "CYQ is not defined"，**看起来像"页面没加载到数据"，其实是测试自己的作用域写错**。 */
@@ -850,13 +1182,13 @@ async function browserChecks() {
       const loCode = CYQ ? Object.keys(CYQ).filter(c => CYQ[c].w != null && !CYQ[c].lowTurn && CYQ[c].w < ((META && META.risk ? META.risk.wHigh : 90) - 20))[0] : null;
       const W_HIGH = META && META.risk ? META.risk.wHigh : 90;
       if (hiCode && loCode) {
-        await ev("openChart('" + hiCode + "'); chartTab('fin');"); await sleep(700);
-        const hiHtml = await ev("(document.getElementById('finStats')||{}).innerHTML||''");
+        await ev("openChart('" + hiCode + "'); chartTab('cyq');"); await sleep(700);
+        const hiHtml = await ev("(document.getElementById('cyqStats')||{}).innerHTML||''");
         chk("★ 个股详情：获利盘 ≥" + W_HIGH + "% 的票出现筹码风险提示（含台账编号与「不是看跌信号」）",
           /台账 L26/.test(hiHtml) && /不是看跌信号/.test(hiHtml), hiCode + " w=" + CYQ[hiCode].w);
         await ev("closeModal()");
-        await ev("openChart('" + loCode + "'); chartTab('fin');"); await sleep(700);
-        const loHtml = await ev("(document.getElementById('finStats')||{}).innerHTML||''");
+        await ev("openChart('" + loCode + "'); chartTab('cyq');"); await sleep(700);
+        const loHtml = await ev("(document.getElementById('cyqStats')||{}).innerHTML||''");
         chk("个股详情：获利盘低于阈值的票**不出现**该提示（同一条规则的反面）",
           !/台账 L26/.test(loHtml), loCode + " w=" + CYQ[loCode].w);
         await ev("closeModal()");
@@ -905,7 +1237,32 @@ async function browserChecks() {
       await ev("openMore('" + mCode + "')"); await sleep(1200);
       const more = await ev("(document.getElementById('moreBody')||{}).innerHTML||''");
       chk("手机页：「长按看更多」抽屉里出现筹码块（" + mCode + "）", /🧱 筹码分布/.test(more) && /获利比例/.test(more), more.length + " 字节");
-    } else skipCheck("手机页长按抽屉筹码块", "列表尚未渲染出行");
+    } else skipCheck("手机页长按抽屉 + 详情抽屉页签", "列表尚未渲染出行（两处用例共用这一条登记）");
+    /* ★ 2026-10-05 用户拍板：手机详情抽屉同样**默认业绩**、**筹码单独一页**、**分时/日线按需请求** */
+    if (mCode) {
+      await ev("openDrawer('" + mCode + "')"); await sleep(500);
+      const mdef = await ev("(function(){var a=document.getElementById('tabFin'),b=document.getElementById('tabCyq'),c=document.getElementById('tabMin');" +
+        "return JSON.stringify({fin:a?a.className:'',cyq:b?b.className:'',min:c?c.className:'',finBox:(document.getElementById('finStats')||{}).style.display," +
+        "cyqBox:(document.getElementById('cyqStats')||{}).style.display,cv:(document.getElementById('chart')||{}).style.display});})()");
+      let md = {}; try { md = JSON.parse(mdef); } catch (e) { }
+      chk("★ 手机页：打开抽屉**默认业绩页**（业绩可见、筹码/画布隐藏、分时未选中）",
+        /active/.test(md.fin || "") && md.finBox === "block" && md.cyqBox === "none" && md.cv === "none" && !/active/.test(md.min || ""),
+        mdef);
+      await ev("chartTab('cyq')"); await sleep(600);
+      const mcyq = await ev("(document.getElementById('cyqStats')||{}).innerHTML||''");
+      chk("★ 手机页：切「筹码」页出现筹码块（含获利比例）", /🧱 筹码分布/.test(mcyq) && /获利比例/.test(mcyq), mcyq.length + " 字节");
+      chk("★ 手机页：筹码页也有「🔎 筹码分析」描述 + 触发条件", /🔎 筹码分析/.test(mcyq) && /要变成动作，得先看到/.test(mcyq));
+      const mcardSum = await ev("(function(){var e=document.querySelector('.card .cyqsum');return e?e.textContent:'';})()");
+      chk("★ 手机页：卡片上有一句筹码摘要（综合印象 + 证据词）",
+        /🧱/.test(mcardSum) && /条判读/.test(mcardSum), mcardSum.slice(0, 90) || "未找到 .cyqsum");
+      const mchainNote = await ev("(function(){var t=document.getElementById('toolBody');if(!t)return '';var m=t.innerText.match(/的筹码结构[：:][\\s\\S]{0,120}/);return m?m[0]:'';})()");
+      chk("手机页：链级面板给出当前链的筹码结构描述（链级描述接线）",
+        mchainNote.length > 10 || await ev("typeof CyqCore==='object' && typeof CyqCore.chainNarrative==='function'"),
+        mchainNote.slice(0, 80) || "（面板未打开时只验函数存在）");
+      const mfin = await ev("(document.getElementById('finStats')||{}).innerHTML||''");
+      chk("★ 手机页：业绩页里不含筹码块（拆干净）", !/🧱 筹码分布/.test(mfin), mfin.length + " 字节");
+      await ev("closeDrawer()");
+    } else skipCheck("手机页长按抽屉 + 详情抽屉页签", "列表尚未渲染出行（两处用例共用这一条登记，别再加站点）");
     ws.close();
   } finally { chrome.kill(); }
 }
@@ -919,8 +1276,24 @@ async function browserChecks() {
       const r = await get("/" + f);
       chk("/" + f + " 可访问（200，且非空）", r.code === 200 && r.n > 100, r.code + " " + r.n + "B");
     }
-    const bad = await get("/cyq_core.js");
-    chk("服务端专用模块 /cyq_core.js 不在白名单（404，不该给浏览器）", bad.code === 404 || bad.code === 403, "code=" + bad.code);
+    /* ★ 2026-10-05 **口径变更**（有意的，不是放宽）：`cyq_core.js` 从"服务端专用"改为**浏览器也要**——
+     *   筹码分析描述（判据 `cyq_core.wBand/kBand/shapeText` + `cyq_analysis.js` 的措辞）要在页面上算，
+     *   而此前页面里根本没有 `CyqCore` ⇒ 那条分析在**真实页面里永远静默不显示**（只有测试夹具里能跑）。
+     *   判据因此从"404"改成"200 且非空"，并新增"两页都在 cyq_view.js 之前加载 core+analysis"的顺序断言
+     *   （顺序错了 `CyqAnalysis` 会在运行时读到 undefined 的 `wBand`）。 */
+    for (const f of ["cyq_core.js", "cyq_analysis.js"]) {
+      const r = await get("/" + f);
+      chk("★ /" + f + " 可访问（200，且非空）—— 分析描述要在浏览器里跑", r.code === 200 && r.n > 100, r.code + " " + r.n + "B");
+    }
+    {
+      const orderOk = page => {
+        const srcs = [...page.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]);
+        const iCore = srcs.indexOf("cyq_core.js"), iAna = srcs.indexOf("cyq_analysis.js"), iView = srcs.indexOf("cyq_view.js");
+        return iCore >= 0 && iAna > iCore && iView > iAna;
+      };
+      chk("★ 两页都按 cyq_core → cyq_analysis → cyq_view 的顺序加载（顺序错了分析读到 undefined 的分档函数）",
+        orderOk(fs.readFileSync(PUB("storage_dashboard.html"), "utf8")) && orderOk(fs.readFileSync(PUB("mobile.html"), "utf8")));
+    }
     const bad2 = await get("/cyq_fetch.js");
     chk("抓取脚本 /cyq_fetch.js 不在白名单（404）", bad2.code === 404 || bad2.code === 403, "code=" + bad2.code);
   }

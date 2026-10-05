@@ -27,7 +27,7 @@
 #   test_positions_http     持仓接口的**进程级**往返（N303：真 server.js + 临时数据根；重启后仍认账 / 保存一个账号不抹掉另一个账号 / 读不出来回 500；约 4s）
 #   test_auth       鉴权/会话（自带临时数据目录与 HTTP 服务，**不需要服务在跑**）
 #   test_delegation 事件委托层语义（内联 on* 清零后的接线契约）
-#   test_cyq/ai/futures   三条专项链
+#   test_cyq/ai/futures   三条专项链（+ `test_chip_shape` 筹码形态：P0 峰位载荷 / P1 判读可复算 / P3 预注册复核）
 #   test_picks_split  P2 拆出的 9 个 core 模块的接线自检（导出面 / 别名同源 / init 守卫，< 1s）
 #   test_presets_integrity **股票池结构不变量**（只读 presets.js，零联网）：seg ⊆ segOrder（防"某档永远不出芯片"）
 #                     / 无空段 / 字段形状 / def:true 规模 / 链内无重复 / **包不变量** / 直接渲染 pkWfBlock / 接 pool_scan 自证
@@ -141,6 +141,7 @@ run "待人工清单形态"  node test/test_loop_manual_cli.js
   run "鉴权套件"        node test/test_auth.js
   run "事件委托套件"    node test/test_delegation.js
   run "筹码套件"        node test/test_cyq.js
+  run "筹码形态套件"    node test/test_chip_shape.js
   run "期货套件"        node test/test_futures.js
   run "AI 接口套件"     node test/test_ai.js
   run "拆分接线套件"    node test/test_picks_split.js

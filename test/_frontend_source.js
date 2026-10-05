@@ -18,7 +18,11 @@ const SP = require(path.join(__dirname, "..", "static_paths.js"));
 const PUB = rel => SP.resolveStatic(rel) || path.join(__dirname, "..", rel);
 
 /* 按页面里的加载顺序（阅读时便于与 `<script src>` 对照） */
-const DESKTOP_JS = ["dashboard_boot.js", "ui_core.js", "event_delegate.js", "pw_policy.js", "market_data.js", "chart_view.js",
+const DESKTOP_JS = ["dashboard_boot.js", "ui_core.js", "event_delegate.js", "pw_policy.js", "market_data.js",
+  /* ★ 2026-10-05：**筹码分析描述**要跑在浏览器里（`cyq_view` 的「🔎 筹码分析」块读 `window.CyqAnalysis`）
+   *   ⇒ 把内核 `cyq_core.js`（分档函数的唯一实现）与分析文本层 `cyq_analysis.js` 一起上两页。
+   *   ⚠ 顺序：core 在前（analysis 运行时读 `CyqCore.wBand/kBand/shapeText`），两者都必须在 `cyq_view.js` 之前。 */
+  "cyq_core.js", "cyq_analysis.js", "chart_view.js",
   "cyq_view.js", "positions.js", "signals_view.js", "picks_side_view.js", "picks_view.js", "render_table.js", "futures_view.js",
   /* ★ 2026-10-02：「资金纵深」面板渲染抽成**两页共用**的 `sectors_view.js`（用户点名「手机端添加资金纵深入口」，
    *   不抽的话手机得再写一份渲染 = 口径分叉）。两个清单都要加它。 */
@@ -26,7 +30,7 @@ const DESKTOP_JS = ["dashboard_boot.js", "ui_core.js", "event_delegate.js", "pw_
   /* ★ 2026-10-02：推送弹窗整块从 `dashboard_app.js` 拆出（它是长度棘轮热点）——
    *   **只上桌面页**：`mobile.html` 有自己的推送路径，而且没有 `#pushBody`/`fetchJson` 的同一套壳。 */
   "push_view.js"];
-const MOBILE_JS = ["event_delegate.js", "ui_core.js", "futures_view.js", "picks_side_view.js", "picks_view.js", "cyq_view.js",
+const MOBILE_JS = ["event_delegate.js", "ui_core.js", "cyq_core.js", "cyq_analysis.js", "futures_view.js", "picks_side_view.js", "picks_view.js", "cyq_view.js",
   "sectors_view.js", "mobile_boot.js", "mobile_app.js"];const AUTH_JS = ["event_delegate.js", "pw_policy.js", "auth_app.js"];
 
 function withScripts(pageFile, list) {

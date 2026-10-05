@@ -314,15 +314,17 @@
     <div class="mhead">
       <span id="chartTitle">…</span>
       <span class="tabs">
-        <button id="tabMin" class="active" data-act="chartTab" data-arg="[&quot;min&quot;]">分时</button>
+        <button id="tabFin" class="active" data-act="chartTab" data-arg="[&quot;fin&quot;]">业绩</button>
+        <button id="tabCyq" class="" data-act="chartTab" data-arg="[&quot;cyq&quot;]">筹码</button>
+        <button id="tabMin" class="" data-act="chartTab" data-arg="[&quot;min&quot;]" title="分时资金流：数据来自东财分钟接口，**经常限流** ⇒ 排在最后、且只在切到这一页时才请求">分时</button>
         <button id="tabDay" class="" data-act="chartTab" data-arg="[&quot;day&quot;]">近30日</button>
-        <button id="tabFin" class="" data-act="chartTab" data-arg="[&quot;fin&quot;]">业绩</button>
       </span>
       <button data-act="closeModal" data-arg="[]">✕</button>
     </div>
     <div class="mstats" id="chartStats">加载中…</div>
     <canvas id="chart" width="920" height="340"></canvas>
     <div id="finStats" style="display:none;"></div>
+    <div id="cyqStats" style="display:none;"></div>
     <div class="mfoot"><button data-act="loadChart" data-arg="[true]">↻ 刷新数据</button><span id="chartInfo"></span></div>
   </div>
 </div>
@@ -399,6 +401,8 @@
 <script src="pw_policy.js"></script>
 <script src="sort_registry.js"></script>
 <script src="market_data.js"></script>
+<script src="cyq_core.js"></script>
+<script src="cyq_analysis.js"></script>
 <script src="chart_view.js"></script>
 <script src="cyq_view.js"></script>
 <script src="positions.js"></script>

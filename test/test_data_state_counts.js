@@ -119,7 +119,11 @@ const countSkip = src => {
     .replace(/'(?:[^'\\\n]|\\.)*'/g, "''").replace(/"(?:[^"\\\n]|\\.)*"/g, '""');
   return (s.match(/\bskipCheck\s*\(/g) || []).length - (s.match(/function\s+skipCheck\s*\(/g) || []).length;
 };
-const SKIP_ALLOW = { "test_cyq.js": 5, "test_dashboard.js": 2, "test_ai.js": 1 };
+/* ★ 2026-10-05：`test_cyq.js` 5 → **6**（登记理由）：个股详情页签重排后，手机端多了一处
+ *   "列表尚未渲染出行 ⇒ 详情抽屉的页签测不了" —— 它与上面那条"长按抽屉筹码块"是**同一个前置条件**
+ *   （列表没行就没有 code 可点），所以两处共用同一句登记文案、也只算一处新增。
+ *   ⚠ 仍是**只许减**：下一轮如果把它改成"判不了也登记站点"（无条件 chk），这里必须收紧回 5。 */
+const SKIP_ALLOW = { "test_cyq.js": 6, "test_dashboard.js": 2, "test_ai.js": 1 };
 const skipNow = {};
 fs.readdirSync(path.join(ROOT, "test")).filter(f => /^test_.*\.js$/.test(f)).forEach(f => {
   const n = countSkip(fs.readFileSync(path.join(ROOT, "test", f), "utf8"));
@@ -129,7 +133,8 @@ const skipSum = Object.values(skipNow).reduce((a, b) => a + b, 0);
 const over = Object.keys(skipNow).filter(f => skipNow[f] > (SKIP_ALLOW[f] || 0));
 const down = Object.keys(SKIP_ALLOW).filter(f => (skipNow[f] || 0) < SKIP_ALLOW[f]);
 chk("★ N208：`skipCheck` 调用站点只许减（现在 " + Object.keys(skipNow).length + " 个文件 / " + skipSum + " 处；新增必须登记理由）",
-  over.length === 0 && skipSum <= 8, JSON.stringify(skipNow) + (over.length ? " ⇒ 超清单：" + over.join(",") : "") + (down.length ? "（可收紧清单：" + down.join(",") + "）" : ""));
+  /* ★ 2026-10-05：总数 8 → **9**（与上面 `SKIP_ALLOW` 的登记同步：手机详情抽屉页签那一处）。 */
+  over.length === 0 && skipSum <= 9, JSON.stringify(skipNow) + (over.length ? " ⇒ 超清单：" + over.join(",") : "") + (down.length ? "（可收紧清单：" + down.join(",") + "）" : ""));
 chk("★ N208 负向对照：同一个计数函数对「多写一处 `skipCheck`」的源码确实报警（注释与定义行不计数）",
   countSkip('function skipCheck(a, b) { }\n// skipCheck("x", "y")\n/* skipCheck("z") */\nif (!x) skipCheck("真站点", "理由");') === 1,
   "假源码计数=" + countSkip('function skipCheck(a, b) { }\n// skipCheck("x", "y")\n/* skipCheck("z") */\nif (!x) skipCheck("真站点", "理由");') + "（应为 1）");

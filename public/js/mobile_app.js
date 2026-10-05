@@ -400,6 +400,10 @@ function buildRows() {
       turnover: d.f8 != null ? d.f8 : null, mainPct: d.f184 != null ? d.f184 : null, chg30,
       rsi: tr.rsi, chg20: tr.chg20, chg5: tr.chg5, chg60: tr.chg60,
       cyqW: cq ? cq.w : null, cyqK: cq ? cq.k90 : null, cyqTW5: cq ? cq.tw5 : null,
+      /* 形态两项与桌面端同字段名（`cyqShape` 六分类供筛选、`cyqShapeR` 峰形序供排序） */
+      cyqShape: cq && cq.shape ? (cq.shape + (cq.dense ? "_dense" : "_loose")) : null,
+      cyqShapeR: cq && cq.shape ? (cq.shape === "multi" ? 2 : (cq.shape === "double" ? 1 : 0)) : null,
+      cyqPk: cq && cq.pks ? cq.pks : null,
       charMain: ch ? (ch.s != null ? ch.s : ch.hs) : null,
       /* 趋势三分类排序：多=2 震荡=1 空=0 无=-1 */
       trendRank: tr.trend === "多" ? 2 : tr.trend === "震荡" ? 1 : tr.trend === "空" ? 0 : -1,
@@ -432,9 +436,15 @@ function sparkSvg(spark) {
   const chg30 = (c[c.length - 1] / c[0] - 1) * 100;
   return `<svg width="${w}" height="${h}" style="vertical-align:middle;"><polyline fill="none" stroke="${col}" stroke-width="1.5" points="${pts}"/></svg><span>${fmt(chg30, 1, true)}%</span>`;
 }
+/* 手机卡片上的形态短文案（六分类键 → 两字 + 密/散）。判据不在这里（`cyq_core.analyzePeaks`），
+ * 这与桌面端 `cyq_view.shapeTd` 是同一份结论的两种排布 —— 键名与含义必须一致（有静态守卫）。 */
+const SHAPE_TXT_M = { single_dense: "单峰密", single_loose: "单峰散", double_dense: "双峰密", double_loose: "双峰散", multi_dense: "多峰密", multi_loose: "多峰散" };
+function shapeTxtM(key) { return (key && SHAPE_TXT_M[key]) || "—"; }
 function cardHtml(r) {
   const d = r.d, c = cls(d.f3), cf = cls(r.flow);
   const em = state.source === "eastmoney";
+  /* ⚠ 只算一次：`cyqCardTxt` 每次都跑一遍 `CyqCore.analyze`（一屏几十张卡 ⇒ 第二次调用等于白算一遍） */
+  const cyqSum = cyqCardTxt(r);
   const badges = (r.diver === "rev" ? '<span class="dbadge drev">🔄反转</span>' : "") + (r.diver === "weak" ? '<span class="dbadge dweak">⚠️转弱</span>' : "") +
     (r.qs === "up" ? '<span class="dbadge drev">📈量价齐升</span>' : "") + (r.qs === "div" ? '<span class="dbadge dweak">⚠️资金背离</span>' : "");
   const tr = r.tr;
@@ -443,11 +453,11 @@ function cardHtml(r) {
   return `<div class="r1">${riskBadge(r.st.code)}${(typeof sideBadgeHtml === "function" ? sideBadgeHtml(r.st.code) : "")}<span class="name">${esc(r.st.name)}</span><span class="code">${r.st.code}</span><span class="seg">${esc(r.st.seg)}</span><span class="right">${badges}</span></div>
     <div class="r2"><span class="price ${c}">${fmt(d.f2)}</span><span class="chg ${c}">${fmt(d.f3, 2, true)}%</span><span class="chga ${c}">${fmt(d.f4, 2, true)}</span>
       <span class="amt">成交 ${fmt(r.amt, 1)}亿<br>换手 ${fmt(d.f8, 1)}%</span></div>
-    <div class="r3">${mi("5日", fmt(tr.chg5, 1, true) + "%", cls(tr.chg5))}${mi("20日", fmt(tr.chg20, 1, true) + "%", cls(tr.chg20))}${mi("RSI", fmt(tr.rsi, 0), tr.rsi >= 70 ? "up" : tr.rsi <= 30 ? "down" : "")}${mi("趋势", trendTxt, tr.trend === "多" ? "up" : tr.trend === "空" ? "down" : "")}${mi("YTD", fmt(r.ytd, 1, true) + "%", cls(r.ytd))}${mi("股性", r.charMain == null ? "—" : fmt(r.charMain, 0), r.charMain == null ? "" : (r.charMain >= 45 ? "up" : ""))}${mi("获利盘", r.cyqW == null ? "—" : fmt(r.cyqW, 0) + "%", r.cyqW == null ? "" : (r.cyqW >= 85 || r.cyqW <= 15 ? "warnc" : ""))}${mi("集中", r.cyqK == null ? "—" : fmt(r.cyqK, 0) + "%", "")}</div>
+    <div class="r3">${mi("5日", fmt(tr.chg5, 1, true) + "%", cls(tr.chg5))}${mi("20日", fmt(tr.chg20, 1, true) + "%", cls(tr.chg20))}${mi("RSI", fmt(tr.rsi, 0), tr.rsi >= 70 ? "up" : tr.rsi <= 30 ? "down" : "")}${mi("趋势", trendTxt, tr.trend === "多" ? "up" : tr.trend === "空" ? "down" : "")}${mi("YTD", fmt(r.ytd, 1, true) + "%", cls(r.ytd))}${mi("股性", r.charMain == null ? "—" : fmt(r.charMain, 0), r.charMain == null ? "" : (r.charMain >= 45 ? "up" : ""))}${mi("获利盘", r.cyqW == null ? "—" : fmt(r.cyqW, 0) + "%", r.cyqW == null ? "" : (r.cyqW >= 85 || r.cyqW <= 15 ? "warnc" : ""))}${mi("集中", r.cyqK == null ? "—" : fmt(r.cyqK, 0) + "%", "")}${mi("形态", shapeTxtM(r.cyqShape), r.cyqShape == null ? "" : (/double|multi/.test(r.cyqShape) ? "up" : ""))}</div>
     <div class="r4"><span class="flow ${cf}" title="主力净流入${r.flowSrc === "sina" ? "　⚠ 本只来自新浪口径（腾讯降级路径），与东财口径不可比" : "　口径：东方财富 f62"}">主力 ${em ? fmt(r.flow, 2, true) + "亿" + (r.flowSrc === "sina" ? '<sup style="color:var(--warn);cursor:help" title="新浪口径，与东财不可比">*</sup>' : "") : "—"}</span>
       <span style="color:var(--sub);">${em && d.f184 != null ? "占比 " + fmt(d.f184, 1, true) + "%" : ""}</span>
-      <span style="color:var(--sub);">市值 ${fmt(r.mcap, 0)}亿</span>
-      <span class="spark">${sparkSvg(r.spark)}</span></div>
+      <span style="color:var(--sub);">市值 ${fmt(r.mcap, 0)}亿</span>      <span class="spark">${sparkSvg(r.spark)}</span></div>
+    ${cyqSum ? '<div class="r5 cyqsum">🧱 ' + esc(cyqSum) + "</div>" : ""}
     <span class="more">长按看更多</span>`;
 }
 
@@ -833,21 +843,20 @@ function allStocks() {
   return out;
 }
 
-/* ========== 详情抽屉：资金流 + 业绩 ========== */
-let chartCode = null, chartTabMode = "min", chartData = null;
+/* ========== 详情抽屉：业绩 / 筹码 / 资金流 ==========
+ * ★ 2026-10-05 用户拍板（与桌面端同一条）：**默认业绩**、**筹码单独一页**、**分时/日线排最后且按需请求**
+ *   —— 分时走东财分钟接口经常限流，原先"打开抽屉就 loadChart"等于每次点开都先撞一次限流。 */
+const DRAWER_DEFAULT_TAB = "fin";
+let chartCode = null, chartTabMode = DRAWER_DEFAULT_TAB, chartData = null;
 const chartCache = {};
 function openDrawer(code) {
-  chartCode = code; chartTabMode = "min"; chartData = null;
+  chartCode = code; chartData = null;
   const st = allStocks().find(s => s.code === code) || { name: code };
   document.getElementById("dTitle").textContent = st.name + "（" + code + "）";
   document.getElementById("dmask").style.display = "block";
   document.getElementById("drawer").style.display = "block";
-  document.getElementById("tabMin").className = "active";
-  document.getElementById("tabDay").className = "";
-  document.getElementById("tabFin").className = "";
-  document.getElementById("finStats").style.display = "none";
-  document.getElementById("chart").style.display = "block";
-  loadChart(false, 0);
+  /* 默认业绩页 ⇒ **不发网络请求** */
+  chartTab(DRAWER_DEFAULT_TAB);
 }
 function closeDrawer() {
   document.getElementById("dmask").style.display = "none";
@@ -860,16 +869,37 @@ function closeModal(mask) {
   const map = { usmapMask: "usmapDrawer", useditMask: "useditDrawer", usalertMask: "usalertDrawer", watchMask: "watchDrawer", moreMask: "moreDrawer", toolMask: "toolDrawer" };
   if (map[id]) document.getElementById(map[id]).style.display = "none";
 }
+/* 抽屉切页（与桌面 `chartTab` 同一套语义：四件套可见性只在这里管；`cyq` 页也不联网） */
 function chartTab(mode) {
-  chartTabMode = mode;
-  document.getElementById("tabMin").className = mode === "min" ? "active" : "";
-  document.getElementById("tabDay").className = mode === "day" ? "active" : "";
-  document.getElementById("tabFin").className = mode === "fin" ? "active" : "";
+  const m = (mode === "min" || mode === "day" || mode === "cyq") ? mode : "fin";
+  chartTabMode = m;
+  [["tabFin", "fin"], ["tabCyq", "cyq"], ["tabMin", "min"], ["tabDay", "day"]].forEach(x => {
+    const b = document.getElementById(x[0]);
+    if (b) b.className = (m === x[1]) ? "active" : "";
+  });
   const cv = document.getElementById("chart");
   const fin = document.getElementById("finStats");
-  if (mode === "fin") { cv.style.display = "none"; fin.style.display = "block"; renderFin(); return; }
-  cv.style.display = "block"; fin.style.display = "none";
+  const cyq = document.getElementById("cyqStats");
+  if (cv) cv.style.display = (m === "min" || m === "day") ? "block" : "none";
+  if (fin) fin.style.display = (m === "fin") ? "block" : "none";
+  if (cyq) cyq.style.display = (m === "cyq") ? "block" : "none";
+  if (m === "fin") { renderFin(); return; }
+  if (m === "cyq") { renderCyqBlock(); return; }
   loadChart(true, 0);
+}
+/* 筹码页（手机）：容器 `#cyqStats`；渲染仍是 cyq_view 的 `cyqDetailRows`（唯一实现） */
+function renderCyqBlock() {
+  const box = document.getElementById("cyqStats");
+  if (!box) return;
+  box.innerHTML = (typeof cyqDetailRows === "function") ? cyqDetailRows(chartCode)
+    : '<div class="fnote">筹码视图未加载（cyq_view.js）</div>';
+}
+/* 手机卡片上的筹码一句话摘要（★ 2026-10-05 用户点名"丰富筹码分析的描述"）：
+ * 卡片空间有限 ⇒ 只给 `cyqAnalysisTxt`（综合印象 + 证据词），完整判读在详情的「筹码」页。
+ * ⚠ 判据与措辞仍只在 `cyq_core.analyze` 一处；这里不写任何判读。 */
+function cyqCardTxt(r) {
+  if (typeof cyqAnalysisTxt !== "function") return "";
+  try { return cyqAnalysisTxt(r.st.code) || ""; } catch (e) { return ""; }
 }
 function pxKeyOf(t, isMin) { return isMin ? t.slice(11) : t; }
 function todayStr() {

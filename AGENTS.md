@@ -1,11 +1,11 @@
 # AGENTS.md — 产业链每日监控看板（给 AI 助手的工作区约定）
 
 > 这份文件由 DSH 自动加载进每一轮上下文。目的只有一个：**别把时间花在噪音文件上**。
-> 工作树（**不含** `.git` / `node_modules`）实测 **1043** 个文件 / **177** MB，其中 **94**% 的体积落在
-> `data/`+`archive/`+`backups/`+`dist/`+`history_quarantine/`；真正的源码/配置/测试/文档只有 **10** MB。
+> 工作树（**不含** `.git` / `node_modules`）实测 **1055** 个文件 / **181** MB，其中 **94**% 的体积落在
+> `data/`+`archive/`+`backups/`+`dist/`+`history_quarantine/`；真正的源码/配置/测试/文档只有 **11** MB。
 > ⚠ 这组数**每天都在变**（`data/` 逐日追加、停车区随归档增删）⇒ **唯一实现是 `node scripts/ws_size.js`**，
 > 正文只引用它的输出；门禁按**带宽**盯着"量级跑偏或口径被悄悄换掉"（带宽写在 `scripts/constraints.js`
-> 的 `ws-size` / `ws-code-mb` 两条 claim 的 `tol` 里（±12/±2/±1，**只许收窄**）—— 别再往这一页抄一份数字），不抓每天的正常增长。
+> 的 `ws-size` / `ws-code-mb` 两条 claim 的 `tol` 里，**只许收窄** —— 别再往这一页抄一份数字），不抓每天的正常增长。
 > 改造前 P0 的按文件名快照（269 文件 / 45.8MB / 非源码 85%）在 `docs/AI改码效率核查.md` §3.1 —— **历史**，别当现状。
 > ⚠ **工程化改造已完成（分层目录）**：方案见 `docs/工程化改造方案.md`，逐文件分类见 `docs/仓库清单.md`，
 >   **结构评估与后续优化**见 `docs/工程结构评估与优化方案.md`，量化基线见 `node scripts/structure_audit.js --write`。
@@ -19,7 +19,7 @@
 >   P2 进行中：**内联 `on*` 207 → 0**（页面标记与合并源口径都是 0）、内联 `<script>` 0（3568 行外链化）、
 >   **页面 `<style>` 0（656 行外链成 `public/css/*.css`，URL 仍扁平）**、
 >   **CSP 已从 Report-Only 收紧为强制**（`script-src` 去掉 `unsafe-inline`/`unsafe-eval`）；
->   `picks_core.js` 6676 → **377** 行（拆出 **25** 个模块，**只剩装配根**：requires + init 接线 + 导出表 + 入口 dispatch；
+>   `picks_core.js` 6676 → **377** 行（拆出 **26** 个模块，**只有装配根**：requires + init 接线 + 导出 + 入口 dispatch；
 >   每一步都用"冻结输入 + 逐字节一致"验过，第 8–21 步产物**同一哈希** `ea158fb5cac50408`）。
 >   ⚠ 改完先跑 **`npm run check`**（一键全绿门）；动选股链再加 `node test/test_picks.js --fast`。
 > 修改任何东西之前先读这一页，能省掉一半的探索轮次。
@@ -40,7 +40,7 @@
   名字被任何代码文件**消费**就不搬（只被写入的输出/日志才允许搬）。
   但它改不了**别人对它的引用**（`path.join(DIR, "x.js")`、`execFileSync(..., ["x.js"])`、文档里的命令）——
   那些按 `--apply` 末尾打印的"引用点清单"逐条同步（P2 的做法见 `tools/dev/_p2_fix_refs.js`）。
-- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 312 个文件 / 561 处；
+- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 319 个文件 / 572 处；
   `archive/` 有意排除在外 —— 那里面是历史脚本，不再随重构维护）：每搬一步都要跑。
 - **拆大文件的验证链（P2，改 `picks_core.js` 前必读）**：`docs/P2_拆分与逐字节验证.md`。三条固定动作：
   ① 用 **`DSH_DATA_DIR`** 指向**冻结的数据副本**再跑 `--reexport`（产物依赖 `data/` 里逐日增长的存档，
@@ -191,7 +191,7 @@
     ② 自选编辑弹窗 `＋ 全部加入 N 只`（当前链 `watchAddAll`）/ `🌐 全部链`（33 条链 `watchAddAllChains`）；
     ③ `恢复默认 M 只` 逐链退回（删版本键即可让自动释放再跑一次）。
     ⚠ 改这些壳文件（页面 / `render_table.js` / `mobile_app.js`）后**必须升 `sw.js` 的 `CACHE` 版本**，
-    否则老客户端命中旧壳缓存 ⇒ "代码改了但没生效"（v56 → v57；2026-09-26 板块告警那轮 → **v58**）。
+    否则老客户端命中旧壳缓存 ⇒ "代码改了但没生效"（v56 → v57；板块告警那轮 → **v58**）。
   - **工具栏「排序」的唯一定义在 `public/js/sort_registry.js`**：两页下拉（`fillSelect`）、表头点击（`baseOfColumn`）、
     高亮（`columnOf`）、比较器（`sortRows`）全由它生成。`render_table.js` / `mobile_app.js` **不许再抄一份**
     `NUM` / `SORT_KEY`（历史上抄成 5 处、并已漂移：手机少 6 项、`riskD` 无反馈、`cyqk/cyqtw5` 表头点不到）。
@@ -205,7 +205,7 @@
     （页面标记 + 它加载的脚本 + 它 `<link>` 的样式表；**唯一实现** —— `test_dashboard` 以前自己又写了一份
     `srcPlus`，本轮就因为那份没同步而红了 7 条）；**纯标记**断言用 `htmlMarkup`/`mobMarkup`
     —— 混用会误判负向断言与"内联 `on*` 计数"。
-- **源码分层（P5+P7，已完成）**：**133** 个运行模块在 `src/`，按职责分四层 ——
+- **源码分层（P5+P7，已完成）**：**135** 个运行模块在 `src/`，按职责分四层 ——
   `src/core/`（71：各 `*_core` + `quality`/`snapshot_health`/`badge_clock`（★ N311 的徽章数据日）/`futures_core` + **★ N332 的 `gate_candidates.js`**（闸门 / 买法的**预注册待裁决项**，无生产路径读它）+ **★ N333 的 `exec_eval.js`**（买法留出检验的**唯一实现**，两个成交审计工具共用）+ **2026-10-02 的三件**（`text_width`/`backtest_report`/`backtest_stats`：终端按宽度排版 · 信号体检报表 · 统计原语叶子）+ **2026-10-03 的三件**（★ `formulas_ext.js` 外部先验公式池 12 条 · ★ `cost_formulas.js` 风险预算公式 · ★ `combo_formulas.js` 组合权重公式；三件都表驱动、各自带 `selftest()`，判据见 `docs/选股公式借入可行性.md`）+ **Loop Engineering 二十二件**（`scripts/loop.js` 是唯一入口；
   含 N96 拆出的 `loop_obs_facts.js`、N113 的 `loop_manual.js`、N114 的 `loop_health.js`、N116 的 `loop_health_cli.js`、N118 的 `loop_phase.js`、N122 的 `loop_diag_conds.js`、N126 的 `loop_git_parse.js`、N127 的 `loop_lock.js`、N131 的 `loop_diag_actions.js`、N140 的 `loop_picks_deps.js`（L4 深验的命中面）、N151 的 `loop_plan_facts.js`（"这一轮本来能做多少"的减法账）、N236 的 `loop_diag_rules.js`（**规则表**整块搬出，让判据/措辞的改动有行数空间）、N253 的 `loop_verify_l1.js`（L1 数据复验整块搬出 —— `loop_verify.js` 贴死长度棘轮 207+5；⚠ 名字**不带 `_data`**：那条"裸 require 数据文件"守卫按后缀判）、N269 的 `chain_run_log.js`（**收盘链**把"这一次跑了什么"落盘，给环路读 —— 此前链的 SKIP/error 只打到服务端 stdout，环路**看不到**）—— `loop_diag`/`loop_act`/`loop_observe`/`loop_core` 也是热点文件，加行会被长度棘轮判违例）
   + **从 `picks_core` 拆出的 25 个**）· `src/fetch/`（20：各 `*_fetch` + 期货日线归档 + character/news/cross/sentiment 存档 + **boards_fallback 板块第二源** + ★ N376 的 `news_feed.js` 消息面自动抓取）·
@@ -334,7 +334,7 @@
 |---|---|---|
 | `data/daily_bars_long.js` / `data/daily_bars.js` | **≈17MB / 0.5MB** | 日线长/短历史，`bars_fetch.js` 生成。⚠ **逐日增长**，量级以 `node scripts/ws_size.js` 为准 |
 | `data/flows_long.js` | 7.7MB（**12 行**） | 资金流长历史，一行 ~650KB，**读一行就废掉一段上下文** |
-| `data/cyq_bars_long.js` / `data/cyq_data.js` / `data/cyq_trend.js` / `data/cyq_hist.js` | ≈4.9MB（合计） | 筹码长历史与快照，`cyq_fetch.js` 生成 |
+| `data/cyq_bars_long.js` / `data/cyq_data.js` / `data/cyq_trend.js` / `data/cyq_hist.js` | ≈8.3MB（合计） | 筹码长历史与快照，`cyq_fetch.js` 生成（P0 起长历史含逐日峰位 `pk`） |
 | `data/index_bars.js`、`data/events_data.js`、`data/character_data.js`、`data/fin_data.js`、`data/h1_data.js`、`data/sectors_data.js`、`data/history_recent.js`、`data/picks_data.js`、`data/night_data.js` | 0.06–0.78MB | 收盘链生成 |
 | `data/picks_log.json`（**单行 0.7MB**）、`data/market_latest.json`、`data/alerts_log.json`、`data/leftside_watch.json`、`data/walkforward.json`、`data/chain_last_run.json` | | 运行期状态/台账（P4 起都在 `data/`）。⚠ 末一件是 ★ N269 收盘链的**最近一次跑的结果**（每步 `ok/skipped/error` + 原因，原子写）—— 服务端与环路是**两个进程**，没有它，链的 SKIP/error 就只活在 stdout 里 |
 | `dist/dashboard-deploy.zip` | **≈12MB**（`--slim` ≈3.3MB） | 部署包产物（`node tools/pack_deploy.js` 可重生成，以它的输出为准） |

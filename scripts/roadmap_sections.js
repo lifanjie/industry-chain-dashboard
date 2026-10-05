@@ -61,10 +61,22 @@ function adviseKeep(lines, cap) {
  *   ⚠ 旧写法 `sections.slice(0, sections.length - N)` 数的是**全部**节 ⇒ 与 `adviseKeep()` 差一个
  *   `keepAlways` 的个数：2026-10-03 实测主文件 1499 行 / 31 节，门建议 `--keep=28`/`--keep=29` **两次都是空转**
  *   （印「没有需要归档的节」），而 `--keep=24` 真搬 6 节、1499 → 1367 行。
- *   @returns {object[]} 要搬走的节（最早的若干节；调用方再去 `keepAlways` 兜一道） */
+ *   ★ **方向（2026-10-05 修 N382 的残留 —— 它才是"刚写的那节被搬走"的根因）**：
+ *   主文件是**"最新在前"**（每轮把新节 prepend 到顶部）⇒ `mv[0]` = **最新**、`mv[mv.length-1]` = **最老**。
+ *   而"保留最近 N 节"= **留下头部那 N 节**、把**尾部（最老的）**搬走。
+ *   旧写法 `mv.slice(0, mv.length - N)` 返回的正是**头部**，再被调用方当成"要搬的"⇒
+ *   **把刚写的那一节搬进归档区、把最老的留在主文件**，与文档纪律（主文件只留最近若干节）**正好相反**。
+ *   ⚠ 它长期没暴露：早前测试的合成主文件把**最老**那节放在**头部**（与线上相反），
+ *   且 2026-10-04 归档时"没有比现有节更新的一节"（这时切头/切尾恰好同解）。
+ *   实测现状：`--keep=33` 说"将归档 1 节"，而那 1 节是**最新**的 §六百四十五。
+ *   @returns {object[]} 要搬走的节（**最老的若干节**；调用方再去 `keepAlways` 兜一道） */
 function sectionsByKeep(sections, keep) {
   const mv = (sections || []).filter(s => !s.keepAlways);
-  return mv.slice(0, Math.max(0, mv.length - (Number(keep) || 0)));
+  const n = Number(keep) || 0;
+  if (!(n > 0)) return mv.slice();          /* keep 为 0/负/NaN ⇒ 全搬（调用方只有在 KEEP 为真时才走这条） */
+  if (n >= mv.length) return [];            /* 留满/留多 ⇒ 一节都不搬 */
+  /* ★ 切**尾部**：留下头部那 N 节（最新），把 mv[n..]（最老）交出去归档 */
+  return mv.slice(n);
 }
 
 module.exports = { splitSections, markKeepAlways, adviseKeep, sectionsByKeep };

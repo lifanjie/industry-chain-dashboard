@@ -227,7 +227,7 @@ const BACKEND = [
   /* 筹码分布（CYQ）：cyq_core.js 是纯算法内核（浏览器/服务端/测试三用），
    * cyq_fetch.js 抓腾讯前复权日K（含换手率）并本地递推 → cyq_data.js + cyq_trend.js。
    * 为什么必须随包：筹码分布**没有公开查询接口**，不随包则新部署的看板永远没有这一维度。 */
-  "src/core/cyq_core.js", "src/fetch/cyq_fetch.js",
+  "src/core/cyq_core.js", "src/core/cyq_analysis.js", "src/fetch/cyq_fetch.js",
   /* 数据文件的"新鲜读取"（指纹缓存）：picks_core / backtest_core / fetch_sectors / cyq_fetch 共用。
    * 为什么必须随包：收盘链是**同进程先写后读**，裸 require 会静默拿到前一天的数据
    * （实测过一次：连榜从此不再增长）。少了它这四个模块都会直接抛"模块未找到"。 */
@@ -747,7 +747,8 @@ function pack() {
   const autoBackend = aud.need.filter(f => BACKEND.indexOf(f) < 0 && FRONTEND.indexOf(f) < 0 && DATA.indexOf(f) < 0);
   const backendAll = BACKEND.concat(autoBackend);
   /* ★ --slim：服务端长历史可由服务器自己抓（close_chain 的 bars/cyq/index 三步），
-   *   它们占了包体积的 ~2/3（daily_bars_long 16.9MB + cyq_bars_long 4.3MB）。 */
+   *   它们占了包体积的 ~2/3（daily_bars_long 16.9MB + cyq_bars_long 约 7.6MB ——
+   *   P0 给筹码长历史补了峰位序列 pk 之后从 4.3MB 涨上来的）。 */
   const backendData = SLIM ? [] : BACKEND_DATA.slice();
   const list = [];
   const entriesForZip = [];

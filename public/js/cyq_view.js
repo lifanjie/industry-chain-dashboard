@@ -100,6 +100,14 @@ function cyqLoadHist(force, done) {
 }
 /* 数据到位后重绘一次（表格列/已打开的面板/手机"更多指标"抽屉） */
 function cyqRepaint() {
+  /* ★ 筹码包到位 ⇒ 工具栏「条件」下拉要**重填一次**：形态组的选项在包到达前拿不到（`fillCondSelect`
+   *   的 `condFilled` 只按信号引擎打标记）。这里把它清回 false，随后的 render() 会补上那一组。
+   *   ⚠ 只在 `fillCondSelect` 存在时清（手机页不加载本模块的桌面分支时也无害）。 */
+  try {
+    /* ⚠ 走 `resetCondSelect()`（signals_view 的收口）：本文件与它不在同一个脚本作用域，
+     *   直接读写 `condFilled` / `fillCondSelect` 在浏览器里是 `undefined` 引用（实测过同类坑）。 */
+    if (typeof resetCondSelect === "function") resetCondSelect();
+  } catch (e) { }
   try { if (typeof render === "function") render(); else if (typeof rebuildList === "function") rebuildList(); } catch (e) { }
   try {
     const body = document.getElementById("cyqBody");
@@ -117,9 +125,12 @@ function cyqRepaint() {
     if (tb && tt && /筹码/.test(tt.textContent || "") && tb.innerHTML) openCyqM();
   } catch (e) { }
   try {
-    /* 个股详情（#finStats）里也有筹码块：直方图来得比快照晚，到位后把那一页重画一次 */
-    const fin = document.getElementById("finStats");
-    if (fin && fin.style && fin.style.display !== "none" && fin.innerHTML && typeof renderFin === "function" && typeof chartCode !== "undefined" && chartCode) renderFin();
+    /* ★ 2026-10-05：筹码块从业绩页**拆出来**，单独一个「筹码」页（容器 `#cyqStats`）。
+     *   那里同时等**两个**数据源：快照包（cyq_data.js）与直方图包（cyq_hist.js，按需、来得更晚）——
+     *   两者到位都会走到这里 ⇒ 只要那一页开着就重画一次。 */
+    const cq = document.getElementById("cyqStats");
+    if (cq && cq.style && cq.style.display !== "none" && typeof renderCyqBlock === "function" &&
+      typeof chartCode !== "undefined" && chartCode) renderCyqBlock();
   } catch (e) { }
   try {
     /* 持仓弹窗的决策视图里也有筹码风险提示（positions.js）：
@@ -194,6 +205,163 @@ function cyqCell(r) {
     `口径：本地按东财 CYQ 算法从"前复权日K + 换手率"递推（${x.d}）${tb}\n` +
     `⚠ 描述性指标，未经回测，不参与选股排序`;
   return `<td class="${cyqWClass(x)}" title="${esc(tip)}">${fmt(x.w, 1)}<span class="code" style="font-size:calc(9px * var(--fs));">${kTag}</span></td>`;
+}
+
+/* ========== 筹码形态（P1，2026-10-04；2026-10-05 进快照包 + 主表一列） ==========
+ * 判据**只有一份**：`cyq_core.analyzePeaks`（生成器算好写进数据包），前端只显示不判定。
+ * 六种取值 = 峰形（single/double/multi）× 密集/发散（dense），键拼接成 `shape + "_" + (dense?"dense":"loose")`。
+ * 数据来源：① 主表/链级榜用 `cyq_data.js` 的 `shape/dense/pks`（快照包，按需加载）；
+ *           ② 个股详情的直方图用 `cyq_hist.js` 的 `p`（更细：每峰桶号/rel/谷深）。两者同一次运行生成。 */
+const SHAPE_KEYS = {
+  single_dense: "单峰密集", single_loose: "单峰发散",
+  double_dense: "双峰密集", double_loose: "双峰发散",
+  multi_dense: "多峰密集", multi_loose: "多峰发散"
+};
+const SHAPE_NM = { single: "单峰", double: "双峰", multi: "多峰" };
+/* 某只票的形态（快照口径）。返回 {key, label, shape, dense, pks} 或 null（没数据 / 没判读）。 */
+function cyqShapeOf(code) {
+  const x = cyqOf(code);
+  if (!x || !x.shape || !SHAPE_NM[x.shape]) return null;
+  const dense = x.dense ? true : false;
+  const key = x.shape + (dense ? "_dense" : "_loose");
+  return { key: key, label: SHAPE_KEYS[key], shape: x.shape, dense: dense, pks: x.pks || "" };
+}
+/* 主表「筹码形态」列：形态 + 峰位价格（悬浮给完整判读）。盘前/未生成时显示 "—" 并触发懒加载。 */
+function cyqShapeCell(r) {
+  if (!cyqHave()) {
+    if (!cyqErr && !cyqLoading) cyqLoad(false);
+    return `<td class="flat" title="筹码数据加载中…（${esc(cyqErr || "懒加载 cyq_data.js")}）">—</td>`;
+  }
+  const s = cyqShapeOf(r.st.code);
+  if (!s) return `<td class="flat" title="该股无形态判读（未在池内 / 抓取失败 / 未算出直方图）">—</td>`;
+  const pk = s.pks ? s.pks.split(",").filter(v => v) : [];
+  const tip = "筹码峰形态 " + s.label + "（判据 cyq_core.analyzePeaks：峰高门槛 + 两峰隔 ≥4 桶 + 次峰 ≥ 主峰 50%）" +
+    (pk.length ? "\n峰位（按峰高降序）：" + pk.join(" / ") + " 元" : "") +
+    "\n⚠ 描述性判读：**只说明筹码分布长什么样**，不是买卖信号、未进排序与预警" +
+    "（形态类候选仍在预注册待裁决，见 picks_chip_shape.js）";
+  const cls = s.shape === "double" ? "up" : (s.shape === "multi" ? "warnc" : "");
+  return `<td class="${cls}" title="${esc(tip)}">${SHAPE_NM[s.shape]}${s.dense ? "密" : "散"}` +
+    (pk.length ? `<span class="code" style="font-size:calc(9px * var(--fs));"> ${esc(pk[0])}</span>` : "") + "</td>";
+}
+
+/* ========== 筹码分析描述（2026-10-05 用户点名「丰富筹码分析的描述」） ==========
+ * **判据与措辞只在 `cyq_core.analyze` 一处**（本模块只取值 + 拼 HTML，不写任何判读）。
+ * 每个 stance 的措辞一律是"筹码结构"层面的（偏积极/中性/偏谨慎），不是买卖建议。 */
+const STANCE_TXT = { positive: "偏积极", neutral: "中性", caution: "偏谨慎" };
+const STANCE_CLS = { positive: "up", neutral: "flat", caution: "warnc" };
+/* 展开/收起（数据在弹窗里一次就绪 ⇒ 纯 DOM 切换，不需要重渲染；走委托层的全局函数名） */
+function cyqToggleMore() {
+  const box = document.getElementById("cyqMore");
+  const btn = document.getElementById("cyqMoreBtn");
+  if (!box) return false;
+  const open = box.style.display !== "block";
+  box.style.display = open ? "block" : "none";
+  if (btn) btn.textContent = open ? "收起剩余判读 ▲" : "展开剩余判读 ▼";
+  return false;
+}
+/* 紧凑模式（手机卡片 / 长按抽屉）：**列表里**只给一条摘要，避免把卡片撑长 */
+function cyqAnalysisTxt(code) {
+  try {
+    if (typeof CyqCore === "undefined" || !CyqCore.analyze) return "";
+    const x = cyqOf(code); if (!x) return "";
+    const h = cyqHistOf(code);
+    const a = CyqCore.analyze(x, h && h.p, { price: cyqPriceOf(code) });
+    return a && a.items.length ? (a.summary + "｜" + a.headline) : "";
+  } catch (e) { return ""; }
+}
+function cyqAnalysisHtml(code) {
+  try {
+    if (typeof CyqCore === "undefined" || !CyqCore.analyze) return "";
+    const x = cyqOf(code); if (!x) return "";
+    const h = cyqHistOf(code);
+    /* 传 `levelSrc`（价格域上下沿）⇒ 压力/支撑那两条的价格与直方图上的位置同源 */
+    const a = CyqCore.analyze(x, h && h.p, { price: cyqPriceOf(code), levelSrc: h ? { lo: h.lo, hi: h.hi } : null });
+    if (!a || !a.items.length) return "";
+    const row = it => {
+      const cls = it.level || STANCE_CLS[it.stance] || "";
+      return '<div class="frow"><span>' + esc(it.label) + '</span><b class="' + cls + '">' + STANCE_TXT[it.stance] + "</b></div>" +
+        '<div class="fnote" style="background:transparent;margin:-2px 0 6px;">' + esc(it.text) + "</div>";
+    };
+    /* 前 3 条（获利盘 / 形态 / 峰位 —— 也就是 headline 取的那三条）常驻，其余折叠 */
+    const head3 = a.items.slice(0, 3), restAll = a.items.slice(3);
+    let h2 = '<div class="fintbl" style="margin-top:10px;">' +
+      '<div class="fnote" style="background:transparent;border-bottom:1px solid var(--line);font-weight:600;color:var(--txt);">🔎 筹码分析</div>' +
+      '<div class="fnote" style="background:transparent;"><b>' + esc(a.summary) + "</b></div>" +
+      head3.map(row).join("");
+    if (restAll.length) {
+      h2 += '<div class="fnote" data-act="cyqToggleMore" id="cyqMoreBtn" style="cursor:pointer;color:var(--accent);">展开剩余判读 ▼（还有 ' +
+        restAll.length + " 条）</div>" +
+        '<div id="cyqMore" style="display:none;">' + restAll.map(row).join("") + "</div>";
+    }
+    h2 += '<div class="fnote">' + esc(a.trigger) + "</div>";
+    h2 += '<div class="fnote" style="background:transparent;">' + esc(a.note) + "</div>";
+    h2 += "</div>";
+    return h2;
+  } catch (e) { return ""; }
+}
+
+/* ========== 压力位 / 支撑位（2026-10-05 用户点名「还欠缺压力位和支撑位的计算」） ==========
+ * 数值与判据的**唯一实现在 `cyq_core.chipLevels`**（它只用筹码分布，不引入新数据源）；
+ * 这里只做三件事：取值、算显示位置、把"🛡支撑 / 🔺压力"画到图上与表里。 */
+function cyqLevelsOf(code, price) {
+  try {
+    if (typeof CyqCore === "undefined" || !CyqCore.chipLevels) return null;
+    const x = cyqOf(code); if (!x) return null;
+    const h = cyqHistOf(code);
+    const px = (price != null && price > 0) ? price : cyqPriceOf(code);
+    return CyqCore.chipLevels(x, h && h.p, { price: px, lo: h && h.lo, hi: h && h.hi });
+  } catch (e) { return null; }
+}
+const levelPct = (v) => (v == null ? "—" : (v > 0 ? "+" : "") + v.toFixed(2) + "%");
+/* 一格（个股榜用）：价位 + 距现价，悬浮给"是第几道、峰多厚 / 还是回退位" */
+function levelTd(code, kind) {
+  const L = cyqLevelsOf(code);
+  if (!L) return '<td class="flat" title="没有现价或没有筹码数据，算不出这两条位">—</td>';
+  const arr = kind === "支撑" ? L.support : L.resistance;
+  const a = (arr || [])[0];
+  if (!a) return '<td class="flat" title="' + (kind === "支撑" ? "现价下方" : "现价上方") +
+    '一段没有筹码峰（筹码稀薄区）⇒ 这一侧给不出筹码意义上的位">—</td>';
+  const alt = (arr[1] ? "；第二道 " + fmt(arr[1].price, 2) + "（" + levelPct(arr[1].dist) + "%）" : "（只判读到这一道）");
+  const src = (a.rel == null) ? "回退位（该侧无峰 ⇒ 退回 90% 成本区间那条边）" : ("筹码峰厚 " + Math.round(a.rel * 100) + "%");
+  return '<td class="num ' + (kind === "压力" ? "down" : "up") + '" title="' + esc(kind + "位：" + fmt(a.price, 2) +
+    "，距现价 " + levelPct(a.dist) + "%；" + src + alt + "。口径：该价位上堆着多少筹码（150 桶分布递推），描述性") + '">' +
+    fmt(a.price, 2) + '<span style="color:var(--sub);font-size:calc(10px * var(--fs));"> ' + levelPct(a.dist) + "</span></td>";
+}
+/* 一行一句话（徽章/摘要用）：支撑 x.xx（−n.n%）·压力 y.yy（+m.m%） */
+function cyqLevelsBrief(code, price) {
+  const L = cyqLevelsOf(code, price);
+  if (!L) return "";
+  const s = L.support && L.support[0], r = L.resistance && L.resistance[0];
+  if (!s && !r) return "";
+  return (s ? "🛡支撑 " + fmt(s.price, 2) + "（" + levelPct(s.dist) + "%）" : "🛡支撑 —") +
+    "　" + (r ? "🔺压力 " + fmt(r.price, 2) + "（" + levelPct(r.dist) + "%）" : "🔺压力 —");
+}
+/* 完整一块：第一/第二道 + 关键价位表（给出处，不写死数字） */
+function cyqLevelsHtml(code, price) {
+  const L = cyqLevelsOf(code, price);
+  if (!L) return "";
+  const one = (p, i, label) => {
+    const rel = (p.rel == null) ? '<span class="flat">回退位</span>' : ("峰厚 " + Math.round(p.rel * 100) + "%");
+    return '<div class="frow"><span>' + label + " " + (i + 1) + "</span><b class=\"" +
+      (p.kind === "压力" ? "down" : "up") + '">' + fmt(p.price, 2) + "（距现价 " + levelPct(p.dist) + "%）</b></div>" +
+      '<div class="fnote" style="background:transparent;margin:-2px 0 6px;">' + rel +
+      (p.merged > 1 ? "，同价附近 " + p.merged + " 个桶已合并" : "") + "</div>";
+  };
+  let h = '<div class="fintbl" style="margin-top:10px;">' +
+    '<div class="fnote" style="background:transparent;border-bottom:1px solid var(--line);font-weight:600;color:var(--txt);">🛡 压力位 / 支撑位（按筹码峰算）</div>';
+  const sup = L.support.slice(0, 2), res = L.resistance.slice(0, 2);
+  if (!sup.length) h += '<div class="fnote">🛡 支撑：现价下方没有筹码峰（下方属于筹码稀薄区）</div>';
+  else sup.forEach((p, i) => { h += one(p, i, "🛡 支撑"); });
+  if (!res.length) h += '<div class="fnote">🔺 压力：现价上方没有筹码峰（上方属于筹码稀薄区）</div>';
+  else res.forEach((p, i) => { h += one(p, i, "🔺 压力"); });
+  if (L.key.length) {
+    h += '<div class="fnote" style="background:transparent;">关键价位（不是压力支撑，是同一批人天天在看的那几条）：</div>';
+    L.key.forEach(k => {
+      h += '<div class="frow"><span>' + esc(k.label) + '</span><b class="flat">' + fmt(k.price, 2) + "</b></div>";
+    });
+  }
+  h += '<div class="fnote">' + esc(L.note) + "</div></div>";
+  return h;
 }
 
 /* ========== 个股详情筹码块 ========== */
@@ -283,12 +451,21 @@ function cyqHistSvg(code, opts) {
   };
   const acLine = mark(x ? x.ac : null, "rgba(210,153,34,.95)", true, x && x.ac != null ? "成本" + fmt(x.ac, 2) : "", true);
   const curLine = mark(cur, "var(--txt)", false, cur != null ? "现价" + fmt(cur, 2) : "", true);
+  /* ★ 2026-10-05：**压力位 / 支撑位**画成两条虚线（🛡 绿=支撑、🔺 红=压力，各取第一道）。
+   *   数值来自 `cyq_core.chipLevels`（与数值块、分析块**同一份判读**）⇒ 图上位置与文字里的价位一致。 */
+  const lv = cyqLevelsOf(code, cur);
+  const supLine = (lv && lv.support && lv.support[0]) ? mark(lv.support[0].price, "rgba(46,160,67,.95)", true, "🛡支撑", false) : "";
+  const resLine = (lv && lv.resistance && lv.resistance[0]) ? mark(lv.resistance[0].price, "rgba(248,81,73,.95)", true, "🔺压力", false) : "";
+  /* ★ P1：多个筹码峰各画一条细虚线并编号 —— 双峰票靠它才看得出"两个峰在哪"。
+   *   `p` 由生成器算好下发（判据在 cyq_core.analyzePeaks，前端只画不算），没有就不画。 */
+  const pkLines = ((h.p && h.p.peaks) || []).map((q, i) =>
+    mark(priceOf(q.i), "rgba(210,153,34,.5)", true, "峰" + (i + 1), false)).join("");
   const lo = `<text x="${padL}" y="${H - 4}" style="fill:var(--sub);" font-size="9">${fmt(h.lo, 2)}</text>`;
   const hi = `<text x="${W - padR}" y="${H - 4}" style="fill:var(--sub);" font-size="9" text-anchor="end">${fmt(h.hi, 2)}</text>`;
   const lab = `<text x="${(padL + W - padR) / 2}" y="${H - 4}" style="fill:var(--sub);" font-size="9" text-anchor="middle">成本（元）· 柱高＝筹码相对量（按本股峰值归一）</text>`;
   return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;max-height:150px;display:block;">` +
     `<line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" style="stroke:var(--line);"/>` +
-    band + bars + acLine + curLine + lo + hi + lab + `</svg>`;
+    band + bars + pkLines + acLine + curLine + supLine + resLine + lo + hi + lab + `</svg>`;
 }
 function cyqHistCaption(code) {
   const h = cyqHistOf(code), x = cyqOf(code);
@@ -296,9 +473,20 @@ function cyqHistCaption(code) {
   const r = String(h.r).split(",").map(Number);
   let mi = 0; r.forEach((v, i) => { if (v > r[mi]) mi = i; });
   const step = (h.hi - h.lo) / 149;
-  const showPeak = h.lo + step * (3 * mi + 1);
+  const priceOf = j => h.lo + step * (3 * j + 1);
+  const showPeak = priceOf(mi);
   const above = (x.w != null) ? (100 - x.w) : null;
-  return "峰值桶 " + fmt(showPeak, 2) + "（150 桶口径的峰 " + fmt(x.pk, 2) + "）" +
+  /* ★ P1：形态（单峰/双峰/多峰 × 密集/发散）+ 每个峰的价格。
+   *   文案的"单峰密集/双峰"来自数据包 `p`（`cyq_core.analyzePeaks` 的判据），前端不自己判。 */
+  const p = h.p || null;
+  let shape = "";
+  if (p && p.shape) {
+    const txt = { single: "单峰", double: "双峰", multi: "多峰" }[p.shape] || p.shape;
+    const ps = (p.peaks || []).map(q => fmt(priceOf(q.i), 2)).join(" / ");
+    shape = txt + (p.dense ? "密集" : "发散") + "（" + (p.peaks || []).length + " 个峰：" + ps + "）" +
+      (p.shape === "double" && p.valley != null ? "，两峰间谷深 " + fmt((1 - p.valley) * 100, 0) + "%" : "") + "｜";
+  }
+  return shape + "峰值桶 " + fmt(showPeak, 2) + "（150 桶口径的峰 " + fmt(x.pk, 2) + "）" +
     (above != null ? "｜现价上方（套牢盘）约 " + fmt(above, 1) + "%" : "") +
     "｜⚠ 柱高按本股峰值归一，只能看形状、不能跨股比绝对量";
 }
@@ -321,10 +509,24 @@ function cyqDetailRows(code) {
   h += row("筹码集中度", fmt(x.k90, 2) + "%（" + (x.kBand || "—") + "）" + (x.k90 != null ? "，越小越集中" : ""));
   h += row("70% 成本区间", fmt(x.l70, 2) + " ~ " + fmt(x.h70, 2) + "（集中度 " + fmt(x.k70, 2) + "%）");
   h += row("筹码峰（最长仓）", fmt(x.pk, 2));
+  /* ★ P1：形态行（单峰/双峰/多峰 × 密集/发散）。判据在数据包 `p` 里，前端只显示。
+   *   直方图懒加载（cyq_hist.js）没到位时这一行不显示 —— 不编"未判读"这种中间态。 */
+  const hshape = cyqHistOf(code);
+  if (hshape && hshape.p && hshape.p.shape) {
+    const nm = { single: "单峰", double: "双峰", multi: "多峰" }[hshape.p.shape] || hshape.p.shape;
+    const ps = (hshape.p.peaks || [])
+      .map(q => fmt(hshape.lo + (hshape.hi - hshape.lo) / 149 * (3 * q.i + 1), 2)).join(" / ");
+    h += row("筹码形态", nm + (hshape.p.dense ? "密集" : "发散") + "（峰 " + ps + "）");
+  }
   h += row("现价位置", cyqPosTxt(x.pos) + (x.pos != null ? "（区间内 " + fmt(x.pos * 100, 0) + "%）" : ""));
   h += row("获利盘 5/20 日变化", fmt(x.tw5, 1, true) + "pp / " + fmt(x.tw20, 1, true) + "pp", cls(x.tw5));
   h += row("集中度 20 日变化", fmt(x.tk20, 2, true) + "pp" + (x.tk20 == null ? "" : (x.tk20 < 0 ? "（收敛：成本向窄区间靠拢）" : "（发散：成本区间变宽）")));
   h += row("当日换手 / 窗口累计", fmt(x.turn, 2) + "% / " + fmt(x.tcum, 0) + "%", x.lowTurn ? "warnc" : "");
+  /* ★ 2026-10-05 用户点名「还欠缺压力位和支撑位」：数值块 → **压力/支撑 + 关键价位** → 分析描述 → 图形。 */
+  h += cyqLevelsHtml(code, price);
+  /* ★ 2026-10-05 用户点名「丰富筹码分析的描述」：把上面这些数字读成人话（判据在 cyq_core.analyze）。
+   *   放在数值块之后、直方图之前 —— 先给事实、再给判读、最后给图形。 */
+  h += cyqAnalysisHtml(code);
   /* 风险提示（台账 L26）：阈值与数字来自 CYQ_META.risk，前端不写死；lowTurn 时不提示（分布不可信） */
   {
     const rh = cyqMeta() && cyqMeta().risk;
@@ -335,7 +537,9 @@ function cyqDetailRows(code) {
   }
   /* 筹码峰直方图（按需加载 121KB；没到位就先给一行提示，数据到了 cyqRepaint 会重画这一块） */
   if (cyqHaveHist()) {
-    const svg = cyqHistSvg(code);
+    /* ⚠ 把 `price` 显式传进去：图上的现价线/两条位线必须与上面文字里的现价**同一个值**
+     *   （默认回退到 `cyqPriceOf(code)` 在行情抖动时可能与文字差一分钱）。 */
+    const svg = cyqHistSvg(code, { price });
     if (svg) h += '<div style="padding:2px 10px 0;">' + svg + '</div><div class="fnote">' + cyqHistCaption(code) + "</div>";
   } else {
     cyqLoadHist(false, null);
@@ -373,7 +577,7 @@ function cyqListTable(codes) {
     const x = cyqOf(c);
     const st = (typeof allStocks === "function") ? allStocks().find(s => s.code === c) : null;
     const nm = st ? st.name : c;
-    if (!x) return `<tr><td>${esc(nm)}</td><td class="code">${c}</td><td colspan="7" class="flat">—</td></tr>`;
+    if (!x) return `<tr><td>${esc(nm)}</td><td class="code">${c}</td><td colspan="9" class="flat">—</td></tr>`;
     return `<tr style="cursor:pointer;" data-act="cyqOpenStock" data-arg="[&quot;${c}&quot;]" title="点击查看该股资金流与筹码详情">` +
       `<td>${esc(nm)}${x.lowTurn ? ' <span class="warnc" title="窗口累计换手<100%，分布不可信">⚠</span>' : ""}</td>` +
       `<td class="code">${c}</td>` +
@@ -383,13 +587,29 @@ function cyqListTable(codes) {
       `<td class="num">${fmt(x.k90, 2)}%</td>` +
       `<td class="${cls(-(x.tk20 || 0))}">${fmt(x.tk20, 2, true)}</td>` +
       `<td class="num">${fmt(x.pos, 2)}</td>` +
-      `<td class="num">${fmt(x.turn, 2)}%</td></tr>`;
+      `<td class="num">${fmt(x.turn, 2)}%</td>` +
+      levelTd(c, "支撑") + levelTd(c, "压力") +
+      shapeTd(c) + "</tr>";
   }).join("");
   return `<div class="cyqwrap"><table><thead><tr><th>名称</th><th>代码</th><th>获利盘</th><th>平均成本</th><th>现价乖离</th>` +
     `<th title="90% 成本区间集中度（(高-低)/(高+低)，越小越集中）">集中度90</th>` +
     `<th title="集中度 20 日变化（pp）：负=收敛，正=发散">集中度20日Δ</th>` +
-    `<th title="现价在 90% 成本区间中的位置：0=下沿，1=上沿">现价位置</th><th>当日换手</th></tr></thead><tbody>` +
+    `<th title="现价在 90% 成本区间中的位置：0=下沿，1=上沿">现价位置</th><th>当日换手</th>` +
+    `<th title="🛡 第一道支撑：现价**下方**离得最近的筹码密集价位（括号是距现价 %）。该价位上堆的筹码越多、这条位越实；显示「—」=下方没有筹码峰（筹码稀薄区）。描述性判读">🛡支撑</th>` +
+    `<th title="🔺 第一道压力：现价**上方**离得最近的筹码密集价位（括号是距现价 %）。口径与支撑对称；显示「—」=上方没有筹码峰">🔺压力</th>` +
+    `<th title="筹码峰形态（cyq_core.analyzePeaks 判读）：峰形 × 密集/发散；括号里是最高峰价位。描述性判读，不是买卖信号">筹码形态</th></tr></thead><tbody>` +
     rows + "</tbody></table></div>";
+}
+/* 链级榜 / 当前链榜里那一格形态（共用，避免两处各写一份）。 */
+function shapeTd(code) {
+  const s = cyqShapeOf(code);
+  if (!s) return '<td class="flat" title="该股无形态判读（未在池内 / 抓取失败 / 未算出直方图）">—</td>';
+  const pk = s.pks ? s.pks.split(",")[0] : "";
+  const tip = s.label + (pk ? "（最高峰 " + pk + " 元）" : "") +
+    "｜判据 cyq_core.analyzePeaks（峰高门槛 + 两峰隔 ≥4 桶 + 次峰 ≥ 主峰 50%）｜⚠ 描述性判读，不是买卖信号";
+  return '<td class="' + (s.shape === "double" ? "up" : (s.shape === "multi" ? "warnc" : "")) +
+    '" title="' + esc(tip) + '">' + SHAPE_KEYS[s.key].replace("密集", "密").replace("发散", "散") +
+    (pk ? ' <span class="code">' + esc(pk) + "</span>" : "") + "</td>";
 }
 function cyqChainTable(current) {
   const agg = (typeof CYQ_CHAINS !== "undefined" && CYQ_CHAINS) || null;
@@ -408,13 +628,29 @@ function cyqChainTable(current) {
       `<td class="num" title="20 日内集中度收敛（成本向窄区间靠拢）的只数">${g.conv}</td>` +
       `<td class="num" title="20 日内集中度发散（成本区间变宽）的只数">${g.div}</td>` +
       `<td class="num" title="获利盘 <15%（深度套牢）的只数">${g.deep}</td>` +
+      (function () {
+        /* ★ 链内形态分布（2026-10-05）：只报"单峰/双峰/多峰"三个数与密集只数 ——
+         *   一行之内看得见"这条链的筹码是集中在一处还是散成几堆"，比逐只点进详情强。 */
+        const sc = g.shape || null;
+        if (!sc) return '<td class="flat" title="本链没有形态判读（cyq_data.js 未重生成？）">—</td>';
+        const n = (sc.single || 0) + (sc.double || 0) + (sc.multi || 0);
+        const tip = "链内形态分布（判据 cyq_core.analyzePeaks）：单峰 " + (sc.single || 0) + " / 双峰 " + (sc.double || 0) +
+          " / 多峰 " + (sc.multi || 0) + " 只（有判读 " + n + " 只）" +
+          "\n其中**密集**（最窄峰半高宽 ≤ 价格域 " + (cyqMeta() && cyqMeta().denseMax != null ? cyqMeta().denseMax : "—") + "）：" +
+          (sc.dense || 0) + " 只" +
+          "\n⚠ 描述性判读：双峰/多峰不等于要涨，形态类候选仍在预注册待裁决。";
+        return '<td class="num" title="' + esc(tip) + '">' +
+          '<span class="' + (sc.multi ? "warnc" : "flat") + '">多' + (sc.multi || 0) + "</span> " +
+          (sc.double || 0) + "双 " + (sc.single || 0) + "单</td>";
+      })() +
       `<td class="flat">${g.enough ? "" : "样本不足"}</td></tr>`;
   }).join("");
   return `<div class="cyqwrap"><table><thead><tr><th>产业链</th><th title="有筹码数据的只数 / 链内总只数">覆盖</th>` +
     `<th title="链内中位获利比例（成本 ≤ 现价的筹码占比）">中位获利盘</th>` +
     `<th title="链内中位 90% 成本集中度">中位集中度</th>` +
     `<th title="链内中位获利盘 5 日变化（pp）">5日Δ</th>` +
-    `<th>收敛</th><th>发散</th><th title="获利盘<15% 的只数">深套</th><th>样本</th></tr></thead><tbody>` +
+    `<th>收敛</th><th>发散</th><th title="获利盘<15% 的只数">深套</th>` +
+    `<th title="链内筹码峰形态分布：多峰/双峰/单峰的只数（cyq_core.analyzePeaks 判读）">形态</th><th>样本</th></tr></thead><tbody>` +
     rows + "</tbody></table></div>";
 }
 function cyqHtml() {
@@ -449,13 +685,23 @@ function cyqHtml() {
     h += '<div class="fnote">分布不可信的标的（窗口累计换手不足）：' + esc(m.lowTurnoverCodes.join("、")) + (m.lowTurnover > m.lowTurnoverCodes.length ? " 等 " + m.lowTurnover + " 只" : "") + "</div>";
   }
   /* ② 链级对比 */
-  h += '<div class="aasec">31 条产业链 · 筹码画像（按中位获利比例排序）</div>';
+  h += '<div class="aasec">33 条产业链 · 筹码画像（按中位获利比例排序）</div>';
   h += cyqChainTable(cur);
-  h += '<div class="fnote">读法：<b>中位获利盘</b>低 = 链内多数标的现价低于平均成本（套牢盘为主）；<b>收敛/发散</b> = 20 日内 90% 成本区间在变窄/变宽（筹码在集中/在分散）。点链名切换预设。</div>';
+  /* ★ 2026-10-05：**当前链的筹码描述**（判据在 cyq_core.chainNarrative，前端只显示） */
+  {
+    const agg = (typeof CYQ_CHAINS !== "undefined" && CYQ_CHAINS) || null;
+    const g = agg ? agg[cur] : null;
+    if (g && typeof CyqCore !== "undefined" && CyqCore.chainNarrative) {
+      const nc = CyqCore.chainNarrative(g);
+      h += '<div class="fnote ' + (nc.level || "") + '" style="border:1px solid var(--line);border-radius:8px;">🔎 <b>' +
+        esc(cyqChainLabel(cur)) + " 的筹码结构</b>：" + esc(nc.text) + "</div>";
+    }
+  }
+  h += '<div class="fnote">读法：<b>中位获利盘</b>低 = 链内多数标的现价低于平均成本（套牢盘为主）；<b>收敛/发散</b> = 20 日内 90% 成本区间在变窄/变宽（筹码在集中/在分散）；<b>形态</b>列的「多N 双N 单N」= 链内单峰/双峰/多峰只数（判据 `cyq_core.analyzePeaks`，**描述性判读、不是买卖信号**）。点链名切换预设。</div>';
   /* ③ 当前链个股榜 */
   h += '<div class="aasec">当前链 · ' + esc(cyqChainLabel(cur)) + "（" + codes.length + " 只）</div>";
   h += codes.length ? cyqListTable(codes) : '<div class="fnote">未找到当前产业链成员（PRESETS 未加载？）</div>';
-  h += '<div class="fnote">点任意行 → 打开该股详情（资金流 + 筹码块）。表头说明：<b>现价乖离</b> = 现价/平均成本 − 1；<b>集中度20日Δ</b> 负=收敛正=发散；<b>现价位置</b> 0=90%成本下沿、1=上沿。</div>';
+  h += '<div class="fnote">点任意行 → 打开该股详情（资金流 + 筹码块）。表头说明：<b>现价乖离</b> = 现价/平均成本 − 1；<b>集中度20日Δ</b> 负=收敛正=发散；<b>现价位置</b> 0=90%成本下沿、1=上沿；<b>🛡支撑</b> / <b>🔺压力</b> = 现价下方／上方**离得最近的筹码密集价位**（括号是距现价 %），峰越厚这条位越实，显示「—」=那一侧没有筹码峰（筹码稀薄区）。这两列与详情页那一段、直方图上的两条虚线**同一份判读**（`cyq_core.chipLevels`）。</div>';
   if (cyqHaveTrend()) {
     const td = (typeof CYQ_TDATES !== "undefined" && CYQ_TDATES) || [];
     h += '<div class="fnote">趋势包已加载：' + td.length + " 个交易日（" + esc(td[0] || "") + " ~ " + esc(td[td.length - 1] || "") + "），个股详情里显示获利比例走势。</div>";
@@ -508,7 +754,10 @@ function openCyqM() {
 /* 若页面首屏就有「获利盘」列，则数据在第一次渲染时被懒加载（见 cyqCell） */
 if (typeof window !== "undefined") {
   window.CyqView = {
-    cyqCell: cyqCell, cyqDetailRows: cyqDetailRows, cyqHtml: cyqHtml, cyqLoad: cyqLoad,
+    cyqCell: cyqCell, cyqShapeCell: cyqShapeCell, cyqShapeOf: cyqShapeOf, SHAPE_KEYS: SHAPE_KEYS,
+    cyqAnalysisHtml: cyqAnalysisHtml, cyqAnalysisTxt: cyqAnalysisTxt, cyqToggleMore: cyqToggleMore,
+    cyqLevelsOf: cyqLevelsOf, cyqLevelsHtml: cyqLevelsHtml, cyqLevelsBrief: cyqLevelsBrief, levelTd: levelTd,
+    cyqDetailRows: cyqDetailRows, cyqHtml: cyqHtml, cyqLoad: cyqLoad,
     cyqLoadTrend: cyqLoadTrend, cyqOf: cyqOf, renderCyqModal: renderCyqModal, openCyqM: openCyqM,
     ready: cyqHave
   };

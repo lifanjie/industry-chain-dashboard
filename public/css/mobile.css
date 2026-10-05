@@ -161,6 +161,10 @@
    *   ⚠ 光加一条裸 `.warnc{}` **不生效**：`.card .mi b`（0,1,2）比 `.warnc`（0,1,0）更具体 —— 已实测。 */
   .card .mi b.warnc{color:var(--warn);}
   .card .r4{display:flex; align-items:center; margin-top:7px; gap:8px; font-size:calc(11.5px * var(--fs));}
+  /* ★ 2026-10-05：卡片上的**筹码一句话摘要**（完整判读在详情的「筹码」页）。
+   *   卡片是 position:relative + 右下角有「长按看更多」⇒ 这一行要给底部留出空间（padding-bottom 在 .card 上）。 */
+  .card .cyqsum{margin-top:6px; color:var(--sub); font-size:calc(10.5px * var(--fs)); line-height:1.45;
+    display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;}
   .card .flow{font-weight:700;}
   .card .spark{margin-left:auto; display:flex; align-items:center; gap:2px;}
   .card .spark span{font-size:calc(10.5px * var(--fs)); color:var(--sub);}

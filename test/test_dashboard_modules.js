@@ -115,8 +115,14 @@ function section(t) { console.log("\n=== " + t + " ==="); }
   const ffSrc = fs.readFileSync(path.join(DIR, "src", "fetch", "futures_fetch.js"), "utf8");
   chk("【静态】futures_fetch.js 的抓取函数可注入（离线测试缓存/解析链路的接口还在）",
     /opts\.fetchText/.test(ffSrc) && /o\.fetchText/.test(ffSrc) || /o\.fetchText/.test(ffSrc));
-  chk("【静态】futures_fetch.js 导出 normalizeCodes/decode/TTL/MAX_CODES",
-    /module\.exports = \{ fetchQuotes, normalizeCodes, decode, getBuf, TTL, MAX_CODES \};/.test(ffSrc));
+  /* 断言"接口在"而不是"用哪种写法导出" —— 少一个名字就红，多导出不算坏。
+   * 判据：导出对象里这 6 个名字必须各自是一个键（简写或无值赋值都算）。
+   * ★ 2026-10-05：原写法把整行 `module.exports = { … };` 当字面量匹配 ⇒ 一旦换行/多导出就误报。 */
+  const ffExp = (ffSrc.match(/module\.exports\s*=\s*\{([\s\S]*?)\};/) || [])[1] || "";
+  const ffNames = ["fetchQuotes", "normalizeCodes", "decode", "getBuf", "TTL", "MAX_CODES"];
+  const ffMissing = ffNames.filter(n => !new RegExp("(^|[,{\\s])" + n + "\\s*(,|$|:)", "m").test(ffExp));
+  chk("【静态】futures_fetch.js 导出 normalizeCodes/decode/getBuf/TTL/MAX_CODES（接口在即可，不钉写法）",
+    ffExp.length > 0 && ffMissing.length === 0, "缺：" + (ffMissing.join(",") || "无"));
 })();
 
 /* ================= 8p. P1/P2 拆出来的两个 core 模块（措辞口径 + 情绪台账） =================

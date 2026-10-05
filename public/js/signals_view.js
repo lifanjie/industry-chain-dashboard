@@ -126,6 +126,25 @@ function sigTypesOf(code) {
  *   芯片里本来就有那两项（实时口径），留着就是同一事实两个入口、还会给出不同答案
  *   （实测 489 vs 491、6 只不一致）。顺带省下数据包体积：`leftPool` 约 489 个代码（≈3.4KB）。 */
 const SIDE_KEYS = { rightSide: "强势回踩" };
+/* ★ 2026-10-05（用户点名「加形态芯片筛选」）：筹码形态芯片。**与 SIDE_KEYS 同一类**（不是信号家族）——
+ *   它筛的是"数据包里这只票的形态标签"，不依赖 `signals_core`（引擎没加载也能用），
+ *   所以走 `sigPass` 里 `SIDE_KEYS` 那条分支的**同类分支**（`shapeKeys()` 兜底）。 */
+function shapeKeys() {
+  try { return (typeof SHAPE_KEYS === "object" && SHAPE_KEYS) ? SHAPE_KEYS : null; } catch (e) { return null; }
+}
+function shapeOf(code) {
+  try { return (typeof cyqShapeOf === "function") ? cyqShapeOf(code) : null; } catch (e) { return null; }
+}
+/* 六种形态在全库里的只数（数据包没加载时给 0，且**不当成"今天没有"** —— 空表提示里会点明） */
+function shapeCount(key) {
+  let n = 0;
+  try {
+    const CYQ = (typeof window !== "undefined" && window.CYQ) ? window.CYQ : null;
+    if (!CYQ) return 0;
+    Object.keys(CYQ).forEach(c => { const s = shapeOf(c); if (s && s.key === key) n++; });
+  } catch (e) { return 0; }
+  return n;
+}
 /* ★ N323（方案 O1）：侧别芯片是**收盘口径**（数据来自 `picks_data.js`），信号芯片（含低位观察/低位转折）是
  *   **实时口径**（每次快照刷新重算）—— 两者并排 ⇒ tooltip 必须说清各是谁的时钟，否则"同一行两枚徽章不同答案"
  *   会被读成数据出错（489 vs 491 那次误读就是这般）。 */
@@ -158,6 +177,8 @@ function sigPass(code) {
   if (!sigOnly || sigOnly === "off") return true;
   /* 右侧标志：只要该 code 在对应集合里就通过 */
   if (SIDE_KEYS[sigOnly]) { const s = sideSet(sigOnly); return s ? s.has(code) : false; }
+  /* 筹码形态：与上面同一类（数据包标签），命中就是命中；没加载 ⇒ false，由空表提示说清"数据没到" */
+  if (shapeKeys() && shapeKeys()[sigOnly]) { const s = shapeOf(code); return !!s && s.key === sigOnly; }
   if (typeof Signals === "undefined") return true;
   const bt = sigByType();
   if (!bt) return true;
@@ -209,6 +230,7 @@ function sigEnsureHist(k) {
 function sigCondSize(k) {
   if (!k || k === "off") return null;
   if (SIDE_KEYS[k]) return sideCount(k);
+  if (shapeKeys() && shapeKeys()[k]) return shapeCount(k);
   if (k === "any") return sigCounts.total || 0;
   const bt = sigByType();
   return (bt && bt[k] && bt[k].items || []).length;
@@ -216,6 +238,7 @@ function sigCondSize(k) {
 function sigCondLabel(k) {
   if (k === "any") return "全部信号";        // 只有芯片、没有下拉项，但空表说明里也要说人话
   if (SIDE_KEYS[k]) return SIDE_KEYS[k];
+  if (shapeKeys() && shapeKeys()[k]) return "筹码形态：" + shapeKeys()[k];
   const t = (typeof Signals !== "undefined" && Signals.TYPES) ? Signals.TYPES[k] : null;
   return (t && t.label) || k;
 }
@@ -241,6 +264,11 @@ function sigFlowGaps(n) {
 /* "为什么是 0"里可以**确证**的那几条（其余只报事实，不编原因）：
  * 两类资金流信号完全建立在逐日快照上 ⇒ 只有它们有"数据没到/缺列"这种非市场原因。 */
 function sigCondWhy(k) {
+  /* 筹码形态：0 只的**唯一**非市场原因是数据包没到（它是纯标签，规则不会"不命中"） */
+  if (shapeKeys() && shapeKeys()[k]) {
+    if (typeof cyqHave === "function" && !cyqHave()) return "筹码数据包（cyq_data.js）还没加载 —— 形态是**标签**不是规则，加载完这一项才会有数";
+    return "形态是**数据包标签**：这份 cyq_data.js 里没有该形态的标的（或该包是重生成前的旧份，缺 shape 字段）";
+  }
   if (k !== "flowIn" && k !== "flowOut") return "";
   if (sigHistPending) return "正在加载多日快照存档（history_recent.js）…稍等，加载完会自动重算";
   if (typeof cmpLoadErr === "string" && cmpLoadErr) return "多日快照存档加载失败：" + cmpLoadErr;
@@ -286,12 +314,21 @@ function sigEmptyHint() {
  * 选项**不写死在页面里**，由本函数从 `SIDE_KEYS`（右侧）+ `Signals.ORDER/TYPES`（各类信号）生成 ——
  * 加一类信号只改 signals_core.js 一处（与 `sort_registry.fillSelect` 同一套路）。
  * 三枚重点（右侧 / 低位观察 / 低位转折）放在最上面一组，其余信号类进「其它信号」组。 */
-let condFilled = false;
+/* 下拉填充分两半：信号引擎（ORDER）与筹码形态（要 cyq_data.js，**懒加载、比本函数晚到**）。
+ * ⚠ 所以**不能**用"填过就不再填"的标记 —— 那样「筹码形态」那一组永远补不上。
+ *   判据改成**看 DOM**：`#condSel` 里已经有「筹码形态」这个 optgroup 才算填全；
+ *   填充是**幂等**的（内容不变就不动 innerHTML），被 render 高频调用也不会抖。 */
 function fillCondSelect() {
   const sel = document.getElementById("condSel");
-  if (!sel || condFilled) return sel;
+  if (!sel) return sel;
   const ORDER = (typeof Signals !== "undefined" && Signals && Signals.ORDER) ? Signals.ORDER : [];
   const TYPES = (typeof Signals !== "undefined" && Signals && Signals.TYPES) ? Signals.TYPES : {};
+  const SK = shapeKeys();
+  const hasShapeGroup = !SK || sel.querySelector('optgroup[label="筹码形态"]') != null;
+  /* 引擎与筹码都齐了、且内容没变 ⇒ 不重建 DOM（丢焦点），但**必须**把选中值对回来：
+   * 下面是幂等重建路径，重建后 `<select>` 会落回第一个选项（"不筛选"）—— 而 `sigOnly` 可能还生效着。 */
+  const settled = ORDER.length > 0 && hasShapeGroup && !!sel.querySelector("option");
+  if (settled) { syncCondSel(sel); return sel; }
   const focus = [["rightSide", "🚀 强势回踩"], ["lsPool", "🎯 低位观察"], ["lsTurn", "🎯 低位转折"]];
   let h = '<option value="off">不筛选</option><optgroup label="左侧 / 右侧">';
   focus.forEach(x => { h += '<option value="' + x[0] + '">' + x[1] + "</option>"; });
@@ -302,11 +339,29 @@ function fillCondSelect() {
     rest.forEach(k => { h += '<option value="' + k + '">' + esc((TYPES[k] && TYPES[k].label) || k) + "</option>"; });
     h += "</optgroup>";
   }
+  /* ★ 筹码形态（2026-10-05）：与芯片同一个状态、同一批键（`SHAPE_KEYS`）；包没加载时不出这一组 */
+  if (SK && typeof cyqHave === "function" && cyqHave()) {
+    h += '<optgroup label="筹码形态">';
+    Object.keys(SK).forEach(k => { h += '<option value="' + k + '">' + esc(SK[k]) + "</option>"; });
+    h += "</optgroup>";
+  }
   sel.innerHTML = h;
-  /* 引擎还没加载时（ORDER 为空）先别打标记，等下一次渲染补齐「其它信号」那一组 */
-  if (ORDER.length) condFilled = true;
+  syncCondSel(sel);
   return sel;
 }
+/* 下拉的选中值 = `sigOnly`（工具��那个入口与信号行芯片是**同一个状态**） */
+function syncCondSel(sel) {
+  if (!sel) return sel;
+  const want = (sigOnly && sigOnly !== "off") ? sigOnly : "off";
+  if (sel.value !== want) sel.value = want;
+  return sel;
+}
+/* 工具栏「条件」下拉：填充是**幂等**的（`fillCondSelect` 自己看 DOM 判断要不要重建），
+ * 所以筹码包晚到也不需要谁去"重置标记" —— cyq_view 在数据到位时直接调一次 fillCondSelect() 即可。 */
+function resetCondSelect() {
+  return fillCondSelect();
+}
+
 /* 下拉的处理器（委托层按 `data-arg="[@value]"` 把当前值传进来）。
  * ⚠ 与芯片的 `setSigFilter` 不同：这里是**绝对赋值**（选什么就是什么），不是再点一次取消。
  * 未知值一律当作"不筛选" —— 与 `sigPass` 的未知键放行同一条纪律（宁可不过滤，不要整表空白）。 */
@@ -333,10 +388,7 @@ function renderSigBar() {
    * 放在 row 的 early-return 之前 —— 信号行不显示时，工具栏那个入口也得是准的。 */
   {
     const cs = fillCondSelect();
-    if (cs) {
-      const want = (sigOnly && sigOnly !== "off") ? sigOnly : "off";
-      if (cs.value !== want) cs.value = want;
-    }
+    if (cs) syncCondSel(cs);
   }
   if (!row) return;
   /* ★ 右侧标志**不依赖 signals_core**：即使信号引擎没加载，这个筛选项也必须在。
@@ -368,7 +420,26 @@ function renderSigBar() {
     return '<span class="chip sig ' + level + (act ? " active" : "") + (cnt ? "" : " empty") + '" data-act="setSigFilter" data-arg="[&quot;' + key + '&quot;]" title="' +
       esc(tip) + "｜★ **实时口径**（随行情快照刷新）｜点击" + (act ? "取消筛选" : "只看这些标的") + '">' + label + ' <b>' + cnt + "</b></span>";
   };
-  let h = sideChips + (sideChips ? '<span class="sigsep">│</span>' : "");
+  /* ★ 筹码形态芯片（2026-10-05）：与右侧标志同一类（**数据包标签**，不依赖信号引擎）。
+   *   ⚠ 只在筹码包**已加载**时才出芯片：没加载时出六枚 0 的芯片会让人读成"今天没有这种形态"
+   *   （而实际是"数据没到"）—— 与 `sigEmptyHint` 的第三条同一条纪律。 */
+  const shapeChips = (function () {
+    const SK = shapeKeys();
+    if (!SK || typeof cyqHave !== "function" || !cyqHave()) return "";
+    const chips = Object.keys(SK).map(k => {
+      const act = (sigOnly === k);
+      const cnt = shapeCount(k);
+      const nm = SK[k];
+      const tip = "筹码形态「" + nm + "」：判据 cyq_core.analyzePeaks（峰高门槛 + 两峰隔 ≥4 桶 + 次峰须 ≥ 主峰 50%；" +
+        "密/散 = 最窄峰半高宽是否 ≤ 价格域 " + (function () { try { return (cyqMeta() || {}).denseMax; } catch (e) { return "—"; } })() + "）" +
+        "｜★ **收盘口径**（数据日 " + (function () { try { return (cyqMeta() || {}).last || "—"; } catch (e) { return "—"; } })() + "，盘中不刷）" +
+        "｜⚠ 描述性判读，不是买卖信号｜点击" + (act ? "取消筛选" : "只看这些标的");
+      return '<span class="chip sig flat' + (act ? " active" : "") + (cnt ? "" : " empty") +
+        '" data-act="setSigFilter" data-arg="[&quot;' + k + '&quot;]" title="' + esc(tip) + '">' + esc(nm) + " <b>" + cnt + "</b></span>";
+    }).join("");
+    return '<span class="sigsep">│</span><span class="aahint" style="margin-right:4px;">筹码形态</span>' + chips;
+  })();
+  let h = sideChips + shapeChips + (sideChips ? '<span class="sigsep">│</span>' : "");
   h += chip("any", "全部信号", any, "level-any", "含任意一类信号的标的（全库扫描，不受当前产业链限制）");
   if (bt) Signals.ORDER.forEach(k => {
     const t = Signals.TYPES[k];

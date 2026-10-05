@@ -88,12 +88,14 @@
 <div class="drawer" id="drawer">
   <div class="dh"><span id="dTitle">…</span><button data-act="closeDrawer" data-arg="[]">✕</button></div>
   <div class="tabs">
-    <button id="tabMin" class="active" data-act="chartTab" data-arg="[&quot;min&quot;]">分时资金流</button>
+    <button id="tabFin" class="active" data-act="chartTab" data-arg="[&quot;fin&quot;]">业绩/质量</button>
+    <button id="tabCyq" data-act="chartTab" data-arg="[&quot;cyq&quot;]">筹码</button>
+    <button id="tabMin" data-act="chartTab" data-arg="[&quot;min&quot;]" title="分时资金流：数据来自东财分钟接口，**经常限流** ⇒ 排在最后、且只在切到这一页时才请求">分时资金流</button>
     <button id="tabDay" data-act="chartTab" data-arg="[&quot;day&quot;]">近30日资金流</button>
-    <button id="tabFin" data-act="chartTab" data-arg="[&quot;fin&quot;]">业绩/质量</button>
   </div>
   <canvas id="chart"></canvas>
   <div id="finStats" style="display:none;"></div>
+  <div id="cyqStats" style="display:none;"></div>
   <div class="dstats" id="dStats"></div>
   <div class="dinfo" id="dInfo"></div>
 </div>
@@ -175,6 +177,8 @@
 </div>
 
 <script src="presets.js"></script>
+<script src="cyq_core.js"></script>
+<script src="cyq_analysis.js"></script>
 <script src="news_feed_view.js"></script>
 <script src="sectors_view.js"></script>
 <script src="picks_side_view.js"></script>

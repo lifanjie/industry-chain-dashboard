@@ -1412,9 +1412,11 @@ section("8g. 今日信号引擎（signals_core）");
    * 这里是第 5 处本地 grab 副本——拆 signals_view 时又踩了一次，已统一。
    * ★ 2026-09-25：`sigPass` 现在还会读**左右两侧标志**的码集（SIDE_KEYS + sideSet 一族），
    *   所以它们必须一起 grab —— 只 grab sigPass 会在新分支上抛 "SIDE_KEYS is not defined"
-   *   （这正是"函数搬家了、消费方还在找旧房子"那类错误的又一例）。 */
-  const sigSrc = ["SIDE_KEYS", "sideCodes", "buildSideSets", "sideSet", "sideCount",
-    "fillCondSelect", "setCondFilter", "sigNeedsHist", "sigEnsureHist",
+   *   （这正是"函数搬家了、消费方还在找旧房子"那类错误的又一例）。
+   * ★ 2026-10-05：形态芯片那一支（`shapeKeys`/`shapeOf`/`shapeCount` + `SHAPE_KEYS`）同理 ——
+   *   忘了 grab 就在**新分支**上抛 "shapeKeys is not defined"（本轮实测踩到）。 */
+  const sigSrc = ["SIDE_KEYS", "SHAPE_KEYS", "shapeKeys", "shapeOf", "shapeCount", "sideCodes", "buildSideSets", "sideSet", "sideCount",
+    "fillCondSelect", "syncCondSel", "resetCondSelect", "setCondFilter", "sigNeedsHist", "sigEnsureHist",
     "sigSparkFor", "refreshSigContext", "sigGrades", "sigHistIndex", "buildSignalIndex", "sigByType", "sigTypesOf", "sigPass", "sigTagHtml"]
     .map(grab).join("\n");
   const api2 = new Function("Signals", "allStocks", "state", "render", "closeModal", "document", "esc", "trendInds", "riskGrade", "DAILY_BARS", "BARS_META", "CHARACTER", "HISTORY_RECENT", "todayStr", "openChart", "cmpJump", "cls", "HistoryCore", "window", "PICKS",
@@ -1471,8 +1473,13 @@ section("8g. 今日信号引擎（signals_core）");
     chk("★ 三枚重点条件由**唯一来源**生成（不写死在页面里）",
       /focus = \[\["rightSide", "🚀 强势回踩"\], \["lsPool", "🎯 低位观察"\], \["lsTurn", "🎯 低位转折"\]\]/.test(sv2) &&
       /const rest = ORDER\.filter/.test(sv2) && !/强势回踩<\/option>/.test(page));
+    /* ★ 2026-10-05：同步逻辑收口到 `syncCondSel`（形态芯片那一组要在筹码包到位后**补填**，
+     *   而重建 `<select>` 会把值落回第一项 ⇒ 两个路径都必须同步）。断言改看"接到哪个函数"，
+     *   不再写死 `cs.value = want` 的具体写法（老写法一收口就红 —— 那是断言绑语法，不是绑行为）。 */
     chk("★ 下拉的值每次渲染都与 `sigOnly` 同步（芯片/下拉是同一个状态）",
-      /const cs = fillCondSelect\(\);/.test(sv2) && /if \(cs\.value !== want\) cs\.value = want;/.test(sv2));
+      /function syncCondSel\(sel\)/.test(sv2) && /if \(sel\.value !== want\) sel\.value = want;/.test(sv2) &&
+      /const cs = fillCondSelect\(\);\s*\n\s*if \(cs\) syncCondSel\(cs\);/.test(sv2) &&
+      /if \(settled\) \{ syncCondSel\(sel\); return sel; \}/.test(sv2) && /sel\.innerHTML = h;\s*\n\s*syncCondSel\(sel\);/.test(sv2));
 
     const lsCodes2 = res.byType.lsPool ? res.byType.lsPool.items.map(x => x.code) : [];
     const pkData = requireIfExists("picks_data.js", "数据包（筛选码集）", null);
@@ -1527,7 +1534,7 @@ section("8g. 今日信号引擎（signals_core）");
       evalAll: () => ({ count: allC.filter(c => classOf[c].length).length, list: [], byType: mkByType(), days: fakeDays })
     };
     const stubState = { map: {}, lastOk: 1, sigBaseN: 0 };
-    const srcCond = ["SIDE_KEYS", "sideCodes", "buildSideSets", "sideSet", "sideCount",
+    const srcCond = ["SIDE_KEYS", "SHAPE_KEYS", "shapeKeys", "shapeOf", "shapeCount", "sideCodes", "buildSideSets", "sideSet", "sideCount",
       "sigSparkFor", "refreshSigContext", "sigGrades", "sigHistIndex", "buildSignalIndex",
       "sigByType", "sigPass", "sigCondSize", "sigCondLabel", "sigCondWhy", "sigFlowGaps",
       "sigNeedsHist", "sigEnsureHist", "sigEmptyHint"].map(grab).join("\n");
@@ -2419,10 +2426,43 @@ section("8m. 审计发现的缺陷回归（数据新鲜度/时区/排序/一致�
     selIsEmpty(html) && selIsEmpty(mobNow));
   /* 桌面端「点列头排序」的映射也必须来自注册表；趋势/股性60日/获利盘% 三列**不许**落回 seg
    * （用户反馈过的静默失效），现在用注册表直接断言映射结果。 */
-  chk("★ 桌面端列头点击排序覆盖 趋势 / 股性60日 / 获利盘%（由注册表给映射）",
+  chk("★ 桌面端列头点击排序覆盖 趋势 / 股性60日 / 获利盘% / 筹码形态（由注册表给映射）",
     SortReg.baseOfColumn("trend") === "trend" && SortReg.baseOfColumn("character") === "char" &&
-    SortReg.baseOfColumn("cyq") === "cyq" && SortReg.baseOfColumn("mainFlow") === "flow" &&
+    SortReg.baseOfColumn("cyq") === "cyq" && SortReg.baseOfColumn("cyqShape") === "cyqshape" &&
+    SortReg.baseOfColumn("mainFlow") === "flow" &&
     /SortReg\.baseOfColumn\(k\)/.test(html) && !/const base = \{name:"seg", price:"price"/.test(html));
+  /* ★ 2026-10-05（用户点名）个股详情页签：**默认业绩**、**筹码单独一页**、**分时/日线排最后**。
+   *   判据看两件事：① 两个页面的页签顺序与默认 active；② `openChart` **不许**在打开时发请求
+   *   （分时走东财分钟接口、经常限流 —— 这正是用户报的那条）。 */
+  {
+    const cvSrc = fs.readFileSync(PUB("chart_view.js"), "utf8");
+    const tabsOf = page => (page.match(/<button id="tab(Fin|Cyq|Min|Day)"/g) || []).join(",");
+    const orderDesk = tabsOf(html), orderMob = tabsOf(mobNow);
+    const WANT_ORDER = ['<button id="tabFin"', '<button id="tabCyq"', '<button id="tabMin"', '<button id="tabDay"'].join(",");
+    chk("★ 详情页签顺序：业绩 → 筹码 → 分时 → 近30日（要联网的两页排最后）",
+      orderDesk === WANT_ORDER && orderMob === WANT_ORDER,
+      "桌面 " + orderDesk + " ｜ 手机 " + orderMob);
+    chk("★ 默认 active 在业绩页（分时按钮**不带** active）",
+      /<button id="tabFin" class="active"/.test(html) && /<button id="tabFin" class="active"/.test(mobNow) &&
+      !/<button id="tabMin" class="active"/.test(html) && !/<button id="tabMin" class="active"/.test(mobNow));
+    chk("★ 筹码有独立容器（`#cyqStats`），两个页面都有",
+      /id="cyqStats"/.test(html) && /id="cyqStats"/.test(mobNow));
+    /* openChart 正文里不许有 loadChart 的**调用**。⚠ 不能裸搜符号：撤掉的那行写在注释里
+     *   （"原先这里直接 loadChart(false)…"）会把裸符号断言判红 —— 实测踩过。 */
+    const CALL = /loadChart\(\s*(?:false|true|force)/;      /* 真调用一律带实参；注释里那句也是，所以下面看行首 */
+    const stripComment = s => s.split("\n").filter(l => !/^\s*(\/\*|\*|\/\/)/.test(l)).join("\n");
+    const oc = (() => { const i = cvSrc.indexOf("function openChart("); if (i < 0) return null; const r = cvSrc.slice(i + 1); const j = r.search(/\n(function |const )/); return j < 0 ? r : r.slice(0, j); })();
+    chk("★ 打开详情**不发**资金流请求（openChart 正文里没有 loadChart 调用）",
+      oc != null && oc.length > 50 && !CALL.test(stripComment(oc)) && /chartTab\(DEFAULT_TAB\)/.test(oc),
+      oc == null ? "取不到 openChart 正文" : "openChart 正文 " + oc.length + " 字符");
+    /* 真调用点（去注释后）：① chartTab 的分时/日线分支 ② loadChart 自己的失败重试
+     * ③ 「↻ 刷新数据」按钮的 data-act（用户在那一页主动点）；**openChart 不在其中**。 */
+    const realCalls = (stripComment(cvSrc).match(/loadChart\(/g) || []).length;
+    const tabBody = (() => { const i = cvSrc.indexOf("function chartTab("); if (i < 0) return ""; const r = cvSrc.slice(i + 1); const j = r.search(/\n(function |const )/); return j < 0 ? r : r.slice(0, j); })();
+    chk("★ 真·调用点只有三处：chartTab 的分时/日线分支 + loadChart 内部重试 + 刷新按钮接线",
+      realCalls === 3 && CALL.test(stripComment(tabBody)) && /data-act="loadChart"/.test(html),
+      "真调用 " + realCalls + " 处 · chartTab 分支内有 " + CALL.test(stripComment(tabBody)));
+  }
   /* P0③ 排序可见：riskD 这类没有独立列的排序也必须有文案反馈（原先零反馈） */
   chk("★ 排序可见：任何排序键都有文案，且表头写 aria-sort",
     SortReg.labelOf("riskD") === "质量(风险优先) ↓" && SortReg.labelOf("seg") === "按板块顺序" &&

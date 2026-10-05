@@ -1,7 +1,33 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v101";   /* ★ 2026-10-05（v101）：四个方案块加「午间口径」标注 —— 交易日 11:30–13:00
+const CACHE = "dsh-shell-v108";   /* ★ 2026-10-05（v108）：**压力位 / 支撑位**（用户点名「还欠缺压力位和支撑位的计算和展示效果」）——
+  * 新增 `cyq_core.chipLevels()`（唯一判据：现价下方/上方离得最近的筹码峰 = 第一道，含 ±1% 合并与
+  * 一侧无峰时退回 90% 成本区间那条边）+ `cyq_analysis.levelsTexts()`（两条措辞）；
+  * `cyq_view.js` 四处展示（详情「🛡 压力位 / 支撑位」块 + 直方图上两条虚线 + 当前链个股榜两列 + 读法），
+  * `cyq_analysis.js` 加 levelsTexts。都在 SHELL 里 ⇒ 按门禁必须升版本。v107 见下一行 */
+/* ★ 2026-10-05（v107）：筹码**分析描述**（用户点名「丰富筹码分析的描述」）——
+  * 新增 `cyq_core.analyze()`（逐股九类判读 + 触发条件）与 `cyq_core.chainNarrative()`（链级结构），
+  * `cyq_view.js` 新增「🔎 筹码分析」块与链级描述行、`mobile_app.js` 卡片加一句摘要、
+  * `mobile.css` 加 `.card .cyqsum`。这四个文件都在 SHELL 里 ⇒ 按门禁必须升版本。v106 见下一行 */
+/* ★ 2026-10-05（v106）：个股详情页签重排 —— **默认业绩**、**筹码单独一页**、
+  * **分时/日线排最后且按需请求**（分时走东财分钟接口经常限流，原先打开弹窗就 loadChart）。
+  * 改了页面标记（`storage_dashboard.html` / `mobile.html` 都加了 `tabCyq` 与 `#cyqStats`）、
+  * `chart_view.js`（桌面三件套 → 四件套 + renderCyqBlock）、`mobile_app.js`（抽屉同一条）、
+  * `cyq_view.js`（cyqRepaint 改为重画 `#cyqStats`）—— 全在 SHELL 里 ⇒ 按门禁必须升版本。v105 见下一行 */
+/* ★ 2026-10-05（v105）：形态**进快照包 + 主表/手机卡片一列** ——
+  * `cyq_view.js`（新列渲染 + 形态芯片 + 链级榜形态列）、`render_table.js`（cyqShape 分支 + 行字段）、
+  * `dashboard_app.js`（BASE_COLS 加「筹码形态」）、`signals_view.js`（形态芯片 + 条件下拉的一组 +
+  * 幂等填充）、`mobile_app.js`（卡片形态项 + 排序字段）、`sort_registry.js`（cyqshape 排序项）
+  * 全在 SHELL 里 ⇒ 按门禁必须升版本，否则老客户端看不到形态列。v104 的说明见下一行 */
+/* ★ 2026-10-05（v104）：`cyq_view.js` 内容变了 —— 筹码详情块新增
+  * **形态判读**（单峰/双峰/多峰 × 密集/发散、各峰价格、图上逐峰虚线）与「筹码形态」一行。
+  * 该文件在 SHELL 里 ⇒ 按门禁必须升版本，否则老客户端会一直用旧壳（看不到形态）。v103 见下一行 */
+/* ★ 2026-10-05（v103）：`futures_core.js` 内容变了 —— 修「国内商品期货日涨跌幅
+  * 恒 ≈0」的根因：商品布局的昨结算在 **[10]**（旧代码取 [7]，那是**当日**结算 ⇒ 32 个 nf_ 映射键永不触发）。
+  * 该文件在 SHELL 里 ⇒ 按门禁必须升版本，否则老客户端会一直用旧壳。
+  * （v102 也改过同一文件、但指纹基线最终以 v103 为第一个**与实现一致**的版本。）v101 的说明见下一行 */
+/* ★ 2026-10-05（v101）：四个方案块加「午间口径」标注 —— 交易日 11:30–13:00
   * 服务端会把四块名单重算一次（`src/server/intraday_marks.js`，走 `GET /api/intraday-marks`），
   * 前端只在**午间那份比收盘包更新**时标「午间 H:MM 口径（早盘快照重算，非收盘口径）」，收盘链跑完自动回「收 X 口径」。
   * 改了 `picks_view.js` + `picks_side_view.js`（两处都在 SHELL 里）⇒ 按门禁必须升版本。
@@ -24,7 +50,7 @@ const SHELL = [
   "./storage_dashboard.html",
   "./dashboard.css", "./mobile.css", "./auth.css",
   "./ui_core.js", "./news_feed_view.js", "./sectors_view.js", "./picks_side_view.js", "./auth_app.js", "./mobile_app.js", "./mobile_boot.js", "./dashboard_app.js", "./push_view.js", "./dashboard_boot.js", "./event_delegate.js", "./pw_policy.js", "./sort_registry.js",
-  "./market_data.js",
+  "./market_data.js", "./cyq_core.js", "./cyq_analysis.js",
   "./chart_view.js",
   "./cyq_view.js",
   "./positions.js",

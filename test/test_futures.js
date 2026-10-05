@@ -45,7 +45,7 @@ const mob = fs.readFileSync(PUB("mobile.html"), "utf8");
 function nfCommodity(o) {                      // nf_ 商品版：44 字段，[0] 是名称
   const f = new Array(44).fill("0.000");
   f[0] = o.name; f[1] = o.time || "230000"; f[2] = o.open; f[3] = o.high; f[4] = o.low;
-  f[6] = o.price; f[7] = o.prev; f[13] = o.hold || "100"; f[14] = o.vol || "200";
+  f[6] = o.price; f[7] = o.prev; f[10] = o.prevSettle; f[13] = o.hold || "100"; f[14] = o.vol || "200";
   f[15] = o.ex || "沪"; f[16] = o.prod || o.name; f[17] = o.date || "2026-09-15";
   return f.join(",");
 }
@@ -75,10 +75,10 @@ section("1. 解析：外盘 hf_（15 字段）");
 
 section("2. 解析：国内商品 nf_（44 字段）");
 (() => {
-  const raw = nfCommodity({ name: "螺纹钢连续", price: "3121.000", prev: "3122.000", open: "3113.000", high: "3136.000", low: "3111.000", hold: "1582227.000", vol: "401646", prod: "螺纹钢" });
+  const raw = nfCommodity({ name: "螺纹钢连续", price: "3121.000", prev: "3122.000", prevSettle: "3122.000", open: "3113.000", high: "3136.000", low: "3111.000", hold: "1582227.000", vol: "401646", prod: "螺纹钢" });
   const r = FC.parse('var hq_str_nf_RB0="' + raw + '";')[0];
   chk("最新价取 [6]（不是 [0]，[0] 是名称）", r && r.price === 3121, r && "price=" + r.price);
-  chk("昨收取 [7]、今开 [2]、高 [3]、低 [4]", r.prev === 3122 && r.open === 3113 && r.high === 3136 && r.low === 3111);
+  chk("★ 昨结算取 [10]（[7] 是**当日**结算）、今开 [2]、高 [3]、低 [4]", r.prev === 3122 && r.open === 3113 && r.high === 3136 && r.low === 3111, "[10]=" + r.prev);
   chk("涨跌幅 -0.03%（若按错布局会得到巨大值）", Math.abs(r.pct + 0.032) < 0.01, "pct=" + r.pct.toFixed(3));
   chk("持仓 [13] / 成交 [14] / 交易所 [15] / 品种 [16]", r.hold === 1582227 && r.vol === 401646 && r.exchange === "沪" && r.name === "螺纹钢");
   chk("时间 230000 → 23:00", r.time === "23:00", r.time);
@@ -116,7 +116,7 @@ section("3. 解析：中金所 nf_（50 字段）—— 布局已用官方 XML �
 section("4. 解析：兜底与边界");
 (() => {
   chk("可疑涨跌幅会被标记（|pct|>30 加 suspect）", (() => {
-    const raw = nfCommodity({ name: "X连续", price: "9999.000", prev: "100.000", open: "1", high: "1", low: "1" });
+    const raw = nfCommodity({ name: "X连续", price: "9999.000", prev: "9999.000", prevSettle: "100.000", open: "1", high: "1", low: "1" });
     const r = FC.parse('var hq_str_nf_X0="' + raw + '";')[0];
     return r && r.suspect === true;
   })());

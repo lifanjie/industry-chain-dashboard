@@ -119,6 +119,10 @@ function buildRows() {
       mcap: d.f20 != null ? d.f20 / 1e8 : null,
       cyq: cq,
       cyqW: cq ? cq.w : null, cyqK: cq ? cq.k90 : null, cyqTW5: cq ? cq.tw5 : null,
+      /* 形态：`cyqShape` 是**六分类字符串**（供筛选/排序），`cyqShapeR` 是峰形序（多=2/双=1/单=0，供排序比较） */
+      cyqShape: cq && cq.shape ? (cq.shape + (cq.dense ? "_dense" : "_loose")) : null,
+      cyqShapeR: cq && cq.shape ? (cq.shape === "multi" ? 2 : (cq.shape === "double" ? 1 : 0)) : null,
+      cyqPk: cq && cq.pks ? cq.pks : null,
       charMain: ch ? (ch.s != null ? ch.s : ch.hs) : null,
       r25: f ? (f.r25 ?? null) : null, n25: f ? (f.n25 ?? null) : null,
       nq1: f ? (f.nq1 ?? null) : null, yq1: f ? (f.yq1 ?? null) : null,
@@ -251,6 +255,7 @@ function cellHtml(r, k) {
     }
     case "pe": return `<td class="num">${fmt(r.pe, 1)}</td>`;
     case "cyq": return (typeof cyqCell === "function") ? cyqCell(r) : `<td class="num flat" title="筹码视图模块未加载（cyq_view.js）">—</td>`;
+    case "cyqShape": return (typeof cyqShapeCell === "function") ? cyqShapeCell(r) : `<td class="flat" title="筹码视图模块未加载（cyq_view.js）">—</td>`;
     case "mainFlow": return `<td class="${cf}" title="${flowTip}">${em ? fmt(r.mainFlow, 2, true) + (sinaFlow ? '<sup style="color:var(--warn);cursor:help" title="新浪口径，与东财不可比">*</sup>' : "") : "—"}</td>`;
     case "mainPct": return `<td class="${cf}" title="${flowTip}">${em ? fmt(r.mainPct, 2, true) + "%" : "—"}</td>`;
     case "ytd": return `<td class="${cls(r.ytd)}">${fmt(r.ytd, 1, true)}%</td>`;

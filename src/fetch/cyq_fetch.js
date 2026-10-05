@@ -278,16 +278,22 @@ function packStock(bars, opts) {
     td.push(r.d);
   });
   /* 长历史序列（服务端专用）：获利比例 ×10 的整数（136 = 13.6%）、90% 集中度 ×1000 的整数（111 = 11.1%） */
-  const fw = [], fk = [], fd = [];
+  const fw = [], fk = [], fp = [], fd = [];
   full.forEach(r => {
     fw.push(r.w == null ? null : Math.round(r.w * 1000));   /* 千分之一精度，够用且省字节 */
     fk.push(r.k90 == null ? null : Math.round(r.k90 * 1000));
+    /* ★ P0（2026-10-04）：筹码峰**逐日**序列。此前长历史只留 w/k 两个数，
+     *   峰位（筹码最密集的价位）被丢掉 ⇒ 做不了"筹码搬家/峰位迁移"这类形态分析。
+     *   峰位是绝对价格，按分保存（2 位小数）与快照 pk 同精度。 */
+    fp.push(r.pk == null ? null : Math.round(r.pk * 100));
     fd.push(r.d);
   });
   /* 筹码峰直方图（展示用）：末根K线的 150 桶 → **合并成 50 桶并按该股自身峰值量化到 0~99**。
    * 为什么只留形状：150 桶 × 792 只的原始占比是 400KB+ 级别，而人眼在详情里看的是"峰在哪、
    * 离现价多远、上下方各有多少筹码"—— 归一化后这些信息全在，跨股比**绝对量**则本来就没有意义
-   * （每只票流通盘不同），这一点写在数据文件头里，避免被误读。 */
+   * （每只票流通盘不同），这一点写在数据文件头里，避免被误读。
+   * ★ P1（2026-10-04）：同时给出**形态判读**（`p` = analyzePeaks 的输出）。判据在内核里，
+   *   前端只显示不判定 —— 与 RISK_HINT / wBand / kBand 同一处置（"唯一实现"不下放到界面）。 */
   let hist = null;
   try {
     const H = Cyq.calcAt(bars, bars.length - 1, range, 3, true);
@@ -300,10 +306,27 @@ function packStock(bars, opts) {
         merged.push(s);
       }
       const mx = Math.max.apply(null, merged) || 1;
-      hist = { lo: H.hist.lo, hi: H.hist.hi, r: merged.map(v => Math.round(v / mx * 99)) };
+      const q = merged.map(v => Math.round(v / mx * 99));
+      hist = { lo: H.hist.lo, hi: H.hist.hi, r: q, p: Cyq.analyzePeaks(q) };
+      /* ⚠ 这里的 `p` 用的是内核默认阈值（`Cyq.DENSE_MAX`）；`run()` 会在全库量完
+       *   spread 中位数之后**重算一遍**、把标定值写进 `p` 与数据头。
+       *   保留这一行是为了让 `packStock` 单独调用时也自洽（测试/研究脚本不看 run()）。 */
     }
   } catch (e) { hist = null; }
-  return { snap: snap, tw: tw, tk: tk, td: td, fw: fw, fk: fk, fd: fd, hist: hist, bars: bars.length, src: o.src || "tencent" };
+  /* 快照带形态摘要（用**内核默认阈值** —— `run()` 标定完全库后会用标定值覆盖一次；
+   * 保留这一手是为了让 `packStock` 单独调用时也自洽：测试与研究脚本只看它）。 */
+  const sum0 = shapeSummary(hist);
+  if (sum0) { snap.shape = sum0.shape; snap.dense = sum0.dense; snap.pks = sum0.pks; }
+  return { snap: snap, tw: tw, tk: tk, td: td, fw: fw, fk: fk, fp: fp, fd: fd, hist: hist, bars: bars.length, src: o.src || "tencent" };
+}
+
+/* 形态摘要（快照三个短字段）的**唯一实现**：直方图判读 + 显示桶号 → 价格。
+ * 为什么单独抽出来：主路径（标定那趟）与兜底路径都要写这三个字段，抄两份迟早漂开。 */
+function shapeSummary(h) {
+  if (!h || !h.p || !h.p.shape) return null;
+  const top = (h.p.peaks || []).slice().sort((a, b) => (b.rel || 0) - (a.rel || 0)).slice(0, 3)
+    .map(q => h.lo + (h.hi - h.lo) / 149 * (3 * q.i + 1));
+  return { shape: h.p.shape, dense: h.p.dense ? 1 : 0, pks: top.length ? top.map(v => r2(v)).join(",") : null };
 }
 
 /* ---------- 交易日历（趋势数组按位对齐的唯一依据） ----------
@@ -351,7 +374,8 @@ function renderLong(result, cal, meta) {
     const r = result[c];
     const w = alignTo(cal, r.fd, r.fw).map(v => v == null ? "null" : String(v));
     const k = alignTo(cal, r.fd, r.fk).map(v => v == null ? "null" : String(v));
-    return '"' + c + '":{"w":[' + w.join(",") + '],"k":[' + k.join(",") + "]}";
+    const p = alignTo(cal, r.fd, r.fp).map(v => v == null ? "null" : String(v));
+    return '"' + c + '":{"w":[' + w.join(",") + '],"k":[' + k.join(",") + '],"pk":[' + p.join(",") + "]}";
   });
   return "/* " + OUT_LONG + " — 筹码逐日长历史（由 cyq_fetch.js 于 " + TZ.isoLocal() + " 生成）\n" +
     " * **服务端专用**（picks/backtest 的筹码回放基础）：故意不进 STATIC_ALLOW、不进 sw 壳缓存 ——\n" +
@@ -359,7 +383,10 @@ function renderLong(result, cal, meta) {
     " * 日期轴：" + (meta.alignedTo === "DATES_LONG" ? "与 daily_bars_long.js 的 DATES_LONG **按位对齐**（可直接用同一个 dayIdx 取价格与筹码）"
       : "**自建日历**（daily_bars_long.js 不可用：" + meta.alignedToError + "）") + "\n" +
     " * CYQ_BARS_LONG[code].w = 各日获利比例 ×1000 的整数（136 = 13.6%）；.k = 各日 90% 集中度 ×1000（111 = 11.1%）；\n" +
-    " *   停牌/未上市日补 null。窗口 " + meta.range + " 根（0=从抓到的第一根累积，akshare 口径）、桶数 " + meta.buckets + "、算法 " + meta.algo + "。\n" +
+    " *   .pk = 各日**筹码峰价格** ×100 的整数（817 = 8.17 元，与快照 cyq_data.js 的 pk 同精度）；\n" +
+    " *   三者都按 DATES_LONG 逐位对齐，停牌/未上市日补 null。窗口 " + meta.range + " 根（0=从抓到的第一根累积，akshare 口径）、桶数 " + meta.buckets + "、算法 " + meta.algo + "。\n" +
+    " *   ⚠ .pk 是**绝对价格**（其余两个是比例）⇒ 做峰位迁移分析时，涨跌本身就会带动它，\n" +
+    " *   必须与同期价格/收益率一起读（tools/cyq_peak_migrate.js 的做法），不能单独当信号。\n" +
     " * 严格因果：第 t 天的值只用 ≤t 的日K与换手率（见 test_cyq.js 的「追加未来K线后历史值不变」断言）。\n" +
     " * ⚠ 到 " + meta.calendarLast + " 为止共 " + meta.days + " 天；源端日K上限约 641 根（2024-01-25 起），更早的日期**没有**筹码值（null）。\n" +
     " * 用途：`node picks_core.js --screen`（把 4 个筹码候选因子放上 IC / 四关 / 成本门槛检验台）\n" +
@@ -385,14 +412,21 @@ function renderData(result, chainsAgg, meta) {
       '"tw5":' + jsonNum(s.tw5), '"tw20":' + jsonNum(s.tw20), '"tk20":' + jsonNum(s.tk20),
       '"pos":' + jsonNum(s.pos), '"turn":' + jsonNum(s.turn), '"tcum":' + jsonNum(s.tcum),
       '"n":' + (s.n == null ? "null" : s.n)];
+    /* ★ 形态三个短字段（2026-10-05）：只在真有判读时写 ⇒ 老快照/无直方图的标的不会多出 null 键 */
+    if (s.shape) {
+      f.push('"shape":"' + s.shape + '"');
+      f.push('"dense":' + (s.dense ? 1 : 0));
+      if (s.pks) f.push('"pks":"' + s.pks + '"');
+    }
     if (s.lowTurn) f.push('"lowTurn":1');
     if (r.stale) f.push('"stale":1');
     return '"' + c + '":{' + f.join(",") + "}";
   });
   const chains = Object.keys(chainsAgg || {}).sort().map(k => {
-    const g = chainsAgg[k];
+    const g = chainsAgg[k], sc = g.shapeCnt || {};
     return '"' + k + '":{"n":' + g.n + ',"pool":' + g.pool + ',"w":' + jsonNum(g.w) + ',"k90":' + jsonNum(g.k90) +
       ',"tw5":' + jsonNum(g.tw5) + ',"conv":' + g.conv + ',"div":' + g.div + ',"deep":' + g.deep +
+      ',"shape":{"single":' + (sc.single || 0) + ',"double":' + (sc.double || 0) + ',"multi":' + (sc.multi || 0) + ',"dense":' + (sc.denseN || 0) + "}" +
       ',"band":"' + g.band + '","kBand":"' + g.kBand + '","enough":' + (g.enough ? 1 : 0) + "}";
   });
   const M = Object.keys(meta).map(k => {
@@ -407,9 +441,13 @@ function renderData(result, chainsAgg, meta) {
     " *      tw5/tw20=获利盘5/20日变化(pp) tk20=集中度20日变化(pp,负=收敛) pos=现价在90%区间中的位置(0下沿~1上沿)\n" +
     " *      turn=当日换手率(%) tcum=窗口累计换手率(%) n=参与计算的天数 lowTurn=窗口累计换手<100%(分布不可信)\n" +
     " *      stale=末根K线早于最新交易日(停牌)\n" +
+    " *      ★ shape=峰形(single|double|multi) dense=1/0(最窄峰半高宽≤denseMax) pks=前3个峰的价格(逗号分隔，按峰高降序)\n" +
+    " *        —— 这三个是**形态判读的摘要**（完整判读 p 在 cyq_hist.js）：主表/链级榜/手机卡片读它们，\n" +
+    " *        判据仍只有一份（cyq_core.analyzePeaks），前端不判定。缺 shape 的标的=本次没算出直方图。\n" +
     " * risk=风控提示（来源=证据台账 L26，阈值/数值都不在前端写死）：获利盘 ≥ wHigh 时提示" +
     "「双向波动同时放大」——持仓页与个股筹码块共用；它只是提示，未进预警规则与排序\n" +
     " * CYQ_CHAINS：链级中位筹码画像（w=链内中位获利比例 k90=中位集中度 conv/div=20日收敛/发散只数 deep=获利盘<15%只数\n" +
+    " *              shape={single,double,multi,dense}=链内各形态只数（★ 2026-10-05 新增）\n" +
     " *              enough=样本≥3 才可读；n=有数据的只数 pool=链内总只数）\n" +
     " * 口径与局限（务必随数据一起读）：\n" +
     " *   ① 筹码分布是**本地递推**出来的（没有公开接口），本文件与任何软件的数字都可能因窗口/复权口径不同而不同；\n" +
@@ -450,21 +488,34 @@ function renderTrend(result, cal, meta) {
  * 只留**形状**：50 个桶、按该股自身峰值量化到 0~99（峰值恒为 99）。
  * 所以：可以看"峰在哪、离现价多远、上下方各堆了多少"，**不能跨股比绝对量**（流通盘不同）。
  * 客户端把桶号还原成价格：step = (hi − lo) / 149，第 j 个显示桶的中心价 = lo + step × (3j + 1)。 */
-function renderHist(result, meta) {
+function renderHist(result, meta, denseMax) {
   const codes = Object.keys(result).filter(c => result[c].hist && result[c].hist.r).sort();
   const rows = codes.map(c => {
     const h = result[c].hist;
-    return '"' + c + '":{"lo":' + h.lo + ',"hi":' + h.hi + ',"r":"' + h.r.join(",") + '"}';
+    /* ★ P1：形态判读（analyzePeaks 的输出）随直方图一起下发 ⇒ 前端只显示不判定。
+     *   `p` 的判据全部在内核里，同一份数据在 test_cyq.js 与看板上读到的是同一个结论。 */
+    return '"' + c + '":{"lo":' + h.lo + ',"hi":' + h.hi + ',"r":"' + h.r.join(",") + '"' +
+      ',"p":' + (h.p ? JSON.stringify(h.p) : "null") + "}";
   });
   return "/* " + OUT_HIST + " — 筹码峰直方图（由 cyq_fetch.js 于 " + TZ.isoLocal() + " 生成）\n" +
     " * **按需加载**（打开个股详情的「🧱 筹码分布」块才拉），首屏不加载。\n" +
-    " * CYQ_HIST[code] = { lo, hi, r }：lo/hi = 150 桶价格域的上下沿；r = **50 个桶**的占比（逗号分隔的整数）。\n" +
+    " * CYQ_HIST[code] = { lo, hi, r, p }：lo/hi = 150 桶价格域的上下沿；r = **50 个桶**的占比（逗号分隔的整数）。\n" +
     " * ⚠ r 已按**该股自身峰值**量化到 0~99（峰值恒为 99）⇒ 只能看形状（峰位/上下方筹码厚度），\n" +
     " *   **不能跨股比绝对量**；也不能把 r 当成比例相加（那是量化后的相对高度）。\n" +
     " * 还原价格：step = (hi − lo) / 149；第 j 桶（j=0..49）覆盖原 3 桶，中心价 = lo + step × (3j + 1)。\n" +
+    " * p = **形态判读**（P1，判据在 cyq_core.analyzePeaks，前端只显示不判定）：\n" +
+    " *   { shape:single|double|multi, nPeaks, peaks:[{i,rel}], rawPeaks, maxPeak:{i}, valley, spread, dense }\n" +
+    " *   —— i 是显示桶号（同“还原价格”的公式）、rel 是该峰相对最高峰的占比（判据要求 ≥0.5 才算一个\n" +
+    " *   独立的峰，否则筹码尾巴上的小起伏会把几乎每只票都判成“多峰”）、rawPeaks 是未过滤的检出峰数、\n" +
+    " *   maxPeak 是已检出峰里最高的那个（按高度降序选 ⇒ 它就是直方图的最大桶，含平台取中点）、\n" +
+    " *   valley 是双峰之间的谷相对较低峰的高度（越小越“掏空”）、\n" +
+    " *   spread = 最窄峰的半高全宽/全宽，dense = (spread ≤ CYQ_HIST_META.denseMax)。\n" +
+    " *   ⚠ denseMax = " + denseMax + " 是**实测标定**的（全库 spread 的中位数，不是抄来的经验值）；\n" +
+    " *   meta 里原样带着它，读的人不必猜阈值是哪来的。\n" +
+    " *   ⚠ 只是**形状描述**（峰有几个、在哪、宽窄），不含任何“双峰必涨”式主张，也未进排序。\n" +
     " * 口径与 cyq_data.js 完全一致（同一次运行、同一窗口与桶数）：窗口 " + meta.range + " 根 / 桶数 " + meta.buckets + "。\n" +
     " */\n" +
-    "const CYQ_HIST_META = " + JSON.stringify({ gen: meta.gen, last: meta.last, n: codes.length, pool: meta.pool, buckets: meta.buckets, show: 50, range: meta.range, algo: meta.algo }) + ";\n" +
+    "const CYQ_HIST_META = " + JSON.stringify({ gen: meta.gen, last: meta.last, n: codes.length, pool: meta.pool, buckets: meta.buckets, show: 50, range: meta.range, algo: meta.algo, denseMax: denseMax }) + ";\n" +
     "const CYQ_HIST = {\n" + rows.join(",\n") + "\n};\n" +
     "if (typeof window !== \"undefined\") { window.CYQ_HIST_META = CYQ_HIST_META; window.CYQ_HIST = CYQ_HIST; }\n" +
     "if (typeof module !== \"undefined\" && module.exports) module.exports = { CYQ_HIST: CYQ_HIST, CYQ_HIST_META: CYQ_HIST_META };\n";
@@ -529,6 +580,47 @@ async function run(opts) {
     if (p) { p.src = raw[c].src; result[c] = p; }
     else fail.push(c + " 筹码计算失败");
   });
+  /* ★ P1（2026-10-04）：形态判读**两遍走** —— 第一遍只看宽度 `spread`（与阈值无关），
+   *   用它标定全库中位做 `denseMax`；第二遍带着这个阈值把形态写进每只的 `hist.p`。
+   *   为什么要标定：`spread` 是"最窄峰的半高全宽/价格域"，凭空定一个阈值会把九成标的
+   *   都叫"密集"（实测取 0.15 时 924/974 = 95%，这一层等于没做）。阈值同时写进数据包
+   *   （`CYQ_HIST_META.denseMax`），前端与测试拿到的都是同一个数。 */
+  let denseMax = Cyq.DENSE_MAX;
+  {
+    const spreads = [];
+    Object.keys(result).forEach(c => {
+      const h = result[c].hist;
+      if (!h || !h.r) return;
+      const p = Cyq.analyzePeaks(h.r, { denseMax: 1 });     /* 阈值设 1 ⇒ dense 恒真，只取 spread */
+      if (p && p.spread != null) { h.spread = p.spread; spreads.push(p.spread); }
+    });
+    denseMax = Cyq.medianSpread(spreads);
+    Object.keys(result).forEach(c => {
+      const h = result[c].hist;
+      if (!h || !h.r) return;
+      h.p = Cyq.analyzePeaks(h.r, { denseMax: denseMax });
+      /* ★ 形态摘要写进快照**就在这里**（而不是另起一趟）：沿用旧缓存的标的没有 hist ⇒ 天然拿不到
+       *   shape（旧份里若有就照原样留着）—— 与"沿用旧快照"的语义一致，不编中间态。 */
+      const s = result[c].snap;
+      const sum = shapeSummary(h);
+      if (s && sum) { s.shape = sum.shape; s.dense = sum.dense; s.pks = sum.pks; }
+    });
+    console.log("[cyq] 形态阈值 denseMax = " + denseMax + "（实测 " + spreads.length + " 只 spread 的中位数；" +
+      "密集 " + Object.keys(result).filter(c => result[c].hist && result[c].hist.p && result[c].hist.p.dense).length + " 只）");
+  }
+  /* ★ 形态**进快照**（2026-10-05，用户点名"形态进快照包 + 链级榜/主表加一列"）：
+   *   此前形态只在懒加载的 `cyq_hist.js` 里 ⇒ 主表/链级榜/手机卡片都看不到（要逐只点进详情）。
+   *   这里把**判读结论**压成三个短字段写进 `snap`：
+   *     `shape` = single|double|multi（峰形）、`dense` = 1/0（最窄峰半高宽 ≤ denseMax）、
+   *     `pks` = 前 3 个峰的**价格**（按峰高降序，逗号分隔）。
+   *   ⚠ 主路径已在上面"标定那趟"里写好了（带着**标定过的** denseMax）；这里只兜住**没有 hist** 的标的
+   *   （不该发生，但写了更稳），且用内核默认阈值。⚠ `p`（完整判读）不进快照 —— 详情块画图才用它。 */
+  Object.keys(result).forEach(c => {
+    const s = result[c].snap;
+    if (!s || s.shape) return;
+    const sum = shapeSummary(result[c].hist);
+    if (sum) { s.shape = sum.shape; s.dense = sum.dense; s.pks = sum.pks; }
+  });
   /* 合并旧缓存：本次抓失败的标的沿用旧值（**不删数据**）。★ N311：**只沿用当前池子里的代码** ——
    * 旧实现复活上一份文件里的每个代码，已移出池子的（实测 `301223`，presets 已换成 `300984`）就永久留在包里：
    * 池外代码 + 长历史整列 null + `coverage.have` 把真正抓失败的 `301689` 盖住。池内失败仍沿用旧值。 */
@@ -575,6 +667,18 @@ async function run(opts) {
   const per = {};
   codes.forEach(c => { per[c] = result[c].snap; });
   const agg = Cyq.chainAgg(chains, per, { minN: 3 });
+  /* ★ 链级：六种形态各几只（主表/链级榜那列要能一眼看出"这条链里双峰多不多"）。
+   *   只数**有形态的**标的（没抓到/没直方图的不算），并沿用 chainAgg 的 minN 纪律：样本不足由 `enough` 把关。 */
+  Object.keys(agg).forEach(key => {
+    const cnt = { single: 0, double: 0, multi: 0, denseN: 0 };
+    (chains[key] || []).forEach(c => {
+      const s = result[c] && result[c].snap;
+      if (!s || !s.shape) return;
+      if (cnt[s.shape] != null) cnt[s.shape]++;
+      if (s.dense) cnt.denseN++;
+    });
+    agg[key].shapeCnt = cnt;
+  });
 
   /* 自检 */
   const audit = Cyq.audit(per, targets.length);
@@ -620,7 +724,7 @@ async function run(opts) {
   let histPath = null;
   if (!NO_HIST) {
     histPath = path.join(DIR, OUT_HIST);
-    fs.writeFileSync(histPath, renderHist(result, meta));
+    fs.writeFileSync(histPath, renderHist(result, meta, denseMax));
   }
   /* ③ 服务端长历史（与 DATES_LONG 按位对齐；浏览器够不到，见 renderLong 的注释） */
   let longPath = null, longInfo = null;
@@ -640,7 +744,7 @@ async function run(opts) {
       alignedTo: alignedTo, alignedToError: dc.error || null, intraday: intraday,
       coverage: { have: codes.length, pool: targets.length, withLong: codes.filter(c => result[c].fw && result[c].fw.length).length },
       lowTurnover: audit.lowTurnover, lowTurnoverCodes: audit.lowTurnoverCodes,
-      units: "w = 获利比例 ×1000（136 = 13.6%）；k = 90% 集中度 ×1000（111 = 11.1%）",
+      units: "w = 获利比例 ×1000（136 = 13.6%）；k = 90% 集中度 ×1000（111 = 11.1%）；pk = 筹码峰价格 ×100（817 = 8.17 元）",
       elapsedMs: Date.now() - started
     };
     longPath = path.join(DIR, OUT_LONG);
@@ -702,7 +806,7 @@ async function refresh(dir, opts) {
   } catch (e) { return { saved: false, error: e.message }; }
 }
 
-module.exports = { run, refresh, loadCodes, loadChains, packStock, buildCalendar, alignTo, renderData, renderTrend, renderHist, renderLong, loadDailyCalendar, fetchTXSnap, patchDecision, patchLastTurnover, verifyTurnover, OUT, OUT_TREND, OUT_HIST, OUT_LONG };
+module.exports = { run, refresh, loadCodes, loadChains, packStock, shapeSummary, buildCalendar, alignTo, renderData, renderTrend, renderHist, renderLong, loadDailyCalendar, fetchTXSnap, patchDecision, patchLastTurnover, verifyTurnover, OUT, OUT_TREND, OUT_HIST, OUT_LONG };
 
 if (require.main === module) {
   /* ★ N247：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**抓取/写盘之前**。 */

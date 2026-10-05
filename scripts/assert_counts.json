@@ -1,11 +1,11 @@
 {
   "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
-  "updatedAt": "2026-10-04T12:19:22",
-  "reason": "N442：登记 test_chain_skip.js（5 项）",
+  "updatedAt": "2026-10-05T12:04:57",
+  "reason": "补记 test_chip_shape.js（52 项，此前未入基线）；并把 test_cyq 198→256（本轮压力支撑 + 展示面共 +17 条）收紧",
   "counts": {
-    "test/test_dashboard.js": 542,
+    "test/test_dashboard.js": 547,
     "test/test_coverage_ratio.js": 3,
-    "test/test_chain_skip.js": 5,
+    "test/test_chain_skip.js": 8,
     "test/test_api_routes.js": 4,
     "test/test_backtest.js": 39,
     "test/test_dashboard_modules.js": 71,
@@ -16,7 +16,7 @@
     "test/test_positions_store.js": 83,
     "test/test_positions_http.js": 22,
     "test/test_snapshot_backoff.js": 43,
-    "test/test_constraints.js": 112,
+    "test/test_constraints.js": 115,
     "test/test_archive_park.js": 60,
     "test/test_loop.js": 59,
     "test/test_loop_safety.js": 80,
@@ -34,7 +34,8 @@
     "test/test_loop_docs.js": 31,
     "test/test_auth.js": 118,
     "test/test_delegation.js": 48,
-    "test/test_cyq.js": 198,
+    "test/test_cyq.js": 256,
+    "test/test_chip_shape.js": 52,
     "test/test_futures.js": 113,
     "test/test_ai.js": 87,
     "test/test_selftest_wiring.js": 5,
@@ -52,7 +53,7 @@
     "test/test_news_feed.js": 123,
     "test/test_news_agent.js": 57,
     "test/test_news_agent_night.js": 35,
-    "test/test_boot_timers.js": 23,
+    "test/test_boot_timers.js": 36,
     "test/test_push_news.js": 41,
     "test/test_data_state_counts.js": 30
   }

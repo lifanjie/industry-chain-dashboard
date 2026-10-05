@@ -356,8 +356,11 @@ section("5c. roadmap 体量门（主文件上限 + **归档单片上限**）");{
   };
   const L224 = synth224([{ h: "结论先行", n: 10, noDate: true }, { h: "甲", n: 50 }, { h: "乙", n: 50 }, { h: "丙", n: 50 }]);
   const left224 = (k) => {                         /* 按 `--keep=k` 真搬一次后主文件剩多少行 */
-    const mv = RS.markKeepAlways(RS.splitSections(L224)).filter(s => !s.keepAlways);
-    return L224.length - mv.slice(0, Math.max(0, mv.length - k)).reduce((a, s) => a + s.lines.length, 0);
+    /* ★ 2026-10-05：这里**不再自己复写一遍口径** —— 旧写法内联了 `mv.slice(0, mv.length - k)`，
+     *   与实现**同款地切错方向**，于是"模型"跟着 bug 一起"自洽"、把方向错误一起锁进断言（这就是它长期没被发现的原因）。
+     *   现在直接调**唯一实现** `sectionsByKeep()`，模型不可能再和实现分家。 */
+    return L224.length - RS.sectionsByKeep(RS.markKeepAlways(RS.splitSections(L224)), k)
+      .reduce((a, s) => a + s.lines.length, 0);
   };
   const k224 = RS.adviseKeep(L224, 120);
   chk("★ N224：`adviseKeep()` 给的 keep **真的**能把主文件压到上限以下，且是**搬得最少**的那个（" + L224.length + " 行 / 4 节 / 首节无日期）",
@@ -380,6 +383,33 @@ section("5c. roadmap 体量门（主文件上限 + **归档单片上限**）");{
     RS.sectionsByKeep(mvL384, 3).length === 0 && RS.sectionsByKeep(mvL384, 2).length === 1,
     "sectionsByKeep(k=3)=" + RS.sectionsByKeep(mvL384, 3).length + " 节（留满 3 节可搬的）· k=2=" + RS.sectionsByKeep(mvL384, 2).length +
     " 节 · 旧口径 k=3 会搬 0 节（命中的是搬不走的首节）");
+  /* ★ 方向守卫（2026-10-05）：`--keep=N` 必须**保最新、搬最老**。
+   *   主文件是"最新在前"（每轮 prepend）⇒ 新节在**头部**。旧实现返回头部、被当成"要搬的"
+   *   ⇒ 把**刚写的那一节**搬进归档区、把**最老的**留在主文件（与文档纪律正好相反）。
+   *   判据用**与线上同向**的合成件（第 1 个可搬节 = 最新），否则这个 bug 会被夹具顺序掩盖。 */
+  const dirFix = synth224([
+    { h: "结论先行", n: 10, noDate: true },
+    { h: "最新一篇", n: 30 },
+    { h: "甲", n: 50 }, { h: "乙", n: 50 }, { h: "丙", n: 50 }, { h: "最老一篇", n: 20 }
+  ]);
+  const dirAll = RS.markKeepAlways(RS.splitSections(dirFix));
+  const dirDrop2 = RS.sectionsByKeep(dirAll, 4);       /* 只留最新 4 节 ⇒ 搬最老的那 1 节 */
+  const dirKept2 = dirAll.filter(s => dirDrop2.indexOf(s) < 0);
+  const dirDrop0 = RS.sectionsByKeep(dirAll, 0);       /* keep=0 ⇒ 全搬（归档器只在 KEEP 为真时才调它） */
+  chk("★ 方向：`--keep=N` 保**最新**、搬**最老** —— 刚写的那一节**绝不**被搬走、最老的**必须**被搬走",
+    dirDrop2.length === 1 && /最老一篇/.test(dirDrop2[0].head) &&
+    !dirDrop2.some(s => /最新一篇/.test(s.head)) && dirKept2.some(s => /最新一篇/.test(s.head)),
+    "搬走 = [" + dirDrop2.map(s => s.head.replace(/^## /, "").slice(0, 8)).join(",") + "] · 留下最新 = " +
+    dirKept2.some(s => /最新一篇/.test(s.head)));
+  chk("★ 方向负向（守卫不许空转）：把旧实现 `slice(0, len - N)` 喂进同一判据必须**判失败** —— 它会搬走最新那节",
+    (() => {
+      const mv = dirAll.filter(s => !s.keepAlways);
+      const legacy = mv.slice(0, Math.max(0, mv.length - 4));     /* 旧写法 */
+      return legacy.some(s => /最新一篇/.test(s.head)) && legacy.length === 1;
+    })() && !dirDrop2.some(s => /最新一篇/.test(s.head)));
+  chk("★ 越界与 0：keep=0 ⇒ 全搬；keep ≥ 可搬节数 ⇒ 一节不搬（不许靠 `len - N` 的隐式取整）",
+    dirDrop0.length === dirAll.filter(s => !s.keepAlways).length &&
+    RS.sectionsByKeep(dirAll, 99).length === 0 && RS.sectionsByKeep(dirAll, 5).length === 0);
 }
 
 section("6. 真实基线非空（防门禁整体空转）");{

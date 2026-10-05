@@ -40,38 +40,84 @@ function chartCacheSweep() {
     keys.slice(0, keys.length - CHART_CACHE_MAX).forEach(k => delete chartCache[k]);
   }
 }
-/* ========== 分时资金流弹窗 ========== */
+/* ========== 个股详情弹窗 ==========
+ * ★ 2026-10-05 用户拍板的三条（原话见 roadmap §六百四十八）：
+ *   ① **默认展示业绩**（`DEFAULT_TAB = "fin"`）—— 打开就看得见数字，不用等网络；
+ *   ② **分时/日线排到最后**，且**只在切到那一页时才发请求** —— 分时走东财分钟接口、**经常限流**，
+ *      原先"打开弹窗就 loadChart"会让每次点开都先撞一次限流（失败还要自动重试 2 次，白等 9 秒）；
+ *   ③ **筹码从业绩里拆出来**，单独一个「筹码」页（`cyqStats` 容器）—— 两份数据的来源/时钟完全不同
+ *      （业绩=财报静态包；筹码=本地递推的日K+换手率），挤在一起时"业绩页"其实半屏是筹码。
+ * ⚠ 四个页的**可见性只由 `chartTab()` 一处管**：canvas / chartStats / finStats / cyqStats 四件套。 */
+const DEFAULT_TAB = "fin";
 function openChart(code) {
   chartCode = code;
   chartHover = -1;
   const st = allStocks().find(s => s.code === code);
-  document.getElementById("chartTitle").textContent = (st ? st.name : code) + "（" + code + "）· 资金流曲线";
+  document.getElementById("chartTitle").textContent = (st ? st.name : code) + "（" + code + "）";
   document.getElementById("chartMask").style.display = "flex";
-  loadChart(false);
+  /* 默认走业绩页 ⇒ **不发任何网络请求**（原先这里直接 loadChart(false)，每点一只票就撞一次分时限流） */
+  chartTab(DEFAULT_TAB);
 }
 function closeModal(ev) {
   if (ev && ev.target && ev.target.id) { document.getElementById(ev.target.id).style.display = "none"; return; }
   document.querySelectorAll(".modal-mask").forEach(m => m.style.display = "none");
 }
 function openModal(id) { document.getElementById(id).style.display = "flex"; }
+/* 切页。**顺序即 DOM 顺序**：业绩 → 筹码 → 分时 → 近30日（分时/日线是"要联网的那两页"，排最后）。 */
 function chartTab(mode) {
-  chartTabMode = mode;
+  const m = (mode === "min" || mode === "day" || mode === "cyq") ? mode : "fin";
+  chartTabMode = m;
   chartHover = -1;
-  document.getElementById("tabMin").className = mode === "min" ? "tab active" : "tab";
-  document.getElementById("tabDay").className = mode === "day" ? "tab active" : "tab";
-  document.getElementById("tabFin").className = mode === "fin" ? "tab active" : "tab";
+  /* 四个按钮的存在性各自判断：手机页只有三个（没有 tabDay 之外的差异由 mobile_app 自己那套管），
+   * 这里写成"有就设"是为了让两个页面的同一函数不互相打架。 */
+  [["tabFin", "fin"], ["tabCyq", "cyq"], ["tabMin", "min"], ["tabDay", "day"]].forEach(x => {
+    const b = document.getElementById(x[0]);
+    if (b) b.className = (m === x[1]) ? "tab active" : (b.className.indexOf("tab") >= 0 ? "tab" : "");
+  });
   const cv = document.getElementById("chart");
   const fin = document.getElementById("finStats");
+  const cyq = document.getElementById("cyqStats");
   const stats = document.getElementById("chartStats");
-  if (mode === "fin") {
-    cv.style.display = "none"; fin.style.display = "block"; stats.style.display = "none";
+  const st = allStocks().find(s => s.code === chartCode);
+  const nm = (st ? st.name : chartCode) + "（" + chartCode + "）";
+  /* 先全关：四个容器只按 mode 开一个（少一处"忘了关"就两页叠在一起） */
+  if (cv) cv.style.display = (m === "min" || m === "day") ? "block" : "none";
+  if (fin) fin.style.display = (m === "fin") ? "block" : "none";
+  if (cyq) cyq.style.display = (m === "cyq") ? "block" : "none";
+  if (stats) stats.style.display = (m === "min" || m === "day") ? "block" : "none";
+  if (m === "fin") {
+    document.getElementById("chartTitle").textContent = nm + "· 业绩快照";
+    if (stats) stats.innerHTML = "";                 /* 清掉上一次分时的"加载中…/限流"残留 */
+    setChartInfo("口径：2025 年报 + 2026Q1/H1，金额单位亿元（本地静态包，不联网）");
     renderFin();
-  } else {
-    cv.style.display = "block"; fin.style.display = "none"; stats.style.display = "block";
-    const st = allStocks().find(s => s.code === chartCode);
-    document.getElementById("chartTitle").textContent = (st ? st.name : chartCode) + "（" + chartCode + "）· 资金流曲线";
-    loadChart(false);
+    return;
   }
+  if (m === "cyq") {
+    document.getElementById("chartTitle").textContent = nm + "· 筹码分布";
+    if (stats) stats.innerHTML = "";
+    /* 筹码块与业绩同一次数据来源（cyq_data.js 按需加载）⇒ 也不联网，加载完 cyqRepaint 会自己重画这一页 */
+    renderCyqBlock();
+    return;
+  }
+  document.getElementById("chartTitle").textContent = nm + "· 资金流曲线";
+  loadChart(false);
+}
+/* 筹码页：只渲染筹码块（**唯一实现仍在 cyq_view.cyqDetailRows**，这里只做容器与空态） */
+function renderCyqBlock() {
+  const box = document.getElementById("cyqStats");
+  if (!box) return;
+  if (typeof cyqDetailRows !== "function") {
+    box.innerHTML = '<div class="fempty">筹码视图未加载（cyq_view.js 不在页面上）</div>';
+    return;
+  }
+  box.innerHTML = cyqDetailRows(chartCode);
+}
+/* 底部说明行。⚠ 本文件是**桌面专用**（mobile.html 不加载 chart_view.js，手机走 mobile_app.js 自己那套），
+ *   所以这里只认桌面的 `#chartInfo` —— 曾经写成 `chartInfo || dInfo` 兜底，直接让静态守卫报
+ *   "storage_dashboard.html 缺失 DOM id: dInfo"（桌面页没有那个 id）。 */
+function setChartInfo(txt) {
+  const el = document.getElementById("chartInfo");
+  if (el) el.textContent = txt || "";
 }
 function renderFin() {
   const box = document.getElementById("finStats");
@@ -79,11 +125,11 @@ function renderFin() {
   const f = FIN[chartCode];
   const name = st ? st.name : chartCode;
   document.getElementById("chartTitle").textContent = name + "（" + chartCode + "）· 业绩快照";
-  document.getElementById("chartInfo").textContent = "口径：2025 年报 + 2026Q1，金额单位亿元";
+  setChartInfo("口径：2025 年报 + 2026Q1，金额单位亿元");
   if (!f) {
-    /* 没有业绩快照也要给筹码块：筹码与业绩的数据源完全不同（792 只全覆盖，业绩只覆盖 791） */
-    box.innerHTML = '<div class="fempty">该股暂无业绩快照数据</div>' +
-      (typeof cyqDetailRows === "function" ? cyqDetailRows(chartCode) : "");
+    /* ★ 2026-10-05：筹码**不再**塞进业绩页（用户点名"拆出来单独一个按钮"）⇒ 空态只说业绩这一件事，
+     *   筹码由「筹码」页负责。以前这里塞了 cyqDetailRows，于是"业绩页"在没有业绩时反而显示筹码。 */
+    box.innerHTML = '<div class="fempty">该股暂无业绩快照数据 —— 筹码分布请点上方「筹码」页</div>';
     return;
   }
   const row = (label, val, clsName) => `<div class="frow"><span>${label}</span><b class="${clsName || ""}">${val}</b></div>`;
@@ -134,7 +180,7 @@ function renderFin() {
     row("质量评级", `<span class="gbadge g${g.grade}">${g.grade}</span> 评分 ${g.score}` + (g.flags.length ? " · " + g.flags.join("、") : "")) +
     row("所属产业链", chainNames(chartCode).length ? chainNames(chartCode).map((x, i) => (CHAIN_OF[chartCode][i] === state.preset ? "<b>" + esc(x) + "</b>" : esc(x))).join("、") + "（加粗=当前链）" : "—") +
     `<div class="fnote">💡 亮点/风险：${esc(f.note || "—")}</div>` +
-    (typeof cyqDetailRows === "function" ? cyqDetailRows(chartCode) : "") +
+    /* ★ 2026-10-05：筹码块**搬去「筹码」页**（`renderCyqBlock`），业绩页只留业绩 + 事件 */
     eventRowsHtml(chartCode) +
     `</div>`;
 }
