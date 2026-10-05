@@ -983,6 +983,21 @@ function handleRequest(req, res) {
     return;
   }
 
+  /* ---------- /api/intraday-marks：交易日午间口径（11:30–13:00）的四块标记（★ 2026-10-05） ----------
+   * 用户点名：「新增交易日盘中 11:30–13:00 的时间段，进行短线、中线、左侧交易、右侧交易方案的标记更新」。
+   * 与 /api/side-history 同一条路：**动态小产物走 API**，不必在 STATIC_ALLOW / sw.js DATA_FILES /
+   * pack_deploy 三处登记，也不必因为壳文件没变而升 CACHE。产品与口径都在
+   * `src/server/intraday_marks.js`（唯一实现：短线/中线走 `picks_core.runToday`，左侧/右侧走
+   * `leftside_core.compute`）；这里只读、只转发。
+   * ⚠ 还没生成（新部署 / 当天还没到 11:30 / 休市 / 收盘链已覆盖）时是 `{missing:true, why}` ——
+   *   那是「还没有」，不是错误：界面按空态显示，收盘链跑完后自动回到「收 X 口径」。 */
+  if (p === "/api/intraday-marks") {
+    const IM = require("./src/server/intraday_marks.js");
+    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+    res.end(JSON.stringify(Object.assign({ ok: true }, IM.read(DATA))));
+    return;
+  }
+
   /* ---------- /api/ai/*：给 AI 助手的只读数据与公式（实现全在 ai_api.js，单一真相源） ----------
    * 为什么单独做一层：看板的记分卡口径原先只在代码里，AI 只能看到结果；这一层把**公式**与
    * **逐股打分拆解**变成 JSON，并给消息面留一个**并列层**（不进记分卡）。

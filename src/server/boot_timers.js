@@ -275,3 +275,12 @@ try {
 
 /* ★ 夜间消息面分析队列（22:00 后当天一次）：逻辑与接线都在 src/server/news_agent_night.js（本文件贴长度棘轮） */
 require(ROOT + "/src/server/news_agent_night.js").start(DATA);
+
+/* ★ 交易日午间口径标记（11:30–13:00 当天一次）：逻辑与接线都在 src/server/intraday_marks.js。
+ *   用户 2026-10-05 点名：四个方案块（📈短线 / 🎯中线 / 🌅左侧交易 / 🚀右侧强势回踩）的标记此前
+ *   **只随收盘链（≥15:05）更新**，11:30 早盘收盘到 13:00 午盘开盘这一个半小时里，页面上的名单还是
+ *   上一个交易日的 —— 而那正是要用它决定下午怎么做的时段。
+ *   ⚠ 它**不碰**收盘链的两份产物（`picks_data.js` / `leftside_watch.json`）：另写 `intraday_marks.json`，
+ *     由 `GET /api/intraday-marks` 下发（与 `/api/side-history` 同一条路：动态小产物走 API）。
+ *     收盘链跑完后界面自动回到「收 X 口径」；午间名单与收盘名单**必然不同**，这不是故障。 */
+require(ROOT + "/src/server/intraday_marks.js").start(DATA);

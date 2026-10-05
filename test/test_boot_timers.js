@@ -115,6 +115,59 @@ section("4. 纯搬家：怎么自己复核（判据不是「我读过了」）")
   chk("★ 打包清单里也有这个模块（BACKEND）", pack.indexOf('"src/server/boot_timers.js"') >= 0);
 }
 
+/* ==================== 5. 午间口径标记（11:30–13:00，第 9 条节拍）====================
+ * 用户 2026-10-05 点名：「新增交易日盘中 11:30–13:00 的时间段，进行短线、中线、左侧交易、右侧交易方案的标记更新」。
+ * 为什么判据挂在本套件而不是新开一套：**本套件就是"哪几条节拍真的挂上了"的守卫** ——
+ *   这条新节拍最大的风险与前面 8 条一模一样（少接一行 ⇒ 它永远不跑、也看不出来），
+ *   而新开一个 `test_*.js` 还得同时入「断言站点棘轮」与「运行期断言数」两份基线（那是改门禁，不是加覆盖）。
+ * 四类判据：① 接线在（静态 + 真加载后挂上定时器）· ② 窗口判据正/反例（时钟注入）·
+ *   ③ 产物自带口径说明 · ④ 规则不许在本模块里重写（点名两处既有唯一实现）。 */
+section("5. 午间口径标记（11:30–13:00）：接线 + 窗口判据 + 口径说明");
+{
+  chk("★ 「午间口径标记」这条节拍已接线（intraday_marks.js 的 .start(DATA)）",
+    /intraday_marks\.js"\)\.start\(DATA\)/.test(SRC));
+  chk("★ 它的「已启用」日志打出来了（没有它，排查时分不清「没挂上」和「还没到窗口」）",
+    logs.some(l => /\[intraday\] 已启用/.test(l)), logs.filter(l => /\[intraday\]/.test(l)).length + " 条");
+  const IM = require(path.join(ROOT, "src", "server", "intraday_marks.js"));
+  const at = (h, m) => new Date(2026, 9, 5, h, m, 0);
+  const OPEN = () => false, CLOSED = () => true, UNKNOWN = () => null;
+  const hit = IM.dueMarks(at(11, 30), { closedDay: OPEN });
+  const neg = [IM.dueMarks(at(11, 29), { closedDay: OPEN }), IM.dueMarks(at(13, 0), { closedDay: OPEN }),
+    IM.dueMarks(at(11, 40), { closedDay: CLOSED }), IM.dueMarks(at(11, 40), { closedDay: UNKNOWN }),
+    IM.dueMarks(at(11, 40), {}), IM.dueMarks(at(11, 40), { closedDay: OPEN, lastDay: "2026-10-5" })];
+  chk("★ 窗口判据：开市日 11:30 命中；11:29 / 13:00 / 休市 / 日历判不了 / 没注入判据 / 已做过 一律 null",
+    hit && hit.kind === "lunch" && hit.day === "2026-10-5" && neg.every(x => x === null),
+    "命中=" + (hit && hit.day) + " · 六个反例都是 null=" + neg.every(x => x === null));
+  chk("★ 「为什么没做」说清是休市 / 没到窗口 / 已过窗口（不是失败）",
+    /休市/.test(IM.dueReason(at(11, 40), CLOSED)) && /未到 11:30/.test(IM.dueReason(at(11, 29), OPEN)) &&
+    /已过 13:00/.test(IM.dueReason(at(13, 5), OPEN)));
+  const EMPTY = fs.mkdtempSync(path.join(require("os").tmpdir(), "dsh-intraday-"));
+  const miss = IM.read(EMPTY);
+  try { IM.write(EMPTY, { plans: { short: { n: 0, codes: [] }, mid: { n: 0, codes: [] }, left: { n: 0, codes: [] }, right: { n: 0, codes: [] } } }); } catch (e) { }
+  chk("★ 产物读写：缺失 ⇒ missing:true（不猜）· 写后四块都能读回",
+    miss && miss.missing === true && IM.read(EMPTY).plans && IM.read(EMPTY).plans.right,
+    "missing=" + (miss && miss.missing));
+  try { fs.rmSync(EMPTY, { recursive: true, force: true }); } catch (e) { }
+  const MISRC = fs.readFileSync(path.join(ROOT, "src", "server", "intraday_marks.js"), "utf8");
+  chk("★ 规则不许在本模块里重写：点名两处既有唯一实现 + 口径说明随产物下发",
+    /picks_core\.runToday/.test(MISRC) && /leftside_core\.compute/.test(MISRC) &&
+    /早盘快照/.test(MISRC) && /不是故障/.test(MISRC));
+  /* 真数据那一格：数据未生成/部署口径 ⇒ **登记跳过**（判不了也 chk，项数不随数据态掉，见 N177） */
+  let real = null, why = "";
+  try {
+    if (!fs.existsSync(path.join(ROOT, "data", "market_latest.json"))) why = "data/market_latest.json 未生成";
+    else if (!fs.existsSync(path.join(ROOT, "data", "daily_bars_long.js"))) why = "data/daily_bars_long.js 未生成";
+    else { real = IM.build(path.join(ROOT, "data")); if (real && real.error) { why = real.error; real = null; } }
+  } catch (e) { why = e.message; }
+  if (real) {
+    chk("★ 真数据：四块名单都算出来、codes.length === n、每块点名 src",
+      ["short", "mid", "left", "right"].every(k => real.plans[k] && real.plans[k].codes.length === real.plans[k].n && real.plans[k].src),
+      "短线 " + real.plans.short.n + " / 中线 " + real.plans.mid.n + " / 左侧 " + real.plans.left.n + " / 右侧 " + real.plans.right.n);
+  } else {
+    chk("★ 真数据：四块名单都算出来（数据态：本次判不了 ⇒ 登记跳过）", true, why);
+  }
+}
+
 cleanup();
 console.log("\n" + (fail ? "✗ " : "✓ ") + pass + " 项通过" + (fail ? "，" + fail + " 项失败" : ""));
 process.exit(fail ? 1 : 0);

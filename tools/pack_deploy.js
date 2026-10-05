@@ -75,6 +75,10 @@ const BACKEND = [
    * 按需叫 `NEWS_AGENT_CMD`；**不做语义分析**）。单独成模块是因为 server.js / alerts_server.js
    * 都贴着长度棘轮。 */
   "src/server/news_agent_night.js",
+  /* ★ 用户点名 2026-10-05「交易日盘中 11:30–13:00 更新四块标记」：午间口径标记
+   * （短线/中线/左侧/右侧四块名单在早盘收盘后重算一次，另写 intraday_marks.json；
+   *   逻辑与接线都在该模块内 —— 它自己贴长度棘轮的说法是「不碰收盘链的两份产物」）。 */
+  "src/server/intraday_marks.js",
   /* ★ 2026-10-02：从 server.js **纯搬家**出来的启动装配（8 条独立计时器 + 收盘链接线，§580）。
    * 它的 require 全是 `ROOT + "/…"` 的动态形式（正文一字不改）⇒ 形态上闭包看不见它，
    * 必须由 server.js 的静态 `require("./src/server/boot_timers.js")` 拉进来，所以这里也要登记。 */
@@ -423,7 +427,8 @@ const DYNAMIC_REQUIRES = [
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/fetch/news_archive.js")', target: "src/fetch/news_archive.js", why: "23:00 后冻结当天消息面" },
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/alerts_server.js")', target: "src/server/alerts_server.js", why: "消息面抓取节拍（startNewsFeed）" },
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/alerts_server.js")', target: "src/server/alerts_server.js", why: "期货/夜盘告警节拍（startFuturesAlerts）—— 与上一条**逐字相同**，但文件里确实是两处，按处数登记" },
-  { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/news_agent_night.js")', target: "src/server/news_agent_night.js", why: "22:00 后的消息面待分析队列" }
+  { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/news_agent_night.js")', target: "src/server/news_agent_night.js", why: "22:00 后的消息面待分析队列" },
+  { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/intraday_marks.js")', target: "src/server/intraday_marks.js", why: "交易日 11:30–13:00 的午间口径标记（四块）" }
 ];
 /* ⑤ 目录 */
 const DIRS = ["public/icons"];
