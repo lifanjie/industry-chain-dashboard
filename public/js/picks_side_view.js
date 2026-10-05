@@ -22,7 +22,8 @@
  *   缺失（旧数据包）时只显示一句"请重跑 --reexport"，不抛。
  * ==========================================================================*/
 function pkLeftsideBlock(L) {
-  var h = '<div class="sec pkBig">🌅 左侧「预挂单」清单（本区 = 左侧交易方案）：提前埋伏怎么落地</div>';
+  var h = '<div class="sec pkBig">🌅 左侧「预挂单」清单（本区 = 左侧交易方案）：提前埋伏怎么落地' +
+    (typeof pkClockHtml === "function" ? pkClockHtml() : "") + '</div>';
   if (!L || L.error) {
     h += '<div class="fempty">左侧清单不可用' + (L && L.error ? "：" + esc(L.error) : "（旧版 picks_data.js）") +
       " —— 请重跑 <code>node picks_core.js --reexport</code>；或直接 <code>node leftside_watch.js</code></div>";
@@ -174,7 +175,8 @@ function pkRightsideBlock(L) {
   var rsSel = L.rightSelect || rs.filter(function (r) { return (r.grade === "A" || r.grade === "B") && r.amountYi >= 2; });
   var cnt = L.counts || {};
   var RN = (L.rightNote && typeof L.rightNote === "object") ? L.rightNote : null;
-  h += '<div class="sec pkBig">🚀 右侧「强势回踩」：大涨过的票，只能这样买</div>';
+  h += '<div class="sec pkBig">🚀 右侧「强势回踩」：大涨过的票，只能这样买' +
+    (typeof pkClockHtml === "function" ? pkClockHtml() : "") + '</div>';
   /* ① 追涨为什么不成立 —— 这一节必须放在名单**前面**：先给反证，再给能挂单的行。 */
   if (RN && RN.chase) {
     h += '<div class="pkhd"><b>' + esc(RN.chase.title) + '</b></div><table>';
@@ -222,7 +224,9 @@ function pkRightsideBlock(L) {
     h += '<div class="fempty">今日无强势回踩标的 —— 条件：站上 MA60 且 MA20 · 近 20 日涨幅 ≥ 20% · 现价回到 MA10 ±3% 内。这时"没有就不动手"。</div>';
   } else {
     h += '<div class="pkhd" style="margin-top:8px;"><b>今日名单（规则：' + esc((L.rule || {}).right || "—") + '）</b>' +
-      '<span class="why">　★ 收 ' + esc(pkAsOf() || "—") + ' 口径（形态层只读日线，盘中不刷）· 预挂限价 = MA10</span></div>' +
+      (typeof pkIntraActive === "function" && pkIntraActive()
+        ? '<span class="why">　★ 午间 ' + esc(String(pkIntra.gen || "").slice(11, 16) || "—") + ' 口径（当日早盘快照重算，非收盘口径）· 预挂限价 = MA10</span></div>'
+        : '<span class="why">　★ 收 ' + esc(pkAsOf() || "—") + ' 口径（形态层只读日线，盘中不刷）· 预挂限价 = MA10</span></div>') +
       '<div class="pkhd">符合 <b>' + (L.rightTotal == null ? rs.length : L.rightTotal) + '</b> 只' +
       '，其中「质量 A/B + 成交额 ≥2 亿」的精选 <b>' + (L.rightSelectTotal == null ? rsSel.length : L.rightSelectTotal) + '</b> 只' +
       '，20 日涨幅 ≥60% 的过热票 <b>' + (cnt.rightHot == null ? "—" : cnt.rightHot) + '</b> 只（不给目标价）' +

@@ -1,7 +1,11 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v100";   /* ★ 2026-10-04（v100）：只改文档壳 —— `AGENTS.md` 的工作树数字对齐实测（1021→1029 文件 / 166→176 MB；来历：本地重打部署包让 `dist/` 增大，约束门按 ±2 容差如实报红）。无前端行为变化，但 `AGENTS.md` 在 SHELL 里，按门禁必须升版本。v99 的说明见 git 历史 */
+const CACHE = "dsh-shell-v101";   /* ★ 2026-10-05（v101）：四个方案块加「午间口径」标注 —— 交易日 11:30–13:00
+  * 服务端会把四块名单重算一次（`src/server/intraday_marks.js`，走 `GET /api/intraday-marks`），
+  * 前端只在**午间那份比收盘包更新**时标「午间 H:MM 口径（早盘快照重算，非收盘口径）」，收盘链跑完自动回「收 X 口径」。
+  * 改了 `picks_view.js` + `picks_side_view.js`（两处都在 SHELL 里）⇒ 按门禁必须升版本。
+  * v100 的说明见 git 历史 */
 /* 壳文件：首屏秒开 + 弱网可用（均为同源静态资源）
  *
  * 为什么 presets.js / daily_bars.js 等数据文件仍留在壳里（曾计划移出，评估后否决）：

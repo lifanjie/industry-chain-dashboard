@@ -1306,12 +1306,29 @@ Error: listen EADDRINUSE: address already in use 127.0.0.1:8008
 `src/` 运行模块 131 → **132**。`AGENTS.md` 的两条 claim 当场报"文档写 131/307，实测 132/312"。
 ⇒ 按其口径改成 **132 / 312 / 561**（**同位数字数，字节数不变**，不碰 65200 的预算）。
 
-### 五、还剩（下一轮）
+### 五、前端那一半（本轮完成）：四块加「午间口径」标注
 
-- **前端那一半**（用户拍板的选项里包含"块内时钟标注"）：四块标题在午间窗口内显示「午间 11:3x 口径（早盘快照）」，
-  收盘链跑完后自动回「收 X 口径」。⚠ 要动壳文件（`picks_view.js` 等）⇒ **必须升 `sw.js` 的 `CACHE`**。
+- `picks_view.js`：新增 `loadIntradayMarks`（`fetch("/api/intraday-marks")`，与 `loadSideHistory` 同款）、
+  `pkIntraActive()`、`pkClockHtml()`。**唯一判定放在前端这一层只有一条**：
+  `INTRA.session.todayUsed > 收盘包的 asOf/barLast`（两个数据日比大小）⇒ 标「午间 H:MM 口径（当日早盘快照重算，非收盘口径）」；
+  收盘链跑完后两者同日 ⇒ **自动**回到各块原有的「收 X 口径」。⚠ 前端**不做任何钟点判断**（窗口判据是服务端唯一实现），
+  取不到任一边 ⇒ 一律照旧（不猜）。
+- 注入点四处：短线/中线的区标题（`pkTracksOf` 那行）· 🌅 左侧区标题 · 🚀 右侧区标题 ·
+  🚀 右侧「今日名单」那行**原本写着「★ 收 X 口径（形态层只读日线，盘中不刷）」** —— 午间生效时改说午间口径
+  （那行正是读的人判断"这张单是哪一次的"的地方，最该改）。
+- ⚠ 改了 `picks_view.js` / `picks_side_view.js`（**两个都在 `sw.js` 的 SHELL 里**）⇒ 按门禁必须升
+  `CACHE` v100 → **v101**；升完约束门要求同步壳指纹基线，**经用户拍板**跑了
+  `constraints --update`，diff 实测**只有 4 对**：`updatedAt` / `reason` / `shell.cache` / `shell.digest`
+  + `picks_view.js`、`picks_side_view.js` 两个 per-file 指纹 —— **断言站点、命令集、规则数、上限、文档 claim 逐项未变**
+  （8 insertions / 8 deletions）。
+- 判据：`node test/test_dashboard.js` **542 项** · `node test/test_delegation.js` **48 项** · `npm run check` **exit 0**。
+- ⚠ **手机页（`mobile_app.js`）这一轮没动**：四块名单区是桌面弹窗独有的，手机页只有表格行徽章；
+  若也要在手机上看到「午间口径」，下一轮给手机页的同款 tip 加同一句（`pkClockHtml` 已是全局函数，可直接复用）。
+
+### 六、还剩（下一轮）
+
 - **部署到生产并验一次真跑**：⚠ 今天是**国庆假期（10-01~10-07 全休市）**，真实的 11:30 窗口今天**不存在** ——
-  窗口判据已用**时钟注入**验过，但生产上的真跑要等下一个交易日（10-08）。
-- **消息面那一半**：见下一节。
+  窗口判据已用**时钟注入**验过，生产上的真跑要等下一个交易日（10-08）。
+- **消息面那一半**：见下节（用户已拍板：本机出分析 → 推到生产）。
 
 **门禁**：`npm run check` exit 0（含 lint 6 条 + 约束门 + 运行期断言数） · 未 push / 未 reset --hard。

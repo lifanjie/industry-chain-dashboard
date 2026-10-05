@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-04T12:15:02",
-  "reason": "N442：新增 test_chain_skip.js + src/server/chain_skip.js（CHAIN_SKIP 契约）；src 模块 130→131；打包器登记 chain_skip",
+  "updatedAt": "2026-10-05T01:28:13",
+  "reason": "v101：四个方案块加「午间口径」标注（新增 src/server/intraday_marks.js + /api/intraday-marks；改 picks_view.js / picks_side_view.js ⇒ 按门禁升 sw.js CACHE v100→v101）；仅同步壳指纹，其余逐项与基线一致",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v100",
-    "digest": "f0554131cc6e",
+    "cache": "dsh-shell-v101",
+    "digest": "aa86f9a9da70",
     "count": 45,
     "unresolved": [
       "m"
@@ -34,7 +34,7 @@
       "ui_core.js": "77a0a2151892",
       "news_feed_view.js": "c3eb285fe46c",
       "sectors_view.js": "4ab82a341717",
-      "picks_side_view.js": "de6be19978e2",
+      "picks_side_view.js": "011b1111b3ed",
       "auth_app.js": "7d637fa1ec6d",
       "mobile_app.js": "4afa504816d6",
       "mobile_boot.js": "ccbac203999e",
@@ -50,7 +50,7 @@
       "positions.js": "46c10b8f2de5",
       "signals_view.js": "3fc00d2f88cb",
       "render_table.js": "b7d4c1aee814",
-      "picks_view.js": "7418ac2733b8",
+      "picks_view.js": "33674430dac2",
       "futures_core.js": "0b878e145dd2",
       "futures_view.js": "06a0d53a41ca",
       "quality.js": "4072ca8d8428",
@@ -190,8 +190,8 @@
       "test_auth.js": 125,
       "test_backtest.js": 38,
       "test_badge_clock.js": 124,
-      "test_boot_timers.js": 17,
-      "test_chain_skip.js": 6,
+      "test_boot_timers.js": 25,
+      "test_chain_skip.js": 9,
       "test_constraints.js": 106,
       "test_coverage_ratio.js": 4,
       "test_cyq.js": 223,
