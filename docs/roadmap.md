@@ -1395,3 +1395,32 @@ node scripts/push_news.js --status
 - ⚠ 本地与生产**有意不同**：分析在本机（有 DSH）、拉取在生产（自己抓），中间靠这一次 HTTP 推送连起来。
 
 **门禁**：`npm run check` exit 0 · 未 push / 未 reset --hard。
+
+---
+
+## §六百四十二 午间口径标记**上线生产**（含"数据未动"的逐项留证）（2026-10-05）
+
+§六百四十 的产物与标注（服务端 + 前端 + CACHE v101）本轮发布到生产，五步流程每一步都留实测：
+
+| 步骤 | 实测留证 |
+|---|---|
+| 门禁 | `npm run check` exit 0 · `pack_deploy --check` ✓ |
+| 打包 / 上传 | `dist/dashboard-deploy.zip` sha256 `2cfad12d…4296d` / 13,830,665B；远端 `sha256sum` **逐字符一致** |
+| 备份 | `cp -a /opt/dashboard /opt/dashboard-backup-20261005-094830`（48M） |
+| 解压 | **`unzip -o -q … -x 'data/*'`**；`server.js` mtime → 09:48:14 |
+| ★ 数据未被动 | 解压前后都是 **104 个文件 / 41M**，`picks_log.json`（`71706b85…`）与 `ai_news.json`（`cbb53f16…`）**两个 md5 逐项一致** |
+| 代码生效 | 新模块可加载 `function/function` · 前端标注 **2 处** · `sw CACHE` v100 → **v101** |
+| 服务 | `is-active=active` · 本机 `HTTP=302` · 外网 `HTTP=302` · `NRestarts=0`（重启于 09:48:31） |
+| ★ 新节拍挂上 | 日志：`[intraday] 已启用：交易日 11:30–13:00 生成一次午间口径标记（四块：短线/中线/左侧/右侧；INTRADAY_MARKS_OFF=1 可关）` |
+| ★ API 通 | 带本机会话 `GET /api/intraday-marks` ⇒ **HTTP 200**，`{"ok":true,"missing":true,"why":"ENOENT … intraday_marks.json"}` —— **如实说"还没生成"**（今天国庆休市 + 此刻 09:48 未到窗口），不是错误、也没假装有数据 |
+| 顺带 | 同一份日志显示消息面节拍照常：`[news-feed] 取回 84 条 · 命中标的 4 条 / 8 只 · 写入新增 1` |
+
+**两个只能等时钟的验收**（写清判据，免得下次有人以为没生效）：
+1. **午间那一跑**：下一个交易日（**10-08**，国庆 10-01~10-07 全休市）11:30–13:00 之间，
+   判据 `ssh root@47.116.72.228 'journalctl -u dashboard | grep intraday | tail -3'` 应出现
+   「午间口径已生成：…（短线 N / 中线 N / 左侧 N / 右侧 N）」；页面四块标题应显示「午间 H:MM 口径」。
+   ⚠ 今天**不可能**验到：窗口本身不存在（休市）—— 窗口判据已用**时钟注入**在 `test_boot_timers` §5 验过。
+2. **自动推送到生产**：今晚 **22:00** 那条定时器会跑「分析 + 推送」两步，
+   判据 `node scripts/push_news.js --status`（应「生产还缺 0 条 ✓」）+ `data/news_push_log.json` 多一轮。
+
+**门禁**：`npm run check` exit 0 · 未 push / 未 reset --hard。
