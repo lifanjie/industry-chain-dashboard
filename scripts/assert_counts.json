@@ -1,7 +1,7 @@
 {
   "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
-  "updatedAt": "2026-10-05T12:04:57",
-  "reason": "补记 test_chip_shape.js（52 项，此前未入基线）；并把 test_cyq 198→256（本轮压力支撑 + 展示面共 +17 条）收紧",
+  "updatedAt": "2026-10-05T22:55:47",
+  "reason": "§2026-10-06 新增套件 test/test_phase_windows.js（37 项）入运行期基线",
   "counts": {
     "test/test_dashboard.js": 547,
     "test/test_coverage_ratio.js": 3,
@@ -53,7 +53,8 @@
     "test/test_news_feed.js": 123,
     "test/test_news_agent.js": 57,
     "test/test_news_agent_night.js": 35,
-    "test/test_boot_timers.js": 36,
+    "test/test_boot_timers.js": 37,
+    "test/test_phase_windows.js": 37,
     "test/test_push_news.js": 41,
     "test/test_data_state_counts.js": 30
   }

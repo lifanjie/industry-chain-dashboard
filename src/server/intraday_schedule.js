@@ -1,0 +1,83 @@
+/* =============================================================================
+ * intraday_schedule.js — 「**现在该不该做一次盘中标记**」的**唯一实现**（★ 2026-10-06）
+ *
+ * 为什么要它（用户 2026-10-06 点名：「盘前、盘中、盘后都更新短期/中期/左侧/右侧、消息面、筹码」）：
+ *   原先这条节拍只有一个窗口 `[11:30, 13:00)`（`intraday_marks.js` 的 LUNCH_START/LUNCH_END），
+ *   于是 09:25–11:30 与 13:00–15:00 这两个**合计四小时**里，页面上的四块名单还是**上一交易日**的。
+ *   实测重算一次只要 **0.7s / 365MB 且零上游**（只读 `market_latest.json` + 日线，见 docs/定时执行方案.md §3-G2）
+ *   ⇒ 成本从来不是理由，缺的只是"什么时候叫它一声"。
+ *
+ * 它与 `snapshot_schedule.js` 是**同一种东西**：一个**纯判定**（不 require 任何东西 ⇒ 不会与
+ *   `intraday_marks` / `snapshot_core` 成环），时段/休市/去重全部**注入**：
+ *     · `closedDay(d)`：true=休市 / false=开市 / **null=判不了**（判不了 ⇒ 一律**不做**，绝不猜）
+ *     · `lastKey`     ：已经做过的那一槽（`日|槽位分钟`）—— **只在真写盘之后**才置位
+ *
+ * 槽位表（本地 +08，交易日）：**八槽**，每槽只在一个 5 分钟窗口内命中一次。
+ *   11:30 那一槽就是原来的"午间口径"（保留，kind=lunch）；其余七槽是本轮新增的（kind=intraday）。
+ *   ⚠ 为什么是 30 分钟而不是跟快照同步 5 分钟：快照 5 分钟一次，30 分钟内的多次重算只是**用同一批报价
+ *     重算同一份名单**，收益为 0；真正决定新鲜度的是快照本身（另有 `staleSnap()` 拦"快照没更新"）。
+ * ==========================================================================*/
+"use strict";
+
+/* 八槽（分钟数）。11:30 = 早盘收盘那一刻（原来的午间窗口起点），13:05 起是午盘。 */
+const SLOTS = [
+  9 * 60 + 35,    /* 09:35 开盘后第一次（09:25 集合竞价撮合后 10 分钟） */
+  10 * 60 + 5,
+  10 * 60 + 35,
+  11 * 60 + 30,   /* ← 原「午间口径」那一槽（kind=lunch） */
+  13 * 60 + 5,
+  13 * 60 + 35,
+  14 * 60 + 5,
+  14 * 60 + 35
+];
+const WINDOW = 5;                                  /* 每槽的判据窗口（分钟）= tick 间隔：一槽恰有一次 tick 落进来 */
+const LUNCH_SLOT = 11 * 60 + 30;
+const dayKey = (d) => d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+const hhmm = (m) => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+
+/**
+ * 该不该在这一刻做一次盘中标记（纯函数）。
+ * @param {Date} now
+ * @param {{closedDay?:Function, lastKey?:string|null}} o
+ * @returns {{kind:"lunch"|"intraday", slot:number, at:string, key:string, day:string}|null}
+ */
+function dueSlot(now, o) {
+  const c = o || {}, d = now || new Date();
+  if (typeof c.closedDay !== "function") return null;          /* 没注入休市判据 ⇒ 不做（宁可不动，也不在节假日乱跑） */
+  const closed = c.closedDay(d);
+  if (closed === null || closed === undefined) return null;     /* 日历判不了 ⇒ 不做（不猜） */
+  if (closed === true) return null;                             /* 休市 */
+  const mins = d.getHours() * 60 + d.getMinutes();
+  const slot = SLOTS.filter(s => mins >= s && mins < s + WINDOW)[0];
+  if (slot == null) return null;                                /* 不在任何槽位的窗口内 */
+  const key = dayKey(d) + "|" + slot;
+  return key === (c.lastKey || null) ? null
+    : { kind: slot === LUNCH_SLOT ? "lunch" : "intraday", slot: slot, at: hhmm(slot), key: key, day: dayKey(d) };
+}
+
+/**
+ * ★ **防假新鲜**：快照的 `ts` 与上一份产物里记的是同一个 ⇒ 这次重算只会**换掉 gen 时间戳、数据一个字没变**。
+ * 为什么必须拦：上游全失败时 `snapshot_core.saveResult` **拒绝**用 0 只覆盖（保护旧快照），而四块重算读的
+ *   就是那份**没被重写**的旧快照 ⇒ 页面会显示一份"盘中 14:35 口径"、价格却停在上一次成功抓取的那一刻。
+ * ⚠ 判据**只比 ts**：它答的是"快照文件有没有被重写过"，**不是**"价格有没有变"（价格比较要另做内容指纹，本模块不做）。
+ * @param {string|null} prevSnapTs 上一份产物里的 `session.snapTs`
+ * @param {string|null} curSnapTs  这一次读到的快照 ts
+ */
+function staleSnap(prevSnapTs, curSnapTs) {
+  return !!(prevSnapTs && curSnapTs && prevSnapTs === curSnapTs);
+}
+
+/** 「为什么没做」——说清是**没到槽位**、**已做过**还是**休市**，别让人以为是失败。
+ *  @param {Date} now @param {Function} closedDay 同 `dueSlot` 的注入面 */
+function dueReason(now, closedDay) {
+  const d = now || new Date();
+  const closed = (typeof closedDay === "function") ? closedDay(d) : undefined;
+  if (closed === true) return "休市日不生成盘中标记";
+  if (closed === null || closed === undefined) return "日历判不了这一天（不猜）⇒ 不生成";
+  const mins = d.getHours() * 60 + d.getMinutes();
+  if (mins < SLOTS[0]) return "未到 09:35（开盘后第一槽还没到）";
+  if (mins >= SLOTS[SLOTS.length - 1] + WINDOW) return "已过 " + hhmm(SLOTS[SLOTS.length - 1] + WINDOW) + "（当天最后一槽已过）";
+  return "不在任何槽位的 5 分钟窗口内（八槽：" + SLOTS.map(hhmm).join(" / ") + "）";
+}
+
+module.exports = { dueSlot, dueReason, staleSnap, SLOTS, WINDOW, LUNCH_SLOT, hhmm };

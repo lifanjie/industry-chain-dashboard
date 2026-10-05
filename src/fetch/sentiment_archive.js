@@ -166,6 +166,10 @@ function refresh(dir, opts) {
   try {
     const b = build(dir, o);
     if (!b.saved) return b;
+    /* ★ 2026-10-06 盘后晚窗（`src/server/chain_late.js`）：允许**覆盖同一天**那份，但**数据日不许变旧** ——
+     *   源没更新 / 只发了一半时保持盘上原样，别把一份更好的截面写差（纯判据只有这一处）。 */
+    const pv = has(dir, day) ? load(dir, 1)[0] : null, pm = pv && pv.margin && pv.margin.date, nm = b.record.margin && b.record.margin.date;
+    if (pm && !(nm && nm >= pm)) return { saved: false, reason: "不覆盖更新的那份（盘上两融 " + pm + "）" };
     const s = save(dir, b.record);
     doneDay = day;
     const cov = coverage(dir);

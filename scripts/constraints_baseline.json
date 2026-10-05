@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-05T17:10:34",
-  "reason": "用户自己定位到 603906 事件行多了 <b class=down> 这一层（HTML 解析器格式元素重建）⇒ .frow > b:has(> span + b) 让该层也按 flex 行排（两份样式表）；DOM API 造形状对照实测 gap 10px / 离右缘 0px；CACHE v113→v114 并同步壳指纹",
+  "updatedAt": "2026-10-05T22:42:45",
+  "reason": "§2026-10-06 盘中八槽 + 盘后晚窗（用户拍板）：新增 src/server/intraday_schedule.js 与 src/server/chain_late.js（src 运行模块 135→137、check_requires 320/572→323/575）；sw.js 壳 v114→v115（picks_view/picks_side_view 口径文案改口）；新增套件 test/test_phase_windows.js（入断言站点基线）",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v114",
-    "digest": "05a86bb95c5a",
+    "cache": "dsh-shell-v115",
+    "digest": "86d51248ed66",
     "count": 47,
     "unresolved": [
       "m"
@@ -34,7 +34,7 @@
       "ui_core.js": "77a0a2151892",
       "news_feed_view.js": "c3eb285fe46c",
       "sectors_view.js": "4ab82a341717",
-      "picks_side_view.js": "011b1111b3ed",
+      "picks_side_view.js": "6cdd4710e226",
       "auth_app.js": "7d637fa1ec6d",
       "mobile_app.js": "713261383135",
       "mobile_boot.js": "ccbac203999e",
@@ -52,7 +52,7 @@
       "positions.js": "46c10b8f2de5",
       "signals_view.js": "150bbad6dfbc",
       "render_table.js": "c0c63fc1055c",
-      "picks_view.js": "33674430dac2",
+      "picks_view.js": "919b1455cee1",
       "futures_core.js": "c144238dddc7",
       "futures_view.js": "06a0d53a41ca",
       "quality.js": "4072ca8d8428",
@@ -119,6 +119,7 @@
       "node test/test_news_agent.js",
       "node test/test_news_agent_night.js",
       "node test/test_boot_timers.js",
+      "node test/test_phase_windows.js",
       "node test/test_push_news.js",
       "node test/test_data_state_counts.js",
       "node scripts/assert_counts.js",
@@ -177,6 +178,7 @@
       "node test/test_news_agent.js",
       "node test/test_news_agent_night.js",
       "node test/test_boot_timers.js",
+      "node test/test_phase_windows.js",
       "node test/test_push_news.js"
     ],
     "lintRules": 6,
@@ -225,6 +227,7 @@
       "test_news_agent.js": 65,
       "test_news_agent_night.js": 35,
       "test_news_feed.js": 123,
+      "test_phase_windows.js": 37,
       "test_picks.js": 804,
       "test_picks_frozen.js": 10,
       "test_picks_gates_frozen.js": 13,

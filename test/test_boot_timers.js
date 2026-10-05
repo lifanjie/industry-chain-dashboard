@@ -57,7 +57,8 @@ section("1. 8 条节拍都在（少一条就是「永远不跑、也看不出来
     ["23:00 消息面逐日存档", /\(function startNewsArchive\(\)/],
     ["全天消息面抓取", /\(function startNewsFeed\(\)/],
     ["期货/夜盘告警", /\(function startFuturesAlerts\(\)/],
-    ["22:00 消息面待分析队列", /news_agent_night\.js"\)\.start\(DATA\)/]
+    ["22:00 消息面待分析队列", /news_agent_night\.js"\)\.start\(DATA\)/],
+    ["21:00–21:40 盘后晚窗补跑（★ 2026-10-06，第 11 条节拍）", /chain_late\.js"\)\.start\(DATA\)/]
   ];
   beats.forEach(([name, re]) => chk("★ 「 + name + 」 仍在（「 + String(re).slice(1, 24) + 」…）", re.test(SRC)));
   chk("★ 收盘链的两条触发都在（快照后 + 启动补算 8s）",
@@ -147,16 +148,13 @@ section("6. 白天推送（11:35 / 15:10）：接线 + 槽位判据 + 「没凭�
     !/require\([^)]*push_news/.test(PDSRC.replace(/\/\*[\s\S]*?\*\//g, "")));
 }
 
-/* ==================== 5. 午间口径标记（11:30–13:00，第 9 条节拍）====================
- * 用户 2026-10-05 点名：「新增交易日盘中 11:30–13:00 的时间段，进行短线、中线、左侧交易、右侧交易方案的标记更新」。
- * 为什么判据挂在本套件而不是新开一套：**本套件就是"哪几条节拍真的挂上了"的守卫** ——
- *   这条新节拍最大的风险与前面 8 条一模一样（少接一行 ⇒ 它永远不跑、也看不出来），
- *   而新开一个 `test_*.js` 还得同时入「断言站点棘轮」与「运行期断言数」两份基线（那是改门禁，不是加覆盖）。
- * 四类判据：① 接线在（静态 + 真加载后挂上定时器）· ② 窗口判据正/反例（时钟注入）·
- *   ③ 产物自带口径说明 · ④ 规则不许在本模块里重写（点名两处既有唯一实现）。 */
-section("5. 午间口径标记（11:30–13:00）：接线 + 窗口判据 + 口径说明");
+/* ============ 5. 盘中口径标记（八槽，第 9 条节拍）：接线 + 窗口判据 + 口径说明 ============
+ * 用户 2026-10-05 点名「11:30–13:00 重算四块名单」/ 2026-10-06 点名「盘中也都要更新」。
+ * ⚠ 八槽的正反例（每槽命中一次、窗口两侧、防假新鲜……）在 **test_phase_windows.js**（本文件贴长度棘轮）；
+ *   这一节只钉"这条节拍**接线在不在**"与口径说明不许倒退。 */
+section("5. 盘中口径标记（八槽）：接线 + 口径说明");
 {
-  chk("★ 「午间口径标记」这条节拍已接线（intraday_marks.js 的 .start(DATA)）",
+  chk("★ 「盘中口径标记」这条节拍已接线（intraday_marks.js 的 .start(DATA)）",
     /intraday_marks\.js"\)\.start\(DATA\)/.test(SRC));
   chk("★ 它的「已启用」日志打出来了（没有它，排查时分不清「没挂上」和「还没到窗口」）",
     logs.some(l => /\[intraday\] 已启用/.test(l)), logs.filter(l => /\[intraday\]/.test(l)).length + " 条");
@@ -164,15 +162,15 @@ section("5. 午间口径标记（11:30–13:00）：接线 + 窗口判据 + 口�
   const at = (h, m) => new Date(2026, 9, 5, h, m, 0);
   const OPEN = () => false, CLOSED = () => true, UNKNOWN = () => null;
   const hit = IM.dueMarks(at(11, 30), { closedDay: OPEN });
-  const neg = [IM.dueMarks(at(11, 29), { closedDay: OPEN }), IM.dueMarks(at(13, 0), { closedDay: OPEN }),
+  const neg = [IM.dueMarks(at(11, 29), { closedDay: OPEN }), IM.dueMarks(at(12, 0), { closedDay: OPEN }),
     IM.dueMarks(at(11, 40), { closedDay: CLOSED }), IM.dueMarks(at(11, 40), { closedDay: UNKNOWN }),
-    IM.dueMarks(at(11, 40), {}), IM.dueMarks(at(11, 40), { closedDay: OPEN, lastDay: "2026-10-5" })];
-  chk("★ 窗口判据：开市日 11:30 命中；11:29 / 13:00 / 休市 / 日历判不了 / 没注入判据 / 已做过 一律 null",
+    IM.dueMarks(at(11, 40), {}), IM.dueMarks(at(11, 30), { closedDay: OPEN, lastKey: "2026-10-5|690" })];
+  chk("★ 槽位判据：开市日 11:30（午间那一槽）命中；11:29 / 12:00 / 休市 / 日历判不了 / 没注入判据 / 本槽已做过 一律 null",
     hit && hit.kind === "lunch" && hit.day === "2026-10-5" && neg.every(x => x === null),
     "命中=" + (hit && hit.day) + " · 六个反例都是 null=" + neg.every(x => x === null));
-  chk("★ 「为什么没做」说清是休市 / 没到窗口 / 已过窗口（不是失败）",
-    /休市/.test(IM.dueReason(at(11, 40), CLOSED)) && /未到 11:30/.test(IM.dueReason(at(11, 29), OPEN)) &&
-    /已过 13:00/.test(IM.dueReason(at(13, 5), OPEN)));
+  chk("★ 「为什么没做」说清是休市 / 没到首槽 / 已过末槽（不是失败）",
+    /休市/.test(IM.dueReason(at(11, 40), CLOSED)) && /未到 09:35/.test(IM.dueReason(at(9, 0), OPEN)) &&
+    /已过 14:40/.test(IM.dueReason(at(15, 0), OPEN)));
   const EMPTY = fs.mkdtempSync(path.join(require("os").tmpdir(), "dsh-intraday-"));
   const miss = IM.read(EMPTY);
   try { IM.write(EMPTY, { plans: { short: { n: 0, codes: [] }, mid: { n: 0, codes: [] }, left: { n: 0, codes: [] }, right: { n: 0, codes: [] } } }); } catch (e) { }
@@ -183,7 +181,7 @@ section("5. 午间口径标记（11:30–13:00）：接线 + 窗口判据 + 口�
   const MISRC = fs.readFileSync(path.join(ROOT, "src", "server", "intraday_marks.js"), "utf8");
   chk("★ 规则不许在本模块里重写：点名两处既有唯一实现 + 口径说明随产物下发",
     /picks_core\.runToday/.test(MISRC) && /leftside_core\.compute/.test(MISRC) &&
-    /早盘快照/.test(MISRC) && /不是故障/.test(MISRC));
+    /当日快照价/.test(MISRC) && /不是故障/.test(MISRC));
   /* 真数据那一格：数据未生成/部署口径 ⇒ **登记跳过**（判不了也 chk，项数不随数据态掉，见 N177） */
   let real = null, why = "";
   try {

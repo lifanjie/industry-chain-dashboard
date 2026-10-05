@@ -1,0 +1,213 @@
+#!/usr/bin/env node
+/* =============================================================================
+ * test_phase_windows.js — 两条**新窗口**的判据守卫（★ 2026-10-06，用户拍板的三项里的 ⑤ 与 ⑥）
+ *
+ *   ⑤ 盘中八槽口径标记：窗口判据（`intraday_schedule.js`）+ 防假新鲜（`staleSnap`）+ 接线/口径文案
+ *   ⑥ 盘后晚窗补跑：窗口判据（`chain_late.js`）+ **只补哪三步**（不许重算 picks/leftside）+
+ *      `forceSteps` 与 `force` 的区别（前者**不许**按掉串行锁）+ sentiment 覆盖的**单调性守卫**
+ *
+ * 为什么单开一套而不是塞进 `test_boot_timers.js`：那一套贴死长度棘轮（基线 206 + 容差 5），
+ *   而本轮的判据要覆盖**两个纯函数模块 + 一个编排模块 + 一个既有模块的新守卫**（正反例合计 30 项上下）。
+ *   本仓对热点文件的纪律是「只许拆分」⇒ 新覆盖放新文件；`test_boot_timers.js` 只保留"这条节拍接线在不在"。
+ *
+ * 三条纪律（与前几套一致）：
+ *   · **零上游**：`chain_late.run` 注入假 chain；`close_chain.run` 只跑一个临时塞进去的假步骤；
+ *     `sentiment_archive` 用临时数据目录 + 手写的最小 fixture。全程不碰网络、不碰真实 `data/`。
+ *   · **判不了也 chk**（N177）：数据态导致的跳过登记成项，不让整门的项数随数据波动。
+ *   · 每个"该是 null"的反例都**成对**给出一个"该命中"的正例 —— 否则"全返回 null"也能让套件全绿。
+ *
+ * 用法：node test/test_phase_windows.js
+ * ==========================================================================*/
+"use strict";
+const fs = require("fs"), os = require("os"), path = require("path");
+const ROOT = path.resolve(__dirname, "..");
+
+let pass = 0, fail = 0;
+const chk = (label, cond, extra) => { if (cond) pass++; else fail++; console.log((cond ? "  ✓ " : "  ✗ ") + label + (extra ? "  ｜ " + extra : "")); };
+const section = t => console.log("\n=== " + t + " ===");
+const at = (h, m) => new Date(2026, 9, 7, h, m, 0);      /* 2026-10-07 是一个交易日（日历实证） */
+
+const SCH = require(path.join(ROOT, "src", "server", "intraday_schedule.js"));
+const IM = require(path.join(ROOT, "src", "server", "intraday_marks.js"));
+const CL = require(path.join(ROOT, "src", "server", "chain_late.js"));
+const CC = require(path.join(ROOT, "src", "server", "close_chain.js"));
+const SA = require(path.join(ROOT, "src", "fetch", "sentiment_archive.js"));
+const TZ = require(path.join(ROOT, "src", "shared", "tz.js"));
+const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-phase-"));
+const rm = p => { try { fs.rmSync(p, { recursive: true, force: true }); } catch (e) { } };
+
+(async function main() {
+  const OPEN = () => false, CLOSED = () => true, UNKNOWN = () => null;
+
+  /* ==================== 1. ⑤ 八槽：每一槽命中恰一次，且只在它自己的 5 分钟窗口里 ==================== */
+  section("1. ⑤ 盘中八槽：八槽各命中一次（反例 = 槽与槽之间 / 窗口外 / 休市 / 判不了 / 未注入）");
+  {
+    const slots = SCH.SLOTS;
+    chk("★ 槽位表就是**八槽**，且第一槽 09:35、末槽 14:35（用户拍板：30 分钟一槽）",
+      slots.length === 8 && SCH.hhmm(slots[0]) === "09:35" && SCH.hhmm(slots[7]) === "14:35",
+      slots.map(SCH.hhmm).join(" / "));
+    const hits = slots.map(s => SCH.dueSlot(at(Math.floor(s / 60), s % 60), { closedDay: OPEN }));
+    chk("★ 八槽各命中一次（没有一槽是死代码，也没有一槽被别的槽抢走）",
+      hits.every((h, i) => h && h.slot === slots[i] && h.at === SCH.hhmm(slots[i])),
+      hits.map(h => h && h.at).join(","));
+    chk("★ 11:30 那一槽 kind=lunch（旧「午间口径」保留下来的那一个），其余 kind=intraday",
+      hits[3].kind === "lunch" && hits.filter(h => h.kind === "intraday").length === 7,
+      hits.map(h => h.kind).join(","));
+    const again = slots.map((s, i) => SCH.dueSlot(at(Math.floor(s / 60), s % 60), { closedDay: OPEN, lastKey: hits[i].key }));
+    chk("★ 同一槽第二次（lastKey 已置位）⇒ 一律 null（一天一槽只做一次）", again.every(x => x === null));
+    /* 反例：每槽窗口外的两侧（槽+5 是右开边界；槽-1 是窗口前） */
+    const outside = [];
+    slots.forEach(s => { outside.push(at(Math.floor((s - 1) / 60), (s - 1) % 60)); outside.push(at(Math.floor((s + 5) / 60), (s + 5) % 60)); });
+    chk("★ 八槽各自的窗口两侧（槽−1 / 槽+5）一律 null（16 个反例）",
+      outside.every(x => SCH.dueSlot(x, { closedDay: OPEN }) === null), "16 个反例");
+    chk("★ 12:00（午休，不在任何槽里）/ 15:10 / 21:00 一律 null",
+      SCH.dueSlot(at(12, 0), { closedDay: OPEN }) === null && SCH.dueSlot(at(15, 10), { closedDay: OPEN }) === null &&
+      SCH.dueSlot(at(21, 0), { closedDay: OPEN }) === null);
+    chk("★ 休市 / 日历判不了 / **没注入判据** ⇒ 一律 null（判不了就不做，绝不猜）",
+      SCH.dueSlot(at(9, 35), { closedDay: CLOSED }) === null && SCH.dueSlot(at(9, 35), { closedDay: UNKNOWN }) === null &&
+      SCH.dueSlot(at(9, 35), {}) === null);
+    chk("★ 「为什么没做」说清是休市 / 未到首槽 / 已过末槽（不是失败）",
+      /休市/.test(SCH.dueReason(at(9, 40), CLOSED)) && /未到 09:35/.test(SCH.dueReason(at(9, 30), OPEN)) &&
+      /已过 14:40/.test(SCH.dueReason(at(14, 45), OPEN)));
+  }
+
+  /* ==================== 2. ⑤ 防假新鲜：快照 ts 没变 ⇒ 不重写产物 ==================== */
+  section("2. ⑤ 防假新鲜（staleSnap）：「换了个 gen 时间戳、数据一个字没变」必须被拦");
+  {
+    chk("★ 同一个 ts ⇒ true（跳过）", SCH.staleSnap("2026-10-07T10:05:00+08:00", "2026-10-07T10:05:00+08:00") === true);
+    chk("★ ts 变了 ⇒ false（照常重算）", SCH.staleSnap("2026-10-07T10:05:00+08:00", "2026-10-07T10:35:00+08:00") === false);
+    chk("★ 任一侧取不到 ⇒ false（**不拦**：没有证据就不许拦）",
+      SCH.staleSnap(null, "x") === false && SCH.staleSnap("x", null) === false && SCH.staleSnap(null, null) === false);
+    chk("★ `intraday_marks` 把判据**转发**自唯一实现（不是自己抄一份）",
+      IM.staleSnap === SCH.staleSnap);
+  }
+
+  /* ==================== 3. ⑤ 接线 + 口径文案（服务端 + 前端）==================== */
+  section("3. ⑤ 接线与口径：八槽接上了、文案改口了、窗口判据只有一份");
+  {
+    const BT = fs.readFileSync(path.join(ROOT, "src", "server", "boot_timers.js"), "utf8");
+    chk("★ 这条节拍仍在接线（`intraday_marks.js` 的 `.start(DATA)`）", /intraday_marks\.js"\)\.start\(DATA\)/.test(BT));
+    const IMSRC = fs.readFileSync(path.join(ROOT, "src", "server", "intraday_marks.js"), "utf8");
+    const noComments = s => s.replace(/\/\*[\s\S]*?\*\//g, "");
+    chk("★ 槽位表**只有一份**：编排模块里不许再写钟点常量（`9 * 60 + 35` 之类）",
+      !/\d+ \* 60 \+ \d+/.test(noComments(IMSRC)) && /require\("\.\/intraday_schedule\.js"\)/.test(IMSRC));
+    chk("★ 产物口径已改口：服务端不许再自称「午间口径」（那是 11:30 一槽时代的说法）",
+      !/午间口径/.test(noComments(IMSRC)) && /盘中口径/.test(IMSRC));
+    const PV = fs.readFileSync(path.join(ROOT, "public", "js", "picks_view.js"), "utf8");
+    const PSV = fs.readFileSync(path.join(ROOT, "public", "js", "picks_side_view.js"), "utf8");
+    chk("★ 前端两处块标题都改口了：不再出现 `★ 午间`，且两处都出现 `★ 盘中`（漏一处 = 两块自相矛盾）",
+      !/★ 午间/.test(PV) && !/★ 午间/.test(PSV) && /★ 盘中/.test(PV) && /★ 盘中/.test(PSV));
+    const SW = fs.readFileSync(path.join(ROOT, "public", "sw.js"), "utf8");
+    chk("★ 壳文件改了 ⇒ `sw.js` 的 CACHE 已升版本（否则老客户端看不到新措辞）",
+      /const CACHE = "dsh-shell-v(\d+)"/.test(SW) && /v115/.test((SW.match(/const CACHE[^\n]*/) || [""])[0]));
+  }
+
+  /* ==================== 4. ⑥ 晚窗：21:00–21:40，一天一次，休市不补 ==================== */
+  section("4. ⑥ 盘后晚窗（dueLate）：窗口 / 休市 / 判不了 / 已做过");
+  {
+    chk("★ 21:00 与 21:39 命中（窗口是 [21:00, 21:40) 右开）",
+      (CL.dueLate(at(21, 0), { closedDay: OPEN }) || {}).kind === "late" && (CL.dueLate(at(21, 39), { closedDay: OPEN }) || {}).day === "2026-10-7");
+    const neg = [CL.dueLate(at(20, 59), { closedDay: OPEN }), CL.dueLate(at(21, 40), { closedDay: OPEN }),
+      CL.dueLate(at(12, 0), { closedDay: OPEN }), CL.dueLate(at(21, 10), { closedDay: CLOSED }),
+      CL.dueLate(at(21, 10), { closedDay: UNKNOWN }), CL.dueLate(at(21, 10), {}),
+      CL.dueLate(at(21, 10), { closedDay: OPEN, lastDay: "2026-10-7" })];
+    chk("★ 反例：20:59 / 21:40 / 12:00 / 休市 / 判不了 / 未注入 / 今天已补过 ⇒ 一律 null（7 个）",
+      neg.every(x => x === null), "全 null=" + neg.every(x => x === null));
+    chk("★ 窗口必须**早于 22:00**（晚补晚于作战单就白补了）", CL.LATE_END <= 22 * 60);
+    chk("★ 只补三步，且**不含** picks / leftside / cyq / bars（那一步会改当日留痕）",
+      CL.KEYS.join(",") === "events,sectors,sentiment" && !/picks|leftside|cyq|bars/.test(CL.KEYS.join(",")), CL.KEYS.join(","));
+    chk("★ 「为什么没做」说清是休市 / 未到窗 / 已过窗 / 已做过",
+      /休市/.test(CL.dueReason(at(21, 10), CLOSED)) && /未到 21:00/.test(CL.dueReason(at(20, 0), OPEN)) &&
+      /已过 21:40/.test(CL.dueReason(at(21, 50), OPEN)) && /已经补跑过一次/.test(CL.dueReason(at(21, 10), OPEN)));
+  }
+
+  /* ==================== 5. ⑥ run 的参数形态：forceSteps（**不是** force）==================== */
+  section("5. ⑥ `run()` 的参数形态：只传 forceSteps —— 传 force 会连串行锁一起按掉");
+  {
+    let seen = null;
+    const fake = { run: (dir, opts) => { seen = opts; return Promise.resolve({ ok: true, counts: { ok: 3, skipped: 0, error: 0 }, results: [] }); } };
+    const r = await CL.run(tmpRoot, { chain: fake, log: () => { } });
+    chk("★ 注入假 chain ⇒ 真的把三步与 forceSteps 传下去了（零上游）",
+      seen && seen.only === "events,sectors,sentiment" && seen.forceSteps === true && seen.label === "盘后晚补",
+      JSON.stringify(seen));
+    chk("★ **不许**传 `force`（它会按掉 `close_chain.run` 的串行锁，见 close_chain.js:187）",
+      seen && !("force" in seen));
+    chk("★ 返回值如实带 `late:true` 与跑的那三步", r.late === true && r.keys.join(",") === "events,sectors,sentiment");
+  }
+
+  /* ==================== 6. ⑥ forceSteps 的**行为**：步骤收得到 force，默认收不到 ==================== */
+  section("6. ⑥ `forceSteps` 行为判据（临时塞一个假步骤进 STEPS/KEYS ⇒ 不需要真跑那三步）");
+  {
+    delete process.env.CHAIN_SKIP;
+    const KEY = "testfake";
+    /* ⚠ `module` 必须是**真存在**的模块：`runSteps` 会先 `require` 它，解析不到就把这一步记成 error 并
+     *   `continue`（那时 `run` 根本不会被调用 ⇒ 判据会变成"永远收不到 o"而假绿）。这里借 close_chain 自己。 */
+    const mk = () => { let got = null; const step = { key: KEY, label: "假步骤（测试）", module: "./close_chain.js", async: false, retry: false,
+      run: (m, dir, o) => { got = o; return { saved: false, reason: "假步骤（测试）" }; } }; return { step: step, got: () => got }; };
+    const a = mk();
+    CC.STEPS.push(a.step); CC.KEYS.push(KEY);
+    const r1 = await CC.run(tmpRoot, { only: KEY, label: "假跑1", log: () => { } });
+    CC.STEPS.pop(); CC.KEYS.pop();
+    chk("★ 不传 forceSteps ⇒ 步骤收到的是原样的 o（`force` 不是 true）",
+      a.got() && a.got().force !== true && r1.results.length === 1 && r1.results[0].status !== "error",
+      "force=" + (a.got() && a.got().force) + " · status=" + r1.results[0].status);
+    const b = mk();
+    CC.STEPS.push(b.step); CC.KEYS.push(KEY);
+    const r2 = await CC.run(tmpRoot, { only: KEY, forceSteps: true, label: "假跑2", log: () => { } });
+    CC.STEPS.pop(); CC.KEYS.pop();
+    chk("★ 传 forceSteps ⇒ 该步骤收到的 `o.force === true`（按掉它自己的当日幂等守卫）",
+      b.got() && b.got().force === true && r2.results[0].key === KEY, "force=" + (b.got() && b.got().force));
+    chk("★ forceSteps **不动**链层判据：`selectKeys` 仍按 `only` 选步（没有变成「跑全链」）",
+      r2.results.length === 1 && r2.results[0].key === KEY,
+      "选到 " + r2.results.map(x => x.key).join(","));
+  }
+
+  /* ==================== 7. ⑥ sentiment 覆盖的单调性守卫（行为判据）==================== */
+  section("7. ⑥ 晚窗不许把当天的情绪存档写差：数据日不变旧才允许覆盖");
+  {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-sent-"));
+    const day = TZ.ymdCompact();
+    const fixture = (marginDate) => {
+      fs.writeFileSync(path.join(d, "sectors_data.js"), 'const SECTORS = {"margin":{"date":"' + marginDate + '","market":{"n":10}}};\n');
+      fs.writeFileSync(path.join(d, "market_latest.json"), JSON.stringify({ ts: "T", stocks: { "600000": { price: 1, chg: 0.1, amount: 100 } } }));
+    };
+    /* A：盘上更新（09-30），源退回旧的（09-29）⇒ 必须拒绝覆盖 */
+    fixture("2026-09-29");
+    SA.save(d, { date: day, margin: { date: "2026-09-30", market: { n: 10 } } });
+    const a = SA.refresh(d, { force: true });
+    chk("★ A 源的数据日**变旧** ⇒ saved:false + 理由点名（否则会把一份更好的截面写差）",
+      a.saved === false && /不覆盖更新的那份/.test(a.reason || ""), JSON.stringify(a).slice(0, 130));
+    chk("★ A 盘上那份**原样还在**（拒绝覆盖 = 真的没写）",
+      JSON.parse(fs.readFileSync(SA.fileOf(d, day), "utf8")).margin.date === "2026-09-30");
+    /* B：盘上旧（09-29），源变新（09-30）⇒ 必须覆盖 —— 这正是晚窗的正常路径 */
+    fixture("2026-09-30");
+    const b = SA.refresh(d, { force: true });
+    chk("★ B 源的数据日**变新** ⇒ saved:true（晚窗的正常路径：把 T−1 提成 T）", b.saved === true, JSON.stringify(b).slice(0, 130));
+    chk("★ B 覆盖后盘上是新的数据日", JSON.parse(fs.readFileSync(SA.fileOf(d, day), "utf8")).margin.date === "2026-09-30");
+    /* C：没有旧文件 ⇒ 不拦（全新的一天） */
+    const d2 = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-sent2-"));
+    fs.writeFileSync(path.join(d2, "sectors_data.js"), 'const SECTORS = {"margin":{"date":"2026-09-29","market":{"n":10}}};\n');
+    fs.writeFileSync(path.join(d2, "market_latest.json"), JSON.stringify({ ts: "T", stocks: { "600000": { price: 1, chg: 0.1, amount: 100 } } }));
+    const c = SA.refresh(d2, { force: true });
+    chk("★ C 当天还没有存档 ⇒ 照常写（守卫不许把「第一次」也拦掉）", c.saved === true);
+    rm(d); rm(d2);
+  }
+
+  /* ==================== 8. ⑥ 接线：这条节拍真的挂上了 ==================== */
+  section("8. ⑥ 接线：`boot_timers.js` 里 `.start(DATA)` 在，动态 require 已登记进打包器");
+  {
+    const BT = fs.readFileSync(path.join(ROOT, "src", "server", "boot_timers.js"), "utf8");
+    chk("★ 这条节拍已接线（`chain_late.js` 的 `.start(DATA)`）", /chain_late\.js"\)\.start\(DATA\)/.test(BT));
+    const pack = fs.readFileSync(path.join(ROOT, "tools", "pack_deploy.js"), "utf8");
+    chk("★ 两个新模块都登记进打包清单（否则部署包里静默缺文件）",
+      pack.indexOf('"src/server/chain_late.js"') >= 0 && pack.indexOf('"src/server/intraday_schedule.js"') >= 0);
+    chk("★ 动态 require 逐处登记（boot_timers 的 require 形态闭包看不见）",
+      (pack.match(/file: "src\/server\/boot_timers\.js"/g) || []).length >= 14,
+      (pack.match(/file: "src\/server\/boot_timers\.js"/g) || []).length + " 处");
+    chk("★ 开关在：`CHAIN_LATE_OFF=1` 能关掉它（无人值守时留一条退路）", /CHAIN_LATE_OFF/.test(fs.readFileSync(path.join(ROOT, "src", "server", "chain_late.js"), "utf8")));
+  }
+
+  rm(tmpRoot);
+  console.log("\n" + (fail ? "✗ " : "✓ ") + pass + " 项通过" + (fail ? "，" + fail + " 项失败" : ""));
+  process.exit(fail ? 1 : 0);
+})().catch(e => { console.log("✗ 套件自身异常：" + ((e && e.stack) || e)); process.exit(1); });

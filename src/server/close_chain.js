@@ -217,9 +217,12 @@ async function runSteps(d, o, log, label) {
 
     const t = Date.now();
     let r = null, err = null;
+    /* ★ 2026-10-06：`forceSteps` = **只**把 force 传给步骤（按掉它们自己的"当天已生成"守卫），
+     *   与 `o.force` **不同**：后者在 run() 里还按掉串行锁（见上面 RUNNING 那段）。盘后晚补要的正是前者。 */
+    const so = o.forceSteps ? Object.assign({}, o, { force: true }) : o;
     try {
-      r = st.retry ? await withRetry("[" + st.key + "]", () => st.run(mod, d, o), 3, o.retryWaitMs || 30000, log)
-        : await Promise.resolve(st.run(mod, d, o));
+      r = st.retry ? await withRetry("[" + st.key + "]", () => st.run(mod, d, so), 3, o.retryWaitMs || 30000, log)
+        : await Promise.resolve(st.run(mod, d, so));
     } catch (e) { err = e; }
     const ms = Date.now() - t;
 

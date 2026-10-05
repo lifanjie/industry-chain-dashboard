@@ -75,10 +75,17 @@ const BACKEND = [
    * 按需叫 `NEWS_AGENT_CMD`；**不做语义分析**）。单独成模块是因为 server.js / alerts_server.js
    * 都贴着长度棘轮。 */
   "src/server/news_agent_night.js",
-  /* ★ 用户点名 2026-10-05「交易日盘中 11:30–13:00 更新四块标记」：午间口径标记
-   * （短线/中线/左侧/右侧四块名单在早盘收盘后重算一次，另写 intraday_marks.json；
-   *   逻辑与接线都在该模块内 —— 它自己贴长度棘轮的说法是「不碰收盘链的两份产物」）。 */
+  /* ★ 用户点名 2026-10-05「交易日盘中 11:30–13:00 更新四块标记」+ 2026-10-06「盘中也都要更新」：
+   * 盘中口径标记（短线/中线/左侧/右侧四块名单在**八槽**各重算一次，另写 intraday_marks.json；
+   *   窗口判据在 intraday_schedule.js，本模块只编排 —— 它自己贴长度棘轮的说法是「不碰收盘链的两份产物」）。 */
   "src/server/intraday_marks.js",
+  /* ★ 2026-10-06：「现在该不该做一次盘中标记」的**唯一实现**（纯判定，不 require 任何东西 ⇒ 不成环），
+   * 八槽表 + 防假新鲜判据；与 snapshot_schedule.js 同一种东西。 */
+  "src/server/intraday_schedule.js",
+  /* ★ 2026-10-06（用户拍板：代码档）：盘后晚窗补跑 —— 交易日 21:00–21:40 用 forceSteps 重跑
+   * events/sectors/sentiment 三步（两融/北向/龙虎榜是晚发布的，15:05 那一次拿到的是 T−1）。
+   * 必须早于 22:00 的作战单；**不重算** picks/leftside（会改当日留痕）。 */
+  "src/server/chain_late.js",
   /* ★ 用户点名 2026-10-05「多加一次白天的推送」：11:35 / 15:10 把已分析的消息面推到生产
    * （幂等搬运，不改内容；没有凭据就不启动 ⇒ 生产上不会跑）。 */
   "src/server/news_push_day.js",
@@ -431,7 +438,8 @@ const DYNAMIC_REQUIRES = [
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/alerts_server.js")', target: "src/server/alerts_server.js", why: "消息面抓取节拍（startNewsFeed）" },
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/alerts_server.js")', target: "src/server/alerts_server.js", why: "期货/夜盘告警节拍（startFuturesAlerts）—— 与上一条**逐字相同**，但文件里确实是两处，按处数登记" },
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/news_agent_night.js")', target: "src/server/news_agent_night.js", why: "22:00 后的消息面待分析队列" },
-  { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/intraday_marks.js")', target: "src/server/intraday_marks.js", why: "交易日 11:30–13:00 的午间口径标记（四块）" },
+  { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/intraday_marks.js")', target: "src/server/intraday_marks.js", why: "交易日盘中八槽的口径标记（四块：短线/中线/左侧/右侧）" },
+  { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/chain_late.js")', target: "src/server/chain_late.js", why: "交易日 21:00–21:40 的盘后晚窗补跑（events/sectors/sentiment）" },
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/news_push_day.js")', target: "src/server/news_push_day.js", why: "白天 11:35 / 15:10 把已分析的消息面推到生产" }
 ];
 /* ⑤ 目录 */

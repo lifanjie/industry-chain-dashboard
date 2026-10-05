@@ -230,8 +230,8 @@ function renderPicksModal() {
     var rb = document.getElementById("pkRecentBox");
     if (rb) rb.innerHTML = pkRecentBlock(pkRecent);
   });
-  /* 午间口径（★ 2026-10-05）：独立小接口（`/api/intraday-marks`）。标注在**多个块的标题里**，
-   * 没法只重绘一个小盒子 ⇒ 用一次性标记重绘一次整页（`pkIntraDrawn` 防自触发循环）。 */
+  /* 盘中口径（★ 2026-10-05 午间一槽 → 2026-10-06 扩成盘中八槽）：独立小接口（`/api/intraday-marks`）。
+   * 标注在**多个块的标题里**，没法只重绘一个小盒子 ⇒ 用一次性标记重绘一次整页（`pkIntraDrawn` 防自触发循环）。 */
   loadIntradayMarks(function () {
     if (!pkIntraActive() || pkIntraDrawn) return;
     pkIntraDrawn = true;
@@ -1758,11 +1758,12 @@ function loadNight(force, cb) {
  *   `STATIC_ALLOW` / `sw.js` 的 DATA_FILES / `pack_deploy` 四处登记（少一个"改了却不生效"的缺口）。
  * ⚠ 取不到**不抛**：把错误文案交给块里显示（留痕是附加物，不该让整个弹窗失败）。 */
 var pkRecent = null, pkRecentLoading = false;
-/* ★ 2026-10-05（用户点名）：**午间口径**（交易日 11:30–13:00 由服务端重算一次，实现是
- *   `src/server/intraday_marks.js`）。为什么要它：这四块（📈短线/🎯中线/🌅左侧/🚀右侧）此前**只随收盘链
- *   （≥15:05）更新** ⇒ 11:30 早盘收盘到 13:00 午盘开盘那一个半小时里，页面上的名单是**上一交易日**的。
+/* ★ 2026-10-05（用户点名）**午间口径** → ★ 2026-10-06（用户点名）扩成**盘中口径**：交易日**八槽**
+ *   （09:35 / 10:05 / 10:35 / 11:30 / 13:05 / 13:35 / 14:05 / 14:35）各由服务端重算一次，实现是
+ *   `src/server/intraday_marks.js`（窗口判据在 `src/server/intraday_schedule.js`）。为什么要它：这四块
+ *   （📈短线/🎯中线/🌅左侧/🚀右侧）此前**只随收盘链（≥15:05）更新** ⇒ 盘中看到的全是**上一交易日**的名单。
  * ⚠ 前端**不做任何钟点判断**（窗口判据是服务端的唯一实现）：这里只比**两个数据日** ——
- *   午间那份的 `session.todayUsed` 比收盘包的 `asOf/barLast` **新** ⇒ 标「午间 H:MM 口径」；
+ *   盘中那份的 `session.todayUsed` 比收盘包的 `asOf/barLast` **新** ⇒ 标「盘中 H:MM 口径」；
  *   收盘链跑完后两者同日 ⇒ 自动回到各块自己的「收 X 口径」。取不到任一边 ⇒ 一律照旧（不猜）。 */
 var pkIntra = null, pkIntraLoading = false, pkIntraDrawn = false;
 function loadIntradayMarks(cb) {
@@ -1788,7 +1789,7 @@ function pkIntraActive() {
 function pkClockHtml() {
   if (!pkIntraActive()) return "";
   var hm = String(pkIntra.gen || "").slice(11, 16);
-  return '<span class="why">　★ 午间 ' + esc(hm || "—") + ' 口径（当日早盘快照重算，非收盘口径）</span>';
+  return '<span class="why">　★ 盘中 ' + esc(hm || "—") + ' 口径（当日快照价重算，非收盘口径）</span>';
 }
 function loadSideHistory(cb) {
   if (pkRecent) { if (cb) cb(); return; }

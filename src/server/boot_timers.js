@@ -276,13 +276,13 @@ try {
 /* ★ 夜间消息面分析队列（22:00 后当天一次）：逻辑与接线都在 src/server/news_agent_night.js（本文件贴长度棘轮） */
 require(ROOT + "/src/server/news_agent_night.js").start(DATA);
 
-/* ★ 交易日午间口径标记（11:30–13:00 当天一次）：逻辑与接线都在 src/server/intraday_marks.js。
- *   用户 2026-10-05 点名：四个方案块（📈短线 / 🎯中线 / 🌅左侧交易 / 🚀右侧强势回踩）的标记此前
- *   **只随收盘链（≥15:05）更新**，11:30 早盘收盘到 13:00 午盘开盘这一个半小时里，页面上的名单还是
- *   上一个交易日的 —— 而那正是要用它决定下午怎么做的时段。
+/* ★ 交易日**盘中八槽**口径标记（09:35 / 10:05 / … / 14:35 各一次）：逻辑与接线都在 src/server/intraday_marks.js，
+ *   窗口判据在 src/server/intraday_schedule.js。用户 2026-10-05 点名"11:30–13:00 要重算四块名单"、
+ *   2026-10-06 点名"盘中也都要更新"：四个方案块（📈短线 / 🎯中线 / 🌅左侧交易 / 🚀右侧强势回踩）的标记此前
+ *   **只随收盘链（≥15:05）更新** ⇒ 盘中看到的全是上一个交易日的名单（实测重算一次只要 0.7s 且零上游）。
  *   ⚠ 它**不碰**收盘链的两份产物（`picks_data.js` / `leftside_watch.json`）：另写 `intraday_marks.json`，
  *     由 `GET /api/intraday-marks` 下发（与 `/api/side-history` 同一条路：动态小产物走 API）。
- *     收盘链跑完后界面自动回到「收 X 口径」；午间名单与收盘名单**必然不同**，这不是故障。 */
+ *     收盘链跑完后界面自动回到「收 X 口径」；盘中名单与收盘名单**必然不同**，这不是故障。 */
 require(ROOT + "/src/server/intraday_marks.js").start(DATA);
 
 /* ★ 白天把「已分析好的消息面」推到生产（11:35 / 15:10 各一次）：逻辑与接线都在
@@ -290,3 +290,8 @@ require(ROOT + "/src/server/intraday_marks.js").start(DATA);
  *   第二天 22:00 之后才到生产；白天再推两次，生产在交易时段就能看到（推送本身幂等，只是搬运）。
  *   ⚠ 它**没有可用凭据就不启动** —— 所以生产上那条链不会跑（分析在本机，拉取在生产）。 */
 require(ROOT + "/src/server/news_push_day.js").start(DATA);
+
+/* ★ 盘后晚窗补跑（交易日 21:00–21:40）：逻辑与接线都在 src/server/chain_late.js —— 两融/北向/龙虎榜**晚发布**，
+ *   而收盘链 15:05 那一次拿到的就是这一天的"最终值"（实测 `sentiment/` 12 份存档的 `margin.date` 全部早于归档日）
+ *   ⇒ 只补 events/sectors/sentiment 三步，**不重算** picks/leftside（会改当日留痕）；⚠ 必须早于 22:00 的作战单。 */
+require(ROOT + "/src/server/chain_late.js").start(DATA);
