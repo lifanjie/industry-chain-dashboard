@@ -47,6 +47,15 @@ function dayKey(now) {
 }
 
 /** 一轮：到点 + 当天没做过 ⇒ 冻队列（+ 可选叫外部 agent）。`now`/`dir` 可注入（测试只用这两个）。 */
+/* 节拍的**唯一解析点**：默认 22（`NEWS_AGENT_HOUR` 可改早/改晚 —— 用户 2026-10-05 把它改到 09:00，
+ * 让"前一夜的队列"在开盘前就分析完，再由 `news_push_day.js` 在 11:35 / 15:10 推到生产）。
+ * ⚠ 日志里的钟点必须跟着这个值走：写死 22:00 会在改过之后**说假话**（"每天 22:00"而实际 09:00）。 */
+function hourLabel() {
+  const h = parseInt(process.env.NEWS_AGENT_HOUR || "22", 10);
+  return String(isFinite(h) ? h : 22).padStart(2, "0") + ":00";
+}
+
+/** 一轮：到点 + 当天没做过 ⇒ 冻队列（+ 可选叫外部 agent）。`now`/`dir` 可注入（测试只用这两个）。 */
 function tick(dir, now, opts) {
   const o = opts || {};
   const d = dir;
@@ -98,12 +107,12 @@ function start(dir, log) {
       const r = tick0(dir);
       if (r.skipped) return;
       if (r.error) { (log || console.log)("[news-agent] 失败：" + r.error); return; }
-      (log || console.log)("[news-agent] 22:00 队列已备：待分析 " + r.pendingN + " 条（无字可读 " + r.noText + "）→ " + r.queue + "；" + r.agent);
+      (log || console.log)("[news-agent] " + hourLabel() + " 队列已备：待分析 " + r.pendingN + " 条（无字可读 " + r.noText + "）→ " + r.queue + "；" + r.agent);
     } catch (e) { (log || console.log)("[news-agent] 异常：" + e.message); }
   };
   const iv = setInterval(tick, 10 * 60000);
-  setTimeout(tick, 25000);                 /* 启动后补一次：22 点后重启服务器正好补上 */
-  (log || console.log)("[news-agent] 已启用：每天 22:00 后准备「消息面待分析队列」（语义分析要 agent：配 NEWS_AGENT_CMD 或读队列后 --push；NEWS_AGENT_OFF=1 可关）");
+  setTimeout(tick, 25000);                 /* 启动后补一次：改动后的钟点之后重启服务器正好补上 */
+  (log || console.log)("[news-agent] 已启用：每天 " + hourLabel() + " 后准备「消息面待分析队列」（语义分析要 agent：配 NEWS_AGENT_CMD 或读队列后 --push；NEWS_AGENT_OFF=1 可关）");
   return iv;
 }
 const tick0 = tick;

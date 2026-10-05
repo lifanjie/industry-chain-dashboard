@@ -20,7 +20,7 @@
  * 用法：node test/test_boot_timers.js
  * ==========================================================================*/
 "use strict";
-const fs = require("fs"), path = require("path");
+const fs = require("fs"), os = require("os"), path = require("path");
 const ROOT = path.resolve(__dirname, "..");
 
 let pass = 0, fail = 0;
@@ -113,6 +113,38 @@ section("4. 纯搬家：怎么自己复核（判据不是「我读过了」）")
     (pack.match(/file: "src\/server\/boot_timers\.js"/g) || []).length >= 12,
     (pack.match(/file: "src\/server\/boot_timers\.js"/g) || []).length + " 处");
   chk("★ 打包清单里也有这个模块（BACKEND）", pack.indexOf('"src/server/boot_timers.js"') >= 0);
+}
+
+/* ============== 6. 白天推送（11:35 / 15:10，第 10 条节拍）：接线 + 槽位判据 + 凭据闸门 ==============
+ * 用户 2026-10-05 点名「多加一次白天的推送」。与 §5 同一理由挂在本套件：新节拍最大的风险就是
+ * 「少接一行 ⇒ 永远不跑、也看不出来」，而这一条**尤其**（它推的是生产，静默失败没人知道）。 */
+section("6. 白天推送（11:35 / 15:10）：接线 + 槽位判据 + 「没凭据就不启动」");
+{
+  chk("★ 「白天推送」这条节拍已接线（news_push_day.js 的 .start(DATA)）",
+    /news_push_day\.js"\)\.start\(DATA\)/.test(SRC));
+  chk("★ 它的「已启用」日志打出来了（本机有凭据 ⇒ 必须启用；没有它排查时分不清「没挂上」和「没到点」）",
+    logs.some(l => /\[news-push\] 已启用/.test(l)) || logs.some(l => /\[news-push\] 没有可用凭据/.test(l)),
+    logs.filter(l => /\[news-push\]/.test(l)).length + " 条：" + (logs.filter(l => /\[news-push\]/.test(l))[0] || ""));
+  const PD = require(path.join(ROOT, "src", "server", "news_push_day.js"));
+  const at = (h, m) => new Date(2026, 9, 5, h, m, 0);
+  const hit1 = PD.dueSlot(at(11, 35), {}), hit2 = PD.dueSlot(at(15, 10), {});
+  const neg = [PD.dueSlot(at(11, 34), {}), PD.dueSlot(at(11, 40), {}), PD.dueSlot(at(15, 9), {}),
+    PD.dueSlot(at(15, 15), {}), PD.dueSlot(at(12, 0), {}), PD.dueSlot(at(11, 36), { lastKey: "20261005|11:35" })];
+  chk("★ 槽位判据：11:35 / 15:10 命中；11:34 / 11:40 / 15:09 / 15:15 / 12:00 / 同槽第二次 一律 null",
+    hit1 && hit1.slot === "11:35" && hit2 && hit2.slot === "15:10" && neg.every(x => x === null),
+    "命中=" + (hit1 && hit1.slot) + "+" + (hit2 && hit2.slot) + " · 六个反例都 null=" + neg.every(x => x === null));
+  /* ★ 工具闸门：工具不在**不启动**（生产上 scripts/ 不进包 ⇒ 就是这一支）。负向用不存在的路径注入。 */
+  const FAKE = path.join(os.tmpdir(), "dsh-no-such-push-" + Date.now() + ".js");
+  chk("★ 工具闸门：本机工具在 ⇒ true；注入不存在的路径 ⇒ false（生产上就是这一支）",
+    PD.hasTool() === true && PD.hasTool(FAKE) === false, "真工具=" + PD.TOOL + " · 注入=" + FAKE);
+  const rNo = PD.refresh(os.tmpdir(), { tool: FAKE });
+  chk("★ 反例：工具不在时**绝不执行推送**（refresh 直接返回 saved:false + 原因，不产生任何动作）",
+    rNo.saved === false && /推送工具不在/.test(rNo.reason || ""), JSON.stringify(rNo).slice(0, 120));
+  /* 静态锁：不许把凭据路径抄一份，也不许 `require` 那个工具（后者会被打包门禁判「未登记依赖」） */
+  const PDSRC = fs.readFileSync(path.join(ROOT, "src", "server", "news_push_day.js"), "utf8");
+  chk("★ 凭据路径只有一份来源：本模块不许自己拼 `_push_cred.json`，也不许 `require` 推送工具（打包门禁会红）",
+    !/_push_cred\.json/.test(PDSRC.replace(/\/\*[\s\S]*?\*\//g, "")) &&
+    !/require\([^)]*push_news/.test(PDSRC.replace(/\/\*[\s\S]*?\*\//g, "")));
 }
 
 /* ==================== 5. 午间口径标记（11:30–13:00，第 9 条节拍）====================

@@ -22,6 +22,11 @@ chcp 65001 >nul 2>&1
 for /f %%i in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd"') do set "DAY=%%i"
 if not exist "data\logs" mkdir "data\logs"
 set "LOG=data\logs\dashboard-%DAY%.log"
+rem NEWS_AGENT_HOUR=9 (user decision 2026-10-05): the nightly news-analysis queue runs at 09:00
+rem   instead of the 22:00 default, so the previous evening's queue is analysed BEFORE the open;
+rem   src/server/news_push_day.js then pushes the result to production at 11:35 / 15:10.
+rem   Trade-off + judgement commands: docs/roadmap.md. To go back: delete this line (or NEWS_AGENT_OFF=1).
+set "NEWS_AGENT_HOUR=9"
 echo [%DATE% %TIME%] ==== start: node --expose-gc --max-old-space-size=4096 server.js 8008 --host=127.0.0.1 ==== >> "%LOG%"
 node --expose-gc --max-old-space-size=4096 server.js 8008 --host=127.0.0.1 >> "%LOG%" 2>&1
 echo [%DATE% %TIME%] ==== exited with code %errorlevel% ==== >> "%LOG%"

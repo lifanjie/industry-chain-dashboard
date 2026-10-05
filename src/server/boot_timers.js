@@ -284,3 +284,9 @@ require(ROOT + "/src/server/news_agent_night.js").start(DATA);
  *     由 `GET /api/intraday-marks` 下发（与 `/api/side-history` 同一条路：动态小产物走 API）。
  *     收盘链跑完后界面自动回到「收 X 口径」；午间名单与收盘名单**必然不同**，这不是故障。 */
 require(ROOT + "/src/server/intraday_marks.js").start(DATA);
+
+/* ★ 白天把「已分析好的消息面」推到生产（11:35 / 15:10 各一次）：逻辑与接线都在
+ *   src/server/news_push_day.js。为什么要有它：语义分析只在 22:00 后当天一次跑 ⇒ 那批要到
+ *   第二天 22:00 之后才到生产；白天再推两次，生产在交易时段就能看到（推送本身幂等，只是搬运）。
+ *   ⚠ 它**没有可用凭据就不启动** —— 所以生产上那条链不会跑（分析在本机，拉取在生产）。 */
+require(ROOT + "/src/server/news_push_day.js").start(DATA);
