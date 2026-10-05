@@ -1182,3 +1182,70 @@ scp 上去、`cp -a` 一份源码树与数据副本，`DSH_DATA_DIR` 指过去�
   本次手动那跑只是为了让"能不能产出"当天就有答案。
 
 **门禁**：`npm run check` exit 0 · 未 push / 未 reset --hard。
+
+---
+
+## §六百三十九 本机两件收尾：把"旧代码"的服务重启回受监管 + 让环路**真的看得见健康面**（2026-10-05）
+
+上一轮留给用户选的两条（① 本机 `server.stale` ② `health.unobserved`），用户点名要做。两件都做了，
+**顺带又抓到一个本地真缺陷**。
+
+### 一、① 本机服务重启：先查清"谁在跑、谁在管"，再动手
+
+动手前先看清三件事（不看清就会踩端口）：
+
+| 事实 | 判据 |
+|---|---|
+| 8008 上是 **pid 10468**（`node --expose-gc --max-old-space-size=4096 server.js 8008 --host=127.0.0.1`） | `Get-NetTCPConnection -LocalPort 8008 -State Listen` |
+| 计划任务 `dsh-dashboard` 每 **5 分钟**跑一次 `cmd /c deploy\run_dashboard.cmd` | `schtasks /Query /TN dsh-dashboard /XML`（`<Interval>PT5M</Interval>`） |
+| ★ 但那个进程**不归任务管**（任务 Status=`Ready`、`Last Result=1`） | `schtasks /Query /TN dsh-dashboard /FO LIST /V` |
+
+### 二、★ 顺带抓到的第三个真缺陷：任务每 5 分钟都在失败，日志被堆栈刷屏
+
+`deploy\run_dashboard.cmd` 每次都被任务起起来，但 8008 被**孤儿进程**占着 ⇒ 每次 `EADDRINUSE` 退出 1：
+
+```
+Error: listen EADDRINUSE: address already in use 127.0.0.1:8008
+[周一 2026/10/05  8:30:02.62] ==== exited with code 1 ====
+```
+
+⇒ **监管实际是失效的**（任务起不来服务、还以为自己没在跑），而日志里每 5 分钟一条堆栈。
+处置：`taskkill /PID 10468 /T /F`（确认过 pid ↔ 端口 ↔ 命令行三者一致才动手）⇒ 8008 释放 ⇒
+`schtasks /Run /TN dsh-dashboard` ⇒ 新 pid **10400**。
+
+验证（四条，缺一不可）：
+- `Status: Running`（改前是 `Ready`）· `MultipleInstancesPolicy=IgnoreNew`（不会起两个）；
+- 新日志是**干净启动**：`[启动补算] … 收盘链完成：成功 4 / 跳过 9 / 失败 0，共 8.3s`（不再 EADDRINUSE）；
+- `curl` 本机 `root=302`、`/api/health` 匿名 `401`（守卫仍在）；
+- `server_started.json` = `pid 10400 / 2026-10-05T00:34:37Z`。
+
+环路随即改口：`服务 起于 2026-10-05 00:34Z` —— **`server.stale` 消失**。
+⚠ 顺带查清一件：`chain_last_run.json` 的 mtime 停在 **2026-10-04 10:24:42**（= 孤儿进程启动时刻）
+⇒ 那 22 小时里**服务根本没在跑链**（这也是健康面报"板块落后 2 天"的直接原因）。
+
+### 三、② 让环路看得见健康面：`--health-session=auto`，并**写进 npm script**
+
+本机 `/api/health` 匿名 **401**，所以环路一直记「未观测」（它**拒绝**拿 401 冒充观测）。
+本机最省事的凭据是它自己的会话表（`<数据根>/sessions.json`）：实测 **20 条会话全是 `admin`、剩余 6.35–6.67 天**
+⇒ 用 `--health-session=auto` 当场点亮：
+
+```
+健康观测：warn · 东财限流，已降级腾讯行情（975 只） 等 7 项
+   ｜ 本机会话表（`--health-session=auto`）：D:\dsh\data\sessions.json ⇒ 用 **admin** 的未过期会话
+```
+
+**光有 flag 不算数** —— 谁记得加？所以把它钉进入口（`package.json`）：
+
+```json
+"loop":            "node scripts/loop.js --health-session=auto",
+"loop:dry":        "node scripts/loop.js --once --dry --health-session=auto",
+"loop:nohealth":   "node scripts/loop.js",              // 显式的"别翻凭据文件"退路
+"loop:dry:nohealth":"node scripts/loop.js --once --dry",
+```
+
+⚠ 三条纪律没变：只有显式写 `auto` 才读凭据文件（默认不翻）；cookie **绝不进日志/证据包**
+（`loop_act.SECRET_ENV` 也不把它传给任何子进程）；`npm run loop:status` 不碰健康面（它只读台账）。
+⚠ 本机与生产**有意不同**：本机 `run_dashboard.cmd` **没有** `CHAIN_SKIP`（本机要链跑全量、数据才新鲜），
+生产靠 `CHAIN_SKIP=picks,leftside` 把这步挪给定时器。两条路现在都因为本轮的内存修复而安全。
+
+**门禁**：`npm run check` exit 0 · 未 push / 未 reset --hard。
