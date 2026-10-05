@@ -1332,3 +1332,66 @@ Error: listen EADDRINUSE: address already in use 127.0.0.1:8008
 - **消息面那一半**：见下节（用户已拍板：本机出分析 → 推到生产）。
 
 **门禁**：`npm run check` exit 0（含 lint 6 条 + 约束门 + 运行期断言数） · 未 push / 未 reset --hard。
+
+---
+
+## §六百四十一 消息面「同步生产」：查清它在跑、**并查实「推送」没人调度**（生产少 12 条，无人报）（2026-10-05）
+
+用户第二项：「检查看板运维Agent是否定时拉取消息面数据，并同步生产环境」。查完的结论分三层。
+
+### 一、检查结果（都有判据，全是实测）
+
+| 检查项 | 实测 | 判据 |
+|---|---|---|
+| 生产是否定时**拉取** | **是**：每 10 分钟 `[news-feed] 取回 74–75 条`；台账 `news_feed.json` **200 轮** | `journalctl -u dashboard \| grep news-feed` |
+| 抓取代码是否同源 | **是** | `news_feed.js` md5 `ef2eb244…`、`news_hits.js` `61eef30b…` 两边一致 |
+| agent 工具是否随包 | **是**（`tools/news_agent.js` + `news_agent_run.js` 都在生产上） | `ls /opt/dashboard/tools` |
+| 生产的**语义分析 agent** | **未配置**：`[news-agent] 22:00 队列已备：待分析 68 条 … **未配置 NEWS_AGENT_CMD** … 只准备了队列` | `journalctl -u dashboard \| grep news-agent` |
+| 本机 agent | 8 跑次、最近三次 `exit=0` | `node tools/news_agent_run.js --state` |
+| `ai_news.json` 为何停在 10-04T23:51 | 00:14 之后**每轮命中标的 0** —— **本机同样如此** ⇒ 消息面安静，**不是**缺陷 | `news_feed.json` 的 `rounds[].matchedItems` |
+
+### 二、★ 真正的缺口：**「本机→生产」的推送早就写好了，但没有任何东西调度它**
+
+`scripts/push_news.js`（22.5KB，带 41 项离线测试）就是干这件事的：读本机 `data/ai_news.json` →
+`POST https://lifanjie.cn/api/ai/news`（与 `ai_api.addNews` **逐字同源**的去重键、幂等）→ **推完 GET 复核** →
+写 `data/news_push_log.json`。凭据在 `archive/dev-out/dev-json/_push_cred.json`（`{base,name,pass}`）。
+
+实测它**跑过 7 次，但最后一次是 2026-10-02**，而**没有任何地方会告警**：
+
+```
+node scripts/push_news.js --status
+  → 本机 92 条 · 生产 81 条 · **生产还缺 12 条**（例：301230|2026-10-03|中信建投：AIDD企业…）
+```
+
+⇒ 这正是本仓最忌讳的形态：**一个"不跑也看不出来"的节拍**（与 §六百三十八 那个 timer 空转同类）。
+
+### 三、处置（用户拍板「本机出分析 → 推到生产」）
+
+1. **立刻补齐**：`node scripts/push_news.js` ⇒ **生产 81 → 93 条 · 新增 12 · 幂等跳过 80 · 复核全部指纹都能读回 ✓**（exit 0）。
+   复核：`--status` ⇒ **「生产还缺 0 条 ✓ 已同步」**，最近一次 `2026-10-05T01:38Z`。
+2. **接上调度，而且必须接在"版本化"的地方**：把推送并进 `tools/news_agent_run.js` 的**默认夜间命令**
+   （新增常量 `DEFAULT_CMD`）——
+   `node tools/news_agent_run.js --run --timeout-min=30 && node scripts/push_news.js`
+   ⚠ 为什么不直接改数据根里的 `news_agent_cmd.txt`：`--disable`/`--enable` 会把那个文件**重写成默认值**
+   ⇒ 手改一次会被下一次 enable 循环**悄悄抹掉**。改默认值才活得过开关循环。
+   `&&` 是有意的：**agent 那一跑失败就不推**（当天没有新东西），而失败会如实报出来 —— 不掩盖成"推过了"。
+3. 落盘：`node tools/news_agent_run.js --enable` 走的就是这个默认值（实测写入
+   `… --timeout-min=30 && node scripts/push_news.js`），所以**今晚 22:00 那条定时器会连推一步**。
+
+### 四、为什么**没有**在生产上装 DSH（用户先前选的方案，已查实不可行）
+
+本机 DSH 是 **Windows Electron 应用**：`resources/` 下只有 `app.asar` + `elevate.exe` + `tray.ico` +
+`runtime/cli/bin/dsh.cmd`（**唯一**的 CLI 包装器），**没有任何 `.sh` / 安装器 / Linux runtime**；
+生产（Alibaba Cloud Linux）上 `which dsh` 也确认没有。⇒ 我这边**装不上**，不是"不想做"。
+⚠ 另外那条 agent 以 `danger-full-access + approval:never` 跑（`docs/ai_news_agent.md` §② 明文写了）——
+它要读写整台机器且无审批，装在**公网机器**上是一次需要用户明确知情的安全取舍。
+
+### 五、判据与遗留
+
+- 判据：`node scripts/push_news.js --status`（应「生产还缺 0 条 ✓」）· `--dry`（只看不登录不推）·
+  `node test/test_push_news.js` **41 项** · `node test/test_news_agent.js` **57 项** · `node test/test_news_agent_night.js` **35 项**。
+- ⚠ **"下一次自动推送"要等今晚 22:00 才验得到**（服务在跑：本地服务 02:06 重启后一直 active）。
+  届时判据：`data/news_push_log.json` 多一轮 + 日志里 `[news-agent] … 外部 agent 已执行`。
+- ⚠ 本地与生产**有意不同**：分析在本机（有 DSH）、拉取在生产（自己抓），中间靠这一次 HTTP 推送连起来。
+
+**门禁**：`npm run check` exit 0 · 未 push / 未 reset --hard。

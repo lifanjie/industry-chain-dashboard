@@ -210,11 +210,18 @@ function state(dir) {
 }
 
 /* ---------- 开关（写/删 `<数据根>/news_agent_cmd.txt`）：抽成函数便于单测，CLI 只是包一层 ---------- */
+/* ★ 2026-10-05（用户拍板「本机出分析 → 推到生产」）：**默认的夜间命令是两步 —— 分析 + 推送**。
+ *   为什么并进默认值、而不是让操作员自己往 `news_agent_cmd.txt` 里加：`--disable`/`--enable` 会把那个文件
+ *   **重写成这里的默认值** ⇒ 加在文件里的一次改动会被下一次 enable 循环悄悄抹掉，而"没推"在界面上看不出来
+ *   （实测：2026-10-02 之后 7 轮推送一次都没跑，生产比本机少 12 条，没有任何地方报）。
+ *   `&&` 是有意的：agent 那一跑失败就**不推**（当天没有新东西），而失败会如实报出来（不掩盖成"推过了"）。
+ *   推送本身是幂等 upsert（去重键与 `ai_api.addNews` 逐字同源），重跑安全；判据 `node scripts/push_news.js --status`。 */
+const DEFAULT_CMD = "node tools/news_agent_run.js --run --timeout-min=30 && node scripts/push_news.js";
 function setCmd(dir, opts) {
   const o = opts || {};
   const p = path.join(dir || DATA, CMD_FILE);
   if (o.off) { try { fs.unlinkSync(p); } catch (e) { } return { path: p, on: false }; }
-  const cmd = String(o.cmd || "").trim() || "node tools/news_agent_run.js --run --timeout-min=30";
+  const cmd = String(o.cmd || "").trim() || DEFAULT_CMD;
   fs.writeFileSync(p, cmd + "\n");
   return { path: p, on: true, cmd: cmd };
 }
@@ -232,7 +239,8 @@ if (require.main === module) {
      * 为什么要这条命令：服务不会带着我们临时 export 的环境变量重启，而"夜里自动分析"必须能持久开关。 */
     if (HAS("--enable") || HAS("--disable")) {
       const tm = val("--timeout-min", "") || "30";
-      const r = setCmd(DATA, { off: HAS("--disable"), cmd: val("--enable", "") || ("node tools/news_agent_run.js --run --timeout-min=" + tm) });
+      const r = setCmd(DATA, { off: HAS("--disable"), cmd: val("--enable", "") ||
+        ("node tools/news_agent_run.js --run --timeout-min=" + tm + " && node scripts/push_news.js") });
       if (!r.on) console.log("[news-agent-run] 已**关**：删除 " + r.path + "（22:00 那条定时器回到「只准备队列」）");
       else {
         console.log("[news-agent-run] 已**开**：22:00 那条定时器会执行 `" + r.cmd + "`（写入 " + r.path + "）");
