@@ -19,7 +19,7 @@
 > · [docs/roadmap/2026-Q3-10.md](2026-Q3-10.md) —— 56 节（§四百四十八 → §五百零三），1781 行
 > · [docs/roadmap/2026-Q4.md](2026-Q4.md) —— 78 节（§五百零四 → §五百七十七），2450 行
 > · [docs/roadmap/2026-Q4-2.md](2026-Q4-2.md) —— 49 节（§五百七十八 → §§六百二十六 转向看板本身：**首次真跑浏览器套件**，40 过 1 败（2026-10-04）），2492 行
-> · [docs/roadmap/2026-Q4-3.md](2026-Q4-3.md) —— 10 节（§§六百二十七 那条浏览器失败的定性：**判据的假设太窄**，修正后 41/41 全过（2026-10-04） → §【处置】2026-10-04 · 服务侧拆分已上线生效；但 **`picks` 在 8GB 上仍跑不完**（11 轮定标）），602 行
+> · [docs/roadmap/2026-Q4-3.md](2026-Q4-3.md) —— 14 节（§§六百二十七 那条浏览器失败的定性：**判据的假设太窄**，修正后 41/41 全过（2026-10-04） → §【处置】2026-10-04 · 把 `picks` 挪出常驻服务：`CHAIN_SKIP` + 独立 timer（**代码侧**）），773 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -30,6 +30,30 @@
 **`docs/dashboard_review.md` 的 P0/P1 大部分已闭环。剩余缺口集中在四块：决策闭环、数据一致性、资金流纵深、运维可靠性。**
 
 本轮目标：把看板从"信息齐全的盘面"推进到**"可回溯、可验证、会主动提醒"的决策台"**。
+
+---
+
+## 【设计】2026-10-06 · 盘前/盘中/盘后六个标记的定时执行方案（**纯文档，零代码改动**）
+
+用户点名要"三个时段都更新六个标记"。本轮**只设计、不动代码**（改调度属系统级行为，不擅自做）：交付
+`docs/定时执行方案.md` —— 现状/缺口全部带实测数字 + 判据命令，6 项改动逐项给「最小改法/成本/判据/回滚」。
+
+**现状（实测）**：L0 只有 `dsh-dashboard`（5 分钟看门狗）与 `dsh-loop`（周一~五 15:40）两个 dsh 计划任务，
+而 `deploy/news_push_task.ps1` **写了但没注册**（`schtasks /Query /TN dsh-news-push` → 找不到文件）。
+L1 = `boot_timers.js` 的节拍（表里 10 行）；L2 = 收盘链 13 步里 **9 步要 ≥15:05**、4 步无窗口（日志实证「成功 4 / 跳过 9 / 8.3s」）。
+
+**三条真缺口（各带实测）**：① 盘前（06:00–09:25）**一行相关代码都没有** —— `git grep -nE "9 \* 60 \+ 2" -- src/`
+4 处命中全是"不要做"的守卫 ⇒ 集合竞价从没被采集；② 盘中四块只刷 **11:30–13:00** 一槽，而一次重算只要
+**0.7s / 365MB 且零上游**（`buildCtx 500ms + runToday/leftside 213ms`）⇒ 成本不是理由；③ 晚发布上游被 15:05
+**锁死**：`sentiment/` 12 份存档的 `margin.date` **全部**早于归档日（0930→09-29，次日→09-30 反证只是没发布）。
+
+**方案**：6 项改动（早窗作战单二跑 / 08:35 消息面推生产 / 09:15–09:25 竞价快照 / 盘中每 30 分钟四块重算 /
+21:00–21:40 晚窗补 `events+sectors+sentiment`），全落在既有三层、不动 `data/`、不开闸；另列 6 条**明确不做**
+（含"筹码盘中不更新"的物理理由、"晚窗不许重算 picks/leftside"的可回放性理由）。⑥ 另有**零代码运维档**
+（CLI 早有 `--refetch`，`close_chain.js:260/272`）；⚠ 顺带实测到：① **不能用裸 CLI 跑**（`node src/core/night_core.js`
+不注入抓取器 ⇒ 实测 `regime unknown` + `未注入 usFetch`，却照出 10+10 只 ⇒ 会盖掉夜窗那份好的）。等拍板（§7）。
+
+**门禁**：`npm run check` exit 0（本轮无代码改动）。
 
 ---
 
@@ -1295,202 +1319,5 @@ desk --width=1920   ⇒ w=1920 h=1080   ← 对
 `（**移动语境**：移动 UA + DPR3 + 触控）`），并把这条写进 `scrollMetrics` 的源码注。
 
 **门禁**：`npm run check` **exit 0** · 约束门 ✓ · 探针在两种语境下都自证（`desk@1920` ✓ / `mobile@390` ✓）。
-
----
-
-## 【发布】2026-10-04 · **首次把本会话的修复发布到阿里云生产环境**（用户授权）
-
-### 一、目标与凭据（**只读核实后才动手**）
-
-- 目标：**`47.116.72.228`**（`Alibaba Cloud Linux 3`，主机名 `iZuf6ev6e814cg6n9p9yncZ`），`ssh` 密钥可登录；
-- ⚠ `known_hosts` 里另一台 **`43.142.51.236` 主机密钥已变**（`REMOTE HOST IDENTIFICATION HAS CHANGED`）
-  ⇒ **我没有绕过这个警告、也没有碰它**；
-- 上线入口：`https://lifanjie.cn/`（nginx **active** 反代 → 127.0.0.1:8008）。
-
-### 二、发布过程（备份 → 发布 → 验证，每步留实测输出）
-
-1. 本地门：工作区干净（`c3b0b09`）· `pack_deploy --check` ✓ · 重打 `dist/dashboard-deploy.zip`（13.17 MB）；
-2. `sha256 = cc7b1888…2d053` ⇒ scp 上传 ⇒ **远端校验逐字符一致**；
-3. 停旧进程（PID 98687，`/ ⇒ 302` 基线存档）⇒ **全量备份 45M**：`/opt/dashboard-backup-20261004-181740`；
-4. `unzip -o` **原地覆盖**（包的 `data/` 已排除 ⇒ **绝不动运行期数据**）：`server.js`/`src/**`/`public/**` 全部 **18:15**；
-5. 重启既有服务 ⇒ **active + enabled**、新 PID **102056**、监听 8008、本机 `/ ⇒ 302`、`/api/health 匿名 ⇒ 401`；
-6. 外网：`https://lifanjie.cn/` **200** · `/sw.js` **200** · `/icons/icon-192.png` **200** · `/mobile.html` **200**；
-   **外网 `sw.js` 的 `CACHE` 读出来是 `dsh-shell-v99`**（= 本地）⇒ **前端确实换新了**（双证据）；
-7. 包名规范化（旧包留证为 `.old-20261002`）、`nginx` 与 `dashboard` 均 **enabled**。
-
-### 三、★ 一次**我自己的观测错误**（差点改坏生产，必须记）
-
-我最初查 `dsh-dashboard.service`（**我猜的名字**）不存在、且进程 `PPID=1` ⇒ 判定"**没有守护、重启机器就没了**"，
-于是**新建了一个 `dsh-dashboard.service`** ⇒ 它与既有服务**抢 8008** ⇒ **崩溃循环**（`status=1`）。
-
-**真相**：线上**一直有** systemd 守护，单元名是 **`dashboard.service`**
-（`ExecStart=/usr/local/bin/node /opt/dashboard/server.js 8008`、`Restart=always`、`enabled`）；
-**systemd 服务的主进程本来就以 `PPID=1` 呈现** —— 我把"正常现象"读成了"没守护"。
-⇒ 立即 `stop/disable/rm` 掉我加的重复单元（已验证单元文件不存在、服务列表只剩 `dashboard.service`），
-并用**既有的** `dashboard.service` 完成发布。**教训**：查守护要按"**service 列表**"查（`systemctl list-units`），
-不能按**猜的单元名**查、更不能把 `PPID=1` 当证据。
-
-### 四、顺带查清的两件"看着像故障、实际不是"
-
-- **`/dashboard.css` 匿名 401**：`auth_core.PUBLIC` 白名单只收登录页所需（`/auth.css`、`/pw_policy.js`、
-  `/auth_app.js`、`/event_delegate.js`、`/sw.js`、`/manifest.webmanifest`、`/favicon.ico` + **`/icons/` 整段**）
-  ⇒ 看板资源**要求登录是有意设计**。我一度说"新访客会拿到没样式的登录页"，**撤回**；
-- ⇒ 也顺带证明**favicon 那条修复在外网真生效**：三页现在声明 `/icons/icon-192.png`，而 `/icons/` **在白名单里、匿名 200**。
-
-### 五、报告的两点
-
-- 机器 **1.8G 物理内存**，而 `dashboard.service` 的 `ExecStart` **不带**堆上限（`systemctl show` 里那串
-  `--max-old-space-size=8192` 是**运行态残留**，单元文件里没有）⇒ 若按运行态理解成"8192 堆"，对 1.8G 机器是**误导性配置**。
-  ⚠ **我没有改它**（1.8G 上任何堆上限都偏大；要不要加一条 `--max-old-space-size=512` 属你们的决策）；
-- 旧包与旧目录都留证（`/opt/dashboard-deploy.zip.old-20261002`、`/opt/dashboard-backup-20261004-181740`），
-  回滚 = 恢复备份目录 + `systemctl restart dashboard`。
-
-**门禁**：本地 `npm run check` **exit 0** · 线上外网 4 条 URL **全 200** · 线上 `CACHE` = 本地 `dsh-shell-v99`。
-
----
-
-## 【发布·续】2026-10-04 · 发布**收尾时连撞三处门禁**，其中一处是**真缺陷**（棘轮写到上限就失效）
-
-发布完成后照规矩跑 `npm run check`，红了。**三处，逐个查清**：
-
-### 一、`AGENTS.md` 的工作树数字漂了（**真漂移，我造成的**）
-
-`约束门 ⓐ` 报：写 **166 MB**，实测 **176 MB**（超容差 ±2）。根因是**我在本地重打了部署包**
-（`dist/dashboard-deploy.zip` 13.17 MB）⇒ 工作树变大。⇒ 量准后对齐实测
-（`node scripts/ws_size.js` ⇒ **1029 个文件 / 176.24 MB**）：`1021→1029`、`166→176`。
-
-### 二、★ **v100 让三条断言静默失效**（真缺陷：棘轮写到上限）
-
-`AGENTS.md` 在 SHELL 里 ⇒ 升 CACHE 到 **v100** ⇒ 立刻红了三条：
-
-```
-test_cyq.js:561     /dsh-shell-v(2[3-9]|[3-9][0-9])/     ← 只认 23–99
-test_futures.js:317 /dsh-shell-v(1[7-9]|[2-9][0-9])/     ← 只认 17–99
-test_picks.js:1055  /dsh-shell-v(1[8-9]|[2-9][0-9])/     ← 只认 18–99
-```
-
-**v100 直接漏出去** ⇒ 这三条"必须 bump"的守卫**在 v99 之后就不再守任何东西**了。已修成
-`\d{3,}` 明确接住三位数（二位段保留原带宽），并**验了反空转**（`dsh-shell-v3` 仍不误过）。
-
-### 三、行数棘轮拦住了我（**正确行为**）
-
-我给 `test_futures.js` / `test_picks.js` 各加了 3 行注释 ⇒ `+6 > 容差 5` ⇒ 被拒。
-⇒ 压到 1 行仍超 1 行 ⇒ **彻底撤掉那两处注释**，把理由留在本节（`test_cyq.js` 有 6 行余量，注释保留）。
-
-### 四、收尾状态
-
-- 本地：`npm run check` **exit 0**（`test_cyq` **198 项** / `test_futures` **113 项** 全过、lint 6 条全绿）；
-- 线上：`dashboard.service` **active + enabled**、外网 4 条 URL **全 200**、`CACHE` = **`dsh-shell-v99`**
-  （⚠ 与本地的 v100 **只差 `AGENTS.md` 一个文档壳文件**，不影响功能；要完全一致得再发一次包）。
-
-**门禁**：本地 **exit 0**；线上外网 **全 200**。
-
----
-
-## 【事故】2026-10-04 · 发布后线上 **OOM 崩溃循环**（每 ~3 分钟重启一次）—— 已止血
-
-### 一、现象（发布后 ~25 分钟）
-
-```
-systemctl show dashboard.service → NRestarts=11、当前进程只跑了 2 分 13 秒
-ps: RSS = 1,219,848 KB ≈ 1.19 GB（机器总共 1870 MB）
-curl 127.0.0.1:8008/ ⇒ HTTP 000（连不上）
-dmesg: Out of memory: Killed process <pid> (node) anon-rss:1509816kB
-```
-
-### 二、根因链（**三层，我逐个查清**）
-
-1. **表面**：`ExecStart` 带 `--max-old-space-size=8192` ⇒ 在 1870MB / **无 swap** 的机器上**等于不设限**
-   ⇒ 进程涨到 ~1.5GB anon-rss 被内核 OOM killer 干掉 ⇒ `Restart=always` 每 ~3 分钟重来；
-2. **关键**：我按用户批准改了 `/etc/systemd/system/dashboard.service` 的 `ExecStart` ⇒ **改了完全无效**
-   —— 真正生效的是 drop-in **`/etc/systemd/system/dashboard.service.d/override.conf`**（9-25 建、107 字节），
-   它用 systemd 的"**清空赋值**"技巧 `ExecStart=` 后重设 ⇒ **drop-in 覆盖主单元**。
-   判据：`systemctl cat dashboard.service`（**只有它会列出 drop-in**）+ `/proc/<pid>/cmdline`；
-3. **本质（服务自己打印的）**：
-   `[server] ⚠ 堆上限 1404MB < 建议 3072MB：picks 一步实测峰值约 2.5–2.9GB，再小的堆下会 OOM 且整个进程退出`
-   ⇒ **本机物理上很紧**（1870MB + 1GB swap ≈ 2.87GB vs picks 峰值 1.8–2.9GB）。
-
-### 三、处置（按用户选择：降堆上限 + 加 1GB swap）
-
-- **加 swap**：`fallocate -l 1G /swapfile` → `chmod 600` → `mkswap` → `swapon` → **入 `/etc/fstab`**（重启后仍在）；
-- **改对地方**：改 drop-in（保留 drop-in 机制，只改参数）为
-  `ExecStart=/usr/local/bin/node --expose-gc --max-old-space-size=1380 /opt/dashboard/server.js 8008`
-  ⇒ `daemon-reload` + `restart`；
-- **留证**：`dashboard.service.bak-20261004-185145`、`override.conf.bak-20261004-185251`。
-
-### 四、验证（实测）
-
-```
-systemctl show → ExecStart={ ... --expose-gc --max-old-space-size=1380 ... }   ✓ 参数真的进去了
-/proc/102799/cmdline → 同样                          ✓ 最硬口径
-NRestarts=0 · is-active=active · curl / ⇒ 302 ×3      ✓
-链正常推进：[1/13] character OK → [2/13] bars OK 53.9s → [3/13] index SKIPPED
-RSS 170–317MB 波动正常 · 无新 OOM · swap 0 使用       ✓
-```
-
-### 五、报告：**这台机器对 picks 那一步仍然偏紧**
-
-`picks` 峰值 1.8–2.9GB，而本机 1870MB + 1GB swap ≈ 2.87GB ⇒ **收盘链跑到 picks 时仍有 OOM 风险**。
-服务建议 `--max-old-space-size=4096`（**比本机物理内存还大**，在 1.87G 的机器上做不到）。
-⇒ 真正的解法是**升级实例规格**（或把 picks 挪出服务进程），**这不是我能靠改参数解决的**。
-⚠ 我**没有**擅自做这件事。
-
-**门禁**：本地 `npm run check` **exit 0** · 线上 `NRestarts=0` · 外网 200。
-
----
-
-## 【处置】2026-10-04 · 把 `picks` 挪出常驻服务：`CHAIN_SKIP` + 独立 timer（**代码侧**）
-
-### 一、为什么必须挪（4GB 上两次实测）
-
-- `picks` 峰值 **3.2GB**（池子 975 只）；4GB 机器实际可用 **3.5GB**，减去服务(155–240MB)+OS
-  ⇒ 只给得出约 **3.1GB** ⇒ **差 100–200MB**；
-- 作链内步骤：**`SIGKILL(137)`**；作**独立进程**：**不被杀，但 9 分钟仍不结束**（`available` 长期 48–88MB、swap 用 1.5GB）
-  ⇒ 从"崩溃"变成"长时间颠簸"。
-
-### 二、代码侧改动（全部可回滚）
-
-- **新增 `src/server/chain_skip.js`**（叶子，唯一实现）：读 `CHAIN_SKIP`（逗号分隔 key），
-  **未知 key 一律抛错**（拒绝静默忽略 —— 写错等于没跳，正是要避免的那件事）；
-- **`close_chain.js` 接线**（⚠ 长度棘轮 **288/288 余量 0** ⇒ 按纪律**净增 0 行**：
-  新增 1 行 require，用原有的 `--skip` 那行改成 `…concat(ChainSkip.envSkip(KEYS))` 抵账）；
-- **`tools/pack_deploy.js`**：把 `src/server/chain_skip.js` 登记进 `BACKEND`
-  （不登记则 `test_dashboard` 的打包器判据红 ——"后端依赖未登记项"）；
-- **新增 `test/test_chain_skip.js`（5 项）** + 登记进 `check` / `test:all` / `deploy/ci.sh`；判据：
-  ① 前提 13 步 ② 不设 ⇒ 13 步 ③ `=picks,leftside` ⇒ 11 步且两步被剔除 ④ **反例：未知 key 必须抛错** ⑤ 防回归：`--skip=alerts` 仍生效；
-- `AGENTS.md`：src 模块 **130 → 131**（字节数不变，未超 65200 上限）。
-
-### 三、部署侧文件（写进仓留证）
-
-- `deploy/dsh-picks.service`：oneshot，`WorkingDirectory=/opt/dashboard`、
-  `ExecStart=… node --expose-gc --max-old-space-size=4096 src/server/close_chain.js --only=picks,leftside`、
-  `TimeoutStartSec=1200`、`Restart=no`（重试只会叠加内存压力）；
-- `deploy/dsh-picks.timer`：`OnCalendar=*-*-* 03:10:00`、`Persistent=true`、`AccuracySec=1min`。
-  ⚠ **放在 03:10 是有意取舍**（不是遗漏）：那几分钟整机可用内存只剩几十 MB ⇒ 不宜压在有人访问的时段；
-  该时点当天数据已齐、且 `close_chain` 每步幂等。
-
-**门禁**：`npm run check` **exit 0**（`test_chain_skip` 5 项 · `test_dashboard` 542 项全过）。
-
----
-
-## 【设计】2026-10-06 · 盘前/盘中/盘后六个标记的定时执行方案（**纯文档，零代码改动**）
-
-用户点名要"三个时段都更新六个标记"。本轮**只设计、不动代码**（改调度属系统级行为，不擅自做）：交付
-`docs/定时执行方案.md`，现状与缺口全部带实测数字 + 判据命令，改动逐项给「最小改法 / 成本 / 判据 / 回滚」。
-
-**现状（实测）**：L0 只有 `dsh-dashboard`（5 分钟看门狗）与 `dsh-loop`（周一~五 15:40）两个 dsh 计划任务，
-而 `deploy/news_push_task.ps1` **写了但没注册**（`schtasks /Query /TN dsh-news-push` → 找不到文件）。
-L1 = `boot_timers.js` 的 10 条节拍；L2 = 收盘链 13 步里 **9 步要 ≥15:05**、4 步无窗口（日志实证「成功 4 / 跳过 9 / 8.3s」）。
-
-**三条真缺口（各带实测）**：① 盘前（06:00–09:25）**一行相关代码都没有** —— `git grep -nE "9 \* 60 \+ 2" -- src/`
-4 处命中全是"不要做"的守卫 ⇒ 集合竞价从没被采集；② 盘中四块只刷 **11:30–13:00** 一槽，而一次重算只要
-**0.7s / 365MB 且零上游**（`buildCtx 500ms + runToday/leftside 213ms`）⇒ 成本不是理由；③ 晚发布上游被 15:05
-**锁死**：`sentiment/` 12 份存档的 `margin.date` **全部**早于归档日（0930→09-29，次日→09-30 反证只是没发布）。
-
-**方案**：6 项改动（早窗作战单二跑 / 08:35 消息面推生产 / 09:15–09:25 竞价快照 / 盘中每 30 分钟四块重算 /
-21:00–21:40 晚窗补 `events+sectors+sentiment`），全落在既有三层、不动 `data/`、不开闸；另列 6 条**明确不做**
-（含"筹码盘中不更新"的物理理由、"晚窗不许重算 picks/leftside"的可回放性理由）。等拍板（文档 §7）。
-
-**门禁**：`npm run check` exit 0（本轮无代码改动）。
 
 ---
