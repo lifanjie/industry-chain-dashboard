@@ -195,7 +195,11 @@ function eventRowsHtml(code) {
       (x.mv != null ? (x.mv / 10000).toFixed(1) + " 亿" : "—") + "（占流通 " + (x.rt != null ? x.rt.toFixed(2) + "%" : "—") + "）" + (x.t ? " · " + esc(x.t) : ""), "warnc")).join("");
   }
   if (e.cb) {
-    h += e.cb.map(x => row((x.done ? "已披露 " : "预约披露 ") + (x.rd || "").slice(5),
+    /* ★ 2026-10-05（用户点名「业绩的事件催化文字内容有重叠」）：`已披露 …` 行与上方业绩块的
+     *   **「中报公告日」是同一件事**（实测 **972/974** 只票两处同日，如 300002 两处都是 2026-08-28）⇒ 同一面板里印两遍。
+     *   这里只跳过**日期完全重复**的那一条；未完成的「预约披露」（未来事件）与日期不同的披露照旧 ⇒ 不重复也不丢信息。 */
+    const nd = (typeof FIN !== "undefined" && FIN[code]) ? FIN[code].nd : null;
+    h += e.cb.filter(x => !(x.done && nd && x.d === nd)).map(x => row((x.done ? "已披露 " : "预约披露 ") + (x.rd || "").slice(5),
       x.d + (x.done ? "（已完成）" : ""), x.done ? "" : "warnc")).join("");
   }
   if (e.yg && e.yg.length) {

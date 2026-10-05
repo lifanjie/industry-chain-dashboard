@@ -321,10 +321,11 @@ function levelTd(code, kind) {
   const a = (arr || [])[0];
   if (!a) return '<td class="flat" title="' + (kind === "支撑" ? "现价下方" : "现价上方") +
     '一段没有筹码峰（筹码稀薄区）⇒ 这一侧给不出筹码意义上的位">—</td>';
-  const alt = (arr[1] ? "；第二道 " + fmt(arr[1].price, 2) + "（" + levelPct(arr[1].dist) + "%）" : "（只判读到这一道）");
+  const alt = (arr[1] ? "；第二道 " + fmt(arr[1].price, 2) + "（" + levelPct(arr[1].dist) + "）" : "（只判读到这一道）");
   const src = (a.rel == null) ? "回退位（该侧无峰 ⇒ 退回 90% 成本区间那条边）" : ("筹码峰厚 " + Math.round(a.rel * 100) + "%");
+  /* ★ 2026-10-05：`levelPct()` **自带 %** ⇒ 调用处不许再补一个（补了界面就是 `-6.98%%`，实测两处）。 */
   return '<td class="num ' + (kind === "压力" ? "down" : "up") + '" title="' + esc(kind + "位：" + fmt(a.price, 2) +
-    "，距现价 " + levelPct(a.dist) + "%；" + src + alt + "。口径：该价位上堆着多少筹码（150 桶分布递推），描述性") + '">' +
+    "，距现价 " + levelPct(a.dist) + "；" + src + alt + "。口径：该价位上堆着多少筹码（150 桶分布递推），描述性") + '">' +
     fmt(a.price, 2) + '<span style="color:var(--sub);font-size:calc(10px * var(--fs));"> ' + levelPct(a.dist) + "</span></td>";
 }
 /* 一行一句话（徽章/摘要用）：支撑 x.xx（−n.n%）·压力 y.yy（+m.m%） */
@@ -333,8 +334,8 @@ function cyqLevelsBrief(code, price) {
   if (!L) return "";
   const s = L.support && L.support[0], r = L.resistance && L.resistance[0];
   if (!s && !r) return "";
-  return (s ? "🛡支撑 " + fmt(s.price, 2) + "（" + levelPct(s.dist) + "%）" : "🛡支撑 —") +
-    "　" + (r ? "🔺压力 " + fmt(r.price, 2) + "（" + levelPct(r.dist) + "%）" : "🔺压力 —");
+  return (s ? "🛡支撑 " + fmt(s.price, 2) + "（" + levelPct(s.dist) + "）" : "🛡支撑 —") +
+    "　" + (r ? "🔺压力 " + fmt(r.price, 2) + "（" + levelPct(r.dist) + "）" : "🔺压力 —");
 }
 /* 完整一块：第一/第二道 + 关键价位表（给出处，不写死数字） */
 function cyqLevelsHtml(code, price) {
@@ -343,7 +344,7 @@ function cyqLevelsHtml(code, price) {
   const one = (p, i, label) => {
     const rel = (p.rel == null) ? '<span class="flat">回退位</span>' : ("峰厚 " + Math.round(p.rel * 100) + "%");
     return '<div class="frow"><span>' + label + " " + (i + 1) + "</span><b class=\"" +
-      (p.kind === "压力" ? "down" : "up") + '">' + fmt(p.price, 2) + "（距现价 " + levelPct(p.dist) + "%）</b></div>" +
+      (p.kind === "压力" ? "down" : "up") + '">' + fmt(p.price, 2) + "（距现价 " + levelPct(p.dist) + "）</b></div>" +
       '<div class="fnote" style="background:transparent;margin:-2px 0 6px;">' + rel +
       (p.merged > 1 ? "，同价附近 " + p.merged + " 个桶已合并" : "") + "</div>";
   };
@@ -421,14 +422,15 @@ function cyqHistSvg(code, opts) {
   if (!h || !h.r) return "";
   const r = String(h.r).split(",").map(Number);
   if (r.length < 10 || !(h.hi > h.lo)) return "";
-  const W = 360, H = 132, padL = 6, padR = 6, padT = 16, padB = 22;
-  const plotW = W - padL - padR, plotH = H - padT - padB;
-  const step = (h.hi - h.lo) / 149;
-  const priceOf = j => h.lo + step * (3 * j + 1);          /* 第 j 个显示桶（合并了原 3 桶）的中心价 */
+  /* ★ 2026-10-05（用户点名「图形太拥挤」）：图内**只留线** + 两处结构上不可能重叠的文字
+   *   （轴下一行 🛡/🔺 图例按序排布；峰位线顶端编号 —— 两峰判据保证隔 ≥4 桶 > 数字宽 5 单位）。
+   *   实测修前 7 对标注重叠（现价×成本、峰1×🛡×🔺、底部×轴标题）；现价/成本/轴区间搬去 caption。 */
+  const W = 360, H = 140, padL = 6, padR = 6, padT = 10, padB = 22;
+  const plotW = W - padL - padR, plotH = H - padT - padB, axisY = padT + plotH;
+  const priceOf = j => h.lo + (h.hi - h.lo) / 149 * (3 * j + 1);   /* 第 j 个显示桶（合并了原 3 桶）的中心价 */
   const xOf = p => padL + (p - h.lo) / (h.hi - h.lo) * plotW;
-  const bw = plotW / r.length;
+  const bw = plotW / r.length, maxR = Math.max.apply(null, r) || 1;
   const cur = (opts && opts.price != null && opts.price > 0) ? opts.price : cyqPriceOf(code);
-  const maxR = Math.max.apply(null, r) || 1;
   let bars = "";
   for (let j = 0; j < r.length; j++) {
     const p = priceOf(j), bh = Math.max(1, r[j] / maxR * plotH);
@@ -443,41 +445,41 @@ function cyqHistSvg(code, opts) {
     const x1 = Math.max(padL, xOf(x.l90)), x2 = Math.min(W - padR, xOf(x.h90));
     if (x2 > x1) band = `<rect x="${x1.toFixed(1)}" y="${padT}" width="${(x2 - x1).toFixed(1)}" height="${plotH}" fill="rgba(88,166,255,.07)"/>`;
   }
-  const mark = (p, color, dash, label, above) => {
+  const mark = (p, color, dash, tag) => {
     if (p == null || !(p > 0) || p < h.lo || p > h.hi) return "";
-    const px = xOf(p);
-    return `<line x1="${px.toFixed(1)}" y1="${padT - 4}" x2="${px.toFixed(1)}" y2="${padT + plotH}" style="stroke:${color}" stroke-width="1.4"${dash ? ' stroke-dasharray="3,2"' : ""}/>` +
-      (label ? `<text x="${Math.min(W - 30, Math.max(2, px - 14)).toFixed(0)}" y="${above ? padT - 6 : padT + plotH + 12}" style="fill:${color}" font-size="9">${label}</text>` : "");
+    const px = xOf(p).toFixed(1), ln = `<line x1="${px}" y1="${padT - 3}" x2="${px}" y2="${axisY}" style="stroke:${color}" stroke-width="1.4"${dash ? ' stroke-dasharray="3,2"' : ""}/>`;
+    return ln + (tag ? `<text x="${px}" y="${padT + 7}" style="fill:${color}" font-size="8" text-anchor="middle">${tag}</text>` : "");
   };
-  const acLine = mark(x ? x.ac : null, "rgba(210,153,34,.95)", true, x && x.ac != null ? "成本" + fmt(x.ac, 2) : "", true);
-  const curLine = mark(cur, "var(--txt)", false, cur != null ? "现价" + fmt(cur, 2) : "", true);
-  /* ★ 2026-10-05：**压力位 / 支撑位**画成两条虚线（🛡 绿=支撑、🔺 红=压力，各取第一道）。
-   *   数值来自 `cyq_core.chipLevels`（与数值块、分析块**同一份判读**）⇒ 图上位置与文字里的价位一致。 */
+  const AMBER = "rgba(210,153,34,.95)", GREEN = "rgba(46,160,67,.95)", RED = "rgba(248,81,73,.95)";
+  /* ★ 2026-10-05：**压力位 / 支撑位**各取第一道（数值来自 `cyq_core.chipLevels`，
+   *   与数值块、分析块**同一份判读**）⇒ 图上位置与文字里的价位一致；
+   *   峰位线由生成器下发（判据在 `cyq_core.analyzePeaks`，前端只画不算）。 */
   const lv = cyqLevelsOf(code, cur);
-  const supLine = (lv && lv.support && lv.support[0]) ? mark(lv.support[0].price, "rgba(46,160,67,.95)", true, "🛡支撑", false) : "";
-  const resLine = (lv && lv.resistance && lv.resistance[0]) ? mark(lv.resistance[0].price, "rgba(248,81,73,.95)", true, "🔺压力", false) : "";
-  /* ★ P1：多个筹码峰各画一条细虚线并编号 —— 双峰票靠它才看得出"两个峰在哪"。
-   *   `p` 由生成器算好下发（判据在 cyq_core.analyzePeaks，前端只画不算），没有就不画。 */
-  const pkLines = ((h.p && h.p.peaks) || []).map((q, i) =>
-    mark(priceOf(q.i), "rgba(210,153,34,.5)", true, "峰" + (i + 1), false)).join("");
-  const lo = `<text x="${padL}" y="${H - 4}" style="fill:var(--sub);" font-size="9">${fmt(h.lo, 2)}</text>`;
-  const hi = `<text x="${W - padR}" y="${H - 4}" style="fill:var(--sub);" font-size="9" text-anchor="end">${fmt(h.hi, 2)}</text>`;
-  const lab = `<text x="${(padL + W - padR) / 2}" y="${H - 4}" style="fill:var(--sub);" font-size="9" text-anchor="middle">成本（元）· 柱高＝筹码相对量（按本股峰值归一）</text>`;
-  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;max-height:150px;display:block;">` +
-    `<line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" style="stroke:var(--line);"/>` +
-    band + bars + pkLines + acLine + curLine + supLine + resLine + lo + hi + lab + `</svg>`;
+  const supLine = (lv && lv.support && lv.support[0]) ? mark(lv.support[0].price, GREEN, true, "") : "";
+  const resLine = (lv && lv.resistance && lv.resistance[0]) ? mark(lv.resistance[0].price, RED, true, "") : "";
+  const peaks = ((h.p && h.p.peaks) || []).slice(0, 3);
+  /* 轴下一行图例：**顺序排布** ⇒ 结构上不可能重叠；绿/红虚线与线形一一对应 */
+  const lgd = (x0, c, t) => `<line x1="${x0}" y1="${axisY + 9}" x2="${x0 + 10}" y2="${axisY + 9}" style="stroke:${c}" stroke-width="1.6" stroke-dasharray="3,2"/><text x="${x0 + 13}" y="${axisY + 12}" style="fill:${c}" font-size="9">${t}</text>`;
+  const t1 = "🛡支撑" + (lv && lv.support && lv.support[0] ? fmt(lv.support[0].price, 2) : "—");
+  const t2 = "🔺压力" + (lv && lv.resistance && lv.resistance[0] ? fmt(lv.resistance[0].price, 2) : "—");
+  const lg = lgd(padL, GREEN, t1) + lgd(padL + 17 + t1.length * 9, RED, t2);
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;">` +
+    `<line x1="${padL}" y1="${axisY}" x2="${W - padR}" y2="${axisY}" style="stroke:var(--line);"/>` +
+    band + bars +
+    mark(x ? x.ac : null, AMBER, true, "") + mark(cur, "var(--txt)", false, "") +
+    supLine + resLine +
+    peaks.map((q, i) => mark(priceOf(q.i), "rgba(210,153,34,.5)", true, String(i + 1))).join("") +
+    lg + `</svg>`;
 }
-function cyqHistCaption(code) {
+function cyqHistCaption(code, price) {
   const h = cyqHistOf(code), x = cyqOf(code);
   if (!h || !x) return "";
   const r = String(h.r).split(",").map(Number);
   let mi = 0; r.forEach((v, i) => { if (v > r[mi]) mi = i; });
-  const step = (h.hi - h.lo) / 149;
-  const priceOf = j => h.lo + step * (3 * j + 1);
-  const showPeak = priceOf(mi);
+  const priceOf = j => h.lo + (h.hi - h.lo) / 149 * (3 * j + 1);
+  const showPeak = priceOf(mi), px = (price != null && price > 0) ? price : cyqPriceOf(code);
   const above = (x.w != null) ? (100 - x.w) : null;
-  /* ★ P1：形态（单峰/双峰/多峰 × 密集/发散）+ 每个峰的价格。
-   *   文案的"单峰密集/双峰"来自数据包 `p`（`cyq_core.analyzePeaks` 的判据），前端不自己判。 */
+  /* ★ P1：形态（单峰/双峰/多峰 × 密集/发散）+ 每个峰的价格 —— 判据来自数据包 `p`（cyq_core.analyzePeaks），前端不自己判。 */
   const p = h.p || null;
   let shape = "";
   if (p && p.shape) {
@@ -486,7 +488,9 @@ function cyqHistCaption(code) {
     shape = txt + (p.dense ? "密集" : "发散") + "（" + (p.peaks || []).length + " 个峰：" + ps + "）" +
       (p.shape === "double" && p.valley != null ? "，两峰间谷深 " + fmt((1 - p.valley) * 100, 0) + "%" : "") + "｜";
   }
-  return shape + "峰值桶 " + fmt(showPeak, 2) + "（150 桶口径的峰 " + fmt(x.pk, 2) + "）" +
+  /* ★ 2026-10-05：图上那几条线/柱的数值都写在这里（图内只留线 ⇒ 不会互相压字；本行是 `.fnote`，会自动折行）。 */
+  return "成本轴（元）" + fmt(h.lo, 2) + "~" + fmt(h.hi, 2) + "｜" + shape + "峰值桶 " + fmt(showPeak, 2) + "（150 桶口径的峰 " + fmt(x.pk, 2) + "）" +
+    "｜现价" + fmt(px, 2) + "（白实线）· 成本" + fmt(x.ac, 2) + "（琥珀虚线，峰位线顶端有编号）" +
     (above != null ? "｜现价上方（套牢盘）约 " + fmt(above, 1) + "%" : "") +
     "｜⚠ 柱高按本股峰值归一，只能看形状、不能跨股比绝对量";
 }
@@ -540,7 +544,7 @@ function cyqDetailRows(code) {
     /* ⚠ 把 `price` 显式传进去：图上的现价线/两条位线必须与上面文字里的现价**同一个值**
      *   （默认回退到 `cyqPriceOf(code)` 在行情抖动时可能与文字差一分钱）。 */
     const svg = cyqHistSvg(code, { price });
-    if (svg) h += '<div style="padding:2px 10px 0;">' + svg + '</div><div class="fnote">' + cyqHistCaption(code) + "</div>";
+    if (svg) h += '<div style="padding:2px 10px 0;">' + svg + '</div><div class="fnote">' + cyqHistCaption(code, price) + "</div>";
   } else {
     cyqLoadHist(false, null);
     h += '<div class="fnote">⏳ 筹码峰直方图加载中…（' + esc(cyqHistErr || "懒加载 cyq_hist.js") + "）</div>";

@@ -341,10 +341,42 @@
   .uscard h4 .avg{cursor:pointer; border-bottom:1px dashed #58a6ff55;}
   .uscard h4 .avg:hover{color:#79c0ff;}
   .fintbl{max-width:640px; margin:0 auto; border:1px solid var(--line); border-radius:10px; overflow:hidden;}
-  .frow{display:flex; justify-content:space-between; align-items:center; padding:9px 16px; border-bottom:1px solid #212a38; font-size:calc(13.5px * var(--fs));}
+  /* ⚠ 2026-10-05 用户第二张截图（603906）：`限售解禁 2026-11-11` 与 `17.7 亿（占流通 16.54%）…` **贴在一起**
+   *   （读成 `2026-11-1117.7 亿`）。根因：`space-between` **只能分配"剩余空间"**，而值一旦要折行，
+   *   浏览器会把值折到"刚好占满留下的宽度"⇒ 剩余空间恰好为 **0** ⇒ 两项**零间距**。实测（真页面）：
+   *   视口 560px（块 512px）时 限售解禁行 `label.R=187 / value.L=187`（gap **0.0**）、融资余额行 `213/213`（0.0）；
+   *   480px 及更窄两行都是 0。⇒ 这不是"某一行很长"的偶然，**任何值会折行的行都会**这样。
+   *   修法：`gap:10px` 给一个**结构性**的最小间距（`space-between` 分配不到它头上），标签那条"永远一行"
+   *   的规则保持不变 —— 从此标签与值之间**至少有 10px**，值再长也只是自己的折行数变多。 */
+  .frow{display:flex; justify-content:space-between; align-items:center; gap:10px; padding:9px 16px; border-bottom:1px solid #212a38; font-size:calc(13.5px * var(--fs));}
   .frow:last-child{border-bottom:none;}
-  .frow span{color:var(--sub);}
-  .frow b{font-size:calc(14px * var(--fs)); color:#dbe4ee;}
+  /* ★ 2026-10-05（用户点名「事件催化文字内容有重叠」）：`.frow` 是 `flex + space-between`，
+   *   而**中日韩文字默认可在任意字之间折行** ⇒ 值一长，标签就被 `flex-shrink` 压到 min-content：
+   *   实测手机「更多指标」里 `股性评分` 被压成 **19×64px（竖排 4 行）**、`限售解禁` 压成 27×32px（2 行），
+   *   值的第二行紧接着标签第二行开始 ⇒ 读起来就是两段文字叠在一起（`限售/解禁` × `…占流/通0.03%…`）。
+   *   修法：**标签永远只占一行**（`nowrap` + 不许收缩；只有标签本身超过整行 65% 的极端情况才省略号），
+   *   折行全部由**值**承担（`min-width:0` + `overflow-wrap:anywhere` ⇒ 长串也不会顶出边框）。 */
+  .frow span{color:var(--sub); flex:0 0 auto; white-space:nowrap; max-width:65%; overflow:hidden; text-overflow:ellipsis;}
+  /* ★ 2026-10-05（用户点名 603906「warnc 没有靠右」，见 roadmap §六百五十二·六）：
+   *   ① **靠右做成结构性的**：`margin-left:auto` 直接把值顶到行右缘（不再依赖 `space-between` 去分配剩余空间 ——
+   *      自动外边距在 flex 里优先于 justify-content 拿剩余空间）；配合 `.frow` 的 `gap:10px`，既贴右又至少离标签 10px。
+   *      值要折行时，盒子就等于"剩下的宽度"，仍在右缘 ⇒ 单行值贴右、多行值左对齐着读（不给它加 `text-align:right`，
+   *      否则折行后短的那一行会孤零零漂到最右边）。
+   *   ② **删掉硬编码的 `color:#dbe4ee`**：`.frow b`(0,1,1) 比 `.warnc/.up/.down/.flat`(0,1,0) **更具体** ⇒
+   *      这四类语义色在 `.frow` 里**一直没生效**（实测 `class="warnc"` 算出 `rgb(219,228,238)` 而不是 `#d29922`）；
+   *      而且 #dbe4ee 是近白硬编码色，浅色主题下就是白字白底（同族教训：`mobile.css` 里 `.card .mi b.warnc` 那条）。
+   *      去掉后值继承 body 的 `var(--txt)`（深色 #e6edf3 / 浅色 #1b1f24），四类语义色自然生效。 */
+  .frow b{font-size:calc(14px * var(--fs)); flex:0 1 auto; min-width:0; overflow-wrap:anywhere; margin-left:auto;}
+  /* ★ 2026-10-05（用户点名 603906，并**自己定位到**"多了 `<b class="down">` 这一层元素"）：
+   *   HTML 解析器的"格式元素重建"会把整行内容套进一层多余的 `<b>`（`<div class="frow"><b class="down">`
+   *   `<span>标签</span><b class="warnc">值</b></b></div>`）—— 只要块内**任何一处**漏了 `</b>`，从那句起
+   *   后面每个 `<div class="frow">` 的开头都会被重建出一层这样的 `<b>`。那一层默认是**行内**元素 ⇒
+   *   标签与值退化成行内流动：**没有间距、也不贴右**（用户截图与复制的 DOM 正是这个形状）。
+   *   这里让"里面既有标签又有值"的那一层也当 flex 行来排，直接复用上面 span/b 的规则 ⇒ 两种 DOM 形状渲出来一致。
+   *   ⚠ 必须用 `> span + b` 精确限定，**不能**写成 `:has(> span)`：质量评级那行的值本身就是
+   *   `<b class=""><span class="gbadge gB">B</span> 评分…</b>`（值里含徽章 span），那样会被误伤成两端分开。
+   *   ⚠ `:has()` 是渐进增强：不支持的浏览器直接忽略本行（回落到旧行为），主路径（无多余层）完全不受影响。 */
+  .frow > b:has(> span + b){display:flex; justify-content:space-between; align-items:center; gap:10px; flex:1 1 auto; min-width:0;}
   .fnote{padding:12px 16px; font-size:calc(12.5px * var(--fs)); color:var(--sub); line-height:1.7; background:var(--panel2); border-top:1px solid var(--line);}
   .fempty{padding:40px; text-align:center; color:var(--sub);}
   @media (max-width:900px){

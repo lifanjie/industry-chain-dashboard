@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-05T11:29:45",
-  "reason": "2026-10-05 压力支撑位：sw.js CACHE v107→v108（cyq_core/cyq_analysis/cyq_view 都在 SHELL 里）；新增断言站点入棘轮",
+  "updatedAt": "2026-10-05T17:10:34",
+  "reason": "用户自己定位到 603906 事件行多了 <b class=down> 这一层（HTML 解析器格式元素重建）⇒ .frow > b:has(> span + b) 让该层也按 flex 行排（两份样式表）；DOM API 造形状对照实测 gap 10px / 离右缘 0px；CACHE v113→v114 并同步壳指纹",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v108",
-    "digest": "daff4ded9310",
+    "cache": "dsh-shell-v114",
+    "digest": "05a86bb95c5a",
     "count": 47,
     "unresolved": [
       "m"
@@ -28,8 +28,8 @@
     "files": {
       "mobile.html": "a5cedb2559f2",
       "storage_dashboard.html": "f4d126be6cce",
-      "dashboard.css": "e6a81bd89a33",
-      "mobile.css": "95642114dc11",
+      "dashboard.css": "efd8b996687c",
+      "mobile.css": "c8a781c5b6bf",
       "auth.css": "fe9f99f81ffb",
       "ui_core.js": "77a0a2151892",
       "news_feed_view.js": "c3eb285fe46c",
@@ -47,8 +47,8 @@
       "market_data.js": "d2367a36120e",
       "cyq_core.js": "f1fc68f9c03c",
       "cyq_analysis.js": "30285ba6a0f2",
-      "chart_view.js": "85cc7dc4aaf4",
-      "cyq_view.js": "768016dd8d30",
+      "chart_view.js": "d9662a1ea758",
+      "cyq_view.js": "62112acf0a13",
       "positions.js": "46c10b8f2de5",
       "signals_view.js": "150bbad6dfbc",
       "render_table.js": "c0c63fc1055c",
