@@ -225,7 +225,7 @@ function pkRightsideBlock(L) {
   } else {
     h += '<div class="pkhd" style="margin-top:8px;"><b>今日名单（规则：' + esc((L.rule || {}).right || "—") + '）</b>' +
       (typeof pkIntraActive === "function" && pkIntraActive()
-        ? '<span class="why">　★ 盘中 ' + esc(String(pkIntra.gen || "").slice(11, 16) || "—") + ' 口径（当日快照价重算，非收盘口径）· 预挂限价 = MA10</span></div>'
+        ? '<span class="why">　' + ((typeof pkPhaseTag === "function") ? esc(pkPhaseTag()) : "★ 盘中") + ' 口径（当日快照价重算，非收盘口径）· 预挂限价 = MA10</span></div>'
         : '<span class="why">　★ 收 ' + esc(pkAsOf() || "—") + ' 口径（形态层只读日线，盘中不刷）· 预挂限价 = MA10</span></div>') +
       '<div class="pkhd">符合 <b>' + (L.rightTotal == null ? rs.length : L.rightTotal) + '</b> 只' +
       '，其中「质量 A/B + 成交额 ≥2 亿」的精选 <b>' + (L.rightSelectTotal == null ? rsSel.length : L.rightSelectTotal) + '</b> 只' +

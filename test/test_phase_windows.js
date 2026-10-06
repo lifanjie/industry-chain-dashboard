@@ -99,6 +99,37 @@ const rm = p => { try { fs.rmSync(p, { recursive: true, force: true }); } catch 
       IM.staleSnap === SCH.staleSnap);
   }
 
+  /* ============ 2b. ⑤ **相位随产物下发**（09:20 那一槽是盘前，不是盘中；★ 2026-10-06 第二轮）============
+   * 为什么值得单钉一节：`kindOf()` 从第一天就在判 preopen/lunch/intraday，但**产物里没有它** ⇒
+   * 界面只能一律印「★ 盘中 H:MM 口径」。判据层的意图（§1b 那句「界面/口径要说得出这是开盘前那一份」）
+   * 必须在**产物层**也有守卫，否则改回去没人拦。 */
+  section("2b. ⑤ 相位（盘前/午休/盘中）随产物下发：三标签齐全、槽位 kind 个个有标签、口径说明分相");
+  {
+    const P = IM.PHASE || {};
+    const labs = [P.preopen, P.lunch, P.intraday];
+    chk("★ PHASE 三个标签齐全、非空、互不相同（盘前 / 午休 / 盘中）",
+      labs.every(x => typeof x === "string" && x.length > 0) && new Set(labs).size === 3 &&
+      P.preopen === "盘前" && P.lunch === "午休" && P.intraday === "盘中", JSON.stringify(P));
+    const kinds = Array.from(new Set(SCH.ALL_SLOTS.map(s => SCH.kindOf(s))));
+    chk("★ 槽位表里**每一个** kind 都有相位标签（以后加槽位忘了登记相位 ⇒ 红，不是静默印空）",
+      kinds.length >= 3 && kinds.every(k => typeof P[k] === "string" && P[k]), kinds.join(","));
+    chk("★ `NOTE` 的键与 `PHASE` 一一对应（口径说明漏一相 ⇒ 红）",
+      Object.keys(IM.NOTE).sort().join(",") === Object.keys(P).sort().join(","),
+      Object.keys(IM.NOTE).join(",") + " vs " + Object.keys(P).join(","));
+    chk("★ 盘前那一槽的说明**不许自称盘中**（它用的是 09:15–09:25 刚落的那份竞价快照）",
+      /盘前/.test(IM.NOTE.preopen) && !/盘中/.test(IM.NOTE.preopen));
+    const IMSRC3 = fs.readFileSync(path.join(ROOT, "src", "server", "intraday_marks.js"), "utf8");
+    chk("★ 相位随产物下发：`build` 返回 kind/slot/phase（读的人不必各猜一次）",
+      /kind: kind,/.test(IMSRC3) && /slot: o\.slot \|\| null,/.test(IMSRC3) && /phase: kind \?/.test(IMSRC3));
+    chk("★ 相位**不是本模块自己判的**：`refresh` 把唯一判据（dueSlot）给的 kind/slot 传进 build",
+      /kind: due \? due\.kind : null, slot: due \? due\.at : null/.test(IMSRC3));
+    chk("★ 日志说得出这一次是哪一相（否则排查时分不清盘前那份到底生成了没有）",
+      /\(r\.phase \|\| "口径"\)/.test(IMSRC3));
+    chk("★ `fresh` 的两重成因如实并报 —— 不再写死「（收盘后触发）」（拿不到当日新报价时那句是编的因果）",
+      !/收盘后触发/.test(IMSRC3.replace(/\/\*[\s\S]*?\*\//g, "")) &&
+      /\*\*也可能\*\*是快照里没有当日新报价/.test(IMSRC3));
+  }
+
   /* ==================== 3. ⑤ 接线 + 口径文案（服务端 + 前端）==================== */
   section("3. ⑤ 接线与口径：八槽接上了、文案改口了、窗口判据只有一份");
   {
@@ -114,9 +145,24 @@ const rm = p => { try { fs.rmSync(p, { recursive: true, force: true }); } catch 
     const PSV = fs.readFileSync(path.join(ROOT, "public", "js", "picks_side_view.js"), "utf8");
     chk("★ 前端两处块标题都改口了：不再出现 `★ 午间`，且两处都出现 `★ 盘中`（漏一处 = 两块自相矛盾）",
       !/★ 午间/.test(PV) && !/★ 午间/.test(PSV) && /★ 盘中/.test(PV) && /★ 盘中/.test(PSV));
+    /* ★ 2026-10-06（第二轮）：相位→文案的映射在前端也必须**只有一份**（`pkPhaseTag`），
+     *   且两处块标题都得走它 —— 否则「盘前」只改了一半，两块自相矛盾（这坑上一轮刚踩过：措辞只改一处）。 */
+    chk("★ 相位文案有**唯一实现** `pkPhaseTag`，两处块标题都调它（不许各写一份）",
+      /function pkPhaseTag\(\)/.test(PV) && /pkPhaseTag\(\)/.test(PV) && /pkPhaseTag\(\)/.test(PSV));
+    chk("★ 相位三分支齐全（盘前 / 午休 / 盘中）—— 缺一个就会静默退回「盘中」而看不出来",
+      /"★ 盘前 "/.test(PV) && /"★ 午休 "/.test(PV) && /"★ 盘中 "/.test(PV) &&
+      !/"★ 午休/.test(PSV) && !/"★ 盘前 /.test(PSV));
+    /* ★ 两侧各写一份**必然漂移**：前端判的就是服务端 `PHASE` 的值 ⇒ 逐字相同（改一侧不改另一侧 = 永远走 fallback）。
+     * ⚠ 「盘中」是**兜底分支**（`else`），按设计不参与比较 ⇒ 断言它**不**出现在判定字面量里；
+     *   写成"三值都要出现"会把兜底当成比较，判失败（本轮实测踩过：`"盘中"` 根本不在源码里，源码只有 `"★ 盘中 "`）。 */
+    chk("★ 前端**判定用的字面量**与服务端 `PHASE` 值逐字相同，且「盘中」只做兜底（不参与比较）",
+      PV.indexOf('"' + IM.PHASE.preopen + '"') >= 0 && PV.indexOf('"' + IM.PHASE.lunch + '"') >= 0 &&
+      PV.indexOf('"' + IM.PHASE.intraday + '"') < 0,
+      "比较：" + IM.PHASE.preopen + "/" + IM.PHASE.lunch + "；兜底：" + IM.PHASE.intraday);
     const SW = fs.readFileSync(path.join(ROOT, "public", "sw.js"), "utf8");
-    chk("★ 壳文件改了 ⇒ `sw.js` 的 CACHE 已升版本（否则老客户端看不到新措辞）",
-      /const CACHE = "dsh-shell-v(\d+)"/.test(SW) && /v115/.test((SW.match(/const CACHE[^\n]*/) || [""])[0]));
+    chk("★ 壳文件改了 ⇒ `sw.js` 的 CACHE 已升版本（否则老客户端看不到新措辞）—— 下限写 116（相位那一版）",
+      /const CACHE = "dsh-shell-v(\d+)"/.test(SW) &&
+      Number((SW.match(/const CACHE = "dsh-shell-v(\d+)"/) || [])[1]) >= 116);
   }
 
   /* ==================== 4. ⑥ 晚窗：21:00–21:40，一天一次，休市不补 ==================== */

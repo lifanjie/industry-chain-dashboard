@@ -1785,11 +1785,15 @@ function pkIntraActive() {
   var a = String(pkAsOf() || "").replace(/\D/g, "");
   return !!(t && a && t > a);
 }
-/* 块内的午间时钟标注（不生效时**空串** —— 各块原有的「收 X 口径」一个字都不动） */
+/* 块内的**相位**时钟标注（不生效时**空串**；★ 2026-10-06：相位**从产物读**，前端不判钟点 —— 09:20 是**盘前**，
+ * 原先一律印「盘中」是标错。相位→文案只有 `pkPhaseTag` 一份（`picks_side_view.js` 也调它），缺 `phase` 按旧写法） */
+function pkPhaseTag() {
+  var ph = String((pkIntra && pkIntra.phase) || ""), hm = String((pkIntra && pkIntra.gen) || "").slice(11, 16) || "—";
+  return (ph === "盘前" ? "★ 盘前 " : (ph === "午休" ? "★ 午休 " : "★ 盘中 ")) + hm;
+}
 function pkClockHtml() {
   if (!pkIntraActive()) return "";
-  var hm = String(pkIntra.gen || "").slice(11, 16);
-  return '<span class="why">　★ 盘中 ' + esc(hm || "—") + ' 口径（当日快照价重算，非收盘口径）</span>';
+  return '<span class="why">　' + esc(pkPhaseTag()) + ' 口径（当日快照价重算，非收盘口径）</span>';
 }
 function loadSideHistory(cb) {
   if (pkRecent) { if (cb) cb(); return; }
