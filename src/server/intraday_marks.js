@@ -132,7 +132,7 @@ function refresh(dir, opts) {
     return st === "holiday" || st === "weekend" ? true : (st === "trading" ? false : null);
   };
   const due = o.force ? null : Sched.dueSlot(now, { closedDay: closedDay, lastKey: lastKey });
-  if (!o.force && !due) return { saved: false, reason: Sched.dueReason(now, closedDay) };
+  if (!o.force && !due) return { saved: false, reason: Sched.dueReason(now, closedDay, lastKey) };
   /* ★ 相位（`kind`/`slot`）由**唯一判据**给出，随产物一起下发（见文件顶部 PHASE/NOTE 的说明）。
    * `o.force` 时 `due` 为 null ⇒ 如实记 `kind:null`（「本次不是按槽位生成的」），不冒充任何一槽。 */
   const out = build(dir, Object.assign({}, o, { kind: due ? due.kind : null, slot: due ? due.at : null }));

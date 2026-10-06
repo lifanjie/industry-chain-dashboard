@@ -77,8 +77,11 @@ function staleSnap(prevSnapTs, curSnapTs) {
 }
 
 /** 「为什么没做」——说清是**没到槽位**、**已做过**还是**休市**，别让人以为是失败。
- *  @param {Date} now @param {Function} closedDay 同 `dueSlot` 的注入面 */
-function dueReason(now, closedDay) {
+ *  @param {Date} now @param {Function} closedDay 同 `dueSlot` 的注入面
+ *  @param {string|null} lastKey 已经做过的那一槽（`日|槽位分钟`）—— 与 `night_schedule.dueReason` 同款
+ *  ⚠ ★ 2026-10-06：**没有它就会说假话**。实测（10-08 彩排，14:35 第二次调用）：本槽明明在窗口里、
+ *    只是已经做过，旧实现却报「不在任何槽位的 5 分钟窗口内」—— 排查时会把"已做过"读成"钟点不对"。 */
+function dueReason(now, closedDay, lastKey) {
   const d = now || new Date();
   const closed = (typeof closedDay === "function") ? closedDay(d) : undefined;
   if (closed === true) return "休市日不生成盘中标记";
@@ -86,6 +89,10 @@ function dueReason(now, closedDay) {
   const mins = d.getHours() * 60 + d.getMinutes();
   if (mins < ALL_SLOTS[0]) return "未到 " + hhmm(ALL_SLOTS[0]) + "（竞价那一槽之前）";
   if (mins >= ALL_SLOTS[ALL_SLOTS.length - 1] + WINDOW) return "已过 " + hhmm(ALL_SLOTS[ALL_SLOTS.length - 1] + WINDOW) + "（当天最后一槽已过）";
+  const slot = ALL_SLOTS.filter(s => mins >= s && mins < s + WINDOW)[0];
+  if (slot != null) return (dayKey(d) + "|" + slot) === (lastKey || null)
+    ? "本槽（" + hhmm(slot) + "）当天已经生成过一次"
+    : "在本槽（" + hhmm(slot) + "）的窗口内";
   return "不在任何槽位的 5 分钟窗口内（竞价 " + PRE_SLOTS.map(hhmm).join("/") + " + 八槽：" + SLOTS.map(hhmm).join(" / ") + "）";
 }
 
