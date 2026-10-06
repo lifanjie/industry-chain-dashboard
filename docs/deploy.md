@@ -104,6 +104,10 @@
 
 > 说明：看板数据全部来自免费公开接口（东财/腾讯/新浪），**部署到大陆云服务器后访问这些接口比本地更快更稳**（本地沙箱有限流）。实时行情走同源 `/api/*` 代理，无需改代码。
 > **新增能力**：server.js 在交易时段自动快照（默认每5分钟 → `market_latest.json`，每日一份存档 `history/YYYYMMDD.json`），并自动重算股性指标（`character_data.js`）；**收盘后（≥15:05）还会自动生成日线缓存 `daily_bars.js`**（每天一次）——无需 cron。
+> ★ 2026-10-06（③）：另外在**集合竞价窗口 09:15–09:25 补一次快照**（一天一次、只在交易日），为的是在开盘前拿到竞价参考价
+> —— 这一次**只写 `market_latest.json`、不写 `history/`**（写入侧 `saveResult` 的 `preOpen` 守卫保证；
+> 否则会用"上一交易日的截面"覆盖那份更好的存档）。判定在 `src/server/snapshot_schedule.js` 的 `dueSnapshot`（`kind:"auction"`），
+> 宿主接线在 `snapshot_core.startServerSnapshot`（reason 记为「竞价窗口」）。
 
 ## 一·C、本轮新增：数据可信度层（roadmap E1，2026-09-15）
 

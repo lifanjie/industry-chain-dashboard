@@ -21,12 +21,16 @@
 
 const CLOSE_MIN = 15 * 60 + 5;    /* 收盘后补一次的起点：15:05（与收盘链窗口的守卫同期） */
 const CLOSE_TAIL = 15 * 60 + 59;  /* 窗口上界：只认 15:05–15:59 ⇒ 半夜/重启后的任意时刻都不许"补"一次快照 */
+/* ★ 2026-10-06 ③（用户拍板）：**集合竞价窗口** 09:15–09:25 —— 在这里补一次快照，只为拿到竞价参考价；
+ *   一天一次、只在交易日（`closedDay` 注入）。⚠ 它**只写 `market_latest.json`**：`snapshot_core.saveResult`
+ *   的 `preOpen`（<09:25）守卫本来就不写 `history/`（否则会用上一交易日的截面覆盖那份更好的存档）。 */
+const AUCTION_FROM = 9 * 60 + 15, AUCTION_TO = 9 * 60 + 25;
 const dayKey = (d) => d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
 
 /**
  * @param {Date} now
- * @param {{inWindow:Function, closedDay?:Function, lastPostCloseDay?:string|null}} o
- * @returns {{kind:"in-session"|"post-close", day?:string}|null}
+ * @param {{inWindow:Function, closedDay?:Function, lastPostCloseDay?:string|null, lastAuctionDay?:string|null}} o
+ * @returns {{kind:"in-session"|"auction"|"post-close", day?:string}|null}
  */
 function dueSnapshot(now, o) {
   const c = o || {}, d = now || new Date(), inWindow = c.inWindow;
@@ -34,10 +38,11 @@ function dueSnapshot(now, o) {
   /* 周末/节假日不补（★ 2026-10-01：节假日由注入的 `closedDay` 给 —— 宿主传 `trading_days.dayStateOf`，
    * 本模块仍不自带第二份判据；没注入时退回周末） */
   if (typeof c.closedDay === "function" ? c.closedDay(d) === true : (d.getDay() === 0 || d.getDay() === 6)) return null;
-  const m = d.getHours() * 60 + d.getMinutes();
+  const m = d.getHours() * 60 + d.getMinutes(), day = dayKey(d);
+  /* ★ ③：竞价窗口（09:15–09:25）一天一次 —— 判定排在收盘窗口**之前**（两个窗口不重叠，顺序只影响可读性） */
+  if (m >= AUCTION_FROM && m < AUCTION_TO) return day === (c.lastAuctionDay || null) ? null : { kind: "auction", day: day };
   if (m < CLOSE_MIN || m > CLOSE_TAIL) return null;
-  const day = dayKey(d);
   return day === (c.lastPostCloseDay || null) ? null : { kind: "post-close", day: day };
 }
 
-module.exports = { dueSnapshot, CLOSE_MIN, CLOSE_TAIL };
+module.exports = { dueSnapshot, CLOSE_MIN, CLOSE_TAIL, AUCTION_FROM, AUCTION_TO };

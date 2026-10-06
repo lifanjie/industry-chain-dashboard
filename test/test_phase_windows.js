@@ -273,6 +273,43 @@ const rm = p => { try { fs.rmSync(p, { recursive: true, force: true }); } catch 
       /push_news/.test(fs.readFileSync(path.join(ROOT, "src", "server", "news_push_day.js"), "utf8")));
   }
 
+  /* ============ 11. ③ 竞价快照（09:15–09:25 补一次，只写 market_latest.json）============ */
+  section("11. ③ 竞价快照：窗口 / 一天一次 / 不写历史存档（否则会覆盖上一交易日那份更好的）");
+  {
+    const SS = require(path.join(ROOT, "src", "server", "snapshot_schedule.js"));
+    const O = { inWindow: () => false, closedDay: () => false };
+    chk("★ 窗口常量：09:15–09:25（集合竞价），右开 ⇒ 09:25 那一分钟已属交易时段",
+      SS.AUCTION_FROM === 9 * 60 + 15 && SS.AUCTION_TO === 9 * 60 + 25);
+    const h = SS.dueSnapshot(at(9, 20), O);
+    chk("★ 09:20 命中且 kind=auction（09:15 / 09:24 也命中；09:14 / 09:25 一律 null）",
+      h && h.kind === "auction" && h.day === "2026-10-7" &&
+      (SS.dueSnapshot(at(9, 15), O) || {}).kind === "auction" && (SS.dueSnapshot(at(9, 24), O) || {}).kind === "auction" &&
+      SS.dueSnapshot(at(9, 14), O) === null && SS.dueSnapshot(at(9, 25), O) === null, JSON.stringify(h));
+    chk("★ 竞价一天一次（lastAuctionDay 已置位 ⇒ null），但**收盘后补一次仍可用**（两槽互不吞）",
+      SS.dueSnapshot(at(9, 20), Object.assign({}, O, { lastAuctionDay: h.day })) === null &&
+      (SS.dueSnapshot(at(15, 30), Object.assign({}, O, { lastAuctionDay: h.day })) || {}).kind === "post-close");
+    chk("★ 休市日不补（closedDay 注入）；交易时段内优先返回 in-session（窗口不重叠，只作优先级钉子）",
+      SS.dueSnapshot(at(9, 20), { inWindow: () => false, closedDay: () => true }) === null &&
+      (SS.dueSnapshot(at(9, 20), { inWindow: () => true, closedDay: () => false }) || {}).kind === "in-session");
+    /* ★ 它为什么不能写历史存档：`saveResult` 的 preOpen 守卫 —— 静态锁（那段用的是 `new Date()`，不可注钟） */
+    const SCSRC = fs.readFileSync(path.join(ROOT, "src", "server", "snapshot_core.js"), "utf8");
+    const preOpen = /const preOpen = \(_now\.getHours\(\) \* 60 \+ _now\.getMinutes\(\)\) < 9 \* 60 \+ 25;/.test(SCSRC);
+    chk("★ 写入侧的 `preOpen` 守卫在（<09:25 只写 market_latest.json、不写 history/）—— 「9 个收盘步骤的产物被一次竞价快照覆盖」这类事故的前提就是它没了",
+      preOpen && /store\.count >= MIN_HIST && !preOpen/.test(SCSRC));
+    chk("★ 宿主接线：把 `lastAuctionDay` 传下去、并给这次快照一个能认出来的 reason（`竞价窗口`）",
+      /lastAuctionDay: lastAuctionDay/.test(SCSRC) && /"竞价窗口"/.test(SCSRC) &&
+      /due\.kind === "auction" \?/.test(SCSRC));
+    const BT = fs.readFileSync(path.join(ROOT, "src", "server", "boot_timers.js"), "utf8");
+    chk("★ 就绪日志说得出这条节拍（没有它，排查时分不清「没挂上」和「还没到 09:15」）",
+      /竞价窗口 09:15–09:25 补一次/.test(fs.readFileSync(path.join(ROOT, "src", "server", "snapshot_core.js"), "utf8")));
+    /* ★ 相位顺序：两条 tick 都是 5 分钟、相位由**启动补一次**的偏移决定（+3s / +20s）⇒
+     *   同一个 5 分钟窗口内，快照先落盘、标记后读 —— 这是 ③ 与 ④ 能串起来的**前提**。
+     *   反过来（标记先跑）会让 09:20 那一槽读到**上一交易日**的截面，还把它当"做过了"吃掉槽位。 */
+    const IMSRC2 = fs.readFileSync(path.join(ROOT, "src", "server", "intraday_marks.js"), "utf8");
+    chk("★ 相位顺序（题眼）：快照的启动补一次 +3s < 盘中标记的 +20s ⇒ 标记总是读到刚落盘的快照",
+      /setTimeout\(\(\) => doSnapshot\("服务启动"\), 3000\)/.test(SCSRC) && /setTimeout\(tick, 20000\)/.test(IMSRC2));
+  }
+
   rm(tmpRoot);
   console.log("\n" + (fail ? "✗ " : "✓ ") + pass + " 项通过" + (fail ? "，" + fail + " 项失败" : ""));
   process.exit(fail ? 1 : 0);
