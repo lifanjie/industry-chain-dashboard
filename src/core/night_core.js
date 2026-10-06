@@ -351,26 +351,29 @@ function assemble(dir, cross, opts) {
   }
 }
 
-/* ---------- 22:00 后的定时入口（供 server.js 调用） ---------- */
-let doneDay = null;
+/* ---------- 两个窗口的定时入口（供 boot_timers 调用；**窗口判定在 `night_schedule.js`**，★ 2026-10-06 ①） ---------- */
+const NS = require("./night_schedule.js");
+const TD = require("../shared/trading_days.js");
+let doneKey = null;
 function refresh(dir, opts) {
   const o = opts || {};
-  /* 时钟可注入（o.now）：不然"22:00 前不生成"这条守卫只能靠跑测试的钟点去验 ——
+  /* 时钟可注入（o.now）：不然"什么时候才生成"这条守卫只能靠跑测试的钟点去验 ——
    * 那正是本项目刚修掉的那类时间依赖断言。 */
   const now = (o.now instanceof Date) ? o.now : new Date();
   const day = now.getFullYear() + String(now.getMonth() + 1).padStart(2, "0") + String(now.getDate()).padStart(2, "0");
-  const mins = now.getHours() * 60 + now.getMinutes();
-  if (!o.force) {
-    /* 22:00 前不生成：A股 15:00 已收盘、期货夜盘 21:00 已开、美股 22:00 前后刚开盘/盘前 ——
-     * 这是"当晚出次日三策略预览"的最早时点。美股层本就不可回放、不参与排序，早一小时只影响
-     * 档位/联动标签的成熟度（cross.session 会如实标"美股未开盘/上一交易时段"），不影响名单本身。 */
-    if (mins < 22 * 60) return Promise.resolve({ saved: false, reason: "未到 22:00（A股已收盘 / 期货夜盘 / 美股盘前）", day: day });
-    if (doneDay === day) return Promise.resolve({ saved: false, reason: "当天已生成", day: day });
+  /* 夜窗 ≥22:00 出次日预览（原行为）；早窗 06:00–09:15 **重算一次**——那时美股整场与国内夜盘都已收，
+   * 档位/联动比夜窗那份（美股刚开盘/未开盘）完整。两槽各一次（去重键 = 日|槽）。 */
+  const due = o.force ? null : NS.dueSlot(now, { lastKey: doneKey });
+  /* 早窗只认**交易日**：周末/节假日早上没有新的外部层可吃，跑一次只是重写同一份数据 + 打上游。
+   * 夜窗不加这个门（次日开盘的前夜本来就该出，哪怕今天是假日）。 */
+  if (due && due.kind === "am" && TD.dayStateOf(now, dir).state !== "trading") {
+    return Promise.resolve({ saved: false, reason: "非交易日：早窗不重算（" + NS.dueReason(now, doneKey) + "）", day: day });
   }
+  if (!o.force && !due) return Promise.resolve({ saved: false, reason: NS.dueReason(now, doneKey), day: day });
   return Promise.resolve(build(dir, o)).then(r => {
     if (r.error) return { saved: false, error: r.error, day: day };
-    doneDay = day;
-    return { saved: true, date: r.meta.date, short: r.short.picks.length, mid: r.mid.picks.length,
+    if (due) doneKey = due.key;
+    return { saved: true, date: r.meta.date, slot: due ? due.kind : null, short: r.short.picks.length, mid: r.mid.picks.length,
       left: (r.leftside && r.leftside.error ? 0 : (r.leftside && r.leftside.counts ? r.leftside.counts.turn : null)),
       overlap: r.overlap.pct, bytes: r.bytes || 0, regime: (r.cross && r.cross.regime || {}).level, day: day };
   }).catch(e => ({ saved: false, error: e.message, day: day }));

@@ -50,7 +50,7 @@ const BACKEND = [
    * 它现在不被选股/预警消费（没有历史就没有验证）。 */
   "src/fetch/sentiment_archive.js",
   /* 隔夜跨市场（美股+期货）与「明日作战单」：22:00 后的独立计时器调用 */
-  "src/fetch/us_fetch.js", "src/core/cross_core.js", "src/core/night_core.js",
+  "src/fetch/us_fetch.js", "src/core/cross_core.js", "src/core/night_core.js", "src/core/night_schedule.js",
   /* 隔夜跨市场**逐日存档**：把美股/期货快照冻结成 cross/YYYYMMDD.json，为验证
    * 「隔夜美股涨跌 → 次日 A 股」积累可回放样本。与 night_core 同节拍，不参与名单/分数。 */
   "src/fetch/cross_archive.js",
@@ -429,7 +429,7 @@ const DYNAMIC_REQUIRES = [
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/snapshot_core.js")', target: "src/server/snapshot_core.js", why: "行情快照定时器" },
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/close_chain.js")', target: "src/server/close_chain.js", why: "收盘链（快照后 / 启动补算两种触发）" },
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/core/picks_core.js")', target: "src/core/picks_core.js", why: "就绪日志里的 `CFG.top`" },
-  { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/core/night_core.js")', target: "src/core/night_core.js", why: "22:00 后生成明日作战单" },
+  { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/core/night_core.js")', target: "src/core/night_core.js", why: "22:00 后生成 + 06:00–09:15 早窗重算明日作战单" },
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/fetch/cross_archive.js")', target: "src/fetch/cross_archive.js", why: "隔夜跨市场逐日存档" },
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/fetch/us_fetch.js")', target: "src/fetch/us_fetch.js", why: "夜间的美股抓取器（注入进 night_core）" },
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/fetch/futures_fetch.js")', target: "src/fetch/futures_fetch.js", why: "夜间的期货抓取器（注入进 night_core）" },

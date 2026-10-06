@@ -67,8 +67,25 @@ const rm = p => { try { fs.rmSync(p, { recursive: true, force: true }); } catch 
       SCH.dueSlot(at(9, 35), { closedDay: CLOSED }) === null && SCH.dueSlot(at(9, 35), { closedDay: UNKNOWN }) === null &&
       SCH.dueSlot(at(9, 35), {}) === null);
     chk("★ 「为什么没做」说清是休市 / 未到首槽 / 已过末槽（不是失败）",
-      /休市/.test(SCH.dueReason(at(9, 40), CLOSED)) && /未到 09:35/.test(SCH.dueReason(at(9, 30), OPEN)) &&
+      /休市/.test(SCH.dueReason(at(9, 40), CLOSED)) && /未到 09:20/.test(SCH.dueReason(at(9, 10), OPEN)) &&
       /已过 14:40/.test(SCH.dueReason(at(14, 45), OPEN)));
+  }
+
+  /* ============ 1b. ④ 竞价一槽（09:20）：开盘前那一份「盘前口径」名单 ============ */
+  section("1b. ④ 竞价一槽（09:20）：命中一次、与八槽互不干扰、休市不跑");
+  {
+    chk("★ 竞价槽 = 09:20（集合竞价 09:15–09:25 内），且它在 `PRE_SLOTS` 里与八槽分开登记",
+      SCH.PRE_SLOTS.length === 1 && SCH.hhmm(SCH.PRE_SLOTS[0]) === "09:20" && SCH.ALL_SLOTS.length === 9,
+      "PRE=" + SCH.PRE_SLOTS.map(SCH.hhmm) + " · ALL=" + SCH.ALL_SLOTS.length);
+    const h = SCH.dueSlot(at(9, 20), { closedDay: OPEN });
+    chk("★ 09:20 命中且 kind=preopen（不是 intraday —— 界面/口径要说得出这是**开盘前**那一份）",
+      h && h.kind === "preopen" && h.at === "09:20", JSON.stringify(h));
+    chk("★ 竞价槽第二次 ⇒ null（与八槽同一套去重键）",
+      SCH.dueSlot(at(9, 20), { closedDay: OPEN, lastKey: h.key }) === null);
+    chk("★ 反例：09:15（竞价刚开始）/ 09:25（开盘那一分钟）⇒ null（窗口是 [09:20, 09:25) 右开）",
+      SCH.dueSlot(at(9, 15), { closedDay: OPEN }) === null && SCH.dueSlot(at(9, 25), { closedDay: OPEN }) === null);
+    chk("★ 休市 / 判不了 ⇒ 竞价槽也不跑（与八槽同一条纪律）",
+      SCH.dueSlot(at(9, 20), { closedDay: CLOSED }) === null && SCH.dueSlot(at(9, 20), { closedDay: UNKNOWN }) === null);
   }
 
   /* ==================== 2. ⑤ 防假新鲜：快照 ts 没变 ⇒ 不重写产物 ==================== */
@@ -205,6 +222,55 @@ const rm = p => { try { fs.rmSync(p, { recursive: true, force: true }); } catch 
       (pack.match(/file: "src\/server\/boot_timers\.js"/g) || []).length >= 14,
       (pack.match(/file: "src\/server\/boot_timers\.js"/g) || []).length + " 处");
     chk("★ 开关在：`CHAIN_LATE_OFF=1` 能关掉它（无人值守时留一条退路）", /CHAIN_LATE_OFF/.test(fs.readFileSync(path.join(ROOT, "src", "server", "chain_late.js"), "utf8")));
+  }
+
+  /* ============ 9. ① 作战单早窗重算（06:00–09:15）+ ⑩ 文档里那两个窗口 ============ */
+  section("9. ① 明日作战单：夜窗（≥22:00）+ 早窗（06:00–09:15 重算）");
+  {
+    const NS = require(path.join(ROOT, "src", "core", "night_schedule.js"));
+    chk("★ 两个窗口：夜窗 ≥22:00（原行为）、早窗 06:00–09:15（★ 本轮新增）",
+      NS.SLOTS.length === 2 && NS.SLOTS[0].key === "am" && NS.SLOTS[0].from === 6 * 60 && NS.SLOTS[0].to === 9 * 60 + 15 &&
+      NS.SLOTS[1].key === "pm" && NS.SLOTS[1].from === 22 * 60, JSON.stringify(NS.SLOTS));
+    const am = NS.dueSlot(at(8, 20), {}), pm = NS.dueSlot(at(22, 30), {});
+    chk("★ 早窗 08:20 与夜窗 22:30 各命中一次，且**不是同一个去重键**（否则早窗会把夜窗顶掉）",
+      am && am.kind === "am" && pm && pm.kind === "pm" && am.key !== pm.key, am.key + " / " + pm.key);
+    chk("★ 反例：05:59（早窗之前）/ 09:15（早窗右开边界）/ 12:00（两个窗口之间）⇒ 一律 null",
+      NS.dueSlot(at(5, 59), {}) === null && NS.dueSlot(at(9, 15), {}) === null && NS.dueSlot(at(12, 0), {}) === null);
+    chk("★ 各槽第二次 ⇒ null；但**早窗做过之后夜窗仍可用**（同一天两槽互不吞）",
+      NS.dueSlot(at(8, 20), { lastKey: am.key }) === null && !!NS.dueSlot(at(22, 30), { lastKey: am.key }));
+    chk("★ 「为什么没做」说清是没到早窗 / 已过早窗（不是失败）",
+      /未到 06:00/.test(NS.dueReason(at(5, 0), null)) && /已过早窗/.test(NS.dueReason(at(12, 0), null)));
+    /* 接线与「非交易日早窗不重算」：真调 refresh（clock 注入 + 离线，零上游） */
+    const BT = fs.readFileSync(path.join(ROOT, "src", "server", "boot_timers.js"), "utf8");
+    chk("★ 节拍的接线一行没动（还是那 10 分钟 tick 调 `nc.refresh` —— 早窗就是在它里面生效的）",
+      /setInterval\(tick, 10 \* 60000\)/.test(BT) && /nc\.refresh\(DATA/.test(BT));
+    const NC = require(path.join(ROOT, "src", "core", "night_core.js"));
+    const r1 = await NC.refresh(tmpRoot, { now: at(8, 20), offline: true, write: false });
+    chk("★ 非交易日（临时数据目录里没有日线日历）⇒ 早窗**不重算**并说明原因（不许每天早上一律打上游）",
+      r1.saved === false && /非交易日/.test(r1.reason || ""), JSON.stringify(r1).slice(0, 120));
+    const r2 = await NC.refresh(tmpRoot, { now: at(4, 0), offline: true, write: false });
+    chk("★ 反例：04:00 不在任何窗口 ⇒ saved:false + 理由点名两个窗口（不是「未到 22:00」那种旧文案）",
+      r2.saved === false && /未到 06:00/.test(r2.reason || ""), JSON.stringify(r2).slice(0, 120));
+  }
+
+  /* ============ 10. ② 消息面早班车（08:35）：三个槽位 + 幂等搬运没变 ============ */
+  section("10. ② 消息面推生产：08:35 / 11:35 / 15:10 三个槽位");
+  {
+    const NPD = require(path.join(ROOT, "src", "server", "news_push_day.js"));
+    chk("★ 槽位表是三个（08:35 开盘前 + 11:35 + 15:10），**08:35 排在最前**",
+      NPD.SLOTS.length === 3 && NPD.SLOTS[0][0] === 8 * 60 + 35 && NPD.SLOTS[0][1] === "08:35",
+      JSON.stringify(NPD.SLOTS));
+    const h = NPD.dueSlot(at(8, 35), {});
+    chk("★ 08:35 命中；08:34 / 08:40（窗口两侧）⇒ null",
+      h && h.slot === "08:35" && NPD.dueSlot(at(8, 34), {}) === null && NPD.dueSlot(at(8, 40), {}) === null);
+    const slots3 = [NPD.dueSlot(at(8, 35), {}), NPD.dueSlot(at(11, 35), {}), NPD.dueSlot(at(15, 10), {})];
+    chk("★ 三个槽位各自只在自己那 5 分钟里命中，且**互不吞**（同一个 tick 不会同时命中两槽）",
+      slots3.every(x => x && x.slot) && NPD.dueSlot(at(11, 35), { lastKey: slots3[1].key }) === null &&
+      NPD.dueSlot(at(11, 35), { lastKey: slots3[0].key }) !== null,
+      slots3.map(x => x && x.slot).join(" / "));
+    chk("★ 幂等搬运的语义没变：它仍然只是「跑一次 scripts/push_news.js」，不产生新判断",
+      !/_push_cred\.json/.test(fs.readFileSync(path.join(ROOT, "src", "server", "news_push_day.js"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")) &&
+      /push_news/.test(fs.readFileSync(path.join(ROOT, "src", "server", "news_push_day.js"), "utf8")));
   }
 
   rm(tmpRoot);

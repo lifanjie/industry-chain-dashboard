@@ -32,6 +32,15 @@ const SLOTS = [
 ];
 const WINDOW = 5;                                  /* 每槽的判据窗口（分钟）= tick 间隔：一槽恰有一次 tick 落进来 */
 const LUNCH_SLOT = 11 * 60 + 30;
+/* ★ 2026-10-06 ④（用户拍板）：**竞价一槽**（09:20）—— 集合竞价 09:15–09:25 内的那一槽，
+ *   产出「盘前口径」的四块名单，好在**开盘前**就有一份"今天开盘有效"的清单（`leftside_core` 的
+ *   `staleness.fresh===false` 本来就是那个语义：用快照价补一根 ⇒ 清单对**今天开盘**有效）。
+ *   ⚠ 它的价值**取决于源在竞价段给不给参考价** —— 那要 ③ 的实测（见 docs/定时执行方案.md §6 第 1 条）。
+ *   拿不到时这一槽照跑，但引擎侧会判"报价与末根相同"⇒ `session.todayUsed === barsLast` ⇒
+ *   界面**不会**假标「盘中口径」（那是 `signals_core.liveBarState` 的既有判据，不是这一层编的）。 */
+const PRE_SLOTS = [9 * 60 + 20];
+const ALL_SLOTS = PRE_SLOTS.concat(SLOTS);
+const kindOf = (slot) => PRE_SLOTS.indexOf(slot) >= 0 ? "preopen" : (slot === LUNCH_SLOT ? "lunch" : "intraday");
 const dayKey = (d) => d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
 const hhmm = (m) => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
 
@@ -39,7 +48,7 @@ const hhmm = (m) => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m
  * 该不该在这一刻做一次盘中标记（纯函数）。
  * @param {Date} now
  * @param {{closedDay?:Function, lastKey?:string|null}} o
- * @returns {{kind:"lunch"|"intraday", slot:number, at:string, key:string, day:string}|null}
+ * @returns {{kind:"preopen"|"lunch"|"intraday", slot:number, at:string, key:string, day:string}|null}
  */
 function dueSlot(now, o) {
   const c = o || {}, d = now || new Date();
@@ -48,11 +57,11 @@ function dueSlot(now, o) {
   if (closed === null || closed === undefined) return null;     /* 日历判不了 ⇒ 不做（不猜） */
   if (closed === true) return null;                             /* 休市 */
   const mins = d.getHours() * 60 + d.getMinutes();
-  const slot = SLOTS.filter(s => mins >= s && mins < s + WINDOW)[0];
+  const slot = ALL_SLOTS.filter(s => mins >= s && mins < s + WINDOW)[0];
   if (slot == null) return null;                                /* 不在任何槽位的窗口内 */
   const key = dayKey(d) + "|" + slot;
   return key === (c.lastKey || null) ? null
-    : { kind: slot === LUNCH_SLOT ? "lunch" : "intraday", slot: slot, at: hhmm(slot), key: key, day: dayKey(d) };
+    : { kind: kindOf(slot), slot: slot, at: hhmm(slot), key: key, day: dayKey(d) };
 }
 
 /**
@@ -75,9 +84,9 @@ function dueReason(now, closedDay) {
   if (closed === true) return "休市日不生成盘中标记";
   if (closed === null || closed === undefined) return "日历判不了这一天（不猜）⇒ 不生成";
   const mins = d.getHours() * 60 + d.getMinutes();
-  if (mins < SLOTS[0]) return "未到 09:35（开盘后第一槽还没到）";
-  if (mins >= SLOTS[SLOTS.length - 1] + WINDOW) return "已过 " + hhmm(SLOTS[SLOTS.length - 1] + WINDOW) + "（当天最后一槽已过）";
-  return "不在任何槽位的 5 分钟窗口内（八槽：" + SLOTS.map(hhmm).join(" / ") + "）";
+  if (mins < ALL_SLOTS[0]) return "未到 " + hhmm(ALL_SLOTS[0]) + "（竞价那一槽之前）";
+  if (mins >= ALL_SLOTS[ALL_SLOTS.length - 1] + WINDOW) return "已过 " + hhmm(ALL_SLOTS[ALL_SLOTS.length - 1] + WINDOW) + "（当天最后一槽已过）";
+  return "不在任何槽位的 5 分钟窗口内（竞价 " + PRE_SLOTS.map(hhmm).join("/") + " + 八槽：" + SLOTS.map(hhmm).join(" / ") + "）";
 }
 
-module.exports = { dueSlot, dueReason, staleSnap, SLOTS, WINDOW, LUNCH_SLOT, hhmm };
+module.exports = { dueSlot, dueReason, staleSnap, SLOTS, PRE_SLOTS, ALL_SLOTS, WINDOW, LUNCH_SLOT, kindOf, hhmm };

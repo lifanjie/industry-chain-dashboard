@@ -128,12 +128,12 @@ section("6. 白天推送（11:35 / 15:10）：接线 + 槽位判据 + 「没凭�
     logs.filter(l => /\[news-push\]/.test(l)).length + " 条：" + (logs.filter(l => /\[news-push\]/.test(l))[0] || ""));
   const PD = require(path.join(ROOT, "src", "server", "news_push_day.js"));
   const at = (h, m) => new Date(2026, 9, 5, h, m, 0);
-  const hit1 = PD.dueSlot(at(11, 35), {}), hit2 = PD.dueSlot(at(15, 10), {});
+  const hit0 = PD.dueSlot(at(8, 35), {}), hit1 = PD.dueSlot(at(11, 35), {}), hit2 = PD.dueSlot(at(15, 10), {});
   const neg = [PD.dueSlot(at(11, 34), {}), PD.dueSlot(at(11, 40), {}), PD.dueSlot(at(15, 9), {}),
     PD.dueSlot(at(15, 15), {}), PD.dueSlot(at(12, 0), {}), PD.dueSlot(at(11, 36), { lastKey: "20261005|11:35" })];
-  chk("★ 槽位判据：11:35 / 15:10 命中；11:34 / 11:40 / 15:09 / 15:15 / 12:00 / 同槽第二次 一律 null",
-    hit1 && hit1.slot === "11:35" && hit2 && hit2.slot === "15:10" && neg.every(x => x === null),
-    "命中=" + (hit1 && hit1.slot) + "+" + (hit2 && hit2.slot) + " · 六个反例都 null=" + neg.every(x => x === null));
+  chk("★ 槽位判据：08:35（★ 2026-10-06 新增的早班车）/ 11:35 / 15:10 命中；11:34 / 11:40 / 15:09 / 15:15 / 12:00 / 同槽第二次 一律 null",
+    hit0 && hit0.slot === "08:35" && hit1 && hit1.slot === "11:35" && hit2 && hit2.slot === "15:10" && neg.every(x => x === null),
+    "命中=" + (hit0 && hit0.slot) + "+" + (hit1 && hit1.slot) + "+" + (hit2 && hit2.slot) + " · 六个反例都 null=" + neg.every(x => x === null));
   /* ★ 工具闸门：工具不在**不启动**（生产上 scripts/ 不进包 ⇒ 就是这一支）。负向用不存在的路径注入。 */
   const FAKE = path.join(os.tmpdir(), "dsh-no-such-push-" + Date.now() + ".js");
   chk("★ 工具闸门：本机工具在 ⇒ true；注入不存在的路径 ⇒ false（生产上就是这一支）",
@@ -168,8 +168,8 @@ section("5. 盘中口径标记（八槽）：接线 + 口径说明");
   chk("★ 槽位判据：开市日 11:30（午间那一槽）命中；11:29 / 12:00 / 休市 / 日历判不了 / 没注入判据 / 本槽已做过 一律 null",
     hit && hit.kind === "lunch" && hit.day === "2026-10-5" && neg.every(x => x === null),
     "命中=" + (hit && hit.day) + " · 六个反例都是 null=" + neg.every(x => x === null));
-  chk("★ 「为什么没做」说清是休市 / 没到首槽 / 已过末槽（不是失败）",
-    /休市/.test(IM.dueReason(at(11, 40), CLOSED)) && /未到 09:35/.test(IM.dueReason(at(9, 0), OPEN)) &&
+  chk("★ 「为什么没做」说清是休市 / 没到首槽（竞价 09:20）/ 已过末槽（14:40）（不是失败）",
+    /休市/.test(IM.dueReason(at(11, 40), CLOSED)) && /未到 09:20/.test(IM.dueReason(at(9, 0), OPEN)) &&
     /已过 14:40/.test(IM.dueReason(at(15, 0), OPEN)));
   const EMPTY = fs.mkdtempSync(path.join(require("os").tmpdir(), "dsh-intraday-"));
   const miss = IM.read(EMPTY);

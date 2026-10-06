@@ -136,7 +136,7 @@ function start(dir, log) {
   };
   const iv = setInterval(tick, 5 * 60000);
   setTimeout(tick, 20000);        /* 启动后补一次：正好落在某一槽的 5 分钟窗口内也能命中 */
-  lg("[intraday] 已启用：交易日八槽（" + Sched.SLOTS.map(Sched.hhmm).join(" / ") +
+  lg("[intraday] 已启用：交易日**竞价一槽 " + Sched.PRE_SLOTS.map(Sched.hhmm).join("/") + "** + 八槽（" + Sched.SLOTS.map(Sched.hhmm).join(" / ") +
     "）各生成一次盘中口径标记（四块：短线/中线/左侧/右侧；INTRADAY_MARKS_OFF=1 可关）");
   return iv;
 }
