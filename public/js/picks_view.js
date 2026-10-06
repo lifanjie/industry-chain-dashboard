@@ -350,6 +350,8 @@ function picksHtml(P, focus) {
   /* 🌅 左侧交易方案 与 🚀 右侧「强势回踩」：**两个**出手区（此前黏在同一个函数里 ⇒ 看不出是两件事） */
   if (pick("left")) h += pkLeftsideBlock(P.leftside);
   if (pick("right")) h += pkRightsideBlock(P.leftside);
+  /* ★ 盘中重算清单（`picks_intra_view.js`）：服务端各槽重算出来的**四块名单本身**，只在生效时出现。 */
+  if (pick("short") || pick("mid") || pick("left") || pick("right")) h += (typeof pkIntraListHtml === "function" ? pkIntraListHtml() : "");
   /* 🕒 近 10 日信号留痕（★ N342）：独立小接口（`/api/side-history`），异步到位后**只重绘这一块**。
    *   放这里是因为它解释的正是左右两侧那两张名单 —— 它们只亮一两天就消失。 */
   if (pick("recent")) h += '<div id="pkRecentBox">' + pkRecentBlock(pkRecent) + "</div>";
@@ -1758,43 +1760,12 @@ function loadNight(force, cb) {
  *   `STATIC_ALLOW` / `sw.js` 的 DATA_FILES / `pack_deploy` 四处登记（少一个"改了却不生效"的缺口）。
  * ⚠ 取不到**不抛**：把错误文案交给块里显示（留痕是附加物，不该让整个弹窗失败）。 */
 var pkRecent = null, pkRecentLoading = false;
-/* ★ 2026-10-05（用户点名）**午间口径** → ★ 2026-10-06（用户点名）扩成**盘中口径**：交易日**八槽**
- *   （09:35 / 10:05 / 10:35 / 11:30 / 13:05 / 13:35 / 14:05 / 14:35）各由服务端重算一次，实现是
- *   `src/server/intraday_marks.js`（窗口判据在 `src/server/intraday_schedule.js`）。为什么要它：这四块
- *   （📈短线/🎯中线/🌅左侧/🚀右侧）此前**只随收盘链（≥15:05）更新** ⇒ 盘中看到的全是**上一交易日**的名单。
- * ⚠ 前端**不做任何钟点判断**（窗口判据是服务端的唯一实现）：这里只比**两个数据日** ——
- *   盘中那份的 `session.todayUsed` 比收盘包的 `asOf/barLast` **新** ⇒ 标「盘中 H:MM 口径」；
- *   收盘链跑完后两者同日 ⇒ 自动回到各块自己的「收 X 口径」。取不到任一边 ⇒ 一律照旧（不猜）。 */
-var pkIntra = null, pkIntraLoading = false, pkIntraDrawn = false;
-function loadIntradayMarks(cb) {
-  if (pkIntra) { if (cb) cb(); return; }
-  if (pkIntraLoading) return;
-  pkIntraLoading = true;
-  fetch("/api/intraday-marks", { credentials: "same-origin" }).then(function (r) {
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    return r.json();
-  }).then(function (j) {
-    pkIntraLoading = false;
-    pkIntra = (j && j.plans) ? j : null;      /* 还没生成（新部署/没到窗口/休市）⇒ null，不是错误 */
-    if (cb) cb();
-  }).catch(function () { pkIntraLoading = false; pkIntra = null; if (cb) cb(); });
-}
-function pkIntraActive() {
-  if (!pkIntra || !pkIntra.session) return false;
-  var t = String(pkIntra.session.todayUsed || "").replace(/\D/g, "");
-  var a = String(pkAsOf() || "").replace(/\D/g, "");
-  return !!(t && a && t > a);
-}
-/* 块内的**相位**时钟标注（不生效时**空串**；★ 2026-10-06：相位**从产物读**，前端不判钟点 —— 09:20 是**盘前**，
- * 原先一律印「盘中」是标错。相位→文案只有 `pkPhaseTag` 一份（`picks_side_view.js` 也调它），缺 `phase` 按旧写法） */
-function pkPhaseTag() {
-  var ph = String((pkIntra && pkIntra.phase) || ""), hm = String((pkIntra && pkIntra.gen) || "").slice(11, 16) || "—";
-  return (ph === "盘前" ? "★ 盘前 " : (ph === "午休" ? "★ 午休 " : "★ 盘中 ")) + hm;
-}
-function pkClockHtml() {
-  if (!pkIntraActive()) return "";
-  return '<span class="why">　' + esc(pkPhaseTag()) + ' 口径（当日快照价重算，非收盘口径）</span>';
-}
+/* ★ 2026-10-06：**盘中口径那一套搬到 `picks_intra_view.js` 了**（`loadIntradayMarks` / `pkIntraActive` /
+ *   `pkPhaseTag` / `pkClockHtml` + 新增的 `pkIntraListHtml` 那节）。为什么搬：服务端九槽重算出来的名单
+ *   此前**没有任何消费者** —— 前端只读时间戳印一句「★ 盘中 H:MM 口径」，四块名单与 `🚀 强势回踩` 徽章
+ *   读的仍是 `picks_data.js`（收盘包）⇒ 交易日盘中页面顶着"当日快照价重算"、名单却是上一交易日的。
+ *   现在那节把它们**显示出来**，四块标题改回实话。查实判据与取舍见 `docs/定时执行方案.md` §5b。
+ *   ⚠ 前端仍**不做任何钟点判断**：只比两个数据日（产物 `session.todayUsed` vs 收盘包 `asOf/barLast`）。 */
 function loadSideHistory(cb) {
   if (pkRecent) { if (cb) cb(); return; }
   if (pkRecentLoading) return;

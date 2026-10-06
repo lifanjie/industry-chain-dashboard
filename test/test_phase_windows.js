@@ -143,26 +143,32 @@ const rm = p => { try { fs.rmSync(p, { recursive: true, force: true }); } catch 
       !/午间口径/.test(noComments(IMSRC)) && /盘中口径/.test(IMSRC));
     const PV = fs.readFileSync(path.join(ROOT, "public", "js", "picks_view.js"), "utf8");
     const PSV = fs.readFileSync(path.join(ROOT, "public", "js", "picks_side_view.js"), "utf8");
-    chk("★ 前端两处块标题都改口了：不再出现 `★ 午间`，且两处都出现 `★ 盘中`（漏一处 = 两块自相矛盾）",
-      !/★ 午间/.test(PV) && !/★ 午间/.test(PSV) && /★ 盘中/.test(PV) && /★ 盘中/.test(PSV));
-    /* ★ 2026-10-06（第二轮）：相位→文案的映射在前端也必须**只有一份**（`pkPhaseTag`），
-     *   且两处块标题都得走它 —— 否则「盘前」只改了一半，两块自相矛盾（这坑上一轮刚踩过：措辞只改一处）。 */
-    chk("★ 相位文案有**唯一实现** `pkPhaseTag`，两处块标题都调它（不许各写一份）",
-      /function pkPhaseTag\(\)/.test(PV) && /pkPhaseTag\(\)/.test(PV) && /pkPhaseTag\(\)/.test(PSV));
+    /* ★ 2026-10-06（第三轮）：盘中那一套（取数 / 生效判据 / 相位 / 清单）整块搬进 `picks_intra_view.js`。
+     *   为什么搬：抽出来的同时**让四块名单真的有消费者** —— 见本文件 §12 那节（§5b 的缺口守卫）。 */
+    const IV = fs.readFileSync(path.join(ROOT, "public", "js", "picks_intra_view.js"), "utf8");
+    chk("★ 前端两处块标题都改口了：不再出现 `★ 午间`（那是 11:30 单槽时代的说法）",
+      !/★ 午间/.test(PV) && !/★ 午间/.test(PSV) && !/★ 午间/.test(IV));
+    chk("★ 相位文案有**唯一实现** `pkPhaseTag`（在 `picks_intra_view.js`），且判据/映射都在那里",
+      /function pkPhaseTag\(\)/.test(IV) && /function pkIntraActive\(\)/.test(IV) &&
+      /function pkIntraListHtml\(\)/.test(IV) && !/function pkPhaseTag\(\)/.test(PV));
     chk("★ 相位三分支齐全（盘前 / 午休 / 盘中）—— 缺一个就会静默退回「盘中」而看不出来",
-      /"★ 盘前 "/.test(PV) && /"★ 午休 "/.test(PV) && /"★ 盘中 "/.test(PV) &&
-      !/"★ 午休/.test(PSV) && !/"★ 盘前 /.test(PSV));
+      /"★ 盘前 "/.test(IV) && /"★ 午休 "/.test(IV) && /"★ 盘中 "/.test(IV));
     /* ★ 两侧各写一份**必然漂移**：前端判的就是服务端 `PHASE` 的值 ⇒ 逐字相同（改一侧不改另一侧 = 永远走 fallback）。
      * ⚠ 「盘中」是**兜底分支**（`else`），按设计不参与比较 ⇒ 断言它**不**出现在判定字面量里；
      *   写成"三值都要出现"会把兜底当成比较，判失败（本轮实测踩过：`"盘中"` 根本不在源码里，源码只有 `"★ 盘中 "`）。 */
     chk("★ 前端**判定用的字面量**与服务端 `PHASE` 值逐字相同，且「盘中」只做兜底（不参与比较）",
-      PV.indexOf('"' + IM.PHASE.preopen + '"') >= 0 && PV.indexOf('"' + IM.PHASE.lunch + '"') >= 0 &&
-      PV.indexOf('"' + IM.PHASE.intraday + '"') < 0,
+      IV.indexOf('"' + IM.PHASE.preopen + '"') >= 0 && IV.indexOf('"' + IM.PHASE.lunch + '"') >= 0 &&
+      IV.indexOf('"' + IM.PHASE.intraday + '"') < 0,
       "比较：" + IM.PHASE.preopen + "/" + IM.PHASE.lunch + "；兜底：" + IM.PHASE.intraday);
+    /* ★ 第三条实话：🚀 右侧那行**渲染的是收盘包**（`L.rightSide`），盘中不会变 ⇒ 它**不许**自称盘中重算。
+     *   改之前它在盘中会印「★ 盘中 H:MM 口径（当日快照价重算）」而名单一个字都没换（§5b 的缺口，本轮修）。 */
+    chk("★ 🚀 右侧「今日名单」那行只说本块真实口径（收 X 口径 / 盘中不刷）—— 不许自称盘中重算",
+      /形态层只读日线，盘中不刷/.test(PSV.replace(/\/\*[\s\S]*?\*\//g, "")) &&
+      !/当日快照价重算/.test(PSV.replace(/\/\*[\s\S]*?\*\//g, "")) && !/pkPhaseTag\(\)/.test(PSV));
     const SW = fs.readFileSync(path.join(ROOT, "public", "sw.js"), "utf8");
-    chk("★ 壳文件改了 ⇒ `sw.js` 的 CACHE 已升版本（否则老客户端看不到新措辞）—— 下限写 116（相位那一版）",
+    chk("★ 壳文件改了 ⇒ `sw.js` 的 CACHE 已升版本（否则老客户端看不到新脚本/新措辞）—— 下限写 117",
       /const CACHE = "dsh-shell-v(\d+)"/.test(SW) &&
-      Number((SW.match(/const CACHE = "dsh-shell-v(\d+)"/) || [])[1]) >= 116);
+      Number((SW.match(/const CACHE = "dsh-shell-v(\d+)"/) || [])[1]) >= 117);
   }
 
   /* ==================== 4. ⑥ 晚窗：21:00–21:40，一天一次，休市不补 ==================== */
@@ -354,6 +360,67 @@ const rm = p => { try { fs.rmSync(p, { recursive: true, force: true }); } catch 
     const IMSRC2 = fs.readFileSync(path.join(ROOT, "src", "server", "intraday_marks.js"), "utf8");
     chk("★ 相位顺序（题眼）：快照的启动补一次 +3s < 盘中标记的 +20s ⇒ 标记总是读到刚落盘的快照",
       /setTimeout\(\(\) => doSnapshot\("服务启动"\), 3000\)/.test(SCSRC) && /setTimeout\(tick, 20000\)/.test(IMSRC2));
+  }
+
+  /* ========== 12. ★ §5b 那个缺口的守卫：盘中重算出来的名单**必须有消费者**（2026-10-06 第三轮）==========
+   * 为什么单钉一节：这个缺口活了整整两天没人发现，因为**每一层看起来都对** ——
+   *   服务端在算（有日志）、产物在发（有 API）、界面也在印（有标签），只有"印标签用的那份名单不是它算的"没人查。
+   *   ⇒ 守卫要盯的是**接线**而不是措辞：产物必须带可显示的行，界面必须真的把它贴出去。 */
+  section("12. ★ 盘中重算清单：名单必须真的有消费者（服务端带 rows · 前端贴出来 · 四处登记）");
+  {
+    const IMSRC4 = fs.readFileSync(path.join(ROOT, "src", "server", "intraday_marks.js"), "utf8");
+    chk("★ 产物带**可显示的行**（`rows`，生成器原样给的）—— 只有 codes 时界面拿不到名称/现价",
+      /codes: codes\(list\), rows: list/.test(IMSRC4));
+    const IV2 = fs.readFileSync(path.join(ROOT, "public", "js", "picks_intra_view.js"), "utf8");
+    const PV2 = fs.readFileSync(path.join(ROOT, "public", "js", "picks_view.js"), "utf8");
+    chk("★ 界面**真的把四块名单贴出来**（`pkIntraListHtml` 有实现、且被 `picksHtml` 调用）",
+      /function pkIntraListHtml\(\)/.test(IV2) && /typeof pkIntraListHtml === "function" \? pkIntraListHtml\(\)/.test(PV2));
+    chk("★ 四块的键与产物一一对应（产物改名而界面没跟上 ⇒ 静默少一块，这一节会空掉）",
+      ["short", "mid", "left", "right"].every(k => /"rows"|rows/.test(IV2) && IV2.indexOf('["' + k + '"') >= 0));
+    chk("★ 旧版产物（只有 codes、没有 rows）⇒ 如实说「未带名称」，**不拿代码冒充名单**也不抛",
+      /Array\.isArray\(p\.rows\) \? p\.rows : null/.test(IV2) && /这份产物未带名称/.test(IV2));
+    /* 新脚本的四处登记：页面 / sw.js SHELL / STATIC_ALLOW / pack_deploy（漏一处 = 静默降级） */
+    const PAGE = fs.readFileSync(path.join(ROOT, "public", "storage_dashboard.html"), "utf8");
+    const SW2 = fs.readFileSync(path.join(ROOT, "public", "sw.js"), "utf8");
+    const SRV = fs.readFileSync(path.join(ROOT, "server.js"), "utf8");
+    const PACK = fs.readFileSync(path.join(ROOT, "tools", "pack_deploy.js"), "utf8");
+    chk("★ 新脚本四处登记齐全（页面 `<script src>` / sw.js SHELL / STATIC_ALLOW / pack_deploy）",
+      /picks_intra_view\.js/.test(PAGE) && /picks_intra_view\.js/.test(SW2) &&
+      /picks_intra_view\.js/.test(SRV) && /picks_intra_view\.js/.test(PACK));
+    /* 反向：**不许**再出现"只印标签、不贴名单"的写法 —— 上一轮那句自称盘中重算的文案必须消失 */
+    chk("★ 反向锁：四块标题不许再自称「当日快照价重算」（那正是 §5b 的假话）",
+      !/当日快照价重算，非收盘口径\)<\/span>/.test(PV2.replace(/\/\*[\s\S]*?\*\//g, "")) &&
+      /本块名单仍是收盘口径（盘中不刷）/.test(IV2));
+    /* ★ 运行期（不是静态）：把 `picks_intra_view.js` 真的装进 vm 跑一遍 —— 这一节必须**贴得出名单**，
+     *   而且四种输入（生效 / 同日不生效 / 产物缺失 / 旧版只有 codes）都要给对答案。
+     *   为什么非要运行期：本轮的缺口恰恰是"静态看每一层都对" —— 静态判据查不出"渲染函数返回了空"，
+     *   `scripts/assert_counts.js` 的立论也是这一条（见 AGENTS.md ⑦）。 */
+    const vm = require("vm");
+    const ivRun = (pk, asOf) => {
+      const c = { esc: s => String(s), cls: () => "flat", pkAsOf: () => asOf };
+      vm.createContext(c);
+      vm.runInContext(IV2, c);          /* ⚠ 必须先装载：模块顶部的 `var pkIntra = null` 会覆盖外部注入 */
+      c.pkIntra = pk;
+      return vm.runInContext("pkIntraListHtml()", c);
+    };
+    const plansOf = (o) => Object.assign({ mid: { n: 0, codes: [], rows: [] }, left: { n: 0, codes: [], rows: [] },
+      right: { n: 0, codes: [], rows: [] } }, o);
+    const LIVE = { phase: "盘中", gen: "2026-10-08T14:35:07+08:00", session: { todayUsed: "20261008" },
+      plans: plansOf({ short: { n: 2, codes: ["600000", "000001"], rows: [{ code: "600000", name: "浦发银行", chg: 1.234 },
+        { code: "000001", name: "平安银行", chg: -0.5 }] } }) };
+    const out1 = ivRun(LIVE, "20260930");
+    chk("★ 运行期：生效时那一节真的把名单**贴出来**（名称 / 代码 / 涨跌 / 相位标签都在）",
+      /浦发银行/.test(out1) && /600000/.test(out1) && /平安银行/.test(out1) &&
+      /\+1\.23%/.test(out1) && /-0\.50%/.test(out1) && /★ 盘中 14:35/.test(out1) && /盘中重算清单/.test(out1),
+      "len=" + out1.length);
+    chk("★ 运行期：不生效（产物数据日与收盘包**同日**）⇒ **空串** —— 页面照旧，不占位、不报错",
+      ivRun(Object.assign({}, LIVE, { session: { todayUsed: "20260930" } }), "20260930") === "");
+    chk("★ 运行期：产物缺失 / 判据取不到 ⇒ 空串（不猜、也不抛）",
+      ivRun(null, "20260930") === "" && ivRun(LIVE, "") === "");
+    const out2 = ivRun({ phase: "盘前", gen: "2026-10-08T09:20:11+08:00", session: { todayUsed: "20261008" },
+      plans: plansOf({ short: { n: 1, codes: ["600519"] } }) }, "20260930");
+    chk("★ 运行期：**旧版产物**（只有 codes、没有 rows）⇒ 如实说「未带名称」并列出代码，**不抛**",
+      /未带名称/.test(out2) && /600519/.test(out2) && /★ 盘前 09:20/.test(out2), "len=" + out2.length);
   }
 
   rm(tmpRoot);

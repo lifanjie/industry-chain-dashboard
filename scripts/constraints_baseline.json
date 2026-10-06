@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-06T04:43:58",
-  "reason": "相位随产物下发：intraday_marks.json 带 kind/slot/phase，前端 pkPhaseTag 按相位印盘前/午休/盘中（壳 CACHE v115→v116）",
+  "updatedAt": "2026-10-06T05:37:28",
+  "reason": "盘中重算清单（新脚本 picks_intra_view.js 入壳 · 四块标题改回实话 · 产物带 rows）：壳 CACHE v116→v117",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,9 +9,9 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v116",
-    "digest": "24115133df2c",
-    "count": 47,
+    "cache": "dsh-shell-v117",
+    "digest": "545e324a911b",
+    "count": 48,
     "unresolved": [
       "m"
     ],
@@ -26,15 +26,16 @@
       "us_data.js"
     ],
     "files": {
-      "mobile.html": "a5cedb2559f2",
-      "storage_dashboard.html": "f4d126be6cce",
+      "mobile.html": "3a7b62dae2ba",
+      "storage_dashboard.html": "a35a4f5fa4d5",
       "dashboard.css": "efd8b996687c",
       "mobile.css": "c8a781c5b6bf",
       "auth.css": "fe9f99f81ffb",
       "ui_core.js": "77a0a2151892",
       "news_feed_view.js": "c3eb285fe46c",
       "sectors_view.js": "4ab82a341717",
-      "picks_side_view.js": "9d49465e6455",
+      "picks_side_view.js": "c90741aacdfb",
+      "picks_intra_view.js": "1cbe5d983fe4",
       "auth_app.js": "7d637fa1ec6d",
       "mobile_app.js": "713261383135",
       "mobile_boot.js": "ccbac203999e",
@@ -52,7 +53,7 @@
       "positions.js": "46c10b8f2de5",
       "signals_view.js": "150bbad6dfbc",
       "render_table.js": "c0c63fc1055c",
-      "picks_view.js": "0e044d4025a0",
+      "picks_view.js": "f875e0d3078b",
       "futures_core.js": "c144238dddc7",
       "futures_view.js": "06a0d53a41ca",
       "quality.js": "4072ca8d8428",
@@ -227,7 +228,7 @@
       "test_news_agent.js": 65,
       "test_news_agent_night.js": 35,
       "test_news_feed.js": 123,
-      "test_phase_windows.js": 72,
+      "test_phase_windows.js": 80,
       "test_picks.js": 804,
       "test_picks_frozen.js": 10,
       "test_picks_gates_frozen.js": 13,

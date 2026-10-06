@@ -1,7 +1,12 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v116";   /* ★ 2026-10-06（v116）：**相位随产物下发** —— 09:20 那一槽是**盘前**（集合竞价），
+const CACHE = "dsh-shell-v117";   /* ★ 2026-10-06（v117）：**盘中重算清单**上线 —— 服务端九槽重算出来的四块名单
+  *   此前**没有任何消费者**（前端只读时间戳印一句「★ 盘中 H:MM 口径」，四块名单与 🚀 强势回踩徽章读的仍是
+  *   收盘包）⇒ 交易日盘中页面顶着"当日快照价重算"、名单却是上一交易日的。新增 `picks_intra_view.js`
+  *   （那一节 + `pkIntraActive`/`pkPhaseTag`/`pkClockHtml` 从 `picks_view.js` 搬过来），四块标题改回实话。
+  *   新脚本入壳 ⇒ 必须升版本，否则老客户端命中旧壳、看不到那一节 */
+/* ★ 2026-10-06（v116）：**相位随产物下发** —— 09:20 那一槽是**盘前**（集合竞价），
   *   原先 `intraday_marks.json` 不带相位，界面只能一律印「★ 盘中 H:MM 口径」⇒ 开盘前那份自称盘中。
   *   现在产物带 `kind/slot/phase`，`picks_view.js` 的 `pkPhaseTag()`（**唯一实现**，`picks_side_view.js` 也调它）
   *   按相位印「★ 盘前 / ★ 午休 / ★ 盘中」。两份前端脚本都在 SHELL 里 ⇒ 必须升版本 */
@@ -93,7 +98,7 @@ const SHELL = [
   "./mobile.html",
   "./storage_dashboard.html",
   "./dashboard.css", "./mobile.css", "./auth.css",
-  "./ui_core.js", "./news_feed_view.js", "./sectors_view.js", "./picks_side_view.js", "./auth_app.js", "./mobile_app.js", "./mobile_boot.js", "./dashboard_app.js", "./push_view.js", "./dashboard_boot.js", "./event_delegate.js", "./pw_policy.js", "./sort_registry.js",
+  "./ui_core.js", "./news_feed_view.js", "./sectors_view.js", "./picks_side_view.js", "./picks_intra_view.js", "./auth_app.js", "./mobile_app.js", "./mobile_boot.js", "./dashboard_app.js", "./push_view.js", "./dashboard_boot.js", "./event_delegate.js", "./pw_policy.js", "./sort_registry.js",
   "./market_data.js", "./cyq_core.js", "./cyq_analysis.js",
   "./chart_view.js",
   "./cyq_view.js",

@@ -68,7 +68,8 @@ function build(dir, opts) {
   const snapDay = (ctx.snap && ctx.snap.date) ? String(ctx.snap.date).replace(/-/g, "") : null;
   const barLast = (ctx.meta && ctx.meta.last) || null;
   const fresh = String(ls.barLast || "").replace(/[^0-9]/g, "") === String(ls.todayUsed || "").replace(/[^0-9]/g, "");
-  const P = (label, list, src, asOf) => ({ label: label, n: list.length, codes: codes(list), asOf: asOf || null, src: src });
+  /* `rows` = 生成器**原样**给的行（界面拿它渲染名称/现价/涨跌 —— 前端不自己算、也不猜字段）；`codes` 保留（小而稳的索引）。四份实测合计 ≈20KB。 */
+  const P = (label, list, src, asOf) => ({ label: label, n: list.length, codes: codes(list), rows: list, asOf: asOf || null, src: src });
   /* `fresh` 有两重成因（收盘链已跑过 / 快照里没有当日新报价），**不许猜是哪一个**（§2b 有断言） */
   const freshWhy = fresh
     ? "⚠ 本次读到的日线**已含快照那一天**（日线末根 = " + (barLast || "—") + "）⇒ 名单与收盘口径同源；" +

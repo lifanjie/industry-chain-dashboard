@@ -224,9 +224,10 @@ function pkRightsideBlock(L) {
     h += '<div class="fempty">今日无强势回踩标的 —— 条件：站上 MA60 且 MA20 · 近 20 日涨幅 ≥ 20% · 现价回到 MA10 ±3% 内。这时"没有就不动手"。</div>';
   } else {
     h += '<div class="pkhd" style="margin-top:8px;"><b>今日名单（规则：' + esc((L.rule || {}).right || "—") + '）</b>' +
-      (typeof pkIntraActive === "function" && pkIntraActive()
-        ? '<span class="why">　' + ((typeof pkPhaseTag === "function") ? esc(pkPhaseTag()) : "★ 盘中") + ' 口径（当日快照价重算，非收盘口径）· 预挂限价 = MA10</span></div>'
-        : '<span class="why">　★ 收 ' + esc(pkAsOf() || "—") + ' 口径（形态层只读日线，盘中不刷）· 预挂限价 = MA10</span></div>') +
+      /* ★ 2026-10-06：这行**只说本块的真实口径** —— 它渲染的是收盘包（`L.rightSide`），盘中一个字都不换。
+       *   改之前这里在盘中会自称「当日快照价重算」，而名单没换（查实与取舍见 `docs/定时执行方案.md` §5b）；
+       *   当日盘中重算的结果在「★ 盘中重算清单」那一节（`picks_intra_view.js`）。 */
+      '<span class="why">　★ 收 ' + esc(pkAsOf() || "—") + ' 口径（形态层只读日线，盘中不刷）· 预挂限价 = MA10</span></div>' +
       '<div class="pkhd">符合 <b>' + (L.rightTotal == null ? rs.length : L.rightTotal) + '</b> 只' +
       '，其中「质量 A/B + 成交额 ≥2 亿」的精选 <b>' + (L.rightSelectTotal == null ? rsSel.length : L.rightSelectTotal) + '</b> 只' +
       '，20 日涨幅 ≥60% 的过热票 <b>' + (cnt.rightHot == null ? "—" : cnt.rightHot) + '</b> 只（不给目标价）' +
