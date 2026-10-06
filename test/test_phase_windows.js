@@ -421,6 +421,49 @@ const rm = p => { try { fs.rmSync(p, { recursive: true, force: true }); } catch 
       plans: plansOf({ short: { n: 1, codes: ["600519"] } }) }, "20260930");
     chk("★ 运行期：**旧版产物**（只有 codes、没有 rows）⇒ 如实说「未带名称」并列出代码，**不抛**",
       /未带名称/.test(out2) && /600519/.test(out2) && /★ 盘前 09:20/.test(out2), "len=" + out2.length);
+    /* ★ 2026-10-06（第四轮）：**同一块里不许有三种说法** —— 标题、相位标签、正文都跟着 `phase` 走。
+     *   改之前实测：`{kind:"preopen",phase:"盘前"}` 的产物渲染出「★ 盘中重算清单　★ 盘前 09:20 口径
+     *   （服务端在**盘中**各槽…）」—— 标题说盘中、标签说盘前、正文又说盘中。 */
+    const mk = (ph, t) => ({ phase: ph, gen: "2026-10-08T" + t + ":00+08:00", session: { todayUsed: "20261008" },
+      plans: plansOf({ short: { n: 1, codes: ["600519"], rows: [{ code: "600519", name: "贵州茅台", chg: 0.1 }] } }) });
+    const tPre = ivRun(mk("盘前", "09:20"), "20260930"), tLun = ivRun(mk("午休", "11:30"), "20260930"), tDay = ivRun(mk("盘中", "14:35"), "20260930");
+    chk("★ 运行期：那一节的**标题也随相位**（盘前 / 午休 / 盘中），且正文不再写死「盘中各槽」",
+      /★ 盘前重算清单/.test(tPre) && /★ 午休重算清单/.test(tLun) && /★ 盘中重算清单/.test(tDay) &&
+      !/盘中各槽/.test(tPre) && /各槽/.test(tPre), "标题：" + [tPre, tLun, tDay].map(x => (x.match(/★ .{2}重算清单/) || ["?"])[0]).join(" / "));
+    chk("★ 反空转：标题若写死「盘中」（改回旧写法）上面那条必须判负",
+      !/★ 盘前重算清单/.test(tDay) && /★ 盘前重算清单/.test(tPre));
+    /* 产物自述：`slots`/`window` 必须**含产生它的那一槽**（竞价 + 八槽 = 9），否则同一个对象自相矛盾 */
+    chk("★ 产物自述含**产生它的那一槽**（`ALL_SLOTS`，不是只有八槽的 `SLOTS`）",
+      /slots: Sched\.ALL_SLOTS\.slice\(\)/.test(IMSRC4) && /window: \[Sched\.ALL_SLOTS\[0\]/.test(IMSRC4) &&
+      SCH.ALL_SLOTS.length === 9 && SCH.ALL_SLOTS[0] === 9 * 60 + 20);
+  }
+
+  /* ========== 13. 收盘步的**跳过守卫必须真能命中**（★ 2026-10-06 第四轮）==========
+   * 为什么放这一套：这里本来就是"窗口 / 守卫"的判据集（八槽 · 竞价 · 晚窗 · forceSteps · sentiment 单调性），
+   *   而本轮抓到的是**一条从不命中的跳过守卫**：`bars_fetch.existingFresh` 只读文件前 400 字节，
+   *   而 `daily_bars_long.js` 的 `gen:"…"` 排在 `DATES_LONG`（640 个日期）**之后**（实测位置 8822）
+   *   ⇒ 那个文件**恒判"不新鲜"** ⇒ `refresh` 的 `existingFresh(OUT) && existingFresh(LONG)` 恒为假
+   *   ⇒ 每次收盘后重启都重抓 975 只 × 1300 行（实测本机 15:11 / 15:59 两次重启各跑了一遍）。
+   * 判据用**真实形状**的长文件（抬头 + 撑过 400B 的 DATES_LONG + 其后的 BARS_META_LONG），零网络、零真实数据根。 */
+  section("13. ★ 收盘步的跳过守卫真能命中：`existingFresh` 必须认识长历史文件的 gen");
+  {
+    const BF = require(path.join(ROOT, "src", "fetch", "bars_fetch.js"));
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-barsfresh-"));
+    const nw = new Date();
+    const isoD = nw.getFullYear() + "-" + String(nw.getMonth() + 1).padStart(2, "0") + "-" + String(nw.getDate()).padStart(2, "0");
+    const mkLong = (date) => "/* daily_bars_long.js — 日线缓存（由 bars_fetch.js 于 " + date + "T15:14:00+08:00 生成）\n" +
+      " * c=最近 640 个交易日收盘价(升序)\nconst DATES_LONG = [" + new Array(700).fill("\"2026-01-01\"").join(",") + "];\n" +
+      "const BARS_META_LONG = {gen:\"" + date + "T15:14:00+08:00\"};\n";
+    fs.writeFileSync(path.join(d, "daily_bars_long.js"), mkLong(isoD), "utf8");
+    chk("★ 长历史形态（`gen:` 在 400B 之后）⇒ 判「新鲜」—— 旧实现恒 false，等于**守卫不存在**",
+      BF.existingFresh("daily_bars_long.js", d) === true, "gen 的实际位置=" + mkLong(isoD).indexOf('gen:"'));
+    fs.writeFileSync(path.join(d, "daily_bars_long.js"), mkLong("2000-01-01"), "utf8");
+    chk("★ 反向：日期不是今天 ⇒ 判「不新鲜」（守卫不许恒真）",
+      BF.existingFresh("daily_bars_long.js", d) === false);
+    fs.writeFileSync(path.join(d, "daily_bars.js"), "const BARS_META = {gen:\"" + isoD + "T15:14:00+08:00\"};\n", "utf8");
+    chk("★ 短历史那份（`gen:` 在前 400B 内）照旧判「新鲜」—— 没把原来能用的路径弄坏",
+      BF.existingFresh("daily_bars.js", d) === true);
+    rm(d);
   }
 
   rm(tmpRoot);

@@ -80,8 +80,10 @@ function build(dir, opts) {
     kind: kind,
     slot: o.slot || null,
     phase: kind ? (PHASE[kind] || null) : null,
-    slots: Sched.SLOTS.slice(),
-    window: [Sched.SLOTS[0], Sched.SLOTS[Sched.SLOTS.length - 1] + Sched.WINDOW],
+    /* ★ 2026-10-06（第四轮）：自述必须**含产生它的那一槽** —— 原先发八槽表（`SLOTS`），于是 09:20 那份
+     *   （`kind:"preopen"` + `phase:"盘前"`）在同一个对象里说自己"槽位 09:35–14:40"。改用 `ALL_SLOTS`（竞价 + 八槽 = 9）。 */
+    slots: Sched.ALL_SLOTS.slice(),
+    window: [Sched.ALL_SLOTS[0], Sched.ALL_SLOTS[Sched.ALL_SLOTS.length - 1] + Sched.WINDOW],
     session: { snapDay: snapDay, snapTs: (ctx.snap && ctx.snap.ts) || null, barsLast: barLast,
       todayUsed: ls.todayUsed || null, fresh: fresh },
     plans: {

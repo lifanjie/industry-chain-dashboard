@@ -196,7 +196,10 @@ function renderBars(result, codes, nc, nv, o) {
     ",calendarFirst:\"" + o.dates[0] + "\",calendarLast:\"" + o.dates[o.dates.length - 1] + "\"") : "";
   const calWin = o.dates ? " window.DATES_LONG = DATES_LONG;" : "";
   const calExp = o.dates ? ", DATES_LONG: DATES_LONG" : "";
-  return "/* " + o.file + " — 日线缓存（由 bars_fetch.js 于 " + TZ.isoLocal() + " 生成）\n" +
+  /* ★ 2026-10-06：抬头与 meta 用**同一个**时间戳 —— 原来是两次 `TZ.isoLocal()`，跨分钟时两者会差一分钟，
+   *   而 `existingFresh` 现在两处都能读（跨分钟会让"≥15:05"在边界上判成另一个答案）。 */
+  const genIso = TZ.isoLocal();
+  return "/* " + o.file + " — 日线缓存（由 bars_fetch.js 于 " + genIso + " 生成）\n" +
     " * 数据源：腾讯前复权日K " + o.tencent + " 只 / 新浪 " + o.sina + " 只 | 股票数 " + codes.length + "\n" +
     " * c=最近 " + nc + " 个交易日收盘价(升序)  v=最近 " + nv + " 个交易日成交量(手)  y0=年初首个交易日收盘价  ld=该股末根 K 线的日期\n" +
     (o.withOHLC ? " * o/h/l=开/高/低（与 c 同长）—— 短线用的次日开盘成交、涨跌停能否成交、真实最大回撤都靠它们\n" : "") +
@@ -204,7 +207,7 @@ function renderBars(result, codes, nc, nv, o) {
     " * 不足 " + nc + " 根的股票**前向补 null/0**，保证下标与日历按位对齐\n" +
     " * " + o.purpose + " */\n" +
     calLine +
-    "const " + MH + " = {gen:\"" + TZ.isoLocal() + "\",last:\"" + o.lastDate + "\",n:" + nc + ",vn:" + nv +
+    "const " + MH + " = {gen:\"" + genIso + "\",last:\"" + o.lastDate + "\",n:" + nc + ",vn:" + nv +
     ",codes:" + codes.length + ",src:{tencent:" + o.tencent + ",sina:" + o.sina + "}" + calMeta + "};\n" +
     "const " + CH + " = {\n" + lines.join(",\n") + "\n};\n" +
     "if (typeof window !== \"undefined\") { window." + CH + " = " + CH + "; window." + MH + " = " + MH + ";" + calWin + " }\n" +
@@ -353,10 +356,12 @@ let doneDay = null;
  *   792 只里只有 53 只（6.7%）与收盘一致，偏差中位 0.39%、最大 4.39%，
  *   而 5/20/60 日涨幅、RSI、MA5/MA20、趋势列、链级指数、放量判定全都建立在这根错 bar 上。
  * 所以：收盘后（≥15:05）还要求 gen 时间也 ≥15:05（北京时间）才算"已是最新"。 */
-function existingFresh(outName) {
+function existingFresh(outName, d) {
   try {
-    const head = fs.readFileSync(path.join(DIR, outName || "daily_bars.js"), "utf8").slice(0, 400);
-    const m = head.match(/gen:"(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/);
+    /* ★ 2026-10-06：**`gen` 不保证在前 400 字节里** —— 长历史的 `BARS_META_LONG` 排在 `DATES_LONG` 之后（实测在 8822），
+     *   旧正则只读前 400B ⇒ 它**永远**判"不新鲜" ⇒ 每次收盘后重启都重抓 975 只 × 1300 行。再认一次抬头那行。`d` 可注入（测试用）。 */
+    const head = fs.readFileSync(path.join(d || DIR, outName || "daily_bars.js"), "utf8").slice(0, 400);
+    const m = head.match(/gen:"(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/) || head.match(/于 (\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/);
     if (!m) return false;
     const now = new Date();
     const today = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0") + "-" + String(now.getDate()).padStart(2, "0");
@@ -386,7 +391,7 @@ async function refresh(dir, opts) {
   } catch (e) { return { saved: false, error: e.message }; }
 }
 
-module.exports = { run, refresh, loadCodes, pack, renderBars, LONG_NAME, KEEP_C, KEEP_V, LONG_C, LONG_V };
+module.exports = { run, refresh, loadCodes, pack, renderBars, existingFresh, LONG_NAME, KEEP_C, KEEP_V, LONG_C, LONG_V };
 
 if (require.main === module) {
   /* ★ N247：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**抓取之前**。 */

@@ -96,8 +96,13 @@ function pkIntraListHtml() {
     body += '<div class="pkhd">' + kv[1] + ' <b>' + rows.length + "</b> 只：" + rows.map(pkIvLine).join("") + "</div>";
   });
   if (!any) return "";
-  var h = '<div class="sec pkBig">★ 盘中重算清单<span class="why">　' + esc(pkPhaseTag()) +
-    " 口径（服务端在盘中各槽用**当日快照价**重算，非收盘口径）</span></div>" +
+  /* ★ 2026-10-06（第四轮）：**标题也跟着相位走** —— 09:20 那一份是「盘前重算清单」。
+   *   原先标题写死「盘中」、内层相位标签写「★ 盘前 09:20」、正文又说"在**盘中**各槽重算" ⇒ 同一个块里三种说法。
+   *   相位值仍只从产物读（`pkIntra.phase`），前端不判钟点；缺 `phase` ⇒ 按旧写法「盘中」（不猜）。 */
+  var ph = String(pkIntra.phase || "");
+  var title = ph === "盘前" ? "★ 盘前重算清单" : (ph === "午休" ? "★ 午休重算清单" : "★ 盘中重算清单");
+  var h = '<div class="sec pkBig">' + esc(title) + '<span class="why">　' + esc(pkPhaseTag()) +
+    " 口径（服务端在**各槽**用**当日快照价**重算，非收盘口径）</span></div>" +
     '<div class="pkhd"><b>这四份与上方各块名单必然不同</b>：用的是当日快照价，而日线还没有当日那根 —— ' +
     "这不是故障。收盘链（≥15:05）跑完后本节自动消失，各块回到收盘口径。</div>" + body;
   if (pkIntra.note) h += '<div class="pkhd why">' + esc(pkIntra.note) + "</div>";
