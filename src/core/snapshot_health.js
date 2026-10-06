@@ -180,6 +180,8 @@
       else push("ok", "历史存档 " + trade.length + " 个交易日覆盖完整" + ntTail);
     }
 
+    /* ⑦ 盘中口径标记（★ 2026-10-06）：交易时段里它该跟着快照走；停摆时页面顶着旧名单而**没人报**（`maxGap` 由 intraday_schedule 给）。 */
+    if (h.intraday && h.intraday.staleMin != null && h.tradeTime !== false && h.intraday.staleMin > h.intraday.maxGap) push("warn", "盘中口径标记 " + h.intraday.staleMin + " 分钟没更新（阈值 " + h.intraday.maxGap + "min；四块名单停在上一次重算）");
     var level = "ok";
     items.forEach(function (x) { if (x.level === "error") level = "error"; else if (x.level === "warn" && level === "ok") level = "warn"; });
     var problems = items.filter(function (x) { return x.level !== "ok"; });

@@ -953,6 +953,8 @@ function handleRequest(req, res) {
           } catch (e) { return { date: f.replace(/\.json$/, ""), count: 0, pool: 0, partial: true }; }
         });
       } catch (e) { out.history = null; }
+      /* ★ 2026-10-06：盘中口径标记的新鲜度预算（间距由 intraday_schedule 唯一实现算，这里不重抄钟点表）。 */
+      try { const IM = require("./src/server/intraday_marks.js"), SCHED = require("./src/server/intraday_schedule.js"), m = IM.read(DATA), g = (m && !m.missing && m.gen) ? Date.parse(m.gen) : null; out.intraday = { staleMin: g ? Math.round((Date.now() - g) / 60000) : null, phase: (m && m.phase) || null, maxGap: SCHED.SESSION_GAP + SCHED.WINDOW }; } catch (e) { out.intraday = null; }
       const verdict = health.assess(out, new Date().toISOString());
       out.level = verdict.level; out.headline = verdict.headline; out.items = verdict.items;
       /* ★ N311：把「两份产物的数据日落后」并进总结论（判级与 headline 形状与 assess 尾部同款；

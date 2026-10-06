@@ -1,7 +1,11 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v119";   /* ★ 2026-10-06（v119）：**「盘前」标记的自述必须一致** —— `picks_intra_view.js`（在 SHELL 里）
+const CACHE = "dsh-shell-v120";   /* ★ 2026-10-06（v120）：**盘中口径标记的新鲜度进健康面** —— `snapshot_health.js`（在 SHELL 里）
+  *   多一条 ⑦：交易时段里标记超过预算（`intraday_schedule.SESSION_GAP` + `WINDOW` = 60min）没更新 ⇒ 报 warn。
+  *   此前九个槽若静默停摆**没人报**（环路看不到 `intraday_marks.json`，它不是链的产物）——那是这条交付链
+  *   最后一个观测盲区。壳内容变了 ⇒ 必须升版本 */
+/* ★ 2026-10-06（v119）：**「盘前」标记的自述必须一致** —— `picks_intra_view.js`（在 SHELL 里）
   *   原先那一节的标题写死「★ 盘中重算清单」，而 09:20 那一份的相位标签写着「★ 盘前 09:20」、正文又说"在盘中各槽重算"
   *   ⇒ 同一个块里三种说法。现在标题跟着产物下发的 `phase` 走（盘前/午休/盘中）。壳内容变了 ⇒ 必须升版本 */
 /* ★ 2026-10-06（v118）：`snapshot_health.js`（**在 SHELL 里**）改了 —— 健康面原先把

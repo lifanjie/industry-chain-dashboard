@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-06T07:59:09",
-  "reason": "盘前标记自述一致：产物 slots/window 改 ALL_SLOTS（含产生它的那一槽）+ 那一节标题随 phase 走（盘前/午休/盘中）；壳 CACHE v118→v119",
+  "updatedAt": "2026-10-06T16:20:22",
+  "reason": "盘中口径标记的新鲜度进健康面（server.js 带读数 + snapshot_health ⑦ 判停摆，预算由 intraday_schedule.SESSION_GAP 算）；壳 CACHE v119→v120",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v119",
-    "digest": "cea29791d04f",
+    "cache": "dsh-shell-v120",
+    "digest": "ea045bd9d62c",
     "count": 48,
     "unresolved": [
       "m"
@@ -59,7 +59,7 @@
       "quality.js": "4072ca8d8428",
       "alerts_core.js": "1c100c3f7a14",
       "signals_core.js": "041608806eae",
-      "snapshot_health.js": "3c5a75b1a33c",
+      "snapshot_health.js": "9676ef6d7758",
       "history_core.js": "82a103a17f13",
       "manifest.webmanifest": "59e3e4ef08a2",
       "icons/icon-192.png": "257948a7e04e",
@@ -228,7 +228,7 @@
       "test_news_agent.js": 65,
       "test_news_agent_night.js": 35,
       "test_news_feed.js": 123,
-      "test_phase_windows.js": 87,
+      "test_phase_windows.js": 94,
       "test_picks.js": 804,
       "test_picks_frozen.js": 10,
       "test_picks_gates_frozen.js": 13,

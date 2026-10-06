@@ -40,6 +40,16 @@ const LUNCH_SLOT = 11 * 60 + 30;
  *   界面**不会**假标「盘中口径」（那是 `signals_core.liveBarState` 的既有判据，不是这一层编的）。 */
 const PRE_SLOTS = [9 * 60 + 20];
 const ALL_SLOTS = PRE_SLOTS.concat(SLOTS);
+/* ★ 2026-10-06（第六轮）：**同一交易时段内**相邻两槽的最大间隔（分钟；实测 = 55，来自 10:35 → 11:30）。
+ *   用途：健康面判"盘中标记是不是停摆了" —— 这个数**必须**由槽位表算出来，不在别处重抄一份钟点表。
+ *   ⚠ 午休那一跳（11:30 → 13:05，95 分钟）**不算**：那时段本来就是休市，标记不动是正常的。
+ *   ⚠ 竞价槽（09:20）与首槽（09:35）之间只有 15 分钟 ⇒ 不抬高这个上界。 */
+const SESSION_GAP = (function () {
+  const maxIn = (a) => { let m = 0; for (let i = 1; i < a.length; i++) m = Math.max(m, a[i] - a[i - 1]); return m; };
+  const am = PRE_SLOTS.concat(SLOTS.filter((s) => s <= LUNCH_SLOT));
+  const pm = SLOTS.filter((s) => s > LUNCH_SLOT);
+  return Math.max(maxIn(am), maxIn(pm), WINDOW);
+})();
 const kindOf = (slot) => PRE_SLOTS.indexOf(slot) >= 0 ? "preopen" : (slot === LUNCH_SLOT ? "lunch" : "intraday");
 const dayKey = (d) => d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
 const hhmm = (m) => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
@@ -96,4 +106,4 @@ function dueReason(now, closedDay, lastKey) {
   return "不在任何槽位的 5 分钟窗口内（竞价 " + PRE_SLOTS.map(hhmm).join("/") + " + 八槽：" + SLOTS.map(hhmm).join(" / ") + "）";
 }
 
-module.exports = { dueSlot, dueReason, staleSnap, SLOTS, PRE_SLOTS, ALL_SLOTS, WINDOW, LUNCH_SLOT, kindOf, hhmm };
+module.exports = { dueSlot, dueReason, staleSnap, SLOTS, PRE_SLOTS, ALL_SLOTS, SESSION_GAP, WINDOW, LUNCH_SLOT, kindOf, hhmm };

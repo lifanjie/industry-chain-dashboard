@@ -473,6 +473,28 @@ const rm = p => { try { fs.rmSync(p, { recursive: true, force: true }); } catch 
     rm(d);
   }
 
+  /* ========== 14. ★ 盘中口径标记的**新鲜度**必须被观测到（★ 2026-10-06 第六轮）==========
+   * 为什么单钉一节：这是整条交付链上**最后一个观测盲区** —— 九个槽若静默停摆（代码回归 / 日历判不了 /
+   *   tick 抛异常），页面顶着旧名单而**没人报**：环路看不到 `intraday_marks.json`（它不是链的产物），
+   *   健康面此前也不看它。现在 `/api/health` 会带一行读数，健康面据此判停摆。 */
+  section("14. ★ 盘中口径标记的新鲜度进了健康面（停摆必须报出来）");
+  {
+    const SH = require(path.join(ROOT, "src", "core", "snapshot_health.js"));
+    chk("★ `SESSION_GAP` 由槽位表算出（= 55，来自 10:35→11:30），且**午休那一跳（95min）不算**",
+      SCH.SESSION_GAP === 55 && SCH.WINDOW === 5 && (SCH.SESSION_GAP + SCH.WINDOW) === 60 &&
+      ((13 * 60 + 5) - (11 * 60 + 30)) > SCH.SESSION_GAP,
+      "SESSION_GAP=" + SCH.SESSION_GAP + " · 预算=" + (SCH.SESSION_GAP + SCH.WINDOW) + "min · 午休跳=" + ((13 * 60 + 5) - (11 * 60 + 30)) + "min");
+    const line = (o) => (SH.assess(Object.assign({ serverOk: true }, o), "2026-10-08T10:30:00+08:00").lines || []).filter(x => /盘中口径标记/.test(x)).join(" | ");
+    chk("★ 交易时段内超过预算 ⇒ **报出来**（含实际分钟数与阈值）",
+      /盘中口径标记 75 分钟没更新/.test(line({ tradeTime: true, intraday: { staleMin: 75, maxGap: 60 } })) &&
+      /阈值 60min/.test(line({ tradeTime: true, intraday: { staleMin: 75, maxGap: 60 } })),
+      line({ tradeTime: true, intraday: { staleMin: 75, maxGap: 60 } }) || "(无输出)");
+    chk("★ 反例：没超预算 / 非交易时段（午休·收盘后）/ 没有读数 ⇒ **一律不报**（不误报）",
+      line({ tradeTime: true, intraday: { staleMin: 30, maxGap: 60 } }) === "" &&
+      line({ tradeTime: false, intraday: { staleMin: 999, maxGap: 60 } }) === "" &&
+      line({ tradeTime: true, intraday: null }) === "" && line({ tradeTime: true }) === "");
+  }
+
   rm(tmpRoot);
   console.log("\n" + (fail ? "✗ " : "✓ ") + pass + " 项通过" + (fail ? "，" + fail + " 项失败" : ""));
   process.exit(fail ? 1 : 0);
