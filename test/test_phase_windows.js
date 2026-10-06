@@ -172,6 +172,12 @@ const rm = p => { try { fs.rmSync(p, { recursive: true, force: true }); } catch 
     chk("★ 🚀 右侧「今日名单」那行只说本块真实口径（收 X 口径 / 盘中不刷）—— 不许自称盘中重算",
       /形态层只读日线，盘中不刷/.test(PSV.replace(/\/\*[\s\S]*?\*\//g, "")) &&
       !/当日快照价重算/.test(PSV.replace(/\/\*[\s\S]*?\*\//g, "")) && !/pkPhaseTag\(\)/.test(PSV));
+    /* ★ 2026-10-06（第七轮）：**③ 的判据必须活在日志里** —— 竞价段源给不给当日数据，事后读日志就能判，
+     *   不必有人在 09:18/09:24 守着（`docs/定时执行方案.md` §6 第 1 条要的正是这件事）。
+     *   ⚠ 这条只能**静态**钉：日志只在**真命中槽位**时才打，而假日一个槽都不会命中（运行期无从触发）。 */
+    chk("★ 生成日志带「快照日 / 采用日」（③ 竞价快照有没有拿到当日数据 ⇒ 事后读日志即可判）",
+      /snapDay: out\.session\.snapDay/.test(IMSRC) && /todayUsed: out\.session\.todayUsed/.test(IMSRC) &&
+      /快照日 " \+ \(r\.snapDay/.test(IMSRC) && /采用日 " \+ \(r\.todayUsed/.test(IMSRC));
     const SW = fs.readFileSync(path.join(ROOT, "public", "sw.js"), "utf8");
     chk("★ 壳文件改了 ⇒ `sw.js` 的 CACHE 已升版本（否则老客户端看不到新脚本/新措辞）—— 下限写 117",
       /const CACHE = "dsh-shell-v(\d+)"/.test(SW) &&

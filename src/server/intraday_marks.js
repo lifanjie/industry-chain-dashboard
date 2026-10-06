@@ -146,7 +146,7 @@ function refresh(dir, opts) {
   try { w = write(dir, out); } catch (e) { return { saved: false, error: "写盘失败：" + e.message }; }
   if (due) lastKey = due.key;      /* ⚠ 放在写盘**之后**：写失败不算做过了，下一轮还会试。force 轮不改去重键 */
   return { saved: true, slot: due ? due.at : null, kind: due ? due.kind : null, phase: kind2phase(due), path: w.path, bytes: w.bytes,
-    counts: { short: out.plans.short.n, mid: out.plans.mid.n, left: out.plans.left.n, right: out.plans.right.n } };
+    counts: { short: out.plans.short.n, mid: out.plans.mid.n, left: out.plans.left.n, right: out.plans.right.n }, snapDay: out.session.snapDay, todayUsed: out.session.todayUsed };   /* ★ 2026-10-06（第七轮）：日志带上「快照日 / 采用日」⇒ ③ 竞价快照究竟有没有拿到**当日**数据，事后读日志就能判（不必有人在 09:18/09:24 守着） */
 }
 /** `due` ⇒ 相位名（供 refresh 的返回值/日志用；唯一来源仍是 PHASE 表）。 */
 function kind2phase(due) { return (due && PHASE[due.kind]) || null; }
@@ -160,7 +160,7 @@ function start(dir, log) {
     try { r = refresh(dir, {}); } catch (e) { lg("[intraday] 异常：" + e.message); return; }
     if (r.saved) {
       lg("[intraday] " + (r.phase || "口径") + "已生成：" + r.path + "（短线 " + r.counts.short + " / 中线 " + r.counts.mid +
-        " / 左侧 " + r.counts.left + " / 右侧 " + r.counts.right + "）");
+        " / 左侧 " + r.counts.left + " / 右侧 " + r.counts.right + "）· 快照日 " + (r.snapDay || "—") + " · 采用日 " + (r.todayUsed || "—"));
     } else if (r.error) lg("[intraday] 失败：" + r.error);
     /* `saved:false` 的常态（没到槽位/已做过/休市/快照没更新）**不打印** —— 每 5 分钟刷一行会把 journal 淹掉 */
   };
