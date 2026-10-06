@@ -47,5 +47,10 @@ chk("★ 反空转：把其中一处换成别的比例时，同一判法必须**
     return okSame && !okMut;
   })(), "同一判法：原样真实值 ⇒ 判过 · 造一个 0.9 ⇒ 判负");
 
-console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项：读到 1 · 逐个相等 1 · 反空转 1）"));
+/* ★ 2026-10-06：非交易日快照不算「覆盖不足」（修前真实档案报 14/28，其中 11 天是周末/节假日；修后 3/17 个交易日） */
+const SH = require(path.join(DIR, "src", "core", "snapshot_health.js"));
+const hl = nt => (SH.assess({ serverOk: true, tradeTime: false, history: [{ date: "20261005", count: 900, pool: 1000, partial: true, nonTrade: nt }] }, "2026-10-06T12:00:00+08:00").lines.filter(x => /历史存档/.test(x))[0] || "(none)");
+chk("★ 非交易日快照不计入「覆盖不足」，且**如实并报**（只改 nonTrade 一格 ⇒ 结论必须跟着变）", /0 个交易日覆盖完整/.test(hl(true)) && /1\/1 个\*\*交易日\*\*覆盖不足/.test(hl(false)), hl(true) + " ｜ " + hl(false));
+
+console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项：读到 1 · 逐个相等 1 · 反空转 1 · 非交易日 1）"));
 process.exit(fail ? 1 : 0);

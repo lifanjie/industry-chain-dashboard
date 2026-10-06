@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-06T05:37:28",
-  "reason": "盘中重算清单（新脚本 picks_intra_view.js 入壳 · 四块标题改回实话 · 产物带 rows）：壳 CACHE v116→v117",
+  "updatedAt": "2026-10-06T07:11:08",
+  "reason": "健康面：非交易日快照不再算「覆盖不足」（server.js 透传 nonTrade + snapshot_health.js 排除并如实并报）；壳 CACHE v117→v118",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v117",
-    "digest": "545e324a911b",
+    "cache": "dsh-shell-v118",
+    "digest": "be42ade0b499",
     "count": 48,
     "unresolved": [
       "m"
@@ -59,7 +59,7 @@
       "quality.js": "4072ca8d8428",
       "alerts_core.js": "1c100c3f7a14",
       "signals_core.js": "041608806eae",
-      "snapshot_health.js": "bf1c85c84079",
+      "snapshot_health.js": "3c5a75b1a33c",
       "history_core.js": "82a103a17f13",
       "manifest.webmanifest": "59e3e4ef08a2",
       "icons/icon-192.png": "257948a7e04e",
@@ -201,7 +201,7 @@
       "test_chain_skip.js": 9,
       "test_chip_shape.js": 53,
       "test_constraints.js": 109,
-      "test_coverage_ratio.js": 4,
+      "test_coverage_ratio.js": 5,
       "test_cyq.js": 299,
       "test_dashboard.js": 582,
       "test_dashboard_modules.js": 72,
@@ -228,7 +228,7 @@
       "test_news_agent.js": 65,
       "test_news_agent_night.js": 35,
       "test_news_feed.js": 123,
-      "test_phase_windows.js": 80,
+      "test_phase_windows.js": 84,
       "test_picks.js": 804,
       "test_picks_frozen.js": 10,
       "test_picks_gates_frozen.js": 13,

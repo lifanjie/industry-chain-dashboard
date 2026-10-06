@@ -946,7 +946,10 @@ function handleRequest(req, res) {
             const cov = j.coverage || {};
             const count = j.count || Object.keys(j.stocks || {}).length;
             const pool = cov.pool || (out.snapshot && out.snapshot.count) || count;
-            return { date: f.replace(/\.json$/, ""), count: count, pool: pool, partial: j.partial === true || !!(j._backfill && j._backfill.stillMissing) };
+            /* ★ 2026-10-06：`nonTrade` 必须一起透传 —— 档案自己用它说明"这是周末/节假日快照，不是数据缺口"。
+             *   不透传 ⇒ 健康面只能把所有 `partial` 都算成"覆盖不足"（实测 14 天里 11 天是这一类）。 */
+            return { date: f.replace(/\.json$/, ""), count: count, pool: pool, nonTrade: j.nonTrade === true,
+              partial: j.partial === true || !!(j._backfill && j._backfill.stillMissing) };
           } catch (e) { return { date: f.replace(/\.json$/, ""), count: 0, pool: 0, partial: true }; }
         });
       } catch (e) { out.history = null; }

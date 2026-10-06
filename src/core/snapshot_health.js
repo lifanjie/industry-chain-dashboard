@@ -170,11 +170,14 @@
       } else push("ok", "明日作战单数据日 " + ng.date);
     }
 
-    /* ⑥ 历史存档覆盖（多日对比的前提） */
+    /* ⑥ 历史存档覆盖（多日对比的前提）。★ 2026-10-06：**非交易日快照不算"覆盖不足"** —— 档案自己标着
+     *   `nonTrade:true` + 理由（周末/节假日不产生完整截面），那是设计使然；原先一律计入 ⇒ 口径说错（实测 14 里 11 是这类）。 */
     if (h.history && h.history.length) {
-      var bad = h.history.filter(function (x) { return x.partial || (num(x.pool) && num(x.count) != null && x.count < x.pool * 0.95); });
-      if (bad.length) push("warn", "历史存档 " + bad.length + "/" + h.history.length + " 天覆盖不足（多日对比会自动跳过这些日期）");
-      else push("ok", "历史存档 " + h.history.length + " 天覆盖完整");
+      var trade = h.history.filter(function (x) { return x.nonTrade !== true; });
+      var bad = trade.filter(function (x) { return x.partial || (num(x.pool) && num(x.count) != null && x.count < x.pool * 0.95); });
+      var ntN = h.history.length - trade.length, ntTail = ntN ? "；另有 " + ntN + " 天非交易日快照，按设计不参与多日对比" : "";
+      if (bad.length) push("warn", "历史存档 " + bad.length + "/" + trade.length + " 个**交易日**覆盖不足（多日对比会自动跳过这些日期）" + ntTail);
+      else push("ok", "历史存档 " + trade.length + " 个交易日覆盖完整" + ntTail);
     }
 
     var level = "ok";
