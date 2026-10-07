@@ -431,6 +431,13 @@ const rm = p => { try { fs.rmSync(p, { recursive: true, force: true }); } catch 
       ivRun(Object.assign({}, LIVE, { session: { todayUsed: "20260930" } }), "20260930") === "");
     chk("★ 运行期：产物缺失 / 判据取不到 ⇒ 空串（不猜、也不抛）",
       ivRun(null, "20260930") === "" && ivRun(LIVE, "") === "");
+    /* ★ 2026-10-07（第十轮）：那一节声称"用的是当日快照价"，但**基础样本多大原先一个字都不说** ——
+     *   拿到一份 302/975 的快照，四份名单照样各有条数（静默）。这儿故意喂 302/975 当靶子。 */
+    const outSz = ivRun(Object.assign({}, LIVE, { session: { todayUsed: "20261008", snapCount: 302, snapPool: 975 } }), "20260930");
+    const outNoSz = ivRun(Object.assign({}, LIVE, { session: { todayUsed: "20261008" } }), "20260930");
+    chk("★ 运行期：口径句带上**基础样本覆盖**（302/975 是故意喂的薄样本）；旧产物没有这两格 ⇒ **不印、也不许出现 undefined**",
+      /这一次读到的快照覆盖 302\/975 只/.test(outSz) && !/undefined/.test(outSz) &&
+      !/快照覆盖/.test(outNoSz) && !/undefined/.test(outNoSz));
     const out2 = ivRun({ phase: "盘前", gen: "2026-10-08T09:20:11+08:00", session: { todayUsed: "20261008" },
       plans: plansOf({ short: { n: 1, codes: ["600519"] } }) }, "20260930");
     chk("★ 运行期：**旧版产物**（只有 codes、没有 rows）⇒ 如实说「未带名称」并列出代码，**不抛**",

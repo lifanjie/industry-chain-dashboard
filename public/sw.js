@@ -1,7 +1,11 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v120";   /* ★ 2026-10-06（v120）：**盘中口径标记的新鲜度进健康面** —— `snapshot_health.js`（在 SHELL 里）
+const CACHE = "dsh-shell-v121";   /* ★ 2026-10-07（v121）：**盘中重算清单要说清基础样本有多大** —— `picks_intra_view.js`（在 SHELL 里）
+  *   那一节原本只声称「用的是当日快照价」，却不说基础样本覆盖多少；拿到一份 302/975 的快照，四份名单照样各有
+  *   10/10/25/9 条（**静默**）。现在口径句尾部带上「，这一次读到的快照覆盖 975/975 只」；旧产物没有这两格 ⇒ 一个字都不印。
+  *   壳内容变了 ⇒ 必须升版本 */
+/* ★ 2026-10-06（v120）：**盘中口径标记的新鲜度进健康面** —— `snapshot_health.js`（在 SHELL 里）
   *   多一条 ⑦：交易时段里标记超过预算（`intraday_schedule.SESSION_GAP` + `WINDOW` = 60min）没更新 ⇒ 报 warn。
   *   此前九个槽若静默停摆**没人报**（环路看不到 `intraday_marks.json`，它不是链的产物）——那是这条交付链
   *   最后一个观测盲区。壳内容变了 ⇒ 必须升版本 */

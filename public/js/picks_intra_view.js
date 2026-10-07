@@ -101,8 +101,14 @@ function pkIntraListHtml() {
    *   相位值仍只从产物读（`pkIntra.phase`），前端不判钟点；缺 `phase` ⇒ 按旧写法「盘中」（不猜）。 */
   var ph = String(pkIntra.phase || "");
   var title = ph === "盘前" ? "★ 盘前重算清单" : (ph === "午休" ? "★ 午休重算清单" : "★ 盘中重算清单");
+  /* ★ 2026-10-07（第十轮）：**基础样本多大也要说出来** —— 这一节声称"用的是当日快照价"，
+   *   但拿到一份只有三成覆盖的快照，四份名单照样各有 10/10/25/9 条（静默）。数值来自产物
+   *   `session.snapCount/snapPool`（服务端从快照顶层 `count/pool` 原样带出）；**旧产物没有这两格 ⇒ 什么都不说**
+   *   （不编"975"、也不印 undefined）。这里**只陈述事实、不判好坏**：阈值与判级是健康面的事，前端不发明。 */
+  var sz = (pkIntra.session && pkIntra.session.snapCount != null)
+    ? "，这一次读到的快照覆盖 " + pkIntra.session.snapCount + (pkIntra.session.snapPool ? "/" + pkIntra.session.snapPool : "") + " 只" : "";
   var h = '<div class="sec pkBig">' + esc(title) + '<span class="why">　' + esc(pkPhaseTag()) +
-    " 口径（服务端在**各槽**用**当日快照价**重算，非收盘口径）</span></div>" +
+    " 口径（服务端在**各槽**用**当日快照价**重算，非收盘口径" + sz + "）</span></div>" +
     '<div class="pkhd"><b>这四份与上方各块名单必然不同</b>：用的是当日快照价，而日线还没有当日那根 —— ' +
     "这不是故障。收盘链（≥15:05）跑完后本节自动消失，各块回到收盘口径。</div>" + body;
   if (pkIntra.note) h += '<div class="pkhd why">' + esc(pkIntra.note) + "</div>";
