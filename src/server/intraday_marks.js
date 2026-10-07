@@ -85,7 +85,7 @@ function build(dir, opts) {
     slots: Sched.ALL_SLOTS.slice(),
     window: [Sched.ALL_SLOTS[0], Sched.ALL_SLOTS[Sched.ALL_SLOTS.length - 1] + Sched.WINDOW],
     session: { snapDay: snapDay, snapTs: (ctx.snap && ctx.snap.ts) || null, barsLast: barLast,
-      todayUsed: ls.todayUsed || null, fresh: fresh },
+      todayUsed: ls.todayUsed || null, fresh: fresh, snapCount: (ctx.snap && ctx.snap.count) || null, snapPool: (ctx.snap && ctx.snap.pool) || null },
     plans: {
       short: P("📈 短线", today.picks, "picks_core.runToday", today.date),
       mid: P("🎯 中线", today.picksMid, "picks_core.runToday", today.date),
@@ -146,7 +146,7 @@ function refresh(dir, opts) {
   try { w = write(dir, out); } catch (e) { return { saved: false, error: "写盘失败：" + e.message }; }
   if (due) lastKey = due.key;      /* ⚠ 放在写盘**之后**：写失败不算做过了，下一轮还会试。force 轮不改去重键 */
   return { saved: true, slot: due ? due.at : null, kind: due ? due.kind : null, phase: kind2phase(due), path: w.path, bytes: w.bytes,
-    counts: { short: out.plans.short.n, mid: out.plans.mid.n, left: out.plans.left.n, right: out.plans.right.n }, snapDay: out.session.snapDay, todayUsed: out.session.todayUsed };   /* ★ 2026-10-06（第七轮）：日志带上「快照日 / 采用日」⇒ ③ 竞价快照究竟有没有拿到**当日**数据，事后读日志就能判（不必有人在 09:18/09:24 守着） */
+    counts: { short: out.plans.short.n, mid: out.plans.mid.n, left: out.plans.left.n, right: out.plans.right.n }, snapDay: out.session.snapDay, todayUsed: out.session.todayUsed, snapCount: out.session.snapCount, snapPool: out.session.snapPool };   /* ★ 2026-10-06（第七轮）：日志带上「快照日 / 采用日」⇒ ③ 竞价快照究竟有没有拿到**当日**数据，事后读日志就能判（不必有人在 09:18/09:24 守着）；★ 第九轮补「快照 N/M 只」⇒ 那一份**是不是薄的**也一并可判（原先只有四块名单的条数，看不出基础样本有多大） */
 }
 /** `due` ⇒ 相位名（供 refresh 的返回值/日志用；唯一来源仍是 PHASE 表）。 */
 function kind2phase(due) { return (due && PHASE[due.kind]) || null; }
@@ -160,7 +160,7 @@ function start(dir, log) {
     try { r = refresh(dir, {}); } catch (e) { lg("[intraday] 异常：" + e.message); return; }
     if (r.saved) {
       lg("[intraday] " + (r.phase || "口径") + "已生成：" + r.path + "（短线 " + r.counts.short + " / 中线 " + r.counts.mid +
-        " / 左侧 " + r.counts.left + " / 右侧 " + r.counts.right + "）· 快照日 " + (r.snapDay || "—") + " · 采用日 " + (r.todayUsed || "—"));
+        " / 左侧 " + r.counts.left + " / 右侧 " + r.counts.right + "）· 快照日 " + (r.snapDay || "—") + " · 采用日 " + (r.todayUsed || "—") + " · 快照 " + (r.snapCount == null ? "—" : r.snapCount + (r.snapPool ? "/" + r.snapPool : "")) + " 只");
     } else if (r.error) lg("[intraday] 失败：" + r.error);
     /* `saved:false` 的常态（没到槽位/已做过/休市/快照没更新）**不打印** —— 每 5 分钟刷一行会把 journal 淹掉 */
   };
