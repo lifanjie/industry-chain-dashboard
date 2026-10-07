@@ -1204,12 +1204,12 @@ function handleRequest(req, res) {
     /* ETag：内容变了才换。浏览器/Service Worker 重验证时命中 304 → 1.3MB 首屏不再重复传输
      * （实测首屏 1342KB，其中 daily_bars 406KB / html 245KB / fin 195KB，压缩后仅 336~422KB） */
     const etag = '"' + st.size.toString(16) + "-" + Math.floor(st.mtimeMs).toString(16) + '"';
+    const mime = MIME[path.extname(file).toLowerCase()] || "application/octet-stream";   /* ★ 2026-10-07（第十四轮）：**304 也必须带 Content-Type** —— 实测真服务（只读探针）：带 `If-None-Match` 的 304 里只有 ETag/Cache-Control ⇒ Chrome 拿它的头**覆盖缓存条目的元数据** ⇒ 随后报「Refused to execute script … MIME type ('') is not executable」**拒执行脚本**：热缓存下重载页面 ⇒ 数据脚本被挡 ⇒ `FIN`/`H1`/… 全 undefined ⇒ 看板初始化走不完（按钮点不动）。RFC 7232 §4.1：304 应当带与 200 相同的头。 */
     if (req.headers["if-none-match"] === etag) {
-      res.writeHead(304, { "ETag": etag, "Cache-Control": "no-cache" });
+      res.writeHead(304, { "Content-Type": mime, "ETag": etag, "Cache-Control": "no-cache" });
       res.end();
       return;
     }
-    const mime = MIME[path.extname(file).toLowerCase()] || "application/octet-stream";
     const baseHeaders = { "Content-Type": mime, "Cache-Control": "no-cache", "ETag": etag, "Vary": "Accept-Encoding" };
     const compressible = /^(text\/|application\/(javascript|json|manifest\+json|xml))/.test(mime);
     if (!compressible) {   // 图标等二进制：不压缩，但仍带 ETag
