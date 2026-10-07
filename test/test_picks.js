@@ -118,7 +118,8 @@ const pack = fs.readFileSync(path.join(DIR, "tools", "pack_deploy.js"), "utf8");
 const PICKS_SRC = fs.readdirSync(path.join(DIR, "src", "core")).filter(f => /^picks_.*\.js$/.test(f))
   .map(f => fs.readFileSync(path.join(DIR, "src", "core", f), "utf8")).join("\n");
 
-/* ---------- 在 vm 里加载 picks_view.js + picks_side_view.js（浏览器文件，**按页面顺序**：side 在前），用于离线断言 picksHtml ---------- */
+/* ---------- 在 vm 里加载 picks_view.js + picks_side_view.js + picks_intra_view.js（**按页面顺序**：side → intra → view） ----------
+ * ⚠ ★ 2026-10-07（第十一轮）：原先漏了 `picks_intra_view.js`，而 `picksHtml` 里有一句**无条件**的 `pkClockHtml()`（第四轮搬走的）⇒ 本节自那时起一直抛 ReferenceError、整卷在 §8 中断；本套件 ≈28 分钟且**不在 `npm run check` 里** ⇒ 十轮门禁全绿没人知。现由 `test/test_phase_windows.js` §12 的守卫把"装载表必须与页面同源同序"钉住；判据 `node test/test_picks.js --only=8`。 */
 function loadPicksView() {
   const sb = {};
   sb.window = sb;
@@ -133,7 +134,7 @@ function loadPicksView() {
   sb.fmt = (v, d, sign) => (v == null || isNaN(v)) ? "—" : (sign && v > 0 ? "+" : "") + Number(v).toFixed(d == null ? 2 : d);
   sb.cls = v => v > 0.0001 ? "up" : (v < -0.0001 ? "down" : "flat");
   vm.createContext(sb);
-  ["picks_side_view.js", "picks_view.js"].forEach(f => vm.runInContext(fs.readFileSync(PUB(f), "utf8"), sb));
+  ["picks_side_view.js", "picks_intra_view.js", "picks_view.js"].forEach(f => vm.runInContext(fs.readFileSync(PUB(f), "utf8"), sb));
   return sb;
 }
 const PV = loadPicksView();
@@ -2412,8 +2413,11 @@ if (want("11g. 明日作战单：隔夜跨市场环境 + 短线/中线两池 + �
       allowBlock3.indexOf("night_data.js") >= 0 && inPack("night_data.js"));
     chk("三个新模块随包（us_fetch / cross_core / night_core）",
       ["us_fetch.js", "cross_core.js", "night_core.js"].every(inPack));
-    chk("server.js 接入 22:00 独立计时器（不挂在 15:05 收盘链里）",
-      /startNightPlan/.test(srv) && /NIGHT_OFF/.test(srv) && /mins < 22 \* 60/.test(fs.readFileSync(path.join(DIR, "src", "core", "night_core.js"), "utf8")));
+    /* ★ 2026-10-07（第十一轮）：原先钉的是**实现细节**（`server.js` 里要有 `startNightPlan`/`NIGHT_OFF`、窗口判定写在 `night_core.js`）—— 第四轮搬走之后它就**永远红**（本套件不在 `npm run check` 里 ⇒ 十轮无人知）。改钉**意图**。 */
+    const BTS = fs.readFileSync(path.join(DIR, "src", "server", "boot_timers.js"), "utf8"), NSC = fs.readFileSync(path.join(DIR, "src", "core", "night_schedule.js"), "utf8"), nightInChain = require(path.join(DIR, "src", "server", "close_chain.js")).STEPS.some(s => /night/i.test(String(s.key)));
+    chk("★ 明日作战单由**独立节拍**生成、且**不在 15:05 收盘链里**（夜窗 ≥22:00 的判定在 `night_schedule.js`、接线在 `boot_timers.js`；`NIGHT_OFF` 仍可关）",
+      !nightInChain && /nc\.refresh\(/.test(BTS) && /NIGHT_OFF/.test(BTS) && /22 \* 60/.test(NSC),
+      "链的步骤表里没有它=" + !nightInChain + " · boot_timers 调 nc.refresh=" + /nc\.refresh\(/.test(BTS) + " · 夜窗 22*60=" + /22 \* 60/.test(NSC));
     chk("★ 新模块都用 tz.isoLocal，不写裸 UTC",
       ["us_fetch.js", "cross_core.js", "night_core.js"].every(f => srcMod(f) && fs.readFileSync(srcMod(f), "utf8").indexOf("toISOString().slice(0, 19)") < 0),
       ["us_fetch.js", "cross_core.js", "night_core.js"].map(f => path.relative(DIR, srcMod(f) || ("缺文件：" + f))).join(" / "));
@@ -3326,15 +3330,16 @@ const getJSON = u => new Promise((res, rej) => {
     const Nt = require("../src/core/night_core.js");
     const at = (h, m) => new Date(2026, 8, 16, h, m, 0);
     const w0 = await Nt.refresh(DATA, { now: at(21, 0), offline: true, write: false });
+    /* ⚠ ★ 2026-10-07（第十一轮）：**判据不许把某一版的文案写死**（`test_loop_calendar.js` 的 N269 同款教训）—— 第四轮把窗口判定搬进 `night_schedule.js` 后理由换了说法，这两条**一直红**（行为其实是对的：`saved:false`）。现在只钉"理由里点到那个时点 / 那次生成" */
     chk("★ 21:00 不生成（A股已收盘但美股/夜盘尚未到 22:00 时点）",
-      w0.saved === false && /未到 22:00/.test(w0.reason), w0.reason);
+      w0.saved === false && /22:00/.test(w0.reason), w0.reason);
     const w1 = await Nt.refresh(DATA, { now: at(22, 30), offline: true, write: false });
     chk("★ 22:30 通过守卫并生成（离线档位 unknown，且不落盘）",
       w1.saved === true && w1.short === 10 && w1.mid > 0 && w1.regime === "unknown",
       JSON.stringify({ saved: w1.saved, short: w1.short, mid: w1.mid, regime: w1.regime }));
     const w2 = await Nt.refresh(DATA, { now: at(23, 45), offline: true, write: false });
     chk("★ 同一天第二次调用被挡住（不会反复重写同一份）",
-      w2.saved === false && /当天已生成/.test(w2.reason), w2.reason);
+      w2.saved === false && /生成过一次/.test(w2.reason), w2.reason);
     /* ★ N117：命令行入口那条路一直是坏的，而 11g/11h 都只走 build()/refresh() ⇒ 没人看得见（病灶见源码注释）。 */
     const nightSrc = fs.readFileSync(path.join(DIR, "src", "core", "night_core.js"), "utf8"); const cliBlock = nightSrc.slice(nightSrc.indexOf("require.main === module"));
     chk("★ N117：`night_core.js` 两条路都把可能**同步返回**的 `build`/`cross_core.build` 包进 `Promise.resolve`（CLI 入口 + build 内部）",

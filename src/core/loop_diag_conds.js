@@ -188,7 +188,7 @@ function missingOldEvidence(obs) {
 function nightPlanNote(obs) {
   const t = ((obs && obs.health && obs.health.items) || []).filter(x => x.level !== "ok").map(x => x.text).join(" ");
   if (!/明日作战单落后/.test(t)) return "";
-  return " —— ⚠ **明日作战单不在收盘链的 13 步里**：它由**服务端**在当天 **22:00 后**生成（`server.js` 的 startNightPlan；`NIGHT_OFF=1` 会关掉它），"
+  return " —— ⚠ **明日作战单不在收盘链的 13 步里**：它由**服务端**在当天 **22:00 后**生成（`boot_timers.js` 的夜窗 tick → `night_core.refresh`，窗口判定在 `night_schedule.js`；`NIGHT_OFF=1` 会关掉它），"
     + "所以 22:00 之后仍落后 ⇒ 先看服务在不在（pid 探活那一条）与 `NIGHT_OFF`，人工补：`node src/core/night_core.js`（会打美股/期货上游，R6：别反复重试）";
 }
 

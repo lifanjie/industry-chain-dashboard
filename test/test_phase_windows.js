@@ -438,6 +438,21 @@ const rm = p => { try { fs.rmSync(p, { recursive: true, force: true }); } catch 
     chk("★ 运行期：口径句带上**基础样本覆盖**（302/975 是故意喂的薄样本）；旧产物没有这两格 ⇒ **不印、也不许出现 undefined**",
       /这一次读到的快照覆盖 302\/975 只/.test(outSz) && !/undefined/.test(outSz) &&
       !/快照覆盖/.test(outNoSz) && !/undefined/.test(outNoSz));
+    /* ★ 2026-10-07（第十一轮）：**离线 vm 装载表必须与页面同源同序**。
+     *   实测事故：`test_picks.js` 的 `loadPicksView()` 漏了 `picks_intra_view.js`，而 `picksHtml` 里有一句
+     *   **无条件**的 `pkClockHtml()`（第四轮把那三个函数搬走了）⇒ 那一节**从第四轮起一直抛 ReferenceError**，
+     *   整卷在 §8 中断（§9–§13 从未执行）。十轮没被发现的原因：`test_picks.js` 是 **≈28 分钟**的收尾套件、
+     *   **不在 `npm run check` 里**（AGENTS.md §4 明写"只在收尾/提交前跑"），而 `--fast` 会跳过这一节。
+     *   这条守卫把"页面加载了哪些 picks_*.js、按什么顺序"变成**机器判据**（页面是权威）。 */
+    const PKSRC = fs.readFileSync(path.join(ROOT, "test", "test_picks.js"), "utf8");
+    const pagePicks = (fs.readFileSync(path.join(ROOT, "public", "storage_dashboard.html"), "utf8")
+      .match(/<script src="(picks_[^"]+\.js)"><\/script>/g) || []).map(s => s.replace(/.*src="([^"]+)".*/, "$1"));
+    const loadLine = (PKSRC.split("\n").filter(l => /\.forEach\(f => vm\.runInContext/.test(l))[0] || "");
+    const needle = "[" + pagePicks.map(f => '"' + f + '"').join(", ") + "]";
+    const staleHarness = '["picks_side_view.js", "picks_view.js"].forEach(f => vm.runInContext(x, sb));';   /* 事故当时的装载表（漏 intra） */
+    chk("★ 收尾套件 `test_picks.js` 的 vm 装载表**必须与页面同源同序**（漏一个 ⇒ 那一节静默抛错，而它不在 `npm run check` 里 ⇒ 门禁永远绿）",
+      pagePicks.length >= 3 && loadLine.indexOf(needle) >= 0 && staleHarness.indexOf(needle) < 0,
+      "页面顺序 = " + pagePicks.join(" → ") + " ｜ 装载表 = " + loadLine.trim().slice(0, 96));
     const out2 = ivRun({ phase: "盘前", gen: "2026-10-08T09:20:11+08:00", session: { todayUsed: "20261008" },
       plans: plansOf({ short: { n: 1, codes: ["600519"] } }) }, "20260930");
     chk("★ 运行期：**旧版产物**（只有 codes、没有 rows）⇒ 如实说「未带名称」并列出代码，**不抛**",

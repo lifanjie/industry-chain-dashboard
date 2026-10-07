@@ -14,7 +14,7 @@
  *
  * 块里包含的 8 件事（顺序与原文件一致，**顺序本身是语义**：收盘链接线要先于它的定时器）：
  *   ① 行情快照定时器（`snapshot_core.startServerSnapshot`）＋收盘链两种触发（快照后 / 启动补算 8s）
- *   ② `startNightPlan()`   22:00 后生成明日作战单 + 隔夜跨市场存档（`NIGHT_OFF=1` 关）
+ *   ② `startNight()`      夜窗 ≥22:00 生成明日作战单 + 隔夜存档，**06:00–09:15 早窗再重算一次**（窗口判定在 `src/core/night_schedule.js`，入口 `night_core.refresh`；`NIGHT_OFF=1` 关）
  *   ③ `startNewsScan()`    21:30 后消息面候选清单（`NEWS_SCAN_OFF=1` 关）
  *   ④ `startNewsArchive()` 23:00 后把 `ai_news.json` 冻结成逐日存档
  *   ⑤ `startNewsFeed()`    全天每 10 分钟抓金十/财联社（`NEWS_FEED_OFF=1` 关）
