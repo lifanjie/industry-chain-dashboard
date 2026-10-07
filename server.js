@@ -1189,7 +1189,7 @@ function handleRequest(req, res) {
     return;
   }
   const file = SP.resolveStatic(rel);
-  if (file && !file.startsWith(ROOT)) { res.writeHead(403); res.end("403"); return; }
+  if (file && !file.startsWith(ROOT) && !file.startsWith(DATA)) { res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" }); res.end("403"); return; }   /* ★ 2026-10-07（第十五轮）：**两个根都要放行** —— 原先只认 `ROOT`，而 `DSH_DATA_DIR` 完全可以把数据根放到仓外（临时根、独立挂载、Docker 卷都常见）⇒ 那些布置下**所有数据文件一律 403**（而且 403 不带 Content-Type ⇒ 浏览器对 `<script src="fin_data.js">` 报「MIME type ('') is not executable」拒执行 ⇒ `FIN`/`H1`/… 全 undefined ⇒ 看板初始化走不完）。实测：临时数据根起真 server.js ⇒ `GET /fin_data.js` = **403**（3 字节）而真服务 = 200。越界仍然拦（两个根之外的路径照旧 403）。 */
   if (!file) {
     res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
     res.end("404 Not Found: " + fp);

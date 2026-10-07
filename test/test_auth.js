@@ -63,11 +63,9 @@ process.env.AUTH_PRUNE_MS = process.env.AUTH_PRUNE_MS || "300";
 process.env.TRUSTED_PROXY = "1";
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-auth-"));
-/* ★ 2026-10-07（第十三轮）：看板页**静态**加载这些数据脚本（`<script src="fin_data.js">` 等）。临时数据根里一个都没有
- *   ⇒ 每个请求都 404（响应体是 `text/plain`）⇒ ① 浏览器报 **CSP 违规**（本套件为此连红）② 页面里 `FIN`/`H1`/`CHAR`… 全 undefined
- *   ⇒ **看板初始化走不完**（实测：改密弹窗点不开、设备列表空白）。⇒ 夹具要有个**像样的数据根**：把仓里同名的复制进来，缺的就跳过。 */
-["fin_data.js", "h1_data.js", "character_data.js", "daily_bars.js", "events_data.js", "us_data.js", "futures_data.js"]
-  .forEach(f => { try { fs.copyFileSync(path.join(DIR, "data", f), path.join(TMP, f)); } catch (e) { } });
+/* ★ 2026-10-07（第十三/十五轮）：数据根要**像个真的** —— `data/` 下每个**脚本**（<2MB：长历史十几 MB 跳过）都复制进临时根。
+ *   静态加载的与**懒加载**的（`loadNight`/`loadPicks`/`cyq_view` 按需插 `<script>`）都算：缺一个就 404 ⇒ 浏览器报 CSP 违规 ⇒ 页面里 `FIN`/`H1`/`PRESETS`… 全 undefined ⇒ 看板初始化走不完。 */
+for (const f of fs.readdirSync(path.join(DIR, "data")).filter(x => x.endsWith(".js"))) { try { const s0 = path.join(DIR, "data", f); if (fs.statSync(s0).size < 2e6) fs.copyFileSync(s0, path.join(TMP, f)); } catch (e) { } }
 const auth = require(AUTH_PATH);
 auth.init(TMP);
 
