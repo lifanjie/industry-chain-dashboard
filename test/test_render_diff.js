@@ -374,7 +374,8 @@ const chk = (label, cond, extra) => {
           empty: rows.length ? '' : emptyTxt() };
       };
       const n0 = rowsNow().length;
-      const out = { skip: false, opts: Array.from(sel.options).map(o => o.value), n0: n0, keys: {}, order: ORDER.slice() };
+      const out = { skip: false, opts: Array.from(sel.options).map(o => o.value), n0: n0, keys: {}, order: ORDER.slice(),
+        shape: { has: !!sel.querySelector('optgroup[label="筹码形态"]'), keys: (typeof SHAPE_KEYS === "object" && SHAPE_KEYS) ? Object.keys(SHAPE_KEYS) : [] } };
       ORDER.concat(['rightSide']).forEach(k => { out.keys[k] = pick(k); });
       const off = pick('off');
       out.nBack = off.n; out.selVal = sel.value; out.activeChips = off.chips;
@@ -398,8 +399,11 @@ const chk = (label, cond, extra) => {
     if (d.skip) chk("工具栏「条件」下拉存在（可测筛选）", false, d.why);
     else {
       const keys = d.order.concat(['rightSide']);
-      const need = ['off'].concat(keys);
-      chk("★ 工具栏「条件」下拉含 不筛选 + 7 类信号 + 强势回踩（选项由唯一来源生成，页面里不写死）",
+      /* ★ 2026-10-07（第十二轮）：下拉其实有**三组** —— `off` + 三大重点 + `Signals.ORDER` 其余 + **筹码形态 `SHAPE_KEYS`**（2026-10-05 加的）。
+       *   旧断言只按 `ORDER` 建模型 ⇒ 那 6 个形态键被判成"多出来的" ⇒ 本套件一直红（它**要服务、不在 `npm run check` 里** ⇒ 门禁看不见）。
+       *   修法照旧：**判据用同一个唯一来源**（`SHAPE_KEYS` 注册表），不写死个数。 */
+      const need = ['off'].concat(keys, (d.shape && d.shape.has) ? d.shape.keys : []);
+      chk("★ 工具栏「条件」下拉 = 不筛选 + 三大重点 + `Signals.ORDER` 其余 + 筹码形态 `SHAPE_KEYS`（选项由唯一来源生成，页面里不写死）",
         need.every(k => d.opts.indexOf(k) >= 0) && d.opts.every(k => need.indexOf(k) >= 0),
         d.opts.length + " 个选项：" + d.opts.join(","));
       const bad = keys.filter(k => d.keys[k].n !== d.keys[k].exp || !d.keys[k].ok || d.keys[k].chips !== 1);

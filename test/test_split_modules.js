@@ -136,11 +136,13 @@ const SPLIT = SCRIPTS.filter(f => /^(ui_core|positions|market_data|render_table|
       try {
         const code = watch[0];
         openChart(code);
-        await new Promise(res => setTimeout(res, 3000));
+        const finLen = ((document.getElementById("finStats") || {}).innerHTML || "").length, stats0 = ((document.getElementById("chartStats") || {}).textContent || "").length;   /* 拍板后：打开即业绩页且零请求 ⇒ 应是 finLen>0 且 stats0=0 */
+        chartTab("min");
+        await new Promise(res => setTimeout(res, 4500));
         const cv = document.getElementById("chart");
         const st = document.getElementById("chartStats");
         const statsText = st ? (st.textContent || "") : "";
-        return JSON.stringify({ err: null, code,
+        return JSON.stringify({ err: null, code, finLen, stats0,
           maskShown: document.getElementById("chartMask").style.display,
           title: (document.getElementById("chartTitle").textContent || "").slice(0, 30),
           canvasW: cv ? cv.width : -1, canvasH: cv ? cv.height : -1,
@@ -151,7 +153,10 @@ const SPLIT = SCRIPTS.filter(f => /^(ui_core|positions|market_data|render_table|
     const d = JSON.parse(r);
     chk("实调 openChart() 打开弹窗并设置标题", !d.err && d.maskShown === "flex" && !!d.title, d.err || d.title);
     chk("图表 Canvas 已初始化尺寸", d.canvasW > 0 && d.canvasH > 0, d.canvasW + "×" + d.canvasH);
-    chk("图表取数链路可走通（取到数据，或给出明确失败/重试提示）",
+    /* ★ 2026-10-07（第十二轮）：2026-10-05 拍板让 openChart **不再一打开就取数** ⇒ 旧断言按"打开就有数据或失败提示"建模型、本套件（**要服务、不在 `npm run check` 里**）一直红。现在分两段钉：打开时"业绩页有内容 + 零请求"、切到分时后才判"有数据 or 有明确提示"。 */
+    chk("★ 打开即「业绩」页（有内容 + **零取数请求**）—— 分时/日线只在切过去时才请求",
+      !d.err && d.finLen > 0 && d.stats0 === 0, "业绩页 " + d.finLen + " 字符 · 打开时 chartStats 长度 " + d.stats0);
+    chk("图表取数链路可走通（切到分时后：取到数据，或给出明确失败/重试提示）",
       !d.err && (d.gotData || d.statsText.length > 0),
       d.gotData ? ("已取到数据，缓存键 " + d.cacheKeys) : ("接口不可用时的提示：" + d.statsText));
     /* chartTab 切到「近30日」「业绩」不应报错 */
