@@ -70,6 +70,9 @@
 #     node --max-old-space-size=8192 test/test_picks.js
 # ⚠ 也不含两个**要跑着的服务 + headless Chrome** 的浏览器套件（发布前手工跑，见 `docs/deploy.md` 的验证一段）：
 #     node test/test_render_diff.js <端口>      ·  node test/test_split_modules.js <端口>
+#     node test/test_cyq.js <端口> --browser    ·  node test/test_auth.js --browser（自带服务，不要端口）
+#   ⚠ ★ 2026-10-07（第十六轮）：**`test_cyq.js` 的端口是位置参数、缺省是 `0`** —— 写成 `node test/test_cyq.js --browser`
+#     会去访问 `127.0.0.1:0` ⇒ 一片 `/xxx.js 404 0B` 的假象（实测白查了两轮）。`AGENTS.md` 里那行示例同样是错的。
 #   另有**页面探针**（同上要服务；一次体检任一页面的"落点 / 控制台 error / 破图 / 关键 DOM / 视口溢出"）：
 #     node test/page_probe.js --page=mobile        # 手机页（2026-10-04 前**从未**在浏览器里被验过）
 #     node test/page_probe.js --page=auth --anon   # 登录页（必须匿名取，否则被重定向到看板）
