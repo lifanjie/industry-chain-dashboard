@@ -505,31 +505,33 @@ async function openUSMap(c) {
   map.items.forEach(([code]) => { if (usMapChg[code] === undefined && state.map[code] && state.map[code].f3 != null) usMapChg[code] = state.map[code].f3; });
   renderUSMap();
 }
-/* 趋势列点击：MA5/MA20 走势弹窗 */
+/* 布林带(20,2)：唯一实现。口径与候选因子 `bollPos` **同式** `(c − MA20) / (2σ20)`，
+ * 只作图表展示，**不进排序权重、不参与买卖判定**（实测边际为零：docs/选股公式借入可行性.md §三·族B）。 */
+function bollBands(c, k, mult) {
+  const out = { mid: [], up: [], dn: [], pb: [] };
+  for (let i = 0; i < c.length; i++) { if (i < k - 1) { out.mid.push(null); out.up.push(null); out.dn.push(null); out.pb.push(null); continue; } const s = c.slice(i - k + 1, i + 1), m = s.reduce((a, b) => a + b, 0) / k, sd = Math.sqrt(s.reduce((a, b) => a + (b - m) * (b - m), 0) / k); out.mid.push(m); out.up.push(m + mult * sd); out.dn.push(m - mult * sd); out.pb.push(sd > 0 ? (c[i] - m) / (mult * sd) : null); }
+  return out;
+}
+/* 趋势列点击：MA5/MA20 走势弹窗（另叠布林上下轨；中轨 = MA20） */
 function buildMASvg(c, ma5, ma20) {
-  const W = 640, H = 240, padL = 56, padR = 16, padT = 16, padB = 26, n = c.length;
-  const mn = Math.min(...c), mx = Math.max(...c), span = (mx - mn) || 1;
-  const x = i => padL + i / (n - 1) * (W - padL - padR);
-  const y = v => padT + (mx - v) / span * (H - padT - padB);
+  const W = 640, H = 240, padL = 56, padR = 16, padT = 16, padB = 26, n = c.length, boll = bollBands(c, 20, 2);
+  const mn = Math.min(...c, ...boll.dn.filter(v => v != null)), mx = Math.max(...c, ...boll.up.filter(v => v != null)), span = (mx - mn) || 1;
+  const x = i => padL + i / (n - 1) * (W - padL - padR), y = v => padT + (mx - v) / span * (H - padT - padB);
   const line = (arr, color, width) => {
     let pts = "";
     arr.forEach((v, i) => { if (v == null) return; pts += (pts ? " L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1); });
     return `<path d="${pts}" fill="none" stroke="${color}" stroke-width="${width}"/>`;
   };
-  let grid = "";
-  for (let i = 0; i <= 4; i++) {
+  let grid = ""; for (let i = 0; i <= 4; i++) {
     const v = mn + (mx - mn) * i / 4;
     grid += `<line x1="${padL}" y1="${y(v).toFixed(1)}" x2="${W - padR}" y2="${y(v).toFixed(1)}" stroke="#232c3b" stroke-width="1"/>`;
     grid += `<text x="${padL - 6}" y="${y(v).toFixed(1)}" fill="#8b949e" font-size="10" text-anchor="end" dominant-baseline="middle">${v.toFixed(1)}</text>`;
   }
-  let xlabels = "";
-  [0, Math.floor(n / 4), Math.floor(n / 2), Math.floor(n * 3 / 4), n - 1].forEach(i => {
+  let xlabels = ""; [0, Math.floor(n / 4), Math.floor(n / 2), Math.floor(n * 3 / 4), n - 1].forEach(i => {
     xlabels += `<text x="${x(i).toFixed(1)}" y="${H - padB + 14}" fill="#8b949e" font-size="10" text-anchor="middle">${i === n - 1 ? "今" : (n - 1 - i) + "日前"}</text>`;
   });
-  return `<svg width="100%" viewBox="0 0 ${W} ${H}" style="background:#10151d;border:1px solid var(--line);border-radius:8px;">${grid}${xlabels}${line(c, "#58a6ff", 1.2)}${line(ma5, "#d29922", 1.5)}${line(ma20, "#a371f7", 1.5)}` +
-    `<text x="${padL + 8}" y="${padT + 12}" fill="#58a6ff" font-size="11">── 收盘</text>` +
-    `<text x="${padL + 78}" y="${padT + 12}" fill="#d29922" font-size="11">── MA5</text>` +
-    `<text x="${padL + 148}" y="${padT + 12}" fill="#a371f7" font-size="11">── MA20</text></svg>`;
+  return `<svg width="100%" viewBox="0 0 ${W} ${H}" style="background:#10151d;border:1px solid var(--line);border-radius:8px;">${grid}${xlabels}${line(boll.up, "#6e7681", 1)}${line(boll.dn, "#6e7681", 1)}${line(c, "#58a6ff", 1.2)}${line(ma5, "#d29922", 1.5)}${line(ma20, "#a371f7", 1.5)}` +
+    `<text x="${padL + 8}" y="${padT + 12}" fill="#58a6ff" font-size="11">── 收盘</text><text x="${padL + 78}" y="${padT + 12}" fill="#d29922" font-size="11">── MA5</text><text x="${padL + 148}" y="${padT + 12}" fill="#a371f7" font-size="11">── MA20</text><text x="${padL + 218}" y="${padT + 12}" fill="#6e7681" font-size="11">── 布林上/下轨(20,2)·中轨=MA20</text></svg>`;
 }
 function openMATrend(code) {
   const st = allStocks().find(s => s.code === code);
@@ -543,9 +545,9 @@ function openMATrend(code) {
   } else {
     const c = sp.closes, n = c.length;
     const ma = k => { const arr = []; for (let i = 0; i < n; i++) arr.push(i >= k - 1 ? c.slice(i - k + 1, i + 1).reduce((s, v) => s + v, 0) / k : null); return arr; };
-    const ma5 = ma(5), ma20 = ma(20);
+    const ma5 = ma(5), ma20 = ma(20), boll = bollBands(c, 20, 2);
     const tr = trendInds(sp);
-    info.innerHTML = `现价 <b class="num">${fmt(c[n - 1], 2)}</b> · MA5 <b class="num">${fmt(tr.ma5, 2)}</b> · MA20 <b class="num">${fmt(tr.ma20, 2)}</b> · 趋势 <b class="${tr.trend === "多" ? "up" : tr.trend === "空" ? "down" : "flat"}">${tr.trend === "多" ? "↑多头" : tr.trend === "空" ? "↓空头" : "震荡"}</b>（近30个交易日，前复权）`;
+    info.innerHTML = `现价 <b class="num">${fmt(c[n - 1], 2)}</b> · MA5 <b class="num">${fmt(tr.ma5, 2)}</b> · MA20 <b class="num">${fmt(tr.ma20, 2)}</b> · 趋势 <b class="${tr.trend === "多" ? "up" : tr.trend === "空" ? "down" : "flat"}">${tr.trend === "多" ? "↑多头" : tr.trend === "空" ? "↓空头" : "震荡"}</b> · 布林 上/中/下 <b class="num">${fmt(boll.up[n - 1], 2)} / ${fmt(boll.mid[n - 1], 2)} / ${fmt(boll.dn[n - 1], 2)}</b> · %b <b class="num">${fmt(boll.pb[n - 1], 2)}</b>（前复权日K；布林仅图表展示，不进排序）`;
     box.innerHTML = buildMASvg(c, ma5, ma20);
   }
   document.getElementById("maMask").style.display = "flex";

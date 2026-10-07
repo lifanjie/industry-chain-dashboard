@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-07T08:30:53",
-  "reason": "第十八轮（用户授权）：dashboard_app.js 顶层 FIN 补 typeof 守卫（fin_data.js 缺失时不再抛 ReferenceError）；壳 CACHE v121→v122",
+  "updatedAt": "2026-10-07T11:15:33",
+  "reason": "路线A（用户授权）：MA 走势弹窗叠布林上下轨(20,2) —— dashboard_app.js 在 SHELL 里 ⇒ 壳 CACHE v122→v123，刷壳指纹。只记录既成事实：未动任何阈值/规则数/命令集合/文档 claim。",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v122",
-    "digest": "1d47eefecd9a",
+    "cache": "dsh-shell-v123",
+    "digest": "a716794bedda",
     "count": 48,
     "unresolved": [
       "m"
@@ -39,7 +39,7 @@
       "auth_app.js": "7d637fa1ec6d",
       "mobile_app.js": "713261383135",
       "mobile_boot.js": "ccbac203999e",
-      "dashboard_app.js": "fcb9fad73e16",
+      "dashboard_app.js": "b5767e863f42",
       "push_view.js": "36496d870034",
       "dashboard_boot.js": "664f4de7a9b9",
       "event_delegate.js": "f4424ad95adf",

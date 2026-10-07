@@ -1,7 +1,11 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v122";   /* ★ 2026-10-07（v122）：**`dashboard_app.js` 顶层那句 `FIN` 补上 typeof 守卫** —— `H1` 早就守了、
+const CACHE = "dsh-shell-v123";   /* ★ 2026-10-07（v123）：**MA 走势弹窗叠布林上下轨(20,2)** —— `dashboard_app.js`（在 SHELL 里）
+  *   加 `bollBands()`（唯一实现，口径 = 候选因子 `bollPos` = `(c − MA20)/(2σ20)`）+ 读数行印「布林 上/中/下 · %b」，
+  *   图例三行并成一行（不净增文件行数，长度棘轮余量 3 行）。**纯图表展示**：不进排序权重、不参与买卖判定
+  *   （实测边际为零，见 docs/选股公式借入可行性.md §三·族B）。壳内容变了 ⇒ 必须升版本 */
+/* ★ 2026-10-07（v122）：**`dashboard_app.js` 顶层那句 `FIN` 补上 typeof 守卫** —— `H1` 早就守了、
   *   而 `fin_data.js` 缺失/被 CSP 拦时 `FIN` 根本没声明 ⇒ 那一句抛 ReferenceError ⇒ 本文件顶层后续语句全不执行
   *   （函数声明会提升、但后面 let/const 初始化的状态全空）⇒ 页面级静默残废（改密弹窗点不开、设备列表空白）。
   *   壳内容变了 ⇒ 必须升版本（用户 2026-10-07 授权随 10-08 那次发布一起发） */
