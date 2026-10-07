@@ -1,10 +1,10 @@
 {
   "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
-  "updatedAt": "2026-10-05T22:55:47",
-  "reason": "§2026-10-06 新增套件 test/test_phase_windows.js（37 项）入运行期基线",
+  "updatedAt": "2026-10-07T03:26:41",
+  "reason": "第七轮：test_phase_windows.js 运行期项数 37 → 95（八槽/竞价/防假新鲜/相位/清单/守卫/健康面 七批判据全在这套件里），按门提示收紧棘轮",
   "counts": {
     "test/test_dashboard.js": 547,
-    "test/test_coverage_ratio.js": 3,
+    "test/test_coverage_ratio.js": 4,
     "test/test_chain_skip.js": 8,
     "test/test_api_routes.js": 4,
     "test/test_backtest.js": 39,
@@ -54,7 +54,7 @@
     "test/test_news_agent.js": 57,
     "test/test_news_agent_night.js": 35,
     "test/test_boot_timers.js": 37,
-    "test/test_phase_windows.js": 37,
+    "test/test_phase_windows.js": 95,
     "test/test_push_news.js": 41,
     "test/test_data_state_counts.js": 30
   }
