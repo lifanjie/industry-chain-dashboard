@@ -193,7 +193,7 @@ async function loadUSSpark(force) {
 /* 美股 → 影响A股映射（[代码, 关联逻辑, 联动强度 1高/2中]） */
 
 /* 合并 2026H1 数据到 FIN */
-if (typeof H1 !== "undefined") Object.keys(H1).forEach(c => { if (FIN[c]) { FIN[c].h1 = H1[c].h1; FIN[c].h1note = H1[c].h1note; } });
+if (typeof H1 !== "undefined" && typeof FIN !== "undefined") Object.keys(H1).forEach(c => { if (FIN[c]) { FIN[c].h1 = H1[c].h1; FIN[c].h1note = H1[c].h1note; } });   /* ★ 2026-10-07（第十八轮，用户授权随 10-08 发布）：**`FIN` 也要 typeof 守卫** —— `H1` 早就守了，而 `fin_data.js` 缺失/被拦时 `FIN` 根本没声明 ⇒ 这一句抛 ReferenceError ⇒ 本文件顶层后续语句全不执行 ⇒ 页面级静默残废（改密弹窗点不开、设备列表空白） */
 /* ========== 状态（含当前板块预设） ========== */
 function loadPreset(){
   try { const p = LS.getItem("dsh_preset"); if (PRESETS[p]) return p; } catch(e){}

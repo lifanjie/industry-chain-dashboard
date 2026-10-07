@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-07T05:00:19",
-  "reason": "第十轮：盘中重算清单带上基础样本覆盖（picks_intra_view.js 读产物 session.snapCount/snapPool 并印在口径句里；旧产物不印）；壳 CACHE v120→v121",
+  "updatedAt": "2026-10-07T08:30:53",
+  "reason": "第十八轮（用户授权）：dashboard_app.js 顶层 FIN 补 typeof 守卫（fin_data.js 缺失时不再抛 ReferenceError）；壳 CACHE v121→v122",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v121",
-    "digest": "fb3ccf0112a1",
+    "cache": "dsh-shell-v122",
+    "digest": "1d47eefecd9a",
     "count": 48,
     "unresolved": [
       "m"
@@ -39,7 +39,7 @@
       "auth_app.js": "7d637fa1ec6d",
       "mobile_app.js": "713261383135",
       "mobile_boot.js": "ccbac203999e",
-      "dashboard_app.js": "7d6473c17968",
+      "dashboard_app.js": "fcb9fad73e16",
       "push_view.js": "36496d870034",
       "dashboard_boot.js": "664f4de7a9b9",
       "event_delegate.js": "f4424ad95adf",
@@ -228,7 +228,7 @@
       "test_news_agent.js": 65,
       "test_news_agent_night.js": 35,
       "test_news_feed.js": 123,
-      "test_phase_windows.js": 96,
+      "test_phase_windows.js": 97,
       "test_picks.js": 804,
       "test_picks_frozen.js": 10,
       "test_picks_gates_frozen.js": 13,
@@ -246,7 +246,7 @@
       "test_sina_flow.js": 28,
       "test_snapshot_backoff.js": 43,
       "test_snapshot_prev_read.js": 7,
-      "test_split_modules.js": 37
+      "test_split_modules.js": 38
     },
     "lintKnobs": {
       "tolerance": 5,
