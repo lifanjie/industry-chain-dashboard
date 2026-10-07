@@ -63,4 +63,9 @@ function probeNote(p, key) {
     : (!p.rec.exists ? "**不存在**" : (!p.fresh ? "**是旧的**（at=" + (p.rec.at || "?") + "，这一次没写进来）" : "里**没有这一步**"))) + " ⇒ 按 stdout 判";
 }
 
-module.exports = { NAME, filePath, write, read, stepOf, probeStep, probeNote };
+/* ★ 2026-10-07：某步在**最近一次链跑**里是不是「够到了、但按自己的守卫没做」（`skipped`）⇒ 重跑不可能让它变新（同一守卫会再跳，而环路会记成"数据侧复验未过"，第 65 轮就是这样 failed 的）；⚠ 只看结构化 `status`（`detail` 那点散文留给证据去印，N272）；读不到 / 没有这一步 ⇒ `false`（**不许**当成"跳过"） */
+function skippedLast(dir, key) {
+  const r = read(dir), s = (r.error || !r.exists) ? null : stepOf(r, key);
+  return !!(s && s.status === "skipped");
+}
+module.exports = { NAME, filePath, write, read, stepOf, probeStep, probeNote, skippedLast };

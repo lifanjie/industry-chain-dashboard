@@ -184,7 +184,7 @@ const RULES = [
       return stepLabel(obs, k) + "(" + k + ") " + it.ageDays + " 天" + (it.oldestKey ? (stepEndsText(it, obs) || "（最旧：" + it.oldestKey + "）") : "") +
         ((it.notFile || []).length ? "（⚠ 它的产物里有**非普通文件**（目录/别的）：`" + it.notFile.join("`、`") + "` —— `statSync` 对目录同样成功、mtime 是**目录的**；`sentiment` 那种**本来就是目录**，别一律当成故障）" : "") + liveNote(it);   /* ★ N259：**登记但不判定**（真根 `data/sentiment/` 是合法目录产物 ⇒ 只陈述事实）· ★ N234：**点名**最旧那个 · ★ N241：能拿到 `products` 时**两端都报** · ★ N262：运行期状态步骤的 `ageDays` 不代表链跑过它 */
     }).join("、") + "（阈值 " + obs.thresholds.staleWarnDays + " 天）" + lastRunNote(obs, obs.products.stale),   /* ★ N269：**最近一次链跑里它是什么结果**（SKIP 的原因 / error 的原文）——「循环看不到」这一句从此有答案 */
-    actions: (obs) => obs.products.stale.map(k => ({ action: "data.chain-step", args: { step: k }, why: "产物超期 = 该步被守卫跳过或失败" }))
+    actions: (obs) => obs.products.stale.filter(k => !CL.skippedLast((obs && obs.dir) || "", k)).map(k => ({ action: "data.chain-step", args: { step: k }, why: "产物超期 = 该步被守卫跳过或失败" }))
   },
   {
     id: "chain.product-ancient", focus: "data", level: "blocker",

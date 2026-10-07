@@ -751,6 +751,11 @@ chk("★ N270 负向（守卫不许空转）：**旧写法**（只印 `status（
     const ch = (CL269.stepOf(CL269.read(d), "k") || {}).changed; fs.rmSync(d, { recursive: true, force: true }); return JSON.stringify(ch) === '["a.js","b.js"]'; })(),
   "旧写法 pred=" + pred270("（最近一次链跑 x：picks=ok）"));
 
+/* ★ 2026-10-07（第八轮）：最近一次链跑里 `skipped`（**够到了、按自己的守卫没做**）⇒ **不发重跑动作**（同一守卫会再跳一次：白跑一轮 + 数据侧复验必红，第 65 轮就是这样 failed 的）；⚠ 等级**仍是 warn**（事实不许被降档掩盖）；`ok`/`error` 照旧发 */
+const act271 = (rec) => { const d = mk270(rec); const o = F.dayObs({ dir: d, products: Object.assign({}, F.dayObs().products, { stale: ["picks"], items: [{ key: "picks", label: "选股连榜", products: ["picks_data.js"], missing: [], newest: F.NOW - 4 * F.DAY, oldestKey: "picks_data.js", ageDays: 4, lagDays: 2 }] }) }); const it = DG.diagnose(o, F.CTX_OK).issues.filter(i => i.id === "chain.product-stale")[0] || {}; fs.rmSync(d, { recursive: true, force: true }); return it.level + "/" + (it.actions || []).length; };
+chk("★ 最近一次链跑 `skipped` ⇒ 不发重跑动作、等级不降档（warn/0）；`ok`/`error` ⇒ 照旧发（warn/1）",
+  act271({ key: "picks", status: "skipped", detail: "当天已生成（2026-09-30）" }) === "warn/0" && act271({ key: "picks", status: "ok", detail: "", changed: ["picks_data.js"] }) === "warn/1" && act271({ key: "picks", status: "error", detail: "x", changed: [] }) === "warn/1");
+
 /* =========================================================================
  * N272. 动作面判「这一步 SKIP 了没有」原本全靠 stdout 的**中文散文**（「成功 0 / 跳过 N」「未到收盘时间」）——
  *   措辞一改，SKIP 就会被记成"执行成功"（A11/N104 那条纪律从后门回来）。现在先问链自己的**结构化记录**（N269 落盘），
