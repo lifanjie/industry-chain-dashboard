@@ -98,7 +98,6 @@ section("3. 静态守卫：新鲜度判据里不许再用 UTC 日");
   });
   chk("★ 三处新鲜度判据（`isFreshToday` / `existingFresh`）的函数体里**没有** `toISOString().slice(0,10)`",
     hits.length === 0, hits.length ? "还有：" + hits.join(" / ") : "0 处");
-  /* 负向：判据必须认得出坏写法（否则它只是恒真的摆设） */
   /* 负向：判据必须认得出坏写法（否则它只是恒真的摆设）。⚠ 两个正则都要**真的跑一遍**：
    *   函数体正则要求 `\n}` 收尾，所以坏样本必须写成多行 —— 单行样本会静默不命中（第一次就踩了这个）。 */
   const BAD = "function isFreshToday(dir, out) {\n  return head === new Date().toISOString().slice(0, 10);\n}";
@@ -107,6 +106,27 @@ section("3. 静态守卫：新鲜度判据里不许再用 UTC 日");
   chk("★ 守卫负向（不许空转）：给它一段用 UTC 日比的新鲜度判据，**函数体正则与 UTC 判据两处都要命中**",
     !!bm && /toISOString\(\)\s*\.\s*slice\(0,\s*10\)/.test(bm[0]), bm ? "抓到函数体、且里面有 UTC 判据" : "**函数体正则没命中**（判据会空转）");
   chk("★ 守卫不空转：真去扫过那三个文件（都读得到）", FILES.every(f => { try { return fs.statSync(path.join(DIR, f)).isFile(); } catch (e) { return false; } }), FILES.length + " 个文件");
+}
+
+section("3b. 另两处「默认/兜底日期」也必须是本地日（同日同族）");
+{
+  /* `bars_fetch` 的 `BARS_META.last` 兜底 = 选股链的**日期基准**；`sectors_verify` 不带参数时的默认日期
+   *   = 人工核对"哪一天的两融"。两处原来都走 `toISOString()`（UTC）⇒ 本地 00:00–08:00 早一天。
+   *   ⚠ 只盯这两句本身 —— `news_scan.addDays` 那类**纯 UTC 日历算术**（与本地日键自洽）已核、不算缺陷，
+   *     用"整个文件里不许有 toISOString"会误伤它。 */
+  const CHECKS = [
+    ["src/fetch/bars_fetch.js", /if\s*\(!lastDate\)\s*lastDate\s*=\s*[^;]+;/],
+    ["src/fetch/sectors_verify.js", /const\s+date\s*=\s*process\.argv\[2\][^;]*;/]
+  ];
+  const bad = [];
+  CHECKS.forEach(([f, re]) => {
+    const m = re.exec(fs.readFileSync(path.join(DIR, f), "utf8"));
+    if (!m) { bad.push(f + "（**找不到那句**：判据要跟着改）"); return; }
+    if (/toISOString\(\)/.test(m[0])) bad.push(f + " → " + m[0].trim().slice(0, 50));
+  });
+  chk("★ 这两处默认/兜底日期都不再用 `toISOString()`", bad.length === 0, bad.length ? bad.join(" / ") : "0 处");
+  chk("★ 守卫负向：坏写法 `if (!lastDate) lastDate = new Date().toISOString()…` 必须被判据抓到",
+    /toISOString\(\)/.test((/if\s*\(!lastDate\)\s*lastDate\s*=\s*[^;]+;/.exec("if (!lastDate) lastDate = new Date().toISOString().slice(0,10);") || [""])[0]), "命中");
 }
 
 console.log("\n" + "=".repeat(56));

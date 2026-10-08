@@ -143,7 +143,9 @@ if (require.main === module) {
   /* ★ N247：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**抓取之前**；
    *   本脚本只吃**位置参数**（日期），所以 `KNOWN` 里只有 `--help`：任何 `--x` 都会被拒（拼错日期格式也不至于静默取"今天"）。 */
   const KNOWN = ["--help", "-h"]; const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/fetch/sectors_verify.js [YYYY-MM-DD]"); if (_g.exit !== null) process.exit(_g.exit);
-  const date = process.argv[2] || new Date().toISOString().slice(0, 10);
+  /* ★ 2026-10-09：默认日期取**本地日**（原来 `toISOString().slice(0,10)` = UTC ⇒ 本地 00:00–08:00
+   *   会让"不带参数跑"变成核对**前一天**的两融：两家对拍看着"不一致"，其实是各自在不同日子取的数）。 */
+  const date = process.argv[2] || require("../shared/tz.js").ymdLocal();
   const FR = require("../shared/fresh_require.js");
   const DATA = require("../../data_root.js").DATA;
   const https = require("https"), path = require("path");

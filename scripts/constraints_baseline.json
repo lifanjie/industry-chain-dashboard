@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-08T18:28:38",
-  "reason": "2026-10-09 snapshot_core 本地日修复：test_local_day 断言站点 8→11",
+  "updatedAt": "2026-10-08T19:00:57",
+  "reason": "2026-10-09 本地日同族补修：test_local_day 断言站点 11→13",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -236,7 +236,7 @@
       "test_flow_health.js": 15,
       "test_freshness_guard.js": 7,
       "test_futures.js": 155,
-      "test_local_day.js": 12,
+      "test_local_day.js": 14,
       "test_loop.js": 59,
       "test_loop_agent_cmd.js": 16,
       "test_loop_cal_fresh.js": 14,

@@ -337,7 +337,10 @@ async function run(opts) {
   /* meta.last = 全部标的里**最晚那根 K 线的日期**（不是抓取当天的日期） */
   let lastDate = null;
   codes.forEach(c => { const d = result[c].last; if (d && (!lastDate || d > lastDate)) lastDate = d; });
-  if (!lastDate) lastDate = new Date().toISOString().slice(0, 10);
+  /* ★ 2026-10-09：兜底取**本地日**。`lastDate` 是 picks / 徽章读的 `BARS_META.last`（"日线末根是哪一天"），
+   *   原来写 `toISOString().slice(0,10)`（UTC）⇒ 本地 00:00–08:00 会标成**再前一天** ⇒ 选股日期与快照错位一整天。
+   *   触发面很窄（一只票都没抓到"末根日期"时才走到这里），但代价是整条选股链的日期基准。 */
+  if (!lastDate) lastDate = require("../shared/tz.js").ymdLocal();
   const common = { lastDate: lastDate, tencent: srcStat.tencent, sina: srcStat.sina };
   /* ① 浏览器用短历史（体积不变：仍 61/21） */
   fs.writeFileSync(outPath, renderBars(result, codes, KEEP_C, KEEP_V, Object.assign({}, common, {

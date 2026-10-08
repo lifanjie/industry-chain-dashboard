@@ -1385,4 +1385,16 @@ Uncaught ReferenceError: volRatioOf is not defined   at mobile_app.js:414
 
 **判据现状**：`npm run check` **69 条命令 0 红**（`test_local_day.js` **11 项**）。
 
+### 同族第三/四处 + 一处**假警报**（2026-10-09 收尾核查）
+
+继续把"`toISOString().slice(0,10)`"的剩余站点逐个核完（上一轮列了三处待核）：
+
+| 站点 | 判定 | 处置 |
+|---|---|---|
+| `bars_fetch.js` 的 `if (!lastDate)` 兜底 | **真缺陷**（`lastDate` 就是 picks/徽章读的 `BARS_META.last` —— 选股链的**日期基准**；UTC 会让本地 00:00–08:00 标成再前一天） | 改 `TZ.ymdLocal()` |
+| `sectors_verify.js` 不带参数时的默认日期 | **真缺陷（轻）**（人工核对两融时，本地 00:00–08:00 会去核**前一天**，两家对拍看着"不一致"） | 改 `TZ.ymdLocal()` |
+| `news_scan.js` 的 `addDays` | **假警报**：`Date.UTC(...)` + `toISOString()` 是**纯日历算术**，输入是本地日键（`EVENTS_META.to` / `TZ.ymdLocal(snap.ts)`）⇒ 自洽、正确 | **不动**（并在守卫里写明为什么不能用"整文件禁 toISOString"去扫它） |
+
+`test_local_day.js` 加 **3b** 节（2 项 + 负向）把这两处钉住；累计 **13 项**。
+
 ---
