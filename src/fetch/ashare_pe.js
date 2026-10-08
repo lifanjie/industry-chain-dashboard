@@ -26,6 +26,11 @@
 
 const fs = require("fs");
 const path = require("path");
+/* ★ 2026-10-08（N247 收口）：`cli_flags` **提到模块顶层** —— `main()` 里原先自己 require 一次，
+ *   于是 `require.main === module` 那一块与 `cli_flags` 隔了 8.6KB ⇒ `test_loop_cli` §44 的
+ *   「闸门必须写在入口块里」判据（500 字符窗口）看不见它，13 个同类入口里只有这一个被判红。
+ *   顶层 require 只是**模块常量**（零副作用、不读 argv），入口块与 `main()` 用的是**同一份**白名单。 */
+const CF = require("../shared/cli_flags.js");
 const DATA = require("../../data_root.js").DATA;
 const ASH = require("./ashare_source.js");
 const MO = require("../shared/market_of.js");
@@ -186,7 +191,6 @@ function isTradingDay(now) {
  * 退出码：0 = 已更新（或无需更新）/ 2 = 没配 Key / 1 = 出错（含"一只都没取到"）。
  * ------------------------------------------------------------------------- */
 function main(argv, pool) {
-  const CF = require("../shared/cli_flags.js");
   const KNOWN = ["--limit", "--dry-run", "--json", "--help", "-h", "--force"];
   const g = CF.apply(argv || [], KNOWN, "用法：node src/fetch/ashare_pe.js [--limit=N] [--force] [--dry-run] [--json]（--help 退 0、未知标志退 2）");
   if (g.exit !== null) return g.exit;

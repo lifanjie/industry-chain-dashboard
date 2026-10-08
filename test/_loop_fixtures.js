@@ -110,9 +110,19 @@ const CTX_OK = { gates: { ok: true, violations: [] }, git: { ok: true, dirty: fa
  *  ⇒ 按本文件的规矩放这里，**不许各抄一份**。它只是把 `V.ladder` 的默认上下文补齐，不新增任何判定。 */
 const lad = (over) => require("../src/core/loop_verify.js").ladder(Object.assign({ need: "data", executed: [], diagBefore: { issues: [] }, diagAfter: { issues: [] }, obsBefore: null, obsAfter: null }, over || {}));
 
-/* ★ 2026-10-08：**产物过期夹具的日历锚点**（N262/N267 + `test_loop_cal_fresh` 的 N0 共用）：原写死 `lastClose + 20h`
- *   在收盘后不久跑就是**未来**产物 ⇒ `freshness()` 判"没落下一个交易日" ⇒ 一族套件随钟点时红时绿。锚点须晚于 `lastClose` **且早于真钟**。 */
+/* ★ 2026-10-08（二改）：**产物过期夹具的锚点**（N262 + `test_loop_cal_fresh` N0 共用）。
+ *   第一版是 `max(lastClose + 5min, Date.now() − 2h)` ⇒ 18:00 之后跑时锚点落进**未来**
+ *   （注入 10:00 的套件里 `lagDays` 算成 0、`chain.step-lag` 一条都不出 ⇒ 套件整场崩）。
+ *   现在与"注入钟点"解耦、和**交易日**对齐：`FIX_NOW` = 今天 08:00 · `FIX_FRESH` = 昨天 08:00 · `FIX_OLD` = −3 天。 */
 const CALF = require("../src/core/loop_cal_fresh.js"), LAST_CLOSE = CALF.lastClose(Date.now());
-const FIX_NOW = (LAST_CLOSE == null) ? (Date.now() - 2 * 3600000) : Math.max(LAST_CLOSE + 5 * 60000, Date.now() - 2 * 3600000);
-const FIX_OLD = FIX_NOW - 3 * 86400000, FIX_FRESH = FIX_NOW - 2 * 3600000;
-module.exports = { makeHarness, memFs, memRun, DAY, NOW, DIR, HF, snap, STEPS, PROD, dayObs, CTX_OK, lad, LAST_CLOSE, FIX_NOW, FIX_OLD, FIX_FRESH };
+const _today8 = (() => { const d = new Date(); d.setHours(8, 0, 0, 0); return d.getTime(); })();
+const FIX_NOW = Math.min(_today8, Date.now() - 3600000);
+const FIX_FRESH = FIX_NOW - 86400000, FIX_OLD = FIX_NOW - 3 * 86400000;
+/* ★（三改）**定点帧**：N267 要「今天还没收盘、但这一步已算落后」；`freshness()` 问"跨度里有没有已收盘交易日"
+ *   ⇒ 节后首个交易日的 10:00 连一个都没有（用今天锚的产物永远算新鲜）⇒ 必须把钟点钉在普通交易日。
+ *   产物贴前一交易日（−4 天，不是 −3：日循环从"起点 noon"起步、−3 天在 10:00 一步就跨过 `now`）。 */
+const dayFrame = (ymd, hour) => {
+  const nowOn = Math.min(Date.parse(ymd + "T" + String(hour).padStart(2, "0") + ":00:00+08:00"), Date.now());
+  return { nowOn: nowOn, oldOn: nowOn - 4 * 86400000, freshOn: nowOn - 2 * 3600000 };
+};
+module.exports = { makeHarness, memFs, memRun, DAY, NOW, DIR, HF, snap, STEPS, PROD, dayObs, CTX_OK, lad, LAST_CLOSE, FIX_NOW, FIX_OLD, FIX_FRESH, dayFrame };

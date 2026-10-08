@@ -1003,3 +1003,81 @@ node -e "const TD=require('./src/shared/trading_days.js');console.log(TD.dayStat
    若要变成"验证过的排序"得走预注册 + 留出段（属方法论证伪，不在本轮范围）。
 
 ---
+
+## 【修复】2026-10-08 · 用户点名复核上一轮报的 4 个红点：**3 个是真缺陷（已修），1 个是产物陈旧**
+
+上一轮收尾时说"这 4 个红点与本次改动无关"——本轮逐个查清，**三个是真缺陷**，都附带一条更根本的教训：
+**红点不是"环境噪音"，它要么暴露代码/夹具的缺陷，要么暴露产物陈旧；不能靠"等数据补齐"混过去。**
+
+### ① `test_loop_calendar.js` 整场崩 —— **夹具的"假想观测时刻"与交易日历脱钩**（真缺陷）
+
+现象：`N267` 段抛 `TypeError: Cannot read properties of undefined (reading 'level')`（`before267 === undefined`），
+套件**在跑到那一段时直接崩**（不是断言红），所以后面 200 多行判据一条都没跑。
+
+根因链（逐层测出来的，不是猜的）：
+1. `_loop_fixtures.FIX_NOW` 原写 `max(lastClose + 5min, Date.now() − 2h)` —— 意图是"过了收盘、又在真钟之前"；
+2. N267 却**注入自己的钟点**（10:00 / 16:00）⇒ 18:31 跑时锚点是 **19:31**，在 10:00 的"钟"眼里是**未来**；
+3. 那件"未来产物"成了 `allNewest` ⇒ 落后步骤的 `lagDays` 算成 **0** ⇒ `lagging` 为空 ⇒ `chain.step-lag` 一条都不出；
+4. 更深一层：`freshness()` 问的是"跨度里有没有**已收盘**交易日"，而 **10-01~10-07 全是国庆假**，
+   节后首个交易日 10-08 的 10:00 之前一个都没有 ⇒ 用"今天"锚的产物在 10:00 **永远**算新鲜。
+
+修法（两处，都写进代码注释）：
+- `_loop_fixtures.FIX_NOW` 改成与"注入钟点"解耦、和**交易日**对齐：`FIX_NOW` = 今天 08:00 · `FIX_FRESH` = 昨天 08:00 · `FIX_OLD` = −3 天；
+- 新增 `dayFrame(ymd, hour)` **定点帧**：N267 把钟点钉在**普通交易日 2026-09-29**、产物贴它前一交易日
+  ⇒ `freshHoliday=false`（真落后）与"10:00 窗口没开"**同时**成立（这正是该节的语义）。
+
+判据：`node test/test_loop_calendar.js` ⇒ **✓ 81 项**（此前**整场崩**，无法给出项数）；
+`test_loop_cal_fresh` **14 项** · `test_loop_cleanup` **50 项** · `test_loop` 59 · `test_loop_safety` 80 ·
+`test_loop_report` 111 · `test_loop_ledger_view` 100 · `test_loop_round` 81 —— **八套全绿**。
+
+### ② `test_loop_cli.js` N247 —— `ashare_pe.js` 的 CLI 闸门**不在入口块里**（真缺陷）
+
+`test_loop_cli` §44 的判据要求 `src/fetch/**` 每个入口的 `cli_flags` 闸门写在 `require.main === module`
+块内 500 字符范围内（那 13 个同类入口都满足）。`ashare_pe.js` 把 `require("../shared/cli_flags.js")`
+放在 `main()` 函数体里、距离入口块 **8641 字符** ⇒ 判据看不见它。诊断脚本逐文件打印三条件后一眼定位
+（其余 15 个 fetch 入口全过）。
+
+修法：`cli_flags` **提到模块顶层**（零副作用的模块常量，不是"读 argv"）⇒ 入口块与 `main()` 用**同一份**白名单。
+行为不变：`--help` 退 **0**、未知标志退 **2**（实测）。
+
+判据：`node test/test_loop_cli.js` ⇒ **✓ 77 项**；`node test/test_ashare_pe.js` ⇒ **✓ 43 项**。
+
+### ③ `test_badge_clock.js` N316 —— 断言拿错了"两个非末根日"（真缺陷）＋ ① 的连带
+
+第一条（`wLabel`）：断言名写着「两个**非末根日**的时钟彼此仍同解」，实现却拿 `本机今天 / 次日` 比。
+**收盘链当天跑完之后** `本机今天 === BARS_META.last`(10-08) ⇒ 它走 `liveBarState` 的"日线已含当日"短路
+（用真实价、不比报价），而"次日"走"合成价补一根" ⇒ 两条**不同输入**，必然红（实测 lsPool **569 vs 529**、
+lsTurn **25 vs 19**，分叉 40 只）。修法：参照取"快照日 +1 / +2"，两个时钟**都**不等于末根日 ⇒ 恢复本来语义。
+
+第二条（`wNeg`）：它是配对负向（"末根日 vs 非末根日**必须**分叉"）—— 数据一变也会红，属同族的"单点敏感"。
+
+### ④ 产物陈旧（数据侧，已按既有生成器重算）
+
+- `leftside_watch.json`（15:21 生成）与 `picks_data.js`（15:09 生成）的 `leftside.turns` 一旦与新快照
+  重算的 25 只对不上，`test_badge_clock` 的 **N312/N358 两条对拍**就红（实测 20 vs 25，差
+  688005/688316/688375/688387/688568）。
+- 已按既有生成器重算：`node src/server/leftside_watch.js --write --force` ⇒ turns **25**；
+  `node --expose-gc --max-old-space-size=4096 src/server/close_chain.js --only=picks --refetch` ⇒ **753.4s**、成功 1/1。
+  ⇒ N312/N358 转绿。
+
+### 还剩一个真缺陷（**未修，留证**）
+
+`test_badge_clock` **N312-mid**：选股榜与明日作战单的**中线名单**不一致（各 10 只，差 **603186 / 600900**）。
+已排查掉的：不是"数据日不同"（两侧都是 2026-10-08）、不是"准入被拒"（两只**都不在**任何 `rejected` 表里）、
+不是产物陈旧（`night_data.js` 22:01 生成，**晚于** `picks_data.js` 21:40）。⇒ **排序档位的差异**，
+要么是两条管道喂了不同口径的输入，要么 `pickDay(track=mid)` 与夜窗那条路的调用参数有差。
+下轮第一件事：按 `picks_core.pickDay(ctx, i, {track:"mid"})` 复算一份，与两份产物逐个对拍，**先定位再改**。
+
+### 门禁与记账
+
+- `scripts/lint_baseline.json` 按实测重设（`LINT_BASELINE_ALLOW_GROWTH=1`，reason 逐文件写明）：
+  `src/fetch/ashare_pe.js 227→231` · `test/_loop_fixtures.js 119→129` · `test/test_loop_calendar.js 805→810`；
+  `test/test_badge_clock.js` 与基线持平（改断言不改行数）。
+- 判据现状：`npm run check` 67 条命令 ⇒ **红 3 条**（此前 5 条）：`test_badge_clock`（只剩 N312-mid 一条断言）
+  与被它连带的 `test_data_state_counts` / `assert_counts`。**修两个真缺陷 + 重算两件产物 = 掉 2 条红**
+  （`test_loop_calendar` 整场崩 → 81 项全绿；`test_loop_cli` 77 项全绿；N316 那对转绿）。
+  `test_constraints` / `acceptance` / `lint` / `pack_deploy --check` / `check_requires` **全绿**。
+- ⚠ 本轮**仍未**登记 `assert_counts` 基线（`test_badge_clock` 退出码 1 ⇒ 门本身拒绝记）；`test_us_data.js`
+  的 34 项要等 N312-mid 也绿了再一起记。
+
+---

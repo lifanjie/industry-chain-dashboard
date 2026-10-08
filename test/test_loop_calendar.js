@@ -623,16 +623,21 @@ const CC267 = require(P("src", "server", "close_chain.js"));
 const STEPS267 = [{ key: "z", label: "无窗口步", products: ["z.js"] },
   { key: "bars", label: "日线", products: ["bars.js"], window: "close" },
   { key: "cyq", label: "筹码", products: ["cyq.js"], window: "close" }];
-const obs267 = (hour, oldKeys) => {
-  const d = new Date(); d.setHours(hour, 0, 0, 0);   /* ★ 2026-10-08：钟点按今天取，产物 mtime 贴 `FIX_NOW` 造 */
-  const mk = (n, key) => ({ p: path.join(F.DIR, n), content: "x", mtime: oldKeys.indexOf(key) >= 0 ? FIX_OLD : FIX_FRESH });
-  return OB.scanProducts(F.DIR, STEPS267, { now: d.getTime() }, { fs: F.memFs([mk("z.js", "z"), mk("bars.js", "bars"), mk("cyq.js", "cyq")]) });
+/* ★ N267 的注入帧：钉在**普通交易日** 2026-09-29（节前周二）—— 只有这种日子才同时满足
+ *   「产物已算过期（跨度里有已收盘交易日）」与「10:00 还没收盘（窗口没开）」。
+ *   ⚠ 旧写法"钟点按今天取"在**节后首个交易日**必然假绿：10-01~10-07 全是国庆假 ⇒ 10-08 10:00 之前
+ *   "跨度里一个已收盘交易日都没有" ⇒ `freshHoliday=true` ⇒ 落后的步骤被滤掉、`chain.step-lag` 一条都不出
+ *   ⇒ `before267` 为 `undefined`（`TypeError ... reading 'level'`、套件整场崩）。 */
+const D267 = "2026-09-29", O267 = (h, oldKeys) => {
+  const fr = F.dayFrame(D267, h);
+  const mk = (n, key) => ({ p: path.join(F.DIR, n), content: "x", mtime: oldKeys.indexOf(key) >= 0 ? fr.oldOn : fr.freshOn });
+  return OB.scanProducts(F.DIR, STEPS267, { now: fr.nowOn }, { fs: F.memFs([mk("z.js", "z"), mk("bars.js", "bars"), mk("cyq.js", "cyq")]) });
 };
 const iss267 = (o) => DG.diagnose(F.dayObs({ products: o }), F.CTX_OK).issues.filter(i => i.id === "chain.step-lag")[0];
-const before267 = iss267(obs267(10, ["bars", "cyq"])), after267 = iss267(obs267(16, ["bars", "cyq"])), nowin267 = iss267(obs267(10, ["z"]));
+const before267 = iss267(O267(10, ["bars", "cyq"])), after267 = iss267(O267(16, ["bars", "cyq"])), nowin267 = iss267(O267(10, ["z"]));
 chk("★ N267：本地 **10:00**（窗口没开）+ 两个 `window:\"close\"` 步骤落后 ⇒ 判定必须降为 **info**、**一个重跑动作都不许发**，且标题与证据都点名「在等窗口」；同一份夹具把时钟挪到 **16:00**（窗口已开）⇒ 仍是 **warn** 且**两个动作都要发**（真信号不许被这次降档吃掉）",
   before267.level === "info" && before267.actions.length === 0 && /在等窗口/.test(before267.title) && /在等窗口/.test(before267.evidence) &&
-  obs267(10, ["bars", "cyq"]).laggingPending.join(",") === "bars,cyq" &&
+  O267(10, ["bars", "cyq"]).laggingPending.join(",") === "bars,cyq" &&
   after267.level === "warn" && after267.actions.length === 2 && after267.actions.every(a => a.action === "data.chain-step"),
   "10:00 ⇒ " + before267.level + " / " + before267.actions.length + " 个动作 ｜ 16:00 ⇒ " + after267.level + " / " + after267.actions.length + " 个动作");
 chk("★ N267：**没有窗口**的步骤落后（10:00）⇒ 照旧 **warn** 且给它动作（不许借这次降档把整条规则关掉）",
@@ -643,14 +648,14 @@ chk("★ N267：**没有窗口**的步骤落后（10:00）⇒ 照旧 **warn** �
  *   「8 个步骤**在等窗口** ⇒ 不是掉队」⇒ 读的人会以为"过了 15:05 自己就好"（那天上游冷却到 **15:44**）。 */
 const COOL286 = { level: "error", headline: "x", items: [{ level: "warn", text: "东财限流：本轮快照已止损（约 107 分钟后重试）" }] };
 const s286 = (o, h) => DG.diagnose(F.dayObs({ products: o, health: h }), F.CTX_OK).issues.filter(i => i.id === "chain.step-lag")[0];
-const cool286 = s286(obs267(10, ["bars", "cyq"]), COOL286), quiet286 = s286(obs267(10, ["bars", "cyq"]), null);
+const cool286 = s286(O267(10, ["bars", "cyq"]), COOL286), quiet286 = s286(O267(10, ["bars", "cyq"]), null);
 chk("★ N286：健康面报**上游冷却/抓取失败** ⇒ `chain.step-lag` 的证据必须补一句「**在等窗口 ≠ 会自己好**」（链只在**快照成功后**被触发）；**没有**这类字眼时一个字都不许加（判据不是每轮印）",
   /在等窗口 ≠ 会自己好/.test(cool286.evidence) && /快照成功后/.test(cool286.evidence) && /在等窗口/.test(cool286.evidence) &&
   !/在等窗口 ≠ 会自己好/.test(quiet286.evidence) && /在等窗口/.test(quiet286.evidence),
   "有冷却 ⇒ 注记=" + /在等窗口 ≠ 会自己好/.test(cool286.evidence) + " ｜ 无冷却 ⇒ 注记=" + /在等窗口 ≠ 会自己好/.test(quiet286.evidence));
 chk("★ N286 反向（不许借这次改动把判据关掉）：窗口**已开**的真掉队 + 同一份冷却事实 ⇒ 仍 **warn**、两个动作照发，注记照给（「在等窗口」与「真掉队」两种情况都要说那句）",
-  obs267(16, ["bars", "cyq"]).laggingPending.length === 0 && (() => { const w = s286(obs267(16, ["bars", "cyq"]), COOL286); return w.level === "warn" && w.actions.length === 2 && w.actions.every(a => a.action === "data.chain-step") && /在等窗口 ≠ 会自己好/.test(w.evidence); })(),
-  (() => { const w = s286(obs267(16, ["bars", "cyq"]), COOL286); return "16:00+冷却 ⇒ " + w.level + " / " + w.actions.length + " 个动作 / 注记=" + /在等窗口 ≠ 会自己好/.test(w.evidence); })());
+  O267(16, ["bars", "cyq"]).laggingPending.length === 0 && (() => { const w = s286(O267(16, ["bars", "cyq"]), COOL286); return w.level === "warn" && w.actions.length === 2 && w.actions.every(a => a.action === "data.chain-step") && /在等窗口 ≠ 会自己好/.test(w.evidence); })(),
+  (() => { const w = s286(O267(16, ["bars", "cyq"]), COOL286); return "16:00+冷却 ⇒ " + w.level + " / " + w.actions.length + " 个动作 / 注记=" + /在等窗口 ≠ 会自己好/.test(w.evidence); })());
 chk("★ N267（声明与守卫**不许漂**）：声明的每一步的模块**（含 require 闭包）**必须真含「未到收盘时间」那句（`picks` 的守卫在 `picks_build.js`、不在 `picks_core.js`）；反过来，**自己模块里**含该守卫的步骤必须都在声明集里（`alerts` 的闭包也能扫到 `picks_build`，所以反向只看**自己的模块**，不误报）",
   (() => {
     const scan = (file, depth, own, seen) => {

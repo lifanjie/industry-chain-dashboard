@@ -91,11 +91,16 @@ section("1. 时钟一致（方案 O2 的判据）：三种 `meta.today` ⇒ 同�
   chk(neg, a.pool.length > 0, "lsPool " + a.pool.length + " / 全池 " + stocks.length);
   /* ★ N316：**报价变新**那一支 —— 上面三条都落在"报价与末根相同"（休市/隔夜刷新）分支，
    *   这里把快照价整体 ×1.01 造出"新报价"，看两个时钟还同不同解。实测：**分叉**（见下）。 */
+  /* ★ 2026-10-08 修（用户点名复核）：这一对断言名写「两个**非末根日**的时钟」，实则拿 `本机今天 / 次日` 比；
+   *   收盘链当天跑完后 `本机今天 === BARS_META.last` ⇒ 它走"日线已含当日"短路（真实价、不比报价），与"次日"
+   *   （合成价补一根）不是同一种输入 ⇒ 必然红（实测 lsPool 569 vs 529、分叉 40 只）。⇒ 参照取"快照日 +1/+2"，
+   *   两个时钟**都**不等于末根日 ⇒ 恢复本来语义。负向那条照旧成立（末根日的短路仍在）。 */
+  const refDay = shiftDay(dig(snap.date), 1), refDay2 = shiftDay(refDay, 1);
   const M1 = mapOf(1.01);
-  const a1 = run(snapDay, M1), b1 = run(localDay, M1), c1 = run(shiftDay(snapDay, 1), M1);
+  const a1 = run(snapDay, M1), b1 = run(refDay, M1), c1 = run(refDay2, M1);
   chk(wLabel, same(b1, c1),
-    "（×1.01）本机 " + b1.pool.length + " vs 次日 " + c1.pool.length + " ⇒ lsPool " + b1.pool.length +
-    " · lsTurn " + b1.turn.length + " vs " + c1.turn.length);
+    "（×1.01）" + refDay + " vs " + refDay2 + " ⇒ lsPool " + b1.pool.length +
+    " vs " + c1.pool.length + " · lsTurn " + b1.turn.length + " vs " + c1.turn.length);
   const drift = a1.pool.filter(x => b1.pool.indexOf(x) < 0).concat(b1.pool.filter(x => a1.pool.indexOf(x) < 0));
   chk(wNeg, !same(a1, b1),
     "（×1.01）按快照日 lsPool " + a1.pool.length + "/lsTurn " + a1.turn.length +
