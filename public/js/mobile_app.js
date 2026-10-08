@@ -347,7 +347,9 @@ function renderSegs() {
   document.getElementById("segBar").innerHTML = segs.map(seg => {
     const act = state.filter === seg ? "active" : "";
     const agg = seg === "全部" ? allAgg() : segAgg(seg);
-    return `<div class="s ${act}" data-act="setFilter" data-arg="[&quot;${seg}&quot;]"><span class="v ${cls(agg.avgChg)}">${fmt(agg.avgChg, 1, true)}%</span> ${esc(seg)} <span>${agg.upN}/${agg.dnN}</span></div>`;
+    /* 供应链分层（与桌面端同一个 `tierOf`）：判不了就不标 —— 见 render_table.js 的同一段注释 */
+    const lv = (typeof tierOf === "function") ? tierOf(state.preset, seg) : null;
+    return `<div class="s ${act}" data-act="setFilter" data-arg="[&quot;${seg}&quot;]"><span class="v ${cls(agg.avgChg)}">${fmt(agg.avgChg, 1, true)}%</span>${lv ? '<span class="tier tier-' + lv + '">' + TIER_LABEL[lv] + '</span>' : ""} ${esc(seg)} <span>${agg.upN}/${agg.dnN}</span></div>`;
   }).join("");
 }
 function segAgg(seg) {
@@ -408,6 +410,8 @@ function buildRows() {
       cyqShapeR: cq && cq.shape ? (cq.shape === "multi" ? 2 : (cq.shape === "double" ? 1 : 0)) : null,
       cyqPk: cq && cq.pks ? cq.pks : null,
       charMain: ch ? (ch.s != null ? ch.s : ch.hs) : null, luYear: (ch && ch.lu244 != null) ? ch.lu244 : null,
+      /* 量比：与桌面端**同一个** `volRatioOf`（`ui_core.js`）；手机只是换个排布（见 r4 的小字） */
+      volRatio: volRatioOf(typeof DAILY_BARS !== "undefined" ? DAILY_BARS : null, typeof BARS_META !== "undefined" ? BARS_META : null, st.code, d.f2, d.f5),
       /* 趋势三分类排序：多=2 震荡=1 空=0 无=-1 */
       trendRank: tr.trend === "多" ? 2 : tr.trend === "震荡" ? 1 : tr.trend === "空" ? 0 : -1,
       flow: d.f62 != null ? d.f62 / 1e8 : null, amt: d.f6 != null ? d.f6 / 1e8 : null, mcap: d.f20 != null ? d.f20 / 1e8 : null,
@@ -460,7 +464,7 @@ function cardHtml(r) {
     <div class="r3">${mi("5日", fmt(tr.chg5, 1, true) + "%", cls(tr.chg5))}${mi("20日", fmt(tr.chg20, 1, true) + "%", cls(tr.chg20))}${mi("RSI", fmt(tr.rsi, 0), tr.rsi >= 70 ? "up" : tr.rsi <= 30 ? "down" : "")}${mi("趋势", trendTxt, tr.trend === "多" ? "up" : tr.trend === "空" ? "down" : "")}${mi("YTD", fmt(r.ytd, 1, true) + "%", cls(r.ytd))}${mi("股性", r.charMain == null ? "—" : fmt(r.charMain, 0), r.charMain == null ? "" : (r.charMain >= 45 ? "up" : ""))}${mi("获利盘", r.cyqW == null ? "—" : fmt(r.cyqW, 0) + "%", r.cyqW == null ? "" : (r.cyqW >= 85 || r.cyqW <= 15 ? "warnc" : ""))}${mi("集中", r.cyqK == null ? "—" : fmt(r.cyqK, 0) + "%", "")}${mi("形态", shapeTxtM(r.cyqShape), r.cyqShape == null ? "" : (/double|multi/.test(r.cyqShape) ? "up" : ""))}</div>
     <div class="r4"><span class="flow ${cf}" title="主力净流入${r.flowSrc === "sina" ? "　⚠ 本只来自新浪口径（腾讯降级路径），与东财口径不可比" : r.flowSrc === "ashareapi" ? "　⚠ 本只来自付费 A股数据 API（新浪未覆盖、由付费源补），与东财口径差约 2%" : "　口径：东方财富 f62"}">主力 ${em ? fmt(r.flow, 2, true) + "亿" + (r.flowSrc === "sina" ? '<sup style="color:var(--warn);cursor:help" title="新浪口径，与东财不可比">*</sup>' : r.flowSrc === "ashareapi" ? '<sup style="color:var(--warn);cursor:help" title="付费 A股数据 API 口径，与东财差约 2%">†</sup>' : "") : "—"}</span>
       <span style="color:var(--sub);">${em && d.f184 != null ? "占比 " + fmt(d.f184, 1, true) + "%" : ""}</span>
-      <span style="color:var(--sub);">市值 ${fmt(r.mcap, 0)}亿</span>      <span class="spark">${sparkSvg(r.spark)}</span></div>
+      <span style="color:var(--sub);">市值 ${fmt(r.mcap, 0)}亿</span>      <span style="color:var(--sub);" title="量比 = 当日量 ÷ 前5日均量（与桌面端同一个 volRatioOf；描述性读数，独立用它选股实测 IC 为负）">量比 <b class="${r.volRatio == null ? "" : (r.volRatio >= 2 ? "up" : (r.volRatio < 0.7 ? "" : "num"))}">${r.volRatio == null ? "—" : fmt(r.volRatio, 2)}</b></span> <span class="spark">${sparkSvg(r.spark)}</span></div>
     ${cyqSum ? '<div class="r5 cyqsum">🧱 ' + esc(cyqSum) + "</div>" : ""}
     <span class="more">长按看更多</span>`;
 }

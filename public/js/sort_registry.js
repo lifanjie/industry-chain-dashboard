@@ -41,7 +41,15 @@
     { base: "rsi", g: "技术", col: "rsi", f: "rsi", m: { D: "RSI ↓", A: "RSI ↑" } },
     { base: "trend", g: "技术", col: "trend", f: "trendRank", m: { D: "趋势：多头优先", A: "趋势：空头优先" } },
     { base: "char", g: "技术", col: "character", f: "charMain", m: { D: "股性 ↓（高弹性优先）", A: "股性 ↑（低弹性优先）" } },
+    { base: "vol", g: "技术", col: "volRatio", f: "volRatio", m: { D: "量比 ↓", A: "量比 ↑" } },
     { base: "luyear", g: "技术", col: "luYear", f: "luYear", m: { D: "近一年涨停次数 ↓", A: "近一年涨停次数 ↑" } },
+    /* ★ 2026-10-08（用户点名）：**个人选股习惯**的复合排序 = 量比 + 股性 + 近一年涨停次数。
+     *   三项各自都是描述性读数（③量比与股性在最近一年实测 IC 为负，见 picks_cfg 注释），这里**不是**
+     *   把它包装成"已验证因子"，而是"按我自己的习惯先看哪几只"的排布 ⇒ 合成口径如实写在文案里。
+     *   合成 = **三项各自名次的百分位等权相加**（缺项按 0 计）；与其它键不同，它**没有** null 排末尾那种
+     *   忽上忽下的观感 —— 那正是复合键要避免的。合成分写回行上的 `pickScore`，主表「量比」列的
+     *   tooltip 会把三个分项与名次一起报出来（用户要看得到数，而不是只看到结果）。 */
+    { base: "pickq", g: "技术", col: "volRatio", f: "pickScore", m: { D: "个人习惯：量比+股性+近一年涨停 ↓" } },
     { base: "cyq", g: "筹码", col: "cyq", f: "cyqW", m: { D: "获利盘 ↓", A: "获利盘 ↑" } },
     { base: "cyqk", g: "筹码", col: "cyq", f: "cyqK", m: { A: "筹码集中度 ↑（最集中优先）", D: "筹码集中度 ↓（最分散优先）" } },
     { base: "cyqtw5", g: "筹码", col: "cyq", f: "cyqTW5", m: { D: "获利盘5日变化 ↓" } },
@@ -122,6 +130,22 @@
       return rows;
     }
     const desc = (/A$/.test(k) ? 1 : -1);
+    if (e.base === "pickq") {
+      /* 复合键：**排名百分位等权相加**（不是把三个量纲不同的数直接相加 —— 量比 1~10、股性 0~100、
+       * 涨停次数 0~40，直接相加等于只有股性在起作用）。缺项按 0 计，缺失行自然沉底；
+       * 同分行的先后仍交给 `Array.sort` 的稳定序（与其它键同一约定，不加次级键）。 */
+      const cols = ["volRatio", "charMain", "luYear"];
+      const rank = {};
+      cols.forEach(c => {
+        const seen = rows.filter(r => r && r[c] != null).sort((x, y) => x[c] - y[c]);
+        rank[c] = {};
+        seen.forEach((r, i) => { rank[c][r.st.code] = seen.length > 1 ? i / (seen.length - 1) : 1; });
+      });
+      const sc = r => cols.reduce((a, c) => a + (r && r[c] != null ? rank[c][r.st.code] || 0 : 0), 0) / cols.length * 100;
+      rows.forEach(r => { r.pickScore = sc(r); });
+      rows.sort((a, b) => desc * (sc(a) - sc(b)));
+      return rows;
+    }
     rows.sort((a, b) => {
       const A = a ? a[f] : null, B = b ? b[f] : null;
       if (A == null && B == null) return 0;

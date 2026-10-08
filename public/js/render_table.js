@@ -124,6 +124,11 @@ function buildRows() {
       cyqShapeR: cq && cq.shape ? (cq.shape === "multi" ? 2 : (cq.shape === "double" ? 1 : 0)) : null,
       cyqPk: cq && cq.pks ? cq.pks : null,
       charMain: ch ? (ch.s != null ? ch.s : ch.hs) : null, luYear: (ch && ch.lu244 != null) ? ch.lu244 : null,
+      /* 量比（当日量 ÷ 前 5 日均量）：唯一实现在 `ui_core.js` 的 `volRatioOf`。⚠ 这里**不自己算**：
+       *   全库量比由 `signals_view.js` 的 `storeVol`（随信号批次缓存）算一次，这里只查缓存；
+       *   缓存还没建就**先催它建**（`sigByType` 按 epoch 缓存，重复调用不重算），避免"首屏量比全空"。
+       *   ⚠ 与选股记分卡 ③量比同**公式**但**不同窗口样本**（这里的 `daily_bars` 只留 21 根量）⇒ 数值可能小幅不同。 */
+      volRatio: (typeof sigVolRatio === "function" && sigVolRatio(st.code) == null && typeof sigByType === "function") ? (sigByType(), sigVolRatio(st.code)) : (typeof sigVolRatio === "function" ? sigVolRatio(st.code) : null),
       r25: f ? (f.r25 ?? null) : null, n25: f ? (f.n25 ?? null) : null,
       nq1: f ? (f.nq1 ?? null) : null, yq1: f ? (f.yq1 ?? null) : null,
       h1: f ? (f.h1 ?? null) : null, h1yoy: f ? (f.h1yoy ?? null) : null,
@@ -258,6 +263,9 @@ function cellHtml(r, k) {
     case "luYear": return r.luYear == null
       ? `<td class="num flat" title="暂无「近一年涨停次数」（character_data.js 里的 lu244 由 character_fetch.js 生成；窗口不足 <244 交易日时为 —）">—</td>`
       : `<td class="${r.luYear >= 10 ? "up" : (r.luYear > 0 ? "num" : "flat")}" title="近一年（244 个交易日）收盘涨停 ${r.luYear} 次｜按该股涨跌停幅度判（创业板/科创板 20%、其余 10%）｜与选股记分卡第 5 项同一个判定函数">${r.luYear}</td>`;
+    case "volRatio": return r.volRatio == null
+      ? `<td class="num flat" title="量比取不到：要么日线缓存未加载/不足 6 根量，要么前 5 日均量样本 <3（新股/停牌缺口）">—</td>`
+      : `<td class="${r.volRatio >= 2 ? "up" : (r.volRatio < 0.7 ? "flat" : "num")}" title="量比 = 当日成交量 ÷ 前 5 日均量（${r.volRatio >= 1.3 && r.volRatio <= 3.5 ? "温和放量区间" : (r.volRatio > 3.5 ? "放量偏猛" : (r.volRatio < 1 ? "缩量" : "中性"))}）。口径：daily_bars 尾部那根（若实时报价已是新的一根则用实时量）；与选股记分卡 ③量比同公式、窗口样本可能不同。描述性读数：单独用它选股实测 IC 为负，这里只做**你自己习惯**的排序输入。\n★ 个人习惯三项（排序键「个人习惯：量比+股性+近一年涨停 ↓」的输入）：量比 ${fmt(r.volRatio, 2)} · 股性 ${r.charMain == null ? "—" : fmt(r.charMain, 1)} · 近一年涨停 ${r.luYear == null ? "—" : r.luYear} 次\n合成 = 三项各自名次的百分位等权相加，当前 ${r.pickScore == null ? "—" : fmt(r.pickScore, 0) + "/100"}">${fmt(r.volRatio, 2)}</td>`;
     case "pe": return `<td class="num" title="市盈率 TTM（滚动 12 个月）。⚠ 不是动态市盈率：本列取自腾讯行情串 f[39]，与付费 A股数据 API 的 /v1/snapshot 逐只对拍 13/13 等于 pe_ttm；pe_dynamic 最大偏 2409% 且在个别股票上正负号相反，两者不可混用。来历见 src/server/snapshot_paid.js 抬头。">${fmt(r.pe, 1)}</td>`;
     case "cyq": return (typeof cyqCell === "function") ? cyqCell(r) : `<td class="num flat" title="筹码视图模块未加载（cyq_view.js）">—</td>`;
     case "cyqShape": return (typeof cyqShapeCell === "function") ? cyqShapeCell(r) : `<td class="flat" title="筹码视图模块未加载（cyq_view.js）">—</td>`;
@@ -892,9 +900,13 @@ function renderChips() {
   segs.forEach(seg => {
     const agg = seg === "全部" ? allAgg() : segAgg(seg);
     const act = state.filter === seg ? "active" : "";
+    /* ★ 2026-10-08（用户点名）：芯片上标出该环节在**供应链分层**里的位置（上/中/下游）。
+     *   取数只有一份实现：`data/presets.js` 的 `tierOf(chain, seg)`；判不了（或该段刻意不分层，
+     *   如券商各业务线）就**不标**——空着比编一个"中游"可信。 */
+    const lv = (typeof tierOf === "function") ? tierOf(state.preset, seg) : null;
     const mix = (seg === "全部" && fmc.n) ? '<div class="cnt" title="资金流口径混合：降级路径的 mainFlow 来自新浪，与东财不可比">⚠ ' + fmc.n + ' 只资金流为新浪口径</div>' : "";
     html += `<div class="chip ${act}" data-act="setFilter" data-arg="[&quot;${seg}&quot;]">
-      <div class="t">${esc(seg)}</div>
+      <div class="t">${lv ? '<span class="tier tier-' + lv + '" title="供应链分层：' + TIER_LABEL[lv] + '（口径见 data/presets.js 的 SEG_TIER）">' + TIER_LABEL[lv] + '</span>' : ""}${esc(seg)}</div>
       <div class="v ${cls(agg.avgChg)}">${fmt(agg.avgChg)}%<small>　主力 <b>${state.source === "eastmoney" ? fmt(agg.flow) + "亿" + fmc.note : "—"}</b></small></div>
       <div class="cnt">涨 ${agg.upN} / 跌 ${agg.dnN}</div>
       ${mix}

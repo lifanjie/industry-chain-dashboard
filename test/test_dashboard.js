@@ -153,7 +153,7 @@ const PRESETS = loadVM("presets.js", "PRESETS");
 const FIN = loadVM("fin_data.js", "typeof FIN !== 'undefined' ? FIN : {}");
 const H1 = loadVM("h1_data.js", "typeof H1 !== 'undefined' ? H1 : {}");
 const QUAL = loadVM("quality.js", "window.QUAL");
-const US = loadVM("us_data.js", "typeof US_DEFAULT !== 'undefined' ? {D:US_DEFAULT,M:US_MAP,A:US_ALERT_DEFAULT} : {}");
+const US = loadVM("us_data.js", "typeof US_DEFAULT !== 'undefined' ? {D:US_DEFAULT,M:US_MAP,A:US_ALERT_DEFAULT,G:(typeof US_GROUPS!=='undefined'?US_GROUPS:null),SUB:(typeof US_SUB!=='undefined'?US_SUB:null),SA:(typeof US_SELF_ANCHOR!=='undefined'?US_SELF_ANCHOR:null)} : {}");
 Object.keys(H1).forEach(c => { if (FIN[c]) Object.assign(FIN[c], { h1: H1[c].h1, h1yoy: H1[c].h1yoy, h1note: H1[c].h1note }); });
 const CH = requireIfExists("character_data.js", "股性数据", {});
 const BARS = requireIfExists("daily_bars.js", "日线缓存", { DAILY_BARS: {}, BARS_META: {} });
@@ -608,8 +608,11 @@ section("8c. 美股→A股联动表（US_MAP）完整性");
   chk("US_MAP 无池外代码（死链）", dead.length === 0, dead.slice(0, 4).join(" ｜ "));
   chk("US_MAP 强度取值合法（1高/2中）", badStrength.length === 0, badStrength.slice(0, 3).join(" ｜ "));
   chk("US_MAP 规模合理（≥100 条）", links >= 100, links + " 条 / " + Object.keys(usMap).length + " 只美股");
-  const unmapped = usDef.filter(x => IDX.indexOf(x.c) < 0 && !usMap[x.c]);
-  chk("每只非指数美股都有联动映射", unmapped.length === 0, unmapped.map(x => x.c + " " + x.l).join(" ｜ "));
+  /* ★ 2026-10-08：`US_SELF_ANCHOR`（无 A 股直接对标的**行业情绪锚**，如 XBI/IBB 生科 ETF）**免映射** ——
+   *   硬造一条产业链映射才是编数据。豁免表自洽性 / AI 拆分 / 医药分层 / 量比列的接线见 `test_us_data.js`。 */
+  const anchor = US && US.SA ? US.SA : {};
+  const unmapped = usDef.filter(x => IDX.indexOf(x.c) < 0 && !usMap[x.c] && !anchor[x.c]);
+  chk("每只非指数美股都在 US_MAP 或 US_SELF_ANCHOR 里（二选一，不许两处都没有）", unmapped.length === 0, unmapped.map(x => x.c + " " + x.l).join(" ｜ "));
   chk("无空映射（items 非空）", emptyStock.length === 0, emptyStock.join(" ｜ "));
 }
 
@@ -2971,17 +2974,11 @@ if (si >= 0) {
     }
 
     /* 持仓往返 + 落盘持久化（E1-4 验收：写入后重启服务仍在 —— 这里验证"确实写到了磁盘"）
-     *
-     * ★★ 全新部署上这里曾经**直接把自检打死**：原来对 posPath 无条件 `readFileSync(...)`，
-     *   而部署包**明确排除** positions.json（按账号隔离的状态文件），
-     *   于是服务器上第一次跑 `--deploy` 就抛
-     *   `Error: ENOENT: no such file or directory, open '/opt/dashboard/positions.json'`。
-     *   根因不是服务端（`server.js` 的 readPosStore 对缺失文件返回空 store，是对的），
-     *   而是**这份自检把"文件已存在"当成了前提** —— 而"不存在"才是全新部署的正常初始状态。
-     *   修法：存在性先判 → 断言分情况 → 结束时**恢复到测试前的状态**（原本没有就删掉，
-     *   否则自检会往用户账号里塞一条 300058 的假持仓）。
-     *   （下面第 8k 节的回归锁钉住这一点；注意别在本注释里写出那行旧代码的字面量，
-     *     它会被那条负向断言命中 —— 第一版就踩了这个自伤。） */
+     * ★★ 全新部署上这里曾经**直接把自检打死**：原来对 posPath 无条件 `readFileSync(...)`，而部署包
+     *   明确排除 positions.json（按账号隔离的状态文件）⇒ 服务器上第一次跑 `--deploy` 就抛 ENOENT。
+     *   根因是**这份自检把"文件已存在"当成了前提**，而"不存在"才是全新部署的正常初始状态。
+     *   修法：存在性先判 → 断言分情况 → 结束时**恢复到测试前的状态**（第 8k 节的回归锁钉住这一点；
+     *     注意别在本注释里写出那行旧代码的字面量，它会被那条负向断言命中 —— 第一版就踩了这个自伤。） */
     const posPath = SP.resolveStatic("positions.json") || path.join(DIR, "positions.json");   /* ★ 数据根（P3 lint 连带修正） */
     const bakPath = posPath + ".bak";
     const posExisted = fs.existsSync(posPath);

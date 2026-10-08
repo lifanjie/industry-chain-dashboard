@@ -49,6 +49,7 @@ const LEDGER_NAME = "news_feed.json";
 const CLS_CACHE_NAME = "news_cls_cache.json";
 const SOURCE_JIN10 = "金十数据";
 const SOURCE_CLS = "财联社";
+const SOURCE_EM = "东方财富7×24";
 const HAS = n => process.argv.indexOf(n) >= 0;
 const argVal = (n, d) => { const i = process.argv.indexOf(n); return i >= 0 ? process.argv[i + 1] : d; };
 
@@ -92,6 +93,26 @@ function getJson(url, headers, timeoutMs) {
     req.on("timeout", function () { req.destroy(); resolve({ error: "超时" }); });
   });
 }
+/* 取**原始文本**（东财那路返回的是 `var ajaxResult={...}`，不是 JSON ⇒ 不能走上面的 getJson）。
+ * 与 getJson 同一套超时/错误口径：拿不到就返回 `{error}`，绝不返回半份。 */
+function getText(url, headers, timeoutMs) {
+  return new Promise(function (resolve) {
+    let u;
+    try { u = new URL(url); } catch (e) { return resolve({ error: "URL 非法：" + e.message }); }
+    const mod = u.protocol === "http:" ? http : https;
+    const req = mod.get(u, { headers: Object.assign({ "User-Agent": UA }, headers || {}), timeout: timeoutMs || 10000 }, function (res) {
+      let s = "";
+      res.setEncoding("utf8");
+      res.on("data", function (d) { s += d; });
+      res.on("end", function () {
+        if (res.statusCode < 200 || res.statusCode >= 300) return resolve({ error: "HTTP " + res.statusCode, status: res.statusCode });
+        resolve({ body: s, bytes: s.length });
+      });
+    });
+    req.on("error", function (e) { resolve({ error: e.code || e.message }); });
+    req.on("timeout", function () { req.destroy(); resolve({ error: "超时" }); });
+  });
+}
 function parseJin10Time(t) {
   /* "2026-10-02 13:44:10" → { date:"2026-10-02", ts:"2026-10-02T13:44:10+08:00" }（判不了就 null） */
   const m = String(t || "").match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/);
@@ -114,6 +135,44 @@ function parseJin10(j) {
       url: x.id ? "https://www.jin10.com/#" + String(x.id) : "https://www.jin10.com/" });
   });
   return out;
+}
+/* ---------- 东方财富 7×24 快讯（默认开；金十/财联社之外的**第三条**） ----------
+ * 为什么补它（2026-10-08，用户点名"多源交叉"）：金十=期货/宏观视角、财联社=电报+权威关联股票、
+ *   东财=**A 股公司视角**（公告/业绩/机构观点），三源叠加后同一件事更容易被两条以上独立命中。
+ * ⚠ 用户点名的是"腾讯 7x24"：腾讯 `r.inews.qq.com/gw/tab/list` 与
+ *   `proxy.finance.qq.com/.../{24h,Kuaixun}Controller` 实测**全部 404 / code=11（控制器不存在）**
+ *   （探针留证 `archive/dev-scripts/_probe_news_20261008.js`）⇒ 本机取不到腾讯那一路，
+ *   不编造、不假冒；改用同性质的东财 7×24，并保留 `NEWS_FEED_EM_URL` 覆盖口子
+ *   （腾讯若恢复或换路径，改环境变量即可接回，不必动代码）。
+ * 形状：`var ajaxResult={...,"LivesList":[{title,digest,showtime,url_unique,id,...}]}` —— 不是纯 JSON，
+ *   要先剥掉 `var xxx=` 前缀（剥不动就报错，不静默成空）。分页 `..._50_<page>_.html`，实测每页 50 条。 */
+function parseEm(text) {
+  const out = [];
+  let j = null;
+  try { j = JSON.parse(String(text).replace(/^[^=]*=\s*/, "").replace(/;\s*$/, "")); } catch (e) { return out; }
+  ((j && j.LivesList) || []).forEach(function (x) {
+    if (!x) return;
+    const t = parseJin10Time(x.showtime);
+    if (!t) return;
+    out.push({ id: String(x.id || x.newsid || ""), source: SOURCE_EM, date: t.date, ts: t.ts,
+      title: String(x.title || ""), content: String(x.digest || x.simdigest || ""), link: String(x.url_unique || ""),
+      /* 东财不给"重要"标记：**不猜**（缺字段 = false，与其它源的"没标"同义） */
+      important: false,
+      url: x.url_unique ? String(x.url_unique) : "https://kuaixun.eastmoney.com/" });
+  });
+  return out;
+}
+function emUrl(page) {
+  return process.env.NEWS_FEED_EM_URL ||
+    ("https://newsapi.eastmoney.com/kuaixun/v1/getlist_102_ajaxResult_50_" + Math.max(1, parseInt(page, 10) || 1) + "_.html");
+}
+async function fetchEm(opts) {
+  const o = opts || {};
+  const r = await getText(emUrl(o.emPage), { "Referer": "https://kuaixun.eastmoney.com/" }, o.timeoutMs);
+  if (r.error) return { source: SOURCE_EM, items: [], error: r.error };
+  const items = parseEm(r.body);
+  if (!items.length) return { source: SOURCE_EM, items: [], error: "返回里没有可解析的条目（形状变了？）" };
+  return { source: SOURCE_EM, items: items, bytes: r.bytes };
 }
 function parseCls(j) {
   const out = [];
@@ -237,6 +296,24 @@ async function fetchSources(opts) {
   const cls = (o.cls === false) ? { source: SOURCE_CLS, items: [], skipped: "本轮跳过（opts.cls=false）" } : await fetchClsPages(o);
   if (cls.error) clsErr = cls.error;
   if (cls.items && cls.items.length) sources.push(cls);
+  /* ★ 2026-10-08：**第三条**源 —— 东财 7×24（A 股公司视角；金十=期货宏观、财联社=电报+关联股票）。
+   *   默认开；`NEWS_FEED_EM_OFF=1` 关、`NEWS_FEED_EM_PAGES` 调页数（默认 1 页 50 条，够与另两源交叉）。
+   *   ⚠ 它出错**不拖累**另两源：错误单独记进 `emError`，与 `clsError` 一样如实上报。 */
+  let emErr = "", em = { source: SOURCE_EM, items: [], skipped: "NEWS_FEED_EM_OFF=1（东财通道关闭）" };
+  if (o.em === false || process.env.NEWS_FEED_EM_OFF === "1") {
+    if (o.em === false) em.skipped = "本轮跳过（opts.em=false）";
+  } else {
+    const emPages = Math.max(1, Math.min(5, parseInt(o.emPages == null ? (process.env.NEWS_FEED_EM_PAGES || "1") : o.emPages, 10) || 1));
+    const got = [];
+    for (let p = 1; p <= emPages; p++) {
+      const r = await fetchEm({ emPage: p, timeoutMs: o.timeoutMs });
+      if (r.error) { if (p === 1) emErr = r.error; break; }
+      got.push.apply(got, r.items);
+      if (p < emPages) await sleep(Math.max(0, parseInt(process.env.NEWS_FEED_EM_GAP_MS || "200", 10) || 0));
+    }
+    em = { source: SOURCE_EM, items: got, pages: emPages };
+  }
+  if (em.items && em.items.length) sources.push(em);
   const all = [];
   const seen = Object.create(null);
   sources.forEach(function (s) { s.items.forEach(function (x) { if (seen[x.source + "|" + x.id]) return; seen[x.source + "|" + x.id] = 1; all.push(x); }); });
@@ -252,13 +329,14 @@ async function fetchSources(opts) {
     if (cached.error) clsErr = [clsErr, cached.error].filter(Boolean).join(" / ");
   }
   /* `label` 是"原始源名"（去重去掉了 `:N`）—— 台账里那份 text 快照按它过滤，别落回空数组 */
-  const merged = all.filter(function (x) { return x.source !== SOURCE_CLS; }).map(function (x) { x.label = SOURCE_JIN10; return x; })
+  const merged = all.filter(function (x) { return x.source !== SOURCE_CLS; }).map(function (x) { x.label = x.source; return x; })
     .concat(clsItems.map(function (x) { x.label = SOURCE_CLS; return x; }));
   merged.sort(function (a, b) { return String(b.ts).localeCompare(String(a.ts)); });
   /* 按**源名**汇总（不是按页）：`金十数据:41 / 财联社:50` 比 `金十数据:20 / 金十数据:21` 说得清 */
   const bySrc = {};
   merged.forEach(function (x) { bySrc[x.label || x.source] = (bySrc[x.label || x.source] || 0) + 1; });
   return { items: merged, pages: sources.length, error: err, clsSkipped: cls.skipped || "", clsError: clsErr,
+    emSkipped: em.skipped || "", emError: emErr,
     bySource: Object.keys(bySrc).map(function (k) { return k + ":" + bySrc[k]; }).join(" / ") };
 }
 /* 数据根：`refresh` 的 dir 优先，其次模块级 DATA（与其它函数同一处置） */
@@ -385,6 +463,9 @@ function digest(entries, idx, opts) {
       return;
     }
     hit.direct = direct.length > 0;
+    /* 命中集挂在条目上（**只在本进程内用**，不落盘）：`rankOf` 的"多源交叉"要按池内标的比对。
+     * 用不可枚举属性：`JSON.stringify(entry)`（`_feed.raw` 快照、台账）不会把它带出去。 */
+    try { Object.defineProperty(e, "__hit", { value: hit, enumerable: false, configurable: true }); } catch (err) { }
     /* 顺手把"机器算出来的线索"记在条目上（agent 端过去时用得上：它一眼看得出哪些是我们算的、
      * 哪些是来源给的，避免把机器的字面命中当成"已经分析过了"） */
     e.literal = hit.stocks.filter(function (s) { return s.by !== "来源关联"; }).map(function (s) { return s.name || s.code; })
@@ -392,6 +473,69 @@ function digest(entries, idx, opts) {
     items.push({ entry: e, hit: hit, news: toNewsItem(e, hit, o) });
   });
   return { items: items, skipped: skipped, dups: dups };
+}
+
+/** ★ 2026-10-08（用户点名「多源交叉，按相关性排序」）：**相关性打分**的唯一实现。
+ *  为什么不是"按时间"或"按来源权重"：三源里同一条消息的价值差别很大 —— 一条"北方华创：拟回购"
+ *  比十条"某地暴雨"重要得多，而时间序会把它们混在一起。打分维度（全部可核，没有玄学）：
+ *    · 命中几只池内标的（1 只 = 6 分，最多再补 4 只各 1 分）—— 点到具体标的是最硬的信号；
+ *    · 来源标了重要（+2.5）；
+ *    · 来源**直接关联**股票（财联社 stock_list，别人给的，比字面匹配可信）（+1.5）；
+ *    · 命中产业链环节（+0.5/条，封顶 1）；
+ *    · 时效（6 小时 +2 / 12 小时 +1.5 / 24 小时 +1 / 48 小时 +0.5）；
+ *    · **交叉命中**：与其它源**同一天且共享池内标的**的条数（+0.75/条，封顶 2）——
+ *      这就是"多源交叉"的落地：两个独立来源同时点同一只票，比单源更值得先看。
+ *  ⚠ 它不是"可信度"、更不是买卖信号：只用来决定**列表先后**（并列层 E0，不进分、不改榜）。 */
+function scoreOf(entry, hit, ctx) {
+  const c = ctx || {};
+  const nOther = (c.stocks || []).length;
+  let s = nOther ? 6 + Math.min(4, nOther - 1) : 0;
+  if (entry && entry.important) s += 2.5;
+  if (hit && hit.direct) s += 1.5;
+  s += Math.min(1, ((hit && hit.chains) || []).length * 0.5);
+  const k = (entry && entry.ts || "").slice(0, 19).replace("T", " ");
+  const h = k ? (Date.now() - new Date(k.replace(" ", "T") + "+08:00").getTime()) / 3600000 : null;
+  if (h != null && isFinite(h)) s += h <= 6 ? 2 : (h <= 12 ? 1.5 : (h <= 24 ? 1 : (h <= 48 ? 0.5 : 0)));
+  return Math.round(s * 100) / 100;
+}
+/** 三源交叉：同一**天**、共享**池内标的**的条目数（不含自己，按 source|id 去重 + 每个源只算一次）。
+ *  只共享"产业链环节"**不算**交叉（那条太宽，一天能有几十条）—— 交叉要的是"两个独立来源
+ *  都说到了同一只票"这件事。`exclude` 用于把"自己"排掉。 */
+function crossOf(entry, all, exclude) {
+  const key = String(entry && entry.source || "") + "|" + String(entry && entry.id || "");
+  if (exclude && exclude[key]) return 0;
+  const mine = ((entry && entry._stocks) || []).map(function (x) { return x.code || x; });
+  if (!mine.length) return 0;
+  const day = dayOf(entry);
+  const seenSrc = Object.create(null);
+  (all || []).forEach(function (x) {
+    if (!x || x === entry || x.source === entry.source) return;
+    if (dayOf(x) !== day) return;
+    const kk = String(x.source || "") + "|" + String(x.id || "");
+    if (seenSrc[kk]) return;
+    const xs = ((x._stocks) || []).map(function (y) { return y.code || y; });
+    if (xs.some(function (cd) { return mine.indexOf(cd) >= 0; })) seenSrc[kk] = 1;
+  });
+  return Object.keys(seenSrc).length;
+}
+/** 给已 digest 的条目打相关性分 + 名次（**只排序、不改内容**）。返回 `{items, report}`，
+ *  `items` 已按 `score ↓ / ts ↓` 排好；`report` 给台账与看板（相关性排序的可核账）。 */
+function rankOf(items, allEntries) {
+  const all = (allEntries || []).map(function (e) {
+    const hit = e && e.__hit;
+    return Object.assign({}, e, { _stocks: (hit && hit.stocks) || [] });
+  });
+  const list = (items || []).map(function (x, i) {
+    const cross = crossOf(Object.assign({}, x.entry, { _stocks: x.hit.stocks }), all, null);
+    const score = scoreOf(x.entry, x.hit, { stocks: x.hit.stocks });
+    return { x: x, i: i, score: score + Math.min(2, cross * 0.75), cross: cross };
+  });
+  list.sort(function (a, b) {
+    return (b.score - a.score) || String((b.x.entry || {}).ts || "").localeCompare(String((a.x.entry || {}).ts || "")) || (a.i - b.i);
+  });
+  return { items: list.map(function (r) { return Object.assign({}, r.x, { score: r.score, cross: r.cross }); }),
+    report: list.map(function (r) { return { id: (r.x.entry || {}).id, source: (r.x.entry || {}).source,
+      code: (r.x.news || {}).code, score: r.score, cross: r.cross, title: String((r.x.news || {}).title || "").slice(0, 80) }; }) };
 }
 
 /* ---------- 台账（`news_feed.json`：把"抓到了什么"落盘，给看板与环路看） ---------- */
@@ -439,7 +583,8 @@ function feedPayload(dir, opts) {
     lastOkAt: led.lastOkAt || null,
     sources: led.sources || [],
     rounds: rounds.length,
-    last: last ? { at: last.at, fetched: last.fetched, matched: last.matchedItems, skippedN: last.skippedN, error: last.error || "", cls: last.cls || "" } : null,
+    last: last ? { at: last.at, fetched: last.fetched, matched: last.matchedItems, skippedN: last.skippedN, error: last.error || "", cls: last.cls || "",
+      em: last.em || "", topScore: last.topScore == null ? null : last.topScore, crossN: last.crossN == null ? null : last.crossN } : null,
     hits: hits.slice(0, n),
     hitsN: hits.length,
     skipped: last ? (last.skipped || []).slice(0, o.skipTop || 10) : [],
@@ -452,11 +597,6 @@ function feedPayload(dir, opts) {
     discipline: "自动抓取只写「命中池内标的」的条目进消息面（E0 并列层）；不进分、不改榜。命中是**字面/字段**匹配（股票名/链关键词/来源关联），判不准就留证、不猜。"
   };
 }
-
-module.exports = { refresh: refresh, fetchSources: fetchSources, fetchJin10: fetchJin10, fetchCls: fetchCls,
-  parseJin10: parseJin10, parseCls: parseCls, parseJin10Time: parseJin10Time, toNewsItem: toNewsItem,
-  digest: digest, loadIndex: loadIndex, readLedger: readLedger, trimRounds: trimRounds, feedPayload: feedPayload,
-  SOURCE_JIN10: SOURCE_JIN10, SOURCE_CLS: SOURCE_CLS, LEDGER_NAME: LEDGER_NAME };
 
 /* 按"发布日"筛出要写进消息面的条目（**不碰日线口径**：快讯自带日历日，见调用点注释）。
  * 抽成函数只是为了让那条比较落在**形参**上 —— `test_badge_clock` ⑧ 的日线口径棘轮扫的是
@@ -480,6 +620,9 @@ async function refresh(opts) {
   else if (o.fetcher) fetched = await o.fetcher(o);
   else fetched = await fetchSources(o);
   const dg = digest(fetched.items, idx, {});
+  /* ★ 相关性排序（用户点名「多源交叉，按相关性排序」）：`rankOf` 给每条打分并重排名次。
+   *   注意它**只改顺序**，不改 `news` 内容 —— 写进 `ai_news.json` 的还是同一批条目。 */
+  const rk = rankOf(dg.items, fetched.items);
   const round = {
     at: at, dir: String(dir), pages: fetched.pages || 0,
     fetched: fetched.items.length,
@@ -490,14 +633,21 @@ async function refresh(opts) {
     dups: dg.dups.length,
     direct: dg.items.filter(function (x) { return x.hit.direct; }).length,
     bySource: fetched.bySource || "",
+    /* ★ 相关性排序的**可核账**（给看板与环路）：每条的分、跨源命中数、以及这一轮最高的那条。
+     *   给分数排名前 20 —— 台账是流水，不许无界增长。 */
+    ranked: rk.report.slice(0, 20),
+    topScore: rk.report.length ? rk.report[0].score : null,
+    crossN: rk.report.filter(function (x) { return x.cross > 0; }).length,
     error: fetched.error || "",
     cls: fetched.clsSkipped || fetched.clsError || "",
+    em: fetched.emSkipped || fetched.emError || "",
     dry: !!o.dry
   };
   const out = { at: at, dir: String(dir), pages: round.pages, fetched: round.fetched,
     matched: dg.items.length, matchedStocks: round.matchedStocks, skipped: dg.skipped.length,
-    error: round.error, cls: round.cls, dry: !!o.dry, items: [] };
-  if (o.dry) { out.sample = dg.items.slice(0, 5).map(function (x) { return x.news; }); out.round = round; return out; }
+    error: round.error, cls: round.cls, em: round.em, topScore: round.topScore, crossN: round.crossN,
+    ranked: rk.report.slice(0, 10), dry: !!o.dry, items: [] };
+  if (o.dry) { out.sample = rk.items.slice(0, 5).map(function (x) { return x.news; }); out.round = round; return out; }
   /* 一次只写"今天"的条目：消息面 item 的 date 决定它落在哪一天，历史的重复写没有意义
    * （`news/YYYYMMDD.json` 存档是 `news_archive.js` 的活）。
    * ⚠ 这里的"今天"是 `TZ.ymdLocal()`（**本地日历日**，快讯自带发布日），与「当日 K 线是否已在日线里」
@@ -520,11 +670,12 @@ async function refresh(opts) {
   out.written = { added: w.added || 0, skipped: w.skipped || 0, updated: w.updated || 0, total: w.total == null ? null : w.total, error: w.error || "" };
   if (!o.writer && !DEFAULT_WRITER && mine.length) out.written.error = out.written.error || "没有注入写入器（setWriter / opts.writer）⇒ 只抓不写";
   /* 台账里留**命中明细**（看板直接读它，不用再解析 ai_news.json 反推"哪些是自动来的"）——
-   * 它同时是"这一轮到底给了用户什么"的唯一可核证据。条目里不含全文（title 已在 ai_news.json）。 */
-  round.items = dg.items.slice(0, 60).map(function (x) {
+   * 它同时是"这一轮到底给了用户什么"的唯一可核证据。条目里不含全文（title 已在 ai_news.json）。
+   * ★ 2026-10-08：顺序改成**相关性**（`rk.items`，用户点名的"按相关性排序"），并带上 `score/cross`。 */
+  round.items = rk.items.slice(0, 60).map(function (x) {
     return { id: x.entry.id, code: x.news.code, name: x.news.name, date: x.news.date, ts: x.entry.ts,
       source: x.entry.source, impact: x.news.impact, sentiment: x.news.sentiment, important: !!x.entry.important,
-      direct: !!x.hit.direct,
+      direct: !!x.hit.direct, score: x.score, cross: x.cross,
       by: x.hit.stocks.map(function (s) { return s.by; }).join("/"),
       chains: x.hit.chains.map(function (c) { return c.label; }), title: x.news.title.slice(0, 120) };
   });
@@ -568,12 +719,14 @@ function fullItems(ledger) {
 }
 
 module.exports = { refresh: refresh, setWriter: setWriter, fetchSources: fetchSources, fetchJin10: fetchJin10, fetchCls: fetchCls,
-  fetchClsPages: fetchClsPages, clsSign: clsSign, clsUrl: clsUrl,
+  fetchClsPages: fetchClsPages, fetchEm: fetchEm, parseEm: parseEm, emUrl: emUrl, getText: getText,
+  scoreOf: scoreOf, crossOf: crossOf, rankOf: rankOf,
+  clsSign: clsSign, clsUrl: clsUrl,
   parseJin10: parseJin10, parseCls: parseCls, parseJin10Time: parseJin10Time, toNewsItem: toNewsItem,
   digest: digest, loadIndex: loadIndex, readLedger: readLedger, trimRounds: trimRounds, feedPayload: feedPayload,
   fullItems: fullItems, capFull: capFull, FULL_CAP: FULL_CAP, BODY_MAX: BODY_MAX,
   writeQueue: writeQueue, readQueue: readQueue, QUEUE_NAME: QUEUE_NAME,
-  SOURCE_JIN10: SOURCE_JIN10, SOURCE_CLS: SOURCE_CLS, LEDGER_NAME: LEDGER_NAME, CLS_CACHE_NAME: CLS_CACHE_NAME };
+  SOURCE_JIN10: SOURCE_JIN10, SOURCE_CLS: SOURCE_CLS, SOURCE_EM: SOURCE_EM, LEDGER_NAME: LEDGER_NAME, CLS_CACHE_NAME: CLS_CACHE_NAME };
 
 if (require.main === module) {
   /* ★ N247：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**抓取之前**。 */
@@ -601,6 +754,9 @@ if (require.main === module) {
       " 条 / " + r.matchedStocks + " 只 · 只命中链或无关 " + r.skipped + " 条");
     if (r.error) console.log("[news-feed] 上游报错：" + r.error);
     if (r.cls) console.log("[news-feed] 财联社：" + r.cls);
+    if (r.em) console.log("[news-feed] 东方财富7×24：" + r.em);
+    if (r.topScore != null) console.log("[news-feed] 相关性排序：最高 " + r.topScore + " 分 · 跨源交叉命中 " + r.crossN + " 条");
+    (r.ranked || []).slice(0, 5).forEach(function (x) { console.log("  ★ " + x.score + " 分（跨源 " + x.cross + "）[" + x.source + "] " + x.title.slice(0, 46)); });
     if (r.written) console.log("[news-feed] 写入 ai_news.json：新增 " + r.written.added + " / 幂等跳过 " + r.written.skipped +
       " / 更新 " + r.written.updated + (r.written.total == null ? "" : "（共 " + r.written.total + " 条）") + (r.written.error ? " · 写失败：" + r.written.error : ""));
     (r.sample || []).forEach(function (x) { console.log("  · " + x.date + " " + x.name + "(" + x.code + ") [" + x.impact + "] " + x.title.slice(0, 50)); });

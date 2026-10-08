@@ -1,7 +1,18 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v129";   /* ★ 2026-10-08（v129）：**把 PE 列的名字改对** —— 表头原写「PE(动)」，
+const CACHE = "dsh-shell-v131";   /* ★ 2026-10-08（v131）：**消息面把排序依据摊开给用户看** —— `news_feed_view.js`
+  *   多了一列「来源·相关性」（来源 + ★分 + 跨源交叉数）与一行汇总（三源各取几条 / 最高分 / 交叉命中几条），
+  *   并显示新增的「东方财富 7×24 通道」错误行。⚠ v130 也在同一轮里（那次漏了 `news_feed_view.js` 自己）。
+  *   不升版本 = 老客户端拿着旧壳：新列与汇总**都不会出现**，而台账与 API 都已经是新的（静默看不见）。
+  *   上一版 v130：**美股分类 + 供应链分层 + 量比列 + 个人习惯排序 + 消息面第三源**。改到的壳文件：
+  *   `dashboard_app.js`（新增「量比」列定义 + 手机列集；美股组分标签由 `us_data.js` 的 `US_GROUPS` 驱动）、
+  *   `render_table.js`（量比单元格 + 供应链分层芯片 `tier-*`）、`mobile_app.js`（量比小字 + 分层芯片）、
+  *   `sort_registry.js`（量比键 + `pickq` 复合键）、`signals_view.js`（全库量比缓存 `storeVol`）、
+  *   `ui_core.js`（`volRatioOf` 唯一实现）、`dashboard.css` / `mobile.css`（`.tier-*` 徽章）。
+  *   ⚠ **不升版本 = 老客户端继续跑旧壳**：新列/新排序键都不会出现，而数据侧（`us_data.js` / `presets.js`）
+  *   是按请求读盘的 ⇒ 只看得见"美股少了两档"这种半新半旧的怪状态。 */
+/* ★ 上一版 v129：**把 PE 列的名字改对** —— 表头原写「PE(动)」，
   *   实际值是**市盈率 TTM**（腾讯行情串 `f[39]`；与付费 `/v1/snapshot` 逐只对拍 **13/13 = `pe_ttm`**，
   *   `pe_dynamic` 最大偏 2409%、个别股票正负号相反，两者不可混用）。改的是 `dashboard_app.js`（列名 + tip）、
   *   `render_table.js`（单元格 tooltip）、`mobile_app.js`（更多指标同一处 + 映射处注释）—— **数字一个没动**。 */

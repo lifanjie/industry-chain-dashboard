@@ -31,6 +31,11 @@
 #   test_picks_split  P2 拆出的 9 个 core 模块的接线自检（导出面 / 别名同源 / init 守卫，< 1s）
 #   test_presets_integrity **股票池结构不变量**（只读 presets.js，零联网）：seg ⊆ segOrder（防"某档永远不出芯片"）
 #                     / 无空段 / 字段形状 / def:true 规模 / 链内无重复 / **包不变量** / 直接渲染 pkWfBlock / 接 pool_scan 自证
+#   test_us_data      **美股雷达分类 / 供应链分层 / 量比接线 / 消息面源**（零联网、零生成数据依赖）：
+#                     AI 拆硬件(aihw)+软件(aisw，含网络安全 10 只) / 医药四层子分组 / 观察表每只非指数标的
+#                     必须在 US_MAP 或 US_SELF_ANCHOR 二选一 / 每条链**每个 segOrder 段**都要在 SEG_TIER 里
+#                     （null=有意不分层） / 量比唯一实现（ui_core.volRatioOf）+ 复合排序「量比+股性+近一年涨停」
+#                     / 消息面三源（金十/财联社/东财7×24）+ 跨源交叉与相关性打分；含 4 条负向用例
 #   test_selftest_wiring **模块自证必须真的有人跑**（静态接线）：每个导出 `selftest` 的 src 模块都要找得到调用点，
 #                     否则自证是死代码；反向查接线表里的 `selftest` 是否真存在；自带两条**负向用例**（不空转）
 #   test_snapshot_prev_read 「读上一份快照」的三态（ok/missing/**unreadable**）+ 损坏留证：实测过
@@ -151,6 +156,7 @@ run "待人工清单形态"  node test/test_loop_manual_cli.js
   run "AI 接口套件"     node test/test_ai.js
   run "拆分接线套件"    node test/test_picks_split.js
   run "股票池不变量"    node test/test_presets_integrity.js
+  run "美股/分层/量比"  node test/test_us_data.js
   run "读上一份快照"    node test/test_snapshot_prev_read.js
   run "读上一份数据"    node test/test_prev_data_read.js
   run "覆盖比例一致"    node test/test_coverage_ratio.js

@@ -87,12 +87,32 @@ function buildSignalIndex() {
   const ctx = refreshSigContext();
   if (!ctx) { sigIdx = null; return {}; }
   ctx.grades = sigGrades();
+  /* ★ 2026-10-08：顺手存全库**量比**（`ui_core.volRatioOf`，唯一实现）—— 主表「量比」列与
+   *   「个人习惯」复合排序都读它。放这里是因为本函数**每批数据只跑一次**（按 `state.lastOk` 的
+   *   epoch 缓存），而主表每 15 秒重建行 ⇒ 在 buildRows 里现算等于每次刷新重算 975 只。
+   *   ⚠ `typeof` 守卫：测试夹具会**只抽本文件的一部分**进沙箱（`test_dashboard` §8g）——
+   *   无守卫时抽不到 `storeVol` 就 ReferenceError（实测踩过一次）。 */
+  if (typeof storeVol === "function") storeVol(ctx);
   const r = Signals.evalAll(ctx);
   sigIdx = r;
   sigCounts = { total: r.count, byType: {} };
   Signals.ORDER.forEach(k => { sigCounts.byType[k] = (r && r.byType[k]) ? r.byType[k].items.length : 0; });
   return r.byType;
 }
+/* 全库量比缓存（键 = 代码）。与 `sigIdx` 同寿命、同失效口径：数据批次变了就整份重算。 */
+let volCache = null;
+function storeVol(ctx) {
+  const m = ctx.meta, bars = ctx.bars;
+  volCache = {};
+  (ctx.stocks || []).forEach(st => {
+    const d = (ctx.map || {})[st.code] || {};
+    const v = volRatioOf(bars, m, st.code, d.f2, d.f5);
+    if (v != null) volCache[st.code] = v;
+  });
+  return volCache;
+}
+/* 给主表读的量比：**只在那一刻的缓存里查**，缓存没建立就说"没有"（null），不自己算第二份。 */
+function sigVolRatio(code) { return (volCache && volCache[code] != null) ? volCache[code] : null; }
 function sigByType() {
   const epoch = (state.lastOk || 0);
   if (!sigIdx || sigEpoch !== epoch) { sigEpoch = epoch; return buildSignalIndex(); }

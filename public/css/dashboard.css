@@ -62,6 +62,12 @@
   .chip:hover{border-color:var(--accent);}
   .chip.active{background:var(--accent); color:#06121f; border-color:var(--accent); font-weight:600;}
   .chip .t{font-size:calc(12px * var(--fs)); opacity:.8;}
+  /* ★ 供应链分层徽章（上游/中游/下游）：由 presets.js 的 SEG_TIER 驱动，判不了就不画（见 renderChips） */
+  .chip .tier{display:inline-block; margin-right:5px; padding:0 4px; border-radius:4px; font-size:calc(10px * var(--fs)); line-height:1.5; vertical-align:1px; border:1px solid var(--line); color:var(--sub);}
+  .chip .tier-up{color:#7ee787; border-color:#2ea04366;}
+  .chip .tier-mid{color:#9ecbff; border-color:#1f6feb66;}
+  .chip .tier-down{color:#d29922; border-color:#d2992266;}
+  .chip.active .tier{color:#06121f; border-color:#06121f66;}
   .chip .v{font-size:calc(16px * var(--fs)); font-weight:700; margin-top:2px;}
   .chip .v small{font-size:calc(11px * var(--fs)); font-weight:normal; opacity:.8;}
   .chip .cnt{font-size:calc(11px * var(--fs)); opacity:.75; margin-top:2px;}

@@ -1471,5 +1471,73 @@ const BOARD_RE = { star: /^(688|689)/, bj: /^([48]\d{5}|920)/ };
 const boardOf = code => BOARD_RE.star.test(String(code || "")) ? "star" : BOARD_RE.bj.test(String(code || "")) ? "bj" : "main";
 for (const k of Object.keys(PRESETS)) PRESETS[k].stocks.forEach(s => { s.board = boardOf(s.code); });
 
+/* ========== 供应链分层（★ 2026-10-08 用户点名：「需要区分公司在供应链中的分层（上游、中游、下游）」） ==========
+ * 口径（三档 + 一个显式的"无此分层"）：
+ *   `up`   上游 = 原料 / 零部件 / 设备 / 材料 / IP·设计（**卖给中游**的那一层）
+ *   `mid`  中游 = 器件 / 模组 / 整机 / 制造与封测（把上游的料做成可交付产品）
+ *   `down` 下游 = 面向终端需求：应用 / 软件 / 运营 / 分销零售 / 需求侧
+ *   `null` = 该环节**在这个框架里没有意义**（如券商各业务线、创新药按适应症分而不是按工序分）——
+ *            显式写 `null` 而不是省略：`test_us_data.js` §4 要求每条链的**每个 segOrder 段**都有条目，
+ *            于是"漏登记一个段"会红、"这个段不分层"是有记录的决定。二者不许混。
+ * 查法只有一份实现：`tierOf(chain, seg)` / `tierOfStock(chain, code)`（下面），看板与测试都调它。
+ * ⚠ 边界案例（有意的取舍，别当 bug）：
+ *   · 机器人「减速器/丝杠」「电机/执行器」「传感器/灵巧手」= 上游（零部件）；「核心部件」那一档里
+ *     既有集成（丝杠总成）也有部件，**按主口径记 `mid`**；「整机」= 下游（离终端最近）。
+ *   · 军工「航空航天整机」= `mid`：整机厂是**系统集成商**（用户点名的分层是产业链工序，不是终端消费）；
+ *     军工「船舶/兵器」同理。军工材料/元器件 = `up`，军工电子 = `up`，商业航天/无人机 = `mid`。
+ *   · 「下游需求(测试对象)」（VNA 链）= `down`：那一段本来就是"谁在买仪器"。
+ *   · `diamond` 链里的「珠宝零售/下游」段名已自带"下游"，这里与它一致记 `down`。 */
+const TIER_LABEL = { up: "上游", mid: "中游", down: "下游" };
+const SEG_TIER = {
+  storage: { "设计/接口": "up", "半导体设备": "up", "半导体材料": "up", "封测": "mid", "模组/系统": "down", "分销": "down", "晶圆制造": "mid" },
+  ai: { "AI芯片": "up", "服务器/整机": "mid", "光模块/光通信": "mid", "PCB/网络/连接": "mid", "液冷/电源/IDC": "mid", "AI应用/云软件": "down", "半导体设备": "up", "半导体材料": "up", "晶圆制造": "mid" },
+  defense: { "航空航天整机": "mid", "军工电子/元器件": "up", "商业航天/无人机": "mid", "船舶/兵器": "mid", "军工材料": "up" },
+  power: { "电网/特高压设备": "mid", "核电": "mid", "电力运营": "down", "风电": "mid", "电力信息化": "down", "储能": "mid" },
+  /* 券商 = 服务业，没有产业链工序 ⇒ 整链显式不分层（null），避免"为了好看硬分三档" */
+  broker: { "头部券商": null, "中型券商": null, "互联网金融": null },
+  robot: { "整机": "down", "减速器/丝杠": "up", "电机/执行器": "up", "传感器/灵巧手": "up", "总成/结构件": "mid" },
+  drug: { "创新药": null, "CXO": "mid", "疫苗/生物制品": null, "医疗器械": null, "中药": null },
+  lithium: { "锂矿/锂盐": "up", "电池": "mid", "正极材料": "up", "负极材料": "up", "电解液/隔膜": "up", "结构件/设备": "up", "固态电池": "mid", "集流体/回收": "up" },
+  semi: { "晶圆制造/代工": "mid", "设备-平台/核心": "up", "设备-量测/测试": "up", "材料-前驱体/光刻胶": "up", "材料-CMP/靶材/硅片": "up", "特气/石英/零部件": "up" },
+  solar: { "硅料/硅片": "up", "电池/组件": "mid", "逆变器/设备": "mid", "制造设备": "up", "辅材/电站": "down" },
+  metal: { "黄金": null, "白银": null, "铜": null, "铝": null, "稀土/磁材": "up", "小金属": "up", "超硬材料/培育钻石": "mid" },
+  lowalt: { "eVTOL/整机": "mid", "无人机": "mid", "空管/基建/运营": "down", "核心部件": "up" },
+  auto: { "整车": "down", "智能驾驶(芯片/域控)": "up", "激光雷达/传感器": "up", "线控底盘/零部件": "up" },
+  consumer: { "果链/整机组装": "mid", "AI眼镜/可穿戴": "mid", "光学/面板": "up", "PCB/连接器": "up" },
+  energy: { "煤炭": "up", "石油石化": "up", "油服": "mid" },
+  finance: { "国有大行": null, "股份行/城商行": null, "保险": null },
+  consume: { "白酒": null, "食品饮料": null, "家电/其他消费": null },
+  chips: { "SoC/MCU": "up", "模拟芯片": "up", "功率半导体": "up", "射频/连接": "up", "CIS/分立": "up" },
+  telecom: { "运营商": "down", "主设备/基站": "mid", "光缆/网络设备": "mid", "通信服务/物联网": "down" },
+  game: { "游戏-研发/发行": "down", "游戏-平台/运营": "down", "影视/动漫": "down", "广告/营销/媒体": "down", "数字阅读/出版": "down" },
+  shipping: { "集运/港口": "down", "油运/能源运输": "down", "干散货/特种": "down" },
+  software: { "数据库/大数据": "down", "AI应用/办公": "down", "数据分析/数据要素": "down", "金融IT/行业软件": "down" },
+  solid: { "电解质材料": "up", "正负极/隔膜": "up", "电池/电芯": "mid", "设备/其他": "up" },
+  diamond: { "超硬材料/金刚石": "up", "培育钻石": "mid", "金刚石散热": "mid", "珠宝零售/下游": "down" },
+  security: { "安全产品/服务": "down", "安全芯片/信创安全": "up", "数据安全/认证": "down" },
+  fusion: { "超导材料/磁体": "up", "核心部件/真空室": "up", "电源/控制系统": "mid", "工程/低温": "mid" },
+  agri: { "生猪养殖": "mid", "种业": "up", "饲料/动保": "up", "种植/农产品": "up" },
+  infra: { "建筑央国企/工程": "down", "建材/水泥": "up", "工程机械": "mid", "装饰/钢结构": "mid" },
+  utility: { "水电/清洁能源": "down", "水务": "down", "燃气": "down", "环保": "down" },
+  chem: { "化工龙头": "mid", "农化/化肥": "mid", "新材料": "up", "化纤/其他": "mid" },
+  transport: { "快递/物流": "down", "港口": "down", "航空/机场": "down", "铁路/公路": "down" },
+  vna: { "整机/自研VNA": "mid", "仪器分销/测试系统": "down", "上游射频器件": "up", "下游需求(测试对象)": "down" },
+  mlcc: { "MLCC 制造": "mid", "上游粉体/耗材": "up", "电容(铝电解/薄膜)": "mid", "电感/晶振": "mid" }
+};
+/* 分层查询的**唯一实现**（看板芯片 / 行内徽章 / 测试都走它，别在别处再写一份映射）。
+ * ⚠ `ai`/`storage` 的 segOrder 是**动态**的：加载时会把 `semi` 的"设备/材料/晶圆制造"三段并进来
+ *   （见本文件末尾那个 IIFE）⇒ SEG_TIER 里那三段必须同时登记在 `ai`/`storage` 与 `semi` 下。
+ *   漏了不会报错，只会让并入的那几十只在看板上**没有分层徽章**（`test_us_data.js` §4 判它）。 */
+function tierOf(chain, seg) {
+  const m = SEG_TIER[chain];
+  if (!m) return null;
+  return Object.prototype.hasOwnProperty.call(m, seg) ? m[seg] : null;
+}
+function tierOfStock(chain, code) {
+  const c = PRESETS[chain];
+  if (!c) return null;
+  const hit = (c.stocks || []).filter(s => s.code === code)[0];
+  return hit ? tierOf(chain, hit.seg) : null;
+}
 const EM_FIELDS = "f2,f3,f4,f5,f6,f7,f8,f9,f12,f14,f15,f16,f17,f18,f20,f21,f25,f62,f66,f69,f72,f75,f78,f81,f84,f87,f184";
 const EM_FLOW_KL = "https://push2.eastmoney.com/api/qt/stock/fflow/kline/get";

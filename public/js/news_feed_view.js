@@ -57,11 +57,17 @@
       + "</div>";
     if (last.error) s += '<div class="hwarn">⚠ 上游报错：' + esc(last.error) + "（下一轮会重试；连续失败会体现在上面的时间上）</div>";
     if (last.cls) s += '<div class="' + sub + '">财联社通道：' + esc(last.cls) + "</div>";
+    if (last.em) s += '<div class="' + sub + '">东方财富 7×24 通道：' + esc(last.em) + "</div>";
+    /* ★ 2026-10-08（用户点名「多源交叉，按相关性排序」）：把**排序依据**摊开给用户看 —— 一行说清
+     *   "三源各取了几条 + 相关性最高多少分 + 几条是跨源交叉命中"，明细里每条带「来源★分(交叉 n)」。
+     *   ⚠ 与推送文案同一纪律：只报"哪只票、什么消息、什么时候"，**不写买卖结论**。 */
+    s += '<div class="' + sub + '">来源：' + esc((d.sources || []).join(" / ") || "—") + " · 相关性最高 " + (last.topScore == null ? "—" : last.topScore) +
+      " 分 · 跨源交叉命中 " + (last.crossN == null ? "—" : last.crossN) + " 条（分 = 命中标的/重要/关联/时效/跨源）</div>";
     const hits = d.hits || [];
     s += '<div class="aasec" style="font-size:12px">命中明细（最近 ' + hits.length + "/" + (d.hitsN || 0) + " 条）</div>";
     if (!hits.length) s += '<div class="' + sub + '">还没有命中池内标的的快讯 —— 自动抓取只留「点到具体股票」的条目（宏观快讯不算）</div>';
     else {
-      s += "<table class='" + cls + "'><thead><tr><th>股票</th><th>时间</th><th>档</th><th>快讯</th></tr></thead><tbody>";
+      s += "<table class='" + cls + "'><thead><tr><th>股票</th><th>时间</th><th>档</th><th>来源·相关性</th><th>快讯</th></tr></thead><tbody>";
       hits.slice(0, o.mobile ? 15 : 50).forEach(function (x) {
         /* 桌面走弹窗→图表（@seq），手机走抽屉（openDrawer）——两端各自的既有接线，这里只给 data-act */
         const act = o.mobile
@@ -70,6 +76,7 @@
         s += "<tr " + act + ' style="cursor:pointer"><td><b>' + esc(x.name || "") + '</b><span class="code">' + esc(String(x.code || "")) + "</span></td>"
           + '<td class="code">' + esc(when(x.ts)) + "</td>"
           + '<td class="' + (x.impact === "high" ? "down" : "flat") + '">' + impactTxt(x.impact) + (x.important ? "·源标重要" : "") + "</td>"
+          + '<td class="code">' + esc(x.source || "") + (x.score == null ? "" : " ★" + x.score + (x.cross ? "(交叉" + x.cross + ")" : "")) + "</td>"
           + "<td>" + esc((x.title || "").slice(0, o.mobile ? 40 : 200))
           + (x.chains && x.chains.length ? '<div class="code">关联：' + esc(x.chains.join("/")) + "</div>" : "") + "</td></tr>";
       });
