@@ -189,7 +189,7 @@ function flowItems(s) {
   if (pct < 0.2) return [];
   return [{ level: "warn", text: "最近一个交易日（" + s.date + "）的资金流缺 **" + s.nulls + "/" + s.count + "** 行（" +
     Math.round(pct * 100) + "%）：`flowStreak` 遇 `mainFlow=null` **就停**（不跨缺口硬拼）⇒「连续净流入/净流出」会在这些票上断掉，" +
-    "选股打分里那 +3 分（满分 50）也发不出去。补法是**数据侧**：`node src/server/history_backfill.js --flow-gap`（它只补 `mainFlow` 为空的缺口）。" +
+    "（v1 时代那 +3 分属旧口径；v2 已把资金降为标签、不进排序）补法是**数据侧**：`node src/server/history_backfill.js --flow-gap`（它只补 `mainFlow` 为空的缺口）。" +
     "⚠ 同日继承的 " + (s.carried == null ? 0 : s.carried) + " 行**不是**缺口（同一交易日更早那份的累计值，仍有效）" }];
 }
 

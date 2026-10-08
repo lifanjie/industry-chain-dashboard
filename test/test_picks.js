@@ -264,7 +264,7 @@ if (want("4. 打分规则（可回放 + 资金项上限）")) {
     const a = PC.scoreAt(ctx, code, i, { live: true });
     const b = PC.scoreAt(ctx, code, i, { live: true });
     chk("同一输入两次结果完全一致（确定性）", a && b && a.score === b.score && a.max === b.max);
-    chk("v2 记分卡：满分 56（W2 五项之和），且只含可回放项", a && a.max === PC.CFG.MAX2 && a.max === 56 && !a.legacy);
+    chk("v2 记分卡：满分 53（W2 五项之和），且只含可回放项", a && a.max === PC.CFG.MAX2 && a.max === 53 && !a.legacy);
     chk("实盘与回放满分相同（v2 的核心：一套记分卡）",
       PC.scoreAt(ctx, code, i, { live: true }).max === PC.scoreAt(ctx, code, i, { live: false }).max);
     chk("v2 里资金**不进入 score**，只作标签（唯一不可回放的信息不能拿去排序）", (function () {
@@ -1158,9 +1158,9 @@ if (want("11. 两假设拆分面板（新进 vs 持续，全池横截面）")) {
       const c0 = ctx.stocks[0].code;
       const sa = PC.scoreAt(ctx, c0, ctx.n - 1, { live: false });
       const sb = PC.scoreAt(ctx, c0, ctx.n - 1, { live: false, legacy: true });
-      chk("现行 v2 满分 50，旧 v1 回放满分 85（差的就是股性+质量+盘子 35 分）",
-        sa.max === PC.CFG.MAX2 && sb.max === 85 && sb.max - sa.max === PC.CFG.W.char + PC.CFG.W.grade + PC.CFG.W.cap,
-        sa.max + " vs " + sb.max);
+      chk("旧 v1 回放满分 85（= 纯净 50 + 股性/质量/盘子 35，与 v2 现在的满分无关）；现行 v2 满分 " + PC.CFG.MAX2 + "（= W2 五项之和）",
+        sa.max === PC.CFG.MAX2 && sb.max === 85 && 85 === 50 + PC.CFG.W.char + PC.CFG.W.grade + PC.CFG.W.cap,
+        sa.max + " vs " + sb.max + "（两者之差 " + (sb.max - sa.max) + " ≠ 35：v1 的基数是 50，v2 现已 56）");
       const SPB = PC.panelReport(ctx, { legacy: true });
       chk("旧 v1 口径面板可算出（供证据对照）", !SPB.error, SPB.error);
       chk("两个口径给出不同结论，且**差异随期限放大**（20 日远比 3 日明显）", (function () {
@@ -1947,18 +1947,18 @@ if (want("11e. 只做短线：变体打分 / 状态路由 / 作战板")) {
     const code = ctx.stocks[0].code, i = ctx.n - 1;
     const v2 = PC.scoreAt(ctx, code, i, { live: false });
     const s1 = PC.scoreAt(ctx, code, i, { live: false, variant: "s1" });
-    chk("v2 的分数**逐位等于**四个因子贡献之和（加符号表后默认口径不变）",
-      Math.abs(v2.score - (v2.contrib.pos + v2.contrib.trend + v2.contrib.vol + v2.contrib.chain)) < 1e-9,
+    chk("v2 的分数**逐位等于**五项贡献之和（加符号表后默认口径不变；第 5 项与变体无关）",
+      Math.abs(v2.score - (v2.contrib.pos + v2.contrib.trend + v2.contrib.vol + v2.contrib.chain + v2.contrib.lu)) < 1e-9,
       "score=" + v2.score + " contrib=" + JSON.stringify(v2.contrib));
-    chk("s1 = ①同向 + ②③反向 + ④剔除（用贡献分解独立重算）",
-      Math.abs(s1.score - (v2.contrib.pos - v2.contrib.trend - v2.contrib.vol)) < 1e-9,
+    chk("s1 = ①同向 + ②③反向 + ④剔除 + ⑤（近一年涨停）保持同向（用贡献分解独立重算）",
+      Math.abs(s1.score - (v2.contrib.pos - v2.contrib.trend - v2.contrib.vol + v2.contrib.lu)) < 1e-9,
       "v2=" + v2.score + " → s1=" + s1.score + "（④=" + v2.contrib.chain + " 已剔除）");
     /* ★ mr1（均值回归镜像）的符号表必须能被独立重算锁住：
      *   它与 s1 的**唯一差别**是 ④环节 用 −1 而不是剔除 —— 这条差别是它存在的理由，
      *   所以既锁住"②③反向"，也锁住"④没被顺手一起剔掉"。 */
     const mr1 = PC.scoreAt(ctx, code, i, { live: false, variant: "mr1" });
-    chk("mr1 = ①同向 + ②③④全部反向（与 s1 的差别只在 ④）",
-      Math.abs(mr1.score - (v2.contrib.pos - v2.contrib.trend - v2.contrib.vol - v2.contrib.chain)) < 1e-9 &&
+    chk("mr1 = ①同向 + ②③④全部反向 + ⑤仍同向（与 s1 的差别只在 ④）",
+      Math.abs(mr1.score - (v2.contrib.pos - v2.contrib.trend - v2.contrib.vol - v2.contrib.chain + v2.contrib.lu)) < 1e-9 &&
       Math.abs((mr1.score - s1.score) - (-v2.contrib.chain)) < 1e-9,
       "v2=" + v2.score + " → mr1=" + mr1.score + " · s1=" + s1.score + " · ④=" + v2.contrib.chain);
     /* ★ mr2 的存在理由是**单一变量 A/B**：`mr2 + fade` 与 `mr1` 只差 MA20 的符号。
@@ -1966,7 +1966,7 @@ if (want("11e. 只做短线：变体打分 / 状态路由 / 作战板")) {
     const mr2 = PC.scoreAt(ctx, code, i, { live: false, variant: "mr2" });
     const mr2f = PC.scoreAt(ctx, code, i, { live: false, variant: "mr2", fade: true });
     chk("mr2 = ②保持同向、③④反向；且 mr2+fade 与 mr2 的 ②趋势 贡献不同（单一变量 A/B 的前提）",
-      Math.abs(mr2.score - (v2.contrib.pos + v2.contrib.trend - v2.contrib.vol - v2.contrib.chain)) < 1e-9 &&
+      Math.abs(mr2.score - (v2.contrib.pos + v2.contrib.trend - v2.contrib.vol - v2.contrib.chain + v2.contrib.lu)) < 1e-9 &&
       Math.abs(mr2f.contrib.trend - mr2.contrib.trend) > 1e-9,
       "mr2=" + mr2.score + " · mr2+fade=" + mr2f.score);
     chk("scoreAt 回报用了哪条口径（改符号必须可逐项审计）",
@@ -3965,7 +3965,7 @@ const getJSON = u => new Promise((res, rej) => {
     chk("CLI --cap 已登记", /HAS\("--cap"\)/.test(PICKS_SRC));
 
     /* ★★ D3（已知开口缺陷，本轮**只锁现状不改行为**）：
-     *   分数在**满分处饱和**（满分 50），实测 6/535 天（1.1%）**整张 top10 全部同分**，
+     *   分数在**满分处饱和**（当时满分 50；第 5 项加入后满分 56、且多一项连续量 ⇒ 只会更少并列），实测 6/535 天（1.1%）**整张 top10 全部同分**，
      *   于是「选谁」完全由同分打破规则（代码升序）决定 —— 而代码序没有金融含义。
      *   修它要选一个**有含义的次级判据**（成交额？波动？已在榜？），那是**新规则**，
      *   必须自己过判据，不该顺手塞进这一轮。这里只把现状锁住、不许恶化。 */

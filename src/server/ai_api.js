@@ -1,7 +1,7 @@
 const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数据在 data/（URL 名不变，磁盘位置变了） */
 /* ai_api.js —— 给 AI 助手（DeepSeek Harness / 任何 LLM 工具链）用的**只读数据与公式接口**
  *
- * 为什么要有这一层：看板的选股是**记分卡**（picks-v2，满分 50，只用可回放项），但"记分卡怎么算"
+ * 为什么要有这一层：看板的选股是**记分卡**（picks-v2，满分见 /api/ai/formula 的 `scorecard.max`，只用可回放项），但"记分卡怎么算"
  * 原先只存在于 `picks_core.scoreAt()` 的代码里；AI 拿到 `picks_data.js` 只能看到结果、看不到口径，
  * 更没法把**消息面**（新闻/公告/政策，AI 自己带来的信息）叠加上去。这一层做三件事：
  *   ① 把**公式**变成机器可读的 JSON（**从 `CFG`/`MC` 现算**，绝不手抄一份 —— 抄一份必然漂移）；
@@ -336,7 +336,7 @@ function factorsPayload(dir, opts) {
 /* ---------- 全池紧凑表：给 AI 自己筛选/排序用（自描述列） ---------- */
 const BULK_COLUMNS = [
   { key: "code", desc: "6 位代码" }, { key: "name", desc: "名称" }, { key: "seg", desc: "环节" },
-  { key: "preset", desc: "产业链 key" }, { key: "score", desc: "记分卡总分（满分 50，见 /api/ai/formula）" },
+  { key: "preset", desc: "产业链 key" }, { key: "score", desc: "记分卡总分（满分 " + PC.CFG.MAX2 + "，见 /api/ai/formula）" },
   { key: "posPct", desc: "61 日区间位 %（越低越好，组件①）" },
   { key: "chg20Pct", desc: "20 日涨幅 %（组件②）" }, { key: "aboveMa20", desc: "是否站上 MA20（组件②）" },
   { key: "volRatio", desc: "量比（组件③）" }, { key: "seg20Pct", desc: "同环节其它成员 20 日涨幅 %（组件④）" },
@@ -422,7 +422,7 @@ function indexPayload(dir, opts) {
       news: { count: news.length, file: NEWS_NAME, lastWrite: safeMtime(newsOverlayPath(dir)) }
     },
     discipline: [
-      "分数只来自 scoreAt()（picks-v2，满分 50，只用可回放项）；接口不重算分数",
+      "分数只来自 scoreAt()（picks-v2，满分 " + PC.CFG.MAX2 + "，只用可回放项）；接口不重算分数",
       "筹码/资金流/股性是**标签**，不参与排序；消息面是 **E0**，并列展示，`overlay.appliedToScore=false`",
       "回放口径：次日开盘入场、往返成本 " + PC.CFG.roundTripCostPct + "% 已扣",
       "证据等级（E0–E4 / 风控结论 / 工程约束）由实测数字算出，见 /api/ai/factors 的 ledger",
