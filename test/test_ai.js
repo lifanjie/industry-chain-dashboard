@@ -76,6 +76,11 @@ section("2. 单股拆解（分数只能来自 scoreAt）");
   chk("★ v2 口径下 **组件分之和 = 总分**（拆解不是摆设）",
     g(!!(sp && sp.score) && sp.score.contribSum === Math.round(sp.score.total * 100) / 100, CTX_NF),
     (sp && sp.score) ? ("Σ贡献 " + sp.score.contribSum + " vs 总分 " + sp.score.total) : nf2("载荷没有 score（数据文件在、内容不可用）"));
+  /* ★ 接线守卫（第 5 项）：删掉 scoreAt 里那句 add("lu", …) 之后，变体算术（lu≡0 自洽）/contribSum/满分 CFG.MAX2/冻结向量**全都照旧通过** ⇒ 只有这条能发现"接线被悄悄摘掉"。 */
+  chk("★ 第 5 项「近一年涨停次数」真的接进了 score（contrib.lu = W2.lu×min(1,lu1y/10)；抽 200 只、≥100 只可算且 ≥1 只真有涨停）", g((function () {
+    const smp = CTX_OK ? ctx.stocks.slice(0, 200).map(s => PC.scoreAt(ctx, s.code, ctx.n - 1, { live: true })).filter(m => m && m.lu1y != null) : [];
+    return smp.length >= 100 && smp.every(m => Math.abs(m.contrib.lu - PC.CFG.W2.lu * Math.min(1, m.lu1y / 10)) < 1e-9) && smp.some(m => m.contrib.lu > 0);
+  })(), nf2(CTX_OK && ctx.n < 245 ? "判不了：日线仅 " + ctx.n + " 根 ⇒ 第 5 项缺席（登记占位，不报红）" : "")), CTX_OK ? ("日线 " + ctx.n + " 根 · W2.lu=" + PC.CFG.W2.lu) : nf2("上下文不可用"));
   chk("★ 拆解与 pickDay 榜单**逐位一致**（漏 segFor ⇒ ④环节会静默变 0 分，实测踩过）", g((function () {
     const list = code ? PC.pickDay(ctx, ctx.n - 1, { live: true, top: 200 }) : [];
     const row = list.filter(x => x.code === code)[0];
