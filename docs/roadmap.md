@@ -1060,24 +1060,37 @@ lsTurn **25 vs 19**，分叉 40 只）。修法：参照取"快照日 +1 / +2"�
   `node --expose-gc --max-old-space-size=4096 src/server/close_chain.js --only=picks --refetch` ⇒ **753.4s**、成功 1/1。
   ⇒ N312/N358 转绿。
 
-### 还剩一个真缺陷（**未修，留证**）
+### ④b `test_badge_clock` N312-mid —— **同样是产物陈旧，不是真缺陷**（已由既有生成器修掉）
 
-`test_badge_clock` **N312-mid**：选股榜与明日作战单的**中线名单**不一致（各 10 只，差 **603186 / 600900**）。
-已排查掉的：不是"数据日不同"（两侧都是 2026-10-08）、不是"准入被拒"（两只**都不在**任何 `rejected` 表里）、
-不是产物陈旧（`night_data.js` 22:01 生成，**晚于** `picks_data.js` 21:40）。⇒ **排序档位的差异**，
-要么是两条管道喂了不同口径的输入，要么 `pickDay(track=mid)` 与夜窗那条路的调用参数有差。
-下轮第一件事：按 `picks_core.pickDay(ctx, i, {track:"mid"})` 复算一份，与两份产物逐个对拍，**先定位再改**。
+一开始它像真缺陷：各 10 只、差 **603186 / 600900**，两侧数据日都是 2026-10-08、两只**都不在**任何 `rejected`
+表里、`night_data.js` 22:01 **晚于** `picks_data.js` 21:40。逐层对拍后定案：
+
+```
+PC.pickDay(PC.buildCtx(), ctx.n-1, {live:true, top:10, track:'mid'})  ⇒ …603186…   ← 与榜一致
+NC.buildPools(PC.buildCtx(), {})                                      ⇒ …603186…   ← 夜窗代码路径也一致
+存储的 night_data.js（22:01 那份）                                     ⇒ …600900…   ≠ 榜
+```
+
+⇒ **两条管道的代码今天给同一份名单**（夜窗 `buildPools` 与榜的 `pickDay` 逐字相同），差异只在**那份 22:01 的产物**。
+重跑 `node src/core/night_core.js` ⇒ 中线名单 = 榜 ⇒ **N312-mid/N312-short 转绿**、`test_badge_clock` **109 项全绿**。
+
+**这比"修好"更值**：4 个红点里**没有一个是环境噪音** —— 2 个是夹具/断言的缺陷（日历锚点、时钟取错）、
+1 个是代码收口（闸门位置）、1 个是产物陈旧。**产物陈旧的判别手段是"用生产路径复算一遍"**
+（`pickDay` / `buildPools` 都只有一份实现）：复算跟谁，谁就是对的 —— **别凭"哪个文件更新"下结论**
+（22:01 那份反而更旧）。
 
 ### 门禁与记账
 
 - `scripts/lint_baseline.json` 按实测重设（`LINT_BASELINE_ALLOW_GROWTH=1`，reason 逐文件写明）：
   `src/fetch/ashare_pe.js 227→231` · `test/_loop_fixtures.js 119→129` · `test/test_loop_calendar.js 805→810`；
-  `test/test_badge_clock.js` 与基线持平（改断言不改行数）。
-- 判据现状：`npm run check` 67 条命令 ⇒ **红 3 条**（此前 5 条）：`test_badge_clock`（只剩 N312-mid 一条断言）
-  与被它连带的 `test_data_state_counts` / `assert_counts`。**修两个真缺陷 + 重算两件产物 = 掉 2 条红**
-  （`test_loop_calendar` 整场崩 → 81 项全绿；`test_loop_cli` 77 项全绿；N316 那对转绿）。
-  `test_constraints` / `acceptance` / `lint` / `pack_deploy --check` / `check_requires` **全绿**。
-- ⚠ 本轮**仍未**登记 `assert_counts` 基线（`test_badge_clock` 退出码 1 ⇒ 门本身拒绝记）；`test_us_data.js`
-  的 34 项要等 N312-mid 也绿了再一起记。
+  `test/test_badge_clock.js` 801 行（在容差内）。
+- `scripts/assert_counts.json` **54 → 62 个套件**：补登本轮新增的 `test_us_data.js`（34 项），
+  以及**一直漏登记的 `test_ashare_pe.js`（43 项）** —— 它是付费补 PE 那轮加的套件，**从来没进过基线**，
+  意味着"把它内部断言删光"此前不会触发任何门（这正是 ⑦ 那条棘轮存在的意义）；并记录
+  `test_loop_calendar` 80→81（N267 定点帧修复后多跑一条）。
+- 判据现状：`npm run check` 67 条命令 —— **本轮开始时红 5 条，现在 0 红**：
+  `test_loop_calendar` 81 项 · `test_loop_cli` 77 项 · `test_badge_clock` **109 项** ·
+  `test_data_state_counts` **30 项** · `assert_counts` 62 套件未下降；`lint` / `constraints` / `acceptance` /
+  `pack_deploy --check` / `check_requires` 全绿。
 
 ---
