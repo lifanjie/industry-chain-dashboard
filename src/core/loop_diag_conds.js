@@ -60,6 +60,11 @@ const partialProducts = (obs) => (((obs || {}).products || {}).items || []).filt
  *  于是它**永远看着最新**：`ageDays` 小 **不代表**链跑到过它，也不许当别的步骤的参照点。
  *  实测 2026-09-30：服务 10 分钟 tick 写了一条期货异动告警 ⇒ 链 1.7 天没跑却报 8 个步骤「落后」+ 8 个重跑动作。 */
 const liveNote = (it) => (it && it.live) ? "（⚠ **运行期状态步骤**：产物由长驻服务随时追加 ⇒ `ageDays`/「最新」都**不代表链跑过它**）" : "";
+/** ★ 2026-10-08：**"看着旧、其实没有落下一个交易日"** 的注记 —— 判据是 `loop_cal_fresh` 的 `freshHoliday`
+ *  （交易日历的节假日穷举表说了算，不是墙上时钟）。实测：国庆 10-04~10-07 休市，`leftside_watch.json` 停在 10-03
+ *  ⇒ 旧口径报「3.9 天偏旧」并连催三轮，而它记的就是休市前最后一个交易日。**两个数都印**（墙上时钟 + 交易日）。 */
+const freshNote = (it) => (it && it.fresh && it.fresh.freshHoliday)
+  ? "（✓ 未跨过交易日：墙上时钟 " + it.ageDays + " 天，其中**交易日 0 天** —— 它写的是最近那个交易日（休市/周末/未到收盘都算这一档）⇒ **不是超期**）" : "";
 /** ★ N267：落后的步骤里**窗口还没开**的那些 —— 它们"落后"是**在等窗口**（各步守卫要求本地 ≥15:05），不是掉队：
  *  服务**每 5 分钟**（快照成功后）就触发一整条收盘链，未到窗口的步骤会自报 `未到收盘时间` 秒过
  *  （实测 2026-09-30 09:29 那一轮只刷新了 character/backtest/futuresBars，其余 **8 步**停在 1.7 天前）。
@@ -192,4 +197,4 @@ function nightPlanNote(obs) {
     + "所以 22:00 之后仍落后 ⇒ 先看服务在不在（pid 探活那一条）与 `NIGHT_OFF`，人工补：`node src/core/night_core.js`（会打美股/期货上游，R6：别反复重试）";
 }
 
-module.exports = { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowSourceTruth, partialProducts, liveNote, lagPending, restartPlan, restartHint, snapBlockedNote, nightPlanNote, healthLinkNote, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel };
+module.exports = { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowSourceTruth, partialProducts, liveNote, freshNote, lagPending, restartPlan, restartHint, snapBlockedNote, nightPlanNote, healthLinkNote, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel };

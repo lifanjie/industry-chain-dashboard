@@ -23,6 +23,8 @@ const path = require("path");
 const DATA = require("../../data_root.js").DATA;
 /* ★ N12：真实交易日历（daily_bars_long 的 DATES_LONG）—— "这天有没有新报价"的**独立**判据 */
 const TD = require("../shared/trading_days.js");
+/* 产物新鲜度的**日历感知**判据（长假不白报）—— 口径与负向用例见该文件头。 */
+const CF = require("./loop_cal_fresh.js");
 
 const DEFAULT_DAYS = 30;        /* 资金流扫描窗口（存档是逐日追加的，30 天足够看出断层） */
 const DEFAULT_RECENT = 7;       /* "还能便宜地修"的窗口：更老的缺口只出人工命令（见方案 §5.1 R6） */
@@ -126,7 +128,9 @@ function scanProducts(dir, steps, opts, deps) {
       products: items, window: st.window || null,   /* ★ N267：**收盘窗口**（步骤表声明，见 `close_chain` 表头）—— 窗口没开时这一步的"落后"不是掉队 */
       missing: items.filter(x => x.mtime == null).map(x => x.name), notFile: items.filter(x => x.notFile).map(x => x.name),
       newest: exists.length ? newest : null,
-      ageDays: exists.length ? round1((now - oldest) / DAY_MS) : null, oldestKey: (exists.filter(x => x.mtime === oldest)[0] || {}).name || null
+      ageDays: exists.length ? round1((now - oldest) / DAY_MS) : null, oldestKey: (exists.filter(x => x.mtime === oldest)[0] || {}).name || null,
+      /* ★ 2026-10-08：判据改看**交易日**年龄（长假不白报）。`ageDays` 墙上时钟原样保留给读数。 */
+      fresh: exists.length ? CF.freshness(oldest, now) : null,
     };
   });
   const allNewest = list.filter(x => !x.live).reduce((m, x) => Math.max(m, x.newest || 0), 0);   /* ★ N262：参照点只取**非运行期状态步骤** —— 旧实现把 `alerts_log.json` 也算进去，而它由长驻服务的 10 分钟 tick 随时追加 ⇒ 链 1.7 天没跑也会报 8 个步骤「落后」（并给出 8 个重跑动作），实测 2026-09-30 盘中就是这样 */
@@ -139,8 +143,8 @@ function scanProducts(dir, steps, opts, deps) {
     items: list,
     /* 一个产物都不在 = 这一步从没成功过（新克隆仓库里 data/ 为空时全会命中，属预期） */
     missing: list.filter(x => x.newest == null).map(x => x.key),
-    stale: list.filter(x => x.ageDays != null && x.ageDays >= STALE_WARN_DAYS).map(x => x.key),
-    lagging: list.filter(x => x.lagDays != null && x.lagDays >= LAG_WARN_DAYS).map(x => x.key), laggingPending: list.filter(x => x.pendingWindow && x.lagDays != null && x.lagDays >= LAG_WARN_DAYS).map(x => x.key),   /* ★ N267：`laggingPending` = 落后里**窗口还没开**的那些 ⇒ 判据降档为 info 且**不发重跑动作**（服务每 5 分钟触发的链不会让它们动） */
+    stale: list.filter(x => !(x.fresh && x.fresh.freshHoliday) && CF.ageFor(x) != null && CF.ageFor(x) >= STALE_WARN_DAYS).map(x => x.key),
+    lagging: list.filter(x => !(x.fresh && x.fresh.freshHoliday) && x.lagDays != null && x.lagDays >= LAG_WARN_DAYS).map(x => x.key), laggingPending: list.filter(x => !(x.fresh && x.fresh.freshHoliday) && x.pendingWindow && x.lagDays != null && x.lagDays >= LAG_WARN_DAYS).map(x => x.key),   /* ★ N267：`laggingPending` = 落后里**窗口还没开**的那些 ⇒ 判据降档为 info 且**不发重跑动作**（服务每 5 分钟触发的链不会让它们动） */
     notFile: list.reduce((a, x) => a.concat(x.notFile), []), live: list.filter(x => x.live).map(x => x.key)   /* ★ N259：**存在但不是文件**的产物名（它们现在按"没有产物"算，必须点名，否则"一个都不存在"这句话是假的）· ★ N262：**运行期状态步骤**（被排除在 lag 参照之外 ⇒ 必须说出来） */  };
 }
 

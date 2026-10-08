@@ -525,7 +525,11 @@ sec("10. ★ N234 · 一步有多个产物时 `ageDays` 取**最旧**那个（`o
   const OB = require(P("src", "core", "loop_observe.js")), STEPS = require(P("src", "server", "close_chain.js")).STEPS;
   const dir = path.join(tmp, "p234"); fs.mkdirSync(dir, { recursive: true });
   const now = Date.now(), DAY = 86400000;
-  const mk = (name, ageDays) => { const p = path.join(dir, name); if (/sentiment$/.test(name)) fs.mkdirSync(p, { recursive: true }); else fs.writeFileSync(p, "// x\n", "utf8"); const t = new Date(now - ageDays * DAY); fs.utimesSync(p, t, t); };
+  /* ★ 2026-10-08：产物"该判超期"的**唯一**判据是交易日历（见 `src/core/loop_cal_fresh.js`）⇒ 用墙上时钟的
+   *   "3.4 天前"在长假里会落进假期中段（那时按口径是**新鲜**的）。这里把"偏旧"那一档改成贴着
+   *   **最后一个已收盘交易日**往前 4 天造 —— 锚点仍只有一份实现（共用夹具），本文件不自算日历。 */
+  const OLDMS = F.FIX_OLD - 4 * DAY;
+  const mk = (name, ageDays) => { const p = path.join(dir, name); if (/sentiment$/.test(name)) fs.mkdirSync(p, { recursive: true }); else fs.writeFileSync(p, "// x\n", "utf8"); const t = new Date(ageDays >= 3 ? OLDMS : now - ageDays * DAY); fs.utimesSync(p, t, t); };
   STEPS.forEach(s => (s.products || []).forEach(p => mk(p, 0.1)));   /* 先全部新鲜 */
   mk("picks_data.js", 3.4);                                        /* 只有 `picks` 一步的**其中一个成员**偏旧 */
   const ob = OB.observe({ dir: dir, root: dir, recentDays: 7, now: now, steps: STEPS }, { steps: STEPS });

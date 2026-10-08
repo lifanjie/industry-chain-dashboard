@@ -17,6 +17,7 @@ const P = (...a) => path.join(ROOT, ...a);
 const F = require("./_loop_fixtures.js");
 const DG = require(P("src", "core", "loop_diag.js"));
 const OB = require(P("src", "core", "loop_observe.js"));
+const FIX_OLD = F.FIX_OLD, FIX_FRESH = F.FIX_FRESH;
 const DATA = require(P("data_root.js")).DATA;
 const H = F.makeHarness("Loop Engineering · 交易日历与逐日存档（口径）");
 const chk = H.chk, sec = H.sec;
@@ -582,11 +583,11 @@ sec("N262 · `chain.step-lag` 的参照点不许是**运行期状态步骤**（�
 const STEPS262 = [{ key: "a", label: "甲步", products: ["a.js"] }, { key: "z", label: "乙步", products: ["z.js"] },
   { key: "alerts", label: "服务端告警评估", products: ["alerts_log.json"], live: true }];
 const obs262 = (spec) => {
-  const d = fs.mkdtempSync(path.join(TMD255, "loopcal262-")), old = new Date(Date.now() - 3 * 86400000);
-  Object.keys(spec).forEach(n => { fs.writeFileSync(path.join(d, n), "x", "utf8"); if (spec[n] === "old") fs.utimesSync(path.join(d, n), old, old); });
+  /* "旧"= 锚点前 3 天、"新"= 前 2 小时（按交易日历造）。 */
+  const d = fs.mkdtempSync(path.join(TMD255, "loopcal262-"));
+  Object.keys(spec).forEach(n => { const t = new Date(spec[n] === "old" ? FIX_OLD : FIX_FRESH); fs.writeFileSync(path.join(d, n), "x", "utf8"); fs.utimesSync(path.join(d, n), t, t); });
   const o = OB.observe({ dir: d, steps: STEPS262 }, { steps: STEPS262 });
-  try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
-  return o;
+  try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ } return o;
 };
 const iss262 = (o) => DG.diagnose(o, Object.assign({}, F.CTX_OK, { withPicks: false })).issues;
 const liveFresh = obs262({ "a.js": "old", "alerts_log.json": "new" });
@@ -623,10 +624,9 @@ const STEPS267 = [{ key: "z", label: "无窗口步", products: ["z.js"] },
   { key: "bars", label: "日线", products: ["bars.js"], window: "close" },
   { key: "cyq", label: "筹码", products: ["cyq.js"], window: "close" }];
 const obs267 = (hour, oldKeys) => {
-  const d = new Date(); d.setHours(hour, 0, 0, 0);
-  const now = d.getTime();
-  const mk = (n, key) => ({ p: path.join(F.DIR, n), content: "x", mtime: oldKeys.indexOf(key) >= 0 ? now - 3 * F.DAY : now - 60000 });
-  return OB.scanProducts(F.DIR, STEPS267, { now: now }, { fs: F.memFs([mk("z.js", "z"), mk("bars.js", "bars"), mk("cyq.js", "cyq")]) });
+  const d = new Date(); d.setHours(hour, 0, 0, 0);   /* ★ 2026-10-08：钟点按今天取，产物 mtime 贴 `FIX_NOW` 造 */
+  const mk = (n, key) => ({ p: path.join(F.DIR, n), content: "x", mtime: oldKeys.indexOf(key) >= 0 ? FIX_OLD : FIX_FRESH });
+  return OB.scanProducts(F.DIR, STEPS267, { now: d.getTime() }, { fs: F.memFs([mk("z.js", "z"), mk("bars.js", "bars"), mk("cyq.js", "cyq")]) });
 };
 const iss267 = (o) => DG.diagnose(F.dayObs({ products: o }), F.CTX_OK).issues.filter(i => i.id === "chain.step-lag")[0];
 const before267 = iss267(obs267(10, ["bars", "cyq"])), after267 = iss267(obs267(16, ["bars", "cyq"])), nowin267 = iss267(obs267(10, ["z"]));

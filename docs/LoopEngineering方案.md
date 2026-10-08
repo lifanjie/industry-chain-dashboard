@@ -365,7 +365,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
   `{at, recentDays, history{dates, first, last, scanned, coverage{days, trading, covered, nonTrade, beyond, missing}},
   flow{dates, scanned, maxRows, gaps, errors, daysWithGaps[{date, rows, missing, carried, nonTrade, calSrc}], gapDates, errorDates},
   latest{date, rows, missing, carried, carriedCrossDay, carriedFrom, src, flowSources, nonTrade, calSrc}|null,
-  products{steps, items[{key, label, ageDays, lagDays, newest, oldestKey, live}], missing, notFile, stale, lagging, newestKey, laggingPending, live},
+  products{steps, items[{key, label, ageDays, tradingAgeDays, freshHoliday, lagDays, newest, oldestKey, live}], missing, notFile, stale, lagging, newestKey, laggingPending, live},
   live{marketLatest{ageSec, size, notFile}, snapshotFail{count}}, health{level, headline}|null,
   server{started, at, pid, port, alive, codeFiles, newer, newestMs, newest, newerList, dirsUnreadable, filesUnreadable, stale}|null,
   thresholds{staleWarnDays, staleErrDays, lagWarnDays}}`
@@ -392,6 +392,7 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 | `obs.products.newestKey` | N275 | 「落后」是相对于**哪一个步骤**比出来的 | 第 31–49 轮的记录里没有 ⇒ `lagging` 里那几个步骤名**没法解读**（`laggingPending` 同理：缺 ⇒ 判不了"窗口开没开"） |
 | `obs.server.newerList` | N242 | 比服务进程新的**全部**源码文件（≤5 个，新→旧） | 缺 ⇒ 只剩 `newer` 计数、点不出名字（第 31–49 轮连 `newest` 都没有） |
 | `obs.server.dirsUnreadable` | N257 | 扫源码时被**静默跳过**的目录数（同批还有 `filesUnreadable`） | 缺 ⇒ `stale:false` **不是结论**（那可能是"没扫到"，不是"没有更新的文件"） |
+| `obs.products.items[].freshHoliday` | 2026-10-08 | 「这一段里**没有已收盘的交易日**」⇒ 产物不算超期（判据＝交易日历，见 `loop_cal_fresh.js` 头；`tradingAgeDays` 是同批的**读数**，不参与判定） | 老记录里**整格不存在** ⇒ 那时 `stale`/`lagging` 是**纯墙上时钟**口径：长假里会把"写得正对"的产物报成超期（实测 2026-10-08 前的第 65/66/67 轮连报 failed），**别**拿老记录的 `stale` 去证明"当时真掉队" |
 
 - **一轮运行的 `--json` 顶层 = 「退出码的解释」**（★ N97：顶层四个计数**不等于**退出码 —— 实测把
   `loop_log.json` 做成**同名目录**（rename 必失败）⇒ `--once --json` 退出码 **1**，而
@@ -492,7 +493,7 @@ node scripts/loop.js --once --agent-cmd="node tools/news_agent.js --brief"
 
 ## 九、测试与门禁（本方案自己不例外）
 
-- 守卫在**十四套**里（共用 `test/_loop_fixtures.js` 的夹具与脚手架，**不各抄一份**；
+- 守卫在**十五套**里（共用 `test/_loop_fixtures.js` 的夹具与脚手架，**不各抄一份**；
   ⚠ **这个数进 claim 了**（`loop-guards-plan` / `loop-guards-agents` ↔ `test/test_loop*.js` 的个数）——
   它此前**没人核**，实测已经漂过两次：本节写着"十套"而仓库里是 **12 套**（漏的正是 N103 的 `test_loop_round.js`
   与 N113 的 `test_loop_manual_cli.js`，两份文档的枚举都没跟上）；★ G5 加 `test_loop_agent_cmd.js` 后为 **13 套**；

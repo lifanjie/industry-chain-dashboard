@@ -11,7 +11,9 @@
  * ==========================================================================*/
 "use strict";
 /* ★ N122：规则用的叶子小工具的唯一实现在 `loop_diag_conds.js`（这里只 require 回来用）。 */
-const { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowSourceTruth, partialProducts, liveNote, lagPending, restartHint, snapBlockedNote, nightPlanNote, healthLinkNote, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel } = require("./loop_diag_conds.js");
+const { pct, fmtList, recently, recentGaps, broadGap, recentBroad, isNonTrade, flowCarriedCase, flowCarriedSameDayOnly, flowSourceTruth, partialProducts, liveNote, freshNote, lagPending, restartHint, snapBlockedNote, nightPlanNote, healthLinkNote, flowCarriedTitleNote, flowCarriedEvidenceTail, oldGaps, oldBroad, missingOldTitle, missingOldEvidence, stepOf, stepLabel } = require("./loop_diag_conds.js");
+/* ★ 2026-10-08：产物新鲜度的**日历感知**判据 —— 判据侧只读它的 `ageFor`（`tradingAgeDays` 优先，缺了退回墙上时钟）。 */
+const CF = require("./loop_cal_fresh.js");
 /* ★ N115：探活结果的**唯一文案源**在 `loop_health.js`。 */
 const { healthProbeText } = require("./loop_health.js");
 /* ★ N131：动作面（明细 → 白名单动作 id 的翻译）在 `loop_diag_actions.js`。 */
@@ -179,22 +181,24 @@ const RULES = [
     id: "chain.product-stale", focus: "data", level: "warn",
     when: (obs) => !!(obs.products && obs.products.stale.length),
     title: (obs) => obs.products.stale.length + " 个步骤的产物偏旧",
+    /* ★ 2026-10-08：清单里只剩**真跨过交易日**的；一个都不剩就降 info —— 「长假里没人写产物」不是要人处理的事。 */ levelOf: (obs) => (obs.products.stale.length ? "warn" : "info"),
     evidence: (obs) => obs.products.stale.map(k => {
       const it = stepOf(obs, k);
-      return stepLabel(obs, k) + "(" + k + ") " + it.ageDays + " 天" + (it.oldestKey ? (stepEndsText(it, obs) || "（最旧：" + it.oldestKey + "）") : "") +
-        ((it.notFile || []).length ? "（⚠ 它的产物里有**非普通文件**（目录/别的）：`" + it.notFile.join("`、`") + "` —— `statSync` 对目录同样成功、mtime 是**目录的**；`sentiment` 那种**本来就是目录**，别一律当成故障）" : "") + liveNote(it);   /* ★ N259：**登记但不判定**（真根 `data/sentiment/` 是合法目录产物 ⇒ 只陈述事实）· ★ N234：**点名**最旧那个 · ★ N241：能拿到 `products` 时**两端都报** · ★ N262：运行期状态步骤的 `ageDays` 不代表链跑过它 */
+      return stepLabel(obs, k) + "(" + k + ") " + it.ageDays + " 天" + (it.fresh && it.fresh.tradingAgeDays != null ? "（交易日 " + it.fresh.tradingAgeDays + " 天）" : "") + (it.oldestKey ? (stepEndsText(it, obs) || "（最旧：" + it.oldestKey + "）") : "") +
+        ((it.notFile || []).length ? "（⚠ 它的产物里有**非普通文件**（目录/别的）：`" + it.notFile.join("`、`") + "` —— `statSync` 对目录同样成功、mtime 是**目录的**；`sentiment` 那种**本来就是目录**，别一律当成故障）" : "") + liveNote(it) + freshNote(it);   /* ★ N259：**登记但不判定**（真根 `data/sentiment/` 是合法目录产物 ⇒ 只陈述事实）· ★ N234：**点名**最旧那个 · ★ N241：能拿到 `products` 时**两端都报** · ★ N262：运行期状态步骤的 `ageDays` 不代表链跑过它 · ★ 2026-10-08：`freshNote` 说清"看着旧、其实没跨交易日" */
     }).join("、") + "（阈值 " + obs.thresholds.staleWarnDays + " 天）" + lastRunNote(obs, obs.products.stale),   /* ★ N269：**最近一次链跑里它是什么结果**（SKIP 的原因 / error 的原文）——「循环看不到」这一句从此有答案 */
     actions: (obs) => obs.products.stale.filter(k => !CL.skippedLast((obs && obs.dir) || "", k)).map(k => ({ action: "data.chain-step", args: { step: k }, why: "产物超期 = 该步被守卫跳过或失败" }))
   },
+  /* 2026-10-08：年龄按**交易日**判 —— 语义＝它写完之后真的落下了至少一个交易日。 */
   {
     id: "chain.product-ancient", focus: "data", level: "blocker",
-    when: (obs) => !!(obs.products && obs.products.items.some(x => x.ageDays != null && x.ageDays >= obs.thresholds.staleErrDays)),
+    when: (obs) => !!(obs.products && obs.products.items.some(x => CF.ageFor(x) != null && CF.ageFor(x) >= obs.thresholds.staleErrDays)),
     title: (obs) => "有步骤产物 ≥ " + obs.thresholds.staleErrDays + " 天未更新（链实际上没在跑）",
-    evidence: (obs) => obs.products.items.filter(x => x.ageDays != null && x.ageDays >= obs.thresholds.staleErrDays)
-      .map(x => stepLabel(obs, x.key) + " " + x.ageDays + " 天" + stepEndsText(x, obs) + liveNote(x)).join("、") +
-      lastRunNote(obs, obs.products.items.filter(x => x.ageDays != null && x.ageDays >= obs.thresholds.staleErrDays).map(x => x.key)),   /* ★ N241：严重超期这一步同样把两端报出来（"跑了一半"在这里更该说清）；★ N262：运行期状态步骤补注；★ N269：最近一次链跑的结果 */
-    actions: (obs) => obs.products.items.filter(x => x.ageDays != null && x.ageDays >= obs.thresholds.staleErrDays)
-      .map(x => ({ action: "data.chain-step", args: { step: x.key }, why: "严重超期 " + x.ageDays + " 天（≥ 阈值 " + obs.thresholds.staleErrDays + "）⇒ 链实际上没在跑，重跑该步" }))   /* ★ N243：`why` 与其它两条链规则同口径（说清"发生了什么"，不猜成因） */
+    evidence: (obs) => obs.products.items.filter(x => CF.ageFor(x) != null && CF.ageFor(x) >= obs.thresholds.staleErrDays)
+      .map(x => stepLabel(obs, x.key) + " " + CF.ageFor(x) + " 天" + stepEndsText(x, obs) + liveNote(x)).join("、") +
+      lastRunNote(obs, obs.products.items.filter(x => CF.ageFor(x) != null && CF.ageFor(x) >= obs.thresholds.staleErrDays).map(x => x.key)),   /* ★ N241：严重超期这一步同样把两端报出来（"跑了一半"在这里更该说清）；★ N262：运行期状态步骤补注；★ N269：最近一次链跑的结果 */
+    actions: (obs) => obs.products.items.filter(x => CF.ageFor(x) != null && CF.ageFor(x) >= obs.thresholds.staleErrDays)
+      .map(x => ({ action: "data.chain-step", args: { step: x.key }, why: "严重超期 " + CF.ageFor(x) + " 天（≥ 阈值 " + obs.thresholds.staleErrDays + "，按**交易日**计）⇒ 链实际上没在跑，重跑该步" }))   /* ★ N243：`why` 与其它两条链规则同口径（说清"发生了什么"，不猜成因） */
   },
   {
     id: "chain.step-lag", focus: "robust", level: "warn",

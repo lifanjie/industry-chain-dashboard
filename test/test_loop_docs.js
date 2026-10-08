@@ -27,8 +27,9 @@ const DOC = "docs/LoopEngineering方案.md";
  *   而仓库里是 12 套，漏的正是 N103 的 `test_loop_round.js` 与 N113 的 `test_loop_manual_cli.js`）。
  *   现在下面那条 `chk` 把"清单 = 全部 `test_loop*.js` 减去本文档"钉死。
  *   ★ G5：`test_loop_agent_cmd.js`（外部 agent 开关）是第 13 套 ⇒ 加进来后清单 12 个（它同样**不读**本文档，
- *   按上面那条闭合判据必须列）。 */
-const SUITES = ["test_loop.js", "test_loop_safety.js", "test_loop_round.js", "test_loop_regressions.js", "test_loop_calendar.js", "test_loop_report.js", "test_loop_ledger_view.js", "test_loop_cli.js", "test_loop_ledger_facts.js", "test_loop_manual_cli.js", "test_loop_cleanup.js", "test_loop_agent_cmd.js", "test_loop_ledger_daykey.js"];
+ *   按上面那条闭合判据必须列）。
+ *   ★ 2026-10-08：`test_loop_cal_fresh.js`（产物新鲜度的交易日历口径）是第 15 套 ⇒ 清单补成 14 个。 */
+const SUITES = ["test_loop.js", "test_loop_safety.js", "test_loop_round.js", "test_loop_regressions.js", "test_loop_calendar.js", "test_loop_cal_fresh.js", "test_loop_report.js", "test_loop_ledger_view.js", "test_loop_cli.js", "test_loop_ledger_facts.js", "test_loop_manual_cli.js", "test_loop_cleanup.js", "test_loop_agent_cmd.js", "test_loop_ledger_daykey.js"];
 {
   const ALL_LOOP = fs.readdirSync(P("test")).filter(f => /^test_loop.*\.js$/.test(f));
   const missLoop = ALL_LOOP.filter(f => f !== "test_loop_docs.js" && SUITES.indexOf(f) < 0);
@@ -293,7 +294,7 @@ chk("★ N139：**真数据根**（`data/` 在不在都跑）再核一次 ——
 const base139 = { at: 1, recentDays: 7,
   history: { dates: [], first: null, last: null, scanned: 0, coverage: { days: 0, trading: 0, covered: 0, nonTrade: 0, beyond: 0, missing: 0 } },
   flow: { dates: [], scanned: 0, maxRows: 0, gaps: 0, errors: 0, daysWithGaps: [], gapDates: [], errorDates: [] },
-  latest: null, products: { steps: 13, items: [{ key: "a", label: "b", ageDays: 1, lagDays: 0, newest: "x", oldestKey: "a.js", live: false }], missing: [], notFile: [], stale: [], lagging: [], newestKey: "a", laggingPending: [], live: [] },
+  latest: null, products: { steps: 13, items: [{ key: "a", label: "b", ageDays: 1, tradingAgeDays: 1, freshHoliday: false, lagDays: 0, newest: "x", oldestKey: "a.js", live: false }], missing: [], notFile: [], stale: [], lagging: [], newestKey: "a", laggingPending: [], live: [] },
   live: { marketLatest: { ageSec: 1, size: 2, notFile: false }, snapshotFail: { count: 0 } }, health: null,
   server: { started: true, at: "2026-09-29T06:41:38.000Z", pid: 1, port: 8008, alive: true, codeFiles: 200, newer: 0, newestMs: 1, newest: "src/server/close_chain.js", newerList: [], dirsUnreadable: 0, filesUnreadable: 0, stale: false },   /* ★ N199/N201/N233/N242/N257 */
   thresholds: { staleWarnDays: 3, staleErrDays: 5, lagWarnDays: 2 } };

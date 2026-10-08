@@ -48,7 +48,7 @@ function obsFacts(obs, steps) {
        *   `missing` 下面已有整段 —— 实测逐条全发 **2676B**（13 步），只留这几格降到 **1277B**。
        *   ★ N260 有意**没有**把每步的 `missing` 加进来：`test_loop_cleanup.js` §N96 正**禁**这一格（体积政策），
        *   而「哪一步缺了哪一半」在台账里由 `issues[].evidence` 照实点名（N95/N107 契约）⇒ 机器面并不缺这条事实。 */
-      items: ((o.products && o.products.items) || []).map(it => ({ key: it.key, label: it.label, ageDays: it.ageDays == null ? null : it.ageDays, lagDays: it.lagDays == null ? null : it.lagDays, newest: it.newest || null, oldestKey: it.oldestKey || null, live: !!it.live })),   /* ★ N281：`live`（运行期状态步骤）也要逐条带 —— `liveNote()` 的结论（"产物由长驻服务随时追加 ⇒ ageDays 不代表链跑过它"）是**按步骤**给的，投影漏了它，读的人会把 `alerts` 的年龄当掉队 */
+      items: ((o.products && o.products.items) || []).map(it => { const f = it.fresh; return { key: it.key, label: it.label, ageDays: it.ageDays == null ? null : it.ageDays, tradingAgeDays: (f && f.tradingAgeDays != null) ? f.tradingAgeDays : null, freshHoliday: !!(f && f.freshHoliday), lagDays: it.lagDays == null ? null : it.lagDays, newest: it.newest || null, oldestKey: it.oldestKey || null, live: !!it.live }; }),   /* ★ N281：`live`（运行期状态步骤）也要逐条带 —— `liveNote()` 的结论（"产物由长驻服务随时追加 ⇒ ageDays 不代表链跑过它"）是**按步骤**给的，投影漏了它，读的人会把 `alerts` 的年龄当掉队 · ★ 2026-10-08：`tradingAgeDays`/`freshHoliday`（判据改按交易日、长假不白报）也要逐条带，否则只读机器面的人看不出"为什么这次没报 stale" */
       missing: (o.products && o.products.missing) || [], notFile: (o.products && o.products.notFile) || [], stale: (o.products && o.products.stale) || [], lagging: (o.products && o.products.lagging) || [],
       /* ★ N275：**`lagging` 必须带上它的参照** —— 只发"哪几步落后"而不发"相对谁落后"，机器面上那句话**没法解读**
        *   （实测真台账第 31–36 轮：`products.lagging` 有 6–7 步，而 `newestKey` 不在投影里 ⇒ 读的人不知道比的是谁）。

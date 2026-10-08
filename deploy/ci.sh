@@ -52,6 +52,7 @@
 #   test_loop_safety 环路**跨层安全不变量**：git 事务 / 验证阶梯 / 整轮编排 / 退出码契约（< 1s）
 #   test_loop_regressions 环路**实跑回归**：数值参数必须 exit 2 / 数据根"被忽略"的判据是写入物（< 1s）
 #   test_loop_calendar 环路**交易日历与逐日存档口径**：缺口分级 / 非交易日搬移正常 / 日历是唯一真相源 / 盘中抓取与本地 K 线修复（< 1s）
+#   test_loop_cal_fresh 环路**产物新鲜度的交易日历口径**：写完之后没跨过交易日就不算超期（长假不白报，含负向用例）（< 1s）
 #   test_loop_report 环路**读数诚实性**：`验证=` 的第三格（无动作 ≠ 通过）/ 自省的合成分支必须给动作（< 1s）
 #   test_loop_ledger_view 环路**台账视图与运行闸门**：`--status` 的回滚留证 / 在等谁 / 时钟 / 轮号 / 裁剪 / 并发留证 / 聚合条 ＋ `--budget` 墙钟 ＋ L4 `--deep`（< 1s）
 #   test_loop_cli 环路**CLI 对外契约**：退化输入不许 exit 3 / JSON 面必须能直接 parse / --quiet 只压进度（真 spawn，~3s）
@@ -133,6 +134,7 @@ if [ "$FAST" = "0" ]; then
   run "环路整轮编排"    node test/test_loop_round.js
   run "环路实跑回归"    node test/test_loop_regressions.js
   run "环路日历口径"    node test/test_loop_calendar.js
+  run "环路产物新鲜度"  node test/test_loop_cal_fresh.js
   run "环路读数诚实性"  node test/test_loop_report.js
   run "环路台账视图"    node test/test_loop_ledger_view.js
   run "环路 CLI 契约"   node test/test_loop_cli.js
