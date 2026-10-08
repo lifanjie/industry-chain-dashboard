@@ -159,6 +159,9 @@ function loadTencent() {
           f6: parseFloat(f[37]) * 10000, f8: parseFloat(f[38]),
           f15: parseFloat(f[33]), f16: parseFloat(f[34]), f17: parseFloat(f[5]),
           f18: parseFloat(f[4]), f20: parseFloat(f[45]) * 1e8, f21: parseFloat(f[44]) * 1e8,
+          /* ⚠ `f9` 这个**键名沿用的是东财字段名**，但本路径的值来自腾讯行情串 `f[39]` ——
+           *   实测（2026-10-08，13/13）`f[39]` = **市盈率 TTM**，**不是**「动态市盈率」。
+           *   键名不改（全仓多处按 f9 取值），但**显示标签必须诚实** ⇒ 见下面 `PE(TTM)` 那行。 */
           f9: parseFloat(f[39]), f62: null, f184: null
         };
       });
@@ -455,7 +458,7 @@ function cardHtml(r) {
     <div class="r2"><span class="price ${c}">${fmt(d.f2)}</span><span class="chg ${c}">${fmt(d.f3, 2, true)}%</span><span class="chga ${c}">${fmt(d.f4, 2, true)}</span>
       <span class="amt">成交 ${fmt(r.amt, 1)}亿<br>换手 ${fmt(d.f8, 1)}%</span></div>
     <div class="r3">${mi("5日", fmt(tr.chg5, 1, true) + "%", cls(tr.chg5))}${mi("20日", fmt(tr.chg20, 1, true) + "%", cls(tr.chg20))}${mi("RSI", fmt(tr.rsi, 0), tr.rsi >= 70 ? "up" : tr.rsi <= 30 ? "down" : "")}${mi("趋势", trendTxt, tr.trend === "多" ? "up" : tr.trend === "空" ? "down" : "")}${mi("YTD", fmt(r.ytd, 1, true) + "%", cls(r.ytd))}${mi("股性", r.charMain == null ? "—" : fmt(r.charMain, 0), r.charMain == null ? "" : (r.charMain >= 45 ? "up" : ""))}${mi("获利盘", r.cyqW == null ? "—" : fmt(r.cyqW, 0) + "%", r.cyqW == null ? "" : (r.cyqW >= 85 || r.cyqW <= 15 ? "warnc" : ""))}${mi("集中", r.cyqK == null ? "—" : fmt(r.cyqK, 0) + "%", "")}${mi("形态", shapeTxtM(r.cyqShape), r.cyqShape == null ? "" : (/double|multi/.test(r.cyqShape) ? "up" : ""))}</div>
-    <div class="r4"><span class="flow ${cf}" title="主力净流入${r.flowSrc === "sina" ? "　⚠ 本只来自新浪口径（腾讯降级路径），与东财口径不可比" : "　口径：东方财富 f62"}">主力 ${em ? fmt(r.flow, 2, true) + "亿" + (r.flowSrc === "sina" ? '<sup style="color:var(--warn);cursor:help" title="新浪口径，与东财不可比">*</sup>' : "") : "—"}</span>
+    <div class="r4"><span class="flow ${cf}" title="主力净流入${r.flowSrc === "sina" ? "　⚠ 本只来自新浪口径（腾讯降级路径），与东财口径不可比" : r.flowSrc === "ashareapi" ? "　⚠ 本只来自付费 A股数据 API（新浪未覆盖、由付费源补），与东财口径差约 2%" : "　口径：东方财富 f62"}">主力 ${em ? fmt(r.flow, 2, true) + "亿" + (r.flowSrc === "sina" ? '<sup style="color:var(--warn);cursor:help" title="新浪口径，与东财不可比">*</sup>' : r.flowSrc === "ashareapi" ? '<sup style="color:var(--warn);cursor:help" title="付费 A股数据 API 口径，与东财差约 2%">†</sup>' : "") : "—"}</span>
       <span style="color:var(--sub);">${em && d.f184 != null ? "占比 " + fmt(d.f184, 1, true) + "%" : ""}</span>
       <span style="color:var(--sub);">市值 ${fmt(r.mcap, 0)}亿</span>      <span class="spark">${sparkSvg(r.spark)}</span></div>
     ${cyqSum ? '<div class="r5 cyqsum">🧱 ' + esc(cyqSum) + "</div>" : ""}
@@ -798,7 +801,7 @@ function openMore(code) {
   document.getElementById("moreBody").innerHTML = `<div class="finbox">
     ${row("现价", fmt(q.f2))}${row("涨跌幅", fmt(q.f3, 2, true) + "%")}${row("涨跌额", fmt(q.f4, 2, true))}
     ${row("今开 / 最高 / 最低", fmt(q.f17) + " / " + fmt(q.f15) + " / " + fmt(q.f16))}
-    ${row("PE(动)", fmt(q.f9, 1))}${row("总市值", fmt(q.f20 != null ? q.f20 / 1e8 : null, 0) + "亿")}${row("流通市值", fmt(q.f21 != null ? q.f21 / 1e8 : null, 0) + "亿")}
+    ${row("PE(TTM)", fmt(q.f9, 1))}${row("总市值", fmt(q.f20 != null ? q.f20 / 1e8 : null, 0) + "亿")}${row("流通市值", fmt(q.f21 != null ? q.f21 / 1e8 : null, 0) + "亿")}
     ${row("成交额", fmt(q.f6 != null ? q.f6 / 1e8 : null, 1) + "亿")}${row("换手率", fmt(q.f8, 1) + "%")}
     ${row("主力净流入", fmt(q.f62 != null ? q.f62 / 1e8 : null, 2, true) + "亿")}${row("主力占比", fmt(q.f184, 1, true) + "%")}
     ${row("5日 / 20日涨幅", fmt(tr.chg5, 1, true) + "% / " + fmt(tr.chg20, 1, true) + "%")}
@@ -1534,9 +1537,8 @@ async function refresh() {
   if (refreshing) return;
   refreshing = true;
   try {
-    let map, source;
-    try { map = await loadEastmoney(); source = "eastmoney"; }
-    catch (e) { map = await loadTencent(); source = "tencent"; }
+    /* ★ P3：主源选择在 `market_data.js`（唯一实现，桌面/手机共用）。 */
+    const q = await loadQuotesBestEffort(); const map = q.map, source = q.source;
     state.map = map; state.source = source; state.lastOk = Date.now();
     render();
     if (usTabActive) loadUSQuotes(false);
@@ -1639,7 +1641,7 @@ function renderHealthM(h) {
 async function loadHealthM() {
   try {
     const j = (window.SnapHealth && SnapHealth.fetchHealth) ? await SnapHealth.fetchHealth("/api/health", 8000) : null;
-    if (j) renderHealthM(j);
+    if (j) { const up = j.upstream || (j.snapshot && j.snapshot.upstream); if (up) setQuotePrimary(up.quotePrimary); renderHealthM(j); }
   } catch (e) { /* 健康检查失败不影响主流程 */ }
 }
 document.getElementById("healthBox").addEventListener("click", function () { this.style.display = "none"; });

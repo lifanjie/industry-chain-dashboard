@@ -199,6 +199,11 @@ const TX_H = Object.assign({ "User-Agent": UA }, BFB.TX_H);
 const { tencentBoardUrl, txBoardRow, mergeBoards } = BFB;
 const fetchBoardsTencent = (opts) => BFB.fetchBoardsTencent(Object.assign({ getJson: u => getJsonRetry(u, TX_H, 2) }, opts || {}));
 
+/* ---------- ①c 板块资金流**第三源**：ashareapi `/v1/sector`。解析/单位分档/三源顺序都在 `boards_ashare.js`，
+ * 这里只注入取数口：`ashare_source` 是唯一对接实现（**可选依赖**，SDK 没装即 not_configured ⇒ 照走前两源）。 */
+const BS = require("./boards_ashare.js");
+const fetchBoardsAshare = (o) => { const A = require("./ashare_source.js"); return BS.fetchBoardsAshare(Object.assign({ sector: (x) => A.api.sector(x) }, o || {})); };
+
 /* ---------- ② 两融逐日（全市场按日分页，一次拿全，避免"按代码分组"打成百上千请求） ---------- */
 async function fetchMargin(pool, days) {
   const API = "https://datacenter-web.eastmoney.com/api/data/v1/get";
@@ -457,12 +462,12 @@ async function run() {
      *   只补空的那一半：东财有的那一半仍用它自己的口径，避免"半东财半腾讯"被当成同一列。 */
     const emCount = { industry: b.industry.length, concept: b.concept.length };
     let boardSrcs = { industry: emCount.industry ? "eastmoney" : null, concept: emCount.concept ? "eastmoney" : null };
+    /* ★★ 降级**逐列表**：东财 →（空则）腾讯 →（行业仍空则）ashareapi。顺序是**口径**决定，在 `mergeThreeSrc` 里。 */
     if (!boardSrcs.industry || !boardSrcs.concept) {
-      console.log("    ⚠ 东财板块列表未取全（行业 " + emCount.industry + " / 概念 " + emCount.concept + "）→ 尝试腾讯降级源…");
-      const m = mergeBoards(b, await fetchBoardsTencent());
-      b = { industry: m.industry, concept: m.concept };
-      boardSrcs = m.srcs;
-      if (m.src) console.log("    ↳ 本次板块来源：" + m.src + "（腾讯口径与东财不可比，界面会标注）");    }
+      console.log("    ⚠ 东财板块列表未取全（行业 " + emCount.industry + " / 概念 " + emCount.concept + "）→ 走降级源…");
+      const m = mergeBoards(b, await fetchBoardsTencent(), await fetchBoardsAshare());
+      b = { industry: m.industry, concept: m.concept }; boardSrcs = m.srcs; console.log("    ↳ 本次板块来源：" + (m.src || "无"));
+    }
     /* ★★ 部分失败**不得抹掉**上一次的好数据（2026-09-25 补，**逐列表**判）。
      * 板块列表接口（东财 push2 m:90+t:2 / t:3）限流时不会整体失败：实测同一个接口
      * **行业返回 300 条、概念返回 0 条** —— 原来的写法是"任一非空就整体采用新结果"，

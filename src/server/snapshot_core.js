@@ -23,6 +23,7 @@ const PrevRead = require("./snapshot_prev_read.js");   /* ★ 读「上一份快
 const backoff = require("../shared/upstream_backoff.js");   /* 上游限流「止损 + 指数退避」的唯一实现 */
 const sched = require("./snapshot_schedule.js");   /* ★ N287：「该不该自动快照一次」的唯一实现（含**收盘后补一次**） */
 const TD = require("../shared/trading_days.js");   /* ★ 「今天是不是交易日/现在是否该抓行情」的唯一判定（含法定节假日） */
+const SP = require("./snapshot_paid.js");   /* ★ P3b：付费当快照主源（`cfg.fetchSnapRows` 注入才生效，见该文件抬头） */
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36";
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const read = p => fs.readFileSync(path.join(DIR, p), "utf8");
@@ -285,9 +286,10 @@ function txRow(code, f, meta) {
   };
 }
 
-/* 市场前缀：北证（920xxx/8xxxxx/4xxxxx）必须用 bj；原先一律 sz ⇒ 北证资金流静默取不到。
- * 实测 新浪 MoneyFlow bj920961 正常返回（sz 前缀为空）。 */
-const mktOf = c => String(c).startsWith("6") ? "sh" : /^([48]\d{5}|920)/.test(String(c)) ? "bj" : "sz";
+/* 市场前缀（含北证）的唯一实现是 `src/shared/market_of.js`。原先这里与另外 5 处各拷一份，
+ * **已漂移**（`history_backfill.js` 漏北证、会当深市取数）⇒ 2026-10-08 收敛成一处。
+ * 北证实测：新浪 MoneyFlow bj920961 正常返回、sz 前缀为空。 */
+const mktOf = require("../shared/market_of.js").prefixOf;
 
 async function fillFlowFromSina(code, row) {
   if (!row) return;
@@ -369,9 +371,9 @@ async function fetchAll(opts) {
   if (cfg.codes && cfg.codes.length) codes = codes.filter(x => cfg.codes.indexOf(x.code) >= 0);
   if (cfg.limit) codes = codes.slice(0, cfg.limit);
   const out = { ts: nowIso(), count: 0, pool: codes.length, source: "eastmoney", stocks: {} };
-  /* ★ 上游冷却中 ⇒ **连一次东财请求都不发**（见本文件顶部的实测说明：越打越封）。
-   *   仍返回一个"0 只 + blocked"的快照对象：调用方（saveResult）遇到 0 只会保留上次有效文件，
-   *   不会把好数据覆盖掉；降级链（腾讯）也不走 —— 冷却期内没必要每 5 分钟重跑一遍全池。 */
+  /* ★ P3b：付费当快照主源（配了 Key 才走，判据见 snapshot_paid.js 抬头的三条实测理由）。 */
+  if (await SP.tryPrimary(out, codes, cfg)) codes = codes.filter(x => !out.stocks[x.code]);
+  /* ★ 上游冷却中 ⇒ 连一次东财请求都不发（越打越封，见本文件顶部实测）。 */
   if (!cfg.ignoreCooldown && emBackoff.cooling()) {
     out.blocked = true;
     out.blockedUntil = emBackoff.info().blockedUntil;
@@ -395,13 +397,14 @@ async function fetchAll(opts) {
   if (!emRun.aborted && diag.ok > 0) emBackoff.ok();
   out.upstreamCalls = emRun.calls;
   let failed = emFailed;
-  /* 降级：东财没抓到的改用腾讯行情（用户策略：优先东财，降级腾讯） */
+  /* 降级：东财没抓到的改用腾讯（优先东财，降级腾讯）。⚠ P4：只对**还没有行**的代码降级 ——
+   *   实测付费覆盖 974/975 时，剩 1 只东财被掐后自己重试三轮（batch=50/30/15）再交腾讯，整轮被拖到 **53.9s**，而那 1 只本就有行。 */
   if (emFailed.length && cfg.fallback !== false) {
-    const fbCodes = codes.filter(x => emFailed.indexOf(x.code) >= 0);
-    console.log("  [快照] 东财未返回 " + fbCodes.length + " 只 → 降级腾讯行情…");
-    const still = await fetchWithTencentFallback(fbCodes, out, cfg);
-    const recovered = fbCodes.length - still.length;
-    if (recovered > 0) { out.source = "eastmoney+tencent"; out.fallbackCount = recovered; }
+    failed = emFailed.filter(x => !out.stocks[x.code]);
+    console.log("  [快照] 东财未返回 " + emFailed.length + " 只（" + (emFailed.length - failed.length) + " 只已有行）→ 降级腾讯行情…");
+    const still = await fetchWithTencentFallback(failed, out, cfg);
+    const recovered = failed.length - still.length;
+    if (recovered > 0) { out.fallbackCount = recovered; out.source = out.source === "ashareapi" ? "ashareapi+tencent" : "eastmoney+tencent"; }
     console.log("  [快照] 腾讯降级补回 " + recovered + " 只" + (still.length ? "，仍失败 " + still.length + " 只" : ""));
     failed = still;
   }

@@ -117,9 +117,14 @@ async function waitThrottle() {
   if (d > 0) await sleep(d);
 }
 
+/* 市场前缀（含北证）的唯一实现：`src/shared/market_of.js`。⚠ 2026-10-08 修：这里原先两处都只按
+ *   「首位是不是 6」判沪深、**漏了北交所**（`4/8` 开头与 `920`）⇒ 北交所被当深市取数（腾讯日K 与
+ *   新浪资金流都支持 `bj`，实测 `bj920961` 正常）⇒ 这两条回填路径对北交所**静默取空**。 */
+const mktOf = require("../shared/market_of.js").prefixOf;
+
 /* 腾讯不复权日K：返回 [{d,o,c,h,l,v,amt}]（v=手, amt=元） */
 async function fetchTencentRows(code) {
-  const sym = (code.startsWith("6") ? "sh" : "sz") + code;
+  const sym = mktOf(code) + code;
   const url = "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get?param=" + sym + ",day,,," + NEED_ROWS + ",";
   const j = await fetchJson(url, TX_H);
   const node = j && j.data && j.data[sym];
@@ -149,7 +154,7 @@ async function fetchTencentRows(code) {
  * 178 行全部 >100%，而原本正常的 613 行中位数只有 6.59%），`r0_net` 也不等于东财"超大单净额"。
  * 结论：**宁可留空也不写错**。这两个字段只用于详情展示，连续资金流信号只依赖 mainFlow。 */
 async function fetchFlowRowsSina(code) {
-  const daima = (code.startsWith("6") ? "sh" : "sz") + code;
+  const daima = mktOf(code) + code;
   /* ⚠️ page/sort/asc 三个参数**必须带**（现在由 `src/shared/sina_flow.js` 的 `url()` 统一保证）：
    * 只写 &num=40 时新浪会忽略 num，返回全部历史（实测 4013 条 / 1,086,018 字节 / 1650ms），
    * 带上后是 40 条 / 11,669 字节 / 107ms —— 快 15 倍、流量少 93 倍。

@@ -145,11 +145,9 @@
     if (sec && sec.gen) {
       /* ★ 本次没抓到板块列表（push2 限流）⇒ 页面上的排行是沿用旧份的："文件今天生成"≠"数字今天抓的" */
       if (sec.boardsStale === true) push("warn", "板块资金流本次未取到（东财接口限流/改版），排行沿用 " + (sec.boardsFrom ? String(sec.boardsFrom).slice(0, 10) : "上一份") + " 的数据");
-      /* ★ 第二源（腾讯）落地的轮次：数据是新的，但**口径与覆盖都不同**（行业 31 个一级 vs 东财约 300 个含二级），
-       *   必须点名，否则用户会把两个尺度的"主力净流入"直接比。实测 datacenter-web 没有这个报表（见 roadmap §二百）。 */
-      if (sec.boardsSrc && String(sec.boardsSrc).indexOf("tencent") >= 0) {
-        push("warn", "板块资金流本轮来自**腾讯降级源**（" + sec.boardsSrc + "）：覆盖与口径与东财不同（行业 31 vs 约 300），别与平时直接比");
-      }
+      /* ★ 第二/第三源（腾讯 / ashareapi）落地的轮次必须点名（文案与判据在 `boards_src_note.js`）。 */
+      var BSN = (typeof module !== "undefined" && module.exports) ? require("./boards_src_note.js") : window.dshBoardsSrcNote;
+      if (BSN) BSN.notesFor(sec.boardsSrc).forEach(t => push("warn", t));
       /* ★ 两融官方复核：一致=安静记 ok；不一致必须响亮（东财口径可能已变更）；null=无法判定，不打扰 */
       if (sec.marginVerify === false) push("error", "两融余额与上交所官方明细不一致（东财口径可能已变更，请看 sectors_data.js 的 margin.verify）");
       else if (sec.marginVerify === true) push("ok", "两融余额已用上交所官方明细逐只复核一致");

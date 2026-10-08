@@ -94,10 +94,9 @@ function fetchJson(url, headers) {
 const TX_H = { "User-Agent": UA, Referer: "https://gu.qq.com/" };
 const SINA_H = { "User-Agent": UA, Referer: "https://finance.sina.com.cn/" };
 
-/* 市场前缀：北证（920xxx / 8xxxxx / 4xxxxx）必须用 bj。
- * 原先只判 startsWith("6") → sh、其余 → sz，北证会被当成**深市**去请求 ⇒ 静默抓不到。
- * 实测 920961：sz 前缀返回空、bj 前缀返回 640 根。 */
-const mktOf = c => String(c).startsWith("6") ? "sh" : /^([48]\d{5}|920)/.test(String(c)) ? "bj" : "sz";
+/* 市场前缀（含北证）的唯一实现：`src/shared/market_of.js`（原 6 处拷贝已漂移，2026-10-08 收敛）。
+ * 北证实测：920961 用 sz 前缀返回空、bj 前缀返回 640 根。 */
+const mktOf = require("../shared/market_of.js").prefixOf;
 
 /* 源①：腾讯（前复权，量单位=手） */
 async function fetchTX(code) {

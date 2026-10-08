@@ -210,12 +210,14 @@ function cellHtml(r, k) {
    * 本机代理 /api/ulist 的第二级兜底其实也带了 f62/f184（东财代理），却被标成 source=tencent，
    * 结果整列主力净流入显示"—"，而排序/预警仍在用这些值 —— 页面自相矛盾（审计发现）。 */
   const c = cls(r.chg), cf = cls(r.mainFlow), em = state.source === "eastmoney" || r.mainFlow != null;
-  /* ★ 口径标记：这一行的资金流是不是**新浪口径**（与东财不可比）。
-   *   /api/ulist 降级路径会给行带 flowSrc="sina"；东财正常路径不带（缺失即东财）。 */
-  const sinaFlow = r.flowSrc === "sina";
+  /* ★ 口径标记：这一行的资金流是不是**非东财**口径（与东财不可比）。三态：
+   *   `sina`（新浪 netamount，尺度约 1.6 倍）· `ashareapi`（付费 main_net，差约 2%）· 缺失即东财。 */
+  const sinaFlow = r.flowSrc === "sina", paidFlow = r.flowSrc === "ashareapi";
   const flowTip = "主力净流入（亿元）" + (sinaFlow
     ? "　⚠ 本行来自**新浪**口径（腾讯降级路径），与东财口径不可比：同日 |主力占比| 中位 8.34% vs 5.23%"
-    : "　口径：东方财富 f62");
+    : paidFlow
+      ? "　⚠ 本行来自**付费 A股数据 API**（新浪未覆盖、由付费源补），与东财口径差约 2%（实测 sh600667）"
+      : "　口径：东方财富 f62");
   switch (k) {
     case "name": return `<td>${riskBadge(r.st.code)}${eventBadges(r.st.code)}${chainBadge(r.st.code)}${picksBadgeHtml(r.st.code)}${sideBadgeHtml(r.st.code)}${sigTagHtml(r.st.code)}<span class="name" title="${esc((r.st.note || "") + chainTip(r.st.code))}" data-act="actOpenQuote" data-arg="[&quot;${r.st.code}&quot;,&quot;@event&quot;]">${esc(r.st.name)}</span>${r.diver === "rev" ? '<span class="dbadge drev" title="YTD 为负但 20 日涨幅转正：底部反转信号">🔄反转</span>' : ""}${r.diver === "weak" ? '<span class="dbadge dweak" title="YTD 仍正但 20 日涨幅转负：高位转弱信号">⚠️转弱</span>' : ""}${r.qs === "up" ? '<span class="dbadge drev" title="20日涨幅>3% 且当日上涨 且主力净流入>0：量价齐升">📈量价齐升</span>' : ""}${r.qs === "div" ? '<span class="dbadge dweak" title="20日涨幅>5% 但当日下跌且主力净流出：资金背离，警惕趋势转折">⚠️资金背离</span>' : ""}<span class="code">${r.st.code}</span></td>`;
     case "price": return `<td class="${c}">${fmt(r.price)}</td>`;
@@ -256,10 +258,10 @@ function cellHtml(r, k) {
     case "luYear": return r.luYear == null
       ? `<td class="num flat" title="暂无「近一年涨停次数」（character_data.js 里的 lu244 由 character_fetch.js 生成；窗口不足 <244 交易日时为 —）">—</td>`
       : `<td class="${r.luYear >= 10 ? "up" : (r.luYear > 0 ? "num" : "flat")}" title="近一年（244 个交易日）收盘涨停 ${r.luYear} 次｜按该股涨跌停幅度判（创业板/科创板 20%、其余 10%）｜与选股记分卡第 5 项同一个判定函数">${r.luYear}</td>`;
-    case "pe": return `<td class="num">${fmt(r.pe, 1)}</td>`;
+    case "pe": return `<td class="num" title="市盈率 TTM（滚动 12 个月）。⚠ 不是动态市盈率：本列取自腾讯行情串 f[39]，与付费 A股数据 API 的 /v1/snapshot 逐只对拍 13/13 等于 pe_ttm；pe_dynamic 最大偏 2409% 且在个别股票上正负号相反，两者不可混用。来历见 src/server/snapshot_paid.js 抬头。">${fmt(r.pe, 1)}</td>`;
     case "cyq": return (typeof cyqCell === "function") ? cyqCell(r) : `<td class="num flat" title="筹码视图模块未加载（cyq_view.js）">—</td>`;
     case "cyqShape": return (typeof cyqShapeCell === "function") ? cyqShapeCell(r) : `<td class="flat" title="筹码视图模块未加载（cyq_view.js）">—</td>`;
-    case "mainFlow": return `<td class="${cf}" title="${flowTip}">${em ? fmt(r.mainFlow, 2, true) + (sinaFlow ? '<sup style="color:var(--warn);cursor:help" title="新浪口径，与东财不可比">*</sup>' : "") : "—"}</td>`;
+    case "mainFlow": return `<td class="${cf}" title="${flowTip}">${em ? fmt(r.mainFlow, 2, true) + (sinaFlow ? '<sup style="color:var(--warn);cursor:help" title="新浪口径，与东财不可比">*</sup>' : paidFlow ? '<sup style="color:var(--warn);cursor:help" title="付费 A股数据 API 口径，与东财差约 2%">†</sup>' : "") : "—"}</td>`;
     case "mainPct": return `<td class="${cf}" title="${flowTip}">${em ? fmt(r.mainPct, 2, true) + "%" : "—"}</td>`;
     case "ytd": return `<td class="${cls(r.ytd)}">${fmt(r.ytd, 1, true)}%</td>`;
     case "spark": return `<td style="text-align:left;">${sparkSvg(r)}</td>`;
@@ -744,17 +746,16 @@ function render() {
   dot.className = "dot" + (live ? " live" : "");
   document.getElementById("liveTxt").textContent = state.source ? (live ? "实时" : "数据较旧") : "加载中…";
   const src = document.getElementById("srcBadge");
-  /* ★ 四种状态都要有分支。此前只写了 eastmoney / tencent 两支，而**快照**混合源是
-   *   "eastmoney+tencent" → 两支都不命中，徽章会保持上一次的文字（显示过期文案）。
-   *   ⚠ 区分两种"腾讯"：
-   *     · state.source === "tencent" 只来自 loadTencent() 的 **JSONP 路径** ⇒ 真的没有任何资金流；
-   *     · /api/ulist 的腾讯降级是在 loadEastmoney() **内部**发生的 ⇒ 外层仍是 "eastmoney"，
-   *       但它补的资金流来自**新浪**（行上带 flowSrc="sina"）⇒ 由 fm.n 那一支负责说明。
-   *   把这两件事混成一句话就会写错（"资金流不可用"对 JSONP 成立、对 ulist 降级不成立，反之亦然）。 */
+  /* ★ 四种状态都要有分支（此前只写两支 ⇒ 混合源 "eastmoney+tencent" 都不命中、徽章停在过期文案）。
+   *   ⚠ 三种"降级"必须分开说：`state.source==="tencent"` 只来自 JSONP（真无资金流）；`/api/ulist` 的
+   *   腾讯降级发生在外层 "eastmoney" **内部**，补进来的资金流**分两种**（新浪 `sina` / 付费 API `ashareapi`）
+   *   ⇒ 由 `fm` 那几支按**实际只数**说明。混成一句就会写错。 */
   const fm = flowMixNote();
+  /* 降级那一支按**实际是哪几种口径**分开报 —— 只说"新浪"会漏报付费补进来的那些（2026-10-08）。 */
+  const fmText = (fm.ashareapi ? fm.ashareapi + " 只付费 API 口径" : "") + (fm.ashareapi && fm.sina ? " + " : "") + (fm.sina ? fm.sina + " 只新浪口径" : "");
   if (state.source === "eastmoney" && !fm.n) { src.textContent = "数据源：东方财富（行情+资金流）"; src.className = "badge ok"; }
-  else if (state.source === "eastmoney") { src.textContent = "数据源：东方财富 + 降级（" + fm.n + " 只资金流为新浪口径）"; src.className = "badge warn"; }
-  else if (state.source === "eastmoney+tencent") { src.textContent = "数据源：东财为主 + 腾讯降级 " + (state.fallbackCount || 0) + " 只（资金流口径混合）"; src.className = "badge warn"; }
+  else if (state.source === "eastmoney") { src.textContent = "数据源：东方财富 + 降级（" + fmText + "）"; src.className = "badge warn"; }
+  else if (state.source === "eastmoney+tencent") { src.textContent = "数据源：东财为主 + 腾讯降级 " + (state.fallbackCount || 0) + " 只" + (fmText ? "（" + fmText + "）" : "（资金流口径混合）"); src.className = "badge warn"; }
   else if (state.source === "tencent") { src.textContent = "数据源：腾讯行情（无资金流数据）"; src.className = "badge warn"; }
   if (state.lastOk) document.getElementById("lastUpdate").textContent = new Date(state.lastOk).toLocaleTimeString("zh-CN", {hour12:false});
   // 大盘状态灯 + 数据新鲜度
@@ -869,19 +870,18 @@ function render() {
 }
 
 /* ========== 资金流口径提示 ==========
- * 为什么需要：主力净流入这一列在**降级路径**下会混入新浪口径（尺度约为东财的 1.6 倍），
- * 同一列不可跨股票比较。以前页面完全不区分，只有抽样对照才能发现
- * （实测踩过，见 资金流口径核查.md §二）。
- * n 优先数**当前这一份 map**（实盘真相），其次用快照元数据 state.flowSources。 */
+ * 降级路径下这一列会混入**非东财**口径，同一列不可跨股票比较（以前完全不区分，见 资金流口径核查.md §二）。
+ * ★ 2026-10-08 从「只认新浪」扩成**三态**：新浪（`netamount`，|主力占比| 8.34 vs 5.23）与付费 A股数据
+ *   API（`main_net`，与东财差约 2%，只补新浪没回来的）**可比性不同**，不能合成一句。n 优先数 map，其次用元数据。 */
 function flowMixNote() {
-  let n = 0;
-  try {
-    const m = state.map || {};
-    Object.keys(m).forEach(k => { if (m[k] && m[k].flowSrc === "sina") n++; });
-  } catch (e) { n = 0; }
-  if (!n && state.flowSources && state.flowSources.sina) n = state.flowSources.sina;
-  return { n: n, note: n
-    ? "（其中 " + n + " 只为**新浪**口径，与东财不可比：|主力占比| 中位 8.34% vs 5.23%）" : "" };
+  const cnt = { sina: 0, ashareapi: 0 };
+  try { Object.keys(state.map || {}).forEach(k => { const s = (state.map[k] || {}).flowSrc; if (s === "sina" || s === "ashareapi") cnt[s]++; }); } catch (e) { }
+  /* 兜底走快照元数据；⚠ 它**历史上只有 sina 那一档**（付费源 2026-10-08 才接）⇒ 拿不到就当 0，绝不猜。 */
+  const fs0 = state.flowSources || {};
+  if (!cnt.sina && !cnt.ashareapi) { cnt.sina = fs0.sina || 0; cnt.ashareapi = fs0.ashareapi || 0; }
+  const n = cnt.sina + cnt.ashareapi;             /* `fm.n` 仍 = 非东财总数（兼容既有消费方） */
+  return { n: n, sina: cnt.sina, ashareapi: cnt.ashareapi, note: n
+    ? "（其中 " + n + " 只为**非东财**口径，与东财不可比：新浪 8.34% vs 5.23%；付费 API 差约 2%）" : "" };
 }
 
 function renderChips() {

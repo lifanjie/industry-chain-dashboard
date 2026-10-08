@@ -122,9 +122,9 @@ function fetchKlineEM(code, beg) {
   }, 2);
 }
 
-/* 市场前缀：北证（920xxx / 8xxxxx / 4xxxxx）必须用 bj；原先一律 sz ⇒ 北证静默抓不到。
- * 实测 920961：sz 前缀空、bj 前缀正常返回。 */
-const mktOf = c => String(c).startsWith("6") ? "sh" : /^([48]\d{5}|920)/.test(String(c)) ? "bj" : "sz";
+/* 市场前缀（含北证）的唯一实现：`src/shared/market_of.js`（原 6 处拷贝已漂移，2026-10-08 收敛）。
+ * 北证实测：920961 用 sz 前缀空、bj 前缀正常返回。 */
+const mktOf = require("../shared/market_of.js").prefixOf;
 
 /* ---------- 4. 源② 腾讯日K（前复权，含换手率/成交额） ---------- */
 // 返回数组元素: [日期, 开, 收, 高, 低, 量(手), {}, 换手率%, 成交额(万), ...]  —— 顺序与旧 fqkline 一致

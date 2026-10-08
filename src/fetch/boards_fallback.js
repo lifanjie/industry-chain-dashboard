@@ -46,15 +46,20 @@ function txBoardRow(x) {
   return b;
 }
 
-/** 板块列表**逐列表**合并（纯函数）：东财优先，空的那一半才用腾讯；返回每半边的实际来源 */
-function mergeBoards(em, tx) {
-  const e = em || {}, t = tx || {};
-  const pick = (a, b) => (a && a.length) ? { list: a, src: "eastmoney" } : ((b && b.length) ? { list: b, src: "tencent" } : { list: [], src: null });
-  const ind = pick(e.industry, t.industry), con = pick(e.concept, t.concept);
+/** 板块列表**逐列表**合并（纯函数）：按 `SRC_ORDER` 依次补空的那一半；返回每半边的实际来源。
+ *  ★ 第三源（`ash`）只参与**行业**：ashareapi `/v1/sector` 只有行业榜、没有概念表
+ *    ⇒ 概念那半**永远**不会因它改变（否则就是拿行业冒充概念）。
+ *  ⚠ 混合来源标签按 `SRC_ORDER` 拼，不按"哪一半先取到"（否则同一来源会出现两种串，
+ *    界面文案与既有断言都认不过来 —— 实测改三源时正是这么红的）。 */
+const SRC_ORDER = ["eastmoney", "tencent", "ashareapi"];
+function mergeBoards(em, tx, ash) {
+  const e = em || {}, t = tx || {}, a = ash || {};
+  const pick = (a1, b1, c1) => (a1 && a1.length) ? { list: a1, src: "eastmoney" }
+    : ((b1 && b1.length) ? { list: b1, src: "tencent" }
+      : ((c1 && c1.length) ? { list: c1, src: "ashareapi" } : { list: [], src: null }));
+  const ind = pick(e.industry, t.industry, a.industry), con = pick(e.concept, t.concept, null);
   const srcs = [ind.src, con.src].filter(Boolean);
-  const src = !srcs.length ? null
-    : (srcs.every(s => s === "eastmoney") ? "eastmoney"
-      : (srcs.every(s => s === "tencent") ? "tencent" : "eastmoney+tencent"));
+  const src = !srcs.length ? null : (srcs.every(s => s === srcs[0]) ? srcs[0] : SRC_ORDER.filter(s => srcs.indexOf(s) >= 0).join("+"));
   return { industry: ind.list, concept: con.list, src: src, srcs: { industry: ind.src, concept: con.src } };
 }
 

@@ -31,6 +31,8 @@ async function loadEastmoney() {
   try { return parseDiff(await fetchJson(url)); }
   catch (e) { return parseDiff(await fetchJson("/api/ulist?secids=" + secids)); }
 }
+/* ★ P3：**「这一轮行情从哪儿取」的唯一实现搬到了 `quote_source.js`**（桌面/手机共用，
+ *   那边有完整来历）。本文件保持"取数与解析"这一层的既有语义不变。 */
 function parseDiff(j){
   const diff = j && j.data && j.data.diff;
   if (!Array.isArray(diff)) throw new Error("数据为空");

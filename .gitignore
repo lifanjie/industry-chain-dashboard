@@ -17,7 +17,12 @@ archive/dev-out/
 /_*.log
 
 # ---- 依赖与构建产物 ----
+# ⚠ `package-lock.json` 也忽略：本仓**零 npm 依赖**是刻意的设计（`tools/pack_deploy.js` 只按清单打包、
+#   不含 node_modules），所以 lockfile 不是"该进仓的配置"。而它**会被门禁当成根目录残留文件**
+#   （`constraints.js` 的 `root-files` 数根目录文件：11 → 12 即违例）—— 2026-10-08 装可选依赖
+#   `ashareapi`（A股数据 API 适配层的可选 SDK）时实测踩到。忽略它 ⇒ 以后 `npm install` 不再弄脏起点。
 node_modules/
+package-lock.json
 dist/
 dashboard-deploy*.zip
 *.zip.sha256

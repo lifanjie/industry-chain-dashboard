@@ -41,8 +41,8 @@ sec("N0 · 夹具前提：既有回归套件（N262/N267）造「老产物」时
  * 所以守卫放这里，`test_loop_calendar.js` 只 require 结果（不自己算第二份日历）。
  * 判据：`lastClose` 判得出、锚点在它之后、且**早于真钟**（否则夹具会造「未来」的产物）。 */
 const LC = CF.lastClose(Date.now());
-const FIX_NOW = (LC == null) ? Date.now() : LC + 20 * 3600000;
-chk("★ N0：`lastClose` 判得出；`FIX_NOW = lastClose + 20h` 既**晚于**它、又**早于**真钟（夹具的两条硬前提）",
+const FIX_NOW = (LC == null) ? (Date.now() - 2 * 3600000) : Math.max(LC + 5 * 60000, Date.now() - 2 * 3600000);
+chk("★ N0：`lastClose` 判得出；`FIX_NOW`（过了收盘、又落在真钟之前 2 小时）既**晚于**它、又**早于**真钟（夹具的两条硬前提）",
   LC != null && FIX_NOW > LC && FIX_NOW < Date.now(),
   "lastClose=" + (LC && new Date(LC).toISOString()) + " · fixNow=" + new Date(FIX_NOW).toISOString() + " · realNow=" + new Date().toISOString());
 chk("★ N0 负向（守卫不许空转）：「最后一个已收盘交易日之后写的」**不等于**新鲜 —— 交易日里写的老产物照样过期（这正是被打红两次的那条错口径）",

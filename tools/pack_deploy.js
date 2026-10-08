@@ -265,6 +265,38 @@ const BACKEND = [
   /* 板块资金流的**第二源**（腾讯板块排行；东财 push2 被限流时兜底）。
    * 少它 ⇒ fetch_sectors 直接 MODULE_NOT_FOUND（收盘链的 sectors 步骤起不来）。 */
   "src/fetch/boards_fallback.js",
+  /* ★ A股数据 API（ashareapi，官方 Node SDK）的**唯一对接实现** + 板块**第三源**的解析层。
+   *   必须随包：`fetch_sectors.js` **顶层** require 它们 ⇒ 少一个收盘链的 sectors 步骤直接 MODULE_NOT_FOUND。
+   *   ⚠ 它们只 require 官方 SDK（**可选依赖**）：生产包里**没有** node_modules ⇒ `available()` 返回 false、
+   *     板块链自动只用前两个源（**明确降级**，不是报错）。要让生产真用上第三源，必须让部署面带上
+   *     node_modules（或后续按 REST 契约自行取数）—— 这件事**不改这两个文件**。 */
+  "src/fetch/ashare_source.js", "src/fetch/boards_ashare.js",
+  /* ★ 2026-10-08：`/api/ulist` 降级路径里资金流的**付费第二兜底源**（只补缺口）。
+   *   必须随包：`server.js` 会顶层 require 它。 */
+  "src/shared/ashare_flow.js",
+  /* ★ 2026-10-08：`mktOf`（代码→市场前缀）的**唯一实现**（原 6 处拷贝已漂移，见该文件抬头）。 */
+  "src/shared/market_of.js",
+  /* ★ 2026-10-08：`/api/ulist` 一行的**唯一**组装实现（腾讯那条路与付费那条路共用）。 */
+  "src/shared/ulist_row.js",
+  /* ★ 2026-10-08（P1）：付费 `/v1/quote` 批量取数（分块 + 到齐断言 + 单位换算）。 */
+  "src/fetch/ashare_quote.js",
+  /* ★ 2026-10-08（P5）：付费**补 PE（TTM）**的日频任务（`node src/fetch/ashare_pe.js`）。 */
+  "src/fetch/ashare_pe.js",
+  /* ★ 2026-10-08（P2）：`/api/ulist` 的付费行情主源（付费打底 + 东财补资金流，默认关）。 */
+  "src/server/ulist_paid.js",
+  /* ★ 2026-10-08（P3b）：付费行情 → **快照行**（快照那条路仍建在东财上，这是它的付费主源）。 */
+  "src/server/snapshot_paid.js",
+  /* ★ 2026-10-08：`/api/ulist` 降级实现整块从 `server.js` 搬出（那边卡行数棘轮）。 */
+  "src/server/ulist_fallback.js",
+  /* ★ 2026-10-08（用户拍板"优先用付费 API"的**前置条件**）：把 A股数据 API 的官方 SDK **随包带上**。
+   *   为什么不这么做就是空话：`pack()` 只按清单拷贝、**不含 `node_modules`** ⇒ 部署包里没有 `ashareapi`
+   *   ⇒ `ashare_source.available()` 返回 false、第三源/付费端点在生产**永远不生效**（而且不报错）。
+   *   ⚠ 只登记**运行时真要的三件**（`main` 指向 `dist/index.cjs`，Node 解析包要看 `package.json`）：
+   *     实测三件合计 **32.6KB**、**`dependencies:{}` 零传递依赖** ⇒ 不引入第二层依赖树。
+   *   ⚠ 这三条走 BACKEND 而不是 DIRS：`DIRS` 有"缺目录即 problem"的判据（见 audit 第 3 条），
+   *     那样**没装 SDK 的机器就再也打不出包**；走 BACKEND 则是"缺文件进 missing 列表"，
+   *     语义正确（本包**就该**带它）且 `push()` 会按 `/` 自动建目录。 */
+  "node_modules/ashareapi/package.json", "node_modules/ashareapi/dist/index.cjs", "node_modules/ashareapi/dist/index.mjs",
   /* ★ 静态资源的 URL→文件 映射（工程化 P3）：server.js require 它，测试与打包器也用同一份 ——
    *   少它 server.js 起不来，且"白名单条目都有文件"的断言会退化成各自 glob 一遍。 */
   "static_paths.js", "data_root.js",
@@ -299,7 +331,7 @@ const FRONTEND = [
   /* P2 前端拆分：页面 <style> 外链成的样式表（URL 扁平：/dashboard.css 等，磁盘在 public/css/） */
   "public/css/dashboard.css", "public/css/mobile.css", "public/css/auth.css",
   /* C 阶段拆出的前端脚本（顺序与 HTML 里的 <script src> 一致） */
-  "public/js/ui_core.js", "public/js/news_feed_view.js", "public/js/sectors_view.js", "public/js/picks_side_view.js", "public/js/picks_intra_view.js", "public/js/auth_app.js", "public/js/mobile_app.js", "public/js/mobile_boot.js", "public/js/dashboard_app.js", "public/js/push_view.js", "public/js/dashboard_boot.js", "public/js/event_delegate.js", "public/js/pw_policy.js", "public/js/sort_registry.js", "public/js/market_data.js", "public/js/chart_view.js", "public/js/positions.js", "public/js/signals_view.js", "public/js/render_table.js",
+  "public/js/ui_core.js", "public/js/news_feed_view.js", "public/js/sectors_view.js", "public/js/picks_side_view.js", "public/js/picks_intra_view.js", "public/js/auth_app.js", "public/js/mobile_app.js", "public/js/mobile_boot.js", "public/js/dashboard_app.js", "public/js/push_view.js", "public/js/dashboard_boot.js", "public/js/event_delegate.js", "public/js/pw_policy.js", "public/js/sort_registry.js", "public/js/market_data.js", "public/js/quote_source.js", "public/js/chart_view.js", "public/js/positions.js", "public/js/signals_view.js", "public/js/render_table.js",
   /* 期货看板渲染（自包含：自带挂载/弹窗/刷新） */
   "public/js/futures_view.js",
   /* 选股连榜面板渲染（同上；并给主表名称列提供连榜徽章） */
@@ -346,6 +378,9 @@ const DATA = [
   "data/fin_data.js", "data/h1_data.js", "data/character_data.js",
   "data/daily_bars.js", "data/events_data.js", "src/core/alerts_core.js", "src/core/signals_core.js",
   "src/core/snapshot_health.js", "data/sectors_data.js",
+  /* ★ 板块来源文案（腾讯降级源 / ashareapi 第三源的点名）：`snapshot_health.js` 双端加载时要用它，
+   *   浏览器侧也 `<script src="boards_src_note.js">` ⇒ 与 snapshot_health 同类，归 DATA（共享逻辑不归 FRONTEND）。 */
+  "src/core/boards_src_note.js",
   /* 筹码快照（首屏按需加载的「获利盘%」列数据源）。cyq_trend.js 体积更大且只在
    * 打开筹码面板/个股详情时才用 → 归入 RUNTIME_OPTIONAL，不随包也能在收盘后自动生成。 */
   "data/cyq_data.js"
@@ -416,6 +451,12 @@ const DYNAMIC_REQUIRES = [
   { file: "src/core/cross_core.js", expr: "require(path.resolve(process.env.CROSS_FUT_FETCH))", target: null, why: "离线测试注入" },
   { file: "src/core/backtest_core.js", expr: 'require(path.join(__dirname, "quality.js"))', target: "src/core/quality.js", why: "人工维护的评分代码" },
   { file: "src/core/backtest_core.js", expr: "require(path.resolve(process.env.BACKTEST_PICKS))", target: null, why: "离线测试注入" },
+  /* ★ A股数据 API 官方 SDK 的**可选**装载：`require.resolve(name, {paths:[仓库根]})` 解析的是
+   *   `node_modules/ashareapi`（**第三方包，不是本仓文件**）⇒ 这里**必然**没有固定 target。
+   *   `try/catch` 兜住"没装"这一正常态（见 `ashare_source.js` 抬头：装了就用、没装就明确降级）。
+   *   ⚠ 部署包**不含** node_modules ⇒ 生产上这条通道默认关闭、板块链照走前两个源；要让生产真启用，
+   *     必须让部署面带上 node_modules（改的是部署，不是这个文件）。 */
+  { file: "src/fetch/ashare_source.js", expr: 'require.resolve(SDK_NAME, { paths: [path.join(__dirname, "..", "..")] })', target: null, why: "可选依赖：官方 SDK 只在装了 node_modules 的机器上生效（无固定仓库内目标）" },
   /* 三、`tools/news_agent.js`（★ 目标 2 的 agent 交接带）：它用 `path.join(ROOT, …)` 拼路径，
    *   静态闭包同样看不见 —— 四处逐个登记，免得"服务器上 agent 一跑就 MODULE_NOT_FOUND"。 */
   { file: "tools/news_agent.js", expr: 'require(path.join(ROOT, "data_root.js"))', target: "data_root.js", why: "数据根（`DATA`）—— 与 server.js 同一份真相源" },
@@ -488,7 +529,9 @@ const NEVER = ["users.json", "sessions.json", "positions.json", "memo.json", "al
    * `news_agent_cmd.txt` 是那台机器自己的开关命令（都可能带机器相关路径 ⇒ 都不进包）。 */
   "news_agent_state.json", "news_agent_runs.json", "news_agent_cmd.txt"];
 
-const NODE_MODULES_HINT = "依赖：零 npm 依赖（只用 Node 内置模块：http/https/crypto/zlib/fs/vm/path）";
+/* ★ 2026-10-08：这句原先写"零 npm 依赖"—— **本包已带上 `node_modules/ashareapi`**（付费 A股数据 API 的
+ *   官方 SDK，可选但随包）⇒ 那句话失实。改成说清"**其余代码**零依赖"，免得读的人以为包里没有 `node_modules`。 */
+const NODE_MODULES_HINT = "依赖：本仓代码零 npm 依赖（只用 Node 内置 http/https/crypto/zlib/fs/vm/path）；**另随包带 `node_modules/ashareapi`**（三件 32.6KB，零传递依赖，可选数据源 SDK，缺了只降级不报错）";
 
 /* ---------- 完整性校验 ---------- */
 function audit() {

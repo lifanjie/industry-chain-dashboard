@@ -1449,3 +1449,51 @@ Standard 档要 5 天、Pro 档 2 天。
 **红线复核**：本次核查**零代码改动、零数据写入**（`git status --porcelain` 计数不变）；未更新任何门禁基线。
 
 ---
+
+## §六百六十 落地：A股数据 API（ashareapi）适配层 + 板块第三源（用户点名"标准版 ¥29.9、要能上生产"）（2026-10-08）
+
+**缘起**：上节（§六百五十四）只做**可行性核查**；本轮用户拍板 —— 用**官方 SDK**、**要能上生产**、首期范围=**板块源第三源 + 资金流交叉校验**，并选定**形态 A：可选适配层**（SDK 不在就明确降级，零依赖纪律不破）。起点 `4dbef3c`，开工时 `git status --porcelain` 为空。
+
+**一、实测把"能优化什么"重排了序（三条否掉了原本的直觉；判据都是真调 + 真统计）**
+
+- 补**资金流缺口**：**不值得** —— 存档 30 天 26535 行里 `mainFlow` 空 **16 行 = 0.06%**，全是停牌票（循环自己也判"不打上游"）。
+- `/v1/fund` 替**逐日资金流长历史**：**不能** —— 单只单日**聚合值**（`main_net_5d/10d/20d`），**没有逐日序列**。
+- `kline-full` 当**日线主源**：**不能** —— 末根 **2026-09-30**（当天 10-08）⇒ **落后 8 天**；独立日额度 200 次。
+- **可以用**：`/v1/sector` 全市场行业榜（124 个）· `/v1/chip` 筹码（获利盘/平均成本/集中度）。
+
+**二、429 不是一种东西：三档必须分开（本轮最贵的一条实测）**
+
+同一个 Key 实测到**结论相反的两档**：`escalation:"pow_required"`＋`pow:{challenge,difficulty:18}` ⇒ 解 PoW 实测 **616ms / 362605 次哈希**，带 `X-PoW` 重发 **429 → 200**；而 `escalation:"throttle"`（「已降配额」）⇒ **解谜也无效**，只能等次日或解绑。⇒ 适配层把三态（`ok`/`pow_failed`/`limited`）分开、各给"下一步做什么"，`--live` 自检退出码 0/3/2 也分档。
+
+**三、两个只有对**真 SDK** 才会暴露的坑（手写假件永远测不出来）**
+
+1. `health()` 返回**信封本体** `{ok:true, uptime_s, …}` —— **没有 `data`**。早先"信封 ⇒ 只看 `v.data`"把它判成 `notFound` ⇒ **自检把一次成功印成失败**。判据是 `ok`，不是"有没有 data"。
+2. `RateLimitError` **只带 `{status:429, name}`** —— 429 响应体里的 `pow`/`escalation` **被 SDK 丢掉了**，而它正是"该解谜还是该等次日"的唯一判据 ⇒ 适配层在 429 后**再读一次响应体**（直接 REST，**不扣次数**）。实测 `npm run ashare:live`：`health → ok`、`sector → limited`（正确报 throttle），退出码 **3**。
+
+**四、落地（行数 / 职责）**：`src/fetch/ashare_source.js` **609**＝唯一对接实现（可选 SDK 装载 · 预算闸 · 串行节流 · 429 三档 + PoW 分片解谜 · 信封归一）；`src/fetch/boards_ashare.js` **152**＝第三源解析（字段映射 · **资金流单位按量级分档并留证** · 认 array/structured/tables 三形态）；`src/core/boards_src_note.js` **51**＝降级源点名文案的唯一实现（`snapshot_health` 顶到长度棘轮 ⇒ 按本仓规矩拆分）；`scripts/ashare_check.js` **112**＝运维自检（**默认零网络**）；`test/test_ashare_source.js` **529**＝**全离线 123 项**（注入 client/fetch）。
+接线：`mergeBoards` 扩成**三源**（东财 → 腾讯 → ashareapi，**顺序是口径决定、不按条数挑** —— 挑多的=静默换口径）；`snapshot_health` 对含 ashareapi 的 `boardsSrc` 出 warn（**该源只有行业、没有概念**）。生产面：`pack_deploy` 两件进 BACKEND、文案模块进 DATA，动态 `require.resolve` 进 `DYNAMIC_REQUIRES`（target=null，**第三方包不在仓库里**）；`sw.js` CACHE v125→**v126**。
+
+**五、门禁（实跑）与中途红过的 4 次真违例**
+
+**本节新代码的判据全部实跑通过**：`node test/test_ashare_source.js` **123/123** · `test_sectors_verify` 60 · `test_sina_flow` 28 · `test_dashboard` **547** · `test_constraints` 115 · `lint`（6 条）· `pack_deploy --check` · `check_requires` · `structure_audit` · `acceptance` **16/16** · `test_picks.js --fast` **292**。⚠ **`npm run check` 整条链仍红**，但**不是本节的代码**：它断在 `test_loop_calendar.js`（`&&` 链，见 §六 —— 已 stash 全树实测复现于干净起点）。红过并已修：① 来源标签顺序写成按"哪半先取到" ⇒ 既有断言抓到 `tencent+eastmoney`（改成 `SRC_ORDER` 固定顺序）；② 长度棘轮（三个热点文件只许 +5，逐行压到 +5/+5/+3）；③ `structure_audit` 的"每个 src 模块都要有测试提到"（补 §15）；④ `test_constraints` 三条文档数字（`src` 模块 140→**143**、工作树 1088→**1101** 文件、requires 328/587→**333/593**）。③④ **都是门禁按设计抓到的真漂移**。⚠ 装 SDK 会在根目录生成 `package-lock.json` ⇒ `root-files` 门禁当即报"写 11、实测 12"，**已加进 `.gitignore`**（零 npm 依赖是刻意设计，lockfile 不是该进仓的配置）。
+
+**六、顺手定位：**夹具时钟**一族预存红（与本轮改动无关；已 stash 全树实测复现于干净起点）**
+
+- **共因**：`_loop_fixtures.FIX_NOW` 原写死「`lastClose` + 20h」⇒ 在收盘后不久跑就是**未来**的锚点。`test_loop_cal_fresh` 的 **N0 正是断言这个前提**并当场红了（`realNow < fixNow`）。**已修**：锚点改取**两个下限的较大者**（过收盘 +5 分钟 且 真钟前 2 小时）⇒ 几点跑都成立；`test_loop_cal_fresh`（14 项）与 `test_loop_cleanup` 转绿，其余无回归。
+- **仍未解**：`test_loop_calendar`（N267/N262）· `test_badge_clock`（N312/N316）· `test_data_state_counts`（重跑前者，跟着崩）。⚠ 这三条**不是同一个 bug**，别再按一个改：N267 那条经实测**在原理上不可满足** —— `lagging` 要求"跨过一个**已收盘**交易日"，而 `pendingWindow` 要求"本地 < 15:05"；锚点当日实测 10:00 ⇒ `lagging=[]`（无已收盘日），16:00 ⇒ `pending=false`（窗口已开）⇒ **两者不可兼得**。`test_badge_clock` 的 N312/N316 是另一件（"次日"口径下 `lsPool` 568 vs 569）。两者都要**重设夹具语义**，属独立一轮，且 `test_loop_calendar` 正卡 800 行硬上限（先拆分再改）。
+- **⚠ 连带一个硬耦合**：`scripts/assert_counts.js --update` **拒绝在有套件没跑通时记录** ⇒ 只要这三条红着，**新套件就进不了运行期项数棘轮的基线**（本轮 `test_ashare_source` 123 项与 `test_loop_cal_fresh` 14 项都卡在这里，被判"未入基线"）。⇒ 要么先把这三条修掉，要么它就一直红。
+- **`docs/deploy.md` 已补**「三、可选增强 → A股数据 API（ashareapi）」：生产启用三步（`npm install ashareapi` / `Environment=ASHAREAPI_KEY=…` / `node scripts/ashare_check.js --live`）、429 两档、日预算闸与全部可调项。
+
+**七、还剩什么（下轮/待人工）**
+
+1. **付费端点曾被 `throttle` 挡着（429）** —— ⚠ **但这不是"必须换专用 Key"**（我早先判断不准，已更正）：实测**额度远没用尽**（`total_calls 41/100000`、`daily_quota:null`）、标准版 **120 次/分 · 10 IP · 不设单日上限**。真正触发的是一层**文档未列的防共享风控**：同一 Key 被**多条路同时调**（MCP 插件 + 直连 SDK + 自检 CLI）⇒ 被判成多设备。**次日自动恢复**；生产要守的只是「**一个 Key 同一时刻只有一个消费方**」。⚠ **`node_modules` 已随包**（见 §六百六十一 A）⇒ 该条已不成立。
+2. 资金流交叉校验**未做**：0.06% 缺口 ＋ 两端口径不同（东财 f62 vs `main_net`：sh600667 −236,274,089 vs −241,308,597）⇒ 它是"**异源交叉核对**"而非"补数"，判据要另定。
+
+---
+
+## §六百六十一 付费 API 三条落地：SDK 随包（完成）· 板块提升主源（实测否决）· 逐只资金流补缺口（完成）（2026-10-08）
+用户拍板「优先用付费 API」，做 A/B/C 三件。**A 完成**：SDK 随包（判据 `pack_deploy --check` + 真包解压后 `available().ok === true`）—— 前置条件，原先包不含 `node_modules` ⇒ 付费源在生产永远不生效且不报错。**B 实测否决**：生产 `matchChains` 实测**现状 33/33 条链全匹配、付费只有 21/33**（付费是 124 个申万二级、只有行业没有概念）⇒ 提升会静默弄坏 12 条链 ⇒ 维持兜底层。**C 完成**：`src/shared/ashare_flow.js`（只补缺口 / 上限 40 封顶 200）+ 把 `/api/ulist` 降级整块从 `server.js` 拆到 `src/server/ulist_fallback.js`（依赖全注入）⇒ `server.js` **1269 → 1234 行（−35）**，腾出空间而**没有抬棘轮**。**修掉三个真缺陷**：① SDK 调 `/v1/sector` **只回 Markdown**（`structured`/`tables` 被丢）⇒ 原解析器**静默返回空**；② `mainNetInflow` 不能按单行量级分档（41 行判"亿元"、82 行判"万元"）⇒ 改整表判一次；③ `mktOf`（代码→市场前缀）原**拷 6 份**、`history_backfill.js` 那 2 处**漏北交所**（`4/8`/`920`）⇒ 腾讯日K 与新浪资金流对北交所静默取空，已收归 `src/shared/market_of.js`。**追补（同日）**：口径徽章扩成**三态**（付费那几只以前不被任何文案点名）—— `flowMixNote()` 同数 `sina`/`ashareapi`，降级徽章按**实际只数**分报，逐行角标 `†` 付费 / `*` 新浪，`mobile_app.js` 同口径；**壳 v126 → v127**。判据：`test_ulist_fallback` **39** · `test_ashare_source` 160 · `test_sina_flow` **29** · `test_ai` **88** · `test_dashboard` 547 · 全门绿。
+---
+## §六百六十二 付费源替换方案落档 + P1 落地（付费行情批量取数，纯新增）（2026-10-08）
+用户要求「用付费源作主力，给一个全面替换的方案」，拍板四点：**付费 5 分钟基准 + 腾讯 15 秒增量** · 愿意重做链与板块映射 · 资金流改用付费 1/5/10/20 日聚合 · **P1→P4 分阶段**。**方案落档** `docs/付费源替换方案.md`（数字全实测）：能力矩阵逐项点名能换/不能换 —— **主力净流入的线级序列、个股事件、财务三表、两融、概念板块与成分、全球行情这六项付费源没有** ⇒ 准确说法是**换行情/估值/板块/日K/筹码，留那六项**。**P1**（`ashare_quote.js`）：`/v1/quote` 批量。实测 ① `code` 接受**逗号多只**，300 只 8.4s/9000 行**一只不丢**，而**975 只一次塞只回 966（静默丢 9）** ⇒ 分块（300/封顶 400）+ **到齐断言**是正确性要求；② 与腾讯**逐字段对拍 4/4 一致**；③ `quote.volume` 是**股**（/100 手）、`amount` 是**元**，而 `/v1/snapshot` 的 `amount` 是**万元** ⇒ 抄错单位就是静默错数。`test_ashare_quote` **38 项**。**P2**（`ulist_paid.js`，默认关）：`/api/ulist` 付费主源。**切主源不许丢资金流** —— 付费没有 `f62` ⇒ 必须同取东财那一份合并（`priceSrc`/`flowSrc` 分开报）。**P3**：客户端原来「**直连东财** → 失败才回退 `/api/ulist`」⇒ 付费主源**只在浏览器打不通东财时才用得上**（不算主力）；改为服务端在 `/api/health` 报 `upstream.quotePrimary`、客户端据此**先问服务端**（唯一实现 `public/js/quote_source.js`，两页共用；`mobile.html` 补载 `market_data.js`；**壳 v127→v128**）。⚠ 客户端 15 秒轮询 ⇒ **资金流也必须缓存**，否则每 15 秒打一次东财、**恰好把"少打东财"做反**。真机：第 1 轮 **3981ms** vs 第 2 轮 **90ms**；默认关报 `eastmoney` ⇒ **零回归**。`test_ulist_paid` **50 项**。**P3b**（`snapshot_paid.js`）：核 `market_latest.json` 发现**快照那条路**（写 `market_latest.json` + 逐日存档）**完全建在东财上** —— 实测 `blocked=true`、`fallbackCount=975`、`carriedFlow=975` ⇒ 东财限流时**整库退回腾讯、资金流沿用旧日**。新增 `tryPrimary` 接线，不注入即老路径逐字不变。真机自证：`source=ashareapi`、付费价与对拍一致；⚠ **`pe=null`**（付费 quote 无 PE；逐只 `/v1/snapshot` 要 975 只 ≈19 分钟 ⇒ 属**日频离线**，不进 5 分钟快照）——这是快照相对东财的**唯一字段缺口**。`test_snapshot_paid` **25 项**。
+**P4**：把 P3b 的判据从「环境变量」改成「**有没有 Key**」（另一台没设变量的机器上快照照样被掐 ⇒ 主力源不该靠人记得再设一个）。⚠ **不能拿 `available().ok`（SDK 在不在）当门** —— 实测**清空 Key 后 SDK 走免费档照回 3 行真数据、耗时 4238ms** ⇒ 拿它当门会让**所有离线套件**变联网 + 慢 4 秒。改判据为 `hasKey()`（只读环境变量）后：没 Key **0ms 返回 0、零请求**，有 Key 自动启用。**全库 975 只真机**：`source=ashareapi`、974 只有价、**20.6s**、付费 5 次。同轮抓到**两个真缺陷**：① `source` 原写成"有 1 只走腾讯就标 `eastmoney+tencent`" ⇒ **把 974 只付费行情谎报成东财**（同类坑第 4 次），现按主源写；② 东财被掐时对**已有行的代码**也重试三轮再交腾讯，**53.9s → 20.6s**。**P5**（板块**实测否决** + PE 口径钉死）：付费 `/v1/sector` 实测 **124 条申万二级、零概念**；当前池 `industry 31 + concept 800` 已让 `matchChains` **33/33 全匹配** ⇒ 把 124 条**只补不换**并进去：覆盖率增益 **0**，却有 **9 条已有匹配被改**（最刺眼 `consume`「白酒概念」→「**非白酒**」）—— 根因是 `matchChains` 取**最长公共子串**、而链按概念组织 ⇒ **概念池比行业池更有用，补行业是负收益** ⇒ **付费板块不接**（量过才决定不做，判据可复跑）。**PE 缺口**：付费 quote **只有 9 个字段、没有 PE**，而生产快照 `pe` **975/975 全有**（腾讯 `f[39]`）⇒ 换主源会**静默丢掉整列**；`/v1/snapshot`（逐只 0.6–1.5s）同时给三个 PE，**13/13 对拍全部 = `pe_ttm`**（另两列 **0/13**；`pe_dynamic` 最大偏差 **2409%**，601212 上把 **−90 变成 +257**、**符号颠倒**）⇒ 字段钉成 `PE_SEMANTICS="pe_ttm"` 并留反例。**P6**（**改对 PE 列名** + **补 PE 日频任务**）：① 列头原写「PE(动)」而实际是 **TTM** —— 三处都错（`dashboard_app.js` 列名、`render_table.js` 单元格、`mobile_app.js` 更多指标；它把腾讯 `f[39]` 映射成键名 `f9` 是历史遗留）。**只改名不换数** ⇒ 列头 `PE(TTM)` + tooltip 写清来历与反例；**壳 v128→v129**。② 新增 `src/fetch/ashare_pe.js`：日频离线补 PE，**只认 `pe_ttm`**（`collect` 把"`pe_dynamic ≠ pe_ttm` 的只数"当守卫报出来 —— 恒等于成功只数，某天变 0 就是上游换字段）；**失败保留旧值、一只都没取到不写文件、原子写**；没配 Key 退 2 并说明。快照侧 `loadPeMap` 自动读数据根的 `pe_ttm.json` ⇒ **跑完不用重启**。⚠ 逐只 0.6–1.5s、975 只 ⇒ **20–40 分钟**，故**绝不塞进 5 分钟快照回路**。`test_snapshot_paid` **37 项** · `test_ashare_pe` **26 项**。判据全绿：`lint`(6) · `constraints` · `acceptance` 16/16 · `check_requires` · `structure_audit` · `pack_deploy --check` · `frontend_register --check`。**P7**（**定时任务**）：`ashare_pe` 重构出程序化入口 `refresh()`（CLI 只是它的壳），**幂等靠两个守卫** —— ① 非交易日跳过（省 975 次额度）② 缓存 `date == 今天` 就跳过（故敢开 `Persistent=true`）；新增 `deploy/dsh-pe.service` + `dsh-pe.timer`（**照 `dsh-picks` 同一范式**，定 **17:30** 错开 15:05–15:59 的收盘窗口；`TimeoutStartSec=3600`；**故意不带 `--force`**，与 picks 必须带 `--refetch` 相反）。⚠ **写这个守卫时自己踩了一个真缺陷**：`trading_days.dayStateOf()` 返回的是**对象** `{state:"trading"|"weekend"|…}`、**不是布尔**，我写成 `=== true` ⇒ **恒为假**、任务会**每天"跳过"且退出码 0、日志还写着"不是交易日"看着挺合理**（静默永不执行）。已改成只认 `.state === "trading"`，并把"它是对象不是布尔"这个前提也**钉进负向用例**（`2/5` 两条）。`test_ashare_pe` **43 项**（含 systemd 单元的**反向**断言：只查生效行、不扫注释 —— 注释里**必须**留着 `--force` 逃生门说明）。⚠ 另有两套**先于本会话就红**的套件（`test_loop_calendar` / `test_badge_clock`，已用 `git stash` 在**干净树**上复现 ⇒ 与本轮无关）。

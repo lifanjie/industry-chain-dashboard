@@ -381,24 +381,24 @@ section("8c. 资金流口径（逐行标记 / 分布 / 展示加注）");
     /row\.mainFlowSrc\s*=\s*"sina"/.test(sc2) && /if \(row\.mainFlow != null\) row\.mainFlowSrc/.test(sc2));
   chk("fetchAll 把分布写进快照（out.flowSources）", /out\.flowSources\s*=\s*flowSourceCounts\(/.test(sc2));
 
-  /* /api/ulist 降级：makeDiffEntry 给行标 flowSrc="sina" —— 页面据此逐行加星 */
+  /* `makeDiffEntry` 标 flowSrc（页面逐行加星）；★ 行组装已收归 `src/shared/ulist_row.js`（两条路共用）。 */
   const svSrc = fs.readFileSync(path.join(DIR, "server.js"), "utf8");
-  chk("★ server.js makeDiffEntry 标 flowSrc='sina'（f62 来自新浪）",
-    /f62:\s*f62,\s*f184:\s*f184,\s*f66:\s*f66,\s*\n\s*flowSrc:\s*f62 != null \? "sina" : null/.test(svSrc));
+  const rowSrc = fs.readFileSync(path.join(DIR, "src", "shared", "ulist_row.js"), "utf8");
+  chk("★ makeDiffEntry 默认 sina、可覆盖成 ashareapi；server.js 已改为薄调用", /flowSrc:\s*f62 != null \? \(src \|\| "sina"\) : null/.test(rowSrc) && /ULIST_FALLBACK\.serve\(res,\s*secids/.test(svSrc));
   chk("/api/health 的 snapshot 透出 flowSources", /flowSources:\s*j\.flowSources/.test(svSrc));
-
   /* 展示层：口径提示函数 + 逐行标记 + 徽章三态 */
   const rt = fs.readFileSync(PUB("render_table.js"), "utf8");
   chk("★ 桌面端有 flowMixNote（口径混合提示）", /function flowMixNote\(/.test(rt) && /新浪/.test(rt));
   chk("★ 逐行标记：主力净流入单元格带口径 tooltip 与新浪角标", /flowTip/.test(rt) && /新浪口径，与东财不可比/.test(rt));
   chk("★ 徽章覆盖 eastmoney+tencent（此前只写两支 → 混合源时文案不变/过期）",
     /eastmoney\+tencent/.test(rt) && /资金流口径混合/.test(rt));
-  /* ⚠ 两种"腾讯"必须分开说：source==="tencent" 只来自 JSONP（真无资金流）；
-   *   /api/ulist 的腾讯降级发生在外层 source==="eastmoney" 内部、且资金流来自新浪。 */
-  chk("★ JSONP 的 tencent 分支说「无资金流数据」（它确实没有）",
-    /state\.source === "tencent"\) \{ src\.textContent = "数据源：腾讯行情（无资金流数据）"/.test(rt));
-  chk("★ 新浪混合由 eastmoney+fm.n 那一支说明，而不是混淆进 tencent 分支",
-    /fm\.n\} 只资金流为新浪口径|" \+ fm\.n \+ " 只资金流为新浪口径/.test(rt));
+  /* ⚠ 三种"降级"必须分开说：source==="tencent" 只来自 JSONP（真无资金流）；
+   *   /api/ulist 的腾讯降级发生在外层 source==="eastmoney" 内部、且资金流分新浪与付费两种。 */
+  chk("★ JSONP 的 tencent 分支说「无资金流数据」；新浪/付费混合由 eastmoney 那一支说明",
+    /state\.source === "tencent"\) \{ src\.textContent = "数据源：腾讯行情（无资金流数据）"/.test(rt) && /fm\.ashareapi \+ " 只付费 API 口径"/.test(rt));
+  /* ★ 2026-10-08：口径徽章扩成**三态**（付费源补进来的那几只以前不被任何文案点名）。 */
+  chk("★ flowMixNote 数 sina 与 ashareapi；徽章按**实际只数**分报、逐行带 `†` 角标",
+    /=== "sina" \|\| s === "ashareapi"/.test(rt) && /只付费 API 口径/.test(rt) && /只新浪口径/.test(rt) && /付费 A股数据 API/.test(rt) && /†<\/sup>/.test(rt));
 
   /* ★ P2 #9：手机页的内联 `<script>` 已外链化 ⇒ 查脚本内容要用"页面 + 它加载的脚本"。 */
   const mb = require("./_frontend_source.js").MOBILE_SRC();

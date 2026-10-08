@@ -205,7 +205,7 @@ const BASE_COLS = [
   { k: "price", l: "现价" }, { k: "chg", l: "涨跌幅" }, { k: "chgAmt", l: "涨跌额" },
   { k: "chg5", l: "5日涨幅", trend: true }, { k: "chg20", l: "20日涨幅", trend: true }, { k: "chg60", l: "60日涨幅", trend: true }, { k: "rsi", l: "RSI(14)", trend: true }, { k: "trend", l: "趋势", trend: true },
   { k: "open", l: "今开" }, { k: "high", l: "最高" }, { k: "low", l: "最低" }, { k: "amount", l: "成交额(亿)" },
-  { k: "turnover", l: "换手率" }, { k: "pe", l: "PE(动)" },
+  { k: "turnover", l: "换手率" }, { k: "pe", l: "PE(TTM)", tip: "**市盈率 TTM**（滚动最近 12 个月）—— 不是「动态市盈率」。\n口径来历（2026-10-08 实测，判据留在 `src/server/snapshot_paid.js` 抬头）：本列的值取自腾讯行情串 `f[39]`，把它与付费 A股数据 API 的 `/v1/snapshot` 三列逐只对拍，**13/13 全部等于 `pe_ttm`**（`pe_dynamic`/`pe_static` 一列都不等）。\n⚠ 原先表头写「PE(动)」是**错的**：`pe_dynamic` 实测相对 `pe_ttm` 最大偏 **2409%**，在个别股票上（如 601212）还会**把正负号颠倒**（本列 −90，dynamic +257）⇒ 两者不可混用，故改名而不是改数据（数字一个没动）。" },
   { k: "character", l: "股性60日", trend: true, tip: "股性评分（主口径 60 个交易日）= σ×3 + 平均振幅×1.5 + 平均换手×0.8 + 大涨(≥7%)×2 + 涨停×3。右上角标记：● 30/60/120 日三窗口都活跃（弹性持续）；◐ 两个窗口活跃；○ 仅单一窗口活跃（脉冲风险，可能是一波行情尾声）。鼠标悬停查看三窗口数值与明细。" },
   { k: "luYear", l: "近一年涨停", tip: "近一年（244 个交易日）**收盘涨停**次数：按该股自己的涨跌停幅度判（创业板/科创板 20%，其余 10%）—— 与选股记分卡第 5 项**同一个判定函数**（src/core/lu_year.js）。⚠ 数据来自 `character_fetch.js`（K 线版），**与「股性60日」同源、同刷新机制**（按需/手工跑；收盘链只补 hs/hd、会原样保留本列）⇒ 若很久没跑，本列停在上次抓取那天（生成时间见健康面板的「股性」项）。⚠ 与「股性60日」里的涨停计数**口径不同**（那是固定 9.5%、60 日）⇒ 不可直接比较。窗口不足（新股/停牌缺口）显示 —。本列是描述性读数：它进排序的权重很小（3/53），实测 IC 为负（见 docs/roadmap.md）。" },
   { k: "cyq", l: "获利盘%", trend: true, tip: "筹码获利比例 = 成本低于现价的筹码占比（本地按东财 CYQ 同构算法从「前复权日K + 换手率」递推，150 桶三角分布 + 逐日换手衰减）。角标：▲ 90% 成本集中度 <8%（成本高度集中）；▽ >25%（高度分散）。黄色数字 = 获利盘 ≥85%（上方几乎无套牢盘）或 ≤15%（深度套牢）。鼠标悬停看平均成本 / 90% 成本区间 / 筹码峰 / 20 日变化。⚠ 描述性指标，未经回测，不参与选股排序与预警。" },
@@ -582,9 +582,8 @@ async function refresh(forceUs) {
   if (refreshing) return;
   refreshing = true;
   try {
-    let map, source;
-    try { map = await loadEastmoney(); source = "eastmoney"; }
-    catch (e) { map = await loadTencent(); source = "tencent"; }
+    /* ★ P3：主源选择在 `market_data.js`（唯一实现，桌面/手机共用）。 */
+    const q = await loadQuotesBestEffort(); const map = q.map, source = q.source;
     state.map = map; state.source = source; state.lastOk = Date.now();
     render();
     loadUSQuotes(forceUs);      // 手动"立即刷新"时 forceUs=true → 汇率也强制刷新
@@ -1738,7 +1737,7 @@ function renderHealth(h) {
 async function loadHealth() {
   try {
     const j = (window.SnapHealth && SnapHealth.fetchHealth) ? await SnapHealth.fetchHealth("/api/health", 8000) : null;
-    if (j) renderHealth(j);
+    if (j) { const up = j.upstream || (j.snapshot && j.snapshot.upstream); if (up) setQuotePrimary(up.quotePrimary); renderHealth(j); }
     else if (window.SnapHealth) renderHealth({ serverOk: false });
   } catch (e) { /* 健康检查失败不影响看板主流程 */ }
 }

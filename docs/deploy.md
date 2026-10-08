@@ -528,6 +528,87 @@ firewall-cmd --permanent --add-port=8008/tcp && firewall-cmd --reload
 
 ## 三、可选增强
 
+### A股数据 API（ashareapi）—— 板块**兜底第三源** + 逐只资金流**只补缺口**（可选，缺了明确降级）
+
+`src/fetch/ashare_source.js` 是本仓对 [ashareapi](https://ashareapi.com) 的**唯一对接实现**：官方 Node SDK
+（`ashareapi`，**零运行时依赖**、Node ≥18）做成**可选依赖** —— 装了就用真数据，**没装就明确降级**
+（返回 `not_configured`，板块链照走原有的东财 → 腾讯两源），**绝不会因为新源不可用而拖垮看板**。
+用它的地方只有一处：板块列表的**第三源**（东财取不到 → 腾讯也没有行业列表 → 才轮到它）。
+
+**为什么原先默认是关的（2026-10-08 已改）**：`tools/pack_deploy.js` 只按清单打包，**不含 `node_modules`**
+⇒ 部署包解压出来的树上没有 `ashareapi`，于是**默认部署 = 源不生效**（"明确降级"，不是报错）。
+**2026-10-08 起已把 SDK 运行时三件（`package.json` + `dist/index.cjs` + `dist/index.mjs`，实测 32.6KB、零传递依赖）
+登记进打包清单** ⇒ **解压即自带**，服务器上**不再需要 `npm install`**（那是旧做法，留着也行）。判据：
+`node tools/pack_deploy.js --check` + 真包解压后 `require(...).available().ok === true`。
+
+**要用它，两步（Key + 自检）**：
+
+```bash
+# ① 给 Key —— 只从环境变量读，**绝不写进任何文件、不进日志**
+#    systemd: 在 unit 的 [Service] 段加一行（然后 systemctl daemon-reload && systemctl restart dsh-dashboard）
+Environment=ASHAREAPI_KEY=ct-你的KEY
+#    不用 systemd（deploy/run_dashboard.cmd / 手工起）时，在启动前 export：
+export ASHAREAPI_KEY=ct-你的KEY
+#    万一部署包是旧的、里面真没有 node_modules/ashareapi：才需要这一句
+cd /path/to/dashboard && npm install ashareapi
+
+# ② 自检（**默认零网络**：只报 SDK 在不在、Key 配没配、预算剩多少）
+node scripts/ashare_check.js
+node scripts/ashare_check.js --live      # 真打一次上游（退出码 0=正常 / 3=受限 / 2=不可用）
+
+# ③ 补市盈率（TTM）—— **日频离线任务**，跑一次给全库 975 只
+#    为什么必须单独跑：付费行情 `/v1/quote` **只有 9 个字段、没有 PE**，而生产快照的 pe 原本
+#    975/975 全有（腾讯 f[39]）⇒ 付费当主源后**不补就会整列变空**（静默回归）。
+#    ⚠ 只能取 `/v1/snapshot` 的 **`pe_ttm`**：逐只对拍 13/13 等于现有 pe；
+#      `pe_dynamic` 最高偏 **2409%** 且会**颠倒符号**（601212 实测：本机 −90 而 dynamic +257），拿它就是**静默换指标**。
+#    ⚠ 逐只、约 0.6–1.5s、975 只 ⇒ **20–40 分钟**、975 次调用（日预算 2000 够）。
+#      所以**绝不能塞进 5 分钟快照回路**。建议挂收盘后（cron / systemd timer）。
+node src/fetch/ashare_pe.js --dry-run     # 只看"要补多少只"，零请求
+node src/fetch/ashare_pe.js               # 真跑；写 <数据根>/pe_ttm.json（原子写、失败保留旧值）
+node src/fetch/ashare_pe.js --limit=20    # 小批试跑
+#    退出码：0 = 已更新（或"今天已补过"/"非交易日"跳过）/ 2 = 没配 Key / 1 = 出错（含"一只都没取到"⇒不写文件）
+#    ⚠ 快照会**自动读**这个文件（`snapshot_paid.loadPeMap`）⇒ 跑完无需重启服务。
+#    ⚠ 两个守卫让它**幂等**：① 非交易日直接跳过（省 975 次额度）② 缓存 date == 今天就跳过。
+#      所以重复触发无害，也就敢挂 `Persistent=true`；要强制全量重跑才加 `--force`。
+
+# ④ 挂成定时任务（**生产用这个**）—— 单元文件已在仓库里，照 `dsh-picks` 同一范式：
+sudo cp deploy/dsh-pe.service deploy/dsh-pe.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now dsh-pe.timer
+systemctl list-timers dsh-pe.timer        # 核对下次触发时间（应 17:30）
+journalctl -u dsh-pe.service -n 50 --no-pager   # 跑过之后看这一次的结果（journal 是唯一验证通道）
+
+#    为什么是 **17:30**：PE 要用当日收盘才算得准（必须晚于 15:00），而 15:05–15:59 是快照的
+#      「收盘后补一次」窗口、紧跟着还要跑收盘链 ⇒ 错峰，别在数据刚落地时抢上游与磁盘。
+#      17:30 到次日开盘之间都是安全窗。
+#    ⚠ **单元里不带 `--force`**（与 `dsh-picks.timer` 必须带 `--refetch` **相反**）：本任务靠上面
+#      那两个守卫幂等；带上 --force 会每天重取 975 只、白烧额度并覆盖旧值。
+#      这条由 `test/test_ashare_pe.js` §7b **反向断言**钉着（含"只查生效行、不扫注释"）。
+#    ⚠ Key 不写进单元：由 `/etc/systemd/system/dsh-dashboard.service.d/` 的 drop-in 注入
+#      `ASHAREAPI_KEY`（与常驻服务同一份来源）。**没配 Key 时本任务退 2 并说明**，不会假装成功。
+```
+
+> **⚠ 关于 Key 与限流（都是实测 + 官方文档核对，不是推测）**
+>
+> 1. **`ASHAREAPI_KEY` 与 `ASHARE_API_KEY` 都认**（后者是 SDK 自己的变量名）。**换了 Key 不用改代码**。
+> 2. **额度不是瓶颈，别误判**：标准版 = **120 次/分 · 10 个 IP · 不设单日上限** · 买断总量 **10 万次**
+>    （实测 `total_calls 41 / 100000`、`daily_quota: null`）。本模块默认日预算闸 **2000 次/日**，
+>    即用满也只有买断总量的 **2%/天**。⇒ **不需要"专用 Key"**，也不需要升档。
+>    ⚠ 唯一例外：**`kline-full` 有独立日额度 200 次**（实测 `heavy:{used,limit:200}`）—— 本集成**不用它**。
+> 3. **真正要守的纪律：一个 Key 不要同时被多个消费方调用。** 官方错误码页定义了三档 ——
+>    `401`（Key 无效/拼错/**已被禁用（转卖判定）**）· `403`（**本 Key 今日已用过 N 个不同 IP**，成因是
+>    "多人共用 / 换网络（热点、动态 IP、代理）"）· `429`（**每分钟**超频：体验 30 · 标准 120 · 专业 300）。
+>    此外还有一个**文档没列**的档：`escalation:"throttle"`「该 Key 今日设备数异常（疑似转卖，已降配额）——
+>    解一次 PoW 后仍限速」，**解 PoW 无效**，但**次日自动恢复**（不需要换 Key、不需要买新的）。
+>    实测踩红的情形：同一个 Key 被**三条路同时调**（ASHARE 的 MCP 插件 + 直连 SDK + 自检 CLI）⇒ 被判共享。
+>    ⇒ 生产上最省事的做法是**给生产单独一个 Key、交互那条用另一个**（10 个 IP 额度够）；只有一个 Key 时，
+>    保证同一时刻只有一个消费方在调即可。自检 CLI 会把 `pow_required` 与 `throttle` 两档**分开报**。
+> 4. **日预算闸**：默认 **2000 次/日**（`ASHARE_MAX_CALLS_PER_DAY` 可调；`0` = 关闭）。台账在
+>    `<数据根>/ashare_usage.json`；**台账读不出来时一律拒绝调用**（不把"读不出"当 0，否则上限静默失效）。
+>
+> 其余可调项：`ASHARE_GAP_MS`（两次调用最小间隔，默认 1200ms；限速档自动翻倍 —— 所有调用**串行 + 间隔**，
+> 因为限流是"越踩越狠"的）。**不装 SDK 时以上全部不生效**，页面会显示板块来源为东财/腾讯（含降级点名）。
+
 ### 域名 + HTTPS（已按阿里云 + 证书放 /etc/ssl 配好）
 
 仓库里的 `deploy/nginx-dashboard.conf` **已经启用 HTTPS**，不再是"HTTP 模板 + 注释掉的 443"。服务器上只需两步：

@@ -144,8 +144,13 @@ function injector(plan) {
   const serverRows = countOf("server.js", /sinaFlow\.rows\(/g);
   const snapRows = countOf("src/server/snapshot_core.js", /sinaFlow\.rows\(/g);
   const histUrl = countOf("src/server/history_backfill.js", /sinaFlow\.url\(/g);
-  chk("server.js 两处（/api/ulist 降级 + /api/sflow）都走共享实现", serverRows >= 2, "sinaFlow.rows( ×" + serverRows);
   chk("snapshot_core.fillFlowFromSina 走共享实现", snapRows >= 1, "sinaFlow.rows( ×" + snapRows);
+  /* ★ 2026-10-08：`/api/ulist` 降级那处整块搬进了 `src/server/ulist_fallback.js`（server.js 卡行数棘轮），
+   *   所以"两处"的靶子要**跨两个文件**数 —— 只数 server.js 会因为搬家而假红，而它想守的其实是
+   *   "这两条路都走共享实现"（不是"都必须写在 server.js 里"）。 */
+  const ulistRows = countOf("src/server/ulist_fallback.js", /sinaRows\(|sinaFlow\.rows\(/g);
+  chk("server.js 的 /api/sflow 走共享实现", serverRows >= 1, "server.js sinaFlow.rows( ×" + serverRows);
+  chk("★ /api/ulist 降级（现居 ulist_fallback.js）走共享实现", ulistRows >= 1, "ulist_fallback.js sinaRows( ×" + ulistRows);
   chk("history_backfill 的 URL 走共享实现", histUrl >= 1, "sinaFlow.url( ×" + histUrl);
   chk("消费方合计 ≥ 3（靶子数守卫：守卫不许空转）", serverRows + snapRows + histUrl >= 3,
     "合计 " + (serverRows + snapRows + histUrl) + " 处");

@@ -114,7 +114,9 @@ const ulistCooling = () => ulistBackoff.cooling();
 /* 市场前缀：北证（920xxx/8xxxxx/4xxxxx）必须用 bj。
  * 原先只判 startsWith("6")→sh、其余→sz，北证会被当成**深市**去请求 ⇒ 实时行情/资金流静默取不到。
  * 实测：腾讯 bj920961 日K 640 根、qt.gtimg.cn bj920961 有报价、新浪 MoneyFlow bj920961 有返回。 */
-const mktOf = c => String(c).startsWith("6") ? "sh" : /^([48]\d{5}|920)/.test(String(c)) ? "bj" : "sz";
+/* 市场前缀（含北证）的唯一实现：`src/shared/market_of.js`。原 6 处拷贝已漂移（history_backfill 漏北证），
+ * 2026-10-08 收敛；这里的 `mktOf` 只是本地别名，保持既有调用点不动。 */
+const mktOf = require("./src/shared/market_of.js").prefixOf;
 
 /* 腾讯日K兜底（fqkline，前复权，CORS开放） */
 function fetchKlineTencent(secid) {
@@ -297,69 +299,64 @@ function fetchUrl(url, headers, timeoutMs) {
 }
 
 /* ---------- /api/ulist 降级：腾讯行情(报价) + 新浪资金流(主力/超大单) ----------
- * ★ flowSrc 必须逐行标出来：这条路径的 f62/f184 来自**新浪** MoneyFlow，
- *   而 /api/ulist 对前端而言整体仍是 "eastmoney"（因为请求成功了）——
- *   于是页面会把新浪口径当成东财口径显示与比较。两者尺度不同
- *   （|mainPct| 中位 8.34 vs 5.23，约 1.6 倍），同一列不可比。
- *   详见 资金流口径核查.md §二。 */
-function makeDiffEntry(code, f, f62, f184, f66) {
-  if (!f) return { f12: code };
-  return {
-    f2: parseFloat(f[3]) || null, f3: parseFloat(f[32]) || null, f4: parseFloat(f[31]) || null,
-    f5: parseFloat(f[36]) || null, f6: (parseFloat(f[37]) || 0) * 10000 || null,
-    f8: parseFloat(f[38]) || null, f9: parseFloat(f[39]) || null,
-    f12: code, f15: parseFloat(f[33]) || null, f16: parseFloat(f[34]) || null,
-    f17: parseFloat(f[5]) || null, f18: parseFloat(f[4]) || null,
-    f20: (parseFloat(f[45]) || 0) * 1e8 || null, f21: (parseFloat(f[44]) || 0) * 1e8 || null,
-    f62: f62, f184: f184, f66: f66,
-    flowSrc: f62 != null ? "sina" : null
-  };
+ * ★ 整块实现已搬到 `src/server/ulist_fallback.js`（2026-10-08）：本文件卡行数棘轮而"付费资金流
+ *   只补缺口"要 +24 行 ⇒ 按仓规拆分。`flowSrc` 逐行标注的理由见那个文件的抬头注释。 */
+const ULIST_FALLBACK = require("./src/server/ulist_fallback.js");
+const MO = require("./src/shared/market_of.js");
+/* 东财 `ulist.np` 的字段串 —— **唯一一份**（付费主源的资金流请求与既有代理共用；原先内联的抄第二份必漂移）。 */
+const ULIST_EM_FIELDS = "f2,f3,f4,f5,f6,f7,f8,f9,f12,f14,f15,f16,f17,f18,f20,f21,f25,f62,f66,f69,f72,f75,f78,f81,f84,f87,f184";
+/* ★ 2026-10-08：付费资金流**只补缺口**用的惰性取数口。顶层**不能** require 可选 SDK（会成硬依赖）
+ *   ⇒ 装不上 / 没配 Key 时返回 null，调用方整体跳过这一层（保留新浪结果，不报错）。 */
+function ashareFundFetch() {
+  try {
+    const A = require("./src/fetch/ashare_source.js");
+    if (!A.available().ok) return null;
+    return (code) => A.api.fund(code);
+  } catch (e) { return null; }
+}
+/* ★ 2026-10-08（P2）：付费行情主源（默认关，见 `ulist_paid.enabled`）。同一纪律：顶层不 require 可选 SDK。 */
+const ULIST_PAID = require("./src/server/ulist_paid.js");
+function ashareQuoteFetch() {
+  try {
+    const A = require("./src/fetch/ashare_source.js");
+    if (!A.available().ok) return null;
+    return (codes) => A.api.quote(codes);
+  } catch (e) { return null; }
+}
+function ulistPaid(res, secids) {
+  ULIST_PAID.serve(res, secids, {
+    fetchPaidQuote: ashareQuoteFetch(),
+    codes: ULIST_FALLBACK.codesOf(secids),
+    /* ★ 资金流第三层：东财挂了（本机实测常见）就问新浪 —— 与既有降级链同一口径与同一个取数口。 */
+    sinaRows: sinaFlow.rows,
+    /* 资金流那一份走东财（付费没有 f62）：**只读** diff，不写响应（写响应由 ulistPaid 统一做）。
+     * 成/败都记进同一个退避器，与原有那条路的熔断口径一致。 */
+    fetchFlow: (sec, cb) => {
+      const url = "https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&secids=" + encodeURIComponent(sec) + "&fields=" + ULIST_EM_FIELDS;
+      fetchUrl(url, { Referer: "https://quote.eastmoney.com/", Origin: "https://quote.eastmoney.com" }, 10000)
+        .then(r => {
+          const j = JSON.parse(r.buf.toString("utf8"));
+          const diff = (j && j.data && j.data.diff) || [];
+          if (diff.length) { ulistBackoff.ok(); cb(diff); } else { ulistBackoff.fail(); cb(null); }
+        })
+        .catch(e => { ulistBackoff.fail(); console.log("[ulist-paid] 东财资金流取数失败：" + (e && e.message)); cb(null); });
+    },
+    log: s => console.log(s)
+  }).then(served => {
+    if (!served && !res.headersSent) ulistFallback(res, secids);
+  })
+    .catch(e => { console.log("[ulist-paid] 主源异常（退回兜底）：" + (e && e.message)); if (!res.headersSent) ulistFallback(res, secids); });
 }
 function ulistFallback(res, secids) {
-  /* secids 里可能没有点号（`secids=123456&fallback=1` 能通过字符集校验），
-   * 那样 split(".")[1] 是 undefined，紧接着 c.startsWith 抛错打挂进程（实测复现）。逐个校验。 */
-  const codes = secids.split(",").filter(Boolean).map(s => s.split(".")[1]).filter(c => /^\d{6}$/.test(c || ""));
-  const n = codes.length;
-  if (!n) { res.writeHead(400, { "Content-Type": "application/json" }); res.end('{"error":"bad secids"}'); return; }
-  const tq = "http://qt.gtimg.cn/q=" + codes.map(c => mktOf(c) + c).join(",");
-  fetchUrl(tq).then(ten => {
-    if (ten.status !== 200) throw new Error("tencent quote fail " + ten.status);
-    const qmap = {};
-    const re = /v_([a-z]{2}\d{6})="([^"]*)"/g;
-    let m;
-    const txt = ten.buf.toString("latin1");
-    while ((m = re.exec(txt))) qmap[m[1].slice(2)] = m[2].split("~");
-    const diff = new Array(n);
-    let i = 0, completed = 0, finished = false;
-    const finish = () => {
-      if (finished) return;
-      finished = true;
-      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" });
-      res.end(JSON.stringify({ rc: 0, data: { total: n, diff: diff.filter(Boolean) } }));
-    };
-    const worker = () => {
-      if (i >= n) return;
-      const idx = i++, code = codes[idx];
-      /* ★ 走共享实现：URL 必须带 page/sort/asc，否则新浪忽略 num 回**全部历史**
-       *   （实测 1067.4KB / 518ms vs 0.3KB / 159ms，首行数值逐字段相同）。
-       *   这条路径每 15 秒被手机页轮询、且逐只调用 ⇒ 漏参数 = 每次刷新白下 52–93MB。 */
-      sinaFlow.rows(mktOf(code) + code, 1)
-        .then(a => {
-          let f62 = null, f184 = null, f66 = null;
-          if (a[0]) {
-            f62 = parseFloat(a[0].netamount) || null;
-            f184 = a[0].ratioamount != null ? parseFloat(a[0].ratioamount) * 100 : null;
-            f66 = parseFloat(a[0].r0_net) || null;
-          }
-          diff[idx] = makeDiffEntry(code, qmap[code], f62, f184, f66);
-        })
-        .catch(() => { diff[idx] = makeDiffEntry(code, qmap[code], null, null, null); })
-        .finally(() => { completed++; if (completed >= n) finish(); else worker(); });
-    };
-    for (let w = 0; w < Math.min(4, n); w++) worker();
-  }).catch(e => {
-    res.writeHead(502, { "Content-Type": "application/json; charset=utf-8" });
-    res.end(JSON.stringify({ error: "ulist fallback fail: " + e.message }));
+  ULIST_FALLBACK.serve(res, secids, {
+    fetchUrl: fetchUrl,
+    sinaRows: sinaFlow.rows,
+    /* ★ 付费第二兜底源（**只补缺口**）。惰性取数口：顶层不能 require 可选 SDK，否则成硬依赖。
+     *   SDK 没装 / 未配 Key ⇒ 返回 null ⇒ 这一层整体跳过（保留新浪结果，不报错）。 */
+    ashareFundFetch: ashareFundFetch(),
+    /* ★ P2：付费主源未启用时，降级路径自己就把行情取全了 ⇒ 不再重复问一次付费。 */
+    paidEnabled: false,
+    log: s => console.log(s)
   });
 }
 
@@ -609,12 +606,12 @@ function gzCachePut(file, size, mtime, enc, buf) {
 const STATIC_ALLOW = new Set([  "storage_dashboard.html", "mobile.html", "auth.html",
   "dashboard.css", "mobile.css", "auth.css",
   "manifest.webmanifest", "sw.js",
-  "ui_core.js", "news_feed_view.js", "sectors_view.js", "picks_side_view.js", "picks_intra_view.js", "auth_app.js", "mobile_app.js", "mobile_boot.js", "dashboard_app.js", "push_view.js", "dashboard_boot.js", "event_delegate.js", "pw_policy.js", "sort_registry.js", "market_data.js", "cyq_core.js", "cyq_analysis.js", "chart_view.js", "positions.js", "signals_view.js", "render_table.js",
+  "ui_core.js", "news_feed_view.js", "sectors_view.js", "picks_side_view.js", "picks_intra_view.js", "auth_app.js", "mobile_app.js", "mobile_boot.js", "dashboard_app.js", "push_view.js", "dashboard_boot.js", "event_delegate.js", "pw_policy.js", "sort_registry.js", "market_data.js", "quote_source.js", "cyq_core.js", "cyq_analysis.js", "chart_view.js", "positions.js", "signals_view.js", "render_table.js",
   "presets.js", "fin_data.js", "h1_data.js", "quality.js", "us_data.js",
   "futures_core.js", "futures_data.js", "futures_view.js",
   "picks_view.js", "picks_data.js", "night_data.js",
   "character_data.js", "daily_bars.js", "alerts_core.js", "signals_core.js", "events_data.js",
-  "snapshot_health.js", "history_core.js", "history_recent.js", "backtest_data.js", "sectors_data.js",
+  "snapshot_health.js", "boards_src_note.js", "history_core.js", "history_recent.js", "backtest_data.js", "sectors_data.js",
   "cyq_view.js", "cyq_data.js", "cyq_trend.js", "cyq_hist.js"
 ]);
 
@@ -860,8 +857,8 @@ function handleRequest(req, res) {
         };
       } catch (e) { out.snapshot = null; }
       /* ★ 实时行情那条路的**当前**熔断状态（不是快照的历史值）：/api/ulist 用指数退避冷却，
-       *   冷却期内直接走腾讯+新浪。前端据此说明"现在这一列是什么口径"。 */
-      out.upstream = { quoteCooldownMs: ulistBackoff.remainingMs(), quoteFailAgoSec: ulistBackoff.sinceFailSec() };
+       *   冷却期内直接走腾讯+新浪。★ `quotePrimary`=行情主源（`ashareapi`=付费，前端据此排优先级）。 */
+      out.upstream = { quoteCooldownMs: ulistBackoff.remainingMs(), quoteFailAgoSec: ulistBackoff.sinceFailSec(), quotePrimary: ULIST_PAID.enabled() ? "ashareapi" : "eastmoney" };
       /* 最近一次全失败记录 + 未归档失败清单 */
       try {
         const e1 = JSON.parse(fs.readFileSync(path.join(DATA, "market_snapshot_error.json"), "utf8"));
@@ -1108,8 +1105,11 @@ function handleRequest(req, res) {
     // 含字母 = 全球市场 secid（如 100.KRX000660 韩股、105.AAPL 美股）：腾讯/新浪降级仅适用于 A 股
     const isGlobal = /[A-Za-z]/.test(secids);
     const forceFallback = u.searchParams.get("fallback") === "1";
+    /* ★ P2（2026-10-08）：付费行情**主源**（默认关）。付费 `/v1/quote` 可批量、不受东财限流影响；
+     *   失败就落到原来的东财/腾讯链路 ⇒ **不放大故障**。带 TTL 缓存（默认 5 分钟，用户拍板）。 */
+    if (!isGlobal && !forceFallback && ULIST_PAID.enabled()) { ulistPaid(res, secids); return; }
     if (!isGlobal && (forceFallback || ulistCooling())) { ulistFallback(res, secids); return; }
-    const fields = "f2,f3,f4,f5,f6,f7,f8,f9,f12,f14,f15,f16,f17,f18,f20,f21,f25,f62,f66,f69,f72,f75,f78,f81,f84,f87,f184";
+    const fields = ULIST_EM_FIELDS;   /* 唯一一份，见文件上部常量 */
     proxyEastmoney(res, "https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&secids=" + encodeURIComponent(secids) + "&fields=" + fields, 5,
       isGlobal ? null : () => { ulistBackoff.fail(); ulistFallback(res, secids); },
       isGlobal ? null : () => { ulistBackoff.ok(); });

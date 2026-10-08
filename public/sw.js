@@ -1,7 +1,22 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v125";   /* ★ 2026-10-08（v125）：**主表新增「近一年涨停」列 + 工具栏排序键** —— 改的是 `dashboard_app.js`（`BASE_COLS` 加一项）、
+const CACHE = "dsh-shell-v129";   /* ★ 2026-10-08（v129）：**把 PE 列的名字改对** —— 表头原写「PE(动)」，
+  *   实际值是**市盈率 TTM**（腾讯行情串 `f[39]`；与付费 `/v1/snapshot` 逐只对拍 **13/13 = `pe_ttm`**，
+  *   `pe_dynamic` 最大偏 2409%、个别股票正负号相反，两者不可混用）。改的是 `dashboard_app.js`（列名 + tip）、
+  *   `render_table.js`（单元格 tooltip）、`mobile_app.js`（更多指标同一处 + 映射处注释）—— **数字一个没动**。 */
+/* ★ 上一版 v128：**P3 把付费源变成真正的主力** —— 新增
+  *   `quote_source.js`（「这一轮行情从哪儿取」的唯一实现：服务端 `/api/health` 报
+  *   `upstream.quotePrimary=ashareapi` 时客户端**先问服务端** `/api/ulist`，否则维持直连东财），
+  *   并把它登记进两页 + SHELL；`mobile.html` 同时补载 `market_data.js`（零顶层副作用，纯函数声明）。 */
+/* ★ 上一版 v127：**资金流口径徽章从「只认新浪」扩成三态** —— 改的是
+  *   `render_table.js`（`flowMixNote()` 现在同时数 `sina` 与 `ashareapi`、降级徽章按实际只数分开报、
+  *   逐行 tooltip/角标多一档 `†` 表示付费口径）与 `mobile_app.js`（同一份三态 tooltip）。
+  *   两者都在 SHELL 里 ⇒ 必须升版本，否则老客户端命中旧壳、**补进来的付费那几只不被点名**（本仓 2026-09-26 的教训）。
+  *   ★ 上一版 v126：**板块来源的点名抽成模块** —— 新增 `boards_src_note.js` 并进了 SHELL，
+  *   同时 `snapshot_health.js` 改为按它出告警（腾讯降级源 / ashareapi 第三源）。两者都在 SHELL 里 ⇒ 必须升版本，
+  *   否则老客户端命中旧壳、**新告警不出现**（本仓 2026-09-26 的教训）。
+  *   ★ 上一版 v125：**主表新增「近一年涨停」列 + 工具栏排序键** —— 改的是 `dashboard_app.js`（`BASE_COLS` 加一项）、
   *   `render_table.js`（行字段 `luYear` + 单元格）、`sort_registry.js`（REG 加 `luyear`）、`mobile_app.js`（行字段 + 卡片徽章）
   *   —— 四个都在 SHELL 里 ⇒ 必须升版本，否则老客户端命中旧壳、**新列与排序键都不出现**（本仓 2026-09-26 的教训）。
   *   数据侧同批：`character_fetch.js` 现在多算一个 `lu244`（近一年涨停次数，**同一个** `lu_year.count`）随 `character_data.js` 下发。
@@ -125,7 +140,7 @@ const SHELL = [
   "./storage_dashboard.html",
   "./dashboard.css", "./mobile.css", "./auth.css",
   "./ui_core.js", "./news_feed_view.js", "./sectors_view.js", "./picks_side_view.js", "./picks_intra_view.js", "./auth_app.js", "./mobile_app.js", "./mobile_boot.js", "./dashboard_app.js", "./push_view.js", "./dashboard_boot.js", "./event_delegate.js", "./pw_policy.js", "./sort_registry.js",
-  "./market_data.js", "./cyq_core.js", "./cyq_analysis.js",
+  "./market_data.js", "./quote_source.js", "./cyq_core.js", "./cyq_analysis.js",
   "./chart_view.js",
   "./cyq_view.js",
   "./positions.js",
@@ -145,7 +160,7 @@ const SHELL = [
   "./alerts_core.js",
   "./signals_core.js",
   "./events_data.js",
-  "./snapshot_health.js",
+  "./snapshot_health.js", "./boards_src_note.js",
   "./history_core.js",
   "./manifest.webmanifest",
   "./icons/icon-192.png",

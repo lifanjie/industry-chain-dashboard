@@ -117,9 +117,9 @@ function fetchText(url, headers) {
   });
 }
 
-/* 市场前缀：北证（920xxx / 8xxxxx / 4xxxxx）必须用 bj；原先一律 sz ⇒ 北证静默抓不到。
- * 实测 920961：sz 前缀空、bj 前缀 640 根（腾讯与新浪两个源均如此）。 */
-const mktOf = c => String(c).startsWith("6") ? "sh" : /^([48]\d{5}|920)/.test(String(c)) ? "bj" : "sz";
+/* 市场前缀（含北证）的唯一实现：`src/shared/market_of.js`（原 6 处拷贝已漂移，2026-10-08 收敛）。
+ * 北证实测：920961 用 sz 前缀空、bj 前缀 640 根（腾讯与新浪两个源均如此）。 */
+const mktOf = require("../shared/market_of.js").prefixOf;
 
 /* 源①：腾讯前复权日K（行 = [日期, 开, 收, 高, 低, 量(手), {}, 换手率(%), 成交额(万), ...]）
  * 换手率字段位置是本脚本的关键前提，实测校验：sh600519 2026-09-16 量 26235 手 ÷ 换手 0.21%

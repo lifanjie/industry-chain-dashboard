@@ -1,0 +1,44 @@
+[Unit]
+Description=产业链看板 · 每天收盘后补市盈率（TTM，独立进程跑完退出）
+# 相关文档（写成注释而不是 `Documentation=`：中文路径在 systemd 里会被判 "Invalid URL"，
+# 每次启动都往 journal 多写一行噪音 —— 而 journal 正是本单元唯一的验证通道）：
+#   docs/deploy.md（「A股数据 API」那一节给了命令与坑）· docs/付费源替换方案.md（为什么必须补）
+
+# 为什么需要这个单元（2026-10-08 实测）：
+#   付费行情 `/v1/quote` **只有 9 个字段、没有 PE**，而生产快照的 `pe` 原本 **975/975 全有**
+#   （走腾讯行情串 `f[39]`）⇒ 付费当主源后**不补就会整列变空** —— 那不是"少一列"，是**静默回归**。
+#   `/v1/snapshot`（逐只，**不接受批量**：实测逗号多只只回 1 条）能给 PE，但要 **975 次调用**、
+#   逐只 0.6–1.5s ⇒ **20–40 分钟**。所以它**只能在快照回路之外单独跑**，绝不能塞进 5 分钟快照。
+#
+# ⚠ 只认 `pe_ttm`（**改这一行之前先读 `src/fetch/ashare_pe.js` 抬头**）：
+#   那个端点同时给 `pe_dynamic` / `pe_static` / `pe_ttm`，与现有 `pe` 逐只对拍 **13/13 全部等于 `pe_ttm`**
+#   （另两列 **0/13**）。`pe_dynamic` 实测**最大相对偏差 2409%**，还在 601212 上把 **−90.06 变成 +257.13**
+#   （**符号颠倒**）⇒ 取错字段等于**把整列静默换成另一个指标**。
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/dashboard
+Environment=NODE_ENV=production
+# 与常驻服务同一份数据根（默认即 /opt/dashboard/data；此处显式写出，便于将来换根）。
+# ★ 必须一致：快照侧 `snapshot_paid.loadPeMap()` 就是去**这个根**读 `pe_ttm.json`。
+Environment=DSH_DATA_DIR=/opt/dashboard/data
+# ⚠ Key **不写在这里**：由 `/etc/systemd/system/dsh-dashboard.service.d/` 的 drop-in（或本单元的
+#   同名 drop-in）注入 `ASHAREAPI_KEY`，与常驻服务同一份凭据来源。**没配 Key 时本任务退 2 并说明**，
+#   不会假装成功、也不会写出半个文件。
+ExecStart=/usr/local/bin/node src/fetch/ashare_pe.js
+
+# 幂等：默认"缓存 date == 今天"就跳过、且**非交易日直接跳过**（见 ashare_pe.refresh 的守卫）。
+# ⇒ 重复触发 / 补跑都无害，也就敢开 Persistent=true。要强制全量重跑：加 `--force`。
+#
+# 内存：本任务**不吃内存**（逐只取回一个数就丢），与 `dsh-picks.service`（峰值 3.2GB）完全不同档，
+#   故**不需要** `--max-old-space-size` / `--expose-gc`。默认堆足够。
+Restart=no
+# 单次上限 60 分钟 = 实测的宽裕上界（975 只 × 逐只 0.6–1.5s，再叠加默认 1200ms 节流）。
+#   为什么给这么宽：`ASHARE_GAP_MS` 调大或上游变慢都会显著抬墙钟，而**中途被杀是安全的**
+#   （写盘是"临时文件 + rename"的原子写，失败保留旧值）—— 但宽一点能少一次无谓的重跑。
+#   ⚠ 面板池若继续扩（现 975 只），journalctl 里若某天逼近这个数，就该再抬。
+TimeoutStartSec=3600
+SyslogIdentifier=dsh-pe
+
+[Install]
+WantedBy=multi-user.target

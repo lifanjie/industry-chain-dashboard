@@ -164,6 +164,12 @@ run "待人工清单形态"  node test/test_loop_manual_cli.js
   run "端到端门定向"    node test/test_picks_gates_frozen.js
   run "徽章时机守卫"    node test/test_badge_clock.js
   run "资金流体检"      node test/test_flow_health.js
+  run "ashareapi 适配层" node test/test_ashare_source.js
+  run "付费行情批量"    node test/test_ashare_quote.js
+  run "付费补 PE(TTM)"  node test/test_ashare_pe.js
+  run "付费行情主源"    node test/test_ulist_paid.js
+  run "付费快照主源"    node test/test_snapshot_paid.js
+  run "ulist 降级链"    node test/test_ulist_fallback.js
   run "侧别告警套件"    node test/test_alerts_side.js
   run "消息面抓取/联动"  node test/test_news_feed.js
   run "消息面 agent 工作流" node test/test_news_agent.js

@@ -110,9 +110,9 @@ const CTX_OK = { gates: { ok: true, violations: [] }, git: { ok: true, dirty: fa
  *  ⇒ 按本文件的规矩放这里，**不许各抄一份**。它只是把 `V.ladder` 的默认上下文补齐，不新增任何判定。 */
 const lad = (over) => require("../src/core/loop_verify.js").ladder(Object.assign({ need: "data", executed: [], diagBefore: { issues: [] }, diagAfter: { issues: [] }, obsBefore: null, obsAfter: null }, over || {}));
 
-/* ★ 2026-10-08：**产物过期夹具的日历锚点**（N262/N267 与 `test_loop_cal_fresh.js` 的 N0 共用）：判据改按
- *   交易日历后 `now - 3 天` 会落进假期中段（那是新鲜）⇒ 锚点＝`lastClose + 20h`，再取前后两档。 */
-const CALF = require("../src/core/loop_cal_fresh.js");
-const LAST_CLOSE = CALF.lastClose(Date.now()), FIX_NOW = (LAST_CLOSE == null) ? Date.now() : LAST_CLOSE + 20 * 3600000;
+/* ★ 2026-10-08：**产物过期夹具的日历锚点**（N262/N267 + `test_loop_cal_fresh` 的 N0 共用）：原写死 `lastClose + 20h`
+ *   在收盘后不久跑就是**未来**产物 ⇒ `freshness()` 判"没落下一个交易日" ⇒ 一族套件随钟点时红时绿。锚点须晚于 `lastClose` **且早于真钟**。 */
+const CALF = require("../src/core/loop_cal_fresh.js"), LAST_CLOSE = CALF.lastClose(Date.now());
+const FIX_NOW = (LAST_CLOSE == null) ? (Date.now() - 2 * 3600000) : Math.max(LAST_CLOSE + 5 * 60000, Date.now() - 2 * 3600000);
 const FIX_OLD = FIX_NOW - 3 * 86400000, FIX_FRESH = FIX_NOW - 2 * 3600000;
 module.exports = { makeHarness, memFs, memRun, DAY, NOW, DIR, HF, snap, STEPS, PROD, dayObs, CTX_OK, lad, LAST_CLOSE, FIX_NOW, FIX_OLD, FIX_FRESH };

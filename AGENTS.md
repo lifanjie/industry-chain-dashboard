@@ -1,8 +1,8 @@
 # AGENTS.md — 产业链每日监控看板（给 AI 助手的工作区约定）
 
 > 这份文件由 DSH 自动加载进每一轮上下文。目的只有一个：**别把时间花在噪音文件上**。
-> 工作树（**不含** `.git` / `node_modules`）实测 **1088** 个文件 / **184** MB，其中 **94**% 的体积落在
-> `data/`+`archive/`+`backups/`+`dist/`+`history_quarantine/`；真正的源码/配置/测试/文档只有 **11** MB。
+> 工作树（**不含** `.git` / `node_modules`）实测 **1116** 个文件 / **177** MB，其中 **94**% 的体积落在
+> `data/`+`archive/`+`backups/`+`dist/`+`history_quarantine/`；真正的源码/配置/测试/文档只有 **12** MB。
 > ⚠ 这组数**每天都在变**（`data/` 逐日追加、停车区随归档增删）⇒ **唯一实现是 `node scripts/ws_size.js`**，
 > 正文只引用它的输出；门禁按**带宽**盯着"量级跑偏或口径被悄悄换掉"（带宽写在 `scripts/constraints.js`
 > 的 `ws-size` / `ws-code-mb` 两条 claim 的 `tol` 里，**只许收窄** —— 别再往这一页抄一份数字），不抓每天的正常增长。
@@ -40,7 +40,7 @@
   名字被任何代码文件**消费**就不搬（只被写入的输出/日志才允许搬）。
   但它改不了**别人对它的引用**（`path.join(DIR, "x.js")`、`execFileSync(..., ["x.js"])`、文档里的命令）——
   那些按 `--apply` 末尾打印的"引用点清单"逐条同步（P2 的做法见 `tools/dev/_p2_fix_refs.js`）。
-- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 328 个文件 / 587 处；
+- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 345 个文件 / 616 处；
   `archive/` 有意排除在外 —— 那里面是历史脚本，不再随重构维护）：每搬一步都要跑。
 - **拆大文件的验证链（P2，改 `picks_core.js` 前必读）**：`docs/P2_拆分与逐字节验证.md`。三条固定动作：
   ① 用 **`DSH_DATA_DIR`** 指向**冻结的数据副本**再跑 `--reexport`（产物依赖 `data/` 里逐日增长的存档，
@@ -205,16 +205,16 @@
     （页面标记 + 它加载的脚本 + 它 `<link>` 的样式表；**唯一实现** —— `test_dashboard` 以前自己又写了一份
     `srcPlus`，本轮就因为那份没同步而红了 7 条）；**纯标记**断言用 `htmlMarkup`/`mobMarkup`
     —— 混用会误判负向断言与"内联 `on*` 计数"。
-- **源码分层（P5+P7，已完成）**：**140** 个运行模块在 `src/`，按职责分四层 ——
+- **源码分层（P5+P7，已完成）**：**151** 个运行模块在 `src/`，按职责分四层 ——
   `src/core/`（77：各 `*_core` + `quality`/`snapshot_health`/`badge_clock`（★ N311 的徽章数据日）/`futures_core` + **★ N332 的 `gate_candidates.js`**（闸门 / 买法的**预注册待裁决项**，无生产路径读它）+ **★ N333 的 `exec_eval.js`**（买法留出检验的**唯一实现**，两个成交审计工具共用）+ **2026-10-02 的三件**（`text_width`/`backtest_report`/`backtest_stats`：终端按宽度排版 · 信号体检报表 · 统计原语叶子）+ **2026-10-03 的三件**（★ `formulas_ext.js` 外部先验公式池 12 条 · ★ `cost_formulas.js` 风险预算公式 · ★ `combo_formulas.js` 组合权重公式；三件都表驱动、各自带 `selftest()`，判据见 `docs/选股公式借入可行性.md`）+ **Loop Engineering 二十二件**（`scripts/loop.js` 是唯一入口；
   含 N96 拆出的 `loop_obs_facts.js`、N113 的 `loop_manual.js`、N114 的 `loop_health.js`、N116 的 `loop_health_cli.js`、N118 的 `loop_phase.js`、N122 的 `loop_diag_conds.js`、N126 的 `loop_git_parse.js`、N127 的 `loop_lock.js`、N131 的 `loop_diag_actions.js`、N140 的 `loop_picks_deps.js`（L4 深验的命中面）、N151 的 `loop_plan_facts.js`（"这一轮本来能做多少"的减法账）、N236 的 `loop_diag_rules.js`（**规则表**整块搬出，让判据/措辞的改动有行数空间）、N253 的 `loop_verify_l1.js`（L1 数据复验整块搬出 —— `loop_verify.js` 贴死长度棘轮 207+5；⚠ 名字**不带 `_data`**：那条"裸 require 数据文件"守卫按后缀判）、N269 的 `chain_run_log.js`（**收盘链**把"这一次跑了什么"落盘，给环路读 —— 此前链的 SKIP/error 只打到服务端 stdout，环路**看不到**）—— `loop_diag`/`loop_act`/`loop_observe`/`loop_core` 也是热点文件，加行会被长度棘轮判违例）
-  + **从 `picks_core` 拆出的 25 个**）· `src/fetch/`（21：各 `*_fetch` + 期货日线归档 + character/news/cross/sentiment 存档 + **boards_fallback 板块第二源** + ★ N376 的 `news_feed.js` 消息面自动抓取）·
-  `src/server/`（32：close_chain · auth_core+auth_sessions · alerts_server（+ ★ N343 `alerts_side.js` / ★ N376 `alerts_news.js` 两条独立通道 与 `alerts_delivery.js` webhook 投递）· push · ai_api+ai_export · snapshot*（★ N287 `snapshot_schedule.js`：「该不该自动快照一次」的唯一实现）· history_* · news_measure · leftside_watch · **intraday_repair** · ★ `intraday_schedule.js`（盘中八槽判据）/ ★ `chain_late.js`（盘后晚窗））·
-  `src/shared/`（8：fresh_require · tz · **req_body**（请求体读取的**唯一实现**）· **sina_flow**（新浪资金流的唯一实现）·
-  **upstream_backoff**（上游限流的唯一实现）· **trading_days**（交易日历的唯一实现）· **cli_flags**（CLI 入参闸门的唯一实现：
-  `--help` 退 0、未知标志退 2，都在"做任何事之前" —— N246。来历：`close_chain --only=` 静默跑整条链（N232）、
-  `history_backfill --help` 静默跑整套上游回填（N245））。
-  ⚠ **逐模块职责 / 注入面 / 各「唯一实现」的坑与守卫见 `docs/工程化改造方案.md` §14**（2026-09-27 从此处搬出，原文照搬）。
+  + **从 `picks_core` 拆出的 25 个**）· `src/fetch/`（23：各 `*_fetch` + 期货日线归档 + character/news/cross/sentiment 存档 + ★ N376 的 `news_feed.js` + ★ `ashare_quote.js` 付费行情批量 + ★ `ashare_pe.js` 补 PE(TTM)）·
+  `src/server/`（33：close_chain · auth_core+auth_sessions · alerts_server（+ ★ N343 `alerts_side.js` / ★ N376 `alerts_news.js` 两条独立通道 与 `alerts_delivery.js` webhook 投递）· push · ai_api+ai_export · snapshot*（★ N287 `snapshot_schedule.js`：「该不该自动快照一次」的唯一实现）· history_* · news_measure · leftside_watch · ★ `ulist_paid.js`（付费行情主源，默认关）· **intraday_repair** · ★ `intraday_schedule.js` / ★ `chain_late.js`）·
+  `src/shared/`（11：fresh_require · tz · **req_body** · **sina_flow** · **ashare_flow** ·
+  **ulist_row**（`/api/ulist` 行的唯一组装）· **market_of**（代码→市场前缀，含北证）·
+  **upstream_backoff** · **trading_days** · **cli_flags**（CLI 入参闸门：
+  `--help` 退 0、未知标志退 2，都在"做任何事之前" —— N246。来历：`close_chain --only=` 静默跑整条链（N232）、`history_backfill --help` 静默跑整套上游回填（N245））。
+  ⚠ **逐模块职责 / 注入面 / 各「唯一实现」的坑与守卫见 `docs/工程化改造方案.md` §14**（2026-09-27 搬出）。
   目录数会随拆分增长（口径：`docs/结构体检报告.md` 的「测试文件里完全没提到的 src 模块（0/N）」的 N）；改完顺手核对。
   根目录只留 **入口 `server.js`**（部署契约：systemd / `deploy/setup.sh` 都按它启动）与 `data_root.js`、`static_paths.js`。
   `static_paths.js` 的 URL 根逐个列出 `src/<子目录>`（`alerts_core.js` / `signals_core.js` 这类「浏览器也要的共享逻辑」仍按扁平 URL 取）。
