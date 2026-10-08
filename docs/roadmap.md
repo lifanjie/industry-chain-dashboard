@@ -19,7 +19,7 @@
 > · [docs/roadmap/2026-Q3-10.md](2026-Q3-10.md) —— 56 节（§四百四十八 → §五百零三），1781 行
 > · [docs/roadmap/2026-Q4.md](2026-Q4.md) —— 78 节（§五百零四 → §五百七十七），2450 行
 > · [docs/roadmap/2026-Q4-2.md](2026-Q4-2.md) —— 49 节（§五百七十八 → §§六百二十六 转向看板本身：**首次真跑浏览器套件**，40 过 1 败（2026-10-04）），2492 行
-> · [docs/roadmap/2026-Q4-3.md](2026-Q4-3.md) —— 40 节（§§六百二十七 那条浏览器失败的定性：**判据的假设太窄**，修正后 41/41 全过（2026-10-04） → §§六百五十二 筹码直方图版式重做 + 「业绩 × 事件催化」同一个日期**印了两遍**（用户点名两件）（2026-10-05）），1964 行
+> · [docs/roadmap/2026-Q4-3.md](2026-Q4-3.md) —— 41 节（§§六百二十七 那条浏览器失败的定性：**判据的假设太窄**，修正后 41/41 全过（2026-10-04） → §§六百五十三 产物超期判据补上**交易日历**（长假连报 3 轮 failed 的假阳性）+ 服务换内核（2026-10-08）），2018 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -30,6 +30,44 @@
 **`docs/dashboard_review.md` 的 P0/P1 大部分已闭环。剩余缺口集中在四块：决策闭环、数据一致性、资金流纵深、运维可靠性。**
 
 本轮目标：把看板从"信息齐全的盘面"推进到**"可回溯、可验证、会主动提醒"的决策台"**。
+
+---
+
+## §六百五十九 主表新增「近一年涨停」列 + 工具栏排序键（用户点名；壳 **v125**）（2026-10-08）
+
+**需求**：用户直接指令「把涨停次数做成表格列 + 工具栏可选排序键」（承接 §六百五十五 的记分项）。
+
+**数据侧选型（三条硬约束先排除了大多数方案）**：① `daily_bars_long.js`（640 根）**有意不进浏览器**
+（有断言钉着 `GET /daily_bars_long.js → 404`）⇒ 前端**算不出** 244 日窗口；② `picks_data.js` 已 **217 KB / 上限 224 KB**
+（`test_picks.js:1327` 的硬门）⇒ 975 条池级映射放不进去；③ `market_latest.json` 不是主表行情源（主表取 `/api/ulist` 的东财字段号）。
+⇒ 落在 **`character_data.js`**（股性文件）：**同族**数据（本来就有 `lu`=60 日涨停次数）、已进壳缓存、116 KB 有余量，
+且 `character.js`（链里每天跑的那步）是 `Object.assign({}, p, {hs,hd})` **逐股整对象保留** ⇒ 新字段不会被每天抹掉。
+
+**改动**（每处都贴在长度棘轮余量内）：`character_fetch.js` 把 `FETCH_N` 130 → **260**（用 `LuYear.WIN+16`，不另写常量）、
+`LONGEST` 并入 244、逐股 `LuYear.count(...)` 写 `lu244`、写盘模板与字段说明同步（**同一个判定函数、同一个 `limitOf`**）；
+`dashboard_app.js` 的 `BASE_COLS` 加 `{k:"luYear", l:"近一年涨停", tip:…}`；`render_table.js` 加行字段 + 单元格（≥10 次标绿）；
+`sort_registry.js` 的 `REG` 加 `luyear`（**两端下拉/表头点击/高亮/比较器都由这一条生成**）；`mobile_app.js` 加行字段 + 卡片徽章；
+`sw.js` CACHE **v123 → v125** + `constraints:update` 同步壳指纹基线（**本次唯一的门禁基线写**，见「留证」）。
+
+**实测**：真抓取（`--limit 3`）⇒ `603986 lu244=13`、**`688008 lu244=0` 而旧 `lu(60日)=3`**、`688123 lu244=1 / lu(60日)=4`
+—— 旧口径按**固定 9.5%** 数，20% 板的 +9.5% 根本不是涨停 ⇒ 新列按该股涨跌停幅度判，**当场纠正一个真错**（科创/创业板）。
+全量重跑（既有生成器，975/975 成功；本轮东财不可达、全程降级腾讯）⇒ `lu244` 覆盖 **974/976** 条。
+★ **两条管道对拍**（同一判定函数、不同数据源）：`character_data.lu244`（上游前复权 K 线）↔ `LuYear.count(daily_bars_long)`
+⇒ **962/976 = 98.6% 完全相同**、12 只差 **±1**（差值 = 「上游多含今日 10-08」−「本地多含最早那天」∈{−1,0,1}，与实测分布一致）、
+1 只两边都判不了、1 只只上游有。判据：`node .git/dsh-lu-recon.js`（临时脚本，不入版本）。
+前端：`test_dashboard` **547 项** · `test_cyq` 256 · `test_chip_shape` 52 · `test_delegation` 48 全绿；排序键**行为验证** 8 项
+（含负向：行对象没该字段 ⇒ 顺序不变）⇒ 下拉/表头/两端字段/升降序/null 排末尾都对（`node .git/dsh-lu-ui.js`）。
+
+**⚠ 刷新语义（已写进列的 tooltip，别让用户误以为它每天自动更新）**：`lu244` 是 **K 线版**字段，由 `character_fetch.js`
+（**按需/手工**工具）产出，收盘链的 `character` 步只补 `hs/hd` 并原样保留它 ⇒ **与现有「股性60日」列的刷新机制完全一致**；
+若很久没跑，该列停在上次抓取那天（生成时间在健康面板的「股性」项里可见）。它与"进排序的那个数"（走本地长历史、每天随 `bars` 刷新）
+**数据源不同**，对拍差 ≤1（今日 98.6% 相同）。
+
+**留证**：`npm run check` ⇒ 只剩 `test_badge_clock` 那 4 项**既有数据态红**（与本次无关；见 §六百五十六）。
+壳缓存门**拒绝过一次**：我在 `constraints:update` **之后**又改了 `dashboard_app.js`（SHELL 文件）⇒ `--update` 直接**拒绝**
+（"内容变了但 CACHE 仍是 v124，先升版本"）⇒ 升 v125 后才同步 —— 这条链路本身就是"不许绕过"的实证；
+`test_data_state_counts` 的 N209 也正是被它抓住（三态都 exit 1、字节全等 ⇒ 与数据态无关，先修那份 why）。
+未 push / 未 `reset --hard` / 未 `git clean`；`constraints:update` 只把"内容 = 指纹 ↔ CACHE 版本"这一事实重新冻结，未放松任何规则。
 
 ---
 
@@ -1409,60 +1447,5 @@ Standard 档要 5 天、Pro 档 2 天。
 不是"装个插件"。而且要先答上面第 1 条 —— **否则拿一份有幸存者偏差的 10 年样本去过四关，比现在 0 通过更危险**。
 
 **红线复核**：本次核查**零代码改动、零数据写入**（`git status --porcelain` 计数不变）；未更新任何门禁基线。
-
----
-
-## §六百五十三 产物超期判据补上**交易日历**（长假连报 3 轮 failed 的假阳性）+ 服务换内核（2026-10-08）
-
-**用户原话**：先问「能不能帮我安装专业的选股 skills，优化我的选股策略」，随后选了三件：① 修环路假阳性 ② 同步文档数字 ③ 重启服务内核。
-
-**观测（改动前，实测）**：`git status --porcelain` **空**、HEAD `dbff24e`；`node scripts/loop.js --once --dry`
-= **8 条**（blocker **1** / warn **4** / info **3**），其中 `[blocker] gate.red`（`AGENTS.md 写 1072，实测 1085`）、
-`[warn] chain.product-stale`（picks/leftside 超期 3.9 天）、`[warn] chain.step-lag`、`[warn] server.stale`（服务跑旧代码）；
-`npm run loop:status` = 67 轮，最近 10 轮里 **3 轮 failed**（65/66/67）+ 1 轮 blocked(59)；产物 mtime：
-`picks_data.js`/`picks_log.json`/`leftside_watch.json` = **2026-10-03T19:0x**。
-
-**根因（实测，不是猜）**：产物自报 `barLast = 2026-09-30`＝**休市前最后一个交易日**；交易日历
-`TradingDays.dayStateOf` 把 `2026-10-01`~`10-07` 逐日判为 `state:"holiday"`（src＝上交所《2026年部分节假日休市安排》），
-并给出 `nextOpen = 2026-10-08`。旧判据只量**墙上时钟**（mtime 到今天几天 ≥3 ⇒ warn）⇒ 长假里**白送**一条 stale + 一条 lag。
-
-**代价（实测）**：环路第 65/66/67 轮连报 failed，失败判据第一条都是「issue 消失：chain.step-lag」，
-第 66/67 轮还照这个假信号去重跑 `leftside` —— 而 `leftside` 自己的守卫每次都正确地 SKIP（链跑记录：
-`status:"skipped" · detail:"当天已生成（2026-09-30）"`）。`health.warn` 的「连续 19 轮未消」也正好覆盖 10-02~10-07 这段休市。
-
-**修法**：新增 `src/core/loop_cal_fresh.js`（唯一实现）——「该不该催产物」＝**从写完到"现在"这一段里，有没有已收盘的交易日**
-（今天要过 15:05 才算已收盘；`state:"unknown"` 按"会有交易"计 ⇒ 判不了偏向严）。`loop_observe` 的
-`stale`/`lagging` 与 `loop_diag_rules` 的 `chain.product-stale`/`chain.product-ancient` 都改看它；
-`ageDays`（墙上时钟）**一个字都不动**（读数仍诚实），证据里两个数都印。
-⚠ **踩过两次错口径，都在文件头记着**：①「以最后一个已收盘交易日为**边界**比 mtime」—— 在"今天已开盘但还没收盘"
-这一段会把任何老产物判成新鲜（等于把整条判据关掉大半天）；②「事后数交易日」—— 落到停牌/半天行情那类无法回放的情形上。
-
-**门禁（判据命令 → 实测）**：
-- `npm run check` **exit 0**（含新套件的全部套件）
-- `node scripts/lint.js` **6 条规则全过**；`node scripts/constraints.js --check` **18 条 claim 全一致**
-- 新套件 `node test/test_loop_cal_fresh.js` **14 项全过**（含「真跨过交易日就照旧报」的负向用例）
-- 环路复跑：`--once --dry` = **6 条**（blocker **0** / warn 3 / info 3）⇒ `chain.product-stale`、`chain.step-lag`、
-  `server.stale`、`gate.red` **四条全消**；剩下 3 条 warn = `git.dirty`（本轮文件在改）+ 两条 `loop.repeat`
-  （台账历史：本轮已不再观测到它们，**真跑一轮记账才会归零**）
-- 文档数字同步并过门：`AGENTS.md` 1072→**1088** 文件 / 182→**184** MB、`src` 运行模块 138→**139**、
-  环路守卫 14→**15**（方案文档同名数字同步）；`AGENTS.md` 字节 **65198 / 65200**（先减后加，**没有**删可核句子）
-- `server.stale` 消掉的方式：真重启 —— pid **19988 → 22976**（`schtasks /End` + `/Run dsh-dashboard`，
-  8008 已释放后才起），`/api/health` 匿名 **HTTP 401**（预期：在登录守卫之后）
-
-**两处真回归（修的时候打红的，不是测试噪音）**：
-1. `test/test_loop_calendar.js` 的 N262/N267、`test/test_loop_cleanup.js` 的 N234 都用 `now - 3 天` 造「确实过期」的产物 ——
-   长假里那种偏移落在**假期中段**，按新口径是新鲜 ⇒ 夹具自相矛盾。改法：锚点＝**最后一个已收盘交易日 + 20h**
-   （`FIX_NOW`/`FIX_OLD`/`FIX_FRESH` 放**共用夹具** `test/_loop_fixtures.js`，日历仍只有一份实现），
-   并把这条前提本身写成断言（在新套件的 N0）。
-2. `test_loop_calendar.js` 撞 `lint` 的 **800 行硬上限**（800 + 容差 5）⇒ 净增只能 ≤5 行。为此把复杂度推给共用夹具、
-   并压缩自己的新增行；`_loop_fixtures.js` 同样受棘轮约束（114 + 5），所以新夹具只加 5 行。
-
-**红线复核（逐条）**：没有 `push` / `reset --hard` / `clean -x`；**没有**动 `data/`（一个字节都没写）；
-门禁基线只动了**断言站点棘轮**（`npm run constraints:update`，登记新套件 14 条 + 调整 1 条；该命令**只许加不许减**），
-`lint --update-baseline` / `assert-counts --update` / `constraints` 里拒绝绕过那类**一律没碰**。
-
-**还剩什么**：① `health.unobserved` 要人给凭据（`DSH_HEALTH_USER`/`DSH_HEALTH_PASS` 或 `--health-session=auto`）；
-② `loop.repeat` 两条要**真跑一轮**（`npm run loop`）才在台账里归零；③ 选股链本身是**休市周的旧截面**（数据事实，
-节后开盘才会前进）——「优化选股策略」按本仓纪律仍只能走**预注册 + 留出段**（见 `docs/选股公式借入可行性.md`）。
 
 ---

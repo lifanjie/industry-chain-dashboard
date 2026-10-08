@@ -1,7 +1,11 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v123";   /* ★ 2026-10-07（v123）：**MA 走势弹窗叠布林上下轨(20,2)** —— `dashboard_app.js`（在 SHELL 里）
+const CACHE = "dsh-shell-v125";   /* ★ 2026-10-08（v125）：**主表新增「近一年涨停」列 + 工具栏排序键** —— 改的是 `dashboard_app.js`（`BASE_COLS` 加一项）、
+  *   `render_table.js`（行字段 `luYear` + 单元格）、`sort_registry.js`（REG 加 `luyear`）、`mobile_app.js`（行字段 + 卡片徽章）
+  *   —— 四个都在 SHELL 里 ⇒ 必须升版本，否则老客户端命中旧壳、**新列与排序键都不出现**（本仓 2026-09-26 的教训）。
+  *   数据侧同批：`character_fetch.js` 现在多算一个 `lu244`（近一年涨停次数，**同一个** `lu_year.count`）随 `character_data.js` 下发。
+  *   ★ 上一版 v123：MA 走势弹窗叠布林上下轨(20,2)（只作图、不进排序）。
   *   加 `bollBands()`（唯一实现，口径 = 候选因子 `bollPos` = `(c − MA20)/(2σ20)`）+ 读数行印「布林 上/中/下 · %b」，
   *   图例三行并成一行（不净增文件行数，长度棘轮余量 3 行）。**纯图表展示**：不进排序权重、不参与买卖判定
   *   （实测边际为零，见 docs/选股公式借入可行性.md §三·族B）。壳内容变了 ⇒ 必须升版本 */

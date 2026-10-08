@@ -404,7 +404,7 @@ function buildRows() {
       cyqShape: cq && cq.shape ? (cq.shape + (cq.dense ? "_dense" : "_loose")) : null,
       cyqShapeR: cq && cq.shape ? (cq.shape === "multi" ? 2 : (cq.shape === "double" ? 1 : 0)) : null,
       cyqPk: cq && cq.pks ? cq.pks : null,
-      charMain: ch ? (ch.s != null ? ch.s : ch.hs) : null,
+      charMain: ch ? (ch.s != null ? ch.s : ch.hs) : null, luYear: (ch && ch.lu244 != null) ? ch.lu244 : null,
       /* 趋势三分类排序：多=2 震荡=1 空=0 无=-1 */
       trendRank: tr.trend === "多" ? 2 : tr.trend === "震荡" ? 1 : tr.trend === "空" ? 0 : -1,
       flow: d.f62 != null ? d.f62 / 1e8 : null, amt: d.f6 != null ? d.f6 / 1e8 : null, mcap: d.f20 != null ? d.f20 / 1e8 : null,
@@ -446,7 +446,8 @@ function cardHtml(r) {
   /* ⚠ 只算一次：`cyqCardTxt` 每次都跑一遍 `CyqCore.analyze`（一屏几十张卡 ⇒ 第二次调用等于白算一遍） */
   const cyqSum = cyqCardTxt(r);
   const badges = (r.diver === "rev" ? '<span class="dbadge drev">🔄反转</span>' : "") + (r.diver === "weak" ? '<span class="dbadge dweak">⚠️转弱</span>' : "") +
-    (r.qs === "up" ? '<span class="dbadge drev">📈量价齐升</span>' : "") + (r.qs === "div" ? '<span class="dbadge dweak">⚠️资金背离</span>' : "");
+    (r.qs === "up" ? '<span class="dbadge drev">📈量价齐升</span>' : "") + (r.qs === "div" ? '<span class="dbadge dweak">⚠️资金背离</span>' : "") +
+    (r.luYear != null && r.luYear > 0 ? '<span class="dbadge" title="近一年（244 个交易日）收盘涨停 ' + r.luYear + ' 次｜按该股涨跌停幅度判">🔁近一年涨停 ' + r.luYear + '</span>' : "");
   const tr = r.tr;
   const trendTxt = tr.trend ? (tr.trend === "多" ? "↑多头" : tr.trend === "空" ? "↓空头" : "震荡") : "—";
   const mi = (l, vv, cl) => `<span class="mi">${l}<b class="${cl}">${vv}</b></span>`;

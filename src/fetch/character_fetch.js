@@ -38,13 +38,14 @@ const https = require("https");
 const http = require("http");
 const vm = require("vm");
 const path = require("path");
+const LuYear = require("../core/lu_year.js");   /* ★ 近一年涨停次数的**唯一实现**（同一个判定函数、同一个 limitOf） */
 
 const DIR = DATA;   /* 工程化 P4：DIR 的语义是「数据/台账目录」；代码一律走 require 相对路径 */
 const args = process.argv.slice(2);
 const getArg = (n, d) => { const i = args.indexOf(n); return i >= 0 ? parseInt(args[i + 1], 10) : d; };
 const WINDOWS = [30, 60, 120];              // 始终计算的三窗口
 const DAYS = getArg("--days", 60);           // 主口径窗口
-const FETCH_N = Math.max(WINDOWS[WINDOWS.length - 1] + 10, DAYS + 20);   // 单次抓取行数
+const FETCH_N = Math.max(WINDOWS[WINDOWS.length - 1] + 10, DAYS + 20, LuYear.WIN + 16);   // 单次抓取行数（★ 含「近一年涨停次数」的 244 日窗口）
 const LIMIT = getArg("--limit", 0);
 const CONC = getArg("--conc", 4);
 const OUT_NAME = args.indexOf("--out") >= 0 ? args[args.indexOf("--out") + 1] : "character_data.js";
@@ -172,7 +173,7 @@ function fetchKlineSina(code, want) {
 
 /* ---------- 6. 统一抓取（逐级降级） ---------- */
 function fmtDate(d) { return d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0"); }
-const LONGEST = Math.max.apply(null, WINDOWS.concat([DAYS]));
+const LONGEST = Math.max.apply(null, WINDOWS.concat([DAYS, LuYear.WIN]));
 const BEG = fmtDate(new Date(Date.now() - Math.ceil(LONGEST * 1.8) * 86400000));
 
 async function fetchOne(code) {
@@ -248,7 +249,9 @@ async function worker() {
     if (!main) { fail.push(t.code + " " + t.name + "(样本不足)"); continue; }
     const row = { name: t.name, preset: t.preset, src: got.src };
     WINDOWS.forEach(w => { const r = scoreWindow(got.rows, w); row["s" + w] = r ? r.s : null; });
-    Object.assign(row, { s: main.s, sigma: main.sigma, amp: main.amp, to: main.to, big: main.big, lu: main.lu, cum: main.cum, days: main.days });
+    /* ★ 近一年涨停次数：**同一个实现**（`lu_year.count`，按该股涨跌停幅度判）；窗口不足（新股/停牌缺口）⇒ null */
+    const luY = LuYear.count({ [t.code]: { c: got.rows.map(r => r.close) } }, t.code, got.rows.length - 1);
+    Object.assign(row, { s: main.s, sigma: main.sigma, amp: main.amp, to: main.to, big: main.big, lu: main.lu, cum: main.cum, days: main.days, lu244: luY ? luY.n : null });
     result[t.code] = row;
     srcStat[got.src]++;
     ok++;
@@ -293,7 +296,7 @@ function markStability(res) {
   const lines = keys.map(c => {
     const d = result[c];
     const f = k => (d[k] === undefined || d[k] === null) ? "null" : d[k];
-    return `  "${c}":{s:${f("s")},s30:${f("s30")},s60:${f("s60")},s120:${f("s120")},sigma:${f("sigma")},amp:${f("amp")},to:${f("to")},big:${f("big")},lu:${f("lu")},cum:${f("cum")},days:${f("days")},w:${f("w")}}`;
+    return `  "${c}":{s:${f("s")},s30:${f("s30")},s60:${f("s60")},s120:${f("s120")},sigma:${f("sigma")},amp:${f("amp")},to:${f("to")},big:${f("big")},lu:${f("lu")},cum:${f("cum")},days:${f("days")},w:${f("w")},lu244:${f("lu244")}}`;
   });
   const toCount = keys.filter(c => result[c].to != null).length;
   const w3 = keys.filter(c => result[c].w === 3).length;
@@ -303,6 +306,7 @@ function markStability(res) {
     " / 新浪 " + srcStat.sina + " 只，含换手率 " + toCount + " 只；三窗口一致 " + w3 + " 只 / 仅单窗口 " + w1 + " 只）\n" +
     " * 字段：s=主口径股性(" + DAYS + "日) s30/s60/s120=各窗口股性 w=三窗口中排名进前120的个数(3=三窗口都活跃)\n" +
     " *       sigma=日均波动% amp=平均振幅% to=平均换手%(无换手率源为null) big=大涨次数(≥7%) lu=涨停次数 cum=区间累计涨跌% days=主口径样本天数\n" +
+    " *       lu244=近一年(244 交易日)收盘涨停次数（按该股涨跌停幅度判：创业板/科创板 20%、其余 10%；窗口不足为 null）\n" +
     " *       hs/hd=历史快照版评分/样本天数（由 character.js 从 history/ 补写，可与主口径交叉验证） */\n";
   fs.writeFileSync(outPath, header + "const CHARACTER = {\n" + lines.join(",\n") + "\n};\n" +
     "if (typeof window !== \"undefined\") window.CHARACTER = CHARACTER;\n" +

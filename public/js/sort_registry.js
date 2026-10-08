@@ -41,6 +41,7 @@
     { base: "rsi", g: "技术", col: "rsi", f: "rsi", m: { D: "RSI ↓", A: "RSI ↑" } },
     { base: "trend", g: "技术", col: "trend", f: "trendRank", m: { D: "趋势：多头优先", A: "趋势：空头优先" } },
     { base: "char", g: "技术", col: "character", f: "charMain", m: { D: "股性 ↓（高弹性优先）", A: "股性 ↑（低弹性优先）" } },
+    { base: "luyear", g: "技术", col: "luYear", f: "luYear", m: { D: "近一年涨停次数 ↓", A: "近一年涨停次数 ↑" } },
     { base: "cyq", g: "筹码", col: "cyq", f: "cyqW", m: { D: "获利盘 ↓", A: "获利盘 ↑" } },
     { base: "cyqk", g: "筹码", col: "cyq", f: "cyqK", m: { A: "筹码集中度 ↑（最集中优先）", D: "筹码集中度 ↓（最分散优先）" } },
     { base: "cyqtw5", g: "筹码", col: "cyq", f: "cyqTW5", m: { D: "获利盘5日变化 ↓" } },

@@ -123,7 +123,7 @@ function buildRows() {
       cyqShape: cq && cq.shape ? (cq.shape + (cq.dense ? "_dense" : "_loose")) : null,
       cyqShapeR: cq && cq.shape ? (cq.shape === "multi" ? 2 : (cq.shape === "double" ? 1 : 0)) : null,
       cyqPk: cq && cq.pks ? cq.pks : null,
-      charMain: ch ? (ch.s != null ? ch.s : ch.hs) : null,
+      charMain: ch ? (ch.s != null ? ch.s : ch.hs) : null, luYear: (ch && ch.lu244 != null) ? ch.lu244 : null,
       r25: f ? (f.r25 ?? null) : null, n25: f ? (f.n25 ?? null) : null,
       nq1: f ? (f.nq1 ?? null) : null, yq1: f ? (f.yq1 ?? null) : null,
       h1: f ? (f.h1 ?? null) : null, h1yoy: f ? (f.h1yoy ?? null) : null,
@@ -253,6 +253,9 @@ function cellHtml(r, k) {
         : "") : "";
       return `<td class="${lvl}" title="${esc(tip)}">${fmt(cMain, 1)}${dot}</td>`;
     }
+    case "luYear": return r.luYear == null
+      ? `<td class="num flat" title="暂无「近一年涨停次数」（character_data.js 里的 lu244 由 character_fetch.js 生成；窗口不足 <244 交易日时为 —）">—</td>`
+      : `<td class="${r.luYear >= 10 ? "up" : (r.luYear > 0 ? "num" : "flat")}" title="近一年（244 个交易日）收盘涨停 ${r.luYear} 次｜按该股涨跌停幅度判（创业板/科创板 20%、其余 10%）｜与选股记分卡第 5 项同一个判定函数">${r.luYear}</td>`;
     case "pe": return `<td class="num">${fmt(r.pe, 1)}</td>`;
     case "cyq": return (typeof cyqCell === "function") ? cyqCell(r) : `<td class="num flat" title="筹码视图模块未加载（cyq_view.js）">—</td>`;
     case "cyqShape": return (typeof cyqShapeCell === "function") ? cyqShapeCell(r) : `<td class="flat" title="筹码视图模块未加载（cyq_view.js）">—</td>`;
