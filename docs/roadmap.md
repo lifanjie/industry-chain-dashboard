@@ -33,6 +33,23 @@
 
 ---
 
+## §六百五十八 补上第二处接线守卫：`extraFactors` 的 `x_lu1y`（上一节记的「仍不设守卫」已闭环）（2026-10-08）
+
+上一节（§六百五十七）如实记了一处**已知开口**：`picks_factors.extraFactors` 里的 `out.lu1y = luY.n` 被摘掉后，
+IC 面那一列会整列变空（`factorIC` 报「无样本」）而**没有任何断言会红**。本节把它补上。
+
+**守卫**（`test/test_picks_gates_frozen.js` ⑬，在 `npm run check` 里、**零数据依赖**）：造 251 根合成收盘价
+（其中 3 次 +10%）⇒ `extraFactors(..., dayIdx=249).lu1y === 3`；`dayIdx=100`（窗口不足）⇒ **不出键**
+（`!("lu1y" in out)`）—— 后半条同时锁住「缺席不给 0」这条纪律。
+
+**负向验证（守卫不许空转）**：临时把那句改成 `if (false && luY)` ⇒ 该套件 **✗ 1 项（正是 ⑬）**；而另一套
+`test_picks_frozen.js`（冻结向量）**照旧全绿** ⇒ 证明 ⑬ 是这条接线**唯一**的守卫。还原后 13 项全过、`git diff src/` 为空。
+
+**判据**：`node test/test_picks_gates_frozen.js` ⇒ 13 项全过（该文件 141 → 146 行，贴容差上限）·
+`node scripts/lint.js` ✓ 6 条 · `node scripts/constraints.js --check` ✓ 18 条 · `node scripts/acceptance.js` ✓ 16 项。
+
+---
+
 ## §六百五十七 给「第 5 项」补上**接线守卫**：删掉那句接线之前，全仓**没有任何断言会红**（2026-10-08）
 
 **发现的验证缺口**（自查）：第 5 项落地后我逐一试算"如果那句 `add("lu", …)` 被悄悄摘掉，谁会红？"——
@@ -52,9 +69,9 @@
 按 N177/N284 的纪律改成"**判不了就登记占位**"（复用本文件已有的 `nf2()`：日线 < 245 根 ⇒ 登记通过并写明理由）。
 修后：**本机 88/0 · 未生成 88/0 · 部署 88/0 ⇒ 一致✓**（`node scripts/three_state_survey.js --suites=test/test_ai.js` ⇒ exit 0）。
 
-**仍不设守卫的一处（如实记下）**：`picks_factors.extraFactors` 里的 `out.lu1y = luY.n` —— 它被摘掉只会让
-IC 面那一列全空（`factorIC` 报"无样本"），而 `test_picks.js` 的 11i 小节**不在 `npm run check` 里**（38 分钟收尾套件）、
-其余热点文件长度余量全为 0。属于**已知开口**，不是"已覆盖"。
+**原本不设守卫的一处（★ 同一轮已补上，见上一节 §六百五十八）**：`picks_factors.extraFactors` 里的
+`out.lu1y = luY.n` —— 它被摘掉只会让 IC 面那一列全空（`factorIC` 报「无样本」），而 `test_picks.js` 的 11i 小节
+**不在 `npm run check` 里**（38 分钟收尾套件）、其余热点文件长度余量全为 0。当时如实记为**已知开口**。
 
 **判据**：`node test/test_ai.js` ⇒ 88 项全过 · `node scripts/lint.js` ⇒ 6 条（`test_ai.js` 503 → 508 行，贴容差上限）·
 `node scripts/three_state_survey.js --suites=test/test_ai.js` ⇒ 三态一致。

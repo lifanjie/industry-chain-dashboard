@@ -136,5 +136,10 @@ chk("⑫ 判词与行级结论一致（要么点名走通、要么点名逐因�
   /走通三层/.test(pr.verdict) ? pr.promoted === 1 : /走通留出检验/.test(pr.verdict),
   pr.verdict.slice(0, 110));
 
+/* ⑬ `x_lu1y`（近一年涨停次数）的**候选因子接线**：`extraFactors` 必须真的设键，窗口不足则**不出键**（不给 0）。
+ *   为什么单列：删掉 `picks_factors` 里那句 `out.lu1y = luY.n` 之后，IC 面整列变空而**没有任何断言会红**。 */
+const luC = (function () { const c = [100]; for (let k = 0; k < 250; k++) c.push(c[c.length - 1] * (1 + ([100, 180, 240].indexOf(k) >= 0 ? 10 : 0) / 100)); return { c: c }; })();
+chk("⑬ ★ 候选因子 x_lu1y 真的接进了 extraFactors（3 次涨停 ⇒ 3；窗口不足 ⇒ 不出键、不给 0）",
+  Factors.extraFactors({ bars: { C: luC } }, "C", 249).lu1y === 3 && !("lu1y" in Factors.extraFactors({ bars: { C: luC } }, "C", 100)));
 console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项：合成 150 天 × " + NR + " 行 · 真实三件套 · 四条候选各倒在不同关上）"));
 process.exit(fail ? 1 : 0);
