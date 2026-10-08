@@ -1367,4 +1367,22 @@ Uncaught ReferenceError: volRatioOf is not defined   at mobile_app.js:414
 
 **判据现状**：`npm run check` **69 条命令 0 红**（新增 `test_local_day.js` 已进 check / test:all / `deploy/ci.sh`）。
 
+### 同族第二处（同日抓到）：`snapshot_core` 的「交易归属日」兜底
+
+`tradingDayOf()` 返回的是**本地** Date，而 `out.date` 原来写成 `t.toISOString().slice(0,10)`（UTC）——
+**同一个"本地 Date 当 UTC 格式化"的形态**。实测（本地 `2026-10-09 01:52`）：
+
+| 输入 | `tradingDayOf` 给 | 修前（UTC 串） | 修后（本地日历） |
+|---|---|---|---|
+| 本地 10-09 01:52 | 本地 10-08 | **2026-10-07** ⚠ 差一天 | 2026-10-08 |
+| 本地 10-12 01:30 | 本地 10-09 | **2026-10-08** ⚠ 差一天 | 2026-10-09 |
+| 本地 10-09 10:30 | 本地 10-09 | 2026-10-09 | 2026-10-09 |
+
+而 `out.date` 正是 picks / 徽章读的**「快照交易日」**（`stamp()` 那个同名函数写在**文件名**里是对的：
+它走本地日历）⇒ 盘前/夜间起服务、且一张报价都没投出票时（`dateSrc="tradingDayOf"` 这条兜底），
+快照会被归到**再前一天**。修法：按本地日历拼年月日；`test_local_day.js` 加 **2b** 节钉住
+（含"`toISOString` 确实会写成 10-07"这条自证 + `out.date = …toISOString()` 的静态守卫）。
+
+**判据现状**：`npm run check` **69 条命令 0 红**（`test_local_day.js` **11 项**）。
+
 ---

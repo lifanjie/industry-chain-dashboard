@@ -60,6 +60,26 @@ section("2. 三处新鲜度判据读到的是**本地日**（真调它们的函�
   chk("★ 负向：戳=**本地昨天** ⇒ 判「不新鲜」（否则当天永远不重跑）", HE.isFreshToday(tmp, "old.js") === false, "isFreshToday(old)=" + HE.isFreshToday(tmp, "old.js"));
 }
 
+section("2b. `snapshot_core` 的「交易归属日」兜底：本地 Date 不许再走 `toISOString`");
+{
+  /* ★ 2026-10-09 同日抓到的第二处（同族）：`tradingDayOf()` 返回**本地** Date，而 `out.date` 原来写成
+   *   `t.toISOString().slice(0,10)`（UTC）⇒ 本地 00:00–08:00 差一天。实测本地 10-09 01:52：t=本地 10-08
+   *   ⇒ UTC 串 = 10-07 ⇒ `out.date` 报 **10-07**（而 `out.date` 是 picks/徽章读的「快照交易日」）。 */
+  const SC = require(path.join(DIR, "src", "server", "snapshot_core.js"));
+  const pad2 = n => String(n).padStart(2, "0");
+  const localOf = d => d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+  const early = new Date(2026, 9, 9, 1, 52, 0);        /* 本地 10-09 01:52（错位窗口内） */
+  const t = SC.tradingDayOf(early);
+  chk("★ `tradingDayOf` 在盘前（<09:25）退回**上一个工作日**（本地口径：10-09 周五 01:52 ⇒ 10-08 周四）",
+    localOf(t) === "2026-10-08", "得到 " + localOf(t));
+  chk("★ 而 `toISOString()` 会把同一天写成 **10-07**（UTC）—— 所以 `out.date` 绝不能走它",
+    t.toISOString().slice(0, 10) === "2026-10-07", "toISOString=" + t.toISOString().slice(0, 10));
+  /* 静态守卫：`out.date = t.toISOString()...` 这种写法不许回来（它是"本地 Date 当 UTC 格式化"的典型形态） */
+  const src = fs.readFileSync(path.join(DIR, "src", "server", "snapshot_core.js"), "utf8");
+  chk("★ 静态：`out.date = ` 后面不再出现 `toISOString()`（本地 Date 只许按本地日历取年月日）",
+    !/out\.date\s*=\s*[^;]*toISOString\(\)/.test(src), "0 处");
+}
+
 section("3. 静态守卫：新鲜度判据里不许再用 UTC 日");
 {
   /* 判据要**窄**：只盯"新鲜度函数体内"那种 `=== new Date().toISOString().slice(0, 10)` 的比较。

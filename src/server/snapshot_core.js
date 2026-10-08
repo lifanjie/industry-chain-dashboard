@@ -416,7 +416,12 @@ async function fetchAll(opts) {
   if (best) { out.date = best.slice(0, 4) + "-" + best.slice(4, 6) + "-" + best.slice(6, 8); out.dateSrc = "quote"; }
   else {
     const t = tradingDayOf();
-    out.date = t.toISOString().slice(0, 10); out.dateSrc = "tradingDayOf";
+    /* ★ 2026-10-09：`tradingDayOf()` 给的是**本地** Date ⇒ 必须按**本地日历**取年月日。
+     *   原来写 `t.toISOString().slice(0,10)`（UTC）⇒ 本地 00:00–08:00 差一天：实测本地 10-09 01:52 时
+     *   `t` = 本地 10-08 00:00 ⇒ `toISOString()` = 10-07T16:00Z ⇒ `out.date` = **2026-10-07**，
+     *   而 `out.date` 正是 picks/徽章读的「快照交易日」（同一函数写在**文件名**里是对的：`stamp()` 走本地日历）。 */
+    out.date = t.getFullYear() + "-" + String(t.getMonth() + 1).padStart(2, "0") + "-" + String(t.getDate()).padStart(2, "0");
+    out.dateSrc = "tradingDayOf";
   }
   delete out._dateVotes;
   /* 资金流口径分布：让"这一列混了两种口径"变成可读的数，而不是靠人抽样发现。

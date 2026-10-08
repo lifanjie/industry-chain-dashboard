@@ -1,7 +1,7 @@
 {
   "note": "scripts/lint.js 的基线（文件行数棘轮 + 前端内联 on* 棘轮；两者都只许变短）",
-  "updatedAt": "2026-10-08T17:55:05",
-  "reason": "2026-10-09 修 UTC/本地日错位（3 处新鲜度判据在本地 00:00-08:00 判反）：events_fetch/fetch_sectors/history_export 的 isFreshToday 改用 TZ.ymdLocal + 判据说明；history_export 的 gen 改 isoLocal（原 UTC 无后缀，读数端会按本地解释⇒差 8 小时）；fetch_fin 的 stamp 改本地日；新增 test/test_local_day.js（8 项守卫）",
+  "updatedAt": "2026-10-08T18:28:38",
+  "reason": "2026-10-09 同日抓到的同族第二处：snapshot_core 的 out.date 把本地 Date 走 toISOString（UTC）⇒ 本地 00:00-08:00 的「交易归属日」兜底差一天。src/server/snapshot_core.js 加说明与本地化格式化；test/test_local_day.js 加 2b 节（3 项）",
   "sizes": {
     "src/core/alerts_core.js": 262,
     "src/core/backtest_core.js": 373,
@@ -137,7 +137,7 @@
     "src/server/positions_store.js": 157,
     "src/server/push_core.js": 239,
     "src/server/snapshot.js": 92,
-    "src/server/snapshot_core.js": 594,
+    "src/server/snapshot_core.js": 599,
     "src/server/snapshot_paid.js": 180,
     "src/server/snapshot_prev_read.js": 54,
     "src/server/snapshot_schedule.js": 49,
@@ -180,7 +180,7 @@
     "test/test_flow_health.js": 95,
     "test/test_freshness_guard.js": 154,
     "test/test_futures.js": 722,
-    "test/test_local_day.js": 95,
+    "test/test_local_day.js": 115,
     "test/test_loop.js": 266,
     "test/test_loop_agent_cmd.js": 167,
     "test/test_loop_calendar.js": 810,
