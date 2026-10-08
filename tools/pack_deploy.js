@@ -192,6 +192,10 @@ const BACKEND = [
   "src/core/picks_boards.js", "src/core/picks_engine.js", "src/core/picks_panel.js",
   "src/core/picks_run.js", "src/core/picks_wf.js", "src/core/picks_memo.js", "src/core/picks_cfg.js",
   "src/core/picks_build.js", "src/core/picks_cli.js",
+  /* ★ 2026-10-08：`lu_year.js`（近一年涨停次数的唯一实现）—— `picks_engine`（第 5 项打分）与
+   *   `picks_factors`（候选因子 `x_lu1y` 进 IC 面）都**顶层 require** 它 ⇒ 少了它，收盘链的
+   *   picks 步骤直接 MODULE_NOT_FOUND（不是静默降级）。它自己只 require `picks_admit.limitOf`。 */
+  "src/core/lu_year.js",
   /* ★ 2026-10-03「借入量化公式」阶段 B：**外部先验公式池**（`EXT_FORMULAS` 12 条 + `compute` + `rowOf`）。
    * 为什么必须随包：`picks_factors.js` **顶层** require 它，且 `picks_engine` 的候选因子行映射改成走它的
    *   `rowOf` ⇒ 少了它，收盘链的 picks 步骤直接 MODULE_NOT_FOUND（不是静默降级）。

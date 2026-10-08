@@ -27,6 +27,7 @@ const Panel = require(path.join(ROOT, "src", "core", "picks_panel.js"));
 const Factors = require(path.join(ROOT, "src", "core", "picks_factors.js"));
 const Stats = require(path.join(ROOT, "src", "core", "picks_stats.js"));
 const TopRows = require(path.join(ROOT, "src", "core", "picks_toprows.js"));
+const LuYear = require(path.join(ROOT, "src", "core", "lu_year.js"));   /* ★ 近一年涨停次数的固定向量（见文件末） */
 
 let pass = 0, fail = 0;
 function chk(label, ok, detail) {
@@ -136,6 +137,10 @@ const revBreak = DAYS.map(d => {
   return v.length >= 3 ? v.reduce((a, b) => a + b, 0) / v.length : null;
 }).filter(v => v != null).map(x => Math.round(x * 100) / 100).join(",");
 chk("⑨ ★ 负向：tie-break 反过来必须给出**不同**的逐日均值", revBreak !== gotV, "反向 " + revBreak + " / 冻结 " + gotV);
+
+/* ── ⑩ 第 5 项「近一年涨停次数」的固定向量（★ 2026-10-08；7 项含 2 条负向：换 20% 板必须不计数）── */
+const luCs = LuYear.selftest();
+chk("⑩ ★ 近一年涨停次数：合成输入 → 冻结输出（" + luCs.length + " 项，含 2 条负向）", luCs.filter(x => !x[1]).length === 0, luCs.filter(x => !x[1]).map(x => x[0]).join("；") || "ok");
 
 console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项：冻结向量 " + ND + " 日 × " + M + " 行 × " + KEYS.length + " 分量）"));
 process.exit(fail ? 1 : 0);

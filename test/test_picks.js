@@ -264,7 +264,7 @@ if (want("4. 打分规则（可回放 + 资金项上限）")) {
     const a = PC.scoreAt(ctx, code, i, { live: true });
     const b = PC.scoreAt(ctx, code, i, { live: true });
     chk("同一输入两次结果完全一致（确定性）", a && b && a.score === b.score && a.max === b.max);
-    chk("v2 记分卡：满分 50，且只含可回放四项", a && a.max === PC.CFG.MAX2 && a.max === 50 && !a.legacy);
+    chk("v2 记分卡：满分 56（W2 五项之和），且只含可回放项", a && a.max === PC.CFG.MAX2 && a.max === 56 && !a.legacy);
     chk("实盘与回放满分相同（v2 的核心：一套记分卡）",
       PC.scoreAt(ctx, code, i, { live: true }).max === PC.scoreAt(ctx, code, i, { live: false }).max);
     chk("v2 里资金**不进入 score**，只作标签（唯一不可回放的信息不能拿去排序）", (function () {
@@ -2427,8 +2427,8 @@ if (want("11g. 明日作战单：隔夜跨市场环境 + 短线/中线两池 + �
 section("11i. 候选因子筛选：「还能不能优化」的直接答案");
 if (want("11i. 候选因子筛选：「还能不能优化」的直接答案")) {
   /* ---------- ① 候选因子池：全部可回放（★ 2026-10-03 起 = 内置 19 ＋ `formulas_ext` 登记的**外部先验池**；判据取**结构等式**「内置+登记数」，两张表不同步即红；`sign` 可显式给 **0 = 不设先验方向**） ---------- */
-  chk("候选因子池 = 内置 19 + 外部登记 " + PC.EXT_FORMULAS.length + "，每项都有 key/label/显式 sign（±1 或 0）",
-    PC.EXTRA_FACTORS.length === 19 + PC.EXT_FORMULAS.length && PC.EXT_FORMULAS.every(f => PC.EXTRA_FACTORS.some(g => g.key === f.key)) &&
+  chk("候选因子池 = 内置 20 + 外部登记 " + PC.EXT_FORMULAS.length + "，每项都有 key/label/显式 sign（±1 或 0）",
+    PC.EXTRA_FACTORS.length === 20 + PC.EXT_FORMULAS.length && PC.EXT_FORMULAS.every(f => PC.EXTRA_FACTORS.some(g => g.key === f.key)) &&
     PC.EXTRA_FACTORS.every(f => f.key && f.label && (f.sign === 1 || f.sign === -1 || f.sign === 0)),
     PC.EXTRA_FACTORS.map(f => f.key).join(","));
   chk("IC 因子表 = 记分卡 6 个 + 候选 " + PC.EXTRA_FACTORS.length + " 个（候选带 candidate 标记，单独成块）",

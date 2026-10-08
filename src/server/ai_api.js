@@ -101,7 +101,10 @@ function formulaPayload() {
       field: "seg20", unit: "百分数", direction: "越强越好",
       anchors: [[-10, -4], [0, W.chain * 0.5], [5, W.chain], [20, W.chain]],
       discrete: [">5% → 满分", "0~5% → 0.5×", "≤0 → −4"],
-      caveat: "leave-one-out，可回放；环节只有 1~2 只时噪声大（segSize 会一起给出）", reproducible: true }
+      caveat: "leave-one-out，可回放；环节只有 1~2 只时噪声大（segSize 会一起给出）", reproducible: true },
+    { key: "lu", label: "★ 近一年涨停次数（244 个交易日的收盘涨停计数）", weight: W.lu, source: "close / limitOf",
+      field: "lu1y", unit: "次数（线性 0~10，≥10 封顶）", direction: "越多越好（**实测 IC 全期限为负**，见 roadmap 2026-10-08）",
+      caveat: "口径与 gatesOf 的涨停判据**同一个 limitOf**；窗口不足/停牌 ⇒ 缺席（不加分也不减分）", reproducible: true }
   ];
   return {
     apiVersion: API_VERSION,
@@ -193,7 +196,7 @@ function stockPayload(dir, code, opts) {
     score: {
       total: sc.score, max: sc.max, raw: sc.scoreRaw, variant: sc.variant,
       contrib: sc.contrib,
-      contribSum: sc.contrib ? Math.round((sc.contrib.pos + sc.contrib.trend + sc.contrib.vol + sc.contrib.chain) * 100) / 100 : null,
+      contribSum: sc.contrib ? Math.round((sc.contrib.pos + sc.contrib.trend + sc.contrib.vol + sc.contrib.chain + (sc.contrib.lu || 0)) * 100) / 100 : null,
       reasons: sc.reasons
     },
     factorValues: { posPct: sc.posPct, posWinUsed: sc.posWinUsed, chg20Pct: sc.chg20, aboveMa20: sc.aboveMa20,

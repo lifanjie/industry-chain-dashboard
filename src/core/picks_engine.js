@@ -25,6 +25,7 @@ const Admit = require("./picks_admit.js");
 const Gates = require("./picks_gates.js");
 const Screen = require("./picks_screen.js");
 const Factors = require("./picks_factors.js");
+const LuYear = require("./lu_year.js");
 const Track = require("./picks_track.js");
 const statsOf = BTStats.statsOf;
 const lerpScore = Stats.lerpScore, round1 = Stats.round1, round2 = Stats.round2, maAt = Stats.maAt;
@@ -64,7 +65,7 @@ function scoreAt(ctx, code, dayIdx, opts) {
   /* 因子贡献分解：①位置 / ②趋势 / ③量能 / ④环节 分别累加。
    * 只在 v2 口径下有四个因子；v1 的股性/质量/盘子不经过 add()，因此
    * `score - raw` 恰好剥离四个因子、留下 v1 的其余项（不会串味）。 */
-  const contrib = { pos: 0, trend: 0, vol: 0, chain: 0 }, add = (k, v) => { contrib[k] += v; score += v; };
+  const contrib = { pos: 0, trend: 0, vol: 0, chain: 0, lu: 0 }, add = (k, v) => { contrib[k] += v; score += v; };
   /* o.chg1v：**前一日收益**（信号日涨幅）作为可打分项，默认不传 ⇒ v2 逐位不变；载体是 `rev1`
    * （候选因子 sign=−1，1 日 IC −0.016~−0.05 全期限同号），只有 pmom 变体要求它。 */
   const mom1 = (CFG.VARIANTS[varKey(o.variant)].momW != null && n >= 2 && c[n - 2] > 0) ? (c[n - 1] / c[n - 2] - 1) * 100 : null;
@@ -208,6 +209,10 @@ function scoreAt(ctx, code, dayIdx, opts) {
   if (ctx.flowIn && ctx.flowIn[code]) why.push("连续净流入 " + ctx.flowIn[code] + " 日（标签）");
   if (s30 != null) why.push("股性 " + s30 + "（标签）");
 
+  /* ★ 第 5 项 近一年涨停次数（用户 2026-10-08 点名；唯一实现 lu_year.js；缺席不加不减分） */
+  const luN = LuYear.count(ctx.bars, code, dayIdx);
+  if (luN) { add("lu", W.lu * Math.min(1, luN.n / LuYear.CAP)); if (luN.n) why.push("近一年涨停 " + luN.n + " 次"); }
+
   /* ── 变体应用：把四个因子的贡献按符号表重算 ────────────────────────────────
    * `score - raw` = v2 里除四个因子以外的部分（v2 恒为 0），所以默认 v2 下
    * 这条分支**逐位不变**（有测试锁住：v2 与改动前的分数完全一致）。 */
@@ -232,7 +237,7 @@ function scoreAt(ctx, code, dayIdx, opts) {
   return { code: code, score: score, max: CFG.MAX2, legacy: false,
     posPct: posPct, chg20: chg20, aboveMa20: above, grade: g, s30: s30, posWinUsed: posWinLen,
     /* ★ 因子原值：因子×期限 IC 矩阵（尺度匹配原则）要用这四个 + aboveMa20 */
-    seg20: seg20, volRatio: volRatio, segSize: segSize,
+    seg20: seg20, volRatio: volRatio, segSize: segSize, lu1y: luN ? luN.n : null,
     /* ★ 候选因子池（可回放的日线因子，只用于筛选，**默认不计分**） */
     extra: extraFactors(ctx, code, dayIdx),
     /* ★ 因子贡献分解 + 口径：改符号这种改动必须能被逐项审计，不能只看到总分变了 */

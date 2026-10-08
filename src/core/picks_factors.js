@@ -31,6 +31,7 @@ const Stats = require("./picks_stats.js");
 const BTStats = require("./backtest_stats.js");   /* ★ 统计原语是零依赖叶子：不再反向 require backtest_core（那会成加载期环） */
 const Screen = require("./picks_screen.js");
 const ExtFormulas = require("./formulas_ext.js");   /* ★ 阶段 B：外部先验公式池（12 条，表驱动） */
+const LuYear = require("./lu_year.js");            /* ★ 近一年涨停次数：判定/窗口的唯一实现（复用 limitOf） */
 
 const fitOLS = Stats.fitOLS, round = Stats.round, round1 = Stats.round1, rankIC = Stats.rankIC, avgRanks = Stats.avgRanks;
 const statsOf = BTStats.statsOf;
@@ -116,6 +117,7 @@ const EXTRA_FACTORS = [
   { key: "rng20", label: "20日波动率", sign: -1 },
   { key: "up20", label: "20日上涨天数占比", sign: -1 },
   { key: "amt5_20", label: "5日均量/20日均量", sign: -1 },
+  { key: "lu1y", label: "近一年涨停次数（244日）", sign: 1 },
   /* ★ 股性（可回放版）：**sign = +1 是被检验的命题本身**，不是事后选的方向 ——
    *   v1 给"高股性"加 12 分，本项就是把这个主张放上检验台。若 IC 为负，
    *   结论是"该主张被否"，**不许把符号翻过来说成"找到了低活跃因子"**（那是同一段数据上的二次假设）。
@@ -210,6 +212,9 @@ function extraFactors(ctx, code, dayIdx) {
   /* 股性（可回放）：无 OHLC / K 线不足 → 缺席（不给 0） */
   const ch = charAt(ctx.bars, code, dayIdx, CFG.CHAR.win);
   if (ch) out.char30 = ch.s;
+  /* 近一年涨停次数（244 日；与 scoreAt 的第 5 项**同一个实现**，缺席即不设键 ⇒ 不给 0） */
+  const luY = LuYear.count(ctx.bars, code, dayIdx);
+  if (luY) out.lu1y = luY.n;
   /* ── 筹码（CYQ）候选 ─────────────────────────────────────────────────
    * 只在 ctx.cyqOk 时计算：筹码长历史必须与日线长历史**同一条日期轴**
    * （长度与末日都一致），否则 dayIdx 会张冠李戴 —— 宁可整体缺席，也不出错位的数。

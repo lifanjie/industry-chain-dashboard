@@ -40,11 +40,11 @@ section("1. 公式（单一真相源：从 CFG/MC 现算，不许手抄）");
   const f = AI.formulaPayload();
   const W = PC.CFG.W2;
   chk("公式带 apiVersion 与记分卡版本", f.apiVersion === AI.API_VERSION && f.scorecard.rule === "picks-v2");
-  chk("★ 四个组件的权重**等于 CFG.W2**（改权重会自动反映，不会漂移）",
-    JSON.stringify(f.scorecard.components.map(c => c.weight)) === JSON.stringify([W.pos, W.trend, W.vol, W.chain]),
-    "公式 " + f.scorecard.components.map(c => c.weight).join("/") + " vs CFG " + [W.pos, W.trend, W.vol, W.chain].join("/"));
+  chk("★ 五个组件的权重**等于 CFG.W2**（改权重会自动反映，不会漂移）",
+    JSON.stringify(f.scorecard.components.map(c => c.weight)) === JSON.stringify([W.pos, W.trend, W.vol, W.chain, W.lu]),
+    "公式 " + f.scorecard.components.map(c => c.weight).join("/") + " vs CFG " + [W.pos, W.trend, W.vol, W.chain, W.lu].join("/"));
   chk("★ 组件权重之和 = 满分（CFG.MAX2）", f.scorecard.max === PC.CFG.MAX2 &&
-    W.pos + W.trend + W.vol + W.chain === PC.CFG.MAX2, "Σ=" + (W.pos + W.trend + W.vol + W.chain) + " max=" + PC.CFG.MAX2);
+    W.pos + W.trend + W.vol + W.chain + W.lu === PC.CFG.MAX2, "Σ=" + (W.pos + W.trend + W.vol + W.chain + W.lu) + " max=" + PC.CFG.MAX2);
   chk("★ 门槛/成本/禁用清单都来自代码常量", JSON.stringify(f.gates) === JSON.stringify(PC.MC.gates) &&
     f.cost.roundTripPct === PC.CFG.roundTripCostPct && f.banned.length === PC.MC.banned.length);
   chk("位置组件的锚点与 scoreAt 的分档端点一致（0/25/45/65/100 与末端 −6）", (function () {

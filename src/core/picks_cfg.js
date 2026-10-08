@@ -2,7 +2,7 @@
  * picks_cfg.js — **每日选股的配置表 `CFG`**（P2 第 17 步从 picks_core.js 拆出，344 行）
  *
  * 内容（原样搬运，逐字节未改）：整个 `CFG` 字面量 + 同批的两条派生常量
- *   （`CFG.MAX2` = v2 满分 50 = W2 四项之和；`CFG.roundTripCostPct` = 往返成本 0.30%）。
+ *   （`CFG.MAX2` = v2 满分 = W2 五项之和（56）；`CFG.roundTripCostPct` = 往返成本 0.30%）。
  *
  * 为什么单独成模块：`node tools/picks_split_plan.js --group=CFG` 量出
  *   「② 需要注入的顶层函数 = **0**、③ 模块级常量 = **0**、③b 外部模块符号 = **0**」——
@@ -28,7 +28,11 @@ const CFG = {
    * v1 的结构性缺陷是"实盘 100 / 回放 85 / 纯净 50"三套规则并存，而唯一能验证的
    * 那套不是你在跑的那套。v2 把排序口径统一成这一套：实盘与回放逐字相同。
    * 原 ⑤股性12 ⑥质量12 ⑦盘子11 ⑧资金15 **全部退出计分**，降级为门槛/标签。 */
-  W2: { pos: 14, trend: 14, vol: 12, chain: 10 },
+  W2: { pos: 14, trend: 14, vol: 12, chain: 10,
+    /* ★ 2026-10-08（用户点名「近一年涨停次数多的股票要优先、排序靠前」）第 5 项：近一年涨停次数。
+     * 判定/窗口/封顶的唯一实现在 `src/core/lu_year.js`；权重 6 是照**实测**取的小值 ——
+     * 该因子 IC 全期限为负、两半段同号、|t|≥2 ⇒ 证据不支持它进排序，但这是用户明确要求的偏好。 */
+    lu: 6 },
   /* ①（位置）的区间窗口。必须**固定**：曾经用 min(61, n)，于是 dayIdx=20 的日子实际是
    * "21 日区间位"、dayIdx=60 才是 61 日 —— 同一天内部一致，但因子定义在样本内漂移，
    * "实盘与回放逐字同一套"在定义层面就不成立了。不足 POS_WIN 根的日子直接从面板剔除。 */
@@ -364,7 +368,7 @@ const CFG = {
   FLOW_CAP: 15,            // v1 遗留：资金项上限（v2 里资金已不计分）
   FLOW_FLOOR: -9
 };
-CFG.MAX2 = CFG.W2.pos + CFG.W2.trend + CFG.W2.vol + CFG.W2.chain;                 // 50
+CFG.MAX2 = CFG.W2.pos + CFG.W2.trend + CFG.W2.vol + CFG.W2.chain + CFG.W2.lu;      // 56
 CFG.roundTripCostPct = (CFG.COST.slip + CFG.COST.commission) * 2 * 100 + CFG.COST.stamp * 100;  // 0.30
 
 module.exports = { CFG };
