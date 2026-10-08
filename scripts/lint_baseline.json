@@ -1,7 +1,7 @@
 {
   "note": "scripts/lint.js 的基线（文件行数棘轮 + 前端内联 on* 棘轮；两者都只许变短）",
-  "updatedAt": "2026-10-08T19:00:57",
-  "reason": "2026-10-09 同族第三/四处：bars_fetch 的 BARS_META.last 兜底（选股链日期基准）与 sectors_verify 不带参数时的默认日期，都由 UTC 日改本地日；test_local_day 加 3b 节（2 项 + 负向）",
+  "updatedAt": "2026-10-08T19:13:41",
+  "reason": "2026-10-09 修「一次重启制造一次假故障上屏」：snapshot_core 的启动快照加交易时段闸门（休市不抓上游）+ 判据说明；test_phase_windows 的相位判据改成认闸门，并加闸门本身的三休市/一盘中判据",
   "sizes": {
     "src/core/alerts_core.js": 262,
     "src/core/backtest_core.js": 373,
@@ -137,7 +137,7 @@
     "src/server/positions_store.js": 157,
     "src/server/push_core.js": 239,
     "src/server/snapshot.js": 92,
-    "src/server/snapshot_core.js": 599,
+    "src/server/snapshot_core.js": 606,
     "src/server/snapshot_paid.js": 180,
     "src/server/snapshot_prev_read.js": 54,
     "src/server/snapshot_schedule.js": 49,
@@ -199,7 +199,7 @@
     "test/test_news_agent.js": 293,
     "test/test_news_agent_night.js": 206,
     "test/test_news_feed.js": 501,
-    "test/test_phase_windows.js": 531,
+    "test/test_phase_windows.js": 546,
     "test/test_picks.js": 4120,
     "test/test_picks_frozen.js": 147,
     "test/test_picks_gates_frozen.js": 146,

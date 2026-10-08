@@ -372,8 +372,23 @@ const rm = p => { try { fs.rmSync(p, { recursive: true, force: true }); } catch 
      *   同一个 5 分钟窗口内，快照先落盘、标记后读 —— 这是 ③ 与 ④ 能串起来的**前提**。
      *   反过来（标记先跑）会让 09:20 那一槽读到**上一交易日**的截面，还把它当"做过了"吃掉槽位。 */
     const IMSRC2 = fs.readFileSync(path.join(ROOT, "src", "server", "intraday_marks.js"), "utf8");
-    chk("★ 相位顺序（题眼）：快照的启动补一次 +3s < 盘中标记的 +20s ⇒ 标记总是读到刚落盘的快照",
-      /setTimeout\(\(\) => doSnapshot\("服务启动"\), 3000\)/.test(SCSRC) && /setTimeout\(tick, 20000\)/.test(IMSRC2));
+    /* ★ 2026-10-09：判据改成"启动补一次被**交易时段闸门**包住"（休市时段那次不再抓上游 —— 一次重启
+     *   就会制造一次假故障上屏，实测 01:52 重启后健康盒变 error）。相位仍是 +3s，闸门只决定跑不跑。 */
+    const bootSnap = /setTimeout\(\(\) => \{[\s\S]{0,220}?doSnapshot\("服务启动"\)[\s\S]{0,120}?\}, 3000\)/.exec(SCSRC);
+    chk("★ 相位顺序（题眼）：快照的启动补一次 +3s < 盘中标记的 +20s ⇒ 标记总是读到刚落盘的快照；且启动那次**被交易时段闸门包住**（休市不抓上游）",
+      !!bootSnap && /inTradingWindow\(new Date\(\)\)/.test(bootSnap[0]) && /setTimeout\(tick, 20000\)/.test(IMSRC2),
+      bootSnap ? "命中启动补一次块（含闸门）" : "**正则没命中启动快照那一块**");
+    /* ★ 2026-10-09：闸门**本身**的判据（不只是"代码里有 inTradingWindow"）—— 拿真实钟点走一遍。
+     *   `inTradingWindow(now)` 是 `TD.sessionOf(now, DIR).open` 的一行转发（源码里那一行由上面那条正则钉着），
+     *   这里直接问**同一个唯一判定**（免得为了一个布尔去 require 整个 snapshot_core）。 */
+    const TDC = require(path.join(ROOT, "src", "shared", "trading_days.js"));
+    const DDIR = require(path.join(ROOT, "data_root.js")).DATA;
+    const gate = (iso) => TDC.sessionOf(new Date(iso), DDIR).open;
+    chk("★ 闸门判据：休市的三个钟点（本地 01:52 / 20:00 / 国庆 10-03 10:30）⇒ **不抓上游**；盘中（10-09 10:30）⇒ 抓",
+      gate("2026-10-09T01:52:00") === false && gate("2026-10-09T20:00:00") === false &&
+      gate("2026-10-03T10:30:00") === false && gate("2026-10-09T10:30:00") === true,
+      "01:52=" + gate("2026-10-09T01:52:00") + " · 20:00=" + gate("2026-10-09T20:00:00") +
+      " · 10-03=" + gate("2026-10-03T10:30:00") + " · 10-09 10:30=" + gate("2026-10-09T10:30:00"));
   }
 
   /* ========== 12. ★ §5b 那个缺口的守卫：盘中重算出来的名单**必须有消费者**（2026-10-06 第三轮）==========
