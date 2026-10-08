@@ -302,7 +302,10 @@ function existingFresh() {
   try {
     const head = fs.readFileSync(path.join(DATA, "events_data.js"), "utf8").slice(0, 700);
     const m = head.match(/gen:"(\d{4}-\d{2}-\d{2})/);
-    return m ? m[1] === new Date().toISOString().slice(0, 10) : false;
+    /* ★ 2026-10-09：必须是**本地日**（`TZ.ymdLocal`）—— 原来拿 `toISOString()` 的 UTC 日去比文件里的本地日戳，
+     *   在本地 00:00–08:00 这段窗口里 UTC 还停在昨天 ⇒ 判据**恰好判反**（实测本机 01:53：events_data 的戳是
+     *   10-08、本地日也是 10-08 之前…而判据说"已新鲜"⇒ 当天该跑的那次**被跳过**）。口径见 `tz.js` 抬头。 */
+    return m ? m[1] === TZ.ymdLocal() : false;
   } catch (e) { return false; }
 }
 async function refresh(dir, opts) {

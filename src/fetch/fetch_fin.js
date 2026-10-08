@@ -171,7 +171,9 @@ const dt = v => (v ? String(v).slice(0, 10) : null);
   }
 
   /* ---------- 5. 写回（先备份） ---------- */
-  const stamp = new Date().toISOString().slice(0, 10);
+  /* ★ 2026-10-09：写**本地日**（`TZ.ymdLocal`）。原来用 `toISOString().slice(0,10)` = UTC 日 ⇒ 本地 00:00–08:00
+   *   写出的"更新日"会早一天（文件里那句"由 fetch_fin.js 于 X 更新"是给人看的，也与其它产物口径不一致）。 */
+  const stamp = require("../shared/tz.js").ymdLocal();
   ["fin_data.js", "h1_data.js"].forEach(f => {
     try { fs.copyFileSync(path.join(DIR, f), path.join(DIR, f + ".bak")); } catch (e) { /* 首次运行无旧文件 */ }
   });

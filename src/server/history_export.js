@@ -50,7 +50,8 @@ function buildText(index, days) {
      *   `partial` 仍导出（"多日对比"的覆盖守卫还在用）。 */
     return `  {date:"${d.date}",count:${d.count},invalid:${d.invalid},partial:${d.partial},nonTrade:${d.nonTrade === true},backfilled:${d.backfilled},rows:{` + rows.join(",") + "}}";
   });
-  return "/* history_recent.js — 最近 " + recent.length + " 日快照（由 history_export.js 于 " + new Date().toISOString().slice(0, 19) + " 生成）\n" +
+  return "/* history_recent.js — 最近 " + recent.length + " 日快照（由 history_export.js 于 " +
+    require("../shared/tz.js").isoLocal() + " 生成）\n" +
     " * 每行数组字段顺序：[name, price, chg, mainFlow(元), mainPct(%), amount(元), bf(=1 表示历史回填行，无 turnover/pe/mcap)]\n" +
     " * 消费方：看板「多日对比」（懒加载）；判定口径在 history_core.js（partial / nonTrade / 无效行 / 覆盖守卫）\n" +
     " * 不要放进 sw.js 壳缓存：它每天变，走 network-first 的 DATA_FILES 名单 */\n" +
@@ -73,7 +74,8 @@ function isFreshToday(dir, outName) {
   try {
     const head = fs.readFileSync(path.join(dir || DIR, outName || OUT_NAME), "utf8").slice(0, 400);
     const m = head.match(/于\s*(\d{4}-\d{2}-\d{2})/);
-    return !!m && m[1] === new Date().toISOString().slice(0, 10);
+    /* ★ 2026-10-09：比**本地日** —— 用 UTC 日比会在本地 00:00–08:00 判反（当天该重跑的一次被跳过）。 */
+    return !!m && m[1] === require("../shared/tz.js").ymdLocal();
   } catch (e) { return false; }
 }
 

@@ -615,7 +615,9 @@ function existingFresh(outName) {
   try {
     const head = fs.readFileSync(path.join(DIR, outName || "sectors_data.js"), "utf8").slice(0, 400);
     const m = head.match(/于\s*(\d{4}-\d{2}-\d{2})/);
-    return !!m && m[1] === new Date().toISOString().slice(0, 10);
+    /* ★ 2026-10-09：比的是**本地日**（`TZ.ymdLocal`）—— 用 UTC 日去比，在本地 00:00–08:00 会判反
+     *   （实测 01:53：UTC 还是 10-08、文件戳也是 10-08 ⇒ 判"已新鲜"，而按本地日它该重跑）。 */
+    return !!m && m[1] === TZ.ymdLocal();
   } catch (e) { return false; }
 }
 async function refresh(dir, opts) {

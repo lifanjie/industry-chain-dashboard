@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-08T17:10:09",
-  "reason": "2026-10-09 日历知识边界修复：trading_days 行数与 test_badge_clock 断言站点入棘轮",
+  "updatedAt": "2026-10-08T17:55:11",
+  "reason": "2026-10-09 本地日守卫：新增 test_local_day.js（断言站点入棘轮）· check/test:all/ci.sh 各加一条 · AGENTS.md 文档数字按实测更新",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -138,6 +138,7 @@
       "node scripts/check_requires.js",
       "node tools/pack_deploy.js --check",
       "node test/test_vol_unit.js",
+      "node test/test_local_day.js",
       "node scripts/lint.js"
     ],
     "testAllCmds": [
@@ -200,7 +201,8 @@
       "node test/test_boot_timers.js",
       "node test/test_phase_windows.js",
       "node test/test_push_news.js",
-      "node test/test_vol_unit.js"
+      "node test/test_vol_unit.js",
+      "node test/test_local_day.js"
     ],
     "lintRules": 6,
     "asserts": {
@@ -234,6 +236,7 @@
       "test_flow_health.js": 15,
       "test_freshness_guard.js": 7,
       "test_futures.js": 155,
+      "test_local_day.js": 9,
       "test_loop.js": 59,
       "test_loop_agent_cmd.js": 16,
       "test_loop_cal_fresh.js": 14,

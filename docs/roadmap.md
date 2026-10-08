@@ -1315,3 +1315,56 @@ Uncaught ReferenceError: volRatioOf is not defined   at mobile_app.js:414
 `test_vol_unit` **21 项**、`test_dashboard` **547 项**）。行数棘轮与文档数字按实测重设。
 
 ---
+
+## 【修复·真缺陷】2026-10-09 · 「今天」用 **UTC 日**去比本地日戳：3 处新鲜度判据在本地 00:00–08:00 **判反**
+
+### 现象与判据（实测，不是推演）
+
+本机现在正落在错位窗口里（`Fri Oct 09 2026 01:53` 本地 / UTC 还是 `10-08`）：
+
+| 产物 | 头里的日期戳 | 修前（拿 UTC 日比） | 真相（拿本地日比） |
+|---|---|---|---|
+| `history_recent.js` | 2026-10-08 | 已新鲜 ⇒ **跳过重跑** | **要重跑** |
+| `sectors_data.js` | 2026-10-08 | 已新鲜 ⇒ **跳过重跑** | **要重跑** |
+| `events_data.js` | （按同一写法） | 视窗口而定 | 同左 |
+
+⇒ 三个 `isFreshToday` / `existingFresh` 的判据在**每天本地 00:00–08:00** 这 8 小时里会**恰好判反**：
+当天该跑的那次被跳过，"多日对比包/板块/事件"整天停在昨天的数据上。
+
+### 根因：文件里写的是**本地日**，判据比的是 **UTC 日**
+
+`tz.js` 抬头早就点过这个坑（"同一条时间戳两个模块理解相差 8 小时"），但那几处**判据**仍写成
+`m[1] === new Date().toISOString().slice(0, 10)`：
+
+- `src/fetch/events_fetch.js` 的 `existingFresh`
+- `src/fetch/fetch_sectors.js` 的 `existingFresh`
+- `src/server/history_export.js` 的 `isFreshToday`（**并且它写 `gen` 时用的也是 UTC**：`toISOString().slice(0,19)`
+  —— 读数端按"无后缀 = 本地"解释 ⇒ 界面上显示的"生成于"比真相**早 8 小时**，用户看到的是"这份数据是 8 小时前的"）
+
+### 修法
+
+三处判据改用 **`TZ.ymdLocal()`**（`day_key.js` 是"日期键"的唯一实现，`tz.js` 转发）；
+`history_export` 写 `gen` 改 **`TZ.isoLocal()`**（带 `+08:00`，与另外 10 个产物同口径）；
+`fetch_fin.js` 的 `stamp` 同改本地日（那句"由 fetch_fin.js 于 X 更新"是给人看的，原来本地 00:00–08:00 会写早一天）。
+
+**实测（真跑既有生成器）**：`node src/server/history_export.js` ⇒ 新戳 **`2026-10-09T01:54:54+08:00`**
+（修前是 `2026-10-08T07:09:23` 这种 UTC 串）、写完再问 `isFreshToday` = **true**（当天不再重跑）。
+
+### 守卫：`test/test_local_day.js`（8 项）
+
+① `TZ.ymdLocal` 确实是本地日历（拿本地 00:30–08:30 八个时刻自证 `ymdLocal` 与 `toISOString` **真的分岔**）；
+② 真调 `history_export.isFreshToday`：戳=本地今天 ⇒ 新鲜、戳=本地昨天 ⇒ 不新鲜（负向）；
+③ **静态守卫**：三个新鲜度函数的函数体里不许再出现 `toISOString().slice(0,10)`，并带负向用例
+（⚠ 第一版负向样本写成单行，而函数体正则要求 `\n}` 收尾 ⇒ 静默不命中；**当场改成多行并断言两处都命中** ——
+这条守卫自己差点变成"恒真的摆设"）。
+
+### 顺带（同轮，非代码）
+
+环路自己报出 `server.stale`：**跑着的服务是旧代码**（3 个源文件比进程新，pid 16168 起于 10-08 23:33）。
+实测服务端自报 `session = {state:"holiday", why:"国庆节假期", nextOpen:"2026-10-12"}` ——
+**它把今天（10-09 周五）报成休市**（上一节修的日历缺口，在活进程里还没生效）。
+经用户授权重启计划任务后：新 pid **20304**、`session = {state:"trading", why:"交易日", nextOpen:null}`。
+
+**判据现状**：`npm run check` **69 条命令 0 红**（新增 `test_local_day.js` 已进 check / test:all / `deploy/ci.sh`）。
+
+---
