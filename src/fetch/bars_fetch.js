@@ -97,6 +97,15 @@ const SINA_H = { "User-Agent": UA, Referer: "https://finance.sina.com.cn/" };
 /* 市场前缀（含北证）的唯一实现：`src/shared/market_of.js`（原 6 处拷贝已漂移，2026-10-08 收敛）。
  * 北证实测：920961 用 sz 前缀返回空、bj 前缀返回 640 根。 */
 const mktOf = require("../shared/market_of.js").prefixOf;
+/* ★ 成交量单位校正（股 → 手）：口径与三路互证见 `src/shared/vol_unit.js`；基准取同日快照。 */
+const VolUnit = require("../shared/vol_unit.js");
+function snapVolOf() {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(DATA, "market_latest.json"), "utf8"));
+    const vol = {}; if (j && j.stocks) Object.keys(j.stocks).forEach(c => { vol[c] = j.stocks[c].vol; });
+    return { date: String((j && j.date) || ""), vol: vol };
+  } catch (e) { return { date: "", vol: {} }; }
+}
 
 /* 源①：腾讯（前复权，量单位=手） */
 async function fetchTX(code) {
@@ -288,6 +297,13 @@ async function run(opts) {
       "重跑一次通常会补齐： " + badLen.slice(0, 8).join(",") + (badLen.length > 8 ? " …" : ""));
     badLen.forEach(c => fail.push(c + " 长度不符(旧缓存)"));
   }
+  /* ★ 成交量单位校正：**必须在合并旧缓存之后**跑（按需只跑几只时，未抓到的那些仍带旧单位）。 */
+  const snap = snapVolOf();
+  const vu = VolUnit.fixAll(result, snap);
+  console.log("[bars] 量单位校正（基准=同日快照 " + (snap.date || "?") + "）：股→手 " + vu.fixed.length + " 只（" +
+    vu.fixed.slice(0, 8).join(",") + (vu.fixed.length > 8 ? " …" : "") + "）· 已是手 " + vu.same + " · **存疑 " +
+    vu.odd.length + "**（原样保留、不猜）· 判不了 " + vu.skipped + "（缺快照量/日期不等/停牌）");
+  if (vu.odd.length) console.log("[bars] ⚠️ 单位存疑留证：" + vu.odd.slice(0, 12).map(x => x.code + "（" + x.why + "）").join(" / "));
   const codes = Object.keys(result).sort();
   /* ★ 源端异常可见化（2026-09-25）：长历史里被 padTo **补成 null** 的股票有多少只。
    *   为什么要这一条：长度守卫只校验 `c.length === LONG_C`，而 padTo 恰好会把不足的行**补满**，

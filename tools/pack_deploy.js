@@ -278,6 +278,8 @@ const BACKEND = [
   "src/shared/market_of.js",
   /* ★ 2026-10-08：`/api/ulist` 一行的**唯一**组装实现（腾讯那条路与付费那条路共用）。 */
   "src/shared/ulist_row.js",
+  /* ★ 2026-10-08：日线成交量**单位**（股↔手）判定与换算的唯一实现 —— `bars_fetch.js` 顶层 require 它。 */
+  "src/shared/vol_unit.js",
   /* ★ 2026-10-08（P1）：付费 `/v1/quote` 批量取数（分块 + 到齐断言 + 单位换算）。 */
   "src/fetch/ashare_quote.js",
   /* ★ 2026-10-08（P5）：付费**补 PE（TTM）**的日频任务（`node src/fetch/ashare_pe.js`）。 */

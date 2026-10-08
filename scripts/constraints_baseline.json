@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-08T15:45:29",
-  "reason": "2026-10-08 壳 v131→v132（修手机页 ReferenceError）；test_us_data 断言站点 34→35",
+  "updatedAt": "2026-10-08T17:10:09",
+  "reason": "2026-10-09 日历知识边界修复：trading_days 行数与 test_badge_clock 断言站点入棘轮",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -137,6 +137,7 @@
       "node scripts/acceptance.js",
       "node scripts/check_requires.js",
       "node tools/pack_deploy.js --check",
+      "node test/test_vol_unit.js",
       "node scripts/lint.js"
     ],
     "testAllCmds": [
@@ -198,7 +199,8 @@
       "node test/test_news_agent_night.js",
       "node test/test_boot_timers.js",
       "node test/test_phase_windows.js",
-      "node test/test_push_news.js"
+      "node test/test_push_news.js",
+      "node test/test_vol_unit.js"
     ],
     "lintRules": 6,
     "asserts": {
@@ -217,7 +219,7 @@
       "test_ashare_source.js": 160,
       "test_auth.js": 125,
       "test_backtest.js": 38,
-      "test_badge_clock.js": 124,
+      "test_badge_clock.js": 125,
       "test_boot_timers.js": 31,
       "test_chain_skip.js": 9,
       "test_chip_shape.js": 53,
@@ -272,7 +274,8 @@
       "test_split_modules.js": 38,
       "test_ulist_fallback.js": 40,
       "test_ulist_paid.js": 51,
-      "test_us_data.js": 36
+      "test_us_data.js": 36,
+      "test_vol_unit.js": 18
     },
     "lintKnobs": {
       "tolerance": 5,

@@ -128,8 +128,18 @@ function dayStateOf(date, root) {
   const dow = (date instanceof Date) ? date.getDay() : new Date(s + "T12:00:00").getDay();
   if (dow === 0 || dow === 6) return { state: "weekend", why: "周末休市", note: null, src: "周末（交易所不开市）" };
   const t = isTradingDay(s, root);
+  /* ★ 2026-10-09（真缺陷）：日历说"没有这一天"时，**先问它是不是根本没看过这一天**。
+   *   `DATES_LONG` 只到"抓取那一刻为止已收盘"的那根 K 线（2026-10-08 抓的 640 根里没有 10-09），
+   *   而 `BARS_META_LONG.gen` 记的就是那个**知识边界**。原实现只做"日历里有 ⇒ 交易日 / 没有 ⇒ 非交易日"，
+   *   于是**今天（10-09 周五）**被读成"节假日"：实测 `nextOpen('2026-10-08')` 返回 **10-12**
+   *   （跳过 10-09、10-10/11 周末），而交易所那张表是**穷举的休市表**（上交所 2025-12-22 公告，
+   *   10-09 不在其中 ⇒ 它就是交易日）。危害是实打实的：`alerts_side` 的「⏰ 对 X 开盘有效」会把
+   *   10-09 开盘的挂价单标成"对 10-12 有效"，界面徽章也会在真实交易日显示"非交易日"。
+   *   ⇒ 加**知识边界守卫**：`ymd(s) ≥ 边界` 时不再采信"日历里没有"（边界那天本身也可能还没进日历：
+   *   收盘前抓的日线里就没有当天），改按"公告年的未列出工作日就是交易日"办 —— 与下面那条同一口径。 */
+  const beyondCal = (() => { const ce = calendarThrough(root); return ce != null && ymd(s) >= ce; })();
   if (t === true) return { state: "trading", why: "交易日", note: null, src: "日历：DATES_LONG" };
-  if (t === false) return { state: "holiday", why: "非交易日", note: s + " 不在日线日历里（节假日或临时休市）", src: "日历：DATES_LONG" };
+  if (t === false && !beyondCal) return { state: "holiday", why: "非交易日", note: s + " 不在日线日历里（节假日或临时休市）", src: "日历：DATES_LONG" };
   /* 日历判不了（这一天的日线还没生成）时，**公告年的未列出工作日就是交易日** —— 交易所的休市公告
    * 是"该关的都列了"的穷举表（实测：国庆 10-08 既不在表里、也不在日历里，退回 unknown 会让
    * 「10-08 开市」这句提示和真正的开市判定一起丢掉）。没公告的年份仍然 `unknown`。 */
@@ -167,7 +177,17 @@ function isBeforeClose(date, ts) {
   const s = iso(date);
   const t = Date.parse(ts);
   return s != null && isFinite(t) && t < Date.parse(s + "T15:00:00+08:00");
-}function dates(root) { const c = load(false, root); return c ? c.dates.slice() : null; }
+}
+function dates(root) { const c = load(false, root); return c ? c.dates.slice() : null; }
+/** 日历的**知识边界**（"日线抓过到哪一天"）：`BARS_META_LONG.gen` 的日期部分（`YYYYMMDD`），取不到返回 null。
+ *  ⚠ 为什么必须有它：`DATES_LONG` **只到已收盘那根 K 线为止**（10-08 抓的日线里没有 10-09），
+ *  于是"日历里没有"这件事对**未来**的日子毫无信息量 —— 见 `dayStateOf` 里那段等长守卫的说明。 */
+function calendarThrough(root) {
+  const c = load(false, root);
+  if (!c || !c.gen) return null;
+  const m = String(c.gen).match(/(\d{4})-(\d{2})-(\d{2})/);
+  return m ? (m[1] + m[2] + m[3]) : null;
+}
 
 /** 存档日"**没有当天新报价**"的判定 —— **以日历为准**，日历不可用才退回存档自己的标记。
  *  @param date 存档文件名里的日期（YYYYMMDD）

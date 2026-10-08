@@ -478,6 +478,11 @@ section("12. 休市态（★ N325）：长假里不许再说「交易中」，�
     "02-14→" + S("2026-02-14T10:00:00").nextOpen + " · 10-03→" + S("2026-10-03T10:00:00").nextOpen);
   chk("★ N325：`nextOpen` 判不了就返回 `null`（2026-12-31 往后是未公告的 2027）——不许把猜出来的日期当承诺",
     TD.nextOpen(new Date("2026-12-31T10:00:00")) === null, "2026-12-31 → null");
+  chk("★ N326（★ 2026-10-09：日历只到抓取那根 K 线 ⇒ 10-09 这个「日历里没有」的周五必须按穷举休市表判成交易日）：日历**知识边界**（`BARS_META_LONG.gen`）之后不采信「日历里没有」——10-09⇒交易日、`nextOpen(10-08)=10-09`；边界前照旧（09-25 中秋 holiday）· 未公告年仍 unknown",
+    TD.dayStateOf(new Date("2026-10-09T10:00:00"), DATA).state === "trading" && TD.nextOpen("2026-10-08", DATA) === "2026-10-09" &&
+    TD.dayStateOf(new Date("2026-09-25T10:00:00"), DATA).state === "holiday" && TD.dayStateOf(new Date("2027-03-02T10:00:00"), DATA).state === "unknown",
+    "10-09=" + TD.dayStateOf(new Date("2026-10-09T10:00:00"), DATA).state + " · nextOpen(10-08)=" + TD.nextOpen("2026-10-08", DATA) +
+    " · 09-25=" + TD.dayStateOf(new Date("2026-09-25T10:00:00"), DATA).state + " · 2027=" + TD.dayStateOf(new Date("2027-03-02T10:00:00"), DATA).state);
   const isClosed = d => TD.dayStateOf(d).state !== "trading";
   chk("★ N325：收盘后补一次（`dueSnapshot` 15:05–15:59）在节假日也不补 —— `closedDay` 注入真判据 ⇒ `null`；恒为 false 时同一分钟仍是 `post-close`（证明是休市判据起的作用，不是钟点）",
     SCH.dueSnapshot(new Date("2026-10-01T15:06:00"), { inWindow: () => false, closedDay: isClosed, lastPostCloseDay: null }) === null &&

@@ -183,6 +183,7 @@ run "待人工清单形态"  node test/test_loop_manual_cli.js
   run "启动装配搬家守卫" node test/test_boot_timers.js
   run "两条相位窗口（盘中八槽 / 盘后晚补）" node test/test_phase_windows.js
   run "消息面推送（本机→生产）" node test/test_push_news.js
+  run "成交量单位（股↔手）唯一判定" node test/test_vol_unit.js
   run "运行期断言数"    node scripts/assert_counts.js
   run "数据状态项数不变" node test/test_data_state_counts.js
 fi
