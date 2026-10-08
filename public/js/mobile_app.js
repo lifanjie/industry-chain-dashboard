@@ -364,6 +364,27 @@ function allAgg() {
   rows.forEach(d => { if (d.f3 != null) { sum += d.f3; n++; if (d.f3 > 0) upN++; else if (d.f3 < 0) dnN++; } });
   return { avgChg: n ? sum / n : 0, upN, dnN };
 }
+/* ★ 2026-10-08（本轮实测抓到的真 BUG）：手机页**不加载 `ui_core.js`**（它像 `fmt`/`cls`/`esc` 那样自带一套），
+ *   而上一轮我在 `buildRows` 里直接调了 `ui_core` 的 `volRatioOf` ⇒ 手机页抛
+ *   `ReferenceError: volRatioOf is not defined`（mobile_app.js:414）⇒ **整个模块在那行中断**：
+ *   行数 0、健康横幅永不渲染、两个 setInterval 都没装上、搜索/排序/自选全死。
+ *   ⇒ 手机页自带一份等价实现，**故意改名叫 `volRatioM`**（`test_us_data` ③b 拿"全仓只能有一处
+ *   `function volRatioOf`"当"唯一实现"那道门；同名会把它撞红）。代价是**两份实现** ——
+ *   判据 `test_us_data` ③c2 用 7 组边界输入把这份与 `ui_core` 那份逐值对拍，改一处必须同时改另一处。 */
+function volRatioM(bars, meta, code, livePrice, liveVol) {
+  const b = bars ? bars[code] : null;
+  if (!b || !Array.isArray(b.c) || !b.c.length) return null;
+  const n = b.v ? b.v.length : 0;
+  const p = parseFloat(livePrice), v = parseFloat(liveVol);
+  /* 与 ui_core 同一判据：报价变了且拿到实时量 ⇒ 序列末根不是"今天"，量比要用实时量除以前 5 根 */
+  const liveNew = n > 0 && !isNaN(p) && p > 0 && p !== b.c[b.c.length - 1] && !isNaN(v) && v > 0;
+  const tail = liveNew ? b.v : b.v.slice(0, -1);
+  const prev = tail.slice(-5);
+  const tv = liveNew ? v : (n ? b.v[n - 1] : null);
+  if (!(prev.length >= 3) || !(tv > 0)) return null;
+  const avg = prev.reduce((a, x) => a + x, 0) / prev.length;
+  return avg > 0 ? tv / avg : null;
+}
 function buildRows() {
   const q = state.search.trim().toLowerCase();
   const rows = [];
@@ -410,8 +431,9 @@ function buildRows() {
       cyqShapeR: cq && cq.shape ? (cq.shape === "multi" ? 2 : (cq.shape === "double" ? 1 : 0)) : null,
       cyqPk: cq && cq.pks ? cq.pks : null,
       charMain: ch ? (ch.s != null ? ch.s : ch.hs) : null, luYear: (ch && ch.lu244 != null) ? ch.lu244 : null,
-      /* 量比：与桌面端**同一个** `volRatioOf`（`ui_core.js`）；手机只是换个排布（见 r4 的小字） */
-      volRatio: volRatioOf(typeof DAILY_BARS !== "undefined" ? DAILY_BARS : null, typeof BARS_META !== "undefined" ? BARS_META : null, st.code, d.f2, d.f5),
+      /* 量比：手机页**不加载 ui_core.js** ⇒ 用本页那份等价实现 `volRatioM`（见它上面的注释：
+       *   与 `ui_core.volRatioOf` 逐行等价，`test/test_mobile_vol_ratio.js` 逐值对拍） */
+      volRatio: volRatioM(typeof DAILY_BARS !== "undefined" ? DAILY_BARS : null, typeof BARS_META !== "undefined" ? BARS_META : null, st.code, d.f2, d.f5),
       /* 趋势三分类排序：多=2 震荡=1 空=0 无=-1 */
       trendRank: tr.trend === "多" ? 2 : tr.trend === "震荡" ? 1 : tr.trend === "空" ? 0 : -1,
       flow: d.f62 != null ? d.f62 / 1e8 : null, amt: d.f6 != null ? d.f6 / 1e8 : null, mcap: d.f20 != null ? d.f20 / 1e8 : null,

@@ -1,7 +1,11 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v131";   /* ★ 2026-10-08（v131）：**消息面把排序依据摊开给用户看** —— `news_feed_view.js`
+const CACHE = "dsh-shell-v132";   /* ★ 2026-10-08（v132）：**手机页 ReferenceError 修复** —— `mobile_app.js` 上一轮直接调了
+  *   `ui_core.js` 的 `volRatioOf`，而手机页**不加载 `ui_core.js`**（它自带 `fmt`/`cls`/`esc` 那套）⇒ 那个名字未定义，
+  *   模块在 `buildRows` 里**整段中断**：行数 0、健康横幅永不渲染、两个 setInterval 都没装上、搜索/排序/自选全死。
+  *   现在手机页自带等价实现 `volRatioM`（对拍守卫见 `test/test_us_data.js` ③c2）。不升版本 = 老客户端继续拿坏壳。
+  *   上一版 v131：**消息面把排序依据摊开给用户看** —— `news_feed_view.js`
   *   多了一列「来源·相关性」（来源 + ★分 + 跨源交叉数）与一行汇总（三源各取几条 / 最高分 / 交叉命中几条），
   *   并显示新增的「东方财富 7×24 通道」错误行。⚠ v130 也在同一轮里（那次漏了 `news_feed_view.js` 自己）。
   *   不升版本 = 老客户端拿着旧壳：新列与汇总**都不会出现**，而台账与 API 都已经是新的（静默看不见）。

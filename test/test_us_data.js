@@ -134,11 +134,14 @@ console.log("\n③ 量比列 + 「个人习惯：量比+股性+近一年涨停�
   chk("③ 排序键「量比」与「个人习惯」都在注册表里（下拉/表头/高亮都由这一份生成）",
     keys.indexOf("volD") >= 0 && keys.indexOf("volA") >= 0 && keys.indexOf("pickqD") >= 0,
     "共 " + keys.length + " 个键");
-  chk("③b 主表有「量比」列，且**只有一份实现**（`ui_core.volRatioOf`；本文件/手机/信号都用它）",
+  /* ⚠ 判据必须**先剥注释**再数函数声明：`render_table.js` 里有一句注释提到 `volRatioOf`（说明它从哪儿来），
+   *   不剥注释会把"说明"当成"第二份实现"（本仓 lint ⑤ 与 N248 都踩过同一个坑）。 */
+  const stripC = (s) => s.replace(/\/\*[\s\S]*?\*\//g, "").split("\n").map(l => l.replace(/\/\/.*$/, "")).join("\n");
+  chk("③b 主表有「量比」列；`ui_core.volRatioOf` 是**唯一那份 `function volRatioOf`**（剥注释后数），手机页用**自己那份等价实现**（`volRatioM`，见 ③c2 的对拍）",
     /\{ k: "volRatio", l: "量比"/.test(DASH) && /case "volRatio"/.test(RT) &&
-    /function volRatioOf/.test(UIC) && /volRatioOf\(/.test(MOB) &&
-    (RT + MOB).split("function volRatioOf").length - 1 === 0,
-    "列在 dashboard_app · 表头在 render_table · 实现在 ui_core · 手机同源");
+    /function volRatioOf/.test(stripC(UIC)) && /volRatioM\(/.test(stripC(MOB)) &&
+    stripC(RT).split("function volRatioOf").length - 1 === 0 && stripC(MOB).split("function volRatioOf").length - 1 === 0,
+    "列在 dashboard_app · 表头在 render_table · 唯一实现在 ui_core · 手机用 volRatioM（手机页不加载 ui_core，已对拍）");
   /* 量比算得对不对（三条边界：序列含当日 / 实时是新一根 / 只给价不给量） */
   const sb = {}; vm.createContext(sb);
   vm.runInContext(UIC + "\n; this.__R={volRatioOf:volRatioOf,volUpToDate:volUpToDate};", sb);
@@ -152,6 +155,22 @@ console.log("\n③ 量比列 + 「个人习惯：量比+股性+近一年涨停�
     V.volRatioOf(bars, null, "999999", 16.5, 300) === null &&
     V.volRatioOf({ "600000": { c: [1, 2], v: [1, 2] } }, null, "600000", null, null) === null,
     "缺数据=null ✓");
+  /* ★ 2026-10-08（本轮抓到的真 BUG 的守卫）：手机页**不加载 `ui_core.js`** ⇒ 它自带 `volRatioM`。
+   *   两份实现必须**逐值等价**（否则同一只票在两端显示不同的量比）。用同一批边界输入对拍：
+   *   已含当日 / 实时新一根 / 只给价 / 只给量 / 空数据 / 样本不足 / 实时量与末根同价。 */
+  const MOB_SRC = fs.readFileSync(path.join(DIR, "public", "js", "mobile_app.js"), "utf8");
+  const sb2 = {}; vm.createContext(sb2);
+  let hasM = true, mobFn = null;
+  try { vm.runInContext(UIC + "\n" + MOB_SRC.slice(MOB_SRC.indexOf("function volRatioM"), MOB_SRC.indexOf("function buildRows")) + "\n; this.__M={volRatioM:volRatioM};", sb2); mobFn = sb2.__M.volRatioM; }
+  catch (e) { hasM = false; }
+  const casesX = [
+    [bars, null, "600000", null, null], [bars, null, "600000", 16.5, 300], [bars, null, "600000", 16.5, null],
+    [bars, null, "600000", 16, 300], [bars, null, "999999", 16.5, 300], [{ "600000": { c: [1, 2], v: [1, 2] } }, null, "600000", null, null],
+    [{ "600000": { c: [1, 2, 3, 4, 5, 6, 7], v: [0, 0, 0, 100, 100, 100, 300], ld: "2026-10-08" } }, null, "600000", 9.9, 300]
+  ];
+  const mism = casesX.filter(c => V.volRatioOf.apply(null, c) !== (hasM ? mobFn.apply(null, c) : null));
+  chk("③c2 ★ 手机页那份 `volRatioM` 与 `ui_core.volRatioOf` **逐值等价**（7 组边界输入；手机页不加载 ui_core ⇒ 这是两份实现，必须对拍）",
+    hasM && mism.length === 0, hasM ? ("7 组：" + (mism.length ? JSON.stringify(mism.map(c => V.volRatioOf.apply(null, c))) + " vs " + JSON.stringify(mism.map(c => mobFn.apply(null, c))) : "全一致 ✓")) : "**取不到手机页那份实现**（函数名/位置变了？）");
   /* 复合键：造 4 只票，量比/股性/涨停次数互有高低 ⇒ 名次合成必须严格按三档都强的排前面 */
   const rows = [
     { st: { code: "a", name: "a" }, volRatio: 1.0, charMain: 10, luYear: 0 },

@@ -84,6 +84,10 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
   for (let i = 0; i < 40 && !ready; i++) { await sleep(300); ready = await send("Runtime.evaluate", { expression: "document.readyState === 'complete'", returnByValue: true }, sid).then(r => r.result && r.result.result && r.result.result.value === true); }
   await sleep(3500);   /* 留给首屏数据渲染 */
   const ev = async (x) => { const r = await send("Runtime.evaluate", { expression: x, returnByValue: true, awaitPromise: true }, sid); return r.result && r.result.result ? r.result.result.value : undefined; };
+  /* ★ 2026-10-08：健康横幅是**异步**来的，而 `sleep(3500)` 是猜的 —— 实测手机页 3.5s 后仍是空串，
+   *   那条读数于是分不清"没渲染"（真缺陷）与"还没回来"（探针太早）。⇒ 先等它非空（最多 8s）。 */
+  const waitHealth = async () => { const t0 = Date.now(); for (let i = 0; i < 40; i++) { const t = await ev("(function(){var b=document.getElementById('healthBox');return b?(b.textContent||'').trim():null;})()"); if (t) return Date.now() - t0; await sleep(200); } return Date.now() - t0; };
+  const hwMs = await waitHealth();
 
   const landed = await ev("location.pathname");
   const dom = {
@@ -100,6 +104,8 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
      *   有没有"模块未加载"那句兜底（静默降级）。⚠ 只**报告**，不当失败判据
      *   （手机若为精简页、不加载 SnapHealth，是合法的）。 */
     healthText: await ev("(function(){var b=document.getElementById('healthBox');return b?(b.textContent||'').replace(/\\s+/g,' ').trim().slice(0,60):'';})()"),
+    /* ★ 2026-10-08：健康横幅**等了多久才非空**（见上面 `waitHealth`）—— 把"确实是空的"与"探针读早了"分开。 */
+    healthWaitedMs: hwMs,
     /* 信号条文本（仅手机页有 `#sigBarM`）—— 2026-10-04 改过它的提示措辞，这里让它**可验证** */
     sigBarText: await ev("(function(){var b=document.getElementById('sigBarM');return b?(b.textContent||'').replace(/\\s+/g,' ').trim().slice(0,80):'';})()"),
     /* ★ 2026-10-04：大盘状态灯（休市/开市）与"下一个交易日" —— 用户直接读的两处文案，
@@ -176,7 +182,7 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
     console.log("DOM：行 " + dom.rows + " · 列表项 " + dom.listItems + " · 信号条 " + dom.sigBar + " · 健康盒 " + dom.healthBox +
       " · 排序下拉 " + dom.sortSel + " · 链下拉 " + dom.presetSel + " · 破图 " + dom.brokenImgs);
     console.log("控制台 error = " + errs.length + "（共 " + logs.length + " 条日志）" + (errs.length ? "：" + errs.slice(0, 3).join(" ｜ ") : ""));
-    console.log("健康盒 = " + JSON.stringify(dom.healthText) + " ｜ 两端判定 = " + dom.healthCmp);
+    console.log("健康盒 = " + JSON.stringify(dom.healthText) + "（等 " + dom.healthWaitedMs + "ms）｜ 两端判定 = " + dom.healthCmp);
     if (dom.sigBarText) console.log("信号条 = " + JSON.stringify(dom.sigBarText));
     console.log("大盘状态灯 = " + JSON.stringify(dom.mktText));
     console.log("视口/布局 = " + dom.layout + " ｜ 横向：" + dom.scrollMetrics + (MOBILE_VP ? "（**移动语境**：移动 UA + DPR3 + 触控）" : "（**桌面语境**：桌面 UA + mobile:false）"));

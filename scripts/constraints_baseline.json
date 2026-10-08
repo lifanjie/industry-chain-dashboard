@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-08T13:10:55",
-  "reason": "2026-10-08 test_us_data.js 断言站点 33→34（补 US_MAP.p 预设键校验）；同步行数棘轮",
+  "updatedAt": "2026-10-08T15:45:29",
+  "reason": "2026-10-08 壳 v131→v132（修手机页 ReferenceError）；test_us_data 断言站点 34→35",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v131",
-    "digest": "45a9699bd816",
+    "cache": "dsh-shell-v132",
+    "digest": "9f4d8bbca873",
     "count": 50,
     "unresolved": [
       "m"
@@ -37,7 +37,7 @@
       "picks_side_view.js": "c90741aacdfb",
       "picks_intra_view.js": "84a1b1f65530",
       "auth_app.js": "7d637fa1ec6d",
-      "mobile_app.js": "ba8c7e79f4b4",
+      "mobile_app.js": "9821ffc740d7",
       "mobile_boot.js": "ccbac203999e",
       "dashboard_app.js": "7117b78a6b4b",
       "push_view.js": "36496d870034",
@@ -272,7 +272,7 @@
       "test_split_modules.js": 38,
       "test_ulist_fallback.js": 40,
       "test_ulist_paid.js": 51,
-      "test_us_data.js": 35
+      "test_us_data.js": 36
     },
     "lintKnobs": {
       "tolerance": 5,
