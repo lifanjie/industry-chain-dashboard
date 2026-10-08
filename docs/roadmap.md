@@ -1094,3 +1094,36 @@ NC.buildPools(PC.buildCtx(), {})                                      ⇒ …603
   `pack_deploy --check` / `check_requires` 全绿。
 
 ---
+
+## 【运维】2026-10-08 · 用户报 `/quote_source.js` `/boards_src_note.js` 404 —— **服务进程比代码旧**（已重启）
+
+用户现象：这两个 URL 在 `http://127.0.0.1:8008` 上 404。查下来**不是文件缺失、也不是路由配错**：
+
+| 查的层 | 实测 |
+|---|---|
+| 文件在不在 | `public/js/quote_source.js` 2924B · `src/core/boards_src_note.js` 3048B，**都在磁盘上** |
+| 路由解析 | `SP.resolveStatic()` 两个都解析得到真实文件（`✓存在`） |
+| 页面引用 | 桌面 + 手机两页都 `<script src>` 了这两个（所以用户浏览器真的会去取） |
+| 登记面 | `server.js` 的 `STATIC_ALLOW`、`sw.js` SHELL、`pack_deploy` FRONTEND **三处都登记了** |
+| **跑着的进程** | 8008 上那个 node 是 **01:30:59** 启动的；而这两条的登记是在 **20:40:18 的提交 `44e36a2`** 里 |
+
+⇒ **旧进程的白名单里没有这两个 URL**（`STATIC_ALLOW` 是**启动时读进内存**的），已登录的浏览器于是拿 404。
+判据：匿名请求这两个 URL 旧进程给的是 **401**（鉴权层先拦）——401 与 404 是**两层**，
+所以"匿名 401"并不能证明它已登录时能给 200；这条得**带会话**测。
+
+处置：`schtasks /End /TN dsh-dashboard` → `/Run`（用户当场授权必做）。重启后实测：
+
+```
+带会话（正是浏览器那条路）：/quote_source.js HTTP 200 2924B · /boards_src_note.js HTTP 200 3048B
+                          /ui_core.js 200 3595B · /sort_registry.js 200 14058B · /presets.js 200 160811B
+匿名：这两个 URL 仍 401（守卫没被这次重启削弱）
+server_started.json 随之刷新：pid 7116/port 8100（陈旧）⇒ pid 16168/port 8008
+```
+
+⚠ **顺带纠一处文档级误解**：`AGENTS.md` 只说了"改了 `STATIC_ALLOW` 要重启服务"，
+但**改 `sw.js` 的 SHELL / 改页面 `<script src>` 同样要重启** —— 这次两个文件的登记面三处齐全、门禁全绿，
+唯一的问题是**进程没重启**，而 `npm run check` 这类离线套件**永远测不到这一层**。
+排查口径记在这里：*先 `netstat -ano | findstr :8008` 拿 pid → `Get-Process -Id <pid> | Select StartTime` →
+和 `git log -1 --date=iso -- server.js` 比时间*。
+
+---
