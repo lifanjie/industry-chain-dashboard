@@ -182,6 +182,7 @@ run "待人工清单形态"  node test/test_loop_manual_cli.js
   run "消息面夜间队列"   node test/test_news_agent_night.js
   run "启动装配搬家守卫" node test/test_boot_timers.js
   run "两条相位窗口（盘中八槽 / 盘后晚补）" node test/test_phase_windows.js
+  run "前端表格列对齐（表头格数 = 每行格数）" node test/test_table_align.js
   run "消息面推送（本机→生产）" node test/test_push_news.js
   run "成交量单位（股↔手）唯一判定" node test/test_vol_unit.js
   run "「今天」一律本地日（UTC 日比会判反）" node test/test_local_day.js

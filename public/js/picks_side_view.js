@@ -21,6 +21,9 @@
  * ⚠ 前端一个数字都不写死：规则、计数、清单、免责全部来自 pack.leftside（leftside_core 算的）。
  *   缺失（旧数据包）时只显示一句"请重跑 --reexport"，不抛。
  * ==========================================================================*/
+/* ★ 2026-10-09（用户点名）：三张侧别表把「区间位%」换成**所属产业链**。取值走全局 `PRESETS`
+ *   （页面加载了 `/presets.js`）—— 链名从 label 里剥掉 emoji 与「产业链/（监控池）」尾巴，避免撑宽列。 */
+function pkChainTxt(r) { try { var L = PRESETS[r.preset] && PRESETS[r.preset].label; return L ? String(L).replace(/^[^\u4e00-\u9fa5A-Za-z0-9]+/, "").replace(/产业链|（.*?）/g, "") : (r.preset || "—"); } catch (e) { return r.preset || "—"; } }
 function pkLeftsideBlock(L) {
   var h = '<div class="sec pkBig">🌅 左侧「预挂单」清单（本区 = 左侧交易方案）：提前埋伏怎么落地' +
     (typeof pkClockHtml === "function" ? pkClockHtml() : "") + '</div>';
@@ -101,14 +104,14 @@ function pkLeftsideBlock(L) {
       h += '<div class="pkhd why">⚠ 共 <b>' + turnsTotal + '</b> 只，此处只展示前 <b>' + turns.length +
         '</b> 只（按当日涨幅降序）—— 完整清单：<code>node leftside_watch.js</code></div>';
     }
-    h += "<table><tr><th>代码</th><th>名称</th><th>环节</th><th>现价</th><th>涨跌%</th>" +
-      "<th>区间位%</th><th>距MA60%</th><th>量比</th><th>预挂限价</th><th>止损价(−8%)</th></tr>";
+    h += "<table><tr><th>代码</th><th>名称</th><th>环节</th><th>产业链</th><th>现价</th><th>涨跌%</th>" +
+      "<th>距MA60%</th><th>量比</th><th>预挂限价</th><th>止损价(−8%)</th></tr>";
     turns.forEach(function (r) {
       h += "<tr><td>" + esc(r.code) + "</td><td><b>" + esc(r.name) + (r.stale ? "†" : "") + "</b></td>" +
         '<td class="why">' + esc(r.seg || "—") + "</td>" +
+        '<td class="why">' + esc(pkChainTxt(r)) + '</td>' +
         '<td class="num">' + pkNum(r.price, 2) + "</td>" +
         '<td class="num ' + cls(r.chg) + '">' + pkPct(r.chg) + "</td>" +
-        '<td class="num">' + pkNum(r.pos, 0) + "</td>" +
         '<td class="num ' + cls(r.dev60) + '">' + pkPct(r.dev60) + "</td>" +
         '<td class="num">' + pkNum(r.volRatio, 2) + "</td>" +
         '<td class="num"><b>' + pkNum(r.limitHint, 2) + "</b></td>" +
@@ -131,14 +134,14 @@ function pkLeftsideBlock(L) {
       (lsSelectOnly ? "🔍 精选（质量A/B + ≥2亿）" : "🔍 看精选") + "</button></span>" +
       "<br>按距 MA60 从深到浅，展示前 " + shown +
       " / " + poolTotal + "）—— " + (lsSelectOnly ? "精选名单（质量 A/B + 成交额 ≥2 亿）" : "它是<b>超集</b>，不是精选名单") + "</div>";
-    h += "<table><tr><th>代码</th><th>名称</th><th>环节</th><th>现价</th><th>涨跌%</th>" +
-      "<th>区间位%</th><th>距MA60%</th><th>量比</th></tr>";
+    h += "<table><tr><th>代码</th><th>名称</th><th>环节</th><th>产业链</th><th>现价</th><th>涨跌%</th>" +
+      "<th>距MA60%</th><th>量比</th></tr>";
     pool.forEach(function (r) {
       h += "<tr><td>" + esc(r.code) + "</td><td>" + esc(r.name) + (r.stale ? "†" : "") + "</td>" +
         '<td class="why">' + esc(r.seg || "—") + "</td>" +
+        '<td class="why">' + esc(pkChainTxt(r)) + "</td>" +
         '<td class="num">' + pkNum(r.price, 2) + "</td>" +
         '<td class="num ' + cls(r.chg) + '">' + pkPct(r.chg) + "</td>" +
-        '<td class="num">' + pkNum(r.pos, 0) + "</td>" +
         '<td class="num ' + cls(r.dev60) + '">' + pkPct(r.dev60) + "</td>" +
         '<td class="num">' + pkNum(r.volRatio, 2) + "</td></tr>";
     });
@@ -232,16 +235,16 @@ function pkRightsideBlock(L) {
       '，其中「质量 A/B + 成交额 ≥2 亿」的精选 <b>' + (L.rightSelectTotal == null ? rsSel.length : L.rightSelectTotal) + '</b> 只' +
       '，20 日涨幅 ≥60% 的过热票 <b>' + (cnt.rightHot == null ? "—" : cnt.rightHot) + '</b> 只（不给目标价）' +
       ' —— 展示前 ' + rs.length + ' 只（按距 MA10 由近到远）</div>';
-    h += "<table><tr><th>代码</th><th>名称</th><th>环节</th><th>现价</th><th>涨跌%</th><th>20日%</th>" +
-      "<th>距MA10%</th><th>区间位%</th><th>质量</th><th>成交额亿</th><th>预挂限价(=MA10)</th><th>止损(−8%)</th><th>目标(+10%)</th></tr>";
+    h += "<table><tr><th>代码</th><th>名称</th><th>环节</th><th>产业链</th><th>现价</th><th>涨跌%</th><th>20日%</th>" +
+      "<th>距MA10%</th><th>质量</th><th>成交额亿</th><th>预挂限价(=MA10)</th><th>止损(−8%)</th><th>目标(+10%)</th></tr>";
     rs.forEach(function (r) {
       h += "<tr><td>" + esc(r.code) + "</td><td><b>" + esc(r.name) + (r.stale ? "†" : "") + "</b></td>" +
         '<td class="why">' + esc(r.seg || "—") + "</td>" +
+        '<td class="why">' + esc(pkChainTxt(r)) + "</td>" +
         '<td class="num">' + pkNum(r.price, 2) + "</td>" +
         '<td class="num ' + cls(r.chg) + '">' + pkPct(r.chg) + "</td>" +
         '<td class="num ' + (r.hot ? "why" : "") + '">' + pkPct(r.r20) + (r.hot ? " ⚠热" : "") + "</td>" +
         '<td class="num ' + cls(r.dev10) + '">' + pkPct(r.dev10) + "</td>" +
-        '<td class="num">' + pkNum(r.pos61, 0) + "</td>" +
         '<td class="num">' + esc(r.grade || "—") + "</td>" +
         '<td class="num">' + pkNum(r.amountYi, 2) + "</td>" +
         '<td class="num"><b>' + (r.nearLimit ? "涨停附近不挂" : pkNum(r.limitHint, 2)) + "</b></td>" +

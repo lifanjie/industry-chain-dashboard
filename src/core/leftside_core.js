@@ -140,7 +140,7 @@ function compute(ctx) {
      * 读数，不能当今日低位用。用 stale 标出来（不过滤掉，否则与面板计数不一致）。 */
     const b = ctx.bars[st.code];
     const stale = !!(b && b.ld && String(b.ld) !== String(ctx.meta.last));
-    rows.push({ code: st.code, name: st.name, seg: st.seg, price: d.f2, chg: d.f3,
+    rows.push({ code: st.code, name: st.name, seg: st.seg, preset: st.preset, price: d.f2, chg: d.f3,
       pos: ls.pos, dev60: ls.dev60, ma60: ls.ma60, volRatio: ls.volRatio, turn: ls.turn,
       stale: stale, barLast: b ? b.ld : null,
       /* 精选观察池的工程约束字段（与中线榜同口径：质量 A/B + 成交额 ≥2 亿） */
@@ -184,7 +184,7 @@ function compute(ctx) {
     const stale = !!(b.ld && String(b.ld) !== String(ctx.meta.last));
     const grade = grades[st.code] || null;
     const amountYi = map[st.code] && map[st.code].f6 != null ? map[st.code].f6 / 1e8 : null;
-    rightRaw.push({ code: st.code, name: st.name, seg: st.seg, price: p, chg: chg,
+    rightRaw.push({ code: st.code, name: st.name, seg: st.seg, preset: st.preset, price: p, chg: chg,
       r20: +r20.toFixed(1), dev10: +dev10.toFixed(2), dev20: +dev20.toFixed(2), dev60: +dev60.toFixed(1),
       ma10: +ma10.toFixed(2),
       /* 区间位单独用与 lsState 同源的算法算一遍，保证与左侧池同口径 */

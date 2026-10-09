@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-09T02:35:30",
-  "reason": "2026-10-09 ws_size 实测漂移：工作树 1149→1167 文件、178→180 MB（正常 churn：data/ 逐日 + 探针）；test_dashboard 断言站点 549→550",
+  "updatedAt": "2026-10-09T04:59:52",
+  "reason": "2026-10-09 壳 v135→v136（侧别表列序修正 + test_table_align 回归锁）；ws-size 1184→1199；登记新套件 test_table_align",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v134",
-    "digest": "6ad0b01a3616",
+    "cache": "dsh-shell-v136",
+    "digest": "239500153bf4",
     "count": 50,
     "unresolved": [
       "m"
@@ -34,7 +34,7 @@
       "ui_core.js": "bd8cbc75baba",
       "news_feed_view.js": "2dbeb1e52f6b",
       "sectors_view.js": "4ab82a341717",
-      "picks_side_view.js": "c90741aacdfb",
+      "picks_side_view.js": "a622a6da2a02",
       "picks_intra_view.js": "84a1b1f65530",
       "auth_app.js": "7d637fa1ec6d",
       "mobile_app.js": "9821ffc740d7",
@@ -131,6 +131,7 @@
       "node test/test_news_agent_night.js",
       "node test/test_boot_timers.js",
       "node test/test_phase_windows.js",
+      "node test/test_table_align.js",
       "node test/test_push_news.js",
       "node test/test_data_state_counts.js",
       "node scripts/assert_counts.js",
@@ -200,6 +201,7 @@
       "node test/test_news_agent_night.js",
       "node test/test_boot_timers.js",
       "node test/test_phase_windows.js",
+      "node test/test_table_align.js",
       "node test/test_push_news.js",
       "node test/test_vol_unit.js",
       "node test/test_local_day.js"
@@ -275,6 +277,7 @@
       "test_snapshot_paid.js": 38,
       "test_snapshot_prev_read.js": 7,
       "test_split_modules.js": 38,
+      "test_table_align.js": 4,
       "test_ulist_fallback.js": 40,
       "test_ulist_paid.js": 51,
       "test_us_data.js": 37,
