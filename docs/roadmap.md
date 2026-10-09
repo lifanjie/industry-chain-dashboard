@@ -1321,3 +1321,40 @@ if (!cfg.ignoreCooldown && emBackoff.cooling()) { …; return out; }   // count=
 ① 冷却期**东财 0 调用**（纪律不变）；② **降级链仍在干**（`count > 0`）；③ `blocked` 与 `upstream` 可读。
 
 ---
+
+## 2026-10-09（晚）· 待人工拍板一项：`picks_data.js` 超出体积预算（234742 B / 229376 B，超 5366 B）
+
+**这是当前 `npm run check` 的唯一红**（`test_badge_clock` §11 的 N324 ＋ 被它带红的 `test_data_state_counts` 一项）。
+
+### 实测字节账（`archive/dev-scripts/_probe_pack_account.js`）
+
+| 块 | 字节 | 说明 |
+|---|---|---|
+| `leftside` | **51772** | turns 30 条(9813) · turnsSelect 30(9826) · pool 20(6296) · poolSelect 20(6340) · rightSide 9(2937) · rightSelect 7(2274) · **stateGates 4926** · **rightNote 7131** |
+| `split` | 35574 | defs 12221 · panel 8739 · byRegime 4452 · legacy 3636 |
+| `ledger` | 33332 | |
+| `promotion` | 25479 | |
+| `tracks` | 23923 | |
+| 其余 22 块 | 59562 | |
+
+单条 `leftside` 行**约 327 B**：`pos/dev60/ma60/volRatio` **各 18 B**（长浮点未截位）· `seg` 16 · `name` 12 · `barLast` 10（**逐行重复的同一个日期**）· 其余 4–6 B。
+
+### 为什么现在才超
+
+预算 **214 → 224 KB 是 2026 年按用户拍板抬的**（提交 `8522c34`），当时余量 ~7 KB。本次**扩池 975 → 1022 只** ＋ 面板增长 ＋ 左侧策略命中从十几只涨到 **79 只**（`turnsSelect` 42）⇒ 吃掉了余量。
+
+### 我量过的「可去」，但凑不够
+
+- 全包**重复长字符串**约 **1.7 KB**（`walkforwardAll` 那类逐条 protocol 的冗余**早已去掉**，不在了）
+- `barLast` 逐行冗余：leftside 约 86 行 × 10 B ≈ **0.9 KB**
+- ⇒ 合计约 **2.6 KB，不够 5.4 KB**；且要动 pack 装配（消费者面逐处核）——属**单独一轮**的改造
+- `trim` 的截断**是生效的**（turns 30 / pool 20，契约没坏）——我一度以为它没生效，**是错的**
+
+### 需要你选一条（我不擅自动预算，也不在数据产物上再试错）
+
+1. **我按实测做一次专业瘦身**（动 pack 装配：浮点截位 / 逐行冗余消除 / 逐字段核消费者），单独一轮，判据是回到 224 KiB 内且那两套全绿；**或**
+2. **你批准按实测体积抬预算**（例如 234 KiB，附上面这张账），两处同步改（`test_picks.js` §11 与 `test_badge_clock.js` §11）——按仓库规矩「额度上调一律与实测体积绑定」。
+
+> ⚠ 顺带更正今晚一处口径错误：`picks_data.js` 我一度按**字符数**（186166）读成「在预算内」，实际**字节数 234742**（中文 UTF-8 占 3 字节）。判据必须用 `fs.statSync().size` / `Buffer.byteLength`，**不是 `.length`**。
+
+---
