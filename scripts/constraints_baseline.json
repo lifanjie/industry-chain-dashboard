@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-09T09:57:40",
-  "reason": "2026-10-09：数据包瘦身（Select 改发码集）+ test_dashboard/SEG_TIER/test_alerts_side 夹具修正；check 全绿",
+  "updatedAt": "2026-10-09T09:59:29",
+  "reason": "2026-10-09 收尾：flow-gap 补写完成（28→0）+ roadmap 记账",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
