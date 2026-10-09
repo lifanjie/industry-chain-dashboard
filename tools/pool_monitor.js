@@ -154,7 +154,7 @@ function readChain() {
     else if (ch === "}") { depth--; if (depth === 0) { end = i; break; } }
   }
   if (end < 0 || raw.slice(end, end + 2) !== "};") { console.error("`PRESETS` 的收尾不是 `};`（形状变了）⇒ 拒绝写"); process.exit(2); }
-  const inner = CHAIN + ": {\n    label: " + JSON.stringify(LABEL) + ",\n    segOrder: [" + JSON.stringify(SEG_UP) + ", " + JSON.stringify(SEG_LHB) + "],\n    stocks: [\n" +
+  const inner = CHAIN + ": {\n    label: " + JSON.stringify(LABEL) + ",\n    segOrder: [" + JSON.stringify(SEG_UP) + ", " + JSON.stringify(SEG_LHB) + "],\n    builtAt: " + JSON.stringify(day) + ",\n    stocks: [\n" +
     kept.map(r => "      " + JSON.stringify(r)).join(",\n") + "\n    ]\n  }";
   /* 已有这条链 ⇒ 把它**连同紧挨着的前后分隔符**一起切掉；否则追加。两种情况都插在 `PRESETS` 的 `}` 之前。
    * ⚠ 这条更新路径前后错了两次（先是切错方向留下 `,,`、再是漏掉前导逗号）——都是被自己的闸门当场拦下的。 */

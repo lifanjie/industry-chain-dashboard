@@ -360,8 +360,13 @@ function loadWatch(){
     if (!v && state.preset === "storage") { v = LS.getItem("dsh_watch"); if (v) LS.setItem(key, v); }
     if (v) {
       const a = JSON.parse(v);
-      if (Array.isArray(a) && a.length) {
-        // 剔除已不在股票池中的代码（如被排除的科创板/北证）
+      /* ★ 2026-10-09（每日批次链）：`monitor`（龙虎榜 · 涨停板）这类链**内容每天全换**，
+       *   而自选按代码存在 localStorage、只剔"池里没有的"⇒ 第二天 `watch ∩ 今日内容` 几乎为空、
+       *   表格只剩交集甚至空白（用户得手点「全部加入」）。⇒ 当日构建（`builtAt` == 本机今天）才沿用自选，
+       *   跨天则**重置为当日默认**（`def:true` 那批就是今天该看的内容）。 */
+      const today = (() => { const d = new Date(); return d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0"); })();
+      const daily = !!curPreset().builtAt && curPreset().builtAt !== today;
+      if (Array.isArray(a) && a.length && !daily) {
         const valid = a.filter(c => curPreset().stocks.some(s => s.code === c));
         if (valid.length) return valid;
       }

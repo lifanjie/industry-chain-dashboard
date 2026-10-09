@@ -1,21 +1,15 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v138";   /* ★ 2026-10-09（v138）`render_table.js` 的主力净流入 tooltip 补**第四态**：
-  *   原先三态是 `sina` / `ashareapi` / 「缺失即东财」⇒ 那一行**根本没有资金流**（`mainFlow == null`）时，
-  *   tooltip 照样宣称"口径：东方财富 f62"，而格子里显示的是 `—` —— 把"没数据"说成"有数据"。
-  *   现在缺数据时明说「本行没有资金流数据（降级/限流窗口没抓到）—— 显示 — 是缺数据，不是 0」。
-  *   上一版 v137 = 手机卡片去掉无规则的 `.r5` 挂钩（样式本由 `.cyqsum` 全权提供，删掉零视觉变化）；
-  *   并把 `tools/class_audit.js` 接成常驻门禁（`test/test_table_align.js` §④）。v136 = 侧别表列序修正：v135 加「产业链」列时把单元格插在现价/涨跌**之后**，
-  *   而表头写的是在「环节」之后 ⇒ 三张侧别表整行错位一格（实测：`产业链` 列显示的是预挂限价的数字、
-  *   `涨跌%` 列显示的是链名 —— 用户点名"标题和行内容不一致，没有对齐"）。现在按表头次序插入。
-  *   回归锁：`test/test_table_align.js`（真装载真渲染后数每行格数 = 表头格数）。v135 三件事：
-  *   ① 三张侧别表把「区间位%」换成**所属产业链**（链名由新增的 `pkChainTxt()` 从全局
-  *   `PRESETS[r.preset].label` 剥 emoji 与「产业链」后缀得到；数据侧 `leftside_core` 两处建行补
-  *   `preset: st.preset`）；② **个人习惯排序的百分位口径修正**：`sort_registry.js` 的 `pickq` 在某列只有一只票有数据时把排名百分位
-  *      当满分（1）⇒ "近一年涨停 1 次"与"40 次"**不可分**；改成中位 0.5（实测该项 100 分 → 83.3）。
-  *   ③ **健康面休市不报「熔断/已止损」**：`snapshot_health.js` 原来不看开市态，盘前页面每 15 秒轮询
-  *      `/api/ulist` 会自伤地打开冷却，横幅于是挂成 `error`「已熔断」（实测本地 07:47）。
+const CACHE = "dsh-shell-v139";   /* ★ 2026-10-09（v139）**每日批次链的自选跨天重置**：`monitor`（龙虎榜 · 涨停板）
+  *   这类链内容每天全换，而自选按代码存在 localStorage、只剔"池里没有的" ⇒ 第二天 `watch ∩ 今日内容`
+  *   几乎为空、表格只剩交集甚至空白。修法：链上盖 `builtAt`（当日构建日），当日沿用自选、**跨天重置为当日默认**
+  *   （`dashboard_app.js` 的 `loadWatch`；`tools/pool_monitor.js` 写入时带 `builtAt`）。
+  *   回归锁：`test/test_table_align.js` §⑧（从真源码抽 `loadWatch`，跨天/当天两个方向都判）。
+  *   上一版 v138：`render_table.js` 的主力净流入 tooltip 补**第四态** —— 原先三态是 `sina` / `ashareapi` /
+  *   「缺失即东财」⇒ 那一行**根本没有资金流**（`mainFlow == null`）时，tooltip 照样宣称"口径：东方财富 f62"，
+  *   而格子里显示的是 `—` —— 把"没数据"说成"有数据"。v137 = 手机卡片去掉无规则的 `.r5` 挂钩
+  *   （样式本由 `.cyqsum` 全权提供，删掉零视觉变化）并把 `tools/class_audit.js` 接成常驻门禁。
   *   不升版本 = 老客户端继续用旧壳里的旧列序/旧比较器/旧健康面（改了也不生效）。
   *   上一版 v132：手机页 ReferenceError 修复 —— `mobile_app.js` 直接调了
   *   `ui_core.js` 的 `volRatioOf`，而手机页**不加载 `ui_core.js`**（它自带 `fmt`/`cls`/`esc` 那套）⇒ 那个名字未定义，

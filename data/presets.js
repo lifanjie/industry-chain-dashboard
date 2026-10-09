@@ -1439,6 +1439,7 @@ const PRESETS = {
   monitor: {
     label: "🐲 龙虎榜 · 涨停板（监控池）",
     segOrder: ["涨停连板", "龙虎榜机构"],
+    builtAt: "20261009",
     stocks: [
       {"code":"000546","name":"金圆股份","seg":"涨停连板","board":"main","def":true,"note":"涨停 · 封单 0.50亿 · 成交 0.94亿 · +9.91%（2026-10-09）"},
       {"code":"001300","name":"三柏硕","seg":"涨停连板","board":"main","def":true,"note":"2连板 · 封单 0.47亿 · 成交 1.16亿 · +9.99%（2026-10-09）"},
