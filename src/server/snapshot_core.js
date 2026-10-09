@@ -533,6 +533,11 @@ function saveResult(snap, dir, keep, opts) {
     }
   }
   /* ★ N290：**无条件重写**失败清单（没失败就写成 0 行）—— 旧写法 `if (failed.length)` 只在"有失败"时写 ⇒ 上一轮的清单一直挂着：实测 2026-09-30 15:45 的完整快照（929/929、0 失败）之后文件里仍是 15:04 那轮的 **929 只**，`snapshot_health` ④（无 ts 比较，与 ③ 的 `market_snapshot_error.json` 不同）照报「最近一轮有 929 只未取到」= 一个**并不存在**的失败。契约"最近一轮"由写入方维持；读方 `server.js:945` / `loop_observe` 都把空文件与 ENOENT 读成 0 条。 */ fs.writeFileSync(path.join(outDir, "snapshot_fail.txt"), (failed || []).join("\n"));
+  /* ★ 2026-10-09：**成功这一轮要清掉"最近一次全失败"记录** —— N290 只治了 `snapshot_fail.txt`，这个记录
+   *   还是"只在失败时写、成功时永不删"。实测（东财被封那几轮）：10:07 那轮**腾讯补回 975 只、完全成功**，
+   *   健康面却照样挂 `[warn] 错误样例：上游冷却中…`（那是 **10:01 那轮**的错）。契约同 N290 那句：
+   *   **"最近一次"由写入方维持** —— 失败了就写、成功了就删，读方不必再判。 */
+  try { fs.unlinkSync(path.join(outDir, "market_snapshot_error.json")); } catch (e2) { /* 本来就没有 ⇒ 正常 */ }
   return { path: latestPath, saved: true, count: store.count, merged: store.mergedFromPrev || 0 };
 }
 

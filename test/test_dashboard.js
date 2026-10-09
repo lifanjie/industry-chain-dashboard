@@ -1042,13 +1042,18 @@ section("8d. 数据健康判定");
       const dirty290 = s290.saveResult(snap290(["600000", "000001"]), N290, false);
       const afterDirty = read290();
       const clean290 = s290.saveResult(snap290([]), N290, false);
+      /* ★ 2026-10-09：顺手判「成功一轮要清掉『最近一次全失败』记录」—— 时序必须**紧跟 clean**（后面那步
+       *   零成功会合法地把它重新写出来）。来历：东财被封那轮腾讯补回 975 只完全成功，健康面却仍挂上一轮的错样例。 */
+      const errAfterClean = fs.existsSync(path.join(N290, "market_snapshot_error.json"));
       const afterClean = read290(), size290 = fs.statSync(f290).size;
       const zero290 = s290.saveResult(snap290(["000001", "300750"], 0), N290, false);
       const afterZero = read290();
+      chk("★ 成功一轮要**清掉**「最近一次全失败」记录（否则健康面把上一轮的错当本轮样例贴出来）",
+        !errAfterClean, errAfterClean ? "**成功之后文件还在**" : "成功 ⇒ 已清");
       chk("★ N290：`saveResult()` 每次成功都**重写**失败清单 —— 有失败时逐行写出代码、`failed:[]` 时清成 **0 字节**（负向对照：清掉之后不得把「真失败」也一起吞掉）",
         dirty290.saved === true && afterDirty.join(",") === "600000,000001" && clean290.saved === true && afterClean.length === 0 &&
         size290 === 0 && zero290.saved === false && afterZero.join(",") === "000001,300750" &&
-        fs.existsSync(path.join(N290, "market_snapshot_error.json")),
+        fs.existsSync(f290),
         "有失败 ⇒ " + JSON.stringify(afterDirty) + " · 0 失败 ⇒ " + JSON.stringify(afterClean) + "（" + size290 + " 字节）· 零成功（保护1，仍写清单）⇒ " + JSON.stringify(afterZero));
     } finally { try { fs.rmSync(N290, { recursive: true, force: true }); } catch (e) { /* 临时目录清不掉不影响判据 */ } }
     /* ★ N291（真 spawn + 空数据根）：刚接上入参闸门的四个「`--help` 会真干活」的 CLI —— 退 0 且**一个文件都不写**。
