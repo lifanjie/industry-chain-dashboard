@@ -3,6 +3,9 @@
 > 这一层是给 **AI 助手**（DeepSeek Harness / 任何 LLM 工具链）用的：把看板的**选股公式**与**逐股打分拆解**
 > 变成 JSON，并给**消息面**留一个并列层。实现只有一个文件 `ai_api.js` ——
 > **公式从 `picks_core.CFG` 现算**（不是手抄一份），分数只来自 `picks_core.scoreAt()`。
+>
+> 💡 **WorkBuddy 接入**：要看「怎么把这份数据喂给 WorkBuddy 做精准推荐」的完整配方，见
+> [`docs/WorkBuddy接入指南.md`](WorkBuddy接入指南.md)。
 
 ## 0. 两条路，选一条
 

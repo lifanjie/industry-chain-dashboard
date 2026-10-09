@@ -1479,3 +1479,11 @@ if (!cfg.ignoreCooldown && emBackoff.cooling()) { …; return out; }   // count=
 - 判据：`node test/test_ai_signals.js` **14 项 ✓**（新增「信号布尔列与 signals 载荷同数」逐类对拍）；`node test/test_ai.js` **89 项 ✓**（33 列 columns↔rows 键一致）。
 
 ---
+
+## 【文档】2026-10-09 · 新增 `docs/WorkBuddy接入指南.md`（WorkBuddy 精准推荐的查询配方）
+
+用户要 WorkBuddy 借用看板数据做精准推荐。新增一份自包含接入指南：两种接入方式（HTTP / 离线 `ai_bundle.json`）、bulk 33 列字段语义、7 类信号族、数据纪律（E0–E4、标记非买入信号）、七步「精准推荐」查询配方、校验命令；`ai_api.md` 顶部加交叉引用。
+
+顺带三步运维：重跑 `ai_export.js`（离线包 3.7MB、1034 只 × 33 列）、重启 server.js（HTTP 实测已返回 33 列 + 7 类信号）、AGENTS.md `ws-size` 1296/176→1305/179 同步（离线包计入工作树体积）。
+
+---
