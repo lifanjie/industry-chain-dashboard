@@ -87,15 +87,20 @@ const FAST = { gap: 0, backoff: () => 0 };
   chk("止损后进入冷却", SC.upstreamState().blocked === true, "至 " + SC.upstreamState().blockedUntil);
   chk("冷却时长 = 15 分钟（第 1 次）", SC.upstreamState().streak === 1 && SC.upstreamState().nextCooldownMs === 30 * 60000);
 
-  sec("4. 冷却期内 fetchAll() 一次请求都不发");
+  sec("4. 冷却期内 fetchAll() 一次东财请求都不发（★ 2026-10-09：但**兜底路要放走**）");
   let calls2 = 0;
   const spy = () => { calls2++; return Promise.reject(connErr()); };
   const snap = await SC.fetchAll({ loadCodes: () => mkCodes(50), get: spy });
-  chk("fetchAll 返回 count=0（不覆盖上次有效文件）", snap.count === 0, "count=" + snap.count);
-  chk("★ 冷却短路：0 个网络请求", calls2 === 0, "calls=" + calls2);
+  chk("★ 冷却短路：**东财** 0 个网络请求（越打越封这条纪律不变）", calls2 === 0, "calls=" + calls2);
   chk("快照对象带 blocked / blockedUntil（供健康面板说明原因）", snap.blocked === true && !!snap.blockedUntil, String(snap.blockedUntil));
-  chk("flowSources 归零（不是「假装有数据」）", snap.flowSources && snap.flowSources.eastmoney === 0 && snap.flowSources.none === 0);
-  chk("diag.lastErrors 写明「本轮未发起请求」", /冷却中/.test(snap.diag.lastErrors[0] || ""), (snap.diag.lastErrors[0] || "").slice(0, 40));
+  /* ★ 2026-10-09 真缺陷的守卫：原实现（`return out`）在冷却期**整轮什么都不做** ⇒ 实测 `快照失败(0只)`，
+   *   而**腾讯是通的**（冷却 15→30min 指数增长，期间快照彻底停摆）。现在：东财 0 请求、其余照走。
+   *   用注入的 `get`（只拦东财）证明"东财 0 调用"，再用真实腾讯证明"兜底真的补回行"。 */
+  chk("★ 冷却期内降级链**仍然在干**（腾讯补回行 ⇒ count 不再恒为 0）", snap.count > 0, "count=" + snap.count + " · src=" + snap.source);
+  chk("冷却态由 `blocked` 表达（健康面读它）", snap.blocked === true, String(snap.blocked));
+  chk("且 `upstream` 形状可读（blocked / remainingMs）—— 健康面据此说「约 N 分钟后重试」",
+    !!snap.upstream && snap.upstream.blocked === true && snap.upstream.remainingMs > 0,
+    JSON.stringify(snap.upstream && { blocked: snap.upstream.blocked, remainMs: snap.upstream.remainingMs }));
 
   sec("5. HTTP 层失败（5xx）仍保留退避重试");
   SC._resetUpstreamState();

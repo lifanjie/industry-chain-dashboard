@@ -377,19 +377,14 @@ async function fetchAll(opts) {
   if (cfg.codes && cfg.codes.length) codes = codes.filter(x => cfg.codes.indexOf(x.code) >= 0);
   if (cfg.limit) codes = codes.slice(0, cfg.limit);
   const out = { ts: nowIso(), count: 0, pool: codes.length, source: "eastmoney", stocks: {} };
+  /* ★ 上游冷却中 ⇒ **一次东财请求都不发**（越打越封，见本文件顶部实测）；判定放在付费主源**之前**，
+   *   这样 `codes` 保持"付费源没覆盖到的那些"，喂给东财的是 `emCold ? [] : codes`。
+   *   ★ 2026-10-09 真缺陷：原写法在这里**整轮 return**，把"东财在冷却"当成"这轮什么都不做" —— 而冷的只是
+   *   **东财**、腾讯是好的。实测 `冷却中 ⇒ 本轮跳过` 紧接 `快照失败(0只)`（冷却 15→30min 指数增长）⇒ 彻底停摆。
+   *   改成东财发 0 个请求、其余照走：降级链照常抓腾讯，纪律一字未动。 */
+  const emCold = !cfg.ignoreCooldown && emBackoff.cooling();
   /* ★ P3b：付费当快照主源（配了 Key 才走，判据见 snapshot_paid.js 抬头的三条实测理由）。 */
   if (await SP.tryPrimary(out, codes, cfg)) codes = codes.filter(x => !out.stocks[x.code]);
-  /* ★ 上游冷却中 ⇒ 连一次东财请求都不发（越打越封，见本文件顶部实测）。 */
-  if (!cfg.ignoreCooldown && emBackoff.cooling()) {
-    out.blocked = true;
-    out.blockedUntil = emBackoff.info().blockedUntil;
-    out.upstream = upstreamState();
-    out.failed = codes.map(x => x.code);
-    out.flowSources = { eastmoney: 0, sina: 0, none: 0 };
-    out.diag = { ok: 0, fail: codes.length, lastErrors: ["上游冷却中，本轮未发起请求（冷却至 " + out.blockedUntil + "）"] };
-    console.log("  [快照] ⏸ 东财冷却中（至 " + out.blockedUntil + "）⇒ 本轮跳过，不发任何请求");
-    return out;
-  }
   /* ★ 交易归属日投票（2026-09-25 补）：`ts` 只是**写入时刻**，盘后/凌晨写入时它的北京日会跨到次日，
    *   于是 test_dashboard §9 会出现"快照日 09-25 > 日线末根 09-24"这种假跳过。
    *   这里用行情**自带的更新时间戳**投票定出快照真正归属的交易日：
@@ -398,16 +393,26 @@ async function fetchAll(opts) {
   out._dateVotes = {};
   diag.ok = 0; diag.lastErrors = [];
   const emFailed = [];
-  const emRun = await fetchWithFallback(codes, out, emFailed, !!cfg.slow, cfg);
+  const emRun = await fetchWithFallback(emCold ? [] : codes, out, emFailed, !!cfg.slow, cfg);
+  /* 冷却期里东财一个请求都没发 ⇒ 如实把 `blocked` 透给健康面/界面（原因仍是"东财限流"）。 */
+  if (emCold) {
+    out.blocked = true;
+    out.blockedUntil = emBackoff.info().blockedUntil;
+    out.upstream = upstreamState();
+    /* ⚠ 不往 `diag.lastErrors` 塞话（下面会重置它）；"东财在冷却"由 `blocked`/`upstream` 表达，日志见降级那段。 */
+  }
   /* 本轮没止损且东财真的给了数据 ⇒ 上游恢复：清冷却与连续计数（下次真限流重新从 15 分钟起步） */
   if (!emRun.aborted && diag.ok > 0) emBackoff.ok();
   out.upstreamCalls = emRun.calls;
   let failed = emFailed;
   /* 降级：东财没抓到的改用腾讯（优先东财，降级腾讯）。⚠ P4：只对**还没有行**的代码降级 ——
-   *   实测付费覆盖 974/975 时，剩 1 只东财被掐后自己重试三轮（batch=50/30/15）再交腾讯，整轮被拖到 **53.9s**，而那 1 只本就有行。 */
-  if (emFailed.length && cfg.fallback !== false) {
-    failed = emFailed.filter(x => !out.stocks[x.code]);
-    console.log("  [快照] 东财未返回 " + emFailed.length + " 只（" + (emFailed.length - failed.length) + " 只已有行）→ 降级腾讯行情…");
+   *   实测付费覆盖 974/975 时，剩 1 只东财被掐后自己重试三轮（batch=50/30/15）再交腾讯，整轮被拖到 **53.9s**，而那 1 只本就有行。
+   *   ★ 2026-10-09：`emCold`（东财冷却）时东财一个请求都没发 ⇒ `emFailed` 是空的，必须**在这里**把全量交给腾讯
+   *   （否则"放走兜底路"等于没放：实测降温期快照仍 0 只）。 */
+  const fallbackList = emCold ? codes.filter(x => !out.stocks[x.code]) : emFailed;
+  if ((emFailed.length || emCold) && cfg.fallback !== false && fallbackList.length) {
+    failed = fallbackList.filter(x => !out.stocks[x.code]);
+    console.log("  [快照] " + (emCold ? "东财冷却中 ⇒ 全部 " : "东财未返回 ") + fallbackList.length + " 只 → 降级腾讯行情…");
     const still = await fetchWithTencentFallback(failed, out, cfg);
     const recovered = failed.length - still.length;
     if (recovered > 0) { out.fallbackCount = recovered; out.source = out.source === "ashareapi" ? "ashareapi+tencent" : "eastmoney+tencent"; }
