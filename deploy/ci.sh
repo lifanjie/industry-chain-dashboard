@@ -155,6 +155,7 @@ run "待人工清单形态"  node test/test_loop_manual_cli.js
   run "期货套件"        node test/test_futures.js
   run "AI 接口套件"     node test/test_ai.js
   run "拆分接线套件"    node test/test_picks_split.js
+run "回填行重跑守卫"  node test/test_picks_bfguard.js
   run "股票池不变量"    node test/test_presets_integrity.js
   run "美股/分层/量比"  node test/test_us_data.js
   run "读上一份快照"    node test/test_snapshot_prev_read.js

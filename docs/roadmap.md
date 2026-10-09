@@ -1432,4 +1432,18 @@ if (!cfg.ignoreCooldown && emBackoff.cooling()) { …; return out; }   // count=
 `test_dashboard` 是热点文件、只剩 5 行容差，而那段最少 16 行 ⇒ 按它自己的规矩（"只许拆分、不许加长"）不硬塞。
 **留作下一轮的活**：把它放进 `test_ai` 或新建套件（并登记四处）。静态那条已能抓住"把判据改回看日期"这个回归。
 
+### 已办：行为级守卫落进**新套件** `test/test_picks_bfguard.js`（3 项）
+
+按上一轮记的活做掉了。**为什么不塞进已有的热点文件**：`test_dashboard` 只剩 5 行容差、那段最少 16 行，
+而所有套件的余量都在 0–5 行 ⇒ 按"热点文件只许拆分、不许加长"的规矩新建套件更干净。
+
+**判据（3 项，实测全过）**：① 当日只有回填行(`bf:true`) ⇒ `refresh` **必须重跑**（`saved:true`）；
+② 重跑后那行变成**实盘版**（`bf` 不再为 true）；③ **负向**：已有实盘行 ⇒ 照旧跳过（`saved:false`，"不许每次调用都重写"）。
+
+**夹具（实测够用）**：临时数据根 + **4 个文件**（`presets.js` / `market_latest.json` / `daily_bars.js` / `picks_data.js`）
+—— 不碰生产、无网络、< 1s。
+
+**四处登记都做了**：`package.json` 的 `check` 与 `test:all`（命令数 **70 → 71**）、`deploy/ci.sh`（第 158 行）、
+`scripts/constraints_baseline.json`（断言站点 **74 → 75** 个文件）。判据：`npm run check` ⇒ **exit 0、顶层 ✗ 行 0**。
+
 ---
