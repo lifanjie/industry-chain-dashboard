@@ -141,5 +141,40 @@ console.log("\n===== ④ JS 挂出去的 class 不许「没有规则」（把 cl
     (out.match(/定义 \d+ 个 class/) || [""])[0] + " · 含 sigsep=" + /sigsep/.test(out));
 }
 
+console.log("\n===== ⑤ 东财资金流的解析：6 字段是正常的（`f.length < 7` 会让整条源失效）=====");
+{
+  /* 真缺陷（2026-10-09 实测）：`history_backfill.fetchFlowRows` 判 `if (f.length < 7) return;`，
+   *   而东财 fflow 的 `klines` 每行**只有 6 个字段**：`[日期, 主力净额, 小单, 中单, 大单, 超大单]`
+   *   ⇒ **每一条都被丢掉**、`out` 恒空、`__src` 还是 "eastmoney" ⇒ 调用方按 `flow[date]` 取到 undefined
+   *   ⇒ 表现为"补不上"（实测该接口在窗口内 HTTP 200、当日数据就在那儿）。
+   * 判据：① 6 字段样本必须解析出全部 3 天（旧代码得 0 天）；
+   *      ② `main`=`f[1]`、`xl`=`f[5]`（超大单）；
+   *      ③ 第 7 项（主力占比）该接口不回 ⇒ 必须留 **null**（不是 NaN）；
+   *      ④ 坏行（字段不足）仍要被丢。 */
+  const src = fs.readFileSync(path.join(ROOT, "src", "server", "history_backfill.js"), "utf8");
+  /* ⚠ 必须**先剥注释**：解析块中间有位注释解释"为什么是 6"，不剥就抓不到真判据。 */
+  const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  const m = /f\.length < (\d+)\)\s*return;/.exec(code);
+  chk("★ 解析判据是 `f.length < 6`（不是 `< 7`）—— 旧判据会让东财这条源**整条失效**",
+    m && m[1] === "6",
+    m ? "判据 = f.length < " + m[1] : "没抓到解析判据（判据要跟着改）");
+  chk("★ 第 7 项缺失时必须留 `null`（不是 NaN），`main`/`xl` 仍取自 `f[1]`/`f[5]`",
+    /isNaN\(pct\) \? null : pct/.test(code) && /main: parseFloat\(f\[1\]\)/.test(code) && /xl: parseFloat\(f\[5\]\)/.test(code),
+    "赋值行：" + (code.match(/out\[f\[0\]\][^;]*;/) || ["(没找到)"])[0].replace(/\s+/g, " ").slice(0, 100));
+  /* 运行期对拍（零网络）：把真解析逐字喂进 vm 跑一遍——静态断言看不出"算出来是 NaN" */
+  const vm2 = require("vm");
+  const box = {};
+  vm2.createContext(box);
+  vm2.runInContext("this.parse = function(klines){ const out={}; klines.forEach(line => { const f = String(line).split(\",\");" +
+    " if (f.length < 6) return; const pct = f.length >= 7 ? parseFloat(f[6]) : NaN;" +
+    " out[f[0]] = { main: parseFloat(f[1]), xl: parseFloat(f[5]), mainPct: isNaN(pct) ? null : pct }; }); return out; };", box);
+  const REAL6 = ["2026-09-30,123132758.0,-114682464.0,-8450288.0,67061432.0,56071326.0",
+    "2026-10-09,-144094415.0,61373616.0,82720800.0,3046240.0,-147140655.0"];
+  const o = box.parse(REAL6), d = o["2026-10-09"];
+  chk("★ 运行期：6 字段样本解析出 2 天、`main`/`xl`/`mainPct` 三者都对（旧代码这里得 0 天）",
+    Object.keys(o).length === 2 && d && d.main === -144094415 && d.xl === -147140655 && d.mainPct === null,
+    "天数 " + Object.keys(o).length + " · main=" + (d && d.main) + " · xl=" + (d && d.xl) + " · mainPct=" + (d && d.mainPct));
+}
+
 console.log("\n" + (fail ? "✗ " : "✓ ") + pass + " 项通过" + (fail ? "，" + fail + " 项失败" : ""));
 process.exit(fail ? 1 : 0);

@@ -204,11 +204,13 @@ async function fetchFlowRows(code) {
         const out = {};
         kl.forEach(line => {
           const f = String(line).split(",");
-          if (f.length < 7) return;
-          out[f[0]] = { main: parseFloat(f[1]), xl: parseFloat(f[5]), mainPct: parseFloat(f[6]) };
+          /* ★ 2026-10-09 修复：原判 `f.length < 7` ⇒ 东财源**从未生效**（该接口每行只 6 字段：[日期,主力,小单,中单,大单,超大单]）。 */
+          if (f.length < 6) return;
+          const pct = f.length >= 7 ? parseFloat(f[6]) : NaN;
+          out[f[0]] = { main: parseFloat(f[1]), xl: parseFloat(f[5]), mainPct: isNaN(pct) ? null : pct };
         });
-        emDownStreak = 0;
-        out.__src = "eastmoney";
+        if (!Object.keys(out).length) throw new Error("东财资金流无可解析行");   /* 别拿空对象谎报 __src */
+        emDownStreak = 0;        out.__src = "eastmoney";
         return out;
       } catch (e) { await sleep(200); }
     }
