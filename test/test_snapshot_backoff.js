@@ -108,6 +108,12 @@ const FAST = { gap: 0, backoff: () => 0 };
   sec("6. 恢复：成功一轮即清冷却与连续计数");
   SC._resetUpstreamState();
   const bad = () => Promise.reject(connErr());
+  /* ★ 2026-10-09 真缺陷守卫：**交给降级链的必须是对象，不是 code 字符串**（传字符串 ⇒ 拼出 `q=undefined,…`）。 */
+  const failedShapes = [];
+  await SC._fetchWithFallback(mkCodes(10), { ts: "", count: 0, stocks: {} }, failedShapes, false, Object.assign({ get: bad }, FAST));
+  chk("★ 止损时交给降级链的是对象（每个都有 .code），不是 code 字符串",
+    failedShapes.length === 10 && failedShapes.every(x => x && typeof x === "object" && typeof x.code === "string"),
+    "n=" + failedShapes.length + " · 首元素类型=" + (failedShapes[0] === undefined ? "无" : typeof failedShapes[0]));
   await SC._fetchWithFallback(mkCodes(400), { ts: "", count: 0, stocks: {} }, [], false, Object.assign({ get: bad }, FAST));
   chk("先制造一次冷却", SC.upstreamState().blocked === true);
   const good = url => Promise.resolve(okRows(url));

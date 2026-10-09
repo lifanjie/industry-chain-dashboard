@@ -220,11 +220,13 @@ async function fetchWithFallback(codes, out, failed, slow, opts) {
     console.log("  [快照] ⛔ 东财连续 " + connStreak + " 批连接层失败（限流/封禁）⇒ 本轮止损：只发出 " + calls +
       " 个请求（旧实现 336 个），冷却 " + Math.round(coolMs / 60000) + " 分钟");
     const miss = codes.filter(x => !out.stocks[x.code]);
-    failed.push(...miss.map(x => x.code));
+    /* ★ 2026-10-09 真缺陷：原来压的是字符串（`x.code`），而降级函数要对象（`mktOf(x.code)+x.code`）⇒
+     *   字符串上取 `.code`=undefined ⇒ URL 拼成 `q=undefined,…`、**静默补回 0 只**（实测东财被封时 975 全失败）。 */
+    failed.push(...miss);
     return { aborted: true, connStreak: connStreak, calls: calls };
   }
   // 三轮后仍失败
-  failed.push(...pending.map(x => x.code));
+  failed.push(...pending);
   return { aborted: false, connStreak: 0, calls: calls };
 }
 
@@ -309,6 +311,10 @@ async function fillFlowFromSina(code, row) {
 
 /* 返回仍未成功的代码数组 */
 async function fetchWithTencentFallback(codes, out, cfg) {
+  /* ★ 2026-10-09 哨兵：调用方一度传的是**字符串数组**（`x.code` 得到 undefined）⇒ URL 拼成 `q=undefined,…`
+   *   且**静默**一只都对不上（实测补回 0 只）。这里两件事：① 容错接受字符串（自动归成 `{code}`）；
+   *   ② 真拼出 `undefined` 就**大声报**出来 —— 这条兜底路是"主源被掐时唯一的活路"，不许再无声失败。 */
+  codes = (codes || []).map(x => (typeof x === "string" ? { code: x } : x)).filter(x => x && x.code);
   const BATCH = 60;
   const stillFailed = [];
   for (let i = 0; i < codes.length; i += BATCH) {

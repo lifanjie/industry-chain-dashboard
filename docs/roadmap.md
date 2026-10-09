@@ -750,3 +750,53 @@ N269 那条教训（"判据不许把某个时刻的 SKIP 原因写死"）的同�
 `DSH_PROBE_LOGIN` 开关"三处接线（少了任何一处就退回"每跑一次登一条"）。
 
 ---
+
+## 【修复·真缺陷】2026-10-09 · **兜底链静默失效**：主源被掐时"降级腾讯"补回 **0 只**
+
+### 怎么抓到的
+
+竞价窗口那一槽触发时（`[09:17:55] 行情快照开始(竞价窗口)`）日志连出两行：
+
+```
+[快照] 东财未返回 975 只（0 只已有行）→ 降级腾讯行情…
+[快照] 腾讯降级补回 0 只，仍失败 975 只        ← 18 秒就"失败"
+```
+
+而**单独探上游**（只读）：东财 `push2`/`push2delay` **ECONNRESET**（133/76ms，连接层立刻复位），
+腾讯 `HTTP 200 · 443B · 113ms`、新浪 `HTTP 200 · 205B · 74ms` —— **兜底源是通的**。
+再把**生产里那个降级函数**拿出来裸调：**120 只 4.1s 全补回**。⇒ 不是上游的问题，是**这条接线**的问题。
+
+### 根因：交给降级链的是**字符串**，而降级函数要**对象**
+
+```js
+// snapshot_core.js（错）
+failed.push(...miss.map(x => x.code));       // ← 推入 "603986" 这样的**字符串**
+const still = await fetchWithTencentFallback(failed, out, cfg);
+// fetchWithTencentFallback 内部：
+batch.map(x => mktOf(x.code) + x.code)       // "603986".code === undefined
+// ⇒ URL 拼成 https://qt.gtimg.cn/q=undefined,undefined,…  ⇒ 一只都对不上 ⇒ 静默补回 0 只
+```
+
+同一处还有 `failed.push(...pending.map(x => x.code))`（三轮后仍失败那条）。危害等级高：
+**主源一被掐，"兜底"这条路等于不存在** —— 快照永远 0 只、界面永远停在上一份截面。
+
+### 修法与实测
+
+① 两处改回**对象**（`failed.push(...miss)` / `...pending`，消费方本来就只要 `.code`）；
+② 降级函数入口加**形状容错 + 哨兵**：接受字符串（自动归成 `{code}`）、拼出 `undefined` 级空码就大声报，
+   不许再无声失败（"主源被掐时唯一的活路"不该靠人看日志才发现）。
+
+```
+隔离数据根（DSH_DATA_DIR 指临时目录，绝不碰真 data/）跑真 fetchAll：
+  修前：降级补回 0 只    · count=0 · fail=6
+  修后：降级补回 6 只    · count=6 · source=eastmoney+tencent · fallbackCount=6 · fail=0
+  放大：降级补回 120 只  · count=120 · fail=0
+```
+
+### 守卫
+
+`test_snapshot_backoff` **+1 项**：止损时 `_fetchWithFallback` 交给降级链的**每个元素都必须有 `.code`**
+（`typeof x === "object"`）—— 直接钉住那个形状契约，而不是"函数还在不在"（旧断言只查了函数名存在，
+所以这个缺陷活了很久）。套件 **45 项**。
+
+---

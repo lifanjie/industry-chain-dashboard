@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-09T01:03:40",
-  "reason": "2026-10-09 page_probe 复用会话：test_phase_windows 断言站点 100→101",
+  "updatedAt": "2026-10-09T01:26:10",
+  "reason": "2026-10-09 兜底链形状守卫：test_snapshot_backoff 断言站点 44→45",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -271,7 +271,7 @@
       "test_sectors_verify.js": 60,
       "test_selftest_wiring.js": 7,
       "test_sina_flow.js": 29,
-      "test_snapshot_backoff.js": 44,
+      "test_snapshot_backoff.js": 45,
       "test_snapshot_paid.js": 38,
       "test_snapshot_prev_read.js": 7,
       "test_split_modules.js": 38,
