@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-09T06:17:14",
-  "reason": "2026-10-09：test_table_align 12→17 项（新增快照窗口顺序约束的断言）",
+  "updatedAt": "2026-10-09T06:19:15",
+  "reason": "2026-10-09：test_table_align 17→18 项（§⑤ 改成从真源码抽解析）+ roadmap 第八轮",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -277,7 +277,7 @@
       "test_snapshot_paid.js": 38,
       "test_snapshot_prev_read.js": 7,
       "test_split_modules.js": 38,
-      "test_table_align.js": 17,
+      "test_table_align.js": 18,
       "test_ulist_fallback.js": 40,
       "test_ulist_paid.js": 51,
       "test_us_data.js": 37,

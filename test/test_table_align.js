@@ -161,17 +161,20 @@ console.log("\n===== ⑤ 东财资金流的解析：6 字段是正常的（`f.le
   chk("★ 第 7 项缺失时必须留 `null`（不是 NaN），`main`/`xl` 仍取自 `f[1]`/`f[5]`",
     /isNaN\(pct\) \? null : pct/.test(code) && /main: parseFloat\(f\[1\]\)/.test(code) && /xl: parseFloat\(f\[5\]\)/.test(code),
     "赋值行：" + (code.match(/out\[f\[0\]\][^;]*;/) || ["(没找到)"])[0].replace(/\s+/g, " ").slice(0, 100));
-  /* 运行期对拍（零网络）：把真解析逐字喂进 vm 跑一遍——静态断言看不出"算出来是 NaN" */
+  /* 运行期对拍（零网络）：⚠ 必须**从真源码里抽出那段表达式**来跑 ——
+   *   第一版是我在测试里重写了一遍解析，那样只能证明"我写的那份对"，证明不了源文件里就是它。 */
   const vm2 = require("vm");
   const box = {};
   vm2.createContext(box);
-  vm2.runInContext("this.parse = function(klines){ const out={}; klines.forEach(line => { const f = String(line).split(\",\");" +
-    " if (f.length < 6) return; const pct = f.length >= 7 ? parseFloat(f[6]) : NaN;" +
-    " out[f[0]] = { main: parseFloat(f[1]), xl: parseFloat(f[5]), mainPct: isNaN(pct) ? null : pct }; }); return out; };", box);
+  const parseSrc = (code.match(/kl\.forEach\(line => \{[\s\S]*?\n\s*\}\);/) || [""])[0];
+  chk("★ 能**从真源码里**抽到解析循环（抽不到 ⇒ 下面的运行期对拍就是空转，必须红）",
+    parseSrc.length > 60 && /parseFloat\(f\[1\]\)/.test(parseSrc),
+    parseSrc ? "抽出 " + parseSrc.length + " 字符" : "**没抽到**（判据要跟着改）");
+  vm2.runInContext("this.parse = function(klines){ const out={}; const kl = klines; " + parseSrc + " return out; };", box);
   const REAL6 = ["2026-09-30,123132758.0,-114682464.0,-8450288.0,67061432.0,56071326.0",
     "2026-10-09,-144094415.0,61373616.0,82720800.0,3046240.0,-147140655.0"];
   const o = box.parse(REAL6), d = o["2026-10-09"];
-  chk("★ 运行期：6 字段样本解析出 2 天、`main`/`xl`/`mainPct` 三者都对（旧代码这里得 0 天）",
+  chk("★ 运行期（用真源码那段）：6 字段样本解析出 2 天、`main`/`xl`/`mainPct` 三者都对（旧代码这里得 0 天）",
     Object.keys(o).length === 2 && d && d.main === -144094415 && d.xl === -147140655 && d.mainPct === null,
     "天数 " + Object.keys(o).length + " · main=" + (d && d.main) + " · xl=" + (d && d.xl) + " · mainPct=" + (d && d.mainPct));
 }
