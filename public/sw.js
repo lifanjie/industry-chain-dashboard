@@ -1,7 +1,8 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v142";   /* ★ 2026-10-09（v142）**数据包体积瘦身**：`turnsSelect` / `poolSelect` 原先各自
+const CACHE = "dsh-shell-v143";   /* ★ 2026-10-09（v143）**量价齐升上收唯一实现**：`signals_core.js` 加 `qsOf`，`render_table.js`/`mobile_app.js` 徽章与新增 `/api/ai/signals` 同调它（消掉两处漂移）—— 三文件都在 SHELL ⇒ 升版本。
+  *   ★ 2026-10-09（v142）**数据包体积瘦身**：`turnsSelect` / `poolSelect` 原先各自
   *   又发一份**整行复本**（与主清单逐字节相同，且**不是子集** —— 各多 11 / 5 行）⇒ 三对合计 37486 B 里约
   *   **12734 B 是纯冗余**。主清单改发**并集**、Select 只发**码集**；`rightSelect` 干脆不发（可由 `rightSide`
   *   按既有规则现算）。前端 `picks_side_view.js` 的 `pkSelRows` **新旧包都读**。判据：包体积回到 224 KiB 内。

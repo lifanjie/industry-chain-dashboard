@@ -262,6 +262,11 @@
     if (!tr || tr.chg20 == null || tr.chg20 <= cfg.qMom.chg20) return null;
     return { grade: grade, chg20: tr.chg20, noFlow: true };
   }
+  /* 量价齐升/资金背离（📈/⚠️ 徽章）唯一实现：chg20=20日涨幅%、mainFlow=主力净流入、chg=当日涨跌% */
+  function qsOf(chg20, mainFlow, chg) {
+    if (chg20 == null || mainFlow == null || chg == null) return null;
+    return chg20 > 3 && mainFlow > 0 && chg > 0 ? "up" : (chg20 > 5 && mainFlow < 0 && chg < 0 ? "div" : null);
+  }
 
   /* ---------- 左侧：低位观察池 + 转折触发 ----------
    * 与记分卡同口径的两个量：
@@ -486,7 +491,7 @@
     return evalCode(code, { code: code }, codeCtx);
   }
 
-  const api = { CFG: CFG, TYPES: TYPES, ORDER: ORDER, LS_TIGHT_CANDIDATE: LS_TIGHT_CANDIDATE, liveBarState: liveBarState, snapHasNewQuote: snapHasNewQuote, evalAll: evalAll, evalCode: evalCode, evalForDay: evalForDay, barsAt: barsAt, flowStreak: flowStreak, volBreak: volBreak, heat: heat, heatRanks: heatRanks, qMom: qMom, qMomNoFlow: qMomNoFlow, lsState: lsState, makeCache: makeCache, usableDay: usableDay };
+  const api = { CFG: CFG, TYPES: TYPES, ORDER: ORDER, LS_TIGHT_CANDIDATE: LS_TIGHT_CANDIDATE, liveBarState: liveBarState, snapHasNewQuote: snapHasNewQuote, evalAll: evalAll, evalCode: evalCode, evalForDay: evalForDay, barsAt: barsAt, flowStreak: flowStreak, volBreak: volBreak, heat: heat, heatRanks: heatRanks, qMom: qMom, qMomNoFlow: qMomNoFlow, lsState: lsState, makeCache: makeCache, usableDay: usableDay, qsOf: qsOf };
   if (typeof window !== "undefined") window.Signals = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

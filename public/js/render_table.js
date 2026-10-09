@@ -82,12 +82,8 @@ function buildRows() {
       if (ytd < 0 && tr.chg20 > 2) diver = "rev";      // YTD负但20日转正：底部反转
       else if (ytd > 5 && tr.chg20 < 0) diver = "weak"; // YTD强但20日转负：高位转弱
     }
-    // 量价信号：20日趋势 × 当日涨跌 × 主力资金
-    let qs = null;
-    if (tr.chg20 != null && d.f62 != null && d.f3 != null) {
-      if (tr.chg20 > 3 && d.f62 > 0 && d.f3 > 0) qs = "up";        // 量价齐升
-      else if (tr.chg20 > 5 && d.f62 < 0 && d.f3 < 0) qs = "div";  // 资金背离
-    }
+    // 量价信号：20日趋势 × 当日涨跌 × 主力资金（唯一实现 Signals.qsOf）
+    const qs = (typeof Signals !== "undefined" && Signals.qsOf) ? Signals.qsOf(tr.chg20, d.f62, d.f3) : null;
     if (state.qsOnly && qs !== "up") return;
     /* ★ 信号筛选移到**所有其它条件之后**：先拿到"不受信号条件影响的基数" `baseN`，
      *   空表时才能说清是"这类信号今天全库没有"还是"当前产业链/搜索里没有"（`sigEmptyHint` 读它）。

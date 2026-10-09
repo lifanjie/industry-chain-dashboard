@@ -1431,3 +1431,31 @@ if (!cfg.ignoreCooldown && emBackoff.cooling()) { …; return out; }   // count=
 5. 待办：`vol_unit` 校正账目落 `chain_last_run`（见 §四·2）。
 
 ---
+
+## 【功能】2026-10-09 · `/api/ai` 暴露四个「今日标记」，供 WorkBuddy 直接查询
+
+用户要 WorkBuddy 分析股票池时能拿到标记。四个标记各走**唯一实现**（不重算判定）：
+
+- 低位转折 / 低位观察 / 右侧回踩（强势回踩）→ `leftside_core.compute(ctx)`（N317 口径，与徽章/推送/留痕同源）
+- 量价齐升 / 资金背离 → `signals_core.qsOf`（**上收唯一实现**：此前 `render_table.js` / `mobile_app.js` 各写一份，现两处徽章与 API 同调它）
+
+### 一、落地形态
+
+1. 新端点 `GET /api/ai/signals`（`src/server/ai_signals.js`）：`markers.{lsTurn,lsPool,rightSide,rightSelect,qsUp,qsDiv}` + `counts/staleness/rule/stateGates/disclaimer`；`bulk` 每行新增 5 列 `chgPct/lsTurn/lsPool/rightSide/qs`（自描述 `MARKER_COLUMNS`），bundle 同步并入。
+2. 独立成 `ai_signals.js` 是因 `ai_api.js` 贴死长度棘轮 547；测试独立成 `test_ai_signals.js` 是因 `test_ai.js` 已在容差上限。
+3. sw CACHE **v142→v143**（signals_core/render_table/mobile_app 都在 SHELL）；`docs/ai_api.md` §1/§6 补了端点说明。
+
+### 二、判据命令 → 实测
+
+- `node test/test_ai_signals.js` **10 项 ✓**（qsOf 三态 + 载荷四标记 + `qsUp ≡ bulk.qs=up` 同码 + MARKER_COLUMNS 键一一对应）
+- `node test/test_ai.js` **97 项 ✓**（bulk 28 列自描述、columns↔rows 键一致）
+- `node test/test_dashboard.js` **550 项 ✓**（qs 徽章改走 `Signals.qsOf` 后 §3 两条仍绿）
+- `node scripts/constraints.js --check` **✓**（src 模块 154→155；壳指纹 v143；新套件入棘轮）
+- `node scripts/lint.js` 长度：signals_core 493→498（+5 容差内）、ai_api 547→551（+4）、test_dashboard/test_ai 存量 +5 未增
+
+### 三、还剩什么
+
+1. 标记是**当日实盘口径**，不支持回放历史日（`mode:"live"` 已写明）；历史标记看 `leftside_watch.json` 逐日存档或 `picks` 的 verify。
+2. WorkBuddy 实际接入未验证：契约已在 `docs/ai_api.md`，接只需按 `code` 关联 bulk 与 markers。
+
+---

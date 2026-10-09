@@ -1,0 +1,60 @@
+const DATA = require("../data_root.js").DATA;   /* 工程化 P4：生成数据在 data/ */
+/* test_ai_signals.js —— /api/ai/signals 与 bulk 标记列的专项测试
+ *
+ * 为什么独立成文件：test_ai.js 贴死长度棘轮（已到容差上限），标记测试放这里。
+ * 四个标记都从**唯一实现**取（本套件不重算任何判定）：
+ *   · 低位转折 / 低位观察 / 右侧回踩（强势回踩）→ leftside_core.compute（N317 口径）
+ *   · 量价齐升 / 资金背离 → signals_core.qsOf（render_table/mobile_app 徽章同调它）
+ */
+const path = require("path");
+const DIR = path.resolve(__dirname, "..");
+
+let pass = 0, fail = 0;
+const failures = [];
+const chk = (label, cond, extra) => { if (cond) { pass++; console.log("  ✓ " + label + (extra ? " ｜ " + extra : "")); } else { fail++; failures.push(label); console.log("  ✗ " + label + (extra ? " ｜ " + extra : "")); } };
+const section = t => console.log("\n=== " + t + " ===");
+
+const AI = require("../src/server/ai_api.js");
+const SIG = require("../src/core/signals_core.js");
+const AIS = require("../src/server/ai_signals.js");
+/* ★ N207：上下文不可用时逐条登记判不了（不崩、不 skipCheck —— skipCheck 不计项数会让运行期棘轮误报） */
+const CTX0 = AI.ctxFor(DATA, {}), CTX_OK = !!(CTX0 && !CTX0.error && Array.isArray(CTX0.stocks) && CTX0.stocks.length);
+const CTX_NF = CTX_OK ? "" : "判不了：选股上下文不可用（缺 daily_bars / market_latest 等数据文件）⇒ 登记站点（★ N207）";
+const g = (cond, nf) => (nf ? true : cond);
+
+section("1. 量价齐升/资金背离（signals_core.qsOf 唯一实现）");
+{
+  chk("★ chg20>3 ∧ 主力>0 ∧ 当日涨>0 → up", SIG.qsOf(5, 1e8, 2) === "up");
+  chk("★ chg20>5 ∧ 主力<0 ∧ 当日跌<0 → div", SIG.qsOf(8, -1e8, -2) === "div");
+  chk("★ 不满足任何一支 / 缺值不猜 → null", SIG.qsOf(4, 1e8, -1) === null && SIG.qsOf(2, 1e8, 2) === null && SIG.qsOf(null, 1e8, 2) === null);
+}
+
+section("2. 标记载荷（/api/ai/signals）");
+{
+  const sp = AI.signalsPayload(DATA, {});
+  const SP_OK = !!(sp && sp.markers && !sp.error);
+  const SP_NF = SP_OK ? "" : "判不了：标记载荷不可用（" + ((sp && sp.error) || "缺 daily_bars / market_latest 等数据文件") + "）⇒ 登记站点（★ N207）";
+  chk("四个标记 + 量价两类 + 口径/新鲜度", g(SP_OK && sp.markers.lsTurn !== undefined && sp.markers.lsPool !== undefined && sp.markers.rightSide !== undefined && Array.isArray(sp.markers.qsUp) && Array.isArray(sp.markers.qsDiv) && !!sp.rule && !!sp.staleness, SP_NF), SP_NF);
+  chk("★ 标记行自带代码/名称（WorkBuddy 可按 code 关联 bulk）", g(SP_OK && [].concat(sp.markers.lsTurn, sp.markers.rightSide, sp.markers.qsUp, sp.markers.qsDiv).every(x => x.code && x.name), SP_NF), SP_NF);
+  chk("★ qsUp 与 bulk 的 qs=up 同数同码（两条路径同源同口径）", g(SP_OK && (function () {
+    const bq = (AI.bulkPayload(DATA, {}).rows || []).filter(r => r.qs === "up").map(r => r.code).sort().join(",");
+    return bq === sp.markers.qsUp.map(x => x.code).sort().join(",");
+  })(), SP_NF), SP_NF);
+}
+
+section("3. bulk 标记列 + 打包（自描述）");
+{
+  const bp = AI.bulkPayload(DATA, {});
+  const BP_OK = !!(bp && Array.isArray(bp.rows) && bp.rows.length);
+  const BP_NF = BP_OK ? "" : "判不了：全池载荷不可用 ⇒ 登记站点（★ N207）";
+  const row0 = (bp && bp.rows && bp.rows[0]) || {};
+  chk("bulk 行带 5 个标记键（chgPct/lsTurn/lsPool/rightSide/qs）", g(BP_OK && ["chgPct", "lsTurn", "lsPool", "rightSide", "qs"].every(k => k in row0), BP_NF), BP_NF);
+  chk("★ MARKER_COLUMNS 与 enrichBulkRows 的键一一对应", (AI.MARKER_COLUMNS || []).map(c => c.key).join(",") === "chgPct,lsTurn,lsPool,rightSide,qs");
+  chk("★ enrichBulkRows 缺 ctx 不崩（标记降级为空，不影响 bulk 本体）", AIS.enrichBulkRows({ snap: { stocks: {} }, bars: {} }, [{ code: "600000", chg20Pct: 5 }]).length === 1);
+  chk("★ bundle 也带 signals（离线单文件与 HTTP 同一份实现）", (function () { const b = AI.bundlePayload(DATA, { noBulk: true }); return !!(b.signals && b.signals.markers); })());
+}
+
+console.log("\n" + "=".repeat(56));
+if (fail === 0) console.log("✓ 通过 " + pass + " 项（全部通过）");
+else { console.log("✗ 失败 " + fail + " 项 / 通过 " + pass + " 项"); failures.forEach(f => console.log("   · " + f)); }
+process.exit(fail === 0 ? 0 : 1);

@@ -28,7 +28,8 @@ node src/server/ai_export.js --digest telecom       # → 直接打印某条链�
 | `GET /api/ai/picks?track=short\|mid&top=10` | 今日入选（逐条理由 + 前瞻验证 + 连榜） |
 | `GET /api/ai/stock?code=600519[&date=YYYY-MM-DD][&live=0\|1]` | 单股一站式：打分拆解 + 因子原值 + 环节 + 门槛 + 可成交性 + 筹码 + 事件 + 消息面 |
 | `GET /api/ai/factors` | 因子证据：IC 矩阵 / 四关 / **晋级(留出段)检验** / 证据台账 |
-| `GET /api/ai/bulk[?chain=telecom][&date=...]` | 全池紧凑表（792 只 × 23 列，**自描述列**；含可直接筛的 `overheated` 筹码过热标记），给 AI 自己筛选排序 |
+| `GET /api/ai/bulk[?chain=telecom][&date=...]` | 全池紧凑表（**自描述列**；含 `overheated` 筹码过热标记与 `lsTurn/lsPool/rightSide/qs` 四标记布尔列），给 AI 自己筛选排序 |
+| `GET /api/ai/signals` | 今日标记：🎯低位转折 / 🎯低位观察 / 🚀强势回踩 + 📈量价齐升 / ⚠️资金背离（含明细、预挂价、口径与新鲜度） |
 | `GET /api/ai/news` | 消息面并列层（读） |
 | `POST /api/ai/news` | 消息面并列层（写；`{"items":[...]}`） |
 | `GET /api/ai/bundle[?noBulk=1]` | 上面全部内容的单文件打包 |
@@ -137,7 +138,8 @@ node src/fetch/news_archive.js --force     # 手动补冻今天
 ## 6. 推荐的 AI 工作流
 
 1. `GET /api/ai/factors` → 先确认**哪些因子有证据**（`ledger.grade`、`promotion`：过训练段四关 ≠ 能在留出段赚钱）；
-2. `GET /api/ai/bulk` → 拿全池截面（分数 + 位置/量比/环节/筹码/资金标签 + `newsCount`），自己筛选候选；
+2. `GET /api/ai/bulk` → 拿全池截面（分数 + 位置/量比/环节/筹码/资金标签 + `newsCount` + `lsTurn/lsPool/rightSide/qs` 标记列），自己筛选候选；
+2b. `GET /api/ai/signals` → 四个标记的**当日明细名单**（低位转折/低位观察/强势回踩 + 量价齐升/资金背离），按 `code` 与 bulk 关联；
 3. 对候选逐个 `GET /api/ai/stock?code=...` → 看拆解、门槛、可成交性、筹码风险提示、事件；
 4. 用**你自己的消息面**（新闻/公告/政策/调研）做独立判断，把结论 `POST /api/ai/news` 记下来（可追溯）；
 5. 输出时**并列**呈现：量化分高的票 + 消息面验证/否证；**不要**把消息面折算成分数去改榜；

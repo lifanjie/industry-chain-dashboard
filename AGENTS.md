@@ -206,7 +206,7 @@
     （页面标记 + 它加载的脚本 + 它 `<link>` 的样式表；**唯一实现** —— `test_dashboard` 以前自己又写了一份
     `srcPlus`，本轮就因为那份没同步而红了 7 条）；**纯标记**断言用 `htmlMarkup`/`mobMarkup`
     —— 混用会误判负向断言与"内联 `on*` 计数"。
-- **源码分层（P5+P7，已完成）**：**154** 个运行模块在 `src/`，按职责分四层 ——
+- **源码分层（P5+P7，已完成）**：**155** 个运行模块在 `src/`，按职责分四层 ——
   `src/core/`（77：各 `*_core` + `quality`/`snapshot_health`/`badge_clock`（★ N311 的徽章数据日）/`futures_core` + **★ N332 的 `gate_candidates.js`**（闸门 / 买法的**预注册待裁决项**，无生产路径读它）+ **★ N333 的 `exec_eval.js`**（买法留出检验的**唯一实现**，两个成交审计工具共用）+ **2026-10-02 的三件**（`text_width`/`backtest_report`/`backtest_stats`：终端按宽度排版 · 信号体检报表 · 统计原语叶子）+ **2026-10-03 的三件**（★ `formulas_ext.js` 外部先验公式池 12 条 · ★ `cost_formulas.js` 风险预算公式 · ★ `combo_formulas.js` 组合权重公式；三件都表驱动、各自带 `selftest()`，判据见 `docs/选股公式借入可行性.md`）+ **Loop Engineering 二十二件**（`scripts/loop.js` 是唯一入口；
   含 N96 `loop_obs_facts`、N113 `loop_manual`、N114 `loop_health`、N116 `loop_health_cli`、N118 `loop_phase`、N122 `loop_diag_conds`、N126 `loop_git_parse`、N127 `loop_lock`、N131 `loop_diag_actions`、N140 `loop_picks_deps`（L4 深验的命中面）、N151 `loop_plan_facts`（"这一轮本来能做多少"的减法账）、N236 `loop_diag_rules`（**规则表**整块搬出，让判据/措辞的改动有行数空间）、N253 `loop_verify_l1`（L1 数据复验整块搬出 —— `loop_verify.js` 贴死长度棘轮 207+5；⚠ 名字**不带 `_data`**：那条"裸 require 数据文件"守卫按后缀判）、N269 `chain_run_log`（**收盘链**把"这一次跑了什么"落盘，给环路读 —— 此前链的 SKIP/error 只打到服务端 stdout，环路**看不到**）—— `loop_diag`/`loop_act`/`loop_observe`/`loop_core` 也是热点文件，加行会被长度棘轮判违例）
   + **从 `picks_core` 拆出的 25 个**）· `src/fetch/`（23：各 `*_fetch` + 期货日线归档 + character/news/cross/sentiment 存档 + ★ N376 的 `news_feed.js` + ★ `ashare_quote.js` 付费行情批量 + ★ `ashare_pe.js` 补 PE(TTM)）·

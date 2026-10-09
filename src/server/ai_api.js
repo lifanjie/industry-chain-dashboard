@@ -22,6 +22,7 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
 const fs = require("fs");
 const path = require("path");
 const PC = require("../core/picks_core.js");
+const AISig = require("./ai_signals.js");
 
 const API_VERSION = "ai-api-v1";
 const NEWS_NAME = "ai_news.json";
@@ -385,10 +386,11 @@ function bulkPayload(dir, opts) {
     });
   });
   rows.sort((a, b) => (b.score - a.score) || String(a.code).localeCompare(String(b.code)));
+  AISig.enrichBulkRows(ctx, rows);
   return {
     apiVersion: API_VERSION, dataAsOf: dateOf(ctx, dayIdx),
     mode: MB.mode, modeNote: MB.note,
-    count: rows.length, columns: BULK_COLUMNS, rows: rows,
+    count: rows.length, columns: BULK_COLUMNS.concat(AISig.MARKER_COLUMNS), rows: rows,
     note: "这是**原始材料**：分数是按 picks-v2 记分卡算的截面值，可以直接筛选/排序，但请把 score 与「证据等级」分开看" +
       "（因子是否已证明有超额，见 /api/ai/factors 的 ledger 与 promotion）",
     caveats: [ctx.cyqWarn || null].filter(Boolean)
@@ -411,6 +413,7 @@ function indexPayload(dir, opts) {
       { path: "/api/ai/factors", desc: "因子证据：IC 矩阵 / 四关 / 晋级(留出)检验 / 证据台账" },
       { path: "/api/ai/bulk[?chain=xxx]", desc: "全池紧凑表（自描述列），给 AI 自己筛选排序" },
       { path: "/api/ai/news", desc: "消息面并列层（GET 读 / POST 写；**不进记分卡**）" },
+      { path: "/api/ai/signals", desc: "今日标记：🎯低位转折 / 🎯低位观察 / 🚀强势回踩 / 📈量价齐升 / ⚠️资金背离（含明细与口径）" },
       { path: "/api/ai/bundle", desc: "上面所有内容的单文件打包（离线给 AI 读也一样）" }
     ],
     data: {
@@ -529,7 +532,7 @@ function bundlePayload(dir, opts) {
       mid: picksPayload(dir, Object.assign({}, o, { track: "mid", top: o.top || 20 })) },
     factors: factorsPayload(dir, o),
     bulk: o.noBulk ? null : bulkPayload(dir, o),
-    news: newsPayload(dir),
+    news: newsPayload(dir), signals: AISig.signalsPayload(dir, o),
     usage: [
       "这个文件就是 /api/ai/* 的全部内容（同一份实现）——离线场景直接读它即可，无需起服务、无需登录",
       "体积：bulk 是 792 只 × 22 列（约 200-300KB）；不需要就加 --no-bulk",
@@ -542,5 +545,6 @@ module.exports = {
   API_VERSION, NEWS_NAME, NEWS_KINDS,
   ctxFor, ctxInfo, dateOf, resolveDay, formulaPayload, stockPayload, picksPayload, factorsPayload,
   bulkPayload, indexPayload, addNews, newsPayload, loadNews, bundlePayload, newsOverlayPath, BULK_COLUMNS,
-  snapFreshness
+  snapFreshness,
+  signalsPayload: AISig.signalsPayload, MARKER_COLUMNS: AISig.MARKER_COLUMNS, enrichBulkRows: AISig.enrichBulkRows
 };

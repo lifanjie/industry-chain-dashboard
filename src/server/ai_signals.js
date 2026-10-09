@@ -1,0 +1,86 @@
+"use strict";
+/* =============================================================================
+ * ai_signals.js —— 把「今日标记」暴露成只读 JSON（`/api/ai/signals` 与 `bulk` 的标记列共用）
+ *
+ * 四个标记各走**唯一实现**，本模块**不重算任何判定**：
+ *   · 低位转折 / 低位观察 / 右侧回踩（强势回踩）→ `leftside_core.compute(ctx)`（唯一实现，N317 口径）
+ *   · 量价齐升 / 资金背离 → `signals_core.qsOf`（唯一实现；render_table/mobile_app 徽章同调它）
+ * 为什么独立成文件：`ai_api.js` 贴死长度棘轮（547 行），标记逻辑放这里，ai_api 只留一行转发。
+ * ==========================================================================*/
+const PC = require("../core/picks_core.js");
+let LS = null, SG = null;
+const leftside = () => (LS || (LS = require("../core/leftside_core.js")));
+const signals = () => (SG || (SG = require("../core/signals_core.js")));
+
+/* 追加到 ai_api.BULK_COLUMNS 之后的标记列（自描述，WorkBuddy 不需要猜列含义） */
+const MARKER_COLUMNS = [
+  { key: "chgPct", desc: "当日涨跌 %（量价齐升的第三个输入，来自快照）" },
+  { key: "lsTurn", desc: "🎯低位转折（唯一实现 signals_core.lsTurn；非买入信号，只作预告）" },
+  { key: "lsPool", desc: "🎯低位观察（唯一实现 signals_core.lsPool；超集、非精选名单）" },
+  { key: "rightSide", desc: "🚀强势回踩（唯一实现 leftside_core.rightSide；预挂限价锚 MA10）" },
+  { key: "qs", desc: "📈量价齐升=up / ⚠️资金背离=div / null（唯一实现 signals_core.qsOf）" }
+];
+
+function setOf(arr) { const s = {}; (arr || []).forEach(x => { if (x) s[x.code || x] = 1; }); return s; }
+
+/* chg20 = (今收/20日前收 − 1)×100 —— 与 scoreAt 的 chg20（`price = c[n−1]`）、前端 `trendInds` 三者同一公式 */
+function chg20Of(ctx, code) {
+  const b = ctx.bars[code];
+  if (!b || !Array.isArray(b.c) || b.c.length < 21) return null;
+  const c = b.c, n = c.length;
+  return (c[n - 1] > 0 && c[n - 21] > 0) ? (c[n - 1] / c[n - 21] - 1) * 100 : null;
+}
+
+/* 给 bulk 的每一行就地补标记（调用方已含 code / chg20Pct；这里再补 chgPct / lsTurn / lsPool / rightSide / qs） */
+function enrichBulkRows(ctx, rows) {
+  let L = null;
+  try { L = leftside().compute(ctx); } catch (e) { L = null; }
+  const turn = setOf(L && L.turns), pool = setOf(L && L.pool), right = setOf(L && L.rightSide);
+  const snap = (ctx.snap && ctx.snap.stocks) || {};
+  rows.forEach(r => {
+    const s = snap[r.code] || {};
+    r.chgPct = s.chg == null ? null : s.chg;
+    r.lsTurn = !!turn[r.code];
+    r.lsPool = !!pool[r.code];
+    r.rightSide = !!right[r.code];
+    /* chg20 用记分卡口径（= bulk 的 chg20Pct）；mainFlow 用快照原值（元，与前端 d.f62 同源） */
+    r.qs = signals().qsOf(r.chg20Pct, s.mainFlow == null ? null : s.mainFlow, r.chgPct);
+  });
+  return rows;
+}
+
+/* /api/ai/signals 载荷：四个标记的明细名单 + 口径/新鲜度/状态闸门 */
+function signalsPayload(dir, opts) {
+  const o = opts || {};
+  const ctx = o.ctx || PC.buildCtx(dir, o);
+  if (ctx.error) return { error: ctx.error };
+  let L = null;
+  try { L = leftside().compute(ctx); } catch (e) { return { error: "左侧清单计算失败：" + e.message }; }
+  if (L.error) return { error: L.error };
+  const snap = (ctx.snap && ctx.snap.stocks) || {};
+  const qsUp = [], qsDiv = [];
+  (ctx.stocks || []).forEach(st => {
+    const s = snap[st.code];
+    const chg20 = chg20Of(ctx, st.code);
+    const q = signals().qsOf(chg20, s ? s.mainFlow : null, s ? s.chg : null);
+    const row = { code: st.code, name: st.name, seg: st.seg || null,
+      chg20Pct: chg20,
+      mainFlowYi: (s && s.mainFlow != null) ? +(s.mainFlow / 1e8).toFixed(2) : null,
+      chgPct: s ? s.chg : null };
+    if (q === "up") qsUp.push(row);
+    else if (q === "div") qsDiv.push(row);
+  });
+  return {
+    dataAsOf: L.asOf || (ctx.meta && ctx.meta.last) || null,
+    mode: "live",
+    modeNote: "标记是「当日」实盘口径（收盘后/盘中同一份计算）；不支持回放历史日 —— 历史看 bulk?date= 或 picks 的 verify",
+    markers: {
+      lsTurn: L.turns, lsPool: L.pool, rightSide: L.rightSide, rightSelect: L.rightSelect,
+      qsUp: qsUp, qsDiv: qsDiv
+    },
+    counts: L.counts, staleness: L.staleness, rule: L.rule,
+    stateGates: L.stateGates, disclaimer: L.disclaimer
+  };
+}
+
+module.exports = { MARKER_COLUMNS, enrichBulkRows, signalsPayload, chg20Of };

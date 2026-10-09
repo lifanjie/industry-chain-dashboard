@@ -405,11 +405,7 @@ function buildRows() {
       if (ytd < 0 && tr.chg20 > 2) diver = "rev";
       else if (ytd > 5 && tr.chg20 < 0) diver = "weak";
     }
-    let qs = null;
-    if (tr.chg20 != null && d.f62 != null && d.f3 != null) {
-      if (tr.chg20 > 3 && d.f62 > 0 && d.f3 > 0) qs = "up";
-      else if (tr.chg20 > 5 && d.f62 < 0 && d.f3 < 0) qs = "div";
-    }
+    const qs = (typeof Signals !== "undefined" && Signals.qsOf) ? Signals.qsOf(tr.chg20, d.f62, d.f3) : null;
     /* 筹码（cyq_view.js 懒加载 cyq_data.js；未加载/未生成时为 null，卡片不显示这一项） */
     const cq = (typeof cyqOf === "function") ? cyqOf(st.code) : null;
     /* 股性主口径（K 线版 s，无则退回历史快照版 hs），供「股性 ↓/↑」排序用 */

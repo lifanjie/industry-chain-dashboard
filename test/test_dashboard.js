@@ -422,13 +422,13 @@ const positions = [];
 const curPreset = () => PRESETS[state.preset];
 const visibleStocks = () => curPreset().stocks.filter(s => watch.includes(s.code));
 const srcBR = ["trendInds", "buildRows", "riskGrade", "riskScore"].map(grab).join("\n");
-/* ★ 2026-09-26：排序实现现在住在 public/js/sort_registry.js（唯一定义），
- *   buildRows 依赖它 ⇒ 注入沙箱时也要把它一起带进去（页面里是 <script> 全局）。 */
+/* ★ 2026-09-26：排序实现住在 sort_registry.js、量价信号判定住在 signals_core.qsOf（都唯一定义），
+ *   buildRows 依赖它们 ⇒ 注入沙箱时也要一起带进去（页面里是 <script> 全局；qsOf 用内联 require 注入，不另起一行贴长度棘轮）。 */
 const SortReg = require(path.join(DIR, "public", "js", "sort_registry.js"));
 /* 信号筛选桩：默认放行（信号引擎自身在 8g 单独测） */
 const sigPassStub = () => true;
-const br = new Function("PRESETS", "FIN", "QUAL", "state", "watch", "fmt", "esc", "cls", "allStocks", "curPreset", "visibleStocks", "positions", "sigPass", "SortReg",
-  srcBR + "; return { buildRows, trendInds }; ")(PRESETS, FIN, QUAL, state, watch, fmt, esc, cls, allStocks, curPreset, visibleStocks, positions, sigPassStub, SortReg);
+const br = new Function("PRESETS", "FIN", "QUAL", "state", "watch", "fmt", "esc", "cls", "allStocks", "curPreset", "visibleStocks", "positions", "sigPass", "SortReg", "Signals",
+  srcBR + "; return { buildRows, trendInds }; ")(PRESETS, FIN, QUAL, state, watch, fmt, esc, cls, allStocks, curPreset, visibleStocks, positions, sigPassStub, SortReg, require(path.join(DIR, "src", "core", "signals_core.js")));
 let rows = br.buildRows();
 chk("行数 = 自选数", rows.length === watch.length, rows.length + " 行");
 /* ★ 分组标题行的判据（2026-09-26 修掉的真缺陷）：只有"每个板块名只占一段连续区间"才画标题行。
@@ -489,8 +489,8 @@ chk("量价信号取值合法", rows.filter(r => r.qs).every(r => ["up", "div"].
 /* ================= 4. 缺数据容错 ================= */
 section("4. 缺数据容错（停牌/无快照）");
 const stEmpty = Object.assign({}, state, { map: {}, spark: {} });
-const brEmpty = new Function("PRESETS", "FIN", "QUAL", "state", "watch", "fmt", "esc", "cls", "allStocks", "curPreset", "visibleStocks", "positions", "sigPass", "SortReg",
-  srcBR + "; return { buildRows }; ")(PRESETS, FIN, QUAL, stEmpty, watch, fmt, esc, cls, allStocks, curPreset, visibleStocks, positions, sigPassStub, SortReg);
+const brEmpty = new Function("PRESETS", "FIN", "QUAL", "state", "watch", "fmt", "esc", "cls", "allStocks", "curPreset", "visibleStocks", "positions", "sigPass", "SortReg", "Signals",
+  srcBR + "; return { buildRows }; ")(PRESETS, FIN, QUAL, stEmpty, watch, fmt, esc, cls, allStocks, curPreset, visibleStocks, positions, sigPassStub, SortReg, require(path.join(DIR, "src", "core", "signals_core.js")));
 let noThrow = true, msg = "";
 try { ["seg", "chgD", "flowD", "riskD", "peA", "ytdA", "chg60D"].forEach(k => { stEmpty.sort = k; brEmpty.buildRows(); }); }
 catch (e) { noThrow = false; msg = e.message; }
