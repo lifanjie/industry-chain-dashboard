@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-09T06:43:12",
-  "reason": "2026-10-09：test_table_align 26→28 项（§⑩ 市场号实测碑）+ roadmap 第十二轮更正上一轮结论",
+  "updatedAt": "2026-10-09T06:53:28",
+  "reason": "2026-10-09 壳 v140→v141：dashboard_app 注释级改动 + 主动回退一行为；roadmap 第十四轮",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v140",
-    "digest": "bdda7957d619",
+    "cache": "dsh-shell-v141",
+    "digest": "16f9c97382fa",
     "count": 50,
     "unresolved": [
       "m"
@@ -39,7 +39,7 @@
       "auth_app.js": "7d637fa1ec6d",
       "mobile_app.js": "3ce74b20a4ed",
       "mobile_boot.js": "ccbac203999e",
-      "dashboard_app.js": "4789f0feb307",
+      "dashboard_app.js": "faf5b5bd6e0c",
       "push_view.js": "36496d870034",
       "dashboard_boot.js": "664f4de7a9b9",
       "event_delegate.js": "f4424ad95adf",

@@ -1,14 +1,11 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v140";   /* ★ 2026-10-09（v140）**段筛选跨链失效导致表格整片空白**：`applyUI()` 从
-  *   `dsh_ui_<链>` 恢复 `state.filter` 时**不校验该段在当前链里是否合法** ⇒ 实测真数据根：`storage` 链的
-  *   持久化里带着 `filter:"AI应用/云软件"`（那是 `ai` 链的环节）⇒ `buildRows()` 过滤后 0 行、**表格整个空白**，
-  *   而空表文案还写"无匹配标的（可在自选编辑中添加）"（误导：自选里明明有 57 只）。
-  *   修法：判据抽成 `ui_core.js` 的 `filterOK`（唯一实现），不合法一律退回"全部"。
-  *   回归锁：`test/test_table_align.js` §⑨（判据四组输入 + `applyUI` 真的调用它）。
-  *   上一版 v139 = **每日批次链的自选跨天重置**：`monitor` 这类链内容每天全换，而自选按代码存在 localStorage
-  *   ⇒ 第二天 `watch ∩ 今日内容` 几乎为空。修法：链上盖 `builtAt`，当日沿用、跨天重置为当日默认。
+const CACHE = "dsh-shell-v141";   /* ★ 2026-10-09（v141）只有注释微调 + 一处**主动回退**（净 −1 行）：
+  *   我曾给 `loadWatch` 加"无存档时落一次盘"，但（a）它依据的缺陷前提被**证伪**（`LS` 是 `dsh:<用户名>:` 命名空间包装，
+  *   我查错了键前缀），（b）保存的默认值恒等于重算的默认值 ⇒ **收益论证不成立** ⇒ 按"不提交无法论证的改动"回退。
+  *   上一版 v140 = **段筛选跨链失效导致表格整片空白**：`applyUI()` 从 `dsh_ui_<链>` 恢复 `state.filter` 时
+  *   不校验该段在当前链里是否合法 ⇒ `storage` 链带着 `ai` 链的段 ⇒ `buildRows()` 0 行。修法：`filterOK` 退回"全部"。
   *   不升版本 = 老客户端继续用旧壳里的旧列序/旧比较器/旧健康面（改了也不生效）。
   *   上一版 v132：手机页 ReferenceError 修复 —— `mobile_app.js` 直接调了
   *   `ui_core.js` 的 `volRatioOf`，而手机页**不加载 `ui_core.js`**（它自带 `fmt`/`cls`/`esc` 那套）⇒ 那个名字未定义，

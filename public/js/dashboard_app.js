@@ -360,10 +360,8 @@ function loadWatch(){
     if (!v && state.preset === "storage") { v = LS.getItem("dsh_watch"); if (v) LS.setItem(key, v); }
     if (v) {
       const a = JSON.parse(v);
-      /* ★ 2026-10-09（每日批次链）：`monitor`（龙虎榜 · 涨停板）这类链**内容每天全换**，
-       *   而自选按代码存在 localStorage、只剔"池里没有的"⇒ 第二天 `watch ∩ 今日内容` 几乎为空、
-       *   表格只剩交集甚至空白（用户得手点「全部加入」）。⇒ 当日构建（`builtAt` == 本机今天）才沿用自选，
-       *   跨天则**重置为当日默认**（`def:true` 那批就是今天该看的内容）。 */
+      /* ★ 2026-10-09（每日批次链）：`monitor` 这类链**内容每天全换**，自选按代码存 ⇒ 第二天交集几乎为空。
+       *   当日构建（`builtAt` == 本机今天）才沿用自选、跨天重置为当日默认。 */
       const today = (() => { const d = new Date(); return d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0"); })();
       const daily = !!curPreset().builtAt && curPreset().builtAt !== today;
       if (Array.isArray(a) && a.length && !daily) {
@@ -372,7 +370,8 @@ function loadWatch(){
       }
     }
   } catch(e){}
-  return PRESETS[state.preset].stocks.filter(s => s.def).map(s => s.code);
+  const defs = PRESETS[state.preset].stocks.filter(s => s.def).map(s => s.code);
+  return defs;
 }
 function saveWatch(){ try { LS.setItem("dsh_watch_" + state.preset, JSON.stringify(watch)); } catch(e){} syncPush("watch"); }
 /* 交易权限切换（科创板/北证）：改 perm → 持久化 → 重过滤股票池 → 重载自选（剔除不再可见的） → 重绘 + 同步 */
