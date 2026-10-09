@@ -42,12 +42,25 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
 
 (async () => {
   if (!CHROME) { console.error("找不到 Chrome/Edge（可用 CHROME_PATH 指定）"); process.exit(2); }
-  /* 登录换会话（与两个套件同一做法） */
-  const body = JSON.stringify({ name: "admin", pass: "admin123" });
-  const lg = await postJSON({ host: "127.0.0.1", port: PORT, path: "/api/auth/login", method: "POST",
-    headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) } }, body).catch(() => ({ code: 0 }));
-  if (lg.code !== 200) { console.error("登录失败 " + lg.code + "（服务在 " + PORT + " 上吗？）"); process.exit(2); }
-  const cookie = ((lg.headers["set-cookie"] || [])[0] || "").split(";")[0];
+  /* ★ 2026-10-09：**优先复用已有会话，不再每次探针都新登录一条**。实测反复跑本探针把 `data/sessions.json`
+   *   顶到每账号上限 20 条（其中 **18 条 UA 为空** = 全是探针、只有 2 条是真浏览器），而到上限就踢**最久未用**的
+   *   （`auth_sessions.js` 的 MAX_SESSIONS）⇒ 探针跑得越勤，真人越容易被挤掉线。跟环路的 `--health-session=auto`
+   *   同一口径：读同一个数据根的会话表、取未过期且最近用过的那条。`DSH_PROBE_LOGIN=1` 走登录（验登录链路用）。 */
+  let cookie = null;
+  if (process.env.DSH_PROBE_LOGIN !== "1") {
+    try {
+      const S = JSON.parse(fs.readFileSync(path.join(DIR, "data", "sessions.json"), "utf8")).sessions || {};
+      const best = Object.keys(S).filter(k => S[k] && (S[k].exp == null || S[k].exp > Date.now())).sort((a, b) => (S[b].seen || 0) - (S[a].seen || 0))[0];
+      if (best) { cookie = "dsh_sid=" + best; console.log("复用已有会话（" + (S[best].name || "?") + "）—— 不为观测新登录一条"); }
+    } catch (e) { /* 读不到就退回登录 */ }
+  }
+  if (!cookie) {
+    const body = JSON.stringify({ name: "admin", pass: "admin123" });
+    const lg = await postJSON({ host: "127.0.0.1", port: PORT, path: "/api/auth/login", method: "POST",
+      headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) } }, body).catch(() => ({ code: 0 }));
+    if (lg.code !== 200) { console.error("登录失败 " + lg.code + "（服务在 " + PORT + " 上吗？）"); process.exit(2); }
+    cookie = ((lg.headers["set-cookie"] || [])[0] || "").split(";")[0];
+  }
 
   const chrome = spawn(CHROME, ["--headless", "--disable-gpu", "--no-sandbox", "--remote-debugging-port=" + CDP_PORT,
     "--user-data-dir=" + path.join(os.tmpdir(), "dsh-probe-" + process.pid), "about:blank"], { stdio: "ignore" });

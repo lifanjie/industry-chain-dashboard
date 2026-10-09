@@ -404,6 +404,11 @@ const rm = p => { try { fs.rmSync(p, { recursive: true, force: true }); } catch 
       if (SCH2.dueSnapshot(now, { inWindow: gate, closedDay: () => false, lastPostCloseDay: null, lastAuctionDay: null })) lunchSlots++;
     }
     chk("★ 端到端：午休的 17 个槽位里 `dueSnapshot` **一个都不排**（修前 17/17 都排）", lunchSlots === 0, "排了 " + lunchSlots + " 个");
+    /* ★ 2026-10-09：`page_probe` 不许每次探针都新登录一条（实测把 sessions.json 顶到每账号上限 20、踢掉真人）；
+     *   环路既定做法是 `--health-session=auto`（观测不重新登录），探针要同口径。 */
+    const PS = fs.readFileSync(path.join(ROOT, "test", "page_probe.js"), "utf8");
+    chk("★ `page_probe` 复用已有会话 + 留 `DSH_PROBE_LOGIN=1` 退回登录的开关",
+      /sessions\.json/.test(PS) && /DSH_PROBE_LOGIN/.test(PS) && /复用已有会话/.test(PS), "接线在");
   }
 
   /* ========== 12. ★ §5b 那个缺口的守卫：盘中重算出来的名单**必须有消费者**（2026-10-06 第三轮）==========
