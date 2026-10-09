@@ -215,14 +215,17 @@ function cellHtml(r, k) {
    * 本机代理 /api/ulist 的第二级兜底其实也带了 f62/f184（东财代理），却被标成 source=tencent，
    * 结果整列主力净流入显示"—"，而排序/预警仍在用这些值 —— 页面自相矛盾（审计发现）。 */
   const c = cls(r.chg), cf = cls(r.mainFlow), em = state.source === "eastmoney" || r.mainFlow != null;
-  /* ★ 口径标记：这一行的资金流是不是**非东财**口径（与东财不可比）。三态：
-   *   `sina`（新浪 netamount，尺度约 1.6 倍）· `ashareapi`（付费 main_net，差约 2%）· 缺失即东财。 */
+  /* ★ 口径标记：这一行的资金流是哪来的（**四态**）：`sina`（新浪 netamount，尺度约 1.6 倍）·
+   *   `ashareapi`（付费 main_net，差约 2%）· **无数据**（mainFlow 为空 —— 不编口径）· 其余即东财 f62。 */
   const sinaFlow = r.flowSrc === "sina", paidFlow = r.flowSrc === "ashareapi";
-  const flowTip = "主力净流入（亿元）" + (sinaFlow
-    ? "　⚠ 本行来自**新浪**口径（腾讯降级路径），与东财口径不可比：同日 |主力占比| 中位 8.34% vs 5.23%"
-    : paidFlow
-      ? "　⚠ 本行来自**付费 A股数据 API**（新浪未覆盖、由付费源补），与东财口径差约 2%（实测 sh600667）"
-      : "　口径：东方财富 f62");
+  const noFlow = r.mainFlow == null;   /* ★ 2026-10-09 补第四态：原先"缺失即东财" ⇒ 空值也会宣称"口径：东方财富 f62" */
+  const flowTip = "主力净流入（亿元）" + (noFlow
+    ? "　⚠ **本行没有资金流数据**（该票在降级/限流窗口里没抓到）—— 显示 — 是缺数据，不是 0"
+    : sinaFlow
+      ? "　⚠ 本行来自**新浪**口径（腾讯降级路径），与东财口径不可比：同日 |主力占比| 中位 8.34% vs 5.23%"
+      : paidFlow
+        ? "　⚠ 本行来自**付费 A股数据 API**（新浪未覆盖、由付费源补），与东财口径差约 2%（实测 sh600667）"
+        : "　口径：东方财富 f62");
   switch (k) {
     case "name": return `<td>${riskBadge(r.st.code)}${eventBadges(r.st.code)}${chainBadge(r.st.code)}${picksBadgeHtml(r.st.code)}${sideBadgeHtml(r.st.code)}${sigTagHtml(r.st.code)}<span class="name" title="${esc((r.st.note || "") + chainTip(r.st.code))}" data-act="actOpenQuote" data-arg="[&quot;${r.st.code}&quot;,&quot;@event&quot;]">${esc(r.st.name)}</span>${r.diver === "rev" ? '<span class="dbadge drev" title="YTD 为负但 20 日涨幅转正：底部反转信号">🔄反转</span>' : ""}${r.diver === "weak" ? '<span class="dbadge dweak" title="YTD 仍正但 20 日涨幅转负：高位转弱信号">⚠️转弱</span>' : ""}${r.qs === "up" ? '<span class="dbadge drev" title="20日涨幅>3% 且当日上涨 且主力净流入>0：量价齐升">📈量价齐升</span>' : ""}${r.qs === "div" ? '<span class="dbadge dweak" title="20日涨幅>5% 但当日下跌且主力净流出：资金背离，警惕趋势转折">⚠️资金背离</span>' : ""}<span class="code">${r.st.code}</span></td>`;
     case "price": return `<td class="${c}">${fmt(r.price)}</td>`;

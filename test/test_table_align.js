@@ -204,5 +204,28 @@ console.log("\n===== ⑥ 「当天存档会被自动快照滚动覆盖」这条�
     "LATE " + LATE.LATE_START + "–" + LATE.LATE_END + " · KEYS=" + (LATE.KEYS || []).join(","));
 }
 
+console.log("\n===== ⑦ 主力净流入 tooltip 的**第四态**（无数据不许说成东财口径）=====");
+{
+  /* 真缺陷（2026-10-09）：`render_table.js` 的口径标记原先只有三态（sina / ashareapi / 缺失即东财），
+   *   而那一行**根本没有资金流**（`mainFlow == null`，实测池里 28 只是降级期没抓到）时，
+   *   tooltip 照样写"口径：东方财富 f62"，格子里却是 `—` ⇒ **把"没数据"说成"有数据"**。
+   * 判据：把真源码那几行抽出来跑三组输入 —— ①无数据 必须**明说缺数据**且**不许**出现"东方财富"；
+   *      ②sina 口径 必须带"不可比"；③正常行 才说"口径：东方财富 f62"。 */
+  const rt = fs.readFileSync(path.join(ROOT, "public", "js", "render_table.js"), "utf8");
+  const seg = (rt.match(/const sinaFlow = [\s\S]*?:\s*"　口径：东方财富 f62"\);/) || [""])[0];
+  const vm3 = require("vm");
+  const b3 = {}; vm3.createContext(b3);
+  vm3.runInContext("this.tip = function(r){ " + seg + " return flowTip; };", b3);
+  const none = b3.tip({ mainFlow: null, flowSrc: null });
+  const sina = b3.tip({ mainFlow: -1, flowSrc: "sina" });
+  const em = b3.tip({ mainFlow: -1, flowSrc: null });
+  chk("★ 能**从真源码里**抽到 `flowTip` 那几行（抽不到 ⇒ 下面三条就是空转，必须红）",
+    seg.length > 120 && /flowTip/.test(seg), seg ? "抽出 " + seg.length + " 字符" : "**没抽到**");
+  chk("★ 无资金流时 tooltip **明说缺数据**、且**不许**宣称「东方财富」（把「没数据」说成「有数据」就是这条要防的）",
+    /没有资金流数据/.test(none) && !/东方财富/.test(none), JSON.stringify(none.slice(0, 70)));
+  chk("★ 反向（守卫不许空转）：sina 口径仍带「不可比」、正常行才说「口径：东方财富 f62」",
+    /不可比/.test(sina) && /东方财富 f62/.test(em), JSON.stringify(em.slice(0, 40)));
+}
+
 console.log("\n" + (fail ? "✗ " : "✓ ") + pass + " 项通过" + (fail ? "，" + fail + " 项失败" : ""));
 process.exit(fail ? 1 : 0);

@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-09T06:19:15",
-  "reason": "2026-10-09：test_table_align 17→18 项（§⑤ 改成从真源码抽解析）+ roadmap 第八轮",
+  "updatedAt": "2026-10-09T06:24:50",
+  "reason": "2026-10-09：test_table_align 18→21 项（§⑦ tooltip 第四态）+ roadmap 第九轮",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v137",
-    "digest": "eeeeef578cb9",
+    "cache": "dsh-shell-v138",
+    "digest": "163d58d0895c",
     "count": 50,
     "unresolved": [
       "m"
@@ -53,7 +53,7 @@
       "cyq_view.js": "62112acf0a13",
       "positions.js": "46c10b8f2de5",
       "signals_view.js": "4b3fa11d6acc",
-      "render_table.js": "5eaa5eaf78e8",
+      "render_table.js": "2913e0f3319a",
       "picks_view.js": "f875e0d3078b",
       "futures_core.js": "c144238dddc7",
       "futures_view.js": "06a0d53a41ca",
@@ -277,7 +277,7 @@
       "test_snapshot_paid.js": 38,
       "test_snapshot_prev_read.js": 7,
       "test_split_modules.js": 38,
-      "test_table_align.js": 18,
+      "test_table_align.js": 21,
       "test_ulist_fallback.js": 40,
       "test_ulist_paid.js": 51,
       "test_us_data.js": 37,
