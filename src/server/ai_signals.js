@@ -19,7 +19,12 @@ const MARKER_COLUMNS = [
   { key: "lsTurn", desc: "🎯低位转折（唯一实现 signals_core.lsTurn；非买入信号，只作预告）" },
   { key: "lsPool", desc: "🎯低位观察（唯一实现 signals_core.lsPool；超集、非精选名单）" },
   { key: "rightSide", desc: "🚀强势回踩（唯一实现 leftside_core.rightSide；预挂限价锚 MA10）" },
-  { key: "qs", desc: "📈量价齐升=up / ⚠️资金背离=div / null（唯一实现 signals_core.qsOf）" }
+  { key: "qs", desc: "📈量价齐升=up / ⚠️资金背离=div / null（唯一实现 signals_core.qsOf）" },
+  { key: "flowIn", desc: "💰连续净流入（signals_core.flowIn：连续 ≥3 日主力净流入且日均 ≥0.2 亿）" },
+  { key: "flowOut", desc: "💸连续净流出（signals_core.flowOut：反向）" },
+  { key: "volBreak", desc: "📊放量新高（signals_core.volBreak：当日量 ≥ 前 20 日均量 ×1.8 且收盘创 20 日新高）" },
+  { key: "heat", desc: "🔥股性升温（signals_core.heat：30 日活跃度进前 15% 而 60 日未进前 40%）" },
+  { key: "qMom", desc: "💎质量动量（signals_core.qMom：质量 A/B + 20 日转正 + 主力净流入）" }
 ];
 
 function setOf(arr) { const s = {}; (arr || []).forEach(x => { if (x) s[x.code || x] = 1; }); return s; }
@@ -58,11 +63,16 @@ function signalIndex(ctx, L, dir) {
   });
 }
 
-/* 给 bulk 的每一行就地补标记（调用方已含 code / chg20Pct；这里再补 chgPct / lsTurn / lsPool / rightSide / qs） */
-function enrichBulkRows(ctx, rows) {
+/* 给 bulk 的每一行就地补标记（调用方已含 code / chg20Pct；这里再补 4 个侧别标记 + 5 类信号布尔） */
+function enrichBulkRows(ctx, rows, dir) {
   let L = null;
   try { L = leftside().compute(ctx); } catch (e) { L = null; }
+  let sig = null;
+  try { sig = signalIndex(ctx, L, dir); } catch (e) { sig = null; }
   const turn = setOf(L && L.turns), pool = setOf(L && L.pool), right = setOf(L && L.rightSide);
+  const byType = (sig && sig.byType) || {};
+  const sigSet = k => setOf((byType[k] || {}).items);
+  const flowIn = sigSet("flowIn"), flowOut = sigSet("flowOut"), volBreak = sigSet("volBreak"), heat = sigSet("heat"), qMom = sigSet("qMom");
   const snap = (ctx.snap && ctx.snap.stocks) || {};
   rows.forEach(r => {
     const s = snap[r.code] || {};
@@ -70,6 +80,11 @@ function enrichBulkRows(ctx, rows) {
     r.lsTurn = !!turn[r.code];
     r.lsPool = !!pool[r.code];
     r.rightSide = !!right[r.code];
+    r.flowIn = !!flowIn[r.code];
+    r.flowOut = !!flowOut[r.code];
+    r.volBreak = !!volBreak[r.code];
+    r.heat = !!heat[r.code];
+    r.qMom = !!qMom[r.code];
     /* chg20 用记分卡口径（= bulk 的 chg20Pct）；mainFlow 用快照原值（元，与前端 d.f62 同源） */
     r.qs = signals().qsOf(r.chg20Pct, s.mainFlow == null ? null : s.mainFlow, r.chgPct);
   });

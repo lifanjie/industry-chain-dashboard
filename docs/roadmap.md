@@ -1470,3 +1470,12 @@ if (!cfg.ignoreCooldown && emBackoff.cooling()) { …; return out; }   // count=
 判据：`node test/test_ai_signals.js` **13 项 ✓**（新增 3 条：7 类覆盖 = Signals.ORDER、每类自述 label/level、lsTurn/lsPool 与 markers 同数）。实测当日：flowIn 42 / volBreak 56 / qMom 111 / flowOut 146 / lsTurn 80 / lsPool 529 / heat 0（heat 今日真实无样本）。
 
 ---
+
+## 【功能】2026-10-09 · bulk 补 5 类信号布尔列，WorkBuddy 可按任一信号筛全池
+
+上一轮把 7 类信号族接进了 `/api/ai/signals`，但 bulk 只有 4 个侧别标记列，WorkBuddy 想按「连续净流入/放量新高/股性升温/质量动量」筛全池表还得先查 signals 再按 code 关联。本轮把 5 类信号（flowIn/flowOut/volBreak/heat/qMom）做成 bulk 布尔列：
+
+- bulk 23 → **33 列**（+ chgPct/lsTurn/lsPool/rightSide/qs/flowIn/flowOut/volBreak/heat/qMom）；`enrichBulkRows(ctx, rows, dir)` 内调同一份 `signalIndex`（evalAll 唯一实现），布尔与 `/api/ai/signals` 逐类同数。
+- 判据：`node test/test_ai_signals.js` **14 项 ✓**（新增「信号布尔列与 signals 载荷同数」逐类对拍）；`node test/test_ai.js` **89 项 ✓**（33 列 columns↔rows 键一致）。
+
+---

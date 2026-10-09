@@ -386,7 +386,7 @@ function bulkPayload(dir, opts) {
     });
   });
   rows.sort((a, b) => (b.score - a.score) || String(a.code).localeCompare(String(b.code)));
-  AISig.enrichBulkRows(ctx, rows);
+  AISig.enrichBulkRows(ctx, rows, dir);
   return {
     apiVersion: API_VERSION, dataAsOf: dateOf(ctx, dayIdx),
     mode: MB.mode, modeNote: MB.note,
