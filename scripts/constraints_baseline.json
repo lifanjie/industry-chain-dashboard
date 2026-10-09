@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-09T02:13:08",
-  "reason": "2026-10-09 成功即清『最近一次全失败』记录：test_dashboard 断言站点 548→549",
+  "updatedAt": "2026-10-09T02:35:30",
+  "reason": "2026-10-09 ws_size 实测漂移：工作树 1149→1167 文件、178→180 MB（正常 churn：data/ 逐日 + 探针）；test_dashboard 断言站点 549→550",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -228,7 +228,7 @@
       "test_constraints.js": 109,
       "test_coverage_ratio.js": 5,
       "test_cyq.js": 299,
-      "test_dashboard.js": 584,
+      "test_dashboard.js": 585,
       "test_dashboard_modules.js": 72,
       "test_data_state_counts.js": 14,
       "test_day_key.js": 6,

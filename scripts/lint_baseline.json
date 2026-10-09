@@ -1,7 +1,7 @@
 {
   "note": "scripts/lint.js 的基线（文件行数棘轮 + 前端内联 on* 棘轮；两者都只许变短）",
-  "updatedAt": "2026-10-09T01:55:06",
-  "reason": "2026-10-09 修两条**假阳性**（每个交易日盘中必然出现、会让环路回滚真代码）：N312 的『三时钟同解』只在日线已含当日时成立（盘中快照日 10-09 vs 日线末日 10-08 ⇒ 次日那支必然分叉，而同节 N316 正断言会分叉）；N358 比『同一规则两条管道』而面板 asOf 还停在昨天 ⇒ 两条管道读的是两天的数据（实测 11 只 vs 25 只）。两条都加前置条件 + 『判不了也登记』（项数不随数据态掉）。test/test_badge_clock.js 806→834；src/shared/trading_days.js 268→272（isTradingDay 与 dayStateOf 口径收敛到一处）",
+  "updatedAt": "2026-10-09T02:35:02",
+  "reason": "2026-10-09 真缺陷：/api/health 的 history[] 池子缺 coverage 时退回『今天的快照数』，而池子逐日增长（09-16 是 792、10-09 已 975）⇒ 792/792 全覆盖那天被 snapshot_health ⑥ 判成『覆盖不足』，健康面长期挂 3/19（实为 0/19）。server.js 1274→1278（pool = cov.pool || count + 说明）；test/test_dashboard.js 3191→3208（守卫：那句 pool 不许引用 out.snapshot）",
   "sizes": {
     "src/core/alerts_core.js": 262,
     "src/core/backtest_core.js": 373,
@@ -137,7 +137,7 @@
     "src/server/positions_store.js": 157,
     "src/server/push_core.js": 239,
     "src/server/snapshot.js": 92,
-    "src/server/snapshot_core.js": 612,
+    "src/server/snapshot_core.js": 617,
     "src/server/snapshot_paid.js": 180,
     "src/server/snapshot_prev_read.js": 54,
     "src/server/snapshot_schedule.js": 49,
@@ -172,7 +172,7 @@
     "test/test_constraints.js": 492,
     "test/test_coverage_ratio.js": 57,
     "test/test_cyq.js": 1314,
-    "test/test_dashboard.js": 3191,
+    "test/test_dashboard.js": 3208,
     "test/test_dashboard_modules.js": 408,
     "test/test_data_state_counts.js": 206,
     "test/test_day_key.js": 72,
@@ -251,7 +251,7 @@
     "public/js/signals_view.js": 538,
     "public/js/sort_registry.js": 197,
     "public/js/ui_core.js": 60,
-    "server.js": 1274
+    "server.js": 1278
   },
   "inlineOn": {
     "public/storage_dashboard.html": 0,

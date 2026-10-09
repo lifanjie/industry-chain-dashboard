@@ -942,7 +942,11 @@ function handleRequest(req, res) {
             const j = JSON.parse(fs.readFileSync(path.join(hdir, f), "utf8"));
             const cov = j.coverage || {};
             const count = j.count || Object.keys(j.stocks || {}).length;
-            const pool = cov.pool || (out.snapshot && out.snapshot.count) || count;
+            /* ★ 2026-10-09 真缺陷：池子**只能是当天自己的**。原写法在缺 `coverage` 时退回**今天的快照数**，
+             *   而池子逐日增长（09-16/17/18 是 792、09-30 是 929、10-09 已 975）⇒ 792 < 975×0.95 被
+             *   `snapshot_health` ⑥ 判成"覆盖不足"，健康面长期挂 `3/19 个交易日覆盖不足`（那三天当天都是 792/792
+             *   = 100% 全覆盖）。实测每个存档都自带 `coverage.pool` ⇒ 用它；没有就用自己行数（= 当时抓到的全部）。 */
+            const pool = cov.pool || count;
             /* ★ 2026-10-06：`nonTrade` 必须一起透传 —— 档案自己用它说明"这是周末/节假日快照，不是数据缺口"。
              *   不透传 ⇒ 健康面只能把所有 `partial` 都算成"覆盖不足"（实测 14 天里 11 天是这一类）。 */
             return { date: f.replace(/\.json$/, ""), count: count, pool: pool, nonTrade: j.nonTrade === true,

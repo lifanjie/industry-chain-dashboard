@@ -867,6 +867,18 @@ section("8d. 数据健康判定");
   chk("★ 只报相对分钟、不报绝对钟点（不给用户看已经过去的钟点）", !hBlocked.items.concat(hLive.items).some(x => /冷却至 \d/.test(x.text)));
   chk("冷却已过期 / 未熔断 ⇒ 都不误报这条", !SH.assess(hOf({ snapshot: { blocked: true, blockedUntil: new Date(Date.now() - 5 * 60000).toISOString() } })).items.some(x => /已止损|已熔断/.test(x.text)) && !SH.assess(hOf({})).items.some(x => /已止损|已熔断/.test(x.text)));
   chk("/api/health 透出 upstream 熔断状态（前端据此判定）", (() => { const s = fs.readFileSync(path.join(DIR, "server.js"), "utf8"); return s.indexOf("out.upstream = { quoteCooldownMs") > 0 && s.indexOf("blockedUntil: j.blockedUntil") > 0; })());
+  /* ★ 2026-10-09 真缺陷守卫：`/api/health` 组 `history[]` 时，**池子只能用当天自己的**。
+   *   原来缺 `coverage` 就退回**今天的快照数** ⇒ 池子逐日增长（09-16 是 792、10-09 已 975）会把
+   *   792/792 全覆盖的那天读成"覆盖不足"，健康面长期挂 `3/19 个交易日覆盖不足`。 */
+  chk("★ 历史存档的池子不许退回『今天的快照数』（逐日增长的池子会把老日期的全覆盖读成缺口）", (() => {
+    const s = fs.readFileSync(path.join(DIR, "server.js"), "utf8");
+    const seg = /const pool = ([^;]+);/.exec(s.slice(s.indexOf("out.history = files.map")));
+    return !!seg && !/out\.snapshot/.test(seg[1]);
+  })(), (() => {
+    const s = fs.readFileSync(path.join(DIR, "server.js"), "utf8");
+    const seg = /const pool = ([^;]+);/.exec(s.slice(s.indexOf("out.history = files.map")));
+    return seg ? "pool = " + seg[1] : "**没找到那句**";
+  })());
   chk("/api/health 透出指数基准与板块资金流新鲜度", (() => {
     const s = fs.readFileSync(path.join(DIR, "server.js"), "utf8");
     return s.indexOf('out.index = genOf("index_bars.js"') > 0 && s.indexOf('out.sectors = genOf("sectors_data.js"') > 0;
