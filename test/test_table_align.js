@@ -279,5 +279,27 @@ console.log("\n===== ⑨ 段筛选的合法性判据（失效段会把表格整�
     fm ? ["AI应用/云软件→" + b4.f("AI应用/云软件", ok), "设计/接口→" + b4.f("设计/接口", ok), "空→" + b4.f("", ok)].join(" · ") : "-");
 }
 
+console.log("\n===== ⑩ 东财 secid 的市场号在两个族里都实测过（别再「统一」一次）=====");
+{
+  /* 碑 + 断言（2026-10-09 实测两轮，结论与直觉相反）：
+   *   · `push2his` **K线**：北证 `0.920627` ⇒ 744 根 ✓ ／ `1.920627` ⇒ `data:null`
+   *   · `push2` **批量报价 ulist.np**：混合批次 `0.002565,0.920627` ⇒ **2 行**（含 920627）✓ ／
+   *     `0.002565,1.920627` ⇒ **1 行**（北证被丢）
+   *   · 服务端 `/api/ulist`：两种写法都回 2 行（该路径会归一化）
+   *   ⇒ **北证用 `0.` 是对的，两个族一致**；`ui_core.marketOf`（`startsWith("6") ? "1." : "0."`）**不是缺陷**。
+   *   ⚠ 我曾把它记成"同族缺陷"准备统一 —— 那是错的；若真统一了，K线的北证取数会**变成空**。
+   * 判据：市场号仍是 `0.`、且两族的调用点都在（谁把它们改成 `1.` 就红，逼他先拿实测说话）。 */
+  const uc = fs.readFileSync(path.join(ROOT, "public", "js", "ui_core.js"), "utf8");
+  const mk = /const marketOf = code => code\.startsWith\("6"\) \? "([^"]*)" : "([^"]*)";/.exec(uc);
+  chk("★ 前端市场号：沪 ⇒ `1.`、其余（含北证）⇒ `0.`（实测两个东财族都如此；不是缺陷、别改）",
+    !!mk && mk[1] === "1." && mk[2] === "0.",
+    mk ? "marketOf: 沪=" + mk[1] + " · 其余=" + mk[2] : "**没抽到 marketOf**（判据要跟着改）");
+  const mob = fs.readFileSync(path.join(ROOT, "public", "js", "mobile_app.js"), "utf8");
+  chk("★ 两族的调用点都在（批量报价 secid 与 `push2his` K线）—— 这两条的实测结论都写在注释里",
+    mob.indexOf('const marketOf = code => code.startsWith("6") ? "1." : "0.";') >= 0 &&
+    mob.indexOf("push2his.eastmoney.com/api/qt/stock/kline/get?") >= 0,
+    "mobile_app 自带一份同值 marketOf + push2his K线调用点在场");
+}
+
 console.log("\n" + (fail ? "✗ " : "✓ ") + pass + " 项通过" + (fail ? "，" + fail + " 项失败" : ""));
 process.exit(fail ? 1 : 0);
