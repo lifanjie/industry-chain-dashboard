@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-09T12:54:11",
-  "reason": "2026-10-09：解压必须两条命令（-x 优先于 list 实测）+ pack_deploy 第5条门双向守",
+  "updatedAt": "2026-10-09T13:09:29",
+  "reason": "2026-10-09：ws_size 口径不含 dist/（用户拍板）+ AGENTS.md 同步 1296 文件/176 MB",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
