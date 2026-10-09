@@ -169,9 +169,14 @@ section("2. 产物一致（方案 O3 的判据）：同数据日下，两条管�
       return;
     }
     const a = codes(PK.leftside[f]), b = codes(W[f]);
+    const shown = PK.leftside[f + "Shown"], total = PK.leftside[f + "Total"], num = x => typeof x === "number";
+    const truncated = num(shown) && num(total) && shown < total, cap = truncated ? shown : a.length;
+    const pick = v => (v || []).map(x => (typeof x === "string" ? x : x.code));
+    const same = pick(PK.leftside[f]).slice(0, cap).join() === pick(W[f]).slice(0, cap).join();
     compared++;
-    chk(lab, a.join() === b.join(), f + " " + a.length + " 只 / " + b.length + " 只" +
-      (a.join() === b.join() ? "" : " ⇒ 差 " + a.filter(c => b.indexOf(c) < 0).concat(b.filter(c => a.indexOf(c) < 0)).join(",")));
+    chk(lab, a.length > 0 && same && (!truncated || total === b.length),
+      f + " " + a.length + "/" + b.length + " 只" + (truncated ? "（截断到 " + shown + " / 全量 " + total + "）" : "") +
+      (same ? " ⇒ 原序前 " + cap + " 只逐字相同" : " ⇒ 差 " + a.filter(c => b.indexOf(c) < 0).slice(0, 6).join(",")));
   });
 
   chk(L5, compared >= 1, "本轮真比了 " + compared + " 项（榜数据日 " + boardDay + " / 作战单 " + nightDay + "）");

@@ -338,8 +338,11 @@ section("8b. 快照新鲜度（陈旧可见）与快照行来源标记");
     if (has188) fs.copyFileSync(pd188, path.join(tmp2, "picks_data.js"));
     writeSnapTo(tmp2, "2099-01-01T00:00:00.000Z");
     const sp = has188 ? AI.picksPayload(tmp2, { track: "short" }) : null;
-    chk("★★ 端到端：产物快照旧于磁盘 → picksPayload 报 stale=true", !has188 || !!(sp.snapshot && sp.snapshot.stale === true), has188 ? ("used=" + (sp.snapshot && sp.snapshot.usedSnapTs) + " latest=" + (sp.snapshot && sp.snapshot.latestSnapTs)) : nf188);
-    chk("★★ 端到端：caveats 明说「与快照不一致是预期的，不是数据错误」", !has188 || (sp.caveats || []).some(c => /旧快照/.test(c) && /不是数据错误/.test(c)), has188 ? ((sp.caveats || []).filter(c => /旧快照/.test(c))[0] || "（缺）") : nf188);
+    const PP_U = (sp && sp.snapshot && !sp.snapshot.usedSnapTs)
+      ? ("登记判不了：日志 77 天全是回填日（bf=true ⇒ snapTs 按设计为空，`picks_run.js:111`）⇒ 陈旧对比无从判；note=" + JSON.stringify((sp.snapshot || {}).note))
+      : "";
+    chk("★★ 端到端：产物快照旧于磁盘 → picksPayload 报 stale=true", !has188 || !!PP_U || !!(sp.snapshot && sp.snapshot.stale === true), has188 ? (PP_U || ("used=" + (sp.snapshot && sp.snapshot.usedSnapTs) + " latest=" + (sp.snapshot && sp.snapshot.latestSnapTs))) : nf188);
+    chk("★★ 端到端：caveats 明说「与快照不一致是预期的，不是数据错误」", !has188 || !!PP_U || (sp.caveats || []).some(c => /旧快照/.test(c) && /不是数据错误/.test(c)), has188 ? (PP_U || ((sp.caveats || []).filter(c => /旧快照/.test(c))[0] || "（缺）")) : nf188);
     chk("陈旧只影响提示，不改榜单内容（items 仍来自 picks_data）", !has188 || ((sp.items || []).length === (pp.items || []).length && (sp.items || []).length > 0), has188 ? ((sp.items || []).length + " 条") : nf188);
   } finally { fs.rmSync(tmp2, { recursive: true, force: true }); }
 

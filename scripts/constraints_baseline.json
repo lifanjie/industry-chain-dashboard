@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-09T06:53:28",
-  "reason": "2026-10-09 壳 v140→v141：dashboard_app 注释级改动 + 主动回退一行为；roadmap 第十四轮",
+  "updatedAt": "2026-10-09T08:14:50",
+  "reason": "2026-10-09：test_ai 登记站点（回填日志无 snapTs）+ test_badge_clock N312 改原序比前缀；AGENTS.md ws-size 1245→1267",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
