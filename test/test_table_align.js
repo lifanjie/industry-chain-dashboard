@@ -176,5 +176,30 @@ console.log("\n===== ⑤ 东财资金流的解析：6 字段是正常的（`f.le
     "天数 " + Object.keys(o).length + " · main=" + (d && d.main) + " · xl=" + (d && d.xl) + " · mainPct=" + (d && d.mainPct));
 }
 
+console.log("\n===== ⑥ 「当天存档会被自动快照滚动覆盖」这条顺序约束（文档与代码同源）=====");
+{
+  /* 为什么钉它：`docs/deploy.md` 写着「`--flow-gap` 要等收盘快照与链都跑完（>15:59）再跑，否则下一拍就覆盖」——
+   *   那句话依赖 `snapshot_schedule.js` 的两个常量与"晚窗只到 21:40"这个事实。谁把它们改了，文档就成了假话。 */
+  const SCH = require(path.join(ROOT, "src", "server", "snapshot_schedule.js"));
+  const LATE = require(path.join(ROOT, "src", "server", "chain_late.js"));
+  chk("★ 快照窗口常量在位：收盘补拍 15:05–15:59（`CLOSE_MIN`=905 / `CLOSE_TAIL`=959）",
+    SCH.CLOSE_MIN === 15 * 60 + 5 && SCH.CLOSE_TAIL === 15 * 60 + 59,
+    "CLOSE_MIN=" + SCH.CLOSE_MIN + " · CLOSE_TAIL=" + SCH.CLOSE_TAIL);
+  /* 判据：15:59 之后（含 16:00 与深夜）**一律不拍** —— 这就是"收盘后再补才留得住"的依据 */
+  const mk = (h, m, day) => new Date(2026, 9, day, h, m, 0);
+  const o = { inWindow: () => false, closedDay: () => false, lastPostCloseDay: null, lastAuctionDay: null };
+  const after = [mk(16, 0, 9), mk(20, 0, 9), mk(23, 30, 9)].map(d => SCH.dueSnapshot(d, o));
+  chk("★ 15:59 之后**不再拍快照**（16:00 / 20:00 / 23:30 全返回 null）—— 补写才留得住",
+    after.every(x => x === null), JSON.stringify(after));
+  chk("★ 反向（守卫不许空转）：15:05 那一分钟**该拍**（否则「收盘后不拍」是恒真）",
+    JSON.stringify(SCH.dueSnapshot(mk(15, 5, 9), o)) === JSON.stringify({ kind: "post-close", day: "2026-10-9" }),
+    JSON.stringify(SCH.dueSnapshot(mk(15, 5, 9), o)));
+  /* 晚窗（21:00–21:40）只补 events/sectors/sentiment 三步 —— 不写当天存档（所以 15:59 后确实没有别的写手） */
+  chk("★ 晚窗只补三步（events/sectors/sentiment），窗口 21:00–21:40 —— 断言它**不含**写存档的步骤",
+    LATE.LATE_START === 21 * 60 && LATE.LATE_END === 21 * 60 + 40 &&
+    Array.isArray(LATE.KEYS) && LATE.KEYS.join(",") === "events,sectors,sentiment",
+    "LATE " + LATE.LATE_START + "–" + LATE.LATE_END + " · KEYS=" + (LATE.KEYS || []).join(","));
+}
+
 console.log("\n" + (fail ? "✗ " : "✓ ") + pass + " 项通过" + (fail ? "，" + fail + " 项失败" : ""));
 process.exit(fail ? 1 : 0);
