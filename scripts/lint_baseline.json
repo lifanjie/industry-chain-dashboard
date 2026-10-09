@@ -1,7 +1,7 @@
 {
   "note": "scripts/lint.js 的基线（文件行数棘轮 + 前端内联 on* 棘轮；两者都只许变短）",
-  "updatedAt": "2026-10-08T23:50:34",
-  "reason": "2026-10-09 两处：① pickq 单值列百分位改中位（sort_registry + test_us_data ③i）；② 健康面休市不报「熔断/已止损」（snapshot_health + test_dashboard/test_snapshot_backoff 的夹具显式建模 session.open=true 并各加一条休市负向）；sw.js 升 v133",
+  "updatedAt": "2026-10-09T00:27:36",
+  "reason": "2026-10-09 修午休缺陷（sessionOf 原为 09:25–15:05 一整段、没有午休 ⇒ 11:35–12:55 共 17 个槽位被排成 in-session）：src/shared/trading_days.js 263→268（两个窗口 + midday + 说明）、src/server/snapshot_schedule.js 抬头口径更正、test/test_phase_windows.js 546→561（午休边界 4 点 + 端到端 17 槽位不许排 —— 这道窗口判据此前完全没被测过，正是缺陷活下来的原因）",
   "sizes": {
     "src/core/alerts_core.js": 262,
     "src/core/backtest_core.js": 373,
@@ -150,7 +150,7 @@
     "src/shared/market_of.js": 31,
     "src/shared/req_body.js": 86,
     "src/shared/sina_flow.js": 92,
-    "src/shared/trading_days.js": 263,
+    "src/shared/trading_days.js": 268,
     "src/shared/tz.js": 41,
     "src/shared/ulist_row.js": 95,
     "src/shared/upstream_backoff.js": 68,
@@ -199,7 +199,7 @@
     "test/test_news_agent.js": 293,
     "test/test_news_agent_night.js": 206,
     "test/test_news_feed.js": 501,
-    "test/test_phase_windows.js": 546,
+    "test/test_phase_windows.js": 561,
     "test/test_picks.js": 4120,
     "test/test_picks_frozen.js": 147,
     "test/test_picks_gates_frozen.js": 146,

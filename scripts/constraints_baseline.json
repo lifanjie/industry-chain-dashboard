@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-08T23:51:22",
-  "reason": "2026-10-09 壳 v134 指纹同步（那一轮 --update 先记的 v133，改完注释后又变）",
+  "updatedAt": "2026-10-09T00:27:37",
+  "reason": "2026-10-09 午休修复：test_phase_windows 断言站点 98→100",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -255,7 +255,7 @@
       "test_news_agent.js": 65,
       "test_news_agent_night.js": 35,
       "test_news_feed.js": 123,
-      "test_phase_windows.js": 98,
+      "test_phase_windows.js": 100,
       "test_picks.js": 804,
       "test_picks_frozen.js": 11,
       "test_picks_gates_frozen.js": 14,

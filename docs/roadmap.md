@@ -671,3 +671,53 @@ N269 那条教训（"判据不许把某个时刻的 SKIP 原因写死"）的同�
 ③ 更根本的「按交易日历判产物是否已对最新交易日新鲜」（第八轮只治了"发了动作"那一半）。
 
 ---
+
+## 【修复·真缺陷】2026-10-09 · **午休不算盘中**：`sessionOf` 把 09:25–15:05 当成一整段
+
+### 怎么抓到的：把"该不该自动快照"在**一整天**上跑了一遍
+
+`snapshot_schedule.dueSnapshot()` 是"这一次该不该抓"的唯一实现。用真实钟点（`TD.sessionOf` 当 `inWindow`）
+把 2026-10-09 逐 5 分钟跑一遍，触发槽位里出现了不该有的东西：
+
+```
+09:15 auction · 09:25…11:30 in-session · **11:35…12:55 in-session（17 个）** · 13:00…15:05 in-session · 15:10 post-close
+```
+
+⇒ **午休那 17 个槽位全被排成盘中**：每 5 分钟白打一遍 975 只上游（午休/收盘后本来就最容易被限流），
+`/api/health` 的 `open` 在 11:31–12:59 也报 true（界面徽章跟着错）。
+
+### 根因：`sessionOf` 只有一个连续窗口，而全仓其余地方都写着**两个窗口**
+
+`trading_days.sessionOf` 原写 `mins >= 9*60+25 && mins <= 15*60+5` —— **没有午休**。而：
+
+| 出处 | 写的窗口 |
+|---|---|
+| `snapshot_core.localTrade()`（**已不可达**的兜底） | `09:25–11:30 / 13:00–15:05` |
+| `AGENTS.md` §5「当日是否已经在日线里」那节 | 同上两个窗口 |
+| `intraday_schedule` 的相位标签 | 有独立的 **`午休`** 相位（`PHASE.lunch`） |
+| `snapshot_schedule` 抬头 | 只写"09:25–15:05"（它引的就是这里 ⇒ 跟着错） |
+
+⇒ 口径统一到**两个窗口**，并多给一个 `midday`（是否午休）供界面说清"为什么现在不抓"。
+
+### 修后实测
+
+```
+11:29 open=true  midday=false      ← 上午
+11:30 open=true  midday=false      ← 边界含在窗口内
+11:31 open=false midday=true       ← 午休
+12:59 open=false midday=true
+13:00 open=true  midday=false      ← 下午
+15:05 open=true（含这一分钟） 15:06 open=false
+调度槽位：09:15 auction · 09:25–11:30 · 13:00–15:05 · 15:10 post-close   ← 午休 0 个槽位
+```
+
+### 守卫（`test_phase_windows` +2 项）
+
+① **边界四点**：`11:31/12:59 ⇒ open=false 且 midday=true`、`09:25/11:30/13:00/15:05 ⇒ open=true`；
+② **端到端**：拿真调度器把午休的 17 个槽位跑一遍，`dueSnapshot` **一个都不许排**。
+⚠ 这道窗口判据此前**完全没被测过** —— 这正是缺陷活下来的原因（`test_badge_clock` 只测了节假日/周末与盘中）。
+行数基线因此按实测重设（`test_phase_windows 546→561`，理由写进 `--reason`）。
+
+**判据现状**：`npm run check` **69 条命令 0 红**（`test_phase_windows` **100 项**）。
+
+---

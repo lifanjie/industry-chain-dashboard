@@ -159,14 +159,19 @@ function nextOpen(date, root) {
   return null;
 }
 /** 当前（或给定时刻）的**开市态** —— `/api/health` 下发、界面徽章与健康面都读这一份。
- *  `open` = 「现在该不该抓行情」（周一~五 09:25–15:05 且当天不是周末/节假日；与旧口径同窗口，
- *  节假日那一支是新增的）。`unknown` 一律**退回旧口径**（按星期+钟点），绝不把"没公告"当成"休市"。 */
+ *  `open` = 「现在该不该抓行情」：早上 **09:25–11:30** + 下午 **13:00–15:05**（含 15:05 那一分钟），且当天不是
+ *  周末/节假日；另给 `midday`（是否午休）供界面说清"为什么现在不抓"。`unknown` 一律**退回旧口径**（按星期+钟点）。
+ *  ★ 2026-10-09 修：原来是一整段 09:25–15:05、**没有午休** ⇒ 一天逐 5 分钟跑 `dueSnapshot`，**11:35–12:55 共 17 个
+ *  槽位**被排成 `in-session`（午休每 5 分钟白打一遍 975 只上游，越打越容易被限流），`open` 在午休也报 true。 */
 function sessionOf(now, root) {
   const d = now || new Date();
   const st = dayStateOf(d, root);
   const mins = d.getHours() * 60 + d.getMinutes();
   const closed = st.state === "holiday" || st.state === "weekend";
-  return Object.assign({ day: iso(d), open: !closed && mins >= 9 * 60 + 25 && mins <= 15 * 60 + 5,
+  const amOpen = mins >= 9 * 60 + 25 && mins <= 11 * 60 + 30;
+  const pmOpen = mins >= 13 * 60 && mins <= 15 * 60 + 5;
+  const midday = mins > 11 * 60 + 30 && mins < 13 * 60;
+  return Object.assign({ day: iso(d), open: !closed && (amOpen || pmOpen), midday: !closed && midday,
     nextOpen: closed ? nextOpen(d, root) : null }, st);
 }
 

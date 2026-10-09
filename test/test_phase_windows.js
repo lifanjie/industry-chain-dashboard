@@ -389,6 +389,21 @@ const rm = p => { try { fs.rmSync(p, { recursive: true, force: true }); } catch 
       gate("2026-10-03T10:30:00") === false && gate("2026-10-09T10:30:00") === true,
       "01:52=" + gate("2026-10-09T01:52:00") + " · 20:00=" + gate("2026-10-09T20:00:00") +
       " · 10-03=" + gate("2026-10-03T10:30:00") + " · 10-09 10:30=" + gate("2026-10-09T10:30:00"));
+    /* ★ 2026-10-09 真缺陷：**午休不算盘中**（原来 `open` 是一整段 09:25–15:05 ⇒ 11:35–12:55 共 17 个槽位
+     *   被排成 `in-session`，午休每 5 分钟白打一遍 975 只上游）。 */
+    const sess = (iso) => TDC.sessionOf(new Date(iso), DDIR);
+    chk("★ 午休 ⇒ `open=false`+`midday=true`；边界（09:25 / 11:30 / 13:00 / 15:05）都算盘中",
+      sess("2026-10-09T11:31:00").open === false && sess("2026-10-09T11:31:00").midday === true &&
+      sess("2026-10-09T12:59:00").open === false && sess("2026-10-09T09:25:00").open === true &&
+      sess("2026-10-09T11:30:00").open === true && sess("2026-10-09T13:00:00").open === true && sess("2026-10-09T15:05:00").open === true,
+      "11:31=" + sess("2026-10-09T11:31:00").open + " · 11:30=" + sess("2026-10-09T11:30:00").open);
+    const SCH2 = require(path.join(ROOT, "src", "server", "snapshot_schedule.js"));
+    let lunchSlots = 0;
+    for (let m = 11 * 60 + 35; m < 13 * 60; m += 5) {
+      const now = new Date("2026-10-09T" + String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0") + ":30");
+      if (SCH2.dueSnapshot(now, { inWindow: gate, closedDay: () => false, lastPostCloseDay: null, lastAuctionDay: null })) lunchSlots++;
+    }
+    chk("★ 端到端：午休的 17 个槽位里 `dueSnapshot` **一个都不排**（修前 17/17 都排）", lunchSlots === 0, "排了 " + lunchSlots + " 个");
   }
 
   /* ========== 12. ★ §5b 那个缺口的守卫：盘中重算出来的名单**必须有消费者**（2026-10-06 第三轮）==========
