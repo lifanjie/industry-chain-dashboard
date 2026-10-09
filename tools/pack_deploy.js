@@ -670,29 +670,51 @@ function audit() {
   const risky = ["users.json", "sessions.json", "positions.json", "memo.json", "vapid_keys.json"].filter(f => NEVER.indexOf(f) < 0);
   if (risky.length) problems.push("隐私文件未被排除：" + risky.join(", "));
 
-  /* 5. ★★ 解压命令必须排除 data/（2026-10-05 抓到的**数据回退**缺陷）
-   *    这个包**确实带 data/**（`BACKEND_DATA`/`DATA` 里全是生成物：`picks_data.js` / `picks_log.json` /
-   *    `daily_bars_long.js` / `history/`/`sentiment/`/`cross/`/`news/` 存档…）。而
-   *    `docs/上线发布清单.md` 原来一边写着"它**也排除 data/**、解压不会覆盖生产数据"，一边在步骤 3
-   *    给的是**不带 `-x 'data/*'`** 的 `unzip` ⇒ 照做会把**生产账本与日线历史**换成开发机的副本。
-   *    ⚠ 实测证据（不是推测）：2026-10-04 那次发布之后，生产的 `picks_log.json` / `picks_data.js` /
-   *    `walkforward.json` 的 mtime 正好停在**解压时刻 20:37**，而 `daily_bars.js` 是 21:12
-   *    （服务随后自己重算过）—— 即"数据确实被解压覆盖过"。 */
-  const shipData = BACKEND_DATA.concat(DATA).filter(f => /^data\//.test(f));
-  if (!shipData.length) notes.push("本包不含 data/ ⇒「解压必须排除 data/」这条要求的前提变了，请复核");
+  /* 5. ★★ 解压命令：**放行「入版本」的 data/ 文件 + 排除其余全部 data/**
+   *    这个包**确实带 data/**（`DATA`/`BACKEND_DATA`/`RUNTIME_OPTIONAL` 里既有**源码真相源**也有**生成物**）。
+   *    ⚠ 2026-10-04 的事故：清单原来给的是**不带** `-x` 的 unzip ⇒ 把生产账本与日线历史换成了开发机副本
+   *      （实测证据：那次发布后 `picks_log.json`/`picks_data.js`/`walkforward.json` 的 mtime 正好停在解压时刻）。
+   *    ⚠ 2026-10-09 的**反向**缺陷：一刀切 `-x 'data/*'` 把**入版本的** `presets.js` 也挡在门外
+   *      ⇒ 生产 `data/presets.js` 停在 10-04（153643 B）、**没有 monitor 链**，本次修复全靠手工 scp 补。
+   *    ⇒ 正确边界 = **入版本（`git ls-files`）的 data/ 文件必须显式解出来，其余 data/ 一律排除**：
+   *      · 入版本的（`presets.js`/`us_data.js`/`futures_data.js`）是**源码真相源**，链不会生成它们；
+   *      · 非入版本的（`daily_bars.js`/`cyq_data.js`/`picks_data.js`/存档…）是**生成物**，生产那份常比开发机新
+   *        （实测 2026-10-09：生产 `picks_data.js` 225132 B > 本机 221923 B）⇒ 拿开发副本盖过去就是数据回退。 */
+  const shipped = DATA.filter(f => /^data\//.test(f) && isTracked(f));
+  if (!shipped.length) notes.push("本包的 DATA 里没有 data/ 文件 ⇒「解压要显式放行它们」这条要求的前提变了，请复核");
   else {
     let docTxt = "";
     try { docTxt = fs.readFileSync(path.join(DIR, "docs", "上线发布清单.md"), "utf8"); }
     catch (e) { problems.push("读不到 docs/上线发布清单.md：" + e.message + "（解压命令的判据失效，不许静默放行）"); }
     const cmds = docTxt.split(/\r?\n/).filter(l => /unzip\b/.test(l) && /dashboard-deploy/.test(l));
-    const bad = cmds.filter(l => !/-x\s+['"]?data\/\*/.test(l));
     if (docTxt && !cmds.length) problems.push("docs/上线发布清单.md 里找不到解压命令（判据失效，不许静默放行）");
-    else if (bad.length) problems.push("解压命令没有排除 data/（本包含 " + shipData.length +
-      " 个 data/ 文件）⇒ 会把生产数据换成开发机副本：\n      " + bad.join("\n      "));
-    else if (cmds.length) notes.push("解压命令都带 -x 'data/*'（本包含 " + shipData.length + " 个 data/ 文件，必须排除）");
+    else {
+      const noExcl = cmds.filter(l => !/-x\s+['"]?data\/\*/.test(l));
+      const missIncl = [], hasOtherIncl = [];
+      cmds.forEach(l => {
+        shipped.forEach(f => { if (l.indexOf(f) < 0) missIncl.push(f + "（在：" + l.trim().slice(0, 60) + "…）"); });
+        /* 只许放行入版本的那几个：命令里出现别的 data/ 路径 = 可能在往生产灌生成物 */
+        const incl = l.match(/['"]data\/[^'"]+['"]/g) || [];
+        incl.map(x => x.replace(/['"]/g, "")).filter(p => p.indexOf("*") < 0).forEach(p => { if (shipped.indexOf(p) < 0) hasOtherIncl.push(p); });
+      });
+      if (noExcl.length) problems.push("解压命令没有 `-x 'data/*'`（会把生产数据换成开发机副本）：\n      " + noExcl.join("\n      "));
+      else if (missIncl.length) problems.push("解压命令**没有显式放行**入版本的 data/ 文件（它们不在包外，且生产不会自己生成）⇒ " +
+        "这次发布后生产会停在旧版：\n      " + missIncl.join("\n      "));
+      else if (hasOtherIncl.length) problems.push("解压命令里出现了**非入版本**的 data/ 路径（可能是生成物，会把更新的生产数据盖掉）：" + hasOtherIncl.join(", "));
+      else notes.push("解压命令都带 `-x 'data/*'` ＋ 显式放行 " + shipped.length + " 个入版本 data/ 文件（" + shipped.join(", ") + "）");
+    }
   }
 
   return { problems, notes, tags, allow, need: [...need] };
+}
+/* ★ 2026-10-09：`data/` 下哪些文件**入版本**（= 源码真相源、链不生成）。
+ *   用途见下面第 5 条：解压时必须**显式放行**入版本的那几个，其余 data/ 一律排除（生成物常比开发机新）。 */
+function isTracked(rel) {
+  try {
+    require("child_process").execFileSync("git", ["ls-files", "--error-unmatch", rel],
+      { cwd: DIR, stdio: ["ignore", "ignore", "ignore"] });
+    return true;
+  } catch (e) { return false; }
 }
 
 /* ---------- 极简 ZIP 写入器（store/deflate 均可读，UTF-8 文件名） ----------

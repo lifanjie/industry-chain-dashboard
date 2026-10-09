@@ -1,0 +1,17 @@
+#!/bin/bash
+# 发布前状态留证（只读）
+echo "=== 发布前状态 ==="
+echo "时间: $(date -u +%Y-%m-%dT%H:%M:%SZ) / 本地 $(date '+%F %T %Z')"
+echo "主机: $(hostname)"
+echo "服务: $(systemctl is-active dashboard.service) / NRestarts=$(systemctl show dashboard.service -p NRestarts --value)"
+echo "PID: $(systemctl show dashboard.service -p MainPID --value)"
+echo "内存: $(free -m | awk '/Mem:/{print "total="$2"MB used="$3"MB avail="$7"MB"}')"
+echo "swap: $(swapon --show=NAME,SIZE --noheadings | tr '\n' ' ')"
+echo "data 文件数: $(find /opt/dashboard/data -type f | wc -l)"
+echo "data 体积: $(du -sh /opt/dashboard/data | cut -f1)"
+echo "代码目录: $(du -sh /opt/dashboard | cut -f1)"
+echo "当前 sw.js 版本: $(grep -oE 'dsh-shell-v[0-9]+' /opt/dashboard/public/sw.js | head -1)"
+echo "当前 server.js mtime: $(stat -c '%y' /opt/dashboard/server.js)"
+echo "8008 监听: $(ss -ltn 2>/dev/null | grep -c ':8008')"
+echo "现有备份目录: $(ls -d /opt/dashboard-backup-* 2>/dev/null | tail -3 | tr '\n' ' ')"
+echo "旧包: $(ls -l /opt/dashboard-deploy*.zip 2>/dev/null | awk '{print $NF"("$5"B)"}' | tr '\n' ' ')"

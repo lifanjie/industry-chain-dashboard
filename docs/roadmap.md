@@ -1447,3 +1447,32 @@ if (!cfg.ignoreCooldown && emBackoff.cooling()) { …; return out; }   // count=
 `scripts/constraints_baseline.json`（断言站点 **74 → 75** 个文件）。判据：`npm run check` ⇒ **exit 0、顶层 ✗ 行 0**。
 
 ---
+
+### 2026-10-09 晚·生产发布暴露并修掉：`-x 'data/*'` 一刀切把**入版本的 data/ 文件**也挡在门外
+
+**缺陷（本次发布实测）**：`docs/上线发布清单.md` 的解压命令是 `unzip … -x 'data/*'`
+（2026-10-04 为防"拿开发副本盖掉生产账本/日线历史"而加）。但它**一刀切** ⇒ 把 `tools/pack_deploy.js` 里
+明确登记为"**看着像数据、实为共享逻辑模块**"的 `data/presets.js` / `data/us_data.js` / `data/futures_data.js`
+（**入版本**＝源码真相源、链**不会**生成）也挡了。实测后果：生产 `data/presets.js` 停在 **10-04**（153643 B）、
+**没有 monitor 链**，本次只能手工 scp 补一个文件。
+
+**正确边界（本次量出来的）**：看**是否入版本**（`git ls-files`）——
+
+| 类别 | 例子 | 该不该解出来 |
+|---|---|---|
+| **入版本** = 源码真相源 | `presets.js` · `us_data.js` · `futures_data.js` | **必须显式放行**（生产那份常比开发机旧，且链不生成） |
+| 非入版本 = 生成物 | `daily_bars.js` · `cyq_data.js` · `picks_data.js` · 四个存档目录 | **一律排除**（生产那份常比开发机**新**：实测 `picks_data.js` 生产 225132 B > 本机 221923 B ⇒ 盖过去就是数据回退） |
+
+**改了三处**：
+1. `tools/pack_deploy.js` 第 5 条门改成**双向**守：命令缺 `-x 'data/*'` ⇒ 报错；**缺显式放行**入版本文件 ⇒ 报错；
+   放行了**非入版本**的 data/ 路径 ⇒ 也报错（防有人顺手放行生成物）。新增 `isTracked()`（`git ls-files --error-unmatch`）当判据。
+2. `docs/上线发布清单.md` 两处解压命令改为带**例外**的形式
+   （`-x 'data/*' 'data/presets.js' 'data/us_data.js' 'data/futures_data.js'`），并写清为什么。
+3. 包内路径复核：`unzip -l` 里确为 `data/presets.js`（**无前导 `./`**）⇒ 清单命令能真正解出文件。
+
+**判据**：`node tools/pack_deploy.js --check` ⇒ exit 0，提示「解压命令都带 `-x 'data/*'` ＋ 显式放行 3 个入版本 data/ 文件」。
+**负向验证**（`archive/dev-scripts/_verify_packgate.js`）：去掉显式放行 ⇒ exit 1 且首条 ✗ 点名「**没有显式放行**」；
+还原 ⇒ exit 0、**清单逐字节还原干净**。`npm run check` ⇒ **exit 0、顶层 ✗ 行 0**
+（`test_dashboard.js:290` 本来就真跑 `pack_deploy --check` ⇒ 新门自动被全门覆盖）。
+
+---

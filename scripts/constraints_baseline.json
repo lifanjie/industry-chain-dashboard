@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-09T10:59:25",
-  "reason": "2026-10-09 新增 test/test_picks_bfguard.js（行为级守卫 3 项）+ AGENTS.md ws-size 1267→1280",
+  "updatedAt": "2026-10-09T12:39:03",
+  "reason": "2026-10-09：pack_deploy 第5条门改双向守（入版本 data/ 文件必须显式放行）+ AGENTS.md ws-size 同步",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
