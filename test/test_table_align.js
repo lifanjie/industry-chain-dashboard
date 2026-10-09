@@ -258,5 +258,26 @@ console.log("\n===== ⑧ 每日批次链（monitor）的自选要跨天重置 ==
     fresh.length === 9, "实得 " + fresh.length + " 只");
 }
 
+console.log("\n===== ⑨ 段筛选的合法性判据（失效段会把表格整片清空）=====");
+{
+  /* 真缺陷（2026-10-09，实测真数据根）：`applyUI()` 从 `dsh_ui_<链>` 恢复 `state.filter` 时**不校验合法性** ——
+   *   `storage` 链的持久化里带着 `filter:"AI应用/云软件"`（那是 `ai` 链的环节）⇒ `buildRows()` 过滤后 0 行、
+   *   **表格整片空白**，而空表文案还写"无匹配标的（可在自选编辑中添加）"（误导：自选里明明有 57 只）。
+   * 判据：判据函数（`ui_core.js` 的 `filterOK`）四组输入；且 `applyUI` 真的**用它**（不许只留函数不接线）。 */
+  const uc = fs.readFileSync(path.join(ROOT, "public", "js", "ui_core.js"), "utf8");
+  const rt = fs.readFileSync(path.join(ROOT, "public", "js", "render_table.js"), "utf8");
+  const fm = /function filterOK\(f, okSegs\)\{[\s\S]*?\}/.exec(uc);
+  const b4 = {}; require("vm").createContext(b4);
+  const ok = ["全部", "设计/接口", "半导体设备"];
+  if (fm) require("vm").runInContext(fm[0] + "; this.f = filterOK;", b4);
+  chk("★ 判据函数在 `ui_core.js`（段筛选合法性的唯一实现），且 `applyUI` **真的调用它**（不接线等于没修）",
+    !!fm && /filterOK\(v\.filter/.test(rt),
+    fm ? "抽出 " + fm[0].length + " 字符 · applyUI 调用=" + /filterOK\(v\.filter/.test(rt) : "**没抽到**");
+  chk("★ 失效段 ⇒ 退回「全部」；合法段 ⇒ 原样保留；空/undefined ⇒「全部」（四组输入全对）",
+    !!fm && b4.f("AI应用/云软件", ok) === "全部" && b4.f("设计/接口", ok) === "设计/接口" &&
+    b4.f("", ok) === "全部" && b4.f(undefined, ok) === "全部",
+    fm ? ["AI应用/云软件→" + b4.f("AI应用/云软件", ok), "设计/接口→" + b4.f("设计/接口", ok), "空→" + b4.f("", ok)].join(" · ") : "-");
+}
+
 console.log("\n" + (fail ? "✗ " : "✓ ") + pass + " 项通过" + (fail ? "，" + fail + " 项失败" : ""));
 process.exit(fail ? 1 : 0);

@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-09T06:30:44",
-  "reason": "2026-10-09：test_table_align 21→24 项（§⑧ 每日批次链自选）+ roadmap 第十轮",
+  "updatedAt": "2026-10-09T06:41:18",
+  "reason": "2026-10-09：test_table_align 24→26 项（§⑨ 段筛选合法性）+ roadmap 第十一轮",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v139",
-    "digest": "42048b51198f",
+    "cache": "dsh-shell-v140",
+    "digest": "bdda7957d619",
     "count": 50,
     "unresolved": [
       "m"
@@ -31,7 +31,7 @@
       "dashboard.css": "051e5da605e7",
       "mobile.css": "aa771f8a5cab",
       "auth.css": "fe9f99f81ffb",
-      "ui_core.js": "bd8cbc75baba",
+      "ui_core.js": "3d91799c7a29",
       "news_feed_view.js": "2dbeb1e52f6b",
       "sectors_view.js": "4ab82a341717",
       "picks_side_view.js": "a622a6da2a02",
@@ -53,7 +53,7 @@
       "cyq_view.js": "62112acf0a13",
       "positions.js": "46c10b8f2de5",
       "signals_view.js": "4b3fa11d6acc",
-      "render_table.js": "2913e0f3319a",
+      "render_table.js": "ad1dbcb8f522",
       "picks_view.js": "f875e0d3078b",
       "futures_core.js": "c144238dddc7",
       "futures_view.js": "06a0d53a41ca",
@@ -277,7 +277,7 @@
       "test_snapshot_paid.js": 38,
       "test_snapshot_prev_read.js": 7,
       "test_split_modules.js": 38,
-      "test_table_align.js": 24,
+      "test_table_align.js": 26,
       "test_ulist_fallback.js": 40,
       "test_ulist_paid.js": 51,
       "test_us_data.js": 37,

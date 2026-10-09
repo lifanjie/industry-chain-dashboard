@@ -218,8 +218,7 @@ function cellHtml(r, k) {
   /* ★ 口径标记：这一行的资金流是哪来的（**四态**）：`sina`（新浪 netamount，尺度约 1.6 倍）·
    *   `ashareapi`（付费 main_net，差约 2%）· **无数据**（mainFlow 为空 —— 不编口径）· 其余即东财 f62。 */
   const sinaFlow = r.flowSrc === "sina", paidFlow = r.flowSrc === "ashareapi";
-  const noFlow = r.mainFlow == null;   /* ★ 2026-10-09 补第四态：原先"缺失即东财" ⇒ 空值也会宣称"口径：东方财富 f62" */
-  const flowTip = "主力净流入（亿元）" + (noFlow
+  const flowTip = "主力净流入（亿元）" + (r.mainFlow == null
     ? "　⚠ **本行没有资金流数据**（该票在降级/限流窗口里没抓到）—— 显示 — 是缺数据，不是 0"
     : sinaFlow
       ? "　⚠ 本行来自**新浪**口径（腾讯降级路径），与东财口径不可比：同日 |主力占比| 中位 8.34% vs 5.23%"
@@ -895,6 +894,7 @@ function flowMixNote() {
     ? "（其中 " + n + " 只为**非东财**口径，与东财不可比：新浪 8.34% vs 5.23%；付费 API 差约 2%）" : "" };
 }
 
+/* ★ 2026-10-09：段筛选的合法性判据在 `ui_core.js` 的 `filterOK`（两个前端脚本共享同一顶层作用域） */
 function renderChips() {
   const segs = ["全部"].concat(curPreset().segOrder.filter(s => visibleStocks().some(x => x.seg === s)));
   /* 口径提示只挂一次（挂"全部"那张），避免每个产业链卡片都重复一遍 */
@@ -1046,7 +1046,8 @@ function applyUI() {
     if (v) {
       state.sort = v.sort || "seg";
       state.search = v.search || "";
-      state.filter = v.filter || "全部";
+      /* ★ 2026-10-09：段筛选按链持久化却不校验合法性 ⇒ `storage` 链带 `ai` 链的段 ⇒ 表**整片空白** */
+      state.filter = filterOK(v.filter, ["全部"].concat(curPreset().segOrder.filter(s => visibleStocks().some(x => x.seg === s))));
       const si = document.getElementById("search");
       if (si) si.value = state.search;
       const ss = document.getElementById("sortSel");

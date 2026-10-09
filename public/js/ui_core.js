@@ -25,6 +25,10 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">"
 const marketOf = code => code.startsWith("6") ? "1." : "0.";
 const emSecid = code => marketOf(code) + code;
 const WATCH_KEY = "dsh_watch";
+/* ★ 2026-10-09：段筛选的**合法性判据**（唯一实现）。`render_table.applyUI` 用它校验按链持久化的旧值 ——
+ *   实测真数据根：`storage` 链的 `dsh_ui_storage` 里带着 `filter:"AI应用/云软件"`（那是 `ai` 链的环节）
+ *   ⇒ `buildRows()` 0 行、**表格整片空白**，空表文案还误导说"可在自选编辑中添加"。不合法一律退回"全部"。 */
+function filterOK(f, okSegs){ return (f && okSegs.indexOf(f) >= 0) ? f : "全部"; }
 
 /* 量比（当日量 ÷ 前 5 日均量）的**共享实现**。三个消费方（主表量比列 / 个人习惯复合排序 / 信号上下文）
  * 都要它，各写一份必然漂（`picks_engine` ③量比曾踩过"同一根 K 线被算两遍 ⇒ 量比恒≈1"）。

@@ -1,15 +1,14 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v139";   /* ★ 2026-10-09（v139）**每日批次链的自选跨天重置**：`monitor`（龙虎榜 · 涨停板）
-  *   这类链内容每天全换，而自选按代码存在 localStorage、只剔"池里没有的" ⇒ 第二天 `watch ∩ 今日内容`
-  *   几乎为空、表格只剩交集甚至空白。修法：链上盖 `builtAt`（当日构建日），当日沿用自选、**跨天重置为当日默认**
-  *   （`dashboard_app.js` 的 `loadWatch`；`tools/pool_monitor.js` 写入时带 `builtAt`）。
-  *   回归锁：`test/test_table_align.js` §⑧（从真源码抽 `loadWatch`，跨天/当天两个方向都判）。
-  *   上一版 v138：`render_table.js` 的主力净流入 tooltip 补**第四态** —— 原先三态是 `sina` / `ashareapi` /
-  *   「缺失即东财」⇒ 那一行**根本没有资金流**（`mainFlow == null`）时，tooltip 照样宣称"口径：东方财富 f62"，
-  *   而格子里显示的是 `—` —— 把"没数据"说成"有数据"。v137 = 手机卡片去掉无规则的 `.r5` 挂钩
-  *   （样式本由 `.cyqsum` 全权提供，删掉零视觉变化）并把 `tools/class_audit.js` 接成常驻门禁。
+const CACHE = "dsh-shell-v140";   /* ★ 2026-10-09（v140）**段筛选跨链失效导致表格整片空白**：`applyUI()` 从
+  *   `dsh_ui_<链>` 恢复 `state.filter` 时**不校验该段在当前链里是否合法** ⇒ 实测真数据根：`storage` 链的
+  *   持久化里带着 `filter:"AI应用/云软件"`（那是 `ai` 链的环节）⇒ `buildRows()` 过滤后 0 行、**表格整个空白**，
+  *   而空表文案还写"无匹配标的（可在自选编辑中添加）"（误导：自选里明明有 57 只）。
+  *   修法：判据抽成 `ui_core.js` 的 `filterOK`（唯一实现），不合法一律退回"全部"。
+  *   回归锁：`test/test_table_align.js` §⑨（判据四组输入 + `applyUI` 真的调用它）。
+  *   上一版 v139 = **每日批次链的自选跨天重置**：`monitor` 这类链内容每天全换，而自选按代码存在 localStorage
+  *   ⇒ 第二天 `watch ∩ 今日内容` 几乎为空。修法：链上盖 `builtAt`，当日沿用、跨天重置为当日默认。
   *   不升版本 = 老客户端继续用旧壳里的旧列序/旧比较器/旧健康面（改了也不生效）。
   *   上一版 v132：手机页 ReferenceError 修复 —— `mobile_app.js` 直接调了
   *   `ui_core.js` 的 `volRatioOf`，而手机页**不加载 `ui_core.js`**（它自带 `fmt`/`cls`/`esc` 那套）⇒ 那个名字未定义，
