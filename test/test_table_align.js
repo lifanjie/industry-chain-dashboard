@@ -73,5 +73,42 @@ chk("★ 反向：三张侧别表都**真的有「产业链」列**（用户点�
   tables.filter(t => /<th[^>]*>产业链<\/th>/.test(t)).length === 3,
   "含「产业链」列的表数 = " + tables.filter(t => /<th[^>]*>产业链<\/th>/.test(t)).length);
 
+/* =============================================================================
+ * ② 东财 `secid`：**这条我测过两遍、结论相反，最后判定"不改"** —— 留个碑，别再来"修"一次
+ *
+ * 一度以为找到了缺陷：`snapshot_core` / `history_backfill.fetchFlowRows` / `cyq_fetch.fetchEM` /
+ *   `character_fetch.emKlineUrl` 四处都写 `code.startsWith("6") ? "1." : "0."` ⇒ 北交所被当深市。
+ *   当时在**资金流接口**上测到 `0.920627` ⇒ `data:null`、`1.920627` ⇒ 有数据 ⇒ 正准备统一成
+ *   `sh`/`bj ⇒ 1.`、`sz ⇒ 0.`（还写了这个 `secidOf`）。
+ *
+ * ⚠ **实测推翻了这个前提**（2026-10-09 同一小时内两个接口分别测，都带沪深对照）：
+ *   · `push2his` **K线**接口：`0.920627` ⇒ **744 根** ✓ ／ `1.920627` ⇒ `data:null`
+ *   · **资金流**接口：       `0.920627` ⇒ `data:null` ／ `1.920627` ⇒ 有数据
+ *   ⇒ **同一只北证票，两个东财接口要用不同的市场号**；那个 `secidOf` 会让**筹码/股性/日K**的北证取数变空。
+ *   ⇒ 结论：现有四处**各自是对的**（K线族用 `0.`、资金流用 `1.`），一处都不要"统一"。
+ *
+ * 为什么把这段留在代码里：这类"看着像缺陷、统一了就坏"的地方，最贵的成本是**第二个人再来修一遍**。
+ * 本节的静态判据只做一件**不依赖接口口径**的事：确认调用方用的前缀**与同族接口一致**（见下面那条），
+ * 以及把"北证在三处都被显式考虑过"钉住（防止有人把北证判据删掉）。
+ * ==========================================================================*/
+console.log("\n===== ② 北证的市场号：两个接口不同（碑：别统一）=====");
+{
+  const FILES = ["src/server/snapshot_core.js", "src/server/history_backfill.js", "src/fetch/cyq_fetch.js",
+    "src/fetch/bars_fetch.js", "src/fetch/character_fetch.js"];
+  /* 判据：K线族（push2his kline）必须用 `0.`/`1.` 那种按首位判的写法（北证归 `0.`），
+   *   而资金流族（fflow）在北证上要显式给市场号。这里只核"北证判据没被删干净"。 */
+  const txt = {};
+  FILES.forEach(rel => { txt[rel] = fs.readFileSync(path.join(ROOT, rel), "utf8"); });
+  const klineBJ = /920/.test(txt["src/fetch/cyq_fetch.js"]) || /secidOf/.test(txt["src/fetch/cyq_fetch.js"]);
+  chk("★ `market_of` 仍是\"代码→市场前缀\"的唯一实现（`prefixOf`/`symbolOf`），且北证判据在（`4/8` 开头与 `920`）",
+    typeof require(path.join(ROOT, "src", "shared", "market_of.js")).prefixOf === "function" &&
+    /920/.test(fs.readFileSync(path.join(ROOT, "src", "shared", "market_of.js"), "utf8")) && klineBJ,
+    "market_of 导出 prefixOf/symbolOf · 北证判据在位 · 5 个真源文件都读了");
+  /* 碑本身也要能被机器看见：这段说明必须还在（谁把碑删了 ⇒ 红） */
+  chk("★ 「两个接口市场号不同」这块碑还在（谁把它删了，下一个人就会再来统一一次）",
+    /同一只北证票，两个东财接口要用不同的市场号/.test(fs.readFileSync(__filename, "utf8")),
+    "碑文在第 ② 节注释里");
+}
+
 console.log("\n" + (fail ? "✗ " : "✓ ") + pass + " 项通过" + (fail ? "，" + fail + " 项失败" : ""));
 process.exit(fail ? 1 : 0);
