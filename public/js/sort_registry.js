@@ -139,7 +139,13 @@
       cols.forEach(c => {
         const seen = rows.filter(r => r && r[c] != null).sort((x, y) => x[c] - y[c]);
         rank[c] = {};
-        seen.forEach((r, i) => { rank[c][r.st.code] = seen.length > 1 ? i / (seen.length - 1) : 1; });
+        /* ★ 2026-10-09：**只有一项**时百分位取 **0.5（中位）**，不是 1（=100 分）。
+         *   原写法 `seen.length > 1 ? i/(len-1) : 1` 把"全场唯一一个有该数据的票"当成**该项满分** ——
+         *   实测：只是"近一年涨停 1 次"的独苗拿到 100 分（与 40 次的满分等价），
+         *   而"三项齐全但涨停 0 次"的票在该项拿 0 分 ⇒ 同一列的 **1 次与 40 次不可分**。
+         *   取中位还让"三项齐全"与"只测到一项"两种行的分数**量程相同**（都落在 [0, 100]），
+         *   比较才有意义；缺项仍按 0 ⇒ "缺失行沉底"的原意不变（中位 50 − 两项缺 0 = 50 > 0）。 */
+        seen.forEach((r, i) => { rank[c][r.st.code] = seen.length > 1 ? i / (seen.length - 1) : 0.5; });
       });
       const sc = r => cols.reduce((a, c) => a + (r && r[c] != null ? rank[c][r.st.code] || 0 : 0), 0) / cols.length * 100;
       rows.forEach(r => { r.pickScore = sc(r); });

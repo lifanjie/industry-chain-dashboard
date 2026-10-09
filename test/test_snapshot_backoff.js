@@ -127,7 +127,9 @@ const FAST = { gap: 0, backoff: () => 0 };
 
   sec("8. 横幅必须说清「为什么降级 + 多久后重试」");
   const baseH = { serverOk: true, tradeTime: false, bars: { gen: new Date().toISOString(), codes: 928 } };
-  const mkH = o => Object.assign({}, baseH, o, { snapshot: Object.assign({ ts: new Date().toISOString(), ageSec: 120, count: 929, pool: 929, source: "eastmoney+tencent", fallbackCount: 929, blocked: false }, o.snapshot || {}) });
+  /* ★ 2026-10-09：这两条只在**交易时段内**算问题 ⇒ 夹具显式建模 `session.open = true`
+   *   （休市时页面盘前轮询开的冷却不算故障，见本节末尾那条负向）。 */
+  const mkH = o => Object.assign({}, baseH, { session: { open: true, state: "trading", why: "交易日" } }, o, { snapshot: Object.assign({ ts: new Date().toISOString(), ageSec: 120, count: 929, pool: 929, source: "eastmoney+tencent", fallbackCount: 929, blocked: false }, o.snapshot || {}) });
   const live = SH.assess(mkH({ upstream: { quoteCooldownMs: 960000, quoteFailAgoSec: 45 } }));
   chk("实时行情熔断中 ⇒ 横幅给出剩余分钟与兜底口径", live.items.some(x => /实时行情已熔断/.test(x.text) && /16 分钟后重试/.test(x.text) && /新浪口径/.test(x.text)),
     (live.items.find(x => /熔断/.test(x.text)) || {}).text || "（没有这条）");
@@ -138,6 +140,9 @@ const FAST = { gap: 0, backoff: () => 0 };
   const past = SH.assess(mkH({ snapshot: { blocked: true, blockedUntil: new Date(Date.now() - 5 * 60000).toISOString() } }));
   chk("冷却已过期 ⇒ 不再报这条（不把历史状态当现状）", !past.items.some(x => /已止损|已熔断/.test(x.text)));
   chk("未熔断/未止损 ⇒ 不误报", !SH.assess(mkH({})).items.some(x => /已熔断|已止损/.test(x.text)));
+  chk("★ 休市时不报「熔断/已止损」（盘前页面轮询开的冷却不上升为故障）",
+    !SH.assess(mkH({ session: { open: false, state: "trading" }, upstream: { quoteCooldownMs: 960000 } })).items.some(x => /已熔断|已止损/.test(x.text)),
+    "休市 ⇒ 不出这两条");
   chk("/api/health 透出 upstream 熔断状态（前端据此判定）", (() => {
     const s = require("fs").readFileSync(path.join(path.resolve(__dirname, ".."), "server.js"), "utf8");
     return s.indexOf("out.upstream = { quoteCooldownMs") > 0 && s.indexOf("blockedUntil: j.blockedUntil") > 0;

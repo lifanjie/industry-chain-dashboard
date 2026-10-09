@@ -855,11 +855,15 @@ section("8d. 数据健康判定");
    * ECONNRESET）⇒ 客户端改为"连接层失败不重试 + 指数退避冷却"。横幅必须说清这件事，
    * 否则用户只看到"数据是降级的"却不知道原因与多久后再试。后端纪律的测试在 test_snapshot_backoff.js。 */
   const hBase = { serverOk: true, tradeTime: false, bars: { gen: new Date().toISOString(), codes: 928 } };
-  const hOf = o => Object.assign({}, hBase, o, { snapshot: Object.assign({ ts: new Date().toISOString(), ageSec: 120, count: 929, pool: 929, source: "eastmoney+tencent", fallbackCount: 929, blocked: false }, o.snapshot || {}) });
+  const hOf = o => Object.assign({}, hBase, { session: { open: true, state: "trading", why: "交易日" } }, o, { snapshot: Object.assign({ ts: new Date().toISOString(), ageSec: 120, count: 929, pool: 929, source: "eastmoney+tencent", fallbackCount: 929, blocked: false }, o.snapshot || {}) });
+  /* ★ 2026-10-09：熔断/止损两条只在**交易时段内**算问题（休市没有实时行情可取，盘前轮询开的冷却是自伤记号，
+   *   实测本地 07:47 两页横幅挂成 error）⇒ 正例显式建模 `session.open=true`，反例见下面那条负向。 */
   const hBlocked = SH.assess(hOf({ snapshot: { blocked: true, blockedUntil: new Date(Date.now() + 12 * 60000).toISOString() } }));
   const hLive = SH.assess(hOf({ upstream: { quoteCooldownMs: 960000, quoteFailAgoSec: 45 } }));
   chk("快照本轮止损 ⇒ 横幅点名「已止损」并给剩余分钟", hBlocked.items.some(x => /本轮快照已止损/.test(x.text) && /约 12 分钟后重试/.test(x.text)), (hBlocked.items.find(x => /止损/.test(x.text)) || {}).text || "（没有）");
   chk("实时行情熔断中 ⇒ 横幅说明剩余分钟与兜底口径", hLive.items.some(x => /实时行情已熔断/.test(x.text) && /16 分钟后重试/.test(x.text) && /新浪口径/.test(x.text)), (hLive.items.find(x => /熔断/.test(x.text)) || {}).text || "（没有）");
+  chk("★ 休市时不报「熔断/已止损」（盘前自伤不算故障；快照/日线那些判据照旧）",
+    !SH.assess(hOf({ session: { open: false, state: "trading" }, upstream: { quoteCooldownMs: 960000 }, snapshot: { blocked: true, blockedUntil: new Date(Date.now() + 12 * 60000).toISOString() } })).items.some(x => /已熔断|已止损/.test(x.text)), "休市 ⇒ 两条都不出");
   chk("★ 只报相对分钟、不报绝对钟点（不给用户看已经过去的钟点）", !hBlocked.items.concat(hLive.items).some(x => /冷却至 \d/.test(x.text)));
   chk("冷却已过期 / 未熔断 ⇒ 都不误报这条", !SH.assess(hOf({ snapshot: { blocked: true, blockedUntil: new Date(Date.now() - 5 * 60000).toISOString() } })).items.some(x => /已止损|已熔断/.test(x.text)) && !SH.assess(hOf({})).items.some(x => /已止损|已熔断/.test(x.text)));
   chk("/api/health 透出 upstream 熔断状态（前端据此判定）", (() => { const s = fs.readFileSync(path.join(DIR, "server.js"), "utf8"); return s.indexOf("out.upstream = { quoteCooldownMs") > 0 && s.indexOf("blockedUntil: j.blockedUntil") > 0; })());

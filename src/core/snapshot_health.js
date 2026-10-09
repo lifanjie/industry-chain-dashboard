@@ -92,8 +92,13 @@
       var up = h.upstream || null, bt = s.blockedUntil ? parseTs(s.blockedUntil) : null;
       var remainMin = (up && num(up.quoteCooldownMs)) ? Math.ceil(up.quoteCooldownMs / 60000) : 0;
       var snapMin = (bt && !isNaN(bt.getTime())) ? Math.ceil((bt.getTime() - Date.now()) / 60000) : 0;
-      if (remainMin > 0) push("warn", "东财限流：实时行情已熔断（约 " + remainMin + " 分钟后重试；冷却期内走腾讯+新浪兜底，资金流为新浪口径）");
-      else if (s.blocked === true && snapMin > 0) push("warn", "东财限流：本轮快照已止损（未再连打上游，约 " + snapMin + " 分钟后重试）");    } else if (h.serverOk !== false) {
+      /* ★ 2026-10-09：**休市时不说"熔断"**。冷却期是"实时行情这条路刚失败过"的记号，而休市时段本来就没有实时
+       *   行情可取（页面每 15 秒轮询 `/api/ulist`、盘前返回 0 条差异 ⇒ 自伤地打开冷却 —— 实测本地 07:47 两页
+       *   横幅挂成 `error`「已熔断」，那既不是故障也不是用户能处理的事）⇒ 只在**交易时段内**才算问题，休市不提。 */
+      var sess = h.session || null;
+      var mktOpen = !!(sess && sess.open === true);
+      if (mktOpen && remainMin > 0) push("warn", "东财限流：实时行情已熔断（约 " + remainMin + " 分钟后重试；冷却期内走腾讯+新浪兜底，资金流为新浪口径）");
+      else if (mktOpen && s.blocked === true && snapMin > 0) push("warn", "东财限流：本轮快照已止损（未再连打上游，约 " + snapMin + " 分钟后重试）");    } else if (h.serverOk !== false) {
       push("warn", "未读到行情快照元数据（market_latest.json 缺失）");
     }
 

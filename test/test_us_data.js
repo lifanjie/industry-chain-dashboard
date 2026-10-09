@@ -186,6 +186,17 @@ console.log("\n③ 量比列 + 「个人习惯：量比+股性+近一年涨停�
     sorted[3].st.code === "d" && sorted[3].pickScore === 0, "d=" + sorted[3].pickScore);
   chk("③h 用户要看的三个原始数在主表 tooltip 里都报出来（不只给一个合成分）",
     /个人习惯三项/.test(RT) && /股性/.test(RT) && /近一年涨停/.test(RT), "tooltip 含三项分写");
+  /* ★ 2026-10-09 真缺陷的守卫：某列**只有一只票有数据**时，它的百分位必须是**中位 0.5**、不是满分 1。
+   *   原写法把"全场唯一一个有近一年涨停次数的票"当成该项 100 分 —— 实测"涨停 1 次"的独苗与"涨停 40 次"
+   *   的票在该项**不可分**（都是满分），而"三项齐全但涨停 0 次"的票在该项是 0 分。 */
+  const solo = [
+    { st: { code: "x", name: "x" }, volRatio: 5, charMain: 20 },
+    { st: { code: "y", name: "y" }, volRatio: 5, charMain: 20, luYear: 1 }
+  ];
+  const so = SR.sortRows(solo.slice(), "pickqD", { platform: "desk" });
+  /* y = (1 + 1 + 0.5)/3 = 83.3；修前 y = (1 + 1 + 1)/3 = 100 分 */
+  chk("③i ★ 单值列的百分位取**中位**（唯一一个有涨停次数的票拿 83.3，不是 100）—— 否则「涨停 1 次」与「40 次」在该项同分",
+    Math.abs(so[0].pickScore - 83.333) < 0.01, "y=" + so[0].pickScore.toFixed(2) + "  x=" + so[1].pickScore.toFixed(2));
 })();
 
 /* ---------- ④ 消息面：多源交叉 + 相关性排序 ---------- */
