@@ -483,7 +483,7 @@ function exportData(dir, opts) {
 let doneDay = null;
 function refresh(dir, opts) {
   const o = opts || {};
-  const now = new Date();
+  const now = (o.now instanceof Date) ? o.now : new Date();   /* ★ 时钟可注入（套件在凌晨跑不许被 15:05 守卫判红；生产调用方不传 ⇒ 行为一字不变） */
   const day = now.getFullYear() + String(now.getMonth() + 1).padStart(2, "0") + String(now.getDate()).padStart(2, "0");
   if (!o.force) {
     if (now.getHours() * 60 + now.getMinutes() < 15 * 60 + 5) return { saved: false, reason: "未到收盘时间" };

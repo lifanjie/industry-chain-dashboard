@@ -87,7 +87,10 @@ chk("★ N362：`applyTo` 把它并进健康面（level 抬 warn、headline 换�
 const sv = fs.readFileSync(path.join(ROOT, "server.js"), "utf8");
 chk("★ N362 静态：服务端在 `applyTo` 之前填 `out.flowState`（没填 = 这项永远不出、静默失效）",
   /out\.flowState = require\("\.\/src\/core\/badge_clock\.js"\)\.flowState\(DATA\)/.test(sv) && sv.indexOf("out.flowState =") < sv.indexOf(".applyTo(out)"), "接线顺序正确");
-
+{
+  const BN = require(path.join(ROOT, "tools", "board_nextday.js")).selftest();
+  chk("★ 5. board_nextday（tools/board_nextday.js）固定向量自证：含「待样本不印百分号」负向", BN.ok && BN.n >= 10, BN.fails.join("；") || BN.n + " 项");
+}
 fs.rmSync(t, { recursive: true, force: true });
 console.log("\n" + "=".repeat(56));
 console.log(fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 全部通过（" + pass + " 项）");

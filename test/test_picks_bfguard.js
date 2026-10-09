@@ -20,12 +20,14 @@ try {
   ["presets.js", "market_latest.json", "daily_bars.js", "picks_data.js"].forEach(f => {
     if (fs.existsSync(path.join(DATA, f))) fs.copyFileSync(path.join(DATA, f), path.join(dir, f));
   });
-  const d0 = new Date();
-  const day = d0.getFullYear() + String(d0.getMonth() + 1).padStart(2, "0") + String(d0.getDate()).padStart(2, "0");
+  /* ★ 注入固定时钟：这一格测的是「回填行(bf:true) ⇒ 必须重跑」，不是"跑套件的钟点" ——
+   *   走真实时钟时，`picks_build.refresh` 的 15:05 守卫会让它在**凌晨必红**（HEAD 上实测同红）。 */
+  const FIXED = new Date("2026-10-09T16:00:00");
+  const day = "20261009";
   const lp = path.join(dir, "picks_log.json");
   const put = bf => fs.writeFileSync(lp, JSON.stringify({ days: [{ date: day, bf: bf, snapTs: bf ? "" : "x", picks: [], picksMid: [] }] }));
-  put(true);  const rb = PC.refresh(dir, {});
-  put(false); const rl = PC.refresh(dir, {});
+  put(true);  const rb = PC.refresh(dir, { now: FIXED });
+  put(false); const rl = PC.refresh(dir, { now: FIXED });
   const row = JSON.parse(fs.readFileSync(lp, "utf8")).days.slice(-1)[0];
   chk("★ 当日只有**回填行**(bf:true) ⇒ 必须**重跑**（saved:true）—— 否则永无实盘行、产物缺 snapTs",
     !!(rb && rb.saved === true), "saved=" + (rb && rb.saved) + " · reason/error=" + ((rb && (rb.reason || rb.error)) || "—"));

@@ -205,6 +205,11 @@ function section(t) { console.log("\n=== " + t + " ==="); }
       Ledger.subDir(tmpSL) === path.join(tmpSL, "sentiment"));
     chk("sentiment_archive 的 re-export 与 core/sentiment_ledger 是同一个函数（P1 下沉未走样）",
       SentArchive.coverage === Ledger.coverage && SentArchive.inputLedger === Ledger.inputLedger);
+    const CSlots = require(path.join(DIR, "src", "core", "cross_slots.js")), CRec = require(path.join(DIR, "src", "fetch", "cross_record.js")), s1 = CSlots.selftest(), s2 = CRec.selftest();
+    chk("★ 本轮新增两模块的固定向量自证（槽位/不许写旧 + 早槽合并/台账；都含负向）", s1.ok && s2.ok, [s1, s2].map(x => x.fails.join("/") || x.n + " 项").join(" · "));
+    fs.writeFileSync(path.join(tmpSL, "sectors_data.js"), 'const SECTORS = {"boards":{"industry":[{"name":"电子","code":"pt01801080","chg":-1.47,"mainFlow":-149.77,"mainPct":-3.21,"flowSrc":"tencent"}]}};\n');
+    const bA = SentArchive.build(tmpSL, { date: "20261001" }), bB = SentArchive.build(tmpSL, { date: "20260930" });
+    chk("★ 板块存档自描述：行带 code/flowSrc + 非交易日盖 nonTrade（交易日不盖）", bA.record.board.industry[0].code === "pt01801080" && bA.record.board.industry[0].flowSrc === "tencent" && bA.record.nonTrade === true && bB.record.nonTrade === undefined, JSON.stringify({ hol: bA.record.nonTrade === true, trd: bB.record.nonTrade }));
   } finally { fs.rmSync(tmpSL, { recursive: true, force: true }); }
 
   /* ---- 8p.5 picks_stats：拆出去的统计/均线叶子（纯函数，全离线） ---- */

@@ -52,8 +52,10 @@ const BACKEND = [
   /* 隔夜跨市场（美股+期货）与「明日作战单」：22:00 后的独立计时器调用 */
   "src/fetch/us_fetch.js", "src/core/cross_core.js", "src/core/night_core.js", "src/core/night_schedule.js",
   /* 隔夜跨市场**逐日存档**：把美股/期货快照冻结成 cross/YYYYMMDD.json，为验证
-   * 「隔夜美股涨跌 → 次日 A 股」积累可回放样本。与 night_core 同节拍，不参与名单/分数。 */
-  "src/fetch/cross_archive.js",
+   * 「隔夜美股涨跌 → 次日 A 股」积累可回放样本。与 night_core 同节拍，不参与名单/分数。
+   * ★ 2026-10-09 起两个槽（夜槽当晚预览 + 早槽合并完整美股收盘），判据在 core/cross_slots.js，
+   *   记录整形/合并搬到 fetch/cross_record.js（cross_archive.js 贴死长度棘轮 ⇒ 按纪律拆分）。 */
+  "src/fetch/cross_archive.js", "src/fetch/cross_record.js", "src/core/cross_slots.js",
   /* 消息面**候选清单扫描**：半自动策划第一步，21:30 后读快照+events 产出 news_pending.json，
    * 供 AI 按 ai_news_agent.md 结构化写入 ai_news.json；只读不写业务数据、不改分不改榜。 */
   "src/fetch/news_scan.js",

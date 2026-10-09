@@ -10,7 +10,8 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
  *   没有价格序列）。所以 cross_core.js 这一层 `replayable:false`，只能做环境档位与联动标签，
  *   永远过不了 G1（可回放）。
  *
- *   本文件每天 23:00 后把它们冻结一份：从今天起，60 个交易日后就有 60 个可回放样本，
+ *   本文件**每天两个槽**把它们冻结：夜槽（≥23:00，当晚预览）+ 早槽（05:00–09:00，合并完整美股收盘）。
+ *   从今天起，60 个交易日后就有 60 个可回放样本，
  *   那时才谈得上验证「隔夜美股涨跌 → 次日 A 股」这条关系（先测量、再上线）。
  *   一天一个 JSON（约 5~20 KB），一年约 5 MB —— 存得起。
  *
@@ -27,6 +28,8 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
  *     us:{ quotes:{code:{last,chgPct,prevClose,suspect,ts}}, n },                 // 全量美股（含指数+个股）
  *     fut:{ items:[{c,name,price,prev,chg,pct,market,time,date,suspect}], n, unusable } }
  *   ⚠ 美股指数涨跌驱动档位（regime.used），但 us.quotes 里同样有它们的完整字段，不重复单列。
+ *   ★ 2026-10-09 起：早槽把**完整美股收盘**并进"最大日期那份"：`usClose`(={quotes,n}) +
+ *     `usCloseNewest`/`usCloseAt`/`usCloseLabel`。键语义不变（`cross[D]` 仍是供 A 股 D+1 用的隔夜输入）。
  *
  * 用法：
  *   node cross_archive.js              # 抓取并生成今天的存档（已存在则跳过）
@@ -41,6 +44,8 @@ const TZ = require("../shared/tz.js");
 const fs = require("fs");
 const path = require("path");
 const crossCore = require("../core/cross_core.js");
+const REC = require("./cross_record.js");          /* ★ 本轮：记录整形 + 早槽合并（原住本文件，拆出去腾行数） */
+const SLOTS = require("../core/cross_slots.js");   /* ★ 本轮：两个槽与「不许写旧」判据的唯一实现 */
 
 const DIR = DATA;   /* 工程化 P4：DIR 的语义是「数据/台账目录」；代码一律走 require 相对路径 */
 const args = process.argv.slice(2);
@@ -51,7 +56,6 @@ const GATE_DAYS = 60;   // methodology.md 的门槛：独立交易日 ≥ 60 才
 function subDir(dir) { return path.join(dir || DIR, SUB); }
 function fileOf(dir, date) { return path.join(subDir(dir), date + ".json"); }
 function dstr(d) { return TZ.ymdCompact(d); }   /* ★ 紧凑日走 `tz.js` 的唯一实现（原先此处内联了一遍日期算术） */
-function rd(v, d) { return (v == null || isNaN(v)) ? null : Math.round(v * Math.pow(10, d == null ? 2 : d)) / Math.pow(10, d == null ? 2 : d); }
 
 /* ---------- 数据常量：美股/期货品种映射（价格序列抓实时，映射来自版本化数据文件） ---------- */
 function readConsts(dir) { return crossCore.readConsts(dir || DIR); }
@@ -63,48 +67,9 @@ function codesOf(dir, o) {
   return { usCodes: usCodes, futCodes: futCodes, consts: consts };
 }
 
-/* ---------- 瘦身：只冻「价格 + 时点」，不冻可随时重算的解释（标签/环节聚合） ---------- */
-function slimUs(quotes) {
-  const out = {};
-  Object.keys(quotes || {}).forEach(c => {
-    const q = quotes[c];
-    if (!q) return;
-    out[c] = { last: rd(q.last, 4), chgPct: rd(q.chgPct, 2), prevClose: rd(q.prevClose, 4),
-      suspect: !!q.suspect, ts: q.ts || null };
-  });
-  return out;
-}
-function slimFut(items) {
-  return (items || []).filter(q => q && !q.empty && !q.unsupported && q.price != null && isFinite(q.price))
-    .map(q => ({ c: q.c, name: q.name || "", price: rd(q.price, 4), prev: rd(q.prev, 4),
-      chg: rd(q.chg, 4), pct: rd(q.pct, 2), market: q.market, time: q.time || null, date: q.date || null,
-      suspect: !!q.suspect }));
-}
-
-/* ---------- 组装（**同步**，只接受注入数据，不打网络、不读数据常量） ----------
- * 与抓取分开，测试才能在不打网络、不 await、不准备数据文件的情况下验全部规则。
- * 数据常量（品种映射）只在 build() 里用于列出要抓的代码，这里不碰。 */
-function assemble(dir, o) {
-  const opts = o || {};
-  const usQuotes = opts.usQuotes || {};
-  const futItems = opts.futItems || [];
-  const regime = crossCore.regimeOf(usQuotes, crossCore.CFG);
-  const session = crossCore.sessionOf(usQuotes, futItems, crossCore.CFG, regime.used.map(u => u.code));
-  const futSlim = slimFut(futItems);
-  const date = opts.date || dstr();
-  const rec = {
-    date: date, ts: TZ.isoLocal(),
-    regime: regime,
-    session: session,
-    us: { quotes: slimUs(usQuotes), n: Object.keys(usQuotes || {}).length },
-    fut: { items: futSlim, n: futSlim.length, unusable: (futItems || []).length - futSlim.length }
-  };
-  /* 宁缺勿假：美股指数与期货一个有效都没有 → 不写（空壳会让「已存档天数」变成假话） */
-  if (!regime.used.length && !futSlim.length) {
-    return { saved: false, reason: "无任何有效输入（美股指数与期货全缺 / 全 suspect）" };
-  }
-  return { saved: true, date: date, record: rec };
-}
+/* 记录整形（`slimUs` / `slimFut` / `assemble`）与早槽合并已搬到 `./cross_record.js`
+ *（本文件贴死文件长度棘轮 ⇒ 按"热点文件只许拆分、不许加长"的纪律先拆）。
+ * 导出面不变：下面 `module.exports` 原地 re-export ⇒ `test_picks.js` §11d2 的 `CA.assemble` 照旧。 */
 
 /* ---------- 抓取 + 组装（异步；opts.usQuotes / opts.futItems 注入后即离线） ---------- */
 async function build(dir, opts) {
@@ -126,7 +91,7 @@ async function build(dir, opts) {
       futItems = (r && (r.items || r.quotes)) || [];
     }
   }
-  return assemble(dir, Object.assign({}, o, { usQuotes: usQuotes || {}, futItems: futItems || [], consts: cc.consts }));
+  return REC.assemble(dir, Object.assign({}, o, { usQuotes: usQuotes || {}, futItems: futItems || [], consts: cc.consts }));
 }
 
 /* ---------- 读写 ---------- */
@@ -162,21 +127,28 @@ function guard(dir, o) {
   const now = (o && o.now instanceof Date) ? o.now : new Date();
   const day = dstr(now);
   if (o && o.force) return null;
-  const mins = now.getHours() * 60 + now.getMinutes();
-  /* 23:00 前不生成：美股那时刚开盘、夜盘还没成形，隔夜环境尚未定型 */
-  if (mins < 23 * 60) return { day: day, reason: "未到 23:00（美股/夜盘尚未成形）" };
+  /* 两个槽由 `core/cross_slots` 唯一判定：夜槽 ≥23:00（夜盘成形）/ 早槽 05:00–09:00（美股整场已收） */
+  const slot = SLOTS.slotOf(now);
+  if (!slot) return { day: day, reason: "未到 23:00（美股/夜盘尚未成形）" };
+  if (slot === "close") return { day: day, slot: slot };   /* 早槽：放行，但只做「合并进既有那份」（判据在 refresh） */
   if (doneDay === day) return { day: day, reason: "当天已生成" };
   if (has(dir, day)) { doneDay = day; return { day: day, reason: "当天已存档" }; }
   return null;
 }
+/* 早槽合并要用的读写函数由这里注入（fetch/core 两层都不必知道文件名规则） */
+const io = { coverage: coverage, load: load, save: save };
 async function refresh(dir, opts) {
   const o = opts || {};
   const g = guard(dir, o);
-  if (g) return { saved: false, reason: g.reason, day: g.day };
+  if (g && g.slot !== "close") return { saved: false, reason: g.reason, day: g.day };
+  const slot = (g && g.slot) || "night";
   const day = dstr((o.now instanceof Date) ? o.now : new Date());
   try {
-    const b = await build(dir, o);
+    /* ★ 时钟可注入：文件名也必须跟着 `day` 走，否则"只按了守卫、没按文件名"（实测踩过：注入了 now 却写出今天的键） */
+    const b = await build(dir, Object.assign({}, o, { date: o.date || day }));
     if (!b.saved) return b;
+    /* ★ 早槽：只把完整美股收盘并进"盘上已存在的最大日期那份"，**不新开文件**（键语义不变） */
+    if (slot === "close") return REC.mergeUsClose(dir, b.record, io);
     const s = save(dir, b.record);
     doneDay = day;
     const cov = coverage(dir);
@@ -192,6 +164,7 @@ function inputLedger(dir) {
   const cov = coverage(dir);
   return {
     archive: { days: cov.days, from: cov.from, to: cov.to, gate: GATE_DAYS,
+      closeDays: REC.closeStat(dir, io).closeDays,   /* ★ 带「完整美股收盘」的份数（测量层样本量，非回放门槛） */
       canReplay: cov.days >= GATE_DAYS,
       why: cov.days >= GATE_DAYS
         ? "存档已够 " + GATE_DAYS + " 天，可以开始验证「隔夜美股/期货 → 次日 A 股」"
@@ -201,8 +174,9 @@ function inputLedger(dir) {
   };
 }
 
-module.exports = { assemble, build, save, load, has, coverage, refresh, guard, inputLedger, readConsts, codesOf,
-  slimUs, slimFut, SUB, GATE_DAYS, fileOf };
+module.exports = { assemble: REC.assemble, slimUs: REC.slimUs, slimFut: REC.slimFut, mergeUsClose: REC.mergeUsClose,
+  closeStat: REC.closeStat, build, save, load, has, coverage, refresh, guard, inputLedger, readConsts, codesOf,
+  fileOf, subDir, SUB, GATE_DAYS };
 
 if (require.main === module) {
   /* ★ N247：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**抓取之前**。 */
@@ -216,6 +190,7 @@ if (require.main === module) {
   refresh(DATA, { force: HAS("--force"), offline: HAS("--offline") }).then(r => {
     if (r.error) { console.error("[cross] 失败：" + r.error); process.exit(1); }
     if (!r.saved) { console.log("[cross] 跳过：" + r.reason); process.exit(0); }
+    if (r.slot === "close") { console.log("[cross] 已合并完整美股收盘 → cross/" + r.into + ".json（美股最新 " + (r.usCloseNewest || "—") + "）"); process.exit(0); }
     console.log("[cross] 已存档 " + r.date + "（" + Math.round(r.bytes / 1024) + " KB，档位 " + r.regime +
       "）→ cross/" + r.date + ".json | 累计 " + r.days + " 天（" + r.from + " ~ " + r.to + "）");
   }).catch(e => { console.error("[cross] 异常：" + e.message); process.exit(1); });

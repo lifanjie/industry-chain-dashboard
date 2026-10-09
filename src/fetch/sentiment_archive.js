@@ -34,6 +34,7 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
  * ==========================================================================*/
 "use strict";
 const TZ = require("../shared/tz.js");
+const TD = require("../shared/trading_days.js");
 const fs = require("fs");
 const path = require("path");
 
@@ -41,7 +42,8 @@ const DIR = DATA;   /* 工程化 P4：DIR 的语义是「数据/台账目录」�
 const args = process.argv.slice(2);
 const HAS = n => args.indexOf(n) >= 0;
 const SUB = "sentiment";
-const TOP_BOARD = 12;         // 每个板块类别冻结前 N 名（按主力净流入绝对值）
+const TOP_BOARD = 12;         // 兼容用：默认每类前 N 名（按主力净流入绝对值）
+const TOP_CONCEPT = 30;       // ★ 概念板块冻结前 N；行业改为**全量**（cap=Infinity，见 build）
 
 /* 工程化 P8：`subDir/fileOf/coverage/inputLedger` 已提到 `src/core/sentiment_ledger.js`
  *（picks_core 要读情绪台账，core 不能反向依赖 fetch 层）。这里 re-export 保持兼容。 */
@@ -100,11 +102,11 @@ function indexStats(ib) {
   });
   return Object.keys(out).length ? out : null;
 }
-function topBoards(list) {
+function topBoards(list, cap) {
   return (list || []).slice()
     .sort((a, b) => Math.abs(b.mainFlow || 0) - Math.abs(a.mainFlow || 0))
-    .slice(0, TOP_BOARD)
-    .map(x => ({ name: x.name, chg: rd(x.chg, 2), mainFlow: rd(x.mainFlow, 2), mainPct: rd(x.mainPct, 2) }));
+    .slice(0, cap == null ? TOP_BOARD : cap)
+    .map(x => ({ name: x.name, code: x.code || null, chg: rd(x.chg, 2), mainFlow: rd(x.mainFlow, 2), mainPct: rd(x.mainPct, 2), flowSrc: x.flowSrc || null }));
 }
 
 /* ---------- 组装 ---------- */
@@ -120,11 +122,12 @@ function build(dir, opts) {
     date: date, ts: TZ.isoLocal(), traded: !!(pool || (sec && sec.heat)),
     index: index,
     pool: pool,
-    board: sec && sec.boards ? { industry: topBoards(sec.boards.industry), concept: topBoards(sec.boards.concept) } : null,
+    board: sec && sec.boards ? { industry: topBoards(sec.boards.industry, Infinity), concept: topBoards(sec.boards.concept, TOP_CONCEPT) } : null,
     margin: sec && sec.margin ? { date: sec.margin.date || null, market: sec.margin.market == null ? null : sec.margin.market } : null,
     north: sec && sec.north && Object.keys(sec.north).length ? sec.north : null,
     heat: sec && sec.heat ? sec.heat : null
   };
+  TD.stampNonTrade(rec, date);   /* ★ 非交易日戳的唯一实现（假期重复行靠它排除；判不了不猜） */
   /* 一个有效输入都没有 → 不写（宁缺勿假：写一份空壳会让"已存档天数"变成假话） */
   if (!pool && !index && !rec.board && !rec.margin && !rec.north && !rec.heat) {
     return { saved: false, reason: "无任何有效输入（快照/板块/指数全缺）" };
@@ -180,7 +183,7 @@ function refresh(dir, opts) {
 /* ---------- 供数据包/界面引用的"输入可用性台账"：见 core/sentiment_ledger.js（P8 提取） ---------- */
 
 module.exports = { build, save, load, has, coverage, refresh, inputLedger, poolStats, indexStats, topBoards,
-  SUB, TOP_BOARD, fileOf };
+  SUB, TOP_BOARD, TOP_CONCEPT, fileOf };
 
 if (require.main === module) {
   /* ★ N247：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**抓取之前**。 */
