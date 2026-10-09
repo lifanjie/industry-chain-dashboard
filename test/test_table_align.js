@@ -126,5 +126,20 @@ console.log("\n===== ③ 资金流补写：不许只认单源 =====");
     "fetchFlowRowsSina 仍在模块里（fetchFlowRows 内部会兜到它）");
 }
 
+console.log("\n===== ④ JS 挂出去的 class 不许「没有规则」（把 class_audit 接成门禁）=====");
+{
+  /* 为什么要有它：`tools/class_audit.js` 一直只是个"建议"（既不在 `check`、也不在 `ci.sh`）⇒
+   *   2026-10-09 实测它真的捞出一个漏网的：`mobile_app.js` 里 `<div class="r5 cyqsum">`，
+   *   而 `r5` **没有任何 CSS 规则** —— 它挂在 `.r1`–`.r4` 那个"行级家族"里，看着像"少写了一条规则"。
+   *   （那一行的样式其实全由 `.cyqsum` 给，所以**删掉零视觉变化**。） */
+  const r = require("child_process").spawnSync(process.execPath, [path.join(ROOT, "tools", "class_audit.js")], { encoding: "utf8", cwd: ROOT });
+  const out = String((r.stdout || "") + (r.stderr || ""));
+  chk("★ `class_audit` 退出码 0：JS 挂出去的 class 里**没有「未定性」的**（未定义规则又没登记在 `KNOWN_HARMLESS`）",
+    r.status === 0, r.status === 0 ? "退出码 0" : "退出码 " + r.status + " ｜ " + out.split("\n").filter(l => /^  · /.test(l)).join(" ｜ ").slice(0, 200));
+  chk("★ 负向（守卫不许空转）：工具**真读到了东西**（有已定性的无害项 `sigsep`、且它自报定义了多少 class）",
+    /sigsep/.test(out) && /定义 \d+ 个 class/.test(out),
+    (out.match(/定义 \d+ 个 class/) || [""])[0] + " · 含 sigsep=" + /sigsep/.test(out));
+}
+
 console.log("\n" + (fail ? "✗ " : "✓ ") + pass + " 项通过" + (fail ? "，" + fail + " 项失败" : ""));
 process.exit(fail ? 1 : 0);

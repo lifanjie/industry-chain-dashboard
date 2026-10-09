@@ -487,7 +487,7 @@ function cardHtml(r) {
     <div class="r4"><span class="flow ${cf}" title="主力净流入${r.flowSrc === "sina" ? "　⚠ 本只来自新浪口径（腾讯降级路径），与东财口径不可比" : r.flowSrc === "ashareapi" ? "　⚠ 本只来自付费 A股数据 API（新浪未覆盖、由付费源补），与东财口径差约 2%" : "　口径：东方财富 f62"}">主力 ${em ? fmt(r.flow, 2, true) + "亿" + (r.flowSrc === "sina" ? '<sup style="color:var(--warn);cursor:help" title="新浪口径，与东财不可比">*</sup>' : r.flowSrc === "ashareapi" ? '<sup style="color:var(--warn);cursor:help" title="付费 A股数据 API 口径，与东财差约 2%">†</sup>' : "") : "—"}</span>
       <span style="color:var(--sub);">${em && d.f184 != null ? "占比 " + fmt(d.f184, 1, true) + "%" : ""}</span>
       <span style="color:var(--sub);">市值 ${fmt(r.mcap, 0)}亿</span>      <span style="color:var(--sub);" title="量比 = 当日量 ÷ 前5日均量（与桌面端同一个 volRatioOf；描述性读数，独立用它选股实测 IC 为负）">量比 <b class="${r.volRatio == null ? "" : (r.volRatio >= 2 ? "up" : (r.volRatio < 0.7 ? "" : "num"))}">${r.volRatio == null ? "—" : fmt(r.volRatio, 2)}</b></span> <span class="spark">${sparkSvg(r.spark)}</span></div>
-    ${cyqSum ? '<div class="r5 cyqsum">🧱 ' + esc(cyqSum) + "</div>" : ""}
+    ${cyqSum ? '<div class="cyqsum">🧱 ' + esc(cyqSum) + "</div>" : ""}
     <span class="more">长按看更多</span>`;
 }
 

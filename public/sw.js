@@ -1,10 +1,13 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v136";   /* ★ 2026-10-09（v136）侧别表列序修正：v135 加「产业链」列时把单元格插在现价/涨跌**之后**，
+const CACHE = "dsh-shell-v137";   /* ★ 2026-10-09（v137）手机卡片去掉无规则的 `.r5` 挂钩（样式本由 `.cyqsum` 全权提供，
+  *   删掉零视觉变化）；并把 `tools/class_audit.js` 接成常驻门禁（`test/test_table_align.js` §④）——
+  *   它上线以来一直只是"建议"，本轮真捞出一个漏网的：`<div class="r5 cyqsum">` 挂在 `.r1`–`.r4` 那个行级家族里，
+  *   看着像"少写了一条规则"。上一版 v136 = 侧别表列序修正：v135 加「产业链」列时把单元格插在现价/涨跌**之后**，
   *   而表头写的是在「环节」之后 ⇒ 三张侧别表整行错位一格（实测：`产业链` 列显示的是预挂限价的数字、
   *   `涨跌%` 列显示的是链名 —— 用户点名"标题和行内容不一致，没有对齐"）。现在按表头次序插入。
-  *   回归锁：`test/test_table_align.js`（真装载真渲染后数每行格数 = 表头格数）。上一版 v135 三件事：
+  *   回归锁：`test/test_table_align.js`（真装载真渲染后数每行格数 = 表头格数）。v135 三件事：
   *   ① 三张侧别表把「区间位%」换成**所属产业链**（链名由新增的 `pkChainTxt()` 从全局
   *   `PRESETS[r.preset].label` 剥 emoji 与「产业链」后缀得到；数据侧 `leftside_core` 两处建行补
   *   `preset: st.preset`）；② **个人习惯排序的百分位口径修正**：`sort_registry.js` 的 `pickq` 在某列只有一只票有数据时把排名百分位

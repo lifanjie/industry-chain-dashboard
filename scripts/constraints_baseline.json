@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-09T05:35:31",
-  "reason": "2026-10-09：ws-size 1199→1217（探针）；test_table_align 扩到 8 项；flow-gap 补写改走 fetchFlowRows",
+  "updatedAt": "2026-10-09T05:44:29",
+  "reason": "2026-10-09 壳 v136→v137 指纹同步（mobile_app 去掉无规则的 .r5 挂钩）+ class_audit 接入 test_table_align §④",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v136",
-    "digest": "239500153bf4",
+    "cache": "dsh-shell-v137",
+    "digest": "eeeeef578cb9",
     "count": 50,
     "unresolved": [
       "m"
@@ -37,7 +37,7 @@
       "picks_side_view.js": "a622a6da2a02",
       "picks_intra_view.js": "84a1b1f65530",
       "auth_app.js": "7d637fa1ec6d",
-      "mobile_app.js": "9821ffc740d7",
+      "mobile_app.js": "3ce74b20a4ed",
       "mobile_boot.js": "ccbac203999e",
       "dashboard_app.js": "7117b78a6b4b",
       "push_view.js": "36496d870034",
@@ -277,7 +277,7 @@
       "test_snapshot_paid.js": 38,
       "test_snapshot_prev_read.js": 7,
       "test_split_modules.js": 38,
-      "test_table_align.js": 8,
+      "test_table_align.js": 10,
       "test_ulist_fallback.js": 40,
       "test_ulist_paid.js": 51,
       "test_us_data.js": 37,
