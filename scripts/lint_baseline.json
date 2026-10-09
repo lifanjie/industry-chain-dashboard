@@ -1,7 +1,7 @@
 {
   "note": "scripts/lint.js 的基线（文件行数棘轮 + 前端内联 on* 棘轮；两者都只许变短）",
-  "updatedAt": "2026-10-09T01:26:10",
-  "reason": "2026-10-09 真缺陷修复（主源被掐时兜底链静默补回 0 只）：src/server/snapshot_core.js 606→612（emFailed 改存对象 + 降级函数入口加形状容错/哨兵 + 说明）、test/test_snapshot_backoff.js 159→165（形状契约守卫：交给降级链的必须有 .code）；test/test_phase_windows.js 566→565 收紧",
+  "updatedAt": "2026-10-09T01:55:06",
+  "reason": "2026-10-09 修两条**假阳性**（每个交易日盘中必然出现、会让环路回滚真代码）：N312 的『三时钟同解』只在日线已含当日时成立（盘中快照日 10-09 vs 日线末日 10-08 ⇒ 次日那支必然分叉，而同节 N316 正断言会分叉）；N358 比『同一规则两条管道』而面板 asOf 还停在昨天 ⇒ 两条管道读的是两天的数据（实测 11 只 vs 25 只）。两条都加前置条件 + 『判不了也登记』（项数不随数据态掉）。test/test_badge_clock.js 806→834；src/shared/trading_days.js 268→272（isTradingDay 与 dayStateOf 口径收敛到一处）",
   "sizes": {
     "src/core/alerts_core.js": 262,
     "src/core/backtest_core.js": 373,
@@ -150,7 +150,7 @@
     "src/shared/market_of.js": 31,
     "src/shared/req_body.js": 86,
     "src/shared/sina_flow.js": 92,
-    "src/shared/trading_days.js": 268,
+    "src/shared/trading_days.js": 272,
     "src/shared/tz.js": 41,
     "src/shared/ulist_row.js": 95,
     "src/shared/upstream_backoff.js": 68,
@@ -165,7 +165,7 @@
     "test/test_ashare_source.js": 632,
     "test/test_auth.js": 811,
     "test/test_backtest.js": 242,
-    "test/test_badge_clock.js": 806,
+    "test/test_badge_clock.js": 834,
     "test/test_boot_timers.js": 204,
     "test/test_chain_skip.js": 119,
     "test/test_chip_shape.js": 285,

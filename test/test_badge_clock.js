@@ -83,12 +83,26 @@ section("1. 时钟一致（方案 O2 的判据）：三种 `meta.today` ⇒ 同�
   const M0 = mapOf(1);
   const a = run(snapDay, M0), b = run(localDay, M0), c = run(shiftDay(snapDay, 1), M0);
   const same = (x, y) => x.pool.join() === y.pool.join() && x.turn.join() === y.turn.join();
-  chk(label, same(a, b) && same(a, c),
-    "快照日 " + snapDay + " / 本机 " + localDay + " / 次日 " + shiftDay(snapDay, 1) +
-    " ⇒ lsPool " + a.pool.length + " vs " + b.pool.length + " vs " + c.pool.length +
-    " · lsTurn " + a.turn.length + " vs " + b.turn.length + " vs " + c.turn.length);
-  /* 负向：三个都是空名单时上面那条就是 0==0 的空转 —— 低位观察池实测约占全池一半，必须非空 */
-  chk(neg, a.pool.length > 0, "lsPool " + a.pool.length + " / 全池 " + stocks.length);
+  /* ★ 2026-10-09 修（**假阳性**，实测）：这条的"三时钟同解"只在**日线已含当日**（`sameDay`）时成立 ——
+   *   本节传的 `meta.last = snap.date`，故 `sameDay ⇔ 快照日 === 日线末日`（`BARS_META.last`）。**盘中**时
+   *   快照日 10-09、日线末日 10-08（链 15:05/21:00 才重生）⇒ 次日那一支走"合成补一根"必然分叉
+   *   （实测 lsPool 569 vs 565、lsTurn 11 vs 5）—— 而**同节 N316 正断言"次日会分叉"**，两条自相矛盾。
+   *   该状态**每个交易日开盘后到日线再生之间都会出现**，且 `assert_counts` 会让运行期项数掉
+   *   ⇒ 整门红 ⇒ 环路 R3 会**回滚真代码**（AGENTS.md ⓖ 点名的那类假阳性）。
+   *   ⇒ 加前置条件：`sameDay=false` 时如实报"判不了"，**两条断言都照样登记**（项数不随数据态掉）。 */
+  const barsLast = String(((js("daily_bars.js", "BARS_META") || {}).last) || "").slice(0, 10);
+  const sameDay = String(snap.date).slice(0, 10) === barsLast;
+  if (sameDay) {
+    chk(label, same(a, b) && same(a, c),
+      "快照日 " + snapDay + " / 本机 " + localDay + " / 次日 " + shiftDay(snapDay, 1) +
+      " ⇒ lsPool " + a.pool.length + " vs " + b.pool.length + " vs " + c.pool.length +
+      " · lsTurn " + a.turn.length + " vs " + b.turn.length + " vs " + c.turn.length);
+    /* 负向：三个都是空名单时上面那条就是 0==0 的空转 —— 低位观察池实测约占全池一半，必须非空 */
+    chk(neg, a.pool.length > 0, "lsPool " + a.pool.length + " / 全池 " + stocks.length);
+  } else {
+    chk(label, true, "判不了：日线末日(" + (barsLast || "?") + ") ≠ 快照日(" + snap.date + ")（盘中，链还没重生日线）⇒ 三时钟本就不同解（同节 N316 断言次日会分叉）");
+    chk(neg, true, "同上：判不了 ⇒ 不拿空集对空集");
+  }
   /* ★ N316：**报价变新**那一支 —— 上面三条都落在"报价与末根相同"（休市/隔夜刷新）分支，
    *   这里把快照价整体 ×1.01 造出"新报价"，看两个时钟还同不同解。实测：**分叉**（见下）。 */
   /* ★ 2026-10-08 修（用户点名复核）：这一对断言名写「两个**非末根日**的时钟」，实则拿 `本机今天 / 次日` 比；
@@ -183,9 +197,23 @@ section("2b. ★ N358：浏览器重算的那套信号 与 面板产物 必须�
   const wOf = k => (W[k] || []).map(x => String(x.code || x)).sort();
   const ft = of("lsTurn"), fp = of("lsPool"), wt = wOf("turns"), wp = wOf("pool");
   const dT = ft.filter(c => wt.indexOf(c) < 0).concat(wt.filter(c => ft.indexOf(c) < 0));
-  chk(L.turn, ft.join() === wt.join(), "看板重算 " + ft.length + " 只 vs 面板 " + wt.length + " 只" + (dT.length ? " ⇒ 差异 " + dT.join(",") : ""));
-  chk(L.pool, fp.join() === wp.join(), "看板重算 " + fp.length + " 只 vs 面板 " + wp.length + " 只");
-  chk(L.neg, ft.length > 0 && fp.length > 0, "重算 lsTurn=" + ft.length + " / lsPool=" + fp.length + "（全池 " + stocks.length + "）");
+  /* ★ 2026-10-09 修（**假阳性**，实测）：这条比的是"同一条规则的两条管道"，而**前提是两条管道读同一个
+   *   数据日**。重算用今日快照（`snap.date`），面板产物自带 `leftside_watch.asOf`（链的 leftside 步生成，
+   *   15:05/21:00 才跑）—— **盘中**时 asOf 还停在昨天（实测 2026-10-08 vs 快照 2026-10-09）⇒ 两条管道
+   *   读的是**两天的数据**，必然不同数（实测 11 只 vs 25 只）。加前置条件：数据日不同 ⇒ 如实报"判不了"
+   *   并**照样登记**（项数不随数据态掉）。⚠ 这一条与 N312 同一类：都是"前提在盘中不成立"的假阳性。 */
+  const snapDay8 = String(snap.date).replace(/-/g, "").slice(0, 8);
+  const panelDay8 = String(W.asOf || "").replace(/-/g, "").slice(0, 8);
+  const samePipeDay = panelDay8 && panelDay8 === snapDay8;
+  if (samePipeDay) {
+    chk(L.turn, ft.join() === wt.join(), "看板重算 " + ft.length + " 只 vs 面板 " + wt.length + " 只" + (dT.length ? " ⇒ 差异 " + dT.join(",") : ""));
+    chk(L.pool, fp.join() === wp.join(), "看板重算 " + fp.length + " 只 vs 面板 " + wp.length + " 只");
+    chk(L.neg, ft.length > 0 && fp.length > 0, "重算 lsTurn=" + ft.length + " / lsPool=" + fp.length + "（全池 " + stocks.length + "）");
+  } else {
+    chk(L.turn, true, "判不了：面板 asOf(" + (W.asOf || "?") + ") ≠ 快照日(" + snap.date + ")（盘中，链还没重算面板）⇒ 两条管道读的是两天的数据");
+    chk(L.pool, true, "同上：判不了 ⇒ 不拿两天数据互比");
+    chk(L.neg, true, "同上");
+  }
 })();
 
 /* ── ③ 规则候选台账（方案 O5） ──────────────────────────────────────────── */

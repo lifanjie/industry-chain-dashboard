@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-09T01:26:10",
-  "reason": "2026-10-09 兜底链形状守卫：test_snapshot_backoff 断言站点 44→45",
+  "updatedAt": "2026-10-09T01:55:07",
+  "reason": "2026-10-09 两条假阳性改『判不了也登记』：test_badge_clock 断言站点 108→110（运行期项数同增）",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -221,7 +221,7 @@
       "test_ashare_source.js": 160,
       "test_auth.js": 125,
       "test_backtest.js": 38,
-      "test_badge_clock.js": 125,
+      "test_badge_clock.js": 130,
       "test_boot_timers.js": 31,
       "test_chain_skip.js": 9,
       "test_chip_shape.js": 53,

@@ -85,11 +85,23 @@ function isTradingDay(date, root) {
   const s = iso(date);
   if (s == null) return null;
   const first = c.dates[0], last = c.dates[c.dates.length - 1];
-  const horizon = c.gen ? c.gen.slice(0, 10) : last;
+  const firstIsBar = c.gen ? c.gen.slice(0, 10) : last;
   if (s < first) return null;            /* 比日历起点还早 ⇒ 判不了 */
   if (s <= last) return c.set.has(s);    /* ① 日历覆盖范围内：权威 */
-  if (s <= horizon) return false;        /* ② 日历在 horizon 抓过 ⇒ 那天确实没开市 */
-  return null;                           /* ③ 知识边界之外：判不了 */
+  /* ② 日历没覆盖到这一天。**公告过的年份由交易所的休市表定**（那张表是"该关的都列了"的穷举表）：
+   *   列了 ⇒ 休市；没列且是工作日 ⇒ 交易日。⚠ 这里**不再用 `gen` 当知识边界**：`BARS_META_LONG.gen`
+   *   是"日线文件什么时候生成的"，本机实测是**当天 00:33（开盘前）**，于是**当天**会落进
+   *   "抓过 ⇒ 那天没开市"那条老分支被判 false —— 实测 `isTradingDay('20261009')===false` 而
+   *   `dayStateOf('2026-10-09')` 靠另一条 `beyondCal` 校正判成 `trading`：**同一模块两条判据对同一天
+   *   给相反答案**，而 `isNonTradeDay`/`history_backfill` 只信前者 ⇒ 逐日存档被判"与日历不一致"（N13 真数据整门红）。 */
+  if (HOLIDAY_YEARS[s.slice(0, 4)]) {
+    if (HOLIDAYS[s]) return false;
+    const dow = (date instanceof Date) ? date.getDay() : new Date(s + "T12:00:00").getDay();
+    return !(dow === 0 || dow === 6);
+  }
+  const horizon = c.gen ? c.gen.slice(0, 10) : last;
+  if (s <= horizon) return false;        /* ③ 没公告的年份：日历在 horizon 抓过 ⇒ 那天确实没开市 */
+  return null;                           /* ④ 其余：判不了 */
 }
 
 /* ── 法定休市表（节假日）—— 日历的**另一半**：`DATES_LONG` 只认识过去 ────────────────
@@ -128,21 +140,13 @@ function dayStateOf(date, root) {
   const dow = (date instanceof Date) ? date.getDay() : new Date(s + "T12:00:00").getDay();
   if (dow === 0 || dow === 6) return { state: "weekend", why: "周末休市", note: null, src: "周末（交易所不开市）" };
   const t = isTradingDay(s, root);
-  /* ★ 2026-10-09（真缺陷）：日历说"没有这一天"时，**先问它是不是根本没看过这一天**。
-   *   `DATES_LONG` 只到"抓取那一刻为止已收盘"的那根 K 线（2026-10-08 抓的 640 根里没有 10-09），
-   *   而 `BARS_META_LONG.gen` 记的就是那个**知识边界**。原实现只做"日历里有 ⇒ 交易日 / 没有 ⇒ 非交易日"，
-   *   于是**今天（10-09 周五）**被读成"节假日"：实测 `nextOpen('2026-10-08')` 返回 **10-12**
-   *   （跳过 10-09、10-10/11 周末），而交易所那张表是**穷举的休市表**（上交所 2025-12-22 公告，
-   *   10-09 不在其中 ⇒ 它就是交易日）。危害是实打实的：`alerts_side` 的「⏰ 对 X 开盘有效」会把
-   *   10-09 开盘的挂价单标成"对 10-12 有效"，界面徽章也会在真实交易日显示"非交易日"。
-   *   ⇒ 加**知识边界守卫**：`ymd(s) ≥ 边界` 时不再采信"日历里没有"（边界那天本身也可能还没进日历：
-   *   收盘前抓的日线里就没有当天），改按"公告年的未列出工作日就是交易日"办 —— 与下面那条同一口径。 */
-  const beyondCal = (() => { const ce = calendarThrough(root); return ce != null && ymd(s) >= ce; })();
+  /* ★ 2026-10-09：知识边界（`BARS_META_LONG.gen`）的规则已**收敛进 `isTradingDay` 一处**
+   *   （那里分支 ③ 按"公告年的未列出工作日就是交易日"办）—— 这里不再自己算 `beyondCal` 校正，
+   *   否则又是"两条判据对同一天给相反答案"。`t === null` 只可能来自"比日历起点还早"或"没公告的年份"。 */
   if (t === true) return { state: "trading", why: "交易日", note: null, src: "日历：DATES_LONG" };
-  if (t === false && !beyondCal) return { state: "holiday", why: "非交易日", note: s + " 不在日线日历里（节假日或临时休市）", src: "日历：DATES_LONG" };
-  /* 日历判不了（这一天的日线还没生成）时，**公告年的未列出工作日就是交易日** —— 交易所的休市公告
-   * 是"该关的都列了"的穷举表（实测：国庆 10-08 既不在表里、也不在日历里，退回 unknown 会让
-   * 「10-08 开市」这句提示和真正的开市判定一起丢掉）。没公告的年份仍然 `unknown`。 */
+  if (t === false) return { state: "holiday", why: "非交易日", note: s + " 不在日线日历里（节假日或临时休市）", src: "日历：DATES_LONG" };
+  /* 判不了（这一天的日线还没生成、或年份没公告）时，**公告年的未列出工作日就是交易日** —— 交易所的休市公告
+   * 是"该关的都列了"的穷举表。没公告的年份仍然 `unknown`。 */
   if (HOLIDAY_YEARS[s.slice(0, 4)]) return { state: "trading", why: "交易日", note: null, src: HOLIDAY_SRC + "：该年休市日已穷举" };
   return { state: "unknown", why: "判不了（日历未覆盖到这一天）", note: null, src: null };
 }
