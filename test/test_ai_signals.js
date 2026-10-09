@@ -59,8 +59,13 @@ section("3. bulk 标记列 + 打包（自描述）");
   const BP_OK = !!(bp && Array.isArray(bp.rows) && bp.rows.length);
   const BP_NF = BP_OK ? "" : "判不了：全池载荷不可用 ⇒ 登记站点（★ N207）";
   const row0 = (bp && bp.rows && bp.rows[0]) || {};
-  chk("bulk 行带 10 个标记键（4 侧别标记 + 5 类信号布尔）", g(BP_OK && ["chgPct", "lsTurn", "lsPool", "rightSide", "qs", "flowIn", "flowOut", "volBreak", "heat", "qMom"].every(k => k in row0), BP_NF), BP_NF);
-  chk("★ MARKER_COLUMNS 与 enrichBulkRows 的键一一对应", (AI.MARKER_COLUMNS || []).map(c => c.key).join(",") === "chgPct,lsTurn,lsPool,rightSide,qs,flowIn,flowOut,volBreak,heat,qMom");
+  chk("bulk 行带 12 个标记键（4 侧别标记 + 5 类信号 + 2 门槛）", g(BP_OK && ["chgPct", "lsTurn", "lsPool", "rightSide", "qs", "flowIn", "flowOut", "volBreak", "heat", "qMom", "gatesPass", "gatesHardOut"].every(k => k in row0), BP_NF), BP_NF);
+  chk("★ MARKER_COLUMNS 与 enrichBulkRows 的键一一对应", (AI.MARKER_COLUMNS || []).map(c => c.key).join(",") === "chgPct,lsTurn,lsPool,rightSide,qs,flowIn,flowOut,volBreak,heat,qMom,gatesPass,gatesHardOut");
+  chk("★ gatesPass 与 /api/ai/stock 的 gates.pass 同源（同一 gatesOf）", g(BP_OK && (function () {
+    const c0 = bp.rows[0].code;
+    const sp = AI.stockPayload(DATA, c0, {});
+    return !!(sp && sp.gates && sp.gates.pass === bp.rows[0].gatesPass);
+  })(), BP_NF), BP_NF);
   chk("★ 信号布尔列与 signals 载荷同数（flowIn/volBreak/qMom 等逐类对拍）", g(BP_OK && (function () {
     const s = AI.signalsPayload(DATA, {});
     const bt = (s.signals && s.signals.byType) || {};

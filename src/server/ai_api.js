@@ -372,7 +372,7 @@ function bulkPayload(dir, opts) {
     if (o.chain && s.preset !== o.chain) return;
     const sc = PC.scoreAt(Object.assign({}, ctx, { segByDay: ctx.segCache }), s.code, dayIdx, { live: MB.live });
     if (!sc) return;
-    const c = chip[s.code] || {};
+    const c = chip[s.code] || {}; const gt = PC.gatesOf ? PC.gatesOf(sc, { live: MB.live }) : null;
     rows.push({
       code: s.code, name: s.name, seg: s.seg || null, preset: s.preset || null,
       score: sc.score, posPct: sc.posPct, chg20Pct: sc.chg20, aboveMa20: sc.aboveMa20,
@@ -382,7 +382,7 @@ function bulkPayload(dir, opts) {
       wPct: c.w == null ? null : c.w, k90Pct: c.k90 == null ? null : c.k90, tw5: c.tw5 == null ? null : c.tw5,
       lowTurn: !!c.lowTurn,
       overheated: (wHigh == null || c.w == null) ? null : (!c.lowTurn && c.w >= wHigh),
-      newsCount: newsN[s.code] || 0
+      newsCount: newsN[s.code] || 0, gatesPass: gt ? gt.pass : null, gatesHardOut: gt ? gt.hardOut : null
     });
   });
   rows.sort((a, b) => (b.score - a.score) || String(a.code).localeCompare(String(b.code)));

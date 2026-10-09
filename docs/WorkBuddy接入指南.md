@@ -15,7 +15,7 @@
 
 ```bash
 # 离线（每次数据更新后重跑，刷新 data/ai_bundle.json）
-node src/server/ai_export.js            # ≈3.7MB，含全池 1034 只 × 33 列
+node src/server/ai_export.js            # ≈3.7MB，含全池 1034 只 × 35 列
 node src/server/ai_export.js --no-bulk --compact   # ≈100KB，不带全池表
 node src/server/ai_export.js --digest telecom      # 打印某条链的 Markdown 摘要
 
@@ -33,7 +33,7 @@ curl -b jar.txt http://127.0.0.1:8008/api/ai/bulk
 |---|---|
 | `GET /api/ai` | 索引：能取什么、口径与纪律（一进门先看这个） |
 | `GET /api/ai/formula` | 记分卡公式（从 CFG 现算）：5 组件权重/锚点/分档 + 门槛 + 变体 + 退出规则 + 禁用清单 |
-| `GET /api/ai/bulk[?chain=xxx]` | **全池紧凑表（1034 只 × 33 列，自描述）**：分数 + 因子 + 筹码/资金流 + 信号/标记布尔 —— 这是 WorkBuddy 自己筛选排序的主材料 |
+| `GET /api/ai/bulk[?chain=xxx]` | **全池紧凑表（1034 只 × 35 列，自描述）**：分数 + 因子 + 筹码/资金流 + 信号/标记布尔 + 门槛布尔 —— 这是 WorkBuddy 自己筛选排序的主材料 |
 | `GET /api/ai/signals` | 今日标记 + **完整信号族（7 类）**明细（含触发原因 msg、预挂价、口径、新鲜度） |
 | `GET /api/ai/stock?code=600519` | 单股一站式：打分拆解 + 门槛（过没过/被哪条拦）+ 可成交性 + 筹码 + 事件 + 消息面 |
 | `GET /api/ai/factors` | 因子证据：IC 矩阵 / 四关 / **晋级(留出段)检验** / 证据台账（E0–E4） |
@@ -45,7 +45,7 @@ curl -b jar.txt http://127.0.0.1:8008/api/ai/bulk
 
 ---
 
-## 2. 字段语义（bulk 33 列，WorkBuddy 无需猜）
+## 2. 字段语义（bulk 35 列，WorkBuddy 无需猜）
 
 每份 bulk 都自带 `columns: [{key, desc}]`，字段含义**以 desc 为准**。要点速览：
 
@@ -70,6 +70,10 @@ curl -b jar.txt http://127.0.0.1:8008/api/ai/bulk
 - `qs`：📈量价齐升=`up` / ⚠️资金背离=`div` / `null`（规则 `chg20>3 ∧ 主力>0 ∧ 当日涨>0` / `chg20>5 ∧ 主力<0 ∧ 当日跌<0`）。
 - `chgPct`：当日涨跌 %（`qs` 的第三个输入）。
 
+**门槛布尔（能不能进今日榜）**
+- `gatesPass`：🚦门槛是否通过（ST/退市/质量D/涨停/成交额下限等；`false` = 进不了今日榜）。
+- `gatesHardOut`：🚫永久/中期真出局（ST/退市/质量D/科创板 ⇒ 永远不进榜；`false` 的失败多为「今日涨停/成交额不足」，可等次日）。
+
 > ⚠ 离线包 `ai_bundle.json` 里 `/api/ai/signals` 的内容在 `bundle.signals` 键下（`bundle.signals.signals.byType.*`、`bundle.signals.markers.*`）——多一层 `signals.` 是因为 bundle 把整个端点响应原样塞进同名键，口径与 HTTP 一致。
 
 ---
@@ -89,7 +93,7 @@ curl -b jar.txt http://127.0.0.1:8008/api/ai/bulk
 
 ```
 ① 取因子证据   GET /api/ai/factors        → 先确认哪些因子有证据（ledger.grade / promotion）
-② 取全池截面   GET /api/ai/bulk           → 33 列：score + 信号布尔 + 标记 + 筹码/资金标签
+② 取全池截面   GET /api/ai/bulk           → 35 列：score + 信号布尔 + 标记 + 门槛布尔 + 筹码/资金标签
 ③ 取信号明细   GET /api/ai/signals        → 7 类信号 + 4 标记，触发原因在 items[].signals[].msg
 ④ 组合筛选     WorkBuddy 自己筛/排序：
                  - 高分 + 买入类信号（flowIn/volBreak/qMom/heat）交集

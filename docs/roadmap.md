@@ -1487,3 +1487,9 @@ if (!cfg.ignoreCooldown && emBackoff.cooling()) { …; return out; }   // count=
 顺带三步运维：重跑 `ai_export.js`（离线包 3.7MB、1034 只 × 33 列）、重启 server.js（HTTP 实测已返回 33 列 + 7 类信号）、AGENTS.md `ws-size` 1296/176→1305/179 同步（离线包计入工作树体积）。
 
 ---
+
+## 【功能】2026-10-09 · bulk 补门槛布尔 `gatesPass` / `gatesHardOut`
+
+WorkBuddy 按分筛全池时可能选中 ST/质量D/涨停等**过不了门槛**的票。bulk 补 `gatesPass`（门槛是否通过）+ `gatesHardOut`（永久/中期真出局），直接调 `gatesOf(sc)`（唯一实现，与 `/api/ai/stock` 同源）。bulk 33 → **35 列**。判据：`test_ai_signals.js` **15 项 ✓**（gatesPass 与 stock 的 gates.pass 同源对拍）、`test_ai.js` **89 项 ✓**（35 列 columns↔rows 键一致）。
+
+---

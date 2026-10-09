@@ -24,7 +24,9 @@ const MARKER_COLUMNS = [
   { key: "flowOut", desc: "💸连续净流出（signals_core.flowOut：反向）" },
   { key: "volBreak", desc: "📊放量新高（signals_core.volBreak：当日量 ≥ 前 20 日均量 ×1.8 且收盘创 20 日新高）" },
   { key: "heat", desc: "🔥股性升温（signals_core.heat：30 日活跃度进前 15% 而 60 日未进前 40%）" },
-  { key: "qMom", desc: "💎质量动量（signals_core.qMom：质量 A/B + 20 日转正 + 主力净流入）" }
+  { key: "qMom", desc: "💎质量动量（signals_core.qMom：质量 A/B + 20 日转正 + 主力净流入）" },
+  { key: "gatesPass", desc: "🚦门槛是否通过（唯一实现 gatesOf.pass：ST/退市/质量D/涨停/成交额下限等；false = 这只进不了今日榜）" },
+  { key: "gatesHardOut", desc: "🚫永久/中期真出局（gatesOf.hardOut：ST/退市/质量D/科创板 ⇒ 永远不进榜；false 的失败多为「今日涨停/成交额不足」类，可等次日）" }
 ];
 
 function setOf(arr) { const s = {}; (arr || []).forEach(x => { if (x) s[x.code || x] = 1; }); return s; }
