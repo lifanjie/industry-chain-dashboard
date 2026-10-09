@@ -681,27 +681,35 @@ function audit() {
    *      · 非入版本的（`daily_bars.js`/`cyq_data.js`/`picks_data.js`/存档…）是**生成物**，生产那份常比开发机新
    *        （实测 2026-10-09：生产 `picks_data.js` 225132 B > 本机 221923 B）⇒ 拿开发副本盖过去就是数据回退。 */
   const shipped = DATA.filter(f => /^data\//.test(f) && isTracked(f));
-  if (!shipped.length) notes.push("本包的 DATA 里没有 data/ 文件 ⇒「解压要显式放行它们」这条要求的前提变了，请复核");
+  if (!shipped.length) notes.push("本包的 DATA 里没有 data/ 文件 ⇒「解压要单独解它们」这条要求的前提变了，请复核");
   else {
     let docTxt = "";
     try { docTxt = fs.readFileSync(path.join(DIR, "docs", "上线发布清单.md"), "utf8"); }
     catch (e) { problems.push("读不到 docs/上线发布清单.md：" + e.message + "（解压命令的判据失效，不许静默放行）"); }
-    const cmds = docTxt.split(/\r?\n/).filter(l => /unzip\b/.test(l) && /dashboard-deploy/.test(l));
+    /* ⚠ 只认**非注释**行：清单开头有一段给人看的示例（以 `#` 开头），把它算进来会让"删掉真命令"被注释掩盖。 */
+    const cmds = docTxt.split(/\r?\n/).filter(l => /unzip\b/.test(l) && /dashboard-deploy/.test(l) && l.trim().indexOf("#") !== 0);
     if (docTxt && !cmds.length) problems.push("docs/上线发布清单.md 里找不到解压命令（判据失效，不许静默放行）");
     else {
-      const noExcl = cmds.filter(l => !/-x\s+['"]?data\/\*/.test(l));
+      /* 通用解包 = 带 `-x 'data/*'` 且**不**在 list 里列 data/ 路径；例外解包 = list 里列出全部入版本文件。
+       * ⚠ 判据形状是**两条命令**，因为 unzip 的 `-x` **优先于** list（实测：写进同一条 ⇒ 一个都解不出来）。 */
+      const generic = cmds.filter(l => /-x\s+['"]?data\/\*/.test(l));
+      const excerpt = cmds.filter(l => !/-x\s+['"]?data\/\*/.test(l) && /['"]data\/[^'"]+['"]/.test(l));
+      const noExcl = cmds.filter(l => !/-x\s+['"]?data\/\*/.test(l) && !/['"]data\//.test(l));
       const missIncl = [], hasOtherIncl = [];
-      cmds.forEach(l => {
+      if (!excerpt.length) missIncl.push("（整份清单里找不到「单独解那 " + shipped.length + " 个文件」的那条命令）");
+      excerpt.forEach(l => {
         shipped.forEach(f => { if (l.indexOf(f) < 0) missIncl.push(f + "（在：" + l.trim().slice(0, 60) + "…）"); });
-        /* 只许放行入版本的那几个：命令里出现别的 data/ 路径 = 可能在往生产灌生成物 */
         const incl = l.match(/['"]data\/[^'"]+['"]/g) || [];
         incl.map(x => x.replace(/['"]/g, "")).filter(p => p.indexOf("*") < 0).forEach(p => { if (shipped.indexOf(p) < 0) hasOtherIncl.push(p); });
       });
+      /* 通用那条里**不许**列任何 data/ 路径：`-x` 会把它一起排除，列了等于自欺 */
+      const genericHasList = generic.filter(l => /['"]data\/[^'"]+['"]/.test(l.replace(/-x\s+['"]?data\/\*['"]?/g, "")));
       if (noExcl.length) problems.push("解压命令没有 `-x 'data/*'`（会把生产数据换成开发机副本）：\n      " + noExcl.join("\n      "));
-      else if (missIncl.length) problems.push("解压命令**没有显式放行**入版本的 data/ 文件（它们不在包外，且生产不会自己生成）⇒ " +
-        "这次发布后生产会停在旧版：\n      " + missIncl.join("\n      "));
-      else if (hasOtherIncl.length) problems.push("解压命令里出现了**非入版本**的 data/ 路径（可能是生成物，会把更新的生产数据盖掉）：" + hasOtherIncl.join(", "));
-      else notes.push("解压命令都带 `-x 'data/*'` ＋ 显式放行 " + shipped.length + " 个入版本 data/ 文件（" + shipped.join(", ") + "）");
+      else if (genericHasList.length) problems.push("通用解包那条命令里既写了 `-x 'data/*'` 又列了 data/ 路径 —— " +
+        "**`-x` 优先于 list**，那样写连入版本文件也解不出来（实测 unzip 会报 excluded filename not matched）：\n      " + genericHasList.join("\n      "));
+      else if (missIncl.length) problems.push("**缺少「单独解入版本 data/ 文件」的那条命令**（它们生产不会自己生成）⇒ 这次发布后生产会停在旧版：\n      " + missIncl.join("\n      "));
+      else if (hasOtherIncl.length) problems.push("单独解包那条命令里出现了**非入版本**的 data/ 路径（可能是生成物，会把更新的生产数据盖掉）：" + hasOtherIncl.join(", "));
+      else notes.push("解压命令是**两条**：一条 `-x 'data/*'` 解其余、一条单独解 " + shipped.length + " 个入版本 data/ 文件（" + shipped.join(", ") + "）");
     }
   }
 
