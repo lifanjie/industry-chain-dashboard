@@ -29,7 +29,7 @@ node src/server/ai_export.js --digest telecom       # → 直接打印某条链�
 | `GET /api/ai/stock?code=600519[&date=YYYY-MM-DD][&live=0\|1]` | 单股一站式：打分拆解 + 因子原值 + 环节 + 门槛 + 可成交性 + 筹码 + 事件 + 消息面 |
 | `GET /api/ai/factors` | 因子证据：IC 矩阵 / 四关 / **晋级(留出段)检验** / 证据台账 |
 | `GET /api/ai/bulk[?chain=telecom][&date=...]` | 全池紧凑表（**自描述列**；含 `overheated` 筹码过热标记与 `lsTurn/lsPool/rightSide/qs` 四标记布尔列），给 AI 自己筛选排序 |
-| `GET /api/ai/signals` | 今日标记：🎯低位转折 / 🎯低位观察 / 🚀强势回踩 + 📈量价齐升 / ⚠️资金背离（含明细、预挂价、口径与新鲜度） |
+| `GET /api/ai/signals` | 今日标记 + **完整信号族（7 类）**：🎯低位转折 / 🎯低位观察 / 🚀强势回踩 + 📈量价齐升 / ⚠️资金背离 + 连续净流入 / 放量新高 / 股性升温 / 质量动量（含明细、预挂价、口径与新鲜度） |
 | `GET /api/ai/news` | 消息面并列层（读） |
 | `POST /api/ai/news` | 消息面并列层（写；`{"items":[...]}`） |
 | `GET /api/ai/bundle[?noBulk=1]` | 上面全部内容的单文件打包 |

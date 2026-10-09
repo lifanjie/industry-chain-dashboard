@@ -2,9 +2,10 @@
 /* =============================================================================
  * ai_signals.js —— 把「今日标记」暴露成只读 JSON（`/api/ai/signals` 与 `bulk` 的标记列共用）
  *
- * 四个标记各走**唯一实现**，本模块**不重算任何判定**：
+ * 四个标记 + 完整信号族（7 类）各走**唯一实现**，本模块**不重算任何判定**：
  *   · 低位转折 / 低位观察 / 右侧回踩（强势回踩）→ `leftside_core.compute(ctx)`（唯一实现，N317 口径）
  *   · 量价齐升 / 资金背离 → `signals_core.qsOf`（唯一实现；render_table/mobile_app 徽章同调它）
+ *   · 连续净流入/净流出·放量新高·股性升温·质量动量 → `signals_core.evalAll`（唯一实现，看板「今日信号」面板同源）
  * 为什么独立成文件：`ai_api.js` 贴死长度棘轮（547 行），标记逻辑放这里，ai_api 只留一行转发。
  * ==========================================================================*/
 const PC = require("../core/picks_core.js");
@@ -29,6 +30,32 @@ function chg20Of(ctx, code) {
   if (!b || !Array.isArray(b.c) || b.c.length < 21) return null;
   const c = b.c, n = c.length;
   return (c[n - 1] > 0 && c[n - 21] > 0) ? (c[n - 1] / c[n - 21] - 1) * 100 : null;
+}
+
+/* 完整信号族（7 类：连续净流入/净流出 · 放量新高 · 股性升温 · 质量动量 · 低位转折 · 低位观察）——
+ * `signals_core.evalAll` 是**唯一实现**。ctx 组装与 `leftside_core.compute` **同一条**（map/hist/grades/trendOf），
+ * `meta.today` 直接复用 `L.staleness.todayUsed`（compute 里 effectiveSnapDay → N317 的产物），
+ * 避免「两个地方各自定 today」漂移。hist 走数据根的 `history/`（不用 leftside 那个 `__dirname` 旧写）。 */
+function signalIndex(ctx, L, dir) {
+  let hist = [];
+  try { hist = require("../core/history_index.js").loadIndex(dir) || []; } catch (e) { hist = []; }
+  const stocks = ctx.stocks || [];
+  const map = {}, snap = (ctx.snap && ctx.snap.stocks) || {};
+  Object.keys(snap).forEach(c => { const s = snap[c]; map[c] = { f2: s.price, f3: s.chg, f5: s.vol, f6: s.amount, f62: s.mainFlow }; });
+  const grades = {};
+  stocks.forEach(st => { grades[st.code] = (ctx.grades || {})[st.code]; });
+  const today = (L && L.staleness && L.staleness.todayUsed) ? String(L.staleness.todayUsed) : String((ctx.meta && ctx.meta.last) || "").replace(/-/g, "");
+  const meta = Object.assign({}, ctx.meta, { today: today });
+  return signals().evalAll({
+    stocks: stocks, map: map, bars: ctx.bars, meta: meta, hist: hist,
+    char: ctx.char || null, grades: grades,
+    trendOf: code => {
+      const b = ctx.bars[code];
+      if (!b || !b.c || b.c.length < 21) return { chg20: null };
+      const c = b.c, n = c.length;
+      return { chg20: (c[n - 1] / c[n - 21] - 1) * 100 };
+    }
+  });
 }
 
 /* 给 bulk 的每一行就地补标记（调用方已含 code / chg20Pct；这里再补 chgPct / lsTurn / lsPool / rightSide / qs） */
@@ -57,6 +84,7 @@ function signalsPayload(dir, opts) {
   let L = null;
   try { L = leftside().compute(ctx); } catch (e) { return { error: "左侧清单计算失败：" + e.message }; }
   if (L.error) return { error: L.error };
+  const sig = signalIndex(ctx, L, dir);
   const snap = (ctx.snap && ctx.snap.stocks) || {};
   const qsUp = [], qsDiv = [];
   (ctx.stocks || []).forEach(st => {
@@ -74,6 +102,7 @@ function signalsPayload(dir, opts) {
     dataAsOf: L.asOf || (ctx.meta && ctx.meta.last) || null,
     mode: "live",
     modeNote: "标记是「当日」实盘口径（收盘后/盘中同一份计算）；不支持回放历史日 —— 历史看 bulk?date= 或 picks 的 verify",
+    signals: { count: sig.count, list: sig.list, byType: sig.byType, days: sig.days },
     markers: {
       lsTurn: L.turns, lsPool: L.pool, rightSide: L.rightSide, rightSelect: L.rightSelect,
       qsUp: qsUp, qsDiv: qsDiv

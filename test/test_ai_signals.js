@@ -42,6 +42,17 @@ section("2. 标记载荷（/api/ai/signals）");
   })(), SP_NF), SP_NF);
 }
 
+section("2b. 完整信号族（7 类，看板「今日信号」同源）");
+{
+  const sp = AI.signalsPayload(DATA, {});
+  const SG2 = require(path.join(DIR, "src", "core", "signals_core.js"));
+  const OK2 = !!(sp && sp.signals && sp.signals.byType && !sp.error);
+  const NF2 = OK2 ? "" : "判不了：标记载荷不可用 ⇒ 登记站点（★ N207）";
+  chk("signals.byType 覆盖全部 7 类（= Signals.ORDER）", g(OK2 && SG2.ORDER.every(k => sp.signals.byType[k]) && Object.keys(sp.signals.byType).length === SG2.ORDER.length, NF2), NF2);
+  chk("★ 每类带自述 label/level（WorkBuddy 不用猜含义）", g(OK2 && SG2.ORDER.every(k => sp.signals.byType[k].label && sp.signals.byType[k].level), NF2), NF2);
+  chk("★ lsTurn/lsPool 与 markers 同数（N358：同一条规则两条管道）", g(OK2 && sp.signals.byType.lsTurn.items.length === sp.markers.lsTurn.length && sp.signals.byType.lsPool.items.length === sp.markers.lsPool.length, NF2), NF2);
+}
+
 section("3. bulk 标记列 + 打包（自描述）");
 {
   const bp = AI.bulkPayload(DATA, {});

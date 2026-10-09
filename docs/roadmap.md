@@ -1459,3 +1459,14 @@ if (!cfg.ignoreCooldown && emBackoff.cooling()) { …; return out; }   // count=
 2. WorkBuddy 实际接入未验证：契约已在 `docs/ai_api.md`，接只需按 `code` 关联 bulk 与 markers。
 
 ---
+
+## 【功能】2026-10-09 · `/api/ai/signals` 补上完整信号族（7 类），供 WorkBuddy 查「买点信号」
+
+上一轮只暴露了 4 个**侧别标记**（低位转折/低位观察/强势回踩 + 量价齐升/资金背离），而它们大多是「非买入信号/只作预告」。真正支撑「更精准推荐」的买入类信号（连续净流入/放量新高/股性升温/质量动量）没暴露。本轮把 `signals_core.evalAll`（看板「今日信号」面板的唯一实现）整族接进 `signalsPayload`：
+
+- 新增 `signals: { count, list, byType(7 类), days }`；`meta.today` 复用 `leftside_core` 的 `L.staleness.todayUsed`（N317 产物，避免两处各自定 today 漂移）；hist 走数据根 `history/`。
+- `markers` 原样保留（rightSide/qs 不在 7 类里，仍走 leftside_core / qsOf）。
+
+判据：`node test/test_ai_signals.js` **13 项 ✓**（新增 3 条：7 类覆盖 = Signals.ORDER、每类自述 label/level、lsTurn/lsPool 与 markers 同数）。实测当日：flowIn 42 / volBreak 56 / qMom 111 / flowOut 146 / lsTurn 80 / lsPool 529 / heat 0（heat 今日真实无样本）。
+
+---
