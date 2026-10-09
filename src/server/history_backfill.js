@@ -436,10 +436,13 @@ async function runFlowGap(pool) {
           for (let t = 0; t < 3 && !flow; t++) {
             await waitThrottle();
             try {
-              /* 直接用新浪，不走 fetchFlowRows：本模式补的是"存档与实时管线同口径"，
-               * 而实时管线 snapshot_core 用的就是新浪。先去撞两个已确认不可达的
-               * 东财节点只是白等 2×300ms/只（791 只 ≈ 8 分钟纯浪费）。 */
-              flow = await fetchFlowRowsSina(code);
+              /* ★ 2026-10-09 修：这里原来**只**调 `fetchFlowRowsSina`，注释理由是"东财两个节点已确认
+               *   不可达，去撞只是白等"。实测推翻：对 `20261009` 那 28 只缺流标的逐只对拍两条源 ——
+               *   **新浪 24/24 全无当日数据**（HTTP 200 但那天没有），而**东财 7/24 有**。
+               *   ⇒ 「只用新浪」等于把"能补的"也判成失败（下面 `failed.push`），缺口永远清不掉。
+               *   改回 `fetchFlowRows`（它自己就是"东财优先 + 新浪兜底"，并在结果里带 `__src`）。
+               *   代价：东财真挂时每只多等两跳（`EM_SKIP_AFTER` 仍会在连续 6 败后整轮跳过东财）。 */
+              flow = await fetchFlowRows(code);
             } catch (e) {
               if (isThrottleErr(e)) throttleUntil = Date.now() + THROTTLE_MS * (t + 1);
               await sleep(600 * (t + 1));

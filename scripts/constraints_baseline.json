@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-09T04:59:52",
-  "reason": "2026-10-09 壳 v135→v136（侧别表列序修正 + test_table_align 回归锁）；ws-size 1184→1199；登记新套件 test_table_align",
+  "updatedAt": "2026-10-09T05:35:31",
+  "reason": "2026-10-09：ws-size 1199→1217（探针）；test_table_align 扩到 8 项；flow-gap 补写改走 fetchFlowRows",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -277,7 +277,7 @@
       "test_snapshot_paid.js": 38,
       "test_snapshot_prev_read.js": 7,
       "test_split_modules.js": 38,
-      "test_table_align.js": 4,
+      "test_table_align.js": 8,
       "test_ulist_fallback.js": 40,
       "test_ulist_paid.js": 51,
       "test_us_data.js": 37,

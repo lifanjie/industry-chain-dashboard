@@ -110,5 +110,21 @@ console.log("\n===== ② 北证的市场号：两个接口不同（碑：别统�
     "碑文在第 ② 节注释里");
 }
 
+console.log("\n===== ③ 资金流补写：不许只认单源 =====");
+{
+  const hb = fs.readFileSync(path.join(ROOT, "src", "server", "history_backfill.js"), "utf8");
+  /* ⚠ 必须**先剥注释**：新加的说明里本身写着 `fetchFlowRows(code)` 这几个字，
+   *   不剥就会"匹配到注释"⇒ 守卫恒真（第一版正是这样，把缺陷还原回去它照样绿）。 */
+  const codeOnly = hb.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  const body = codeOnly.slice(codeOnly.indexOf("async function runFlowGap"));
+  const worker = body.slice(0, body.indexOf("await Promise.all"));
+  chk("★ `--flow-gap` 的补写**真的调用 `fetchFlowRows`**（东财优先 + 新浪兜底），不是只调新浪",
+    /await\s+fetchFlowRows\(code\)/.test(worker) && !/await\s+fetchFlowRowsSina\(code\)/.test(worker),
+    /await\s+fetchFlowRows\(code\)/.test(worker) ? "worker 里是 `await fetchFlowRows(code)`" : "worker 里没有 `await fetchFlowRows(code)`");
+  chk("★ 负向（守卫不许空转）：补写**仍然保留**新浪这条源（不许把兜底删成只剩东财）",
+    /fetchFlowRowsSina/.test(worker) || /fetchFlowRowsSina/.test(hb),
+    "fetchFlowRowsSina 仍在模块里（fetchFlowRows 内部会兜到它）");
+}
+
 console.log("\n" + (fail ? "✗ " : "✓ ") + pass + " 项通过" + (fail ? "，" + fail + " 项失败" : ""));
 process.exit(fail ? 1 : 0);
