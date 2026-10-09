@@ -1396,4 +1396,25 @@ if (!cfg.ignoreCooldown && emBackoff.cooling()) { …; return out; }   // count=
 ⇒ **不是数据错**；若要让它带上 `snapTs`，得让收盘链的 `picks` 步在**当日回填行存在时也重跑一次**（现在 `refresh` 的
 `already` 守卫见到当天行就跳过）。改它会动到"当日选股 + 留痕"的写入路径，**必须单独一轮并带负向用例**，本轮不动。
 
+### 已办（下一轮就动手了）：`picks` 步"当日只有回填行时必须重跑"
+
+**改法**（`src/core/picks_build.js` 的 `refresh`）：把"当天已写入"的判据从**看日期**改成**看那行的 `bf`** ——
+`prev && prev.bf !== true` 才跳过。配套语义已经在 `picks_log.mergeDays:36`（实盘 `bf:false` 不被回填 `bf:true` 覆盖），
+所以重跑后实盘行会**胜出**，不需要额外的合并逻辑。
+
+**实测（真跑一次 `refresh`）**：
+
+| | 改前 | 改后 |
+|---|---|---|
+| 日志末行 | `bf=true · snapTs=""` | **`bf=false · snapTs="2026-10-09T07:09:32.241Z"`** |
+| `payload.snapshot` | `usedSnapTs:null · note:"产物未携带 snapTs（无法判定是否陈旧）"` | **`usedSnapTs=latestSnapTs · stale:false · note:"产物快照与磁盘快照一致"`** |
+| 幂等 | —— | 实盘行已存在 ⇒ `saved:false · "当天已写入（20261009）"`（**不许每次重跑都重写**）|
+| 包体积 | 221929 B | 221923 B（仍在 224 KiB 内）|
+
+**连带处理**：重跑后包的实盘名单与**更早生成的** `night_data.js`（明日作战单，由 22:00 / 06:00–09:15 定时器生成、
+**不在收盘链**）不再一致 ⇒ `test_badge_clock` N312 红 3 项。按纪律**用既有生成器**重算：
+`night_core.refresh(DATA, {force:true})` ⇒ `day=20261009`、short 10 只 ⇒ 三套全绿。
+⚠ 22:00 的夜窗会**再算一次**（那时外部层更完整），这次重算只是把时间错位补齐。
+判据：`test_ai` / `test_dashboard` / `test_badge_clock` 全 exit 0 ＋ `npm run check` **exit 0、顶层 ✗ 行 0**。
+
 ---

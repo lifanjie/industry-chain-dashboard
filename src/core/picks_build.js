@@ -495,8 +495,12 @@ function refresh(dir, opts) {
     const r = runToday(ctx, o);
     if (r.error) return { saved: false, reason: r.error };
     const log = loadLog(dir);
-    const already = (log.days || []).some(d => d.date === r.date);
-    if (already && !o.force) return { saved: false, reason: "当天已写入（" + r.date + "）" };
+    /* ★ 2026-10-09：**当日只有"回填行"时必须重跑**。`mergeDays` 的规则是实盘(`bf:false`)不被回填(`bf:true`)覆盖，
+     *   所以"已有那行"若是回填的，光看日期就跳过 ⇒ 这一天**永远**拿不到实盘行：
+     *   落盘的 picks_data 会缺 `snapTs`，`snapFreshness` 对它**判不了陈旧**（实测 77 天全是 `bf=true`、`snapTs=""`）。
+     *   ⚠ 判据看 `bf` 那一行本身，不是日期；实盘行仍在时照旧跳过（幂等不变）。 */
+    const prev = (log.days || []).filter(d => d.date === r.date).slice(-1)[0] || null;
+    if (prev && prev.bf !== true && !o.force) return { saved: false, reason: "当天已写入（" + r.date + "）" };
     log.days = mergeDays(log.days, [r], ctx);
     const s = saveLog(dir, log, ctx);
     const e = exportData(dir, { ctx: ctx });
