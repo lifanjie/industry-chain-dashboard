@@ -1417,4 +1417,19 @@ if (!cfg.ignoreCooldown && emBackoff.cooling()) { …; return out; }   // count=
 ⚠ 22:00 的夜窗会**再算一次**（那时外部层更完整），这次重算只是把时间错位补齐。
 判据：`test_ai` / `test_dashboard` / `test_badge_clock` 全 exit 0 ＋ `npm run check` **exit 0、顶层 ✗ 行 0**。
 
+### 补上守卫（★ 这一轮踩了三个坑，都记下来）
+
+把"当日只有回填行(bf:true) ⇒ 必须重跑"钉成守卫时，连着踩了三个坑：
+
+1. **断言放进了 `--server` 分支** ⇒ 默认运行根本不执行（`test_ai` 计数仍是 88，**没变**才发现）；
+2. 发现后放进 `finish()` **之后** ⇒ 它内部 `process.exit`，**永远到不了**；
+3. 真正原因：`test_ai` 里 `if (si < 0) { finish(); return; }` 在**早退** —— 断言必须在它**之前**；且路径变量名是 `DIR` 不是 `ROOT`。
+
+最终落地：**`test_ai` 加 2 行静态判据**（`/prev\.bf !== true/` 必须在、`/const already = \(log\.days/` 必须不在），
+判据值里带出被改的那一行原文（`test_ai` **88 → 89 项**，可自证它真的跑了）。
+
+⚠ **行为级守卫（临时目录 + 回填行，实测 `saved:true` / 实盘行 `saved:false`）我写好了又撤掉** ——
+`test_dashboard` 是热点文件、只剩 5 行容差，而那段最少 16 行 ⇒ 按它自己的规矩（"只许拆分、不许加长"）不硬塞。
+**留作下一轮的活**：把它放进 `test_ai` 或新建套件（并登记四处）。静态那条已能抓住"把判据改回看日期"这个回归。
+
 ---

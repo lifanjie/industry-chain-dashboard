@@ -457,6 +457,8 @@ async function login() {
   return "";
 }
 (async () => {
+  /* ★ 2026-10-09：静态判据，必须在 `si < 0` 的早退**之前**（放分支里默认运行永不执行）。 */
+  chk("★ 2026-10-09：`picks_build.refresh` 跳过写入的判据必须带 `bf !== true`（当日只有回填行(bf:true)时要重跑，否则实盘行与 snapTs 都拿不到）", (() => { const s = fs.readFileSync(path.join(DIR, "src", "core", "picks_build.js"), "utf8"); return /prev\.bf !== true/.test(s) && !/const already = \(log\.days/.test(s) && ((s.match(/if \(prev[^\n]*/) || ["（没找到）"])[0] || "").slice(0, 90); })());
   if (si < 0) { finish(); return; }
   section("9. 服务端 HTTP（端口 " + PORT + "）");
   const anon = await get("/api/ai");
