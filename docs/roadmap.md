@@ -1357,4 +1357,28 @@ if (!cfg.ignoreCooldown && emBackoff.cooling()) { …; return out; }   // count=
 
 > ⚠ 顺带更正今晚一处口径错误：`picks_data.js` 我一度按**字符数**（186166）读成「在预算内」，实际**字节数 234742**（中文 UTF-8 占 3 字节）。判据必须用 `fs.statSync().size` / `Buffer.byteLength`，**不是 `.length`**。
 
+### 已办（用户选①：专业瘦身）—— `Select` 块不再重复整行
+
+**做法**：前端为「精选模式」要一份 `turnsSelect`/`poolSelect` 行源，而它与主清单**不是子集**（各多 11 / 5 行）、
+却把重叠部分**逐字节复本**又发了一遍。改成：
+
+- 主清单发**并集**（主前 N ∪ 精选前 N 里多出来的），并**必须截断**（第一版漏了截断 ⇒ 体积反而涨到 396888 B，当场被预算门抓住）；
+- `*Select` 只发**码集**（几十个字符串）；`rightSelect` **不发**（前端按既有规则现算：质量 A/B + 成交额≥2 亿）；
+- 前端 `picks_side_view.js` 的 `pkSelRows` **新旧包都读**（码集 → 从并集按码取；整行 → 直接用）。
+
+**实测**：`234742 B → 221929 B`（**省 12813 B**，余量 7447 B）；`turns 41`（30+11）· `pool 25`（20+5）· 精选码全在并集里。
+判据：`node test/test_badge_clock.js`（N324 那条）＋ `npm run check` ⇒ **全绿**。
+
+**同轮顺手修掉三处被这次改动/既有定时炸弹暴露的问题**：
+
+1. **`test_dashboard` 两条旧契约断言**：`rightSelect` 不再下发（改判 `undefined` + `rightSelectTotal` 仍可读）；
+   "主清单长度 = 上限"改成"长度在 `[上限, 上限+精选前 N]` 内、上限核 `*Shown`"。
+2. **`monitor` 链没在 `SEG_TIER` 登记**（`test_presets_integrity` §② 报"整链未登记"）：按 `broker`/`drug` 先例记
+   `{ "涨停连板": null, "龙虎榜机构": null }`（**有意不分层**——它是按当日异动抓进来的名单，不是产业链）。
+   ⚠ 根因是 `tools/pool_monitor.js` **只写 `PRESETS`、不写 `SEG_TIER`** ⇒ 每次重跑都把它抹掉；已给生成器补上（幂等）。
+3. **`test_alerts_side` §4f 的「定时炸弹」夹具**：数据日写死 `2026-10-08`，而验收工具不传 `--now` ⇒ 取**系统时钟**，
+   `pushItems` 的 `deadline && panelDate < today` 一过零点就必红（实测报 `[warn] 侧别信号没有生成（留痕停在 2026-10-08 < 今天 2026-10-09）`）。
+   改成**随机器今天**（`tz.ymdLocal(new Date())`）⇒ 自包含。⚠ **工具的判据没错**（留痕真停在昨天时那条 warn 应当报）—— 是夹具缺了 `leftside_watch.json`、又不随日期走。
+   ★ 这条**用 `git stash` 验过**：stash 掉本轮全部改动后它**照样红** ⇒ 既有缺陷，不是本轮引入。
+
 ---

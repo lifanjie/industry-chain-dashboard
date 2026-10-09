@@ -230,6 +230,21 @@ function readChain() {
     return s.slice(0, k).replace(/,\s*$/, "") + "\n  MONITOR" + s.slice(j + 1).replace(/^\s*,/, "");
   };
   if (stripMonitor(raw) !== stripMonitor(next)) { console.error("**闸门拒绝写盘**：除 monitor 链之外还有别的变化（不该发生）"); process.exit(2); }
+  /* ★ 2026-10-09：`SEG_TIER` 也要有 `monitor` —— 它**不是产业链**（按当日异动抓进来的名单，两个段无工序含义）
+   *   ⇒ 显式记 `null`=有意不分层（`test_presets_integrity` §② 会判"整链未登记"）。
+   *   ⚠ 原先本工具只写 `PRESETS` ⇒ **每次重跑都把那条登记抹掉**，实测就是这么缺的。 */
+  if (next.indexOf("  monitor: {") < 0) {
+    const ti = next.search(/^const SEG_TIER = \{/m);
+    if (ti < 0) { console.error("找不到 `const SEG_TIER = {` ⇒ 拒绝写"); process.exit(2); }
+    let td = 0, te = -1;
+    for (let i = ti + "const SEG_TIER = {".length - 1; i < next.length; i++) {
+      const ch = next[i];
+      if (ch === '"' || ch === "'" || ch === "`") { const q = ch; i++; while (i < next.length && next[i] !== q) { if (next[i] === "\\") i++; i++; } continue; }
+      if (ch === "{") td++; else if (ch === "}") { td--; if (td === 0) { te = i; break; } }
+    }
+    if (te < 0) { console.error("`SEG_TIER` 的收尾不是 `}`（形状变了）⇒ 拒绝写"); process.exit(2); }
+    next = next.slice(0, te).replace(/,\s*$/, "") + ',\n  monitor: { "涨停连板": null, "龙虎榜机构": null }\n' + next.slice(te);
+  }
   fs.writeFileSync(PRESETS, next, "utf8");
-  console.log(mode + " monitor 链 → " + PRESETS + "（" + kept.length + " 条）");
+  console.log(mode + " monitor 链 → " + PRESETS + "（" + kept.length + " 条，SEG_TIER 已登记 null=有意不分层）");
 })();

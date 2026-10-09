@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-09T08:14:50",
-  "reason": "2026-10-09：test_ai 登记站点（回填日志无 snapTs）+ test_badge_clock N312 改原序比前缀；AGENTS.md ws-size 1245→1267",
+  "updatedAt": "2026-10-09T09:57:40",
+  "reason": "2026-10-09：数据包瘦身（Select 改发码集）+ test_dashboard/SEG_TIER/test_alerts_side 夹具修正；check 全绿",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v141",
-    "digest": "16f9c97382fa",
+    "cache": "dsh-shell-v142",
+    "digest": "36d091d8990d",
     "count": 50,
     "unresolved": [
       "m"
@@ -34,7 +34,7 @@
       "ui_core.js": "3d91799c7a29",
       "news_feed_view.js": "2dbeb1e52f6b",
       "sectors_view.js": "4ab82a341717",
-      "picks_side_view.js": "a622a6da2a02",
+      "picks_side_view.js": "7d43ce54ae2d",
       "picks_intra_view.js": "84a1b1f65530",
       "auth_app.js": "7d637fa1ec6d",
       "mobile_app.js": "3ce74b20a4ed",

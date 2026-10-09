@@ -1,12 +1,11 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v141";   /* ★ 2026-10-09（v141）只有注释微调 + 一处**主动回退**（净 −1 行）：
-  *   我曾给 `loadWatch` 加"无存档时落一次盘"，但（a）它依据的缺陷前提被**证伪**（`LS` 是 `dsh:<用户名>:` 命名空间包装，
-  *   我查错了键前缀），（b）保存的默认值恒等于重算的默认值 ⇒ **收益论证不成立** ⇒ 按"不提交无法论证的改动"回退。
-  *   上一版 v140 = **段筛选跨链失效导致表格整片空白**：`applyUI()` 从 `dsh_ui_<链>` 恢复 `state.filter` 时
-  *   不校验该段在当前链里是否合法 ⇒ `storage` 链带着 `ai` 链的段 ⇒ `buildRows()` 0 行。修法：`filterOK` 退回"全部"。
-  *   不升版本 = 老客户端继续用旧壳里的旧列序/旧比较器/旧健康面（改了也不生效）。
+const CACHE = "dsh-shell-v142";   /* ★ 2026-10-09（v142）**数据包体积瘦身**：`turnsSelect` / `poolSelect` 原先各自
+  *   又发一份**整行复本**（与主清单逐字节相同，且**不是子集** —— 各多 11 / 5 行）⇒ 三对合计 37486 B 里约
+  *   **12734 B 是纯冗余**。主清单改发**并集**、Select 只发**码集**；`rightSelect` 干脆不发（可由 `rightSide`
+  *   按既有规则现算）。前端 `picks_side_view.js` 的 `pkSelRows` **新旧包都读**。判据：包体积回到 224 KiB 内。
+  *   上一版 v141 = 只有注释微调 + 一处主动回退；v140 = 段筛选跨链失效（`applyUI` 不校验段的合法性 ⇒ 表整片空白）。
   *   上一版 v132：手机页 ReferenceError 修复 —— `mobile_app.js` 直接调了
   *   `ui_core.js` 的 `volRatioOf`，而手机页**不加载 `ui_core.js`**（它自带 `fmt`/`cls`/`esc` 那套）⇒ 那个名字未定义，
   *   模块在 `buildRows` 里**整段中断**：行数 0、健康横幅永不渲染、两个 setInterval 都没装上、搜索/排序/自选全死。

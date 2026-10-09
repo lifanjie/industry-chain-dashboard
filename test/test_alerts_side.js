@@ -356,12 +356,17 @@ section("4f. ★ N374：事后验收 `side_push_accept` —— 该有的都在�
 (function () {
   const cp = require("child_process");
   const d374 = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-accept374-"));
-  const DAY374 = "2026-10-08";
+  const DAY374 = require(path.join(ROOT, "src", "shared", "tz.js")).ymdLocal(new Date());   /* ★ 2026-10-09：**随机器今天**，见下 */
   const codes = [];
   for (let i = 0; i < 12; i++) codes.push("6001" + (100 + i));   /* 6001100…6001111；top=8 ⇒ 尾部 4 只 */
   const POOL = [codes[0], codes[9], codes[10]];                  /* 一只在正文里、两只在尾部 */
   fs.writeFileSync(path.join(d374, "memo.json"), JSON.stringify({ accounts: { admin: { watch: { chain: POOL } } } }));
   fs.writeFileSync(path.join(d374, "positions.json"), JSON.stringify({ accounts: {} }));
+  /* ★ 2026-10-09：数据日**必须随机器今天**（原先写死 `2026-10-08`）—— `pushItems` 有两条与"今天"比的判据
+   *   （N352 的 `deadline && panelDate < today`、N348 的 `panelDate < barsLast`），而验收工具不传 `--now`
+   *   ⇒ 取**系统时钟**。写死昨天以后，机器日期一往后走，夹具就变成"留痕停在昨天" ⇒ `face` 必红（实测就是这么红的）。
+   *   ⚠ 是夹具的定时炸弹，不是工具判据错 —— 留痕真停在昨天时那条 warn **应当**报。 */
+  fs.writeFileSync(path.join(d374, "leftside_watch.json"), JSON.stringify({ barLast: DAY374, asOf: DAY374, counts: {}, turns: [], pool: [], rightSide: [] }));
   SR.update(d374, { asOf: DAY374, turns: codes.map((c, i) => ({ code: c, name: "T" + c, limitHint: 10 + i })),
     rightSide: [{ code: codes[1], name: "T" + codes[1], limitHint: 20 }], rightSelect: [] });
   const mineAp = {}; POOL.forEach(c => { mineAp[c] = 1; });

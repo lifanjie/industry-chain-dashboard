@@ -2860,18 +2860,22 @@ section("8n. 左侧清单（低位观察池 + 预告 + 预挂限价）");
     chk("trim 带出两侧状态规则", ifOut(() => !!(Core.trim(out, 5, 3).stateGates)), outNF);
     chk("trim 带出右侧清单与真实规模", ifOut(() => {
       const tt = Core.trim(out, 5, 3);
-      return Array.isArray(tt.rightSide) && tt.rightSide.length === Math.min(3, RS.length) &&
+      /* ★ 2026-10-09：`rightSelect` 改由前端现算（质量 A/B + 成交额≥2 亿）⇒ 包不发；真实规模仍可读。 */      return Array.isArray(tt.rightSide) && tt.rightSide.length === Math.min(3, RS.length) &&
         tt.rightShown === Math.min(3, RS.length) && tt.rightTotal === RS.length &&
-        Array.isArray(tt.rightSelect) && tt.rightSelectTotal === RSel.length;
+        tt.rightSelect === undefined && tt.rightSelectTotal === RSel.length;
     }), outOK ? ("right " + RS.length + " / 精选 " + RSel.length) : outNF);
     /* trim：只截展示列表、counts 保留真实规模，且被截掉多少要能读出来 */
     const t = outOK ? Core.trim(out, 5, 3) : null;
     chk("★ trim 按上限截断并保留真实规模（counts 不做假、turnsTotal/poolTotal 可读）",
-      ifOut(() => t.pool.length === Math.min(5, out.pool.length) &&
-        t.turns.length === Math.min(3, out.turns.length) &&
-        t.poolTotal === out.pool.length && t.turnsTotal === out.turns.length &&
-        t.counts.turn === out.counts.turn && t.counts.pool === out.counts.pool),
-      outOK ? ("pool 展示 " + t.pool.length + "/" + t.poolTotal + " · turns 展示 " + t.turns.length + "/" + t.turnsTotal) : outNF);
+      ifOut(() => {
+        /* ★ 2026-10-09：主清单发**并集**（主前 N ∪ 精选前 N）⇒ 长度不等于上限、下限仍是它；上限核 `*Shown`。 */
+        const pu = (out.pool || []).slice(0, 5).length, pl = (out.poolSelect || []).slice(0, 5).length, tu = (out.turns || []).slice(0, 3).length, tl = (out.turnsSelect || []).slice(0, 3).length;
+        return t.poolShown === Math.min(5, out.pool.length) && t.turnsShown === Math.min(3, out.turns.length) &&
+          t.pool.length >= pu && t.pool.length <= pu + pl && t.turns.length >= tu && t.turns.length <= tu + tl &&
+          t.poolTotal === out.pool.length && t.turnsTotal === out.turns.length &&
+          t.counts.turn === out.counts.turn && t.counts.pool === out.counts.pool;
+      }),
+      outOK ? ("pool 展示 " + t.pool.length + "/" + t.poolTotal + "（上限 " + t.poolShown + "）· turns 展示 " + t.turns.length + "/" + t.turnsTotal + "（上限 " + t.turnsShown + "）") : outNF);
     /* refresh 的幂等与守卫形状（不在真实目录写盘：传 o.ctx + 临时目录）
      * ★ N205：`ctx` 不可用时不再整段消失 —— 两条都登记判不了（原来它们在 `if (ctx && !ctx.error)` 里）。 */
     const tmp = fs.mkdtempSync(path.join(require("os").tmpdir(), "lsw"));

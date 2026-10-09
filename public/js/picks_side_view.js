@@ -92,7 +92,7 @@ function pkLeftsideBlock(L) {
   h += '<div class="pkhd" style="margin-top:8px;"><b>① 预告（低位转折：当天已放量收阳）—— ' +
     '次日开盘前按「预挂限价」挂单</b>' +
     (lsSelectOnly ? ' <span class="why">（精选：质量A/B + 成交额≥2亿）</span>' : '') + '</div>';
-  var turns = lsSelectOnly ? (L.turnsSelect || []) : (L.turns || []);
+  var turns = lsSelectOnly ? pkSelRows(L.turnsSelect, L.turns) : (L.turns || []);
   var turnsTotal = lsSelectOnly ? (L.turnsSelectTotal == null ? turns.length : L.turnsSelectTotal)
     : (L.turnsTotal == null ? turns.length : L.turnsTotal);
   if (!turns.length) {
@@ -123,7 +123,7 @@ function pkLeftsideBlock(L) {
   /* 观察池：不是"精选名单"，是"还在地上"的全集 → 必须把规模说清。
    * 精选观察池：加「质量 A/B + 成交额 ≥2 亿」工程约束（与中线榜同阈值），
    * 只是把全集收窄成可操作名单，不声称 alpha（两个视图并存，点开关切换）。 */
-  var pool = lsSelectOnly ? (L.poolSelect || []) : (L.pool || []);
+  var pool = lsSelectOnly ? pkSelRows(L.poolSelect, L.pool) : (L.pool || []);
   var poolTotal = lsSelectOnly ? (L.poolSelectTotal == null ? pool.length : L.poolSelectTotal)
     : (L.poolTotal == null ? pool.length : L.poolTotal);
   var shown = lsSelectOnly ? (L.poolSelectShown == null ? pool.length : L.poolSelectShown)
@@ -171,11 +171,13 @@ function pkLeftsideBlock(L) {
  * 数据全部来自 pack.leftside.rightSide / rightNote（leftside_core 算的），前端不写死数字。
  * ★ 排序里**不参与**：这条形态只到"方向一致的待验证假设"（非重叠 t 未达 2），所以它只出现在这一栏。
  * ★ 2026-10-01 从 pkLeftsideBlock 拆出：左侧 / 右侧是**两个出手区**，黏在同一个函数里读不出区别。 */
+const pkSelRows = (sel, base) => (!sel || !sel.length) ? [] : (typeof sel[0] !== "string") ? sel : (base || []).filter(r => r && sel.indexOf(r.code) >= 0);   /* 新包码集/旧包整行都读 */
 function pkRightsideBlock(L) {
   if (!L || L.error) return "";                 /* 旧数据包没有右侧清单：整区不出来，也不假装有 */
   var h = "";
   var rs = L.rightSide || [];
-  var rsSel = L.rightSelect || rs.filter(function (r) { return (r.grade === "A" || r.grade === "B") && r.amountYi >= 2; });
+  var rsRule = function (r) { return (r.grade === "A" || r.grade === "B") && r.amountYi >= 2; };
+  var rsSel = L.rightSelect ? pkSelRows(L.rightSelect, rs) : rs.filter(rsRule);   /* 新包不发 rightSelect，按同规则现算 */
   var cnt = L.counts || {};
   var RN = (L.rightNote && typeof L.rightNote === "object") ? L.rightNote : null;
   h += '<div class="sec pkBig">🚀 右侧「强势回踩」：大涨过的票，只能这样买' +

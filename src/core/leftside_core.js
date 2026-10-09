@@ -425,19 +425,24 @@ function trim(out, poolN, turnsN) {
   if (!out || out.error) return out;
   const n = poolN == null ? 20 : poolN;
   const tn = turnsN == null ? 30 : turnsN;
+  /* ★ 2026-10-09 瘦身：Select 块**不再重复整行**（主清单发并集、Select 只发码集）；并集**必须截断**（否则会把全量 79/526 塞进包）。 */
+  const mk = function (base, sel, n) {
+    const b = (base || []).filter(function (r) { return r && r.code; }).slice(0, n);
+    const s = (sel || []).filter(function (r) { return r && r.code; }).slice(0, n);
+    const codes = s.map(function (r) { return r.code; }), seen = new Set(b.map(function (r) { return r.code; }));
+    return { rows: b.concat(s.filter(function (r) { return codes.indexOf(r.code) >= 0 && !seen.has(r.code) && seen.add(r.code); })), codes: codes };
+  };
+  const T = mk(out.turns, out.turnsSelect, tn), P = mk(out.pool, out.poolSelect, n);
   return { gen: out.gen, asOf: out.asOf, snapTs: out.snapTs, todayUsed: out.todayUsed,
-    barLast: out.barLast, n: out.n, rule: out.rule, counts: out.counts, staleness: out.staleness,
-    disclaimer: out.disclaimer,
-    turns: out.turns.slice(0, tn), turnsShown: Math.min(tn, out.turns.length), turnsTotal: out.turns.length,
-    pool: out.pool.slice(0, n), poolShown: Math.min(n, out.pool.length), poolTotal: out.pool.length,
-    poolSelect: (out.poolSelect || []).slice(0, n),
+    barLast: out.barLast, n: out.n, rule: out.rule, counts: out.counts, staleness: out.staleness, disclaimer: out.disclaimer,
+    turns: T.rows, turnsShown: Math.min(tn, out.turns.length), turnsTotal: out.turns.length,
+    pool: P.rows, poolShown: Math.min(n, out.pool.length), poolTotal: out.pool.length, poolSelect: P.codes,
     poolSelectShown: Math.min(n, (out.poolSelect || []).length), poolSelectTotal: (out.poolSelect || []).length,
-    turnsSelect: (out.turnsSelect || []).slice(0, tn),
+    turnsSelect: T.codes,
     turnsSelectShown: Math.min(tn, (out.turnsSelect || []).length), turnsSelectTotal: (out.turnsSelect || []).length,
     /* 右侧强势回踩：上限与预告同口径（tn），并同样披露真实规模 */
     rightSide: (out.rightSide || []).slice(0, tn), rightShown: Math.min(tn, (out.rightSide || []).length),
     rightTotal: out.counts ? out.counts.right : null, rightNote: out.rightNote || null,
-    rightSelect: (out.rightSelect || []).slice(0, tn),
     rightSelectShown: Math.min(tn, (out.rightSelect || []).length),
     rightSelectTotal: out.counts ? out.counts.rightSelect : null,
     /* 左右两侧各自的量能状态适用规则（纯标量，很小） */
