@@ -1669,12 +1669,12 @@ async function loadHealthM() {
 document.getElementById("healthBox").addEventListener("click", function () { this.style.display = "none"; });
 loadHealthM();
 setInterval(loadHealthM, 60000);
-/* PWA：注册 Service Worker（壳缓存，APP 化） */
-if ("serviceWorker" in navigator) {
+/* PWA：Service Worker 已禁用（2026-10-11，用户要求去掉本地缓存保护，确保每次拉最新代码） */
+/* if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("sw.js").catch(() => {});
   });
-}
+} */
 /* 一次性「备选池放出来」的执行点（与桌面端同一版本键、同一语义；版本键已设时是空操作）。 */
 window.addEventListener("load", function () {
   try {

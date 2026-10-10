@@ -32,21 +32,12 @@
  *  `Cannot access 'pushInfo' before initialization` —— 实测过那个形态）。 */
 var pushInfo = null, alertLog = [];
 
-/* ---------- Service Worker：注册 + 有超时的「就绪」（★ 本轮新增） ---------- */
+/* ---------- Service Worker：已禁用（2026-10-11，用户要求去掉本地缓存保护） ---------- */
 var SW_URL = "sw.js", SW_WAIT_MS = 15000;
 var swRegP = null;
 function registerPushSW() {
-  if (!("serviceWorker" in navigator)) return Promise.resolve(null);
-  if (swRegP) return swRegP;
-  swRegP = Promise.resolve()
-    .then(function () { return navigator.serviceWorker.register(SW_URL, { scope: "./" }); })
-    .then(function (reg) {
-      /* 已经激活过就直接用；否则催一次 —— 等待期由 `pushReady()` 的超时兜底（这里**不**用 await 卡住）。 */
-      try { if (reg && reg.active) return reg; if (reg) reg.update().catch(function () { }); } catch (e) { }
-      return reg || true;
-    })
-    .catch(function (e) { swRegP = null; throw e; });
-  return swRegP;
+  /* SW 注册已禁用：直接返回 null，推送功能仍可工作（Web Push 不依赖 SW 缓存） */
+  return Promise.resolve(null);
 }
 function race(p, ms) {
   return Promise.race([p, new Promise(function (r) { setTimeout(function () { r(null); }, ms); })]);
