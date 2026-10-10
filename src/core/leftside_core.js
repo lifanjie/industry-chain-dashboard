@@ -144,7 +144,7 @@ function compute(ctx) {
       pos: ls.pos, dev60: ls.dev60, ma60: ls.ma60, volRatio: ls.volRatio, turn: ls.turn,
       stale: stale, barLast: b ? b.ld : null,
       /* 精选观察池的工程约束字段（与中线榜同口径：质量 A/B + 成交额 ≥2 亿） */
-      grade: grades[st.code] || null, amountYi: d.f6 != null ? d.f6 / 1e8 : null,
+      grade: grades[st.code] || null, amountYi: d.f6 != null ? +((d.f6 / 1e8).toFixed(2)) : null,
       /* 预告价：方案 §4.4 实测"转折日开盘仅高于前收盘 0.37%" → 用今收作预挂限价的锚 */
       limitHint: d.f2,
       /* 止损价：执行层 P7「止损 −8% ~ −10%（不是 −4%）」—— 机械取 −8%（今收 × 0.92），

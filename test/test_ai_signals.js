@@ -76,6 +76,60 @@ section("3. bulk 标记列 + 打包（自描述）");
   chk("★ bundle 也带 signals（离线单文件与 HTTP 同一份实现）", (function () { const b = AI.bundlePayload(DATA, { noBulk: true }); return !!(b.signals && b.signals.markers); })());
 }
 
+section("4. 成交额口径（markers.amountYi 与 bulk 逐只相等或显式标注）");
+{
+  const sp = AI.signalsPayload(DATA, {});
+  const bp = AI.bulkPayload(DATA, {});
+  const OK = !!(sp && sp.markers && !sp.error && bp && Array.isArray(bp.rows) && bp.rows.length);
+  const NF = OK ? "" : "判不了：标记载荷或全池载荷不可用 ⇒ 登记站点（★ N207）";
+  chk("★ amountYi 逐只对拍：markers 每条要么 = bulk 对应行，要么 amountSrc 显式标注（停牌/缺快照）", g(OK && (function () {
+    const bm = {};
+    bp.rows.forEach(r => { bm[r.code] = r; });
+    for (const key of ["lsTurn", "lsPool", "rightSide", "rightSelect"]) {
+      for (const m of (sp.markers[key] || [])) {
+        const b = bm[m.code];
+        if (!b) continue;
+        if (m.amountYi !== b.amountYi && (!m.amountSrc || m.amountSrc === "快照")) return false;
+      }
+    }
+    return true;
+  })(), NF), NF);
+  chk("★ 重建 poolSelect/turnSelect 与 signals.counts 完全一致（质量 A/B + 成交额 ≥2 亿）", g(OK && (function () {
+    const selOk = r => (r.grade === "A" || r.grade === "B") && r.amountYi != null && r.amountYi >= 2;
+    const poolSelect = (sp.markers.lsPool || []).filter(selOk).length;
+    const turnSelect = (sp.markers.lsTurn || []).filter(selOk).length;
+    return poolSelect === sp.counts.poolSelect && turnSelect === sp.counts.turnSelect;
+  })(), NF), NF);
+}
+
+section("5. signals.list 排序 + 纯 lsPool 过滤");
+{
+  const sp = AI.signalsPayload(DATA, {});
+  const OK = !!(sp && sp.signals && Array.isArray(sp.signals.list) && !sp.error);
+  const NF = OK ? "" : "判不了：标记载荷不可用 ⇒ 登记站点（★ N207）";
+  chk("★ 默认返回里不含纯 lsPool 条目（只有 lsPool 一个信号）", g(OK && sp.signals.list.every(x => !(x.signals.length === 1 && x.signals[0].key === "lsPool")), NF), NF);
+  chk("★ pureLsPool=1 恢复纯 lsPool 条目，count 回到 fullCount", g(OK && (function () {
+    const sp1 = AI.signalsPayload(DATA, { pureLsPool: 1 });
+    return sp1.signals.count === sp1.signals.fullCount && sp1.signals.count === sp.signals.fullCount;
+  })(), NF), NF);
+  chk("★ list 顺序符合声明的排序规则（买入类优先 → 记分卡分降序）", g(OK && (function () {
+    const list = sp.signals.list;
+    const hasBuy = x => (x.signals || []).some(s => s && s.level === "up") ? 1 : 0;
+    const sc = x => x.score == null ? -Infinity : x.score;
+    for (let i = 1; i < list.length; i++) {
+      const a = list[i - 1], b = list[i];
+      if (hasBuy(a) !== hasBuy(b)) { if (hasBuy(a) < hasBuy(b)) return false; }
+      else if (sc(a) !== sc(b)) { if (sc(a) < sc(b)) return false; }
+    }
+    return true;
+  })(), NF), NF);
+  chk("★ list 每条带 score（= 记分卡分，与 bulk.score 同源）", g(OK && (function () {
+    const bm = {}; (AI.bulkPayload(DATA, {}).rows || []).forEach(r => { bm[r.code] = r; });
+    return sp.signals.list.every(x => bm[x.code] ? bm[x.code].score === x.score : true);
+  })(), NF), NF);
+  chk("★ 自描述写明排序规则与 pureLsPool 参数", g(OK && !!sp.signals.sortRule && !!sp.signals.pureLsPoolParam && /买入类/.test(sp.signals.sortRule) && /记分卡/.test(sp.signals.sortRule), NF), NF);
+}
+
 console.log("\n" + "=".repeat(56));
 if (fail === 0) console.log("✓ 通过 " + pass + " 项（全部通过）");
 else { console.log("✗ 失败 " + fail + " 项 / 通过 " + pass + " 项"); failures.forEach(f => console.log("   · " + f)); }

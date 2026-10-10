@@ -148,6 +148,11 @@ node src/fetch/news_archive.js --force     # 手动补冻今天
 5. 输出时**并列**呈现：量化分高的票 + 消息面验证/否证；**不要**把消息面折算成分数去改榜；
 6. 要回溯"当时为什么选它"：`score.reasons` + `dataAsOf` + `mode`（live/replay）。
 
+### signals 清单的排序与成交额口径（别把两处 amountYi 当打架）
+
+- **`/api/ai/signals` 的 `signals.list` 默认不返回「纯 lsPool」条目**（只有「低位观察」一个信号的，约占全库一半、自身无排序信息量）；要拿全量加 `?pureLsPool=1`。排序规则见载荷里的 `signals.sortRule` 自描述：**有买入类信号（level=up：flowIn/lsTurn/volBreak/heat/qMom）优先 → 组内按记分卡分（scoreAt，与 `bulk.score` 同一实现）降序 → 同分按 code 升序**；每条带 `score` 字段。
+- **`amountYi` 的两处口径**：`markers.*` 的 `amountYi` = **快照成交额**（停牌/无成交 = 0，逐行带 `amountSrc` 标注）；`bulk.rows[].amountYi` 在快照 `amount>0` 时用快照、否则退回「末根量×价估算」——**停牌股会在 bulk 里报最后交易日的成交额**（如 601059 今日停牌仍报 3.66 亿）。**「今日成交额 / 成交额≥2 亿」这一门槛的权威口径是快照（markers 口径）**：停牌今天没成交就是 0，别拿 bulk 的估算去判断停牌股今天能不能成交。
+
 ### 使用时的三个硬提醒
 
 - **过四关 ≠ 能用**：`icScreen.passed` 只说明 IC 层过了；要主张"有超额"得看 `promotion`（留出段）与 `ledger.grade`。

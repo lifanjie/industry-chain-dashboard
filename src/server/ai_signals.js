@@ -115,17 +115,70 @@ function signalsPayload(dir, opts) {
     if (q === "up") qsUp.push(row);
     else if (q === "div") qsDiv.push(row);
   });
+  /* ---- signals.list：按信号强度排序 + 默认剔除「纯 lsPool」条目 ----
+   * 排序键（自描述见下方 sortRule）：① 有买入类信号（level=up：flowIn/lsTurn/volBreak/heat/qMom）优先；
+   *   ② 组内按记分卡分（scoreAt 唯一实现，与 bulk.score 同源）降序；③ 同分按 code 升序（确定性）。
+   * 记分卡分走 scoreAt + 当日 seg 缓存（与 bulkPayload 完全相同的准备步骤，少一步④环节会静默丢 10 分）。 */
+  const includePure = o.pureLsPool === true || o.pureLsPool === 1 || o.pureLsPool === "1";
+  const dayIdx = ctx.n - 1;
+  let scoreOf = {};
+  try {
+    PC.segFor(ctx, dayIdx);
+    const segCtx = Object.assign({}, ctx, { segByDay: ctx.segCache });
+    (sig.list || []).forEach(x => {
+      const sc = PC.scoreAt(segCtx, x.code, dayIdx, { live: true });
+      scoreOf[x.code] = sc ? sc.score : null;
+    });
+  } catch (e) { scoreOf = {}; }
+  const hasBuy = x => (x.signals || []).some(s => s && s.level === "up");
+  const isPureLsPool = x => (x.signals || []).length === 1 && (x.signals || [])[0].key === "lsPool";
+  let list = (sig.list || []).map(x => Object.assign({}, x, { score: scoreOf[x.code] != null ? scoreOf[x.code] : null }));
+  const fullCount = list.length;
+  let filteredPureLsPool = 0;
+  if (!includePure) {
+    const before = list.length;
+    list = list.filter(x => !isPureLsPool(x));
+    filteredPureLsPool = before - list.length;
+  }
+  list.sort((a, b) => {
+    const ab = hasBuy(a) ? 1 : 0, bb = hasBuy(b) ? 1 : 0;
+    if (ab !== bb) return bb - ab;
+    const as = a.score == null ? -Infinity : a.score, bs = b.score == null ? -Infinity : b.score;
+    if (as !== bs) return bs - as;
+    return String(a.code).localeCompare(String(b.code));
+  });
+  /* ★ amountSrc：给标记逐行标注成交额口径（leftside_core 已把 amountYi 取到两位小数、与 bulk 同源）。
+   * 左侧只用**快照 amount**（停牌/无成交 = 0），而 bulk 在快照 amount≤0 时退回「末根量×价估算」
+   * （停牌股会报最后交易日的成交额）⇒ 两者对停牌股**有意不同**；权威口径是快照。 */
+  const amountSrcOf = m => {
+    const s = snap[m.code], a = s ? s.amount : null;
+    if (a != null && a > 0) return "快照";
+    return (m.stale || (m.barLast != null && String(m.barLast) !== String((ctx.meta && ctx.meta.last) || ""))) ? "停牌/无成交" : "快照缺成交额";
+  };
+  ["turns", "pool", "rightSide", "rightSelect"].forEach(k => {
+    (L[k] || []).forEach(m => { m.amountSrc = amountSrcOf(m); });
+  });
   return {
     dataAsOf: L.asOf || (ctx.meta && ctx.meta.last) || null,
     mode: "live",
     modeNote: "标记是「当日」实盘口径（收盘后/盘中同一份计算）；不支持回放历史日 —— 历史看 bulk?date= 或 picks 的 verify",
-    signals: { count: sig.count, list: sig.list, byType: sig.byType, days: sig.days },
+    signals: {
+      count: list.length, fullCount: fullCount, list: list, byType: sig.byType, days: sig.days,
+      sortRule: "list 按信号强度排序：① 有买入类信号（level=up：flowIn/lsTurn/volBreak/heat/qMom）优先；② 组内按记分卡分（scoreAt，与 bulk.score 同一实现）降序；③ 同分按 code 升序。每条 item 带 score（记分卡总分，可能为 null）。",
+      pureLsPool: includePure, filteredPureLsPool: filteredPureLsPool,
+      pureLsPoolParam: "?pureLsPool=1 才返回含「纯 lsPool」（只有低位观察一个信号）的条目；默认 0 = 不返回（这类条目约占全库一半、自身无排序信息量）。"
+    },
     markers: {
       lsTurn: L.turns, lsPool: L.pool, rightSide: L.rightSide, rightSelect: L.rightSelect,
       qsUp: qsUp, qsDiv: qsDiv
     },
     counts: L.counts, staleness: L.staleness, rule: L.rule,
-    stateGates: L.stateGates, disclaimer: L.disclaimer
+    stateGates: L.stateGates, disclaimer: L.disclaimer,
+    amountCaliber: {
+      markers: "markers.lsPool/lsTurn/rightSide 的 amountYi = 快照成交额（元→亿、两位小数）；停牌/无成交 = 0（amountSrc 逐行标注）。",
+      bulk: "bulk.rows[].amountYi = 快照 amount>0 时用快照，否则退回「末根量×价估算」（停牌股会报最后交易日的成交额，如 601059 今日停牌仍报 3.66 亿）。",
+      authoritative: "「今日成交额 / 成交额≥2亿」这一门槛的权威口径是**快照**（markers 口径）：停牌今天没成交就是 0。bulk 的估算只是流动性代理，别拿它判断停牌股今天能不能成交。"
+    }
   };
 }
 

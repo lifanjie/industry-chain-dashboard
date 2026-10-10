@@ -1090,7 +1090,7 @@ function handleRequest(req, res) {
         send(r);
       } else if (sub === "factors") send(AI.factorsPayload(DATA, aiOpts));
       else if (sub === "bulk") send(AI.bulkPayload(DATA, Object.assign({}, aiOpts, { chain: q.get("chain") || null })));
-      else if (sub === "signals") send(AI.signalsPayload(DATA, aiOpts));
+      else if (sub === "signals") send(AI.signalsPayload(DATA, Object.assign({}, aiOpts, { pureLsPool: q.get("pureLsPool") === "1" })));
       else if (sub === "news") send(AI.newsPayload(DATA));
       else if (sub === "bundle") send(AI.bundlePayload(DATA, Object.assign({}, aiOpts, { noBulk: q.get("noBulk") === "1" })));
       else {
