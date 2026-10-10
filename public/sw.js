@@ -1,7 +1,7 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v149";   /* ★ 2026-10-11（v149）**消息面分页修复**：dashboard_app.js/mobile_app.js 首次 fetch 带分页参数 + news_feed_view.js 连榜加「显示全部」—— 三文件都在 SHELL ⇒ 升版本。
+const CACHE = "dsh-shell-v150";   /* ★ 2026-10-11（v150）**消息面分页兜底**：dashboard_app.js/mobile_app.js 即使服务端未返回 pagination 也构造 fallback —— 两文件在 SHELL ⇒ 升版本。
   *   ★ 2026-10-10（v146）**qsUp 派生视图 + heat 下架**：`signals_core.js` 的 qsOf.up 改为「当日上涨 ∩ qMom」（加 grade 入参）并移除 heat 信号（TYPES/ORDER/evalCode），`render_table.js`/`mobile_app.js` 徽章同调 qsOf（加 grade）—— 三文件都在 SHELL ⇒ 升版本。
   *   ★ 2026-10-10（v145）**qMom 降级 flat**：`signals_core.js` 的 qMom.level `up→flat`（实测净 −0.28%、三状态全负、质量A/B 前视 ⇒ 不再算「买入类」）—— `signals_core.js` 在 SHELL ⇒ 升版本。
   *   ★ 2026-10-10（v144）**六信号业绩验证写进 tip**：`signals_core.js` 的 lsTurn/lsPool/qMom 三个 tip 追加实测数字（净超额/中位数/胜率/非重叠 t + 未过判据）—— `signals_core.js` 在 SHELL ⇒ 升版本。

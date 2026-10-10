@@ -1285,7 +1285,9 @@ async function renderNewsModal() {
   h += '<div class="aasec">🗞 消息明细（共 ' + d.count + " 条）</div>";
   if (NFV) h += NFV.filterBar(false);
   h += '<div id="newsDetailWrap">';
-  h += NFV ? NFV.itemsTable(d.items, false) + NFV.paginationBar(d.pagination, d.count, false) : '<div class="fempty">暂无消息面</div>';
+  /* ★ 防御：即使服务端未返回 pagination（旧缓存/旧版本），也构造 fallback 让分页栏可见 */
+  var pag = d.pagination || (NFV && NFV.state ? { page: NFV.state.page, pageSize: NFV.state.pageSize, total: d.count, totalPages: Math.max(1, Math.ceil(d.count / NFV.state.pageSize)) } : null);
+  h += NFV ? NFV.itemsTable(d.items, false) + NFV.paginationBar(pag, d.count, false) : '<div class="fempty">暂无消息面</div>';
   h += "</div>";
   h += '<div class="hwarn">⚠ 消息面是 <b>E0</b>（没进过本项目回测）：这里<b>只并列展示、不进分、不改榜</b>。它能不能当因子，要等逐日存档攒够 60 个交易日后走「先测量、再上线」。</div>';
   box.innerHTML = h;

@@ -668,7 +668,8 @@ async function openNewsM() {
   h += '<div class="aasec" style="margin-top:10px;">🗞 消息明细（' + d.count + " 条）</div>";
   if (NFV) h += NFV.filterBar(true);
   h += '<div id="newsDetailWrap">';
-  h += NFV ? NFV.itemsTable(d.items, true) + NFV.paginationBar(d.pagination, d.count, true) : '<div class="empty">暂无消息面</div>';
+  var pag = d.pagination || (NFV && NFV.state ? { page: NFV.state.page, pageSize: NFV.state.pageSize, total: d.count, totalPages: Math.max(1, Math.ceil(d.count / NFV.state.pageSize)) } : null);
+  h += NFV ? NFV.itemsTable(d.items, true) + NFV.paginationBar(pag, d.count, true) : '<div class="empty">暂无消息面</div>';
   h += "</div>";
   openToolM(title, h);
   /* ★ N376：自动抓取 + 🎯 参考选股连榜由**共用视图**补进弹窗（桌面/手机唯一实现）；异步补，台账读不到不拖住上面已渲染的明细。`board: d` = 把已经取到的那一份递交进去（不重复打 /api/ai/news-board）。 */

@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-10T18:34:26",
-  "reason": "sw.js CACHE v148→v149 消息面分页修复",
+  "updatedAt": "2026-10-10T18:44:26",
+  "reason": "sw.js CACHE v149→v150 消息面分页兜底",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v149",
-    "digest": "7ed6db672631",
+    "cache": "dsh-shell-v150",
+    "digest": "eaa0d0c05fd9",
     "count": 51,
     "unresolved": [
       "m"
@@ -38,9 +38,9 @@
       "picks_side_view.js": "7d43ce54ae2d",
       "picks_intra_view.js": "84a1b1f65530",
       "auth_app.js": "7d637fa1ec6d",
-      "mobile_app.js": "f87d8f6b46ec",
+      "mobile_app.js": "ee2cdff2e8c6",
       "mobile_boot.js": "ccbac203999e",
-      "dashboard_app.js": "908803d926b0",
+      "dashboard_app.js": "18d5439b6579",
       "push_view.js": "36496d870034",
       "dashboard_boot.js": "664f4de7a9b9",
       "event_delegate.js": "f4424ad95adf",
