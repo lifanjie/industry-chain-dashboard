@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>标签与信号可靠性体检 + 优化提示词</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"PingFang SC","Microsoft YaHei",-apple-system,sans-serif;background:#f5f6f8;color:#1a1d23;line-height:1.7;padding:24px 16px 60px}
+  .wrap{max-width:1100px;margin:0 auto}
+  .hd{background:linear-gradient(135deg,#1e3a5f 0%,#2c5282 100%);color:#fff;border-radius:12px;padding:28px 32px;margin-bottom:20px}
+  .hd h1{font-size:25px;font-weight:700}
+  .hd .sub{opacity:.88;font-size:13.5px;margin-top:8px}
+  .hd .stamp{display:inline-block;margin-top:12px;background:rgba(255,255,255,.16);border-radius:6px;padding:5px 12px;font-size:12px}
+  h2{font-size:19px;margin:32px 0 14px;padding-left:11px;border-left:4px solid #2c5282}
+  h3{font-size:15px;margin:18px 0 10px;color:#2c5282}
+  .card{background:#fff;border-radius:10px;padding:20px 22px;margin-bottom:16px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .tldr{background:#fff;border-left:5px solid #c53030;border-radius:10px;padding:22px 24px;margin-bottom:22px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .tldr .lead{font-size:17px;font-weight:700;margin-bottom:12px}
+  .tldr p{margin-bottom:9px;font-size:14.5px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:14px;margin-bottom:16px}
+  .kpi{background:#fff;border-radius:10px;padding:16px 18px;box-shadow:0 1px 4px rgba(0,0,0,.06);border-top:3px solid #2c5282}
+  .kpi .lb{font-size:12px;color:#718096;margin-bottom:6px}
+  .kpi .vl{font-size:21px;font-weight:700}
+  .kpi .nt{font-size:11.5px;color:#a0aec0;margin-top:5px}
+  .up{color:#c53030}.down{color:#2f855a}.flat{color:#718096}.warnc{color:#d69e2e}
+  table{width:100%;border-collapse:collapse;font-size:12.5px;margin:10px 0}
+  th,td{padding:7px 9px;border-bottom:1px solid #edf2f7;text-align:left}
+  th{background:#f7fafc;color:#4a5568;font-weight:600;font-size:12px;white-space:nowrap}
+  tbody tr:hover{background:#fafbfc}
+  .tw{overflow-x:auto}
+  .tag{display:inline-block;padding:2px 7px;border-radius:4px;font-size:11px;font-weight:600;white-space:nowrap}
+  .tag-hi{background:#fed7d7;color:#9b2c2c}.tag-md{background:#feebc8;color:#975a16}.tag-lo{background:#c6f6d5;color:#22543d}.tag-gr{background:#e2e8f0;color:#4a5568}
+  .src{font-size:11.5px;color:#a0aec0;margin-top:8px;line-height:1.65}
+  .warn{background:#fffaf0;border-left:4px solid #d69e2e;border-radius:8px;padding:14px 18px;margin:14px 0;font-size:13.5px}
+  .risk{background:#fff5f5;border-left:4px solid #c53030;border-radius:8px;padding:14px 18px;margin:14px 0;font-size:13.5px}
+  .ok{background:#f0fff4;border-left:4px solid #2f855a;border-radius:8px;padding:14px 18px;margin:14px 0;font-size:13.5px}
+  .info{background:#ebf8ff;border-left:4px solid #3182ce;border-radius:8px;padding:14px 18px;margin:14px 0;font-size:13.5px}
+  .foot{margin-top:34px;padding:18px 22px;background:#edf2f7;border-radius:9px;font-size:12px;color:#4a5568;line-height:1.85}
+  .prompt{background:#1a202c;color:#e2e8f0;border-radius:9px;padding:18px 20px;font-family:Consolas,Monaco,monospace;font-size:12.5px;line-height:1.75;white-space:pre-wrap;margin:12px 0;overflow-x:auto}
+  .prompt b{color:#f6ad55;font-weight:700}
+  .prompt i{color:#90cdf4;font-style:normal}
+  .prompt em{color:#68d391;font-style:normal}
+  ol,ul{padding-left:22px;margin:9px 0;font-size:14px}
+  li{margin-bottom:7px}
+  .code{font-family:Consolas,Monaco,monospace;font-size:12px;color:#2c5282}
+  .grade{font-weight:700}
+  .g-A{color:#2f855a}.g-B{color:#d69e2e}.g-C{color:#dd6b20}.g-D{color:#c53030}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="hd">
+    <h1>标签与信号可靠性体检</h1>
+    <div class="sub">数据基准日 2026-10-09 · 样本 1034 只 × 35 列 · 体检项：规模 / 冗余 / 信息量 / 阈值敏感度 / 名单质量 / 台账覆盖 / 结构缺陷</div>
+    <div class="stamp">13 个标签与信号 · 7 项体检 · 全部实测可复现</div>
+  </div>
+
+  <div class="tldr">
+    <div class="lead">总体结论：体系的自洽性很好，但它是一套「观察工具」而不是「决策系统」——三个问题必须先修</div>
+    <p><b>① 没有任何一个标签做过自己的业绩验证。</b>13 个标签/信号里，只有 volBreak（4 条相关台账）、flowIn/flowOut/heat（各 1 条）有间接记录；<b>lsTurn、lsPool、rightSide、qsUp、qsDiv、qMom 六个全部「无任何台账验证」</b>——包括左侧、右侧这两个带闸门的核心策略。</p>
+    <p><b>② 信号之间高度冗余，且信息量接近「当日涨跌」的同义反复。</b>qsUp 与 qMom 的 Jaccard 重叠 <b>37.7%</b>（占较小集 55%）；volBreak、lsTurn、qsUp 三个信号<b>当日上涨比例都是 100%</b>——它们不提供「明天涨」的判断，只陈述「今天涨了」。</p>
+    <p><b>③ 一处真实的数据口径冲突（已定位到具体标的）。</b><code>601059 信达证券</code> 与 <code>000627 *ST天茂</code> 的成交额在 <code>bulk.rows</code>（3.66 / 5.76 亿）与 <code>markers.lsPool</code>（<b>都是 0</b>）里不一致，而成交额 2 亿是<b>硬门槛</b>——这会直接改变精选名单。</p>
+    <p><b>值得肯定的部分：</b>该体系的纪律设计其实非常严谨——<code>tip</code> 字段普遍自带「只作预告，不是买入信号」的自我否定、闸门状态用 t−1 读数、逐条标注 grade、声明长样本冲突。<b>问题不在「有没有纪律」，而在「纪律保护的信号本身没有业绩验证」。</b></p>
+  </div>
+
+  <!-- ===== 一 ===== -->
+  <h2>一、体检总表</h2>
+  <div class="card">
+    <div class="tw">
+    <table>
+      <thead><tr>
+        <th>标签 / 信号</th><th>数量</th><th>占全池</th><th>门槛过</th><th>硬出局</th><th>过热</th><th>分中位</th>
+        <th>当日上涨占</th><th>台账验证</th><th>评级</th>
+      </tr></thead>
+      <tbody>
+        <tr><td><b>qsUp</b> 量价齐升</td><td>112</td><td>10.8%</td><td class="down">58.0%</td><td class="down">40.2%</td><td class="warnc">30.4%</td><td>27.0</td><td>100%</td><td class="no">★ 无</td><td><span class="grade g-D">D</span></td></tr>
+        <tr><td><b>qsDiv</b> 资金背离</td><td>41</td><td>4.0%</td><td>75.6%</td><td>24.4%</td><td>7.3%</td><td>14.0</td><td>—</td><td class="no">★ 无</td><td><span class="grade g-D">D</span></td></tr>
+        <tr><td><b>lsTurn</b> 低位转折</td><td>80</td><td>7.7%</td><td>61.3%</td><td>32.5%</td><td>0%</td><td>26.0</td><td>100%</td><td class="no">★ 无</td><td><span class="grade g-C">C</span></td></tr>
+        <tr><td><b>lsPool</b> 低位观察</td><td>529</td><td class="warnc">51.2%</td><td>65.0%</td><td>30.4%</td><td>0%</td><td>16.3</td><td>—</td><td class="no">★ 无</td><td><span class="grade g-D">D</span></td></tr>
+        <tr><td><b>rightSide</b> 强势回踩</td><td>9</td><td>0.9%</td><td class="up">88.9%</td><td>11.1%</td><td>0%</td><td>13.1</td><td>44.4%</td><td class="no">★ 无</td><td><span class="grade g-C">C</span></td></tr>
+        <tr><td><b>qMom</b> 质量动量</td><td>111</td><td>10.7%</td><td class="up">91.0%</td><td class="up">5.4%</td><td>18.9%</td><td>27.7</td><td>84.7%</td><td class="no">★ 无</td><td><span class="grade g-B">B</span></td></tr>
+        <tr><td><b>volBreak</b> 放量新高</td><td>56</td><td>5.4%</td><td>64.3%</td><td>35.7%</td><td class="warnc">35.7%</td><td>31.2</td><td>100%</td><td class="up">有 4 条</td><td><span class="grade g-B">B</span></td></tr>
+        <tr><td><b>flowIn</b> 连续净流入</td><td>42</td><td>4.1%</td><td>76.2%</td><td>23.8%</td><td>11.9%</td><td>29.1</td><td>76.2%</td><td>有 1 条</td><td><span class="grade g-C">C</span></td></tr>
+        <tr><td><b>flowOut</b> 连续净流出</td><td>146</td><td>14.1%</td><td>74.0%</td><td>26.0%</td><td>2.7%</td><td>12.4</td><td>33.6%</td><td>有 1 条</td><td><span class="grade g-C">C</span></td></tr>
+        <tr><td><b>heat</b> 股性升温</td><td class="down"><b>0</b></td><td>0.0%</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>有 1 条</td><td><span class="grade g-D">D</span></td></tr>
+      </tbody>
+    </table>
+    </div>
+    <div class="src">
+      评级口径：<b>A</b>=门槛/闸门/执行参数齐备且有验证；<b>B</b>=结构合理且部分验证；<b>C</b>=可作观察但关键证据缺失；<b>D</b>=门槛过松、无验证、或常年空跑。
+      「当日上涨占」对照基准= 全池当日上涨 605 只。数据源 <code>data/ai_bundle.json</code>（dataAsOf 2026-10-09，mode live）。
+    </div>
+  </div>
+
+  <!-- ===== 二 ===== -->
+  <h2>二、七项体检发现</h2>
+
+  <div class="card">
+    <h3>发现 1｜冗余：qsUp 与 qMom 高度重合，且三个信号当日上涨率 100%</h3>
+    <div class="tw">
+    <table>
+      <thead><tr><th>信号对</th><th>交集</th><th>Jaccard</th><th>占较小集</th></tr></thead>
+      <tbody>
+        <tr><td>qMom ∩ qsUp</td><td>61</td><td class="warnc"><b>37.7%</b></td><td class="warnc">55.0%</td></tr>
+        <tr><td>volBreak ∩ qsUp</td><td>37</td><td>28.2%</td><td>66.1%</td></tr>
+        <tr><td>volBreak ∩ qMom</td><td>26</td><td>18.4%</td><td>46.4%</td></tr>
+        <tr><td>flowIn ∩ qMom</td><td>22</td><td>16.8%</td><td>52.4%</td></tr>
+        <tr><td>lsPool ∩ flowOut</td><td>110</td><td>19.5%</td><td>75.3%</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <div class="warn">
+      <b>三个信号的「当日上涨占比」是 100%：volBreak、lsTurn、qsUp。</b>这不是巧合——它们的判据里都含「当日涨幅 &gt; 0」或「创20 日新高」这类<b>当日条件</b>。因此它们<b>在定义上就只会在上涨日触发</b>，横向对比时信息量重叠。<br>
+      对比：<b>rightSide 当日上涨占仅 44.4%</b>——因为它等的是「回踩」，当天可以是跌的。这正是回踩类信号的价值：<b>它是唯一能捕捉「形态未破但当日走弱」的标签</b>，也是上一轮分析里发现 qsDiv 与 rightSide 有 4 只交集的原因。
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>发现 2｜信息量：qsUp 三个输入的量级严重不对称</h3>
+    <table>
+      <thead><tr><th>输入</th><th>当前门槛</th><th>收紧一档</th><th>收紧两档</th><th>收紧三档</th><th>敏感度</th></tr></thead>
+      <tbody>
+        <tr><td>主力净流入</td><td class="warnc">&gt;0（112 只）</td><td>&gt;0.5 亿（56）</td><td>&gt;1 亿（34）</td><td class="down">&gt;3 亿（3）</td><td class="down"><b>极高</b>（腰斩两次）</td></tr>
+        <tr><td>当日涨幅</td><td class="warnc">&gt;0（112 只）</td><td>&gt;2%（85）</td><td>&gt;5%（57）</td><td>—</td><td>中</td></tr>
+        <tr><td>20 日涨幅</td><td class="warnc">&gt;3%（112 只）</td><td>&gt;5%（90）</td><td>&gt;8%（68）</td><td>—</td><td class="up"><b>极低</b>（几乎不敏感）</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <div class="risk">
+      <b>两个诊断：</b><br>
+      ① <b>「主力净流入 &gt;0」这个门槛形同虚设</b>——112 只里有 <b>77 只（68.8%）流入不足 1 亿</b>，中位数仅 0.53 亿。它把噪声和信号混在一起。<br>
+      ② <b>20 日涨幅 &gt;3% 几乎不过滤</b>（112→90→68），说明大部分票的 20 日涨幅本来就远超 3%。<b>真正在起作用的只有「当日涨幅 &gt; 0」</b>——而这一条等于「今天涨了」。<br>
+      <b>结论：qsUp 名副其实的三输入里，只有「当日上涨」这一条是有效约束，另外两条接近装饰。</b>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>发现 3｜名单质量：过热与硬出局集中在宽泛信号</h3>
+    <div class="tw">
+    <table>
+      <thead><tr><th>信号</th><th>过热率</th><th>硬出局率</th><th>解读</th></tr></thead>
+      <tbody>
+        <tr><td>volBreak 放量新高</td><td class="warnc">35.7%</td><td>35.7%</td><td>「放量创新高」天然把票推到高获利盘 + 高位置，质量 D 占 32%</td></tr>
+        <tr><td><b>qsUp 量价齐升</b></td><td class="warnc"><b>30.4%</b></td><td class="down"><b>40.2%</b></td><td><b>最差</b>：40% 永远不进榜、近 1/3 筹码过热。台账 L26 实测获利盘&gt;90% 信号后 10 日 MAE −5.42%（全池 −4.56%）⇒ <b>它筛出的恰是下跌弹性最大的一批</b></td></tr>
+        <tr><td>lsTurn 低位转折</td><td>0%</td><td>32.5%</td><td>低位属性使其几乎不重叠获利盘（这反而是优点）</td></tr>
+        <tr><td>lsPool 低位观察</td><td>0%</td><td>30.4%</td><td>同上，但含 20.8% 质量 D（该股 ST/退市风险已由门槛拦，只是信号层仍在发）</td></tr>
+        <tr><td><b>qMom 质量动量</b></td><td>18.9%</td><td class="up"><b>5.4%</b></td><td><b>最好</b>：门槛过 91%、质量 D 为 0 ⇒ 质量门槛真的在起作用</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>发现 4｜台账覆盖：6 个标签零验证</h3>
+    <div class="tw">
+    <table>
+      <thead><tr><th>标签</th><th>台账验证</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>volBreak 放量新高</td><td class="up">有 4 条</td><td>台账 5/19「量能条件化选股」「缩量时规则有害、放量时微正」、8「v1 量能项用了未来成交量（对齐 bug）」、13「波动率缩放建议仓位」</td></tr>
+        <tr><td>flowIn / flowOut</td><td class="warnc">各 1 条</td><td>台账 24，但结论是<b>否决</b>（≈短期反转代理，秩相关 0.682）</td></tr>
+        <tr><td>heat 股性升温</td><td class="warnc">1 条</td><td>台账 22「股性作为短线排序权重（v1 主张）· <b>已否证</b>」⇒ 且该信号今日 <b>0 只</b></td></tr>
+        <tr><td><b>lsTurn / lsPool / rightSide / qsUp / qsDiv / qMom</b></td><td class="no"><b>★ 无</b></td><td><b>包括左侧、右侧这两个带闸门的核心策略在内，全部没有自己的业绩验证条目</b></td></tr>
+      </tbody>
+    </table>
+    </div>
+    <div class="risk">
+      <b>这个发现的严重性：</b><code>stateGates.left/right</code> 提供了完整的闸门与长样本回测（499/859 天、6982 次触发），看起来很完整——但<b>那是「信号在什么市场状态下可用」的验证，不是「信号本身有没有超额」的验证</b>。看板的 <code>disclaimer</code> 其实已经承认了：<br>
+      「观察/预告清单，<b>非买入信号；无已验证超额</b>（文档口径 净 +0.07%/3日、t≈1.9；<b>本窗口全部触发口径 5 日池内净 −0.00%、非重叠 t 0.76</b>）。」<br>
+      <b>更关键的一句在最后</b>：「<b>按『预挂限价 = 今收』下单只成交 88.9% —— 挂不到的高开票 5 日 +8.32%、成交组仅 +1.23%</b>（判据 node tools/ls_fill_audit.js）；『精选』层两组 |t|&lt;2 ⇒ <b>它只是工程约束，不是选股优势</b>。」<br>
+      <span style="color:#c53030">也就是说：<b>看板自己早就测过了，结论是「挂单挂不到的那部分反而涨得更多（+8.32% vs +1.23%）」——执行方式本身在削弱收益。</b>这是整个体系里最值得优先修的一处。</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>发现 5｜结构缺陷：list 被观察池淹没 + 精选层未暴露</h3>
+    <table>
+      <thead><tr><th>#</th><th>缺陷</th><th>实测</th><th>影响</th></tr></thead>
+      <tbody>
+        <tr><td>G1</td><td><code>signals.list</code> 里「只有 lsPool」的条目占 <b>47.3%</b></td><td>329 / 696 条</td><td>AI 读 list 时近一半是纯观察池噪声，稀释信号密度</td></tr>
+        <tr><td>G2</td><td>list 排序是<b>按跌幅升序</b>（末项当日 −10%）</td><td>金安国纪 −10% 排在最后</td><td>它不是按信号强度排序，<b>AI 无法用 list 顺序推断优先级</b></td></tr>
+        <tr><td>G3</td><td><b>精选层未暴露</b>：<code>counts</code> 报 <code>turnSelect=43</code> / <code>poolSelect=312</code>，但 <code>markers</code> 里<b>没有 turnSelect / poolSelect 键</b></td><td>已验证可从规则重建（turnSelect 43 与 counts 完全一致）</td><td>指南 §4 的「精准推荐配方」让用信号做交集，但<b>精选层要自己重建</b>——而它恰好是最该用的那一层</td></tr>
+        <tr><td>G4</td><td><code>heat</code> 股性升温<b>常年 0 只</b>，且台账已否证其作为排序权重</td><td>今日 0 只</td><td>占位信号，消耗接口与文档注意力</td></tr>
+        <tr><td>G5</td><td><code>stateGates.right.evidence.firings=9</code> 标签错误：源码是 <code>firings: rightRaw.length</code>，实为当日清单数</td><td>真实纵向样本是 byState.days 合计 767 天</td><td>易被误读成「右侧历史仅 9 次样本」</td></tr>
+        <tr><td>G6</td><td><b>成交额口径冲突</b>：<code>601059 信达证券</code> bulk 3.66 亿 vs markers <b>0</b>；<code>000627 *ST天茂</code> bulk 5.76 亿 vs markers <b>0</b></td><td>lsPool 529 只中 2 只不一致</td><td><b>成交额 2 亿是硬门槛</b> ⇒ 会直接改变精选名单结果（信达证券在 bulk 口径下入选、markers 口径下不入选，导致 poolSelect 报 312 而按 bulk 重建得 313）</td></tr>
+        <tr><td>G7</td><td><b>五个信号依赖已被否决的因子</b></td><td>台账 L24 否决资金流因子，但 flowIn / flowOut / qMom / qsUp / qsDiv 仍以它为输入</td><td>这些信号标注了「无已验证超额」，但<b>仍以噪声因子驱动，且占据接口主要篇幅</b></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- ===== 三 ===== -->
+  <h2>三、优化建议（按性价比排序）</h2>
+
+  <div class="card">
+    <table>
+      <thead><tr><th>优先级</th><th>建议</th><th>理由与依据</th><th>改动面</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><span class="tag tag-hi">P0</span></td>
+          <td><b>修成交额口径冲突</b>：让 markers 与 bulk 读同一个来源，或在 markers 里标注「本字段口径与 bulk 不同」</td>
+          <td>已定位到 2 只具体标的（601059 / 000627），且它影响硬门槛判定；这类不一致会让任何基于 amountYi 的筛选产生不可复现的结果</td>
+          <td>小（1 处字段来源）</td>
+        </tr>
+        <tr>
+          <td><span class="tag tag-hi">P0</span></td>
+          <td><b>给 list 换排序 + 降噪</b>：默认只返回「有 ≥1 个买入类信号」的条目；纯 lsPool 条目移到单独字段或加开关</td>
+          <td>现在 list 有 47.3% 是纯 lsPool，且排序按跌幅 → AI 无法从顺序推断优先级，等于让模型自己猜</td>
+          <td>小（排序键 + 一个过滤参数）</td>
+        </tr>
+        <tr>
+          <td><span class="tag tag-md">P1</span></td>
+          <td><b>暴露精选层</b>：把 <code>turnSelect</code> / <code>poolSelect</code> 真正放进 <code>markers</code>，并在指南 §4 的配方里改用它</td>
+          <td>counts 已经报出这两个数（43 / 312）但接口不提供；精选层恰好是唯一「有质量门槛」的层</td>
+          <td>中（信号层 + 文档 + 测试）</td>
+        </tr>
+        <tr>
+          <td><span class="tag tag-md">P1</span></td>
+          <td><b>给每个信号补一条「自己的」业绩验证</b>：按 <code>_rsp_study.js</code> 口径（次日开盘入场/ 冷却 10 日 / 池内超额 / 扣 0.30%）逐个跑，把结果写进 <code>tip</code></td>
+          <td>6 个标签零验证；left/right 的长样本只回答「什么状态可用」，没回答「信号有没有超额」</td>
+          <td>大（需跑回测）</td>
+        </tr>
+        <tr>
+          <td><span class="tag tag-md">P1</span></td>
+          <td><b>提高 qsUp 的资金流门槛</b>，或直接改名</td>
+          <td>实测 68.8% 的票流入不足 1 亿、中位数 0.53 亿；「主力净流入 &gt;0」等于没写。建议改成「≥0.5 亿」或改名「当日上涨且20 日新高」</td>
+          <td>小（一个阈值）</td>
+        </tr>
+        <tr>
+          <td><span class="tag tag-lo">P2</span></td>
+          <td><b>下架或重定义 heat</b></td>
+          <td>常年 0 只 + 台账已否证其作为排序权重</td>
+          <td>小</td>
+        </tr>
+        <tr>
+          <td><span class="tag tag-lo">P2</span></td>
+          <td><b>修 firings 字段标签</b>，或直接删掉</td>
+          <td>它会误导人把「当日 9 只」读成「历史 9 次样本」</td><td><b>极小</b></td>
+        </tr>
+        <tr>
+          <td><span class="tag tag-lo">P2</span></td>
+          <td><b>给 qsUp 加过热降权</b></td>
+          <td>它 30.4% 过热，而过热票 MAE −5.42%（台账 L26）⇒ 名单天然偏向高波动票</td>
+          <td>中</td>
+        </tr>
+        <tr>
+          <td><span class="tag tag-gr">P3</span></td>
+          <td><b>合并冗余信号</b>：qsUp 与 qMom Jaccard 37.7%</td>
+          <td>qMom 有质量门槛（硬出局仅 5.4% vs qsUp 的 40.2%），保留 qMom、qsUp 降为「衍生视图」</td>
+          <td>大（动接口结构）</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- ===== 四：提示词 ===== -->
+  <h2>四、给 DeepSeek Harness 的优化提示词</h2>
+
+  <div class="card">
+    <div class="warn">
+      <b>使用说明：</b>下面三段提示词按优先级递进，建议<b>逐段投喂、每段完成后跑 <code>npm run check</code> 验证</b>。
+      全部提示词都内置了「不许绕过门禁」「结论必须可复现」这类约束——这与本仓库 <code>AGENTS.md</code> 的纪律一致（门禁只许变强、文档数字必须等于实测）。
+      ⚠ 关键前提：<b>本仓库已有 <code>scripts/constraints.js</code> 棘轮门禁</b>（约束 AGENTS.md 数字、门禁命令集合、断言站点数、<code>sw.js</code> 缓存指纹、CI 一致性）。改动信号数量/文档数字会触发它——这是好事，说明门禁在盯；但要提示 DeepSeek 用 <code>--update</code> 而不是删断言。
+    </div>
+
+    <h3>提示词 1｜P0：修口径冲突 + list 降噪（低风险，建议先跑）</h3>
+    <div class="prompt"><b>你在 D:\dsh 工作（A股产业链监控看板，Node.js）。先完整读 AGENTS.md，它写清了目录分层与门禁纪律。**
+
+<b>背景</b>：数据出口是 <em>node src/server/ai_export.js → data/ai_bundle.json</em>（同一份实现也供 HTTP <em>/api/ai/*</em>，来源 <em>src/server/ai_api.js</em>）。JSON 里 <em>bulk.rows</em>（全池 1034 只 × 35 列）与 <em>signals.markers.*</em>（信号名单）<b>存在同名字段口径冲突</b>。
+
+<b>已定位的两个具体缺陷（已实测确认，不要重新怀疑结论）</b>：
+
+<b>缺陷 1（成交额口径冲突）</b>
+- <em>601059 信达证券</em>：<em>bulk.rows[].amountYi = 3.66</em>，但 <em>markers.lsPool[].amountYi = 0</em>
+- <em>000627 *ST天茂</em>：<em>bulk = 5.76</em>，<em>markers.lsPool = 0</em>
+- 影响：成交额 2 亿是<b>硬门槛</b>（<em>signals.rule.select</em> 与 <em>RS_CFG.amtMinYi</em>），导致 <em>counts.poolSelect</em> 报 312，而按 bulk 口径重建得313。
+- <b>任务</b>：查清 <em>markers</em> 的 amountYi 实际数据来源（<em>src/core/leftside_core.js</em> 与 <em>src/core/signals_core.js</em>），让它与 bulk 读同一份真相源；<b>或</b>若两者本就应不同（时点不同/口径不同），则在 markers 里加显式字段说明差异，并在文档写明哪个是权威口径。
+- <b>验收</b>：<em>node -e</em> 遍历 <em>signals.markers.*</em> 全部条目，断言其 amountYi 与 bulk.rows 对应字段<b>逐只相等</b>（或差异均有显式标注）；重建 <em>poolSelect</em> / <em>turnSelect</em> 与 <em>signals.counts</em> <b>完全一致</b>。
+
+<b>缺陷 2（signals.list 被观察池淹没 + 排序无意义）</b>
+- <em>signals.signals.list</em> 共 696 条，其中 <b>329 条（47.3%）只有 lsPool 一个信号</b>
+- 排序是<b>按当日跌幅升序</b>（末项当日 −10%），<b>不是按信号强度</b> ⇒ 消费方无法从顺序推断优先级
+- <b>任务</b>：(a) 给 list 增加排序键，<b>默认按信号强度</b>（建议：有买入类信号的优先、组内按记分卡分降序）；(b) 增加一个参数（如 <em>pureLsPool=0|1</em>）控制是否返回纯 lsPool 条目，<b>默认不返回</b>；(c) 在 <em>/api/ai/signals</em> 的自描述里写明排序规则。
+- <b>验收</b>：<em>test/test_ai_signals.js</em> 增断言——「list 顺序符合声明的排序规则」「默认返回里不含纯 lsPool 条目」；跑 <em>node test/test_ai_signals.js</em> 全绿。
+
+<b>硬约束（违反即回滚）</b>
+- <em>node --check</em> 每个改动的 .js；<em>node test/test_ai.js</em>（89 项）+ <em>node test/test_ai_signals.js</em>（14 项）必须仍全绿
+- <b>不许删断言、不许抬基线、不许从 <em>npm run check</em> 里摘掉任何套件</b>；基线只能用 <em>node scripts/constraints.js --update</em> / <em>node scripts/assert_counts.js --update</em> 更新，且要说明为什么变
+- <b>不许改任何信号的判据阈值</b>（本轮只修口径与排序，不动策略）
+- 改完跑 <em>npm run check</em>，报告每一项的实际数值；若某项无法达标，<b>如实说明卡在哪，不要绕过</b>
+
+<b>输出</b>：改动清单（文件:行 → 改了什么 → 为什么）· 验收命令的实际输出 · 未解决项清单</div>
+
+    <h3>提示词 2｜P1：暴露精选层 + 补信号自身业绩验证</h3>
+    <div class="prompt"><b>你在 D:\dsh 工作。先读 AGENTS.md，再读 docs/WorkBuddy接入指南.md（那是给 AI 的数据接入说明）。</b>
+
+<b>目标</b>：让「有质量门槛的精选层」能被直接取用，并让每个信号都能回答「它自己有没有超额」。
+
+<b>任务 1：暴露精选层</b>
+现状：<em>signals.counts</em> 已报 <em>turnSelect=43</em> / <em>poolSelect=312</em> / <em>rightSelect=7</em>，但 <em>signals.markers</em> 只有 <em>rightSelect</em>，<b>没有 turnSelect / poolSelect</b>。
+- 已实测：按 <em>signals.rule.select</em>（观察池 + 质量A/B + 成交额≥2亿）从 <em>markers.lsTurn</em> 重建，<b>恰好得 43 只，与 counts 完全一致</b> ⇒ 逻辑本身是对的，只是没输出。
+- <b>任务</b>：把 <em>markers.turnSelect</em> / <em>markers.poolSelect</em> 加进输出（字段与 lsTurn 一致：code/name/seg/pos/dev60/volRatio/grade/amountYi + 预挂价/止损价如果适用）。<b>沿用现有实现的同一份过滤逻辑，不要另写一套</b>（参考 <em>src/core/leftside_core.js</em> 里 <em>rsSelect</em> 的写法）。
+- 同步更新 <em>docs/WorkBuddy接入指南.md</em>：§4「精准推荐配方」现在让用 <em>signals.byType.*</em> 做交集，<b>请改成优先用精选层</b>（精选层= 观察池 ∩ 质量A/B ∩ 额≥2亿，与中线榜同口径的工程约束）。<b>注意</b>：文档数字受 <em>scripts/constraints.js</em> 棘轮管，改数字要用 <em>--update</em> 并说明。
+
+<b>任务 2：给 6 个零验证信号补业绩验证</b>
+现状：<em>factors.ledger</em> 30 条里，<b>lsTurn / lsPool / rightSide / qsUp / qsDiv / qMom 没有任何自己的验证条目</b>。
+<b>关键区分（务必分清，别做错方向）</b>：
+- 已有的 <em>stateGates.left/right</em> 回测回答的是「<b>信号在什么市场量能状态下可用</b>」
+- 现在缺的是「<b>信号本身有没有池内超额</b>」
+- <b>任务</b>：按 <em>tools/dev/_rsp_study.js</em> 的口径，对这 6 个信号<b>各跑一条</b>：次日开盘成交 · 事件冷却 10 日 · 池内超额（减当日全池等权）· 扣 0.30% · 主口径 5 日；<b>并且必须同时报生产 499 天与冻结 859 天两个面板</b>（右侧已经暴露了这个冲突：499 天说放量最强、859 天说放量 −0.04%、非重叠 t −2.2 ⇒ 「只在放量档可用」属待重估）。
+- <b>输出要求</b>：每条给出 净超额 / 中位数 / 胜率 / 非重叠 t / 触发次数 / 事件天数；<b>并明确回答「过了还是没过预注册判据」</b>（判据见 ledger 现有条目的表述：留出净&gt;0 且非重叠 t≥2 且 ≥2 状态同号）。
+- <b>把结果写进各自的 <em>tip</em> 字段</b>（现在 tip 已经有「只作预告，不是买入信号」这类自我否定，把实测数字接在后面）；<b>同时写进 <em>factors.ledger</em> 作为新条目</b>，<b>不要覆盖已有条目</b>（ledger 是历史记录，有 <em>history</em> 多轮）。
+- ⚠ <b>口径陷阱</b>：台账 L24 记过教训——<em>某族因子的 532 个交易日是并集，其中只有 300 天覆盖 ≥700 只</em> ⇒ <b>必须报告有效样本天数，不能报名义天数</b>。还有一条：<em>某因子用当前快照给历史日打分会伪造优势</em>（含/不含前视项给出方向相反的结论）。
+- <b>硬约束</b>：跑回测<b>不许为了好看调阈值重跑直到显著</b>。跑出来不过就是不过，如实写进 ledger 与 tip。<em>npm run check</em> 必须全绿。
+
+<b>输出</b>：6 张验证结果表 · 哪些过了哪些没过 · 新增/修改的文件清单 · 哪些信号建议降级或下架（给出理由，但<b>不要直接删信号</b>——先写进建议清单等人工确认）</div>
+
+    <h3>提示词 3｜P2/P3：修冗余与下架死信号（需要人工确认后再跑）</h3>
+    <div class="prompt"><b>你在 D:\sh 工作。先读 AGENTS.md。本段是 P2/P3，改动前<b>先把方案写出来等确认</b>，不要直接改。</b>
+
+<b>已实测的事实（作为方案依据，不要重新怀疑）</b>
+
+1.<b>qsUp 量价齐升门槛过松</b>：判据是 <em>chg20&gt;3 ∧ mainFlow&gt;0 ∧ chg&gt;0</em>（实现见 <em>src/core/signals_core.js</em> 的 <em>qsOf</em>）。实测 112 只里 <b>77 只（68.8%）主力净流入不足 1 亿</b>、中位数仅 0.53 亿；而 <b>20 日涨幅&gt;3% 这条几乎不过滤</b>（112→90→68）。<b>真正起作用的只有「当日涨幅&gt;0」</b>。
+   ⇒ 建议二选一：<b>(a)</b> 把资金流门槛提到 0.5 亿（实测会从 112 降到 56）；<b>(b)</b> 保留阈值但<b>改名为「当日上涨」并降级为衍生视图</b>（因为它信息量≈当日涨跌）。
+   ⚠ 注意 <em>flow &gt;1亿 → 34 只，&gt;3亿 → 3 只</em>，阈值对结果极其敏感，<b>必须报告这几个档位的实测数字再定</b>。
+
+2.<b>qsUp 与 qMom 高度冗余</b>：Jaccard <b>37.7%</b>（交集 61，占较小集 55%）。而两者名单质量差距极大：
+   - qMom：门槛过 <b>91.0%</b>、硬出局 <b>5.4%</b>、质量 D <b>0%</b>
+   - qsUp：门槛过 58.0%、硬出局 <b>40.2%</b>、质量 D <b>37.5%</b>、过热 <b>30.4%</b>
+   ⇒ 建议保留 qMom（质量门槛真的在起作用），qsUp 降为「qsUp = 当日上涨 ∩ qMom」的<b>派生视图</b>（这样它的质量门槛就自动继承了）。
+
+3><b>heat 股性升温常年空跑</b>：今日 <b>0 只</b>，且台账第22 条「股性作为短线排序权重」结论是<b>已否证</b>。
+   ⇒ 建议：下架，或改回测口径后再定。<b>不要因为今天 0 只就下架</b>——先跑「历史上它触发过几次、触发时的超额是多少」，用数据决定。
+
+4<b>成交额口径冲突</b>（若提示词 1 已修则跳过）。
+
+<b>请先产出一份方案文档</b>（写到 <em>docs/信号体系优化方案.md</em>），包含：
+- 每项改动<b>改前 vs 改后</b>的实测数字对比（用 <em>node -e</em> 跑出来，不要估）
+- 每个信号的<b>保留 / 降级 / 下架</b>建议与理由
+- <b>兼容性</b>：哪些字段/端点会变，会不会打破 <em>docs/WorkBuddy接入指南.md</em> 里已写明的查询配方（<b>破坏性改动必须单独列出来</b>）
+- 需要补的测试用例清单
+
+<b>硬约束</b>：本段<b>只产出方案文档，不改生产代码</b>。等人工确认后再进入实施。产出文档时<b>每个数字都要能由命令复现</b>，把命令写进文档。</div>
+  </div>
+
+  <!-- ===== 五 ===== -->
+  <h2>五、给 DeepSeek Harness 的三条元建议</h2>
+  <div class="card">
+    <ol>
+      <li><b>让它先跑诊断脚本、再动代码。</b>本报告的 A–G 七项体检都是可复现的实测。建议把<code>_audit.js</code> 的逻辑固化成 <em>tools/signal_reliability.js</em>，让 DeepSeek Harness <b>每次改动后自动跑一次并对比</b>——这比让它"自己判断有没有变差"可靠得多。</li>
+      <li><b>把「不许绕过」写进提示词。</b>本仓库已有棘轮门禁（<em>scripts/constraints.js</em> 盯AGENTS.md 数字、<em>assert_counts.js</em> 盯运行期断言数、<em>sw.js</em> 缓存指纹、CI 一致性）。提示词里明确「<b>不过就如实报告，不许删断言/抬基线/摘套件</b>」，能挡掉绝大多数静默漂移。</li>
+      <li><b>对"提升信号效果"的请求要设预注册。</b>台账已有明确教训：「<b>改话不改名单</b>」「<b>披露冲突但不改动作</b>」——发现长样本与生产面板冲突时，只披露、走预注册流程，<b>不许悄悄翻动作</b>。建议在提示词里要求：任何调参<b>先写预注册假设</b>，跑完如实记录（过了/不过都记），再决定要不要落地。</li>
+    </ol>
+    <div class="ok">
+      <b>一句话总结：这套体系的问题不是「没有纪律」，而是「纪律保护的信号本身没有业绩验证」。</b>提示词 1（修口径 + 降噪）和 2（暴露精选层 + 补验证）都是低风险、高收益，建议先做；提示词 3涉及动策略，需要人工确认后再上。
+    </div>
+  </div>
+
+  <h2>六、体检方法与口径</h2>
+  <div class="foot">
+    <p><b>数据来源：</b>本地产业链监控看板 <code>data/ai_bundle.json</code>（<code>dataAsOf</code> 2026-10-09，<code>mode</code> live，1034 只 × 35 列，35 条产业链）。信号：<em>signals.signals.byType.*</em>（7 类）与 <em>signals.markers.*</em>（6 类）；门槛与质量：<em>bulk.rows</em>；台账：<em>factors.ledger</em>（30 条）；闸门：<em>signals.stateGates.left/right</em>。规则实现：<em>src/core/signals_core.js:265</em>（<em>qsOf</em>）、<em>src/core/leftside_core.js</em>（<em>RS_CFG</em> 与清单生成）。</p>
+    <p><b>七项体检的可复现命令：</b>① 规模＝各信号 items/markers 数组长度 ÷ <code>bulk.rows.length</code>；② 冗余＝两两 Jaccard 相似度（交集 ÷ 并集）；③ 信息量＝信号内当日 <code>chgPct&gt;0</code> 的比例，对照全池 605 只上涨；④ 阈值敏感度＝固定其余判据、单变量递增阈值后的存活数；⑤ 名单质量＝<code>gatesPass</code> / <code>gatesHardOut</code> / <code>grade=='D'</code> / <code>overheated</code> 各自占比 + 记分卡中位数；⑥ 台账覆盖＝<code>factors.ledger</code> 全文正则命中；⑦ 结构缺陷＝<code>signals.list</code> 组成统计与字段交叉核对。</p>
+    <p><b>评级口径（本文自定，非看板原有）</b>：A=门槛/闸门/执行参数齐备且有验证；B=结构合理且部分验证；C=可作观察但关键证据缺失；D=门槛过松、无验证或常年空跑。<b>评级只用于排序优化优先级，不改变任何策略动作。</b></p>
+    <p><b>边界声明：</b>本报告的体检是对<b>当日快照的横截面</b>做结构诊断，<b>不等于</b>信号的历史业绩评价（那需要按 <em>_rsp_study.js</em> 口径单独回测，本轮未做）。因此报告只说「某信号缺验证」，<b>不说「某信号无效」</b>——无效需要数据证明，不能从横截面推断。</p>
+    <p style="margin-top:14px;padding-top:12px;border-top:1px solid #cbd5e0"><b>免责声明：</b>以上内容基于公开数据和量化分析，仅供参考，不构成投资建议。市场有风险，投资需谨慎。任何投资决策应结合个人风险承受能力、资金状况和投资目标独立判断，必要时咨询持牌专业机构。过往表现不预示未来收益。</p>
+  </div>
+
+</div>
+</body>
+</html>

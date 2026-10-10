@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>低位转折池：周一建仓筛选（2026-10-12）</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"PingFang SC","Microsoft YaHei",-apple-system,sans-serif;background:#f5f6f8;color:#1a1d23;line-height:1.7;padding:24px 16px 60px}
+  .wrap{max-width:1100px;margin:0 auto}
+  .hd{background:linear-gradient(135deg,#4a2020 0%,#7b341e 100%);color:#fff;border-radius:12px;padding:28px 32px;margin-bottom:20px}
+  .hd h1{font-size:25px;font-weight:700}
+  .hd .sub{opacity:.88;font-size:13.5px;margin-top:8px}
+  .hd .stamp{display:inline-block;margin-top:12px;background:rgba(255,255,255,.16);border-radius:6px;padding:5px 12px;font-size:12px}
+  h2{font-size:19px;margin:32px 0 14px;padding-left:11px;border-left:4px solid #7b341e}
+  h3{font-size:15px;margin:18px 0 10px;color:#7b341e}
+  .card{background:#fff;border-radius:10px;padding:20px 22px;margin-bottom:16px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .tldr{background:#fff;border-left:5px solid #c53030;border-radius:10px;padding:22px 24px;margin-bottom:22px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .tldr .lead{font-size:17px;font-weight:700;margin-bottom:12px}
+  .tldr p{margin-bottom:9px;font-size:14.5px}
+  .gate{background:#fff5f5;border:2px solid #c53030;border-radius:10px;padding:22px 24px;margin-bottom:22px}
+  .gate .tagline{display:inline-block;background:#c53030;color:#fff;font-size:12px;font-weight:700;padding:3px 12px;border-radius:20px;margin-bottom:12px}
+  .gate h3{color:#9b2c2c;margin-top:0;font-size:18px}
+  .gate p{margin-bottom:10px;font-size:14.5px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin-bottom:16px}
+  .kpi{background:#fff;border-radius:10px;padding:16px 18px;box-shadow:0 1px 4px rgba(0,0,0,.06);border-top:3px solid #7b341e}
+  .kpi .lb{font-size:12px;color:#718096;margin-bottom:6px}
+  .kpi .vl{font-size:21px;font-weight:700}
+  .kpi .nt{font-size:11.5px;color:#a0aec0;margin-top:5px}
+  .up{color:#c53030}.down{color:#2f855a}.flat{color:#718096}
+  table{width:100%;border-collapse:collapse;font-size:12.5px;margin:10px 0}
+  th,td{padding:7px 9px;border-bottom:1px solid #edf2f7;text-align:left}
+  th{background:#f7fafc;color:#4a5568;font-weight:600;font-size:12px;white-space:nowrap}
+  tbody tr:hover{background:#fafbfc}
+  .tw{overflow-x:auto}
+  .tag{display:inline-block;padding:2px 7px;border-radius:4px;font-size:11px;font-weight:600;white-space:nowrap}
+  .tag-hi{background:#fed7d7;color:#9b2c2c}.tag-md{background:#feebc8;color:#975a16}.tag-lo{background:#c6f6d5;color:#22543d}.tag-gr{background:#e2e8f0;color:#4a5568}
+  .src{font-size:11.5px;color:#a0aec0;margin-top:8px;line-height:1.65}
+  .warn{background:#fffaf0;border-left:4px solid #d69e2e;border-radius:8px;padding:14px 18px;margin:14px 0;font-size:13.5px}
+  .risk{background:#fff5f5;border-left:4px solid #c53030;border-radius:8px;padding:14px 18px;margin:14px 0;font-size:13.5px}
+  .ok{background:#f0fff4;border-left:4px solid #2f855a;border-radius:8px;padding:14px 18px;margin:14px 0;font-size:13.5px}
+  .foot{margin-top:34px;padding:18px 22px;background:#edf2f7;border-radius:9px;font-size:12px;color:#4a5568;line-height:1.85}
+  ol,ul{padding-left:22px;margin:9px 0;font-size:14px}
+  li{margin-bottom:7px}
+  .code{font-family:Consolas,Monaco,monospace;font-size:12px;color:#2c5282}
+  .px{font-family:Consolas,Monaco,monospace;font-weight:700}
+  .rk{color:#c53030;font-weight:700}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="hd">
+    <h1>低位转折池：周一能不能建仓？</h1>
+    <div class="sub">数据基准日 2026-10-09（周五收盘）· 清单口径对下一个交易日开盘有效</div>
+    <div class="stamp">lsTurn 80 只 → 过筛 39 只 → 闸门状态：缩量（不新开）</div>
+  </div>
+
+  <!-- ===== 决定性约束 ===== -->
+  <div class="gate">
+    <div class="tagline">先说结论</div>
+    <h3>下周一（10/12）不建议在低位转折池建新仓——这不是我看空，是看板自身的闸门状态为「缩量」，该侧被标记为 allow=false。</h3>
+    <p>左侧（低位转折）这条策略带一个<b>状态闸门</b>：只有在<b>放量</b>状态下才允许开这一侧。看板按<b>前一交易日（t−1）</b>状态读数——这是开盘前唯一可得的读数——而周五（10/9）的状态是<b>「缩量」</b>，因此 <code>allow=false</code>。</p>
+    <p>含义很明确：<b>清单照常生成（80 只），但周一开盘不该动手。</b>这不是我额外加的保守判断，是系统内置的纪律。</p>
+    <table style="background:#fff;border-radius:8px;overflow:hidden">
+      <thead><tr><th>市场状态</th><th>净超额（长样本859天）</th><th>中位数</th><th>胜率</th><th>t值</th><th>天数</th><th>能否开左侧</th></tr></thead>
+      <tbody>
+        <tr><td><b>放量</b></td><td class="rk">+0.97%</td><td>−0.10%</td><td>49.0%</td><td>3.5</td><td>171</td><td class="up"><b>可以</b>（最强档）</td></tr>
+        <tr><td><b>缩量</b> ← 当前</td><td class="flat">+0.19%</td><td>−0.31%</td><td>47.3%</td><td>−0.1</td><td>163</td><td class="down"><b>不可以</b></td></tr>
+        <tr><td>中性</td><td class="down">−0.26%</td><td>−0.54%</td><td>44.6%</td><td>0.4</td><td>473</td><td class="down">不可以</td></tr>
+      </tbody>
+    </table>
+    <p style="margin-top:12px">统计口径：次日开盘成交、事件冷却 10 日、池内超额（减当日全池等权）、已扣 0.30% 往返成本、主口径 5 日；生产 499 天 6982 次触发，冻结长历史 859 天（2023-02-15~2026-08-27）。</p>
+    <p><b>怎么读这张表：</b>放量档 t 值 3.5 是三个档里唯一站得住的；缩量档净超额虽然微正 +0.19%，但 t 值 −0.1、胜率 47.3%——<b>统计上等于噪声</b>。所以闸门判false 是有依据的，不是教条。</p>
+    <div class="risk" style="margin-bottom:0">
+      <b>还有一个容易被忽略的普遍性事实：</b>即使在最理想的放量档，胜率也只有 49%、中位数是<b>负</b>的（−0.10%）。均值靠少数大赢家撑起来。这意味着<b>「低位转折」本身就不是一个高胜率的买入信号</b>，即使闸门打开，也必须小仓位、严格止损、按纪律执行。
+    </div>
+  </div>
+
+  <!-- ===== 摘要卡===== -->
+  <div class="grid">
+    <div class="kpi" style="border-top-color:#c53030">
+      <div class="lb">低位转折信号（10/9）</div>
+      <div class="vl">80 只</div>
+      <div class="nt">区间位≤35% + 当日涨≥2% + 量比≥1.3</div>
+    </div>
+    <div class="kpi" style="border-top-color:#7b341e">
+      <div class="lb">过筛后（门槛+质量+流动性）</div>
+      <div class="vl">39 只</div>
+      <div class="nt">剔除质量 D/ST/科创板/额不足</div>
+    </div>
+    <div class="kpi" style="border-top-color:#2f855a">
+      <div class="lb">硬出局（永远不进榜）</div>
+      <div class="vl down">26 只</div>
+      <div class="nt">质量 D 或科创板 688/689</div>
+    </div>
+    <div class="kpi" style="border-top-color:#c53030">
+      <div class="lb">当前闸门</div>
+      <div class="vl down" style="font-size:19px">缩量 · 禁止</div>
+      <div class="nt">放量档才允许开左侧</div>
+    </div>
+  </div>
+
+  <!-- ===== 信号本身有多弱 ===== -->
+  <h2>一、先认清这个信号本身有多弱</h2>
+
+  <div class="card">
+    <div class="risk">
+      看板数据纪律里写得很直接，低位转折（<code>lsTurn</code>）的定义后缀就是：<b>「只作预告，不是买入信号」</b>。实测长样本净超额仅 <b>+0.07% / 3 日（t≈1.9，未过门槛）</b>。<br><br>
+      而 <code>lsPool</code>（低位观察池）更明确标注：<b>「本类不是精选名单」「本类没有任何已验证的超额」</b>——实测约占全池一半（本次 529/1034 = 51.1%），也就是说<b>「还在地上」本身几乎不构成任何信息</b>。
+    </div>
+    <h3>执行上还有一个被写明的坑：左侧入场不能等收盘</h3>
+    <p>看板给每只转折股都带了 <code>limitHint</code>（预挂限价）和 <code>stopPrice</code>（止损价），并附了一条实测警示：</p>
+    <div class="warn">
+      <b>「左侧入场靠执行：实测转折日开盘价只比前收盘高 0.37%（002281）→ 必须在开盘前挂限价单，等信号收盘再买会贵~11%。」</b><br>
+      这意味着即使决定参与，也<b>必须在周一开盘前挂单</b>，而不是等看到信号后再追——后者成本会高出约 11%。
+    </div>
+    <p>下表是过筛后 39 只的完整清单，按「是否有买入类信号共振」排序（这是唯一能对lsTurn 做增强的维度）。</p>
+  </div>
+
+  <!-- ===== 清单 ===== -->
+  <h2>二、过筛后的 39 只完整清单</h2>
+
+  <div class="card">
+    <div class="tw">
+    <table>
+      <thead><tr>
+        <th>代码</th><th>名称</th><th>产业链</th><th>当日</th><th>记分卡</th><th>质量</th><th>成交额</th><th>盘子</th>
+        <th>区间位</th><th>20日</th><th>MA20</th><th>量比</th><th>筹码w</th><th>k90</th>
+        <th>共振信号</th><th>预挂限价</th><th>止损价</th>
+      </tr></thead>
+      <tbody id="tb"></tbody>
+    </table>
+    </div>
+    <div class="src">
+      数据来源：本地产业链监控看板 <code>data/ai_bundle.json</code>（<code>dataAsOf</code> 2026-10-09，<code>mode</code> live，data/日线已含当日收盘）。
+      过滤口径：<code>gatesPass=true</code>（过门槛）且质量 A/B 且成交额 ≥2 亿。
+      「共振信号」= 该股当日同时命中的买入类信号（volBreak 放量新高 / qMom 质量动量 / flowIn 连续净流入）；<b>flowOut = 连续净流出，是负向共振</b>。
+      记分卡满分 53，仅由 5 项可回放指标构成（位置 14 + 趋势 14 + 量能 12 + 环节 10 + 近一年涨停 3）。
+    </div>
+  </div>
+
+  <!-- ===== 分组解读 ===== -->
+  <h2>三、名单怎么读：分三档</h2>
+
+  <div class="card">
+    <h3>第一档｜有 2 个买入类信号共振（5 只）</h3>
+    <div class="tw">
+    <table>
+      <thead><tr><th>代码</th><th>名称</th><th>产业链</th><th>当日</th><th>记分卡</th><th>共振</th><th>预挂限价</th><th>止损</th><th>点评</th></tr></thead>
+      <tbody>
+        <tr><td class="code">600350</td><td><b>山东高速</b></td><td>铁路/公路</td><td class="up">+3.12%</td><td class="rk">47.6</td><td><span class="tag tag-hi">volBreak + qMom</span></td><td class="px">10.58</td><td class="px">9.73</td><td>短线榜#8、连榜 4 天。但 <b>w=82%</b> 筹码高度拥挤</td></tr>
+        <tr><td class="code">002979</td><td><b>雷赛智能</b></td><td>电机/执行器</td><td class="up">+9.99%</td><td>37.0</td><td><span class="tag tag-hi">volBreak + qMom</span></td><td class="px">55.58</td><td class="px">51.13</td><td>涨停 + 放量 2.5 倍创新高，<b>k90 仅 10.2%</b> 筹码最干净</td></tr>
+        <tr><td class="code">300768</td><td><b>迪普科技</b></td><td>安全产品/服务</td><td class="up">+5.33%</td><td class="rk">48.8</td><td><span class="tag tag-md">qMom</span></td><td class="px">15.21</td><td class="px">13.99</td><td>短线榜 <b>#4</b>，安全产品链当日均涨 9.19%</td></tr>
+        <tr><td class="code">600129</td><td>太极集团</td><td>中药</td><td class="up">+4.10%</td><td>45.6</td><td><span class="tag tag-md">qMom</span></td><td class="px">13.97</td><td class="px">12.85</td><td>区间位 16%，质量 B，小盘 2.56 亿</td></tr>
+        <tr><td class="code">002027</td><td>分众传媒</td><td>广告/营销</td><td class="up">+3.59%</td><td>44.9</td><td><span class="tag tag-md">qMom</span></td><td class="px">4.91</td><td class="px">4.52</td><td>成交 12.36 亿，流动性最好，k90 22.2%</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p><b>如果闸门打开，这是唯一值得认真看的 5 只。</b>雷赛智能的筹码结构最好（k90=10.2%，即 90% 成本线在其下方 10% 内，套牢盘压力小）；山东高速分数高但 w=82% 意味着获利盘已经非常拥挤，一旦冲高回落承接会很弱。</p>
+  </div>
+
+  <div class="card">
+    <h3>第二档｜共振为负或资金流出（3 只，谨慎/回避）</h3>
+    <div class="tw">
+    <table>
+      <thead><tr><th>代码</th><th>名称</th><th>产业链</th><th>当日</th><th>记分卡</th><th>共振</th><th>问题</th></tr></thead>
+      <tbody>
+        <tr><td class="code">603444</td><td>吉比特</td><td>游戏</td><td class="up">+2.00%</td><td>20.3</td><td><span class="tag tag-lo">flowOut</span></td><td>连续净流出 + 未站上 MA20 + 记分卡仅 20.3（池内倒数区）</td></tr>
+        <tr><td class="code">300002</td><td>神州泰岳</td><td>游戏</td><td class="up">+4.64%</td><td>19.1</td><td><span class="tag tag-lo">flowOut</span></td><td>同上，记分卡 19.1 且未站上 MA20</td></tr>
+        <tr><td class="code">600160</td><td>巨化股份</td><td>液冷/IDC</td><td class="up">+2.32%</td><td>17.2</td><td><span class="tag tag-lo">flowOut</span></td><td>20 日 −13.8%、区间位仅 6%，<b>下跌趋势未修复</b></td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p>这三只虽然触发了「低位转折」，但同时命中 <code>flowOut</code>（连续 3 日以上净流出）——<b>「在低位」但「资金还在走」</b>，这是最容易被误读的一类：位置指标是静态的，资金流是动态的，后者权重更高。</p>
+  </div>
+
+  <div class="card">
+    <h3>第三档｜仅转折、无任何共振（31 只）</h3>
+    <p>占过筛名单的大多数。它们的共同特征是<b>记分卡分数普遍偏低</b>（多数在 17–43 之间，远低于短线榜 Top1 的 50 分），且<b>大多数未站上 MA20</b>——意味着趋势仍向下，转折只是当天一根阳线的孤立事件。</p>
+    <div class="tw">
+    <table>
+      <thead><tr><th>类型</th><th>代表标的</th><th>特征</th></tr></thead>
+      <tbody>
+        <tr><td>未站上 MA20 + 20 日深跌</td><td>宁德时代 <span class="code">300750</span>（20日 −14.8%）、思源电气 <span class="code">002028</span>（−16.6%）、兴业银锡 <span class="code">000426</span>（−18.6%）、豫光金铅 <span class="code">600531</span>（−16.9%）、巨化股份（−13.8%）</td><td>下跌趋势中的反弹，反弹≠转折</td></tr>
+        <tr><td>已站上 MA20 + 分数较高</td><td>比亚迪 <span class="code">002594</span>（40.5）、金发科技 <span class="code">600143</span>（43.0）、信立泰 <span class="code">002294</span>（42.3）</td><td>相对最好的一批，但无资金/量能共振</td></tr>
+        <tr><td>传媒/AI 应用/券商（当日强势方向）</td><td>蓝色光标 <span class="code">300058</span>、同花顺 <span class="code">300033</span>、东方财富 <span class="code">300059</span>、中信证券 <span class="code">600030</span>、广发证券 <span class="code">000776</span></td><td>随周五板块情绪被动上涨，<b>板块涨 ≠ 个股转折成立</b></td></tr>
+        <tr><td>资源/锂链（与外盘共振）</td><td>洛阳钼业 <span class="code">603993</span>、赣锋锂业 <span class="code">002460</span>、永兴材料 <span class="code">002756</span>、藏格矿业 <span class="code">000408</span></td><td>COMEX 铜 +2.16% 提供外盘支撑，方向对但位置偏深</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </div>
+
+  <!-- ===== 剔除的 ===== -->
+  <h2>四、被剔除的部分同样值得看</h2>
+
+  <div class="card">
+    <h3>4.1 硬出局 26 只：永远不进榜</h3>
+    <p>其中<b>质量 D 有 22 只</b>（含 <code>300027 ST华谊</code>、<code>002624 完美世界</code>、<code>000661 长春高新</code>、<code>600588 用友网络</code>、<code>002459 晶澳科技</code> 等），<b>科创板 4 只</b>（<code>688692 达梦数据</code>、<code>688036 传音控股</code>、<code>688111 金山办公</code>、<code>688187 时代电气</code>——它们的质量评级其实是 <b>A</b>，但<b>科创板 688/689 是硬性排除项</b>，即使质量 A 也永远不进榜；<code>688303 大全能源</code>、<code>688361 中科飞测</code> 则同时命中质量 D 与科创板两项）。<b>这些无论位置多好都不考虑。</b></p>
+
+    <h3>4.2 门槛未过但可等次日：5 只</h3>
+    <p>这5 只<b>硬出局=false</b>，失败原因是「今日成交额不足 2 亿」而非永久问题——按数据纪律属于<b>可等次日</b>的类型：</p>
+    <table>
+      <thead><tr><th>代码</th><th>名称</th><th>质量</th><th>成交额</th><th>当日</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td class="code">603383</td><td>顶点软件</td><td>A</td><td>0.95 亿</td><td class="up">+4.06%</td><td>额不足 2 亿门槛</td></tr>
+        <tr><td class="code">002605</td><td>姚记科技</td><td>B</td><td>0.81 亿</td><td class="up">+3.14%</td><td>同上</td></tr>
+        <tr><td class="code">300945</td><td>曼卡龙</td><td>A</td><td>0.82 亿</td><td class="up">+2.70%</td><td>同上</td></tr>
+        <tr><td class="code">600612</td><td>老凤祥</td><td>B</td><td>0.61 亿</td><td class="up">+2.45%</td><td>同上</td></tr>
+        <tr><td class="code">002255</td><td>海陆重工</td><td>A</td><td>0.68 亿</td><td class="up">+2.19%</td><td>同上</td></tr>
+      </tbody>
+    </table>
+    <p class="src">注意：<code>600612 老凤祥</code> <span class="tag tag-gr">同时在 flowOut 名单</span>、<code>300945 曼卡龙</code> <span class="tag tag-gr">flowOut</span>——即使额门槛放开，资金面也不支持。</p>
+  </div>
+
+  <!-- ===== 如果一定要做 ===== -->
+  <h2>五、如果闸门状态改变，操作框架长什么样</h2>
+
+  <div class="card">
+    <p>我不给具体仓位建议（缺你的风险偏好、资金规模与期限），但给条件化的执行框架：</p>
+    <table>
+      <thead><tr><th>条件</th><th>动作</th><th>风险控制</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><b>周一开盘前</b>，前一交易日（周五 10/9）状态仍为「缩量」</td>
+          <td><b>不开这一侧</b>。清单可用作观察与备选</td>
+          <td>——</td>
+        </tr>
+        <tr>
+          <td>后续某日 t−1 状态转为<b>「放量」</b>（这是唯一允许条件）</td>
+          <td>从第一档 5 只里选，且<b>开盘前挂限价单</b>（用 <code>limitHint</code> 列的价）</td>
+          <td>止损用 <code>stopPrice</code> 列（约 −8%）；单笔风险敞口按账户可承受金额倒推仓位</td>
+        </tr>
+        <tr>
+          <td>已建仓后</td>
+          <td>按看板退出规则执行：硬止损 / 止盈 / 跌破 MA20 / 到期</td>
+          <td><b>不要因为「已经跌很多」而放弃止损</b>——左側交易的均值靠少数大赢家，尾部亏损靠止损而非扛单</td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="ok">
+      <b>相对而言，如果你想在周一参与，我会建议看<b>右侧</b>（rightSide）而不是左侧。</b>右侧标记的含义是「趋势已启动 + 回踩 MA10±3%」，当前 9 只（精选 7 只），且它自带<b>明确的目标价与止损</b>：预挂限价 = MA10，止损 −8%，目标 +10%。在趋势未修复（站上 MA20 仅 36.3%）的环境里，右侧的胜率结构通常优于抄底左侧。<br>
+      但注意 7 只精选里有 3 只周五当日<b>下跌</b>（欣旺达 −3.91%、百普赛斯 −1.02%、古越龙山 −1.85%）——它们等的是回踩，不是已经回踩到位。
+    </div>
+  </div>
+
+  <!-- ===== 与前一份报告的衔接 ===== -->
+  <h2>六、与周一大盘判断的衔接</h2>
+  <div class="card">
+    <p>前一工作报告判断周一为<b>「高开 → 冲高回落」，沪指3800–3835</b>。这个判断与本池的闸门结论<b>方向一致</b>，而且互相加强：</p>
+    <ul>
+      <li>周五 A 股<b>放量</b>（成交 1.92 万亿，+2184 亿）——但看板的「缩量/放量」状态是<b>5 日均量/前 5 日均量</b>的趋势判定，不是单日量能。单日放量不等于趋势状态转「放量」。</li>
+      <li>周五主力资金<b>连续 3 日净流出</b>（−117~−126 亿），而低位转折策略在缩量档的历史表现就是噪声级别。</li>
+      <li>如果周一冲高回落，<b>左侧抄底最容易在早盘买在反弹高点</b>——这正是「等信号收盘再买会贵 11%」警示的另一面：<b>反弹日的高开同样是陷阱</b>。</li>
+    </ul>
+  </div>
+
+  <!-- ===== 免责 ===== -->
+  <h2>七、数据口径与免责</h2>
+  <div class="foot">
+    <p><b>数据来源：</b>本地产业链监控看板 <code>data/ai_bundle.json</code>（<code>dataAsOf</code> 2026-10-09，<code>mode</code> live，全池 1034 只 × 35 列，35 条产业链）。状态闸门与回测证据来自 <code>signals.stateGates.left</code>，研究脚本 <code>_rsp_study.js</code>，规则 lsTurn。清单由 <code>leftside_watch.js</code> 生成（该脚本读daily_bars.js 的日线，含当日收盘口径）。</p>
+    <p><b>口径声明（按看板数据纪律）：</b>①分数只来自记分卡（满分 53，5 项可回放指标），筹码（w/k90）、资金流、股性是<b>标签不参与排序</b>；②<b>lsTurn/lsPool/rightSide 是观察/预告/形态标记，不是买入信号</b>；③闸门状态按 <b>t−1（前一交易日）</b> 读数，因为当日状态收盘后才成立；④所有回放按<b>次日开盘入场</b>、已扣 0.30% 往返成本；⑤消息面为E0（未进过回测），不进记分卡。</p>
+    <p><b>回测稳健性说明：</b>低位转折长样本净超额 +0.07%/3 日（t≈1.9，未过门槛）；即使在最强放量档，胜率 49%、中位数 −0.10%，均值依赖少数大赢家。<b>这是一个统计上尚未被证明有效的信号</b>，本报告的推荐仅限于「若闸门打开时的相对优先级」，不构成对超额收益的承诺。</p>
+    <p style="margin-top:14px;padding-top:12px;border-top:1px solid #cbd5e0"><b>免责声明：</b>以上内容基于公开数据和量化分析，仅供参考，不构成投资建议。市场有风险，投资需谨慎。任何投资决策应结合个人风险承受能力、资金状况和投资目标独立判断，必要时咨询持牌专业机构。过往表现不预示未来收益。</p>
+  </div>
+
+</div>
+
+<script>
+var DATA = [
+  ["600350","山东高速","铁路/公路",3.12,47.6,"A",2.34,"大盘",25,3.2,true,2.52,82,20.5,["volBreak","qMom"],10.58,9.73],
+  ["002979","雷赛智能","电机/执行器",9.99,37.0,"A",6.92,"中盘",33,1.0,true,2.56,55.4,10.2,["volBreak","qMom"],55.58,51.13],
+  ["300768","迪普科技","安全产品/服务",5.33,48.8,"A",2.08,"小盘",31,2.6,true,2.05,42.7,11.6,["qMom"],15.21,13.99],
+  ["600129","太极集团","中药",4.10,45.6,"B",2.56,"小盘",16,1.1,true,2.32,32.8,12.2,["qMom"],13.97,12.85],
+  ["002027","分众传媒","广告/营销/媒体",3.59,44.9,"A",12.36,"大盘",28,2.9,true,2.15,36.6,22.2,["qMom"],4.91,4.52],
+  ["603659","璞泰来","负极材料",2.15,43.1,"A",11.54,"大盘",33,-1.7,true,2.80,16.6,24.3,["flowIn"],22.33,20.54],
+  ["002541","鸿路钢构","装饰/钢结构",4.44,38.6,"A",3.47,"中盘",27,-5.8,true,1.38,46.3,11.0,["flowIn"],19.06,17.54],
+  ["002812","恩捷股份","电解液/隔膜",4.38,36.6,"A",22.02,"大盘",19,-5.1,true,3.67,19.5,21.7,["flowIn"],47.85,44.02],
+  ["301358","湖南裕能","正极材料",2.19,29.5,"A",17.90,"大盘",12,-8.8,false,3.08,10.5,26.7,["flowIn"],52.32,48.13],
+  ["000408","藏格矿业","锂矿/锂盐",2.23,29.1,"A",6.93,"大盘",31,-3.3,true,1.32,35.7,44.0,["flowIn"],73.39,67.52],
+  ["300438","鹏辉能源","电池",2.00,27.5,"A",21.36,"中盘",15,-10.1,false,2.25,26.0,17.4,["flowIn"],50.37,46.34],
+  ["603444","吉比特","游戏-研发/发行",2.00,20.3,"A",4.34,"中盘",25,-6.7,false,1.58,24.3,9.4,["flowOut"],346.07,318.38],
+  ["300002","神州泰岳","游戏-研发/发行",4.64,19.1,"B",2.69,"中盘",26,-3.3,false,1.74,19.0,12.1,["flowOut"],7.90,7.27],
+  ["600160","巨化股份","液冷/电源/IDC",2.32,17.2,"A",13.27,"大盘",6,-13.8,false,1.81,5.7,22.8,["flowOut"],33.03,30.39],
+  ["600143","金发科技","新材料",3.12,43.0,"A",5.12,"大盘",13,-3.6,true,2.23,9.6,16.9,[],13.22,12.16],
+  ["002294","信立泰","创新药",2.59,42.3,"A",3.21,"大盘",11,-1.7,true,1.30,11.1,26.0,[],30.93,28.46],
+  ["002594","比亚迪","电池",3.95,40.5,"B",33.70,"大盘",23,-2.7,true,1.92,13.6,12.7,[],84.95,78.15],
+  ["002407","多氟多","电解液/隔膜",6.12,30.0,"A",44.81,"大盘",24,-8.0,false,3.11,35.5,11.2,[],31.89,29.34],
+  ["000681","视觉中国","广告/营销/媒体",5.15,29.2,"A",4.47,"中盘",22,-3.5,false,2.14,22.7,12.6,[],16.14,14.85],
+  ["300750","宁德时代","电池",3.84,27.5,"A",160.28,"大盘",9,-14.8,false,1.71,16.5,28.3,[],297.75,273.93],
+  ["603859","能科科技","AI应用/办公",3.11,26.2,"A",2.70,"中盘",19,-2.5,false,1.98,11.9,18.6,[],36.83,33.88],
+  ["300113","顺网科技","游戏-平台/运营",3.82,26.0,"A",2.66,"中盘",15,-6.9,false,1.34,9.2,10.0,[],15.78,14.52],
+  ["600596","新安股份","农化/除草剂配套",4.48,25.7,"A",5.00,"中盘",31,-3.0,false,1.35,25.6,16.1,[],10.95,10.07],
+  ["300496","中科创达","智能驾驶(芯片/域控)",2.24,24.3,"A",3.78,"中盘",10,-10.2,false,1.33,3.2,9.3,[],52.92,48.69],
+  ["002028","思源电气","电网/特高压设备",2.54,23.0,"A",17.40,"大盘",5,-16.6,false,1.44,5.8,26.8,[],120.09,110.48],
+  ["600570","恒生电子","AI应用/云软件",3.51,20.9,"A",3.91,"大盘",15,-9.3,false,1.56,3.0,23.1,[],19.49,17.93],
+  ["300033","同花顺","AI应用/云软件",4.77,20.8,"A",25.63,"大盘",18,-8.6,false,2.21,7.4,11.2,[],200.43,184.40],
+  ["000776","广发证券","中型券商",2.59,20.8,"A",10.42,"大盘",16,-10.5,false,1.51,18.7,12.1,[],19.82,18.23],
+  ["300373","扬杰科技","功率半导体",3.06,20.7,"A",14.80,"大盘",6,-6.2,false,2.25,6.9,23.2,[],83.48,76.80],
+  ["300058","蓝色光标","AI应用/云软件",6.80,20.1,"A",28.52,"大盘",34,-2.4,false,1.49,16.8,11.2,[],12.87,11.84],
+  ["300803","指南针","互联网金融",3.98,20.0,"B",15.79,"大盘",24,-9.8,false,2.09,7.0,14.3,[],53.28,49.02],
+  ["003021","兆威机电","电机/执行器",4.97,19.4,"B",2.98,"中盘",16,-8.8,false,1.71,13.2,25.6,[],69.08,63.55],
+  ["600531","豫光金铅","白银",2.01,19.0,"A",3.36,"中盘",10,-16.9,false,1.43,8.3,14.4,[],11.19,10.29],
+  ["600030","中信证券","头部券商",2.01,18.3,"A",27.21,"大盘",16,-7.0,false,1.46,18.7,7.1,[],25.91,23.84],
+  ["002756","永兴材料","锂矿/锂盐",2.85,18.1,"A",6.37,"中盘",17,-9.5,false,2.11,13.5,23.7,[],40.12,36.91],
+  ["603993","洛阳钼业","铜",3.67,17.8,"A",25.38,"大盘",15,-7.0,false,1.44,12.9,13.5,[],17.22,15.84],
+  ["000426","兴业银锡","白银",4.10,16.6,"A",14.55,"大盘",33,-18.6,false,1.35,15.7,14.1,[],31.96,29.40],
+  ["002460","赣锋锂业","锂矿/锂盐",2.85,16.5,"A",26.24,"大盘",26,-10.0,false,1.81,18.1,23.7,[],45.47,41.83],
+  ["300059","东方财富","互联网金融",3.88,16.2,"A",45.83,"大盘",20,-5.6,false,1.88,6.8,9.1,[],17.95,16.51]
+];
+
+var LBL = {volBreak:"volBreak", qMom:"qMom", flowIn:"flowIn", flowOut:"flowOut"};
+var POS = {volBreak:"tag-hi", qMom:"tag-hi", flowIn:"tag-md", flowOut:"tag-lo"};
+
+function tags(list){
+  if(!list || list.length===0) return '<span class="tag tag-gr">仅转折</span>';
+  return list.map(function(k){
+    return '<span class="tag '+(POS[k]||'tag-gr')+'">'+(LBL[k]||k)+'</span>';
+  }).join(' ');
+}
+
+var html = DATA.map(function(d){
+  var ma20 = d[10] ? '<span class="up">是</span>' : '<span class="down">否</span>';
+  var c20cls = d[9] >= 0 ? 'up' : 'down';
+  return '<tr>'
+    + '<td class="code">'+d[0]+'</td>'
+    + '<td><b>'+d[1]+'</b></td>'
+    + '<td>'+d[2]+'</td>'
+    + '<td class="up">+'+d[3].toFixed(2)+'%</td>'
+    + '<td>'+d[4].toFixed(1)+'</td>'
+    + '<td>'+d[5]+'</td>'
+    + '<td>'+d[6].toFixed(2)+'亿</td>'
+    + '<td>'+d[7]+'</td>'
+    + '<td>'+d[8]+'%</td>'
+    + '<td class="'+c20cls+'">'+d[9].toFixed(1)+'%</td>'
+    + '<td>'+ma20+'</td>'
+    + '<td>'+d[11].toFixed(2)+'</td>'
+    + '<td>'+d[12]+'%</td>'
+    + '<td>'+d[13].toFixed(1)+'</td>'
+    + '<td>'+tags(d[14])+'</td>'
+    + '<td class="px">'+d[15].toFixed(2)+'</td>'
+    + '<td class="px">'+d[16].toFixed(2)+'</td>'
+    + '</tr>';
+}).join('');
+
+document.getElementById('tb').innerHTML = html;
+</script>
+</body>
+</html>

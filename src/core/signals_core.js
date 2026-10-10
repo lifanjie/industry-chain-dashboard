@@ -12,7 +12,6 @@
  *   flowIn     连续 N 日主力净流入（要求这 N 日快照都有效且非回填行）
  *   flowOut    连续 N 日主力净流出
  *   volBreak   放量新高：当日量 ≥ 前 20 日均量×倍数 且 收盘 ≥ 前 20 日最高收盘
- *   heat       股性升温：s30 ≥ s60×1.5 且 s30 ≥ 60 且 w ≥ 2（近期才活跃，且非单窗口脉冲）
  *   qMom       质量动量：质量评级 A/B 且 20 日涨幅 > 0 且 主力净流入 > 0
  *   lsTurn     低位转折：低位（收盘<MA60 且 61日区间位≤35%）+ 当日涨≥2% + 量比≥1.3
  *   lsPool     低位观察：低位观察池（超集，含已触发的 lsTurn）
@@ -40,9 +39,6 @@
     streak: 3,          // 连续资金流天数
     flowYi: 0.2,        // 资金流量级门槛（亿）：按 |连续合计|/天数 的**日均**判定，不是逐日判定
     volX: 1.8,          // 放量倍数（当日量 / 前 20 日均量）
-    /* 股性升温：不看绝对分（s30 与 s60 同尺度、不可直接比大小），而是看"30 日排名显著强于 60 日排名"
-     * —— 即近期才活跃起来，而不是长期就这么活跃。w=1 说明只有单窗口活跃 → 附脉冲提示。 */
-    heat: { rank30: 0.15, rank60: 0.40, w: 1 },
     qMom: { grades: ["A", "B"], chg20: 0, flowYi: 0 },
     /* ── 左侧交易：低位观察池 + 转折触发 ────────────────────────────────────
      * 为什么"低位"的锚是 MA60 而不是 MA20：价格收复 MA20 时涨幅往往已经发生
@@ -91,14 +87,13 @@
     flowIn: { label: "连续净流入", level: "up", tip: "主力资金连续多日净流入：资金持续建仓，非单日脉冲" },
     flowOut: { label: "连续净流出", level: "down", tip: "主力资金连续多日净流出：资金持续撤离" },
     volBreak: { label: "放量新高", level: "up", tip: "当日成交量≥前20日均量×倍数，且收盘创前20日新高" },
-    heat: { label: "股性升温", level: "up", tip: "30日股性显著高于60日（近期才活跃）且非单窗口脉冲" },
-    qMom: { label: "质量动量", level: "up", tip: "质量评级 A/B + 20日涨幅转正 + 主力净流入：基本面干净且有资金" },
+    qMom: { label: "质量动量", level: "flat", tip: "质量评级 A/B + 20日涨幅转正 + 主力净流入：基本面干净且有资金。⚠ 2026-10-10 起 level 从 up 降为 flat（实测 5 日池内净 −0.28%、三状态全负、非重叠 t 0.8~0.9 未过；且「质量A/B」取自当前快照 point-in-time 不可得、含前视）—— 只作标签，不是买入信号，不作「买入类」排序" },
     /* 左侧两类：lsTurn = 今天刚出现"低位放量首阳"（次日开盘前预挂限价单的对象）；
      * lsPool = 仍在低位的观察池（含已触发的那批，所以池子是个超集）。 */
-    lsTurn: { label: "低位转折", level: "up", tip: "低位（收盘<MA60 且 61日区间位≤35%）+ 当日涨≥2% + 量比≥1.3：转折第一天。实测（400 根长历史）这是唯一扣费后净值双正的组合，但只到 t≈1.9，未过门槛 —— 只作预告，不是买入信号。⚠ 信号体检里显示「无样本」不是出错：那份回测只读 daily_bars.js 的 61 根日线，撑不起 61 日位置窗口；当日清单用 node leftside_watch.js" },
-    lsPool: { label: "低位观察", level: "flat", tip: "低位观察池：收盘 < MA60 且 61日区间位 ≤35%。锚用 MA60 是因为收复 MA20 时涨幅往往已经发生。⚠ 本类**不是精选名单**（实测约占全池一半，牛市回调里过半股票都在 MA60 下方）：它只回答「哪些票还在地上」，请按距 MA60 从深到浅看，不要当短名单用；本类没有任何已验证的超额。同样在信号体检里显示「无样本」（61 根日线不够 61 日窗口）" }
+    lsTurn: { label: "低位转折", level: "up", tip: "低位（收盘<MA60 且 61日区间位≤35%）+ 当日涨≥2% + 量比≥1.3：转折第一天。实测（400 根长历史）这是唯一扣费后净值双正的组合，但只到 t≈1.9，未过门槛 —— 只作预告，不是买入信号。⚠ 信号体检里显示「无样本」不是出错：那份回测只读 daily_bars.js 的 61 根日线，撑不起 61 日位置窗口；当日清单用 node leftside_watch.js。本窗口 5 日池内净 +0.11%（冻结859天·非重叠 t 1.3）／+0.16%（生产499天·t≈2.0）、中位数 −0.4~−0.65%、胜率 44~46%、放量/缩量两档为正 ⇒ 按预注册判据（留出净>0 ∧ 非重叠 t≥2 ∧ ≥2 状态同号）**未过**，仍只作预告，不是买入信号" },
+    lsPool: { label: "低位观察", level: "flat", tip: "低位观察池：收盘 < MA60 且 61日区间位 ≤35%。锚用 MA60 是因为收复 MA20 时涨幅往往已经发生。⚠ 本类**不是精选名单**（实测约占全池一半，牛市回调里过半股票都在 MA60 下方）：它只回答「哪些票还在地上」，请按距 MA60 从深到浅看，不要当短名单用；本类没有任何已验证的超额。同样在信号体检里显示「无样本」（61 根日线不够 61 日窗口）。本窗口 5 日池内净 −0.22%（冻结859天·非重叠 t 0.0）／−0.25%（生产499天·t −0.1）、三状态全负 ⇒ **未过**；要可操作名单用 markers.poolSelect 精选层（观察池 ∩ 质量A/B ∩ 额≥2亿）" }
   };
-  const ORDER = ["flowIn", "lsTurn", "volBreak", "heat", "qMom", "lsPool", "flowOut"];
+  const ORDER = ["flowIn", "lsTurn", "volBreak", "qMom", "lsPool", "flowOut"];
 
   const num = v => (typeof v === "number" && isFinite(v)) ? v : null;
   const yi = v => (v == null ? "—" : (v / 1e8).toFixed(2) + "亿");
@@ -225,30 +220,6 @@
     return { x: x, high20: high20 };
   }
 
-  /* 股性排名：**只在有 s30 且 s60 的标的之间排名**（缺数据的不能把分位拉偏） */
-  function heatRanks(char, stocks) {
-    const withScore = (stocks || []).filter(st => char && char[st.code] && char[st.code].s30 != null && char[st.code].s60 != null);
-    const by30 = withScore.slice().sort((a, b) => char[b.code].s30 - char[a.code].s30);
-    const by60 = withScore.slice().sort((a, b) => char[b.code].s60 - char[a.code].s60);
-    const r30 = {}, r60 = {};
-    by30.forEach((st, i) => { r30[st.code] = i + 1; });
-    by60.forEach((st, i) => { r60[st.code] = i + 1; });
-    return { total: withScore.length, r30: r30, r60: r60 };
-  }
-
-  /* 股性升温：30 日排名进前列，而 60 日排名还没进（= 近期才活跃起来） */
-  function heat(char, code, cfg, ranks) {
-    const ch = char ? char[code] : null;
-    if (!ch || !ranks || !ranks.total) return null;
-    const a = ranks.r30[code], b = ranks.r60[code];
-    if (!a || !b) return null;
-    if (a > ranks.total * cfg.heat.rank30) return null;     // 近 30 日不够活跃
-    if (b <= ranks.total * cfg.heat.rank60) return null;    // 60 日已经很活跃 → 属"持续活跃"，不是升温
-    const w = num(ch.w);
-    if (w == null || w < cfg.heat.w) return null;
-    return { s30: ch.s30, s60: ch.s60, w: w, r30: a, r60: b, total: ranks.total, pulse: w <= 1 };
-  }
-
   /* 质量动量：质量评级干净 + 20日转正 + 主力净流入 */
   function qMom(grade, tr, flow, cfg) {
     if (cfg.qMom.grades.indexOf(String(grade || "")) < 0) return null;
@@ -262,10 +233,16 @@
     if (!tr || tr.chg20 == null || tr.chg20 <= cfg.qMom.chg20) return null;
     return { grade: grade, chg20: tr.chg20, noFlow: true };
   }
-  /* 量价齐升/资金背离（📈/⚠️ 徽章）唯一实现：chg20=20日涨幅%、mainFlow=主力净流入、chg=当日涨跌% */
-  function qsOf(chg20, mainFlow, chg) {
+  /* 量价齐升/资金背离（📈/⚠️ 徽章）唯一实现。
+   * ★ 2026-10-10 起「量价齐升(up)」改为派生视图 = 当日上涨 ∩ qMom（质量动量），继承 qMom 的质量门槛：
+   *   up  = chg>0 ∧ 质量 A/B ∧ chg20>0 ∧ mainFlow>0（消掉"门槛过松"与"与 qMom 冗余"两个问题）
+   *   div = chg20>5 ∧ mainFlow<0 ∧ chg<0（资金背离，口径未动）
+   * grade = 质量等级 "A".."D"（与 qMom 的 grades 同源） */
+  function qsOf(chg20, mainFlow, chg, grade) {
     if (chg20 == null || mainFlow == null || chg == null) return null;
-    return chg20 > 3 && mainFlow > 0 && chg > 0 ? "up" : (chg20 > 5 && mainFlow < 0 && chg < 0 ? "div" : null);
+    const g = String(grade || "");
+    if (chg > 0 && mainFlow > 0 && chg20 > 0 && (g === "A" || g === "B")) return "up";
+    return (chg20 > 5 && mainFlow < 0 && chg < 0) ? "div" : null;
   }
 
   /* ---------- 左侧：低位观察池 + 转折触发 ----------
@@ -312,18 +289,17 @@
     return { pos: pos, dev60: dev60, ma60: ma60, volRatio: volRatio, chg: chg, low: low, turn: turn };
   }
 
-  /* 合并配置：heat / qMom 是嵌套对象，浅合并会把子项整个覆盖掉
+  /* 合并配置：qMom / ls 是嵌套对象，浅合并会把子项整个覆盖掉
    * （回测只传 qMom.skipFlow 时，曾把 qMom.grades 一起丢掉 → 直接抛错） */
   function mergeCfg(base, over) {
     const o = over || {};
     const out = Object.assign({}, base, o);
-    out.heat = Object.assign({}, base.heat, o.heat || {});
     out.qMom = Object.assign({}, base.qMom, o.qMom || {});
     out.ls = Object.assign({}, base.ls, o.ls || {});
     return out;
   }
 
-  /* 一只股票的全部信号（ctx.map / ctx.trendOf 提供行情与趋势；ctx.ranks 由 evalAll 预计算） */
+  /* 一只股票的全部信号（ctx.map / ctx.trendOf 提供行情与趋势） */
   function evalCode(code, st, ctx) {
     const cfg = mergeCfg(CFG, ctx.cfg);
     const d = (ctx.map || {})[code] || {};
@@ -343,12 +319,7 @@
     const vb = volBreak(ctx.bars, ctx.meta, code, d.f5, d.f2, cfg);
     if (vb) push("volBreak", "放量 " + vb.x.toFixed(1) + " 倍 · 收盘 " + (d.f2 != null ? d.f2 : "—") + " ≥ 前20日高 " + vb.high20.toFixed(2));
 
-    /* ③ 股性升温 */
-    const ht = heat(ctx.char, code, cfg, ctx.ranks);
-    if (ht) push("heat", "30日活跃度 #" + ht.r30 + "/" + ht.total + "，60日仅 #" + ht.r60 + "（w=" + ht.w + "）",
-      ht.pulse ? "仅单窗口活跃：弹性可能是一次性脉冲，需看后续能否延续" : "");
-
-    /* ④ 质量动量 */
+    /* ③ 质量动量 */
     const tr = ctx.trendOf ? ctx.trendOf(code) : null;
     const flow = num(d.f62);
     /* cfg.qMom.skipFlow：回测专用——历史没有逐日主力资金流，去掉资金流维度后仍可回测
@@ -359,7 +330,7 @@
     if (qm) push("qMom", "质量 " + qm.grade + " · 20日 " + (qm.chg20 > 0 ? "+" : "") + qm.chg20.toFixed(2) + "%" +
       (cfg.qMom.skipFlow ? "（回测口径：未含资金流）" : " · 主力 " + yi(flow)));
 
-    /* ⑤ 左侧：低位转折（今天动了）与低位观察池（含已触发的，所以池子是超集）
+    /* ④ 左侧：低位转折（今天动了）与低位观察池（含已触发的，所以池子是超集）
      * 顺序有意为之：lsTurn 先 push → 行内徽章优先显示"低位转折"，而不是"低位观察"。 */
     const ls = lsState(ctx.bars, ctx.meta, code, d.f2, d.f3, d.f5, cfg, ctx.seriesThroughDay === true);
     if (ls && ls.turn) {
@@ -382,8 +353,7 @@
   function evalAll(ctx) {
     const cfg = mergeCfg(CFG, ctx.cfg);
     const stocks = ctx.stocks || [];
-    const ranks = ctx.ranks || heatRanks(ctx.char, stocks);
-    const full = Object.assign({}, ctx, { cfg: cfg, ranks: ranks });
+    const full = Object.assign({}, ctx, { cfg: cfg });
     const list = [], byType = {};
     ORDER.forEach(k => { byType[k] = { key: k, label: TYPES[k].label, level: TYPES[k].level, tip: TYPES[k].tip, items: [] }; });
     stocks.forEach(st => {
@@ -423,8 +393,8 @@
   /* ---------- 历史某日评估（回测专用） ----------
    * 为什么要它：回测必须与实盘用**同一套规则**，否则"回测有效、实盘无效"永远说不清。
    * 做法：把 (code, 截止到第 i 日) 转成当日视角的 ctx，再调用同一个 evalCode。
-   * 注意：heat 用当前 character_data、qMom 用当前质量评级（point-in-time 不可得）→
-   *       回测会低估这些信号的时点精度，脚本与页面里都要标注（幸存者偏差/前视偏差）。
+   * 注意：qMom 用当前质量评级（point-in-time 不可得）→
+   *       回测会低估这类信号的时点精度，脚本与页面里都要标注（幸存者偏差/前视偏差）。
    */
   /* 逆序对齐：v 只保留最近 vn 日（如 21），c 有 n 日（如 61）→
    * 第 i 日的成交量下标 = v.length - (c.length - i)，而不是 i（早期版本这里错位，导致回测里
@@ -477,7 +447,7 @@
        * asOfAt 给出"这一天"的日期，与 bars 最新日一致时说明 bars 已含当日 → 需要剔除 */
       meta: ctx.metaAt ? ctx.metaAt(dayIdx) : null,
       hist: ctx.histUntil ? ctx.histUntil(dayIdx) : [],
-      char: ctx.char, grades: ctx.grades, ranks: ctx.ranks, cfg: ctx.cfg,
+      char: ctx.char, grades: ctx.grades, cfg: ctx.cfg,
       trendOf: function () {
         if (bb.c.length < 21) return { chg20: null };
         const m = bb.c.length;
@@ -491,7 +461,7 @@
     return evalCode(code, { code: code }, codeCtx);
   }
 
-  const api = { CFG: CFG, TYPES: TYPES, ORDER: ORDER, LS_TIGHT_CANDIDATE: LS_TIGHT_CANDIDATE, liveBarState: liveBarState, snapHasNewQuote: snapHasNewQuote, evalAll: evalAll, evalCode: evalCode, evalForDay: evalForDay, barsAt: barsAt, flowStreak: flowStreak, volBreak: volBreak, heat: heat, heatRanks: heatRanks, qMom: qMom, qMomNoFlow: qMomNoFlow, lsState: lsState, makeCache: makeCache, usableDay: usableDay, qsOf: qsOf };
+  const api = { CFG: CFG, TYPES: TYPES, ORDER: ORDER, LS_TIGHT_CANDIDATE: LS_TIGHT_CANDIDATE, liveBarState: liveBarState, snapHasNewQuote: snapHasNewQuote, evalAll: evalAll, evalCode: evalCode, evalForDay: evalForDay, barsAt: barsAt, flowStreak: flowStreak, volBreak: volBreak, qMom: qMom, qMomNoFlow: qMomNoFlow, lsState: lsState, makeCache: makeCache, usableDay: usableDay, qsOf: qsOf };
   if (typeof window !== "undefined") window.Signals = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

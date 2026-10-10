@@ -84,22 +84,20 @@ section("2. 回放口径（可回放日 / 基线与信号逐档对账 / 短序�
   chk("回测信号结构完整（每类都有 buckets）", ifR(() => SG.ORDER.every(k => real.signals[k] && typeof real.signals[k].horizons["5"].n === "number")), NF);
   chk("资金流类信号明确标注未参与回测", ifR(() => /未参与回测/.test(real.signals.flowIn.note || "") && real.signals.flowIn.firings === 0), NF);
   chk("质量动量标注回测口径去掉资金流", ifR(() => /去掉/.test(real.signals.qMom.note || "")), NF);
-  chk("股性/质量类信号有触发（不再因口径问题恒为 0）", ifR(() => (real.signals.heat.firings + real.signals.qMom.firings) > 0),
-    real ? ("heat=" + real.signals.heat.firings + " qMom=" + real.signals.qMom.firings) : NF);
+  chk("质量动量在回测里可触发（不再因口径问题恒为 0；heat 已下架）", ifR(() => real.signals.qMom.firings > 0),
+    real ? ("qMom=" + real.signals.qMom.firings) : NF);
   chk("放量新高在回测里可触发（成交量切片对齐）", ifR(() => real.signals.volBreak.firings > 0), real ? (real.signals.volBreak.firings + " 次") : NF);
   chk("超额 = 信号均值 − 基线均值", ifR(() => {
-    const row = real.signals.heat, h = "5";
+    const row = real.signals.qMom, h = "5";
     const b = real.meta.baseline[h].mean;
     if (row.horizons[h].n === 0 || row.horizons[h].mean == null) return true;
     return Math.abs(row.horizons[h].excess - (row.horizons[h].mean - b)) < 1e-6;
   }), NF);
   chk("回测结论都在允许取值内", ifR(() => SG.ORDER.every(k => ["有效", "偏正但胜率一般", "未见优势", "样本不足", "无样本", "口径不可信"].indexOf(real.signals[k].horizons["5"].verdict) >= 0)), NF);
-  chk("★ 前视行（snapshot 口径的股性升温）结论 = 口径不可信，而不是「有效」",
-    ifR(() => real.meta.heatPit === "snapshot" ? /^口径不可信$/.test(real.signals.heat.horizons["5"].verdict) : true),
-    real ? ("heatPit=" + real.meta.heatPit + " verdict=" + real.signals.heat.horizons["5"].verdict) : NF);
-  chk("★ 导出包与面板口径一致：前视那一行的 verdict 是「口径不可信」", ifR(() => {
+  chk("★ heat 已下架：回测信号表无 heat 行（不再产生「前视」那一格）", ifR(() => !real.signals.heat && SG.ORDER.indexOf("heat") < 0), NF);
+  chk("★ 导出包与信号表口径一致：heat 已不在导出里", ifR(() => {
     const bn = BT.buildText(BT.run({ cfg: { horizons: [5], window: 20, minSample: 5 }, log: () => { } }));
-    return !/"heat":\{[\s\S]*?"verdict":"有效"/.test(bn);
+    return !/"heat"/.test(bn);
   }), NF);
 
   /* ★ 用**注入的迷你 ctx**（61 根序列 / 1 只标的 / 无 char）钉口径，不依赖本机数据、不受它逐日增长影响。
@@ -170,11 +168,10 @@ section("3. 数据包与体检面板（真实渲染函数 + 真实数据包）")
   const btHtml = new Function("Signals", "esc", mm[0] + "; return backtestHtml; ")(SG, esc);
   const ph = PACK ? btHtml(PACK) : "";
   chk("面板含基线行（没有基准的胜率无意义）", !PACK || (/基准/.test(ph) && /全部股票-日/.test(ph)), PACK ? "" : NF);
-  chk("面板含四条局限说明，且写明股性口径与真 point-in-time 复核值",
-    !PACK || (/前视|逐日重建/.test(ph) && /幸存者偏差/.test(ph) && /未计交易成本/.test(ph) && /没有回测/.test(ph) &&
-      /股性口径/.test(ph) && /snapshot|point-in-time/.test(ph) &&
-      (/61 根日线窗口算不出/.test(ph) || /逐日重建/.test(ph)) && /−0\.59%/.test(ph)),
-    PACK ? ("含 heatPit=" + ((PACK.meta && PACK.meta.heatPit) || "—")) : NF);
+  chk("面板含三条局限说明（质量前视 / 幸存者偏差 / 未计成本），且不再有股性口径/heatPit",
+    !PACK || (/质量动量仍用当前评级/.test(ph) && /幸存者偏差/.test(ph) && /未计交易成本/.test(ph) && /没有回测/.test(ph) &&
+      !/股性口径/.test(ph) && !/heatPit/.test(ph)),
+    PACK ? "三条局限渲染正常、无 heatPit" : NF);
   chk("面板逐类列出信号与结论", !PACK || SG.ORDER.every(k => ph.indexOf(SG.TYPES[k].label) > 0), PACK ? "" : NF);
   chk("面板不出现 undefined/NaN", !PACK || !/undefined|NaN/.test(ph), PACK ? "" : NF);
   chk("无样本的类别显示'无样本'", !PACK || ph.indexOf("无样本") > 0, PACK ? "" : NF);
@@ -214,15 +211,15 @@ section("4. CLI 契约（数值参数闸门 / 终端排版）");
   /* 报表真跑一遍（注入极小的 r），**数据列**的显示宽度必须逐行一致 ——
    * 错位正是要抓的东西，不靠肉眼看"数对不对"（结论列是最后一列，不参与对齐）。 */
   chk("★ 报表逐行显示宽度一致（注入极小结果，不打数据）", (() => {
-    const rows = {}; [["heat", "股性升温", true], ["qMom", "质量动量", false]].forEach(([k, label, bias]) => {
-      rows[k] = { key: k, label: label, level: "up", tip: "t", firings: 3, fwdBias: bias, note: bias ? "前视口径不可信" : "",
-        horizons: { "5": { n: 3, mean: 1.5, win: 60, excess: 0.5, mae: -1, verdict: bias ? "口径不可信" : "有效" } } };
+    const rows = {}; [["volBreak", "放量新高", "有效", "口径测试"], ["qMom", "质量动量", "未见优势", ""]].forEach(([k, label, vd, note]) => {
+      rows[k] = { key: k, label: label, level: "up", tip: "t", firings: 3, note: note,
+        horizons: { "5": { n: 3, mean: 1.5, win: 60, excess: 0.5, mae: -1, verdict: vd } } };
     });
-    const r = { meta: { window: 40, horizons: [5], minSample: 5, winThreshold: 0.5, stocks: 2, heatPit: "snapshot",
+    const r = { meta: { window: 40, horizons: [5], minSample: 5, winThreshold: 0.5, stocks: 2,
       baseline: { "5": { n: 20, mean: 1, win: 50 } } }, signals: rows };
     /* 表体 = 以"信号"开头的那一行（表头）到**后面第一个空行**为止 —— 页脚/口径说明都在空行之后。
      * 这样不必去猜"数据行长什么样"（正是它当初粘在一起看不出来）。 */
-    const lines = []; BR.runReport(r, ["heat", "qMom"], m => lines.push(m));
+    const lines = []; BR.runReport(r, ["volBreak", "qMom"], m => lines.push(m));
     const start = lines.findIndex(l => l.indexOf("5日 均值/胜率/超额/样本") >= 0);
     let end = start + 1; while (end < lines.length && lines[end].trim() !== "") end++;
     const table = start < 0 ? [] : lines.slice(start, end);

@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>下周一看市：2026-10-12 A股走势前瞻</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"PingFang SC","Microsoft YaHei",-apple-system,sans-serif;background:#f5f6f8;color:#1a1d23;line-height:1.7;padding:24px 16px 60px}
+  .wrap{max-width:1080px;margin:0 auto}
+  .hd{background:linear-gradient(135deg,#1e3a5f 0%,#2c5282 100%);color:#fff;border-radius:12px;padding:28px 32px;margin-bottom:20px}
+  .hd h1{font-size:26px;font-weight:700;letter-spacing:.5px}
+  .hd .sub{opacity:.85;font-size:13px;margin-top:8px}
+  .hd .stamp{display:inline-block;margin-top:12px;background:rgba(255,255,255,.16);border-radius:6px;padding:5px 12px;font-size:12px}
+  h2{font-size:19px;margin:32px 0 14px;padding-left:11px;border-left:4px solid #2c5282}
+  h3{font-size:15px;margin:18px 0 10px;color:#2c5282}
+  .card{background:#fff;border-radius:10px;padding:20px 22px;margin-bottom:16px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .tldr{background:#fff;border-left:5px solid #c53030;border-radius:10px;padding:22px 24px;margin-bottom:22px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .tldr .lead{font-size:17px;font-weight:700;color:#1a1d23;margin-bottom:12px}
+  .tldr p{margin-bottom:9px;font-size:14.5px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:14px;margin-bottom:16px}
+  .kpi{background:#fff;border-radius:10px;padding:16px 18px;box-shadow:0 1px 4px rgba(0,0,0,.06);border-top:3px solid #2c5282}
+  .kpi .lb{font-size:12px;color:#718096;margin-bottom:6px}
+  .kpi .vl{font-size:21px;font-weight:700;letter-spacing:-.3px}
+  .kpi .nt{font-size:11.5px;color:#a0aec0;margin-top:5px}
+  .up{color:#c53030}.down{color:#2f855a}.flat{color:#718096}
+  table{width:100%;border-collapse:collapse;font-size:13px;margin:10px 0}
+  th,td{padding:8px 10px;border-bottom:1px solid #edf2f7;text-align:left}
+  th{background:#f7fafc;color:#4a5568;font-weight:600;font-size:12.5px;white-space:nowrap}
+  tbody tr:hover{background:#fafbfc}
+  .tag{display:inline-block;padding:2px 8px;border-radius:4px;font-size:11.5px;font-weight:600}
+  .tag-hi{background:#fed7d7;color:#9b2c2c}.tag-md{background:#feebc8;color:#975a16}.tag-lo{background:#c6f6d5;color:#22543d}
+  .src{font-size:11.5px;color:#a0aec0;margin-top:8px;line-height:1.6}
+  .chart{width:100%;height:350px}
+  .tabs{margin-bottom:10px;display:flex;gap:8px}
+  .tab{padding:5px 14px;font-size:12.5px;border:1px solid #cbd5e0;border-radius:6px;background:#fff;cursor:pointer;color:#4a5568;transition:.15s}
+  .tab.on{background:#2c5282;color:#fff;border-color:#2c5282}
+  .hide{display:none}
+  .chain{display:flex;align-items:center;gap:10px;padding:9px 12px;background:#fafbfc;border-radius:7px;margin-bottom:7px;font-size:13px}
+  .chain .nm{width:190px;font-weight:600;flex-shrink:0}
+  .chain .bw{flex:1;height:20px;background:#edf2f7;border-radius:4px;position:relative;overflow:hidden}
+  .chain .fill{height:100%;border-radius:4px}
+  .chain .vv{width:104px;text-align:right;font-weight:700;flex-shrink:0}
+  .warn{background:#fffaf0;border-left:4px solid #d69e2e;border-radius:8px;padding:14px 18px;margin:14px 0;font-size:13.5px}
+  .risk{background:#fff5f5;border-left:4px solid #c53030;border-radius:8px;padding:14px 18px;margin:14px 0;font-size:13.5px}
+  .foot{margin-top:34px;padding:18px 22px;background:#edf2f7;border-radius:9px;font-size:12px;color:#4a5568;line-height:1.85}
+  ol,ul{padding-left:22px;margin:9px 0;font-size:14px}
+  li{margin-bottom:7px}
+  .kv{font-size:13.5px}
+  .kv b{color:#2c5282}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="hd">
+    <h1>下周一看市：外盘修复 vs 内部失血</h1>
+    <div class="sub">2026-10-12（周一）A股走势前瞻 · 数据基准日 2026-10-09（周五收盘）</div>
+    <div class="stamp">生成时间 2026-10-10 02:56 北京时间 · 周六休市</div>
+  </div>
+
+  <!-- ============ TL;DR ============ -->
+  <div class="tldr">
+    <div class="lead">核心结论：周一大概率「高开 → 冲高回落」，指数小涨或平盘，结构分化继续加剧</div>
+    <p><b>① 开盘偏正向，且是「未定价」的变量。</b>A股周五 15:00 收盘时，美股当日的反弹<b>尚未发生</b>；美股 10/9 收盘三大指数集体上涨 0.63%–0.95%，纳斯达克中国金龙指数大涨超 3%。这部分是周五 A 股收盘之后才出现的新增利好，周一开盘尚未被任何 A 股价格消化。</p>
+    <p><b>② 但指数上涨不等于市场修复——这是本报告最重要的一点。</b>周五深V反转、3296 只个股上涨、成交放量至 1.92 万亿，市场普遍读作「企稳信号」。然而看板池内<b>站上 MA20 的只有 36.3%</b>，20 日涨跌中位数 <b>−4.0%</b>，主力资金<b>连续 3 日净流出</b>（周五 −116.9 亿至 −126.2 亿）。这是<b>存量资金腾挪</b>，不是增量资金入场。</p>
+    <p><b>③ 周五的 V 型里，外资是买方、内资是卖方。</b>北向资金净买入 127.27 亿元创近三个月新高，而散户净卖出超 89 亿元。指数的翻红由北向 + 券商 + 消费接力完成，科技权重（电子/通信）仍在失血——电子板块单日净流出 133 亿元居首。</p>
+    <p><b>④ 判断：</b>外盘明确正向 ↔ 内部资金明确负向，两股力量对冲 ⇒ <b>宽幅震荡、冲高回落</b>的概率显著高于单边。沪指运行区间 <b>3800–3835</b>，方向上「上有顶（3825→3840）、下有底（3800）」。风格上，<b>资源（黄金/铜）+ 消费传媒 + 固态电池</b>继续占优，<b>算力硬件</b>继续失血。</p>
+  </div>
+
+  <!-- ============ KPI ============ -->
+  <div class="grid">
+    <div class="kpi" style="border-top-color:#c53030">
+      <div class="lb">上证指数（10/9 收盘）</div>
+      <div class="vl">3813.79 <span class="up" style="font-size:14px">+0.05%</span></div>
+      <div class="nt">振幅 1.85% · 盘中低 3754.14 / 高 3824.71</div>
+    </div>
+    <div class="kpi" style="border-top-color:#2f855a">
+      <div class="lb">美股道指（美东 10/9）</div>
+      <div class="vl">51718 <span class="up" style="font-size:14px">+0.95%</span></div>
+      <div class="nt">标普 7814 +0.63% ·纳指 27370 +0.65%</div>
+    </div>
+    <div class="kpi" style="border-top-color:#c53030">
+      <div class="lb">纳斯达克中国金龙指数</div>
+      <div class="vl up" style="font-size:19px">涨超 3%</div>
+      <div class="nt">理想 +7% · 金山云 +6% · B站 +5%</div>
+    </div>
+    <div class="kpi" style="border-top-color:#2f855a">
+      <div class="lb">COMEX 黄金 / 铜</div>
+      <div class="vl up" style="font-size:19px">4223 / 6.71</div>
+      <div class="nt">黄金 +1.60% 破4200 · 铜 +2.16%</div>
+    </div>
+    <div class="kpi" style="border-top-color:#c53030">
+      <div class="lb">周五主力资金</div>
+      <div class="vl down" style="font-size:19px">−117 至 −126 亿</div>
+      <div class="nt">已连续 3 个交易日净流出</div>
+    </div>
+    <div class="kpi" style="border-top-color:#c53030">
+      <div class="lb">北向资金（周五）</div>
+      <div class="vl up" style="font-size:19px">+127.27 亿</div>
+      <div class="nt">创近三个月新高 · 沪股通 +76.3 亿</div>
+    </div>
+  </div>
+
+  <!-- ============ 1. 外盘 ============ -->
+  <h2>一、外盘：三大利好叠加，但要看清性质</h2>
+
+  <div class="card">
+    <h3>1.1 美股：超跌反弹，而非趋势反转</h3>
+    <p>美东 10/9 三大指数集体收涨，但这是对前一日暴跌的修复，反弹质量需要打折看。</p>
+    <table>
+      <thead><tr><th>指数</th><th>收盘</th><th>涨跌幅</th><th>前一交易日（10/8）</th><th>关键背景</th></tr></thead>
+      <tbody>
+        <tr><td>道琼斯工业</td><td>51718.44</td><td class="up">+0.95%</td><td class="up">+0.10%</td><td>蓝筹避险 + 能源</td></tr>
+        <tr><td>标普 500</td><td>7814.23</td><td class="up">+0.63%</td><td class="down">−0.47%</td><td>费半当日 −3.39% 后修复</td></tr>
+        <tr><td>纳斯达克</td><td>27370 附近</td><td class="up">+0.65%</td><td class="down">−1.25%</td><td>创历史新高仅 2 天后大跌再反弹</td></tr>
+        <tr><td>费城半导体</td><td>—</td><td class="flat">（10/8 −3.39%）</td><td class="down">−3.39%</td><td>OpenAI 营收口径反转，芯片股分化</td></tr>
+      </tbody>
+    </table>
+    <div class="tabs">
+      <div class="tab on" id="t1c" onclick="sw('t1','c')">图</div>
+      <div class="tab" id="t1t" onclick="sw('t1','t')">表</div>
+    </div>
+    <div id="t1-c"><div id="chart1" class="chart"></div></div>
+    <div id="t1-t" class="hide">
+      <table>
+        <thead><tr><th>标的</th><th>10/9 收盘/最新</th><th>涨跌幅</th><th>口径与时点</th></tr></thead>
+        <tbody>
+          <tr><td>道琼斯工业平均</td><td>51718.44</td><td class="up">+0.95%</td><td>美东 10/9 收盘</td></tr>
+          <tr><td>标普 500</td><td>7814.23</td><td class="up">+0.63%</td><td>美东 10/9 收盘</td></tr>
+          <tr><td>纳斯达克综合</td><td>27368.40</td><td class="up">+0.64%</td><td>美东 10/9 收盘</td></tr>
+          <tr><td>COMEX 黄金（12月）</td><td>4223.4 美元/盎司</td><td class="up">+1.60%</td><td>10/9 14:46 报价，期货口径</td></tr>
+          <tr><td>现货黄金</td><td>约 4193.5 美元/盎司</td><td class="up">约 +1.24%</td><td>10/10 报价</td></tr>
+          <tr><td>COMEX 铜（12月）</td><td>6.711 美元/磅</td><td class="up">+2.16%</td><td>10/9 14:46 报价</td></tr>
+          <tr><td>LME 铜（3个月）</td><td>14540 美元/吨</td><td class="up">+231 美元</td><td>10/10 收盘</td></tr>
+          <tr><td>WTI 原油（11月）</td><td>91.31 美元/桶</td><td class="down">−0.20%</td><td>10/9 14:46 报价，从 +3.64% 回落</td></tr>
+          <tr><td>布伦特原油（12月）</td><td>约 104.5 美元/桶</td><td class="up">约 +0.4%</td><td>10/9–10/10 报价</td></tr>
+          <tr><td>富时 A50 期指（夜盘）</td><td>13677 点</td><td class="down">−0.29%</td><td>10/9 夜盘收盘，时点口径见下方提示</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="src">数据来源：westock-data 行情接口、NeoData 统一行情（美股指数与商品，2026-10-09/10）、财联社/同花顺（A50 期指，2026-10-09）。<br>
+    注：不同数据源对同一指数收盘价存在微小差异（纳指 27368.40 / 27370.08 / 27371.64，标普 7814.23 / 7814.42 / 7814.84），差异在 0.01% 量级，不影响判断，文中统一取 westock 口径。</div>
+  </div>
+
+  <div class="card">
+    <h3>1.2 反弹的三个驱动，性质各不相同</h3>
+    <table>
+      <thead><tr><th>驱动</th><th>内容</th><th>性质</th><th>对 A 股的传导</th></tr></thead>
+      <tbody>
+        <tr><td>地缘缓和</td><td>特朗普称中选（11/3）前不会攻击伊朗，称与伊磋商「富有成效」</td><td><span class="tag tag-hi">可延续</span></td><td>油价高位回落 → 输入性通胀压力缓解 → 对 A 股风险偏好<b>正向</b></td></tr>
+        <tr><td>OpenAI 营收反转</td><td>彭博称年底年化营收有望达/超 700 亿美元，扭转此前「低于此前口径 200 亿美元」的报道</td><td><span class="tag tag-md">情绪性</span></td><td>美股 AI 硬件修复；A 股算力链<b>仅情绪传导</b>，基本面未变</td></tr>
+        <tr><td>欧洲业绩</td><td>欧股三大指数涨超 1%，欧洲企业 Q3 盈利预期强劲</td><td><span class="tag tag-md">情绪性</span></td><td>外围风险偏好改善，间接</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="warn">
+    <b>⚠ 时点错配是本次分析的关键：</b>A 股周五 15:00 收盘 →美东 10/9 开盘（北京时间 10/9 21:30）→ 美股收盘（北京时间 10/10 04:00 前后）。<br>
+    <b>美股周五的整段反弹，发生在 A 股周五收盘之后。</b>因此「外盘利好」对周一 A 股是<b>纯增量、零定价</b>的变量。但 A50 期指夜盘仅收跌 0.29%（报 13677），并未充分反映中概股 +3% 的力度——说明 A 股自身定价的主导变量仍是<b>内资流向</b>，而非外盘情绪。<br>
+    <span style="color:#a0aec0;font-size:12.5px">数据不确定性提示：财联社/同花顺「10 月 9 日连续夜盘收跌 0.29%」与新浪财经「上一交易日夜盘收跌 0.27%」两条记录数值接近但可能指向不同夜盘时点，A50 夜盘截止时点在公开报道中未明确界定，本文仅作方向性参考，不作精确锚点使用。</span>
+  </div>
+
+  <div class="card">
+    <h3>1.3 两个容易被忽略的负面变量</h3>
+    <div class="risk">
+      <b>① 美债收益率仍在 24 年高位，压制全球估值中枢。</b>10 年期美债收益率回落至 5.227%，30 年期回落至 5.601%（自当日高点 5.73% 回落）。回落是因 220 亿美元 30 年期国债拍卖需求稳定，而非基本面改善。<b>美联储理事沃勒明确表示可能仍需进一步加息</b>，CME FedWatch 显示市场预期 <b>12 月加息概率约 69%</b>——注意是加息、不是降息。这构成 A 股高估值成长股的持续估值天花板，尤其对已大幅上涨的科技赛道。<br><br>
+      <b>② 原油全年累计涨幅超 60%，通胀再抬头是加息预期的根源。</b>WTI 全年涨超 60%，布伦特稳居 104 美元上方。油价是本轮「通胀—加息—高利率」链条的起点，只要油价不回落，加息预期就难以真正降温。
+    </div>
+  </div>
+
+  <!-- ============ 2. A股自身 ============ -->
+  <h2>二、A 股周五：指数翻红掩盖了什么</h2>
+
+  <div class="card">
+    <h3>2.1 表面数据：一片向好</h3>
+    <table>
+      <thead><tr><th>指数</th><th>代码</th><th>收盘</th><th>涨跌幅</th><th>振幅</th><th>成交额</th></tr></thead>
+      <tbody>
+        <tr><td>上证指数</td><td>000001.SH</td><td>3813.79</td><td class="up">+0.05%</td><td>1.85%</td><td>8885.6亿</td></tr>
+        <tr><td>深证成指</td><td>399001.SZ</td><td>12641.86</td><td class="up">+0.17%</td><td>3.18%</td><td>10119.9亿</td></tr>
+        <tr><td>创业板指</td><td>399006.SZ</td><td>3043.33</td><td class="up">+0.22%</td><td>3.97%</td><td>4920.5亿</td></tr>
+        <tr><td>科创50</td><td>000688.SH</td><td>1457.27</td><td class="up">+0.07%</td><td>5.28%</td><td>919.7亿</td></tr>
+        <tr><td>沪深300</td><td>000300.SH</td><td>4317.25</td><td class="up">+0.16%</td><td>2.11%</td><td>4961.8亿</td></tr>
+        <tr><td>北证50</td><td>899050.BJ</td><td>—</td><td class="up">+2.49%</td><td>—</td><td>—</td></tr>
+      </tbody>
+    </table>
+    <div class="src">数据来源：westock-data 行情接口、NeoData 统一行情（2026-10-09 收盘）。全市场上涨 3296 只（占59.30%），下跌 2145 只；两市成交额 1.92 万亿元，较上一交易日放量约 2184–2224 亿元（不同统计口径略有差异）。</div>
+  </div>
+
+  <div class="card">
+    <h3>2.2 广度诊断：指数与个股的真实背离</h3>
+    <p>周五早盘科技股重挫（半导体、元器件、通信设备盘中跌超 5%），沪指一度下探 3754 点；午后券商、消费、传媒接力拉升，指数悉数翻红。这是典型的<b>「深V 反转」</b>。但把广度指标摊开看，结论完全不同：</p>
+    <div class="grid" style="margin-top:14px">
+      <div class="kpi" style="border-top-color:#c53030">
+        <div class="lb">站上 MA20 比例（看板池 1034 只）</div>
+        <div class="vl down" style="font-size:22px">36.3%</div>
+        <div class="nt">375 / 1034 只 · 趋势尚未修复</div>
+      </div>
+      <div class="kpi" style="border-top-color:#c53030">
+        <div class="lb">20 日涨跌中位数（全池）</div>
+        <div class="vl down" style="font-size:22px">−4.0%</div>
+        <div class="nt">p25=−9.8% ·243 只 20 日跌超 10%</div>
+      </div>
+      <div class="kpi" style="border-top-color:#c53030">
+        <div class="lb">主力资金（连续 3 日净流出）</div>
+        <div class="vl down" style="font-size:22px">−117 亿</div>
+        <div class="nt">看板池内合计 −103.2 亿元</div>
+      </div>
+      <div class="kpi" style="border-top-color:#2f855a">
+        <div class="lb">北向资金（周五）</div>
+        <div class="vl up" style="font-size:22px">+127 亿</div>
+        <div class="nt">近三个月新高 · 散户净卖出 89 亿</div>
+      </div>
+    </div>
+    <p style="margin-top:14px"><b>怎么读这组数字：</b>59.3% 的个股上涨、指数全部翻红，看起来是普涨；但只有 36.3% 站上 MA20、20 日中位数 −4.0%，说明上涨主力是<b>超跌反弹</b>而非趋势修复。与此同时主力资金连续净流出、北向逆势大幅净买入——这是典型的<b>「外资接盘、内资出货」</b>结构，也是周五 V 型反转的真相：<b>增量资金没有入场，只是资金换了个方向。</b></p>
+    <div class="tabs">
+      <div class="tab on" id="t2c" onclick="sw('t2','c')">图</div>
+      <div class="tab" id="t2t" onclick="sw('t2','t')">表</div>
+    </div>
+    <div id="t2-c"><div id="chart2" class="chart" style="height:330px"></div></div>
+    <div id="t2-t" class="hide">
+      <table>
+        <thead><tr><th>涨跌幅区间</th><th>只数</th><th>占比</th><th>方向</th></tr></thead>
+        <tbody>
+          <tr><td>跌超 7%</td><td>9</td><td>0.9%</td><td class="down">下跌</td></tr>
+          <tr><td>跌 5%–7%</td><td>32</td><td>3.1%</td><td class="down">下跌</td></tr>
+          <tr><td>跌 3%–5%</td><td>76</td><td>7.4%</td><td class="down">下跌</td></tr>
+          <tr><td>跌 2%–3%</td><td>67</td><td>6.5%</td><td class="down">下跌</td></tr>
+          <tr><td>跌 0%–2%</td><td>245</td><td>23.7%</td><td class="down">下跌</td></tr>
+          <tr><td>涨 0%–2%</td><td>320</td><td>30.9%</td><td class="up">上涨</td></tr>
+          <tr><td>涨 2%–3%</td><td>81</td><td>7.8%</td><td class="up">上涨</td></tr>
+          <tr><td>涨 3%–5%</td><td>97</td><td>9.4%</td><td class="up">上涨</td></tr>
+          <tr><td>涨 5%–7%</td><td>35</td><td>3.4%</td><td class="up">上涨</td></tr>
+          <tr><td>涨超 7%</td><td>72</td><td>7.0%</td><td class="up">上涨</td></tr>
+        </tbody>
+      </table>
+      <p class="src">数据来源：本地产业链监控看板 <code>data/ai_bundle.json</code>（bulk 全池 1034 只，dataAsOf 2026-10-09，mode live）。上涨占比 58.5% 与全市场口径 59.3% 吻合，交叉验证通过。</p>
+    </div>
+    <div class="warn"><b>读数提示：</b>两端尾部都很厚——涨超 7% 有 72 只（7.0%）、跌超 3% 有 184 只（17.8%）。这不是健康的普涨图景，而是<b>高波动、高分歧</b>的图景。创业板当日振幅 3.97%、科创50 振幅 5.28%，说明分歧主要在成长股内部。</div>
+  </div>
+
+  <!-- ============ 3. 板块 ============ -->
+  <h2>三、板块结构：一条清晰的切换线</h2>
+
+  <div class="card">
+    <h3>3.1 强弱分布（看板池产业链口径，35 条链）</h3>
+    <div class="chain"><div class="nm">涨停连板（21 只）</div><div class="bw"><div class="fill" style="width:100%;background:#c53030"></div></div><div class="vv up">+11.89%</div></div>
+    <div class="chain"><div class="nm">性状 / 育种（6）</div><div class="bw"><div class="fill" style="width:82%;background:#c53030"></div></div><div class="vv up">+9.74%</div></div>
+    <div class="chain"><div class="nm">安全产品 / 服务（11）</div><div class="bw"><div class="fill" style="width:77%;background:#c53030"></div></div><div class="vv up">+9.19%</div></div>
+    <div class="chain"><div class="nm">影视 / 动漫（9）</div><div class="bw"><div class="fill" style="width:70%;background:#c53030"></div></div><div class="vv up">+8.30%</div></div>
+    <div class="chain"><div class="nm">数字阅读 / 出版（8）</div><div class="bw"><div class="fill" style="width:69%;background:#c53030"></div></div><div class="vv up">+8.19%</div></div>
+    <div class="chain"><div class="nm">数据安全 / 认证（7）</div><div class="bw"><div class="fill" style="width:59%;background:#c53030"></div></div><div class="vv up">+7.04%</div></div>
+    <div class="chain"><div class="nm">黄金（7）</div><div class="bw"><div class="fill" style="width:52%;background:#c53030"></div></div><div class="vv up">+6.21%</div></div>
+    <div style="height:12px"></div>
+    <div class="chain"><div class="nm">MLCC 制造（3）</div><div class="bw"><div class="fill" style="width:11%;background:#2f855a"></div></div><div class="vv down">−4.61%</div></div>
+    <div class="chain"><div class="nm">上游粉体 / 耗材（2）</div><div class="bw"><div class="fill" style="width:10%;background:#2f855a"></div></div><div class="vv down">−4.20%</div></div>
+    <div class="chain"><div class="nm">电感 / 晶振（3）</div><div class="bw"><div class="fill" style="width:10%;background:#2f855a"></div></div><div class="vv down">−4.19%</div></div>
+    <div class="chain"><div class="nm">风电（4）</div><div class="bw"><div class="fill" style="width:9.6%;background:#2f855a"></div></div><div class="vv down">−3.98%</div></div>
+    <div class="chain"><div class="nm">PCB / 网络 / 连接（29）</div><div class="bw"><div class="fill" style="width:8.3%;background:#2f855a"></div></div><div class="vv down">−3.42%</div></div>
+    <div class="chain"><div class="nm">制造设备（4）</div><div class="bw"><div class="fill" style="width:7.5%;background:#2f855a"></div></div><div class="vv down">−3.08%</div></div>
+    <div class="src">数据来源：本地产业链监控看板 <code>data/ai_bundle.json</code>，bulk 全池按产业链分组的当日平均涨跌与主力资金净额（2026-10-09）。红涨绿跌。</div>
+
+    <div class="risk" style="margin-top:16px">
+      <b>切换线的本质：一边是「AI 算力硬件」，一边是「资源 + 消费」。</b><br>
+      领涨的传媒（+5.28%）、电力设备、有色、种业属<b>低位补涨与政策催化</b>；杀跌最惨的 PCB/网络/连接（29 只仅 7% 上涨、主力净流出 27.3 亿）、MLCC、光模块、PCB 全部是<b>前期 AI 算力核心资产</b>。个股层面印证：宁德时代主力净流入 26.39 亿居首（固态电池「十五五」规划催化），而净流出前十<b>全部是科技股</b>——新易盛 −8.78 亿、东山精密 −8.12 亿、风华高科 −7.96 亿、胜宏科技 −7.04 亿，合计超 60 亿。<br>
+      <b>这条切换线与外盘高度共振：</b>美股 AI 三巨头中仅苹果上涨（+1.11%），英伟达 −2.94%、亚马逊 −2.25%；而 A 股在美股 AI 硬件下跌的同时杀 A 股 AI 硬件，方向一致。周五美股 AI 情绪反转，<b>但 A 股算力链的估值出清尚未完成</b>——周一更可能是「情绪性跟涨」，而非趋势反转。
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>3.2 资金流向：内外资方向相反</h3>
+    <div id="chart3" class="chart" style="height:330px"></div>
+    <div class="src">数据来源：申万一级行业主力资金流向，数据宝 / Wind / 东方财富（2026-10-09）。<b>注意：同一指标不同数据商口径差异较大</b>——电子行业净流出分别为 133.40 亿（数据宝）、119.23 亿（Wind）、168.98 亿（东方财富）；两市主力净流出分别为 116.88 亿（数据宝）、126.22 亿（Wind）。文中以数据宝口径为主并列出区间，差异不改变「电子大幅失血」的定性结论。</div>
+  </div>
+
+  <!-- ============ 4. 情景 ============ -->
+  <h2>四、周一情景推演</h2>
+
+  <div class="card">
+    <div class="tabs">
+      <div class="tab on" id="t4c" onclick="sw('t4','c')">图</div>
+      <div class="tab" id="t4t" onclick="sw('t4','t')">表</div>
+    </div>
+    <div id="t4-c"><div id="chart4" class="chart" style="height:290px"></div></div>
+    <div id="t4-t" class="hide">
+      <table>
+        <thead><tr><th>情景</th><th>概率</th><th>触发条件</th><th>沪指区间</th><th>风格特征</th></tr></thead>
+        <tbody>
+          <tr><td><b>基准：冲高回落</b></td><td><span class="tag tag-hi">50%</span></td><td>外盘正向但内资延续流出</td><td>3800–3835，小涨 0.2%–0.6% 或平盘</td><td>资源/消费传媒延续，算力硬件冲高回落</td></tr>
+          <tr><td><b>偏强：放量上攻</b></td><td><span class="tag tag-md">25%</span></td><td>北向延续流入 + 成交额维持 1.9 万亿以上</td><td>突破 3830，收涨超 0.8%</td><td>传媒、电力设备、券商接力，指数级行情</td></tr>
+          <tr><td><b>偏弱：高开低走</b></td><td><span class="tag tag-md">25%</span></td><td>美债收益率重新上冲 / 主力资金继续大幅流出</td><td>跌破 3800，收跌 0.5% 以上</td><td>防御板块（银行、公用事业）走强</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>三个情景的推导</h3>
+    <p><b>基准情景（50%）——冲高回落。</b>外盘三大指数上涨 + 中概金龙 +3% 会在开盘形成正向情绪，但内资连续 3 日净流出、站上 MA20 仅 36.3% 的事实不会因一个交易日的外盘上涨而改变。开盘冲高后，若 3825 一线（即周五高点 3824.71）不能放量突破，则容易转为回吐。<b>沪指运行区间 3800–3835。</b></p>
+    <p><b>偏强情景（25%）——放量上攻。</b>需要两个条件同时满足：一是北向资金延续周五的百亿级净买入（这是当前最有效的增量资金来源）；二是成交额维持 1.9 万亿以上而非冲高缩量。若成立，指数有望突破 3830 向上，风格上券商 + 传媒 + 电力设备接力。</p>
+    <p><b>偏弱情景（25%）——高开低走。</b>触发条件是美债收益率重新上冲（若地缘再生缓和，油价反弹将重新推高加息预期）或内资延续大额流出。风格上会切向银行、公用事业等防御板块，此时周五的深V 会被证伪为「下跌中继」。</p>
+
+    <div class="warn"><b>失效条件（哪条线被打破就重写判断）：</b><br>
+    ① 若周一<b>站上 MA20 比例显著回升至 50% 以上</b>，说明修复是真实的，本文「超跌反弹而非趋势修复」的判断作废；<br>
+    ② 若<b>主力资金转为净流入</b>（结束连续 3 日流出），说明内资态度转向，指数中枢可上移；<br>
+    ③ 若<b>美债 30 年期收益率重新上行突破 5.73%</b>（周五盘中高点），全球估值压制加码，A股成长股需重新下杀。</div>
+  </div>
+
+  <!-- ============ 5. 观察清单 ============ -->
+  <h2>五、周一观察清单（按重要性排序）</h2>
+
+  <div class="card">
+    <table>
+      <thead><tr><th>#</th><th>观察变量</th><th>为什么重要</th><th>判读标准</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><b>主力资金是否转为净流入</b></td><td>决定「外资接盘」格局是否改变，是内资态度的最直接读数</td><td>转正 → 偏强情景概率上调；续流出 ≥100 亿 → 偏弱情景概率上调</td></tr>
+        <tr><td>2</td><td><b>算力硬件（PCB/光模块/MLCC）能否修复</b></td><td>美股 AI 情绪反转的直接映射对象，也是前期跌幅最大的板块</td><td>高开低走 → 印证估值出清未完成；放量反包 → 情绪修复力度超预期</td></tr>
+        <tr><td>3</td><td><b>黄金/有色能否延续</b></td><td>COMEX 黄金 +1.60%、铜 +2.16% 提供外盘支撑，是当前最顺风方向</td><td>高开后走弱 → 说明资金在兑现，需警惕情绪见顶</td></tr>
+        <tr><td>4</td><td><b>北向资金净买入是否延续</b></td><td>周五 +127.27 亿创近三个月新高，是当前最有效的增量资金</td><td>续增 → 支撑指数；大幅回落 → 缺乏承接</td></tr>
+        <tr><td>5</td><td><b>券商板块持续性</b></td><td>周五午后反攻的旗手，中证协数据（150 家上半年净利 1386 亿，同比 +23%）提供基本面支撑</td><td>周五已大涨，追高风险大；关键看能否缩量新高</td></tr>
+        <tr><td>6</td><td><b>站上 MA20 比例</b></td><td>唯一能同时反映广度与趋势的看板指标</td><td>回升至 50%+ → 趋势修复成立；跌破 35% → 弱势延续</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- ============ 6. 榜单 ============ -->
+  <h2>六、关于本地看板榜单：必须说清的一个事实</h2>
+
+  <div class="card">
+    <p>看板 10/9 榜单已产出（短线 Top1：青岛啤酒 <code>600600</code> 50 分；中线 Top1：顺灏股份 <code>002565</code> 49.1 分）。但按看板数据纪律，榜单<b>不能直接当买入信号</b>，原因是其自身的前瞻验证结果：</p>
+    <table>
+      <thead><tr><th>持有期</th><th>短线均值超额</th><th>短线胜率</th><th>中线均值超额</th><th>中线胜率</th><th>系统判读</th></tr></thead>
+      <tbody>
+        <tr><td>1 日</td><td class="down">−0.03%</td><td>41.2%</td><td class="down">−0.21%</td><td>39.0%</td><td><span class="tag tag-lo">未见优势</span></td></tr>
+        <tr><td>3 日</td><td class="down">−0.56%</td><td>39.4%</td><td class="down">−0.54%</td><td>39.6%</td><td><span class="tag tag-lo">未见优势</span></td></tr>
+        <tr><td>5 日</td><td class="down">−1.19%</td><td>38.3%</td><td class="down">−1.50%</td><td>37.4%</td><td><span class="tag tag-lo">未见优势</span></td></tr>
+        <tr><td>10 日</td><td class="down">−1.19%</td><td>43.2%</td><td class="down">−2.55%</td><td>39.4%</td><td><span class="tag tag-lo">未见优势</span></td></tr>
+        <tr><td>20 日</td><td class="down">−2.66%</td><td>37.2%</td><td class="down">−5.53%</td><td>30.8%</td><td><span class="tag tag-lo">未见优势</span></td></div></tr>
+      </tbody>
+    </table>
+    <div class="src">数据来源：本地看板 <code>data/ai_bundle.json</code> → <code>picks.short.verify</code> / <code>picks.mid.verify</code>（77 个交易日样本、已成熟样本 3460 条，已扣往返成本 0.3%，次日开盘入场口径）。</div>
+    <div class="risk" style="margin-bottom:0">
+      <b>这意味着什么：</b>在当前市况下，该榜单的历史前瞻验证<b>全线为负超额、胜率 37%–43%</b>，属于「未见优势」。因此它<b>只能用于筛选与观察，不构成买入依据</b>。特别是中线 20 日口径均值 −5.53%、胜率 30.8%，在震荡下行市中尤其需要警惕。<br>
+      <b>这是一个诚实的结论，也解释了为什么本文的判断不建立在榜单之上。</b>榜单记录的是「入选历史」，不是「未来表现」——这一点必须与榜单本身分开看待。
+    </div>
+  </div>
+
+  <!-- ============ 7. 反向声音 ============ -->
+  <h2>七、需要正面回应的一个反向观点</h2>
+
+  <div class="risk">
+    <b>市场存在明确的看空声音，且其论据不弱。</b>部分机构观点指出：上证、科创、上证50、创业板、国证 2000 均已进入<b>周线级别下跌趋势</b>，多数宽基指数「先后破位」；半导体前期属强势品种，在大盘周线下跌环境下<b>后续补跌压力较大</b>；上证50 月线结构跌破，指数环境不支持重仓；更极端的判断提示需准备上证回踩 3200–3205 年线支撑。<br><br>
+    <b>本文的回应：</b>这个观点指出的「周线破位」与本文看板数据<b>方向一致</b>——站上 MA20 仅 36.3%、20 日中位数 −4.0%、243 只 20 日跌超 10%，趋势确实未修复。本文与该观点的差异只在<b>节奏判断</b>：该观点强调「补跌风险」与「系统性下行」，而本文认为<b>周五的放量与北向 127 亿净买入是边际改善信号</b>，短期更可能震荡而非单边下行。<br><br>
+    <b>但必须承认该观点的一个合理内核：如果周一算力硬件跟随美股情绪反弹后再度走弱，那么「强势板块补跌」的路径就成立，指数将重回测试 3800 甚至下破的轨道。</b>这是周一最需要盯住的分支——<b>反弹的质量，而不是反弹的高度。</b>
+  </div>
+
+  <!-- ============ 8. 免责 ============ -->
+  <h2>八、数据口径与免责</h2>
+  <div class="foot">
+    <p><b>数据来源与时点：</b><br>
+    · A 股行情与资金流：westock-data 行情接口、NeoData 统一行情、申万行业资金流（数据宝/ Wind / 东方财富），数据日期 <b>2026-10-09</b>（周五收盘）。<br>
+    · 美股与商品：westock-data、NeoData（美东 <b>2026-10-09</b> 收盘 / 10-10 报价）。<br>
+    · A50 期指：财联社 / 同花顺（<b>2026-10-09</b> 夜盘），夜盘截止时点未明确界定，仅作方向参考。<br>
+    · 产业链广度与榜单：本地监控看板 <code>data/ai_bundle.json</code>（<code>dataAsOf</code> 2026-10-09，<code>mode</code> live，1034 只 × 35 列，35 条产业链）。<br>
+    · 消息面：工信部等七部门新型电池「十五五」规划、9/28 国常会增量政策、中证协券商业绩数据、国庆服务消费数据等，均为公开报道（证券时报 / 东方财富 / 新浪财经 / 腾讯新闻，2026-10-09）。</p>
+    <p><b>口径提示：</b>主力资金流向在不同数据商间差异较大（电子行业净流出 119.23亿 / 133.40 亿 / 168.98 亿），本文已列明区间并说明差异；不同行情源对同一美股指数收盘价存在 0.01% 量级差异，不影响结论。资金流数据为数据商二次统计，非交易所一手披露。</p>
+    <p style="margin-top:14px;padding-top:12px;border-top:1px solid #cbd5e0;color:#4a5568"><b>免责声明：</b>以上内容基于公开数据和量化分析，仅供参考，不构成投资建议。市场有风险，投资需谨慎。任何投资决策应结合个人风险承受能力、资金状况和投资目标独立判断，必要时咨询持牌专业机构。过往表现不预示未来收益。</p>
+  </div>
+
+</div>
+
+<script>
+function sw(g,m){
+  document.getElementById(g+'c').className = (m==='c')?'':'hide';
+  document.getElementById(g+'t').className = (m==='t')?'':'hide';
+  document.getElementById(g+'c').className = (m==='c')?'':'hide';
+  document.getElementById(g+'t').className = (m==='t')?'':'hide';
+}
+
+var UP='#c53030', DOWN='#2f855a', GREY='#a0aec0';
+
+var c1 = echarts.init(document.getElementById('chart1'));
+c1.setOption({
+  tooltip: { trigger: 'axis' },
+  legend: { data: ['10/8 涨跌', '10/9 涨跌'] },
+  grid: { left: 60, right: 30, top: 45, bottom: 40 },
+  xAxis: { type: 'category', data: ['道琼斯', '标普500', '纳斯达克', '费半(10/8)', '中国金龙'] },
+  yAxis: { type: 'value', name: '涨跌幅 %', axisLabel: { formatter: '{value}%' } },
+  series: [
+    { name: '10/8 涨跌', type: 'bar', data: [0.10, -0.47, -1.25, -3.39, -0.62], itemStyle: { color: GREY }, barGap: '20%' },
+    { name: '10/9 涨跌', type: 'bar', data: [0.95, 0.63, 0.65, 0.30, 3.00], itemStyle: { color: UP } }
+  ]
+});
+
+var c2 = echarts.init(document.getElementById('chart2'));
+c2.setOption({
+  tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+  grid: { left: 90, right: 60, top: 40, bottom: 30 },
+  xAxis: { type: 'value', name: '只数' },
+  yAxis: { type: 'category', data: ['跌超7%', '跌5-7%', '跌3-5%', '跌2-3%', '跌0-2%', '涨0-2%', '涨2-3%', '涨3-5%', '涨5-7%', '涨超7%'] },
+  series: [{
+    type: 'bar',
+    label: { show: true, position: 'right', formatter: '{c}' },
+    data: [
+      { value: 9, itemStyle: { color: DOWN } },
+      { value: 32, itemStyle: { color: DOWN } },
+      { value: 76, itemStyle: { color: DOWN } },
+      { value: 67, itemStyle: { color: DOWN } },
+      { value: 245, itemStyle: { color: DOWN } },
+      { value: 320, itemStyle: { color: UP } },
+      { value: 81, itemStyle: { color: UP } },
+      { value: 97, itemStyle: { color: UP } },
+      { value: 35, itemStyle: { color: UP } },
+      { value: 72, itemStyle: { color: UP } }
+    ]
+  }]
+});
+
+var c3 = echarts.init(document.getElementById('chart3'));
+c3.setOption({
+  tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+  grid: { left: 100, right: 60, top: 40, bottom: 30 },
+  xAxis: { type: 'value', name: '主力净额（亿元）' },
+  yAxis: { type: 'category', data: ['机械设备', '通信', '电子', '农林牧渔', '有色金属', '电力设备', '传媒'] },
+  series: [{
+    type: 'bar',
+    label: { show: true, position: 'right', formatter: function(p){ return p.value > 0 ? '+' + p.value : p.value; } },
+    data: [
+      { value: -34.82, itemStyle: { color: DOWN } },
+      { value: -40.73, itemStyle: { color: DOWN } },
+      { value: -133.40, itemStyle: { color: DOWN } },
+      { value: 9.18, itemStyle: { color: UP } },
+      { value: 11.45, itemStyle: { color: UP } },
+      { value: 28.72, itemStyle: { color: UP } },
+      { value: 30.67, itemStyle: { color: UP } }
+    ]
+  }]
+});
+
+var c4 = echarts.init(document.getElementById('chart4'));
+c4.setOption({
+  tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+  legend: { data: ['沪指收盘', '情景区间'] },
+  grid: { left: 60, right: 30, top: 45, bottom: 40 },
+  xAxis: { type: 'value', name: '点位', min: 3740, max: 3860 },
+  yAxis: { type: 'category', data: ['偏弱情景 25%', '基准情景 50%', '偏强情景 25%'] },
+  series: [
+    { name: '沪指收盘', type: 'scatter', symbolSize: 14, itemStyle: { color: '#2c5282' }, data: [[3813.79, 0], [3813.79, 1], [3813.79, 2]] },
+    { name: '情景区间', type: 'bar', stack: null, barWidth: 22, itemStyle: { color: 'rgba(44,82,130,0.28)' }, data: [
+      { value: [3795, 3800] },
+      { value: [3800, 3835] },
+      { value: [3830, 3845] }
+    ] }
+  ]
+});
+</script>
+</body>
+</html>

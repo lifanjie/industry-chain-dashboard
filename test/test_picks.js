@@ -2926,10 +2926,10 @@ if (want("12. 方法论与证据分级（等级必须由数据算出，不能手
 
   /* 台账 */
   const led = PC.buildLedger(null);
-  chk("台账 30 条，且每条都有 id/name/kind/grade/why",
-    led.length === 30 && led.every(e => e.id && e.name && e.kind && e.grade && typeof e.why === "string"));
+  chk("台账 36 条，且每条都有 id/name/kind/grade/why",
+    led.length === 36 && led.every(e => e.id && e.name && e.kind && e.grade && typeof e.why === "string"));
   chk("数据全缺时不抛，且区分「依赖数据包 / 静态 / 方法学 / 工程约束 / 风控」五类",
-    led.length === 30 &&
+    led.length === 36 &&
     ["E0", "数据不可用", "否证依据失效"].indexOf(led[0].grade) >= 0 &&   // L1 依赖数据包（否证依据不可复现 → 降级）
     led[3].grade === "数据不可用" &&                      // L4 量能依赖数据包
     led[2].grade === "E2" &&                             // L3 静态证据：保持原值
@@ -2947,7 +2947,7 @@ if (want("12. 方法论与证据分级（等级必须由数据算出，不能手
 
   const P3 = (function () { try { return require(path.join(DATA, "picks_data.js")).PICKS; } catch (e) { return null; } })();
   if (P3 && P3.ledger) {
-    chk("数据包含 ledger（30 条：L26 风控结论 / L27 加仓时机 / L34 排序方向 / L35 fade 归因 / L36 追高审计）", P3.ledger.length === 30);
+    chk("数据包含 ledger（36 条：L26 风控结论 / L27 加仓时机 / L34 排序方向 / L35 fade 归因 / L36 追高审计 / L37–L42 六信号验证）", P3.ledger.length === 36);
     /* ★ 否证是**期限相关**的：20 日口径下 v1 的前视优势差好几 pp（判"已否证"），
      *   3 日口径下只差不到 1pp → 同一套自校正逻辑如实降级为"否证依据失效"。
      *   这正是"不要换口径后照旧宣称结论"的机制保障。 */

@@ -82,8 +82,11 @@ function buildRows() {
       if (ytd < 0 && tr.chg20 > 2) diver = "rev";      // YTD负但20日转正：底部反转
       else if (ytd > 5 && tr.chg20 < 0) diver = "weak"; // YTD强但20日转负：高位转弱
     }
-    // 量价信号：20日趋势 × 当日涨跌 × 主力资金（唯一实现 Signals.qsOf）
-    const qs = (typeof Signals !== "undefined" && Signals.qsOf) ? Signals.qsOf(tr.chg20, d.f62, d.f3) : null;
+    /* 业绩 + 质量评级：提前到量价信号之前 —— qsOf 的 up = 当日上涨 ∩ qMom，需要质量等级（letter） */
+    const f = (typeof FIN !== "undefined" && FIN) ? FIN[st.code] : null;
+    const g = (typeof QUAL !== "undefined" && QUAL && QUAL.grade) ? QUAL.grade(f) : null;
+    // 量价信号：当日上涨 ∩ 质量动量（唯一实现 Signals.qsOf；grade 与 qMom 同源）
+    const qs = (typeof Signals !== "undefined" && Signals.qsOf) ? Signals.qsOf(tr.chg20, d.f62, d.f3, g ? g.grade : null) : null;
     if (state.qsOnly && qs !== "up") return;
     /* ★ 信号筛选移到**所有其它条件之后**：先拿到"不受信号条件影响的基数" `baseN`，
      *   空表时才能说清是"这类信号今天全库没有"还是"当前产业链/搜索里没有"（`sigEmptyHint` 读它）。
@@ -94,9 +97,7 @@ function buildRows() {
     const cq = (typeof cyqOf === "function") ? cyqOf(st.code) : null;
     /* 股性：主口径 s（K 线版），无则退回历史快照版 hs；供「股性 ↓/↑」排序用（与 cell 渲染同一口径） */
     const ch = (typeof CHARACTER !== "undefined" && CHARACTER) ? CHARACTER[st.code] : null;
-    /* 业绩：供「业绩列排序」用；q2 = 26H1 − 26Q1 单季净利，gradeScore = 质量评分（与 finCells 同口径） */
-    const f = (typeof FIN !== "undefined" && FIN) ? FIN[st.code] : null;
-    const g = (typeof QUAL !== "undefined" && QUAL && QUAL.grade) ? QUAL.grade(f) : null;
+    /* 业绩列排序：q2 = 26H1 − 26Q1 单季净利（f / g 已在量价信号前算好） */
     const q2 = (f && f.h1 != null && f.nq1 != null) ? (f.h1 - f.nq1) : null;
     const chg30 = (spark && Array.isArray(spark.closes) && spark.closes.length > 1) ? (spark.closes[spark.closes.length - 1] / spark.closes[0] - 1) * 100 : null;
     rows.push({

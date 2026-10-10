@@ -1391,16 +1391,11 @@ section("8g. 今日信号引擎（signals_core）");
   chk("未创新高则不触发", !rb || vb2 === null, rb ? "" : noBars184);
   const vb3 = rb ? SG.volBreak(BARS2, { last: "2026-09-14" }, realCode, 1, Math.max.apply(null, rb.c.slice(-20)), { volX: 1.8 }) : null;
   chk("量不足则不触发", !rb || vb3 === null, rb ? "" : noBars184);
-  /* ③ 股性升温：按 s30/s60 的池内排名判定（不看绝对分）。★ N184：空池（无 `character_data.js`）时原来会在 `CH2[b.code].s30` / `top30.code` 上崩（实测 @1170）。 */
-  const pool = Object.keys(CH2).map(c => ({ code: c })), ranks = SG.heatRanks(CH2, pool);
-  const noChar184 = "无公司画像（`character_data.js`）⇒ 判不了（★ N184：登记站点）";
-  chk("股性排名覆盖全库", pool.length === 0 || ranks.total > 700, pool.length ? ranks.total + " 只" : noChar184);
-  const top30 = pool.slice().sort((a, b) => CH2[b.code].s30 - CH2[a.code].s30)[0];
-  const rising = pool.filter(s => ranks.r30[s.code] <= ranks.total * 0.15 && ranks.r60[s.code] > ranks.total * 0.40 && (CH2[s.code].w == null ? 0 : CH2[s.code].w) >= 1)
-    .sort((a, b) => ranks.r30[a.code] - ranks.r30[b.code])[0];
-  const heatSyn = (() => { const C = {}, P = []; for (let i = 0; i < 20; i++) { const c = "S" + i; C[c] = { s30: 100 - i, s60: i + 1, w: 1 }; P.push({ code: c }); } const R = SG.heatRanks(C, P); return { ok: !!SG.heat(C, "S0", SG.CFG, R), r: R.r30["S0"] + "/" + R.r60["S0"] + " of " + R.total }; })();   /* ★ 2026-10-03：真实池的「升温」样本数随行情/股性版本来回跳（实测 09-25 版 3 只 → 10-03 版 0 只）⇒ 缺席时用**合成样本**判同一套三个闸门（r30≤15% · r60>40% · w≥1），别让行情决定门禁红绿 */
-  chk("30日前 15% 且 60日不进前 40% → 升温", !top30 || (rising ? !!SG.heat(CH2, rising.code, SG.CFG, ranks) : heatSyn.ok), top30 ? (rising ? rising.code + "（r30=" + ranks.r30[rising.code] + " r60=" + ranks.r60[rising.code] + "）" : "今日全库无真实样本 ⇒ 改判合成样本 " + heatSyn.r) : noChar184);
-  chk("长期活跃（60日也进前列）不算升温", !top30 || SG.heat(CH2, top30.code, SG.CFG, ranks) === null, top30 ? ("样本 " + top30.code + " r60=" + ranks.r60[top30.code] + "（阈值 " + Math.round(ranks.total * SG.CFG.heat.rank60) + "）") : noChar184);
+  /* ③ heat（股性升温）已下架（2026-10-10）：常年空跑（今日 0 只）+ point-in-time 复核 5 日净超额 −1.41% ⇒ 从信号族移除。
+   * heat() / heatRanks() / CFG.heat 全部移除（point-in-time 复核工具是独立的 _heat_study.js，不走 signals_core）。 */
+  chk("★ heat 已下架：ORDER 无 heat 且 TYPES 无 heat", SG.ORDER.indexOf("heat") < 0 && !SG.TYPES.heat);
+  chk("★ heat 已下架：heat() 与 heatRanks() 均已移除", typeof SG.heat === "undefined" && typeof SG.heatRanks === "undefined");
+  chk("★ heat 已下架：CFG 无 heat 档（rank30/rank60/w）", !SG.CFG.heat);
   /* ④ 质量动量 */
   chk("质量 A + 20日正 + 资金流入 → 触发", !!SG.qMom("A", { chg20: 5 }, 1e8, SG.CFG));
   chk("质量 D 不触发", SG.qMom("D", { chg20: 5 }, 1e8, SG.CFG) === null);
@@ -1536,8 +1531,8 @@ section("8g. 今日信号引擎（signals_core）");
    *   验的不是"函数返回值"这种同义反复，而是**键→类的映射**（错一个键就会放行错的一批标的）
    *   与"空表诊断"的三种分支（全库 0 只 / 全库有但当前范围没有 / 存档没加载）。 */
   {
-    const KEYS = SG.ORDER;                                  // ["flowIn","lsTurn","volBreak","heat","qMom","lsPool","flowOut"]
-    const COVERED = ["flowIn", "lsTurn", "volBreak", "qMom", "lsPool", "flowOut"];  // heat 故意**无成员**（考"全库 0 只"分支）
+    const KEYS = SG.ORDER;                                  // ["flowIn","lsTurn","volBreak","qMom","lsPool","flowOut"]
+    const COVERED = ["flowIn", "lsTurn", "qMom", "lsPool", "flowOut"];  // volBreak 故意**无成员**（考"全库 0 只"分支）
     const codes = COVERED.map((k, i) => "60000" + (i + 1));
     const C_ANY2 = "600101";                                // 同时命中两类：考 `any` 的并集语义
     const C_NONE = "600102";
@@ -1580,7 +1575,7 @@ section("8g. 今日信号引擎（signals_core）");
       api3.setOnly(k);
       allC.forEach(c => { if (api3.sigPass(c) !== (classOf[c].indexOf(k) >= 0)) bad.push(k + ":" + c); });
     });
-    chk("★ 7 类信号条件逐键核对：只放行本类成员（他类/无信号的一律不放行）", bad.length === 0,
+    chk("★ 6 类信号条件逐键核对：只放行本类成员（他类/无信号的一律不放行）", bad.length === 0,
       (bad.length ? "✗ " + bad.slice(0, 6).join(",") : "逐键全对") + " ｜ " + KEYS.map(k => k + "=" + api3.size(k)).join(" "));
     chk("★ 每类的说明文字来自唯一来源（Signals.TYPES[k].label；`any` 有自己的名字）",
       KEYS.every(k => api3.label(k) === SG.TYPES[k].label) && api3.label("rightSide") === "强势回踩" &&
@@ -1606,16 +1601,16 @@ section("8g. 今日信号引擎（signals_core）");
     chk("★ 空表说明①：全库有货、当前产业链/搜索里没有 → 报出两个数并给「清除筛选」",
       /全库 <b>1<\/b> 只/.test(h1) && /0 只/.test(h1) && /换个产业链|换产业链/.test(h1) &&
       /data-act="setSigFilter"/.test(h1) && /低位观察/.test(h1), h1.replace(/<[^>]+>/g, "").slice(0, 70));
-    api3.setOnly("heat");
+    api3.setOnly("volBreak");
     const h2 = api3.hint();
     chk("★ 空表说明②：该类全库 0 只 → 直说「今天没有符合这条规则的标的」并附规则原文",
-      /全库 <b>0<\/b> 只/.test(h2) && /规则：/.test(h2) && /股性升温/.test(h2), h2.replace(/<[^>]+>/g, "").slice(0, 70));
+      /全库 <b>0<\/b> 只/.test(h2) && /规则：/.test(h2) && /放量新高/.test(h2), h2.replace(/<[^>]+>/g, "").slice(0, 70));
     api3.setOnly("flowIn");
     stubState.lastOk++;                                     // epoch 变 → 重算信号索引（days 来自 evalAll）
     const h3 = api3.hint();
     chk("★ 空表说明③：连续资金流没加载存档 → 明说「数据没到」与动作（不是「今天没有」）",
       /连续资金流要 ≥3 天/.test(h3) && /📊 多日对比/.test(h3) &&
-      api3.needsHist("flowIn") === true && api3.needsHist("heat") === false, h3.replace(/<[^>]+>/g, "").slice(0, 80));
+      api3.needsHist("flowIn") === true && api3.needsHist("volBreak") === false, h3.replace(/<[^>]+>/g, "").slice(0, 80));
     /* ★ 空表说明④：存档里有**整列缺主力净流入**的日子（实测 2026-09-23 那份 917 行全空）
      *   —— `flowStreak` 遇 null 就停，于是全市场连续天数都被截断。这一天不点名，
      *   用户只会看到"今天没有符合这条规则的标的"，永远查不出是存档缺列。 */

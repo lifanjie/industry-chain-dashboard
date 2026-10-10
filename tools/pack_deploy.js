@@ -188,7 +188,7 @@ const BACKEND = [
    *                所以它**不 require picks_core**（否则层门禁判环）；33 个符号解构自宿主，
    *                `DATA`/`DIR`/`round1` 自己 require） */
   "src/core/history_index.js", "src/core/sentiment_ledger.js", "src/core/picks_regime.js", "src/core/picks_stats.js",
-  "src/core/picks_ledger.js", "src/core/picks_screen.js", "src/core/picks_log.js", "src/core/picks_factors.js",
+  "src/core/picks_ledger.js", "src/core/picks_ledger_signals.js", "src/core/picks_screen.js", "src/core/picks_log.js", "src/core/picks_factors.js",
   "src/core/picks_plans.js", "src/core/picks_tools.js", "src/core/picks_admit.js",
   "src/core/picks_load.js", "src/core/picks_gates.js", "src/core/picks_env.js", "src/core/picks_track.js",
   "src/core/picks_boards.js", "src/core/picks_engine.js", "src/core/picks_panel.js",
@@ -454,7 +454,6 @@ const DYNAMIC_REQUIRES = [
   { file: "src/core/cross_core.js", expr: "require(path.resolve(process.env.CROSS_US_FETCH))", target: null, why: "离线测试注入" },
   { file: "src/core/cross_core.js", expr: "require(path.resolve(process.env.CROSS_FUT_FETCH))", target: null, why: "离线测试注入" },
   { file: "src/core/backtest_core.js", expr: 'require(path.join(__dirname, "quality.js"))', target: "src/core/quality.js", why: "人工维护的评分代码" },
-  { file: "src/core/backtest_core.js", expr: "require(path.resolve(process.env.BACKTEST_PICKS))", target: null, why: "离线测试注入" },
   /* ★ A股数据 API 官方 SDK 的**可选**装载：`require.resolve(name, {paths:[仓库根]})` 解析的是
    *   `node_modules/ashareapi`（**第三方包，不是本仓文件**）⇒ 这里**必然**没有固定 target。
    *   `try/catch` 兜住"没装"这一正常态（见 `ashare_source.js` 抬头：装了就用、没装就明确降级）。

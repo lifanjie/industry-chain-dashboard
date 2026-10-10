@@ -31,8 +31,8 @@ node src/server/ai_export.js --digest telecom       # → 直接打印某条链�
 | `GET /api/ai/picks?track=short\|mid&top=10` | 今日入选（逐条理由 + 前瞻验证 + 连榜） |
 | `GET /api/ai/stock?code=600519[&date=YYYY-MM-DD][&live=0\|1]` | 单股一站式：打分拆解 + 因子原值 + 环节 + 门槛 + 可成交性 + 筹码 + 事件 + 消息面 |
 | `GET /api/ai/factors` | 因子证据：IC 矩阵 / 四关 / **晋级(留出段)检验** / 证据台账 |
-| `GET /api/ai/bulk[?chain=telecom][&date=...]` | 全池紧凑表（**自描述列**；含 `overheated` 筹码过热标记 + 四侧别标记 `lsTurn/lsPool/rightSide/qs` + 五类信号布尔 `flowIn/flowOut/volBreak/heat/qMom`），给 AI 自己筛选排序 |
-| `GET /api/ai/signals` | 今日标记 + **完整信号族（7 类）**：🎯低位转折 / 🎯低位观察 / 🚀强势回踩 + 📈量价齐升 / ⚠️资金背离 + 连续净流入 / 放量新高 / 股性升温 / 质量动量（含明细、预挂价、口径与新鲜度） |
+| `GET /api/ai/bulk[?chain=telecom][&date=...]` | 全池紧凑表（**自描述列**；含 `overheated` 筹码过热标记 + 四侧别标记 `lsTurn/lsPool/rightSide/qs` + 四类信号布尔 `flowIn/flowOut/volBreak/qMom`），给 AI 自己筛选排序 |
+| `GET /api/ai/signals` | 今日标记 + **完整信号族（6 类）**：🎯低位转折 / 🎯低位观察 / 🚀强势回踩 + 📈量价齐升 / ⚠️资金背离 + 连续净流入 / 放量新高 / 质量动量（含明细、预挂价、口径与新鲜度） |
 | `GET /api/ai/news` | 消息面并列层（读） |
 | `POST /api/ai/news` | 消息面并列层（写；`{"items":[...]}`） |
 | `GET /api/ai/bundle[?noBulk=1]` | 上面全部内容的单文件打包 |
@@ -150,7 +150,7 @@ node src/fetch/news_archive.js --force     # 手动补冻今天
 
 ### signals 清单的排序与成交额口径（别把两处 amountYi 当打架）
 
-- **`/api/ai/signals` 的 `signals.list` 默认不返回「纯 lsPool」条目**（只有「低位观察」一个信号的，约占全库一半、自身无排序信息量）；要拿全量加 `?pureLsPool=1`。排序规则见载荷里的 `signals.sortRule` 自描述：**有买入类信号（level=up：flowIn/lsTurn/volBreak/heat/qMom）优先 → 组内按记分卡分（scoreAt，与 `bulk.score` 同一实现）降序 → 同分按 code 升序**；每条带 `score` 字段。
+- **`/api/ai/signals` 的 `signals.list` 默认不返回「纯 lsPool」条目**（只有「低位观察」一个信号的，约占全库一半、自身无排序信息量）；要拿全量加 `?pureLsPool=1`。排序规则见载荷里的 `signals.sortRule` 自描述：**有买入类信号（level=up：flowIn/lsTurn/volBreak）优先 → 组内按记分卡分（scoreAt，与 `bulk.score` 同一实现）降序 → 同分按 code 升序**；每条带 `score` 字段。
 - **`amountYi` 的两处口径**：`markers.*` 的 `amountYi` = **快照成交额**（停牌/无成交 = 0，逐行带 `amountSrc` 标注）；`bulk.rows[].amountYi` 在快照 `amount>0` 时用快照、否则退回「末根量×价估算」——**停牌股会在 bulk 里报最后交易日的成交额**（如 601059 今日停牌仍报 3.66 亿）。**「今日成交额 / 成交额≥2 亿」这一门槛的权威口径是快照（markers 口径）**：停牌今天没成交就是 0，别拿 bulk 的估算去判断停牌股今天能不能成交。
 
 ### 使用时的三个硬提醒

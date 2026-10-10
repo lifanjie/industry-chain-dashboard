@@ -1210,11 +1210,7 @@ function backtestHtml(B) {
     if (!row) return;
     const hs = row.horizons || {};
     const first = hs[horizonKeys[0]] || {};
-    /* ★ 前视标记：某条信号的口径本身不可信时，**结论那一格不许干干净净地显示"有效"**。
-     *   起因：股性升温此前以 +7.21%/20日、胜率 80% 显示为"有效"，而那是"用今天的股性
-     *   给 40 天前的股价打分"造出来的；真正的 point-in-time 复核是负的（roadmap §一百〇六·E）。 */
-    const bias = row.fwdBias === true;
-    h += '<tr><td><b>' + esc(row.label) + "</b>" + (bias ? ' <span class="warnc">⚠前视</span>' : "") +
+    h += '<tr><td><b>' + esc(row.label) + "</b>" +
       (row.note ? '<div class="aahint">' + esc(row.note) + "</div>" : "") + "</td>" +
       "<td>" + (row.firings || 0) + "</td>";
     horizonKeys.forEach(hk => {
@@ -1222,24 +1218,17 @@ function backtestHtml(B) {
       if (!x.n) { h += '<td class="aahint">无样本</td>'; return; }
       const cell = pct(x.mean) + " / " + (x.win == null ? "—" : x.win.toFixed(0) + "%") + ' / <b class="' + vCls(x.excess) + '">' +
         (x.excess == null ? "—" : (x.excess > 0 ? "+" : "") + x.excess.toFixed(2) + "%") + "</b> / " + x.n;
-      h += bias ? '<td class="aahint" style="opacity:.65;">' + cell + "（不可作证据）</td>" : "<td>" + cell + "</td>";
+      h += "<td>" + cell + "</td>";
     });
     const vd = first.verdict || "—";
-    const vdCls = bias ? "warnc" : (vd === "有效" ? "up" : (vd === "未见优势" ? "down" : "warnc"));
-    h += '<td class="' + vdCls + '">' + esc(bias ? "口径不可信" : vd) + "</td></tr>";
+    const vdCls = (vd === "有效" ? "up" : (vd === "未见优势" ? "down" : "warnc"));
+    h += '<td class="' + vdCls + '">' + esc(vd) + "</td></tr>";
   });
   h += "</tbody></table>";
-  h += '<div class="hwarn">⚠ 读这些数字前必须知道的四条局限<br>' +
-    "① <b>股性口径 = " + esc(m.heatPit || "snapshot") + "</b>：" +
-    (m.heatPit === "point-in-time"
-      ? "本次已按回放日**逐日重建** s30/s60 与排名（真 point-in-time）<br>"
-      : "<b>前视</b> —— 股性用<b>当前</b> character_data 快照，等于用今天的股性给 40 天前的股价打分。" +
-        "**61 根日线窗口算不出 30/60 日股性**，所以「股性升温」那一行已标 ⚠前视、结论写作「口径不可信」。<br>" +
-        "　真 point-in-time 复核（长历史 640 根，272 次触发/559 天）：1/3/5 日次日开盘池内超额 " +
-        "<b>−0.59% / −1.70% / −2.24%</b>（负）—— 重跑 <code>node _heat_study.js</code>，或本页加 <code>--long</code> 导出<br>") +
-    "② <b>质量动量仍用当前评级</b>（同一类前视，尚未做成 point-in-time）<br>" +
-    "③ <b>幸存者偏差</b>：股票池是今天筛出来的（已含涨跌结果）<br>" +
-    "④ <b>未计交易成本</b>与滑点，也未处理涨跌停不可成交；<b>连续资金流两条没有回测</b>（无逐日快照存档）</div>";
+  h += '<div class="hwarn">⚠ 读这些数字前必须知道的三条局限<br>' +
+    "① <b>质量动量仍用当前评级</b>（同一类前视，尚未做成 point-in-time）<br>" +
+    "② <b>幸存者偏差</b>：股票池是今天筛出来的（已含涨跌结果）<br>" +
+    "③ <b>未计交易成本</b>与滑点，也未处理涨跌停不可成交；<b>连续资金流两条没有回测</b>（无逐日快照存档）</div>";
   h += '<div class="note">💡 怎么用：<b>结论=有效</b> 才值得放进日常规则；<b>未见优势</b> 的降级成观察项或调参后再验；' +
     "样本 n 小于门槛的一律不能下结论（数字再漂亮也是噪声）。重跑：<code>node backtest_core.js --export</code>" +
     "（加 <code>--long</code> 可用长历史把股性做成真 point-in-time；server.js 收盘后自动刷新）。</div>";

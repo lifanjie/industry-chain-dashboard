@@ -302,7 +302,7 @@ const LEDGER_DEF = [
   { id: "L36", name: "短线追高（信号日涨幅 / 隔夜跳空 / 距 MA5 偏离）不解释短线榜的负超额", kind: "guard", source: "static",
     note: "短线榜是四条轨道里**唯一没有「不追高」工程约束**的一条（中线有 CFG.MID_FILTER 四条）。口径与三组读数的实测（680 条 / 68 日）：隔夜跳空 **−0.30%、60% 低开** ⇒「晚一天买 = 追高」**不成立**；距 MA5 偏离**方向相反**；仅「信号日涨幅 ≥ +2%」一组全程同向（组合层非重叠 t **−0.77**、三档期限 −1.07/+0.39/+0.93 **符号翻转**）⇒ 证据不足，**禁止据此加门槛**（详见 docs/roadmap.md §一百九十六）。★ 真隐患是短线榜**全样本池内超额 −0.57%**（t −2.39）、最近一年六个变体全为负 ⇒ 问题是**没有正期望**。★ 已落地两件（§一百九十七）：入场**计划价不可成交**的标记（`picks_gates.entryRiskOf`，680 条里 11 条）与把该读数变成候选的 `pmom`（进走查协议，2026-09-26 冻结）。复现：node tools/chase_audit.js [--indep]",
     history: [{ round: "一百九十六", verdict: "**追高假设多数不成立；短线负超额被量出来**", detail: "680 条 / 68 日 · 隔夜跳空 −0.30%（60% 低开）· 不可成交 11 条（1.6%）· 延伸度方向相反 · 仅 chg1 ≥+2% 同向但非重叠 t −0.77 且符号翻转 ⇒ 不改任何规则。复现：node tools/chase_audit.js --indep" }] },
-];
+].concat(require("./picks_ledger_signals.js"));
 
 /* x = { replayable, hasPure, indepDays, pairedWin, pairedLose, defsConsistent, marketStates }
  * 返回 { grade, why }。why 把**所有**未过的门槛都列出来，而不是只报第一个。 */

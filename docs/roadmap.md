@@ -786,3 +786,105 @@ N269 那条教训（"判据不许把某个时刻的 SKIP 原因写死"）的同�
 **缺陷 2（signals.list 淹没 + 排序无意义）**：`signals.signals.list` 696 条里 329 条（47.3%）只有 lsPool 一个信号，且排序只按信号数+当日涨跌。修法：list 默认**剔除纯 lsPool**（`?pureLsPool=1` 恢复）；改按「有买入类信号（level=up）优先 → 记分卡分（scoreAt，与 bulk.score 同源）降序 → code 升序」，每条带 `score`；`signals.sortRule` 自描述排序规则。判据：默认 list **367 条 0 条纯 lsPool**、顺序符合声明；`test_ai_signals.js` **15→22 项 ✓**、`test_ai.js` **89 项 ✓**、`npm run check` **全绿**（lint 文件长度棘轮未越基线）。
 
 ---
+
+## 【实施】2026-10-10 · 精选层可直取（markers.turnSelect/poolSelect）+ 六信号业绩验证（全部未过）
+
+### 任务 1：暴露精选层
+
+`signals.counts` 早已报 `turnSelect=43 / poolSelect=312 / rightSelect=7`，但 `signals.markers` 只有 `rightSelect`。修法：`src/server/ai_signals.js` 的 markers 新增 `turnSelect: L.turnsSelect` / `poolSelect: L.poolSelect`（字段与 lsTurn/lsPool 同构：code/name/seg/pos/dev60/volRatio/grade/amountYi + 预挂价 limitHint/止损价 stopPrice），**沿用 leftside_core.compute 里 `selOk` 的同一份过滤**（观察池 ∩ 质量A/B ∩ 成交额≥2亿，不另写一套）；amountSrc 逐行标注循环扩到 6 个键。`docs/WorkBuddy接入指南.md` §4 由「用 byType.* 做交集」改为**优先用精选层**（说明精选层 = 观察池 ∩ 质量A/B ∩ 额≥2亿、与中线榜同口径的工程约束，不是 alpha）。判据：`test_ai_signals.js` **22→24 项 ✓**（新增「turnSelect/poolSelect 与 counts 同数且是 lsTurn/lsPool 子集」「字段同构」两条）；文档数字不受 constraints 棘轮管（WorkBuddy 指南不在 claim 表内，只改措辞未改受管数字）。
+
+### 任务 2：六信号业绩验证（信号本身有没有池内超额，与 stateGates 的「什么量能状态可用」是两回事）
+
+口径（`tools/dev/_rsp_study.js` 同一套事件研究，**未另写实现**）：次日开盘成交 · 事件冷却 10 日 · 池内超额（减当日全池等权）· 扣 0.30% · 主口径 5 日。两段面板：生产 499 天（data/，末日 2026-10-09）与冻结 859 天（backups/longhist/data，另一条复权序列）。预注册判据（沿用 L24/L25/L27 表述）：**留出净>0 且 非重叠 t≥2 且 ≥2 状态同号**（留出=冻结 859 天）。
+
+| 信号 | 面板 | 净超额 | 中位数 | 胜率 | 非重叠 t | 触发/事件天 | 状态分档净 |
+|---|---|---|---|---|---|---|---|
+| lsTurn 低位转折 | 生产 499 | +0.16% | −0.65% | 44.2% | 2.0(93) | 7662/465 | 缩+0.37 中−0.32 放+1.32 |
+| | 冻结 859 | +0.11% | −0.40% | 46.1% | 1.3(162) | 12447/807 | 中−0.26 放+0.97 缩+0.19 |
+| lsPool 低位观察 | 生产 499 | −0.25% | −0.61% | 43.9% | −0.1(100) | 24916/497 | 全负 |
+| | 冻结 859 | −0.22% | −0.46% | 45.0% | 0.0(172) | 41292/857 | 全负 |
+| rightSide 强势回踩 | 生产 499 | +0.21% | −1.18% | 43.7% | −1.2(96) | 4630/479 | 缩−0.03 中+0.29 放+0.26 |
+| | 冻结 859 | +0.12% | −1.06% | 43.6% | 1.5(154) | 5607/767 | 中+0.34 放−0.04 缩−0.25 |
+| qsUp 量价齐升 | 生产 499 | −0.31% | −1.09% | 41.7% | 0.2(60) | 11299/296 | 全负 |
+| | 冻结 859 | −0.30% | −1.06% | 41.9% | 0.3(58) | 11056/290 | 全负 |
+| qsDiv 资金背离 | 生产 499 | −0.27% | −1.17% | 42.0% | −0.1(59) | 8662/294 | 仅放+0.07 |
+| | 冻结 859 | −0.27% | −1.15% | 42.1% | −0.1(58) | 8442/289 | 仅放+0.10 |
+| qMom 质量动量 | 生产 499 | −0.28% | −0.84% | 43.0% | 0.9(59) | 10594/291 | 全负 |
+| | 冻结 859 | −0.28% | −0.82% | 43.0% | 0.8(58) | 10386/286 | 全负 |
+
+**结论：6 个信号全部未过预注册判据。** 逐条：
+- **lsTurn**：留出净 +0.11%>0 ✓、放量+缩量两档同号 ✓，但非重叠 t 1.3<2 ✗ ⇒ **未过**（最接近过的一个，只差 t 一项；放量档两面板都是最强正档）。
+- **lsPool**：净 −0.22%≤0 ⇒ **未过**（它是观察全集，不是选股名单）。
+- **rightSide**：净 +0.12%>0 ✓ 但 t 1.5<2 ✗ 且只有中性一档为正（放量档冻结为 **−0.04%**，与生产「放量最强」相反）⇒ **未过**；「只在放量档可用」维持待重估。
+- **qsUp/qsDiv/qMom**：净均 ≤−0.27%、三状态全负（qsDiv 仅放量档微正 +0.07~+0.10%）⇒ **未过**。
+
+⚠ 口径陷阱（台账 L24 同款）：qsUp/qsDiv/qMom 的主力流用 flows_long（新浪口径、只用符号 >0/<0）；其 532 个交易日是**并集**、仅 300 天覆盖 ≥700 只 ⇒ 有效样本是**事件天数 ~290**（不是面板全长 499/859）。qMom 的「质量A/B」取自**当前快照**（point-in-time 不可得）⇒ 给历史日打分有前视、数字偏乐观，仍为负。
+
+落点：① `signals_core.js` 的 lsTurn/lsPool/qMom 三个 tip 追加实测数字（单行字符串、不涨行数，未越 498 行棘轮）；② qsUp/qsDiv 的实测写进 `ai_signals.js` 载荷的 `qsCaliber`；③ `factors.ledger` 新增 **L37–L42** 六条（`src/core/picks_ledger_signals.js`，独立成文件避开 `picks_ledger.js` 571 行长度棘轮，`picks_ledger.js` 尾部 `.concat(require(...))` 一行接入），每条如实记「未过」+ 有效样本天数；`picks_data.js` 已 `--reexport` 重生成（ledger 30→36 条）。
+
+### 建议降级/下架清单（**不直接删信号**，待人工确认）
+
+1. **qMom（质量动量）**：`level=up`（偏多机会）但实测净 −0.28%、三状态全负，且质量A/B 有前视 ⇒ **已执行**：`signals_core.js` TYPES.qMom.level `up→flat`（用户确认），tip 改写为「只作标签、不作买入类排序」；`ai_signals.js` 的 sortRule 文案与 `docs/WorkBuddy接入指南.md` §4 同步去掉 qMom（买入类只剩 flowIn/lsTurn/volBreak/heat）。
+2. **qsUp/qsDiv（量价齐升/资金背离）**：形态标记、无超额 ⇒ 维持现状（它们已不算买入信号），但建议文档口径里显式标注「无验证超额」（本轮已加进 `qsCaliber`）。
+3. **lsPool（低位观察）**：无超额，但它是 poolSelect 的母集 ⇒ 维持（它是「观察全集」不是信号）。
+4. **lsTurn / rightSide**：净为正但非重叠 t 未过 2 ⇒ 维持「预告/观察」定位，不动 stateGates；rightSide 的「放量档」待重估已有披露，继续挂起等新样本。
+
+### 判据现状
+
+`npm run check` **72 条命令 0 红**（exit 0）；`test_picks.js --fast` **292 项 ✓**（跳 16 重算节）；`test_ai_signals.js` **24 项 ✓**、`test_ai.js` **89 项 ✓**、`test_dashboard_modules.js` **76 项 ✓**。壳 `sw.js` CACHE **v143→v144**（signals_core.js 是壳文件）；AGENTS.md 数字 155→156 / 26→27；`constraints --update` 已同步壳指纹（用户批准）。qMom 降级后 `npm run check` 仍全绿（见上）。
+
+---
+
+## 【实施】2026-10-10 · qsUp 降为「当日上涨 ∩ qMom」派生视图 + heat 下架（P2/P3，用户确认）
+
+依据 `docs/信号体系优化方案.md`（每个数字可复现，命令见该文 §7）。用户拍板：① qsUp 走派生视图（**不叠加** 0.5 亿门槛）② heat 下架 ③ mainFlow 边界用 `>=`（派生视图后此条 moot）④ 接受破坏性改动 + 三文档同步。
+
+### 任务 1：qsUp 派生视图（消掉「门槛过松」+「与 qMom 冗余」）
+
+`src/core/signals_core.js` 的 `qsOf`：原 `chg20>3 ∧ 主力>0 ∧ 当日涨>0`，改为 `当日涨>0 ∧ 质量 A/B ∧ chg20>0 ∧ 主力>0`（= 当日上涨 ∩ qMom，继承 qMom 的质量门槛；`div` 资金背离口径未动）。`qsOf` 签名加 `grade` 入参，四处调用同步：`ai_signals.js` 两处（enrichBulkRows 传 `r.grade`、signalsPayload 传 `ctx.grades[code]`）、`render_table.js` / `mobile_app.js` 徽章（传 `g.grade`，`f/g` 上移到 qsOf 之前）。
+
+实测（2026-10-09 快照，全池 1034 只）：
+
+| 指标 | 改前 qsUp | 改后 派生 qsUp |
+|---|---|---|
+| 数量 | 112 | **94**（= qMom 111 ∩ 当日涨>0） |
+| 门槛过 | 58.0% | **93.6%** |
+| 硬出局 | 40.2% | **3.2%** |
+| 质量 D | 37.5% | **0.0%** |
+| 过热 | 30.4% | 18.1% |
+| 记分卡中位 | 27 | **30.3** |
+
+`qsDiv` 维持 41 只不变。复现：`node -e "const AI=require('./src/server/ai_api.js');const D=require('./data_root.js').DATA;console.log(AI.signalsPayload(D,{}).markers.qsUp.length)"` → **94**。
+
+### 任务 2：heat（股性升温）下架
+
+依据（`node --max-old-space-size=4096 tools/dev/_heat_study.js` 现跑）：触发 **271 次 / 559 交易日（0.5 次/天，常年空跑）**，5 日池内净超额 **−1.41%**、胜率 37.9%，1/3/5/10 日全负（唯一为正的 20 日档 t 仅 0.1）⇒ 不是「今日 0 只」才下架，是 point-in-time 复核为负。
+
+改动：`signals_core.js` 移除 TYPES.heat / ORDER 的 heat / evalCode ③ 分支 / `heat()` 函数 / CFG.heat（`heatRanks()` **保留**给 backtest_core 的 point-in-time 复核）；`ai_signals.js` 的 MARKER_COLUMNS 与 enrichBulkRows 去掉 heat 列 ⇒ 信号族 7 类 → **6 类**（flowIn/flowOut/volBreak/qMom/lsTurn/lsPool）。
+
+### 兼容性（破坏性，已同步三文档）
+
+`bulk.rows[].qs`（up 语义变）、`bulk.rows[].heat`（删除）、`signals.markers.qsUp`（112→94）、行内 📈 徽章同调 qsOf。`docs/WorkBuddy接入指南.md` §1/§2/§4 与 `docs/ai_api.md` 已同步（7 类→6 类、删 heat 行、qs 规则改派生视图、买入类只剩 flowIn/lsTurn/volBreak）。
+
+### 判据现状
+
+- `node test/test_ai_signals.js` **26 项 ✓**（qsOf 四参 + heat 下架断言 + MARKER_COLUMNS 11 键）
+- `node test/test_backtest.js` **39 项 ✓**（heat 下架：回测信号表无 heat 行、导出无 heat）
+- `node test/test_dashboard.js` **550 项 ✓**（③ heat 下架断言 + 信号筛选 6 类逐键）
+- 壳 `sw.js` CACHE **v145→v146**（signals_core/render_table/mobile_app 都是壳文件）
+- `node scripts/constraints.js --update --reason="qsUp派生视图+heat下架 升壳v146"` **已同步壳指纹**（v146 / ad00c64f7d78，用户批准）⇒ `npm run check` **72 条命令 0 红**（exit 0）。
+
+### 收尾：清 heatPit/PIT 死代码（用户点名）
+
+heat 下架后 `backtest_core.js` 残留 `heatPit`（meta 字段）/ `PIT`（charAt/ranksAt 逐日重建）/ `fwdBias` / `--long`（CLI 只为 heat 的 point-in-time）一套死代码，本轮清干净：
+
+- `signals_core.js`：移除 `heatRanks()`（含 evalAll/evalForDay 的 `ranks` 管道与 export）—— 真 point-in-time 复核工具是独立的 `_heat_study.js`，不走 signals_core。
+- `backtest_core.js`：移除 `heatPit`/`PIT`/`fwdBias`/`charAt`/`--long` + `if (k==="heat")` + heat note 块；`buildText` 局限「①股性口径」删除（④→③）；`--long` 从 KNOWN/USAGE 移除。
+- `backtest_report.js` / `dashboard_app.js`：`fwdBias` 渲染与「四条局限→三条局限」（去掉股性口径）。
+- `tools/pack_deploy.js`：DYNAMIC_REQUIRES 删掉过期的 `require(path.resolve(process.env.BACKTEST_PICKS))` 登记。
+- `test_backtest.js`：三条局限断言 + 报表宽度测试改用 volBreak/qMom（原 heat 的 fwdBias 注脚消失后，宽度测试的表体截断依赖那条注脚的空行——改用 volBreak 带 note 复现）。
+- 壳 `sw.js` CACHE **v146→v147**；`constraints --update` 已同步（v147 / 1f47a161c77d，用户批准）；`data/backtest_data.js` 已 `--export` 重生成（6 类信号、无 heat/heatPit/fwdBias）。
+
+判据：`npm run check` **exit 0**（`test_ai_signals` 26 ✓ · `test_backtest` 39 ✓ · `test_dashboard` 550 ✓ · `test_picks --fast` 292 ✓ · `pack_deploy --check` ✓ · lint 6 条 ✓）。
+
+---

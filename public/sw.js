@@ -1,7 +1,11 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v143";   /* ★ 2026-10-09（v143）**量价齐升上收唯一实现**：`signals_core.js` 加 `qsOf`，`render_table.js`/`mobile_app.js` 徽章与新增 `/api/ai/signals` 同调它（消掉两处漂移）—— 三文件都在 SHELL ⇒ 升版本。
+const CACHE = "dsh-shell-v147";   /* ★ 2026-10-10（v147）**清 heat 残留死代码**：`signals_core.js` 移除 heatRanks、`dashboard_app.js` 回测面板去掉 fwdBias/heatPit 与「股性口径」局限（四条→三条）—— 两文件都在 SHELL ⇒ 升版本。
+  *   ★ 2026-10-10（v146）**qsUp 派生视图 + heat 下架**：`signals_core.js` 的 qsOf.up 改为「当日上涨 ∩ qMom」（加 grade 入参）并移除 heat 信号（TYPES/ORDER/evalCode），`render_table.js`/`mobile_app.js` 徽章同调 qsOf（加 grade）—— 三文件都在 SHELL ⇒ 升版本。
+  *   ★ 2026-10-10（v145）**qMom 降级 flat**：`signals_core.js` 的 qMom.level `up→flat`（实测净 −0.28%、三状态全负、质量A/B 前视 ⇒ 不再算「买入类」）—— `signals_core.js` 在 SHELL ⇒ 升版本。
+  *   ★ 2026-10-10（v144）**六信号业绩验证写进 tip**：`signals_core.js` 的 lsTurn/lsPool/qMom 三个 tip 追加实测数字（净超额/中位数/胜率/非重叠 t + 未过判据）—— `signals_core.js` 在 SHELL ⇒ 升版本。
+  *   ★ 2026-10-09（v143）**量价齐升上收唯一实现**：`signals_core.js` 加 `qsOf`，`render_table.js`/`mobile_app.js` 徽章与新增 `/api/ai/signals` 同调它（消掉两处漂移）—— 三文件都在 SHELL ⇒ 升版本。
   *   ★ 2026-10-09（v142）**数据包体积瘦身**：`turnsSelect` / `poolSelect` 原先各自
   *   又发一份**整行复本**（与主清单逐字节相同，且**不是子集** —— 各多 11 / 5 行）⇒ 三对合计 37486 B 里约
   *   **12734 B 是纯冗余**。主清单改发**并集**、Select 只发**码集**；`rightSelect` 干脆不发（可由 `rightSide`

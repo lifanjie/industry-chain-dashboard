@@ -262,12 +262,11 @@ function section(t) { console.log("\n=== " + t + " ==="); }
     const strong = Led.evidenceGrade({ replayable: true, hasPure: true, indepDays: 200, pairedWin: 60, pairedLose: 20, defsConsistent: true, marketStates: true });
     return rank[strong.grade] > rank[weak.grade] && /G\d/.test(strong.why);
   })());
-  chk("picks_ledger.defsConsistent 三档同向才算一致（样本不足 / 有平局 / 反向都算不一致）", (() => {
-    const mk = dirs => ({ defs: Object.fromEntries(dirs.map((d, i) => ["d" + i, { paired: { holdBetter: d > 0 ? 1 : 0, newBetter: d < 0 ? 1 : 0 } }])) });
-    return Led.defsConsistent(null) === false &&
-      Led.defsConsistent({ defs: { a: { paired: { holdBetter: 1, newBetter: 0 } } } }) === false &&
-      Led.defsConsistent(mk([1, 1, 1])) === true && Led.defsConsistent(mk([1, 1, -1])) === false;
-  })());
+  chk("picks_ledger.defsConsistent 三档同向才算一致（样本不足 / 有平局 / 反向都算不一致）", (() => { const mk = dirs => ({ defs: Object.fromEntries(dirs.map((d, i) => ["d" + i, { paired: { holdBetter: d > 0 ? 1 : 0, newBetter: d < 0 ? 1 : 0 } }])) });
+    return Led.defsConsistent(null) === false && Led.defsConsistent({ defs: { a: { paired: { holdBetter: 1, newBetter: 0 } } } }) === false && Led.defsConsistent(mk([1, 1, 1])) === true && Led.defsConsistent(mk([1, 1, -1])) === false; })());
+  const LedSig = require(path.join(DIR, "src", "core", "picks_ledger_signals.js"));
+  chk("picks_ledger_signals 6 条并入 LEDGER_DEF（id L37–L42 · factor/static）", LedSig.length === 6 && LedSig.map(d => d.id).join(",") === "L37,L38,L39,L40,L41,L42" && Led.LEDGER_DEF.length === 36 && LedSig.every(d => d.kind === "factor" && d.source === "static"));
+  chk("6 条信号条目如实记「未过」（净/t/状态/事件天）", LedSig.every(d => /未过/.test(d.note) && /非重叠 t/.test(d.note) && /事件天/.test(d.note) && /净/.test(d.note)));
 
   /* ---- 8p.7 picks_screen：候选筛选与正交化（P2 第 4 步拆出，只注入 CFG） ---- */
   const ScreenMod = require(path.join(DIR, "src", "core", "picks_screen.js"));

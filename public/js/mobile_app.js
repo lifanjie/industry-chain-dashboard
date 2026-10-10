@@ -405,14 +405,15 @@ function buildRows() {
       if (ytd < 0 && tr.chg20 > 2) diver = "rev";
       else if (ytd > 5 && tr.chg20 < 0) diver = "weak";
     }
-    const qs = (typeof Signals !== "undefined" && Signals.qsOf) ? Signals.qsOf(tr.chg20, d.f62, d.f3) : null;
+    /* 业绩 + 质量评级：提前到量价信号之前 —— qsOf 的 up = 当日上涨 ∩ qMom，需要质量等级（letter） */
+    const f = (typeof FIN !== "undefined" && FIN) ? FIN[st.code] : null;
+    const g = (typeof QUAL !== "undefined" && QUAL && QUAL.grade) ? QUAL.grade(f) : null;
+    const qs = (typeof Signals !== "undefined" && Signals.qsOf) ? Signals.qsOf(tr.chg20, d.f62, d.f3, g ? g.grade : null) : null;
     /* 筹码（cyq_view.js 懒加载 cyq_data.js；未加载/未生成时为 null，卡片不显示这一项） */
     const cq = (typeof cyqOf === "function") ? cyqOf(st.code) : null;
     /* 股性主口径（K 线版 s，无则退回历史快照版 hs），供「股性 ↓/↑」排序用 */
     const ch = (typeof CHARACTER !== "undefined" && CHARACTER) ? CHARACTER[st.code] : null;
-    /* 业绩 + 质量评分：供业绩列排序（与桌面端同字段名） */
-    const f = (typeof FIN !== "undefined" && FIN) ? FIN[st.code] : null;
-    const g = (typeof QUAL !== "undefined" && QUAL && QUAL.grade) ? QUAL.grade(f) : null;
+    /* 业绩列排序（f / g 已在量价信号前算好） */
     const q2 = (f && f.h1 != null && f.nq1 != null) ? (f.h1 - f.nq1) : null;
     const chg30 = (spark && Array.isArray(spark.closes) && spark.closes.length > 1) ? (spark.closes[spark.closes.length - 1] / spark.closes[0] - 1) * 100 : null;
     rows.push({ st, d, spark, ytd, tr, diver, qs,

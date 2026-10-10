@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>四套推荐方案的改进建议 + 优化提示词</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"PingFang SC","Microsoft YaHei",-apple-system,sans-serif;background:#f5f6f8;color:#1a1d23;line-height:1.7;padding:24px 16px 60px}
+  .wrap{max-width:1100px;margin:0 auto}
+  .hd{background:linear-gradient(135deg,#1e3a5f 0%,#2c5282 100%);color:#fff;border-radius:12px;padding:28px 32px;margin-bottom:20px}
+  .hd h1{font-size:25px;font-weight:700}
+  .hd .sub{opacity:.88;font-size:13.5px;margin-top:8px}
+  .hd .stamp{display:inline-block;margin-top:12px;background:rgba(255,255,255,.16);border-radius:6px;padding:5px 12px;font-size:12px}
+  h2{font-size:19px;margin:32px 0 14px;padding-left:11px;border-left:4px solid #2c5282}
+  h3{font-size:15px;margin:18px 0 10px;color:#2c5282}
+  .card{background:#fff;border-radius:10px;padding:20px 22px;margin-bottom:16px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .tldr{background:#fff;border-left:5px solid #c53030;border-radius:10px;padding:22px 24px;margin-bottom:22px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .tldr .lead{font-size:17px;font-weight:700;margin-bottom:12px}
+  .tldr p{margin-bottom:9px;font-size:14.5px}
+  .good{background:#f0fff4;border-left:5px solid #2f855a;border-radius:10px;padding:22px 24px;margin-bottom:22px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .good .lead{font-size:17px;font-weight:700;margin-bottom:12px;color:#22543d}
+  table{width:100%;border-collapse:collapse;font-size:12.5px;margin:10px 0}
+  th,td{padding:7px 9px;border-bottom:1px solid #edf2f7;text-align:left}
+  th{background:#f7fafc;color:#4a5568;font-weight:600;font-size:12px;white-space:nowrap}
+  tbody tr:hover{background:#fafbfc}
+  .tw{overflow-x:auto}
+  .up{color:#c53030}.down{color:#2f855a}.flat{color:#718096}
+  .tag{display:inline-block;padding:2px 7px;border-radius:4px;font-size:11px;font-weight:600;white-space:nowrap}
+  .tag-hi{background:#fed7d7;color:#9b2c2c}.tag-md{background:#feebc8;color:#975a16}.tag-lo{background:#c6f6d5;color:#22543d}.tag-gr{background:#e2e8f0;color:#4a5568}
+  .src{font-size:11.5px;color:#a0aec0;margin-top:8px;line-height:1.65}
+  .warn{background:#fffaf0;border-left:4px solid #d69e2e;border-radius:8px;padding:14px 18px;margin:14px 0;font-size:13.5px}
+  .risk{background:#fff5f5;border-left:4px solid #c53030;border-radius:8px;padding:14px 18px;margin:14px 0;font-size:13.5px}
+  .info{background:#ebf8ff;border-left:4px solid #3182ce;border-radius:8px;padding:14px 18px;margin:14px 0;font-size:13.5px}
+  .foot{margin-top:34px;padding:18px 22px;background:#edf2f7;border-radius:9px;font-size:12px;color:#4a5568;line-height:1.85}
+  .prompt{background:#1a202c;color:#e2e8f0;border-radius:9px;padding:18px 20px;font-family:Consolas,Monaco,monospace;font-size:12.5px;line-height:1.75;white-space:pre-wrap;margin:12px 0;overflow-x:auto}
+  .prompt b{color:#f6ad55;font-weight:700}
+  .prompt i{color:#90cdf4;font-style:normal}
+  .prompt em{color:#68d391;font-style:normal}
+  ol,ul{padding-left:22px;margin:9px 0;font-size:14px}
+  li{margin-bottom:7px}
+  .code{font-family:Consolas,Monaco,monospace;font-size:12px;color:#2c5282}
+  .no{color:#c53030;font-weight:700}
+  .yes{color:#2f855a;font-weight:700}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="hd">
+    <h1>四套推荐方案的改进建议</h1>
+    <div class="sub">短线榜 / 中线榜 / 左侧低位转折 / 右侧强势回踩 · 数据基准日 2026-10-09 · 验证样本 3460 条 / 77 个交易日</div>
+    <div class="stamp">四套去重后仅覆盖 104 只 / 全池 1034 · 榜单前置验证 E2</div>
+  </div>
+
+  <!-- ===== 核心发现 ===== -->
+  <div class="good">
+    <div class="lead">先说一个被数据支持的正向发现：「连榜 3 天」是全部前瞻验证里唯一被判为「有效」的档位</div>
+    <p>我把短线/中线的 <code>verify.buckets</code>（<b>按连榜次数分组</b>）逐格摊开后，看到一个此前四份报告都没用到的信息：</p>
+    <table style="background:#fff;border-radius:8px;overflow:hidden">
+      <thead><tr><th>连榜次数</th><th>持有期</th><th>n</th><th>均值超额</th><th>中位数</th><th>胜率</th><th>MAE</th><th>系统判读</th></tr></thead>
+      <tbody>
+        <tr style="background:#f0fff4"><td rowspan="5"><b>1 天</b></td><td>1 日</td><td>609</td><td class="down">−0.03%</td><td>−0.29%</td><td>41.2%</td><td>−1.40</td><td>未见优势</td></tr>
+        <tr><td>3 日</td><td>594</td><td class="down">−0.56%</td><td>−0.79%</td><td>39.4%</td><td>−3.26</td><td>未见优势</td></tr>
+        <tr><td>5 日</td><td>580</td><td class="down">−1.19%</td><td>−1.40%</td><td>38.3%</td><td>−4.69</td><td>未见优势</td></tr>
+        <tr><td>10 日</td><td>539</td><td class="down">−1.19%</td><td>−0.79%</td><td>43.2%</td><td>−6.68</td><td>未见优势</td></tr>
+        <tr><td>20 日</td><td>462</td><td class="down">−2.66%</td><td>−2.34%</td><td>37.2%</td><td>−9.93</td><td>未见优势</td></tr>
+        <tr style="background:#f0fff4"><td rowspan="2"><b>2 天</b></td><td>1 日</td><td>125</td><td class="down">−0.57%</td><td>−0.52%</td><td>38.4%</td><td>−1.78</td><td>未见优势</td></tr>
+        <tr><td>20 日</td><td>89</td><td class="down">−4.63%</td><td>−3.60%</td><td>29.2%</td><td>−11.92</td><td>未见优势</td></tr>
+        <tr style="background:#c6f6d5"><td rowspan="2"><b class="yes">3 天</b></td><td><b>1 日</b></td><td><b>23</b></td><td class="up"><b>+0.52%</b></td><td class="up"><b>+1.82%</b></td><td class="up"><b>65.2%</b></td><td>−1.43</td><td class="yes"><b>有效</b></td></tr>
+        <tr><td>5 日</td><td>20</td><td>−0.32%</td><td>+0.79%</td><td>50%</td><td>−3.21</td><td>未见优势</td></tr>
+      </tbody>
+    </table>
+    <p><b>这意味着：</b>①「首日上榜就买」在 1–5 日内是<b>系统性负超额</b>（连榜 1 天的 5 日超额 −1.19%、胜率 38.3%）；②<b>「已经连续在榜 3 天」是唯一出现正超额 + 正中位数 + 胜率&gt;50% 的组合</b>；③ 连榜 4 天以上样本仅 3 条（1 日超额 +2.45%、3 日 +4.98%），系统判「样本不足」，不能作为依据。</p>
+    <p style="font-size:13.5px;color:#718096"><b>⚠ 但必须同时说清限制</b>：连榜 3 天档只有 <b>n=23</b>，而<code>verifyLevel</code> 明确写着 <b>「非重叠窗口 2 &lt; 12（G3；57 个交易日、按 20 日期限折算）」</b>——即<b>独立窗口严重不足</b>，且 grade 只有 <b>E2</b>（可回放，但结论对截止线不一致 G4、日级配对未占优 G3）。<b>所以这是「值得深挖的线索」，不是「可以据此改规则的结论」。</b></p>
+  </div>
+
+  <div class="tldr">
+    <div class="lead">四个必须修的问题（按严重性排序）</div>
+    <p><b>① 短线/中线榜本身没有任何正向超额，而它们的差别只是准入。</b>连榜 1 天档在 1/3/5/10/20 日<b>全部为负</b>；中线榜更差（20 日超额 <b>−5.53%</b>、胜率 <b>30.8%</b>、MAE <b>−11.45%</b>）。两榜仅重叠 2 只（顺灏股份、嵘泰股份，Jaccard 11.1%）⇒ <b>它们不是「同一排序的两个持有期」，而是两套几乎不相交的独立准入</b>，但都没有验证支持。</p>
+    <p><b>② 左侧方案是四套里最弱的：无质量门槛、无执行价、且闸门证据自相矛盾。</b>80 只里 <b>26 只硬出局</b>（质量 D 22 只 + 科创板 4 只），<b>预挂价字段完全缺失</b>（须自己算），而 <code>disclaimer</code> 自己写着「按『预挂限价 = 今收』下单<b>只成交 88.9%</b> ——挂不到的高开票 5 日 <b>+8.32%</b>、成交组仅 <b>+1.23%</b>」。<b>另外 80 只里有 27 只（33.8%）已站上 MA20</b>——左侧只要求「收盘&lt;MA60 + 区间位≤35%」，并不要求仍在 MA20 下方，所以名单里混着不少已经转强的票。</p>
+    <p><b>③ 四套方案完全不重叠，可能不是设计意图而是各自为政。</b>短线∩右侧 = 0、中线∩左侧 = 0、中线∩右侧 = 0、左侧∩右侧 = 0。四套去重后共 <b>104 只（占全池 10%）</b>。作为对照，<code>qsUp</code> 一个宽泛徽章就覆盖 112 只。<b>如果四套方案代表四种不同机会，它们应该互补；现在的证据只能说明「它们各选各的」，无法说明「组合起来能覆盖不同机会」。</b></p>
+    <p><b>④ 右侧的闸门依据已被长样本推翻，而它是四套里唯一自带止损+目标价的。</b>放量档在冻结 859 天上净超额 <b>−0.04%</b>、非重叠 <b>t = −2.2</b>（生产 499 天是 +0.37%）⇒ 「只在放量档可用」被看板自标为<b>「待重估」</b>。</p>
+  </div>
+
+  <!-- ===== 一 ===== -->
+  <h2>一、四套方案的横向对比</h2>
+  <div class="card">
+    <div class="tw">
+    <table>
+      <thead><tr>
+        <th>维度</th><th>短线榜</th><th>中线榜</th><th>左侧 lsTurn</th><th>右侧 rightSide</th>
+      </tr></thead>
+      <tbody>
+        <tr><td>候选规模</td><td>10</td><td>10</td><td><b>80</b></td><td><b>9</b></td></tr>
+        <tr><td>验证样本</td><td>3460</td><td>3460</td><td><span class="no">无</span></td><td><span class="no">无</span></td></tr>
+        <tr><td>验证等级</td><td>E2</td><td>E2</td><td><span class="no">—</span></td><td><span class="no">—</span></td></tr>
+        <tr><td>1 日超额 / 胜率</td><td class="down">−0.03% / 41.2%</td><td class="down">−0.21% / 39.0%</td><td colspan="2" class="flat">未做（disclaimer：5日池内净 −0.00%、t 0.76）</td></tr>
+        <tr><td>5 日超额 / 胜率</td><td class="down">−1.19% / 38.3%</td><td class="down">−1.50% / 37.4%</td><td colspan="2" class="flat">—</td></tr>
+        <tr><td>20 日超额 / 胜率</td><td class="down">−2.66% / 37.2%</td><td class="down"><b>−5.53% / 30.8%</b></td><td colspan="2" class="flat">—</td></tr>
+        <tr><td>20 日 MAE</td><td>−9.93</td><td class="down"><b>−11.45</b></td><td colspan="2" class="flat">—</td></tr>
+        <tr><td><b>量能闸门</b></td><td class="no">无</td><td class="no">无</td><td class="yes">有（缩量禁开）</td><td class="yes">有（缩量禁开）</td></tr>
+        <tr><td><b>预挂价 / 止损 / 目标</b></td><td class="no">全无</td><td class="no">全无</td><td class="no"><b>全无</b></td><td class="yes">有（锚 MA10/−8%/+10%）</td></tr>
+        <tr><td><b>质量门槛</b></td><td class="yes">有</td><td class="yes">有</td><td class="no"><b>无</b></td><td class="yes">有（A/B）</td></tr>
+        <tr><td>硬出局（名单内）</td><td>0</td><td>0</td><td class="no">26 / 80<br><span style="font-size:11px">质量D 22 + 科创板 4</span></td><td>1 / 9</td></tr>
+        <tr><td>成交额 ≥2 亿</td><td>7/10</td><td class="yes">10/10</td><td>61/80</td><td class="yes">9/9</td></tr>
+        <tr><td>筹码 w 中位</td><td class="yes">36.0%</td><td>66.6%</td><td class="yes">14.0%</td><td>66.6%</td></tr>
+        <tr><td>过热 / w≥80%</td><td>0 / 1</td><td>0 / 0</td><td>0 / —</td><td>0 / —</td></tr>
+        <tr><td>站上 MA20</td><td>10/10</td><td>10/10</td><td class="flat">27/80（33.8%）</td><td>9/9</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <div class="src">
+      数据源 <code>data/ai_bundle.json</code>：<code>picks.short</code> / <code>picks.mid</code>（含 <code>verify</code>、<code>verifyLevel</code>、<code>streak</code>）、<code>signals.markers.lsTurn</code> / <code>rightSide</code>、<code>bulk.rows</code>（门槛/筹码/MA20）。verify 口径：次日开盘入场 · 事件冷却 10 日 · 已扣 0.30% 往返成本。
+    </div>
+  </div>
+
+  <!-- ===== 二 ===== -->
+  <h2>二、改进建议（按性价比排序）</h2>
+
+  <div class="card">
+    <table>
+      <thead><tr><th>优先级</th><th>改什么</th><th>依据（实测数字）</th><th>预期影响</th><th>改动面</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><span class="tag tag-hi">P0</span></td>
+          <td><b>给短线/中线榜补「连榜门槛」</b>：连榜 &lt;3 天的不进买入榜，只进观察层</td>
+          <td>连榜1 天档 1/3/5/10/20 日<b>全为负</b>（5 日 −1.19%、胜率 38.3%、MAE −4.69）；连榜 3 天档 1 日 <b>+0.52%、胜率 65.2%</b>。当前 top10 里 <b>7/10 是首日上榜</b></td>
+          <td>把 7 只「未见优势」的票移出买入清单</td>
+          <td>小（准入加一个字段）</td>
+        </tr>
+        <tr>
+          <td><span class="tag tag-hi">P0</span></td>
+          <td><b>给左侧 lsTurn 补质量门槛与执行价</b></td>
+          <td>80 只里 <b>26 只硬出局</b>（32.5%：质量 D 22 + 科创板 4），且<b>没有 limitHint/stopPrice</b>——右侧有、左侧没有，执行层不对等</td>
+          <td>左侧从「全池一半」缩到可执行规模</td>
+          <td>中（复用 RS_CFG 的现成逻辑）</td>
+        </tr>
+        <tr>
+          <td><span class="tag tag-hi">P0</span></td>
+          <td><b>解决左侧成交率问题</b>：预挂价锚「今收」还是「MA60/MA10」需实测对比</td>
+          <td>disclaimer 原文：按今收挂<b>只成交 88.9%</b>；<b>挂不到的高开票 5 日 +8.32%、成交组仅 +1.23%</b>（<code>tools/ls_fill_audit.js</code>）。「精选层两组 |t|&lt;2 ⇒ 只是工程约束，不是选股优势」</td>
+          <td>这是左侧最可能的一处真实亏损来源</td>
+          <td>中（跑 <code>ls_fill_audit.js</code>）</td>
+        </tr>
+        <tr>
+          <td><span class="tag tag-md">P1</span></td>
+          <td><b>把四套方案的关系显式化</b>：给出互斥性/互补性的判据与实测表</td>
+          <td>四套两两 Jaccard：短线∩中线 11.1%，<b>其余全部 0%</b>。四套去重 104 只，而 qsUp 一个徽章就 112 只</td>
+          <td>要么证明互补，要么合并冗余</td>
+          <td>中（诊断脚本 + 文档）</td>
+        </tr>
+        <tr>
+          <td><span class="tag tag-md">P1</span></td>
+          <td><b>把 verify 从 E2 提到 E3+</b>：非重叠窗口 2 &lt; 12 是硬伤</td>
+          <td>两榜 <code>verifyLevel</code> 都是 <b>E2</b>，理由：<b>「非重叠窗口 2 &lt; 12」</b>、「结论对截止线不一致 G4」、「日级配对未占优 G3」。57 个交易日要折算成 ≥12 个独立 20 日窗口，需要约<b>240+ 个交易日</b></td>
+          <td>所有结论从「不可外推」变「可外推」</td>
+          <td>大（需积累时间）</td>
+        </tr>
+        <tr>
+          <td><span class="tag tag-md">P1</span></td>
+          <td><b>连榜 3 天档单独深挖</b>（先预注册再跑）</td>
+          <td>n=23、唯一正超额档，但非重叠窗口严重不足、grade 仅 E2。<b>严禁为了显著而调参重跑</b></td>
+          <td>可能是四套方案里唯一有正向线索的地方</td>
+          <td>中</td>
+        </tr>
+        <tr>
+          <td><span class="tag tag-lo">P2</span></td>
+          <td><b>中线榜的 20 日 −5.53% 需要单独归因</b></td>
+          <td>中线 20 日 MAE<b>−11.45</b>、胜率 <b>30.8%</b>，比短线更差。准入含「MA60/不追高」，可能<b>准入条件本身</b>有问题</td>
+          <td>决定中线榜是否该保留</td><td>中</td></tr>
+        <tr>
+          <td><span class="tag tag-lo">P2</span></td>
+          <td><b>右侧闸门走预注册重估</b></td>
+          <td>放量档 499 天 +0.37% vs 859 天 <b>−0.04%（t −2.2）</b>，看板已标「待重估」，遵循「披露冲突不改动作」</td>
+          <td>决定右侧闸门该以哪个面板为准</td>
+          <td>中（走预注册流程）</td></tr>
+        <tr>
+          <td><span class="tag tag-gr">P3</span></td>
+          <td><b>给四套方案统一加「过热/筹码拥挤」降权</b></td>
+          <td>中线榜 w 中位 <b>66.6%</b>、右侧也是 66.6%；台账 L26：获利盘&gt;90% 信号后 10 日 MAE <b>−5.42%</b>（全池 −4.56%）</td>
+          <td>四套共有的系统性风险</td>
+          <td>中</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- ===== 三 ===== -->
+  <h2>三、四套方案各自的具体改法</h2>
+
+  <div class="card">
+    <h3>3.1 短线榜</h3>
+    <div class="ok">
+      <b>现状</b>：top10 里 <b>7 只首日上榜</b>（涪陵榨菜、顺灏股份、中科电气、迪普科技、山东高速、青岛啤酒、凤凰传媒streak=1），只有 2 只连榜≥3（东方电缆 4、嵘泰股份 3）、1 只 streak=2。<br>
+      <b>问题</b>：首日上榜档在 1–20 日<b>全线负超额</b>，5 日 −1.19%、胜率 38.3%、20 日 −2.66%、MAE −9.93。<b>也就是说当前 short top10 的主体部分，落在历史上表现最差的那个档位里。</b><br>
+      <b>建议</b>：把 short 榜<b>拆成两层</b>——「首登观察层」（streak=1，纯观察）与「连榜准入层」（streak≥3，才是买入清单）。当前 streak≥3 的票只有 2 只（东方电缆 48.4、嵘泰股份 48.0），<b>说明这个门槛很严，但严才有意义</b>——因为它是唯一有正向数据的档。<br>
+      <b>诚实提醒</b>：streak≥3 每天只有 2–3 只，样本极小；方案会频繁空仓。<b>这是「少做胜率高」的取舍，不是缺陷</b>，但要提前接受。
+    </div>
+
+    <h3>3.2 中线榜</h3>
+    <div class="risk">
+      <b>这是四套里验证最差的一套</b>：20 日超额 <b>−5.53%</b>、胜率 <b>30.8%</b>、MAE <b>−11.45%</b>——三项都比短线更差。而它的准入门槛其实<b>更严</b>（含 MA60 / 不追高，台账第21 条归为「工程约束」）。<br><br>
+      <b>这构成一个矛盾</b>：<b>更严的准入 ⇒ 更差的结果</b>。可能的解释有两条，需分别验证：<br>
+      ①「MA60/不追高」这个准入本身是<b>反向</b>的（与台账第 3 条「板块20 日强度反转：后 20 日强 +0.13% / <b>弱 +5.18%</b>」方向一致——看板已测出<b>弱的反而更好</b>）；<br>
+      ② 中线榜<b>没有量能闸门</b>，在放量/缩量切换中被动承受了最差的时点（当前 t−1 状态恰是「缩量」）。<br>
+      <b>建议</b>：先做①的归因测试（把「MA60/不追高」这一条准入<b>单独关掉</b>跑一次对照），再决定中线榜是否需要降级或合并进短线。<b>不要直接调权重。</b>
+    </div>
+
+    <h3>3.3 左侧 lsTurn</h3>
+    <div class="warn">
+      <b>三个结构性问题（按严重性）</b><br>
+      ① <b>无质量门槛</b>：80 只里 <b>26 只硬出局（32.5%）</b>——质量 D 22 只 + 科创板 4 只（688692 达梦数据 / 688036 传音控股 / 688111 金山办公 / 688187 时代电气，<b>它们质量评级是 A，但科创板 688/689 是硬排除项</b>）。右侧有 <code>grades:[A,B]</code>，左侧没有。<code>counts.turnSelect=43</code> 已经算出了精选层，但<b>接口不暴露它</b>（<code>markers</code> 里没有 <code>turnSelect</code> 键）。<br>
+      ② <b>无执行价</b>：左侧没有 <code>limitHint</code>/<code>stopPrice</code>，而右侧两个都有。<b>但左侧才是更需要预挂价的</b>（它要求「必须在开盘前挂限价单，等信号收盘再买会贵 11%」）——现在是「告诉你别追，却不给你挂单价」。<br>
+      ③ <b>成交率陷阱（最严重）</b>：disclaimer 说按今收挂只成交 88.9%，<b>而挂不到的那批 5 日 +8.32%、成交组仅 +1.23%</b>。这说明<b>当前的执行规则把收益最好的一批（高开票）排除在成交之外</b>，却成交了收益更差的那批。<br>
+      <b>建议</b>：左侧补齐三件套——质量门槛（直接复用已能重建的 43 只精选层）、预挂价/止损价（锚 MA60 或 MA10，需实测对比哪个成交率更高）、以及<b>把「成交/未成交」两组的收益差写进 tip</b>，让使用者知道自己实际处于哪一组。<br>
+      <b>额外一处需你决策</b>：80 只里 <b>27 只（33.8%）已站上 MA20</b>（雷赛智能、迪普科技、恩捷股份、比亚迪、璞泰来、山东高速…）。左侧判据只要「收盘&lt;MA60 + 61日区间位≤35%」，<b>不要求仍在 MA20 下方</b>。若左侧定位是「刚转跌透的转折点」，加一条 MA20 约束更贴合；若定位是「所有地下票的观察池」，当前定义正确、但<b>不该叫「转折」而该叫「低位池」</b>。<b>这是定位问题不是 bug，需要你决定。</b>
+    </div>
+
+    <h3>3.4 右侧 rightSide</h3>
+    <div class="info">
+      <b>它是四套里结构最完整的</b>：质量门槛 ✅、预挂价（锚 MA10）✅、止损 −8% ✅、目标 +10% ✅、量能闸门 ✅、过热票不给目标价 ✅。<br>
+      <b>但有三个问题</b><br>
+      ① <b>闸门依据已被长样本推翻</b>：放量档 499 天 +0.37%（ti 0.4）vs <b>859 天 −0.04%（ti −2.2）</b>⇒ 「只在放量档可用」被自标「待重估」。<b>按看板既定原则「披露冲突但不改动作」，动作应保持不变，但要披露。</b><br>
+      ② <b>候选太少导致实际不可用</b>：9 只里 2 只涨停买不到（澳弘电子 <code>hot</code> 无目标价、龙版传媒）、1 只质量 D 硬出局⇒ <b>实际可执行只有 6 只</b>；再经过滤（volBreak+qMom 双共振的 5 只）后与左侧第一档高度重合。<br>
+      ③ <b>与 qsDiv 有 4 只交集</b>（百普赛斯、欣旺达、古越龙山、先导基电）——它们「形态还挂着、资金已经在走」。<b>建议右侧加一条硬约束：排除同时命中 qsDiv 的标的。</b>这是本轮发现的一条<b>零成本、纯增量</b>的改进。
+    </div>
+  </div>
+
+  <!-- ===== 四、提示词 ===== -->
+  <h2>四、给 DeepSeek Harness 的优化提示词</h2>
+
+  <div class="card">
+    <div class="warn">
+      <b>使用方式</b>：四段按优先级递进，<b>建议逐段投喂，每段完成后跑 <code>npm run check</code></b>。
+      全部提示词都内置了「不许绕门禁」「结论必须可复现」「调参必须预注册」三类约束——这与仓库 <code>AGENTS.md</code> 的既有纪律一致（门禁只许变强、文档数字必须等于实测、基线只许 <code>--update</code>）。
+    </div>
+
+    <h3>提示词 1｜P0：连榜门槛 + 左侧执行层补齐</h3>
+    <div class="prompt"><b>你在 D:\dsh 工作（A股产业链监控看板，Node.js）。先完整读 AGENTS.md，它写清了目录分层与门禁纪律。</b>
+
+<b>背景</b>：数据出口 <em>node src/server/ai_export.js → data/ai_bundle.json</em>（同一份实现也供HTTP <em>/api/ai/*</em>，见 <em>src/server/ai_api.js</em>）。看板有四套推荐方案：短线榜 / 中线榜 / 左侧低位转折 / 右侧强势回踩。
+
+<b>已实测的事实（不要重新怀疑，直接用）</b>
+
+<em>① 短线榜的 verify.buckets 是按「连榜次数」分组的（外层键1/2/3/4+），结论：</em>
+- 连榜 1 天：1日 −0.03%/41.2%、3日 −0.56%/39.4%、5日 −1.19%/38.3%、10日 −1.19%/43.2%、20日 −2.66%/37.2% ⇒ <b>全线负超额</b>
+- 连榜 2 天：1日 −0.57%/38.4% … 20日 −4.63%/29.2% ⇒ <b>全线负</b>
+- 连榜 3 天：<b>1日 +0.52%、中位数 +1.82%、胜率 65.2%、MAE −1.43，判读「有效」</b>（n=23）；但 3日/5日/10日/20日 仍为负或仅 5日勉强正
+- 连榜 4+：仅 3 条样本，判「样本不足」
+- 两榜 <em>verifyLevel</em> 都是 <b>E2</b>，理由含「<b>非重叠窗口 2 &lt; 12</b>（G3；57 个交易日按 20 日期限折算）」「结论对截止线不一致 G4」「日级配对未占优 G3」
+- <b>当前 short top10 里 7/10 是首日上榜（streak=1），只有 2 只 streak≥3</b>
+
+<em>② 左侧 lsTurn 的三个结构缺口</em>
+- 80 只里 <b>26 只硬出局（32.5%）</b>（质量 D 22 只 + 科创板 688/689 4 只），<b>左侧没有质量门槛</b>；而 <em>counts.turnSelect=43</em> 已算出精选层（按 rule.select= 观察池+质量A/B+额≥2亿 重建，<b>实测恰好43 只，与 counts 一致</b>），但 <em>signals.markers</em> 里<b>没有 turnSelect 键</b>（有 rightSelect）
+- <b>左侧没有 limitHint / stopPrice</b>，右侧两个都有——但左侧的 tip 恰恰写着「必须在开盘前挂限价单，等信号收盘再买会贵 ~11%」
+- <b>成交率陷阱</b>（来自 <em>signals.disclaimer</em> 原文）：「按『预挂限价 = 今收』下单<b>只成交 88.9%</b> —— 挂不到的高开票 5 日 <b>+8.32%</b>、成交组仅 <b>+1.23%</b>（判据 <em>node tools/ls_fill_audit.js</em>）；『精选』层两组 |t|&lt;2 ⇒ 它只是工程约束，不是选股优势」
+- 左侧闸门 <em>stateGates.left</em>：t−1 状态「缩量」⇒ <em>allow=false</em>；放量档 859 天净 +0.97%（非重叠 t 0.8）、缩量 +0.19%（t −0.1）
+
+<b>任务 1：给短线榜加「连榜门槛」，并拆成两层</b>
+- <em>picks.short.items</em> 增加一个分层字段（如 <em>layer: "首登观察" | "连榜准入"</em>），规则：<em>streak &gt;= 3 → 连榜准入；streak &lt; 3 → 首登观察</em>。
+- <b>不要删任何一层</b>：两层都返回，让消费方自己选。<b>不要改排序权重、不要改记分卡</b>——这一轮只加分层，不动选股逻辑。
+- 在 <em>/api/ai/picks</em> 的自描述里写明分层规则与它的实测依据（含 n=23、非重叠窗口不足这些限制）。
+- ⚠ <b>诚实边界必须写进输出</b>：连榜 3 天档 n=23、非重叠窗口 2 &lt; 12、grade 仅 E2 ⇒ <b>这是线索不是结论</b>，分层字段的 doc 里不许写「更优/更可靠」这类措辞。
+
+<b>任务 2：把左侧精选层暴露出来</b>
+- 按<em>已能重建的 rule.select</em> 逻辑（观察池+ 质量A/B + 成交额≥2亿）在 <em>signals.markers</em> 增加 <em>turnSelect</em>，字段与 <em>lsTurn</em> 对齐。<b>沿用现有实现的同一份过滤逻辑，不要另写一套</b>（参考 <em>src/core/leftside_core.js</em> 里 <em>rsSelect</em> 的写法）。
+- 验收：重建结果必须 <b>恰好 43 只</b>，与 <em>signals.counts.turnSelect</em> <b>逐只相等</b>（不是只对数量）。
+- 同步更新 <em>docs/WorkBuddy接入指南.md</em> §4「精准推荐配方」：左侧改用精选层。⚠ 文档数字受 <em>scripts/constraints.js</em> 棘轮管，改数字用 <em>--update</em> 并说明原因。
+
+<b>任务 3：给左侧补执行价（先测后改，禁止拍脑袋）</b>
+- 用 <em>node tools/ls_fill_audit.js</em> 跑出当前口径的成交率与两组收益；
+- <b>再做对照实验</b>：预挂价分别用「锚今收」/「锚 MA60」/「锚 MA10」，各跑一遍，输出<b>成交率 + 成交组 5 日 + 未成交组 5 日</b>；
+- <b>只输出数据，不要直接改默认值</b>——把对照表写进 <em>docs/左侧交易改造方案.md</em>（或新建 <em>docs/左侧预挂价对照.md</em>），等人工确认后再落地。
+- ⚠ <b>口径陷阱（台账已有教训）</b>：①「用当前快照给历史日打分会伪造优势」（含/不含前视项可能给出<b>方向相反</b>的结论）；②某族因子 532 个交易日是<b>并集</b>，只有 300 天覆盖 ≥700 只 ⇒ <b>必须报有效样本天数，不能报名义天数</b>。
+
+<b>硬约束（违反即回滚）</b>
+- <em>node --check</em> 每个改动 .js；<em>node test/test_ai.js</em>（89 项）+ <em>node test/test_ai_signals.js</em>（14 项）+ <em>node test/test_picks.js</em> 必须全绿
+- <b>不许删断言、不许抬基线、不许从 <em>npm run check</em> 摘套件</b>；基线只许 <em>node scripts/constraints.js --update</em> / <em>node scripts/assert_counts.js --update</em>，且要说明为什么变
+- <b>不许调记分卡权重、不许改任何信号阈值</b>（本轮只加分层/暴露字段/做实验）
+- 跑 <em>npm run check</em>，报告每一项实际数值；<b>卡在哪就如实说，不要绕过</b>
+
+<b>输出</b>：改动清单（文件:行 → 改了什么 → 为什么）· 验收命令实际输出 · 预挂价三档对照表 · 未解决项</div>
+
+    <h3>提示词 2｜P1：中线榜归因 + 连榜 3 天深挖（必须预注册）</h3>
+    <div class="prompt"><b>你在 D:\dsh 工作。先读 AGENTS.md，再读 docs/左侧交易改造方案.md。</b>
+
+<b>本段是量化研究任务，<b>禁止为了让结果变好而调参重跑</b>。所有实验必须先写预注册假设。</b>
+
+<b>背景事实（已实测）</b>
+- 中线榜 20 日超额 <b>−5.53%</b>、胜率 <b>30.8%</b>、MAE <b>−11.45%</b>，<b>三项都比短线榜更差</b>
+- 而中线榜的准入<b>更严</b>（含「MA60 / 不追高」，台账第 21 条归为<em>工程约束</em>，不是alpha）
+- 台账第 3 条：「板块 20 日强度反转（后 20 日 <b>强 +0.13% / 弱 +5.18%</b>」⇒ 弱的一侧反而更好
+- 台账第 1 条「连榜越长越值得建仓」grade=<b>否证依据失效</b>，why 原文：「原先的否证依据在当前口径下不可复现（现行 v2 hold 超额 0.57% vs 旧 v1 0.24%）⇒该结论<b>既未被支持也未被否证</b>，需在当前 profile 下重测」
+- 两榜 verifyLevel=<b>E2</b>，卡在「非重叠窗口 2 &lt; 12」
+
+<b>任务 1：中线榜准入的归因（逐条拆，不许一起改）</b>
+把中线榜准入条件拆成独立开关，<b>一次只关一个</b>，跑 77 个交易日的对照：
+- A 基线（现行全开）
+- B 关「不追高」
+- C 关「MA60」
+- D 关质量门槛
+- E 关成交额下限
+<b>输出</b>：每个开关的 1/3/5/10/20 日净超额、中位数、胜率、MAE、<b>以及每档的非重叠窗口数</b>。
+<b>目标不是找最好的那个，而是回答「更严的准入为什么反而更差」</b>——如果 B/C 关掉后显著改善，那就是准入反向，要写进台账并说明影响面。
+
+<b>任务 2：连榜 3 天档的独立验证（预注册后跑）</b>
+<b>先写预注册文档</b>（写进 <em>docs/连榜预注册.md</em>），内容：
+- 假设：连榜 ≥3 天的入选，1 日超额为正且胜率 &gt; 50%
+- 判据（沿用台账既有的预注册判据）：<b>留出段净 &gt;0 且非重叠 t ≥ 2 且 ≥2 个市场状态同号</b>
+- 样本切分：70/30 时间留出，<b>报告时必须写明有效样本天数</b>
+<b>然后跑</b>。三种结果都要如实记录：
+- 若过 → 写进 ledger 为新条目（<b>不要覆盖第 1 条</b>，它是历史记录且有 history 多轮），并在 short 榜 doc 里说明
+- 若不过 → 写进 ledger，grade 记「未过」，<b>并把「连榜门槛」这个分层标记为「探索中」而非「有效」</b>
+- 若样本不足 → 就记样本不足，<b>不许放宽判据</b>
+
+<b>任务 3：把 verify 从 E2 往 E3 推（能做的部分）</b>
+- 「非重叠窗口 2 &lt; 12」的根因是<b>交易日只有 57 个</b>（按 20 日期限折算）。<b>这个时间积累改不了</b>，但你可以：
+  - 把现有 77 个交易日<b>按 hold 期限拆开报告</b>（1 日档折算的窗口数远多于 20 日档⇒ 1 日档可能已够 12）
+  - <b>明确写出每个档位各需要多少交易日</b>，让后续运行知道还差多少
+- <b>不要为了让 grade 好看而改判据</b>。
+
+<b>硬约束</b>
+- <b>跑出来不过就是不过</b>，如实写进 ledger 与 doc
+- 台账是<b>追加式</b>历史记录，有 <em>history</em> 多轮 ⇒ 新条目<b>追加</b>，不覆盖、不改写旧条目的结论
+- <em>npm run check</em> 全绿；文档数字改动走 <em>--update</em>
+
+<b>输出</b>：预注册文档 · 任务 1 的 5 组开关对照表 · 任务 2 的三态结论 · 任务 3 的「还差多少交易日」测算</div>
+
+    <h3>提示词 3｜P1：四套方案关系显式化 + 右侧加 qsDiv 排除</h3>
+    <div class="prompt"><b>你在 D:\dsh 工作。先读 AGENTS.md。</b>
+
+<b>背景事实（已实测）</b>：四套方案两两 Jaccard 重叠度：
+- 短线∩中线 = <b>2 只（11.1%）</b>——顺灏股份、嵘泰股份
+- 短线∩左侧 = 3 只（3.4%）；<b>短线∩右侧 = 0、中线∩左侧 = 0、中线∩右侧 = 0、左侧∩右侧 = 0</b>
+- 四套去重合计 <b>104 只</b>（全池 1034，占 10.0%）
+- 同一快照里，<em>qsUp</em> 一个宽泛徽章就覆盖 112 只，<em>lsPool</em> 覆盖 529 只（51.1%）
+
+<b>任务 1：把「四套方案的关系」变成可复现的诊断</b>
+写一个脚本 <em>tools/scheme_matrix.js</em>，输出：
+- 四套方案两两的<b>交集、Jaccard、各自独有</b>
+- 每套方案<b>相对全池的分位</b>（分数、20 日涨幅、筹码 w、成交额）
+- 四套并集与 <em>lsPool / qsUp / qMom / flowIn / volBreak</em> 等信号<b>各自的覆盖对比</b>（回答「四套加起来和一个宽泛徽章谁覆盖多」这个具体问题）
+- <b>每套方案当日表现的分层</b>（当日上涨/下跌各多少只）
+
+<b>用这份诊断回答一个明确问题</b>：四套方案是「四种互补机会」还是「四套各选各的」？<b>用数据回答，不许含糊。</b>如果发现四套高度冗余或高度空洞（某套全是另一套的子集），<b>如实写进报告并给出合并建议</b>（但本任务<b>只产出诊断与建议，不改代码</b>）。
+
+<b>任务 2：右侧加一条「排除资金背离」的硬约束</b>
+<b>已实测</b>：右侧 9 只里有 <b>4 只同时命中 qsDiv（⚠️资金背离，判据 chg20&gt;5 ∧ mainFlow&lt;0 ∧ chg&lt;0）</b>——
+<code>301080</code> 百普赛斯（−1.02%/主力 −1.18 亿）、<code>300207</code> 欣旺达（−3.91%/−2.57 亿）、<code>600059</code> 古越龙山（−1.85%/−0.36 亿）、<code>600641</code> 先导基电（−1.46%/−0.05亿，质量 D）
+<b>理由</b>：它们「形态还挂在 MA10 上方，资金已经在走」。右侧的定义是等回踩，但<b>资金持续流出时回踩不是洗盘而是下跌中继</b>。
+- <b>任务</b>：在 <em>rightSelect</em> / <em>rightSide</em> 的输出里<b>增加一个 <code>qsDivHit</code> 布尔字段</b>（先只标注、<b>不要直接过滤</b>），并在 tip 里写明含义。
+- <b>同时必须跑一次对照</b>：加过滤 vs 不加过滤，在 859 天长样本上的 5 日净超额 / 胜率 / MAE 差异。<b>如果加了过滤反而更差，就如实报告并建议只标注不过滤。</b>
+- ⚠ <b>这是零成本的增量改动（只加字段、不改名单）</b>，但仍需验证；<b>不许因为"直觉上合理"就跳过回测</b>。
+
+<b>硬约束</b>
+- 任务 1 <b>只产出诊断脚本与报告，不改生产逻辑</b>；任务 2 只加标注字段，过滤与否待数据决定
+- <em>node --check</em> 每个改动；<em>node test/test_ai_signals.js</em> 全绿；<em>npm run check</em> 全绿
+- <b>不许删断言、不许抬基线</b>
+
+<b>输出</b>：tools/scheme_matrix.js · 四套关系诊断报告（含「互补还是冗余」的明确结论）· qsDiv 过滤的前后对照数据 · 合并/保留建议清单</div>
+
+    <h3>提示词 4｜P2/P3：统一风控层 + 方案文档先行</h3>
+    <div class="prompt"><b>你在 D:\dsh 工作。先读 AGENTS.md。<b>本段先出方案文档，等确认后再实施。</b></b>
+
+<b>已实测的四套共性问题</b>
+- 筹码拥挤：中线榜 w中位 <b>67%</b>、右侧 <b>67%</b>、短线 <b>36%</b>、左侧 <b>14%</b>
+- 台账 L26（grade=风控结论）：「获利盘>90% 标记风险放大」——信号后 10 日（次日开盘起算）平均 <b>MAE −5.42%</b>（全池 −4.56%）、平均 MFE +8.21%（全池 +6.29%）、池内超额 +0.11%（t 0.74 ≈ 0）⇒ <b>双向波动同时放大，不是看跌信号</b>；顶部簇命中 47.9%、上涨簇误报 26.7% ⇒ 判别力+21.1pp（block bootstrap 95% 区间 [+20.3, +21.6]，不含 0）
+- 台账 L13「波动率缩放建议仓位」grade=<b>已核实</b> ⇒ <b>已经有波动率缩放机制了，先确认它是否已覆盖四套方案</b>
+
+<b>请产出方案文档</b> <em>docs/推荐方案体系优化.md</em>，包含：
+
+<em>1. 统一风控层（跨四套）</em>
+- 筹码拥挤（w / k90）如何统一作用于四套方案？<b>注意台账 L26 的定性是「放大双向波动」而非「看跌」</b>⇒ 应该是<b>收紧仓位/止损</b>，不是<b>排除</b>。请把这个区分写清楚。
+- <b>先查清 <em>波动率缩放</em>（台账 L13，已核实）当前是否已接入 picks 与 signals</b>；若已接入，说明为什么榜单输出里看不到；若是孤岛，<b>把它接进四套方案</b>（这可能是最高性价比的一条）。
+
+<em>2. 四套方案的定位与合并建议</em>
+- 基于提示词 3 的诊断结果，给出每套方案的<b>去留</b>：保留 / 降级为观察层 / 合并 / 下架
+- 每条都要有<b>实测数字支撑</b>，不许「建议优化」「建议加强」这类空话
+
+<em>3. 把E2 验证等级这件事向用户讲清</em>
+- 四套里两榜是 E2（<b>非重叠窗口 2 &lt; 12</b>）、两套无验证
+- 当前 t−1 状态「缩量」⇒ 左右两侧闸门都关
+- <b>明确写出：要让这些方案达到「可据以决策」的强度，还差多少交易日、多少验证样本</b>
+
+<b>4. 破坏性改动清单</b>
+- 哪些字段/端点会变、哪些会破坏 <em>docs/WorkBuddy接入指南.md</em> 已写明的查询配方
+
+<em>硬约束</em>：<b>本段只写方案文档，不改生产代码。</b>文档里<b>每个数字都要能用命令复现</b>，把命令写在数字旁边。</div>
+  </div>
+
+  <!-- ===== 五 ===== -->
+  <h2>五、三条执行纪律建议</h2>
+  <div class="card">
+    <ol>
+      <li><b>先做 P0 里的「连榜门槛」，它是唯一有正向数据的改动。</b>连榜 3 天档是四套方案（含两个无验证的）里<b>唯一</b>出现「均值正 + 中位数正 + 胜率&gt;50%」的格子。但要接受代价：每天只剩 2–3 只，会频繁空仓。<b>这是「少做胜率高」的取舍。</b></li>
+      <li><b>左侧的成交率问题可能是最真实的一处亏损源。</b>disclaimer 说得很直接：挂单只成交 88.9%，而<b>挂不到的那批 5 日 +8.32%、成交组仅 +1.23%</b>。也就是说<b>执行规则把收益最好的一批排除在外了</b>。提示词 1 的任务 3 就是要把这件事测清楚——这可能比任何选股改动都更值钱。</li>
+      <li><b>所有调参必须预注册，结果不过也要写进台账。</b>仓库已有明确原则：「改话不改名单」「披露冲突但不改动作」「用当前快照给历史日打分会伪造优势」。提示词 2 专门把这条写死，因为一旦允许"跑到显著为止"，E2→E3 的升级就会变成过拟合。</li>
+    </ol>
+    <div class="ok">
+      <b>一句话总结这四套方案：</b>它们<b>结构上是清晰的四象限</b>（短/中× 左/右），但<b>证据强度是反向的</b>——有验证的两套（短/中）全线负超额，没验证的两套（左右）自带闸门却缺业绩验证。<b>最该做的不是调选股逻辑，而是把「连榜≥3」这个唯一正向线索做实、把左侧成交率测清楚。</b>
+    </div>
+  </div>
+
+  <h2>六、数据口径与边界</h2>
+  <div class="foot">
+    <p><b>数据来源：</b><code>data/ai_bundle.json</code>（<code>dataAsOf</code> 2026-10-09，<code>mode</code> live，1034 只 × 35 列）。四套方案：<code>picks.short</code>（10 只）、<code>picks.mid</code>（10 只）、<code>signals.markers.lsTurn</code>（80 只）、<code>signals.markers.rightSide</code>（9 只）。前瞻验证：<code>picks.*.verify.buckets</code>（外层键 = 连榜次数 1/2/3/4+，内层键 = 持有期 1/3/5/10/20日），成熟样本 <b>3460</b> 条、待成熟 390、交易日 77、成熟交易日 57。台账：<code>factors.ledger</code>（30 条）。规则：<code>src/core/leftside_core.js</code>（<code>RS_CFG</code>）。</p>
+    <p><b>verify 口径：</b>次日开盘成交入场 · 事件冷却 10 日 · 已扣 0.30% 往返成本。<code>mae</code> 为最大不利波动（越负=尾部风险越大）。<code>buckets</code> 的外层<b>是连榜次数</b>，不是排序分组——这一点此前几份报告都没用过，是本轮新挖出来的。</p>
+    <p><b>边界声明：</b>①「连榜 3 天有效」<b>不等于</b>「连榜 3 天可用」——n=23、非重叠窗口 2 &lt; 12、grade 仅 E2，且 3/5/10/20 日档仍多为负，<b>只有 1 日档为正</b>；②本报告<b>没有</b>重跑任何回测，全部引用看板既有产物与台账既有结论；③四套方案的关系诊断只做了横截面重叠统计，<b>没有</b>检验它们的组合效果（如「短线+右侧同时持有的收益」），那需要另做组合层回测；④2026-10-09 为周五收盘，<code>mode: live</code>，所有名单对<b>下一个交易日（周一）开盘</b>有效。</p>
+    <p style="margin-top:14px;padding-top:12px;border-top:1px solid #cbd5e0"><b>免责声明：</b>以上内容基于公开数据和量化分析，仅供参考，不构成投资建议。市场有风险，投资需谨慎。任何投资决策应结合个人风险承受能力、资金状况和投资目标独立判断，必要时咨询持牌专业机构。过往表现不预示未来收益。</p>
+  </div>
+
+</div>
+</body>
+</html>

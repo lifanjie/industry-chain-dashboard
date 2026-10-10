@@ -14,7 +14,7 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
  *
  * 必须知道的局限（脚本与页面都会显示）：
  *   ① 样本量：61 日窗口 → 可用 40 个交易日；信号越稀疏，样本越少
- *   ② 前视偏差：股性升温用**当前** character_data、质量动量用**当前**质量评级，严格说不是 point-in-time
+ *   ② 前视偏差：质量动量用**当前**质量评级，严格说不是 point-in-time
  *   ③ 幸存者偏差：股票池是今天筛出来的（含已涨/已跌后的结果）
  *   ④ 未计交易成本、未做滑点/涨跌停不可成交处理
  *   ⑤ "连续资金流"类信号需要逐日快照，历史不足 → 不参与回测（页面上会写明）
@@ -58,22 +58,9 @@ const CFG = {
 const statsOf = Stats.statsOf, maeOf = Stats.maeOf, verdict = Stats.verdict;
 
 /* ---------- 主回测 ----------
- * ⚠ 数据窗口与**股性升温的口径**（2026-09-25 修）：
- *   本回测只读 daily_bars.js 的 **61 根**日线（v 只有 21 日），而 `heat` 要的是
- *   **30 日与 60 日股性**（各需 31/61 根）—— 即：**在 61 根窗口里根本算不出
- *   point-in-time 的 s30/s60**。原实现因此直接读 `character_data.js` 的**当前快照**，
- *   这正是 `heat` 此前那个 +7.21%/20日、胜率 80% 的来源，而上限就是
- *   "用今天的股性给 40 天前的股价打分"（backtest_core 开头原本只写了一句"严格说不是 point-in-time"）。
- *
- *   所以这里不再假装它是 point-in-time，而是**显式降级并披露**：
- *     · `meta.heatPit` 记录本次用的口径（"snapshot" | "point-in-time"）；
- *     · 用快照时给 `heat` 挂 `fwdBias: true` + note，界面必须显示"此读数不可作为证据"；
- *     · 真正的 point-in-time 复核工具是 `_heat_study.js`（读 daily_bars_long.js 的 640 根，
- *       逐日截面重算 s30/s60 与排名）：1/3/5 日 = −0.59/−1.70/−2.24%（次日开盘 · 池内超额 · 扣费），
- *       见 roadmap §一百〇六·E。
- *     · 若调用方提供 `charAt(code, idx)`（能从长历史算出任一日 s30/s60/w 的回调），
- *       本脚本就**逐日**重建 features 与排名，`heat` 自动变成真 point-in-time。
- * 入参：{ bars, meta, stocks, char, grades, charAt, cfg, log } —— 全部可选，缺省从本地文件读 */
+ * ⚠ heat（股性升温）已于 2026-10-10 下架（常年空跑 + point-in-time 复核 5 日净超额 −1.41%），
+ *   本回测不再有 heat 行，也不再需要 heatPit/fwdBias/charAt/--long 那套 point-in-time 股性重建。
+ * 入参：{ bars, meta, stocks, char, grades, cfg, log } —— 全部可选，缺省从本地文件读 */
 function run(ctx) {
   const c = ctx || {};
   const baseCfg = Object.assign({}, CFG, c.cfg || {});
@@ -88,9 +75,6 @@ function run(ctx) {
   const char = c.char || FR.freshRequire(path.join(DATA, "character_data.js"));
   const stocks = c.stocks || loadStocks();
   const grades = c.grades || loadGrades();
-  const ranks = Signals.heatRanks(char, stocks);
-  /* 逐日重建（可选）：走 charAt 时，char/ranks 都按"回放日"现算 ⇒ heat 变 point-in-time */
-  const PIT = typeof c.charAt === "function";
 
   /* 交易日序列：以成交量最长的标的为准（v 只有 21 日，收盘有 61 日 → 用收盘日期数）
    * 注意：daily_bars 只存数值不存日期，这里用"最新日 = meta.last，往前逐日回推"的索引口径 */
@@ -119,34 +103,6 @@ function run(ctx) {
     return new Date(lastDateMs - back).toISOString().slice(0, 10);
   };
 
-  /* ── 逐日 point-in-time 股性 / 排名（只在调用方给了 charAt 时启用）───────────────
-   * 为什么要它：`heat` 的两项输入（30/60 日股性、以及它们在**当日截面**里的排名）
-   * 若取自当前快照，回放就等于"用今天的股性给历史日打分"，那是本项目反复禁止的前视。
-   * 这里对每个回放日现算一次，把 `char` 与 `ranks` 都换成"只用到该日及之前 K 线"的版本；
-   * 排名仍按**当日有值的标的**做（缺数据的不能把分位拉偏），与 signals_core.heatRanks 同一口径。 */
-  const pit = PIT ? (function () {
-    const cacheChar = {}, cacheRank = {};
-    return {
-      charAt: function (idx) {
-        if (cacheChar[idx]) return cacheChar[idx];
-        const out = {};
-        for (let s = 0; s < stocks.length; s++) {
-          const code = stocks[s].code;
-          const v = c.charAt(code, idx);            // 调用方保证：缺数据 → null
-          if (v) out[code] = v;
-        }
-        cacheChar[idx] = out;
-        return out;
-      },
-      ranksAt: function (idx) {
-        if (cacheRank[idx]) return cacheRank[idx];
-        const cc = this.charAt(idx);
-        cacheRank[idx] = Signals.heatRanks(cc, stocks);
-        return cacheRank[idx];
-      }
-    };
-  })() : null;
-
   const sigAcc = {};      // key → horizon → [ret]
   const sigMae = {};
   const baseAcc = {};     // horizon → [ret]（全部股票-日）
@@ -170,9 +126,9 @@ function run(ctx) {
       });
       const sigs = Signals.evalForDay({
         bars: bars,
-        char: PIT ? pit.charAt(i) : char,
+        char: char,
         grades: grades,
-        ranks: PIT ? pit.ranksAt(i) : ranks, cfg: cfg,
+        cfg: cfg,
         metaAt: function () { return { last: meta && meta.last }; },
         /* asOfAt：给出"第 i 日"的日期。等于 bars 最新日时 signals_core 会把当日量从均量里剔除，
          * 避免"当日放量"用含当日的均量比较而失真 */
@@ -196,14 +152,10 @@ function run(ctx) {
 
   const baseline = {};
   cfg.horizons.forEach(h => { baseline[h] = statsOf(baseAcc[h]); });
-  const out = { meta: { gen: TZ.isoLocal(), bars: { n: n, last: meta && meta.last }, window: usable, horizons: cfg.horizons, minSample: cfg.minSample, winThreshold: cfg.winThreshold, stocks: stocks.length, baseline: baseline, heatPit: PIT ? "point-in-time" : "snapshot" }, signals: {} };
+  const out = { meta: { gen: TZ.isoLocal(), bars: { n: n, last: meta && meta.last }, window: usable, horizons: cfg.horizons, minSample: cfg.minSample, winThreshold: cfg.winThreshold, stocks: stocks.length, baseline: baseline }, signals: {} };
   Signals.ORDER.forEach(k => {
     const t = Signals.TYPES[k];
     const row = { key: k, label: t.label, level: t.level, tip: t.tip, firings: firings[k], horizons: {}, backtestable: firings[k] > 0 || (k !== "flowIn" && k !== "flowOut") };
-    /* ★ 口径标记要先于结论算出来：结论里的"口径不可信"是从它派生的（见 verdict 的第三参）。
-     *   现在唯一的来源是 heat（snapshot 口径 = 用今天的股性给历史日打分），
-     *   将来哪一格又要披露同类口径问题，**填这里**、不要在各处再写一遍 if。 */
-    if (k === "heat") row.fwdBias = !PIT;
     cfg.horizons.forEach(h => {
       const st = statsOf(sigAcc[k][h]);
       const bs = baseline[h];
@@ -211,7 +163,7 @@ function run(ctx) {
       row.horizons[h] = {
         n: st.n, mean: st.mean, median: st.median, win: st.win, std: st.std,
         excess: (st.mean != null && bs.mean != null) ? st.mean - bs.mean : null,
-        mae: mae.mean, verdict: verdict(st, cfg.minSample, row.fwdBias)
+        mae: mae.mean, verdict: verdict(st, cfg.minSample)
       };
     });
     out.signals[k] = row;
@@ -220,15 +172,6 @@ function run(ctx) {
     out.signals.flowIn.note = "需要逐日资金流快照，历史存档不足 → 未参与回测";
     out.signals.flowOut.note = out.signals.flowIn.note;
     out.signals.qMom.note = "回测口径已去掉「主力净流入」维度（历史无逐日资金流），只验证 质量+20日动量";
-    /* ★ 股性升温：点破它的前视来源。**不许**让这一格以"有效"出现在界面上而不带这句。 */
-    if (out.signals.heat) {
-      out.signals.heat.note = PIT
-        ? "股性（s30/s60）与排名已按**回放日逐日重建**（point-in-time，只用到该日及之前 K 线）"
-        : "⚠ **前视偏差**：股性（s30/s60）与排名取自 character_data 的**当前快照** —— " +
-          "等于「用今天的股性给 " + usable + " 天前的股价打分」。本窗口（" + n + " 根日线）**算不出** point-in-time 的 30/60 日股性，" +
-          "所以此处的均值/胜率**不能作为证据**（结论一栏直接写作`口径不可信`）；真 point-in-time 复核见 _heat_study.js（长历史 640 根）" +
-          "与 roadmap §一百〇六·E：该信号 1/3/5 日次日开盘池内超额 = −0.59% / −1.70% / −2.24%（负）。";
-    }
   }
   return out;
 }
@@ -269,7 +212,7 @@ function buildText(result) {
       const x = row.horizons[h];
       hs[h] = { n: x.n, mean: round(x.mean), win: round(x.win, 1), excess: round(x.excess), mae: round(x.mae), verdict: x.verdict };
     });
-    sig[k] = { label: row.label, level: row.level, firings: row.firings, note: row.note || "", fwdBias: row.fwdBias === true, horizons: hs };
+    sig[k] = { label: row.label, level: row.level, firings: row.firings, note: row.note || "", horizons: hs };
   });
   const base = {};
   Object.keys(r.meta.baseline).forEach(h => {
@@ -278,9 +221,9 @@ function buildText(result) {
   });
   return "/* backtest_data.js — 信号回测汇总（由 backtest_core.js --export 于 " + r.meta.gen + " 生成）\n" +
     " * 回放窗口：" + r.meta.window + " 个交易日 | 前瞻：" + r.meta.horizons.join("/") + " 日 | 样本门槛：" + r.meta.minSample + "\n" +
-    " * 局限：① heat 的股性口径见 heatPit/fwdBias（snapshot = 前视）② 质量用当前评级 ③ 股票池含幸存者偏差 ④ 未计交易成本 ⑤ 资金流类信号未参与\n" +
+    " * 局限：① 质量用当前评级 ② 股票池含幸存者偏差 ③ 未计交易成本 ④ 资金流类信号未参与\n" +
     " * 字段：n 样本数 / mean 平均收益% / win 胜率% / excess 相对基准超额% / mae 平均最大浮亏% / verdict 结论 */\n" +
-    "const BACKTEST = " + JSON.stringify({ meta: { gen: r.meta.gen, window: r.meta.window, horizons: r.meta.horizons, minSample: r.meta.minSample, stocks: r.meta.stocks, barsLast: r.meta.bars && r.meta.bars.last, baseline: base, heatPit: r.meta.heatPit || "snapshot" }, signals: sig }) + ";\n" +
+    "const BACKTEST = " + JSON.stringify({ meta: { gen: r.meta.gen, window: r.meta.window, horizons: r.meta.horizons, minSample: r.meta.minSample, stocks: r.meta.stocks, barsLast: r.meta.bars && r.meta.bars.last, baseline: base }, signals: sig }) + ";\n" +
     "if (typeof window !== \"undefined\") window.BACKTEST = BACKTEST;\n" +
     "if (typeof module !== \"undefined\" && module.exports) module.exports = { BACKTEST: BACKTEST };\n";
 }
@@ -297,66 +240,17 @@ function exportData(dir, opts) {
 /* ---------- CLI ---------- */
 if (require.main === module) {
   /* ★ N248：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**跑回测之前**。 */
-  const KNOWN = ["--export", "--horizons", "--json", "--long", "--min", "--promote", "--window", "--help", "-h"]; const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/core/backtest_core.js [--horizons a,b] [--window N] [--min N] [--long] [--promote] [--export F] [--json]"); if (_g.exit !== null) process.exit(_g.exit);
+  const KNOWN = ["--export", "--horizons", "--json", "--min", "--promote", "--window", "--help", "-h"]; const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/core/backtest_core.js [--horizons a,b] [--window N] [--min N] [--promote] [--export F] [--json]"); if (_g.exit !== null) process.exit(_g.exit);
   const args = process.argv.slice(2);
   const HAS = n => args.indexOf(n) >= 0;
   /* ★ 2026-10-02：数值参数闸门搬到 `backtest_report.js` 的 `cliArg`（同一个模块里还有报表）——
    *   缺陷与判据写在那个函数的注释里：`--min abc` 原来静默变 NaN ⇒ 样本门槛整条失效。 */
-  const USAGE = "用法：node src/core/backtest_core.js [--horizons a,b] [--window N] [--min N] [--long] [--promote] [--export F] [--json]";
+  const USAGE = "用法：node src/core/backtest_core.js [--horizons a,b] [--window N] [--min N] [--promote] [--export F] [--json]";
   const hs = (() => { const i = args.indexOf("--horizons"); return i >= 0 ? String(args[i + 1]).split(",").map(x => parseInt(x, 10)).filter(x => x > 0) : CFG.horizons; })();
   const cfg = { horizons: hs, window: BR.cliArg(args, "--window", CFG.window, USAGE), minSample: BR.cliArg(args, "--min", CFG.minSample, USAGE) };
-  /* `--long`：改用长历史（daily_bars_long.js）并把**股性做成 point-in-time**。
-   * 这是让 `heat` 那一格从"当前快照"变成真回放的唯一办法（61 根日线算不出 30/60 日股性）。
-   * 取不到长历史就**如实降级**并打印一行，不假装做到了。 */
-  const LONG = HAS("--long");
-  const longCtx = (function () {
-    if (!LONG) return null;
-    try {
-      /* 工程化 P8：core 内**不**反向 require picks_core（那与 `picks_core → backtest_core` 成环）。
-       * `--long` 需要 picks_core 的长历史 ctx 与 charAt ⇒ 用环境变量**显式注入**（与 cross_core 的抓取器同一约定）：
-       *   BACKTEST_PICKS=src/core/picks_core.js node src/core/backtest_core.js --long
-       * 日常链路（收盘链 / picks_core --promote）不经过这里，无需任何设置。 */
-      const PC = process.env.BACKTEST_PICKS ? require(path.resolve(process.env.BACKTEST_PICKS)) : null;
-      if (!PC) return { error: "使用 --long 需要注入 picks_core：BACKTEST_PICKS=src/core/picks_core.js node src/core/backtest_core.js --long" };
-      const pctx = PC.buildCtx(DATA, {});
-      if (pctx.error) return { error: pctx.error };
-      /* 长历史与短历史的"最新日"必须一致，否则逐日重建的索引会错位 —— 宁可不用 */
-      const shortLast = String((FR.freshRequire(path.join(DATA, "daily_bars.js")).BARS_META || {}).last || "").slice(0, 10);
-      const longLast = String((pctx.meta || {}).last || "").slice(0, 10);
-      if (shortLast !== longLast) return { error: "长历史末日 " + longLast + " ≠ 短历史末日 " + shortLast + "（不同步）" };
-      /* 直接用长历史的 bars 跑回测（前 61 根与短历史逐字相同，OHLC 更全）：
-       * 这样 charAt 与信号引擎看到的是**同一条序列**，不会出现"回测走短序列、算股性走长序列"的索引错位。
-       *
-       * ★ `charAt(bars, code, idx, win)` 一次只算**一个窗口**，返回 {s, sigma, amp, big, lu, days, win}；
-       *   而 signals_core 的 heatRanks/heat 要的是 `s30` / `s60` / `w` 三个键（character_data 的形状）。
-       *   第一版直接把它当 features 传进去 → heatRanks.total = 0、升温一次也不触发（静默 0 样本）。
-       *   所以这里必须**拼出快照形状**：s30 = 30 日 s、s60 = 60 日 s、w = 30 日内大涨(≥7%)天数。 */
-      const mk = function (code, idx) {
-        const a = PC.charAt(pctx.bars, code, idx, 30);
-        if (!a) return null;
-        const b = PC.charAt(pctx.bars, code, idx, 60);
-        if (!b) return null;
-        return { s: a.s, s30: a.s, s60: b.s, w: a.big,
-          sigma: a.sigma, amp: a.amp, big: a.big, lu: a.lu, days: a.days,
-          s60sigma: b.sigma, s60amp: b.amp, s60big: b.big, s60lu: b.lu };
-      };
-      return { ctx: pctx, bars: pctx.bars, meta: pctx.meta, charAt: mk };
-    } catch (e) { return { error: e.message }; }
-  })();
   try {
     const t0 = Date.now();
-    const r = run({
-      cfg: cfg, log: msg => console.log(msg),
-      /* --long：bars/meta 也换成同一份长历史，charAt 从它逐日重建股性 */
-      bars: longCtx && !longCtx.error ? longCtx.bars : undefined,
-      meta: longCtx && !longCtx.error ? longCtx.meta : undefined,
-      charAt: longCtx && !longCtx.error ? longCtx.charAt : undefined
-    });
-    if (LONG) {
-      console.log(longCtx && !longCtx.error
-        ? "[backtest] --long：bars 与股性都取长历史（" + longCtx.ctx.n + " 根）⇒ heat 已是 point-in-time"
-        : "[backtest] --long 不可用（" + ((longCtx && longCtx.error) || "未知") + "）→ 退回快照口径，heat 仍带前视，已如实标注");
-    }
+    const r = run({ cfg: cfg, log: msg => console.log(msg) });
     if (HAS("--json")) { console.log(JSON.stringify(r, null, 1)); process.exit(0); }
     /* 表与脚注在 `backtest_report.js`（**唯一实现**：长度棘轮 + 口径不许分叉，见那个文件的抬头） */
     BR.runReport(r, Signals.ORDER, msg => console.log(msg));

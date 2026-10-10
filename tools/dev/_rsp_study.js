@@ -71,6 +71,26 @@ const bars = ctx.bars, stocks = ctx.stocks, cal = ctx.calendar || [], N = ctx.n;
 console.log("=== 池 " + stocks.length + " 只 · 日线 " + N + " 根 · 日历 " + (ctx.calendarExact ? "精确" : "缺失") +
   " · 末日 " + String(ctx.meta.last).slice(0, 10) + " · 往返成本 " + PC.CFG.roundTripCostPct + "%");
 
+/* ── point-in-time 主力资金流（新浪口径，flows_long.js）────────────────
+ * qsUp / qsDiv / qMom 三个信号都要"当日主力净流入的**符号**"。flows_long 是**唯一**的
+ * point-in-time 主力流长历史（history/ 存档只有最近 ~30 天；东财 f62 不可回放）。
+ * ⚠ 口径陷阱（台账 L24）：flows_long 的 532 个交易日是**并集**，其中只有 **300 天**覆盖 ≥700 只
+ *   ⇒ 这三个信号的"有效样本天数"必须报事件天数，不能报名义窗口；且新浪 netamount 与生产快照的
+ *   东财 f62 口径不同（约 1.6 倍）—— 这里**只用符号**（>0 / <0），不用量级。 */
+const flowAt = {};                       // code → { "YYYYMMDD": mainFlow }
+(function () {
+  let FL = null;
+  try { FL = require(path.join(DATA, "flows_long.js")).FLOWS_LONG; } catch (e) { FL = null; }
+  if (FL) Object.keys(FL).forEach(code => {
+    const m = {}; FL[code].forEach(r => { m[String(r[0]).replace(/-/g, "")] = r[1]; });
+    flowAt[code] = m;
+  });
+})();
+const grades = ctx.grades || {};
+/* ⚠ qMom 的「质量 A/B」来自 **当前快照**（fin_data，point-in-time 不可得）—— 给历史日打分有前视偏差
+ * （L24 同款教训：含/不含前视项会给方向相反的结论）。所以 qMom 的结果必须标注这条 caveat。 */
+const GRADE_OK = g => g === "A" || g === "B";
+
 /* ── 逐日截面：因子 + 前瞻（收盘/次日开盘两种口径的池内超额） ──────────────── */
 const start = 121, end = N - 1 - Math.max.apply(null, HS);
 const dayRecs = [];
@@ -104,7 +124,10 @@ for (let i = start; i <= end; i++) {
     rows.push({ code: st.code, name: st.name, price: p, chg1: i >= 1 && c[i - 1] > 0 ? (p / c[i - 1] - 1) * 100 : null,
       m5: m5, m10: m10, m20: m20, m60: m60, r5: r5, r20: r20, r60: r60, pos60: pos60, newhi: newhi,
       daysSinceHi: daysSinceHi, dev20: m20 ? (p / m20 - 1) * 100 : null, dev10: m10 ? (p / m10 - 1) * 100 : null,
-      dev60: m60 ? (p / m60 - 1) * 100 : null, amt: a, f: f, fo: fo });
+      dev60: m60 ? (p / m60 - 1) * 100 : null, amt: a, f: f, fo: fo,
+      mainFlow: (flowAt[st.code] && flowAt[st.code][String(cal.length ? cal[i] : i).replace(/-/g, "")] != null)
+        ? flowAt[st.code][String(cal.length ? cal[i] : i).replace(/-/g, "")] : null,
+      grade: grades[st.code] || null });
   });
   if (rows.length < 20) continue;
   HS.forEach(h => {
@@ -308,6 +331,56 @@ function i_in(b, i) { return i >= 0 && i < b.c.length; }
 runRule({ key: "lsTurn", label: "【左侧】低位转折触发（<MA60 且 区间位 ≤35% + 当日涨 ≥2% + 量比 ≥1.3）",
   hit: r => r.dev60 != null && r.dev60 < 0 && r.pos60 != null && r.pos60 <= 35 &&
     r.chg1 != null && r.chg1 >= 2 && r.vol != null && r.vol >= 1.3 }, COOL, 0);
+
+/* ── ★ 6 信号业绩验证（本脚本口径：次日开盘成交 · 事件冷却 10 日 · 池内超额 · 扣 0.30% · 主口径 5 日）──
+ * 这是「信号本身有没有池内超额」的读数，与 stateGates 的「什么量能状态下可用」是两回事。
+ * 每个信号都报 净超额 / 中位数 / 胜率 / 非重叠 t / 触发次数 / 事件天数 + 状态分档（≥2 状态同号是判据之一）。
+ * ⚠ qsUp/qsDiv/qMom 的主力流是**新浪口径、只用符号**；qMom 的质量 A/B 是**当前快照（前视）**。 */
+const SIGNAL_RULES = [
+  { key: "lsTurn", label: "低位转折（<MA60 且区间位≤35% + 涨≥2% + 量比≥1.3）",
+    hit: r => r.dev60 != null && r.dev60 < 0 && r.pos60 != null && r.pos60 <= 35 &&
+      r.chg1 != null && r.chg1 >= 2 && r.vol != null && r.vol >= 1.3 },
+  { key: "lsPool", label: "低位观察（观察池：收盘<MA60 且区间位≤35%）",
+    hit: r => r.dev60 != null && r.dev60 < 0 && r.pos60 != null && r.pos60 <= 35 },
+  { key: "rightSide", label: "强势回踩（站上MA60 + 20日≥20% + 回 MA10±3%）",
+    hit: r => r.r20 != null && r.dev60 != null && r.r20 >= 20 && r.dev60 > 0 &&
+      r.dev10 != null && Math.abs(r.dev10) <= 3 },
+  { key: "qsUp", label: "量价齐升（20日>3% ∧ 主力净流入>0 ∧ 当日涨>0）",
+    hit: r => r.r20 != null && r.r20 > 3 && r.mainFlow != null && r.mainFlow > 0 &&
+      r.chg1 != null && r.chg1 > 0 },
+  { key: "qsDiv", label: "资金背离（20日>5% ∧ 主力净流出<0 ∧ 当日跌<0）",
+    hit: r => r.r20 != null && r.r20 > 5 && r.mainFlow != null && r.mainFlow < 0 &&
+      r.chg1 != null && r.chg1 < 0 },
+  { key: "qMom", label: "质量动量（质量A/B ∧ 20日转正 ∧ 主力净流入>0）",
+    hit: r => GRADE_OK(r.grade) && r.r20 != null && r.r20 > 0 &&
+      r.mainFlow != null && r.mainFlow > 0 }
+];
+function runSignals() {
+  console.log("\n############################################################");
+  console.log("## ★ 6 信号业绩验证（次日开盘成交 · 冷却 10 日 · 池内超额 · 扣 " + PC.CFG.roundTripCostPct + "% · 主口径 5 日）");
+  const out = [];
+  SIGNAL_RULES.forEach(rule => {
+    const ev = collect(rule, COOL);
+    const s = statsFor(ev, "eo", 5, 0);
+    const st = statesFor(ev, "eo", 5, 0);
+    const byState = Object.keys(st.byState).reduce((o, k) => {
+      const B = st.byState[k];
+      o[k] = { n: B.n, days: B.days, net: B.net, tIndep: B.tIndep };
+      return o;
+    }, {});
+    const rec = { key: rule.key, label: rule.label, sampleDays: dayRecs.length,
+      net: s.net, median: s.median, win: s.win, tIndep: s.tIndep, nIndep: s.nIndep,
+      n: s.n, days: s.days, mean: s.mean, poolMean: s.poolMean, byState: byState };
+    out.push(rec);
+    console.log("\n  " + rule.label);
+    console.log("    净超额 " + s.net + "% · 中位数 " + s.median + "% · 胜率 " + s.win +
+      "% · 非重叠 t " + s.tIndep + "（n=" + s.nIndep + "）· 触发 " + s.n + " 次 · 事件天数 " + s.days + " / 窗口 " + dayRecs.length);
+    const states = Object.keys(byState);
+    console.log("    状态分档净超额：" + (states.length ? states.map(k => k + " " + byState[k].net + "%").join(" · ") : "（无状态）"));
+  });
+  JSONOUT.push({ signalStudy: { panel: "次日开盘成交 · 冷却 10 日 · 池内超额 · 扣 0.30% · 主口径 5 日", rules: out } });
+}
+runSignals();
 
 /* ── 个例：万业企业 最近 25 个交易日是否符合「强势回踩」 ─────────────────── */
 const CODE = (function () { const i = process.argv.indexOf("--code"); return i >= 0 ? String(process.argv[i + 1]) : "600641"; })();

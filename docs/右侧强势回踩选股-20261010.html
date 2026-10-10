@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>右侧强势回踩：周一建仓筛选（2026-10-12）</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"PingFang SC","Microsoft YaHei",-apple-system,sans-serif;background:#f5f6f8;color:#1a1d23;line-height:1.7;padding:24px 16px 60px}
+  .wrap{max-width:1100px;margin:0 auto}
+  .hd{background:linear-gradient(135deg,#1e3a5f 0%,#2c5282 100%);color:#fff;border-radius:12px;padding:28px 32px;margin-bottom:20px}
+  .hd h1{font-size:25px;font-weight:700}
+  .hd .sub{opacity:.88;font-size:13.5px;margin-top:8px}
+  .hd .stamp{display:inline-block;margin-top:12px;background:rgba(255,255,255,.16);border-radius:6px;padding:5px 12px;font-size:12px}
+  h2{font-size:19px;margin:32px 0 14px;padding-left:11px;border-left:4px solid #2c5282}
+  h3{font-size:15px;margin:18px 0 10px;color:#2c5282}
+  .card{background:#fff;border-radius:10px;padding:20px 22px;margin-bottom:16px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .tldr{background:#fff;border-left:5px solid #c53030;border-radius:10px;padding:22px 24px;margin-bottom:22px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .tldr .lead{font-size:17px;font-weight:700;margin-bottom:12px}
+  .tldr p{margin-bottom:9px;font-size:14.5px}
+  .gate{background:#fff5f5;border:2px solid #c53030;border-radius:10px;padding:22px 24px;margin-bottom:22px}
+  .gate .tagline{display:inline-block;background:#c53030;color:#fff;font-size:12px;font-weight:700;padding:3px 12px;border-radius:20px;margin-bottom:12px}
+  .gate h3{color:#9b2c2c;margin-top:0;font-size:18px}
+  .gate p{margin-bottom:10px;font-size:14.5px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:14px;margin-bottom:16px}
+  .kpi{background:#fff;border-radius:10px;padding:16px 18px;box-shadow:0 1px 4px rgba(0,0,0,.06);border-top:3px solid #2c5282}
+  .kpi .lb{font-size:12px;color:#718096;margin-bottom:6px}
+  .kpi .vl{font-size:21px;font-weight:700}
+  .kpi .nt{font-size:11.5px;color:#a0aec0;margin-top:5px}
+  .up{color:#c53030}.down{color:#2f855a}.flat{color:#718096}
+  table{width:100%;border-collapse:collapse;font-size:12.5px;margin:10px 0}
+  th,td{padding:7px 9px;border-bottom:1px solid #edf2f7;text-align:left}
+  th{background:#f7fafc;color:#4a5568;font-weight:600;font-size:12px;white-space:nowrap}
+  tbody tr:hover{background:#fafbfc}
+  .tw{overflow-x:auto}
+  .tag{display:inline-block;padding:2px 7px;border-radius:4px;font-size:11px;font-weight:600;white-space:nowrap}
+  .tag-hi{background:#fed7d7;color:#9b2c2c}.tag-md{background:#feebc8;color:#975a16}.tag-lo{background:#c6f6d5;color:#22543d}.tag-gr{background:#e2e8f0;color:#4a5568}
+  .src{font-size:11.5px;color:#a0aec0;margin-top:8px;line-height:1.65}
+  .warn{background:#fffaf0;border-left:4px solid #d69e2e;border-radius:8px;padding:14px 18px;margin:14px 0;font-size:13.5px}
+  .risk{background:#fff5f5;border-left:4px solid #c53030;border-radius:8px;padding:14px 18px;margin:14px 0;font-size:13.5px}
+  .ok{background:#f0fff4;border-left:4px solid #2f855a;border-radius:8px;padding:14px 18px;margin:14px 0;font-size:13.5px}
+  .info{background:#ebf8ff;border-left:4px solid #3182ce;border-radius:8px;padding:14px 18px;margin:14px 0;font-size:13.5px}
+  .foot{margin-top:34px;padding:18px 22px;background:#edf2f7;border-radius:9px;font-size:12px;color:#4a5568;line-height:1.85}
+  ol,ul{padding-left:22px;margin:9px 0;font-size:14px}
+  li{margin-bottom:7px}
+  .code{font-family:Consolas,Monaco,monospace;font-size:12px;color:#2c5282}
+  .px{font-family:Consolas,Monaco,monospace;font-weight:700}
+  .no{color:#c53030;font-weight:700}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="hd">
+    <h1>右侧强势回踩：周一能不能建仓？</h1>
+    <div class="sub">数据基准日 2026-10-09（周五收盘）· 规则：收盘 &gt; MA60 且 &gt; MA20 · 20 日涨幅 ≥ 20% · 现价在 MA10 ±3% 内</div>
+    <div class="stamp">rightSide 9 只 → 精选 7 只 → 闸门状态：缩量（不新开）</div>
+  </div>
+
+  <!--===== 结论 ===== -->
+  <div class="gate">
+    <div class="tagline">先说结论</div>
+    <h3>结论与左侧一致：周一不开这一侧。但右侧还多两个问题，比左侧更差。</h3>
+    <p>右侧闸门同样判 <code>allow=false</code>（t−1 状态「缩量」）。但右侧额外有两点让周一更不该动手：</p>
+    <ol>
+      <li><b>两只标的周五已经涨停/近涨停，周一买不到</b>：澳弘电子 +10%、龙版传媒 +9.98%，系统已把它们的<code>limitHint</code>（预挂限价）置为 <code>null</code>——这等价于看板在说「无法挂单」。</li>
+      <li><b>右侧的回测证据本身存在已披露的内部冲突</b>：生产 499 天显示「放量档最强」，但冻结 859 天长样本<b>把这个结论推翻了</b>（放量档净超额 −0.04%，非重叠 t = <b>−2.2</b>）。也就是说，即使等到放量状态再动手，右侧这条规则在长样本里也<b>没有得到支持</b>。</li>
+    </ol>
+    <p>所以右侧的问题不只是「今天状态不对」，而是<b>「这条规则在什么状态下才有效」这件事本身尚未确定</b>。</p>
+  </div>
+
+  <!--===== KPI ===== -->
+  <div class="grid">
+    <div class="kpi" style="border-top-color:#2c5282">
+      <div class="lb">rightSide 信号（10/9）</div>
+      <div class="vl">9 只</div>
+      <div class="nt">趋势已启动 + 回踩 MA10±3%</div>
+    </div>
+    <div class="kpi" style="border-top-color:#c53030">
+      <div class="lb">精选（质量A/B + 额≥2亿）</div>
+      <div class="vl">7 只</div>
+      <div class="nt">剔除 1 只质量D + 1 只质量C</div>
+    </div>
+    <div class="kpi" style="border-top-color:#c53030">
+      <div class="lb">周五涨停/近涨停（买不到）</div>
+      <div class="vl down">2 只</div>
+      <div class="nt">澳弘电子 +10%、龙版传媒 +9.98%</div>
+    </div>
+    <div class="kpi" style="border-top-color:#c53030">
+      <div class="lb">当前闸门</div>
+      <div class="vl down" style="font-size:19px">缩量 · 禁止</div>
+      <div class="nt">且长样本推翻了放量档</div>
+    </div>
+  </div>
+
+  <!--===== 闸门 ===== -->
+  <h2>一、闸门状态：与左侧同样关闭，但证据更弱</h2>
+
+  <div class="card">
+    <table>
+      <thead><tr><th>市场状态</th><th>生产 499 天<br>净超额</th><th>冻结 859 天<br>净超额</th><th>长样本<br>非重叠 t</th><th>长样本<br>胜率</th><th>天数</th></tr></thead>
+      <tbody>
+        <tr><td><b>放量</b></td><td class="up">+0.37%</td><td class="down">−0.04%</td><td class="down"><b>−2.2</b></td><td>43.0%</td><td>159</td></tr>
+        <tr><td><b>缩量</b> ← 当前</td><td class="up">+0.23%</td><td class="down">−0.25%</td><td class="down">−1.1</td><td>42.3%</td><td>160</td></tr>
+        <tr><td>中性</td><td class="down">−0.09%</td><td class="up">+0.34%</td><td class="up">0.3</td><td>44.4%</td><td>448</td></tr>
+      </tbody>
+    </table>
+    <div class="risk">
+      <b>看板自己标注了一个必须知道的矛盾：</b><br>
+      ⚠ 「<b>长样本推翻了『放量最强』</b>：冻结 859 天上顺序是 中性 +0.34% &gt; 缩量 −0.25% &gt; <b>放量 −0.04%</b>（放量档非重叠 t <b>−2.2</b>）。生产 499 天那列（三档全为正、放量最强）<b>不能外推</b>。⇒ 右侧这条『只在放量档可用』属<b>待重估</b>。」<br><br>
+      也就是说：<b>左侧的放量档在长样本里是加强的（t 0.7→0.8），右侧的放量档在长样本里是翻负的（t 0.4→−2.2）。</b>这是左右两侧的一个关键不对称——<b>如果非要选一侧，左侧的证据比右侧硬。</b>
+    </div>
+    <div class="warn">
+      <b>还需要提醒：右侧 9 只里有 3 只在周五下跌</b>（欣旺达 −3.91%、先导基电 −1.46%、古越龙山 −1.85%）。「强势回踩」等的是回踩到位，<b>不等于已经回踩到位</b>——dev10 偏离越大，距买点越远（澳弘电子 20 日已涨 91%，属过热，回踩本身可能是趋势转折而非洗盘）。
+    </div>
+  </div>
+
+  <!--===== 清单 ===== -->
+  <h2>二、7 只精选完整清单</h2>
+
+  <div class="card">
+    <div class="tw">
+    <table>
+      <thead><tr>
+        <th>代码</th><th>名称</th><th>产业链</th><th>当日</th><th>质量</th><th>成交额</th>
+        <th>20日涨幅</th><th>距MA10</th><th>距MA20</th><th>距MA60</th><th>61日区间位</th>
+        <th>MA10/预挂</th><th>止损价</th><th>目标价</th><th>可买性</th>
+      </tr></thead>
+      <tbody id="tb"></tbody>
+    </table>
+    </div>
+    <div class="src">
+      数据来源：本地产业链监控看板 <code>data/ai_bundle.json</code> → <code>signals.markers.rightSelect</code>（<code>dataAsOf</code> 2026-10-09，<code>mode</code> live）。
+      规则口径 <code>RS_CFG</code>：<code>r20Min:20</code>（20 日涨幅下限）、<code>band:3</code>（MA10±3%）、<code>amtMinYi:2</code>、<code>grades:[A,B]</code>、<code>maxR20:100</code>（只剔除数据异常）、<code>stopPct:8</code>、<code>takePct:10</code>。
+      「可买性」栏：<code>nearLimit=true</code> 表示周五已涨停/近涨停，<b>系统不出预挂价（涨停板买不到）</b>；<code>hot=true</code> 表示 20 日涨幅 ≥ 60% 的过热票，<b>系统不给目标价</b>（只给止损）。
+    </div>
+  </div>
+
+  <!--===== 分档 ===== -->
+  <h2>三、名单怎么读：分三档</h2>
+
+  <div class="card">
+    <h3>第一档｜可挂单 + 质量 A + 流动性达标（3 只）</h3>
+    <table>
+      <thead><tr><th>代码</th><th>名称</th><th>产业链</th><th>当日</th><th>20日涨幅</th><th>距MA10</th><th>预挂价</th><th>止损</th><th>目标</th><th>点评</th></tr></thead>
+      <tbody>
+        <tr><td class="code">301080</td><td><b>百普赛斯</b></td><td>CXO</td><td class="down">−1.02%</td><td>42.8%</td><td class="down">−0.35%</td><td class="px">122.62</td><td class="px">112.42</td><td class="px">134.42</td><td>回踩最深（离MA10最近）＝最接近买点；额 20.32 亿流动性最好</td></tr>
+        <tr><td class="code">300363</td><td><b>博腾股份</b></td><td>CXO</td><td class="up">+0.81%</td><td>23.1%</td><td class="down">−0.96%</td><td class="px">23.91</td><td class="px">21.79</td><td class="px">26.05</td><td>20 日涨幅最低（23.1%）＝过热风险最小；额 4.38 亿偏小</td></tr>
+        <tr><td class="code">000504</td><td><b>南华生物</b></td><td>创新药</td><td class="up">+2.97%</td><td>45.2%</td><td class="down">−0.87%</td><td class="px">11.89</td><td class="px">10.85</td><td class="px">12.97</td><td>61 日区间位 69.4%＝7 只里位置最低</td></tr>
+      </tbody>
+    </table>
+    <p><b>如果闸门打开，只看这 3 只。</b>它们共同满足：可挂单（nearLimit=false）、质量 A、额 ≥2 亿、20 日涨幅 23%–45%（不过热）、全部<b>低于 MA10</b>（dev10 为负＝现价在均线下，回踩尚未反弹）。</p>
+    <p style="color:#718096;font-size:13.5px">注意这三只<b>全部集中在医药/CXO 链条</b>（百普赛思、博腾股份、南华生物）。而周五医药板块资金是<b>净流出</b>方向之一（CXO 在净流出名单里）。板块资金与个股形态出现分歧。</p>
+  </div>
+
+  <div class="card">
+    <h3>第二档｜周五已涨停，周一买不到（2 只）</h3>
+    <table>
+      <thead><tr><th>代码</th><th>名称</th><th>产业链</th><th>当日</th><th>20日涨幅</th><th>距MA10</th><th>预挂价</th><th>止损</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td class="code">605058</td><td>澳弘电子</td><td>PCB/网络/连接</td><td class="up">+10%</td><td><b>91.0%</b></td><td class="down">−0.68%</td><td class="no">null</td><td class="px">49.08</td><td><b>双重不可买</b>：涨停 + <code>hot=true</code>（20 日 91% ≥ 60% 超热）→ 无目标价</td></tr>
+        <tr><td class="code">605577</td><td>龙版传媒</td><td>数字阅读/出版</td><td class="up">+9.98%</td><td>52.5%</td><td class="up">+1.70%</td><td class="no">null</td><td class="px">14.90</td><td>涨停 → 无预挂价；但未过热，有目标价 17.82</td></tr>
+      </tbody>
+    </table>
+    <div class="warn">
+      <b>两只都处在「当天最强」的板块上</b>：澳弘电子属 PCB/网络/连接（周五该链 −3.42%、主力 −27.3 亿）却逆势涨停；龙版传媒属数字阅读/出版（周五 +8.19%）。<b>逆势涨停的个股次日通常高开，而高开会把「回踩买点」推走</b>——这是右侧策略最典型的失效场景：<b>等回踩，结果等来的是跳空</b>。
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>第三档｜被精选规则剔除（2 只）</h3>
+    <table>
+      <thead><tr><th>代码</th><th>名称</th><th>产业链</th><th>质量</th><th>门槛</th><th>记分卡</th><th>当日</th><th>剔除原因</th></tr></thead>
+      <tbody>
+        <tr><td class="code">600641</td><td>先导基电</td><td>半导体设备</td><td class="down">D</td><td class="down">未过</td><td>1.0</td><td class="down">−1.46%</td><td>质量 D + <b>硬出局</b>，永远不进榜</td></tr>
+        <tr><td class="code">002913</td><td>奥士康</td><td>PCB/网络/连接</td><td>C</td><td class="up">通过</td><td>24.0</td><td class="down">−1.31%</td><td>质量 C，不在 <code>grades:[A,B]</code> 内</td></tr>
+      </tbody>
+    </table>
+    <p class="src">奥士康本来是可挂单的（预挂 88.09 / 止损 82.41 / 目标 98.54），但质量 C 被规则排除。<b>规则是硬约束——这里不做例外。</b></p>
+  </div>
+
+  <!--===== 与左侧对比 ===== -->
+  <h2>四、右侧 vs 左侧：如果一定要选一侧</h2>
+
+  <div class="card">
+    <table>
+      <thead><tr><th>维度</th><th>左侧（低位转折）</th><th>右侧（强势回踩）</th></tr></thead>
+      <tbody>
+        <tr><td>当前闸门</td><td class="down">缩量 → 禁止</td><td class="down">缩量 → 禁止</td></tr>
+        <tr><td>候选数量</td><td>80 只（过筛 39）</td><td><b>9 只</b>（精选 7）—— 样本极小</td></tr>
+        <tr><td>放量档长样本 t</td><td class="up"><b>+0.8</b>（加强，结论成立）</td><td class="down"><b>−2.2</b>（翻负，结论被推翻）</td></tr>
+        <tr><td>放量档长样本净超额</td><td class="up">+0.97%</td><td class="down">−0.04%</td></tr>
+        <tr><td>信号自身定性</td><td>「只作预告，不是买入信号」</td><td>「强势回踩形态」标记，同样<b>不是买入信号</b></td></tr>
+        <tr><td>胜率区间（长样本）</td><td>44.6%–49.0%</td><td>42.3%–44.4%（<b>更差</b>）</td></tr>
+        <tr><td>中位数</td><td>−0.31%~−0.54%</td><td>−0.90%~−1.46%（<b>更差</b>）</td></tr>
+        <tr><td>执行方式</td><td>开盘前挂限价（锚今收）</td><td>开盘前挂限价（锚 MA10）</td></tr>
+      </tbody>
+    </table>
+    <div class="ok">
+      <b>修正我上一轮的一个说法。</b>我在低位转折那份报告里写「在趋势未修复的环境里，右侧的胜率结构通常优于抄底左侧」。<b>这个判断基于两者设计上的直觉优势（右侧顺势、左侧逆势），但看板的长样本证据显示右侧在放量档是净负、胜率与中位数都更差。</b>所以更准确的说法是：<b>右侧在「放量档」这一条件上比左侧更站不住脚</b>；它唯一的相对优势是形态本身自带止损与目标价、盈亏比更明确，而<b>不是胜率更高</b>。
+    </div>
+  </div>
+
+  <!--===== 操作框架 ===== -->
+  <h2>五、操作框架（条件化，不含仓位建议）</h2>
+  <div class="card">
+    <p>我不给具体仓位（缺你的风险偏好、资金规模与期限），给条件化框架：</p>
+    <table>
+      <thead><tr><th>条件</th><th>动作</th><th>依据</th></tr></thead>
+      <tbody>
+        <tr><td><b>周一开盘前</b>，t−1 状态仍为「缩量」</td><td class="down"><b>不开这一侧</b>。7 只清单作观察备选</td><td><code>stateGates.right.allow=false</code></td></tr>
+        <tr><td>后续 t−1 转为「放量」</td><td>从第一档 3 只里选，<b>开盘前挂预挂价</b>（MA10）</td><td>右侧锚 MA10，看板给出的 <code>limitHint</code></td></tr>
+        <tr><td>已建仓后</td><td>止损用 <code>stopPrice</code>（−8%），目标 <code>takePrice</code>（+10%）<b>分批止盈</b></td><td>盈亏比约 1.25:1，须有兑现纪律</td></tr>
+        <tr><td>标的为 <code>hot=true</code>（20日 ≥60%）</td><td class="down"><b>不给目标价</b>，只能靠止损离场</td><td>澳弘电子 20 日 91%，过热档</td></tr>
+      </tbody>
+    </table>
+    <div class="risk">
+      <b>右侧还有一个天然不对称：</b>预挂价锚 MA10，但周五收盘已有 2 只站上 MA10（欣旺达 +0.47%、龙版传媒 +1.70%、古越龙山 +2.29%、奥士康 +1.69%）。<b>现价高于 MA10 时，挂 MA10 意味着等一个回落</b>——如果周一直接高开，这个单可能<b>根本不会成交</b>。这是右侧策略在跳空高开时的第二个失效场景（第一个是涨停买不到）。
+    </div>
+  </div>
+
+  <!--===== 与大盘判断衔接 ===== -->
+  <h2>六、与周一大盘判断的衔接</h2>
+  <div class="card">
+    <p>前一份报告判断周一为<b>「高开 → 冲高回落」，沪指 3800–3835</b>。这个环境对右侧策略<b>特别不友好</b>，原因有三：</p>
+    <ul>
+      <li><b>高开直接破坏右侧的入场逻辑</b>。右侧靠「回踩 MA10 挂限价」入场，高开意味着要么买不到、要么买贵。上周五五只清单里已有多只站在 MA10 上方，等于周一开盘就面临「等不到回踩」的风险。</li>
+      <li><b>冲高回落恰好击杀「当日强势」的标的</b>。第二档两只都是周五涨停，右侧名单本身<b>高度集中于当日强势股</b>（9 只里 3 只当日上涨超 2.9%），在冲高回落环境下它们的回撤风险最大。</li>
+      <li><b>趋势未修复压制顺势策略</b>。看板池站上 MA20 仅 36.3%、20 日涨跌中位数 −4.0%、主力资金连续 3 日净流出。<b>右侧是「趋势已启动」策略，而趋势尚未启动。</b></li>
+    </ul>
+    <div class="info">
+      <b>一个诚实的补充：</b>周五美股 AI/科技情绪反转（纳指 +0.65%、芯片分化、OpenAI 营收口径反转）理论上利好右侧里的科技标的。但<b>周五 A 股算力硬件是被抛售的</b>（电子 −133 亿、PCB 链主力 −27.3 亿），澳弘电子所在的 PCB/网络/连接链恰好全池均跌 −3.42%、29 只里只有 7% 上涨。<b>它的逆势涨停是逆整个板块的走向，不是顺板块</b>——这种形态在板块持续失血时更容易失败。
+    </div>
+  </div>
+
+  <!--===== 数据质量 ===== -->
+  <h2>七、一处需要说明的数据字段问题</h2>
+  <div class="card">
+    <div class="warn" style="margin-top:0">
+      <b>发现：右侧闸门证据里的 <code>firings</code> 字段标签有误。</b><br>
+      看板输出 <code>stateGates.right.evidence.firings = 9</code>，但对照源码 <code>src/core/leftside_core.js:252</code> 是 <code>firings: rightRaw.length</code>——而 <code>rightRaw</code> 是<b>当日清单数组</b>，所以 9 是「今天有9 只标的」而不是「历史触发 9 次」。<br><br>
+      <b>为什么不能把 9 读成样本量：</b>同一份证据对象里的 <code>byState.days</code> 合计为生产面板 <b>469</b> 个交易日、冻结面板 <b>767</b> 个交易日，才是真正的事件样本天数。<b>横截面是 499 天 / 859 天，纵向样本是 469 / 767 天。</b><br><br>
+      <b>影响：</b>这不改变闸门判据（<code>allow</code> 只读 <code>byState[state].net</code>，不读 firings），<b>也不影响本报告的任何结论</b>。但它是一个会误导人的标签——若有人把 9 当成「右侧历史只有 9 次样本、所以统计不可靠」，那是误读；真实样本是数百个交易日。<b>本报告不据此下任何统计结论。</b>
+    </div>
+  </div>
+
+  <!--===== 免责 ===== -->
+  <h2>八、数据口径与免责</h2>
+  <div class="foot">
+    <p><b>数据来源：</b>本地产业链监控看板 <code>data/ai_bundle.json</code>（<code>dataAsOf</code> 2026-10-09，<code>mode</code> live，1034 只 × 35 列）。右侧清单与闸门来自 <code>signals.markers.rightSide/rightSelect</code> 与 <code>signals.stateGates.right</code>；规则配置 <code>RS_CFG</code>（<code>src/core/leftside_core.js:48</code>）；回测证据由 <code>tools/dev/_rsp_study.js</code> 产出（规则 <code>rsp10</code> = MA10±3% 版）。</p>
+    <p><b>口径声明（按看板数据纪律）：</b>①<b>rightSide 是形态标记，不是买入信号</b>，与 lsTurn/lsPool 同级；②预挂价 <code>limitHint</code> 锚 MA10、止损 <code>stopPrice</code> = −8%、目标 <code>takePrice</code> = +10%（20 日涨幅 ≥ 60% 的过热票不给目标价）；③涨停/近涨停标的<b>不出预挂价</b>（买不到）；④分数与质量门槛来自记分卡体系，筹码/资金流为标签不参与排序；⑤回放按次日开盘入场、已扣 0.30% 往返成本；⑥闸门按 t−1 状态读数。</p>
+    <p><b>回测稳健性说明（重要）：</b>右侧放量档在<b>生产 499 天面板为正（净 +0.37%，非重叠 t 0.4）、在冻结 859 天长样本为负（净 −0.04%，非重叠 t −2.2）</b>；两面板结论相反，看板已将其标注为「待重估」并遵循「披露冲突但不改动作」的原则。所有分档的<b>胜率（42%–49%）与中位数（−0.31% 至 −1.46%）在长样本里全部为负</b>，均值依赖少数大赢家。<b>右侧策略在统计上尚属未被证明有效的信号</b>；本报告的「优先级」仅指同一名单内的相对排序，不构成对超额收益的承诺。</p>
+    <p style="margin-top:14px;padding-top:12px;border-top:1px solid #cbd5e0"><b>免责声明：</b>以上内容基于公开数据和量化分析，仅供参考，不构成投资建议。市场有风险，投资需谨慎。任何投资决策应结合个人风险承受能力、资金状况和投资目标独立判断，必要时咨询持牌专业机构。过往表现不预示未来收益。</p>
+  </div>
+
+</div>
+
+<script>
+var DATA = [
+  ["301080","百普赛斯","CXO",-1.02,"A",20.32,42.8,-0.35,16.08,51.0,80.4,122.62,112.42,134.42,false,false],
+  ["300363","博腾股份","CXO",0.81,"A",4.38,23.1,-0.96,5.38,18.0,84.7,23.91,21.79,26.05,false,false],
+  ["000504","南华生物","创新药",2.97,"A",8.45,45.2,-0.87,15.40,32.6,69.4,11.89,10.85,12.97,false,false],
+  ["605058","澳弘电子","PCB/网络/连接",10.00,"B",10.67,91.0,-0.68,20.54,66.5,81.8,null,49.08,null,true,true],
+  ["605577","龙版传媒","数字阅读/出版",9.98,"A",5.90,52.5,1.70,4.57,40.4,74.6,null,14.90,17.82,true,false],
+  ["300207","欣旺达","电池",-3.91,"B",33.13,21.7,0.47,6.85,12.5,75.3,20.56,19.01,22.73,false,false],
+  ["600059","古越龙山","食品饮料",-1.85,"A",11.39,39.6,2.29,13.78,32.9,87.4,11.40,10.73,12.83,false,false]
+];
+
+document.getElementById('tb').innerHTML = DATA.map(function(d){
+  var chgCls = d[3] >= 0 ? 'up' : 'down';
+  var devCls = d[7] >= 0 ? 'up' : 'down';
+  var devTxt = (d[7] >= 0 ? '+' : '') + d[7].toFixed(2) + '%';
+  var buy;
+  if(d[13]) {
+    buy = '<span class="tag tag-hi">涨停 · 买不到</span>';
+  } else if(d[14]) {
+    buy = '<span class="tag tag-md">可挂单但过热</span>';
+  } else if(d[11] > d[0] && false) {
+    buy = '';
+  } else {
+    buy = '<span class="tag tag-lo">可挂单</span>';
+  }
+  var hint = d[11] === null ? '<span class="no">null</span>' : '<span class="px">' + d[11].toFixed(2) + '</span>';
+  var take = d[13] === null ? '<span class="no">null</span>' : '<span class="px">' + d[13].toFixed(2) + '</span>';
+  return '<tr>'
+    + '<td class="code">' + d[0] + '</td>'
+    + '<td><b>' + d[1] + '</b></td>'
+    + '<td>' + d[2] + '</td>'
+    + '<td class="' + chgCls + '">' + (d[3] >= 0 ? '+' : '') + d[3].toFixed(2) + '%</td>'
+    + '<td>' + d[4] + '</td>'
+    + '<td>' + d[5].toFixed(2) + '亿</td>'
+    + '<td>' + d[6].toFixed(1) + '%</td>'
+    + '<td class="' + devCls + '">' + devTxt + '</td>'
+    + '<td class="up">+' + d[8].toFixed(2) + '%</td>'
+    + '<td class="up">+' + d[9].toFixed(1) + '%</td>'
+    + '<td>' + d[10].toFixed(1) + '%</td>'
+    + '<td>' + hint + '</td>'
+    + '<td class="px">' + d[12].toFixed(2) + '</td>'
+    + '<td>' + take + '</td>'
+    + '<td>' + buy + '</td>'
+    + '</tr>';
+}).join('');
+</script>
+</body>
+</html>

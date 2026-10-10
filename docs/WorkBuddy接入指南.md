@@ -34,7 +34,7 @@ curl -b jar.txt http://127.0.0.1:8008/api/ai/bulk
 | `GET /api/ai` | 索引：能取什么、口径与纪律（一进门先看这个） |
 | `GET /api/ai/formula` | 记分卡公式（从 CFG 现算）：5 组件权重/锚点/分档 + 门槛 + 变体 + 退出规则 + 禁用清单 |
 | `GET /api/ai/bulk[?chain=xxx]` | **全池紧凑表（1034 只 × 35 列，自描述）**：分数 + 因子 + 筹码/资金流 + 信号/标记布尔 + 门槛布尔 —— 这是 WorkBuddy 自己筛选排序的主材料 |
-| `GET /api/ai/signals` | 今日标记 + **完整信号族（7 类）**明细（含触发原因 msg、预挂价、口径、新鲜度） |
+| `GET /api/ai/signals` | 今日标记 + **完整信号族（6 类）**明细（含触发原因 msg、预挂价、口径、新鲜度） |
 | `GET /api/ai/stock?code=600519` | 单股一站式：打分拆解 + 门槛（过没过/被哪条拦）+ 可成交性 + 筹码 + 事件 + 消息面 |
 | `GET /api/ai/factors` | 因子证据：IC 矩阵 / 四关 / **晋级(留出段)检验** / 证据台账（E0–E4） |
 | `GET /api/ai/picks?track=short\|mid&top=10` | 今日入选（逐条理由 + 前瞻验证 + 连榜） |
@@ -55,19 +55,18 @@ curl -b jar.txt http://127.0.0.1:8008/api/ai/bulk
 **标签（不进分、不参与排序）**
 - `mainFlowYi` 主力净流入 · `inflowDays` 连续净流入天数 · `wPct/k90Pct/tw5` 筹码 · `overheated` 筹码过热（**风控提示**：回撤会变大，不是看跌） · `grade` 质量 A/B/C/D（门槛） · `amountYi/capYi/sizeBand` 成交额/市值/盘子。
 
-**信号布尔（今日信号族，7 类，`true/false`）**
+**信号布尔（今日信号族，6 类，`true/false`）**
 | 列 | 含义 |
 |---|---|
 | `flowIn` / `flowOut` | 💰连续净流入 / 💸连续净流出（连续 ≥3 日、日均 ≥0.2 亿） |
 | `volBreak` | 📊放量新高（当日量 ≥ 前 20 日均量 ×1.8 且收盘创 20 日新高） |
-| `heat` | 🔥股性升温（30 日活跃度进前 15% 而 60 日未进前 40%） |
 | `qMom` | 💎质量动量（质量 A/B + 20 日转正 + 主力净流入） |
 | `lsTurn` | 🎯低位转折（**非买入信号，只作预告**） |
 | `lsPool` | 🎯低位观察（超集、非精选名单） |
 
 **标记列（侧别 + 量价）**
 - `rightSide`：🚀强势回踩（趋势已启动 + 回 MA10±3%；预挂限价锚 MA10）。
-- `qs`：📈量价齐升=`up` / ⚠️资金背离=`div` / `null`（规则 `chg20>3 ∧ 主力>0 ∧ 当日涨>0` / `chg20>5 ∧ 主力<0 ∧ 当日跌<0`）。
+- `qs`：📈量价齐升=`up` / ⚠️资金背离=`div` / `null`（`up` = 当日上涨 ∩ 质量动量：当日涨>0 ∧ 质量 A/B ∧ 20 日转正 ∧ 主力>0；`div` = `chg20>5 ∧ 主力<0 ∧ 当日跌<0`）。
 - `chgPct`：当日涨跌 %（`qs` 的第三个输入）。
 
 **门槛布尔（能不能进今日榜）**
@@ -94,14 +93,22 @@ curl -b jar.txt http://127.0.0.1:8008/api/ai/bulk
 ```
 ① 取因子证据   GET /api/ai/factors        → 先确认哪些因子有证据（ledger.grade / promotion）
 ② 取全池截面   GET /api/ai/bulk           → 35 列：score + 信号布尔 + 标记 + 门槛布尔 + 筹码/资金标签
-③ 取信号明细   GET /api/ai/signals        → 7 类信号 + 4 标记，触发原因在 items[].signals[].msg
-④ 组合筛选     WorkBuddy 自己筛/排序：
-                 - 高分 + 买入类信号（flowIn/volBreak/qMom/heat）交集
+③ 取信号明细   GET /api/ai/signals        → 7 类信号 + 标记（含精选层），触发原因在 items[].signals[].msg
+④ 组合筛选     优先用**精选层**，不要自己在 byType 上做交集：
+                 - 中线/可操作候选 = signals.markers.poolSelect（观察池 ∩ 质量A/B ∩ 成交额≥2亿）
+                   + signals.markers.turnSelect（同口径的预告子集）—— 与中线榜同一套工程约束
+                 - 想加"买入类信号"再叠加 bulk 的 flowIn/volBreak 布尔列（qMom 已降为 flat，不算买入类；heat 已下架）
                  - 侧别标记（lsTurn/lsPool/rightSide）作观察名单，不作买入依据
 ⑤ 单股复核     GET /api/ai/stock?code=xxx → gates.pass / 可成交性 / 筹码过热 / 事件
 ⑥ 独立判断     WorkBuddy 用自己的消息面/技能做**独立**判断，POST /api/ai/news 记下（可追溯、并列）
 ⑦ 并列输出     量化分高的票 + 消息面验证/否证；**不要**把消息面折算成分数去改榜
 ```
+
+**为什么优先用精选层**：`lsPool` 是全集（实测约占全池一半，牛市回调里过半股票都在 MA60 下方），
+在它上面做交集会得到几百只"还在地上的票"，没有可操作性。`markers.poolSelect` / `markers.turnSelect`
+已把「质量 A/B + 成交额 ≥2 亿」两条工程约束算好（与中线榜同口径，`signals.counts.poolSelect/turnSelect`
+可核数），字段与 lsTurn/lsPool 同构（code/name/seg/pos/dev60/volRatio/grade/amountYi + 预挂价/止损价），
+直接按 code 关联 bulk 即可。⚠ 它是**工程约束**（把全集收窄成可操作名单），不是已验证的超额。
 
 **最小可用查询（离线）**：
 ```bash
@@ -110,7 +117,8 @@ node src/server/ai_export.js
 #   bulk.rows  = 全池（按 score 降序，可直接取头部）
 #   bulk.columns[].desc = 每列含义
 #   signals.signals.byType.{flowIn|volBreak|qMom|heat|lsTurn|lsPool|flowOut}.items = 各类信号名单
-#   signals.markers.{lsTurn|lsPool|rightSide|qsUp|qsDiv} = 标记名单（含预挂价）
+#   signals.markers.{lsTurn|lsPool|turnSelect|poolSelect|rightSide|rightSelect|qsUp|qsDiv} = 标记名单（含预挂价）
+#   signals.counts.turnSelect / poolSelect / rightSelect = 精选层真实规模（先核这个数，再取名单）
 #   按 code 关联 bulk 行与 signals/markers 条目
 ```
 

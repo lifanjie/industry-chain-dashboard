@@ -63,7 +63,7 @@ function runReport(r, order, log) {
   const lines = (order || []).filter(k => r.signals[k]).map(k => {
     const row = r.signals[k];
     return { name: row.label + (row.note ? "*" : ""), cells: r.meta.horizons.map(h => numCell(row.horizons[h], fmt)),
-      vd: verdictOf(row, firstH), note: row.fwdBias ? row.note : "" };
+      vd: verdictOf(row, firstH), note: row.note || "" };
   });
   const wSig = Math.max(dispW(headLabel), Math.max.apply(null, lines.map(l => dispW(l.name)).concat([0]))) + 2;
   const wCell = headCells.map((hc, i) => Math.max(dispW(hc), Math.max.apply(null, lines.map(l => dispW(l.cells[i])).concat([0]))) + 2);
@@ -78,9 +78,7 @@ function runReport(r, order, log) {
   lines.filter(l => l.note).forEach(l => { out(""); out("⚠ " + l.name.replace(/\*$/, "") + " —— " + l.note); });
   out("\n* 需要逐日资金流快照，历史存档不足，未参与回测");
   out("判定阈值：样本 ≥" + r.meta.minSample + " 且 平均收益>0 且 胜率≥55% → 有效；胜率按 >" + r.meta.winThreshold + "% 计（粗口径，未计交易成本）");
-  out("局限：① heat 的股性口径 = " + r.meta.heatPit +
-    (r.meta.heatPit === "snapshot" ? "（⚠ 前视：用今天的股性给历史日打分，不可作证据；加 --long 可做真 point-in-time）" : "（真回放）") +
-    " ② 质量仍用当前评级 ③ 股票池含幸存者偏差 ④ 未计成本与滑点");
+  out("局限：① 质量仍用当前评级 ② 股票池含幸存者偏差 ③ 未计成本与滑点");
 }
 
 module.exports = { runReport, cliArg, numCell, verdictOf };
