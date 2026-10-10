@@ -1243,8 +1243,11 @@ async function renderNewsModal() {
   const box = document.getElementById("newsBody");
   if (!box) return;
   box.innerHTML = '<div class="fempty">加载消息面…</div>';
+  /* ★ 2026-10-11：首次加载也带分页参数（默认 page=1&pageSize=20），让服务端返回 pagination */
+  var NFV0 = window.NewsFilterView;
+  var newsUrl = (NFV0 && NFV0.buildUrl) ? NFV0.buildUrl() : "/api/ai/news-board";
   let d;
-  try { d = await fetchJson("/api/ai/news-board", 8000); }
+  try { d = await fetchJson(newsUrl, 8000); }
   catch (e) { box.innerHTML = '<div class="fempty">加载失败：' + esc(String((e && e.message) || e)) + '</div>'; return; }
   if (!d || !Array.isArray(d.items)) { box.innerHTML = '<div class="fempty">消息面数据格式异常</div>'; return; }
   const ar = d.archive || {};

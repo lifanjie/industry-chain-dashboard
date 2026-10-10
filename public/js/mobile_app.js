@@ -640,8 +640,11 @@ function openEventsM() {
 /* ========== 📰 消息面（E0 并列层，只读）：最新交易日 up/down/watch 名单 + 明细 + 🛰 自动抓取（★ N376）========== */
 async function openNewsM() {
   const title = "📰 消息面（E0 · 并列层）";
+  /* ★ 2026-10-11：首次加载也带分页参数 */
+  var NFV0 = window.NewsFilterView;
+  var newsUrl = (NFV0 && NFV0.buildUrl) ? NFV0.buildUrl() : "/api/ai/news-board";
   let d;
-  try { d = await fetchJson("/api/ai/news-board", 8000); }
+  try { d = await fetchJson(newsUrl, 8000); }
   catch (e) { return openToolM(title, '<div class="empty">加载失败：' + esc(String((e && e.message) || e)) + "</div>"); }
   if (!d || !Array.isArray(d.items)) return openToolM(title, '<div class="empty">消息面数据格式异常</div>');
   const ar = d.archive || {};

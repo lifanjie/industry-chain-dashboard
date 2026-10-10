@@ -239,7 +239,8 @@
     paginationBar: paginationBar,
     itemsTable: itemsTable,
     injectStyles: injectStyles,
-    refreshDetail: refreshDetail
+    refreshDetail: refreshDetail,
+    buildUrl: buildUrl
   };
   window.NewsFilterView = api;
   window.newsFilterChange = onFilterChange;
