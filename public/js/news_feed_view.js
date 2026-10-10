@@ -248,7 +248,8 @@
        *  统计量折进名称下面一行小字。口径与桌面**同源**（同一份 `r.rows`），只是排版不同。 */
       if (o.mobile) s += "<table class='" + cls + "'><thead><tr><th>股票 / 提及</th><th>最近一条</th></tr></thead><tbody>";
       else s += "<table class='" + cls + "'><thead><tr><th>#</th><th>股票</th><th>连榜</th><th>上榜天数</th><th>条数</th><th>最近提及</th><th>类型</th><th>最近一条</th></tr></thead><tbody>";
-      r.rows.slice(0, o.mobile ? 20 : 50).forEach(function (x, i) {
+      const rowLimit = (st && st.limit != null) ? st.limit : (o.mobile ? 20 : 50);
+      r.rows.slice(0, rowLimit).forEach(function (x, i) {
         const act = rowAct(x);
         /* 「在榜/已断」**不着色**：`up`/`down` 在本页是涨跌方向的意思，用红绿标连榜等于
          *  给它加了一层"好/坏"的方向暗示 —— 而它只是一条提及记录（E0）。靠加粗 + 文字区分。 */
@@ -271,8 +272,9 @@
         }
       });
       s += "</tbody></table>";
-      if (r.rows.length > (o.mobile ? 20 : 50)) {
-        s += '<div class="' + small + '">只显示前 ' + (o.mobile ? 20 : 50) + " 只（共 " + r.rows.length + " 只）</div>";
+      if (r.rows.length > rowLimit) {
+        s += '<div class="' + small + '" style="margin-top:4px">只显示前 ' + rowLimit + " 只（共 " + r.rows.length + " 只）"
+          + ' <a href="#" data-act="newsRankShowAll" data-arg="[]" style="color:#58a6ff;text-decoration:underline;">显示全部</a></div>';
       }
     }
     s += '<div class="' + sub + '">' + esc(DISCIPLINE) + "</div>";
@@ -280,12 +282,12 @@
   }
 
   /* ---------- 状态与按钮选择（就地重绘，不重新取数） ---------- */
-  let rankBoard = null, rankMobile = false, rankState = { kind: "", sentiment: "" };
+  let rankBoard = null, rankMobile = false, rankState = { kind: "", sentiment: "", limit: 50 };
   /** 把榜单区包成可重绘的一块：`state` 每次打开重置为「全部」（换个弹窗不该继承上次的筛选）。 */
   function rankSection(board, opt) {
     rankBoard = board || null;
     rankMobile = !!(opt && opt.mobile);
-    rankState = { kind: "", sentiment: "" };
+    rankState = { kind: "", sentiment: "", limit: opt && opt.mobile ? 20 : 50 };
     return '<div id="newsRankWrap">' + rankHtml(rankBoard, rankState, { mobile: rankMobile }) + "</div>";
   }
   /** 按钮选择：点一次筛选、再点同一个取消；`axis` 不认识 ⇒ 什么也不做（不猜）。
@@ -294,6 +296,13 @@
     if (axis !== "kind" && axis !== "sentiment") return;
     const v = String(value == null ? "" : value);
     rankState[axis] = (rankState[axis] === v) ? "" : v;
+    const el = (typeof document !== "undefined") ? document.getElementById("newsRankWrap") : null;
+    if (el) el.innerHTML = rankHtml(rankBoard, rankState, { mobile: rankMobile });
+  }
+
+  /** 显示全部：把 limit 设为 Infinity 并重绘榜单区。 */
+  function rankShowAll() {
+    rankState.limit = Infinity;
     const el = (typeof document !== "undefined") ? document.getElementById("newsRankWrap") : null;
     if (el) el.innerHTML = rankHtml(rankBoard, rankState, { mobile: rankMobile });
   }
@@ -327,6 +336,6 @@
     CAT_AXES: CAT_AXES, SENT_TXT: SENT_TXT, DISCIPLINE: DISCIPLINE,
     dayList: dayList, catsOf: catsOf, rankOf: rankOf, inCat: inCat, catTxt: catTxt,
     chipHtml: chipHtml, rankHtml: rankHtml, rankSection: rankSection, rankPick: rankPick };
-  if (typeof window !== "undefined") { window.NewsFeedView = api; window.newsRankPick = rankPick; }
+  if (typeof window !== "undefined") { window.NewsFeedView = api; window.newsRankPick = rankPick; window.newsRankShowAll = rankShowAll; }
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();
