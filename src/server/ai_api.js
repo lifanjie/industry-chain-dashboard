@@ -23,6 +23,7 @@ const fs = require("fs");
 const path = require("path");
 const PC = require("../core/picks_core.js");
 const AISig = require("./ai_signals.js");
+const LAYER = require("./ai_picks_layer.js");   /* 短线榜连榜分层（streak/layer 唯一装配点；实现拆出去是因为本文件贴 lint ② 长度棘轮） */
 
 const API_VERSION = "ai-api-v1";
 const NEWS_NAME = "ai_news.json";
@@ -278,15 +279,15 @@ function picksPayload(dir, opts) {
       snapshot: snapFreshness(dir, (ctx.snap && ctx.snap.ts) || null),
       items: list.map(x => Object.assign({}, x, {
         chip: chipRow(dir, x.code), events: eventsRow(dir, x.code), news: newsFor(dir, x.code) })),
-      caveats: ["picks_data.js 不存在 ⇒ 用当前数据现算；收盘链跑过后会用日志口径（含连榜/验证）"] };
+      caveats: ["picks_data.js 不存在 ⇒ 用当前数据现算；收盘链跑过后会用日志口径（含连榜/验证）", "连榜分层（items[].streak/layer 与顶层 layer 自描述）需要连榜记录（picks_data.js 的 tracks.short.streak）⇒ 现算分支不带这两个字段（判不了不猜）"] };
   }
   const tr = (P.tracks && P.tracks[track]) || null;
   if (!tr) return { error: "未知 track：" + track, hint: "可用 short / mid" };
   const today = tr.today || {};
   let items = (today.picks || []).slice(0, o.top || 10);
-  items = items.map(x => Object.assign({}, x, { chip: chipRow(dir, x.code), events: eventsRow(dir, x.code), news: newsFor(dir, x.code) }));
+  items = items.map(x => Object.assign({}, x, { chip: chipRow(dir, x.code), events: eventsRow(dir, x.code), news: newsFor(dir, x.code) }, LAYER.attach(track, tr, x)));
   return {
-    apiVersion: API_VERSION, track: track, trackLabel: tr.label, date: today.date, asOf: P.meta && P.meta.barsLast,
+    apiVersion: API_VERSION, track: track, trackLabel: tr.label, date: today.date, asOf: P.meta && P.meta.barsLast, ...LAYER.docs(track, tr, items),
     rule: today.rule, source: "picks_data.js（收盘链产物，含连榜与验证）",
     flowOk: today.flowOk, flowCoveragePct: today.flowCoverage, snapTs: today.snapTs,
     snapshot: snapFreshness(dir, today.snapTs),
@@ -408,7 +409,7 @@ function indexPayload(dir, opts) {
     endpoints: [
       { path: "/api/ai", desc: "本索引：能取什么、口径与纪律" },
       { path: "/api/ai/formula", desc: "记分卡公式（从 CFG 现算）：四个组件的权重/锚点/分档/方向 + 门槛 + 变体 + 退出规则 + 禁用清单" },
-      { path: "/api/ai/picks?track=short|mid&top=10", desc: "今日入选清单（含逐条理由、前瞻验证、连榜）" },
+      { path: "/api/ai/picks?track=short|mid&top=10", desc: "今日入选清单（含逐条理由、前瞻验证、连榜；短线每条带 streak/layer 连榜分层 ⇒ 规则与实测依据见载荷 layer 字段，**线索级**）" },
       { path: "/api/ai/stock?code=600519", desc: "单股一站式：打分拆解 + 因子原值 + 筹码 + 事件 + 消息面" },
       { path: "/api/ai/factors", desc: "因子证据：IC 矩阵 / 四关 / 晋级(留出)检验 / 证据台账" },
       { path: "/api/ai/bulk[?chain=xxx]", desc: "全池紧凑表（自描述列），给 AI 自己筛选排序" },

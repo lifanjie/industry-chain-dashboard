@@ -143,6 +143,64 @@ section("5. signals.list 排序 + 纯 lsPool 过滤");
   chk("★ 自描述写明排序规则与 pureLsPool 参数", g(OK && !!sp.signals.sortRule && !!sp.signals.pureLsPoolParam && /买入类/.test(sp.signals.sortRule) && /记分卡/.test(sp.signals.sortRule), NF), NF);
 }
 
+section("6. 短线榜连榜分层（picksPayload items[].streak/layer · 唯一实现 ai_picks_layer.js）");
+{
+  const LY = require("../src/server/ai_picks_layer.js");
+  chk("★ 分层线冻结在 streak ≥ 3（= 连榜 3 天档）；两档名固定", LY.LAYER_MIN_STREAK === 3 && LY.L_FIRST === "首登观察" && LY.L_ADMIT === "连榜准入");
+  chk("★ attach：命中映射给 layer，未命中给 null（判不了不猜）；mid 榜一个字段都不加", (() => {
+    const tr = { streak: [{ code: "600000", streak: 4 }, { code: "600001", streak: 2 }, { code: "600002", streak: null }] };
+    return LY.attach("short", tr, { code: "600000" }).layer === "连榜准入" &&
+      LY.attach("short", tr, { code: "600001" }).layer === "首登观察" &&
+      LY.attach("short", tr, { code: "600002" }).layer === null &&
+      LY.attach("short", tr, { code: "999999" }).layer === null &&
+      Object.keys(LY.attach("mid", tr, { code: "600000" })).length === 0;
+  })());
+  chk("★ docs：mid 榜不发 layer 键；short 的自描述含规则/实测依据/诚实边界（n=23、非重叠窗口 2 < 12、E2），且不出现无否定的「更优/更可靠」承诺", (() => {
+    if (Object.keys(LY.docs("mid", {}, [])).length !== 0) return false;
+    const d = LY.docs("short", { verifyLevel: { grade: "E2", why: "测试" } }, [{ layer: "首登观察" }, { layer: "连榜准入" }]).layer;
+    if (!d || !/streak ≥ 3/.test(d.rule) || !/n=23/.test(d.honestLimits) || !/非重叠窗口 2 < 12/.test(d.honestLimits) || !/E2/.test(d.honestLimits)) return false;
+    if (!/线索.*不是结论/.test(d.honestLimits) || !/不主张任何一层/.test(d.honestLimits)) return false;
+    const flat = JSON.stringify(d);
+    const tokens = (flat.match(/更优|更可靠/g) || []).length;
+    const negated = (flat.match(/不主张[^"”]*更优[^"”]*更可靠/g) || []).length;
+    return tokens === 2 && negated === 1;
+  })());
+  chk("★ layerCounts 与 items 实际分层逐项对得上", (() => {
+    const d = LY.docs("short", {}, [{ layer: "首登观察" }, { layer: "首登观察" }, { layer: "连榜准入" }, {}]).layer;
+    return d.layerCounts["首登观察"] === 2 && d.layerCounts["连榜准入"] === 1 && d.layerUnknownN === 1;
+  })());
+  const pp = AI.picksPayload(DATA, { track: "short" });
+  const PP_OK = !!(pp && pp.items && pp.items.length && pp.layer);
+  const PP_NF = PP_OK ? "" : "判不了：picks_data.js 未生成（部署包不带）⇒ 走现算分支、连榜记录不存在 ⇒ 登记站点（★ N207）";
+  chk("★ 有连榜记录时：每条 item 带 streak 与 layer，且 layer 与 streak 的关系与声明规则一致；顶层 layer 自描述在位", g(PP_OK && pp.items.every(x => "streak" in x && "layer" in x &&
+    (x.streak == null ? x.layer === null : x.layer === (x.streak >= 3 ? "连榜准入" : "首登观察"))) && !!pp.layer.rule, PP_NF), PP_NF);
+  chk("★ 分层不裁名单：layer 不改变 items 数（与 picks_data 的 today.picks 同数）；两层都返回", g(PP_OK && (function () {
+    let P = null; try { P = require("../src/core/picks_core.js").freshRequire(path.join(DATA, "picks_data.js")).PICKS.tracks.short; } catch (e) { return true; }
+    const n = Math.min((P.today.picks || []).length, 10);
+    if (!P.streak || !P.streak.length) return true;
+    const cnt = pp.layer.layerCounts || {};
+    return pp.items.length === n && (cnt["首登观察"] || 0) + (cnt["连榜准入"] || 0) + (pp.layer.layerUnknownN || 0) === pp.items.length;
+  })(), PP_NF), PP_NF);
+  const pm = AI.picksPayload(DATA, { track: "mid" });
+  const PM_OK = !!(pm && Array.isArray(pm.items));
+  const PM_NF = PM_OK ? "" : "判不了：选股上下文/连榜记录不可用 ⇒ 登记站点（★ N207）";
+  chk("★ mid 榜不受分层影响（无 layer 键、item 无 streak/layer 字段）", g(PM_OK && !("layer" in pm) && pm.items.every(x => !("layer" in x)), PM_NF), PM_NF);
+}
+
+section("7. 左侧精选层（markers.turnSelect）暴露核对");
+{
+  const sp = AI.signalsPayload(DATA, {});
+  const OK = !!(sp && sp.markers && !sp.error);
+  const NF = OK ? "" : "判不了：标记载荷不可用 ⇒ 登记站点（★ N207）";
+  chk("★ turnSelect 行数 = counts.turnSelect，且逐只 = lsTurn ∩ 质量 A/B ∩ 成交额≥2 亿（重建同一份过滤，不另写口径）", g(OK && (function () {
+    const t = sp.markers.turnSelect || [];
+    const sel = (sp.markers.lsTurn || []).filter(m => (m.grade === "A" || m.grade === "B") && m.amountYi != null && m.amountYi >= 2);
+    return t.length === sp.counts.turnSelect && t.length === sel.length &&
+      t.map(x => x.code).sort().join(",") === sel.map(x => x.code).sort().join(",");
+  })(), NF), NF);
+  chk("★ turnSelect 行自带执行价（limitHint/stopPrice 非空 —— 左侧的预挂限价在这一层可直接下单）", g(OK && (sp.markers.turnSelect || []).every(m => m.limitHint != null && m.stopPrice != null), NF), NF);
+}
+
 console.log("\n" + "=".repeat(56));
 if (fail === 0) console.log("✓ 通过 " + pass + " 项（全部通过）");
 else { console.log("✗ 失败 " + fail + " 项 / 通过 " + pass + " 项"); failures.forEach(f => console.log("   · " + f)); }

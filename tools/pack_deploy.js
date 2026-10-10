@@ -306,8 +306,9 @@ const BACKEND = [
   "static_paths.js", "data_root.js",
   /* 给 AI 助手的数据与公式接口（ai_api.js 是唯一实现；ai_export.js 是它的离线导出 CLI）。
    * 为什么必须随包：AI 助手（DeepSeek Harness 等）要在**服务器上**读这份口径与截面，
-   * 少一个文件 /api/ai/* 全部 501。ai_signals.js 是今日标记的独立实现（ai_api 长度棘轮贴死 ⇒ 拆出）。 */
-  "src/server/ai_api.js", "src/server/ai_export.js", "src/server/ai_signals.js",
+   * 少一个文件 /api/ai/* 全部 501。ai_signals.js 是今日标记的独立实现（ai_api 长度棘轮贴死 ⇒ 拆出）；
+   * ai_picks_layer.js 是短线榜连榜分层的独立实现（2026-10-10，同一条理由从 ai_api 拆出）。 */
+  "src/server/ai_api.js", "src/server/ai_export.js", "src/server/ai_signals.js", "src/server/ai_picks_layer.js",
   /* ★ N269：收盘链的**链跑记录**（`close_chain.run()` 写 `<数据根>/chain_last_run.json`，环路读它）——
    * `close_chain.js` 用**内联 require** 引它，闭包扫得到但清单里点名为宜（少它 ⇒ 服务器上链照跑、记录不落盘 ⇒ 环路又只能说"看不到"）。 */
   "src/core/chain_run_log.js",

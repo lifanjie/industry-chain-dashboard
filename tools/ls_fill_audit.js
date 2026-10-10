@@ -39,12 +39,14 @@
  *   node tools/ls_fill_audit.js --code=300684   # 另打这只票的逐笔命中明细
  *   node tools/ls_fill_audit.js --split         # 另打「精选 vs 非精选」的收窄层对照
  *   node tools/ls_fill_audit.js --json          # 机器面（含 split）
+ *   node tools/ls_fill_audit.js --anchor=ma60   # ★ 预挂价对照组（2026-10-10）：close(默认=今收) / ma60 / ma10
+ *                                               #   只量不改默认值；三档对照结论见 docs/左侧预挂价对照.md
  * ==========================================================================*/
 "use strict";
 /* 入参闸门（唯一实现 `src/shared/cli_flags.js`）：`--help` 退 0、未知标志退 2，都在**任何事之前**。 */
-const KNOWN = ["--h", "--code", "--split", "--holdout", "--json", "--help", "-h"];
+const KNOWN = ["--h", "--code", "--split", "--holdout", "--json", "--anchor", "--help", "-h"];
 const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN,
-  "用法：node tools/ls_fill_audit.js [--h=3|5|10] [--code=300684] [--split] [--holdout] [--json]");
+  "用法：node tools/ls_fill_audit.js [--h=3|5|10] [--code=300684] [--split] [--holdout] [--json] [--anchor=close|ma60|ma10]");
 if (_g.exit !== null) process.exit(_g.exit);
 
 const path = require("path");
@@ -73,6 +75,13 @@ const gs = (k, d) => { const v = valOf(k); return v == null ? d : String(v); };
 const WANT = gi("--h", null);
 const CODE = gs("--code", null);
 const SPLIT = args.indexOf("--split") >= 0;
+/* ★ 预挂价锚（2026-10-10 对照组；默认 close = 现行生产口径「锚今收」，逐数与加旗标前一致）：
+ *   成交判据与成交价的约定三档**完全相同**（次日 low ≤ 锚 ⇒ 按锚价入账），只有锚价本身换掉 ⇒
+ *   与「锚今收」的差异全部来自锚位，不掺成交规则差异。ma60/ma10 用**信号日当天**收盘后算出的均线
+ *   （开盘前可得 —— 与预挂这张单的动作时点一致，无前视）。 */
+const ANCH = (gs("--anchor", "close") || "close").toLowerCase();
+const ANCH_LABEL = { close: "锚今收（现行默认）", ma60: "锚 MA60", ma10: "锚 MA10" };
+if (!ANCH_LABEL[ANCH]) { console.error("--anchor 只接受 close|ma60|ma10（收到 " + ANCH + "）—— 绝不静默按默认跑"); process.exit(2); }
 const HS = WANT ? [WANT] : [3, 5, 10];
 if (WANT != null && !(WANT > 0 && WANT <= 60)) { console.error("--h 只接受 1..60（收到 " + WANT + "）"); process.exit(2); }
 
@@ -91,11 +100,34 @@ const B = ctx.bars;
 const isTurn = r => r.fx_dev60 != null && r.fx_dev60 < 0 && r.f_pos != null && r.f_pos <= LS.posMax &&
   r.f_vol != null && r.f_vol >= LS.volX && r.chg1 != null && r.chg1 >= LS.chgMin;
 
-const out = { panelDays: panel.days.length, cost: COST, rule: LS, byH: {}, rowsH: {}, detail: [], split: {} };
+/* ── 锚价（--anchor）：close=当日收盘（现行默认）；ma60/ma10=**信号日收盘后**算的均线（开盘前可得，无前视）。
+ * 均线按 (c 数组, need) 用 WeakMap 缓存（同一根 bar 数组在 3/5/10 三个期限的循环里反复出现）；
+ * 窗口含非正收盘 ⇒ 该日均价判不了（null），那一行**不进该档样本**并逐期限计数，不静默丢。 */
+const _maCache = new WeakMap();
+function anchorPrice(bb, i) {
+  if (ANCH === "close") return bb.c[i] > 0 ? bb.c[i] : null;
+  const need = ANCH === "ma60" ? 60 : 10;
+  let a = _maCache.get(bb.c);
+  if (!a) {
+    a = new Array(bb.c.length).fill(null);
+    let s = 0, bad = 0;
+    for (let k = 0; k < bb.c.length; k++) {
+      const v = bb.c[k];
+      if (v > 0) s += v; else bad++;
+      if (k >= need) { const pv = bb.c[k - need]; if (pv > 0) s -= pv; else bad--; }
+      if (k >= need - 1 && bad === 0) a[k] = s / need;
+    }
+    _maCache.set(bb.c, a);
+  }
+  return a[i];
+}
+
+const out = { panelDays: panel.days.length, cost: COST, rule: LS, anchor: ANCH, anchorLabel: ANCH_LABEL[ANCH], byH: {}, rowsH: {}, detail: [], split: {} };
 HS.forEach(h => {
   const foKey = "fo" + h;
   const all = [];            // { open, limit, fill }
   const picks = [];
+  let noAnchor = 0;          // 锚价判不了而被剔的命中行（close 档恒 0；ma 档 = 序列不足 need 根 / 窗口含非正价）
   panel.days.forEach(d => {
     /* 当日全池等权均值（verify 的基准口径：先滤掉 null 再取均值） */
     const pool = mean(d.rows.filter(r => r[foKey] != null).map(r => r[foKey]));
@@ -104,10 +136,12 @@ HS.forEach(h => {
       const bb = B[r.code];
       const i = d.i;
       if (!bb || !bb.l || !(bb.l[i + 1] > 0) || !(bb.c[i + h] > 0)) return;
-      const limit = (bb.c[i + h] / bb.c[i] - 1) * 100;
+      const ap = anchorPrice(bb, i);
+      if (ap == null) { noAnchor++; return; }
+      const limit = (bb.c[i + h] / ap - 1) * 100;
       const rec = { code: r.code, name: r.name, date: DATES[i], i: i,
-        close: bb.c[i], nextOpen: bb.o ? bb.o[i + 1] : null, nextLow: bb.l[i + 1],
-        openRet: r[foKey], limit: limit, fill: bb.l[i + 1] <= bb.c[i] + 1e-9,
+        close: bb.c[i], nextOpen: bb.o ? bb.o[i + 1] : null, nextLow: bb.l[i + 1], anchor: +ap.toFixed(3),
+        openRet: r[foKey], limit: limit, fill: bb.l[i + 1] <= ap + 1e-9,
         /* 收窄层要用：质量走 **point-in-time**（回放口径）；成交额**只能用 量×价 估算**
          * （`leftside_core` 的实盘口径是快照 f6，回放拿不到 ⇒ 这一点必须如实标注）。 */
         grade: ctx.gradeAt ? ctx.gradeAt(r.code, i) : (ctx.grades[r.code] || null),
@@ -120,7 +154,9 @@ HS.forEach(h => {
   const F = all.filter(r => r.fill), N = all.filter(r => !r.fill);
   const mAllOpen = mean(all.map(r => r.openRet)), mFO = mean(F.map(r => r.openRet)), mFL = mean(F.map(r => r.limit)), mNO = mean(N.map(r => r.openRet));
   out.byH[h] = { n: all.length, filled: F.length, fillRate: +(F.length / all.length * 100).toFixed(1),
+    noAnchor: noAnchor,
     openAll: mAllOpen, openFilled: mFO, limitFilled: mFL, openMissed: mNO,
+    missedLimit: mean(N.map(r => r.limit)),
     priceEffect: mFL - mFO, selectionEffect: mFO - mAllOpen };
   out.rowsH[h] = all;
   if (CODE) out.detail = out.detail.concat(picks);
@@ -145,7 +181,10 @@ const execOf = (rows, h) => {
   return Object.keys(byDay).map(Number).sort((x, y) => x - y)
     .map(i => ({ i: i, a: mean(byDay[i].map(r => r.a)), b: mean(byDay[i].map(r => r.b)) }));
 };
-if (HOLDOUT) {
+if (HOLDOUT && ANCH !== "close") {
+  /* 只记状态、不打印（--json 面必须保持纯净，人读段再解释） */
+  out.exec = { skipped: "anchor != close ⇒ 冻结检验只在默认锚口径（今收）出裁决" };
+} else if (HOLDOUT) {
   const EH = WANT || 5;
   const ev = EXEC.evalExec(execOf(out.rowsH[EH] || [], EH), { h: EH, minWindows: PCFG.PROMOTION.minWindows,
     minTIndep: PCFG.PROMOTION.minTIndep, minHoldoutDays: PCFG.PROMOTION.minHoldoutDays });
@@ -202,19 +241,21 @@ if (SPLIT) {
 
 if (AS_JSON) { console.log(JSON.stringify(out, null, 1)); process.exit(0); }
 
-console.log("===== 左侧「预挂限价 = 今收」成交审计（只读）=====");
+console.log("===== 左侧「预挂限价」成交审计（只读 · 不改任何默认值）=====");
 console.log("面板 " + panel.days.length + " 天 · 命中 = 距MA60<0 且 区间位≤" + LS.posMax + "% + 涨≥" + LS.chgMin +
   "% + 量比≥" + LS.volX + " · 往返成本 " + COST + "%");
+console.log("预挂价锚 = " + ANCH_LABEL[ANCH] + "（成交判据：次日 low ≤ 锚；成交价按锚入账 —— 三档同一约定，差异只来自锚位）");
 console.log("（与 `node src/server/leftside_watch.js --verify` 同一份面板样本；开盘口径就是它的 fo{h}）\n");
 HS.forEach(h => {
   const b = out.byH[h];
   console.log("── " + h + " 日 ──");
-  console.log("  触发（有前瞻值）" + b.n + " · 限价单能成交 " + b.filled + " ⇒ 成交率 **" + b.fillRate + "%**（挂不到 " + (b.n - b.filled) + " 笔）");
+  console.log("  触发（有前瞻值）" + b.n + " · 限价单能成交 " + b.filled + " ⇒ 成交率 **" + b.fillRate + "%**（挂不到 " + (b.n - b.filled) + " 笔" +
+    (b.noAnchor ? " · 另剔锚价判不了 " + b.noAnchor + " 笔（均线窗口不足/含非正价）**" : "") + "）");
   console.log("  官方表口径（全部按次日开盘成交）" + pct(b.openAll) + "   ← verify 的 rawMean 就是这一格");
   console.log("  规则写法（限价单，只算成交的）  " + pct(b.limitFilled));
   console.log("  分解：价格效应 " + b.priceEffect.toFixed(2) + "pp（同一批交易）· 选择效应 " + b.selectionEffect.toFixed(2) +
     "pp（成交组 − 全部）");
-  console.log("  挂不到的那批若按开盘买：" + pct(b.openMissed) + "（成交组 " + pct(b.openFilled) + "）");
+  console.log("  挂不到的那批若按开盘买：" + pct(b.openMissed) + "（成交组按开盘 " + pct(b.openFilled) + "）· 若按锚价追进则 " + pct(b.missedLimit));
   console.log("  扣 " + COST + "% 后：官方口径 " + pct(b.openAll - COST) + " · 规则写法 " + pct(b.limitFilled - COST) + "\n");
 });
 if (CODE) {
@@ -238,7 +279,10 @@ if (SPLIT) {
   console.log("  ⚠ 成交额在回放里只能用 量×价 估算（实盘口径是快照 f6）⇒ 这一层是**近似**，只当方向读；");
   console.log("    判据仍是 |非重叠 t| ≥ 2 —— 两条支路都远不到，所以「精选」是工程约束，不是选股优势。");
 }
-if (HOLDOUT && out.exec) {
+if (HOLDOUT && out.exec && out.exec.skipped) {
+  console.log("\n⚠ --holdout 是**预注册检验**，冻结口径就是默认锚「今收」（gate_candidates.lsEntryOpenMarket）；" +
+    "给了 --anchor=" + ANCH + " ⇒ **不出裁决**（免得拿对照档的数冒充冻结检验）。去掉 --anchor 再跑判据命令。");
+} else if (HOLDOUT && out.exec) {
   const E = out.exec, T = E.train, Hh = E.holdout;
   const fmt = x => x == null ? "—" : (x >= 0 ? "+" : "") + x.toFixed(2) + "%";
   const tt = x => x == null ? "—" : x.toFixed(2);

@@ -28,7 +28,7 @@ node src/server/ai_export.js --digest telecom       # → 直接打印某条链�
 |---|---|
 | `GET /api/ai` | 索引：能取什么、口径、纪律、**怎么和消息面一起用** |
 | `GET /api/ai/formula` | 记分卡公式：四个组件的权重/锚点/分档/方向 + 变体 + 门槛 + 成本 + 禁用清单 |
-| `GET /api/ai/picks?track=short\|mid&top=10` | 今日入选（逐条理由 + 前瞻验证 + 连榜） |
+| `GET /api/ai/picks?track=short\|mid&top=10` | 今日入选（逐条理由 + 前瞻验证 + 连榜；短线每条带 `streak`/`layer` 连榜分层 ⇒ 规则/依据/诚实边界见载荷 `layer` 字段，**线索级**、两层都返回不裁剪） |
 | `GET /api/ai/stock?code=600519[&date=YYYY-MM-DD][&live=0\|1]` | 单股一站式：打分拆解 + 因子原值 + 环节 + 门槛 + 可成交性 + 筹码 + 事件 + 消息面 |
 | `GET /api/ai/factors` | 因子证据：IC 矩阵 / 四关 / **晋级(留出段)检验** / 证据台账 |
 | `GET /api/ai/bulk[?chain=telecom][&date=...]` | 全池紧凑表（**自描述列**；含 `overheated` 筹码过热标记 + 四侧别标记 `lsTurn/lsPool/rightSide/qs` + 四类信号布尔 `flowIn/flowOut/volBreak/qMom`），给 AI 自己筛选排序 |

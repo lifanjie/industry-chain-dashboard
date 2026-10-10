@@ -119,6 +119,8 @@ node src/server/ai_export.js
 #   signals.signals.byType.{flowIn|volBreak|qMom|heat|lsTurn|lsPool|flowOut}.items = 各类信号名单
 #   signals.markers.{lsTurn|lsPool|turnSelect|poolSelect|rightSide|rightSelect|qsUp|qsDiv} = 标记名单（含预挂价）
 #   signals.counts.turnSelect / poolSelect / rightSelect = 精选层真实规模（先核这个数，再取名单）
+#   picks.short.items[].streak / .layer + picks.short.layer = 短线榜「连榜分层」：streak≥3 ⇒ 连榜准入、<3 ⇒ 首登观察
+#     （两层都在、不裁剪；规则/依据/诚实边界逐字读 picks.short.layer —— 线索级，verifyLevel 仅 E2，不是收益主张）
 #   按 code 关联 bulk 行与 signals/markers 条目
 ```
 
@@ -128,7 +130,7 @@ node src/server/ai_export.js
 
 ```bash
 node src/server/ai_export.js --digest            # 人眼快速看一遍当前内容（分数/理由/信号/消息面）
-node test/test_ai_signals.js                     # 标记 + 7 类信号族自检（14 项）
+node test/test_ai_signals.js                     # 标记 + 信号族 + picks 分层自检（项数由套件自己打印）
 node test/test_ai.js                             # 接口一致性自检（89 项：columns↔rows、分数不重算等）
 curl -b jar.txt http://127.0.0.1:8008/api/ai     # 看索引的 discipline / howToUseWithNews
 ```
