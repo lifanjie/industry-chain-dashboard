@@ -120,6 +120,7 @@ run "lint 规则集"        node scripts/lint.js
 run "约束门"            node scripts/constraints.js --check
 run "结构不变量"        node scripts/acceptance.js
 run "结构体检"          node scripts/structure_audit.js --check
+run "信号可靠体检（自检）" node tools/signal_reliability.js --selftest
 
 if [ "$FAST" = "0" ]; then
   run "看板套件"        node test/test_dashboard.js

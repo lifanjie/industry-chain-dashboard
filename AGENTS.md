@@ -207,14 +207,12 @@
     `srcPlus`，本轮就因为那份没同步而红了 7 条）；**纯标记**断言用 `htmlMarkup`/`mobMarkup`
     —— 混用会误判负向断言与"内联 `on*` 计数"。
 - **源码分层（P5+P7，已完成）**：**156** 个运行模块在 `src/`，按职责分四层 ——
-  `src/core/`（77：各 `*_core` + `quality`/`snapshot_health`/`badge_clock`（★ N311 的徽章数据日）/`futures_core` + **★ N332 的 `gate_candidates.js`**（闸门 / 买法的**预注册待裁决项**，无生产路径读它）+ **★ N333 的 `exec_eval.js`**（买法留出检验的**唯一实现**，两个成交审计工具共用）+ **2026-10-02 的三件**（`text_width`/`backtest_report`/`backtest_stats`：终端按宽度排版 · 信号体检报表 · 统计原语叶子）+ **2026-10-03 的三件**（★ `formulas_ext.js` 外部先验公式池 12 条 · ★ `cost_formulas.js` 风险预算公式 · ★ `combo_formulas.js` 组合权重公式；三件都表驱动、各自带 `selftest()`，判据见 `docs/选股公式借入可行性.md`）+ **Loop Engineering 二十二件**（`scripts/loop.js` 是唯一入口；
-  含 N96 `loop_obs_facts`、N113 `loop_manual`、N114 `loop_health`、N116 `loop_health_cli`、N118 `loop_phase`、N122 `loop_diag_conds`、N126 `loop_git_parse`、N127 `loop_lock`、N131 `loop_diag_actions`、N140 `loop_picks_deps`（L4 深验的命中面）、N151 `loop_plan_facts`（"这一轮本来能做多少"的减法账）、N236 `loop_diag_rules`（**规则表**整块搬出，让判据/措辞的改动有行数空间）、N253 `loop_verify_l1`（L1 数据复验整块搬出 —— `loop_verify.js` 贴死长度棘轮 207+5；⚠ 名字**不带 `_data`**：那条"裸 require 数据文件"守卫按后缀判）、N269 `chain_run_log`（**收盘链**把"这一次跑了什么"落盘，给环路读 —— 此前链的 SKIP/error 只打到服务端 stdout，环路**看不到**）—— `loop_diag`/`loop_act`/`loop_observe`/`loop_core` 也是热点文件，加行会被长度棘轮判违例）
-  + **从 `picks_core` 拆出的 25 个**）· `src/fetch/`（23：各 `*_fetch` + 期货日线归档 + character/news/cross/sentiment 存档 + ★ N376 的 `news_feed.js` + ★ `ashare_quote.js` 付费行情批量 + ★ `ashare_pe.js` 补 PE(TTM)）·
-  `src/server/`（33：close_chain · auth_core+auth_sessions · alerts_server（+ ★ N343 `alerts_side.js` / ★ N376 `alerts_news.js` 两条独立通道 与 `alerts_delivery.js` webhook 投递）· push · ai_api+ai_export · snapshot*（★ N287 `snapshot_schedule.js`：「该不该自动快照一次」的唯一实现）· history_* · news_measure · leftside_watch · ★ `ulist_paid.js`（付费行情主源，默认关）· **intraday_repair** · ★ `intraday_schedule.js` / ★ `chain_late.js`）·
-  `src/shared/`（11：fresh_require · tz · **req_body** · **sina_flow** · **ashare_flow** ·
-  **ulist_row**（`/api/ulist` 行的唯一组装）· **market_of**（代码→市场前缀，含北证）·
-  **upstream_backoff** · **trading_days** · **cli_flags**（CLI 入参闸门：
-  `--help` 退 0、未知标志退 2，都在"做任何事之前" —— N246。来历：`close_chain --only=` 静默跑整条链（N232）、`history_backfill --help` 静默跑整套上游回填（N245））。
+  `src/core/`（各 `*_core` + `quality`/`snapshot_health`/`badge_clock`/`futures_core` + ★ `gate_candidates`（买法**预注册待裁决项**，无生产路径读它）·★ `exec_eval`（买法留出检验**唯一实现**）·
+  报表三件（`text_width`/`backtest_report`/`backtest_stats`）·公式池三件（`formulas_ext`/`cost_formulas`/`combo_formulas`，都表驱动、各带 `selftest()`，判据见 `docs/选股公式借入可行性.md`）·**Loop Engineering 二十二件**（入口 `scripts/loop.js`）·`picks_core` 拆出的 25 个）·
+  `src/fetch/`（各 `*_fetch` + 期货日线/character/news/cross/sentiment 存档 + ★ `news_feed` + 付费行情 `ashare_quote`/`ashare_pe`）·
+  `src/server/`（close_chain · auth + sessions · alerts（+ 侧别/消息面两条独立通道 + `alerts_delivery` webhook）· push · ai_api/ai_export · snapshot*（★ `snapshot_schedule`）· history_* ·
+  news_measure · leftside_watch · ★ `ulist_paid`（付费行情主源，默认关）· `intraday_repair`/`intraday_schedule` · `chain_late`）·
+  `src/shared/`（fresh_require · tz · req_body · sina_flow · ashare_flow · ulist_row · market_of · upstream_backoff · trading_days · **cli_flags**（CLI 入参闸门：`--help` 退 0、未知标志退 2，N246））。
   ⚠ **逐模块职责 / 注入面 / 各「唯一实现」的坑与守卫见 `docs/工程化改造方案.md` §14**（2026-09-27 搬出）。
   目录数会随拆分增长（口径：`docs/结构体检报告.md` 的「测试文件里完全没提到的 src 模块（0/N）」的 N）；改完顺手核对。
   根目录只留 **入口 `server.js`**（部署契约：systemd / `deploy/setup.sh` 都按它启动）与 `data_root.js`、`static_paths.js`。
@@ -328,6 +326,21 @@
 ⚠ **来历**：这套东西上线当天就被一次对抗性审计打出 **18 条确证缺陷（4 条高危）**，R2/R3/R4/R6/R7 全部有漏洞；
 18 条现已全修并各带负向用例。**改 `loop_*.js` 之前先把 `docs/LoopEngineering方案.md` §2 的红线表读一遍**——
 那张表逐条点名守着它的断言，别再让"文档说成立、代码不成立"重演。
+
+## 0d. 改动纪律（不许绕过门禁 / 调参必须预注册）
+
+- **不过就如实报告，不许把门改松**：`npm run check` 里 `scripts/constraints.js`（盯 AGENTS.md 数字 / 门禁命令集合 /
+  断言站点数 / `sw.js` 壳指纹 / CI 一致性）与 `scripts/assert_counts.js`（盯**运行期**断言数）红了，
+  **只许修代码，或如实报告红在哪一条**。**禁止**：删断言、抬基线（`constraints --update`·`lint:baseline`·
+  `assert-counts --update`）、把套件从 `check`/`deploy/ci.sh` 里摘掉、"先放宽再改回来"。三条 `--update` **先问人**。
+  一句话：**门禁只许变强**（红线逐条见 `docs/LoopEngineering方案.md` §2）。
+- **「提升信号效果」= 先预注册，再决定落地**（判据入口 `tools/signal_reliability.js`）：
+  ① 先写**假设 + 通过线**（改什么 / 用哪段样本 / 过线条件；**只用冻结日之后的新样本**判）；
+  ② 跑完**如实记录**（过了/不过都记，含反例与失败）；
+  ③ 再决定要不要落地 —— **过了也要一次人工提交**，且**一次只改一处**（否则归因不了）。
+  既有纪律：**改话不改名单**；长样本与生产面板冲突时**只披露、不许悄悄翻动作**（台账 L24/L36/L44）。
+  跑法：`node tools/signal_reliability.js --selftest`（规则固定向量，零数据依赖，**已在门禁里**）·
+  改前改后各跑一次 `node tools/signal_reliability.js`（实盘读数）对比。
 
 ## 1. 别读、别手改的文件（生成物）
 
