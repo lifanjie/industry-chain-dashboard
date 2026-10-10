@@ -340,13 +340,17 @@ section("5. 抓取（注入 fetcher；分页/去重/错误如实报）");
    * 这里钉住"改法本身"的三件事，防的是"类加了、规则没写"与"把折行放开到全体列"这两条静默回退。 */
   const nfv2 = fs.readFileSync(path.join(ROOT, "public", "js", "news_feed_view.js"), "utf8");
   const dapp = fs.readFileSync(path.join(ROOT, "public", "js", "dashboard_app.js"), "utf8");
+  const nfvFilter = fs.readFileSync(path.join(ROOT, "public", "js", "news_filter_view.js"), "utf8");
   const dcss = fs.readFileSync(path.join(ROOT, "public", "css", "dashboard.css"), "utf8");
   const mcss = fs.readFileSync(path.join(ROOT, "public", "css", "mobile.css"), "utf8");
   chk("★ 长文本表：自动抓取面板带 `.longtxt`（桌面/手机**同一处**决定，不许分叉）",
     /const cls = \(o\.mobile \? "mtbl" : "postbl"\) \+ " longtxt"/.test(nfv2));
+  /* 2026-10-11：消息明细表已拆到 news_filter_view.js，调整名单仍在 dashboard_app.js */
+  const longtxtInDapp = (dapp.match(/class="postbl longtxt"/g) || []).length;
+  const longtxtInFilter = (nfvFilter.match(/tblCls \+ ['"] longtxt['"]|longtxt/g) || []).length;
   chk("★ 长文本表：消息面弹窗的两张表（调整名单 / 消息明细）都带 `.longtxt`",
-    (dapp.match(/class="postbl longtxt"/g) || []).length >= 2,
-    "命中 " + (dapp.match(/class="postbl longtxt"/g) || []).length + " 处");
+    longtxtInDapp >= 1 && longtxtInFilter >= 1,
+    "dashboard_app " + longtxtInDapp + " 处 + news_filter_view " + longtxtInFilter + " 处");
   chk("★ 长文本表：两页样式表都**真**定义了规则（只加类不写规则 = 静默无效）",
     /\.postbl\.longtxt\{min-width:0/.test(dcss) && /\.mtbl\.longtxt\{min-width:0/.test(mcss));
   chk("★ 长文本表：折行只给**末列**、其余列保持 nowrap（放开全体会把窄列挤成「一列一字」）",
@@ -364,9 +368,10 @@ section("5. 抓取（注入 fetcher；分页/去重/错误如实报）");
   chk("★ 类型中文化：白名单六条**逐条**都有中文标签（词表与 `NEWS_KINDS` 同源，不许漏一条）",
     KIND_WL.length === 6 && KIND_WL.every(kindHit),
     "白名单 " + KIND_WL.length + " 条 ｜ 命中 " + KIND_WL.filter(kindHit).length + " 条");
+  /* 2026-10-11：消息明细渲染已拆到 news_filter_view.js，类型中文化在那里检查 */
   chk("★ 类型中文化：消息明细的「类型」列取**共用词表**（不许再直接印 x.kind），且缺值时兜底不空白",
-    /esc\(kTxt\(x\.kind\)\)/.test(dapp) && /NewsFeedView\.kindTxt/.test(dapp) &&
-    !/esc\(x\.kind \|\| "news"\)/.test(dapp) && /KIND_TXT\[k\] \|\| k \|\| "新闻"/.test(nfv2));
+    /esc\(kTxt\(x\.kind\)\)/.test(nfvFilter) && /NewsFeedView\.kindTxt/.test(nfvFilter) &&
+    !/esc\(x\.kind \|\| "news"\)/.test(nfvFilter) && /KIND_TXT\[k\] \|\| k \|\| "新闻"/.test(nfv2));
 
   /* =========== 8. 🎯 参考选股连榜（分类 → 按钮选择 → 榜单） ===========
    * 用户点名：「消息面参考选股连榜，对内容做分类，支持按钮选择」。

@@ -660,18 +660,13 @@ async function openNewsM() {
   h += adjSec("📰 调整名单 · 偏多", up, "up");
   h += adjSec("📰 调整名单 · 偏空", down, "down");
   h += adjSec("📰 调整名单 · 观察", watch, "flat");
-  h += '<div class="aasec" style="margin-top:10px;">🗞 消息明细（' + d.items.length + " 条）</div>";
-  const byDate = {};
-  d.items.forEach(x => { (byDate[x.date] = byDate[x.date] || []).push(x); });
-  const dates = Object.keys(byDate).sort().reverse();
-  if (!dates.length) h += '<div class="empty">暂无消息面</div>';
-  dates.forEach(dt => {
-    h += '<div class="aasec" style="margin-top:8px;font-size:12px;">' + dt + "</div><table class='mtbl'><tbody>";
-    byDate[dt].forEach(x => {
-      h += '<tr data-act="openDrawer" data-arg="[&quot;' + esc(String(x.code || "")) + '&quot;]"><td><b>' + esc(x.name || "") + '</b><span class="code">' + esc(String(x.code || "")) + '</span></td><td class="' + sCls(x.sentiment) + '">' + sTxt(x.sentiment) + "/" + iTxt(x.impact) + '</td><td>' + esc((x.title || "").slice(0, 40)) + (x.note ? '<div style="font-size:11px;color:#8a94a6;margin-top:3px;line-height:1.5;">' + esc(x.note) + "</div>" : "") + "</td></tr>";
-    });
-    h += "</tbody></table>";
-  });
+  /* ★ 2026-10-11：筛选栏 + 分页栏（共用模块 news_filter_view.js） */
+  var NFV = window.NewsFilterView; if (NFV) NFV.injectStyles();
+  h += '<div class="aasec" style="margin-top:10px;">🗞 消息明细（' + d.count + " 条）</div>";
+  if (NFV) h += NFV.filterBar(true);
+  h += '<div id="newsDetailWrap">';
+  h += NFV ? NFV.itemsTable(d.items, true) + NFV.paginationBar(d.pagination, d.count, true) : '<div class="empty">暂无消息面</div>';
+  h += "</div>";
   openToolM(title, h);
   /* ★ N376：自动抓取 + 🎯 参考选股连榜由**共用视图**补进弹窗（桌面/手机唯一实现）；异步补，台账读不到不拖住上面已渲染的明细。`board: d` = 把已经取到的那一份递交进去（不重复打 /api/ai/news-board）。 */
   if (window.NewsFeedView) window.NewsFeedView.attach("toolBody", { mobile: true, board: d });

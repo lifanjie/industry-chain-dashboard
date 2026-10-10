@@ -1277,22 +1277,13 @@ async function renderNewsModal() {
   h += adjBlock("偏多观察", up, "up");
   h += adjBlock("偏空观察", down, "down");
   h += adjBlock("观察/多空并存", watch, "flat");
-  h += '<div class="aasec">🗞 消息明细（共 ' + d.items.length + " 条）</div>";
-  const byDate = {};
-  d.items.forEach(x => { (byDate[x.date] = byDate[x.date] || []).push(x); });
-  const dates = Object.keys(byDate).sort().reverse();
-  if (!dates.length) h += '<div class="fempty">暂无消息面（AI 写入后自动出现在这里）</div>';
-  dates.forEach(dt => {
-    h += '<div class="aasec" style="font-size:12px">' + dt + "（" + byDate[dt].length + " 条）</div>";
-    h += '<table class="postbl longtxt"><thead><tr><th>股票</th><th>类型</th><th>方向</th><th>标题</th></tr></thead><tbody>';
-    byDate[dt].forEach(x => {
-      h += '<tr data-act="@seq" data-arg="[[&quot;closeModal&quot;,[]],[&quot;openChart&quot;,[&quot;' + esc(String(x.code || "")) + '&quot;]]]" style="cursor:pointer"><td>' + nm(x) + "</td>"
-        + '<td class="flat">' + esc(kTxt(x.kind)) + "</td>"
-        + '<td class="' + sCls(x.sentiment) + '">' + sTxt(x.sentiment) + "/" + iTxt(x.impact) + "</td>"
-        + '<td>' + esc(x.title || "") + (x.note ? '<div style="font-size:11px;color:#8a94a6;margin-top:3px;line-height:1.5;">' + esc(x.note) + "</div>" : "") + "</td></tr>";
-    });
-    h += "</tbody></table>";
-  });
+  /* ★ 2026-10-11：筛选栏 + 分页栏（共用模块 news_filter_view.js） */
+  var NFV = window.NewsFilterView; if (NFV) NFV.injectStyles();
+  h += '<div class="aasec">🗞 消息明细（共 ' + d.count + " 条）</div>";
+  if (NFV) h += NFV.filterBar(false);
+  h += '<div id="newsDetailWrap">';
+  h += NFV ? NFV.itemsTable(d.items, false) + NFV.paginationBar(d.pagination, d.count, false) : '<div class="fempty">暂无消息面</div>';
+  h += "</div>";
   h += '<div class="hwarn">⚠ 消息面是 <b>E0</b>（没进过本项目回测）：这里<b>只并列展示、不进分、不改榜</b>。它能不能当因子，要等逐日存档攒够 60 个交易日后走「先测量、再上线」。</div>';
   box.innerHTML = h;
   /* 自动抓取 + 🎯 参考选股连榜两块由**共用视图**补进来（`news_feed_view.js` 是桌面/手机的唯一实现）——

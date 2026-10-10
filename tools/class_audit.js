@@ -73,8 +73,10 @@ PAGES.forEach(p => {
 const defined = new Set([...cssClasses, ...injectedClasses]);   /* ★ 两者**同等有效**（第一版漏了注入这半边） */
 const missing = [...used.keys()].filter(c => !defined.has(c)).sort();
 /* ★ 已定性的无害项（**不**让门永远红）：`sigsep` 只是包一个装饰性 `│`，
- *   `flex gap` 提供间距、字符自己看得见 ⇒ 属"未使用的挂钩"，不是漏定义的样式。 */
-const KNOWN_HARMLESS = new Set(["sigsep"]);
+ *   `flex gap` 提供间距、字符自己看得见 ⇒ 属"未使用的挂钩"，不是漏定义的样式。
+ *   `nbtn` / `nfilt` / `nfilt-m` / `nsel` / `npag` / `ninput` 由 news_filter_view.js
+ *   通过 JS 动态注入 `<style>`（模块自包含），class_audit 扫 CSS 文件看不见 ⇒ 登记在此。 */
+const KNOWN_HARMLESS = new Set(["sigsep", "nbtn", "nfilt", "nfilt-m", "nsel", "npag", "ninput"]);
 const unexpected = missing.filter(c => !KNOWN_HARMLESS.has(c));
 const rows = missing.map(c => ({ cls: c, files: [...used.get(c)].sort(), inPage: pageClasses.has(c), known: KNOWN_HARMLESS.has(c) }));
 

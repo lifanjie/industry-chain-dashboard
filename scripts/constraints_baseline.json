@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-10T16:40:22",
-  "reason": "新增消息面板筛选分页测试 test_news_board_query.js",
+  "updatedAt": "2026-10-10T17:30:49",
+  "reason": "消息面筛选分页：sw.js CACHE v147→v148 + 新增 news_filter_view.js",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,9 +9,9 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v147",
-    "digest": "1f47a161c77d",
-    "count": 50,
+    "cache": "dsh-shell-v148",
+    "digest": "6d46e79feb70",
+    "count": 51,
     "unresolved": [
       "m"
     ],
@@ -26,20 +26,21 @@
       "us_data.js"
     ],
     "files": {
-      "mobile.html": "bbfeb0cf4342",
-      "storage_dashboard.html": "35179bf7a223",
+      "mobile.html": "193cbfdc81ec",
+      "storage_dashboard.html": "57e38a486b2f",
       "dashboard.css": "051e5da605e7",
       "mobile.css": "aa771f8a5cab",
       "auth.css": "fe9f99f81ffb",
       "ui_core.js": "3d91799c7a29",
       "news_feed_view.js": "2dbeb1e52f6b",
+      "news_filter_view.js": "1b0579ae3cf8",
       "sectors_view.js": "4ab82a341717",
       "picks_side_view.js": "7d43ce54ae2d",
       "picks_intra_view.js": "84a1b1f65530",
       "auth_app.js": "7d637fa1ec6d",
-      "mobile_app.js": "474cd25e2eca",
+      "mobile_app.js": "a494b393bbc0",
       "mobile_boot.js": "ccbac203999e",
-      "dashboard_app.js": "d27de16aed6c",
+      "dashboard_app.js": "3d942c7d2c39",
       "push_view.js": "36496d870034",
       "dashboard_boot.js": "664f4de7a9b9",
       "event_delegate.js": "f4424ad95adf",
@@ -224,6 +225,7 @@
       "page_probe.js": 0,
       "test_ai.js": 101,
       "test_ai_signals.js": 35,
+      "test_ai_vol_weight.js": 15,
       "test_alerts_side.js": 66,
       "test_api_routes.js": 5,
       "test_archive_park.js": 60,
