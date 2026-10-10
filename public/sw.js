@@ -202,19 +202,20 @@ const DATA_FILES = [
   "cyq_data.js", "cyq_trend.js", "cyq_hist.js"
 ];
 
+/* ★ 2026-10-11：install 时清空所有旧缓存 + 立即激活（SW 缓存已禁用） */
 self.addEventListener("install", e => {
   e.waitUntil(
-    caches.open(CACHE)
-      .then(c => c.addAll(SHELL))
+    caches.keys()
+      .then(keys => Promise.all(keys.map(k => caches.delete(k))))
       .then(() => self.skipWaiting())
-      .catch(() => {})   // 个别文件失败不阻塞安装
+      .catch(() => self.skipWaiting())
   );
 });
 
 self.addEventListener("activate", e => {
   e.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -229,41 +230,11 @@ function isDataFile(pathname) {
   const name = String(pathname || "").split("/").pop();
   return DATA_FILES.indexOf(name) >= 0;
 }
+/* ★ 2026-10-11：SW 缓存已禁用（用户要求去掉本地保护）。
+ * 所有 fetch 直接走网络，不再读写 Cache Storage。
+ * 保留 SW 仅为了 Web Push 通知功能。 */
 self.addEventListener("fetch", e => {
-  const req = e.request;
-  // 登录页与鉴权接口：始终走网络，不缓存
-  try {
-    const u0 = new URL(req.url);
-    if (u0.origin === self.location.origin && (u0.pathname === "/login" || u0.pathname === "/register" || u0.pathname === "/auth.html" || u0.pathname.indexOf("/api/auth/") === 0)) return;
-  } catch (err) {}
-  if (req.method !== "GET") return;
-  const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return;          // 外域（qt.gtimg/push2 等）不干预
-  if (url.pathname.startsWith("/api/")) return;             // API 不缓存
-
-  /* 每日数据文件：network-first */
-  if (isDataFile(url.pathname)) {
-    e.respondWith(
-      fetch(req).then(r => {
-        if (r && r.ok) { const clone = r.clone(); caches.open(CACHE).then(c => c.put(req, clone)).catch(() => {}); }
-        return r;
-      }).catch(() => caches.match(req))
-    );
-    return;
-  }
-
-  e.respondWith(
-    caches.match(req).then(hit => {
-      const net = fetch(req).then(r => {
-        if (r && r.ok) {
-          const clone = r.clone();
-          caches.open(CACHE).then(c => c.put(req, clone)).catch(() => {});
-        }
-        return r;
-      }).catch(() => hit);
-      return hit || net;
-    })
-  );
+  /* 全部透传给网络，不做任何缓存拦截 */
 });
 
 /* =============================================================================
