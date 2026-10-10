@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-10T06:20:05",
-  "reason": "清理 heatPit/PIT 死代码 升壳v147",
+  "updatedAt": "2026-10-10T16:40:22",
+  "reason": "新增消息面板筛选分页测试 test_news_board_query.js",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -131,6 +131,7 @@
       "node test/test_news_feed.js",
       "node test/test_news_agent.js",
       "node test/test_news_agent_night.js",
+      "node test/test_news_board_query.js",
       "node test/test_boot_timers.js",
       "node test/test_phase_windows.js",
       "node test/test_table_align.js",
@@ -142,7 +143,8 @@
       "node tools/pack_deploy.js --check",
       "node test/test_vol_unit.js",
       "node test/test_local_day.js",
-      "node scripts/lint.js"
+      "node scripts/lint.js",
+      "node tools/signal_reliability.js --selftest"
     ],
     "testAllCmds": [
       "node test/test_dashboard.js",
@@ -203,12 +205,14 @@
       "node test/test_news_feed.js",
       "node test/test_news_agent.js",
       "node test/test_news_agent_night.js",
+      "node test/test_news_board_query.js",
       "node test/test_boot_timers.js",
       "node test/test_phase_windows.js",
       "node test/test_table_align.js",
       "node test/test_push_news.js",
       "node test/test_vol_unit.js",
-      "node test/test_local_day.js"
+      "node test/test_local_day.js",
+      "node tools/signal_reliability.js --selftest"
     ],
     "lintRules": 6,
     "asserts": {
@@ -219,7 +223,7 @@
       "_page_errs.js": 0,
       "page_probe.js": 0,
       "test_ai.js": 101,
-      "test_ai_signals.js": 26,
+      "test_ai_signals.js": 35,
       "test_alerts_side.js": 66,
       "test_api_routes.js": 5,
       "test_archive_park.js": 60,
@@ -261,6 +265,7 @@
       "test_loop_safety.js": 82,
       "test_news_agent.js": 65,
       "test_news_agent_night.js": 35,
+      "test_news_board_query.js": 3,
       "test_news_feed.js": 123,
       "test_phase_windows.js": 101,
       "test_picks.js": 804,

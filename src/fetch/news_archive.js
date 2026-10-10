@@ -232,28 +232,28 @@ function inputLedger(dir) {
 }
 
 /* ---------- 看板「消息面」面板数据（E0 并列层，只读） ----------
- * 给 storage_dashboard.html / mobile.html 的「📰 消息面」弹窗用。
- * 返回：全部消息面（按日期倒序 + 代码升序）+ 最新交易日的 up/down/watch 调整名单 + 存档台账。
- * 与 newsPayload（ai_api.js）不同：那一份是给 AI 的原始清单；这一份给人类看板，
- * 附带机器算好的 adjustment 与「何时可回放」台账，且**同样不参与任何分数/名单**。 */
-function boardPayload(dir) {
-  const news = readNews(dir);
-  const items = (Array.isArray(news.items) ? news.items : []).slice();
-  items.sort((a, b) =>
+ * 给 storage_dashboard.html / mobile.html 的「📰 消息面」弹窗用；附 adjustment + 「何时可回放」台账。
+ * opts（缺省=返全量，向后兼容）：kind/sentiment/impact（str|str[]）、code、q（模糊）、dateFrom/dateTo、page/pageSize（50/200）。
+ * 筛选/分页实现已拆到 news_board_query.js（避免本文件撞长度棘轮）。 */
+const NBQ = require("./news_board_query.js");
+function boardPayload(dir, opts) {
+  const o = opts || {}, news = readNews(dir);
+  const all = (Array.isArray(news.items) ? news.items : []).slice().sort((a, b) =>
     String(b.date || "").localeCompare(String(a.date || "")) ||
     String(a.code || "").localeCompare(String(b.code || "")));
-  const dates = Array.from(new Set(items.map(x => ymd(x.date)).filter(Boolean))).sort();
+  const f = NBQ.parseFilter(o);
+  const filtered = NBQ.applyFilter(all, f);
+  const pg = NBQ.paginate(filtered, o);
+  const dates = Array.from(new Set(filtered.map(x => ymd(x.date)).filter(Boolean))).sort();
   const latest = dates[dates.length - 1] || null;
-  const latestItems = latest ? items.filter(x => ymd(x.date) === latest) : [];
-  return {
-    count: items.length,
-    updatedAt: news.updatedAt || null,
-    latestDate: latest,
-    archive: inputLedger(dir).archive,
-    items: items.map(slimItem),
+  const latestItems = latest ? filtered.filter(x => ymd(x.date) === latest) : [];
+  const out = { count: filtered.length, updatedAt: news.updatedAt || null, latestDate: latest,
+    archive: inputLedger(dir).archive, items: pg.items.map(slimItem),
     adjustment: adjustmentOf(latestItems),
-    discipline: "消息面 E0：并列展示，不进记分卡、不改分、不改榜。"
-  };
+    discipline: "消息面 E0：并列展示，不进记分卡、不改分、不改榜。" };
+  if (pg.pagination) out.pagination = pg.pagination;
+  const af = NBQ.activeOf(f); if (af) out.filter = af;
+  return out;
 }
 
 module.exports = { build, save, load, has, coverage, refresh, guard, inputLedger,

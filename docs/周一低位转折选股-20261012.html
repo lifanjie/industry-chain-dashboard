@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>周一低位转折选股（2026-10-12）+ 大盘前瞻</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"PingFang SC","Microsoft YaHei",-apple-system,sans-serif;background:#f5f6f8;color:#1a1d23;line-height:1.7;padding:24px 16px 60px}
+  .wrap{max-width:1100px;margin:0 auto}
+  .hd{background:linear-gradient(135deg,#1e3a5f 0%,#2c5282 100%);color:#fff;border-radius:12px;padding:28px 32px;margin-bottom:20px}
+  .hd h1{font-size:25px;font-weight:700}
+  .hd .sub{opacity:.88;font-size:13.5px;margin-top:8px}
+  .hd .stamp{display:inline-block;margin-top:12px;background:rgba(255,255,255,.16);border-radius:6px;padding:5px 12px;font-size:12px}
+  h2{font-size:19px;margin:32px 0 14px;padding-left:11px;border-left:4px solid #2c5282}
+  h3{font-size:15px;margin:18px 0 10px;color:#2c5282}
+  .card{background:#fff;border-radius:10px;padding:20px 22px;margin-bottom:16px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .tldr{background:#fff;border-left:5px solid #c53030;border-radius:10px;padding:22px 24px;margin-bottom:22px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .tldr .lead{font-size:17px;font-weight:700;margin-bottom:12px}
+  .tldr p{margin-bottom:9px;font-size:14.5px}
+  .new{background:#f0fff4;border:2px solid #2f855a;border-radius:10px;padding:20px 24px;margin-bottom:22px}
+  .new .tag{display:inline-block;background:#2f855a;color:#fff;font-size:11.5px;font-weight:700;padding:3px 12px;border-radius:20px;margin-bottom:10px}
+  .new h3{color:#22543d;margin-top:0;font-size:17px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:14px;margin-bottom:16px}
+  .kpi{background:#fff;border-radius:10px;padding:16px 18px;box-shadow:0 1px 4px rgba(0,0,0,.06);border-top:3px solid #2c5282}
+  .kpi .lb{font-size:12px;color:#718096;margin-bottom:6px}
+  .kpi .vl{font-size:21px;font-weight:700}
+  .kpi .nt{font-size:11.5px;color:#a0aec0;margin-top:5px}
+  .up{color:#c53030}.down{color:#2f855a}.flat{color:#718096}
+  table{width:100%;border-collapse:collapse;font-size:12.5px;margin:10px 0}
+  th,td{padding:7px 9px;border-bottom:1px solid #edf2f7;text-align:left}
+  th{background:#f7fafc;color:#4a5568;font-weight:600;font-size:12px;white-space:nowrap}
+  tbody tr:hover{background:#fafbfc}
+  .tw{overflow-x:auto}
+  .tag{display:inline-block;padding:2px 7px;border-radius:4px;font-size:11px;font-weight:600;white-space:nowrap}
+  .tag-hi{background:#fed7d7;color:#9b2c2c}.tag-md{background:#feebc8;color:#975a16}.tag-lo{background:#c6f6d5;color:#22543d}.tag-gr{background:#e2e8f0;color:#4a5568}
+  .src{font-size:11.5px;color:#a0aec0;margin-top:8px;line-height:1.65}
+  .warn{background:#fffaf0;border-left:4px solid #d69e2e;border-radius:8px;padding:14px 18px;margin:14px 0;font-size:13.5px}
+  .risk{background:#fff5f5;border-left:4px solid #c53030;border-radius:8px;padding:14px 18px;margin:14px 0;font-size:13.5px}
+  .ok{background:#f0fff4;border-left:4px solid #2f855a;border-radius:8px;padding:14px 18px;margin:14px 0;font-size:13.5px}
+  .info{background:#ebf8ff;border-left:4px solid #3182ce;border-radius:8px;padding:14px 18px;margin:14px 0;font-size:13.5px}
+  .foot{margin-top:34px;padding:18px 22px;background:#edf2f7;border-radius:9px;font-size:12px;color:#4a5568;line-height:1.85}
+  ol,ul{padding-left:22px;margin:9px 0;font-size:14px}
+  li{margin-bottom:7px}
+  .code{font-family:Consolas,Monaco,monospace;font-size:12px;color:#2c5282}
+  .px{font-family:Consolas,Monaco,monospace;font-weight:700}
+  .no{color:#c53030;font-weight:700}
+  .yes{color:#2f855a;font-weight:700}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="hd">
+    <h1>周一低位转折选股 + 大盘前瞻</h1>
+    <div class="sub">2026-10-12（周一）· 数据基准日 2026-10-09（周五收盘）· 清单对下一个交易日开盘有效</div>
+    <div class="stamp">lsTurn 80 只 → 过筛 39 只 → 有共振 14 只 → 最终 3 只 · 闸门：缩量禁开</div>
+  </div>
+
+  <!-- ===== 新证据 ===== -->
+  <div class="new">
+    <span class="tag">重要更新：看板新增了信号自身的业绩验证</span>
+    <h3>低位转折（lsTurn）的台账编号 L37 已给出实测结论：净超额为正，但「未过」预注册判据</h3>
+    <p>口径（<code>_rsp_study.js</code> · 次日开盘 · 冷却 10 日 · 池内超额 · 扣 0.30% · 5 日）：</p>
+    <div class="tw">
+    <table style="background:#fff;border-radius:8px;overflow:hidden">
+      <thead><tr><th>面板</th><th>净超额</th><th>中位数</th><th>胜率</th><th>非重叠 t</th><th>窗口</th><th>触发次数 / 事件天</th></tr></thead>
+      <tbody>
+        <tr><td>生产 499 天</td><td class="up">+0.16%</td><td>−0.65%</td><td>44.2%</td><td>2.0</td><td>93</td><td>7662 / 465</td></tr>
+        <tr><td><b>冻结 859 天</b>（判据用）</td><td class="up">+0.11%</td><td>−0.40%</td><td>46.1%</td><td><b class="no">1.3</b></td><td>162</td><td>12447 / 807</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p style="margin-top:10px">冻结分档：中性 <b>−0.26%</b> / 放量 <b class="up">+0.97%</b> / 缩量 <b class="up">+0.19%</b> ⇒ 放量与缩量两档为正。</p>
+    <p><b>★ 判据逐条对：</b>留出净 +0.11% &gt;0 <span class="yes">✓</span> · 非重叠 t 1.3 &lt; 2 <span class="no">✗</span> · ≥2 状态同号 <span class="yes">✓</span> ⇒ <b class="no">未过</b>（只差 t 一项）。</p>
+    <div class="warn" style="margin-bottom:0">
+      <b>这条证据比上一轮更完整、也更乐观一点，但结论仍是「不作买入信号」。</b>关键在于：<b>冻结面板里放量 +0.97% 是最强正档，缩量 +0.19% 也是正</b> —— 这意味着<b>当前所处的「缩量」状态本身并不是左侧最差的环境</b>（中性才是，−0.26%）。<b>但闸门规则仍判禁开</b>，规则只认「放量」，所以动作不变。这条线索可以在下次重估闸门时用上。
+    </div>
+  </div>
+
+  <!-- ===== 结论 ===== -->
+  <div class="tldr">
+    <div class="lead">回答你的问题：闸门仍禁开，但若要参与，我筛出 3 只相对最干净的</div>
+    <p><b>① 闸门状态未变。</b><code>stateGates.left</code> = <code>{state:"缩量", allow:false}</code>，t−1 读数。<b>「清单照常生成，但周一开盘不该动手」——这是看板自己的规则，不是我加的。</b></p>
+    <p><b>② 但 L37 新证据给了一个重要的松动信号：</b>冻结面板里<b>缩量档 +0.19% 是正的、中性档 −0.26% 才是负的</b>。换句话说，<b>「缩量禁开」这条规则对左侧可能设得过严</b>（它按「放量最强」设计，但长样本显示缩量也不差）。<b>这是可以提重估的具体依据</b>，不是现在改规则的依据。</p>
+    <p><b>③ 筛选结果：</b>80 只 → 过筛 39 只（门槛+质量+流动性）→ 有买入类信号共振 <b>14 只</b>（其中双共振 2 只）→ <b>结合执行可行性收敛到 3 只</b>。详见第三节。</p>
+    <p><b>④ 大盘判断：</b>美股三大指数集体上涨（道指 +0.83%）、A50 期指夜盘微跌 0.17%、人民币创四年新高 ⇒ <b>外盘偏暖但 A 股自身动能有限，「高开→冲高回落」仍是基准情景</b>。</p>
+  </div>
+
+  <!-- ===== KPI ===== -->
+  <div class="grid">
+    <div class="kpi" style="border-top-color:#c53030">
+      <div class="lb">低位转折信号（10/9）</div>
+      <div class="vl">80 只</div>
+      <div class="nt">过筛后 39 只</div>
+    </div>
+    <div class="kpi" style="border-top-color:#2f855a">
+      <div class="lb">买入类信号有共振</div>
+      <div class="vl">14 只</div>
+      <div class="nt">其中双共振 2 只</div>
+    </div>
+    <div class="kpi" style="border-top-color:#718096">
+      <div class="lb">过热 / 资金背离</div>
+      <div class="vl" style="font-size:19px">0 / 0</div>
+      <div class="nt">名单质量比 qsUp 干净得多</div>
+    </div>
+    <div class="kpi" style="border-top-color:#c53030">
+      <div class="lb">闸门状态</div>
+      <div class="vl down" style="font-size:19px">缩量 · 禁开</div>
+      <div class="nt">缩量档实测 +0.19%（正）</div>
+    </div>
+  </div>
+
+  <!-- ===== 一、大盘 ===== -->
+  <h2>一、周一大盘：外盘偏暖，但 A 股自身动能有限</h2>
+
+  <div class="card">
+    <h3>1.1 外盘（周五 10/9 收盘，北京时间 10/10 凌晨）</h3>
+    <table>
+      <thead><tr><th>标的</th><th>收盘</th><th>涨跌幅</th><th>备注</th></tr></thead>
+      <tbody>
+        <tr><td>道琼斯工业</td><td>51654.95</td><td class="up">+0.83%</td><td>领涨</td></tr>
+        <tr><td>标普 500</td><td>7811.54</td><td class="up">+0.59%</td><td>52 周新高附近（7844.52）</td></tr>
+        <tr><td>纳斯达克</td><td>27366.17</td><td class="up">+0.64%</td><td>52 周高 27722.75</td></tr>
+        <tr><td>纳斯达克 100</td><td>30883.15</td><td class="up">+0.51%</td><td>—</td></tr>
+        <tr><td><b>VIX</b></td><td>14.84</td><td class="down"><b>−3.70%</b></td><td><b>波动率回落，短期风险偏好改善</b></td></tr>
+        <tr><td>COMEX 黄金</td><td>4220.30 美元/盎司</td><td class="up">+1.52%</td><td>突破 4200，周涨 1.39%</td></tr>
+        <tr><td>COMEX白银</td><td>61.11 美元/盎司</td><td class="up">+2.84%</td><td>周涨 1.15%</td></tr>
+        <tr><td>COMEX 铜</td><td>6.711 美元/磅</td><td class="up">+2.17%</td><td>智利 Centinela 矿首次罢工</td></tr>
+        <tr><td>WTI 原油</td><td>91.66 美元/桶</td><td class="up">+0.19%</td><td>墨西哥湾 71.51% 产量因飓风停产</td></tr>
+        <tr><td>布伦特原油</td><td>104.59 美元/桶</td><td class="up">+0.30%</td><td>周涨 2.24%</td></tr>
+        <tr><td><b>富时 A50 期指（夜盘）</b></td><td><b>13729 点</b></td><td class="down"><b>−0.17%</b></td><td><b>高开动能有限</b></td></tr>
+        <tr><td>在岸人民币</td><td>6.6921</td><td class="up">+93 基点</td><td><b>创 2022-06-29 以来新高</b></td></tr>
+      </tbody>
+    </table>
+    <div class="src">数据来源：westock-data / NeoData 行情接口（美东 2026-10-09 收盘）、财联社与东方财富（A50 期指 CN00Y，2026-10-10 05:20）、万得/华尔街见闻/中新经纬（商品与外汇）。A50 期指另有「13910 / +0.14%」的报价口径（不同合约），主流夜盘收盘口径为 13729 / −0.17%。</div>
+
+    <div class="ok">
+      <b>外盘对 A 股的三重传导（周一开盘可见）</b><br>
+      ① <b>风险偏好改善</b>：VIX 从 15.41 回落到 <b>14.84（−3.70%）</b>，三大指数集体收涨。这是最直接的正面输入。<br>
+      ② <b>人民币创四年新高</b>（6.6921）⇒ 外资流入环境改善，理论上利于北向——但周五北向已净买入 127.27 亿创近三月新高，<b>周一该动能能否延续是关键观察点</b>。<br>
+      ③ <b>但 A50 夜盘 −0.17%</b> ⇒ <b>A 股自身定价的主导变量仍是内资</b>，外盘利好只是「零定价的增量」，不构成趋势反转理由。
+    </div>
+
+    <h3>1.2 周末新增的两个变量</h3>
+    <div class="info">
+      <b>① 中欧贸易投资磋商联合声明（偏正面）</b>：就<b>混动汽车贸易达成谅解</b>，欧方愿为<b>稀土永磁体出口审批提供便利</b>，并推进电动汽车反补贴案价格承诺程序；医疗器械方面欧方欢迎扩大进口。<br>
+      <b>传导</b>：稀土永磁出口便利 ⇒ 利好<b>稀土/永磁、出口链</b>；混动汽车贸易缓和 ⇒ 汽车出口链边际改善。<b>但这是协议与承诺，不是当日成交，力度需观察。</b><br><br>
+      <b>② 津巴布韦重申锂精矿出口禁令不延期 + 智利铜矿罢工（供给端收紧）</b>：津巴布韦是全球第4 大锂生产国（2025 年约占全球 9.7%），禁令 2027 年 1 月实施；智利 Centinela 铜矿 10/7 首次罢工，工会警告约两周内可能减产。<br>
+      <b>传导</b>：<b>铜价已应声 +2.17%</b>（外盘最强品种之一）⇒ 周一有色/铜相关偏强；锂出口受限 ⇒ 利好国内锂盐价格但<b>对下游电池成本端偏负面</b>（注意分化）。
+    </div>
+
+    <h3>1.3 结论：基准情景仍是「高开 → 冲高回落」</h3>
+    <table>
+      <thead><tr><th>情景</th><th>概率</th><th>触发条件</th><th>沪指区间</th></tr></thead>
+      <tbody>
+        <tr><td><b>基准：冲高回落</b></td><td><span class="tag tag-hi">50%</span></td><td>外盘暖但内资延续流出（连续 3 日净流出）</td><td>3800–3835，小涨或平盘</td></tr>
+        <tr><td>偏强：放量上攻</td><td><span class="tag tag-md">25%</span></td><td>北向续增 + 成交维持 1.9 万亿以上</td><td>破3830，收涨超 0.8%</td></tr>
+        <tr><td>偏弱：高开低走</td><td><span class="tag tag-md">25%</span></td><td>内资续大幅流出 / 美债收益率重新上冲</td><td>跌破 3800</td></tr>
+      </tbody>
+    </table>
+    <p><b>为什么不是单边看多：</b>周五 A 股的表面数据很好（3296 只上涨、成交 1.92 万亿放量 2184 亿），但看板池内<b>站上 MA20 仅 36.3%</b>、<b>20 日涨跌中位数 −4.0%</b>、主力资金<b>连续 3 日净流出</b>。这是超跌反弹而非趋势修复。外盘的三重利好<b>改变不了内资的结构性流出</b>。</p>
+  </div>
+
+  <!-- ===== 二、闸门 ===== -->
+  <h2>二、闸门：仍禁开，但新证据支持「重估」</h2>
+
+  <div class="card">
+    <table>
+      <thead><tr><th>面板</th><th>中性</th><th>放量</th><th>缩量 ← 当前</th></tr></thead>
+      <tbody>
+        <tr><td>生产 499 天</td><td class="down">−0.31%</td><td class="up">+0.95%</td><td class="up">+0.22%</td></tr>
+        <tr><td><b>冻结 859 天</b></td><td class="down">−0.26%</td><td class="up"><b>+0.97%</b></td><td class="up"><b>+0.19%</b>（非重叠 t 2.0）</td></tr>
+      </tbody>
+    </table>
+    <div class="risk">
+      <b>规则与数据的张力</b>：闸门规则是「<b>只在放量档可用</b>」，当前缩量 ⇒ 禁开。但两个面板都显示<b>缩量档是正的</b>（+0.22% / +0.19%），而<b>真正为负的是「中性」档</b>。<br><br>
+      这意味着 <b>「缩量禁开」这条规则可能是按「放量最强」这一单面板结论设计的，长样本下它设得过严</b>。结合 L37（低位转折本身净超额为正、只差 t 一项），<b>左侧是当前四个方案里证据最友好的</b>。<br><br>
+      <b>但我不建议现在改规则</b>——理由有二：① 看板既定原则是「<b>披露冲突但不改动作</b>」，改动作要走预注册走查；② <b>缩量档 +0.19% 的绝对量级太小</b>（不足 0.2%），扣掉 0.30% 往返成本后所剩无几，中位数仍是负的（−0.31%~−0.40%）、胜率 46% 左右。<b>「统计上不是噪声」不等于「值得交易」。</b>
+    </div>
+  </div>
+
+  <!-- ===== 三、选股 ===== -->
+  <h2>三、低位转折选股：39 只过筛 → 3 只可看</h2>
+
+  <div class="card">
+    <h3>3.1 四层筛选链条</h3>
+    <table>
+      <thead><tr><th>层级</th><th>条件</th><th>剩余</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>①原始信号</td><td>lsTurn（收盘&lt;MA60 + 61日区间位≤35% + 当日≥2% + 量比≥1.3）</td><td><b>80 只</b></td><td>含 26 只硬出局（质量D 22 + 科创板 4）</td></tr>
+        <tr><td>② 过门槛 + 质量 + 流动性</td><td>gatesPass ∧ 质量A/B ∧ 成交额≥2亿</td><td><b>39 只</b></td><td>与 <code>counts.turnSelect=43</code>口径一致</td></tr>
+        <tr><td>③ 有买入类信号共振</td><td>volBreak / qMom / flowIn 至少一项</td><td><b>14 只</b></td><td>其中双共振 <b>2 只</b>（volBreak+qMom）</td></tr>
+        <tr><td>④ 结合执行可行性收敛</td><td>避开已涨停（违背左侧执行前提）与高获利盘</td><td><b>3 只</b></td><td>见下表</td></tr>
+      </tbody>
+    </table>
+    <div class="ok">
+      <b>名单质量说明（对比量价齐升）</b>：这 39 只里 <b>overheated = 0</b>、<b>crowdAdj&lt;1 = 0</b>（没有一只获利盘&gt;90%）、<b>命中资金背离 = 0</b>。<b>左侧名单的筹码质量明显优于 qsUp</b>——本轮实测 qsUp 共 <b>94 只</b>、w 中位 <b>70.1%</b>、过热 <b>17 只（18.1%）</b>；而左侧名单 w 中位仅 <b>16.5%</b>。这是低位属性的天然优势。
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>3.2 最终 3 只（相对最干净）</h3>
+    <div class="tw">
+    <table>
+      <thead><tr>
+        <th>代码</th><th>名称</th><th>产业链</th><th>记分卡</th><th>质量</th><th>成交额</th><th>当日</th><th>20日</th>
+        <th>区间位</th><th>距MA60</th><th>量比</th><th>w</th><th>k90</th><th>共振信号</th><th>风险标注</th>
+      </tr></thead>
+      <tbody>
+        <tr>
+          <td class="code">300768</td><td><b>迪普科技</b></td><td>安全产品/服务</td><td class="up"><b>48.8</b></td><td>A</td><td>2.08亿</td><td class="up">+5.33%</td><td class="up">+2.6%</td>
+          <td>31%</td><td>−1.5%</td><td>2.05</td><td>42.7</td><td class="yes">11.6</td>
+          <td><span class="tag tag-lo">qMom</span></td><td>当日已冲高5.33%，追高风险</td>
+        </tr>
+        <tr>
+          <td class="code">600129</td><td><b>太极集团</b></td><td>中药</td><td class="up">45.6</td><td>B</td><td>2.56亿</td><td class="up">+4.10%</td><td class="up">+1.1%</td>
+          <td class="yes"><b>16%</b></td><td>−6.7%</td><td>2.32</td><td class="yes">32.8</td><td class="yes">12.2</td>
+          <td><span class="tag tag-lo">qMom</span></td><td>位置最深、质量B、非过热</td>
+        </tr>
+        <tr>
+          <td class="code">002027</td><td><b>分众传媒</b></td><td>广告/营销/媒体</td><td class="up">44.9</td><td>A</td><td class="yes">12.36亿</td><td class="up">+3.59%</td><td class="up">+2.9%</td>
+          <td>28%</td><td>−0.8%</td><td>2.15</td><td>36.6</td><td>22.2</td>
+          <td><span class="tag tag-lo">qMom</span></td><td>流动性最好；但属周五强势传媒板块</td>
+        </tr>
+      </tbody>
+    </table>
+    </div>
+    <div class="src">
+      数据来源：本地看板 <code>data/ai_bundle.json</code>（<code>dataAsOf</code> 2026-10-09，<code>mode</code> live，本次于 2026-10-10 21:30 重新导出）→ <code>signals.markers.lsTurn</code>（80 只）逐只筛出，字段与 <code>bulk.rows</code> 交叉核对。
+      「共振信号」= 该股当日同时命中的买入类信号；区间位/距MA60/量比 取自 lsTurn 标记本身；记分卡满分 53。
+      <br><b>⚠ 数据版本提示</b>：看板产物在今日 21:30 重新导出后，<b>榜单 streak 值已重算</b>（例：山东高速 streak 由早前读到的 4 变为 1），<code>qsUp</code> 数量也由 112 变为 <b>94</b>。本文一律以<b>本次最新产物</b>为准，若你此前的报告里看到不同数字，属版本差异而非矛盾。
+    </div>
+
+    <div class="warn">
+      <b>为什么不选双共振的另外两只？</b><br>
+      <b>① <code>002979</code> 雷赛智能</b>（volBreak+qMom，k90仅 10.2% 筹码最干净）：<b>周五已涨停 +9.99%</b>。左侧 tip 明确写「<b>等信号收盘再买会贵约 11%</b>」——涨停后开盘只会更高，<b>违背左侧的执行前提</b>。<br>
+      <b>② <code>600350</code> 山东高速</b>（volBreak+qMom，记分卡 47.6 最高）：<b>w = 82%</b>，获利盘高度拥挤（左侧 39 只里 w 中位仅 16.5%，它是极端值）。它同时是周五短线榜 #8，但本轮数据包里 <b>streak = 1</b>。<b>筹码结构是它的硬伤</b>——拥挤筹码在回撤时弹性最大，而 L37 冻结分档显示缩量档只有 +0.19%。<br>
+      <b>→ 这两只被排除的理由是「执行层面不成立」，不是「标的不好」。</b>若采用不同的执行假设（例如允许追高），名单会变。
+    </div>
+
+    <div class="risk">
+      <b>这 3 只的共同问题：都已在周五冲高。</b>当日涨幅 +5.33% / +4.10% / +3.59%，<b>而 L37 的入场上是「次日开盘」</b>——这意味着周一开盘买入价会比周五收盘更高。<b>结合左侧「成交 88.9%、挂不到的高开票反而涨更多」的历史，执行风险大于选股收益的不确定性。</b>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>3.3 如果放宽条件，还可选到这三类（但都不建议）</h3>
+    <div class="tw">
+    <table>
+      <thead><tr><th>类型</th><th>代表</th><th>数据</th><th>为什么不建议</th></tr></thead>
+      <tbody>
+        <tr><td>flowIn 资金流入型</td><td>璞泰来 <code>603659</code>、恩捷股份 <code>002812</code></td><td>恩捷量比 <b>3.67</b>（最高）、额 22.02 亿；璞泰来 w仅 <b>16.6</b></td><td>两者 20 日仍为负（−1.7% / −5.1%），趋势未修复；<b>资金流因子本身已被台账 L24 否决</b>（≈短期反转代理）</td></tr>
+        <tr><td>深位型</td><td>思源电气 <code>002028</code>、宁德时代 <code>300750</code></td><td>距 MA60 <b>−20.4%</b> / −16.9%，区间位 5% / 9%</td><td>跌太深、无共振信号、记分卡仅 23.0 / 27.5；<b>「跌得多」不是买入理由</b></td></tr>
+        <tr><td>⚠ 剔除：资金流出</td><td>吉比特 <code>603444</code>、神州泰岳 <code>300002</code>、巨化股份 <code>600160</code></td><td>全部命中 <code>flowOut</code>；巨化 20 日 <b>−13.8%</b>、距 MA60 −14.0%</td><td><b>在低位但资金还在走</b>——位置是静态的，资金流是动态的，后者权重更高</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </div>
+
+  <!-- ===== 四、执行 ===== -->
+  <h2>四、如果周一真要执行，三条硬纪律</h2>
+
+  <div class="card">
+    <ol>
+      <li><b>开盘前挂限价单，不要等信号收盘。</b>左侧 tip 原文：实测转折日开盘价只比前收盘高 0.37%，<b>等信号收盘再买会贵约 11%</b>。而 L37 的回测口径本身就是「次日开盘成交」——<b>晚买一天，验证基准就变了</b>。</li>
+      <li><b>注意成交率这件事。</b>看板 disclaimer 明确：按「预挂限价 = 今收」下单<b>只成交 88.9%</b>，而<b>挂不到的高开票 5 日 +8.32%、成交组仅 +1.23%</b>。这意味着<b>如果你坚持挂单，实际可能长期处于「成交组」这个收益更差的一侧</b>。这是左侧最真实的一处成本，务必知情。</li>
+      <li><b>止损按约 −8% 严格执行。</b>L37 的中位数是<b>负的</b>（−0.40%~−0.65%），胜率 46% 左右——<b>均值靠少数大赢家撑，尾部亏损靠止损而非扛单</b>。左侧是左侧交易，尾部风险天然更大。</li>
+    </ol>
+    <div class="info">
+      <b>仓位提示：</b>看板新增了 <code>volWeight</code>（21日逆波动率）与 <code>crowdAdj</code>（拥挤乘数，获利盘&gt;90% → 0.7）两个字段，用于<b>跨方案风险预算</b>。本文 3 只的 crowdAdj 均为 <b>1.0</b>（无拥挤惩罚），volWeight 分别为 51.45 / 51.91 / 73.90。<b>volWeight 越低波动越小</b>——太极集团 51.91 与迪普科技 51.45 接近，分众传媒 73.90 波动最高。<b>具体仓位需按你的资金规模与风险承受能力倒推，此处不构成仓位建议。</b>
+    </div>
+  </div>
+
+  <!--===== 五、周一观察 ===== -->
+  <h2>五、周一开盘重点观察（按重要性）</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>#</th><th>观察项</th><th>判读标准</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><b>主力资金是否转为净流入</b></td><td>结束连续 3 日净流出 ⇒ 偏强情景上调；续流出 ≥100 亿 ⇒ 偏弱上调</td></tr>
+        <tr><td>2</td><td><b>3 只候选是否高开过大</b></td><td>若开盘跳空 >3%，左侧执行前提失效（等收盘会贵 11%）⇒ 宁可放弃</td></tr>
+        <tr><td>3</td><td><b>北向是否延续</b></td><td>周五 +127.27 亿创近三月新高，人民币又创新高 ⇒ 续增则支撑指数</td></tr>
+        <tr><td>4</td><td><b>稀土/永磁、锂、铜链表现</b></td><td>中欧贸易联合声明 + 铜矿罢工的外盘映射；铜已 +2.17% ⇒ 周一有色偏强，注意锂的上下游分化</td></tr>
+        <tr><td>5</td><td><b>传媒板块是否延续</b></td><td>周五传媒 +5.28% 领涨、分众传媒属该链 ⇒ 若板块回落，候选 #3 承压</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!--===== 六、口径 ===== -->
+  <h2>六、数据口径与边界</h2>
+  <div class="foot">
+    <p><b>数据来源：</b>A 股与信号—本地看板 <code>data/ai_bundle.json</code>（<code>dataAsOf</code> 2026-10-09，<code>mode</code> live，全池 1034 只 × 36 列；<code>lsTurn</code> 80 只 / <code>bulk.rows</code> 交叉核对；台账 <code>factors.ledger</code> L37-L42）。美股与商品—westock-data / NeoData（美东 2026-10-09 收盘）。A50 期指—财联社 / 东方财富（CN00Y，2026-10-10 05:20）。外汇与商品—万得 / 华尔街见闻 / 中新经纬（2026-10-10）。周末消息—东方财富「每日财经十条（周末版）」、华尔街见闻早餐。</p>
+    <p><b>口径声明：</b>①<b>lsTurn 是「只作预告，不是买入信号」</b>——L37 已用 859 天长样本给出净超额 +0.11%，但非重叠 t 1.3 &lt; 2 ⇒ <b>未过预注册判据</b>；②闸门按 <b>t−1（前一交易日）</b>读数，当前为「缩量」⇒ <code>allow=false</code>；③所有回放按<b>次日开盘入场</b>、已扣 0.30% 往返成本；④<b>本文的「3 只」是相对优先级的排序，不是买入建议</b>——它们同样建立在「未过判据」的信号之上；⑤资金流数据来自数据商二次统计，非交易所一手披露。</p>
+    <p><b>诚实的边界：</b>①我<b>没有</b>重跑任何回测，全部引用看板既有产物（<code>_rsp_study.js</code> 口径产出）；②「3 只」是<b>四层筛选后的相对结果</b>，若闸门打开、且采用不同的共振定义（如要求 volBreak 双共振），名单会变（如雷赛智能会入选）；③<b>周一能否建仓，规则层面的答案是「否」</b>——本文给出 3 只是为了回答你的实际需求，但它们的存在不等于闸门已开；④A50 期指存在两个报价口径（13729/−0.17% 与 13910/+0.14%），本文以主流夜盘收盘口径为准。</p>
+    <p style="margin-top:14px;padding-top:12px;border-top:1px solid #cbd5e0"><b>免责声明：</b>以上内容基于公开数据和量化分析，仅供参考，不构成投资建议。市场有风险，投资需谨慎。任何投资决策应结合个人风险承受能力、资金状况和投资目标独立判断，必要时咨询持牌专业机构。过往表现不预示未来收益。</p>
+  </div>
+
+</div>
+</body>
+</html>

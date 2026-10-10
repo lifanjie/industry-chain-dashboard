@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>信号有效性提升方案 + DeepSeek Harness 提示词</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"PingFang SC","Microsoft YaHei",-apple-system,sans-serif;background:#f5f6f8;color:#1a1d23;line-height:1.7;padding:24px 16px 60px}
+  .wrap{max-width:1100px;margin:0 auto}
+  .hd{background:linear-gradient(135deg,#1e3a5f 0%,#2c5282 100%);color:#fff;border-radius:12px;padding:28px 32px;margin-bottom:20px}
+  .hd h1{font-size:25px;font-weight:700}
+  .hd .sub{opacity:.88;font-size:13.5px;margin-top:8px}
+  .hd .stamp{display:inline-block;margin-top:12px;background:rgba(255,255,255,.16);border-radius:6px;padding:5px 12px;font-size:12px}
+  h2{font-size:19px;margin:32px 0 14px;padding-left:11px;border-left:4px solid #2c5282}
+  h3{font-size:15px;margin:18px 0 10px;color:#2c5282}
+  .card{background:#fff;border-radius:10px;padding:20px 22px;margin-bottom:16px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .tldr{background:#fff;border-left:5px solid #c53030;border-radius:10px;padding:22px 24px;margin-bottom:22px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .tldr .lead{font-size:17px;font-weight:700;margin-bottom:12px}
+  .tldr p{margin-bottom:9px;font-size:14.5px}
+  .ok{background:#f0fff4;border:2px solid #2f855a;border-radius:10px;padding:20px 24px;margin-bottom:22px}
+  .ok .tagline{display:inline-block;background:#2f855a;color:#fff;font-size:12px;font-weight:700;padding:3px 12px;border-radius:20px;margin-bottom:11px}
+  .ok h3{color:#22543d;margin-top:0;font-size:18px}
+  table{width:100%;border-collapse:collapse;font-size:12.5px;margin:10px 0}
+  th,td{padding:7px 9px;border-bottom:1px solid #edf2f7;text-align:left}
+  th{background:#f7fafc;color:#4a5568;font-weight:600;font-size:12px;white-space:nowrap}
+  tbody tr:hover{background:#fafbfc}
+  .tw{overflow-x:auto}
+  .tag{display:inline-block;padding:2px 7px;border-radius:4px;font-size:11px;font-weight:600;white-space:nowrap}
+  .tag-hi{background:#fed7d7;color:#9b2c2c}.tag-md{background:#feebc8;color:#975a16}.tag-lo{background:#c6f6d5;color:#22543d}.tag-gr{background:#e2e8f0;color:#4a5568}
+  .src{font-size:11.5px;color:#a0aec0;margin-top:8px;line-height:1.65}
+  .warn{background:#fffaf0;border-left:4px solid #d69e2e;border-radius:8px;padding:14px 18px;margin:14px 0;font-size:13.5px}
+  .risk{background:#fff5f5;border-left:4px solid #c53030;border-radius:8px;padding:14px 18px;margin:14px 0;font-size:13.5px}
+  .info{background:#ebf8ff;border-left:4px solid #3182ce;border-radius:8px;padding:14px 18px;margin:14px 0;font-size:13.5px}
+  .foot{margin-top:34px;padding:18px 22px;background:#edf2f7;border-radius:9px;font-size:12px;color:#4a5568;line-height:1.85}
+  .prompt{background:#1a202c;color:#e2e8f0;border-radius:9px;padding:18px 20px;font-family:Consolas,Monaco,monospace;font-size:12.5px;line-height:1.75;white-space:pre-wrap;margin:12px 0;overflow-x:auto}
+  .prompt b{color:#f6ad55;font-weight:700}
+  .prompt i{color:#90cdf4;font-style:normal}
+  .prompt em{color:#68d391;font-style:normal}
+  ol,ul{padding-left:22px;margin:9px 0;font-size:14px}
+  li{margin-bottom:7px}
+  .code{font-family:Consolas,Monaco,monospace;font-size:12px;color:#2c5282}
+  .no{color:#c53030;font-weight:700}
+  .yes{color:#2f855a;font-weight:700}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="hd">
+    <h1>信号有效性提升方案</h1>
+    <div class="sub">面向 DeepSeek Harness 执行 · 基于 L37–L42 全部「未过」的诊断 · 台账 36 条 · 口径 _rsp_study.js</div>
+    <div class="stamp">6 个方案 · 4 段提示词 · 每段含验收判据</div>
+  </div>
+
+  <div class="tldr">
+    <div class="lead">方案的核心判断：现在不该「调阈值找显著」，该「修口径 + 提样本 + 换判据表达」</div>
+    <p><b>① 六个信号全部未过，但未过的原因分三类，处理方式完全不同。</b>lsTurn/rightSide 是<b>「方向对、统计不足」</b>（净为正、只差 t）⇒ 该<b>提样本量</b>；qsUp/qsDiv/qMom 是<b>「方向本身为负」</b>⇒ 该<b>质疑判据设计</b>，不是加样本；lsPool 是<b>「设计上就不是精选名单」</b>⇒ 该<b>从选股标准里移除</b>。</p>
+    <p><b>② 有一个已被验证过的杠杆：L16 曾经解除过面板长度限制</b>——「bars_fetch 一直抓 210~240 行，但 pack() 只留 61 收盘 + 21 量 ⇒ 回放面板被硬限制在 21 个交易日。methodology 里反复出现的『独立样本不足』全部源于这一处切片，<b>不是数据限制</b>」。已新增 <code>daily_bars_long.js</code>，面板 21 → 130 天。<b>⇒ 这类「工程限制伪装成数据限制」的问题很可能还有第二处，值得系统排查。</b></p>
+    <p><b>③ 有一个必须先修的前视偏差</b>：qMom 的「质量 A/B」取自<b>当前快照</b>（源码注释已自认），台账 L42 明确「数字偏乐观」。<b>⇒ 任何「优化」之前，先把带前视的信号重新测一遍，否则是在优化一个被污染的基线。</b></p>
+    <p><b>④ 判据本身可能也需要重新表达</b>。六个信号的胜率全在 41.9%–46.1%、中位数全为负 ⇒ <b>「靠少数大赢家撑均值」</b>。在这种分布下，用「净超额 + t 值」作判据天然不利——它对肥尾极敏感。可以考虑补充<b>中位数与分位数口径</b>，但这属于改判据，必须走预注册。</p>
+  </div>
+
+  <!--===== 一 ===== -->
+  <h2>一、诊断 recap：六个信号为什么未过</h2>
+  <div class="card">
+    <div class="tw">
+    <table>
+      <thead><tr><th>信号</th><th>冻结净</th><th>中位</th><th>胜率</th><th>非重叠t</th><th>窗口</th><th>事件天</th><th>失败类型</th><th>该走哪条路</th></tr></thead>
+      <tbody>
+        <tr style="background:#f0fff4"><td><b>lsTurn</b></td><td class="up">+0.11%</td><td>−0.40%</td><td>46.1%</td><td>1.3</td><td>162</td><td><b>807</b></td><td class="yes">方向对、统计不足</td><td><b class="yes">提样本量</b></td></tr>
+        <tr style="background:#f0fff4"><td><b>rightSide</b></td><td class="up">+0.12%</td><td>−1.06%</td><td>43.6%</td><td>1.5</td><td>154</td><td>767</td><td class="warn">方向对、状态分档矛盾</td><td>重估状态闸门</td></tr>
+        <tr><td>qsUp</td><td class="down">−0.30%</td><td>−1.06%</td><td>41.9%</td><td>0.3</td><td class="no">58</td><td class="no">290</td><td class="no">方向为负</td><td>质疑判据</td></tr>
+        <tr><td>qsDiv</td><td class="down">−0.27%</td><td>−1.15%</td><td>42.1%</td><td>−0.1</td><td class="no">58</td><td class="no">289</td><td class="no">方向为负</td><td>只作排除项</td></tr>
+        <tr><td>qMom</td><td class="down">−0.28%</td><td>−0.82%</td><td>43.0%</td><td>0.8</td><td class="no">58</td><td class="no">286</td><td class="no">方向为负 + <b>前视污染</b></td><td><b class="no">先修前视</b></td></tr>
+        <tr><td>lsPool</td><td class="down">−0.22%</td><td>−0.46%</td><td>45.0%</td><td>0.0</td><td>172</td><td>857</td><td>设计即非精选名单</td><td>移出选股标准</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <div class="src">
+      来源：<code>factors.ledger</code> L37–L42 的 <code>note</code> 字段（非 <code>why</code>——后者只有判读语）。口径：次日开盘 · 冷却 10 日 · 池内超额 · 扣 0.30% · 主口径 5 日。
+    </div>
+    <div class="warn">
+      <b>注意 qsUp/qsDiv/qMom 的事件天只有 286–290，而 lsPool/lsTurn 是 807–857。</b>台账 L40 自带警告：主力流用 <code>flows_long</code>（新浪口径、只用符号），其 532 天是<b>并集</b>、<b>仅 300 天覆盖 ≥700 只</b> ⇒ <b>有效样本约 290 事件天，不是面板标称长度</b>。<b>⇒ 这三个信号的「未过」有一部分是样本不足造成的，不能与左侧同等看待。</b>
+    </div>
+  </div>
+
+  <!--===== 二 ===== -->
+  <h2>二、六个改进方案（按性价比排序）</h2>
+
+  <div class="card">
+    <div class="tw">
+    <table>
+      <thead><tr><th>#</th><th>方案</th><th>解决什么</th><th>预期影响</th><th>改动面</th><th>风险</th></tr></thead>
+      <tbody>
+        <tr style="background:#f0fff4">
+          <td><b>S1</b></td>
+          <td><b>清除前视偏差基线</b><br>把 qMom 的「质量A/B」改成 point-in-time，或明确标注为「不可用」</td>
+          <td>qMom 数字含前视、台账自认「偏乐观」；L7 已证明前视项能让结论<b>方向相反</b></td>
+          <td>得到一个干净的 qMom 基线；或在证明前视是主要污染源后，直接下架 qMom</td>
+          <td>小（改 1 处判定 + 台账）</td>
+          <td class="up">低</td>
+        </tr>
+        <tr style="background:#f0fff4">
+          <td><b>S2</b></td>
+          <td><b>系统排查「工程限制伪装成数据限制」</b><br>按 L16 的方法审计所有回测输入切片</td>
+          <td>L16 案例：面板被切成 21 个交易日 ⇒ methodology 里反复出现的「样本不足」<b>全部是假象</b>。lsTurn/rightSide 的 t 值不足可能同源</td>
+          <td class="up"><b>可能是唯一能真正把 t 推过 2 的杠杆</b></td>
+          <td>中（审计脚本）</td>
+          <td class="up">低</td>
+        </tr>
+        <tr>
+          <td><b>S3</b></td>
+          <td><b>补足样本量</b><br>① 把有效样本从 ~290 提到与左侧同量级 ② 延长冻结面板</td>
+          <td>qsUp/qsDiv/qmom 事件天仅 286–290，vs 左侧 807</td>
+          <td>让「未过」变成可信的「未过」，或让真有效的信号被看见</td>
+          <td>大（需补数据源）</td>
+          <td class="warn">中（可能补不到）</td>
+        </tr>
+        <tr>
+          <td><b>S4</b></td>
+          <td><b>闸门规则重估</b><br>左侧「只在放量可用」vs 长样本「缩量也正、中性更差」</td>
+          <td>冻结 859 天：lsTurn 中性 −0.26% / 放量 +0.97% / 缩量 +0.19% ⇒ <b>规则与数据方向相反</b>。<br>⚠ 前置：<b>先核查台账与 evidence 的放量档数值不一致</b></td>
+          <td>若重估通过，<b>当前「缩量」状态即可开左侧</b>——这是唯一可能立刻改变实操的方案</td>
+          <td>中（须走预注册）</td>
+          <td class="warn">中（改动作）</td>
+        </tr>
+        <tr>
+          <td><b>S5</b></td>
+          <td><b>判据表达补充</b><br>在中位数/胜率口径下重述</td>
+          <td>六个信号胜率 41.9%–46.1%、中位数全负 ⇒ <b>肥尾分布下「净超额+t」天然不利</b></td>
+          <td>可能让 lsTurn 这类「少数大赢家撑均值」的信号被正确评价</td>
+          <td>中</td>
+          <td class="no">高（改判据 = 放松门槛，须严防）</td>
+        </tr>
+        <tr>
+          <td><b>S6</b></td>
+          <td><b>从选股标准里移除已否决项</b><br>lsPool 明确不是精选名单；qsDiv 只作排除</td>
+          <td>L38 台账原文：「它是观察全集（约占全池一半），<b>不是可操作短名单</b>」</td>
+          <td>减少噪声、不再让人误用；<b>不改任何判据，零风险</b></td><td class="yes">极小（纯文档）</td>
+          <td class="up">低</td>
+        </tr>
+      </tbody>
+    </table>
+    </div>
+    <div class="risk">
+      <b>必须说清的红线：S5（改判据）是最容易变成「过拟合」的一步。</b>如果为了让某个信号「过」而调整判据阈值，本质上是用结论反推标准。<b>建议 S1–S4 全部做完再评估 S5，且 S5 若做，必须走预注册并保留旧判据的对照结果。</b>
+    </div>
+  </div>
+
+  <!--===== 三 ===== -->
+  <h2>三、S2 的技术细节（这是最可能见效的一条）</h2>
+  <div class="card">
+    <p>L16 的原文（grade：已核实）值得完整引用，因为它就是模板：</p>
+    <div class="info">
+      「<b>bars_fetch.js 一直抓 210~240 行，但 pack() 只留 61 收盘 + 21 量 ⇒ 回放面板被硬限制在 21 个交易日。</b>methodology.md 里反复出现的「独立样本不足」「量能无法回测」<b>全部源于这一处切片，不是数据限制</b>。已新增服务端专用 <code>daily_bars_long.js</code>（210/210），面板 <b>21 → 130 天</b>。」
+    </div>
+    <p><b>当前数据状态（实测）</b>：</p>
+    <ul>
+      <li><code>data/daily_bars.js</code> — <b>640</b> 根（<code>index.data.bars</code>：barsDays 640，range 2024-02-19 ~ 2026-10-09）</li>
+      <li><code>data/daily_bars_long.js</code> — 存在，19MB（L16 的产物）</li>
+      <li><b>关键疑点</b>：<code>_rsp_study.js</code> 的信号验证只报「事件天 286–857」和「窗口 58–172」，<b>而面板有 640 个交易日</b>。这个差距需要解释——要么是信号本身在历史上的触发天数就少（合理），<b>要么是被某个切片限制了</b>（L16 同款问题）。</li>
+    </ul>
+    <p><b>S2 要交付的东西</b>：一个审计脚本，对每个回测输入逐项报告「原始可用行数 → 实际使用行数 → 丢弃原因」，把L16 的方法论复用到所有输入上。这是<b>诊断动作，不改任何策略</b>。</p>
+  </div>
+
+  <!--===== 四：提示词 ===== -->
+  <h2>四、给 DeepSeek Harness 的提示词（四段递进）</h2>
+
+  <div class="card">
+    <div class="warn">
+      <b>使用方式</b>：四段按依赖顺序，<b>S6（纯文档）可先跑</b>，S1 → S2 → S3 → S4 依次进行，S5 最后评估。四段共用同一套硬约束（每段已内置）。<br>
+      <b>为什么强调顺序</b>：S1 不做，S3/S4 的结论都建立在被污染的基线上；S2 不做，S4 可能白改。
+    </div>
+
+    <h3>提示词 1｜S6：把已否决项移出选股标准（零风险，先做）</h3>
+    <div class="prompt"><b>你在 D:\dsh 工作。先完整读 AGENTS.md（写清了目录分层与门禁纪律），再读 docs/信号有效性判定-20261010.html（现状诊断）。</b>
+
+<b>背景</b>：看板有 6 类byType 信号与 8 个 markers 标记。台账 <em>factors.ledger</em> 的 L37–L42 已给出每个信号的自身业绩验证，<b>六个全部「未过」预注册判据</b>。数字在 <em>ledger[].note</em>（不是 <em>why</em>，后者只有判读语）。
+
+<b>已实测的关键事实（不要重新怀疑）</b>
+- <em>L38</em>（lsPool 低位观察）note 原文：「它是<b>观察全集</b>（约占全池一半），<b>不是可操作短名单</b>；要可操作名单用 <em>markers.poolSelect</em> 精选层。」冻结净 <b>−0.22%</b>、三档全负。
+- <em>L41</em>（qsDiv 资金背离）冻结净 <b>−0.27%</b>；实测它的 41 只<b>当日上涨占比 0%</b>（判据含 <em>chg&lt;0</em>）⇒ 它<b>只能作排除项</b>，不可能是选股信号。
+- <em>L40</em>（qsUp）冻结净 <b>−0.30%</b>、三档全负、胜率 41.9%（六个里最低）。
+- <em>L42</em>（qMom）冻结净 <b>−0.28%</b>、三档全负，<b>且 note 自带前视警告</b>：「质量A/B取自当前快照（point-in-time 不可得）⇒ 给历史日打分有前视，数字偏乐观」。
+- <em>L22</em>（股性作为排序权重）grade=<em>已否证</em>，且 <code>heat</code> 信号<b>已从 byType 移除</b>（实测 byType 只剩 6 类）。
+
+<b>任务</b>（<b>只改文档与 tip 文案，不动任何判据、不动任何代码逻辑</b>）
+1. 逐条审<em>signals_core.js</em> / <em>leftside_core.js</em> / <em>ai_signals.js</em> 里每个信号的 <code>label</code> / <code>tip</code> / <code>note</code> 文案，把已实测结论写进去。目标：<b>消费方看一眼 tip 就知道这个信号能不能当买入标准用</b>。
+   - <code>lsPool</code>：tip 必须写明「<b>观察全集，不是短名单；可操作名单用 poolSelect</b>」+ 冻结净 −0.22%。
+   - <code>qsDiv</code>：tip 必须写明「<b>只作排除项（形态在、资金走），不作选股项</b>」+ 冻结净 −0.27%。
+   - <code>qsUp</code>：tip 必须写明「<b>冻结净 −0.30%、三档全负、胜率 41.9%；仅作形态参考</b>」。
+   - <code>qMom</code>：tip 必须写明「<b>含前视偏差，数字偏乐观；冻结净仍为负</b>」。
+   - <code>lsTurn</code> / <code>rightSide</code>：tip 写明「净为正但<b>未过判据（非重叠 t 1.3 / 1.5&lt;2）</b>，只作预告」。
+2. 更新 <em>docs/WorkBuddy接入指南.md</em>：把「精准推荐配方」里用 <em>qsUp</em> 做交集的步骤改掉（它净为负），改为用 <em>turnSelect</em>（质量门槛层）；并加一句「<b>本看板当前无任何信号通过有效性判据，所有信号仅供观察与排除使用</b>」。
+3. 新增 <em>docs/信号使用边界.md</em>：一页表格，列出 6 信号 × 「能否作买入标准 / 能否作排除项 / 台账依据 / 冻结净」。
+
+<b>硬约束</b>
+- <b>不许改任何判据阈值、不许改任何评分/排序逻辑、不许删任何信号</b>（本任务纯文档）
+- 改完跑 <em>node test/test_ai_signals.js</em>（14 项）与 <em>node test/test_ai.js</em>（89 项），必须全绿
+- <b>不许删断言、不许抬基线</b>；文档数字受<em>scripts/constraints.js</em> 棘轮管，改数字用 <em>--update</em> 并说明
+- 跑 <em>npm run check</em>，报告实际输出；<b>卡住就如实说，不要绕过</b>
+
+<b>输出</b>：改动清单（文件:行 → 改了什么）· 三处校验命令的实际输出 · 新增文档路径</div>
+
+    <h3>提示词 2｜S1：清除前视偏差基线</h3>
+    <div class="prompt"><b>你在 D:\dsh 工作。先读 AGENTS.md。</b>
+
+<b>背景</b>：信号自身验证的脚本是 <em>tools/dev/_rsp_study.js</em>，其中 <code>SIGNAL_RULES</code> 跑 6 个信号。<b>其中 qMom 的判据存在已自认的前视偏差</b>：
+
+源码 <em>_rsp_study.js:90-92</em> 原文注释：
+<pre>/* ⚠ qMom 的「质量 A/B」来自 **当前快照**（fin_data，point-in-time 不可得）—— 给历史日打分有前视偏差
+ * （L24 同款教训：含/不含前视项会给方向相反的结论）。所以 qMom 的结果必须标注这条 caveat。 */
+const GRADE_OK = g =&gt; g === "A" || g === "B";</pre>
+而台账 <em>L42</em> 已把它写进 note：「<b>双口径陷阱：「质量A/B」取自当前快照（point-in-time 不可得）⇒ 给历史日打分有前视，数字偏乐观</b>」。
+
+<b>关键背景</b>：台账 <em>L7</em>（grade=分歧不可复现）证明前视项的影响量级——「现行 v2 hold 超额 <b>0.57%</b> vs 旧 v1 <b>0.24%</b>（差 <b>0.33 个百分点</b>）」，且台账原话「<b>含/不含前视项会给方向相反的结论</b>」。
+
+<b>任务</b>
+1. <b>先确认前视到底有多严重（诊断，不改代码）</b>：跑三组对照
+   - A：现行 qMom（含当前快照质量评级）
+   - B：<b>剔除质量维度</b>（只保留 20日转正 + 主力净流入）
+   - C：<b>用可回放的质量代理</b>（若存在历史可得的评级字段；<b>先查有没有</b>，没有就如实说没有）
+   输出每组的 冻结净/中位/胜率/非重叠t/窗口数/事件天数，<b>并算出 A 与 B 的差值</b>。
+2. <b>若差值 ≥0.30 个百分点（对齐 L7 的量级）</b>：在台账新增一条（<b>追加，不覆盖 L42</b>）记录「qMom 的前视影响量级为 X，已把 qMom 从候选降级为『不可用』」。
+3. <b>若差值 &lt;0.10 个百分点</b>：如实记录「前视影响很小，qMom 的负超额不是前视造成的」，<b>不要为了保留它而找理由</b>。
+4. 无论哪种结果，<b>都在 <code>SIGNAL_RULES</code> 的qMom 注释里补上实测差值</b>（替换掉现在那句泛泛的警告）。
+
+<b>硬约束（这条最重要）</b>
+- <b>跑出来是什么就是什么，不许为了让 qMom 好看而调整判据</b>
+- 台账是<b>追加式</b>历史记录（每条有 <code>history</code> 多轮）⇒ <b>不许覆盖或改写 L42 的结论</b>，只能新增
+- <em>node --check tools/dev/_rsp_study.js</em>；<em>npm run check</em> 全绿
+- <b>注意 <code>_rsp_study.js</code> 默认会把输出写到 <code>os.tmpdir()</code></b>（L16/N331 的教训：不要让它落到仓库根，否则结构门禁会红）
+
+<b>输出</b>：A/B/C 三组的完整对照表 · 差值 · 结论（qMom 保留还是降级）· 新增台账条目 · 校验输出</div>
+
+    <h3>提示词 3｜S2：排查「工程限制伪装成数据限制」（最可能见效）</h3>
+    <div class="prompt"><b>你在 D:\dsh 工作。先读 AGENTS.md。</b>
+
+<b>背景与动机</b>：台账 <em>L16</em>（grade=已核实）是一个<b>已解决的先例</b>，也是本任务的模板：
+<pre>「bars_fetch.js 一直抓 210~240 行，但 pack() <b>只留 61 收盘 + 21 量 ⇒ 回放面板被硬限制在 21 个交易日</b>。
+methodology.md 里反复出现的「独立样本不足」「量能无法回测」<b>全部源于这一处切片，不是数据限制</b>。
+已新增服务端专用 daily_bars_long.js（210/210），面板 <b>21 → 130 天</b>。」</pre>
+<b>⇒ 方法论：所谓"样本不足"要先分清是「数据真不够」还是「工程切片限死的」。</b>
+
+<b>已实测的疑点（不要重新怀疑，直接查）</b>
+- <code>data/daily_bars.js</code> 有 <b>640</b> 根日线（range 2024-02-19 ~ 2026-10-09）；另有 <code>data/daily_bars_long.js</code>（19MB，L16 的产物）。
+- 但 <code>_rsp_study.js</code> 跑出来的 6 个信号，<b>窗口数只有 58–172、事件天 286–857</b>，而面板有 640 个交易日。
+- <b>问题</b>：这个差距里，有多少是「信号本身在历史上触发就少」（合理），有多少是「被某个切片/窗口/前置条件限死」（L16 同款问题）？
+
+<b>任务：写一个审计脚本 <em>tools/sample_audit.js</em></b>（新文件），对<b>每一个回测输入</b>逐项报告三段信息：
+<pre>原始可用行数 → 实际使用行数 → 丢弃原因（分类计数）</pre>
+<b>必须覆盖的审计点（逐条查，不要漏）</b>
+1. <b>面板行数</b>：<code>daily_bars.js</code> / <code>daily_bars_long.js</code> 各有多少只票、多少根；<code>_rsp_study.js</code> 的 <code>start=121</code> 与 <code>end=N-1-max(HS)</code> 各砍掉了多少、为什么（写清每一条的理由）。
+2. <b>前置窗口</b>：MA60 需要 60 根、lsTurn 区间位需要 61 根、r20需要 21 根——每只票<b>因为这些前置条件被丢弃多少天</b>？
+3. <b>冷却期丢多少</b>：<code>COOL=10</code> 下多少事件被冷却掉。
+4. <b>前瞻持有期的尾部裁剪</b>：<code>end = N-1-max(HS)</code> 里 <code>HS</code> 是多少、最多多丢了多少天。
+5. <b>资金流覆盖</b>：<code>flows_long</code>（新浪口径）<b>只有约 300 天覆盖 ≥700 只</b>（台账 L40 自带警告）⇒ 三个资金流信号的有效样本天生受限；<b>请实测到底是多少只票、多少天</b>。
+6. <b>命名歧义清单</b>：<code>_rsp_study.js</code> 里的变量 <code>pos60</code> 实际用 <code>c.slice(i-60, i+1)</code> = <b>61 根</b>（已核实与生产口径一致）⇒ <b>命名与实现不符，容易被后人误读成 60 根</b>。把所有这类"名字与实现不符"的地方列出来（<b>只报告，不改</b>）。
+
+<b>产出</b>
+- <code>tools/sample_audit.js</code> +它的输出（写进 <em>docs/样本审计报告.md</em>，<b>每个数字都要能用命令复现</b>）
+- <b>一张「受限来源」归类表</b>：哪些是「数据真不够」（不可改善）、哪些是「工程切片」（可改善）、哪些是「信号本身触发就少」（正常）
+- <b>一条明确结论</b>：<code>lsTurn</code>（冻结净 +0.11%、非重叠 t=1.3、窗口 162）<b>的 t值不足，有多少比例来自工程切片</b>？如果切片被解除，理论上窗口数能到多少？
+
+<b>硬约束</b>
+- <b>本任务只做诊断与报告，不许改任何回测逻辑、不许改判据、不许动策略</b>
+- <b>不许为了让 t 值变好而放宽任何条件</b>
+- 新文件必须符合结构分层（放 <em>tools/</em>，并确认 <em>scripts/acceptance.js</em> 与 <em>scripts/lint.js</em> 的规则；若触发结构门禁，<b>如实报告</b>，不要靠删规则绕过）
+- <em>node --check tools/sample_audit.js</em>；<em>npm run check</em> 全绿
+
+<b>输出</b>：审计脚本 · 归类表 · lsTurn t 值受限程度的明确结论</div>
+
+    <h3>提示词 4｜S4 + S5：闸门重估（走预注册）与判据表达（最后评估）</h3>
+    <div class="prompt"><b>你在 D:\dsh 工作。先读 AGENTS.md，并读 docs/信号有效性判定-20261010.html 的「关键发现」一节。</b>
+
+⚠ <b>本段分两部分：S4 走预注册（可做）；S5 是「改判据」，风险最高，<b>本轮只出方案不实施</b>。</b>
+
+<b>=== S4：闸门规则重估（可执行）===</b>
+<b>规则与数据的冲突（已实测）</b>：
+- 左侧闸门规则是「<b>只在放量档可用</b>」，按 t−1（前一交易日）状态读数，当前 t−1 =「缩量」⇒ <code>allow=false</code>。
+- 但台账 <em>L37</em> 的<b>冻结 859 天</b>分档是：<b>中性 −0.26% / 放量 +0.97% / 缩量 +0.19%</b> ⇒ <b>缩量档也是正的，中性档才是负的</b>。
+- 右侧相反：<em>L39</em> 冻结分档 <b>中性 +0.34% / 放量 −0.04% / 缩量 −0.25%</b> ⇒ 放量档已转负，与生产面板的放量档（<em>L39</em> 记为 +0.26%，<b>而当前 <code>stateGates.right.evidence.byState</code> 对象读数为 +0.37%——两处不一致，见下方提示词 4 的核查项</b>）<b>方向相反</b>。
+
+<div class="warn">
+  <b>⚑ 顺带发现一处数据不一致（请在 S4 里核查，本方案不自行修正）：</b><br>
+  台账 <em>L39</em> 的 note 写「与生产『<b>放量最强 +0.26%</b>』相反」，但当前 <code>data/ai_bundle.json → signals.stateGates.right.evidence.byState['放量'].net</code> 实读为 <b>+0.37%</b>。<br>
+  <b>两种可能</b>：① 台账写的是另一个口径（如不同持有期或不同成本假设下的净超额）；② 台账与evidence 对象是两次不同时间的产物、不同步。<br>
+  <b>无论哪种，都必须在做闸门重估前查清</b>——因为闸门的 <code>allow</code> 判断<b>只读 <code>byState[state].net</code></b>，若这个值与台账叙述不一致，<b>重估的基线就不可信</b>。左侧同一字段也要一并核（当前读数 +0.95%，与 L37 note 的「生产 +0.95%」一致，无此问题）。
+</div>
+- 判据只读 <code>byState[state].net</code>（生产面板），长面板<em>只作披露</em>——这是源码里既有的「改话不改名单」原则。
+
+<b>任务</b>
+1. <b>先核查一处已发现的数据不一致（这是前置项，不查清不能往下走）</b>：
+   - 台账 <em>L39</em> note 写「与生产『<b>放量最强 +0.26%</b>』相反」
+   - 但当前 <code>stateGates.right.evidence.byState['放量'].net</code> 实读为 <b>+0.37%</b>
+   - <b>请判定</b>：是口径不同（不同持有期/成本假设）还是产物不同步（两次不同时间的产物）？
+   - <b>务必说明闸门 <code>allow</code> 的判据到底读哪个值</b>（源码 <code>stateGateOf()</code> 里 <code>allow = state==="放量" &amp;&amp; b!=null &amp;&amp; b.net &gt; 0</code>，<code>b</code> 来自 <code>ev.byState</code>）⇒ <b>若台账与 evidence 不同步，重估基线不可信，必须先对齐</b>
+   - 左侧同一字段一并核（当前读数 +0.95%，与 L37 note 一致，预期无问题）
+2. <b>写预注册文档</b> <em>docs/闸门重估预注册.md</em>，内容：
+   - 假设：左侧闸门应从「只在放量可用」改为「<b>排除中性档</b>」（即缩量与放量均可用）
+   - 依据：冻结 859 天三档实测
+   - <b>判据（沿用台账既有）</b>：留出净&gt;0 且 非重叠 t ≥ 2 且 ≥2 状态同号
+   - ⚠ <b>已知线索</b>：<code>stateGates.left.evidence.caveat</code> 里已给出<b>缩量档非重叠 t = 2.0</b>、放量档 0.7→0.8、日 t 3.5；<b>但中性档的 t 没有给出</b> ⇒ 请把<b>三档的 t 都算出来</b>再判
+   - <b>反证条件</b>：什么结果会推翻这个假设
+3. 跑三档的<b>非重叠 t</b>（不只是 net），按判据判定，<b>三种结果都要如实记录</b>：
+   - <b>过</b> ⇒ 新增台账条目（<b>追加，不覆盖 L37</b>）+ 给出闸门代码的改动 diff（<b>但先不改代码</b>，等人工确认）
+   - <b>不过</b> ⇒ 记录「重估未过，闸门维持现状」
+   - <b>样本不足</b> ⇒ 记录样本不足，<b>不许放宽判据</b>
+4. 同样地评估右侧（放量档转负 ⇒ 是否应改为「排除放量」）。
+
+<b>=== S5：判据表达（只出方案，禁止实施）===</b>
+<b>动机</b>：六个信号的<b>胜率全在 41.9%–46.1%、中位数全为负</b> ⇒ 均值靠少数大赢家撑（肥尾分布）。在这种分布下，「净超额 + t 值」作判据天然对肥尾极敏感——一个极端大赢家就能让 net 转正、t 抬起来，而中位数仍是负的。
+<b>任务</b>：<b>只写一份方案文档</b> <em>docs/判据表达方案.md</em>，内容包括：
+- 现有判据在肥尾分布下的失效机理（用六个信号的真实分布说明）
+- 候选替代口径：<b>中位数</b> / <b>分位数（如 P30 超额）</b> / <b>胜率显著性</b> / <b>MAE 尾部风险</b> —— 各自 pros/cons
+- <b>如果引入新口径，新旧判据的对照结果必须同时保留</b>（不许用新口径覆盖旧结果）
+- <b>明确写出「新口径若要采纳，必须重新跑全部六个信号并重新预注册，本轮不实施」</b>
+
+<b>硬约束（本段最重要）</b>
+- <b>不许为了让任何信号「过」而调判据阈值</b>
+- 台账<b>追加式</b>，<b>不许覆盖 L37–L42 的任何结论</b>
+- 闸门代码<b>本轮只给 diff，不实施</b>（等人工确认）
+- <b>改话不改名单</b>：如果重估判据，注意 <code>stateGateOf()</code> 的 <code>allow</code> 只读生产面板；<b>若要改判据逻辑，必须说明如何保持"改话不改名单"原则</b>
+- <em>npm run check</em> 全绿
+
+<b>输出</b>：预注册文档 · 三档非重叠 t 实测 · 判读结论 · 闸门 diff（待确认）· S5 方案文档</div>
+  </div>
+
+  <!--===== 五、执行顺序 ===== -->
+  <h2>五、执行顺序与依赖</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>顺序</th><th>提示词</th><th>对应方案</th><th>为什么放这个位置</th><th>风险</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><b>提示词 1</b></td><td>S6 移除已否决项</td><td>纯文档、零风险，先让消费方不再误用</td><td class="up">无</td></tr>
+        <tr><td>2</td><td><b>提示词 2</b></td><td>S1 清前视</td><td><b>必须早于 S3/S4</b>——否则基线被污染</td><td class="up">低</td></tr>
+        <tr><td>3</td><td><b>提示词 3</b></td><td>S2 排查工程切片</td><td><b>最可能见效的一条</b>；且S4 的判断依赖它</td><td class="up">低（纯诊断）</td></tr>
+        <tr><td>4</td><td><b>提示词 4</b></td><td>S4 闸门重估 + S5 方案</td><td>唯一能改变实操的方案；S5 只出方案</td><td class="warn">中（改动作）</td></tr>
+        <tr><td>—</td><td>（暂不投喂）</td><td>S3 补样本量</td><td>需要补数据源，周期长；<b>建议等 S2 结论出来后再决定投入</b></td><td class="no">高</td></tr>
+      </tbody>
+    </table>
+    <div class="ok">
+      <b>预期收益排序（我的判断）</b>：<br>
+      <b>S2 &gt; S4 &gt; S1 &gt; S6 &gt; S3 &gt; S5</b><br><br>
+      <b>为什么 S2 最高</b>：L16 已经证明这个仓库存在「工程切片伪装成数据限制」的历史，且修好后面板 21→130 天（<b>6 倍</b>）。lsTurn 现在窗口 162，若同源受限被解除，<b>是唯一可能把非重叠 t 从 1.3 推过 2 的路径</b>——而它只差这一个条件。<br>
+      <b>为什么 S5 最低</b>：改判据 = 放松门槛，<b>最容易变成「用结论反推标准」</b>。且六个信号的中位数全为负——换口径很可能发现它们确实没有稳定超额，<b>那是结论不是失败</b>。
+    </div>
+  </div>
+
+  <!--===== 六、口径 ===== -->
+  <h2>六、方案依据与边界</h2>
+  <div class="foot">
+    <p><b>依据来源：</b>台账 <code>factors.ledger</code> L37–L42（六信号自身验证，数字在 <code>note</code>）、L16（面板切片先例）、L7（前视影响量级）、L22（股性已否证）、L38/L41（观察全集与排除项定性）；<code>signals.stateGates</code>（左右闸门与两面板分档）；<code>signals.disclaimer</code>（执行层成交率 88.9%、挂不到组 +8.32% vs 成交组 +1.23%）；源码 <code>tools/dev/_rsp_study.js</code>（<code>SIGNAL_RULES</code>、<code>pos60</code> 命名、<code>GRADE_OK</code> 前视注释、输出落点）、<code>src/core/leftside_core.js</code>（<code>RS_CFG</code> 与闸门实现）；数据 <code>data/daily_bars.js</code>（640 根）、<code>daily_bars_long.js</code>。</p>
+    <p><b>已实测的技术约束（提示词里已内置，本方案据此设计）</b>：① <code>_rsp_study.js</code> 用 <code>pos60</code> 命名但实际取 <code>slice(i-60,i+1)</code> = <b>61 根</b>，<b>与生产口径一致</b>，属命名歧义非逻辑错误；② 该脚本默认把输出写到 <code>os.tmpdir()</code>（L16/N331 教训：落到仓库根会触发结构门禁）；③ <code>flows_long</code> 约 300 天覆盖 ≥700 只，是三个资金流信号样本受限的根因。</p>
+    <p><b>边界声明：</b>① 本方案<b>没有重跑任何回测</b>，全部引用看板既有产物与台账既有结论；② <b>S4 的闸门重估在预注册通过前不实施</b>，S5 <b>本轮只出方案不实施</b>；③ 方案里「预期收益排序」是<b>基于 L16 先例的判断，不是实测结论</b>；④ 本方案不改变任何信号判据、不删除任何信号；⑤ 若 S2 发现新的工程切片，其影响可能改变 S3/S4 的优先级，<b>届时应重新评估</b>。</p>
+    <p style="margin-top:14px;padding-top:12px;border-top:1px solid #cbd5e0"><b>免责声明：</b>以上内容基于公开数据和量化分析，仅供参考，不构成投资建议。市场有风险，投资需谨慎。任何投资决策应结合个人风险承受能力、资金状况和投资目标独立判断，必要时咨询持牌专业机构。过往表现不预示未来收益。</p>
+  </div>
+
+</div>
+</body>
+</html>

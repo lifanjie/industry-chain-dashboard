@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>信号与标记的有效性判定（2026-10-10）</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"PingFang SC","Microsoft YaHei",-apple-system,sans-serif;background:#f5f6f8;color:#1a1d23;line-height:1.7;padding:24px 16px 60px}
+  .wrap{max-width:1100px;margin:0 auto}
+  .hd{background:linear-gradient(135deg,#2c1e1e 0%,#7b341e 100%);color:#fff;border-radius:12px;padding:28px 32px;margin-bottom:20px}
+  .hd h1{font-size:25px;font-weight:700}
+  .hd .sub{opacity:.88;font-size:13.5px;margin-top:8px}
+  .hd .stamp{display:inline-block;margin-top:12px;background:rgba(255,255,255,.16);border-radius:6px;padding:5px 12px;font-size:12px}
+  h2{font-size:19px;margin:32px 0 14px;padding-left:11px;border-left:4px solid #7b341e}
+  h3{font-size:15px;margin:18px 0 10px;color:#7b341e}
+  .card{background:#fff;border-radius:10px;padding:20px 22px;margin-bottom:16px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .tldr{background:#fff;border-left:5px solid #c53030;border-radius:10px;padding:22px 24px;margin-bottom:22px;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .tldr .lead{font-size:17px;font-weight:700;margin-bottom:12px}
+  .tldr p{margin-bottom:9px;font-size:14.5px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-bottom:16px}
+  .kpi{background:#fff;border-radius:10px;padding:16px 18px;box-shadow:0 1px 4px rgba(0,0,0,.06);border-top:3px solid #7b341e}
+  .kpi .lb{font-size:12px;color:#718096;margin-bottom:6px}
+  .kpi .vl{font-size:21px;font-weight:700}
+  .kpi .nt{font-size:11.5px;color:#a0aec0;margin-top:5px}
+  .up{color:#c53030}.down{color:#2f855a}.flat{color:#718096}
+  table{width:100%;border-collapse:collapse;font-size:12.5px;margin:10px 0}
+  th,td{padding:7px 9px;border-bottom:1px solid #edf2f7;text-align:left}
+  th{background:#f7fafc;color:#4a5568;font-weight:600;font-size:12px;white-space:nowrap}
+  tbody tr:hover{background:#fafbfc}
+  .tw{overflow-x:auto}
+  .tag{display:inline-block;padding:2px 7px;border-radius:4px;font-size:11px;font-weight:600;white-space:nowrap}
+  .tag-hi{background:#fed7d7;color:#9b2c2c}.tag-md{background:#feebc8;color:#975a16}.tag-lo{background:#c6f6d5;color:#22543d}.tag-gr{background:#e2e8f0;color:#4a5568}
+  .src{font-size:11.5px;color:#a0aec0;margin-top:8px;line-height:1.65}
+  .warn{background:#fffaf0;border-left:4px solid #d69e2e;border-radius:8px;padding:14px 18px;margin:14px 0;font-size:13.5px}
+  .risk{background:#fff5f5;border-left:4px solid #c53030;border-radius:8px;padding:14px 18px;margin:14px 0;font-size:13.5px}
+  .ok{background:#f0fff4;border-left:4px solid #2f855a;border-radius:8px;padding:14px 18px;margin:14px 0;font-size:13.5px}
+  .info{background:#ebf8ff;border-left:4px solid #3182ce;border-radius:8px;padding:14px 18px;margin:14px 0;font-size:13.5px}
+  .foot{margin-top:34px;padding:18px 22px;background:#edf2f7;border-radius:9px;font-size:12px;color:#4a5568;line-height:1.85}
+  ol,ul{padding-left:22px;margin:9px 0;font-size:14px}
+  li{margin-bottom:8px}
+  .code{font-family:Consolas,Monaco,monospace;font-size:12px;color:#2c5282}
+  .no{color:#c53030;font-weight:700}
+  .yes{color:#2f855a;font-weight:700}
+  .best{background:#f0fff4;border:2px solid #2f855a;border-radius:10px;padding:20px 24px;margin-bottom:22px}
+  .best .tagline{display:inline-block;background:#2f855a;color:#fff;font-size:12px;font-weight:700;padding:3px 12px;border-radius:20px;margin-bottom:11px}
+  .best h3{color:#22543d;margin-top:0;font-size:18px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="hd">
+    <h1>信号与标记的有效性判定</h1>
+    <div class="sub">数据基准日 2026-10-09 · 台账 36 条（含新增 L37–L42 六个信号自身验证）· 判定标准：预注册判据</div>
+    <div class="stamp">6 个信号已验证 → 全部未过 · 8 个标记 · 6 类 byType</div>
+  </div>
+
+  <!-- ===== 直接回答 ===== -->
+  <div class="tldr">
+    <div class="lead">直接回答：能确认「有效」的标准，一个都没有。但有 3 个值得作为「筛选条件」用，1 个可以直接排除。</div>
+    <p><b>① 严格按预注册判据，6 个已验证信号全部「未过」。</b>判据是三条同时满足：留出净超额 &gt;0、非重叠 t≥2、≥2 个市场状态同号。<b>没有一个信号三条全过</b>——最好的是低位转折（lsTurn），只差 t 一项（1.3 &lt; 2）。</p>
+    <p><b>② 但「未过」不等于「无用」。</b>要看净超额符号与中位数：<b>只有 lsTurn（+0.11%）和 rightSide（+0.12%）的留出净为正</b>，其余四个（lsPool −0.22%、qsUp −0.30%、qsDiv −0.27%、qMom −0.28%）<b>冻结面板净为负</b>——它们连「方向」都不可靠。</p>
+    <p><b>③ 有两个数字必须记住，它们限制了所有信号的用法：</b><br>
+    　· <b>所有 6 个信号的胜率都在 41.9%–46.1% 之间，中位数全部为负</b>。均值靠少数大赢家撑。<br>
+    　· <b>6 个信号的冻结面板有效样本只有 286–857 个事件天</b>（qsUp/qsDiv/qMom 仅约 290 个），远低于左侧的 807。</p>
+    <p><b>④ 真正能当「硬标准」用的，是那些不依赖超额假设的东西</b>——<b>质量门槛、成交额下限、科创板/ST排除、拥挤乘数、波动率权重</b>。它们是工程约束（台账 L10/L11/L21 明确定性为「工程约束，不是收益因子」），不随市场状态失效。</p>
+    <div class="risk">
+      <b>还有一条比所有信号都重要的约束——执行层的实测损耗（来自 <code>signals.disclaimer</code> 原文）：</b><br>
+      「入场价有一点优势（转折日开盘仅高于前收盘 0.37%），但<b>按『预挂限价 = 今收』下单只成交 88.9%</b> —— <b>挂不到的高开票 5 日 +8.32%、成交组仅 +1.23%</b>（判据 <code>node tools/ls_fill_audit.js</code>）；<b>『精选』层两组 |t|&lt;2 ⇒ 它只是工程约束，不是选股优势</b>。」<br><br>
+      <b>这段话的含义</b>：即使某个信号将来过了判据，<b>执行方式本身可能把收益吃掉甚至反转</b>——挂不到的那批反而涨 8.32%，成交的只涨 1.23%。<b>这是所有选股标准之外的一条独立约束，且它目前是负向的。</b>
+    </div>
+  </div>
+
+  <!--===== KPI ===== -->
+  <div class="grid">
+    <div class="kpi" style="border-top-color:#c53030">
+      <div class="lb">已验证信号</div>
+      <div class="vl">6 个</div>
+      <div class="nt">L37–L42</div>
+    </div>
+    <div class="kpi" style="border-top-color:#c53030">
+      <div class="lb">通过判据的</div>
+      <div class="vl down">0 个</div>
+      <div class="nt">全部「未过」</div>
+    </div>
+    <div class="kpi" style="border-top-color:#2f855a">
+      <div class="lb">留出净为正的</div>
+      <div class="vl up">2 个</div>
+      <div class="nt">lsTurn +0.11% / rightSide +0.12%</div>
+    </div>
+    <div class="kpi" style="border-top-color:#c53030">
+      <div class="lb">胜率区间</div>
+      <div class="vl down" style="font-size:19px">41.9%–46.1%</div>
+      <div class="nt">中位数全部为负</div>
+    </div>
+  </div>
+
+  <!-- ===== 一、判定表 ===== -->
+  <h2>一、六个信号的完整判定</h2>
+  <div class="card">
+    <div class="tw">
+    <table>
+      <thead><tr>
+        <th>信号</th><th>台账</th><th>生产499天<br>净超额</th><th>冻结859天<br>净超额</th><th>中位数</th><th>胜率</th><th>非重叠t</th><th>窗口</th>
+        <th>判据1<br>净&gt;0</th><th>判据2<br>t≥2</th><th>判据3<br>≥2档同号</th><th>结论</th>
+      </tr></thead>
+      <tbody>
+        <tr style="background:#f0fff4">
+          <td><b>低位转折 lsTurn</b></td><td>L37 · E2</td><td class="up">+0.16%</td><td class="up"><b>+0.11%</b></td>
+          <td>−0.40%</td><td>46.1%</td><td>1.3</td><td>162</td>
+          <td class="yes">✓</td><td class="no">✗</td><td class="yes">✓ (2/3)</td>
+          <td><b class="no">未过</b><br><span style="font-size:11px">只差 t</span></td>
+        </tr>
+        <tr>
+          <td>低位观察 lsPool</td><td>L38 · E2</td><td class="down">−0.25%</td><td class="down"><b>−0.22%</b></td>
+          <td>−0.46%</td><td>45.0%</td><td>0.0</td><td>172</td>
+          <td class="no">✗</td><td class="no">✗</td><td class="no">✗ (0/3)</td><td><b class="no">未过</b></td>
+        </tr>
+        <tr style="background:#f0fff4">
+          <td>强势回踩 rightSide</td><td>L39 · E2</td><td class="up">+0.21%</td><td class="up"><b>+0.12%</b></td>
+          <td class="down">−1.06%</td><td>43.6%</td><td>1.5</td><td>154</td>
+          <td class="yes">✓</td><td class="no">✗</td><td class="no">✗ (1/3)</td><td><b class="no">未过</b></td>
+        </tr>
+        <tr>
+          <td>量价齐升 qsUp</td><td>L40 · E2</td><td class="down">−0.31%</td><td class="down"><b>−0.30%</b></td>
+          <td class="down">−1.06%</td><td>41.9%</td><td>0.3</td><td class="no">58</td>
+          <td class="no">✗</td><td class="no">✗</td><td class="no">✗ (0/3)</td><td><b class="no">未过</b></td>
+        </tr>
+        <tr>
+          <td>资金背离 qsDiv</td><td>L41 · E2</td><td class="down">−0.27%</td><td class="down"><b>−0.27%</b></td>
+          <td class="down">−1.15%</td><td>42.1%</td><td>−0.1</td><td class="no">58</td>
+          <td class="no">✗</td><td class="no">✗</td><td class="no">✗ (1/3)</td><td><b class="no">未过</b></td>
+        </tr>
+        <tr>
+          <td>质量动量 qMom</td><td>L42 · E2</td><td class="down">−0.28%</td><td class="down"><b>−0.28%</b></td>
+          <td>−0.82%</td><td>43.0%</td><td>0.8</td><td class="no">58</td>
+          <td class="no">✗</td><td class="no">✗</td><td class="no">✗ (0/3)</td><td><b class="no">未过</b></td>
+        </tr>
+      </tbody>
+    </table>
+    </div>
+    <div class="src">
+      口径：次日开盘成交 · 事件冷却 10 日 · 池内超额（减当日全池等权）· 扣 0.30% 往返成本 · 主口径 5 日（<code>_rsp_study.js</code>）。
+      判据取自台账既定表述：<b>留出段净 &gt;0 且 非重叠 t ≥ 2 且 ≥2 状态同号</b>（三条同时满足）。
+      <b>「生产」= 499 天面板（旧文案来源）；「冻结」= 859 天另一条复权序列，判据以冻结为准。</b>
+    </div>
+    <div class="warn">
+      <b>三个必须知道的样本限制（否则容易高估这些数字）：</b><br>
+      ① <b>qsUp / qsDiv / qMom 的冻结样本仅 58 个窗口、约 290 个事件天</b>（台账 L40 自带警告：主力流用 <code>flows_long</code> 新浪口径，其 532 天是并集、仅 300 天覆盖 ≥700 只）⇒ <b>有效样本远小于面板标称长度</b>。<br>
+      ② <b>qMom 还有前视偏差</b>（台账 L42 原文）：「质量A/B」取自<b>当前快照</b>（point-in-time 不可得）⇒ 给历史日打分含前视，<b>数字偏乐观</b>。也就是说过不了，真实情况只会更差。<br>
+      ③ <b>左侧/右侧的窗口数（162/154）明显多于中间三个（58）</b>，说明这两个信号的统计可靠性相对更高——这也是我把它们排在前面候选的原因。
+    </div>
+  </div>
+
+  <!-- ===== 二、分档 ===== -->
+  <h2>二、分档表现：一个关键发现</h2>
+  <div class="card">
+    <div class="tw">
+    <table>
+      <thead><tr><th>信号</th><th>中性档</th><th>放量档</th><th>缩量档</th><th>正档数</th><th>解读</th></tr></thead>
+      <tbody>
+        <tr style="background:#f0fff4">
+          <td><b>lsTurn</b></td><td class="down">−0.26%</td><td class="up"><b>+0.97%</b></td><td class="up"><b>+0.19%</b></td>
+          <td class="yes"><b>2/3</b></td><td><b>放量最强、缩量也为正，只有中性为负</b></td>
+        </tr>
+        <tr>
+          <td>rightSide</td><td class="up">+0.34%</td><td class="down">−0.04%</td><td class="down">−0.25%</td>
+          <td>1/3</td><td><b>只有中性为正，放量为负</b>——与生产面板「放量最强 +0.26%」相反</td>
+        </tr>
+        <tr>
+          <td>qsDiv</td><td class="down">−0.50%</td><td class="up">+0.10%</td><td class="down">−0.26%</td>
+          <td>1/3</td><td>仅放量档微正（+0.10%，量级极小）</td>
+        </tr>
+        <tr>
+          <td>lsPool</td><td class="down">−0.28%</td><td class="down">−0.06%</td><td class="down">−0.19%</td>
+          <td class="no">0/3</td><td>三档全负，无任何可用状态</td>
+        </tr>
+        <tr>
+          <td>qsUp</td><td class="down">−0.17%</td><td class="down">−0.29%</td><td class="down">−0.67%</td>
+          <td class="no">0/3</td><td>三档全负，缩量最差</td>
+        </tr>
+        <tr>
+          <td>qMom</td><td class="down">−0.22%</td><td class="down">−0.15%</td><td class="down">−0.62%</td>
+          <td class="no">0/3</td><td>三档全负</td>
+        </tr>
+      </tbody>
+    </table>
+    </div>
+    <div class="ok">
+      <b>关键发现：左侧（lsTurn）是唯一在两个状态下都为正的信号</b>——放量 <b>+0.97%</b>、缩量 <b>+0.19%</b>，只有中性为 −0.26%。<br><br>
+      这带出一个<b>对闸门规则的重要质疑</b>：左侧闸门规定「只在放量档可用」，而冻结面板显示<b>缩量档也是正的、中性档才是负的</b>。换言之，<b>「缩量禁开」这条规则可能设反了——按长样本，中性才是左侧最差的环境。</b><br><br>
+      <b>但仍不建议据此改动作</b>，三个理由：① 缩量 +0.19% 的绝对量级太小，<b>扣掉 0.30% 成本后所剩无几</b>；② 中位数仍为负（−0.40%）、胜率仅 46.1%；③ 看板既定原则是「披露冲突但不改动作」，改动作要走预注册走查。<b>这是值得提重估的依据，不是现在改规则的依据。</b>
+    </div>
+    <div class="info">
+      <b>右侧的情况相反</b>：冻结面板<b>只有中性档为正（+0.34%）、放量档转负（−0.04%）</b>，与生产面板「放量最强」<b>方向相反</b>。这正是台账 L39 写的「右侧『只在放量档可用』已披露为待重估」。<br>
+      <b>换句话说：当前缩量状态下，左侧有正档（+0.19%）而右侧三档里只有微正的放量（−0.04%）——右侧更该被关着。</b>
+    </div>
+  </div>
+
+  <!-- ===== 三、闸门 ===== -->
+  <h2>三、两个闸门的当前状态</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>闸门</th><th>state</th><th>allow</th><th>生产499天</th><th>冻结859天</th><th>冻结正档数</th><th>规则与数据的张力</th></tr></thead>
+      <tbody>
+        <tr style="background:#f0fff4">
+          <td><b>左侧 lsTurn</b></td><td>缩量</td><td class="no"><b>false</b></td>
+          <td>中性−0.31 / 放量+0.95 / 缩量+0.22</td>
+          <td>中性−0.26 / 放量+0.97 / 缩量+0.19</td>
+          <td class="yes"><b>2/3</b></td>
+          <td class="yes">缩量档为正，规则「只在放量可用」与数据不完全一致</td>
+        </tr>
+        <tr>
+          <td><b>右侧 rightSide</b></td><td>缩量</td><td class="no"><b>false</b></td>
+          <td>中性−0.09 / 放量+0.37 / 缩量+0.23</td>
+          <td>中性<b>+0.34</b> / 放量<b>−0.04</b> / 缩量−0.25</td>
+          <td>1/3</td>
+          <td class="no">放量档转负，与生产面板方向相反 ⇒ 台账已标「待重估」</td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="risk">
+      <b>结论：两个闸门当前都禁开（缩量状态），动作不变。</b>但左、右侧的「待重估」理由<b>完全不同</b>：左侧是「缩量档可能被低估了」（数据比规则宽松），右侧是「放量档可能高估了」（数据比规则更严）。<b>如果将来只重估一个，应该先重估左侧。</b>
+    </div>
+  </div>
+
+  <!-- ===== 四、值得作为标准的 ===== -->
+  <h2>四、哪些值得作为选股标准（分三档回答）</h2>
+
+  <div class="best">
+    <span class="tagline">第一档 · 可以直接当硬标准用</span>
+    <h3>不依赖超额假设的工程约束——这类不会因市场状态失效</h3>
+    <p>它们在台账里的定性是<b>「工程约束」或「已核实」</b>，<b>不是收益因子</b>——也就是说，它们回答的是「能不能买到/该不该排除」，<b>而不是「买了会不会涨」</b>。</p>
+    <div class="tw">
+    <table style="background:#fff;border-radius:8px;overflow:hidden">
+      <thead><tr><th>标准</th><th>字段</th><th>台账依据</th><th>为什么可靠</th></tr></thead>
+      <tbody>
+        <tr><td><b>质量门槛 A/B</b></td><td><code>grade</code></td><td>L10 / L21「工程约束」</td><td>排除 ST/退市/质量 D/科创板，是<b>可成交性与退市风险</b>的客观条件，不依赖市场预测</td></tr>
+        <tr><td><b>成交额下限</b></td><td><code>amountYi</code> ≥ 2 亿</td><td>L10「成交额下限（可成交性门槛）」</td><td>台账原文定性：<b>是工程约束不是收益因子——门槛的作用是「能不能买到」，不应该用收益去验证它</b></td></tr>
+        <tr><td><b>科创板/ST 排除</b></td><td><code>gatesHardOut</code></td><td>门槛规则</td><td>硬性排除项，永久有效</td></tr>
+        <tr><td><b>拥挤乘数</b></td><td><code>crowdAdj</code>（获利盘&gt;90% → 0.7）</td><td>L26 <b>风控结论</b></td><td>实测：获利盘&gt;90% 信号后 10 日 MAE <b>−5.42%</b>（全池 −4.56%）、MFE +8.21%（全池 +6.29%）⇒ <b>「双向波动同时放大，不是看跌信号」</b>⇒ 正确用法是<b>收紧仓位/止损</b>，不是排除</td></tr>
+        <tr><td><b>逆波动率权重</b></td><td><code>volWeight</code>（21日 1/σ）</td><td>L13 <b>已核实</b></td><td>波动率是数学量、与预测无关；台账「波动率缩放建议仓位」已核实</td></tr>
+        <tr><td><b>记分卡排序</b></td><td><code>score</code>（满分 53）</td><td>L9 <b>已核实</b>：实盘 = 回放</td><td>只由 5 项可回放指标构成，<b>实盘与回放口径逐字相同</b> ⇒ 可外推。但它是<b>排序工具</b>，不是 alpha（见下文）</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>第二档 · 可作筛选条件，但必须叠加别的条件</h3>
+    <table>
+      <thead><tr><th>标准</th><th>为什么可用</th><th>必须叠加什么</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><b>低位转折 lsTurn</b><br><span style="font-size:12px;color:#718096">L37 · 净 +0.11% · 只差 t 一项</span></td>
+          <td>6 个信号里<b>唯一在两个状态下都为正</b>（放量 +0.97%、缩量 +0.19%）；窗口数 162 最多，统计相对可靠</td>
+          <td>① <b>必须过质量门槛 + 额≥2亿</b>（turnSelect 精选层 43 只，实测 0 只质量 D）；② <b>必须避开已涨停</b>（左侧 tip：等信号收盘买贵 11%）；③ <b>必须配合止损约 −8%</b></td>
+        </tr>
+        <tr>
+          <td><b>强势回踩 rightSide</b><br><span style="font-size:12px;color:#718096">L39 · 净 +0.12% · 但只有中性档正</span></td>
+          <td>净超额为正；<b>结构最完整</b>（质量门槛 + 预挂价 + 止损−8% + 目标+10% + 过热不给目标价）</td>
+          <td>① <b>当前闸门禁开</b>；② <b>要排除同时命中 qsDiv 的</b>（9 只里4 只资金背离）；③ 放量档长样本已转负，<b>不能用「放量」作为启用条件</b></td>
+        </tr>
+        <tr>
+          <td><b>资金背离 qsDiv<br>（反向用）</b></td>
+          <td><b>它作为排除项比作为选股项有用</b>——41 只里当日上涨 0%（定义使然），且实测能正确标出正在被杀的一批（如 PCB 链）</td>
+          <td><b>排除用，不纳入用</b>。台账 L41 自身净为 −0.27%，<b>它不预测涨跌，只标记「形态在、资金走了」</b></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h3>第三档 · 不建议作为选股标准</h3>
+    <div class="risk">
+      <b>① 量价齐升 qsUp（L40）——冻结净 −0.30%、三档全负、胜率 41.9%（六个里最低）、有效样本仅 ~290 事件天。</b>它的判据是三项「大于 0」，实测 68.8% 的票主力净流入不足 1 亿、中位数仅 0.53 亿，<b>真正起作用的只有「当日涨幅&gt;0」</b>。<br><br>
+      <b>② 低位观察 lsPool（L38）——三档全负、覆盖 529 只（占全池 51.2%）。</b>它回答的是「哪些票还在地上」，<b>没有任何已验证的超额</b>。台账 L38 明确：<b>要可操作名单用 <code>markers.poolSelect</code> 精选层</b>——而 poolSelect 也有 44 只硬出局。<br><br>
+      <b>③ 质量动量 qMom（L42）——冻结净 −0.28%、三档全负，且自带前视偏差警告</b>（质量评级取自当前快照），<b>数字已偏乐观却仍未过</b>。<br><br>
+      <b>④ 连榜 streak（短线/中线榜）——buckets 显示「连榜 1 天」在 1/3/5/10/20 日全为负</b>（5 日 −1.19%、胜率 38.3%），「连榜 3 天」1 日档 +0.52%/胜率 65.2% 但 <b>n=23</b>。台账 L1「连榜越长越值得建仓」的 grade 是<b>「否证依据失效」</b>——既未被支持也未被否证。<br><br>
+      <b>⑤ heat 股性升温</b>——<b>本次数据包里已消失</b>（byType 只剩 6 类），台账 L22「股性作为短线排序权重」grade=<b>已否证</b>。
+    </div>
+  </div>
+
+  <!-- ===== 五、精选层 ===== -->
+  <h2>五、新暴露的精选层（本次变化）</h2>
+  <div class="card">
+    <p><code>markers</code> 从 6 个增至 8 个，新增 <code>turnSelect</code>（43 只）与 <code>poolSelect</code>（312 只），<code>heat</code> 移除。精选层实测质量：</p>
+    <div class="tw">
+    <table>
+      <thead><tr><th>标记</th><th>数量</th><th>门槛过</th><th>硬出局</th><th>质量D</th><th>额≥2亿</th><th>过热</th><th>w中位</th><th>当日上涨</th><th>判定</th></tr></thead>
+      <tbody>
+        <tr style="background:#f0fff4">
+          <td><b>turnSelect</b></td><td>43</td><td class="yes">39</td><td>4</td><td class="yes">0</td><td class="yes">43</td><td>0</td><td class="yes">15.7%</td><td>100%</td>
+          <td><b class="yes">最干净</b>：质量D 为 0、w 中位 15.7%<br><span style="font-size:11px">4 只硬出局全为科创板</span></td>
+        </tr>
+        <tr>
+          <td>poolSelect</td><td>312</td><td>268</td><td class="no">44</td><td class="yes">0</td><td class="yes">312</td><td>0</td><td class="yes">6%</td><td>44.9%</td>
+          <td>规模大（占全池 30%），w 中位仅 6% 最深</td>
+        </tr>
+        <tr>
+          <td>rightSelect</td><td>7</td><td class="yes">7</td><td>0</td><td class="yes">0</td><td class="yes">7</td><td>0</td><td class="no">66.6%</td><td>—</td>
+          <td>干净但 <b>w 66.6% 偏拥挤</b></td>
+        </tr>
+        <tr>
+          <td>rightSide</td><td>9</td><td>8</td><td>1</td><td>1</td><td>9</td><td>0</td><td class="no">66.6%</td><td>44.4%</td>
+          <td>含 1 只质量 D（<code>600641</code> 先导基电）</td>
+        </tr>
+      </tbody>
+    </table>
+    </div>
+    <div class="ok">
+      <b>turnSelect 是当前最值得用的一个筛选层</b>：43 只全部额≥2亿、<b>质量 D 为 0</b>、过热为 0、w 中位仅 15.7%、门槛过 39 只。<b>它是「有质量门槛的左侧观察池」，而不是原始 80 只池。</b><br>
+      ⚠两处需注意：<b>①</b> 那 4 只硬出局（<code>688692</code> 达梦数据 / <code>688036</code> 传音控股 / <code>688111</code> 金山办公 / <code>688187</code> 时代电气）<b>质量评级全是 A，纯因科创板被硬排除</b>——说明「精选层」不等于「完全无风险标的」；<b>②</b> 底层信号（lsTurn）仍是「未过」状态，<b>精选层解决的是「名单质量」，不解决「信号有没有 alpha」</b>。
+    </div>
+  </div>
+
+  <!-- ===== 六、总结 ===== -->
+  <h2>六、一句话结论与实操排序</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>用途</th><th>应该用</th><th>不该用</th></tr></thead>
+      <tbody>
+        <tr><td><b>排除（硬标准）</b></td><td><code>grade</code> A/B · <code>amountYi</code>≥2亿 · <code>gatesHardOut</code>=false · 科创板/ST 排除</td><td>——</td></tr>
+        <tr><td><b>仓位调整</b></td><td><code>crowdAdj</code>（拥挤乘数，收紧而非排除）· <code>volWeight</code>（逆波动率缩放）</td><td>——</td></tr>
+        <tr><td><b>排序</b></td><td><code>score</code> 记分卡（实盘=回放，可外推）</td><td>——</td></tr>
+        <tr><td><b>候选池（左侧）</b></td><td><code>turnSelect</code> 43 只 ∩ 有买入类信号共振 ∩ 未涨停</td><td><code>lsTurn</code> 原始 80 只（含 26 只硬出局）</td></tr>
+        <tr><td><b>候选池（右侧）</b></td><td><code>rightSelect</code> 7 只 ∩ <b>排除 qsDiv</b></td><td>用「放量」作为启用条件（长样本已转负）</td></tr>
+        <tr><td><b>风险排除</b></td><td><code>qsDiv</code> 命中 → 排除（形态在、资金走）</td><td>把 qsDiv 当选股信号</td></tr>
+        <tr><td><b>不要用</b></td><td>——</td><td><code>qsUp</code>（净负+样本弱）· <code>lsPool</code>（三档全负+覆盖半池）· <code>qMom</code>（净负+前视）·「连榜越长越好」</td></tr>
+      </tbody>
+    </table>
+    <div class="info">
+      <b>关于「能确认是否有效」这个问题的诚实回答：</b><br>
+      <b>目前没有任何一个信号能被确认「有效」。</b>最接近的是 lsTurn（差一个 t 值），但 t=1.3 在统计上仍属噪声范围（<b>162 个窗口、净 +0.11%、中位数 −0.40%、胜率 46.1%</b>）——它连「方向稳定」都还做不到，因为中位数和胜率都略低于随机。<br><br>
+      <b>但这不等于整个系统没用</b>——它的<b>工程约束层</b>（质量门槛、流动性、拥挤度、波动率）是可靠的，真正弱的是<b>预测层</b>（信号 → 超额）。<b>把系统当「过滤器」用是有效的，当「选股器」用目前没有证据支持。</b>
+    </div>
+  </div>
+
+  <!-- ===== 七、口径 ===== -->
+  <h2>七、数据版本、口径与边界</h2>
+  <div class="foot">
+    <p><b>数据版本：</b>看板产物于 <b>2026-10-10 21:45</b> 重新导出（<code>dataAsOf</code> 2026-10-09，<code>mode</code> live）。<b>与今日 02:56 的版本已有差异</b>：台账 30→36 条、<code>bulk</code> 列 35→36（新增 <code>volWeight</code>/<code>crowdAdj</code>）、<code>markers</code> 6→8 个（新增 <code>turnSelect</code> 43 只 / <code>poolSelect</code> 312 只）、<code>heat</code> 已移除、<code>qsUp</code> 112→<b>94 只</b>。引用数字前请先重跑 <code>node src/server/ai_export.js</code>。</p>
+    <p><b>验证口径：</b>次日开盘成交入场 · 事件冷却 10 日 · 池内超额（减当日全池等权）· 扣 0.30% 往返成本 · 主口径 5 日。研究脚本 <code>tools/dev/_rsp_study.js</code>。数字取自 <code>factors.ledger</code> 的 <code>note</code> 字段（<b>不是 <code>why</code></b>——<code>why</code> 只有判读语，无数字）。</p>
+    <p><b>本文做了什么：</b>①逐条读取 L37–L42 台账原文，按其既定判据（净&gt;0 且 非重叠 t≥2 且 ≥2状态同号）重新判定；②把冻结 859 天的三个状态分档单独列出，用于识别闸门规则与数据的张力；③把「信号」（有超额假设）与「工程约束」（无超额假设）分开评定；④核对新暴露的精选层质量。<b>本文没有重跑任何回测</b>，全部引用看板既有产物。</p>
+    <p><b>边界声明：</b>①「未过」是按台账<b>既定预注册判据</b>判的，不是我自定的标准；②<b>qsUp/qsDiv/qMom 的有效样本仅约 290 事件天</b>，其「未过」的置信度低于左侧（807 事件天）；③qMom 的数字<b>含前视偏差、偏乐观</b>，台账已标明；④闸门状态按<b> t−1（前一交易日）</b>读数，当前为「缩量」；⑤本文不构成对任何信号「未来会失效」的判断——未过判据只说明<b>现有证据不足以支持使用</b>，随着样本积累结论可能变化。</p>
+    <p style="margin-top:14px;padding-top:12px;border-top:1px solid #cbd5e0"><b>免责声明：</b>以上内容基于公开数据和量化分析，仅供参考，不构成投资建议。市场有风险，投资需谨慎。任何投资决策应结合个人风险承受能力、资金状况和投资目标独立判断，必要时咨询持牌专业机构。过往表现不预示未来收益。</p>
+  </div>
+
+</div>
+</body>
+</html>

@@ -1872,6 +1872,9 @@ if (want("11d3. 消息面逐日存档（把 ai_news.json 的消息面冻结成 n
   chk("server.js 的 /api/ai/news-board 路由已接 boardPayload（轻量、不触发 ctxFor）",
     /news-board/.test(srv) && /boardPayload/.test(srv) && /news_archive\.js/.test(srv),
     (/news-board/.test(srv) ? "有 news-board" : "缺 news-board") + (/\\.boardPayload\\(ROOT\\)/.test(srv) ? "" : ""));
+
+  /* ⑧ boardPayload 查询条件与分页已拆到 test/test_news_board_query.js（避免本文件撞长度棘轮） */
+
   fs.rmSync(tmp3, { recursive: true, force: true });
 
   fs.rmSync(tmp, { recursive: true, force: true });

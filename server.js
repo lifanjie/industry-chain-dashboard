@@ -1036,13 +1036,13 @@ function handleRequest(req, res) {
       res.end('{"error":"method not allowed"}');
       return;
     }
-    /* 看板「消息面」面板：轻量只读，不触发下面的 ctxFor（那会装 792 只长历史上下文） */
+    /* 看板「消息面」面板：轻量只读。★ 2026-10-11 起支持查询/分页（?kind=&sentiment=&impact=&code=&q=&dateFrom=&dateTo=&page=&pageSize=） */
     if (sub === "news-board") {
-      let NA = null;
-      try { NA = require("./src/fetch/news_archive.js"); } catch (e) { NA = null; }
-      if (!NA) { res.writeHead(501, { "Content-Type": "application/json; charset=utf-8" }); res.end('{"error":"news_archive.js 缺失"}'); return; }
+      let NA = null, NBQ = null;
+      try { NA = require("./src/fetch/news_archive.js"); NBQ = require("./src/fetch/news_board_query.js"); } catch (e) { NA = null; }
+      if (!NA || !NBQ) { res.writeHead(501, { "Content-Type": "application/json; charset=utf-8" }); res.end('{"error":"news_archive.js 缺失"}'); return; }
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
-      res.end(JSON.stringify(NA.boardPayload(DATA)));
+      res.end(JSON.stringify(NA.boardPayload(DATA, NBQ.parseQuery(u.searchParams))));
       return;
     }
     /* ★ N376：看板「消息面自动抓取」面板：同样轻量只读（只读 news_feed.json 台账，不抓网络、不装上下文）。

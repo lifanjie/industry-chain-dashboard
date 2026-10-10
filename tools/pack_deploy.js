@@ -62,6 +62,9 @@ const BACKEND = [
   /* 消息面**逐日存档**：把 ai_news.json（AI 写的并列层）冻结成 news/YYYYMMDD.json，为验证
    * 「消息面 → 收益」积累可回放样本。由 server.js 的独立计时器 23:00 后调用，不参与名单/分数。 */
   "src/fetch/news_archive.js",
+  /* 消息面板的筛选/分页/回吐（从 news_archive.boardPayload 拆出，2026-10-11）。纯函数、零 IO；
+   * 只被 news_archive.js 消费。拆分是为了让 news_archive.js 不因查询条件增长而撞文件长度棘轮。 */
+  "src/fetch/news_board_query.js",
   /* 消息面**自动抓取**（★ N376）：把用户手机上刷的财联社/金十快讯取回来、归一化成 ai_news.json
    * 的条目（只写"命中了池内标的"的那些），台账落 news_feed.json。由 server.js 的独立计时器调用
    * （默认每 10 分钟），不参与名单/分数。 */
