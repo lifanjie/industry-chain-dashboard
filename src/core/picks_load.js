@@ -285,6 +285,83 @@ function buildCtx(dir, opts) {
     const i = dayIdx + off;
     return (i >= 0 && i < b.c.length && b.c[i] > 0) ? b.c[i] : null;
   };
+  /* ── 隔夜美股联动因子预计算（★ 2026-10-11）──────────────────────────────
+   * 为 EXTRA_FACTORS 的 usONR 提供数据。
+   * 加载 data/cross_us/ 的日K + us_data.js 的映射，预计算每只A股每天的
+   * strength=1 隔夜美股收益均值。缺失（无数据/无映射）→ ctx.usONR = null，
+   * extraFactors() 里缺席即不设键。 */
+  ctx.usONR = (function () {
+    try {
+      const crossDir = path.join(dir || DIR, "cross_us");
+      if (!fs.existsSync(crossDir)) return null;
+      /* 加载 usMap */
+      let usMapRaw;
+      try { usMapRaw = freshRequire(path.join(dir || DIR, "us_data.js")); } catch (e) { return null; }
+      const usMap = usMapRaw.US_MAP || usMapRaw;
+      if (!usMap || typeof usMap !== "object") return null;
+      /* 构建 A股 → [{usCode}] (strength=1 only) */
+      const aToUs1 = {};
+      for (const uc in usMap) {
+        const items = (usMap[uc] && usMap[uc].items) || [];
+        for (let j = 0; j < items.length; j++) {
+          if (items[j][2] === 1) {
+            const ac = items[j][0];
+            if (!aToUs1[ac]) aToUs1[ac] = [];
+            aToUs1[ac].push(uc);
+          }
+        }
+      }
+      if (Object.keys(aToUs1).length === 0) return null;
+      /* 加载 cross_us 文件，建立 {YYYYMMDD: {usCode: close}} */
+      const files = fs.readdirSync(crossDir).filter(f => /^\d{8}\.json$/.test(f)).sort();
+      if (files.length < 2) return null;
+      const usCloseByDate = {};
+      const neededCodes = new Set();
+      for (const codes of Object.values(aToUs1)) for (const c of codes) neededCodes.add(c);
+      for (const fname of files) {
+        try {
+          const raw = JSON.parse(fs.readFileSync(path.join(crossDir, fname), "utf8"));
+          const entry = {};
+          for (const c of neededCodes) {
+            if (raw.stocks && raw.stocks[c] && raw.stocks[c].c != null) entry[c] = raw.stocks[c].c;
+          }
+          if (Object.keys(entry).length > 0) usCloseByDate[fname.slice(0, 8)] = entry;
+        } catch (e) {}
+      }
+      const usDates = Object.keys(usCloseByDate).sort();
+      if (usDates.length < 2) return null;
+      /* 对每个 A 股交易日，找前一个美股交易日，算 strength=1 均值涨幅 */
+      const cal = ctx.calendar;
+      if (!cal) return null;
+      /* 输出: { dayIdx: { code: factorValue } } — 只存有值的 */
+      const out = {};
+      for (let di = 1; di < ctx.n; di++) {
+        const ymd = cal[di];
+        if (!ymd) continue;
+        const dk = ymd.replace(/-/g, "");
+        /* 二分找 < dk 的最大美股日期 */
+        let lo = 0, hi = usDates.length - 1, best = -1;
+        while (lo <= hi) { const m = (lo + hi) >> 1; if (usDates[m] < dk) { best = m; lo = m + 1; } else hi = m - 1; }
+        if (best <= 0) continue;
+        const usDk = usDates[best], usPrevDk = usDates[best - 1];
+        const curCloses = usCloseByDate[usDk], prevCloses = usCloseByDate[usPrevDk];
+        if (!curCloses || !prevCloses) continue;
+        const dayOut = {};
+        for (const aCode in aToUs1) {
+          const usList = aToUs1[aCode];
+          let sum = 0, cnt = 0;
+          for (let k = 0; k < usList.length; k++) {
+            const cur = curCloses[usList[k]], prev = prevCloses[usList[k]];
+            if (cur != null && prev != null && prev > 0) { sum += cur / prev - 1; cnt++; }
+          }
+          if (cnt > 0) dayOut[aCode] = sum / cnt;
+        }
+        if (Object.keys(dayOut).length > 0) out[di] = dayOut;
+      }
+      return Object.keys(out).length > 0 ? out : null;
+    } catch (e) { return null; }
+  })();
+
   /* ★ 结果级 memo 的准入标记（见文件上方 memoWrap）。**故意不可枚举**：
    *   `Object.assign({}, ctx, …)` 造出的派生副本不会带上它，于是那些副本一律不参与缓存 ——
    *   宁可少命中，也不能让两个不同的 ctx 撞到同一个键。 */

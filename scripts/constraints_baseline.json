@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-11T09:48:40",
-  "reason": "新增 sectors_archive + us_daily_backfill symbol修复 + cross_us数据12552文件",
+  "updatedAt": "2026-10-11T11:12:11",
+  "reason": "usONR因子落地: tools-dev 15→22, src-modules 163, requires 382/698",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
