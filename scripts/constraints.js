@@ -246,7 +246,9 @@ const PATH_CLAIMS = [
     what: "deploy.md「部署文件清单」的每一行" }
 ];
 
-/** 从某标题下的**表格**里抽第一列的反引号名字（纯函数） */
+/** 从某标题下的**表格**里抽第一列的反引号名字（纯函数）。
+ *  ★ 跳过最后一列含「运行时生成」的行：这些文件是运行期按需创建的，部署包里不一定有，
+ *    不应纳入「部署文件清单」的存在性校验（否则未生成过的文件会误报违例）。 */
 function extractTableNames(text, headingRe) {
   const lines = String(text || "").split("\n");
   let i = lines.findIndex(l => headingRe.test(l));
@@ -255,7 +257,12 @@ function extractTableNames(text, headingRe) {
   for (i++; i < lines.length; i++) {
     const l = lines[i];
     const m = l.match(/^\|\s*`([^`]+)`\s*\|/);
-    if (m) { names.push(m[1]); continue; }
+    if (m) {
+      /* 跳过「运行时生成」标记的行（最后一列含该字样） */
+      if (/运行时生成/.test(l)) continue;
+      names.push(m[1]);
+      continue;
+    }
     if (names.length && !/^\s*\|/.test(l)) break;   /* 表格结束 */
   }
   return names;

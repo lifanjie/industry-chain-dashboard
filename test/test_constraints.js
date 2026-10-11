@@ -117,6 +117,17 @@ section("3. 壳缓存指纹 —— 改壳必须升 CACHE（且不能把生成数
         SP.DATA_ROOT === path.resolve(process.env.DSH_DATA_DIR || path.join(DIR, "data"));
     } finally { try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch (e) { } } })(),
     "重定向命中临时根 ｜ 越界 null ｜ `DATA_ROOT` 默认就是 `<仓库>/data`");
+  /* ★ SW 禁用态（fetch handler 无 respondWith）：SHELL 内容变但 CACHE 不变 ⇒ 不报违例，只记 note。
+   *   防止对已有意禁用的架构变更反复要求 bump 版本号（SW 禁用后 CACHE 失去意义）。 */
+  const swDisabled = C.compareShell({ cache: "v1", digest: "bbb", unresolved: ["m"], count: 3, disabled: true }, base());
+  chk("★ SW 禁用时：内容变了但没升 CACHE ⇒ 无违例，只记 note",
+    swDisabled.violations.length === 0 && swDisabled.notes.some(n => /禁用/.test(n)),
+    "violations=" + swDisabled.violations.join(";") + " notes=" + swDisabled.notes.join(";"));
+  /* ★ SW 禁用态负向：disabled=false 时同输入必须仍报违例（守卫不许空转） */
+  const swEnabled = C.compareShell({ cache: "v1", digest: "bbb", unresolved: ["m"], count: 3, disabled: false }, base());
+  chk("★ SW 启用时：内容变了但没升 CACHE ⇒ 仍报违例（disabled=false 走老路径）",
+    swEnabled.violations.length === 1 && /CACHE 仍是 v1/.test(swEnabled.violations[0]),
+    swEnabled.violations[0] || "");
 }
 
 section("4. 门禁只许变强 —— 命令 / 规则数 / 断言数");
