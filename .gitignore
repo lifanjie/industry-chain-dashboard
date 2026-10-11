@@ -77,6 +77,12 @@ history_quarantine/
 logs/
 archive/dev-out/
 
+# ---- 外部工具记忆 / 临时草稿 ----
+.workbuddy/
+deploy/_force_*.sh
+deploy/_full_rebuild.sh
+docs/看板优化建议与harness提示词.md
+
 # ---- 编辑器 / 操作系统噪音 ----
 .vscode/
 .idea/
