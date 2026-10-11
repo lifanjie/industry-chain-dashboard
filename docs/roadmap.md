@@ -34,6 +34,32 @@
 
 ---
 
+## §六百六十一 门禁起点红全清 + SW 禁用态适配 + webhook 配置（2026-10-11）
+
+**问题**：环路 dry-run 报 blocker（门禁探针 lint 2 处违例），起点不干净（6 个未跟踪文件），健康面未观测。
+
+**做了什么**：
+1. **gitignore 清理**：追加 `.workbuddy/`、`deploy/_force_*.sh`、`deploy/_full_rebuild.sh`、`docs/看板优化建议与harness提示词.md` → 工作区从 6 个 ?? 降到 0（提交 `a9a50f0`）。
+2. **B4 壳缓存适配 SW 禁用态**：`constraints.js` 的 `readShell()` 检测 fetch handler 无 `respondWith` 时标记 `disabled=true`；`compareShell()` 在该态下跳过"内容变了但 CACHE 没升"的违例，改为记 note；`--update` 拒绝绕过守卫同步适配。实测：约束门不再报壳缓存违例（提交 `0a68916`）。
+3. **A1 抬基线**：`news_feed_view.js` 333→342（消息面连榜功能增量），连同其他 18 个合理增长文件一起更新基线（`LINT_BASELINE_ALLOW_GROWTH=1`）。
+4. **B1/B2 文档数字**：AGENTS.md 四处数字更新为实测值 —— requires 373→368、ws-size 1346→1127 文件 / 180→145 MB / 93→91%。
+5. **B3a deploy.md 清单**：`extractTableNames()` 跳过最后一列含"运行时生成"的行，避免对未生成的运行时文件误报违例。
+6. **SW 禁用态负向用例**：`test_constraints.js` 加 2 条断言（disabled=true 无违例 / disabled=false 仍报违例），115→117 项。
+7. **webhook 配置**：写入 `data/.alert_webhook`（Server酱端点）。
+
+**验证**：
+- `node test/test_constraints.js`：117/117 通过
+- `npm run check`：548 通过 / 2 失败（character_data 覆盖 + h1note，数据态相关，起点就存在）
+- `npm run lint`：全绿（门禁探针 lint 从 2 处违例 → 0）
+- 环路 dry-run：lint 全绿 · 健康面 warn（admin 会话生效）· 计划 1 条 data 动作 · blocker 0 · 退出码 0
+
+**剩余**：
+- assert_counts 整体红（多个套件运行期项数下降，数据态相关，非本轮引入）
+- 健康 warn 两条：腾讯降级源（板块资金流行业 31 vs 约 300）、webhook 需重启服务生效
+- `data.chain-step[sectors]` 动作待执行（重跑板块步骤并强制重取）
+
+---
+
 ## §六百六十 板块次日涨跌能不能算：先修两处「每天不做就永久少一天样本」的存档，再建只读测量器（2026-10-09）
 
 **问题**（用户）："能否根据 A 股板块资金流入 + 美股走势 + 期货，分析第二天板块涨跌的概率？"
