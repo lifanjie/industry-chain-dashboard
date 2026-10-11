@@ -192,7 +192,7 @@ const DOC_CLAIMS = [
   { id: "loop-rules", file: "docs/LoopEngineering方案.md", re: /\*\*表里就是这\s*(\d+)\s*条\*\*/g,
     what: "loop_diag.RULES 的条数（加规则必须同时加覆盖用例）",
     expect: () => { const n = loopRules(); return n == null ? null : [n]; } },
-  { id: "loop-phases", file: "docs/LoopEngineering方案.md", re: /清单共\s*(\d+)\s*个/g,
+  { id: "loop-phases", file: "docs/LoopEngineering红线.md", re: /清单共\s*(\d+)\s*个/g,
     what: "loop_core 的 phase 个数（R10 那 8 个；CLI 侧的 dry 不算）",
     expect: () => { const n = loopPhases(); return n == null ? null : [n]; } },
   { id: "loop-chain-steps", file: "docs/LoopEngineering方案.md", re: /（(\d+)\s*步收盘链）/g,
@@ -201,7 +201,7 @@ const DOC_CLAIMS = [
   { id: "loop-ledger-cap", file: "docs/LoopEngineering方案.md", re: /保留最近\s*(\d+)\s*轮/g,
     what: "loop_core.LEDGER_CAP（台账保留轮数）",
     expect: () => { const n = loopLedgerCap(); return n == null ? null : [n]; } },
-  { id: "loop-recent-days", file: "docs/LoopEngineering方案.md", re: /`--recent-days`（默认\s*(\d+)\s*）/g,
+  { id: "loop-recent-days", file: "docs/LoopEngineering红线.md", re: /`--recent-days`（默认\s*(\d+)\s*）/g,
     what: "loop_observe.DEFAULT_RECENT（R6 的缺口窗口）",
     expect: () => { const n = loopRecentDays(); return n == null ? null : [n]; } },
   /* ★ N210：守卫**套件数**（两份文档各一条）。加它的当天就抓到一处真漂移：本文件 §九 写着「十套」而实测 **12**

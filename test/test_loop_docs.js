@@ -19,7 +19,8 @@ const F = require("./_loop_fixtures.js");
 const H = F.makeHarness("Loop Engineering · 方案文档的可核主张（红线表 ↔ 真符号 / 真断言）");
 const chk = H.chk, sec = H.sec;
 
-const DOC = "docs/LoopEngineering方案.md";
+const DOC_REDLINE = "docs/LoopEngineering红线.md";
+const DOC_PLAN = "docs/LoopEngineering方案.md";
 /* ⚠ 这份清单要**跟着套件面走**（N92 拆出 `test_loop_cleanup.js` 时就漏登记过一次：新套件里的守卫编号
  *   会"找不到"却没人知道是清单旧了）。判据 ② 的闭合面 = **十二个不读本文档的环路套件**（`test_loop_docs.js`
  *   自己不列 —— 它在读的就是本文档，列进来等于自证）。
@@ -41,8 +42,10 @@ const SUITES = ["test_loop.js", "test_loop_safety.js", "test_loop_round.js", "te
 
 /** **唯一实现**：从 §二 红线表抽出「守卫编号」与「实现符号」，逐个回套件 / 源码里核。
  *   纯函数（读盘与"文件在不在"都从参数注入）⇒ **负向用例可以喂合成的表**，不必改真文档。 */
-function checkRedline(docText, read, exists) {  const a = docText.indexOf("## 二、"), b = docText.indexOf("## 三、");
-  const body = (a < 0 || b < a) ? "" : docText.slice(a, b);
+function checkRedline(docText, read, exists) {  const a = docText.indexOf("## 二、");
+  /* §二 之后可能是 §三（原文件）或 §六（拆出的红线文件）—— 找下一个 `## ` 标题即可。 */
+  const nextSec = a >= 0 ? docText.indexOf("\n## ", a + 4) : -1;
+  const body = (a < 0) ? "" : docText.slice(a, nextSec < 0 ? undefined : nextSec);
   const rows = body.split("\n").filter(l => /^\| R\d/.test(l));
   /* ⚠ 表格里 `\|\|` 是**转义的字面量竖线**（R2 那行写的是 `if (!gitUsable \|\| git.dirty)`）——
    *   裸 `split("|")` 会把它当成列分隔符 ⇒ 那一行数出 **6** 格。只按**未转义**的竖线切。 */
@@ -78,8 +81,9 @@ function checkRedline(docText, read, exists) {  const a = docText.indexOf("## �
   return { rows: rows.length, cells: cells, refs: refs, danglingRefs: danglingRefs, symbols: symbols, badSymbols: badSymbols, weakCriteria: weakCriteria };
 }
 const read = (p) => fs.readFileSync(p, "utf8");
-const docText = read(P(DOC));
-const R = checkRedline(docText, read, fs.existsSync);
+const redlineText = read(P(DOC_REDLINE));
+const planText = read(P(DOC_PLAN));
+const R = checkRedline(redlineText, read, fs.existsSync);
 
 /* ---------------- 1. 表本身的结构：行数只许增、每行四格、判据列不许空 ---------------- */
 sec("1. §二 红线表的结构（18 行是**棘轮下限**：删红线等于把约束悄悄放宽）");
@@ -140,7 +144,7 @@ function docJsonKeys(docText) {
   if (!m) return null;
   return m[1].split(",").map(s => s.trim()).filter(s => /^[A-Za-z_][A-Za-z0-9_]*$/.test(s));
 }
-const docKeys = docJsonKeys(docText) || [];
+const docKeys = docJsonKeys(planText) || [];
 const tmpDir82 = fs.mkdtempSync(path.join(os.tmpdir(), "loopdocs82-"));
 let liveKeys = [];
 try {
@@ -172,7 +176,7 @@ function docRoundKeys(docText) {
   if (!m) return null;
   return m[1].split(",").map(s => s.trim().replace(/\?$/, "")).filter(s => /^[A-Za-z_][A-Za-z0-9_]*$/.test(s));
 }
-const docRk = docRoundKeys(docText) || [];
+const docRk = docRoundKeys(planText) || [];
 const d83 = fs.mkdtempSync(path.join(os.tmpdir(), "loopdocs83-"));
 let liveRk = [];
 try {
@@ -187,8 +191,8 @@ chk("★ N83：真跑一轮的记录里**每一个字段**都写在契约块里�
   "契约 " + docRk.length + " 个 / 真跑记录 " + liveRk.length + " 个" + (undocumented83.length ? " / **没写进文档**：" + undocumented83.join(",") : "（无遗漏）"));
 chk("★ N83：契约里**不带 `?`** 的字段必须都在真跑记录里（带 `?` 的按情形可选，如只在回滚轮次出现的 `botched`）；反过来 `botched` 在这轮**不许**出现（没回滚就不该有它）",
   (() => {
-    const at = docText.indexOf("一轮记录的字段");
-    const seg = docText.slice(at, at + 1200);
+    const at = planText.indexOf("一轮记录的字段");
+    const seg = planText.slice(at, at + 1200);
     const m = seg.match(/\{([^{}]*)\}/);
     const mustHave = m[1].split(",").map(s => s.trim()).filter(s => /^[A-Za-z_][A-Za-z0-9_]*$/.test(s));
     return mustHave.every(k => liveRk.indexOf(k) >= 0) && liveRk.indexOf("botched") < 0 && /botched\?/.test(seg);
@@ -260,8 +264,8 @@ function cmpShape(spec, live, at, acc) {
 }
 const clean139 = (o) => o.missing.length === 0 && o.extra.length === 0 && o.wrong.length === 0;
 const brief139 = (o) => (o.missing.length ? " 少：" + o.missing.join(",") : "") + (o.extra.length ? " 多：" + o.extra.join(",") : "") + (o.wrong.length ? " 形状：" + o.wrong.join(",") : "");
-const obsSpec139 = parseShape(balancedBlock(docText, "嵌套的 `obs` = 诊断的输入"));
-const idsSpec139 = parseShape(balancedBlock(docText, "嵌套的 `issueDetail[]`"));
+const obsSpec139 = parseShape(balancedBlock(planText, "嵌套的 `obs` = 诊断的输入"));
+const idsSpec139 = parseShape(balancedBlock(planText, "嵌套的 `issueDetail[]`"));
 const tmp139 = fs.mkdtempSync(path.join(os.tmpdir(), "loopdocs139-"));
 let rec139 = null;
 try {
@@ -323,7 +327,7 @@ function docEnvelopeKeys(docText) {
   if (!m) return null;
   return m[1].split(",").map(s => s.trim()).filter(s => /^[A-Za-z_][A-Za-z0-9_]*$/.test(s));
 }
-const docEnv220 = docEnvelopeKeys(docText) || [];
+const docEnv220 = docEnvelopeKeys(planText) || [];
 const tmpDir220 = fs.mkdtempSync(path.join(os.tmpdir(), "loopdocs220-"));
 let liveEnv220 = [];
 try {
@@ -352,7 +356,7 @@ sec("9. `--dry` 退出码的说法：五个面都必须写全**两类**可判定
 const help187 = (() => { try { return String(require("child_process").execFileSync(process.execPath, [P("scripts", "loop.js"), "--help"], { encoding: "utf8", timeout: 60000 })); } catch (e) { return ""; } })();
 /* ⚠ 四个面（**不是**五个）：`--help` 的**输出**就是"CLI 帮助文本"那一面；再把 `scripts/loop.js` 源码当第五面是**空转** ——
  *   N185 的**代码注释**里就写着两类，源码面因此永远为真（负向对照实测：把帮助文本改回旧口径，源码面照样绿）。 */
-const faces187 = [["`--help`", help187], ["AGENTS.md", read(P("AGENTS.md"))], ["方案", docText], ["deploy.md", read(P("docs", "deploy.md"))]];
+const faces187 = [["`--help`", help187], ["AGENTS.md", read(P("AGENTS.md"))], ["方案", planText], ["deploy.md", read(P("docs", "deploy.md"))]];
 const both187 = (t) => /(计划为空|plan 为空)[\s\S]{0,300}?--agent-cmd|--agent-cmd[\s\S]{0,300}?(计划为空|plan 为空)/.test(t);
 const talks187 = faces187.filter(x => /--dry|loop:dry/.test(x[1]) && /退出/.test(x[1]));
 const bad187 = talks187.filter(x => !both187(x[1]));
@@ -386,7 +390,7 @@ chk("★ N226 负向（守卫不许空转）：把改前那两句（`31 条命�
 /* ★ N201：§三 的诊断规则表**逐行**都要与 `loop_diag.RULES` 对得上 —— 只改计数不改表，读表的人就会漏看一条
  *   （实测 N199 加 `server.stale` 时正是这样：claim 的数字对上了、表里却没那一行）。`loop.repeat` 是运行时合成的，不进表。 */
 {
-  const ids201 = [...fs.readFileSync(P(DOC), "utf8").matchAll(/^\|\s*\d+[a-z]?\s*\|\s*`([a-z][\w.:-]+)`\s*\|/gm)].map(m => m[1]);
+  const ids201 = [...fs.readFileSync(P(DOC_PLAN), "utf8").matchAll(/^\|\s*\d+[a-z]?\s*\|\s*`([a-z][\w.:-]+)`\s*\|/gm)].map(m => m[1]);
   const rules201 = require(P("src", "core", "loop_diag.js")).RULES.map(r => r.id);
   chk("★ N201：方案 §三 规则表与 `RULES` **互为子集**（表里每行都是真规则、每条真规则都在表里）",
     ids201.length === rules201.length && rules201.every(id => ids201.indexOf(id) >= 0),
@@ -410,7 +414,7 @@ const cleanWording = (diag, brief, row) => {
    *   这样以后再拆一次也不会假红（断言本身一字未放宽：仍要求那两条字面写法）。 */
   const diag211 = ["loop_diag.js", "loop_diag_rules.js"].map(f => fs.readFileSync(P("src", "core", f), "utf8")).join("\n");
   const brief211 = fs.readFileSync(P("src", "core", "loop_brief.js"), "utf8");
-  const row211 = (docText.match(/^\|\s*15\s*\|[^\n]*$/m) || [""])[0];
+  const row211 = (planText.match(/^\|\s*15\s*\|[^\n]*$/m) || [""])[0];
   chk("★ N211：`repo.clean` 的读数三处都点名「lint 探针」并写明**不是全门**（diag 标题 / 证据包 / 方案 §三 表第 15 行）",
     cleanWording(diag211, brief211, row211),
     "diag 点名=" + /title:\s*\(\)\s*=>\s*"lint 探针/.test(diag211) + " · brief 点名=" + /- lint 探针：/.test(brief211) +
@@ -466,10 +470,10 @@ function pickPath(obj, pathTxt) {
   return cur;
 }
 const semRows = (() => {
-  const at = docText.indexOf("语义**变过**的字段");
+  const at = planText.indexOf("语义**变过**的字段");
   if (at < 0) return [];
   const rows = [];
-  docText.slice(at, at + 4000).split("\n").forEach(l => {
+  planText.slice(at, at + 4000).split("\n").forEach(l => {
     const m = l.match(/^\|\s*`([^`]+)`\s*\|\s*([^|]+?)\s*\|/);
     if (m) rows.push({ path: m[1].trim(), from: m[2].trim() });
   });

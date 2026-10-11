@@ -1030,3 +1030,65 @@ heat 下架后 `backtest_core.js` 残留 `heatPit`（meta 字段）/ `PIT`（cha
 - `.workbuddy/` 仍 untracked（运行期记忆文件，不挡回滚，未并入版本）。
 
 ---
+
+## §六百六十二 自主环路首轮真跑：台账从 1 轮到 2 轮，noop 留底（2026-10-11）
+
+**问题**：环路投入侧齐备（22 模块 419KB、15 套守卫 8727 行、946 处断言、647KB 方案文档），但台账仅 1 轮且该轮 `failed`（数据侧复验未过 `health.warn`），车有护栏无油门。用户要求按三段式让环路真正跑起来并留下第一轮成功台账。
+
+**第一段诊断实测**：
+- `node scripts/loop.js --status`：台账 1 轮（`failed`，issues=3，动作=1，验证未过；判据 1/4 条没过「issue 消失：health.warn」，代码侧过门未回滚）。
+- `node scripts/loop.js --once --dry --health-session=auto`：退出码 **0**（非 4），诊断 3 条全 `info`（`health.unobserved` / `picks.dossier` / `repo.clean`），计划 0 动作，判定"收敛"。
+- §八「怎么跑」（行 413–492）：健康面要登录（`--health-session=auto` 已读到 admin 未过期会话）；退出码 0/1/2/3/4 语义明确；两个开闸开关默认关。
+- loop_diag **19 条规则**（id 0–18）；loop_act **7 个白名单动作**：`data.flow-gap` / `data.chain-step` / `fixer.shell-cache-bump` / `fixer.roadmap-archive` / `fixer.baseline-record` / `agent.dossier` / `ops.restart-service`。
+- `git status --porcelain` **空** ⇒ 起点干净；`CLEAN_EXCLUDES = ["data","dist","backups","archive","history_quarantine","node_modules"]`，这些目录下未跟踪文件不计脏。
+
+**第二段提案**：只开 `data.*` 两个动作（`data.flow-gap` + `data.chain-step`），保持 `fixer.*` / `agent.*` / `ops.*` 全关；不加 `--allow-baseline-update` / `--allow-push` / `--agent-cmd`。用户确认并接受"门户未起时也跑一轮留底"。
+
+**第三段执行实测**：
+- 命令：`node scripts/loop.js --once --focus=data --health-session=auto`
+- 退出码：**0**
+- phase：**noop**（无事可做 ⇒ 收敛；诊断仅 2 条 info：`health.unobserved` + `repo.clean`，无 blocker/warn，`--focus=data` 下无动作触发）
+- 台账：从 1 轮增至 **2 轮**（第 2 轮 `noop`，issues=2，动作=0，验证=—）
+- 证据包：`data/loop_briefs/round-2.md` **存在**（与 round-1.md 同在）
+- 复核：`node scripts/loop.js --status` 可见第 2 轮；最近一次链跑更新为 2026-10-11 08:06:15Z（13/13 步，成功 5 / 跳过 8 / 失败 0）
+
+**红线遵守**：
+- R2（起点干净）：✅ `git status --porcelain` 为空
+- R4（不写基线）：✅ 未开 `fixer.baseline-record`，未加 `--allow-baseline-update`
+- R5（不动 data/ 下文件）：✅ `data.*` 走既有生成器，未手改
+- R3（红了不回滚）：✅ 无代码动作，无回滚触发
+- 未 push / reset --hard / clean -x：✅ 全程不涉及
+- 证据包与台账同寿命：✅ cleanup 默认不删
+
+**还剩什么**：
+- 门户未起（ECONNREFUSED）⇒ `health.unobserved` 持续 info；要消除需人工启动 `node server.js` 或 systemd。
+- 第 1 轮的 `health.warn`（腾讯降级源）仍未消：板块资金流行业覆盖 31 vs 约 300，等上游恢复或人工切换数据源。
+- `data.chain-step` 本轮未触发（收盘链步骤无失败判据）；若需补跑跳过的 8 步（bars/index/history/picks/leftside 等），需对应步骤出现可补判据或手动 `node src/server/close_chain.js --only=<step>`。
+- 本轮 `noop` 是"诊断无触发动作"的正常收敛，不是"数据一定没问题"；数据面真实状态仍受限于门户不可达。
+
+---
+
+## §六百六十三 拆分 LoopEngineering方案.md → 红线 + 细则（2026-10-11）
+
+**动机**：`docs/LoopEngineering方案.md` 647KB / 4920 行，其中 §九 测试与门禁占 327KB（50%），而 AI 运维每轮真正需要的红线表只有 5.5KB（§二）。AGENTS.md 每轮注入上下文，大文件浪费 token 且让关键红线被埋在测试细则前面。
+
+**做了什么**：
+- 新建 `docs/LoopEngineering红线.md`（≈80 行 / ≈7KB）：§二 自主权边界（18 行红线表 + HTML 注释块 + 引用块，**逐字搬迁零删改**）+ §六 验证阶梯 + §十 不做什么清单。
+- `docs/LoopEngineering方案.md` 删除 §二/§六/§十 正文，三处各留一行指向新文件。原文件 4920 → ≈4860 行。
+- `AGENTS.md` L327/L336 两处引用改为指向 `docs/LoopEngineering红线.md`。
+- `scripts/constraints.js`：`loop-phases`、`loop-recent-days` 两条 claim 的 `file` 字段从 `"docs/LoopEngineering方案.md"` 改为 `"docs/LoopEngineering红线.md"`（锚点文本随 §二 搬走了；**不是 --update 绕过**，基线值/正则/expect 函数均不变）。
+- `test/test_loop_docs.js`：拆成 `DOC_REDLINE`（给 §二 红线表）+ `DOC_PLAN`（给 §三/§七 等仍在原文件的章节）；`checkRedline()` 的边界定位从硬编码 `"## 三、"` 改为找下一个 `## ` 标题（兼容两种文件结构）。
+
+**验证结果**：
+- `node test/test_loop_docs.js` → exit 0，✓ 全部通过（31 项）
+- `node scripts/constraints.js --check` → exit 0，✓ 18 条文档数字全一致（含 loop-phases=8、loop-recent-days=7）
+- `npm run lint` → exit 0，✓ 6 条规则全过
+- `npm run check` → exit 1，549 通过 / 1 失败（`h1note` 预存数据态问题，stash 验证拆分前已存在，与本次无关）
+
+**红线遵守情况**：
+- 红线表 18 行逐字搬迁、零删改（HTML 注释块一并搬）
+- constraints 红了只修文档路径以匹配搬迁，未用 `--update`
+- 门禁只变强（`checkRedline` 边界定位更通用，断言数不变）
+- 未 push / reset --hard / clean -x
+
+---
