@@ -214,20 +214,39 @@ const FACTOR_CANDIDATES = [
     dataSource: "data/sector_klines/YYYYMMDD.json + presets.js + sectors_data.js chainMatch",
     candidate: "对每只 A 股，取其所属行业板块指数过去 5 日涨幅作为因子值",
     train: {
-      panel: "640 天 × 98 只 A 股（仅 4 条链可映射到行业板块：energy/finance/consume/utility）",
-      coverage: "98/1035 = 9.5%（35 条链中 31 条映射到概念板块，无 K 线数据）",
+      panel: "640 天 × 1180 只 A 股（34/35 条链有板块K线，含26个概念板块）",
+      coverage: "1180/1239 = 95%（概念板块K线已补充）",
       ic1d: -0.003, t1d: -0.85,
       ic5d: -0.023, t5d: -5.68, halvesSameSign: true,
       ic10d: -0.025, t10d: -6.08
     },
     criteria: "同 usOvernightRet",
-    status: "已裁决：**不可用**（覆盖率 9.5% + IC 为负）",
-    why: "① 覆盖率仅 9.5%（31/35 条链映射到概念板块，sector_klines 只有行业板块 K 线）；" +
-      "② IC 为弱负值（5日 IC=-0.023, t=-5.68），呈反转效应而非动量；" +
-      "③ 即使补全概念板块 K 线，负 IC 意味着方向与预期相反。",
+    status: "已裁决：**不可用**（IC 为负，呈反转效应）",
+    why: "覆盖率已修复至 95%（概念板块K线已补充），但 IC 仍为负（5日 IC=-0.023, t=-5.68）。" +
+      "板块涨 → 成分股反而跌（短期反转效应），方向与动量假设相反。",
     verify: ["node --max-old-space-size=4096 tools/dev/_sector_momentum_study.js"],
-    note: "如需提升覆盖率，需补充概念板块历史 K 线（ashareapi /v1/kline 支持 pt 代码）。" +
-      "但 IC 为负，即使覆盖率提升也需要翻转符号或放弃。"
+    note: "概念板块K线已补充（覆盖率9.5%→95%），但IC仍为负。反转效应可能是短期均值回归。"
+  },
+  {
+    key: "futOvernightRet", label: "期货隔夜联动收益（对应期货 T-1 日涨跌幅）",
+    frozenAt: "2026-10-11",
+    dataSource: "新浪 InnerFuturesNewService.getDailyKLine + cross_core.readConsts().futMap",
+    candidate: "对每只 A 股，取 futMap 中对应国内期货 T-1 日收盘涨跌幅作为因子值；按 strength(1/2) 分组",
+    train: {
+      panel: "640 天 × 96 只 A 股（32 个国内期货品种，海外期货新浪不支持）",
+      coverage: "96/1034 = 9.3%",
+      all: { ic1d: -0.003, t1d: -0.72, ic10d: 0.013, t10d: 3.24 },
+      s1: { ic1d: -0.007, t1d: -1.09, halvesSameSign1d: true, ic10d: 0.002, t10d: 0.35 },
+      s2: { ic1d: -0.003, t1d: -0.69, ic10d: 0.017, t10d: 3.46 }
+    },
+    criteria: "同 usOvernightRet",
+    status: "已裁决：**不可用**（1日IC不显著 + 覆盖率9.3% + 品种方向矛盾）",
+    why: "① 1日 IC=-0.003 (t=-0.72)，不显著；② 覆盖率仅 9.3%（96/1034）；" +
+      "③ strength=1 反而不如 s2，强联动标签无效；④ 品种间方向矛盾（化工负、农产品正、有色混合）；" +
+      "⑤ 10日 IC 勉强显著(t=3.24)但更像中期趋势共振而非隔夜传导；" +
+      "⑥ 海外期货(hf_)新浪接口不支持，仅国内期货(nf_)可用。",
+    verify: ["node --max-old-space-size=4096 tools/dev/_futures_overnight_study.js"],
+    note: "个别品种(纯碱SH/沥青BU/生猪LH/铜CU)有信号但样本量小(n≈1278~4473)，可能是噪声。"
   }
 ];
 
