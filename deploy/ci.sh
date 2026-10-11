@@ -175,6 +175,7 @@ run "回填行重跑守卫"  node test/test_picks_bfguard.js
   run "徽章时机守卫"    node test/test_badge_clock.js
   run "上游源巡检"      node test/test_upstream_patrol.js
   run "美股日K回填"     node test/test_us_daily_backfill.js
+  run "板块资金流存档"   node test/test_sectors_archive.js
   run "资金流体检"      node test/test_flow_health.js
   run "ashareapi 适配层" node test/test_ashare_source.js
   run "付费行情批量"    node test/test_ashare_quote.js
