@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-11T08:39:11",
-  "reason": "上游巡检：src-modules 159→160 + test_upstream_patrol 登记",
+  "updatedAt": "2026-10-11T09:19:26",
+  "reason": "新增 test_us_daily_backfill.js（31 断言）+ src/fetch/us_daily_backfill.js（美股日K回填器）",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -123,6 +123,7 @@
       "node test/test_picks_gates_frozen.js",
       "node test/test_badge_clock.js",
       "node test/test_upstream_patrol.js",
+      "node test/test_us_daily_backfill.js",
       "node test/test_flow_health.js",
       "node test/test_ashare_source.js",
       "node test/test_ashare_quote.js",
@@ -199,6 +200,7 @@
       "node test/test_picks_gates_frozen.js",
       "node test/test_badge_clock.js",
       "node test/test_upstream_patrol.js",
+      "node test/test_us_daily_backfill.js",
       "node test/test_flow_health.js",
       "node test/test_ashare_source.js",
       "node test/test_ashare_quote.js",
@@ -298,6 +300,7 @@
       "test_ulist_fallback.js": 40,
       "test_ulist_paid.js": 51,
       "test_upstream_patrol.js": 50,
+      "test_us_daily_backfill.js": 34,
       "test_us_data.js": 37,
       "test_vol_unit.js": 18
     },

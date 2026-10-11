@@ -1,7 +1,7 @@
 {
   "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
-  "updatedAt": "2026-10-10T17:54:59",
-  "reason": "（未写原因）",
+  "updatedAt": "2026-10-11T17:00:00",
+  "reason": "新增 test_us_daily_backfill.js(31) + test_upstream_patrol.js(50)",
   "counts": {
     "test/test_dashboard.js": 550,
     "test/test_coverage_ratio.js": 4,
@@ -69,6 +69,8 @@
     "test/test_phase_windows.js": 101,
     "test/test_table_align.js": 28,
     "test/test_push_news.js": 41,
+    "test/test_us_daily_backfill.js": 31,
+    "test/test_upstream_patrol.js": 50,
     "test/test_data_state_counts.js": 30,
     "test/test_vol_unit.js": 21,
     "test/test_local_day.js": 13

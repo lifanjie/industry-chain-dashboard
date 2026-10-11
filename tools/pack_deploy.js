@@ -41,7 +41,7 @@ const SLIM = HAS("--slim");
 /* ---------- 包内容分类（改代码时同步改这里） ---------- */
 /* ① 后端运行必需 */
 const BACKEND = [
-  "server.js", "src/server/auth_core.js", "src/server/auth_sessions.js", "src/server/alerts_server.js", "src/server/push_core.js", "src/server/upstream_patrol.js",
+  "server.js", "src/server/auth_core.js", "src/server/auth_sessions.js", "src/server/alerts_server.js", "src/server/push_core.js", "src/server/upstream_patrol.js", "src/fetch/us_daily_backfill.js",
   "src/server/snapshot_core.js", "src/server/snapshot_prev_read.js", "src/server/snapshot_schedule.js", "src/server/snapshot.js", "src/fetch/prev_data_read.js", "src/fetch/character.js", "src/fetch/character_fetch.js",
   "src/fetch/bars_fetch.js", "src/fetch/bars_len.js", "src/fetch/events_fetch.js", "src/fetch/fetch_fin.js",
   /* 指数日线抓取：选股面板的**大盘基准**（此前全项目一个指数都没有，只有"池内相对"超额） */

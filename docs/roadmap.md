@@ -1162,3 +1162,43 @@ node scripts/constraints.js --check        # 约束门通过
 - constraints --update 有 reason 记录
 
 ---
+
+## §六百六十五 新浪美股日K历史回填器（2026-10-11）
+
+### 为什么做
+
+跨资产因子研究（路径 A）需要美股历史数据，但 cross_archive.js 只能从今天起攒、无法回填。
+新浪 `US_MinKService.getDailyK` 接口可回溯到 1984 年，覆盖 usMap 里全部 140 只美股/指数。
+东财 push2his 端点实测不返回美股数据（2026-05-20 验证），只能走新浪。
+
+### 做了什么
+
+新增 `src/fetch/us_daily_backfill.js`（~230 行），功能：
+- 遍历 `cross_core.readConsts().usDef` 的 140 只美股
+- 逐只调用新浪日K接口（JSONP，带 Referer 防盗链）
+- 按日期重组为 `data/cross_us/YYYYMMDD.json`（与 cross_archive 的 data/cross/ 互补）
+- 支持增量（已有文件跳过）、`--days=N`（最近 N 交易日）、`--force`（覆盖）
+- 并发 2 + 步频 500ms（参照 history_backfill 稳健档）
+
+配套：
+- `test/test_us_daily_backfill.js`（31 断言：代码映射 / 日期重组 / coverage / 导出完整性 / 错误处理）
+- package.json check/test:all 注册
+- deploy/ci.sh 注册
+- pack_deploy BACKEND 清单登记
+- AGENTS.md src-modules 160→161
+- constraints_baseline + assert_counts 基线同步
+
+### 门禁验证
+
+- `npm run check`：constraints ✓ / lint ✓ / pack_deploy ✓ / test 31/31 ✓
+- 唯一失败项 h1note 是既有数据面问题（stash 前后同样 549/1），与本批改动无关
+
+### ⚠ 重要边界
+
+这份存档**当前不被选股/预警/作战单消费**。唯一用途是为将来积累可回放样本。
+等 ≥60 个交易日后，再走「先测量、再上线」。
+
+- 未 push / reset --hard / clean -x
+- constraints --update 有 reason 记录
+
+---
