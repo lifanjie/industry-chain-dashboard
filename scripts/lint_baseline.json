@@ -1,7 +1,7 @@
 {
   "note": "scripts/lint.js 的基线（文件行数棘轮 + 前端内联 on* 棘轮；两者都只许变短）",
-  "updatedAt": "2026-10-11T07:21:39",
-  "reason": "test_constraints.js 加 SW 禁用态负向用例 (+11 行)",
+  "updatedAt": "2026-10-11T07:51:30",
+  "reason": "push_view.js 恢复 SW register (+8 行)",
   "sizes": {
     "src/core/alerts_core.js": 262,
     "src/core/backtest_core.js": 267,
@@ -256,7 +256,7 @@
     "public/js/picks_side_view.js": 342,
     "public/js/picks_view.js": 2166,
     "public/js/positions.js": 385,
-    "public/js/push_view.js": 225,
+    "public/js/push_view.js": 234,
     "public/js/pw_policy.js": 36,
     "public/js/quote_source.js": 48,
     "public/js/render_table.js": 1109,
