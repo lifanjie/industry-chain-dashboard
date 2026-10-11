@@ -435,7 +435,12 @@ function readShell() {
   const cache = (sw.match(/const CACHE = "([^"]+)"/) || [])[1] || null;
   const block = (sw.match(/const SHELL = \[([\s\S]*?)\];/) || [])[1] || "";
   const entries = [...block.matchAll(/"\.\/([^"]*)"/g)].map(m => m[1]);
-  return { cache, entries };
+  /* ★ SW 缓存禁用态检测：fetch handler 里没有 `e.respondWith` ⇒ SW 不接管网络请求，
+   *   CACHE 版本号失去意义（老客户端不会命中旧壳）。此时跳过"内容变了但 CACHE 没升"的违例，
+   *   避免对已有意禁用的架构变更反复要求 bump 版本号。判据稳定：只看代码结构，不看注释。 */
+  const fetchHandler = (sw.match(/self\.addEventListener\(\s*["']fetch["'][\s\S]*?\)\s*;/) || [])[0] || "";
+  const disabled = !!fetchHandler && !/respondWith/.test(fetchHandler);
+  return { cache, entries, disabled };
 }
 /** ★ N209：「SHELL 里哪些条目是**生成数据**」按**仓库自己的 `data/`** 判（`fs.existsSync(<ROOT>/data/<名>)`），
  *  **不许**再按"`resolveStatic` 解析出来的路径在不在 `data/` 下"判 —— 那个判法把"数据根"耦合进了壳指纹：
@@ -447,7 +452,7 @@ function readShell() {
  *  `data/` 是**发布布局**（P4），与数据根是否被重定向无关 ⇒ 判据稳定。 */
 const isRepoDataFile = name => fs.existsSync(path.join(ROOT, "data", name));
 function shellState(SP) {
-  const { cache, entries } = readShell();
+  const { cache, entries, disabled } = readShell();
   const files = {}, unresolved = [], dataEntries = [];
   for (const e of entries) {
     /* ★ 排除**生成数据**（SHELL 里有 8 个：presets / daily_bars / character_data / events / fin / h1 /
@@ -462,7 +467,7 @@ function shellState(SP) {
   }
   const digest = crypto.createHash("sha1")
     .update(Object.keys(files).sort().map(k => k + ":" + files[k]).join("\n")).digest("hex").slice(0, 12);
-  return { cache, count: entries.length, digest, files, unresolved: unresolved.slice().sort(), dataEntries: dataEntries.sort() };
+  return { cache, count: entries.length, digest, files, unresolved: unresolved.slice().sort(), dataEntries: dataEntries.sort(), disabled: !!disabled };
 }
 /** 纯比较逻辑（可离线单测）：返回 {violations:[], notes:[]} */
 function compareShell(cur, base) {
@@ -478,7 +483,16 @@ function compareShell(cur, base) {
   }
   const contentChanged = cur.digest !== base.digest;
   const cacheChanged = cur.cache !== base.cache;
-  if (contentChanged && !cacheChanged) {
+  if (cur.disabled) {
+    /* ★ SW 缓存已禁用（fetch handler 无 respondWith）：CACHE 版本号不参与校验。
+     *   仍检查 unresolved（拼错路径与 SW 是否禁用无关）；内容/版本变化只记 note 不报违例。 */
+    if (contentChanged || cacheChanged) {
+      n.push("SW 缓存已禁用（fetch handler 无 respondWith），CACHE " + cur.cache + " 与指纹 " + cur.digest +
+        " 不参与校验（另 " + (cur.dataEntries || []).length + " 个生成数据条目也不参与）");
+    } else {
+      n.push("SW 缓存已禁用，壳代码 " + Object.keys(cur.files || {}).length + " 个条目 / 指纹 " + cur.digest + " 稳定");
+    }
+  } else if (contentChanged && !cacheChanged) {
     v.push("壳文件内容变了但 public/sw.js 的 CACHE 仍是 " + cur.cache + "（老客户端会一直命中旧壳）：先升 CACHE，再跑 --update");
   } else if (cacheChanged) {
     v.push("CACHE 已从 " + base.cache + " 变为 " + cur.cache + "，但基线指纹还是旧的 —— " +
@@ -690,7 +704,7 @@ function main() {
   /* ② 壳缓存指纹（`--update` 时先执行"拒绝绕过"守卫，再照常比较以便打印） */
   evaluated.push("shell-cache");
   const shellCur = shellState(SP);
-  if (UPDATE && baseOld.shell && baseOld.shell.rule === SHELL_RULE && shellCur.digest !== baseOld.shell.digest && shellCur.cache === baseOld.shell.cache) {
+  if (UPDATE && baseOld.shell && baseOld.shell.rule === SHELL_RULE && !shellCur.disabled && shellCur.digest !== baseOld.shell.digest && shellCur.cache === baseOld.shell.cache) {
     console.log("✗ 拒绝更新基线：SHELL 文件内容已变，但 public/sw.js 的 CACHE 仍是 " + shellCur.cache + "。");
     console.log("  先把 CACHE 升一个版本（否则老客户端一直命中旧壳），再跑 --update。");
     process.exit(1);
