@@ -281,6 +281,10 @@ section("3. 规则候选台账（方案 O5）：候选还在原处、冻结日�
   const SYN2 = "limitHint: ent.price,   /* 改成开盘市价成交 */";
   chk("★ N333 负向（守卫不许空转）：把「预挂价改成开盘价」的合成源码喂给同一条判据必须不通过",
     !/limitHint: d\.f2/.test(SYN2), "合成源码不含 limitHint: d.f2 ⇒ 判据不通过");
+  const GFC = require(path.join(ROOT, "src", "core", "gate_factor_candidates.js")), GC = require(path.join(ROOT, "src", "core", "gate_candidates.js"));
+  chk("★ 排序因子表拆到 gate_factor_candidates.js 后导出面不变（与 gate_candidates 同一个数组对象、非空非副本）",
+    Array.isArray(GFC.FACTOR_CANDIDATES) && GC.FACTOR_CANDIDATES === GFC.FACTOR_CANDIDATES && GFC.FACTOR_CANDIDATES.length >= 3,
+    "n=" + GFC.FACTOR_CANDIDATES.length);
 })();
 
 /* ── ④ 落后时环路有可修的动作（观测 → 可修，闭环） ──────────────────────── */

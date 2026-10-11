@@ -154,17 +154,10 @@ const EXTRA_FACTORS = [
   { key: "cyqW", label: "筹码·获利比例", sign: 1, residOn: "f_pos", residLabel: "①位置 61日区间位", noComposite: true },
   { key: "cyqK", label: "筹码·90%成本集中度", sign: -1, residOn: "f_pos", residLabel: "①位置 61日区间位", noComposite: true },
   { key: "cyqTw5", label: "筹码·获利盘5日变化", sign: 1, residOn: "f_trend", residLabel: "②趋势 20日涨幅", noComposite: true },
-  { key: "cyqTk20", label: "筹码·集中度20日变化", sign: -1, residOn: "f_trend", residLabel: "②趋势 20日涨幅", noComposite: true },
-  /* ★ 隔夜美股联动（★ 2026-10-11）：对应美股 T-1 日涨跌幅（strength=1 均值）。
-   * 验证链：原始IC=0.121(t=25.5) → 行业+市值+beta中性化 IC=0.064(t=13.5,保留53%)
-   *   → frozenAt=2026-08-01 真新样本44天 1日IC=0.135(t=7.62) 3/4期限通过。
-   * 数据源：ctx.usONR（由 picks_load.buildCtx 预计算，缺则整体缺席）。
-   * sign=+1 是先验假设（美股涨→A股跟涨）；若 IC 为负则假设被否。
-   * residOn f_chain：回答"是不是产业链动量换了个名字"。
-   * noComposite：跨资产因子，先单独量，不并进等权合成。 */
-  { key: "usONR", label: "隔夜美股联动(strength=1)", sign: 1,
-    residOn: "f_chain", residLabel: "④环节20日(LOO)", noComposite: true }
+  { key: "cyqTk20", label: "筹码·集中度20日变化", sign: -1, residOn: "f_trend", residLabel: "②趋势 20日涨幅", noComposite: true }
 ];
+/* ★ 隔夜美股联动（★ 2026-10-11）：登记项与取值器同在 ./us_overnight.js（元数据只此一处）。 */
+EXTRA_FACTORS.push(require("./us_overnight.js").FACTOR_REG);
 EXTRA_FACTORS.push.apply(EXTRA_FACTORS, ExtFormulas.EXT_FORMULAS);   /* ★ 外部先验公式并入候选表（加一条公式只改 formulas_ext.js） */
 const ALL_KEYS = EXTRA_FACTORS.map(f => f.key);   /* 行映射的唯一键表（内置 19 + 外部 12；`Formulas.rowOf` 只映射登记键） */
 
@@ -253,13 +246,7 @@ function extraFactors(ctx, code, dayIdx) {
     if (afterQ1 && fin.yq1 != null && isFinite(fin.yq1)) out.fyq1 = fin.yq1;
     if (afterNd && fin.roeH1 != null && isFinite(fin.roeH1)) out.froeH1 = fin.roeH1;
   }
-  /* ── 隔夜美股联动（★ 2026-10-11）──────────────────────────────────────
-   * 从 ctx.usONR[dayIdx][code] 读取预计算值（picks_load.buildCtx 负责）。
-   * 值是 strength=1 对应美股 T-1 日涨跌幅均值（小数，如 0.02 = 2%）。
-   * 缺失（无 cross_us 数据 / 该股无映射 / 当日无美股数据）→ 缺席，不给 0。 */
-  if (ctx.usONR && ctx.usONR[i] && ctx.usONR[i][code] != null) {
-    out.usONR = ctx.usONR[i][code] * 100;   /* 转为百分数，与其他因子单位一致 */
-  }
+  const vONR = require("./us_overnight.js").factorAt(ctx, i, code); if (vONR != null) out.usONR = vONR;
   /* 环节广度（可回放）：本股所在环节里"站上 MA20 的成员占比"。
    * 读的是当日缓存（panelDays/pickDay 都会先 segFor 再把 segByDay 传给 scoreAt），
    * 拿不到缓存就**缺席**（不现算 792 只 —— 那是 O(n²)）。 */

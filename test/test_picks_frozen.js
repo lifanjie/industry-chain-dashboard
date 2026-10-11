@@ -142,5 +142,8 @@ chk("⑨ ★ 负向：tie-break 反过来必须给出**不同**的逐日均值",
 const luCs = LuYear.selftest();
 chk("⑩ ★ 近一年涨停次数：合成输入 → 冻结输出（" + luCs.length + " 项，含 2 条负向）", luCs.filter(x => !x[1]).length === 0, luCs.filter(x => !x[1]).map(x => x[0]).join("；") || "ok");
 
+/* ⚠ 隔夜美股联动因子（usONR）的取值器/静默缺席守卫**不在这里** —— 见 `test_us_daily_backfill.js` §5
+ *   （它们与那份 `cross_us` 数据是同一链条；本文件保持"合成输入 → 冻结输出、零生成数据依赖"）。 */
+
 console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项：冻结向量 " + ND + " 日 × " + M + " 行 × " + KEYS.length + " 分量）"));
 process.exit(fail ? 1 : 0);

@@ -2429,9 +2429,12 @@ if (want("11g. 明日作战单：隔夜跨市场环境 + 短线/中线两池 + �
 
 section("11i. 候选因子筛选：「还能不能优化」的直接答案");
 if (want("11i. 候选因子筛选：「还能不能优化」的直接答案")) {
-  /* ---------- ① 候选因子池：全部可回放（★ 2026-10-03 起 = 内置 19 ＋ `formulas_ext` 登记的**外部先验池**；判据取**结构等式**「内置+登记数」，两张表不同步即红；`sign` 可显式给 **0 = 不设先验方向**） ---------- */
-  chk("候选因子池 = 内置 20 + 外部登记 " + PC.EXT_FORMULAS.length + "，每项都有 key/label/显式 sign（±1 或 0）",
-    PC.EXTRA_FACTORS.length === 20 + PC.EXT_FORMULAS.length && PC.EXT_FORMULAS.every(f => PC.EXTRA_FACTORS.some(g => g.key === f.key)) &&
+  /* ---------- ① 候选因子池：全部可回放（★ 2026-10-03 起 = 内置 + `formulas_ext` 登记的**外部先验池**；判据取**结构等式**「内置+登记数」，两张表不同步即红；`sign` 可显式给 **0 = 不设先验方向**）。
+   * ⚠ 内置数 20 → **21**（★ 2026-10-11）：跨资产因子 `usONR`（隔夜美股联动）登记进 `EXTRA_FACTORS`。
+   *   它由 `picks_factors.js` 在字面量之后 `push(require("./us_overnight.js").FACTOR_REG)` ⇒ 计入内置侧。
+   *   上一轮落 usONR 时**漏了这一格**，而它在 `--fast` 跳过的小节里 ⇒ 全门绿了很久才发现（见 roadmap §六百六十六）。 */
+  chk("候选因子池 = 内置 21 + 外部登记 " + PC.EXT_FORMULAS.length + "，每项都有 key/label/显式 sign（±1 或 0）",
+    PC.EXTRA_FACTORS.length === 21 + PC.EXT_FORMULAS.length && PC.EXT_FORMULAS.every(f => PC.EXTRA_FACTORS.some(g => g.key === f.key)) &&
     PC.EXTRA_FACTORS.every(f => f.key && f.label && (f.sign === 1 || f.sign === -1 || f.sign === 0)),
     PC.EXTRA_FACTORS.map(f => f.key).join(","));
   chk("IC 因子表 = 记分卡 6 个 + 候选 " + PC.EXTRA_FACTORS.length + " 个（候选带 candidate 标记，单独成块）",

@@ -38,16 +38,18 @@ const CFG = {
   STRENGTH_W: { 1: 1, 2: 0.5 }   // 关联强度 → 权重
 };
 
-/* ---------- 读前端数据常量（与 alerts_server.readFuturesData 同一手法） ---------- */
+/* ---------- 读前端数据常量（与 alerts_server.readFuturesData 同一手法） ----------
+ * ⚠ `us_data.js` 那一半走 `./us_map.js`（**唯一实现**，叶子模块）：原因见该文件头
+ *   —— 顶层 const 不走 module.exports，且这里有一条惰性 require picks_core，直接依赖会成环。 */
 function readConsts(dir) {
   const d = path.resolve(dir || DIR);
   const sb = {}; vm.createContext(sb);
+  const um = require("./us_map.js").readUsMap(d);
+  if (um.error) return { error: um.error };
   try {
     vm.runInContext(fs.readFileSync(path.join(d, "futures_data.js"), "utf8") +
       "; this.__F = { map: (typeof FUT_MAP!=='undefined'?FUT_MAP:null), def: (typeof FUT_DEFAULT!=='undefined'?FUT_DEFAULT:null) };", sb);
-    vm.runInContext(fs.readFileSync(path.join(d, "us_data.js"), "utf8") +
-      "; this.__U = { map: (typeof US_MAP!=='undefined'?US_MAP:null), def: (typeof US_DEFAULT!=='undefined'?US_DEFAULT:null) };", sb);
-    return { futMap: sb.__F.map, futDef: sb.__F.def, usMap: sb.__U.map, usDef: sb.__U.def };
+    return { futMap: sb.__F.map, futDef: sb.__F.def, usMap: um.usMap, usDef: um.usDef };
   } catch (e) { return { error: e.message }; }
 }
 /* 代码 → 中文名（US_DEFAULT / FUT_DEFAULT 里都有 l 字段） */

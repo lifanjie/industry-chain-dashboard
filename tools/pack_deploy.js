@@ -129,6 +129,11 @@ const BACKEND = [
    * 少它 ⇒ 存档回填这一步直接 MODULE_NOT_FOUND（`node history_backfill.js --flow-gap` 在服务器上跑不起来）。
    * ⚠ 它自己顶层 require `../shared/trading_days.js` ⇒ 两者必须**同进同出**（2026-09-27 抓到的真漏包）。 */
   "src/server/intraday_repair.js",
+  /* ★ 隔夜美股联动因子（usONR）：取 `data/cross_us/` + `data/us_data.js` 的映射预计算因子表。
+   *   us_map.js 是"读 US_MAP"的**唯一实现**（us_data.js 的 US_MAP 是顶层 const、不走 module.exports，
+   *   只能 vm 取）—— cross_core 与 us_overnight 共用它（★ 2026-10-11 补登记）。 */
+  "src/core/us_map.js",
+  "src/core/us_overnight.js",
   /* 期货解析：server.js 的 /api/futures 直接 require 它（同 history_core.js 的双用模式） */
   "src/core/futures_core.js",
   /* 期货抓取：server.js 与 alerts_server.js 共用同一份行情与缓存（面板/告警不能各抓一份） */
@@ -449,6 +454,7 @@ const DYNAMIC_REQUIRES = [
   { file: "src/fetch/character_fetch.js", expr: "require(outPath)", target: "data/character_data.js", why: "写完自己读回来做增量" },
   { file: "src/fetch/index_fetch.js", expr: "require(outPath)", target: "data/index_bars.js", why: "同上（指数日线）" },
   { file: "src/fetch/sentiment_archive.js", expr: 'require(path.join(path.resolve(dir || DIR), "index_bars.js"))', target: "data/index_bars.js", why: "存档时算大盘基准" },
+  { file: "src/fetch/sectors_archive.js", expr: 'require(path.join(DATA, "sectors_data.js"))', target: "data/sectors_data.js", why: "板块逐日存档：把收盘链刚生成的板块快照读回来定快照（★ 2026-10-11 补登记）" },
   /* 二、`target: null` = 无固定目标模块，另有兜底：
    *   · `close_chain.js` 的目标由 `STEPS[].module` 决定 ⇒ 由下面的 **STEPS 覆盖检查**逐个核对（13 步）；
    *   · `fresh_require.js` 是"新鲜读取器"的**本体**（`p` 由调用方给，见 AGENTS §5）；

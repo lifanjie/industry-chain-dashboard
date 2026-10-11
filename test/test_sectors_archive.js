@@ -66,6 +66,28 @@ section("3. 模块导出完整性");
   chk("exports.SUB 是字符串", typeof SA.SUB === "string", SA.SUB);
 })();
 
+/* ── §4 姊妹模块 `sectors_flow_backfill.js`（板块资金流**历史**回填，东财 push2his）──
+ * 为什么在这套件里测它：两块同属"板块资金流存档"这条线、共用 SUB 命名风格，
+ *   而**结构门禁要求每个 src 模块至少被一个测试提到**（新增模块不给测试是完全静默的）。
+ *   这里只测它的**纯函数**（organizeByDate / 路径构造）—— 抓取要真联网，不在套件里跑。 */
+section("4. 姊妹模块 sectors_flow_backfill.js（纯函数）");
+(function () {
+  var BF = require(path.join(ROOT, "src", "fetch", "sectors_flow_backfill.js"));
+  chk("exports.run 是函数", typeof BF.run === "function");
+  chk("exports.organizeByDate 是函数", typeof BF.organizeByDate === "function");
+  chk("exports.SUB = sectors_flow", BF.SUB === "sectors_flow", BF.SUB);
+  /* organizeByDate：{BK: {"YYYYMMDD": {mainFlow,…}}} × 板块元数据 → 按日重组 */
+  var byDate = BF.organizeByDate(
+    { BK0475: { "20261009": { mainFlow: 1e8, xlFlow: 3e7, lFlow: 2e7 } } },
+    { BK0475: { code: "BK0475", name: "半导体设备" } }
+  );
+  chk("按日重组：日期键正确", !!byDate["20261009"] && !!byDate["20261009"].BK0475);
+  chk("按日重组：带出板块名", byDate["20261009"].BK0475.name === "半导体设备");
+  chk("按日重组：mainFlow 元 → 亿元（1e8 元 = 1 亿）", byDate["20261009"].BK0475.mainFlowYi === 1,
+    "mainFlowYi=" + byDate["20261009"].BK0475.mainFlowYi);
+  chk("按日重组：空输入 ⇒ 空对象", Object.keys(BF.organizeByDate({}, {})).length === 0);
+})();
+
 /* ── 汇总 ──────────────────────────────────────────────────────────────── */
 console.log("\n=== 汇总 ===");
 console.log("✓ 通过 " + pass + " 项（总计 " + (pass + fail) + "）");

@@ -1202,3 +1202,133 @@ node scripts/constraints.js --check        # 约束门通过
 - constraints --update 有 reason 记录
 
 ---
+
+## §六百六十六 期货/美股隔夜联动因子的**诚实口径**复核 + 修掉 usONR「静默缺席」（2026-10-11）
+
+### 一、先发现自己的统计口径在虚高（本轮最值钱的一件）
+
+用户点名「期货隔夜只做黄金、白银、原油」⇒ 收窄 `tools/dev/_futures_metal_oil_study.js` 重跑。
+初版给出 **gap（次日开盘跳空）IC=0.30~0.43、t=22~29** —— 强到反常，于是先查口径而不是先报喜。
+查出**两处**：
+
+1. **池化伪重复**：同一商品的股票在同一天拿到的是**同一个因子值**，把 (日×股) 铺平当 4 万条"样本"
+   ⇒ 独立观测其实只有 ~639 天 ⇒ t 被系统性抬高。
+2. **初版脚本连"逐日篮子"也是假的**：口径② 的 `n=4473 = 7只×639天` ⇒ 它**还是**铺平的，只是按商品分了组。
+   修法是先按 `t` 分桶聚合成篮子均值、**再**算 Spearman。
+
+修正后（**日级 639 个独立观测**）：
+
+| 因变量 | 黄金 | 白银 | 原油 |
+|---|---|---|---|
+| gap（开盘跳空） | 0.544 (t=16.4) | 0.554 (t=16.8) | 0.443 (t=12.5) |
+| **intra（开盘买→收盘卖）** | **−0.025 (t=−0.62)** | **−0.036 (t=−0.91)** | **+0.011 (t=0.27)** |
+
+⇒ **裁决：不可作为因子落地**。隔夜期货到开盘就已被**完全定价**（gap 极强），
+开盘之后**没有任何可交易残余**（intra 全不显著，|t|<1）。恒等式 `cc = gap + intra` 说明 cc 的读数
+几乎全部来自 gap 那一段 —— 它解释的是"开盘集合竞价的定价效率"，不是 alpha。
+另有两条附带事实：单商品因子**日内无横截面差异**（它本质是板块择时、不是选股）；覆盖率仅 **28/1034 = 2.7%**。
+
+判据：`node --max-old-space-size=4096 tools/dev/_futures_metal_oil_study.js`
+（三套口径并列：①池化 ②逐日篮子 ③前视对照；③ 一律**低于**② ⇒ 自证②没前视）。
+登记：`src/core/gate_candidates.js` 的 `FACTOR_CANDIDATES.futMetalOilRet`。
+
+### 二、拿新建的诚实口径回头复核**已落地**的 usONR ⇒ 查出一处真缺陷
+
+既然发现池化会虚高 t，就必须复核已经进生产的 `usONR`。新脚本 `tools/dev/_cross_asset_daily_ic.js`：
+
+| 口径 | cc（全天） | gap（跳空） | intra（开→收） |
+|---|---|---|---|
+| 池化（旧读数） | 0.1205 / t=25.5 | 0.2895 / t=63.6 | −0.0014 / t=−0.30 |
+| **逐日截面（诚实）** | **0.0827 / t=10.53** | **0.1426 / t=18.13** | **0.0228 / t=3.00** |
+
+⇒ 三条判据（IC>0 ∧ D≥12 ∧ 两半段同号 ∧ |t|≥2）**全部过线**，结论不变 ——
+但**旧读数里的 t 虚高约 2.4~3.5 倍**，不能当判据用。与金/银/油的关键区别：
+usONR 的日内残余**仍显著**（intra t=3.0），商品期货的**为零** ⇒ 前者有一点可交易残余，后者没有。
+
+**顺带查到一处真事故**：复核时打印 `PC.buildCtx().usONR` 拿到的是 **`null`** ——
+即上一轮落地的 usONR **在生产里从未生效**（因子静默缺席，看板毫无变化），
+而当时 `test_picks.js --fast` 全绿、`npm run check` 也过。
+
+根因：`data/us_data.js` 的 `US_MAP` 是**顶层 const、不走 `module.exports`** ⇒
+`freshRequire("us_data.js").US_MAP` 恒 `undefined` ⇒ 映射恒空 ⇒ 表恒 null。
+而 `cross_core.readConsts()` 早就有正确手法（vm 取顶层 const）——**我当初自己抄了一份，违反了「唯一实现」**。
+
+### 三、修复 + 拆模块（一次动作同时解决三件事）
+
+抽出一个**叶子模块** `src/core/us_map.js`（`readUsMap(dir)`，vm 取顶层 const），
+`cross_core.readConsts` 与 `us_overnight` 共用它。为什么必须是叶子：`cross_core.js` 有一处**惰性**
+`require("./picks_core.js")` ⇒ 任何"被 picks_load 引用、又 require cross_core"的模块都会成环
+（实测环：`cross_core → picks_core → picks_factors → us_overnight → cross_core`，被结构门禁当场抓到）。
+
+| 文件 | 动作 | 行数 |
+|---|---|---|
+| `src/core/us_map.js` | **新增**：读 US_MAP 的唯一实现（叶子） | 34 |
+| `src/core/us_overnight.js` | **新增**：`load/factorAt/FACTOR_REG`（定义+取值+登记元数据同源） | 122 |
+| `src/core/gate_factor_candidates.js` | **新增**：`FACTOR_CANDIDATES` 整块搬出 | 174 |
+| `src/core/picks_load.js` | 76 行内联块 → 2 行调用 | 296 → **299** |
+| `src/core/picks_factors.js` | 内联计算+登记项 → `push(FACTOR_REG)` + 1 行取值 | 654 → **657** |
+| `src/core/gate_candidates.js` | 表搬出 + re-export | 152 → **156** |
+| `src/core/cross_core.js` | us_data.js 那半改走 `us_map` | 281 → **284** |
+
+三件同时达成：① 修掉静默缺席（`ctx.usONR` **null → 639 天 / 末日 72 只**）；
+② 过文件长度棘轮（三个热点文件都在基线 +5 内 —— **拆，不是抬基线**）；
+③ 破环（环 0 条）。
+
+**迁移的逐字节验证**：搬 `FACTOR_CANDIDATES` 前后 `sha1(JSON.stringify(...))`
+= `219f196116e34cc39b151dabbd3ae645b2111b80`（**完全一致**）。
+因子表口径对拍：`extraFactors` 前 200 只里 25 只有 `usONR` 值（样例 `300017 = −4.041`）。
+
+### 四、加的守卫（防止同一个坑再犯）
+
+| 守卫 | 内容 |
+|---|---|
+| `test_us_daily_backfill.js` §6（8 项） | 取值语义（缺席一律 `null`、**绝不补 0**、有值 ×100）；**§6h 静态负向**：剥注释后除 `us_map.js` 外任何 core 模块出现 `us_data.js` 字面量即红 |
+| `test_badge_clock.js`（+1 项，3 行） | `gate_candidates.FACTOR_CANDIDATES === gate_factor_candidates.FACTOR_CANDIDATES`（拆了但导出面不变、非空非副本） |
+| `test_sectors_archive.js` §4（7 项） | 姊妹模块 `sectors_flow_backfill.js` 的纯函数（结构门禁要求每个 src 模块至少被一个测试提到） |
+
+### 五、判据与结果
+
+- `npm run lint` ⇒ **六条规则全绿**（含结构门禁：反向依赖 0 / 环 0 / 测试未覆盖模块 0）
+- `npm run check` ⇒ **549 通过 / 1 失败**，失败项是**既有**的 `h1note 预告股占比`（与本轮无关，早前已用 `git stash` 证过）
+- `node test/test_picks.js --fast` ⇒ **292 项通过**（跳过 16 节）
+- `node tools/pack_deploy.js --check` ⇒ ✓（补登记 `us_map.js`/`us_overnight.js` 进 BACKEND、
+  `sectors_archive.js` 的动态 `require(path.join(DATA,"sectors_data.js"))` 进 DYNAMIC_REQUIRES）
+- `node scripts/constraints.js --check` ⇒ ✓（文档数字 18 条）
+
+### 五b、★ 全套 `test_picks.js` 暴露 4 个失败 —— **全部在 `--fast` 跳过的小节里**
+
+这正是本仓反复警告的那件事：`--fast` 跳过 11/11b/11c/11d/11e/11f/11g/11i/11i2/11j/12/11i4/11i5/11j2/11j3/11j4
+⇒ **这 4 条一个都没被 `--fast` 或 `npm run check` 覆盖到**。逐条定性（用 `git stash` 回 HEAD 跑 `--only=11i,11i5` 对拍）：
+
+| # | 小节 | 失败 | 定性 | 处置 |
+|---|---|---|---|---|
+| 1 | 11d | `选股不消费这份存档（只 require 它取台账，不读 sentiment/*.json）` | **本轮引入**：`picks_load.js` 里出现了「点 load 加左括号」的调用形态（我给新模块起名 `load`），而该断言是"整条 `PICKS_SRC` 不许出现该形态"（**不剥注释**） | ✅ **改我的名字**：`load` → `precompute`，断言一字不动；另加负向守卫"`us_overnight` 不许导出 `load`" |
+| 2 | 11g | `退潮名单来自日志且标注不是卖出信号` | **数据态**：`data/picks_log.json` 只 **1 天**（需 ≥2）⇒ `fadeList` 走「日志不足 2 日」分支，note 里没有那句话 | 如实报告，不改代码 |
+| 3 | 11i | `候选因子池 = 内置 20 + 外部登记 12` | **HEAD 已红**：上一轮落 `usONR` 时**漏改这一格**（实测 `EXTRA_FACTORS=33`、`EXT_FORMULAS=12` ⇒ 应为 21+12） | ✅ 20 → **21** 并写明来历（结构等式强度不变） |
+| 4 | 11i5 | `walkforward 0.18% vs shortPlan 0.22%`（判据 ≤0.02pp） | **HEAD 已红**（stash 对拍确认）⇒ 与本轮无关 | 如实报告，**不调判据** |
+
+⚠ 第 3 条最值得记：它是**我自己**上一轮造成的，而当时只跑了 `--fast`。
+`--fast` 的输出**自己**就写着"收尾/提交前必须跑一次不带参数的全套" —— 那句话不是客套。
+
+### 六、文档数字修正（**事实断言，不是抬基线**）
+
+`AGENTS.md`：工作树 1127 → **14347** 文件 / 145 → **184** MB / 91% → **93%**（本轮 cross_us 逐日存档 12552 份所致）；
+`check_requires` 382 → **393** 文件 / 698 → **699** 处；`tools/dev` 22 → **28**；`src` 模块 163 → **166**。
+
+### ⚠ 遗留 / 待人工
+
+1. **`data/cross_us/` 有 12552 个逐日小文件**（1977 起全历史，而 A 股只用得到 2024-02-19 起的 640 天）。
+   这是工作树文件数从 1127 跳到 14347 的主因。**未擅自删数据**：可选 (a) 裁到 A 股窗口 ≈640 份
+   (b) 改成按 symbol 存 132 份 (c) 保持现状。请人裁。
+2. 全套 `test_picks.js` 结果见「五b」：修完 2 条**我造成的**之后，剩 2 条与本轮无关
+   （11g 数据态 + 11i5 HEAD 已红）。**11i5 那条没有人认领**：`walkforward 0.18% vs shortPlan 0.22%` 超出
+   ≤0.02pp 的判据，需要人判断是"判据太紧"还是"两条路径真的漂了" —— 本轮**不动它**。
+3. `usONR` 的 `intra` 残余虽过线（IC 0.023 / t 3.0）但极弱，**不建议**据此调仓；
+   若要并进合成（它现在 `noComposite`）需另立预注册。
+4. 商品期货那条的 `hf_GC` 首次抓取超时过一次（重跑成功），未做重试逻辑加固。
+
+- 未 push / reset --hard / clean -x
+- 未跑任何 `--update`（constraints / lint:baseline / assert-counts）—— 全程靠**拆**与**改文档实测值**过门
+- 红线开关 `--allow-baseline-update` / `--allow-push` 未动
+
+---

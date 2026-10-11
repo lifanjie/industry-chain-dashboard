@@ -201,9 +201,12 @@ section("8. 模块导出完整性");
   chk("exports.THRESHOLDS 是对象", typeof UP.THRESHOLDS === "object");
 })();
 
-/* ── 汇总 ──────────────────────────────────────────────────────────────────── */
+/* ── 汇总 ────────────────────────────────────────────────────────────────────
+ * ⚠ 摘要行必须写成「✓ 通过 N 项（总计 M）」：`scripts/assert_counts.js` 的 `parseCount()`
+ *   认的是**含「项」且带 ✓/通过**的那一行（三套历史写法见该文件 §48 的注释）。
+ *   写成「通过 N / 总计 M」会让它判「没解析出运行期项数」⇒ 整门红（★ 2026-10-11 修）。 */
 console.log("\n=== 汇总 ===");
-console.log("通过 " + pass + " / 总计 " + (pass + fail));
+console.log((fail ? "✗ 失败 " + fail + " 项" : "✓ 通过 " + pass + " 项") + "（总计 " + (pass + fail) + "）");
 if (failures.length) {
   console.log("\n失败项：");
   failures.forEach(f => console.log("  ✗ " + f));
