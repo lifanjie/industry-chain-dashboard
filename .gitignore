@@ -83,6 +83,10 @@ deploy/_force_*.sh
 deploy/_full_rebuild.sh
 docs/看板优化建议与harness提示词.md
 
+# ---- 密钥 / 环境变量文件（Key 只从环境变量读，绝不落盘进仓）----
+.env
+.env.*
+
 # ---- 编辑器 / 操作系统噪音 ----
 .vscode/
 .idea/
