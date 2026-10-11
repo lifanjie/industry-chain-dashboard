@@ -191,6 +191,27 @@ const FACTOR_CANDIDATES = [
     ],
     note: "默认一行未动；本模块只作登记与复核靶子，没有任何生产路径读它。" +
       "下一步：frozenAt=2026-10-11 后用纯新样本复核 → 通过后扩展到 extraFactors。"
+  },
+  {
+    key: "sectorMomentum5d", label: "板块5日动量（所属行业板块指数近5日涨幅）",
+    frozenAt: "2026-10-11",
+    dataSource: "data/sector_klines/YYYYMMDD.json + presets.js + sectors_data.js chainMatch",
+    candidate: "对每只 A 股，取其所属行业板块指数过去 5 日涨幅作为因子值",
+    train: {
+      panel: "640 天 × 98 只 A 股（仅 4 条链可映射到行业板块：energy/finance/consume/utility）",
+      coverage: "98/1035 = 9.5%（35 条链中 31 条映射到概念板块，无 K 线数据）",
+      ic1d: -0.003, t1d: -0.85,
+      ic5d: -0.023, t5d: -5.68, halvesSameSign: true,
+      ic10d: -0.025, t10d: -6.08
+    },
+    criteria: "同 usOvernightRet",
+    status: "已裁决：**不可用**（覆盖率 9.5% + IC 为负）",
+    why: "① 覆盖率仅 9.5%（31/35 条链映射到概念板块，sector_klines 只有行业板块 K 线）；" +
+      "② IC 为弱负值（5日 IC=-0.023, t=-5.68），呈反转效应而非动量；" +
+      "③ 即使补全概念板块 K 线，负 IC 意味着方向与预期相反。",
+    verify: ["node --max-old-space-size=4096 tools/dev/_sector_momentum_study.js"],
+    note: "如需提升覆盖率，需补充概念板块历史 K 线（ashareapi /v1/kline 支持 pt 代码）。" +
+      "但 IC 为负，即使覆盖率提升也需要翻转符号或放弃。"
   }
 ];
 
