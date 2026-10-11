@@ -178,13 +178,15 @@ const FACTOR_CANDIDATES = [
       "**中性化后增量 IC 仍显著**（扣除行业/市值/既有因子后）",
     status: "待裁决（行业中性化通过 · 0 天新样本）",
     neutralization: {
-      method: "行业内去均值（因子+收益各自减去所属行业当日均值）",
-      result: "1日 IC 保留率 99.8%（原始 0.1205 → 中性化 0.1203, t=25.47），两半段同号 ✓",
-      conclusion: "因子有**独立于行业**的预测力，不是行业动量的代理"
+      raw: { ic: 0.1205, t: 25.51 },
+      industry: { ic: 0.0635, t: 13.38, retainPct: 52.7 },
+      industrySizeBeta: { ic: 0.0641, t: 13.49, retainPct: 53.2 },
+      allHalvesSameSign: true,
+      conclusion: "行业中性化后 IC 保留 53%（t=13.4），加市值+市场beta后几乎不变 ⇒ 行业是唯一重要混杂，扣除后因子仍有强独立预测力"
     },
-    why: "全样本 Rank IC=0.107 (t=29.7)，strength=1 组 IC=0.121 比 s2 高 31%，两半段同号。" +
-      "行业中性化后 IC 保留 99.8%（t=25.47），确认不是行业动量代理。" +
-      "剩余风险：① 未扣市值/全球beta；② 全样本含训练段，需 frozenAt 后纯新样本复核。",
+    why: "全样本 Rank IC=0.121 (t=25.5)，行业+市值+beta 中性化后 IC=0.064 (t=13.5)，保留 53%。" +
+      "两半段同号 ✓。市值和全球beta对因子无额外解释力。" +
+      "剩余风险：全样本含训练段，需 frozenAt=2026-10-11 后纯新样本复核。",
     verify: [
       "node --max-old-space-size=4096 tools/dev/_cross_asset_study.js",
       "node --max-old-space-size=4096 tools/dev/_cross_asset_neutral.js"
