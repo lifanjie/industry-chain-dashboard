@@ -54,12 +54,20 @@ function readUsCodes(dir) {
   var consts = crossCore.readConsts(dir || DATA);
   if (consts.error) return { error: consts.error };
   var defs = consts.usDef || [];
-  /* usDef 里的 c 字段形如 "usNVDA"，去掉 "us" 前缀得到新浪 symbol */
+  /* usDef 里的 c 字段形如 "usNVDA" / "usIXIC" / "hkHSI"。
+   * 新浪 symbol 规则：
+   *   · 美股个股：去 "us" 前缀 → NVDA / AAPL
+   *   · 美股指数：去 "us" 后加 "." 前缀 → .IXIC / .DJI / .INX / .NDX
+   *   · 港股（hk 开头）/ OTC：新浪 US_MinKService 不支持 → 跳过 */
   return defs.map(function (x) {
     var raw = x.c || "";
+    if (/^hk/.test(raw)) return null; /* 港股不走美股接口 */
     var sina = raw.replace(/^us/, "");
+    if (!sina) return null;
+    /* 指数判定：只有这 4 个美股指数需要加 "." 前缀（新浪 US_MinKService 的规则） */
+    if (sina === "IXIC" || sina === "DJI" || sina === "INX" || sina === "NDX") sina = "." + sina;
     return { key: raw, sina: sina, name: x.n || sina };
-  }).filter(function (x) { return x.sina.length > 0; });
+  }).filter(function (x) { return x && x.sina.length > 0; });
 }
 
 /* ---------- HTTP 抓取（单只） ---------- */
