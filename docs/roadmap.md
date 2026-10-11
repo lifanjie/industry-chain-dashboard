@@ -1092,3 +1092,73 @@ heat 下架后 `backtest_core.js` 残留 `heatPit`（meta 字段）/ `PIT`（cha
 - 未 push / reset --hard / clean -x
 
 ---
+
+## §六百六十四 上游数据源健康度每日巡检（2026-10-11）
+
+### 为什么做
+
+看板价值全部建立在数据新鲜度上，但既有 `/api/health` 只看"文件在不在、新不新"，看不到"这一行是不是空的"。
+已知的真实故障都是**静默降级**：
+- 2026-09-23 快照 917 行主力净流入全为 null（东财资金流失败、降级腾讯）⇒ 两类连续资金流信号全市场归零
+- 2026-09-26 东财 push2 全节点持续失败 ⇒ 板块数据静默沿用 09-19 的旧份
+- 腾讯 fqkline?qfq 返回 501、东财 push2 被掐 ⇒ 日线抓取降级
+
+共同点：**系统静默降级，不报错，界面照常显示**。
+
+### 做了什么
+
+新增 `src/server/upstream_patrol.js`（纯函数模块），5 项巡检指标（U1–U5），通过 `applyTo()` 并入 `/api/health`：
+
+| # | 指标 | 阈值 | 级别 | 误报对策 |
+|---|------|------|------|---------|
+| U1 | 当日快照 mainFlow=null 占比 | ≥20% warn, ≥80% error | warn/error | 只在 session.open=true 时判 |
+| U2 | 板块 boardsStale 持续交易日数 | ≥2 warn, ≥5 error | warn/error | 用交易日差（trading_days.dates），不用自然日 |
+| U3 | 资金流源降级占比（sina/total） | ≥50% warn（交易时段内） | warn | 只在 session.open=true 时判 |
+| U4 | 快照 date 与交易日历一致性 | date<today 且 state=trading | warn | 休市日/周末不判 |
+| U5 | 历史存档 mainFlow 缺口 info | ≥5% info（≥20% 由 badge_clock 判 warn） | ok(info) | 已排除 nonTrade |
+
+### 阈值依据
+
+- **U1 20%/80%**：20% 与 badge_clock.flowItems 现有标准对齐；80% 是 09-23 实测（917/917=100%）的"几乎全坏"档
+- **U2 2天/5天**：1 天可能是瞬时限流；2 天以上说明不是瞬时故障；5 天=一周工作日
+- **U3 50%**：少量降级正常；过半说明主源系统性不可用
+- **U4**：date 错位是结构性错误，没有"轻微"档
+- **U5 5%**：让运维在 health 面看到趋势但不触发告警
+
+### 改动清单
+
+| 文件 | 改动 |
+|------|------|
+| `src/server/upstream_patrol.js` | **新增**：5 项指标纯函数 + applyTo 并入机制 |
+| `server.js` L970 | 加 `require("./src/server/upstream_patrol.js").applyTo(out)` |
+| `test/test_upstream_patrol.js` | **新增**：47 条断言（正向+负向+休市排除+阈值+导出完整性） |
+| `deploy/ci.sh` L176 | 登记 `test_upstream_patrol.js` |
+| `package.json` check/test:all | 登记 `test_upstream_patrol.js` |
+| `tools/pack_deploy.js` BACKEND | 登记 `src/server/upstream_patrol.js` |
+| `AGENTS.md` L209 | src-modules 159→160 |
+| `scripts/constraints_baseline.json` | 更新（src-modules + 断言站点棘轮） |
+
+### 实测数字
+
+- `node test/test_upstream_patrol.js`：**47/47 通过**
+- `npm run check`：**549 通过 / 1 失败**（h1note 预先存在，与本次无关）
+- `node scripts/constraints.js --check`：**约束门通过**（18 条文档数字 + 壳指纹 + 门禁棘轮 + CI 一致性）
+- 当前生产数据：market_latest.json mainFlow=null 0/1035、sectors_data.js boardsStale=false ⇒ 巡检全绿（无故障时不出声）
+
+### 判据命令
+
+```bash
+node test/test_upstream_patrol.js          # 47/47
+npm run check                              # 549 pass / 1 pre-existing fail
+node scripts/constraints.js --check        # 约束门通过
+```
+
+### 红线遵守
+
+- 区分「数据没到」与「数据出错」：所有指标查 sessionOf，休市日不计入故障
+- 复用 snapshot_health.js / badge_clock.js，不在别处重算
+- snap.date 是交易日真相源，不用 snap.ts
+- 未 push / reset --hard / clean -x
+- constraints --update 有 reason 记录
+
+---

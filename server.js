@@ -967,6 +967,9 @@ function handleRequest(req, res) {
        * 一个字都不说）。与上面同款：状态由服务端读，判据/文案的唯一实现在 `badge_clock.flowItems()`。 */
       try { out.flowState = require("./src/core/badge_clock.js").flowState(DATA); } catch (e) { }
       try { require("./src/core/badge_clock.js").applyTo(out); } catch (e) { }
+      /* ★ 2026-10-11：上游数据源健康度巡检（U1–U5）。与 badge_clock.applyTo 同款并入机制。
+       * 判据/文案的唯一实现在 `src/server/upstream_patrol.js`；测试在 `test/test_upstream_patrol.js`。 */
+      try { require("./src/server/upstream_patrol.js").applyTo(out); } catch (e) { }
     } catch (e) {
       out.level = "warn"; out.headline = "健康判定模块缺失：" + e.message; out.items = [{ level: "warn", text: out.headline }];
     }

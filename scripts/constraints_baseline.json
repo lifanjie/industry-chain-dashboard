@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-10T18:44:26",
-  "reason": "sw.js CACHE v149→v150 消息面分页兜底",
+  "updatedAt": "2026-10-11T08:39:11",
+  "reason": "上游巡检：src-modules 159→160 + test_upstream_patrol 登记",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -10,7 +10,7 @@
   "shell": {
     "rule": "code-only-v2",
     "cache": "dsh-shell-v150",
-    "digest": "eaa0d0c05fd9",
+    "digest": "8a2c53fab76e",
     "count": 51,
     "unresolved": [
       "m"
@@ -38,10 +38,10 @@
       "picks_side_view.js": "7d43ce54ae2d",
       "picks_intra_view.js": "84a1b1f65530",
       "auth_app.js": "7d637fa1ec6d",
-      "mobile_app.js": "ee2cdff2e8c6",
+      "mobile_app.js": "5e2e56b70462",
       "mobile_boot.js": "ccbac203999e",
       "dashboard_app.js": "18d5439b6579",
-      "push_view.js": "36496d870034",
+      "push_view.js": "b9c5dd29224e",
       "dashboard_boot.js": "664f4de7a9b9",
       "event_delegate.js": "f4424ad95adf",
       "pw_policy.js": "392718dfd302",
@@ -122,6 +122,7 @@
       "node test/test_picks_promote_frozen.js",
       "node test/test_picks_gates_frozen.js",
       "node test/test_badge_clock.js",
+      "node test/test_upstream_patrol.js",
       "node test/test_flow_health.js",
       "node test/test_ashare_source.js",
       "node test/test_ashare_quote.js",
@@ -197,6 +198,7 @@
       "node test/test_picks_promote_frozen.js",
       "node test/test_picks_gates_frozen.js",
       "node test/test_badge_clock.js",
+      "node test/test_upstream_patrol.js",
       "node test/test_flow_health.js",
       "node test/test_ashare_source.js",
       "node test/test_ashare_quote.js",
@@ -240,7 +242,7 @@
       "test_boot_timers.js": 31,
       "test_chain_skip.js": 9,
       "test_chip_shape.js": 53,
-      "test_constraints.js": 109,
+      "test_constraints.js": 111,
       "test_coverage_ratio.js": 5,
       "test_cyq.js": 299,
       "test_dashboard.js": 585,
@@ -295,6 +297,7 @@
       "test_table_align.js": 28,
       "test_ulist_fallback.js": 40,
       "test_ulist_paid.js": 51,
+      "test_upstream_patrol.js": 50,
       "test_us_data.js": 37,
       "test_vol_unit.js": 18
     },

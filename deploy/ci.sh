@@ -173,6 +173,7 @@ run "回填行重跑守卫"  node test/test_picks_bfguard.js
   run "晋级固定向量"    node test/test_picks_promote_frozen.js
   run "端到端门定向"    node test/test_picks_gates_frozen.js
   run "徽章时机守卫"    node test/test_badge_clock.js
+  run "上游源巡检"      node test/test_upstream_patrol.js
   run "资金流体检"      node test/test_flow_health.js
   run "ashareapi 适配层" node test/test_ashare_source.js
   run "付费行情批量"    node test/test_ashare_quote.js
