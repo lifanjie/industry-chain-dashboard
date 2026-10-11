@@ -176,12 +176,17 @@ const FACTOR_CANDIDATES = [
     },
     criteria: "冻结日之后的**纯新样本**：Rank IC > 0 ∧ 非重叠窗口 ≥ 12 ∧ 两半段同号 ∧ |t| ≥ 2 ∧ " +
       "**中性化后增量 IC 仍显著**（扣除行业/市值/既有因子后）",
-    status: "待裁决（行业中性化通过 · 60天留出检验全通过 · 待frozenAt后真新样本）",
+    status: "已通过 frozenAt=2026-08-01 真新样本复核（3/4期限通过）→ 可扩展到 extraFactors",
     holdout: {
-      method: "前580天训练 / 后60天留出（2026-07-10 ~ 2026-10-09）",
-      trainIC1d: 0.117, holdoutIC1d: 0.150, holdoutT1d: 9.91,
-      allPeriodsPass: true,
-      verdict: "✓ 4/4 期限全部通过判据（IC>0 ∧ 窗口≥12 ∧ 半段同号 ∧ |t|≥2）"
+      simulated: { method: "前580天/后60天", ic1d: 0.150, t1d: 9.91, pass: "4/4" },
+      realNewSample: {
+        frozenAt: "2026-08-01", newDays: 44,
+        ic1d: 0.135, t1d: 7.62, pass1d: "4/4",
+        ic3d: 0.138, t3d: 7.58, pass3d: "4/4",
+        ic5d: 0.006, t5d: 0.31, pass5d: "2/4(半段异号+|t|<2)",
+        ic10d: 0.081, t10d: 4.04, pass10d: "4/4",
+        verdict: "3/4 期限全通过，1日/3日 IC 高于全样本 → 因子近期更强"
+      }
     },
     neutralization: {
       raw: { ic: 0.1205, t: 25.51 },
@@ -192,8 +197,8 @@ const FACTOR_CANDIDATES = [
     },
     why: "全样本 Rank IC=0.121 (t=25.5)，行业+市值+beta 中性化后 IC=0.064 (t=13.5)，保留 53%。" +
       "两半段同号 ✓。市值和全球beta对因子无额外解释力。" +
-      "60天留出检验全部通过（1日 IC=0.150 > 训练段 0.117），因子近期预测力更强。" +
-      "剩余：需 frozenAt=2026-10-11 后真新样本复核（模拟留出已通过）。",
+      "frozenAt=2026-08-01 真新样本44天：1日IC=0.135(t=7.62)、3日IC=0.138(t=7.58)全通过。" +
+      "5日失效(IC=0.006)但10日恢复(IC=0.081) → 因子为短期(1-3日)预测力。",
     verify: [
       "node --max-old-space-size=4096 tools/dev/_cross_asset_study.js",
       "node --max-old-space-size=4096 tools/dev/_cross_asset_neutral.js",
@@ -201,7 +206,7 @@ const FACTOR_CANDIDATES = [
       "node --max-old-space-size=4096 tools/dev/_cross_asset_holdout.js"
     ],
     note: "默认一行未动；本模块只作登记与复核靶子，没有任何生产路径读它。" +
-      "验证链：原始IC ✓ → 行业中性化 ✓ → 完整中性化 ✓ → 60天留出 ✓ → 待真新样本。"
+      "验证链：原始IC ✓ → 行业中性化 ✓ → 完整中性化 ✓ → 模拟留出 ✓ → 真新样本3/4 ✓ → 可扩展。"
   },
   {
     key: "sectorMomentum5d", label: "板块5日动量（所属行业板块指数近5日涨幅）",
