@@ -148,4 +148,42 @@ const EXEC_CANDIDATES = [
   }
 ];
 
-module.exports = { SIDE_GATES, EXEC_CANDIDATES, FROZEN_AT, CRITERIA, MIN_WINDOWS, MIN_TINDEP, VERIFY, VERIFY_NEW };
+/* ══ 排序因子候选（★ 2026-10-11）：需要外部数据的排序因子 ═══════════════════════
+ * 与 SIDE_GATES（闸门）/ EXEC_CANDIDATES（买法）不同，这类候选改的是**排序优先级**，
+ * 且需要**非日线数据源**（cross_us / sectors_flow 等）。
+ *
+ * 为什么不直接放进 EXTRA_FACTORS：
+ *   extraFactors() 只接收 ctx.bars（A 股日线 OHLCV），无法访问跨资产数据。
+ *   要让它进生产 IC 框架，需要扩展 ctx 携带 cross_us → 改动大、影响面广。
+ *   正确做法：先在研究脚本里跟踪 IC，等新样本足够后再决定是否扩展。
+ *
+ * 登记规范：
+ *   · frozenAt + 判据写死，不许事后调
+ *   · verify 指向可复算的研究脚本
+ *   · status 如实标注（待样本 / 已裁决）
+ *   · 本模块**没有任何生产路径读它**（与 SIDE_GATES 同款） */
+const FACTOR_CANDIDATES = [
+  {
+    key: "usOvernightRet", label: "隔夜美股联动收益（对应美股 T-1 日涨跌幅）",
+    frozenAt: "2026-10-11",
+    dataSource: "data/cross_us/YYYYMMDD.json + cross_core.readConsts().usMap",
+    candidate: "对每只 A 股，取 usMap 中对应美股 T-1 日收盘涨跌幅作为因子值；按 strength(1/2) 分组",
+    train: {
+      panel: "640 天 × 122 只 A 股（2024-02-19 ~ 2026-10-09，DATES_LONG 对齐）",
+      all: { ic1d: 0.107, t1d: 29.7, ic3d: 0.084, t3d: 23.3, ic5d: 0.060, t5d: 16.7, ic10d: 0.045, t10d: 12.3 },
+      s1: { ic1d: 0.121, t1d: 25.5, ic3d: 0.093, t3d: 19.6, halvesSameSign: true },
+      s2: { ic1d: 0.092, t2d: 20.8, ic3d: 0.072, t3d: 16.2, halvesSameSign: true }
+    },
+    criteria: "冻结日之后的**纯新样本**：Rank IC > 0 ∧ 非重叠窗口 ≥ 12 ∧ 两半段同号 ∧ |t| ≥ 2 ∧ " +
+      "**中性化后增量 IC 仍显著**（扣除行业/市值/既有因子后）",
+    status: "待裁决（全样本 IC 强但未中性化 · 0 天新样本）",
+    why: "全样本 Rank IC=0.107 (t=29.7)，strength=1 组 IC=0.121 比 s2 高 31%，两半段同号。" +
+      "但：① 未扣除行业/市值/全球beta混杂；② 全样本 IC 含训练段，不算新样本验证；" +
+      "③ 需要确认中性化后增量 IC 仍显著，否则可能只是行业动量的代理。",
+    verify: ["node --max-old-space-size=4096 tools/dev/_cross_asset_study.js"],
+    note: "默认一行未动；本模块只作登记与复核靶子，没有任何生产路径读它。" +
+      "下一步：① 做行业/市值中性化 ② 设 frozenAt 后用纯新样本复核 ③ 通过后扩展到 extraFactors。"
+  }
+];
+
+module.exports = { SIDE_GATES, EXEC_CANDIDATES, FACTOR_CANDIDATES, FROZEN_AT, CRITERIA, MIN_WINDOWS, MIN_TINDEP, VERIFY, VERIFY_NEW };
