@@ -176,13 +176,21 @@ const FACTOR_CANDIDATES = [
     },
     criteria: "冻结日之后的**纯新样本**：Rank IC > 0 ∧ 非重叠窗口 ≥ 12 ∧ 两半段同号 ∧ |t| ≥ 2 ∧ " +
       "**中性化后增量 IC 仍显著**（扣除行业/市值/既有因子后）",
-    status: "待裁决（全样本 IC 强但未中性化 · 0 天新样本）",
+    status: "待裁决（行业中性化通过 · 0 天新样本）",
+    neutralization: {
+      method: "行业内去均值（因子+收益各自减去所属行业当日均值）",
+      result: "1日 IC 保留率 99.8%（原始 0.1205 → 中性化 0.1203, t=25.47），两半段同号 ✓",
+      conclusion: "因子有**独立于行业**的预测力，不是行业动量的代理"
+    },
     why: "全样本 Rank IC=0.107 (t=29.7)，strength=1 组 IC=0.121 比 s2 高 31%，两半段同号。" +
-      "但：① 未扣除行业/市值/全球beta混杂；② 全样本 IC 含训练段，不算新样本验证；" +
-      "③ 需要确认中性化后增量 IC 仍显著，否则可能只是行业动量的代理。",
-    verify: ["node --max-old-space-size=4096 tools/dev/_cross_asset_study.js"],
+      "行业中性化后 IC 保留 99.8%（t=25.47），确认不是行业动量代理。" +
+      "剩余风险：① 未扣市值/全球beta；② 全样本含训练段，需 frozenAt 后纯新样本复核。",
+    verify: [
+      "node --max-old-space-size=4096 tools/dev/_cross_asset_study.js",
+      "node --max-old-space-size=4096 tools/dev/_cross_asset_neutral.js"
+    ],
     note: "默认一行未动；本模块只作登记与复核靶子，没有任何生产路径读它。" +
-      "下一步：① 做行业/市值中性化 ② 设 frozenAt 后用纯新样本复核 ③ 通过后扩展到 extraFactors。"
+      "下一步：frozenAt=2026-10-11 后用纯新样本复核 → 通过后扩展到 extraFactors。"
   }
 ];
 
