@@ -325,7 +325,7 @@ async function refresh(dir, opts) {
   } catch (e) { return { saved: false, error: e.message }; }
 }
 
-module.exports = { run, refresh, dateWindow };
+module.exports = { run, refresh, dateWindow, query };   /* ★ 2026-10-12：`query` 也导出 —— `fetch_fin.js` 的业绩预告兜底要复用同一个端点实现（不许在别处再拼一份 datacenter-web 查询） */
 
 if (require.main === module) {
   /* ★ N247：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**抓取之前**。 */

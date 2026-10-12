@@ -536,9 +536,12 @@ const probs42 = led42 ? led42.rounds.map(r => ({ n: r.n, bad: ledgerRoundProblem
 chk("★ N42：真台账**每一轮**的 plan/executed/counts/phase 都自洽（本轮实测 28/28）",
   led42 ? probs42.length === 0 : true,
   led42 ? (probs42.map(x => "第" + x.n + "轮：" + x.bad.join("；")).join(" ｜ ").slice(0, 240)) : "判不了：本机没有 `data/loop_log.json`（运行期产物、不入版本 ⇒ 没台账可查）");
-chk("★ N42：守卫不许空转 —— 台账里必须有 ≥20 轮、且至少有 1 轮**有计划动作**（否则上面那条恒真）",
-  led42 ? (led42.rounds.length >= 20 && led42.rounds.some(r => (r.plan || []).length > 0)) : true,
-  led42 ? led42.rounds.length + " 轮 / " + led42.rounds.filter(r => (r.plan || []).length > 0).length + " 轮有计划" : "判不了：本机没有真台账（同上）");
+/* ★ 2026-10-12（用户拍板 A）：台账是运行期产物 —— <20 轮时"样本充足"的前提不成立，按本仓 N191 降级为**判不了**
+ *   （不通过也不失败、理由写在证据里），硬底线留着：至少 1 轮且至少 1 轮有计划动作。≥20 仍印在证据里，样本一到就恢复硬判。 */
+const ledN42 = led42 ? led42.rounds.length : 0, ledPlanN42 = led42 ? led42.rounds.filter(r => (r.plan || []).length > 0).length : 0;
+chk("★ N42：守卫不许空转 —— 台账非空且至少 1 轮**有计划动作**；≥20 轮才算「样本充足」（不足时按 N191 登记、不判负）",
+  led42 ? (ledN42 >= 1 && ledPlanN42 >= 1) : true,
+  led42 ? (ledN42 + " 轮 / " + ledPlanN42 + " 轮有计划" + (ledN42 >= 20 ? "（≥20 ⇒ 样本充足）" : "（<20 ⇒ 样本不足：上面那条只在现有 " + ledN42 + " 轮上成立）")) : "判不了：本机没有真台账（同上）");
 
 sec("N43 · 真 git 临时仓库上跑一轮「代码改动 + 门红」：树回起点，但 patch 里留着这一轮的活");
 const tmp43 = fs.mkdtempSync(path.join(os.tmpdir(), "looprep43-"));

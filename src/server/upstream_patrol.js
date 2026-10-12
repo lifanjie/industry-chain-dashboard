@@ -92,14 +92,21 @@ function u2BoardsStale(h) {
     /* 只知道 stale 但不知道从哪天开始沿用 ⇒ 仍要报，只是不说天数 */
     return [{ level: "warn", text: "上游巡检·板块陈旧：板块资金流本次未取到，沿用旧份（来源日期未知）" }];
   }
-  /* 计算交易日差：数 dates 里 >from 且 <=barsLast 的个数 */
+  /* 计算交易日差：数 dates 里 >from 且 <=barsLast 的个数
+   * ⚠★ 2026-10-12 修（真缺陷，实测）：`TD.dates()` 返回的是**带横杠**的 `"2024-02-20"`，
+   *   而这里拿 `fromKey`/`lastKey`（已去掉横杠的 8 位）去比 ⇒ 字符串比较里 `"-"(0x2D) < "0"(0x30)`
+   *   ⇒ `"2026-09-28" > "20260925"` **恒为 false** ⇒ `gapDays` **恒为 0** ⇒ `gapDays <= 0` 直接 return []
+   *   ⇒ **只要 `boardsFrom` 存在，U2 这条告警就永远不会响**（2026-09-26 那次「板块沿用 8 天」正是它该抓的）。
+   *   判据：`node archive/dev-out/_probe_u2.js`（修前 `u2BoardsStale({boardsFrom:"2026-09-25",bars.last:"2026-10-09"})`
+   *   返回 `[]`，而真实交易日差是 **5** ⇒ 应为 error）。修法：把 dates 逐个归一化成 8 位再比。 */
   var tdDates = null;
   try { tdDates = require("../shared/trading_days.js").dates(); } catch (e) { /* 日历不可用 */ }
   var gapDays = null;
   if (tdDates && tdDates.length) {
     var fromKey = String(from).replace(/-/g, "");
     var lastKey = String(barsLast).replace(/-/g, "");
-    gapDays = tdDates.filter(function (d) { return d > fromKey && d <= lastKey; }).length;
+    gapDays = tdDates.map(function (d) { return String(d).replace(/-/g, ""); })
+      .filter(function (d) { return d > fromKey && d <= lastKey; }).length;
   }
   if (gapDays == null) {
     /* 日历不可用 ⇒ 用自然日差兜底（比不报好，但文案标明口径） */

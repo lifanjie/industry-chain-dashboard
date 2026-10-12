@@ -258,6 +258,12 @@ module.exports = { run, coverage, readUsCodes, fetchOne, organizeByDate, subDir,
 
 /* ---------- CLI ---------- */
 if (require.main === module) {
+  /* ★ 2026-10-12：闸门提到块首（`test_loop_cli` §44 N247 要求「`require.main === module` 之后 500 字内
+   *   出现 `cli_flags`」+「可提取的 `const KNOWN`」；旧写法把闸门排在 `gi` 之后 ⇒ 第一格不满足）。 */
+  const KNOWN = ["--days", "--list", "--force", "--conc", "--pace", "--help", "-h"];
+  const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN,
+    "用法：node src/fetch/us_daily_backfill.js [--days N] [--list] [--force] [--conc N] [--pace MS]");
+  if (_g.exit !== null) process.exit(_g.exit);
   var args = process.argv.slice(2);
   var HAS = function (n) { return args.indexOf(n) >= 0; };
   var gi = function (name, def) {
@@ -267,10 +273,6 @@ if (require.main === module) {
     }
     return def;
   };
-  var KNOWN = ["--days", "--list", "--force", "--conc", "--pace", "--help", "-h"];
-  var _g = require("../shared/cli_flags.js").apply(args, KNOWN,
-    "用法：node src/fetch/us_daily_backfill.js [--days N] [--list] [--force] [--conc N] [--pace MS]");
-  if (_g.exit !== null) process.exit(_g.exit);
 
   if (HAS("--list")) {
     var cov = coverage(DATA);

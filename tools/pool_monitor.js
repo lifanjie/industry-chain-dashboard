@@ -117,22 +117,57 @@ function readChain() {
 
   /* ★ 过滤：**没有日线（或日线不足 60 根）的不进池** —— 链的因子/股性都建立在日线上，
    *   新上市标的进池只会让 `daily_bars` 覆盖判据（`test_dashboard` §2，缺 >2 只即红）与因子一起失真。
-   *   实测（2026-10-09）：当日涨停里的 `301686/301699` 与龙虎榜里的 `920025/920201` 都是这种"无历史"新上市。 */
+   *   实测（2026-10-09）：当日涨停里的 `301686/301699` 与龙虎榜里的 `920025/920201` 都是这种"无历史"新上市。
+   *   ⚠★ 2026-10-12 修（用户点名）：`data/daily_bars.js` **只覆盖池内代码**（实测 1034 只、`codes not in pool = 0`）
+   *     ⇒ 池外代码 `barLen[code] === undefined` ⇒ `!(undefined >= 60)` ⇒ **一律被当成"0 根"剔掉**
+   *     ⇒ 这个工具**永远新增不了池外标的**，与它抬头写的"把这两类异动票纳入监控"正好相反
+   *     （修前当天实测：85 条候选里 **45 条池外被静默剔掉**）。现在池外代码**实取**日线根数。
+   *   ⚠ 判不了（两个源都取不到）**不剔**：与下面那个 catch 同一条纪律「判不了不许静默删人」。 */
   const barLen = {};
   try {
     const sb2 = {}; require("vm").createContext(sb2);
     require("vm").runInContext(fs.readFileSync(path.join(DATA, "daily_bars.js"), "utf8") + "; this.B = DAILY_BARS;", sb2);
     Object.keys(sb2.B || {}).forEach(c => { barLen[c] = (sb2.B[c].c || []).length; });
   } catch (e) { /* 日线不在 ⇒ 不过滤（判不了不许静默删人） */ }
+  /* 池外代码实取：腾讯 `newfqkline`（与 `bars_fetch.js` **同一端点/同一取值**）→ 失败退新浪日K */
+  const NEED = 200;   /* 判据只到 60 根 ⇒ 200 足够，且不必去碰源端 ~641 的硬顶 */
+  async function remoteBars(code) {
+    const sym = require("../src/shared/market_of.js").symbolOf(code);
+    try {
+      const j = JSON.parse(await get("https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get?param=" + sym + ",day,,," + NEED + ",qfq"));
+      const d = ((j.data || {})[sym]) || {};
+      const rows = d.qfqday || d.day || [];
+      if (rows.length) return rows.length;
+    } catch (e) { /* 换下一源 */ }
+    try {
+      const j2 = JSON.parse(await get("https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/CN_MarketData.getKLineData?symbol=" + sym + "&scale=240&ma=no&datalen=" + NEED));
+      if (Array.isArray(j2) && j2.length) return j2.length;
+    } catch (e) { /* 取不到 */ }
+    return null;
+  }
+  const unjudged = [];
+  if (Object.keys(barLen).length) {                     /* 只在本地日线读到了的时候才去补池外（否则整体不过滤） */
+    for (const r of final) {
+      if (barLen[r.code] !== undefined) continue;
+      const n = await remoteBars(r.code);
+      if (n == null) unjudged.push(r.code);             /* 判不了 ⇒ 不写进 barLen，下面按"保留"处理 */
+      else barLen[r.code] = n;
+    }
+  }
   const kept = [], dropped = [];
-  final.forEach(r => { if (Object.keys(barLen).length && !(barLen[r.code] >= 60)) dropped.push(r.code + "(" + (barLen[r.code] || 0) + "根)"); else kept.push(r); });
+  final.forEach(r => {
+    if (unjudged.indexOf(r.code) >= 0) { kept.push(r); return; }
+    if (Object.keys(barLen).length && !(barLen[r.code] >= 60)) dropped.push(r.code + "(" + (barLen[r.code] || 0) + "根)");
+    else kept.push(r);
+  });
 
-  const out = { day: day, lhbDay: lhb.day, chain: CHAIN, up: kept.filter(r => r.seg === SEG_UP).length, lhb: kept.filter(r => r.seg === SEG_LHB).length, dropped: dropped, rows: kept };
+  const out = { day: day, lhbDay: lhb.day, chain: CHAIN, up: kept.filter(r => r.seg === SEG_UP).length, lhb: kept.filter(r => r.seg === SEG_LHB).length, dropped: dropped, unjudged: unjudged, rows: kept };
   if (JSONOUT) { console.log(JSON.stringify(out, null, 1)); if (!APPLY) return; }
   else {
     console.log("交易日 " + dash(day) + " · 涨停池 " + up.length + " 只 · 龙虎榜 " + (lhb.day ? dash(lhb.day) + "（**收盘后 18:00 才发布 ⇒ 盘中用的是上一交易日**）" : "**取不到**") + " " + lhb.rows.length + " 只");
     console.log("写入 monitor 链：" + out.up + " 条涨停连板 + " + out.lhb + " 条龙虎榜 = **" + kept.length + " 条**" +
-      (dropped.length ? " · 剔掉无历史 " + dropped.length + " 只：" + dropped.join(",") : ""));
+      (dropped.length ? " · 剔掉无历史 " + dropped.length + " 只：" + dropped.join(",") : "") +
+      (unjudged.length ? " · ⚠ 日线根数**判不了**（两个源都取不到）⇒ **未剔** " + unjudged.length + " 只：" + unjudged.join(",") : ""));
     kept.slice(0, 8).forEach(r => console.log("  " + r.code + " " + r.name.padEnd(8) + " [" + r.seg + "] " + r.note.slice(0, 60)));
     if (kept.length > 8) console.log("  … 其余 " + (kept.length - 8) + " 条见 --json");
     if (!APPLY) { console.log("\n（dry-run：没写盘。加 --apply 执行）"); return; }
@@ -216,8 +251,30 @@ function readChain() {
   /* 只有 monitor 链该变：把两边的 monitor 块都挖掉再比（挖块用花括号配平，
    * ⚠ 键名是 `monitor: {`（缩进两格），不是早前那版的 `const monitor = {` —— 这个安全校验当时没跟着改，
    *   一度误报"除 monitor 外还有变化"。） */
+  /* ★★ 2026-10-12 修（用户点名）：`lastIndexOf` **不限范围** ⇒ 命中的是文件**更靠后**的
+   *   `SEG_TIER` 里那条 `monitor: {…}` 登记（实测两个位置：**109688** = PRESETS 里的链、
+   *   **124100** = SEG_TIER 的登记）⇒ 挖掉的是「登记」、不是「链」 ⇒
+   *   `stripMonitor(raw) !== stripMonitor(next)` **恒成立** ⇒ 报「除 monitor 链之外还有别的变化」并 **exit 2**，
+   *   `data/presets.js` 一字未改 —— 这条闸门从"守卫"退化成了**永久假阳性**、`--apply` 在现网**永远写不出去**。
+   *   （时间线：2026-10-09 那天 `SEG_TIER` 还没有 `monitor` 键，`lastIndexOf` 只能命中 PRESETS 那条；
+   *     键一加上——为了过 `test_us_data.js` §4——同一行就成了恒假阳性。）
+   *   修法：把范围**限定在 `const PRESETS = {…}` 内部**（按同一套花括号配平算它的收尾）。
+   *   判据：`node tools/pool_monitor.js --apply`（修前 exit 2 / 修后真写盘）。 */
+  const presetsEnd = s => {
+    const st = s.search(/^const PRESETS = \{/m);
+    if (st < 0) return -1;
+    let d = 0;
+    for (let i = st + "const PRESETS = {".length - 1; i < s.length; i++) {
+      const ch = s[i];
+      if (ch === '"' || ch === "'" || ch === "`") { const q = ch; i++; while (i < s.length && s[i] !== q) { if (s[i] === "\\") i++; i++; } continue; }
+      if (ch === "/" && s[i + 1] === "*") { i = s.indexOf("*/", i) + 1; continue; }
+      if (ch === "/" && s[i + 1] === "/") { i = s.indexOf("\n", i); continue; }
+      if (ch === "{") d++; else if (ch === "}") { d--; if (d === 0) return i; }
+    }
+    return -1;
+  };
   const stripMonitor = s => {
-    const k = s.lastIndexOf("\n  " + CHAIN + ": {");
+    const k = s.lastIndexOf("\n  " + CHAIN + ": {", presetsEnd(s));
     if (k < 0) return s;
     let d = 0, j = -1;
     for (let i = k + ("\n  " + CHAIN + ": {").length - 1; i < s.length; i++) {
@@ -232,8 +289,11 @@ function readChain() {
   if (stripMonitor(raw) !== stripMonitor(next)) { console.error("**闸门拒绝写盘**：除 monitor 链之外还有别的变化（不该发生）"); process.exit(2); }
   /* ★ 2026-10-09：`SEG_TIER` 也要有 `monitor` —— 它**不是产业链**（按当日异动抓进来的名单，两个段无工序含义）
    *   ⇒ 显式记 `null`=有意不分层（`test_presets_integrity` §② 会判"整链未登记"）。
-   *   ⚠ 原先本工具只写 `PRESETS` ⇒ **每次重跑都把那条登记抹掉**，实测就是这么缺的。 */
-  if (next.indexOf("  monitor: {") < 0) {
+   *   ⚠ 原先本工具只写 `PRESETS` ⇒ **每次重跑都把那条登记抹掉**，实测就是这么缺的。
+   *   ⚠★ 2026-10-12 修：判断条件原先写成 `next.indexOf("  monitor: {") < 0` —— 它查的是**整份文件**，
+   *     而 PRESETS 里那条链本身就叫 `  monitor: {` ⇒ **条件永远为假** ⇒ 这段"补登记"的代码**从来没执行过**
+   *     （登记是当年手工补的）。现在改成"在 `SEG_TIER` 块**内部**找"。 */
+  {
     const ti = next.search(/^const SEG_TIER = \{/m);
     if (ti < 0) { console.error("找不到 `const SEG_TIER = {` ⇒ 拒绝写"); process.exit(2); }
     let td = 0, te = -1;
@@ -243,7 +303,9 @@ function readChain() {
       if (ch === "{") td++; else if (ch === "}") { td--; if (td === 0) { te = i; break; } }
     }
     if (te < 0) { console.error("`SEG_TIER` 的收尾不是 `}`（形状变了）⇒ 拒绝写"); process.exit(2); }
-    next = next.slice(0, te).replace(/,\s*$/, "") + ',\n  monitor: { "涨停连板": null, "龙虎榜机构": null }\n' + next.slice(te);
+    if (next.slice(ti, te).indexOf("\n  " + CHAIN + ": {") < 0) {
+      next = next.slice(0, te).replace(/,\s*$/, "") + ',\n  ' + CHAIN + ': { "涨停连板": null, "龙虎榜机构": null }\n' + next.slice(te);
+    }
   }
   fs.writeFileSync(PRESETS, next, "utf8");
   console.log(mode + " monitor 链 → " + PRESETS + "（" + kept.length + " 条，SEG_TIER 已登记 null=有意不分层）");

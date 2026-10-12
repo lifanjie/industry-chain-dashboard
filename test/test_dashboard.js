@@ -1114,7 +1114,7 @@ section("8d. 数据健康判定");
       "tools/frontend_register.js", "tools/frontend_survey.js", "tools/inline_events_to_delegation.js", "tools/nginx_lint.js",
       "tools/nginx_vercheck.js", "tools/perf_api.js", "tools/perf_frontend.js", "tools/perf_render.js", "tools/perf_write.js",
       "tools/picks_survey.js", "tools/picks_split_plan.js", "tools/dev/_logic_verify.js", "tools/dev/_mom_study.js", "tools/dev/_perf_picks.js", "tools/formulas_eval.js",
-      "tools/pool_monitor.js"
+      "tools/pool_monitor.js", "tools/lowturn_score.js"      /* ★ 2026-10-12：`tools/lowturn_score.js`（上一轮留下的 WIP）补上闸门后一并纳入真 spawn */
     ];
     const n293Sp = require("child_process").spawnSync, n293Bad = [], n293Codes = [];
     N293.forEach(p => {
@@ -1126,7 +1126,7 @@ section("8d. 数据健康判定");
       if (!(h.status === 0 && b.status === 2 && out.indexOf("用法") >= 0)) n293Bad.push(p);
     });
     chk("★ N293（真 spawn）：研发入口 `--help` 一律退 **0 且打印用法**、未知标志一律退 **2**（有 `KNOWN` 却从不调用 `apply()` 的那种假闸门由这一条拦下）",
-      N293.length === 26 && n293Bad.length === 0,
+      N293.length === 27 && n293Bad.length === 0,
       "退码（`--help`/未知）：" + n293Codes.join(" ") + (n293Bad.length ? " · ✗ " + JSON.stringify(n293Bad) : ""));
     /* ★ N296：健康面那条「明日作战单落后」**不许**再映射成 `data.chain-step[picks]` —— 作战单（`night_data.js`）**不在收盘链的 13 步里**：
      *   它由服务端在当天 22:00 后生成。旧映射的 why 写着"作战单由 picks 一步产出"，实测 2026-09-30 第 50 轮：picks 自报 SKIPPED

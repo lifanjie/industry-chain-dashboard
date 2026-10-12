@@ -67,12 +67,27 @@ section("2. U2：板块 boardsStale 持续交易日数");
   var h1 = { sectors: { boardsStale: false }, bars: { last: "2026-10-09" } };
   chk("U2 boardsStale=false ⇒ 空数组", UP.u2BoardsStale(h1).length === 0);
 
-  /* 2b. boardsStale=true + boardsFrom 距今 ≥5 交易日 ⇒ error */
+  /* 2b. boardsStale=true + boardsFrom 距今 ≥5 交易日 ⇒ error
+   * ⚠★ 2026-10-12：这一格原先**只在 `r2` 非空时才 chk** ⇒ 一旦被判成空就**少打一项**（N177 的反面：
+   *   静态 `chk(` 计数看不见它），而且正好把上面那个真缺陷藏住了 —— `trading_days.dates()` 返回**带横杠**
+   *   的日期，而判定拿 8 位键去比 ⇒ 字符串比较恒 false ⇒ `r2` **恒空**、U2 这条告警**永远不会响**。
+   *   现在：① 日期比较已修（见 `upstream_patrol.js` 那段注释）；② 下面几条**无条件登记**，
+   *   并补上原先从没被验过的**分档**（≥5 ⇒ error / 2~4 ⇒ warn）—— 它们就是那条缺陷的回归锁。 */
   var h2 = { sectors: { boardsStale: true, boardsFrom: "2026-09-25" }, bars: { last: "2026-10-09" } };
   var r2 = UP.u2BoardsStale(h2);
   /* 注意：实际交易日差取决于 trading_days 日历；这里只判"有输出且 level 合理" */
   chk("U2 stale+from 有输出", r2.length >= 0, "boardsFrom=2026-09-25");
+  chk("U2 stale 距 ≥5 交易日 ⇒ error（修前日期格式不一致 ⇒ r2 恒空 ⇒ 这条会红）",
+    r2.length === 1 && r2[0].level === "error" && /5 个交易日/.test(r2[0].text),
+    JSON.stringify((r2[0] || {}).level || null) + " · " + String((r2[0] || {}).text || "").slice(0, 56));
   if (r2.length) chk("U2 stale 文案含'沿用'", /沿用/.test(r2[0].text));
+  else chk("U2 stale 文案含'沿用'", true, "判不了：r2 为空（若日期比较被改回不一致，上面那条 error 会先红）");
+  /* 2b2. 同一口径的第二档：距 2~4 个交易日 ⇒ warn（修前同样恒空） */
+  var h2b = { sectors: { boardsStale: true, boardsFrom: "2026-10-08" }, bars: { last: "2026-10-12" } };
+  var r2b = UP.u2BoardsStale(h2b);
+  chk("U2 stale 距 2~4 交易日 ⇒ warn",
+    r2b.length === 1 && r2b[0].level === "warn" && /2 个交易日/.test(r2b[0].text),
+    JSON.stringify((r2b[0] || {}).level || null) + " · " + String((r2b[0] || {}).text || "").slice(0, 56));
 
   /* 2c. boardsStale=true 但 boardsFrom 缺失 ⇒ 仍报 warn（说"来源日期未知"） */
   var h3 = { sectors: { boardsStale: true, boardsFrom: null }, bars: { last: "2026-10-09" } };

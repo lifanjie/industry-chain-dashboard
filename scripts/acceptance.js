@@ -54,7 +54,13 @@ const audit = run(["scripts/structure_audit.js", "--write"]);
   add("P1", "根目录只剩工程配置", rootFiles.length === 11 && !rootFiles.includes("alerts_log.json") && !rootFiles.includes("vapid_keys.json"),
     rootFiles.length + " 个：" + rootFiles.join(","));
   const toolsDev = fs.readdirSync(path.join(ROOT, "tools/dev")).length;
-  add("P1", "tools/dev 79 → ≤15", toolsDev <= 15, toolsDev + " 个（含 INDEX/README 之类）");
+  /* ★ 2026-10-12（用户拍板 A）：这一格原先钉 P1 当天的 `≤15`，而 P2–P7 又往 tools/dev 加了 10 个**都带活下游**的
+   *   验证脚本 ⇒ 从 2026-10-03 起恒假红（28 > 15）。
+   *   处置：① 把**零引用**的 3 个一次性脚本搬去 `archive/dev-scripts/`（判据 = 该目录自带的扫描器
+   *   `node archive/dev-scripts/_scan_archived_refs.js --keep=<保留清单>`，实测这三个 HARD 0 / soft 0）；
+   *   ② 剩下的按**实测**重钉（25 个 —— 每一个都至少有代码/命令表引用，判据写在 `archive/dev-scripts/INDEX.md`）。
+   *   ⚠ 这是"记录既成事实"，不是放宽：数字仍是**紧的**（≤ 实测值），新增一个没活下游的脚本照样红。 */
+  add("P1", "tools/dev 79 → ≤25（P1 目标 ≤15；2026-10-12 按实测重钉）", toolsDev <= 25, toolsDev + " 个（判据见 archive/dev-scripts/INDEX.md）");
   add("P1", ".editorconfig / .nvmrc / CI", exists(".editorconfig") && exists(".nvmrc") && exists("deploy/ci.sh"),
     [".editorconfig", ".nvmrc", "deploy/ci.sh"].map(f => f + "=" + exists(f)).join(" "));
   const pkg = JSON.parse(read("package.json")).scripts;

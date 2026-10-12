@@ -454,7 +454,7 @@ const DYNAMIC_REQUIRES = [
   { file: "src/fetch/character_fetch.js", expr: "require(outPath)", target: "data/character_data.js", why: "写完自己读回来做增量" },
   { file: "src/fetch/index_fetch.js", expr: "require(outPath)", target: "data/index_bars.js", why: "同上（指数日线）" },
   { file: "src/fetch/sentiment_archive.js", expr: 'require(path.join(path.resolve(dir || DIR), "index_bars.js"))', target: "data/index_bars.js", why: "存档时算大盘基准" },
-  { file: "src/fetch/sectors_archive.js", expr: 'require(path.join(DATA, "sectors_data.js"))', target: "data/sectors_data.js", why: "板块逐日存档：把收盘链刚生成的板块快照读回来定快照（★ 2026-10-11 补登记）" },
+  { file: "src/fetch/sectors_archive.js", expr: 'FR.freshRequire(path.join(DATA, "sectors_data.js"))', target: "data/sectors_data.js", why: "板块逐日存档：把收盘链刚生成的板块快照读回来定快照（★ 2026-10-11 补登记；★ 2026-10-12 改走 FR.freshRequire —— 它是收盘链产物，裸 require 会被 test_freshness_guard 判红）" },
   /* 二、`target: null` = 无固定目标模块，另有兜底：
    *   · `close_chain.js` 的目标由 `STEPS[].module` 决定 ⇒ 由下面的 **STEPS 覆盖检查**逐个核对（13 步）；
    *   · `fresh_require.js` 是"新鲜读取器"的**本体**（`p` 由调用方给，见 AGENTS §5）；

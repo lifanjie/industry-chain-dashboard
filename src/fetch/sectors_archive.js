@@ -26,6 +26,7 @@
 "use strict";
 var DATA = require("../../data_root.js").DATA;
 var TZ = require("../shared/tz.js");
+var FR = require("../shared/fresh_require.js");   /* ★ 2026-10-12：sectors_data.js 是**收盘链产物** ⇒ 必须走新鲜读取 */
 var fs = require("fs");
 var path = require("path");
 
@@ -56,7 +57,7 @@ function coverage(dir) {
 /* ---------- 从当前 sectors_data.js 拍快照 ---------- */
 function snapshotFromCurrent() {
   var sec;
-  try { sec = require(path.join(DATA, "sectors_data.js")); } catch (e) { return { error: "sectors_data.js 不可读：" + e.message }; }
+  try { sec = FR.freshRequire(path.join(DATA, "sectors_data.js")); } catch (e) { return { error: "sectors_data.js 不可读：" + e.message }; }
   var boards = sec.SECTORS && sec.SECTORS.boards;
   if (!boards) return { error: "SECTORS.boards 缺失" };
   var meta = sec.SECTORS_META || {};
@@ -102,12 +103,15 @@ module.exports = { run, coverage, snapshotFromCurrent, save, has, subDir, fileOf
 
 /* ---------- CLI ---------- */
 if (require.main === module) {
-  var args = process.argv.slice(2);
-  var HAS = function (n) { return args.indexOf(n) >= 0; };
-  var KNOWN = ["--list", "--force", "--help", "-h"];
-  var _g = require("../shared/cli_flags.js").apply(args, KNOWN,
+  /* ★ 2026-10-12：闸门提到块首、白名单改成 `const KNOWN` —— `test_loop_cli` §44 N247 的两格判据是
+   *   「有可提取的 `const KNOWN` 数组」+「`require.main === module` 之后 500 字内出现 `cli_flags`」，
+   *   旧写法（`var KNOWN` 且排在 `HAS` 之后）两格都不满足。行为不变、只是**更早**拒绝坏参数。 */
+  const KNOWN = ["--list", "--force", "--help", "-h"];
+  const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN,
     "用法：node src/fetch/sectors_archive.js [--list] [--force]");
   if (_g.exit !== null) process.exit(_g.exit);
+  var args = process.argv.slice(2);
+  var HAS = function (n) { return args.indexOf(n) >= 0; };
 
   if (HAS("--list")) {
     var cov = coverage(DATA);

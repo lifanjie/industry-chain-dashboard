@@ -4,13 +4,17 @@
 > 噪音收进一处。**原路径 `tools/dev/<文件名>` 一律变成 `archive/dev-scripts/<文件名>`**，
 > 所以历史文档里出现的旧路径（`docs/roadmap.md`、`docs/picks_audit.md` 等）按下面这张表就能找回实物。
 >
-> 为什么留 15 个在 `tools/dev/`：它们是**现在还会被调用**的（打包器 `--with-test`、`AGENTS.md` 的命令表、
-> `docs/deploy.md` 的可执行命令、`node test/test_picks.js` 的复现路径）。判据是「有没有活的下游」，
-> 不是「重不重要」 —— 被归档的脚本里也有产出过结论的，见下表引用点。
+> 为什么留 25 个在 `tools/dev/`：它们是**现在还会被引用**的（打包器 `--with-test`、`AGENTS.md` 的命令表、
+> `docs/deploy.md` 的可执行命令、`node test/test_picks.js` 的复现路径、或 `src/*` 里随数据包发布到界面的结论串）。
+> 判据是「有没有活的下游」，不是「重不重要」 —— 被归档的脚本里也有产出过结论的，见下表引用点。
+> ⚠ **2026-10-12 更正**：本文件原写"留 15 个"，那是 P1#6 当天的状态；此后 P2–P7 又往 `tools/dev/` 加了 10 个
+> **都带活下游**的工具（`_cross_asset_*` / `_futures_*_study` / `_sector_momentum_study` / `_rsp_study` 等），
+> 而 `scripts/acceptance.js` 的 P1 验收项仍钉着 `≤15` ⇒ 那条门从 2026-10-03 起一直假红。
+> 现在按**实测**重记：`tools/dev` **25** 个，其中 3 个**零引用**的一次性脚本已按下表搬进本目录。
 >
 > 归档脚本的历史输出仍在 `archive/dev-out/`；两者合起来才是完整的一次性实验现场。
 
-## 留在 `tools/dev/` 的 15 个脚本（保留判据）
+## 留在 `tools/dev/` 的 25 个脚本（保留判据）
 
 判据不是「重不重要」，而是**有没有活的下游**：
 
@@ -22,12 +26,15 @@
 | 复现路径 | `_mom_study.js` `_heat_study.js` `_lead_timing.js` `_logic_verify.js` `_factor_recent.js` | `picks_core.js`/`leftside_core.js` 里**随数据包发布到界面**的结论串（「复现：node `_rsp_study.js` …」）与 `docs/选股逻辑审计_四条_20260925.md` |
 | 基准值生成器 | `_gen_cyq_fixture.js` | `test_cyq.js` 固化的筹码基准值来自**外部实现**，只有它能重算 |
 | 搬迁方法论范本 | `_p2_fix_refs.js` `_src_split_refs.js` | `AGENTS.md` §0 点名的两套做法（引用点同步 / 跨目录相对路径重算） |
+| 候选因子/闸门的**验证脚本**（2026-10 新增） | `_cross_asset_daily_ic.js` `_cross_asset_study.js` `_cross_asset_neutral.js` `_cross_asset_full_neutral.js` `_cross_asset_holdout.js` `_futures_overnight_study.js` `_futures_metal_oil_study.js` `_sector_momentum_study.js` `_probe_sina_global_fut.js` | `src/core/gate_candidates.js` / `gate_factor_candidates.js` 里逐条写着 `verify: ["node …/tools/dev/_x.js"]`（**预注册待裁决项**的复核入口） |
+| 2026-10-12 新搬入（零引用） | `_check_coverage.js` `_cross_asset_frozen_verify.js` `_probe_global_fut_format.js` | **无任何引用**（判据 `node archive/dev-scripts/_scan_archived_refs.js --keep=<25 个>` → 这三个 HARD 0 / soft 0） |
 
 **纪律**：新的一次性脚本请直接写进本目录，别再往 `tools/dev/` 堆 —— 那里的规模就是「活下游」的数量。
 要不要留，用 `node archive/dev-scripts/_scan_archived_refs.js --keep=<保留清单>` 判：它把命中分成
 `[HARD]`（同一行有 `require`/`execFileSync`/`path.join` —— **一个都不能搬**）与 `[soft]`（只在注释或文案里 —— 可搬，在本表留档）。
 
-当前归档 **127** 个脚本（`tools/dev/` 保留 15 个）。
+当前归档 **130** 个脚本（`tools/dev/` 保留 **25** 个 —— 判据见上一节；⚠ 2026-10-12 起以**实测**为准，
+不再用 P1 当天的 15）。
 
 | 脚本 | 用途（取自文件首部注释） | 现存引用点 |
 |---|---|---|

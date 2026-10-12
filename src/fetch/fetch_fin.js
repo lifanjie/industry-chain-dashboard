@@ -153,6 +153,11 @@ const dt = v => (v ? String(v).slice(0, 10) : null);
     }
   });
 
+  /* 4b 业绩预告兜底（★ 2026-10-12 用户拍板 B；**必读**的口径与理由见 docs/roadmap.md 2026-10-12 节）：只给没有 2026-06-30 中报行的池内标的补区间中值，拿不到不补；端点复用 `events_fetch.query`（唯一实现） */
+  let ygFilled = 0;
+  try { (await require("./events_fetch.js").query("RPT_PUBLIC_OP_NEWPREDICT", "SECURITY_CODE,REPORT_DATE,PREDICT_TYPE,PREDICT_AMT_LOWER,PREDICT_AMT_UPPER", "(REPORT_DATE='2026-06-30')")).forEach(r => { const c = String(r.SECURITY_CODE), lo = num(r.PREDICT_AMT_LOWER), hi = num(r.PREDICT_AMT_UPPER), mid = (lo != null && hi != null) ? (lo + hi) / 2 : (lo != null ? lo : hi); if (!nameMap[c] || mid == null || (H1[c] && H1[c].h1 != null)) return; H1[c] = H1[c] || {}; H1[c].h1 = Math.round(mid / 1e6) / 100; H1[c].h1note = "预告中值（未披露中报）· " + String(r.PREDICT_TYPE || "预告"); ygFilled++; }); } catch (e) { console.log("  ⚠ 业绩预告兜底失败（不影响中报口径）：" + e.message); }
+  console.log("  h1 业绩预告兜底：补进 " + ygFilled + " 只（只补没有中报行的标的）");
+
   /* 统计 */
   const cov = o => POOL.filter(c => o[c]).length;
   console.log("\n[4/4] 合并结果（股票池 " + POOL.length + " 只）");

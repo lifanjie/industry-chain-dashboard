@@ -12,8 +12,14 @@
 "use strict";
 var fs = require("fs");
 var path = require("path");
-var https = require("https");
 var DATA = require("../../data_root.js").DATA;
+/* ★ 2026-10-12 修：`ashareapi` 的**主机名只许住在适配层**（`src/fetch/ashare_source.js`，判据见
+ *   `test_ashare_source.js` §12b —— 它按字面量扫全仓，**连注释里的也算**）。本文件原先自己拼了一份
+ *   `v1/kline` 的绝对 URL + 自己的 Authorization 头 ⇒ 那条断言红
+ *   （`ashareapi 主机名只住在适配层 ｜ tools/dev/_sector_kline_backfill.js`）。
+ *   现在改走适配层的 `restGet()`（同一份 base / 同一份取 Key 逻辑 / 同一份错误形态），
+ *   所以本文件里**一个主机名字面量都不该再有**。 */
+var AS = require(path.resolve(__dirname, "..", "..", "src", "fetch", "ashare_source.js"));
 
 var KEY = process.env.ASHAREAPI_KEY || "";
 if (!KEY) { console.error("需要 ASHAREAPI_KEY 环境变量"); process.exit(1); }
@@ -45,15 +51,10 @@ var SECTORS = [
 ];
 
 function fetchKline(code, count) {
-  return new Promise(function (resolve) {
-    var url = "https://api.ashareapi.com/v1/kline?code=" + code + "&period=day&count=" + count;
-    https.get(url, { headers: { "Authorization": "Bearer " + KEY } }, function (res) {
-      var d = ""; res.on("data", function (c) { d += c; });
-      res.on("end", function () {
-        try { resolve(JSON.parse(d)); } catch (e) { resolve({ error: e.message }); }
-      });
-    }).on("error", function (e) { resolve({ error: e.message }); });
-  });
+  /* 唯一取数口：适配层的 `restGet`（自己不再拼主机名/不再自己造 Authorization 头） */
+  return AS.restGet("/v1/kline", { code: code, period: "day", count: count })
+    .then(function (r) { return r.body; })
+    .catch(function (e) { return { error: e.message }; });
 }
 
 function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
