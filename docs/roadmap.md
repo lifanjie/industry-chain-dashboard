@@ -34,6 +34,27 @@
 
 ---
 
+## 【生产修复】2026-10-13 01:47 · 「推荐股票没更新」→ 补跑 picks（用户点名）
+
+**现象**：用户报生产环境推荐股票没更新。实测生产 `data/picks_data.js` 自报 **「由 picks_core.js --export 于 2026-10-11T12:35:23 生成 · 日线截至 2026-10-09」** ⇒ 界面上的推荐停在 **10-09** 的行情口径。
+
+**根因（三条，各有判据）**：
+1. **生产故意不跑 picks**：`dashboard.service` 的 drop-in 是 `CHAIN_SKIP=picks,leftside`（5.2GB 峰值不放在常驻进程里），picks 只由 `dsh-picks.timer` **每天 03:10** 跑一次。
+2. **10-12 那一次 SKIPPED**：`journalctl -u dsh-picks` → `[1/2] picks SKIPPED 0.9s market_latest.json 缺失（收盘后才有当日截面）`（判据 = `src/core/picks_run.js:70` 的 `!snap.stocks`）⇒ 当天零产出。当时为何读不到快照**不可考**（现场已被覆盖；现在该文件的键是 `ts,count,pool,source,stocks,blocked`，`stocks` 在）。
+3. **日线没跟上新池**：发布只送 `presets.js`（1075），而链的 `bars` 因"当天已生成"SKIP ⇒ `daily_bars_long` 只覆盖 **1034** 只 ⇒ 就算跑 picks 也少 41 只。
+
+**处置（全在生产上，命令 → 实测）**：
+- 前置：`close_chain --only=bars,character,events,history --refetch` → **4/4 OK，109.4s**；`daily_bars_long` 覆盖 **1034 → 1103**（现池 1075 的超集）。⚠ **刻意不带 `alerts`** —— 它会重复推送今天的告警到用户手机。
+- 主步：`systemctl start dsh-picks.service`（**就是 03:10 那个单元**：`--only=picks,leftside --refetch`、堆 4096）→ **成功 2 / 跳过 0 / 失败 0，共 2564.2s**（`picks OK 2501.0s` · `leftside OK 63.1s` · `Result=success ExecMainStatus=0`）。
+- 结果：`picks_data.js`（214,739 B，10-13 01:46）自报 **「日线截至 2026-10-12」** ✓ · `picks_log.json` **被重建**（11,044 B，`days[0].date=20261012`）· `side_recent.json` 1,059 B · `leftside_watch.json` 207,921 → **392,952 B**。
+- 服务全程 `active` / **NRestarts=0** / available 回 6.7GB ✓。**前端不用升缓存**：`sw.js` 2026-10-11 起缓存已禁用，且 `picks_data.js` 在 `DATA_FILES` 的 network-first 名单里 ⇒ **刷新页面即可**。
+
+**遗留两条（下一步值得处理）**：
+1. ⚠ **超时只剩 ~500s 余量**：`TimeoutStartSec=50min`，历史三晚 2053 / 2188.9 / 2192.2s，本次 **2501.0s**（+41 只代码 ≈ +5–7 分钟）。**再往池里加人就会撞超时 ⇒ picks 每夜失败 ⇒ 推荐永远不更新**（正是这次的症状）。建议照清单的定标方式把超时提到 **75min** —— **要人拍板，我没动配置**。
+2. **生产的 `picks_log.json` / `side_recent.json` 在本次之前已丢失**（只剩 `picks_data.js`，我 22:05 发布前后的备份里也没有 ⇒ **不是本次发布删的**）⇒ **连榜历史归零**（`days` 现在只有 1 天）。按清单 §"已解决"3 的既有结论（"发布覆盖 picks_log"是**事故**），**不把开发机的日志拷过去**，让它从今天重新积累。
+
+---
+
 ## 【发布】2026-10-12 22:05 · 阿里云生产环境（含 1075 新池）——五步全留证，NRestarts=0
 
 **判据文档**：`docs/上线发布清单.md`（五步流程 / 四个坑 / 回滚三命令）。**触发**：用户点名「帮我提交阿里云生产环境」。
