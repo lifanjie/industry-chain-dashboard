@@ -34,6 +34,43 @@
 
 ---
 
+## 【数据/池子】2026-10-12 · 真正跑一次 `pool_monitor --apply`：池外异动票第一次进得来（池 1042 → 1075）
+
+**用户指令**：把我上一条"这份 monitor 链还没重写（我没有 `--apply`）"原样贴回 ⇒ 就是让我真跑一次，含下游重生成。
+
+### 一、写入（只在工具修好之后才跑得出来）
+
+| 判据命令 | 实测 |
+|---|---|
+| `node tools/pool_monitor.js --apply` | **`已更新 monitor 链 → data/presets.js（68 条，SEG_TIER 已登记 null=有意不分层）`** —— 修前这条命令**恒 exit 2**（挖掉的是 `SEG_TIER` 那条登记而不是链，见上一节 §一·2） |
+| `node archive/dev-out/_probe_pool_counts.js` | **链 36 · 条目 1301 · 唯一代码 1075**（原 1273/1042）；`def:true` **864** 条 / `def:false` **437** 条（唯一代码 **379**）；monitor **68** 条（涨停连板 46 + 龙虎榜机构 22，龙虎榜用的 **2026-10-12** 当日榜） |
+| 与修前同一天同一份数据的对照 | 修前（池外代码被判 0 根日线 ⇒ 静默剔掉）：**剔 47 只 / 留 38 条**；修后：**剔 1 只（`920157`，只有 2 根）/ 留 68 条** ⇒ **★池外那 30 只异动票是这次修复的直接收益** |
+
+### 二、下游重生成（池变了，产物就必须跟上；**没动的**也如实点名）
+
+⚠ 收盘链的步骤自带"当天已生成"守卫 ⇒ 直接跑 `--only=` 会**全部 SKIPPED**（实测第一次跑：history/picks/leftside 三个都跳过、只有 backtest 真跑）。必须带 **`--refetch`**（= 按掉步骤自己的当日幂等守卫）。
+
+| 步骤 | 命令 | 实测 |
+|---|---|---|
+| 快照 | `node src/server/snapshot.js --keep` | **1075 只** → `market_latest.json` |
+| 日线 / 股性 / 事件 | `close_chain --only=bars,character,events --refetch` | **3/3 OK，94.3s**；events 覆盖 **1074/1075**（`rz` 950 · `cb` 1074 · `lh` 131 · `dy` 280 · `dz` 84 · `yg` 243 · `jj` 86） |
+| 股性抓取 | `node src/fetch/character_fetch.js` | `character_data.js`，含换手率 **1105 只** |
+| 财务 / 中报 | `node src/fetch/fetch_fin.js --apply` | `fin_data.js` + `h1_data.js` **1103 条**（.bak 备份） |
+| 夜间作战单 | `node src/core/night_core.js` | → `night_data.js`（84 KB） |
+| 多日包 / 选股 / 左侧 / 筹码（**最重的一批**） | `close_chain --only=history,picks,leftside,cyq --refetch` | **4/4 OK，1018.5s**；cyq 筹码峰 **1073 只**（×50 桶）、长历史 **640 天 2024-02-20~2026-10-12** |
+
+### 三、门禁（**这次换池没有新增任何红**）
+
+`test_presets_integrity` **24 项 ✓**（36 链 / 1301 条 / 162 段；⑨b/⑪ 的"产物自报池规模 = 现池"三条都回到绿） · `test_cyq` ✓ · `test_badge_clock` ✓ · `test_dashboard_modules` ✓ · `test_constraints` ✓ · `constraints --check` ✓ · `npm run lint` **6 条 ✓** · `acceptance` **16/16 ✓** · `pack_deploy --check` ✓。
+**唯一残留红仍是** `test_dashboard` 的 `h1note 区分精确/预告`（1 项）+ 它引出的 `assert_counts` 4 处 / `data_state_counts` 1 项 —— 与本次换池**无关**（换池前后同一条、同一数字）。
+
+### 四、文档同步（文档数字是被门禁盯着的）
+
+- `docs/deploy.md` 的 `presets` 行：**36 套 / 1301 条 / 1075 只**，并把 ③ 改成"monitor **68 条**、**修好工具之后**跑的、池外异动票第一次进得来（池 1042 → 1075）"。
+- `AGENTS.md` §0 ⓕ（claim 描述行）**35 套/1239 条/1035 只** → **36/1301/1075**；§0b"备选池"那句 **1239/1035 + 425/371** → **1301/1075 + 437/379**（两处都按实测，`node archive/dev-out/_probe_pool_counts.js` 给数）。
+
+---
+
 ## 【修复】2026-10-12 · 用户点名的两处工具缺陷 + 既有红逐条处置（含一个真缺陷：U2「板块陈旧」告警**从来没响过**）
 
 **用户指令**：把我上一轮"还剩什么"的清单原样贴回 ⇒ 修 `tools/pool_monitor.js` 的两处、给 `tools/lowturn_score.js` 补闸门与登记、逐条处置其余既有红。
