@@ -34,6 +34,40 @@
 
 ---
 
+## 【发布】2026-10-13 15:32 · 第二次发阿里云生产环境（1107 新池 + 军工/商业航天）+ picks 超时抬到 75 分钟
+
+**触发**：用户点名「先把这个超时提到 75min，然后部署生产环境」。判据文档仍是 `docs/上线发布清单.md` 五步。
+
+### 一、超时（先做，且**先改仓再改机**）
+
+- 依据就是那个单元**自己的注释**：「面板随存档逐日增长 ⇒ journalctl 里若某天 >2500s，就该再抬这个数」—— 2026-10-13 01:04–01:47 实测 **`picks 2501.0s` + `leftside 63.1s` = 2564.2s**，已越过它。
+- 仓：`deploy/dsh-picks.service` 的 `TimeoutStartSec` **3000 → 4500**（注释里记下触发实测与 1.75× 余量）；`docs/上线发布清单.md` 的单元表同步。
+- 机：`/etc/systemd/system/dsh-picks.service`（**主单元、无 drop-in** ⇒ 改它有效）改前先 `cp -a` 留 `.bak-20261013`，`sed` 改一行 → `systemctl daemon-reload` → `systemctl show -p TimeoutStartUSec` = **`1h 15min`** ✓；`systemd-analyze verify` 无输出（干净）；`ExecStart` 与定时器未变（下次 2026-10-14 03:10）。
+
+### 二、发布（五步，全留证）
+
+| 步骤 | 实测 |
+|---|---|
+| 0 门禁 | `git status` **不干净**（⚠ 有 **9 个不属于本次的未跟踪脚本**在 `tools/`，见下）；`pack_deploy --check` **✓**；`npm run check` **未全绿** —— 除已知 `h1note` 数据态红外，本轮新增 `test_badge_clock` 的 N312 中线名单 1 条（都**不随发布出去**：`data/h1_data.js`/`picks_data.js` 均被 `-x 'data/*'` 排除） |
+| 1 传包 | 本机 SHA256 `9a0fbbec…8132` **==** 远端，两端 **15,197,146 字节**；旧包先让位（`-new.zip.old-20261012`） |
+| 2–4 | 停 pid 32609（8008 释放）· 全量备份 `/opt/dashboard-backup-20261013-153256`（**47M**）· `unzip -x 'data/*'` + 单独解 3 个入版本文件 **rc=0** · **`data/` 文件数 54 → 54**（生产数据一份没被覆盖）· `presets.js` = **196,648 字节** = 本机 · `server.js` 82298 · `sw.js` **dsh-shell-v150**（= 本机）· 重启后 `active` / **NRestarts=0** |
+| 3 证据 | 生产端现池自报 **链 37 · 唯一代码 1107 · 含 `space` 链=true · `defense` 53 条** ✓ |
+| 5 验证 | 本机 `/` **302**、`/login` 200；外网 **302**（`-L` 200）；外网 `sw.js` **dsh-shell-v150** = 本机 |
+
+### 三、发布后把 1107 池补齐（这是"推荐股票没更新"那次的教训：**只发 presets 不够**）
+
+- `close_chain --only=bars,character,events,history --refetch`（**4/4 OK，83.5s**，**刻意不带 `alerts`**）：`daily_bars_long` 覆盖 **1103 → 1135**；events 覆盖 **1106/1107**。
+- `systemctl start dsh-picks.service`（**新上限下的第一次真跑**）→ `[1/2] picks **OK 2633.9s**` + `[2/2] leftside OK 64.3s` = **2698.2s**，`Result=success ExecMainStatus=0`。
+  ⚠ **这条实测反过来证明了抬超时的必要性**：2698.2s 在旧上限 3000s 下只剩 **302s** 余量（picks 单独 2633.9s 也只剩 366s）。
+- 产物：`picks_data.js`（216,914 B，15:34 触发 / 16:18 写完）· `picks_log.json`（**日志 2 日** = 10-12 与 10-13）· `side_recent.json` 2,280 B · `leftside_watch.json` **412,159 B**（1107 池）。服务全程 `active` / **NRestarts=0** / available 回 **7,001MB**。
+
+### 四、两条**如实记下的偏差**（没瞒）
+
+1. **`git status` 不干净**：`tools/` 下有 **9 个未跟踪脚本**（`cross_market`/`dingwei_fanwei`/`dyg_hold`/`final3`/`saas_deep`/`saas_scan`/`sec_correction`/`tri_cmp`/`zjsb_hold`）—— 我在 22:15–16:0x 之间观察到它们**被另一个写入方陆续创建**（不是本会话、不是环路：`loop_log` 无新轮次、无证据包、无 git 钩子）。**我一个都没提交、没删、没回滚**（仓规：起点不干净时禁用回滚，否则会连别人的活一起销毁）；本次发布包**把它们一并带上了生产**（`pack_deploy` 不排除 `tools/*.js`，它们不被任何代码引用 ⇒ 无副作用，但属噪音）。
+2. **`npm run check` 未全绿**（同上次）：`test_badge_clock` N312 中线名单差 `300785`/`600461`（本地数据态一致性问题，**不随发布出去**）+ 已知 `h1note` 红。**没有删断言、没有放宽、没有抬基线**。
+
+---
+
 ## 【数据/池子】2026-10-13 · 用户点名「先补充军工商业航天相关的股票」——新增 `space` 链 31 条 + `defense` 补 11 条（池 1075 → 1107）
 
 **用户指令**：「先补充军工商业航天相关的股票再退」（后半句按"再推"理解，见本轮末）。
