@@ -23,7 +23,14 @@ Environment=DSH_DATA_DIR=/opt/dashboard/data
 #   3072 → **134 OOM@3.9GB / 769s**；4096 → **退出码 0 / 峰值 5.22GB（VmHWM）/ 2099s**。
 #   为什么本机 3072 能跑完、生产 3072 不行：同一个 flag 两边**不是同一个上限** ——
 #   `heap_size_limit` 生产 **3120MB**（node v22.13.1） vs 开发机 **3264MB**（node v25.2.1），且只有 2 个核。
-ExecStart=/usr/local/bin/node --expose-gc --max-old-space-size=4096 src/server/close_chain.js --only=picks,leftside --refetch
+# ★★ 2026-10-15 抬到 **5632**（池 1107 → **1544**，+39%）—— 上面那个 4096 档**不够用了**，有实测：
+#   · 4096 档：19:26 起跑的补跑在 **21 分钟**处 `status=6/ABRT`（`Result=core-dump`）；swap 几乎没动
+#     ⇒ 是 **V8 堆上限 abort**，不是内核 OOM（内核 OOM 给 SIGKILL/9）。
+#   · 5632 档：同一份 1544 池跑通 `[1/2] picks OK **3341.9s**` + `[2/2] leftside OK 84.5s` = **3426.5s**，
+#     `Result=success ExecMainStatus=0`；采样 RSS 峰值 **6441MB**（整机 7.5GB、swap 只用到 59MB、
+#     dashboard 全程 active / NRestarts=0）。对 `TimeoutStartSec=4500` 还剩 **1073s** 余量。
+#   ⚠ 池子每涨约 10% 就复核一次这两个数（判据：`journalctl -u dsh-picks | grep picks` 的墙钟 + `ps` 采样的 RSS 峰值）。
+ExecStart=/usr/local/bin/node --expose-gc --max-old-space-size=5632 src/server/close_chain.js --only=picks,leftside --refetch
 
 # ★★ `--refetch` 不是可选的（2026-10-05 抓到的真缺陷，判据在 test/test_chain_skip.js ⑥⑦⑧）：
 #   `picks`/`leftside` 两个 refresh 的守卫都是 `if (!o.force) { if (本地时 < 15:05) return "未到收盘时间" }`，
