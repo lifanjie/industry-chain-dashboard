@@ -27,6 +27,7 @@ const Screen = require("./picks_screen.js");
 const Factors = require("./picks_factors.js");
 const LuYear = require("./lu_year.js");
 const Track = require("./picks_track.js");
+const Tools = require("./picks_tools.js");   /* ★ L1：段内 GC 点复用同一份 gcPoint（判据见 panelDays 内注释） */
 const statsOf = BTStats.statsOf;
 const lerpScore = Stats.lerpScore, round1 = Stats.round1, round2 = Stats.round2, maAt = Stats.maAt;
 const autoRoute = Admit.autoRoute, segFor = Admit.segFor, midAdmission = Admit.midAdmission,
@@ -483,6 +484,9 @@ function panelDays(ctx, opts) {
   const volCov = {};
   let skippedShortWin = 0;
   for (let i = start; i <= end; i++) {
+    /* ★ L1 段内回收点：段内垃圾能堆到 GB 级而 gcPoint 原先只在阶段之间 ⇒ 每 32 个交易日给一次机会
+     *   （是否真回收仍由 CFG.GC_AT 决定；池 1544 实测活对象峰值 3344MB vs 采样 RSS 峰值 6889MB）。 */
+    if (((i - start) % 32) === 0) Tools.gcPoint("panelDays:d" + i);
     /* ★ 最近一年（240 日）的实测 —— **只看全样本会掩盖"最近一年是不是已经失效"**。
    *   用户诉求"验证实际是否有效"，所以面板必须同时给"近期"这一列。
    *   口径与 panelReport 的 new 组**逐字一致**：连榜 ≤1 天（首日 warmup 剔除）、池内超额（行里的 e{h}）。
