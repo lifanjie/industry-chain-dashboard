@@ -20,7 +20,7 @@
 > · [docs/roadmap/2026-Q4.md](2026-Q4.md) —— 78 节（§五百零四 → §五百七十七），2450 行
 > · [docs/roadmap/2026-Q4-2.md](2026-Q4-2.md) —— 49 节（§五百七十八 → §§六百二十六 转向看板本身：**首次真跑浏览器套件**，40 过 1 败（2026-10-04）），2492 行
 > · [docs/roadmap/2026-Q4-3.md](2026-Q4-3.md) —— 51 节（§§六百二十七 那条浏览器失败的定性：**判据的假设太窄**，修正后 41/41 全过（2026-10-04） → §§六百五十三 发布：两处显示缺陷修复上线生产（壳 v108 → v114）（2026-10-06）），2497 行
-> · [docs/roadmap/2026-Q4-4.md](2026-Q4-4.md) —— 35 节（§§六百五十四 可行性核查：用 `ashare_kline_full` 扩长历史面板（只读，未改任何数据）（2026-10-08） → §§六百六十五 新浪美股日K历史回填器（2026-10-11）），2048 行
+> · [docs/roadmap/2026-Q4-4.md](2026-Q4-4.md) —— 38 节（§§六百五十四 可行性核查：用 `ashare_kline_full` 扩长历史面板（只读，未改任何数据）（2026-10-08） → §【实施】2026-10-07 · 盘前那一槽的**基础样本有多大**也要能事后判：产物与日志都带上「快照 N/M 只」），2130 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -1093,91 +1093,6 @@ N269 那条教训（"判据不许把某个时刻的 SKIP 原因写死"）的同�
 
 ---
 
-## 【实施】2026-10-07 · 页面上说清「盘中重算清单」的**基础样本有多大**（壳 v120 → **v121**）
-
-**病灶**：那一节（`picks_intra_view.js`）自称「服务端在**各槽**用**当日快照价**重算」，
-却**不说基础样本覆盖多少** ⇒ 拿到一份 **302/975** 的快照，四份名单照样各有 10/10/25/9 条，
-页面看上去与满样本时**一模一样**（第九轮把服务端的数记进了产物与日志，但**页面上的读者**还看不到）。
-
-| 改动 | 文件 | 要点 |
-|---|---|---|
-| 口径句带上覆盖数 | `public/js/picks_intra_view.js`（110 → **116**，**不在棘轮里**） | `var sz = (pkIntra.session && pkIntra.session.snapCount != null) ? "，这一次读到的快照覆盖 N/M 只" : ""` ⇒ 旧产物**一个字都不印**（不编 975、也不出 `undefined`） |
-| 壳 | `public/sw.js` | `CACHE` v120 → **v121**（用户拍板）+ `constraints:update`（壳指纹 `fb3ccf0112a1`） |
-| 守卫 | `test/test_phase_windows.js` **§12 运行期**（95 → **96** 项） | 故意喂 `snapCount: 302 / snapPool: 975` ⇒ 必须印出「覆盖 302/975 只」；喂**旧产物形状**（没有这两格）⇒ 不许出现「快照覆盖」、也不许出现 `undefined` |
-
-**渲染出来长这样**（新增部分就是最后那一截）：
-
-```
-★ 盘中重算清单　★ 盘中 14:35 口径（服务端在各槽用当日快照价重算，非收盘口径，这一次读到的快照覆盖 975/975 只）
-```
-
-**为什么"只陈述、不判好坏"**：304/975 该不该报警是**健康面**的事（阈值与判级的唯一实现在那边）；
-前端自己发明一个阈值，就会出现"页面说正常、健康面说 warn"这种第二份判定 —— 这正是本仓反复钉的那条纪律。
-
-**门禁**：`node test/test_phase_windows.js` ⇒ ✓ **96 项** · `node scripts/lint.js` ✓ 6 条 · `npm run check` **exit 0**。
-
-**还剩什么**：① **10-08 真盘口实测**（唯一未决；现在**日志**（服务端那一行）与**页面**（这一节）都能读到覆盖数）；
-② 更根本的「按交易日历判产物是否已对最新交易日新鲜」（第八轮只治了"发了动作"那一半）。
-
----
-
-## 【发布】2026-10-07 · 第三次发生产（把「快照 N/M 只」带上；壳仍 **v120**）
-
-**触发**：用户拍板「现在就重发（让生产的 10-08 日志也带上『快照 N/M 只』）」。
-
-| 步骤 | 实测留证 |
-|---|---|
-| 0 打包 | HEAD `9c4c346`（树干净）· 包 **14,644,397 B** · sha256 `641e5cd9b4e23db0cc3fb3a505decddfd3a3a997ff19f61899ef33c73808c795` · 远端逐字符一致 |
-| 1 停+备份 | `systemctl stop` ⇒ inactive、8008 释放；备份 `/opt/dashboard-backup-20261007-124719`（**52M**） |
-| 2 解压 | `-x 'data/*'`（exit 0）；★ **数据未动**：`picks_log.json e860d422…` · `picks_data.js ea232d68…` 前后**逐项相同**；壳仍 v120（本轮零壳改动） |
-| 3 就位判据 | `grep -c 'snapCount' /opt/dashboard/src/server/intraday_marks.js` ⇒ **3** |
-| 4 重启 | active · MainPID **18948** · **NRestarts=0** · 本机 302 · 外网 302 · 外网 `sw.js` = v120 |
-| 5 盯链 | 链 **成功 4 / 跳过 7 / 失败 0，6.5s**（12:47 未到 15:05 ⇒ 窗口步全跳过）· 无新 `ABRT/OOM/FATAL`（`dmesg` 仍只有 10-04 那条）· `available 6.9GB`、RSS 124MB |
-| 6 收尾 | 旧包归档（⚠ 见下）；新包转正；盘上现有 **3 份目录级备份**（003220 / 113154 / 124719）—— 那才是回滚用的 |
-
-⚠ **一处要如实说的小瑕疵（我自己那几行 housekeeping 脚本的）**：收尾用 `mv -n`（不覆盖）⇒ **同一天第二次发布时**
-目标名（`.old-YYYYMMDD`）已存在 ⇒ 这次 `mv` 静默没动、紧接着 `cp -f` 把**当天上一版包覆盖掉了**。
-影响：包归档只剩"每天第一版"；**真正的回滚路径是目录级备份**（每发一次一份，未受影响）⇒ 不是事故，
-但下次该改成带时间戳的包名（`.old-YYYYMMDD-HHMMSS`）。
-
----
-
-## 【实施】2026-10-07 · 盘前那一槽的**基础样本有多大**也要能事后判：产物与日志都带上「快照 N/M 只」
-
-**要解决的隐患**：第七轮把 ③ 的判据写进了日志，但它只答「竞价段有没有拿到**当日**数据」，
-**答不了**「那一份快照**是不是薄的**」。而这一条对 ④（09:20 竞价槽）是**静默**的：
-`picks_core.runToday` / `leftside_core.compute` 拿到一份 300 只的快照照样算出 10/10/25/9 条，
-页面看不出基础样本只有全池三成 —— 名单看着正常、其实建立在一份残样上。
-
-**改动（净增 0 行；零壳改动）**：把快照自报的覆盖数原样带出来（`market_latest.json` 顶层本来就有 `count`/`pool`）：
-
-| 位置 | 内容 |
-|---|---|
-| 产物 `session` | 多两格 `snapCount` / `snapPool`（值直接取 `ctx.snap.count` / `ctx.snap.pool`，**不是新算的**；缺失 ⇒ `null`） |
-| 生成日志 | 那一行尾部再追加 `· 快照 975/975 只` |
-
-⇒ **10-08 的日志一行答两问**：`… · 快照日 20261008 · 采用日 20261008 · 快照 975/975 只`。
-
-**实测（冻结副本 + 10-08 09:20 注入，零污染）**：
-
-```json
-{ "saved": true, "phase": "盘前", "slot": "09:20",
-  "snapDay": "20260930", "todayUsed": "20260930", "snapCount": 975, "snapPool": 975 }
-# 产物 session：snapDay/snapTs/barsLast/todayUsed/fresh/snapCount/snapPool
-# 日志那一行：[intraday] 盘前已生成：…（短线 10 / 中线 10 / 左侧 25 / 右侧 9）· 快照日 20260930 · 采用日 20260930 · 快照 975/975 只
-```
-
-**守卫**：`test/test_phase_windows.js` 那条静态断言扩到六个片段（`snapCount`/`snapPool` 两格 + 日志里那两处）⇒ **95 项**全绿。
-**棘轮**：`intraday_marks.js` **一行没涨**（171+5 = 176 顶格 —— 第一版把日志拆成 3 行 ⇒ 判红，合并回 2 行才过）。
-**门禁**：`node scripts/lint.js` ✓ 6 条 · `npm run check` **exit 0**。
-
-**还剩什么**：① **10-08 真盘口实测**（唯一未决；现在读日志就能同时判 ③ 的**有无**与 ④ 的**薄厚**）；
-② 页面要不要把「快照 N/M 只」也显示出来（`picks_intra_view.js` 在 SHELL 里 ⇒ 要升 CACHE + `constraints:update`）
-—— 建议**先看 10-08 的实测值**再决定值不值得占一次壳版本；
-③ 更根本的「按交易日历判产物是否已对最新交易日新鲜」（第八轮只治了"发了动作"那一半）。
-
----
-
 ## 【修复·真缺陷】2026-10-09 · **午休不算盘中**：`sessionOf` 把 09:25–15:05 当成一整段
 
 ### 怎么抓到的：把"该不该自动快照"在**一整天**上跑了一遍
@@ -1497,3 +1412,16 @@ heat 下架后 `backtest_core.js` 残留 `heatPit`（meta 字段）/ `PIT`（cha
 **待人工**：`test_dashboard.js` 的 h1note 断言读的是 `fin_data`（h1note 实际在 `h1_data`）且要求「>0 只预告」，当前 1544 只全是「中报披露」⇒ 该断言恒红（与本次改动无关），改判据要人点头。
 ## §六百六十四 `deploy/register_task.ps1` 首次注册两处缺陷（2026-10-19）：缺任务时中止 + 轮询路由丢设置
 **修与判据**：① 任务不存在时 `schtasks /Query` 往 stderr 写、撞脚本头部 `$ErrorActionPreference="Stop"` ⇒ 首次注册必中止（实测 `dsh-dashboard` 不存在时 exit 1、任务未建；末尾 `Query /XML` 同病同修，否则"未注册"时该打印的粘贴命令先崩）；改为临时 `Continue` + try/finally。② route 3 的 `schtasks /Create` 表达不了设置 ⇒ 实测任务带 `ExecutionTimeLimit=PT72H` / `StartWhenAvailable=False`（每 3 天杀服务）；改为注册后 `Set-ScheduledTask` 补 `PT0S` / `True` / 电池不限制 / `IgnoreNew`，补丁失败打印 WARNING 并 **exit 1**。删除任务后重跑 `powershell -NoProfile -ExecutionPolicy Bypass -File deploy\register_task.ps1`：**exit 0**、输出含 `settings patched`、`Get-ScheduledTask dsh-dashboard` 的 `ExecutionTimeLimit=PT0S` / `StartWhenAvailable=True` / `State=Running`、8008 回 302/401；`constraints --check` / `lint` / `pack_deploy --check` / `acceptance` 全绿。本机 AtLogOn 仍需提权，故最终仍是"5 分钟轮询 + Startup 登录项"。
+
+---
+## §六百六十五 `run_dashboard.cmd` 先探再启：8008 已在听就干净退出（2026-10-19）
+**改**：包装脚本起 node 前用 PowerShell TcpClient 探 `127.0.0.1:8008`；已响应 ⇒ 控制台打一行 `port 8008 already responding -- board already up, skip start` 并 `exit /b 0`（不再 `EADDRINUSE` 退出 1）。
+**为什么**：任务每 5 分钟起一次包装；服务在跑时包装**阻塞**、任务 Running，`IgnoreNew` 在动作执行前拒绝多余启动（`LastTaskResult=0x800710E0`，`net helpmsg 4320` =「操作员或系统管理员拒绝了请求」——**这是健康的**，日志里没有第二次 start）。probe 管的是另外两类调用：手工 `run_dashboard.cmd`、登录项与上一次启动撞车——以前它们会再起一个 node、撞 8008 后 exit 1。
+**一个实测约束**：skip 只能打在**控制台**——服务在跑时它的重定向**持有主日志**，再 `>>` 追加会 `sharing violation`（2026-10-19 实测：exit 0 但日志没写、stderr 报「另一个进程正在使用此文件」）。持久证据 = 日志没有新的 start 行 + 包装 exit 0。
+**判据**：服务在跑时 `cmd /c deploy\run_dashboard.cmd` ⇒ 打印 `skip start`、exit **0**、日志行数不变、8008 的 pid 不变（实测 14728）；同一条 probe 在关闭端口 8009 ⇒ errorlevel **1**、打开端口 8008 ⇒ **0**（cmd 上下文实测）。
+
+---
+## §六百六十六 `archive_roadmap --keep` 方向修正：按日期保最新，不再切文件尾部（2026-10-19）
+**缺陷**：`sectionsByKeep()` 假设主文件「最新在前」、按**文件顺序**切尾；但线上已混排（头部 2026-10-13、尾部 2026-10-19）⇒ `--keep=34` 实测要搬 **§六百六十三（最新那节）**、把最老的留下。
+**修**：按 `section.date` 从新到旧取「最近 N 节」（同日按文件顺序靠前=更新），其余搬走；`adviseKeep()` 与归档器共用这一条，门给的建议命令因此也可信。
+**判据**：`node test/test_constraints.js` **118 项**（新增「最新节在尾部」夹具：搬 10-10、留 10-19；旧切尾实现会判失败）；`node scripts/archive_roadmap.js --keep=33`（dry-run）⇒ 首节是 **2026-10-07** 的旧节、**不是** §六百六十三；`--apply` 实测 roadmap.md **1500 → 1415** 行，§六百六十三/六百六十四 仍在主文件；归档片 `2026-Q4-4.md` 2130 行（上限 2500）；`node test/test_archive_park.js` 60 项 ✓。
