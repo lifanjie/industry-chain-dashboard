@@ -61,22 +61,23 @@ function adviseKeep(lines, cap) {
  *   ⚠ 旧写法 `sections.slice(0, sections.length - N)` 数的是**全部**节 ⇒ 与 `adviseKeep()` 差一个
  *   `keepAlways` 的个数：2026-10-03 实测主文件 1499 行 / 31 节，门建议 `--keep=28`/`--keep=29` **两次都是空转**
  *   （印「没有需要归档的节」），而 `--keep=24` 真搬 6 节、1499 → 1367 行。
- *   ★ **方向（2026-10-05 修 N382 的残留 —— 它才是"刚写的那节被搬走"的根因）**：
- *   主文件是**"最新在前"**（每轮把新节 prepend 到顶部）⇒ `mv[0]` = **最新**、`mv[mv.length-1]` = **最老**。
- *   而"保留最近 N 节"= **留下头部那 N 节**、把**尾部（最老的）**搬走。
- *   旧写法 `mv.slice(0, mv.length - N)` 返回的正是**头部**，再被调用方当成"要搬的"⇒
- *   **把刚写的那一节搬进归档区、把最老的留在主文件**，与文档纪律（主文件只留最近若干节）**正好相反**。
- *   ⚠ 它长期没暴露：早前测试的合成主文件把**最老**那节放在**头部**（与线上相反），
- *   且 2026-10-04 归档时"没有比现有节更新的一节"（这时切头/切尾恰好同解）。
- *   实测现状：`--keep=33` 说"将归档 1 节"，而那 1 节是**最新**的 §六百四十五。
- *   @returns {object[]} 要搬走的节（**最老的若干节**；调用方再去 `keepAlways` 兜一道） */
+ *   ★ **方向（2026-10-19 再修）**：上一版按**文件顺序**切尾（假设"最新在前"）。但实测线上文件已**混排**
+ *   —— 头部是 2026-10-13、尾部才是 2026-10-19 的新节 ⇒ 切尾会把**最新节**搬走（`--keep=34` 实测要搬 §六百六十三）。
+ *   现在按**日期**选"最近 N 节"：日期新的留下、更老的搬走；**同一天**按文件顺序靠前的算更新（与"新节 prepend 到头部"的历史约定一致）。
+ *   @returns {object[]} 要搬走的节（最老的若干节，按原文件顺序；调用方再去 `keepAlways` 兜一道） */
 function sectionsByKeep(sections, keep) {
   const mv = (sections || []).filter(s => !s.keepAlways);
   const n = Number(keep) || 0;
   if (!(n > 0)) return mv.slice();          /* keep 为 0/负/NaN ⇒ 全搬（调用方只有在 KEEP 为真时才走这条） */
   if (n >= mv.length) return [];            /* 留满/留多 ⇒ 一节都不搬 */
-  /* ★ 切**尾部**：留下头部那 N 节（最新），把 mv[n..]（最老）交出去归档 */
-  return mv.slice(n);
+  /* 按日期从新到旧排；同日按文件顺序（靠前=更新）。留下的 = 前 N 个，其余交出去归档。 */
+  const ordered = mv.map((s, i) => ({ s, i })).sort((a, b) => {
+    const da = a.s.date || "", db = b.s.date || "";
+    if (da !== db) return da < db ? 1 : -1;   /* 日期新的在前 */
+    return a.i - b.i;                         /* 同一天：文件里靠前的算更新 */
+  });
+  const keepSet = new Set(ordered.slice(0, n).map(x => x.s));
+  return mv.filter(s => !keepSet.has(s));
 }
 
 module.exports = { splitSections, markKeepAlways, adviseKeep, sectionsByKeep };

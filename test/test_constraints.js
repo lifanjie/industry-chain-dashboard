@@ -418,6 +418,11 @@ section("5c. roadmap 体量门（主文件上限 + **归档单片上限**）");{
       const legacy = mv.slice(0, Math.max(0, mv.length - 4));     /* 旧写法 */
       return legacy.some(s => /最新一篇/.test(s.head)) && legacy.length === 1;
     })() && !dirDrop2.some(s => /最新一篇/.test(s.head)));
+  /* ★ 2026-10-19：线上主文件混排（头部 10-13、尾部才是 10-19）⇒ 按文件顺序切尾会搬走最新节。 */
+  const tailFix = ["# 标题", ""];
+  [["结论先行",10,null],["十月十三",30,"2026-10-13"],["十月十日",40,"2026-10-10"],["十月十九",20,"2026-10-19"]].forEach(([h,n,d])=>{tailFix.push("## "+h+(d?"（"+d+"）":""));for(let k=0;k<n;k++)tailFix.push("x");});
+  const tailDrop = RS.sectionsByKeep(RS.markKeepAlways(RS.splitSections(tailFix)), 2);
+  chk("★ 2026-10-19：最新节在**尾部**（线上混排）时，`--keep` 仍按日期保最新、搬最老（切尾会搬走 10-19）", tailDrop.length === 1 && /十月十日/.test(tailDrop[0].head) && !tailDrop.some(s => /十月十九/.test(s.head)));
   chk("★ 越界与 0：keep=0 ⇒ 全搬；keep ≥ 可搬节数 ⇒ 一节不搬（不许靠 `len - N` 的隐式取整）",
     dirDrop0.length === dirAll.filter(s => !s.keepAlways).length &&
     RS.sectionsByKeep(dirAll, 99).length === 0 && RS.sectionsByKeep(dirAll, 5).length === 0);
