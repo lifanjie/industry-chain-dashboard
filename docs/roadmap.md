@@ -1490,3 +1490,8 @@ heat 下架后 `backtest_core.js` 残留 `heatPit`（meta 字段）/ `PIT`（cha
 - 本轮 `noop` 是"诊断无触发动作"的正常收敛，不是"数据一定没问题"；数据面真实状态仍受限于门户不可达。
 
 ---
+## §六百六十三 看板运维 Agent「用不了」两处根因：预设 revision 陈旧 + headless 缺凭据（2026-10-19）
+**根因一（预设）**：dash-ops 的 persona `suffix` 里 `{{cwd}}` 未注册 ⇒ 选中即 `unknown prompt variable "{{cwd}}" in section "deployment:persona-suffix"`（失败会话 `session-0383063f` 的 `turn/end` 留证：0 token / 0 工具）。文件 10-19 00:13 已修（`--dump-config` 实测 0 处 `{{cwd}}`），但 DSH 主进程 10-18 23:58:39 启动 ⇒ 进程里仍是旧 revision，**重启应用**才生效。
+**根因二（无人值守）**：`dsh headless` 走 `deepseek-official` + API key，桌面 profile 走 `deepseek-account` ⇒ 每次 1.8s `MISSING_CREDENTIAL`，两份台账 0 次成功。修法 = `src/shared/dsh_env.js` 从 `<DSH_HOME>/.credentials.yaml` 的 `refs.DEEPSEEK_API_KEY` 注入子进程 env（环境优先 / 取不到不塞 / 值不进日志），`spawnHeadless` 统一走它（`keyFrom` 只记来源）。
+**判据**：注入后实测 exit 0 / 2.4s；`node test/test_dsh_env.js` 13 项（含真 spawn 端到端）；`node tools/pack_deploy.js --check` ✓（动态 require 已登记）；其余 78 个套件全绿。
+**待人工**：`test_dashboard.js` 的 h1note 断言读的是 `fin_data`（h1note 实际在 `h1_data`）且要求「>0 只预告」，当前 1544 只全是「中报披露」⇒ 该断言恒红（与本次改动无关），改判据要人点头。

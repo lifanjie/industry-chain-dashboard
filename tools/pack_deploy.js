@@ -272,6 +272,10 @@ const BACKEND = [
    * 为什么必须随包：`src/server/history_backfill.js`（部署面上要能补跑回填）**顶层** require 它 ⇒
    * 少它这条命令直接 `MODULE_NOT_FOUND`（`close_chain` 的同类闸门是内联的，不在此列）。 */
   "src/shared/cli_flags.js",
+  /* ★ B（2026-10-19）：headless 子进程的**凭据环境**唯一实现（从 `<DSH_HOME>/.credentials.yaml` 取
+   * `DEEPSEEK_API_KEY`）。必须随包：`tools/news_agent_run.js` 顶层 require 它 ⇒ 少它消息面 agent
+   * 在服务器上一跑就 `MODULE_NOT_FOUND`（而它是**无人值守**那条链，没人会当场看见）。 */
+  "src/shared/dsh_env.js",
   /* 板块资金流的**第二源**（腾讯板块排行；东财 push2 被限流时兜底）。
    * 少它 ⇒ fetch_sectors 直接 MODULE_NOT_FOUND（收盘链的 sectors 步骤起不来）。 */
   "src/fetch/boards_fallback.js",
@@ -480,6 +484,7 @@ const DYNAMIC_REQUIRES = [
   { file: "tools/news_agent_run.js", expr: 'require(path.join(ROOT, "src", "fetch", "news_feed.js"))', target: "src/fetch/news_feed.js", why: "取队列/快照的条数（留证要用）" },
   { file: "tools/news_agent_run.js", expr: 'require(path.join(ROOT, "tools", "news_agent.js"))', target: "tools/news_agent.js", why: "生成任务文本 + 读队列（唯一实现）" },
   { file: "tools/news_agent_run.js", expr: 'require(path.join(ROOT, "src", "server", "ai_api.js"))', target: "src/server/ai_api.js", why: "数「消息面推回了几条」（留证）" },
+  { file: "tools/news_agent_run.js", expr: 'require(path.join(ROOT, "src", "shared", "dsh_env.js"))', target: "src/shared/dsh_env.js", why: "★ B：headless 子进程的凭据环境（从 `<DSH_HOME>/.credentials.yaml` 取 DEEPSEEK_API_KEY；漏登记 = 服务器上 agent 一跑就 MODULE_NOT_FOUND）" },
   /* 五、`src/server/boot_timers.js`（★ 2026-10-02 从 server.js **纯搬家**出来的启动装配：8 条独立计时器 +
    *   收盘链接线）：正文一字不改 ⇒ 它的 require 全是 `ROOT + "/…"` 形式的**动态 require**，逐个登记
    *   （漏一个 = 部署包静默少模块，服务起得来但那条节拍永远不跑）。 */

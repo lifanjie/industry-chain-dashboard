@@ -42,6 +42,10 @@ const DATA = require(path.join(ROOT, "data_root.js")).DATA;
 const NF = require(path.join(ROOT, "src", "fetch", "news_feed.js"));
 const NA = require(path.join(ROOT, "tools", "news_agent.js"));
 const AI = require(path.join(ROOT, "src", "server", "ai_api.js"));
+/* ★ B（2026-10-19）：headless 子进程的凭据环境 —— 唯一实现是 `src/shared/dsh_env.js`。
+ * 桌面 profile 用账号登录（`deepseek-account`），headless profile 走 `deepseek-official` + API key，
+ * 两边不通用 ⇒ 不注入就是每次 1.8 秒 `MISSING_CREDENTIAL`（无人值守那条链一次都没跑成）。 */
+const DSH_ENV = require(path.join(ROOT, "src", "shared", "dsh_env.js"));
 
 const RUNS_NAME = "news_agent_runs.json";
 const CMD_FILE = "news_agent_cmd.txt";   /* ★ 夜间自动分析的开关文件（`news_agent_night.js` 读它；环境变量优先） */
@@ -158,7 +162,9 @@ function spawnHeadless(prompt, opts) {
   const cli = String(o.cli || process.env.NEWS_AGENT_DSH_CLI || DEFAULT_CLI);
   const patch = String(o.patch || process.env.NEWS_AGENT_DSH_PATCH || DEFAULT_PATCH);
   const timeoutMs = Math.max(1, Number(o.timeoutMs) || 30 * 60000);
-  const base = { exe: exe, cli: cli, patch: patch, timeoutMs: timeoutMs, code: null, stdout: null, stderr: null };
+  /* ★ B：`keyFrom` 只记**来源**（env/credentials/none），绝不记值 —— 台账与 `--state` 会原样打印它。 */
+  const H = DSH_ENV.headlessEnv(process.env);
+  const base = { exe: exe, cli: cli, patch: patch, timeoutMs: timeoutMs, keyFrom: H.from, code: null, stdout: null, stderr: null };
   if (!fs.existsSync(exe)) return Object.assign({}, base, { preErr: "找不到 DSH 主程序：" + exe + "（用 --dsh-exe= 指定；**不假装分析过**）" });
   /* 任务走 **stdin**（`-`）：提示词几千字，塞 argv 会撞命令行长度上限。
    * env 必须带 `ELECTRON_RUN_AS_NODE=1`（否则 Electron 去开 GUI 而不是当 Node 跑 cli.js）。
@@ -172,7 +178,7 @@ function spawnHeadless(prompt, opts) {
     const r = spawnSync(exe, argv, {
       cwd: ROOT, stdio: ["pipe", "pipe", "pipe"], input: Buffer.from(String(prompt == null ? "" : prompt), "utf8"),
       encoding: "buffer", timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024,
-      env: Object.assign({}, process.env, { ELECTRON_RUN_AS_NODE: "1" })
+      env: Object.assign({}, H.env, { ELECTRON_RUN_AS_NODE: "1" })
     });
     return Object.assign({}, base, { code: r.status, stdout: r.stdout, stderr: r.stderr,
       preErr: (r.status === null && r.error) ? ("调用失败：" + String(r.error.message || r.error)) : null });
@@ -187,7 +193,8 @@ function run(dir, opts) {
   const prompt = promptFor(d, { limit: o.limit, root: ROOT });
   const sp = spawnHeadless(prompt, { exe: o.exe, cli: o.cli, patch: o.patch,
     timeoutMs: Math.max(1, parseInt(o.timeoutMin || process.env.NEWS_AGENT_TIMEOUT_MIN || "30", 10)) * 60000 });
-  const rec = { at: at, mode: "headless", exe: sp.exe, patch: sp.patch, timeoutMin: Math.round(sp.timeoutMs / 60000), pendingIn: before.pending,
+  const rec = { at: at, mode: "headless", exe: sp.exe, patch: sp.patch, keyFrom: sp.keyFrom,
+    timeoutMin: Math.round(sp.timeoutMs / 60000), pendingIn: before.pending,
     newsBefore: before.news, code: sp.code, ok: !sp.preErr && sp.code === 0, pushed: 0, out: "", err: "" };
   if (sp.stdout) rec.out = decode(sp.stdout).slice(-8000);
   if (sp.stderr) rec.err = decode(sp.stderr).slice(-2000);

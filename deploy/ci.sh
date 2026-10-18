@@ -148,6 +148,7 @@ if [ "$FAST" = "0" ]; then
 run "待人工清单形态"  node test/test_loop_manual_cli.js
   run "环路清理器契约"  node test/test_loop_cleanup.js
   run "环路 agent 开关"  node test/test_loop_agent_cmd.js
+  run "headless 凭据环境" node test/test_dsh_env.js
   run "环路文档契约"    node test/test_loop_docs.js
   run "鉴权套件"        node test/test_auth.js
   run "事件委托套件"    node test/test_delegation.js

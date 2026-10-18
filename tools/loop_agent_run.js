@@ -149,7 +149,7 @@ function run(dir, opts) {
     return rec;
   }
   const sp = NA.spawnHeadless(promptFor(brief), { exe: o.exe, cli: o.cli, timeoutMs: timeoutMin * 60000 });
-  rec.exe = sp.exe; rec.patch = sp.patch; rec.code = sp.code; rec.ok = !sp.preErr && sp.code === 0;
+  rec.exe = sp.exe; rec.patch = sp.patch; rec.keyFrom = sp.keyFrom; rec.code = sp.code; rec.ok = !sp.preErr && sp.code === 0;
   if (sp.stdout) rec.out = NA.decode(sp.stdout).slice(-8000);
   if (sp.stderr) rec.err = NA.decode(sp.stderr).slice(-2000);
   if (sp.preErr) rec.err = (rec.err ? sp.preErr + " ｜ " + rec.err : sp.preErr);
