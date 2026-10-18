@@ -103,7 +103,23 @@ $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoi
 # A task that is currently RUNNING cannot be replaced cleanly (it holds the instance),
 # and re-registering would also leave the old server process orphaned. End it first --
 # we start it again right after registering, so the board is never left down.
-$isRunning = ((& schtasks.exe /Query /TN $TaskName /FO LIST 2>$null) -join "`n") -match "Running"
+#
+# DEFECT FIXED 2026-10-19: on a machine where this task has NEVER been registered,
+# `schtasks /Query` writes to stderr; with $ErrorActionPreference="Stop" (set at the
+# top of this file) PowerShell turns that into a terminating error and the script
+# died BEFORE registering -- i.e. the very first registration could never succeed.
+# "The system cannot find the file specified" means "not running", not "abort".
+$isRunning = $false
+$savedEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+try {
+  $qRunning = (& schtasks.exe /Query /TN $TaskName /FO LIST 2>$null) -join "`n"
+  if ($LASTEXITCODE -eq 0) { $isRunning = $qRunning -match "Running" }
+} catch {
+  $isRunning = $false
+} finally {
+  $ErrorActionPreference = $savedEap
+}
 if ($isRunning) {
   Write-Host "[dsh-task] task is currently running -> ending it before re-registering"
   & schtasks.exe /End /TN $TaskName | Out-Null
@@ -111,11 +127,13 @@ if ($isRunning) {
 }
 
 $registered = $false
+$route = ""
 try {
   Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $triggers -Settings $settings `
     -Description "A-share dashboard: start on logon + auto-restart on exit (wrapper: deploy\run_dashboard.cmd; logs under <data root>\logs\)" `
     -Force | Out-Null
   $registered = $true
+  $route = "task-scheduler-api"
   $t = Get-ScheduledTask -TaskName $TaskName
   Write-Host ("[dsh-task] registered via Register-ScheduledTask: {0} (state {1})" -f $t.TaskName, $t.State)
 } catch {
@@ -164,6 +182,7 @@ $boot  </Triggers>
     if ($LASTEXITCODE -ne 0) { throw ("schtasks /Create /XML failed ({0}): {1}" -f $LASTEXITCODE, ($out -join " | ")) }
     Remove-Item $xmlPath -Force -ErrorAction SilentlyContinue
     $registered = $true
+    $route = "schtasks-xml"
     Write-Host ("[dsh-task] registered via schtasks /Create /XML (logon trigger + RestartOnFailure): {0}" -f ($out -join " "))
   } catch {
     Write-Host ("[dsh-task] XML route refused ({0}) -> falling back to a time-based poll" -f $_.Exception.Message)
@@ -196,13 +215,53 @@ if (-not $registered) {
     $out = & schtasks.exe /Create /TN $TaskName /TR $tr /SC MINUTE /MO 5 /F 2>&1
     if ($LASTEXITCODE -ne 0) { throw ("schtasks /Create /SC MINUTE failed ({0}): {1}" -f $LASTEXITCODE, ($out -join " | ")) }
     $registered = $true
+    $route = "schtasks-minute"
     Write-Host ("[dsh-task] registered via schtasks /Create /SC MINUTE /MO 5 (watchdog poll; no elevation): {0}" -f ($out -join " "))
   } catch {
     Write-Host ("[dsh-task] time-based route could not run from this host: {0}" -f $_.Exception.Message)
   }
 }
 
-$q = & schtasks.exe /Query /TN $TaskName /XML 2>&1
+# DEFECT FIXED 2026-10-19: the poll route uses `schtasks /Create`, which CANNOT express
+# the watchdog settings and therefore leaves the Task Scheduler DEFAULTS in place.
+# MEASURED on this box: ExecutionTimeLimit=PT72H (the scheduler stops the wrapper -- and
+# with it the server -- every 3 days) and StartWhenAvailable=False. Set-ScheduledTask IS
+# allowed for a task this user owns (only creating a LOGON-trigger task needs elevation
+# here), so patch the settings after registering. A failure must not look like success:
+# the task would still poll every 5 minutes, but it would kill the board every 3 days --
+# so this sets a flag that makes the script exit 1.
+$settingsOk = $true
+if ($registered -and $route -eq "schtasks-minute") {
+  $settingsOk = $false
+  try {
+    $cur = Get-ScheduledTask -TaskName $TaskName -ErrorAction Stop
+    $set = $cur.Settings
+    $set.ExecutionTimeLimit = "PT0S"
+    $set.StartWhenAvailable = $true
+    $set.DisallowStartIfOnBatteries = $false
+    $set.StopIfGoingOnBatteries = $false
+    $set.MultipleInstances = "IgnoreNew"
+    Set-ScheduledTask -TaskName $TaskName -Settings $set -ErrorAction Stop | Out-Null
+    $settingsOk = $true
+    Write-Host "[dsh-task] settings patched: ExecutionTimeLimit=PT0S StartWhenAvailable=True MultipleInstances=IgnoreNew"
+  } catch {
+    Write-Host ("[dsh-task] WARNING: settings NOT patched ({0}) -- the task keeps ExecutionTimeLimit=PT72H (it WILL stop the board every 3 days)" -f $_.Exception.Message)
+  }
+}
+
+# Same trap as the running-check above: on a machine where nothing got registered,
+# `schtasks /Query /XML` writes to stderr; with $ErrorActionPreference="Stop" this
+# would abort before printing the "paste this into your own shell" guidance.
+$q = $null
+$savedEap2 = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+try {
+  $q = & schtasks.exe /Query /TN $TaskName /XML 2>&1
+} catch {
+  $q = $null
+} finally {
+  $ErrorActionPreference = $savedEap2
+}
 $xmlText = ($q -join "`n")
 if (-not $registered) {
   Write-Host "[dsh-task] NOT registered by this script (reasons above). Paste this into your own shell instead:"
@@ -229,4 +288,4 @@ if ($registered) {
   & schtasks.exe /Run /TN $TaskName | Out-Null
 }
 Write-Host "[dsh-task] inspect last runs: Get-ScheduledTask -TaskName $TaskName | Get-ScheduledTaskInfo"
-if (-not $registered) { exit 1 }   # "not registered" must not look like success to a caller
+if (-not $registered -or -not $settingsOk) { exit 1 }   # "not registered" / "registered but will be killed after 3 days" must not look like success to a caller
