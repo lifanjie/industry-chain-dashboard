@@ -265,4 +265,7 @@ function build(opts) {
 
 module.exports = { build: build, _pure: { hhmm: hhmm, num: num, normZt: normZt, normZb: normZb,
   parsePool: parsePool, parseLhb: parseLhb, parseOrg: parseOrg, promote: promote, markPromoted: markPromoted,
-  seriesOf: seriesOf, pickDay: pickDay, boardOf: boardOf }, TTL: TTL };
+  seriesOf: seriesOf, pickDay: pickDay, boardOf: boardOf },
+/* ★ 2026-11-06：取数函数也导出给 `src/server/chain_fill.js`（补链要的是**同一份** URL/解析，
+ *   不许在第二个地方再抄一遍涨停池/龙虎榜的接口 —— 抄了就一定会漂）。 */
+  _fetch: { fetchPool: fetchPool, fetchLhb: fetchLhb, fetchOrg: fetchOrg, getJson: getJson }, TTL: TTL };

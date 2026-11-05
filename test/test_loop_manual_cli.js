@@ -481,19 +481,19 @@ const done116 = (async () => {
     if (rec) CR271.write(d, rec); return d; };
   const one271 = mkRun271({ at: "2026-09-30T02:09:44.275Z", label: "[cli] ", counts: { ok: 0, skipped: 1, error: 0 }, ms: 7,
     results: [{ key: "picks", status: "skipped", detail: "未到收盘时间", changed: [] }] });
-  const all271 = mkRun271({ at: "2026-09-30T07:30:00.000Z", label: null, counts: { ok: 12, skipped: 1, error: 1 }, ms: 900,
-    results: Array.from({ length: 13 }, (_, i) => ({ key: "s" + i, status: i === 12 ? "error" : (i === 11 ? "skipped" : "ok"), detail: i === 12 ? "抓取失败" : "", changed: [] })) });
+  const all271 = mkRun271({ at: "2026-09-30T07:30:00.000Z", label: null, counts: { ok: 14, skipped: 1, error: 1 }, ms: 900,
+    results: Array.from({ length: 16 }, (_, i) => ({ key: "s" + i, status: i === 12 ? "error" : (i === 11 ? "skipped" : "ok"), detail: i === 12 ? "抓取失败" : "", changed: [] })) });
   const none271 = mkRun271(null);
   const bad271 = mkRun271(null); fs.writeFileSync(CR271.filePath(bad271), "{坏 JSON", "utf8");
   const txtR = (d) => txt(run(["--status", "--dir=" + d])), jsonR = (d) => { try { return JSON.parse(String(run(["--status", "--json", "--dir=" + d]).stdout)); } catch (e) { return null; } };
   const l271 = (t) => (String(t).split("\n").filter(x => /最近一次链跑/.test(x))[0] || "").trim();
   const tOne271 = txtR(one271), jOne271 = jsonR(one271), tNone271 = txtR(none271), jNone271 = jsonR(none271), tBad271 = txtR(bad271), jBad271 = jsonR(bad271), tAll271 = txtR(all271);
-  chk("★ N271：有记录 ⇒ 人看面报「**覆盖 1/13 步**」并明说「⚠ **不是整条链**」+ 点名跳过的步骤、报成功/跳过/失败；机器面 `chainRun` 同源（`steps:1` / `total:13` / `skipped:['picks']`）",
-    /覆盖 \*\*1\/13 步\*\*/.test(tOne271) && /\*\*不是整条链\*\*/.test(tOne271) && /跳过：picks/.test(tOne271) && /成功 0 \/ 跳过 1 \/ 失败 0/.test(tOne271) &&
-    !!jOne271 && jOne271.chainRun.steps === 1 && jOne271.chainRun.total === 13 && jOne271.chainRun.skipped.join(",") === "picks" && jOne271.chainRun.exists === true,
+  chk("★ N271：有记录 ⇒ 人看面报「**覆盖 1/16 步**」并明说「⚠ **不是整条链**」+ 点名跳过的步骤、报成功/跳过/失败；机器面 `chainRun` 同源（`steps:1` / `total:13` / `skipped:['picks']`）",
+    /覆盖 \*\*1\/16 步\*\*/.test(tOne271) && /\*\*不是整条链\*\*/.test(tOne271) && /跳过：picks/.test(tOne271) && /成功 0 \/ 跳过 1 \/ 失败 0/.test(tOne271) &&
+    !!jOne271 && jOne271.chainRun.steps === 1 && jOne271.chainRun.total === 16 && jOne271.chainRun.skipped.join(",") === "picks" && jOne271.chainRun.exists === true,
     l271(tOne271).slice(0, 104));
-  chk("★ N271：**整条链**（13 步）⇒ 报覆盖数但**不许**再印「不是整条链」那句（两向都要，否则这句会变成噪声）；失败步骤点名",
-    /\*\*13\/13 步\*\*/.test(l271(tAll271)) && !/不是整条链/.test(l271(tAll271)) && /\*\*失败\*\*：s12/.test(l271(tAll271)),
+  chk("★ N271：**整条链**（16 步）⇒ 报覆盖数但**不许**再印「不是整条链」那句（两向都要，否则这句会变成噪声）；失败步骤点名",
+    /\*\*16\/16 步\*\*/.test(l271(tAll271)) && !/不是整条链/.test(l271(tAll271)) && /\*\*失败\*\*：s12/.test(l271(tAll271)),
     l271(tAll271).slice(0, 104));
   chk("★ N271（三态）：**没有记录** ⇒ 人看面明说「**没有记录** —— 这不是「没跑过」的判据」、机器面 `exists:false`；**记录损坏** ⇒ 说「**读不到** ⇒ **判不了**」、机器面 `error` 非空（判不了 ≠ 没有）",
     /\*\*没有记录\*\*/.test(l271(tNone271)) && /不是\*\*「没跑过」的判据/.test(l271(tNone271)) && !!jNone271 && jNone271.chainRun.exists === false && jNone271.chainRun.error === null &&

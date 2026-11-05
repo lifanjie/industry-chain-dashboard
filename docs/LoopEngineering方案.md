@@ -11,7 +11,7 @@
 
 | 已有 | 它做什么 | 它不管什么 |
 |---|---|---|
-| `src/server/close_chain.js`（13 步收盘链） | 按依赖顺序**跑**生成器，逐步报 ok/skipped/error | 跑完就结束了。某步 `error` 只在日志里躺一行；某步被**守卫静默跳过**（产物陈旧）根本没人回来看 |
+| `src/server/close_chain.js`（16 步收盘链） | 按依赖顺序**跑**生成器，逐步报 ok/skipped/error | 跑完就结束了。某步 `error` 只在日志里躺一行；某步被**守卫静默跳过**（产物陈旧）根本没人回来看 |
 | `npm run check`（全门禁） | **拦**住不合格的代码 | 只在"有人记得跑"时拦。红灯红了之后"谁去修、修完怎么认证、这次修动为什么成立"没有载体 |
 | `docs/roadmap.md` | 人工记账 | 每条都要人手写 |
 
@@ -1174,7 +1174,7 @@ node scripts/loop.js --once --agent-cmd="node tools/news_agent.js --brief"
   （`server.js` 的 `startNightPlan` + `night_core` 的 `mins < 22*60` 守卫）⇒ "收盘后 ~ 22:00"那份计划本来就是上一交易日出、给次日用的 ⇒ **假落后**
   （现场：night 数据日 09-28 / bars.last 09-30）。修法：加"22:00 之后才判"的窗口（与生成侧同一口径；缺钟退回本机钟 —— 浏览器那两处 `assess(h)` 不传 now）。
   ③ `loop_diag_actions.healthActions` 把 `/明日作战单落后/` 映射成 `data.chain-step[picks]`（why："作战单由 picks 一步产出"）—— **错**：
-  `close_chain.STEPS` 13 步里**没有 night**，作战单由 `night_core.js` 单独产出 ⇒ 动作每轮 SKIPPED、issue 照旧、L1 判 failed、退出码 1，**下一轮再来一遍**。
+  当时的 `close_chain.STEPS`（13 步）里**没有 night**（★ 2026-11-06 起 `night` 已作为池规模一致性收尾进链），作战单由 `night_core.js` 单独产出 ⇒ 动作每轮 SKIPPED、issue 照旧、L1 判 failed、退出码 1，**下一轮再来一遍**。
   修法：删掉该映射（不发动作），改由 `nightPlanNote()`（`loop_diag_conds.js`）在证据里说清"不是收盘链的活：服务端 22:00 后生成（`NIGHT_OFF=1` 可关）；22:00 后仍落后 ⇒ 人工 `node src/core/night_core.js`"。
   ④ 判据：`test_dashboard.js` **535 项**（22:00 后 ⇒ warn / 收盘后~22:00 ⇒ **不许报** / 同拍负向；★N296 映射与证据静态锁）· `test_loop.js` 59 · `test_snapshot_backoff.js` 43 · `test_sectors_verify.js` 60；
   `snapshot_health.js` 207 = 基线+容差（差一点超顶）；`npm run check` 退出码 0。
@@ -1429,7 +1429,7 @@ node scripts/loop.js --once --agent-cmd="node tools/news_agent.js --brief"
   ② 改法：`chainRunFacts(dir)`（唯一实现，两个面共用）读 N269 那份记录 ⇒ 人看面加一行、机器面加键 **`chainRun`**
   （`{exists,error,at,label,counts,steps,total,failed[],skipped[]}`）。⚠ 三条纪律：**单步跑不许冒充整条链**（CLI `--only=X` 也是一次链跑 ⇒ 必须报 `steps/total`）；
   三态分开（没有记录 **≠** 没跑过 / 读不到 ⇒ 判不了 / 有记录）；失败与跳过的步骤**逐个点名**。
-  ③ 判据：`test_loop_manual_cli.js` §N271（40 → **44 项全通过**）：有记录（1/13 步 + 点名）/ **整条链**（13/13，且不许印「不是整条链」——两向对照）/
+  ③ 判据：`test_loop_manual_cli.js` §N271（40 → **44 项全通过**）：有记录（1/16 步 + 点名）/ **整条链**（16/16，且不许印「不是整条链」——两向对照）/
   三态 / **负向对照**（旧行为 ⇒ 判据失败）。契约面同批：§七 键清单加 `chainRun`（§5 键集对拍 41/41 ✓）、`test_loop_cli.js` 的 `NEED` 加它、
   **`note` 口径索引也点名它**（§N86 那条「每个键都要在 note 里点过名」当场拦下一次：`键 40 个 / note 未提到：chainRun` ⇒ 补上后 0 个未提到）。
   相邻面全绿（cli 77 / ledger_view 100 / docs 27 / loop 58 / report 111 / round 81 / safety 80 / calendar 74）；`lint` ✓ · **`npm run check` 退出码 0**。
@@ -1660,7 +1660,7 @@ node scripts/loop.js --once --agent-cmd="node tools/news_agent.js --brief"
 - **N252（复验面的「产物前进」只看**最新那个**产物 ⇒ "这一步只写了一半"被判据自己盖住；2026-09-30）**：
   ① 病：`loop_verify.verifyData` 的「产物前进：<step>」判据用 `items[].newest`（该步**最新那个**产物的 mtime），
   于是"只写了一半产物"会被印成 `mtime 前进到 …` —— **不点名是哪个前进的、也不说另一个没动**。
-  实测真数据根：13 步里 **4 步**有多个产物，`picks` 的两端差 **1.61 天**（`picks_log.json` 1.6 天 / `picks_data.js` 3.2 天）
+  实测真数据根（当时 13 步）：**4 步**有多个产物，`picks` 的两端差 **1.61 天**（`picks_log.json` 1.6 天 / `picks_data.js` 3.2 天）
   —— 诊断面 N241 已经会报两端（"跑了一半"），**复验面反而更钝**，而回滚与否就看这几条判据。
   ② 病根：逐文件 mtime 只在**原始观测**的 `items[].products[]` 里，而 `loop_obs_facts` 的**投影**只留
   `key/label/ageDays/lagDays/newest/oldestKey`（那一层是给台账省体积的）⇒ 只看投影就只剩"最新那个"。
@@ -1957,7 +1957,7 @@ node scripts/loop.js --once --agent-cmd="node tools/news_agent.js --brief"
   ⇒ 套件 **36 → 38 项**。⚠ 加字段被两道**既有**机器门当场抓住并各补一处：`test_loop_docs.js` §7 的 `obs` 形状契约（文档 §七 的 `server{…}` 补 `newest`）
   + 它的自测夹具 `base139`（补同字段）—— "文档与真跑的嵌套形状逐层对拍"那道门在起作用。
 - **N232（`--only=`（显式空值）被当成「不过滤」⇒ **静默跑整条收盘链**；2026-09-30）**：
-  核「环路印的生成器命令真要能用」时量到：`node src/server/close_chain.js --only=` ⇒ **退出 0 且真从 `[1/13] character` 跑起**（`--only` 末尾缺值同理）——
+  核「环路印的生成器命令真要能用」时量到：`node src/server/close_chain.js --only=` ⇒ **退出 0 且真从 `[1/16] chainfill`（当时的 `[1/13] character`）跑起**（`--only` 末尾缺值同理）——
   即**显式给了 `--only` 却挑不出步骤**时，旧实现当"没有过滤"⇒ 范围**扩到全部**，而链尾 `alerts` 是**会真推送**的那一步；
   与文件顶部那条纪律直接冲突（「拼错的参数**不会**被静默忽略（静默忽略 = 照跑整条链）」，2026-09-27 的 `--help` 事故同形态）。
   ⚠ 如实记：这两次探测**真的执行了链里的步骤** —— `--only=` 那次跑到 `character` 成功（刷新了 `data/character_data.js` mtime）、其余按守卫 SKIPPED；
@@ -1965,7 +1965,7 @@ node scripts/loop.js --once --agent-cmd="node tools/news_agent.js --brief"
   `character` 是既有生成器的一步（环路自己也会跑）⇒ 不是手改数据，但这是我的操作失误（探针不该跑真步骤）。
   修法（`selectKeys()` 2 行）：显式给 `--only` 而**挑不出步骤** ⇒ **拒绝**（CLI 退 2、明说"那**不是**跑全部"）；只拦 `--only`（`--skip=`/`--from=` 空值只是"少做"）；
   顺带把 `--dry` 分支包成干净退 2（旧写法会以未捕获异常退 1）。**不给** `--only` 仍是原意。
-  判据：`test_loop_regressions.js` 两条（真 spawn：`--only= --dry` 退 2 且一步不列 / 不给 ⇒ 列全 13 步 / 只给 bars ⇒ 1 步；纯函数：显式空抛、未给全链）
+  判据：`test_loop_regressions.js` 两条（真 spawn：`--only= --dry` 退 2 且一步不列 / 不给 ⇒ 列全 16 步 / 只给 bars ⇒ 1 步；纯函数：显式空抛、未给全链）
   ⇒ 套件 **95 → 97 项**。⚠ 两个热点文件都在容差边缘：`close_chain.js` 283 → **288**（零余量，腾行靠并回一条两行 `console.log`）、
   `test_loop_regressions.js` 793 → 一度 806（> 800）⇒ 并回 7 处纯续行（**一条断言都没删**）⇒ **799**。
 - **N231（复验诊断用的是 **R1 那次的旧门禁面**：这一轮刚修好的 `gate.red` 仍被算成「还在」；2026-09-30）**：
@@ -3511,7 +3511,7 @@ node scripts/loop.js --once --agent-cmd="node tools/news_agent.js --brief"
   查因：`healthActions()` 里 `if (/快照|抓取失败/.test(texts) && !out.length) { … agent.dossier … }` ——
   `&& !out.length` 是**首版就有的兜底写法**（`git log -S` 追到第一个 Loop Engineering 提交 `d720e02`，
   没有"有意如此"的记录）⇒ 只要 sectors 那条先命中，快照那条就被**静默挤掉**。
-  顺带核过：`snapshot` **不在** `close_chain.STEPS` 的 13 步里（⇒ 根本没有 `data.chain-step[snapshot]` 这条路），
+  顺带核过：`snapshot` **不在** `close_chain.STEPS` 的 16 步里（⇒ 根本没有 `data.chain-step[snapshot]` 这条路），
   历史存档覆盖不足那类也没有确定性修复器（N34 的红线正钉着"快照只能当天抓、无法追溯重建 ⇒ 只留证"）
   ⇒ 上游抓取该有**自己的**动作（交 agent/人工判限流 vs 改版），与别的健康动作**并存**、不是替代。
   修法：去掉 `&& !out.length`（并补一句 why：快照只能当天抓 ⇒ 不能靠反复重跑补回来，R6）；`loop_diag.js` 379 → 381。
@@ -4844,7 +4844,7 @@ node scripts/loop.js --once --agent-cmd="node tools/news_agent.js --brief"
 - **本文件的可核数字已经进机器门（2026-09-27，用户点名）**：`scripts/constraints.js` 的 `DOC_CLAIMS`
   原来只盖 `AGENTS.md` 与 `docs/deploy.md`；现在多了 5 条 `loop-*`，正则在**本文件**里找、实测值从**唯一真相源取**：
   `loop-rules`（§四的"16 条"↔ `loop_diag.RULES.length`）· `loop-phases`（R10 的"8 个"↔ `loop_core` 里
-  `result.phase` 出现过的 phase 名去掉 CLI 侧的 `dry`）· `loop-chain-steps`（§一的"13 步"↔ `close_chain.STEPS.length`）·
+  `result.phase` 出现过的 phase 名去掉 CLI 侧的 `dry`）· `loop-chain-steps`（§一的"16 步"↔ `close_chain.STEPS.length`）·
   `loop-ledger-cap`（§七的"200 轮"↔ `loop_core.LEDGER_CAP`）· `loop-recent-days`（R6 的"默认 7"↔ `loop_observe.DEFAULT_RECENT`）。
   ⚠ 只收**结构性数字**：行数、"第几步"、"实测分布"这类**每改必变/是历史快照**的不进 claim
   （要盯行数的是 `npm run lint` 的文件长度棘轮；基线在 `scripts/lint_baseline.json`）。

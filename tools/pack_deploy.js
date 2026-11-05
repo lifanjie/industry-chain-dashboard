@@ -224,6 +224,13 @@ const BACKEND = [
    * 随包的理由：服务器上补跑一次收盘链（换机/重启/漏了一天）过去只能凭记忆按顺序敲十条命令，
    * 顺序错了不报错、只静默产出错数据。 */
   "src/server/close_chain.js",
+  /* 2026-11-06：收盘链的**步骤表**搬到 `chain_steps.js`（`close_chain.js` 贴死长度棘轮，本轮加两步 ⇒
+   * 按纪律原样搬出去）。它随包的**唯一理由**：`close_chain.js` 顶层 require 它 —— 少了它整条链起不来。 */
+  "src/server/chain_steps.js",
+  /* 2026-11-06：`chainfill`（每日补链）与 `poolguard`（池产物守卫）两个新步骤的模块本体，
+   * 以及它们共享的行业表/文本手术原语。四条都在**生产路径**上（链每 5 分钟跑一次）⇒ 少一条即链报错。 */
+  "src/server/chain_fill.js", "src/server/pool_guard.js",
+  "src/core/ind_map.js", "src/shared/presets_edit.js",
   /* 2026-10-04：链的「跳过哪几步」由环境变量 `CHAIN_SKIP` 控制（把最重的 `picks` 挪给独立 timer）。
    * 为什么必须随包：`close_chain.js` 顶层 require 它 ⇒ 少了它，服务器上一跑就 MODULE_NOT_FOUND（整条链起不来）。 */
   "src/server/chain_skip.js",

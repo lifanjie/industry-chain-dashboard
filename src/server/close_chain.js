@@ -30,9 +30,6 @@ const DIR = DATA;   /* 工程化 P4：DIR 的语义是「数据/台账目录」�
 /* ★ 步骤模块的解析基准：**本文件所在目录**（src/server）—— 步骤表里的 `../fetch/x.js` 是相对 close_chain.js
  *   自己，不是相对数据目录；两者混用会让整条链静默失效（2026-09-25 实测踩到，见 runSteps 里的说明）。 */
 const HERE = __dirname;
-/* 步骤模块的解析：**唯一定义**（runSteps 与测试都调它 —— 两边各写一份就会出现"测试绿、生产断"）。
- * 导出它是为了让 test_dashboard 能**行为性地**断言"按这个规则拼出来的文件真的存在"。 */
-function resolveStepModule(m) { return path.join(HERE, String(m).replace(/^\.\//, "")); }
 const args = process.argv.slice(2);
 const HAS = n => args.indexOf(n) >= 0 || args.some(a => a.indexOf(n + "=") === 0);
 /* 两种写法都收：`--only=bars,cyq` 与 `--only bars,cyq`。
@@ -44,89 +41,9 @@ const VAL = n => {
   return i >= 0 ? args[i + 1] : null;
 };
 
-/* ---------------------------------------------------------------------------
- * 步骤表：**唯一顺序来源**
- *   key       步骤名（CLI --only/--skip/--from 用它）
- *   module    被调用的生成器
- *   run(mod, dir, o)  实际动作
- *   async     是否是 Promise（决定是否 await）
- *   retry     是否套服务端同款有限重试（只在真失败时重试，守卫命中不重试）
- *   products  这一步产出的文件（跑完核对 mtime，让"跑了但没落盘"看得见）；★ N267：`window: "close"` = 这一步的守卫要求**本地 ≥15:05**（自报「未到收盘时间」）⇒ **盘中的链触发不会让它动**，别把它读成「掉队」
- *   why       为什么排在这个位置 —— 顺序约束全部写在这里，不写在别处
- * ------------------------------------------------------------------------- */
-const STEPS = [
-  { key: "character", label: "股性（30/60/120 日）", module: "../fetch/character.js", async: false, retry: false,
-    run: (m, dir, o) => m.refresh(path.join(dir, "history"), dir, o),
-    products: ["character_data.js"],
-    why: "只依赖日K，放在最前：后面 bars/picks 都用它的 s30/s60 做标签" },
-
-  { key: "bars", label: "日线缓存（浏览器 61/21 + 服务端 640 长历史）", module: "../fetch/bars_fetch.js", async: true, retry: true,
-    run: (m, dir, o) => m.refresh(dir, o),
-    products: ["daily_bars.js", "daily_bars_long.js"], window: "close",
-    why: "链的地基：index/events/history/picks/backtest/cyq 全都要它，且必须是**当天**的" },
-
-  { key: "index", label: "指数基准（index_bars.js）", module: "../fetch/index_fetch.js", async: true, retry: true,
-    run: (m, dir, o) => m.refresh(dir, o),
-    products: ["index_bars.js"], window: "close",
-    why: "★ 必须早于 picks：picks 的 vsIndex / theme 直接读它；末根与日线不同日时面板会**如实降级为不可用**" },
-
-  { key: "events", label: "事件与催化（解禁/龙虎榜/大宗/调研/预告/两融/披露）", module: "../fetch/events_fetch.js", async: true, retry: true,
-    run: (m, dir, o) => m.refresh(dir, o),
-    products: ["events_data.js"], window: "close",
-    why: "早于 picks/leftside：夜间作战单的「规避提示」与左侧预告都读它" },
-
-  { key: "history", label: "多日对比数据包（history_recent.js）", module: "./history_export.js", async: false, retry: false,
-    run: (m, dir, o) => m.refresh(dir, o),
-    products: ["history_recent.js"], window: "close",
-    why: "★ 必须晚于 bars：它用当天最新存档生成，否则对比榜停在手动导出的那天；" +
-      "★ 必须早于 picks：选股的资金项要判「连续净流入」" },
-
-  { key: "picks", label: "选股连榜（picks_log.json + picks_data.js）", module: "../core/picks_core.js", async: false, retry: false,
-    run: (m, dir, o) => m.refresh(dir, Object.assign({}, o)),
-    products: ["picks_data.js", "picks_log.json", "side_recent.json"], window: "close",
-    why: "★ 链里最重的一步（峰值约 2.5–2.9GB，见文件头内存说明），且必须晚于 bars/index/history 三步" },
-
-  { key: "leftside", label: "左侧清单（leftside_watch.json）", module: "../core/leftside_core.js", async: false, retry: false,
-    /* 工程化 P8：leftside_core 不再 require picks_core（拆环）—— ctx/panelDays 由这里注入 */
-    run: (m, dir, o) => {
-      const PC = require("../core/picks_core.js");
-      return m.refresh(dir, Object.assign({}, o, { buildCtx: PC.buildCtx, panelDays: PC.panelDays }));
-    },
-    products: ["leftside_watch.json"], window: "close",
-    why: "★ 必须晚于 picks：pack.leftside 由 picks 的 exportData 写进 picks_data.js，这一步只刷 json" },
-
-  { key: "backtest", label: "信号体检（backtest_data.js）", module: "../core/backtest_core.js", async: false, retry: false,
-    run: (m, dir, o) => m.exportData(dir, Object.assign({}, o)),
-    products: ["backtest_data.js"],
-    why: "与 history 同批；只因它跑得慢而排在 picks 之后，无依赖关系" },
-
-  { key: "sectors", label: "板块/两融/北向/温度计（sectors_data.js）", module: "../fetch/fetch_sectors.js", async: true, retry: true,
-    run: (m, dir, o) => m.refresh(dir, o),
-    products: ["sectors_data.js", "north_long.js"], window: "close",
-    why: "★ 必须早于 sentiment（后者读它冻当天截面）；限流时板块列表会**逐列表沿用上一份**而不是抹掉" },
-
-  { key: "sentiment", label: "情绪/资金面逐日存档（sentiment/YYYYMMDD.json）", module: "../fetch/sentiment_archive.js", async: false, retry: false,
-    run: (m, dir, o) => m.refresh(dir, Object.assign({}, o)),
-    products: ["sentiment"], window: "close",
-    why: "冻结「只有当前截面」的输入；自带一天一写守卫，重复跑是幂等的" },
-
-  { key: "cyq", label: "筹码分布（cyq_data/trend/hist + 长历史）", module: "../fetch/cyq_fetch.js", async: true, retry: true,
-    run: (m, dir, o) => m.refresh(dir, o),
-    products: ["cyq_data.js", "cyq_trend.js", "cyq_hist.js", "cyq_bars_long.js"], window: "close",
-    why: "自带「≥15:05 且当天未生成」守卫：盘中那根 K 线换手率没走完，当日筹码增量会偏小" },
-
-  { key: "futuresBars", label: "期货日线归档（futures_bars.js）", module: "../fetch/futures_bars_fetch.js", async: true, retry: true,
-    run: (m, dir, o) => m.run({ days: o.futDays || 250 }),
-    products: ["futures_bars.js"],
-    why: "★ 只归档、**不进排序**（cross_core 的既有定位：期货层不参与选股）；给「期货异动」提供日线上下文。" +
-      "服务端专用：不进壳缓存/STATIC_ALLOW。放 sectors 之后、alerts 之前 —— alerts 会用到期货上下文" },
-
-  { key: "alerts", label: "服务端告警评估 + 推送", module: "./alerts_server.js", async: true, retry: false,
-    run: (m, dir, o) => m.refresh(dir, Object.assign({}, o)),
-    products: ["alerts_log.json"], live: true,   /* ★ N262：**运行期状态步骤** —— `alerts_log.json` 由**长驻服务**的 10 分钟 tick（`server.js` 的 `setInterval` → `alerts_server.refresh`）随时追加，实测它的 mtime 比最后一次链跑晚 **4.5 天**（盘中一条期货异动告警）。⇒ 它不是「链跑到这一步」的证据，**不许**当 `chain.step-lag` 的参照点 */
-    why: "放最后：它读快照与持仓，前面任何一步失败都不该阻断推送" }
-];
-const KEYS = STEPS.map(s => s.key);
+/* 步骤表（顺序/依赖/产物/窗口）已搬到 `./chain_steps.js`（本文件贴死长度棘轮，只许拆分不许加长；
+ * 本轮给链加了 `chainfill` / `night` 两步 ⇒ 按同一条纪律把表原样搬出去，语义一字未改）。 */
+const { STEPS, KEYS, resolveStepModule } = require("./chain_steps.js");
 const ChainSkip = require("./chain_skip.js");   /* 服务侧按 CHAIN_SKIP 跳过步骤（如把 picks 挪给独立 timer）；详见其抬头 */
 function selectKeys(o) {
   const only = (o.only || "").split(",").map(s => s.trim()).filter(Boolean);

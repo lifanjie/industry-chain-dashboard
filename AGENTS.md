@@ -1,7 +1,7 @@
 # AGENTS.md — 产业链每日监控看板（给 AI 助手的工作区约定）
 
 > 这份文件由 DSH 自动加载进每一轮上下文。目的只有一个：**别把时间花在噪音文件上**。
-> 工作树（**不含** `.git` / `node_modules`）实测 **14613** 个文件 / **235** MB，其中 **94**% 的体积落在
+> 工作树（**不含** `.git` / `node_modules`）实测 **14613** 个文件 / **238** MB，其中 **94**% 的体积落在
 > `data/`+`archive/`+`backups/`+`history_quarantine/`；真正的源码/配置/测试/文档只有 **13** MB。
 > ⚠ `dist/` 2026-10-09 起**不计入**这组数（用户拍板）：它只有几个可重生成的打包产物，算进来会**每次打包都跳**。
 > ⚠ 这组数**每天都在变**（`data/` 逐日追加、停车区随归档增删）⇒ **唯一实现是 `node scripts/ws_size.js`**，
@@ -41,7 +41,7 @@
   名字被任何代码文件**消费**就不搬（只被写入的输出/日志才允许搬）。
   但它改不了**别人对它的引用**（`path.join(DIR, "x.js")`、`execFileSync(..., ["x.js"])`、文档里的命令）——
   那些按 `--apply` 末尾打印的"引用点清单"逐条同步（P2 的做法见 `tools/dev/_p2_fix_refs.js`）。
-- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 420 个文件 / 779 处；
+- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 425 个文件 / 789 处；
   `archive/` 有意排除在外 —— 那里面是历史脚本，不再随重构维护）：每搬一步都要跑。
 - **拆大文件的验证链（P2，改 `picks_core.js` 前必读）**：`docs/P2_拆分与逐字节验证.md`。三条固定动作：
   ① 用 **`DSH_DATA_DIR`** 指向**冻结的数据副本**再跑 `--reexport`（产物依赖 `data/` 里逐日增长的存档，
@@ -91,7 +91,7 @@
        文档写着"7 分组 / 37 个默认品种 / 179 条"，实测 **8 / 45 / 190**（期货扩到三族后没人回来改部署文档）。
      ⓖ **环路方案的可核数字**（2026-09-27 用户点名追加）：`docs/LoopEngineering方案.md` 里的
        **结构性数字**也进了同一套 claim —— `loop-rules`（"16 条"规则）· `loop-phases`（R10 的"8 个"phase）·
-       `loop-chain-steps`（"13 步"收盘链）· `loop-ledger-cap`（台账"200 轮"上限）· `loop-recent-days`（R6"默认 7"）。
+       `loop-chain-steps`（"16 步"收盘链）· `loop-ledger-cap`（台账"200 轮"上限）· `loop-recent-days`（R6"默认 7"）。
        ⚠ 加这套 claim 的**当天就抓到一处真漂移**：那份文档写着 `test_loop_safety（71 项）` 而 `assert_counts`
        基线记的是 **73**。行数这类"每改必变"的数字**不进** claim（盯行数的是 ② 的长度棘轮）。
      ⓗ **说明书体积**（2026-09-27）：`AGENTS.md` ≤ **65200 字节**（实测截断点 65244）⇒ **加字必须先减字**。
@@ -206,7 +206,7 @@
     （页面标记 + 它加载的脚本 + 它 `<link>` 的样式表；**唯一实现** —— `test_dashboard` 以前自己又写了一份
     `srcPlus`，本轮就因为那份没同步而红了 7 条）；**纯标记**断言用 `htmlMarkup`/`mobMarkup`
     —— 混用会误判负向断言与"内联 `on*` 计数"。
-- **源码分层（P5+P7，已完成）**：**169** 个运行模块在 `src/`，按职责分四层 ——
+- **源码分层（P5+P7，已完成）**：**174** 个运行模块在 `src/`，按职责分四层 ——
   `src/core/`（各 `*_core` + `quality`/`snapshot_health`/`badge_clock`/`futures_core` + ★ `gate_candidates`（买法**预注册待裁决项**，无生产路径读它）·★ `exec_eval`（买法留出检验**唯一实现**）·
   报表三件（`text_width`/`backtest_report`/`backtest_stats`）·公式池三件（`formulas_ext`/`cost_formulas`/`combo_formulas`，都表驱动、各带 `selftest()`，判据见 `docs/选股公式借入可行性.md`）·**Loop Engineering 二十二件**（入口 `scripts/loop.js`）·`picks_core` 拆出的 25 个）·
   `src/fetch/`（各 `*_fetch` + 期货日线/character/news/cross/sentiment 存档 + ★ `news_feed` + 付费行情 `ashare_quote`/`ashare_pe`）·

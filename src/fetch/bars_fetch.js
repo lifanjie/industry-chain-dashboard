@@ -409,7 +409,10 @@ async function refresh(dir, opts) {
   } catch (e) { return { saved: false, error: e.message }; }
 }
 
-module.exports = { run, refresh, loadCodes, pack, renderBars, existingFresh, LONG_NAME, KEEP_C, KEEP_V, LONG_C, LONG_V };
+module.exports = { run, refresh, loadCodes, pack, renderBars, existingFresh, LONG_NAME, KEEP_C, KEEP_V, LONG_C, LONG_V,
+  /* ★ 2026-11-06：单只抓取也导出给 `src/server/chain_fill.js`（补链要判「新股历史够不够 21 根」）。
+   *   同一条取数、同一条 ≥21 根判据 —— 补链不许再抄一份，否则「能不能进池」与「bars 抓不抓得到」会分叉。 */
+  fetchOne };
 
 if (require.main === module) {
   /* ★ N247：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**抓取之前**。 */

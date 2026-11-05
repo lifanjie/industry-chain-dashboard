@@ -2316,7 +2316,7 @@ section("8l. 服务端主动告警（E2-5）+ Web Push 推送（E4-4）");
   ["/api/push/key", "/api/push/subscribe", "/api/push/unsubscribe", "/api/push/test", "/api/alerts"].forEach(p2 => {
     chk("服务端提供 " + p2, srvNow.indexOf('"' + p2 + '"') > 0);
   });
-  chk("快照后会评估并推送告警", chainHas("alerts") && /alerts_server\.js/.test(fs.readFileSync(path.join(DIR, "src", "server", "close_chain.js"), "utf8")));
+  chk("快照后会评估并推送告警", chainHas("alerts") && /alerts_server\.js/.test(fs.readFileSync(path.join(DIR, "src", "server", "chain_steps.js"), "utf8")) && (CLOSE_CHAIN.STEPS.filter(s => s.key === "alerts")[0] || {}).module === "./alerts_server.js");
   const swNow = fs.readFileSync(PUB("sw.js"), "utf8");
   chk("Service Worker 处理 push 事件", /addEventListener\("push"/.test(swNow) && /showNotification/.test(swNow));
   chk("点击通知能打开/聚焦看板并带标的", /notificationclick/.test(swNow) && /openWindow/.test(swNow) && /data\.code/.test(swNow));

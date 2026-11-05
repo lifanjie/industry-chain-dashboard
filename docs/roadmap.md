@@ -1479,4 +1479,11 @@ heat 下架后 `backtest_core.js` 残留 `heatPit`（meta 字段）/ `PIT`（cha
 **还剩**：① `dsh-loop` 的隐藏启动器要到工作日 15:40 才真跑（静态校验已过：目标 `deploy\run_loop.cmd` 存在、命令串与已实测的 dashboard 同源）；
 ② 首次"开机/登录"仍要人登录（时间型触发 + Startup 登录项，未变）。
 
-
+---
+## §六百六十九 涨停板/龙虎榜「补链」自动化：每天把不在任何产业链的票按东财行业并入（2026-11-06）
+**用户点名**：「把涨停板和龙虎榜没有加入产业链的股票加入产业链，避免有缺失」+「每天更新…都要把缺失的股票加入产业链」；追问拍板：**保留 30 个交易日自动过期**（只删本工具加的，手工条目永不删）· 新条目 `def:false`（备选池，与 §六百六十七 口径一致）。
+**做什么**：新增 `src/server/chain_fill.js`，作为收盘链**第一步** `chainfill` —— 取当日涨停池（以响应里的 `qdate` 为准：实测盘前问今天会回上一交易日）+ 最近已发布龙虎榜 → 过滤「已在任何链 / B股 / 退市 / 新股历史不足 21 根」→ 东财 `f100` 行业 → `src/core/ind_map.js`（100 → **124** 个行业，本轮补 普钢·旅游及景区·汽车服务·医疗美容·贸易Ⅱ·摩托车及其他）→ 由 `src/shared/presets_edit.js` 做**保排版文本手术**追加（`auto:"chainfill"` + `added` + `def:false`；note 只写有据可查的字段：连板/封单/成交/涨幅或龙虎榜净买 + 行业 + 日期）；30 个交易日后自动移出，**今天又上榜的则续期**。写前自证（重新 parse + 逐条验唯一数/落点/seg/SEG_TIER）+ 备份 + 可选同步 `docs/deploy.md` 的三个数字。
+**实测（数据日 2026-11-05）**：涨停 84 只 + 龙虎榜 63 只 ⇒ 池外候选 62 只 ⇒ 池 **1544 → 1600 只**（1824 条 / `def:true` 837 不变）、**56 只进 16 条链**（consume 8 · infra 8 · robot 6 · solar 5 · metal 4 · drug 3 · consumer 3 · game 3 · software 3 · chem 3 · defense 2 · auto 2 · chips 2 · agri 2 · power 1 · utility 1）；**拒收 6 只**：B股 `900939` 汇丽B、退市 `002731` 萃华退、新股历史不足 4 只（`301569/920196/920157/920296`，腾讯/新浪只有 12–20 根 <21 ⇒ `bars_fetch.fetchOne` 判失败，**收进来会天天让「产物覆盖全池（缺 ≤2）」红**）。
+**两个连带步骤（不同批加就会有红门）**：① `poolguard`（`src/server/pool_guard.js`）—— `fin_data`/`character_data` 是**按池**生成却不在链里的两份产物（历史实测 fin 停在 2026-10-15），守卫式：缺 >2 只才跑 `fetch_fin --apply`（18s）/ `character_fetch --conc 8`（33s），**每天每件最多一次**（常驻缺口如已退市的 `000627` 不会因重跑消失）；② `night` —— `night_data.meta.universe` ≠ 现池就强制重算，否则 `test_presets_integrity` ⑪ 红到 22:00 夜窗。收盘链 **13 → 16 步**；步骤表按「热点文件只许拆分」搬到 `src/server/chain_steps.js`（`close_chain.js` **291 → 208 行**）。
+**判据**：`npm run check` exit 0 —— `test_lhb` **63 项**（补链纯函数：准入/合并/note/过期判据 + 文本手术 parse 往返 + `scanAuto` 只认自己的行 + 行业表每条都能落到真实 seg + deploy 同步的双向 + 接线）；`test_presets_integrity` 24 项；`test_chain_skip` 16 步；`test_loop_report` 的 N150/N153/N156 把写死的 13 改成**从 `STEPS` 算**的动作数；`test_dashboard` **550 项**（含 5 条覆盖率）。补跑实测：bars **61s** · events **83s** · fin **19s** · character_fetch **33s** · cyq **113s**（体积 421/307/510KB）· snapshot **20s** · picks+leftside（本轮真跑，见下）。
+**还剩**：① 每天补链会让 `data/presets.js` 与 `docs/deploy.md` 的三个数字变脏 ⇒ **需要提交**（环路在脏起点上禁用**代码**动作，数据动作照旧）—— 这是"池子每天变"的固有代价，不是本轮漏做；② `fetch_fin` 的「业绩预告兜底」有一处真缺陷：`Cannot access 'num' before initialization`（TDZ，兜底永远补 0 只；本轮只留证未改）；③ cyq 两条体积上限按「线性随池」重定（420→450KB / 500→540KB，实测 421/510），依据写在断言标签里 —— 池 +3.6% ⇒ 体积 +3.4%，不是为变绿。

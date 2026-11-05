@@ -167,5 +167,140 @@ console.log("\n=== 6. 并入收尾：两个非产业链池已删除、脚本可�
   chk("并入来源可追溯：新增标的的 note 里写明原池与行业", /原「" \+ srcLabel \+ "」池 · 行业/.test(merge));
 }
 
+console.log("\n=== 7. 自动补链（`src/server/chain_fill.js`）：纯函数 + 文本手术 + 接线 ===");
+{
+  const CF = require(path.join(DIR, "src", "server", "chain_fill.js"));
+  const PE = require(path.join(DIR, "src", "shared", "presets_edit.js"));
+  const IM = require(path.join(DIR, "src", "core", "ind_map.js"));
+  const P7 = CF._pure;
+
+  /* —— ① 准入判据：B 股/退市不进池；ST **允许**（池里本来就有） —— */
+  chk("① 准入：6 位普通股票放行；B 股（900/200）、退市（名带「退」）、非 6 位一律拒绝",
+    P7.codeVerdict("600519", "贵州茅台").ok && P7.codeVerdict("920007", "酉立智能").ok &&
+    !P7.codeVerdict("900939", "汇丽B").ok && !P7.codeVerdict("200011", "深物业B").ok &&
+    !P7.codeVerdict("002731", "萃华退").ok && !P7.codeVerdict("60051", "短码").ok &&
+    P7.codeVerdict("600721", "*ST百花").ok,
+    "B 股=" + P7.codeVerdict("900939", "汇丽B").why + " · 退=" + P7.codeVerdict("002731", "萃华退").why);
+
+  /* —— ② 候选合并：同一只票两榜都上 ⇒ 一行、涨停优先、两边的数据都在 —— */
+  const ztRow = { code: "600001", name: "甲公司", board: "main", lbc: 2, fund: 1.2e8, amount: 3.4e8, pct: 10.01 };
+  const lhbRow = { code: "600001", name: "甲公司", board: "main", net: 8e7, buy: 1.5e8, sell: 7e7, pct: 10.01 };
+  const merged = P7.mergeCandidates([ztRow], [lhbRow, { code: "000002", name: "乙公司", board: "main", net: -3e7, pct: -6.5 }]);
+  const mBy = c => merged.filter(x => x.code === c)[0] || {};
+  chk("② 候选合并：两榜都上的去重成一行（src=zt）且两边字段都保留；只上龙虎榜的照收",
+    merged.length === 2 && mBy("600001").src === "zt" && !!mBy("600001").lhb &&
+    mBy("000002").src === "lhb" && mBy("000002").zt === null,
+    merged.map(x => x.code + "/" + x.src).join(","));
+  const note1 = P7.noteOf(mBy("600001"), "纺织制造", "2026-11-05", "2026-11-05");
+  chk("②b note 只写有据可查的字段：连板/封单/成交/涨幅 + 东财行业 + 日期 + 「自动补链」",
+    /2连板/.test(note1) && /封单1\.20亿/.test(note1) && /东财行业 纺织制造/.test(note1) &&
+    /自动补链 2026-11-05/.test(note1) && !/建议|看好|受益/.test(note1), note1.slice(0, 60));
+  const note2 = P7.noteOf(mBy("000002"), "消费电子", "2026-11-05", "2026-11-04");
+  chk("②c 龙虎榜那一行写「净买」（负值也是净买），且榜单日与数据日不同时**点名榜单日**",
+    /龙虎榜净买-0\.30亿/.test(note2) && /龙虎榜2026-11-04/.test(note2), note2.slice(0, 60));
+
+  /* —— ③ 过期判据：倒数第 30 个交易日之前才算过期；日历读不到 ⇒ null（一个都不删） —— */
+  const dates = Array.from({ length: 60 }, (_, i) => "2026-01-" + String(i + 1).padStart(2, "0"));
+  chk("③ 过期判据 = 交易日历倒数第 KEEP_DAYS 个交易日；日历为空/读不到 ⇒ null（**一个都不删**）",
+    P7.cutoffOf(dates, 30) === dates[30] && P7.cutoffOf([], 30) === null && P7.cutoffOf(null, 30) === null,
+    "cutoff=" + P7.cutoffOf(dates, 30) + " / KEEP_DAYS=" + CF.KEEP_DAYS);
+
+  /* —— ④ 文本手术：追加/删行都要**保排版**且结果仍能 parse；`scanAuto` 要认得回自己写的行 —— */
+  const head = 'const PRESETS = {\n  a: {\n    label: "A",\n    segOrder: ["甲"],\n    stocks: [\n      {name:"旧", code:"600001", seg:"甲", note:"x", def:true}\n    ]\n  }\n};\nconst SEG_TIER = { a: { "甲": "mid" } };\n';
+  const line = PE.entryLine({ name: '新"股"', code: "600002", seg: "甲", note: "涨停 · 东财行业 纺织制造（自动补链 2026-11-05）",
+    def: false, board: "main", auto: "chainfill", added: "2026-11-05" });
+  const next = PE.appendStocks(head, "a", [line]);
+  let okParse = true, PP = null;
+  try { PP = PE.readPresets(next).P; } catch (e) { okParse = false; }
+  chk("④ 追加一行后仍能 parse、新条目落位、旧条目与 `SEG_TIER` 一个字没动（保排版）",
+    okParse && PP && PP.a.stocks.length === 2 && PP.a.stocks[1].code === "600002" && PP.a.stocks[1].def === false &&
+    next.indexOf('{name:"旧", code:"600001", seg:"甲", note:"x", def:true}') >= 0 && next.indexOf('SEG_TIER') > 0,
+    okParse ? PP.a.stocks.length + " 条" : "**parse 失败**");
+  chk("④b 名称里的双引号被正确转义（否则整份 presets.js 语法错）",
+    okParse && PP.a.stocks[1].name === '新"股"', okParse ? PP.a.stocks[1].name : "—");
+  const back = P7.scanAuto(next);
+  chk("④c `scanAuto` 认得回自己写的那一行（code/seg/added 都对）⇒ 过期与续期才有靶子",
+    back.length === 1 && back[0].code === "600002" && back[0].added === "2026-11-05" && back[0].seg === "甲",
+    JSON.stringify(back.map(x => x.code + "@" + x.added)));
+  chk("④d 手工条目（没有 `auto`）**不会被 `scanAuto` 命中** ⇒ 过期路径碰不到人的活",
+    P7.scanAuto(head).length === 0, "手工条目命中 " + P7.scanAuto(head).length + " 条");
+  const dropped = PE.dropLines(next, back.map(x => ({ s: x.s, e: x.e })));
+  let okDrop = true, PD = null;
+  try { PD = PE.readPresets(dropped).P; } catch (e) { okDrop = false; }
+  chk("④e 删掉那一行后仍能 parse 且只剩手工条目（末尾悬空逗号也合法，闸门会再验一遍）",
+    okDrop && PD && PD.a.stocks.length === 1 && PD.a.stocks[0].code === "600001", okDrop ? "剩 1 条" : "**parse 失败**");
+
+  /* —— ⑤ 行业表：查不到就 null（不许猜）；表里每个环节都必须真在目标链的 segOrder 里 —— */
+  const r1 = IM.resolve("半导体"), r2 = IM.resolve("不存在的行业");
+  chk("⑤ 行业表：能查到的给 {chain,seg}；查不到返回 null（**不许猜**，调用方要如实报「未映射」）",
+    !!r1 && r1.chain === "chips" && !!r1.seg && r2 === null, (r1 && r1.chain + "/" + r1.seg) || "—");
+  let tierBad = [], P5 = null;
+  try { P5 = PE.readPresets(read("data/presets.js")).P; } catch (e) { P5 = null; }
+  if (P5) {
+    tierBad = Object.keys(IM.IND_MAP).filter(k => {
+      const t = IM.IND_MAP[k];
+      return !P5[t[0]] || (P5[t[0]].segOrder || []).indexOf(t[1]) < 0;
+    });
+    chk("⑤b 行业表里**每一条**的目标链与环节都真的存在于 presets.js（否则写盘前自证会拒，等于白补）",
+      tierBad.length === 0, tierBad.length ? tierBad.slice(0, 5).map(k => k + "→" + IM.IND_MAP[k][0] + "/" + IM.IND_MAP[k][1]).join("、") : Object.keys(IM.IND_MAP).length + " 个行业全部可落位");
+    const lowN = Object.keys(IM.IND_MAP).filter(k => IM.IND_MAP[k][2] === "low").length;
+    chk("⑤c 置信度分档齐全（hi/mid/low 都有，「low」的条数要被点名而不是藏起来）",
+      lowN > 0 && lowN < Object.keys(IM.IND_MAP).length, "low " + lowN + " / 全表 " + Object.keys(IM.IND_MAP).length);
+  } else {
+    chk("⑤b 行业表的目标链/环节都在 presets.js 里（判不了：`data/presets.js` 不在）", true, "判不了，不判");
+    chk("⑤c 置信度分档齐全（判不了：`data/presets.js` 不在）", true, "判不了，不判");
+  }
+
+  /* —— ⑥ `deploy.md` 的三个可核数字：只在它本来就等于实测时才跟着改 —— */
+  const doc = "| `presets.js` | 产业链预设（**37 套 / 1768 条记录 / 1544 只唯一标的**） |";
+  const s1 = P7.syncDeploy(doc, { chains: 37, entries: 1768, unique: 1544 }, { chains: 37, entries: 1829, unique: 1605 });
+  chk("⑥ deploy.md 同步：本来与实测一致 ⇒ 换成新值；本来漂着 ⇒ **不动**（那是人的活，不是补链该悄悄盖的）",
+    s1.ok && s1.text.indexOf("37 套 / 1829 条记录 / 1605 只唯一标的") >= 0 &&
+    !P7.syncDeploy(doc, { chains: 37, entries: 1700, unique: 1544 }, { chains: 37, entries: 1800, unique: 1600 }).ok &&
+    !P7.syncDeploy("| 没有那段数字 |", { chains: 1, entries: 1, unique: 1 }, { chains: 1, entries: 2, unique: 2 }).ok,
+    s1.ok ? "已换值" : "**没换**");
+
+  /* —— ⑦ 接线：链里必须**先补链、再日线**；财务快照守卫在 picks 之前；作战单一致性在链尾 —— */
+  const CC = require(path.join(DIR, "src", "server", "close_chain.js"));
+  const idx = k => CC.KEYS.indexOf(k);
+  chk("⑦ 收盘链接线：`chainfill` 是**第一步**（新代码必须由同一条链的 character/bars 覆盖）、" +
+    "`poolguard` 在 picks 之前、`night` 在 cyq 之后且早于 alerts",
+    idx("chainfill") === 0 && idx("character") > idx("chainfill") && idx("bars") > idx("chainfill") &&
+    idx("poolguard") > 0 && idx("poolguard") < idx("picks") && idx("night") > idx("cyq") && idx("night") < idx("alerts"),
+    CC.KEYS.join(" → "));
+  const stepsSrc = read("src/server/chain_steps.js");
+  chk("⑦b 步骤表的**唯一实现**在 `chain_steps.js`（close_chain 只 re-export，表不再长回热点文件）",
+    stepsSrc.indexOf("const STEPS = [") >= 0 && read("src/server/close_chain.js").indexOf("const STEPS = [") < 0 &&
+    CC.STEPS.length === CC.KEYS.length);
+  const mergeSrc = read("tools/presets_merge.js");
+  chk("⑦c 行业表**只有一份**：并入工具与补链器都 require `src/core/ind_map.js`（工具里不再自带一张表）",
+    mergeSrc.indexOf('require("../src/core/ind_map.js")') >= 0 && mergeSrc.indexOf('"半导体": ["chips"') < 0 &&
+    read("src/server/chain_fill.js").indexOf('require("../core/ind_map.js")') >= 0);
+  chk("⑦d 取数只走 `lhb_live` 的同一份实现（不许在补链器里再抄一遍涨停池/龙虎榜的接口）",
+    read("src/server/chain_fill.js").indexOf("LHB._fetch.fetchPool") >= 0 &&
+    read("src/server/chain_fill.js").indexOf("push2ex.eastmoney.com") < 0 &&
+    typeof LIVE._fetch.fetchPool === "function" && typeof LIVE._fetch.fetchLhb === "function");
+  chk("⑦e 单次上限与「拒绝写盘」闸门都在（异常放量不许静默灌池）",
+    CF.MAX_ADD > 0 && CF.MAX_ADD <= 500 && read("src/server/chain_fill.js").indexOf("> 上限") >= 0 &&
+    read("src/server/chain_fill.js").indexOf("自证失败") >= 0);
+
+  /* —— ⑧ 补链器**自己写的每一行**都必须能被 `test_presets_integrity` 的硬门禁接受 —— */
+  chk("⑧ 自动补链条目 `def:false`（备选池，与 2026-11-06 的并入口径一致）+ `auto/added` 字段齐（过期与续期要用）",
+    CF.MARK === "chainfill" && line.indexOf("def:false") >= 0 && line.indexOf('auto:"chainfill"') >= 0 && line.indexOf('added:"') >= 0,
+    line.slice(0, 80));
+
+  /* —— ⑨ 池产物守卫：`fin_data` / `character_data` 是**按池**生成、却不在链里的两份产物 —— */
+  const PG = require(path.join(DIR, "src", "server", "pool_guard.js"));
+  chk("⑨ 池产物守卫可 require 且导出 refresh（守卫型步骤；只在覆盖不够时跑生成器）",
+    typeof PG.refresh === "function" && typeof PG._pure.poolCodes === "function" &&
+    typeof PG._pure.finKeys === "function" && typeof PG._pure.charKeys === "function");
+  chk("⑨b 判不了就是判不了：产物读不到时 `finKeys/charKeys` 返回 null（**不许**当成「缺全池」去跑全市场）",
+    PG._pure.finKeys("不存在的数据根") === null && PG._pure.charKeys("不存在的数据根") === null);
+  const pgSrc = read("src/server/pool_guard.js");
+  chk("⑨c 守卫真的会拦住「每 5 分钟重跑一次」：有每日一次的状态闸门 + 只判「>2 只」（常驻缺口不会因重跑消失）",
+    pgSrc.indexOf("pool_fill_state.json") >= 0 && pgSrc.indexOf("const TOL = 2") >= 0 && pgSrc.indexOf("st.fin") >= 0,
+    "状态文件 + 阈值都在");
+}
+
 console.log("\n" + (fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 通过 " + pass + " 项（全部通过）"));
 process.exit(fail ? 1 : 0);

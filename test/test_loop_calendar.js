@@ -670,7 +670,9 @@ chk("★ N267（声明与守卫**不许漂**）：声明的每一步的模块**�
     const declared = CC267.STEPS.filter(s => s.window === "close").map(s => s.key);
     const anyG = CC267.STEPS.filter(s => scan(modOf(s), 0, false, {})).map(s => s.key);
     const ownG = CC267.STEPS.filter(s => scan(modOf(s), 0, true, {})).map(s => s.key);
-    return declared.length === 9 && declared.every(k => anyG.indexOf(k) >= 0) && ownG.every(k => declared.indexOf(k) >= 0);
+    /* ★ 2026-11-06：`chainfill`（补链）也带收盘窗口守卫 ⇒ 声明集 9 → **10**。数字仍是"反空转"的下限：
+     *   真有步骤被删/窗口标记被摘掉时会立刻不满足（不是放宽成 ≥）。 */
+    return declared.length === 10 && declared.every(k => anyG.indexOf(k) >= 0) && ownG.every(k => declared.indexOf(k) >= 0);
   })(),
   "声明 " + CC267.STEPS.filter(s => s.window === "close").length + " 步：" + CC267.STEPS.filter(s => s.window === "close").map(s => s.key).join(","));
 chk("★ N267 负向（真数据根 / 三态都要成立）：`laggingPending` 必须是 `lagging` 的**子集**，且每个 `pendingWindow` 的步骤 `window` 都真是 `close`（缺产物时同样成立 —— 不许把无关步骤也算成「在等窗口」）",
