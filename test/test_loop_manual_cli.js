@@ -687,6 +687,9 @@ const done116 = (async () => {
     /systemctl restart dashboard/.test(lin378) && !/dsh-dashboard/.test(lin378) && !/run_dashboard\.cmd/.test(lin378) &&
     cur378 === COND378.restartHint(process.platform),
     "win32=" + win378.slice(0, 80) + " ｜ linux=" + lin378.slice(0, 56));
+  /* ★ 2026-11-06 运维面形状：deploy 的 .cmd/.vbs 必须 ASCII-only（cmd 在 `chcp` 前按 ANSI 解码，中文注释会把后续行当命令执行），且注册脚本必须注册 wscript+run_hidden.vbs 而不是 cmd.exe /c（后者每 5 分钟弹一个真窗口）。 */
+  const depWin = ["run_dashboard.cmd", "run_loop.cmd", "run_hidden.vbs"].every(f => !fs.readFileSync(P("deploy", f)).some(x => x > 127)), regT = fs.readFileSync(P("deploy", "register_task.ps1"), "utf8"), regL = fs.readFileSync(P("deploy", "register_loop_task.ps1"), "utf8");
+  chk("★ 2026-11-06：deploy 的 .cmd/.vbs 全 ASCII-only，且两个注册脚本注册的是 wscript.exe+run_hidden.vbs、不是 cmd.exe /c（实测：后者每 5 分钟弹一个真窗口）", depWin && /wscript\.exe/.test(regT) && /run_hidden\.vbs/.test(regT) && !/-Execute "cmd\.exe"/.test(regT) && /wscript\.exe/.test(regL) && /run_hidden\.vbs/.test(regL) && !/-Execute "cmd\.exe"/.test(regL));
   chk("★ N378（唯一实现，守卫不许空转）：全仓 `src/` 里 `systemctl` / `run_dashboard.cmd` / `dsh-dashboard` 这些字面量**只许出现在 `loop_diag_conds.js` 一处**（三个消费点都不许再抄一份；⚠ 先**剥注释**再扫 —— 注释里正是要**点名**这些字面量）；把**旧写法**（写死 `systemctl restart dashboard`）喂进同一判据必须判失败",
     (() => {
       /* ⚠ 剥注释走**唯一实现** `test/_frontend_source.js` 的 `stripComments`（状态机：注释抹成空格、**字符串原样保留**）。

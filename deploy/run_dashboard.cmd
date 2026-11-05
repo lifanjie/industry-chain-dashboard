@@ -18,28 +18,28 @@ rem Task Scheduler restart-on-failure keys off it; swallowing it would silently
 rem disable auto-restart. Kept ASCII-only on purpose (cmd runs under legacy code
 rem pages; non-ASCII comments here have broken parsing before). Reasoning lives in
 rem docs/deploy.md and the repo roadmap.
+rem
+rem 2026-11-06 -- the two PowerShell one-liners that used to live here are gone.
+rem They were the whole cost of a poll. MEASURED on this box (5 runs each):
+rem   `powershell -NoProfile -Command "Get-Date -Format yyyyMMdd"`   ~1131 ms
+rem   the TcpClient probe as a PowerShell one-liner                    ~ 900 ms
+rem   the wrapper end to end, board already up ("skip")               ~2767 ms
+rem and this runs every 5 minutes (~288x/day) whether or not the board is up.
+rem Both are now single `node -e` calls (~70 ms each; node is already a hard
+rem dependency of this wrapper). MEASURED after the change: ~108 ms end to end
+rem (5 runs: 109 / 106 / 110 / 107 / 109 ms, board already up) = 25x cheaper.
+rem Why NOT plain %DATE%: MEASURED `echo %DATE%` on this box is a WEEKDAY-prefixed
+rem four-token string (`<weekday> yyyy/MM/dd`), so a pure-cmd parse would have to
+rem guess the locale -- and a wrong guess silently names the log after the wrong
+rem day. The node form is locale-free and arithmetic (yyyy*10000+mm*100+dd).
+rem ORDER matters: the probe runs BEFORE the day stamp, so the common case
+rem (board already up -> skip) spawns exactly ONE child process instead of two.
 rem =============================================================================
 setlocal DisableDelayedExpansion
 cd /d "%~dp0.."
 chcp 65001 >nul 2>&1
-for /f %%i in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd"') do set "DAY=%%i"
-if not exist "data\logs" mkdir "data\logs"
-set "LOG=data\logs\dashboard-%DAY%.log"
-rem NEWS_AGENT_HOUR=9 (user decision 2026-10-05): the nightly news-analysis queue runs at 09:00
-rem   instead of the 22:00 default, so the previous evening's queue is analysed BEFORE the open;
-rem   src/server/news_push_day.js then pushes the result to production at 11:35 / 15:10.
-rem   Trade-off + judgement commands: docs/roadmap.md. To go back: delete this line (or NEWS_AGENT_OFF=1).
-set "NEWS_AGENT_HOUR=9"
-rem ---- already listening? (DEFECT FIXED 2026-10-19) ---------------------------
-rem The scheduler starts this wrapper every 5 minutes. While the server runs the
-rem wrapper BLOCKS and the task stays Running, so IgnoreNew refuses the extra
-rem start BEFORE this action runs (LastTaskResult 0x800710E0 = "the operator or
-rem administrator has refused the request"). That refusal is HEALTHY: the log
-rem has no second start line and the server keeps running.
-rem The probe below is for the OTHER invocations: a manual run_dashboard.cmd, or
-rem the logon item racing a previous start. Without it that second copy starts
-rem node, dies with EADDRINUSE and exits 1 -- a fake failure in the log.
-powershell -NoProfile -Command "try { $c = New-Object System.Net.Sockets.TcpClient; $c.Connect('127.0.0.1', 8008); $c.Close(); exit 0 } catch { exit 1 }" >nul 2>&1
+rem ---- already listening? (node probe, ~70 ms; was a PowerShell one-liner ~900 ms)
+node -e "const n=require('net'),s=n.connect(8008,'127.0.0.1');s.setTimeout(1200);s.on('connect',()=>{s.destroy();process.exit(0)});s.on('error',()=>process.exit(1));s.on('timeout',()=>{s.destroy();process.exit(1)})"
 if not errorlevel 1 (
   rem NOTE 2026-10-19 (measured): appending to %LOG% here FAILS with a sharing
   rem violation, because the running server's own redirect holds that file.
@@ -48,6 +48,18 @@ if not errorlevel 1 (
   echo [%DATE% %TIME%] ==== port 8008 already responding -- board already up, skip start ====
   exit /b 0
 )
+rem ---- day stamp for the log name (node, locale-free; was PowerShell) ---------
+rem `for /f` + a JS one-liner with no quote characters at all: the only nesting is
+rem cmd's own double quotes, so nothing depends on the code page or the locale.
+for /f %%i in ('node -e "const d=new Date();process.stdout.write(String(d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate()))"') do set "DAY=%%i"
+if not defined DAY set "DAY=nodate"
+if not exist "data\logs" mkdir "data\logs"
+set "LOG=data\logs\dashboard-%DAY%.log"
+rem NEWS_AGENT_HOUR=9 (user decision 2026-10-05): the nightly news-analysis queue runs at 09:00
+rem   instead of the 22:00 default, so the previous evening's queue is analysed BEFORE the open;
+rem   src/server/news_push_day.js then pushes the result to production at 11:35 / 15:10.
+rem   Trade-off + judgement commands: docs/roadmap.md. To go back: delete this line (or NEWS_AGENT_OFF=1).
+set "NEWS_AGENT_HOUR=9"
 echo [%DATE% %TIME%] ==== start: node --expose-gc --max-old-space-size=4096 server.js 8008 --host=127.0.0.1 ==== >> "%LOG%"
 node --expose-gc --max-old-space-size=4096 server.js 8008 --host=127.0.0.1 >> "%LOG%" 2>&1
 echo [%DATE% %TIME%] ==== exited with code %errorlevel% ==== >> "%LOG%"

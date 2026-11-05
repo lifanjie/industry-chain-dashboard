@@ -406,16 +406,29 @@ Get-ScheduledTask -TaskName dsh-dashboard | Get-ScheduledTaskInfo   # 看上次�
 powershell -NoProfile -ExecutionPolicy Bypass -File D:\dsh\deploy\register_task.ps1 -Unregister  # 撤销
 ```
 
-- 任务动作 = `cmd.exe /c D:\dsh\deploy\run_dashboard.cmd`（**包装**，不是直接跑 node）：
+- 任务动作 = `wscript.exe //nologo //B D:\dsh\deploy\run_hidden.vbs dashboard` → 它用**隐藏窗口**起
+  `deploy\run_dashboard.cmd`（**包装**，不是直接跑 node）：
   包装里写死了堆参数与 `--host=127.0.0.1`，并把 stdout/stderr **按天**追加进 `<数据根>\logs\dashboard-YYYYMMDD.log`
   （Task Scheduler 的重定向插不进日期，直接跑 node 会让所有轮次挤进一个无上限文件）。
+- **为什么不再用 `cmd.exe /c <包装器>`（2026-11-06，实测）**：交互会话（`InteractiveToken`）里的**控制台**动作
+  **每次触发都创建一个真正可见的控制台窗口**，而这个任务每 5 分钟触发一次（≈**288 次/天**）⇒ 一整天不断闪 cmd 窗口
+  （用户的原话就是「不断有 cmd.exe 弹窗」）。`wscript.exe` 是 GUI 子系统、**自身没有控制台**；启动器里
+  `Run(cmd, 0, True)` 让子控制台以 **SW_HIDE** 创建、并且**等待**它 ⇒ ①没有可见窗口 ②包装器仍然阻塞（任务保持
+  `Running`，`IgnoreNew` 照旧拒绝重复启动）③退出码原样透传（启动器自身失败用 **9001/9002/9003**，不会伪装成干净运行）。
+  计划任务层对照实测：`cmd` 动作 = **1 个可见控制台窗口**、启动器 = **0 个**；`cmd /c exit 7` 经启动器往返仍是 **7**。
+
 - **退出码原样透传**（`exit /b %errorlevel%`）：`RestartCount/RestartInterval` 的重拉靠它判断异常退出，
   包装里吞掉退出码 = 静默关掉自动重拉。
 - 触发用 **AtLogOn**（**不存密码**）。代价：机器重启后**要先有用户登录**看板才起。
   要"无人登录也起"（真·开机自启）就加 `-Startup`，那一步需要 SYSTEM 或带密码的账号 —— 属凭据决定，别默认开。
-- 这两个文件**故意写成纯 ASCII**：Windows PowerShell 5.1 读 `.ps1` 时按 ANSI 解码（除非有 UTF-8 BOM），
-  `run_dashboard.cmd` 又跑在 cmd 的旧代码页下 —— 中文注释在这两处会被解错、甚至把脚本解析坏（实测踩过）。
-  理由写在这里（UTF-8 文档）而不是写进那两个文件。
+- 这些文件（`register_task.ps1` / `run_dashboard.cmd` / `run_hidden.vbs`，以及环路那三个）**故意写成纯 ASCII**：
+  Windows PowerShell 5.1 读 `.ps1` 时按 ANSI 解码（除非有 UTF-8 BOM），`run_dashboard.cmd` 又跑在 cmd 的旧代码页下 ——
+  中文注释在这两处会被解错、甚至把脚本解析坏（实测踩过）。
+  ⚠ **2026-11-06 又踩了一次，代价很具体**：只在 `.cmd` 注释里写了 **6 个中文字节**（一个日期样例），cmd 在 `chcp`
+  **之前**按 ANSI 解码 ⇒ 那些字节被解成换行，**后面的注释行被当成命令执行**（`'The' is not recognized`、
+  `The system cannot accept the date entered`、甚至试图再起一个 node），而 `git status` 干净、文件"看着正常"，
+  只有真跑才暴露。现在 `test/test_loop_manual_cli.js` 有一条常驻守卫：deploy 下 `.cmd`/`.vbs` 出现 >127 字节即红。
+  理由写在这里（UTF-8 文档）而不是写进那几个文件。
 
 ### 3c. Windows 上的运维环路定时器（2026-10-03 补）
 
@@ -431,7 +444,7 @@ Get-ScheduledTask -TaskName dsh-loop | Get-ScheduledTaskInfo               # 上
 powershell -NoProfile -ExecutionPolicy Bypass -File D:\dsh\deploy\register_loop_task.ps1 -Unregister  # 撤销
 ```
 
-- 任务动作 = `cmd.exe /c D:\dsh\deploy\run_loop.cmd`（**包装**），包装跑的是
+- 任务动作 = `wscript.exe //nologo //B D:\dsh\deploy\run_hidden.vbs loop`（隐藏窗口，理由同 3b/3d）→ 包装 `deploy\run_loop.cmd`，包装跑的是
   `node scripts\loop.js --once --auto-commit --health-session=auto`，stdout/stderr 按天追加进 `<仓库>\data\logs\loop-YYYYMMDD.log`。
   `--auto-commit` = 每轮一个**可逐个 `git revert`** 的提交（这是环路的设计前提，`npm run loop:status` 能逐轮看到）。
 - **退出码原样透传，而且它才是无人值守唯一读得到的维度**：`0` = 没有失败轮、台账写成；
@@ -473,6 +486,13 @@ schtasks /End   /TN dsh-dashboard                                              #
 而 `schtasks` 建的默认并发策略是 `IgnoreNew` ⇒ **不可能重复启动**（不会两个进程抢 8008）。
 服务一死，那个动作就退出 ⇒ 任务回到 `Ready`，**下一轮（≤5 分钟）把它拉起来**。
 代价两条：① 开机后 ≤5 分钟才起来（不是登录瞬间）；② 恢复时间 ≤5 分钟（不是 1 分钟）。
+
+**空转成本（2026-11-06 实测，已降 25 倍）**：看板在跑时每一轮都是"探测 8008 → 已在听 → 退出"，
+以前这一步串了**两条 PowerShell**（`Get-Date` 取日期 ~1131 ms + TcpClient 探测 ~900 ms）⇒ 整个包装
+**~2767 ms/轮**（5 次实测 2707/2717/2773/2874/2766）。现在改成两条 `node -e`（各 ~70 ms）且**探测排在取日期之前**
+（已在听就只起 1 个子进程、不再取日期）⇒ 整个包装 **~108 ms/轮**（5 次：109/106/110/107/109）。
+日期不解析 `%DATE%` 的原因：本机实测 `echo %DATE%` 是 `<星期几> yyyy/MM/dd`（星期几在前、共 4 段），
+纯 cmd 解析得**猜 locale**，猜错就把日志命名到错误的日期；node 的写法与 locale 无关（`yyyy*10000+mm*100+dd`）。
 
 **实测判据**（2026-10-03 09:34 / 09:41 各一次）：`Stop-Process` 掉在跑的那个 → `schtasks /Run` ⇒
 `data\server_started.json` 里 **2 秒内出现新 pid**（`at` 是新的）、`http://127.0.0.1:8008/auth.html` 返回 **200**、

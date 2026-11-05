@@ -50,7 +50,19 @@ if ($Unregister) {
 $cmd = Join-Path $Repo "deploy\run_loop.cmd"
 if (-not (Test-Path $cmd)) { throw "wrapper not found: $cmd" }
 
-$action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c `"$cmd`"" -WorkingDirectory $Repo
+# The task does NOT run cmd.exe directly any more (2026-11-06): a console action in an
+# interactive session shows a console window every time it fires. The action is now
+# `wscript.exe` (GUI subsystem, no console of its own) + deploy\run_hidden.vbs, which
+# starts the wrapper with a HIDDEN console, WAITS for it, and passes the wrapper's exit
+# code (0 / 1 / 4 -- see run_loop.cmd) through UNCHANGED. The 4 is the one a human must
+# read; a launcher that rewrote it would erase the only signal an unattended run gives.
+$vbs = Join-Path $Repo "deploy\run_hidden.vbs"
+if (-not (Test-Path $vbs)) { throw "hidden launcher not found: $vbs" }
+$vbsArg = $vbs
+if ($vbs -match ' ') { $vbsArg = '"' + $vbs + '"' }   # quote only when it is really needed
+$launchArgs = "//nologo //B $vbsArg loop"
+
+$action = New-ScheduledTaskAction -Execute "wscript.exe" -Argument $launchArgs -WorkingDirectory $Repo
 $triggers = @(New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday, Tuesday, Wednesday, Thursday, Friday -At $Time)
 
 # StartWhenAvailable: if the machine was off at 15:40, run as soon as it is back.
@@ -63,7 +75,7 @@ $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoi
 
 if ($WhatIfOnly) {
   Write-Host ("[dsh-loop] would register: {0} at {1} Mon-Fri" -f $TaskName, $Time)
-  Write-Host ("[dsh-loop] action: cmd.exe /c `"{0}`" (cwd {1})" -f $cmd, $Repo)
+  Write-Host ("[dsh-loop] action: wscript.exe {0} (cwd {1})" -f $launchArgs, $Repo)
   Write-Host ("[dsh-loop] settings: StartWhenAvailable=True ExecutionTimeLimit=0 MultipleInstances=IgnoreNew (NO restart-on-failure)")
   return
 }
@@ -100,14 +112,29 @@ try {
 }
 
 if (-not $registered) {
-  $tr = "cmd /c `"$cmd`""
+  $tr = "wscript.exe $launchArgs"
   $out = & schtasks.exe /Create /TN $TaskName /SC WEEKLY /D MON,TUE,WED,THU,FRI /ST $Time /TR $tr /F 2>&1
   if ($LASTEXITCODE -ne 0) { throw ("schtasks /Create failed ({0}): {1}" -f $LASTEXITCODE, ($out -join " | ")) }
   Write-Host ("[dsh-loop] registered via schtasks.exe (PLAINER settings: no StartWhenAvailable -- a missed {0} window is skipped that day; existing tasks are left alone otherwise): {1}" -f $Time, $out)
 }
 
-Write-Host ("[dsh-loop] action: cmd.exe /c `"{0}`" (cwd {1})" -f $cmd, $Repo)
+Write-Host ("[dsh-loop] action: wscript.exe {0} (cwd {1})" -f $launchArgs, $Repo)
 Write-Host ("[dsh-loop] trigger: weekly Mon-Fri at {0}" -f $Time)
+# Honesty check: read the action BACK from the task store. "The script ran" is not
+# "the task now starts without a console window"; a task left with `cmd.exe` would
+# flash a window at 15:40 again and nothing else would say so.
+$t = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+$hiddenOk = $true
+if ($t) {
+  $regCmd = $t.Actions[0].Execute
+  $regArg = $t.Actions[0].Arguments
+  Write-Host ("[dsh-loop] as registered: Command='{0}' Arguments='{1}'" -f $regCmd, $regArg)
+  if ($regCmd -notmatch "wscript" -or $regArg -notmatch "run_hidden") {
+    Write-Host "[dsh-loop] WARNING: the registered action is NOT the hidden launcher -- it will show a console window when it fires"
+    $hiddenOk = $false
+  }
+}
 Write-Host "[dsh-loop] run it once now:   Start-ScheduledTask -TaskName $TaskName"
 Write-Host "[dsh-loop] read the result:   Get-ScheduledTask -TaskName $TaskName | Get-ScheduledTaskInfo"
 Write-Host "[dsh-loop] ledger (the real read): npm run loop:status"
+if (-not $hiddenOk) { exit 1 }   # "registered with a console action" must not look like success

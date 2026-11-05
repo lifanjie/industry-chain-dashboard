@@ -11,6 +11,10 @@
 #     cannot carry a date, so all runs pile into one file. The wrapper
 #     `deploy/run_dashboard.cmd` pins the flags (including `--host=127.0.0.1`,
 #     same as the systemd unit) AND dates the log.
+#   * The task action is `wscript.exe ... deploy\run_hidden.vbs dashboard`, NOT
+#     `cmd.exe /c <wrapper>` (changed 2026-11-06). Reason: a console action in an
+#     interactive session shows a console window on EVERY start, and this task
+#     polls every 5 minutes. See run_hidden.vbs for the measurement.
 #   * No password is stored: the trigger is AtLogOn, which needs no credentials.
 #     Tradeoff: after a reboot the board starts only once a user logs in. For a
 #     true "boot without logon" start, add -Startup and let the OS/your account
@@ -56,6 +60,25 @@ if ($Unregister) {
 $cmd = Join-Path $Repo "deploy\run_dashboard.cmd"
 if (-not (Test-Path $cmd)) { throw "wrapper not found: $cmd" }
 
+# The task does NOT run cmd.exe directly any more (2026-11-06). A console action in an
+# interactive session creates a VISIBLE console window on every start, and this task
+# polls every 5 minutes (~288x/day): MEASURED, each poll flashed a cmd window for ~2.7 s
+# even when the wrapper only probed port 8008 and exited. That is the "cmd.exe popups"
+# the operator kept seeing. The action is now `wscript.exe` (GUI subsystem => no console
+# of its own) + deploy\run_hidden.vbs, which starts the wrapper with a HIDDEN console,
+# WAITS for it (so the task still stays Running and IgnoreNew still refuses a second
+# start) and passes the wrapper's exit code through UNCHANGED.
+# MEASURED at the task layer (same trigger, temp probe tasks): plain cmd action => 1
+# visible console window; wscript launcher => 0 visible. Exit-code passthrough checked
+# with `cmd /c exit 7` => task/process exit 7.
+$vbs = Join-Path $Repo "deploy\run_hidden.vbs"
+if (-not (Test-Path $vbs)) { throw "hidden launcher not found: $vbs" }
+# Quote only when the path really contains a space: schtasks /TR re-parses its arguments
+# and nested double quotes are the classic way to end up with a task that never starts.
+$vbsArg = $vbs
+if ($vbs -match ' ') { $vbsArg = '"' + $vbs + '"' }
+$launchArgs = "//nologo //B $vbsArg dashboard"
+
 # ---------- optional: the no-admin "start it at logon" item (route B) ----------
 # It writes exactly one file and does exactly one thing. It is NOT a second owner of
 # the server: it asks the task to start (so IgnoreNew still guards against a double
@@ -82,7 +105,7 @@ if ($LogonStart) {
   return
 }
 
-$action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c `"$cmd`"" -WorkingDirectory $Repo
+$action = New-ScheduledTaskAction -Execute "wscript.exe" -Argument $launchArgs -WorkingDirectory $Repo
 $triggers = @(New-ScheduledTaskTrigger -AtLogOn)
 if ($Startup) { $triggers += New-ScheduledTaskTrigger -AtStartup }
 
@@ -130,7 +153,7 @@ $registered = $false
 $route = ""
 try {
   Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $triggers -Settings $settings `
-    -Description "A-share dashboard: start on logon + auto-restart on exit (wrapper: deploy\run_dashboard.cmd; logs under <data root>\logs\)" `
+    -Description "A-share dashboard: start on logon + auto-restart on exit (wrapper: deploy\run_dashboard.cmd, started via deploy\run_hidden.vbs so no console window appears; logs under <data root>\logs\)" `
     -Force | Out-Null
   $registered = $true
   $route = "task-scheduler-api"
@@ -154,7 +177,7 @@ if (-not $registered) {
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>A-share dashboard: start on logon + auto-restart on exit (wrapper: deploy\run_dashboard.cmd; logs under &lt;data root&gt;\logs\)</Description>
+    <Description>A-share dashboard: start on logon + auto-restart on exit (wrapper: deploy\run_dashboard.cmd, started via deploy\run_hidden.vbs so no console window appears; logs under &lt;data root&gt;\logs\)</Description>
   </RegistrationInfo>
   <Triggers>
     <LogonTrigger><Enabled>true</Enabled></LogonTrigger>
@@ -172,7 +195,7 @@ $boot  </Triggers>
     <Enabled>true</Enabled>
   </Settings>
   <Actions Context="Author">
-    <Exec><Command>cmd.exe</Command><Arguments>/c "$cmd"</Arguments><WorkingDirectory>$Repo</WorkingDirectory></Exec>
+    <Exec><Command>wscript.exe</Command><Arguments>$launchArgs</Arguments><WorkingDirectory>$Repo</WorkingDirectory></Exec>
   </Actions>
 </Task>
 "@
@@ -209,7 +232,7 @@ if (-not $registered) {
   # /SC MINUTE` line typed in the operator's own shell SUCCEEDS. So this route is wrapped:
   # we try it, and if the host refuses to even start the process we print the exact line
   # for a human to paste -- never a silent "registered" that isn't there.
-  $tr = "cmd /c `"$cmd`""
+  $tr = "wscript.exe $launchArgs"
   $out = $null
   try {
     $out = & schtasks.exe /Create /TN $TaskName /TR $tr /SC MINUTE /MO 5 /F 2>&1
@@ -265,10 +288,20 @@ try {
 $xmlText = ($q -join "`n")
 if (-not $registered) {
   Write-Host "[dsh-task] NOT registered by this script (reasons above). Paste this into your own shell instead:"
-  Write-Host ("           schtasks /Create /TN {0} /TR `"cmd /c {1}`" /SC MINUTE /MO 5 /F" -f $TaskName, $cmd)
+  Write-Host ("           schtasks /Create /TN {0} /TR `"wscript.exe {1}`" /SC MINUTE /MO 5 /F" -f $TaskName, $launchArgs)
   Write-Host "           (why MINUTE: a logon trigger and /XML both need rights this account does not have here)"
 }
-Write-Host ("[dsh-task] action: cmd.exe /c `"{0}`" (cwd {1})" -f $cmd, $Repo)
+Write-Host ("[dsh-task] action: wscript.exe {0} (cwd {1})" -f $launchArgs, $Repo)
+# Honesty check: read the action BACK from the task store and say whether the hidden
+# launcher is really what got registered. A task that still runs `cmd.exe` would bring
+# the popups back, and "the script ran" must not be reported as "the popups are gone".
+$regCmd = [regex]::Match($xmlText, "<Command>([^<]*)</Command>").Groups[1].Value
+$regArg = [regex]::Match($xmlText, "<Arguments>([^<]*)</Arguments>").Groups[1].Value
+Write-Host ("[dsh-task] as registered: Command='{0}' Arguments='{1}'" -f $regCmd, $regArg)
+if ($registered -and ($regCmd -notmatch "wscript" -or $regArg -notmatch "run_hidden")) {
+  Write-Host "[dsh-task] WARNING: the registered action is NOT the hidden launcher -- console windows will come back"
+  $hiddenOk = $false
+} else { $hiddenOk = $true }
 Write-Host ("[dsh-task] as registered: MultipleInstancesIgnoreNew={0} RestartOnFailure={1} StartWhenAvailable={2}" -f `
   [bool]($xmlText -match "IgnoreNew"), [bool]($xmlText -match "<RestartOnFailure>"), [bool]($xmlText -match "<StartWhenAvailable>true"))
 if ($registered) {
@@ -288,4 +321,4 @@ if ($registered) {
   & schtasks.exe /Run /TN $TaskName | Out-Null
 }
 Write-Host "[dsh-task] inspect last runs: Get-ScheduledTask -TaskName $TaskName | Get-ScheduledTaskInfo"
-if (-not $registered -or -not $settingsOk) { exit 1 }   # "not registered" / "registered but will be killed after 3 days" must not look like success to a caller
+if (-not $registered -or -not $settingsOk -or -not $hiddenOk) { exit 1 }   # "not registered" / "registered but will be killed after 3 days" / "registered with a console action" must not look like success to a caller

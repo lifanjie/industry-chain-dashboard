@@ -24,13 +24,21 @@ rem NOT passed on purpose: --allow-baseline-update, --allow-push, --allow-restar
 rem Opening any gate is a human decision (AGENTS.md red lines); this runner must
 rem stay on the default-closed side.
 rem
+rem 2026-11-06 -- the day stamp no longer spawns PowerShell. MEASURED on this box:
+rem `powershell -NoProfile -Command "Get-Date -Format yyyyMMdd"` ~1131 ms, the
+rem `node -e` form ~70 ms. Why not plain %DATE%: MEASURED `echo %DATE%` here is a
+rem WEEKDAY-FIRST, four-token string => a pure-cmd parse has to guess the locale
+rem and a wrong guess silently names the log after the wrong day. The node form is
+rem locale-free (yyyy*10000+mm*100+dd) and node is already a hard dependency.
+rem
 rem NOTE: ASCII-only on purpose. cmd runs under legacy code pages and non-ASCII
 rem comments here have broken parsing before (see docs/deploy.md section 3b).
 rem =============================================================================
 setlocal DisableDelayedExpansion
 cd /d "%~dp0.."
 chcp 65001 >nul 2>&1
-for /f %%i in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd"') do set "DAY=%%i"
+for /f %%i in ('node -e "const d=new Date();process.stdout.write(String(d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate()))"') do set "DAY=%%i"
+if not defined DAY set "DAY=nodate"
 if not exist "data\logs" mkdir "data\logs"
 set "LOG=data\logs\loop-%DAY%.log"
 echo [%DATE% %TIME%] ==== start: node scripts\loop.js --once --auto-commit --health-session=auto ==== >> "%LOG%"

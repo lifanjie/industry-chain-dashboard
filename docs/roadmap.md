@@ -1444,4 +1444,39 @@ heat 下架后 `backtest_core.js` 残留 `heatPit`（meta 字段）/ `PIT`（cha
 **④ 重启生成服务**：用户点名；`deploy/run_dashboard.cmd` 重启后 pid **19896**（2026-11-06 02:03:42 起），匿名 `GET /lhb` = **302** `/login?next=%2Flhb`、`GET /api/lhb` = **401**；`ai_api` 的 count 修复随之生效。
 **判据**：`npm run check` **exit 0 全绿**（71 个套件运行期项数全部未下降 · lint 6 条 · constraints 18 条 claim · acceptance 16 项 · pack_deploy --check · check_requires 420/779）；`node test/test_ai.js` **89**、`node test/test_badge_clock.js` **111**；`node tools/presets_merge.js --remap` ⇒ 484 / 0。
 
+---
+
+## 六百六十八、「不断有 cmd.exe 弹窗」：计划任务改成 GUI 子系统隐藏启动器 + 空转从 2767ms 降到 108ms（2026-11-06）
+
+**用户原话**：「不断有 cmd.exe 的弹窗，我希望不要弹窗」。三件事一起做：①启动器进仓库并接进注册脚本 ②重启让任务**真正持有**进程 ③干掉每轮两条 PowerShell。
+
+**① 观测（数字，先量后改）**：`dsh-dashboard` = `TimeTrigger` + `Repetition PT5M`（`Next Run Time` 每 5 分钟前移 ⇒ **≈288 次/天**），
+动作 `cmd /c D:\dsh\deploy\run_dashboard.cmd`、`LogonType=InteractiveToken` ⇒ 交互会话里的**控制台**动作每次触发都造一个**可见**窗口。
+计划任务层对照（临时任务 + `EnumWindows`/`IsWindowVisible`）：`cmd` 动作 ⇒ 可见控制台窗口 **1** 个；`wscript` 隐藏启动器 ⇒ **0** 个；
+`cmd /c exit 7` 经启动器往返 ⇒ **7**（退出码透传）。跨 01:59:59 那次触发做稳态采样：**80 s / 626 次采样 ⇒ 可见窗口 0**、`LastTaskResult=0x0`。
+
+**② 落地**
+- 新增 `deploy/run_hidden.vbs`（GUI 子系统；`sh.Run(cmd, 0, True)` = 隐藏窗口 + 等待 + 退出码原样透传；参数 `dashboard|loop`，
+  按**脚本自身目录**解析目标，故仓库可任意路径）。`deploy/register_task.ps1` / `register_loop_task.ps1` 改为注册
+  `wscript.exe //nologo //B <repo>\deploy\run_hidden.vbs <role>`，并**把注册回来的动作读回来核对**（不是隐藏启动器 ⇒ WARNING + `exit 1`）。
+- `deploy/run_dashboard.cmd`：8008 探测由 PowerShell TcpClient 换成 `node -e`，且**探测排到取日期之前**（已在听 ⇒ 只起 1 个子进程）；
+  两个包装器的日期戳由 `powershell Get-Date` 换成 `node -e`（`yyyy*10000+mm*100+dd`，与 locale 无关）。
+  实测包装器空转成本：**2767 ms → 108 ms/轮**（改前 5 次 2707/2717/2773/2874/2766；改后 109/106/110/107/109）。
+  不用 `%DATE%` 的原因：本机 `echo %DATE%` = `<星期几> yyyy/MM/dd`（星期几在前、4 段），纯 cmd 解析要猜 locale，猜错就把日志命名到错的日期。
+- 常驻守卫（`test/test_loop_manual_cli.js`，+1 项）：deploy 下 `.cmd`/`.vbs` 出现 **>127 字节即红**、两个注册脚本必须是 `wscript` + `run_hidden`。
+
+**③ 同轮踩的坑（有代价的教训）**：只在 `.cmd` 注释里写了 **6 个中文字节**（一个日期样例）⇒ cmd 在 `chcp` **之前**按 ANSI 解码，
+那些字节被解成换行、**后面的注释行被当成命令执行**（`'The' is not recognized`、`The system cannot accept the date entered`、甚至试图再起一个 node），
+而 `git status` 干净、文件"看着正常"。这类文件抬头就写着 ASCII-only，但**此前没有任何机器守卫** —— 现在有了（上一行那条）。
+（定位方式：把文件按 LF 重存再跑 + `@echo on` 追踪 + 逐行前缀二分，`markers` 定位到第 30 行。）
+
+**④ 重启接管（用户点名）**：旧看板是**孤儿**（任务 `Ready`、`server.js` 的父 cmd 早已消失 ⇒ 每轮都走"探测→跳过"）。
+`taskkill /PID <cmd> /T /F` 清掉整棵树 ⇒ 8008 释放 ⇒ `schtasks /Run` ⇒ 任务 **`Running`**（`LastTaskResult=0x41301` = 正在运行），
+进程链 `node 21188 ← cmd 20136 ← wscript.exe 15936`（= 任务真持有）；`/auth.html` **200**；日志新行写在 **`dashboard-20261106.log`**
+（日期戳正确 ⇒ `node -e` 那版落盘没问题）。启动全程 12 s 采样：可见控制台窗口 **0**。
+`dsh-loop` 用新脚本重注册：`Command='wscript.exe' Arguments='//nologo //B D:\dsh\deploy\run_hidden.vbs loop'`、`state=Ready`、下次 **15:40**。
+
+**还剩**：① `dsh-loop` 的隐藏启动器要到工作日 15:40 才真跑（静态校验已过：目标 `deploy\run_loop.cmd` 存在、命令串与已实测的 dashboard 同源）；
+② 首次"开机/登录"仍要人登录（时间型触发 + Startup 登录项，未变）。
+
 
