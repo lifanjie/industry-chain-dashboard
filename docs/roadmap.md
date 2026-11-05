@@ -1487,3 +1487,11 @@ heat 下架后 `backtest_core.js` 残留 `heatPit`（meta 字段）/ `PIT`（cha
 **两个连带步骤（不同批加就会有红门）**：① `poolguard`（`src/server/pool_guard.js`）—— `fin_data`/`character_data` 是**按池**生成却不在链里的两份产物（历史实测 fin 停在 2026-10-15），守卫式：缺 >2 只才跑 `fetch_fin --apply`（18s）/ `character_fetch --conc 8`（33s），**每天每件最多一次**（常驻缺口如已退市的 `000627` 不会因重跑消失）；② `night` —— `night_data.meta.universe` ≠ 现池就强制重算，否则 `test_presets_integrity` ⑪ 红到 22:00 夜窗。收盘链 **13 → 16 步**；步骤表按「热点文件只许拆分」搬到 `src/server/chain_steps.js`（`close_chain.js` **291 → 208 行**）。
 **判据**：`npm run check` exit 0 —— `test_lhb` **63 项**（补链纯函数：准入/合并/note/过期判据 + 文本手术 parse 往返 + `scanAuto` 只认自己的行 + 行业表每条都能落到真实 seg + deploy 同步的双向 + 接线）；`test_presets_integrity` 24 项；`test_chain_skip` 16 步；`test_loop_report` 的 N150/N153/N156 把写死的 13 改成**从 `STEPS` 算**的动作数；`test_dashboard` **550 项**（含 5 条覆盖率）。补跑实测：bars **61s** · events **83s** · fin **19s** · character_fetch **33s** · cyq **113s**（体积 421/307/510KB）· snapshot **20s** · picks+leftside（本轮真跑，见下）。
 **还剩**：① 每天补链会让 `data/presets.js` 与 `docs/deploy.md` 的三个数字变脏 ⇒ **需要提交**（环路在脏起点上禁用**代码**动作，数据动作照旧）—— 这是"池子每天变"的固有代价，不是本轮漏做；② `fetch_fin` 的「业绩预告兜底」有一处真缺陷：`Cannot access 'num' before initialization`（TDZ，兜底永远补 0 只；本轮只留证未改）；③ cyq 两条体积上限按「线性随池」重定（420→450KB / 500→540KB，实测 421/510），依据写在断言标签里 —— 池 +3.6% ⇒ 体积 +3.4%，不是为变绿。
+
+---
+## §六百七十 隔夜美股：只留美股（去港股）+ 新增「光伏 / 电池」两组（2026-11-06）
+**用户点名**：① 隔夜美股里只保留美股、排除港股；② 加上美股电池、光伏板块作参考。
+**做了什么**：`data/us_data.js` 删掉 6 个港股（恒生指数/恒生国企/信达/康方/百济H/药明H）与 `US_MAP` 里 4 条港股映射（US_MAP 的键必须在观察表内，两条都在才过门）；新增 `solar`（8 只）/`bat`（6 只）两组、11 条 `US_MAP`（组件↔组件、逆变器↔逆变器、锂↔锂、固态↔固态）与 3 条情绪锚（TAN/ICLN/LIT 只作板块 beta，**不编**个股映射）；`dashboard_app.js`/`mobile_app.js` 的 `loadUSWatch()` 剔掉老访客本地的 `hk*`（只删数据只管得到新访客）。
+**实测**：US_DEFAULT 140→**148**、US_MAP 125→**132**、strength=1 覆盖 A 股 73→**83**（新增 601012/688472/300274/605117/688348/300763/000591/002460/002466/603663/603659）、hk 项 6→**0**；`cross_us` 回填最近 **243** 个交易日（14 只新标的全部在档，末份 20261104 n=**140**）；真跑 `precompute`：2026-11-05 有值 **83** 只、新映射 **11/11**。
+**顺手修的真缺陷**：`us_daily_backfill --days=N` **静默失效**（日历是 `YYYY-MM-DD`、文件名是 `YYYYMMDD` ⇒ 字符串比较恒假 ⇒ 得 0 天、照常打印"写入 0 天"、退出码 0）；修后同一命令写 **243 天 / 2182KB**。
+**判据**：`npm run check` exit 0 · `test_us_data` **37 项**（①f 改成「hk 一个都不许有」、①f2 两组各 ≥5 只且 ETF 只作锚）· `test_us_daily_backfill` **41 项**（新增"日期必须 8 位"）· `test_dashboard` 8c（无孤儿/无死链/357 条联动）。

@@ -48,7 +48,7 @@
 | `auth_sessions.js` | **会话台账**（内存 Map + `sessions.json` 0600 原子写、每账号会话上限、死会话清盘、设备列表 `sid`） | ✅ |
 | `pw_policy.js` | **口令规则的唯一前端实现**（登录页 / 注册页 / 看板改密共用；判定权仍在服务端 `auth_core.weakReason`） | ✅ |
 | `users.json` | 账号库（首次启动自动创建 **admin / admin**；仅存哈希） | 运行时生成 |
-| `us_data.js` | **美股自选数据（US_DEFAULT，看板启动必需；缺失会报 US_DEFAULT is not defined）** | ✅ |
+| `us_data.js` | **美股自选数据（US_DEFAULT，看板启动必需；缺失会报 US_DEFAULT is not defined）**；★ 2026-11-06 用户点名：**只保留美股**（6 个港股已删，`US_MAP` 里 4 条港股映射同删；老访客的 `dsh_uswatch` 由前端加载时剔掉 `hk*`）+ 新增 **光伏 `solar` / 电池 `bat`** 两组（14 只；ETF TAN/ICLN/LIT 只作情绪锚） | ✅ |
 | `futures_core.js` | **期货行情解析**（新浪三套字段布局：外盘 hf_ 15 字段 / 国内商品 nf_ 44 字段 / 中金所 50 字段**明确拒收**；双用模块，server.js require + 前端校验代码共用） | ✅ |
 | `futures_data.js` | **期货看板配置**（8 分组 / 45 个默认品种 / 期货→A股联动 190 条，映射代码全部核对过在池内） | ✅ |
 | `futures_view.js` | **期货看板渲染**（自包含：自带挂载/弹窗/折叠/60s 刷新，PC 与手机共用；找不到 `#futStrip` 即静默不启用） | ✅ |

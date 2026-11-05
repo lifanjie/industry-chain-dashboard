@@ -595,7 +595,7 @@ section("8c. 美股→A股联动表（US_MAP）完整性");
    * 股票池每次扩容（科创板）都可能悄悄制造 US_MAP 死链或漏映射。这里补齐，把关联关系钉死。 */
   const usMap = US && US.M ? US.M : {};
   const usDef = US && US.D ? US.D : [];
-  const IDX = ["usDJI", "usIXIC", "usINX", "usNDX", "hkHSI", "hkHSCEI"];
+  const IDX = ["usDJI", "usIXIC", "usINX", "usNDX"];   /* ★ 2026-11-06：港股指数已移出观察表（用户点名「只保留美股」） */
   const dead = [], badStrength = [], orphanKeys = [], emptyStock = [];
   let links = 0;
   Object.keys(usMap).forEach(k => {

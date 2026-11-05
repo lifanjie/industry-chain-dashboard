@@ -9,7 +9,10 @@ function loadUSWatch() {
       // 旧版韩股代码迁移为美股 OTC 代码（emKRX000660 → usSKHY / 105.USSKHY）
       const migrate = { emKRX000660: { c: "usSKHY", secid: "105.USSKHY" }, emKRX005930: { c: "usSSNLF", secid: "105.SSNLF" } };
       a.forEach(x => { const m = migrate[x.c]; if (m) { x.c = m.c; x.secid = m.secid; } });
-      return a;
+      /* ★ 2026-11-06（用户点名「隔夜美股只保留美股」）：老访客存过的 hk*（恒指/恒生国企/信达/康方…）在这里剔掉 ——
+       *   只删 US_DEFAULT 只管得到新访客，已保存的 `dsh_uswatch` 才是他们真正在看的那份。全被剔空 ⇒ 回落默认。 */
+      const usOnly = a.filter(x => !/^hk/i.test(String(x.c)));
+      if (usOnly.length) return usOnly;
     } }
   } catch(e){}
   return US_DEFAULT.map(x => ({ c: x.c, l: x.l, g: x.g, tag: x.tag, src: x.src, secid: x.secid }));

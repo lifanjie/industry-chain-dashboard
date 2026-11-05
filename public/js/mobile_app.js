@@ -1185,7 +1185,9 @@ function loadUSWatch() {
     if (v) { const a = JSON.parse(v); if (Array.isArray(a) && a.length && a.every(x => x && x.c && x.l)) {
       const migrate = { emKRX000660: { c: "usSKHY", secid: "105.USSKHY" }, emKRX005930: { c: "usSSNLF", secid: "105.SSNLF" } };
       a.forEach(x => { const mm = migrate[x.c]; if (mm) { x.c = mm.c; x.secid = mm.secid; } });
-      return a;
+      /* ★ 2026-11-06（用户点名「隔夜美股只保留美股」）：老访客存过的 hk* 在这里剔掉（全被剔空 ⇒ 回落默认）。 */
+      const usOnly = a.filter(x => !/^hk/i.test(String(x.c)));
+      if (usOnly.length) return usOnly;
     } }
   } catch(e){}
   return US_DEFAULT.map(x => ({ c: x.c, l: x.l, g: x.g, tag: x.tag, src: x.src, secid: x.secid }));

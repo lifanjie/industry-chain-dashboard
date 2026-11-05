@@ -15,9 +15,19 @@
  *    ① 板块情绪 = XBI（SPDR 生物科技 ETF）/ IBB（iShares 生物科技）—— 这两只是**纳指生科情绪锚**，
  *       没有 A 股直接对标 ⇒ 登记进 `US_SELF_ANCHOR`（不产个股标签，但仍是观察/预警标的）；
  *    ② BD 交易 = NVO / AZN / NVS / MRK（+ LLY/AMGN/GILD/VRTX… 都是 A 股创新药"授权/BD"行情的对方）；
- *    ③ 中概创新药 ADR = BGNE（百济神州）/ LEGN（传奇生物）/ ZLAB（再鼎）/ IMAB（天境），
- *       外加港股 信达生物 hk01801 / 康方生物 hk09926（用户点名的两家；腾讯港股行情实测可取的同一路）；
+ *    ③ 中概创新药 ADR = BGNE（百济神州）/ LEGN（传奇生物）/ ZLAB（再鼎）/ IMAB（天境）——
+ *       ⚠ 2026-11-06 起**不再收港股**：原来这里还有信达 hk01801 / 康方 hk09926，按用户点名
+ *       「隔夜美股只保留美股」已删除（见文件末尾 2026-11-06 那两条）。
  *    ④ 国际生物科技 = 基因编辑/RNAi/细胞治疗那一族（CRSP/NTLA/BEAM/ALNY/MRNA/BNTX…）。
+ * ── 2026-11-06（用户点名两件） ──────────────────────────────────────────────
+ * ① **隔夜美股只留美股**：`US_DEFAULT` 里原来有 6 个港股（恒生指数/恒生国企/信达生物/康方生物/
+ *    百济H/药明H），`US_MAP` 里也有对应的 4 条港股映射 —— **已一并删除**。理由不只是显示：
+ *    这条带同时被「隔夜美股联动」因子（`us_overnight.js`，strength=1）消费，混进港股它就不再是
+ *    "美股 T-1 日涨跌"了。前后端两处都做：数据里删干净；浏览器里存过的 `dsh_uswatch` 在加载时
+ *    剔掉 `hk*`（老访客的旧列表不会把港股带回来）。
+ * ② **新增两组：光伏 / 电池（锂电）** —— 按本文件的老规矩：非指数标的要么有 `US_MAP`（产出 A 股联动
+ *    标签），要么登记 `US_SELF_ANCHOR`（行业情绪锚，写清理由，**不编**个股映射）。三只 ETF
+ *    （TAN / ICLN / LIT）只作板块情绪锚 —— "光伏板块/电池板块"本身没有单一 A 股对标。
  * ==========================================================================*/
 const US_GROUPS = [
   { g: "idx", icon: "📊", l: "指数" },
@@ -28,6 +38,8 @@ const US_GROUPS = [
   { g: "sem", icon: "🔧", l: "设备/材料" },
   { g: "cons", icon: "🍎", l: "消费电子" },
   { g: "bot", icon: "🦾", l: "机器人" },
+  { g: "solar", icon: "☀️", l: "光伏" },
+  { g: "bat", icon: "🔋", l: "电池/锂电" },
   { g: "drug", icon: "💊", l: "医药" }
 ];
 /* 分组内的**子分层**（`group` = 组名，`items` 按书写顺序 = 看板上分段的顺序）：
@@ -37,7 +49,7 @@ const US_SUB = {
     { group: "drug", items: [
       { s: "mood", l: "① 板块情绪（ETF / 生物科技指数）" },
       { s: "bd", l: "② BD 交易对方（大药企）" },
-      { s: "cn", l: "③ 中概创新药 ADR / 港股" },
+      { s: "cn", l: "③ 中概创新药 ADR（美股）" },
       { s: "bio", l: "④ 国际生物科技（基因编辑 / RNAi / 细胞治疗）" }
     ] }
   ]
@@ -46,7 +58,7 @@ const US_SUB = {
  * ⚠ 每只非指数标的要么有 US_MAP（产出 A 股联动标签），要么登记进 US_SELF_ANCHOR（行业情绪锚）。
  *   两个都没有 ⇒ `test_us_data.js` 判负 —— 防"加了一只票却没人知道它该影响谁"。 */
 const US_DEFAULT = [
-  {c:"usDJI", l:"道指", g:"idx"}, {c:"usIXIC", l:"纳指", g:"idx"}, {c:"usINX", l:"标普500", g:"idx"}, {c:"usNDX", l:"纳指100", g:"idx"}, {c:"hkHSI", l:"恒生指数", g:"idx"}, {c:"hkHSCEI", l:"恒生国企", g:"idx"},
+  {c:"usDJI", l:"道指", g:"idx"}, {c:"usIXIC", l:"纳指", g:"idx"}, {c:"usINX", l:"标普500", g:"idx"}, {c:"usNDX", l:"纳指100", g:"idx"},
   /* ── AI 硬件 ── */
   {c:"usNVDA", l:"英伟达", g:"aihw", tag:"GPU"}, {c:"usAMD", l:"AMD", g:"aihw", tag:"GPU"}, {c:"usAVGO", l:"博通", g:"aihw", tag:"交换/CPO"},
   {c:"usARM", l:"ARM", g:"aihw", tag:"IP授权"}, {c:"usINTC", l:"英特尔", g:"aihw", tag:"CPU/代工"}, {c:"usTSM", l:"台积电", g:"aihw", tag:"代工"},
@@ -89,6 +101,15 @@ const US_DEFAULT = [
   /* ── 机器人 ── */
   {c:"usTSLA", l:"特斯拉", g:"bot", tag:"人形机器人"}, {c:"usNVDA", l:"英伟达", g:"bot", tag:"机器人平台"},
   {c:"usISRG", l:"直觉外科", g:"bot", tag:"手术机器人"}, {c:"usSYM", l:"Symbotic", g:"bot", tag:"仓储机器人"}, {c:"usROK", l:"洛克威尔", g:"bot", tag:"工业自动化"},
+  /* ── 光伏（2026-11-06 用户点名新增）：组件/逆变器/户用/电站 各取一个代表，加两只板块 ETF ── */
+  {c:"usFSLR", l:"第一太阳能", g:"solar", tag:"组件/薄膜"}, {c:"usENPH", l:"Enphase", g:"solar", tag:"微逆/户储"},
+  {c:"usSEDG", l:"SolarEdge", g:"solar", tag:"逆变器/优化器"}, {c:"usRUN", l:"Sunrun", g:"solar", tag:"户用光伏"},
+  {c:"usNEE", l:"新纪元能源", g:"solar", tag:"电站运营"}, {c:"usCSIQ", l:"阿特斯(ADR)", g:"solar", tag:"组件（同源 A 股 688472）"},
+  {c:"usTAN", l:"TAN 太阳能ETF", g:"solar", tag:"板块情绪·光伏"}, {c:"usICLN", l:"ICLN 清洁能源ETF", g:"solar", tag:"板块情绪·清洁能源"},
+  /* ── 电池/锂电（同日新增）：锂 / 固态 ×2 / 硅负极 / 板块 ETF ── */
+  {c:"usALB", l:"雅保", g:"bat", tag:"锂"}, {c:"usSQM", l:"智利矿业化工", g:"bat", tag:"锂"},
+  {c:"usQS", l:"QuantumScape", g:"bat", tag:"固态电池"}, {c:"usSLDP", l:"Solid Power", g:"bat", tag:"固态电池"},
+  {c:"usENVX", l:"Enovix", g:"bat", tag:"硅负极"}, {c:"usLIT", l:"LIT 锂电池ETF", g:"bat", tag:"板块情绪·锂电"},
   /* ── 医药：① 板块情绪（ETF/指数） ── */
   {c:"usXBI", l:"XBI 生物科技ETF", g:"drug", sub:"mood", tag:"板块情绪·生科"},
   {c:"usIBB", l:"IBB 生物科技ETF", g:"drug", sub:"mood", tag:"板块情绪·生科"},
@@ -107,9 +128,7 @@ const US_DEFAULT = [
   /* ── 医药：③ 中概创新药 ADR / 港股 ── */
   {c:"usBGNE", l:"百济神州(BGNE)", g:"drug", sub:"cn", tag:"中概·泽布替尼"}, {c:"usLEGN", l:"传奇生物(LEGN)", g:"drug", sub:"cn", tag:"中概·CAR-T"},
   {c:"usZLAB", l:"再鼎医药(ZLAB)", g:"drug", sub:"cn", tag:"中概·License-in"}, {c:"usIMAB", l:"天境生物(IMAB)", g:"drug", sub:"cn", tag:"中概·CD47"},
-  {c:"usHCM", l:"和黄医药(HCM)", g:"drug", sub:"cn", tag:"中概·小分子"}, {c:"hk01801", l:"信达生物(港股)", g:"drug", sub:"cn", tag:"HK·PD-1/GLP-1"},
-  {c:"hk09926", l:"康方生物(港股)", g:"drug", sub:"cn", tag:"HK·双抗"}, {c:"hk06160", l:"百济神州(港股)", g:"drug", sub:"cn", tag:"HK·泽布替尼"},
-  {c:"hk02359", l:"药明康德(港股)", g:"drug", sub:"cn", tag:"HK·CXO"},
+  {c:"usHCM", l:"和黄医药(HCM)", g:"drug", sub:"cn", tag:"中概·小分子"},
   /* ── 医药：④ 国际生物科技（基因编辑 / RNAi / 细胞治疗） ── */
   {c:"usCRSP", l:"CRISPR Tx", g:"drug", sub:"bio", tag:"基因编辑"}, {c:"usNTLA", l:"Intellia", g:"drug", sub:"bio", tag:"基因编辑"},
   {c:"usBEAM", l:"Beam Tx", g:"drug", sub:"bio", tag:"碱基编辑"}, {c:"usMRNA", l:"Moderna", g:"drug", sub:"bio", tag:"mRNA"},
@@ -131,7 +150,12 @@ const US_SELF_ANCHOR = {
   usPPH: "美国大药企 ETF——大药企（BD 买方）整体的估值/情绪锚，不是任何一家 A 股公司的对手方",
   usIONQ: "量子计算（美国唯一上市的纯量子标的）——A 股'量子科技'概念与它只是**题材同源**，没有产业链对应",
   usWOLF: "碳化硅（美国本土 IDM）——A 股碳化硅/功率是竞争关系而非供应链关系，映射会造假",
-  usAPLD: "AIDC/算力租赁（美国）——A 股 IDC 与它是**同赛道不同市场**，留作趋势锚"
+  usAPLD: "AIDC/算力租赁（美国）——A 股 IDC 与它是**同赛道不同市场**，留作趋势锚",
+  /* ★ 2026-11-06 新增（光伏/电池两块）：板块 ETF 只作**情绪锚** —— "板块 beta"没有单一 A 股对标，
+   *   硬造一条映射就是编数据（个股由同组的 FSLR/ENPH/SEDG/RUN/NEE/CSIQ 与 ALB/SQM/QS/SLDP/ENVX 承担）。 */
+  usTAN: "美国光伏板块情绪锚（Invesco Solar ETF）——成分是美股/海外光伏公司，与 A 股光伏只是**同赛道**",
+  usICLN: "全球清洁能源情绪锚（iShares Global Clean Energy）——比 TAN 更宽（含风电/公用/氢），看的是资金对清洁能源整体的偏好",
+  usLIT: "锂电板块情绪锚（Global X Lithium & Battery Tech ETF）——覆盖锂矿到电池的全链，A 股锂电只能与它比**赛道 beta**"
 };
 /* 无 A 股直接对标、但**仍要给出**联动标签的：港股与美股 ADR 之间（同一家公司在两地上市）
  * ⚠ 这不是"产业链联动"，是**同一资产的两地价格**：港股那条只作参考，不重复计权。 */
@@ -258,10 +282,21 @@ const US_MAP = {
   usZLAB: { p: "drug", items: [["600276", "License-in 模式（同环节）", 2], ["688180", "创新药（同环节）", 2]] },
   usIMAB: { p: "drug", items: [["688180", "创新生物药（同环节）", 2], ["600276", "创新药", 2]] },
   usHCM:  { p: "drug", items: [["600276", "小分子创新药（同环节）", 2], ["300558", "靶向药", 2]] },
-  hk01801: { p: "drug", items: [["688180", "PD-1/GLP-1（同环节）", 1], ["688235", "创新药出海", 2]] },
-  hk09926: { p: "drug", items: [["688331", "双抗/ADC（同环节）", 1], ["600276", "创新药", 2]] },
-  hk06160: { p: "drug", items: [["688235", "百济神州 A 股（同一公司两地）", 1]] },
-  hk02359: { p: "drug", items: [["603259", "药明康德 A 股（同一公司两地）", 1], ["300759", "CXO", 2]] },
+  /* ===== 光伏（2026-11-06 新增；`p:"solar"` ⇒ 点美股跳到「☀️ 光伏产业链」） =====
+   * 映射口径：**同环节对标**（组件对组件、逆变器对逆变器）。⚠ 不写"美股涨→A股一定涨"，
+   * 强度 1 = 环节/公司同源（阿特斯=Canadian Solar 回A主体），2 = 同环节但不同公司。 */
+  usFSLR: { p: "solar", items: [["601012", "组件龙头（同环节对标）", 1], ["688472", "阿特斯（Canadian Solar 同源）", 1], ["002459", "组件（同环节）", 2]] },
+  usENPH: { p: "solar", items: [["300274", "逆变器/储能龙头", 1], ["605117", "户储逆变器", 1], ["688348", "微逆（直接对标）", 1], ["688032", "微逆/优化器", 2]] },
+  usSEDG: { p: "solar", items: [["300274", "逆变器（同环节）", 1], ["300763", "组串逆变器", 1], ["688032", "微逆/优化器", 2]] },
+  usRUN:  { p: "solar", items: [["688717", "户储（受益户用装机）", 2], ["605117", "户储逆变器", 1]] },
+  usNEE:  { p: "solar", items: [["000591", "电站运营（同环节）", 1], ["601877", "户用光伏/电站", 2]] },
+  usCSIQ: { p: "solar", items: [["688472", "阿特斯 A 股（同一公司两地）", 1], ["601012", "组件", 2]] },
+  /* ===== 电池/锂电（同一轮新增；`p:"lithium"` / `p:"solid"`） ===== */
+  usALB:  { p: "lithium", items: [["002460", "锂盐（同环节）", 1], ["002466", "锂矿/锂盐", 1], ["000792", "盐湖提锂", 2]] },
+  usSQM:  { p: "lithium", items: [["002466", "锂矿/锂盐（同环节）", 2], ["002738", "锂资源", 2]] },
+  usQS:   { p: "solid", items: [["603663", "固态电解质", 1], ["300750", "固态电池（龙头）", 2], ["002882", "固态电池概念", 2]] },
+  usSLDP: { p: "solid", items: [["603663", "固态电解质（同环节）", 1], ["300568", "隔膜/固态", 2]] },
+  usENVX: { p: "lithium", items: [["603659", "硅负极/负极", 1], ["600884", "负极材料", 2]] },
   /* ===== 医药：④ 国际生物科技（基因编辑 / RNAi / 细胞治疗） ===== */
   usCRSP: { p: "drug", items: [["600276", "基因/细胞治疗（同领域）", 2], ["688331", "细胞治疗", 2]] },
   usNTLA: { p: "drug", items: [["600276", "基因编辑（同领域）", 2], ["300142", "生物制品", 2]] },

@@ -182,11 +182,16 @@ function coverage(dir) {
 
 /* ---------- 交易日过滤 ---------- */
 function tradingDatesInRange(fromKey, toKey) {
-  /* 用 trading_days 日历过滤：只保留交易日 */
+  /* 用 trading_days 日历过滤：只保留交易日。
+   * ★ 2026-11-06 修一个**静默失效**：日历给的是 `YYYY-MM-DD`，而本文件的日期键（文件名 / `allDates`）
+   *   是 `YYYYMMDD` ⇒ 直接比字符串时 `"2026-11-05" >= "20261104"` 恒假（`-` < `1`）⇒ `--days=N` **恒得 0 天**、
+   *   程序照常打印"完成：写入 0 天"（退出码 0）。实测：`--days=250` 本该写最近 250 个交易日，实际一天都没写。
+   *   修法：先归一成 8 位再比。 */
   var tdDates = null;
   try { tdDates = require("../shared/trading_days.js").dates(); } catch (e) { /* 日历不可用 */ }
   if (!tdDates || !tdDates.length) return null; /* 返回 null = 不过滤 */
-  return tdDates.filter(function (d) { return d >= fromKey && d <= toKey; });
+  var d8 = function (x) { return String(x).replace(/-/g, ""); };
+  return tdDates.map(d8).filter(function (d) { return d >= fromKey && d <= toKey; });
 }
 
 /* ---------- 主流程 ---------- */
@@ -254,7 +259,7 @@ async function run(dir, opts) {
   return { ok: true, written: written, skipped: skipped, days: cov.days, from: cov.from, to: cov.to };
 }
 
-module.exports = { run, coverage, readUsCodes, fetchOne, organizeByDate, subDir, fileOf, SUB };
+module.exports = { run, coverage, readUsCodes, fetchOne, organizeByDate, subDir, fileOf, SUB, tradingDatesInRange };
 
 /* ---------- CLI ---------- */
 if (require.main === module) {

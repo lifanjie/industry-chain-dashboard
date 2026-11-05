@@ -73,9 +73,14 @@ console.log("① 美股分类：AI 硬件/软件拆分 + 医药四层");
   chk("①e 用户点名的**情绪锚**（XBI/IBB）与 **BD 交易对方**（NVO/AZN/NVS/MRK）都在观察表内",
     ["usXBI", "usIBB", "usNVO", "usAZN", "usNVS", "usMRK"].every(c => U.D.some(x => x.c === c)),
     "XBI/IBB 在 mood、" + drug.filter(x => x.sub === "bd").length + " 只 BD 对手");
-  chk("①f 中概创新药 ADR/港股至少含 **百济 / 传奇 / 信达 / 康方** 四家（用户点名）",
-    ["usBGNE", "usLEGN", "hk01801", "hk09926"].every(c => U.D.some(x => x.c === c)),
-    "cn 段 " + drug.filter(x => x.sub === "cn").length + " 只");
+  chk("①f 中概创新药 ADR 至少含 **百济 / 传奇**（美股 ADR）；★ 2026-11-06 用户点名「隔夜美股只保留美股」⇒ 观察表里**一个 hk 都不许有**",
+    ["usBGNE", "usLEGN"].every(c => U.D.some(x => x.c === c)) && !U.D.some(x => /^hk/i.test(x.c)),
+    "cn 段 " + drug.filter(x => x.sub === "cn").length + " 只 · hk 命中 " + U.D.filter(x => /^hk/i.test(x.c)).length);
+  const solarD = U.D.filter(x => x.g === "solar"), batD = U.D.filter(x => x.g === "bat");
+  chk("①f2 **光伏 / 电池两组**各 ≥5 只、每只都有映射或锚，且三只板块 ETF 只作情绪锚（不编个股映射）—— ★ 2026-11-06 用户点名新增",
+    solarD.length >= 5 && batD.length >= 5 && solarD.concat(batD).every(x => U.M[x.c] || U.SA[x.c]) &&
+    ["usTAN", "usICLN", "usLIT"].every(c => !!U.SA[c] && !U.M[c]),
+    "光伏 " + solarD.length + " 只 / 电池 " + batD.length + " 只 / ETF 锚 " + ["usTAN", "usICLN", "usLIT"].filter(c => U.SA[c]).length);
   /* 锚表：非指数标的必须在 US_MAP 或 US_SELF_ANCHOR 里二选一，且锚必须写清理由 */
   const noMap = U.D.filter(x => x.g !== "idx" && !U.M[x.c] && !U.SA[x.c]);
   chk("①g 每只非指数标的都在 `US_MAP` 或 `US_SELF_ANCHOR` 里二选一（两处都没有 ⇒ 加了票却没人知道它影响谁）",

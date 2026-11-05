@@ -132,6 +132,11 @@ section("6. 模块导出完整性");
   chk("exports.subDir 是函数", typeof BF.subDir === "function");
   chk("exports.fileOf 是函数", typeof BF.fileOf === "function");
   chk("exports.SUB 是字符串", typeof BF.SUB === "string", BF.SUB);
+  /* ★ 2026-11-06 修的真缺陷：`--days=N` 曾**静默失效**（日历给 "YYYY-MM-DD"、这里比的是 "YYYYMMDD"
+   *   ⇒ 字符串比较恒假 ⇒ 得到 0 天、"写入 0 天"、退出码 0）。判据钉两件：归一成 8 位 + 真的能选出天数。 */
+  const td = BF.tradingDatesInRange ? BF.tradingDatesInRange("20260101", "20261231") : null;
+  chk("★ `tradingDatesInRange` 返回 **8 位**日期（`--days` 的口径；混着带横线的写法会让 `--days` 恒得 0 天）",
+    Array.isArray(td) && td.length > 50 && td.every(d => /^\d{8}$/.test(d)), td ? (td.length + " 天 · 首个 " + td[0]) : "取不到（日历不在？）");
 })();
 
 /* ── §6 下游消费者：隔夜美股联动因子（usONR）取值器 + 「静默缺席」负向守卫（★ 2026-10-11）──
