@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>🐲 龙虎榜 · 涨停板晋级看板</title>
+<link rel="stylesheet" href="/lhb.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <a class="back" href="/" title="返回产业链每日监控看板">← 看板</a>
+    <h1>🐲 龙虎榜 · 涨停板</h1>
+    <span class="badge" id="dayBadge">数据日 —</span>
+    <span class="badge src" id="srcBadge" title="取数源">—</span>
+  </div>
+  <div class="kpis" id="kpis">
+    <div class="kpi"><b id="kZt">—</b><span>涨停家数</span></div>
+    <div class="kpi"><b id="kZb">—</b><span>炸板家数</span></div>
+    <div class="kpi"><b id="kSeal">—</b><span>封板率</span></div>
+    <div class="kpi"><b id="kProm">—</b><span>昨日晋级率</span></div>
+    <div class="kpi"><b id="kMax">—</b><span>最高连板</span></div>
+    <div class="kpi"><b id="kLhb">—</b><span>龙虎榜</span></div>
+  </div>
+  <div class="tools">
+    <input id="q" type="search" placeholder="搜索 代码 / 名称 / 行业 / 产业链…" autocomplete="off">
+    <button id="onlyProm" class="chip" type="button" title="只留下昨日涨停、今天晋级（N板→N+1板）的票">仅看晋级</button>
+    <button id="onlyHigh" class="chip" type="button" title="只看 2 板及以上">2 板以上</button>
+    <button id="modeChain" class="chip on" type="button" title="概念聚合口径：按本仓产业链">按产业链</button>
+    <button id="modeInd" class="chip" type="button" title="概念聚合口径：按东财行业">按行业</button>
+    <button id="btnRefresh" class="btn" type="button">↻ 刷新</button>
+    <button id="btnTheme" class="btn" type="button" title="切换浅色/深色">☀️</button>
+    <span class="sub" id="asOf">加载中…</span>
+  </div>
+  <div class="err" id="errBox" hidden></div>
+</header>
+
+<main>
+  <section class="panel">
+    <div class="phead"><h2>🪜 连板梯队</h2><span class="sub" id="ladderNote"></span></div>
+    <div id="ladder" class="ladder"><div class="empty">加载中…</div></div>
+  </section>
+
+  <div class="grid2">
+    <section class="panel">
+      <div class="phead"><h2>📈 晋级漏斗</h2><span class="sub">昨日第 N 板 → 今日第 N+1 板</span></div>
+      <div id="promBox" class="prombox"><div class="empty">加载中…</div></div>
+    </section>
+    <section class="panel">
+      <div class="phead"><h2>🧭 晋级概念</h2><span class="sub" id="conceptNote">按今日涨停家数排序</span></div>
+      <div id="conceptBox" class="conceptbox"><div class="empty">加载中…</div></div>
+    </section>
+  </div>
+
+  <section class="panel">
+    <div class="phead"><h2>🔥 涨停池</h2><span class="sub" id="ztNote"></span></div>
+    <div class="tblwrap"><table id="ztTbl"><thead></thead><tbody></tbody></table></div>
+  </section>
+
+  <section class="panel">
+    <div class="phead"><h2>💥 炸板池</h2><span class="sub" id="zbNote">封板率 = 涨停 ÷（涨停 + 炸板）</span></div>
+    <div class="tblwrap"><table id="zbTbl"><thead></thead><tbody></tbody></table></div>
+  </section>
+
+  <section class="panel">
+    <div class="phead"><h2>🐲 龙虎榜</h2><span class="sub" id="lhbNote"></span></div>
+    <div class="tblwrap"><table id="lhbTbl"><thead></thead><tbody></tbody></table></div>
+  </section>
+
+  <section class="panel">
+    <div class="phead"><h2>🕘 近 5 日情绪</h2><span class="sub">晋级率与封板率是「昨日基数」口径，缺一天就留空</span></div>
+    <div class="tblwrap"><table id="seriesTbl"><thead></thead><tbody></tbody></table></div>
+  </section>
+</main>
+
+<footer class="foot">
+  <span>数据：东方财富 · 涨停池 / 炸板池 / 龙虎榜（60 秒缓存）。涨停池与炸板池为**盘中实时**；龙虎榜**收盘后 18:00 左右发布**，盘中显示的是最近一个已发布交易日（页面会点名）。</span>
+  <span>口径：晋级 = 昨日第 N 板今天走到 N+1 板（断板后重新涨停不算晋级）；封板率 = 涨停 ÷（涨停 + 炸板）。</span>
+</footer>
+
+<script src="/presets.js"></script>
+<script src="/lhb_app.js"></script>
+</body>
+</html>

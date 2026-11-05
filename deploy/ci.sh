@@ -161,6 +161,7 @@ run "待人工清单形态"  node test/test_loop_manual_cli.js
   run "拆分接线套件"    node test/test_picks_split.js
 run "回填行重跑守卫"  node test/test_picks_bfguard.js
   run "股票池不变量"    node test/test_presets_integrity.js
+  run "龙虎榜看板"      node test/test_lhb.js
   run "美股/分层/量比"  node test/test_us_data.js
   run "读上一份快照"    node test/test_snapshot_prev_read.js
   run "读上一份数据"    node test/test_prev_data_read.js

@@ -43,6 +43,13 @@ const CF = require("../src/shared/cli_flags.js");
 const _g = CF.apply(args, ["--apply", "--json", "--day", "--keep-tmp", "--debug-guard"],
   "用法：node tools/pool_monitor.js [--apply] [--json] [--day=YYYYMMDD]");
 if (_g.exit !== null) process.exit(_g.exit);
+/* ★ 2026-11-06 停用：用户点名删除 `monitor` 链（内容搬到独立页面 `/lhb`，取数在 `src/fetch/lhb_live.js`）。
+ *   保留 `--help`（闸门判据要它），但**任何写盘路径都不再走** —— 否则跑一次就把已删的链原样塞回 `presets.js`。 */
+if (args.indexOf("--help") < 0 && args.indexOf("-h") < 0) {
+  console.error("⚠ 本工具已停用（2026-11-06）：`monitor` 链已删除，龙虎榜/涨停板改由独立页面 /lhb 提供" +
+    "（GET /api/lhb，60s 缓存；取数与晋级率聚合在 src/fetch/lhb_live.js）。本工具不再写 data/presets.js。");
+  process.exit(2);
+}
 const opt = (n, d) => { const a = args.find(x => x.indexOf("--" + n + "=") === 0); return a ? a.slice(n.length + 3) : d; };
 const APPLY = args.indexOf("--apply") >= 0, JSONOUT = args.indexOf("--json") >= 0;
 

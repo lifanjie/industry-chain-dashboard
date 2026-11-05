@@ -84,6 +84,9 @@ const BACKEND = [
    * 盘中口径标记（短线/中线/左侧/右侧四块名单在**八槽**各重算一次，另写 intraday_marks.json；
    *   窗口判据在 intraday_schedule.js，本模块只编排 —— 它自己贴长度棘轮的说法是「不碰收盘链的两份产物」）。 */
   "src/server/intraday_marks.js",
+  /* ★ 2026-11-06：龙虎榜/涨停板晋级看板的取数（src/fetch/lhb_live.js，60s 缓存 + 晋级率聚合）与
+   *   `/api/lhb` 路由（src/server/lhb_api.js）。页面是 public/lhb.html（FRONTEND 三件套之一）。 */
+  "src/fetch/lhb_live.js", "src/server/lhb_api.js",
   /* ★ 2026-10-06：「现在该不该做一次盘中标记」的**唯一实现**（纯判定，不 require 任何东西 ⇒ 不成环），
    * 八槽表 + 防假新鲜判据；与 snapshot_schedule.js 同一种东西。 */
   "src/server/intraday_schedule.js",
@@ -343,12 +346,12 @@ const BACKEND = [
 ];
 /* ② 前端页面与壳 */
 const FRONTEND = [
-  "public/storage_dashboard.html", "public/mobile.html", "public/auth.html",
+  "public/storage_dashboard.html", "public/mobile.html", "public/auth.html", "public/lhb.html",
   "public/manifest.webmanifest", "public/sw.js",
   /* P2 前端拆分：页面 <style> 外链成的样式表（URL 扁平：/dashboard.css 等，磁盘在 public/css/） */
-  "public/css/dashboard.css", "public/css/mobile.css", "public/css/auth.css",
+  "public/css/dashboard.css", "public/css/mobile.css", "public/css/auth.css", "public/css/lhb.css",
   /* C 阶段拆出的前端脚本（顺序与 HTML 里的 <script src> 一致） */
-  "public/js/ui_core.js", "public/js/news_feed_view.js", "public/js/news_filter_view.js", "public/js/sectors_view.js", "public/js/picks_side_view.js", "public/js/picks_intra_view.js", "public/js/auth_app.js", "public/js/mobile_app.js", "public/js/mobile_boot.js", "public/js/dashboard_app.js", "public/js/push_view.js", "public/js/dashboard_boot.js", "public/js/event_delegate.js", "public/js/pw_policy.js", "public/js/sort_registry.js", "public/js/market_data.js", "public/js/quote_source.js", "public/js/chart_view.js", "public/js/positions.js", "public/js/signals_view.js", "public/js/render_table.js",
+  "public/js/ui_core.js", "public/js/news_feed_view.js", "public/js/news_filter_view.js", "public/js/sectors_view.js", "public/js/picks_side_view.js", "public/js/picks_intra_view.js", "public/js/auth_app.js", "public/js/mobile_app.js", "public/js/mobile_boot.js", "public/js/dashboard_app.js", "public/js/push_view.js", "public/js/dashboard_boot.js", "public/js/event_delegate.js", "public/js/pw_policy.js", "public/js/sort_registry.js", "public/js/market_data.js", "public/js/quote_source.js", "public/js/chart_view.js", "public/js/positions.js", "public/js/signals_view.js", "public/js/render_table.js", "public/js/lhb_app.js",
   /* 期货看板渲染（自包含：自带挂载/弹窗/刷新） */
   "public/js/futures_view.js",
   /* 选股连榜面板渲染（同上；并给主表名称列提供连榜徽章） */

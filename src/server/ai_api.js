@@ -507,7 +507,11 @@ function addNews(dir, items, meta) {
     };
     cur.items.push(ni); seen[key(x)] = ni; added++;
   });
-  const payload = { version: 1, updatedAt: new Date().toISOString(), count: cur.items.length, items: cur.items.slice(-2000) };
+  /* ★ 2026-11-06 修：`count` 旧实现取的是**截断前**的 `cur.items.length` —— 文件满 2000 条时再新增一条，
+   *   返回 `total=2001` 而盘上只有 2000（API 在"总数"上说谎，upsert 的 total 断言也因此红）。
+   *   现在先截断再取长度：**返回值与落盘内容一致**。 */
+  const kept = cur.items.slice(-2000);
+  const payload = { version: 1, updatedAt: new Date().toISOString(), count: kept.length, items: kept };
   fs.writeFileSync(newsOverlayPath(dir), JSON.stringify(payload, null, 1));
   return { ok: true, added: added, skipped: skipped, updated: updated, total: payload.count, file: NEWS_NAME,
     warning: "消息面**不进记分卡**：它没进过本项目的回测，属 E0。不要用它改 picks 的名次。" };

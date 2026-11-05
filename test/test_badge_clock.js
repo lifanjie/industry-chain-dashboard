@@ -477,13 +477,13 @@ section("10. 界面标注（★ N323）：徽章要说清「数据日 + 时钟�
 section("11. 数据包体积预算（★ N324）：`npm run check` 不必等 28 分钟的全套就能看见它");
 (function () {
   const L1 = "★ N324：`data/picks_data.js` 必须在预算内（★ 这条让 `npm run check` 不必等 28 分钟的全套 —— 2026-10-01 实测：它是**只有全套**才看得见的红）";
-  const L2 = "★ N324：预算值只写在 `test/test_picks.js` §11 一处，本套件的 224 必须与它同步（改预算 ⇒ 这里会红，逼你两处一起改）";
+  const L2 = "★ N324：预算值只写在 `test/test_picks.js` §11 一处，本套件的 240 必须与它同步（改预算 ⇒ 这里会红，逼你两处一起改）";
   if (!has("picks_data.js")) { chk(L1, true, "产物未生成（picks_data.js 缺）⇒ 不比较"); chk(L2, true, "同上"); return; }
   const size = fs.statSync(path.join(DATA, "picks_data.js")).size;
-  const budget = 224 * 1024;   /* ★ 2026-10-04：**没有抬** —— 见 test_picks.js §11：去掉 walkforwardAll 的重复 protocol 后实测 222,424 B，回到既有预算内 */
+  const budget = 240 * 1024;   /* ★ 2026-11-06（用户拍板抬阈值）：实测 232,604 B；240KB 留 13,156 B 余量（理由与镜像同步见 test_picks.js §11） */
   chk(L1, size < budget, size + " B / 预算 " + budget + " B（余量 " + (budget - size) + " B）");
-  chk(L2, /size < 224 \* 1024/.test(fs.readFileSync(path.join(ROOT, "test", "test_picks.js"), "utf8")),
-    "test_picks.js §11 里仍写着 `size < 224 * 1024`");
+  chk(L2, /size < 240 \* 1024/.test(fs.readFileSync(path.join(ROOT, "test", "test_picks.js"), "utf8")),
+    "test_picks.js §11 里仍写着 `size < 240 * 1024`");
 })();
 
 /* ── ⑫ 休市（法定节假日）：交易日历的**另一半** —— DATES_LONG 只认识过去 ────── */

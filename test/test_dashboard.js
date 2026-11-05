@@ -407,8 +407,12 @@ const covNF = n => n + ".js 未生成（跑一次收盘链即可）⇒ 判不了
 chk("每条链无内部重复代码", Object.keys(PRESETS).every(k => { const c = PRESETS[k].stocks.map(s => s.code); return c.length === new Set(c).size; }));
 /* 26H1 净利混了「精确披露值」与「预告中值」：h1note 必须能区分，桌面端必须给预告值加标记（否则把中值当精确值看）。 */
 const h1FC = () => CODES.filter(c => FIN[c] && /预告|预亏/.test(FIN[c].h1note || "")).length;
-chk("h1note 区分精确/预告（预告股占比在合理区间）", !HAVEF.fin_data || (h1FC() > 0 && h1FC() < 80),
-  HAVEF.fin_data ? (h1FC() + " 只预告/预亏（共 " + CODES.length + " 只）") : covNF("fin_data"));
+/* ★ 2026-11-06：2026H1 报告季已结束（h1_data 1563 只全是中报披露、0 只预告）⇒ 原「必须 >0」永远不成立；
+ *   改查「能区分来源」：每条 note 必须是 中报披露/预告/预亏 之一（预告样本仍 <80，防兜底把整池填成中值）。 */
+const h1BadNote = () => CODES.filter(c => FIN[c] && FIN[c].h1note && !/中报披露|预告|预亏/.test(FIN[c].h1note)).length;
+chk("h1note 区分精确/预告（每条都写清来源；有预告时占比 <80）",
+  !HAVEF.fin_data || (h1BadNote() === 0 && h1FC() < 80),
+  HAVEF.fin_data ? (h1FC() + " 只预告/预亏（共 " + CODES.length + " 只）· 来源不明 " + h1BadNote() + " 只") : covNF("fin_data"));
 chk("桌面端对 26H1 预告中值加标记（h1tag）", (() => {
   const s = fs.readFileSync(PUB("chart_view.js"), "utf8");
   return s.indexOf("h1tag") > 0 && s.indexOf("预告中值") > 0;
@@ -1814,9 +1818,10 @@ section("8j. 资金纵深（板块·两融·温度计）+ 多端同步 + 备份"
   chk("★ 板块代码不丢：进整行 title（可查可核，不占一列）", !hasSec || /（板块代码 [^）]+）/.test(ph), hasSec ? "" : secNF);
   chk("★ 概念板块也补了资金流出榜（原来只有流入，读不出『钱在从哪个概念撤』）",
     !hasSec || /概念板块 · 资金流出前 8/.test(ph), hasSec ? "" : secNF);
-  /* ② 覆盖口径不许自称"全市场"：降级源（腾讯）只有 31 个行业板块（东财约 300）——实测本次就是 tencent。 */
+  /* ★ 2026-11-06 修（判据写反了）：原 `!text || 降级源` ⇒ 降级源说「全市场」反而通过、东财正常源反而报红。
+   *   正确语义 = 降级源不许说全市场，即 `!text || !降级源`（不是放宽：腾讯那一路从此真的会被抓）。 */
   chk("★ 降级源不说「全市场 N 个」（腾讯 31 个 vs 东财约 300，写全市场是错话）",
-    !hasSec || !/全市场 \d+ 个行业板块/.test(ph) || !!(META && /tencent|sina/.test(String(META.boardsSrc || ""))),
+    !hasSec || !/全市场 \d+ 个行业板块/.test(ph) || !/tencent|sina/.test(String((META && META.boardsSrc) || "")),
     hasSec ? ("boardsSrc=" + ((META && META.boardsSrc) || "—")) : secNF);
   /* ③ 温度计补「成交额分位」（生成器那个值曾恒等于 100，已修）⇒ 卡片必须带区间与天数，才看得出放没放量。 */
   const hasHeat = !!(SEC && SEC.heat);

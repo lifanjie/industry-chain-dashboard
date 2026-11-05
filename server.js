@@ -603,10 +603,10 @@ function gzCachePut(file, size, mtime, enc, buf) {
 /* 静态白名单：**URL 名（扁平）**，不是磁盘路径 —— 磁盘位置由 static_paths.js 决定：
  *   页面/sw/manifest → public/　脚本 → public/js/　**样式 → public/css/**　图标 → public/icons/　生成数据 → 项目根（P4 进 data/）。
  * 这样 URL 空间不变（PWA 壳缓存/书签/nginx 缓存键都不受影响），分层只发生在磁盘上。 */
-const STATIC_ALLOW = new Set([  "storage_dashboard.html", "mobile.html", "auth.html",
-  "dashboard.css", "mobile.css", "auth.css",
+const STATIC_ALLOW = new Set([  "storage_dashboard.html", "mobile.html", "auth.html", "lhb.html",
+  "dashboard.css", "mobile.css", "auth.css", "lhb.css",
   "manifest.webmanifest", "sw.js",
-  "ui_core.js", "news_feed_view.js", "news_filter_view.js", "sectors_view.js", "picks_side_view.js", "picks_intra_view.js", "auth_app.js", "mobile_app.js", "mobile_boot.js", "dashboard_app.js", "push_view.js", "dashboard_boot.js", "event_delegate.js", "pw_policy.js", "sort_registry.js", "market_data.js", "quote_source.js", "cyq_core.js", "cyq_analysis.js", "chart_view.js", "positions.js", "signals_view.js", "render_table.js",
+  "ui_core.js", "news_feed_view.js", "news_filter_view.js", "sectors_view.js", "picks_side_view.js", "picks_intra_view.js", "auth_app.js", "mobile_app.js", "mobile_boot.js", "dashboard_app.js", "push_view.js", "dashboard_boot.js", "event_delegate.js", "pw_policy.js", "sort_registry.js", "market_data.js", "quote_source.js", "cyq_core.js", "cyq_analysis.js", "chart_view.js", "positions.js", "signals_view.js", "render_table.js", "lhb_app.js",
   "presets.js", "fin_data.js", "h1_data.js", "quality.js", "us_data.js",
   "futures_core.js", "futures_data.js", "futures_view.js",
   "picks_view.js", "picks_data.js", "night_data.js",
@@ -718,7 +718,7 @@ function handleRequest(req, res) {
   /* ---------- 鉴权：登录注册路由 + 全局守卫 ---------- */
   if (auth.handle(req, res, u)) return;
   if (AUTH_ON && !auth.isPublic(p)) {
-    const isPage = (p === "/" || p === "/m" || p === "/m/" || /\.html?$/.test(p));
+    const isPage = (p === "/" || p === "/m" || p === "/m/" || p === "/lhb" || p === "/lhb/" || /\.html?$/.test(p));
     const me = auth.requireAuth(req, res, u, isPage);
     if (!me) return;
     req.__user = me;
@@ -803,7 +803,7 @@ function handleRequest(req, res) {
   if (p === "/api/health" && req.method !== "GET") { res.writeHead(405, { "Content-Type": "application/json", "Allow": "GET" }); res.end('{"error":"method not allowed"}'); return; }
   if (p === "/api/side-history" && req.method !== "GET") { res.writeHead(405, { "Content-Type": "application/json", "Allow": "GET" }); res.end('{"error":"method not allowed"}'); return; }
   if (p === "/api/ulist" && req.method !== "GET") { res.writeHead(405, { "Content-Type": "application/json", "Allow": "GET" }); res.end('{"error":"method not allowed"}'); return; }
-  if ((p === "/api/kline" || p === "/api/txmin" || p === "/api/px" || p === "/api/fflow" || p === "/api/sflow" || p === "/api/fx" || p === "/api/futures" || p === "/api/uskline" || p === "/api/alerts") && req.method !== "GET") {
+  if ((p === "/api/kline" || p === "/api/txmin" || p === "/api/px" || p === "/api/fflow" || p === "/api/sflow" || p === "/api/fx" || p === "/api/futures" || p === "/api/uskline" || p === "/api/alerts" || p === "/api/lhb") && req.method !== "GET") {
     res.writeHead(405, { "Content-Type": "application/json", "Allow": "GET" }); res.end('{"error":"method not allowed"}'); return;
   }
   /* /api/ai/* 的只读子路径 + /api/ai/news 的 POST 在下面各自处理（news 是唯一的写入口） */
@@ -1006,6 +1006,7 @@ function handleRequest(req, res) {
     res.end(JSON.stringify(Object.assign({ ok: true }, IM.read(DATA))));
     return;
   }
+  if (p === "/api/lhb") { require("./src/server/lhb_api.js").handle(req, res); return; }   /* 龙虎榜/涨停池/炸板池/晋级率（2026-11-06 新页面） */
 
   /* ---------- /api/ai/*：给 AI 助手的只读数据与公式（实现全在 ai_api.js，单一真相源） ----------
    * 为什么单独做一层：看板的记分卡口径原先只在代码里，AI 只能看到结果；这一层把**公式**与
@@ -1189,6 +1190,7 @@ function handleRequest(req, res) {
   catch (e) { res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" }); res.end("400 bad request"); return; }
   if (fp === "/") fp = "/storage_dashboard.html";
   if (fp === "/m" || fp === "/m/") fp = "/mobile.html";   // 移动端看板
+  if (fp === "/lhb" || fp === "/lhb/") fp = "/lhb.html";   // 龙虎榜 · 涨停板晋级看板（2026-11-06）
   const rel = path.normalize(fp).replace(/^[\\/]+/, "").replace(/\\/g, "/");
   const allowed = STATIC_ALLOW.has(rel) || rel.indexOf("icons/") === 0;
   if (!allowed) {

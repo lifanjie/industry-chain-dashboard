@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-10-18T18:23:37",
-  "reason": "新增 test/test_dsh_env.js（B：headless 凭据注入 src/shared/dsh_env.js，13 项）并登记断言站点基线；AGENTS.md 数字按实测同步（167 模块 / 415 文件·775 处 / 14507 文件）",
+  "updatedAt": "2026-11-05T17:00:42",
+  "reason": "新增 test/test_lhb.js（龙虎榜/涨停板晋级看板守卫）登记进断言站点棘轮；本次只新增覆盖，不删任何既有套件/断言",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -10,7 +10,7 @@
   "shell": {
     "rule": "code-only-v2",
     "cache": "dsh-shell-v150",
-    "digest": "8a2c53fab76e",
+    "digest": "35f8a0614cce",
     "count": 51,
     "unresolved": [
       "m"
@@ -26,8 +26,8 @@
       "us_data.js"
     ],
     "files": {
-      "mobile.html": "193cbfdc81ec",
-      "storage_dashboard.html": "57e38a486b2f",
+      "mobile.html": "dfc16842595d",
+      "storage_dashboard.html": "a49426f9e271",
       "dashboard.css": "051e5da605e7",
       "mobile.css": "aa771f8a5cab",
       "auth.css": "fe9f99f81ffb",
@@ -116,6 +116,7 @@
       "node test/test_prev_data_read.js",
       "node test/test_snapshot_prev_read.js",
       "node test/test_presets_integrity.js",
+      "node test/test_lhb.js",
       "node test/test_us_data.js",
       "node test/test_picks_split.js",
       "node test/test_picks_bfguard.js",
@@ -195,6 +196,7 @@
       "node test/test_prev_data_read.js",
       "node test/test_snapshot_prev_read.js",
       "node test/test_presets_integrity.js",
+      "node test/test_lhb.js",
       "node test/test_us_data.js",
       "node test/test_picks_split.js",
       "node test/test_picks_bfguard.js",
@@ -248,7 +250,7 @@
       "test_boot_timers.js": 31,
       "test_chain_skip.js": 9,
       "test_chip_shape.js": 53,
-      "test_constraints.js": 111,
+      "test_constraints.js": 112,
       "test_coverage_ratio.js": 5,
       "test_cyq.js": 299,
       "test_dashboard.js": 585,
@@ -260,6 +262,7 @@
       "test_flow_health.js": 16,
       "test_freshness_guard.js": 7,
       "test_futures.js": 155,
+      "test_lhb.js": 41,
       "test_local_day.js": 14,
       "test_loop.js": 59,
       "test_loop_agent_cmd.js": 16,

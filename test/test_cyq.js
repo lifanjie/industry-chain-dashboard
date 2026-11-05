@@ -640,8 +640,10 @@ chk("体积可控（cyq_data.js < 420KB，按需加载）", D ? fs.statSync(dp).
       else shapeCnt[pp.shape]++;
       if (!(pp.rawPeaks >= pp.nPeaks) || (pp.peaks || []).length !== pp.nPeaks) badShapeVal.push(c);
       if ((pp.peaks || []).some(q => !(q.i >= 0 && q.i < 50) || !(q.rel > 0))) badShapeVal.push(c);
-      /* ★ 命门：判读出的最高峰必须**就是**直方图的最大桶（含平台取中点），否则形态与柱状图不同源 */
-      if (pp.maxPeak) { if (pp.maxPeak.i !== r.indexOf(99)) maxPkBad.push(c + " " + pp.maxPeak.i + " vs " + r.indexOf(99)); }
+      if (pp.maxPeak) {   /* ★ 命门：最高峰必须是直方图最大桶（平台取中点，见 cyq_core「① 局部极大（含平台）」） */
+        const runs = r.map((v, i) => v === 99 ? i : -1).filter(i => i >= 0).reduce((a, i) => { const l = a[a.length - 1]; if (l && i === l[1] + 1) l[1] = i; else a.push([i, i]); return a; }, []);
+        if (!runs.some(q => q[0] + ((q[1] - q[0]) >> 1) === pp.maxPeak.i)) maxPkBad.push(c + " " + pp.maxPeak.i + " vs 最大桶平台 " + runs.map(q => q[0] + "~" + q[1]).join("/"));
+      }
       /* 次峰有意义门槛：低于主峰 50% 的起伏不许算一个峰 */
       if ((pp.peaks || []).some(q => q.rel < 0.5)) weakPeak.push(c);
       /* 快照包那一侧：shape/dense 必须与本包的判读一致（同一次运行的两个出口） */

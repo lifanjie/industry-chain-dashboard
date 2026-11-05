@@ -227,12 +227,14 @@ console.log("\n===== ⑦ 主力净流入 tooltip 的**第四态**（无数据不
     /不可比/.test(sina) && /东方财富 f62/.test(em), JSON.stringify(em.slice(0, 40)));
 }
 
-console.log("\n===== ⑧ 每日批次链（monitor）的自选要跨天重置 =====");
+console.log("\n===== ⑧ 每日批次链的自选要跨天重置（合成夹具：真来源不再有 builtAt 链）=====");
 {
   /* 真缺陷（2026-10-09）：`monitor`（龙虎榜 · 涨停板）这类链**内容每天全换**，而自选按代码存在
    *   localStorage、只剔"池里没有的" ⇒ 第二天 `watch ∩ 今日内容` 几乎为空、表格只剩交集甚至空白。
    *   修法：链上盖 `builtAt`（当日构建日），**当日沿用自选、跨天重置为当日默认**。
-   * 判据（都用**真 loadWatch 源码**跑）：① 跨天 ⇒ 回到默认数；② 当天 ⇒ 尊重用户自选；③ 普通链不受影响。 */
+   * ★ 2026-11-06：用户点名删除 `monitor`（内容搬到独立的 /lhb 页面，不再走自选）⇒ 真来源里**没有**
+   *   `builtAt` 链了。但 `loadWatch` 的这项能力是**通用**的（未来任何「每日批次链」都要它）⇒ 判据不删，
+   *   改成在测试里**合成**一条 daily 链来跑真 `loadWatch` 源码（仍然零假实现、判据一条不少）。 */
   const dash = fs.readFileSync(path.join(ROOT, "public", "js", "dashboard_app.js"), "utf8");
   const lm = /function loadWatch\(\)\{[\s\S]*?\n\}/.exec(dash);
   chk("★ 能**从真源码里**抽到 `loadWatch`（抽不到 ⇒ 下面三条就是空转）",
@@ -240,20 +242,23 @@ console.log("\n===== ⑧ 每日批次链（monitor）的自选要跨天重置 ==
   const sb = {}; require("vm").createContext(sb);
   require("vm").runInContext(fs.readFileSync(path.join(ROOT, "data", "presets.js"), "utf8") + "; this.P = PRESETS;", sb);
   const PP = sb.P, today = (() => { const d = new Date(); return d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0"); })();
-  const monN = PP.monitor.stocks.length;
+  const srcKey = Object.keys(PP).filter(k => (PP[k].stocks || []).length >= 12)[0] || Object.keys(PP)[0];
+  const KEY = "__daily_fixture";   /* 合成一条「内容每天全换」的链：借用现有链形状 + 独立 key（不污染真池） */
+  PP[KEY] = { label: "每日批次链（测试夹具）", segOrder: PP[srcKey].segOrder.slice(), stocks: PP[srcKey].stocks.slice(0, 12) };
+  const dailyN = PP[KEY].stocks.length;
   const run = (builtAt, sel) => {
-    PP.monitor.builtAt = builtAt;
-    const store = { "dsh_watch_monitor": JSON.stringify(sel) };
-    const b = { PRESETS: PP, state: { preset: "monitor" }, curPreset: () => PP.monitor,
+    PP[KEY].builtAt = builtAt;
+    const store = {}; store["dsh_watch_" + KEY] = JSON.stringify(sel);
+    const b = { PRESETS: PP, state: { preset: KEY }, curPreset: () => PP[KEY],
       LS: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; } } };
     require("vm").createContext(b);
     require("vm").runInContext(lm[0] + "; this.__w = loadWatch;", b);
     return b.__w();
   };
-  const stale = run("20261008", PP.monitor.stocks.slice(0, 5).map(s => s.code));   /* 跨天 */
-  const fresh = run(today, PP.monitor.stocks.slice(0, 9).map(s => s.code));        /* 当天 */
-  chk("★ 链是**昨天**构建的 ⇒ 自选重置为当日默认 " + monN + " 只（旧实现只剩交集、甚至空白）",
-    stale.length === monN, "实得 " + stale.length + " 只");
+  const stale = run("20261008", PP[KEY].stocks.slice(0, 5).map(s => s.code));   /* 跨天 */
+  const fresh = run(today, PP[KEY].stocks.slice(0, 9).map(s => s.code));        /* 当天 */
+  chk("★ 链是**昨天**构建的 ⇒ 自选重置为当日默认 " + dailyN + " 只（旧实现只剩交集、甚至空白）",
+    stale.length === dailyN, "实得 " + stale.length + " 只");
   chk("★ 反向：链是**今天**构建的 ⇒ 尊重用户自选 9 只（不许天天覆盖用户的选择）",
     fresh.length === 9, "实得 " + fresh.length + " 只");
 }

@@ -219,7 +219,9 @@ section("6. 全池紧凑表（AI 自己筛选排序用）");
     return rows.every(r => r.overheated === null || r.overheated === (r.wPct != null && !r.lowTurn && r.wPct >= w)) &&
       rows.some(r => r.overheated === true);
   })(), BP_NF), BP_NF);
-  chk("体积可控（< 800KB，含列定义）", g(Buffer.byteLength(JSON.stringify(bp)) < 800 * 1024, BP_NF),
+  /* ★ 2026-11-06（用户拍板抬阈值）：池固定 1544 只、实测 **910 KB**（原 800KB 是池更小时定的）。
+   *   新上限 **1024KB**：比实测高 12.5%，仍能抓住"载荷翻倍"这类真退化；只抬这一条、不动列定义。 */
+  chk("体积可控（< 1024KB，含列定义）", g(Buffer.byteLength(JSON.stringify(bp)) < 1024 * 1024, BP_NF),
     BP_OK ? (Math.round(Buffer.byteLength(JSON.stringify(bp)) / 1024) + " KB") : BP_NF);
 }
 

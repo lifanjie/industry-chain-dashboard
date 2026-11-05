@@ -387,7 +387,10 @@ section("2. 清理器：停车区**默认不删**、显式点名也只删「git 
   const md1 = "# 旧\n\n## 甲、旧节（2025-02-10）\n" + Array.from({ length: 30 }, (_, k) => "行 " + k).join("\n") + "\n";
   fs.writeFileSync(path.join(park, "2025-Q1.md"), md1);
   fs.writeFileSync(path.join(park, "2025-Q2.md.gz"), zlib.gzipSync(Buffer.from("# 旧 2\n\n## 乙、旧节（2025-05-10）\n内容\n")));
-  fs.writeFileSync(path.join(park, "2026-Q3.md"), "# 当季\n\n## 丙、当季（2026-09-10）\n当季不该被删\n");   /* 未结束 ⇒ 永不删 */
+  /* ★ 2026-11-06：原写死 `2026-Q3` 当「当季」—— 过了 10-01 它就变成**已结束**的季度、会被 `--force` 删掉
+   *   ⇒ 跨季度必红的时间炸弹。改成按本机日期算当前季度（当季按定义「未结束」⇒ 永不删）。 */
+  const curQ = (() => { const d = new Date(); return d.getFullYear() + "-Q" + (Math.floor(d.getMonth() / 3) + 1); })();
+  fs.writeFileSync(path.join(park, curQ + ".md"), "# 当季\n\n## 丙、当季（2026-09-10）\n当季不该被删\n");   /* 未结束 ⇒ 永不删 */
   /* 两类"报告要区分开"的东西：判据**永远碰不到**的目录 / 判据匹配到但**还没到期**的文件 */
   fs.mkdirSync(path.join(tmp, "backups", "dump"), { recursive: true });
   fs.writeFileSync(path.join(tmp, "backups", "dump", "big.bin"), Buffer.alloc(4096, 7));
@@ -398,12 +401,12 @@ section("2. 清理器：停车区**默认不删**、显式点名也只删「git 
     /* ---- ① 不在 git 仓库里：怎么点都不许删，要 --force ---- */
     const out1 = runClean(["--apply", "--only=park", "--days=30"]);   /* 最危险的一条：APPLY + 点名 park */
     chk("★ 9 没有 git 佐证时，`--apply --only=park` 后停车区**一个都没少**",
-      parkNow() === "2025-Q1.md,2025-Q2.md.gz,2026-Q3.md", parkNow());
+      parkNow() === "2025-Q1.md,2025-Q2.md.gz," + curQ + ".md", parkNow());
     chk("★ 9 并且明说「git 里取不回来 ⇒ 本次不删、要 --force」（不让人以为清过了）",
       /取不回来/.test(out1) && /--force/.test(out1) && /本次\*\*不删\*\*|不删/.test(out1));
     chk("★ 9 未压缩的 .md 内容也没被动", fs.readFileSync(path.join(park, "2025-Q1.md"), "utf8") === md1);
     const out2 = runClean(["--apply"]);                       /* 全量 apply：停车区同样必须原地不动 */
-    chk("★ 9 默认全量 `--apply` 也不动停车区（park 不进默认计划）", parkNow() === "2025-Q1.md,2025-Q2.md.gz,2026-Q3.md");
+    chk("★ 9 默认全量 `--apply` 也不动停车区（park 不进默认计划）", parkNow() === "2025-Q1.md,2025-Q2.md.gz," + curQ + ".md");
     chk("★ 9 报告点出停车区体量与「压缩后实测」预估（数字来自归档器的 --list-park）",
       /停车区 backups\/roadmap-archive\//.test(out2) && /压缩后实测/.test(out2),
       (out2.split("\n").filter(l => /停车区 backups/.test(l))[0] || "").trim().slice(0, 120));
@@ -412,8 +415,8 @@ section("2. 清理器：停车区**默认不删**、显式点名也只删「git 
     chk("★ 9 没到期的匹配文件**没被 --apply 删掉**（年龄判据真的生效）",
       fs.existsSync(path.join(tmp, "backups", "fresh.pre400")) && fs.existsSync(path.join(tmp, "backups", "dump", "big.bin")));
     const out3 = runClean(["--apply", "--only=park", "--days=30", "--force"]);
-    chk("★ 9 `--force` 才删 —— 删掉**两个已结束**的季度，当季 `2026-Q3`（未结束）仍在",
-      parkNow() === "2026-Q3.md" && /已删除 2 个（其中停车区 2 个）/.test(out3), parkNow());
+    chk("★ 9 `--force` 才删 —— 删掉**两个已结束**的季度，当季 `" + curQ + "`（未结束）仍在",
+      parkNow() === curQ + ".md" && /已删除 2 个（其中停车区 2 个）/.test(out3), parkNow());
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 
   /* ---- ② 真 git 仓库：已提交的季度可安全删；**提交后又改过**的不许删（比的是内容不是路径） ---- */
