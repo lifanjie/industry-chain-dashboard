@@ -1388,3 +1388,14 @@ heat 下架后 `backtest_core.js` 残留 `heatPit`（meta 字段）/ `PIT`（cha
 **实测**：`/api/us` **148/148** 有报价（0 missing，Tencent 全覆盖；EM 兜底逻辑仍有固定向量测试）；suspect **1**（usSLDP，页面排除组均值）；4 指数 / 10 组 / 132 条映射；桌面 1600px 页面高 2116、手机 390px 横向溢出 **0**、控制台 error **0**。
 **判据**：`node test/test_lhb.js` **131 项**（含 `/us` 静态、报价解析、payload 148/10/132）· `node test/test_dashboard.js` · `node test/test_us_data.js` · `npm run check` **exit 0** · `node tools/pack_deploy.js --check` ✓ · 页面 probe ✓。
 **还剩**：① 上线后要确认腾讯字段布局（suspect 捕获会报；不静默补 0）；② 组均值当前用市值加权，无市值退等权（页面已标）；③ 页面是展示/联动，不做预测/交易建议；④ `us_link.js` 的深链只处理 `preset/q`，不改变主看板其它查询参数。
+
+---
+## §六百七十九 顶部项目 tab：产业链看板 / 隔夜美股 / 龙虎榜（2026-11-07）
+**用户要求**：顶部加 tab 选择项目；独立页改名「隔夜美股」；龙虎榜也入 tab。
+**实施**：
+- 新 `public/css/tabs.css`（`.siteTabs/.siteTab`，active 橙线；三页共用，移动端可横向滚动）。
+- `storage_dashboard.html` / `us.html` / `lhb.html` 顶部各加三项 tab：`产业链看板` / `隔夜美股` / `龙虎榜`，各自 active；去掉 us/lhb 页原来的「← 主看板」返回链接（tab 已承担导航）。
+- 主看板 strip 的「独立页 →」改名 **「隔夜美股 →」**；tooltip 同步。
+- 登记：`STATIC_ALLOW` / `pack_deploy FRONTEND` / `sw.js SHELL`，CACHE **v152**。
+**判据**：`node test/test_lhb.js` **132 项**（⑲ 三页 tab + active + 三处登记）· 主看板/龙虎榜 `page_probe` ✓（控制台 0、无横向溢出）· `/us` probe ✓（4 sparkline、手机 390 溢出 0）· `npm run check` **exit 0** · `node tools/pack_deploy.js --check` ✓。
+**还剩**：① 移动端页面保留自己的「A股/美股雷达/期货/选股」tab，未强行叠加项目 tab（避免两排 tab 争空间）；② tab 是静态链接，不做前端路由/无刷新切换。

@@ -6,10 +6,16 @@
 <meta name="color-scheme" content="dark">
 <title>🇺🇸 隔夜美股 · 产业链看板</title>
 <link rel="stylesheet" href="/us.css">
+<link rel="stylesheet" href="/tabs.css">
 </head>
 <body>
+<nav class="siteTabs" aria-label="项目切换">
+  <a class="siteTab" href="/storage_dashboard.html">产业链看板</a>
+  <a class="siteTab active" href="/us" aria-current="page">隔夜美股</a>
+  <a class="siteTab" href="/lhb">龙虎榜</a>
+</nav>
 <header class="uh">
-  <div class="uh-l"><a class="back" href="/storage_dashboard.html">← 主看板</a><h1>🇺🇸 隔夜美股</h1>
+  <div class="uh-l"><h1>🇺🇸 隔夜美股</h1>
     <span id="usSession" class="chip">时段…</span><span id="usAsOf" class="sub">加载中…</span></div>
   <div class="uh-r"><input id="usQ" type="search" placeholder="搜索名称 / 代码 / 标签…" autocomplete="off">
     <button id="usRefresh" class="btn" type="button">↻ 刷新</button></div>

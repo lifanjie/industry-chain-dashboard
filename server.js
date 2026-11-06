@@ -604,7 +604,7 @@ function gzCachePut(file, size, mtime, enc, buf) {
  *   页面/sw/manifest → public/　脚本 → public/js/　**样式 → public/css/**　图标 → public/icons/　生成数据 → 项目根（P4 进 data/）。
  * 这样 URL 空间不变（PWA 壳缓存/书签/nginx 缓存键都不受影响），分层只发生在磁盘上。 */
 const STATIC_ALLOW = new Set([  "storage_dashboard.html", "mobile.html", "auth.html", "lhb.html", "us.html",
-  "dashboard.css", "mobile.css", "auth.css", "lhb.css", "us.css",
+  "dashboard.css", "mobile.css", "auth.css", "lhb.css", "us.css", "tabs.css",
   "manifest.webmanifest", "sw.js",
   "ui_core.js", "news_feed_view.js", "news_filter_view.js", "sectors_view.js", "picks_side_view.js", "picks_intra_view.js", "auth_app.js", "mobile_app.js", "mobile_boot.js", "dashboard_app.js", "push_view.js", "dashboard_boot.js", "event_delegate.js", "pw_policy.js", "sort_registry.js", "market_data.js", "quote_source.js", "cyq_core.js", "cyq_analysis.js", "chart_view.js", "positions.js", "signals_view.js", "render_table.js", "lhb_app.js",
   "presets.js", "fin_data.js", "h1_data.js", "quality.js", "us_data.js", "us_app.js", "us_link.js",

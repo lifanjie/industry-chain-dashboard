@@ -627,6 +627,16 @@ chk("⑱ /api/us payload：148 只 / 10 组 / links 132；缺失不补 0；4 个
   usP.ok && usP.counts.defaults === 148 && usP.counts.groups === 10 && usP.counts.links === 132 &&
   usP.quality.ok === 3 && usP.quality.missing === 145 && usP.indices.n === 4 && usP.session.status === "regular",
   JSON.stringify({ q: usP.quality.ok + "/" + usP.quality.n, idx: usP.indices.n, s: usP.session.status }));
+const tabsCss = read("public/css/tabs.css");
+chk("⑲ 顶部项目 tabs：三页都有 产业链看板 / 隔夜美股 / 龙虎榜，active 各对，tabs.css 已登记",
+  tabsCss.indexOf(".siteTabs") >= 0 &&
+  read("public/storage_dashboard.html").indexOf('siteTab active" href="/storage_dashboard.html"') >= 0 &&
+  read("public/us.html").indexOf('siteTab active" href="/us"') >= 0 &&
+  read("public/lhb.html").indexOf('siteTab active" href="/lhb"') >= 0 &&
+  [read("public/storage_dashboard.html"), read("public/us.html"), read("public/lhb.html")].every(h =>
+    h.indexOf("产业链看板") >= 0 && h.indexOf("隔夜美股") >= 0 && h.indexOf("龙虎榜") >= 0) &&
+  read("server.js").indexOf('"tabs.css"') >= 0 && read("tools/pack_deploy.js").indexOf('"public/css/tabs.css"') >= 0 &&
+  read("public/sw.js").indexOf('"./tabs.css"') >= 0);
 
 console.log("\n" + (fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 通过 " + pass + " 项（全部通过）"));
 process.exit(fail ? 1 : 0);

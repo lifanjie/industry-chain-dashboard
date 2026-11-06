@@ -73,7 +73,7 @@ function renderUS() {
   const base = '<span class="uslabel">🇺🇸 隔夜美股</span>' +
     '<button class="usedit" data-act="@open" data-arg="[&quot;usEditMask&quot;,&quot;renderUSWatchModal&quot;]" title="编辑观察标的">✎</button>' +
     '<button class="usedit" data-act="@open" data-arg="[&quot;usAlertMask&quot;,&quot;renderUSAlertModal&quot;]" title="联动预警设置">⚙</button>' +
-    '<a class="usopen" href="/us.html" title="打开隔夜美股独立页">独立页 →</a>' +
+    '<a class="usopen" href="/us.html" title="打开隔夜美股页面">隔夜美股 →</a>' +
     (stripHtml || '<span class="usitem"><span class="n">—</span></span>') +
     (usTime ? `<span class="ustime">更新 ${usTime.slice(5, 10)} ${usTime.slice(-8, -3)}</span>` : "");
   if (strip) strip.innerHTML = base + usFx;
