@@ -263,15 +263,18 @@ function flagsOf(r) {
   if (sr != null && sr < 0.01) f.push("封单弱");
   return f;
 }
-function leaderRow(r, role, tag, baseFn, lhbMap) {
+function leaderRow(r, role, tag, baseFn, lhbMap, probTable) {
   const base = baseFn ? baseFn(r) : baseRateFor(r, r.__cells || []);
   const l = lhbMap && lhbMap[r.code] ? lhbMap[r.code] : null;
+  const pk = streakBucket(r.streak) + "|" + (oneWord(r) ? "Y" : "N");
+  const pc = (probTable || []).find(x => x.key === pk) || null;
   return { code: r.code, name: r.name, role: role, concept: tag || null,
     streak: r.streak, firstSeal: r.firstSeal, sealRatio: sealRatioOf(r), openNum: r.openNum,
     turnover: r.turnover, type: r.type, days: r.days, boards: r.boards, reason: r.reason,
     base: base ? { n: base.n, hit: base.hit, rate: base.rate, ci: base.ci, bucket: base.bucket, fallback: base.fallback || null } : null,
     lhb: l ? { net: l.net == null ? null : l.net, orgNet: l.orgNet == null ? null : l.orgNet, orgSeats: l.orgSeats == null ? null : l.orgSeats } : null,
     lhbScore: l ? ((l.orgNet > 0 ? 2 : 0) + (l.net > 0 ? 1 : 0)) : null,
+    prob: pc ? { p: pc.p, n: pc.n, ci: pc.ci, key: pc.key } : null,
     flags: flagsOf(r) };
 }
 /**
@@ -290,6 +293,7 @@ function attach(payload, stats) {
     if (x && x.code) lhbMap[x.code] = { net: x.net, orgNet: x.orgNet, orgSeats: x.orgSeats };
   });
   const byStreak = (stats.baseRates && stats.baseRates.byStreak) || [];
+  const probTable = (stats.probEval && stats.probEval.table) || [];
   function baseFor(r) {
     const exact = baseRateFor(r, cells);
     if (exact) return exact;
@@ -307,7 +311,7 @@ function attach(payload, stats) {
       if (role === "concept" && tag) hit.concept = tag;
       return;
     }
-    const row = leaderRow(r, role, tag || r.primaryTag || null, baseFor, lhbMap);
+    const row = leaderRow(r, role, tag || r.primaryTag || null, baseFor, lhbMap, probTable);
     row.roles = [role];
     byCode[r.code] = row; out.push(row);
   };
@@ -368,7 +372,10 @@ function attach(payload, stats) {
           oneWordRate: m.desc && m.desc.leaderOneWordRate,
           buyUplift: m.desc && m.desc.buyUplift };
       })() : null,
-      lhbEval: stats.lhbEval || null
+      lhbEval: stats.lhbEval || null,
+      probEval: stats.probEval ? { status: stats.probEval.status, from: stats.probEval.from, to: stats.probEval.to,
+        n: stats.probEval.n && stats.probEval.n.hold, brier: stats.probEval.brier, baseBrier: stats.probEval.baseBrier,
+        improvement: stats.probEval.improvement, ece: stats.probEval.ece, halves: stats.probEval.halves } : null
     },
     coverage: stats.coverage || null
   };

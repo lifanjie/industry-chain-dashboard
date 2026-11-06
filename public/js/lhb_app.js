@@ -405,9 +405,15 @@
     else out.push("<span class='sub'>净卖/无</span>");
     return out.join("") + "<span class='sub r'>分" + (x.lhbScore == null ? "—" : x.lhbScore) + "</span>";
   }
+  function probCell(x) {
+    if (!x.prob) return "<span class='sub'>—</span>";
+    if (x.prob.n < 20) return "<span class='sub'>样本不足</span>";
+    return "<b class='up'>" + (x.prob.p * 100).toFixed(1) + "%</b><span class='sub r'>n=" + x.prob.n +
+      (x.prob.ci ? " · " + (x.prob.ci[0] * 100).toFixed(0) + "~" + (x.prob.ci[1] * 100).toFixed(0) + "%" : "") + "</span>";
+  }
   function renderLeaders() {
     var tbl = $("leaderTbl"), a = analysis();
-    var head = ["代码", "名称", "题材", "连板", "首封", "封单/流通", "开板", "LHB参考", "历史次日涨停", "风险"];
+    var head = ["代码", "名称", "题材", "连板", "首封", "封单/流通", "开板", "LHB参考", "次日概率", "历史次日涨停", "风险"];
     if (!a) {
       tbl.querySelector("thead").innerHTML = "";
       tbl.querySelector("tbody").innerHTML = "<tr><td class='empty'>历史统计未生成（见上方说明）</td></tr>";
@@ -436,6 +442,7 @@
           "<td>" + (x.sealRatio != null ? (x.sealRatio * 100).toFixed(2) + "%" : "—") + "</td>" +
           "<td>" + (x.openNum != null ? x.openNum : "—") + "</td>" +
           "<td>" + lhbCell(x) + "</td>" +
+          "<td>" + probCell(x) + "</td>" +
           "<td>" + base + "</td>" +
           "<td>" + flags + "</td></tr>";
       }).join("");
@@ -463,7 +470,10 @@
       : (S.ldTab === "concept" ? "题材展示：同题材≥3只涨停（含首板）" : "可买：排除一字板");
     var le = a.eval && a.eval.lhbEval;
     var lhbNote = le ? " · LHB参考：" + ({ passed: "已通过", failed: "未通过", insufficient: "样本不足" }[le.h6] || "未验证") + "（不参与排序）" : "";
-    $("leaderNote").textContent = "共 " + rows.length + " 只 · " + baseNote + mlNote + lhbNote;
+    var pe = a.eval && a.eval.probEval;
+    var probNote = pe ? " · 次日概率：" + ({ passed: "已验证", failed: "未校准", insufficient: "样本不足" }[pe.status] || "未验证") +
+      (pe.status === "passed" ? "（" + pe.n + " 条 · ECE " + (pe.ece * 100).toFixed(1) + "pp · " + String(pe.from).slice(0, 7) + "~" + String(pe.to).slice(0, 7) + "）" : "") : "";
+    $("leaderNote").textContent = "共 " + rows.length + " 只 · " + baseNote + mlNote + lhbNote + probNote;
   }
 
   /* ---------------- 渲染：全部 ---------------- */

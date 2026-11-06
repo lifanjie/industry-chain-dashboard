@@ -27,6 +27,10 @@ function statsOf() {
       if (l && l.schema === 1) s.lhbEval = { h6: l.h6 && l.h6.h6 && l.h6.h6.status, h6b: l.h6 && l.h6.h6b && l.h6.h6b.status,
         h7: l.h7 && l.h7.status, from: l.from, to: l.to };
     } catch (e) { /* 可选研究文件 */ }
+    try {
+      const p = JSON.parse(fs.readFileSync(path.join(DATA, "lhb", "prob_eval.json"), "utf8"));
+      if (p && p.schema === 1) s.probEval = p;
+    } catch (e) { /* 可选研究文件 */ }
   }
   return s;
 }
