@@ -4,37 +4,30 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
-<title>🐲 龙虎榜 · 涨停板晋级看板</title>
+<title>🐲 龙虎榜 · 机构 / 净买 / 上榜明细</title>
 <link rel="stylesheet" href="/lhb.css">
 <link rel="stylesheet" href="/tabs.css">
 </head>
-<body>
+<body data-lhb-page="lhb">
 <nav class="siteTabs" aria-label="项目切换">
   <a class="siteTab" href="/storage_dashboard.html">产业链看板</a>
   <a class="siteTab" href="/us">隔夜美股</a>
   <a class="siteTab active" href="/lhb" aria-current="page">龙虎榜</a>
+  <a class="siteTab" href="/limitup">涨停板</a>
 </nav>
 <header class="top">
   <div class="brand">
-    <h1>🐲 龙虎榜 · 涨停板</h1>
+    <h1>🐲 龙虎榜</h1>
     <span class="badge" id="dayBadge">数据日 —</span>
     <span class="badge src" id="srcBadge" title="取数源">—</span>
   </div>
   <div class="kpis" id="kpis">
-    <div class="kpi"><b id="kZt">—</b><span>涨停家数</span><i class="dl" id="dZt"></i></div>
-    <div class="kpi"><b id="kZb">—</b><span>炸板家数</span><i class="dl" id="dZb"></i></div>
-    <div class="kpi"><b id="kSeal">—</b><span>封板率</span><i class="dl" id="dSeal"></i></div>
-    <div class="kpi"><b id="kProm">—</b><span>昨日晋级率</span><i class="dl" id="dProm"></i></div>
-    <div class="kpi"><b id="kMax">—</b><span>最高连板</span></div>
-    <div class="kpi"><b id="kLhb">—</b><span>龙虎榜</span></div>
+    <div class="kpi"><b id="kLhb">—</b><span>龙虎榜家数</span></div>
+    <div class="kpi"><b id="kZt">—</b><span>涨停家数（背景）</span><i class="dl" id="dZt"></i></div>
   </div>
   <div class="tools">
     <input id="q" type="search" placeholder="搜索 代码 / 名称 / 行业 / 产业链…" autocomplete="off">
-    <button id="onlyProm" class="chip" type="button" title="只留下昨日涨停、今天晋级（N板→N+1板）的票">仅看晋级</button>
-    <button id="onlyHigh" class="chip" type="button" title="只看 2 板及以上">2 板以上</button>
-    <button id="modeChain" class="chip on" type="button" title="概念聚合口径：按本仓产业链">按产业链</button>
-    <button id="modeInd" class="chip" type="button" title="概念聚合口径：按东财行业">按行业</button>
-    <button id="modeReason" class="chip" type="button" title="概念聚合口径：按涨停原因的第一个标签">按涨停原因</button>
+    <button id="onlyOrg" class="chip" type="button" title="只看机构席位净买入（机构净买 &gt; 0）的票">仅机构净买</button>
     <button id="btnRefresh" class="btn" type="button">↻ 刷新</button>
     <button id="btnTheme" class="btn" type="button" title="切换浅色/深色">☀️</button>
     <span class="sub" id="asOf">加载中…</span>
@@ -44,61 +37,20 @@
 
 <main>
   <section class="panel">
-    <div class="phead"><h2>🧭 情绪与推演</h2><span class="sub" id="moodNote"></span></div>
-    <div id="moodBox" class="moodbox"><div class="empty">加载中…</div></div>
-  </section>
-
-  <section class="panel">
-    <div class="phead"><h2>🪜 连板梯队</h2><span class="sub" id="ladderNote"></span></div>
-    <div id="ladder" class="ladder"><div class="empty">加载中…</div></div>
-  </section>
-
-  <div class="grid2">
-    <section class="panel">
-      <div class="phead"><h2>📈 晋级漏斗</h2><span class="sub">昨日第 N 板 → 今日第 N+1 板</span></div>
-      <div id="promBox" class="prombox"><div class="empty">加载中…</div></div>
-    </section>
-    <section class="panel">
-      <div class="phead"><h2>🧭 晋级概念</h2><span class="sub" id="conceptNote">按今日涨停家数排序</span></div>
-      <div id="conceptBox" class="conceptbox"><div class="empty">加载中…</div></div>
-    </section>
-  </div>
-
-  <section class="panel">
-    <div class="phead"><h2>👑 龙头候选</h2><span class="sub" id="leaderNote"></span>
-      <button id="ldMarket" class="chip sm on" type="button" title="全市场连板最高">市场龙头</button>
-      <button id="ldConcept" class="chip sm" type="button" title="按题材（涨停原因第一个标签）分组">题材龙头</button>
-      <button id="ldBuy" class="chip sm" type="button" title="排除一字板后的第一名">可买龙头</button>
-    </div>
-    <div class="tblwrap"><table id="leaderTbl"><thead></thead><tbody></tbody></table></div>
-  </section>
-
-  <section class="panel">
-    <div class="phead"><h2>🔥 涨停池</h2><span class="sub" id="ztNote"></span></div>
-    <div class="tblwrap"><table id="ztTbl"><thead></thead><tbody></tbody></table></div>
-  </section>
-
-  <section class="panel">
-    <div class="phead"><h2>💥 炸板池</h2><span class="sub" id="zbNote">封板率 = 涨停 ÷（涨停 + 炸板）</span></div>
-    <div class="tblwrap"><table id="zbTbl"><thead></thead><tbody></tbody></table></div>
-  </section>
-
-  <section class="panel">
-    <div class="phead"><h2>🐲 龙虎榜</h2><button id="onlyOrg" class="chip sm" type="button" title="只看机构席位净买入（机构净买 > 0）的票">仅机构净买</button><span class="sub" id="lhbNote"></span></div>
+    <div class="phead"><h2>🐲 龙虎榜</h2><span class="sub" id="lhbNote"></span></div>
     <div class="tblwrap"><table id="lhbTbl"><thead></thead><tbody></tbody></table></div>
   </section>
 
   <section class="panel">
-    <div class="phead"><h2>🕘 近 5 日情绪</h2><span class="sub">晋级率与封板率是「昨日基数」口径，缺一天就留空</span></div>
+    <div class="phead"><h2>🌗 近 5 日情绪</h2><span class="sub">龙虎榜家数按榜单日统计；晋级率与封板率是「昨日基数」口径</span></div>
     <div class="tblwrap"><table id="seriesTbl"><thead></thead><tbody></tbody></table></div>
   </section>
 </main>
 
 <footer class="foot">
-  <span>数据：东方财富 · 涨停池 / 炸板池 / 龙虎榜（60 秒缓存）。涨停池与炸板池为**盘中实时**；龙虎榜**收盘后 18:00 左右发布**，未发布时显示最近一个已发布交易日并点名「滞后」。上游偶发空响应会重试一次，仍失败则标「取数失败」——**不会把取不到当成 0 家涨停**。</span>
-  <span>口径：晋级 = 昨日第 N 板今天走到 N+1 板（断板后重新涨停不算晋级）；封板率 = 涨停 ÷（涨停 + 炸板）；新首板 = 今日首板且昨日不在涨停池；断板 = 昨日涨停今日未晋级。</span>
-  <span>涨停原因：同花顺（`data.10jqka.com.cn`，按代码匹配；北交所/匹配不到的留空，表头显示覆盖率，**不编原因**）。涨停池/炸板池/龙虎榜在收盘后落盘 `data/lhb/YYYYMMDD.json`，已冻结的交易日只读存档（同一天不再随上游修订漂移）。</span>
-  <span>交叉标记只在**龙虎榜与涨停池同一天**时出现；榜单滞后时不做交叉标记（不拿昨天的榜单去标今天的涨停）。上游对历史池成员/连板数偶有修订与去重，隔几分钟的读数可能变化（实测同一天 11-05 从 84 只修订到 79 只后又回到 84 只）—— 以页面「更新」时间为准。</span>
+  <span>数据：东方财富 · 龙虎榜（60 秒缓存；收盘后 18:00 左右发布，未发布时显示最近一个已发布交易日并点名「滞后」）。上游偶发空响应会重试一次，仍失败则标「取数失败」——**不会把取不到当成 0 家**。</span>
+  <span>口径：龙虎榜净买含游资/其他席位；**机构净买**单列（`orgNet`），只有它是机构口径，不要把总净买说成游资净买。强度/原因以原文为准，不在本页推断。</span>
+  <span>交叉标记只在**龙虎榜与涨停池同一天**时出现；榜单滞后时不做交叉标记（不拿昨天的榜单去标今天的涨停）。涨停板明细见独立的「涨停板」页。</span>
 </footer>
 
 <script src="/presets.js"></script>

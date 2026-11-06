@@ -1399,3 +1399,17 @@ heat 下架后 `backtest_core.js` 残留 `heatPit`（meta 字段）/ `PIT`（cha
 - 登记：`STATIC_ALLOW` / `pack_deploy FRONTEND` / `sw.js SHELL`，CACHE **v152**。
 **判据**：`node test/test_lhb.js` **132 项**（⑲ 三页 tab + active + 三处登记）· 主看板/龙虎榜 `page_probe` ✓（控制台 0、无横向溢出）· `/us` probe ✓（4 sparkline、手机 390 溢出 0）· `npm run check` **exit 0** · `node tools/pack_deploy.js --check` ✓。
 **还剩**：① 移动端页面保留自己的「A股/美股雷达/期货/选股」tab，未强行叠加项目 tab（避免两排 tab 争空间）；② tab 是静态链接，不做前端路由/无刷新切换。
+
+---
+## §六百八十 龙虎榜 / 涨停板拆成两个独立页面（2026-11-07）
+**用户目标**：现在的 `/lhb` 实际是「龙虎榜 · 涨停板」，拆成 **龙虎榜** 与 **涨停板** 两个页面。
+**方案**：`docs/lhb_split_plan.md` —— 共享 `GET /api/lhb` 与 `public/js/lhb_app.js`，用 `<body data-lhb-page="lhb|limitup">` 只渲染本页挂载点；不复制业务逻辑、不拆端点。
+**实施**：
+- `/lhb`：只留 龙虎榜表（`lhbTbl`，机构净买过滤）+ 近 5 日情绪（`seriesTbl`）；KPI `kLhb` + `kZt`（背景）。
+- `/limitup`：情绪与推演 / 连板梯队 / 晋级漏斗 / 晋级概念 / 龙头候选 / 涨停池 / 炸板池 / 近 5 日情绪。
+- `lhb_app.js`：`renderKpis`/`renderAll`/`bind`/`load` 全部按挂载点守卫；`renderTable(null)` 直接返回；旧单页仍可全渲染（向后兼容）。
+- 路由 `/limitup` → `/limitup.html`；`STATIC_ALLOW` / `pack_deploy FRONTEND` / `sw.js SHELL`（CACHE **v153**）；顶部 tab 变四项（产业链看板 / 隔夜美股 / 龙虎榜 / 涨停板）。
+- 主看板 LHB 按钮标题去掉「· 涨停板」；`page_probe` 支持 `--page=limitup`。
+**实测**：`/lhb` 龙虎榜 **63** 行 / 近 5 日 **5** 行 / `kLhb=63`；`/limitup` 涨停 **32** / 炸板 **14** / 近 5 日 **5** 行 / `kZt=32`；两页控制台 error **0**、无横向溢出。
+**判据**：`node test/test_lhb.js` **134 项**（⑪/⑪b 两页切分、⑫b 登记、⑲ 四页 tab）· `node test/test_dashboard.js` · `page_probe --page=lhb/--page=limitup` ✓ · `npm run check` **exit 0** · `node tools/pack_deploy.js --check` ✓。
+**还剩**：① 两页共用 60s 轮询各自拉一次 `/api/lhb`，暂未做跨页共享缓存；② 移动端仍是原入口，未加「涨停板」独立入口；③ API 未改名（仍叫 `/api/lhb`），避免影响旧链接/脚本。

@@ -11,6 +11,8 @@
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
+  /* 页面模式：/lhb（龙虎榜）与 /limitup（涨停板）共用本脚本，只渲染本页存在的挂载点。 */
+  var PAGE = (document.body && document.body.getAttribute("data-lhb-page")) || "all";
   var LS = (function () { try { return window.localStorage; } catch (e) { return null; } })();
 
   var S = {
@@ -191,6 +193,7 @@
     });
   }
   function renderTable(tbl, kind, rows, emptyText) {
+    if (!tbl) return;
     var cols = COLS[kind], st = S.sort[kind];
     var th = "<tr>" + cols.map(function (c) {
       var ar = c.k === st.k ? (st.d < 0 ? "▼" : "▲") : "";
@@ -496,28 +499,31 @@
   }
   function renderKpis() {
     var d = S.data;
+    function setTxt(id, v) { var el = $(id); if (el) el.textContent = v; }
     if (!d || !d.ok) {
-      ["kZt", "kZb", "kSeal", "kProm", "kMax", "kLhb"].forEach(function (id) { $(id).textContent = "—"; });
+      ["kZt", "kZb", "kSeal", "kProm", "kMax", "kLhb"].forEach(function (id) { setTxt(id, "—"); });
       ["dZt", "dZb", "dSeal", "dProm"].forEach(function (id) { var el = $(id); if (el) { el.textContent = ""; el.className = "dl"; } });
       return;
     }
     var st = d.stats || {}, dl = st.delta || {};
-    $("kZt").textContent = st.ztCount;
-    $("kZb").textContent = st.zbCount;
-    $("kSeal").textContent = st.sealRate == null ? "—" : (st.sealRate * 100).toFixed(1) + "%";
+    setTxt("kZt", st.ztCount);
+    setTxt("kZb", st.zbCount);
+    setTxt("kSeal", st.sealRate == null ? "—" : (st.sealRate * 100).toFixed(1) + "%");
     var pm = st.prom || {};
     /* 「算不了」与「没有晋级」必须分开：前者是昨日池取数失败（null），后者才是 0% */
-    $("kProm").textContent = pm.rate != null ? (pm.rate * 100).toFixed(1) + "%" : (pm.prevMissing ? "缺昨" : "—");
-    $("kProm").title = pm.prevMissing ? "昨日涨停池取数失败 ⇒ 晋级率算不了（不是 0%）" : "昨日第 N 板 → 今日第 N+1 板";
-    $("kMax").textContent = st.maxLbc ? st.maxLbc + "板" : "—";
-    $("kLhb").textContent = d.lhb && d.lhb.count ? d.lhb.count : "—";
+    setTxt("kProm", pm.rate != null ? (pm.rate * 100).toFixed(1) + "%" : (pm.prevMissing ? "缺昨" : "—"));
+    var kp = $("kProm");
+    if (kp) kp.title = pm.prevMissing ? "昨日涨停池取数失败 ⇒ 晋级率算不了（不是 0%）" : "昨日第 N 板 → 今日第 N+1 板";
+    setTxt("kMax", st.maxLbc ? st.maxLbc + "板" : "—");
+    setTxt("kLhb", d.lhb && d.lhb.count ? d.lhb.count : "—");
     setDelta("dZt", dl.zt);
     setDelta("dZb", dl.zb);
     setDelta("dSeal", dl.sealRate, true);
     setDelta("dProm", dl.promRate, true);
-    $("dayBadge").textContent = "数据日 " + dashDay(d.day);
-    $("srcBadge").textContent = d.source || "—";
-    $("srcBadge").title = d.source || "";
+    setTxt("dayBadge", "数据日 " + dashDay(d.day));
+    setTxt("srcBadge", d.source || "—");
+    var sb = $("srcBadge");
+    if (sb) sb.title = d.source || "";
   }
   function renderAll() {
     var d = S.data;
@@ -529,20 +535,24 @@
       renderTable($("zbTbl"), "zb", [], "没有炸板数据");
       renderTable($("lhbTbl"), "lhb", [], "没有龙虎榜数据");
       renderTable($("seriesTbl"), "series", [], "没有历史数据");
-      $("ladder").innerHTML = "<div class='empty'>加载失败或没有数据</div>";
-      $("promBox").innerHTML = "<div class='empty'>没有晋级数据</div>";
-      $("conceptBox").innerHTML = "<div class='empty'>没有涨停数据</div>";
-      renderMood(); renderLeaders();
+      if ($("ladder")) $("ladder").innerHTML = "<div class='empty'>加载失败或没有数据</div>";
+      if ($("promBox")) $("promBox").innerHTML = "<div class='empty'>没有晋级数据</div>";
+      if ($("conceptBox")) $("conceptBox").innerHTML = "<div class='empty'>没有涨停数据</div>";
+      if ($("moodBox")) renderMood();
+      if ($("leaderTbl")) renderLeaders();
       return;
     }
-    /* 先建交叉映射，再渲染三张表（徽章要用它） */
+    /* 先建交叉映射，再渲染表格（徽章要用它） */
     S.cross = crossMaps();
     S.lead = {};
     var an = analysis();
     S.probTable = (an && an.probTable) || [];
     if (an) (an.leaders || []).forEach(function (x) { S.lead[x.code] = x; });
-    renderMood(); renderLeaders();
-    renderLadder(); renderProm(); renderConcept();
+    if ($("moodBox")) renderMood();
+    if ($("leaderTbl")) renderLeaders();
+    if ($("ladder")) renderLadder();
+    if ($("promBox")) renderProm();
+    if ($("conceptBox")) renderConcept();
     var zt = sortRows(ztRows(), S.sort.zt);
     var zb = sortRows(zbRows(), S.sort.zb);
     var lhb = sortRows(lhbRows(), S.sort.lhb);
@@ -559,31 +569,34 @@
     var onLhb = S.cross.sameDay ? zt.filter(function (r) { return S.cross.lhb[r.code]; }).length : null;
     var rs = (d.zt && d.zt.reasons) || null;
     var rsnNote = rs ? (rs.ok ? " · 原因 " + rs.matched + "/" + rs.total : " · 原因取不到") : "";
-    $("ztNote").textContent = "共 " + zt.length + " 只" + (onLhb == null ? "" : " · 其中 " + onLhb + " 只同时上龙虎榜") + rsnNote +
+    if ($("ztNote")) $("ztNote").textContent = "共 " + zt.length + " 只" + (onLhb == null ? "" : " · 其中 " + onLhb + " 只同时上龙虎榜") + rsnNote +
       (S.onlyProm ? " · 仅晋级" : "") + (S.onlyHigh ? " · 2 板以上" : "") + (S.concept ? " · 已按概念筛选" : "") + (S.q ? " · 搜索「" + S.q + "」" : "");
-    $("zbNote").textContent = "共 " + zb.length + " 只 · 封板率 = 涨停 ÷（涨停 + 炸板）";
+    if ($("zbNote")) $("zbNote").textContent = "共 " + zb.length + " 只 · 封板率 = 涨停 ÷（涨停 + 炸板）";
     var lb = d.lhb || {};
-    $("lhbNote").innerHTML = lb.day
+    if ($("lhbNote")) $("lhbNote").innerHTML = lb.day
       ? ("共 " + lb.count + " 只 · 机构数据 " + orgN + "（净买 " + posN + "）" +
         (S.onlyOrg ? " · <b>仅机构净买</b>" : "") +
         " · 榜单日 " + esc(lb.day) +
         (lb.sameDay ? " · 与涨停池同日" : " <span class='tag lag'>滞后：与数据日不同</span> · 不做交叉标记"))
       : "取不到（可能未到发布日）";
-    if (S.concept) $("conceptNote").textContent = "已选中：" + (S.concept.mode === "ind" ? S.concept.key : (S.concept.mode === "reason" ? S.concept.key : (S.concept.mode === "chain" ? (CHAIN.label[S.concept.key] || S.concept.key) : "未归链"))) + "（再点一次取消）";
-    else $("conceptNote").textContent = S.mode === "reason" ? "按涨停原因首标签排序 · 点一行筛选" : "按今日涨停家数排序 · 点一行筛选";
+    if ($("conceptNote")) {
+      if (S.concept) $("conceptNote").textContent = "已选中：" + (S.concept.mode === "ind" ? S.concept.key : (S.concept.mode === "reason" ? S.concept.key : (S.concept.mode === "chain" ? (CHAIN.label[S.concept.key] || S.concept.key) : "未归链"))) + "（再点一次取消）";
+      else $("conceptNote").textContent = S.mode === "reason" ? "按涨停原因首标签排序 · 点一行筛选" : "按今日涨停家数排序 · 点一行筛选";
+    }
   }
 
   /* ---------------- 取数 ---------------- */
   function setErr(msg) {
     var el = $("errBox");
+    if (!el) return;
     if (!msg) { el.hidden = true; el.textContent = ""; return; }
     el.hidden = false; el.textContent = msg;
   }
   function load(force) {
     if (S.loading) return;
     S.loading = true;
-    $("btnRefresh").disabled = true;
-    $("btnRefresh").textContent = "…";
+    var rb = $("btnRefresh");
+    if (rb) { rb.disabled = true; rb.textContent = "…"; }
     fetch("/api/lhb" + (force ? "?t=" + Date.now() : ""), { credentials: "same-origin", cache: "no-store" })
       .then(function (r) { return r.json(); })
       .then(function (j) {
@@ -595,44 +608,62 @@
           S.data = j;
         }
         S.loading = false;
-        $("btnRefresh").disabled = false;
-        $("btnRefresh").textContent = "↻ 刷新";
-        $("asOf").textContent = "更新 " + timeNow() + (j && j.cached ? "（缓存）" : "") + " · 60 秒自动刷新";
+        if (rb) { rb.disabled = false; rb.textContent = "↻ 刷新"; }
+        var ao = $("asOf");
+        if (ao) ao.textContent = "更新 " + timeNow() + (j && j.cached ? "（缓存）" : "") + " · 60 秒自动刷新";
         renderKpis(); renderAll();
       })
       .catch(function (e) {
         setErr("取数失败：" + (e && e.message ? e.message : e) + "（登录过期请回看板重新登录）");
         S.loading = false;
-        $("btnRefresh").disabled = false;
-        $("btnRefresh").textContent = "↻ 刷新";
+        if (rb) { rb.disabled = false; rb.textContent = "↻ 刷新"; }
         renderKpis(); renderAll();
       });
   }
 
   /* ---------------- 交互 ---------------- */
   function bind() {
-    $("q").addEventListener("input", function (e) { S.q = e.target.value.trim(); renderAll(); });
-    $("onlyProm").addEventListener("click", function () { S.onlyProm = !S.onlyProm; this.classList.toggle("on", S.onlyProm); renderAll(); });
-    $("onlyHigh").addEventListener("click", function () { S.onlyHigh = !S.onlyHigh; this.classList.toggle("on", S.onlyHigh); renderAll(); });
-    $("onlyOrg").addEventListener("click", function () { S.onlyOrg = !S.onlyOrg; this.classList.toggle("on", S.onlyOrg); renderAll(); });
-    $("modeChain").addEventListener("click", function () { if (S.mode === "chain") return; S.mode = "chain"; S.concept = null; $("modeChain").classList.add("on"); $("modeInd").classList.remove("on"); renderAll(); });
-    $("modeInd").addEventListener("click", function () { if (S.mode === "ind") return; S.mode = "ind"; S.concept = null; $("modeInd").classList.add("on"); $("modeChain").classList.remove("on"); $("modeReason").classList.remove("on"); renderAll(); });
-    $("modeReason").addEventListener("click", function () { if (S.mode === "reason") return; S.mode = "reason"; S.concept = null; $("modeReason").classList.add("on"); $("modeChain").classList.remove("on"); $("modeInd").classList.remove("on"); renderAll(); });
-    function ldTab(t) { S.ldTab = t; ["ldMarket", "ldConcept", "ldBuy"].forEach(function (id) { $(id).classList.toggle("on", id === ({ market: "ldMarket", concept: "ldConcept", buy: "ldBuy" })[t]); }); renderLeaders(); }
-    $("ldMarket").addEventListener("click", function () { ldTab("market"); });
-    $("ldConcept").addEventListener("click", function () { ldTab("concept"); });
-    $("ldBuy").addEventListener("click", function () { ldTab("buy"); });
-    $("btnRefresh").addEventListener("click", function () { load(true); });
+    ["q"].forEach(function (id) {
+      var el = $(id);
+      if (el) el.addEventListener("input", function (e) { S.q = e.target.value.trim(); renderAll(); });
+    });
+    [["onlyProm", "onlyProm"], ["onlyHigh", "onlyHigh"], ["onlyOrg", "onlyOrg"]].forEach(function (p) {
+      var el = $(p[0]);
+      if (!el) return;
+      el.addEventListener("click", function () { S[p[1]] = !S[p[1]]; this.classList.toggle("on", S[p[1]]); renderAll(); });
+    });
+    ["chain", "ind", "reason"].forEach(function (m) {
+      var el = $("mode" + m.charAt(0).toUpperCase() + m.slice(1));
+      if (!el) return;
+      el.addEventListener("click", function () {
+        if (S.mode === m) return;
+        S.mode = m; S.concept = null;
+        ["modeChain", "modeInd", "modeReason"].forEach(function (id) { var x = $(id); if (x) x.classList.remove("on"); });
+        el.classList.add("on"); renderAll();
+      });
+    });
+    function ldTab(t) {
+      S.ldTab = t;
+      ["ldMarket", "ldConcept", "ldBuy"].forEach(function (id) {
+        var x = $(id); if (x) x.classList.toggle("on", id === ({ market: "ldMarket", concept: "ldConcept", buy: "ldBuy" })[t]);
+      });
+      if ($("leaderTbl")) renderLeaders();
+    }
+    [["ldMarket", "market"], ["ldConcept", "concept"], ["ldBuy", "buy"]].forEach(function (p) {
+      var el = $(p[0]); if (el) el.addEventListener("click", function () { ldTab(p[1]); });
+    });
+    var br = $("btnRefresh"); if (br) br.addEventListener("click", function () { load(true); });
     var theme = (LS && LS.getItem("dsh_lhb_theme")) || "dark";
     applyTheme(theme);
-    $("btnTheme").addEventListener("click", function () { var t = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light"; applyTheme(t); try { LS && LS.setItem("dsh_lhb_theme", t); } catch (e) {} });
+    var bt = $("btnTheme"); if (bt) bt.addEventListener("click", function () { var t = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light"; applyTheme(t); try { LS && LS.setItem("dsh_lhb_theme", t); } catch (e) {} });
     setInterval(function () { if (!document.hidden) load(false); }, 60000);
     document.addEventListener("visibilitychange", function () { if (!document.hidden) load(false); });
   }
   function applyTheme(t) {
     if (t === "light") document.documentElement.setAttribute("data-theme", "light");
     else document.documentElement.removeAttribute("data-theme");
-    $("btnTheme").textContent = t === "light" ? "🌙" : "☀️";
+    var bt = $("btnTheme");
+    if (bt) bt.textContent = t === "light" ? "🌙" : "☀️";
   }
 
   buildChainMap();

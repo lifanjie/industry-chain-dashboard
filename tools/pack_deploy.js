@@ -364,7 +364,7 @@ const BACKEND = [
 ];
 /* ② 前端页面与壳 */
 const FRONTEND = [
-  "public/storage_dashboard.html", "public/mobile.html", "public/auth.html", "public/lhb.html", "public/us.html",
+  "public/storage_dashboard.html", "public/mobile.html", "public/auth.html", "public/lhb.html", "public/limitup.html", "public/us.html",
   "public/manifest.webmanifest", "public/sw.js",
   /* P2 前端拆分：页面 <style> 外链成的样式表（URL 扁平：/dashboard.css 等，磁盘在 public/css/） */
   "public/css/dashboard.css", "public/css/mobile.css", "public/css/auth.css", "public/css/lhb.css", "public/css/us.css", "public/css/tabs.css",

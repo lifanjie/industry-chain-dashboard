@@ -387,8 +387,9 @@ console.log("\n=== 10. 页面内容优化（2026-11-06）：交叉标记 / N天M
   chk("①c 残缺响应也重试（tc > 行数 + 重复数）；龙虎榜空响应重试后再回退上一交易日",
     liveSrc.indexOf("expected: r.count") >= 0 && liveSrc.indexOf("fetchLhbSafe") >= 0 &&
     typeof LIVE._fetch.fetchLhbSafe === "function");
-  chk("② KPI 有「较昨」小字挂点（dZt/dZb/dSeal/dProm 四个都在页面里）",
-    ["dZt", "dZb", "dSeal", "dProm"].every(id => html.indexOf('id="' + id + '"') >= 0));
+  chk("② KPI 有「较昨」小字挂点（dZt/dZb/dSeal/dProm 在涨停板页，dZt 也保留在龙虎榜页）",
+    ["dZt", "dZb", "dSeal", "dProm"].every(id => read("public/limitup.html").indexOf('id="' + id + '"') >= 0) &&
+    html.indexOf('id="dZt"') >= 0);
   chk("③ 涨停池的 N天M板 用服务端 ztStat（前端不自己数连板历史）",
     app.indexOf("ztStat") >= 0 && /days > z\.ct/.test(app));
   chk("④ 交叉身份只在同日建立：sameDay 来自服务端 `lhb.sameDay`（不前端比较日期字符串）",
@@ -478,7 +479,7 @@ console.log("\n=== 11. 每日池落盘（预注册 P1–P5）+ 涨停原因 + �
   chk("⑯ 涨停原因：名称下方渲染 + 搜索能命中 + 覆盖率备注（不全也不装全）",
     /reasonHtml/.test(app2) && /r\.reason/.test(app2) && /\.rsn/.test(css2) && app2.indexOf("rsnNote") >= 0);
   chk("⑰ 页面写清原因来源与落盘位置（用户可核对）",
-    html2.indexOf("data.10jqka.com.cn") >= 0 && html2.indexOf("data/lhb/") >= 0);
+    read("public/limitup.html").indexOf("data.10jqka.com.cn") >= 0 && read("public/limitup.html").indexOf("data/lhb/") >= 0);
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 
@@ -595,14 +596,22 @@ console.log("\n=== 12. 打板预测（预注册 P1/P2）：龙头排序 / 基准
     mrows.length === 1 && mrows[0].bin === ">=5|N" && mrows[0].p === 0.46 &&
     PROB_MON.binOf({ lbc: 5, qType: "一字板" }).key === ">=5|Y" &&
     PROB_MON.evalRows([]).status === "collecting");
-  const html3 = read("public/lhb.html"), app3 = read("public/js/lhb_app.js"), css3 = read("public/css/lhb.css");
-  chk("⑪ 页面：情绪/推演 + 龙头候选 + 按涨停原因 三处入口都在，且无内联 on*",
-    html3.indexOf('id="moodBox"') >= 0 && html3.indexOf('id="leaderTbl"') >= 0 && html3.indexOf('id="modeReason"') >= 0 &&
-    !/\son[a-z]+\s*=/i.test(html3));
+  const html3 = read("public/lhb.html"), htmlZt = read("public/limitup.html"), app3 = read("public/js/lhb_app.js"), css3 = read("public/css/lhb.css");
+  chk("⑪ 龙虎榜页：只保留龙虎榜表 + 近5日情绪，且无内联 on*",
+    html3.indexOf('id="lhbTbl"') >= 0 && html3.indexOf('id="seriesTbl"') >= 0 &&
+    html3.indexOf('data-lhb-page="lhb"') >= 0 && html3.indexOf('id="ztTbl"') < 0 && !/\son[a-z]+\s*=/i.test(html3));
+  chk("⑪b 涨停板页：情绪/梯队/晋级/龙头/涨停池/炸板池齐全，且无内联 on*",
+    ["moodBox", "ladder", "promBox", "conceptBox", "leaderTbl", "ztTbl", "zbTbl"].every(id => htmlZt.indexOf('id="' + id + '"') >= 0) &&
+    htmlZt.indexOf('data-lhb-page="limitup"') >= 0 && htmlZt.indexOf('id="lhbTbl"') < 0 && !/\son[a-z]+\s*=/i.test(htmlZt));
   chk("⑫ 页面渲染函数与样式在：renderMood / renderLeaders / .moodbox / .tag.verified",
     /renderMood/.test(app3) && /renderLeaders/.test(app3) && /analysis\(\)/.test(app3) &&
     app3.indexOf("市场龙头 H4") >= 0 && app3.indexOf("LHB参考") >= 0 && app3.indexOf("次日概率") >= 0 && app3.indexOf("cmpMarket") < 0 &&
     css3.indexOf(".moodbox") >= 0 && css3.indexOf(".tag.verified") >= 0);
+  chk("⑫b 拆分登记：/limitup 路由 + limitup.html 白名单 + pack + SW；共享脚本按 data-lhb-page 守卫",
+    read("server.js").indexOf('"/limitup"') >= 0 && read("server.js").indexOf('"limitup.html"') >= 0 &&
+    read("tools/pack_deploy.js").indexOf('"public/limitup.html"') >= 0 &&
+    read("public/sw.js").indexOf('"./limitup.html"') >= 0 &&
+    app3.indexOf('getAttribute("data-lhb-page")') >= 0 && app3.indexOf("if (!tbl) return;") >= 0);
   chk("⑬ 预注册文档存在，且写死了 120 天留出/5pp/60 条/|t|≥2",
     (() => { const d = read("docs/lhb_prediction_prereg.md"); return d.indexOf("120 天") >= 0 && d.indexOf("5pp") >= 0 && d.indexOf("60 条") >= 0 && d.indexOf("|t| ≥ 2") >= 0; })());
 }
@@ -628,13 +637,14 @@ chk("⑱ /api/us payload：148 只 / 10 组 / links 132；缺失不补 0；4 个
   usP.quality.ok === 3 && usP.quality.missing === 145 && usP.indices.n === 4 && usP.session.status === "regular",
   JSON.stringify({ q: usP.quality.ok + "/" + usP.quality.n, idx: usP.indices.n, s: usP.session.status }));
 const tabsCss = read("public/css/tabs.css");
-chk("⑲ 顶部项目 tabs：三页都有 产业链看板 / 隔夜美股 / 龙虎榜，active 各对，tabs.css 已登记",
+chk("⑲ 顶部项目 tabs：四页都有 产业链看板 / 隔夜美股 / 龙虎榜 / 涨停板，active 各对，tabs.css 已登记",
   tabsCss.indexOf(".siteTabs") >= 0 &&
   read("public/storage_dashboard.html").indexOf('siteTab active" href="/storage_dashboard.html"') >= 0 &&
   read("public/us.html").indexOf('siteTab active" href="/us"') >= 0 &&
   read("public/lhb.html").indexOf('siteTab active" href="/lhb"') >= 0 &&
-  [read("public/storage_dashboard.html"), read("public/us.html"), read("public/lhb.html")].every(h =>
-    h.indexOf("产业链看板") >= 0 && h.indexOf("隔夜美股") >= 0 && h.indexOf("龙虎榜") >= 0) &&
+  read("public/limitup.html").indexOf('siteTab active" href="/limitup"') >= 0 &&
+  [read("public/storage_dashboard.html"), read("public/us.html"), read("public/lhb.html"), read("public/limitup.html")].every(h =>
+    h.indexOf("产业链看板") >= 0 && h.indexOf("隔夜美股") >= 0 && h.indexOf("龙虎榜") >= 0 && h.indexOf("涨停板") >= 0) &&
   read("server.js").indexOf('"tabs.css"') >= 0 && read("tools/pack_deploy.js").indexOf('"public/css/tabs.css"') >= 0 &&
   read("public/sw.js").indexOf('"./tabs.css"') >= 0);
 
