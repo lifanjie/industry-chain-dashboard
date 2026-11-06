@@ -1,7 +1,9 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v155";   /* ★ 2026-11-07（v155）隔夜美股 /us 涨跌色改为 A 股惯例（涨红跌绿）+ 列头/千分位等；
+const CACHE = "dsh-shell-v156";   /* ★ 2026-11-07（v156）龙虎榜页 UI/功能优化：新增 lhb_detail.js（KPI 摘要 / 近5日龙虎榜 / 详情抽屉），
+  *   lhb.html / limitup.html / lhb.css / lhb_app.js 同轮修改 —— 全在 SHELL ⇒ 升版本。
+  *   ★ 2026-11-07（v155）隔夜美股 /us 涨跌色改为 A 股惯例（涨红跌绿）+ 列头/千分位等；
   *   us.html/us.css/us_app.js 都在 SHELL ⇒ 升版本。
   *   ★ 2026-11-07（v154）顶部工作台切换器（nav.css / site_nav.js）替代常驻 tabs；
   *   ★ 2026-11-07（v153）龙虎榜 / 涨停板拆成两个页面（limitup.html）加入壳；
@@ -169,7 +171,7 @@ const SHELL = [
   "./mobile.html",
   "./storage_dashboard.html",
   "./us.html", "./us.css", "./us_app.js", "./us_link.js", "./site_nav.js",
-  "./lhb.html", "./limitup.html", "./lhb.css", "./lhb_app.js",
+  "./lhb.html", "./limitup.html", "./lhb.css", "./lhb_app.js", "./lhb_detail.js",
   "./dashboard.css", "./mobile.css", "./auth.css", "./nav.css",
   "./ui_core.js", "./news_feed_view.js", "./news_filter_view.js", "./sectors_view.js", "./picks_side_view.js", "./picks_intra_view.js", "./auth_app.js", "./mobile_app.js", "./mobile_boot.js", "./dashboard_app.js", "./push_view.js", "./dashboard_boot.js", "./event_delegate.js", "./pw_policy.js", "./sort_registry.js",
   "./market_data.js", "./quote_source.js", "./cyq_core.js", "./cyq_analysis.js",

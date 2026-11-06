@@ -1464,6 +1464,20 @@ heat 下架后 `backtest_core.js` 残留 `heatPit`（meta 字段）/ `PIT`（cha
 **判据**：`node test/test_lhb.js` **140 项**（新增 ⑭b 与主看板同源、⑭c 脚本里写死涨跌 hex 必须 0 处，外加两条负向
 ⑭d/⑭e：把两色换回去、把 `#3fb950` 写回脚本都得判负）· `npm run check` **exit 0** · `constraints --check` exit 0
 （壳缓存指纹因 SW 已禁用只记 note）。
-**还剩**：① 组卡片三列 masonry 下，1 只票的组（设备/材料、消费电子）后面会留一段空白 —— 是 `columns` 分配高度的
-既有表现，未动；② sparkline 线色 = **5 日净涨跌**，与卡上「今日涨跌」可以不同向（已加 `title` 说明 + 首日虚线参考）；
-③ 本页仍只有深色主题（与 lhb/limitup 一致，主看板的 `data-theme` 切换未接）。
+**同日补做（用户回贴「还剩」后）——两条是误判，一条是真缺口**：
+- ①「1 只票的组后面留空白」**不是布局缺陷**：1440 口径实测 `columnCount=3`、同列相邻卡间隙恒 **10px**（= `margin-bottom`）、
+  单票卡高 **114px** 且 `innerBottomGap=10`（列表底到卡底）。那 114px 是「标题 + 统计行 + 列头」的**卡片自身占位**，
+  不是 masonry 漏高度 —— 之前看着空是深色下卡底与页底只差一个色阶。未改结构。
+- ② sparkline 方向**已消歧**：线仍按 5 日（它画的就是 5 日），但卡上把 5 日涨跌**写出来**当图例 ——
+  `.idx .chg` 右侧加 `5日 -4.41%`（按 5 日方向着色）。实测同日：纳指 `+1.50%`（红）与 `5日 -4.41%`（绿）并排，
+  红数字配绿线不再需要猜。
+- ③ 浅色主题**是真缺口**（lhb / limitup 早有 `btnTheme` + 浅色块，只有 /us 没有）：`us.css` 把 10 处硬编码色值
+  收成 7 个变量（`--uhbg/--hover/--line-soft/--drawer/--warnfg/--warnbd/--alertbg`），新增 `html[data-theme="light"]`（取值与
+  `dashboard.css` 同组）；`us.html` 加 `#usTheme`（图标随主题切 ☀️/🌙）；`us_app.js` 读写**同一个** `dsh_theme` 键。
+  实测 `--theme=light`：`data-theme="light"`、`bg rgb(245,247,250)`、`panel rgb(255,255,255)`、`--up #c9302c`。
+**判据（补做后）**：`node test/test_lhb.js` **141 项**（新增 ⑭f：light 块 / 切换按钮 / 同一个 `dsh_theme` 三件同时在）。
+⚠ 该文件**同批被另一个会话改了**（lhb/limitup 优化 +90 行）⇒ 本提交只含产品代码，⑭b–⑭f 这 5 条断言随那次提交落地
+（提交时 `git status` 里 `test/test_lhb.js` 仍是未提交状态，两者不混在一起）。
+**还剩**：① 单票卡"看着空"若真要压矮，得另立设计（折叠 meta 或单票组不显示列头），属**新设计**不是修 bug；
+② 5 日与今日可不同向（已按上面②消歧），要求严格同向须先改线口径；③ 主题键尚未统一：lhb/limitup 用
+`dsh_lhb_theme`，dashboard/mobile/auth/us 用 `dsh_theme` ⇒ 在 lhb 上切浅色不会带到 /us（反之亦然）。

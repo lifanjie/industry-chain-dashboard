@@ -15,6 +15,23 @@
      而「≥10000 就取整」会让 4 张指数卡里 3 张整数、标普 2 位小数（同一排里两种写法）。 */
   function price(v) { if (v == null || !isFinite(v)) return "—"; return v.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
   var WD = { Sun: "周日", Mon: "周一", Tue: "周二", Wed: "周三", Thu: "周四", Fri: "周五", Sat: "周六" };
+  /* 浅色/深色：与主看板**同一个 localStorage 键** `dsh_theme`（设备级），属性也同一个 `data-theme`。
+     lhb / limitup 早就有切换按钮，只有本页此前是纯深色 ⇒ 用户在其它页选了浅色、到这里会突然变黑。 */
+  function themeNow() { try { return localStorage.getItem("dsh_theme") === "light" ? "light" : "dark"; } catch (e) { return "dark"; } }
+  function applyTheme(t) {
+    if (t === "light") document.documentElement.setAttribute("data-theme", "light");
+    else document.documentElement.removeAttribute("data-theme");
+    var b = $("usTheme");
+    if (b) { b.textContent = t === "light" ? "🌙" : "☀️"; b.title = t === "light" ? "切到深色" : "切到浅色"; }
+  }
+  /* 近 5 日净涨跌（%，用 sparkline 的首末收盘算）：卡上的大数字是**今日**，线画的是 5 日 ——
+     两者可以不同向，所以线色按 5 日、并把这个数**写出来**当图例，避免"红数字配绿线"没法读。 */
+  function fiveDay(closes) {
+    if (!closes || closes.length < 2) return null;
+    var a = closes[0].c, b = closes[closes.length - 1].c;
+    if (!isFinite(a) || !isFinite(b) || a <= 0) return null;
+    return (b / a - 1) * 100;
+  }
   function api(url) {
     return fetch(url, { credentials: "same-origin", cache: "no-store" }).then(function (r) {
       return r.json().then(function (j) { if (!r.ok || j.ok === false) throw new Error(j.error || ("HTTP " + r.status)); return j; });
@@ -74,9 +91,12 @@
     var items = g.items || [];
     box.innerHTML = items.map(function (x) {
       var sym = String(x.c || "").replace(/^us/, "");
+      var cl = (S.sparks || {})[sym] || [], d5 = fiveDay(cl);
+      var d5html = d5 == null ? "" : "<span class='d5'>5日 <b class='" + cls(d5) + "'>" + pct(d5) + "</b></span>";
       return "<div class='idx' data-code='" + esc(x.c) + "' role='button' tabindex='0' title='" + esc(x.l + " " + price(x.price) + "（" + pct(x.pct) + "）") + "'><div class='top'><span>" + esc(x.l) + "</span><span>" + esc(sym) + "</span></div>" +
-        "<div class='px'>" + price(x.price) + "</div><div class='chg " + cls(x.pct) + "'>" + pct(x.pct) + "</div>" +
-        sparkSvg((S.sparks || {})[sym] || []) + "</div>";
+        "<div class='px'>" + price(x.price) + "</div>" +
+        "<div class='chg'><span class='" + cls(x.pct) + "'>" + pct(x.pct) + "</span>" + d5html + "</div>" +
+        sparkSvg(cl) + "</div>";
     }).join("") || "<div class='empty'>没有指数报价</div>";
     Array.prototype.forEach.call(box.querySelectorAll(".idx"), function (el) {
       var open = function () { openDrawer(el.getAttribute("data-code")); };
@@ -222,6 +242,13 @@
     try { S.fx = await api("/api/fx"); renderFx(); } catch (e) { S.fx = null; renderFx(); }
   }
   function bind() {
+    applyTheme(themeNow());
+    var tb = $("usTheme");
+    if (tb) tb.addEventListener("click", function () {
+      var t = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
+      applyTheme(t);
+      try { localStorage.setItem("dsh_theme", t); } catch (e) { }
+    });
     $("usRefresh").addEventListener("click", function () { load(true); });
     $("usDrawerClose").addEventListener("click", closeDrawer);
     $("usMask").addEventListener("click", closeDrawer);
