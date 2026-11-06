@@ -202,10 +202,18 @@
    * 口径：`/api/lhb/seats` 按 TRADE_ID（= 上榜原因）分组；不同原因的金额不相加。
    * 失败与"没有席位"分开显示；10 分钟服务端缓存 + 本页按 code+day 复用一个结果。 */
   var seatCache = new Map(), seatSeq = 0;
+  /** 游资/量化标签：只来自 `youzi_seats.js` 的公开名单精确命中；未命中返回空串（不猜）。 */
+  function seatTag(r) {
+    if (!r || !r.youzi || !r.youzi.cats || !r.youzi.cats.length) return "";
+    return r.youzi.cats.map(function (c) {
+      return tag(c === "quant" ? "quant" : "youzi", c === "quant" ? "量化" : "游资",
+        "公开复盘名单命中（" + r.youzi.version + "）；仅标签，不指认");
+    }).join("");
+  }
   function seatTable(title, rows, side) {
     var body = (rows || []).map(function (r) {
       var amt = side === "sell" ? r.sell : r.buy;
-      return "<tr><td class='seatname' title='" + esc(r.name) + "'>" + esc(r.name) + "</td>" +
+      return "<tr><td class='seatname' title='" + esc(r.name) + "'>" + esc(r.name) + seatTag(r) + "</td>" +
         "<td class='" + (side === "sell" ? "down" : "up") + "'>" + yi(amt) + "</td>" +
         "<td class='" + cls(r.net) + "'>" + (r.net == null ? "—" : (r.net > 0 ? "+" : "") + yi(r.net)) + "</td></tr>";
     }).join("");
@@ -233,7 +241,7 @@
           return "<option value='" + i + "'>" + esc(g.reason) + "（买 " + g.buy.length + " / 卖 " + g.sell.length + "）</option>";
         }).join("") + "</select>"
       : "";
-    box.innerHTML = "<div class='dseatNote'>东财营业部明细 · 同一上榜原因下买/卖各 Top5 · 单位亿元 · 不标游资" +
+    box.innerHTML = "<div class='dseatNote'>东财营业部明细 · 同一上榜原因下买/卖各 Top5 · 单位亿元 · 游资/量化标签来自公开复盘名单（仅标签，不指认；未命中不标）" +
       (data.partial ? " · <b>部分取数失败</b>：" + esc((data.errors || []).join("；")) : "") + "</div>" +
       sel + "<div id='dSeatBody'></div>";
     renderSeatGroup(data, 0);
@@ -331,10 +339,11 @@
     });
   }
   /** 工具栏「⚙ 列」弹层：复选框 + 重置；点外部/Esc 关闭。hide 对象就地改，onChange 负责存盘/重画。 */
-  function wireCols(btn, pop, cols, hide, onChange) {
+  function wireCols(btn, pop, cols, hide, onChange, onReset) {
     if (!btn || !pop) return;
     var list = (cols || []).filter(function (c) { return c.k !== "name"; });
     pop.innerHTML = "<div class='colhead'>显示列（名称固定）<button type='button' class='btn colreset' id='colReset'>重置</button></div>" +
+      "<div class='colhint'>⋮ 拖表头调顺序 · 拖右边缘调列宽 · 重置恢复全部</div>" +
       list.map(function (c) {
         return "<label class='colitem'><input type='checkbox' data-k='" + esc(c.k) + "'" + (hide[c.k] ? "" : " checked") + "> " + esc(c.t) + "</label>";
       }).join("");
@@ -348,10 +357,106 @@
       if (onChange) onChange();
     });
     var rst = pop.querySelector("#colReset");
-    if (rst) rst.addEventListener("click", function () { list.forEach(function (c) { delete hide[c.k]; }); sync(); if (onChange) onChange(); });
+    if (rst) rst.addEventListener("click", function () { list.forEach(function (c) { delete hide[c.k]; }); sync(); if (onReset) onReset(); else if (onChange) onChange(); });
     btn.addEventListener("click", function (e) { e.stopPropagation(); if (pop.hidden) open(); else close(); });
     document.addEventListener("click", function (e) { if (!pop.hidden && !pop.contains(e.target) && e.target !== btn) close(); });
     document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !pop.hidden) close(); });
+  }
+
+  /* ---------------- 列宽 / 列顺序（桌面） ----------------
+   * 存储 `dsh_lhb_layout = {order:[key…], widths:{key:百分比}}`；只接受真实列键。
+   * 宽度按百分比存：容器宽度变化（窗口缩放）时比例保持，不会把列挤成 0。 */
+  var LAYOUT_KEY = "dsh_lhb_layout";
+  function normOrder(saved, keys) {
+    var valid = {}, out = [];
+    (keys || []).forEach(function (k) { valid[k] = 1; });
+    (Array.isArray(saved) ? saved : []).forEach(function (k) {
+      if (valid[k] && out.indexOf(k) < 0) out.push(k);
+    });
+    (keys || []).forEach(function (k) { if (out.indexOf(k) < 0) out.push(k); });
+    return out;
+  }
+  function normWidths(saved, keys) {
+    var valid = {}, out = {};
+    (keys || []).forEach(function (k) { valid[k] = 1; });
+    Object.keys(saved || {}).forEach(function (k) {
+      var n = Number(saved[k]);
+      if (valid[k] && isFinite(n) && n >= 3 && n <= 60) out[k] = Math.round(n * 10) / 10;
+    });
+    return out;
+  }
+  function loadLayout(cols) {
+    var keys = (cols || []).map(function (c) { return c.k; });
+    try {
+      var j = JSON.parse(localStorage.getItem(LAYOUT_KEY) || "{}");
+      return { order: normOrder(j.order, keys), widths: normWidths(j.widths, keys) };
+    } catch (e) { return { order: normOrder(null, keys), widths: {} }; }
+  }
+  function saveLayout(order, widths) {
+    try { localStorage.setItem(LAYOUT_KEY, JSON.stringify({ order: order || [], widths: widths || {} })); } catch (e) { /* 隐私模式 */ }
+  }
+  function orderCols(cols, order) {
+    var map = {}, out = [];
+    (cols || []).forEach(function (c) { map[c.k] = c; });
+    (order || []).forEach(function (k) { if (map[k] && out.indexOf(map[k]) < 0) out.push(map[k]); });
+    (cols || []).forEach(function (c) { if (out.indexOf(c) < 0) out.push(c); });
+    return out;
+  }
+  function applyWidths(tbl, cols, widths) {
+    if (!tbl) return;
+    var any = Object.keys(widths || {}).length > 0;
+    tbl.style.tableLayout = any ? "fixed" : "";
+    (cols || []).forEach(function (c) {
+      var th = tbl.querySelector("th[data-k='" + c.k + "']");
+      if (th) th.style.width = widths && widths[c.k] != null ? widths[c.k] + "%" : "";
+    });
+  }
+  /** 给表头加「拖宽 / 拖顺序」手柄；DOM 每次重画都是新的，所以每次渲染后调用一次。 */
+  function wireColLayout(tbl, cols, order, widths, onChange) {
+    if (!tbl) return;
+    applyWidths(tbl, cols, widths);
+    var dragKey = null;
+    Array.prototype.forEach.call(tbl.querySelectorAll("thead th"), function (th) {
+      var k = th.getAttribute("data-k");
+      if (!k) return;
+      var dh = document.createElement("span");
+      dh.className = "dragh"; dh.draggable = true; dh.title = "拖动调整列顺序"; dh.textContent = "⋮";
+      var res = document.createElement("span");
+      res.className = "colres"; res.title = "拖动调整列宽";
+      th.appendChild(dh); th.appendChild(res);
+      dh.addEventListener("click", function (e) { e.stopPropagation(); });
+      dh.addEventListener("dragstart", function (e) {
+        dragKey = k; th.classList.add("dragging");
+        try { e.dataTransfer.setData("text/plain", k); e.dataTransfer.effectAllowed = "move"; } catch (x) { /* 老浏览器 */ }
+      });
+      dh.addEventListener("dragend", function () { th.classList.remove("dragging"); dragKey = null; });
+      th.addEventListener("dragover", function (e) { if (dragKey && dragKey !== k) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; } });
+      th.addEventListener("drop", function (e) {
+        e.preventDefault();
+        if (!dragKey || dragKey === k) return;
+        var from = order.indexOf(dragKey), to = order.indexOf(k);
+        if (from < 0 || to < 0) return;
+        order.splice(from, 1); order.splice(to, 0, dragKey);
+        dragKey = null;
+        if (onChange) onChange(true);
+      });
+      res.addEventListener("click", function (e) { e.stopPropagation(); });
+      res.addEventListener("mousedown", function (e) {
+        e.preventDefault(); e.stopPropagation();
+        var startX = e.clientX, startW = th.getBoundingClientRect().width, tblW = tbl.getBoundingClientRect().width;
+        function move(ev) {
+          var w = Math.max(50, Math.min(tblW - 80, startW + (ev.clientX - startX)));
+          widths[k] = Math.round(w / tblW * 1000) / 10;
+          th.style.width = widths[k] + "%";
+          tbl.style.tableLayout = "fixed";
+        }
+        function up() {
+          document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up);
+          if (onChange) onChange(false);
+        }
+        document.addEventListener("mousemove", move); document.addEventListener("mouseup", up);
+      });
+    });
   }
 
   var lastFocus = null;
@@ -399,5 +504,7 @@
     drawerHtml: drawerHtml, bindRows: bindRows, open: open, close: close, pageWindow: pageWindow,
     isMobile: isMobile, sliceRows: sliceRows, fillPager: fillPager, onResize: onResize,
     normCols: normCols, loadCols: loadCols, saveCols: saveCols, applyColVis: applyColVis, wireCols: wireCols,
+    normOrder: normOrder, normWidths: normWidths, loadLayout: loadLayout, saveLayout: saveLayout,
+    orderCols: orderCols, applyWidths: applyWidths, wireColLayout: wireColLayout,
     CHAIN: CHAIN, buildChainMap: buildChainMap, chainsOf: chainsOf };
 })();

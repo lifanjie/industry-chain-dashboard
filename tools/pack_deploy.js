@@ -89,7 +89,7 @@ const BACKEND = [
   "src/fetch/lhb_live.js", "src/fetch/lhb_seats.js", "src/server/lhb_api.js",
   /* ★ 2026-11-06：每日池落盘（shared/lhb_store 是本日快照的唯一读写；server/lhb_archive 是回填/回放 CLI）
    *   与涨停原因取数（fetch/zt_reason，同花顺）。三者都被 lhb_live / lhb_api 消费，漏登记 = 部署后 502。 */
-  "src/fetch/zt_reason.js", "src/shared/lhb_store.js", "src/server/lhb_archive.js",
+  "src/fetch/zt_reason.js", "src/shared/lhb_store.js", "src/server/lhb_archive.js", "src/shared/youzi_seats.js",
   /* ★ 2026-11-06：打板预测的分析层（纯函数）与 246 天历史池（取数/派生/stats）。页面只读 stats，
    *   两者都必须进包；漏登记 = 部署后 analysis:null / 历史池生成命令不可用。 */
   "src/server/lhb_analysis.js", "src/server/lhb_history.js",

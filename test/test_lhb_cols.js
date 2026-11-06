@@ -70,5 +70,31 @@ console.log("\n=== 2. 页面契约：按钮/弹层/复选框/重置/手机隐藏
     (() => { const bad = { name: 1 }; return Object.keys(bad).length === 1 && L && JSON.stringify(L.normCols(["name"], ["name"])) === "{}"; })());
 }
 
+console.log("\n=== 3. 列宽/列顺序（纯函数 + 手柄契约） ===");
+{
+  const keys = ["code", "name", "buy", "sell"];
+  const o = L.normOrder(["sell", "x", "sell"], keys);
+  chk("① 列顺序：只留真实键、去重、缺失键按默认顺序补齐",
+    JSON.stringify(o) === JSON.stringify(["sell", "code", "name", "buy"]) && o.indexOf("x") < 0, JSON.stringify(o));
+  const w = L.normWidths({ buy: 20, x: 10, sell: "bad", code: 50 }, keys);
+  chk("② 列宽：只留真实键、接受 3–60% 的数字、坏值忽略",
+    JSON.stringify(w) === JSON.stringify({ buy: 20, code: 50 }), JSON.stringify(w));
+  const oc = L.orderCols([{ k: "code" }, { k: "name" }, { k: "buy" }], ["buy", "code"]);
+  chk("③ orderCols 按保存的顺序重排，未列出的列补在后面",
+    oc.map(c => c.k).join(",") === "buy,code,name", oc.map(c => c.k).join(","));
+  L.saveLayout(o, { buy: 20 });
+  chk("④ 布局存 `dsh_lhb_layout`（order + widths 一份）",
+    store.v.indexOf('"order"') >= 0 && store.v.indexOf('"widths"') >= 0 && store.v.indexOf('"buy":20') >= 0, store.v);
+  const app = read("public/js/lhb_app.js"), css = read("public/css/lhb.css"), detail = read("public/js/lhb_detail.js");
+  chk("⑤ 接线：读布局、按顺序渲染、渲染后挂手柄、保存布局；重置回到默认顺序/宽度",
+    app.indexOf("LhbDetail.loadLayout(COLS.lhb)") >= 0 && app.indexOf("LhbDetail.orderCols(COLS[kind], S.colOrder)") >= 0 &&
+    app.indexOf("LhbDetail.wireColLayout(") >= 0 && app.indexOf("saveLayout(S.colOrder, S.colW)") >= 0 &&
+    app.indexOf("S.colOrder = COLS.lhb.map") >= 0);
+  chk("⑥ 手柄在：⋮ 拖顺序 / 右边缘拖宽；手机隐藏（窄屏仍固定 3 列）",
+    detail.indexOf("dragh") >= 0 && detail.indexOf("colres") >= 0 && detail.indexOf("dragstart") >= 0 &&
+    detail.indexOf("mousedown") >= 0 && css.indexOf(".colres") >= 0 && css.indexOf(".dragh") >= 0 &&
+    /@media \(max-width:700px\)\{#lhbTbl thead th \.dragh/.test(css));
+}
+
 console.log("\n" + (fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 通过 " + pass + " 项（全部通过）"));
 process.exit(fail ? 1 : 0);

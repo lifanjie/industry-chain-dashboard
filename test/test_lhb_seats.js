@@ -14,6 +14,7 @@ const fs = require("fs"), path = require("path");
 const DIR = path.resolve(__dirname, "..");
 const SEATS = require(path.join(DIR, "src", "fetch", "lhb_seats.js"));
 const API = require(path.join(DIR, "src", "server", "lhb_api.js"));
+const YOuzi = require(path.join(DIR, "src", "shared", "youzi_seats.js"));
 const P = SEATS._pure;
 const read = p => fs.readFileSync(path.join(DIR, p), "utf8");
 
@@ -65,6 +66,15 @@ console.log("=== 1. 纯函数：字段映射 / 分组 / 去重 ===");
     P.urlOf("2026-11-06", "002086", "buy").indexOf("RPT_BILLBOARD_DAILYDETAILSBUY") >= 0 &&
     P.urlOf("2026-11-06", "002086", "sell").indexOf("RPT_BILLBOARD_DAILYDETAILSSELL") >= 0 &&
     P.urlOf("2026-11-06", "002086", "buy").indexOf("SECURITY_CODE") >= 0);
+  const KNOWN = "国泰海通证券股份有限公司长宁区江苏路证券营业部";
+  const CSV = "国泰海通证券股份有限公司上海长宁区江苏路证券营业部";
+  const y = P.tagOf(KNOWN), ns = P.normSeat({ OPERATEDEPT_NAME: " " + KNOWN + " " });
+  chk("⑧ 游资/量化标签：公开名单**精确全名**命中（含多标签）、城市前缀归一化；未命中不猜",
+    y && y.cats.indexOf("youzi") >= 0 && y.version === YOuzi.version &&
+    ns.youzi && ns.youzi.cats.indexOf("youzi") >= 0 && P.normName(KNOWN) === P.normName(CSV) &&
+    P.tagOf("某不存在证券营业部") === null && P.tagOf("") === null &&
+    P.normName("某某证券股份有限公司上海分公司") !== P.normName("某某证券股份有限公司深圳分公司"),
+    JSON.stringify(y));
 }
 
 console.log("\n=== 2. 路由：参数闸门 / 只读 / 唯一实现 ===");
@@ -83,7 +93,7 @@ console.log("\n=== 2. 路由：参数闸门 / 只读 / 唯一实现 ===");
   chk("③ 坏参数 ⇒ 400 且带原因（不去打上游）", code === 400 && body && body.ok === false && /参数非法/.test(body.error), code + " " + (body && body.error));
 }
 
-console.log("\n=== 3. 页面契约：抽屉挂载点 / 按需取 / 多原因选择器 / 不写游资 ===");
+console.log("\n=== 3. 页面契约：抽屉挂载点 / 按需取 / 多原因选择器 / 席位标签 ===");
 {
   const app = read("public/js/lhb_detail.js"), css = read("public/css/lhb.css");
   chk("① 抽屉有「买卖席位」挂载点，fetch 的是 `/api/lhb/seats`（按 day+code）",
@@ -94,8 +104,9 @@ console.log("\n=== 3. 页面契约：抽屉挂载点 / 按需取 / 多原因选�
   chk("③ 买/卖两张表 + 金额单位亿元 + 失败与空分开（空说「无席位明细」，失败说「取数失败」）",
     app.indexOf("买入 Top5") >= 0 && app.indexOf("卖出 Top5") >= 0 && app.indexOf("单位亿元") >= 0 &&
     app.indexOf("无席位明细") >= 0 && app.indexOf("席位取数失败") >= 0);
-  chk("④ 不把营业部说成游资：页面只写「不标游资」，没有「游资净买/游资席位」结论",
-    app.indexOf("不标游资") >= 0 && app.indexOf("游资净买") < 0 && app.indexOf("游资席位") < 0);
+  chk("④ 游资/量化标签只来自公开名单精确命中（仅标签、不指认）；不写「游资净买」结论",
+    app.indexOf("公开复盘名单") >= 0 && app.indexOf("不指认") >= 0 && app.indexOf("seatTag") >= 0 &&
+    css.indexOf(".tag.youzi") >= 0 && css.indexOf(".tag.quant") >= 0 && app.indexOf("游资净买") < 0);
   chk("⑤ 样式在：`.seattbl` / `.seatname` / `.dsel` / `.dseatNote`（class_audit 不空转）",
     [".seattbl", ".seatname", ".dsel", ".dseatNote"].every(c => css.indexOf(c) >= 0));
   chk("⑥ 负向：把同席位重复行「相加」会得到 2.2 亿，而实际保留 1.2 亿 ⇒ ③ 的判据有牙",

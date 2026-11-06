@@ -92,6 +92,24 @@ function sessionCookie() {
     }, null, 1);
   })()`);
   console.log(out);
+  if (args.indexOf("--layout") >= 0) {
+    await ev("try{localStorage.removeItem('dsh_lhb_layout')}catch(e){}; location.reload();");
+    await sleep(2200);
+    const l1 = await ev(`(function(){return JSON.stringify({heads:Array.prototype.map.call(document.querySelectorAll('#lhbTbl thead th'),function(t){return t.getAttribute('data-k')}),layout:localStorage.getItem('dsh_lhb_layout')});})()`);
+    console.log("layout1 = " + l1);
+    await ev(`(function(){var dt=new DataTransfer();var src=document.querySelector('#lhbTbl th[data-k="code"] .dragh');var tgt=document.querySelector('#lhbTbl th[data-k="buy"]');src.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));tgt.dispatchEvent(new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer:dt}));tgt.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:dt}));})()`);
+    await sleep(400);
+    const l2 = await ev(`(function(){return JSON.stringify({heads:Array.prototype.map.call(document.querySelectorAll('#lhbTbl thead th'),function(t){return t.getAttribute('data-k')}),layout:localStorage.getItem('dsh_lhb_layout')});})()`);
+    console.log("layout2 = " + l2);
+    await ev(`(function(){var th=document.querySelector('#lhbTbl th[data-k="buy"]');var r=th.getBoundingClientRect();var h=th.querySelector('.colres');h.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,clientX:r.right}));document.dispatchEvent(new MouseEvent('mousemove',{bubbles:true,clientX:r.right+80}));document.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,clientX:r.right+80}));})()`);
+    await sleep(300);
+    const l3 = await ev(`(function(){var th=document.querySelector('#lhbTbl th[data-k="buy"]');return JSON.stringify({w:Math.round(th.getBoundingClientRect().width),layout:localStorage.getItem('dsh_lhb_layout')});})()`);
+    console.log("layout3 = " + l3);
+    await ev("var r=document.getElementById('colReset'); if(r)r.click();");
+    await sleep(350);
+    const l4 = await ev(`(function(){return JSON.stringify({heads:Array.prototype.map.call(document.querySelectorAll('#lhbTbl thead th'),function(t){return t.getAttribute('data-k')}),layout:localStorage.getItem('dsh_lhb_layout')});})()`);
+    console.log("layout4 = " + l4);
+  }
   if (args.indexOf("--colspersist") >= 0) {
     await ev("var b=document.getElementById('btnCols'); if(b) b.click();");
     await sleep(150);

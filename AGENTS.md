@@ -1,7 +1,7 @@
 # AGENTS.md — 产业链每日监控看板（给 AI 助手的工作区约定）
 
 > 这份文件由 DSH 自动加载进每一轮上下文。目的只有一个：**别把时间花在噪音文件上**。
-> 工作树（**不含** `.git` / `node_modules`）实测 **15379** 个文件 / **273** MB，其中 **95**% 的体积落在
+> 工作树（**不含** `.git` / `node_modules`）实测 **15394** 个文件 / **274** MB，其中 **95**% 的体积落在
 > `data/`+`archive/`+`backups/`+`history_quarantine/`；真正的源码/配置/测试/文档只有 **13** MB。
 > ⚠ `dist/` 2026-10-09 起**不计入**这组数（用户拍板）：它只有几个可重生成的打包产物，算进来会**每次打包都跳**。
 > ⚠ 这组数**每天都在变**（`data/` 逐日追加、停车区随归档增删）⇒ **唯一实现是 `node scripts/ws_size.js`**，
@@ -206,7 +206,7 @@
     （页面标记 + 它加载的脚本 + 它 `<link>` 的样式表；**唯一实现** —— `test_dashboard` 以前自己又写了一份
     `srcPlus`，本轮就因为那份没同步而红了 7 条）；**纯标记**断言用 `htmlMarkup`/`mobMarkup`
     —— 混用会误判负向断言与"内联 `on*` 计数"。
-- **源码分层（P5+P7，已完成）**：**183** 个运行模块在 `src/`，按职责分四层 ——
+- **源码分层（P5+P7，已完成）**：**184** 个运行模块在 `src/`，按职责分四层 ——
   `src/core/`（各 `*_core` + `quality`/`snapshot_health`/`badge_clock`/`futures_core` + ★ `gate_candidates`（买法**预注册待裁决项**，无生产路径读它）·★ `exec_eval`（买法留出检验**唯一实现**）·
   报表三件（`text_width`/`backtest_report`/`backtest_stats`）·公式池三件（`formulas_ext`/`cost_formulas`/`combo_formulas`，都表驱动、各带 `selftest()`，判据见 `docs/选股公式借入可行性.md`）·**Loop Engineering 二十二件**（入口 `scripts/loop.js`）·`picks_core` 拆出的 25 个）·
   `src/fetch/`（各 `*_fetch` + 期货日线/character/news/cross/sentiment 存档 + ★ `news_feed` + 付费行情 `ashare_quote`/`ashare_pe`）·

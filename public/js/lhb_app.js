@@ -16,7 +16,7 @@
   var LS = (function () { try { return window.localStorage; } catch (e) { return null; } })();
 
   var S = {
-    data: null, loading: false, q: "", onlyProm: false, onlyHigh: false, flt: "", page: 1, pageSize: 10, hideCols: {},
+    data: null, loading: false, q: "", onlyProm: false, onlyHigh: false, flt: "", page: 1, pageSize: 10, hideCols: {}, colOrder: [], colW: {},
     mode: "chain", concept: null, ldTab: "market", lead: {}, leadWhy: {}, probTable: [],
     cross: { zt: {}, zb: {}, lhb: {}, sameDay: false },
     sort: {
@@ -187,6 +187,8 @@
     ]
   };
   S.hideCols = window.LhbDetail ? window.LhbDetail.loadCols(COLS.lhb) : {};
+  var lay = window.LhbDetail ? window.LhbDetail.loadLayout(COLS.lhb) : { order: COLS.lhb.map(function (c) { return c.k; }), widths: {} };
+  S.colOrder = lay.order; S.colW = lay.widths;
 
   function sortVal(r, k) {
     if (k === "chain") return chainsOf(r.code).join(",");
@@ -222,7 +224,7 @@
   }
   function renderTable(tbl, kind, rows, emptyText) {
     if (!tbl) return;
-    var cols = COLS[kind], st = S.sort[kind];
+    var cols = kind === "lhb" && window.LhbDetail ? window.LhbDetail.orderCols(COLS[kind], S.colOrder) : COLS[kind], st = S.sort[kind];
     var th = "<tr>" + cols.map(function (c) {
       var ar = c.k === st.k ? (st.d < 0 ? "▼" : "▲") : "";
       return "<th class='c-" + c.k + "' data-k='" + c.k + "' title='点击按 " + esc(c.t) + " 排序'>" + esc(c.t) + "<span class='ar'>" + ar + "</span></th>";
@@ -241,7 +243,13 @@
         S.page = 1; renderAll();
       });
     });
-    if (kind === "lhb" && window.LhbDetail) window.LhbDetail.applyColVis(tbl, cols, S.hideCols);
+    if (kind === "lhb" && window.LhbDetail) {
+      window.LhbDetail.applyColVis(tbl, cols, S.hideCols);
+      window.LhbDetail.wireColLayout(tbl, cols, S.colOrder, S.colW, function (rerender) {
+        window.LhbDetail.saveLayout(S.colOrder, S.colW);
+        if (rerender) renderAll();
+      });
+    }
   }
   /* ---------------- 过滤 ---------------- */
   /* 龙虎榜行的行业：榜单接口不自带，同日涨停池里有就借过来（不同日不硬编） */
@@ -588,23 +596,17 @@
     if (sb) sb.title = d.source || "";
   }
   /* 近 5 日龙虎榜：服务端从 `data/lhb/` 存档逐日读（当日用实时合并后的行），页面只交给 detail 渲染 */
-  function renderLhbSeries() {
-    if (window.LhbDetail) window.LhbDetail.fillSeries($("lhbSeriesTbl"), $("lhbSeriesNote"), S.data);
-  }
+  function renderLhbSeries() { if (window.LhbDetail) window.LhbDetail.fillSeries($("lhbSeriesTbl"), $("lhbSeriesNote"), S.data); }
   /* 龙虎榜行可点开详情（鼠标 / Enter / Space）；绑定与键盘语义在 lhb_detail.bindRows */
-  function bindLhbRows() {
-    if (window.LhbDetail) window.LhbDetail.bindRows($("lhbTbl"), openLhb);
-  }
+  function bindLhbRows() { if (window.LhbDetail) window.LhbDetail.bindRows($("lhbTbl"), openLhb); }
   function openLhb(code) {
     if (!window.LhbDetail) return;
     var rows = (S.data && S.data.lhb && S.data.lhb.rows) || [];
-    var r = null;
-    for (var i = 0; i < rows.length; i++) if (rows[i].code === code) { r = rows[i]; break; }
+    var r = rows.filter(function (x) { return x.code === code; })[0];
     if (!r) return;
     var z = S.cross.zt[code] || null;
     window.LhbDetail.open(r, { zt: z, sameDay: S.cross.sameDay, sealType: z ? sealType(z) : null,
-      leader: leadOf(code), prob: z ? probForRow(z) : null, chains: chainsOf(code),
-      day: (S.data.lhb || {}).day, ind: indOf(r) });
+      leader: leadOf(code), prob: z ? probForRow(z) : null, chains: chainsOf(code), day: (S.data.lhb || {}).day, ind: indOf(r) });
   }
   function renderAll() {
     var d = S.data;
@@ -774,6 +776,9 @@
     if (window.LhbDetail) window.LhbDetail.wireCols($("btnCols"), $("colPop"), COLS.lhb, S.hideCols, function () {
       window.LhbDetail.saveCols(S.hideCols);
       window.LhbDetail.applyColVis($("lhbTbl"), COLS.lhb, S.hideCols);
+    }, function () {
+      S.colOrder = COLS.lhb.map(function (c) { return c.k; }); S.colW = {};
+      window.LhbDetail.saveCols(S.hideCols); window.LhbDetail.saveLayout(S.colOrder, S.colW); renderAll();
     });
     /* 主题：键/迁移/属性都走 theme_core.js（全站唯一实现）；此处只管本页按钮图标。
      * 旧键 `dsh_lhb_theme` 的迁移与删除在 theme_core.read() 里完成（读一次就搬走）。 */

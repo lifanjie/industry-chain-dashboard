@@ -127,7 +127,17 @@ npm run check                                # 全门（见 roadmap 本轮小节
 **多原因不能相加**：同一只票可能因多条原因上榜（实测 002086 有 3 条 ⇒ 买/卖各 15 行）。
 不同原因下的金额会重复覆盖（连续三日 vs 单日），所以按 `TRADE_ID` 分组、由页面选一条看；
 同组同席位重复出现时**取该侧更大的那条**（不求和）。缺字段保持 `null`；空结果 `empty:true`，
-取数失败 `ok:false`，两者页面分开说。**不标「游资」**：接口没有游资标签，只显示营业部名称。
+取数失败 `ok:false`，两者页面分开说。
+
+**游资/量化标签**：接口本身没有标签。页面用一份**冻结的公开复盘名单快照**
+`src/shared/youzi_seats.js`（2026-06-24，191 个营业部全名；来源
+[quantskills/skill-b7-lhb-monitor](https://github.com/quantskills/skill-b7-lhb-monitor) 的
+`seat-label-collection-2026-06-24`，GPL-3.0-only）做**全名精确匹配**：
+
+- 只收名单里置信度 A-高 / B-中 的记录；名称去空白 +「券商法定名 + 城市 + 具体网点」的城市前缀归一化
+  （如「…上海长宁区江苏路…」=「…长宁区江苏路…」），但「…上海分公司 / …深圳分公司」保留城市，避免撞名；
+- **只显示类别「游资 / 量化」**，不显示个人别名、不指认；未命中一律不标（不猜）；
+- 同一席位多标签时并列显示（示例：国泰海通长宁区江苏路 = 游资 + 量化）。
 
 ### API
 
@@ -147,6 +157,8 @@ npm run check                                # 全门（见 roadmap 本轮小节
 - **601595 上海电影**（1 条原因）：买 5 行——开源证券西安西大街 **0.77 亿**、机构专用 **0.70 亿**、
   国泰海通长宁江苏路 0.51 亿、华福江苏 0.23 亿、华鑫上海徐汇瑞平路 0.21 亿；
   卖 5 行——沪股通专用 **0.37 亿**、中信北京北三环中路 0.28 亿、国泰海通总部 0.27 亿、中信上海分公司 0.18 亿、摩根大通上海银城中路 0.14 亿。
+  标签实测：开源西安西大街 = **量化**；国泰海通长宁江苏路 = **游资 + 量化**；国泰海通总部 / 中信上海分公司 / 摩根大通 = 量化；
+  机构专用、沪股通专用、中信北京北三环中路 → 未命中（不标）。
 - **002086 东方海洋**（3 条原因）：下拉 3 项（连续三日 / 日涨幅 7% / 日换手 20%），每项 5 买 + 5 卖；
   第一组买一深股通 1.53 亿、卖一国泰海通长宁江苏路 1.52 亿。
 
@@ -167,7 +179,7 @@ npm run check                                # 全门（见 roadmap 本轮小节
 **判据**：`node test/test_lhb_pager.js` **13 项**（`pageWindow`/`sliceRows` 在 vm 里加载真实模块 + 页面契约 + 负向：
 把 `max-height:none` 改回 70vh 必须判负）· `node test/page_probe.js --page=lhb --mobile` ✓ · `npm run check` 见下。
 
-## 七、补充（2026-11-07）：桌面列显隐（⚙ 列）
+## 七、补充（2026-11-07）：桌面列显隐 / 列宽拖拽 / 列顺序重排（⚙ 列）
 
 桌面 10 列（代码/名称/净买/买入/卖出/榜内成交/涨跌幅/换手/机构净买/上榜原因）此前没有显隐配置。
 本轮加工具栏「⚙ 列」弹层：
@@ -179,18 +191,27 @@ npm run check                                # 全门（见 roadmap 本轮小节
   「⚙ 列」按钮在 ≤700px 隐藏）；
 - 只接受当前 COLS 里真实存在的键；`name` 与未知键在读取/存盘时都被剔除（坏 localStorage 退回全显示）。
 
-实测（1440 桌面，CDP）：打开弹层 9 个复选框全勾；取消「买入(亿)」⇒ `th/td display:none`、存盘 `["buy"]`；
-**刷新后仍隐藏**、复选框未勾；点「重置」⇒ `display:table-cell`、存盘 `[]`。手机 390px 无「⚙ 列」按钮。
+**列宽 / 列顺序（同一份布局存储）**：
 
-**判据**：`node test/test_lhb_cols.js` **12 项**（`normCols/loadCols/saveCols` 在 vm + localStorage 桩 + 页面契约 + 负向）；
-`node test/page_probe.js --page=lhb --mobile` ✓；`npm run check` 见下。
+- 表头右侧边缘拖宽（百分比，3–60%，窗口缩放时比例保持）；表头左侧 `⋮` 拖顺序；
+- 布局存 `localStorage["dsh_lhb_layout"] = {order:[key…], widths:{key:pct}}`；「重置」同时恢复默认顺序、宽度与全显示；
+- 只接受真实列键、去重、缺失列按默认顺序补齐；`table-layout:fixed` 只在有自定义宽度时启用；
+- 手柄在 ≤700px 隐藏（手机固定 3 列 + 10 行/页分页）。
+
+实测（1440 桌面，CDP）：打开弹层 9 个复选框全勾；取消「买入(亿)」⇒ `th/td display:none`、存盘 `["buy"]`；
+**刷新后仍隐藏**、复选框未勾；点「重置」⇒ `display:table-cell`、存盘 `[]`。拖 `code` 到 `buy` 后表头顺序变为
+`name,net,buy,code,…` 且存盘 `order` 同步；拖 `buy` 右边缘 +80px ⇒ 宽度 **177px / 12.8%** 并存盘；
+重置后表头回默认顺序、`widths:{}`。手机 390px 无「⚙ 列」按钮、无拖拽手柄。
+
+**判据**：`node test/test_lhb_cols.js` **18 项**（`normCols/loadCols/saveCols/normOrder/normWidths/orderCols`
+在 vm + localStorage 桩 + 页面契约 + 负向）；`node test/page_probe.js --page=lhb --mobile` ✓；`npm run check` 见下。
 
 
 
 ### 判据
 
 ```bash
-node test/test_lhb_seats.js                 # 16 项（解析/分组/去重/400/405/页面契约/负向）
+node test/test_lhb_seats.js                 # 17 项（解析/分组/去重/游资标签/400/405/页面契约/负向）
 node test/test_lhb.js                       # 163 项
 node test/page_probe.js --page=lhb           # 桌面 ✓ · console error 0
 node test/page_probe.js --page=lhb --mobile  # 手机 ✓

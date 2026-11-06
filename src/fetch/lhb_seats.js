@@ -18,6 +18,7 @@
  * ==========================================================================*/
 "use strict";
 const { getJson } = require("./lhb_live.js")._fetch;
+const YOuzi = require("../shared/youzi_seats.js");
 
 const TTL = 10 * 60 * 1000;
 const TTL_EMPTY = 60 * 1000;
@@ -30,6 +31,30 @@ const validDay = d => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ""));
 const validCode = c => /^\d{6}$/.test(String(c || ""));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+/** 营业部名归一化：去空白（含全角）+ 去掉「券商法定名 + 城市 + 具体网点」里的城市前缀。
+ *  为什么只去这一种：东财与公开名单常一个带「上海」一个不带（如「…上海长宁区江苏路…」vs
+ *  「…长宁区江苏路…」）；但「…上海分公司 / …深圳分公司」不能去城市，否则两家会撞成同一键。 */
+const CITY = "上海|深圳|北京|广州|杭州|南京|成都|武汉|西安|苏州|宁波|厦门|青岛|济南|长沙|合肥|福州|郑州|天津|重庆";
+const BRANCH_CITY_RE = new RegExp("(证券股份有限公司|证券有限责任公司|股份有限公司|有限公司)(" + CITY + ")([\\u4e00-\\u9fa5]+)", "g");
+const normName = s => String(s == null ? "" : s).replace(/[\s\u3000]/g, "")
+  .replace(BRANCH_CITY_RE, (m, head, city, tail) => (tail === "分公司" || tail === "总部") ? m : head + tail);
+
+/* 名单按归一化名建索引（同名不同写法合并 cats；不改变原始 seats 供审计） */
+const SEAT_MAP = (() => {
+  const map = {};
+  Object.keys(YOuzi.seats).forEach(k => {
+    const n = normName(k);
+    map[n] = map[n] || [];
+    YOuzi.seats[k].forEach(c => { if (map[n].indexOf(c) < 0) map[n].push(c); });
+  });
+  return map;
+})();
+/** 公开复盘名单的精确标签：返回 {cats:["youzi"/"quant"], version} 或 null（未命中不猜）。 */
+function tagOf(name) {
+  const cats = SEAT_MAP[normName(name)];
+  return cats ? { cats: cats.slice(), version: YOuzi.version } : null;
+}
+
 /** 一行席位（买/卖两份报表的字段同名）。`tradeId` 是本次上榜记录 id，用于按原因分组。 */
 function normSeat(x) {
   return {
@@ -39,7 +64,8 @@ function normSeat(x) {
     sell: num(x && x.SELL),
     net: num(x && x.NET),
     reason: String((x && x.EXPLANATION) || ""),
-    tradeId: String((x && x.TRADE_ID) || "")
+    tradeId: String((x && x.TRADE_ID) || ""),
+    youzi: tagOf(x && x.OPERATEDEPT_NAME)
   };
 }
 function parseSeats(j) {
@@ -123,5 +149,5 @@ function fetchSeats(day, code) {
 }
 
 module.exports = { fetchSeats: fetchSeats, TTL: TTL, TTL_EMPTY: TTL_EMPTY,
-  _pure: { num: num, validDay: validDay, validCode: validCode, normSeat: normSeat,
+  _pure: { num: num, validDay: validDay, validCode: validCode, normSeat: normSeat, normName: normName, tagOf: tagOf,
     parseSeats: parseSeats, dedupeSeats: dedupeSeats, groupSeats: groupSeats, urlOf: urlOf } };
