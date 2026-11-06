@@ -262,6 +262,8 @@
   .usstrip .ustime{margin-left:auto; font-size:calc(11px * var(--fs)); color:var(--sub); flex-shrink:0; padding-left:10px;}
   .usstrip .usedit{background:none; border:none; color:var(--sub); cursor:pointer; font-size:calc(14px * var(--fs)); flex-shrink:0; padding:0 4px;}
   .usstrip .usedit:hover{color:var(--accent);}
+  .usstrip .usopen{font-size:calc(11px * var(--fs)); color:var(--accent); border:1px solid var(--line); border-radius:5px; padding:1px 6px; flex-shrink:0; text-decoration:none; margin-left:2px;}
+  .usstrip .usopen:hover{border-color:var(--accent);}
   /* 主题美股雷达 */
   .ustheme{display:flex; gap:12px; flex-wrap:wrap; margin-bottom:12px;}
   .uscard{flex:1; min-width:320px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 14px;}

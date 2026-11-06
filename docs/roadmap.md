@@ -1374,3 +1374,17 @@ heat 下架后 `backtest_core.js` 残留 `heatPit`（meta 字段）/ `PIT`（cha
 - 页面：**涨停池**也加「次日概率」列（2+ 板，n/CI；1 板/ n<20 不显示）；龙头表同列保留。`analysis.probTable` 挂到 payload。
 **判据**：`node src/server/lhb_prob_monitor.js --eval --json`（collecting）· `node test/test_lhb.js` **126 项** · `npm run check` **exit 0** · 页面 probe ✓（控制台 0）。
 **还剩**：① 2026-11-09 起需每天 21:00 的链尾跑（`lhb_archive` 已接）持续写前瞻；② 100 天后才可判 pass/fail；③ 前瞻期间不许改 H7b 表/分箱/α；④ 1 板仍没有概率。
+
+---
+## §六百七十八 隔夜美股独立页 `/us`：设计 + 实施（2026-11-06）
+**用户目标**：把「产业链每日监控看板」的隔夜美股从主看板的一行 strip/弹窗，做成**单独页面**。
+**方案**：`docs/us_page_plan.md`（信息架构 / API 契约 / 质量口径 / 注册面 / 验收 / 回滚）。
+**实施**：
+- 新页 `public/us.html` + `public/js/us_app.js` + `public/css/us.css`，路由 `/us` → `/us.html`（与 `/lhb` 同模式）；无内联脚本/`on*`，响应式单列。
+- 新 API `GET /api/us`（`src/server/us_api.js` + `src/fetch/us_quotes.js`）：腾讯批量报价 + 东财 `push2` OTC 兜底；30s 缓存；`?fresh=1` 绕缓存。
+- 页面内容：4 指数 + 5 日 sparkline（`.DJI/.IXIC/.INX/.NDX`；裸码会返回空，已实测修正）、10 个分组（医药 4 子层）、市值加权/等权均值、缺失/suspect 质量条、5 条预警、USD/CNH/CNY、美股→A 股抽屉（`US_MAP` strength 1 高/2 中）。
+- 主看板：strip 加「独立页 →」；深链 `storage_dashboard.html?preset=&q=` 由独立小脚本 `us_link.js` 处理（不继续加长 `dashboard_app.js`）。
+- 登记：`STATIC_ALLOW`（us.html/us.css/us_app.js/us_link.js）、`pack_deploy` FRONTEND/BACKEND、`sw.js` SHELL（CACHE v151）、`us_map.js` 扩展返回 `US_GROUPS/US_SUB/US_ALERT_DEFAULT/US_SELF_ANCHOR`。
+**实测**：`/api/us` **148/148** 有报价（0 missing，Tencent 全覆盖；EM 兜底逻辑仍有固定向量测试）；suspect **1**（usSLDP，页面排除组均值）；4 指数 / 10 组 / 132 条映射；桌面 1600px 页面高 2116、手机 390px 横向溢出 **0**、控制台 error **0**。
+**判据**：`node test/test_lhb.js` **131 项**（含 `/us` 静态、报价解析、payload 148/10/132）· `node test/test_dashboard.js` · `node test/test_us_data.js` · `npm run check` **exit 0** · `node tools/pack_deploy.js --check` ✓ · 页面 probe ✓。
+**还剩**：① 上线后要确认腾讯字段布局（suspect 捕获会报；不静默补 0）；② 组均值当前用市值加权，无市值退等权（页面已标）；③ 页面是展示/联动，不做预测/交易建议；④ `us_link.js` 的深链只处理 `preset/q`，不改变主看板其它查询参数。

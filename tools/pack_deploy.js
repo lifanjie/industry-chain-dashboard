@@ -145,6 +145,9 @@ const BACKEND = [
    *   只能 vm 取）—— cross_core 与 us_overnight 共用它（★ 2026-10-11 补登记）。 */
   "src/core/us_map.js",
   "src/core/us_overnight.js",
+  /* ★ 2026-11-06：隔夜美股独立页（/api/us）—— 腾讯批量 + 东财兜底的报价器 + payload 组装。
+   *   页面是 public/us.html（FRONTEND 三件套之一）；漏登记 = 部署后 /api/us 502。 */
+  "src/fetch/us_quotes.js", "src/server/us_api.js",
   /* 期货解析：server.js 的 /api/futures 直接 require 它（同 history_core.js 的双用模式） */
   "src/core/futures_core.js",
   /* 期货抓取：server.js 与 alerts_server.js 共用同一份行情与缓存（面板/告警不能各抓一份） */
@@ -361,10 +364,10 @@ const BACKEND = [
 ];
 /* ② 前端页面与壳 */
 const FRONTEND = [
-  "public/storage_dashboard.html", "public/mobile.html", "public/auth.html", "public/lhb.html",
+  "public/storage_dashboard.html", "public/mobile.html", "public/auth.html", "public/lhb.html", "public/us.html",
   "public/manifest.webmanifest", "public/sw.js",
   /* P2 前端拆分：页面 <style> 外链成的样式表（URL 扁平：/dashboard.css 等，磁盘在 public/css/） */
-  "public/css/dashboard.css", "public/css/mobile.css", "public/css/auth.css", "public/css/lhb.css",
+  "public/css/dashboard.css", "public/css/mobile.css", "public/css/auth.css", "public/css/lhb.css", "public/css/us.css",
   /* C 阶段拆出的前端脚本（顺序与 HTML 里的 <script src> 一致） */
   "public/js/ui_core.js", "public/js/news_feed_view.js", "public/js/news_filter_view.js", "public/js/sectors_view.js", "public/js/picks_side_view.js", "public/js/picks_intra_view.js", "public/js/auth_app.js", "public/js/mobile_app.js", "public/js/mobile_boot.js", "public/js/dashboard_app.js", "public/js/push_view.js", "public/js/dashboard_boot.js", "public/js/event_delegate.js", "public/js/pw_policy.js", "public/js/sort_registry.js", "public/js/market_data.js", "public/js/quote_source.js", "public/js/chart_view.js", "public/js/positions.js", "public/js/signals_view.js", "public/js/render_table.js", "public/js/lhb_app.js",
   /* 期货看板渲染（自包含：自带挂载/弹窗/刷新） */
@@ -372,7 +375,11 @@ const FRONTEND = [
   /* 选股连榜面板渲染（同上；并给主表名称列提供连榜徽章） */
   "public/js/picks_view.js",
   /* 筹码分布视图（同上：自带样式与懒加载；提供主表「获利盘%」列、个股详情筹码块、链级筹码面板） */
-  "public/js/cyq_view.js"
+  "public/js/cyq_view.js",
+  /* 隔夜美股独立页（自包含：只消费 /api/us + /api/fx + /api/uskline） */
+  "public/js/us_app.js",
+  /* 主看板 → 独立页的深链（?preset=&q=）；单独一份，避免主脚本继续变长 */
+  "public/js/us_link.js"
 ];
 /* ③ 说明文档（随包一份，服务器上可直接查）
  * ai_api.md 是**给 AI 助手看的使用说明**（端点、curl 示例、口径与纪律）：AI 在服务器上读它就能上手。 */

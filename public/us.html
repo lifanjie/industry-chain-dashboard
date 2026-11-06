@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>🇺🇸 隔夜美股 · 产业链看板</title>
+<link rel="stylesheet" href="/us.css">
+</head>
+<body>
+<header class="uh">
+  <div class="uh-l"><a class="back" href="/storage_dashboard.html">← 主看板</a><h1>🇺🇸 隔夜美股</h1>
+    <span id="usSession" class="chip">时段…</span><span id="usAsOf" class="sub">加载中…</span></div>
+  <div class="uh-r"><input id="usQ" type="search" placeholder="搜索名称 / 代码 / 标签…" autocomplete="off">
+    <button id="usRefresh" class="btn" type="button">↻ 刷新</button></div>
+</header>
+
+<main>
+  <div id="usQuality" class="quality"></div>
+  <section id="usAlerts" class="alerts"></section>
+  <section class="panel">
+    <div class="phead"><h2>📊 指数</h2><span class="sub" id="usIdxNote"></span></div>
+    <div id="usIndices" class="indices"><div class="empty">加载中…</div></div>
+    <div id="usFx" class="fx"></div>
+  </section>
+
+  <section class="toolbar">
+    <button class="chip on" data-filter="all" type="button">全部</button>
+    <button class="chip" data-filter="up" type="button">仅上涨</button>
+    <button class="chip" data-filter="down" type="button">仅下跌</button>
+    <button class="chip" data-filter="alerts" type="button">仅预警</button>
+    <span class="sp"></span>
+    <label class="sub">排序
+      <select id="usSort">
+        <option value="pct-">涨跌幅（跌优先）</option>
+        <option value="pct+">涨跌幅（涨优先）</option>
+        <option value="mcap-">市值（大优先）</option>
+        <option value="name">名称</option>
+      </select>
+    </label>
+    <span id="usCount" class="sub"></span>
+  </section>
+
+  <div id="usGroups" class="groups"><div class="empty">加载中…</div></div>
+</main>
+
+<footer class="uf">
+  <div><b>来源</b>：腾讯美股批量（主）/ 东财 push2（OTC 兜底）/ 新浪（指数 5 日收盘）/ <code>/api/fx</code>（汇率）。</div>
+  <div><b>口径</b>：美股 T-1 收盘；盘中会变；组均值 = 有效样本的市值加权（无市值退等权），缺失不补 0，suspect 排除出均值。</div>
+  <div><b>边界</b>：US_MAP 是人工产业链映射（strength 1 高 / 2 中），不是因果，也不是买卖建议。</div>
+</footer>
+
+<aside id="usDrawer" class="drawer" aria-hidden="true">
+  <div class="dh"><b id="usDrawerTitle">—</b><button id="usDrawerClose" type="button">✕</button></div>
+  <div id="usDrawerBody" class="db"></div>
+</aside>
+<div id="usMask" class="mask" hidden></div>
+
+<script src="/us_app.js"></script>
+</body>
+</html>

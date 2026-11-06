@@ -17,17 +17,21 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 
-/** @returns {{usMap:object|null, usDef:array|null, error?:string}} */
+/** @returns {{usMap:object|null, usDef:array|null, groups?:array, sub?:object, alerts?:array, selfAnchor?:object, error?:string}} */
 function readUsMap(dir) {
   try {
     const d = path.resolve(dir);
     const sb = {};
     vm.createContext(sb);
     vm.runInContext(fs.readFileSync(path.join(d, "us_data.js"), "utf8") +
-      "; this.__U = { map: (typeof US_MAP!=='undefined'?US_MAP:null), def: (typeof US_DEFAULT!=='undefined'?US_DEFAULT:null) };", sb);
+      "; this.__U = { map: (typeof US_MAP!=='undefined'?US_MAP:null), def: (typeof US_DEFAULT!=='undefined'?US_DEFAULT:null)," +
+      " groups: (typeof US_GROUPS!=='undefined'?US_GROUPS:null), sub: (typeof US_SUB!=='undefined'?US_SUB:null)," +
+      " alerts: (typeof US_ALERT_DEFAULT!=='undefined'?US_ALERT_DEFAULT:null)," +
+      " selfAnchor: (typeof US_SELF_ANCHOR!=='undefined'?US_SELF_ANCHOR:null) };", sb);
     const u = sb.__U || {};
-    return { usMap: u.map || null, usDef: u.def || null };
-  } catch (e) { return { usMap: null, usDef: null, error: e.message }; }
+    return { usMap: u.map || null, usDef: u.def || null, groups: u.groups || null,
+      sub: u.sub || null, alerts: u.alerts || null, selfAnchor: u.selfAnchor || null };
+  } catch (e) { return { usMap: null, usDef: null, groups: null, sub: null, alerts: null, selfAnchor: null, error: e.message }; }
 }
 
 module.exports = { readUsMap };

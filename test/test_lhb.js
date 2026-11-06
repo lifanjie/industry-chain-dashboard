@@ -18,6 +18,9 @@ const fs = require("fs"), path = require("path");
 const DIR = path.resolve(__dirname, "..");
 const LIVE = require(path.join(DIR, "src", "fetch", "lhb_live.js"));
 const API = require(path.join(DIR, "src", "server", "lhb_api.js"));
+const UQ = require(path.join(DIR, "src", "fetch", "us_quotes.js"));
+const UAPI = require(path.join(DIR, "src", "server", "us_api.js"));
+const USM = require(path.join(DIR, "src", "core", "us_map.js"));
 const STORE = require(path.join(DIR, "src", "shared", "lhb_store.js"));
 const REASON = require(path.join(DIR, "src", "fetch", "zt_reason.js"));
 const ARCH = require(path.join(DIR, "src", "server", "lhb_archive.js"));
@@ -603,6 +606,27 @@ console.log("\n=== 12. 打板预测（预注册 P1/P2）：龙头排序 / 基准
   chk("⑬ 预注册文档存在，且写死了 120 天留出/5pp/60 条/|t|≥2",
     (() => { const d = read("docs/lhb_prediction_prereg.md"); return d.indexOf("120 天") >= 0 && d.indexOf("5pp") >= 0 && d.indexOf("60 条") >= 0 && d.indexOf("|t| ≥ 2") >= 0; })());
 }
+
+/* 独立页 /us 的静态契约（2026-11-06；不新增套件/基线，跟本套件一起跑） */
+const usHtml = read("public/us.html"), usApp = read("public/js/us_app.js"), usCss = read("public/css/us.css");
+chk("⑭ /us 独立页：挂载点齐、无内联 on*、只走 /api/us",
+  ["usIndices", "usGroups", "usAlerts", "usDrawer", "usQuality"].every(id => usHtml.indexOf('id="' + id + '"') >= 0) &&
+  !/\son[a-z]+\s*=/i.test(usHtml) && usHtml.indexOf('src="/us_app.js"') >= 0 && usHtml.indexOf('href="/us.css"') >= 0 &&
+  usApp.indexOf("/api/us") >= 0 && usApp.indexOf("uskline") >= 0 && usCss.indexOf(".groups") >= 0);
+const f46 = Array(46).fill(""); f46[3] = "100"; f46[4] = "90"; f46[31] = "10"; f46[32] = "11.11"; f46[45] = "123";
+const uq = UQ.parseTencent('v_usNVDA="' + f46.join("~") + '"', ["usNVDA"]).usNVDA;
+chk("⑮ 美股报价解析：价格/涨跌幅/市值；反算一致不标 suspect", uq && uq.price === 100 && uq.pct === 11.11 && uq.mcap === 123 && uq.suspect === false);
+chk("⑯ 登记：/api/us + /us 路由 + STATIC_ALLOW + pack + SW 五处",
+  read("server.js").indexOf('"/api/us"') >= 0 && read("server.js").indexOf('"/us"') >= 0 &&
+  read("tools/pack_deploy.js").indexOf('"public/us.html"') >= 0 &&
+  read("public/sw.js").indexOf('"./us.html"') >= 0);
+chk("⑰ /api/us payload 组装是纯函数（可离线测，不在 HTTP handler 里算）", typeof UAPI.build === "function");
+const usMeta = USM.readUsMap(path.join(DIR, "data"));
+const usP = UAPI.build({ usDJI: { price: 40000, pct: 1, mcap: 0 }, usNVDA: { price: 100, pct: 2.5, mcap: 100 } }, usMeta, { now: new Date("2026-11-06T15:00:00Z") });
+chk("⑱ /api/us payload：148 只 / 10 组 / links 132；缺失不补 0；4 个指数",
+  usP.ok && usP.counts.defaults === 148 && usP.counts.groups === 10 && usP.counts.links === 132 &&
+  usP.quality.ok === 3 && usP.quality.missing === 145 && usP.indices.n === 4 && usP.session.status === "regular",
+  JSON.stringify({ q: usP.quality.ok + "/" + usP.quality.n, idx: usP.indices.n, s: usP.session.status }));
 
 console.log("\n" + (fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 通过 " + pass + " 项（全部通过）"));
 process.exit(fail ? 1 : 0);
