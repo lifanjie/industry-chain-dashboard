@@ -647,6 +647,11 @@ chk("⑲ 顶部项目 tabs：四页都有 产业链看板 / 隔夜美股 / 龙�
     h.indexOf("产业链看板") >= 0 && h.indexOf("隔夜美股") >= 0 && h.indexOf("龙虎榜") >= 0 && h.indexOf("涨停板") >= 0) &&
   read("server.js").indexOf('"tabs.css"') >= 0 && read("tools/pack_deploy.js").indexOf('"public/css/tabs.css"') >= 0 &&
   read("public/sw.js").indexOf('"./tabs.css"') >= 0);
+const dashMain = read("public/js/dashboard_app.js"), mainHtml = read("public/storage_dashboard.html");
+chk("⑳ 产业链看板已移除隔夜美股模块（条/主题/预警/弹窗/取数全删），只保留顶部导航",
+  !/(usStrip|usTheme|usAlert|usMapMask|usEditMask|usAlertMask)/.test(mainHtml) &&
+  !/(loadUS|renderUS|usWatch|loadFX|loadUSSpark)/.test(dashMain) &&
+  mainHtml.indexOf('href="/us"') >= 0);
 
 console.log("\n" + (fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 通过 " + pass + " 项（全部通过）"));
 process.exit(fail ? 1 : 0);

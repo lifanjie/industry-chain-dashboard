@@ -31,15 +31,6 @@
     </div>
   </header>
 
-  <div class="usstrip" id="usStrip">
-    <span class="uslabel">🇺🇸 隔夜美股</span>
-    <span class="usitem"><span class="n">加载中…</span></span>
-  </div>
-
-  <div class="usalert" id="usAlert"></div>
-
-  <div class="ustheme" id="usTheme"></div>
-
   <!-- 期货看板：外盘（隔夜先行）+ 国内商品夜盘。行情走 /api/futures 服务端代理
        （新浪 hq.sinajs 需 Referer 防盗链，浏览器直连会被拒），渲染逻辑在 futures_view.js。
        容器 id 是挂载点：futures_view.js 找不到 #futStrip 就静默不启用，所以移动端可单独决定。 -->
@@ -268,51 +259,12 @@
   </div>
 </div>
 
-<!-- 美股影响A股映射弹窗 -->
-<div class="modal-mask" id="usMapMask" data-act="closeModal" data-arg="[&quot;@event&quot;]">
-  <div class="modal wide" data-act="@stop">
-    <div class="mhead"><span id="usMapTitle">→ 影响 A 股</span><button id="usMapSortBtn" style="width:auto;padding:0 10px;" data-act="toggleUSMapSort" data-arg="[]">按跌幅 ↓</button><button data-act="closeModal" data-arg="[]">✕</button></div>
-    <div class="wlist" id="usMapList" style="max-height:52vh; overflow:auto; border:1px solid var(--line); border-radius:10px;"></div>
-  </div>
-</div>
-
-<!-- 涨跌贡献拆解弹窗 -->
-<div class="modal-mask" id="usBrkMask" data-act="closeModal" data-arg="[&quot;@event&quot;]">
-  <div class="modal wide" data-act="@stop">
-    <div class="mhead"><span id="usBrkTitle">涨跌贡献拆解</span><button data-act="closeModal" data-arg="[]">✕</button></div>
-    <div class="wlist" id="usBrkList" style="max-height:52vh; overflow:auto; border:1px solid var(--line); border-radius:10px;"></div>
-  </div>
-</div>
-
-<!-- MA 走势弹窗 -->
+<!-- 分时资金流弹窗 -->
 <div class="modal-mask" id="maMask" data-act="closeModal" data-arg="[&quot;@event&quot;]">
   <div class="modal" data-act="@stop">
     <div class="mhead"><span id="maTitle">MA 走势</span><button data-act="closeModal" data-arg="[]">✕</button></div>
     <div id="maInfo" style="margin-bottom:8px; font-size:calc(13px * var(--fs)); color:var(--sub);"></div>
     <div id="maSvg"></div>
-  </div>
-</div>
-
-<!-- 美股观察编辑弹窗 -->
-<div class="modal-mask" id="usEditMask" data-act="closeModal" data-arg="[&quot;@event&quot;]">
-  <div class="modal wide" data-act="@stop">
-    <div class="mhead"><span>✎ 编辑美股观察</span><button data-act="closeModal" data-arg="[]">✕</button></div>
-    <div class="wsearch">
-      <input id="usAddCode" placeholder="腾讯代码 usNVDA / hkHSCEI，或东财美股代码 105.USSKHY（OTC）">
-      <input id="usAddLabel" placeholder="显示名称，如 英伟达 / SK海力士">
-      <select id="usAddGroup">
-        <option value="ai">🤖 AI算力</option>
-        <option value="mem">💾 存储</option>
-        <option value="sem">🔧 设备/材料</option>
-        <option value="bot">🦾 机器人</option>
-        <option value="idx">📊 指数</option>
-      </select>
-      <button data-act="addUSItem" data-arg="[]">＋ 添加</button>
-      <button id="usResetBtn" data-act="resetUSWatch" data-arg="[]">恢复默认</button>
-    </div>
-    <div class="wcols">
-      <div class="wcol"><h4>当前观察（<span id="usCount">0</span>）· 点击代码可查看腾讯行情</h4><div class="wlist" id="usList"></div></div>
-    </div>
   </div>
 </div>
 
@@ -367,22 +319,6 @@
   </div>
 </div>
 
-<!-- 美股预警设置弹窗 -->
-<div class="modal-mask" id="usAlertMask" data-act="closeModal" data-arg="[&quot;@event&quot;]">
-  <div class="modal" data-act="@stop">
-    <div class="mhead"><span>🚨 美股联动预警设置</span><button data-act="closeModal" data-arg="[]">✕</button></div>
-    <div class="wsearch">
-      <input id="alAddCode" placeholder="腾讯代码，如 usMU / usNVDA">
-      <input id="alAddLabel" placeholder="名称，如 美光">
-      <input id="alAddTh" placeholder="触发跌幅阈值%，如 -8" style="width:110px;">
-      <button data-act="addUSAlert" data-arg="[]">＋ 添加</button>
-      <button id="usAlertResetBtn" data-act="resetUSAlerts" data-arg="[]">恢复默认</button>
-    </div>
-    <div class="wlist" id="alList" style="max-height:44vh; overflow:auto; border:1px solid var(--line); border-radius:10px;"></div>
-    <div class="mfoot"><span>预警标的需在 <b>美股观察列表</b> 内（✎ 中添加）才会生效；<b>点击预警条</b>跳转到对应 A 股。映射关系见弹窗内“查看影响 A 股”。</span></div>
-  </div>
-</div>
-
 <script src="fin_data.js"></script>
 <script src="h1_data.js"></script>
 <script src="quality.js"></script>
@@ -396,7 +332,6 @@
 <script src="snapshot_health.js"></script>
 <script src="boards_src_note.js"></script>
 <script src="history_core.js"></script>
-<script src="us_data.js"></script>
 <script src="futures_core.js"></script>
 <script src="futures_data.js"></script>
 <!-- 前端工具（C 阶段从下方内联脚本拆出；顺序即执行顺序，必须在内联段之前）。

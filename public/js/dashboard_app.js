@@ -1,201 +1,4 @@
 "use strict";
-let usWatch = loadUSWatch();
-let usQuote = {}, usSpark = {}, usFx = "", usTime = "";   // 行情/5日K线/汇率/时间缓存（避免刷新互相覆盖）
-let usSortMode = {};                                       // 每张主题卡的排序方向：down=跌幅优先(默认) up=涨幅优先
-function loadUSWatch() {
-  try {
-    const v = LS.getItem("dsh_uswatch");
-    if (v) { const a = JSON.parse(v); if (Array.isArray(a) && a.length && a.every(x => x && x.c && x.l)) {
-      // 旧版韩股代码迁移为美股 OTC 代码（emKRX000660 → usSKHY / 105.USSKHY）
-      const migrate = { emKRX000660: { c: "usSKHY", secid: "105.USSKHY" }, emKRX005930: { c: "usSSNLF", secid: "105.SSNLF" } };
-      a.forEach(x => { const m = migrate[x.c]; if (m) { x.c = m.c; x.secid = m.secid; } });
-      /* ★ 2026-11-06（用户点名「隔夜美股只保留美股」）：老访客存过的 hk*（恒指/恒生国企/信达/康方…）在这里剔掉 ——
-       *   只删 US_DEFAULT 只管得到新访客，已保存的 `dsh_uswatch` 才是他们真正在看的那份。全被剔空 ⇒ 回落默认。 */
-      const usOnly = a.filter(x => !/^hk/i.test(String(x.c)));
-      if (usOnly.length) return usOnly;
-    } }
-  } catch(e){}
-  return US_DEFAULT.map(x => ({ c: x.c, l: x.l, g: x.g, tag: x.tag, src: x.src, secid: x.secid }));
-}
-function saveUSWatch() { try { LS.setItem("dsh_uswatch", JSON.stringify(usWatch)); } catch(e){} }
-function resetUSWatch() { usWatch = US_DEFAULT.map(x => ({ c: x.c, l: x.l, g: x.g, tag: x.tag, src: x.src, secid: x.secid })); saveUSWatch(); renderUSWatchModal(); refresh(); }
-function toggleUSSort(g) { usSortMode[g] = usSortMode[g] === "up" ? "down" : "up"; renderUS(); }
-function usGroupLabel(g) { const gr = US_GROUPS.find(x => x.g === g); return gr ? gr.icon + " " + gr.l : g; }
-function renderUSWatchModal() {
-  const box = document.getElementById("usList");
-  document.getElementById("usCount").textContent = usWatch.length;
-  const rb = document.getElementById("usResetBtn");
-  if (rb) rb.textContent = "恢复默认 " + US_DEFAULT.length + " 只";
-  box.innerHTML = usWatch.map(x =>
-    `<div class="witem"><span class="wname">${esc(x.l)}</span><span class="wcode">${x.c}</span><span class="wseg">${esc(usGroupLabel(x.g))}${x.src === "em" ? ' <span class="tg">东财全球</span>' : ""}</span><button class="wdel" data-act="@seq" data-arg="[[&quot;@stop&quot;,[]],[&quot;removeUSItem&quot;,[&quot;${x.c}&quot;,&quot;${x.g}&quot;]]]">移除</button></div>`
-  ).join("") || '<div class="wempty">暂无，请添加</div>';
-}
-function addUSItem() {
-  const raw = document.getElementById("usAddCode").value.trim();
-  const l = document.getElementById("usAddLabel").value.trim();
-  const g = document.getElementById("usAddGroup").value;
-  if (!raw) return;
-  // 含 "." → 东财全球代码（如 100.KRX000660）；否则腾讯代码（us/hk）
-  let item = { c: raw, l: l || raw, g };
-  if (raw.indexOf(".") > 0) item = { c: "em" + raw.replace(/^[0-9]+\./, ""), l: l || raw, g, src: "em", secid: raw };
-  if (usWatch.some(x => x.c === item.c && x.g === g)) { document.getElementById("usAddCode").value = ""; return; }
-  usWatch.push(item);
-  saveUSWatch(); renderUSWatchModal(); refresh();
-  document.getElementById("usAddCode").value = ""; document.getElementById("usAddLabel").value = "";
-}
-function removeUSItem(c, g) {
-  usWatch = usWatch.filter(x => !(x.c === c && (g === undefined || x.g === g)));
-  saveUSWatch(); renderUSWatchModal(); refresh();
-}
-function usSparkSvg(x) {
-  const arr = usSpark[x.c];
-  if (!arr || arr.length < 2) return "";
-  const closes = arr.map(p => p.c);
-  const up = closes[closes.length - 1] >= closes[0];
-  const col = up ? "#f85149" : "#2ea043";
-  const w = 36, h = 10, pad = 1;
-  const mn = Math.min(...closes), mx = Math.max(...closes), span = (mx - mn) || 1;
-  const pts = closes.map((v, i) => (pad + i / (closes.length - 1) * (w - pad * 2)).toFixed(1) + "," + (pad + (mx - v) / span * (h - pad * 2)).toFixed(1)).join(" ");
-  return `<svg width="${w}" height="${h}" style="vertical-align:middle;margin-left:4px;" title="近5日收盘"><polyline fill="none" stroke="${col}" stroke-width="1.2" points="${pts}"/></svg>`;
-}
-function usItemHtml(x, q, small, titleExtra) {
-  const pct = q.pct;
-  const arrow = pct > 0 ? "▲" : (pct < 0 ? "▼" : "•");
-  const tag = (small && x.tag) ? `<span class="tg">${x.tag}</span>` : "";
-  const tip = x.c + (titleExtra || "") + "：点击查看影响 A 股";
-  return `<span class="usitem${small ? " sm" : ""}" title="${esc(tip)}" data-act="openUSMap" data-arg="[&quot;${x.c}&quot;]"><span class="n">${x.l}${tag}</span><span class="p ${cls(pct)}">${fmt(q.price, q.price > 10000 ? 0 : 2)}</span><span class="c ${cls(pct)}">${arrow} ${fmt(pct, 2, true)}%</span>${small ? usSparkSvg(x) : ""}</span>`;
-}
-function renderUS() {
-  const strip = document.getElementById("usStrip");
-  const theme = document.getElementById("usTheme");
-  let stripHtml = "";
-  usWatch.filter(x => x.g === "idx").forEach(x => { const q = usQuote[x.c]; if (q) stripHtml += usItemHtml(x, q); });
-  const base = '<span class="uslabel">🇺🇸 隔夜美股</span>' +
-    '<button class="usedit" data-act="@open" data-arg="[&quot;usEditMask&quot;,&quot;renderUSWatchModal&quot;]" title="编辑观察标的">✎</button>' +
-    '<button class="usedit" data-act="@open" data-arg="[&quot;usAlertMask&quot;,&quot;renderUSAlertModal&quot;]" title="联动预警设置">⚙</button>' +
-    '<a class="usopen" href="/us.html" title="打开隔夜美股页面">隔夜美股 →</a>' +
-    (stripHtml || '<span class="usitem"><span class="n">—</span></span>') +
-    (usTime ? `<span class="ustime">更新 ${usTime.slice(5, 10)} ${usTime.slice(-8, -3)}</span>` : "");
-  if (strip) strip.innerHTML = base + usFx;
-  let themeHtml = "";
-  US_GROUPS.filter(gr => gr.g !== "idx").forEach(gr => {
-    const items = usWatch.filter(x => x.g === gr.g);
-    if (!items.length) return;
-    const mode = usSortMode[gr.g] === "up" ? 1 : -1;   // down=跌幅优先(升序) up=涨幅优先(降序)
-    items.sort((a, b) => mode * ((usQuote[a.c] ? usQuote[a.c].pct : 0) - (usQuote[b.c] ? usQuote[b.c].pct : 0)));
-    let sum = 0, n = 0, wsum = 0, mcapSum = 0, itemHtml = "";
-    items.forEach(x => { const q = usQuote[x.c]; if (!q) return; sum += (q.pct || 0); n++; if (q.mcap > 0) { wsum += (q.pct || 0) * q.mcap; mcapSum += q.mcap; } });
-    items.forEach(x => {
-      const q = usQuote[x.c]; if (!q) return;
-      const w = mcapSum > 0 && q.mcap > 0 ? q.mcap / mcapSum : 0;
-      const contrib = w * (q.pct || 0);
-      const extra = w > 0 ? ` · 权重 ${(w * 100).toFixed(1)}% · 贡献 ${fmt(contrib, 2, true)}pp` : "";
-      itemHtml += usItemHtml(x, q, true, extra);
-    });
-    const avg = mcapSum > 0 ? wsum / mcapSum : (n ? sum / n : 0);   // 总市值加权；无市值数据时退化为简单平均
-    const sortTxt = mode === -1 ? "按跌幅 ↓" : "按涨幅 ↑";
-    themeHtml += `<div class="uscard"><h4 data-act="toggleUSSort" data-arg="[&quot;${gr.g}&quot;]" title="点击切换排序">${gr.icon} ${gr.l} <span class="avg ${cls(avg)}" data-act="@seq" data-arg="[[&quot;@stop&quot;,[]],[&quot;openBrk&quot;,[&quot;${gr.g}&quot;]]]" title="涨跌贡献拆解（市值加权）">${fmt(avg, 2, true)}%</span> <span class="hint">${sortTxt} · 点均涨跌看贡献拆解</span></h4><div class="items">${itemHtml || '<span class="n">—</span>'}</div></div>`;
-  });
-  if (theme) theme.innerHTML = themeHtml;
-  // 联动预警条（配置可在 ⚙ 中修改；仅在美股观察列表内生效）
-  let alertHtml = "";
-  usAlertCfg.forEach(a => {
-    if (!usWatch.some(x => x.c === a.c)) return;   // 预警标的需在观察列表内
-    const q = usQuote[a.c];
-    if (q && q.pct != null && q.pct <= a.th) {
-      const mp = US_MAP[a.c] ? US_MAP[a.c].p : "ai";
-      const jmp = a.jump || "";
-      const click = jmp ? `onclick="jumpUS('${mp}','${jmp}')"` : "";
-      const tail = jmp ? ` → ${a.link} 明日承压风险高，点击查看` : `（${a.link || "关联说明" }）`;
-      alertHtml += `<div class="usalert" ${click} title="${esc(a.tip)}">${a.icon} 联动预警：<b class="up">${a.l} ${fmt(q.pct, 2, true)}%</b>（单日跌幅已超 ${Math.abs(a.th)}% 阈值）${tail}</div>`;
-    }
-  });
-  const al = document.getElementById("usAlert");
-  if (al) al.innerHTML = alertHtml;
-}
-function loadUSQuotes(force) {
-  if (!usWatch.length) {
-    const strip = document.getElementById("usStrip");
-    if (strip) strip.innerHTML = '<span class="uslabel">🇺🇸 隔夜美股</span><span class="usitem"><span class="n">（空，点 ✎ 添加）</span></span>';
-    const theme = document.getElementById("usTheme");
-    if (theme) theme.innerHTML = "";
-    return;
-  }
-  const tx = usWatch.filter(x => x.src !== "em" || /^us/i.test(x.c));   // 腾讯可试：普通 us/hk + us 前缀的东财标的（OTC，腾讯支持则数据更全）
-  const em = usWatch.filter(x => x.src === "em");                       // 东财兜底（仅当腾讯未提供时写入）
-  let pending = (tx.length ? 1 : 0) + (em.length ? 1 : 0);
-  const done = () => { if (--pending <= 0) { renderUS(); loadFX(force); } };
-  if (em.length) loadEMQuotes(em, done);
-  if (!tx.length) { done(); return; }
-  const codes = tx.map(x => x.c).join(",");
-  const s = document.createElement("script");
-  s.src = "https://qt.gtimg.cn/q=" + codes + "&_=" + Date.now();
-  s.onload = () => {
-    tx.forEach(x => {
-      const g = window["v_" + x.c] || window["v_" + x.c.toLowerCase()];
-      if (!g) return;
-      const f = g.split("~");
-      if (f.length < 35) return;
-      usQuote[x.c] = { price: parseFloat(f[3]), chg: parseFloat(f[31]), pct: parseFloat(f[32]), t: f[30] || "", mcap: parseFloat(f[45]) || null };
-      if (f[30]) usTime = f[30];
-    });
-    done();
-  };
-  s.onerror = () => done();   // 腾讯失败：东财源数据仍可渲染
-  document.head.appendChild(s);
-}
-/* 东财全球行情源（韩股等腾讯不覆盖的市场）：push2 直连 → /api/ulist 代理兜底 */
-async function loadEMQuotes(em, done) {
-  const secids = em.map(x => x.secid).join(",");
-  let j = null;
-  try { j = await fetchJson("https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&secids=" + secids + "&fields=" + EM_FIELDS + "&_=" + Date.now(), 8000); }
-  catch (e) { try { j = await fetchJson("/api/ulist?secids=" + secids, 10000); } catch (e2) {} }
-  const diff = j && j.data && j.data.diff;
-  if (Array.isArray(diff)) {
-    diff.forEach(d => {
-      if (!d || d.f12 == null || d.f3 == null) return;
-      const item = em.find(x => matchSecid(x, d.f12));
-      if (!item) return;
-      if (!usQuote[item.c]) usQuote[item.c] = { price: d.f2 != null ? d.f2 : null, chg: d.f4 != null ? d.f4 : null, pct: d.f3 != null ? d.f3 : null, t: "", mcap: null };   // 腾讯已有时不覆盖（腾讯数据含市值）
-    });
-  }
-  done();
-}
-function matchSecid(x, f12) {
-  const want = String(x.secid || "").replace(/^[0-9]+\./, "").toUpperCase();   // 100.KRX000660 → KRX000660
-  const got = String(f12).toUpperCase();
-  return got === want || got.endsWith(want) || want.endsWith(got);
-}
-async function loadFX(force) {
-  let fx = "";
-  try {
-    const j = await fetchJson("/api/fx" + (force ? "?fresh=1" : ""), 8000);
-    const add = (o, label, tip) => {
-      if (o && o.price != null) {
-        const pct = o.pct != null ? o.pct : 0;
-        fx += `<span class="usitem" title="${tip}"><span class="n">${label}</span>` +
-              `<span class="p ${cls(-pct)}">${fmt(o.price, 4)}</span>` +
-              `<span class="c ${cls(-pct)}">${fmt(pct, 2, true)}%</span></span>`;
-      }
-    };
-    add(j.cnh, "USD/CNH", "离岸人民币：正=美元升值/人民币贬值（利空）");
-    add(j.cny, "USD/CNY", "在岸人民币：正=美元升值/人民币贬值（利空）");
-  } catch(e) {}
-  usFx = fx;
-  if (fx) state.lastFxTs = Date.now();
-  renderUS();
-}
-async function loadUSSpark(force) {
-  const syms = [...new Set(usWatch.map(x => (x.c.startsWith("us") ? x.c.slice(2) : null)).filter(Boolean))];
-  if (!syms.length) return;
-  try {
-    const j = await fetchJson("/api/uskline?symbols=" + syms.join(",") + (force ? "&fresh=1" : ""), 40000);
-    (j.list || []).forEach(d => { if (d && d.closes && d.closes.length) usSpark["us" + d.symbol] = d.closes; });
-    renderUS();
-  } catch(e) {}
-}
-/* 美股 → 影响A股映射（[代码, 关联逻辑, 联动强度 1高/2中]） */
-
 /* 合并 2026H1 数据到 FIN */
 if (typeof H1 !== "undefined" && typeof FIN !== "undefined") Object.keys(H1).forEach(c => { if (FIN[c]) { FIN[c].h1 = H1[c].h1; FIN[c].h1note = H1[c].h1note; } });   /* ★ 2026-10-07（第十八轮，用户授权随 10-08 发布）：**`FIN` 也要 typeof 守卫** —— `H1` 早就守了，而 `fin_data.js` 缺失/被拦时 `FIN` 根本没声明 ⇒ 这一句抛 ReferenceError ⇒ 本文件顶层后续语句全不执行 ⇒ 页面级静默残废（改密弹窗点不开、设备列表空白） */
 /* ========== 状态（含当前板块预设） ========== */
@@ -332,7 +135,7 @@ function toggleTheme(){
   try { LS.setItem("dsh_theme", state.theme); } catch(e){}
   applyTheme();
 }
-let state = { map: {}, spark: {}, density: loadDensity(), hc: loadHC(), theme: loadTheme(), fsIdx: loadFontIdx(), preset: loadPreset(), source: null, filter: "全部", sort: "seg", search: "", lastOk: 0, showFin: loadShowFin(), riskOnly: loadRiskOnly(), trendOnly: loadTrendOnly(), qsOnly: loadQsOnly(), posOnly: loadPosOnly(), cols: loadCols(), lastSparkTs: 0, lastFxTs: 0 };
+let state = { map: {}, spark: {}, density: loadDensity(), hc: loadHC(), theme: loadTheme(), fsIdx: loadFontIdx(), preset: loadPreset(), source: null, filter: "全部", sort: "seg", search: "", lastOk: 0, showFin: loadShowFin(), riskOnly: loadRiskOnly(), trendOnly: loadTrendOnly(), qsOnly: loadQsOnly(), posOnly: loadPosOnly(), cols: loadCols(), lastSparkTs: 0 };
 function loadPosOnly(){
   try { const v = LS.getItem("dsh_posOnly"); if (v !== null) return v === "1"; } catch(e){}
   return false;
@@ -427,93 +230,6 @@ const rowSig = { struct: "", order: "", byCode: {}, segMap: {}, map: [], lastSeg
 /* ========== 以下内容已拆分到 market_data.js ========== */
 /* 行情数据层（东财/腾讯降级、分时与日K、近30日走势、美股5日走势） 修改请去 market_data.js，不要在这里补回（会造成重复定义）。 */
 
-let usAlertCfg = loadUSAlerts();
-function loadUSAlerts() {
-  try {
-    const v = JSON.parse(LS.getItem("dsh_usalerts") || "null");
-    if (Array.isArray(v) && v.length && v.every(x => x && x.c && typeof x.th === "number")) {
-      const arr = v.map(x => Object.assign({ icon: "🚨", link: "", jump: "", tip: "" }, x));
-      // 新版本新增的默认预警（如 SK海力士）自动补上，用户自定义项保留
-      US_ALERT_DEFAULT.forEach(d => { if (!arr.some(x => x.c === d.c)) arr.push({ ...d }); });
-      return arr;
-    }
-  } catch(e){}
-  return US_ALERT_DEFAULT.map(x => ({ ...x }));
-}
-function saveUSAlerts() { try { LS.setItem("dsh_usalerts", JSON.stringify(usAlertCfg)); } catch(e){} }
-function renderUSAlertModal() {
-  const box = document.getElementById("alList");
-  const rb = document.getElementById("usAlertResetBtn");
-  if (rb) rb.textContent = "恢复默认 " + US_ALERT_DEFAULT.length + " 条";
-  box.innerHTML = usAlertCfg.map((a, i) =>
-    `<div class="witem"><span class="wname">${esc(a.l)}</span><span class="wcode">${a.c}</span><span class="wseg">跌幅 &lt; ${a.th}% 触发</span><span class="wseg" style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(a.link || "（未填关联说明）")}</span><button class="wdel" data-act="removeUSAlert" data-arg="[${i}]">移除</button></div>`
-  ).join("") || '<div class="wempty">暂无预警，请添加</div>';
-}
-function addUSAlert() {
-  const c = document.getElementById("alAddCode").value.trim();
-  const l = document.getElementById("alAddLabel").value.trim();
-  const th = parseFloat(document.getElementById("alAddTh").value);
-  if (!c || isNaN(th) || th >= 0) return;
-  if (usAlertCfg.some(x => x.c === c)) { document.getElementById("alAddCode").value = ""; return; }
-  usAlertCfg.push({ c, l: l || c, th, icon: "🚨", link: "", jump: "", tip: "" });
-  saveUSAlerts(); renderUSAlertModal(); renderUS();
-  document.getElementById("alAddCode").value = ""; document.getElementById("alAddLabel").value = ""; document.getElementById("alAddTh").value = "";
-}
-function removeUSAlert(i) {
-  usAlertCfg.splice(i, 1);
-  saveUSAlerts(); renderUSAlertModal(); renderUS();
-}
-function resetUSAlerts() {
-  usAlertCfg = US_ALERT_DEFAULT.map(x => ({ ...x }));
-  saveUSAlerts(); renderUSAlertModal(); renderUS();
-}
-let usMapCode = null, usMapChg = {}, usMapSortMode = "down";   // 映射弹窗状态：当前美股/实时涨跌/排序方向
-function toggleUSMapSort() {
-  usMapSortMode = usMapSortMode === "down" ? "up" : "down";
-  const btn = document.getElementById("usMapSortBtn");
-  if (btn) btn.textContent = usMapSortMode === "down" ? "按跌幅 ↓" : "按涨幅 ↑";
-  renderUSMap();
-}
-function renderUSMap() {
-  const box = document.getElementById("usMapList");
-  const map = US_MAP[usMapCode];
-  if (!map) { box.innerHTML = ""; return; }
-  const items = map.items.slice();
-  items.sort((a, b) => {
-    const ca = usMapChg[a[0]] != null ? usMapChg[a[0]] : 999;
-    const cb = usMapChg[b[0]] != null ? usMapChg[b[0]] : 999;
-    return usMapSortMode === "down" ? ca - cb : cb - ca;
-  });
-  box.innerHTML = items.map(([code, why, s]) => {
-    const st = allStocks().find(x => x.code === code);
-    const sb = s === 1 ? '<span class="sbadge s1">高</span>' : '<span class="sbadge s2">中</span>';
-    const chg = usMapChg[code];
-    const chgHtml = chg != null ? `<span class="c ${cls(chg)}">${fmt(chg, 2, true)}%</span>` : '<span class="flat">—</span>';
-    return `<div class="witem" data-act="jumpUS" data-arg="[&quot;${map.p}&quot;,&quot;${code}&quot;]"><span class="wname">${esc(st ? st.name : code)}</span><span class="wcode">${code}</span><span class="wseg">${esc(why)}</span>${sb}${chgHtml}<span class="wadd">→ 查看</span></div>`;
-  }).join("");
-}
-async function openUSMap(c) {
-  const w = usWatch.find(x => x.c === c);
-  const map = US_MAP[c];
-  const box = document.getElementById("usMapList");
-  document.getElementById("usMapTitle").textContent = (w ? w.l : c) + "（" + c + "）→ 影响 A 股";
-  document.getElementById("usMapMask").style.display = "flex";
-  usMapCode = c; usMapChg = {}; usMapSortMode = "down";
-  const btn = document.getElementById("usMapSortBtn");
-  if (btn) btn.textContent = "按跌幅 ↓";
-  if (!map || !map.items || !map.items.length) {
-    box.innerHTML = '<div class="fempty">暂无直接映射标的（该股与 A 股联动较弱或无对应标的）</div>';
-    return;
-  }
-  box.innerHTML = '<div class="fempty">加载实时行情…</div>';
-  try {
-    const secids = map.items.map(x => emSecid(x[0])).join(",");
-    const j = await fetchJson("/api/ulist?secids=" + secids, 10000);
-    ((j && j.data && j.data.diff) || []).forEach(d => { if (d && d.f12) usMapChg[d.f12] = d.f3 != null ? d.f3 : null; });
-  } catch(e) {}
-  map.items.forEach(([code]) => { if (usMapChg[code] === undefined && state.map[code] && state.map[code].f3 != null) usMapChg[code] = state.map[code].f3; });
-  renderUSMap();
-}
 /* 布林带(20,2)：唯一实现。口径与候选因子 `bollPos` **同式** `(c − MA20) / (2σ20)`，
  * 只作图表展示，**不进排序权重、不参与买卖判定**（实测边际为零：docs/选股公式借入可行性.md §三·族B）。 */
 function bollBands(c, k, mult) {
@@ -561,32 +277,8 @@ function openMATrend(code) {
   }
   document.getElementById("maMask").style.display = "flex";
 }
-function openBrk(g) {  const gr = US_GROUPS.find(x => x.g === g);
-  const items = usWatch.filter(x => x.g === g);
-  let mcapSum = 0;
-  items.forEach(x => { const q = usQuote[x.c]; if (q && q.mcap > 0 && q.pct != null) mcapSum += q.mcap; });
-  const rows = [];
-  items.forEach(x => {
-    const q = usQuote[x.c];
-    if (!q || q.pct == null) return;
-    const w = mcapSum > 0 && q.mcap > 0 ? q.mcap / mcapSum : 0;
-    rows.push({ x, pct: q.pct, w, contrib: w * q.pct });
-  });
-  rows.sort((a, b) => a.contrib - b.contrib);   // 贡献最负在前（拖累最大）
-  document.getElementById("usBrkTitle").textContent = gr.icon + " " + gr.l + " · 涨跌贡献拆解（总市值加权）";
-  document.getElementById("usBrkList").innerHTML = rows.map(r =>
-    `<div class="witem"><span class="wname">${esc(r.x.l)}</span><span class="wseg">权重 ${(r.w * 100).toFixed(1)}%</span><span class="c ${cls(r.pct)}">${fmt(r.pct, 2, true)}%</span><span class="c ${cls(r.contrib)}" style="min-width:auto;">贡献 ${fmt(r.contrib, 2, true)}pp</span></div>`
-  ).join("") || '<div class="wempty">暂无市值/行情数据</div>';
-  document.getElementById("usBrkMask").style.display = "flex";
-}
-function jumpUS(p, code) {
-  setPreset(p);
-  closeModal();
-  setTimeout(() => openChart(code), 150);
-}
-
 /* ========== 主刷新 ========== */
-async function refresh(forceUs) {
+async function refresh() {
   if (refreshing) return;
   refreshing = true;
   try {
@@ -594,7 +286,6 @@ async function refresh(forceUs) {
     const q = await loadQuotesBestEffort(); const map = q.map, source = q.source;
     state.map = map; state.source = source; state.lastOk = Date.now();
     render();
-    loadUSQuotes(forceUs);      // 手动"立即刷新"时 forceUs=true → 汇率也强制刷新
     document.getElementById("errBox").style.display = "none";
   } catch (e) {
     const box = document.getElementById("errBox");
@@ -1020,7 +711,6 @@ function syncLocalSnapshot() {
   });
   return {
     watch: watchAll,
-    usalerts: safeParse(LS.getItem("dsh_usalerts") || "null"),
     aacfg: safeParse(LS.getItem("dsh_aacfg") || "null"),
     cols: safeParse(LS.getItem("dsh_cols") || "null"),
     ui: safeParse(LS.getItem("dsh_ui_" + state.preset) || "null"),
@@ -1032,7 +722,7 @@ function syncLocalSnapshot() {
 }
 function syncHasLocal() {
   const snap = syncLocalSnapshot();
-  return Object.keys(snap.watch || {}).length > 0 || !!snap.cols || !!snap.aacfg || !!snap.usalerts;
+  return Object.keys(snap.watch || {}).length > 0 || !!snap.cols || !!snap.aacfg;
 }
 async function loadSync() {
   try {
@@ -1046,7 +736,6 @@ async function loadSync() {
     if (d.watch && typeof d.watch === "object") {
       Object.keys(d.watch).forEach(k => { try { LS.setItem("dsh_watch_" + k, JSON.stringify(d.watch[k])); pulled++; } catch (e) { } });
     }
-    if (Array.isArray(d.usalerts)) { try { LS.setItem("dsh_usalerts", JSON.stringify(d.usalerts)); pulled++; } catch (e) { } }
     if (d.aacfg) { try { LS.setItem("dsh_aacfg", JSON.stringify(d.aacfg)); pulled++; } catch (e) { } }
     if (d.cols) { try { LS.setItem("dsh_cols", JSON.stringify(d.cols)); pulled++; } catch (e) { } }
     if (d.fs != null) { try { LS.setItem("dsh_fs", String(d.fs)); pulled++; } catch (e) { } }
@@ -1596,7 +1285,7 @@ async function userDel(name) {
 
 /* ========== 初始化 ========== */
 document.getElementById("freqSel").addEventListener("change", e => setFreq(e.target.value));
-document.getElementById("refreshBtn").addEventListener("click", () => { refresh(true); loadUSSpark(true); });
+document.getElementById("refreshBtn").addEventListener("click", () => { refresh(); });
 /* 搜索：150ms 防抖（与手机端一致）。原先每敲一个键就 saveUI + syncPush + 全表重建（约 790 行 innerHTML），
  * 中文输入法连打时明显卡顿；桌面端反而比手机端更慢。 */
 let searchTimer = null;
@@ -1702,8 +1391,6 @@ syncPermUI();
 refresh();
 loadSparks();
 setInterval(loadSparks, 600000);   // 每 10 分钟刷新一次近30日走势（服务端另有 5 分钟缓存）
-loadUSSpark();
-setInterval(loadUSSpark, 300000);  // 每 5 分钟刷新一次美股 5 日走势（服务端另有 10 分钟缓存）
 
 /* ==================== 数据健康横幅 ====================
  * 消费 /api/health（server.js）+ snapshot_health.js 的判定：

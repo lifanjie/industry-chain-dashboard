@@ -1413,3 +1413,15 @@ heat 下架后 `backtest_core.js` 残留 `heatPit`（meta 字段）/ `PIT`（cha
 **实测**：`/lhb` 龙虎榜 **63** 行 / 近 5 日 **5** 行 / `kLhb=63`；`/limitup` 涨停 **32** / 炸板 **14** / 近 5 日 **5** 行 / `kZt=32`；两页控制台 error **0**、无横向溢出。
 **判据**：`node test/test_lhb.js` **134 项**（⑪/⑪b 两页切分、⑫b 登记、⑲ 四页 tab）· `node test/test_dashboard.js` · `page_probe --page=lhb/--page=limitup` ✓ · `npm run check` **exit 0** · `node tools/pack_deploy.js --check` ✓。
 **还剩**：① 两页共用 60s 轮询各自拉一次 `/api/lhb`，暂未做跨页共享缓存；② 移动端仍是原入口，未加「涨停板」独立入口；③ API 未改名（仍叫 `/api/lhb`），避免影响旧链接/脚本。
+
+---
+## §六百八十一 产业链看板删除隔夜美股模块（2026-11-07）
+**用户要求**：产业链看板界面的隔夜美股功能模块可以删除，因为已有独立页 `/us`。
+**实施**：
+- `storage_dashboard.html` 删除 `usStrip` / `usAlert` / `usTheme` 三个挂载块，以及美股影响映射/贡献拆解/观察编辑/联动预警四个弹窗；不再加载 `us_data.js`；顶部项目 tab 的「隔夜美股」导航保留。
+- `dashboard_app.js` 删除 `usWatch/usQuote/usSpark/usFx/usTime/usSortMode`、观察池读写、`renderUS/loadUSQuotes/loadEMQuotes/loadFX/loadUSSpark`、预警配置、映射弹窗、`openBrk/jumpUS`、`refresh()` 里的美股抓取、5 分钟 sparkline 定时器，以及 sync 里的 `usalerts` 字段；主看板不再请求 `qt.gtimg.cn` / `/api/fx` / `/api/uskline`。
+- CSS 的 `.usalert` 保留（A 股预警 `aAlert` 仍在用）；`.usitem/.usstrip/.ustheme/.uscard` 仍被**手机页**使用，未删。
+- 数据层 `data/us_data.js` / `US_MAP` 保留（独立页 `/api/us`、手机页、选股因子仍消费；只删桌面看板模块，不删数据）。
+**实测**：主看板 `page_probe` 行 **89**、控制台 error **0**、无横向溢出；不再有 `usStrip/usTheme/usAlert` 节点；`/us` 独立页不受影响。
+**判据**：`node test/test_lhb.js` **135 项**（⑳ 主看板无 US 模块、导航保留）· `node test/test_dashboard.js` **550 项** · `node test/test_us_data.js` · `npm run check` **exit 0** · `node tools/pack_deploy.js --check` ✓。
+**还剩**：① 手机页的「美股雷达」tab 未删（它是另一个入口，用户只点名产业链看板）；② `/api/sync` 服务端仍兼容旧的 `usalerts` 字段（不删协议，避免老客户端报错）。
