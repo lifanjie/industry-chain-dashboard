@@ -767,7 +767,7 @@
     var theme = "dark";
     try {
       theme = LS.getItem("dsh_theme") || LS.getItem("dsh_lhb_theme") || "dark";
-      if (!LS.getItem("dsh_theme") && LS.getItem("dsh_lhb_theme")) LS.setItem("dsh_theme", theme);
+      if (!LS.getItem("dsh_theme") && LS.getItem("dsh_lhb_theme")) { LS.setItem("dsh_theme", theme); LS.removeItem("dsh_lhb_theme"); }
     } catch (e) { theme = "dark"; }
     applyTheme(theme === "light" ? "light" : "dark");
     var bt = $("btnTheme"); if (bt) bt.addEventListener("click", function () {

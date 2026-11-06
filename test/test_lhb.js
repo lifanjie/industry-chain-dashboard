@@ -448,10 +448,10 @@ console.log("\n=== 10b. 龙虎榜页优化（2026-11-07）：摘要 / 近5日 / 
   chk("⑤ 脚注没有未渲染的 Markdown 粗体标记（`**`），关键口径用 <b> 表达",
     html.indexOf("**") < 0 && read("public/limitup.html").indexOf("**") < 0 && html.indexOf("<b>机构净买</b>") >= 0,
     "余 " + (html.match(/\*\*/g) || []).length + " 处");
-  chk("⑥ 浅色主题与全站同键：读 dsh_theme 优先、旧键 dsh_lhb_theme 只做迁移、写回 dsh_theme",
+  chk("⑥ 浅色主题与全站同键：读 dsh_theme 优先、旧键 dsh_lhb_theme 只做迁移（迁移后删除）、五个页面都只写 dsh_theme",
     app.indexOf('LS.getItem("dsh_theme")') >= 0 && app.indexOf('LS.getItem("dsh_lhb_theme")') >= 0 &&
-    app.indexOf('LS.getItem("dsh_theme")') < app.indexOf('LS.getItem("dsh_lhb_theme")') &&
-    /setItem\("dsh_theme"/.test(app));
+    app.indexOf('LS.getItem("dsh_theme")') < app.indexOf('LS.getItem("dsh_lhb_theme")') && app.indexOf('removeItem("dsh_lhb_theme")') >= 0 &&
+    /setItem\("dsh_theme"/.test(app) && !["dashboard_app.js", "mobile_app.js", "auth_app.js", "us_app.js", "lhb_app.js"].some(f => /setItem\("dsh_lhb_theme"/.test(read("public/js/" + f))));
   chk("⑦ 详情抽屉：Esc 与遮罩都能关、关闭后焦点归还，正文含完整上榜原因与机构/涨停交叉",
     detail.indexOf("Escape") >= 0 && detail.indexOf("lastFocus") >= 0 && detail.indexOf("mask.addEventListener") >= 0 &&
     detail.indexOf("上榜原因") >= 0 && detail.indexOf("reasons") >= 0 && detail.indexOf("机构席位") >= 0 &&
