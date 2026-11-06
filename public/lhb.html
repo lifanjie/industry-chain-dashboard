@@ -6,15 +6,10 @@
 <meta name="color-scheme" content="dark light">
 <title>🐲 龙虎榜 · 机构 / 净买 / 上榜明细</title>
 <link rel="stylesheet" href="/lhb.css">
-<link rel="stylesheet" href="/tabs.css">
+<link rel="stylesheet" href="/nav.css">
 </head>
 <body data-lhb-page="lhb">
-<nav class="siteTabs" aria-label="项目切换">
-  <a class="siteTab" href="/storage_dashboard.html">产业链看板</a>
-  <a class="siteTab" href="/us">隔夜美股</a>
-  <a class="siteTab active" href="/lhb" aria-current="page">龙虎榜</a>
-  <a class="siteTab" href="/limitup">涨停板</a>
-</nav>
+<nav id="siteNav" data-page="lhb"></nav>
 <header class="top">
   <div class="brand">
     <h1>🐲 龙虎榜</h1>
@@ -55,5 +50,6 @@
 
 <script src="/presets.js"></script>
 <script src="/lhb_app.js"></script>
+<script src="/site_nav.js"></script>
 </body>
 </html>

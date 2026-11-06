@@ -208,7 +208,9 @@ console.log("\n=== 5. 页面静态契约（CSP / 无内联 / 不 eval）===");
     app.indexOf("PRESETS") >= 0 && app.indexOf("chainsOf") >= 0);
   chk("晋级标记来自服务端下传的 `promoted`（前端不重算口径）", /r\.promoted/.test(app) && app.indexOf("promote(") < 0);
   const dash = read("public/storage_dashboard.html"), mob = read("public/mobile.html");
-  chk("主看板与手机端都加了入口链接（`/lhb`）", dash.indexOf('href="/lhb"') >= 0 && mob.indexOf('href="/lhb"') >= 0);
+  chk("主看板（顶部切换器）与手机端都保留了 ` /lhb ` 入口",
+    dash.indexOf('data-page="dashboard"') >= 0 && read("public/js/site_nav.js").indexOf('href: "/lhb"') >= 0 &&
+    mob.indexOf('href="/lhb"') >= 0);
 }
 
 console.log("\n=== 6. 并入收尾：两个非产业链池已删除、脚本可在 dry-run 复跑 ===");
@@ -636,24 +638,24 @@ chk("⑱ /api/us payload：148 只 / 10 组 / links 132；缺失不补 0；4 个
   usP.ok && usP.counts.defaults === 148 && usP.counts.groups === 10 && usP.counts.links === 132 &&
   usP.quality.ok === 3 && usP.quality.missing === 145 && usP.indices.n === 4 && usP.session.status === "regular",
   JSON.stringify({ q: usP.quality.ok + "/" + usP.quality.n, idx: usP.indices.n, s: usP.session.status }));
-const tabsCss = read("public/css/tabs.css");
-chk("⑲ 顶部项目 tabs：四页都有 产业链看板 / 隔夜美股 / 龙虎榜 / 涨停板，active 各对，tabs.css 已登记",
-  tabsCss.indexOf(".siteTabs") >= 0 &&
-  read("public/storage_dashboard.html").indexOf('siteTab active" href="/storage_dashboard.html"') >= 0 &&
-  read("public/us.html").indexOf('siteTab active" href="/us"') >= 0 &&
-  read("public/lhb.html").indexOf('siteTab active" href="/lhb"') >= 0 &&
-  read("public/limitup.html").indexOf('siteTab active" href="/limitup"') >= 0 &&
-  [read("public/storage_dashboard.html"), read("public/us.html"), read("public/lhb.html"), read("public/limitup.html")].every(h =>
-    h.indexOf("产业链看板") >= 0 && h.indexOf("隔夜美股") >= 0 && h.indexOf("龙虎榜") >= 0 && h.indexOf("涨停板") >= 0) &&
-  read("server.js").indexOf('"tabs.css"') >= 0 && read("tools/pack_deploy.js").indexOf('"public/css/tabs.css"') >= 0 &&
-  read("public/sw.js").indexOf('"./tabs.css"') >= 0);
+const navJs = read("public/js/site_nav.js"), navCss = read("public/css/nav.css");
+chk("⑲ 顶部工作台切换器：四页有 #siteNav + data-page，菜单含四个目标/键盘/aria，nav.css 已登记",
+  navCss.indexOf(".siteNav") >= 0 && navCss.indexOf(".navMenu") >= 0 &&
+  navJs.indexOf('href: "/storage_dashboard.html"') >= 0 && navJs.indexOf('href: "/us"') >= 0 &&
+  navJs.indexOf('href: "/lhb"') >= 0 && navJs.indexOf('href: "/limitup"') >= 0 &&
+  navJs.indexOf("aria-expanded") >= 0 && navJs.indexOf("ArrowDown") >= 0 && navJs.indexOf("metaKey") >= 0 &&
+  [["storage_dashboard.html", "dashboard"], ["us.html", "us"], ["lhb.html", "lhb"], ["limitup.html", "limitup"]].every(p =>
+    read("public/" + p[0]).indexOf('id="siteNav" data-page="' + p[1] + '"') >= 0) &&
+  read("server.js").indexOf('"nav.css"') >= 0 && read("server.js").indexOf('"site_nav.js"') >= 0 &&
+  read("tools/pack_deploy.js").indexOf('"public/css/nav.css"') >= 0 && read("tools/pack_deploy.js").indexOf('"public/js/site_nav.js"') >= 0 &&
+  read("public/sw.js").indexOf('"./nav.css"') >= 0 && read("public/sw.js").indexOf('"./site_nav.js"') >= 0);
 const dashMain = read("public/js/dashboard_app.js"), mainHtml = read("public/storage_dashboard.html");
 chk("⑳ 产业链看板已移除隔夜美股模块（条/主题/预警/弹窗/取数全删），只保留顶部导航",
   !/(usStrip|usTheme|usAlert|usMapMask|usEditMask|usAlertMask)/.test(mainHtml) &&
   !/(loadUS|renderUS|usWatch|loadFX|loadUSSpark)/.test(dashMain) &&
-  mainHtml.indexOf('href="/us"') >= 0);
-chk("㉑ 工具栏不再重复放龙虎榜按钮（顶部 tab 已有 /lhb 入口）",
-  mainHtml.indexOf('id="lhbBtn"') < 0 && mainHtml.indexOf('siteTab" href="/lhb"') >= 0);
+  mainHtml.indexOf('data-page="dashboard"') >= 0 && navJs.indexOf('href: "/us"') >= 0);
+chk("㉑ 工具栏不再重复放龙虎榜按钮（顶部切换器已有 /lhb 入口）",
+  mainHtml.indexOf('id="lhbBtn"') < 0 && navJs.indexOf('href: "/lhb"') >= 0);
 
 console.log("\n" + (fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 通过 " + pass + " 项（全部通过）"));
 process.exit(fail ? 1 : 0);

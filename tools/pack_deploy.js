@@ -367,7 +367,7 @@ const FRONTEND = [
   "public/storage_dashboard.html", "public/mobile.html", "public/auth.html", "public/lhb.html", "public/limitup.html", "public/us.html",
   "public/manifest.webmanifest", "public/sw.js",
   /* P2 前端拆分：页面 <style> 外链成的样式表（URL 扁平：/dashboard.css 等，磁盘在 public/css/） */
-  "public/css/dashboard.css", "public/css/mobile.css", "public/css/auth.css", "public/css/lhb.css", "public/css/us.css", "public/css/tabs.css",
+  "public/css/dashboard.css", "public/css/mobile.css", "public/css/auth.css", "public/css/lhb.css", "public/css/us.css", "public/css/nav.css",
   /* C 阶段拆出的前端脚本（顺序与 HTML 里的 <script src> 一致） */
   "public/js/ui_core.js", "public/js/news_feed_view.js", "public/js/news_filter_view.js", "public/js/sectors_view.js", "public/js/picks_side_view.js", "public/js/picks_intra_view.js", "public/js/auth_app.js", "public/js/mobile_app.js", "public/js/mobile_boot.js", "public/js/dashboard_app.js", "public/js/push_view.js", "public/js/dashboard_boot.js", "public/js/event_delegate.js", "public/js/pw_policy.js", "public/js/sort_registry.js", "public/js/market_data.js", "public/js/quote_source.js", "public/js/chart_view.js", "public/js/positions.js", "public/js/signals_view.js", "public/js/render_table.js", "public/js/lhb_app.js",
   /* 期货看板渲染（自包含：自带挂载/弹窗/刷新） */
@@ -379,7 +379,9 @@ const FRONTEND = [
   /* 隔夜美股独立页（自包含：只消费 /api/us + /api/fx + /api/uskline） */
   "public/js/us_app.js",
   /* 主看板 → 独立页的深链（?preset=&q=）；单独一份，避免主脚本继续变长 */
-  "public/js/us_link.js"
+  "public/js/us_link.js",
+  /* 顶部工作台切换器（四页共用；2026-11-07 替代常驻 tabs） */
+  "public/js/site_nav.js"
 ];
 /* ③ 说明文档（随包一份，服务器上可直接查）
  * ai_api.md 是**给 AI 助手看的使用说明**（端点、curl 示例、口径与纪律）：AI 在服务器上读它就能上手。 */

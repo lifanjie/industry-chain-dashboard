@@ -1,8 +1,0 @@
-/* 顶部项目切换 tab（2026-11-07）：产业链看板 / 隔夜美股 / 龙虎榜
- * 三页共用；不粘住，滚走后各页自己的 header 仍按原逻辑。 */
-.siteTabs{display:flex;align-items:stretch;gap:2px;padding:0 16px;background:#0d1117;border-bottom:1px solid #30363d;overflow-x:auto;scrollbar-width:thin;position:relative;z-index:9}
-.siteTab{display:inline-flex;align-items:center;padding:8px 14px;color:#8b949e;font-size:13px;line-height:1.2;text-decoration:none;white-space:nowrap;border-bottom:2px solid transparent;transition:color .12s,border-color .12s}
-.siteTab:hover{color:#e6edf3}
-.siteTab.active{color:#d29922;border-bottom-color:#d29922;font-weight:600}
-.siteTab:focus-visible{outline:2px solid #d29922;outline-offset:-2px}
-@media(max-width:700px){.siteTabs{padding:0 8px}.siteTab{padding:7px 10px;font-size:12px}}

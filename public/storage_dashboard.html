@@ -5,16 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>存储产业链每日监控看板 · 实时资金流+涨幅</title>
 <link rel="stylesheet" href="dashboard.css">
-<link rel="stylesheet" href="tabs.css">
+<link rel="stylesheet" href="nav.css">
 <link rel="icon" href="icons/icon-192.png" type="image/png">
 </head>
 <body>
-<nav class="siteTabs" aria-label="项目切换">
-  <a class="siteTab active" href="/storage_dashboard.html" aria-current="page">产业链看板</a>
-  <a class="siteTab" href="/us">隔夜美股</a>
-  <a class="siteTab" href="/lhb">龙虎榜</a>
-  <a class="siteTab" href="/limitup">涨停板</a>
-</nav>
+<nav id="siteNav" data-page="dashboard"></nav>
 <div class="wrap">
   <header>
     <h1>📈 产业链每日监控看板<span class="sub"><span id="presetName">存储产业链</span> · <span id="stockCount">27</span> 只 A 股 · 实时资金流 + 涨幅 · 点击行看资金流曲线</span></h1>
@@ -358,6 +353,7 @@
 <script src="futures_view.js"></script>
 <script src="dashboard_app.js"></script>
 <script src="us_link.js"></script>
+<script src="site_nav.js"></script>
 <script src="push_view.js"></script>
 </body>
 </html>

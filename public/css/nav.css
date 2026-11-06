@@ -1,0 +1,59 @@
+/* 顶部工作台切换器（2026-11-07；替代四枚常驻 tab）
+ * 只做导航：每个页面一个 #siteNav 挂载点，site_nav.js 渲染品牌/当前页/菜单。 */
+.siteNav{position:relative;z-index:30;background:#0d1117f2;border-bottom:1px solid #30363d;backdrop-filter:blur(10px)}
+.navInner{max-width:1600px;margin:0 auto;min-height:46px;display:flex;align-items:center;gap:10px;padding:0 18px}
+.navBrand{display:inline-flex;align-items:center;gap:8px;color:#e6edf3;text-decoration:none;flex-shrink:0}
+.navMark{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px;background:#d2992222;border:1px solid #d2992255;color:#d29922;font-size:13px;line-height:1}
+.navBrandText{font-size:13px;font-weight:700;letter-spacing:.2px}
+.navBrand:hover .navBrandText{color:#d29922}
+.navDivider{width:1px;height:18px;background:#30363d;flex-shrink:0;margin:0 2px}
+.navCurrent{display:flex;align-items:baseline;gap:7px;min-width:0}
+.navCurrentKicker{font-size:10px;color:#8b949e;letter-spacing:.08em;text-transform:uppercase}
+.navCurrentName{font-size:13px;color:#e6edf3;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.navActions{margin-left:auto;display:flex;align-items:center;gap:8px;flex-shrink:0}
+.navKbd{font:11px/1.2 ui-monospace,Consolas,monospace;color:#8b949e;border:1px solid #30363d;border-radius:5px;padding:2px 5px;background:#161b22}
+.navSwitch{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 9px;border:1px solid #30363d;border-radius:7px;background:#161b22;color:#e6edf3;font-size:12px;cursor:pointer}
+.navSwitch:hover{border-color:#8b949e;background:#1a2029}
+.navSwitch[aria-expanded="true"]{border-color:#d29922aa;color:#d29922;background:#2a2110}
+.navSwitchIcon{font-size:12px;line-height:1}
+.navCaret{font-size:10px;color:#8b949e;margin-left:1px}
+.navMenu{position:absolute;top:52px;right:18px;width:360px;max-width:calc(100vw - 24px);padding:6px;border:1px solid #30363d;border-radius:12px;background:#0f141b;box-shadow:0 18px 50px #000000aa;display:flex;flex-direction:column;gap:2px}
+.navMenu[hidden]{display:none}
+.navMenuHead{font-size:10px;color:#8b949e;letter-spacing:.08em;text-transform:uppercase;padding:6px 9px 4px}
+.navItem{display:flex;align-items:center;gap:9px;padding:8px 9px;border-radius:8px;color:#e6edf3;text-decoration:none;border-left:2px solid transparent}
+.navItem:hover{background:#1a2029}
+.navItem:focus,.navItem:focus-visible{background:#1a2029;outline:none !important;box-shadow:inset 0 0 0 1px #d29922}
+.navItem.active{background:#d2992214;border-left-color:#d29922}
+.navItemIcon{width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;border-radius:7px;background:#161b22;border:1px solid #30363d;font-size:14px;flex-shrink:0}
+.navItem.active .navItemIcon{border-color:#d2992255;background:#2a2110}
+.navItemBody{min-width:0;display:flex;flex-direction:column;gap:1px}
+.navItemBody b{font-size:12.5px;font-weight:600;white-space:nowrap}
+.navItemBody small{font-size:10.5px;color:#8b949e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.navItem.active .navItemBody b{color:#d29922}
+.navItemArrow{margin-left:auto;color:#8b949e;font-size:12px;flex-shrink:0}
+.navItem:hover .navItemArrow{color:#e6edf3}
+.navFoot{padding:6px 9px 4px;border-top:1px solid #21262d;margin-top:3px;font-size:10.5px;color:#8b949e}
+.navFoot kbd{font:10px ui-monospace,Consolas,monospace;border:1px solid #30363d;border-radius:4px;padding:0 4px;color:#c9d1d9}
+@media(max-width:760px){
+  .siteNav{backdrop-filter:none;background:#0d1117}
+  .navInner{padding:0 10px;min-height:44px;gap:7px}
+  .navBrandText{display:none}
+  .navCurrentKicker{display:none}
+  .navCurrentName{font-size:12px;max-width:34vw}
+  .navKbd{display:none}
+  .navSwitchText{display:none}
+  .navSwitch{padding:0 8px}
+  .navMenu{position:fixed;top:auto;left:8px;right:8px;bottom:8px;width:auto;max-height:70vh;overflow:auto;border-radius:14px;padding:7px}
+  .navItem{padding:10px 9px}
+  .navItemBody b{font-size:13px}
+  .navItemBody small{font-size:11px}
+}
+html[data-theme="light"] .siteNav{background:#ffffffee;border-bottom-color:#d0d7de}
+html[data-theme="light"] .navBrand,html[data-theme="light"] .navCurrentName{color:#1f2328}
+html[data-theme="light"] .navSwitch{background:#f6f8fa;border-color:#d0d7de;color:#1f2328}
+html[data-theme="light"] .navMenu{background:#fff;border-color:#d0d7de}
+html[data-theme="light"] .navItem{color:#1f2328}
+html[data-theme="light"] .navItem:hover{background:#f6f8fa}
+html[data-theme="light"] .navItem.active{background:#fff8e6}
+html[data-theme="light"] .navItemBody small,html[data-theme="light"] .navCurrentKicker,html[data-theme="light"] .navKbd,html[data-theme="light"] .navFoot{color:#57606a}
+html[data-theme="light"] .navItemIcon{background:#f6f8fa;border-color:#d0d7de}

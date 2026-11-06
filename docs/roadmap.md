@@ -1432,3 +1432,17 @@ heat 下架后 `backtest_core.js` 残留 `heatPit`（meta 字段）/ `PIT`（cha
 **实施**：`storage_dashboard.html` 删除工具栏里的 `#lhbBtn`（`🐲 龙虎榜`）；顶部项目 tab 的 `/lhb` 入口保留。手机页的 `🐲 龙虎榜` chip 未动（手机页没有项目 tab，删了会断入口）。
 **判据**：`node test/test_lhb.js` **136 项**（㉑ 工具栏无 `lhbBtn`、顶部 tab 仍有 `/lhb`）· `node test/test_dashboard.js` **550 项** · `page_probe` 主看板 ✓（控制台 0、无横向溢出）· `npm run check` **exit 0**。
 **还剩**：无；这是纯入口去重，不动数据/权限。
+
+---
+## §六百八十三 顶部导航重设计：工作台切换器替代常驻 tabs（2026-11-07）
+**用户要求**：顶部 tab 不够美观；给更优化方案，可按需进入不同独立页，不必须用 tab；以设计师身份设计界面。
+**方案**：`docs/nav_design.md` —— 「▦ 产业链监控 | 当前模块 | ⌘K 切换模块 ▾」一条 46px 顶栏；点「切换模块」弹出四张卡片（图标/名称/一句说明/active），替代四枚常驻 tab；四页各自 active。
+**实施**：
+- 新增 `public/css/nav.css` + `public/js/site_nav.js`；四页（产业链看板 / 隔夜美股 / 龙虎榜 / 涨停板）只留 `<nav id="siteNav" data-page="...">` 挂载点，由脚本渲染品牌/当前页/菜单。
+- 交互：`⌘K / Ctrl+K` 开关、`Esc` 关闭、`↑/↓` 移动、`1–4` 直达；打开焦点进当前项；点击外部关闭；`aria-haspopup/expanded/current`。
+- 移动端：品牌文字收成图标、菜单变底部抽屉；`backdrop-filter` 在移动端关闭（否则 `position:fixed` 会以导航为包含块，菜单跑到视口外——实测踩过）。
+- 登记 `STATIC_ALLOW` / pack FRONTEND / SW SHELL；CACHE **v154**；删除 `tabs.css`（不保留两套导航）。
+- 视觉：深色玻璃、橙色 active、卡片式说明；焦点用橙色 inset，不用浏览器蓝色 focus ring。
+**实测**：四页切换器存在、当前页正确；菜单 4 项、active 各对；打开/`Esc` 正常；桌面 1600/手机 390 横向溢出 0；控制台 error 0；四页均无内联 `on*`。
+**判据**：`node test/test_lhb.js` **136 项**（⑲ 挂载/菜单/登记、⑳ 主看板、㉑ 工具栏）· `node test/test_dashboard.js` **550 项** · `node test/test_us_data.js` **37 项** · `pack --check` ✓ · `npm run check` **exit 0**。
+**还剩**：① 手机页 `mobile.html` 保留自己的「A股/美股雷达/期货/选股」tab，没有叠加工作台切换器（避免两排 tab）；② 菜单是导航，不承载页面内子 tab。
