@@ -228,6 +228,8 @@ async function refresh(dir, opts) {
    *   不会把当天的收盘跑挡掉，而收盘跑过之后同一天的每 5 分钟触发仍会被挡（不打上游）。 */
   const st = readState(root);
   const afterClose = mins >= 15 * 60 + 5;
+  /* `--drop-only` 是维护动作，**不许**把“今天已补链”写进 closeDay（否则当晚正常补链会跳过） */
+  const closeDayNext = o.dropOnly ? ((st && st.closeDay) || null) : (afterClose ? today : ((st && st.closeDay) || null));
   if (!o.force && st && st.ok && st.closeDay === today) {
     return Object.assign(out, { skipped: true, reason: "今日收盘已补（" + st.closeDay + "：+ " + st.added + " / − " + st.expired + " / 刷新 " + st.touched + "）" });
   }
@@ -260,9 +262,10 @@ async function refresh(dir, opts) {
   const autoRows0 = scanAuto(raw);
   const autoByCode = {};
   autoRows0.forEach(r => { autoByCode[r.code] = r; });
+  const drop = new Set((o.drop || []).map(x => String(x).trim()).filter(Boolean));
   const againCodes = {};
   todayRows.forEach(c => { if (autoByCode[c.code]) againCodes[c.code] = 1; });
-  const cands = todayRows.filter(c => !(inChain[c.code] && inChain[c.code].length));
+  const cands = o.dropOnly ? [] : todayRows.filter(c => !drop.has(c.code) && !(inChain[c.code] && inChain[c.code].length));
   const barsKeys = readBarsKeys(root);
   const elig = [], rejected = [];
   for (const c of cands) {
@@ -304,6 +307,7 @@ async function refresh(dir, opts) {
   const cutoff = cutoffOf(dates, KEEP_DAYS);
   if (!cutoff) out.warnings.push("交易日历不可用 ⇒ 本轮**不做过期**（宁可不删，不许乱删）");
   autoRows0.forEach(r => {
+    if (drop.has(r.code)) { out.expired.push(Object.assign({}, r, { why: "手工指定移除" })); return; }
     if (againCodes[r.code]) { out.touched.push(r); return; }              /* 今天又上榜 ⇒ 续期 */
     if (cutoff && r.added < cutoff) out.expired.push(r);                  /* 超期且今天没上榜 ⇒ 走 */
   });
@@ -320,7 +324,7 @@ async function refresh(dir, opts) {
   out.touched = out.touched.filter(r => !out.expired.some(x => x.code === r.code));
 
   if (!addN && !out.touched.length && !out.expired.length) {
-    writeState(root, { doneOn: today, closeDay: afterClose ? today : (st && st.closeDay) || null, day: dataDay, added: 0, expired: 0, touched: 0, ok: true, at: new Date().toISOString() });
+    writeState(root, { doneOn: today, closeDay: closeDayNext, day: dataDay, added: 0, expired: 0, touched: 0, ok: true, at: new Date().toISOString() });
     return Object.assign(out, { skipped: true, reason: "无事可做（候选 " + elig.length + " 只都已在链内/未映射；过期 0 条）" });
   }
   if (addN > MAX_ADD) return Object.assign(out, { ok: false, error: "本轮要补 " + addN + " 条 > 上限 " + MAX_ADD + " ⇒ 拒绝写盘（异常放量要人看）" });
@@ -348,7 +352,7 @@ async function refresh(dir, opts) {
   Object.keys(add).forEach(chain => { next = PE.appendStocks(next, chain, add[chain].map(PE.entryLine)); });
   /* 组装后与盘上**逐字节相同** ⇒ 不写盘（续期内容与原来一致时会发生；免得每天白改一次文件 + 白备份） */
   if (next === raw) {
-    writeState(root, { doneOn: today, closeDay: afterClose ? today : (st && st.closeDay) || null, day: dataDay, added: 0, expired: 0, touched: out.touched.length, ok: true, at: new Date().toISOString() });
+    writeState(root, { doneOn: today, closeDay: closeDayNext, day: dataDay, added: 0, expired: 0, touched: out.touched.length, ok: true, at: new Date().toISOString() });
     return Object.assign(out, { skipped: true, reason: "名单无变化（" + out.touched.length + " 条续期内容与盘上一致）" });
   }
 
@@ -411,7 +415,7 @@ async function refresh(dir, opts) {
   fs.writeFileSync(bk, raw, "utf8");
   fs.writeFileSync(pf, next, "utf8");
   if (docNext) fs.writeFileSync(deployPath(), docNext, "utf8");
-  writeState(root, { doneOn: today, closeDay: afterClose ? today : (st && st.closeDay) || null, day: dataDay, added: addN, expired: out.expired.length, touched: out.touched.length, ok: true, at: new Date().toISOString() });
+  writeState(root, { doneOn: today, closeDay: closeDayNext, day: dataDay, added: addN, expired: out.expired.length, touched: out.touched.length, ok: true, at: new Date().toISOString() });
   out.applied = true; out.backup = path.relative(ROOT, bk);
   Object.keys(add).forEach(k => add[k].forEach(e => out.added.push(k + " / " + e.code + " " + e.name + " · " + e.seg)));
   return out;
@@ -427,13 +431,15 @@ function writeState(dir, o) {
 /* ---------------- CLI ---------------- */
 if (require.main === module) {
   const CF = require("../shared/cli_flags.js");
-  const g = CF.apply(process.argv.slice(2), ["--apply", "--json", "--day", "--force"],
-    "用法：node src/server/chain_fill.js [--apply] [--json] [--day=YYYY-MM-DD] [--force]");
+  const g = CF.apply(process.argv.slice(2), ["--apply", "--json", "--day", "--force", "--drop", "--drop-only"],
+    "用法：node src/server/chain_fill.js [--apply] [--json] [--day=YYYY-MM-DD] [--force] [--drop=CODE[,CODE]] [--drop-only]");
   if (g.exit !== null) process.exit(g.exit);
   const args = process.argv.slice(2);
   const opt = (n, d) => { const a = args.find(x => x.indexOf("--" + n + "=") === 0); return a ? a.slice(n.length + 3) : d; };
   const APPLY = args.indexOf("--apply") >= 0, JSONOUT = args.indexOf("--json") >= 0;
-  refresh(DATA, { apply: APPLY, force: args.indexOf("--force") >= 0, day: opt("day", "") }).then(r => {
+  refresh(DATA, { apply: APPLY, force: args.indexOf("--force") >= 0, day: opt("day", ""),
+    dropOnly: args.indexOf("--drop-only") >= 0,
+    drop: String(opt("drop", "")).split(",").map(x => x.trim()).filter(Boolean) }).then(r => {
     if (JSONOUT) console.log(JSON.stringify(r, null, 1));
     else {
       console.log("=== 补链（" + (APPLY ? "APPLY" : "dry-run") + "）· 数据日 " + (r.day || "—") + " ===");

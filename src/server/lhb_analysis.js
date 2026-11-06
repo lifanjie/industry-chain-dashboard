@@ -90,6 +90,14 @@ function cmpLeader(a, b) {
   if ((rb == null ? -1 : rb) !== (ra == null ? -1 : ra)) return (rb == null ? -1 : rb) - (ra == null ? -1 : ra);
   return String(a.code).localeCompare(String(b.code));
 }
+/* H4 市场龙头口径：连板 → 成交额（代理）→ 代码；与题材龙的“首封/封单”分开 */
+function cmpMarket(a, b) {
+  if ((b.streak || 0) !== (a.streak || 0)) return (b.streak || 0) - (a.streak || 0);
+  const aa = a.amount != null ? a.amount : (a.amountEst != null ? a.amountEst : 0);
+  const bb = b.amount != null ? b.amount : (b.amountEst != null ? b.amountEst : 0);
+  if (bb !== aa) return bb - aa;
+  return String(a.code).localeCompare(String(b.code));
+}
 /**
  * 输入一批已归一行；输出 {market, buyable, concepts:[{tag,n,maxStreak,leader,second}]}。
  * 默认 = **检验口径**（streak≥2、同题材≥3 只 2+ 板）；页面展示可传 `{minStreak:1,minGroup:3}`
@@ -98,7 +106,6 @@ function cmpLeader(a, b) {
 function rankLeaders(rows, opts) {
   const o = opts || {}, minStreak = o.minStreak == null ? 2 : o.minStreak, minGroup = o.minGroup == null ? 3 : o.minGroup;
   const base = (rows || []).filter(r => r && r.code && !isSt(r.name) && !isBse(r.code) && (r.streak || 0) >= minStreak);
-  const sorted = base.slice().sort(cmpLeader);
   const groups = {};
   base.forEach(r => {
     const tag = r.primaryTag || primaryOf(r.reason);
@@ -108,8 +115,8 @@ function rankLeaders(rows, opts) {
     const g = groups[t].slice().sort(cmpLeader);
     return { tag: t, n: g.length, maxStreak: g[0].streak, leader: g[0], second: g[1] || null };
   }).sort((a, b) => (b.maxStreak - a.maxStreak) || (b.n - a.n) || a.tag.localeCompare(b.tag, "zh-CN"));
-  const buyable = base.filter(r => !oneWord(r)).sort(cmpLeader);
-  return { market: sorted[0] || null, buyable: buyable[0] || null, concepts: concepts };
+  const buyable = base.filter(r => !oneWord(r)).sort(cmpMarket);
+  return { market: base.slice().sort(cmpMarket)[0] || null, buyable: buyable[0] || null, concepts: concepts };
 }
 
 /* ---------------- 基准率 ---------------- */
@@ -143,10 +150,12 @@ function halves(rows, key) {
 }
 function seg(rows, h) {
   const mB = mean(rows.map(r => r.b)), mA = mean(rows.map(r => r.a));
+  const diffs = rows.map(r => ({ d: (r.a == null || r.b == null) ? null : r.b - r.a }));
   return { days: rows.length, meanLeader: mB, meanBase: mA, uplift: (mB != null && mA != null) ? mB - mA : null,
     nLead: rows.reduce((s, r) => s + (r.nLead || 0), 0),
     tLeader: tIndep(rows.map(r => ({ b: r.b })), "b", h),
-    halvesLeader: halves(rows, "b"), halvesUplift: halves(rows.map(r => ({ d: (r.a == null || r.b == null) ? null : r.b - r.a })), "d") };
+    tUplift: tIndep(diffs, "d", h),
+    halvesLeader: halves(rows, "b"), halvesUplift: halves(diffs, "d") };
 }
 /** daily: [{date,a,b,nLead}]（a=同日非龙头命中率，b=龙头命中率；D+1 标签） */
 function evalHit(daily, opts) {
@@ -160,7 +169,7 @@ function evalHit(daily, opts) {
     { key: "留出段龙头观测 ≥ " + MIN_LEAD_N, ok: hold.nLead >= MIN_LEAD_N, v: hold.nLead },
     { key: "留出段非重叠窗口 ≥ " + MIN_WINDOWS, ok: hold.tLeader.n >= MIN_WINDOWS, v: hold.tLeader.n },
     { key: "留出段两半段同为正", ok: hold.halvesUplift.samePos, v: hold.halvesUplift },
-    { key: "留出段非重叠 |t| ≥ " + MIN_T, ok: hold.tLeader.t != null && Math.abs(hold.tLeader.t) >= MIN_T, v: hold.tLeader.t }
+    { key: "留出段非重叠 |t| ≥ " + MIN_T, ok: hold.tUplift.t != null && Math.abs(hold.tUplift.t) >= MIN_T, v: hold.tUplift.t }
   ];
   const failed = criteria.filter(c => !c.ok).map(c => c.key);
   return { status: valid.length < 30 ? "insufficient" : (failed.length ? "failed" : "passed"),
@@ -231,6 +240,7 @@ function normalizeCandidate(r) {
     openNum: r.qOpenNum != null ? r.qOpenNum : r.breakCnt,
     turnover: r.qTurnover != null ? r.qTurnover : r.turnover,
     type: r.qType || r.limitUpType || null,
+    amount: r.amount != null ? r.amount : (r.amt != null ? r.amt : (r.amountEst != null ? r.amountEst : null)),
     reason: reason, primaryTag: primaryOf(reason), tags: tagsOf(reason),
     days: r.qDays != null ? r.qDays : (r.ztStat ? r.ztStat.days : null),
     boards: r.qBoards != null ? r.qBoards : (r.ztStat ? r.ztStat.ct : null),
@@ -334,7 +344,16 @@ function attach(payload, stats) {
         holdout: stats.leaderEval.holdout || null, train: stats.leaderEval.train || null } : null,
       market: stats.marketEval ? { status: stats.marketEval.status, n: stats.marketEval.n,
         mae: stats.marketEval.mae, baselineMae: stats.marketEval.baselineMae,
-        improvement: stats.marketEval.improvement } : null
+        improvement: stats.marketEval.improvement } : null,
+      marketLeader: stats.marketLeader ? (() => {
+        const m = stats.marketLeader, h = m.eval && m.eval.holdout;
+        return { status: m.eval && m.eval.status, from: m.from, to: m.to,
+          holdoutDays: h && h.days, nLead: h && h.nLead,
+          uplift: h && h.uplift, leaderRate: h && h.meanLeader, baseRate: h && h.meanBase,
+          t: h && h.tUplift && h.tUplift.t,
+          oneWordRate: m.desc && m.desc.leaderOneWordRate,
+          buyUplift: m.desc && m.desc.buyUplift };
+      })() : null
     },
     coverage: stats.coverage || null
   };
@@ -345,6 +364,6 @@ module.exports = { MIN_CELL_N: MIN_CELL_N, MIN_LEAD_N: MIN_LEAD_N, HOLDOUT_DAYS:
   isSt: isSt, isBse: isBse, oneWord: oneWord, tagsOf: tagsOf, primaryOf: primaryOf,
   sealBucket: sealBucket, openBucket: openBucket, ratioBucket: ratioBucket, streakBucket: streakBucket,
   sealRatioOf: sealRatioOf, cellOf: cellOf, cellKey: cellKey, wilson: wilson, quantile: quantile, pctRank: pctRank,
-  cmpLeader: cmpLeader, rankLeaders: rankLeaders, baseRateFor: baseRateFor, bucketOf: bucketOf,
+  cmpLeader: cmpLeader, cmpMarket: cmpMarket, rankLeaders: rankLeaders, baseRateFor: baseRateFor, bucketOf: bucketOf,
   evalHit: evalHit, marketEval: marketEval, mean: mean, sd: sd, tIndep: tIndep, halves: halves,
   attach: attach, normalizeCandidate: normalizeCandidate, flagsOf: flagsOf };

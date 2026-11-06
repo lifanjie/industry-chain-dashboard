@@ -383,6 +383,15 @@
     cards.push("<div class='mcard wide'><b>龙头规则 " + (lv ? statusTag(lv.status) : "—") + "</b>" +
       "<span class='ml'>连板→首封→封单/流通（字典序）</span>" +
       "<span class='mp'>" + esc(lvDetail) + "</span></div>");
+    var ml = a.eval && a.eval.marketLeader;
+    if (ml) {
+      cards.push("<div class='mcard wide'><b>市场龙头 H4 " + statusTag(ml.status) + "</b>" +
+        "<span class='ml'>日线口径：连板→成交额；" + (ml.holdoutDays || "—") + " 天留出</span>" +
+        "<span class='mp'>" + (ml.uplift == null ? "—" : "提升 " + (ml.uplift * 100).toFixed(1) + "pp（" + (ml.leaderRate * 100).toFixed(1) + "% vs " + (ml.baseRate * 100).toFixed(1) + "%）") +
+        " · 含一字 " + (ml.oneWordRate == null ? "—" : (ml.oneWordRate * 100).toFixed(0) + "%") +
+        " · 可买口径 " + (ml.buyUplift == null ? "—" : (ml.buyUplift * 100).toFixed(1) + "pp") +
+        " · 当前上市样本</span></div>");
+    }
     box.innerHTML = cards.join("");
     $("moodNote").textContent = "历史 " + (a.windowDays || "—") + " 天 · 截至 " + dashDay(a.asOf) +
       (a.stale ? " · ⚠ 统计已过期" : "") + " · 不是预测";
@@ -428,9 +437,21 @@
       });
     });
     var lv = a.eval && a.eval.leader;
-    $("leaderNote").textContent = "共 " + rows.length + " 只 · 展示口径：同题材≥3只涨停（含首板）· 规则：连板→首封→封单/流通 · " +
-      (lv ? ({ passed: "已验证", failed: "未验证", insufficient: "样本不足" })[lv.status] : "未评估") +
-      (S.ldTab === "buy" ? " · 已排除一字板" : "");
+    var ml = a.eval && a.eval.marketLeader;
+    var mlNote = "";
+    if (S.ldTab === "market" && ml) {
+      var st = { passed: "已验证", failed: "未验证", insufficient: "样本不足" }[ml.status] || "未验证";
+      mlNote = " · 市场龙头日线口径 H4：" + st + "（" + (ml.holdoutDays || "—") + " 天 " +
+        (ml.uplift == null ? "—" : (ml.uplift * 100).toFixed(1) + "pp") +
+        (ml.oneWordRate == null ? "" : "；含一字 " + (ml.oneWordRate * 100).toFixed(0) + "%") +
+        (ml.buyUplift == null ? "" : "；可买口径 " + (ml.buyUplift * 100).toFixed(1) + "pp") +
+        "；当前上市样本）";
+    } else if (S.ldTab === "concept") {
+      mlNote = " · 题材龙头 H1：" + (lv ? ({ passed: "已验证", failed: "未验证", insufficient: "样本不足" })[lv.status] : "未评估");
+    }
+    var baseNote = S.ldTab === "market" ? "市场龙头：连板→成交额（H4 口径）"
+      : (S.ldTab === "concept" ? "题材展示：同题材≥3只涨停（含首板）" : "可买：排除一字板");
+    $("leaderNote").textContent = "共 " + rows.length + " 只 · " + baseNote + mlNote;
   }
 
   /* ---------------- 渲染：全部 ---------------- */

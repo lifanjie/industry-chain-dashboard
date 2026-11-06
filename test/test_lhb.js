@@ -300,6 +300,8 @@ console.log("\n=== 7. 自动补链（`src/server/chain_fill.js`）：纯函数 +
     const lowN = Object.keys(IM.IND_MAP).filter(k => IM.IND_MAP[k][2] === "low").length;
     chk("⑤c 置信度分档齐全（hi/mid/low 都有，「low」的条数要被点名而不是藏起来）",
       lowN > 0 && lowN < Object.keys(IM.IND_MAP).length, "low " + lowN + " / 全表 " + Object.keys(IM.IND_MAP).length);
+    chk("⑤d 「纺织制造」不再硬归白酒/消费（601599 浙文影业误归的根因）；服装家纺仍归 consume",
+      IM.resolve("纺织制造") === null && IM.resolve("服装家纺").chain === "consume");
   } else {
     chk("⑤b 行业表的目标链/环节都在 presets.js 里（判不了：`data/presets.js` 不在）", true, "判不了，不判");
     chk("⑤c 置信度分档齐全（判不了：`data/presets.js` 不在）", true, "判不了，不判");
@@ -341,14 +343,19 @@ console.log("\n=== 7. 自动补链（`src/server/chain_fill.js`）：纯函数 +
    *   当天 15:05 的收盘跑就被自己挡掉了（当天涨停板一只都没进池）。现在只认 `closeDay`。 */
   chk("⑦f 一天一次的闸门按 `closeDay`（**收盘后跑过的那天**）判，不是 `doneOn`（今天跑过）—— 凌晨/盘中的修复跑不许挡掉当天收盘跑",
     /st\.closeDay === today/.test(read("src/server/chain_fill.js")) &&
-    /closeDay: afterClose \? today/.test(read("src/server/chain_fill.js")) &&
+    /closeDayNext = o\.dropOnly/.test(read("src/server/chain_fill.js")) &&
+    /afterClose \? today/.test(read("src/server/chain_fill.js")) &&
     !/st\.doneOn === today/.test(read("src/server/chain_fill.js")),
-    "闸门 = closeDay");
+    "闸门 = closeDay（`--drop-only` 维护动作不推进它）");
 
   /* —— ⑧ 补链器**自己写的每一行**都必须能被 `test_presets_integrity` 的硬门禁接受 —— */
   chk("⑧ 自动补链条目 `def:false`（备选池，与 2026-11-06 的并入口径一致）+ `auto/added` 字段齐（过期与续期要用）",
     CF.MARK === "chainfill" && line.indexOf("def:false") >= 0 && line.indexOf('auto:"chainfill"') >= 0 && line.indexOf('added:"') >= 0,
     line.slice(0, 80));
+  chk("⑧b 手工移除自动条目：`--drop` 只命中 `auto` 行（手工条目不动），且同轮候选不会再被加回",
+    read("src/server/chain_fill.js").indexOf("--drop") >= 0 &&
+    read("src/server/chain_fill.js").indexOf("手工指定移除") >= 0 &&
+    read("src/server/chain_fill.js").indexOf("!drop.has(c.code)") >= 0);
 
   /* —— ⑨ 池产物守卫：`fin_data` / `character_data` 是**按池**生成、却不在链里的两份产物 —— */
   const PG = require(path.join(DIR, "src", "server", "pool_guard.js"));
@@ -501,7 +508,7 @@ console.log("\n=== 12. 打板预测（预注册 P1/P2）：龙头排序 / 基准
     A.baseRateFor({ streak: 3, firstSeal: "09:30", openNum: 0, sealAmount: 2e8, floatCap: 1e10 }, [{ key: A.cellKey({ streak: 3, firstSeal: "09:30", openNum: 0, sealAmount: 2e8, floatCap: 1e10 }), n: 10, hit: 5 }]) === null &&
     br && Math.abs(br.rate - 0.2) < 1e-9 && br.ci && br.ci.length === 2, br ? JSON.stringify(br) : "null");
 
-  const mkDaily = (b) => { const a = []; for (let i = 0; i < 250; i++) a.push({ date: "d" + i, a: 0.10, b: b, nLead: 10 }); return a; };
+  const mkDaily = (b) => { const a = []; for (let i = 0; i < 250; i++) a.push({ date: "d" + i, a: 0.10, b: b + 0.04 * Math.sin(i / 7), nLead: 10 }); return a; };
   const pass = A.evalHit(mkDaily(0.18));
   const fail = A.evalHit(mkDaily(0.11));
   chk("⑦ H1 评估：留出段 +8pp / n=1200 / t≥2 ⇒ passed；+1pp ⇒ failed（负向用例）",
@@ -539,12 +546,26 @@ console.log("\n=== 12. 打板预测（预注册 P1/P2）：龙头排序 / 基准
     st2.daily.length === 2 && st2.daily[1].promoted === 1 && st2.daily[1].promRate === 1 &&
     st2.leaderEval && st2.leaderEval.status === "insufficient" && typeof st2.hitDaily === "number",
     JSON.stringify(st2.daily));
+  /* H4（市场龙头，日线 100+ 天）是独立文件；页面/attach 要能识别 pass/fail */
+  const mlStats = Object.assign({}, stats, { marketLeader: { schema: 1, from: "2025-03-03", to: "2025-10-21",
+    eval: { status: "passed", failed: [], holdout: { days: 100, nLead: 100, uplift: 0.246, meanLeader: 0.47, meanBase: 0.224, tUplift: { t: 2.39 } } },
+    desc: { leaderOneWordRate: 0.232, buyUplift: 0.166 } } });
+  const atMl = A.attach(payload, mlStats);
+  chk("⑨b H4 市场龙头挂载：passed / 100 天 / +24.6pp / 一字率 23.2% 都能被页面读到",
+    atMl.analysis.eval.marketLeader && atMl.analysis.eval.marketLeader.status === "passed" &&
+    atMl.analysis.eval.marketLeader.holdoutDays === 100 && Math.abs(atMl.analysis.eval.marketLeader.uplift - 0.246) < 1e-9 &&
+    Math.abs(atMl.analysis.eval.marketLeader.oneWordRate - 0.232) < 1e-9,
+    JSON.stringify(atMl.analysis.eval.marketLeader));
+  chk("⑨c 市场龙头 tie：连板相同 → 成交额降序（H4 口径，不再用首封）",
+    A.cmpMarket({ code: "A", streak: 3, amount: 10 }, { code: "B", streak: 3, amount: 20 }) > 0 &&
+    A.cmpMarket({ code: "A", streak: 4, amount: 10 }, { code: "B", streak: 3, amount: 20 }) < 0);
   const html3 = read("public/lhb.html"), app3 = read("public/js/lhb_app.js"), css3 = read("public/css/lhb.css");
   chk("⑪ 页面：情绪/推演 + 龙头候选 + 按涨停原因 三处入口都在，且无内联 on*",
     html3.indexOf('id="moodBox"') >= 0 && html3.indexOf('id="leaderTbl"') >= 0 && html3.indexOf('id="modeReason"') >= 0 &&
     !/\son[a-z]+\s*=/i.test(html3));
   chk("⑫ 页面渲染函数与样式在：renderMood / renderLeaders / .moodbox / .tag.verified",
     /renderMood/.test(app3) && /renderLeaders/.test(app3) && /analysis\(\)/.test(app3) &&
+    app3.indexOf("市场龙头 H4") >= 0 && app3.indexOf("cmpMarket") < 0 &&
     css3.indexOf(".moodbox") >= 0 && css3.indexOf(".tag.verified") >= 0);
   chk("⑬ 预注册文档存在，且写死了 120 天留出/5pp/60 条/|t|≥2",
     (() => { const d = read("docs/lhb_prediction_prereg.md"); return d.indexOf("120 天") >= 0 && d.indexOf("5pp") >= 0 && d.indexOf("60 条") >= 0 && d.indexOf("|t| ≥ 2") >= 0; })());

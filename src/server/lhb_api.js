@@ -12,10 +12,18 @@ const { DATA } = require("../../data_root.js");
 const Live = require("../fetch/lhb_live.js");
 const Analysis = require("./lhb_analysis.js");
 
-/* 历史统计是收盘后由 `lhb_history --stats` 生成的**只读文件**；读不到就降级（analysis:null），不现算。 */
+/* 历史统计是收盘后由 `lhb_history --stats` 生成的**只读文件**；读不到就降级（analysis:null），不现算。
+ * 市场龙头 H4（日线 100 天留出）是独立研究文件 `market_eval.json`，有就挂上、没有就不提。 */
 function statsOf() {
-  try { return JSON.parse(fs.readFileSync(path.join(DATA, "lhb", "stats.json"), "utf8")); }
-  catch (e) { return null; }
+  let s = null;
+  try { s = JSON.parse(fs.readFileSync(path.join(DATA, "lhb", "stats.json"), "utf8")); } catch (e) { s = null; }
+  if (s) {
+    try {
+      const m = JSON.parse(fs.readFileSync(path.join(DATA, "lhb", "market_eval.json"), "utf8"));
+      if (m && m.schema === 1) s.marketLeader = m;
+    } catch (e) { /* 可选研究文件 */ }
+  }
+  return s;
 }
 
 function send(res, code, obj) {
