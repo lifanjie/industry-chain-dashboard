@@ -616,6 +616,11 @@ const freePort = () => new Promise(res => {
     }
   }
 
+  { /* 15b 调色板同源：涨跌色曾自成一派（深色 --down 是 #3fb950），与 dashboard/mobile/lhb/us 的 #2ea043 不一致 */
+    const authCssSrc = fs.readFileSync(path.join(DIR, "public", "css", "auth.css"), "utf8");
+    chk("登录页调色板与主看板同源（--up #f85149 / --down #2ea043，不许退回 #3fb950）", authCssSrc.indexOf("--up:#f85149") >= 0 && authCssSrc.indexOf("--down:#2ea043") >= 0 && authCssSrc.indexOf("--down:#3fb950") < 0, "down=" + ((authCssSrc.match(/--down:(#[0-9a-f]{6})/i) || [])[1] || "?"));
+  }
+
   /* ================= 16. 可选：真实浏览器（--browser） ================= */
   if (process.argv.indexOf("--browser") >= 0) await browserChecks();
   else console.log("\n（提示：node test/test_auth.js --browser 会再跑真实浏览器检查：按钮真的能点、对话框真的提交）");

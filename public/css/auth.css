@@ -3,7 +3,7 @@
  * 但"页面里嵌一大段 CSS"从此不再和标记混在一起。改样式只动这个文件，页面 diff 干净。 */
   :root{
     --bg:#0d1117; --panel:#161b22; --panel2:#1c2432; --line:#212a38;
-    --txt:#dbe4ee; --sub:#8a94a6; --accent:#58a6ff; --up:#f85149; --down:#3fb950; --warn:#e3b341;
+    --txt:#dbe4ee; --sub:#8a94a6; --accent:#58a6ff; --up:#f85149; --down:#2ea043; --warn:#e3b341;
   }
   *{box-sizing:border-box;}
   :focus-visible{outline:2px solid var(--accent) !important; outline-offset:2px;}
