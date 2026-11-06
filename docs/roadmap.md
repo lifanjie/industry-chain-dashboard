@@ -1476,11 +1476,14 @@ heat 下架后 `backtest_core.js` 残留 `heatPit`（meta 字段）/ `PIT`（cha
   `dashboard.css` 同组）；`us.html` 加 `#usTheme`（图标随主题切 ☀️/🌙）；`us_app.js` 读写**同一个** `dsh_theme` 键。
   实测 `--theme=light`：`data-theme="light"`、`bg rgb(245,247,250)`、`panel rgb(255,255,255)`、`--up #c9302c`。
 **判据（补做后）**：`node test/test_lhb.js` **141 项**（新增 ⑭f：light 块 / 切换按钮 / 同一个 `dsh_theme` 三件同时在）。
-⚠ 该文件**同批被另一个会话改了**（lhb/limitup 优化 +90 行）⇒ 本提交只含产品代码，⑭b–⑭f 这 5 条断言随那次提交落地
-（提交时 `git status` 里 `test/test_lhb.js` 仍是未提交状态，两者不混在一起）。
+⚠ 该文件**同批被另一个会话改了**（lhb/limitup 优化）⇒ 我这轮只提交产品代码，⑭b–⑭f 这 5 条断言随那次提交落地；
+合并后实测 **162 项**（141 + 对方 21 条），全门 exit 0。
 **还剩**：① 单票卡"看着空"若真要压矮，得另立设计（折叠 meta 或单票组不显示列头），属**新设计**不是修 bug；
-② 5 日与今日可不同向（已按上面②消歧），要求严格同向须先改线口径；③ 主题键尚未统一：lhb/limitup 用
-`dsh_lhb_theme`，dashboard/mobile/auth/us 用 `dsh_theme` ⇒ 在 lhb 上切浅色不会带到 /us（反之亦然）。
+② 5 日与今日可不同向（已按上面②消歧），要求严格同向须先改线口径；③ 主题键已由 lhb/limitup 那轮统一到
+`dsh_theme`（旧键 `dsh_lhb_theme` 只做一次性迁移）⇒ 本条已消。
+**同批落地（另一会话产出，我验证并提交）**：lhb / limitup 两页优化 —— 记录见 `docs/lhb_page_optimization.md`
+与 `docs/lhb_limitup_optimization.md`；主文件已 1495/1500 行，按"先归档再追加"的纪律**没有**为它新开一节（要补先跑
+`node scripts/archive_roadmap.js`）。
 
 ---
 
