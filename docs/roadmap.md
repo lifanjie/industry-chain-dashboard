@@ -1481,6 +1481,7 @@ heat 下架后 `backtest_core.js` 残留 `heatPit`（meta 字段）/ `PIT`（cha
 **还剩**：① 单票卡"看着空"若真要压矮，得另立设计（折叠 meta 或单票组不显示列头），属**新设计**不是修 bug；
 ② 5 日与今日可不同向（已按上面②消歧），要求严格同向须先改线口径；③ 主题键已由 lhb/limitup 那轮统一到
 `dsh_theme`（旧键 `dsh_lhb_theme` 只做一次性迁移）⇒ 本条已消。
+**④ 空表说清原因（2026-11-07 续）**：`emptyHint()` 三档（搜索无命中 / 今日无预警**带阈值** / 方向无命中），行与预警补 Space、抽屉关闭补 `aria-label`；实测 仅预警 →「今天没有触发预警（阈值 -8% / -4%）」、搜索 →「没有匹配「zzzzz」的标的」、Space 打开抽屉 = true；判据 `test/test_lhb.js` **163 项**。
 **同批落地（另一会话产出，我验证并提交）**：lhb / limitup 两页优化 —— 记录见 `docs/lhb_page_optimization.md`
 与 `docs/lhb_limitup_optimization.md`；主文件已 1495/1500 行，按"先归档再追加"的纪律**没有**为它新开一节（要补先跑
 `node scripts/archive_roadmap.js`）。
@@ -1494,4 +1495,5 @@ heat 下架后 `backtest_core.js` 残留 `heatPit`（meta 字段）/ `PIT`（cha
 **做了什么**：① `lhb_live.sumLhb/lhbSeriesOf`（近 5 日从 `data/lhb/` 存档读，缺日 `missing` 不当 0；实测 73/78/72/63/63）；② 4 件摘要 KPI + 5 枚互斥筛选（净卖时自动按净卖升序、缺值永远排最后）；③ 行点开详情抽屉（完整原因/机构/同日涨停/产业链，Esc/遮罩/焦点归还）；④ 手机只留「名称·净买·涨跌幅」，`342=342` 不再横滚；⑤ 两页脚注 `**`→`<b>`；⑥ 主题改读 `dsh_theme`（旧键只迁移）。
 **新文件**：`public/js/lhb_detail.js`（231 行，四处登记 + `CACHE v155→v156`）。
 **判据**：`node test/test_lhb.js` **162 项**（原 148）· `node test/page_probe.js --page=lhb` 桌面/`--mobile` 均 ✓（63 行，console error 0）· `--page=limitup` ✓ · `node test/test_dashboard.js` **550 项** ✓ · `node test/test_table_align.js` **28 项** ✓（`class_audit` exit 0）· `pack_deploy --check` ✓ · `npm run check` **exit 0**。
-**还剩**：① 营业部席位明细未做（要另接 `RPT_BILLBOARD_DAILYDETAILSBUY/SELL`，新数据源）；② 手机 70vh 有界表内滚动，未做分页/虚拟列表；③ 桌面 10 列，未做列显隐配置。详见 `docs/lhb_page_optimization.md`。
+**补充（同日）**：营业部席位已接入（`RPT_BILLBOARD_DAILYDETAILSBUY/SELL`；按 `TRADE_ID` 分组、组内去重取大；实测 601595 买5/卖5、002086 3 条原因×5/5；`/api/lhb/seats` 400/405 + 10 分钟缓存；`test_lhb_seats` 16 项）。
+**还剩**：① 席位只到营业部名称，不标游资（接口没有标签）；② 手机 70vh 有界表内滚动，未做分页/虚拟列表；③ 桌面 10 列，未做列显隐配置。详见 `docs/lhb_page_optimization.md`。

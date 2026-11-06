@@ -760,6 +760,8 @@ chk("⑭f 浅色主题与全站同键：us.css 有 html[data-theme=light] 覆盖
   /html\[data-theme="light"\]/.test(usCss) && usCss.indexOf("--bg:#f5f7fa") >= 0 &&
   usHtml.indexOf('id="usTheme"') >= 0 && /dsh_theme/.test(usApp) && /setAttribute\("data-theme"/.test(usApp),
   "light 块=" + /html\[data-theme="light"\]/.test(usCss) + " · 按钮=" + (usHtml.indexOf('id="usTheme"') >= 0) + " · 键=dsh_theme");
+/* ★ 2026-11-07：空表说清原因（本仓既有纪律）+ 三处可聚焦元素同一套键盘口径。 */
+chk("⑭g 空表说清原因（搜索 / 今日无预警带阈值 / 方向无命中）+ 行与预警都认 Space + 抽屉关闭 aria-label", /function emptyHint/.test(usApp) && usApp.indexOf("今天没有触发预警") >= 0 && usApp.indexOf("没有匹配「") >= 0 && usApp.indexOf("今天没有上涨") >= 0 && (usApp.match(/e\.key === " "/g) || []).length >= 3 && /id="usDrawerClose"[^>]*aria-label="关闭"/.test(usHtml), "Space " + (usApp.match(/e\.key === " "/g) || []).length + " 处 · aria-label=" + /usDrawerClose[^>]*aria-label/.test(usHtml));
 const f46 = Array(46).fill(""); f46[3] = "100"; f46[4] = "90"; f46[31] = "10"; f46[32] = "11.11"; f46[45] = "123";
 const uq = UQ.parseTencent('v_usNVDA="' + f46.join("~") + '"', ["usNVDA"]).usNVDA;
 chk("⑮ 美股报价解析：价格/涨跌幅/市值；反算一致不标 suspect", uq && uq.price === 100 && uq.pct === 11.11 && uq.mcap === 123 && uq.suspect === false);

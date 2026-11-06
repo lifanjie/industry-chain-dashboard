@@ -83,7 +83,9 @@
     }).join("");
     Array.prototype.forEach.call(box.querySelectorAll(".alert"), function (el) {
       el.addEventListener("click", function () { openDrawer(el.getAttribute("data-code")); });
-      el.addEventListener("keydown", function (e) { if (e.key === "Enter") openDrawer(el.getAttribute("data-code")); });
+      el.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDrawer(el.getAttribute("data-code")); }
+      });
     });
   }
   function renderIndices() {
@@ -167,14 +169,31 @@
       copy.subs = (g.subs || []).map(function (s) { return Object.assign({}, s, { items: s.items.filter(matchQ) }); });
       return groupHtml(copy);
     }).join("");
-    box.innerHTML = html || "<div class='empty'>没有符合筛选的标的</div>";
+    box.innerHTML = html || "<div class='empty'>" + esc(emptyHint()) + "</div>";
     var n = 0;
     Array.prototype.forEach.call(box.querySelectorAll(".row"), function (el) {
       n++;
       el.addEventListener("click", function () { openDrawer(el.getAttribute("data-code")); });
-      el.addEventListener("keydown", function (e) { if (e.key === "Enter") openDrawer(el.getAttribute("data-code")); });
+      /* 行和指数卡都是 role=button：只认 Enter 时，Space 在行上没反应（同一页两种键盘口径）。 */
+      el.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDrawer(el.getAttribute("data-code")); }
+      });
     });
     $("usCount").textContent = n + " 只可见";
+  }
+  /* 空表必须说清"为什么空"（本仓既有纪律，见 signals_view.sigEmptyHint）：三档各不相同 ——
+     搜索没命中 / 今天没触发预警（带阈值）/ 方向筛选没命中；否则用户分不清"没标的"和"条件没生效"。 */
+  function emptyHint() {
+    if (S.q) return "没有匹配「" + S.q + "」的标的";
+    var d = S.d || {};
+    if (S.filter === "alerts") {
+      var ths = (d.alerts || []).map(function (a) { return a.th; })
+        .filter(function (v, i, a) { return v != null && a.indexOf(v) === i; });
+      return "今天没有触发预警" + (ths.length ? "（阈值 " + ths.map(function (t) { return t + "%"; }).join(" / ") + "）" : "");
+    }
+    if (S.filter === "up") return "今天没有上涨的标的";
+    if (S.filter === "down") return "今天没有下跌的标的";
+    return "没有符合筛选的标的";
   }
   function matchQ(x) {
     if (!S.q) return true;
