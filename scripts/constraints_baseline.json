@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-11-06T21:57:59",
-  "reason": "新增 test_lhb_cols.js（龙虎榜桌面列显隐）+ CACHE v160",
+  "updatedAt": "2026-11-06T23:02:34",
+  "reason": "席位标签显示名号（章盟主等）+ 名单更新器",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v160",
-    "digest": "a9446d0b2ee9",
+    "cache": "dsh-shell-v163",
+    "digest": "2d510622a109",
     "count": 63,
     "unresolved": [
       "m"
@@ -34,14 +34,14 @@
       "us_link.js": "15b479bee61b",
       "site_nav.js": "c127b7b8b498",
       "theme_core.js": "fc3b94152b8c",
-      "lhb.html": "9fd9ba0583bd",
+      "lhb.html": "3a71d028bab2",
       "limitup.html": "4bbbe771020f",
-      "lhb.css": "ce640e15f9f6",
-      "lhb_app.js": "922b22225773",
-      "lhb_detail.js": "3cfa9cb1b637",
+      "lhb.css": "7c01dc222b70",
+      "lhb_app.js": "3eacd402d4e5",
+      "lhb_detail.js": "18abdfc210c2",
       "dashboard.css": "9375d104f423",
       "mobile.css": "aa771f8a5cab",
-      "auth.css": "a4fbbf036cbd",
+      "auth.css": "6ff8a5918fa9",
       "nav.css": "4bbbc54997c5",
       "ui_core.js": "3d91799c7a29",
       "news_feed_view.js": "94fe0f5933ec",
@@ -132,6 +132,7 @@
       "node test/test_lhb_seats.js",
       "node test/test_lhb_pager.js",
       "node test/test_lhb_cols.js",
+      "node test/test_youzi_update.js",
       "node test/test_us_data.js",
       "node test/test_picks_split.js",
       "node test/test_picks_bfguard.js",
@@ -215,6 +216,7 @@
       "node test/test_lhb_seats.js",
       "node test/test_lhb_pager.js",
       "node test/test_lhb_cols.js",
+      "node test/test_youzi_update.js",
       "node test/test_us_data.js",
       "node test/test_picks_split.js",
       "node test/test_picks_bfguard.js",
@@ -281,9 +283,9 @@
       "test_freshness_guard.js": 7,
       "test_futures.js": 155,
       "test_lhb.js": 166,
-      "test_lhb_cols.js": 13,
+      "test_lhb_cols.js": 19,
       "test_lhb_pager.js": 14,
-      "test_lhb_seats.js": 17,
+      "test_lhb_seats.js": 18,
       "test_local_day.js": 14,
       "test_loop.js": 59,
       "test_loop_agent_cmd.js": 16,
@@ -332,7 +334,8 @@
       "test_upstream_patrol.js": 54,
       "test_us_daily_backfill.js": 44,
       "test_us_data.js": 38,
-      "test_vol_unit.js": 18
+      "test_vol_unit.js": 18,
+      "test_youzi_update.js": 9
     },
     "lintKnobs": {
       "tolerance": 5,

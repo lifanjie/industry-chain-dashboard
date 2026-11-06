@@ -39,20 +39,22 @@ const BRANCH_CITY_RE = new RegExp("(证券股份有限公司|证券有限责任�
 const normName = s => String(s == null ? "" : s).replace(/[\s\u3000]/g, "")
   .replace(BRANCH_CITY_RE, (m, head, city, tail) => (tail === "分公司" || tail === "总部") ? m : head + tail);
 
-/* 名单按归一化名建索引（同名不同写法合并 cats；不改变原始 seats 供审计） */
+/* 名单按归一化名建索引（同名不同写法合并 cats / alias；不改变原始 seats 供审计） */
 const SEAT_MAP = (() => {
   const map = {};
   Object.keys(YOuzi.seats).forEach(k => {
-    const n = normName(k);
-    map[n] = map[n] || [];
-    YOuzi.seats[k].forEach(c => { if (map[n].indexOf(c) < 0) map[n].push(c); });
+    const n = normName(k), v = YOuzi.seats[k];
+    const cats = Array.isArray(v) ? v : (v.cats || []);
+    map[n] = map[n] || { cats: [], alias: null };
+    cats.forEach(c => { if (map[n].cats.indexOf(c) < 0) map[n].cats.push(c); });
+    if (v && v.alias && !map[n].alias) map[n].alias = v.alias;
   });
   return map;
 })();
-/** 公开复盘名单的精确标签：返回 {cats:["youzi"/"quant"], version} 或 null（未命中不猜）。 */
+/** 公开复盘名单的精确标签：返回 {cats, alias, version} 或 null（未命中不猜）。 */
 function tagOf(name) {
-  const cats = SEAT_MAP[normName(name)];
-  return cats ? { cats: cats.slice(), version: YOuzi.version } : null;
+  const hit = SEAT_MAP[normName(name)];
+  return hit ? { cats: hit.cats.slice(), alias: hit.alias || null, version: YOuzi.version } : null;
 }
 
 /** 一行席位（买/卖两份报表的字段同名）。`tradeId` 是本次上榜记录 id，用于按原因分组。 */

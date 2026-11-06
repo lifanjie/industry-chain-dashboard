@@ -1210,5 +1210,18 @@ heat 下架后 `backtest_core.js` 残留 `heatPit`（meta 字段）/ `PIT`（cha
 **做了什么**：① `lhb_live.sumLhb/lhbSeriesOf`（近 5 日从 `data/lhb/` 存档读，缺日 `missing` 不当 0；实测 73/78/72/63/63）；② 4 件摘要 KPI + 5 枚互斥筛选（净卖时自动按净卖升序、缺值永远排最后）；③ 行点开详情抽屉（完整原因/机构/同日涨停/产业链，Esc/遮罩/焦点归还）；④ 手机只留「名称·净买·涨跌幅」，`342=342` 不再横滚；⑤ 两页脚注 `**`→`<b>`；⑥ 主题改读 `dsh_theme`（旧键只迁移）。
 **新文件**：`public/js/lhb_detail.js`（231 行，四处登记 + `CACHE v155→v156`）。
 **判据**：`node test/test_lhb.js` **162 项**（原 148）· `node test/page_probe.js --page=lhb` 桌面/`--mobile` 均 ✓（63 行，console error 0）· `--page=limitup` ✓ · `node test/test_dashboard.js` **550 项** ✓ · `node test/test_table_align.js` **28 项** ✓（`class_audit` exit 0）· `pack_deploy --check` ✓ · `npm run check` **exit 0**。
-**补充（同日）**：营业部席位已接入（`RPT_BILLBOARD_DAILYDETAILSBUY/SELL`；按 `TRADE_ID` 分组、组内去重取大；实测 601595 买5/卖5、002086 3 条原因×5/5；`/api/lhb/seats` 400/405 + 10 分钟缓存；`test_lhb_seats` 16 项）。
-**还剩**：① 席位已加游资/量化标签（公开复盘名单精确命中，仅标签不指认；接口本身无标签）；② 手机表已改 10 行/页分页（第 7 页 3 行，桌面仍全量）；③ 桌面列显隐/拖宽/拖序已做（⚙ 列，9 列可关、名称固定、布局持久化）。详见 `docs/lhb_page_optimization.md`。
+**补充（同日）**：营业部席位已接入（`RPT_BILLBOARD_DAILYDETAILSBUY/SELL`；按 `TRADE_ID` 分组、组内去重取大；实测 601595 买5/卖5、002086 3 条原因×5/5；`/api/lhb/seats` 400/405 + 10 分钟缓存；`test_lhb_seats` 17 项，含游资标签/名号）。
+**还剩**：① 席位已加游资/量化标签与名号（章盟主/炒股养家等，公开复盘名单精确命中；`tools/youzi_seats_update.js` 可整份更新）；② 手机表已改 10 行/页分页（第 7 页 3 行，桌面仍全量）；③ 桌面列显隐/拖宽/拖序已做（⚙ 列，9 列可关、名称固定、布局持久化）。详见 `docs/lhb_page_optimization.md`。
+
+---
+
+## 【龙虎榜席位】名单更新器 + 名号显示（2026-11-07）
+
+**做了什么**：① `src/shared/youzi_seats.js` 改成 `{cats, alias}`（191 个营业部，110 个有游资名号；
+如国泰海通长宁江苏路 = 章盟主）；② 席位表显示名号（章盟主/炒股养家），量化显示「量化」；tooltip 写明
+「公开名单 · 仅标签不指认」；③ 新增唯一更新入口 `tools/youzi_seats_update.js`（CSV/JSON → dry-run diff →
+`--apply` 原子写 → `--check`），`npm run youzi:update`；④ `/api/lhb/seats` 的 `youzi` 带 `alias`。
+**实测**：601595 买一开源西安西大街=量化（无别名），买三国泰海通长宁江苏路=章盟主+量化；
+更新器 dry-run 对当前名单 **新增 0 / 删除 0 / 变更 0**（幂等）；`--check` 191 个 / 异常 0。
+**判据**：`test_youzi_update` **8 项** · `test_lhb_seats` **17 项** · `test_lhb_cols` **18 项** ·
+`npm run check` **exit 0**；`CACHE v162→v163`。

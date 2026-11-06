@@ -69,9 +69,10 @@ console.log("=== 1. 纯函数：字段映射 / 分组 / 去重 ===");
   const KNOWN = "国泰海通证券股份有限公司长宁区江苏路证券营业部";
   const CSV = "国泰海通证券股份有限公司上海长宁区江苏路证券营业部";
   const y = P.tagOf(KNOWN), ns = P.normSeat({ OPERATEDEPT_NAME: " " + KNOWN + " " });
-  chk("⑧ 游资/量化标签：公开名单**精确全名**命中（含多标签）、城市前缀归一化；未命中不猜",
-    y && y.cats.indexOf("youzi") >= 0 && y.version === YOuzi.version &&
-    ns.youzi && ns.youzi.cats.indexOf("youzi") >= 0 && P.normName(KNOWN) === P.normName(CSV) &&
+  chk("⑧ 游资/量化标签：公开名单**精确全名**命中（含别名、多标签）、城市前缀归一化；未命中不猜",
+    y && y.cats.indexOf("youzi") >= 0 && y.alias === "章盟主" && y.version === YOuzi.version &&
+    ns.youzi && ns.youzi.cats.indexOf("youzi") >= 0 && ns.youzi.alias === "章盟主" &&
+    P.normName(KNOWN) === P.normName(CSV) &&
     P.tagOf("某不存在证券营业部") === null && P.tagOf("") === null &&
     P.normName("某某证券股份有限公司上海分公司") !== P.normName("某某证券股份有限公司深圳分公司"),
     JSON.stringify(y));
@@ -104,9 +105,10 @@ console.log("\n=== 3. 页面契约：抽屉挂载点 / 按需取 / 多原因选�
   chk("③ 买/卖两张表 + 金额单位亿元 + 失败与空分开（空说「无席位明细」，失败说「取数失败」）",
     app.indexOf("买入 Top5") >= 0 && app.indexOf("卖出 Top5") >= 0 && app.indexOf("单位亿元") >= 0 &&
     app.indexOf("无席位明细") >= 0 && app.indexOf("席位取数失败") >= 0);
-  chk("④ 游资/量化标签只来自公开名单精确命中（仅标签、不指认）；不写「游资净买」结论",
+  chk("④ 游资/量化标签/名号只来自公开名单精确命中（仅标签、不指认）；不写「游资净买」结论",
     app.indexOf("公开复盘名单") >= 0 && app.indexOf("不指认") >= 0 && app.indexOf("seatTag") >= 0 &&
-    css.indexOf(".tag.youzi") >= 0 && css.indexOf(".tag.quant") >= 0 && app.indexOf("游资净买") < 0);
+    app.indexOf("r.youzi.alias") >= 0 && css.indexOf(".tag.youzi") >= 0 && css.indexOf(".tag.quant") >= 0 &&
+    app.indexOf("游资净买") < 0);
   chk("⑤ 样式在：`.seattbl` / `.seatname` / `.dsel` / `.dseatNote`（class_audit 不空转）",
     [".seattbl", ".seatname", ".dsel", ".dseatNote"].every(c => css.indexOf(c) >= 0));
   chk("⑥ 负向：把同席位重复行「相加」会得到 2.2 亿，而实际保留 1.2 亿 ⇒ ③ 的判据有牙",

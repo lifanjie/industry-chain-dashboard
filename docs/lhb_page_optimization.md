@@ -136,8 +136,30 @@ npm run check                                # 全门（见 roadmap 本轮小节
 
 - 只收名单里置信度 A-高 / B-中 的记录；名称去空白 +「券商法定名 + 城市 + 具体网点」的城市前缀归一化
   （如「…上海长宁区江苏路…」=「…长宁区江苏路…」），但「…上海分公司 / …深圳分公司」保留城市，避免撞名；
-- **只显示类别「游资 / 量化」**，不显示个人别名、不指认；未命中一律不标（不猜）；
-- 同一席位多标签时并列显示（示例：国泰海通长宁区江苏路 = 游资 + 量化）。
+- **游资类显示名号**（如「章盟主」「炒股养家」），没有名号时显示「游资」；量化类显示「量化」；
+  tooltip 写明「公开名单：游资 · 章盟主（2026-06-24）；仅标签，不指认」；
+- 未命中一律不标（不猜）；同一席位多标签时并列显示（示例：国泰海通长宁区江苏路 = 章盟主 + 量化）。
+
+### 名单更新（唯一入口）
+
+名单**不要手改**，用 `tools/youzi_seats_update.js` 整份替换：
+
+```bash
+# 1) 先 dry-run 看 diff（默认不写文件）
+node tools/youzi_seats_update.js --from=名单.csv
+# 2) 确认后写入（原子替换，自动生成模块头/version/source）
+node tools/youzi_seats_update.js --from=名单.csv --version=2026-11-07 --source="来源说明" --apply
+# 3) 复核当前名单
+node tools/youzi_seats_update.js --check
+# 也可走 npm script
+npm run youzi:update -- --check
+```
+
+- CSV 表头至少含：`营业部全称` / `游资标签` / `标签类型` / `置信度`；也接受
+  `{"seats":{"营业部全名":{"cats":["youzi"],"alias":"章盟主"}}}` 形式的 JSON；
+- 只收 A-高 / B-中；`策略/量化集群` → 量化，其余 → 游资；游资别名取置信度最高的一条；
+- 输出 `新增 / 删除 / 变更` 三档计数；`--apply` 用 `.tmp + rename` 原子写，失败不会留下半个模块；
+- 写完后重启服务进程（`youzi_seats.js` 是服务端 `require` 的模块），旧进程不会自动重载。
 
 ### API
 
@@ -211,7 +233,9 @@ npm run check                                # 全门（见 roadmap 本轮小节
 ### 判据
 
 ```bash
-node test/test_lhb_seats.js                 # 17 项（解析/分组/去重/游资标签/400/405/页面契约/负向）
+node test/test_lhb_seats.js                 # 17 项（解析/分组/去重/游资标签与名号/400/405/页面契约/负向）
+node test/test_youzi_update.js               # 8 项（CSV→名单 / 生成模块可加载 / diff / 当前名单自检）
+node test/test_lhb_cols.js                   # 18 项（显隐/列宽/列顺序纯函数 + 手柄契约 + 负向）
 node test/test_lhb.js                       # 163 项
 node test/page_probe.js --page=lhb           # 桌面 ✓ · console error 0
 node test/page_probe.js --page=lhb --mobile  # 手机 ✓
