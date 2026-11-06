@@ -22,6 +22,11 @@ function statsOf() {
       const m = JSON.parse(fs.readFileSync(path.join(DATA, "lhb", "market_eval.json"), "utf8"));
       if (m && m.schema === 1) s.marketLeader = m;
     } catch (e) { /* 可选研究文件 */ }
+    try {
+      const l = JSON.parse(fs.readFileSync(path.join(DATA, "lhb", "lhb_eval.json"), "utf8"));
+      if (l && l.schema === 1) s.lhbEval = { h6: l.h6 && l.h6.h6 && l.h6.h6.status, h6b: l.h6 && l.h6.h6b && l.h6.h6b.status,
+        h7: l.h7 && l.h7.status, from: l.from, to: l.to };
+    } catch (e) { /* 可选研究文件 */ }
   }
   return s;
 }

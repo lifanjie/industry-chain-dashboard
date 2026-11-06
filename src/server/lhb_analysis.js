@@ -187,15 +187,20 @@ function bucketOf(v, qs) {
   while (i < qs.length && v > qs[i]) i++;
   return i;
 }
-/** daily: [{day,zt,promRate}]；阈值只用训练段，预测下一交易日 zt 的中位数 */
+/** daily: [{day,zt,promRate}]；阈值只用训练段，预测下一交易日 zt 的中位数。
+ *  opts.buckets=5（H2 默认）/3（H5 粗状态）；opts.state="2d"（默认）/ "zt"（只用涨停家数档）。 */
 function marketEval(daily, opts) {
   const o = opts || {}, rows = (daily || []).filter(r => r && r.zt != null);
   const cut = Math.max(0, rows.length - (o.holdoutDays || HOLDOUT_DAYS));
   const train = rows.slice(0, cut), hold = rows.slice(cut);
-  if (train.length < 30) return { status: "insufficient", n: 0, mae: null, baselineMae: null, improvement: null, q: null };
-  const ztQ = q5(train.map(r => r.zt).sort((a, b) => a - b));
-  const prQ = q5(train.map(r => r.promRate).filter(v => v != null).sort((a, b) => a - b));
-  const keyOf = r => bucketOf(r.zt, ztQ) + "/" + (r.promRate == null ? "-" : bucketOf(r.promRate, prQ));
+  const nb = o.buckets === 3 ? 3 : 5;
+  const stateMode = o.state === "zt" ? "zt" : "2d";
+  if (train.length < 30) return { status: "insufficient", n: 0, mae: null, baselineMae: null, improvement: null, q: null, buckets: nb, state: stateMode };
+  const qsOf = a => nb === 3 ? [1 / 3, 2 / 3].map(p => quantile(a, p)) : q5(a);
+  const ztQ = qsOf(train.map(r => r.zt).sort((a, b) => a - b));
+  const prQ = qsOf(train.map(r => r.promRate).filter(v => v != null).sort((a, b) => a - b));
+  const keyOf = r => stateMode === "zt" ? String(bucketOf(r.zt, ztQ))
+    : bucketOf(r.zt, ztQ) + "/" + (r.promRate == null ? "-" : bucketOf(r.promRate, prQ));
   const cells = {}, fallback = {};
   for (let i = 0; i < train.length - 1; i++) {
     const nxt = train[i + 1].zt;
@@ -224,6 +229,7 @@ function marketEval(daily, opts) {
   const ok = n >= 60 && imp != null && imp >= 0.10 && hi != null && hi > 0 && hj != null && hj > 0;
   return { status: n < 30 ? "insufficient" : (ok ? "passed" : "failed"),
     n: n, mae: mae, baselineMae: bmae, improvement: imp, halves: [hi, hj],
+    buckets: nb, state: stateMode,
     q: { zt: ztQ, prom: prQ }, cells: Object.keys(cells).map(k => ({ state: k, n: cells[k].length,
       p25: quantile(cells[k].slice().sort((a, b) => a - b), 0.25),
       p50: med(cells[k]), p75: quantile(cells[k].slice().sort((a, b) => a - b), 0.75) })) };
@@ -257,12 +263,15 @@ function flagsOf(r) {
   if (sr != null && sr < 0.01) f.push("封单弱");
   return f;
 }
-function leaderRow(r, role, tag, baseFn) {
+function leaderRow(r, role, tag, baseFn, lhbMap) {
   const base = baseFn ? baseFn(r) : baseRateFor(r, r.__cells || []);
+  const l = lhbMap && lhbMap[r.code] ? lhbMap[r.code] : null;
   return { code: r.code, name: r.name, role: role, concept: tag || null,
     streak: r.streak, firstSeal: r.firstSeal, sealRatio: sealRatioOf(r), openNum: r.openNum,
     turnover: r.turnover, type: r.type, days: r.days, boards: r.boards, reason: r.reason,
     base: base ? { n: base.n, hit: base.hit, rate: base.rate, ci: base.ci, bucket: base.bucket, fallback: base.fallback || null } : null,
+    lhb: l ? { net: l.net == null ? null : l.net, orgNet: l.orgNet == null ? null : l.orgNet, orgSeats: l.orgSeats == null ? null : l.orgSeats } : null,
+    lhbScore: l ? ((l.orgNet > 0 ? 2 : 0) + (l.net > 0 ? 1 : 0)) : null,
     flags: flagsOf(r) };
 }
 /**
@@ -276,6 +285,10 @@ function attach(payload, stats) {
   const rows = ((payload.zt && payload.zt.rows) || []).map(normalizeCandidate);
   rows.forEach(r => { r.__cells = cells; });
   const rank = rankLeaders(rows, { minStreak: 1, minGroup: 3 });   /* 展示口径（含首板）；H1 检验口径仍是 2+ */
+  const lhbMap = {};
+  ((payload.lhb && payload.lhb.rows) || []).forEach(x => {
+    if (x && x.code) lhbMap[x.code] = { net: x.net, orgNet: x.orgNet, orgSeats: x.orgSeats };
+  });
   const byStreak = (stats.baseRates && stats.baseRates.byStreak) || [];
   function baseFor(r) {
     const exact = baseRateFor(r, cells);
@@ -294,7 +307,7 @@ function attach(payload, stats) {
       if (role === "concept" && tag) hit.concept = tag;
       return;
     }
-    const row = leaderRow(r, role, tag || r.primaryTag || null, baseFor);
+    const row = leaderRow(r, role, tag || r.primaryTag || null, baseFor, lhbMap);
     row.roles = [role];
     byCode[r.code] = row; out.push(row);
   };
@@ -350,10 +363,12 @@ function attach(payload, stats) {
         return { status: m.eval && m.eval.status, from: m.from, to: m.to,
           holdoutDays: h && h.days, nLead: h && h.nLead,
           uplift: h && h.uplift, leaderRate: h && h.meanLeader, baseRate: h && h.meanBase,
+          ci: h && h.days ? wilson(Math.round(h.meanLeader * h.days), h.days) : null,
           t: h && h.tUplift && h.tUplift.t,
           oneWordRate: m.desc && m.desc.leaderOneWordRate,
           buyUplift: m.desc && m.desc.buyUplift };
-      })() : null
+      })() : null,
+      lhbEval: stats.lhbEval || null
     },
     coverage: stats.coverage || null
   };

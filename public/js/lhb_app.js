@@ -387,7 +387,8 @@
     if (ml) {
       cards.push("<div class='mcard wide'><b>市场龙头 H4 " + statusTag(ml.status) + "</b>" +
         "<span class='ml'>日线口径：连板→成交额；" + (ml.holdoutDays || "—") + " 天留出</span>" +
-        "<span class='mp'>" + (ml.uplift == null ? "—" : "提升 " + (ml.uplift * 100).toFixed(1) + "pp（" + (ml.leaderRate * 100).toFixed(1) + "% vs " + (ml.baseRate * 100).toFixed(1) + "%）") +
+        "<span class='mp'>" + (ml.uplift == null ? "—" : "提升 " + (ml.uplift * 100).toFixed(1) + "pp（" + (ml.leaderRate * 100).toFixed(1) + "% vs " + (ml.baseRate * 100).toFixed(1) + "%）" +
+          (ml.ci ? " · 90%CI " + (ml.ci[0] * 100).toFixed(0) + "~" + (ml.ci[1] * 100).toFixed(0) + "%" : "")) +
         " · 含一字 " + (ml.oneWordRate == null ? "—" : (ml.oneWordRate * 100).toFixed(0) + "%") +
         " · 可买口径 " + (ml.buyUplift == null ? "—" : (ml.buyUplift * 100).toFixed(1) + "pp") +
         " · 当前上市样本</span></div>");
@@ -396,9 +397,17 @@
     $("moodNote").textContent = "历史 " + (a.windowDays || "—") + " 天 · 截至 " + dashDay(a.asOf) +
       (a.stale ? " · ⚠ 统计已过期" : "") + " · 不是预测";
   }
+  function lhbCell(x) {
+    if (!x.lhb) return "<span class='sub'>—</span>";
+    var l = x.lhb, out = [];
+    if (l.orgNet > 0) out.push(tag("lead", "机构+" + yi(l.orgNet), "机构净买 " + yi(l.orgNet) + " 亿 · 席位 " + (l.orgSeats == null ? "—" : l.orgSeats)));
+    else if (l.net > 0) out.push(tag("buy", "榜内+" + yi(l.net), "榜内净买 " + yi(l.net) + " 亿（含游资/其他，不是“游资净买”）"));
+    else out.push("<span class='sub'>净卖/无</span>");
+    return out.join("") + "<span class='sub r'>分" + (x.lhbScore == null ? "—" : x.lhbScore) + "</span>";
+  }
   function renderLeaders() {
     var tbl = $("leaderTbl"), a = analysis();
-    var head = ["代码", "名称", "题材", "连板", "首封", "封单/流通", "开板", "历史次日涨停", "风险"];
+    var head = ["代码", "名称", "题材", "连板", "首封", "封单/流通", "开板", "LHB参考", "历史次日涨停", "风险"];
     if (!a) {
       tbl.querySelector("thead").innerHTML = "";
       tbl.querySelector("tbody").innerHTML = "<tr><td class='empty'>历史统计未生成（见上方说明）</td></tr>";
@@ -426,6 +435,7 @@
           "<td>" + esc(x.firstSeal || "—") + "</td>" +
           "<td>" + (x.sealRatio != null ? (x.sealRatio * 100).toFixed(2) + "%" : "—") + "</td>" +
           "<td>" + (x.openNum != null ? x.openNum : "—") + "</td>" +
+          "<td>" + lhbCell(x) + "</td>" +
           "<td>" + base + "</td>" +
           "<td>" + flags + "</td></tr>";
       }).join("");
@@ -451,7 +461,9 @@
     }
     var baseNote = S.ldTab === "market" ? "市场龙头：连板→成交额（H4 口径）"
       : (S.ldTab === "concept" ? "题材展示：同题材≥3只涨停（含首板）" : "可买：排除一字板");
-    $("leaderNote").textContent = "共 " + rows.length + " 只 · " + baseNote + mlNote;
+    var le = a.eval && a.eval.lhbEval;
+    var lhbNote = le ? " · LHB参考：" + ({ passed: "已通过", failed: "未通过", insufficient: "样本不足" }[le.h6] || "未验证") + "（不参与排序）" : "";
+    $("leaderNote").textContent = "共 " + rows.length + " 只 · " + baseNote + mlNote + lhbNote;
   }
 
   /* ---------------- 渲染：全部 ---------------- */

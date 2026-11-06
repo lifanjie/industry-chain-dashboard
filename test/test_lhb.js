@@ -23,6 +23,7 @@ const REASON = require(path.join(DIR, "src", "fetch", "zt_reason.js"));
 const ARCH = require(path.join(DIR, "src", "server", "lhb_archive.js"));
 const ANALYSIS = require(path.join(DIR, "src", "server", "lhb_analysis.js"));
 const HIST = require(path.join(DIR, "src", "server", "lhb_history.js"));
+const LHB_STUDY = require(path.join(DIR, "tools", "lhb_lhb_study.js"));
 const P = LIVE._pure;
 
 let pass = 0, fail = 0;
@@ -519,6 +520,9 @@ console.log("\n=== 12. 打板预测（预注册 P1/P2）：龙头排序 / 基准
   chk("⑧ H2 评估：状态→次日中位数在确定性样本上 MAE≈0 ⇒ passed；n≥60",
     me.status === "passed" && me.n >= 60 && me.improvement != null && me.improvement >= 0.1,
     JSON.stringify({ st: me.status, n: me.n, imp: me.improvement }));
+  chk("⑧b H5 粗状态：buckets=3 / state=zt 的参数真的生效（不是换名不换口径）",
+    (() => { const a = A.marketEval(md, { buckets: 3 }); const b = A.marketEval(md, { buckets: 3, state: "zt" });
+      return a.buckets === 3 && a.state === "2d" && b.buckets === 3 && b.state === "zt" && b.n >= 60; })());
 
   const cells = [{ key: A.cellKey(L1), n: 30, hit: 6 }];
   const stats = { schema: 1, asOf: "2026-11-06T10:00:00.000Z", window: { days: 246 },
@@ -531,7 +535,8 @@ console.log("\n=== 12. 打板预测（预注册 P1/P2）：龙头排序 / 基准
     Object.assign({}, L1, { lbc: 5, qFirstSeal: "09:25", qSealAmount: 6e8, qFloatCap: 1e10, qOpenNum: 0, qType: "换手板" }),
     Object.assign({}, L2, { lbc: 2, qFirstSeal: "10:00", qSealAmount: 1e8, qFloatCap: 1e10, qOpenNum: 1, qType: "换手板" }),
     Object.assign({}, L3, { lbc: 2, qFirstSeal: "13:00", qSealAmount: 5e7, qFloatCap: 1e10, qOpenNum: 2, qType: "换手板" })
-  ] }, stats: { prom: { base: 84, hit: 11, rate: 0.131, fresh: 21, broken: 73, byLbc: [] }, sealRate: 0.696, maxLbc: 5, prev: null }, series: [], lhb: {} };
+  ] }, stats: { prom: { base: 84, hit: 11, rate: 0.131, fresh: 21, broken: 73, byLbc: [] }, sealRate: 0.696, maxLbc: 5, prev: null }, series: [],
+    lhb: { rows: [{ code: L1.code, net: 1e8, orgNet: 2e7, orgSeats: 2 }] } };
   const at = A.attach(payload, stats);
   chk("⑨ attach：龙头/基准率/情绪/推演都挂上；stats 缺失 ⇒ analysis:null 不抛",
     at.analysis && at.analysis.leaders.length >= 1 && at.analysis.leaders[0].base && at.analysis.leaders[0].base.n === 30 &&
@@ -559,13 +564,28 @@ console.log("\n=== 12. 打板预测（预注册 P1/P2）：龙头排序 / 基准
   chk("⑨c 市场龙头 tie：连板相同 → 成交额降序（H4 口径，不再用首封）",
     A.cmpMarket({ code: "A", streak: 3, amount: 10 }, { code: "B", streak: 3, amount: 20 }) > 0 &&
     A.cmpMarket({ code: "A", streak: 4, amount: 10 }, { code: "B", streak: 3, amount: 20 }) < 0);
+  chk("⑨d LHB 参考分并入龙头行：orgNet>0 +2、net>0 +1（0–3；不参与排序）",
+    at.analysis.leaders[0].lhb && at.analysis.leaders[0].lhb.orgNet === 2e7 && at.analysis.leaders[0].lhbScore === 3);
+  const sdays = [], lmap = {};
+  for (let i = 0; i < 120; i++) {
+    const day = "2025-01-" + String((i % 28) + 1).padStart(2, "0");
+    const ev = ["A", "B", "C", "D", "E"].map((c, j) => ({ code: "60000" + (j + 1), name: c, streak: 5 - j, amount: 1e8 - j * 1e6, oneWord: false }));
+    sdays.push({ day: day, n: ev.length, events: ev });
+    lmap[day] = { "600001": { code: "600001", name: "A", net: 1e8, orgNet: 1e7, orgSeats: 1 } };
+  }
+  const h6t = LHB_STUDY.evalH6({ days: sdays }, lmap, { holdout: 100 });
+  const h7t = LHB_STUDY.evalH7({ days: sdays }, lmap, { holdout: 100 });
+  chk("⑨e H6/H7 评估器：H6 覆盖/分组、H7 的树表与 Brier 都能算（工具不只读真实数据）",
+    h6t.h6.coverage === 1 && h6t.h6.n.pos === 100 && h6t.h6.status === "insufficient" &&
+    h7t.n.hold > 0 && typeof h7t.brier === "number" && h7t.table.length > 0,
+    JSON.stringify({ h6: h6t.h6.status, h7: h7t.status, hold: h7t.n.hold, table: h7t.table.length }));
   const html3 = read("public/lhb.html"), app3 = read("public/js/lhb_app.js"), css3 = read("public/css/lhb.css");
   chk("⑪ 页面：情绪/推演 + 龙头候选 + 按涨停原因 三处入口都在，且无内联 on*",
     html3.indexOf('id="moodBox"') >= 0 && html3.indexOf('id="leaderTbl"') >= 0 && html3.indexOf('id="modeReason"') >= 0 &&
     !/\son[a-z]+\s*=/i.test(html3));
   chk("⑫ 页面渲染函数与样式在：renderMood / renderLeaders / .moodbox / .tag.verified",
     /renderMood/.test(app3) && /renderLeaders/.test(app3) && /analysis\(\)/.test(app3) &&
-    app3.indexOf("市场龙头 H4") >= 0 && app3.indexOf("cmpMarket") < 0 &&
+    app3.indexOf("市场龙头 H4") >= 0 && app3.indexOf("LHB参考") >= 0 && app3.indexOf("cmpMarket") < 0 &&
     css3.indexOf(".moodbox") >= 0 && css3.indexOf(".tag.verified") >= 0);
   chk("⑬ 预注册文档存在，且写死了 120 天留出/5pp/60 条/|t|≥2",
     (() => { const d = read("docs/lhb_prediction_prereg.md"); return d.indexOf("120 天") >= 0 && d.indexOf("5pp") >= 0 && d.indexOf("60 条") >= 0 && d.indexOf("|t| ≥ 2") >= 0; })());

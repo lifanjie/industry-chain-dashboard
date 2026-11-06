@@ -179,8 +179,10 @@ function statsOf(days) {
   }
   const leaderEval = A.evalHit(hitDaily);
 
-  /* H2：状态 → 次日涨停家数 */
+  /* H2：5×5；H5：3×3 粗状态 / 只用涨停家数三分位（见 docs/lhb_state_prereg.md） */
   const market = A.marketEval(daily);
+  const h5 = A.marketEval(daily, { buckets: 3 });
+  const h5zt = A.marketEval(daily, { buckets: 3, state: "zt" });
   const byStreakOut = Object.keys(byStreak).map(k => byStreak[k]).filter(c => c.n >= A.MIN_CELL_N)
     .map(c => Object.assign({}, c, { rate: c.hit / c.n, ci: A.wilson(c.hit, c.n) }));
   return {
@@ -192,6 +194,10 @@ function statsOf(days) {
     market: { q: market.q, cells: market.cells || [], unconditional: null },
     marketEval: { status: market.status, n: market.n, mae: market.mae, baselineMae: market.baselineMae,
       improvement: market.improvement, halves: market.halves },
+    h5: { status: h5.status, n: h5.n, mae: h5.mae, baselineMae: h5.baselineMae, improvement: h5.improvement,
+      halves: h5.halves, buckets: h5.buckets, state: h5.state, q: h5.q, cells: h5.cells },
+    h5zt: { status: h5zt.status, n: h5zt.n, mae: h5zt.mae, baselineMae: h5zt.baselineMae,
+      improvement: h5zt.improvement, halves: h5zt.halves, buckets: h5zt.buckets, state: h5zt.state, q: h5zt.q, cells: h5zt.cells },
     hitDaily: hitDaily.length
   };
 }
