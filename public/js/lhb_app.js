@@ -16,6 +16,10 @@
   var S = {
     data: null, loading: false, q: "", onlyProm: false, onlyHigh: false,
     mode: "chain", concept: null,
+    /* 交叉身份（涨停池 ↔ 炸板池 ↔ 龙虎榜）**只在龙虎榜与数据日同一天时**才建立：
+     * 龙虎榜 18:00 才发布，盘中/盘前看到的是上一交易日的榜单 —— 拿它去标今天的涨停就是错的。
+     * `sameDay` 由服务端给（`lhb.sameDay`），不在前端重算"两个日期字符串是否相等"。 */
+    cross: { zt: {}, zb: {}, lhb: {}, sameDay: false },
     sort: {
       zt: { k: "lbc", d: -1 }, zb: { k: "breakCnt", d: -1 }, lhb: { k: "net", d: -1 },
       series: { k: "date", d: -1 }
@@ -30,6 +34,14 @@
   function pct(v, d) { var n = num(v); return n == null ? "—" : (n > 0 ? "+" : "") + n.toFixed(d == null ? 2 : d) + "%"; }
   function cls(v) { var n = num(v); return n == null ? "" : (n > 0 ? "up" : (n < 0 ? "down" : "flat")); }
   function sealRatio(r) { var a = num(r.fund), b = num(r.floatCap); return (a != null && b) ? a / b * 100 : null; }
+  /* 炸板池：现价离涨停价还差几个点（越小越接近回封）。涨停价本身放进 title，不占一列。 */
+  function toLimit(r) { var p = num(r.price), z = num(r.ztp); return (p && z && z >= p) ? (z - p) / p * 100 : null; }
+  /* 龙虎榜：净买额 ÷ 榜内成交额 —— 衡量"净买力度"，比单看金额更能跨股票比较 */
+  function netRatio(r) { var a = num(r.net), b = num(r.dealAmt); return (a != null && b) ? a / b * 100 : null; }
+  function nz(v) { return v == null ? "—" : v; }
+  function tag(kind, text, title) {
+    return "<span class='tag " + kind + "'" + (title ? " title='" + esc(title) + "'" : "") + ">" + esc(text) + "</span>";
+  }
   function timeNow() { var d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") + ":" + String(d.getSeconds()).padStart(2, "0"); }
   function dashDay(s) { var t = String(s || "").replace(/\D/g, ""); return t.length === 8 ? t.slice(0, 4) + "-" + t.slice(4, 6) + "-" + t.slice(6, 8) : (s || "—"); }
 
@@ -51,11 +63,43 @@
     return out;
   }
 
+  /* ---------------- 交叉身份（同一只票在两张榜上） ---------------- */
+  function crossMaps() {
+    var d = S.data, out = { zt: {}, zb: {}, lhb: {}, sameDay: false };
+    if (!d || !d.ok) return out;
+    ((d.zt && d.zt.rows) || []).forEach(function (r) { out.zt[r.code] = r; });
+    ((d.zb && d.zb.rows) || []).forEach(function (r) { out.zb[r.code] = r; });
+    out.sameDay = !!(d.lhb && d.lhb.sameDay);
+    if (out.sameDay) ((d.lhb.rows) || []).forEach(function (r) { out.lhb[r.code] = r; });
+    return out;
+  }
+  /* 涨停池行：N天M板（上游 `zttj.days/ct`，不是前端自己数的）+ 今日同时上榜 */
+  function ztBadges(r) {
+    var out = "", z = r.ztStat;
+    if (z && z.days > z.ct && z.ct >= 2) {
+      out += tag("multi", z.days + "天" + z.ct + "板",
+        "近 " + z.days + " 个交易日涨停 " + z.ct + " 次（当前 " + r.lbc + " 连板；不是连续 " + z.ct + " 天）");
+    }
+    if (S.cross.sameDay && S.cross.lhb[r.code]) out += tag("lhb", "上榜", "今日同时上龙虎榜");
+    return out;
+  }
+  function zbBadges(r) {
+    return (S.cross.sameDay && S.cross.lhb[r.code]) ? tag("lhb", "上榜", "今日同时上龙虎榜") : "";
+  }
+  /* 龙虎榜行：它今天是不是涨停 / 炸板（只有同日榜单才标） */
+  function lhbBadges(r) {
+    if (!S.cross.sameDay) return "";
+    var z = S.cross.zt[r.code];
+    if (z) return tag("zt", z.lbc > 1 ? "涨停" + z.lbc + "板" : "涨停", "今日同时涨停");
+    if (S.cross.zb[r.code]) return tag("zb", "炸板", "今日涨停被打开（炸板池）");
+    return "";
+  }
+
   /* ---------------- 表格框架 ---------------- */
   var COLS = {
     zt: [
       { k: "code", t: "代码", w: "name", fmt: function (r) { return "<span class='code'>" + esc(r.code) + "</span>"; } },
-      { k: "name", t: "名称", fmt: function (r) { return "<b>" + esc(r.name) + "</b>"; } },
+      { k: "name", t: "名称", fmt: function (r) { return "<b>" + esc(r.name) + "</b>" + ztBadges(r); } },
       { k: "ind", t: "行业", fmt: function (r) { return esc(r.ind || "—"); } },
       { k: "chain", t: "产业链", fmt: function (r) { var c = chainsOf(r.code); return c.length ? c.map(function (x) { return "<span class='tag chain'>" + esc(x) + "</span>"; }).join("") : "<span class='sub'>—</span>"; } },
       { k: "lbc", t: "板数", fmt: function (r) { return "<span class='lbc l" + (r.lbc >= 4 ? 4 : r.lbc) + "'>" + r.lbc + "板</span>"; } },
@@ -71,11 +115,14 @@
     ],
     zb: [
       { k: "code", t: "代码", fmt: function (r) { return "<span class='code'>" + esc(r.code) + "</span>"; } },
-      { k: "name", t: "名称", fmt: function (r) { return "<b>" + esc(r.name) + "</b>"; } },
+      { k: "name", t: "名称", fmt: function (r) { return "<b>" + esc(r.name) + "</b>" + zbBadges(r); } },
       { k: "ind", t: "行业", fmt: function (r) { return esc(r.ind || "—"); } },
       { k: "pct", t: "涨幅", fmt: function (r) { return "<span class='" + cls(r.pct) + "'>" + pct(r.pct) + "</span>"; } },
       { k: "price", t: "现价", fmt: function (r) { return nf(r.price); } },
-      { k: "ztp", t: "涨停价", fmt: function (r) { return nf(r.ztp); } },
+      { k: "toLimit", t: "距涨停", fmt: function (r) {
+        var v = toLimit(r);
+        return v == null ? "—" : "<span class='sub' title='" + esc("涨停价 " + nf(r.ztp) + "（现价 " + nf(r.price) + "）") + "'>" + v.toFixed(2) + "%</span>";
+      } },
       { k: "breakCnt", t: "炸板次数", fmt: function (r) { return "<b class='down'>" + (r.breakCnt || 0) + "</b>"; } },
       { k: "amount", t: "成交(亿)", fmt: function (r) { return yi(r.amount); } },
       { k: "turnover", t: "换手", fmt: function (r) { return nf(r.turnover) + "%"; } },
@@ -84,23 +131,30 @@
     ],
     lhb: [
       { k: "code", t: "代码", fmt: function (r) { return "<span class='code'>" + esc(r.code) + "</span>"; } },
-      { k: "name", t: "名称", fmt: function (r) { return "<b>" + esc(r.name) + "</b>"; } },
-      { k: "net", t: "净买(亿)", fmt: function (r) { return "<b class='" + cls(r.net) + "'>" + yi(r.net) + "</b>"; } },
+      { k: "name", t: "名称", fmt: function (r) { return "<b>" + esc(r.name) + "</b>" + lhbBadges(r); } },
+      { k: "net", t: "净买(亿)", fmt: function (r) {
+        var v = netRatio(r);
+        return "<b class='" + cls(r.net) + "'>" + yi(r.net) + "</b>" +
+          (v == null ? "" : "<span class='sub r' title='净买额 ÷ 榜内成交额'>" + (v > 0 ? "+" : "") + v.toFixed(1) + "%</span>");
+      } },
       { k: "buy", t: "买入(亿)", fmt: function (r) { return yi(r.buy); } },
       { k: "sell", t: "卖出(亿)", fmt: function (r) { return yi(r.sell); } },
       { k: "dealAmt", t: "榜内成交(亿)", fmt: function (r) { return yi(r.dealAmt); } },
       { k: "pct", t: "涨跌幅", fmt: function (r) { return "<span class='" + cls(r.pct) + "'>" + pct(r.pct) + "</span>"; } },
       { k: "turnover", t: "换手", fmt: function (r) { return nf(r.turnover) + "%"; } },
-      { k: "orgNet", t: "机构净买(亿)", fmt: function (r) { return r.orgNet == null ? "—" : "<span class='" + cls(r.orgNet) + "'>" + yi(r.orgNet) + "</span>"; } },
+      { k: "orgNet", t: "机构净买(亿)", fmt: function (r) {
+        return r.orgNet == null ? "—" : "<span class='" + cls(r.orgNet) + "'>" + yi(r.orgNet) + "</span>" +
+          (r.orgSeats ? "<span class='sub r' title='机构买卖席位数'>" + r.orgSeats + "席</span>" : "");
+      } },
       { k: "reasons", t: "上榜原因", fmt: function (r) { var t = (r.reasons || []).join("；"); return "<span class='sub' title='" + esc(t) + "'>" + esc(t.length > 26 ? t.slice(0, 26) + "…" : t) + "</span>"; } }
     ],
     series: [
-      { k: "date", t: "交易日", fmt: function (r) { return esc(r.date); } },
-      { k: "zt", t: "涨停", fmt: function (r) { return r.zt; } },
-      { k: "zb", t: "炸板", fmt: function (r) { return r.zb; } },
+      { k: "date", t: "交易日", fmt: function (r) { return esc(r.date) + (r.missing ? " " + tag("miss", "取数失败", "该日涨停池/炸板池取数失败：留空，不当成 0 家") : ""); } },
+      { k: "zt", t: "涨停", fmt: function (r) { return nz(r.zt); } },
+      { k: "zb", t: "炸板", fmt: function (r) { return nz(r.zb); } },
       { k: "sealRate", t: "封板率", fmt: function (r) { return r.sealRate == null ? "—" : (r.sealRate * 100).toFixed(1) + "%"; } },
-      { k: "baseN", t: "昨日基数", fmt: function (r) { return r.baseN; } },
-      { k: "promN", t: "晋级", fmt: function (r) { return r.promN; } },
+      { k: "baseN", t: "昨日基数", fmt: function (r) { return nz(r.baseN); } },
+      { k: "promN", t: "晋级", fmt: function (r) { return nz(r.promN); } },
       { k: "promRate", t: "晋级率", fmt: function (r) { return r.promRate == null ? "—" : (r.promRate * 100).toFixed(1) + "%"; } }
     ]
   };
@@ -108,6 +162,7 @@
   function sortVal(r, k) {
     if (k === "chain") return chainsOf(r.code).join(",");
     if (k === "seal") { var v = sealRatio(r); return v == null ? -Infinity : v; }
+    if (k === "toLimit") { var t = toLimit(r); return t == null ? -Infinity : t; }
     if (k === "reasons") return (r.reasons || []).join("；");
     var v = r[k];
     if (typeof v === "boolean") return v ? 1 : 0;
@@ -135,7 +190,7 @@
     Array.prototype.forEach.call(tbl.querySelectorAll("thead th"), function (el) {
       el.addEventListener("click", function () {
         var k = el.getAttribute("data-k");
-        if (st.k === k) st.d = -st.d; else { st.k = k; st.d = (k === "name" || k === "code" || k === "ind" || k === "chain" || k === "firstSeal" || k === "reasons") ? 1 : -1; }
+        if (st.k === k) st.d = -st.d; else { st.k = k; st.d = (k === "name" || k === "code" || k === "ind" || k === "chain" || k === "firstSeal" || k === "reasons" || k === "toLimit") ? 1 : -1; }
         renderAll();
       });
     });
@@ -195,12 +250,19 @@
     var box = $("promBox"), d = S.data;
     if (!d || !d.stats || !d.stats.prom) { box.innerHTML = "<div class='empty'>没有晋级数据</div>"; return; }
     var p = d.stats.prom, out = [];
+    if (p.prevMissing) {
+      /* 取不到昨日池时 base/hit 都是 null —— 不许把它画成 0%，也不许把「算不了」说成「没有晋级」 */
+      box.innerHTML = "<div class='empty'>昨日涨停池取数失败 ⇒ 晋级率、新首板、断板都算不了（已如实留空，不拿 0 冒充）</div>";
+      return;
+    }
     out.push("<div class='promrow'><span class='lv'>合计</span><div class='bar'><i class='" + (p.rate >= 0.25 ? "hot" : "") + "' style='width:" + (p.rate == null ? 0 : Math.min(100, p.rate * 100).toFixed(1)) + "%'></i></div><span class='n'>" + p.hit + " / " + p.base + " · " + (p.rate == null ? "—" : (p.rate * 100).toFixed(1) + "%") + "</span></div>");
     (p.byLbc || []).forEach(function (b) {
       var r = b.n ? b.promoted / b.n : null;
       out.push("<div class='promrow'><span class='lv'>" + b.lbc + " 板 → " + (b.lbc + 1) + " 板</span><div class='bar'><i style='width:" + (r == null ? 0 : Math.min(100, r * 100).toFixed(1)) + "%'></i></div><span class='n'>" + b.promoted + " / " + b.n + " · " + (r == null ? "—" : (r * 100).toFixed(1) + "%") + "</span></div>");
     });
-    out.push("<div class='sub' style='margin-top:8px'>昨日涨停 " + p.base + " 只，今日继续封板并晋一级 " + p.hit + " 只。基数很小的档（如 4 板→5 板）晋级率波动大，别当胜率看。</div>");
+    /* 新首板 / 断板：服务端 promote 实现算出来的量（退潮 = 断板多、新首板少；修复相反） */
+    out.push("<div class='sub' style='margin-top:8px'>昨日涨停 " + p.base + " 只 → 今日晋级 " + p.hit + " 只；" +
+      "今日新首板 " + nz(p.fresh) + " 只 · 昨日断板 " + nz(p.broken) + " 只。基数很小的档（如 4 板→5 板）晋级率波动大，别当胜率看。</div>");
     box.innerHTML = out.join("");
   }
   function conceptRows() {
@@ -258,18 +320,36 @@
   }
 
   /* ---------------- 渲染：全部 ---------------- */
+  /* 环比小字：null ⇒ 明说「较昨 —」，不画假箭头（例如昨日池取数失败） */
+  function setDelta(id, v, pp) {
+    var el = $(id);
+    if (!el) return;
+    if (v == null) { el.className = "dl"; el.textContent = "较昨 —"; return; }
+    var txt = pp ? (v * 100).toFixed(1) + "pp" : String(Math.round(v));
+    el.textContent = "较昨 " + (v > 0 ? "+" : "") + txt;
+    el.className = "dl" + (v > 0 ? " up" : (v < 0 ? " down" : ""));
+  }
   function renderKpis() {
     var d = S.data;
     if (!d || !d.ok) {
       ["kZt", "kZb", "kSeal", "kProm", "kMax", "kLhb"].forEach(function (id) { $(id).textContent = "—"; });
+      ["dZt", "dZb", "dSeal", "dProm"].forEach(function (id) { var el = $(id); if (el) { el.textContent = ""; el.className = "dl"; } });
       return;
     }
-    $("kZt").textContent = d.stats.ztCount;
-    $("kZb").textContent = d.stats.zbCount;
-    $("kSeal").textContent = d.stats.sealRate == null ? "—" : (d.stats.sealRate * 100).toFixed(1) + "%";
-    $("kProm").textContent = d.stats.prom && d.stats.prom.rate != null ? (d.stats.prom.rate * 100).toFixed(1) + "%" : "—";
-    $("kMax").textContent = d.stats.maxLbc ? d.stats.maxLbc + "板" : "—";
+    var st = d.stats || {}, dl = st.delta || {};
+    $("kZt").textContent = st.ztCount;
+    $("kZb").textContent = st.zbCount;
+    $("kSeal").textContent = st.sealRate == null ? "—" : (st.sealRate * 100).toFixed(1) + "%";
+    var pm = st.prom || {};
+    /* 「算不了」与「没有晋级」必须分开：前者是昨日池取数失败（null），后者才是 0% */
+    $("kProm").textContent = pm.rate != null ? (pm.rate * 100).toFixed(1) + "%" : (pm.prevMissing ? "缺昨" : "—");
+    $("kProm").title = pm.prevMissing ? "昨日涨停池取数失败 ⇒ 晋级率算不了（不是 0%）" : "昨日第 N 板 → 今日第 N+1 板";
+    $("kMax").textContent = st.maxLbc ? st.maxLbc + "板" : "—";
     $("kLhb").textContent = d.lhb && d.lhb.count ? d.lhb.count : "—";
+    setDelta("dZt", dl.zt);
+    setDelta("dZb", dl.zb);
+    setDelta("dSeal", dl.sealRate, true);
+    setDelta("dProm", dl.promRate, true);
     $("dayBadge").textContent = "数据日 " + dashDay(d.day);
     $("srcBadge").textContent = d.source || "—";
     $("srcBadge").title = d.source || "";
@@ -277,6 +357,7 @@
   function renderAll() {
     var d = S.data;
     if (!d || !d.ok) {
+      S.cross = { zt: {}, zb: {}, lhb: {}, sameDay: false };
       renderTable($("ztTbl"), "zt", [], "没有涨停数据");
       renderTable($("zbTbl"), "zb", [], "没有炸板数据");
       renderTable($("lhbTbl"), "lhb", [], "没有龙虎榜数据");
@@ -286,17 +367,25 @@
       $("conceptBox").innerHTML = "<div class='empty'>没有涨停数据</div>";
       return;
     }
+    /* 先建交叉映射，再渲染三张表（徽章要用它） */
+    S.cross = crossMaps();
     renderLadder(); renderProm(); renderConcept();
     var zt = sortRows(ztRows(), S.sort.zt);
+    var zb = sortRows(zbRows(), S.sort.zb);
+    var lhb = sortRows(lhbRows(), S.sort.lhb);
     renderTable($("ztTbl"), "zt", zt, "没有符合条件的涨停");
-    renderTable($("zbTbl"), "zb", sortRows(zbRows(), S.sort.zb), "没有符合条件的炸板");
-    renderTable($("lhbTbl"), "lhb", sortRows(lhbRows(), S.sort.lhb), "没有符合条件的龙虎榜");
+    renderTable($("zbTbl"), "zb", zb, "没有符合条件的炸板");
+    renderTable($("lhbTbl"), "lhb", lhb, "没有符合条件的龙虎榜");
     renderTable($("seriesTbl"), "series", sortRows((d.series || []), S.sort.series), "没有历史数据");
-    $("ztNote").textContent = "共 " + zt.length + " 只" + (S.onlyProm ? " · 仅晋级" : "") + (S.onlyHigh ? " · 2 板以上" : "") + (S.concept ? " · 已按概念筛选" : "") + (S.q ? " · 搜索「" + S.q + "」" : "");
-    $("zbNote").textContent = "共 " + zbRows().length + " 只 · 封板率 = 涨停 ÷（涨停 + 炸板）";
+    /* 涨停池里有多少同时上榜：只在同日榜单下算（滞后的榜单不做交叉） */
+    var onLhb = S.cross.sameDay ? zt.filter(function (r) { return S.cross.lhb[r.code]; }).length : null;
+    $("ztNote").textContent = "共 " + zt.length + " 只" + (onLhb == null ? "" : " · 其中 " + onLhb + " 只同时上龙虎榜") +
+      (S.onlyProm ? " · 仅晋级" : "") + (S.onlyHigh ? " · 2 板以上" : "") + (S.concept ? " · 已按概念筛选" : "") + (S.q ? " · 搜索「" + S.q + "」" : "");
+    $("zbNote").textContent = "共 " + zb.length + " 只 · 封板率 = 涨停 ÷（涨停 + 炸板）";
     var lb = d.lhb || {};
     $("lhbNote").innerHTML = lb.day
-      ? ("共 " + lb.count + " 只 · 榜单日 " + esc(lb.day) + (lb.lag ? " <span class='tag lag'>滞后：收盘后 18:00 才发布</span>" : ""))
+      ? ("共 " + lb.count + " 只 · 榜单日 " + esc(lb.day) +
+        (lb.sameDay ? " · 与涨停池同日，可交叉参照" : " <span class='tag lag'>滞后：与数据日不同</span> · 不做交叉标记"))
       : "取不到（可能未到发布日）";
     if (S.concept) $("conceptNote").textContent = "已选中：" + (S.concept.mode === "ind" ? S.concept.key : (S.concept.mode === "chain" ? (CHAIN.label[S.concept.key] || S.concept.key) : "未归链")) + "（再点一次取消）";
     else $("conceptNote").textContent = "按今日涨停家数排序 · 点一行筛选";

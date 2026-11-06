@@ -28,6 +28,7 @@ a{color:var(--accent);text-decoration:none}
 .kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 12px;min-width:92px}
 .kpi b{display:block;font-size:18px;line-height:1.15;font-variant-numeric:tabular-nums}
 .kpi span{font-size:11px;color:var(--sub)}
+.kpi .dl{display:block;font-size:10.5px;line-height:1.2;margin-top:1px;color:var(--sub);font-style:normal}
 .tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .tools input[type=search]{flex:1 1 240px;min-width:180px;background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:6px 10px;font-size:13px}
 .tools input:focus{outline:2px solid var(--chipLine);outline-offset:1px}
@@ -115,5 +116,13 @@ td .code{color:var(--sub);font-size:11.5px}
 .tag.prom{color:var(--ok);border-color:#3fb95066;background:#3fb95014}
 .tag.lag{color:var(--warn);border-color:#d2992266;background:var(--warnbg)}
 .tag.chain{color:var(--accent);border-color:var(--chipLine);background:var(--chip)}
+/* 2026-11-06 内容优化：N天M板 / 上榜 / 涨停 / 炸板 / 取数失败 —— 都是「同一行里的交叉身份」，
+ * 用徽章而不是再加列（桌面 14 列已够密，手机屏只留必要列）。 */
+.tag.multi{color:var(--warn);border-color:#d2992266;background:var(--warnbg)}
+.tag.lhb{color:var(--accent);border-color:var(--chipLine);background:var(--chip)}
+.tag.zt{color:var(--up);border-color:#f8514966;background:#f8514914}
+.tag.zb{color:var(--down);border-color:#2ea04366;background:#2ea04314}
+.tag.miss{color:var(--warn);border-color:#d2992266;background:var(--warnbg)}
+td .r{margin-left:4px;font-size:11px}
 .foot{max-width:1600px;margin:0 auto;padding:10px 16px;color:var(--sub);font-size:11.5px;display:flex;flex-direction:column;gap:4px}
 .hl{background:#d2992233}

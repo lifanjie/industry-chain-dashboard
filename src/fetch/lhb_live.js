@@ -23,7 +23,9 @@ const T = require("../shared/trading_days.js");
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36";
 const TTL = 60 * 1000;
-const DAYS = 5;            /* series 覆盖的交易日数（含今天）：5 天足够看趋势，又不会把上游打死 */
+/* series 覆盖的交易日数（含今天）。⚠ **必须是 6**：series 是"相邻两天算一行"，5 个池只产出 4 行，
+ *   而标题写的是「近 5 日情绪」—— 2026-11-06 实测这一版只显示 3 行（11-04~11-06），页面在骗人。 */
+const DAYS = 6;
 
 let cache = null, cacheAt = 0, inflight = null;
 
@@ -43,7 +45,9 @@ function getJson(url, timeout) {
 }
 
 /* ---------------- 纯函数（夹具可测） ---------------- */
-const num = v => { const n = Number(v); return isFinite(n) ? n : null; };
+/* ⚠ `Number(null) === 0`：旧版写成 `isFinite(Number(v))` 会把**缺失字段读成 0**（缺价 ⇒ 0 元、缺净买 ⇒ 0 净买），
+ *   与「缺失就是 null」的全局口径相反。这里显式挡掉 null / undefined / 空串。 */
+const num = v => { if (v == null || v === "") return null; const n = Number(v); return isFinite(n) ? n : null; };
 const pad2 = n => String(n).padStart(2, "0");
 function hhmm(v) {
   const s = String(v == null ? "" : v).replace(/\D/g, "");
@@ -80,10 +84,26 @@ function normZb(x) {
     ind: String(x.hybk || "")
   };
 }
+/* ★ 2026-11-06：上游还会偶发**同一只票重复多行**（实测 17:22 的 11-05 池把 002088 回了 6 次 ⇒ 晋级率
+ *   从 11/84 被放大成 16/84、家数也虚高）。按代码去重：重复时保留连板数更大的那条（信息更全），
+ *   并把重复条数如实带给上层（`dups`），不静默吞掉。 */
+function dedupeByCode(rows) {
+  const at = {}, out = [], dups = [];
+  (rows || []).forEach(r => {
+    const i = at[r.code];
+    if (i == null) { at[r.code] = out.length; out.push(r); return; }
+    dups.push(r.code);
+    if ((r.lbc || 0) > (out[i].lbc || 0)) out[i] = r;
+  });
+  return { rows: out, dups: dups };
+}
 function parsePool(j, kind) {
   const pool = (((j || {}).data || {}).pool) || [];
-  const rows = pool.map(kind === "zb" ? normZb : normZt);
-  return { day: String((((j || {}).data || {}).qdate) || ""), count: num((((j || {}).data || {}).tc)) == null ? rows.length : num(j.data.tc), rows: rows };
+  const mapped = pool.map(kind === "zb" ? normZb : normZt);
+  const dd = dedupeByCode(mapped);
+  return { day: String((((j || {}).data || {}).qdate) || ""),
+    count: num((((j || {}).data || {}).tc)) == null ? dd.rows.length : num(j.data.tc),
+    rows: dd.rows, dups: dd.dups.length, dupCodes: dd.dups.slice(0, 5) };
 }
 /** 龙虎榜逐股聚合：同一只票可能有多条「上榜原因」⇒ 取净买额绝对值最大那条为主行，原因去重并列 */
 function parseLhb(j) {
@@ -121,12 +141,17 @@ function parseOrg(j) {
   });
   return by;
 }
-/** 晋级：昨日的第 N 板 → 今天的第 N+1 板（同一代码；断板后再涨停 lbc 会重置 ⇒ 不算晋级） */
+/** 晋级：昨日的第 N 板 → 今天的第 N+1 板（同一代码；断板后再涨停 lbc 会重置 ⇒ 不算晋级）。
+ *  另外两个打板复盘必看的量也在这里算（只此一处）：
+ *   · fresh  = 今日**新首板**（lbc=1 且昨日不在涨停池）
+ *   · broken = 昨日涨停今日没晋级（= base − hit），与 fresh 一起构成"退潮 / 修复"读数 */
 function promote(prevRows, curRows) {
-  const cur = {};
+  const prev = {}, cur = {};
+  (prevRows || []).forEach(r => { prev[r.code] = r; });
   (curRows || []).forEach(r => { cur[r.code] = r; });
   const by = {}, codes = [];
-  let base = 0, hit = 0;
+  let base = 0, hit = 0, fresh = 0;
+  (curRows || []).forEach(r => { if (r.lbc === 1 && !prev[r.code]) fresh++; });
   (prevRows || []).forEach(r => {
     const b = by[r.lbc] = by[r.lbc] || { lbc: r.lbc, n: 0, promoted: 0, codes: [] };
     b.n++; base++;
@@ -134,7 +159,8 @@ function promote(prevRows, curRows) {
     if (t && t.lbc === r.lbc + 1) { b.promoted++; hit++; b.codes.push(t.code); codes.push(t.code); }
   });
   const byLbc = Object.keys(by).map(k => by[k]).sort((a, b) => b.lbc - a.lbc);
-  return { base: base, hit: hit, rate: base ? hit / base : null, byLbc: byLbc, promotedCodes: codes };
+  return { base: base, hit: hit, fresh: fresh, broken: base - hit,
+    rate: base ? hit / base : null, byLbc: byLbc, promotedCodes: codes };
 }
 /** 标出今日池里哪些是「晋级来的」（prevLbc 来自昨日池） */
 function markPromoted(todayRows, prevRows) {
@@ -146,16 +172,40 @@ function markPromoted(todayRows, prevRows) {
     return Object.assign({}, r, { promoted: promoted, prevLbc: p ? p.lbc : null });
   });
 }
+/* series 一行 = 一个交易日。⚠ **取数失败必须留成 null，不许当 0**：
+ *   2026-11-06 16:58 实测上游 push2ex 对 11-05 返回了 200 + 空池，旧版把那天显示成「涨停 0 家 / 封板率 0%」，
+ *   而真实是 84 家 / 63.6% —— 一个 60 秒的缓存窗口里，页面在给出假的情绪读数。
+ *   现在：该日 `missing:true` 且 zt/zb/sealRate 全为 null；前一日缺失时该行的晋级三列也为 null（`gapPrev`）。 */
+/* 一份池「不可用于统计」的判据：取数失败 / 残缺响应（行数 < tc）—— 两者都不能当 0 或部分集合用 */
+const badPool = p => !!(p && (p.missing || p.partial));
 function seriesOf(dayPools) {
   const out = [];
   for (let i = 1; i < dayPools.length; i++) {
     const a = dayPools[i - 1], b = dayPools[i];
-    const pr = promote(a.zt.rows, b.zt.rows);
+    if (badPool(b.zt) || badPool(b.zb)) {
+      out.push({ date: b.day, missing: true, zt: null, zb: null, sealRate: null,
+        baseN: null, promN: null, promRate: null });
+      continue;
+    }
     const zt = b.zt.rows.length, zb = b.zb.rows.length;
-    out.push({ date: b.day, zt: zt, zb: zb, sealRate: (zt + zb) ? zt / (zt + zb) : null,
-      baseN: pr.base, promN: pr.hit, promRate: pr.rate });
+    const sealRate = (zt + zb) ? zt / (zt + zb) : null;
+    if (badPool(a.zt) || badPool(a.zb)) {
+      out.push({ date: b.day, zt: zt, zb: zb, sealRate: sealRate,
+        baseN: null, promN: null, promRate: null, gapPrev: true });
+      continue;
+    }
+    const pr = promote(a.zt.rows, b.zt.rows);
+    out.push({ date: b.day, zt: zt, zb: zb, sealRate: sealRate,
+      baseN: pr.base, promN: pr.hit, promRate: pr.rate, fresh: pr.fresh, broken: pr.broken });
   }
   return out;
+}
+/** 环比：今日 vs 上一交易日（任一侧缺失/为 null ⇒ 该项 null，前端不画假箭头） */
+function deltaOf(cur, prev) {
+  if (!cur || !prev) return null;
+  const d = (a, b) => (num(a) == null || num(b) == null) ? null : num(a) - num(b);
+  return { zt: d(cur.zt, prev.zt), zb: d(cur.zb, prev.zb),
+    sealRate: d(cur.sealRate, prev.sealRate), promRate: d(cur.promRate, prev.promRate) };
 }
 
 /* ---------------- 取数 ---------------- */
@@ -168,11 +218,43 @@ async function fetchPool(day, kind) {
     "?ut=7eea3edcaed734bea9cbfc24409ed989&dpt=wz.ztzt&Pageindex=0&pagesize=500&sort=fbt%3Aasc&date=" + emYmd(day);
   return parsePool(await getJson(u), kind);
 }
+/* ★ 2026-11-06：上游 push2ex 会**偶发 200 + 空池**（不是 HTTP 错误、也没有 error 字段），
+ *   还会返回**行数少于 `tc`（应有总数）的残缺响应**（实测 17:27 的 11-05 只回 79/84 行，
+ *   直接把「昨日基数」算小）。旧版两种都当成正常数据、还缓存 60 秒。
+ *   ⇒ 空池或「行数 + 重复数 < tc」都重试一次；仍不行则标 `missing/partial`，页面如实说「取数失败」，
+ *   **绝不拿 0 或残缺集合冒充**。 */
+async function fetchPoolSafe(day, kind) {
+  let last = null;
+  for (let i = 0; i < 2; i++) {
+    try {
+      const r = await fetchPool(day, kind);
+      const short = num(r.count) != null && r.count > r.rows.length + (r.dups || 0);
+      if (r.rows.length && !short) return r;
+      last = Object.assign({}, r, short ? { partial: true, expected: r.count, got: r.rows.length } : {});
+    } catch (e) { last = { day: day, rows: [], error: e.message }; }
+    if (i === 0) await new Promise(res => setTimeout(res, 250));
+  }
+  return Object.assign({}, last, { day: day, missing: true });
+}
 async function fetchLhb(day) {
   const u = "https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPT_DAILYBILLBOARD_DETAILSNEW" +
     "&columns=ALL&pageSize=500&pageNumber=1&filter=" + encodeURIComponent("(TRADE_DATE='" + dash(day) + "')");
   const j = await getJson(u);
   return { day: day, rows: parseLhb(j) };
+}
+/* 龙虎榜同样会**偶发空响应**（实测 2026-11-06 17:27 当天榜返回 0 行，30 秒后再查 63 行）。
+ *   旧版一次空就退回上一交易日并打「滞后」标记 —— 读者会以为今天没发布。先重试一次再回退。 */
+async function fetchLhbSafe(day) {
+  let last = { day: day, rows: [] };
+  for (let i = 0; i < 2; i++) {
+    try {
+      const r = await fetchLhb(day);
+      if (r.rows.length) return r;
+      last = r;
+    } catch (e) { last = { day: day, rows: [], error: e.message }; }
+    if (i === 0) await new Promise(res => setTimeout(res, 250));
+  }
+  return last;
 }
 async function fetchOrg(day) {
   const u = "https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPT_ORGANIZATION_TRADE_DETAILS" +
@@ -191,11 +273,12 @@ function pickDay(now) {
   let trading = false;
   try { trading = !!T.isTradingDay(today); } catch (e) { trading = false; }
   const day = (trading && mins >= 9 * 60 + 15) ? today : (lastBar || today);
-  /* series 用到的日子：日历（日线）里 <= day 的最后几天 + day 本身 */
-  const hist = ds.filter(x => x <= day);
-  const days = [];
-  hist.slice(Math.max(0, hist.length - (DAYS - 1))).forEach(x => days.push(x));
-  if (days[days.length - 1] !== day) days.push(day);
+  /* series 用到的日子：day 之前最近 (DAYS-1) 个交易日 + day 本身。
+   * ⚠ 必须**严格早于 day** 再取：旧版写 `ds.filter(x => x <= day)`，当 day 已在日线里时只取到 5 个池，
+   *   series（相邻两天一行）就只有 4 行 —— 「近 5 日情绪」少一天（实测 2026-11-06 只有 3 行）。 */
+  const hist = ds.filter(x => x < day);
+  const days = hist.slice(Math.max(0, hist.length - (DAYS - 1)));
+  days.push(day);
   return { day: day, days: days, today: today, lastBar: lastBar };
 }
 
@@ -203,21 +286,26 @@ async function doBuild() {
   const asOf = new Date().toISOString();
   const { day, days } = pickDay();
   const pairs = await Promise.all(days.map(d => Promise.all([
-    fetchPool(d, "zt").catch(e => ({ day: d, rows: [], error: e.message })),
-    fetchPool(d, "zb").catch(e => ({ day: d, rows: [], error: e.message }))
+    fetchPoolSafe(d, "zt"), fetchPoolSafe(d, "zb")
   ])));
   const pools = pairs.map((p, i) => ({ day: days[i], zt: p[0], zb: p[1] }));
   const cur = pools[pools.length - 1];
-  if (!cur || !cur.zt.rows.length) {
+  if (!cur || !cur.zt.rows.length || badPool(cur.zt)) {
     const errs = pools.map(p => p.zt.error).filter(Boolean);
-    return { ok: false, asOf: asOf, day: day, days: days, error: "涨停池取不到" + (errs.length ? "：" + errs[0] : "（返回 0 行）"),
-      source: "eastmoney" };
+    const why = cur && cur.zt.partial ? "（上游只返回 " + cur.zt.got + "/" + cur.zt.expected + " 行，已重试）"
+      : (errs.length ? "：" + errs[0] : (cur && cur.zt.missing ? "（上游返回空池，已重试）" : "（返回 0 行）"));
+    return { ok: false, asOf: asOf, day: day, days: days, error: "涨停池取不到" + why, source: "eastmoney" };
   }
-  const prev = pools.length > 1 ? pools[pools.length - 2] : { day: null, zt: { rows: [] }, zb: { rows: [] } };
+  const prev = pools.length > 1 ? pools[pools.length - 2]
+    : { day: null, zt: { rows: [], missing: true }, zb: { rows: [], missing: true } };
+  const prevOk = !badPool(prev.zt) && !badPool(prev.zb);
   const pr = promote(prev.zt.rows, cur.zt.rows);
   const ztRows = markPromoted(cur.zt.rows, prev.zt.rows).sort((a, b) => (b.lbc - a.lbc) || (a.firstSeal || "99:99").localeCompare(b.firstSeal || "99:99"));
   const zbRows = cur.zb.rows.slice().sort((a, b) => (b.breakCnt - a.breakCnt) || (b.pct - a.pct));
   const sealRate = (cur.zt.rows.length + cur.zb.rows.length) ? cur.zt.rows.length / (cur.zt.rows.length + cur.zb.rows.length) : null;
+  const series = seriesOf(pools);
+  const sCur = series[series.length - 1] || null;
+  const sPrev = series.length >= 2 ? series[series.length - 2] : null;
 
   /* 龙虎榜：从 day 往回找最近一个**已发布**的交易日（最多回溯 days + 4 天） */
   let lhb = { day: null, rows: [] }, tried = [];
@@ -225,10 +313,8 @@ async function doBuild() {
   const back = ds.filter(x => x <= day).slice(-6).reverse();
   for (const d of (back.indexOf(day) >= 0 ? back : [day].concat(back))) {
     tried.push(d);
-    try {
-      const r = await fetchLhb(d);
-      if (r.rows.length) { lhb = r; break; }
-    } catch (e) { /* 换更早一天 */ }
+    const r = await fetchLhbSafe(d);
+    if (r.rows.length) { lhb = r; break; }
   }
   let lhbOrg = {};
   if (lhb.day) { try { lhbOrg = await fetchOrg(lhb.day); } catch (e) { lhbOrg = {}; } }
@@ -239,15 +325,22 @@ async function doBuild() {
 
   return {
     ok: true, asOf: asOf, day: day, prevDay: prev.day || null, days: days,
-    zt: { count: ztRows.length, rows: ztRows },
-    zb: { count: zbRows.length, rows: zbRows },
+    zt: { count: ztRows.length, rows: ztRows, dups: cur.zt.dups || 0 },
+    zb: { count: zbRows.length, rows: zbRows, dups: cur.zb.dups || 0 },
     stats: {
       ztCount: ztRows.length, zbCount: zbRows.length, sealRate: sealRate,
       maxLbc: ztRows.reduce((m, r) => Math.max(m, r.lbc), 0),
-      prom: { base: pr.base, hit: pr.hit, rate: pr.rate, byLbc: pr.byLbc }
+      /* prevMissing：昨日池取不到时，晋级率/新首板/断板**都是算不出来的**（不是 0） */
+      prom: { base: prevOk ? pr.base : null, hit: prevOk ? pr.hit : null, rate: prevOk ? pr.rate : null,
+        fresh: prevOk ? pr.fresh : null, broken: prevOk ? pr.broken : null,
+        byLbc: prevOk ? pr.byLbc : [], prevMissing: !prevOk },
+      prev: sPrev ? { date: sPrev.date, zt: sPrev.zt, zb: sPrev.zb, sealRate: sPrev.sealRate,
+        promN: sPrev.promN, baseN: sPrev.baseN, promRate: sPrev.promRate, missing: !!sPrev.missing } : null,
+      delta: deltaOf(sCur, sPrev)
     },
-    series: seriesOf(pools),
-    lhb: { day: lhb.day, lag: !!(lhb.day && lhb.day !== day), count: lhbRows.length, rows: lhbRows, tried: tried },
+    series: series,
+    lhb: { day: lhb.day, lag: !!(lhb.day && lhb.day !== day), sameDay: !!(lhb.day && lhb.day === day),
+      count: lhbRows.length, rows: lhbRows, tried: tried },
     source: "东方财富 push2ex / datacenter（涨停池 · 炸板池 · 龙虎榜）"
   };
 }
@@ -264,8 +357,9 @@ function build(opts) {
 }
 
 module.exports = { build: build, _pure: { hhmm: hhmm, num: num, normZt: normZt, normZb: normZb,
-  parsePool: parsePool, parseLhb: parseLhb, parseOrg: parseOrg, promote: promote, markPromoted: markPromoted,
-  seriesOf: seriesOf, pickDay: pickDay, boardOf: boardOf },
+  parsePool: parsePool, dedupeByCode: dedupeByCode, parseLhb: parseLhb, parseOrg: parseOrg, promote: promote, markPromoted: markPromoted,
+  seriesOf: seriesOf, deltaOf: deltaOf, badPool: badPool, pickDay: pickDay, boardOf: boardOf },
 /* ★ 2026-11-06：取数函数也导出给 `src/server/chain_fill.js`（补链要的是**同一份** URL/解析，
  *   不许在第二个地方再抄一遍涨停池/龙虎榜的接口 —— 抄了就一定会漂）。 */
-  _fetch: { fetchPool: fetchPool, fetchLhb: fetchLhb, fetchOrg: fetchOrg, getJson: getJson }, TTL: TTL };
+  _fetch: { fetchPool: fetchPool, fetchPoolSafe: fetchPoolSafe, fetchLhb: fetchLhb, fetchLhbSafe: fetchLhbSafe, fetchOrg: fetchOrg, getJson: getJson },
+  TTL: TTL, DAYS: DAYS };

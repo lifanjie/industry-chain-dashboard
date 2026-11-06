@@ -51,6 +51,25 @@ console.log("=== 1. 纯函数：涨停池 / 炸板池字段映射 ===");
   chk("炸板池：涨停价/炸板次数/振幅映射正确", zb.rows[0].ztp === 37.99 && zb.rows[0].breakCnt === 21 && zb.rows[0].amplitude === 4.49);
   chk("时间格式：5 位 92500 ⇒ 09:25、6 位 93012 ⇒ 09:30、缺值 ⇒ null",
     P.hhmm(92500) === "09:25" && P.hhmm(93012) === "09:30" && P.hhmm(null) === null);
+  /* ★ 2026-11-06：`Number(null) === 0` —— 旧版 num() 会把缺失字段读成 0（缺价 ⇒ 0 元 / 缺净买 ⇒ 0 净买） */
+  chk("缺失字段 = null，不是 0（挡住 `Number(null)===0` 这个坑）",
+    P.num(null) === null && P.num(undefined) === null && P.num("") === null && P.num(0) === 0 && P.num("3.5") === 3.5,
+    [P.num(null), P.num(""), P.num(0)].join("/"));
+  chk("涨停池：上游缺字段时不伪造 0（price/pct/fund 全 null）",
+    P.normZt({ c: "600000", n: "x", p: null, zdp: null, fund: null }).price === null &&
+    P.normZt({ c: "600000", n: "x", p: null, zdp: null, fund: null }).fund === null);
+  /* ★ 2026-11-06 实测：上游偶发同一只票重复多行（17:22 的 11-05 池把 002088 回了 6 次，
+   *   晋级率被放大成 16/84）—— 必须按代码去重，并如实带出重复条数。 */
+  const DUP = { data: { tc: 4, qdate: 20261105, pool: [
+    { c: "000001", n: "A", lbc: 2, fund: 1e8 },
+    { c: "000001", n: "A", lbc: 3, fund: 9e7 },
+    { c: "000001", n: "A", lbc: 2, fund: 1e8 },
+    { c: "300001", n: "B", lbc: 1, fund: 1e7 }
+  ] } };
+  const dd = P.parsePool(DUP, "zt");
+  chk("上游重复行按代码去重（重复时留连板数大的那条），并把重复条数如实带出",
+    dd.rows.length === 2 && dd.dups === 2 && dd.rows.filter(r => r.code === "000001")[0].lbc === 3,
+    "rows=" + dd.rows.length + " dups=" + dd.dups);
 }
 
 console.log("\n=== 2. 纯函数：龙虎榜聚合 / 机构净买 ===");
@@ -97,6 +116,8 @@ console.log("\n=== 3. 纯函数：晋级率口径（打板的核心判据）==="
   chk("今日池逐只标 promoted/prevLbc（A 晋级、E 无前一日记录）",
     mk.filter(r => r.code === "A")[0].promoted === true && mk.filter(r => r.code === "A")[0].prevLbc === 1 &&
     mk.filter(r => r.code === "E")[0].promoted === false && mk.filter(r => r.code === "E")[0].prevLbc === null);
+  chk("同一口径还给「新首板 / 断板」：fresh = 今日首板且昨日不在池，broken = base − hit",
+    pr.fresh === 1 && pr.broken === 2, "fresh=" + pr.fresh + " broken=" + pr.broken);
   const series = P.seriesOf([
     { day: "2026-11-03", zt: { rows: [{ code: "A", lbc: 1 }] }, zb: { rows: [{ code: "X" }, { code: "Y" }] } },
     { day: "2026-11-04", zt: { rows: [{ code: "A", lbc: 2 }] }, zb: { rows: [{ code: "X" }, { code: "Y" }] } }
@@ -104,6 +125,34 @@ console.log("\n=== 3. 纯函数：晋级率口径（打板的核心判据）==="
   chk("series：封板率 = 涨停 ÷（涨停 + 炸板）= 1/3",
     series.length === 1 && Math.abs(series[0].sealRate - 1 / 3) < 1e-9, JSON.stringify(series[0]));
   chk("series：晋级率 = 1/1（昨日 1 只今日晋级）", series[0].promN === 1 && series[0].baseN === 1 && series[0].promRate === 1);
+  /* ★ 2026-11-06 实测缺陷：上游 push2ex 偶发 200 + 空池，旧版把它当「0 家涨停」缓存 60 秒（真实 84 家）。
+   *   现在取数失败必须留成 null，页面显示「取数失败」而不是 0。 */
+  const gapSeries = P.seriesOf([
+    { day: "2026-11-04", zt: { rows: [{ code: "A", lbc: 1 }] }, zb: { rows: [] } },
+    { day: "2026-11-05", zt: { rows: [], missing: true }, zb: { rows: [], missing: true } },
+    { day: "2026-11-06", zt: { rows: [{ code: "A", lbc: 2 }] }, zb: { rows: [] } }
+  ]);
+  chk("series：取数失败的日子**不是 0 家涨停** —— zt/zb/sealRate 全 null 且标 missing",
+    gapSeries.length === 2 && gapSeries[0].missing === true && gapSeries[0].zt === null && gapSeries[0].sealRate === null,
+    JSON.stringify(gapSeries[0]));
+  chk("series：前一日缺失时，当日仍给涨停/炸板，但晋级三列留空（gapPrev，不拿 0 当基数）",
+    gapSeries[1].zt === 1 && gapSeries[1].gapPrev === true && gapSeries[1].baseN === null && gapSeries[1].promRate === null,
+    JSON.stringify(gapSeries[1]));
+  chk("环比：任一侧为 null ⇒ 该项 null（页面画「较昨 —」，不画假箭头）",
+    (() => { const d = P.deltaOf(gapSeries[1], gapSeries[0]); return d.zt === null && d.sealRate === null && d.promRate === null; })(),
+    JSON.stringify(P.deltaOf(gapSeries[1], gapSeries[0])));
+  /* ★ 2026-11-06 17:27 实测：11-05 的池 tc=84 却只回 79 行 —— 残缺响应会让「昨日基数」算小、晋级率虚高 */
+  const partial = P.seriesOf([
+    { day: "2026-11-05", zt: { rows: [], missing: true, partial: true }, zb: { rows: [], missing: true } },
+    { day: "2026-11-06", zt: { rows: [{ code: "A", lbc: 2 }] }, zb: { rows: [] } }
+  ]);
+  chk("残缺响应（tc 与实际行数不一致）与取数失败同等待遇：留 null，不拿 79 当 84",
+    P.badPool({ missing: true }) === true && P.badPool({ partial: true }) === true && P.badPool({ rows: [] }) === false &&
+    partial.length === 1 && partial[0].gapPrev === true && partial[0].baseN === null && partial[0].promRate === null,
+    JSON.stringify(partial[0]));
+  chk("「近 5 日情绪」= 6 个池 → 5 行（DAYS=6；旧版 5 个池只出 3~4 行，标题在骗人）",
+    LIVE.DAYS === 6 && P.seriesOf([0, 1, 2, 3, 4, 5].map(i => ({ day: "d" + i, zt: { rows: [] }, zb: { rows: [] } }))).length === 5,
+    "DAYS=" + LIVE.DAYS);
   const pd = P.pickDay(new Date("2026-11-05T10:30:00+08:00"));
   chk("pickDay 产出 `YYYY-MM-DD` 数据日 + series 日期末位 = 数据日（交易日盘中用当天）",
     /^\d{4}-\d{2}-\d{2}$/.test(pd.day) && Array.isArray(pd.days) && pd.days.length >= 1 && pd.days[pd.days.length - 1] === pd.day,
@@ -307,6 +356,40 @@ console.log("\n=== 7. 自动补链（`src/server/chain_fill.js`）：纯函数 +
   chk("⑨c 守卫真的会拦住「每 5 分钟重跑一次」：有每日一次的状态闸门 + 只判「>2 只」（常驻缺口不会因重跑消失）",
     pgSrc.indexOf("pool_fill_state.json") >= 0 && pgSrc.indexOf("const TOL = 2") >= 0 && pgSrc.indexOf("st.fin") >= 0,
     "状态文件 + 阈值都在");
+}
+
+console.log("\n=== 10. 页面内容优化（2026-11-06）：交叉标记 / N天M板 / 机构席位 / 环比 ===");
+{
+  const html = read("public/lhb.html"), app = read("public/js/lhb_app.js"), css = read("public/css/lhb.css");
+  const liveSrc = read("src/fetch/lhb_live.js");
+  chk("① 池取数抗抖动：空池重试一次、仍空才标 missing（不把上游空响应当 0 家涨停）",
+    liveSrc.indexOf("fetchPoolSafe") >= 0 && /if \(r\.rows\.length\) return r;/.test(liveSrc) &&
+    /missing: true/.test(liveSrc) && typeof LIVE._fetch.fetchPoolSafe === "function");
+  chk("①b 重复行按代码去重、重复条数进 payload（上游偶发同票多行，会放大晋级率）",
+    liveSrc.indexOf("dedupeByCode") >= 0 && /dups: cur\.zt\.dups/.test(liveSrc) && /dups: cur\.zb\.dups/.test(liveSrc));
+  chk("①c 残缺响应也重试（tc > 行数 + 重复数）；龙虎榜空响应重试后再回退上一交易日",
+    liveSrc.indexOf("expected: r.count") >= 0 && liveSrc.indexOf("fetchLhbSafe") >= 0 &&
+    typeof LIVE._fetch.fetchLhbSafe === "function");
+  chk("② KPI 有「较昨」小字挂点（dZt/dZb/dSeal/dProm 四个都在页面里）",
+    ["dZt", "dZb", "dSeal", "dProm"].every(id => html.indexOf('id="' + id + '"') >= 0));
+  chk("③ 涨停池的 N天M板 用服务端 ztStat（前端不自己数连板历史）",
+    app.indexOf("ztStat") >= 0 && /days > z\.ct/.test(app));
+  chk("④ 交叉身份只在同日建立：sameDay 来自服务端 `lhb.sameDay`（不前端比较日期字符串）",
+    app.indexOf("d.lhb.sameDay") >= 0 && app.indexOf("lhbBadges") >= 0 && app.indexOf("ztBadges") >= 0);
+  chk("⑤ 龙虎榜行标今日涨停/炸板 + 机构席位数（orgSeats 已被消费，不再取了不用）",
+    /S\.cross\.zt\[r\.code\]/.test(app) && /orgSeats/.test(app) && app.indexOf("席") >= 0);
+  chk("⑥ 炸板池把「涨停价」列换成「距涨停」%（涨停价进 title，不加列 ⇒ 手机 nth-child 不错位）",
+    app.indexOf('t: "距涨停"') >= 0 && app.indexOf('t: "涨停价"') < 0);
+  chk("⑦ 龙虎榜净买列带「净买 ÷ 榜内成交」占比（跨股票可比的力度读数）",
+    app.indexOf("netRatio") >= 0 && app.indexOf("榜内成交额") >= 0);
+  chk("⑧ 取数失败在 table 里显示「取数失败」而不是 0（series.missing → 徽章）",
+    app.indexOf("取数失败") >= 0 && css.indexOf(".tag.miss") >= 0 && app.indexOf("r.missing") >= 0);
+  chk("⑨ 昨日池缺时 KPI 显示「缺昨」，且晋级漏斗整块说明「算不了」",
+    app.indexOf("缺昨") >= 0 && app.indexOf("prevMissing") >= 0);
+  chk("⑩ 三项新徽章的样式都在（N天M板 / 上榜 / 涨停·炸板）",
+    [".tag.multi", ".tag.lhb", ".tag.zt", ".tag.zb"].every(c => css.indexOf(c) >= 0));
+  chk("⑪ 页面脚注把「上游空响应会重试 / 不做跨日交叉标记」写清楚（可被用户核对）",
+    html.indexOf("仍失败则标「取数失败」") >= 0 && html.indexOf("不做交叉标记") >= 0);
 }
 
 console.log("\n" + (fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 通过 " + pass + " 项（全部通过）"));

@@ -20,7 +20,7 @@
 const { spawn } = require("child_process");
 const http = require("http"), path = require("path"), fs = require("fs"), os = require("os");
 const DIR = path.resolve(__dirname, "..");
-const PAGES = { desk: "storage_dashboard.html", mobile: "mobile.html", auth: "auth.html" };
+const PAGES = { desk: "storage_dashboard.html", mobile: "mobile.html", auth: "auth.html", lhb: "lhb.html" };
 const args = process.argv.slice(2);
 const opt = (n, d) => { const a = args.find(x => x.indexOf("--" + n + "=") === 0); return a ? a.slice(n.length + 3) : d; };
 const PORT = parseInt(opt("port", "8008"), 10);
@@ -103,6 +103,8 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
   const hwMs = await waitHealth();
 
   const landed = await ev("location.pathname");
+  /* /lhb 自己取数较慢：先等 #ztTbl 出第一行（≤10s） */
+  const lhbWaitMs = PAGE === "lhb.html" ? await (async () => { const t0 = Date.now(); for (let i = 0; i < 40; i++) { if (await ev("document.querySelectorAll('#ztTbl tbody tr').length")) return Date.now() - t0; await sleep(250); } return Date.now() - t0; })() : 0;
   const dom = {
     rows: await ev("document.querySelectorAll('[data-code]').length"),
     listItems: await ev("document.querySelectorAll('#list > *').length"),
@@ -112,6 +114,8 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
     presetSel: await ev("!!document.getElementById('presetSel')"),
     brokenImgs: await ev("Array.from(document.images).filter(i => i.complete && i.naturalWidth === 0).length"),
     title: await ev("document.title"),
+    /* 龙虎榜页的实读计数（只在 --page=lhb 时有意义；其它页为 null） */
+    lhb: PAGE === "lhb.html" ? await ev(`JSON.stringify({zt:document.querySelectorAll('#ztTbl tbody tr').length,zb:document.querySelectorAll('#zbTbl tbody tr').length,lhb:document.querySelectorAll('#lhbTbl tbody tr').length,series:document.querySelectorAll('#seriesTbl tbody tr').length,badges:document.querySelectorAll('.tag.multi, .tag.lhb, .tag.zt, .tag.zb').length,kpi:['kZt','kZb','kSeal','kProm','kMax','kLhb'].map(i=>i+'='+((document.getElementById(i)||{}).textContent||'')).join(' ')})`) : null,
     /* ★ 2026-10-04：健康判定是**两端各自重算**的（`SnapHealth.assess(h)`）⇒ 顺手抓一次载荷、
      *   核对"浏览器端算出来的"与服务端**下发**的 `level` 是否一致，并看健康盒文案里
      *   有没有"模块未加载"那句兜底（静默降级）。⚠ 只**报告**，不当失败判据
@@ -176,7 +180,7 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
   const errs = require("./_page_errs.js").browserErrors(logs, PORT);
 
   const bad = [];
-  const landRe = PAGE === "auth.html" ? /\/(auth|login)/ : /\/(storage_dashboard|mobile)\.html$|\/$/;
+  const landRe = PAGE === "auth.html" ? /\/(auth|login)/ : PAGE === "lhb.html" ? /\/lhb(\.html)?$/ : /\/(storage_dashboard|mobile)\.html$|\/$/;
   if (!landRe.test(landed)) bad.push("页面落点不对：期望 " + PAGE + " 一侧，实际 " + landed + (PAGE === "auth.html" ? "（带会话访问会被重定向到看板 ⇒ 登录页请加 --anon）" : "（会话没带进去？）"));
   if (errs.length) bad.push("控制台 error：" + errs.slice(0, 3).join(" ｜ "));
   if (dom.brokenImgs) bad.push("破图 " + dom.brokenImgs + " 张");
@@ -196,6 +200,7 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
       " · 排序下拉 " + dom.sortSel + " · 链下拉 " + dom.presetSel + " · 破图 " + dom.brokenImgs);
     console.log("控制台 error = " + errs.length + "（共 " + logs.length + " 条日志）" + (errs.length ? "：" + errs.slice(0, 3).join(" ｜ ") : ""));
     console.log("健康盒 = " + JSON.stringify(dom.healthText) + "（等 " + dom.healthWaitedMs + "ms）｜ 两端判定 = " + dom.healthCmp);
+    if (dom.lhb) console.log("龙虎榜页读数 = " + dom.lhb);
     if (dom.sigBarText) console.log("信号条 = " + JSON.stringify(dom.sigBarText));
     console.log("大盘状态灯 = " + JSON.stringify(dom.mktText));
     console.log("视口/布局 = " + dom.layout + " ｜ 横向：" + dom.scrollMetrics + (MOBILE_VP ? "（**移动语境**：移动 UA + DPR3 + 触控）" : "（**桌面语境**：桌面 UA + mobile:false）"));
