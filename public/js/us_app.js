@@ -15,12 +15,11 @@
      而「≥10000 就取整」会让 4 张指数卡里 3 张整数、标普 2 位小数（同一排里两种写法）。 */
   function price(v) { if (v == null || !isFinite(v)) return "—"; return v.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
   var WD = { Sun: "周日", Mon: "周一", Tue: "周二", Wed: "周三", Thu: "周四", Fri: "周五", Sat: "周六" };
-  /* 浅色/深色：与主看板**同一个 localStorage 键** `dsh_theme`（设备级），属性也同一个 `data-theme`。
-     lhb / limitup 早就有切换按钮，只有本页此前是纯深色 ⇒ 用户在其它页选了浅色、到这里会突然变黑。 */
-  function themeNow() { try { return localStorage.getItem("dsh_theme") === "light" ? "light" : "dark"; } catch (e) { return "dark"; } }
+  /* 浅色/深色：键/迁移/属性都走 theme_core.js（全站唯一实现，键 `dsh_theme`）。
+     本页只负责自己的按钮图标 —— lhb / limitup 早就有切换按钮，只有本页此前是纯深色。 */
+  function themeNow() { return Theme.read(); }
   function applyTheme(t) {
-    if (t === "light") document.documentElement.setAttribute("data-theme", "light");
-    else document.documentElement.removeAttribute("data-theme");
+    Theme.apply(t);
     var b = $("usTheme");
     if (b) { b.textContent = t === "light" ? "🌙" : "☀️"; b.title = t === "light" ? "切到深色" : "切到浅色"; }
   }
@@ -264,9 +263,7 @@
     applyTheme(themeNow());
     var tb = $("usTheme");
     if (tb) tb.addEventListener("click", function () {
-      var t = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
-      applyTheme(t);
-      try { localStorage.setItem("dsh_theme", t); } catch (e) { }
+      applyTheme(Theme.toggle());
     });
     $("usRefresh").addEventListener("click", function () { load(true); });
     $("usDrawerClose").addEventListener("click", closeDrawer);

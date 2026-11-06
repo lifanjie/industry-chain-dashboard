@@ -377,7 +377,7 @@ const FRONTEND = [
   /* 筹码分布视图（同上：自带样式与懒加载；提供主表「获利盘%」列、个股详情筹码块、链级筹码面板） */
   "public/js/cyq_view.js",
   /* 隔夜美股独立页（自包含：只消费 /api/us + /api/fx + /api/uskline） */
-  "public/js/us_app.js",
+  "public/js/us_app.js", "public/js/theme_core.js",
   /* 主看板 → 独立页的深链（?preset=&q=）；单独一份，避免主脚本继续变长 */
   "public/js/us_link.js",
   /* 顶部工作台切换器（四页共用；2026-11-07 替代常驻 tabs） */

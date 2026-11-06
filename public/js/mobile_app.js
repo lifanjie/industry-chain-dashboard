@@ -28,7 +28,7 @@ function loadPreset(){
   try { const p = LS.getItem("dsh_preset"); if (PRESETS[p]) return p; } catch(e){}
   return "storage";
 }
-const state = { map: {}, spark: {}, preset: loadPreset(), source: null, filter: "全部", sort: "seg", search: "", lastOk: 0, lastSparkTs: 0, hc: (function(){ try { return LS.getItem("dsh_hc") === "1"; } catch (e) { return false; } })(), theme: (function(){ try { return LS.getItem("dsh_theme") === "light" ? "light" : "dark"; } catch (e) { return "dark"; } })(), fsIdx: (function(){ try { const v = parseInt(LS.getItem("dsh_fs"), 10); return (!isNaN(v) && v >= 0 && v < 9) ? v : 2; } catch (e) { return 2; } })() };
+const state = { map: {}, spark: {}, preset: loadPreset(), source: null, filter: "全部", sort: "seg", search: "", lastOk: 0, lastSparkTs: 0, hc: (function(){ try { return LS.getItem("dsh_hc") === "1"; } catch (e) { return false; } })(), theme: (typeof Theme !== "undefined" ? Theme.read() : "dark"), fsIdx: (function(){ try { const v = parseInt(LS.getItem("dsh_fs"), 10); return (!isNaN(v) && v >= 0 && v < 9) ? v : 2; } catch (e) { return 2; } })() };
 function curPreset(){ return PRESETS[state.preset]; }
 function poolStocks(){ return curPreset().stocks; }
 /* 跨链重合：该股还属于哪些产业链（避免在两条链里当成两个机会） */
@@ -276,14 +276,14 @@ function applyHCM(){
   if (a) { a.textContent = on ? "高对比·开" : "高对比"; a.style.color = on ? "#ffd75e" : "#c9d6e4"; }
 }
 function toggleHCM(){ state.hc = !state.hc; try { LS.setItem("dsh_hc", state.hc ? "1" : "0"); } catch(e){} applyHCM(); render(); }
-/* 浅色/深色主题：与 PC 同键 dsh_theme */
+/* 浅色/深色主题：键与读写都走 theme_core.js（与 PC 同一份实现），这里只负责按钮文案 */
 function applyThemeM(){
   const t = state.theme || "dark";
-  document.documentElement.setAttribute("data-theme", t);
+  Theme.apply(t);
   const a = document.getElementById("thLinkM");
   if (a) { a.textContent = t === "light" ? "深色" : "浅色"; a.style.color = t === "light" ? "#0a66c2" : "#c9d6e4"; }
 }
-function toggleThemeM(){ state.theme = state.theme === "light" ? "dark" : "light"; try { LS.setItem("dsh_theme", state.theme); } catch(e){} applyThemeM(); render(); }
+function toggleThemeM(){ state.theme = Theme.toggle(); applyThemeM(); render(); }
 
 function renderAlertsM() {
   const box = document.getElementById("aaBar");

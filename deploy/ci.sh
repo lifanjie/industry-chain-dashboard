@@ -163,6 +163,7 @@ run "回填行重跑守卫"  node test/test_picks_bfguard.js
   run "股票池不变量"    node test/test_presets_integrity.js
   run "龙虎榜看板"      node test/test_lhb.js
   run "龙虎榜席位"      node test/test_lhb_seats.js
+  run "龙虎榜手机分页"  node test/test_lhb_pager.js
   run "美股/分层/量比"  node test/test_us_data.js
   run "读上一份快照"    node test/test_snapshot_prev_read.js
   run "读上一份数据"    node test/test_prev_data_read.js

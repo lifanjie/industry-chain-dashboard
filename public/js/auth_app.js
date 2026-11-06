@@ -156,16 +156,15 @@ async function onSubmitReg(e) {
   }
 }
 
-/* 浅色/深色主题（与看板同键 dsh_theme） */
+/* 浅色/深色主题：读/写/属性都走 theme_core.js（全站唯一实现），这里只负责按钮文案 */
 function applyTheme() {
-  const t = localStorage.getItem("dsh_theme") === "light" ? "light" : "dark";
-  document.documentElement.setAttribute("data-theme", t);
+  const t = Theme.read();
+  Theme.apply(t);
   const b = $("thBtn");
   if (b) b.textContent = t === "light" ? "🌙 深色" : "☀️ 浅色";
 }
 function toggleTheme() {
-  const cur = localStorage.getItem("dsh_theme") === "light" ? "light" : "dark";
-  try { localStorage.setItem("dsh_theme", cur === "light" ? "dark" : "light"); } catch (e) { }
+  Theme.toggle();
   applyTheme();
 }
 

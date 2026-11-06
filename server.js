@@ -607,7 +607,7 @@ const STATIC_ALLOW = new Set([  "storage_dashboard.html", "mobile.html", "auth.h
   "dashboard.css", "mobile.css", "auth.css", "lhb.css", "us.css", "nav.css",
   "manifest.webmanifest", "sw.js",
   "ui_core.js", "news_feed_view.js", "news_filter_view.js", "sectors_view.js", "picks_side_view.js", "picks_intra_view.js", "auth_app.js", "mobile_app.js", "mobile_boot.js", "dashboard_app.js", "push_view.js", "dashboard_boot.js", "event_delegate.js", "pw_policy.js", "sort_registry.js", "market_data.js", "quote_source.js", "cyq_core.js", "cyq_analysis.js", "chart_view.js", "positions.js", "signals_view.js", "render_table.js", "lhb_app.js", "lhb_detail.js",
-  "presets.js", "fin_data.js", "h1_data.js", "quality.js", "us_data.js", "us_app.js", "us_link.js", "site_nav.js",
+  "presets.js", "fin_data.js", "h1_data.js", "quality.js", "us_data.js", "us_app.js", "us_link.js", "site_nav.js", "theme_core.js",
   "futures_core.js", "futures_data.js", "futures_view.js",
   "picks_view.js", "picks_data.js", "night_data.js",
   "character_data.js", "daily_bars.js", "alerts_core.js", "signals_core.js", "events_data.js",

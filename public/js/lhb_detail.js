@@ -260,6 +260,45 @@
       .catch(function (e) { if (seq === seatSeq) show("席位取数失败：" + (e && e.message ? e.message : e)); });
   }
 
+  /** 分页窗口（纯函数，便于离线测）：把 page 夹到 [1, pages]，返回切片下标。
+   *  手机端 10 行/页，避免 63 行塞进 70vh 的嵌套滚动区；桌面端不调用它（一次显示全部）。 */
+  function pageWindow(total, page, size) {
+    var n = Math.max(0, Math.floor(Number(total) || 0));
+    var sz = Math.max(1, Math.floor(Number(size) || 10));
+    var pages = Math.max(1, Math.ceil(n / sz));
+    var p = Math.min(Math.max(1, Math.floor(Number(page) || 1)), pages);
+    return { page: p, pages: pages, from: (p - 1) * sz, to: Math.min(n, p * sz), total: n, size: sz };
+  }
+
+  function isMobile() {
+    try { return !!(window.matchMedia && window.matchMedia("(max-width:700px)").matches); }
+    catch (e) { return typeof innerWidth === "number" && innerWidth <= 700; }
+  }
+  /** 手机分页切片；桌面（>700px）不分页，一次返回全部。 */
+  function sliceRows(rows, page, size) {
+    var list = rows || [];
+    if (!isMobile()) return { rows: list, page: 1, pages: 1, total: list.length, mobile: false };
+    var w = pageWindow(list.length, page, size);
+    return { rows: list.slice(w.from, w.to), page: w.page, pages: w.pages, total: w.total, mobile: true };
+  }
+  /** 更新分页条：桌面或总数不超过一页时整体隐藏（不占位置）。 */
+  function fillPager(box, info, prev, next, total, page, size) {
+    if (!box) return;
+    var w = pageWindow(total, page, size);
+    var show = isMobile() && w.total > w.size;
+    box.hidden = !show;
+    if (!show) return;
+    if (info) info.textContent = "共 " + w.total + " 只 · 第 " + w.page + " / " + w.pages + " 页";
+    if (prev) prev.disabled = w.page <= 1;
+    if (next) next.disabled = w.page >= w.pages;
+  }
+  /** 屏幕尺寸变化（手机↔桌面）后重画一次；防抖，避免 resize 风暴。 */
+  function onResize(cb) {
+    if (typeof cb !== "function") return;
+    var t = null;
+    window.addEventListener("resize", function () { clearTimeout(t); t = setTimeout(cb, 150); });
+  }
+
   var lastFocus = null;
   function open(row, opt) {
     var box = $("lhbDrawer"), mask = $("lhbMask"), body = $("dBody");
@@ -302,5 +341,7 @@
   bind();
 
   window.LhbDetail = { summary: summary, kpis: kpis, seriesHead: seriesHead, seriesRows: seriesRows, fillSeries: fillSeries,
-    drawerHtml: drawerHtml, bindRows: bindRows, open: open, close: close, CHAIN: CHAIN, buildChainMap: buildChainMap, chainsOf: chainsOf };
+    drawerHtml: drawerHtml, bindRows: bindRows, open: open, close: close, pageWindow: pageWindow,
+    isMobile: isMobile, sliceRows: sliceRows, fillPager: fillPager, onResize: onResize,
+    CHAIN: CHAIN, buildChainMap: buildChainMap, chainsOf: chainsOf };
 })();

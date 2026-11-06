@@ -16,7 +16,7 @@
   var LS = (function () { try { return window.localStorage; } catch (e) { return null; } })();
 
   var S = {
-    data: null, loading: false, q: "", onlyProm: false, onlyHigh: false, flt: "",
+    data: null, loading: false, q: "", onlyProm: false, onlyHigh: false, flt: "", page: 1, pageSize: 10,
     mode: "chain", concept: null, ldTab: "market", lead: {}, leadWhy: {}, probTable: [],
     cross: { zt: {}, zb: {}, lhb: {}, sameDay: false },
     sort: {
@@ -237,7 +237,7 @@
       el.addEventListener("click", function () {
         var k = el.getAttribute("data-k");
         if (st.k === k) st.d = -st.d; else { st.k = k; st.d = (k === "name" || k === "code" || k === "ind" || k === "chain" || k === "firstSeal" || k === "reasons" || k === "toLimit") ? 1 : -1; }
-        renderAll();
+        S.page = 1; renderAll();
       });
     });
   }
@@ -649,7 +649,9 @@
     var lhbEmpty = (S.flt === "orgBuy" || S.flt === "orgSell")
       ? ("没有" + fltTag + "的票（有机构数据 " + orgN + " 只：净买 " + posN + " / 净卖 " + negN + "）")
       : (S.flt ? ("没有" + fltTag + "的票（全表 " + lhbAll.length + " 只）") : "没有符合条件的龙虎榜");
-    renderTable($("lhbTbl"), "lhb", lhb, lhbEmpty);
+    var pg = window.LhbDetail ? window.LhbDetail.sliceRows(lhb, S.page, S.pageSize) : { rows: lhb, page: 1 };
+    S.page = pg.page; renderTable($("lhbTbl"), "lhb", pg.rows, lhbEmpty);
+    if (window.LhbDetail) window.LhbDetail.fillPager($("lhbPager"), $("lhbPageInfo"), $("lhbPrev"), $("lhbNext"), lhb.length, S.page, S.pageSize);
     bindLhbRows();
     renderLhbSeries();
     renderTable($("seriesTbl"), "series", sortRows((d.series || []), S.sort.series), "没有历史数据");
@@ -717,7 +719,7 @@
   function bind() {
     ["q"].forEach(function (id) {
       var el = $(id);
-      if (el) el.addEventListener("input", function (e) { S.q = e.target.value.trim(); renderAll(); });
+      if (el) el.addEventListener("input", function (e) { S.q = e.target.value.trim(); S.page = 1; renderAll(); });
     });
     [["onlyProm", "onlyProm"], ["onlyHigh", "onlyHigh"]].forEach(function (p) {
       var el = $(p[0]);
@@ -731,7 +733,7 @@
       var el = $(id); if (!el) return;
       el.addEventListener("click", function () {
         var k = FLT_IDS[id];
-        S.flt = (k && S.flt === k) ? "" : k;
+        S.flt = (k && S.flt === k) ? "" : k; S.page = 1;
         /* 筛「净卖/机构净卖」时把排序也拨到对应方向：否则表里先显示净买最大的票，与筛选意图相反 */
         if (S.flt === "netSell") S.sort.lhb = { k: "net", d: 1 };
         else if (S.flt === "netBuy") S.sort.lhb = { k: "net", d: -1 };
@@ -741,6 +743,11 @@
       });
     });
     syncFlt();
+    /* 手机分页：上一页/下一页 + 屏幕尺寸变化后重画（桌面切换回手机时按当前页夹取） */
+    [["lhbPrev", -1], ["lhbNext", 1]].forEach(function (p) {
+      var el = $(p[0]); if (el) el.addEventListener("click", function () { S.page = Math.max(1, S.page + p[1]); renderAll(); });
+    });
+    if (window.LhbDetail) window.LhbDetail.onResize(renderAll);
     ["chain", "ind", "reason"].forEach(function (m) {
       var el = $("mode" + m.charAt(0).toUpperCase() + m.slice(1));
       if (!el) return;
@@ -762,18 +769,10 @@
       var el = $(p[0]); if (el) el.addEventListener("click", function () { ldTab(p[1]); });
     });
     var br = $("btnRefresh"); if (br) br.addEventListener("click", function () { load(true); });
-    /* 主题键与全站统一：`dsh_theme`（dashboard / mobile / auth / us 都用它）。
-     * 旧键 `dsh_lhb_theme` 只做一次性迁移读取 —— 在 lhb 切浅色现在会带到其它页（反之亦然）。 */
-    var theme = "dark";
-    try {
-      theme = LS.getItem("dsh_theme") || LS.getItem("dsh_lhb_theme") || "dark";
-      if (!LS.getItem("dsh_theme") && LS.getItem("dsh_lhb_theme")) { LS.setItem("dsh_theme", theme); LS.removeItem("dsh_lhb_theme"); }
-    } catch (e) { theme = "dark"; }
-    applyTheme(theme === "light" ? "light" : "dark");
-    var bt = $("btnTheme"); if (bt) bt.addEventListener("click", function () {
-      var t = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
-      applyTheme(t); try { LS && LS.setItem("dsh_theme", t); } catch (e) { /* 隐私模式 */ }
-    });
+    /* 主题：键/迁移/属性都走 theme_core.js（全站唯一实现）；此处只管本页按钮图标。
+     * 旧键 `dsh_lhb_theme` 的迁移与删除在 theme_core.read() 里完成（读一次就搬走）。 */
+    applyTheme(Theme.read());
+    var bt = $("btnTheme"); if (bt) bt.addEventListener("click", function () { applyTheme(Theme.toggle()); });
     setInterval(function () { if (!document.hidden) load(false); }, 60000);
     document.addEventListener("visibilitychange", function () { if (!document.hidden) load(false); });
   }

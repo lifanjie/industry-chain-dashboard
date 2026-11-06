@@ -448,10 +448,10 @@ console.log("\n=== 10b. 龙虎榜页优化（2026-11-07）：摘要 / 近5日 / 
   chk("⑤ 脚注没有未渲染的 Markdown 粗体标记（`**`），关键口径用 <b> 表达",
     html.indexOf("**") < 0 && read("public/limitup.html").indexOf("**") < 0 && html.indexOf("<b>机构净买</b>") >= 0,
     "余 " + (html.match(/\*\*/g) || []).length + " 处");
-  chk("⑥ 浅色主题与全站同键：读 dsh_theme 优先、旧键 dsh_lhb_theme 只做迁移（迁移后删除）、五个页面都只写 dsh_theme",
-    app.indexOf('LS.getItem("dsh_theme")') >= 0 && app.indexOf('LS.getItem("dsh_lhb_theme")') >= 0 &&
-    app.indexOf('LS.getItem("dsh_theme")') < app.indexOf('LS.getItem("dsh_lhb_theme")') && app.indexOf('removeItem("dsh_lhb_theme")') >= 0 &&
-    /setItem\("dsh_theme"/.test(app) && !["dashboard_app.js", "mobile_app.js", "auth_app.js", "us_app.js", "lhb_app.js"].some(f => /setItem\("dsh_lhb_theme"/.test(read("public/js/" + f))));
+  chk("⑥ 主题唯一实现：theme_core.js 管键/旧键迁移/删除；五页只调 Theme.*（不再自己 get/set dsh_theme）",
+    /localStorage\.getItem\(LEGACY\)/.test(read("public/js/theme_core.js")) && /removeItem\(LEGACY\)/.test(read("public/js/theme_core.js")) && /setItem\(KEY/.test(read("public/js/theme_core.js")) &&
+    app.indexOf("Theme.read()") >= 0 && app.indexOf("Theme.toggle()") >= 0 &&
+    !["dashboard_app.js", "mobile_app.js", "auth_app.js", "us_app.js", "lhb_app.js"].some(f => /(get|set)Item\("dsh_theme"\)/.test(read("public/js/" + f))));
   chk("⑦ 详情抽屉：Esc 与遮罩都能关、关闭后焦点归还，正文含完整上榜原因与机构/涨停交叉",
     detail.indexOf("Escape") >= 0 && detail.indexOf("lastFocus") >= 0 && detail.indexOf("mask.addEventListener") >= 0 &&
     detail.indexOf("上榜原因") >= 0 && detail.indexOf("reasons") >= 0 && detail.indexOf("机构席位") >= 0 &&
@@ -756,10 +756,10 @@ chk("⑭e 负向：把 #3fb950 写回 us_app.js ⇒ ⑭c 判负",
   "注入后即命中");
 /* ★ 2026-11-07：/us 是最后一个没有浅色主题的页面（lhb / limitup 早有 btnTheme + 浅色块）。
  *   判据钉住三件事同时存在 —— 否则会出现"按钮在、样式没写"或"样式在、页面应用了另一个键"的假支持。 */
-chk("⑭f 浅色主题与全站同键：us.css 有 html[data-theme=light] 覆盖、us.html 有切换按钮、us_app.js 用同一个 dsh_theme",
+chk("⑭f 浅色主题与全站同键：us.css 有 html[data-theme=light] 覆盖、us.html 有切换按钮、us_app.js 走 theme_core 的 Theme.*",
   /html\[data-theme="light"\]/.test(usCss) && usCss.indexOf("--bg:#f5f7fa") >= 0 &&
-  usHtml.indexOf('id="usTheme"') >= 0 && /dsh_theme/.test(usApp) && /setAttribute\("data-theme"/.test(usApp),
-  "light 块=" + /html\[data-theme="light"\]/.test(usCss) + " · 按钮=" + (usHtml.indexOf('id="usTheme"') >= 0) + " · 键=dsh_theme");
+  usHtml.indexOf('id="usTheme"') >= 0 && /Theme\.read\(\)/.test(usApp) && /Theme\.toggle\(\)/.test(usApp),
+  "light 块=" + /html\[data-theme="light"\]/.test(usCss) + " · 按钮=" + (usHtml.indexOf('id="usTheme"') >= 0) + " · Theme.*=" + (/Theme\.read\(\)/.test(usApp) && /Theme\.toggle\(\)/.test(usApp)));
 /* ★ 2026-11-07：空表说清原因（本仓既有纪律）+ 三处可聚焦元素同一套键盘口径。 */
 chk("⑭g 空表说清原因（搜索 / 今日无预警带阈值 / 方向无命中）+ 行与预警都认 Space + 抽屉关闭 aria-label", /function emptyHint/.test(usApp) && usApp.indexOf("今天没有触发预警") >= 0 && usApp.indexOf("没有匹配「") >= 0 && usApp.indexOf("今天没有上涨") >= 0 && (usApp.match(/e\.key === " "/g) || []).length >= 3 && /id="usDrawerClose"[^>]*aria-label="关闭"/.test(usHtml), "Space " + (usApp.match(/e\.key === " "/g) || []).length + " 处 · aria-label=" + /usDrawerClose[^>]*aria-label/.test(usHtml));
 const f46 = Array(46).fill(""); f46[3] = "100"; f46[4] = "90"; f46[31] = "10"; f46[32] = "11.11"; f46[45] = "123";

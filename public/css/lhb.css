@@ -88,9 +88,8 @@ main > *{min-width:0}
   #lhbTbl .mob-rsn{max-width:168px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   /* 近 5 日龙虎榜：窄屏去掉「机构参与」（家数已能从机构净买那列旁证），4 列可整屏放下 */
   #lhbSeriesTbl .c-orgN{display:none}
-  /* 63 行的大表在手机上不要 440px 的嵌套滚动区（太矮），也不要无限拉长页面：
-   * 给 70vh 的有界视口，表内滚动、下面的面板仍然够得着。 */
-  #lhbTblWrap{max-height:70vh}
+  /* 手机分页：10 行/页，表不再用固定的嵌套滚动视口（翻页条在表下方） */
+  #lhbTblWrap{max-height:none}
   .kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 }
 .ladder{display:flex;flex-direction:column;gap:8px;min-width:0}
@@ -196,6 +195,11 @@ td .rsn{display:block;max-width:260px;overflow:hidden;text-overflow:ellipsis;col
 .seattbl td{padding:3px 4px;border-bottom:1px solid var(--line);vertical-align:top;font-variant-numeric:tabular-nums}
 .seattbl th:nth-child(2),.seattbl td:nth-child(2),.seattbl th:nth-child(3),.seattbl td:nth-child(3){text-align:right;width:62px;white-space:nowrap}
 .seatname{white-space:normal;word-break:break-word;line-height:1.25}
+/* 手机分页条（桌面由 JS 设 hidden，不占位置） */
+.pager{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:8px;flex-wrap:wrap}
+.pager[hidden]{display:none}
+.pager .btn[disabled]{opacity:.45;cursor:default}
+.pager .btn[disabled]:hover{border-color:var(--line)}
 .dhrow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:10px 0 2px}
 html[data-theme="light"] .drawerMask{background:#0003}
 body.drawerOpen{overflow:hidden}

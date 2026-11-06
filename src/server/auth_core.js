@@ -283,7 +283,7 @@ function regThrottled(ip) {
  *   换设备/清缓存的新访客**根本进不去**（老访客看着正常只是因为 Service Worker 早把这些文件缓存在本地）。
  *   新增登录页资源时必须同步加进来；`test/test_auth.js` 与 `test/test_dashboard.js` 有门禁逐条核对。 */
 const PUBLIC = ["/login", "/register", "/auth.html", "/auth.css", "/pw_policy.js", "/auth_app.js", "/event_delegate.js",
-  "/manifest.webmanifest", "/sw.js", "/favicon.ico"];
+  "/theme_core.js", "/manifest.webmanifest", "/sw.js", "/favicon.ico"];
 function isPublic(p) { return PUBLIC.indexOf(p) >= 0 || p.indexOf("/icons/") === 0; }
 /* 登录后要跳回的地址（`?next=`）必须**同源相对路径**：
  * `//evil.com` 是协议相对 URL，浏览器会跳到外站 —— 这是一个开放重定向

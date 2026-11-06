@@ -122,17 +122,16 @@ function toggleHC(){
   try { LS.setItem("dsh_hc", state.hc ? "1" : "0"); } catch(e){}
   applyHC();
 }
-/* 浅色/深色主题：localStorage 键 dsh_theme（设备级），默认深色 */
-function loadTheme(){ try { return LS.getItem("dsh_theme") === "light" ? "light" : "dark"; } catch(e){ return "dark"; } }
+/* 浅色/深色主题：读/写/属性**都走 theme_core.js**（全站唯一实现），这里只负责按钮文案 */
+function loadTheme(){ return Theme.read(); }
 function applyTheme(){
   const t = state.theme || "dark";
-  document.documentElement.setAttribute("data-theme", t);
+  Theme.apply(t);
   const b = document.getElementById("thBtn");
   if (b) { b.textContent = t === "light" ? "🌙 深色" : "☀️ 浅色"; }
 }
 function toggleTheme(){
-  state.theme = state.theme === "light" ? "dark" : "light";
-  try { LS.setItem("dsh_theme", state.theme); } catch(e){}
+  state.theme = Theme.toggle();
   applyTheme();
 }
 let state = { map: {}, spark: {}, density: loadDensity(), hc: loadHC(), theme: loadTheme(), fsIdx: loadFontIdx(), preset: loadPreset(), source: null, filter: "全部", sort: "seg", search: "", lastOk: 0, showFin: loadShowFin(), riskOnly: loadRiskOnly(), trendOnly: loadTrendOnly(), qsOnly: loadQsOnly(), posOnly: loadPosOnly(), cols: loadCols(), lastSparkTs: 0 };

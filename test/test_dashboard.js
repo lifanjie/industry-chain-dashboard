@@ -688,8 +688,8 @@ section("8b. 字号缩放");
 {
   const th = [DASH_SRC, MOB_SRC, AUTH_SRC];   /* P2 #9：开关逻辑已外链化 ⇒ 读合并源 */
   chk("三页含浅色主题块（data-theme=light 变量翻转）", th.every(s => s.indexOf('html[data-theme="light"]') > 0 && s.indexOf("--txt:#1b1f24") > 0));
-  chk("桌面端有浅色开关 + dsh_theme 持久化 + 应用", th[0].indexOf('id="thBtn"') > 0 && th[0].indexOf("toggleTheme") > 0 && th[0].indexOf('LS.getItem("dsh_theme")') > 0 && th[0].indexOf("applyTheme();") > 0);
-  chk("手机端有浅色开关（同键 dsh_theme）", th[1].indexOf('id="thLinkM"') > 0 && th[1].indexOf("toggleThemeM") > 0 && th[1].indexOf('LS.getItem("dsh_theme")') > 0);
+  chk("桌面端有浅色开关 + theme_core 持久化 + 应用", th[0].indexOf('id="thBtn"') > 0 && th[0].indexOf("toggleTheme") > 0 && /Theme\.read\(\)/.test(fs.readFileSync(PUB("dashboard_app.js"), "utf8")) && /Theme\.toggle\(\)/.test(fs.readFileSync(PUB("dashboard_app.js"), "utf8")) && th[0].indexOf("applyTheme();") > 0);
+  chk("手机端有浅色开关（同键 theme_core）", th[1].indexOf('id="thLinkM"') > 0 && th[1].indexOf("toggleThemeM") > 0 && /Theme\.read\(\)/.test(fs.readFileSync(PUB("mobile_app.js"), "utf8")) && /Theme\.toggle\(\)/.test(fs.readFileSync(PUB("mobile_app.js"), "utf8")));
 }
 
 /* 8b·E 浅色主题动态面板覆盖（五十七轮）：拆出的 JS 面板的硬编码"表面色"已变量化。

@@ -1496,4 +1496,4 @@ heat 下架后 `backtest_core.js` 残留 `heatPit`（meta 字段）/ `PIT`（cha
 **新文件**：`public/js/lhb_detail.js`（231 行，四处登记 + `CACHE v155→v156`）。
 **判据**：`node test/test_lhb.js` **162 项**（原 148）· `node test/page_probe.js --page=lhb` 桌面/`--mobile` 均 ✓（63 行，console error 0）· `--page=limitup` ✓ · `node test/test_dashboard.js` **550 项** ✓ · `node test/test_table_align.js` **28 项** ✓（`class_audit` exit 0）· `pack_deploy --check` ✓ · `npm run check` **exit 0**。
 **补充（同日）**：营业部席位已接入（`RPT_BILLBOARD_DAILYDETAILSBUY/SELL`；按 `TRADE_ID` 分组、组内去重取大；实测 601595 买5/卖5、002086 3 条原因×5/5；`/api/lhb/seats` 400/405 + 10 分钟缓存；`test_lhb_seats` 16 项）。
-**还剩**：① 席位只到营业部名称，不标游资（接口没有标签）；② 手机 70vh 有界表内滚动，未做分页/虚拟列表；③ 桌面 10 列，未做列显隐配置。详见 `docs/lhb_page_optimization.md`。
+**还剩**：① 席位只到营业部名称，不标游资（接口没有标签）；② 手机表已改 10 行/页分页（第 7 页 3 行，桌面仍全量）；③ 桌面 10 列，未做列显隐配置。详见 `docs/lhb_page_optimization.md`。

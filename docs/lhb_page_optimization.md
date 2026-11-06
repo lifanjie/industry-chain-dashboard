@@ -76,6 +76,8 @@
 读 `dsh_theme` 优先，旧键 `dsh_lhb_theme` 只做**一次性迁移读取**、迁移后**删除旧键**（不留两份状态）；写回 `dsh_theme`。
 实测（真浏览器 E2E，2026-11-07）：只留旧键进 /lhb ⇒ `data-theme=light`、`dsh_theme=light`、`dsh_lhb_theme=null`；
 再切一次 ⇒ `dsh_theme=dark`；随后打开 `/storage_dashboard.html` 与 `/us` 都是 `data-theme=light`（同一个键跨页生效）。
+**同日再收一步**：主题读/写/迁移抽成 `public/js/theme_core.js`（`Theme.read/apply/set/toggle`，六页在各自脚本前加载），
+五个页面脚本里**不再出现** `dsh_theme` 字面量（`test_lhb` ⑥ 扫五个文件守住）；`test_auth` 15b 守住登录页调色板同源。
 实测 `--theme=light`：`data-theme="light"`、`bg rgb(245,247,250)`、`--up #c9302c`。
 
 ## 三、不做什么（防止把优化做成加功能）
@@ -149,6 +151,22 @@ npm run check                                # 全门（见 roadmap 本轮小节
   第一组买一深股通 1.53 亿、卖一国泰海通长宁江苏路 1.52 亿。
 
 > 席位按需取、**不写进 `data/lhb/` 逐日存档**（63 只 × 2 份报表会把逐日档撑大，且席位发布后不再变）。
+
+## 六、补充（2026-11-07）：手机分页（替代 70vh 内滚动）
+
+手机端 63 行 × 4 行/条的卡片式行，如果把 63 行塞进 `70vh` 的嵌套滚动区，首屏只看得到
+约 8 行、还要在表格里再滚一次。本轮改成 **10 行/页**的分页：
+
+- 表不再设 `max-height`（`#lhbTblWrap{max-height:none}`）；表下方是「‹ 上一页 / 共 63 只 · 第 N / 7 页 / 下一页 ›」；
+- 页码由 `LhbDetail.pageWindow(total,page,size)` 夹取（99 ⇒ 7、-3 ⇒ 1；空表 = 1 页，不出现 1/0）；
+- 搜索、方向/机构筛选、点表头排序都会回到第 1 页；手机↔桌面 resize 防抖重画；
+- **桌面不分页**：仍一次显示全部 63 行（440px 表内滚动，与改前一致）；分页条在桌面 `hidden`；
+- 实测 390px：第 1 页 10 行（首行 002696）、第 2 页 10 行（首行 000635）、第 7 页 **3 行**（首行 002343，下一页禁用）；
+  表宽 `342 = 342`，页面 `docW 390 = innerWidth`，无横向滚动；桌面仍 `63` 行。
+
+**判据**：`node test/test_lhb_pager.js` **13 项**（`pageWindow`/`sliceRows` 在 vm 里加载真实模块 + 页面契约 + 负向：
+把 `max-height:none` 改回 70vh 必须判负）· `node test/page_probe.js --page=lhb --mobile` ✓ · `npm run check` 见下。
+
 
 ### 判据
 
