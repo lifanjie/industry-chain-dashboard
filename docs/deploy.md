@@ -1626,3 +1626,12 @@ grep -o 'w:[0-9]' character_data.js | sort | uniq -c
 echo "--- 重算（若非空则正常）---"
 node src/fetch/character.js
 ```
+
+## 附录 E：龙虎榜 / 涨停板历史池（2026-11-06）
+
+- `data/lhb/YYYYMMDD.json`：**每日收盘快照**（东财涨停池/炸板池/龙虎榜/原因；15:05 后冻结，历史日只读它）。
+- `data/lhb/hist/YYYYMMDD.json`：**同花顺长历史池**（246 个交易日；`streak` 由连续交易日推导，不是 `high_days` 的 M 板）。
+- `data/lhb/stats.json`：基准率 / 龙头评估 / 趋势评估（页面 `/api/lhb` 的 `analysis` 只读它；缺失时页面降级）。
+
+日常：`chain_late` 21:00 会调 `lhb_archive.captureDay(..., syncHistory:true)` 自动补当天池并重建 stats。
+手动：`node src/server/lhb_history.js --days=246 --apply`（回填）· `--validate=11`（与东财对拍）· `--list`；`node src/server/lhb_archive.js --list|--verify`（东财每日档）。

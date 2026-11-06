@@ -29,6 +29,7 @@
     <button id="onlyHigh" class="chip" type="button" title="只看 2 板及以上">2 板以上</button>
     <button id="modeChain" class="chip on" type="button" title="概念聚合口径：按本仓产业链">按产业链</button>
     <button id="modeInd" class="chip" type="button" title="概念聚合口径：按东财行业">按行业</button>
+    <button id="modeReason" class="chip" type="button" title="概念聚合口径：按涨停原因的第一个标签">按涨停原因</button>
     <button id="btnRefresh" class="btn" type="button">↻ 刷新</button>
     <button id="btnTheme" class="btn" type="button" title="切换浅色/深色">☀️</button>
     <span class="sub" id="asOf">加载中…</span>
@@ -37,6 +38,11 @@
 </header>
 
 <main>
+  <section class="panel">
+    <div class="phead"><h2>🧭 情绪与推演</h2><span class="sub" id="moodNote"></span></div>
+    <div id="moodBox" class="moodbox"><div class="empty">加载中…</div></div>
+  </section>
+
   <section class="panel">
     <div class="phead"><h2>🪜 连板梯队</h2><span class="sub" id="ladderNote"></span></div>
     <div id="ladder" class="ladder"><div class="empty">加载中…</div></div>
@@ -52,6 +58,15 @@
       <div id="conceptBox" class="conceptbox"><div class="empty">加载中…</div></div>
     </section>
   </div>
+
+  <section class="panel">
+    <div class="phead"><h2>👑 龙头候选</h2><span class="sub" id="leaderNote"></span>
+      <button id="ldMarket" class="chip sm on" type="button" title="全市场连板最高">市场龙头</button>
+      <button id="ldConcept" class="chip sm" type="button" title="按题材（涨停原因第一个标签）分组">题材龙头</button>
+      <button id="ldBuy" class="chip sm" type="button" title="排除一字板后的第一名">可买龙头</button>
+    </div>
+    <div class="tblwrap"><table id="leaderTbl"><thead></thead><tbody></tbody></table></div>
+  </section>
 
   <section class="panel">
     <div class="phead"><h2>🔥 涨停池</h2><span class="sub" id="ztNote"></span></div>

@@ -1,0 +1,327 @@
+#!/usr/bin/env node
+/* =============================================================================
+ * lhb_history.js — 「涨停池 246 天长历史」的取数、派生、统计（2026-11-06 新增）
+ *
+ * 为什么不能只用东财：东财 `getTopicZTPool` 只保留约 **17 天**（实测 2026-10-15 起 0 行），
+ *   而页面要做“打板找龙头 + 涨停趋势”的留出检验，需要 ≥240 个交易日。
+ *   同花顺涨停池可回溯到 **2025-11-03**（246 天），且封单额/首封与东财在 11-05 逐只一致。
+ *
+ * 口径（预注册见 docs/lhb_prediction_prereg.md）：
+ *   · `streak`（当前连板）= 该代码在**前一个交易日**池中也存在则 +1；断一天重置。
+ *     ⚠ 同花顺 `high_days`（如「4天3板」）是 N天M板，**不是当前连板**，只作展示。
+ *   · `openNum`/`orderAmount`/`firstSeal` 用同花顺口径（与东财开板次数有 ~13% 小差异，历史必须同源）。
+ *   · 北交所不在 `HS,GEM2STAR` 内；ST 保留在文件里，分析层排除。
+ *
+ * 存储：
+ *   data/lhb/hist/YYYYMMDD.json   一天一份（原子写、默认不覆盖，--force 才重写）
+ *   data/lhb/stats.json           汇总统计（基准率/龙头评估/趋势评估；页面只读它）
+ *
+ * 用法：
+ *   node src/server/lhb_history.js --days=246              # dry-run：列出缺哪些天
+ *   node src/server/lhb_history.js --days=246 --apply      # 回填 + 重建 stats
+ *   node src/server/lhb_history.js --day=2026-11-06 --apply
+ *   node src/server/lhb_history.js --validate=11           # 与东财最近 11 天对拍（只读）
+ *   node src/server/lhb_history.js --stats --apply         # 只重建 stats
+ *   node src/server/lhb_history.js --list
+ * ==========================================================================*/
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const { DATA } = require("../../data_root.js");
+const T = require("../shared/trading_days.js");
+const R = require("../fetch/zt_reason.js");
+const A = require("./lhb_analysis.js");
+const CF = require("../shared/cli_flags.js");
+
+const DIR = path.join(DATA, "lhb", "hist");
+const STATS_FILE = path.join(DATA, "lhb", "stats.json");
+const SCHEMA = 1;
+const MIN_DAYS = 240;
+
+const pad2 = n => String(n).padStart(2, "0");
+const ymd = d => d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+const d8 = day => String(day).replace(/\D/g, "").slice(0, 8);
+const dashed = day => { const s = d8(day); return s.length === 8 ? s.slice(0, 4) + "-" + s.slice(4, 6) + "-" + s.slice(6, 8) : ""; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const fileOf = day => path.join(DIR, d8(day) + ".json");
+
+function readJson(p, fallback) {
+  try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch (e) { return fallback; }
+}
+function writeJson(p, obj) {
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  const tmp = p + "." + process.pid + "." + Math.random().toString(16).slice(2, 8) + ".tmp";
+  try { fs.writeFileSync(tmp, JSON.stringify(obj), "utf8"); fs.renameSync(tmp, p); }
+  catch (e) { try { fs.unlinkSync(tmp); } catch (x) { } throw e; }
+}
+function load(day) {
+  const j = readJson(fileOf(day), null);
+  if (!j || j.day !== dashed(day) || !Array.isArray(j.rows)) return null;
+  /* 兼容 2026-11-06 回填中断时写下的早期文件（当时漏了 schema）；读取时归一，不手改数据 */
+  if (j.schema == null) j.schema = SCHEMA;
+  return j.schema === SCHEMA ? j : null;
+}
+function list() {
+  let ns = [];
+  try { ns = fs.readdirSync(DIR).filter(n => /^\d{8}\.json$/.test(n)); } catch (e) { return []; }
+  return ns.map(n => load(n.slice(0, 8))).filter(Boolean).sort((a, b) => (a.day < b.day ? -1 : 1));
+}
+function prevTradingDay(day) { const ds = T.dates().filter(x => x < day); return ds.length ? ds[ds.length - 1] : null; }
+function daysBack(n, end) {
+  let ds = T.dates().filter(x => x <= end);
+  if (!ds.length || ds[ds.length - 1] !== end) { try { if (T.isTradingDay(end)) ds = ds.concat([end]); } catch (e) { } }
+  return ds.slice(Math.max(0, ds.length - n));
+}
+
+/* ---------------- 一天：取数 + 派生 ---------------- */
+function normalize(r) {
+  const tags = A.tagsOf(r.reason);
+  return {
+    code: r.code, name: r.name, reason: r.reason, tags: tags, primaryTag: tags[0],
+    firstSeal: r.firstSeal, lastSeal: r.lastSeal, openNum: r.openNum, orderAmount: r.orderAmount,
+    floatCap: r.floatCap, turnover: r.turnover, type: r.type, latest: r.latest, changeRate: r.changeRate,
+    days: r.days, boards: r.boards, highDays: r.highDays,
+    amountEst: (r.floatCap != null && r.turnover != null) ? r.floatCap * r.turnover / 100 : null,
+    isSt: A.isSt(r.name), isBse: A.isBse(r.code)
+  };
+}
+async function fetchDay(day) {
+  const r = await R.fetchReasons(day);
+  if (!r.ok || !r.rows.length) throw new Error((r && r.error) || "涨停池取不到");
+  return { schema: SCHEMA, day: dashed(day), source: "10jqka", asOf: new Date().toISOString(), count: r.rows.length,
+    rows: r.rows.map(normalize) };
+}
+/** 日常增量：抓一天、派生 streak、原子写（链尾 21:00 用）。已有档默认不覆盖（历史池冻结），`{force:true}` 才重写。 */
+async function syncDay(day, opts) {
+  const d = dashed(day);
+  const old = d ? load(d) : null;
+  if (old && !(opts && opts.force)) return old;
+  const obj = deriveStreak(d, await fetchDay(d));
+  writeJson(fileOf(d), obj);
+  return obj;
+}
+function deriveStreak(day, obj) {
+  const prevDay = prevTradingDay(obj.day);
+  const prev = prevDay ? load(prevDay) : null;
+  const pmap = {};
+  if (prev) (prev.rows || []).forEach(x => { pmap[x.code] = x.streak || 1; });
+  (obj.rows || []).forEach(r => {
+    const s = pmap[r.code];
+    r.streak = s != null ? s + 1 : 1;
+    r.streakFrom = prevDay || null;
+    r.streakConfident = !!prev;
+  });
+  return obj;
+}
+
+/* ---------------- 统计 ---------------- */
+function statsOf(days) {
+  const byDay = {}, order = [];
+  days.forEach(d => { byDay[d.day] = d; order.push(d.day); });
+  const daily = [], cells = {}, breadth = {};
+  for (let i = 0; i < order.length; i++) {
+    const d = byDay[order[i]], rows = d.rows || [];
+    const prev = i > 0 ? byDay[order[i - 1]] : null;
+    const pmap = {}; (prev ? prev.rows : []).forEach(r => { pmap[r.code] = r; });
+    const promoted = rows.filter(r => pmap[r.code] && r.streak === (pmap[r.code].streak || 1) + 1).length;
+    daily.push({ day: d.day, zt: rows.length, base: prev ? prev.rows.length : null,
+      promoted: prev ? promoted : null, promRate: (prev && prev.rows.length) ? promoted / prev.rows.length : null,
+      maxStreak: rows.reduce((m, r) => Math.max(m, r.streak || 0), 0) });
+  }
+  /* 基准率：D 行 → D+1 是否仍在池（只到倒数第二天） */
+  const byStreak = {};
+  for (let i = 0; i < order.length - 1; i++) {
+    const d = byDay[order[i]], nxt = byDay[order[i + 1]];
+    const nset = new Set((nxt.rows || []).map(r => r.code));
+    (d.rows || []).filter(r => !r.isSt && !r.isBse && (r.streak || 0) >= 1).forEach(r => {
+      const k = A.cellKey(r);
+      const c = cells[k] = cells[k] || { key: k, bucket: A.cellOf(r), n: 0, hit: 0 };
+      c.n++; if (nset.has(r.code)) c.hit++;
+      const sk = A.streakBucket(r.streak);
+      const b = byStreak[sk] = byStreak[sk] || { streak: sk, n: 0, hit: 0 };
+      b.n++; if (nset.has(r.code)) b.hit++;
+    });
+    /* 同题材宽度：只看 2+ 板 */
+    const two = (d.rows || []).filter(r => !r.isSt && !r.isBse && (r.streak || 0) >= 2);
+    const cnt = {};
+    two.forEach(r => { cnt[r.primaryTag] = (cnt[r.primaryTag] || 0) + 1; });
+    two.forEach(r => {
+      const b = cnt[r.primaryTag];
+      const bb = b <= 1 ? "1" : (b === 2 ? "2" : (b <= 4 ? "3-4" : ">=5"));
+      const k = bb + "|" + A.streakBucket(r.streak);
+      const c = breadth[k] = breadth[k] || { key: k, breadth: bb, streak: A.streakBucket(r.streak), n: 0, hit: 0 };
+      c.n++; if (nset.has(r.code)) c.hit++;
+    });
+  }
+  const cellsOut = Object.keys(cells).map(k => cells[k]).filter(c => c.n >= A.MIN_CELL_N)
+    .map(c => Object.assign({}, c, { rate: c.hit / c.n, ci: A.wilson(c.hit, c.n) }));
+  const breadthOut = Object.keys(breadth).map(k => breadth[k]).filter(c => c.n >= A.MIN_CELL_N)
+    .map(c => Object.assign({}, c, { rate: c.hit / c.n, ci: A.wilson(c.hit, c.n) }));
+
+  /* H1：题材龙头 vs **同题材非龙头**（D+1 是否仍涨停） */
+  const hitDaily = [];
+  for (let i = 0; i < order.length - 1; i++) {
+    const d = byDay[order[i]], nxt = byDay[order[i + 1]];
+    const nset = new Set((nxt.rows || []).map(r => r.code));
+    const rank = A.rankLeaders(d.rows || []);
+    if (!rank.concepts.length) { hitDaily.push({ date: d.day, a: null, b: null, nLead: 0 }); continue; }
+    let leadHit = 0, baseHit = 0, baseN = 0;
+    rank.concepts.forEach(c => {
+      const group = (d.rows || []).filter(r => !r.isSt && !r.isBse && (r.streak || 0) >= 2 && r.primaryTag === c.tag);
+      const bases = group.filter(r => r.code !== c.leader.code);
+      if (!bases.length) return;                       /* 同题材没有非龙头基线 ⇒ 这一天/这题材不计 */
+      leadHit += nset.has(c.leader.code) ? 1 : 0;
+      baseN += bases.length;
+      bases.forEach(r => { if (nset.has(r.code)) baseHit++; });
+    });
+    if (!baseN) { hitDaily.push({ date: d.day, a: null, b: null, nLead: 0 }); continue; }
+    hitDaily.push({ date: d.day, a: baseHit / baseN, b: leadHit / rank.concepts.length, nLead: rank.concepts.length });
+  }
+  const leaderEval = A.evalHit(hitDaily);
+
+  /* H2：状态 → 次日涨停家数 */
+  const market = A.marketEval(daily);
+  const byStreakOut = Object.keys(byStreak).map(k => byStreak[k]).filter(c => c.n >= A.MIN_CELL_N)
+    .map(c => Object.assign({}, c, { rate: c.hit / c.n, ci: A.wilson(c.hit, c.n) }));
+  return {
+    schema: SCHEMA, asOf: new Date().toISOString(),
+    window: { from: order[0] || null, to: order[order.length - 1] || null, days: order.length, missing: [] },
+    coverage: { days: order.length, expected: order.length },
+    daily: daily, baseRates: { cells: cellsOut, breadth: breadthOut, byStreak: byStreakOut },
+    leaderEval: leaderEval,
+    market: { q: market.q, cells: market.cells || [], unconditional: null },
+    marketEval: { status: market.status, n: market.n, mae: market.mae, baselineMae: market.baselineMae,
+      improvement: market.improvement, halves: market.halves },
+    hitDaily: hitDaily.length
+  };
+}
+
+function buildStats(opts) {
+  const o = opts || {};
+  const days = list();
+  if (days.length < MIN_DAYS) {
+    return { ok: false, error: "历史不足 " + MIN_DAYS + " 天（现有 " + days.length + "）", days: days.length };
+  }
+  const st = statsOf(days);
+  /* 覆盖：窗口内交易日里缺档的天数 */
+  const want = T.dates().filter(x => x >= st.window.from && x <= st.window.to);
+  const have = new Set(days.map(d => d.day));
+  st.window.missing = want.filter(d => !have.has(d));
+  st.coverage = { days: days.length, expected: want.length, pct: want.length ? days.length / want.length : null,
+    missing: st.window.missing.length };
+  if (o.apply) writeJson(STATS_FILE, st);
+  return { ok: true, stats: st, file: STATS_FILE, applied: !!o.apply };
+}
+
+/* ---------------- 校验：与东财最近 N 天对拍（只读） ---------------- */
+async function validate(n) {
+  const L = require("../fetch/lhb_live.js");
+  const want = daysBack(n || 11, ymd(new Date()));
+  const out = [];
+  for (const day of want) {
+    const h = load(day);
+    if (!h) { out.push({ day: day, ok: false, error: "缺历史档" }); continue; }
+    const z = await L._fetch.fetchPool(day, "zt").catch(e => ({ rows: [], error: e.message }));
+    if (!z.rows.length) { out.push({ day: day, ok: null, error: "东财无当日池（超出保留窗）" }); continue; }
+    const em = {}, th = {};
+    /* 10jqka 的 `HS,GEM2STAR` 不含北交所；东财池里还有退市股 —— 这两类**先剔除**再比代码集合，
+     *   否则会把“数据源覆盖范围不同”误报成“同一天少了几只”。 */
+    const skip = (code, name) => A.isBse(code) || /退/.test(String(name || ""));
+    z.rows.forEach(r => { if (!skip(r.code, r.name)) em[r.code] = r; });
+    (h.rows || []).forEach(r => { if (!skip(r.code, r.name)) th[r.code] = r; });
+    const codes = new Set(Object.keys(em).concat(Object.keys(th)));
+    let onlyEm = 0, onlyTh = 0, first = 0, fund = 0, streak = 0, both = 0;
+    codes.forEach(c => {
+      const a = em[c], b = th[c];
+      if (!b) { onlyEm++; return; }
+      if (!a) { onlyTh++; return; }
+      both++;
+      if (a.firstSeal !== b.firstSeal) first++;
+      /* 10jqka 的封单额按 10 元取整（实测差 2–12 元）；>100 元才认为口径不一致 */
+      if (Math.abs((a.fund || 0) - (b.orderAmount || 0)) > 100) fund++;
+      if (a.lbc !== b.streak) streak++;
+    });
+    out.push({ day: day, ok: true, em: z.rows.length, th: h.rows.length, onlyEm: onlyEm, onlyTh: onlyTh,
+      both: both, firstMismatch: first, fundMismatch: fund, streakMismatch: streak });
+    await sleep(300);
+  }
+  const okDays = out.filter(x => x.ok === true);
+  const bad = okDays.some(x => x.onlyEm > 0 || x.onlyTh > 0 || x.fundMismatch > 0 ||
+    (x.both && x.firstMismatch / x.both > 0.05) ||
+    (x.both && x.streakMismatch / x.both > 0.02));
+  return { ok: !bad && okDays.length > 0, days: out };
+}
+
+/* ---------------- CLI ---------------- */
+if (require.main === module) {
+  const argv = process.argv.slice(2);
+  const KNOWN = ["--days", "--day", "--apply", "--force", "--stats", "--validate", "--list", "--json"];
+  const USAGE = "用法：node src/server/lhb_history.js [--days=246] [--day=YYYY-MM-DD] [--apply] [--force] [--stats] [--validate=11] [--list] [--json]";
+  const g = CF.apply(argv, KNOWN, USAGE);
+  if (g.exit !== null) process.exit(g.exit);
+  const empty = CF.emptyValued(argv, ["--days", "--day", "--validate"]);
+  if (empty.length) { console.error("✗ 显式空值：" + empty.join("、") + "\n" + USAGE); process.exit(2); }
+  const APPLY = CF.has(argv, "--apply"), FORCE = CF.has(argv, "--force"), JSONOUT = CF.has(argv, "--json");
+  const daysArg = CF.value(argv, "--days", "246");
+  const n = parseInt(daysArg, 10);
+  if (!isFinite(n) || n < 1 || n > 300) { console.error("✗ --days 必须是 1..300 的整数（收到 " + JSON.stringify(daysArg) + "）"); process.exit(2); }
+  const dayArg = CF.value(argv, "--day", "");
+  const target = dayArg ? dashed(dayArg) : ymd(new Date());
+
+  (async () => {
+    if (CF.has(argv, "--list")) {
+      const rows = list();
+      if (JSONOUT) { console.log(JSON.stringify(rows.map(x => ({ day: x.day, count: x.count })), null, 1)); return; }
+      console.log("历史池：" + rows.length + " 天" + (rows.length ? "（" + rows[0].day + " ~ " + rows[rows.length - 1].day + "）" : ""));
+      rows.slice(-10).forEach(x => console.log("  " + x.day + "  " + x.count + " 只"));
+      return;
+    }
+    if (CF.has(argv, "--validate")) {
+      const r = await validate(parseInt(CF.value(argv, "--validate", "11"), 10) || 11);
+      if (JSONOUT) console.log(JSON.stringify(r, null, 1));
+      else {
+        console.log("=== 与东财对拍（最近 " + r.days.length + " 天）===");
+        r.days.forEach(x => console.log("  " + (x.ok === true ? "✓" : (x.ok === null ? "•" : "✗")) + " " + x.day +
+          (x.ok === true ? "  东财 " + x.em + " / 同花顺 " + x.th + " · 仅东财 " + x.onlyEm + " · 仅同花顺 " + x.onlyTh +
+            " · 首封差 " + x.firstMismatch + " · 封单差 " + x.fundMismatch + " · 连板差 " + x.streakMismatch : "  " + (x.error || ""))));
+        console.log(r.ok ? "✓ 对拍通过" : "✗ 对拍未过");
+      }
+      process.exit(r.ok ? 0 : 1);
+    }
+    if (CF.has(argv, "--stats")) {
+      const r = buildStats({ apply: APPLY });
+      if (JSONOUT) console.log(JSON.stringify({ ok: r.ok, days: r.days, file: r.file }, null, 1));
+      else console.log(r.ok ? "✓ stats 已生成（" + r.stats.window.days + " 天）→ " + r.file + (APPLY ? "" : "（dry-run）") : "✗ " + r.error);
+      process.exit(r.ok ? 0 : 1);
+    }
+
+    const plan = dayArg ? [target] : daysBack(n, target);
+    const todo = plan.filter(d => FORCE || !load(d));
+    if (!APPLY) {
+      console.log("=== 历史池回填（dry-run）· " + plan.length + " 天 ===");
+      console.log("  缺档：" + todo.length + " 天" + (todo.length ? "（" + todo[0] + " ~ " + todo[todo.length - 1] + "）" : ""));
+      console.log("（加 --apply 抓取并重建 stats；--force 覆盖已有档）");
+      if (JSONOUT) console.log(JSON.stringify({ apply: false, plan: plan.length, todo: todo.length }, null, 1));
+      return;
+    }
+    let bad = 0, done = 0;
+    for (const d of plan) {
+      if (!FORCE && load(d)) continue;
+      try {
+        const obj = deriveStreak(d, await fetchDay(d));
+        writeJson(fileOf(d), obj);
+        done++;
+        if (!JSONOUT) console.log("[lhb-hist] " + d + "  " + obj.count + " 只 · 最高 " + obj.rows.reduce((m, r) => Math.max(m, r.streak || 0), 0) + " 板");
+      } catch (e) { bad++; console.error("[lhb-hist] " + d + " ✗ " + (e && e.message || e)); }
+      await sleep(350);
+    }
+    const st = buildStats({ apply: true });
+    if (JSONOUT) console.log(JSON.stringify({ apply: true, written: done, bad: bad, stats: st.ok, days: st.days, error: st.error }, null, 1));
+    else console.log(st.ok ? "✓ 回填 " + done + " 天，stats " + st.stats.window.days + " 天 → " + STATS_FILE : "✗ stats：" + st.error);
+    process.exit(bad || !st.ok ? 1 : 0);
+  })().catch(e => { console.error("失败：" + (e && e.message || e)); process.exit(1); });
+}
+
+module.exports = { DIR: DIR, STATS_FILE: STATS_FILE, SCHEMA: SCHEMA, MIN_DAYS: MIN_DAYS,
+  fileOf: fileOf, load: load, list: list, fetchDay: fetchDay, syncDay: syncDay, deriveStreak: deriveStreak,
+  buildStats: buildStats, statsOf: statsOf, validate: validate, daysBack: daysBack };

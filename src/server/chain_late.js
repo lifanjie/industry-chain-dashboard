@@ -100,7 +100,7 @@ function start(dir, log) {
     run(dir, { log: lg }).then(r => {
       /* 晚窗落盘当天池/龙虎榜/原因（21:00 后 LHB 已发布）；失败只留一行日志，不影响晚补结果 */
       const d = new Date(), day = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-      return require("./lhb_archive.js").captureDay(day, { log: lg }).catch(e => lg("[lhb-archive] " + (e && e.message || e))).then(() => r);
+      return require("./lhb_archive.js").captureDay(day, { log: lg, syncHistory: true }).catch(e => lg("[lhb-archive] " + (e && e.message || e))).then(() => r);
     }).catch(e => lg("[chain-late] 异常：" + e.message)).then(() => { busy = false; });
   };
   const iv = setInterval(tick, 5 * 60000);

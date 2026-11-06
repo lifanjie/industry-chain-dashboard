@@ -58,6 +58,15 @@ async function captureDay(day, opts) {
       (st ? " ⇒ 存档 " + st.zt + "/" + st.zb + "/" + (st.lhb ? st.lhb.count : "—") : "") +
       (a.frozen ? (a.saved ? " ⇒ 已落盘" : (a.error ? " ⇒ ✗ " + a.error : " ⇒ 无变化")) : " ⇒ 未冻结（15:05 后落盘）"));
   }
+  /* 晚窗顺手把当天并入 246 天历史池并重建 stats（页面分析区只读 stats；失败不影响存档） */
+  if (o.syncHistory) {
+    try {
+      const H = require("./lhb_history.js");
+      const h = await H.syncDay(out.day);
+      const st = H.buildStats({ apply: true });
+      if (o.log) o.log("[lhb-archive] 历史池 " + out.day + "：" + (h && h.count || 0) + " 只；stats " + (st.ok ? st.stats.window.days + " 天" : "✗ " + st.error));
+    } catch (e) { if (o.log) o.log("[lhb-archive] 历史池同步失败：" + (e && e.message || e)); }
+  }
   return out;
 }
 

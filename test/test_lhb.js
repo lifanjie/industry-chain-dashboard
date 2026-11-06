@@ -21,6 +21,8 @@ const API = require(path.join(DIR, "src", "server", "lhb_api.js"));
 const STORE = require(path.join(DIR, "src", "shared", "lhb_store.js"));
 const REASON = require(path.join(DIR, "src", "fetch", "zt_reason.js"));
 const ARCH = require(path.join(DIR, "src", "server", "lhb_archive.js"));
+const ANALYSIS = require(path.join(DIR, "src", "server", "lhb_analysis.js"));
+const HIST = require(path.join(DIR, "src", "server", "lhb_history.js"));
 const P = LIVE._pure;
 
 let pass = 0, fail = 0;
@@ -466,6 +468,86 @@ console.log("\n=== 11. 每日池落盘（预注册 P1–P5）+ 涨停原因 + �
   chk("⑰ 页面写清原因来源与落盘位置（用户可核对）",
     html2.indexOf("data.10jqka.com.cn") >= 0 && html2.indexOf("data/lhb/") >= 0);
   fs.rmSync(tmp, { recursive: true, force: true });
+}
+
+console.log("\n=== 12. 打板预测（预注册 P1/P2）：龙头排序 / 基准率 / 留出评估 ===");
+{
+  const A = ANALYSIS;
+  chk("① 题材主标签 = 第一个 `+` 段；标签去重；空原因归“未分类”",
+    A.primaryOf("光伏+储能+光伏") === "光伏" && A.tagsOf("光伏+储能+光伏").join(",") === "光伏,储能" &&
+    A.primaryOf(null) === "未分类" && A.tagsOf("").join(",") === "未分类");
+  chk("② 分箱边界：首封 ≤09:35 / 开板 0/1/≥2 / 封单<1%/1-3%/3-6%/≥6%",
+    A.sealBucket("09:35") === "<=09:35" && A.sealBucket("09:36") === "09:35-10:30" &&
+    A.openBucket(0) === "0" && A.openBucket(1) === "1" && A.openBucket(2) === ">=2" &&
+    A.ratioBucket(0.009) === "<1%" && A.ratioBucket(0.02) === "1-3%" && A.ratioBucket(0.05) === "3-6%" && A.ratioBucket(0.10) === ">=6%");
+  chk("②b 连板分箱：1 板单独一档（不再并进 2 板，否则首板龙头会查错基准率）",
+    A.streakBucket(1) === "1" && A.streakBucket(2) === "2" && A.streakBucket(5) === ">=5");
+  chk("③ Wilson 区间：n=0 ⇒ null；11/84 的区间覆盖 13.1% 且不越界",
+    A.wilson(0, 0) === null && (() => { const c = A.wilson(11, 84); return c && c[0] < 0.131 && c[1] > 0.131 && c[0] >= 0 && c[1] <= 1; })());
+  const L1 = { code: "600001", name: "龙头A", streak: 5, firstSeal: "09:25", sealAmount: 6e8, floatCap: 1e10, openNum: 0, type: "换手板", reason: "光伏+储能", primaryTag: "光伏" };
+  const L2 = { code: "600002", name: "跟风B", streak: 2, firstSeal: "10:00", sealAmount: 1e8, floatCap: 1e10, openNum: 1, type: "换手板", reason: "光伏", primaryTag: "光伏" };
+  const L3 = { code: "600003", name: "跟风C", streak: 2, firstSeal: "13:00", sealAmount: 5e7, floatCap: 1e10, openNum: 2, type: "换手板", reason: "光伏", primaryTag: "光伏" };
+  const L4 = { code: "600004", name: "一字D", streak: 3, firstSeal: "09:25", sealAmount: 9e8, floatCap: 1e10, openNum: 0, type: "一字板", reason: "机器人", primaryTag: "机器人" };
+  const rk = A.rankLeaders([L1, L2, L3, L4, { code: "600005", name: "ST跟风", streak: 2, reason: "光伏", primaryTag: "光伏" }]);
+  chk("④ 龙头：市场=连板最高；题材内 ≥3 才评；字典序（连板→首封→封单/流通）",
+    rk.market.code === "600001" && rk.concepts.length === 1 && rk.concepts[0].tag === "光伏" && rk.concepts[0].leader.code === "600001",
+    JSON.stringify(rk.concepts.map(c => c.tag + ":" + c.leader.code)));
+  chk("⑤ 可买龙头排除一字板；ST 不进龙头样本",
+    rk.buyable.code === "600001" && rk.market.code !== "600004" && rk.concepts[0].n === 3);
+  const baseRow = { streak: 2, firstSeal: "10:00", openNum: 1, sealAmount: 2e8, floatCap: 1e10 };
+  const key = A.cellKey(baseRow);
+  const br = A.baseRateFor(baseRow, [{ key: key, n: 30, hit: 6 }, { key: A.cellKey({ streak: 3, firstSeal: "09:30", openNum: 0, sealAmount: 2e8, floatCap: 1e10 }), n: 10, hit: 5 }]);
+  chk("⑥ 基准率：n<20 返回 null（样本不足）；n=30 给 20% + CI",
+    A.baseRateFor({ streak: 3, firstSeal: "09:30", openNum: 0, sealAmount: 2e8, floatCap: 1e10 }, [{ key: A.cellKey({ streak: 3, firstSeal: "09:30", openNum: 0, sealAmount: 2e8, floatCap: 1e10 }), n: 10, hit: 5 }]) === null &&
+    br && Math.abs(br.rate - 0.2) < 1e-9 && br.ci && br.ci.length === 2, br ? JSON.stringify(br) : "null");
+
+  const mkDaily = (b) => { const a = []; for (let i = 0; i < 250; i++) a.push({ date: "d" + i, a: 0.10, b: b, nLead: 10 }); return a; };
+  const pass = A.evalHit(mkDaily(0.18));
+  const fail = A.evalHit(mkDaily(0.11));
+  chk("⑦ H1 评估：留出段 +8pp / n=1200 / t≥2 ⇒ passed；+1pp ⇒ failed（负向用例）",
+    pass.status === "passed" && pass.holdout.uplift > 0.07 && fail.status === "failed" && fail.failed.length > 0,
+    "pass=" + pass.status + " fail=" + fail.status);
+  const md = []; for (let i = 0; i < 500; i++) { const z = 10 * (1 + (i % 5)); md.push({ day: "d" + i, zt: z, promRate: z / 100 }); }
+  const me = A.marketEval(md);
+  chk("⑧ H2 评估：状态→次日中位数在确定性样本上 MAE≈0 ⇒ passed；n≥60",
+    me.status === "passed" && me.n >= 60 && me.improvement != null && me.improvement >= 0.1,
+    JSON.stringify({ st: me.status, n: me.n, imp: me.improvement }));
+
+  const cells = [{ key: A.cellKey(L1), n: 30, hit: 6 }];
+  const stats = { schema: 1, asOf: "2026-11-06T10:00:00.000Z", window: { days: 246 },
+    daily: [{ day: "2026-11-06", zt: 32, promRate: 0.131, maxStreak: 5 }],
+    baseRates: { cells: cells }, market: { q: { zt: [20, 30, 40, 50], prom: [0.1, 0.15, 0.2, 0.25] },
+      cells: [{ state: "1/1", n: 20, p25: 20, p50: 30, p75: 40 }], unconditional: { n: 100, median: 35 } },
+    marketEval: { status: "failed", n: 70, improvement: 0.02 },
+    leaderEval: { status: "failed", failed: ["x"], holdout: { uplift: 0.02, nLead: 80 } } };
+  const payload = { ok: true, day: "2026-11-06", zt: { count: 3, rows: [
+    Object.assign({}, L1, { lbc: 5, qFirstSeal: "09:25", qSealAmount: 6e8, qFloatCap: 1e10, qOpenNum: 0, qType: "换手板" }),
+    Object.assign({}, L2, { lbc: 2, qFirstSeal: "10:00", qSealAmount: 1e8, qFloatCap: 1e10, qOpenNum: 1, qType: "换手板" }),
+    Object.assign({}, L3, { lbc: 2, qFirstSeal: "13:00", qSealAmount: 5e7, qFloatCap: 1e10, qOpenNum: 2, qType: "换手板" })
+  ] }, stats: { prom: { base: 84, hit: 11, rate: 0.131, fresh: 21, broken: 73, byLbc: [] }, sealRate: 0.696, maxLbc: 5, prev: null }, series: [], lhb: {} };
+  const at = A.attach(payload, stats);
+  chk("⑨ attach：龙头/基准率/情绪/推演都挂上；stats 缺失 ⇒ analysis:null 不抛",
+    at.analysis && at.analysis.leaders.length >= 1 && at.analysis.leaders[0].base && at.analysis.leaders[0].base.n === 30 &&
+    at.analysis.sentiment.zt.v === 3 && A.attach(payload, null).analysis === null,
+    at.analysis ? JSON.stringify({ leaders: at.analysis.leaders.length, base: at.analysis.leaders[0].base }) : "null");
+  const st2 = HIST.statsOf([
+    { day: "2026-11-04", rows: [{ code: "A", name: "甲", streak: 2, firstSeal: "09:30", sealAmount: 1e8, floatCap: 1e10, openNum: 0, reason: "光伏", primaryTag: "光伏", isSt: false, isBse: false }] },
+    { day: "2026-11-05", rows: [{ code: "A", name: "甲", streak: 3, firstSeal: "09:30", sealAmount: 1e8, floatCap: 1e10, openNum: 0, reason: "光伏", primaryTag: "光伏", isSt: false, isBse: false },
+      { code: "B", name: "乙", streak: 2, firstSeal: "10:00", sealAmount: 1e8, floatCap: 1e10, openNum: 0, reason: "光伏", primaryTag: "光伏", isSt: false, isBse: false }] }
+  ]);
+  chk("⑩ statsOf：晋级=昨 2 板→今 3 板；日摘要与 leaderEval 形状可被页面消费",
+    st2.daily.length === 2 && st2.daily[1].promoted === 1 && st2.daily[1].promRate === 1 &&
+    st2.leaderEval && st2.leaderEval.status === "insufficient" && typeof st2.hitDaily === "number",
+    JSON.stringify(st2.daily));
+  const html3 = read("public/lhb.html"), app3 = read("public/js/lhb_app.js"), css3 = read("public/css/lhb.css");
+  chk("⑪ 页面：情绪/推演 + 龙头候选 + 按涨停原因 三处入口都在，且无内联 on*",
+    html3.indexOf('id="moodBox"') >= 0 && html3.indexOf('id="leaderTbl"') >= 0 && html3.indexOf('id="modeReason"') >= 0 &&
+    !/\son[a-z]+\s*=/i.test(html3));
+  chk("⑫ 页面渲染函数与样式在：renderMood / renderLeaders / .moodbox / .tag.verified",
+    /renderMood/.test(app3) && /renderLeaders/.test(app3) && /analysis\(\)/.test(app3) &&
+    css3.indexOf(".moodbox") >= 0 && css3.indexOf(".tag.verified") >= 0);
+  chk("⑬ 预注册文档存在，且写死了 120 天留出/5pp/60 条/|t|≥2",
+    (() => { const d = read("docs/lhb_prediction_prereg.md"); return d.indexOf("120 天") >= 0 && d.indexOf("5pp") >= 0 && d.indexOf("60 条") >= 0 && d.indexOf("|t| ≥ 2") >= 0; })());
 }
 
 console.log("\n" + (fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 通过 " + pass + " 项（全部通过）"));

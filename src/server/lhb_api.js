@@ -6,7 +6,17 @@
  * 为什么单独一个模块：server.js 有行数棘轮（只许拆分、不许加长），而这段要能被 test_lhb 单测。
  * ==========================================================================*/
 "use strict";
+const fs = require("fs");
+const path = require("path");
+const { DATA } = require("../../data_root.js");
 const Live = require("../fetch/lhb_live.js");
+const Analysis = require("./lhb_analysis.js");
+
+/* 历史统计是收盘后由 `lhb_history --stats` 生成的**只读文件**；读不到就降级（analysis:null），不现算。 */
+function statsOf() {
+  try { return JSON.parse(fs.readFileSync(path.join(DATA, "lhb", "stats.json"), "utf8")); }
+  catch (e) { return null; }
+}
 
 function send(res, code, obj) {
   const body = JSON.stringify(obj);
@@ -22,10 +32,13 @@ function handle(req, res) {
   const asOf = new Date().toISOString();
   Live.build().then(j => {
     if (!j || !j.ok) return send(res, 502, Object.assign({ ok: false, asOf: asOf }, j || { error: "取数失败" }));
-    send(res, 200, j);
+    let payload = j;
+    try { payload = Analysis.attach(j, statsOf()); }
+    catch (e) { payload = Object.assign({}, j, { analysis: null, analysisError: "analysis 失败：" + (e && e.message || e) }); }
+    send(res, 200, payload);
   }).catch(e => {
     send(res, 502, { ok: false, asOf: asOf, error: String(e && e.message || e), source: "eastmoney" });
   });
 }
 
-module.exports = { handle: handle, send: send };
+module.exports = { handle: handle, send: send, statsOf: statsOf };
