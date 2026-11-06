@@ -148,6 +148,9 @@
       : sheet([["机构净买", (row.orgNet > 0 ? "+" : "") + yi(row.orgNet) + " 亿", cls(row.orgNet)],
         ["买卖席位", row.orgSeats == null ? "—" : row.orgSeats + " 席", ""]])));
 
+    /* 营业部席位是**另一份报表**（RPT_BILLBOARD_DAILYDETAILSBUY/SELL），按需加载；先占位。 */
+    out.push("<h3>买卖席位</h3><div id='dSeats' class='dseats'><div class='dnote'>加载中…</div></div>");
+
     var ztHtml;
     if (!o.sameDay) ztHtml = "<div class='dnote'>榜单日与数据日不同，不做交叉标记。</div>";
     else if (!z) ztHtml = "<div class='dnote'>今日未涨停（不在涨停池）。</div>";
@@ -195,15 +198,79 @@
     });
   }
 
+  /* ---------------- 营业部席位（按需；同一上榜原因下买/卖各 Top5） ----------------
+   * 口径：`/api/lhb/seats` 按 TRADE_ID（= 上榜原因）分组；不同原因的金额不相加。
+   * 失败与"没有席位"分开显示；10 分钟服务端缓存 + 本页按 code+day 复用一个结果。 */
+  var seatCache = new Map(), seatSeq = 0;
+  function seatTable(title, rows, side) {
+    var body = (rows || []).map(function (r) {
+      var amt = side === "sell" ? r.sell : r.buy;
+      return "<tr><td class='seatname' title='" + esc(r.name) + "'>" + esc(r.name) + "</td>" +
+        "<td class='" + (side === "sell" ? "down" : "up") + "'>" + yi(amt) + "</td>" +
+        "<td class='" + cls(r.net) + "'>" + (r.net == null ? "—" : (r.net > 0 ? "+" : "") + yi(r.net)) + "</td></tr>";
+    }).join("");
+    return "<div class='dseat'><div class='dseatTitle'>" + title + "</div><table class='seattbl'><thead><tr><th>营业部</th><th>" +
+      (side === "sell" ? "卖出(亿)" : "买入(亿)") + "</th><th>净额(亿)</th></tr></thead><tbody>" +
+      (body || "<tr><td colspan='3' class='sub'>—</td></tr>") + "</tbody></table></div>";
+  }
+  function renderSeatGroup(data, idx) {
+    var box = $("dSeatBody");
+    if (!box) return;
+    var g = (data.groups || [])[idx];
+    box.innerHTML = g ? seatTable("买入 Top5", g.buy, "buy") + seatTable("卖出 Top5", g.sell, "sell") : "";
+  }
+  function renderSeats(data) {
+    var box = $("dSeats");
+    if (!box) return;
+    if (!data || !data.groups || !data.groups.length) {
+      box.innerHTML = "<div class='dnote'>无席位明细（该股未上榜，或当日席位尚未发布）。" +
+        (data && data.errors ? " · 取数失败：" + esc(data.errors.join("；")) : "") + "</div>";
+      return;
+    }
+    var sel = data.groups.length > 1
+      ? "<select id='dSeatReason' class='dsel' aria-label='选择上榜原因'>" +
+        data.groups.map(function (g, i) {
+          return "<option value='" + i + "'>" + esc(g.reason) + "（买 " + g.buy.length + " / 卖 " + g.sell.length + "）</option>";
+        }).join("") + "</select>"
+      : "";
+    box.innerHTML = "<div class='dseatNote'>东财营业部明细 · 同一上榜原因下买/卖各 Top5 · 单位亿元 · 不标游资" +
+      (data.partial ? " · <b>部分取数失败</b>：" + esc((data.errors || []).join("；")) : "") + "</div>" +
+      sel + "<div id='dSeatBody'></div>";
+    renderSeatGroup(data, 0);
+    var s = $("dSeatReason");
+    if (s) s.addEventListener("change", function () { renderSeatGroup(data, parseInt(this.value, 10) || 0); });
+  }
+  function loadSeats(row, opt) {
+    var seq = ++seatSeq;
+    var day = (opt && opt.day) || "";
+    function show(msg) { var b = $("dSeats"); if (b) b.innerHTML = "<div class='dnote'>" + esc(msg) + "</div>"; }
+    if (!day) return show("缺少榜单日，无法取席位明细。");
+    var key = day + "|" + row.code;
+    var hit = seatCache.get(key);
+    if (hit) { if (seq === seatSeq) renderSeats(hit); return; }
+    fetch("/api/lhb/seats?day=" + encodeURIComponent(day) + "&code=" + encodeURIComponent(row.code),
+      { credentials: "same-origin", cache: "no-store" })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (seq !== seatSeq) return;
+        if (!j || !j.ok) { show("席位取数失败：" + ((j && j.error) || "接口返回空")); return; }
+        seatCache.set(key, j);
+        renderSeats(j);
+      })
+      .catch(function (e) { if (seq === seatSeq) show("席位取数失败：" + (e && e.message ? e.message : e)); });
+  }
+
   var lastFocus = null;
   function open(row, opt) {
     var box = $("lhbDrawer"), mask = $("lhbMask"), body = $("dBody");
     var nm = $("dName"), cd = $("dCode");
     if (!box || !mask || !body || !nm || !cd || !row) return;
+    var o = opt || {};
     lastFocus = document.activeElement;
     nm.textContent = row.name || "";
     cd.textContent = row.code || "";
-    body.innerHTML = drawerHtml(row, opt);
+    body.innerHTML = drawerHtml(row, o);
+    loadSeats(row, o);
     mask.hidden = false;
     box.hidden = false;
     box.setAttribute("aria-hidden", "false");
@@ -214,6 +281,7 @@
   function close() {
     var box = $("lhbDrawer"), mask = $("lhbMask"), body = $("dBody");
     if (!box || !mask) return;
+    seatSeq++;   /* 让在途的席位请求回来后不再写已关闭的抽屉 */
     box.hidden = true;
     mask.hidden = true;
     box.setAttribute("aria-hidden", "true");

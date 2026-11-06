@@ -96,6 +96,13 @@ function sessionCookie() {
   if (DRAWER) {
     const d = await ev(`(function(){var tr=document.querySelector('#lhbTbl tbody tr[data-code="${DRAWER}"]'); if(!tr) return 'no-row'; tr.click(); var b=document.getElementById('lhbDrawer'); return JSON.stringify({hidden:b.hidden,aria:b.getAttribute('aria-hidden'),sections:Array.prototype.map.call(document.querySelectorAll('#dBody h3'),function(h){return h.textContent}),text:(document.getElementById('dBody').textContent||'').replace(/\\s+/g,' ').slice(0,160)});})()`);
     console.log("drawer = " + d);
+    for (let i = 0; i < 40; i++) {
+      const n = await ev("document.querySelectorAll('#dSeatBody tr').length");
+      if (n) break;
+      await sleep(250);
+    }
+    const seats = await ev(`(function(){var b=document.getElementById('dSeatBody'); if(!b) return 'no-seat-body'; return JSON.stringify({rows:document.querySelectorAll('#dSeatBody tbody tr').length, tables:document.querySelectorAll('#dSeatBody .seattbl').length, options:Array.prototype.map.call(document.querySelectorAll('#dSeatReason option'),function(o){return o.textContent}), text:(b.textContent||'').replace(/\\s+/g,' ').slice(0,260)});})()`);
+    console.log("seats = " + seats);
   }
   const errs = logs.filter(l => l.level === 'error' || (l.source === 'network' && l.level === 'error'));
   console.log("console error = " + errs.length + (errs.length ? "：" + errs.map(e => (e.text || e.url || "").slice(0, 120)).join(" ｜ ") : ""));

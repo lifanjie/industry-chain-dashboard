@@ -73,7 +73,9 @@
 
 ### P7 主题键统一
 
-读 `dsh_theme` 优先，旧键 `dsh_lhb_theme` 只做**一次性迁移读取**；写回 `dsh_theme`。
+读 `dsh_theme` 优先，旧键 `dsh_lhb_theme` 只做**一次性迁移读取**、迁移后**删除旧键**（不留两份状态）；写回 `dsh_theme`。
+实测（真浏览器 E2E，2026-11-07）：只留旧键进 /lhb ⇒ `data-theme=light`、`dsh_theme=light`、`dsh_lhb_theme=null`；
+再切一次 ⇒ `dsh_theme=dark`；随后打开 `/storage_dashboard.html` 与 `/us` 都是 `data-theme=light`（同一个键跨页生效）。
 实测 `--theme=light`：`data-theme="light"`、`bg rgb(245,247,250)`、`--up #c9302c`。
 
 ## 三、不做什么（防止把优化做成加功能）
@@ -107,3 +109,55 @@ npm run check                                # 全门（见 roadmap 本轮小节
 
 截图（本机，供对照）：`archive/dev-out/lhb-before-desktop.png` · `lhb-after-desktop.png` ·
 `lhb-after-mobile2.png` · `lhb-after-drawer.png` · `lhb-after-light.png`。
+
+## 五、补充（2026-11-07）：营业部席位明细
+
+### 数据源与口径
+
+`/api/lhb` 的逐股聚合接口只给 `net` / `orgNet`，**没有营业部**。席位是另外两份报表
+（`src/fetch/lhb_seats.js`，唯一取数实现）：
+
+| 报表 | 用途 | 关键字段 |
+|---|---|---|
+| `RPT_BILLBOARD_DAILYDETAILSBUY` | 买入 Top5 | `OPERATEDEPT_NAME` / `OPERATEDEPT_CODE` / `BUY` / `SELL` / `NET` / `EXPLANATION` / `TRADE_ID` |
+| `RPT_BILLBOARD_DAILYDETAILSSELL` | 卖出 Top5 | 同上 |
+
+**多原因不能相加**：同一只票可能因多条原因上榜（实测 002086 有 3 条 ⇒ 买/卖各 15 行）。
+不同原因下的金额会重复覆盖（连续三日 vs 单日），所以按 `TRADE_ID` 分组、由页面选一条看；
+同组同席位重复出现时**取该侧更大的那条**（不求和）。缺字段保持 `null`；空结果 `empty:true`，
+取数失败 `ok:false`，两者页面分开说。**不标「游资」**：接口没有游资标签，只显示营业部名称。
+
+### API
+
+`GET /api/lhb/seats?day=YYYY-MM-DD&code=6位`
+（`src/server/lhb_api.js` 的 `handleSeats`；server.js 只做 GET 闸门与转发）：
+
+- 坏参数 ⇒ **400**（不去打上游）；POST ⇒ **405**；两路取数都失败 ⇒ **502**；单侧失败 ⇒ 200 + `partial:true`；
+- 10 分钟内存缓存（空结果 60 秒）+ 同 key 单飞；每次打开抽屉最多 2 个上游请求；
+- 返回 `{ok,day,code,groups:[{tradeId,reason,buy:[],sell:[],buySum,sellSum}],empty,partial,errors}`。
+
+### 页面
+
+详情抽屉新增「买卖席位」：买入 Top5 / 卖出 Top5 两张表（营业部 / 金额(亿) / 净额(亿)）；
+多原因时出现「上榜原因」下拉（`#dSeatReason`），选项带每条原因的买/卖行数。
+实测 2026-11-06：
+
+- **601595 上海电影**（1 条原因）：买 5 行——开源证券西安西大街 **0.77 亿**、机构专用 **0.70 亿**、
+  国泰海通长宁江苏路 0.51 亿、华福江苏 0.23 亿、华鑫上海徐汇瑞平路 0.21 亿；
+  卖 5 行——沪股通专用 **0.37 亿**、中信北京北三环中路 0.28 亿、国泰海通总部 0.27 亿、中信上海分公司 0.18 亿、摩根大通上海银城中路 0.14 亿。
+- **002086 东方海洋**（3 条原因）：下拉 3 项（连续三日 / 日涨幅 7% / 日换手 20%），每项 5 买 + 5 卖；
+  第一组买一深股通 1.53 亿、卖一国泰海通长宁江苏路 1.52 亿。
+
+> 席位按需取、**不写进 `data/lhb/` 逐日存档**（63 只 × 2 份报表会把逐日档撑大，且席位发布后不再变）。
+
+### 判据
+
+```bash
+node test/test_lhb_seats.js                 # 16 项（解析/分组/去重/400/405/页面契约/负向）
+node test/test_lhb.js                       # 163 项
+node test/page_probe.js --page=lhb           # 桌面 ✓ · console error 0
+node test/page_probe.js --page=lhb --mobile  # 手机 ✓
+node tools/class_audit.js                    # exit 0（新 class 都有规则）
+npm run check                                # 见 roadmap 本轮补记
+```
+

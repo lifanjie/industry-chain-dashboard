@@ -86,7 +86,7 @@ const BACKEND = [
   "src/server/intraday_marks.js",
   /* ★ 2026-11-06：龙虎榜/涨停板晋级看板的取数（src/fetch/lhb_live.js，60s 缓存 + 晋级率聚合）与
    *   `/api/lhb` 路由（src/server/lhb_api.js）。页面是 public/lhb.html（FRONTEND 三件套之一）。 */
-  "src/fetch/lhb_live.js", "src/server/lhb_api.js",
+  "src/fetch/lhb_live.js", "src/fetch/lhb_seats.js", "src/server/lhb_api.js",
   /* ★ 2026-11-06：每日池落盘（shared/lhb_store 是本日快照的唯一读写；server/lhb_archive 是回填/回放 CLI）
    *   与涨停原因取数（fetch/zt_reason，同花顺）。三者都被 lhb_live / lhb_api 消费，漏登记 = 部署后 502。 */
   "src/fetch/zt_reason.js", "src/shared/lhb_store.js", "src/server/lhb_archive.js",

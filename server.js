@@ -803,7 +803,7 @@ function handleRequest(req, res) {
   if (p === "/api/health" && req.method !== "GET") { res.writeHead(405, { "Content-Type": "application/json", "Allow": "GET" }); res.end('{"error":"method not allowed"}'); return; }
   if (p === "/api/side-history" && req.method !== "GET") { res.writeHead(405, { "Content-Type": "application/json", "Allow": "GET" }); res.end('{"error":"method not allowed"}'); return; }
   if (p === "/api/ulist" && req.method !== "GET") { res.writeHead(405, { "Content-Type": "application/json", "Allow": "GET" }); res.end('{"error":"method not allowed"}'); return; }
-  if ((p === "/api/kline" || p === "/api/txmin" || p === "/api/px" || p === "/api/fflow" || p === "/api/sflow" || p === "/api/fx" || p === "/api/futures" || p === "/api/uskline" || p === "/api/alerts" || p === "/api/lhb") && req.method !== "GET") {
+  if ((p === "/api/kline" || p === "/api/txmin" || p === "/api/px" || p === "/api/fflow" || p === "/api/sflow" || p === "/api/fx" || p === "/api/futures" || p === "/api/uskline" || p === "/api/alerts" || p === "/api/lhb" || p === "/api/lhb/seats") && req.method !== "GET") {
     res.writeHead(405, { "Content-Type": "application/json", "Allow": "GET" }); res.end('{"error":"method not allowed"}'); return;
   }
   /* /api/ai/* 的只读子路径 + /api/ai/news 的 POST 在下面各自处理（news 是唯一的写入口） */
@@ -1006,7 +1006,7 @@ function handleRequest(req, res) {
     res.end(JSON.stringify(Object.assign({ ok: true }, IM.read(DATA))));
     return;
   }
-  if (p === "/api/lhb") { require("./src/server/lhb_api.js").handle(req, res); return; }   /* 龙虎榜/涨停池/炸板池 */
+  if (p === "/api/lhb" || p === "/api/lhb/seats") { const LA = require("./src/server/lhb_api.js"); return p === "/api/lhb/seats" ? LA.handleSeats(req, res) : LA.handle(req, res); }
   if (p === "/api/us") { require("./src/server/us_api.js").handle(req, res); return; }     /* 隔夜美股独立页 */
   /* ---------- /api/ai/*：给 AI 助手的只读数据与公式（实现全在 ai_api.js，单一真相源） ----------
    * 为什么单独做一层：看板的记分卡口径原先只在代码里，AI 只能看到结果；这一层把**公式**与

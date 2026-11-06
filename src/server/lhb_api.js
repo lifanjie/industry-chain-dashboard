@@ -10,6 +10,7 @@ const fs = require("fs");
 const path = require("path");
 const { DATA } = require("../../data_root.js");
 const Live = require("../fetch/lhb_live.js");
+const Seats = require("../fetch/lhb_seats.js");
 const Analysis = require("./lhb_analysis.js");
 
 /* 历史统计是收盘后由 `lhb_history --stats` 生成的**只读文件**；读不到就降级（analysis:null），不现算。
@@ -58,4 +59,23 @@ function handle(req, res) {
   });
 }
 
-module.exports = { handle: handle, send: send, statsOf: statsOf };
+/** `GET /api/lhb/seats?day=YYYY-MM-DD&code=6位` —— 按需取一只票的营业部席位（买/卖各 Top5，按上榜原因分组）。
+ *  与 /api/lhb 分开：63 只票 × 2 份报表不该在首屏一次拉完；页面只在抽屉打开时取，服务端再缓存 10 分钟。 */
+function handleSeats(req, res) {
+  const asOf = new Date().toISOString();
+  let u = null;
+  try { u = new URL(req.url, "http://localhost"); } catch (e) { u = null; }
+  const day = u ? String(u.searchParams.get("day") || "") : "";
+  const code = u ? String(u.searchParams.get("code") || "") : "";
+  if (!Seats._pure.validDay(day) || !Seats._pure.validCode(code)) {
+    return send(res, 400, { ok: false, asOf: asOf, error: "参数非法：需要 day=YYYY-MM-DD 且 code=6 位代码" });
+  }
+  Seats.fetchSeats(day, code).then(j => {
+    if (!j || !j.ok) return send(res, 502, Object.assign({ ok: false, asOf: asOf }, j || { error: "席位取数失败" }));
+    send(res, 200, Object.assign({ asOf: asOf }, j));
+  }).catch(e => {
+    send(res, 502, { ok: false, asOf: asOf, error: String(e && e.message || e) });
+  });
+}
+
+module.exports = { handle: handle, handleSeats: handleSeats, send: send, statsOf: statsOf };
