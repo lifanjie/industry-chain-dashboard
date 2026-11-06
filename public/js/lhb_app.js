@@ -16,7 +16,7 @@
   var LS = (function () { try { return window.localStorage; } catch (e) { return null; } })();
 
   var S = {
-    data: null, loading: false, q: "", onlyProm: false, onlyHigh: false, flt: "", page: 1, pageSize: 10,
+    data: null, loading: false, q: "", onlyProm: false, onlyHigh: false, flt: "", page: 1, pageSize: 10, hideCols: {},
     mode: "chain", concept: null, ldTab: "market", lead: {}, leadWhy: {}, probTable: [],
     cross: { zt: {}, zb: {}, lhb: {}, sameDay: false },
     sort: {
@@ -186,6 +186,7 @@
       { k: "promRate", t: "晋级率", fmt: function (r) { return r.promRate == null ? "—" : (r.promRate * 100).toFixed(1) + "%"; } }
     ]
   };
+  S.hideCols = window.LhbDetail ? window.LhbDetail.loadCols(COLS.lhb) : {};
 
   function sortVal(r, k) {
     if (k === "chain") return chainsOf(r.code).join(",");
@@ -229,7 +230,7 @@
     var tb = rows.length ? rows.map(function (r) {
       /* 龙虎榜行可点开详情：`data-code` 给事件绑定用，键盘 Enter/Space 同效（见 bindLhbRows） */
       var trAttr = kind === "lhb" ? " data-code='" + esc(r.code) + "' tabindex='0' title='点击查看详情'" : "";
-      return "<tr" + trAttr + ">" + cols.map(function (c) { return "<td class='c-" + c.k + "'>" + c.fmt(r) + "</td>"; }).join("") + "</tr>";
+      return "<tr" + trAttr + ">" + cols.map(function (c) { return "<td class='c-" + c.k + "' data-k='" + c.k + "'>" + c.fmt(r) + "</td>"; }).join("") + "</tr>";
     }).join("") : "<tr><td colspan='" + cols.length + "' class='empty'>" + esc(emptyText || "没有符合条件的标的") + "</td></tr>";
     tbl.querySelector("thead").innerHTML = th;
     tbl.querySelector("tbody").innerHTML = tb;
@@ -240,6 +241,7 @@
         S.page = 1; renderAll();
       });
     });
+    if (kind === "lhb" && window.LhbDetail) window.LhbDetail.applyColVis(tbl, cols, S.hideCols);
   }
   /* ---------------- 过滤 ---------------- */
   /* 龙虎榜行的行业：榜单接口不自带，同日涨停池里有就借过来（不同日不硬编） */
@@ -769,6 +771,10 @@
       var el = $(p[0]); if (el) el.addEventListener("click", function () { ldTab(p[1]); });
     });
     var br = $("btnRefresh"); if (br) br.addEventListener("click", function () { load(true); });
+    if (window.LhbDetail) window.LhbDetail.wireCols($("btnCols"), $("colPop"), COLS.lhb, S.hideCols, function () {
+      window.LhbDetail.saveCols(S.hideCols);
+      window.LhbDetail.applyColVis($("lhbTbl"), COLS.lhb, S.hideCols);
+    });
     /* 主题：键/迁移/属性都走 theme_core.js（全站唯一实现）；此处只管本页按钮图标。
      * 旧键 `dsh_lhb_theme` 的迁移与删除在 theme_core.read() 里完成（读一次就搬走）。 */
     applyTheme(Theme.read());

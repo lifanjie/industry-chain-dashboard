@@ -92,6 +92,35 @@ function sessionCookie() {
     }, null, 1);
   })()`);
   console.log(out);
+  if (args.indexOf("--colspersist") >= 0) {
+    await ev("var b=document.getElementById('btnCols'); if(b) b.click();");
+    await sleep(150);
+    await ev("var cb=document.querySelector('#colPop input[data-k=\"buy\"]'); if(cb){cb.checked=false;cb.dispatchEvent(new Event('change',{bubbles:true}));}");
+    await sleep(250);
+    const p1 = await ev(`(function(){return JSON.stringify({saved:localStorage.getItem('dsh_lhb_cols'),display:getComputedStyle(document.querySelector('#lhbTbl th[data-k="buy"]')).display});})()`);
+    console.log("persist1 = " + p1);
+    await send("Page.reload", {}, sid);
+    await sleep(2200);
+    const p2 = await ev(`(function(){var b=document.getElementById('btnCols');if(b)b.click();var cb=document.querySelector('#colPop input[data-k="buy"]');return JSON.stringify({saved:localStorage.getItem('dsh_lhb_cols'),display:getComputedStyle(document.querySelector('#lhbTbl th[data-k="buy"]')).display,checked:cb?cb.checked:null});})()`);
+    console.log("persist2 = " + p2);
+    await ev("var r=document.getElementById('colReset'); if(r)r.click();");
+  }
+  if (args.indexOf("--cols") >= 0) {
+    const c1 = await ev(`(function(){var b=document.getElementById('btnCols');return JSON.stringify({btn:!!b,hidden:b?getComputedStyle(b.parentNode).display:null,popHidden:document.getElementById('colPop').hidden});})()`);
+    console.log("cols1 = " + c1);
+    await ev("document.getElementById('btnCols').click()");
+    await sleep(200);
+    const c2 = await ev(`(function(){var p=document.getElementById('colPop');return JSON.stringify({popHidden:p.hidden,labels:Array.prototype.map.call(p.querySelectorAll('.colitem'),function(x){return x.textContent.trim()}),checked:p.querySelectorAll('input:checked').length});})()`);
+    console.log("cols2 = " + c2);
+    await ev("var cb=document.querySelector('#colPop input[data-k=\"buy\"]'); cb.checked=false; cb.dispatchEvent(new Event('change',{bubbles:true}));");
+    await sleep(250);
+    const c3 = await ev(`(function(){var th=document.querySelector('#lhbTbl th[data-k="buy"]'),td=document.querySelector('#lhbTbl td[data-k="buy"]');return JSON.stringify({th:th?getComputedStyle(th).display:null,td:td?getComputedStyle(td).display:null,cols:document.querySelectorAll('#lhbTbl thead th').length,saved:localStorage.getItem('dsh_lhb_cols')});})()`);
+    console.log("cols3 = " + c3);
+    await ev("document.getElementById('colReset').click()");
+    await sleep(250);
+    const c4 = await ev(`(function(){var th=document.querySelector('#lhbTbl th[data-k="buy"]');return JSON.stringify({th:th?getComputedStyle(th).display:null,saved:localStorage.getItem('dsh_lhb_cols')});})()`);
+    console.log("cols4 = " + c4);
+  }
   if (args.indexOf("--pager") >= 0) {
     const p1 = await ev(`(function(){var b=document.getElementById('lhbPager');return JSON.stringify({hidden:b?b.hidden:null,info:(document.getElementById('lhbPageInfo')||{}).textContent,rows:document.querySelectorAll('#lhbTbl tbody tr').length,first:(document.querySelector('#lhbTbl tbody tr td')||{}).textContent});})()`);
     console.log("pager1 = " + p1);

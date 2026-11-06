@@ -167,6 +167,25 @@ npm run check                                # 全门（见 roadmap 本轮小节
 **判据**：`node test/test_lhb_pager.js` **13 项**（`pageWindow`/`sliceRows` 在 vm 里加载真实模块 + 页面契约 + 负向：
 把 `max-height:none` 改回 70vh 必须判负）· `node test/page_probe.js --page=lhb --mobile` ✓ · `npm run check` 见下。
 
+## 七、补充（2026-11-07）：桌面列显隐（⚙ 列）
+
+桌面 10 列（代码/名称/净买/买入/卖出/榜内成交/涨跌幅/换手/机构净买/上榜原因）此前没有显隐配置。
+本轮加工具栏「⚙ 列」弹层：
+
+- **名称固定显示**（不可关）；其余 9 列各一个复选框；
+- 隐藏键存 `localStorage["dsh_lhb_cols"]`（如 `["buy","sell"]`），刷新后保持；「重置」清空回全显示；
+- 点弹层外部 / Esc 关闭；`aria-expanded` 同步；
+- 实现按 `th[data-k]` + `td[data-k]` 精确设置 `display:none`，**手机上清掉 inline**（窄屏仍由 CSS 固定 3 列，
+  「⚙ 列」按钮在 ≤700px 隐藏）；
+- 只接受当前 COLS 里真实存在的键；`name` 与未知键在读取/存盘时都被剔除（坏 localStorage 退回全显示）。
+
+实测（1440 桌面，CDP）：打开弹层 9 个复选框全勾；取消「买入(亿)」⇒ `th/td display:none`、存盘 `["buy"]`；
+**刷新后仍隐藏**、复选框未勾；点「重置」⇒ `display:table-cell`、存盘 `[]`。手机 390px 无「⚙ 列」按钮。
+
+**判据**：`node test/test_lhb_cols.js` **12 项**（`normCols/loadCols/saveCols` 在 vm + localStorage 桩 + 页面契约 + 负向）；
+`node test/page_probe.js --page=lhb --mobile` ✓；`npm run check` 见下。
+
+
 
 ### 判据
 

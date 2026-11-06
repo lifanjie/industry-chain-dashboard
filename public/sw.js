@@ -1,7 +1,8 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v159";   /* ★ 2026-11-07（v159）主题抽成 theme_core.js（五页共用一份 read/apply/toggle）；六个页面 +
+const CACHE = "dsh-shell-v160";   /* ★ 2026-11-07（v160）龙虎榜桌面列显隐（⚙ 列，9 列可关、名称固定；lhb_app.js/lhb_detail.js/lhb.html/lhb.css 在 SHELL）⇒ 升版本。
+  *   ★ 2026-11-07（v159）主题抽成 theme_core.js（五页共用一份 read/apply/toggle）；六个页面 +
   *   theme_core.js 都在 SHELL ⇒ 升版本。
   *   ★ 2026-11-07（v158）龙虎榜手机分页（10 行/页，去掉 70vh 内滚动；lhb_app.js/lhb_detail.js/lhb.css 在 SHELL）⇒ 升版本。
   *   ★ 2026-11-07（v157）龙虎榜详情加「营业部买卖席位」（按上榜原因分组，lhb_detail.js + lhb.css 在 SHELL）⇒ 升版本。

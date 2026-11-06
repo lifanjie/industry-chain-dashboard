@@ -299,6 +299,61 @@
     window.addEventListener("resize", function () { clearTimeout(t); t = setTimeout(cb, 150); });
   }
 
+  /** 列显隐配置：只接受当前表里真实存在的列键；`name` 固定显示（不给关）。
+   *  存储格式 = 隐藏键数组（默认空 = 全显示；以后加列自动可见）。 */
+  var COLS_KEY = "dsh_lhb_cols";
+  function normCols(saved, keys) {
+    var valid = {};
+    (keys || []).forEach(function (k) { valid[k] = 1; });
+    var out = {};
+    (Array.isArray(saved) ? saved : []).forEach(function (k) {
+      if (k && k !== "name" && valid[k]) out[k] = 1;
+    });
+    return out;
+  }
+  function loadCols(cols) {
+    try {
+      var keys = (cols || []).map(function (c) { return c.k; });
+      return normCols(JSON.parse(localStorage.getItem(COLS_KEY) || "[]"), keys);
+    } catch (e) { return {}; }
+  }
+  function saveCols(hide) {
+    var keys = Object.keys(hide || {}).filter(function (k) { return k !== "name"; });
+    try { localStorage.setItem(COLS_KEY, JSON.stringify(keys)); } catch (e) { /* 隐私模式 */ }
+  }
+  /** 把隐藏列设成 display:none；**手机上清掉 inline**（窄屏的列隐藏由 CSS 媒体查询负责，别被 inline 覆盖）。 */
+  function applyColVis(tbl, cols, hide, mobile) {
+    if (!tbl) return;
+    var m = mobile == null ? isMobile() : mobile;
+    (cols || []).forEach(function (c) {
+      var d = (!m && c.k !== "name" && hide && hide[c.k]) ? "none" : "";
+      Array.prototype.forEach.call(tbl.querySelectorAll("[data-k='" + c.k + "']"), function (el) { el.style.display = d; });
+    });
+  }
+  /** 工具栏「⚙ 列」弹层：复选框 + 重置；点外部/Esc 关闭。hide 对象就地改，onChange 负责存盘/重画。 */
+  function wireCols(btn, pop, cols, hide, onChange) {
+    if (!btn || !pop) return;
+    var list = (cols || []).filter(function (c) { return c.k !== "name"; });
+    pop.innerHTML = "<div class='colhead'>显示列（名称固定）<button type='button' class='btn colreset' id='colReset'>重置</button></div>" +
+      list.map(function (c) {
+        return "<label class='colitem'><input type='checkbox' data-k='" + esc(c.k) + "'" + (hide[c.k] ? "" : " checked") + "> " + esc(c.t) + "</label>";
+      }).join("");
+    function sync() { list.forEach(function (c) { var x = pop.querySelector("input[data-k='" + c.k + "']"); if (x) x.checked = !hide[c.k]; }); }
+    function close() { pop.hidden = true; btn.setAttribute("aria-expanded", "false"); }
+    function open() { pop.hidden = false; btn.setAttribute("aria-expanded", "true"); }
+    pop.addEventListener("change", function (e) {
+      var k = e.target.getAttribute("data-k");
+      if (!k) return;
+      if (e.target.checked) delete hide[k]; else hide[k] = 1;
+      if (onChange) onChange();
+    });
+    var rst = pop.querySelector("#colReset");
+    if (rst) rst.addEventListener("click", function () { list.forEach(function (c) { delete hide[c.k]; }); sync(); if (onChange) onChange(); });
+    btn.addEventListener("click", function (e) { e.stopPropagation(); if (pop.hidden) open(); else close(); });
+    document.addEventListener("click", function (e) { if (!pop.hidden && !pop.contains(e.target) && e.target !== btn) close(); });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !pop.hidden) close(); });
+  }
+
   var lastFocus = null;
   function open(row, opt) {
     var box = $("lhbDrawer"), mask = $("lhbMask"), body = $("dBody");
@@ -343,5 +398,6 @@
   window.LhbDetail = { summary: summary, kpis: kpis, seriesHead: seriesHead, seriesRows: seriesRows, fillSeries: fillSeries,
     drawerHtml: drawerHtml, bindRows: bindRows, open: open, close: close, pageWindow: pageWindow,
     isMobile: isMobile, sliceRows: sliceRows, fillPager: fillPager, onResize: onResize,
+    normCols: normCols, loadCols: loadCols, saveCols: saveCols, applyColVis: applyColVis, wireCols: wireCols,
     CHAIN: CHAIN, buildChainMap: buildChainMap, chainsOf: chainsOf };
 })();
