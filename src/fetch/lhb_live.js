@@ -20,6 +20,8 @@
 "use strict";
 const https = require("https");
 const T = require("../shared/trading_days.js");
+const store = require("../shared/lhb_store.js");
+const REASON = require("./zt_reason.js");
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36";
 const TTL = 60 * 1000;
@@ -28,6 +30,8 @@ const TTL = 60 * 1000;
 const DAYS = 6;
 
 let cache = null, cacheAt = 0, inflight = null;
+/* 涨停原因按「日期 + 代码集合」缓存 10 分钟：盘中每 60 秒重取时，代码集合没变就不重复打同花顺 */
+let reasonCache = { day: null, key: "", at: 0, res: null };
 
 function getJson(url, timeout) {
   return new Promise((res, rej) => {
@@ -282,13 +286,59 @@ function pickDay(now) {
   return { day: day, days: days, today: today, lastBar: lastBar };
 }
 
-async function doBuild() {
+/* 冻结口径：历史日永远可读档；当天要等本地 **15:05**（收盘定盘）之后才冻结。
+ *   P1 的「同日 3 次构建一致」靠它：15:05 前仍实时（盘中该变），之后不再回打上游池。 */
+function frozenDay(day, today, now) {
+  if (!day || !today) return false;
+  if (day < today) return true;
+  if (day !== today) return false;
+  const d = now || new Date();
+  return d.getHours() * 60 + d.getMinutes() >= 15 * 60 + 5;
+}
+function prevTradingDay(day) {
+  const ds = (T.dates() || []).filter(x => x < day);
+  return ds.length ? ds[ds.length - 1] : null;
+}
+/* 这一天的池能不能读档：必须已冻结、文件里 zt/zb 都有效、且不是被强制实时的那一天 */
+function snapFor(day, today, frozen, o) {
+  if (o.forceLive) return null;
+  if (day === o.day && o.forceLiveTarget) return null;
+  if (day === today ? !frozen : !(day < today)) return null;
+  const s = store.load(day);
+  if (!s) return null;
+  return (store._pure.poolOk(s.zt) && store._pure.poolOk(s.zb)) ? s : null;
+}
+
+async function doBuild(opts) {
+  const o = opts || {};
   const asOf = new Date().toISOString();
-  const { day, days } = pickDay();
-  const pairs = await Promise.all(days.map(d => Promise.all([
-    fetchPoolSafe(d, "zt"), fetchPoolSafe(d, "zb")
-  ])));
-  const pools = pairs.map((p, i) => ({ day: days[i], zt: p[0], zb: p[1] }));
+  let day, days;
+  if (o.day) {
+    day = dash(o.day);
+    if (!day) return { ok: false, asOf: asOf, error: "day 非法：" + o.day };
+    const prev = o.prevDay ? dash(o.prevDay) : prevTradingDay(day);
+    /* 回填/单日构建：只带**已归档**的前一日/前两日（不拿实时前一日凑）。
+     *   为什么：存档的 stats 要能被 `lhb_archive --verify` 用同样的档重算出来（P2）；
+     *   拿实时前一日算出来的 stats.prev 在回放时必然对不上（2026-11-06 实测 10-27 就是这条）。 */
+    const p1 = prev ? store.load(prev) : null;
+    const prevA = (p1 && store._pure.poolOk(p1.zt) && store._pure.poolOk(p1.zb)) ? prev : null;
+    const prev2 = prevA ? prevTradingDay(prevA) : null;
+    const p2 = prev2 ? store.load(prev2) : null;
+    const prev2A = (p2 && store._pure.poolOk(p2.zt) && store._pure.poolOk(p2.zb)) ? prev2 : null;
+    days = (o.days && o.days.length) ? o.days.map(dash) : [prev2A, prevA, day].filter(Boolean);
+  } else {
+    const pd = pickDay();
+    day = pd.day; days = pd.days;
+  }
+  const today = dash(ymdLocal(new Date()));
+  const frozen = frozenDay(day, today, new Date());
+  const snaps = days.map(d => snapFor(d, today, frozen, Object.assign({ day: day }, o)));
+  const pairs = await Promise.all(days.map((d, i) => snaps[i]
+    ? [snaps[i].zt, snaps[i].zb]
+    : Promise.all([fetchPoolSafe(d, "zt"), fetchPoolSafe(d, "zb")])));
+  const pools = pairs.map((p, i) => ({ day: days[i],
+    zt: Object.assign({}, p[0], { source: snaps[i] ? "archive" : "live" }),
+    zb: Object.assign({}, p[1], { source: snaps[i] ? "archive" : "live" }) }));
   const cur = pools[pools.length - 1];
   if (!cur || !cur.zt.rows.length || badPool(cur.zt)) {
     const errs = pools.map(p => p.zt.error).filter(Boolean);
@@ -296,6 +346,19 @@ async function doBuild() {
       : (errs.length ? "：" + errs[0] : (cur && cur.zt.missing ? "（上游返回空池，已重试）" : "（返回 0 行）"));
     return { ok: false, asOf: asOf, day: day, days: days, error: "涨停池取不到" + why, source: "eastmoney" };
   }
+
+  /* 涨停原因：只给数据日；存档已有全部原因就不再打同花顺（按日期+代码集合缓存 10 分钟） */
+  const snapCur = snaps[snaps.length - 1];
+  let reasonMeta = (snapCur && snapCur.reasons) || null;
+  if (!cur.zt.rows.every(r => r.reason)) {
+    const key = cur.zt.rows.map(r => r.code).sort().join(",");
+    let res = (reasonCache.day === day && reasonCache.key === key && Date.now() - reasonCache.at < 10 * 60 * 1000) ? reasonCache.res : null;
+    if (!res) { res = await REASON.fetchReasons(day); reasonCache = { day: day, key: key, at: Date.now(), res: res }; }
+    const filled = REASON.applyReasons(cur.zt.rows, res);
+    reasonMeta = { ok: !!res.ok, count: res.count || 0, withReason: res.withReason || 0,
+      matched: filled.hit, total: filled.total, error: res.error || null };
+  }
+
   const prev = pools.length > 1 ? pools[pools.length - 2]
     : { day: null, zt: { rows: [], missing: true }, zb: { rows: [], missing: true } };
   const prevOk = !badPool(prev.zt) && !badPool(prev.zb);
@@ -307,59 +370,99 @@ async function doBuild() {
   const sCur = series[series.length - 1] || null;
   const sPrev = series.length >= 2 ? series[series.length - 2] : null;
 
-  /* 龙虎榜：从 day 往回找最近一个**已发布**的交易日（最多回溯 days + 4 天） */
-  let lhb = { day: null, rows: [] }, tried = [];
-  const ds = T.dates() || [];
-  const back = ds.filter(x => x <= day).slice(-6).reverse();
-  for (const d of (back.indexOf(day) >= 0 ? back : [day].concat(back))) {
-    tried.push(d);
-    const r = await fetchLhbSafe(d);
-    if (r.rows.length) { lhb = r; break; }
+  /* 龙虎榜：存档里有**同日**榜单就直接用；否则实时（当天回溯最近已发布 / snapshot 指定日精确） */
+  let lhb = { day: null, rows: [] }, tried = [], lhbSource = "live";
+  if (snapCur && snapCur.lhb && snapCur.lhb.day === day && !o.forceLiveTarget) {
+    lhb = snapCur.lhb; lhbSource = "archive"; tried = lhb.tried || [];
+  } else {
+    const ds = T.dates() || [];
+    const back = ds.filter(x => x <= day).slice(-6).reverse();
+    const tryDays = o.exactLhb ? [day] : (back.indexOf(day) >= 0 ? back : [day].concat(back));
+    for (const d of tryDays) {
+      tried.push(d);
+      const r = await fetchLhbSafe(d);
+      if (r.rows.length) { lhb = r; break; }
+    }
   }
-  let lhbOrg = {};
-  if (lhb.day) { try { lhbOrg = await fetchOrg(lhb.day); } catch (e) { lhbOrg = {}; } }
-  const lhbRows = lhb.rows.map(r => {
-    const o = lhbOrg[r.code];
-    return Object.assign({}, r, { orgNet: o ? o.orgNet : null, orgSeats: o ? o.orgSeats : null });
-  }).sort((a, b) => Math.abs(b.net || 0) - Math.abs(a.net || 0));
+  let lhbRows = lhb.rows;
+  if (lhbSource === "live" && lhb.day) {
+    let org = {};
+    try { org = await fetchOrg(lhb.day); } catch (e) { org = {}; }
+    lhbRows = lhb.rows.map(r => {
+      const x = org[r.code];
+      return Object.assign({}, r, { orgNet: x ? x.orgNet : null, orgSeats: x ? x.orgSeats : null });
+    });
+  }
+  lhbRows = lhbRows.slice().sort((a, b) => Math.abs(b.net || 0) - Math.abs(a.net || 0));
+
+  const stats = {
+    ztCount: ztRows.length, zbCount: zbRows.length, sealRate: sealRate,
+    maxLbc: ztRows.reduce((m, r) => Math.max(m, r.lbc), 0),
+    /* prevMissing：昨日池取不到时，晋级率/新首板/断板**都是算不出来的**（不是 0） */
+    prom: { base: prevOk ? pr.base : null, hit: prevOk ? pr.hit : null, rate: prevOk ? pr.rate : null,
+      fresh: prevOk ? pr.fresh : null, broken: prevOk ? pr.broken : null,
+      byLbc: prevOk ? pr.byLbc : [], prevMissing: !prevOk },
+    prev: sPrev ? { date: sPrev.date, zt: sPrev.zt, zb: sPrev.zb, sealRate: sPrev.sealRate,
+      promN: sPrev.promN, baseN: sPrev.baseN, promRate: sPrev.promRate, missing: !!sPrev.missing } : null,
+    delta: deltaOf(sCur, sPrev)
+  };
+
+  /* —— 落盘：只在「已冻结 + 池有效」时写；store 自己保证幂等/原子/不覆盖有效旧档 —— */
+  let saveRes = null;
+  if (!o.noSave && frozen && !badPool(cur.zt) && !badPool(cur.zb)) {
+    saveRes = store.save(day, {
+      source: "eastmoney+10jqka", zt: cur.zt, zb: cur.zb,
+      /* 存**合并过机构席位**的那份（lhbRows），不是上游原始 lhb —— 否则档案里没有 orgNet/orgSeats */
+      lhb: (lhb.day === day ? Object.assign({}, lhb, { rows: lhbRows, count: lhbRows.length }) : null),
+      stats: stats, reasons: reasonMeta
+    }, { force: !!o.forceSave });
+  }
 
   return {
     ok: true, asOf: asOf, day: day, prevDay: prev.day || null, days: days,
-    zt: { count: ztRows.length, rows: ztRows, dups: cur.zt.dups || 0 },
-    zb: { count: zbRows.length, rows: zbRows, dups: cur.zb.dups || 0 },
-    stats: {
-      ztCount: ztRows.length, zbCount: zbRows.length, sealRate: sealRate,
-      maxLbc: ztRows.reduce((m, r) => Math.max(m, r.lbc), 0),
-      /* prevMissing：昨日池取不到时，晋级率/新首板/断板**都是算不出来的**（不是 0） */
-      prom: { base: prevOk ? pr.base : null, hit: prevOk ? pr.hit : null, rate: prevOk ? pr.rate : null,
-        fresh: prevOk ? pr.fresh : null, broken: prevOk ? pr.broken : null,
-        byLbc: prevOk ? pr.byLbc : [], prevMissing: !prevOk },
-      prev: sPrev ? { date: sPrev.date, zt: sPrev.zt, zb: sPrev.zb, sealRate: sPrev.sealRate,
-        promN: sPrev.promN, baseN: sPrev.baseN, promRate: sPrev.promRate, missing: !!sPrev.missing } : null,
-      delta: deltaOf(sCur, sPrev)
-    },
+    zt: { count: ztRows.length, rows: ztRows, dups: cur.zt.dups || 0, source: cur.zt.source, reasons: reasonMeta },
+    zb: { count: zbRows.length, rows: zbRows, dups: cur.zb.dups || 0, source: cur.zb.source },
+    stats: stats,
     series: series,
     lhb: { day: lhb.day, lag: !!(lhb.day && lhb.day !== day), sameDay: !!(lhb.day && lhb.day === day),
-      count: lhbRows.length, rows: lhbRows, tried: tried },
-    source: "东方财富 push2ex / datacenter（涨停池 · 炸板池 · 龙虎榜）"
+      count: lhbRows.length, rows: lhbRows, tried: tried, source: lhbSource },
+    archive: { frozen: frozen, saved: !!(saveRes && saveRes.changed), file: saveRes && saveRes.file,
+      error: saveRes && saveRes.error },
+    source: "东方财富 push2ex / datacenter + 同花顺涨停原因（涨停池 · 炸板池 · 龙虎榜）"
   };
 }
 
 function build(opts) {
+  const o = opts || {};
   const now = Date.now();
-  if (!(opts && opts.noCache) && cache && now - cacheAt < TTL) return Promise.resolve(Object.assign({ cached: true }, cache));
+  if (!o.noCache && !o.forceLive && !o.day && cache && now - cacheAt < TTL) return Promise.resolve(Object.assign({ cached: true }, cache));
+  if (o.day) return doBuild(o);
   if (inflight) return inflight;
-  inflight = doBuild().then(j => {
+  inflight = doBuild(o).then(j => {
     if (j && j.ok) { cache = j; cacheAt = Date.now(); }
     return j;
   }).finally(() => { inflight = null; });
   return inflight;
 }
 
-module.exports = { build: build, _pure: { hhmm: hhmm, num: num, normZt: normZt, normZb: normZb,
-  parsePool: parsePool, dedupeByCode: dedupeByCode, parseLhb: parseLhb, parseOrg: parseOrg, promote: promote, markPromoted: markPromoted,
-  seriesOf: seriesOf, deltaOf: deltaOf, badPool: badPool, pickDay: pickDay, boardOf: boardOf },
+/* 人工/回填入口：抓**指定日**并落盘（已冻结才写）。
+ *   · 默认：已有有效存档就直接用（只补 LHB/原因），保证 stats 与存档池同源；
+ *   · `{force:true}`：强制重抓**并允许覆盖**存档池（人工修正用，CLI `--force` 才这么传）。
+ * 与 `build()` 共用同一个 `doBuild`，不另写一套解析。 */
+function snapshot(day, opts) {
+  const force = !!(opts && opts.force);
+  return doBuild(Object.assign({}, opts, {
+    day: day, forceLiveTarget: force, forceSave: force, exactLhb: true, noCache: true
+  }));
+}
+
+module.exports = { build: build, snapshot: snapshot,
+  _pure: { hhmm: hhmm, num: num, normZt: normZt, normZb: normZb,
+    parsePool: parsePool, dedupeByCode: dedupeByCode, parseLhb: parseLhb, parseOrg: parseOrg, promote: promote, markPromoted: markPromoted,
+    seriesOf: seriesOf, deltaOf: deltaOf, badPool: badPool, pickDay: pickDay, boardOf: boardOf,
+    frozenDay: frozenDay, prevTradingDay: prevTradingDay, snapFor: snapFor, dash: dash },
 /* ★ 2026-11-06：取数函数也导出给 `src/server/chain_fill.js`（补链要的是**同一份** URL/解析，
  *   不许在第二个地方再抄一遍涨停池/龙虎榜的接口 —— 抄了就一定会漂）。 */
-  _fetch: { fetchPool: fetchPool, fetchPoolSafe: fetchPoolSafe, fetchLhb: fetchLhb, fetchLhbSafe: fetchLhbSafe, fetchOrg: fetchOrg, getJson: getJson },
+  _fetch: { fetchPool: fetchPool, fetchPoolSafe: fetchPoolSafe, fetchLhb: fetchLhb, fetchLhbSafe: fetchLhbSafe,
+    fetchOrg: fetchOrg, getJson: getJson, fetchReasons: REASON.fetchReasons, applyReasons: REASON.applyReasons },
   TTL: TTL, DAYS: DAYS };

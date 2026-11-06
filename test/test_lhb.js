@@ -18,6 +18,9 @@ const fs = require("fs"), path = require("path");
 const DIR = path.resolve(__dirname, "..");
 const LIVE = require(path.join(DIR, "src", "fetch", "lhb_live.js"));
 const API = require(path.join(DIR, "src", "server", "lhb_api.js"));
+const STORE = require(path.join(DIR, "src", "shared", "lhb_store.js"));
+const REASON = require(path.join(DIR, "src", "fetch", "zt_reason.js"));
+const ARCH = require(path.join(DIR, "src", "server", "lhb_archive.js"));
 const P = LIVE._pure;
 
 let pass = 0, fail = 0;
@@ -390,6 +393,79 @@ console.log("\n=== 10. 页面内容优化（2026-11-06）：交叉标记 / N天M
     [".tag.multi", ".tag.lhb", ".tag.zt", ".tag.zb"].every(c => css.indexOf(c) >= 0));
   chk("⑪ 页面脚注把「上游空响应会重试 / 不做跨日交叉标记」写清楚（可被用户核对）",
     html.indexOf("仍失败则标「取数失败」") >= 0 && html.indexOf("不做交叉标记") >= 0);
+}
+
+console.log("\n=== 11. 每日池落盘（预注册 P1–P5）+ 涨停原因 + 仅机构净买 ===");
+{
+  const os = require("os");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-lhb-test-"));
+  const day = "2026-11-06";
+  const zt = { count: 2, rows: [{ code: "000001", name: "A", reason: null }, { code: "000002", name: "B", reason: null }], dups: 0 };
+  const zb = { count: 1, rows: [{ code: "000003", name: "C" }], dups: 0 };
+  const lhb = { day: day, rows: [{ code: "000001", orgNet: 1e8, orgSeats: 2 }] };
+  const stats = { ztCount: 2, zbCount: 1, sealRate: 2 / 3, prom: { base: 2, hit: 1 } };
+  const rr = { ok: true, count: 2, withReason: 1, matched: 1, total: 2 };
+
+  const r1 = STORE.save(day, { zt: zt, zb: zb, lhb: lhb, stats: stats, reasons: rr }, { dir: tmp });
+  const s1 = STORE.load(day, tmp);
+  chk("① 落盘：写入后可 load；count 归一成行数；LHB 的机构字段保留",
+    r1.ok && r1.changed && s1 && s1.zt.count === 2 && s1.zt.rows.length === 2 && s1.lhb.rows[0].orgSeats === 2);
+  const r2 = STORE.save(day, { zt: zt, zb: zb, lhb: lhb, stats: stats, reasons: rr }, { dir: tmp });
+  chk("② 幂等（P5）：同内容再写不落盘，文件不重写", r2.ok && r2.skipped === true && r2.changed === false);
+  const ztReason = { count: 2, rows: [{ code: "000001", name: "A", reason: "锂电+固态" }, { code: "000002", name: "B", reason: null }], dups: 0 };
+  STORE.save(day, { zt: ztReason, zb: zb, lhb: { day: "2026-11-07", rows: [] }, stats: stats, reasons: rr }, { dir: tmp });
+  const s2 = STORE.load(day, tmp);
+  chk("③ 冻结：有效旧池不被新池覆盖；滞后 LHB 绝不入库；原因只填空",
+    s2.zt.rows.length === 2 && s2.zt.rows[0].reason === "锂电+固态" && s2.zt.rows[1].reason === null && s2.lhb.day === day,
+    JSON.stringify({ n: s2.zt.rows.length, r: s2.zt.rows[0].reason, lhb: s2.lhb.day }));
+  const s3 = STORE.save(day, { stats: { ztCount: 2, zbCount: 1, sealRate: 2 / 3, prom: { base: 2, hit: 2 } } }, { dir: tmp });
+  chk("④ stats 是派生量：池冻着，但前一日补档后统计可更新", s3.ok && STORE.load(day, tmp).stats.prom.hit === 2);
+  chk("⑤ 原子：目录里没有 .tmp 残留", fs.readdirSync(tmp).every(n => !/\.tmp$/.test(n)));
+  const ls = STORE.list(tmp);
+  chk("⑥ list 读的是**行数**（不是上游 tc）：2 只 / 龙虎榜同日", ls.length === 1 && ls[0].zt === 2 && ls[0].lhbDay === day,
+    JSON.stringify(ls[0]));
+  fs.writeFileSync(STORE.fileOf("2026-11-05", tmp), "{坏档", "utf8");
+  chk("⑦ 坏档当没有：load 返回 null（不抛、不拿半截数据）", STORE.load("2026-11-05", tmp) === null);
+
+  /* 涨停原因：解析与合并（不联网） */
+  const jr = { status_code: 0, data: { page: { total: 2 }, info: [
+    { code: "000001", name: "A", reason_type: "锂电", limit_up_type: "换手板" },
+    { code: "000002", name: "B", reason_type: "", limit_up_type: "" }
+  ] } };
+  const pr = REASON._pure.parsePage(jr);
+  chk("⑧ 原因解析：有原因/类型原样取；空原因保持 null（不编）",
+    pr.ok && pr.rows.length === 2 && pr.rows[0].reason === "锂电" && pr.rows[0].type === "换手板" && pr.rows[1].reason === null);
+  chk("⑨ 失败响应**不是**「没有原因」：status_code!=0 ⇒ ok:false",
+    REASON._pure.parsePage({ status_code: -1, status_msg: "x" }).ok === false);
+  const rows = [{ code: "000001" }, { code: "000002" }, { code: "000003" }];
+  const hit = REASON.applyReasons(rows, { map: { "000001": { reason: "锂电", type: "换手板" } } });
+  chk("⑩ 合并：命中填、未命中 null，行数不变", hit.hit === 1 && rows[0].reason === "锂电" && rows[1].reason === null && rows.length === 3);
+
+  /* 冻结口径（纯函数） */
+  chk("⑪ 冻结口径：历史日冻；当天 14:59 不冻、15:05 冻",
+    P.frozenDay("2026-11-05", "2026-11-06", new Date(2026, 10, 6, 10, 0)) === true &&
+    P.frozenDay("2026-11-06", "2026-11-06", new Date(2026, 10, 6, 14, 59)) === false &&
+    P.frozenDay("2026-11-06", "2026-11-06", new Date(2026, 10, 6, 15, 5)) === true);
+  chk("⑫ 回放对拍不是空转：stats 差一项就报，相等不报",
+    ARCH.diffStats({ a: 1 }, { a: 2 }, "stats", []).length === 1 &&
+    ARCH.diffStats({ a: 1, p: { b: 2 } }, { a: 1, p: { b: 2 } }, "stats", []).length === 0);
+  chk("⑬ 最早一天是 seed：前一交易日没归档 ⇒ 明确跳过（不当成通过也不当成失败）",
+    ARCH.verifyDay(day, tmp).seed === true);
+
+  /* 接线 / 页面契约 */
+  const liveSrc = read("src/fetch/lhb_live.js");
+  chk("⑭ 落盘接线：LIVE.snapshot + CLI + chain_late 三处都在（不是只有 CLI）",
+    typeof LIVE.snapshot === "function" && liveSrc.indexOf("store.save(") >= 0 &&
+    read("src/server/lhb_archive.js").indexOf("L.snapshot") >= 0 &&
+    read("src/server/chain_late.js").indexOf("lhb_archive") >= 0);
+  const html2 = read("public/lhb.html"), app2 = read("public/js/lhb_app.js"), css2 = read("public/css/lhb.css");
+  chk("⑮ 「仅机构净买」：按钮 + 状态 + 过滤条件（orgNet>0，null≠0）+ 备注里有机构数据数",
+    html2.indexOf('id="onlyOrg"') >= 0 && /onlyOrg/.test(app2) && /r\.orgNet > 0/.test(app2) && app2.indexOf("机构数据") >= 0);
+  chk("⑯ 涨停原因：名称下方渲染 + 搜索能命中 + 覆盖率备注（不全也不装全）",
+    /reasonHtml/.test(app2) && /r\.reason/.test(app2) && /\.rsn/.test(css2) && app2.indexOf("rsnNote") >= 0);
+  chk("⑰ 页面写清原因来源与落盘位置（用户可核对）",
+    html2.indexOf("data.10jqka.com.cn") >= 0 && html2.indexOf("data/lhb/") >= 0);
+  fs.rmSync(tmp, { recursive: true, force: true });
 }
 
 console.log("\n" + (fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 通过 " + pass + " 项（全部通过）"));

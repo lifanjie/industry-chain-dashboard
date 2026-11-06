@@ -97,7 +97,11 @@ function start(dir, log) {
     if (!due) return;                       /* 常态（没到窗口/已做过/休市）：**不打印**，否则每 5 分钟刷一行 */
     busy = true;
     lastDay = due.day;                      /* ⚠ 先占位：失败也当天不重打（重跑只会再打一遍上游） */
-    run(dir, { log: lg }).catch(e => lg("[chain-late] 异常：" + e.message)).then(() => { busy = false; });
+    run(dir, { log: lg }).then(r => {
+      /* 晚窗落盘当天池/龙虎榜/原因（21:00 后 LHB 已发布）；失败只留一行日志，不影响晚补结果 */
+      const d = new Date(), day = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+      return require("./lhb_archive.js").captureDay(day, { log: lg }).catch(e => lg("[lhb-archive] " + (e && e.message || e))).then(() => r);
+    }).catch(e => lg("[chain-late] 异常：" + e.message)).then(() => { busy = false; });
   };
   const iv = setInterval(tick, 5 * 60000);
   setTimeout(tick, 25000);                  /* 启动后补一次：21:00~21:40 之间重启服务正好补上 */

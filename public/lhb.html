@@ -64,7 +64,7 @@
   </section>
 
   <section class="panel">
-    <div class="phead"><h2>🐲 龙虎榜</h2><span class="sub" id="lhbNote"></span></div>
+    <div class="phead"><h2>🐲 龙虎榜</h2><button id="onlyOrg" class="chip sm" type="button" title="只看机构席位净买入（机构净买 > 0）的票">仅机构净买</button><span class="sub" id="lhbNote"></span></div>
     <div class="tblwrap"><table id="lhbTbl"><thead></thead><tbody></tbody></table></div>
   </section>
 
@@ -77,6 +77,7 @@
 <footer class="foot">
   <span>数据：东方财富 · 涨停池 / 炸板池 / 龙虎榜（60 秒缓存）。涨停池与炸板池为**盘中实时**；龙虎榜**收盘后 18:00 左右发布**，未发布时显示最近一个已发布交易日并点名「滞后」。上游偶发空响应会重试一次，仍失败则标「取数失败」——**不会把取不到当成 0 家涨停**。</span>
   <span>口径：晋级 = 昨日第 N 板今天走到 N+1 板（断板后重新涨停不算晋级）；封板率 = 涨停 ÷（涨停 + 炸板）；新首板 = 今日首板且昨日不在涨停池；断板 = 昨日涨停今日未晋级。</span>
+  <span>涨停原因：同花顺（`data.10jqka.com.cn`，按代码匹配；北交所/匹配不到的留空，表头显示覆盖率，**不编原因**）。涨停池/炸板池/龙虎榜在收盘后落盘 `data/lhb/YYYYMMDD.json`，已冻结的交易日只读存档（同一天不再随上游修订漂移）。</span>
   <span>交叉标记只在**龙虎榜与涨停池同一天**时出现；榜单滞后时不做交叉标记（不拿昨天的榜单去标今天的涨停）。上游对历史池成员/连板数偶有修订与去重，隔几分钟的读数可能变化（实测同一天 11-05 从 84 只修订到 79 只后又回到 84 只）—— 以页面「更新」时间为准。</span>
 </footer>
 

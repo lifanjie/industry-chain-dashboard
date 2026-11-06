@@ -14,7 +14,7 @@
   var LS = (function () { try { return window.localStorage; } catch (e) { return null; } })();
 
   var S = {
-    data: null, loading: false, q: "", onlyProm: false, onlyHigh: false,
+    data: null, loading: false, q: "", onlyProm: false, onlyHigh: false, onlyOrg: false,
     mode: "chain", concept: null,
     /* 交叉身份（涨停池 ↔ 炸板池 ↔ 龙虎榜）**只在龙虎榜与数据日同一天时**才建立：
      * 龙虎榜 18:00 才发布，盘中/盘前看到的是上一交易日的榜单 —— 拿它去标今天的涨停就是错的。
@@ -86,6 +86,13 @@
   function zbBadges(r) {
     return (S.cross.sameDay && S.cross.lhb[r.code]) ? tag("lhb", "上榜", "今日同时上龙虎榜") : "";
   }
+  /* 涨停原因（同花顺）：不新增列，压在名称下方一行；完全取不到就不写"—"，由表头备注说明覆盖率 */
+  function reasonHtml(r) {
+    if (!r.reason) return "";
+    var full = r.reason + (r.limitUpType ? " · " + r.limitUpType : "");
+    var short = r.reason.length > 26 ? r.reason.slice(0, 26) + "…" : r.reason;
+    return "<span class='rsn' title='" + esc(full) + "'>" + esc(short) + "</span>";
+  }
   /* 龙虎榜行：它今天是不是涨停 / 炸板（只有同日榜单才标） */
   function lhbBadges(r) {
     if (!S.cross.sameDay) return "";
@@ -99,7 +106,7 @@
   var COLS = {
     zt: [
       { k: "code", t: "代码", w: "name", fmt: function (r) { return "<span class='code'>" + esc(r.code) + "</span>"; } },
-      { k: "name", t: "名称", fmt: function (r) { return "<b>" + esc(r.name) + "</b>" + ztBadges(r); } },
+      { k: "name", t: "名称", fmt: function (r) { return "<b>" + esc(r.name) + "</b>" + ztBadges(r) + reasonHtml(r); } },
       { k: "ind", t: "行业", fmt: function (r) { return esc(r.ind || "—"); } },
       { k: "chain", t: "产业链", fmt: function (r) { var c = chainsOf(r.code); return c.length ? c.map(function (x) { return "<span class='tag chain'>" + esc(x) + "</span>"; }).join("") : "<span class='sub'>—</span>"; } },
       { k: "lbc", t: "板数", fmt: function (r) { return "<span class='lbc l" + (r.lbc >= 4 ? 4 : r.lbc) + "'>" + r.lbc + "板</span>"; } },
@@ -200,7 +207,7 @@
   function matchQ(r) {
     if (!S.q) return true;
     var q = S.q.toLowerCase();
-    var hay = [r.code, r.name, r.ind, chainsOf(r.code).join(" ")].join(" ").toLowerCase();
+    var hay = [r.code, r.name, r.ind, r.reason, chainsOf(r.code).join(" ")].join(" ").toLowerCase();
     return hay.indexOf(q) >= 0;
   }
   function ztRows() {
@@ -215,7 +222,12 @@
     return rows;
   }
   function zbRows() { return ((S.data && S.data.zb && S.data.zb.rows) || []).filter(matchQ); }
-  function lhbRows() { return ((S.data && S.data.lhb && S.data.lhb.rows) || []).filter(matchQ); }
+  function lhbRows() {
+    var rows = ((S.data && S.data.lhb && S.data.lhb.rows) || []).filter(matchQ);
+    /* 「仅机构净买」= 机构席位净买 > 0（orgNet==null 的票不算"净买为 0"，是**没有机构数据**） */
+    if (S.onlyOrg) rows = rows.filter(function (r) { return num(r.orgNet) != null && r.orgNet > 0; });
+    return rows;
+  }
 
   /* ---------------- 渲染：梯队 / 漏斗 / 概念 ---------------- */
   function renderLadder() {
@@ -375,17 +387,26 @@
     var lhb = sortRows(lhbRows(), S.sort.lhb);
     renderTable($("ztTbl"), "zt", zt, "没有符合条件的涨停");
     renderTable($("zbTbl"), "zb", zb, "没有符合条件的炸板");
-    renderTable($("lhbTbl"), "lhb", lhb, "没有符合条件的龙虎榜");
+    var lhbAll = (d.lhb && d.lhb.rows) || [];
+    var orgN = lhbAll.filter(function (r) { return num(r.orgNet) != null; }).length;
+    var posN = lhbAll.filter(function (r) { return num(r.orgNet) != null && r.orgNet > 0; }).length;
+    renderTable($("lhbTbl"), "lhb", lhb, S.onlyOrg
+      ? "没有机构净买的票（有机构数据 " + orgN + " 只，其中净买>0 " + posN + " 只）"
+      : "没有符合条件的龙虎榜");
     renderTable($("seriesTbl"), "series", sortRows((d.series || []), S.sort.series), "没有历史数据");
     /* 涨停池里有多少同时上榜：只在同日榜单下算（滞后的榜单不做交叉） */
     var onLhb = S.cross.sameDay ? zt.filter(function (r) { return S.cross.lhb[r.code]; }).length : null;
-    $("ztNote").textContent = "共 " + zt.length + " 只" + (onLhb == null ? "" : " · 其中 " + onLhb + " 只同时上龙虎榜") +
+    var rs = (d.zt && d.zt.reasons) || null;
+    var rsnNote = rs ? (rs.ok ? " · 原因 " + rs.matched + "/" + rs.total : " · 原因取不到") : "";
+    $("ztNote").textContent = "共 " + zt.length + " 只" + (onLhb == null ? "" : " · 其中 " + onLhb + " 只同时上龙虎榜") + rsnNote +
       (S.onlyProm ? " · 仅晋级" : "") + (S.onlyHigh ? " · 2 板以上" : "") + (S.concept ? " · 已按概念筛选" : "") + (S.q ? " · 搜索「" + S.q + "」" : "");
     $("zbNote").textContent = "共 " + zb.length + " 只 · 封板率 = 涨停 ÷（涨停 + 炸板）";
     var lb = d.lhb || {};
     $("lhbNote").innerHTML = lb.day
-      ? ("共 " + lb.count + " 只 · 榜单日 " + esc(lb.day) +
-        (lb.sameDay ? " · 与涨停池同日，可交叉参照" : " <span class='tag lag'>滞后：与数据日不同</span> · 不做交叉标记"))
+      ? ("共 " + lb.count + " 只 · 机构数据 " + orgN + "（净买 " + posN + "）" +
+        (S.onlyOrg ? " · <b>仅机构净买</b>" : "") +
+        " · 榜单日 " + esc(lb.day) +
+        (lb.sameDay ? " · 与涨停池同日" : " <span class='tag lag'>滞后：与数据日不同</span> · 不做交叉标记"))
       : "取不到（可能未到发布日）";
     if (S.concept) $("conceptNote").textContent = "已选中：" + (S.concept.mode === "ind" ? S.concept.key : (S.concept.mode === "chain" ? (CHAIN.label[S.concept.key] || S.concept.key) : "未归链")) + "（再点一次取消）";
     else $("conceptNote").textContent = "按今日涨停家数排序 · 点一行筛选";
@@ -432,6 +453,7 @@
     $("q").addEventListener("input", function (e) { S.q = e.target.value.trim(); renderAll(); });
     $("onlyProm").addEventListener("click", function () { S.onlyProm = !S.onlyProm; this.classList.toggle("on", S.onlyProm); renderAll(); });
     $("onlyHigh").addEventListener("click", function () { S.onlyHigh = !S.onlyHigh; this.classList.toggle("on", S.onlyHigh); renderAll(); });
+    $("onlyOrg").addEventListener("click", function () { S.onlyOrg = !S.onlyOrg; this.classList.toggle("on", S.onlyOrg); renderAll(); });
     $("modeChain").addEventListener("click", function () { if (S.mode === "chain") return; S.mode = "chain"; S.concept = null; $("modeChain").classList.add("on"); $("modeInd").classList.remove("on"); renderAll(); });
     $("modeInd").addEventListener("click", function () { if (S.mode === "ind") return; S.mode = "ind"; S.concept = null; $("modeInd").classList.add("on"); $("modeChain").classList.remove("on"); renderAll(); });
     $("btnRefresh").addEventListener("click", function () { load(true); });

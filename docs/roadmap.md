@@ -1259,3 +1259,34 @@ heat 下架后 `backtest_core.js` 残留 `heatPit`（meta 字段）/ `PIT`（cha
 - 匿名 `GET /lhb` = **302** `/login?next=%2Flhb`、`GET /api/lhb` = **401**
 
 **还剩**：① 上游仍会修订历史池（实测同日 11-04 `118→112`、11-05 `84→79→84`；11-06 龙虎榜 17:27 曾空、17:31 又回 63 行）—— 现在会重试并如实标「取数失败/滞后」，但**没有本地收盘快照**，同一交易日的读数仍可能变；要钉死得把每日池落盘（新数据管道，需单独预注册）。② 页面仍无「仅机构净买」筛选（35/63 有机构数据），目前靠点「机构净买」列排序替代。
+
+---
+## §六百七十二 每日池落盘（预注册 P1–P6）+ 仅机构净买 + 涨停原因（2026-11-06）
+**用户点名**（三条）：① 把每日池落盘（新数据管道，**先预注册判据**）；② 页面加「仅机构净买」筛选；③ 补充涨停原因。
+
+**预注册**：新文档 `docs/lhb_snapshot_prereg.md`（写代码**之前**定下冻结口径与 P1–P6 通过线；验收结果回填在同一份文档里）。
+
+**做了什么**：
+- **落盘**：新增 `src/shared/lhb_store.js`（唯一读写 `<数据根>/lhb/YYYYMMDD.json`；原子写 tmp+rename、有效池不覆盖、原因只填空、滞后 LHB 不入库、内容没变不写盘）+ `src/server/lhb_archive.js`（CLI：`--days=N --apply` 回填、`--verify` **不联网**回放、`--list`）。
+- **冻结口径**：`lhb_live.frozenDay()` = 历史日 / 当天本地 ≥15:05；`build()` 对已冻结日**只读存档**，15:05 后才写；`snapshot(day)` 与 `build()` 共用同一个 `doBuild`（不另写一套解析）。
+- **自动落盘**：`chain_late` 的 21:00–21:40 晚窗在跑完 events/sectors/sentiment 后调 `lhb_archive.captureDay`（那时龙虎榜已发布）；页面在 15:05 后访问也会自愈落盘。
+- **回填**：`--days=11 --force --apply`（10-23 ~ 11-06；前 10 天 + 1 个 seed 日，见判据）。
+- **仅机构净买**：`#onlyOrg` 芯片 → `lhbRows()` 过滤 `orgNet > 0`（`null` 是“没有机构数据”，不算 0）；备注显示「机构数据 35（净买 13）」。
+- **涨停原因**：新增 `src/fetch/zt_reason.js`（同花顺 `data.10jqka.com.cn`，`date` 只认 8 位、`limit` 上限 200、字段 `9001/330325`）；原因压在名称下方一行（**不加列**，手机 nth-child 不错位）、搜索能命中、表头显示覆盖率。
+
+**实测（2026-11-06 18:10 后）**：
+| 判据 | 结果 |
+|---|---|
+| P1 冻结 | 连续 3 次 `build({noCache:true})` 的 canonical sha256 **`40bc50e1e8dbe60b`** 三次全等；`zt/lhb.source` 都是 `archive`；5 日序列 `125/48/112/84/32` |
+| P2 回放 | `--verify`：**10/10 天回放一致**（10-23 为 seed，明示跳过） |
+| P3 覆盖 | **11/11 天**有档；`zt` 32~125、`lhb.day===day` 11/11；涨停原因覆盖 **96%~100%**（最低 10-28 `69/72`） |
+| P4 不伪造 | API `zt.source=archive / lhb.source=archive / reasons.ok=true matched=32/32` |
+| P5 幂等原子 | 同日 `--force` 连跑 2 次：文件 sha256 **`48fa33ce…ffc6`** 不变、`*.tmp` **0** |
+| P6 门禁 | `npm run check` exit 0；`test_lhb` **64 → 103 项**（只增不减） |
+
+**页面实读**：`node test/page_probe.js --page=lhb` / `--mobile` 均 ✓、控制台 error 0；`#ztTbl .rsn` **32 条**（首条「光伏边框+液冷铝材+机器人布局+三季报扭亏」）；点「仅机构净买」**63 → 13 行**、备注同步「仅机构净买」；手机 390px `scrollWidth 390 / overflow 0`。
+
+**判据命令**：`node src/server/lhb_archive.js --list` · `--verify` · `node test/test_lhb.js` · `node test/page_probe.js --page=lhb` · `npm run check`。
+**顺带更新**：`AGENTS.md` 的可核数字（`src` 模块 174→**177**、requires 789→**802**、工作树 14643/238→**14664/241**；加 3 个模块 + 12 份存档后由 `constraints --check` 点名，按实测改文档、**没有** `--update` 基线）。
+
+**还剩**：① 最早一天（10-23）是 seed：前一交易日未归档，`stats.prom` 不可回放（`--verify` 明确标 seed，不当通过）；② 冻结的是**第一次有效抓取**：若那次上游本身不全（实测 11-04 东财 112 / 同花顺 116 两源不一致），会冻在 112 —— 要改只能 `--force` 重抓该日并接受覆盖；③ 北交所票不在同花顺 `HS,GEM2STAR` 范围内，原因是 null（页面显示覆盖率、不编）；④ 归档目录 11 份约 0.35MB，按日增长；清理策略尚未定（目前只追加）。
