@@ -1,7 +1,9 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v154";   /* ★ 2026-11-07（v154）顶部工作台切换器（nav.css / site_nav.js）替代常驻 tabs；
+const CACHE = "dsh-shell-v155";   /* ★ 2026-11-07（v155）隔夜美股 /us 涨跌色改为 A 股惯例（涨红跌绿）+ 列头/千分位等；
+  *   us.html/us.css/us_app.js 都在 SHELL ⇒ 升版本。
+  *   ★ 2026-11-07（v154）顶部工作台切换器（nav.css / site_nav.js）替代常驻 tabs；
   *   ★ 2026-11-07（v153）龙虎榜 / 涨停板拆成两个页面（limitup.html）加入壳；
   *   ★ 2026-11-06（v151）隔夜美股独立页 /us（us.html/us.css/us_app.js）加入壳；
   *   ★ 2026-10-11（v150）**消息面分页兜底**：dashboard_app.js/mobile_app.js 即使服务端未返回 pagination 也构造 fallback —— 两文件在 SHELL ⇒ 升版本。

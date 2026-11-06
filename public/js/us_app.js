@@ -5,12 +5,16 @@
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
-  var S = { d: null, filter: "all", sort: "pct-", q: "", sparks: {}, alerts: {}, fx: null, timer: null };
+  var S = { d: null, filter: "all", sort: "pct-", q: "", sparks: {}, sparkAt: 0, alerts: {}, fx: null, timer: null };
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]; }); }
   function nf(v, d) { return (v == null || !isFinite(v)) ? "—" : Number(v).toFixed(d == null ? 2 : d); }
   function cls(v) { return v > 0 ? "up" : (v < 0 ? "down" : "flat"); }
-  function pct(v) { return (v == null || !isFinite(v)) ? "—" : (v > 0 ? "+" : "") + v.toFixed(2) + "%"; }
-  function price(v) { return (v == null || !isFinite(v)) ? "—" : (v >= 10000 ? v.toFixed(0) : v.toFixed(2)); }
+  /* 四舍五入后是 0 的值一律按 0 显示：否则 -0.001 会印成 "-0.00%"（负零），方向色也跟着装成"跌"。 */
+  function pct(v) { if (v == null || !isFinite(v)) return "—"; var x = Math.abs(v) < 0.005 ? 0 : v; return (x > 0 ? "+" : "") + x.toFixed(2) + "%"; }
+  /* 千分位 + 固定 2 位小数：指数是 5 位数（51,463），不分组时靠肉眼数位很容易读错；
+     而「≥10000 就取整」会让 4 张指数卡里 3 张整数、标普 2 位小数（同一排里两种写法）。 */
+  function price(v) { if (v == null || !isFinite(v)) return "—"; return v.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+  var WD = { Sun: "周日", Mon: "周一", Tue: "周二", Wed: "周三", Thu: "周四", Fri: "周五", Sat: "周六" };
   function api(url) {
     return fetch(url, { credentials: "same-origin", cache: "no-store" }).then(function (r) {
       return r.json().then(function (j) { if (!r.ok || j.ok === false) throw new Error(j.error || ("HTTP " + r.status)); return j; });
@@ -20,13 +24,18 @@
     if (!closes || closes.length < 2) return "";
     var xs = closes.map(function (x) { return x.c; });
     var min = Math.min.apply(null, xs), max = Math.max.apply(null, xs), w = 120, h = 28, pad = 2;
+    var yOf = function (v) { return h - pad - (max === min ? 0.5 : (v - min) / (max - min)) * (h - pad * 2); };
     var pts = xs.map(function (v, i) {
       var x = pad + i * (w - pad * 2) / (xs.length - 1);
-      var y = h - pad - (max === min ? 0.5 : (v - min) / (max - min)) * (h - pad * 2);
-      return x.toFixed(1) + "," + y.toFixed(1);
+      return x.toFixed(1) + "," + yOf(v).toFixed(1);
     }).join(" ");
-    var c = xs[xs.length - 1] >= xs[0] ? "#3fb950" : "#f85149";
-    return "<svg viewBox='0 0 " + w + " " + h + "' preserveAspectRatio='none'><polyline points='" + pts + "' fill='none' stroke='" + c + "' stroke-width='1.6'/></svg>";
+    /* 颜色只给**方向 class**，hex 留在 us.css 的 --up/--down（这里写死过一次，改色时就漏了）。 */
+    var dir = xs[xs.length - 1] > xs[0] ? "up" : (xs[xs.length - 1] < xs[0] ? "down" : "flat");
+    var y0 = yOf(xs[0]).toFixed(1);
+    return "<svg viewBox='0 0 " + w + " " + h + "' preserveAspectRatio='none' role='img' aria-label='近 5 日收盘走势'>" +
+      "<title>近 5 日收盘 · 线色 = 5 日净涨跌 · 虚线 = 首日收盘</title>" +
+      "<line class='spk-base' x1='" + pad + "' x2='" + (w - pad) + "' y1='" + y0 + "' y2='" + y0 + "'/>" +
+      "<polyline class='spk " + dir + "' points='" + pts + "' fill='none'/></svg>";
   }
   function qualityHtml(d) {
     var q = d.quality || {}, bits = [];
@@ -42,7 +51,7 @@
     var d = S.d; if (!d) return;
     $("usSession").textContent = (d.session && d.session.label) || "时段未知";
     $("usAsOf").textContent = "更新 " + (d.asOf ? new Date(d.asOf).toLocaleTimeString("zh-CN", { hour12: false }) : "—") +
-      (d.session && d.session.et ? " · 美东 " + d.session.et : "");
+      (d.session && d.session.et ? " · 美东 " + String(d.session.et).replace(/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat)/, function (m) { return WD[m]; }) : "");
     var q = qualityHtml(d), qb = $("usQuality");
     qb.innerHTML = q.html + " · " + esc(d.session && d.session.note || "");
     qb.className = "quality show" + (q.warn ? " warn" : "");
@@ -65,12 +74,15 @@
     var items = g.items || [];
     box.innerHTML = items.map(function (x) {
       var sym = String(x.c || "").replace(/^us/, "");
-      return "<div class='idx' data-code='" + esc(x.c) + "' role='button' tabindex='0'><div class='top'><span>" + esc(x.l) + "</span><span>" + esc(sym) + "</span></div>" +
+      return "<div class='idx' data-code='" + esc(x.c) + "' role='button' tabindex='0' title='" + esc(x.l + " " + price(x.price) + "（" + pct(x.pct) + "）") + "'><div class='top'><span>" + esc(x.l) + "</span><span>" + esc(sym) + "</span></div>" +
         "<div class='px'>" + price(x.price) + "</div><div class='chg " + cls(x.pct) + "'>" + pct(x.pct) + "</div>" +
         sparkSvg((S.sparks || {})[sym] || []) + "</div>";
     }).join("") || "<div class='empty'>没有指数报价</div>";
     Array.prototype.forEach.call(box.querySelectorAll(".idx"), function (el) {
-      el.addEventListener("click", function () { openDrawer(el.getAttribute("data-code")); });
+      var open = function () { openDrawer(el.getAttribute("data-code")); };
+      el.addEventListener("click", open);
+      /* 卡片是 role=button + tabindex=0：只接 click 时键盘用户聚焦后按 Enter 没反应（同页 .row 有、这里漏了）。 */
+      el.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
     });
     $("usIdxNote").textContent = (g.n || 0) + " 个指数 · " + (g.weight === "mcap" ? "市值加权" : "等权") + "均值 " + pct(g.avg);
   }
@@ -81,7 +93,8 @@
       if (!o || o.price == null) return "";
       return "<span title='" + esc(tip) + "'><b>" + esc(label) + "</b> " + nf(o.price, 4) + " <span class='" + cls(-(o.pct || 0)) + "'>" + pct(o.pct) + "</span></span>";
     };
-    box.innerHTML = one(f.cnh, "USD/CNH", "离岸人民币：正=美元升值/人民币贬值") + one(f.cny, "USD/CNY", "在岸人民币");
+    box.innerHTML = one(f.cnh, "USD/CNH", "离岸人民币：数字 = 美元兑人民币涨跌（正 = 美元升值）。颜色按人民币视角：绿 = 人民币走弱")
+      + one(f.cny, "USD/CNY", "在岸人民币：数字 = 美元兑人民币涨跌（正 = 美元升值）。颜色按人民币视角：绿 = 人民币走弱");
   }
   function sortItems(items) {
     var a = items.slice();
@@ -100,7 +113,7 @@
   function rowHtml(x, mcapSum) {
     var w = (x.mcap != null && x.mcap > 0 && mcapSum > 0) ? (x.mcap / mcapSum * 100).toFixed(1) + "%" : "—";
     return "<div class='row' data-code='" + esc(x.c) + "' role='button' tabindex='0'><span class='n' title='" + esc(x.l + " " + x.c) + "'>" + esc(x.l) + (x.tag ? "<span class='tg'>" + esc(x.tag) + "</span>" : "") + "</span>" +
-      "<span class='num " + cls(x.pct) + "'>" + pct(x.pct) + "</span><span class='num px'>" + price(x.price) + "</span><span class='num sub'>" + w + "</span></div>";
+      "<span class='num " + cls(x.pct) + "' title='涨跌幅（美股 T-1 收盘）'>" + pct(x.pct) + "</span><span class='num px' title='最新价'>" + price(x.price) + "</span><span class='num sub' title='市值权重：在所在列表（或分段）内的占比'>" + w + "</span></div>";
   }
   function groupHtml(g) {
     var items = sortItems((g.items || []).filter(passFilter));
@@ -117,8 +130,9 @@
       }).join("");
     } else body = items.map(function (x) { return rowHtml(x, mcapSum); }).join("");
     return "<article class='gcard'><div class='ghead'><h3>" + esc(g.icon) + " " + esc(g.l) + "</h3>" +
-      "<span class='avg " + cls(g.avg) + "'>" + pct(g.avg) + "</span></div>" +
+      "<span class='avg " + cls(g.avg) + "' title='组均值（市值加权；无市值退等权；suspect 已排除）'>" + pct(g.avg) + "</span></div>" +
       "<div class='meta'>" + (g.ok || 0) + "/" + (g.n || 0) + " 有报价 · " + (g.weight === "mcap" ? "市值加权" : "等权") + " · 上涨 " + (g.up || 0) + " / 下跌 " + (g.dn || 0) + (g.missing ? " · 缺 " + g.missing : "") + "</div>" +
+      "<div class='gcols'><span>名称</span><span>涨跌幅</span><span>价格</span><span title='市值权重：在所在列表（或分段）内的占比'>占比</span></div>" +
       "<div class='glist'>" + body + "</div></article>";
   }
   function renderGroups() {
@@ -174,26 +188,33 @@
     $("usDrawerBody").innerHTML = h;
     $("usDrawer").classList.add("open"); $("usDrawer").setAttribute("aria-hidden", "false");
     $("usMask").hidden = false;
+    document.documentElement.classList.add("drawerOpen");
   }
-  function closeDrawer() { $("usDrawer").classList.remove("open"); $("usDrawer").setAttribute("aria-hidden", "true"); $("usMask").hidden = true; }
+  function closeDrawer() {
+    $("usDrawer").classList.remove("open"); $("usDrawer").setAttribute("aria-hidden", "true"); $("usMask").hidden = true;
+    document.documentElement.classList.remove("drawerOpen");
+  }
   function render() { renderHeader(); renderAlerts(); renderIndices(); renderFx(); renderGroups(); }
   async function load(fresh) {
     $("usRefresh").disabled = true; $("usRefresh").textContent = "…";
     try {
       var d = await api("/api/us" + (fresh ? "?fresh=1" : ""));
       S.d = d; render();
-      loadSparks(); loadFx();
+      loadSparks(fresh); loadFx();
     } catch (e) {
       $("usQuality").className = "quality show warn";
       $("usQuality").textContent = "⚠ 美股数据加载失败：" + (e && e.message || e) + "（不显示假数据）";
       $("usGroups").innerHTML = "<div class='empty'>加载失败，请稍后刷新</div>";
     } finally { $("usRefresh").disabled = false; $("usRefresh").textContent = "↻ 刷新"; }
   }
-  async function loadSparks() {
+  async function loadSparks(force) {
+    /* 指数日线一天就变一次：60 秒轮询每次都拉一遍 kline 只是白打上游（页面常开时 1 小时 60 次）。 */
+    if (!force && S.sparkAt && Date.now() - S.sparkAt < 5 * 60000) return;
     try {
       /* 新浪指数代码带前导点：.DJI/.IXIC/.INX/.NDX（DJI/IXIC 裸码会返回空 list） */
       var j = await api("/api/uskline?symbols=.DJI,.IXIC,.INX,.NDX");
       (j.list || []).forEach(function (x) { if (x && x.closes) S.sparks[String(x.symbol).replace(/^\./, "")] = x.closes; });
+      S.sparkAt = Date.now();
       renderIndices();
     } catch (e) { /* sparkline 是增强项 */ }
   }

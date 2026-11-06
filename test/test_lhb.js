@@ -624,6 +624,29 @@ chk("⑭ /us 独立页：挂载点齐、无内联 on*、只走 /api/us",
   ["usIndices", "usGroups", "usAlerts", "usDrawer", "usQuality"].every(id => usHtml.indexOf('id="' + id + '"') >= 0) &&
   !/\son[a-z]+\s*=/i.test(usHtml) && usHtml.indexOf('src="/us_app.js"') >= 0 && usHtml.indexOf('href="/us.css"') >= 0 &&
   usApp.indexOf("/api/us") >= 0 && usApp.indexOf("uskline") >= 0 && usCss.indexOf(".groups") >= 0);
+/* ★ 2026-11-07 用户点名「隔夜美股红绿用反了（涨绿跌红）」的常驻守卫。
+ *   判据不是"看起来像红/像绿"，而是**与全站同源**：us.css 的 --up/--down 必须等于主看板
+ *   （dashboard.css）的同名变量 —— 改配色只改一处，本页不许再自成一派。
+ *   另加一条：脚本里不许写死涨跌 hex。这次的成因正是 sparkline 写死了 `#3fb950/#f85149`，
+ *   ⇒ 只改 CSS 时那条线不会跟着变（同一页面两种口径）。 */
+const cssVarOf = (src, name) => { const m = new RegExp("--" + name + "\\s*:\\s*(#[0-9a-fA-F]{3,6})").exec(src); return m ? m[1].toLowerCase() : null; };
+const dashCss = read("public/css/dashboard.css");
+const usUp = cssVarOf(usCss, "up"), usDown = cssVarOf(usCss, "down");
+const dashUp = cssVarOf(dashCss, "up"), dashDown = cssVarOf(dashCss, "down");
+chk("⑭b /us 涨跌色与主看板**同源**（涨=红 / 跌=绿，不是互换）：us.css 的 --up/--down == dashboard.css",
+  !!usUp && !!usDown && usUp === dashUp && usDown === dashDown && usUp !== usDown,
+  "us=" + usUp + "/" + usDown + " · dashboard=" + dashUp + "/" + dashDown);
+const usHardHex = usApp.match(/#(f85149|2ea043|3fb950)/ig) || [];
+chk("⑭c /us 的涨跌色只有一份来源：us_app.js 里不许出现写死的涨跌 hex（否则 sparkline 会绕过 CSS 口径）",
+  usHardHex.length === 0, "命中 " + usHardHex.length + " 处" + (usHardHex.length ? "：" + usHardHex.join(",") : ""));
+/* 负向用例：把靶子改坏，上面两条必须报负 —— 否则它们只是"登记了一遍现状"。 */
+const swappedCss = usCss.replace("--up:" + usUp, "--up:@@").replace("--down:" + usDown, "--up:" + usDown).replace("--up:@@", "--down:" + usUp);
+chk("⑭d 负向：把 us.css 的 --up/--down 换回旧写法（涨绿跌红）⇒ ⑭b 判负",
+  cssVarOf(swappedCss, "up") !== dashUp || cssVarOf(swappedCss, "down") !== dashDown,
+  "互换后 us=" + cssVarOf(swappedCss, "up") + "/" + cssVarOf(swappedCss, "down"));
+chk("⑭e 负向：把 #3fb950 写回 us_app.js ⇒ ⑭c 判负",
+  (usApp + "\nvar c='#3fb950';").match(/#(f85149|2ea043|3fb950)/ig) !== null,
+  "注入后即命中");
 const f46 = Array(46).fill(""); f46[3] = "100"; f46[4] = "90"; f46[31] = "10"; f46[32] = "11.11"; f46[45] = "123";
 const uq = UQ.parseTencent('v_usNVDA="' + f46.join("~") + '"', ["usNVDA"]).usNVDA;
 chk("⑮ 美股报价解析：价格/涨跌幅/市值；反算一致不标 suspect", uq && uq.price === 100 && uq.pct === 11.11 && uq.mcap === 123 && uq.suspect === false);
