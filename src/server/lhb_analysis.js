@@ -353,6 +353,7 @@ function attach(payload, stats) {
     version: 1, asOf: stats.asOf || null, windowDays: (stats.window && stats.window.days) || daily.length,
     stale: !!(stats.asOf && payload.day && String(stats.asOf).slice(0, 10) < payload.day),
     display: "龙头榜=展示口径（同题材≥3只涨停、含首板、取最高板）；H1 检验口径=2板以上，未通过时不作预测",
+    probTable: (stats.probEval && stats.probEval.table) || [],
     sentiment: sentiment, tomorrow: tomorrow, leaders: out, conceptLadder: concepts,
     yesterday: prom && prom.base != null ? { base: prom.base, promoted: prom.hit, broken: prom.broken,
       fresh: prom.fresh, byLbc: prom.byLbc || [], prev: (payload.stats && payload.stats.prev) || null } : null,
@@ -373,6 +374,7 @@ function attach(payload, stats) {
           buyUplift: m.desc && m.desc.buyUplift };
       })() : null,
       lhbEval: stats.lhbEval || null,
+      probTable: (stats.probEval && stats.probEval.table) || [],
       probEval: stats.probEval ? { status: stats.probEval.status, from: stats.probEval.from, to: stats.probEval.to,
         n: stats.probEval.n && stats.probEval.n.hold, brier: stats.probEval.brier, baseBrier: stats.probEval.baseBrier,
         improvement: stats.probEval.improvement, ece: stats.probEval.ece, halves: stats.probEval.halves } : null

@@ -66,6 +66,12 @@ async function captureDay(day, opts) {
       const st = H.buildStats({ apply: true });
       if (o.log) o.log("[lhb-archive] 历史池 " + out.day + "：" + (h && h.count || 0) + " 只；stats " + (st.ok ? st.stats.window.days + " 天" : "✗ " + st.error));
     } catch (e) { if (o.log) o.log("[lhb-archive] 历史池同步失败：" + (e && e.message || e)); }
+    /* H7b 前瞻复核：冻结概率表写当日预测 + 给上一份打 hit；失败不影响存档 */
+    try {
+      const PM = require("./lhb_prob_monitor.js");
+      const pm = PM.capture(out.day, { apply: true });
+      if (o.log) o.log("[lhb-archive] H7b 前瞻 " + out.day + "：" + (pm.ok ? (pm.count + " 行 / 打标 " + pm.labeled) : "✗ " + pm.error));
+    } catch (e) { if (o.log) o.log("[lhb-archive] H7b 前瞻失败：" + (e && e.message || e)); }
   }
   return out;
 }

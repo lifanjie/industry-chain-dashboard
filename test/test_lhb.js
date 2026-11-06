@@ -24,6 +24,7 @@ const ARCH = require(path.join(DIR, "src", "server", "lhb_archive.js"));
 const ANALYSIS = require(path.join(DIR, "src", "server", "lhb_analysis.js"));
 const HIST = require(path.join(DIR, "src", "server", "lhb_history.js"));
 const LHB_STUDY = require(path.join(DIR, "tools", "lhb_lhb_study.js"));
+const PROB_MON = require(path.join(DIR, "src", "server", "lhb_prob_monitor.js"));
 const P = LIVE._pure;
 
 let pass = 0, fail = 0;
@@ -585,6 +586,12 @@ console.log("\n=== 12. 打板预测（预注册 P1/P2）：龙头排序 / 基准
   chk("⑨f H7b 校准概率挂到龙头行：5|N 格 46% / n=50；probEval passed",
     atMl.analysis.leaders[0].prob && Math.abs(atMl.analysis.leaders[0].prob.p - 0.46) < 1e-9 &&
     atMl.analysis.leaders[0].prob.n === 50 && atMl.analysis.eval.probEval.status === "passed");
+  const mrows = PROB_MON.predictRows([{ code: "600001", name: "A", lbc: 5, qType: "换手板" },
+    { code: "600002", name: "B", lbc: 1, qType: "换手板" }], [{ key: ">=5|N", p: 0.46, n: 50, ci: [0.36, 0.56] }]);
+  chk("⑨g 前瞻 monitor：只记 2+ 板；一字归 Y 格；空前瞻是 collecting 不是 failed",
+    mrows.length === 1 && mrows[0].bin === ">=5|N" && mrows[0].p === 0.46 &&
+    PROB_MON.binOf({ lbc: 5, qType: "一字板" }).key === ">=5|Y" &&
+    PROB_MON.evalRows([]).status === "collecting");
   const html3 = read("public/lhb.html"), app3 = read("public/js/lhb_app.js"), css3 = read("public/css/lhb.css");
   chk("⑪ 页面：情绪/推演 + 龙头候选 + 按涨停原因 三处入口都在，且无内联 on*",
     html3.indexOf('id="moodBox"') >= 0 && html3.indexOf('id="leaderTbl"') >= 0 && html3.indexOf('id="modeReason"') >= 0 &&

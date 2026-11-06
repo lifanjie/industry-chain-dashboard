@@ -15,7 +15,7 @@
 
   var S = {
     data: null, loading: false, q: "", onlyProm: false, onlyHigh: false, onlyOrg: false,
-    mode: "chain", concept: null, ldTab: "market", lead: {},
+    mode: "chain", concept: null, ldTab: "market", lead: {}, probTable: [],
     cross: { zt: {}, zb: {}, lhb: {}, sameDay: false },
     sort: {
       zt: { k: "lbc", d: -1 }, zb: { k: "breakCnt", d: -1 }, lhb: { k: "net", d: -1 },
@@ -120,6 +120,7 @@
       { k: "price", t: "现价", fmt: function (r) { return nf(r.price); } },
       { k: "fund", t: "封单(亿)", fmt: function (r) { return "<span class='up'>" + yi(r.fund) + "</span>"; } },
       { k: "seal", t: "封单/流通", fmt: function (r) { var v = sealRatio(r); return v == null ? "—" : nf(v, 2) + "%"; } },
+      { k: "prob", t: "次日概率", fmt: function (r) { return probCell(r); } },
       { k: "amount", t: "成交(亿)", fmt: function (r) { return yi(r.amount); } },
       { k: "turnover", t: "换手", fmt: function (r) { return nf(r.turnover) + "%"; } },
       { k: "firstSeal", t: "首封", fmt: function (r) { return esc(r.firstSeal || "—"); } },
@@ -405,11 +406,18 @@
     else out.push("<span class='sub'>净卖/无</span>");
     return out.join("") + "<span class='sub r'>分" + (x.lhbScore == null ? "—" : x.lhbScore) + "</span>";
   }
+  function probForRow(r) {
+    if (!r || r.lbc == null || r.lbc < 2) return null;
+    var s = r.lbc >= 5 ? ">=5" : String(r.lbc);
+    var ow = /一字/.test(String(r.qType || r.limitUpType || "")) ? "Y" : "N";
+    return (S.probTable || []).find(function (x) { return x.key === s + "|" + ow; }) || null;
+  }
   function probCell(x) {
-    if (!x.prob) return "<span class='sub'>—</span>";
-    if (x.prob.n < 20) return "<span class='sub'>样本不足</span>";
-    return "<b class='up'>" + (x.prob.p * 100).toFixed(1) + "%</b><span class='sub r'>n=" + x.prob.n +
-      (x.prob.ci ? " · " + (x.prob.ci[0] * 100).toFixed(0) + "~" + (x.prob.ci[1] * 100).toFixed(0) + "%" : "") + "</span>";
+    var c = x.prob || probForRow(x);
+    if (!c) return "<span class='sub'>—</span>";
+    if (c.n < 20) return "<span class='sub'>样本不足</span>";
+    return "<b class='up'>" + (c.p * 100).toFixed(1) + "%</b><span class='sub r'>n=" + c.n +
+      (c.ci ? " · " + (c.ci[0] * 100).toFixed(0) + "~" + (c.ci[1] * 100).toFixed(0) + "%" : "") + "</span>";
   }
   function renderLeaders() {
     var tbl = $("leaderTbl"), a = analysis();
@@ -516,6 +524,7 @@
     if (!d || !d.ok) {
       S.cross = { zt: {}, zb: {}, lhb: {}, sameDay: false };
       S.lead = {};
+      S.probTable = [];
       renderTable($("ztTbl"), "zt", [], "没有涨停数据");
       renderTable($("zbTbl"), "zb", [], "没有炸板数据");
       renderTable($("lhbTbl"), "lhb", [], "没有龙虎榜数据");
@@ -530,6 +539,7 @@
     S.cross = crossMaps();
     S.lead = {};
     var an = analysis();
+    S.probTable = (an && an.probTable) || [];
     if (an) (an.leaders || []).forEach(function (x) { S.lead[x.code] = x; });
     renderMood(); renderLeaders();
     renderLadder(); renderProm(); renderConcept();

@@ -1363,3 +1363,14 @@ heat 下架后 `backtest_core.js` 残留 `heatPit`（meta 字段）/ `PIT`（cha
 **页面**：龙头表新增 **LHB参考** 列（机构+/榜内+/净卖/无 + 参考分 0–3）与 **次日概率** 列（H7b，2+ 板，n/CI；n<20 显示样本不足）；页头标「H6 样本不足，不参与排序」「次日概率：已验证（1290 条 · ECE 3.2pp）」；H4 卡补 90% CI。**不改变** H4 排序。
 **判据**：`node tools/lhb_lhb_study.js --eval` · `node tools/lhb_prob_study.js --eval` · `node test/test_lhb.js` **125 项** · `npm run check` **exit 0** · 页面 probe ✓（桌面/手机，控制台 0）。
 **还剩**：① H5 这条路已否定，不再调状态粒度；② H6 覆盖只有 74%、机构正样本 10 天，需**新样本**才可能重判，不能靠改分组；③ H7a 差 1.2pp ECE 未过，H7b 已用新样本通过；④ 日线 fail（H6 2.88% / H7b 4.21%）、幸存者偏差、无题材/封单，仍是所有 H4~H7 的读数边界；⑤ H7b 概率只到“2+ 板”层，不覆盖 1 板/首板。
+
+---
+## §六百七十七 H7b 前瞻复核上线 + 涨停池概率列（2026-11-06）
+**用户下一步**：用 2026-11-09 之后的新样本复核 H7b（不改分箱/α）。
+**做了什么**：
+- `docs/lhb_prob_monitor.md`：冻结 `prob_eval.json`（H7b 表），2026-11-09 起每个交易日 21:00 记当日 `streak≥2` 预测、次日打 hit；累计 **100 天/500 行**后按同一 Brier/ECE 判据复核，**不重新拟合**；不足只报 `collecting`。
+- `src/server/lhb_prob_monitor.js`：`capture`（当日预测 + 上一份打标）、`--eval`（前瞻 Brier/ECE/进度）；`lhb_archive.captureDay(...,syncHistory)` 末尾调用，失败不影响存档。
+- 首次 capture **2026-11-06 11 行**；`--eval` 报 `collecting 0/100 天`（今天没有上一交易日可打标）。
+- 页面：**涨停池**也加「次日概率」列（2+ 板，n/CI；1 板/ n<20 不显示）；龙头表同列保留。`analysis.probTable` 挂到 payload。
+**判据**：`node src/server/lhb_prob_monitor.js --eval --json`（collecting）· `node test/test_lhb.js` **126 项** · `npm run check` **exit 0** · 页面 probe ✓（控制台 0）。
+**还剩**：① 2026-11-09 起需每天 21:00 的链尾跑（`lhb_archive` 已接）持续写前瞻；② 100 天后才可判 pass/fail；③ 前瞻期间不许改 H7b 表/分箱/α；④ 1 板仍没有概率。
