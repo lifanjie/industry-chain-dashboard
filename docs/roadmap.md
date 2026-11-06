@@ -1425,3 +1425,10 @@ heat 下架后 `backtest_core.js` 残留 `heatPit`（meta 字段）/ `PIT`（cha
 **实测**：主看板 `page_probe` 行 **89**、控制台 error **0**、无横向溢出；不再有 `usStrip/usTheme/usAlert` 节点；`/us` 独立页不受影响。
 **判据**：`node test/test_lhb.js` **135 项**（⑳ 主看板无 US 模块、导航保留）· `node test/test_dashboard.js` **550 项** · `node test/test_us_data.js` · `npm run check` **exit 0** · `node tools/pack_deploy.js --check` ✓。
 **还剩**：① 手机页的「美股雷达」tab 未删（它是另一个入口，用户只点名产业链看板）；② `/api/sync` 服务端仍兼容旧的 `usalerts` 字段（不删协议，避免老客户端报错）。
+
+---
+## §六百八十二 产业链看板工具栏删除龙虎榜按钮（2026-11-07）
+**用户要求**：工具栏可以删除龙虎榜，因为顶部 tab 已经有了。
+**实施**：`storage_dashboard.html` 删除工具栏里的 `#lhbBtn`（`🐲 龙虎榜`）；顶部项目 tab 的 `/lhb` 入口保留。手机页的 `🐲 龙虎榜` chip 未动（手机页没有项目 tab，删了会断入口）。
+**判据**：`node test/test_lhb.js` **136 项**（㉑ 工具栏无 `lhbBtn`、顶部 tab 仍有 `/lhb`）· `node test/test_dashboard.js` **550 项** · `page_probe` 主看板 ✓（控制台 0、无横向溢出）· `npm run check` **exit 0**。
+**还剩**：无；这是纯入口去重，不动数据/权限。
