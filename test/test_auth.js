@@ -618,7 +618,7 @@ const freePort = () => new Promise(res => {
 
   { /* 15b 调色板同源：涨跌色曾自成一派（深色 --down 是 #3fb950），与 dashboard/mobile/lhb/us 的 #2ea043 不一致 */
     const authCssSrc = fs.readFileSync(path.join(DIR, "public", "css", "auth.css"), "utf8");
-    chk("登录页调色板与主看板同源（--up #f85149 / --down #2ea043，不许退回 #3fb950）", authCssSrc.indexOf("--up:#f85149") >= 0 && authCssSrc.indexOf("--down:#2ea043") >= 0 && authCssSrc.indexOf("--down:#3fb950") < 0, "down=" + ((authCssSrc.match(/--down:(#[0-9a-f]{6})/i) || [])[1] || "?"));
+    chk("登录页调色板与主看板同源（--up #f85149 / --down #2ea043 / --warn #d29922，不许退回 #3fb950 / #e3b341）", authCssSrc.indexOf("--up:#f85149") >= 0 && authCssSrc.indexOf("--down:#2ea043") >= 0 && authCssSrc.indexOf("--warn:#d29922") >= 0 && authCssSrc.indexOf("--down:#3fb950") < 0 && authCssSrc.indexOf("--warn:#e3b341") < 0, "down=" + ((authCssSrc.match(/--down:(#[0-9a-f]{6})/i) || [])[1] || "?") + " · warn=" + ((authCssSrc.match(/--warn:(#[0-9a-f]{6})/i) || [])[1] || "?"));
   }
 
   /* ================= 16. 可选：真实浏览器（--browser） ================= */
