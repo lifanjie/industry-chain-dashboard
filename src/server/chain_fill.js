@@ -18,6 +18,9 @@
  *      已在**任何**链里的代码一律跳过；同日重跑结果相同（有 `chain_fill.json` 的日内守卫）。
  *   ③ **写完自证**：重新 parse 一遍，逐条验「新条目在目标链、旧条目已消失、唯一数恰好 +N−M、
  *      seg 都在 segOrder、链内无重复、SEG_TIER 覆盖」——任一不过 ⇒ **不写盘**。
+ *   ④ **一天一次的口径是「收盘后跑过一次」**（状态里的 `closeDay`），不是「今天跑过」（`doneOn`）：
+ *      凌晨/盘中的修复跑（含 `--force`）**不许**把当天 15:05 那次挡掉 —— 2026-11-06 实测踩过：
+ *      凌晨 03:40 修数据时跑过一次 ⇒ `doneOn=今天` ⇒ **当天收盘跑被自己挡掉**，当天的涨停板一只都没进池。
  *
  * 落点（时间上的取舍，写在这里免得以后当 bug 查）：
  *   · 收盘链**第一步**（`close_chain.js` 的 `chainfill`）：只有排在 `character`/`bars` 之前，
@@ -218,10 +221,15 @@ async function refresh(dir, opts) {
 
   /* ① 收盘窗口：与 bars/events 同一口径（<15:05 的链触发很多，不能拿半天的涨停池补链） */
   if (!o.force && mins < 15 * 60 + 5) return Object.assign(out, { skipped: true, reason: "未到收盘时间（< 15:05）" });
-  /* ② 日内守卫：今天已经成功补过一次 ⇒ 不再打上游（涨停池/龙虎榜一天只变一次，补链一天一次） */
+  /* ② 日内守卫：**按「收盘后跑过的那一天」判**，不是按「今天跑过」判。
+   *   ⚠ 2026-11-06 实测踩到：凌晨做数据修复时用 `--force` 跑过一次 ⇒ 状态里 `doneOn=今天` ⇒
+   *   **当天 15:05 那次收盘跑被自己挡掉了**（`doneOn` 是日历日，与"这次该处理哪天的榜"无关）。
+   *   现在只认 `closeDay`：它只在**本地 ≥15:05 的成功跑**里写。凌晨/盘中的跑（含 --force 的修复）
+   *   不会把当天的收盘跑挡掉，而收盘跑过之后同一天的每 5 分钟触发仍会被挡（不打上游）。 */
   const st = readState(root);
-  if (!o.force && st && st.ok && st.doneOn === today) {
-    return Object.assign(out, { skipped: true, reason: "今日已补（" + st.doneOn + "：+ " + st.added + " / − " + st.expired + " / 刷新 " + st.touched + "）" });
+  const afterClose = mins >= 15 * 60 + 5;
+  if (!o.force && st && st.ok && st.closeDay === today) {
+    return Object.assign(out, { skipped: true, reason: "今日收盘已补（" + st.closeDay + "：+ " + st.added + " / − " + st.expired + " / 刷新 " + st.touched + "）" });
   }
 
   const pf = path.join(root, "presets.js");
@@ -312,7 +320,7 @@ async function refresh(dir, opts) {
   out.touched = out.touched.filter(r => !out.expired.some(x => x.code === r.code));
 
   if (!addN && !out.touched.length && !out.expired.length) {
-    writeState(root, { doneOn: today, day: dataDay, added: 0, expired: 0, touched: 0, ok: true, at: new Date().toISOString() });
+    writeState(root, { doneOn: today, closeDay: afterClose ? today : (st && st.closeDay) || null, day: dataDay, added: 0, expired: 0, touched: 0, ok: true, at: new Date().toISOString() });
     return Object.assign(out, { skipped: true, reason: "无事可做（候选 " + elig.length + " 只都已在链内/未映射；过期 0 条）" });
   }
   if (addN > MAX_ADD) return Object.assign(out, { ok: false, error: "本轮要补 " + addN + " 条 > 上限 " + MAX_ADD + " ⇒ 拒绝写盘（异常放量要人看）" });
@@ -340,7 +348,7 @@ async function refresh(dir, opts) {
   Object.keys(add).forEach(chain => { next = PE.appendStocks(next, chain, add[chain].map(PE.entryLine)); });
   /* 组装后与盘上**逐字节相同** ⇒ 不写盘（续期内容与原来一致时会发生；免得每天白改一次文件 + 白备份） */
   if (next === raw) {
-    writeState(root, { doneOn: today, day: dataDay, added: 0, expired: 0, touched: out.touched.length, ok: true, at: new Date().toISOString() });
+    writeState(root, { doneOn: today, closeDay: afterClose ? today : (st && st.closeDay) || null, day: dataDay, added: 0, expired: 0, touched: out.touched.length, ok: true, at: new Date().toISOString() });
     return Object.assign(out, { skipped: true, reason: "名单无变化（" + out.touched.length + " 条续期内容与盘上一致）" });
   }
 
@@ -403,7 +411,7 @@ async function refresh(dir, opts) {
   fs.writeFileSync(bk, raw, "utf8");
   fs.writeFileSync(pf, next, "utf8");
   if (docNext) fs.writeFileSync(deployPath(), docNext, "utf8");
-  writeState(root, { doneOn: today, day: dataDay, added: addN, expired: out.expired.length, touched: out.touched.length, ok: true, at: new Date().toISOString() });
+  writeState(root, { doneOn: today, closeDay: afterClose ? today : (st && st.closeDay) || null, day: dataDay, added: addN, expired: out.expired.length, touched: out.touched.length, ok: true, at: new Date().toISOString() });
   out.applied = true; out.backup = path.relative(ROOT, bk);
   Object.keys(add).forEach(k => add[k].forEach(e => out.added.push(k + " / " + e.code + " " + e.name + " · " + e.seg)));
   return out;

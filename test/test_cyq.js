@@ -652,15 +652,15 @@ chk("体积可控（cyq_data.js < 450KB —— 池 1544→1600 后按「线性�
         if (x.shape !== pp.shape || !!x.dense !== !!pp.dense) snapShapeBad.push(c + " 快照 " + x.shape + "/" + x.dense + " vs 判读 " + pp.shape + "/" + pp.dense);
       }
       if (!x) return;
-      const step = (h.hi - h.lo) / 149;
+      /* ★ 2026-11-06：step 照内核 `Math.max(0.01, …)`（窄幅票真实 step=0.01）；90% 区间用桶区间重叠判（±0.011 抵 r2 舍入）。 */
+      const step = Math.max(0.01, (h.hi - h.lo) / 149);
       /* 显示峰值桶 vs 150 桶口径的筹码峰：**合并 3 桶会改变谁是峰**（双峰票尤其明显），
        * 所以这条按分布判（中位偏离），不按单票判 —— 面板同时给出两个口径的数字，不藏差异。 */
       let mi = 0; r.forEach((v, i) => { if (v > r[mi]) mi = i; });
       if (x.pk != null) peakDev.push(Math.abs(h.lo + step * (3 * mi + 1) - x.pk) / step);
-      /* 90% 成本区间内的筹码占比（用量化后的相对高度近似）：应当在 0.6~1.0 之间 */
-      const tot = r.reduce((a, b) => a + b, 0) || 1;
-      let inBand = 0;
-      r.forEach((v, i) => { const p = h.lo + step * (3 * i + 1); if (p >= x.l90 - step && p <= x.h90 + step) inBand += v; });
+      /* 90% 成本区间内的筹码占比（量化后的相对高度近似）：应在 0.6~1.0 */
+      const tot = r.reduce((a, b) => a + b, 0) || 1; let inBand = 0;
+      r.forEach((v, i) => { const b0 = h.lo + step * (3 * i), b1 = h.lo + step * (3 * i + 3); if (b1 >= x.l90 - 0.011 && b0 <= x.h90 + 0.011) inBand += v; });
       const share = inBand / tot;
       if (x.l90 != null && x.h90 != null && !(share >= 0.6 && share <= 1.0)) bandBad++;
       /* 直方图重心 vs 平均成本：允许偏差（重心≠中位数），但不该差出 25% */

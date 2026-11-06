@@ -283,6 +283,13 @@ console.log("\n=== 7. 自动补链（`src/server/chain_fill.js`）：纯函数 +
   chk("⑦e 单次上限与「拒绝写盘」闸门都在（异常放量不许静默灌池）",
     CF.MAX_ADD > 0 && CF.MAX_ADD <= 500 && read("src/server/chain_fill.js").indexOf("> 上限") >= 0 &&
     read("src/server/chain_fill.js").indexOf("自证失败") >= 0);
+  /* ★ 2026-11-06 实测踩到的真缺陷：闸门原来按 `doneOn`（今天跑过）判 ⇒ 凌晨 `--force` 修数据跑过一次，
+   *   当天 15:05 的收盘跑就被自己挡掉了（当天涨停板一只都没进池）。现在只认 `closeDay`。 */
+  chk("⑦f 一天一次的闸门按 `closeDay`（**收盘后跑过的那天**）判，不是 `doneOn`（今天跑过）—— 凌晨/盘中的修复跑不许挡掉当天收盘跑",
+    /st\.closeDay === today/.test(read("src/server/chain_fill.js")) &&
+    /closeDay: afterClose \? today/.test(read("src/server/chain_fill.js")) &&
+    !/st\.doneOn === today/.test(read("src/server/chain_fill.js")),
+    "闸门 = closeDay");
 
   /* —— ⑧ 补链器**自己写的每一行**都必须能被 `test_presets_integrity` 的硬门禁接受 —— */
   chk("⑧ 自动补链条目 `def:false`（备选池，与 2026-11-06 的并入口径一致）+ `auto/added` 字段齐（过期与续期要用）",
