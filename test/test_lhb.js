@@ -412,6 +412,62 @@ console.log("\n=== 10. 页面内容优化（2026-11-06）：交叉标记 / N天M
     html.indexOf("仍失败则标「取数失败」") >= 0 && html.indexOf("不做交叉标记") >= 0);
 }
 
+console.log("\n=== 10b. 龙虎榜页优化（2026-11-07）：摘要 / 近5日 / 详情抽屉 ===");
+{
+  const app = read("public/js/lhb_app.js"), html = read("public/lhb.html"), css = read("public/css/lhb.css");
+  const detail = read("public/js/lhb_detail.js"), live = read("src/fetch/lhb_live.js");
+  const s1 = P.sumLhb([
+    { net: 1e8, orgNet: 3e7, buy: 2e8, sell: 1e8 }, { net: -2e8, orgNet: null },
+    { net: null, orgNet: -1e7 }, { net: 0, orgNet: 0 }
+  ]);
+  chk("① sumLhb：净买合计/买卖家数/机构净买与席位家数（缺失 net 不计入，0 仍是 0）",
+    s1.count === 4 && s1.net === -1e8 && s1.netBuy === 1 && s1.netSell === 1 &&
+    s1.orgNet === 2e7 && s1.orgCount === 3 && s1.orgBuy === 1 && s1.orgSell === 1,
+    JSON.stringify(s1));
+  const s2 = P.sumLhb([{ net: null, orgNet: null }]);
+  chk("①b 全为 null ⇒ 合计保持 null（不是 0；「没有数据」和「净买 0」必须分开）",
+    s2.net === null && s2.orgNet === null && s2.count === 1, JSON.stringify(s2));
+  const ser = P.lhbSeriesOf(["d1", "d2"], { d1: { rows: [{ net: 1e8, orgNet: 1e7 }] } });
+  chk("② lhbSeriesOf：有存档 ⇒ 合计；缺存档 ⇒ missing 且全 null（不当 0 家/0 亿）",
+    ser[0].missing === false && ser[0].count === 1 && ser[0].net === 1e8 &&
+    ser[1].missing === true && ser[1].count === null && ser[1].net === null,
+    JSON.stringify(ser));
+  chk("②b 接线：服务端返回 lhb.summary + lhbSeries（近 5 日取 days.slice(-5)）",
+    /summary: lhbSummary/.test(live) && /lhbSeries: lhbSeries/.test(live) &&
+    live.indexOf("lhbSeriesOf(days.slice(-5)") >= 0 && live.indexOf("sumLhb(lhbRows)") >= 0);
+  chk("③ 龙虎榜页 KPI 四件（净买合计/买卖家数/机构净买）与近 5 日面板、详情抽屉挂点都在",
+    ["kLhbNet", "kLhbSide", "kLhbOrg", "lhbSeriesTbl", "lhbDrawer", "lhbMask", "dClose"].every(id => html.indexOf('id="' + id + '"') >= 0) &&
+    html.indexOf('role="dialog"') >= 0 && html.indexOf("aria-modal") >= 0);
+  chk("③b 筛选：全部/净买/净卖/机构净买/机构净卖 五枚（单一互斥），且机构净买保留 id=onlyOrg（既有契约）",
+    ["fltAll", "onlyNetBuy", "onlyNetSell", "onlyOrg", "onlyOrgSell"].every(id => html.indexOf('id="' + id + '"') >= 0) &&
+    /FLT_IDS/.test(app) && /r\.orgNet > 0/.test(app) && /r\.net < 0/.test(app));
+  chk("④ 窄屏不再用 nth-child 隐藏龙虎榜列（改列类名），上榜原因/机构净买压进名称格",
+    !/#lhbTbl[^{}]*nth-child/.test(css) && css.indexOf("#lhbTbl .c-reason") >= 0 &&
+    css.indexOf("#lhbTbl .c-orgNet") >= 0 && css.indexOf("#lhbTbl .mob-rsn") >= 0 &&
+    app.indexOf("lhbNameCell") >= 0 && app.indexOf("mob-rsn") >= 0);
+  chk("⑤ 脚注没有未渲染的 Markdown 粗体标记（`**`），关键口径用 <b> 表达",
+    html.indexOf("**") < 0 && read("public/limitup.html").indexOf("**") < 0 && html.indexOf("<b>机构净买</b>") >= 0,
+    "余 " + (html.match(/\*\*/g) || []).length + " 处");
+  chk("⑥ 浅色主题与全站同键：读 dsh_theme 优先、旧键 dsh_lhb_theme 只做迁移、写回 dsh_theme",
+    app.indexOf('LS.getItem("dsh_theme")') >= 0 && app.indexOf('LS.getItem("dsh_lhb_theme")') >= 0 &&
+    app.indexOf('LS.getItem("dsh_theme")') < app.indexOf('LS.getItem("dsh_lhb_theme")') &&
+    /setItem\("dsh_theme"/.test(app));
+  chk("⑦ 详情抽屉：Esc 与遮罩都能关、关闭后焦点归还，正文含完整上榜原因与机构/涨停交叉",
+    detail.indexOf("Escape") >= 0 && detail.indexOf("lastFocus") >= 0 && detail.indexOf("mask.addEventListener") >= 0 &&
+    detail.indexOf("上榜原因") >= 0 && detail.indexOf("reasons") >= 0 && detail.indexOf("机构席位") >= 0 &&
+    detail.indexOf("同日涨停") >= 0);
+  chk("⑦b 负向：脚注含 `**` ⇒ ⑤ 判负",
+    (html.replace("不会把取不到当成 0 家", "**不会把取不到当成 0 家**")).indexOf("**") >= 0);
+  chk("⑦c 负向：把龙虎榜列隐藏改回 nth-child ⇒ ④ 判负",
+    /#lhbTbl[^{}]*nth-child/.test(css.replace("/* 龙虎榜表", "#lhbTbl th:nth-child(4){display:none} /* 龙虎榜表")));
+  chk("⑦d 负向：主题只留旧键（不读 dsh_theme）⇒ ⑥ 判负",
+    app.replace(/LS\.getItem\("dsh_theme"\)/g, 'LS.getItem("gone")').indexOf('LS.getItem("dsh_theme")') < 0);
+  chk("⑧ lhb_detail.js 四处登记：页面 / SW SHELL / STATIC_ALLOW / pack FRONTEND",
+    html.indexOf('src="/lhb_detail.js"') >= 0 && read("public/limitup.html").indexOf('src="/lhb_detail.js"') >= 0 &&
+    read("public/sw.js").indexOf('"./lhb_detail.js"') >= 0 && read("server.js").indexOf('"lhb_detail.js"') >= 0 &&
+    read("tools/pack_deploy.js").indexOf('"public/js/lhb_detail.js"') >= 0);
+}
+
 console.log("\n=== 11. 每日池落盘（预注册 P1–P5）+ 涨停原因 + 仅机构净买 ===");
 {
   const os = require("os");
@@ -554,9 +610,10 @@ console.log("\n=== 12. 打板预测（预注册 P1/P2）：龙头排序 / 基准
     { day: "2026-11-05", rows: [{ code: "A", name: "甲", streak: 3, firstSeal: "09:30", sealAmount: 1e8, floatCap: 1e10, openNum: 0, reason: "光伏", primaryTag: "光伏", isSt: false, isBse: false },
       { code: "B", name: "乙", streak: 2, firstSeal: "10:00", sealAmount: 1e8, floatCap: 1e10, openNum: 0, reason: "光伏", primaryTag: "光伏", isSt: false, isBse: false }] }
   ]);
-  chk("⑩ statsOf：晋级=昨 2 板→今 3 板；日摘要与 leaderEval 形状可被页面消费",
+  chk("⑩ statsOf：晋级=昨 2 板→今 3 板；日摘要 / H1 / H8 形状可被页面消费",
     st2.daily.length === 2 && st2.daily[1].promoted === 1 && st2.daily[1].promRate === 1 &&
-    st2.leaderEval && st2.leaderEval.status === "insufficient" && typeof st2.hitDaily === "number",
+    st2.leaderEval && st2.leaderEval.status === "insufficient" && typeof st2.hitDaily === "number" &&
+    st2.themeEval && st2.themeEval.status === "insufficient",
     JSON.stringify(st2.daily));
   /* H4（市场龙头，日线 100+ 天）是独立文件；页面/attach 要能识别 pass/fail */
   const mlStats = Object.assign({}, stats, { marketLeader: { schema: 1, from: "2025-03-03", to: "2025-10-21",
@@ -598,6 +655,52 @@ console.log("\n=== 12. 打板预测（预注册 P1/P2）：龙头排序 / 基准
     mrows.length === 1 && mrows[0].bin === ">=5|N" && mrows[0].p === 0.46 &&
     PROB_MON.binOf({ lbc: 5, qType: "一字板" }).key === ">=5|Y" &&
     PROB_MON.evalRows([]).status === "collecting");
+
+  /* ★ 2026-11-07 涨停板优化：封板类型 / 严谨题材龙头 / 落选诊断 / 历史封单比口径 */
+  chk("⑨h 封单/流通：历史行 `orderAmount` 也认（旧版只读 `sealAmount` ⇒ 246 天基准率格子全是 unknown）",
+    Math.abs(A.sealRatioOf({ firstSeal: "09:30", openNum: 0, orderAmount: 2e8, floatCap: 1e10 }) - 0.02) < 1e-12 &&
+    A.cellKey({ streak: 2, firstSeal: "09:30", openNum: 0, orderAmount: 2e8, floatCap: 1e10 }).indexOf("1-3%") >= 0,
+    A.cellKey({ streak: 2, firstSeal: "09:30", openNum: 0, orderAmount: 2e8, floatCap: 1e10 }));
+  chk("⑨i 封板类型：上游 一字/T字/换手 原样；缺失时按首封/末封/开板兜底；`oneWord` 与它同源",
+    A.sealTypeOf({ type: "一字板" }) === "一字板" && A.sealTypeOf({ type: "T字板" }) === "T字板" &&
+    A.sealTypeOf({ type: "换手板" }) === "换手板" &&
+    A.sealTypeOf({ firstSeal: "09:25", lastSeal: "09:25", openNum: 0 }) === "一字板" &&
+    A.sealTypeOf({ firstSeal: "09:25", lastSeal: "09:40", openNum: 1 }) === "T字板" &&
+    A.sealTypeOf({ firstSeal: "10:00" }) === "换手板" && A.sealTypeOf({}) === null &&
+    A.oneWord({ firstSeal: "09:25", lastSeal: "09:25", openNum: 0 }) === true &&
+    A.oneWord({ firstSeal: "09:25", lastSeal: "09:40", openNum: 1 }) === false);
+  chk("⑨j 题材去噪：名称梗 / 通用业绩·国资标签不当题材；正常标签保留",
+    A.isThemeTag("光伏") && A.isThemeTag("人形机器人") && !A.isThemeTag("“羊”字辈") &&
+    !A.isThemeTag("三季报增长") && !A.isThemeTag("河南国资") && !A.isThemeTag("未分类"));
+  const T1 = { code: "600101", name: "甲", streak: 3, firstSeal: "09:30", sealAmount: 3e8, floatCap: 1e10, tags: ["光伏", "储能"], reason: "光伏+储能" };
+  const T2 = { code: "600102", name: "乙", streak: 2, firstSeal: "10:00", sealAmount: 1e8, floatCap: 1e10, tags: ["光伏"], reason: "光伏" };
+  const T3 = { code: "600103", name: "丙", streak: 1, firstSeal: "09:25", sealAmount: 9e8, floatCap: 1e10, tags: ["光伏"], reason: "光伏" };
+  const T4 = { code: "600104", name: "丁", streak: 2, firstSeal: "09:25", sealAmount: 5e8, floatCap: 1e10, tags: ["“羊”字辈"], reason: "“羊”字辈+陶瓷" };
+  const T5 = { code: "600105", name: "戊", streak: 2, firstSeal: "09:25", sealAmount: 5e8, floatCap: 1e10, tags: ["三季报增长"], reason: "三季报增长+铜" };
+  const rk2 = A.rankStrict([T1, T2, T3, T4, T5]);
+  chk("⑨k 严谨题材龙头：宽度含首板（≥3）、龙头须 2 板以上；名称梗/通用标签不成组",
+    rk2.concepts.length === 1 && rk2.concepts[0].tag === "光伏" && rk2.concepts[0].n === 3 &&
+    rk2.concepts[0].eligible === 2 && rk2.concepts[0].leader.code === "600101" &&
+    rk2.market.code === "600101" && rk2.buyable.code === "600101",
+    JSON.stringify(rk2.concepts.map(c => c.tag + ":" + c.n + "/" + c.eligible + ":" + c.leader.code)));
+  const why2 = A.diagnoseLeader(T2, rk2);
+  chk("⑨l 落选诊断：同题材内低于龙头要说清是谁、几板；同板数市场/可买也要说清成交额比较",
+    why2.in === false && why2.why.some(x => x.indexOf("题材：「光伏」内低于 甲") >= 0) &&
+    why2.why.some(x => x.indexOf("市场") >= 0) && why2.why.some(x => x.indexOf("可买") >= 0),
+    JSON.stringify(why2.why));
+  const P2 = { ok: true, day: "2026-11-06", zt: { count: 3, rows: [
+    { code: "600201", name: "龙头甲", lbc: 5, amount: 12e8, firstSeal: "09:25", lastSeal: "09:30", breakCnt: 1, limitUpType: "T字板", fund: 2e8, floatCap: 1e10, reason: "光伏" },
+    { code: "600202", name: "闽发乙", lbc: 5, amount: 5e8, firstSeal: "09:25", lastSeal: "09:30", breakCnt: 1, limitUpType: "T字板", fund: 2e8, floatCap: 1e10, reason: "光伏" },
+    { code: "600203", name: "跟风丙", lbc: 2, amount: 3e8, firstSeal: "10:00", lastSeal: "10:00", breakCnt: 0, limitUpType: "换手板", fund: 1e8, floatCap: 1e10, reason: "光伏" }
+  ] }, stats: { prom: {}, sealRate: 1, maxLbc: 5 }, series: [], lhb: { rows: [] } };
+  const at2 = A.attach(P2, stats);
+  chk("⑨m attach：2+ 板非候选带 `leadWhy`（闽发式：同板数成交额低 + 题材内低于龙头）；封板类型回写原始行",
+    at2.analysis.leadWhy["600202"] && at2.analysis.leadWhy["600202"].in === false &&
+    at2.analysis.leadWhy["600202"].why.join("；").indexOf("成交额") >= 0 &&
+    at2.analysis.leadWhy["600202"].why.join("；").indexOf("题材") >= 0 &&
+    at2.analysis.sealTypes["T字板"] === 2 && P2.zt.rows[1].sealType === "T字板" &&
+    at2.analysis.leaders.length === 1,
+    JSON.stringify(at2.analysis.leadWhy["600202"]));
   const html3 = read("public/lhb.html"), htmlZt = read("public/limitup.html"), app3 = read("public/js/lhb_app.js"), css3 = read("public/css/lhb.css");
   chk("⑪ 龙虎榜页：只保留龙虎榜表 + 近5日情绪，且无内联 on*",
     html3.indexOf('id="lhbTbl"') >= 0 && html3.indexOf('id="seriesTbl"') >= 0 &&
@@ -614,6 +717,10 @@ console.log("\n=== 12. 打板预测（预注册 P1/P2）：龙头排序 / 基准
     read("tools/pack_deploy.js").indexOf('"public/limitup.html"') >= 0 &&
     read("public/sw.js").indexOf('"./limitup.html"') >= 0 &&
     app3.indexOf('getAttribute("data-lhb-page")') >= 0 && app3.indexOf("if (!tbl) return;") >= 0);
+  chk("⑫c 涨停板优化落地：封板类型列/结构卡/图例、未入候选诊断、严谨题材口径都在页面",
+    app3.indexOf("SEAL_DEF") >= 0 && app3.indexOf("封板结构") >= 0 && app3.indexOf("未入候选") >= 0 &&
+    app3.indexOf("leadWhy") >= 0 && app3.indexOf("题材龙头 H8") >= 0 && app3.indexOf('"封板"') >= 0 &&
+    htmlZt.indexOf("封板类型：") >= 0 && css3.indexOf(".tag.seal") >= 0);
   chk("⑬ 预注册文档存在，且写死了 120 天留出/5pp/60 条/|t|≥2",
     (() => { const d = read("docs/lhb_prediction_prereg.md"); return d.indexOf("120 天") >= 0 && d.indexOf("5pp") >= 0 && d.indexOf("60 条") >= 0 && d.indexOf("|t| ≥ 2") >= 0; })());
 }
@@ -647,6 +754,12 @@ chk("⑭d 负向：把 us.css 的 --up/--down 换回旧写法（涨绿跌红）�
 chk("⑭e 负向：把 #3fb950 写回 us_app.js ⇒ ⑭c 判负",
   (usApp + "\nvar c='#3fb950';").match(/#(f85149|2ea043|3fb950)/ig) !== null,
   "注入后即命中");
+/* ★ 2026-11-07：/us 是最后一个没有浅色主题的页面（lhb / limitup 早有 btnTheme + 浅色块）。
+ *   判据钉住三件事同时存在 —— 否则会出现"按钮在、样式没写"或"样式在、页面应用了另一个键"的假支持。 */
+chk("⑭f 浅色主题与全站同键：us.css 有 html[data-theme=light] 覆盖、us.html 有切换按钮、us_app.js 用同一个 dsh_theme",
+  /html\[data-theme="light"\]/.test(usCss) && usCss.indexOf("--bg:#f5f7fa") >= 0 &&
+  usHtml.indexOf('id="usTheme"') >= 0 && /dsh_theme/.test(usApp) && /setAttribute\("data-theme"/.test(usApp),
+  "light 块=" + /html\[data-theme="light"\]/.test(usCss) + " · 按钮=" + (usHtml.indexOf('id="usTheme"') >= 0) + " · 键=dsh_theme");
 const f46 = Array(46).fill(""); f46[3] = "100"; f46[4] = "90"; f46[31] = "10"; f46[32] = "11.11"; f46[45] = "123";
 const uq = UQ.parseTencent('v_usNVDA="' + f46.join("~") + '"', ["usNVDA"]).usNVDA;
 chk("⑮ 美股报价解析：价格/涨跌幅/市值；反算一致不标 suspect", uq && uq.price === 100 && uq.pct === 11.11 && uq.mcap === 123 && uq.suspect === false);

@@ -1481,3 +1481,14 @@ heat 下架后 `backtest_core.js` 残留 `heatPit`（meta 字段）/ `PIT`（cha
 **还剩**：① 单票卡"看着空"若真要压矮，得另立设计（折叠 meta 或单票组不显示列头），属**新设计**不是修 bug；
 ② 5 日与今日可不同向（已按上面②消歧），要求严格同向须先改线口径；③ 主题键尚未统一：lhb/limitup 用
 `dsh_lhb_theme`，dashboard/mobile/auth/us 用 `dsh_theme` ⇒ 在 lhb 上切浅色不会带到 /us（反之亦然）。
+
+---
+
+## 【龙虎榜页】功能与 UI 优化（2026-11-07）
+
+**用户点名**：给龙虎榜界面的功能和 UI 优化方案并执行。
+**先观测**（真接口 + 真浏览器 1440/390）：63 只上榜 · 净买合计 **−8.56 亿**（29 买/34 卖）· 机构 35 只（净买 13/净卖 22）· 机构净买 **−2.41 亿**；手机表 `scrollW 745 > 342`；脚注把 `**` 当正文；「近 5 日情绪」写着含龙虎榜但表里没有；主题键仍是 `dsh_lhb_theme`。
+**做了什么**：① `lhb_live.sumLhb/lhbSeriesOf`（近 5 日从 `data/lhb/` 存档读，缺日 `missing` 不当 0；实测 73/78/72/63/63）；② 4 件摘要 KPI + 5 枚互斥筛选（净卖时自动按净卖升序、缺值永远排最后）；③ 行点开详情抽屉（完整原因/机构/同日涨停/产业链，Esc/遮罩/焦点归还）；④ 手机只留「名称·净买·涨跌幅」，`342=342` 不再横滚；⑤ 两页脚注 `**`→`<b>`；⑥ 主题改读 `dsh_theme`（旧键只迁移）。
+**新文件**：`public/js/lhb_detail.js`（231 行，四处登记 + `CACHE v155→v156`）。
+**判据**：`node test/test_lhb.js` **162 项**（原 148）· `node test/page_probe.js --page=lhb` 桌面/`--mobile` 均 ✓（63 行，console error 0）· `--page=limitup` ✓ · `node test/test_dashboard.js` **550 项** ✓ · `node test/test_table_align.js` **28 项** ✓（`class_audit` exit 0）· `pack_deploy --check` ✓ · `npm run check` **exit 0**。
+**还剩**：① 营业部席位明细未做（要另接 `RPT_BILLBOARD_DAILYDETAILSBUY/SELL`，新数据源）；② 手机 70vh 有界表内滚动，未做分页/虚拟列表；③ 桌面 10 列，未做列显隐配置。详见 `docs/lhb_page_optimization.md`。

@@ -179,6 +179,32 @@ function statsOf(days) {
   }
   const leaderEval = A.evalHit(hitDaily);
 
+  /* H8（★ 2026-11-07）：严谨题材口径的**可复核留出**——题材 = 被 ≥3 只当日涨停共享的
+   *   非梗/非通用标签；龙头须 2 板以上；同一代码只在它领跑的题材里计一次，基线取这些题材
+   *   2+ 板成员的并集。判据与 H1 **同一套**（evalHit 的 120 天留出 / n≥60 / 12 窗 / 两半同正 / |t|≥2），
+   *   不因为口径变了就换判据。结果只作“是否可当预测”的依据，未过就如实标未验证。 */
+  const themeDaily = [];
+  for (let i = 0; i < order.length - 1; i++) {
+    const d = byDay[order[i]], nxt = byDay[order[i + 1]];
+    const nset = new Set((nxt.rows || []).map(r => r.code));
+    const rk = A.rankStrict(d.rows || [], { minStreak: 2, minGroup: 3 });
+    if (!rk.leaders.length) { themeDaily.push({ date: d.day, a: null, b: null, nLead: 0 }); continue; }
+    let leadHit = 0, baseHit = 0, baseN = 0, nLead = 0;
+    rk.leaders.forEach(x => {
+      const peers = {};
+      x.groups.forEach(g => (g.members || []).forEach(r => { if (r.code !== x.leader.code) peers[r.code] = r; }));
+      const bases = Object.keys(peers).map(c => peers[c]);
+      if (!bases.length) return;
+      nLead++;
+      leadHit += nset.has(x.leader.code) ? 1 : 0;
+      baseN += bases.length;
+      bases.forEach(r => { if (nset.has(r.code)) baseHit++; });
+    });
+    if (!baseN) { themeDaily.push({ date: d.day, a: null, b: null, nLead: 0 }); continue; }
+    themeDaily.push({ date: d.day, a: baseHit / baseN, b: leadHit / nLead, nLead: nLead });
+  }
+  const themeEval = A.evalHit(themeDaily);
+
   /* H2：5×5；H5：3×3 粗状态 / 只用涨停家数三分位（见 docs/lhb_state_prereg.md） */
   const market = A.marketEval(daily);
   const h5 = A.marketEval(daily, { buckets: 3 });
@@ -191,6 +217,7 @@ function statsOf(days) {
     coverage: { days: order.length, expected: order.length },
     daily: daily, baseRates: { cells: cellsOut, breadth: breadthOut, byStreak: byStreakOut },
     leaderEval: leaderEval,
+    themeEval: themeEval,
     market: { q: market.q, cells: market.cells || [], unconditional: null },
     marketEval: { status: market.status, n: market.n, mae: market.mae, baselineMae: market.baselineMae,
       improvement: market.improvement, halves: market.halves },

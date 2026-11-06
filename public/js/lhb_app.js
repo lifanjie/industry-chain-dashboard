@@ -16,8 +16,8 @@
   var LS = (function () { try { return window.localStorage; } catch (e) { return null; } })();
 
   var S = {
-    data: null, loading: false, q: "", onlyProm: false, onlyHigh: false, onlyOrg: false,
-    mode: "chain", concept: null, ldTab: "market", lead: {}, probTable: [],
+    data: null, loading: false, q: "", onlyProm: false, onlyHigh: false, flt: "",
+    mode: "chain", concept: null, ldTab: "market", lead: {}, leadWhy: {}, probTable: [],
     cross: { zt: {}, zb: {}, lhb: {}, sameDay: false },
     sort: {
       zt: { k: "lbc", d: -1 }, zb: { k: "breakCnt", d: -1 }, lhb: { k: "net", d: -1 },
@@ -41,26 +41,34 @@
   function tag(kind, text, title) {
     return "<span class='tag " + kind + "'" + (title ? " title='" + esc(title) + "'" : "") + ">" + esc(text) + "</span>";
   }
+  /* 封板类型：优先用服务端算好的 `sealType`（同花顺 `limit_up_type` + 首封/末封/开板兜底，
+   * 唯一实现是 `lhb_analysis.sealTypeOf`）；页面只做兜底显示，不重造口径。 */
+  var SEAL_DEF = {
+    "一字板": "一字板：09:25 集合竞价即封死，全天未开板（首封=末封=09:25、炸板 0）",
+    "T字板": "T字板：09:25 竞价即封，盘中开板后重新封回（首封 09:25、末封更晚或炸板≥1）",
+    "换手板": "换手板：非竞价封死，盘中换手后封板（含尾盘封）"
+  };
+  function sealType(r) {
+    if (!r) return null;
+    if (r.sealType) return r.sealType;
+    var raw = String(r.limitUpType || r.qType || r.type || "");
+    if (/一字/.test(raw)) return "一字板";
+    if (/T字/i.test(raw)) return "T字板";
+    if (/换手/.test(raw)) return "换手板";
+    var first = r.firstSeal, last = r.lastSeal;
+    var open = r.breakCnt != null ? r.breakCnt : r.openNum;
+    if (first === "09:25" && last === "09:25" && !open) return "一字板";
+    if (first === "09:25" && ((last && last !== "09:25") || (open || 0) >= 1)) return "T字板";
+    return first ? "换手板" : null;
+  }
+  function whyOf(code) { return S.leadWhy[code] || null; }
   function timeNow() { var d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") + ":" + String(d.getSeconds()).padStart(2, "0"); }
   function dashDay(s) { var t = String(s || "").replace(/\D/g, ""); return t.length >= 8 ? t.slice(0, 4) + "-" + t.slice(4, 6) + "-" + t.slice(6, 8) : (s || "—"); }
 
-  /* ---------------- 产业链映射（来自 /presets.js，失败则空） ---------------- */
-  var CHAIN = { of: {}, label: {} };   /* code -> [key] · key -> label */
-  function buildChainMap() {
-    try {
-      if (typeof PRESETS === "undefined" || !PRESETS) return;
-      Object.keys(PRESETS).forEach(function (k) {
-        CHAIN.label[k] = String(PRESETS[k].label || k).replace(/^[^\u4e00-\u9fa5A-Za-z0-9]+/, "");
-        (PRESETS[k].stocks || []).forEach(function (s) { (CHAIN.of[s.code] = CHAIN.of[s.code] || []).push(k); });
-      });
-    } catch (e) { /* 没有池子也不影响本页其余部分 */ }
-  }
-  function chainsOf(code) {
-    var ks = CHAIN.of[code] || [];
-    var out = [];
-    for (var i = 0; i < ks.length && out.length < 2; i++) out.push(CHAIN.label[ks[i]] || ks[i]);
-    return out;
-  }
+  /* ---------------- 产业链映射：由 lhb_detail.js 建一份，本页只读 ----------------
+   * （两页共用同一个 map；本文件不再自己扫 PRESETS，避免 /lhb 与 /limitup 各算一份） */
+  var CHAIN = (window.LhbDetail && window.LhbDetail.CHAIN) || { of: {}, label: {} };
+  function chainsOf(code) { return window.LhbDetail ? window.LhbDetail.chainsOf(code) : []; }
 
   /* ---------------- 交叉身份（同一只票在两张榜上） ---------------- */
   function crossMaps() {
@@ -72,7 +80,7 @@
     if (out.sameDay) ((d.lhb.rows) || []).forEach(function (r) { out.lhb[r.code] = r; });
     return out;
   }
-  /* 涨停池行：N天M板（上游 `zttj.days/ct`，不是前端自己数的）+ 今日同时上榜 */
+  /* 涨停池行：N天M板（上游 `zttj.days/ct`，不是前端自己数的）+ 今日同时上榜 + 封板类型 + 未入候选原因 */
   function ztBadges(r) {
     var out = "", z = r.ztStat;
     if (z && z.days > z.ct && z.ct >= 2) {
@@ -81,8 +89,12 @@
     }
     if (S.cross.sameDay && S.cross.lhb[r.code]) out += tag("lhb", "上榜", "今日同时上龙虎榜");
     var L = leadOf(r.code);
-    if (L) out += tag("lead", "👑", "龙头候选：" + (L.roles || []).join("/") + (L.concept ? " · " + L.concept : ""));
-    if (/一字/.test(String(r.qType || r.limitUpType || ""))) out += tag("risk", "一字", "一字板：次日通常买不到");
+    if (L) out += tag("lead", "👑", "龙头候选：" + (L.roles || []).join("/") +
+      ((L.concepts && L.concepts.length) ? " · " + L.concepts.join("/") : (L.concept ? " · " + L.concept : "")));
+    var st = sealType(r);
+    if (st) out += tag(st === "一字板" ? "risk" : (st === "T字板" ? "multi" : "seal"), st, SEAL_DEF[st]);
+    var W = whyOf(r.code);
+    if (W && !W.in && (r.lbc || 0) >= 2) out += tag("risk", "未入候选", (W.why || []).join("；"));
     return out;
   }
   function zbBadges(r) {
@@ -91,7 +103,7 @@
   /* 涨停原因（同花顺）：不新增列，压在名称下方一行；完全取不到就不写"—"，由表头备注说明覆盖率 */
   function reasonHtml(r) {
     if (!r.reason) return "";
-    var full = r.reason + (r.limitUpType ? " · " + r.limitUpType : "");
+    var full = r.reason;
     var short = r.reason.length > 26 ? r.reason.slice(0, 26) + "…" : r.reason;
     return "<span class='rsn' title='" + esc(full) + "'>" + esc(short) + "</span>";
   }
@@ -147,7 +159,7 @@
     ],
     lhb: [
       { k: "code", t: "代码", fmt: function (r) { return "<span class='code'>" + esc(r.code) + "</span>"; } },
-      { k: "name", t: "名称", fmt: function (r) { return "<b>" + esc(r.name) + "</b>" + lhbBadges(r); } },
+      { k: "name", t: "名称", fmt: function (r) { return lhbNameCell(r); } },
       { k: "net", t: "净买(亿)", fmt: function (r) {
         var v = netRatio(r);
         return "<b class='" + cls(r.net) + "'>" + yi(r.net) + "</b>" +
@@ -177,30 +189,47 @@
 
   function sortVal(r, k) {
     if (k === "chain") return chainsOf(r.code).join(",");
-    if (k === "seal") { var v = sealRatio(r); return v == null ? -Infinity : v; }
-    if (k === "toLimit") { var t = toLimit(r); return t == null ? -Infinity : t; }
+    if (k === "seal") return sealRatio(r);
+    if (k === "toLimit") return toLimit(r);
     if (k === "reasons") return (r.reasons || []).join("；");
     var v = r[k];
     if (typeof v === "boolean") return v ? 1 : 0;
-    return v == null ? -Infinity : v;
+    return v == null ? null : v;
   }
+  /* ⚠ 缺失值一律排最后（无论升/降序）：否则「机构净卖」按升序排时，`orgNet=null` 的票会顶到最前面
+   *   ——那读起来像"机构净卖最多"，其实是"没有机构数据"。 */
   function sortRows(rows, st) {
     var k = st.k, d = st.d;
     return rows.slice().sort(function (a, b) {
       var x = sortVal(a, k), y = sortVal(b, k);
+      if (x == null && y == null) return 0;
+      if (x == null) return 1;
+      if (y == null) return -1;
       if (typeof x === "string" || typeof y === "string") return d * String(x).localeCompare(String(y), "zh-CN");
       return d * (x === y ? 0 : (x < y ? -1 : 1));
     });
+  }
+  /* 龙虎榜名称格：桌面保持一行；手机上把代码 / 上榜原因 / 机构净买压进名称下方（列在窄屏被隐藏），
+   * 这样 390px 宽只需要「名称 · 净买 · 涨跌幅」三列即可读完，不用横向拖。 */
+  function lhbNameCell(r) {
+    var rs = (r.reasons || []).join("；");
+    var short = rs.length > 30 ? rs.slice(0, 30) + "…" : rs;
+    var org = num(r.orgNet) == null ? "" : "<span class='mob-org " + cls(r.orgNet) + "'>机构 " + (r.orgNet > 0 ? "+" : "") + yi(r.orgNet) + "亿</span>";
+    return "<b>" + esc(r.name) + "</b>" + lhbBadges(r) +
+      "<span class='mob-sub'>" + esc(r.code) + "</span>" +
+      (short ? "<span class='mob-rsn' title='" + esc(rs) + "'>" + esc(short) + "</span>" : "") + org;
   }
   function renderTable(tbl, kind, rows, emptyText) {
     if (!tbl) return;
     var cols = COLS[kind], st = S.sort[kind];
     var th = "<tr>" + cols.map(function (c) {
       var ar = c.k === st.k ? (st.d < 0 ? "▼" : "▲") : "";
-      return "<th data-k='" + c.k + "' title='点击按 " + esc(c.t) + " 排序'>" + esc(c.t) + "<span class='ar'>" + ar + "</span></th>";
+      return "<th class='c-" + c.k + "' data-k='" + c.k + "' title='点击按 " + esc(c.t) + " 排序'>" + esc(c.t) + "<span class='ar'>" + ar + "</span></th>";
     }).join("") + "</tr>";
     var tb = rows.length ? rows.map(function (r) {
-      return "<tr>" + cols.map(function (c) { return "<td>" + c.fmt(r) + "</td>"; }).join("") + "</tr>";
+      /* 龙虎榜行可点开详情：`data-code` 给事件绑定用，键盘 Enter/Space 同效（见 bindLhbRows） */
+      var trAttr = kind === "lhb" ? " data-code='" + esc(r.code) + "' tabindex='0' title='点击查看详情'" : "";
+      return "<tr" + trAttr + ">" + cols.map(function (c) { return "<td class='c-" + c.k + "'>" + c.fmt(r) + "</td>"; }).join("") + "</tr>";
     }).join("") : "<tr><td colspan='" + cols.length + "' class='empty'>" + esc(emptyText || "没有符合条件的标的") + "</td></tr>";
     tbl.querySelector("thead").innerHTML = th;
     tbl.querySelector("tbody").innerHTML = tb;
@@ -212,13 +241,29 @@
       });
     });
   }
-
   /* ---------------- 过滤 ---------------- */
+  /* 龙虎榜行的行业：榜单接口不自带，同日涨停池里有就借过来（不同日不硬编） */
+  function indOf(r) {
+    var z = S.cross && S.cross.zt && S.cross.zt[r.code];
+    return (r && r.ind) || (z && z.ind) || "";
+  }
   function matchQ(r) {
     if (!S.q) return true;
     var q = S.q.toLowerCase();
-    var hay = [r.code, r.name, r.ind, r.reason, chainsOf(r.code).join(" ")].join(" ").toLowerCase();
+    var hay = [r.code, r.name, indOf(r), r.reason, (r.reasons || []).join(" "), chainsOf(r.code).join(" ")].join(" ").toLowerCase();
     return hay.indexOf(q) >= 0;
+  }
+  var FLT = { "": "全部", netBuy: "净买", netSell: "净卖", orgBuy: "机构净买", orgSell: "机构净卖" };
+  function lhbRows() {
+    var rows = ((S.data && S.data.lhb && S.data.lhb.rows) || []).filter(matchQ);
+    /* 单一筛选（互斥）：
+     * 「净买/净卖」看 **net**（含游资/其他席位）；「机构净买/净卖」看 **orgNet**（唯一机构口径）。
+     * `orgNet == null` 是**没有机构数据**，不是"净买为 0" ⇒ 两个机构筛都不收它。 */
+    if (S.flt === "netBuy") rows = rows.filter(function (r) { return num(r.net) != null && r.net > 0; });
+    else if (S.flt === "netSell") rows = rows.filter(function (r) { return num(r.net) != null && r.net < 0; });
+    else if (S.flt === "orgBuy") rows = rows.filter(function (r) { return num(r.orgNet) != null && r.orgNet > 0; });
+    else if (S.flt === "orgSell") rows = rows.filter(function (r) { return num(r.orgNet) != null && r.orgNet < 0; });
+    return rows;
   }
   function ztRows() {
     var rows = ((S.data && S.data.zt && S.data.zt.rows) || []).filter(matchQ);
@@ -233,12 +278,6 @@
     return rows;
   }
   function zbRows() { return ((S.data && S.data.zb && S.data.zb.rows) || []).filter(matchQ); }
-  function lhbRows() {
-    var rows = ((S.data && S.data.lhb && S.data.lhb.rows) || []).filter(matchQ);
-    /* 「仅机构净买」= 机构席位净买 > 0（orgNet==null 的票不算"净买为 0"，是**没有机构数据**） */
-    if (S.onlyOrg) rows = rows.filter(function (r) { return num(r.orgNet) != null && r.orgNet > 0; });
-    return rows;
-  }
 
   /* ---------------- 渲染：梯队 / 漏斗 / 概念 ---------------- */
   function renderLadder() {
@@ -380,13 +419,17 @@
       cards.push("<div class='mcard wide'><b>—</b><span class='ml'>同状态次日分布</span><span class='mp'>样本不足（n<10）</span></div>");
     }
     var lv = a.eval && a.eval.leader;
-    var hd = lv && lv.holdout;
-    var lvDetail = hd ? (hd.nLead >= 60
-      ? "留出段提升 " + (hd.uplift * 100).toFixed(1) + "pp · n=" + hd.nLead
-      : "样本不足（n=" + hd.nLead + " < 60）") : "留出段未产出";
-    cards.push("<div class='mcard wide'><b>龙头规则 " + (lv ? statusTag(lv.status) : "—") + "</b>" +
-      "<span class='ml'>连板→首封→封单/流通（字典序）</span>" +
-      "<span class='mp'>" + esc(lvDetail) + "</span></div>");
+    var tv = a.eval && a.eval.theme;
+    var th = tv && tv.holdout;
+    var tvDetail = th ? ("留出 n=" + th.nLead + " · " + (th.uplift * 100).toFixed(1) + "pp · |t|=" +
+      (th.tUplift && th.tUplift.t != null ? Math.abs(th.tUplift.t).toFixed(2) : "—")) : "留出段未产出";
+    cards.push("<div class='mcard wide'><b>题材龙头 H8 " + statusTag(tv ? tv.status : null) + "</b>" +
+      "<span class='ml'>题材=≥3只共享的非梗/非通用标签；龙头须 2 板以上</span>" +
+      "<span class='mp'>" + esc(tvDetail) + (tv ? "" : "（旧口径 H1 " + (lv ? statusTag(lv.status) : "—") + "）") + "</span></div>");
+    var stypes = a.sealTypes || {};
+    var stTxt = "换手 " + (stypes["换手板"] || 0) + " / T字 " + (stypes["T字板"] || 0) + " / 一字 " + (stypes["一字板"] || 0);
+    cards.push("<div class='mcard wide'><b>" + stTxt + "</b>" +
+      "<span class='ml'>封板结构</span><span class='mp'>一字=09:25 封死未开；T字=09:25 封后开板回封；换手=盘中封板</span></div>");
     var ml = a.eval && a.eval.marketLeader;
     if (ml) {
       cards.push("<div class='mcard wide'><b>市场龙头 H4 " + statusTag(ml.status) + "</b>" +
@@ -412,7 +455,7 @@
   function probForRow(r) {
     if (!r || r.lbc == null || r.lbc < 2) return null;
     var s = r.lbc >= 5 ? ">=5" : String(r.lbc);
-    var ow = /一字/.test(String(r.qType || r.limitUpType || "")) ? "Y" : "N";
+    var ow = sealType(r) === "一字板" ? "Y" : "N";
     return (S.probTable || []).find(function (x) { return x.key === s + "|" + ow; }) || null;
   }
   function probCell(x) {
@@ -424,7 +467,7 @@
   }
   function renderLeaders() {
     var tbl = $("leaderTbl"), a = analysis();
-    var head = ["代码", "名称", "题材", "连板", "首封", "封单/流通", "开板", "LHB参考", "次日概率", "历史次日涨停", "风险"];
+    var head = ["代码", "名称", "题材", "连板", "首封", "封板", "封单/流通", "开板", "LHB参考", "次日概率", "历史次日涨停", "风险"];
     if (!a) {
       tbl.querySelector("thead").innerHTML = "";
       tbl.querySelector("tbody").innerHTML = "<tr><td class='empty'>历史统计未生成（见上方说明）</td></tr>";
@@ -435,7 +478,8 @@
     tbl.querySelector("thead").innerHTML = "<tr>" + head.map(function (h) { return "<th class='no-sort'>" + h + "</th>"; }).join("") + "</tr>";
     if (!rows.length) {
       tbl.querySelector("tbody").innerHTML = "<tr><td colspan='" + head.length + "' class='empty'>" +
-        (S.ldTab === "buy" ? "没有可买的 2 板以上龙头（可能全为一字板）" : "没有符合条件的龙头候选") + "</td></tr>";
+        (S.ldTab === "buy" ? "没有 2 板以上的可买龙头（一字板不计入）"
+          : (S.ldTab === "concept" ? "没有 ≥3 只共享题材、且含 2 板以上龙头的组" : "没有符合条件的龙头候选")) + "</td></tr>";
     } else {
       tbl.querySelector("tbody").innerHTML = rows.map(function (x) {
         var base = x.base ? "<b class='" + (x.base.rate >= 0.2 ? "up" : "") + "'>" + (x.base.rate * 100).toFixed(1) + "%</b>" +
@@ -444,12 +488,16 @@
           : "<span class='sub'>样本不足</span>";
         var flags = (x.flags || []).map(function (f) { return tag("risk", f); }).join("") || "<span class='sub'>—</span>";
         var roles = (x.roles || [x.role]).map(function (r) { return r === "market" ? "市场" : (r === "buyable" ? "可买" : "题材"); }).join("/");
+        var cs = x.concepts && x.concepts.length ? x.concepts : (x.concept ? [x.concept] : []);
+        var concept = cs.length ? esc(cs[0]) + (cs.length > 1 ? "<span class='sub r'>+" + (cs.length - 1) + "</span>" : "") : "<span class='sub'>—</span>";
+        var st = sealType(x);
         return "<tr data-code='" + esc(x.code) + "' style='cursor:pointer'>" +
           "<td><span class='code'>" + esc(x.code) + "</span></td>" +
           "<td><b>" + esc(x.name) + "</b> " + tag("lead", roles) + "</td>" +
-          "<td>" + esc(x.concept || "—") + "</td>" +
+          "<td title='" + esc(cs.join(" / ")) + "'>" + concept + "</td>" +
           "<td>" + (x.streak != null ? x.streak + " 板" : "—") + (x.days ? "<span class='sub r'>" + x.days + "天" + (x.boards || "") + "板</span>" : "") + "</td>" +
           "<td>" + esc(x.firstSeal || "—") + "</td>" +
+          "<td>" + (st ? tag(st === "一字板" ? "risk" : (st === "T字板" ? "multi" : "seal"), st, SEAL_DEF[st]) : "—") + "</td>" +
           "<td>" + (x.sealRatio != null ? (x.sealRatio * 100).toFixed(2) + "%" : "—") + "</td>" +
           "<td>" + (x.openNum != null ? x.openNum : "—") + "</td>" +
           "<td>" + lhbCell(x) + "</td>" +
@@ -464,7 +512,7 @@
         var zt = $("ztTbl"); if (zt && zt.scrollIntoView) zt.scrollIntoView({ behavior: "smooth", block: "center" });
       });
     });
-    var lv = a.eval && a.eval.leader;
+    var tv = a.eval && a.eval.theme;
     var ml = a.eval && a.eval.marketLeader;
     var mlNote = "";
     if (S.ldTab === "market" && ml) {
@@ -475,10 +523,12 @@
         (ml.buyUplift == null ? "" : "；可买口径 " + (ml.buyUplift * 100).toFixed(1) + "pp") +
         "；当前上市样本）";
     } else if (S.ldTab === "concept") {
-      mlNote = " · 题材龙头 H1：" + (lv ? ({ passed: "已验证", failed: "未验证", insufficient: "样本不足" })[lv.status] : "未评估");
+      mlNote = " · 题材龙头 H8：" + (tv ? ({ passed: "已验证", failed: "未验证", insufficient: "样本不足" })[tv.status] : "未评估") +
+        (tv && tv.holdout ? "（留出 n=" + tv.holdout.nLead + " · " + (tv.holdout.uplift * 100).toFixed(1) + "pp · |t|=" +
+          (tv.holdout.tUplift && tv.holdout.tUplift.t != null ? Math.abs(tv.holdout.tUplift.t).toFixed(2) : "—") + "）" : "");
     }
     var baseNote = S.ldTab === "market" ? "市场龙头：连板→成交额（H4 口径）"
-      : (S.ldTab === "concept" ? "题材展示：同题材≥3只涨停（含首板）" : "可买：排除一字板");
+      : (S.ldTab === "concept" ? "题材：≥3只共享的非梗/非通用标签；龙头须 2 板以上" : "可买：2 板以上且非一字");
     var le = a.eval && a.eval.lhbEval;
     var lhbNote = le ? " · LHB参考：" + ({ passed: "已通过", failed: "未通过", insufficient: "样本不足" }[le.h6] || "未验证") + "（不参与排序）" : "";
     var pe = a.eval && a.eval.probEval;
@@ -501,7 +551,8 @@
     var d = S.data;
     function setTxt(id, v) { var el = $(id); if (el) el.textContent = v; }
     if (!d || !d.ok) {
-      ["kZt", "kZb", "kSeal", "kProm", "kMax", "kLhb"].forEach(function (id) { setTxt(id, "—"); });
+      ["kZt", "kZb", "kSeal", "kProm", "kMax", "kLhb", "kLhbNet", "kLhbSide", "kLhbOrg"].forEach(function (id) { setTxt(id, "—"); });
+      ["kLhbNet", "kLhbOrg"].forEach(function (id) { var el = $(id); if (el) el.className = ""; });
       ["dZt", "dZb", "dSeal", "dProm"].forEach(function (id) { var el = $(id); if (el) { el.textContent = ""; el.className = "dl"; } });
       return;
     }
@@ -515,7 +566,16 @@
     var kp = $("kProm");
     if (kp) kp.title = pm.prevMissing ? "昨日涨停池取数失败 ⇒ 晋级率算不了（不是 0%）" : "昨日第 N 板 → 今日第 N+1 板";
     setTxt("kMax", st.maxLbc ? st.maxLbc + "板" : "—");
-    setTxt("kLhb", d.lhb && d.lhb.count ? d.lhb.count : "—");
+    setTxt("kLhb", d.lhb && d.lhb.count != null ? d.lhb.count : "—");
+    /* 龙虎榜四件 KPI（合计/买卖家数/机构）由 lhb_detail.js 统一算与写；它不在时退回只显示家数 */
+    if (window.LhbDetail && d.lhb) {
+      window.LhbDetail.kpis(d).forEach(function (k) {
+        var el = $(k.id); if (!el) return;
+        el.textContent = k.text;
+        if (k.cls != null) el.className = k.cls;
+        if (k.title) el.title = k.title;
+      });
+    }
     setDelta("dZt", dl.zt);
     setDelta("dZb", dl.zb);
     setDelta("dSeal", dl.sealRate, true);
@@ -525,16 +585,38 @@
     var sb = $("srcBadge");
     if (sb) sb.title = d.source || "";
   }
+  /* 近 5 日龙虎榜：服务端从 `data/lhb/` 存档逐日读（当日用实时合并后的行），页面只交给 detail 渲染 */
+  function renderLhbSeries() {
+    if (window.LhbDetail) window.LhbDetail.fillSeries($("lhbSeriesTbl"), $("lhbSeriesNote"), S.data);
+  }
+  /* 龙虎榜行可点开详情（鼠标 / Enter / Space）；绑定与键盘语义在 lhb_detail.bindRows */
+  function bindLhbRows() {
+    if (window.LhbDetail) window.LhbDetail.bindRows($("lhbTbl"), openLhb);
+  }
+  function openLhb(code) {
+    if (!window.LhbDetail) return;
+    var rows = (S.data && S.data.lhb && S.data.lhb.rows) || [];
+    var r = null;
+    for (var i = 0; i < rows.length; i++) if (rows[i].code === code) { r = rows[i]; break; }
+    if (!r) return;
+    var z = S.cross.zt[code] || null;
+    window.LhbDetail.open(r, { zt: z, sameDay: S.cross.sameDay, sealType: z ? sealType(z) : null,
+      leader: leadOf(code), prob: z ? probForRow(z) : null, chains: chainsOf(code),
+      day: (S.data.lhb || {}).day, ind: indOf(r) });
+  }
   function renderAll() {
     var d = S.data;
     if (!d || !d.ok) {
       S.cross = { zt: {}, zb: {}, lhb: {}, sameDay: false };
       S.lead = {};
+      S.leadWhy = {};
       S.probTable = [];
       renderTable($("ztTbl"), "zt", [], "没有涨停数据");
       renderTable($("zbTbl"), "zb", [], "没有炸板数据");
       renderTable($("lhbTbl"), "lhb", [], "没有龙虎榜数据");
       renderTable($("seriesTbl"), "series", [], "没有历史数据");
+      renderLhbSeries();
+      if (window.LhbDetail) window.LhbDetail.close();
       if ($("ladder")) $("ladder").innerHTML = "<div class='empty'>加载失败或没有数据</div>";
       if ($("promBox")) $("promBox").innerHTML = "<div class='empty'>没有晋级数据</div>";
       if ($("conceptBox")) $("conceptBox").innerHTML = "<div class='empty'>没有涨停数据</div>";
@@ -546,6 +628,7 @@
     S.cross = crossMaps();
     S.lead = {};
     var an = analysis();
+    S.leadWhy = (an && an.leadWhy) || {};
     S.probTable = (an && an.probTable) || [];
     if (an) (an.leaders || []).forEach(function (x) { S.lead[x.code] = x; });
     if ($("moodBox")) renderMood();
@@ -561,9 +644,14 @@
     var lhbAll = (d.lhb && d.lhb.rows) || [];
     var orgN = lhbAll.filter(function (r) { return num(r.orgNet) != null; }).length;
     var posN = lhbAll.filter(function (r) { return num(r.orgNet) != null && r.orgNet > 0; }).length;
-    renderTable($("lhbTbl"), "lhb", lhb, S.onlyOrg
-      ? "没有机构净买的票（有机构数据 " + orgN + " 只，其中净买>0 " + posN + " 只）"
-      : "没有符合条件的龙虎榜");
+    var negN = lhbAll.filter(function (r) { return num(r.orgNet) != null && r.orgNet < 0; }).length;
+    var fltTag = S.flt ? ("「" + FLT[S.flt] + "」") : "";
+    var lhbEmpty = (S.flt === "orgBuy" || S.flt === "orgSell")
+      ? ("没有" + fltTag + "的票（有机构数据 " + orgN + " 只：净买 " + posN + " / 净卖 " + negN + "）")
+      : (S.flt ? ("没有" + fltTag + "的票（全表 " + lhbAll.length + " 只）") : "没有符合条件的龙虎榜");
+    renderTable($("lhbTbl"), "lhb", lhb, lhbEmpty);
+    bindLhbRows();
+    renderLhbSeries();
     renderTable($("seriesTbl"), "series", sortRows((d.series || []), S.sort.series), "没有历史数据");
     /* 涨停池里有多少同时上榜：只在同日榜单下算（滞后的榜单不做交叉） */
     var onLhb = S.cross.sameDay ? zt.filter(function (r) { return S.cross.lhb[r.code]; }).length : null;
@@ -573,9 +661,13 @@
       (S.onlyProm ? " · 仅晋级" : "") + (S.onlyHigh ? " · 2 板以上" : "") + (S.concept ? " · 已按概念筛选" : "") + (S.q ? " · 搜索「" + S.q + "」" : "");
     if ($("zbNote")) $("zbNote").textContent = "共 " + zb.length + " 只 · 封板率 = 涨停 ÷（涨停 + 炸板）";
     var lb = d.lhb || {};
+    /* 净买合计/买卖家数：服务端 `lhb.summary` 是唯一实现；旧缓存缺它时才用展示层兜底求和 */
+    var sm = lb.summary || (window.LhbDetail ? window.LhbDetail.summary(lhbAll) : null);
+    var netTxt = sm && sm.net != null ? ((sm.net > 0 ? "+" : "") + yi(sm.net) + " 亿") : "—";
     if ($("lhbNote")) $("lhbNote").innerHTML = lb.day
-      ? ("共 " + lb.count + " 只 · 机构数据 " + orgN + "（净买 " + posN + "）" +
-        (S.onlyOrg ? " · <b>仅机构净买</b>" : "") +
+      ? ("共 " + lb.count + " 只 · 净买合计 " + netTxt + "（" + (sm ? sm.netBuy + " 买 / " + sm.netSell + " 卖" : "—") + "）" +
+        " · 机构数据 " + orgN + "（净买 " + posN + " / 净卖 " + negN + "）" +
+        (S.flt ? " · <b>仅" + esc(FLT[S.flt]) + "</b>（" + lhb.length + " 只）" : "") +
         " · 榜单日 " + esc(lb.day) +
         (lb.sameDay ? " · 与涨停池同日" : " <span class='tag lag'>滞后：与数据日不同</span> · 不做交叉标记"))
       : "取不到（可能未到发布日）";
@@ -627,11 +719,28 @@
       var el = $(id);
       if (el) el.addEventListener("input", function (e) { S.q = e.target.value.trim(); renderAll(); });
     });
-    [["onlyProm", "onlyProm"], ["onlyHigh", "onlyHigh"], ["onlyOrg", "onlyOrg"]].forEach(function (p) {
+    [["onlyProm", "onlyProm"], ["onlyHigh", "onlyHigh"]].forEach(function (p) {
       var el = $(p[0]);
       if (!el) return;
       el.addEventListener("click", function () { S[p[1]] = !S[p[1]]; this.classList.toggle("on", S[p[1]]); renderAll(); });
     });
+    /* 龙虎榜单一筛选（互斥；再点一次回到「全部」）。「机构净买」保留 id=onlyOrg（既有契约）。 */
+    var FLT_IDS = { fltAll: "", onlyNetBuy: "netBuy", onlyNetSell: "netSell", onlyOrg: "orgBuy", onlyOrgSell: "orgSell" };
+    function syncFlt() { Object.keys(FLT_IDS).forEach(function (id) { var x = $(id); if (x) x.classList.toggle("on", FLT_IDS[id] === S.flt); }); }
+    Object.keys(FLT_IDS).forEach(function (id) {
+      var el = $(id); if (!el) return;
+      el.addEventListener("click", function () {
+        var k = FLT_IDS[id];
+        S.flt = (k && S.flt === k) ? "" : k;
+        /* 筛「净卖/机构净卖」时把排序也拨到对应方向：否则表里先显示净买最大的票，与筛选意图相反 */
+        if (S.flt === "netSell") S.sort.lhb = { k: "net", d: 1 };
+        else if (S.flt === "netBuy") S.sort.lhb = { k: "net", d: -1 };
+        else if (S.flt === "orgSell") S.sort.lhb = { k: "orgNet", d: 1 };
+        else if (S.flt === "orgBuy") S.sort.lhb = { k: "orgNet", d: -1 };
+        syncFlt(); renderAll();
+      });
+    });
+    syncFlt();
     ["chain", "ind", "reason"].forEach(function (m) {
       var el = $("mode" + m.charAt(0).toUpperCase() + m.slice(1));
       if (!el) return;
@@ -653,9 +762,18 @@
       var el = $(p[0]); if (el) el.addEventListener("click", function () { ldTab(p[1]); });
     });
     var br = $("btnRefresh"); if (br) br.addEventListener("click", function () { load(true); });
-    var theme = (LS && LS.getItem("dsh_lhb_theme")) || "dark";
-    applyTheme(theme);
-    var bt = $("btnTheme"); if (bt) bt.addEventListener("click", function () { var t = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light"; applyTheme(t); try { LS && LS.setItem("dsh_lhb_theme", t); } catch (e) {} });
+    /* 主题键与全站统一：`dsh_theme`（dashboard / mobile / auth / us 都用它）。
+     * 旧键 `dsh_lhb_theme` 只做一次性迁移读取 —— 在 lhb 切浅色现在会带到其它页（反之亦然）。 */
+    var theme = "dark";
+    try {
+      theme = LS.getItem("dsh_theme") || LS.getItem("dsh_lhb_theme") || "dark";
+      if (!LS.getItem("dsh_theme") && LS.getItem("dsh_lhb_theme")) LS.setItem("dsh_theme", theme);
+    } catch (e) { theme = "dark"; }
+    applyTheme(theme === "light" ? "light" : "dark");
+    var bt = $("btnTheme"); if (bt) bt.addEventListener("click", function () {
+      var t = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
+      applyTheme(t); try { LS && LS.setItem("dsh_theme", t); } catch (e) { /* 隐私模式 */ }
+    });
     setInterval(function () { if (!document.hidden) load(false); }, 60000);
     document.addEventListener("visibilitychange", function () { if (!document.hidden) load(false); });
   }
@@ -666,7 +784,6 @@
     if (bt) bt.textContent = t === "light" ? "🌙" : "☀️";
   }
 
-  buildChainMap();
   bind();
   load(false);
 })();

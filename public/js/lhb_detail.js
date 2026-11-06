@@ -1,0 +1,238 @@
+/* =============================================================================
+ * lhb_detail.js — 龙虎榜页的「摘要 KPI / 近 5 日序列 / 个股详情抽屉」渲染
+ * （2026-11-07 从 lhb_app.js 拆出，纯展示；热点文件行数受 lint ② 硬上限约束）
+ *
+ * 分工：
+ *   · `lhb_live.js` 算数（净买/机构/近 5 日序列由服务端下传，页面不重算口径）；
+ *   · 本文件只把 row / series 变成可读的行与面板，并提供抽屉的打开/关闭。
+ *   · `lhb_app.js` 负责取数、筛选、排序与把数据交给这里。
+ * ⚠ 不在这里发请求、不读写 localStorage、不 eval；所有文本都过 esc()。
+ * ==========================================================================*/
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]; }); }
+  function num(v) { return typeof v === "number" && isFinite(v) ? v : null; }
+  function nf(v, d) { var n = num(v); return n == null ? "—" : n.toFixed(d == null ? 2 : d); }
+  function yi(v) { var n = num(v); if (n == null) return "—"; var s = (n / 1e8).toFixed(2); return s === "-0.00" ? "0.00" : s; }
+  function pct(v, d) { var n = num(v); return n == null ? "—" : (n > 0 ? "+" : "") + n.toFixed(d == null ? 2 : d) + "%"; }
+  function cls(v) { var n = num(v); return n == null ? "" : (n > 0 ? "up" : (n < 0 ? "down" : "flat")); }
+  function tag(kind, text, title) { return "<span class='tag " + kind + "'" + (title ? " title='" + esc(title) + "'" : "") + ">" + esc(text) + "</span>"; }
+  function dashDay(s) { var t = String(s || "").replace(/\D/g, ""); return t.length >= 8 ? t.slice(0, 4) + "-" + t.slice(4, 6) + "-" + t.slice(6, 8) : (s || "—"); }
+  var BOARD = { main: "主板", gem: "创业板", star: "科创板", bj: "北交所" };
+  var SEAL_DEF = {
+    "一字板": "一字板：09:25 集合竞价即封死，全天未开板",
+    "T字板": "T字板：09:25 竞价即封，盘中开板后重新封回",
+    "换手板": "换手板：非竞价封死，盘中换手后封板（含尾盘封）"
+  };
+
+  /* ---------------- 产业链映射（来自 /presets.js，失败则空） ----------------
+   * 两页共用（/lhb 与 /limitup 都加载本文件）；`lhb_app` 通过 LhbDetail.CHAIN 读同一份，
+   * 避免"两个页面各建一份 map、结果不一致"。 */
+  var CHAIN = { of: {}, label: {} };
+  function buildChainMap() {
+    try {
+      if (typeof PRESETS === "undefined" || !PRESETS) return;
+      Object.keys(PRESETS).forEach(function (k) {
+        CHAIN.label[k] = String(PRESETS[k].label || k).replace(/^[^\u4e00-\u9fa5A-Za-z0-9]+/, "");
+        (PRESETS[k].stocks || []).forEach(function (s) { (CHAIN.of[s.code] = CHAIN.of[s.code] || []).push(k); });
+      });
+    } catch (e) { /* 没有池子也不影响本页其余部分 */ }
+  }
+  function chainsOf(code) {
+    var ks = CHAIN.of[code] || [], out = [];
+    for (var i = 0; i < ks.length && out.length < 2; i++) out.push(CHAIN.label[ks[i]] || ks[i]);
+    return out;
+  }
+  buildChainMap();
+
+  /* 服务端已给 `lhb.summary`；这里只是**旧缓存/旧进程**的兜底（60 秒后会被新 payload 替换）。
+   * 兜底与 `lhb_live.sumLhb` 同一口径：缺字段不参与求和、全为 null 时保持 null。 */
+  function summary(rows) {
+    var list = rows || [], out = { count: list.length, net: null, buy: null, sell: null, orgNet: null,
+      orgCount: 0, netBuy: 0, netSell: 0, orgBuy: 0, orgSell: 0 };
+    var n = 0, b = 0, s = 0, o = 0, hasN = false, hasB = false, hasS = false, hasO = false;
+    list.forEach(function (r) {
+      var x = num(r && r.net); if (x != null) { n += x; hasN = true; if (x > 0) out.netBuy++; else if (x < 0) out.netSell++; }
+      var y = num(r && r.buy); if (y != null) { b += y; hasB = true; }
+      var z = num(r && r.sell); if (z != null) { s += z; hasS = true; }
+      var q = num(r && r.orgNet); if (q != null) { o += q; hasO = true; out.orgCount++; if (q > 0) out.orgBuy++; else if (q < 0) out.orgSell++; }
+    });
+    if (hasN) out.net = n;
+    if (hasB) out.buy = b;
+    if (hasS) out.sell = s;
+    if (hasO) out.orgNet = o;
+    return out;
+  }
+
+  /** KPI 四件：上榜家数 / 净买合计 / 净买·净卖家数 / 机构净买合计。返回 [{id,text,cls,title}]。 */
+  function kpis(d) {
+    var lb = (d && d.lhb) || {}, rows = lb.rows || [];
+    var s = lb.summary || summary(rows);
+    return [
+      { id: "kLhb", text: lb.count != null ? String(lb.count) : "—", cls: "",
+        title: "当日上榜家数（按代码去重；榜单日 " + dashDay(lb.day) + "）" },
+      { id: "kLhbNet", text: s.net == null ? "—" : (s.net > 0 ? "+" : "") + yi(s.net), cls: s.net == null ? "" : cls(s.net),
+        title: "净买合计（亿元）= 买入 − 卖出，含游资/其他席位" },
+      { id: "kLhbSide", text: s.net == null ? "—" : s.netBuy + " / " + s.netSell, cls: "",
+        title: "净买家数 / 净卖家数（net>0 / net<0；net 缺失的票不计入）" },
+      { id: "kLhbOrg", text: s.orgNet == null ? "—" : (s.orgNet > 0 ? "+" : "") + yi(s.orgNet), cls: s.orgNet == null ? "" : cls(s.orgNet),
+        title: "机构席位净买合计（亿元）；有机构数据 " + s.orgCount + " 只（净买 " + s.orgBuy + " / 净卖 " + s.orgSell + "）" }
+    ];
+  }
+
+  function seriesHead() {
+    return "<tr><th>交易日</th><th>上榜家数</th><th>净买合计(亿)</th><th>机构净买(亿)</th><th class='c-orgN'>机构参与</th></tr>";
+  }
+  /** 近 5 日龙虎榜行。missing 的日一律显示「— + 无存档」，不画 0。 */
+  function seriesRows(series) {
+    return (series || []).map(function (r) {
+      var miss = !!r.missing;
+      var netTxt = miss || r.net == null ? "—" : (r.net > 0 ? "+" : "") + yi(r.net);
+      var orgTxt = miss || r.orgNet == null ? "—" : (r.orgNet > 0 ? "+" : "") + yi(r.orgNet);
+      return "<tr>" +
+        "<td>" + esc(r.day) + (miss ? " " + tag("miss", "无存档", "该日没有同日龙虎榜存档；不当成 0 家") : "") + "</td>" +
+        "<td>" + (miss ? "—" : r.count) + "</td>" +
+        "<td class='" + (miss ? "" : cls(r.net)) + "' title='净买合计 = 买入 − 卖出'>" + netTxt + "</td>" +
+        "<td class='" + (miss ? "" : cls(r.orgNet)) + "'>" + orgTxt + "</td>" +
+        "<td class='c-orgN'>" + (miss || r.orgCount == null ? "—" : r.orgCount) + "</td>" +
+        "</tr>";
+    }).join("");
+  }
+
+  /** 填「近 5 日龙虎榜」面板（表头 + 行 + 备注）。缺数据时给空表理由，不画 0。 */
+  function fillSeries(tbl, note, data) {
+    if (!tbl) return;
+    var rows = (data && data.lhbSeries) || [];
+    tbl.querySelector("thead").innerHTML = seriesHead();
+    tbl.querySelector("tbody").innerHTML = rows.length ? seriesRows(rows)
+      : "<tr><td colspan='5' class='empty'>没有近 5 日存档</td></tr>";
+    if (!note) return;
+    var lb = (data && data.lhb) || {};
+    note.textContent = rows.length
+      ? ("存档逐日统计（data/lhb/）" + (lb.lag ? " · 榜单滞后至 " + dashDay(lb.day) : "") + " · 缺日「无存档」不当 0")
+      : "还没有近 5 日存档";
+  }
+
+  function sheet(items) {
+    return "<div class='dgrid'>" + items.map(function (x) {
+      return "<div class='dcell'><span>" + esc(x[0]) + "</span><b" + (x[2] ? " class='" + x[2] + "'" : "") + ">" + x[1] + "</b></div>";
+    }).join("") + "</div>";
+  }
+  /** 详情抽屉正文。`opt` = {zt, sameDay, sealType, leader, prob, chains, day, ind}。 */
+  function drawerHtml(row, opt) {
+    var o = opt || {}, z = o.zt || null, out = [];
+    var board = BOARD[row.board] || "";
+    out.push("<div class='dhrow'>" + (board ? tag("chain", board) : "") +
+      (o.ind ? tag("chain", o.ind) : "") + (row.pct != null ? "<span class='" + cls(row.pct) + "'>" + pct(row.pct) + "</span>" : "") + "</div>");
+
+    out.push("<h3>当日行情</h3>" + sheet([
+      ["收盘", nf(row.close), ""],
+      ["换手", nf(row.turnover) + "%", ""],
+      ["成交额", yi(row.amount) + " 亿", ""],
+      ["流通市值", yi(row.floatCap) + " 亿", ""]
+    ]));
+
+    var ratio = (num(row.net) != null && num(row.dealAmt)) ? row.net / row.dealAmt * 100 : null;
+    out.push("<h3>龙虎榜</h3>" + sheet([
+      ["净买", (row.net == null ? "—" : (row.net > 0 ? "+" : "") + yi(row.net) + " 亿"), cls(row.net)],
+      ["买入", yi(row.buy) + " 亿", ""],
+      ["卖出", yi(row.sell) + " 亿", ""],
+      ["榜内成交", yi(row.dealAmt) + " 亿", ""],
+      ["净买/榜内", ratio == null ? "—" : (ratio > 0 ? "+" : "") + ratio.toFixed(1) + "%", cls(ratio)]
+    ]));
+
+    out.push("<h3>机构席位</h3>" + (row.orgNet == null
+      ? "<div class='dnote'>无机构席位明细（该股未出现在机构明细里；这不等于没有机构买入）。</div>"
+      : sheet([["机构净买", (row.orgNet > 0 ? "+" : "") + yi(row.orgNet) + " 亿", cls(row.orgNet)],
+        ["买卖席位", row.orgSeats == null ? "—" : row.orgSeats + " 席", ""]])));
+
+    var ztHtml;
+    if (!o.sameDay) ztHtml = "<div class='dnote'>榜单日与数据日不同，不做交叉标记。</div>";
+    else if (!z) ztHtml = "<div class='dnote'>今日未涨停（不在涨停池）。</div>";
+    else {
+      var p = o.prob && num(o.prob.n) >= 20 ? (o.prob.p * 100).toFixed(1) + "%<span class='sub r'>n=" + o.prob.n + "</span>" : "<span class='sub'>样本不足或无概率</span>";
+      ztHtml = sheet([
+        ["连板", (z.lbc || 1) + " 板", ""],
+        ["首封", esc(z.firstSeal || "—"), ""],
+        ["封单", yi(z.fund) + " 亿", ""],
+        ["封板", o.sealType ? tag(o.sealType === "一字板" ? "risk" : (o.sealType === "T字板" ? "multi" : "seal"), o.sealType, SEAL_DEF[o.sealType]) : "—", ""],
+        ["次日概率", p, ""]
+      ]) + (o.leader ? "<div class='dnote'>龙头候选：" + esc((o.leader.roles || [o.leader.role]).join("/")) +
+        (o.leader.concepts && o.leader.concepts.length ? " · " + esc(o.leader.concepts.join("/")) : "") + "</div>" : "");
+    }
+    out.push("<h3>同日涨停</h3>" + ztHtml);
+
+    var rs = row.reasons || [];
+    out.push("<h3>上榜原因</h3><ul class='drsn'>" + (rs.length
+      ? rs.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("")
+      : "<li class='sub'>—</li>") + "</ul>");
+
+    var cs = o.chains || [];
+    out.push("<h3>所属产业链</h3><div class='dchains'>" + (cs.length
+      ? cs.map(function (x) { return tag("chain", x); }).join("")
+      : "<span class='sub'>池外（不在产业链预设里）</span>") + "</div>");
+
+    out.push("<p class='dfoot'>榜单日 " + esc(dashDay(o.day)) +
+      " · 净买含游资/其他席位；机构净买单列（orgNet），两者不可混说。</p>");
+    return out.join("");
+  }
+
+  /** 给龙虎榜行绑「点开详情」：鼠标点击 + Enter/Space（键盘/无障碍），回调收到代码。 */
+  function bindRows(tbl, onOpen) {
+    if (!tbl || typeof onOpen !== "function") return;
+    Array.prototype.forEach.call(tbl.querySelectorAll("tbody tr[data-code]"), function (tr) {
+      function go(e) {
+        if (e) {
+          if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+          e.preventDefault();
+        }
+        onOpen(tr.getAttribute("data-code"));
+      }
+      tr.addEventListener("click", go);
+      tr.addEventListener("keydown", go);
+    });
+  }
+
+  var lastFocus = null;
+  function open(row, opt) {
+    var box = $("lhbDrawer"), mask = $("lhbMask"), body = $("dBody");
+    var nm = $("dName"), cd = $("dCode");
+    if (!box || !mask || !body || !nm || !cd || !row) return;
+    lastFocus = document.activeElement;
+    nm.textContent = row.name || "";
+    cd.textContent = row.code || "";
+    body.innerHTML = drawerHtml(row, opt);
+    mask.hidden = false;
+    box.hidden = false;
+    box.setAttribute("aria-hidden", "false");
+    document.body.classList.add("drawerOpen");
+    var c = $("dClose");
+    if (c && c.focus) c.focus();
+  }
+  function close() {
+    var box = $("lhbDrawer"), mask = $("lhbMask"), body = $("dBody");
+    if (!box || !mask) return;
+    box.hidden = true;
+    mask.hidden = true;
+    box.setAttribute("aria-hidden", "true");
+    if (body) body.innerHTML = "";
+    document.body.classList.remove("drawerOpen");
+    if (lastFocus && lastFocus.focus) { try { lastFocus.focus(); } catch (e) { /* 元素已不在 */ } }
+    lastFocus = null;
+  }
+  function bind() {
+    var box = $("lhbDrawer"), mask = $("lhbMask"), c = $("dClose");
+    if (!box || !mask) return;
+    if (c) c.addEventListener("click", close);
+    mask.addEventListener("click", close);
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && !box.hidden) close();
+    });
+  }
+  bind();
+
+  window.LhbDetail = { summary: summary, kpis: kpis, seriesHead: seriesHead, seriesRows: seriesRows, fillSeries: fillSeries,
+    drawerHtml: drawerHtml, bindRows: bindRows, open: open, close: close, CHAIN: CHAIN, buildChainMap: buildChainMap, chainsOf: chainsOf };
+})();

@@ -204,6 +204,39 @@ function seriesOf(dayPools) {
   }
   return out;
 }
+/** 一天龙虎榜的合计：净买/买入/卖出/机构净买 + 买卖家数。
+ *  ⚠ 缺失字段**不参与求和、也不补 0**：一只 net=null 的票不能把合计拉成 0，
+ *    全为 null 时 net/orgNet 保持 null（页面显示「—」，与「净买 0」区分）。
+ *  这是 `lhbSeries` 与页面 KPI 的**唯一求和实现**（前端不在第二处再算一遍口径）。 */
+function sumLhb(rows) {
+  const list = rows || [];
+  const out = { count: list.length, net: null, buy: null, sell: null, orgNet: null,
+    orgCount: 0, netBuy: 0, netSell: 0, orgBuy: 0, orgSell: 0 };
+  let n = 0, b = 0, s = 0, o = 0, hasN = false, hasB = false, hasS = false, hasO = false;
+  list.forEach(r => {
+    const x = num(r && r.net); if (x != null) { n += x; hasN = true; if (x > 0) out.netBuy++; else if (x < 0) out.netSell++; }
+    const y = num(r && r.buy); if (y != null) { b += y; hasB = true; }
+    const z = num(r && r.sell); if (z != null) { s += z; hasS = true; }
+    const q = num(r && r.orgNet); if (q != null) { o += q; hasO = true; out.orgCount++; if (q > 0) out.orgBuy++; else if (q < 0) out.orgSell++; }
+  });
+  if (hasN) out.net = n;
+  if (hasB) out.buy = b;
+  if (hasS) out.sell = s;
+  if (hasO) out.orgNet = o;
+  return out;
+}
+/** 近 N 日龙虎榜序列：一天一行。`byDay[d]` = 该日的同日榜单（`{rows:[…]}`）。
+ *  ⚠ 没存档 ⇒ `missing:true` 且所有数值为 **null**（不是 0 家、不是 0 亿）。 */
+function lhbSeriesOf(days, byDay) {
+  return (days || []).map(d => {
+    const L = byDay && byDay[d];
+    if (!L || !Array.isArray(L.rows)) {
+      return { day: d, missing: true, count: null, net: null, buy: null, sell: null,
+        orgNet: null, orgCount: null, netBuy: null, netSell: null, orgBuy: null, orgSell: null };
+    }
+    return Object.assign({ day: d, missing: false }, sumLhb(L.rows));
+  });
+}
 /** 环比：今日 vs 上一交易日（任一侧缺失/为 null ⇒ 该项 null，前端不画假箭头） */
 function deltaOf(cur, prev) {
   if (!cur || !prev) return null;
@@ -395,6 +428,17 @@ async function doBuild(opts) {
   }
   lhbRows = lhbRows.slice().sort((a, b) => Math.abs(b.net || 0) - Math.abs(a.net || 0));
 
+  /* 近 5 日龙虎榜：当日用本次合并过机构席位的 lhbRows；历史日**只读同日存档**（`store.load`）。
+   * 拿不到存档就留 missing —— 不拿"没有这一天"当 0 家，也不回打上游（列表页不该为 5 天各打一次接口）。 */
+  const lhbByDay = {};
+  days.forEach(d => {
+    if (d === lhb.day) { lhbByDay[d] = { rows: lhbRows }; return; }
+    const s = store.load(d);
+    lhbByDay[d] = (s && s.lhb && s.lhb.day === d) ? s.lhb : null;
+  });
+  const lhbSeries = lhbSeriesOf(days.slice(-5), lhbByDay);
+  const lhbSummary = sumLhb(lhbRows);
+
   const stats = {
     ztCount: ztRows.length, zbCount: zbRows.length, sealRate: sealRate,
     maxLbc: ztRows.reduce((m, r) => Math.max(m, r.lbc), 0),
@@ -425,7 +469,8 @@ async function doBuild(opts) {
     stats: stats,
     series: series,
     lhb: { day: lhb.day, lag: !!(lhb.day && lhb.day !== day), sameDay: !!(lhb.day && lhb.day === day),
-      count: lhbRows.length, rows: lhbRows, tried: tried, source: lhbSource },
+      count: lhbRows.length, rows: lhbRows, tried: tried, source: lhbSource, summary: lhbSummary },
+    lhbSeries: lhbSeries,
     archive: { frozen: frozen, saved: !!(saveRes && saveRes.changed), file: saveRes && saveRes.file,
       error: saveRes && saveRes.error },
     source: "东方财富 push2ex / datacenter + 同花顺涨停原因（涨停池 · 炸板池 · 龙虎榜）"
@@ -459,7 +504,7 @@ function snapshot(day, opts) {
 module.exports = { build: build, snapshot: snapshot,
   _pure: { hhmm: hhmm, num: num, normZt: normZt, normZb: normZb,
     parsePool: parsePool, dedupeByCode: dedupeByCode, parseLhb: parseLhb, parseOrg: parseOrg, promote: promote, markPromoted: markPromoted,
-    seriesOf: seriesOf, deltaOf: deltaOf, badPool: badPool, pickDay: pickDay, boardOf: boardOf,
+    seriesOf: seriesOf, deltaOf: deltaOf, sumLhb: sumLhb, lhbSeriesOf: lhbSeriesOf, badPool: badPool, pickDay: pickDay, boardOf: boardOf,
     frozenDay: frozenDay, prevTradingDay: prevTradingDay, snapFor: snapFor, dash: dash },
 /* ★ 2026-11-06：取数函数也导出给 `src/server/chain_fill.js`（补链要的是**同一份** URL/解析，
  *   不许在第二个地方再抄一遍涨停池/龙虎榜的接口 —— 抄了就一定会漂）。 */

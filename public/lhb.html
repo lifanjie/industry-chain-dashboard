@@ -17,12 +17,21 @@
     <span class="badge src" id="srcBadge" title="取数源">—</span>
   </div>
   <div class="kpis" id="kpis">
-    <div class="kpi"><b id="kLhb">—</b><span>龙虎榜家数</span></div>
+    <div class="kpi"><b id="kLhb">—</b><span>上榜家数</span></div>
+    <div class="kpi"><b id="kLhbNet">—</b><span>净买合计(亿)</span></div>
+    <div class="kpi"><b id="kLhbSide">—</b><span>净买 / 净卖家数</span></div>
+    <div class="kpi"><b id="kLhbOrg">—</b><span>机构净买(亿)</span></div>
     <div class="kpi"><b id="kZt">—</b><span>涨停家数（背景）</span><i class="dl" id="dZt"></i></div>
   </div>
   <div class="tools">
-    <input id="q" type="search" placeholder="搜索 代码 / 名称 / 行业 / 产业链…" autocomplete="off">
-    <button id="onlyOrg" class="chip" type="button" title="只看机构席位净买入（机构净买 &gt; 0）的票">仅机构净买</button>
+    <input id="q" type="search" placeholder="搜索 代码 / 名称 / 行业 / 产业链 / 上榜原因…" autocomplete="off">
+    <div class="seg" id="lhbFilters" role="group" aria-label="龙虎榜筛选">
+      <button id="fltAll" class="chip on" type="button" title="不筛选">全部</button>
+      <button id="onlyNetBuy" class="chip" type="button" title="净买额 &gt; 0（含游资/其他席位）">净买</button>
+      <button id="onlyNetSell" class="chip" type="button" title="净买额 &lt; 0">净卖</button>
+      <button id="onlyOrg" class="chip" type="button" title="机构席位净买 &gt; 0（orgNet；只有它是机构口径）">机构净买</button>
+      <button id="onlyOrgSell" class="chip" type="button" title="机构席位净卖 &lt; 0">机构净卖</button>
+    </div>
     <button id="btnRefresh" class="btn" type="button">↻ 刷新</button>
     <button id="btnTheme" class="btn" type="button" title="切换浅色/深色">☀️</button>
     <span class="sub" id="asOf">加载中…</span>
@@ -33,22 +42,38 @@
 <main>
   <section class="panel">
     <div class="phead"><h2>🐲 龙虎榜</h2><span class="sub" id="lhbNote"></span></div>
-    <div class="tblwrap"><table id="lhbTbl"><thead></thead><tbody></tbody></table></div>
+    <div class="tblwrap" id="lhbTblWrap"><table id="lhbTbl"><thead></thead><tbody></tbody></table></div>
   </section>
 
-  <section class="panel">
-    <div class="phead"><h2>🌗 近 5 日情绪</h2><span class="sub">龙虎榜家数按榜单日统计；晋级率与封板率是「昨日基数」口径</span></div>
-    <div class="tblwrap"><table id="seriesTbl"><thead></thead><tbody></tbody></table></div>
-  </section>
+  <div class="grid2">
+    <section class="panel">
+      <div class="phead"><h2>📈 近 5 日龙虎榜</h2><span class="sub" id="lhbSeriesNote"></span></div>
+      <div class="tblwrap"><table id="lhbSeriesTbl"><thead></thead><tbody></tbody></table></div>
+    </section>
+    <section class="panel">
+      <div class="phead"><h2>🌗 近 5 日涨停背景</h2><span class="sub">涨停/炸板为当日读数；晋级率与封板率按「昨日基数」；与龙虎榜不是同一口径</span></div>
+      <div class="tblwrap"><table id="seriesTbl"><thead></thead><tbody></tbody></table></div>
+    </section>
+  </div>
 </main>
 
 <footer class="foot">
-  <span>数据：东方财富 · 龙虎榜（60 秒缓存；收盘后 18:00 左右发布，未发布时显示最近一个已发布交易日并点名「滞后」）。上游偶发空响应会重试一次，仍失败则标「取数失败」——**不会把取不到当成 0 家**。</span>
-  <span>口径：龙虎榜净买含游资/其他席位；**机构净买**单列（`orgNet`），只有它是机构口径，不要把总净买说成游资净买。强度/原因以原文为准，不在本页推断。</span>
-  <span>交叉标记只在**龙虎榜与涨停池同一天**时出现；榜单滞后时不做交叉标记（不拿昨天的榜单去标今天的涨停）。涨停板明细见独立的「涨停板」页。</span>
+  <span>数据：东方财富 · 龙虎榜（60 秒缓存；收盘后 18:00 左右发布，未发布时显示最近一个已发布交易日并点名「滞后」）。上游偶发空响应会重试一次，仍失败则标「取数失败」——<b>不会把取不到当成 0 家</b>。</span>
+  <span>口径：龙虎榜净买含游资/其他席位；<b>机构净买</b>单列（<code>orgNet</code>），只有它是机构口径，不要把总净买说成游资净买。强度/原因以原文为准，不在本页推断。</span>
+  <span>近 5 日龙虎榜来自逐日存档 <code>data/lhb/</code>（缺日显示「无存档」，不当 0）；交叉标记只在<b>龙虎榜与涨停池同一天</b>时出现，榜单滞后时不做交叉标记（<b>不拿昨天的榜单去标今天的涨停</b>）。涨停板明细见独立的「涨停板」页。</span>
 </footer>
 
+<div class="drawerMask" id="lhbMask" hidden></div>
+<aside class="drawer" id="lhbDrawer" role="dialog" aria-modal="true" aria-label="龙虎榜个股详情" aria-hidden="true" hidden>
+  <div class="dhead">
+    <div class="dtitle"><b id="dName">—</b><span id="dCode" class="code"></span></div>
+    <button id="dClose" class="btn dclose" type="button" aria-label="关闭详情" title="关闭（Esc）">×</button>
+  </div>
+  <div class="dbody" id="dBody"></div>
+</aside>
+
 <script src="/presets.js"></script>
+<script src="/lhb_detail.js"></script>
 <script src="/lhb_app.js"></script>
 <script src="/site_nav.js"></script>
 </body>

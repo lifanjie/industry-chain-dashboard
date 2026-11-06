@@ -18,6 +18,9 @@ html,body{margin:0;padding:0;background:var(--bg);color:var(--txt)}
 body{font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;padding-bottom:32px}
 a{color:var(--accent);text-decoration:none}
 .sub{color:var(--sub);font-size:12px}
+/* 手机专用行内补充（桌面隐藏；窄屏由媒体查询显示）。用类名而不是 :nth-child，
+ * 列顺序变化不会再把隐藏规则指到别的列上。 */
+.mob-sub,.mob-rsn,.mob-org{display:none}
 .top{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 16px 8px}
 .brand{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .brand h1{font-size:17px;margin:0;font-weight:700}
@@ -32,6 +35,10 @@ a{color:var(--accent);text-decoration:none}
 .tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .tools input[type=search]{flex:1 1 240px;min-width:180px;background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:6px 10px;font-size:13px}
 .tools input:focus{outline:2px solid var(--chipLine);outline-offset:1px}
+/* 互斥筛选芯片组（龙虎榜方向 / 机构方向） */
+.seg{display:inline-flex;flex-wrap:wrap;gap:2px;padding:2px;background:var(--panel2);border:1px solid var(--line);border-radius:10px}
+.seg .chip{border:0;background:transparent;padding:3px 8px;font-size:12px}
+.seg .chip.on{background:var(--chip);color:var(--accent);border:0}
 .chip,.btn{background:var(--panel);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:5px 10px;font-size:12.5px;cursor:pointer}
 .chip.sm{padding:2px 8px;font-size:11.5px}
 .chip.on{background:var(--chip);border-color:var(--chipLine);color:var(--accent)}
@@ -71,10 +78,20 @@ main > *{min-width:0}
   #zbTbl th:nth-child(8), #zbTbl td:nth-child(8),
   #zbTbl th:nth-child(10), #zbTbl td:nth-child(10),
   #zbTbl th:nth-child(11), #zbTbl td:nth-child(11){display:none}
-  #lhbTbl th:nth-child(4), #lhbTbl td:nth-child(4),
-  #lhbTbl th:nth-child(5), #lhbTbl td:nth-child(5),
-  #lhbTbl th:nth-child(6), #lhbTbl td:nth-child(6),
-  #lhbTbl th:nth-child(8), #lhbTbl td:nth-child(8){display:none}
+  /* 龙虎榜表：手机上只留「名称 · 净买 · 涨跌幅」三列，其余压进名称格（见 lhbNameCell）。
+   * 用**列类名**而不是 nth-child：以后加/删列不会让隐藏规则错位（旧写法就踩过这个）。 */
+  #lhbTbl .c-code, #lhbTbl .c-buy, #lhbTbl .c-sell, #lhbTbl .c-dealAmt,
+  #lhbTbl .c-turnover, #lhbTbl .c-orgNet, #lhbTbl .c-reasons{display:none}
+  #lhbTbl td.c-name{max-width:168px;white-space:normal}
+  #lhbTbl td.c-net .r{display:none}
+  #lhbTbl .mob-sub, #lhbTbl .mob-rsn, #lhbTbl .mob-org{display:block}
+  #lhbTbl .mob-rsn{max-width:168px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  /* 近 5 日龙虎榜：窄屏去掉「机构参与」（家数已能从机构净买那列旁证），4 列可整屏放下 */
+  #lhbSeriesTbl .c-orgN{display:none}
+  /* 63 行的大表在手机上不要 440px 的嵌套滚动区（太矮），也不要无限拉长页面：
+   * 给 70vh 的有界视口，表内滚动、下面的面板仍然够得着。 */
+  #lhbTblWrap{max-height:70vh}
+  .kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 }
 .ladder{display:flex;flex-direction:column;gap:8px;min-width:0}
 /* 晋级概念那张表是 6 列 nowrap（≈672px）⇒ 必须由容器自己横滚，否则会把整页撑宽（实测手机端 390→672） */
@@ -123,6 +140,7 @@ td .code{color:var(--sub);font-size:11.5px}
 .tag.lhb{color:var(--accent);border-color:var(--chipLine);background:var(--chip)}
 .tag.zt{color:var(--up);border-color:#f8514966;background:#f8514914}
 .tag.zb{color:var(--down);border-color:#2ea04366;background:#2ea04314}
+.tag.seal{color:var(--sub);border-color:var(--line);background:var(--panel)}
 .tag.miss{color:var(--warn);border-color:#d2992266;background:var(--warnbg)}
 td .r{margin-left:4px;font-size:11px}
 /* 涨停原因：名称下方一行（不新增列，手机端也不会被 nth-child 隐藏规则错位） */
@@ -146,3 +164,32 @@ td .rsn{display:block;max-width:260px;overflow:hidden;text-overflow:ellipsis;col
 .tag.unverified{color:var(--sub);border-color:var(--line);background:var(--panel2)}
 .foot{max-width:1600px;margin:0 auto;padding:10px 16px;color:var(--sub);font-size:11.5px;display:flex;flex-direction:column;gap:4px}
 .hl{background:#d2992233}
+/* ---------------- 个股详情抽屉（2026-11-07） ----------------
+ * 只由 lhb_detail.js 打开/关闭；`hidden` 属性必须真的生效（否则 display:flex 会盖掉 UA 的 [hidden]）。 */
+.drawerMask[hidden],.drawer[hidden]{display:none}
+.drawerMask{position:fixed;inset:0;background:#0008;z-index:50}
+.drawer{position:fixed;top:0;right:0;height:100%;width:430px;max-width:100%;background:var(--panel);
+  border-left:1px solid var(--line);z-index:51;display:flex;flex-direction:column;box-shadow:-14px 0 34px #0007}
+.drawer .dhead{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:10px 14px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel)}
+.drawer .dtitle{display:flex;align-items:baseline;gap:8px;min-width:0}
+.drawer .dtitle b{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.drawer .dbody{overflow:auto;padding:4px 14px 22px}
+.drawer h3{font-size:12px;color:var(--sub);margin:13px 0 3px;font-weight:600}
+.dclose{font-size:18px;line-height:1;padding:1px 9px}
+.dgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px 8px;margin:5px 0 2px}
+.dcell{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:5px 8px;min-width:0}
+.dcell span{display:block;font-size:11px;color:var(--sub)}
+.dcell b{display:block;font-size:13.5px;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis}
+.drsn{margin:2px 0 0;padding-left:16px;font-size:12px;line-height:1.55}
+.dnote{font-size:11.5px;color:var(--sub);background:var(--panel2);border:1px dashed var(--line);border-radius:8px;padding:6px 8px}
+.dchains .tag{margin:2px 3px 2px 0}
+.dfoot{font-size:11px;color:var(--sub);margin:16px 0 0;border-top:1px solid var(--line);padding-top:8px}
+.dhrow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:10px 0 2px}
+html[data-theme="light"] .drawerMask{background:#0003}
+body.drawerOpen{overflow:hidden}
+@media (max-width:700px){
+  .drawer{width:100%;border-left:0}
+  .dgrid{grid-template-columns:1fr 1fr}
+  .seg{flex:1 1 100%}
+}
