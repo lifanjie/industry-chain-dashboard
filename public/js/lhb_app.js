@@ -161,6 +161,7 @@
       { k: "code", t: "代码", fmt: function (r) { return "<span class='code'>" + esc(r.code) + "</span>"; } },
       { k: "name", t: "名称", fmt: function (r) { return "<b>" + esc(r.name) + "</b>" + zbBadges(r); } },
       { k: "ind", t: "行业", fmt: function (r) { return esc(r.ind || "—"); } },
+      { k: "chain", t: "产业链", fmt: function (r) { var c = chainsOf(r.code); return c.length ? c.map(function (x) { return "<span class='tag chain'>" + esc(x) + "</span>"; }).join("") : "<span class='sub'>—</span>"; } },
       { k: "pct", t: "涨幅", fmt: function (r) { return "<span class='" + cls(r.pct) + "'>" + pct(r.pct) + "</span>"; } },
       { k: "price", t: "现价", fmt: function (r) { return nf(r.price); } },
       { k: "toLimit", t: "距涨停", fmt: function (r) {
@@ -172,7 +173,6 @@
       { k: "turnover", t: "换手", fmt: function (r) { return nf(r.turnover) + "%"; } },
       { k: "amplitude", t: "振幅", fmt: function (r) { return nf(r.amplitude) + "%"; } },
       { k: "firstSeal", t: "首封", fmt: function (r) { return esc(r.firstSeal || "—"); } },
-      { k: "chain", t: "产业链", fmt: function (r) { var c = chainsOf(r.code); return c.length ? c.map(function (x) { return "<span class='tag chain'>" + esc(x) + "</span>"; }).join("") : "<span class='sub'>—</span>"; } },
       { k: "reason", t: "原因", fmt: function (r) { return r.reason ? reasonHtml(r) : "<span class='sub'>—</span>"; } }
     ],
     lhb: [
