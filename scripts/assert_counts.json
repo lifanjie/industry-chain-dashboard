@@ -1,6 +1,6 @@
 {
   "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
-  "updatedAt": "2026-11-07T10:42:27",
+  "updatedAt": "2026-11-07T11:49:27",
   "reason": "（未写原因）",
   "counts": {
     "test/test_dashboard.js": 565,
@@ -75,7 +75,7 @@
     "test/test_news_agent.js": 57,
     "test/test_news_agent_night.js": 35,
     "test/test_news_board_query.js": 13,
-    "test/test_boot_timers.js": 37,
+    "test/test_boot_timers.js": 38,
     "test/test_phase_windows.js": 101,
     "test/test_table_align.js": 28,
     "test/test_push_news.js": 41,

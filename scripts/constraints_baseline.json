@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-11-07T10:33:12",
-  "reason": "新增 test_seal_minute.js (FTShare封单模块纯函数测试,11项断言)",
+  "updatedAt": "2026-11-07T11:39:43",
+  "reason": "test_seal_minute断言站点调整+roadmap归档",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -271,7 +271,7 @@
       "test_auth.js": 126,
       "test_backtest.js": 38,
       "test_badge_clock.js": 131,
-      "test_boot_timers.js": 31,
+      "test_boot_timers.js": 32,
       "test_chain_skip.js": 9,
       "test_chip_shape.js": 53,
       "test_constraints.js": 112,

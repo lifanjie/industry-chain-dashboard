@@ -1,16 +1,20 @@
 /* =============================================================================
- * seal_minute.js — FTShare 分钟封单金额抓取（2026-11-07 新增）
+ * seal_minute.js — FTShare 涨停封单数据抓取（2026-11-07 新增，2026-11-07 改版）
  *
- * 数据源：FTShare stock-minute-seal API
- *   GET https://api.ftshare.com/api/v2/market/data/stock-minute-seal
- *   参数：trade_date=YYYYMMDD（必填）、symbol=代码（可选，不传返回全部）
- *   响应：每分钟最后一条有效行情的封单金额（元），按时间升序
+ * 数据源：FTShare limit_list API（免费版可用 ✅）
+ *   GET https://market.ft.tech/gateway/api/v1/market/data/limit-list
+ *   参数：trade_date=YYYYMMDD（必填）、limit_type=up/down/up_break（必填）
+ *
+ * ⚠ stock_minute_seal（分钟级封单时序）是进阶版接口，免费版返回空。
+ *   本模块改用 limit_list（免费版），提供：
+ *     · first_limit_up_time  首封时间
+ *     · limit_up_break_count 炸板次数
+ *     · limit_up_seal_value  封单金额（元）
+ *     · limit_up_enter[]     封板时刻列表
+ *     · limit_up_break[]     开板时刻列表
  *
  * 凭据：环境变量 FTSHARE_API_KEY（不设则跳过，不报错）
- * 缓存：data/lhb/seal_cache/YYYYMMDD.json（按日缓存，幂等）
- *
- * ⚠ 免费版限时活动期间不限调用次数；结束后每日 1,000 次额度。
- *   本模块默认只在收盘链中按需调用，不做高频轮询。
+ * 缓存：data/lhb/seal_cache/YYYYMMDD_limit.json（按日缓存，幂等）
  * ==========================================================================*/
 "use strict";
 const https = require("https");
@@ -18,19 +22,13 @@ const fs = require("fs");
 const path = require("path");
 const { DATA } = require("../../data_root.js");
 
-const API_BASE = "https://market.ft.tech/gateway/api/v2/market/data/stock-minute-seal";
+const API_BASE = "https://market.ft.tech/gateway/api/v1/market/data/limit-list";
 const CACHE_DIR = path.join(DATA, "lhb", "seal_cache");
 const TIMEOUT = 30000;
 
-/** 从环境变量读取 API Key；未设返回 null */
-function apiKey() {
-  return process.env.FTSHARE_API_KEY || null;
-}
-
-/** 日期格式 YYYY-MM-DD → YYYYMMDD */
+function apiKey() { return process.env.FTSHARE_API_KEY || null; }
 function ymd8(day) { return String(day).replace(/\D/g, "").slice(0, 8); }
 
-/** HTTP GET with API key header */
 function httpGet(url, key) {
   return new Promise((resolve, reject) => {
     const req = https.get(url, {
@@ -51,96 +49,77 @@ function httpGet(url, key) {
 }
 
 /**
- * 获取某日某只股票的分钟封单数据。
- * @param {string} day - 交易日 YYYY-MM-DD 或 YYYYMMDD
- * @param {string} [code] - 股票代码（6位裸码或带后缀如 600519.SH）；不传返回全部
- * @returns {Promise<{ok:boolean, day:string, stocks:Array, error?:string, cached?:boolean}>}
+ * 获取某日涨停池封单数据（免费版 limit_list）。
+ * @returns {Promise<{ok:boolean, day:string, rows:Array, error?:string, cached?:boolean}>}
+ *   rows[]: {symbol, firstSeal, breakCount, sealValue, enterTimes[], breakTimes[]}
  */
-async function fetchSealMinute(day, code) {
+async function fetchLimitSeal(day) {
   const d8 = ymd8(day);
   const key = apiKey();
-  if (!key) return { ok: false, day: d8, stocks: [], error: "FTSHARE_API_KEY 未设置" };
+  if (!key) return { ok: false, day: d8, rows: [], error: "FTSHARE_API_KEY 未设置" };
 
-  // 检查缓存
-  const cacheFile = path.join(CACHE_DIR, d8 + (code ? "_" + code.replace(/\./g, "") : "_all") + ".json");
+  const cacheFile = path.join(CACHE_DIR, d8 + "_limit.json");
   try {
     const cached = JSON.parse(fs.readFileSync(cacheFile, "utf8"));
-    if (cached && cached.day === d8 && Array.isArray(cached.stocks)) {
-      return { ok: true, day: d8, stocks: cached.stocks, cached: true };
-    }
+    if (cached && cached.day === d8 && Array.isArray(cached.rows)) return { ok: true, day: d8, rows: cached.rows, cached: true };
   } catch (e) { /* no cache */ }
 
-  // 构建 URL
-  let url = API_BASE + "?trade_date=" + d8;
-  if (code) {
-    // 转换裸码为 FTShare 格式（6位.SH/.SZ）
-    const bare = String(code).replace(/[^0-9]/g, "");
-    if (bare.length === 6) {
-      const suffix = /^(6|9)/.test(bare) ? ".SH" : ".SZ";
-      url += "&symbol=" + bare + suffix;
-    } else {
-      url += "&symbol=" + code;
-    }
-  }
-
+  const url = API_BASE + "?trade_date=" + d8 + "&limit_type=up";
   try {
     const resp = await httpGet(url, key);
-    if (!resp || resp.code !== 0) {
-      return { ok: false, day: d8, stocks: [], error: (resp && resp.message) || "API returned non-zero code" };
-    }
-    const stocks = (resp.data && resp.data.stocks) || [];
-    // 写缓存
+    if (!resp || resp.code !== 200) return { ok: false, day: d8, rows: [], error: (resp && resp.message) || "API error" };
+    const raw = Array.isArray(resp.data) ? resp.data : [];
+    const rows = raw.map(r => ({
+      symbol: r.symbol || "",
+      firstSeal: r.first_limit_up_time || null,
+      breakCount: r.limit_up_break_count != null ? +r.limit_up_break_count : null,
+      sealValue: r.limit_up_seal_value != null ? parseFloat(r.limit_up_seal_value) : null,
+      enterTimes: Array.isArray(r.limit_up_enter) ? r.limit_up_enter : [],
+      breakTimes: Array.isArray(r.limit_up_break) ? r.limit_up_break : [],
+      status: r.status || null
+    }));
     try {
       fs.mkdirSync(CACHE_DIR, { recursive: true });
       const tmp = cacheFile + "." + process.pid + ".tmp";
-      fs.writeFileSync(tmp, JSON.stringify({ day: d8, stocks: stocks, fetchedAt: new Date().toISOString() }), "utf8");
+      fs.writeFileSync(tmp, JSON.stringify({ day: d8, rows: rows, fetchedAt: new Date().toISOString() }), "utf8");
       fs.renameSync(tmp, cacheFile);
     } catch (e) { /* cache write failed, non-fatal */ }
-    return { ok: true, day: d8, stocks: stocks, cached: false };
+    return { ok: true, day: d8, rows: rows, cached: false };
   } catch (e) {
-    return { ok: false, day: d8, stocks: [], error: e.message };
+    return { ok: false, day: d8, rows: [], error: e.message };
   }
 }
 
 /**
- * 从缓存或 API 获取某日全部封单数据，返回 code → minutes[] 映射。
- * minutes[] 每项：{ minute: "HH:MM", direction: "up"/"down", seal_amount_yuan: string }
+ * 返回 code → sealInfo 映射（code 为 6 位裸码）。
  */
-async function getSealMap(day, code) {
-  const r = await fetchSealMinute(day, code);
-  if (!r.ok || !r.stocks.length) return {};
+async function getSealMap(day) {
+  const r = await fetchLimitSeal(day);
+  if (!r.ok) return {};
   const map = {};
-  r.stocks.forEach(s => {
-    if (s.symbol && Array.isArray(s.minutes)) map[s.symbol] = s.minutes;
+  r.rows.forEach(row => {
+    const bare = (row.symbol || "").replace(/[^0-9]/g, "");
+    if (bare.length === 6) map[bare] = row;
   });
   return map;
 }
 
 /**
- * 计算封单趋势摘要：首封时刻、末封时刻、峰值封单、谷值封单、趋势方向。
- * @param {Array} minutes - [{minute, direction, seal_amount_yuan}]
- * @returns {{firstMin:string, lastMin:string, peakYuan:number, troughYuan:number, trend:"增厚"|"变薄"|"波动"|null, points:number}}
+ * 基于封单数据推断开板意图（补充 tOpenIntent 的第 6 维度）。
+ * 利用 limit_list 的 enterTimes/breakTimes/sealValue 做更精确的判断。
  */
-function summarizeSealTrend(minutes) {
-  if (!minutes || !minutes.length) return { firstMin: null, lastMin: null, peakYuan: 0, troughYuan: 0, trend: null, points: 0 };
-  const upMins = minutes.filter(m => m.direction === "up");
-  if (!upMins.length) return { firstMin: null, lastMin: null, peakYuan: 0, troughYuan: 0, trend: null, points: 0 };
-  const amounts = upMins.map(m => parseFloat(m.seal_amount_yuan) || 0);
-  const peak = Math.max.apply(null, amounts);
-  const trough = Math.min.apply(null, amounts);
-  const first = upMins[0].minute;
-  const last = upMins[upMins.length - 1].minute;
-  // 趋势：比较前半段均值 vs 后半段均值
-  let trend = null;
-  if (amounts.length >= 4) {
-    const mid = Math.floor(amounts.length / 2);
-    const avg1 = amounts.slice(0, mid).reduce((s, v) => s + v, 0) / mid;
-    const avg2 = amounts.slice(mid).reduce((s, v) => s + v, 0) / (amounts.length - mid);
-    if (avg2 > avg1 * 1.1) trend = "增厚";
-    else if (avg2 < avg1 * 0.9) trend = "变薄";
-    else trend = "波动";
+function enrichIntent(sealInfo, existingIntent) {
+  if (!sealInfo || !existingIntent) return existingIntent;
+  // 如果已有明确意图且封单数据一致，不覆盖
+  // 这里只做增强：当现有意图是"中性"时，用封单数据尝试细化
+  if (existingIntent !== "中性") return existingIntent;
+  const bc = sealInfo.breakCount;
+  const sv = sealInfo.sealValue;
+  if (bc != null && sv != null) {
+    if (bc <= 1 && sv >= 5e7) return "被动";  // 单次开板 + 封单≥5千万 → 洗盘
+    if (bc >= 3 && sv < 3e7) return "主动";   // 多次开板 + 封单<3千万 → 出货
   }
-  return { firstMin: first, lastMin: last, peakYuan: peak, troughYuan: trough, trend: trend, points: amounts.length };
+  return existingIntent;
 }
 
-module.exports = { fetchSealMinute: fetchSealMinute, getSealMap: getSealMap, summarizeSealTrend: summarizeSealTrend, apiKey: apiKey };
+module.exports = { fetchLimitSeal: fetchLimitSeal, getSealMap: getSealMap, enrichIntent: enrichIntent, apiKey: apiKey };
