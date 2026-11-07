@@ -636,6 +636,7 @@ function attach(payload, stats) {
     intentLhbCross: stats.intentLhbCross || null,
     intentSealCross: stats.intentSealCross || null,
     byStreak: (stats.baseRates && stats.baseRates.byStreak) || [],
+    fineCells: (stats.baseRates && stats.baseRates.cells) || [],
     yesterday: prom && prom.base != null ? { base: prom.base, promoted: prom.hit, broken: prom.broken,
       fresh: prom.fresh, byLbc: prom.byLbc || [], prev: (payload.stats && payload.stats.prev) || null } : null,
     eval: {

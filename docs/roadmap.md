@@ -1461,3 +1461,24 @@ npm run check
 **判据**：`npm run lint` 全绿 · `test_lhb.js` 164 项通过。`sw.js` CACHE → **v178**。
 
 **改动文件**：`public/js/lhb_app.js` / `public/sw.js` / `scripts/constraints_baseline.json` / `docs/roadmap.md`
+
+## §六百九十 1板晋级率精细化：四维精细格回退 + 晋级因子标签（2026-11-08）
+
+**需求**：用户从1板开始买，需要更精细的晋级成功率预判。
+
+**现状**：概率表只有 `streak|oneWord` 2维（1|N=14.0%），但 stats.json 已有 `streak|sealBucket|openBucket|ratioBucket` 4维精细格（32个1板格，晋级率 7.8%~45.9%），前端未消费。
+
+**改动**：
+1. **服务端**：`lhb_analysis.attach` 新增 `fineCells` 字段，把 stats.json 的四维精细格传给前端。
+2. **前端 probForRow**：回退链从2级变3级——①精确格(streak|oneWord) → ②★精细格(4维,n≥20) → ③byStreak粗档。新增 `fineCellKey()` 与服务端 `cellKey` 同口径。
+3. **probCell 展示**：精细格回退时标 ≈ 并 tooltip 说明"四维精细格（首封·开板·封单比·板数）"。
+4. **涨停池1板晋级因子标签**：`ztBadges` 给1板非一字票追加 🟢早封/🔴晚封、🟢厚封单/🔴薄封单、🔴多炸板 标签（含 tooltip）。
+
+**实测数据**（246天统计）：
+- 首封≤09:35 + 封单3-6% → **45.9%** (n=183)
+- 首封≤09:35 + 0开板 + 1-3% → **27.2%** (n=636)  
+- 首封>13:30 + 炸板≥2 + 封单<1% → **7.8%** (n=461)
+
+**判据**：`npm run lint` 全绿 · `test_lhb.js` 164 项通过。`sw.js` CACHE → **v182**。
+
+**改动文件**：`src/server/lhb_analysis.js` / `public/js/lhb_app.js` / `public/sw.js` / `scripts/constraints_baseline.json` / `scripts/lint_baseline.json` / `docs/roadmap.md`

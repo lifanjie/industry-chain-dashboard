@@ -1,7 +1,7 @@
 {
   "note": "scripts/lint.js 的基线（文件行数棘轮 + 前端内联 on* 棘轮；两者都只许变短）",
-  "updatedAt": "2026-11-07T16:34:23",
-  "reason": "chain_fill纳入炸板池补链(+13行)",
+  "updatedAt": "2026-11-07T16:47:43",
+  "reason": "v182 1板精细格回退+晋级因子标签(+35行)",
   "sizes": {
     "src/core/alerts_core.js": 262,
     "src/core/backtest_core.js": 267,
@@ -153,7 +153,7 @@
     "src/server/intraday_schedule.js": 110,
     "src/server/ledger_file.js": 138,
     "src/server/leftside_watch.js": 118,
-    "src/server/lhb_analysis.js": 680,
+    "src/server/lhb_analysis.js": 681,
     "src/server/lhb_api.js": 117,
     "src/server/lhb_archive.js": 225,
     "src/server/lhb_backfill.js": 48,
@@ -287,7 +287,7 @@
     "public/js/dashboard_boot.js": 40,
     "public/js/event_delegate.js": 174,
     "public/js/futures_view.js": 406,
-    "public/js/lhb_app.js": 796,
+    "public/js/lhb_app.js": 831,
     "public/js/lhb_detail.js": 574,
     "public/js/market_data.js": 220,
     "public/js/mobile_app.js": 1691,

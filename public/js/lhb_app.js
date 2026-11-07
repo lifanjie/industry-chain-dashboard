@@ -99,6 +99,17 @@
     if(r.themeWidth!=null&&r.themeWidth>=3) out+=tag(r.themeWidth>=5?"lead":"multi",r.themeWidth>=5?"🔥强联动"+r.themeWidth:"🔗联动"+r.themeWidth,"所属题材当日涨停家数");
     var W = whyOf(r.code);
     if (W && !W.in && (r.lbc || 0) >= 2) out += tag("risk", "未入候选", (W.why || []).join("；"));
+    /* ★ 1板晋级因子标签（帮助用户快速判断1板质量） */
+    if ((r.lbc || 0) === 1 && st !== "一字板") {
+      var fm = hhmmMin(r.firstSeal);
+      if (fm != null && fm <= 9*60+35) out += tag("lead", "🟢早封", "首封≤09:35，历史晋级率显著高于晚封");
+      else if (fm != null && fm > 14*60) out += tag("risk", "🔴晚封", "首封>14:00，历史晋级率偏低");
+      var sr = LhbDetail.sealRatio(r);
+      if (sr != null && sr >= 0.03) out += tag("lead", "🟢厚封单", "封单/流通≥3%，主力控盘强");
+      else if (sr != null && sr < 0.01) out += tag("risk", "🔴薄封单", "封单/流通<1%，回封后抛压大");
+      var bn = r.breakCnt != null ? r.breakCnt : (r.openNum != null ? r.openNum : null);
+      if (bn != null && bn >= 2) out += tag("risk", "🔴多炸板", "炸板≥2次，控盘弱");
+    }
     return out;
   }
   function zbBadges(r) {
@@ -498,6 +509,22 @@
     else out.push("<span class='sub'>净卖/无</span>");
     return out.join("") + "<span class='sub r'>分" + (x.lhbScore == null ? "—" : x.lhbScore) + "</span>";
   }
+  /* ★ 精细格 key 生成（与服务端 lhb_analysis.cellKey 同口径） */
+  function fineCellKey(r) {
+    var lk = r.lbc != null ? r.lbc : r.streak;
+    if (lk == null) return null;
+    var sk = lk >= 5 ? ">=5" : String(lk);
+    /* sealBucket */
+    var fm = hhmmMin(r.firstSeal);
+    var sb = fm == null ? "unknown" : (fm <= 9*60+35 ? "<=09:35" : (fm <= 10*60+30 ? "09:35-10:30" : (fm <= 13*60+30 ? "10:30-13:30" : ">13:30")));
+    /* openBucket */
+    var on = r.openNum != null ? r.openNum : (r.breakCnt != null ? r.breakCnt : null);
+    var ob = on == null ? "unknown" : (on <= 0 ? "0" : (on === 1 ? "1" : ">=2"));
+    /* ratioBucket */
+    var sr = LhbDetail.sealRatio(r);
+    var rb = (sr == null || !isFinite(sr)) ? "unknown" : (sr < 0.01 ? "<1%" : (sr < 0.03 ? "1-3%" : (sr < 0.06 ? "3-6%" : ">=6%")));
+    return sk + "|" + sb + "|" + ob + "|" + rb;
+  }
   function probForRow(r) {
     /* ★ 龙头候选行用 streak，涨停池行用 lbc；两者都认 */
     var lk = r && (r.lbc != null ? r.lbc : r.streak);
@@ -505,9 +532,16 @@
     var s = lk >= 5 ? ">=5" : String(lk);
     var ow = sealType(r) === "一字板" ? "Y" : "N";
     var exact = (S.probTable || []).find(function (x) { return x.key === s + "|" + ow; }) || null;
-    /* 精确格 n≥20 直接用；否则回退到同板数档（byStreak），并标 fallback */
+    /* ① 精确格 n≥20 直接用 */
     if (exact && exact.n >= 20) return exact;
     var a = analysis();
+    /* ② ★ 精细格回退（4维：streak|sealBucket|openBucket|ratioBucket） */
+    var fk = fineCellKey(r);
+    if (fk && a && a.fineCells) {
+      var fc = a.fineCells.find(function (x) { return x.key === fk; });
+      if (fc && fc.n >= 20) return { p: fc.rate || fc.hit/fc.n, n: fc.n, hit: fc.hit, ci: fc.ci, key: fk, fallback: "fine" };
+    }
+    /* ③ byStreak 粗档兜底 */
     var bs = (a && a.byStreak || []).find(function (x) { return x.streak === s; });
     if (bs && bs.n >= 20) return { p: bs.rate, n: bs.n, hit: bs.hit, ci: bs.ci, key: s, fallback: "streak" };
     return exact; /* n<20 且无回退，仍返回让 probCell 显示样本不足 */
@@ -528,10 +562,11 @@
   function probCell(x) {
     var c = x.prob || probForRow(x);
     if (!c) return "<span class='sub'>—</span>";
-    /* ★ 精确格 n<20 时尝试 byStreak 回退（龙头候选表的 x.prob 可能 n<20 但 byStreak 够用） */
-    if (c.n < 20 && !c.fallback) { var fb = probForRow(x); if (fb && fb.fallback === "streak" && fb.n >= 20) c = fb; }
+    /* ★ 精确格 n<20 时尝试精细格/byStreak 回退 */
+    if (c.n < 20 && !c.fallback) { var fb = probForRow(x); if (fb && (fb.fallback === "fine" || fb.fallback === "streak") && fb.n >= 20) c = fb; }
     if (c.n < 20) return "<span class='sub'>样本不足</span>";
-    var fbLabel = c.fallback === "streak" ? "<span class='sub' title='精确格样本不足，已回退到同板数档'>≈</span>" : "";
+    var FB_TIP = { fine: "四维精细格（首封·开板·封单比·板数）", streak: "同板数档汇总" };
+    var fbLabel = c.fallback ? "<span class='sub' title='" + (FB_TIP[c.fallback]||"") + "'>≈</span>" : "";
     var html = fbLabel + "<b class='up'>" + (c.p * 100).toFixed(1) + "%</b><span class='sub r'>n=" + c.n +
       (c.ci ? " · " + (c.ci[0] * 100).toFixed(0) + "~" + (c.ci[1] * 100).toFixed(0) + "%" : "") + "</span>";
     /* T字板：追加意图分档的次日涨停率（文案直接体现类型差异） */
