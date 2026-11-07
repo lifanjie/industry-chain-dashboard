@@ -1453,3 +1453,29 @@ npm run check
 **实测**：`npm run check` 退出码 0
 
 **判据命令**：`npm run check` · `node src/server/lhb_archive.js --list`
+
+---
+
+### 二百二十、FTShare 免费版封单数据接入打板策略（2026-11-07）
+
+**目标**：借助 FTShare 免费版数据完善打板策略。
+
+**实测发现**：
+- `stock_minute_seal`（分钟级封单时序）是进阶版接口，免费版返回空
+- `limit_list`（涨跌停池）是免费版接口，返回 **47 只涨停股**的完整封单数据
+- 可用字段：`first_limit_up_time` / `limit_up_break_count` / `limit_up_seal_value` / `limit_up_enter[]` / `limit_up_break[]`
+
+**接入链路**：
+1. `seal_minute.js` → `fetchLimitSeal(day)` 获取当日涨停封单（缓存到 `data/lhb/seal_cache/`）
+2. `lhb_api.js` → `/api/lhb` 响应注入 `ftSealValue` / `ftBreakCount` / `ftFirstSeal` / `ftEnterTimes` / `ftBreakTimes`
+3. `enrichIntent(sealInfo, existingIntent)` → 当 tOpenIntent 为"中性"时用封单数据细化
+4. `chain_late.js` → 每日落盘后自动调用 `cacheSeal()` 缓存封单
+5. `lhb_app.js` → `ztBadges` 追加 💰封单徽章（金额 + 炸板 + 首封）
+
+**改动文件**：`lhb_api.js` / `chain_late.js` / `lhb_backfill.js` / `lhb_app.js` / `pack_deploy.js` / `AGENTS.md`
+
+**实测**：`npm run check` 退出码 0
+
+**判据命令**：`npm run check`
+
+**还剩**：① 龙虎榜明细(`abnormal_trading_details`)补充历史机构席位；② 资金流向(`stock_capital_flows`)作为辅助维度；③ FTShare 封单数据纳入历史统计 `stats.json`
