@@ -130,9 +130,11 @@ function statsOf(days) {
   }
   /* 基准率：D 行 → D+1 是否仍在池（只到倒数第二天） */
   const byStreak = {}, byIntent = {};
+  const intentDaily = [];  /* ★ H9：按日记录 passive/active 的 hit/n，用于两半切分 */
   for (let i = 0; i < order.length - 1; i++) {
     const d = byDay[order[i]], nxt = byDay[order[i + 1]];
     const nset = new Set((nxt.rows || []).map(r => r.code));
+    let dayP = { n: 0, hit: 0 }, dayA = { n: 0, hit: 0 };
     (d.rows || []).filter(r => !r.isSt && !r.isBse && (r.streak || 0) >= 1).forEach(r => {
       const k = A.cellKey(r);
       const c = cells[k] = cells[k] || { key: k, bucket: A.cellOf(r), n: 0, hit: 0 };
@@ -146,8 +148,11 @@ function statsOf(days) {
         const ik = intent + "|" + sk;
         const ib = byIntent[ik] = byIntent[ik] || { intent: intent, streak: sk, n: 0, hit: 0 };
         ib.n++; if (nset.has(r.code)) ib.hit++;
+        if (intent === "被动") { dayP.n++; if (nset.has(r.code)) dayP.hit++; }
+        else if (intent === "主动") { dayA.n++; if (nset.has(r.code)) dayA.hit++; }
       }
     });
+    if (dayP.n || dayA.n) intentDaily.push({ date: d.day, p: dayP, a: dayA });
     /* 同题材宽度：只看 2+ 板 */
     const two = (d.rows || []).filter(r => !r.isSt && !r.isBse && (r.streak || 0) >= 2);
     const cnt = {};
@@ -168,6 +173,37 @@ function statsOf(days) {
   const byIntentOut = Object.keys(byIntent).map(k => byIntent[k])
     .map(c => Object.assign({}, c, { rate: c.n ? c.hit / c.n : null, ci: c.n >= A.MIN_CELL_N ? A.wilson(c.hit, c.n) : null,
       sufficient: c.n >= A.MIN_CELL_N }));
+  /* ★ H9 评估：被动 vs 主动（全窗口 + 两半切分） */
+  const h9 = (function() {
+    const pAll = { n: 0, hit: 0 }, aAll = { n: 0, hit: 0 };
+    intentDaily.forEach(d => { pAll.n += d.p.n; pAll.hit += d.p.hit; aAll.n += d.a.n; aAll.hit += d.a.hit; });
+    if (pAll.n < 50 || aAll.n < 50) return { status: "insufficient", pN: pAll.n, aN: aAll.n };
+    const pr = pAll.hit / pAll.n, ar = aAll.hit / aAll.n, diff = pr - ar;
+    const pp = (pAll.hit + aAll.hit) / (pAll.n + aAll.n);
+    const se = Math.sqrt(pp * (1 - pp) * (1 / pAll.n + 1 / aAll.n));
+    const z = se > 0 ? diff / se : 0;
+    const pval = 2 * (1 - normalCDF(Math.abs(z)));
+    // 两半切分
+    const mid = Math.floor(intentDaily.length / 2);
+    const h1 = { p: { n: 0, hit: 0 }, a: { n: 0, hit: 0 } }, h2 = { p: { n: 0, hit: 0 }, a: { n: 0, hit: 0 } };
+    intentDaily.forEach((d, i) => {
+      const tgt = i < mid ? h1 : h2;
+      tgt.p.n += d.p.n; tgt.p.hit += d.p.hit; tgt.a.n += d.a.n; tgt.a.hit += d.a.hit;
+    });
+    const d1 = h1.p.n && h1.a.n ? (h1.p.hit / h1.p.n - h1.a.hit / h1.a.n) : null;
+    const d2 = h2.p.n && h2.a.n ? (h2.p.hit / h2.p.n - h2.a.hit / h2.a.n) : null;
+    const bothPositive = d1 != null && d2 != null && d1 > 0 && d2 > 0;
+    const passed = diff >= 0.05 && pval < 0.10 && bothPositive;
+    return { status: passed ? "passed" : "failed", pN: pAll.n, aN: aAll.n, pRate: pr, aRate: ar,
+      diff: diff, z: z, pval: pval, halves: { first: { n: h1.p.n + h1.a.n, diff: d1 }, second: { n: h2.p.n + h2.a.n, diff: d2 } },
+      criteria: { ge5pp: diff >= 0.05, pLt010: pval < 0.10, bothPositive: bothPositive } };
+  })();
+  function normalCDF(x) {
+    const t = 1 / (1 + 0.2316419 * Math.abs(x));
+    const d = 0.39894228040 * Math.exp(-x * x / 2);
+    const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+    return x > 0 ? 1 - p : p;
+  }
 
   /* H1：题材龙头 vs **同题材非龙头**（D+1 是否仍涨停） */
   const hitDaily = [];
@@ -227,6 +263,7 @@ function statsOf(days) {
     window: { from: order[0] || null, to: order[order.length - 1] || null, days: order.length, missing: [] },
     coverage: { days: order.length, expected: order.length },
     daily: daily, baseRates: { cells: cellsOut, breadth: breadthOut, byStreak: byStreakOut, byIntent: byIntentOut },
+    intentEval: h9,
     leaderEval: leaderEval,
     themeEval: themeEval,
     market: { q: market.q, cells: market.cells || [], unconditional: null },
