@@ -99,16 +99,26 @@
     if(r.themeWidth!=null&&r.themeWidth>=3) out+=tag(r.themeWidth>=5?"lead":"multi",r.themeWidth>=5?"🔥强联动"+r.themeWidth:"🔗联动"+r.themeWidth,"所属题材当日涨停家数");
     var W = whyOf(r.code);
     if (W && !W.in && (r.lbc || 0) >= 2) out += tag("risk", "未入候选", (W.why || []).join("；"));
-    /* ★ 1板晋级因子标签（帮助用户快速判断1板质量） */
-    if ((r.lbc || 0) === 1 && st !== "一字板") {
-      var fm = hhmmMin(r.firstSeal);
+    /* ★ 晋级因子标签（多维度辅助判断，所有板数通用） */
+    if (st !== "一字板") {
+      var fm = hhmmMin(r.qFirstSeal || r.firstSeal);
       if (fm != null && fm <= 9*60+35) out += tag("lead", "🟢早封", "首封≤09:35，历史晋级率显著高于晚封");
       else if (fm != null && fm > 14*60) out += tag("risk", "🔴晚封", "首封>14:00，历史晋级率偏低");
       var sr = LhbDetail.sealRatio(r);
-      if (sr != null && sr >= 0.03) out += tag("lead", "🟢厚封单", "封单/流通≥3%，主力控盘强");
-      else if (sr != null && sr < 0.01) out += tag("risk", "🔴薄封单", "封单/流通<1%，回封后抛压大");
-      var bn = r.breakCnt != null ? r.breakCnt : (r.openNum != null ? r.openNum : null);
+      if (sr != null && sr >= 3) out += tag("lead", "🟢厚封单", "封单/流通≥3%，主力控盘强");
+      else if (sr != null && sr < 1) out += tag("risk", "🔴薄封单", "封单/流通<1%，回封后抛压大");
+      var bn = r.qOpenNum != null ? r.qOpenNum : (r.openNum != null ? r.openNum : null);
       if (bn != null && bn >= 2) out += tag("risk", "🔴多炸板", "炸板≥2次，控盘弱");
+      /* 流通市值分档 */
+      var fc = num(r.qFloatCap || r.floatCap);
+      if (fc != null) {
+        if (fc < 3e9) out += tag("multi", "小盘", "流通<30亿，弹性大但流动性差");
+        else if (fc > 1e11) out += tag("seal", "大盘", "流通>100亿，封板需更多资金");
+      }
+      /* 成交额/换手 */
+      var amt = num(r.amount), to = num(r.qTurnover || r.turnover);
+      if (amt != null && amt > 5e8) out += tag("lead", "放量", "成交>5亿，资金参与度高");
+      else if (amt != null && amt < 1e8) out += tag("risk", "缩量", "成交<1亿，关注度低");
     }
     return out;
   }
@@ -584,7 +594,7 @@
     var fbLabel = c.fallback ? "<span class='sub' title='" + (FB_TIP[c.fallback]||"") + "'>≈</span>" : "";
     var html = fbLabel + "<b class='up'>" + (c.p * 100).toFixed(1) + "%</b><span class='sub r'>n=" + c.n +
       (c.ci ? " · " + (c.ci[0] * 100).toFixed(0) + "~" + (c.ci[1] * 100).toFixed(0) + "%" : "") + "</span>";
-    /* T字板：追加意图分档的次日涨停率（文案直接体现类型差异） */
+    /* T字板：追加意图分档的次日涨停率 */
     var ir = intentRateFor(x);
     if (ir) {
       var diff = ir.rate - c.p;
@@ -593,6 +603,19 @@
       html += "<br><span class='sub " + cls + "'>" + esc(ir.intent) + " " + (ir.rate * 100).toFixed(1) + "%" +
         (arrow ? " " + arrow : "") + " n=" + ir.n + "</span>";
     }
+    /* ★ 影响因子摘要（帮助用户理解概率背后的逻辑） */
+    var factors = [];
+    var fm = hhmmMin(x.qFirstSeal || x.firstSeal);
+    if (fm != null) { if (fm <= 9*60+35) factors.push("早封"); else if (fm > 14*60) factors.push("晚封"); }
+    var sr = LhbDetail.sealRatio(x);
+    if (sr != null) { if (sr >= 3) factors.push("厚封单"); else if (sr < 1) factors.push("薄封单"); }
+    var fc = num(x.qFloatCap || x.floatCap);
+    if (fc != null) { if (fc < 3e9) factors.push("小盘"); else if (fc > 1e11) factors.push("大盘"); }
+    var amt = num(x.amount);
+    if (amt != null) { if (amt > 5e8) factors.push("放量"); else if (amt < 1e8) factors.push("缩量"); }
+    var bn = x.qOpenNum != null ? x.qOpenNum : (x.openNum != null ? x.openNum : null);
+    if (bn != null && bn >= 2) factors.push("多炸板");
+    if (factors.length) html += "<br><span class='sub' title='影响晋级的关键因子'>" + factors.map(function(f){return f;}).join("·") + "</span>";
     return html;
   }
   function renderLeaders() {

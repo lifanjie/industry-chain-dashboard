@@ -465,6 +465,8 @@ function normalizeCandidate(r) {
     sealType: sealTypeOf(r),
     tOpenIntent: tOpenIntent(r),
     amount: amountOf(r),
+    floatCap: r.qFloatCap != null ? r.qFloatCap : r.floatCap,
+    ind: r.ind || null,
     reason: reason, primaryTag: primaryOf(reason), tags: tagsOf(reason),
     days: r.qDays != null ? r.qDays : (r.ztStat ? r.ztStat.days : null),
     boards: r.qBoards != null ? r.qBoards : (r.ztStat ? r.ztStat.ct : null),
@@ -494,7 +496,8 @@ function leaderRow(r, role, tag, baseFn, lhbMap, probTable) {
   const pc = (probTable || []).find(x => x.key === pk) || null;
   return { code: r.code, name: r.name, role: role, concept: tag || null, concepts: tag ? [tag] : [],
     streak: r.streak, firstSeal: r.firstSeal, sealRatio: sealRatioOf(r), openNum: r.openNum, ladderPos: r.ladderPos || null, themeWidth: r.themeWidth || null, themeWidthLabel: r.themeWidthLabel || null,
-    turnover: r.turnover, type: r.type, sealType: r.sealType || sealTypeOf(r), tOpenIntent: r.tOpenIntent || tOpenIntent(r),
+    turnover: r.turnover, amount: r.amount, floatCap: r.floatCap, ind: r.ind || null,
+    type: r.type, sealType: r.sealType || sealTypeOf(r), tOpenIntent: r.tOpenIntent || tOpenIntent(r),
     days: r.days, boards: r.boards, reason: r.reason,
     base: base ? { n: base.n, hit: base.hit, rate: base.rate, ci: base.ci, bucket: base.bucket, fallback: base.fallback || null } : null,
     intentBase: r.__intentRates ? intentBaseRateFor(r, r.__intentRates) : null,
