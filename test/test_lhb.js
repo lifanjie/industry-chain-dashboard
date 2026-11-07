@@ -81,7 +81,6 @@ console.log("=== 1. 纯函数：涨停池 / 炸板池字段映射 ===");
     dd.rows.length === 2 && dd.dups === 2 && dd.rows.filter(r => r.code === "000001")[0].lbc === 3,
     "rows=" + dd.rows.length + " dups=" + dd.dups);
 }
-
 console.log("\n=== 2. 纯函数：龙虎榜聚合 / 机构净买 ===");
 {
   const LHB = { result: { data: [
@@ -108,7 +107,6 @@ console.log("\n=== 2. 纯函数：龙虎榜聚合 / 机构净买 ===");
     org["000678"].orgNet === -9e7 && org["000678"].orgSeats === 3, JSON.stringify(org["000678"]));
   chk("机构席位：无机构记录的票不会凭空造一条", Object.keys(org).length === 2);
 }
-
 console.log("\n=== 3. 纯函数：晋级率口径（打板的核心判据）===");
 {
   const prev = [{ code: "A", lbc: 1 }, { code: "B", lbc: 1 }, { code: "C", lbc: 2 }, { code: "D", lbc: 3 }];
@@ -172,7 +170,6 @@ console.log("\n=== 3. 纯函数：晋级率口径（打板的核心判据）==="
     return /^\d{4}-\d{2}-\d{2}$/.test(a.day) && a.day <= "2026-11-06";
   })());
 }
-
 console.log("\n=== 4. 路由 / 登记（漏一处 = 运行时 404 或 401 JSON）===");
 {
   const srv = read("server.js");
@@ -192,7 +189,6 @@ console.log("\n=== 4. 路由 / 登记（漏一处 = 运行时 404 或 401 JSON�
       got.h["Cache-Control"] === "no-store" && got.h["Content-Length"] > 0;
   })());
 }
-
 console.log("\n=== 5. 页面静态契约（CSP / 无内联 / 不 eval）===");
 {
   const html = read("public/lhb.html");
@@ -212,7 +208,6 @@ console.log("\n=== 5. 页面静态契约（CSP / 无内联 / 不 eval）===");
     dash.indexOf('data-page="dashboard"') >= 0 && read("public/js/site_nav.js").indexOf('href: "/lhb"') >= 0 &&
     mob.indexOf('href="/lhb"') >= 0);
 }
-
 console.log("\n=== 6. 并入收尾：两个非产业链池已删除、脚本可在 dry-run 复跑 ===");
 {
   const sb = {}; require("vm").createContext(sb);
@@ -227,7 +222,6 @@ console.log("\n=== 6. 并入收尾：两个非产业链池已删除、脚本可�
     merge.indexOf("--apply") >= 0 && merge.indexOf("anyChain") >= 0 && merge.indexOf("IND_MAP") >= 0);
   chk("并入来源可追溯：新增标的的 note 里写明原池与行业", /原「" \+ srcLabel \+ "」池 · 行业/.test(merge));
 }
-
 console.log("\n=== 7. 自动补链（`src/server/chain_fill.js`）：纯函数 + 文本手术 + 接线 ===");
 {
   const CF = require(path.join(DIR, "src", "server", "chain_fill.js"));
@@ -376,7 +370,6 @@ console.log("\n=== 7. 自动补链（`src/server/chain_fill.js`）：纯函数 +
     pgSrc.indexOf("pool_fill_state.json") >= 0 && pgSrc.indexOf("const TOL = 2") >= 0 && pgSrc.indexOf("st.fin") >= 0,
     "状态文件 + 阈值都在");
 }
-
 console.log("\n=== 10. 页面内容优化（2026-11-06）：交叉标记 / N天M板 / 机构席位 / 环比 ===");
 {
   const html = read("public/lhb.html"), app = read("public/js/lhb_app.js"), css = read("public/css/lhb.css");
@@ -411,7 +404,6 @@ console.log("\n=== 10. 页面内容优化（2026-11-06）：交叉标记 / N天M
   chk("⑪ 页面脚注把「上游空响应会重试 / 不做跨日交叉标记」写清楚（可被用户核对）",
     html.indexOf("仍失败则标「取数失败」") >= 0 && html.indexOf("不做交叉标记") >= 0);
 }
-
 console.log("\n=== 10b. 龙虎榜页优化（2026-11-07）：摘要 / 近5日 / 详情抽屉 ===");
 {
   const app = read("public/js/lhb_app.js"), html = read("public/lhb.html"), css = read("public/css/lhb.css");
@@ -467,7 +459,6 @@ console.log("\n=== 10b. 龙虎榜页优化（2026-11-07）：摘要 / 近5日 / 
     read("public/sw.js").indexOf('"./lhb_detail.js"') >= 0 && read("server.js").indexOf('"lhb_detail.js"') >= 0 &&
     read("tools/pack_deploy.js").indexOf('"public/js/lhb_detail.js"') >= 0);
 }
-
 console.log("\n=== 11. 每日池落盘（预注册 P1–P5）+ 涨停原因 + 仅机构净买 ===");
 {
   const os = require("os");
@@ -540,7 +531,6 @@ console.log("\n=== 11. 每日池落盘（预注册 P1–P5）+ 涨停原因 + �
     read("public/limitup.html").indexOf("data.10jqka.com.cn") >= 0 && read("public/limitup.html").indexOf("data/lhb/") >= 0);
   fs.rmSync(tmp, { recursive: true, force: true });
 }
-
 console.log("\n=== 12. 打板预测（预注册 P1/P2）：龙头排序 / 基准率 / 留出评估 ===");
 {
   const A = ANALYSIS;
@@ -671,7 +661,8 @@ console.log("\n=== 12. 打板预测（预注册 P1/P2）：龙头排序 / 基准
     A.oneWord({ firstSeal: "09:25", lastSeal: "09:40", openNum: 1 }) === false);
   chk("⑨j 题材去噪：名称梗 / 通用业绩·国资标签不当题材；正常标签保留",
     A.isThemeTag("光伏") && A.isThemeTag("人形机器人") && !A.isThemeTag("“羊”字辈") &&
-    !A.isThemeTag("三季报增长") && !A.isThemeTag("河南国资") && !A.isThemeTag("未分类"));
+    !A.isThemeTag("三季报增长") && !A.isThemeTag("河南国资") && !A.isThemeTag("未分类") &&
+    A.tagKind("“羊”字辈") === "名称梗" && A.tagKind("三季报增长") === "通用/事件标签" && A.tagKind("光伏") === null);
   const T1 = { code: "600101", name: "甲", streak: 3, firstSeal: "09:30", sealAmount: 3e8, floatCap: 1e10, tags: ["光伏", "储能"], reason: "光伏+储能" };
   const T2 = { code: "600102", name: "乙", streak: 2, firstSeal: "10:00", sealAmount: 1e8, floatCap: 1e10, tags: ["光伏"], reason: "光伏" };
   const T3 = { code: "600103", name: "丙", streak: 1, firstSeal: "09:25", sealAmount: 9e8, floatCap: 1e10, tags: ["光伏"], reason: "光伏" };
@@ -688,6 +679,15 @@ console.log("\n=== 12. 打板预测（预注册 P1/P2）：龙头排序 / 基准
     why2.in === false && why2.why.some(x => x.indexOf("题材：「光伏」内低于 甲") >= 0) &&
     why2.why.some(x => x.indexOf("市场") >= 0) && why2.why.some(x => x.indexOf("可买") >= 0),
     JSON.stringify(why2.why));
+  /* ★ 2026-11-07 用户点名复核：被剔除的“羊”字辈/三季报增长 有 4 只，旧文案只说「无≥3」像 BUG。 */
+  const mkM = (code, name, streak, tags) => ({ code, name, streak, firstSeal: streak > 2 ? "09:30" : "10:00", sealAmount: 1e8, floatCap: 1e10, tags, reason: "x" });
+  const [M1, M2, M3, M4] = [["600301", "梗甲", 2, ["“羊”字辈", "三季报增长", "陶瓷纤维"]], ["600302", "梗乙", 3, ["“羊”字辈", "三季报增长"]], ["600303", "梗丙", 1, ["“羊”字辈", "三季报增长"]], ["600304", "梗丁", 1, ["“羊”字辈", "三季报增长"]]].map(a => mkM(...a));
+  const why3 = A.diagnoseLeader(M1, A.rankStrict([M1, M2, M3, M4]));
+  chk("⑨l2 题材落选文案：被剔除的 ≥3 只标签要点名（名称梗/通用标签 + 家数），不能只说「无≥3」",
+    why3.in === false && why3.why.some(x => x.indexOf("无 ≥3 只可比同题材") >= 0) &&
+    why3.why.some(x => x.indexOf("已剔除") >= 0 && x.indexOf("名称梗「“羊”字辈」4只") >= 0) &&
+    why3.why.some(x => x.indexOf("通用/事件标签「三季报增长」4只") >= 0),
+    JSON.stringify(why3.why));
   const P2 = { ok: true, day: "2026-11-06", zt: { count: 3, rows: [
     { code: "600201", name: "龙头甲", lbc: 5, amount: 12e8, firstSeal: "09:25", lastSeal: "09:30", breakCnt: 1, limitUpType: "T字板", fund: 2e8, floatCap: 1e10, reason: "光伏" },
     { code: "600202", name: "闽发乙", lbc: 5, amount: 5e8, firstSeal: "09:25", lastSeal: "09:30", breakCnt: 1, limitUpType: "T字板", fund: 2e8, floatCap: 1e10, reason: "光伏" },

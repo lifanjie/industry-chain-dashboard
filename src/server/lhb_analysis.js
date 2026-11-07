@@ -47,17 +47,19 @@ const oneWord = row => sealTypeOf(row) === "一字板";
 const MEME_TAG_RE = /字辈/;
 const QUOTED_NAME_RE = /^[“"].{1,6}[”"]$/;
 const GENERIC_TAG_RE = /(三季报|中报|年报|一季报|季报|业绩|扭亏|预增|预盈|预亏|增长|亏损|回购|重组|增持|减持|定增|摘帽|复牌|停牌|解禁|分红|送转|次新|国资|央企|国企|融资融券|龙虎榜|涨停|连板|首板)/;
-function isThemeTag(t) {
+function tagKind(t) {
   const s = String(t || "").trim();
-  if (!s || s === "未分类") return false;
-  if (MEME_TAG_RE.test(s) || QUOTED_NAME_RE.test(s)) return false;
-  if (GENERIC_TAG_RE.test(s)) return false;
-  return true;
+  if (!s || s === "未分类") return "未分类";
+  if (MEME_TAG_RE.test(s) || QUOTED_NAME_RE.test(s)) return "名称梗";
+  if (GENERIC_TAG_RE.test(s)) return "通用/事件标签";
+  return null;
 }
-function tagsOfRow(r) {
+function isThemeTag(t) { return tagKind(t) === null; }
+function rawTagsOf(r) {
   const raw = (r && Array.isArray(r.tags) && r.tags.length) ? r.tags : tagsOf(r && r.reason);
-  return Array.from(new Set(raw.map(x => String(x || "").trim()).filter(isThemeTag)));
+  return Array.from(new Set(raw.map(x => String(x || "").trim()).filter(Boolean)));
 }
+function tagsOfRow(r) { return rawTagsOf(r).filter(isThemeTag); }
 function amountOf(r) {
   if (!r) return null;
   if (r.amount != null) return r.amount;
@@ -185,6 +187,14 @@ function rankStrict(rows, opts) {
   const minStreak = o.minStreak == null ? 2 : o.minStreak;
   const minGroup = o.minGroup == null ? 3 : o.minGroup;
   const live = (rows || []).filter(r => r && r.code && !isSt(r.name) && !isBse(r.code));
+  /* ★ 2026-11-07 诊断用：**全部**标签的当日家数与类型（含被剔除的名称梗/通用标签）。
+   *   没有它，`diagnoseLeader` 只能说「无 ≥3 只同题材」——而用户明明看到「“羊”字辈」有 4 只、
+   *   「三季报扭亏」有 4 只，会以为判断有 BUG。现在把「被剔除的 ≥3 只标签」也点名。 */
+  const tagStats = {};
+  live.forEach(r => rawTagsOf(r).forEach(t => {
+    const s = tagStats[t] = tagStats[t] || { tag: t, n: 0, kind: tagKind(t) };
+    s.n++;
+  }));
   const byTag = {};
   live.forEach(r => tagsOfRow(r).forEach(t => { (byTag[t] = byTag[t] || []).push(r); }));
   const groups = Object.keys(byTag).filter(t => byTag[t].length >= minGroup).map(t => {
@@ -201,7 +211,7 @@ function rankStrict(rows, opts) {
   });
   const buyable = live.filter(r => (r.streak || 0) >= minStreak && !oneWord(r)).sort(cmpMarket)[0] || null;
   return { market: live.slice().sort(cmpMarket)[0] || null, buyable: buyable,
-    concepts: groups, leaders: Object.keys(leaders).map(c => leaders[c]) };
+    concepts: groups, leaders: Object.keys(leaders).map(c => leaders[c]), tagStats: tagStats };
 }
 
 /** 为什么某只 2+ 板股票没有进入龙头候选（页面 tooltip / 文档都用这一份判定，不另写一套）。 */
@@ -223,8 +233,20 @@ function diagnoseLeader(r, rank) {
   }
   const themeGroups = (rank.concepts || []).filter(g => (g.members || []).some(x => x.code === r.code));
   if (!themeGroups.length) {
-    const tags = tagsOfRow(r);
-    why.push("题材：无 ≥3 只同题材" + (tags.length ? "（" + tags.slice(0, 3).join("/") + "）" : "（无可比标签）"));
+    /* ★ 2026-11-07 修：旧文案只数「可比标签」，却把「“羊”字辈 ×4」「三季报扭亏 ×4」这类
+     *   被剔除的标签完全藏起来 ⇒ 用户看到 4 只同标签却读到「无 ≥3 只同题材」，像 BUG。
+     *   现在把「可比但不足 3 只」与「≥3 只但被剔除（名称梗/通用事件）」分开点名，判据不变。 */
+    const stats = rank.tagStats || {};
+    const small = [], excluded = [];
+    rawTagsOf(r).forEach(t => {
+      const s = stats[t] || { tag: t, n: 0, kind: tagKind(t) };
+      if (s.n >= 3 && s.kind) excluded.push(s); else small.push(s);
+    });
+    const smallDesc = small.length
+      ? small.slice(0, 3).map(s => s.tag + " " + (s.n || 0) + "只").join("/")
+      : "无可比标签";
+    const exDesc = excluded.slice(0, 2).map(s => s.kind + "「" + s.tag + "」" + s.n + "只").join("、");
+    why.push("题材：无 ≥3 只可比同题材（" + smallDesc + "）" + (exDesc ? "；已剔除" + exDesc : ""));
   } else {
     themeGroups.slice(0, 2).forEach(g => why.push("题材：「" + g.tag + "」内低于 " + g.leader.name + "（" + g.leader.streak + " 板）"));
   }
@@ -532,7 +554,7 @@ function attach(payload, stats) {
 
 module.exports = { MIN_CELL_N: MIN_CELL_N, MIN_LEAD_N: MIN_LEAD_N, HOLDOUT_DAYS: HOLDOUT_DAYS, MIN_COVER: MIN_COVER,
   isSt: isSt, isBse: isBse, oneWord: oneWord, tagsOf: tagsOf, primaryOf: primaryOf,
-  isThemeTag: isThemeTag, tagsOfRow: tagsOfRow, amountOf: amountOf, fmtYi: fmtYi, sealTypeOf: sealTypeOf,
+  isThemeTag: isThemeTag, tagKind: tagKind, rawTagsOf: rawTagsOf, tagsOfRow: tagsOfRow, amountOf: amountOf, fmtYi: fmtYi, sealTypeOf: sealTypeOf,
   sealBucket: sealBucket, openBucket: openBucket, ratioBucket: ratioBucket, streakBucket: streakBucket,
   sealRatioOf: sealRatioOf, cellOf: cellOf, cellKey: cellKey, wilson: wilson, quantile: quantile, pctRank: pctRank,
   cmpLeader: cmpLeader, cmpMarket: cmpMarket, rankLeaders: rankLeaders, rankStrict: rankStrict, diagnoseLeader: diagnoseLeader,
