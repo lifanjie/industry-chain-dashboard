@@ -1477,3 +1477,29 @@ npm run check
 **门禁**：`npm run check` 退出码 0，constraints/assert_counts 基线已更新
 
 **还剩**：① 确认免费版是否包含历史封单数据（可能需要升级套餐）；② 接入收盘链按需调用；③ 将封单趋势注入 `tOpenIntent` 作为第 6 个维度
+
+---
+
+### 二百一十九、龙虎榜历史缺口自动回填 + 交叉分析更新（2026-11-07）
+
+**问题**：交叉分析仅 10/246 天有龙虎榜存档，样本不足。
+
+**解决**：
+1. **手动回填**：`node src/server/lhb_archive.js --days=60 --apply` 补抓了 4 天（2026-10-19~22），更早的上游已不保留
+2. **自动回填**：新增 `src/server/lhb_backfill.js`，由 `chain_late.start()` 在启动后 1 分钟异步执行
+   - 检查最近 30 个交易日的龙虎榜存档缺口
+   - 逐日补抓，500ms 限速避免触发上游封禁
+   - 生产环境每次重启都会自动补齐缺口
+
+**交叉分析更新**：
+- daysWithLhb: 10 → 14 天
+- T字板上龙虎榜样本：被动_机构卖 3 个、主动_机构买 2 个、主动_机构卖 2 个
+- 仍标记"样本不足"，但基础设施已就绪，随每日自动积累会逐步改善
+
+**上游限制**：东财龙虎榜 API 只保留约 2-3 周历史，更早的数据无法回溯获取
+
+**改动文件**：`lhb_backfill.js`(新) / `chain_late.js` / `pack_deploy.js` / `test_boot_timers.js` / `AGENTS.md`
+
+**实测**：`npm run check` 退出码 0
+
+**判据命令**：`npm run check` · `node src/server/lhb_archive.js --list`
