@@ -1,7 +1,7 @@
 {
   "note": "scripts/lint.js 的基线（文件行数棘轮 + 前端内联 on* 棘轮；两者都只许变短）",
-  "updatedAt": "2026-11-07T17:33:16",
-  "reason": "v190 FTShare封板质量评分+全量字段(seal_minute+63)",
+  "updatedAt": "2026-11-07T17:38:41",
+  "reason": "v191 详情页时间轴+封板质量列",
   "sizes": {
     "src/core/alerts_core.js": 262,
     "src/core/backtest_core.js": 267,
@@ -287,8 +287,8 @@
     "public/js/dashboard_boot.js": 40,
     "public/js/event_delegate.js": 174,
     "public/js/futures_view.js": 406,
-    "public/js/lhb_app.js": 923,
-    "public/js/lhb_detail.js": 576,
+    "public/js/lhb_app.js": 924,
+    "public/js/lhb_detail.js": 592,
     "public/js/market_data.js": 220,
     "public/js/mobile_app.js": 1691,
     "public/js/mobile_boot.js": 38,

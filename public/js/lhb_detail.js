@@ -196,15 +196,31 @@
     else if (!z) ztHtml = "<div class='dnote'>今日未涨停（不在涨停池）。</div>";
     else {
       var p = o.prob && num(o.prob.n) >= 20 ? (o.prob.p * 100).toFixed(1) + "%<span class='sub r'>n=" + o.prob.n + "</span>" : "<span class='sub'>样本不足或无概率</span>";
+      var sqRow = z.ftSealQuality ? ["封板质量", "<b class='" + (z.ftSealQuality.score >= 70 ? "up" : (z.ftSealQuality.score < 40 ? "down" : "")) + "'>" + z.ftSealQuality.score + "</b><span class='sub r'> 持续" + z.ftSealQuality.sealPct + "% · 开板" + z.ftSealQuality.avgBreakSec + "s · 封" + z.ftSealQuality.enterCount + "次</span>", ""] : null;
       ztHtml = sheet([
         ["连板", (z.lbc || 1) + " 板", ""],
         ["首封", esc(z.firstSeal || "—"), ""],
         ["封单", yi(z.fund) + " 亿", ""],
         ["封板", o.sealType ? tag(o.sealType === "一字板" ? "risk" : (o.sealType === "T字板" ? "multi" : "seal"), o.sealType, SEAL_DEF[o.sealType]) : "—", ""],
         ["开板意图", z.tOpenIntent ? tag(z.tOpenIntent==="主动"?"risk":(z.tOpenIntent==="被动"?"seal":"multi"), z.tOpenIntent==="主动"?"⚠T字·出货":(z.tOpenIntent==="被动"?"✓T字·洗盘":"T字·不明"), tiTipD(z.tOpenIntent, z)) : "—", ""],
+        sqRow,
         ["次日概率", p, ""]
-      ]) + (o.leader ? "<div class='dnote'>龙头候选：" + esc((o.leader.roles || [o.leader.role]).join("/")) +
+      ].filter(Boolean)) + (o.leader ? "<div class='dnote'>龙头候选：" + esc((o.leader.roles || [o.leader.role]).join("/")) +
         (o.leader.concepts && o.leader.concepts.length ? " · " + esc(o.leader.concepts.join("/")) : "") + "</div>" : "");
+      /* ★ 封板时刻时间轴（FTShare enterTimes/breakTimes） */
+      if (z.ftEnterTimes && z.ftEnterTimes.length > 1) {
+        var tlParts = [];
+        var allEvents = [];
+        z.ftEnterTimes.forEach(function(t) { allEvents.push({ t: t, type: "enter" }); });
+        (z.ftBreakTimes || []).forEach(function(t) { allEvents.push({ t: t, type: "break" }); });
+        allEvents.sort(function(a, b) { return a.t < b.t ? -1 : 1; });
+        allEvents.forEach(function(e) {
+          var cls = e.type === "enter" ? "up" : "down";
+          var lbl = e.type === "enter" ? "封" : "炸";
+          tlParts.push("<span class='" + cls + "' style='margin-right:4px'>" + lbl + " " + esc(e.t) + "</span>");
+        });
+        ztHtml += "<div class='dnote' style='margin-top:6px'><b>封板时序：</b>" + tlParts.join("") + "</div>";
+      }
     }
     out.push("<h3>同日涨停</h3>" + ztHtml);
 

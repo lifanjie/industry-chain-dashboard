@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-11-07T17:33:42",
-  "reason": "v190 FTShare封板质量",
+  "updatedAt": "2026-11-07T17:39:04",
+  "reason": "v191 封板质量列+时间轴",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v190",
-    "digest": "68c50f356fe0",
+    "cache": "dsh-shell-v191",
+    "digest": "a3cdef642bc1",
     "count": 63,
     "unresolved": [
       "m"
@@ -37,8 +37,8 @@
       "lhb.html": "3a71d028bab2",
       "limitup.html": "74c16c9226db",
       "lhb.css": "7c01dc222b70",
-      "lhb_app.js": "720ce7e5ae0c",
-      "lhb_detail.js": "b019704dcd37",
+      "lhb_app.js": "2ed62fe8bc1d",
+      "lhb_detail.js": "385387b58fdd",
       "dashboard.css": "9375d104f423",
       "mobile.css": "aa771f8a5cab",
       "auth.css": "6ff8a5918fa9",

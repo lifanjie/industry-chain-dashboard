@@ -58,25 +58,25 @@ function handle(req, res) {
     /* ★ FTShare 数据增强（免费版）：封单 + 龙虎榜明细 + 资金流向 */
     const dayStr = (payload.day || "").replace(/-/g, "");
     const ztRows = (payload.zt && payload.zt.rows) || [];
+    const zbRows = (payload.zb && payload.zb.rows) || [];
     if (dayStr.length === 8 && SealMin.apiKey()) {
       Promise.all([
         SealMin.getSealMap(dayStr),
         FtEnrich.fetchLhbDetails(dayStr).then(r => r.ok ? r.rows : []).catch(() => []),
       ]).then(([sealMap, lhbDetails]) => {
-        /* 封单数据注入 */
+        /* 封单数据注入（涨停池 + 炸板池共用同一份 sealMap） */
         if (sealMap && Object.keys(sealMap).length > 0) {
-          ztRows.forEach(r => {
+          [ztRows, zbRows].forEach(rows => rows.forEach(r => {
             const bare = String(r.code || "").replace(/[^0-9]/g, "");
             const seal = sealMap[bare];
             if (seal) {
               r.ftSealValue = seal.sealValue; r.ftBreakCount = seal.breakCount;
               r.ftFirstSeal = seal.firstSeal; r.ftEnterTimes = seal.enterTimes; r.ftBreakTimes = seal.breakTimes;
-              /* ★ 2026-11-08：封板质量评分（0-100） */
               const sq = SealMin.sealQuality(seal);
               if (sq) r.ftSealQuality = sq;
               if (r.tOpenIntent) { const e = SealMin.enrichIntent(seal, r.tOpenIntent); if (e !== r.tOpenIntent) r.tOpenIntent = e; }
             }
-          });
+          }));
         }
         /* 龙虎榜明细注入（FTShare top_buyers/top_sellers） */
         if (lhbDetails.length > 0) {
