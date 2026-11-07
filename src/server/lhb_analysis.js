@@ -39,11 +39,10 @@ function sealTypeOf(row) {
 }
 const oneWord = row => sealTypeOf(row) === "一字板";
 
-/* ★ 2026-11-07：题材标签的**去噪口径**（只用于「题材龙头」聚合，不改上游原因原文）。
- *   为什么不直接取第一个 `+` 段：实测 2026-11-06 的 32 只涨停里，首个标签出现
- *   `“羊”字辈` / `“东方”` 这类**名称梗**，以及 `三季报增长` / `…国资` 这类**全市场通用标签**
- *   ⇒ 按首标签分组会把“梗”当题材，甚至让 1 板股当上题材龙头（旧版「日出东方」就是 1 板）。
- *   这里只做两件事：① 剔除名称梗/通用事件标签；② 同一只票可属于多个题材（不再强行二选一）。 */
+/* ★ 2026-11-07 用户拍板：**名称梗也算题材**（`“羊”字辈` / `“东方”` 不再剔除）。
+ *   为什么可以这样：`rankStrict` 的龙头资格是 **2 板以上**，所以把名称梗放进来不会重演旧版
+ *   「1 板股靠梗标签当题材龙头」——没有 2 板成员的梗组会被 `elig.length===0` 直接丢掉。
+ *   仍然剔除的是**通用事件/业绩/国资**标签：它们跨行业，且会让「三季报增长」这种标签统治题材榜。 */
 const MEME_TAG_RE = /字辈/;
 const QUOTED_NAME_RE = /^[“"].{1,6}[”"]$/;
 const GENERIC_TAG_RE = /(三季报|中报|年报|一季报|季报|业绩|扭亏|预增|预盈|预亏|增长|亏损|回购|重组|增持|减持|定增|摘帽|复牌|停牌|解禁|分红|送转|次新|国资|央企|国企|融资融券|龙虎榜|涨停|连板|首板)/;
@@ -54,7 +53,11 @@ function tagKind(t) {
   if (GENERIC_TAG_RE.test(s)) return "通用/事件标签";
   return null;
 }
-function isThemeTag(t) { return tagKind(t) === null; }
+/* 名称梗（tagKind==="名称梗"）**算题材**；只排除通用事件标签与空标签。 */
+function isThemeTag(t) {
+  const k = tagKind(t);
+  return k !== "未分类" && k !== "通用/事件标签";
+}
 function rawTagsOf(r) {
   const raw = (r && Array.isArray(r.tags) && r.tags.length) ? r.tags : tagsOf(r && r.reason);
   return Array.from(new Set(raw.map(x => String(x || "").trim()).filter(Boolean)));
@@ -173,9 +176,12 @@ function rankLeaders(rows, opts) {
 }
 
 /**
- * ★ 2026-11-07「严谨版」龙头候选：**题材 = 被 ≥3 只当日涨停共享的非梗/非通用标签**。
+ * ★ 2026-11-07「严谨版」龙头候选：**题材 = 被 ≥3 只当日涨停共享的非通用事件标签**。
+ *   · **名称梗也算题材**（`“羊”字辈` / `“东方”`；用户 2026-11-07 拍板）；
+ *     通用事件/业绩/国资标签仍剔除（跨行业，会让「三季报增长」统治题材榜）；
  *   · 题材宽度按**当日全部涨停**算（含首板）—— 一个题材有没有扩散，看的是总家数；
  *   · 龙头资格要求 **2 板以上**（首板没有“连板龙头”含义，也不在 H7b 概率表里）；
+ *     没有 2 板成员的梗组会被 `elig.length===0` 丢掉 ⇒ 不会重演「1 板梗股当龙头」；
  *   · 同一只票可以同时是多个题材的龙头（例如永臻股份同时带「光伏」「人形机器人」），
  *     展示层按代码去重、把题材并列；检验层每个代码**只计一次**，基线取它所在题材的并集。
  *   · 排序仍是字典序（连板→首封→封单/流通→代码），不加权、不训练。
@@ -187,7 +193,7 @@ function rankStrict(rows, opts) {
   const minStreak = o.minStreak == null ? 2 : o.minStreak;
   const minGroup = o.minGroup == null ? 3 : o.minGroup;
   const live = (rows || []).filter(r => r && r.code && !isSt(r.name) && !isBse(r.code));
-  /* ★ 2026-11-07 诊断用：**全部**标签的当日家数与类型（含被剔除的名称梗/通用标签）。
+  /* ★ 2026-11-07 诊断用：**全部**标签的当日家数与类型（含名称梗/通用标签）。
    *   没有它，`diagnoseLeader` 只能说「无 ≥3 只同题材」——而用户明明看到「“羊”字辈」有 4 只、
    *   「三季报扭亏」有 4 只，会以为判断有 BUG。现在把「被剔除的 ≥3 只标签」也点名。 */
   const tagStats = {};
@@ -235,12 +241,13 @@ function diagnoseLeader(r, rank) {
   if (!themeGroups.length) {
     /* ★ 2026-11-07 修：旧文案只数「可比标签」，却把「“羊”字辈 ×4」「三季报扭亏 ×4」这类
      *   被剔除的标签完全藏起来 ⇒ 用户看到 4 只同标签却读到「无 ≥3 只同题材」，像 BUG。
-     *   现在把「可比但不足 3 只」与「≥3 只但被剔除（名称梗/通用事件）」分开点名，判据不变。 */
+     *   现在把「可比但不足 3 只」与「≥3 只但被剔除（通用事件标签）」分开点名，判据不变。 */
     const stats = rank.tagStats || {};
     const small = [], excluded = [];
     rawTagsOf(r).forEach(t => {
       const s = stats[t] || { tag: t, n: 0, kind: tagKind(t) };
-      if (s.n >= 3 && s.kind) excluded.push(s); else small.push(s);
+      /* 名称梗**算题材**，只有“通用/事件标签”才是被剔除项；旧版把两者都算剔除，已改。 */
+      if (s.n >= 3 && s.kind === "通用/事件标签") excluded.push(s); else small.push(s);
     });
     const smallDesc = small.length
       ? small.slice(0, 3).map(s => s.tag + " " + (s.n || 0) + "只").join("/")
@@ -516,7 +523,7 @@ function attach(payload, stats) {
   const analysis = {
     version: 1, asOf: stats.asOf || null, windowDays: (stats.window && stats.window.days) || daily.length,
     stale: !!(stats.asOf && payload.day && String(stats.asOf).slice(0, 10) < payload.day),
-    display: "龙头候选=严谨口径（市场=全涨停 连板→成交额；题材=≥3只共享的非梗/非通用标签，龙头须 2 板以上；可买=2 板以上且非一字）。不合成打分。",
+    display: "龙头候选=严谨口径（市场=全涨停 连板→成交额；题材=≥3只共享的非通用事件标签（名称梗也算），龙头须 2 板以上；可买=2 板以上且非一字）。不合成打分。",
     probTable: (stats.probEval && stats.probEval.table) || [],
     sentiment: sentiment, tomorrow: tomorrow, leaders: out, conceptLadder: concepts,
     leadWhy: leadWhy, sealTypes: sealTypes,

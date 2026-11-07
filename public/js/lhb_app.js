@@ -434,7 +434,7 @@
     var tvDetail = th ? ("留出 n=" + th.nLead + " · " + (th.uplift * 100).toFixed(1) + "pp · |t|=" +
       (th.tUplift && th.tUplift.t != null ? Math.abs(th.tUplift.t).toFixed(2) : "—")) : "留出段未产出";
     cards.push("<div class='mcard wide'><b>题材龙头 H8 " + statusTag(tv ? tv.status : null) + "</b>" +
-      "<span class='ml'>题材=≥3只共享的非梗/非通用标签；龙头须 2 板以上</span>" +
+      "<span class='ml'>题材=≥3只共享的非通用事件标签（名称梗也算）；龙头须 2 板以上</span>" +
       "<span class='mp'>" + esc(tvDetail) + (tv ? "" : "（旧口径 H1 " + (lv ? statusTag(lv.status) : "—") + "）") + "</span></div>");
     var stypes = a.sealTypes || {};
     var stTxt = "换手 " + (stypes["换手板"] || 0) + " / T字 " + (stypes["T字板"] || 0) + " / 一字 " + (stypes["一字板"] || 0);
@@ -538,7 +538,7 @@
           (tv.holdout.tUplift && tv.holdout.tUplift.t != null ? Math.abs(tv.holdout.tUplift.t).toFixed(2) : "—") + "）" : "");
     }
     var baseNote = S.ldTab === "market" ? "市场龙头：连板→成交额（H4 口径）"
-      : (S.ldTab === "concept" ? "题材：≥3只共享的非梗/非通用标签；龙头须 2 板以上" : "可买：2 板以上且非一字");
+      : (S.ldTab === "concept" ? "题材：≥3只共享的非通用事件标签（名称梗也算）；龙头须 2 板以上" : "可买：2 板以上且非一字");
     var le = a.eval && a.eval.lhbEval;
     var lhbNote = le ? " · LHB参考：" + ({ passed: "已通过", failed: "未通过", insufficient: "样本不足" }[le.h6] || "未验证") + "（不参与排序）" : "";
     var pe = a.eval && a.eval.probEval;

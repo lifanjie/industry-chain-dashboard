@@ -659,8 +659,8 @@ console.log("\n=== 12. 打板预测（预注册 P1/P2）：龙头排序 / 基准
     A.sealTypeOf({ firstSeal: "10:00" }) === "换手板" && A.sealTypeOf({}) === null &&
     A.oneWord({ firstSeal: "09:25", lastSeal: "09:25", openNum: 0 }) === true &&
     A.oneWord({ firstSeal: "09:25", lastSeal: "09:40", openNum: 1 }) === false);
-  chk("⑨j 题材去噪：名称梗 / 通用业绩·国资标签不当题材；正常标签保留",
-    A.isThemeTag("光伏") && A.isThemeTag("人形机器人") && !A.isThemeTag("“羊”字辈") &&
+  chk("⑨j 题材口径：名称梗算题材；通用业绩·国资标签仍不当题材",
+    A.isThemeTag("光伏") && A.isThemeTag("人形机器人") && A.isThemeTag("“羊”字辈") && A.isThemeTag("“东方”") &&
     !A.isThemeTag("三季报增长") && !A.isThemeTag("河南国资") && !A.isThemeTag("未分类") &&
     A.tagKind("“羊”字辈") === "名称梗" && A.tagKind("三季报增长") === "通用/事件标签" && A.tagKind("光伏") === null);
   const T1 = { code: "600101", name: "甲", streak: 3, firstSeal: "09:30", sealAmount: 3e8, floatCap: 1e10, tags: ["光伏", "储能"], reason: "光伏+储能" };
@@ -669,7 +669,7 @@ console.log("\n=== 12. 打板预测（预注册 P1/P2）：龙头排序 / 基准
   const T4 = { code: "600104", name: "丁", streak: 2, firstSeal: "09:25", sealAmount: 5e8, floatCap: 1e10, tags: ["“羊”字辈"], reason: "“羊”字辈+陶瓷" };
   const T5 = { code: "600105", name: "戊", streak: 2, firstSeal: "09:25", sealAmount: 5e8, floatCap: 1e10, tags: ["三季报增长"], reason: "三季报增长+铜" };
   const rk2 = A.rankStrict([T1, T2, T3, T4, T5]);
-  chk("⑨k 严谨题材龙头：宽度含首板（≥3）、龙头须 2 板以上；名称梗/通用标签不成组",
+  chk("⑨k 严谨题材龙头：宽度含首板（≥3）、龙头须 2 板以上；通用标签不成组",
     rk2.concepts.length === 1 && rk2.concepts[0].tag === "光伏" && rk2.concepts[0].n === 3 &&
     rk2.concepts[0].eligible === 2 && rk2.concepts[0].leader.code === "600101" &&
     rk2.market.code === "600101" && rk2.buyable.code === "600101",
@@ -679,14 +679,14 @@ console.log("\n=== 12. 打板预测（预注册 P1/P2）：龙头排序 / 基准
     why2.in === false && why2.why.some(x => x.indexOf("题材：「光伏」内低于 甲") >= 0) &&
     why2.why.some(x => x.indexOf("市场") >= 0) && why2.why.some(x => x.indexOf("可买") >= 0),
     JSON.stringify(why2.why));
-  /* ★ 2026-11-07 用户点名复核：被剔除的“羊”字辈/三季报增长 有 4 只，旧文案只说「无≥3」像 BUG。 */
-  const mkM = (code, name, streak, tags) => ({ code, name, streak, firstSeal: streak > 2 ? "09:30" : "10:00", sealAmount: 1e8, floatCap: 1e10, tags, reason: "x" });
-  const [M1, M2, M3, M4] = [["600301", "梗甲", 2, ["“羊”字辈", "三季报增长", "陶瓷纤维"]], ["600302", "梗乙", 3, ["“羊”字辈", "三季报增长"]], ["600303", "梗丙", 1, ["“羊”字辈", "三季报增长"]], ["600304", "梗丁", 1, ["“羊”字辈", "三季报增长"]]].map(a => mkM(...a));
-  const why3 = A.diagnoseLeader(M1, A.rankStrict([M1, M2, M3, M4]));
-  chk("⑨l2 题材落选文案：被剔除的 ≥3 只标签要点名（名称梗/通用标签 + 家数），不能只说「无≥3」",
+  /* ★ 2026-11-07 用户拍板：名称梗算题材；通用标签仍剔除。 */
+  const [M1, M2, M3, M4] = [["600301", "梗甲", 2, ["三季报增长", "陶瓷纤维"]], ["600302", "梗乙", 3, ["“羊”字辈", "三季报增长"]], ["600303", "梗丙", 1, ["“羊”字辈", "三季报增长"]], ["600304", "梗丁", 1, ["“羊”字辈", "三季报增长"]]].map(([code, name, streak, tags]) => ({ code, name, streak, firstSeal: streak > 2 ? "09:30" : "10:00", sealAmount: 1e8, floatCap: 1e10, tags, reason: "x" }));
+  const rk3 = A.rankStrict([M1, M2, M3, M4]), why3 = A.diagnoseLeader(M1, rk3);
+  chk("⑨l2 名称梗算题材；通用 ≥3 仍点名剔除（不能只说「无≥3」）",
+    rk3.concepts.some(c => c.tag === "“羊”字辈" && c.n === 3 && c.leader.code === "600302") &&
     why3.in === false && why3.why.some(x => x.indexOf("无 ≥3 只可比同题材") >= 0) &&
-    why3.why.some(x => x.indexOf("已剔除") >= 0 && x.indexOf("名称梗「“羊”字辈」4只") >= 0) &&
-    why3.why.some(x => x.indexOf("通用/事件标签「三季报增长」4只") >= 0),
+    why3.why.some(x => x.indexOf("已剔除通用/事件标签「三季报增长」4只") >= 0) &&
+    !why3.why.some(x => x.indexOf("名称梗") >= 0),
     JSON.stringify(why3.why));
   const P2 = { ok: true, day: "2026-11-06", zt: { count: 3, rows: [
     { code: "600201", name: "龙头甲", lbc: 5, amount: 12e8, firstSeal: "09:25", lastSeal: "09:30", breakCnt: 1, limitUpType: "T字板", fund: 2e8, floatCap: 1e10, reason: "光伏" },
