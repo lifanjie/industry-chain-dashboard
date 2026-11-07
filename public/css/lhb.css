@@ -72,6 +72,8 @@ main > *{min-width:0}
   #ztTbl th:nth-child(11), #ztTbl td:nth-child(11),
   #ztTbl th:nth-child(12), #ztTbl td:nth-child(12),
   #ztTbl th:nth-child(13), #ztTbl td:nth-child(13){display:none}
+  /* 封板质量列（第 16 列）手机端折叠进详情抽屉（「同日涨停」块已展示它）；不是删数据 */
+  #ztTbl th:nth-child(16), #ztTbl td:nth-child(16){display:none}
   #zbTbl th:nth-child(3), #zbTbl td:nth-child(3),
   #zbTbl th:nth-child(5), #zbTbl td:nth-child(5),
   #zbTbl th:nth-child(6), #zbTbl td:nth-child(6),
@@ -185,6 +187,7 @@ td .rsn{display:block;max-width:260px;overflow:hidden;text-overflow:ellipsis;col
 .dcell b{display:block;font-size:13.5px;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis}
 .drsn{margin:2px 0 0;padding-left:16px;font-size:12px;line-height:1.55}
 .dnote{font-size:11.5px;color:var(--sub);background:var(--panel2);border:1px dashed var(--line);border-radius:8px;padding:6px 8px}
+.dspark{display:block;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 8px;margin:5px 0 2px}
 .dchains .tag{margin:2px 3px 2px 0}
 .dfoot{font-size:11px;color:var(--sub);margin:16px 0 0;border-top:1px solid var(--line);padding-top:8px}
 /* 营业部席位（lhb_detail.js 按需渲染） */

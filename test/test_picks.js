@@ -2418,11 +2418,13 @@ if (want("11g. 明日作战单：隔夜跨市场环境 + 短线/中线两池 + �
       allowBlock3.indexOf("night_data.js") >= 0 && inPack("night_data.js"));
     chk("三个新模块随包（us_fetch / cross_core / night_core）",
       ["us_fetch.js", "cross_core.js", "night_core.js"].every(inPack));
-    /* ★ 2026-10-07（第十一轮）：原先钉的是**实现细节**（`server.js` 里要有 `startNightPlan`/`NIGHT_OFF`、窗口判定写在 `night_core.js`）—— 第四轮搬走之后它就**永远红**（本套件不在 `npm run check` 里 ⇒ 十轮无人知）。改钉**意图**。 */
-    const BTS = fs.readFileSync(path.join(DIR, "src", "server", "boot_timers.js"), "utf8"), NSC = fs.readFileSync(path.join(DIR, "src", "core", "night_schedule.js"), "utf8"), nightInChain = require(path.join(DIR, "src", "server", "close_chain.js")).STEPS.some(s => /night/i.test(String(s.key)));
+    /* ★ 2026-10-07（第十一轮）：原先钉的是**实现细节**（`server.js` 里要有 `startNightPlan`/`NIGHT_OFF`、窗口判定写在 `night_core.js`）—— 第四轮搬走之后它就**永远红**（本套件不在 `npm run check` 里 ⇒ 十轮无人知）。改钉**意图**。
+     * ★ 2026-11-08 修：链里现在**有** `night` 步（`chain_steps.js` 的「池规模一致性」步，2026-11-06 随 `chainfill` 一起加，见其 why），所以「STEPS 表里没有 night」恒 false。
+     *   意图是「22:00 的**生成**逻辑不在 15:05 收盘链里」⇒ 判据改成「night 步**不带 `window:"close"`**」（`window:"close"` 才标记 ≥15:05 的收盘步；night 步没有这个窗口字段）。 */
+    const BTS = fs.readFileSync(path.join(DIR, "src", "server", "boot_timers.js"), "utf8"), NSC = fs.readFileSync(path.join(DIR, "src", "core", "night_schedule.js"), "utf8"), nightInCloseChain = require(path.join(DIR, "src", "server", "close_chain.js")).STEPS.some(s => /night/i.test(String(s.key)) && s.window === "close");
     chk("★ 明日作战单由**独立节拍**生成、且**不在 15:05 收盘链里**（夜窗 ≥22:00 的判定在 `night_schedule.js`、接线在 `boot_timers.js`；`NIGHT_OFF` 仍可关）",
-      !nightInChain && /nc\.refresh\(/.test(BTS) && /NIGHT_OFF/.test(BTS) && /22 \* 60/.test(NSC),
-      "链的步骤表里没有它=" + !nightInChain + " · boot_timers 调 nc.refresh=" + /nc\.refresh\(/.test(BTS) + " · 夜窗 22*60=" + /22 \* 60/.test(NSC));
+      !nightInCloseChain && /nc\.refresh\(/.test(BTS) && /NIGHT_OFF/.test(BTS) && /22 \* 60/.test(NSC),
+      "15:05 链里没有它=" + !nightInCloseChain + " · boot_timers 调 nc.refresh=" + /nc\.refresh\(/.test(BTS) + " · 夜窗 22*60=" + /22 \* 60/.test(NSC));
     chk("★ 新模块都用 tz.isoLocal，不写裸 UTC",
       ["us_fetch.js", "cross_core.js", "night_core.js"].every(f => srcMod(f) && fs.readFileSync(srcMod(f), "utf8").indexOf("toISOString().slice(0, 19)") < 0),
       ["us_fetch.js", "cross_core.js", "night_core.js"].map(f => path.relative(DIR, srcMod(f) || ("缺文件：" + f))).join(" / "));

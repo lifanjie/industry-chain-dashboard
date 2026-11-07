@@ -174,6 +174,8 @@
       ["流通市值", yi(row.floatCap) + " 亿", ""]
     ]));
 
+    /* ★ P2.3：近30日 K线缩略图（占位；open() 里异步取 /api/kline 填充） */
+    out.push("<h3>近30日走势</h3><div id='dSpark' class='dspark'><div class='dnote'>加载中…</div></div>");
     var ratio = (num(row.net) != null && num(row.dealAmt)) ? row.net / row.dealAmt * 100 : null;
     out.push("<h3>龙虎榜</h3>" + sheet([
       ["净买", (row.net == null ? "—" : (row.net > 0 ? "+" : "") + yi(row.net) + " 亿"), cls(row.net)],
@@ -204,6 +206,7 @@
         ["封板", o.sealType ? tag(o.sealType === "一字板" ? "risk" : (o.sealType === "T字板" ? "multi" : "seal"), o.sealType, SEAL_DEF[o.sealType]) : "—", ""],
         ["开板意图", z.tOpenIntent ? tag(z.tOpenIntent==="主动"?"risk":(z.tOpenIntent==="被动"?"seal":"multi"), z.tOpenIntent==="主动"?"⚠T字·出货":(z.tOpenIntent==="被动"?"✓T字·洗盘":"T字·不明"), tiTipD(z.tOpenIntent, z)) : "—", ""],
         sqRow,
+        ["近一年涨停", z.lu244 != null ? z.lu244 + " 次" : "—", ""],
         ["次日概率", p, ""]
       ].filter(Boolean)) + (o.leader ? "<div class='dnote'>龙头候选：" + esc((o.leader.roles || [o.leader.role]).join("/")) +
         (o.leader.concepts && o.leader.concepts.length ? " · " + esc(o.leader.concepts.join("/")) : "") + "</div>" : "");
@@ -548,6 +551,7 @@
     cd.textContent = row.code || "";
     body.innerHTML = drawerHtml(row, o);
     loadSeats(row, o);
+    if (window.LhbSpark) window.LhbSpark.load(row);   /* ★ P2.3：近30日走势缩略图（见 lhb_spark.js） */
     mask.hidden = false;
     box.hidden = false;
     box.setAttribute("aria-hidden", "false");
@@ -559,6 +563,7 @@
     var box = $("lhbDrawer"), mask = $("lhbMask"), body = $("dBody");
     if (!box || !mask) return;
     seatSeq++;   /* 让在途的席位请求回来后不再写已关闭的抽屉 */
+    if (window.LhbSpark) window.LhbSpark.reset();   /* 让在途的走势请求回来后不再写已关闭的抽屉 */
     box.hidden = true;
     mask.hidden = true;
     box.setAttribute("aria-hidden", "true");

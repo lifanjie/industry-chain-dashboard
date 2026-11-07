@@ -487,6 +487,8 @@ function normalizeCandidate(r) {
     amount: amountOf(r),
     floatCap: r.qFloatCap != null ? r.qFloatCap : r.floatCap,
     ind: r.ind || null,
+    mainFlow: r.mainFlow != null ? r.mainFlow : null,  /* ★ P2.2：主力净流入（元）—— 龙头表展示用 */
+    ftSealQuality: r.ftSealQuality || null,            /* ★ P2.2：FTShare 封板质量评分 —— 龙头表展示用 */
     reason: reason, primaryTag: primaryOf(reason), tags: tagsOf(reason),
     days: r.qDays != null ? r.qDays : (r.ztStat ? r.ztStat.days : null),
     boards: r.qBoards != null ? r.qBoards : (r.ztStat ? r.ztStat.ct : null),
@@ -517,6 +519,8 @@ function leaderRow(r, role, tag, baseFn, lhbMap, probTable) {
   return { code: r.code, name: r.name, role: role, concept: tag || null, concepts: tag ? [tag] : [],
     streak: r.streak, firstSeal: r.firstSeal, sealRatio: sealRatioOf(r), openNum: r.openNum, ladderPos: r.ladderPos || null, themeWidth: r.themeWidth || null, themeWidthLabel: r.themeWidthLabel || null,
     turnover: r.turnover, amount: r.amount, floatCap: r.floatCap, ind: r.ind || null,
+    mainFlow: r.mainFlow != null ? r.mainFlow : null,  /* ★ P2.2：主力净流入（元）—— 龙头表展示用 */
+    ftSealQuality: r.ftSealQuality || null,            /* ★ P2.2：FTShare 封板质量评分 —— 龙头表展示用 */
     type: r.type, sealType: r.sealType || sealTypeOf(r), tOpenIntent: r.tOpenIntent || tOpenIntent(r),
     days: r.days, boards: r.boards, reason: r.reason,
     base: base ? { n: base.n, hit: base.hit, rate: base.rate, ci: base.ci, bucket: base.bucket, fallback: base.fallback || null } : null,

@@ -14,6 +14,7 @@ const Seats = require("../fetch/lhb_seats.js");
 const Analysis = require("./lhb_analysis.js");
 const SealMin = require("../fetch/seal_minute.js");
 const FtEnrich = require("../fetch/ftshare_enrich.js");
+const Lu244 = require("./lhb_lu244.js");   /* ★ P2.3：近一年涨停次数只读注入（见该文件抬头） */
 
 /* 历史统计是收盘后由 `lhb_history --stats` 生成的**只读文件**；读不到就降级（analysis:null），不现算。
  * 市场龙头 H4（日线 100 天留出）是独立研究文件 `market_eval.json`，有就挂上、没有就不提。 */
@@ -59,6 +60,8 @@ function handle(req, res) {
     const dayStr = (payload.day || "").replace(/-/g, "");
     const ztRows = (payload.zt && payload.zt.rows) || [];
     const zbRows = (payload.zb && payload.zb.rows) || [];
+    /* ★ P2.3：注入近一年涨停次数（lu244，读不到就跳过） */
+    const lu = Lu244.map(); if (Object.keys(lu).length) [ztRows, zbRows].forEach(rows => rows.forEach(r => { if (r.code && lu[r.code] != null) r.lu244 = lu[r.code]; }));
     if (dayStr.length === 8 && SealMin.apiKey()) {
       Promise.all([
         SealMin.getSealMap(dayStr),

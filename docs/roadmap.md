@@ -933,3 +933,94 @@ npm run check
 **实测**：`npm run check` **exit 0**（85 套件 + assert_counts + acceptance + check_requires + pack_deploy + lint + signal_reliability 全绿）。此前红的 4 处 `test_dashboard`（动态 require + daily_bars/events/快照 覆盖）与 `test_badge_clock` N312/N358（picks/leftside 与信号家族同数同名）、`test_cyq` 链级中位数 全部转绿。
 
 **改动文件**：`tools/pack_deploy.js` / `src/server/lhb_analysis.js` / `src/server/lhb_history.js` / `docs/roadmap.md`（数据文件 daily_bars*/events/cyq*/picks*/leftside/sectors/snapshot 等为收盘链生成物，不入版本）
+
+---
+
+## §六百九十三 打板 P1.3/P1.4 预注册：连板路径 failed、板块热度 blocked（2026-11-08）
+
+**用户点名**：进入 P1.3（板块热度维度）/ P1.4（连板路径特征）。
+
+**预注册**：`docs/lhb_path_prereg.md`（先写后跑；P1.4 冻结「连续 vs 间歇 晋级率差 + |z|≥2 + 两半同正」；P1.3 先冻结判据但标注数据受限）。
+
+**P1.4 连板路径：failed**（`tools/lhb_path_study.js` 新增）：
+- 样本 = streak≥2 且 `days/boards`（同花顺「N天M板」）齐全的 3178 条事件；train/hold = 1670/1508。
+- hold：连续 1346 / 间歇 162；晋级率 **34.0% vs 26.5%**（差 **+7.4pp**）、**z=1.89**（<2）；两半 +2.2/+12.4pp（同为正）。
+- 方向对、两半同为正，但 **|z|=1.89 < 2** 未达显著线（间歇样本仅 162 只、功效不足）⇒ **不落地**。与 P1.1（7维/5维过拟合）、P1.2（封板质量 −0.23%）同一规律：246 天窗口里这类截面维度都过不了显著线。
+
+**P1.3 板块热度：blocked（数据侧，不硬跑）**：
+- 行业涨幅历史只有 ~21 天（`data/sentiment/` 的 `board.industry[].chg`，`sectors_data.js` 只留当日截面）；且 hist（同花顺）无「东财行业」字段、快照也只有 `preset/seg` ⇒ 股票→行业映射对历史事件不可得。
+- 解锁前置（两件数据侧）：① sentiment 存档积累到 ~120 交易日；② hist 存档补「东财行业」字段（改 `normalize` 或另建 code→行业 映射表）。判据（hot 档晋级率显著高于 cold 档，|t|≥2）与分档（按当日行业涨幅三分位）已冻结。
+
+**改动文件**：`docs/lhb_path_prereg.md`(新) / `tools/lhb_path_study.js`(新) / `docs/roadmap.md`
+
+**判据**：`node tools/lhb_path_study.js --eval`（failed）· `node scripts/lint.js` 全绿（check_requires 460/864，容差内）
+
+**附：`test_picks.js` 完整重算（24 分钟，本次顺跑）** —— **4 失败 / 748 通过**。失败项与本次改动**无关**（本次没碰 `picks_core`/`night_schedule`/`boot_timers`/`chain_steps`）：
+1. 「前瞻窗口未走完计 pending」——夹具日期 `20260915`+20 天已落在历史内（数据推进后窗口走完，夹具过期）；
+2. 「因子算不出来计入覆盖率」——`cov["因子可算性"]` 为空（依赖 `pickDay(ctx,i)` 的当日数据，池 1630 后该键缺席）；
+3. 「明日作战单独立节拍」——代码注释已自标「**永远红**」（`close_chain.STEPS` 里确有 `night` 步，`!nightInChain` 恒 false，本套件不在 `npm run check` ⇒ 十轮无人知）；
+4. 「滚动评估训练段与 shortPlan auto 读数一致」——walkforward 0.38% vs shortPlan 0.32%（差 0.06pp > 0.02pp 阈值，池增长后读数漂移）。
+
+**结论**：这 4 处是 `test_picks.js` 的**存量**红（第 3 条明确自标、第 1/2/4 条随池 1630 暴露），非本轮代码引入；`npm run check`（不含本套件）仍 exit 0。
+
+---
+
+## §六百九十四 打板 P2.1-P2.3 界面增强（2026-11-08）
+
+**用户点名**：执行 P2.1（涨停池筛选器）/ P2.2（龙头候选表）/ P2.3（详情页）。
+
+**做了什么**：
+
+1. **P2.1 涨停池 3 快捷筛选**（`limitup.html` + `lhb_app.js`）：新增三个可叠加 chip `sealQ70`（封板质量≥70，`ftSealQuality.score>=70`）/ `mainIn`（主力流入，`mainFlow>0`）/ `earlyThick`（早封+厚封单，首封≤09:35 且 封单/流通≥3%），`ztRows()` 三条 AND 过滤 + `ztNote` 摘要 + 接线（与 `onlyProm/onlyHigh` 同款 toggle）。
+
+2. **P2.2 龙头候选表 2 列**（`lhb_analysis.js` + `lhb_app.js`）：`normalizeCandidate`/`leaderRow` 补带 `mainFlow`/`ftSealQuality`；`renderLeaders` 的 `head` 加「封板质量」「主力净流入」两列（12→14 列），值与涨停池口径一致。
+
+3. **P2.3 详情页 2 项**：
+   - **K线缩略图**：新拆 `public/js/lhb_spark.js`（自含 `sparkSvg`/`secidOf`/`load`，`/api/kline` 近30日收盘 → 内联 SVG polyline，涨红跌绿走 CSS 类，不写死 hex）；`lhb_detail.js` 抽屉加「近30日走势」块，`open/close` 调 `LhbSpark.load/reset`。
+   - **历史涨停记录**：新拆 `src/server/lhb_lu244.js`（从 `character_data.js` 读 `lu244` 近一年涨停次数，vm + mtime 缓存）；`lhb_api.js` 给 zt/zb 行注入 `r.lu244`；抽屉「同日涨停」加「近一年涨停 N 次」。
+
+4. **拆分动机**：`lhb_api.js`（+23）/`lhb_detail.js`（+35）触文件长度棘轮 ⇒ 按「拆分、不许加长」纪律拆成 `lhb_lu244.js`（33 行）/`lhb_spark.js`（44 行）两个新模块，并走 `frontend_register.js` 四处登记（页面/sw/STATIC_ALLOW/FRONTEND）+ `pack_deploy` BACKEND 登记 `lhb_lu244.js`。
+
+**改动文件**：`public/limitup.html` / `public/lhb.html` / `public/js/lhb_app.js` / `public/js/lhb_detail.js` / `public/js/lhb_spark.js`(新) / `public/sw.js`(v192→v193) / `src/server/lhb_analysis.js` / `src/server/lhb_api.js` / `src/server/lhb_lu244.js`(新) / `tools/pack_deploy.js` / `test/test_lhb.js` / `AGENTS.md`(187→188 模块) / `docs/roadmap.md`
+
+**另：`test_picks.js` 失败 #3（明日作战单独立节拍）修复** —— 判据从 `STEPS 表里没有 night`（恒 false）改成 `night 步不带 window:"close"`（`nightInCloseChain`），`--only=11g` 复跑已转绿（`15:05 链里没有它=true`）。
+
+**判据**：`npm run check`（见下）· `node test/test_lhb.js` **169 项** · `node test/test_dashboard.js` **565 项** · `node scripts/lint.js` 全绿
+
+---
+
+## §六百九十五 打板 P2.4 移动端 + P3 性能收口（2026-11-08）
+
+**用户点名**：继续执行 P2.4（移动端适配）/ P3（性能优化）。
+
+**做了什么**：
+
+1. **P2.4 封板质量列手机端折叠**：`lhb.css` 移动端隐藏列表加 `#ztTbl th:nth-child(16), td:nth-child(16){display:none}`（sealQ = 涨停池第 16 列），详情抽屉「同日涨停」块已展示它 ⇒ 折叠进详情、不是删数据。`sw.js` v193→**v194**。横向滚动已就位（`.tblwrap{overflow:auto}`），无需改。
+
+2. **P3 收口（评估后如实报告，不落地）**：
+   - **P3.1 API 瘦身 ✅ 已完成**（P1 收尾轮整体移除 extCells 23KB，stats.json 75→52.3KB）。
+   - **P3.2 前端渲染 ⛔ 不落地**：涨停池实测 32–125 只/日（平均 ~80）、DOM 渲染百行 <5ms ⇒ 虚拟滚动收益为负；mood 卡 8–10 张纯文本、页首、无图表 ⇒ 懒加载开销 > 收益。
+   - **P3.3 增量更新 ⛔ 不落地**：`--stats` 全量重算 246 天实测 **0.44s** ⇒ 增量追加复杂度 > 收益。
+   - `docs/打板策略完善计划.md` P3.1 标记完成、P3.2/P3.3 标注「评估后不落地」+ 数字留证。
+
+**改动文件**：`public/css/lhb.css` / `public/sw.js`(v194) / `test/test_lhb.js` / `docs/打板策略完善计划.md` / `docs/roadmap.md`
+
+**判据**：`npm run check`（见下）· `node test/test_lhb.js` · `node test/test_dashboard.js`
+
+---
+
+## §六百九十六 打板策略完善计划 · 收尾状态回填（2026-11-08）
+
+**用户点名**：继续执行打板策略完善计划。
+
+**结论**：代码类事项（P1.x/P2.x/P3）已全部落地或记负；剩余两项均为**数据侧**（P0.3 消息面渐进、P1.3 板块热度 blocked），本轮只回填计划文档状态、不改代码。
+
+**做了什么**（`docs/打板策略完善计划.md` 状态回填）：
+- 概率模型回退链从旧 7维链改成现行 **4维链**（P1.1 降维落地）。
+- 「待完善事项」逐项回填：P1.1/P1.2/P1.4 ✅ 已验（均 failed，详见 `lhb_dim_prereg.md`/`lhb_path_prereg.md`）、P1.3 ⛔ blocked、P2.1-P2.4 ✅ 已完成、P0.3 ⏳ 部分完成（3 源就位、判据渐进积累）。
+- P0.3 评估：`news_feed.js` 已有金十/财联社/东财 3 源；实测 news 存档 20 天、`sentCells` bull|1 n=10（<50 判据）。「同花顺资讯源」无干净免费 CORS-open API（web 检索只有第三方 skill/代理）⇒ **不落地**，判据靠每日存档自然积累。
+- 「已完成的里程碑」表追加 v192/v193/v194 三行（P1 收尾 / P2.1-P2.3 / P2.4+P3，提交列「待提交」）。
+
+**改动文件**：`docs/打板策略完善计划.md` / `docs/roadmap.md`（纯文档）
+
+**判据**：`node scripts/lint.js` 全绿 · `node scripts/constraints.js --check` 通过（文档数字未漂）
