@@ -39,6 +39,63 @@ function sealTypeOf(row) {
 }
 const oneWord = row => sealTypeOf(row) === "一字板";
 
+/* ★ 2026-11-07：T字板开板意图的**唯一判定**（纯函数，不联网、不读文件）。
+ *   输入 = 涨停池行（含同花顺 q* 字段）；输出 = "主动"/"被动"/"中性"/null（非T字板）。
+ *   不做加权打分，只做**分档归类**：满足 ≥2 条同向特征即归入该档，否则"中性"。
+ *   代理指标与方向（基于上游已有字段，不新增取数）：
+ *     · openNum ≥3          → 主动（反复开合、控盘弱）    | =1 → 被动（单次试探后回封）
+ *     · successRate <50     → 主动（勉强回封）           | ≥80 → 被动（主力有意维护）
+ *     · turnover >15        → 主动（大量交换/对倒）      | <8 → 被动（筹码锁定好）
+ *     · lastSeal >14:00     → 主动（尾盘勉强回封）       | ≤11:00 → 被动（早盘快速回封）
+ *     · sealRatio <0.01     → 主动（回封后封单薄）       | ≥0.03 → 被动（回封后封单厚）
+ *   ⚠ 这是**描述性分类**，不是预测模型；页面展示时必须注明"仅供参考"。
+ *   ⚠ 预注册留出检验尚未完成（见 docs/lhb_limitup_optimization.md §四 H8 的纪律）；
+ *     当前只作展示维度，不参与龙头排序/概率/仓位决策。 */
+function tOpenIntent(row) {
+  if (!row || sealTypeOf(row) !== "T字板") return null;
+  const active = [], passive = [];
+  /* ① 开板次数 */
+  const open = row.openNum != null ? row.openNum : (row.qOpenNum != null ? row.qOpenNum : (row.breakCnt != null ? row.breakCnt : null));
+  if (open != null) {
+    if (open >= 3) active.push("开板多(" + open + ")");
+    else if (open === 1) passive.push("单次开板");
+  }
+  /* ② 封板成功率（同花顺 qSuccessRate / successRate，百分数） */
+  const sr = row.qSuccessRate != null ? row.qSuccessRate : (row.successRate != null ? row.successRate : null);
+  if (sr != null && isFinite(sr)) {
+    if (sr < 50) active.push("成功率低(" + sr.toFixed(0) + "%)");
+    else if (sr >= 80) passive.push("成功率高(" + sr.toFixed(0) + "%)");
+  }
+  /* ③ 换手率（百分数） */
+  const to = row.qTurnover != null ? row.qTurnover : (row.turnover != null ? row.turnover : null);
+  if (to != null && isFinite(to)) {
+    if (to > 15) active.push("高换手(" + to.toFixed(1) + "%)");
+    else if (to < 8) passive.push("低换手(" + to.toFixed(1) + "%)");
+  }
+  /* ④ 末封时间 */
+  const last = row.lastSeal || row.qLastSeal || null;
+  const lastMin = hhmmMin(last);
+  if (lastMin != null) {
+    if (lastMin > 14 * 60) active.push("尾盘回封(" + last + ")");
+    else if (lastMin <= 11 * 60) passive.push("早盘回封(" + last + ")");
+  }
+  /* ⑤ 封单/流通比 */
+  const ratio = sealRatioOf(row);
+  if (ratio != null && isFinite(ratio)) {
+    if (ratio < 0.01) active.push("封单薄(" + (ratio * 100).toFixed(2) + "%)");
+    else if (ratio >= 0.03) passive.push("封单厚(" + (ratio * 100).toFixed(2) + "%)");
+  }
+  if (active.length >= 2) return "主动";
+  if (passive.length >= 2) return "被动";
+  return "中性";
+}
+/* T字板开板意图的可读标签（页面用） */
+const T_INTENT_DEF = {
+  "主动": "主动开板：多项指标指向出货/减仓（开板多·成功率低·高换手·尾盘回封·封单薄 ≥2 项）",
+  "被动": "被动开板：多项指标指向洗盘/外部冲击（单次开板·成功率高·低换手·早盘回封·封单厚 ≥2 项）",
+  "中性": "开板意图不明确：主动/被动特征均不足 2 项"
+};
+
 /* ★ 2026-11-07 用户拍板：**名称梗也算题材**（`“羊”字辈` / `“东方”` 不再剔除）。
  *   为什么可以这样：`rankStrict` 的龙头资格是 **2 板以上**，所以把名称梗放进来不会重演旧版
  *   「1 板股靠梗标签当题材龙头」——没有 2 板成员的梗组会被 `elig.length===0` 直接丢掉。
@@ -273,6 +330,16 @@ function baseRateFor(row, cells) {
   if (!c || c.n < MIN_CELL_N) return null;
   return { n: c.n, hit: c.hit, rate: c.hit / c.n, ci: wilson(c.hit, c.n), key: k, bucket: cellOf(row) };
 }
+/* ★ H9：按 tOpenIntent + streakBucket 查历史基准率（只给T字板；非T字返回 null） */
+function intentBaseRateFor(row, byIntent) {
+  const intent = tOpenIntent(row);
+  if (!intent || !byIntent || !byIntent.length) return null;
+  const sk = streakBucket(row.streak);
+  const ik = intent + "|" + sk;
+  const c = byIntent.find(x => x.intent === intent && x.streak === sk);
+  if (!c) return null;
+  return { n: c.n, hit: c.hit, rate: c.rate, ci: c.ci, intent: intent, streak: sk, key: ik, sufficient: c.sufficient };
+}
 
 /* ---------------- H1：龙头延续（留出/两半/非重叠） ---------------- */
 function mean(a) { const x = (a || []).filter(v => v != null && isFinite(v)); return x.length ? x.reduce((s, v) => s + v, 0) / x.length : null; }
@@ -395,6 +462,7 @@ function normalizeCandidate(r) {
     turnover: r.qTurnover != null ? r.qTurnover : r.turnover,
     type: r.qType || r.limitUpType || r.type || null,
     sealType: sealTypeOf(r),
+    tOpenIntent: tOpenIntent(r),
     amount: amountOf(r),
     reason: reason, primaryTag: primaryOf(reason), tags: tagsOf(reason),
     days: r.qDays != null ? r.qDays : (r.ztStat ? r.ztStat.days : null),
@@ -419,9 +487,10 @@ function leaderRow(r, role, tag, baseFn, lhbMap, probTable) {
   const pc = (probTable || []).find(x => x.key === pk) || null;
   return { code: r.code, name: r.name, role: role, concept: tag || null, concepts: tag ? [tag] : [],
     streak: r.streak, firstSeal: r.firstSeal, sealRatio: sealRatioOf(r), openNum: r.openNum,
-    turnover: r.turnover, type: r.type, sealType: r.sealType || sealTypeOf(r),
+    turnover: r.turnover, type: r.type, sealType: r.sealType || sealTypeOf(r), tOpenIntent: r.tOpenIntent || tOpenIntent(r),
     days: r.days, boards: r.boards, reason: r.reason,
     base: base ? { n: base.n, hit: base.hit, rate: base.rate, ci: base.ci, bucket: base.bucket, fallback: base.fallback || null } : null,
+    intentBase: r.__intentRates ? intentBaseRateFor(r, r.__intentRates) : null,
     lhb: l ? { net: l.net == null ? null : l.net, orgNet: l.orgNet == null ? null : l.orgNet, orgSeats: l.orgSeats == null ? null : l.orgSeats } : null,
     lhbScore: l ? ((l.orgNet > 0 ? 2 : 0) + (l.net > 0 ? 1 : 0)) : null,
     prob: pc ? { p: pc.p, n: pc.n, ci: pc.ci, key: pc.key } : null,
@@ -439,17 +508,22 @@ function attach(payload, stats) {
   const rows = rawRows.map(r => {
     const n = normalizeCandidate(r);
     n.sealType = sealTypeOf(n);
-    /* 涨停池表格直接用 payload 的原始行（不是 analysis.leaders）⇒ 把封板类型回写到原行，
+    n.tOpenIntent = tOpenIntent(n);
+    /* 涨停池表格直接用 payload 的原始行（不是 analysis.leaders）⇒ 把封板类型/开板意图回写到原行，
      *   页面才能在不重算的前提下显示徽章。 */
-    if (r && typeof r === "object") r.sealType = n.sealType;
+    if (r && typeof r === "object") { r.sealType = n.sealType; r.tOpenIntent = n.tOpenIntent; }
     return n;
   });
-  rows.forEach(r => { r.__cells = cells; });
+  const intentRates = (stats.baseRates && stats.baseRates.byIntent) || [];
+  rows.forEach(r => { r.__cells = cells; r.__intentRates = intentRates; });
   const rank = rankStrict(rows, { minStreak: 2, minGroup: 3 });
   const leadWhy = {};
   rows.forEach(r => { if ((r.streak || 0) >= 2) leadWhy[r.code] = diagnoseLeader(r, rank); });
   const sealTypes = { "换手板": 0, "一字板": 0, "T字板": 0, "未知": 0 };
   rows.forEach(r => { const t = r.sealType || "未知"; sealTypes[t] = (sealTypes[t] || 0) + 1; });
+  /* T字板开板意图分布（只统计T字板；非T字板不计入） */
+  const tIntents = { "主动": 0, "被动": 0, "中性": 0 };
+  rows.forEach(r => { if (r.tOpenIntent) tIntents[r.tOpenIntent] = (tIntents[r.tOpenIntent] || 0) + 1; });
   const lhbMap = {};
   ((payload.lhb && payload.lhb.rows) || []).forEach(x => {
     if (x && x.code) lhbMap[x.code] = { net: x.net, orgNet: x.orgNet, orgSeats: x.orgSeats };
@@ -526,7 +600,8 @@ function attach(payload, stats) {
     display: "龙头候选=严谨口径（市场=全涨停 连板→成交额；题材=≥3只共享的非通用事件标签（名称梗也算），龙头须 2 板以上；可买=2 板以上且非一字）。不合成打分。",
     probTable: (stats.probEval && stats.probEval.table) || [],
     sentiment: sentiment, tomorrow: tomorrow, leaders: out, conceptLadder: concepts,
-    leadWhy: leadWhy, sealTypes: sealTypes,
+    leadWhy: leadWhy, sealTypes: sealTypes, tIntents: tIntents,
+    intentRates: (stats.baseRates && stats.baseRates.byIntent) || [],
     yesterday: prom && prom.base != null ? { base: prom.base, promoted: prom.hit, broken: prom.broken,
       fresh: prom.fresh, byLbc: prom.byLbc || [], prev: (payload.stats && payload.stats.prev) || null } : null,
     eval: {
@@ -561,10 +636,10 @@ function attach(payload, stats) {
 
 module.exports = { MIN_CELL_N: MIN_CELL_N, MIN_LEAD_N: MIN_LEAD_N, HOLDOUT_DAYS: HOLDOUT_DAYS, MIN_COVER: MIN_COVER,
   isSt: isSt, isBse: isBse, oneWord: oneWord, tagsOf: tagsOf, primaryOf: primaryOf,
-  isThemeTag: isThemeTag, tagKind: tagKind, rawTagsOf: rawTagsOf, tagsOfRow: tagsOfRow, amountOf: amountOf, fmtYi: fmtYi, sealTypeOf: sealTypeOf,
+  isThemeTag: isThemeTag, tagKind: tagKind, rawTagsOf: rawTagsOf, tagsOfRow: tagsOfRow, amountOf: amountOf, fmtYi: fmtYi, sealTypeOf: sealTypeOf, tOpenIntent: tOpenIntent, T_INTENT_DEF: T_INTENT_DEF,
   sealBucket: sealBucket, openBucket: openBucket, ratioBucket: ratioBucket, streakBucket: streakBucket,
   sealRatioOf: sealRatioOf, cellOf: cellOf, cellKey: cellKey, wilson: wilson, quantile: quantile, pctRank: pctRank,
   cmpLeader: cmpLeader, cmpMarket: cmpMarket, rankLeaders: rankLeaders, rankStrict: rankStrict, diagnoseLeader: diagnoseLeader,
-  baseRateFor: baseRateFor, bucketOf: bucketOf,
+  baseRateFor: baseRateFor, intentBaseRateFor: intentBaseRateFor, bucketOf: bucketOf,
   evalHit: evalHit, marketEval: marketEval, mean: mean, sd: sd, tIndep: tIndep, halves: halves,
   attach: attach, normalizeCandidate: normalizeCandidate, flagsOf: flagsOf };

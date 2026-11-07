@@ -1323,3 +1323,83 @@ console error 0、手机 390 无横向溢出）· DOM 实读：8 枚「未入候
 **还剩**：① 搜索不再跨会话记忆是有意取舍（打开即整条链）；② 本机旧 localStorage 里的 `ui.search` 不主动清，
 下次 `saveUI` 自然覆盖；③ 龙虎榜历史日期回看 / 1 板概率 / 模糊题材合并仍属"预注册或新数据管道"（见方案 §五）；
 ④ `test_lhb.js` 已 799 行（上限 800）—— 下轮再加断言必须先拆套件或放进 `_ui_polish_checks.js` 这类 helper。
+
+---
+
+### 二百一十四、T字板开板意图分析（2026-11-07）
+
+**目标**：优化涨停板判断策略，区分T字板的主动/被动开板，帮助理解主力意图。
+
+**改动文件**：
+- `src/server/lhb_analysis.js`：新增纯函数 `tOpenIntent(row)` + `T_INTENT_DEF`；接入 `normalizeCandidate`、`leaderRow`、`attach`；导出新符号
+- `public/js/lhb_app.js`：新增 `TI_D` + 龙头表封板列追加开板意图徽章
+- `public/js/lhb_detail.js`：新增 `T_INTENT_DEF` + 详情抽屉加「开板意图」行
+- `test/test_lhb.js`：⑨i 扩展覆盖 tOpenIntent 五维判定 + DEF 核心词
+
+**方法**（分档归类，不是加权打分）：
+5 个代理指标，满足 ≥2 条同向特征即归入该档：
+
+| 维度 | 主动开板（出货） | 被动开板（洗盘） |
+|---|---|---|
+| 开板次数 `openNum` | ≥3 | =1 |
+| 封板成功率 `successRate` | <50% | ≥80% |
+| 换手率 `turnover` | >15% | <8% |
+| 末封时间 `lastSeal` | >14:00 | ≤11:00 |
+| 封单/流通比 `sealRatio` | <1% | ≥3% |
+
+输出三档：`主动` / `被动` / `中性`（特征不足）。非T字板返回 `null`。
+
+**纪律**：
+- ⚠ **描述性分类，不是预测模型**；页面标注"⚠仅供参考"
+- ⚠ **预注册留出检验尚未完成**；当前只作展示维度，不参与龙头排序/概率/仓位决策
+- 不改 H4/H7b/H8 的既有判据；不合成打分
+
+**实测**：
+- `node test/test_lhb.js` **164 项全绿**（⑨i 扩展后断言数不变，chk 站点合并）
+- `npm run check` **全绿**（lint 6 规则 / constraints 18 claim / assert-counts / acceptance / CI 一致性）
+- `lhb_app.js` 800 行（基线上限）、`test_lhb.js` 799 行（基线下限）
+
+**判据命令**：
+```bash
+node test/test_lhb.js
+npm run check
+```
+
+**还剩**：① 手机端 `mobile_app.js` 暂未接入开板意图徽章（桌面端优先验证）。
+
+---
+
+### 二百一十五、H9 预注册 + 历史统计 tOpenIntent 维度（2026-11-07）
+
+**目标**：把 tOpenIntent 从展示维度升级为可引用结论的基础设施。
+
+**改动文件**：
+- `docs/lhb_tintent_prereg.md`：**新增** H9 预注册文档（假设/样本/通过线/落地口径/不做什么）
+- `src/server/lhb_history.js`：`statsOf` 新增 `byIntent` 聚合（T字板按 intent|streak 分箱 × 次日涨停）
+- `src/server/lhb_analysis.js`：新增 `intentBaseRateFor(row, byIntent)` 查询函数；`attach` 传 `intentRates` + 注入 `__intentRates`；`leaderRow` 带 `intentBase`
+- `test/test_lhb.js`：⑨i 扩展覆盖 `intentBaseRateFor` 正反两向
+
+**H9 预注册要点**：
+- H9a：被动组次日涨停率 ≥ 主动组 + 5pp，双比例 z 检验 p<0.10
+- H9b：含 intent 分箱 Brier 改善 ≥3%
+- 样本：2025-11-03 ~ 2026-11-06（246 天），切分 123/123
+- 不通过则维持"⚠仅供参考"
+
+**历史统计新增字段**：
+- `stats.baseRates.byIntent[]`：每行 `{intent, streak, n, hit, rate, ci, sufficient}`
+- `analysis.intentRates`：页面可读
+- `leaderRow.intentBase`：龙头行的历史基准率
+
+**实测**：
+- `node test/test_lhb.js` **164 项全绿**
+- `npm run check` **退出码 0**
+- `test_lhb.js` 800 行（基线上限）、`lhb_app.js` 800 行（基线上限）
+
+**判据命令**：
+```bash
+node src/server/lhb_history.js --stats --apply   # 重建 stats.json（含 byIntent）
+node test/test_lhb.js
+npm run check
+```
+
+**还剩**：① H9 留出检验需要跑 `lhb_history.js --stats --apply` 后用真实数据填 §六结果；② 手机端接入。

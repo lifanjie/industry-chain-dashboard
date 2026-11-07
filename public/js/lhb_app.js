@@ -43,6 +43,7 @@
     "T字板": "T字板：09:25 竞价即封，盘中开板后重新封回（首封 09:25、末封更晚或炸板≥1）",
     "换手板": "换手板：非竞价封死，盘中换手后封板（含尾盘封）"
   };
+  var TI_D={"主动":"主动(≥2项出货)⚠","被动":"被动(≥2项洗盘)⚠","中性":"不明确⚠"};
   function sealType(r) {
     if (!r) return null;
     if (r.sealType) return r.sealType;
@@ -438,9 +439,9 @@
       "<span class='ml'>题材=≥3只共享的非通用事件标签（名称梗也算）；龙头须 2 板以上</span>" +
       "<span class='mp'>" + esc(tvDetail) + (tv ? "" : "（旧口径 H1 " + (lv ? statusTag(lv.status) : "—") + "）") + "</span></div>");
     var stypes = a.sealTypes || {};
-    var stTxt = "换手 " + (stypes["换手板"] || 0) + " / T字 " + (stypes["T字板"] || 0) + " / 一字 " + (stypes["一字板"] || 0);
+    var stTxt = "换手 " + (stypes["换手板"]||0) + " / T字 " + (stypes["T字板"]||0) + " / 一字 " + (stypes["一字板"]||0);
     cards.push("<div class='mcard wide'><b>" + stTxt + "</b>" +
-      "<span class='ml'>封板结构</span><span class='mp'>一字=09:25 封死未开；T字=09:25 封后开板回封；换手=盘中封板</span></div>");
+      "<span class='ml'>封板结构</span><span class='mp'>一字=09:25封死；T字=开板回封；换手=盘中封板</span></div>");
     var ml = a.eval && a.eval.marketLeader;
     if (ml) {
       cards.push("<div class='mcard wide'><b>市场龙头 H4 " + statusTag(ml.status) + "</b>" +
@@ -508,7 +509,7 @@
           "<td title='" + esc(cs.join(" / ")) + "'>" + concept + "</td>" +
           "<td>" + (x.streak != null ? x.streak + " 板" : "—") + (x.days ? "<span class='sub r'>" + x.days + "天" + (x.boards || "") + "板</span>" : "") + "</td>" +
           "<td>" + esc(x.firstSeal || "—") + "</td>" +
-          "<td>" + (st ? tag(st === "一字板" ? "risk" : (st === "T字板" ? "multi" : "seal"), st, SEAL_DEF[st]) : "—") + "</td>" +
+          "<td>" + (st ? tag(st==="一字板"?"risk":(st==="T字板"?"multi":"seal"),st,SEAL_DEF[st]) : "—") + (x.tOpenIntent&&TI_D[x.tOpenIntent] ? " "+tag(x.tOpenIntent==="主动"?"risk":(x.tOpenIntent==="被动"?"seal":"multi"),x.tOpenIntent==="主动"?"⚠主动":(x.tOpenIntent==="被动"?"✓被动":"中性"),TI_D[x.tOpenIntent]) : "") + "</td>" +
           "<td>" + (x.sealRatio != null ? (x.sealRatio * 100).toFixed(2) + "%" : "—") + "</td>" +
           "<td>" + (x.openNum != null ? x.openNum : "—") + "</td>" +
           "<td>" + lhbCell(x) + "</td>" +

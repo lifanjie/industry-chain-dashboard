@@ -30,6 +30,7 @@
     "T字板": "T字板：09:25 竞价即封，盘中开板后重新封回",
     "换手板": "换手板：非竞价封死，盘中换手后封板（含尾盘封）"
   };
+  var T_INTENT_DEF = { "主动": "主动开板(≥2项指向出货) ⚠仅供参考", "被动": "被动开板(≥2项指向洗盘) ⚠仅供参考", "中性": "意图不明确 ⚠仅供参考" };
 
   /* ---------------- 产业链映射（来自 /presets.js，失败则空） ----------------
    * 两页共用（/lhb 与 /limitup 都加载本文件）；`lhb_app` 通过 LhbDetail.CHAIN 读同一份，
@@ -165,6 +166,7 @@
         ["首封", esc(z.firstSeal || "—"), ""],
         ["封单", yi(z.fund) + " 亿", ""],
         ["封板", o.sealType ? tag(o.sealType === "一字板" ? "risk" : (o.sealType === "T字板" ? "multi" : "seal"), o.sealType, SEAL_DEF[o.sealType]) : "—", ""],
+        ["开板意图", z.tOpenIntent && T_INTENT_DEF[z.tOpenIntent] ? tag(z.tOpenIntent==="主动"?"risk":(z.tOpenIntent==="被动"?"seal":"multi"), z.tOpenIntent==="主动"?"⚠主动":(z.tOpenIntent==="被动"?"✓被动":"中性"), T_INTENT_DEF[z.tOpenIntent]) : "—", ""],
         ["次日概率", p, ""]
       ]) + (o.leader ? "<div class='dnote'>龙头候选：" + esc((o.leader.roles || [o.leader.role]).join("/")) +
         (o.leader.concepts && o.leader.concepts.length ? " · " + esc(o.leader.concepts.join("/")) : "") + "</div>" : "");

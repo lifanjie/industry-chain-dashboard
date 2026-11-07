@@ -651,14 +651,16 @@ console.log("\n=== 12. 打板预测（预注册 P1/P2）：龙头排序 / 基准
     Math.abs(A.sealRatioOf({ firstSeal: "09:30", openNum: 0, orderAmount: 2e8, floatCap: 1e10 }) - 0.02) < 1e-12 &&
     A.cellKey({ streak: 2, firstSeal: "09:30", openNum: 0, orderAmount: 2e8, floatCap: 1e10 }).indexOf("1-3%") >= 0,
     A.cellKey({ streak: 2, firstSeal: "09:30", openNum: 0, orderAmount: 2e8, floatCap: 1e10 }));
-  chk("⑨i 封板类型：上游 一字/T字/换手 原样；缺失时按首封/末封/开板兜底；`oneWord` 与它同源",
-    A.sealTypeOf({ type: "一字板" }) === "一字板" && A.sealTypeOf({ type: "T字板" }) === "T字板" &&
-    A.sealTypeOf({ type: "换手板" }) === "换手板" &&
-    A.sealTypeOf({ firstSeal: "09:25", lastSeal: "09:25", openNum: 0 }) === "一字板" &&
-    A.sealTypeOf({ firstSeal: "09:25", lastSeal: "09:40", openNum: 1 }) === "T字板" &&
-    A.sealTypeOf({ firstSeal: "10:00" }) === "换手板" && A.sealTypeOf({}) === null &&
-    A.oneWord({ firstSeal: "09:25", lastSeal: "09:25", openNum: 0 }) === true &&
-    A.oneWord({ firstSeal: "09:25", lastSeal: "09:40", openNum: 1 }) === false);
+  chk("⑨i 封板类型+T字开板意图：sealTypeOf 三类+兜底；tOpenIntent 主动/被动/中性；DEF含核心词",
+    A.sealTypeOf({ type: "一字板" }) === "一字板" && A.sealTypeOf({ type: "T字板" }) === "T字板" && A.sealTypeOf({ type: "换手板" }) === "换手板" &&
+    A.sealTypeOf({ firstSeal: "09:25", lastSeal: "09:25", openNum: 0 }) === "一字板" && A.sealTypeOf({ firstSeal: "09:25", lastSeal: "09:40", openNum: 1 }) === "T字板" &&
+    A.sealTypeOf({ firstSeal: "10:00" }) === "换手板" && A.sealTypeOf({}) === null && A.oneWord({ firstSeal: "09:25", lastSeal: "09:25", openNum: 0 }) &&
+    A.tOpenIntent({ type: "一字板" }) === null && A.tOpenIntent(null) === null &&
+    A.tOpenIntent({ type: "T字板", openNum: 3, qSuccessRate: 40, qTurnover: 20, lastSeal: "14:30", sealAmount: 5e7, floatCap: 1e10 }) === "主动" &&
+    A.tOpenIntent({ type: "T字板", openNum: 1, qSuccessRate: 90, qTurnover: 5, lastSeal: "10:00", sealAmount: 5e8, floatCap: 1e10 }) === "被动" &&
+    A.tOpenIntent({ type: "T字板", openNum: 2, qSuccessRate: 60, qTurnover: 10, lastSeal: "12:00", sealAmount: 2e8, floatCap: 1e10 }) === "中性" &&
+    A.T_INTENT_DEF["主动"] && /出货/.test(A.T_INTENT_DEF["主动"]) && /洗盘/.test(A.T_INTENT_DEF["被动"]) &&
+    A.intentBaseRateFor({type:"T字板",streak:2,openNum:1,qSuccessRate:90,qTurnover:5,lastSeal:"10:00",sealAmount:5e8,floatCap:1e10},[{intent:"被动",streak:"2",n:30,hit:12,rate:0.4,ci:[0.25,0.57],sufficient:true}])!==null && A.intentBaseRateFor({type:"一字板",streak:2},[])===null);
   chk("⑨j 题材口径：名称梗算题材；通用业绩·国资标签仍不当题材",
     A.isThemeTag("光伏") && A.isThemeTag("人形机器人") && A.isThemeTag("“羊”字辈") && A.isThemeTag("“东方”") &&
     !A.isThemeTag("三季报增长") && !A.isThemeTag("河南国资") && !A.isThemeTag("未分类") &&

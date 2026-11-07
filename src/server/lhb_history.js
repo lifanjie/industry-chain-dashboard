@@ -129,7 +129,7 @@ function statsOf(days) {
       maxStreak: rows.reduce((m, r) => Math.max(m, r.streak || 0), 0) });
   }
   /* 基准率：D 行 → D+1 是否仍在池（只到倒数第二天） */
-  const byStreak = {};
+  const byStreak = {}, byIntent = {};
   for (let i = 0; i < order.length - 1; i++) {
     const d = byDay[order[i]], nxt = byDay[order[i + 1]];
     const nset = new Set((nxt.rows || []).map(r => r.code));
@@ -140,6 +140,13 @@ function statsOf(days) {
       const sk = A.streakBucket(r.streak);
       const b = byStreak[sk] = byStreak[sk] || { streak: sk, n: 0, hit: 0 };
       b.n++; if (nset.has(r.code)) b.hit++;
+      /* ★ H9：T字板开板意图 × 次日涨停（只计T字板；非T字不计入） */
+      const intent = A.tOpenIntent(r);
+      if (intent) {
+        const ik = intent + "|" + sk;
+        const ib = byIntent[ik] = byIntent[ik] || { intent: intent, streak: sk, n: 0, hit: 0 };
+        ib.n++; if (nset.has(r.code)) ib.hit++;
+      }
     });
     /* 同题材宽度：只看 2+ 板 */
     const two = (d.rows || []).filter(r => !r.isSt && !r.isBse && (r.streak || 0) >= 2);
@@ -157,6 +164,10 @@ function statsOf(days) {
     .map(c => Object.assign({}, c, { rate: c.hit / c.n, ci: A.wilson(c.hit, c.n) }));
   const breadthOut = Object.keys(breadth).map(k => breadth[k]).filter(c => c.n >= A.MIN_CELL_N)
     .map(c => Object.assign({}, c, { rate: c.hit / c.n, ci: A.wilson(c.hit, c.n) }));
+  /* ★ H9：T字板开板意图 × 次日涨停（按 intent|streak 聚合；n<MIN_CELL_N 的格仍保留但标 insufficient） */
+  const byIntentOut = Object.keys(byIntent).map(k => byIntent[k])
+    .map(c => Object.assign({}, c, { rate: c.n ? c.hit / c.n : null, ci: c.n >= A.MIN_CELL_N ? A.wilson(c.hit, c.n) : null,
+      sufficient: c.n >= A.MIN_CELL_N }));
 
   /* H1：题材龙头 vs **同题材非龙头**（D+1 是否仍涨停） */
   const hitDaily = [];
@@ -215,7 +226,7 @@ function statsOf(days) {
     schema: SCHEMA, asOf: new Date().toISOString(),
     window: { from: order[0] || null, to: order[order.length - 1] || null, days: order.length, missing: [] },
     coverage: { days: order.length, expected: order.length },
-    daily: daily, baseRates: { cells: cellsOut, breadth: breadthOut, byStreak: byStreakOut },
+    daily: daily, baseRates: { cells: cellsOut, breadth: breadthOut, byStreak: byStreakOut, byIntent: byIntentOut },
     leaderEval: leaderEval,
     themeEval: themeEval,
     market: { q: market.q, cells: market.cells || [], unconditional: null },
