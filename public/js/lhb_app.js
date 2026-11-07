@@ -532,16 +532,27 @@
     var s = lk >= 5 ? ">=5" : String(lk);
     var ow = sealType(r) === "一字板" ? "Y" : "N";
     var exact = (S.probTable || []).find(function (x) { return x.key === s + "|" + ow; }) || null;
-    /* ① 精确格 n≥20 直接用 */
-    if (exact && exact.n >= 20) return exact;
     var a = analysis();
-    /* ② ★ 精细格回退（4维：streak|sealBucket|openBucket|ratioBucket） */
-    var fk = fineCellKey(r);
-    if (fk && a && a.fineCells) {
-      var fc = a.fineCells.find(function (x) { return x.key === fk; });
-      if (fc && fc.n >= 20) return { p: fc.rate || fc.hit/fc.n, n: fc.n, hit: fc.hit, ci: fc.ci, key: fk, fallback: "fine" };
+    /* ★ 1板优先用精细格（精确格1|N=14%太粗，实际7.8%~45.9%差异6倍）
+     *   2+板仍优先精确格（样本够、维度已够用） */
+    if (lk === 1) {
+      var fk = fineCellKey(r);
+      if (fk && a && a.fineCells) {
+        var fc = a.fineCells.find(function (x) { return x.key === fk; });
+        if (fc && fc.n >= 20) return { p: fc.rate || fc.hit/fc.n, n: fc.n, hit: fc.hit, ci: fc.ci, key: fk, fallback: "fine" };
+      }
     }
-    /* ③ byStreak 粗档兜底 */
+    /* 精确格 n≥20 直接用（2+板优先走这里） */
+    if (exact && exact.n >= 20) return exact;
+    /* 精细格回退（2+板精确格不够时） */
+    if (lk !== 1) {
+      var fk2 = fineCellKey(r);
+      if (fk2 && a && a.fineCells) {
+        var fc2 = a.fineCells.find(function (x) { return x.key === fk2; });
+        if (fc2 && fc2.n >= 20) return { p: fc2.rate || fc2.hit/fc2.n, n: fc2.n, hit: fc2.hit, ci: fc2.ci, key: fk2, fallback: "fine" };
+      }
+    }
+    /* byStreak 粗档兜底 */
     var bs = (a && a.byStreak || []).find(function (x) { return x.streak === s; });
     if (bs && bs.n >= 20) return { p: bs.rate, n: bs.n, hit: bs.hit, ci: bs.ci, key: s, fallback: "streak" };
     return exact; /* n<20 且无回退，仍返回让 probCell 显示样本不足 */
