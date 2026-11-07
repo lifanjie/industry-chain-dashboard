@@ -143,6 +143,16 @@ function statsOf(days) {
       if (nf && nf.items) nf.items.forEach(i => { if (i.code && i.sentiment) newsByDayCode[day + "|" + i.code] = i.sentiment; });
     } catch (e) { /* no news file for this day */ }
   });
+  /* ★ P0.1：预加载 lhb 每日存档的 mainFlow（按 code 索引） */
+  const flowByDayCode = {};
+  order.forEach(day => {
+    const d8 = day.replace(/-/g, "");
+    try {
+      const lhb = JSON.parse(fs.readFileSync(path.join(DATA, "lhb", d8 + ".json"), "utf8"));
+      const rows = [...(lhb.zt && lhb.zt.rows || []), ...(lhb.zb && lhb.zb.rows || [])];
+      rows.forEach(r => { if (r.code && r.mainFlow != null) flowByDayCode[day + "|" + r.code] = r.mainFlow; });
+    } catch (e) { /* no lhb archive for this day */ }
+  });
   for (let i = 0; i < order.length - 1; i++) {
     const d = byDay[order[i]], nxt = byDay[order[i + 1]];
     const nset = new Set((nxt.rows || []).map(r => r.code));
@@ -151,6 +161,9 @@ function statsOf(days) {
       const k = A.cellKey(r);
       const c = cells[k] = cells[k] || { key: k, bucket: A.cellOf(r), n: 0, hit: 0 };
       c.n++; if (nset.has(r.code)) c.hit++;
+      /* ★ P0.1：从 lhb 存档补充 mainFlow 到历史事件行（同花顺数据源无此字段） */
+      const flowKey = d.day + "|" + r.code;
+      if (r.mainFlow == null && flowByDayCode[flowKey] != null) r.mainFlow = flowByDayCode[flowKey];
       /* ★ 第3期：7维扩展格聚合（6维+资金流方向） */
       const ek = A.extCellKey7(r);
       const ec = extCells[ek] = extCells[ek] || { key: ek, n: 0, hit: 0 };

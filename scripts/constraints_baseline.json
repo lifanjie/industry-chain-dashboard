@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-11-07T17:39:04",
-  "reason": "v191 封板质量列+时间轴",
+  "updatedAt": "2026-11-07T17:51:08",
+  "reason": "v192 ws-size更新",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,

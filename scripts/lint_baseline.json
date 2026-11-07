@@ -1,7 +1,7 @@
 {
   "note": "scripts/lint.js 的基线（文件行数棘轮 + 前端内联 on* 棘轮；两者都只许变短）",
-  "updatedAt": "2026-11-07T17:38:41",
-  "reason": "v191 详情页时间轴+封板质量列",
+  "updatedAt": "2026-11-07T17:51:06",
+  "reason": "v192 P0.2 FTShare 640天+P0.1 mainFlow回填",
   "sizes": {
     "src/core/alerts_core.js": 262,
     "src/core/backtest_core.js": 267,
@@ -157,7 +157,7 @@
     "src/server/lhb_api.js": 120,
     "src/server/lhb_archive.js": 225,
     "src/server/lhb_backfill.js": 48,
-    "src/server/lhb_history.js": 585,
+    "src/server/lhb_history.js": 598,
     "src/server/lhb_prob_monitor.js": 152,
     "src/server/news_agent_night.js": 121,
     "src/server/news_measure.js": 235,
