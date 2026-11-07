@@ -1,7 +1,8 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v180";   /* ★ 2026-11-08（v180）炸板池新增末封列（normZb补lbt+前端列定义；lhb_live.js/lhb_app.js 在 SHELL）⇒ 升版本。
+const CACHE = "dsh-shell-v181";   /* ★ 2026-11-08（v181）炸板池删除末封列（炸板票无回封,lbt恒为空；lhb_app.js 在 SHELL）⇒ 升版本。
+  *   ★ 2026-11-08（v180）炸板池新增末封列（normZb补lbt+前端列定义；lhb_live.js/lhb_app.js 在 SHELL）⇒ 升版本。
   *   ★ 2026-11-08（v179）炸板池产业链列移到行业后面（lhb_app.js 在 SHELL）⇒ 升版本。
   *   ★ 2026-11-08（v178）修probForRow只认lbc不认streak导致龙头候选行永远null（lhb_app.js 在 SHELL）⇒ 升版本。
   *   ★ 2026-11-07（v177）龙头候选表BUG修复：次日概率byStreak回退+风险列徽章tooltip+联动徽章追加题材名（lhb_app.js/lhb_analysis.js 在 SHELL）⇒ 升版本。
