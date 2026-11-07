@@ -28,6 +28,7 @@ const ANALYSIS = require(path.join(DIR, "src", "server", "lhb_analysis.js"));
 const HIST = require(path.join(DIR, "src", "server", "lhb_history.js"));
 const LHB_STUDY = require(path.join(DIR, "tools", "lhb_lhb_study.js"));
 const PROB_MON = require(path.join(DIR, "src", "server", "lhb_prob_monitor.js"));
+const DIM_STUDY = require(path.join(DIR, "tools", "lhb_dim_study.js"));
 const P = LIVE._pure;
 
 let pass = 0, fail = 0;
@@ -665,6 +666,44 @@ console.log("\n=== 12. 打板预测（预注册 P1/P2）：龙头排序 / 基准
     A.tOpenIntent({ type: "T字板", openNum: 2, qSuccessRate: 60, qTurnover: 10, lastSeal: "12:00", sealAmount: 2e8, floatCap: 1e10 }) === "中性" &&
     A.T_INTENT_DEF["主动"] && /出货/.test(A.T_INTENT_DEF["主动"]) && /洗盘/.test(A.T_INTENT_DEF["被动"]) &&
     A.intentBaseRateFor({type:"T字板",streak:2,openNum:1,qSuccessRate:90,qTurnover:5,lastSeal:"10:00",sealAmount:5e8,floatCap:1e10},[{intent:"被动",streak:"2",n:30,hit:12,rate:0.4,ci:[0.25,0.57],sufficient:true}])!==null && A.intentBaseRateFor({type:"一字板",streak:2},[])===null);
+  /* ★ P1.1/P1.2（2026-11-08）：封板质量分桶 + 8维格 + 多维回退链 Brier 评估（预注册 docs/lhb_dim_prereg.md） */
+  chk("⑨i2 qualityBucket 分档：null/非有限→unknown、≥70→强封、40-69→一般、<40→弱封",
+    A.qualityBucket(null) === "unknown" && A.qualityBucket(undefined) === "unknown" && A.qualityBucket("x") === "unknown" &&
+    A.qualityBucket(70) === "强封" && A.qualityBucket(100) === "强封" &&
+    A.qualityBucket(40) === "一般" && A.qualityBucket(69) === "一般" &&
+    A.qualityBucket(39) === "弱封" && A.qualityBucket(0) === "弱封",
+    [A.qualityBucket(70), A.qualityBucket(40), A.qualityBucket(39)].join("/"));
+  const qRow = { streak: 3, firstSeal: "09:30", openNum: 0, orderAmount: 2e8, floatCap: 1e10, amountEst: 3e8, mainFlow: 1e7, sealQualityScore: 85 };
+  chk("⑨i3 extCellKey8 = extCellKey7 + 封板质量段；7维=7段、8维=8段",
+    A.extCellKey8(qRow) === A.extCellKey7(qRow) + "|强封" &&
+    A.extCellKey7(qRow).split("|").length === 7 && A.extCellKey8(qRow).split("|").length === 8,
+    A.extCellKey8(qRow));
+  /* 反空转：合成样本上，flow 维度携带确定性信号时 evalDim 必须判「7维比4维好」；
+   *   若 evalDim 空转（返回常数 Brier），full == no7no5、l7B == l4on ⇒ 下面两判必红。 */
+  const dimSig = [];
+  for (let d = 0; d < 250; d++) {
+    const day = "2024-" + String(Math.floor(d / 28) + 1).padStart(2, "0") + "-" + String((d % 28) + 1).padStart(2, "0");
+    let c = 0;
+    for (let s = 0; s < 4; s++) for (let inf = 0; inf < 2; inf++) {
+      const inflow = inf === 0;
+      dimSig.push({ day, code: "60" + String(c).padStart(4, "0"), streak: s + 1, firstSeal: "09:30", lastSeal: "09:30",
+        openNum: 0, orderAmount: 1e8, floatCap: 1e10, amountEst: 2e8, type: "换手板", mainFlow: inflow ? 1e7 : -1e7,
+        isSt: false, isBse: false, hit: inflow ? 1 : 0 });
+      c++;
+    }
+  }
+  const dimR = DIM_STUDY.evalDim(dimSig, { holdout: 120 });
+  chk("⑨i4 evalDim 形状：6 层 / 每层有 Brier / p11+p12 有 status / 链消融 Brier 有数",
+    dimR.layers.length === 6 && dimR.layers.every(x => typeof x.brierCovered === "number" || x.brierCovered === null) &&
+    ["passed", "failed", "insufficient"].indexOf(dimR.p11.status) >= 0 &&
+    ["passed", "failed", "insufficient"].indexOf(dimR.p12.status) >= 0 &&
+    typeof dimR.chains.full === "number" && typeof dimR.chains.l8 === "number",
+    JSON.stringify({ n: dimR.n, layers: dimR.layers.length, p11: dimR.p11.status, p12: dimR.p12.status }));
+  chk("⑨i5 evalDim 反空转：flow 有确定性信号 ⇒ 7维覆盖集上 7维 Brier 显著低于 4维、完整链 Brier 低于去7维链",
+    dimR.p11.perLayer.l7CoveredN >= 500 && dimR.p11.perLayer.l7LeL4 === true &&
+    dimR.p11.perLayer.l7Brier < 0.5 * dimR.p11.perLayer.l4BrierOnL7Covered &&
+    dimR.chains.full < 0.5 * dimR.chains.no7no5,
+    JSON.stringify({ l7cov: dimR.p11.perLayer.l7CoveredN, l7B: dimR.p11.perLayer.l7Brier, l4on: dimR.p11.perLayer.l4BrierOnL7Covered, full: dimR.chains.full, no7no5: dimR.chains.no7no5 }));
   chk("⑨j 题材口径：名称梗算题材；通用业绩·国资标签仍不当题材",
     A.isThemeTag("光伏") && A.isThemeTag("人形机器人") && A.isThemeTag("“羊”字辈") && A.isThemeTag("“东方”") &&
     !A.isThemeTag("三季报增长") && !A.isThemeTag("河南国资") && !A.isThemeTag("未分类") &&

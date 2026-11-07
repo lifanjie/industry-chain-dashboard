@@ -131,7 +131,6 @@ function statsOf(days) {
   }
   /* 基准率：D 行 → D+1 是否仍在池（只到倒数第二天） */
   const byStreak = {}, byIntent = {};
-  const extCells = {};  /* ★ 第2期：6维扩展格（4维+市值+成交额） */
   const sentCells = {};  /* ★ 第3期：消息面情绪 × streak 聚合 */
   const intentDaily = [];  /* ★ H9：按日记录 passive/active 的 hit/n，用于两半切分 */
   /* ★ 第3期：预加载所有 news 存档（按 code→sentiment 索引） */
@@ -143,16 +142,6 @@ function statsOf(days) {
       if (nf && nf.items) nf.items.forEach(i => { if (i.code && i.sentiment) newsByDayCode[day + "|" + i.code] = i.sentiment; });
     } catch (e) { /* no news file for this day */ }
   });
-  /* ★ P0.1：预加载 lhb 每日存档的 mainFlow（按 code 索引） */
-  const flowByDayCode = {};
-  order.forEach(day => {
-    const d8 = day.replace(/-/g, "");
-    try {
-      const lhb = JSON.parse(fs.readFileSync(path.join(DATA, "lhb", d8 + ".json"), "utf8"));
-      const rows = [...(lhb.zt && lhb.zt.rows || []), ...(lhb.zb && lhb.zb.rows || [])];
-      rows.forEach(r => { if (r.code && r.mainFlow != null) flowByDayCode[day + "|" + r.code] = r.mainFlow; });
-    } catch (e) { /* no lhb archive for this day */ }
-  });
   for (let i = 0; i < order.length - 1; i++) {
     const d = byDay[order[i]], nxt = byDay[order[i + 1]];
     const nset = new Set((nxt.rows || []).map(r => r.code));
@@ -161,13 +150,6 @@ function statsOf(days) {
       const k = A.cellKey(r);
       const c = cells[k] = cells[k] || { key: k, bucket: A.cellOf(r), n: 0, hit: 0 };
       c.n++; if (nset.has(r.code)) c.hit++;
-      /* ★ P0.1：从 lhb 存档补充 mainFlow 到历史事件行（同花顺数据源无此字段） */
-      const flowKey = d.day + "|" + r.code;
-      if (r.mainFlow == null && flowByDayCode[flowKey] != null) r.mainFlow = flowByDayCode[flowKey];
-      /* ★ 第3期：7维扩展格聚合（6维+资金流方向） */
-      const ek = A.extCellKey7(r);
-      const ec = extCells[ek] = extCells[ek] || { key: ek, n: 0, hit: 0 };
-      ec.n++; if (nset.has(r.code)) ec.hit++;
       /* ★ 第3期：消息面情绪 × streak 聚合 */
       const sent = newsByDayCode[d.day + "|" + r.code] || "none";
       const sentK = sent + "|" + A.streakBucket(r.streak);
@@ -201,11 +183,8 @@ function statsOf(days) {
   }
   const cellsOut = Object.keys(cells).map(k => cells[k]).filter(c => c.n >= A.MIN_CELL_N)
     .map(c => Object.assign({}, c, { rate: c.hit / c.n, ci: A.wilson(c.hit, c.n) }));
-  /* ★ 第2期：扩展格输出（MIN_CELL_N=10，比4维格更宽松） */
+  /* ★ 第3期：消息面情绪格输出（n≥10 的格也输出，但 ci 只给 n≥20 的） */
   const EXT_MIN_N = 10;
-  const extCellsOut = Object.keys(extCells).map(k => extCells[k]).filter(c => c.n >= EXT_MIN_N)
-    .map(c => Object.assign({}, c, { rate: c.hit / c.n, ci: A.wilson(c.hit, c.n) }));
-  /* ★ 第3期：消息面情绪格输出 */
   const sentCellsOut = Object.keys(sentCells).map(k => sentCells[k]).filter(c => c.n >= EXT_MIN_N)
     .map(c => Object.assign({}, c, { rate: c.n ? c.hit / c.n : null, ci: c.n >= A.MIN_CELL_N ? A.wilson(c.hit, c.n) : null, sufficient: c.n >= A.MIN_CELL_N }));
   const breadthOut = Object.keys(breadth).map(k => breadth[k]).filter(c => c.n >= A.MIN_CELL_N)
@@ -451,7 +430,7 @@ function statsOf(days) {
     schema: SCHEMA, asOf: new Date().toISOString(),
     window: { from: order[0] || null, to: order[order.length - 1] || null, days: order.length, missing: [] },
     coverage: { days: order.length, expected: order.length },
-    daily: daily, baseRates: { cells: cellsOut, extCells: extCellsOut, sentCells: sentCellsOut, breadth: breadthOut, byStreak: byStreakOut, byIntent: byIntentOut },
+    daily: daily, baseRates: { cells: cellsOut, sentCells: sentCellsOut, breadth: breadthOut, byStreak: byStreakOut, byIntent: byIntentOut },
     intentEval: h9, intentBrierEval: h9b, intentLhbCross: intentLhbCross, intentSealCross: intentSealCross,
     leaderEval: leaderEval,
     themeEval: themeEval,

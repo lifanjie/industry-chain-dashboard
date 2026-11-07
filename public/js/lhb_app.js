@@ -550,18 +550,6 @@
     var rb = (sr == null || !isFinite(sr)) ? "unknown" : (sr < 1 ? "<1%" : (sr < 3 ? "1-3%" : (sr < 6 ? "3-6%" : ">=6%")));
     return sk + "|" + sb + "|" + ob + "|" + rb;
   }
-  /* ★ 7维扩展格 key（4维+市值+成交+资金流，与服务端 extCellKey7 同口径） */
-  function extCellKey(r) {
-    var base = fineCellKey(r);
-    if (!base) return null;
-    var fc = num(r.qFloatCap || r.floatCap);
-    var cb = fc == null ? "unknown" : (fc < 3e9 ? "small" : (fc < 1e11 ? "mid" : "big"));
-    var amt = num(r.amount);
-    var vb = amt == null ? "unknown" : (amt < 1e8 ? "low" : (amt < 5e8 ? "mid" : "high"));
-    var mf = num(r.mainFlow);
-    var fb = mf == null ? "none" : (mf > 0 ? "in" : (mf < 0 ? "out" : "none"));
-    return base + "|" + cb + "|" + vb + "|" + fb;
-  }
   function probForRow(r) {
     /* ★ 龙头候选行用 streak，涨停池行用 lbc；两者都认 */
     var lk = r && (r.lbc != null ? r.lbc : r.streak);
@@ -570,45 +558,24 @@
     var ow = sealType(r) === "一字板" ? "Y" : "N";
     var exact = (S.probTable || []).find(function (x) { return x.key === s + "|" + ow; }) || null;
     var a = analysis();
-    /* ★ 第3期：智能分层回退链
-     *   6维(n≥10) → 5维去成交(n≥10) → 5维去市值(n≥10) → 4维(n≥20) → 2维(n≥20) → byStreak
-     *   1板优先从最精细开始；2+板先试精确格再降级 */
-    var ek = extCellKey(r);
+    /* ★ P1.1（2026-11-08）：回退链去掉 7维/5维，起点降到 4维精细格。
+     *   留出检验（docs/lhb_dim_prereg.md）：Brier full(7→…) 0.1358 > no7no5(4→…) 0.1330 ⇒ 7维/5维格样本过薄、过拟合，降维反而更好。
+     *   链：1板 = 4维(n≥20) → H7b精确格 → byStreak；2+板 = H7b精确格(n≥20) → 4维(n≥20) → byStreak */
     var fk = fineCellKey(r);
-    /* 生成降维key：去掉最后1维(成交额)或最后2维(市值+成交额) */
-    var ek5v = ek ? ek.split("|").slice(0,5).join("|") + "|" + "any" : null;  /* 去成交额 */
-    var ek5c = ek ? ek.split("|").slice(0,4).join("|") + "|any|" + "any" : null;  /* 去市值+成交额 → 等同4维 */
-    function findExt(key) { if(!key||!a||!a.extCells)return null; var e=a.extCells.find(function(x){return x.key===key;}); return (e&&e.n>=10)?{p:e.rate||e.hit/e.n,n:e.n,hit:e.hit,ci:e.ci,key:key,fallback:"ext"}:null; }
     function findFine(key) { if(!key||!a||!a.fineCells)return null; var f=a.fineCells.find(function(x){return x.key===key;}); return (f&&f.n>=20)?{p:f.rate||f.hit/f.n,n:f.n,hit:f.hit,ci:f.ci,key:key,fallback:"fine"}:null; }
     if (lk === 1) {
-      var r6=findExt(ek); if(r6)return r6;
-      /* 降维：去掉成交额 */
-      if(ek){var p5=ek.split("|");var k5v=p5.slice(0,5).join("|");/* 尝试所有成交额档 */var rv=findExtMatch(a,k5v);if(rv)return rv;}
-      /* 降维：去掉市值+成交额 → 等同4维精细格 */
       var rf=findFine(fk); if(rf)return rf;
     }
     /* 精确格 n≥20 */
     if (exact && exact.n >= 20) return exact;
     /* 2+板降级 */
     if (lk !== 1) {
-      var r6b=findExt(ek); if(r6b)return r6b;
-      if(ek){var p5b=ek.split("|");var k5vb=p5b.slice(0,5).join("|");var rvb=findExtMatch(a,k5vb);if(rvb)return rvb;}
       var rfb=findFine(fk); if(rfb)return rfb;
     }
     /* byStreak 粗档兜底 */
     var bs = (a && a.byStreak || []).find(function (x) { return x.streak === s; });
     if (bs && bs.n >= 20) return { p: bs.rate, n: bs.n, hit: bs.hit, ci: bs.ci, key: s, fallback: "streak" };
     return exact; /* n<20 且无回退，仍返回让 probCell 显示样本不足 */
-  }
-  /* ★ 第3期：在extCells里按5维前缀聚合（去掉成交额维度，合并所有成交额档） */
-  function findExtMatch(a, prefix5) {
-    if (!a || !a.extCells) return null;
-    var nh = 0, nn = 0;
-    a.extCells.forEach(function(c) {
-      if (c.key && c.key.indexOf(prefix5 + "|") === 0 && c.n >= 5) { nn += c.n; nh += c.hit; }
-    });
-    if (nn >= 10) return { p: nh/nn, n: nn, hit: nh, ci: null, key: prefix5 + "|*", fallback: "ext5" };
-    return null;
   }
   /* ★ T字板开板意图的历史基准率（只给T字板 + sufficient 的格） */
   function intentRateFor(r) {
@@ -629,7 +596,7 @@
     /* ★ 精确格 n<20 时尝试精细格/byStreak 回退 */
     if (c.n < 20 && !c.fallback) { var fb = probForRow(x); if (fb && (fb.fallback === "fine" || fb.fallback === "streak") && fb.n >= 20) c = fb; }
     if (c.n < 20) return "<span class='sub'>样本不足</span>";
-    var FB_TIP = { ext: "六维扩展格（首封·开板·封单·市值·成交·板数）", ext5: "五维降维格（去掉成交额维度，合并所有成交额档）", fine: "四维精细格（首封·开板·封单比·板数）", streak: "同板数档汇总" };
+    var FB_TIP = { fine: "四维精细格（首封·开板·封单比·板数）", streak: "同板数档汇总" };
     var fbLabel = c.fallback ? "<span class='sub' title='" + (FB_TIP[c.fallback]||"") + "'>≈</span>" : "";
     var html = fbLabel + "<b class='up'>" + (c.p * 100).toFixed(1) + "%</b><span class='sub r'>n=" + c.n +
       (c.ci ? " · " + (c.ci[0] * 100).toFixed(0) + "~" + (c.ci[1] * 100).toFixed(0) + "%" : "") + "</span>";

@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-11-07T17:51:08",
-  "reason": "v192 ws-size更新",
+  "updatedAt": "2026-11-07T18:23:57",
+  "reason": "P1.1/P1.2：AGENTS.md check_requires 454/851→459/862（新增 tools/lhb_dim_study.js）；sw.js CACHE v191→v192（lhb_app.js 回退链去7维/5维）",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v191",
-    "digest": "a3cdef642bc1",
+    "cache": "dsh-shell-v192",
+    "digest": "5a41ead46e9b",
     "count": 63,
     "unresolved": [
       "m"
@@ -37,7 +37,7 @@
       "lhb.html": "3a71d028bab2",
       "limitup.html": "74c16c9226db",
       "lhb.css": "7c01dc222b70",
-      "lhb_app.js": "2ed62fe8bc1d",
+      "lhb_app.js": "c36f578d37cf",
       "lhb_detail.js": "385387b58fdd",
       "dashboard.css": "9375d104f423",
       "mobile.css": "aa771f8a5cab",
@@ -286,7 +286,7 @@
       "test_flow_health.js": 16,
       "test_freshness_guard.js": 7,
       "test_futures.js": 155,
-      "test_lhb.js": 167,
+      "test_lhb.js": 171,
       "test_lhb_cols.js": 19,
       "test_lhb_pager.js": 14,
       "test_lhb_seats.js": 18,

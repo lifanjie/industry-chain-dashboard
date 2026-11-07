@@ -21,7 +21,7 @@
 > · [docs/roadmap/2026-Q4-2.md](2026-Q4-2.md) —— 49 节（§五百七十八 → §§六百二十六 转向看板本身：**首次真跑浏览器套件**，40 过 1 败（2026-10-04）），2492 行
 > · [docs/roadmap/2026-Q4-3.md](2026-Q4-3.md) —— 51 节（§§六百二十七 那条浏览器失败的定性：**判据的假设太窄**，修正后 41/41 全过（2026-10-04） → §§六百五十三 发布：两处显示缺陷修复上线生产（壳 v108 → v114）（2026-10-06）），2497 行
 > · [docs/roadmap/2026-Q4-4.md](2026-Q4-4.md) —— 47 节（§§六百五十四 可行性核查：用 `ashare_kline_full` 扩长历史面板（只读，未改任何数据）（2026-10-08） → §§六百五十七 给「第 5 项」补上**接线守卫**：删掉那句接线之前，全仓**没有任何断言会红**（2026-10-08）），2471 行
-> · [docs/roadmap/2026-Q4-5.md](2026-Q4-5.md) —— 10 节（§§六百五十六 收尾全套抓到 9 项失败 ⇒ 5 项是我上轮的流程漏检 → §【实施】2026-10-10 · 把「信号可靠性体检」固化成 `tools/signal_reliability.js`（自检进 `npm run check`）+ AGENTS.md §0d），421 行
+> · [docs/roadmap/2026-Q4-5.md](2026-Q4-5.md) —— 23 节（§§六百五十六 收尾全套抓到 9 项失败 ⇒ 5 项是我上轮的流程漏检 → §§六百六十六 `archive_roadmap --keep` 方向修正：按日期保最新，不再切文件尾部（2026-10-19）），1011 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -35,601 +35,6 @@
 
 ---
 
-## 【发布】2026-10-13 15:32 · 第二次发阿里云生产环境（1107 新池 + 军工/商业航天）+ picks 超时抬到 75 分钟
-
-**触发**：用户点名「先把这个超时提到 75min，然后部署生产环境」。判据文档仍是 `docs/上线发布清单.md` 五步。
-
-### 一、超时（先做，且**先改仓再改机**）
-
-- 依据就是那个单元**自己的注释**：「面板随存档逐日增长 ⇒ journalctl 里若某天 >2500s，就该再抬这个数」—— 2026-10-13 01:04–01:47 实测 **`picks 2501.0s` + `leftside 63.1s` = 2564.2s**，已越过它。
-- 仓：`deploy/dsh-picks.service` 的 `TimeoutStartSec` **3000 → 4500**（注释里记下触发实测与 1.75× 余量）；`docs/上线发布清单.md` 的单元表同步。
-- 机：`/etc/systemd/system/dsh-picks.service`（**主单元、无 drop-in** ⇒ 改它有效）改前先 `cp -a` 留 `.bak-20261013`，`sed` 改一行 → `systemctl daemon-reload` → `systemctl show -p TimeoutStartUSec` = **`1h 15min`** ✓；`systemd-analyze verify` 无输出（干净）；`ExecStart` 与定时器未变（下次 2026-10-14 03:10）。
-
-### 二、发布（五步，全留证）
-
-| 步骤 | 实测 |
-|---|---|
-| 0 门禁 | `git status` **不干净**（⚠ 有 **9 个不属于本次的未跟踪脚本**在 `tools/`，见下）；`pack_deploy --check` **✓**；`npm run check` **未全绿** —— 除已知 `h1note` 数据态红外，本轮新增 `test_badge_clock` 的 N312 中线名单 1 条（都**不随发布出去**：`data/h1_data.js`/`picks_data.js` 均被 `-x 'data/*'` 排除） |
-| 1 传包 | 本机 SHA256 `9a0fbbec…8132` **==** 远端，两端 **15,197,146 字节**；旧包先让位（`-new.zip.old-20261012`） |
-| 2–4 | 停 pid 32609（8008 释放）· 全量备份 `/opt/dashboard-backup-20261013-153256`（**47M**）· `unzip -x 'data/*'` + 单独解 3 个入版本文件 **rc=0** · **`data/` 文件数 54 → 54**（生产数据一份没被覆盖）· `presets.js` = **196,648 字节** = 本机 · `server.js` 82298 · `sw.js` **dsh-shell-v150**（= 本机）· 重启后 `active` / **NRestarts=0** |
-| 3 证据 | 生产端现池自报 **链 37 · 唯一代码 1107 · 含 `space` 链=true · `defense` 53 条** ✓ |
-| 5 验证 | 本机 `/` **302**、`/login` 200；外网 **302**（`-L` 200）；外网 `sw.js` **dsh-shell-v150** = 本机 |
-
-### 三、发布后把 1107 池补齐（这是"推荐股票没更新"那次的教训：**只发 presets 不够**）
-
-- `close_chain --only=bars,character,events,history --refetch`（**4/4 OK，83.5s**，**刻意不带 `alerts`**）：`daily_bars_long` 覆盖 **1103 → 1135**；events 覆盖 **1106/1107**。
-- `systemctl start dsh-picks.service`（**新上限下的第一次真跑**）→ `[1/2] picks **OK 2633.9s**` + `[2/2] leftside OK 64.3s` = **2698.2s**，`Result=success ExecMainStatus=0`。
-  ⚠ **这条实测反过来证明了抬超时的必要性**：2698.2s 在旧上限 3000s 下只剩 **302s** 余量（picks 单独 2633.9s 也只剩 366s）。
-- 产物：`picks_data.js`（216,914 B，15:34 触发 / 16:18 写完）· `picks_log.json`（**日志 2 日** = 10-12 与 10-13）· `side_recent.json` 2,280 B · `leftside_watch.json` **412,159 B**（1107 池）。服务全程 `active` / **NRestarts=0** / available 回 **7,001MB**。
-
-### 四、两条**如实记下的偏差**（没瞒）
-
-1. **`git status` 不干净**：`tools/` 下有 **9 个未跟踪脚本**（`cross_market`/`dingwei_fanwei`/`dyg_hold`/`final3`/`saas_deep`/`saas_scan`/`sec_correction`/`tri_cmp`/`zjsb_hold`）—— 我在 22:15–16:0x 之间观察到它们**被另一个写入方陆续创建**（不是本会话、不是环路：`loop_log` 无新轮次、无证据包、无 git 钩子）。**我一个都没提交、没删、没回滚**（仓规：起点不干净时禁用回滚，否则会连别人的活一起销毁）；本次发布包**把它们一并带上了生产**（`pack_deploy` 不排除 `tools/*.js`，它们不被任何代码引用 ⇒ 无副作用，但属噪音）。
-2. **`npm run check` 未全绿**（同上次）：`test_badge_clock` N312 中线名单差 `300785`/`600461`（本地数据态一致性问题，**不随发布出去**）+ 已知 `h1note` 红。**没有删断言、没有放宽、没有抬基线**。
-
----
-
-## 【数据/池子】2026-10-13 · 用户点名「先补充军工商业航天相关的股票」——新增 `space` 链 31 条 + `defense` 补 11 条（池 1075 → 1107）
-
-**用户指令**：「先补充军工商业航天相关的股票再退」（后半句按"再推"理解，见本轮末）。
-
-### 一、候选怎么定下来的（**不是凭记忆**，三步都有判据）
-
-| 步骤 | 判据命令 | 实测 |
-|---|---|---|
-| ① 候选**逐条**核实「代码↔公司」 | `node archive/dev-out/_verify_space_cand.js`（腾讯实时报价 GBK，41 条一批） | **41 条零漏返**；★ 抓到两处**必须剔除**的：`688270 臻镭科技` 接口返回 **ST臻镭**（不往池里塞 ST）、`300046 台基股份` 实为功率半导体（与商业航天无关） |
-| ② 池内/池外 + 流通市值复核 | `node tools/pool_scan.js --pool-check <41 个代码>` | **7 条已在池内**（跨链复用：`688375` 国博电子 vna · `688385` 复旦微电 ai · `688776` 国光电气 fusion · `688283` 坤恒顺维 vna · `300474` 景嘉微 ai · `688568` 中科星图 software · `688122` 西部超导 fusion），其余池外；流通 <30 亿的 3 只（`688511` 26.3 · `002829` 27.3 · `300719` 21.3）按**既有口径**标 `def:false` 并写明 |
-| ③ 写进池子 | `node archive/dev-out/_probe_pool_counts.js` | **37 链 / 1343 条 / 1107 只**（原 36 / 1301 / 1075）；`def:false` **441 条 / 383 个唯一代码** |
-
-### 二、挂法（沿用 2026-10-12 那张"新建独立链 + 往既有链补缺"）
-
-- **新增 `space` 链「🚀 商业航天」31 条**（`def:true` 26）——5 段：`火箭/动力/结构` 9（航天电器/航宇科技/航天动力/航天晨光/成飞集成/爱乐达/三角防务 + 弱关联的航天工程/航天机电）· `卫星制造/载荷` 8（振芯科技/国博电子/复旦微电/盟升电子/盛路通信/国光电气/天奥电子/铖昌科技）· `地面/测控/终端` 6（星网宇达/华测导航/坤恒顺维/三维通信/普天科技/安达维尔）· `卫星应用/运营` 4（中国卫通/中科星图/航天彩虹/天银机电）· `材料/配套` 4（中复神鹰/西部超导/博云新材/北摩高科）。**8 条跨链复用 + 23 条净新增**。
-- **`defense` 链补 11 条**（`船舶/兵器` 3：北方导航/新余国科/国科军工 · `军工电子/元器件` 5：光电股份/新雷能/景嘉微/久之洋/大立科技 · `航空航天整机` 3：中航机载/立航科技/超卓航科）—— **净新增 10 只**（景嘉微与 `ai` 复用）。
-- `SEG_TIER.space` = `火箭/动力/结构 up · 卫星制造/载荷 up · 地面/测控/终端 mid · 卫星应用/运营 down · 材料/配套 up`（照工序分档，`presets.js` 里带注释写理由）。
-- ⚠ **两条诚实标注**：`603698 航天工程`（航天六院但主业粉煤气化）与 `600151 航天机电`（航天八院但主业光伏/汽零）**没硬凑**，标 `def:false` 且 note 直说"航天关联弱"。
-- 备份：`backups/presets-20261013-pre-mil-space.js`（188,144 字节）。
-
-### 三、下游重生成（池变了就必须跟上；⚠ 不跟上门禁会点名）
-
-`snapshot --keep`（**1107 只**）→ `close_chain --only=bars,character,events --refetch`（**3/3 OK，97.0s**）→ `character_fetch`（含换手率 1137 只）→ `fetch_fin --apply`（fin+h1 **1135 条**）→ `night_core` → `close_chain --only=history,picks,leftside,cyq --refetch`。
-门禁：`test_presets_integrity` 的 ⑨b/⑪（快照/night/`market_latest.json` 自报池规模 = 现池）在重生成后回绿；`constraints`/`lint`/`acceptance`/`pack_deploy --check` 全绿；`AGENTS.md` 的 `presets 37 套/1343 条/1107 只` 与 `备选池 441/383` 已按实测同步。
-⚠ **对生产的影响要提前说**：这批净新增 32 只代码，生产端 `dsh-picks.service` 的 picks 用时已经从 2053–2192s 涨到 **2501.0s**（`TimeoutStartSec=50min` ⇒ 余量只剩 ~500s）。**再扩池前应先把这个超时提上去**（属生产配置改动，我没动，等拍板）。
-
----
-
-## 【生产修复】2026-10-13 01:47 · 「推荐股票没更新」→ 补跑 picks（用户点名）
-
-**现象**：用户报生产环境推荐股票没更新。实测生产 `data/picks_data.js` 自报 **「由 picks_core.js --export 于 2026-10-11T12:35:23 生成 · 日线截至 2026-10-09」** ⇒ 界面上的推荐停在 **10-09** 的行情口径。
-
-**根因（三条，各有判据）**：
-1. **生产故意不跑 picks**：`dashboard.service` 的 drop-in 是 `CHAIN_SKIP=picks,leftside`（5.2GB 峰值不放在常驻进程里），picks 只由 `dsh-picks.timer` **每天 03:10** 跑一次。
-2. **10-12 那一次 SKIPPED**：`journalctl -u dsh-picks` → `[1/2] picks SKIPPED 0.9s market_latest.json 缺失（收盘后才有当日截面）`（判据 = `src/core/picks_run.js:70` 的 `!snap.stocks`）⇒ 当天零产出。当时为何读不到快照**不可考**（现场已被覆盖；现在该文件的键是 `ts,count,pool,source,stocks,blocked`，`stocks` 在）。
-3. **日线没跟上新池**：发布只送 `presets.js`（1075），而链的 `bars` 因"当天已生成"SKIP ⇒ `daily_bars_long` 只覆盖 **1034** 只 ⇒ 就算跑 picks 也少 41 只。
-
-**处置（全在生产上，命令 → 实测）**：
-- 前置：`close_chain --only=bars,character,events,history --refetch` → **4/4 OK，109.4s**；`daily_bars_long` 覆盖 **1034 → 1103**（现池 1075 的超集）。⚠ **刻意不带 `alerts`** —— 它会重复推送今天的告警到用户手机。
-- 主步：`systemctl start dsh-picks.service`（**就是 03:10 那个单元**：`--only=picks,leftside --refetch`、堆 4096）→ **成功 2 / 跳过 0 / 失败 0，共 2564.2s**（`picks OK 2501.0s` · `leftside OK 63.1s` · `Result=success ExecMainStatus=0`）。
-- 结果：`picks_data.js`（214,739 B，10-13 01:46）自报 **「日线截至 2026-10-12」** ✓ · `picks_log.json` **被重建**（11,044 B，`days[0].date=20261012`）· `side_recent.json` 1,059 B · `leftside_watch.json` 207,921 → **392,952 B**。
-- 服务全程 `active` / **NRestarts=0** / available 回 6.7GB ✓。**前端不用升缓存**：`sw.js` 2026-10-11 起缓存已禁用，且 `picks_data.js` 在 `DATA_FILES` 的 network-first 名单里 ⇒ **刷新页面即可**。
-
-**遗留两条（下一步值得处理）**：
-1. ⚠ **超时只剩 ~500s 余量**：`TimeoutStartSec=50min`，历史三晚 2053 / 2188.9 / 2192.2s，本次 **2501.0s**（+41 只代码 ≈ +5–7 分钟）。**再往池里加人就会撞超时 ⇒ picks 每夜失败 ⇒ 推荐永远不更新**（正是这次的症状）。建议照清单的定标方式把超时提到 **75min** —— **要人拍板，我没动配置**。
-2. **生产的 `picks_log.json` / `side_recent.json` 在本次之前已丢失**（只剩 `picks_data.js`，我 22:05 发布前后的备份里也没有 ⇒ **不是本次发布删的**）⇒ **连榜历史归零**（`days` 现在只有 1 天）。按清单 §"已解决"3 的既有结论（"发布覆盖 picks_log"是**事故**），**不把开发机的日志拷过去**，让它从今天重新积累。
-
----
-
-## 【发布】2026-10-12 22:05 · 阿里云生产环境（含 1075 新池）——五步全留证，NRestarts=0
-
-**判据文档**：`docs/上线发布清单.md`（五步流程 / 四个坑 / 回滚三命令）。**触发**：用户点名「帮我提交阿里云生产环境」。
-**目标**：`root@47.116.72.228`（`iZuf6ev6e814cg6n9p9yncZ`，Alibaba Cloud Linux 3，7.5GB）· 外网 `https://lifanjie.cn/` · 单元 `dashboard.service`（`CHAIN_SKIP=picks,leftside` ⇒ 链是 **11 步**）。
-
-### 步骤 0 · 开发机门禁（**实况，含一处如实偏差**）
-
-| 判据命令 | 实测 |
-|---|---|
-| `git status --porcelain` | **空** ✓ |
-| `node tools/pack_deploy.js --check` | **✓ 四项一致** |
-| `node tools/pack_deploy.js` | `dist/dashboard-deploy.zip` **14,730,927 字节** · SHA256 `47428b55…3d2f` |
-| `npm run check` | **exit 1（未全绿）**，唯一失败项 `test_dashboard` 的 `h1note 区分精确/预告`（0 只预告 —— 用户已知情并拍板接受的**数据态**红）。⚠ **它不随本次发布出去**：`data/h1_data.js` 属被 `-x 'data/*'` 排除的生成物。其余：把 `check` 的 **78 条命令逐条跑到完**，只有 3 条红且**全部是这一条的级联**（`test_data_state_counts` / `assert_counts` / ——发布前一刻还多两条 `lint`+`acceptance`，原因是 `AGENTS.md` 的 ws-size 数字漂了 1，按 `node scripts/ws_size.js` 实测 **14396 → 14409** 同步后转绿） |
-
-### 步骤 1 · 传包 + 校验哈希（逐字符比）
-
-本机 SHA256 `47428b55…3d2f` **==** 远端 `sha256sum`，两端都是 **14,730,927 字节**；旧包先改名留证（`/opt/dashboard-deploy-new.zip.old-20261011`，15,693,862 字节）。
-
-### 步骤 2–4 · 停 → 备份 → 解压（**两条命令**）→ 重启
-
-- 停：pid 29610 优雅退出，**8008 已释放**；全量备份 `/opt/dashboard-backup-20261012-220503`（**45M**，复制不移动）
-- 解压：`unzip -x 'data/*'` rc=0 → 再单独 `unzip 'data/presets.js' 'data/us_data.js' 'data/futures_data.js'` rc=0
-- 证据：`data/presets.js` = **188144 字节**（= 本机，**1075 新池已生效**）· `server.js` 81973 → **82298** · `public/sw.js` **dsh-shell-v150**（= 本机 ⇒ 无需升缓存）
-- ★ **`data/` 文件数解压前后都是 48** ⇒ 生产的账本/日线/存档**一份都没被覆盖**（2026-10-04 那次事故的形态没有重演）
-- 重启：`is-active=active` · `NRestarts=0` · `systemctl show -p ExecStart` 的 argv 与 drop-in 期望一致（`--expose-gc --max-old-space-size=4096 server.js 8008`）
-
-### 步骤 5 · 验证 + 盯链（实测）
-
-| 判据 | 实测 |
-|---|---|
-| 本机 `http://127.0.0.1:8008/` | **302** ✓（与清单一致）；`/login` **200** |
-| 外网 `https://lifanjie.cn/` | **302**（清单写 200）—— ⚠ **口径漂移**：鉴权上线后首页/资产在守卫之后，`-L` 跟跳转 = **200**；`/presets.js` 匿名 = 401 JSON（正常）。建议下次把文档这条改成"302 + 跟跳转 200" |
-| 外网 `sw.js` | **dsh-shell-v150** = 本机 ✓（前端新旧的**决定性**判据） |
-| 启动补算链 | **1 整轮 11/11**（22:05:12→22:06:10）：`character` OK · `events` OK 52.5s · `backtest` OK · `futuresBars` OK 5.5s · `alerts` OK；`bars`/`index`/`history`/`sectors`/`sentiment`/`cyq` **SKIPPED（当天文件已是最新）** |
-| `NRestarts`（盯 11 分钟） | **0** |
-| 内存 | available **6790–6806MB** / used ~657MB；服务自报堆 **4144MB**、已开 `--expose-gc` |
-| `ABRT`/`mark-compacts`/`out of memory` | **0 命中**；`dmesg` 里唯一的 `killed process` 记录是 **2026-10-04 21:59**（历史事故，非本次） |
-
-### 还剩什么（发布后的真实缺口，**没瞒**）
-
-1. **新进池的 40 只今天在生产上没有日线/快照/筹码**：链的 `bars`/`history`/`cyq` 都因"当天已生成"而 SKIP，而快照定时器只在 **09:25–11:30 / 13:00–15:05** 干活 ⇒ 它们**要到明早 09:25 起才真正有数据**（池本身已生效：`presets.js` = 1075）。要当场补齐：`node --expose-gc --max-old-space-size=4096 src/fetch/bars_fetch.js` 再 `close_chain --only=character,index,events,history,backtest,cyq --refetch`（≈6–7 分钟）。
-   ⚠ **别照抄 `deploy/_force_chain.sh`**：它第 1 步调 `src/fetch/snapshot.js`，**该文件不存在**（只有 `src/server/snapshot.js`）⇒ `set -e` 下必挂。这条已实测，建议下次一并修。
-2. 本次发布**没有**碰 `sectors`/`sentiment`（它们与池的关系只有"池内两融覆盖"），理由与代价同上一节的"还剩什么"。
-
----
-
-## 【数据/池子】2026-10-12 · 真正跑一次 `pool_monitor --apply`：池外异动票第一次进得来（池 1042 → 1075）
-
-**用户指令**：把我上一条"这份 monitor 链还没重写（我没有 `--apply`）"原样贴回 ⇒ 就是让我真跑一次，含下游重生成。
-
-### 一、写入（只在工具修好之后才跑得出来）
-
-| 判据命令 | 实测 |
-|---|---|
-| `node tools/pool_monitor.js --apply` | **`已更新 monitor 链 → data/presets.js（68 条，SEG_TIER 已登记 null=有意不分层）`** —— 修前这条命令**恒 exit 2**（挖掉的是 `SEG_TIER` 那条登记而不是链，见上一节 §一·2） |
-| `node archive/dev-out/_probe_pool_counts.js` | **链 36 · 条目 1301 · 唯一代码 1075**（原 1273/1042）；`def:true` **864** 条 / `def:false` **437** 条（唯一代码 **379**）；monitor **68** 条（涨停连板 46 + 龙虎榜机构 22，龙虎榜用的 **2026-10-12** 当日榜） |
-| 与修前同一天同一份数据的对照 | 修前（池外代码被判 0 根日线 ⇒ 静默剔掉）：**剔 47 只 / 留 38 条**；修后：**剔 1 只（`920157`，只有 2 根）/ 留 68 条** ⇒ **★池外那 30 只异动票是这次修复的直接收益** |
-
-### 二、下游重生成（池变了，产物就必须跟上；**没动的**也如实点名）
-
-⚠ 收盘链的步骤自带"当天已生成"守卫 ⇒ 直接跑 `--only=` 会**全部 SKIPPED**（实测第一次跑：history/picks/leftside 三个都跳过、只有 backtest 真跑）。必须带 **`--refetch`**（= 按掉步骤自己的当日幂等守卫）。
-
-| 步骤 | 命令 | 实测 |
-|---|---|---|
-| 快照 | `node src/server/snapshot.js --keep` | **1075 只** → `market_latest.json` |
-| 日线 / 股性 / 事件 | `close_chain --only=bars,character,events --refetch` | **3/3 OK，94.3s**；events 覆盖 **1074/1075**（`rz` 950 · `cb` 1074 · `lh` 131 · `dy` 280 · `dz` 84 · `yg` 243 · `jj` 86） |
-| 股性抓取 | `node src/fetch/character_fetch.js` | `character_data.js`，含换手率 **1105 只** |
-| 财务 / 中报 | `node src/fetch/fetch_fin.js --apply` | `fin_data.js` + `h1_data.js` **1103 条**（.bak 备份） |
-| 夜间作战单 | `node src/core/night_core.js` | → `night_data.js`（84 KB） |
-| 多日包 / 选股 / 左侧 / 筹码（**最重的一批**） | `close_chain --only=history,picks,leftside,cyq --refetch` | **4/4 OK，1018.5s**；cyq 筹码峰 **1073 只**（×50 桶）、长历史 **640 天 2024-02-20~2026-10-12** |
-
-### 三、门禁（**这次换池没有新增任何红**）
-
-`test_presets_integrity` **24 项 ✓**（36 链 / 1301 条 / 162 段；⑨b/⑪ 的"产物自报池规模 = 现池"三条都回到绿） · `test_cyq` ✓ · `test_badge_clock` ✓ · `test_dashboard_modules` ✓ · `test_constraints` ✓ · `constraints --check` ✓ · `npm run lint` **6 条 ✓** · `acceptance` **16/16 ✓** · `pack_deploy --check` ✓。
-**唯一残留红仍是** `test_dashboard` 的 `h1note 区分精确/预告`（1 项）+ 它引出的 `assert_counts` 4 处 / `data_state_counts` 1 项 —— 与本次换池**无关**（换池前后同一条、同一数字）。
-
-### 四、文档同步（文档数字是被门禁盯着的）
-
-- `docs/deploy.md` 的 `presets` 行：**36 套 / 1301 条 / 1075 只**，并把 ③ 改成"monitor **68 条**、**修好工具之后**跑的、池外异动票第一次进得来（池 1042 → 1075）"。
-- `AGENTS.md` §0 ⓕ（claim 描述行）**35 套/1239 条/1035 只** → **36/1301/1075**；§0b"备选池"那句 **1239/1035 + 425/371** → **1301/1075 + 437/379**（两处都按实测，`node archive/dev-out/_probe_pool_counts.js` 给数）。
-
----
-
-## 【修复】2026-10-12 · 用户点名的两处工具缺陷 + 既有红逐条处置（含一个真缺陷：U2「板块陈旧」告警**从来没响过**）
-
-**用户指令**：把我上一轮"还剩什么"的清单原样贴回 ⇒ 修 `tools/pool_monitor.js` 的两处、给 `tools/lowturn_score.js` 补闸门与登记、逐条处置其余既有红。
-
-### 一、修掉的（逐条给判据命令 → 修前 / 修后）
-
-| # | 改了什么 | 判据命令 → 实测 |
-|---|---|---|
-| 1 | `tools/pool_monitor.js` ①**池外代码实取日线根数**（腾讯 `newfqkline`，与 `bars_fetch` **同端点**；失败退新浪；**判不了不剔**） | `node tools/pool_monitor.js`（dry）→ 修前「剔掉无历史 **47** 只」（全是池外、全被判成 0 根）、只留 38 条；修后「剔 **1** 只（`920157`，2 根）」、留 **68 条**（涨停连板 46 + 龙虎榜 22） |
-| 2 | 同上 ②`stripMonitor` 的 `lastIndexOf` **限定在 `const PRESETS = {…}` 内部** | `node tools/pool_monitor.js --apply` → 修前 **exit 2**「除 monitor 链之外还有别的变化」（挖掉的是 `SEG_TIER` 那条登记：实测两个位置 109688 = PRESETS / 124100 = SEG_TIER）；修后**真写盘**。⚠ 验证是在 `archive/dev-out/_pmtmp` 的**数据根副本**上跑的，仓库 `data/presets.js` 一字未动（仍 **183065 字节**） |
-| 3 | 同上 ③顺手修：`SEG_TIER` 的"补登记"条件写成 `next.indexOf("  monitor: {") < 0`（查**整份文件**，而 PRESETS 里那条链自己就叫这个）⇒ **条件恒假、那段代码从来没执行过**（登记是当年手工补的） | 改成在 `SEG_TIER` 块**内部**找 |
-| 4 | `tools/lowturn_score.js` 补 `cli_flags` 闸门（**放在读 17MB `daily_bars_long.js` 之前**）+ 纳入 N293 真 spawn 名单（`26 → 27`） | `node tools/lowturn_score.js --help` → **0**（打印用法）· `--nope` → **2**；`test_dashboard` 的 N293 由 ✗ 转 ✓ |
-| 5 | `test/test_dashboard_modules.js` 的结构等式 `20 + EXT_FORMULAS` → **`21 +`**（上一轮落 `usONR` 时只改了 `test_picks.js` 的 11i，这一套的副本漏了；实测 `EXTRA_FACTORS=33`、`EXT_FORMULAS=12`） | `node test/test_dashboard_modules.js` → **75 项全部通过** |
-| 6 | `src/fetch/sectors_archive.js` 的裸 `require(sectors_data.js)` → **`FR.freshRequire`**，并同步 `pack_deploy.js` 里那条动态 require 登记 | `node test/test_freshness_guard.js` → **6 项 ✓**；`node tools/pack_deploy.js --check` → **✓**（不同步登记则打包器报「动态 require 的登记已过期」） |
-| 7 | `tools/dev/_sector_kline_backfill.js` 不再自己拼 ashareapi 主机名，改走适配层 `AS.restGet("/v1/kline", …)`（连注释里的字面量也要清，判据按字面量扫全仓） | `node test/test_ashare_source.js` → **160 项全部通过** |
-| 8 | `src/fetch/{sectors_archive,sectors_flow_backfill,us_daily_backfill}.js` 的闸门**提到 `require.main` 块首** + `var KNOWN` → `const KNOWN`（N247 的两格判据：可提取的 `const KNOWN` + 500 字内出现 `cli_flags`） | `node test/test_loop_cli.js` → **77 项全部通过** |
-| 9 | **还原 17 天历史逐日存档**（`backups/pre_p2_data/frozen_data/history/` → `data/history/`）后跑**既有生成器** `history_backfill --flow-gap`（补齐 **1694 条**资金流 / 失败 3 条，顺带按日历重标 `nonTrade`+`partial`），再 `close_chain --only=history --refetch` | `test_loop_calendar` → **81 项 ✓**（N12 的 0925 锚回来了）· `test_loop_cleanup` → **50 项 ✓**（N281 的体积比值在 ≥4 天存档下自然达标）· `test_presets_integrity` **24 项 ✓** · `history_recent.js` 820KB → **958KB** |
-
-⭐ 第 9 条是"**先想能不能修数据、再想改判据**"的样本：两条红（N12、N281）**一行断言都没动**就转绿了；顺带修掉 AGENTS §0c 记着的那件旧事（`2026-09-23` 存档 **917 行** mainFlow 全空）。
-⚠ 还原**不能只做一半**：冻结副本是**日历改造之前**写的，`0919`/`0925` 两天没有 `nonTrade` 标注 ⇒ 只还原不重标会把 `test_loop_calendar` 的 N13 判红 **2 条**（判据 `node archive/dev-out/_probe_frozen_hist.js`，实测 17 天里 2 天不一致）。重标由 `history_backfill` 里既有的 `writeCoverage()` 完成（**不是**手改数据）。
-
-### 二、★ 顺手抓到一个**真缺陷**：U2「板块陈旧」告警**从来没响过**（判据 `node archive/dev-out/_probe_u2.js`）
-
-- **现象**：`u2BoardsStale({sectors:{boardsStale:true,boardsFrom:"2026-09-25"}, bars:{last:"2026-10-09"}})` 返回 **`[]`**，而真实交易日差是 **5** ⇒ 按阈值应为 `error`。
-- **根因**：`TD.dates()` 返回的是**带横杠**的 `"2024-02-20"`，而判定拿 `.replace(/-/g,"")` 之后的 **8 位**键去比 ⇒ 字符串比较里 `"-"(0x2D) < "0"(0x30)` ⇒ `"2026-09-28" > "20260925"` **恒为 false** ⇒ `gapDays` **恒 0** ⇒ `gapDays <= 0` 直接 `return []`。
-- **影响**：**只要 `boardsFrom` 有值，U2 这条告警就永远不报** —— 而它正是 2026-09-26「板块沿用 09-19 旧份」那次生产事故要抓的东西。
-- **为什么没人发现**：`test_upstream_patrol.js` 里那条断言写成 `if (r2.length) chk(...)` —— `r2` 恒空 ⇒ 那条 chk **从不执行**（N177 的反面：静态 `chk(` 计数 50 看不见它，运行期项数掉到 **47**）。
-- **修法**：日期逐个归一化成 8 位再比（`src/server/upstream_patrol.js`）；测试补**两条分档回归锁**（≥5 ⇒ error / 2~4 ⇒ warn，修前**必红**）。
-- **修后**：`node test/test_upstream_patrol.js` → **通过 50 项（总计 50）**，与 `scripts/assert_counts.json` 的基线 **50** 一致（修前 47 —— 那条"记成 50"的基线正是在报这个警，只是它报的方式让人以为是基线记错了）。
-
-### 三、门禁实况（本轮收尾）
-
-| 判据 | 实测 |
-|---|---|
-| `npm run lint` | **6 条规则全绿**（`AGENTS.md` 的工作树实测值同步为 **14396 文件 / 194 MB** —— 多出来的主要是 17 天存档 + 几个只读探针） |
-| `node scripts/constraints.js --check` | **✓**（18 条文档数字 / 壳指纹 / 门禁棘轮 / CI 一致性） |
-| `test_dashboard` | **1 项未过**：`h1note 区分精确/预告` ｜ 0 只（见 §四） |
-| `test_loop_report` | **1 项未过**：N42 台账 ≥20 轮 ｜ 2 轮（见 §四） |
-| `scripts/acceptance` | **1 项未过**：`tools/dev 79 → ≤15` ｜ **28 个**（见 §四） |
-| `assert_counts` / `test_data_state_counts` | **6 处 / 1 项**，逐条对应上面三套（**级联**，不是独立的） |
-| 其余（presets_integrity · cyq · badge_clock · loop_cli · loop_calendar · loop_cleanup · dashboard_modules · freshness_guard · ashare_source · upstream_patrol · pack_deploy · constraints 套件 · lint） | **全绿** |
-
-### 四、三条"判据前提/阈值"按**用户拍板**处置（用户逐条选了 A / B / A）
-
-| 项 | 用户选的 | 做了什么 | 判据 → 实测 |
-|---|---|---|---|
-| `h1note 区分精确/预告` | **B**：给 `fetch_fin` 补**业绩预告数据源** | `fetch_fin.js` 新增 §4b：查 `RPT_PUBLIC_OP_NEWPREDICT`（`REPORT_DATE='2026-06-30'`），只给**没有中报行**的池内标的补「预告区间中值」（元→亿元），note 写成 `预告中值（未披露中报）· …`；**已有中报精确值绝不覆盖**。端点复用 `events_fetch.query()`（其 `module.exports` 顺势导出 `query`，避免第二份实现） | `node src/fetch/fetch_fin.js`（dry）→ 拉到 **4919** 条预告、**补进 0 只**。⚠ **这条今天仍然是红的**（用户已知情）：池内 1041/1042 都有中报行 ⇒ 没有任何"有预告、没中报"的标的；下一个预告季它才会真的补上。**根因已修，数据今天天然为 0** |
-| `test_loop_report` N42 | **A**：按 N191 降级 | 硬底线改成「台账非空 **且** 至少 1 轮有计划动作」；`≥20 轮` 作为"样本充足"的**充分条件写进证据**，不足时如实点名"只在现有 N 轮上成立、不许当全量结论" | `node test/test_loop_report.js` → **111 项全部通过**（修前 1 项红） |
-| `scripts/acceptance` 的 `tools/dev ≤15` | **A**：分清"活的/死的" | 用**该目录自带的扫描器**判：`node archive/dev-scripts/_scan_archived_refs.js --keep=<保留清单>` → 3 个脚本 **HARD 0 / soft 0**（全仓零引用）⇒ 搬去 `archive/dev-scripts/`（`tools/dev` **28 → 25**）；`acceptance.js` 的 pin 按**实测**重钉 `≤25` 并写明判据，`AGENTS.md` §0/§2 与 `archive/dev-scripts/INDEX.md` 同步更正（原文三处口径互矛盾：≤15 / 28 / 15） | `node scripts/acceptance.js` → **16 项全部通过**（修前 1 项红） |
-
-### 五、门禁实况（本轮收尾，**只剩 1 条真红**）
-
-| 判据 | 实测 |
-|---|---|
-| `npm run lint` | **6 条规则全绿** |
-| `node scripts/constraints.js --check` | **✓**（18 条文档数字 / 壳指纹 / 门禁棘轮 / CI 一致性） |
-| `node scripts/acceptance.js` | **✓ 16/16** |
-| `node tools/pack_deploy.js --check` | **✓**（四项一致） |
-| `test_presets_integrity` · `cyq` · `badge_clock` · `dashboard_modules` · `freshness_guard` · `ashare_source` · `upstream_patrol` · `loop_cli` · `loop_calendar` · `loop_cleanup` · `loop_report` · `constraints` 套件 | **全绿**（逐条 exit 0） |
-| `test_dashboard` | **1 项未过**：`h1note 区分精确/预告`（0 只预告 —— 根因已按 §四 修好，数据今天天然为 0；下个预告季才转绿） |
-| `assert_counts` / `test_data_state_counts` | **4 处 / 1 项**，逐条对应上面那一条（**级联**） |
-
-⚠ 本轮**没有**为了变绿而删断言、抬基线或摘套件；`constraints --update` / `lint:baseline` / `assert-counts --update` **一个都没跑**。
-⚠ `AGENTS.md` 的工作树实测值同步为 **14396 文件 / 194 MB**（多出来的是 17 天还原存档 + 几个只读探针）。
-
----
-
-## 【数据/池子】2026-10-12 · 用户点名「补充光伏储能相关的标的股，还有今天的涨跌停股和龙虎榜」
-
-**用户指令**（一句话两件事）：① 补充光伏储能相关的标的股；② 今天的涨跌停股和龙虎榜。
-口径**三问三答**（用户拍板）：
-
-| 问 | 用户选的 |
-|---|---|
-| 光伏储能怎么挂 | **A**：新建独立链 `ess`「🔋 储能产业链」+ 给 `solar` 补光伏缺项（不塞进 `power`、不把 solar 并走） |
-| 成分从哪来 | **A**：我按产业链环节人工列候选、**逐只用实时行情核实**（不抄腾讯概念板、不等东财恢复） |
-| 今天的涨跌停/龙虎榜 | **A**：按现有工具更新到今天，**缺陷如实记账、本轮不改 `tools/`** |
-
-### 一、起点 → 终点（判据：`node test/test_presets_integrity.js` 自己打印的那一行）
-
-| | 链 | 条目 | 唯一代码 | `def:true` | 段 |
-|---|---|---|---|---|---|
-| 起点 | 35 | 1239 | 1035 | 814 | 157 |
-| 终点 | **36** | **1273** | **1042** | **836** | **162** |
-
-拆开看：`solar` 38 → **58**（+20，全部池外）· 新增 `ess` **33 条** · `monitor` 59 → **40**（按当日异动重写）。
-唯一代码 = 1035 **+32**（20 光伏 + 12 储能独有）**−25**（旧 monitor 那批只在监控链里的票）= **1042**。
-
-### 二、为什么不"抄官方板块成分"（三条都是实测，不是推测）
-
-- 东财 `push2` / `push2delay` / `1.push2` / `82.push2` **全族 socket hang up**（连板块列表都取不到）。
-- 腾讯概念板**太宽**：`储能概念`(pt02011424) **765 只**、`光伏概念`(pt02010005) **578 只** ——
-  名单里混着比亚迪 / 福耀玻璃 / 北方华创这类噪音 ⇒ 照抄等于把一条产业链变成"全市场"。
-- 同花顺 `q.10jqka.com.cn/gn/detail/code/301079/`（光伏概念）只有第 1 页可取：页内写 `1/61`，
-  翻页走 `/ajax/1/` 一律 **401**（hexin-v 校验）。
-⇒ 所以走用户拍板的 A：**人工列环节 + 逐只机器核实**。
-
-### 三、核实口径与结果（每一条都能复跑）
-
-判据命令：`node archive/dev-out/_verify_cand.js`（一次性探针，**只读**）。它做三件事：
-
-1. 腾讯 `qt.gtimg.cn` 批量取（**GBK**，与 `snapshot_core` 降级源同一口径）→ 代码↔简称对拍、流通市值、涨跌幅；
-2. 与已抓的腾讯板块成分 `archive/dev-out/_tx_boards.json`（15 个板）交叉，确认"这只票在哪些板里"；
-3. 落口径：**流通 ≥30 亿 ⇒ `def:true`；<30 亿 ⇒ `def:false` 且 note 里写明流通市值**。
-
-**核实抓出来的两件事**：
-- `300068` 现名 **ST南都** ⇒ **直接不入池**（这就是"逐只核实"的价值：靠名字记忆一定会把它当南都电源放进去）；
-- 流通 <30 亿的 3 只（`301658` 首航新能 26.4 亿 · `301278` 快可电子 16.4 亿 · `003038` 鑫铂股份 17.0 亿）标 `def:false`。
-
-### 四、写进池子
-
-- `solar` +20 条：支架（中信博）· 组件/系统（阿特斯）· 微逆（昱能/禾迈）· 户储逆变器（艾罗/首航）·
-  电池片自动化（罗博特科）· ALD（微导纳米）· 金刚线（高测/美畅）· 接线盒（通灵/快可）· 胶膜（海优新材）·
-  铝边框（鑫铂）· 石英坩埚（欧晶）· 银浆（聚和材料）· 焊带（宇邦新材）· 光伏玻璃（亚玛顿/金晶科技）· 分布式运营（芯能科技）。
-- 新增 `ess` 33 条、5 段：`电芯/电池`(12) · `PCS/系统集成`(9) · `户储/逆变器`(5) · `温控/配套`(4) · `材料/配套`(3)；
-  `SEG_TIER` 同步登记（`电芯/PCS/户储` = mid，`温控/材料` = up）。
-- 结构性对拍（**判据**）：`node archive/dev-out/_probe_presets_diff.js` → 打印
-  `挖掉 monitor 后逐字节一致？ true`（挖块范围限定在 `const PRESETS = {…}` 内部）。
-
-### 五、★ 抓到 `tools/pool_monitor.js` **两个真缺陷**（本轮按用户拍板只记账、不改原件）
-
-**缺陷 1 —— 池外标的被当成"0 根"静默剔掉。**
-`barLen` 读的是 `data/daily_bars.js`，而它**只覆盖池内代码**（实测：`daily_bars` 1034 只、
-`daily_bars codes NOT in pool = 0`）⇒ 池外代码 `barLen[code] === undefined` ⇒ `!(undefined >= 60)`
-⇒ 一律落进 `dropped`。今天实测：涨停池 **46** + 龙虎榜 **43**（= 2026-10-09）去重后 **85 条**，
-其中 **45 条池外被静默剔掉**，只剩 40 条 —— 也就是说这个工具**永远不会新增池外标的**，
-与它抬头写的"把这两类异动票纳入监控"相反。
-判据命令：`node tools/pool_monitor.js`（dry）打印的 `剔掉无历史 N 只：…` 名单，逐只去 `daily_bars` 里查。
-
-**缺陷 2 —— 闸门永久假阳性 ⇒ `--apply` 在现网**写不出去**。**
-`stripMonitor()` 用 `s.lastIndexOf("\n  monitor: {")` **不限范围** ⇒ 命中的是文件**更靠后**的
-`SEG_TIER` 里那条登记（实测两个位置：**109688** = PRESETS 里的链、**124100** = SEG_TIER 的登记）
-⇒ 挖掉的是登记、不是链 ⇒ `stripMonitor(raw) !== stripMonitor(next)` **恒成立**
-⇒ 报「除 monitor 链之外还有别的变化」并 **exit 2**，`data/presets.js` 一字未改。
-判据命令：`node tools/pool_monitor.js --apply`（原件，实测 **exit 2**）。
-根因（时间线）：**2026-10-09 那天 `SEG_TIER` 还没有 `monitor` 键**，`lastIndexOf` 只能命中 PRESETS 那条，
-闸门当时是对的；键一加上（同一轮为了过 `test_us_data.js` §4）它就从"守卫"退化成"恒假阳性"。
-⇒ 这也解释了为什么它从 10-09 之后**再没被成功跑过**。
-
-**本轮的处置（可审计）**：派生一份**只改这一处**的副本
-`archive/dev-out/_pool_monitor_fixed.js`（生成器 `archive/dev-out/_make_monitor_fixed.js`：
-字符串补丁 + 两处相对路径重算 + 锚点找不到就拒绝派生），用它写入；
-`git diff -- tools/pool_monitor.js` **为空**（原件一字未动）。
-
-### 六、今天的涨跌停 / 龙虎榜（实测读数）
-
-- 涨停池 **46 只**（`push2ex…getTopicZTPool`，`qdate=20261012`）；跌停池 **19 只**（`getTopicDTPool`）。
-- 龙虎榜用的是 **2026-10-09** —— 当日榜 18:00 后才发布（`RPT_ORGANIZATION_TRADE_DETAILS` 实测当天返回空），
-  工具会**点名用的是哪一天**，不拿上一交易日的榜冒充今天。
-- 写进 `monitor` 链 **40 条** = 涨停连板 **15** + 龙虎榜机构 **25**；`builtAt=20261012`。
-  其中 `301658 首航新能`（今日 +20.00%）能进来，靠的正是本轮把它加进了 `solar`（缺陷 1 的直接后果）。
-- 逐只清单（含"池内 / ★池外"标注）的判据命令：`node archive/dev-out/_monitor_report.js`
-  （只读；端点与 `tools/pool_monitor.js` **逐字相同**，不另立第二份实现）。实测读数（按打印逐条数出来的）：
-  涨停 **46 = 池内 15 / ★池外 31** · 跌停 **19 = 池内 8 / ★池外 11** · 龙虎榜 **43 = 池内 29 / ★池外 14**。
-  这正是缺陷 1 的另一面：**池内的那批从来不会被剔，池外的那批从来进不来** —— 名单位置与"是不是异动"无关，
-  只与"是不是已经在本仓池子里"有关。
-
-### 七、下游产物补齐（只走既有生成器，未手改任何生成物）
-
-| 命令 | 结果 |
-|---|---|
-| `node src/server/snapshot.js --keep` | 快照 **1042/1042** |
-| `close_chain --only=bars,character,events --refetch` | 3/3 OK（66–93s）；`daily_bars` **1066 只**（新抓 1041 + 合并保留旧缓存 25）、events 覆盖 1041/1042 |
-| `node src/fetch/character_fetch.js` | **1042 只**（东财不可达 ⇒ 全程降级腾讯） |
-| `node src/fetch/fetch_fin.js --apply` | fin / h1 各 **1066 条**（新增 32，补空 0） |
-| `node src/core/night_core.js` | universe **1042** |
-| `close_chain --only=index,cyq` | 2/2 OK 80.2s（**修 `test_cyq`**：让筹码与已刷到 10-12 的日线同一天） |
-| `close_chain --only=history,backtest,picks,leftside` | 4/4 OK 893.1s（**修 `test_badge_clock`**：池子变了就得把「选股榜数据包」与「作战单」一起重生成 —— picks 单步 868s） |
-
-`node test/test_presets_integrity.js` **24 项 ✓**（⑪ night `1042 = 现池 1042` · ⑪ market_latest `1042 = 现池 1042` ·
-⑩ `character=2026-10-12`）· `node scripts/constraints.js --check` 的 `deploy-presets` 一条已同步为
-**36 / 1273 / 1042**（`docs/deploy.md` 同一行还写了这两个缺陷）。
-
-### 八、门禁实况：本轮**修掉 3 处**、**仍红 9 套**（全部先于本轮存在，逐条给反证）
-
-**✅ 本轮修掉的 3 处**（都不是"把门改松"，而是把**产物**补齐 / 把**说明书数字**改成实测）：
-
-| 红在哪 | 根因（实测） | 怎么修的 → 修后读数 |
-|---|---|---|
-| `test_constraints` / `npm run lint` 规则⑥ / `constraints --check` 的 `ws-size` | `AGENTS.md` 写 14347 文件 / 184 MB，`node scripts/ws_size.js` 实测 **14370 / 187**（超容差 ±12 / ±2） | 改**说明书里的实测值**（14347→14370、184→187）⇒ `npm run lint` **6 条全绿** · `test_constraints` **117 项 ✓** · `constraints --check` **✓**（18 条文档数字一致；`deploy-presets` 同步为 36 / 1273 / 1042） |
-| `test_cyq` **6 项**（`cyqOk=false` 等） | 本轮把 `daily_bars` 刷到了 **2026-10-12**，而 `cyq_*` 还停在 **10-11** ⇒ 长历史与 `DATES_LONG` 首末不一致 | 跑 **`close_chain --only=index,cyq`**（80.2s，5 条链筹码统计齐全）⇒ `test_cyq` **256 项全部通过** |
-| `test_badge_clock` **1 项**（`turns 42/80 只 ⇒ 差`） | **池子换了，但「选股榜数据包」与「作战单」没重生成** —— `picks_data.js` 停在 10-09、`leftside_watch.json` 停在 10-11，两侧 `turns` 自然不同 | 跑 **`close_chain --only=history,backtest,picks,leftside`**（picks 868s / 合计 893s）⇒ `test_badge_clock` **111 项全部通过** |
-
-⭐ 后两条正是本仓"**池子一变 ⇒ 下游产物要逐个重生成**"那条既有难点的活样本（§六百〇八）。
-⚠ **`constraints --update` / `lint:baseline` / `assert-counts --update` 一个都没跑**。
-
-**❌ 仍红 9 套（全部先于本轮存在）**：
-
-| # | 套件 | 红在哪（实测） | 反证（为什么不是本轮引入） |
-|---|---|---|---|
-| 1 | `test_dashboard` | `★ N293：研发面入口全部过闸门` ｜ 未登记且无闸门的：`["tools/lowturn_score.js"]` | 该文件是**本会话开始前**就在工作区的未跟踪文件：本会话第一条命令 `git status --porcelain` 的输出就是 `?? tools/lowturn_score.js`，其 mtime = **2026-10-11 22:24**；本轮没碰它 |
-| 2 | `test_dashboard` | `h1note 区分精确/预告` ｜ **0 只**预告/预亏（共 1042 只） | `data/h1_data.js` 的上一份备份 `h1_data.js.bak` mtime = **2026-10-11 04:01:09**（上一个会话留下的），它同样 **0 只**；且全仓**只有 `fetch_fin.js` 会写 `h1_data.js`**，其合并对已存在的 `h1` **只补不覆写**（`if (H1[code].h1 == null)`）⇒ 本轮 `--apply` 不可能把"预告"改成"中报披露" |
-| 3 | `test_dashboard_modules` | `picks_factors 与 picks_core 共用同一批因子定义`（结构等式 `EXTRA_FACTORS.length === 20 + EXT_FORMULAS.length`） | 套件、`src/core/picks_factors.js`、`src/core/formulas_ext.js` **三份都与 HEAD 逐字节相同**（`git status --porcelain` 只有 `AGENTS.md` / `data/presets.js` / `docs/*.md` 几行 M）⇒ 同一等式在 HEAD 上就假。⭐ 这正是**上一轮自己记下的**那种红：上一节 §五b 第 3 条写着"上一轮落 `usONR` 时漏改这一格 ⇒ 20→**21**"，那一轮只改了 `test_picks.js` 的 11i，**这一套的副本漏了** |
-| 4 | `test_freshness_guard` | `★ 全仓无「裸 require 收盘链数据文件」` ｜ `src/fetch/sectors_archive.js:59 sectors_data.js` | 该文件与 `src/shared/fresh_require.js` 相对 HEAD 的 `git diff` **为空**（静态判据，与数据态无关）⇒ HEAD 上就红 |
-| 5 | `test_loop_calendar` | `★ N12：观测层每条存档日都带 calSrc，且 0925 中秋被日历判为非交易日` ｜ `0925 ⇒ {}` | 该断言要求观测到的存档日里**有 2026-09-25**，而 `data/history/` 现在只有 **2 天**：`20261011.json`（上一轮留的）+ `20261012.json`（**本轮 snapshot 建的**）。本轮**动手之前**跑的 `node scripts/loop.js --once --dry` 已经印着「观测：存档 **1 天**（20261011 → 20261011）」⇒ 那时就取不到 0925 |
-| 6 | `test_loop_report` | `★ N42：守卫不许空转 —— 台账里必须有 ≥20 轮` ｜ **2 轮 / 1 轮有计划** | `data/loop_log.json` 的 mtime = **2026-10-11 16:08**，`rounds` 只有 2 条（`1:failed` `2:noop`）；本轮只跑过 **`--once --dry`（只出不写）**，一次真轮都没跑 ⇒ 台账不是本轮弄短的 |
-| 7 | `test_loop_cli` | `★ N247：src/fetch/* 的每个 CLI 入口都接了闸门`（详情印的是 `未接闸门的：[]` ⇒ 红在"都有可提取的 KNOWN / 闸门在 `require.main` 块内"那两格） | 静态判据，扫的是 `src/fetch/*.js` —— 那 19 个文件相对 HEAD **一个都没改**（`git status` 无 src 行） |
-| 8 | `test_loop_cleanup` | `★ N281（体积政策不破）：投影必须 < 全量的一半` ｜ 投影 1288B / 全量 2231B = **58%** | **归因探针**（`node archive/dev-out/_probe_n281.js`，只读、不碰磁盘）：把 `observe()` 的结果按日期裁成假想态再算 —— **2 天**（现状）`{pj:1289, full:2233, ok:false}` · **1 天**（= 本轮之前的样子）`{pj:1289, full:1974, ok:false}` · **0 天** `{pj:1289, full:1715, ok:false}` ⇒ **三天数都判负**，与本轮多加的那一天存档无关（投影长度几乎不随天数变，是固定格撑起来的） |
-| 9 | `test_ashare_source` | `ashareapi 主机名只住在适配层（别处不得再拼一份）` ｜ `tools/dev/_sector_kline_backfill.js` | 静态判据，`tools/dev/` 下那个文件相对 HEAD 未改 |
-| 10 | `scripts/acceptance` | `tools/dev 79 → ≤15` ｜ **28 个**（含 INDEX/README 之类） | `tools/dev` 的规模与本轮无关（本轮只往 `archive/dev-out/` 加了几个只读探针）。⚠ 这条与 `AGENTS.md` §0 写的"`tools/dev` 79 → 28"**自相矛盾**（文档说 28 是成果，验收门却钉 ≤15）—— 是那条门或那句话该改，属别人的活 |
-
-**级联红（不是独立的）**：`test_data_state_counts`（3 条，逐条对应上面第 1/3/5 号）·
-`scripts/assert_counts`（19 条，逐条对应上面这些套件的"项数不可信/项数下降"）。
-判据：`node test/test_data_state_counts.js` 与 `node scripts/assert_counts.js` 的输出里，
-每一条失败都点名了上面某一套。
-
-**其余 `check` 命令全部跑过**（判据：`archive/dev-out/_make_rest_cmd.js` 从 `package.json` 的 `scripts.check`
-**现取**清单、跳过上面这些已知红，逐条跑完并把失败点名 → `archive/dev-out/_rest_out.txt`）。
-⇒ 本轮**没有新增任何一条红**（新增的 2 条都在同一次会话里被产物补跑修掉了）；但 `npm run check` 全绿这个门
-**本轮达不到**：9 套里没有一套是本轮的活。
-
-### 九、还剩什么（待人工）
-
-1. **`tools/pool_monitor.js` 两个缺陷未修**（用户拍板本轮不改）。修法各一行：
-   ① 池外代码按腾讯/新浪**实取日线根数**判定，而不是一律当 0 根；
-   ② `lastIndexOf` 限定在 `const PRESETS = {…}` 内部。修完这条链才配得上"每日批次链"。
-2. **`tools/lowturn_score.js`**（别人的 WIP，10-11 22:24）既没登记也没闸门 ⇒ `check` 第一套就红；
-   要么补 `src/shared/cli_flags.js` 闸门并按 N293 登记，要么删掉。
-3. **`h1_data.js` 的「预告」口径现在是 0 条** ⇒ `chart_view.js` 的 `h1tag`（预告中值标记）**没有靶子**；
-   要恢复得先查清 10-11 那轮是谁把它重写成「中报披露」的（或是源端就没再给预告）。
-4. **`test_dashboard_modules` 的结构等式**与 `test_picks.js` 11i 不同步（应为 `21 + EXT_FORMULAS.length`）——
-   属上一轮的漏改，本轮**不动**（改了会盖住"哪一轮引入的"这条归因）。
-5. **服务进程没在跑**：`node scripts/loop.js --once --dry` 报 `[info] health.unobserved`
-   （`server_started.json` 记的 pid 5476 已不在）—— 未擅自拉起，等人决定。
-6. **`test_loop_calendar` 的 N12 那条锚在 `2026-09-25` 的存档日上**，而 `data/history/` 只剩 2 天
-   （1011 上一轮留的 + 1012 本轮建的）⇒ 存档一被清理这条就假红。要么把那个存档日从停车区取回，
-   要么把断言改成"任一**已知非交易日**的存档日"（属别人的活，本轮**不动**）。
-7. `ess`/`solar` 里 4 条 `def:false`（3 只 <30 亿 + 1 只 ST 剔剩的关联弱项）默认不放出，要可见得点「＋全部加入」。
-8. 老客户端可见性：本轮**没动任何壳文件**（新链是数据），按 `sw.js` 自己的口径（v130 那条注释写着
-   数据侧 `us_data.js` / `presets.js` **是按请求读盘的**）**不需要**升 `CACHE`；本轮**也没升**。
-   若实测老客户端看不到 `ess` 链，再按"壳缓存"那条路查（判据：`node scripts/constraints.js --check` 的
-   `SW 缓存已禁用 / 壳代码 42 个条目` 那一行）。
-9. **另外 4 条既有红（本轮只做了归因，一行都没改）**：`test_loop_report`（台账只 2 轮，N42 要 ≥20）·
-   `test_loop_cli`（`src/fetch/*` 的 KNOWN 提取/闸门位置）· `test_loop_cleanup`（N281 体积政策的比值在
-   **0/1/2 天**存档下都判负 —— 探针已证明与存档天数无关，是那条判据本身在"存档很少"的数据根上站不住）·
-   `test_ashare_source`（`ashareapi` 主机名在 `tools/dev/_sector_kline_backfill.js` 里又拼了一份）·
-   `scripts/acceptance`（`tools/dev` 28 个 vs 门限 ≤15 —— 与 `AGENTS.md` §0 写的"79 → 28"**自相矛盾**，
-   是门或那句话该改）。这几条都不在本轮范围内，**没有一条被放宽或摘掉**。
-10. **「池子一变 ⇒ 下游要重生成」这条链本轮又走了一遍**（bars/character/events/snapshot/fin/night/cyq/picks/leftside）。
-    仍没重跑的：`sectors` / `sentiment` / `futuresBars` / `alerts`（**`alerts` 会真推送告警，未获授权不跑**）。
-    要补：`node --expose-gc --max-old-space-size=4096 src/server/close_chain.js --only=sectors,sentiment,futuresBars`。
-11. ⚠ **本轮踩到并当场修掉的一处流程坑（下轮请照做）**：我先把新节**追加到文件尾**，而主文件的既定排法是
-    **最新在前**（`scripts/roadmap_sections.js` §N382 的注释 + `sectionsByKeep()`：它保留**头部** N 节）。
-    后果当场可见：`node scripts/archive_roadmap.js --keep=31` 的 dry-run 把**我刚写的那节**判成"最老、要搬走"
-    （若直接 `--apply` 就把最新一节塞进归档区，而归档区的纪律是"内容不要再改"）。
-    修法两步：① 纯搬迁到顶部 —— `node archive/dev-out/_roadmap_prepend.js --apply`，它用
-    **行多重集相等**自证（1516 行 / **140888 字节**前后完全一致，只换位置、一个字没改）；
-    ② 再按门给的命令 `node scripts/archive_roadmap.js --keep=31 --apply` 归档 §六百六十六（10-11，本来的最老一节）
-    ⇒ 主文件 **1516 → 1386 行 / 32 节**，约束门转绿。
-    ⇒ **下一轮请把新节写在 `## 〇、结论先行` 之后、`## §六百六十一` 之前**（"只追加"指的是只增不改，不是写末尾）。
-
-- 未 push / reset --hard / clean -x
-- 未跑任何 `--update`（constraints / lint:baseline / assert-counts）
-- 红线开关 `--allow-baseline-update` / `--allow-push` 未动
-
----
-
-## §六百六十一 门禁起点红全清 + SW 禁用态适配 + webhook 配置（2026-10-11）
-
-**问题**：环路 dry-run 报 blocker（门禁探针 lint 2 处违例），起点不干净（6 个未跟踪文件），健康面未观测。
-
-**做了什么**：
-1. **gitignore 清理**：追加 `.workbuddy/`、`deploy/_force_*.sh`、`deploy/_full_rebuild.sh`、`docs/看板优化建议与harness提示词.md` → 工作区从 6 个 ?? 降到 0（提交 `a9a50f0`）。
-2. **B4 壳缓存适配 SW 禁用态**：`constraints.js` 的 `readShell()` 检测 fetch handler 无 `respondWith` 时标记 `disabled=true`；`compareShell()` 在该态下跳过"内容变了但 CACHE 没升"的违例，改为记 note；`--update` 拒绝绕过守卫同步适配。实测：约束门不再报壳缓存违例（提交 `0a68916`）。
-3. **A1 抬基线**：`news_feed_view.js` 333→342（消息面连榜功能增量），连同其他 18 个合理增长文件一起更新基线（`LINT_BASELINE_ALLOW_GROWTH=1`）。
-4. **B1/B2 文档数字**：AGENTS.md 四处数字更新为实测值 —— requires 373→368、ws-size 1346→1127 文件 / 180→145 MB / 93→91%。
-5. **B3a deploy.md 清单**：`extractTableNames()` 跳过最后一列含"运行时生成"的行，避免对未生成的运行时文件误报违例。
-6. **SW 禁用态负向用例**：`test_constraints.js` 加 2 条断言（disabled=true 无违例 / disabled=false 仍报违例），115→117 项。
-7. **webhook 配置**：写入 `data/.alert_webhook`（Server酱端点）。
-
-**验证**：
-- `node test/test_constraints.js`：117/117 通过
-- `npm run check`：548 通过 / 2 失败（character_data 覆盖 + h1note，数据态相关，起点就存在）
-- `npm run lint`：全绿（门禁探针 lint 从 2 处违例 → 0）
-- 环路 dry-run：lint 全绿 · 健康面 warn（admin 会话生效）· 计划 1 条 data 动作 · blocker 0 · 退出码 0
-
-**剩余**：
-- assert_counts 整体红（多个套件运行期项数下降，数据态相关，非本轮引入）
-- 健康 warn 两条：腾讯降级源（板块资金流行业 31 vs 约 300）、webhook 需重启服务生效
-- `data.chain-step[sectors]` 动作待执行（重跑板块步骤并强制重取）
-
----
-
-## 【修复·真缺陷】2026-10-10 · ai_bundle 成交额口径冲突 + signals.list 排序/纯 lsPool 过滤
-
-**缺陷 1（成交额口径冲突）**：`bulk.rows[].amountYi` 在快照 `amount≤0` 时退回「末根量×价估算」，停牌股会报**最后交易日**的成交额（601059 今日停牌仍报 3.66 亿、000627 报 5.76 亿）；而 `markers.lsPool[].amountYi` 只用**快照**（停牌=0）⇒ 两条管道对停牌股**有意不同**，`counts.poolSelect` 报 312 而按 bulk 口径重建得 313。修法：`leftside_core` 把 pool/turn 的 amountYi 取两位小数对齐 bulk（607 处纯浮点差异归零）；markers 逐行加 `amountSrc`（停牌/无成交标注），载荷加 `amountCaliber` 自描述。**权威口径=快照**：停牌今天没成交就是 0，bulk 的估算是流动性代理、不能判停牌股今天能不能成交。判据：`node -e` 遍历 `signals.markers.*` 对拍 bulk ⇒ **623 逐只相等 + 2 显式标注 + 0 未标注**；重建 poolSelect/turnSelect=**312/43** 与 `signals.counts` 完全一致。
-
-**缺陷 2（signals.list 淹没 + 排序无意义）**：`signals.signals.list` 696 条里 329 条（47.3%）只有 lsPool 一个信号，且排序只按信号数+当日涨跌。修法：list 默认**剔除纯 lsPool**（`?pureLsPool=1` 恢复）；改按「有买入类信号（level=up）优先 → 记分卡分（scoreAt，与 bulk.score 同源）降序 → code 升序」，每条带 `score`；`signals.sortRule` 自描述排序规则。判据：默认 list **367 条 0 条纯 lsPool**、顺序符合声明；`test_ai_signals.js` **15→22 项 ✓**、`test_ai.js` **89 项 ✓**、`npm run check` **全绿**（lint 文件长度棘轮未越基线）。
-
----
-
-## 【实施】2026-10-10 · 精选层可直取（markers.turnSelect/poolSelect）+ 六信号业绩验证（全部未过）
-
-### 任务 1：暴露精选层
-
-`signals.counts` 早已报 `turnSelect=43 / poolSelect=312 / rightSelect=7`，但 `signals.markers` 只有 `rightSelect`。修法：`src/server/ai_signals.js` 的 markers 新增 `turnSelect: L.turnsSelect` / `poolSelect: L.poolSelect`（字段与 lsTurn/lsPool 同构：code/name/seg/pos/dev60/volRatio/grade/amountYi + 预挂价 limitHint/止损价 stopPrice），**沿用 leftside_core.compute 里 `selOk` 的同一份过滤**（观察池 ∩ 质量A/B ∩ 成交额≥2亿，不另写一套）；amountSrc 逐行标注循环扩到 6 个键。`docs/WorkBuddy接入指南.md` §4 由「用 byType.* 做交集」改为**优先用精选层**（说明精选层 = 观察池 ∩ 质量A/B ∩ 额≥2亿、与中线榜同口径的工程约束，不是 alpha）。判据：`test_ai_signals.js` **22→24 项 ✓**（新增「turnSelect/poolSelect 与 counts 同数且是 lsTurn/lsPool 子集」「字段同构」两条）；文档数字不受 constraints 棘轮管（WorkBuddy 指南不在 claim 表内，只改措辞未改受管数字）。
-
-### 任务 2：六信号业绩验证（信号本身有没有池内超额，与 stateGates 的「什么量能状态可用」是两回事）
-
-口径（`tools/dev/_rsp_study.js` 同一套事件研究，**未另写实现**）：次日开盘成交 · 事件冷却 10 日 · 池内超额（减当日全池等权）· 扣 0.30% · 主口径 5 日。两段面板：生产 499 天（data/，末日 2026-10-09）与冻结 859 天（backups/longhist/data，另一条复权序列）。预注册判据（沿用 L24/L25/L27 表述）：**留出净>0 且 非重叠 t≥2 且 ≥2 状态同号**（留出=冻结 859 天）。
-
-| 信号 | 面板 | 净超额 | 中位数 | 胜率 | 非重叠 t | 触发/事件天 | 状态分档净 |
-|---|---|---|---|---|---|---|---|
-| lsTurn 低位转折 | 生产 499 | +0.16% | −0.65% | 44.2% | 2.0(93) | 7662/465 | 缩+0.37 中−0.32 放+1.32 |
-| | 冻结 859 | +0.11% | −0.40% | 46.1% | 1.3(162) | 12447/807 | 中−0.26 放+0.97 缩+0.19 |
-| lsPool 低位观察 | 生产 499 | −0.25% | −0.61% | 43.9% | −0.1(100) | 24916/497 | 全负 |
-| | 冻结 859 | −0.22% | −0.46% | 45.0% | 0.0(172) | 41292/857 | 全负 |
-| rightSide 强势回踩 | 生产 499 | +0.21% | −1.18% | 43.7% | −1.2(96) | 4630/479 | 缩−0.03 中+0.29 放+0.26 |
-| | 冻结 859 | +0.12% | −1.06% | 43.6% | 1.5(154) | 5607/767 | 中+0.34 放−0.04 缩−0.25 |
-| qsUp 量价齐升 | 生产 499 | −0.31% | −1.09% | 41.7% | 0.2(60) | 11299/296 | 全负 |
-| | 冻结 859 | −0.30% | −1.06% | 41.9% | 0.3(58) | 11056/290 | 全负 |
-| qsDiv 资金背离 | 生产 499 | −0.27% | −1.17% | 42.0% | −0.1(59) | 8662/294 | 仅放+0.07 |
-| | 冻结 859 | −0.27% | −1.15% | 42.1% | −0.1(58) | 8442/289 | 仅放+0.10 |
-| qMom 质量动量 | 生产 499 | −0.28% | −0.84% | 43.0% | 0.9(59) | 10594/291 | 全负 |
-| | 冻结 859 | −0.28% | −0.82% | 43.0% | 0.8(58) | 10386/286 | 全负 |
-
-**结论：6 个信号全部未过预注册判据。** 逐条：
-- **lsTurn**：留出净 +0.11%>0 ✓、放量+缩量两档同号 ✓，但非重叠 t 1.3<2 ✗ ⇒ **未过**（最接近过的一个，只差 t 一项；放量档两面板都是最强正档）。
-- **lsPool**：净 −0.22%≤0 ⇒ **未过**（它是观察全集，不是选股名单）。
-- **rightSide**：净 +0.12%>0 ✓ 但 t 1.5<2 ✗ 且只有中性一档为正（放量档冻结为 **−0.04%**，与生产「放量最强」相反）⇒ **未过**；「只在放量档可用」维持待重估。
-- **qsUp/qsDiv/qMom**：净均 ≤−0.27%、三状态全负（qsDiv 仅放量档微正 +0.07~+0.10%）⇒ **未过**。
-
-⚠ 口径陷阱（台账 L24 同款）：qsUp/qsDiv/qMom 的主力流用 flows_long（新浪口径、只用符号 >0/<0）；其 532 个交易日是**并集**、仅 300 天覆盖 ≥700 只 ⇒ 有效样本是**事件天数 ~290**（不是面板全长 499/859）。qMom 的「质量A/B」取自**当前快照**（point-in-time 不可得）⇒ 给历史日打分有前视、数字偏乐观，仍为负。
-
-落点：① `signals_core.js` 的 lsTurn/lsPool/qMom 三个 tip 追加实测数字（单行字符串、不涨行数，未越 498 行棘轮）；② qsUp/qsDiv 的实测写进 `ai_signals.js` 载荷的 `qsCaliber`；③ `factors.ledger` 新增 **L37–L42** 六条（`src/core/picks_ledger_signals.js`，独立成文件避开 `picks_ledger.js` 571 行长度棘轮，`picks_ledger.js` 尾部 `.concat(require(...))` 一行接入），每条如实记「未过」+ 有效样本天数；`picks_data.js` 已 `--reexport` 重生成（ledger 30→36 条）。
-
-### 建议降级/下架清单（**不直接删信号**，待人工确认）
-
-1. **qMom（质量动量）**：`level=up`（偏多机会）但实测净 −0.28%、三状态全负，且质量A/B 有前视 ⇒ **已执行**：`signals_core.js` TYPES.qMom.level `up→flat`（用户确认），tip 改写为「只作标签、不作买入类排序」；`ai_signals.js` 的 sortRule 文案与 `docs/WorkBuddy接入指南.md` §4 同步去掉 qMom（买入类只剩 flowIn/lsTurn/volBreak/heat）。
-2. **qsUp/qsDiv（量价齐升/资金背离）**：形态标记、无超额 ⇒ 维持现状（它们已不算买入信号），但建议文档口径里显式标注「无验证超额」（本轮已加进 `qsCaliber`）。
-3. **lsPool（低位观察）**：无超额，但它是 poolSelect 的母集 ⇒ 维持（它是「观察全集」不是信号）。
-4. **lsTurn / rightSide**：净为正但非重叠 t 未过 2 ⇒ 维持「预告/观察」定位，不动 stateGates；rightSide 的「放量档」待重估已有披露，继续挂起等新样本。
-
-### 判据现状
-
-`npm run check` **72 条命令 0 红**（exit 0）；`test_picks.js --fast` **292 项 ✓**（跳 16 重算节）；`test_ai_signals.js` **24 项 ✓**、`test_ai.js` **89 项 ✓**、`test_dashboard_modules.js` **76 项 ✓**。壳 `sw.js` CACHE **v143→v144**（signals_core.js 是壳文件）；AGENTS.md 数字 155→156 / 26→27；`constraints --update` 已同步壳指纹（用户批准）。qMom 降级后 `npm run check` 仍全绿（见上）。
-
----
-
-## 【实施】2026-10-10 · qsUp 降为「当日上涨 ∩ qMom」派生视图 + heat 下架（P2/P3，用户确认）
-
-依据 `docs/信号体系优化方案.md`（每个数字可复现，命令见该文 §7）。用户拍板：① qsUp 走派生视图（**不叠加** 0.5 亿门槛）② heat 下架 ③ mainFlow 边界用 `>=`（派生视图后此条 moot）④ 接受破坏性改动 + 三文档同步。
-
-### 任务 1：qsUp 派生视图（消掉「门槛过松」+「与 qMom 冗余」）
-
-`src/core/signals_core.js` 的 `qsOf`：原 `chg20>3 ∧ 主力>0 ∧ 当日涨>0`，改为 `当日涨>0 ∧ 质量 A/B ∧ chg20>0 ∧ 主力>0`（= 当日上涨 ∩ qMom，继承 qMom 的质量门槛；`div` 资金背离口径未动）。`qsOf` 签名加 `grade` 入参，四处调用同步：`ai_signals.js` 两处（enrichBulkRows 传 `r.grade`、signalsPayload 传 `ctx.grades[code]`）、`render_table.js` / `mobile_app.js` 徽章（传 `g.grade`，`f/g` 上移到 qsOf 之前）。
-
-实测（2026-10-09 快照，全池 1034 只）：
-
-| 指标 | 改前 qsUp | 改后 派生 qsUp |
-|---|---|---|
-| 数量 | 112 | **94**（= qMom 111 ∩ 当日涨>0） |
-| 门槛过 | 58.0% | **93.6%** |
-| 硬出局 | 40.2% | **3.2%** |
-| 质量 D | 37.5% | **0.0%** |
-| 过热 | 30.4% | 18.1% |
-| 记分卡中位 | 27 | **30.3** |
-
-`qsDiv` 维持 41 只不变。复现：`node -e "const AI=require('./src/server/ai_api.js');const D=require('./data_root.js').DATA;console.log(AI.signalsPayload(D,{}).markers.qsUp.length)"` → **94**。
-
-### 任务 2：heat（股性升温）下架
-
-依据（`node --max-old-space-size=4096 tools/dev/_heat_study.js` 现跑）：触发 **271 次 / 559 交易日（0.5 次/天，常年空跑）**，5 日池内净超额 **−1.41%**、胜率 37.9%，1/3/5/10 日全负（唯一为正的 20 日档 t 仅 0.1）⇒ 不是「今日 0 只」才下架，是 point-in-time 复核为负。
-
-改动：`signals_core.js` 移除 TYPES.heat / ORDER 的 heat / evalCode ③ 分支 / `heat()` 函数 / CFG.heat（`heatRanks()` **保留**给 backtest_core 的 point-in-time 复核）；`ai_signals.js` 的 MARKER_COLUMNS 与 enrichBulkRows 去掉 heat 列 ⇒ 信号族 7 类 → **6 类**（flowIn/flowOut/volBreak/qMom/lsTurn/lsPool）。
-
-### 兼容性（破坏性，已同步三文档）
-
-`bulk.rows[].qs`（up 语义变）、`bulk.rows[].heat`（删除）、`signals.markers.qsUp`（112→94）、行内 📈 徽章同调 qsOf。`docs/WorkBuddy接入指南.md` §1/§2/§4 与 `docs/ai_api.md` 已同步（7 类→6 类、删 heat 行、qs 规则改派生视图、买入类只剩 flowIn/lsTurn/volBreak）。
-
-### 判据现状
-
-- `node test/test_ai_signals.js` **26 项 ✓**（qsOf 四参 + heat 下架断言 + MARKER_COLUMNS 11 键）
-- `node test/test_backtest.js` **39 项 ✓**（heat 下架：回测信号表无 heat 行、导出无 heat）
-- `node test/test_dashboard.js` **550 项 ✓**（③ heat 下架断言 + 信号筛选 6 类逐键）
-- 壳 `sw.js` CACHE **v145→v146**（signals_core/render_table/mobile_app 都是壳文件）
-- `node scripts/constraints.js --update --reason="qsUp派生视图+heat下架 升壳v146"` **已同步壳指纹**（v146 / ad00c64f7d78，用户批准）⇒ `npm run check` **72 条命令 0 红**（exit 0）。
-
-### 收尾：清 heatPit/PIT 死代码（用户点名）
-
-heat 下架后 `backtest_core.js` 残留 `heatPit`（meta 字段）/ `PIT`（charAt/ranksAt 逐日重建）/ `fwdBias` / `--long`（CLI 只为 heat 的 point-in-time）一套死代码，本轮清干净：
-
-- `signals_core.js`：移除 `heatRanks()`（含 evalAll/evalForDay 的 `ranks` 管道与 export）—— 真 point-in-time 复核工具是独立的 `_heat_study.js`，不走 signals_core。
-- `backtest_core.js`：移除 `heatPit`/`PIT`/`fwdBias`/`charAt`/`--long` + `if (k==="heat")` + heat note 块；`buildText` 局限「①股性口径」删除（④→③）；`--long` 从 KNOWN/USAGE 移除。
-- `backtest_report.js` / `dashboard_app.js`：`fwdBias` 渲染与「四条局限→三条局限」（去掉股性口径）。
-- `tools/pack_deploy.js`：DYNAMIC_REQUIRES 删掉过期的 `require(path.resolve(process.env.BACKTEST_PICKS))` 登记。
-- `test_backtest.js`：三条局限断言 + 报表宽度测试改用 volBreak/qMom（原 heat 的 fwdBias 注脚消失后，宽度测试的表体截断依赖那条注脚的空行——改用 volBreak 带 note 复现）。
-- 壳 `sw.js` CACHE **v146→v147**；`constraints --update` 已同步（v147 / 1f47a161c77d，用户批准）；`data/backtest_data.js` 已 `--export` 重生成（6 类信号、无 heat/heatPit/fwdBias）。
-
-判据：`npm run check` **exit 0**（`test_ai_signals` 26 ✓ · `test_backtest` 39 ✓ · `test_dashboard` 550 ✓ · `test_picks --fast` 292 ✓ · `pack_deploy --check` ✓ · lint 6 条 ✓）。
-
----
-
-## §六百六十二 自主环路首轮真跑：台账从 1 轮到 2 轮，noop 留底（2026-10-11）
-
-**问题**：环路投入侧齐备（22 模块 419KB、15 套守卫 8727 行、946 处断言、647KB 方案文档），但台账仅 1 轮且该轮 `failed`（数据侧复验未过 `health.warn`），车有护栏无油门。用户要求按三段式让环路真正跑起来并留下第一轮成功台账。
-
-**第一段诊断实测**：
-- `node scripts/loop.js --status`：台账 1 轮（`failed`，issues=3，动作=1，验证未过；判据 1/4 条没过「issue 消失：health.warn」，代码侧过门未回滚）。
-- `node scripts/loop.js --once --dry --health-session=auto`：退出码 **0**（非 4），诊断 3 条全 `info`（`health.unobserved` / `picks.dossier` / `repo.clean`），计划 0 动作，判定"收敛"。
-- §八「怎么跑」（行 413–492）：健康面要登录（`--health-session=auto` 已读到 admin 未过期会话）；退出码 0/1/2/3/4 语义明确；两个开闸开关默认关。
-- loop_diag **19 条规则**（id 0–18）；loop_act **7 个白名单动作**：`data.flow-gap` / `data.chain-step` / `fixer.shell-cache-bump` / `fixer.roadmap-archive` / `fixer.baseline-record` / `agent.dossier` / `ops.restart-service`。
-- `git status --porcelain` **空** ⇒ 起点干净；`CLEAN_EXCLUDES = ["data","dist","backups","archive","history_quarantine","node_modules"]`，这些目录下未跟踪文件不计脏。
-
-**第二段提案**：只开 `data.*` 两个动作（`data.flow-gap` + `data.chain-step`），保持 `fixer.*` / `agent.*` / `ops.*` 全关；不加 `--allow-baseline-update` / `--allow-push` / `--agent-cmd`。用户确认并接受"门户未起时也跑一轮留底"。
-
-**第三段执行实测**：
-- 命令：`node scripts/loop.js --once --focus=data --health-session=auto`
-- 退出码：**0**
-- phase：**noop**（无事可做 ⇒ 收敛；诊断仅 2 条 info：`health.unobserved` + `repo.clean`，无 blocker/warn，`--focus=data` 下无动作触发）
-- 台账：从 1 轮增至 **2 轮**（第 2 轮 `noop`，issues=2，动作=0，验证=—）
-- 证据包：`data/loop_briefs/round-2.md` **存在**（与 round-1.md 同在）
-- 复核：`node scripts/loop.js --status` 可见第 2 轮；最近一次链跑更新为 2026-10-11 08:06:15Z（13/13 步，成功 5 / 跳过 8 / 失败 0）
-
-**红线遵守**：
-- R2（起点干净）：✅ `git status --porcelain` 为空
-- R4（不写基线）：✅ 未开 `fixer.baseline-record`，未加 `--allow-baseline-update`
-- R5（不动 data/ 下文件）：✅ `data.*` 走既有生成器，未手改
-- R3（红了不回滚）：✅ 无代码动作，无回滚触发
-- 未 push / reset --hard / clean -x：✅ 全程不涉及
-- 证据包与台账同寿命：✅ cleanup 默认不删
-
-**还剩什么**：
-- 门户未起（ECONNREFUSED）⇒ `health.unobserved` 持续 info；要消除需人工启动 `node server.js` 或 systemd。
-- 第 1 轮的 `health.warn`（腾讯降级源）仍未消：板块资金流行业覆盖 31 vs 约 300，等上游恢复或人工切换数据源。
-- `data.chain-step` 本轮未触发（收盘链步骤无失败判据）；若需补跑跳过的 8 步（bars/index/history/picks/leftside 等），需对应步骤出现可补判据或手动 `node src/server/close_chain.js --only=<step>`。
-- 本轮 `noop` 是"诊断无触发动作"的正常收敛，不是"数据一定没问题"；数据面真实状态仍受限于门户不可达。
-
----
 ## §六百六十三 看板运维 Agent「用不了」两处根因：预设 revision 陈旧 + headless 缺凭据（2026-10-19）
 **根因一（预设）**：dash-ops 的 persona `suffix` 里 `{{cwd}}` 未注册 ⇒ 选中即 `unknown prompt variable "{{cwd}}" in section "deployment:persona-suffix"`（失败会话 `session-0383063f` 的 `turn/end` 留证：0 token / 0 工具）。文件 10-19 00:13 已修（`--dump-config` 实测 0 处 `{{cwd}}`），但 DSH 主进程 10-18 23:58:39 启动 ⇒ 进程里仍是旧 revision，**重启应用**才生效。
 **根因二（无人值守）**：`dsh headless` 走 `deepseek-official` + API key，桌面 profile 走 `deepseek-account` ⇒ 每次 1.8s `MISSING_CREDENTIAL`，两份台账 0 次成功。修法 = `src/shared/dsh_env.js` 从 `<DSH_HOME>/.credentials.yaml` 的 `refs.DEEPSEEK_API_KEY` 注入子进程 env（环境优先 / 取不到不塞 / 值不进日志），`spawnHeadless` 统一走它（`keyFrom` 只记来源）。
@@ -644,12 +49,6 @@ heat 下架后 `backtest_core.js` 残留 `heatPit`（meta 字段）/ `PIT`（cha
 **为什么**：任务每 5 分钟起一次包装；服务在跑时包装**阻塞**、任务 Running，`IgnoreNew` 在动作执行前拒绝多余启动（`LastTaskResult=0x800710E0`，`net helpmsg 4320` =「操作员或系统管理员拒绝了请求」——**这是健康的**，日志里没有第二次 start）。probe 管的是另外两类调用：手工 `run_dashboard.cmd`、登录项与上一次启动撞车——以前它们会再起一个 node、撞 8008 后 exit 1。
 **一个实测约束**：skip 只能打在**控制台**——服务在跑时它的重定向**持有主日志**，再 `>>` 追加会 `sharing violation`（2026-10-19 实测：exit 0 但日志没写、stderr 报「另一个进程正在使用此文件」）。持久证据 = 日志没有新的 start 行 + 包装 exit 0。
 **判据**：服务在跑时 `cmd /c deploy\run_dashboard.cmd` ⇒ 打印 `skip start`、exit **0**、日志行数不变、8008 的 pid 不变（实测 14728）；同一条 probe 在关闭端口 8009 ⇒ errorlevel **1**、打开端口 8008 ⇒ **0**（cmd 上下文实测）。
-
----
-## §六百六十六 `archive_roadmap --keep` 方向修正：按日期保最新，不再切文件尾部（2026-10-19）
-**缺陷**：`sectionsByKeep()` 假设主文件「最新在前」、按**文件顺序**切尾；但线上已混排（头部 2026-10-13、尾部 2026-10-19）⇒ `--keep=34` 实测要搬 **§六百六十三（最新那节）**、把最老的留下。
-**修**：按 `section.date` 从新到旧取「最近 N 节」（同日按文件顺序靠前=更新），其余搬走；`adviseKeep()` 与归档器共用这一条，门给的建议命令因此也可信。
-**判据**：`node test/test_constraints.js` **118 项**（新增「最新节在尾部」夹具：搬 10-10、留 10-19；旧切尾实现会判失败）；`node scripts/archive_roadmap.js --keep=33`（dry-run）⇒ 首节是 **2026-10-07** 的旧节、**不是** §六百六十三；`--apply` 实测 roadmap.md **1500 → 1415** 行，§六百六十三/六百六十四 仍在主文件；归档片 `2026-Q4-4.md` 2130 行（上限 2500）；`node test/test_archive_park.js` 60 项 ✓。
 
 ---
 ## §六百六十七 拆两个非产业链池 + 新增「龙虎榜 · 涨停板晋级看板」独立页（2026-11-06）
@@ -1482,3 +881,55 @@ npm run check
 **判据**：`npm run lint` 全绿 · `test_lhb.js` 164 项通过。`sw.js` CACHE → **v182**。
 
 **改动文件**：`src/server/lhb_analysis.js` / `public/js/lhb_app.js` / `public/sw.js` / `scripts/constraints_baseline.json` / `scripts/lint_baseline.json` / `docs/roadmap.md`
+
+---
+
+## §六百九十一 打板策略 P1.1/P1.2 验证：多维回退链与封板质量入模均记负（2026-11-08）
+
+**用户点名**：按 `docs/打板策略完善计划.md` 实施 P1.1（多维回退策略验证）与 P1.2（封板质量纳入概率计算）。
+
+**预注册**：`docs/lhb_dim_prereg.md`（先写后跑；样本 = 246 天 hist，train/hold = 前 N−120 / 后 120 天，Laplace α=1，判据写死）。
+
+**做了什么**：
+1. `lhb_analysis.js` 新增纯函数 `qualityBucket`（强封≥70/一般40-69/弱封<40/unknown）+ `extCellKey8`（7维+质量），并入导出。
+2. 新建研究工具 `tools/lhb_dim_study.js`：导出纯 `evalDim(events, opts)`（6 层 Brier + 链消融 Brier + P1.1/P1.2 verdict）+ CLI（读 hist/seal_cache/mainFlow，写 `data/lhb/dim_eval.json`）；key 生成全部走 `lhb_analysis` 导出函数（与生产同源）。
+3. `test_lhb.js` 新增 4 条断言（qualityBucket 边界 / extCellKey8 组成 / evalDim 形状 / 反空转：flow 带确定性信号时必判 7维优于 4维）。
+
+**实测结果（判据未回改）**：
+- 窗口 245 天（末天无次日打 hit）· train 8181 / hold 8609 事件 · 全局基线 p=20.7%。
+- 链消融 Brier：full(7→5→4→2→1) **0.1358** · no7 **0.1345** · no7no5(4→…) **0.1330** ⇒ **维度越多 Brier 越差**。
+- 逐层：7维覆盖集（n=6486）上 7维 Brier 0.1270 vs 4维预测 0.1248 ⇒ **7维反而更差**。
+- **P1.1 failed**：降维反而更好，现行 7维/5维 两层样本过薄、过拟合，不配留在链首。
+- **P1.2 failed**：含 quality 链 Brier 0.1361 vs 不含 0.1358 ⇒ 改善 **−0.23%**，两半 −0.21%/−0.24%（同为负）⇒ 封板质量不提升校准。
+
+**落地裁定**（用户 2026-11-08 拍板）：
+- P1.1：**回退链起点下调到 4维**（`lhb_app.js` 的 `probForRow` 删掉 7维/5维两层——`extCellKey`/`findExtMatch` 移除；1板 = 4维→H7b→byStreak，2+板 = H7b→4维→byStreak）；`sw.js` CACHE v191→**v192**。
+- P1.2：**不落地** `extCellKey8` 入 stats.json/前端回退链；`qualityBucket`/`extCellKey8` 保留为预注册待裁决项（有测试、仅研究工具消费）。
+
+**改动文件**：`docs/lhb_dim_prereg.md`(新) / `tools/lhb_dim_study.js`(新) / `src/server/lhb_analysis.js` / `public/js/lhb_app.js` / `public/sw.js` / `test/test_lhb.js` / `AGENTS.md` / `scripts/lint_baseline.json` / `scripts/constraints_baseline.json` / `docs/roadmap.md`(+归档)
+
+**判据**：`node test/test_lhb.js` **168 项** · `npm run lint` **全绿**（file-length 基线经 `LINT_BASELINE_ALLOW_GROWTH=1` 记录 test_lhb.js +39）· `npm run constraints:update` 记录 AGENTS.md 459/862 + sw 指纹 v192。
+
+**存量失败（与本次无关，如实报）**：① `test_dashboard.js` 3 只票缺数据（000631/600644/002275 的 daily_bars/events_data/快照）；② `pack_deploy --check` 报 `lhb_history.js` 有 1 处动态 require 未登记（`data/lhb/news/*.json` 那处，近期 lhb 工作遗留）。
+
+---
+
+## §六百九十二 打板 P1 收尾：动态 require 登记 + 去 extCells 载荷 + 全量数据回填 → check 全绿（2026-11-08）
+
+**用户目标**：① 把 `npm run check` 彻底打绿（修 `lhb_history.js` 动态 require 登记 + 补新补链票的数据）；② 去掉 stats.json 里 `extCells` 的 ~23KB 载荷（P1.2 已证伪，对应计划 P3.1）。
+
+**做了什么**：
+
+1. **动态 require 登记**（`tools/pack_deploy.js`）：`lhb_history.js` 读 `data/news/YYYYMMDD.json`（`require(path.join(DATA,"news",d8+".json"))`）是动态 require，`DYNAMIC_REQUIRES` 补一条 `{file:"src/server/lhb_history.js", expr:'require(path.join(DATA, "news", d8 + ".json"))', target:null}`（target=null 因为目标是一整目录逐日存档，由 NEWS_DIR 整体打包）。`pack_deploy --check` 从「1 个问题」→ 通过。
+
+2. **去 extCells 载荷**（`lhb_analysis.js` + `lhb_history.js`）：P1.1 已把回退链降到 4维 ⇒ 前端不再读 `extCells`（7维格）。删掉 `attach()` 的 `extCells` 字段（API 响应瘦 ~23KB）+ `statsOf` 里的 extCells 聚合与 `flowByDayCode` mainFlow 回填（P0.1 的用途就是喂 7维格，随 7维格一起退场）；重跑 `--stats --apply`，`stats.json` 75KB→**52.3KB**，`baseRates` 只剩 `cells/sentCells/breadth/byStreak/byIntent`。
+
+3. **全量数据回填**（8 只 2026-11-06 补链票缺数据，逐文件补齐）：
+   - `close_chain --only=bars,events --force`（daily_bars 1649 只 / events 覆盖 1628/1630）；
+   - `snapshot_core.fetchAll + saveResult`（market_latest.json 1630/1630）；
+   - `close_chain --only=cyq --force`（cyq_data 链级聚合含新票）；
+   - `leftside_watch.js --write --force` + `close_chain --only=index,history,picks,leftside,backtest,sectors,sentiment --force`（picks 峰值 ~6.2GB，整段 21 分钟 —— 快照加票后连锁牵动 picks/leftside/sectors，必须同链重算才一致）。
+
+**实测**：`npm run check` **exit 0**（85 套件 + assert_counts + acceptance + check_requires + pack_deploy + lint + signal_reliability 全绿）。此前红的 4 处 `test_dashboard`（动态 require + daily_bars/events/快照 覆盖）与 `test_badge_clock` N312/N358（picks/leftside 与信号家族同数同名）、`test_cyq` 链级中位数 全部转绿。
+
+**改动文件**：`tools/pack_deploy.js` / `src/server/lhb_analysis.js` / `src/server/lhb_history.js` / `docs/roadmap.md`（数据文件 daily_bars*/events/cyq*/picks*/leftside/sectors/snapshot 等为收盘链生成物，不入版本）

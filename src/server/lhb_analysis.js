@@ -155,6 +155,8 @@ const capBucket = v => { if (v == null || !isFinite(v)) return "unknown"; if (v 
 const volBucket = v => { if (v == null || !isFinite(v)) return "unknown"; if (v < 1e8) return "low"; if (v < 5e8) return "mid"; return "high"; };
 /* ★ 第3期：主力净流入分档（元 → in/out/none） */
 const flowBucket = v => { if (v == null || !isFinite(v)) return "none"; return v > 0 ? "in" : (v < 0 ? "out" : "none"); };
+/* P1.2(2026-11-08): 封板质量分档 强封≥70/一般40-69/弱封<40/unknown；留出 failed(−0.23%)⇒不落地生产，仅研究工具消费（docs/lhb_dim_prereg.md） */
+const qualityBucket = v => { if (v == null || !isFinite(v)) return "unknown"; return v >= 70 ? "强封" : (v >= 40 ? "一般" : "弱封"); };
 function extCellKey(row) {
   const base = cellKey(row);
   const cb = capBucket(row.floatCap != null ? row.floatCap : (row.qFloatCap || null));
@@ -167,6 +169,7 @@ function extCellKey7(row) {
   const fb = flowBucket(row.mainFlow);
   return base6 + "|" + fb;
 }
+function extCellKey8(row) { return extCellKey7(row) + "|" + qualityBucket(row.sealQualityScore); }  /* P1.2 8维格=7维+质量；不落地 */
 
 function tagsOf(reason) {
   const t = String(reason || "").split("+").map(x => x.trim()).filter(Boolean);
@@ -657,7 +660,6 @@ function attach(payload, stats) {
     intentSealCross: stats.intentSealCross || null,
     byStreak: (stats.baseRates && stats.baseRates.byStreak) || [],
     fineCells: (stats.baseRates && stats.baseRates.cells) || [],
-    extCells: (stats.baseRates && stats.baseRates.extCells) || [],
     sentCells: (stats.baseRates && stats.baseRates.sentCells) || [],
     yesterday: prom && prom.base != null ? { base: prom.base, promoted: prom.hit, broken: prom.broken,
       fresh: prom.fresh, byLbc: prom.byLbc || [], prev: (payload.stats && payload.stats.prev) || null } : null,
@@ -695,7 +697,7 @@ module.exports = { MIN_CELL_N: MIN_CELL_N, MIN_LEAD_N: MIN_LEAD_N, HOLDOUT_DAYS:
   isSt: isSt, isBse: isBse, oneWord: oneWord, tagsOf: tagsOf, primaryOf: primaryOf,
   isThemeTag: isThemeTag, tagKind: tagKind, rawTagsOf: rawTagsOf, tagsOfRow: tagsOfRow, amountOf: amountOf, fmtYi: fmtYi, sealTypeOf: sealTypeOf, tOpenIntent: tOpenIntent, T_INTENT_DEF: T_INTENT_DEF,
   sealBucket: sealBucket, openBucket: openBucket, ratioBucket: ratioBucket, streakBucket: streakBucket,
-  capBucket: capBucket, volBucket: volBucket, flowBucket: flowBucket, extCellKey: extCellKey, extCellKey7: extCellKey7,
+  capBucket: capBucket, volBucket: volBucket, flowBucket: flowBucket, qualityBucket: qualityBucket, extCellKey: extCellKey, extCellKey7: extCellKey7, extCellKey8: extCellKey8,
   sealRatioOf: sealRatioOf, cellOf: cellOf, cellKey: cellKey, wilson: wilson, quantile: quantile, pctRank: pctRank,
   cmpLeader: cmpLeader, cmpMarket: cmpMarket, rankLeaders: rankLeaders, rankStrict: rankStrict, diagnoseLeader: diagnoseLeader,
   baseRateFor: baseRateFor, intentBaseRateFor: intentBaseRateFor, bucketOf: bucketOf,
