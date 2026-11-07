@@ -22,8 +22,10 @@
   /* ★ 2026-11-07 修：封单额字段名因来源而异（实时=fund / 历史=orderAmount / 旧写法=sealAmount），
    *   流通市值同理（floatCap / qFloatCap）。与服务端 lhb_analysis.sealRatioOf 保持同一份 fallback。 */
   function sealRatio(r) {
-    var raw = r.sealAmount != null ? r.sealAmount : (r.fund != null ? r.fund : r.orderAmount);
-    var a = num(raw), b = num(r.floatCap != null ? r.floatCap : r.qFloatCap);
+    /* ★ 优先同花顺口经（qSealAmount/qFloatCap），与历史 stats 同源；
+     *   回退到东财 fund/floatCap（实时数据）和旧写法 sealAmount/orderAmount */
+    var raw = r.qSealAmount != null ? r.qSealAmount : (r.sealAmount != null ? r.sealAmount : (r.fund != null ? r.fund : r.orderAmount));
+    var a = num(raw), b = num(r.qFloatCap != null ? r.qFloatCap : r.floatCap);
     return (a != null && b) ? a / b * 100 : null;
   }
   function toLimit(r) { var p = num(r.price), z = num(r.ztp); return (p && z && z >= p) ? (z - p) / p * 100 : null; }

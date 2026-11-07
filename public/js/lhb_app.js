@@ -514,11 +514,14 @@
     var lk = r.lbc != null ? r.lbc : r.streak;
     if (lk == null) return null;
     var sk = lk >= 5 ? ">=5" : String(lk);
-    /* sealBucket */
-    var fm = hhmmMin(r.firstSeal);
+    /* sealBucket — 优先同花顺口经 qFirstSeal（与历史 stats 同源） */
+    var fm = hhmmMin(r.qFirstSeal || r.firstSeal);
     var sb = fm == null ? "unknown" : (fm <= 9*60+35 ? "<=09:35" : (fm <= 10*60+30 ? "09:35-10:30" : (fm <= 13*60+30 ? "10:30-13:30" : ">13:30")));
-    /* openBucket */
-    var on = r.openNum != null ? r.openNum : (r.breakCnt != null ? r.breakCnt : null);
+    /* openBucket — ★ 必须与 lhb_history 生成 stats 时的口径一致：
+     *   历史用同花顺 qOpenNum/openNum（常为 null → unknown）；
+     *   实时东财 breakCnt=0 不等于同花顺 openNum=0（东财 0 = 未炸板，同花顺 null = 无数据）。
+     *   优先用同花顺口经字段；只有东财 breakCnt 时，0 也归 unknown（与历史对齐）。 */
+    var on = r.qOpenNum != null ? r.qOpenNum : (r.openNum != null ? r.openNum : null);
     var ob = on == null ? "unknown" : (on <= 0 ? "0" : (on === 1 ? "1" : ">=2"));
     /* ratioBucket */
     var sr = LhbDetail.sealRatio(r);

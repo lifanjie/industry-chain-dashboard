@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-11-07T16:52:11",
-  "reason": "v183 1板优先精细格",
+  "updatedAt": "2026-11-07T16:56:48",
+  "reason": "v184 fineCellKey口径对齐",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v183",
-    "digest": "c641919259d0",
+    "cache": "dsh-shell-v184",
+    "digest": "19a332885215",
     "count": 63,
     "unresolved": [
       "m"
@@ -37,8 +37,8 @@
       "lhb.html": "3a71d028bab2",
       "limitup.html": "74c16c9226db",
       "lhb.css": "7c01dc222b70",
-      "lhb_app.js": "32411f80a0d7",
-      "lhb_detail.js": "9415340384dc",
+      "lhb_app.js": "bdc2c25f0fd3",
+      "lhb_detail.js": "b019704dcd37",
       "dashboard.css": "9375d104f423",
       "mobile.css": "aa771f8a5cab",
       "auth.css": "6ff8a5918fa9",
