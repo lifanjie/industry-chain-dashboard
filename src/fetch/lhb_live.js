@@ -383,12 +383,16 @@ async function doBuild(opts) {
   /* 涨停原因：只给数据日；存档已有全部原因就不再打同花顺（按日期+代码集合缓存 10 分钟） */
   const snapCur = snaps[snaps.length - 1];
   let reasonMeta = (snapCur && snapCur.reasons) || null;
-  if (!cur.zt.rows.every(r => r.reason)) {
+  /* ★ 2026-11-08 修：把原因取数从"涨停池缺原因才进"改成"只要有需要就取"，
+   *   否则涨停池全有原因时炸板池永远不被补（实测 11-06 炸板14只与涨停0重叠）。 */
+  const ztNeedReason = !cur.zt.rows.every(r => r.reason);
+  const zbNeedReason = cur.zb && cur.zb.rows && cur.zb.rows.length && !cur.zb.rows.every(r => r.reason);
+  if (ztNeedReason || zbNeedReason) {
     const key = cur.zt.rows.map(r => r.code).sort().join(",");
     let res = (reasonCache.day === day && reasonCache.key === key && Date.now() - reasonCache.at < 10 * 60 * 1000) ? reasonCache.res : null;
     if (!res) { res = await REASON.fetchReasons(day); reasonCache = { day: day, key: key, at: Date.now(), res: res }; }
-    const filled = REASON.applyReasons(cur.zt.rows, res);
-    /* ★ 炸板池也补上同花顺原因/封板类型等字段（按 code 匹配，同一份数据） */
+    const filled = ztNeedReason ? REASON.applyReasons(cur.zt.rows, res) : { hit: 0, total: cur.zt.rows.length };
+    /* 炸板池也补上同花顺原因/封板类型等字段（按 code 匹配，同一份数据） */
     if (cur.zb && cur.zb.rows) REASON.applyReasons(cur.zb.rows, res);
     reasonMeta = { ok: !!res.ok, count: res.count || 0, withReason: res.withReason || 0,
       matched: filled.hit, total: filled.total, error: res.error || null };

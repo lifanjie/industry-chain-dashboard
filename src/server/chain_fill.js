@@ -126,13 +126,19 @@ function codeVerdict(code, name) {
   return { ok: true };
 }
 /** 候选合并：涨停优先（更强的异动信号），同一只票两类都上榜时在 note 里点名 */
-function mergeCandidates(ztRows, lhbRows) {
+function mergeCandidates(ztRows, lhbRows, zbRows) {
   const by = {};
-  (ztRows || []).forEach(r => { by[r.code] = { code: r.code, name: r.name, src: "zt", board: r.board, zt: r, lhb: null }; });
+  (ztRows || []).forEach(r => { by[r.code] = { code: r.code, name: r.name, src: "zt", board: r.board, zt: r, lhb: null, zb: null }; });
   (lhbRows || []).forEach(r => {
     const o = by[r.code];
     if (o) { o.lhb = r; if (r.name && !o.name) o.name = r.name; return; }
-    by[r.code] = { code: r.code, name: r.name, src: "lhb", board: r.board, zt: null, lhb: r };
+    by[r.code] = { code: r.code, name: r.name, src: "lhb", board: r.board, zt: null, lhb: r, zb: null };
+  });
+  /* ★ 2026-11-08：炸板池独有的票也纳入补链（涨停优先 > 龙虎榜 > 炸板） */
+  (zbRows || []).forEach(r => {
+    const o = by[r.code];
+    if (o) { o.zb = r; return; }
+    by[r.code] = { code: r.code, name: r.name, src: "zb", board: r.board, zt: null, lhb: null, zb: r };
   });
   return Object.keys(by).sort().map(k => by[k]);
 }
@@ -147,8 +153,13 @@ function noteOf(cand, ind, day, lhbDay) {
     const r = cand.lhb;
     t.push("龙虎榜净买" + yi(r.net) + (r.buy != null || r.sell != null ? "（买" + yi(r.buy) + "/卖" + yi(r.sell) + "）" : "") + " · 当日" + (r.pct > 0 ? "+" : "") + (num(r.pct) == null ? "—" : num(r.pct).toFixed(2)) + "%");
   }
+  if (cand.zb && !cand.zt) {
+    const r = cand.zb;
+    t.push("炸板 · 成交" + yi(r.amount) + " · " + (r.pct > 0 ? "+" : "") + num(r.pct).toFixed(2) + "%" + (r.breakCnt ? " · 炸板" + r.breakCnt + "次" : ""));
+  }
   t.push("东财行业 " + ind);
-  return t.join(" · ") + "（自动补链 " + day + (cand.src === "lhb" && lhbDay && lhbDay !== day ? " 龙虎榜" + lhbDay : "") + "）";
+  const srcLabel = cand.src === "zb" ? " 炸板池" : (cand.src === "lhb" && lhbDay && lhbDay !== day ? " 龙虎榜" + lhbDay : "");
+  return t.join(" · ") + "（自动补链 " + day + srcLabel + "）";
 }
 /** 扫盘上文本：本工具写过的那一行（判据 = `auto:"chainfill"` **且** 有 `added:"YYYY-MM-DD"`） */
 function scanAuto(raw) {
@@ -243,8 +254,9 @@ async function refresh(dir, opts) {
   const inChain = {};
   Object.keys(P).forEach(k => (P[k].stocks || []).forEach(s => { (inChain[s.code] = inChain[s.code] || []).push(k); }));
 
-  /* ③ 取数：涨停池（数据日）+ 龙虎榜（最近已发布） */
+  /* ③ 取数：涨停池（数据日）+ 炸板池（同日）+ 龙虎榜（最近已发布） */
   const ztDay = o.day ? { day: o.day, rows: await LHB._fetch.fetchPool(o.day, "zt").then(r => r.rows) } : await findZtDay(now, 8);
+  const zbDay = ztDay.day ? { day: ztDay.day, rows: await LHB._fetch.fetchPool(ztDay.day, "zb").then(r => r.rows) } : { day: null, rows: [] };
   const lhb = ztDay.day ? await findLhbDay(ztDay.day, 6) : { day: null, rows: [] };
   if (!ztDay.day && !lhb.rows.length) return Object.assign(out, { ok: false, error: "涨停池与龙虎榜都取不到 ⇒ 不写任何东西" });
   const dataDay = ztDay.day || lhb.day;
@@ -253,12 +265,13 @@ async function refresh(dir, opts) {
   out.lhbDay = lhb.day;
   out.ztCount = (ztDay.rows || []).length;
   out.lhbCount = (lhb.rows || []).length;
+  out.zbCount = (zbDay.rows || []).length;
 
-  /* ④ 今天的两张榜 → 一行一只（涨停优先）。分两拨：
+  /* ④ 三张榜 → 一行一只（涨停 > 龙虎榜 > 炸板）。分两拨：
    *   · `cands` = **不在任何链**的票 ⇒ 要新增；
    *   · `again` = 今天又上榜、且盘上已经是本工具补进来的条目 ⇒ **续期**（刷新 added + note），
    *     否则它会在满 30 天后被过期移出、次日又被加回来（平白缺一天）。 */
-  const todayRows = mergeCandidates(ztDay.rows, lhb.rows);
+  const todayRows = mergeCandidates(ztDay.rows, lhb.rows, zbDay.rows);
   const autoRows0 = scanAuto(raw);
   const autoByCode = {};
   autoRows0.forEach(r => { autoByCode[r.code] = r; });
