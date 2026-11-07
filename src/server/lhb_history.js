@@ -130,6 +130,7 @@ function statsOf(days) {
   }
   /* 基准率：D 行 → D+1 是否仍在池（只到倒数第二天） */
   const byStreak = {}, byIntent = {};
+  const extCells = {};  /* ★ 第2期：6维扩展格（4维+市值+成交额） */
   const intentDaily = [];  /* ★ H9：按日记录 passive/active 的 hit/n，用于两半切分 */
   for (let i = 0; i < order.length - 1; i++) {
     const d = byDay[order[i]], nxt = byDay[order[i + 1]];
@@ -139,6 +140,10 @@ function statsOf(days) {
       const k = A.cellKey(r);
       const c = cells[k] = cells[k] || { key: k, bucket: A.cellOf(r), n: 0, hit: 0 };
       c.n++; if (nset.has(r.code)) c.hit++;
+      /* ★ 第2期：扩展格聚合 */
+      const ek = A.extCellKey(r);
+      const ec = extCells[ek] = extCells[ek] || { key: ek, n: 0, hit: 0 };
+      ec.n++; if (nset.has(r.code)) ec.hit++;
       const sk = A.streakBucket(r.streak);
       const b = byStreak[sk] = byStreak[sk] || { streak: sk, n: 0, hit: 0 };
       b.n++; if (nset.has(r.code)) b.hit++;
@@ -166,6 +171,10 @@ function statsOf(days) {
     });
   }
   const cellsOut = Object.keys(cells).map(k => cells[k]).filter(c => c.n >= A.MIN_CELL_N)
+    .map(c => Object.assign({}, c, { rate: c.hit / c.n, ci: A.wilson(c.hit, c.n) }));
+  /* ★ 第2期：扩展格输出（MIN_CELL_N=10，比4维格更宽松） */
+  const EXT_MIN_N = 10;
+  const extCellsOut = Object.keys(extCells).map(k => extCells[k]).filter(c => c.n >= EXT_MIN_N)
     .map(c => Object.assign({}, c, { rate: c.hit / c.n, ci: A.wilson(c.hit, c.n) }));
   const breadthOut = Object.keys(breadth).map(k => breadth[k]).filter(c => c.n >= A.MIN_CELL_N)
     .map(c => Object.assign({}, c, { rate: c.hit / c.n, ci: A.wilson(c.hit, c.n) }));
@@ -410,7 +419,7 @@ function statsOf(days) {
     schema: SCHEMA, asOf: new Date().toISOString(),
     window: { from: order[0] || null, to: order[order.length - 1] || null, days: order.length, missing: [] },
     coverage: { days: order.length, expected: order.length },
-    daily: daily, baseRates: { cells: cellsOut, breadth: breadthOut, byStreak: byStreakOut, byIntent: byIntentOut },
+    daily: daily, baseRates: { cells: cellsOut, extCells: extCellsOut, breadth: breadthOut, byStreak: byStreakOut, byIntent: byIntentOut },
     intentEval: h9, intentBrierEval: h9b, intentLhbCross: intentLhbCross, intentSealCross: intentSealCross,
     leaderEval: leaderEval,
     themeEval: themeEval,

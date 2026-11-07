@@ -539,6 +539,16 @@
     var rb = (sr == null || !isFinite(sr)) ? "unknown" : (sr < 1 ? "<1%" : (sr < 3 ? "1-3%" : (sr < 6 ? "3-6%" : ">=6%")));
     return sk + "|" + sb + "|" + ob + "|" + rb;
   }
+  /* ★ 6维扩展格 key（4维+市值+成交额，与服务端 extCellKey 同口径） */
+  function extCellKey(r) {
+    var base = fineCellKey(r);
+    if (!base) return null;
+    var fc = num(r.qFloatCap || r.floatCap);
+    var cb = fc == null ? "unknown" : (fc < 3e9 ? "small" : (fc < 1e11 ? "mid" : "big"));
+    var amt = num(r.amount);
+    var vb = amt == null ? "unknown" : (amt < 1e8 ? "low" : (amt < 5e8 ? "mid" : "high"));
+    return base + "|" + cb + "|" + vb;
+  }
   function probForRow(r) {
     /* ★ 龙头候选行用 streak，涨停池行用 lbc；两者都认 */
     var lk = r && (r.lbc != null ? r.lbc : r.streak);
@@ -547,24 +557,21 @@
     var ow = sealType(r) === "一字板" ? "Y" : "N";
     var exact = (S.probTable || []).find(function (x) { return x.key === s + "|" + ow; }) || null;
     var a = analysis();
-    /* ★ 1板优先用精细格（精确格1|N=14%太粗，实际7.8%~45.9%差异6倍）
-     *   2+板仍优先精确格（样本够、维度已够用） */
+    /* ★ 回退链：扩展格(6维,n≥10) → 精细格(4维,n≥20) → 精确格(2维,n≥20) → byStreak
+     *   1板优先从最精细开始；2+板先试精确格再降级 */
+    var ek = extCellKey(r);
+    var fk = fineCellKey(r);
     if (lk === 1) {
-      var fk = fineCellKey(r);
-      if (fk && a && a.fineCells) {
-        var fc = a.fineCells.find(function (x) { return x.key === fk; });
-        if (fc && fc.n >= 20) return { p: fc.rate || fc.hit/fc.n, n: fc.n, hit: fc.hit, ci: fc.ci, key: fk, fallback: "fine" };
-      }
+      /* 1板：扩展格 → 精细格 → 精确格 → byStreak */
+      if (ek && a && a.extCells) { var ec=a.extCells.find(function(x){return x.key===ek;}); if(ec&&ec.n>=10) return {p:ec.rate||ec.hit/ec.n,n:ec.n,hit:ec.hit,ci:ec.ci,key:ek,fallback:"ext"}; }
+      if (fk && a && a.fineCells) { var fc=a.fineCells.find(function(x){return x.key===fk;}); if(fc&&fc.n>=20) return {p:fc.rate||fc.hit/fc.n,n:fc.n,hit:fc.hit,ci:fc.ci,key:fk,fallback:"fine"}; }
     }
-    /* 精确格 n≥20 直接用（2+板优先走这里） */
+    /* 精确格 n≥20 */
     if (exact && exact.n >= 20) return exact;
-    /* 精细格回退（2+板精确格不够时） */
+    /* 2+板降级：扩展格 → 精细格 */
     if (lk !== 1) {
-      var fk2 = fineCellKey(r);
-      if (fk2 && a && a.fineCells) {
-        var fc2 = a.fineCells.find(function (x) { return x.key === fk2; });
-        if (fc2 && fc2.n >= 20) return { p: fc2.rate || fc2.hit/fc2.n, n: fc2.n, hit: fc2.hit, ci: fc2.ci, key: fk2, fallback: "fine" };
-      }
+      if (ek && a && a.extCells) { var ec2=a.extCells.find(function(x){return x.key===ek;}); if(ec2&&ec2.n>=10) return {p:ec2.rate||ec2.hit/ec2.n,n:ec2.n,hit:ec2.hit,ci:ec2.ci,key:ek,fallback:"ext"}; }
+      if (fk && a && a.fineCells) { var fc2=a.fineCells.find(function(x){return x.key===fk;}); if(fc2&&fc2.n>=20) return {p:fc2.rate||fc2.hit/fc2.n,n:fc2.n,hit:fc2.hit,ci:fc2.ci,key:fk,fallback:"fine"}; }
     }
     /* byStreak 粗档兜底 */
     var bs = (a && a.byStreak || []).find(function (x) { return x.streak === s; });
@@ -590,7 +597,7 @@
     /* ★ 精确格 n<20 时尝试精细格/byStreak 回退 */
     if (c.n < 20 && !c.fallback) { var fb = probForRow(x); if (fb && (fb.fallback === "fine" || fb.fallback === "streak") && fb.n >= 20) c = fb; }
     if (c.n < 20) return "<span class='sub'>样本不足</span>";
-    var FB_TIP = { fine: "四维精细格（首封·开板·封单比·板数）", streak: "同板数档汇总" };
+    var FB_TIP = { ext: "六维扩展格（首封·开板·封单·市值·成交·板数）", fine: "四维精细格（首封·开板·封单比·板数）", streak: "同板数档汇总" };
     var fbLabel = c.fallback ? "<span class='sub' title='" + (FB_TIP[c.fallback]||"") + "'>≈</span>" : "";
     var html = fbLabel + "<b class='up'>" + (c.p * 100).toFixed(1) + "%</b><span class='sub r'>n=" + c.n +
       (c.ci ? " · " + (c.ci[0] * 100).toFixed(0) + "~" + (c.ci[1] * 100).toFixed(0) + "%" : "") + "</span>";

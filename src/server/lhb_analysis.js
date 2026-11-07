@@ -150,6 +150,15 @@ function ratioBucket(r) {
   return ">=6%";
 }
 const streakBucket = n => (n == null ? "unknown" : (n <= 1 ? "1" : (n === 2 ? "2" : (n === 3 ? "3" : (n === 4 ? "4" : ">=5")))));
+/* ★ 2026-11-08 第2期：流通市值/成交额分档（用于扩展概率格） */
+const capBucket = v => { if (v == null || !isFinite(v)) return "unknown"; if (v < 3e9) return "small"; if (v < 1e11) return "mid"; return "big"; };
+const volBucket = v => { if (v == null || !isFinite(v)) return "unknown"; if (v < 1e8) return "low"; if (v < 5e8) return "mid"; return "high"; };
+function extCellKey(row) {
+  const base = cellKey(row);
+  const cb = capBucket(row.floatCap != null ? row.floatCap : (row.qFloatCap || null));
+  const vb = volBucket(row.amountEst != null ? row.amountEst : (row.amount || null));
+  return base + "|" + cb + "|" + vb;
+}
 
 function tagsOf(reason) {
   const t = String(reason || "").split("+").map(x => x.trim()).filter(Boolean);
@@ -640,6 +649,7 @@ function attach(payload, stats) {
     intentSealCross: stats.intentSealCross || null,
     byStreak: (stats.baseRates && stats.baseRates.byStreak) || [],
     fineCells: (stats.baseRates && stats.baseRates.cells) || [],
+    extCells: (stats.baseRates && stats.baseRates.extCells) || [],
     yesterday: prom && prom.base != null ? { base: prom.base, promoted: prom.hit, broken: prom.broken,
       fresh: prom.fresh, byLbc: prom.byLbc || [], prev: (payload.stats && payload.stats.prev) || null } : null,
     eval: {
@@ -676,6 +686,7 @@ module.exports = { MIN_CELL_N: MIN_CELL_N, MIN_LEAD_N: MIN_LEAD_N, HOLDOUT_DAYS:
   isSt: isSt, isBse: isBse, oneWord: oneWord, tagsOf: tagsOf, primaryOf: primaryOf,
   isThemeTag: isThemeTag, tagKind: tagKind, rawTagsOf: rawTagsOf, tagsOfRow: tagsOfRow, amountOf: amountOf, fmtYi: fmtYi, sealTypeOf: sealTypeOf, tOpenIntent: tOpenIntent, T_INTENT_DEF: T_INTENT_DEF,
   sealBucket: sealBucket, openBucket: openBucket, ratioBucket: ratioBucket, streakBucket: streakBucket,
+  capBucket: capBucket, volBucket: volBucket, extCellKey: extCellKey,
   sealRatioOf: sealRatioOf, cellOf: cellOf, cellKey: cellKey, wilson: wilson, quantile: quantile, pctRank: pctRank,
   cmpLeader: cmpLeader, cmpMarket: cmpMarket, rankLeaders: rankLeaders, rankStrict: rankStrict, diagnoseLeader: diagnoseLeader,
   baseRateFor: baseRateFor, intentBaseRateFor: intentBaseRateFor, bucketOf: bucketOf,
