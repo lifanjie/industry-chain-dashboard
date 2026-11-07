@@ -82,6 +82,7 @@ function normalize(r) {
     floatCap: r.floatCap, turnover: r.turnover, type: r.type, latest: r.latest, changeRate: r.changeRate,
     days: r.days, boards: r.boards, highDays: r.highDays,
     amountEst: (r.floatCap != null && r.turnover != null) ? r.floatCap * r.turnover / 100 : null,
+    mainFlow: r.mainFlow != null ? r.mainFlow : null,  /* ★ 第3期：主力净流入（元） */
     isSt: A.isSt(r.name), isBse: A.isBse(r.code)
   };
 }
@@ -150,8 +151,8 @@ function statsOf(days) {
       const k = A.cellKey(r);
       const c = cells[k] = cells[k] || { key: k, bucket: A.cellOf(r), n: 0, hit: 0 };
       c.n++; if (nset.has(r.code)) c.hit++;
-      /* ★ 第2期：扩展格聚合 */
-      const ek = A.extCellKey(r);
+      /* ★ 第3期：7维扩展格聚合（6维+资金流方向） */
+      const ek = A.extCellKey7(r);
       const ec = extCells[ek] = extCells[ek] || { key: ek, n: 0, hit: 0 };
       ec.n++; if (nset.has(r.code)) ec.hit++;
       /* ★ 第3期：消息面情绪 × streak 聚合 */

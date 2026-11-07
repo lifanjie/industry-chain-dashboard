@@ -119,6 +119,10 @@
       var amt = num(r.amount), to = num(r.qTurnover || r.turnover);
       if (amt != null && amt > 5e8) out += tag("lead", "放量", "成交>5亿，资金参与度高");
       else if (amt != null && amt < 1e8) out += tag("risk", "缩量", "成交<1亿，关注度低");
+      /* 主力净流入 */
+      var mf = num(r.mainFlow);
+      if (mf != null && mf > 0) out += tag("lead", "🟢主力流入", "主力净流入 " + (mf/1e8).toFixed(2) + "亿");
+      else if (mf != null && mf < 0) out += tag("risk", "🔴主力流出", "主力净流出 " + Math.abs(mf/1e8).toFixed(2) + "亿");
     }
     return out;
   }
@@ -539,7 +543,7 @@
     var rb = (sr == null || !isFinite(sr)) ? "unknown" : (sr < 1 ? "<1%" : (sr < 3 ? "1-3%" : (sr < 6 ? "3-6%" : ">=6%")));
     return sk + "|" + sb + "|" + ob + "|" + rb;
   }
-  /* ★ 6维扩展格 key（4维+市值+成交额，与服务端 extCellKey 同口径） */
+  /* ★ 7维扩展格 key（4维+市值+成交+资金流，与服务端 extCellKey7 同口径） */
   function extCellKey(r) {
     var base = fineCellKey(r);
     if (!base) return null;
@@ -547,7 +551,9 @@
     var cb = fc == null ? "unknown" : (fc < 3e9 ? "small" : (fc < 1e11 ? "mid" : "big"));
     var amt = num(r.amount);
     var vb = amt == null ? "unknown" : (amt < 1e8 ? "low" : (amt < 5e8 ? "mid" : "high"));
-    return base + "|" + cb + "|" + vb;
+    var mf = num(r.mainFlow);
+    var fb = mf == null ? "none" : (mf > 0 ? "in" : (mf < 0 ? "out" : "none"));
+    return base + "|" + cb + "|" + vb + "|" + fb;
   }
   function probForRow(r) {
     /* ★ 龙头候选行用 streak，涨停池行用 lbc；两者都认 */
@@ -641,6 +647,8 @@
     if (amt != null) { if (amt > 5e8) factors.push("放量"); else if (amt < 1e8) factors.push("缩量"); }
     var bn = x.qOpenNum != null ? x.qOpenNum : (x.openNum != null ? x.openNum : null);
     if (bn != null && bn >= 2) factors.push("多炸板");
+    var mf = num(x.mainFlow);
+    if (mf != null) { if (mf > 0) factors.push("主力流入"); else if (mf < 0) factors.push("主力流出"); }
     /* ★ 第3期：消息面情绪（展示层辅助，不参与概率计算） */
     var a2 = analysis();
     if (a2 && a2.sentCells && a2.sentCells.length) {

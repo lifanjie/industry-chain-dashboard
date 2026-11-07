@@ -404,6 +404,17 @@ async function doBuild(opts) {
   const pr = promote(prev.zt.rows, cur.zt.rows);
   const ztRows = markPromoted(cur.zt.rows, prev.zt.rows).sort((a, b) => (b.lbc - a.lbc) || (a.firstSeal || "99:99").localeCompare(b.firstSeal || "99:99"));
   const zbRows = cur.zb.rows.slice().sort((a, b) => (b.breakCnt - a.breakCnt) || (b.pct - a.pct));
+  /* ★ 2026-11-08：从 market_latest.json 注入主力净流入到涨停池/炸板池行（收盘链落盘时自动带入存档） */
+  try {
+    const ML = require("fresh_require")(path.join(DATA, "market_latest.json"));
+    const mstocks = ML && ML.stocks;
+    if (mstocks) {
+      [ztRows, zbRows].forEach(rows => rows.forEach(r => {
+        const ms = mstocks[r.code];
+        if (ms && ms.mainFlow != null) r.mainFlow = ms.mainFlow;
+      }));
+    }
+  } catch (e) { /* market_latest 不可用时静默跳过 */ }
   const sealRate = (cur.zt.rows.length + cur.zb.rows.length) ? cur.zt.rows.length / (cur.zt.rows.length + cur.zb.rows.length) : null;
   const series = seriesOf(pools);
   const sCur = series[series.length - 1] || null;

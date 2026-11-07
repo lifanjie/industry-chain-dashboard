@@ -153,11 +153,19 @@ const streakBucket = n => (n == null ? "unknown" : (n <= 1 ? "1" : (n === 2 ? "2
 /* ★ 2026-11-08 第2期：流通市值/成交额分档（用于扩展概率格） */
 const capBucket = v => { if (v == null || !isFinite(v)) return "unknown"; if (v < 3e9) return "small"; if (v < 1e11) return "mid"; return "big"; };
 const volBucket = v => { if (v == null || !isFinite(v)) return "unknown"; if (v < 1e8) return "low"; if (v < 5e8) return "mid"; return "high"; };
+/* ★ 第3期：主力净流入分档（元 → in/out/none） */
+const flowBucket = v => { if (v == null || !isFinite(v)) return "none"; return v > 0 ? "in" : (v < 0 ? "out" : "none"); };
 function extCellKey(row) {
   const base = cellKey(row);
   const cb = capBucket(row.floatCap != null ? row.floatCap : (row.qFloatCap || null));
   const vb = volBucket(row.amountEst != null ? row.amountEst : (row.amount || null));
   return base + "|" + cb + "|" + vb;
+}
+/* ★ 第3期：7维扩展格（6维+资金流方向） */
+function extCellKey7(row) {
+  const base6 = extCellKey(row);
+  const fb = flowBucket(row.mainFlow);
+  return base6 + "|" + fb;
 }
 
 function tagsOf(reason) {
@@ -687,7 +695,7 @@ module.exports = { MIN_CELL_N: MIN_CELL_N, MIN_LEAD_N: MIN_LEAD_N, HOLDOUT_DAYS:
   isSt: isSt, isBse: isBse, oneWord: oneWord, tagsOf: tagsOf, primaryOf: primaryOf,
   isThemeTag: isThemeTag, tagKind: tagKind, rawTagsOf: rawTagsOf, tagsOfRow: tagsOfRow, amountOf: amountOf, fmtYi: fmtYi, sealTypeOf: sealTypeOf, tOpenIntent: tOpenIntent, T_INTENT_DEF: T_INTENT_DEF,
   sealBucket: sealBucket, openBucket: openBucket, ratioBucket: ratioBucket, streakBucket: streakBucket,
-  capBucket: capBucket, volBucket: volBucket, extCellKey: extCellKey,
+  capBucket: capBucket, volBucket: volBucket, flowBucket: flowBucket, extCellKey: extCellKey, extCellKey7: extCellKey7,
   sealRatioOf: sealRatioOf, cellOf: cellOf, cellKey: cellKey, wilson: wilson, quantile: quantile, pctRank: pctRank,
   cmpLeader: cmpLeader, cmpMarket: cmpMarket, rankLeaders: rankLeaders, rankStrict: rankStrict, diagnoseLeader: diagnoseLeader,
   baseRateFor: baseRateFor, intentBaseRateFor: intentBaseRateFor, bucketOf: bucketOf,
