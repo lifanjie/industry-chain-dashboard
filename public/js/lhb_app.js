@@ -523,9 +523,10 @@
      *   优先用同花顺口经字段；只有东财 breakCnt 时，0 也归 unknown（与历史对齐）。 */
     var on = r.qOpenNum != null ? r.qOpenNum : (r.openNum != null ? r.openNum : null);
     var ob = on == null ? "unknown" : (on <= 0 ? "0" : (on === 1 ? "1" : ">=2"));
-    /* ratioBucket */
+    /* ratioBucket — sealRatio 返回百分比(1.02=1.02%)，服务端 ratioBucket 用小數(0.01=1%)
+     *   ★ 这里用百分比阈值(1/3/6)与服务端对齐 */
     var sr = LhbDetail.sealRatio(r);
-    var rb = (sr == null || !isFinite(sr)) ? "unknown" : (sr < 0.01 ? "<1%" : (sr < 0.03 ? "1-3%" : (sr < 0.06 ? "3-6%" : ">=6%")));
+    var rb = (sr == null || !isFinite(sr)) ? "unknown" : (sr < 1 ? "<1%" : (sr < 3 ? "1-3%" : (sr < 6 ? "3-6%" : ">=6%")));
     return sk + "|" + sb + "|" + ob + "|" + rb;
   }
   function probForRow(r) {
