@@ -173,7 +173,84 @@ function statsOf(days) {
   const byIntentOut = Object.keys(byIntent).map(k => byIntent[k])
     .map(c => Object.assign({}, c, { rate: c.n ? c.hit / c.n : null, ci: c.n >= A.MIN_CELL_N ? A.wilson(c.hit, c.n) : null,
       sufficient: c.n >= A.MIN_CELL_N }));
-  /* ★ H9 评估：被动 vs 主动（全窗口 + 两半切分） */
+  /* ★ H9b：含 intent 分箱 vs 不含 intent 分箱的 Brier 对比（开发段 fit / 留出段 eval） */
+  const h9b = (function() {
+    // 收集T字板事件（含 intent + hit）
+    const events = [];
+    for (let i = 0; i < order.length - 1; i++) {
+      const d = byDay[order[i]], nxt = byDay[order[i + 1]];
+      const nset = new Set((nxt.rows || []).map(r => r.code));
+      (d.rows || []).filter(r => !r.isSt && !r.isBse && (r.streak || 0) >= 1).forEach(r => {
+        const intent = A.tOpenIntent(r);
+        if (!intent) return;  // 只计T字板
+        events.push({ day: d.day, code: r.code, streak: r.streak || 1, oneWord: A.oneWord(r),
+          intent: intent, hit: nset.has(r.code) ? 1 : 0 });
+      });
+    }
+    if (events.length < 100) return { status: "insufficient", n: events.length };
+    // 切分：前一半开发，后一半留出
+    const cut = Math.floor(events.length / 2);
+    const train = events.slice(0, cut), hold = events.slice(cut);
+    // Laplace α=1
+    const lap = o => (o.hit + 1) / (o.n + 2);
+    // --- 不含 intent 的分箱（streak|oneWord）---
+    const baseEx = {}, baseC0 = {}, baseAll = { n: 0, hit: 0 };
+    train.forEach(e => {
+      const k = A.streakBucket(e.streak) + "|" + (e.oneWord ? "Y" : "N");
+      (baseEx[k] = baseEx[k] || { n: 0, hit: 0 }).n++; baseEx[k].hit += e.hit;
+      const s = A.streakBucket(e.streak);
+      (baseC0[s] = baseC0[s] || { n: 0, hit: 0 }).n++; baseC0[s].hit += e.hit;
+      baseAll.n++; baseAll.hit += e.hit;
+    });
+    const baseGlobal = lap(baseAll);
+    const basePredict = e => {
+      const k = A.streakBucket(e.streak) + "|" + (e.oneWord ? "Y" : "N");
+      if (baseEx[k] && baseEx[k].n >= 20) return lap(baseEx[k]);
+      const s = A.streakBucket(e.streak);
+      if (baseC0[s] && baseC0[s].n >= 20) return lap(baseC0[s]);
+      return baseGlobal;
+    };
+    // --- 含 intent 的分箱（streak|oneWord|intent）---
+    const intEx = {}, intC0 = {}, intAll = { n: 0, hit: 0 };
+    train.forEach(e => {
+      const k = A.streakBucket(e.streak) + "|" + (e.oneWord ? "Y" : "N") + "|" + e.intent;
+      (intEx[k] = intEx[k] || { n: 0, hit: 0 }).n++; intEx[k].hit += e.hit;
+      const fb = A.streakBucket(e.streak) + "|" + (e.oneWord ? "Y" : "N");
+      (intC0[fb] = intC0[fb] || { n: 0, hit: 0 }).n++; intC0[fb].hit += e.hit;
+      intAll.n++; intAll.hit += e.hit;
+    });
+    const intGlobal = lap(intAll);
+    const intPredict = e => {
+      const k = A.streakBucket(e.streak) + "|" + (e.oneWord ? "Y" : "N") + "|" + e.intent;
+      if (intEx[k] && intEx[k].n >= 20) return lap(intEx[k]);
+      const fb = A.streakBucket(e.streak) + "|" + (e.oneWord ? "Y" : "N");
+      if (intC0[fb] && intC0[fb].n >= 20) return lap(intC0[fb]);
+      return intGlobal;
+    };
+    // --- 留出段 Brier ---
+    const mn = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : null;
+    const baseBrier = mn(hold.map(e => (basePredict(e) - e.hit) ** 2));
+    const intBrier = mn(hold.map(e => (intPredict(e) - e.hit) ** 2));
+    const imp = baseBrier ? (baseBrier - intBrier) / baseBrier : null;
+    // 两半
+    const hm = Math.floor(hold.length / 2);
+    const halfImp = (arr) => {
+      if (!arr.length) return null;
+      const bb = mn(arr.map(e => (basePredict(e) - e.hit) ** 2));
+      const ib = mn(arr.map(e => (intPredict(e) - e.hit) ** 2));
+      return bb ? (bb - ib) / bb : null;
+    };
+    const h1 = halfImp(hold.slice(0, hm)), h2 = halfImp(hold.slice(hm));
+    const passed = hold.length >= 50 && imp != null && imp >= 0.03 && h1 != null && h1 > 0 && h2 != null && h2 > 0;
+    return { status: passed ? "passed" : (hold.length < 50 ? "insufficient" : "failed"),
+      n: { train: train.length, hold: hold.length },
+      baseBrier: baseBrier, intBrier: intBrier, improvement: imp,
+      halves: [h1, h2],
+      criteria: { ge3pct: imp != null && imp >= 0.03, bothPositive: h1 != null && h1 > 0 && h2 != null && h2 > 0 },
+      failed: [hold.length < 50 ? "hold n<50" : null, (imp == null || imp < 0.03) ? "Brier 改善<3%" : null,
+        (h1 == null || h1 <= 0 || h2 == null || h2 <= 0) ? "两半不同为正" : null].filter(Boolean) };
+  })();
+  /* ★ H9a 评估：被动 vs 主动（全窗口 + 两半切分） */
   const h9 = (function() {
     const pAll = { n: 0, hit: 0 }, aAll = { n: 0, hit: 0 };
     intentDaily.forEach(d => { pAll.n += d.p.n; pAll.hit += d.p.hit; aAll.n += d.a.n; aAll.hit += d.a.hit; });
@@ -263,7 +340,7 @@ function statsOf(days) {
     window: { from: order[0] || null, to: order[order.length - 1] || null, days: order.length, missing: [] },
     coverage: { days: order.length, expected: order.length },
     daily: daily, baseRates: { cells: cellsOut, breadth: breadthOut, byStreak: byStreakOut, byIntent: byIntentOut },
-    intentEval: h9,
+    intentEval: h9, intentBrierEval: h9b,
     leaderEval: leaderEval,
     themeEval: themeEval,
     market: { q: market.q, cells: market.cells || [], unconditional: null },
