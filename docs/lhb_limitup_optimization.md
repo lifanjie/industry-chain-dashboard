@@ -132,7 +132,7 @@ t 不可算）**可复核性更好**，但仍不足以宣称有效。
 ## 六、验收命令与实测
 
 ```bash
-node test/test_lhb.js                 # 162 项（改前 141；只增不减 —— 148 是中途读数，收尾时补到 162）
+node test/test_lhb.js                 # 163 项（改前 141；只增不减 —— 148 是中途读数，后续同批会话补到 163）
 node src/server/lhb_history.js --stats --apply
 node test/page_probe.js --page=limitup
 node test/page_probe.js --page=limitup --mobile
