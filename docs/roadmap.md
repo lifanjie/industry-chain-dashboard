@@ -21,7 +21,7 @@
 > · [docs/roadmap/2026-Q4-2.md](2026-Q4-2.md) —— 49 节（§五百七十八 → §§六百二十六 转向看板本身：**首次真跑浏览器套件**，40 过 1 败（2026-10-04）），2492 行
 > · [docs/roadmap/2026-Q4-3.md](2026-Q4-3.md) —— 51 节（§§六百二十七 那条浏览器失败的定性：**判据的假设太窄**，修正后 41/41 全过（2026-10-04） → §§六百五十三 发布：两处显示缺陷修复上线生产（壳 v108 → v114）（2026-10-06）），2497 行
 > · [docs/roadmap/2026-Q4-4.md](2026-Q4-4.md) —— 47 节（§§六百五十四 可行性核查：用 `ashare_kline_full` 扩长历史面板（只读，未改任何数据）（2026-10-08） → §§六百五十七 给「第 5 项」补上**接线守卫**：删掉那句接线之前，全仓**没有任何断言会红**（2026-10-08）），2471 行
-> · [docs/roadmap/2026-Q4-5.md](2026-Q4-5.md) —— 9 节（§§六百五十六 收尾全套抓到 9 项失败 ⇒ 5 项是我上轮的流程漏检 → §【实施】2026-10-10 · 短线榜「连榜分层」+ 左侧精选层验收 + 预挂价三档对照（只量不改默认值）），369 行
+> · [docs/roadmap/2026-Q4-5.md](2026-Q4-5.md) —— 10 节（§§六百五十六 收尾全套抓到 9 项失败 ⇒ 5 项是我上轮的流程漏检 → §【实施】2026-10-10 · 把「信号可靠性体检」固化成 `tools/signal_reliability.js`（自检进 `npm run check`）+ AGENTS.md §0d），421 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -591,59 +591,6 @@ heat 下架后 `backtest_core.js` 残留 `heatPit`（meta 字段）/ `PIT`（cha
 - 壳 `sw.js` CACHE **v146→v147**；`constraints --update` 已同步（v147 / 1f47a161c77d，用户批准）；`data/backtest_data.js` 已 `--export` 重生成（6 类信号、无 heat/heatPit/fwdBias）。
 
 判据：`npm run check` **exit 0**（`test_ai_signals` 26 ✓ · `test_backtest` 39 ✓ · `test_dashboard` 550 ✓ · `test_picks --fast` 292 ✓ · `pack_deploy --check` ✓ · lint 6 条 ✓）。
-
----
-
-## 【实施】2026-10-10 · 把「信号可靠性体检」固化成 `tools/signal_reliability.js`（自检进 `npm run check`）+ AGENTS.md §0d
-
-来历：`docs/信号可靠性体检与优化提示词-20261010.html` 那次体检是**一次性脚本**跑的，五项读数只活在报告里 ——
-「信号是不是变差了」每次都靠人/AI **主观判断**。本轮把它固化成**可重跑、可对比**的两支（用户点名第 1 条）。
-
-### 1. `tools/signal_reliability.js`（新增，**372 行**；只读、零副作用）
-
-- `--selftest`：**固定向量 → 冻结输出**（零数据依赖、零网络）—— 钉住**规则本身**，不钉当日数据。9 组 **39 项**：
-  ① 冻结常量（`CFG.streak=3`/`flowYi=0.2`/`volX=1.8`、`CFG.qMom` 的 A/B·chg20>0·flowYi>0、`CFG.ls={posWin:61,posMax:35,volX:1.3,chgMin:2}`）·
-  ② 信号族形状（ORDER 六类、**无 heat**、`qMom.level===flat`、买入类只剩 `flowIn/lsTurn/volBreak`）·
-  ③ `qsOf` 四参派生视图（质量 C/D/空 ⇒ 不是 up；div 边界 20日=5 不算）·
-  ④ `flowStreak`（跳 `nonTrade`、`mainFlow=null` 即停、符号翻转即停、票不在池里跳过、**日级 partial 不再整天跳过**）·
-  ⑤ `liveBarState` 六情形（回放 / 收盘后 / **休市刷新不补** / 真盘前补 / 无报价 / 量变也算新报价）·
-  ⑥ `lsState`（阈值边界 1.9<2、1.2<1.3、站上 MA60 不算低位、序列<61 根 ⇒ null）·
-  ⑦ `volBreak`（3× vs 1.5×、未创新高、<21 根、**收盘后 21 根剔除当日后不足 ⇒ null**）·
-  ⑧ `qMom` + `evalAll` 端到端（合成面板 → byType `{flowIn:2,lsTurn:2,volBreak:0,qMom:1,lsPool:2,flowOut:0}` / list `S1:4 S2:3` / days `3/3/3`）·
-  ⑨ 反空转（**自检项数 ≥ 38**，删项即红）。
-- 默认（实盘）：五项读数 + 一处**双管道一致性**（正是 2026-09-26 抓到「6 只不一致」的那条检查）：
-  §A 规模 · §B 冗余（Jaccard + 各信号「当日上涨占比」）· §C 名单质量（精选层质量分布/额中位/预挂价数）· §D 台账覆盖 · §E 结构。
-
-**实测读数（数据日 2026-10-09；`node tools/signal_reliability.js`）**：
-- §A：`flowIn 42 · lsTurn 80 · volBreak 56 · qMom 111 · lsPool 529 · flowOut 146`；标记 `lsTurn 80 / lsPool 529 / turnSelect 43 / poolSelect 312 / rightSide 9 / rightSelect 7 / qsUp 94 / qsDiv 41`；list **367 / full 696**（剔纯 lsPool 329）· 存档 `hist 21 / complete 17 / flowDays 17`
-- §B：`lsPool∩flowOut 110`（Jaccard 19.5%）· `volBreak∩qMom 26`；上涨占比 `lsTurn 100% · volBreak 100%`（定义上只在上涨日触发）· `qsUp/qMom 84.7% · lsPool 52.4% · flowOut 33.6%`
-- §C：`turnSelect n=43`（质量 A38/B5、额中位 9.1 亿、预挂价 43）· `poolSelect n=312`（A247/B65）· `rightSelect n=7`（A5/B2、预挂价 5）· `lsTurn n=80` 里 **质量 D 22 只**
-- §D：台账 **36 条**；**零验证的信号 4 个**：`flowIn · flowOut · volBreak`（+ `heat` 已下架）。⚠ 与上午那次体检的差别：当时 L37–L42 六条还没落地，现在六个信号都有条目（lsTurn L37 / lsPool L38 / rightSide L39 / qsUp L40 / qsDiv L41 / qMom L42）；剩下三个确实零条目 —— **L24 测的是「资金流因子」（输入），不是这两个信号本身**，工具在输出里显式写了这句防误读。
-- §E：**11/11 全绿**，含三条真对拍：`byType.lsTurn ↔ markers.lsTurn` **80 只完全一致**（`signals_core` ↔ `leftside_core` 两个实现）· `byType.lsPool ↔ markers.lsPool` **529 只完全一致** · `markers.qsUp ⊆ byType.qMom`（94 只全落在 111 只内，差 17 = 当日下跌那批）。
-
-### 2. 接进「每次改动后自动跑一次」（用户点名第 1 条后半）
-
-`package.json` 的 `check` / `test:all` 末尾各加 `&& node tools/signal_reliability.js --selftest`；`deploy/ci.sh` 抬头加 `run "信号可靠体检（自检）"`。
-为什么做成**非 `test_*.js` 的命令**：新增 `test_*.js` 会撞 `constraints.js` 的 **N391**（新套件必须先 `constraints --update` 入断言站点基线，而那要人工批准），
-而这是**只读自检工具**、不是测试套件 —— 同时满足 **N134**（ci.sh 里每条 `node …` 都得在 `check` 里有落点）与 lint ④（npm scripts 引用的 `*.js` 必须存在）。
-
-### 3. AGENTS.md §0d（用户点名第 2、3 条）
-
-新增 `## 0d. 改动纪律` 两条：① **不过就如实报告、不许把门改松**（禁删断言 / 抬基线（三条 `--update` 先问人）/ 从 `check`·`ci.sh` 摘套件 / "先放宽再改回来"；门禁只许变强）；
-② **「提升信号效果」= 先预注册再落地**（先写假设 + 通过线 → **只用冻结日之后的新样本**判 → 过/不过都如实记 → 过了也要一次人工提交、一次只改一处；纪律「改话不改名单」「只披露不翻动作」）。
-⚠ 字节预算 65200 是**硬门**：为腾地方把 §0 的「源码分层」那段**模块名长枚举**压成一行（详情本来就在 `docs/工程化改造方案.md` §14）——**65184 → 64988 字节（余 212）**。
-
-### 判据现状
-
-- `node tools/signal_reliability.js --selftest` **39 项 ✓**（exit 0）· 实盘体检 **0 处结构/双管道不一致**
-- `npm run check` **exit 0**（**73 条命令**，含新的自检）—— `constraints --check` 报「断言站点棘轮覆盖 76 个测试文件（CHECK 里 67 个套件），无遗漏」·「deploy/ci.sh 覆盖 check 的全部 67 个套件」
-- AGENTS.md **64988 / 65200 字节**（余 212）
-
-### 还剩什么（都是"提升信号效果"类，**必须先预注册**）
-
-- `flowIn` / `flowOut` / `volBreak` **仍无自己的台账条目**（§D 点名，工具每次都会报出来）—— 本轮**只披露，没动任何规则**。
-- `heat` 的历史台账条目仍留着；清不清属人工决定。
-- `.workbuddy/`（未跟踪、23KB 记忆文件，**不是本轮产物**）仍在工作区；**未触碰** —— 它不在版本控制内，`git checkout`/`reset` 不会动它。
 
 ---
 
@@ -1504,3 +1451,13 @@ npm run check
 **判据**：`npm run check` **全部通过**（exit code 0）。`sw.js` CACHE → **v177**。
 
 **改动文件**：`public/js/lhb_app.js` / `src/server/lhb_analysis.js` / `public/sw.js` / `scripts/constraints_baseline.json` / `docs/roadmap.md`
+
+## §六百八十九 修 probForRow 只认 lbc 不认 streak 导致龙头候选次日概率恒为样本不足（2026-11-08）
+
+**问题**：v177 的 byStreak 回退逻辑没生效，永臻股份仍显示"样本不足"。
+**根因**：`probForRow` 第 502 行检查 `r.lbc`，但龙头候选行的字段名是 `r.streak`（服务端 `leaderRow` 输出）。`r.lbc == null` ⇒ 直接返回 null，回退逻辑根本没机会执行。涨停池行用 `lbc` 所以不受影响。
+**修复**：`var lk = r.lbc != null ? r.lbc : r.streak`，两者都认。
+
+**判据**：`npm run lint` 全绿 · `test_lhb.js` 164 项通过。`sw.js` CACHE → **v178**。
+
+**改动文件**：`public/js/lhb_app.js` / `public/sw.js` / `scripts/constraints_baseline.json` / `docs/roadmap.md`

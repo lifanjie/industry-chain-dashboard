@@ -499,8 +499,10 @@
     return out.join("") + "<span class='sub r'>分" + (x.lhbScore == null ? "—" : x.lhbScore) + "</span>";
   }
   function probForRow(r) {
-    if (!r || r.lbc == null || r.lbc < 1) return null;
-    var s = r.lbc >= 5 ? ">=5" : String(r.lbc);
+    /* ★ 龙头候选行用 streak，涨停池行用 lbc；两者都认 */
+    var lk = r && (r.lbc != null ? r.lbc : r.streak);
+    if (!r || lk == null || lk < 1) return null;
+    var s = lk >= 5 ? ">=5" : String(lk);
     var ow = sealType(r) === "一字板" ? "Y" : "N";
     var exact = (S.probTable || []).find(function (x) { return x.key === s + "|" + ow; }) || null;
     /* 精确格 n≥20 直接用；否则回退到同板数档（byStreak），并标 fallback */
