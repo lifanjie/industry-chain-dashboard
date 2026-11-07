@@ -467,13 +467,19 @@ function normalizeCandidate(r) {
     reason: reason, primaryTag: primaryOf(reason), tags: tagsOf(reason),
     days: r.qDays != null ? r.qDays : (r.ztStat ? r.ztStat.days : null),
     boards: r.qBoards != null ? r.qBoards : (r.ztStat ? r.ztStat.ct : null),
-    promoted: !!r.promoted
+    promoted: !!r.promoted,
+    ladderPos: r.ladderPos || null,
+    themeWidth: r.themeWidth || null, themeWidthLabel: r.themeWidthLabel || null
   };
 }
 function flagsOf(r) {
   const f = [];
   if (oneWord(r)) f.push("一字(不可买)");
   if ((r.streak || 0) >= 5) f.push("高位");
+  if (r.ladderPos === "最高板") f.push("🏔最高板");
+  else if (r.ladderPos === "第二梯队") f.push("📈第二梯队");
+  if ((r.themeWidth || 0) >= 5) f.push("🔥强联动(" + r.themeWidth + ")");
+  else if ((r.themeWidth || 0) >= 3) f.push("🔗联动(" + r.themeWidth + ")");
   if (r.firstSeal && r.firstSeal > "14:30") f.push("尾盘封");
   if ((r.openNum || 0) >= 3) f.push("开板多");
   const sr = sealRatioOf(r);
@@ -486,7 +492,7 @@ function leaderRow(r, role, tag, baseFn, lhbMap, probTable) {
   const pk = streakBucket(r.streak) + "|" + (oneWord(r) ? "Y" : "N");
   const pc = (probTable || []).find(x => x.key === pk) || null;
   return { code: r.code, name: r.name, role: role, concept: tag || null, concepts: tag ? [tag] : [],
-    streak: r.streak, firstSeal: r.firstSeal, sealRatio: sealRatioOf(r), openNum: r.openNum,
+    streak: r.streak, firstSeal: r.firstSeal, sealRatio: sealRatioOf(r), openNum: r.openNum, ladderPos: r.ladderPos || null, themeWidth: r.themeWidth || null, themeWidthLabel: r.themeWidthLabel || null,
     turnover: r.turnover, type: r.type, sealType: r.sealType || sealTypeOf(r), tOpenIntent: r.tOpenIntent || tOpenIntent(r),
     days: r.days, boards: r.boards, reason: r.reason,
     base: base ? { n: base.n, hit: base.hit, rate: base.rate, ci: base.ci, bucket: base.bucket, fallback: base.fallback || null } : null,
@@ -516,6 +522,25 @@ function attach(payload, stats) {
   });
   const intentRates = (stats.baseRates && stats.baseRates.byIntent) || [];
   rows.forEach(r => { r.__cells = cells; r.__intentRates = intentRates; });
+  /* ★ 连板梯队相对位置：当日最高板 → 该股在梯队中的位置（龙头/第二梯队/中间/底部） */
+  const maxStreak = rows.reduce((m, r) => Math.max(m, r.streak || 0), 0);
+  rows.forEach(r => {
+    const s = r.streak || 0;
+    if (maxStreak <= 1) { r.ladderPos = null; return; }
+    if (s === maxStreak) r.ladderPos = "最高板";
+    else if (s >= maxStreak - 1 && s >= 3) r.ladderPos = "第二梯队";
+    else if (s >= 3) r.ladderPos = "中位";
+    else if (s === 2) r.ladderPos = "二板";
+    else r.ladderPos = "首板";
+  });
+  /* ★ 板块联动强度：该股所属题材当日涨停家数（宽度越大 → 资金合力越强 → 主力做多意愿越明确） */
+  const tagCount = {};
+  rows.forEach(r => { (r.tags || []).filter(isThemeTag).forEach(t => { tagCount[t] = (tagCount[t] || 0) + 1; }); });
+  rows.forEach(r => {
+    const widths = (r.tags || []).filter(isThemeTag).map(t => tagCount[t] || 0);
+    r.themeWidth = widths.length ? Math.max.apply(null, widths) : null;
+    r.themeWidthLabel = r.themeWidth != null ? (r.themeWidth >= 5 ? "强联动(" + r.themeWidth + ")" : (r.themeWidth >= 3 ? "联动(" + r.themeWidth + ")" : "独立")) : null;
+  });
   const rank = rankStrict(rows, { minStreak: 2, minGroup: 3 });
   const leadWhy = {};
   rows.forEach(r => { if ((r.streak || 0) >= 2) leadWhy[r.code] = diagnoseLeader(r, rank); });

@@ -39,11 +39,11 @@
   /* 封板类型：优先用服务端算好的 `sealType`（同花顺 `limit_up_type` + 首封/末封/开板兜底，
    * 唯一实现是 `lhb_analysis.sealTypeOf`）；页面只做兜底显示，不重造口径。 */
   var SEAL_DEF = {
-    "一字板": "一字板：09:25 集合竞价即封死，全天未开板（首封=末封=09:25、炸板 0）",
-    "T字板": "T字板：09:25 竞价即封，盘中开板后重新封回（首封 09:25、末封更晚或炸板≥1）",
-    "换手板": "换手板：非竞价封死，盘中换手后封板（含尾盘封）"
+    "一字板": "一字板：09:25 集合竞价直接封死涨停价，全天未打开。说明买方力量极强、卖方惜售，次日通常仍高开但追入难度大。判定：首封=末封=09:25 且炸板次数=0",
+    "T字板": "T字板：09:25 竞价即封涨停，盘中曾被砸开但随后重新封回。存在可成交窗口，是打板族的主要目标。判定：首封 09:25、末封更晚或炸板≥1",
+    "换手板": "换手板：非竞价阶段封死，盘中经过充分换手后才封住涨停（含尾盘封板）。筹码交换充分，分歧转一致的过程，次日走势取决于封板质量"
   };
-  var TI_D={"主动":"主动(≥2项出货)⚠","被动":"被动(≥2项洗盘)⚠","中性":"不明确⚠"};
+  var TI_D={"主动":"主动开板：≥2项指标指向主力出货/减仓（开板多·成功率低·高换手·尾盘回封·封单薄）⚠仅供参考","被动":"被动开板：≥2项指标指向洗盘/外部冲击（单次开板·成功率高·低换手·早盘回封·封单厚）⚠仅供参考","中性":"意图不明确：主动/被动特征均不足2项，无法判断主力意图 ⚠仅供参考"};
   function sealType(r) {
     if (!r) return null;
     if (r.sealType) return r.sealType;
@@ -441,7 +441,7 @@
     var stypes = a.sealTypes || {};
     var stTxt = "换手 " + (stypes["换手板"]||0) + " / T字 " + (stypes["T字板"]||0) + " / 一字 " + (stypes["一字板"]||0);
     cards.push("<div class='mcard wide'><b>" + stTxt + "</b>" +
-      "<span class='ml'>封板结构</span><span class='mp'>一字=09:25封死；T字=开板回封；换手=盘中封板</span></div>");
+      "<span class='ml'>封板结构</span><span class='mp'>一字=竞价封死未开(追入难)；T字=开板后回封(可成交窗口)；换手=盘中换手后封板(分歧转一致)</span></div>");
     var ml = a.eval && a.eval.marketLeader;
     if (ml) {
       cards.push("<div class='mcard wide'><b>市场龙头 H4 " + statusTag(ml.status) + "</b>" +
@@ -506,8 +506,8 @@
         return "<tr data-code='" + esc(x.code) + "' tabindex='0' title='点击或按 Enter 在涨停池定位' style='cursor:pointer'>" +
           "<td><span class='code'>" + esc(x.code) + "</span></td>" +
           "<td><b>" + esc(x.name) + "</b> " + tag("lead", roles) + "</td>" +
-          "<td title='" + esc(cs.join(" / ")) + "'>" + concept + "</td>" +
-          "<td>" + (x.streak != null ? x.streak + " 板" : "—") + (x.days ? "<span class='sub r'>" + x.days + "天" + (x.boards || "") + "板</span>" : "") + "</td>" +
+          "<td title='" + esc(cs.join(" / ")) + "'>" + concept + (x.themeWidthLabel ? " <span class='sub'>" + esc(x.themeWidthLabel) + "</span>" : "") + "</td>" +
+          "<td>" + (x.streak != null ? x.streak + " 板" : "—") + (x.days ? "<span class='sub r'>" + x.days + "天" + (x.boards || "") + "板</span>" : "") + (x.ladderPos ? " <span class='sub'>" + esc(x.ladderPos) + "</span>" : "") + "</td>" +
           "<td>" + esc(x.firstSeal || "—") + "</td>" +
           "<td>" + (st ? tag(st==="一字板"?"risk":(st==="T字板"?"multi":"seal"),st,SEAL_DEF[st]) : "—") + (x.tOpenIntent&&TI_D[x.tOpenIntent] ? " "+tag(x.tOpenIntent==="主动"?"risk":(x.tOpenIntent==="被动"?"seal":"multi"),x.tOpenIntent==="主动"?"⚠主动":(x.tOpenIntent==="被动"?"✓被动":"中性"),TI_D[x.tOpenIntent]) : "") + "</td>" +
           "<td>" + (x.sealRatio != null ? (x.sealRatio * 100).toFixed(2) + "%" : "—") + "</td>" +
