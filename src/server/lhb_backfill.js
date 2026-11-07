@@ -35,4 +35,13 @@ async function backfill(lg) {
   return { ok: ok, fail: fail, total: gaps.length };
 }
 
-module.exports = { backfill: backfill, BACKFILL_DAYS: BACKFILL_DAYS };
+/** ★ FTShare 封单数据缓存（免费版 limit_list）；无 Key 时静默跳过 */
+function cacheSeal(day, lg) {
+  const SM = require("../fetch/seal_minute.js");
+  if (!SM.apiKey()) return Promise.resolve();
+  return SM.fetchLimitSeal(day).then(sr => {
+    if (sr.ok && !sr.cached) lg("[ftshare-seal] " + day + " " + sr.rows.length + " 只涨停封单已缓存");
+  }).catch(e => { if (lg) lg("[ftshare-seal] " + (e && e.message || e)); });
+}
+
+module.exports = { backfill: backfill, cacheSeal: cacheSeal, BACKFILL_DAYS: BACKFILL_DAYS };

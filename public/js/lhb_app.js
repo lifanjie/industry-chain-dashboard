@@ -58,7 +58,6 @@
   function whyOf(code) { return S.leadWhy[code] || null; }
   /* `dashDay` 的唯一实现在 lhb_detail.js（本页两处调用都走它，别再各写一份）。 */
   function dashDay(s) { return window.LhbDetail ? window.LhbDetail.dashDay(s) : String(s || "—"); }
-
   /* ---------------- 产业链映射：由 lhb_detail.js 建一份，本页只读 ----------------
    * （两页共用同一个 map；本文件不再自己扫 PRESETS，避免 /lhb 与 /limitup 各算一份） */
   var CHAIN = (window.LhbDetail && window.LhbDetail.CHAIN) || { of: {}, label: {} };
@@ -87,6 +86,7 @@
     var st = sealType(r);
     if (st) out += tag(st==="一字板"?"risk":(st==="T字板"?"multi":"seal"),st,SEAL_DEF[st]);
     var ti=r.tOpenIntent; if(ti&&TI_D[ti]) out+=tag(ti==="主动"?"risk":(ti==="被动"?"seal":"multi"),ti==="主动"?"⚠主动":(ti==="被动"?"✓被动":"中性"),TI_D[ti]);
+    if(r.ftSealValue!=null) out+=tag("seal","💰"+(r.ftSealValue/1e8).toFixed(2)+"亿","FTShare封单"+(r.ftBreakCount!=null?"·炸板"+r.ftBreakCount:"")+(r.ftFirstSeal?"·首封"+r.ftFirstSeal:""));
     if(r.ladderPos==="最高板") out+=tag("lead","🏔最高板","当日连板高度最高"); else if(r.ladderPos==="第二梯队") out+=tag("multi","📈第二梯队","仅次于最高板");
     if(r.themeWidth!=null&&r.themeWidth>=3) out+=tag(r.themeWidth>=5?"lead":"multi",r.themeWidth>=5?"🔥强联动"+r.themeWidth:"🔗联动"+r.themeWidth,"所属题材当日涨停家数");
     var W = whyOf(r.code);
