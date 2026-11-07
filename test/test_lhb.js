@@ -641,9 +641,13 @@ console.log("\n=== 12. 打板预测（预注册 P1/P2）：龙头排序 / 基准
     atMl.analysis.leaders[0].prob.n === 50 && atMl.analysis.eval.probEval.status === "passed");
   const mrows = PROB_MON.predictRows([{ code: "600001", name: "A", lbc: 5, qType: "换手板" },
     { code: "600002", name: "B", lbc: 1, qType: "换手板" }], [{ key: ">=5|N", p: 0.46, n: 50, ci: [0.36, 0.56] }]);
-  chk("⑨g 前瞻 monitor：只记 2+ 板；一字归 Y 格；空前瞻是 collecting 不是 failed",
-    mrows.length === 1 && mrows[0].bin === ">=5|N" && mrows[0].p === 0.46 &&
+  /* ★ 2026-11-07 v174：1 板也进入前瞻 monitor（binOf 阈值从 <2 改为 <1）；
+   *   1 板行在概率表里没有对应 key ⇒ p=null/n=0，但仍保留在输出里（等概率表覆盖后自动生效）。 */
+  chk("⑨g 前瞻 monitor：1+ 板都记；一字归 Y 格；空前瞻是 collecting 不是 failed",
+    mrows.length === 2 && mrows[0].bin === ">=5|N" && mrows[0].p === 0.46 &&
+    mrows[1].bin === "1|N" && mrows[1].p === null &&
     PROB_MON.binOf({ lbc: 5, qType: "一字板" }).key === ">=5|Y" &&
+    PROB_MON.binOf({ lbc: 1 }).key === "1|N" &&
     PROB_MON.evalRows([]).status === "collecting");
 
   /* ★ 2026-11-07 涨停板优化：封板类型 / 严谨题材龙头 / 落选诊断 / 历史封单比口径 */
@@ -712,7 +716,7 @@ console.log("\n=== 12. 打板预测（预注册 P1/P2）：龙头排序 / 基准
     htmlZt.indexOf('data-lhb-page="limitup"') >= 0 && htmlZt.indexOf('id="lhbTbl"') < 0 && !/\son[a-z]+\s*=/i.test(htmlZt));
   chk("⑫ 页面渲染函数与样式在：renderMood / renderLeaders / .moodbox / .tag.verified",
     /renderMood/.test(app3) && /renderLeaders/.test(app3) && /analysis\(\)/.test(app3) &&
-    app3.indexOf("市场龙头 H4") >= 0 && app3.indexOf("LHB参考") >= 0 && app3.indexOf("次日概率") >= 0 && app3.indexOf("cmpMarket") < 0 &&
+    /市场龙头.*H4/.test(app3) && /龙虎榜参考|LHB参考/.test(app3) && app3.indexOf("次日概率") >= 0 && app3.indexOf("cmpMarket") < 0 &&
     css3.indexOf(".moodbox") >= 0 && css3.indexOf(".tag.verified") >= 0);
   chk("⑫b 拆分登记：/limitup 路由 + limitup.html 白名单 + pack + SW；共享脚本按 data-lhb-page 守卫",
     read("server.js").indexOf('"/limitup"') >= 0 && read("server.js").indexOf('"limitup.html"') >= 0 &&
@@ -721,7 +725,7 @@ console.log("\n=== 12. 打板预测（预注册 P1/P2）：龙头排序 / 基准
     app3.indexOf('getAttribute("data-lhb-page")') >= 0 && app3.indexOf("if (!tbl) return;") >= 0);
   chk("⑫c 涨停板优化落地：封板类型列/结构卡/图例、未入候选诊断、严谨题材口径都在页面",
     app3.indexOf("SEAL_DEF") >= 0 && app3.indexOf("封板结构") >= 0 && app3.indexOf("未入候选") >= 0 &&
-    app3.indexOf("leadWhy") >= 0 && app3.indexOf("题材龙头 H8") >= 0 && app3.indexOf('"封板"') >= 0 &&
+    app3.indexOf("leadWhy") >= 0 && /题材龙头.*H8/.test(app3) && app3.indexOf('"封板"') >= 0 &&
     htmlZt.indexOf("封板类型：") >= 0 && css3.indexOf(".tag.seal") >= 0);
   chk("⑬ 预注册文档存在，且写死了 120 天留出/5pp/60 条/|t|≥2",
     (() => { const d = read("docs/lhb_prediction_prereg.md"); return d.indexOf("120 天") >= 0 && d.indexOf("5pp") >= 0 && d.indexOf("60 条") >= 0 && d.indexOf("|t| ≥ 2") >= 0; })());

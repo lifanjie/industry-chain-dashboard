@@ -60,11 +60,11 @@ function tOpenIntent(row) {
     if (open >= 3) active.push("开板多(" + open + ")");
     else if (open === 1) passive.push("单次开板");
   }
-  /* ② 封板成功率（同花顺 qSuccessRate / successRate，百分数） */
+  /* ② 封板成功率（同花顺 qSuccessRate / successRate，**小数**：0.5 = 50%） */
   const sr = row.qSuccessRate != null ? row.qSuccessRate : (row.successRate != null ? row.successRate : null);
   if (sr != null && isFinite(sr)) {
-    if (sr < 50) active.push("成功率低(" + sr.toFixed(0) + "%)");
-    else if (sr >= 80) passive.push("成功率高(" + sr.toFixed(0) + "%)");
+    if (sr < 0.5) active.push("成功率低(" + (sr * 100).toFixed(0) + "%)");
+    else if (sr >= 0.8) passive.push("成功率高(" + (sr * 100).toFixed(0) + "%)");
   }
   /* ③ 换手率（百分数） */
   const to = row.qTurnover != null ? row.qTurnover : (row.turnover != null ? row.turnover : null);
@@ -158,11 +158,12 @@ function tagsOf(reason) {
 function primaryOf(reason) { return tagsOf(reason)[0]; }
 function sealRatioOf(row) {
   if (!row) return null;
-  /* ★ 2026-11-07 修：历史池的行字段叫 `orderAmount`（同花顺），页面/实时池的行叫 `sealAmount`。
-   *   旧版只读 `sealAmount` ⇒ 246 天历史里**每一个**基准率格子的 ratioBucket 都是 `unknown`
-   *   （实测 stats.json 的 35 个格子 35 个含 unknown）⇒ 实时行永远查不到精确格、只能静默退回同板数档。
-   *   两种字段名都认，才让「历史次日涨停」这一列真的用上封单/流通。 */
-  const a = row.sealAmount != null ? row.sealAmount : row.orderAmount;
+  /* ★ 2026-11-07 修：封单额字段名因来源而异 ——
+   *   · 实时池 `lhb_live.normZt` → `fund`
+   *   · 历史池（同花顺存档）→ `orderAmount`
+   *   · 页面侧旧写法 → `sealAmount`
+   *   三种都认，否则 sealRatio 恒 null ⇒ tOpenIntent 的⑤封单薄/厚维度永远无信号。 */
+  const a = row.sealAmount != null ? row.sealAmount : (row.fund != null ? row.fund : row.orderAmount);
   const b = row.floatCap != null ? row.floatCap : row.qFloatCap;
   return (a != null && b != null && b > 0) ? a / b : null;
 }
@@ -627,6 +628,10 @@ function attach(payload, stats) {
     sentiment: sentiment, tomorrow: tomorrow, leaders: out, conceptLadder: concepts,
     leadWhy: leadWhy, sealTypes: sealTypes, tIntents: tIntents,
     intentRates: (stats.baseRates && stats.baseRates.byIntent) || [],
+    intentEval: stats.intentEval || null,
+    intentLhbCross: stats.intentLhbCross || null,
+    intentSealCross: stats.intentSealCross || null,
+    byStreak: (stats.baseRates && stats.baseRates.byStreak) || [],
     yesterday: prom && prom.base != null ? { base: prom.base, promoted: prom.hit, broken: prom.broken,
       fresh: prom.fresh, byLbc: prom.byLbc || [], prev: (payload.stats && payload.stats.prev) || null } : null,
     eval: {

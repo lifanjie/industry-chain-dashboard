@@ -67,8 +67,8 @@ console.log("\n=== 2. 页面契约：分页条 / 接线 / 不再 70vh ===");
   chk("① 页面有分页条三件：lhbPager / lhbPrev / lhbNext / lhbPageInfo",
     ["lhbPager", "lhbPrev", "lhbNext", "lhbPageInfo"].every(id => html.indexOf('id="' + id + '"') >= 0));
   chk("② 脚本 10 行/页，且 renderAll 真的把切片交给表格、把总数交给分页条",
-    /pageSize:\s*10/.test(app) && app.indexOf("LhbDetail.sliceRows(lhb") >= 0 &&
-    app.indexOf("LhbDetail.fillPager(") >= 0 && app.indexOf("lhb.length, S.page, S.pageSize") >= 0);
+    /pageSize:\s*10/.test(app) && /LhbDetail\.sliceRows\(lhb/.test(app) &&
+    /LhbDetail\.fillPager\(/.test(app) && /lhb\.length,\s*S\.page,\s*S\.pageSize/.test(app));
   chk("③ 上一页/下一页接线 + resize 重画（手机↔桌面切换后夹页）",
     app.indexOf('["lhbPrev", -1]') >= 0 && app.indexOf('["lhbNext", 1]') >= 0 &&
     app.indexOf("LhbDetail.onResize(renderAll)") >= 0);

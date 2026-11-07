@@ -41,7 +41,7 @@ function oneWord(r) {
 }
 function binOf(r) {
   const s = r.streak != null ? r.streak : r.lbc;
-  if (s == null || s < 2) return null;
+  if (s == null || s < 1) return null;
   const sb = s >= 5 ? ">=5" : String(s);
   return { streak: s, oneWord: oneWord(r), key: sb + "|" + (oneWord(r) ? "Y" : "N") };
 }

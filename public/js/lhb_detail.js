@@ -19,7 +19,13 @@
   function pct(v, d) { var n = num(v); return n == null ? "—" : (n > 0 ? "+" : "") + n.toFixed(d == null ? 2 : d) + "%"; }
   function cls(v) { var n = num(v); return n == null ? "" : (n > 0 ? "up" : (n < 0 ? "down" : "flat")); }
   /* 三个展示口径（2026-11-07 从 lhb_app.js 搬来，与上面的 nf/yi/pct 同一层）： */
-  function sealRatio(r) { var a = num(r.fund), b = num(r.floatCap); return (a != null && b) ? a / b * 100 : null; }
+  /* ★ 2026-11-07 修：封单额字段名因来源而异（实时=fund / 历史=orderAmount / 旧写法=sealAmount），
+   *   流通市值同理（floatCap / qFloatCap）。与服务端 lhb_analysis.sealRatioOf 保持同一份 fallback。 */
+  function sealRatio(r) {
+    var raw = r.sealAmount != null ? r.sealAmount : (r.fund != null ? r.fund : r.orderAmount);
+    var a = num(raw), b = num(r.floatCap != null ? r.floatCap : r.qFloatCap);
+    return (a != null && b) ? a / b * 100 : null;
+  }
   function toLimit(r) { var p = num(r.price), z = num(r.ztp); return (p && z && z >= p) ? (z - p) / p * 100 : null; }
   function netRatio(r) { var a = num(r.net), b = num(r.dealAmt); return (a != null && b) ? a / b * 100 : null; }
   function tag(kind, text, title) { return "<span class='tag " + kind + "'" + (title ? " title='" + esc(title) + "'" : "") + ">" + esc(text) + "</span>"; }
@@ -30,7 +36,34 @@
     "T字板": "T字板：09:25 竞价即封，盘中被砸开后重新封回。存在可成交窗口，打板族主要目标",
     "换手板": "换手板：盘中充分换手后封板（含尾盘封）。筹码交换充分，分歧转一致"
   };
-  var T_INTENT_DEF = { "主动": "主动开板：≥2项指向出货（开板多·成功率低·高换手·尾盘回封·封单薄）⚠仅供参考", "被动": "被动开板：≥2项指向洗盘（单次开板·成功率高·低换手·早盘回封·封单厚）⚠仅供参考", "中性": "意图不明确：主动/被动特征均不足2项 ⚠仅供参考" };
+  /* ★ T字板开板意图逐维度明细（与 lhb_app.js 的 tiDetail + 服务端 tOpenIntent 同口径）。
+   *   2026-11-07 修：每级 fallback 与服务端对齐（qOpenNum/qTurnover/qLastSeal/sealAmount|orderAmount/qFloatCap），
+   *   否则历史存档行的 tooltip 会显示"缺失"而服务端实际有数据。 */
+  function tiDetailD(row) {
+    if (!row) return "";
+    var parts = [];
+    var open = row.openNum != null ? row.openNum : (row.qOpenNum != null ? row.qOpenNum : (row.breakCnt != null ? row.breakCnt : null));
+    if (open != null) { if (open >= 3) parts.push("🔴 开板" + open + "次"); else if (open === 1) parts.push("🟢 仅开板1次"); else parts.push("⚪ 开板" + open + "次"); }
+    else parts.push("⚪ 开板次数缺失");
+    var sr = row.qSuccessRate != null ? row.qSuccessRate : (row.successRate != null ? row.successRate : null);
+    if (sr != null && isFinite(sr)) { var sp = (sr * 100).toFixed(0); if (sr < 0.5) parts.push("🔴 成功率" + sp + "%"); else if (sr >= 0.8) parts.push("🟢 成功率" + sp + "%"); else parts.push("⚪ 成功率" + sp + "%"); }
+    else parts.push("⚪ 成功率无数据");
+    var to = row.qTurnover != null ? row.qTurnover : (row.turnover != null ? row.turnover : null);
+    if (to != null && isFinite(to)) { if (to > 15) parts.push("🔴 换手" + to.toFixed(1) + "%"); else if (to < 8) parts.push("🟢 换手" + to.toFixed(1) + "%"); else parts.push("⚪ 换手" + to.toFixed(1) + "%"); }
+    else parts.push("⚪ 换手率缺失");
+    var last = row.lastSeal || row.qLastSeal || null;
+    if (last) { var m = String(last).match(/(\d{1,2}):(\d{2})/); var min = m ? parseInt(m[1],10)*60+parseInt(m[2],10) : null; if (min != null) { if (min > 14*60) parts.push("🔴 末封" + last); else if (min <= 11*60) parts.push("🟢 末封" + last); else parts.push("⚪ 末封" + last); } else parts.push("⚪ 末封" + last); }
+    else parts.push("⚪ 末封时间缺失");
+    var fvRaw = row.sealAmount != null ? row.sealAmount : (row.fund != null ? row.fund : row.orderAmount);
+    var fv = fvRaw, fc = row.floatCap != null ? row.floatCap : row.qFloatCap;
+    if (fv != null && fc != null && fc > 0) { var ratio = fv / fc; if (ratio < 0.01) parts.push("🔴 封单/流通" + (ratio*100).toFixed(2) + "%"); else if (ratio >= 0.03) parts.push("🟢 封单/流通" + (ratio*100).toFixed(2) + "%"); else parts.push("⚪ 封单/流通" + (ratio*100).toFixed(2) + "%"); }
+    else parts.push("⚪ 封单/流通比缺失");
+    return parts.join("\n");
+  }
+  function tiTipD(intent, row) {
+    var label = intent === "主动" ? "⚠ 判定：出货倾向" : (intent === "被动" ? "✓ 判定：洗盘倾向" : "⚪ 判定：意图不明");
+    return label + "\n\n" + tiDetailD(row) + "\n\n⚠ 仅供参考，不参与概率计算";
+  }
 
   /* ---------------- 产业链映射（来自 /presets.js，失败则空） ----------------
    * 两页共用（/lhb 与 /limitup 都加载本文件）；`lhb_app` 通过 LhbDetail.CHAIN 读同一份，
@@ -166,7 +199,7 @@
         ["首封", esc(z.firstSeal || "—"), ""],
         ["封单", yi(z.fund) + " 亿", ""],
         ["封板", o.sealType ? tag(o.sealType === "一字板" ? "risk" : (o.sealType === "T字板" ? "multi" : "seal"), o.sealType, SEAL_DEF[o.sealType]) : "—", ""],
-        ["开板意图", z.tOpenIntent && T_INTENT_DEF[z.tOpenIntent] ? tag(z.tOpenIntent==="主动"?"risk":(z.tOpenIntent==="被动"?"seal":"multi"), z.tOpenIntent==="主动"?"⚠主动":(z.tOpenIntent==="被动"?"✓被动":"中性"), T_INTENT_DEF[z.tOpenIntent]) : "—", ""],
+        ["开板意图", z.tOpenIntent ? tag(z.tOpenIntent==="主动"?"risk":(z.tOpenIntent==="被动"?"seal":"multi"), z.tOpenIntent==="主动"?"⚠T字·出货":(z.tOpenIntent==="被动"?"✓T字·洗盘":"T字·不明"), tiTipD(z.tOpenIntent, z)) : "—", ""],
         ["次日概率", p, ""]
       ]) + (o.leader ? "<div class='dnote'>龙头候选：" + esc((o.leader.roles || [o.leader.role]).join("/")) +
         (o.leader.concepts && o.leader.concepts.length ? " · " + esc(o.leader.concepts.join("/")) : "") + "</div>" : "");
@@ -535,5 +568,6 @@
     orderCols: orderCols, applyWidths: applyWidths, wireColLayout: wireColLayout,
     dashDay: dashDay, keyAct: keyAct, wireSortKeys: wireSortKeys,
     sealRatio: sealRatio, toLimit: toLimit, netRatio: netRatio,
+    tiDetail: tiDetailD, tiTip: tiTipD, SEAL_DEF: SEAL_DEF,
     CHAIN: CHAIN, buildChainMap: buildChainMap, chainsOf: chainsOf };
 })();

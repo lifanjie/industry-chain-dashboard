@@ -52,7 +52,7 @@ function evalProb(hist, opts) {
   for (let i = 0; i < days.length - 1; i++) {
     const ev = days[i].events || [], nxt = new Set((days[i + 1].events || []).map(x => x.code));
     ev.forEach(e => {
-      if ((e.streak || 0) < 2) return;
+      if ((e.streak || 0) < 1) return;
       const item = { day: days[i].day, code: e.code, streak: e.streak, oneWord: !!e.oneWord, hit: nxt.has(e.code) ? 1 : 0 };
       (i < cut ? train : hold).push(item);
     });

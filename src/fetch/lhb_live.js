@@ -388,6 +388,8 @@ async function doBuild(opts) {
     let res = (reasonCache.day === day && reasonCache.key === key && Date.now() - reasonCache.at < 10 * 60 * 1000) ? reasonCache.res : null;
     if (!res) { res = await REASON.fetchReasons(day); reasonCache = { day: day, key: key, at: Date.now(), res: res }; }
     const filled = REASON.applyReasons(cur.zt.rows, res);
+    /* ★ 炸板池也补上同花顺原因/封板类型等字段（按 code 匹配，同一份数据） */
+    if (cur.zb && cur.zb.rows) REASON.applyReasons(cur.zb.rows, res);
     reasonMeta = { ok: !!res.ok, count: res.count || 0, withReason: res.withReason || 0,
       matched: filled.hit, total: filled.total, error: res.error || null };
   }

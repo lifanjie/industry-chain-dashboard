@@ -1,7 +1,18 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v164";   /* ★ 2026-11-07（v164）四页界面优化：看板搜索词不再持久化/同步 + 空表成因与一键清除 + 表头键盘排序 + 美股组顺序跟随排序（storage_dashboard.html / render_table.js / dashboard_app.js / us_app.js / lhb_app.js 在 SHELL）⇒ 升版本。
+const CACHE = "dsh-shell-v176";   /* ★ 2026-11-07（v176）涨停板BUG修复：前端tooltip字段fallback与服务端对齐+sealRatio兼容历史存档+lhb_app精简至796行（lhb_app.js/lhb_detail.js 在 SHELL）⇒ 升版本。
+  *   ★ 2026-11-07（v175）次日概率回退到同板数档：精确格n<20时用byStreak回退并标≈（lhb_analysis.js/lhb_app.js 在 SHELL）⇒ 升版本。
+  *   ★ 2026-11-07（v174）1板次日概率：prob_eval.json 新增 1|N(14.0%) / 1|Y(51.4%) 两格，前端 probForRow 放开 lbc>=1（lhb_prob_study.js/lhb_prob_monitor.js/lhb_app.js 在 SHELL）⇒ 升版本。
+  *   ★ 2026-11-07（v173）涨停板大优化：H9a意图差异检验卡+封板类型/开板意图筛选下拉+封单颜色分档+末封/意图排序+炸板池原因/产业链列+lhb_detail同步详细tooltip（limitup.html/lhb_app.js/lhb_detail.js/lhb_analysis.js/lhb_live.js 在 SHELL）⇒ 升版本。
+  *   ★ 2026-11-07（v172）修封板成功率阈值：同花顺返回小数(0.5=50%)而非百分数，旧阈值<50/>=80永远无信号→改为<0.5/>=0.8（lhb_analysis.js + lhb_app.js 在 SHELL）⇒ 升版本。
+  *   ★ 2026-11-07（v171）修 TI_D_BASE 未定义导致页面崩溃（v170 替换时误删声明；lhb_app.js 在 SHELL）⇒ 升版本。   /* ★ 2026-11-07（v170）T字板开板意图 tooltip 改为逐维度明细（🟢被动/🔴主动/⚪中性 + 具体数值 + 历史基准率；lhb_app.js 在 SHELL）⇒ 升版本。
+  *   ★ 2026-11-07（v169）涨停池新增末封时间列（带颜色+tooltip）+ 开板意图独立列（出货/洗盘/不明；lhb_app.js 在 SHELL）⇒ 升版本。
+  *   ★ 2026-11-07（v168）T字板徽章文字自解释：⚠主动→⚠T字·出货、✓被动→✓T字·洗盘、中性→T字·不明（lhb_app.js 在 SHELL）⇒ 升版本。
+  *   ★ 2026-11-07（v167）T字板开板意图纳入概率展示：次日概率列追加意图分档率 + 徽章 tooltip 含历史基准率 + 情绪卡片新增意图分布卡（lhb_app.js / limitup.html 在 SHELL）⇒ 升版本。
+  *   ★ 2026-11-07（v166）涨停板龙头候选 tooltip 里 roles 英译中（market→市场/buyable→可买/concept→题材；lhb_app.js 在 SHELL）⇒ 升版本。
+  *   ★ 2026-11-07（v165）涨停板徽章说明英译中：FTShare→同花顺、LHB→龙虎榜、H4/H8→加"口径"后缀、CI→置信区间、ECE→校准误差、P25/P75→下/上四分位、Brier→校准（lhb_app.js / limitup.html 在 SHELL）⇒ 升版本。
+  *   ★ 2026-11-07（v164）四页界面优化：看板搜索词不再持久化/同步 + 空表成因与一键清除 + 表头键盘排序 + 美股组顺序跟随排序（storage_dashboard.html / render_table.js / dashboard_app.js / us_app.js / lhb_app.js 在 SHELL）⇒ 升版本。
   *   ★ 2026-11-07（v163）营业部席位标签显示别名（章盟主/炒股养家等；公开复盘名单精确命中；lhb_detail.js 在 SHELL）⇒ 升版本。
   *   ★ 2026-11-07（v162）龙虎榜：席位游资/量化标签（公开名单精确命中）+ 桌面列宽拖拽/列顺序重排（lhb_detail.js / lhb_app.js / lhb.css 在 SHELL）⇒ 升版本。
   *   ★ 2026-11-07（v161）登录页深色 `--warn` 与全站统一（#e3b341 → #d29922，`.caps` 用）；auth.css 在 SHELL ⇒ 升版本。
