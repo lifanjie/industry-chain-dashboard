@@ -557,26 +557,45 @@
     var ow = sealType(r) === "一字板" ? "Y" : "N";
     var exact = (S.probTable || []).find(function (x) { return x.key === s + "|" + ow; }) || null;
     var a = analysis();
-    /* ★ 回退链：扩展格(6维,n≥10) → 精细格(4维,n≥20) → 精确格(2维,n≥20) → byStreak
+    /* ★ 第3期：智能分层回退链
+     *   6维(n≥10) → 5维去成交(n≥10) → 5维去市值(n≥10) → 4维(n≥20) → 2维(n≥20) → byStreak
      *   1板优先从最精细开始；2+板先试精确格再降级 */
     var ek = extCellKey(r);
     var fk = fineCellKey(r);
+    /* 生成降维key：去掉最后1维(成交额)或最后2维(市值+成交额) */
+    var ek5v = ek ? ek.split("|").slice(0,5).join("|") + "|" + "any" : null;  /* 去成交额 */
+    var ek5c = ek ? ek.split("|").slice(0,4).join("|") + "|any|" + "any" : null;  /* 去市值+成交额 → 等同4维 */
+    function findExt(key) { if(!key||!a||!a.extCells)return null; var e=a.extCells.find(function(x){return x.key===key;}); return (e&&e.n>=10)?{p:e.rate||e.hit/e.n,n:e.n,hit:e.hit,ci:e.ci,key:key,fallback:"ext"}:null; }
+    function findFine(key) { if(!key||!a||!a.fineCells)return null; var f=a.fineCells.find(function(x){return x.key===key;}); return (f&&f.n>=20)?{p:f.rate||f.hit/f.n,n:f.n,hit:f.hit,ci:f.ci,key:key,fallback:"fine"}:null; }
     if (lk === 1) {
-      /* 1板：扩展格 → 精细格 → 精确格 → byStreak */
-      if (ek && a && a.extCells) { var ec=a.extCells.find(function(x){return x.key===ek;}); if(ec&&ec.n>=10) return {p:ec.rate||ec.hit/ec.n,n:ec.n,hit:ec.hit,ci:ec.ci,key:ek,fallback:"ext"}; }
-      if (fk && a && a.fineCells) { var fc=a.fineCells.find(function(x){return x.key===fk;}); if(fc&&fc.n>=20) return {p:fc.rate||fc.hit/fc.n,n:fc.n,hit:fc.hit,ci:fc.ci,key:fk,fallback:"fine"}; }
+      var r6=findExt(ek); if(r6)return r6;
+      /* 降维：去掉成交额 */
+      if(ek){var p5=ek.split("|");var k5v=p5.slice(0,5).join("|");/* 尝试所有成交额档 */var rv=findExtMatch(a,k5v);if(rv)return rv;}
+      /* 降维：去掉市值+成交额 → 等同4维精细格 */
+      var rf=findFine(fk); if(rf)return rf;
     }
     /* 精确格 n≥20 */
     if (exact && exact.n >= 20) return exact;
-    /* 2+板降级：扩展格 → 精细格 */
+    /* 2+板降级 */
     if (lk !== 1) {
-      if (ek && a && a.extCells) { var ec2=a.extCells.find(function(x){return x.key===ek;}); if(ec2&&ec2.n>=10) return {p:ec2.rate||ec2.hit/ec2.n,n:ec2.n,hit:ec2.hit,ci:ec2.ci,key:ek,fallback:"ext"}; }
-      if (fk && a && a.fineCells) { var fc2=a.fineCells.find(function(x){return x.key===fk;}); if(fc2&&fc2.n>=20) return {p:fc2.rate||fc2.hit/fc2.n,n:fc2.n,hit:fc2.hit,ci:fc2.ci,key:fk,fallback:"fine"}; }
+      var r6b=findExt(ek); if(r6b)return r6b;
+      if(ek){var p5b=ek.split("|");var k5vb=p5b.slice(0,5).join("|");var rvb=findExtMatch(a,k5vb);if(rvb)return rvb;}
+      var rfb=findFine(fk); if(rfb)return rfb;
     }
     /* byStreak 粗档兜底 */
     var bs = (a && a.byStreak || []).find(function (x) { return x.streak === s; });
     if (bs && bs.n >= 20) return { p: bs.rate, n: bs.n, hit: bs.hit, ci: bs.ci, key: s, fallback: "streak" };
     return exact; /* n<20 且无回退，仍返回让 probCell 显示样本不足 */
+  }
+  /* ★ 第3期：在extCells里按5维前缀聚合（去掉成交额维度，合并所有成交额档） */
+  function findExtMatch(a, prefix5) {
+    if (!a || !a.extCells) return null;
+    var nh = 0, nn = 0;
+    a.extCells.forEach(function(c) {
+      if (c.key && c.key.indexOf(prefix5 + "|") === 0 && c.n >= 5) { nn += c.n; nh += c.hit; }
+    });
+    if (nn >= 10) return { p: nh/nn, n: nn, hit: nh, ci: null, key: prefix5 + "|*", fallback: "ext5" };
+    return null;
   }
   /* ★ T字板开板意图的历史基准率（只给T字板 + sufficient 的格） */
   function intentRateFor(r) {
@@ -597,7 +616,7 @@
     /* ★ 精确格 n<20 时尝试精细格/byStreak 回退 */
     if (c.n < 20 && !c.fallback) { var fb = probForRow(x); if (fb && (fb.fallback === "fine" || fb.fallback === "streak") && fb.n >= 20) c = fb; }
     if (c.n < 20) return "<span class='sub'>样本不足</span>";
-    var FB_TIP = { ext: "六维扩展格（首封·开板·封单·市值·成交·板数）", fine: "四维精细格（首封·开板·封单比·板数）", streak: "同板数档汇总" };
+    var FB_TIP = { ext: "六维扩展格（首封·开板·封单·市值·成交·板数）", ext5: "五维降维格（去掉成交额维度，合并所有成交额档）", fine: "四维精细格（首封·开板·封单比·板数）", streak: "同板数档汇总" };
     var fbLabel = c.fallback ? "<span class='sub' title='" + (FB_TIP[c.fallback]||"") + "'>≈</span>" : "";
     var html = fbLabel + "<b class='up'>" + (c.p * 100).toFixed(1) + "%</b><span class='sub r'>n=" + c.n +
       (c.ci ? " · " + (c.ci[0] * 100).toFixed(0) + "~" + (c.ci[1] * 100).toFixed(0) + "%" : "") + "</span>";
@@ -622,7 +641,20 @@
     if (amt != null) { if (amt > 5e8) factors.push("放量"); else if (amt < 1e8) factors.push("缩量"); }
     var bn = x.qOpenNum != null ? x.qOpenNum : (x.openNum != null ? x.openNum : null);
     if (bn != null && bn >= 2) factors.push("多炸板");
-    if (factors.length) html += "<br><span class='sub' title='影响晋级的关键因子'>" + factors.map(function(f){return f;}).join("·") + "</span>";
+    /* ★ 第3期：消息面情绪（展示层辅助，不参与概率计算） */
+    var a2 = analysis();
+    if (a2 && a2.sentCells && a2.sentCells.length) {
+      var sk2 = (lk >= 5 ? ">=5" : String(lk));
+      var SENT_LABEL = { bull: "🟢利好", neutral: "⚪中性", bear: "🔴利空" };
+      for (var si = 0; si < a2.sentCells.length; si++) {
+        var sc = a2.sentCells[si];
+        if (sc.streak === sk2 && sc.sentiment !== "none" && sc.sufficient) {
+          factors.push(SENT_LABEL[sc.sentiment] || sc.sentiment);
+          break;
+        }
+      }
+    }
+    if (factors.length) html += "<br><span class='sub' title='影响晋级的关键因子'>" + factors.join("·") + "</span>";
     return html;
   }
   function renderLeaders() {

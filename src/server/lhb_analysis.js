@@ -650,6 +650,7 @@ function attach(payload, stats) {
     byStreak: (stats.baseRates && stats.baseRates.byStreak) || [],
     fineCells: (stats.baseRates && stats.baseRates.cells) || [],
     extCells: (stats.baseRates && stats.baseRates.extCells) || [],
+    sentCells: (stats.baseRates && stats.baseRates.sentCells) || [],
     yesterday: prom && prom.base != null ? { base: prom.base, promoted: prom.hit, broken: prom.broken,
       fresh: prom.fresh, byLbc: prom.byLbc || [], prev: (payload.stats && payload.stats.prev) || null } : null,
     eval: {

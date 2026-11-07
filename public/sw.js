@@ -1,7 +1,8 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v187";   /* ★ 2026-11-08（v187）第2期:6维扩展格概率(4维+市值+成交额,lhb_history重算stats; lhb_analysis.js/lhb_history.js/lhb_app.js 在 SHELL）⇒ 升版本。
+const CACHE = "dsh-shell-v188";   /* ★ 2026-11-08（v188）第3期:消息面情绪展示+智能降维回退(6维→5维→4维→2维→streak; lhb_history.js/lhb_analysis.js/lhb_app.js 在 SHELL）⇒ 升版本。
+  *   ★ 2026-11-08（v187）第2期:6维扩展格概率(4维+市值+成交额,lhb_history重算stats; lhb_analysis.js/lhb_history.js/lhb_app.js 在 SHELL）⇒ 升版本。
   *   ★ 2026-11-08（v186）多维晋级因子：市值/成交/板块标签+probCell因子摘要（lhb_analysis.js/lhb_app.js 在 SHELL）⇒ 升版本。
   *   ★ 2026-11-08（v185）修fineCellKey ratioBucket单位错误(sealRatio返回%,阈值应为1/3/6非0.01/0.03/0.06；lhb_app.js 在 SHELL）⇒ 升版本。
   *   ★ 2026-11-08（v184）修fineCellKey口径对齐历史stats（openNum/sealRatio优先同花顺字段；lhb_app.js/lhb_detail.js 在 SHELL）⇒ 升版本。
