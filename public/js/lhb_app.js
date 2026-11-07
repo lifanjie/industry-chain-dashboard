@@ -173,6 +173,7 @@
       { k: "turnover", t: "换手", fmt: function (r) { return nf(r.turnover) + "%"; } },
       { k: "amplitude", t: "振幅", fmt: function (r) { return nf(r.amplitude) + "%"; } },
       { k: "firstSeal", t: "首封", fmt: function (r) { return esc(r.firstSeal || "—"); } },
+      { k: "lastSeal", t: "末封", fmt: fmtLastSeal },
       { k: "reason", t: "原因", fmt: function (r) { return r.reason ? reasonHtml(r) : "<span class='sub'>—</span>"; } }
     ],
     lhb: [

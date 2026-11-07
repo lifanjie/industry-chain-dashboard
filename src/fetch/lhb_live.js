@@ -84,7 +84,7 @@ function normZb(x) {
     pct: num(x.zdp), price: num(x.p) == null ? null : num(x.p) / 1000,
     ztp: num(x.ztp) == null ? null : num(x.ztp) / 1000,
     amount: num(x.amount), turnover: num(x.hs), floatCap: num(x.ltsz),
-    firstSeal: hhmm(x.fbt), breakCnt: num(x.zbc) || 0, amplitude: num(x.zf),
+    firstSeal: hhmm(x.fbt), lastSeal: hhmm(x.lbt), breakCnt: num(x.zbc) || 0, amplitude: num(x.zf),
     ind: String(x.hybk || "")
   };
 }
