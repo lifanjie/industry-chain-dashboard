@@ -1478,4 +1478,25 @@ npm run check
 
 **判据命令**：`npm run check`
 
-**还剩**：① 龙虎榜明细(`abnormal_trading_details`)补充历史机构席位；② 资金流向(`stock_capital_flows`)作为辅助维度；③ FTShare 封单数据纳入历史统计 `stats.json`
+---
+
+### 二百二十一、FTShare 龙虎榜明细 + 资金流向 + 封单交叉分析（2026-11-07）
+
+**新增模块**：`src/fetch/ftshare_enrich.js` — FTShare 免费版数据增强封装
+
+**接入内容**：
+1. **龙虎榜明细** (`abnormal_trading_details`)：78 条记录，含 `top_buyers`/`top_sellers`（买卖席位 + 净额）
+   - `/api/lhb` 注入 `ftLhbReason` / `ftTopBuyers` / `ftTopSellers`
+   - 前端 `ztBadges` 追加 🏛FT榜 徽章
+2. **资金流向** (`stock_capital_flows`)：主力净流入/超大单/大单/中单/小单
+   - 模块已封装 `fetchCapitalFlow` / `fetchCapitalFlowsBatch`，待按需接入
+3. **封单 × intent 交叉分析** (`intentSealCross`)：
+   - `stats.json` 新增 `intentSealCross`：被动+强封单 vs 主动+弱封单的次日涨停率对比
+   - 阈值：封单 ≥5千万为"强封单"
+   - 当前仅 1 天缓存数据，需积累后才有统计意义
+
+**改动文件**：`ftshare_enrich.js`(新) / `lhb_api.js` / `lhb_history.js` / `lhb_app.js` / `test_boot_timers.js` / `pack_deploy.js`
+
+**实测**：`npm run check` 退出码 0
+
+**判据命令**：`npm run check`
