@@ -2610,7 +2610,7 @@ section("8m. 审计发现的缺陷回归（数据新鲜度/时区/排序/一致�
     /function revokeSession\(sid\)/.test(DASH_SRC) && /"\/api\/auth\/sessions"/.test(DASH_SRC) &&
     /data-act="revokeOthers"/.test(DASH_SRC) && /data-act="revokeSession"/.test(DASH_SRC));
 }
-
+require("./_ui_polish_checks.js")({ chk: chk, grab: grab, html: html, htmlMarkup: htmlMarkup, DASH_SRC: DASH_SRC, fs: fs, path: path, DIR: DIR });
 /* ★ 2026-10-02：8m 里那段**数据新鲜度外审（四十二/四十四轮的裸 require 守卫）**按本仓纪律
  * （热点文件只许拆分、不许加长）整块搬到了 `test/test_freshness_guard.js`，并在那里补上了
  * 「包装函数形态 `require(P("x.js"))`」这一条 —— `alerts_server` 的真漏审正是从那个缝里过去的。

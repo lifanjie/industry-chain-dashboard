@@ -1590,7 +1590,10 @@ function loadUIM() {
   } catch (e) { }
 }
 function saveUIM() {
-  try { LS.setItem(uiKeyM(), JSON.stringify({ sort: state.sort, search: state.search, filter: state.filter })); } catch (e) { }
+  /* 与桌面端同一口径（2026-11-07）：这个键**只存 sort/filter**，搜索词不持久化。
+   * 两端共用 `dsh_ui_<preset>`，任一端把 search 写进来都会让另一端（或同步后的新设备）
+   * 一进来就被一个旧关键词筛成空表 —— 桌面端的根因就是深链留下的代码被写进了这里。 */
+  try { LS.setItem(uiKeyM(), JSON.stringify({ sort: state.sort, filter: state.filter })); } catch (e) { }
 }
 function setPreset(p) {
   if (p === state.preset) return;

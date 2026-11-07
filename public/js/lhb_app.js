@@ -32,11 +32,6 @@
   function yi(v) { var n = num(v); if (n == null) return "—"; var s = (n / 1e8).toFixed(2); return s === "-0.00" ? "0.00" : s; }
   function pct(v, d) { var n = num(v); return n == null ? "—" : (n > 0 ? "+" : "") + n.toFixed(d == null ? 2 : d) + "%"; }
   function cls(v) { var n = num(v); return n == null ? "" : (n > 0 ? "up" : (n < 0 ? "down" : "flat")); }
-  function sealRatio(r) { var a = num(r.fund), b = num(r.floatCap); return (a != null && b) ? a / b * 100 : null; }
-  /* 炸板池：现价离涨停价还差几个点（越小越接近回封）。涨停价本身放进 title，不占一列。 */
-  function toLimit(r) { var p = num(r.price), z = num(r.ztp); return (p && z && z >= p) ? (z - p) / p * 100 : null; }
-  /* 龙虎榜：净买额 ÷ 榜内成交额 —— 衡量"净买力度"，比单看金额更能跨股票比较 */
-  function netRatio(r) { var a = num(r.net), b = num(r.dealAmt); return (a != null && b) ? a / b * 100 : null; }
   function nz(v) { return v == null ? "—" : v; }
   function tag(kind, text, title) {
     return "<span class='tag " + kind + "'" + (title ? " title='" + esc(title) + "'" : "") + ">" + esc(text) + "</span>";
@@ -62,8 +57,8 @@
     return first ? "换手板" : null;
   }
   function whyOf(code) { return S.leadWhy[code] || null; }
-  function timeNow() { var d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") + ":" + String(d.getSeconds()).padStart(2, "0"); }
-  function dashDay(s) { var t = String(s || "").replace(/\D/g, ""); return t.length >= 8 ? t.slice(0, 4) + "-" + t.slice(4, 6) + "-" + t.slice(6, 8) : (s || "—"); }
+  /* `dashDay` 的唯一实现在 lhb_detail.js（本页两处调用都走它，别再各写一份）。 */
+  function dashDay(s) { return window.LhbDetail ? window.LhbDetail.dashDay(s) : String(s || "—"); }
 
   /* ---------------- 产业链映射：由 lhb_detail.js 建一份，本页只读 ----------------
    * （两页共用同一个 map；本文件不再自己扫 PRESETS，避免 /lhb 与 /limitup 各算一份） */
@@ -133,7 +128,7 @@
       { k: "pct", t: "涨幅", fmt: function (r) { return "<span class='" + cls(r.pct) + "'>" + pct(r.pct) + "</span>"; } },
       { k: "price", t: "现价", fmt: function (r) { return nf(r.price); } },
       { k: "fund", t: "封单(亿)", fmt: function (r) { return "<span class='up'>" + yi(r.fund) + "</span>"; } },
-      { k: "seal", t: "封单/流通", fmt: function (r) { var v = sealRatio(r); return v == null ? "—" : nf(v, 2) + "%"; } },
+      { k: "seal", t: "封单/流通", fmt: function (r) { var v = LhbDetail.sealRatio(r); return v == null ? "—" : nf(v, 2) + "%"; } },
       { k: "prob", t: "次日概率", fmt: function (r) { return probCell(r); } },
       { k: "amount", t: "成交(亿)", fmt: function (r) { return yi(r.amount); } },
       { k: "turnover", t: "换手", fmt: function (r) { return nf(r.turnover) + "%"; } },
@@ -148,7 +143,7 @@
       { k: "pct", t: "涨幅", fmt: function (r) { return "<span class='" + cls(r.pct) + "'>" + pct(r.pct) + "</span>"; } },
       { k: "price", t: "现价", fmt: function (r) { return nf(r.price); } },
       { k: "toLimit", t: "距涨停", fmt: function (r) {
-        var v = toLimit(r);
+        var v = LhbDetail.toLimit(r);
         return v == null ? "—" : "<span class='sub' title='" + esc("涨停价 " + nf(r.ztp) + "（现价 " + nf(r.price) + "）") + "'>" + v.toFixed(2) + "%</span>";
       } },
       { k: "breakCnt", t: "炸板次数", fmt: function (r) { return "<b class='down'>" + (r.breakCnt || 0) + "</b>"; } },
@@ -161,7 +156,7 @@
       { k: "code", t: "代码", fmt: function (r) { return "<span class='code'>" + esc(r.code) + "</span>"; } },
       { k: "name", t: "名称", fmt: function (r) { return lhbNameCell(r); } },
       { k: "net", t: "净买(亿)", fmt: function (r) {
-        var v = netRatio(r);
+        var v = LhbDetail.netRatio(r);
         return "<b class='" + cls(r.net) + "'>" + yi(r.net) + "</b>" +
           (v == null ? "" : "<span class='sub r' title='净买额 ÷ 榜内成交额'>" + (v > 0 ? "+" : "") + v.toFixed(1) + "%</span>");
       } },
@@ -192,8 +187,8 @@
 
   function sortVal(r, k) {
     if (k === "chain") return chainsOf(r.code).join(",");
-    if (k === "seal") return sealRatio(r);
-    if (k === "toLimit") return toLimit(r);
+    if (k === "seal") return LhbDetail.sealRatio(r);
+    if (k === "toLimit") return LhbDetail.toLimit(r);
     if (k === "reasons") return (r.reasons || []).join("；");
     var v = r[k];
     if (typeof v === "boolean") return v ? 1 : 0;
@@ -226,8 +221,10 @@
     if (!tbl) return;
     var cols = kind === "lhb" && window.LhbDetail ? window.LhbDetail.orderCols(COLS[kind], S.colOrder) : COLS[kind], st = S.sort[kind];
     var th = "<tr>" + cols.map(function (c) {
-      var ar = c.k === st.k ? (st.d < 0 ? "▼" : "▲") : "";
-      return "<th class='c-" + c.k + "' data-k='" + c.k + "' title='点击按 " + esc(c.t) + " 排序'>" + esc(c.t) + "<span class='ar'>" + ar + "</span></th>";
+      var on = c.k === st.k;
+      var ar = on ? (st.d < 0 ? "▼" : "▲") : "";
+      var as = on ? (st.d < 0 ? "descending" : "ascending") : "none";
+      return "<th class='c-" + c.k + "' data-k='" + c.k + "' tabindex='0' aria-sort='" + as + "' title='点击或按 Enter 按 " + esc(c.t) + " 排序'>" + esc(c.t) + "<span class='ar'>" + ar + "</span></th>";
     }).join("") + "</tr>";
     var tb = rows.length ? rows.map(function (r) {
       /* 龙虎榜行可点开详情：`data-code` 给事件绑定用，键盘 Enter/Space 同效（见 bindLhbRows） */
@@ -243,6 +240,7 @@
         S.page = 1; renderAll();
       });
     });
+    if (window.LhbDetail) window.LhbDetail.wireSortKeys(tbl);
     if (kind === "lhb" && window.LhbDetail) {
       window.LhbDetail.applyColVis(tbl, cols, S.hideCols);
       window.LhbDetail.wireColLayout(tbl, cols, S.colOrder, S.colW, function (rerender) {
@@ -305,17 +303,20 @@
       var shown = g.slice(0, 20);
       groups.push("<div class='rung'><div class='h h" + (h >= 4 ? 4 : h) + "'>" + h + " 板<br><span class='sub'>" + g.length + " 只</span></div><div class='names'>" +
         shown.map(function (r) {
-          return "<span class='stk" + (r.promoted ? " prom" : "") + "' data-code='" + esc(r.code) + "' title='" + esc(r.ind || "") + " · 封单 " + yi(r.fund) + " 亿 · 首封 " + esc(r.firstSeal || "—") + (r.promoted ? " · 晋级" : "") + "'>" +
+          return "<span class='stk" + (r.promoted ? " prom" : "") + "' data-code='" + esc(r.code) + "' tabindex='0' role='button' title='" + esc(r.ind || "") + " · 封单 " + yi(r.fund) + " 亿 · 首封 " + esc(r.firstSeal || "—") + (r.promoted ? " · 晋级" : "") + "（点击或按 Enter 在涨停池定位）" + "'>" +
             "<b>" + esc(r.name) + "</b><span class='c'>" + esc(r.code) + "</span><span class='f'>" + yi(r.fund) + "亿</span></span>";
         }).join("") + (g.length > shown.length ? "<span class='stk more' title='其余 " + (g.length - shown.length) + " 只见下方涨停池'>+" + (g.length - shown.length) + " 只…</span>" : "") + "</div></div>");
     }
     box.innerHTML = groups.join("");
     $("ladderNote").textContent = "最高 " + max + " 板 · 共 " + rows.length + " 只（点名称可在下表定位）";
     Array.prototype.forEach.call(box.querySelectorAll(".stk"), function (el) {
-      el.addEventListener("click", function () {
+      var go = function () {
         var c = el.getAttribute("data-code");
         S.q = c; $("q").value = c; renderAll();
-      });
+      };
+      el.addEventListener("click", go);
+      /* 梯队名称可点 ⇒ 键盘同效（role=button 在生成时已给），与龙虎榜行/龙头表同一口径。 */
+      if (window.LhbDetail) window.LhbDetail.keyAct(el, go);
     });
   }
   function renderProm() {
@@ -501,7 +502,7 @@
         var cs = x.concepts && x.concepts.length ? x.concepts : (x.concept ? [x.concept] : []);
         var concept = cs.length ? esc(cs[0]) + (cs.length > 1 ? "<span class='sub r'>+" + (cs.length - 1) + "</span>" : "") : "<span class='sub'>—</span>";
         var st = sealType(x);
-        return "<tr data-code='" + esc(x.code) + "' style='cursor:pointer'>" +
+        return "<tr data-code='" + esc(x.code) + "' tabindex='0' title='点击或按 Enter 在涨停池定位' style='cursor:pointer'>" +
           "<td><span class='code'>" + esc(x.code) + "</span></td>" +
           "<td><b>" + esc(x.name) + "</b> " + tag("lead", roles) + "</td>" +
           "<td title='" + esc(cs.join(" / ")) + "'>" + concept + "</td>" +
@@ -517,10 +518,13 @@
       }).join("");
     }
     Array.prototype.forEach.call(tbl.querySelectorAll("tbody tr[data-code]"), function (tr) {
-      tr.addEventListener("click", function () {
+      var go = function () {
         S.q = tr.getAttribute("data-code"); $("q").value = S.q; renderAll();
         var zt = $("ztTbl"); if (zt && zt.scrollIntoView) zt.scrollIntoView({ behavior: "smooth", block: "center" });
-      });
+      };
+      tr.addEventListener("click", go);
+      /* 这一页其它可点元素（龙虎榜行、美股行）都支持 Enter/Space，龙头候选此前只认鼠标 —— 补齐同一口径。 */
+      if (window.LhbDetail) window.LhbDetail.keyAct(tr, go);
     });
     var tv = a.eval && a.eval.theme;
     var ml = a.eval && a.eval.marketLeader;
@@ -708,7 +712,7 @@
         S.loading = false;
         if (rb) { rb.disabled = false; rb.textContent = "↻ 刷新"; }
         var ao = $("asOf");
-        if (ao) ao.textContent = "更新 " + timeNow() + (j && j.cached ? "（缓存）" : "") + " · 60 秒自动刷新";
+        if (ao) ao.textContent = "更新 " + new Date().toLocaleTimeString("zh-CN", { hour12: false }) + (j && j.cached ? "（缓存）" : "") + " · 60 秒自动刷新";
         renderKpis(); renderAll();
       })
       .catch(function (e) {
@@ -787,12 +791,8 @@
     setInterval(function () { if (!document.hidden) load(false); }, 60000);
     document.addEventListener("visibilitychange", function () { if (!document.hidden) load(false); });
   }
-  function applyTheme(t) {
-    if (t === "light") document.documentElement.setAttribute("data-theme", "light");
-    else document.documentElement.removeAttribute("data-theme");
-    var bt = $("btnTheme");
-    if (bt) bt.textContent = t === "light" ? "🌙" : "☀️";
-  }
+  /* 主题落地走 theme_core 的 `Theme.apply`（唯一实现；此前本页自己又拼了一遍 data-theme）。 */
+  function applyTheme(t) { Theme.apply(t); var bt = $("btnTheme"); if (bt) bt.textContent = t === "light" ? "🌙" : "☀️"; }
 
   bind();
   load(false);

@@ -142,6 +142,7 @@ function buildRows() {
   return SortReg.sortRows(rows, k, { platform: "desk", segOrder: curPreset().segOrder });
 }
 
+
 function sparkSvg(r) {
   const sp = r.spark;
   if (!sp || !Array.isArray(sp.closes) || sp.closes.length < 2) return '<span class="flat" style="font-size:calc(11px * var(--fs));">—</span>';
@@ -278,18 +279,19 @@ function cellHtml(r, k) {
 }
 /* 动态表头（列自定义用） */
 function renderHead() {
+  /* tabindex=0：表头是可排序控件，键盘用户必须能聚焦到它（Enter/Space 的接线在 dashboard_app.js 的 tbl keydown）。 */
   const ths = BASE_COLS.filter(c => state.cols[c.k]).map(c =>
-    `<th data-k="${c.k}" class="${c.trend ? "trendcol" : ""}"${c.tip ? ` title="${esc(c.tip)}"` : ""}>${c.l}</th>`).join("");
-  const fin = `<th class="fin" data-k="r25" title="2025 年报营业收入（亿元）">2025营收(亿)</th>` +
-    `<th class="fin" data-k="n25" title="2025 年报归母净利（亿元）">2025净利(亿)</th>` +
-    `<th class="fin" data-k="nq1" title="2026Q1 归母净利（亿元）">26Q1净利(亿)</th>` +
-    `<th class="fin" data-k="yq1" title="2026Q1 归母净利同比（%）">26Q1同比</th>` +
-    `<th class="fin" data-k="h1" title="2026H1 归母净利（亿元，中报披露值）">26H1净利(亿)</th>` +
-    `<th class="fin" data-k="h1yoy" title="2026H1 归母净利同比（%）">26H1同比</th>` +
-    `<th class="fin" data-k="q2" title="26Q2 单季净利 = 2026H1 − 26Q1">26Q2净利(亿)</th>` +
-    `<th class="fin" data-k="gm" title="2026H1 销售毛利率（%）">毛利率</th>` +
-    `<th class="fin" data-k="roe" title="加权 ROE（%）：2025 年报 / 2026H1">ROE</th>` +
-    `<th class="fin" data-k="quality" title="质量评级：A 优 / B 良好 / C 关注 / D 风险（考量亏损、中报同比、ROE、备注风险信号）">质量</th>`;
+    `<th data-k="${c.k}" tabindex="0" class="${c.trend ? "trendcol" : ""}"${c.tip ? ` title="${esc(c.tip)}"` : ""}>${c.l}</th>`).join("");
+  const fin = `<th class="fin" tabindex="0" data-k="r25" title="2025 年报营业收入（亿元）">2025营收(亿)</th>` +
+    `<th class="fin" tabindex="0" data-k="n25" title="2025 年报归母净利（亿元）">2025净利(亿)</th>` +
+    `<th class="fin" tabindex="0" data-k="nq1" title="2026Q1 归母净利（亿元）">26Q1净利(亿)</th>` +
+    `<th class="fin" tabindex="0" data-k="yq1" title="2026Q1 归母净利同比（%）">26Q1同比</th>` +
+    `<th class="fin" tabindex="0" data-k="h1" title="2026H1 归母净利（亿元，中报披露值）">26H1净利(亿)</th>` +
+    `<th class="fin" tabindex="0" data-k="h1yoy" title="2026H1 归母净利同比（%）">26H1同比</th>` +
+    `<th class="fin" tabindex="0" data-k="q2" title="26Q2 单季净利 = 2026H1 − 26Q1">26Q2净利(亿)</th>` +
+    `<th class="fin" tabindex="0" data-k="gm" title="2026H1 销售毛利率（%）">毛利率</th>` +
+    `<th class="fin" tabindex="0" data-k="roe" title="加权 ROE（%）：2025 年报 / 2026H1">ROE</th>` +
+    `<th class="fin" tabindex="0" data-k="quality" title="质量评级：A 优 / B 良好 / C 关注 / D 风险（考量亏损、中报同比、ROE、备注风险信号）">质量</th>`;
   document.getElementById("tbl").querySelector("thead tr").innerHTML = ths + fin;
 }
 function visibleCols() { return BASE_COLS.filter(c => state.cols[c.k]); }
@@ -377,18 +379,6 @@ function renderMkt() {   /* 徽章落 DOM：健康面拿到服务端开市态后
   const mk = mktStatus(), md = document.getElementById("mktDot"), mt = document.getElementById("mktTxt");
   if (md) md.className = "dot " + mk.cls;
   if (mt) mt.textContent = "A股 " + mk.txt;
-}
-/* 数据新鲜度分色：fresh项=绿，stale项=橙 */
-function freshLineHtml() {
-  const t = ts => ts ? new Date(ts).toLocaleTimeString("zh-CN", { hour12: false }) : "—";
-  const mk = (label, ts, maxAge) => {
-    const ok = ts > 0 && Date.now() - ts < maxAge;
-    return `<span class="${ok ? "ok" : "stale"}" title="${ok ? "较新" : "超过 " + Math.round(maxAge / 60000) + " 分钟未更新"}">${label} ${t(ts)}</span>`;
-  };
-  // 趋势列来源：本地日线缓存（秒开、零请求）或实时 API
-  const barsDate = (typeof BARS_META !== "undefined" && BARS_META && BARS_META.last) ? BARS_META.last : "";
-  const sparkLabel = state.sparkSrc === "bars" ? "日线缓存" + (barsDate ? " " + barsDate.slice(5) : "") : "趋势";
-  return mk("行情", state.lastOk, 90000) + " · " + mk(sparkLabel, state.lastSparkTs, 15 * 60000) + " · " + mk("汇率", state.lastFxTs, 15 * 60000);
 }
 
 
@@ -703,12 +693,14 @@ function renderTableFull(tb, rows, vcols, span) {
     byCode[r.st.code] = cells;
     order.push(r.st.seg + "|" + r.st.code);
   });
-  /* 空表要说清**为什么**空：信号条件生效时给三种原因的区分与下一步动作（`sigEmptyHint`），
-   * 没有信号条件时才退回原本文案。⚠ 这一行**不能**带 `data-act`：整行不是可点的股票行。 */
+  /* 空表要说清**为什么**空：信号条件生效时给三种原因的区分与下一步动作（`sigEmptyHint`）；
+   * 没有信号条件时也不能只说「无匹配标的」—— 搜索词 / 段筛选 / 自选为空三种成因的下一步完全不同，
+   * 而旧文案一律建议"去自选编辑里添加"，在搜索筛空时是**指错方向**（2026-11-07 实测：深链留下的
+   * 搜索词把整条链筛成 0 行，页面却让人去加自选）。 */
   if (!rows.length) {
-    const hint = (typeof sigEmptyHint === "function") ? sigEmptyHint() : "";
+    const hint = (typeof sigEmptyHint === "function" ? sigEmptyHint() : "") || emptyReasonHtml();
     html = `<tr class="stock"><td colspan="${span}" style="text-align:center;color:var(--sub);padding:24px;line-height:1.9;">` +
-      (hint || "无匹配标的（可在“✎ 自选编辑”中添加）") + "</td></tr>";
+      hint + "</td></tr>";
   }
   tb.innerHTML = html;
   rowSig.byCode = byCode;
@@ -781,6 +773,7 @@ function render() {
   renderSigBar();    // 今日信号（全库）：按钮计数 + 信号筛选项
 
   const rows = buildRows();
+  renderMatchNote(rows);
   const tb = document.getElementById("tbody");
   const vcols = visibleCols();
   const span = vcols.length + (state.showFin ? 10 : 0);
@@ -876,20 +869,6 @@ function render() {
   if (snEl) snEl.textContent = (typeof SortReg !== "undefined") ? ("排序：" + SortReg.labelOf(sortKey)) : "";
 }
 
-/* ========== 资金流口径提示 ==========
- * 降级路径下这一列会混入**非东财**口径，同一列不可跨股票比较（以前完全不区分，见 资金流口径核查.md §二）。
- * ★ 2026-10-08 从「只认新浪」扩成**三态**：新浪（`netamount`，|主力占比| 8.34 vs 5.23）与付费 A股数据
- *   API（`main_net`，与东财差约 2%，只补新浪没回来的）**可比性不同**，不能合成一句。n 优先数 map，其次用元数据。 */
-function flowMixNote() {
-  const cnt = { sina: 0, ashareapi: 0 };
-  try { Object.keys(state.map || {}).forEach(k => { const s = (state.map[k] || {}).flowSrc; if (s === "sina" || s === "ashareapi") cnt[s]++; }); } catch (e) { }
-  /* 兜底走快照元数据；⚠ 它**历史上只有 sina 那一档**（付费源 2026-10-08 才接）⇒ 拿不到就当 0，绝不猜。 */
-  const fs0 = state.flowSources || {};
-  if (!cnt.sina && !cnt.ashareapi) { cnt.sina = fs0.sina || 0; cnt.ashareapi = fs0.ashareapi || 0; }
-  const n = cnt.sina + cnt.ashareapi;             /* `fm.n` 仍 = 非东财总数（兼容既有消费方） */
-  return { n: n, sina: cnt.sina, ashareapi: cnt.ashareapi, note: n
-    ? "（其中 " + n + " 只为**非东财**口径，与东财不可比：新浪 8.34% vs 5.23%；付费 API 差约 2%）" : "" };
-}
 
 /* ★ 2026-10-09：段筛选的合法性判据在 `ui_core.js` 的 `filterOK`（两个前端脚本共享同一顶层作用域） */
 function renderChips() {
@@ -1032,9 +1011,17 @@ function exportCSV() {
   URL.revokeObjectURL(a.href);
 }
 
-/* ========== 排序/搜索/筛选 按预设记忆 ========== */
+/* ========== 排序/搜索/筛选 按预设记忆 ==========
+ * ⚠ 2026-11-07：**搜索词不再持久化**（`dsh_ui_<链>` 只存 sort/filter，也不进 `/api/sync`）。
+ *   实测证据：`/us` 的「影响 A 股」深链是 `?q=<代码>`，`us_link.js` 把代码填进搜索框并派发 input，
+ *   旧实现 `saveUI()` 立刻把**这个代码**写进 localStorage 并推给服务端；于是**下一个设备/下一次打开**
+ *   （或任何从服务端恢复配置的新浏览器）看板一进来就只剩 0–1 行 —— 用户看到的是"整条链没有数据"。
+ *   实测 2026-11-07：服务端 memo 里就留着 `ui.search="688521"`，探针读到 `visibleStocks()=89`
+ *   而 `buildRows()=0`。
+ *   搜索是**瞬时的定位动作**（深链/榜单跳转），不是布局偏好：排序与段筛选仍然记住，搜索只在本次会话有效。
+ *   `/api/sync` 的文档口径本来就只写「排序/筛选」，不含搜索 —— 这次是让实现回到文档（不是改口径）。 */
 function saveUI() {
-  try { LS.setItem("dsh_ui_" + state.preset, JSON.stringify({ sort: state.sort, search: state.search, filter: state.filter })); } catch(e){}
+  try { LS.setItem("dsh_ui_" + state.preset, JSON.stringify({ sort: state.sort, filter: state.filter })); } catch(e){}
   syncPush("ui");
 }
 function applyUI() {
@@ -1042,11 +1029,10 @@ function applyUI() {
     const v = JSON.parse(LS.getItem("dsh_ui_" + state.preset) || "null");
     if (v) {
       state.sort = v.sort || "seg";
-      state.search = v.search || "";
+      /* 旧版本存过 `search`：**一律忽略**（兼容旧数据即止，不再恢复）。输入框保持页面默认的空值；
+       * 深链（`?q=`）由 `us_link.js` 在 load 之后写入，晚于本函数，所以不会被这里清掉。 */
       /* ★ 2026-10-09：段筛选按链持久化却不校验合法性 ⇒ `storage` 链带 `ai` 链的段 ⇒ 表**整片空白** */
       state.filter = filterOK(v.filter, ["全部"].concat(curPreset().segOrder.filter(s => visibleStocks().some(x => x.seg === s))));
-      const si = document.getElementById("search");
-      if (si) si.value = state.search;
       const ss = document.getElementById("sortSel");
       /* ★ P0④（2026-09-26）：恢复的排序值可能已不在下拉里（改过注册表 / 旧 localStorage 存了
        *   单方向键的 A 变体）—— `ss.value = x` 失败时 select 会变空，而 state 仍是 x。
@@ -1061,6 +1047,11 @@ function setPreset(p) {
   if (p === state.preset) return;
   state.preset = p;
   try { LS.setItem("dsh_preset", p); } catch(e){}
+  /* 切链时清掉上一次的搜索定位：搜索只在同一条链的查看过程中有效，
+   * 否则旧关键词会直接把新链筛成空表（旧实现靠"每链各记一个搜索词"掩盖了这个问题）。 */
+  state.search = "";
+  const si = document.getElementById("search");
+  if (si) si.value = "";
   watch = loadWatch();
   applyUI();
   render(); loadSparks(); refresh(); loadPositions();

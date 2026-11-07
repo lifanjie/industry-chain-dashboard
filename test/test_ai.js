@@ -391,8 +391,11 @@ section("8c. 资金流口径（逐行标记 / 分布 / 展示加注）");
   const rowSrc = fs.readFileSync(path.join(DIR, "src", "shared", "ulist_row.js"), "utf8");
   chk("★ makeDiffEntry 默认 sina、可覆盖成 ashareapi；server.js 已改为薄调用", /flowSrc:\s*f62 != null \? \(src \|\| "sina"\) : null/.test(rowSrc) && /ULIST_FALLBACK\.serve\(res,\s*secids/.test(svSrc));
   chk("/api/health 的 snapshot 透出 flowSources", /flowSources:\s*j\.flowSources/.test(svSrc));
-  /* 展示层：口径提示函数 + 逐行标记 + 徽章三态 */
-  const rt = fs.readFileSync(PUB("render_table.js"), "utf8");
+  /* 展示层：口径提示函数 + 逐行标记 + 徽章三态。
+   * ★ 2026-11-07：改成**桌面合并源**（页面 + 它加载的脚本）—— `flowMixNote` 因 render_table.js 的
+   *   文件长度棘轮搬到了 dashboard_app.js；只读 render_table 会把"函数在、只是换了文件"误判成缺失
+   *   （判据没变松：仍然要求它出现在桌面端，且原来那几条逐行/徽章断言照旧只认 render_table 的实现）。 */
+  const rt = require("./_frontend_source.js").DESKTOP_SRC();
   chk("★ 桌面端有 flowMixNote（口径混合提示）", /function flowMixNote\(/.test(rt) && /新浪/.test(rt));
   chk("★ 逐行标记：主力净流入单元格带口径 tooltip 与新浪角标", /flowTip/.test(rt) && /新浪口径，与东财不可比/.test(rt));
   chk("★ 徽章覆盖 eastmoney+tencent（此前只写两支 → 混合源时文案不变/过期）",

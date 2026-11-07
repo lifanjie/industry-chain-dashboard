@@ -794,6 +794,5 @@ chk("⑳ 产业链看板已移除隔夜美股模块（条/主题/预警/弹窗/�
   mainHtml.indexOf('data-page="dashboard"') >= 0 && navJs.indexOf('href: "/us"') >= 0);
 chk("㉑ 工具栏不再重复放龙虎榜按钮（顶部切换器已有 /lhb 入口）",
   mainHtml.indexOf('id="lhbBtn"') < 0 && navJs.indexOf('href: "/lhb"') >= 0);
-
 console.log("\n" + (fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 通过 " + pass + " 项（全部通过）"));
 process.exit(fail ? 1 : 0);

@@ -18,6 +18,10 @@
   function yi(v) { var n = num(v); if (n == null) return "—"; var s = (n / 1e8).toFixed(2); return s === "-0.00" ? "0.00" : s; }
   function pct(v, d) { var n = num(v); return n == null ? "—" : (n > 0 ? "+" : "") + n.toFixed(d == null ? 2 : d) + "%"; }
   function cls(v) { var n = num(v); return n == null ? "" : (n > 0 ? "up" : (n < 0 ? "down" : "flat")); }
+  /* 三个展示口径（2026-11-07 从 lhb_app.js 搬来，与上面的 nf/yi/pct 同一层）： */
+  function sealRatio(r) { var a = num(r.fund), b = num(r.floatCap); return (a != null && b) ? a / b * 100 : null; }
+  function toLimit(r) { var p = num(r.price), z = num(r.ztp); return (p && z && z >= p) ? (z - p) / p * 100 : null; }
+  function netRatio(r) { var a = num(r.net), b = num(r.dealAmt); return (a != null && b) ? a / b * 100 : null; }
   function tag(kind, text, title) { return "<span class='tag " + kind + "'" + (title ? " title='" + esc(title) + "'" : "") + ">" + esc(text) + "</span>"; }
   function dashDay(s) { var t = String(s || "").replace(/\D/g, ""); return t.length >= 8 ? t.slice(0, 4) + "-" + t.slice(4, 6) + "-" + t.slice(6, 8) : (s || "—"); }
   var BOARD = { main: "主板", gem: "创业板", star: "科创板", bj: "北交所" };
@@ -195,6 +199,23 @@
       }
       tr.addEventListener("click", go);
       tr.addEventListener("keydown", go);
+    });
+  }
+
+  /* 可点元素的**键盘等价**（2026-11-07）：Enter/Space 与 click 同一次动作。
+   * 为什么放这里：lhb / limitup 两页共用 `<th>` 排序与"点名称定位"，两个页面各写一份必然漂移
+   * （本仓在 sort_registry / pw_policy 上已经吃过一次亏）。 */
+  function keyAct(el, fn) {
+    if (!el || typeof fn !== "function") return;
+    el.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fn(); }
+    });
+  }
+  /** 表头排序键：渲染完 `<th tabindex=0>` 之后调用一次；Space 要挡掉页面滚动。 */
+  function wireSortKeys(tbl) {
+    if (!tbl) return;
+    Array.prototype.forEach.call(tbl.querySelectorAll("thead th[data-k]"), function (el) {
+      keyAct(el, function () { el.click(); });
     });
   }
 
@@ -510,5 +531,7 @@
     normCols: normCols, loadCols: loadCols, saveCols: saveCols, applyColVis: applyColVis, wireCols: wireCols,
     normOrder: normOrder, normWidths: normWidths, loadLayout: loadLayout, saveLayout: saveLayout,
     orderCols: orderCols, applyWidths: applyWidths, wireColLayout: wireColLayout,
+    dashDay: dashDay, keyAct: keyAct, wireSortKeys: wireSortKeys,
+    sealRatio: sealRatio, toLimit: toLimit, netRatio: netRatio,
     CHAIN: CHAIN, buildChainMap: buildChainMap, chainsOf: chainsOf };
 })();

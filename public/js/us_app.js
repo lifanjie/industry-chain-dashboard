@@ -136,11 +136,15 @@
     return "<div class='row' data-code='" + esc(x.c) + "' role='button' tabindex='0'><span class='n' title='" + esc(x.l + " " + x.c) + "'>" + esc(x.l) + (x.tag ? "<span class='tg'>" + esc(x.tag) + "</span>" : "") + "</span>" +
       "<span class='num " + cls(x.pct) + "' title='涨跌幅（美股 T-1 收盘）'>" + pct(x.pct) + "</span><span class='num px' title='最新价'>" + price(x.price) + "</span><span class='num sub' title='市值权重：在所在列表（或分段）内的占比'>" + w + "</span></div>";
   }
-  function groupHtml(g) {
-    var items = sortItems((g.items || []).filter(passFilter));
+  function groupHtml(g, filtered) {
+    var all = g.items || [];
+    var items = sortItems(all.filter(passFilter));
     if (!items.length) return "";
     var mcapSum = items.reduce(function (s, x) { return s + (x.mcap > 0 ? x.mcap : 0); }, 0);
     var subs = (g.subs || []).filter(function (s) { return s.items && s.items.some(passFilter); });
+    var shownN = subs.length
+      ? subs.reduce(function (n, s) { return n + s.items.filter(passFilter).length; }, 0)
+      : items.length;
     var body;
     if (subs.length) {
       body = subs.map(function (s) {
@@ -152,7 +156,10 @@
     } else body = items.map(function (x) { return rowHtml(x, mcapSum); }).join("");
     return "<article class='gcard'><div class='ghead'><h3>" + esc(g.icon) + " " + esc(g.l) + "</h3>" +
       "<span class='avg " + cls(g.avg) + "' title='组均值（市值加权；无市值退等权；suspect 已排除）'>" + pct(g.avg) + "</span></div>" +
-      "<div class='meta'>" + (g.ok || 0) + "/" + (g.n || 0) + " 有报价 · " + (g.weight === "mcap" ? "市值加权" : "等权") + " · 上涨 " + (g.up || 0) + " / 下跌 " + (g.dn || 0) + (g.missing ? " · 缺 " + g.missing : "") + "</div>" +
+      "<div class='meta'>" + (g.ok || 0) + "/" + (g.n || 0) + " 有报价 · " + (g.weight === "mcap" ? "市值加权" : "等权") + " · 上涨 " + (g.up || 0) + " / 下跌 " + (g.dn || 0) + (g.missing ? " · 缺 " + g.missing : "") +
+      /* ★ 2026-11-07：筛选/搜索只过滤**列表**，组均值与涨跌家数仍是**全组**（服务端算的唯一口径，不在前端重算）。
+       *   不标这一句时，"仅上涨"下 35/35 的组会显示「下跌 19」，读者会以为数字出错。 */
+      (filtered ? " · <b>列表已筛选</b>（组均值/家数为全组）" : "") + (filtered && shownN ? " · 当前显示 " + shownN + " 只" : "") + "</div>" +
       "<div class='gcols'><span>名称</span><span>涨跌幅</span><span>价格</span><span title='市值权重：在所在列表（或分段）内的占比'>占比</span></div>" +
       "<div class='glist'>" + body + "</div></article>";
   }
@@ -161,12 +168,27 @@
     var groups = (d.groups || []).filter(function (g) {
       return (g.items || []).some(passFilter) && (!S.q || (g.items || []).some(function (x) { return matchQ(x); }));
     });
-    groups.sort(function (a, b) { return (b.avg == null ? -1e9 : b.avg) - (a.avg == null ? -1e9 : a.avg); });
+    /* ★ 2026-11-07：**组间顺序跟随工具栏排序方向**（旧实现永远"组均值降序"）——
+     *   选「涨跌幅（跌优先）」时组内按跌幅排、组间却把涨得最好的顶在最前，同一个下拉两个方向，
+     *   读起来像"排序没生效"。现在：pct-/pct+ 依次按组均值升/降；mcap- 按组内总市值降；名称按组名。
+     *   组均值仍用服务端下发的 `avg`（不在前端重算，保持唯一口径）。 */
+    function sumMcap(g) { return (g.items || []).reduce(function (s, x) { return s + (x.mcap > 0 ? x.mcap : 0); }, 0); }
+    function byGroup(a, b) {
+      if (S.sort === "name") return String(a.l).localeCompare(String(b.l), "zh-CN");
+      var x = S.sort === "mcap-" ? sumMcap(a) : a.avg;
+      var y = S.sort === "mcap-" ? sumMcap(b) : b.avg;
+      if (x == null && y == null) return 0;
+      if (x == null) return 1;
+      if (y == null) return -1;
+      return (S.sort === "pct+" || S.sort === "mcap-") ? (y - x) : (x - y);
+    }
+    groups.sort(byGroup);
+    var filtered = !!S.q || S.filter !== "all";
     var html = groups.map(function (g) {
-      if (!S.q) return groupHtml(g);
+      if (!S.q) return groupHtml(g, filtered);
       var copy = Object.assign({}, g, { items: g.items.filter(matchQ) });
       copy.subs = (g.subs || []).map(function (s) { return Object.assign({}, s, { items: s.items.filter(matchQ) }); });
-      return groupHtml(copy);
+      return groupHtml(copy, filtered);
     }).join("");
     box.innerHTML = html || "<div class='empty'>" + esc(emptyHint()) + "</div>";
     var n = 0;

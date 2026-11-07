@@ -276,6 +276,81 @@ function openMATrend(code) {
   }
   document.getElementById("maMask").style.display = "flex";
 }
+/* ========== 状态行 / 空表诊断（从 render_table.js 搬来，2026-11-07）==========
+ * 为什么搬：render_table.js 在 lint 的**文件长度棘轮**里有基线（1109 行）、dashboard_app.js 的基线 1768 而
+ *   当前文件远未到 —— 本轮给空表加了三种成因与一键清除，放回 render_table 会直接顶破棘轮。
+ *   经典 script 共享顶层作用域 ⇒ 函数搬走后 `render()` 的调用点一字不用改。
+ * ⚠ `freshLineHtml` 在手机页另有一份同名的（mobile.html 不加载本文件），两份各自独立、互不影响。 */
+/* 数据新鲜度分色：fresh项=绿，stale项=橙 */
+function freshLineHtml() {
+  const t = ts => ts ? new Date(ts).toLocaleTimeString("zh-CN", { hour12: false }) : "—";
+  const mk = (label, ts, maxAge) => {
+    const ok = ts > 0 && Date.now() - ts < maxAge;
+    return `<span class="${ok ? "ok" : "stale"}" title="${ok ? "较新" : "超过 " + Math.round(maxAge / 60000) + " 分钟未更新"}">${label} ${t(ts)}</span>`;
+  };
+  // 趋势列来源：本地日线缓存（秒开、零请求）或实时 API
+  const barsDate = (typeof BARS_META !== "undefined" && BARS_META && BARS_META.last) ? BARS_META.last : "";
+  const sparkLabel = state.sparkSrc === "bars" ? "日线缓存" + (barsDate ? " " + barsDate.slice(5) : "") : "趋势";
+  /* ⚠ 2026-11-07：**去掉「汇率 —」**。隔夜美股模块搬去 `/us` 独立页后（§六百八十一），
+   *   主看板不再请求 `/api/fx`，`state.lastFxTs` 永远是 0 ⇒ 这一格永远是灰色的「汇率 —」，
+   *   读起来像"汇率取数失败"，其实这个指标已经不属于本页。新鲜度只留本页真正在刷的两项。 */
+  return mk("行情", state.lastOk, 90000) + " · " + mk(sparkLabel, state.lastSparkTs, 15 * 60000);
+}
+
+/* ========== 资金流口径提示 ==========
+ * 降级路径下这一列会混入**非东财**口径，同一列不可跨股票比较（以前完全不区分，见 资金流口径核查.md §二）。
+ * ★ 2026-10-08 从「只认新浪」扩成**三态**：新浪（`netamount`，|主力占比| 8.34 vs 5.23）与付费 A股数据
+ *   API（`main_net`，与东财差约 2%，只补新浪没回来的）**可比性不同**，不能合成一句。n 优先数 map，其次用元数据。 */
+function flowMixNote() {
+  const cnt = { sina: 0, ashareapi: 0 };
+  try { Object.keys(state.map || {}).forEach(k => { const s = (state.map[k] || {}).flowSrc; if (s === "sina" || s === "ashareapi") cnt[s]++; }); } catch (e) { }
+  /* 兜底走快照元数据；⚠ 它**历史上只有 sina 那一档**（付费源 2026-10-08 才接）⇒ 拿不到就当 0，绝不猜。 */
+  const fs0 = state.flowSources || {};
+  if (!cnt.sina && !cnt.ashareapi) { cnt.sina = fs0.sina || 0; cnt.ashareapi = fs0.ashareapi || 0; }
+  const n = cnt.sina + cnt.ashareapi;             /* `fm.n` 仍 = 非东财总数（兼容既有消费方） */
+  return { n: n, sina: cnt.sina, ashareapi: cnt.ashareapi, note: n
+    ? "（其中 " + n + " 只为**非东财**口径，与东财不可比：新浪 8.34% vs 5.23%；付费 API 差约 2%）" : "" };
+}
+
+/* 空表的**非信号**成因诊断（信号条件生效时由 `sigEmptyHint` 先答）。三种成因的下一步不同：
+ *   搜索词 → 清空搜索；段筛选 → 看全部环节；自选为空 → 全部加入。三者都给一键动作。
+ * ⚠ 一律 `esc()`：搜索词是用户输入，直接进 innerHTML 会被当成标签。 */
+function emptyReasonHtml() {
+  const n = visibleStocks().length;
+  if (state.search) {
+    return "没有匹配「" + esc(state.search) + "」的标的（当前自选 " + n + " 只）" +
+      '　<span class="sigclear" data-act="clearSearch" title="清空搜索词">✕ 清空搜索</span>';
+  }
+  if (state.filter && state.filter !== "全部") {
+    return "环节「" + esc(state.filter) + "」下没有标的（当前自选 " + n + " 只）" +
+      '　<span class="sigclear" data-act="clearSegFilter" title="回到全部环节">✕ 看全部环节</span>';
+  }
+  if (!n) {
+    const total = (typeof curPreset === "function" && curPreset()) ? curPreset().stocks.length : "—";
+    return "当前自选 0 只（本链共 " + total + " 只）" +
+      '　<span class="sigclear" data-act="watchAddAll" title="把本链全部加入自选">＋ 全部加入</span>';
+  }
+  return "无匹配标的（可在“✎ 自选编辑”中添加）";
+}
+
+/* 空表「一键恢复」两个入口（2026-11-07）：搜索词与段筛选都会把整表筛空，
+ *   而旧文案只会说「无匹配标的（可在“✎ 自选编辑”中添加）」—— 指错方向（不是没有自选，是条件在筛）。
+ *   两个函数都挂 `data-act`（事件委托），所以空表里的链接不需要内联事件、也不违反 CSP。 */
+function clearSearch() {
+  state.search = "";
+  const si = document.getElementById("search");
+  if (si) si.value = "";
+  render();
+}
+
+function clearSegFilter() { state.filter = "全部"; saveUI(); render(); }
+
+/* 标题里的「（匹配 N）」：只有真的被搜索/环节筛选缩过才写，否则清空（2026-11-07）。 */
+function renderMatchNote(rows) {
+  const mn = document.getElementById("matchNote");
+  if (mn) mn.textContent = rows.length < visibleStocks().length ? "（匹配 " + rows.length + "）" : "";
+}
+
 /* ========== 主刷新 ========== */
 async function refresh() {
   if (refreshing) return;
@@ -712,7 +787,10 @@ function syncLocalSnapshot() {
     watch: watchAll,
     aacfg: safeParse(LS.getItem("dsh_aacfg") || "null"),
     cols: safeParse(LS.getItem("dsh_cols") || "null"),
-    ui: safeParse(LS.getItem("dsh_ui_" + state.preset) || "null"),
+    /* 搜索词不进同步（2026-11-07）：`ui` 的文档口径只有「排序/筛选」，搜索是瞬时定位动作。
+     * 这里仍 delete 一次旧值 —— 旧版 localStorage / 服务端 memo 里可能还留着 `search`，
+     * 不删就会在下次推送时把它**搬回**服务端，等于修复只对本机生效。 */
+    ui: (function () { const u = safeParse(LS.getItem("dsh_ui_" + state.preset) || "null"); if (u) delete u.search; return u; })(),
     fs: safeParse(LS.getItem("dsh_fs") || "null"),
     density: LS.getItem("dsh_density") || null,
     preset: state.preset,
@@ -739,7 +817,7 @@ async function loadSync() {
     if (d.cols) { try { LS.setItem("dsh_cols", JSON.stringify(d.cols)); pulled++; } catch (e) { } }
     if (d.fs != null) { try { LS.setItem("dsh_fs", String(d.fs)); pulled++; } catch (e) { } }
     if (d.density != null) { try { LS.setItem("dsh_density", String(d.density)); pulled++; } catch (e) { } }
-    if (d.ui) { try { LS.setItem("dsh_ui_" + (d.preset || state.preset), JSON.stringify(d.ui)); pulled++; } catch (e) { } }
+    if (d.ui) { try { const u = Object.assign({}, d.ui); delete u.search; LS.setItem("dsh_ui_" + (d.preset || state.preset), JSON.stringify(u)); pulled++; } catch (e) { } }
     if (d.perm && typeof d.perm === "object") {
       try {
         PERM = { star: d.perm.star !== false, bj: d.perm.bj === true };
@@ -1286,11 +1364,12 @@ async function userDel(name) {
 document.getElementById("freqSel").addEventListener("change", e => setFreq(e.target.value));
 document.getElementById("refreshBtn").addEventListener("click", () => { refresh(); });
 /* 搜索：150ms 防抖（与手机端一致）。原先每敲一个键就 saveUI + syncPush + 全表重建（约 790 行 innerHTML），
- * 中文输入法连打时明显卡顿；桌面端反而比手机端更慢。 */
+ * 中文输入法连打时明显卡顿；桌面端反而比手机端更慢。
+ * ⚠ 2026-11-07：**不再 saveUI()** —— 搜索词不持久化（理由见 render_table.js 的 saveUI 注释：
+ *   深链留下的代码被写进同步配置，导致下次打开始终只剩 0–1 行）。排序/段筛选仍照旧持久化。 */
 let searchTimer = null;
 document.getElementById("search").addEventListener("input", e => {
   state.search = e.target.value;
-  saveUI();                                  // 记住关键词要即时
   if (searchTimer) clearTimeout(searchTimer);
   searchTimer = setTimeout(() => { searchTimer = null; render(); }, 150);
 });
@@ -1331,6 +1410,13 @@ document.getElementById("tbl").addEventListener("click", e => {
   saveUI();
   applySortToSelect(next);     // ★ 回写下拉并**校验**（P0④）
   render();
+});
+/* 表头键盘等价路径（2026-11-07）：`<th>` 现在带 tabindex=0，Enter / Space 与点击走**同一条**处理逻辑
+ *   （直接 `th.click()`，不复制一遍排序键推导 —— 复制一份必然与上面漂移）。Space 要挡掉页面滚动。 */
+document.getElementById("tbl").addEventListener("keydown", e => {
+  const th = e.target.closest("th");
+  if (!th || !th.dataset.k) return;
+  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); th.click(); }
 });
 document.getElementById("presetSel").addEventListener("change", e => setPreset(e.target.value));
 document.getElementById("presetSel").innerHTML = Object.keys(PRESETS).map(k => `<option value="${k}">${esc(PRESETS[k].label)}</option>`).join("");

@@ -1280,3 +1280,46 @@ console error 0、手机 390 无横向溢出）· DOM 实读：8 枚「未入候
 **还剩**：① H8 无独立新样本，不能升级成「已验证」；要升级须另写预注册等新样本；
 ② 不做「光伏边框→光伏」这类模糊题材合并（会改变 H8 口径，须先预注册）；
 ③ 1 板仍没有 H7b 概率，也不进可买；④ 题材标签仍是自由文本，通用标签过滤表需随新词补充。
+
+---
+
+## §六百八十六 四页界面优化：搜索词不再持久化 + 空表可恢复 + 键盘等价 + 美股组序（2026-11-07）
+
+**用户点名**：对 **产业链监控 / 隔夜美股 / 龙虎榜 / 涨停板** 四个界面提出更完善的优化策略并执行。
+方案、证据链与「不做」清单全文见 **`docs/四页界面优化方案.md`**（本文只记结果与判据）。
+
+**先观测到的真问题（都有实测读数）**：
+
+| # | 页面 | 问题 | 证据 |
+|---|---|---|---|
+| P1 | 产业链监控 | 深链搜索词被持久化 + 跨设备同步 ⇒ 下次打开整条链只剩 0–1 行 | 服务端 memo `dsh:admin:dsh_ui_storage` 里留着 `search:"688521"`；探针 `visibleStocks()=89` 而 `buildRows()=0`；同一配置改前 `[data-code]=0` / 首屏等到 **15611ms** |
+| P2 | 产业链监控 | 空表文案一律「去自选编辑添加」 | 搜索筛空时下一步应是"清空搜索"，旧文案指错方向 |
+| P3 | 产业链监控 | 新鲜度行永远挂「汇率 —」 | 美股模块搬去 `/us` 后 `lastFxTs` 恒 0（§六百八十一的残留） |
+| P4 | 隔夜美股 | 组间顺序永远按组均值降序，与工具栏「跌优先」相反 | 选 `pct-` 时组内跌幅在前、组间涨幅在前 |
+| P5 | 隔夜美股 | 筛选只过滤列表，组均值/家数仍按全组且无说明 | 「仅上涨」下出现「上涨 35 / 下跌 19」 |
+| P6 | 龙虎榜 / 涨停板 | 表头只能鼠标点；龙头行/梯队名称只能鼠标点 | 同页其它可点元素都支持 Enter/Space，口径不一致 |
+| P7 | 观测面 | `/us` 不在 `page_probe` 里（`--page=us` 静默落到看板）；固定 `sleep(3500)` 把慢首屏误报成 0 行 | 探针 PAGES 无 `us`；看板东财直连超时后走 `/api/ulist` 需 ~8s |
+
+**做了什么**：
+- **P1**：`saveUI` 只存 `{sort,filter}`、`applyUI` 不恢复 `search`、切链清空搜索；`syncLocalSnapshot`/`loadSync` 都 `delete ui.search`。
+  改后同一配置 **89 行 / 首屏 1ms**；深链与榜单跳转仍当场生效（只不跨会话记忆）。
+- **P2**：`emptyReasonHtml()` 三档（搜索 / 段筛选 / 自选为空）各带一键动作（`data-act=clearSearch|clearSegFilter|watchAddAll`）；
+  标题加 `#matchNote`（「89 只 A 股（匹配 3）」）。实测搜索 `zzzz` ⇒ 提示含「✕ 清空搜索」，点它 **0 → 89 行**。
+- **P3**：新鲜度行删掉 `mk("汇率", …)`，只留「行情 / 日线缓存」。
+- **P4**：`byGroup()` 跟随 `S.sort`（pct- 升、pct+ 降、mcap- 按总市值、名称按组名）。实测首组 `pct-` 光伏 **-0.93%**、`pct+` 设备/材料 **+4.42%**。
+- **P5**：筛选/搜索时 meta 追加「列表已筛选（组均值/家数为全组）· 当前显示 N 只」；前端不重算组均值。
+- **P6**：`<th tabindex=0 aria-sort>` + `LhbDetail.wireSortKeys`；龙头行/梯队 `keyAct`（Enter/Space 与 click 同一 `go()`）。
+  实测龙虎榜表头 Enter：`aria-sort descending→ascending`、63 行不变；龙头 Enter 定位 `601599`、梯队 Space 定位 `002578`。
+- **P7**：`page_probe` 加 `us` 页面 + 等内容等待（打印等待毫秒）+ `#errBox`/数据日/`#usQuality` 读数 + `--eval` 归因口；
+  DOM 读数整块拆到 `test/_page_probe_dom.js`（**page_probe 249 → 167 行**，低于 207 基线）。
+- **长度棘轮下的拆分**（不是抬基线）：`render_table.js` 1163 → **1100**（`freshLineHtml/flowMixNote/emptyReasonHtml/clear*` 搬去 `dashboard_app.js`）；
+  `lhb_app.js` 815 → **799**（键盘与三个展示口径搬去 `lhb_detail.js`）；`test/test_dashboard.js` 3208 → **3213**（+5，容差内；
+  判据集中到 `test/_ui_polish_checks.js`）；`test/test_lhb.js` 回到 **799**（新断言移到 helper）。
+
+**判据与实测**：`node test/test_dashboard.js` **565 项** · `node test/test_lhb.js` **164 项** · `node test/test_ai.js` **89 项** ·
+`node test/test_delegation.js` **48 项** · `node test/test_table_align.js` **28 项** · `node scripts/lint.js` **6 条规则全绿** ·
+`node scripts/check_requires.js` **451 文件 / 842 处** · `pack_deploy --check` ✓ · `page_probe` 四页桌面/手机 ✓（console error 0、无横向溢出）。
+
+**还剩**：① 搜索不再跨会话记忆是有意取舍（打开即整条链）；② 本机旧 localStorage 里的 `ui.search` 不主动清，
+下次 `saveUI` 自然覆盖；③ 龙虎榜历史日期回看 / 1 板概率 / 模糊题材合并仍属"预注册或新数据管道"（见方案 §五）；
+④ `test_lhb.js` 已 799 行（上限 800）—— 下轮再加断言必须先拆套件或放进 `_ui_polish_checks.js` 这类 helper。
