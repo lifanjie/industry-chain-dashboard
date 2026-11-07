@@ -1428,4 +1428,29 @@ npm run check
 
 **判据命令**：`npm run check`
 
-**还剩**：① 手机端接入；② 封单变化趋势（需分时数据，当前无）；③ 龙虎榜机构参与度与 intent 交叉分析。
+**还剩**：① 封单变化趋势需接入 FTShare API（见 §二百一十七）；② 龙虎榜交叉分析需积累更多存档。
+
+---
+
+### 二百一十七、手机端徽章 + 封单数据源 + 机构×intent 交叉（2026-11-07）
+
+**1. 手机端接入**：`ztBadges` 追加 tOpenIntent / ladderPos / themeWidth 徽章，涨停池名称列在手机端可见。
+
+**2. 封单变化趋势数据源调研**：
+- **FTShare `stock-minute-seal` API**：`GET /api/v2/market/data/stock-minute-seal`
+- 参数：`--trade-date YYYYMMDD`（必填）、`--symbol`（可选）
+- 响应：每分钟最后一条有效行情的封单金额（元），按时间升序
+- 需要 `FTSHARE_API_KEY`（付费）
+- 参考：[SkillsMP stock-minute-seal](https://skillsmp.com/zh/creators/ftshare-lab/ftshare-skill/ftshare-market-data-sub-skills-stock-minute-seal)
+- 接入方式：新增 `src/fetch/seal_minute.js`，盘中每 5 分钟抓取并缓存，供 `tOpenIntent` 消费
+
+**3. 龙虎榜机构 × intent 交叉分析**：
+- `lhb_history.js` 新增 `intentLhbCross`：从 `data/lhb/YYYYMMDD.json` 加载龙虎榜 orgNet，与 tOpenIntent 做 3×3 交叉
+- 当前结果：仅 10/246 天有龙虎榜存档，样本不足（5 个T字板上龙虎榜）
+- 基础设施就绪，积累存档后可出结论
+
+**改动文件**：`lhb_app.js` / `lhb_history.js`
+
+**实测**：`npm run check` 退出码 0
+
+**判据命令**：`npm run check`
