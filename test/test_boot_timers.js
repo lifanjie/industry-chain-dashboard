@@ -198,10 +198,7 @@ section("5. 盘中口径标记（八槽）：接线 + 口径说明");
   }
 }
 
-/* ★ lhb_backfill 导出面守卫（启动时龙虎榜回填模块） */
-chk("lhb_backfill 可 require 且导出 backfill/BACKFILL_DAYS", (() => {
-  try { const B = require(path.join(ROOT, "src", "server", "lhb_backfill.js")); return typeof B.backfill === "function" && typeof B.BACKFILL_DAYS === "number"; } catch (e) { return false; }
-})());
+chk("lhb_backfill+ftshare_enrich 导出面齐", (() => { try { const B = require(path.join(ROOT, "src", "server", "lhb_backfill.js")); const E = require(path.join(ROOT, "src", "fetch", "ftshare_enrich.js")); return typeof B.backfill === "function" && typeof B.cacheSeal === "function" && typeof E.fetchLhbDetails === "function" && typeof E.fetchCapitalFlowsBatch === "function"; } catch (e) { return false; } })());
 
 cleanup();
 console.log("\n" + (fail ? "✗ " : "✓ ") + pass + " 项通过" + (fail ? "，" + fail + " 项失败" : ""));

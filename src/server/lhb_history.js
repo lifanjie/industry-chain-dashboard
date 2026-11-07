@@ -319,6 +319,40 @@ function statsOf(days) {
         "被动+机构买 vs 主动+机构卖" + (diff != null ? " 差 " + (diff * 100).toFixed(1) + "pp" : " 样本不足") };
   })();
 
+  /* ★ FTShare 封单 × tOpenIntent 交叉分析（从 seal_cache 读取） */
+  const intentSealCross = (function() {
+    const SEAL_DIR = path.join(DATA, "lhb", "seal_cache");
+    const groups = { "被动_强封单": { n: 0, hit: 0 }, "被动_弱封单": { n: 0, hit: 0 }, "被动_无数据": { n: 0, hit: 0 },
+      "主动_强封单": { n: 0, hit: 0 }, "主动_弱封单": { n: 0, hit: 0 }, "主动_无数据": { n: 0, hit: 0 },
+      "中性_强封单": { n: 0, hit: 0 }, "中性_弱封单": { n: 0, hit: 0 }, "中性_无数据": { n: 0, hit: 0 } };
+    let daysWithSeal = 0;
+    const SEAL_THRESHOLD = 5e7;  /* 5千万以上为强封单 */
+    for (let i = 0; i < order.length - 1; i++) {
+      const d = byDay[order[i]], nxt = byDay[order[i + 1]];
+      const nset = new Set((nxt.rows || []).map(r => r.code));
+      const ymd = String(d.day).replace(/\D/g, "");
+      const sealFile = path.join(SEAL_DIR, ymd + "_limit.json");
+      let sealMap = {};
+      try { const sj = JSON.parse(fs.readFileSync(sealFile, "utf8")); (sj.rows || []).forEach(s => { const bare = (s.symbol || "").replace(/[^0-9]/g, ""); if (bare.length === 6) sealMap[bare] = s; }); if (Object.keys(sealMap).length) daysWithSeal++; } catch (e) {}
+      (d.rows || []).filter(r => !r.isSt && !r.isBse).forEach(r => {
+        const intent = A.tOpenIntent(r);
+        if (!intent) return;
+        const seal = sealMap[r.code];
+        const sealTag = !seal ? "无数据" : ((seal.sealValue || 0) >= SEAL_THRESHOLD ? "强封单" : "弱封单");
+        const key = intent + "_" + sealTag;
+        if (groups[key]) { groups[key].n++; if (nset.has(r.code)) groups[key].hit++; }
+      });
+    }
+    const out = {};
+    Object.keys(groups).forEach(k => { const g = groups[k]; out[k] = { n: g.n, hit: g.hit, rate: g.n ? g.hit / g.n : null }; });
+    const bpStrong = out["被动_强封单"], asWeak = out["主动_弱封单"];
+    const diff = (bpStrong && bpStrong.rate != null && asWeak && asWeak.rate != null) ? bpStrong.rate - asWeak.rate : null;
+    return { groups: out, daysWithSeal: daysWithSeal, totalDays: order.length, threshold: SEAL_THRESHOLD,
+      highlight: { passiveStrong: bpStrong, activeWeak: asWeak, diff: diff },
+      note: daysWithSeal < 10 ? "FTShare封单缓存仅 " + daysWithSeal + "/" + order.length + " 天，样本不足" :
+        "被动+强封单 vs 主动+弱封单" + (diff != null ? " 差 " + (diff * 100).toFixed(1) + "pp" : " 样本不足") };
+  })();
+
   /* H1：题材龙头 vs **同题材非龙头**（D+1 是否仍涨停） */
   const hitDaily = [];
   for (let i = 0; i < order.length - 1; i++) {
@@ -377,7 +411,7 @@ function statsOf(days) {
     window: { from: order[0] || null, to: order[order.length - 1] || null, days: order.length, missing: [] },
     coverage: { days: order.length, expected: order.length },
     daily: daily, baseRates: { cells: cellsOut, breadth: breadthOut, byStreak: byStreakOut, byIntent: byIntentOut },
-    intentEval: h9, intentBrierEval: h9b, intentLhbCross: intentLhbCross,
+    intentEval: h9, intentBrierEval: h9b, intentLhbCross: intentLhbCross, intentSealCross: intentSealCross,
     leaderEval: leaderEval,
     themeEval: themeEval,
     market: { q: market.q, cells: market.cells || [], unconditional: null },

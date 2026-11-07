@@ -93,8 +93,8 @@ const BACKEND = [
   /* ★ 2026-11-06：打板预测的分析层（纯函数）与 246 天历史池（取数/派生/stats）。页面只读 stats，
    *   两者都必须进包；漏登记 = 部署后 analysis:null / 历史池生成命令不可用。 */
   "src/server/lhb_analysis.js", "src/server/lhb_history.js",
-  /* ★ 2026-11-07：启动时龙虎榜历史缺口回填 + FTShare封单缓存（chain_late 调用） */
-  "src/server/lhb_backfill.js", "src/fetch/seal_minute.js",
+  /* ★ 2026-11-07：FTShare免费版数据增强（封单+龙虎榜明细+资金流向） */
+  "src/server/lhb_backfill.js", "src/fetch/seal_minute.js", "src/fetch/ftshare_enrich.js",
   /* ★ H7b 前瞻复核（lhb_archive 21:00 懒加载；漏登记 = 部署后不记前瞻） */
   "src/server/lhb_prob_monitor.js",
   /* ★ 2026-10-06：「现在该不该做一次盘中标记」的**唯一实现**（纯判定，不 require 任何东西 ⇒ 不成环），

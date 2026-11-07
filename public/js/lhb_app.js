@@ -87,6 +87,7 @@
     if (st) out += tag(st==="一字板"?"risk":(st==="T字板"?"multi":"seal"),st,SEAL_DEF[st]);
     var ti=r.tOpenIntent; if(ti&&TI_D[ti]) out+=tag(ti==="主动"?"risk":(ti==="被动"?"seal":"multi"),ti==="主动"?"⚠主动":(ti==="被动"?"✓被动":"中性"),TI_D[ti]);
     if(r.ftSealValue!=null) out+=tag("seal","💰"+(r.ftSealValue/1e8).toFixed(2)+"亿","FTShare封单"+(r.ftBreakCount!=null?"·炸板"+r.ftBreakCount:"")+(r.ftFirstSeal?"·首封"+r.ftFirstSeal:""));
+    if(r.ftTopBuyers&&r.ftTopBuyers.length) out+=tag("lhb","🏛FT榜","FT龙虎榜买1 "+(r.ftTopBuyers[0].net/1e4).toFixed(0)+"万");
     if(r.ladderPos==="最高板") out+=tag("lead","🏔最高板","当日连板高度最高"); else if(r.ladderPos==="第二梯队") out+=tag("multi","📈第二梯队","仅次于最高板");
     if(r.themeWidth!=null&&r.themeWidth>=3) out+=tag(r.themeWidth>=5?"lead":"multi",r.themeWidth>=5?"🔥强联动"+r.themeWidth:"🔗联动"+r.themeWidth,"所属题材当日涨停家数");
     var W = whyOf(r.code);
@@ -117,7 +118,6 @@
     if (S.cross.zb[r.code]) return tag("zb", "炸板", "今日涨停被打开（炸板池）");
     return "";
   }
-
   /* ---------------- 表格框架 ---------------- */
   var COLS = {
     zt: [

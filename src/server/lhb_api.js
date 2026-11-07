@@ -13,6 +13,7 @@ const Live = require("../fetch/lhb_live.js");
 const Seats = require("../fetch/lhb_seats.js");
 const Analysis = require("./lhb_analysis.js");
 const SealMin = require("../fetch/seal_minute.js");
+const FtEnrich = require("../fetch/ftshare_enrich.js");
 
 /* 历史统计是收盘后由 `lhb_history --stats` 生成的**只读文件**；读不到就降级（analysis:null），不现算。
  * 市场龙头 H4（日线 100 天留出）是独立研究文件 `market_eval.json`，有就挂上、没有就不提。 */
@@ -54,26 +55,33 @@ function handle(req, res) {
     let payload = j;
     try { payload = Analysis.attach(j, statsOf()); }
     catch (e) { payload = Object.assign({}, j, { analysis: null, analysisError: "analysis 失败：" + (e && e.message || e) }); }
-    /* ★ FTShare 封单数据增强（免费版 limit_list）：异步获取后注入到涨停池行 */
+    /* ★ FTShare 数据增强（免费版）：封单 + 龙虎榜明细 + 资金流向 */
     const dayStr = (payload.day || "").replace(/-/g, "");
+    const ztRows = (payload.zt && payload.zt.rows) || [];
     if (dayStr.length === 8 && SealMin.apiKey()) {
-      SealMin.getSealMap(dayStr).then(sealMap => {
+      Promise.all([
+        SealMin.getSealMap(dayStr),
+        FtEnrich.fetchLhbDetails(dayStr).then(r => r.ok ? r.rows : []).catch(() => []),
+      ]).then(([sealMap, lhbDetails]) => {
+        /* 封单数据注入 */
         if (sealMap && Object.keys(sealMap).length > 0) {
-          ((payload.zt && payload.zt.rows) || []).forEach(r => {
+          ztRows.forEach(r => {
             const bare = String(r.code || "").replace(/[^0-9]/g, "");
             const seal = sealMap[bare];
             if (seal) {
-              r.ftSealValue = seal.sealValue;
-              r.ftBreakCount = seal.breakCount;
-              r.ftFirstSeal = seal.firstSeal;
-              r.ftEnterTimes = seal.enterTimes;
-              r.ftBreakTimes = seal.breakTimes;
-              /* 用 FTShare 封单数据细化 tOpenIntent */
-              if (r.tOpenIntent && payload.analysis) {
-                const enriched = SealMin.enrichIntent(seal, r.tOpenIntent);
-                if (enriched !== r.tOpenIntent) r.tOpenIntent = enriched;
-              }
+              r.ftSealValue = seal.sealValue; r.ftBreakCount = seal.breakCount;
+              r.ftFirstSeal = seal.firstSeal; r.ftEnterTimes = seal.enterTimes; r.ftBreakTimes = seal.breakTimes;
+              if (r.tOpenIntent) { const e = SealMin.enrichIntent(seal, r.tOpenIntent); if (e !== r.tOpenIntent) r.tOpenIntent = e; }
             }
+          });
+        }
+        /* 龙虎榜明细注入（FTShare top_buyers/top_sellers） */
+        if (lhbDetails.length > 0) {
+          const detMap = {};
+          lhbDetails.forEach(d => { const bare = (d.symbol || "").replace(/[^0-9]/g, ""); if (bare.length === 6) detMap[bare] = d; });
+          ztRows.forEach(r => {
+            const det = detMap[r.code];
+            if (det) { r.ftLhbReason = det.reason; r.ftTopBuyers = det.topBuyers; r.ftTopSellers = det.topSellers; }
           });
         }
         send(res, 200, payload);
