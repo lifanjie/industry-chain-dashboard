@@ -198,6 +198,11 @@ section("5. 盘中口径标记（八槽）：接线 + 口径说明");
   }
 }
 
+/* ★ lhb_backfill 导出面守卫（启动时龙虎榜回填模块） */
+chk("lhb_backfill 可 require 且导出 backfill/BACKFILL_DAYS", (() => {
+  try { const B = require(path.join(ROOT, "src", "server", "lhb_backfill.js")); return typeof B.backfill === "function" && typeof B.BACKFILL_DAYS === "number"; } catch (e) { return false; }
+})());
+
 cleanup();
 console.log("\n" + (fail ? "✗ " : "✓ ") + pass + " 项通过" + (fail ? "，" + fail + " 项失败" : ""));
 process.exit(fail ? 1 : 0);

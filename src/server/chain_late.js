@@ -106,7 +106,7 @@ function start(dir, log) {
   const iv = setInterval(tick, 5 * 60000);
   setTimeout(tick, 25000);                  /* 启动后补一次：21:00~21:40 之间重启服务正好补上 */
   lg("[chain-late] 已启用：交易日 21:00–21:40 补跑一次 " + KEYS.join("/") + "（晚发布的两融/北向/龙虎榜；CHAIN_LATE_OFF=1 可关）");
+  setTimeout(() => { require("./lhb_backfill.js").backfill(lg).catch(e => lg("[lhb-backfill] " + e.message)); }, 60000); /* ★ 启动1min后回填龙虎榜缺口 */
   return iv;
 }
-
 module.exports = { dueLate, dueReason, run, start, KEYS, LATE_START, LATE_END };
