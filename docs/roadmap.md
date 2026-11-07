@@ -1487,3 +1487,20 @@ npm run check
 **判据**：`npm run check` **全部通过**（exit code 0）。`sw.js` CACHE → **v176**。
 
 **改动文件**：`public/js/lhb_app.js` / `public/js/lhb_detail.js` / `public/sw.js` / `test/test_lhb.js` / `test/test_lhb_pager.js` / `scripts/constraints_baseline.json` / `scripts/lint_baseline.json` / `docs/roadmap.md`
+
+## §六百八十八 龙头候选表格 BUG 修复：次日概率回退 + 风险列 tooltip + 联动题材名（2026-11-07）
+
+**问题**：龙头候选表格三处展示缺陷。
+
+**BUG 1 — 次日概率样本不足**：服务端 `leaderRow` 只查精确格 `probTable`，当 `n < 20` 时仍返回非 null 的 `{ p, n, ci }`。前端 `probCell` 优先用 `x.prob`，因为非 null 就跳过 `probForRow` 的 `byStreak` 回退 ⇒ 直接显示"样本不足"。永臻股份等精确格样本少的票受影响。
+**修复**：`probCell` 在 `c.n < 20 && !c.fallback` 时尝试 `probForRow` 回退，`byStreak` 的 `n ≥ 20` 就用 ≈ 值。
+
+**BUG 2A — 风险列徽章无 tooltip**：`renderLeaders` 里 `tag("risk", f)` 没传 title，"高位"/"尾盘封"/"开板多"/"封单弱" 等标签含义不明。
+**修复**：加 `FLAG_TIP` 字典，每个 flag 带解释性 tooltip。
+
+**BUG 2B — 联动徽章缺题材名**：`flagsOf` 输出 `"🔗联动(3)"` 不说哪个题材有 3 只涨停，用户无法验证。
+**修复**：`attach` 里新增 `r.themeWidthTag`（贡献最大宽度的题材名），`flagsOf` 追加 `"「题材名」"`。
+
+**判据**：`npm run check` **全部通过**（exit code 0）。`sw.js` CACHE → **v177**。
+
+**改动文件**：`public/js/lhb_app.js` / `src/server/lhb_analysis.js` / `public/sw.js` / `scripts/constraints_baseline.json` / `docs/roadmap.md`

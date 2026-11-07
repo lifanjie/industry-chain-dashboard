@@ -526,6 +526,8 @@
   function probCell(x) {
     var c = x.prob || probForRow(x);
     if (!c) return "<span class='sub'>—</span>";
+    /* ★ 精确格 n<20 时尝试 byStreak 回退（龙头候选表的 x.prob 可能 n<20 但 byStreak 够用） */
+    if (c.n < 20 && !c.fallback) { var fb = probForRow(x); if (fb && fb.fallback === "streak" && fb.n >= 20) c = fb; }
     if (c.n < 20) return "<span class='sub'>样本不足</span>";
     var fbLabel = c.fallback === "streak" ? "<span class='sub' title='精确格样本不足，已回退到同板数档'>≈</span>" : "";
     var html = fbLabel + "<b class='up'>" + (c.p * 100).toFixed(1) + "%</b><span class='sub r'>n=" + c.n +
@@ -562,7 +564,8 @@
           "<span class='sub r'>n=" + x.base.n + " · " + (x.base.ci ? (x.base.ci[0] * 100).toFixed(0) + "~" + (x.base.ci[1] * 100).toFixed(0) + "%" : "—") +
           (x.base.fallback === "streak" ? " · 同板数档" : "") + "</span>"
           : "<span class='sub'>样本不足</span>";
-        var flags = (x.flags || []).map(function (f) { return tag("risk", f); }).join("") || "<span class='sub'>—</span>";
+        var FLAG_TIP={"一字(不可买)":"一字板：09:25竞价封死未开，次日追入难","高位":"连板≥5，历史次日涨停率显著下降","🏔最高板":"当日连板高度最高","📈第二梯队":"仅次于最高板","尾盘封":"首封>14:30，勉强封板","开板多":"炸板≥3次，控盘弱","封单弱":"封单/流通比<1%，回封后抛压大"};
+        var flags = (x.flags || []).map(function (f) { var tip=FLAG_TIP[f]||""; if(/联动\(/.test(f))tip="所属题材当日涨停家数（取最大值）"; return tag("risk",f,tip); }).join("") || "<span class='sub'>—</span>";
         var roles = (x.roles || [x.role]).map(function (r) { return r === "market" ? "市场" : (r === "buyable" ? "可买" : "题材"); }).join("/");
         var cs = x.concepts && x.concepts.length ? x.concepts : (x.concept ? [x.concept] : []);
         var concept = cs.length ? esc(cs[0]) + (cs.length > 1 ? "<span class='sub r'>+" + (cs.length - 1) + "</span>" : "") : "<span class='sub'>—</span>";

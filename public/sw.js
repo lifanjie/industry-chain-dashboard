@@ -1,7 +1,8 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v176";   /* ★ 2026-11-07（v176）涨停板BUG修复：前端tooltip字段fallback与服务端对齐+sealRatio兼容历史存档+lhb_app精简至796行（lhb_app.js/lhb_detail.js 在 SHELL）⇒ 升版本。
+const CACHE = "dsh-shell-v177";   /* ★ 2026-11-07（v177）龙头候选表BUG修复：次日概率byStreak回退+风险列徽章tooltip+联动徽章追加题材名（lhb_app.js/lhb_analysis.js 在 SHELL）⇒ 升版本。
+  *   ★ 2026-11-07（v176）涨停板BUG修复：前端tooltip字段fallback与服务端对齐+sealRatio兼容历史存档+lhb_app精简至796行（lhb_app.js/lhb_detail.js 在 SHELL）⇒ 升版本。
   *   ★ 2026-11-07（v175）次日概率回退到同板数档：精确格n<20时用byStreak回退并标≈（lhb_analysis.js/lhb_app.js 在 SHELL）⇒ 升版本。
   *   ★ 2026-11-07（v174）1板次日概率：prob_eval.json 新增 1|N(14.0%) / 1|Y(51.4%) 两格，前端 probForRow 放开 lbc>=1（lhb_prob_study.js/lhb_prob_monitor.js/lhb_app.js 在 SHELL）⇒ 升版本。
   *   ★ 2026-11-07（v173）涨停板大优化：H9a意图差异检验卡+封板类型/开板意图筛选下拉+封单颜色分档+末封/意图排序+炸板池原因/产业链列+lhb_detail同步详细tooltip（limitup.html/lhb_app.js/lhb_detail.js/lhb_analysis.js/lhb_live.js 在 SHELL）⇒ 升版本。

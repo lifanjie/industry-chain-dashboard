@@ -479,8 +479,8 @@ function flagsOf(r) {
   if ((r.streak || 0) >= 5) f.push("高位");
   if (r.ladderPos === "最高板") f.push("🏔最高板");
   else if (r.ladderPos === "第二梯队") f.push("📈第二梯队");
-  if ((r.themeWidth || 0) >= 5) f.push("🔥强联动(" + r.themeWidth + ")");
-  else if ((r.themeWidth || 0) >= 3) f.push("🔗联动(" + r.themeWidth + ")");
+  if ((r.themeWidth || 0) >= 5) f.push("🔥强联动(" + r.themeWidth + ")" + (r.themeWidthTag ? "「" + r.themeWidthTag + "」" : ""));
+  else if ((r.themeWidth || 0) >= 3) f.push("🔗联动(" + r.themeWidth + ")" + (r.themeWidthTag ? "「" + r.themeWidthTag + "」" : ""));
   if (r.firstSeal && r.firstSeal > "14:30") f.push("尾盘封");
   if ((r.openNum || 0) >= 3) f.push("开板多");
   const sr = sealRatioOf(r);
@@ -538,8 +538,12 @@ function attach(payload, stats) {
   const tagCount = {};
   rows.forEach(r => { (r.tags || []).filter(isThemeTag).forEach(t => { tagCount[t] = (tagCount[t] || 0) + 1; }); });
   rows.forEach(r => {
-    const widths = (r.tags || []).filter(isThemeTag).map(t => tagCount[t] || 0);
+    const tags = (r.tags || []).filter(isThemeTag);
+    const widths = tags.map(t => tagCount[t] || 0);
     r.themeWidth = widths.length ? Math.max.apply(null, widths) : null;
+    /* ★ 记录贡献最大宽度的题材名（flagsOf / tooltip 用） */
+    const maxIdx = widths.length ? widths.indexOf(r.themeWidth) : -1;
+    r.themeWidthTag = maxIdx >= 0 ? tags[maxIdx] : null;
     r.themeWidthLabel = r.themeWidth != null ? (r.themeWidth >= 5 ? "强联动(" + r.themeWidth + ")" : (r.themeWidth >= 3 ? "联动(" + r.themeWidth + ")" : "独立")) : null;
   });
   const rank = rankStrict(rows, { minStreak: 2, minGroup: 3 });

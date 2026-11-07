@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-11-07T14:22:25",
-  "reason": "v176 涨停板BUG修复+前端tooltip字段对齐+sealRatio兼容历史+lhb_app精简至791行",
+  "updatedAt": "2026-11-07T15:16:22",
+  "reason": "v177 龙头候选表BUG修复",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v176",
-    "digest": "f378ffb94795",
+    "cache": "dsh-shell-v177",
+    "digest": "ea78e9e6107d",
     "count": 63,
     "unresolved": [
       "m"
@@ -37,7 +37,7 @@
       "lhb.html": "3a71d028bab2",
       "limitup.html": "74c16c9226db",
       "lhb.css": "7c01dc222b70",
-      "lhb_app.js": "1086089a67cf",
+      "lhb_app.js": "c17c217664d6",
       "lhb_detail.js": "9415340384dc",
       "dashboard.css": "9375d104f423",
       "mobile.css": "aa771f8a5cab",
