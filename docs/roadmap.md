@@ -1454,3 +1454,26 @@ npm run check
 **实测**：`npm run check` 退出码 0
 
 **判据命令**：`npm run check`
+
+---
+
+### 二百一十八、FTShare 分钟封单抓取模块接入（2026-11-07）
+
+**新增文件**：
+- `src/fetch/seal_minute.js`：FTShare `stock-minute-seal` API 封装
+- `test/test_seal_minute.js`：11 项纯函数测试
+
+**API 验证**：
+- Base URL：`https://market.ft.tech/gateway/api/v2/market/data/stock-minute-seal`
+- 连通性：HTTP 200 + JSON ✓（`api.ftshare.com` 已失效，重定向到域名交易站）
+- 数据可用性：当前免费版返回空 stocks（可能不含历史封单数据或需付费权限）
+- Key 已配置：`FTSHARE_API_KEY` 环境变量
+
+**功能**：
+- `fetchSealMinute(day, code)` — 获取某日某股分钟封单，自动缓存到 `data/lhb/seal_cache/`
+- `summarizeSealTrend(minutes)` — 计算封单趋势摘要（增厚/变薄/波动 + 峰值/谷值/首末封时刻）
+- 无 Key 时优雅降级（`ok:false`，不报错）
+
+**门禁**：`npm run check` 退出码 0，constraints/assert_counts 基线已更新
+
+**还剩**：① 确认免费版是否包含历史封单数据（可能需要升级套餐）；② 接入收盘链按需调用；③ 将封单趋势注入 `tOpenIntent` 作为第 6 个维度
