@@ -1,3 +1,5 @@
+/* ★ .env 加载（FTSHARE_API_KEY 等凭据；不依赖 dotenv 包） */
+try { const fs0 = require("fs"), p0 = require("path"); const ef = p0.join(__dirname, ".env"); if (fs0.existsSync(ef)) { fs0.readFileSync(ef, "utf8").split("\n").forEach(l => { const m = l.match(/^\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*?)\s*$/); if (m && !process.env[m[1]]) process.env[m[1]] = m[2]; }); } } catch (e) {}
 const DATA = require("./data_root.js").DATA;   /* 工程化 P4：生成数据在 data/（URL 名不变，磁盘位置变了） */
 /**
  * 存储产业链监控看板 · 本地静态服务器 + 数据代理

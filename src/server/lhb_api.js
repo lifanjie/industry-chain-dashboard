@@ -71,6 +71,9 @@ function handle(req, res) {
             if (seal) {
               r.ftSealValue = seal.sealValue; r.ftBreakCount = seal.breakCount;
               r.ftFirstSeal = seal.firstSeal; r.ftEnterTimes = seal.enterTimes; r.ftBreakTimes = seal.breakTimes;
+              /* ★ 2026-11-08：封板质量评分（0-100） */
+              const sq = SealMin.sealQuality(seal);
+              if (sq) r.ftSealQuality = sq;
               if (r.tOpenIntent) { const e = SealMin.enrichIntent(seal, r.tOpenIntent); if (e !== r.tOpenIntent) r.tOpenIntent = e; }
             }
           });

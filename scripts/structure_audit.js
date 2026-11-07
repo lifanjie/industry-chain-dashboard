@@ -200,7 +200,7 @@ say("");
 /* ---------- ⑥ 根目录残留 ---------- */
 say("## 六、根目录");
 say("");
-const EXPECTED = /^(server\.js|data_root\.js|static_paths\.js|package\.json|\.gitignore|\.gitattributes|\.editorconfig|\.nvmrc|AGENTS\.md|README\.md|README\.en\.md)$/;
+const EXPECTED = /^(server\.js|data_root\.js|static_paths\.js|package\.json|\.gitignore|\.gitattributes|\.editorconfig|\.nvmrc|\.env|AGENTS\.md|README\.md|README\.en\.md)$/;
 const rootFiles = fs.readdirSync(ROOT).filter(f => fs.statSync(path.join(ROOT, f)).isFile());
 const strays = rootFiles.filter(f => !EXPECTED.test(f));
 violations += strays.length;

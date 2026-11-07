@@ -1,7 +1,7 @@
 {
   "note": "scripts/lint.js 的基线（文件行数棘轮 + 前端内联 on* 棘轮；两者都只许变短）",
-  "updatedAt": "2026-11-07T17:23:56",
-  "reason": "v189 mainFlow注入lhb存档+7维扩展格",
+  "updatedAt": "2026-11-07T17:33:16",
+  "reason": "v190 FTShare封板质量评分+全量字段(seal_minute+63)",
   "sizes": {
     "src/core/alerts_core.js": 262,
     "src/core/backtest_core.js": 267,
@@ -115,7 +115,7 @@
     "src/fetch/news_feed.js": 765,
     "src/fetch/news_scan.js": 178,
     "src/fetch/prev_data_read.js": 53,
-    "src/fetch/seal_minute.js": 126,
+    "src/fetch/seal_minute.js": 189,
     "src/fetch/sectors_archive.js": 125,
     "src/fetch/sectors_flow_backfill.js": 281,
     "src/fetch/sectors_heat.js": 120,
@@ -154,7 +154,7 @@
     "src/server/ledger_file.js": 138,
     "src/server/leftside_watch.js": 118,
     "src/server/lhb_analysis.js": 704,
-    "src/server/lhb_api.js": 117,
+    "src/server/lhb_api.js": 120,
     "src/server/lhb_archive.js": 225,
     "src/server/lhb_backfill.js": 48,
     "src/server/lhb_history.js": 585,
@@ -287,7 +287,7 @@
     "public/js/dashboard_boot.js": 40,
     "public/js/event_delegate.js": 174,
     "public/js/futures_view.js": 406,
-    "public/js/lhb_app.js": 916,
+    "public/js/lhb_app.js": 923,
     "public/js/lhb_detail.js": 576,
     "public/js/market_data.js": 220,
     "public/js/mobile_app.js": 1691,
@@ -310,7 +310,7 @@
     "public/js/ui_core.js": 64,
     "public/js/us_app.js": 307,
     "public/js/us_link.js": 24,
-    "server.js": 1284
+    "server.js": 1286
   },
   "inlineOn": {
     "public/storage_dashboard.html": 0,

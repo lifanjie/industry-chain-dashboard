@@ -76,7 +76,10 @@ async function fetchLimitSeal(day) {
       sealValue: r.limit_up_seal_value != null ? parseFloat(r.limit_up_seal_value) : null,
       enterTimes: Array.isArray(r.limit_up_enter) ? r.limit_up_enter : [],
       breakTimes: Array.isArray(r.limit_up_break) ? r.limit_up_break : [],
-      status: r.status || null
+      status: r.status || null,
+      /* ★ 2026-11-08 扩展：涨停价 + 完整时刻序列（封板质量评分用） */
+      limitUpPrice: r.limit_up_price != null ? parseFloat(r.limit_up_price) : null,
+      ready: r.ready != null ? !!r.ready : null
     }));
     try {
       fs.mkdirSync(CACHE_DIR, { recursive: true });
@@ -122,4 +125,64 @@ function enrichIntent(sealInfo, existingIntent) {
   return existingIntent;
 }
 
-module.exports = { fetchLimitSeal: fetchLimitSeal, getSealMap: getSealMap, enrichIntent: enrichIntent, apiKey: apiKey };
+/**
+ * ★ 2026-11-08：封板质量评分（0-100，越高越强）。
+ * 基于 FTShare limit-list 的 enterTimes/breakTimes 时刻序列计算：
+ *   · 封板持续占比（最后封板到收盘 / 全天交易时长）— 权重 40%
+ *   · 平均开板时长（秒，越短越强）— 权重 30%
+ *   · 封板次数（越少越强，1次=满分）— 权重 20%
+ *   · 炸板次数（0次=满分）— 权重 10%
+ * 返回 null 表示数据不足无法评分。
+ */
+function sealQuality(sealInfo) {
+  if (!sealInfo || !sealInfo.enterTimes || !sealInfo.enterTimes.length) return null;
+  const enters = sealInfo.enterTimes;
+  const breaks = sealInfo.breakTimes || [];
+  /* 解析 HH:MM:SS → 秒数（从 09:30 起算） */
+  function parseSec(t) {
+    const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(String(t || ""));
+    if (!m) return null;
+    return (+m[1]) * 3600 + (+m[2]) * 60 + (m[3] ? +m[3] : 0);
+  }
+  const CLOSE_SEC = 15 * 3600;       /* 15:00 */
+  const OPEN_SEC = 9 * 3600 + 30 * 60; /* 09:30 */
+  const DAY_SEC = CLOSE_SEC - OPEN_SEC; /* 19800 秒 */
+
+  /* ① 封板持续占比：最后一次封板到收盘 */
+  const lastEnter = parseSec(enters[enters.length - 1]);
+  if (lastEnter == null) return null;
+  const sealDuration = Math.max(0, CLOSE_SEC - lastEnter);
+  const sealPct = sealDuration / DAY_SEC;  /* 0~1 */
+  const scoreSeal = Math.min(100, sealPct * 100);  /* 全天封=100, 尾盘封=低 */
+
+  /* ② 平均开板时长：每次 break→下一次 enter 的时间差 */
+  let avgBreakSec = 0, breakPairs = 0;
+  for (let i = 0; i < breaks.length; i++) {
+    const bSec = parseSec(breaks[i]);
+    /* 找 break 之后最近的 enter */
+    for (let j = 0; j < enters.length; j++) {
+      const eSec = parseSec(enters[j]);
+      if (eSec != null && bSec != null && eSec > bSec) {
+        avgBreakSec += (eSec - bSec);
+        breakPairs++;
+        break;
+      }
+    }
+  }
+  const avgBreak = breakPairs > 0 ? avgBreakSec / breakPairs : 0;
+  /* 开板<60秒=满分，>600秒=0分 */
+  const scoreBreak = avgBreak <= 0 ? 100 : Math.max(0, 100 - (avgBreak / 6));
+
+  /* ③ 封板次数（1次=100，每多一次扣20） */
+  const scoreEnter = Math.max(0, 100 - (enters.length - 1) * 20);
+
+  /* ④ 炸板次数（0次=100，每多一次扣25） */
+  const bc = sealInfo.breakCount != null ? sealInfo.breakCount : breaks.length;
+  const scoreBc = Math.max(0, 100 - bc * 25);
+
+  /* 加权综合 */
+  const score = Math.round(scoreSeal * 0.4 + scoreBreak * 0.3 + scoreEnter * 0.2 + scoreBc * 0.1);
+  return { score: Math.min(100, Math.max(0, score)), sealPct: +(sealPct * 100).toFixed(1), avgBreakSec: Math.round(avgBreak), enterCount: enters.length, breakCount: bc };
+}
+
+module.exports = { fetchLimitSeal: fetchLimitSeal, getSealMap: getSealMap, enrichIntent: enrichIntent, sealQuality: sealQuality, apiKey: apiKey };

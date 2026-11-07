@@ -94,6 +94,12 @@
     if (st) out += tag(st==="一字板"?"risk":(st==="T字板"?"multi":"seal"),st,SEAL_DEF[st]);
     var ti=r.tOpenIntent; if(ti&&TI_D_BASE[ti]) out+=tag(ti==="主动"?"risk":(ti==="被动"?"seal":"multi"),ti==="主动"?"⚠T字·出货":(ti==="被动"?"✓T字·洗盘":"T字·不明"),tiTip(ti,r));
     if(r.ftSealValue!=null) out+=tag("seal","💰"+(r.ftSealValue/1e8).toFixed(2)+"亿","同花顺封单"+(r.ftBreakCount!=null?"·炸板"+r.ftBreakCount:"")+(r.ftFirstSeal?"·首封"+r.ftFirstSeal:""));
+    /* ★ FTShare 封板质量评分（0-100） */
+    if(r.ftSealQuality&&r.ftSealQuality.score!=null) {
+      var sq=r.ftSealQuality, sqCls=sq.score>=70?"lead":(sq.score<40?"risk":"multi");
+      var sqLbl=sq.score>=70?"🟢强封":(sq.score<40?"🔴弱封":"🟡一般");
+      out+=tag(sqCls,sqLbl+"("+sq.score+")","封板质量评分：持续"+sq.sealPct+"%·平均开板"+sq.avgBreakSec+"s·封"+sq.enterCount+"次·炸"+sq.breakCount+"次");
+    }
     if(r.ftTopBuyers&&r.ftTopBuyers.length) out+=tag("lhb","🏛同花顺榜","同花顺龙虎榜买1 "+(r.ftTopBuyers[0].net/1e4).toFixed(0)+"万");
     if(r.ladderPos==="最高板") out+=tag("lead","🏔最高板","当日连板高度最高"); else if(r.ladderPos==="第二梯队") out+=tag("multi","📈第二梯队","仅次于最高板");
     if(r.themeWidth!=null&&r.themeWidth>=3) out+=tag(r.themeWidth>=5?"lead":"multi",r.themeWidth>=5?"🔥强联动"+r.themeWidth:"🔗联动"+r.themeWidth,"所属题材当日涨停家数");
@@ -649,6 +655,7 @@
     if (bn != null && bn >= 2) factors.push("多炸板");
     var mf = num(x.mainFlow);
     if (mf != null) { if (mf > 0) factors.push("主力流入"); else if (mf < 0) factors.push("主力流出"); }
+    if (x.ftSealQuality && x.ftSealQuality.score != null) { var sqs=x.ftSealQuality.score; if(sqs>=70)factors.push("强封("+sqs+")"); else if(sqs<40)factors.push("弱封("+sqs+")"); }
     /* ★ 第3期：消息面情绪（展示层辅助，不参与概率计算） */
     var a2 = analysis();
     if (a2 && a2.sentCells && a2.sentCells.length) {

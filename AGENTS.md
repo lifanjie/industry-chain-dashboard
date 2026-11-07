@@ -1,7 +1,7 @@
 # AGENTS.md — 产业链每日监控看板（给 AI 助手的工作区约定）
 
 > 这份文件由 DSH 自动加载进每一轮上下文。目的只有一个：**别把时间花在噪音文件上**。
-> 工作树（**不含** `.git` / `node_modules`）实测 **15427** 个文件 / **277** MB，其中 **95**% 的体积落在
+> 工作树（**不含** `.git` / `node_modules`）实测 **15457** 个文件 / **277** MB，其中 **95**% 的体积落在
 > `data/`+`archive/`+`backups/`+`history_quarantine/`；真正的源码/配置/测试/文档只有 **13** MB。
 > ⚠ `dist/` 2026-10-09 起**不计入**这组数（用户拍板）：它只有几个可重生成的打包产物，算进来会**每次打包都跳**。
 > ⚠ 这组数**每天都在变**（`data/` 逐日追加、停车区随归档增删）⇒ **唯一实现是 `node scripts/ws_size.js`**，
@@ -14,7 +14,7 @@
 >   **开发期一次性脚本 → `archive/dev-scripts/`（79 → 留 15，见其 `INDEX.md` 旧路径对照表）**、
 >   测试 → `test/`、研发工具 → `tools/`、CLI → `scripts/`、文档 → `docs/`、部署面 → `deploy/`、产物 → `dist/`、
 >   **前端 → `public/`（脚本在 `public/js/`、图标在 `public/icons/`）**、数据 → `data/`、源码 → `src/{core,fetch,server,shared}`。
->   **根目录 297 → 11 个文件**（只剩入口 `server.js`、两个根常量与工程配置）。
+>   **根目录 297 → 12 个文件**（只剩入口 `server.js`、两个根常量、`.env` 凭据与工程配置）。
 >   P1 优化（评估方案第一批）已完成：**反向依赖 6 → 0、循环依赖 2 → 0、根目录 14 → 11、
 >   `tools/dev` 79 → 25**（判据 = **有没有活的下游**：逐文件清单与依据见 `archive/dev-scripts/INDEX.md`；`scripts/acceptance.js` 按**实测**钉在 ≤25，不再用 P1 当天的 15），并补 `.editorconfig` / `.nvmrc` / `deploy/ci.sh` 与 `npm run audit|check`。
 >   P2 进行中：**内联 `on*` 207 → 0**（页面标记与合并源口径都是 0）、内联 `<script>` 0（3568 行外链化）、

@@ -51,7 +51,7 @@ const audit = run(["scripts/structure_audit.js", "--write"]);
   add("P1", "消除反向依赖 / 拆环", /✓ 无反向依赖/.test(rep) && audit.code === 0,
     "structure_audit --write 退出码 " + audit.code + "；" + (rep.match(/✓ 无反向依赖[^\n]*/) || ["?"])[0]);
   const rootFiles = fs.readdirSync(ROOT).filter(f => fs.statSync(path.join(ROOT, f)).isFile());
-  add("P1", "根目录只剩工程配置", rootFiles.length === 11 && !rootFiles.includes("alerts_log.json") && !rootFiles.includes("vapid_keys.json"),
+  add("P1", "根目录只剩工程配置", rootFiles.length <= 12 && !rootFiles.includes("alerts_log.json") && !rootFiles.includes("vapid_keys.json"),
     rootFiles.length + " 个：" + rootFiles.join(","));
   const toolsDev = fs.readdirSync(path.join(ROOT, "tools/dev")).length;
   /* ★ 2026-10-12（用户拍板 A）：这一格原先钉 P1 当天的 `≤15`，而 P2–P7 又往 tools/dev 加了 10 个**都带活下游**的
