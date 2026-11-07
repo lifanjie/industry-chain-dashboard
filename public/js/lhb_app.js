@@ -38,12 +38,10 @@
   }
   /* 封板类型：优先用服务端算好的 `sealType`（同花顺 `limit_up_type` + 首封/末封/开板兜底，
    * 唯一实现是 `lhb_analysis.sealTypeOf`）；页面只做兜底显示，不重造口径。 */
-  var SEAL_DEF = {
-    "一字板": "一字板：09:25 集合竞价直接封死涨停价，全天未打开。说明买方力量极强、卖方惜售，次日通常仍高开但追入难度大。判定：首封=末封=09:25 且炸板次数=0",
-    "T字板": "T字板：09:25 竞价即封涨停，盘中曾被砸开但随后重新封回。存在可成交窗口，是打板族的主要目标。判定：首封 09:25、末封更晚或炸板≥1",
-    "换手板": "换手板：非竞价阶段封死，盘中经过充分换手后才封住涨停（含尾盘封板）。筹码交换充分，分歧转一致的过程，次日走势取决于封板质量"
-  };
-  var TI_D={"主动":"主动开板：≥2项指标指向主力出货/减仓（开板多·成功率低·高换手·尾盘回封·封单薄）⚠仅供参考","被动":"被动开板：≥2项指标指向洗盘/外部冲击（单次开板·成功率高·低换手·早盘回封·封单厚）⚠仅供参考","中性":"意图不明确：主动/被动特征均不足2项，无法判断主力意图 ⚠仅供参考"};
+  var SEAL_DEF = { "一字板": "一字板：09:25竞价封死未开。买方极强卖方惜售，次日追入难。判定：首封=末封=09:25且炸板0",
+    "T字板": "T字板：09:25封后盘中被砸开又回封。有可成交窗口，打板族主要目标。判定：首封09:25、末封更晚或炸板≥1",
+    "换手板": "换手板：盘中充分换手后封板(含尾盘封)。筹码交换充分，分歧转一致" };
+  var TI_D={"主动":"主动开板(≥2项出货:开板多·成功率低·高换手·尾盘回封·封单薄)⚠","被动":"被动开板(≥2项洗盘:单次开板·成功率高·低换手·早盘回封·封单厚)⚠","中性":"意图不明确(特征不足2项)⚠"};
   function sealType(r) {
     if (!r) return null;
     if (r.sealType) return r.sealType;
@@ -65,7 +63,6 @@
    * （两页共用同一个 map；本文件不再自己扫 PRESETS，避免 /lhb 与 /limitup 各算一份） */
   var CHAIN = (window.LhbDetail && window.LhbDetail.CHAIN) || { of: {}, label: {} };
   function chainsOf(code) { return window.LhbDetail ? window.LhbDetail.chainsOf(code) : []; }
-
   /* ---------------- 交叉身份（同一只票在两张榜上） ---------------- */
   function crossMaps() {
     var d = S.data, out = { zt: {}, zb: {}, lhb: {}, sameDay: false };
@@ -88,7 +85,10 @@
     if (L) out += tag("lead", "👑", "龙头候选：" + (L.roles || []).join("/") +
       ((L.concepts && L.concepts.length) ? " · " + L.concepts.join("/") : (L.concept ? " · " + L.concept : "")));
     var st = sealType(r);
-    if (st) out += tag(st === "一字板" ? "risk" : (st === "T字板" ? "multi" : "seal"), st, SEAL_DEF[st]);
+    if (st) out += tag(st==="一字板"?"risk":(st==="T字板"?"multi":"seal"),st,SEAL_DEF[st]);
+    var ti=r.tOpenIntent; if(ti&&TI_D[ti]) out+=tag(ti==="主动"?"risk":(ti==="被动"?"seal":"multi"),ti==="主动"?"⚠主动":(ti==="被动"?"✓被动":"中性"),TI_D[ti]);
+    if(r.ladderPos==="最高板") out+=tag("lead","🏔最高板","当日连板高度最高"); else if(r.ladderPos==="第二梯队") out+=tag("multi","📈第二梯队","仅次于最高板");
+    if(r.themeWidth!=null&&r.themeWidth>=3) out+=tag(r.themeWidth>=5?"lead":"multi",r.themeWidth>=5?"🔥强联动"+r.themeWidth:"🔗联动"+r.themeWidth,"所属题材当日涨停家数");
     var W = whyOf(r.code);
     if (W && !W.in && (r.lbc || 0) >= 2) out += tag("risk", "未入候选", (W.why || []).join("；"));
     return out;

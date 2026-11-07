@@ -281,6 +281,43 @@ function statsOf(days) {
     const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
     return x > 0 ? 1 - p : p;
   }
+  /* ★ 龙虎榜机构参与度 × tOpenIntent 交叉分析
+   *   龙虎榜存档在 data/lhb/YYYYMMDD.json（与 hist/ 分开），需显式加载 */
+  const intentLhbCross = (function() {
+    const LHB_DIR = path.join(DATA, "lhb");
+    const groups = { "被动_机构买": { n: 0, hit: 0 }, "被动_机构卖": { n: 0, hit: 0 }, "被动_无榜": { n: 0, hit: 0 },
+      "主动_机构买": { n: 0, hit: 0 }, "主动_机构卖": { n: 0, hit: 0 }, "主动_无榜": { n: 0, hit: 0 },
+      "中性_机构买": { n: 0, hit: 0 }, "中性_机构卖": { n: 0, hit: 0 }, "中性_无榜": { n: 0, hit: 0 } };
+    let daysWithLhb = 0;
+    for (let i = 0; i < order.length - 1; i++) {
+      const d = byDay[order[i]], nxt = byDay[order[i + 1]];
+      const nset = new Set((nxt.rows || []).map(r => r.code));
+      // 从 data/lhb/YYYYMMDD.json 加载龙虎榜（hist/ 里没有 lhb 字段）
+      const ymd = String(d.day).replace(/\D/g, "");
+      const lhbFile = path.join(LHB_DIR, ymd + ".json");
+      let lhbRows = [];
+      try { const lj = JSON.parse(fs.readFileSync(lhbFile, "utf8")); lhbRows = (lj && lj.lhb && lj.lhb.rows) || []; } catch (e) {}
+      if (lhbRows.length) daysWithLhb++;
+      const lhbMap = {};
+      lhbRows.forEach(x => { if (x && x.code && x.orgNet != null) lhbMap[x.code] = x.orgNet; });
+      (d.rows || []).filter(r => !r.isSt && !r.isBse).forEach(r => {
+        const intent = A.tOpenIntent(r);
+        if (!intent) return;
+        const orgNet = lhbMap[r.code];
+        const lhbTag = orgNet == null ? "无榜" : (orgNet > 0 ? "机构买" : "机构卖");
+        const key = intent + "_" + lhbTag;
+        if (groups[key]) { groups[key].n++; if (nset.has(r.code)) groups[key].hit++; }
+      });
+    }
+    const out = {};
+    Object.keys(groups).forEach(k => { const g = groups[k]; out[k] = { n: g.n, hit: g.hit, rate: g.n ? g.hit / g.n : null }; });
+    const bpBuy = out["被动_机构买"], asSell = out["主动_机构卖"];
+    const diff = (bpBuy && bpBuy.rate != null && asSell && asSell.rate != null) ? bpBuy.rate - asSell.rate : null;
+    return { groups: out, daysWithLhb: daysWithLhb, totalDays: order.length,
+      highlight: { passiveOrgBuy: bpBuy, activeOrgSell: asSell, diff: diff },
+      note: daysWithLhb < 30 ? "龙虎榜存档仅 " + daysWithLhb + "/" + order.length + " 天，样本不足" :
+        "被动+机构买 vs 主动+机构卖" + (diff != null ? " 差 " + (diff * 100).toFixed(1) + "pp" : " 样本不足") };
+  })();
 
   /* H1：题材龙头 vs **同题材非龙头**（D+1 是否仍涨停） */
   const hitDaily = [];
@@ -340,7 +377,7 @@ function statsOf(days) {
     window: { from: order[0] || null, to: order[order.length - 1] || null, days: order.length, missing: [] },
     coverage: { days: order.length, expected: order.length },
     daily: daily, baseRates: { cells: cellsOut, breadth: breadthOut, byStreak: byStreakOut, byIntent: byIntentOut },
-    intentEval: h9, intentBrierEval: h9b,
+    intentEval: h9, intentBrierEval: h9b, intentLhbCross: intentLhbCross,
     leaderEval: leaderEval,
     themeEval: themeEval,
     market: { q: market.q, cells: market.cells || [], unconditional: null },
