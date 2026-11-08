@@ -50,7 +50,7 @@
     if (!lhbRows.length) {
       box.innerHTML = "<div class='empty'>没有龙虎榜数据（可能未到发布日）。</div>";
       if (note) note.textContent = "";
-      syncChips(false);
+      syncChips(false, (opt && opt.flt) || "");
       return;
     }
 
@@ -104,7 +104,7 @@
     rb.innerHTML = "<span class='ml'>上榜原因（点击按原因筛选）</span><div id='crossReason' class='crossreason'></div>";
     box.appendChild(rb);
     if (note) note.textContent = (sameDay ? "同日交叉只作描述" : "榜单滞后，不做交叉标记") + " · 历史证据未通过预注册，不是预测";
-    syncChips(sameDay);
+    syncChips(sameDay, (opt && opt.flt) || "");
     bindReasons(lhbRows);
   }
 
@@ -120,10 +120,11 @@
     }).join("") : "";
   }
 
-  function syncChips(sameDay) {
+  function syncChips(sameDay, flt) {
     [["crossZt", "同日涨停"], ["crossZb", "同日炸板"]].forEach(function (p) {
       var el = $(p[0]); if (!el) return;
       el.disabled = !sameDay;
+      el.classList.toggle("on", !!sameDay && flt === p[0]);
       el.title = sameDay ? ("只看同时" + (p[1] === "同日涨停" ? "涨停" : "炸板") + "的上榜股") : "榜单与数据日不同，不做交叉标记（禁用）";
     });
   }

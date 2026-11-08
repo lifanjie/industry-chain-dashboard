@@ -698,7 +698,7 @@
     else if (S.ldTab==="concept") { mlNote=" · 题材龙头（H8）："+(tv?(ST_MAP[tv.status]||"未评估"):"未评估")+(tv&&tv.holdout?"（n="+tv.holdout.nLead+" · "+(tv.holdout.uplift*100).toFixed(1)+"pp · |t|="+(tv.holdout.tUplift&&tv.holdout.tUplift.t!=null?Math.abs(tv.holdout.tUplift.t).toFixed(2):"—")+"）":""); }
     var baseNote = S.ldTab==="market"?"市场龙头：连板→成交额（H4）":(S.ldTab==="concept"?"题材：≥3只共享的非通用事件标签；龙头须 2 板以上":"可买：2 板以上且非一字");
     var le=a.eval&&a.eval.lhbEval, lhbNote=le?" · 龙虎榜参考："+(ST_MAP[le.h6]||"未验证")+"（不参与排序）":"";
-    var pe=a.eval&&a.eval.probEval, probNote=pe?" · 次日概率："+(ST_MAP[pe.status]||"未验证")+(pe.status==="passed"?"（"+pe.n+"条 · ECE "+(pe.ece*100).toFixed(1)+"pp · "+String(pe.from).slice(0,7)+"~"+String(pe.to).slice(0,7)+"）":""):"";
+    var pv=a.eval&&a.eval.probV2Eval, probNote=pv?" · 次日概率：v2 "+(ST_MAP[pv.status]||"未验证")+(pv.status==="passed"?"（"+pv.n+"条 · ECE "+(pv.ece*100).toFixed(1)+"pp · "+String(pv.from).slice(0,7)+"~"+String(pv.to).slice(0,7)+"）":""):"";
     $("leaderNote").textContent = "共 "+rows.length+" 只 · "+baseNote+mlNote+lhbNote+probNote;
   }
 
@@ -762,26 +762,30 @@
     renderTable($("zbTbl"), "zb", zb, "没有符合条件的炸板");
     var lhbAll=(d.lhb&&d.lhb.rows)||[], orgN=0, posN=0, negN=0;
     lhbAll.forEach(function(r){if(num(r.orgNet)!=null){orgN++;if(r.orgNet>0)posN++;if(r.orgNet<0)negN++;}});
-    var fltTag=S.flt?"「"+FLT[S.flt]+"」":"", lhbEmpty=(S.flt==="orgBuy"||S.flt==="orgSell")?"没有"+fltTag+"的票（机构 "+orgN+"：净买 "+posN+"/净卖 "+negN+"）":(S.flt?"没有"+fltTag+"的票（全表 "+lhbAll.length+"）":"没有符合条件的龙虎榜");
+    var fltTag=S.flt?"「"+FLT[S.flt]+"」":"";
+    var lhbEmpty = S.q ? ("没有匹配「"+S.q+"」的龙虎榜（全表 "+lhbAll.length+"）")
+      : (S.crossFlt ? ("没有"+(S.crossFlt==="crossZt"?"同日涨停":"同日炸板")+"的龙虎榜（全表 "+lhbAll.length+"）")
+      : ((S.flt==="orgBuy"||S.flt==="orgSell")?"没有"+fltTag+"的票（机构 "+orgN+"：净买 "+posN+"/净卖 "+negN+"）":(S.flt?"没有"+fltTag+"的票（全表 "+lhbAll.length+"）":"没有符合条件的龙虎榜")));
     var pg=window.LhbDetail?window.LhbDetail.sliceRows(lhb,S.page,S.pageSize):{rows:lhb,page:1};
     S.page=pg.page; renderTable($("lhbTbl"),"lhb",pg.rows,lhbEmpty);
     if(window.LhbDetail)window.LhbDetail.fillPager($("lhbPager"),$("lhbPageInfo"),$("lhbPrev"),$("lhbNext"),lhb.length,S.page,S.pageSize);
     bindLhbRows(); renderLhbSeries(); renderTable($("seriesTbl"),"series",sortRows((d.series||[]),S.sort.series),"没有历史数据");
-    if (window.LhbCross) window.LhbCross.render(d, { analysis: analysis(), cross: S.cross });
+    if (window.LhbCross) window.LhbCross.render(d, { analysis: analysis(), cross: S.cross, flt: S.crossFlt });
     var onLhb=S.cross.sameDay?zt.filter(function(r){return S.cross.lhb[r.code];}).length:null;
     var rs = (d.zt && d.zt.reasons) || null;
     var rsnNote = rs ? (rs.ok ? " · 原因 " + rs.matched + "/" + rs.total : " · 原因取不到") : "";
     if ($("ztNote")) $("ztNote").textContent = "共 " + zt.length + " 只" + (onLhb == null ? "" : " · 其中 " + onLhb + " 只同时上龙虎榜") + rsnNote +
       (S.onlyProm ? " · 仅晋级" : "") + (S.onlyHigh ? " · 2 板以上" : "") + (S.sealQ70 ? " · 封板质量≥70" : "") + (S.mainIn ? " · 主力流入" : "") + (S.earlyThick ? " · 早封+厚封单" : "") + (S.sealFlt ? " · " + S.sealFlt : "") + (S.intentFlt ? " · 意图:" + S.intentFlt : "") + (S.concept ? " · 已按概念筛选" : "") + (S.q ? " · 搜索「" + S.q + "」" : "");
-    if ($("zbNote")) $("zbNote").textContent = "共 " + zb.length + " 只 · 封板率 = 涨停 ÷（涨停 + 炸板）";
+    if ($("zbNote")) $("zbNote").textContent = "共 " + zb.length + " 只 · 封板率 = 涨停 ÷（涨停 + 炸板）" + (S.q ? " · 搜索「" + S.q + "」· 命中 " + zb.length + " 只" : "");
     var lb = d.lhb || {};
     /* 净买合计/买卖家数：服务端 `lhb.summary` 是唯一实现；旧缓存缺它时才用展示层兜底求和 */
     var sm = lb.summary || (window.LhbDetail ? window.LhbDetail.summary(lhbAll) : null);
     var netTxt = sm && sm.net != null ? ((sm.net > 0 ? "+" : "") + yi(sm.net) + " 亿") : "—";
+    var crossTxt = S.crossFlt ? (S.crossFlt === "crossZt" ? " · 同日涨停" : " · 同日炸板") : "", hitTxt = (S.flt ? " · <b>仅" + esc(FLT[S.flt]) + "</b>" : "") + (S.q ? " · 搜索「" + esc(S.q) + "」" : "") + crossTxt + ((S.flt || S.q || S.crossFlt) ? " · 命中 " + lhb.length + " 只" : "");
     if ($("lhbNote")) $("lhbNote").innerHTML = lb.day
       ? ("共 " + lb.count + " 只 · 净买合计 " + netTxt + "（" + (sm ? sm.netBuy + " 买 / " + sm.netSell + " 卖" : "—") + "）" +
         " · 机构数据 " + orgN + "（净买 " + posN + " / 净卖 " + negN + "）" +
-        (S.flt ? " · <b>仅" + esc(FLT[S.flt]) + "</b>（" + lhb.length + " 只）" : "") +
+        hitTxt +
         " · 榜单日 " + esc(lb.day) +
         (lb.sameDay ? " · 与涨停池同日" : " <span class='tag lag'>滞后：与数据日不同</span> · 不做交叉标记"))
       : "取不到（可能未到发布日）";

@@ -417,7 +417,7 @@
     (cols || []).forEach(function (c) {
       var d = (!m && c.k !== "name" && hide && hide[c.k]) ? "none" : "";
       Array.prototype.forEach.call(tbl.querySelectorAll("[data-k='" + c.k + "']"), function (el) { el.style.display = d; });
-    });
+    }); if (!m) { var empty = tbl.querySelector("tbody td.empty"); if (empty) empty.colSpan = (cols || []).filter(function (c) { return c.k === "name" || !hide || !hide[c.k]; }).length; }
   }
   /** 工具栏「⚙ 列」弹层：复选框 + 重置；点外部/Esc 关闭。hide 对象就地改，onChange 负责存盘/重画。 */
   function wireCols(btn, pop, cols, hide, onChange, onReset) {

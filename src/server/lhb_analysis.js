@@ -686,6 +686,7 @@ function attach(payload, stats) {
           buyUplift: m.desc && m.desc.buyUplift };
       })() : null,
       lhbEval: stats.lhbEval || null,
+      probV2Eval: stats.probV2 && stats.probV2.eval ? { status: stats.probV2.eval.status, n: stats.probV2.eval.n, ece: stats.probV2.eval.ece, from: stats.probV2.from, to: stats.probV2.to } : null,
       crossEval: stats.crossEval || null,
       probTable: (stats.probEval && stats.probEval.table) || [],
       probEval: stats.probEval ? { status: stats.probEval.status, from: stats.probEval.from, to: stats.probEval.to,

@@ -391,7 +391,10 @@ async function doBuild(opts) {
     const key = cur.zt.rows.map(r => r.code).sort().join(",");
     let res = (reasonCache.day === day && reasonCache.key === key && Date.now() - reasonCache.at < 10 * 60 * 1000) ? reasonCache.res : null;
     if (!res) { res = await REASON.fetchReasons(day); reasonCache = { day: day, key: key, at: Date.now(), res: res }; }
-    const filled = ztNeedReason ? REASON.applyReasons(cur.zt.rows, res) : { hit: 0, total: cur.zt.rows.length };
+    /* ★ 2026-11-08 修：只有炸板池需要补原因时，涨停池的 matched 也要保留（否则 #ztNote 显示「原因 0/32」，
+     *   而存档 reasons.meta 明明是 32/32）。优先用存档的元信息，旧存档没带就按行里已有 reason 数。 */
+    const knownZt = ztNeedReason ? 0 : (snapCur && snapCur.reasons && snapCur.reasons.matched != null ? snapCur.reasons.matched : cur.zt.rows.filter(r => r.reason).length);
+    const filled = ztNeedReason ? REASON.applyReasons(cur.zt.rows, res) : { hit: knownZt, total: cur.zt.rows.length };
     /* 炸板池也补上同花顺原因/封板类型等字段（按 code 匹配，同一份数据） */
     if (cur.zb && cur.zb.rows) REASON.applyReasons(cur.zb.rows, res);
     reasonMeta = { ok: !!res.ok, count: res.count || 0, withReason: res.withReason || 0,
