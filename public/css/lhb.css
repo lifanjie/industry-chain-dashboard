@@ -233,3 +233,6 @@ body.drawerOpen{overflow:hidden}
   .dgrid{grid-template-columns:1fr 1fr}
   .seg{flex:1 1 100%}
 }
+.crossreason{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.crossreason .chip{font-size:11.5px}
+.crossreason .sub{flex:1 1 100%}

@@ -1287,3 +1287,39 @@ B2b 差 0.4% 没过（0.1451 > 0.98×0.1477），B3 相对"已落地者"B1 改�
 `node test/test_lhb.js` · `node tools/lhb_audit.js` · `node test/test_seal_minute.js` · `npm run check`。
 
 **剩余**：模型仍不含 quality；若要让 quality 影响概率，需新预注册 v7（`oneWord × quality` 交互，判据沿用 v4 的 hold 60 天/Brier/ECE/两半），本轮不启动。
+
+---
+
+## §七百〇五 龙虎榜页：关联面板 + 同日交叉筛选 + H10 关联预注册（2026-11-08）
+
+**用户点名**：① 完善/优化龙虎榜界面 ② 强化龙虎榜跟涨停板的关联预测 ③ 全面检测和修复。
+
+**观测**（page_probe，2026-11-08 22:14）：
+- `/lhb` 桌面 **63 行**、手机 **10 行/页**、`consoleErrors 0`、无横滚；`/limitup` **32 行**、0 error。
+- 详情抽屉只传 `zt` ⇒ 同日**炸板**的上榜股被写成「今日未涨停」（已修）。
+- 龙虎榜页没有关联面板；`analysis.intentLhbCross` 已下发但页面 0 消费者，且只覆盖 **14/246** 天（`data/lhb/` 只有近期存档）。
+- H6 **insufficient**（覆盖 74.4%、pos n=10 vs nonpos n=21、差 −21.4pp）、H7 **failed**（Brier 改善 +12.6%、ECE 6.2pp > 5pp）。
+
+**H10 预注册结果（`docs/lhb_cross_prereg.md`）**：
+- 窗口 **220 天**（2024-04-01~2025-02-28；`lhb_hist` 从 2025-03 起 `orgNet` 全 0 ⇒ 只用机构可用窗口）/ **14,654 事件**；
+  train **4,888** / hold **9,766**；LHB 覆盖 **34.6%**；机构买 **n=689** / 无榜 **n=6,849**。
+- A 分层差（机构买 vs 无榜）**0.4pp**（10 层）· 两半 **+4.9 / −1.3pp** · 非重叠 t **0.38**。
+- B Brier **0.1875 vs 0.1865**（改善 **−0.5%**）· ECE **7.3pp** · 两半 **−0.8 / −0.2%**。
+- ⇒ **failed**：不落地入模、不写成次日概率；页面只展示「未验证」与上述数字。
+
+**改动**：
+1. 新增 `public/js/lhb_cross.js`（关联面板：同日涨停/炸板/机构净买交叉；H6/H6b/H7 证据；`intentLhbCross` 覆盖披露；
+   H10 结果；上榜原因下钻）+ `lhb.html` 挂载点/两枚 chip + `lhb.css`。
+2. `lhb_app.js` 接线（`S.crossFlt`、`LhbCross.render/filter/mount`、详情传 `zb`）；`lhb_detail.js` 区分「今日炸板」；
+   `lhb_api.js` 透传 `lhbEval` 数字与 `crossEval`；`lhb_analysis.attach` 透传 `crossEval`。
+3. 登记：页面 `<script>` / `sw.js` SHELL（**v195 → v196**）/ `server.js` STATIC_ALLOW / `pack_deploy` FRONTEND；
+   `test_lhb` +1 断言（关联面板 / 导出 / 接线 / 详情炸板）。
+4. 新增 `tools/lhb_cross_study.js`（只读 H10；`--apply` 写 `data/lhb/cross_eval.json`）。
+5. **不改** 12 列 `probV2`、不改涨停板页布局、不手改 `data/`。
+
+**判据命令**：
+`node tools/lhb_cross_study.js --eval --json` · `node test/test_lhb.js`（**172**）· `node test/test_dashboard.js`（**565**）·
+`node test/page_probe.js --page=lhb` / `--mobile` / `--page=limitup` · `node tools/lhb_audit.js` · `npm run check`。
+
+**剩余**：H10 failed（关联入模无证据）；`lhb_hist` 2025-03 起机构字段缺失（数据边界，需数据侧补抓才能扩样本）；
+`intentLhbCross` 仍只有 14/246 天；H6/H7 未过。

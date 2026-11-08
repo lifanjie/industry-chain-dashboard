@@ -196,7 +196,8 @@ console.log("\n=== 5. 页面静态契约（CSP / 无内联 / 不 eval）===");
   chk("页面存在且引用了自己的样式与脚本", html.indexOf("/lhb.css") >= 0 && html.indexOf("/lhb_app.js") >= 0 && html.indexOf("/presets.js") >= 0);
   chk("没有内联 `<script>` 块（CSP script-src 无 unsafe-inline）", !/<script(?![^>]*\bsrc=)[^>]*>/i.test(html));
   chk("没有内联 `on*` 事件属性", !/\son[a-z]+\s*=/i.test(html));
-  const app = read("public/js/lhb_app.js");
+  const app = read("public/js/lhb_app.js"), cross = read("public/js/lhb_cross.js");
+  chk("关联面板/导出/接线/详情炸板", html.indexOf("/lhb_cross.js") >= 0 && html.indexOf("crossBox") >= 0 && html.indexOf("crossZt") >= 0 && html.indexOf("crossZb") >= 0 && cross.indexOf("window.LhbCross") >= 0 && cross.indexOf("render:") >= 0 && cross.indexOf("filter:") >= 0 && cross.indexOf("mount:") >= 0 && app.indexOf("LhbCross.filter") >= 0 && app.indexOf("LhbCross.render") >= 0 && read("public/js/lhb_detail.js").indexOf("今日炸板") >= 0);
   chk("脚本 fetch 的是本页端点 `/api/lhb`", app.indexOf('fetch("/api/lhb"') >= 0);
   chk("脚本无 eval / document.write / new Function（CSP 与注入风险）",
     !/\beval\s*\(/.test(app) && !/document\.write/.test(app) && !/new Function/.test(app));

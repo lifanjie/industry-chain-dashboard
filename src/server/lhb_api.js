@@ -26,9 +26,17 @@ function statsOf() {
     } catch (e) { /* 可选研究文件 */ }
     try {
       const l = JSON.parse(fs.readFileSync(path.join(DATA, "lhb", "lhb_eval.json"), "utf8"));
-      if (l && l.schema === 1) s.lhbEval = { h6: l.h6 && l.h6.h6 && l.h6.h6.status, h6b: l.h6 && l.h6.h6b && l.h6.h6b.status,
-        h7: l.h7 && l.h7.status, from: l.from, to: l.to };
+      if (l && l.schema === 1) {
+        const h6 = l.h6 && l.h6.h6, h6b = l.h6 && l.h6.h6b, h7 = l.h7;
+        s.lhbEval = { h6: h6 && h6.status, h6b: h6b && h6b.status, h7: h7 && h7.status, from: l.from, to: l.to,
+          h6n: h6 && h6.n, h6rate: h6 && h6.rate, h6diff: h6 && h6.diff, h6cov: h6 && h6.coverage,
+          h7n: h7 && h7.n && h7.n.hold, h7imp: h7 && h7.improvement, h7ece: h7 && h7.ece };
+      }
     } catch (e) { /* 可选研究文件 */ }
+    try {
+      const c = JSON.parse(fs.readFileSync(path.join(DATA, "lhb", "cross_eval.json"), "utf8"));
+      if (c && c.schema === 1) s.crossEval = c;
+    } catch (e) { /* 可选研究文件：未跑 H10 就不展示结果 */ }
     try {
       const p = JSON.parse(fs.readFileSync(path.join(DATA, "lhb", "prob_eval.json"), "utf8"));
       if (p && p.schema === 1) s.probEval = p;

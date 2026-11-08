@@ -151,7 +151,7 @@
     if (!note) return;
     var lb = (data && data.lhb) || {};
     note.textContent = rows.length
-      ? ("存档逐日统计（data/lhb/）" + (lb.lag ? " · 榜单滞后至 " + dashDay(lb.day) : "") + " · 缺日「无存档」不当 0")
+      ? ("当日用实时榜单、历史日读 data/lhb/ 存档" + (lb.lag ? " · 榜单滞后至 " + dashDay(lb.day) : "") + " · 缺日「无存档」不当 0")
       : "还没有近 5 日存档";
   }
 
@@ -195,7 +195,7 @@
 
     var ztHtml;
     if (!o.sameDay) ztHtml = "<div class='dnote'>榜单日与数据日不同，不做交叉标记。</div>";
-    else if (!z) ztHtml = "<div class='dnote'>今日未涨停（不在涨停池）。</div>";
+    else if (!z) ztHtml = o.zb ? ("<div class='dnote'>今日炸板（不在涨停池）：炸板 " + (o.zb.breakCnt == null ? "—" : o.zb.breakCnt) + " 次 · 距涨停 " + (o.zb.toLimit == null ? "—" : o.zb.toLimit.toFixed(2) + "%") + "</div>") : "<div class='dnote'>今日未涨停（不在涨停池）。</div>";
     else {
       var p = o.prob && num(o.prob.n) >= 20 ? (o.prob.p * 100).toFixed(1) + "%<span class='sub r'>n=" + o.prob.n + (o.prob.sampleTo ? " · 训练至 " + o.prob.sampleTo : "") + "</span>" : "<span class='sub'>样本不足或无概率</span>";
       var sqRow = z.ftSealQuality ? ["封板质量", "<b class='" + (z.ftSealQuality.score >= 70 ? "up" : (z.ftSealQuality.score < 40 ? "down" : "")) + "'>" + z.ftSealQuality.score + "</b><span class='sub r'> 持续" + z.ftSealQuality.sealPct + "% · 开板" + z.ftSealQuality.avgBreakSec + "s · 封" + z.ftSealQuality.enterCount + "次</span>", "<span class='sub'>质量高 ≠ 次日概率高：强封次日涨停率更高，但开盘溢价也更高（开盘买收益更低）</span>"] : null;
@@ -225,7 +225,7 @@
         ztHtml += "<div class='dnote' style='margin-top:6px'><b>封板时序：</b>" + tlParts.join("") + "</div>";
       }
     }
-    out.push("<h3>同日涨停</h3>" + ztHtml);
+    out.push("<h3>同日涨停/炸板</h3>" + ztHtml);
 
     var rs = row.reasons || [];
     out.push("<h3>上榜原因</h3><ul class='drsn'>" + (rs.length

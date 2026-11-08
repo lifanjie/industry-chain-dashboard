@@ -16,7 +16,7 @@
   var LS = (function () { try { return window.localStorage; } catch (e) { return null; } })();
 
   var S = {
-    data: null, loading: false, q: "", onlyProm: false, onlyHigh: false, sealQ70: false, mainIn: false, earlyThick: false, sealFlt: "", intentFlt: "", flt: "", page: 1, pageSize: 10, hideCols: {}, colOrder: [], colW: {},
+    data: null, loading: false, q: "", onlyProm: false, onlyHigh: false, sealQ70: false, mainIn: false, earlyThick: false, sealFlt: "", intentFlt: "", flt: "", crossFlt: "", page: 1, pageSize: 10, hideCols: {}, colOrder: [], colW: {},
     mode: "chain", concept: null, ldTab: "market", lead: {}, leadWhy: {},
     cross: { zt: {}, zb: {}, lhb: {}, sameDay: false },
     sort: {
@@ -357,6 +357,7 @@
     else if (S.flt === "netSell") rows = rows.filter(function (r) { return num(r.net) != null && r.net < 0; });
     else if (S.flt === "orgBuy") rows = rows.filter(function (r) { return num(r.orgNet) != null && r.orgNet > 0; });
     else if (S.flt === "orgSell") rows = rows.filter(function (r) { return num(r.orgNet) != null && r.orgNet < 0; });
+    if (S.crossFlt && window.LhbCross && S.cross && S.cross.sameDay) rows = window.LhbCross.filter(rows, S.crossFlt, S.cross);
     return rows;
   }
   function ztRows() {
@@ -740,7 +741,7 @@
     var r = rows.filter(function (x) { return x.code === code; })[0];
     if (!r) return;
     var z = S.cross.zt[code] || null;
-    window.LhbDetail.open(r, { zt: z, sameDay: S.cross.sameDay, sealType: z ? sealType(z) : null,
+    window.LhbDetail.open(r, { zt: z, zb: S.cross.zb[code], sameDay: S.cross.sameDay, sealType: z ? sealType(z) : null,
       leader: leadOf(code), prob: z ? (z.prob || null) : null, chains: chainsOf(code), day: (S.data.lhb || {}).day, ind: indOf(r) });
   }
   function renderAll() {
@@ -752,7 +753,7 @@
       [["ladder","加载失败或没有数据"],["promBox","没有晋级数据"],["conceptBox","没有涨停数据"]].forEach(function(a){var el=$(a[0]);if(el)el.innerHTML="<div class='empty'>"+a[1]+"</div>";});
       if($("moodBox"))renderMood(); if($("leaderTbl"))renderLeaders(); return;
     }
-    S.cross=crossMaps(); S.lead={}; var an=analysis();
+    S.cross=crossMaps(); if (!S.cross.sameDay && S.crossFlt) S.crossFlt=""; S.lead={}; var an=analysis();
     S.leadWhy=(an&&an.leadWhy)||{};
     if(an)(an.leaders||[]).forEach(function(x){S.lead[x.code]=x;});
     if($("moodBox"))renderMood(); if($("leaderTbl"))renderLeaders(); if($("ladder"))renderLadder(); if($("promBox"))renderProm(); if($("conceptBox"))renderConcept();
@@ -766,6 +767,7 @@
     S.page=pg.page; renderTable($("lhbTbl"),"lhb",pg.rows,lhbEmpty);
     if(window.LhbDetail)window.LhbDetail.fillPager($("lhbPager"),$("lhbPageInfo"),$("lhbPrev"),$("lhbNext"),lhb.length,S.page,S.pageSize);
     bindLhbRows(); renderLhbSeries(); renderTable($("seriesTbl"),"series",sortRows((d.series||[]),S.sort.series),"没有历史数据");
+    if (window.LhbCross) window.LhbCross.render(d, { analysis: analysis(), cross: S.cross });
     var onLhb=S.cross.sameDay?zt.filter(function(r){return S.cross.lhb[r.code];}).length:null;
     var rs = (d.zt && d.zt.reasons) || null;
     var rsnNote = rs ? (rs.ok ? " · 原因 " + rs.matched + "/" + rs.total : " · 原因取不到") : "";
@@ -841,6 +843,7 @@
       });
     });
     syncFlt();
+    if (window.LhbCross) window.LhbCross.mount(function (k) { S.crossFlt = (S.crossFlt === k ? "" : k); S.page = 1; renderAll(); });
     /* 手机分页：上一页/下一页 + 屏幕尺寸变化后重画（桌面切换回手机时按当前页夹取） */
     [["lhbPrev", -1], ["lhbNext", 1]].forEach(function (p) {
       var el = $(p[0]); if (el) el.addEventListener("click", function () { S.page = Math.max(1, S.page + p[1]); renderAll(); });
