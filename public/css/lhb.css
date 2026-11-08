@@ -294,7 +294,7 @@ body.drawerOpen{overflow:hidden}
 .crossreason .sub{flex:1 1 100%}
 /* ---------------- 窄屏 ---------------- */
 @media (max-width:700px){
-  .top{padding:8px 10px 6px}
+  .top{position:static;padding:8px 10px 6px}
   .brand h1{font-size:16px}
   main{padding:10px;gap:10px}
   .panel{padding:10px;border-radius:var(--radius)}

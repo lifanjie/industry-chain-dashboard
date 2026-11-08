@@ -1362,7 +1362,7 @@ B2b 差 0.4% 没过（0.1451 > 0.98×0.1477），B3 相对"已落地者"B1 改�
 
 **用户点名**：「全面检查和修复龙虎榜和涨停板的界面BUG」。
 
-**修掉的 7 个真 BUG（都有实测/负向验证）**：
+**修掉的 8 个真 BUG（都有实测/负向验证）**：
 1. **搜索/筛选后空表原因缺失**：`#lhbNote` 只报全量 63、不看命中数；`lhbEmpty` 也不点名搜索/交叉。
    修后：「搜索「…」· 命中 0 只」；空态「没有匹配「…」的龙虎榜（全表 63）」。
 2. **涨停池原因覆盖率被写成 0/32**：`lhb_live` 在「只有炸板池需要补原因」时把涨停池 `filled.hit` 写成 0；
@@ -1375,6 +1375,7 @@ B2b 差 0.4% 没过（0.1451 > 0.98×0.1477），B3 相对"已落地者"B1 改�
 6. **列显隐后空态跨列数错**：隐藏「代码」列后 `td.empty.colSpan` 仍 **10**，而可见列 **9**；
    修后 `applyColVis` 同步（**9/9**，空态宽 1836 vs 表 1837）。
 7. `lhb_detail.applyColVis` 的空态 colspan 修复（同 6）。
+8. **手机端表头被粘性页头遮挡**：窄屏 `.top` sticky 高 **383 / 413px**，表头 `position:sticky;top:0`（z-index 3/2 < `.top` 的 30）⇒ 滚到表格时表头**完全在页头后面**（实测 `thTop=0`、`topBottom=383`）。修：`@media (max-width:700px){.top{position:static}}`；实测滚动 700 后 `thTop=0`、`topBottom=-272`（lhb）/ `-2840`（limitup），表头可见。
 
 **验证**：
 - `test_lhb` **170**、`test_lhb_cols` **18**、`test_dashboard` **565**；page_probe 桌面/手机/limitup **console 0**、无横滚。
@@ -1382,7 +1383,8 @@ B2b 差 0.4% 没过（0.1451 > 0.98×0.1477），B3 相对"已落地者"B1 改�
   组合（净买+搜索+同日涨停）**5**；手机第 7 页 **3 行**；列显隐 code 后 colspan **9**；
   列宽拖拽保持 **7.9%**；列顺序拖拽/`#colReset`；键盘排序/Enter/Space/遮罩/Esc/焦点归还；
   `#ztTbl` 排序、`#zbTbl` 排序、概念下钻 **6 行**、梯队点击 **1 行**。
-- `sw.js` **v197 → v198**。
+- 手机表头：`.top{position:static}` 后滚动 700px，`thTop=0`、`topBottom=-272`（lhb）/ `-2840`（limitup），不再被页头遮挡。
+- `sw.js` **v197 → v199**（v198 修 BUG、v199 修手机表头遮挡）。
 
 **判据命令**：`node test/test_lhb.js` · `node test/test_lhb_cols.js` · `node test/test_dashboard.js` ·
 `node test/page_probe.js --page=lhb` / `--mobile` / `--page=limitup` · `npm run check`（停服务跑）。
