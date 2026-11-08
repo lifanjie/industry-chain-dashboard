@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-11-07T23:52:20",
-  "reason": "v194 封板质量列折叠进详情 + AGENTS.md 188 模块（lhb_lu244 拆分）",
+  "updatedAt": "2026-11-08T09:23:06",
+  "reason": "新增 test_lhb_prob_v2 套件（次日概率 v2）登记断言站点；AGENTS 模块数/require 数同步",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -10,7 +10,7 @@
   "shell": {
     "rule": "code-only-v2",
     "cache": "dsh-shell-v194",
-    "digest": "af73ce921128",
+    "digest": "faedccee0a76",
     "count": 64,
     "unresolved": [
       "m"
@@ -37,8 +37,8 @@
       "lhb.html": "7161e21ffab8",
       "limitup.html": "aefbffb8d301",
       "lhb.css": "23d26e057d57",
-      "lhb_app.js": "4961b42db477",
-      "lhb_detail.js": "bf010d345d57",
+      "lhb_app.js": "09ce181e0ad9",
+      "lhb_detail.js": "55607a53f394",
       "lhb_spark.js": "723477979ac3",
       "dashboard.css": "9375d104f423",
       "mobile.css": "aa771f8a5cab",
@@ -134,6 +134,7 @@
       "node test/test_lhb_seats.js",
       "node test/test_lhb_pager.js",
       "node test/test_lhb_cols.js",
+      "node test/test_lhb_prob_v2.js",
       "node test/test_youzi_update.js",
       "node test/test_us_data.js",
       "node test/test_picks_split.js",
@@ -219,6 +220,7 @@
       "node test/test_lhb_seats.js",
       "node test/test_lhb_pager.js",
       "node test/test_lhb_cols.js",
+      "node test/test_lhb_prob_v2.js",
       "node test/test_youzi_update.js",
       "node test/test_us_data.js",
       "node test/test_picks_split.js",
@@ -290,6 +292,7 @@
       "test_lhb.js": 172,
       "test_lhb_cols.js": 19,
       "test_lhb_pager.js": 14,
+      "test_lhb_prob_v2.js": 30,
       "test_lhb_seats.js": 18,
       "test_local_day.js": 14,
       "test_loop.js": 59,

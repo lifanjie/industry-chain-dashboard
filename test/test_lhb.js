@@ -637,9 +637,8 @@ console.log("\n=== 12. 打板预测（预注册 P1/P2）：龙头排序 / 基准
     h6t.h6.coverage === 1 && h6t.h6.n.pos === 100 && h6t.h6.status === "insufficient" &&
     h7t.n.hold > 0 && typeof h7t.brier === "number" && h7t.table.length > 0,
     JSON.stringify({ h6: h6t.h6.status, h7: h7t.status, hold: h7t.n.hold, table: h7t.table.length }));
-  chk("⑨f H7b 校准概率挂到龙头行：5|N 格 46% / n=50；probEval passed",
-    atMl.analysis.leaders[0].prob && Math.abs(atMl.analysis.leaders[0].prob.p - 0.46) < 1e-9 &&
-    atMl.analysis.leaders[0].prob.n === 50 && atMl.analysis.eval.probEval.status === "passed");
+  chk("⑨f 龙头行**不再**内置 2023–24 冻表概率（展示只认 v2；冻表仍留在 eval.probEval 给前瞻复核）",
+    atMl.analysis.leaders[0].prob === null && atMl.analysis.eval.probEval.status === "passed");
   const mrows = PROB_MON.predictRows([{ code: "600001", name: "A", lbc: 5, qType: "换手板" },
     { code: "600002", name: "B", lbc: 1, qType: "换手板" }], [{ key: ">=5|N", p: 0.46, n: 50, ci: [0.36, 0.56] }]);
   /* ★ 2026-11-07 v174：1 板也进入前瞻 monitor（binOf 阈值从 <2 改为 <1）；

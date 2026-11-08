@@ -166,6 +166,7 @@ run "回填行重跑守卫"  node test/test_picks_bfguard.js
   run "龙虎榜席位"      node test/test_lhb_seats.js
   run "龙虎榜手机分页"  node test/test_lhb_pager.js
   run "龙虎榜列显隐"    node test/test_lhb_cols.js
+  run "次日概率v2"      node test/test_lhb_prob_v2.js
   run "游资名单更新"    node test/test_youzi_update.js
   run "美股/分层/量比"  node test/test_us_data.js
   run "读上一份快照"    node test/test_snapshot_prev_read.js

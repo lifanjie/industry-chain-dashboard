@@ -120,6 +120,9 @@ function statsOf(days) {
   const byDay = {}, order = [];
   days.forEach(d => { byDay[d.day] = d; order.push(d.day); });
   const daily = [], cells = {}, breadth = {};
+  /* ★ 2026-11-08：徽章的**实测率**（每个徽章 n / 命中），页面 tooltip 直接引用它 ——
+   *   徽章文案不再手写死数字，数据一变文案跟着变（docs/lhb_field_dict.md §徽章）。 */
+  const badgeStat = {};
   for (let i = 0; i < order.length; i++) {
     const d = byDay[order[i]], rows = d.rows || [];
     const prev = i > 0 ? byDay[order[i - 1]] : null;
@@ -150,6 +153,9 @@ function statsOf(days) {
       const k = A.cellKey(r);
       const c = cells[k] = cells[k] || { key: k, bucket: A.cellOf(r), n: 0, hit: 0 };
       c.n++; if (nset.has(r.code)) c.hit++;
+      A.flagsOf(r).forEach(f => { const bk = f.replace(/\(.*\)/, "");
+        const bb = badgeStat[bk] = badgeStat[bk] || { key: bk, n: 0, hit: 0 };
+        bb.n++; if (nset.has(r.code)) bb.hit++; });
       /* ★ 第3期：消息面情绪 × streak 聚合 */
       const sent = newsByDayCode[d.day + "|" + r.code] || "none";
       const sentK = sent + "|" + A.streakBucket(r.streak);
@@ -424,13 +430,19 @@ function statsOf(days) {
   const market = A.marketEval(daily);
   const h5 = A.marketEval(daily, { buckets: 3 });
   const h5zt = A.marketEval(daily, { buckets: 3, state: "zt" });
+  /* 全样本基线（徽章 tooltip 的"全样本 N%"用；与 byStreak 同一批事件） */
+  const totN = Object.keys(byStreak).reduce((s2, k) => s2 + byStreak[k].n, 0);
+  const totHit = Object.keys(byStreak).reduce((s2, k) => s2 + byStreak[k].hit, 0);
   const byStreakOut = Object.keys(byStreak).map(k => byStreak[k]).filter(c => c.n >= A.MIN_CELL_N)
     .map(c => Object.assign({}, c, { rate: c.hit / c.n, ci: A.wilson(c.hit, c.n) }));
   return {
     schema: SCHEMA, asOf: new Date().toISOString(),
     window: { from: order[0] || null, to: order[order.length - 1] || null, days: order.length, missing: [] },
     coverage: { days: order.length, expected: order.length },
-    daily: daily, baseRates: { cells: cellsOut, sentCells: sentCellsOut, breadth: breadthOut, byStreak: byStreakOut, byIntent: byIntentOut },
+    daily: daily, badgeBase: totN ? totHit / totN : null, badges: Object.keys(badgeStat).map(k => { const b = badgeStat[k];
+      return { key: b.key, n: b.n, hit: b.hit, rate: b.n ? b.hit / b.n : null, ci: b.n >= A.MIN_CELL_N ? A.wilson(b.hit, b.n) : null }; })
+      .sort((a, b) => b.n - a.n),
+    baseRates: { cells: cellsOut, sentCells: sentCellsOut, breadth: breadthOut, byStreak: byStreakOut, byIntent: byIntentOut },
     intentEval: h9, intentBrierEval: h9b, intentLhbCross: intentLhbCross, intentSealCross: intentSealCross,
     leaderEval: leaderEval,
     themeEval: themeEval,
@@ -458,6 +470,8 @@ function buildStats(opts) {
   st.window.missing = want.filter(d => !have.has(d));
   st.coverage = { days: days.length, expected: want.length, pct: want.length ? days.length / want.length : null,
     missing: st.window.missing.length };
+  /* 次日概率 v2（预注册 docs/lhb_prob_v2_prereg.md）：每日按最近 246 天重拟合，预测 D+1 只用 D-1 及以前的有标签样本 */
+  try { st.probV2 = require("./lhb_prob_model.js").buildProbV2(days); } catch (e) { st.probV2 = null; }
   if (o.apply) writeJson(STATS_FILE, st);
   return { ok: true, stats: st, file: STATS_FILE, applied: !!o.apply };
 }

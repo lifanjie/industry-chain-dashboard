@@ -80,6 +80,11 @@ function capture(day, opts) {
   const target = fileOf(d);
   if (!o.force && fs.existsSync(target)) return { ok: true, day: d, skipped: true, labeled: labeled, file: target };
   const rows = predictRows(s.zt.rows, t.table);
+  /* ★ v2：同一份前瞻里再记当前模型（stats.probV2）的概率，60 天后按同一判据复核；失败不影响旧 H7b 记录 */
+  try {
+    const pv = (readJson(path.join(DATA, "lhb", "stats.json"), null) || {}).probV2;
+    if (pv && pv.model) { const PM = require("./lhb_prob_model.js"), BR = require("./lhb_events.js").breadthOf(s.zt.rows); rows.forEach((x, i) => { const pr = PM.predictOne(pv.model, PM.liveEventOf(s.zt.rows[i], BR)); if (pr && pr.p != null) { x.p2 = pr.p; x.sampleTo = pv.to; } }); }
+  } catch (e) { /* v2 不可用就不记 */ }
   const obj = { schema: SCHEMA, day: d, asOf: new Date().toISOString(),
     table: { from: t.from, to: t.to, status: t.status, brier: t.brier, ece: t.ece },
     rows: rows, count: rows.length };

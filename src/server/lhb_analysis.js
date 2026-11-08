@@ -53,6 +53,7 @@ const oneWord = row => sealTypeOf(row) === "一字板";
  *     当前只作展示维度，不参与龙头排序/概率/仓位决策。 */
 function tOpenIntent(row) {
   if (!row || sealTypeOf(row) !== "T字板") return null;
+  if (row.ftIntent) return row.ftIntent;  /* ★ enrich 前置：FTShare 细化结果只有一份，别再"先算后改" */
   const active = [], passive = [];
   /* ① 开板次数 */
   const open = row.openNum != null ? row.openNum : (row.qOpenNum != null ? row.qOpenNum : (row.breakCnt != null ? row.breakCnt : null));
@@ -485,7 +486,6 @@ function normalizeCandidate(r) {
     sealType: sealTypeOf(r),
     tOpenIntent: tOpenIntent(r),
     amount: amountOf(r),
-    floatCap: r.qFloatCap != null ? r.qFloatCap : r.floatCap,
     ind: r.ind || null,
     mainFlow: r.mainFlow != null ? r.mainFlow : null,  /* ★ P2.2：主力净流入（元）—— 龙头表展示用 */
     ftSealQuality: r.ftSealQuality || null,            /* ★ P2.2：FTShare 封板质量评分 —— 龙头表展示用 */
@@ -514,8 +514,6 @@ function flagsOf(r) {
 function leaderRow(r, role, tag, baseFn, lhbMap, probTable) {
   const base = baseFn ? baseFn(r) : baseRateFor(r, r.__cells || []);
   const l = lhbMap && lhbMap[r.code] ? lhbMap[r.code] : null;
-  const pk = streakBucket(r.streak) + "|" + (oneWord(r) ? "Y" : "N");
-  const pc = (probTable || []).find(x => x.key === pk) || null;
   return { code: r.code, name: r.name, role: role, concept: tag || null, concepts: tag ? [tag] : [],
     streak: r.streak, firstSeal: r.firstSeal, sealRatio: sealRatioOf(r), openNum: r.openNum, ladderPos: r.ladderPos || null, themeWidth: r.themeWidth || null, themeWidthLabel: r.themeWidthLabel || null,
     turnover: r.turnover, amount: r.amount, floatCap: r.floatCap, ind: r.ind || null,
@@ -527,7 +525,7 @@ function leaderRow(r, role, tag, baseFn, lhbMap, probTable) {
     intentBase: r.__intentRates ? intentBaseRateFor(r, r.__intentRates) : null,
     lhb: l ? { net: l.net == null ? null : l.net, orgNet: l.orgNet == null ? null : l.orgNet, orgSeats: l.orgSeats == null ? null : l.orgSeats } : null,
     lhbScore: l ? ((l.orgNet > 0 ? 2 : 0) + (l.net > 0 ? 1 : 0)) : null,
-    prob: pc ? { p: pc.p, n: pc.n, ci: pc.ci, key: pc.key } : null,
+    prob: null,   /* ★ 展示层只认 stats.probV2（docs/lhb_prob_v2_prereg.md）；冻表不再进 UI */
     flags: flagsOf(r) };
 }
 /**
@@ -663,6 +661,7 @@ function attach(payload, stats) {
     intentLhbCross: stats.intentLhbCross || null,
     intentSealCross: stats.intentSealCross || null,
     byStreak: (stats.baseRates && stats.baseRates.byStreak) || [],
+    badges: stats.badges || [], badgeBase: stats.badgeBase != null ? stats.badgeBase : null,   /* ★ 徽章实测率（n/命中）—— 页面 tooltip 与文案的唯一数字源 */
     fineCells: (stats.baseRates && stats.baseRates.cells) || [],
     sentCells: (stats.baseRates && stats.baseRates.sentCells) || [],
     yesterday: prom && prom.base != null ? { base: prom.base, promoted: prom.hit, broken: prom.broken,

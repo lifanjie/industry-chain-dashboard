@@ -97,6 +97,10 @@ const BACKEND = [
   "src/server/lhb_backfill.js", "src/fetch/seal_minute.js", "src/fetch/ftshare_enrich.js",
   /* ★ H7b 前瞻复核（lhb_archive 21:00 懒加载；漏登记 = 部署后不记前瞻） */
   "src/server/lhb_prob_monitor.js",
+  /* ★ 2026-11-08：次日概率 v2 —— 事件表（hist+seal_cache，只读）+ L2 逻辑回归模型（buildStats 每日重拟合、
+   *   lhb_api 每行 annotate）。两者都是**动态 require**（写在函数体里）⇒ 漏登记 = 部署后 stats 没有 probV2、
+   *   页面静默退回旧的两年前冻表。 */
+  "src/server/lhb_events.js", "src/server/lhb_prob_model.js", "src/server/lhb_enrich.js",
   /* ★ 2026-10-06：「现在该不该做一次盘中标记」的**唯一实现**（纯判定，不 require 任何东西 ⇒ 不成环），
    * 八槽表 + 防假新鲜判据；与 snapshot_schedule.js 同一种东西。 */
   "src/server/intraday_schedule.js",

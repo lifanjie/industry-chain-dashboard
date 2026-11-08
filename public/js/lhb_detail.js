@@ -197,7 +197,7 @@
     if (!o.sameDay) ztHtml = "<div class='dnote'>榜单日与数据日不同，不做交叉标记。</div>";
     else if (!z) ztHtml = "<div class='dnote'>今日未涨停（不在涨停池）。</div>";
     else {
-      var p = o.prob && num(o.prob.n) >= 20 ? (o.prob.p * 100).toFixed(1) + "%<span class='sub r'>n=" + o.prob.n + "</span>" : "<span class='sub'>样本不足或无概率</span>";
+      var p = o.prob && num(o.prob.n) >= 20 ? (o.prob.p * 100).toFixed(1) + "%<span class='sub r'>n=" + o.prob.n + (o.prob.sampleTo ? " · 训练至 " + o.prob.sampleTo : "") + "</span>" : "<span class='sub'>样本不足或无概率</span>";
       var sqRow = z.ftSealQuality ? ["封板质量", "<b class='" + (z.ftSealQuality.score >= 70 ? "up" : (z.ftSealQuality.score < 40 ? "down" : "")) + "'>" + z.ftSealQuality.score + "</b><span class='sub r'> 持续" + z.ftSealQuality.sealPct + "% · 开板" + z.ftSealQuality.avgBreakSec + "s · 封" + z.ftSealQuality.enterCount + "次</span>", ""] : null;
       ztHtml = sheet([
         ["连板", (z.lbc || 1) + " 板", ""],
@@ -207,7 +207,7 @@
         ["开板意图", z.tOpenIntent ? tag(z.tOpenIntent==="主动"?"risk":(z.tOpenIntent==="被动"?"seal":"multi"), z.tOpenIntent==="主动"?"⚠T字·出货":(z.tOpenIntent==="被动"?"✓T字·洗盘":"T字·不明"), tiTipD(z.tOpenIntent, z)) : "—", ""],
         sqRow,
         ["近一年涨停", z.lu244 != null ? z.lu244 + " 次" : "—", ""],
-        ["次日概率", p, ""]
+        ["次日概率（次日仍涨停）", p, ""]
       ].filter(Boolean)) + (o.leader ? "<div class='dnote'>龙头候选：" + esc((o.leader.roles || [o.leader.role]).join("/")) +
         (o.leader.concepts && o.leader.concepts.length ? " · " + esc(o.leader.concepts.join("/")) : "") + "</div>" : "");
       /* ★ 封板时刻时间轴（FTShare enterTimes/breakTimes） */

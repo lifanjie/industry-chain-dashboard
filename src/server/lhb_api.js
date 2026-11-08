@@ -12,8 +12,6 @@ const { DATA } = require("../../data_root.js");
 const Live = require("../fetch/lhb_live.js");
 const Seats = require("../fetch/lhb_seats.js");
 const Analysis = require("./lhb_analysis.js");
-const SealMin = require("../fetch/seal_minute.js");
-const FtEnrich = require("../fetch/ftshare_enrich.js");
 const Lu244 = require("./lhb_lu244.js");   /* ★ P2.3：近一年涨停次数只读注入（见该文件抬头） */
 
 /* 历史统计是收盘后由 `lhb_history --stats` 生成的**只读文件**；读不到就降级（analysis:null），不现算。
@@ -51,50 +49,20 @@ function send(res, code, obj) {
 
 function handle(req, res) {
   const asOf = new Date().toISOString();
-  Live.build().then(j => {
+  Live.build().then(async j => {
     if (!j || !j.ok) return send(res, 502, Object.assign({ ok: false, asOf: asOf }, j || { error: "取数失败" }));
-    let payload = j;
-    try { payload = Analysis.attach(j, statsOf()); }
-    catch (e) { payload = Object.assign({}, j, { analysis: null, analysisError: "analysis 失败：" + (e && e.message || e) }); }
-    /* ★ FTShare 数据增强（免费版）：封单 + 龙虎榜明细 + 资金流向 */
-    const dayStr = (payload.day || "").replace(/-/g, "");
-    const ztRows = (payload.zt && payload.zt.rows) || [];
-    const zbRows = (payload.zb && payload.zb.rows) || [];
+    const st = statsOf();
+    const ztRows = (j.zt && j.zt.rows) || [], zbRows = (j.zb && j.zb.rows) || [];
     /* ★ P2.3：注入近一年涨停次数（lu244，读不到就跳过） */
     const lu = Lu244.map(); if (Object.keys(lu).length) [ztRows, zbRows].forEach(rows => rows.forEach(r => { if (r.code && lu[r.code] != null) r.lu244 = lu[r.code]; }));
-    if (dayStr.length === 8 && SealMin.apiKey()) {
-      Promise.all([
-        SealMin.getSealMap(dayStr),
-        FtEnrich.fetchLhbDetails(dayStr).then(r => r.ok ? r.rows : []).catch(() => []),
-      ]).then(([sealMap, lhbDetails]) => {
-        /* 封单数据注入（涨停池 + 炸板池共用同一份 sealMap） */
-        if (sealMap && Object.keys(sealMap).length > 0) {
-          [ztRows, zbRows].forEach(rows => rows.forEach(r => {
-            const bare = String(r.code || "").replace(/[^0-9]/g, "");
-            const seal = sealMap[bare];
-            if (seal) {
-              r.ftSealValue = seal.sealValue; r.ftBreakCount = seal.breakCount;
-              r.ftFirstSeal = seal.firstSeal; r.ftEnterTimes = seal.enterTimes; r.ftBreakTimes = seal.breakTimes;
-              const sq = SealMin.sealQuality(seal);
-              if (sq) r.ftSealQuality = sq;
-              if (r.tOpenIntent) { const e = SealMin.enrichIntent(seal, r.tOpenIntent); if (e !== r.tOpenIntent) r.tOpenIntent = e; }
-            }
-          }));
-        }
-        /* 龙虎榜明细注入（FTShare top_buyers/top_sellers） */
-        if (lhbDetails.length > 0) {
-          const detMap = {};
-          lhbDetails.forEach(d => { const bare = (d.symbol || "").replace(/[^0-9]/g, ""); if (bare.length === 6) detMap[bare] = d; });
-          ztRows.forEach(r => {
-            const det = detMap[r.code];
-            if (det) { r.ftLhbReason = det.reason; r.ftTopBuyers = det.topBuyers; r.ftTopSellers = det.topSellers; }
-          });
-        }
-        send(res, 200, payload);
-      }).catch(() => { send(res, 200, payload); });
-    } else {
-      send(res, 200, payload);
-    }
+    /* ★ 顺序很重要：先 enrich（写 ft* / ftIntent）再 attach —— 反过来的话龙头行永远拿不到封板质量
+     *   （2026-11-08 实测：首屏 0%，要在 60s 缓存窗口里再刷新一次才出现）。可选源失败不影响出数。 */
+    try { await require("./lhb_enrich.js").enrich(j); } catch (e) { /* 质量列显示「—」即可 */ }
+    let payload = j;
+    try { payload = Analysis.attach(j, st); }
+    catch (e) { payload = Object.assign({}, j, { analysis: null, analysisError: "analysis 失败：" + (e && e.message || e) }); }
+    try { require("./lhb_prob_model.js").annotate(payload, st); } catch (e) { /* v2 不可用 ⇒ 保持旧链 */ }
+    send(res, 200, payload);
   }).catch(e => {
     send(res, 502, { ok: false, asOf: asOf, error: String(e && e.message || e), source: "eastmoney" });
   });
