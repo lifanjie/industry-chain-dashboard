@@ -90,8 +90,8 @@ console.log("① 美股分类：AI 硬件/软件拆分 + 医药四层");
     thin.length === 0, Object.keys(U.SA).length + " 条锚：" + (thin.join(",") || "全部可解析且有理由 ✓"));
   /* ①i `p` 是"点美股 → 跳到哪条产业链"的键：写错不报错，只是那个按钮跳到一条不存在的链（静默失效） */
   const pk = new Set(Object.keys(P.P)), badP = Object.keys(U.M).filter(k => !pk.has(U.M[k].p));
-  const badItem = Object.keys(U.M).filter(k => (U.M[k].items || []).some(it => !Array.isArray(it) || it.length !== 3 || !/^\d{6}$/.test(it[0]) || (it[2] !== 1 && it[2] !== 2)));
-  chk("①i 每条 `US_MAP.p` 都是真实存在的产业链预设键，且 items 全是 `[6位代码, 理由, 强度1|2]`",
+  const badItem = Object.keys(U.M).filter(k => (U.M[k].items || []).some(it => !Array.isArray(it) || (it.length !== 3 && it.length !== 4) || !/^\d{6}$/.test(it[0]) || (it[2] !== 1 && it[2] !== 2) || (it.length === 4 && typeof it[3] !== "string")));
+  chk("①i 每条 `US_MAP.p` 都是真实存在的产业链预设键，且 items 全是 `[6位代码, 理由, 强度1|2(, 链键)]`",
     badP.length === 0 && badItem.length === 0,
     "用到 " + [...new Set(Object.keys(U.M).map(k => U.M[k].p))].sort().join("/") + " · 坏键 " + (badP.join(",") || "无") + " · 坏条目 " + (badItem.join(",") || "无"));
 })();

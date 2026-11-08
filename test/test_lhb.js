@@ -820,12 +820,12 @@ chk("⑯ 登记：/api/us + /us 路由 + STATIC_ALLOW + pack + SW 五处",
   read("tools/pack_deploy.js").indexOf('"public/us.html"') >= 0 &&
   read("public/sw.js").indexOf('"./us.html"') >= 0);
 chk("⑰ /api/us payload 组装是纯函数（可离线测，不在 HTTP handler 里算）", typeof UAPI.build === "function");
-const usMeta = USM.readUsMap(path.join(DIR, "data"));
+const usMeta = USM.readUsMap(path.join(DIR, "data")); const US_DEF_N = (usMeta.usDef || []).length, US_GRP_N = (usMeta.groups || []).filter(g => g.g !== "idx").length, US_LINK_N = Object.keys(usMeta.usMap || {}).length;
 const usP = UAPI.build({ usDJI: { price: 40000, pct: 1, mcap: 0 }, usNVDA: { price: 100, pct: 2.5, mcap: 100 } }, usMeta, { now: new Date("2026-11-06T15:00:00Z") });
-chk("⑱ /api/us payload：148 只 / 10 组 / links 132；缺失不补 0；4 个指数",
-  usP.ok && usP.counts.defaults === 148 && usP.counts.groups === 10 && usP.counts.links === 132 &&
-  usP.quality.ok === 3 && usP.quality.missing === 145 && usP.indices.n === 4 && usP.session.status === "regular",
-  JSON.stringify({ q: usP.quality.ok + "/" + usP.quality.n, idx: usP.indices.n, s: usP.session.status }));
+chk("⑱ /api/us payload：行数/组数/links 与数据文件一致（动态，不硬编码 148/10/132）；缺失不补 0；4 个指数",
+  usP.ok && usP.counts.defaults === US_DEF_N && usP.counts.groups === US_GRP_N && usP.counts.links === US_LINK_N &&
+  usP.quality.ok === 2 && usP.quality.missing === US_DEF_N - 2 && usP.indices.n === 4 && usP.session.status === "regular",
+  JSON.stringify({ rows: usP.counts.defaults, groups: usP.counts.groups, links: usP.counts.links, q: usP.quality.ok + "/" + usP.quality.n, idx: usP.indices.n, s: usP.session.status }));
 const navJs = read("public/js/site_nav.js"), navCss = read("public/css/nav.css");
 chk("⑲ 顶部工作台切换器：四页有 #siteNav + data-page，菜单含四个目标/键盘/aria，nav.css 已登记",
   navCss.indexOf(".siteNav") >= 0 && navCss.indexOf(".navMenu") >= 0 &&

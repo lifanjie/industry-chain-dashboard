@@ -113,7 +113,7 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
    * ⚠ 这里只**等并如实报等了多久**，不把 0 行判成失败（空自选/周末无数据都是合法状态）。 */
   const waitSel = PAGE === "lhb.html" ? "#lhbTbl tbody tr"
     : PAGE === "limitup.html" ? "#ztTbl tbody tr"
-      : PAGE === "us.html" ? "#usGroups .row"
+      : PAGE === "us.html" ? "#usChains .crow[data-chain], #usGroups .row"
         : PAGE === "storage_dashboard.html" ? "[data-code]"
           : null;
   let waitMs = 0;
@@ -151,7 +151,7 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
       (waitSel ? " ｜ 首屏内容等到 " + dom.firstRowWaitMs + "ms" : ""));
     console.log("数据状态：数据日 " + JSON.stringify(dom.dayBadge) + " ｜ 更新 " + JSON.stringify(dom.asOfText) +
       " ｜ 错误盒 " + (dom.errText ? JSON.stringify(dom.errText) : "空（页面没报错）"));
-    if (PAGE === "us.html") console.log("美股页读数：指数卡 " + dom.usIndices + " · 分组行 " + dom.usRows + " · 计数 " + JSON.stringify(dom.usCount) + " · 质量条 " + JSON.stringify(dom.usQuality));
+    if (PAGE === "us.html") console.log("美股页读数：指数卡 " + dom.usIndices + " · 链行 " + dom.usChainRows + " · 行业行 " + dom.usGroupRows + " · 计数 " + JSON.stringify(dom.usCount) + " · 质量条 " + JSON.stringify(dom.usQuality));
     if (evalOut != null) console.log("EVAL = " + evalOut);
     console.log("控制台 error = " + errs.length + "（共 " + logs.length + " 条日志）" + (errs.length ? "：" + errs.slice(0, 3).join(" ｜ ") : ""));
     console.log("健康盒 = " + JSON.stringify(dom.healthText) + "（等 " + dom.healthWaitedMs + "ms）｜ 两端判定 = " + dom.healthCmp);

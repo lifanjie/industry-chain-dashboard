@@ -1419,3 +1419,59 @@ B2b 差 0.4% 没过（0.1451 > 0.98×0.1477），B3 相对"已落地者"B1 改�
 
 **剩余**：`nav.css` 的 `.siteNav` 仍 30；dashboard/us 的 `.top`/`.uh` 更低，本 bug 不涉及；
 以后若再抬高页头 z-index，需重新核对菜单层级。
+
+## §七百〇九 隔夜美股 v2：A股链视图 + 市值/排序 + 名称修复 + 池子扩容（2026-11-09）
+
+**用户点名六项**：①补美股市值/加排序 ②全面评估美股池代表性 ③增强与 A 股关联 ④修 A 股名称缺失
+⑤以评估 A 股为目的重新设计分类 ⑥全面测试/修 BUG。
+
+**实测基线（改前）**：`US_DEFAULT` **148 行 / 147 唯一**（`usNVDA` 在 aihw 与 bot 重复）、10 组；
+`US_MAP` **132 只 / 357 条**（strength1 **171 条 / 83 个 A 股代码**、A 股唯一 **144**）；链覆盖 **19/37**；
+top50 命中 **24/50**；mcap 135/147（4 指数 + 8 ETF 无市值）；suspect 1（usSLDP）；`/us` 抽屉**没有 A 股名称**、
+排序只有 4 项且市值只显示“占比”。
+
+**做了什么**：
+- **主视图改为 A 股产业链评估表**（`us_chains.js`）：37 条链 ×（隔夜均值 / 涨跌 / 美股锚 / A 股覆盖 / 领涨领跌），
+  点行展开美股成员与 A 股名称/代码/理由/强度；`US_GROUPS` 的 20 个美股行业分组保留为第二视图
+  （AI 硬件/软件拆分与医药四层不变）。新增 10 个周期/消费/金融/运输组。
+- **链归属显式化**：`US_MAP.p` = 主链，条目可选第 4 位 `[code,why,strength,preset]`；修复 **16 条错链**
+  （AMD→storage、GLW→telecom、TSLA→auto、ISRG→drug…），A 股深链现在跳到真正包含该代码的链。
+- **池子扩容 45 只**（`US_DEFAULT` 148→**192**）：新增美股锚覆盖 16 条原本 0 覆盖的 A 股链
+  （defense/space/lowalt/energy/power/utility/metal/chem/infra/finance/broker/consume/game/ecom/telecom/
+  transport/shipping/auto/agri/gmo/mlcc/ess）；**映射一律 strength=2**（`usONR` 只吃 strength=1 ⇒ 因子不变）。
+  strength=1 的 **171 条 / 83 个 A 股代码逐条冻结**（`test_us_pool` ②c/②d）。
+- **市值**：服务端发 `mcap`（腾讯 `f45`，亿美元）+ `mcapSum`；页面显示绝对值（≥1 万亿显示“万亿”），
+  无市值（指数/ETF/OTC）显示 `—`，**不计入市值加权均值**但在 `n/up/dn` 里计数并明示 `weightedN/exNoMcap`
+  （修旧 `stats()` 把 ETF 以 0 权重拉低均值的 BUG）。
+- **排序**：`public/js/us_core.js` 唯一实现（pct± / mcap± / A股映射数 / 强关联数 / 名称；null 双向沉底、
+  稳定排序、表头点击切换）；`us_app.js` 不再自己抄一份 sorting。
+- **A 股名称**：`src/core/presets_map.js`（叶子模块，vm 读 presets + mtime 缓存）→ `us_links.js` 富化
+  `{code,name,why,strength,preset,chains}`；名称缺失 **0**、错链回退 **0**。
+- **服务端拆分**：`us_api.js` 只留 handler；`us_build.js`（payload/统计/去重）+ `us_links.js` + `us_chains.js` 可离线测；
+  `/api/us` 增 `counts/quality.mcapN/nameMissing/chains/gaps`，`chains` 只发代码数组（前端从组 items 建 byCode，控体积）。
+- **登记**：`us_core.js`/`us_chains.js` 四处（页面 / `sw.js` SHELL、**CACHE v200→v203** / `STATIC_ALLOW` / `pack_deploy`）；
+  `constraints --update` 登记新套件与壳指纹；`assert-counts` 新套件另记。
+
+**实测（改后）**：`US_DEFAULT` **192 行 / 192 唯一**（0 重复行）；20 个正文组；`US_MAP` **177 只 / 460 条**
+（s1 **171** / s2 **289**）；A 股唯一代码 **219**；链覆盖 **35/37**（缺口 diamond/fusion，均有原因）；
+**top50 命中 37/50（覆盖 top50 市值 87.3%）**；有市值 **180/192**；池内总市值 **50.08 万亿美元**；
+`/api/us` 192 行 / 20 组 / 177 links / 37 chains / 35 covered；名称缺失 0、错链回退 0、suspect 1（排除）。
+
+**BUG 修复清单**：① usNVDA 重复行 ⇒ 唯一数/质量条不一致；② `sem`/`cons` 组只剩 1 只；
+③ 16 条错链跳转；④ ETF 以 0 权重拉低组均值；⑤ “占比”按筛选后重算（筛选即重新归一化）；
+⑥ A 股名称缺失；⑦ 排序缺 mcap+/A股映射/强关联/表头点击；⑧ `test_lhb` ⑱ 硬编码 148/10/132。
+
+**判据**：`node test/test_us_pool.js` **31 项**（含 4 条负向）· `test_us_data` **37 项** · `test_lhb` **170 项** ·
+`test_dashboard` **565 项** · `npm run check` **exit 0**（`/tmp/check_gate.log`，含 `assert_counts` 81 套件未下降、
+`constraints` 16 项、`lint` 6 条）· `node tools/pack_deploy.js --check` ✓ ·
+`node tools/us_pool_audit.js --live --write` → `docs/us_pool_audit.md`（192/192、35/37、top50 37/50、覆盖市值 87.3%）。
+**页面实测**（临时 8010 服务，避免动 8008 生产进程）：`page_probe --page=us` 桌面 **链行 37 / 指数 4 / 控制台 error 0 /
+横向溢出 0**；`--mobile`（390×844）**链行 37 / 溢出 0 / error 0**；点“美股行业”第二视图 **196 行**、切换后
+`usChainPanel` 隐藏；展开链详情得到 `.citem` 与 `.clink`；抽屉 `usNFLX → 芒果超媒/分众传媒`（名称/强度/市值 2,604 亿）。
+`/api/us` 真服务登录后：`ok:true`、rows 192 / unique 192 / links 177 / chains 37 / covered 35、`nameMissing:0`、
+`fallbackLinks:0`、`mcapN:180`、192/192 有报价。
+
+**剩余**：① diamond/fusion 无纯美股对标，如实留缺口（不编映射）；② 本轮**不在抽屉里拉 A 股实时行情**
+（只给名称/链/深链），避免新增上游依赖；③ 新映射全部 strength=2，**不改选股/排序/预警**；
+若要升 strength=1 需按“预注册 + 留出”另立一轮；④ 新增 45 只只做了报价/top50 覆盖抽检，
+未补 `cross_us` 历史日线（strength=2 不进因子，暂不需要；将来若升 strength=1 要先跑 `us_daily_backfill`）。

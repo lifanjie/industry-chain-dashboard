@@ -53,7 +53,11 @@ async function readDom(ev, o) {
     usQuality: await ev("(function(){var e=document.getElementById('usQuality');return e?(e.textContent||'').replace(/\\s+/g,' ').trim().slice(0,80):'';})()"),
     usCount: await ev("(function(){var e=document.getElementById('usCount');return e?(e.textContent||'').trim():'';})()"),
     usIndices: await ev("document.querySelectorAll('#usIndices .idx').length"),
-    usRows: await ev("document.querySelectorAll('#usGroups .row').length"),
+    /* ★ 2026-11-09：/us 默认视图是 A 股链评估表（`.crow[data-chain]`），行业卡是第二视图。
+     *   只数 `#usGroups .row` 会在默认视图下恒为 0（把"已渲染 35 条链"误报成空页）。 */
+    usRows: await ev("document.querySelectorAll('#usChains .crow[data-chain]').length + document.querySelectorAll('#usGroups .row').length"),
+    usChainRows: await ev("document.querySelectorAll('#usChains .crow[data-chain]').length"),
+    usGroupRows: await ev("document.querySelectorAll('#usGroups .row').length"),
     /* ★ 布局类读数（2026-10-04）：`innerWidth` 与"是否有横向溢出"—— 后者是**手机视口才会暴露**的
      *   那类 CSS 问题（桌面 1920 宽下永远不出现）。`overflow` > 0 通常意味着某元素撑破了视口。 */
     layout: await ev("JSON.stringify({w: innerWidth, h: innerHeight, doc: document.documentElement.scrollWidth, overflow: document.documentElement.scrollWidth - innerWidth})"),

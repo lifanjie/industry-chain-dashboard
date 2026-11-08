@@ -15,7 +15,7 @@
 <header class="uh">
   <div class="uh-l"><h1>🇺🇸 隔夜美股</h1>
     <span id="usSession" class="chip">时段…</span><span id="usAsOf" class="sub">加载中…</span></div>
-  <div class="uh-r"><input id="usQ" type="search" placeholder="搜索名称 / 代码 / 标签…" autocomplete="off">
+  <div class="uh-r"><input id="usQ" type="search" placeholder="搜索链 / 名称 / 代码 / 标签…" autocomplete="off">
     <button id="usTheme" class="btn" type="button" title="切到浅色" aria-label="切换浅色/深色">☀️</button>
     <button id="usRefresh" class="btn" type="button">↻ 刷新</button></div>
 </header>
@@ -30,29 +30,44 @@
   </section>
 
   <section class="toolbar">
+    <button class="chip on" data-view="chain" type="button" title="隔夜美股按 A 股产业链聚合（默认）">🔗 A股产业链</button>
+    <button class="chip" data-view="sector" type="button" title="按美股行业分组（AI硬件/软件/医药…）">🇺🇸 美股行业</button>
+    <span class="sp"></span>
     <button class="chip on" data-filter="all" type="button">全部</button>
+    <button class="chip" data-filter="covered" type="button">已覆盖</button>
+    <button class="chip" data-filter="gaps" type="button">未覆盖</button>
     <button class="chip" data-filter="up" type="button">仅上涨</button>
     <button class="chip" data-filter="down" type="button">仅下跌</button>
     <button class="chip" data-filter="alerts" type="button">仅预警</button>
-    <span class="sp"></span>
     <label class="sub">排序
       <select id="usSort">
         <option value="pct-">涨跌幅（跌优先）</option>
         <option value="pct+">涨跌幅（涨优先）</option>
         <option value="mcap-">市值（大优先）</option>
+        <option value="mcap+">市值（小优先）</option>
+        <option value="links-">A股映射（多优先）</option>
+        <option value="strength-">强关联（多优先）</option>
         <option value="name">名称</option>
       </select>
     </label>
     <span id="usCount" class="sub"></span>
   </section>
 
-  <div id="usGroups" class="groups"><div class="empty">加载中…</div></div>
+  <section id="usChainPanel" class="panel">
+    <div class="phead"><h2>🔗 A 股产业链评估</h2><span class="sub" id="usChainNote"></span></div>
+    <div id="usChains" class="ctable-wrap"><div class="empty">加载中…</div></div>
+  </section>
+
+  <section id="usGroupPanel" class="panel" hidden>
+    <div class="phead"><h2>🇺🇸 美股行业</h2><span class="sub">第二视图：按美股行业分组；组均值 = 有效样本市值加权（无市值退等权），suspect 已排除</span></div>
+    <div id="usGroups" class="groups"><div class="empty">加载中…</div></div>
+  </section>
 </main>
 
 <footer class="uf">
   <div><b>来源</b>：腾讯美股批量（主）/ 东财 push2（OTC 兜底）/ 新浪（指数 5 日收盘）/ <code>/api/fx</code>（汇率）。</div>
-  <div><b>口径</b>：美股 T-1 收盘；盘中会变；组均值 = 有效样本的市值加权（无市值退等权），缺失不补 0，suspect 排除出均值。</div>
-  <div><b>边界</b>：US_MAP 是人工产业链映射（strength 1 高 / 2 中），不是因果，也不是买卖建议。</div>
+  <div><b>口径</b>：美股 T-1 收盘；盘中会变；市值 = 腾讯 f45（亿美元，无市值显示 —，不计入市值加权均值）；组/链均值 = 有效样本的市值加权（无市值退等权），缺失不补 0，suspect 排除出均值。</div>
+  <div><b>边界</b>：US_MAP 是人工产业链映射（strength 1 高 / 2 中），不是因果，也不是买卖建议。新增映射一律 strength=2，不参与隔夜联动因子的排序。</div>
 </footer>
 
 <aside id="usDrawer" class="drawer" aria-hidden="true">
@@ -62,6 +77,8 @@
 <div id="usMask" class="mask" hidden></div>
 
 <script src="/theme_core.js"></script>
+<script src="/us_core.js"></script>
+<script src="/us_chains.js"></script>
 <script src="/us_app.js"></script>
 <script src="/site_nav.js"></script>
 </body>

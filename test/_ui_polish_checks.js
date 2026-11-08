@@ -57,11 +57,13 @@ module.exports = function runUiPolishChecks(ctx) {
     lhbDetail.indexOf("function keyAct") >= 0 && (lhbApp.match(/LhbDetail\.keyAct\(/g) || []).length >= 2,
     "keyAct 接线 " + (lhbApp.match(/LhbDetail\.keyAct\(/g) || []).length + " 处");
 
-  /* ---- 隔夜美股：组序跟随排序 + 筛选时标明组均值口径 ---- */
-  const usApp = read("public/js/us_app.js");
+  /* ---- 隔夜美股：组序跟随排序 + 筛选时标明组均值口径 ----
+   * ★ 2026-11-09：排序与渲染搬进 us_core.js / us_chains.js（us_app.js 贴长度棘轮，只许拆分）。
+   *   判据仍看**行为**：组序由 sortGroups 生成、pct±/name 都在注册表、筛选标注在渲染模块里。 */
+  const usCore = read("public/js/us_core.js"), usChains = read("public/js/us_chains.js");
   chk("★ 美股组间顺序跟随工具栏排序方向（pct-/pct+ 升/降；不再永远组均值降序）",
-    usApp.indexOf("function byGroup") >= 0 && usApp.indexOf("groups.sort(byGroup)") >= 0 &&
-    usApp.indexOf('S.sort === "pct+"') >= 0 && usApp.indexOf('S.sort === "name"') >= 0);
+    usCore.indexOf("function sortGroups") >= 0 && usChains.indexOf("US_CORE.sortGroups") >= 0 &&
+    usCore.indexOf('"pct+"') >= 0 && usCore.indexOf('"pct-"') >= 0 && usCore.indexOf('"name"') >= 0);
   chk("★ 美股筛选/搜索时标注「组均值/家数为全组」（前端不重算服务端口径）",
-    usApp.indexOf("列表已筛选") >= 0 && usApp.indexOf("组均值/家数为全组") >= 0);
+    usChains.indexOf("列表已筛选") >= 0 && usChains.indexOf("组均值/家数为全组") >= 0);
 };

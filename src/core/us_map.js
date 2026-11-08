@@ -27,11 +27,13 @@ function readUsMap(dir) {
       "; this.__U = { map: (typeof US_MAP!=='undefined'?US_MAP:null), def: (typeof US_DEFAULT!=='undefined'?US_DEFAULT:null)," +
       " groups: (typeof US_GROUPS!=='undefined'?US_GROUPS:null), sub: (typeof US_SUB!=='undefined'?US_SUB:null)," +
       " alerts: (typeof US_ALERT_DEFAULT!=='undefined'?US_ALERT_DEFAULT:null)," +
-      " selfAnchor: (typeof US_SELF_ANCHOR!=='undefined'?US_SELF_ANCHOR:null) };", sb);
+      " selfAnchor: (typeof US_SELF_ANCHOR!=='undefined'?US_SELF_ANCHOR:null)," +
+      " chainGaps: (typeof US_CHAIN_GAPS!=='undefined'?US_CHAIN_GAPS:null) };", sb);
     const u = sb.__U || {};
     return { usMap: u.map || null, usDef: u.def || null, groups: u.groups || null,
-      sub: u.sub || null, alerts: u.alerts || null, selfAnchor: u.selfAnchor || null };
-  } catch (e) { return { usMap: null, usDef: null, groups: null, sub: null, alerts: null, selfAnchor: null, error: e.message }; }
+      sub: u.sub || null, alerts: u.alerts || null, selfAnchor: u.selfAnchor || null,
+      chainGaps: u.chainGaps || null };
+  } catch (e) { return { usMap: null, usDef: null, groups: null, sub: null, alerts: null, selfAnchor: null, chainGaps: null, error: e.message }; }
 }
 
 module.exports = { readUsMap };

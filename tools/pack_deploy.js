@@ -151,9 +151,13 @@ const BACKEND = [
    *   只能 vm 取）—— cross_core 与 us_overnight 共用它（★ 2026-10-11 补登记）。 */
   "src/core/us_map.js",
   "src/core/us_overnight.js",
+  /* ★ 2026-11-09：/api/us v2 的纯函数与数据读取——链/名称来自 presets.js（唯一真相源），
+   *   统计/链聚合在 us_build/us_chains；漏登记 = 部署后 /api/us 502 或链视图空白。 */
+  "src/core/presets_map.js",
   /* ★ 2026-11-06：隔夜美股独立页（/api/us）—— 腾讯批量 + 东财兜底的报价器 + payload 组装。
    *   页面是 public/us.html（FRONTEND 三件套之一）；漏登记 = 部署后 /api/us 502。 */
   "src/fetch/us_quotes.js", "src/server/us_api.js",
+  "src/server/us_links.js", "src/server/us_build.js", "src/server/us_chains.js",
   /* 期货解析：server.js 的 /api/futures 直接 require 它（同 history_core.js 的双用模式） */
   "src/core/futures_core.js",
   /* 期货抓取：server.js 与 alerts_server.js 共用同一份行情与缓存（面板/告警不能各抓一份） */
@@ -382,8 +386,9 @@ const FRONTEND = [
   "public/js/picks_view.js",
   /* 筹码分布视图（同上：自带样式与懒加载；提供主表「获利盘%」列、个股详情筹码块、链级筹码面板） */
   "public/js/cyq_view.js",
-  /* 隔夜美股独立页（自包含：只消费 /api/us + /api/fx + /api/uskline） */
-  "public/js/us_app.js", "public/js/theme_core.js",
+  /* 隔夜美股独立页（自包含：只消费 /api/us + /api/fx + /api/uskline）
+   * ★ 2026-11-09 v2：us_core（排序/格式化）、us_chains（A股链评估表 + 行业卡）必须在 us_app 之前加载。 */
+  "public/js/us_core.js", "public/js/us_chains.js", "public/js/us_app.js", "public/js/theme_core.js",
   /* 主看板 → 独立页的深链（?preset=&q=）；单独一份，避免主脚本继续变长 */
   "public/js/us_link.js",
   /* 顶部工作台切换器（四页共用；2026-11-07 替代常驻 tabs） */

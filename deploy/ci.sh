@@ -36,6 +36,9 @@
 #                     必须在 US_MAP 或 US_SELF_ANCHOR 二选一 / 每条链**每个 segOrder 段**都要在 SEG_TIER 里
 #                     （null=有意不分层） / 量比唯一实现（ui_core.volRatioOf）+ 复合排序「量比+股性+近一年涨停」
 #                     / 消息面三源（金十/财联社/东财7×24）+ 跨源交叉与相关性打分；含 4 条负向用例
+#   test_us_pool      隔夜美股 v2：**池子唯一 / 链归属（有效 preset 必须包含该代码）/ A股名称 /
+#                     strength=1 冻结（171 条/83 代码）/ 35/37 链覆盖 / 市值加权口径 / 排序格式化 /
+#                     五处登记 + CACHE v201**；含 4 条负向用例（名称缺失、错链回退、因子漂移、行级重复）
 #   test_selftest_wiring **模块自证必须真的有人跑**（静态接线）：每个导出 `selftest` 的 src 模块都要找得到调用点，
 #                     否则自证是死代码；反向查接线表里的 `selftest` 是否真存在；自带两条**负向用例**（不空转）
 #   test_snapshot_prev_read 「读上一份快照」的三态（ok/missing/**unreadable**）+ 损坏留证：实测过
@@ -169,6 +172,7 @@ run "回填行重跑守卫"  node test/test_picks_bfguard.js
   run "次日概率v2"      node test/test_lhb_prob_v2.js
   run "游资名单更新"    node test/test_youzi_update.js
   run "美股/分层/量比"  node test/test_us_data.js
+  run "美股池/链/名称"  node test/test_us_pool.js
   run "读上一份快照"    node test/test_snapshot_prev_read.js
   run "读上一份数据"    node test/test_prev_data_read.js
   run "覆盖比例一致"    node test/test_coverage_ratio.js

@@ -25,6 +25,9 @@ a{color:inherit;text-decoration:none}
 code{font-size:12px;color:var(--sub)}
 .sub{color:var(--sub);font-size:12px}
 .up{color:var(--up)}.down{color:var(--down)}.flat{color:var(--flat)}
+/* v2：市值列与“名称缺失/错链”警示（class_audit 会把 JS 挂出去却没有规则的 class 判红）。 */
+.cap{color:var(--sub)}
+.warnfg{color:var(--warnfg)}
 /* 指数 sparkline：颜色由 class 决定（唯一色源），脚本只给方向。虚线 = 首日收盘（读方向不靠颜色）。 */
 .spk{stroke-width:1.6}
 .spk.up{stroke:var(--up)}.spk.down{stroke:var(--down)}.spk.flat{stroke:var(--flat)}
@@ -75,9 +78,10 @@ main{max-width:1280px;margin:0 auto;padding:12px 16px 28px}
 .ghead .meta{font-size:11px;color:var(--sub)}
 .glist{display:flex;flex-direction:column;gap:2px}
 /* 列头：这四列（名称/涨跌幅/价格/权重）此前**没有任何标签**，第四列只是个裸百分数 —— 读不出来是权重。 */
-.gcols{display:grid;grid-template-columns:minmax(0,1fr) 76px 76px 72px;gap:6px;padding:0 3px 2px;font-size:10.5px;color:var(--sub);border-bottom:1px solid var(--line-soft);margin-bottom:2px}
+.gcols{display:grid;grid-template-columns:minmax(0,1fr) 72px 72px 84px 60px;gap:6px;padding:0 3px 2px;font-size:10.5px;color:var(--sub);border-bottom:1px solid var(--line-soft);margin-bottom:2px}
 .gcols span:not(:first-child){text-align:right}
-.row{display:grid;grid-template-columns:minmax(0,1fr) 76px 76px 72px;gap:6px;align-items:center;padding:4px 3px;border-radius:5px;cursor:pointer;font-size:12.5px}
+.gcols span[data-sort]{cursor:pointer}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 72px 72px 84px 60px;gap:6px;align-items:center;padding:4px 3px;border-radius:5px;cursor:pointer;font-size:12.5px}
 .row:hover{background:var(--hover)}
 .row .n{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row .n .tg{font-size:10px;color:var(--sub);border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-left:4px}
@@ -85,6 +89,33 @@ main{max-width:1280px;margin:0 auto;padding:12px 16px 28px}
 .row .px{color:var(--sub)}
 .gsub{margin-top:7px;border-top:1px dashed var(--line);padding-top:6px}
 .gsub h4{font-size:11.5px;color:var(--sub);margin:0 0 3px;font-weight:500}
+/* ---------- ① A股产业链评估表（默认视图） ---------- */
+.ctable-wrap{overflow-x:auto}
+.crow{display:grid;grid-template-columns:minmax(0,1.5fr) 76px 64px 56px 86px minmax(0,1fr);gap:6px;align-items:center;padding:7px 4px;border-bottom:1px solid var(--line-soft);cursor:pointer;font-size:13px}
+.crow:hover{background:var(--hover)}
+.crow .cn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crow .cn b{font-weight:600}
+.crow .num{text-align:right;font-variant-numeric:tabular-nums}
+.crow .movers{font-size:11.5px;color:var(--sub);text-align:right;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chead{font-size:10.5px;color:var(--sub);cursor:default;border-bottom:1px solid var(--line);background:var(--panel)}
+.chead:hover{background:var(--panel)}
+.chead [data-sort]{cursor:pointer}
+.cgaptag{font-size:10px;color:var(--sub);border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-left:6px}
+.crow.gap{opacity:.72}
+.cdetail{padding:8px 10px 10px;border-bottom:1px solid var(--line-soft);background:var(--panel2)}
+.csec{margin-bottom:8px}
+.csec h5{font-size:11.5px;color:var(--sub);margin:0 0 5px;font-weight:500}
+.citem{display:grid;grid-template-columns:minmax(0,1fr) 70px 70px 50px;gap:6px;align-items:center;padding:3px 2px;border-radius:4px;font-size:12px;cursor:pointer}
+.citem:hover{background:var(--hover)}
+.citem .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.citem .num{text-align:right;font-variant-numeric:tabular-nums}
+.clink{display:grid;grid-template-columns:64px minmax(0,1fr) minmax(0,1.2fr) 26px;gap:6px;align-items:center;padding:4px 6px;border:1px solid var(--line);border-radius:6px;margin-bottom:4px;background:var(--panel);font-size:12px}
+.clink:hover{border-color:var(--sub)}
+.clink .code{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;color:var(--warn)}
+.clink .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.clink .why{color:var(--sub);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.clink .st{font-size:10px;border:1px solid var(--line);border-radius:4px;padding:0 4px;color:var(--sub);text-align:center}
+.cgap{color:var(--sub);font-size:11.5px;padding:4px 2px}
 .drawer{position:fixed;top:0;right:0;height:100%;width:min(440px,94vw);background:var(--drawer);border-left:1px solid var(--line);z-index:20;transform:translateX(105%);transition:transform .18s ease;display:flex;flex-direction:column}
 .drawer.open{transform:none}
 .dh{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
@@ -105,9 +136,15 @@ main{max-width:1280px;margin:0 auto;padding:12px 16px 28px}
 @media (max-width:700px){
   .uh{padding:8px 10px}.uh-r{width:100%}#usQ{flex:1;width:auto;max-width:none}
   main{padding:8px 10px 20px}.indices{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .groups{columns:1}.row{grid-template-columns:minmax(0,1fr) 70px 70px}
+  .groups{columns:1}.row{grid-template-columns:minmax(0,1fr) 62px 76px 54px}
   .row .px{display:none}.uh-l h1{font-size:16px}.idx .px{font-size:17px}
   /* 手机窄屏把「价格」列藏了，列头也跟着少一格（不能整块隐藏 —— 不然"占比"又成了没有标签的裸百分数）。 */
-  .gcols{grid-template-columns:minmax(0,1fr) 70px 70px}
+  .gcols{grid-template-columns:minmax(0,1fr) 62px 76px 54px}
   .gcols span:nth-child(3){display:none}
+  /* 链视图：手机只留 链/均值/美股锚/A股覆盖 四列（涨跌家数与领涨领跌在详情里看）。 */
+  .crow{grid-template-columns:minmax(0,1.3fr) 64px 54px 60px}
+  .crow > .num:nth-child(3),.crow > .movers{display:none}
+  .chead span:nth-child(3),.chead span:nth-child(6){display:none}
+  .clink{grid-template-columns:58px minmax(0,1fr) 46px}
+  .clink .why{display:none}
 }

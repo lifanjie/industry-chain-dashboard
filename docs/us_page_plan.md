@@ -100,3 +100,27 @@
 - 新页不影响主看板逻辑（只加链接 + 深链参数）；回滚 = 删除 `/us` 路由与前端三件，主看板无需改。
 - 不新增“自动交易/推送”；不加 `--allow-*` 开关。
 - 定价/涨跌幅可能延迟：显示报价时间与缓存年龄，不写“实时”。
+
+## 8. v2（2026-11-09）：以评估 A 股为目的重新分类 + 市值/排序 + 名称修复
+
+> 用户点名六项：①补市值/加排序 ②评估池子代表性 ③增强与 A 股关联 ④修 A 股名称缺失 ⑤以评估 A 股为目的重设分类 ⑥全面测试。
+> 实测基线：`US_DEFAULT` 148 行/**147 唯一**（usNVDA 重复）、10 组、`US_MAP` 132 只/357 条、链覆盖 **19/37**、
+> top50 命中 **24/50**、mcap 135/147、`/us` 抽屉**没有 A 股名称**、排序只有 4 项且市值只显示“占比”。
+
+- **主视图改为 A 股产业链评估表**：37 条链 ×（隔夜均值 / 涨跌家数 / 美股锚 / A 股覆盖 / 领涨领跌），点行展开美股成员与
+  该链 A 股名称/代码/理由/强度；`US_GROUPS` 的 20 个美股行业分组保留为第二视图（AI 硬件/软件拆分与医药四层不变）。
+- **链归属显式化**：`US_MAP.p` = 主链；条目可选第 4 位 `[code, why, strength, preset]` 表示该代码所属链（修复
+  AMD→storage、GLW→telecom、TSLA→auto、ISRG→drug 等 16 条错链跳转）。
+- **新增 45 只美股锚 + 映射全部 strength=2**（不改 `usONR` 因子；strength=1 的 171 条/83 个 A 股代码由
+  `test/test_us_pool.js` 冻结）：链覆盖 19→**35/37**（缺口 diamond/fusion 无纯美股对标，写原因、不显示 0.00%）；
+  top50 命中 24→**37/50**（覆盖 top50 市值 87.3%）；`US_MAP` 132→**177 只/460 条**；A 股唯一代码 144→**219**。
+- **市值**：腾讯 `f[45]`（亿美元）→ 行内绝对值（≥1 万亿显示“万亿”），组/链给 `mcapSum`；无市值（指数/ETF/OTC）显示
+  `—`，**不计入市值加权均值**但在 `n/up/dn` 里计数，页面明示 `weightedN/exNoMcap`（修“ETF 以 0 权重拉低均值”）。
+- **排序**：`us_core.js` 唯一实现（pct± / mcap± / A股映射数 / 强关联数 / 名称；null 双向沉底、稳定排序、表头点击切换）。
+- **A 股名称**：服务端从 `presets.js` 解析（`presets_map.js` 叶子模块，mtime 缓存），`links[].items` 发
+  `{code,name,why,strength,preset,chains}`；名称缺失 0（测试 0 容忍）。
+- **接口**：`us_api.js` 只留 handler；`us_build.js`（payload/统计/去重）+ `us_links.js`（名称/错链防御）+ `us_chains.js`
+  （链聚合）可离线单测；`/api/us` 增 `counts/quality.mcapN/nameMissing/chains/gaps`。
+- **判据**：`node test/test_us_pool.js`（31 项，含 4 条负向）· `test_us_data` 37 项 · `test_lhb` 170 项 ·
+  `test_dashboard` 565 项 · `npm run check` · `node test/page_probe.js --page=us` / `--mobile` ·
+  `node tools/us_pool_audit.js --live --write` → `docs/us_pool_audit.md`。
