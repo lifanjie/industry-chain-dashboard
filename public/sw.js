@@ -1,7 +1,8 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v196";   /* ★ 2026-11-08（v196）龙虎榜 × 涨停板关联面板：新增 lhb_cross.js（同日交叉 / H6/H7/H10 证据披露）+ 同日涨停/炸板筛选 + 详情区分炸板（lhb.html/lhb_app.js/lhb_detail.js/lhb_cross.js 在 SHELL）⇒ 升版本。
+const CACHE = "dsh-shell-v197";   /* ★ 2026-11-08（v197）龙虎榜/涨停板视觉改版：KPI 卡片 / 表格 sticky+首列固定 / 数字右对齐 / 斑马纹 / 抽屉 / 浅色 token（lhb.css 在 SHELL）⇒ 升版本。
+  *   ★ 2026-11-08（v196）龙虎榜 × 涨停板关联面板：新增 lhb_cross.js（同日交叉 / H6/H7/H10 证据披露）+ 同日涨停/炸板筛选 + 详情区分炸板（lhb.html/lhb_app.js/lhb_detail.js/lhb_cross.js 在 SHELL）⇒ 升版本。
   *   ★ 2026-11-08（v195）封板质量/次日概率口径：两列 tooltip 补实测（质量高→次日涨停率更高、但开盘买收益更低）+ sealQ70 标注不筛概率（limitup.html/lhb_app.js/lhb_detail.js 在 SHELL）⇒ 升版本。
   *   ★ 2026-11-08（v194）P2.4 移动端：封板质量列手机端折叠进详情（lhb.css 隐藏 sealQ 第16列）⇒ 升版本。
   *   ★ 2026-11-08（v193）P2.1-P2.3 界面增强：涨停池3快捷筛选(封板质量≥70/主力流入/早封+厚封单)+龙头表2列(封板质量/主力净流入)+详情页K线缩略图+历史涨停记录(lu244)（limitup.html/lhb_app.js/lhb_detail.js/lhb_api.js 在 SHELL）⇒ 升版本。
