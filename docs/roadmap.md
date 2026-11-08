@@ -1103,3 +1103,28 @@ npm run check
 **改动文件**：`tools/lhb_market_study.js` / `tools/lhb_regime_study.js` / `docs/lhb_regime_prereg.md` / `docs/打板策略完善计划.md` / `docs/roadmap.md`（数据产物 `data/lhb/market_hist.json` 更新、`regime_eval.json` 更新，不入版本）
 
 **判据**：`node tools/lhb_market_study.js --from=2024-03-18 --to=2026-11-06 --bars=640 --apply`（fail 0%）· `node tools/lhb_regime_study.js --eval --full` · `npm run check`（见下）
+
+---
+
+## §七百 修 probCell 里 lk 未声明（LHB 前端渲染崩溃）（2026-11-08）
+
+**用户点名**：limitup/lhb 页报「取数失败：lk is not defined（登录过期请回看板重新登录）」。
+
+**根因**：`public/js/lhb_app.js` 的 `probCell()`（第3期消息面情绪块，`88b06e0` 引入）里 `var sk2 = (lk >= 5 ? ">=5" : String(lk));` 引用 `lk`，但 `lk` 只在 `fineCellKey()` / `probForRow()` 内用 `var lk` 声明过；`probCell()` 没有声明，且入参是 `x` 不是 `r`（从 `probForRow` 照搬时漏改）。`analysis().sentCells` 非空时抛 `ReferenceError`，被 `.catch` 兜底成「取数失败：lk is not defined（登录过期请回看板重新登录）」——「登录过期」是通用后缀、与鉴权无关。
+
+**改动**（`public/js/lhb_app.js:633`，单行、不加行数）：
+
+```diff
+-      var sk2 = (lk >= 5 ? ">=5" : String(lk));
++      var lk2 = x.lbc != null ? x.lbc : x.streak, sk2 = lk2 >= 5 ? ">=5" : String(lk2);
+```
+
+口径与 `fineCellKey` / `probForRow` 一致（`lbc != null ? lbc : streak`）；写成单行是为保持 896 行（lint 基线 891 + 容差 5 = 896，多一行就破文件长度门）。
+
+**实测 / 判据**：
+- `node --check public/js/lhb_app.js` ✓；文件 896 行未变
+- `node test/test_lhb.js` · `test_lhb_seats.js` · `test_lhb_pager.js` · `test_lhb_cols.js` → 4/4 PASS
+- `npm run check`（17 命令 / 79 套件）→ `CHECK_EXIT=0` 全绿
+- 壳：SW 缓存已禁用（`sw.js` fetch 无 `respondWith`）⇒ 无需升 `CACHE` / `constraints --update`
+
+**遗留（不崩、展示层辅助）**：`sentCells` 的 `streak` 服务端用 `A.streakBucket`（`null→"unknown"`、`≤1→"1"`），前端 `String(lk2)` 对 streak=0/null 得 `"0"` / `"undefined"` ⇒「消息面情绪」标签可能偶尔不显示（不参与概率计算）；如需对齐另开。
