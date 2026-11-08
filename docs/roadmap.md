@@ -1254,3 +1254,36 @@ B2b 差 0.4% 没过（0.1451 > 0.98×0.1477），B3 相对"已落地者"B1 改�
 
 **判据命令**：`node tools/lhb_audit.js`（应 0 违例 + 2 条校准披露）· `node tools/lhb_prob_v4_study.js --eval` ·
 `node tools/lhb_prob_v5_study.js --eval` · `node test/test_lhb_prob_v2.js`（**35 项**）· `npm run check`。
+
+---
+
+## §七百〇四 封板质量与次日概率：两种口径拆开 + 只读诊断工具（2026-11-08）
+
+**用户点名**：「存在封板质量高，次日概率相对更低的情况，判断是否合理，并改进」。
+
+**判定（实测；245 天 2025-11-03~2026-11-05 / 16,790 事件；判据见新工具）**：
+
+- **口径 A（次日仍涨停，页面「次日概率」的目标）**：强封 **22.6%**（90%CI 21.8–23.3）/ 一般 16.1% / 弱封 13.0%；
+  同日固定效应 **187/245 天**强封更高（平均 **+7.98pp**）；按板数分层（1/2/3/≥4）每一层都同向。
+  ⇒ **「质量高、次日涨停概率低」不是总体规律**；个例「质量 90 但概率 12%」由板数/一字/封单/首封决定。
+- **口径 B（次日开盘买 → 收盘，9,831 条有次日日线）**：强封 **−0.1%**（胜率 44.5%）/ 一般 +0.3% / 弱封 **+0.9%**（52.9%）；
+  同日 **154/244 天**强封更差（平均 **−0.71pp**）；一字板次日涨停 60.3%，但开盘溢价 +6.5%、开盘→收盘 **−0.5%**、胜率 **29.7%**。
+  ⇒ **「质量高、开盘买收益低」成立且合理**（隔夜溢价在开盘兑现）。
+- **模型**：现行 12 列逻辑回归不含质量分；按质量档预测均值 23.2 / 15.3 / 12.2%、实际 22.6 / 16.1 / 13.0%
+  ⇒ **没有系统性给强封低概率**（偏差 ≤0.8pp）。
+
+**改动**：
+
+1. 新增只读 `tools/lhb_quality_study.js`：`lhb_history.list()` + `lhb_events.buildEvents()`（与概率模型同一份事件）+ `daily_bars_long`；
+   输出分档 / 按封板类型 / 按板数 / 同日固定效应；`--json`、`--no-ret`、`--apply`（默认不写盘）。
+2. 页面文案（不改变任何行为）：`public/js/lhb_app.js` 的 `sealQ` / `prob` / `LEAD_TIP`、`public/limitup.html` 的 `#sealQ70` title、
+   `public/js/lhb_detail.js` 的封板质量行；`public/sw.js` CACHE **v194 → v195**。
+3. 文档：`docs/lhb_field_dict.md` §六、`docs/lhb_dim_prereg.md` §七、本节。
+
+**明确不做**：不改 `sealQuality` 权重/阈值；不把 quality 入模（P1.2 8维格 **−0.23%**、v4-B 连续特征 **0.1436 vs 0.1434** 均 failed）；
+不改筛选/排序行为；不动 `data/`；不改门禁基线。
+
+**判据命令**：`node --max-old-space-size=4096 tools/lhb_quality_study.js`（数字应与本节一致）·
+`node test/test_lhb.js` · `node tools/lhb_audit.js` · `node test/test_seal_minute.js` · `npm run check`。
+
+**剩余**：模型仍不含 quality；若要让 quality 影响概率，需新预注册 v7（`oneWord × quality` 交互，判据沿用 v4 的 hold 60 天/Brier/ECE/两半），本轮不启动。

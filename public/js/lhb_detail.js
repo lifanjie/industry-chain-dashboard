@@ -198,7 +198,7 @@
     else if (!z) ztHtml = "<div class='dnote'>今日未涨停（不在涨停池）。</div>";
     else {
       var p = o.prob && num(o.prob.n) >= 20 ? (o.prob.p * 100).toFixed(1) + "%<span class='sub r'>n=" + o.prob.n + (o.prob.sampleTo ? " · 训练至 " + o.prob.sampleTo : "") + "</span>" : "<span class='sub'>样本不足或无概率</span>";
-      var sqRow = z.ftSealQuality ? ["封板质量", "<b class='" + (z.ftSealQuality.score >= 70 ? "up" : (z.ftSealQuality.score < 40 ? "down" : "")) + "'>" + z.ftSealQuality.score + "</b><span class='sub r'> 持续" + z.ftSealQuality.sealPct + "% · 开板" + z.ftSealQuality.avgBreakSec + "s · 封" + z.ftSealQuality.enterCount + "次</span>", ""] : null;
+      var sqRow = z.ftSealQuality ? ["封板质量", "<b class='" + (z.ftSealQuality.score >= 70 ? "up" : (z.ftSealQuality.score < 40 ? "down" : "")) + "'>" + z.ftSealQuality.score + "</b><span class='sub r'> 持续" + z.ftSealQuality.sealPct + "% · 开板" + z.ftSealQuality.avgBreakSec + "s · 封" + z.ftSealQuality.enterCount + "次</span>", "<span class='sub'>质量高 ≠ 次日概率高：强封次日涨停率更高，但开盘溢价也更高（开盘买收益更低）</span>"] : null;
       ztHtml = sheet([
         ["连板", (z.lbc || 1) + " 板", ""],
         ["首封", esc(z.firstSeal || "—"), ""],

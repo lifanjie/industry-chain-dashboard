@@ -1,7 +1,8 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v194";   /* ★ 2026-11-08（v194）P2.4 移动端：封板质量列手机端折叠进详情（lhb.css 隐藏 sealQ 第16列）⇒ 升版本。
+const CACHE = "dsh-shell-v195";   /* ★ 2026-11-08（v195）封板质量/次日概率口径：两列 tooltip 补实测（质量高→次日涨停率更高、但开盘买收益更低）+ sealQ70 标注不筛概率（limitup.html/lhb_app.js/lhb_detail.js 在 SHELL）⇒ 升版本。
+  *   ★ 2026-11-08（v194）P2.4 移动端：封板质量列手机端折叠进详情（lhb.css 隐藏 sealQ 第16列）⇒ 升版本。
   *   ★ 2026-11-08（v193）P2.1-P2.3 界面增强：涨停池3快捷筛选(封板质量≥70/主力流入/早封+厚封单)+龙头表2列(封板质量/主力净流入)+详情页K线缩略图+历史涨停记录(lu244)（limitup.html/lhb_app.js/lhb_detail.js/lhb_api.js 在 SHELL）⇒ 升版本。
   *   ★ 2026-11-08（v192）回退链去7维/5维、起点降到4维精细格（P1.1 留出检验：7维/5维过拟合，降维反而更好；lhb_app.js 在 SHELL）⇒ 升版本。
   *   ★ 2026-11-08（v191）涨停池封板质量列+详情页时间轴+炸板池FTShare注入+seal列阈值修复（lhb_app.js/lhb_detail.js/lhb_api.js 在 SHELL）⇒ 升版本。

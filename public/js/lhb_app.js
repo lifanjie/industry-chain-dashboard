@@ -202,13 +202,13 @@
       { k: "price", t: "现价", fmt: function (r) { return nf(r.price); } },
       { k: "fund", t: "封单(亿)", tip: "同花顺封单额 qSealAmount；缺失时回退东财 fund。与右侧「封单/流通」同一份口径", fmt: function (r) { return "<span class='up'>" + yi(r.fund) + "</span>"; } },
       { k: "seal", t: "封单/流通", tip: "封单额 ÷ 流通市值（同花顺口径），与概率模型的特征同一来源", fmt: function (r) { var v = LhbDetail.sealRatio(r); if (v == null) return "—"; var c = v >= 3 ? "up" : (v < 1 ? "down" : ""); return "<span class='" + c + "' title='" + (v >= 3 ? "封单厚（≥3%，主力控盘强）" : (v < 1 ? "封单薄（<1%，回封后抛压大）" : "中间值")) + "'>" + nf(v, 2) + "%</span>"; } },
-      { k: "prob", t: "次日概率", tip: "逻辑回归（246 天 · 12 列）预测「次日仍在涨停池」的概率；不是收益率、不是买卖建议", fmt: function (r) { return probCell(r); } },
+      { k: "prob", t: "次日概率", tip: "逻辑回归（246 天 · 12 列）预测「次日仍在涨停池」的概率；不是收益率、不是买卖建议。⚠ 不含封板质量：同质量档内概率由板数/一字/封单/首封决定 ⇒ 个例「质量 90 但概率 12%」不矛盾", fmt: function (r) { return probCell(r); } },
       { k: "amount", t: "成交(亿)", tip: "东财成交额；训练特征用的是 amountEst（流通市值×换手），两者接近但不同源", fmt: function (r) { return yi(r.amount); } },
       { k: "turnover", t: "换手", tip: "换手率（同花顺 qTurnover 优先）", fmt: function (r) { return nf(r.turnover) + "%"; } },
       { k: "firstSeal", t: "首封", tip: "首封时间（同花顺）；与 FTShare 的首封秒级时刻可能有 1 分钟内差异", fmt: function (r) { return esc(r.firstSeal || "—"); } },
       { k: "lastSeal", t: "末封", fmt: fmtLastSeal },
       { k: "breakCnt", t: "炸板", tip: "炸板次数（东财 breakCnt）；「开板」列用的是同花顺 openNum，两者口径不同，不可直接比较", fmt: function (r) { return r.breakCnt ? "<span class='down'>" + r.breakCnt + "</span>" : "0"; } },
-      { k: "sealQ", t: "封板质量", tip: "FTShare 封板质量 0–100（持续封板 40% + 开板时长 30% + 封板次数 20% + 炸板 10%）；未进入概率模型", fmt: function (r) { var sq=r.ftSealQuality; if(!sq||sq.score==null)return "<span class='sub'>—</span>"; var cls=sq.score>=70?"up":(sq.score<40?"down":""); return "<span class='"+cls+"' title='持续"+sq.sealPct+"%·开板"+sq.avgBreakSec+"s·封"+sq.enterCount+"次·炸"+sq.breakCount+"次'>"+sq.score+"</span>"; } },
+      { k: "sealQ", t: "封板质量", tip: "FTShare 封板质量 0–100（持续封板 40% + 开板时长 30% + 封板次数 20% + 炸板 10%）。⚠ 只描述当日封板过程：实测（2025-11~2026-11）次日涨停率强封 22.6% > 一般 16.1% > 弱封 13.0%，但次日开盘溢价也随质量升高（强封 +2.8% / 一字 +6.5%）⇒「开盘买」的次日收益反而更低（强封 −0.1% / 弱封 +0.9%）。未进入概率模型", fmt: function (r) { var sq=r.ftSealQuality; if(!sq||sq.score==null)return "<span class='sub'>—</span>"; var cls=sq.score>=70?"up":(sq.score<40?"down":""); return "<span class='"+cls+"' title='持续"+sq.sealPct+"%·开板"+sq.avgBreakSec+"s·封"+sq.enterCount+"次·炸"+sq.breakCount+"次'>"+sq.score+"</span>"; } },
       { k: "intent", t: "开板意图", tip: "T字板开板意图：被动≈洗盘 / 主动≈出货 / 中性；5 维规则判定，仅 T字板有值", fmt: fmtIntent },
       { k: "promoted", t: "晋级", fmt: function (r) { return r.promoted ? "<span class='tag prom'>晋级</span>" : "<span class='sub'>—</span>"; } }
     ],
@@ -633,7 +633,7 @@
     var head = ["代码", "名称", "题材", "连板", "首封", "封板", "封板质量", "封单/流通", "开板", "龙虎榜参考", "主力净流入", "次日概率", "历史次日晋级", "风险"];
     /* ★ 龙头表列说明（#1 口径）：这些列以前只有列名，来源与含义靠猜 */
     var LEAD_TIP = {
-      "封板质量": "FTShare 封板质量 0–100（持续封板占比 40% + 平均开板时长 30% + 封板次数 20% + 炸板次数 10%）。⚠ 未进入概率模型（见 docs/lhb_prob_v4_prereg.md），只作质量参考",
+      "封板质量": "FTShare 封板质量 0–100（持续封板占比 40% + 平均开板时长 30% + 封板次数 20% + 炸板次数 10%）。⚠ 只描述当日封板过程：实测（2025-11~2026-11）次日涨停率强封 22.6% > 一般 16.1% > 弱封 13.0%，但次日开盘溢价也更高、开盘买收益更低 ⇒ 质量高 ≠ 概率低，也不等于开盘买更赚；未进入概率模型（见 docs/lhb_prob_v4_prereg.md）",
       "封单/流通": "同花顺封单额 ÷ 同花顺流通市值（与概率模型同一源）",
       "次日概率": "逻辑回归（246 天 · 12 列）预测「次日仍在涨停池」的概率，不是收益率；训练至见单元格",
       "历史次日晋级": "4 维精细格的同类历史晋级率（首封·开板·封单比·板数），与「次日概率」是两套口径",
