@@ -630,7 +630,7 @@
     /* ★ 第3期：消息面情绪（展示层辅助，不参与概率计算） */
     var a2 = analysis();
     if (a2 && a2.sentCells && a2.sentCells.length) {
-      var sk2 = (lk >= 5 ? ">=5" : String(lk));
+      var lk2 = x.lbc != null ? x.lbc : x.streak, sk2 = lk2 >= 5 ? ">=5" : String(lk2);
       var SENT_LABEL = { bull: "🟢利好", neutral: "⚪中性", bear: "🔴利空" };
       for (var si = 0; si < a2.sentCells.length; si++) {
         var sc = a2.sentCells[si];

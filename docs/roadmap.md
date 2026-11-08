@@ -1024,3 +1024,82 @@ npm run check
 **改动文件**：`docs/打板策略完善计划.md` / `docs/roadmap.md`（纯文档）
 
 **判据**：`node scripts/lint.js` 全绿 · `node scripts/constraints.js --check` 通过（文档数字未漂）
+
+---
+
+## §六百九十七 打板策略完善计划 · 追加 P4–P7（2026-11-08）
+
+**用户点名**：补充打板策略完善计划，进一步完善和优化打板选股策略。
+
+**诊断（均已有实测，本轮不新跑）**：
+- 已通过可引用：H4 市场龙头（100 天留出 +24.6pp、t=2.39）、H7b 2+板次日概率（Brier +6.9%）。
+- 系统性 failed/insufficient：P1.1 多维、P1.2 封板质量、P1.4 连板路径、H1/H8 题材龙头、H9b 意图入模、H2（n=24）。
+- 规律：246 天窗口里截面个股维度过不了显著线；市场级结构（H4）过了 ⇒ 瓶颈 = 样本量 + 截面过拟合。
+- 扩样本零爬取：`data/daily_bars_long.js` 的 `DATES_LONG` = **640 交易日（2024-03-18 ~ 2026-11-06）**、全市场前复权 OHLCV 已本地。
+- 外部源限制：ashareapi 破板率/尾盘抢筹/大单/竞价实测为**标准版不可取**（需机构版/专业版）。
+
+**做了什么**（纯文档，不改代码、不跑数）：
+- `docs/打板策略完善计划.md` 追加 **P4（扩样本）/ P5（市场级择时与主线）/ P6（数据积累）/ P7（边界）** 四节，每项带假设 + 冻结判据 + 落地口径；并更新「概率模型回退链」注记与「执行节奏建议」。
+- 新建 `docs/lhb_regime_prereg.md`：冻结 P5.1 破板率 regime 择时 + P5.2 题材持续性的样本 / 分档 / 通过线（先写后跑；工具待建，判据命令已标目标形态）。
+
+**改动文件**：`docs/打板策略完善计划.md` / `docs/lhb_regime_prereg.md`(新) / `docs/roadmap.md`
+
+**判据**：`git status --porcelain` 仅 3 个文档 · `node scripts/lint.js` 全绿 · `node scripts/constraints.js --check` 通过
+
+---
+
+## §六百九十八 打板 P4/P5 实测：池级重建有偏、P5.1 failed / P5.2 insufficient / P5.3 passed（2026-11-08）
+
+**用户点名**：P4.1 先做（建工具跑数）+ 不付费升 ashareapi 找免费源（破板率/尾盘/大单/竞价）+ 评估 P4.2 是否必要。
+
+**做了什么**：
+- 新建 `tools/lhb_regime_study.js`（读本地 `daily_bars_long.js` 重建市场级序列，零爬取）+ `tools/lhb_theme_study.js`（P5.2 读 hist），口径复用 `lhb_market_study.js`（涨停/炸板判定）与 `lhb_analysis.js`（quantile/marketEval/tagsOfRow）。
+
+**实测（判据未回改，见 `docs/lhb_regime_prereg.md` §五/§六）**：
+
+| 项 | 结果 | 关键数字 |
+|---|---|---|
+| P4.1 对拍 | ⚠️ 池级有偏 | 涨停家数平均差 **−28.9**、r=0.899、最大差 95、243/246 天负向（11-02 最差 63 vs 125） |
+| P5.1 破板率 regime | **failed** | low 21.6% vs high 21.1%，z=0.30；两半不同为正 |
+| P5.2 题材持续性 | **insufficient** | 主线 91（<100）vs 单日爆发 294；30.8% vs 26.2%，z=0.86 |
+| P5.3 H2 重跑 | **passed** | n=114、改善 15.1%（池级 zt 序列） |
+
+**关键发现（P4.1 根因）**：`daily_bars_long.js` 只有**生产池 1649 只**，不是全市场 ⇒ 池级重建系统性低估涨停、且热门日低估更多。所以 P5.1 的池级 null（z=0.30）是**弱证据**，不是对「破板率 regime」的干净证伪。
+
+**免费数据源调研（Goal 第 2 点，不付费结论）**：
+- **破板率**：派生量（炸板/涨停+炸板），已逐日存 `data/lhb/YYYYMMDD.json` 的 `ztCount/zbCount/sealRate`（15 天，随收盘链每天增）。无免费「破板率 API」；历史靠全市场 bars 回填。
+- **竞价**：已被 `firstSeal=09:25` → `sealTypeOf`（一字/T字）覆盖，**无需新源**。
+- **大单**：FTShare `stock_capital_flows`（免费，`ftshare_enrich.js` 已封装）有主力/超大单/大单；L2 逐笔付费。P7 已定截面维度不落地。
+- **尾盘抢筹**：**无免费源**（FTShare 日度流无尾盘段；ashareapi 需机构版）⇒ 不落地。
+
+**P4.2 评估（Goal 第 3 点）**：**不需要「扩到 2023」的全面联网回填**。理由见 prereg §六；若日后补破板率历史，正确做法是**定向全市场炸板回填**（扩 `lhb_market_study.js` 加炸板计数、窗口 640 天，约 1 次抓取），不是扩到 2023。
+
+**改动文件**：`tools/lhb_regime_study.js`(新) / `tools/lhb_theme_study.js`(新) / `docs/lhb_regime_prereg.md` / `docs/打板策略完善计划.md` / `docs/roadmap.md`（数据产物 `data/lhb/regime_hist.json` / `regime_eval.json` / `theme_eval.json` 为研究产物，不入版本）
+
+**判据**：`node --check tools/lhb_regime_study.js` / `tools/lhb_theme_study.js` ✓ · `node tools/lhb_regime_study.js --eval` · `node tools/lhb_theme_study.js --eval` · `npm run check`（见下）
+
+---
+
+## §六百九十九 打板 P5.1/P5.3 干净证伪：全市场炸板回填 + 市场级 regime 择时无 edge（2026-11-08）
+
+**用户点名**：补破板率历史做干净证伪，按「定向全市场炸板回填」（扩 `lhb_market_study.js` 加炸板计数、窗口 640 天、约 1 次抓取）执行。
+
+**做了什么**：
+- 扩 `tools/lhb_market_study.js`：`eventsOf` 加炸板（`炸板 = 最高触及板幅(high/p−1≥板幅−0.5pp) 但未收在板上`，涨停口径与 H4 完全一致）、`fetchBars` 根数可配（`--bars=640`）、`capture` 累计炸板、逐日输出 `n/zb/breakRate`。
+- `tools/lhb_regime_study.js` 加 `--full`：读全市场 `market_hist.json` 跑 P5.1/P5.3/对拍。
+
+**实测（判据未回改）**：
+
+| 项 | 结果 | 关键数字 |
+|---|---|---|
+| 全市场回填 | ✅ 干净 | 4961 只 × 640 天、fail **0%**、0 缺、涨停 41178 / 炸板 28169 |
+| P4.1 对拍 | ✅ 可信 | 涨停家数平均差 **1.8**（池级是 −28.9）、相关 **r=0.997** |
+| P5.1 破板率 regime | **failed（方向反）** | low 17.3% vs high 18.9%，z=**−1.61**，两半 −1.6/−1.6pp |
+| P5.3 H2 重跑 | **failed（更差）** | n=110、改善 **−6.9%**（池级那次 +15.1% 是池级有偏的假象）|
+| P5.2 题材持续性 | insufficient | 主线 91（<100），z=0.86（全市场 hist，不受池级偏影响）|
+
+**结论**：市场级 regime 择时（破板率 / 涨停家数 / 晋级率）**没有可用 edge**——P5.1 方向反（低破板率日晋级率反而更低 17.3% vs 18.9%）、P5.3 全市场下更差（−6.9%）。此前池级 H2「passed」是**池级有偏的假象**。此方向关闭，不再投入。P4.2 问题随之关闭（无需扩到 2023；定向全市场炸板回填已够，且证伪后无继续价值）。
+
+**改动文件**：`tools/lhb_market_study.js` / `tools/lhb_regime_study.js` / `docs/lhb_regime_prereg.md` / `docs/打板策略完善计划.md` / `docs/roadmap.md`（数据产物 `data/lhb/market_hist.json` 更新、`regime_eval.json` 更新，不入版本）
+
+**判据**：`node tools/lhb_market_study.js --from=2024-03-18 --to=2026-11-06 --bars=640 --apply`（fail 0%）· `node tools/lhb_regime_study.js --eval --full` · `npm run check`（见下）

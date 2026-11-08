@@ -100,11 +100,12 @@ async function listedUniverse(limit) {
   return { total: codes.length, listed: sliced, unanswered };
 }
 
-/* 阶段 B：一只票的 320 根日线 → 窗口内涨停事件（带真实连续交易日 streak） */
-async function fetchBars(code, end) {
+/* 阶段 B：一只票的 N 根日线 → 窗口内涨停事件 + 炸板（带真实连续交易日 streak） */
+async function fetchBars(code, end, bars) {
   const sym = PS.sym(code);
+  const n = bars == null ? 320 : bars;
   const url = "https://web.ifzq.gtimg.cn/appstock/app/newfqkline/get?param=" + sym +
-    ",day,," + end + ",320,none&_var=kline_day";
+    ",day,," + end + "," + n + ",none&_var=kline_day";
   const txt = await getText(url);
   const m = txt.match(/=\s*(\{[\s\S]*\})\s*;?\s*$/);
   if (!m) throw new Error("返回不是 JSON");
@@ -115,8 +116,10 @@ async function fetchBars(code, end) {
   return arr.map(x => ({ d: String(x[0]), o: +x[1], c: +x[2], h: +x[3], l: +x[4], v: +x[5] }))
     .filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x.d) && isFinite(x.c));
 }
+/* ★ 2026-11-08 加炸板：炸板 = 最高触及板幅（high/p−1 ≥ 板幅−0.5pp）但未收在板上（close < high）。
+ *   返回 { ups: 涨停事件[], broken: 炸板事件[] }；涨停口径与 H4 完全一致（不复权 + 0.5pp 容差）。 */
 function eventsOf(bars, code, name, from, to) {
-  const pct = boardPct(code, name), out = [];
+  const pct = boardPct(code, name), ups = [], broken = [];
   let streak = 0, prevD = null;
   for (let i = 1; i < bars.length; i++) {
     const p = bars[i - 1].c, c = bars[i];
@@ -125,12 +128,15 @@ function eventsOf(bars, code, name, from, to) {
     const expectPrev = prevTradingDay(c.d);
     if (prevD && expectPrev && prevD !== expectPrev) streak = 0;
     const hit = (c.c / p - 1 >= pct - 0.005) && (c.c >= c.h - 1e-6);
+    const brokenHit = (c.h / p - 1 >= pct - 0.005) && !hit;
     streak = hit ? streak + 1 : 0;
     prevD = c.d;
-    if (hit && c.d >= from && c.d <= to) out.push({ d: c.d, code: code, name: name, streak: streak, amount: c.c * c.v,
+    if (c.d < from || c.d > to) continue;
+    if (hit) ups.push({ d: c.d, code: code, name: name, streak: streak, amount: c.c * c.v,
       oneWord: (c.o >= c.h - 1e-6) && (c.l >= c.h - 1e-6) });
+    else if (brokenHit) broken.push({ d: c.d, code: code });
   }
-  return out;
+  return { ups: ups, broken: broken };
 }
 
 async function capture(opts) {
@@ -139,16 +145,18 @@ async function capture(opts) {
   if (!from || !to || from > to) throw new Error("--from/--to 不合法");
   const U = await listedUniverse(limit);
   if (U.listed.length < 3000 && !limit) throw new Error("宇宙不完整（<3000）⇒ 不发言");
-  const byDay = {}, meta = {};
-  let ok = 0, nodata = 0, fail = 0, events = 0, idx = 0;
+  const byDay = {}, byDayBroken = {}, meta = {};
+  let ok = 0, nodata = 0, fail = 0, events = 0, brokenEvents = 0, idx = 0;
   const CONC = o.concurrency || 10;
+  const BARS = o.bars || 320;
   async function one(item) {
     try {
-      const bars = await fetchBars(item.code, to);
-      const ev = eventsOf(bars, item.code, item.name, from, to);
+      const bars = await fetchBars(item.code, to, BARS);
+      const r = eventsOf(bars, item.code, item.name, from, to);
       if (!bars.length) nodata++;
       else ok++;
-      ev.forEach(e => { (byDay[e.d] = byDay[e.d] || []).push({ code: e.code, name: e.name, streak: e.streak, amount: Math.round(e.amount), oneWord: !!e.oneWord }); events++; });
+      r.ups.forEach(e => { (byDay[e.d] = byDay[e.d] || []).push({ code: e.code, name: e.name, streak: e.streak, amount: Math.round(e.amount), oneWord: !!e.oneWord }); events++; });
+      r.broken.forEach(b => { (byDayBroken[b.d] = byDayBroken[b.d] || []).push(b.code); brokenEvents++; });
       meta[item.code] = { name: item.name };
     } catch (e) { fail++; }
   }
@@ -161,15 +169,20 @@ async function capture(opts) {
     }
   }
   await Promise.all(Array.from({ length: CONC }, worker));
-  const days = Object.keys(byDay).sort().map(d => ({ day: d, n: byDay[d].length, events: byDay[d] }));
+  const allDayKeys = new Set([...Object.keys(byDay), ...Object.keys(byDayBroken)]);
+  const days = [...allDayKeys].sort().map(d => {
+    const zt = (byDay[d] || []).length, zb = (byDayBroken[d] || []).length;
+    return { day: d, n: zt, zb: zb, breakRate: (zt + zb) ? zb / (zt + zb) : null, events: byDay[d] || [] };
+  });
   const want = T.dates().filter(d => d >= from && d <= to);
   const got = new Set(days.map(d => d.day));
   const missing = want.filter(d => !got.has(d));
   const obj = { schema: SCHEMA, asOf: new Date().toISOString(), from: from, to: to,
     partial: !!limit, universe: U.total, listed: U.listed.length, ok: ok, nodata: nodata, fail: fail,
     failPct: U.listed.length ? fail / U.listed.length : null,
-    days: days, expectedDays: want.length, missing: missing, events: events,
-    meta: { engine: "tencent-newfqkline", boardPct: "10/20/30/5", tie: "streak desc → close*volume desc → code asc" } };
+    days: days, expectedDays: want.length, missing: missing, events: events, brokenEvents: brokenEvents,
+    meta: { engine: "tencent-newfqkline", boardPct: "10/20/30/5", tie: "streak desc → close*volume desc → code asc",
+      brokenBoard: "炸板 = 最高触及板幅(high/p−1 ≥ 板幅−0.5pp) 但未收在板上" } };
   return { obj: obj, out: OUT };
 }
 
@@ -220,11 +233,11 @@ function evaluate(file) {
 /* ---------------- CLI ---------------- */
 if (require.main === module) {
   const argv = process.argv.slice(2);
-  const KNOWN = ["--from", "--to", "--apply", "--eval", "--json", "--limit", "--concurrency", "--help", "-h"];
-  const USAGE = "用法：node tools/lhb_market_study.js [--from=2025-03-03] [--to=2025-10-21] [--apply] [--eval] [--json] [--limit=N] [--concurrency=10]";
+  const KNOWN = ["--from", "--to", "--apply", "--eval", "--json", "--limit", "--concurrency", "--bars", "--help", "-h"];
+  const USAGE = "用法：node tools/lhb_market_study.js [--from=2025-03-03] [--to=2025-10-21] [--apply] [--eval] [--json] [--limit=N] [--concurrency=10] [--bars=640]";
   const g = CF.apply(argv, KNOWN, USAGE);
   if (g.exit !== null) process.exit(g.exit);
-  const empty = CF.emptyValued(argv, ["--from", "--to", "--limit", "--concurrency"]);
+  const empty = CF.emptyValued(argv, ["--from", "--to", "--limit", "--concurrency", "--bars"]);
   if (empty.length) { console.error("✗ 显式空值：" + empty.join("、") + "\n" + USAGE); process.exit(2); }
   const APPLY = CF.has(argv, "--apply");
   AS_JSON = CF.has(argv, "--json");
@@ -232,6 +245,7 @@ if (require.main === module) {
   const TO = CF.value(argv, "--to", "2025-10-21");
   const LIMIT = parseInt(CF.value(argv, "--limit", "0"), 10) || 0;
   const CONC = Math.max(1, Math.min(20, parseInt(CF.value(argv, "--concurrency", "10"), 10) || 10));
+  const BARS = Math.max(30, parseInt(CF.value(argv, "--bars", "320"), 10) || 320);
 
   (async () => {
     if (CF.has(argv, "--eval")) {
@@ -255,13 +269,13 @@ if (require.main === module) {
       process.exit(r.eval.eval.status === "passed" ? 0 : 1);
     }
 
-    const r = await capture({ from: FROM, to: TO, limit: LIMIT, concurrency: CONC });
+    const r = await capture({ from: FROM, to: TO, limit: LIMIT, concurrency: CONC, bars: BARS });
     const o = r.obj;
     if (!AS_JSON) {
-      console.log("=== 市场龙头抓取（" + o.from + " ~ " + o.to + "）===");
+      console.log("=== 市场龙头抓取（" + o.from + " ~ " + o.to + "，bars=" + BARS + "）===");
       console.log("宇宙 " + o.universe + " ⇒ 上市非 ST 非北交所 " + o.listed + "；ok " + o.ok + " / nodata " + o.nodata + " / fail " + o.fail +
         "（" + (o.failPct * 100).toFixed(2) + "%）");
-      console.log("有效交易日 " + o.days.length + " / 预期 " + o.expectedDays + " / 缺 " + o.missing.length + " / 事件 " + o.events);
+      console.log("有效交易日 " + o.days.length + " / 预期 " + o.expectedDays + " / 缺 " + o.missing.length + " / 涨停事件 " + o.events + " / 炸板事件 " + (o.brokenEvents || 0));
       if (o.partial) console.log("⚠ partial=true（--limit 冒烟），不能用于评估");
       if (APPLY) console.log("→ " + OUT);
       else console.log("（dry-run；加 --apply 落盘）");
