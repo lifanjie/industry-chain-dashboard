@@ -1391,3 +1391,31 @@ B2b 差 0.4% 没过（0.1451 > 0.98×0.1477），B3 相对"已落地者"B1 改�
 
 **剩余**：`intentFlt=主动` 当前 **0 只**（池内无主动意图票，非 bug）；`fillPager` 在 pager 隐藏时不更新
 `#lhbPageInfo`（不可见，未修）。
+
+---
+
+## §七百〇八 切换模块下拉弹窗被页头遮挡（2026-11-09）
+
+**用户点名**：「龙虎榜和涨停板界面的切换模块下拉弹窗会被遮挡」。
+
+**复现**（page_probe）：桌面 `/lhb` 打开 `#siteNav .navSwitch`，`#navMenu` rect `y 52~331`；
+`#siteNav` z-index **30**，`.top` 为 `position:sticky; z-index:30` 且 DOM 在 nav **之后** ⇒ 同 z-index 下后者绘制在上，
+`elementFromPoint(菜单中心)` 命中 **`DIV.kpis#kpis`**（页头内容），菜单被页头盖住。
+
+**修复**：`public/css/lhb.css` 的 `.top` z-index **30 → 20**（`#siteNav` 保持 30）。
+抽屉 `51` / 遮罩 `50` / `#colPop` `40` 仍在页头之上；只改两页共享的 `lhb.css`，不动 `nav.css`
+（避免影响 dashboard/us 的浮层层级）。
+
+**验证**：
+- 桌面 `/lhb`、`/limitup` 打开菜单：`elementFromPoint` 命中 **`A.navItem`**（修复前 `DIV.kpis`）；
+  `.top` computed z-index=20、`#siteNav`=30。
+- 手机 `/lhb`、`/limitup`：`.navMenu` `position:fixed`（底部弹层），`elementFromPoint` 命中 **`A.navItem`**。
+- 回归：`#colPop` 命中 `.colhead`、抽屉遮罩命中 `.drawerMask`（drawer z-index 51）。
+- `test_lhb` **170**、`test_dashboard` **565**、`npm run lint` 全绿；`npm run check`（停服务）全绿；
+  `sw.js` **v199 → v200**。
+- **附带修（门禁假红，非界面）**：`test/_loop_fixtures.js` 的 `FIX_OLD = FIX_NOW − 3 天` 在 **00:00–08:00** 会落到「上周五 00:00」，
+  而 `freshness()` 从产物**当天之后**才数交易日 ⇒ 周五当天 15:05 的收盘不算，**凌晨/周末跑 N262 会假红**。
+  改为 `lastClose − 3 天`（仍 3 天、断言一条未动）；`node test/test_loop_calendar.js`、`test_loop_cal_fresh` 14 项通过。
+
+**剩余**：`nav.css` 的 `.siteNav` 仍 30；dashboard/us 的 `.top`/`.uh` 更低，本 bug 不涉及；
+以后若再抬高页头 z-index，需重新核对菜单层级。

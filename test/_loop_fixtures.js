@@ -113,11 +113,14 @@ const lad = (over) => require("../src/core/loop_verify.js").ladder(Object.assign
 /* ★ 2026-10-08（二改）：**产物过期夹具的锚点**（N262 + `test_loop_cal_fresh` N0 共用）。
  *   第一版是 `max(lastClose + 5min, Date.now() − 2h)` ⇒ 18:00 之后跑时锚点落进**未来**
  *   （注入 10:00 的套件里 `lagDays` 算成 0、`chain.step-lag` 一条都不出 ⇒ 套件整场崩）。
- *   现在与"注入钟点"解耦、和**交易日**对齐：`FIX_NOW` = 今天 08:00 · `FIX_FRESH` = 昨天 08:00 · `FIX_OLD` = −3 天。 */
+ *   现在与"注入钟点"解耦、和**交易日**对齐：`FIX_NOW` = 今天 08:00 · `FIX_FRESH` = 昨天 08:00 · `FIX_OLD` = 最后一个已收盘交易日 − 3 天。
+ *   ★ 2026-11-09 修边界：旧写法 `FIX_OLD = FIX_NOW − 3 天` 在 00:00–08:00 会落到「上周五 00:00」，
+ *     而 `freshness()` 从产物**当天之后**才开始数交易日 ⇒ 周五当天 15:05 的收盘不算，周末跑 N262 会假红。
+ *     锚到 `lastClose` 之后（−3 天）保证中间至少跨过一个已收盘交易日。 */
 const CALF = require("../src/core/loop_cal_fresh.js"), LAST_CLOSE = CALF.lastClose(Date.now());
 const _today8 = (() => { const d = new Date(); d.setHours(8, 0, 0, 0); return d.getTime(); })();
 const FIX_NOW = Math.min(_today8, Date.now() - 3600000);
-const FIX_FRESH = FIX_NOW - 86400000, FIX_OLD = FIX_NOW - 3 * 86400000;
+const FIX_FRESH = FIX_NOW - 86400000, FIX_OLD = (LAST_CLOSE == null ? FIX_NOW : LAST_CLOSE) - 3 * 86400000;
 /* ★（三改）**定点帧**：N267 要「今天还没收盘、但这一步已算落后」；`freshness()` 问"跨度里有没有已收盘交易日"
  *   ⇒ 节后首个交易日的 10:00 连一个都没有（用今天锚的产物永远算新鲜）⇒ 必须把钟点钉在普通交易日。
  *   产物贴前一交易日（−4 天，不是 −3：日循环从"起点 noon"起步、−3 天在 10:00 一步就跨过 `now`）。 */

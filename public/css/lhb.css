@@ -40,7 +40,7 @@ a{color:var(--accent);text-decoration:none}
 .mob-sub,.mob-rsn,.mob-org{display:none}
 /* ---------------- 页头 / KPI / 工具条 ---------------- */
 .top{
-  position:sticky;top:0;z-index:30;background:var(--topBg);
+  position:sticky;top:0;z-index:20;background:var(--topBg);
   -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
   border-bottom:1px solid var(--line);box-shadow:0 1px 0 #ffffff06;
   padding:12px 18px 10px;

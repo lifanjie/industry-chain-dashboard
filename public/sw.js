@@ -1,7 +1,8 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v199";   /* ★ 2026-11-08（v199）手机端表头被粘性页头遮挡：窄屏页头改 static（表头 sticky 恢复可见）⇒ 升版本。
+const CACHE = "dsh-shell-v200";   /* ★ 2026-11-09（v200）龙虎榜/涨停板「切换模块」下拉被页头遮挡：`.top` z-index 30→20（低于 siteNav 的 30；抽屉 51/遮罩 50 仍在上）⇒ 升版本。
+  *   ★ 2026-11-08（v199）手机端表头被粘性页头遮挡：窄屏页头改 static（表头 sticky 恢复可见）⇒ 升版本。
   *   ★ 2026-11-08（v198）龙虎榜/涨停板 BUG 修复：搜索空表原因/命中数、同日交叉按钮 .on、涨停原因 32/32、次日概率说明改 v2、空态 colspan（lhb.html/lhb_app.js/lhb_detail.js/lhb_cross.js 在 SHELL）⇒ 升版本。
   *   ★ 2026-11-08（v197）龙虎榜/涨停板视觉改版：KPI 卡片 / 表格 sticky+首列固定 / 数字右对齐 / 斑马纹 / 抽屉 / 浅色 token（lhb.css 在 SHELL）⇒ 升版本。
   *   ★ 2026-11-08（v196）龙虎榜 × 涨停板关联面板：新增 lhb_cross.js（同日交叉 / H6/H7/H10 证据披露）+ 同日涨停/炸板筛选 + 详情区分炸板（lhb.html/lhb_app.js/lhb_detail.js/lhb_cross.js 在 SHELL）⇒ 升版本。
