@@ -77,19 +77,37 @@ function run(cmd, args, opts) {
   return execFileSync(cmd, args, Object.assign({ cwd: DIR, encoding: "utf8" }, opts || {}));
 }
 
+/** 解析 `git status --porcelain`：唯一允许脏的是**生成报告** `docs/结构体检报告.md`
+ *  （`npm run acceptance` 每次 check 都会重写它；它**不随包**，不是人的活）。
+ *  其它任何改动都阻塞发布。返回 `{lines, report, blocking}`。
+ *  ⚠ 调用方用 `git -c core.quotepath=false` 取状态：否则中文路径是八进制转义，匹配不到。 */
+function dirtyFindings(status) {
+  const lines = String(status || "").split(/\r?\n/).filter(l => l.trim());
+  const paths = lines.map(l => l.replace(/^..\s*/, "").replace(/^"|"$/g, "").trim());
+  const report = [], blocking = [];
+  lines.forEach((l, i) => {
+    if (paths[i] === "docs/结构体检报告.md") report.push(l);
+    else blocking.push(l);
+  });
+  return { lines: lines, report: report, blocking: blocking };
+}
+
 function preflight(o, deps) {
   const d = deps || {};
   const runFn = d.run || run;
   const problems = [], notes = [];
+  const gitStatus = () => runFn("git", ["-c", "core.quotepath=false", "status", "--porcelain"], { encoding: "utf8" });
   let status = "";
-  try { status = runFn("git", ["status", "--porcelain"], { encoding: "utf8" }); } catch (e) { return { ok: false, problems: ["读不到 git status：" + e.message], notes: notes }; }
-  if (String(status).trim()) problems.push("工作区不干净（先提交/清理再发布）：\n" + String(status).trim());
+  try { status = gitStatus(); } catch (e) { return { ok: false, problems: ["读不到 git status：" + e.message], notes: notes }; }
+  const before = dirtyFindings(status);
+  if (before.blocking.length) problems.push("工作区不干净（先提交/清理再发布）：\n" + before.blocking.join("\n"));
   if (!d.skipCheck) {
     try { runFn(d.npmCmd || (process.platform === "win32" ? "npm.cmd" : "npm"), ["run", "check"], { stdio: "inherit", shell: process.platform === "win32" }); }
     catch (e) { return { ok: false, problems: problems.concat(["npm run check 未过（exit " + (e.status == null ? "?" : e.status) + "）——门禁不绿不发布"]), notes: notes }; }
     try {
-      const after = String(runFn("git", ["status", "--porcelain"], { encoding: "utf8" }) || "").trim();
-      if (after) problems.push("npm run check 之后工作区变脏（acceptance 会重写 docs/结构体检报告.md）⇒ 先提交它：\n" + after);
+      const after = dirtyFindings(gitStatus());
+      if (after.blocking.length) problems.push("npm run check 之后工作区变脏（除生成报告外的改动必须先提交）：\n" + after.blocking.join("\n"));
+      else if (after.report.length) notes.push("check 重写了生成报告 docs/结构体检报告.md（不随包，已忽略；建议随后提交）");
     } catch (e) { problems.push("check 之后读不到 git status：" + e.message); }
   }
   if (o.c && o.c.withData) {
@@ -240,4 +258,4 @@ if (require.main === module) {
   try { main(); } catch (e) { console.error("✗ deploy 异常：" + (e && e.message || e)); process.exit(1); }
 }
 
-module.exports = { parseArgs, preflight, remoteScript, sha256 };
+module.exports = { parseArgs, preflight, dirtyFindings, remoteScript, sha256 };

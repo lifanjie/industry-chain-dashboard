@@ -51,6 +51,9 @@ module.exports = function deployDataCases(ctx) {
     chk("deploy_data：四项同日才通过", good.ok && good.problems.length === 0);
     const p = DJ.parseArgs(["--code-only", "--restore"]);
     chk("deploy：--code-only 与 --restore 互斥（参数冲突）", p.errors.length === 1);
+    const df = DJ.dirtyFindings(" M docs/结构体检报告.md\n M server.js\n");
+    chk("deploy：工作区脏检查只放行生成报告 docs/结构体检报告.md，其它文件仍阻塞",
+      df.report.length === 1 && df.blocking.length === 1 && /server\.js/.test(df.blocking[0]));
     chk("deploy：with-data 解压不含 -x 'data/*'，code-only 含",
       !/-x 'data\/\*'/.test(DJ.remoteScript("prepare", { mode: "with-data" })) &&
       /-x 'data\/\*'/.test(DJ.remoteScript("prepare", { mode: "code-only" })));
