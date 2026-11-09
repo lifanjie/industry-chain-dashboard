@@ -821,3 +821,9 @@ strength=1 **171 条 / 83 个 A 股代码**。
 - 补产物（新票必须被覆盖，否则覆盖判据红）：`close_chain --only=bars --refetch` **61.3s**（1676 只 + 001390）→ `character` 0.2s → `events` 89.4s → `history` → `cyq --refetch` **121.9s**；`fetch_fin --apply`（1697 条）· `character_fetch --conc 8`（1699 只）· `snapshot.js`（1676 只）· `night_core.js`（126KB）。
 - `node test/test_dashboard.js` **587 项**全过（覆盖判据从 3 红回到绿）；`test_presets_integrity` **25**、`test_lhb` **170**、`test_cyq` **256**、`test_us_pool` **32**、`test_us_data` **37** 全过；`npm run constraints` 通过（deploy 行由 `chain_fill` 自动回写为 35 套/1758 条/1676 只）。
 - `301718` 仍按设计**未入池**（`rejected` 如实点名），预计 **2026-11-18** 自动进 `telecom`。
+
+**补跑收尾（同日 22:5x）**：`npm run check` 复跑两次都红在**数据态**（不是代码）——
+① `test_constraints` N168 抓到 `src/core/ind_map.js` 涨到 178 行（基线 171 + 容差 5）⇒ 把新增注释压成 1 行（175 行），lint 恢复全绿；
+② `test_badge_clock` N358：`leftside_watch.json` 还是 1668 只池算的（面板 `pool` 1053 vs 快照重算 1055）⇒
+`node src/server/leftside_watch.js --write --force`（观察池 1055 · 预告 48）后 111 项全过。
+最终 `npm run check` **EXIT=0**（完整 81 套件）。`test_picks.js --fast` 292 项同样全过。
