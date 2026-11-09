@@ -1259,6 +1259,8 @@ section("8e. 新增文件四处登记（HTML/SW/白名单）");
   chk("导出行字段数 = 7（name/price/chg/flow/pct/amount/bf）", !HR || HR[HR.length - 1].rows[firstHR].length === 7, HR ? "" : HRF);
 }
 
+/* 2026-11-10：本地数据整包发布的 50+ 行断言在 test/_deploy_data_cases.js（保持本文件长度棘轮）。 */
+require("./_deploy_data_cases.js")({ chk: chk, section: section, DIR: DIR });
 /* ================= 8e2. nginx 配置（结构与路由 + HTTPS 守卫） ================= */
 section("8e2. nginx 配置校验（nginx_lint + 守卫反向验证）");
 {

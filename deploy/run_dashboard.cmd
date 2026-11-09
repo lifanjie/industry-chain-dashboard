@@ -51,7 +51,11 @@ if not errorlevel 1 (
 rem ---- day stamp for the log name (node, locale-free; was PowerShell) ---------
 rem `for /f` + a JS one-liner with no quote characters at all: the only nesting is
 rem cmd's own double quotes, so nothing depends on the code page or the locale.
-for /f %%i in ('node -e "const d=new Date();process.stdout.write(String(d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate()))"') do set "DAY=%%i"
+rem 2026-11-10: the day stamp MUST be Asia/Shanghai, not the process TZ. MEASURED: the
+rem scheduled task ran at 00:58 local but the old `new Date()` one-liner returned 20261109
+rem (the task environment exposes TZ=UTC) => the whole day's log went to yesterday's file.
+rem Use epoch + 8h and the UTC getters (China has no DST), so the name does not depend on TZ.
+for /f %%i in ('node -e "const d=new Date(Date.now()+8*3600000);process.stdout.write(String(d.getUTCFullYear()*10000+(d.getUTCMonth()+1)*100+d.getUTCDate()))"') do set "DAY=%%i"
 if not defined DAY set "DAY=nodate"
 if not exist "data\logs" mkdir "data\logs"
 set "LOG=data\logs\dashboard-%DAY%.log"
@@ -60,6 +64,11 @@ rem   instead of the 22:00 default, so the previous evening's queue is analysed 
 rem   src/server/news_push_day.js then pushes the result to production at 11:35 / 15:10.
 rem   Trade-off + judgement commands: docs/roadmap.md. To go back: delete this line (or NEWS_AGENT_OFF=1).
 set "NEWS_AGENT_HOUR=9"
+rem 2026-11-10: picks/leftside are NOT run inside the service any more. Running them here is
+rem what produced the 2026-11-09 15:19 V8 heap OOM (exit 134 at 4.07GB / 4288MB limit).
+rem They are now a separate scheduled task (dsh-picks, weekdays 15:20, 8192 heap):
+rem   deploy\run_picks.cmd  ->  close_chain.js --only=picks,leftside --refetch
+set "CHAIN_SKIP=picks,leftside"
 echo [%DATE% %TIME%] ==== start: node --expose-gc --max-old-space-size=4096 server.js 8008 --host=127.0.0.1 ==== >> "%LOG%"
 node --expose-gc --max-old-space-size=4096 server.js 8008 --host=127.0.0.1 >> "%LOG%" 2>&1
 echo [%DATE% %TIME%] ==== exited with code %errorlevel% ==== >> "%LOG%"

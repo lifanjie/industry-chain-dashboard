@@ -848,3 +848,49 @@ strength=1 **171 条 / 83 个 A 股代码**。
 - 判据：`test_dashboard` **587** · `test_presets_integrity` **25** · `test_cyq` **256** · `test_badge_clock` **111** 全过；
   `page_probe --page=limitup` 实测该行显示「通信设备 → **通信/算网**」。
 - 顺带：`ws-size` 的 ±2MB 带宽被今天重算的长历史顶破（301→304）⇒ 删掉 5 个可重生成的 `data/*.bak` 边角备份（302.92MB）回到带宽内，**未改门禁基线**；`docs/deploy.md` 数字同步为 35 套/1759 条/1677 只。
+
+## §七百一十五 生产清空恢复 + 本地数据整包发布 + picks 移出服务（2026-11-10）
+
+**触发（实测）**：2026-11-09 20:41 `rm -rf /opt/dashboard/*` ⇒ 只剩 `.pack_info.txt`，`dashboard.service` inactive、
+外网 502；本地 15:19 服务内 `picks` V8 OOM（exit 134 @4070/4288MB），`picks_data.js` 停在 11-08 而
+`picks_log.json` 已写 11-09（"日志写了、包没落盘"）。
+
+**本地改动**
+- `deploy/run_dashboard.cmd` 加 `CHAIN_SKIP=picks,leftside`；新增 `deploy/run_picks.cmd`（8192 堆）、
+  `deploy/picks_guard.js`（真交易日 + 15:05–23:30）、`deploy/register_picks_task.ps1`（周一到周五 15:20，
+  wscript+run_hidden）；`run_hidden.vbs` 加 `picks` 角色；`dsh-loop` 默认 15:40 → **17:30**。
+- `src/core/loop_act.js` 对 `picks/leftside` 用 8192 堆、120 分钟超时（同 line-count，零基线变更）。
+- `run_dashboard.cmd` / `run_loop.cmd` / `run_picks.cmd` 的日期改为 epoch+8h 的 UTC getters
+  （实测 task 环境 `TZ=UTC`，旧 `new Date()` 在 00:58 把日志写成前一天；00:59 的新服务仍落在
+  `dashboard-20261109.log`，**原因未定位、留待下次零点复核**，不影响 picks/loop 的 15:20/17:30）。
+
+**发布面改动**
+- 新增 `tools/deploy_data.js`（数据清单唯一真相源；业务数据 + history/sentiment/cross/news/sectors/lhb +
+  cross_us 近 1000 天；账号/用户态/运行期/研究目录 HOLD）；新增 `scripts/deploy.js`
+  （干净起点 + `npm run check` + 数据新鲜度门 + pack/scp/备份/unzip/启动/302/回滚；`--restore` 只允许空 data；
+  `--restore-user-state` 才 scp memo/ai_news/market_latest/market_prev）。
+- `pack_deploy`：默认 `--with-data`；`--code-only` 保留旧双命令；解压命令改**标记驱动**
+  （`[with-data]` 必须整包、`[code-only]` 必须 `-x 'data/*'` + 3 个入版本文件）；`DOCS` 补
+  `docs/上线发布清单.md`、`TOOLS` 补 `deploy_data.js` / `_deploy_data_cases.js`；`dataInfo` mtime 改从数据根读。
+- **中文 docs 解压坑**：生产 `unzip 6.00` + `LANG=en_US.UTF-8` 仍把中文名解成乱码 ⇒
+  `pack_deploy --check` 报缺文件；实测 `unzip -O UTF-8 -o -q …` 正确落名。`scripts/deploy.js`、`deploy/_full_rebuild.sh`、
+  两处文档命令已统一加 `-O UTF-8`。
+
+**生产恢复（实测）**
+- 包 **32.97MB** / 业务数据 **2321 个文件 / 111.4MB**；`backup=/opt/dashboard-backup-20261110-003245`；
+  `pack_deploy --check` ✓；本机 302 / 外网 302 / 登录页 200；`NRestarts=0`；`sw.js` = `dsh-shell-v207`。
+- `memo.json` / `ai_news.json` / `market_latest.json` / `market_prev.json` 按恢复种子 scp；`users.json` 未传，
+  生产重建 **admin/admin**（登录后必须改密，并同步 `archive/dev-out/dev-json/_push_cred.json`）。
+- 生产 **`dsh-picks.timer` 已 disable**：本地 1668 池实测 `picks OK 1620.8s` + `leftside OK 47.3s = 1668.2s`，
+  峰值 WS **7377.7MB**（8192 堆），7.46GB 生产机不能安全跑；生产 picks 数据由本地 scp/发布提供。
+  `dsh-picks.service` 保持 1544 池最后校准的 **5632/4500**，等升配/缩池/重新定标再 enable。
+
+**本地验证**
+- `npm run check` **EXIT=0**（完整 81 套件）；`test_dashboard` **597** · `test_loop_manual_cli` **67** ·
+  `test_chain_skip` **8** · `test_picks.js --fast` **292** · `npm run lint` 6 条规则全绿 ·
+  `constraints --check` 18 条 claim 全过。
+- 本地服务 pid 19812 **WS 84MB**（旧 220MB）；启动链日志 `[12/14]` / `[14/14]`（`CHAIN_SKIP` 生效）；
+  `dsh-picks` 任务 next **15:20**、`dsh-loop` next **17:30**、Startup 登录项已安装。
+
+**遗留**：生产 picks 自更新在 8GB 上不可行（升配/缩池/本地每日发布三选一，不要直接 enable timer）；
+全量 `test_picks.js`（≈24 分钟）未跑（选股逻辑未改，只改执行位置与任务）；`run_*` 的零点日志文件名待复核。

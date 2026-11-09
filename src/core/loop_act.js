@@ -112,8 +112,8 @@ const ACTIONS = {
     run: (a, ctx) => {
       const step = (a.args && a.args.step) || "";
       if (!step) return { ok: false, detail: "缺少 args.step" };
-      const args = ["--expose-gc", "--max-old-space-size=4096", "src/server/close_chain.js", "--only=" + step].concat(a.args && a.args.force ? ["--refetch"] : []);
-      const t0 = Date.now(), r = ctx.run(NODE, args, { cwd: ctx.root, timeoutMs: (a.args && a.args.timeoutMs) || 30 * 60 * 1000 });
+      const heavy = /^(picks|leftside)$/.test(step), args = ["--expose-gc", "--max-old-space-size=" + (heavy ? "8192" : "4096"), "src/server/close_chain.js", "--only=" + step].concat(a.args && a.args.force ? ["--refetch"] : []);
+      const t0 = Date.now(), r = ctx.run(NODE, args, { cwd: ctx.root, timeoutMs: (a.args && a.args.timeoutMs) || (heavy ? 120 : 30) * 60 * 1000 });
       /* ★ N272：先问链自己的**结构化记录**（`probeStep`：只认这一次跑写出来的那份），stdout 只当兜底 —— 旧实现全靠中文散文判定，措辞一改 SKIP 就会被记成"执行成功"（细节见 chain_run_log.js）。 */
       const CR = require("./chain_run_log.js"), PR = CR.probeStep(ctx.dir || "", step, t0), st = PR.st;
       const skipped = st ? st.status === "skipped" : /skipped/.test(r.out), waiting = r.code === 0 && (st ? (st.status === "skipped" && /未到收盘/.test(st.detail)) : (/成功 0 \/ 跳过 [1-9]/.test(r.out) && !/失败 [1-9]/.test(r.out) && /未到收盘时间/.test(r.out)));

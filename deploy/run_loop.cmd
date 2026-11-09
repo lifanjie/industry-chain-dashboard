@@ -37,7 +37,9 @@ rem ============================================================================
 setlocal DisableDelayedExpansion
 cd /d "%~dp0.."
 chcp 65001 >nul 2>&1
-for /f %%i in ('node -e "const d=new Date();process.stdout.write(String(d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate()))"') do set "DAY=%%i"
+rem 2026-11-10: Asia/Shanghai day stamp, independent of the task process TZ (measured TZ=UTC
+rem made the old `new Date()` one-liner name the log after yesterday at 00:58).
+for /f %%i in ('node -e "const d=new Date(Date.now()+8*3600000);process.stdout.write(String(d.getUTCFullYear()*10000+(d.getUTCMonth()+1)*100+d.getUTCDate()))"') do set "DAY=%%i"
 if not defined DAY set "DAY=nodate"
 if not exist "data\logs" mkdir "data\logs"
 set "LOG=data\logs\loop-%DAY%.log"

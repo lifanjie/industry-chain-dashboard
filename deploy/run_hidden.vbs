@@ -33,7 +33,7 @@ On Error Resume Next
 Dim fso, sh, base, role, wrapper, cmd, rc
 If WScript.Arguments.Count < 1 Then WScript.Quit 9003
 role = LCase(WScript.Arguments(0))
-If role <> "dashboard" And role <> "loop" Then WScript.Quit 9003
+If role <> "dashboard" And role <> "loop" And role <> "picks" Then WScript.Quit 9003
 Set fso = CreateObject("Scripting.FileSystemObject")
 If Err.Number <> 0 Then WScript.Quit 9001
 base = fso.GetParentFolderName(WScript.ScriptFullName)

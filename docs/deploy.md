@@ -343,14 +343,14 @@ node tools/pack_deploy.js --check       → 打包完整性与前后端依赖闭
   ```bash
   mkdir -p /opt/dashboard && cd /opt/dashboard
   # 如果传的是 zip：
-  unzip dist/dashboard-deploy.zip
+  unzip -O UTF-8 dist/dashboard-deploy.zip
   ```
 - **本机 scp**（你的电脑上执行）：
   ```bash
   scp D:\dsh\dist/dashboard-deploy.zip root@你的公网IP:/opt/
   # 然后 SSH 到服务器解压
   ssh root@你的公网IP
-  mkdir -p /opt/dashboard && cd /opt/dashboard && unzip /opt/dashboard-deploy.zip
+  mkdir -p /opt/dashboard && cd /opt/dashboard && unzip -O UTF-8 /opt/dashboard-deploy.zip
   ```
 
 ### 2. 安装 Node.js（≥18）
@@ -844,10 +844,13 @@ node --check data/fin_data.js     # 语法复核（P4 起数据文件在 data/ �
 
 ```bash
 cd /d/dsh            # 或 D:\dsh
-node tools/pack_deploy.js --check          # 只做完整性校验（不改任何文件）
-node tools/pack_deploy.js                  # 校验 + 生成 dist/dashboard-deploy.zip（自包含，约 11 MB）
-node tools/pack_deploy.js --slim           # 瘦身包：去掉服务端长历史，约 3.2 MB（见下）
+node tools/pack_deploy.js --check          # 只做完整性校验（不改任何文件；默认 --with-data）
+node tools/pack_deploy.js                  # 校验 + 生成 dist/dashboard-deploy.zip（**代码 + 本地业务数据**）
+node tools/pack_deploy.js --code-only      # 只发代码（不含 data/ 生成物；旧行为）
+node tools/pack_deploy.js --slim           # 瘦身包：去掉服务端长历史（见下）
 node tools/pack_deploy.js --out /tmp/x.zip # 指定输出
+node scripts/deploy.js --dry               # 看数据新鲜度门 + 远端脚本（推荐先跑这个）
+node scripts/deploy.js                     # 一键发布：pack → scp → 备份 → 解压 → 重启 → 验证
 ```
 
 打包脚本会做四件事，任何一项不通过就**中止**（不会给你一个"看起来没问题"的包）：
@@ -875,18 +878,22 @@ node tools/pack_deploy.js --out /tmp/x.zip # 指定输出
 
 ### 两种包怎么选
 
-| | 自包含包（默认） | `--slim` 瘦身包 |
-|---|---|---|
-| 体积 | ≈ **11 MB** | ≈ **3.2 MB** |
-| 含服务端长历史 | `daily_bars_long.js`(16.9MB) `cyq_bars_long.js`(4.3MB) `index_bars.js` | **不含** |
-| 部署后 | 起服务即可用 | 需先跑一次 `node src/server/close_chain.js --only=index,bars,cyq` 补齐 |
-| 适合 | 服务器抓数不便 / 想一次到位 | 网络慢、或服务器能正常抓数 |
+| | 自包含包（默认 `--with-data`） | `--slim` 瘦身包 | `--code-only` |
+|---|---|---|---|
+| 体积 | 以打包器输出为准（2026-11-10 实测：2321 个业务数据文件 / 111.3MB 未压缩；zip 明显更小） | 去掉三份长历史 | 只发代码 |
+| 含服务端长历史 | `daily_bars_long.js` `cyq_bars_long.js` `index_bars.js` | **不含** | **不含**（除 3 个入版本 data 文件） |
+| 含本地业务数据 | **是**（日线/选股/筹码/存档/lhb/cross_us 近 1000 天） | 是（除长历史） | **否** |
+| 部署后 | 起服务即可用（生产随后自更新） | 需先跑 `close_chain --only=index,bars,cyq` | 数据保持生产原样 |
+| 适合 | 本地是最新数据源（当前策略） | 网络慢 / 服务器能抓数 | 只改代码、数据不动 |
 
-> ⚠ 瘦身包缺这三个文件时：选股回放面板、筹码回放、大盘基准（vsIndex/theme）不可用，**首页仍能打开**。
+> ⚠ 默认包带本地数据，解压时**整包解**（`[with-data]`），不要 `-x 'data/*'`；`--code-only` 才走旧的两条命令。
+> ⚠ `--slim` 缺三份长历史时：选股回放面板、筹码回放、大盘基准（vsIndex/theme）不可用，**首页仍能打开**。
 > `close_chain.js` 的 `--only=index,bars,cyq` 会按正确顺序补齐（它内部有守卫，重复跑是幂等的）。
 
-**明确不带**：`market_latest.json` `market_prev.json` `users.json` `positions.json` `memo.json` `alerts_log.json` `push_subs.json` `vapid_keys.json` 及各种 `*_fail.txt`。
+**明确不带（zip 内没有）**：`users.json` `sessions.json` `positions.json` `memo.json` `push_subs.json` `vapid_keys.json` `alerts_log.json` `.alert_webhook` `ai_news.json` `market_latest.json` `market_prev.json` `news_feed.json` `news_cls_cache.json` `news_pending*.json` `ashare_usage.json` `*_fail.txt` `logs/` `loop_*` `sector_klines/`。
 它们在服务器上由收盘链、登录、持仓写入自动生成。**零 npm 依赖**（只用 Node 内置模块），服务器上不需要 `npm install`。
+★ 恢复空目录时，`scripts/deploy.js --restore --restore-user-state` 会在远端 `data/` 为空的前提下**单独 scp**
+`memo.json` / `ai_news.json` / `market_latest.json` / `market_prev.json` —— 这是恢复种子，**不改变"包内无用户态数据"**。
 
 > 打包后建议在**解压副本**里先跑一次自检：
 > - `node tools/pack_deploy.js --check`（复核有没有丢文件）
@@ -1021,7 +1028,7 @@ scp D:\dsh\dist/dashboard-deploy.zip root@你的阿里云公网IP:/opt/
 # ② 服务器上：建目录 → 进入 → 解压（关键：先 cd 到目标目录再解压）
 mkdir -p /opt/dashboard
 cd /opt/dashboard
-unzip -o /opt/dashboard-deploy.zip
+unzip -O UTF-8 -o /opt/dashboard-deploy.zip
 
 # ③ 验证结构（应直接看到 server.js 等文件，而不是再套一层目录）
 ls -la /opt/dashboard
@@ -1399,9 +1406,14 @@ pkill -f "node server.js"                    # ③ 通用兜底
 
 > **用户数据不会被覆盖**：部署包在打包时已把 `users.json`（账号/口令）、`sessions.json`（会话）、
 > `positions.json`（持仓）、`memo.json`（自选/列/密度/板块/交易权限）、`vapid_keys.json`、`push_subs.json`、
-> `alerts_log.json`、`ai_news.json` 等**全部排除在包外**，且打包脚本在写包后还会**回读 zip 逐条核对**
+> `alerts_log.json`、`ai_news.json`、`market_latest.json`、`market_prev.json` 等**全部排除在包外**，且打包脚本在写包后还会**回读 zip 逐条核对**
 > （`pack_deploy.js` 里的「隐私/用户数据校验」），混进一个就中止打包。所以下面 `unzip -o` 覆盖的只是
-> 代码与数据包，**不会碰到服务器上现有的账号/持仓/自选/配置**。
+> 代码与**业务数据**，**不会碰到服务器上现有的账号/持仓/自选/配置**。
+>
+> ★ 2026-11-10 起默认包还带**本地业务数据**（`picks_data`/`daily_bars`/`cyq`/存档/lhb…，见附录 A·2）；
+> `unzip -o` **会覆盖 `data/` 里的业务文件，这是有意的**（本地是计算/抓取机，本地那份最新）。
+> 生产随后仍按自己的 15:05 链 / 03:10 picks 自更新（用户拍板）。推荐直接用 `node scripts/deploy.js`
+> （含数据新鲜度门、备份、整包解压、重启与 302 验证）；下面的手工步骤是回退路线。
 
 ```bash
 # 本机（Windows）
@@ -1409,7 +1421,7 @@ scp D:\dsh\dist/dashboard-deploy.zip root@公网IP:/opt/
 
 # 服务器：解压覆盖（内容直接落到 /opt/dashboard）
 cd /opt/dashboard
-unzip -o /opt/dashboard-deploy.zip
+unzip -O UTF-8 -o /opt/dashboard-deploy.zip
 ls -la        # 确认新文件已就位（server.js / snapshot_core.js / character.js 等）
 node --check server.js && node --check src/server/snapshot_core.js && node --check src/fetch/character.js   # 语法复核
 node tools/pack_deploy.js --check    # ★ 完整性复核：确认上传/解压没丢文件（漏文件 = 静默降级，服务起得来但不报错）
@@ -1476,7 +1488,7 @@ cp -r /tmp/rb/* .
 
 # ③ 回滚代码：重新解部署包覆盖（数据文件不会被包里的旧数据顶掉——
 #    部署包**不含** market_latest.json / positions.json 等运行时文件，见包内 .pack_info.txt）
-#    unzip -o dist/dashboard-deploy.zip -d /opt/dashboard
+#    unzip -O UTF-8 -o dist/dashboard-deploy.zip -d /opt/dashboard
 
 systemctl start dashboard
 ```
@@ -1614,7 +1626,7 @@ crontab -e
 | **② history/ 为空**（部署包未含 history，服务器尚无历史快照）| 上传 `history/` 目录（含 ≥3 个交易日的 `YYYYMMDD.json`），或等服务跑几天自动累积 |
 | **③ 浏览器缓存旧文件**（Service Worker 缓存了旧 character_data.js）| **强制刷新**：Ctrl+F5；手机端清除站点数据；或确认 `sw.js` 已更新（缓存版本号写死在 `sw.js` 的 `CACHE` 常量里 —— **别在文档里抄具体数字**，那条 2026-09-26 实测已经漂到 v57 而这里还写着 v13；改壳文件后必须升版本号）。**v12 起每日数据文件走 network-first**，部署/收盘后首屏就是当日数据，不再出现"昨天的数字"|
 | **④ character_data.js 未上传** | `ls -la /opt/dashboard/character_data.js`，确认文件存在且非 0 字节 |
-| **⑤ 三窗口字段丢了**（看板标记变成常数、悬浮只剩一个窗口）| 服务器上的 `character.js` 是旧版（会覆盖三窗口）。`unzip -o /opt/dashboard-deploy.zip` 覆盖后 `systemctl restart dashboard`，再 `node src/fetch/character_fetch.js --conc 6` 重生成 |
+| **⑤ 三窗口字段丢了**（看板标记变成常数、悬浮只剩一个窗口）| 服务器上的 `character.js` 是旧版（会覆盖三窗口）。`unzip -O UTF-8 -o /opt/dashboard-deploy.zip` 覆盖后 `systemctl restart dashboard`，再 `node src/fetch/character_fetch.js --conc 6` 重生成 |
 
 **一键自查命令**（服务器上执行）：
 ```bash

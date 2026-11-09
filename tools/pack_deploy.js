@@ -31,12 +31,18 @@ const args = process.argv.slice(2);
 /* ★ N248：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**校验/打包之前**。
  *   ⚠ 这条闸门是 §44 的"全仓入口都有闸门"守卫**抓出来的**：本文件里出现了 `cli_flags` 字样（它登记在 BACKEND 清单里）
  *   曾把子串判据骗过 ⇒ 收紧判据后它落进待办，于是补上。 */
-if (require.main === module) { const KNOWN = ["--check", "--slim", "--with-test", "--out", "--help", "-h"]; const _g = require("../src/shared/cli_flags.js").apply(args, KNOWN, "用法：node tools/pack_deploy.js [--check] [--slim] [--with-test] [--out F]"); if (_g.exit !== null) process.exit(_g.exit); }
+if (require.main === module) { const KNOWN = ["--check", "--slim", "--with-test", "--out", "--with-data", "--code-only", "--restore-user-state", "--help", "-h"]; const _g = require("../src/shared/cli_flags.js").apply(args, KNOWN, "用法：node tools/pack_deploy.js [--check] [--slim] [--with-test] [--with-data|--code-only] [--restore-user-state] [--out F]"); if (_g.exit !== null) process.exit(_g.exit); }
 const HAS = n => args.indexOf(n) >= 0;
 const OUT = (() => { const i = args.indexOf("--out"); return i >= 0 ? args[i + 1] : path.join(DIR, "dist", "dashboard-deploy.zip"); })();
 const CHECK_ONLY = HAS("--check");
 const WITH_TEST = HAS("--with-test");
 const SLIM = HAS("--slim");
+/* ★ 2026-11-10：默认把**本地业务数据**一起打进包（用户要求：本地数据才是最新的）。
+ *   `--code-only` 保留旧行为（只带代码 + 3 个入版本 data/ 文件）。数据清单的唯一真相源是
+ *   `tools/deploy_data.js`；本文件只负责把它并进 zip 和校验。 */
+const WITH_DATA = !HAS("--code-only");
+const RESTORE_USER_STATE = HAS("--restore-user-state");
+const DT = require("./deploy_data.js");
 
 /* ---------- 包内容分类（改代码时同步改这里） ---------- */
 /* ① 后端运行必需 */
@@ -397,6 +403,9 @@ const FRONTEND = [
 /* ③ 说明文档（随包一份，服务器上可直接查）
  * ai_api.md 是**给 AI 助手看的使用说明**（端点、curl 示例、口径与纪律）：AI 在服务器上读它就能上手。 */
 const DOCS = ["docs/deploy.md", "docs/ai_api.md",
+  /* ★ 2026-11-10：发布清单必须随包 —— `pack_deploy --check` 在服务器上要读它判"解压命令对不对"。
+   *   此前它不在 DOCS 里 ⇒ 在 /opt/dashboard 跑 --check 会报"读不到 docs/上线发布清单.md"（判据失效）。 */
+  "docs/上线发布清单.md",
   /* 消息面的写入约定 + agent 每日工作流（读周末/盘中新闻 → 结构化写入 → 并列调整名单） */
   "docs/ai_news_agent.md",
   /* 四条选股逻辑的结构审计（2026-09-25）：记分卡 52% 的分压在负 IC 因子上、短线与中线最优口径相反、
@@ -405,9 +414,13 @@ const DOCS = ["docs/deploy.md", "docs/ai_api.md",
 /* ③·B 自检工具：deploy.md 与包内说明都让你在服务器上跑它，所以**必须随包**
  *      （500 行离线套件，零依赖；漏掉它会让"部署后自检"这一步直接失败 —— 实测踩过） */
 const TOOLS = ["test/test_dashboard.js", "tools/nginx_lint.js", "tools/nginx_guard_test.js", "tools/nginx_sim_test.js", "tools/nginx_vercheck.js",
+  /* ★ 2026-11-10：数据清单的唯一真相源。`pack_deploy --check` 在服务器上会 require 它 ⇒ 必须随包。 */
+  "tools/deploy_data.js",
   /* 渲染相关的诊断/基准（B 阶段）。它们需要本机有 Chrome/Edge 并设置 CHROME_PATH，
    * 服务器上没有浏览器时会自动跳过，不影响其它检查。 */
   "test/test_render_diff.js", "tools/perf_render.js", "tools/perf_write.js", "test/test_split_modules.js",
+  /* test_dashboard 的拆出用例（2026-11-10）：`test_dashboard` 会 require 它；随包一份，服务器上跑自检不 MODULE_NOT_FOUND。 */
+  "test/_deploy_data_cases.js",
   /* 期货看板专项测试（离线 / --server / --browser 三层；解析布局错位是静默错误，必须有回归） */
   "test/test_futures.js",
   /* 选股连榜专项测试（同上三层；连榜语义与前瞻收益验证必须有回归） */
@@ -696,8 +709,10 @@ function audit() {
    *   三类放行：① 文件类清单（BACKEND/FRONTEND/DATA/BACKEND_DATA/RUNTIME_OPTIONAL）；
    *   ② 目录型产物（sentiment/ 这类由 *_DIR 常量整体打包）；③ 显式豁免，且必须写清理由。 */
   const PRODUCT_EXEMPT = { "data/alerts_log.json": "告警台账含推送记录，属 NEVER（隐私/运行期），故意不上传" };
-  const PROD_DIRS = DIRS.concat([HISTORY_DIR, SENTIMENT_DIR, CROSS_DIR, NEWS_DIR]);
-  const prodList = BACKEND.concat(FRONTEND, DATA, BACKEND_DATA, RUNTIME_OPTIONAL);
+  const PROD_DIRS = DIRS.concat([HISTORY_DIR, SENTIMENT_DIR, CROSS_DIR, NEWS_DIR],
+    DT.SHIP_DIRS.map(d => "data/" + d.dir));
+  const prodList = BACKEND.concat(FRONTEND, DATA, BACKEND_DATA, RUNTIME_OPTIONAL,
+    DT.SHIP_FILES.map(f => "data/" + f));
   const prodBad = [];
   try {
     require(path.join(DIR, "src", "server", "close_chain.js")).STEPS.forEach(st => {
@@ -709,6 +724,14 @@ function audit() {
     });
   } catch (e) { prodBad.push("读不到 close_chain.STEPS：" + e.message); }
   if (prodBad.length) problems.push("收盘链产物未登记进任何打包清单（部署包里会缺这块且不报错）⇒ 登记进 RUNTIME_OPTIONAL，或写进 PRODUCT_EXEMPT 并说明理由：" + prodBad.join("；"));
+
+  /* 2d. ★ 数据清单自检（唯一真相源 tools/deploy_data.js）：数据缺失只出 note（三态夹具稳定），
+   *     清单冲突（同一个名字既带又不带）才是 problem。严格的新鲜度门在 scripts/deploy.js。 */
+  const da = DT.audit(DROOT);
+  da.problems.forEach(p => problems.push(p));
+  da.notes.forEach(n => notes.push(n));
+  notes.push("本地数据清单：" + (WITH_DATA ? "随包 " + da.files + " 个 / " + (da.bytes / 1048576).toFixed(1) + " MB" : "**未带**（--code-only）") +
+    "；HOLD " + da.held + " 项（账号/用户态/运行期/研究，不进 zip）");
 
   /* 3. 清单里的文件是否都在 */
   const missing = [...BACKEND, ...FRONTEND, ...DATA, ...BACKEND_DATA, ...DOCS, ...TOOLS].filter(f => !fs.existsSync(path.join(DIR, f)));
@@ -728,61 +751,44 @@ function audit() {
   const risky = ["users.json", "sessions.json", "positions.json", "memo.json", "vapid_keys.json"].filter(f => NEVER.indexOf(f) < 0);
   if (risky.length) problems.push("隐私文件未被排除：" + risky.join(", "));
 
-  /* 5. ★★ 解压命令：**放行「入版本」的 data/ 文件 + 排除其余全部 data/**
-   *    这个包**确实带 data/**（`DATA`/`BACKEND_DATA`/`RUNTIME_OPTIONAL` 里既有**源码真相源**也有**生成物**）。
-   *    ⚠ 2026-10-04 的事故：清单原来给的是**不带** `-x` 的 unzip ⇒ 把生产账本与日线历史换成了开发机副本
-   *      （实测证据：那次发布后 `picks_log.json`/`picks_data.js`/`walkforward.json` 的 mtime 正好停在解压时刻）。
-   *    ⚠ 2026-10-09 的**反向**缺陷：一刀切 `-x 'data/*'` 把**入版本的** `presets.js` 也挡在门外
-   *      ⇒ 生产 `data/presets.js` 停在 10-04（153643 B）、**没有 monitor 链**，本次修复全靠手工 scp 补。
-   *    ⇒ 正确边界 = **入版本（`git ls-files`）的 data/ 文件必须显式解出来，其余 data/ 一律排除**：
-   *      · 入版本的（`presets.js`/`us_data.js`/`futures_data.js`）是**源码真相源**，链不会生成它们；
-   *      · 非入版本的（`daily_bars.js`/`cyq_data.js`/`picks_data.js`/存档…）是**生成物**，生产那份常比开发机新
-   *        （实测 2026-10-09：生产 `picks_data.js` 225132 B > 本机 221923 B）⇒ 拿开发副本盖过去就是数据回退。 */
-  const shipped = DATA.filter(f => /^data\//.test(f) && isTracked(f));
-  if (!shipped.length) notes.push("本包的 DATA 里没有 data/ 文件 ⇒「解压要单独解它们」这条要求的前提变了，请复核");
-  else {
-    let docTxt = "";
-    try { docTxt = fs.readFileSync(path.join(DIR, "docs", "上线发布清单.md"), "utf8"); }
-    catch (e) { problems.push("读不到 docs/上线发布清单.md：" + e.message + "（解压命令的判据失效，不许静默放行）"); }
-    /* ⚠ 只认**非注释**行：清单开头有一段给人看的示例（以 `#` 开头），把它算进来会让"删掉真命令"被注释掩盖。 */
-    const cmds = docTxt.split(/\r?\n/).filter(l => /unzip\b/.test(l) && /dashboard-deploy/.test(l) && l.trim().indexOf("#") !== 0);
-    if (docTxt && !cmds.length) problems.push("docs/上线发布清单.md 里找不到解压命令（判据失效，不许静默放行）");
-    else {
-      /* 通用解包 = 带 `-x 'data/*'` 且**不**在 list 里列 data/ 路径；例外解包 = list 里列出全部入版本文件。
-       * ⚠ 判据形状是**两条命令**，因为 unzip 的 `-x` **优先于** list（实测：写进同一条 ⇒ 一个都解不出来）。 */
-      const generic = cmds.filter(l => /-x\s+['"]?data\/\*/.test(l));
-      const excerpt = cmds.filter(l => !/-x\s+['"]?data\/\*/.test(l) && /['"]data\/[^'"]+['"]/.test(l));
-      const noExcl = cmds.filter(l => !/-x\s+['"]?data\/\*/.test(l) && !/['"]data\//.test(l));
-      const missIncl = [], hasOtherIncl = [];
-      if (!excerpt.length) missIncl.push("（整份清单里找不到「单独解那 " + shipped.length + " 个文件」的那条命令）");
-      excerpt.forEach(l => {
-        shipped.forEach(f => { if (l.indexOf(f) < 0) missIncl.push(f + "（在：" + l.trim().slice(0, 60) + "…）"); });
-        const incl = l.match(/['"]data\/[^'"]+['"]/g) || [];
-        incl.map(x => x.replace(/['"]/g, "")).filter(p => p.indexOf("*") < 0).forEach(p => { if (shipped.indexOf(p) < 0) hasOtherIncl.push(p); });
+  /* 5. ★★ 解压命令（2026-11-10 改为**标记驱动**）
+   *    政策变了：默认 `--with-data` 把**本地业务数据**打进包，解压时**必须整包解**（不要 `-x 'data/*'`），
+   *    因为它带的正是本地最新数据。`--code-only` 保留旧行为（排除 data/ + 单独解 3 个入版本文件）。
+   *    两种命令在 docs/上线发布清单.md 里各带一个标记：`# [with-data]` / `# [code-only]`。
+   *    ⚠ 2026-10-04 的事故仍然要记：当时的包带 data/ 却用不带 -x 的 unzip ⇒ 生产账本被开发机副本覆盖。
+   *      现在的防线不是"永远排除 data"，而是**发布前置的数据新鲜度门**（scripts/deploy.js）——
+   *      本地 picks/日线/快照不同日就直接拒绝打包。
+   *    ⚠ 用标记而不是"看第一行 unzip"：清单里同时保留回退命令时，不能靠出现顺序猜哪条是主命令。 */
+  let docTxt = "";
+  try { docTxt = fs.readFileSync(path.join(DIR, "docs", "上线发布清单.md"), "utf8"); }
+  catch (e) { problems.push("读不到 docs/上线发布清单.md：" + e.message + "（解压命令的判据失效，不许静默放行）"); }
+  if (docTxt) {
+    const lines = docTxt.split(/\r?\n/).filter(l => l.trim().indexOf("#") !== 0);
+    const pick = (mark) => lines.filter(l => l.indexOf(mark) >= 0 && /unzip\b/.test(l) && /dashboard-deploy/.test(l));
+    if (WITH_DATA) {
+      const w = pick("[with-data]");
+      if (!w.length) problems.push("docs/上线发布清单.md 缺少 `# [with-data]` 的整包解压命令（--with-data 是默认模式，主命令必须标出来）");
+      w.forEach(l => {
+        if (/-x\s+['"]?data\/\*/.test(l)) problems.push("[with-data] 解压命令带 `-x 'data/*'` ⇒ 本地数据到不了生产（这条命令是 --code-only 才用的）：\n      " + l.trim());
+        const incl = (l.match(/['"]data\/[^'"]+['"]/g) || []).map(x => x.replace(/['"]/g, ""));
+        if (incl.length) problems.push("[with-data] 解压命令里列了 data/ 文件（整包解不需要、也容易漏）：" + incl.join(", "));
       });
-      /* 通用那条里**不许**列任何 data/ 路径：`-x` 会把它一起排除，列了等于自欺 */
-      const genericHasList = generic.filter(l => /['"]data\/[^'"]+['"]/.test(l.replace(/-x\s+['"]?data\/\*['"]?/g, "")));
-      if (noExcl.length) problems.push("解压命令没有 `-x 'data/*'`（会把生产数据换成开发机副本）：\n      " + noExcl.join("\n      "));
-      else if (genericHasList.length) problems.push("通用解包那条命令里既写了 `-x 'data/*'` 又列了 data/ 路径 —— " +
-        "**`-x` 优先于 list**，那样写连入版本文件也解不出来（实测 unzip 会报 excluded filename not matched）：\n      " + genericHasList.join("\n      "));
-      else if (missIncl.length) problems.push("**缺少「单独解入版本 data/ 文件」的那条命令**（它们生产不会自己生成）⇒ 这次发布后生产会停在旧版：\n      " + missIncl.join("\n      "));
-      else if (hasOtherIncl.length) problems.push("单独解包那条命令里出现了**非入版本**的 data/ 路径（可能是生成物，会把更新的生产数据盖掉）：" + hasOtherIncl.join(", "));
-      else notes.push("解压命令是**两条**：一条 `-x 'data/*'` 解其余、一条单独解 " + shipped.length + " 个入版本 data/ 文件（" + shipped.join(", ") + "）");
+      if (w.length) notes.push("解压命令 [with-data]：整包解压（本地业务数据权威；不含 users/memo/ai_news 等用户态数据）");
+    } else {
+      const c = pick("[code-only]");
+      const excl = c.filter(l => /-x\s+['"]?data\/\*/.test(l));
+      const incl = c.filter(l => !/-x\s+['"]?data\/\*/.test(l) && /['"]data\/[^'"]+['"]/.test(l));
+      if (!excl.length) problems.push("docs/上线发布清单.md 缺少 `[code-only]` 的 `-x 'data/*'` 命令（排除 data/）");
+      if (!incl.length) problems.push("docs/上线发布清单.md 缺少 `[code-only]` 的「单独解入版本 data/ 文件」命令");
+      ["data/presets.js", "data/us_data.js", "data/futures_data.js"].forEach(f => {
+        if (!incl.some(l => l.indexOf(f) >= 0)) problems.push("[code-only] 单独解包命令缺少入版本文件 " + f);
+      });
+      if (excl.length && incl.length) notes.push("解压命令 [code-only]：先 `-x 'data/*'` 解其余、再单独解 3 个入版本 data/ 文件");
     }
   }
 
   return { problems, notes, tags, allow, need: [...need] };
 }
-/* ★ 2026-10-09：`data/` 下哪些文件**入版本**（= 源码真相源、链不生成）。
- *   用途见下面第 5 条：解压时必须**显式放行**入版本的那几个，其余 data/ 一律排除（生成物常比开发机新）。 */
-function isTracked(rel) {
-  try {
-    require("child_process").execFileSync("git", ["ls-files", "--error-unmatch", rel],
-      { cwd: DIR, stdio: ["ignore", "ignore", "ignore"] });
-    return true;
-  } catch (e) { return false; }
-}
-
 /* ---------- 极简 ZIP 写入器（store/deflate 均可读，UTF-8 文件名） ----------
  * 为什么不用 tar/Compress-Archive：实测 Windows 自带 bsdtar 打出的这个包
  * 用 tar -tf 回读会报 "ZIP decompression failed (-5)"（包是坏的，解压可能失败）。
@@ -895,54 +901,64 @@ function pack() {
    *   它们占了包体积的 ~2/3（daily_bars_long 16.9MB + cyq_bars_long 约 7.6MB ——
    *   P0 给筹码长历史补了峰位序列 pk 之后从 4.3MB 涨上来的）。 */
   const backendData = SLIM ? [] : BACKEND_DATA.slice();
+  const shipData = WITH_DATA ? DT.list(DROOT, { slim: SLIM }) : [];
   const list = [];
   const entriesForZip = [];
+  const zipNames = new Set();
+  const addEntry = (name, file) => {
+    const n = String(name).replace(/\\/g, "/");      // zip 内统一用正斜杠，否则 Linux 解压会得到怪名字
+    if (zipNames.has(n)) return;                     // 清单之间允许重叠（DATA / RUNTIME_OPTIONAL / deploy_data），只写一次
+    zipNames.add(n);
+    list.push(n);
+    entriesForZip.push({ name: n, file: file });
+  };
   const push = rel => {
     const p = path.join(DIR, rel);
     if (!fs.existsSync(p)) return;
     const st = fs.statSync(p);
     if (st.isDirectory()) fs.readdirSync(p).forEach(f => push(path.join(rel, f)));
-    else {
-      const name = rel.replace(/\\/g, "/");      // zip 内统一用正斜杠，否则 Linux 解压会得到怪名字
-      list.push(name);
-      entriesForZip.push({ name: name, file: p });
-    }
+    else addEntry(rel, p);
   };
   backendAll.forEach(f => push(f));
   FRONTEND.forEach(f => push(f));
-  DATA.forEach(f => push(f));
-  backendData.forEach(f => push(f));
-  RUNTIME_OPTIONAL.forEach(f => push(f));
+  /* ★ WITH_DATA 时 `data/` 由 deploy_data 从**数据根 DROOT** 统一推入（DSH_DATA_DIR 也生效）；
+   *   code-only 时仍走旧清单（保持回退路径一字不变）。 */
+  DATA.forEach(f => { if (WITH_DATA && /^data\//.test(f)) return; push(f); });
+  if (!WITH_DATA) backendData.forEach(f => push(f));
+  if (!WITH_DATA) RUNTIME_OPTIONAL.forEach(f => push(f));
   DOCS.forEach(f => push(f));
   TOOLS.forEach(f => push(f));
   DIRS.forEach(d => push(d));
-  /* history：只带 YYYYMMDD.json，不要 .prebak / .bak 之类的临时副本 */
-  if (fs.existsSync(path.join(DIR, HISTORY_DIR))) {
-    fs.readdirSync(path.join(DIR, HISTORY_DIR))
-      .filter(f => /^\d{8}\.json$/.test(f))
-      .sort()
-      .forEach(f => push(path.join(HISTORY_DIR, f)));
+  /* 四个逐日存档目录：WITH_DATA 时由 deploy_data（含 sectors/lhb/cross_us）统一处理；
+   * code-only 时保留旧的四段（只带 YYYYMMDD.json，不带 .bak/.prebak）。 */
+  if (!WITH_DATA) {
+    if (fs.existsSync(path.join(DIR, HISTORY_DIR))) {
+      fs.readdirSync(path.join(DIR, HISTORY_DIR))
+        .filter(f => /^\d{8}\.json$/.test(f))
+        .sort()
+        .forEach(f => push(path.join(HISTORY_DIR, f)));
+    }
+    if (fs.existsSync(path.join(DIR, SENTIMENT_DIR))) {
+      fs.readdirSync(path.join(DIR, SENTIMENT_DIR))
+        .filter(f => /^\d{8}\.json$/.test(f))
+        .sort()
+        .forEach(f => push(path.join(SENTIMENT_DIR, f)));
+    }
+    if (fs.existsSync(path.join(DIR, CROSS_DIR))) {
+      fs.readdirSync(path.join(DIR, CROSS_DIR))
+        .filter(f => /^\d{8}\.json$/.test(f))
+        .sort()
+        .forEach(f => push(path.join(CROSS_DIR, f)));
+    }
+    if (fs.existsSync(path.join(DIR, NEWS_DIR))) {
+      fs.readdirSync(path.join(DIR, NEWS_DIR))
+        .filter(f => /^\d{8}\.json$/.test(f))
+        .sort()
+        .forEach(f => push(path.join(NEWS_DIR, f)));
+    }
   }
-  /* sentiment：同上，只带 YYYYMMDD.json */
-  if (fs.existsSync(path.join(DIR, SENTIMENT_DIR))) {
-    fs.readdirSync(path.join(DIR, SENTIMENT_DIR))
-      .filter(f => /^\d{8}\.json$/.test(f))
-      .sort()
-      .forEach(f => push(path.join(SENTIMENT_DIR, f)));
-  }
-  /* cross：同上，只带 YYYYMMDD.json（隔夜美股+期货逐日快照） */
-  if (fs.existsSync(path.join(DIR, CROSS_DIR))) {
-    fs.readdirSync(path.join(DIR, CROSS_DIR))
-      .filter(f => /^\d{8}\.json$/.test(f))
-      .sort()
-      .forEach(f => push(path.join(CROSS_DIR, f)));
-  }
-  /* news：同上，只带 YYYYMMDD.json（消息面逐日快照，ai_news.json 的冻结） */
-  if (fs.existsSync(path.join(DIR, NEWS_DIR))) {
-    fs.readdirSync(path.join(DIR, NEWS_DIR))
-      .filter(f => /^\d{8}\.json$/.test(f))
-      .sort()
-      .forEach(f => push(path.join(NEWS_DIR, f)));
+  if (WITH_DATA) {
+    shipData.forEach(x => addEntry(x.name, x.file));
   }
   if (WITH_TEST) ["tools/dev/_audit_smoke.js", "tools/dev/_audit_crash.js", "tools/dev/_perf_audit.js"].forEach(f => push(f));
 
@@ -978,7 +994,7 @@ function pack() {
       vm.runInContext(fs.readFileSync(path.join(DROOT, "presets.js"), "utf8") + ";this.P=PRESETS;", sb);
       chains = Object.keys(sb.P || {}).length;
     } catch (e) { }
-    const md5cat = f => { try { return fs.statSync(path.join(DIR, f)).mtime.toISOString().slice(0, 10); } catch (e) { return "—"; } };
+    const md5cat = f => { try { return fs.statSync(path.join(DROOT, f)).mtime.toISOString().slice(0, 10); } catch (e) { return "—"; } };
     return { barsLast: barsLast, codes: codes, chains: chains,
       charDate: md5cat("character_data.js"), evDate: md5cat("events_data.js"), pickDate: md5cat("picks_data.js") };
   })();
@@ -990,10 +1006,17 @@ function pack() {
     "  数据交易日：" + (dataInfo.barsLast || "—") + "　日线覆盖 " + (dataInfo.codes || "—") + " 只 / " + (dataInfo.chains || "—") + " 条链",
     "  数据文件日期：股性 " + dataInfo.charDate + " · 事件 " + dataInfo.evDate + " · 连榜 " + dataInfo.pickDate,
     "  生成时间：" + require("../src/shared/tz.js").isoLocal() + (SLIM ? "　【瘦身包 --slim】" : ""),
-    "  文件数：" + total + "（history/ " + list.filter(f => f.startsWith("history/")).length + " 份" +
-      "、sentiment/ " + list.filter(f => f.startsWith("sentiment/")).length + " 份" +
-      "、cross/ " + list.filter(f => f.startsWith("cross/")).length + " 份" +
-      "、news/ " + list.filter(f => f.startsWith("news/")).length + " 份存档）",
+    "  文件数：" + total + "（存档 history/ " + list.filter(f => /(^|\/)history\//.test(f)).length + " 份" +
+      "、sentiment/ " + list.filter(f => /(^|\/)sentiment\//.test(f)).length + " 份" +
+      "、cross/ " + list.filter(f => /(^|\/)cross\//.test(f)).length + " 份" +
+      "、news/ " + list.filter(f => /(^|\/)news\//.test(f)).length + " 份" +
+      "、lhb/ " + list.filter(f => /(^|\/)lhb\//.test(f)).length + " 份）",
+    (WITH_DATA
+      ? "  本地数据：含 " + shipData.length + " 个业务数据文件 / " + (shipData.reduce((s, x) => s + x.bytes, 0) / 1048576).toFixed(1) + " MB" +
+        "（来源 " + DROOT + (SLIM ? "；--slim 已排除三份服务端长历史" : "") + "）"
+      : "  本地数据：**不含**（--code-only；只带代码与 3 个入版本 data/ 文件）"),
+    "  不含：users.json sessions.json positions.json memo.json vapid_keys.json push_subs.json alerts_log.json ai_news.json market_latest.json market_prev.json",
+    "        （memo/ai_news/market_latest/market_prev 可在 --restore-user-state 时由 scripts/deploy.js 单独 scp，不改变『包内无用户态数据』）",
     "",
     "  分类清单：" + cat("后端模块", backendAll) + "，" + cat("前端", FRONTEND) + "，" +
       cat("静态数据", DATA) + "，" + cat("服务端数据", backendData) + "，" + cat("文档", DOCS) + "，" + cat("自检工具", TOOLS),
@@ -1003,11 +1026,12 @@ function pack() {
     "",
     "部署：见 docs/deploy.md（附录 C 是阿里云 ECS 逐步清单）",
     "启动：node --expose-gc --max-old-space-size=4096 server.js 8008   或   ./deploy/setup.sh（systemd 常驻，已带这两个参数）",
-    "      ⚠ 两个参数都留着：收盘链 doPicks 同进程跑 picksCore.refresh（面板缓存加 LRU 前峰值 3.6–4.1GB；",
-    "        现在约 2.5–2.9GB，带 --expose-gc 主动回收后约 1.8GB）。OOM 是 FATAL ERROR，会让**整个看板进程退出**。",
+    "      ⚠ 服务默认应带 CHAIN_SKIP=picks,leftside（生产 drop-in 已有）：picks 峰值约 5–7GB，",
+    "        必须放独立进程/定时器跑；同进程跑会把整个看板 OOM 掉（2026-11-09 15:19 实测 exit 134 @4.07GB）。",
     "自检：node test/test_dashboard.js（离线） / --server 8008 / --deploy 8008",
     "完整性：node tools/pack_deploy.js --check（解压后复核有没有丢文件）",
     "收盘链：node --expose-gc --max-old-space-size=4096 src/server/close_chain.js [--list|--only=|--skip=|--from=]",
+    "picks 单独跑：node --expose-gc --max-old-space-size=8192 src/server/close_chain.js --only=picks,leftside --refetch",
     (SLIM ? "      ★ 本包为瘦身包：不含 daily_bars_long.js / cyq_bars_long.js / index_bars.js。" +
       "首次启动请先跑 `node close_chain.js --only=index,bars,cyq` 补齐（否则选股/回放/大盘基准不可用）。" : ""),
     "备份：./deploy/backup.sh（cron 示例见脚本头部）",
@@ -1062,11 +1086,15 @@ if (leaked.length) {
 console.log("  ✓ 隐私/用户数据校验：包内不含 " + NEVER_SET.size + " 类排除项中的任何一个");
 const st = fs.statSync(OUT);
 console.log("→ " + OUT);
-console.log("  " + files.length + " 个文件（含 " + (fs.existsSync(path.join(DIR, HISTORY_DIR)) ? fs.readdirSync(path.join(DIR, HISTORY_DIR)).filter(f => /^\d{8}\.json$/.test(f)).length : 0) + " 份历史存档），" + (st.size / 1024 / 1024).toFixed(2) + " MB");
+console.log("  " + files.length + " 个文件（含 " + files.filter(f => /(^|\/)history\//.test(f)).length + " 份历史存档" +
+  (WITH_DATA ? "；本地业务数据 " + files.filter(f => f.startsWith("data/") && !/(^|\/)(history|sentiment|cross|news|lhb|sectors|cross_us)\//.test(f)).length + " 个" : "；--code-only") + "），" + (st.size / 1024 / 1024).toFixed(2) + " MB");
 console.log("\n包内文件：");
-files.filter(f => !f.startsWith("history/")).forEach(f => console.log("  " + f));
-console.log("  history/*.json（" + files.filter(f => f.startsWith("history/")).length + " 份）");
+files.filter(f => !/(^|\/)(history|sentiment|cross|news|lhb|sectors|cross_us)\//.test(f)).forEach(f => console.log("  " + f));
+["history", "sentiment", "cross", "news", "lhb", "sectors", "cross_us"].forEach(k => {
+  const n = files.filter(f => new RegExp("(^|/)" + k + "/").test(f)).length;
+  if (n) console.log("  " + k + "/*.json（" + n + " 份）");
+});
 console.log("\n明确排除（含隐私，勿上传）：" + NEVER.join(", "));
 }
 
-module.exports = { audit, BACKEND, FRONTEND, DATA, BACKEND_DATA, RUNTIME_OPTIONAL, DYNAMIC_REQUIRES };
+module.exports = { audit, BACKEND, FRONTEND, DATA, BACKEND_DATA, RUNTIME_OPTIONAL, DYNAMIC_REQUIRES, DT, WITH_DATA, RESTORE_USER_STATE };

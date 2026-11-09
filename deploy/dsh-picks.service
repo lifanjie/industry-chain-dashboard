@@ -32,6 +32,11 @@ Environment=DSH_DATA_DIR=/opt/dashboard/data
 #   ⚠ 池子每涨约 10% 就复核一次这两个数（判据：`journalctl -u dsh-picks | grep picks` 的墙钟 + `ps` 采样的 RSS 峰值）。
 ExecStart=/usr/local/bin/node --expose-gc --max-old-space-size=5632 src/server/close_chain.js --only=picks,leftside --refetch
 
+# ★★ 2026-11-10：本地 1668 池实测 picks 峰值 WS **7258MB**（8192 堆 / 32GB 开发机）。
+#   7.46GB 的 8GB 生产机**不能**安全跑这一档 ⇒ 恢复后 `dsh-picks.timer` 已 **禁用**，
+#   生产 picks 数据由本地整包发布；在没有升配 / 缩池 / 重新定标之前**不要 enable**。
+#   下面 5632/4500 是 1544 池最后校准过的一对，保留作"未来升配后重新定标"的起点。
+
 # ★★ `--refetch` 不是可选的（2026-10-05 抓到的真缺陷，判据在 test/test_chain_skip.js ⑥⑦⑧）：
 #   `picks`/`leftside` 两个 refresh 的守卫都是 `if (!o.force) { if (本地时 < 15:05) return "未到收盘时间" }`，
 #   而本单元的定时器定在 **03:10** ⇒ 不带 `--refetch` 时那一跑**每晚自报「跳过 2 步」并退出 0**：
@@ -46,7 +51,8 @@ Restart=no
 #   2026-10-13 01:04–01:47 手动补跑实测 `picks OK 2501.0s` + `leftside OK 63.1s = 2564.2s`
 #   —— 已越过本文件原先写下的阈值（"journalctl 里某天 >2500s 就该再抬这个数"），
 #   而 3000s 只剩 ~436s 余量（池 1075 只）；再扩池（1107 只）会直接撞上限 ⇒ 每晚超时 ⇒ **推荐股票永不更新**（实测症状）。
-#   ⇒ 抬到 **4500s（75 分钟）**，对 2564.2s 是 **1.75× 余量**。3000s 已不够用，别再往下调。
+#   ⇒ 2026-10-13 抬到 **4500s（75 分钟）**；2026-11-10 本地实测 1668 池峰值 7258MB ⇒ **保持 4500s，
+#   timer 禁用**（生产 8GB 不跑这一档；等升配/缩池后重新定标再改）。3000s 已不够用，别再往下调。
 TimeoutStartSec=4500
 # 让 journald 能定位是哪一档跑出来的（配合下方的 Environment 覆写单元）
 SyslogIdentifier=dsh-picks

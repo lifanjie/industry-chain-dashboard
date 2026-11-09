@@ -1,7 +1,7 @@
 # =============================================================================
 # register_loop_task.ps1 -- register the Windows scheduled task for the
 # Loop Engineering agent (the board's ops agent):
-#   weekdays 15:40 (after the 15:00 close + the chain window the loop waits for),
+#   weekdays 17:30 (after the 15:00 close + the chain window the loop waits for),
 #   running `deploy/run_loop.cmd` -> `node scripts/loop.js --once --auto-commit
 #   --health-session=auto`, stdout/stderr appended to
 #   <repo>\data\logs\loop-YYYYMMDD.log.
@@ -12,8 +12,8 @@
 #     exists precisely to report "the loop missed a day it should have run".
 #   * The wrapper (not raw node) because the log must carry a date and the exit
 #     code must pass through (0 / 1 / 4 -- see run_loop.cmd).
-#   * 15:40 = the same `Mon..Fri 15:40` window AGENTS.md and the plan document
-#     name: the close chain runs after 15:05, so a loop round started at 15:40
+#   * 17:30 = the same `Mon..Fri 17:30` window AGENTS.md and the plan document
+#     name: the close chain runs after 15:05, so a loop round started at 17:30
 #     sees that day's chain products instead of the previous day's.
 #   * NO restart-on-failure on purpose: a round that exits 1 records WHY in the
 #     ledger. Re-running it immediately would repeat the same work and hammer
@@ -35,7 +35,7 @@
 param(
   [string]$TaskName = "dsh-loop",
   [string]$Repo = "D:\dsh",
-  [string]$Time = "15:40",
+  [string]$Time = "17:30",
   [switch]$Unregister,
   [switch]$WhatIfOnly
 )
@@ -65,7 +65,7 @@ $launchArgs = "//nologo //B $vbsArg loop"
 $action = New-ScheduledTaskAction -Execute "wscript.exe" -Argument $launchArgs -WorkingDirectory $Repo
 $triggers = @(New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday, Tuesday, Wednesday, Thursday, Friday -At $Time)
 
-# StartWhenAvailable: if the machine was off at 15:40, run as soon as it is back.
+# StartWhenAvailable: if the machine was off at 17:30, run as soon as it is back.
 # ExecutionTimeLimit 0 = no time limit (a round may run minutes; the loop has its
 # own --budget switch and the runner does not pass one).
 # MultipleInstances IgnoreNew = never two concurrent rounds (the loop also has a
@@ -84,9 +84,9 @@ if ($WhatIfOnly) {
 #   * Register-ScheduledTask (CIM)  -> "Unspecified error" (0x80004005) in a
 #     NORMAL shell: writing C:\Windows\System32\Tasks needs elevation.
 #   * schtasks.exe /Create          -> SUCCESS in the same normal shell, with
-#     plainer settings (no StartWhenAvailable, so a missed 15:40 window is simply
+#     plainer settings (no StartWhenAvailable, so a missed 17:30 window is simply
 #     skipped that day). Verified: `schtasks /Query` showed Next Run Time = the
-#     next Monday 15:40 and Status = Ready.
+#     next Monday 17:30 and Status = Ready.
 # So: try the CIM route (best settings); if it is refused, fall back to
 # schtasks and SAY WHICH ONE WAS USED -- silently pretending we got the richer
 # settings would be the kind of false record the repo forbids.
@@ -122,7 +122,7 @@ Write-Host ("[dsh-loop] action: wscript.exe {0} (cwd {1})" -f $launchArgs, $Repo
 Write-Host ("[dsh-loop] trigger: weekly Mon-Fri at {0}" -f $Time)
 # Honesty check: read the action BACK from the task store. "The script ran" is not
 # "the task now starts without a console window"; a task left with `cmd.exe` would
-# flash a window at 15:40 again and nothing else would say so.
+# flash a window at 17:30 again and nothing else would say so.
 $t = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
 $hiddenOk = $true
 if ($t) {
