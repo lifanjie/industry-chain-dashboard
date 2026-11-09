@@ -827,3 +827,24 @@ strength=1 **171 条 / 83 个 A 股代码**。
 ② `test_badge_clock` N358：`leftside_watch.json` 还是 1668 只池算的（面板 `pool` 1053 vs 快照重算 1055）⇒
 `node src/server/leftside_watch.js --write --force`（观察池 1055 · 预告 48）后 111 项全过。
 最终 `npm run check` **EXIT=0**（完整 81 套件）。`test_picks.js --fast` 292 项同样全过。
+
+## §七百一十四 用户点名「必须让通则康威被产业链覆盖」⇒ 人工入链（2026-11-09）
+
+**用户原话**：「必须让通则康威被产业链覆盖」。上一节的口径是「新股日线不足 21 根 ⇒ chainfill 拒收、等 2026-11-18」，
+用户不接受等待 ⇒ 走**人工入链**（与 2026-10-14 `300592 华凯易佰`、2026-10-03 `301550 斯菱智驱` 同一先例）：
+用 `presets_edit.appendStocks` 往 `telecom` 追加一条（不是手改文件），写前备份 `backups/presets-<ts>-pre-301718.js`。
+
+- 落点：`telecom / 主设备/基站`（东财行业「通信设备」；业务=宽带连接终端 CPE/ONU 出海，客户为全球电信运营商）。
+- `def:false`（备选池）、**不带 `auto:"chainfill"`** ⇒ 不会被 30 天过期规则移出。
+- 池：**1677 只 / 1759 条**（`test_presets_integrity` 25 项实测口径）。
+
+**代价（写清楚，别当没发生）**：该股 2026-10-22 上市、只有约 13 根日线，`bars_fetch.fetchOne` 的
+「<21 根 ⇒ null」是数据管道硬约束 ⇒ **`daily_bars` / `character_data` 各缺它 1 只**（覆盖判据容差 ≤2 ⇒ `test_dashboard` 587 项仍全绿）；
+`cyq_data` 同理缺 1（`CYQ_CHAINS.telecom.n` 会小于 `pool`，`test_cyq` 256 项仍全绿）。等 21 根后自动补齐，不需要再动。
+
+**补跑与自证**：
+- `snapshot.js` **1677 只**（含 301718）· `close_chain --only=events --refetch` **120.6s** · `fetch_fin --apply` **1698 条** ·
+  `close_chain --only=cyq --refetch` **130.9s** · `night_core.js` 127KB · `leftside_watch --write --force`（观察池 1055）。
+- 判据：`test_dashboard` **587** · `test_presets_integrity` **25** · `test_cyq` **256** · `test_badge_clock` **111** 全过；
+  `page_probe --page=limitup` 实测该行显示「通信设备 → **通信/算网**」。
+- 顺带：`ws-size` 的 ±2MB 带宽被今天重算的长历史顶破（301→304）⇒ 删掉 5 个可重生成的 `data/*.bak` 边角备份（302.92MB）回到带宽内，**未改门禁基线**；`docs/deploy.md` 数字同步为 35 套/1759 条/1677 只。
