@@ -187,8 +187,11 @@ console.log("\n⑥ 接线：页面 / SW / STATIC_ALLOW / pack");
     /US_CORE\.fillSort/.test(app) && app.indexOf("function sortItems") < 0, "delegate ok");
   chk("⑥c us_chains 有两个视图的导出，且 A 股名称/强度都从 API 字段读（不写死代码→名称）",
     /renderChains/.test(chains) && /renderGroups/.test(chains) && /it\.name/.test(chains) && /it\.strength/.test(chains), "ok");
-  chk("⑥d SW：CACHE v204 + SHELL 含两个新脚本；server/pack 四处登记",
-    /dsh-shell-v204/.test(sw) && /\.\/us_core\.js/.test(sw) && /\.\/us_chains\.js/.test(sw) &&
+  /* ★ 2026-11-09：原先写死 `dsh-shell-v204` —— 任何一次正常的壳变更升版本都会把它打红（本轮 v205）。
+   *   判据本意是"这两条登记之后壳版本至少到过 v204"，所以改成**下限**（版本只许升）。 */
+  const swV = parseInt((sw.match(/dsh-shell-v(\d+)/) || [0, 0])[1], 10);
+  chk("⑥d SW：CACHE ≥ v204 + SHELL 含两个新脚本；server/pack 四处登记",
+    swV >= 204 && /\.\/us_core\.js/.test(sw) && /\.\/us_chains\.js/.test(sw) &&
     server.indexOf('"us_core.js"') >= 0 && server.indexOf('"us_chains.js"') >= 0 &&
     pack.indexOf('"public/js/us_core.js"') >= 0 && pack.indexOf('"public/js/us_chains.js"') >= 0, "ok");
   const css = fs.readFileSync(PUB("css/us.css"), "utf8");

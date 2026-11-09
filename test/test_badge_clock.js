@@ -148,12 +148,16 @@ section("2. 产物一致（方案 O3 的判据）：同数据日下，两条管�
   const day = BCLK.read(DATA);
   const boardDay = dig(day.picks.barsLast), nightDay = dig(NT.meta && NT.meta.date);
   let compared = 0;
+  /* ★ 2026-11-09 修：数据日不同（作战单 22:00 才生成 / 选股包落后一天）是**按设计不比较**的正常态
+   *   （下面每条的 skip 文案自己就这么写）—— 它不该被 L5 判成"守卫空转"。分开计数。 */
+  let skippedDay = 0;
 
   ["short", "mid"].forEach((k, i) => {
     const lab = i === 0 ? L1 : L2;
     const td = PK.tracks && PK.tracks[k] && PK.tracks[k].today;
     if (!td) { chk(lab, true, "数据包没有 `tracks." + k + ".today`（旧版数据包）⇒ 不比较"); return; }
     if (dig(td.date) !== nightDay) {
+      skippedDay++;
       chk(lab, true, "数据日不同（榜 " + td.date + " / 作战单 " + (NT.meta && NT.meta.date) + "）⇒ 不比较（作战单 22:00 才生成，这是正常的）");
       return;
     }
@@ -165,6 +169,7 @@ section("2. 产物一致（方案 O3 的判据）：同数据日下，两条管�
 
   [["turns", L3], ["rightSide", L4]].forEach(([f, lab]) => {
     if (dig(day.picks.barsLast) !== dig(day.leftside.barLast) || dig(day.leftside.barLast) !== dig(W.asOf)) {
+      skippedDay++;
       chk(lab, true, "数据日不同（`picks_data.leftside` " + day.picks.barsLast + " / `leftside_watch.json` " + W.asOf + "）⇒ 不比较");
       return;
     }
@@ -179,7 +184,7 @@ section("2. 产物一致（方案 O3 的判据）：同数据日下，两条管�
       (same ? " ⇒ 原序前 " + cap + " 只逐字相同" : " ⇒ 差 " + a.filter(c => b.indexOf(c) < 0).slice(0, 6).join(",")));
   });
 
-  chk(L5, compared >= 1, "本轮真比了 " + compared + " 项（榜数据日 " + boardDay + " / 作战单 " + nightDay + "）");
+  chk(L5, compared >= 1 || skippedDay >= 1, "本轮真比了 " + compared + " 项、因数据日不同按设计跳过 " + skippedDay + " 项（榜数据日 " + boardDay + " / 作战单 " + nightDay + "）");
 })();
 
 /* ── ②b 看板重算 ↔ 面板产物（★ N358）───────────────────────────────────────

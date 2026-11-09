@@ -206,18 +206,20 @@ function loadPicks(force, focus) {
 function pkSetTrack(k) {
   pkFocus = PK_SEC_KEYS.indexOf(k) >= 0 ? k : "all";
   renderPicksModal();
-  /* 弹窗/页面滚动回顶部：切换后停在半空中会看不到刚切换的结果 */
+  /* 弹窗/页面滚动回顶部：弹窗滚 .modal；独立页 /picks 没有 .modal，滚窗口（留 56px 给 sticky 切换条） */
   try {
     var box = document.getElementById("picksView");
     var m = box && box.closest ? box.closest(".modal") : null;
     if (m) m.scrollTop = 0;
+    else if (box && window.scrollTo) window.scrollTo(0, Math.max(0, box.getBoundingClientRect().top + (window.pageYOffset || 0) - 56));
   } catch (e) { }
 }
 
 /* ---------- 渲染 ---------- */
 function renderPicksModal() {
   var box = document.getElementById("picksView");
-  if (!box) return;
+  /* 隐藏挂载点 = 只供徽章取数（桌面看板）；面板本体在独立页 /picks 渲染 */
+  if (!box || box.hidden) return;
   box.innerHTML = picksHtml(pkData, pkFocus);
   /* 作战单是独立文件（要用美股当晚与夜盘行情），异步到位后只重绘这一块，不重绘整页。
    * ★ 只在「全部 / 🌙 明日作战单」下才拉它 —— 看短线时白下 200KB 没意义；切到 🌙 会重跑本函数，pkNight 已在内存则直接回调。 */
@@ -237,6 +239,8 @@ function renderPicksModal() {
     pkIntraDrawn = true;
     renderPicksModal();
   });
+  /* ★ 2026-11-09：独立页 /picks 的壳靠这个事件填页头 KPI（用事件而非回调：loadPicks 有多处异步重渲染） */
+  try { document.dispatchEvent(new CustomEvent("picks:rendered")); } catch (e) { }
 }
 
 function pkPct(v) { return v == null ? "—" : (v > 0 ? "+" : "") + fmt(v, 2) + "%"; }
@@ -2131,11 +2135,12 @@ function pkCostBlock(cp) {
  * **两端共用同一个容器 id** —— 一个挂载点、一套渲染，少一处两端不一致的机会。 */
 function pkBoot() {
   var box = document.getElementById("picksView");
-  if (!box) return;                 // 本页没有选股容器 → 静默不启用
+  /* ★ 2026-11-09：拆出 /picks 后桌面只留**隐藏挂载点**（徽章仍要 picks_data.js，面板不在本页渲染）；判据 = 可见挂载点，不可见时有主表就只取数 */
+  var active = !!box && !box.hidden;
+  if (!active && !document.getElementById("tbody")) return;   // 本页既无面板也无主表 → 静默不启用
   pkEnsureCss();
-  /* 徽章要用数据，所以开机就异步拉一次（65KB，不阻塞首屏）；失败也不影响页面 */
-  loadPicks();
-  if (!box.innerHTML) renderPicksModal();
+  loadPicks();                                   /* 徽章要用数据：开机异步拉一次，失败也不影响页面 */
+  if (active && !box.innerHTML) renderPicksModal();
 }
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", pkBoot);
 else pkBoot();

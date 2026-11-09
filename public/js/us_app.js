@@ -54,17 +54,72 @@
     if (q.nameMissing) bits.push("<b class='warnfg'>名称缺失 " + q.nameMissing + "</b>");
     if (q.fallbackLinks) bits.push("<b class='warnfg'>错链回退 " + q.fallbackLinks + "</b>");
     if (q.sources && q.sources.length) bits.push("来源 " + q.sources.join("+"));
-    var warn = !!(q.missing || q.suspect || q.nameMissing || q.fallbackLinks || !q.ok);
-    return { html: bits.join(" · "), warn: warn };
+    /* ★ 2026-11-09：告警分级（原来只要有一只 suspect 就把整条质量条染成琥珀，196/196 全成功也像出事了）。
+     *   error = 一条报价都没拿到；warn = 真缺数（缺口/名称/错链）；info = 可解释的样本排除（suspect/无市值）。 */
+    var level = !q.ok ? "error"
+      : ((q.missing || q.nameMissing || q.fallbackLinks) ? "warn"
+        : ((q.suspect || q.mcapMissing) ? "info" : "ok"));
+    return { html: bits.join(" · "), level: level, warn: level === "warn" || level === "error" };
   }
   function renderHeader() {
     var d = S.d; if (!d) return;
     $("usSession").textContent = (d.session && d.session.label) || "时段未知";
     $("usAsOf").textContent = "更新 " + (d.asOf ? new Date(d.asOf).toLocaleTimeString("zh-CN", { hour12: false }) : "—") +
-      (d.session && d.session.et ? " · 美东 " + String(d.session.et).replace(/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat)/, function (m) { return WD[m]; }) : "");
+      (d.session && d.session.et ? " · 美东 " + String(d.session.et).replace(/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat)/, function (m) { return WD[m]; }) : "") +
+      " · 60s 自动刷新";
     var q = qualityHtml(d), qb = $("usQuality");
     qb.innerHTML = q.html + " · " + esc(d.session && d.session.note || "");
-    qb.className = "quality show" + (q.warn ? " warn" : "");
+    qb.className = "quality show" + (q.level === "ok" ? "" : " " + q.level);
+  }
+  /* ---------- 今晚结论条：第一屏先给答案（最强/最弱链 · A股覆盖 · 预警命中） ---------- */
+  function sumCard(k, name, val, cl, sub) {
+    return "<div class='scard'><div class='k'>" + esc(k) + "</div>" +
+      "<div class='sc-n'>" + esc(name || "—") + "</div>" +
+      "<div class='sc-v " + (cl || "") + "'>" + esc(val || "—") + "</div>" +
+      "<div class='sc-d'>" + esc(sub || "") + "</div></div>";
+  }
+  /* 链名去重：presets 的 `l` 已带 emoji，`icon` 是同一枚（否则会印成「🎮 🎮 游戏/传媒」） */
+  function chainLabel(c) {
+    var l = String((c && c.l) || ""), ic = String((c && c.icon) || "");
+    return (ic && l.indexOf(ic) !== 0) ? (ic + " " + l) : l;
+  }
+  function renderSummary() {
+    var d = S.d, box = $("usSummary"); if (!d || !box) return;
+    var chains = (d.chains || []).filter(function (c) { return c.n && c.avg != null; });
+    chains.sort(function (a, b) { return b.avg - a.avg; });
+    var top = chains[0], bot = chains[chains.length - 1];
+    var cnt = d.counts || {};
+    var alAll = (d.alerts || []), alHit = alAll.filter(function (a) { return a.triggered; });
+    var ths = alAll.map(function (a) { return a.th; }).filter(function (v, i, a) { return v != null && a.indexOf(v) === i; });
+    var cov = cnt.coveredChains || 0, all = cnt.chains || 0;
+    box.innerHTML =
+      sumCard("隔夜最强链", top ? chainLabel(top) : "—", top ? pct(top.avg) : "—", top ? cls(top.avg) : "",
+        top ? (top.up + "↑/" + top.dn + "↓ · A股 " + top.aMapped + "/" + top.aTotal) : "无可用美股锚") +
+      sumCard("隔夜最弱链", bot ? chainLabel(bot) : "—", bot ? pct(bot.avg) : "—", bot ? cls(bot.avg) : "",
+        bot ? (bot.up + "↑/" + bot.dn + "↓ · A股 " + bot.aMapped + "/" + bot.aTotal) : "无可用美股锚") +
+      sumCard("A 股覆盖", cov + " / " + all + " 条链", (all - cov) ? (all - cov) + " 条无锚" : "全覆盖", (all - cov) ? "warnfg" : "up",
+        (d.quality && d.quality.links ? d.quality.links + " 条个股级映射" : "")) +
+      sumCard("跌幅预警", alHit.length + " / " + alAll.length, alHit.length ? "有触发" : "无触发", alHit.length ? "up" : "flat",
+        ths.length ? "阈值 " + ths.map(function (t) { return t + "%"; }).join(" / ") : "未配置预警标的");
+  }
+  /* 筛选 chip 带计数（0 命中的置灰）：避免点了「未覆盖」才发现是空表 */
+  function setChipCount(filter, n) {
+    var b = document.querySelector('.toolbar .chip[data-filter="' + filter + '"]');
+    if (!b) return;
+    var c = b.querySelector(".cnt");
+    if (c) c.textContent = " " + n;
+    b.setAttribute("data-n", n);
+    b.classList.toggle("empty", !n);
+  }
+  function updateChipCounts() {
+    var d = S.d; if (!d) return;
+    var cnt = d.counts || {}, arr = d.chains || [];
+    var cov = cnt.coveredChains || 0, all = cnt.chains || 0;
+    setChipCount("covered", cov);
+    setChipCount("gaps", all - cov);
+    setChipCount("up", arr.filter(function (c) { return c.avg > 0; }).length);
+    setChipCount("down", arr.filter(function (c) { return c.avg < 0; }).length);
+    setChipCount("alerts", (d.alerts || []).filter(function (a) { return a.triggered; }).length);
   }
   function renderAlerts() {
     var d = S.d, box = $("usAlerts"); S.alerts = {};
@@ -166,7 +221,7 @@
   }
   function render() {
     var d = S.d; if (!d) return;
-    renderHeader(); renderAlerts(); renderIndices(); renderFx();
+    renderHeader(); renderAlerts(); renderSummary(); updateChipCounts(); renderIndices(); renderFx();
     var chainPanel = $("usChainPanel"), groupPanel = $("usGroupPanel");
     if (chainPanel) chainPanel.hidden = S.view !== "chain";
     if (groupPanel) groupPanel.hidden = S.view !== "sector";

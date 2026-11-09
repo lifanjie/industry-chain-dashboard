@@ -11,6 +11,12 @@
 
   function s(x) { return String(x == null ? "" : x); }
   function has(arr, v) { return (arr || []).indexOf(v) >= 0; }
+  /* 链名：`l` 来自 presets（标签里**已经带 emoji**），`icon` 是 US_MAP 另给的同一个 ——
+   * 直接拼会得到「🎮 🎮 游戏/传媒」（2026-11-09 实测每行都重复）。已带就不再加。 */
+  function chainLabel(c) {
+    var l = s(c && c.l), ic = s(c && c.icon);
+    return (ic && l.indexOf(ic) !== 0) ? (ic + " " + l) : l;
+  }
 
   function matchQ(x, q, esc) {
     if (!q) return true;
@@ -101,10 +107,13 @@
       "<span class='num sub'>领涨 / 领跌</span></div>";
     var html = rows.map(function (c) {
       var gap = !c.n;
+      /* 2026-11-09：隔夜均值下加一条幅度条（宽度 = |avg| / 5% 截顶，涨红跌绿取 CSS 变量）——
+       * 37 行里"谁动得最多"一眼可扫，不必逐行读数字。 */
+      var bar = gap ? "" : "<i class='cbar' style='--w:" + Math.min(100, Math.abs(c.avg) / 5 * 100).toFixed(1) + "%' aria-hidden='true'></i>";
       return "<div class='crow" + (gap ? " gap" : "") + "' data-chain='" + ctx.esc(c.key) + "' role='button' tabindex='0'>" +
-        "<span class='cn'><b>" + ctx.esc(c.icon) + " " + ctx.esc(c.l) + "</b>" +
+        "<span class='cn'><b>" + ctx.esc(chainLabel(c)) + "</b>" +
         (gap ? "<span class='cgaptag'>无美股锚</span>" : "") + "</span>" +
-        "<span class='num " + US_CORE.cls(c.avg) + "'>" + (gap ? "—" : US_CORE.fmtPct(c.avg)) + "</span>" +
+        "<span class='num pctbar " + US_CORE.cls(c.avg) + "'>" + bar + (gap ? "—" : US_CORE.fmtPct(c.avg)) + "</span>" +
         "<span class='num sub'>" + (gap ? "—" : c.up + "↑/" + c.dn + "↓") + "</span>" +
         "<span class='num'>" + (c.n || 0) + "</span>" +
         "<span class='num' title='该链 A 股被美股映射的只数 / 链内总只数'>" + c.aMapped + "/" + c.aTotal + "</span>" +
@@ -113,8 +122,9 @@
     }).join("");
     box.innerHTML = head + (html || "<div class='empty'>" + ctx.esc(ctx.emptyHint()) + "</div>");
     var note = document.getElementById("usChainNote");
-    if (note) note.textContent = d.counts.coveredChains + "/" + d.counts.chains + " 条链有美股锚 · A股映射 " +
-      (d.quality.links || 0) + " 条 · 名称缺失 " + (d.quality.nameMissing || 0) + " · 强度1 A股（因子口径）见因子页";
+    if (note) note.textContent = d.counts.coveredChains + "/" + d.counts.chains + " 条链有美股锚 · 无锚 " +
+      (d.counts.chains - d.counts.coveredChains) + " 条 · A股映射 " +
+      (d.quality.links || 0) + " 条 · 名称缺失 " + (d.quality.nameMissing || 0);
     Array.prototype.forEach.call(box.querySelectorAll(".crow[data-chain]"), function (el) {
       var toggle = function () {
         var det = el.nextElementSibling;

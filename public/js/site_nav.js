@@ -7,10 +7,12 @@
 (function () {
   "use strict";
   var ITEMS = [
-    { id: "dashboard", href: "/storage_dashboard.html", icon: "▦", label: "产业链看板", desc: "A股 / 产业链 / 选股 / 信号", k: "1" },
-    { id: "us", href: "/us", icon: "🇺🇸", label: "隔夜美股", desc: "指数 / 分组 / 映射 / 预警", k: "2" },
-    { id: "lhb", href: "/lhb", icon: "🐲", label: "龙虎榜", desc: "机构净买 / 上榜明细", k: "3" },
-    { id: "limitup", href: "/limitup", icon: "🔥", label: "涨停板", desc: "梯队 / 晋级 / 炸板", k: "4" }
+    { id: "dashboard", href: "/storage_dashboard.html", icon: "▦", label: "产业链看板", desc: "A股 / 产业链 / 信号", k: "1" },
+    { id: "us", href: "/us", icon: "🇺🇸", label: "隔夜美股", desc: "指数 / 链评估 / 映射", k: "2" },
+    { id: "news", href: "/news", icon: "📰", label: "消息面", desc: "快讯 / 公告 / 参考连榜", k: "3" },
+    { id: "picks", href: "/picks", icon: "📈", label: "选股连榜", desc: "短线 / 中线 / 作战单", k: "4" },
+    { id: "lhb", href: "/lhb", icon: "🐲", label: "龙虎榜", desc: "机构净买 / 上榜明细", k: "5" },
+    { id: "limitup", href: "/limitup", icon: "🔥", label: "涨停板", desc: "梯队 / 晋级 / 炸板", k: "6" }
   ];
   var mount = document.getElementById("siteNav");
   if (!mount) return;
@@ -42,7 +44,7 @@
       '</div>' +
       '<div class="navMenu" id="navMenu" role="menu" aria-label="切换工作台" hidden>' +
         '<div class="navMenuHead">切换工作台</div>' + itemsHtml +
-        '<div class="navFoot">按 <kbd>1</kbd>–<kbd>4</kbd> 直达 · <kbd>Esc</kbd> 关闭</div>' +
+        '<div class="navFoot">按 <kbd>1</kbd>–<kbd>' + ITEMS.length + '</kbd> 直达 · <kbd>Esc</kbd> 关闭</div>' +
       '</div>' +
     '</div>';
   var btn = mount.querySelector(".navSwitch");

@@ -21,6 +21,8 @@
 </header>
 
 <main>
+  <!-- 今晚结论条（2026-11-09）：先给答案，再给 37 行链表 —— 最强/最弱链、A 股覆盖、预警命中 -->
+  <section id="usSummary" class="sum" aria-label="隔夜结论"></section>
   <div id="usQuality" class="quality"></div>
   <section id="usAlerts" class="alerts"></section>
   <section class="panel">
@@ -34,11 +36,11 @@
     <button class="chip" data-view="sector" type="button" title="按美股行业分组（AI硬件/软件/医药…）">🇺🇸 美股行业</button>
     <span class="sp"></span>
     <button class="chip on" data-filter="all" type="button">全部</button>
-    <button class="chip" data-filter="covered" type="button">已覆盖</button>
-    <button class="chip" data-filter="gaps" type="button">未覆盖</button>
-    <button class="chip" data-filter="up" type="button">仅上涨</button>
-    <button class="chip" data-filter="down" type="button">仅下跌</button>
-    <button class="chip" data-filter="alerts" type="button">仅预警</button>
+    <button class="chip" data-filter="covered" type="button">已覆盖<b class="cnt"></b></button>
+    <button class="chip" data-filter="gaps" type="button">未覆盖<b class="cnt"></b></button>
+    <button class="chip" data-filter="up" type="button">仅上涨<b class="cnt"></b></button>
+    <button class="chip" data-filter="down" type="button">仅下跌<b class="cnt"></b></button>
+    <button class="chip" data-filter="alerts" type="button">仅预警<b class="cnt"></b></button>
     <label class="sub">排序
       <select id="usSort">
         <option value="pct-">涨跌幅（跌优先）</option>

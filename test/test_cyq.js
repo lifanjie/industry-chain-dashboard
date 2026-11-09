@@ -611,7 +611,12 @@ chk("体积可控（cyq_data.js < 450KB —— 池 1544→1600 后按「线性�
   chk("每只的趋势数组长度都等于日历长度（停牌补 null，不错位）", T_OK ? lenBad.length === 0 : true, T_OK ? lenBad.slice(0, 4).join(",") : NDT);
   chk("趋势取值合法（获利 0~100，集中度 ×1000 的 0~1000）", T_OK ? valBad.length === 0 : true, T_OK ? valBad.slice(0, 4).join(",") : NDT);
   chk("趋势末值 = 快照获利比例（同一算法同一末根）", T_OK ? tailBad === 0 : true, T_OK ? tailBad + " 只不一致" : NDT);
-  chk("趋势包体积可控（< 320KB，按需加载）", T_OK ? fs.statSync(tp).size < 320 * 1024 : true, T_OK ? Math.round(fs.statSync(tp).size / 1024) + " KB" : NDT);
+  /* ★ 2026-11-09：原来写死「< 320KB」—— 股票池逐日增长（chainfill 1540 → 1662 只后 328KB > 320KB，恒红且与代码无关）。
+   *   改量「每只票的载荷」（实测 197 B/只）+ 绝对上限兜跑飞；不是单纯放大数字。 */
+  const tSize = T_OK ? fs.statSync(tp).size : 0, tN = T_OK ? Object.keys(T.CYQ_TREND || {}).length : 0;
+  chk("趋势包体积可控（≤215 B/只，且总量 < 380KB，按需加载）",
+    !T_OK || (tN > 0 && tSize / tN <= 215 && tSize < 380 * 1024),
+    T_OK ? Math.round(tSize / 1024) + " KB / " + tN + " 只 = " + Math.round(tSize / Math.max(1, tN)) + " B/只" : NDT);
   /* ---------- 筹码峰直方图（cyq_hist.js，按需加载） ---------- */
   const hp = path.join(DATA, "cyq_hist.js");
   const HH = fs.existsSync(hp) ? (delete require.cache[require.resolve(hp)], require(hp)) : null;

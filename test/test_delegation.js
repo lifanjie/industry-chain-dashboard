@@ -20,7 +20,7 @@ const vm = require("vm");
 
 const DIR = path.resolve(__dirname, "..");
 const SRC = fs.readFileSync(path.join(DIR, "public", "js", "event_delegate.js"), "utf8");
-const PAGES = ["public/storage_dashboard.html", "public/mobile.html", "public/auth.html"];
+const PAGES = ["public/storage_dashboard.html", "public/mobile.html", "public/auth.html", "public/news.html", "public/picks.html"];
 
 let pass = 0, fail = 0;
 const failures = [];

@@ -167,8 +167,8 @@ console.log("\n=== 3. 纯函数：晋级率口径（打板的核心判据）==="
     /^\d{4}-\d{2}-\d{2}$/.test(pd.day) && Array.isArray(pd.days) && pd.days.length >= 1 && pd.days[pd.days.length - 1] === pd.day,
     pd.day + " · " + pd.days.join(","));
   chk("pickDay：盘前（08:00）不会把「今天」当已收盘数据日", (() => {
-    const a = P.pickDay(new Date("2026-11-06T08:00:00+08:00"));
-    return /^\d{4}-\d{2}-\d{2}$/.test(a.day) && a.day <= "2026-11-06";
+    const a = P.pickDay(new Date("2026-11-06T08:00:00+08:00"));   /* 原断言写死 <= "2026-11-06"，而 day 取日线末根（收盘链跑完会 > 该日）⇒ 改成钉契约：盘前用 lastBar */
+    return /^\d{4}-\d{2}-\d{2}$/.test(a.day) && a.day === (a.lastBar || a.today) && (a.day !== a.today || a.lastBar === a.today);
   })());
 }
 console.log("\n=== 4. 路由 / 登记（漏一处 = 运行时 404 或 401 JSON）===");
@@ -827,12 +827,12 @@ chk("⑱ /api/us payload：行数/组数/links 与数据文件一致（动态，
   usP.quality.ok === 2 && usP.quality.missing === US_DEF_N - 2 && usP.indices.n === 4 && usP.session.status === "regular",
   JSON.stringify({ rows: usP.counts.defaults, groups: usP.counts.groups, links: usP.counts.links, q: usP.quality.ok + "/" + usP.quality.n, idx: usP.indices.n, s: usP.session.status }));
 const navJs = read("public/js/site_nav.js"), navCss = read("public/css/nav.css");
-chk("⑲ 顶部工作台切换器：四页有 #siteNav + data-page，菜单含四个目标/键盘/aria，nav.css 已登记",
+chk("⑲ 顶部工作台切换器：**六页**有 #siteNav + data-page，菜单含六个目标/键盘/aria，nav.css 已登记",
   navCss.indexOf(".siteNav") >= 0 && navCss.indexOf(".navMenu") >= 0 &&
-  navJs.indexOf('href: "/storage_dashboard.html"') >= 0 && navJs.indexOf('href: "/us"') >= 0 &&
+  navJs.indexOf('href: "/storage_dashboard.html"') >= 0 && navJs.indexOf('href: "/us"') >= 0 && navJs.indexOf('href: "/news"') >= 0 && navJs.indexOf('href: "/picks"') >= 0 &&
   navJs.indexOf('href: "/lhb"') >= 0 && navJs.indexOf('href: "/limitup"') >= 0 &&
   navJs.indexOf("aria-expanded") >= 0 && navJs.indexOf("ArrowDown") >= 0 && navJs.indexOf("metaKey") >= 0 &&
-  [["storage_dashboard.html", "dashboard"], ["us.html", "us"], ["lhb.html", "lhb"], ["limitup.html", "limitup"]].every(p =>
+  [["storage_dashboard.html", "dashboard"], ["us.html", "us"], ["news.html", "news"], ["picks.html", "picks"], ["lhb.html", "lhb"], ["limitup.html", "limitup"]].every(p =>
     read("public/" + p[0]).indexOf('id="siteNav" data-page="' + p[1] + '"') >= 0) &&
   read("server.js").indexOf('"nav.css"') >= 0 && read("server.js").indexOf('"site_nav.js"') >= 0 &&
   read("tools/pack_deploy.js").indexOf('"public/css/nav.css"') >= 0 && read("tools/pack_deploy.js").indexOf('"public/js/site_nav.js"') >= 0 &&

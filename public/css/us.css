@@ -53,6 +53,30 @@ main{max-width:1280px;margin:0 auto;padding:12px 16px 28px}
 .quality{display:none;padding:7px 10px;border-radius:8px;margin-bottom:10px;font-size:12px;border:1px solid var(--line);background:var(--panel)}
 .quality.show{display:block}
 .quality.warn{border-color:var(--warnbd);background:var(--warnbg);color:var(--warnfg)}
+/* ★ 2026-11-09 告警分级：info = 可解释的样本排除（suspect / 无市值），不该和"真缺数"用同一个颜色；
+ *   error = 一条报价都没拿到。此前 196/196 全成功、只因 1 只 suspect 就整条琥珀。 */
+.quality.info{border-color:var(--line);background:var(--panel);color:var(--sub)}
+.quality.error{border-color:var(--up);background:var(--warnbg);color:var(--up)}
+/* 今晚结论条（第一屏先给答案） */
+.sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:10px}
+.scard{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-width:0}
+.scard .k{font-size:11px;color:var(--sub)}
+.scard .sc-n{font-size:13px;font-weight:600;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.scard .sc-v{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:1px}
+.scard .sc-d{font-size:11px;color:var(--sub);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:900px){.sum{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:700px){
+  /* 手机端结论条压扁：4 张卡本来就是"扫一眼"用的，不需要桌面级留白 */
+  .scard{padding:6px 8px}
+  .scard .k{font-size:10px}
+  .scard .sc-n{font-size:11.5px;margin-top:1px}
+  .scard .sc-v{font-size:15px}
+  .scard .sc-d{font-size:10px}
+}
+/* 筛选 chip 的计数与 0 命中置灰（点了「未覆盖」才发现是空表，是上一版的真实摩擦） */
+.toolbar .chip .cnt{font-weight:700;margin-left:4px;color:var(--warn)}
+.toolbar .chip.empty{opacity:.5}
+.toolbar .chip.empty .cnt{color:var(--sub)}
 .alerts{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
 /* 跌幅预警：用**警示色（琥珀）**表达风险，不借用涨跌色 —— 修好口径后「跌=绿」，
    绿色读不出危险；而红色在本站又等于「涨」，同样会误读。 */
@@ -94,6 +118,9 @@ main{max-width:1280px;margin:0 auto;padding:12px 16px 28px}
 .gsub h4{font-size:11.5px;color:var(--sub);margin:0 0 3px;font-weight:500}
 /* ---------- ① A股产业链评估表（默认视图） ---------- */
 .ctable-wrap{overflow-x:auto}
+/* 隔夜均值下的幅度条（宽度 = |avg|/5% 截顶；颜色沿用涨跌语义变量，不写死 hex） */
+.crow .num.pctbar{position:relative;padding-bottom:5px}
+.crow .cbar{position:absolute;left:0;bottom:1px;height:2px;width:var(--w,0);max-width:100%;background:currentColor;opacity:.55;border-radius:2px}
 .crow{display:grid;grid-template-columns:minmax(0,1.5fr) 76px 64px 56px 86px minmax(0,1fr);gap:6px;align-items:center;padding:7px 4px;border-bottom:1px solid var(--line-soft);cursor:pointer;font-size:13px}
 .crow:hover{background:var(--hover)}
 .crow .cn{min-width:0;white-space:normal;overflow:visible;text-overflow:clip;line-height:1.25}

@@ -1,0 +1,76 @@
+/* =============================================================================
+ * workbench.css — `/news` 与 `/picks` 两个独立工作台的**页面骨架**（2026-11-09）
+ *
+ * 为什么只有这一份：两个新页都复用 `dashboard.css` 的 token（`--bg/--panel/--line/--txt/--sub/
+ *   --up/--down/--accent/--fs`）与既有组件（`.possum/.poscard` KPI、`.postbl` 表、`.pkwrap` 选股面板、
+ *   浅色 `html[data-theme=light]`、高对比 `html[data-hc=1]`）—— 不新抄一套涨跌色/主题，
+ *   否则四页各一份必然漂（龙虎榜/美股当年各抄一份的教训见 AGENTS §0c）。
+ *
+ * 本文件只补"工作台页面"需要、而看板弹窗不需要的东西：页头、最大宽度、两栏栅格、页脚、移动端。
+ * ==========================================================================*/
+body.wb{padding:0;background:var(--bg);color:var(--txt);}
+/* 页头：与 /us 的 `.uh` 同构（吸顶 + 细分隔线）。注意它是 `<header>` 元素，
+ * dashboard.css 的 `header{gradient/圆角/外边距}` 会被本节按类选择器覆盖。 */
+.wb-head{position:sticky;top:0;z-index:9;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;
+  padding:10px 16px;margin:0;background:var(--panel);border:0;border-bottom:1px solid var(--line);border-radius:0;
+  backdrop-filter:blur(8px);}
+.wb-title{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;min-width:0;}
+.wb-head h1{font-size:calc(18px * var(--fs));letter-spacing:.5px;margin:0;}
+.wb-sub{color:var(--sub);font-size:calc(12px * var(--fs));}
+.wb-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+.wbtn{background:var(--panel2);border:1px solid var(--line);border-radius:8px;color:var(--txt);
+  padding:6px 11px;font-size:calc(12.5px * var(--fs));cursor:pointer;white-space:nowrap;}
+.wbtn:hover{border-color:var(--accent);}
+.wbtn[disabled]{opacity:.5;cursor:default;}
+.wb-main{max-width:1480px;margin:0 auto;padding:12px 16px 26px;}
+.wb-panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;}
+.wb-foot{max-width:1480px;margin:0 auto;padding:0 16px 26px;color:var(--sub);font-size:calc(11.5px * var(--fs));line-height:1.75;}
+.wb-foot div{margin-top:3px;}
+.wb-foot b{color:var(--txt);font-weight:600;}
+
+/* ---------- 消息面：两栏（明细 左 / 调整名单 右） ---------- */
+.nv-grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(320px,.85fr);gap:14px;align-items:start;}
+.nv-main{min-width:0;overflow-x:auto;}   /* dashboard.css 的 table{min-width:1420px} 只服务主表，工作台页按内容自适应 + 兜底横向滚动 */
+.nv-side{min-width:0;position:sticky;top:62px;max-height:calc(100vh - 74px);overflow:auto;}
+.nv-feed{margin-top:14px;border-top:1px solid var(--line);padding-top:6px;overflow-x:auto;}   /* 抓取/连榜的表格同样是 nowrap 列，窄屏在自己的盒子里滚 */
+/* 消息明细里的股票名深链（itemsTable 的 linkBase 模式；与正文同色，hover 才显出链接） */
+.nvcode{color:inherit;text-decoration:none;border-bottom:1px dotted transparent;}
+.nvcode:hover{border-bottom-color:var(--accent);}
+/* 工作台里的表格按内容自适应（主表那条 min-width 不适用于这里） */
+.wb-panel table{min-width:0;}
+.wb-panel .postbl.longtxt{min-width:0;}
+/* 调整名单一行（整行是深链 <a>） */
+.nvrow{display:grid;grid-template-columns:minmax(0,1fr) 40px minmax(0,1.1fr);gap:8px;align-items:center;
+  padding:5px 6px;border-bottom:1px solid var(--line);color:inherit;text-decoration:none;font-size:calc(12.5px * var(--fs));}
+.nvrow:hover{background:var(--panel2);border-radius:6px;}
+.nvrow .nm{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.nvrow .tp{color:var(--sub);font-size:calc(11.5px * var(--fs));overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.nv-feed .postbl,.nv-main .postbl{width:100%;}
+
+/* ---------- 选股连榜：内容面板铺满，切换条吸在页头下方 ---------- */
+.pkwrap{font-size:calc(13px * var(--fs));}
+.pkwrap .pktabs{top:56px;}
+.pkwrap table{background:transparent;}
+/* 选股面板的 57 张表在窄屏/长表格里必须**自己滚**，不能把整页撑宽：
+ * dashboard.css 的 `table{min-width:1420px}` 与 `tbody td{white-space:nowrap}` 是给主表的，
+ * 这里把表格盒改成可滚动容器（thead/tbody 仍是 table，列宽照旧对齐）。 */
+#picksView table{display:block;overflow-x:auto;max-width:100%;min-width:0;}
+#picksView table>thead,#picksView table>tbody{display:table;width:100%;border-collapse:collapse;}
+
+@media (max-width:1100px){
+  .nv-grid{grid-template-columns:1fr;}
+  .nv-side{position:static;order:1;max-height:none;overflow:visible;}
+  .nv-main{order:2;}
+}
+@media (max-width:700px){
+  .wb-head{padding:8px 10px;}
+  .wb-head h1{font-size:calc(16px * var(--fs));}
+  .wb-main{padding:8px 10px 20px;}
+  .wb-panel{padding:8px 10px;border-radius:10px;}
+  .wb-foot{padding:0 10px 20px;}
+  .nvrow{grid-template-columns:minmax(0,1fr) 36px;grid-template-areas:"nm dir" "tp tp";row-gap:2px;}
+  .nvrow .nm{grid-area:nm;}
+  .nvrow .up,.nvrow .down,.nvrow .flat{grid-area:dir;}
+  .nvrow .tp{grid-area:tp;}
+  .pkwrap .pktabs{top:48px;}
+}

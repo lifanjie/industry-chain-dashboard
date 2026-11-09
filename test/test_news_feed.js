@@ -339,18 +339,20 @@ section("5. 抓取（注入 fetcher；分页/去重/错误如实报）");
    *   （那一列整片在屏幕外）。加类后同一探针：溢出 **0**、末列右缘 −12px（在容器内）。
    * 这里钉住"改法本身"的三件事，防的是"类加了、规则没写"与"把折行放开到全体列"这两条静默回退。 */
   const nfv2 = fs.readFileSync(path.join(ROOT, "public", "js", "news_feed_view.js"), "utf8");
-  const dapp = fs.readFileSync(path.join(ROOT, "public", "js", "dashboard_app.js"), "utf8");
+  /* 2026-11-09：桌面弹窗下线，整块渲染搬到独立页的 news_view.js（唯一实现）；手机 openNewsM 未动 */
+  const dapp = fs.readFileSync(path.join(ROOT, "public", "js", "news_view.js"), "utf8");
   const nfvFilter = fs.readFileSync(path.join(ROOT, "public", "js", "news_filter_view.js"), "utf8");
   const dcss = fs.readFileSync(path.join(ROOT, "public", "css", "dashboard.css"), "utf8");
   const mcss = fs.readFileSync(path.join(ROOT, "public", "css", "mobile.css"), "utf8");
   chk("★ 长文本表：自动抓取面板带 `.longtxt`（桌面/手机**同一处**决定，不许分叉）",
     /const cls = \(o\.mobile \? "mtbl" : "postbl"\) \+ " longtxt"/.test(nfv2));
-  /* 2026-10-11：消息明细表已拆到 news_filter_view.js，调整名单仍在 dashboard_app.js */
-  const longtxtInDapp = (dapp.match(/class="postbl longtxt"/g) || []).length;
+  /* 2026-10-11 拆到 news_filter_view.js；2026-11-09 调整名单在 news_view.js，改成深链行列表（.nvrow + ellipsis），长文本不再进表格 */
+  const longtxtInDapp = (dapp.match(/class="nvrow"/g) || []).length;
   const longtxtInFilter = (nfvFilter.match(/tblCls \+ ['"] longtxt['"]|longtxt/g) || []).length;
-  chk("★ 长文本表：消息面弹窗的两张表（调整名单 / 消息明细）都带 `.longtxt`",
-    longtxtInDapp >= 1 && longtxtInFilter >= 1,
-    "dashboard_app " + longtxtInDapp + " 处 + news_filter_view " + longtxtInFilter + " 处");
+  chk("★ 长文本：调整名单用 `.nvrow`（grid + ellipsis，不再是会横向溢出的表）、明细表仍带 `.longtxt`",
+    longtxtInDapp >= 1 && longtxtInFilter >= 1 &&
+    /\.nvrow \.tp\{[^}]*text-overflow:ellipsis/.test(fs.readFileSync(path.join(ROOT, "public", "css", "workbench.css"), "utf8")),
+    "news_view .nvrow " + longtxtInDapp + " 处 + news_filter_view " + longtxtInFilter + " 处");
   chk("★ 长文本表：两页样式表都**真**定义了规则（只加类不写规则 = 静默无效）",
     /\.postbl\.longtxt\{min-width:0/.test(dcss) && /\.mtbl\.longtxt\{min-width:0/.test(mcss));
   chk("★ 长文本表：折行只给**末列**、其余列保持 nowrap（放开全体会把窄列挤成「一列一字」）",
@@ -484,15 +486,18 @@ section("5. 抓取（注入 fetcher；分页/去重/错误如实报）");
     chk("值为 null 也不抛（缺值等价于「全部」那一枚）", !threw);
     delete global.document;
 
-    /* 静态接线：委托层函数 / 两页把 board 递进来 / 类型词表不抄第二份 */
+    /* 静态接线：委托层函数 / 两页把 board 递进来 / 类型词表不抄第二份
+     * ★ 2026-11-09：桌面弹窗下线 ⇒ 桌面那半改查独立页的 news_view.js，并钉住「弹窗真的没了」。 */
     const nfv3 = fs.readFileSync(path.join(ROOT, "public", "js", "news_feed_view.js"), "utf8");
-    const dapp3 = fs.readFileSync(path.join(ROOT, "public", "js", "dashboard_app.js"), "utf8");
+    const dapp3 = fs.readFileSync(path.join(ROOT, "public", "js", "news_view.js"), "utf8");
+    const dashHtml = fs.readFileSync(path.join(ROOT, "public", "storage_dashboard.html"), "utf8");
     const mob3 = fs.readFileSync(path.join(ROOT, "public", "js", "mobile_app.js"), "utf8");
     chk("★ 委托层能解析：`window.newsRankPick` 已导出（否则按钮点了只会在控制台留一行 warn）",
       /window\.newsRankPick\s*=\s*rankPick/.test(nfv3));
     chk("★ 两页都把**已经取到的那一份** board 递进 attach（不重复打 /api/ai/news-board）",
-      /NewsFeedView\.attach\("newsBody", \{ mobile: false, board: d \}\)/.test(dapp3) &&
-      /NewsFeedView\.attach\("toolBody", \{ mobile: true, board: d \}\)/.test(mob3));
+      /NewsFeedView\.attach\(id \+ "Feed", \{ mobile: !!o\.mobile, board: d \}\)/.test(dapp3) &&
+      /NewsFeedView\.attach\("toolBody", \{ mobile: true, board: d \}\)/.test(mob3) &&
+      dashHtml.indexOf('id="newsMask"') < 0);
     chk("attach：注入的 board 优先、连榜区与自动抓取区一起追加",
       /o\.board \? Promise\.resolve\(o\.board\) : fetchJson\("\/api\/ai\/news-board"\)/.test(nfv3) &&
       /rankSection\(res\[1\], o\) \+ render\(res\[0\], o\)/.test(nfv3));

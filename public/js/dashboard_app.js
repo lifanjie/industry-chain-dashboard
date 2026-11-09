@@ -1005,67 +1005,10 @@ function backtestHtml(B) {
   return h;
 }
 
-/* ==================== 消息面（E0 并列层，只读弹窗） ====================
- * 数据源：/api/ai/news-board（news_archive.boardPayload，轻量只读，不触发选股上下文）。
- * 展示：累计/存档台账 + 最新交易日的 up/down/watch 调整名单 + 全部消息明细（按日期倒序）。
- * 纪律：消息面是 E0 —— 不进记分卡、不改分、不改榜；这里只把它并列展示给人看。 */
-async function renderNewsModal() {
-  const box = document.getElementById("newsBody");
-  if (!box) return;
-  box.innerHTML = '<div class="fempty">加载消息面…</div>';
-  /* ★ 2026-10-11：首次加载也带分页参数（默认 page=1&pageSize=20），让服务端返回 pagination */
-  var NFV0 = window.NewsFilterView;
-  var newsUrl = (NFV0 && NFV0.buildUrl) ? NFV0.buildUrl() : "/api/ai/news-board";
-  let d;
-  try { d = await fetchJson(newsUrl, 8000); }
-  catch (e) { box.innerHTML = '<div class="fempty">加载失败：' + esc(String((e && e.message) || e)) + '</div>'; return; }
-  if (!d || !Array.isArray(d.items)) { box.innerHTML = '<div class="fempty">消息面数据格式异常</div>'; return; }
-  const ar = d.archive || {};
-  const adj = d.adjustment || { up: [], down: [], watch: [] };
-  const up = adj.up || [], down = adj.down || [], watch = adj.watch || [];
-  const sCls = s => s === "bull" ? "up" : (s === "bear" ? "down" : "flat");
-  const sTxt = s => s === "bull" ? "看多" : (s === "bear" ? "看空" : "中性");
-  const iTxt = i => i === "high" ? "强" : (i === "mid" ? "中" : "弱");
-  /* 类型（kind）→ 中文：「**唯一实现在 `news_feed_view.js`**」（桌面/手机共用那一份，见它的 `KIND_TXT`）。
-   * 这里只做"取值 + 兜底"：它没加载时**原样显示**（露出英文 token 也比空白强），绝不另抄一份词表。 */
-  const kTxt = k => (typeof window !== "undefined" && window.NewsFeedView && window.NewsFeedView.kindTxt)
-    ? window.NewsFeedView.kindTxt(k) : (k || "news");
-  const nm = x => esc(x.name || "") + '<span class="code">' + esc(String(x.code || "")) + "</span>";
-  let h = '<div class="possum">'
-    + '<div class="poscard"><div class="k">消息面累计</div><div class="v">' + (d.count || 0) + ' 条</div><div class="code">最新 ' + (d.latestDate || "—") + "</div></div>"
-    + '<div class="poscard"><div class="k">逐日存档</div><div class="v">' + (ar.days || 0) + " 天</div><div class=\"code\">" + (ar.canReplay ? "已可回放" : "需 ≥" + (ar.gate || 60) + " 天") + "</div></div>"
-    + '<div class="poscard"><div class="k">调整名单</div><div class="v">' + up.length + "↑ / " + down.length + "↓ / " + watch.length + "⊙</div><div class=\"code\">最新交易日</div></div>"
-    + "</div>";
-  h += '<div class="aasec">📰 消息面调整名单（' + (d.latestDate || "—") + "，E0 只观察）</div>";
-  const adjBlock = (title, arr, clsName) => {
-    if (!arr.length) return '<div class="fempty">' + title + "：无</div>";
-    let s = '<table class="postbl longtxt"><thead><tr><th>' + title + "</th><th>方向</th><th>要点</th></tr></thead><tbody>";
-    arr.slice(0, 20).forEach(x => {
-      s += '<tr data-act="@seq" data-arg="[[&quot;closeModal&quot;,[]],[&quot;openChart&quot;,[&quot;' + esc(String(x.code || "")) + '&quot;]]]" style="cursor:pointer"><td>' + nm(x) + "</td>"
-        + '<td class="' + clsName + '">' + (clsName === "up" ? "偏多" : (clsName === "down" ? "偏空" : "观察")) + "</td>"
-        + "<td>" + esc((x.title || "").slice(0, 60)) + "</td></tr>";
-    });
-    return s + "</tbody></table>";
-  };
-  h += adjBlock("偏多观察", up, "up");
-  h += adjBlock("偏空观察", down, "down");
-  h += adjBlock("观察/多空并存", watch, "flat");
-  /* ★ 2026-10-11：筛选栏 + 分页栏（共用模块 news_filter_view.js） */
-  var NFV = window.NewsFilterView; if (NFV) NFV.injectStyles();
-  h += '<div class="aasec">🗞 消息明细（共 ' + d.count + " 条）</div>";
-  if (NFV) h += NFV.filterBar(false);
-  h += '<div id="newsDetailWrap">';
-  /* ★ 防御：即使服务端未返回 pagination（旧缓存/旧版本），也构造 fallback 让分页栏可见 */
-  var pag = d.pagination || (NFV && NFV.state ? { page: NFV.state.page, pageSize: NFV.state.pageSize, total: d.count, totalPages: Math.max(1, Math.ceil(d.count / NFV.state.pageSize)) } : null);
-  h += NFV ? NFV.itemsTable(d.items, false) + NFV.paginationBar(pag, d.count, false) : '<div class="fempty">暂无消息面</div>';
-  h += "</div>";
-  h += '<div class="hwarn">⚠ 消息面是 <b>E0</b>（没进过本项目回测）：这里<b>只并列展示、不进分、不改榜</b>。它能不能当因子，要等逐日存档攒够 60 个交易日后走「先测量、再上线」。</div>';
-  box.innerHTML = h;
-  /* 自动抓取 + 🎯 参考选股连榜两块由**共用视图**补进来（`news_feed_view.js` 是桌面/手机的唯一实现）——
-   * 台账读得慢或读不到，都不该拖住上面这份已经能看的内容。`board: d` 把**已经取到的那一份**递进去，
-   * 不再重复打一次 /api/ai/news-board。 */
-  if (window.NewsFeedView) window.NewsFeedView.attach("newsBody", { mobile: false, board: d });
-}
+/* ==================== 消息面（E0 并列层） ====================
+ * ★ 2026-11-09：桌面弹窗下线，整块渲染搬去**独立页** `/news`（`public/js/news_view.js` 是唯一实现）。
+ *   这里只留一句指路：数据源仍是 /api/ai/news-board（轻量只读，不触发选股上下文），
+ *   纪律仍是「E0 —— 不进记分卡、不改分、不改榜」。 */
 
 let evScope = "chain";   // chain=当前产业链 / all=全库
 function toggleEventScope() {
@@ -1195,9 +1138,9 @@ function openPassModal() {
   const box = document.getElementById("passBody");
   if (!box) return;
   box.innerHTML =
-    `<label class="aarow"><span class="aalab">原密码</span><input type="password" id="pwOld" style="flex:1; padding:7px 10px; background:#0d1117; color:#dbe4ee; border:1px solid var(--line); border-radius:8px;"></label>` +
-    `<label class="aarow"><span class="aalab">新密码</span><input type="password" id="pwNew" placeholder="至少 8 位，别用纯数字/常见弱口令" style="flex:1; padding:7px 10px; background:#0d1117; color:#dbe4ee; border:1px solid var(--line); border-radius:8px;"></label>` +
-    `<label class="aarow"><span class="aalab">确认新密码</span><input type="password" id="pwNew2" style="flex:1; padding:7px 10px; background:#0d1117; color:#dbe4ee; border:1px solid var(--line); border-radius:8px;"></label>` +
+    `<label class="aarow"><span class="aalab">原密码</span><input type="password" id="pwOld" style="flex:1; padding:7px 10px; background:var(--panel); color:var(--txt); border:1px solid var(--line); border-radius:8px;"></label>` +
+    `<label class="aarow"><span class="aalab">新密码</span><input type="password" id="pwNew" placeholder="至少 8 位，别用纯数字/常见弱口令" style="flex:1; padding:7px 10px; background:var(--panel); color:var(--txt); border:1px solid var(--line); border-radius:8px;"></label>` +
+    `<label class="aarow"><span class="aalab">确认新密码</span><input type="password" id="pwNew2" style="flex:1; padding:7px 10px; background:var(--panel); color:var(--txt); border:1px solid var(--line); border-radius:8px;"></label>` +
     `<div class="aafoot"><button data-act="doChangePass" data-arg="[]" style="padding:7px 16px;">保存</button><span class="aastat" id="pwMsg"></span></div>` +
     (me && me.mustChange ? `<div class="fnote" style="margin-top:10px; border:1px solid #e3b34166; border-radius:8px; color:#e3b341;">⚠️ 你正在使用系统默认口令 admin/admin，请立即修改，否则任何人都能打开你的持仓数据。</div>` : "") +
     /* 登录设备（会话台账）：与本弹窗同一处入口（工具栏「改密」），内容异步填 */

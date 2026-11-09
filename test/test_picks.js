@@ -108,6 +108,7 @@ const FS_SRC = require("./_frontend_source.js");
 const html = FS_SRC.DESKTOP_SRC();
 const mob = FS_SRC.MOBILE_SRC();
 const sw = fs.readFileSync(PUB("sw.js"), "utf8");
+const picksPage = fs.readFileSync(PUB("picks.html"), "utf8");
 const srv = fs.readFileSync(path.join(DIR, "server.js"), "utf8") + "\n" + fs.readFileSync(path.join(DIR, "src", "server", "boot_timers.js"), "utf8");   /* ★ 2026-10-03：定时器早已抽进 `src/server/boot_timers.js`（server.js 只剩职责分发）⇒ 三条「已接入」断言只读 server.js 会**假红**（实测：cross_archive / news_archive / news_scan 全在 boot_timers 里）。按"断言该看接到哪个函数、不是写在哪个文件"合并两处源；boot_timers 不含 STATIC_ALLOW / daily_bars_long，合并对其它断言无影响（实测 STATIC_ALLOW 块长度 927 未变） */
 const tst = fs.readFileSync(path.join(DIR, "test", "test_dashboard.js"), "utf8");
 const tsm = fs.readFileSync(path.join(DIR, "test", "test_split_modules.js"), "utf8");
@@ -239,7 +240,8 @@ if (want("3. 前瞻收益验证（索引走日期，ago 作回退）")) {
       return got != null && Math.abs(got) < 60 && isFinite(want);
     })());
     chk("前瞻窗口未走完的计为 pending（不计入统计）", (function () {
-      const dd = [mkDay("20260915", [mkPick("600176", "中国巨石", 1, 70, { ago: 0 })])];
+      /* ★ 2026-11-09 修：原用 20260915（真实过去交易日）—— 日线滚到 11-09 后 20 日前瞻已走完 ⇒ 数据态恒红；改用不在日历上的日期触发 ago 回退 */
+      const dd = [mkDay("19000102", [mkPick("600176", "中国巨石", 1, 70, { ago: 0 })])];
       const v2 = PC.verify(dd, ctx, { horizons: [20] });
       const tot = ["1", "2", "3", "4+"].reduce((a, b2) => a + ((v2.buckets[b2] && v2.buckets[b2][20] && v2.buckets[b2][20].n) || 0), 0);
       return tot === 0 && v2.sample.pending > 0;
@@ -392,8 +394,11 @@ if (want("5b. 结构性修复：对齐 bug / 门槛 / 组合约束 / 退出 / �
     })());
     chk("因子算不出来（K线不足/新股）计入**覆盖率**而不是静默丢", (function () {
       const cov = {};
-      PC.pickDay(ctx, i, { live: false, coverageOut: cov });
-      return !!cov["因子可算性（K线不足/停牌/新股）"];
+      /* ★ 2026-11-09 修：原先只看当日面板有没有"恰好"算不出的票（数据补齐后空转）⇒ 显式造一只 K 线为空的样本 */
+      const c2 = Object.assign({}, ctx); c2.bars = Object.assign({}, ctx.bars);
+      c2.bars[ctx.stocks[0].code] = { c: [], v: [], o: [], h: [], l: [] };
+      PC.pickDay(c2, i, { live: false, coverageOut: cov });
+      return !!cov["因子可算性（K线不足/停牌/新股）"] && cov["因子可算性（K线不足/停牌/新股）"].skipped >= 1;
     })());
 
     /* ★ 方向层：选股是第二层问题，普跌日必须先讲仓位 */
@@ -765,10 +770,10 @@ if (want("7b. ★ 拆榜：选股连榜分成短线 / 中线两条轨道")) {
     const md = PC.pickDay(ctx, day, { live: true, top: 10, track: "mid", statsOut: mStats, rejectOut: rej, coverageOut: covM });
     const sStats2 = {};
     PC.pickDay(ctx, day, { live: true, top: 10, track: "short", statsOut: sStats2 });
-    chk("★ 两榜用的是**同一套分数**（同一只票在两榜里分数相同，差别只在准入）", (function () {
-      const both = md.filter(p => sh.some(q => q.code === p.code));
-      return both.length > 0 && both.every(p => sh.filter(q => q.code === p.code)[0].score === p.score);
-    })(), "重叠 " + md.filter(p => sh.some(q => q.code === p.code)).length + " 只");
+    /* ★ 2026-11-09 修：原要求"两榜今日必须有重叠"——重叠数取决于当日行情（今天 0），属数据态恒红；
+     * 真正的不变量是**同一套分数**：逐只复算 scoreAt 与榜上分数相等（两榜都查），与谁进榜无关。 */
+    const cScore = (arr) => arr.length > 0 && arr.every(p => { const s = PC.scoreAt(Object.assign({}, ctx, { segByDay: ctx.segCache }), p.code, day, { live: true }); return !!s && Math.abs(s.score - p.score) < 1e-9; });
+    chk("★ 两榜用的是**同一套分数**（逐只复算 scoreAt 相等；排名差异只来自准入）", cScore(md) && cScore(sh), "中线 " + md.length + " 只 / 短线 " + sh.length + " 只");
     chk("★ 中线榜按分数降序，且**逐只复算准入都必须通过**（不是排完再随手塞进来）", (function () {
       const desc = md.every((p, i) => i === 0 || md[i - 1].score >= p.score);
       const ok = md.every(p => {
@@ -1056,18 +1061,16 @@ if (want("10. 登记一致性（漏一处会让守卫静默失效）")) {
   chk("sw.js 缓存版本已提升（壳文件变了必须 bump）", /dsh-shell-v(\d{3,}|1[8-9]|[2-9][0-9])/.test(sw));
   chk("SW 壳缓存没有把 picks_data.js 也放进去（它是每日数据，必须 network-first）",
     !/"\.\/picks_data\.js"/.test((sw.match(/const SHELL = \[([\s\S]*?)\];/) || [])[1] || ""));
-  /* ★ P2 #9：接线有两种守法 —— 内联 `onclick="openModal('pkMask');loadPicks(false,'short')"`
-   * 或事件委托 `data-act="@seq" data-arg='[["openModal",["pkMask"]],["loadPicks",[false,"short"]]]'`。
-   * 断言该看"两个按钮各自接到哪次 loadPicks 上"，不是"用什么语法接"。 */
-  chk("桌面入口已拆成**两个按钮**，各自带 focus 打开同一弹窗",
-    (/id="pkBtnShort"[^>]*loadPicks\(false,'short'\)/.test(html) || /id="pkBtnShort"[^>]*data-act="@seq"[^>]*loadPicks[^>]*short/.test(html)) &&
-    (/id="pkBtnMid"[^>]*loadPicks\(false,'mid'\)/.test(html) || /id="pkBtnMid"[^>]*data-act="@seq"[^>]*loadPicks[^>]*mid/.test(html)) &&
-    !/id="pkBtn"/.test(html),
-    "short=" + /id="pkBtnShort"/.test(html) + " mid=" + /id="pkBtnMid"/.test(html));
-  chk("弹窗容器 #picksView 在，且**单独放大**（pkmodal 类：宽 1520px / 高 94vh）",
-    /id="pkMask"/.test(html) && /id="picksView"/.test(html) &&
-    /id="pkMask"[\s\S]{0,200}?class="modal wide pkmodal"/.test(html) &&
-    /\.modal\.wide\.pkmodal\{[^}]*width:min\(1520px/.test(html));
+  /* ★ 2026-11-09：选股连榜从弹窗拆成独立页 `/picks` —— 两个入口断言"跳到哪一榜"，不是"用什么语法接"。 */
+  chk("桌面入口已拆成**两个按钮**，各自带 focus 跳独立页 /picks（弹窗已下线）",
+    /id="pkBtnShort"[^>]*href="\/picks\?focus=short"/.test(html) &&
+    /id="pkBtnMid"[^>]*href="\/picks\?focus=mid"/.test(html) &&
+    !/id="pkBtn"/.test(html) && !/id="pkMask"/.test(html),
+    "short=" + /id="pkBtnShort"/.test(html) + " mid=" + /id="pkBtnMid"/.test(html) + " pkMask=" + /id="pkMask"/.test(html));
+  chk("独立页 /picks：容器 #picksView + 共用 picks_view.js + 页壳 picks_app.js + workbench.css",
+    /id="picksView"/.test(picksPage) && /src="\/picks_view\.js"/.test(picksPage) &&
+    /src="\/picks_app\.js"/.test(picksPage) && /href="\/workbench\.css"/.test(picksPage) &&
+    !/\son[a-z]+\s*=/i.test(picksPage));
   chk("移动有 tabPICKS / viewPICKS / picksView", /id="tabPICKS"/.test(mob) && /id="viewPICKS"/.test(mob) && /id="picksView"/.test(mob));
   chk("switchTab 已加 PICKS 分支", /t === "PICKS"/.test(mob));
   /* ★ 断言的是**链里的相对顺序**。2026-09-25 起顺序的唯一定义在 close_chain.js 的 STEPS 表里
@@ -3248,9 +3251,9 @@ const getJSON = u => new Promise((res, rej) => {
         if (bi.hit > 0) chk("主表名称列里确实出现徽章（连榜代码在当前预设内）", nBadge > 0, nBadge + " 个");
         else chk("当前预设与连榜代码不相交 → 主表无徽章属正常（徽章函数已用真实数据验证）",
           nBadge === 0, bi.codes + " 个连榜代码 / " + bi.rows + " 行");
-        /* 打开面板 */
-        await ev("openModal('pkMask'); loadPicks()");
-        await sleep(600);
+        /* 打开面板：**独立页 /picks**（2026-11-09 起弹窗下线；同一份 picks_view.js 渲染） */
+        await send("Page.navigate", { url: "http://127.0.0.1:" + PORT + "/picks" }, sid);
+        await sleep(2500);
         const body = await ev("(document.getElementById('picksView')||{}).innerHTML||''");
         chk("弹窗渲染出今日清单", /今日入选/.test(body));
         chk("弹窗渲染出连榜记录节", /连榜（记录，不是买入信号）/.test(body));

@@ -49,11 +49,17 @@
   @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none !important; transition:none !important; scroll-behavior:auto !important;}}
   body{background:var(--bg); color:var(--txt); font-family:"Microsoft YaHei","PingFang SC","Segoe UI",system-ui,sans-serif; font-size:calc(14px * var(--fs)); padding:16px;}
   .wrap{max-width:100%; margin:0 auto;}
-  header{display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px 20px; padding:14px 18px; background:linear-gradient(135deg,#152036,#1c2330 60%,#16202e); border:1px solid var(--line); border-radius:12px; margin-bottom:12px;}
+  header{display:flex; flex-wrap:wrap; align-items:center; gap:10px 20px; padding:12px 18px; background:linear-gradient(135deg,#152036,#1c2330 60%,#16202e); border:1px solid var(--line); border-radius:12px; margin-bottom:12px;}
+  html[data-theme="light"] header{background:linear-gradient(135deg,#ffffff,#f2f5fa 60%,#eef2f8);}
+  .h-brand{min-width:0;}
   h1{font-size:calc(20px * var(--fs)); letter-spacing:1px;}
   h1 .sub{font-size:calc(12px * var(--fs)); color:var(--sub); font-weight:normal; margin-left:10px; letter-spacing:0;}
-  .status{margin-left:auto; text-align:right; font-size:calc(12px * var(--fs)); color:var(--sub);}
-  .status b{color:var(--accent); font-size:calc(15px * var(--fs));}
+  /* 2026-11-09 设计师视角：副标题独立一行（原来挤在 h1 里，窄屏会被折成三行） */
+  .h-sub{font-size:calc(12px * var(--fs)); color:var(--sub); margin-top:3px; line-height:1.5;}
+  .status{margin-left:auto; display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:6px 10px; font-size:calc(12px * var(--fs)); color:var(--sub); text-align:right;}
+  .status b{color:var(--accent); font-size:calc(14px * var(--fs));}
+  /* 状态 pill：把原来 5 行右对齐小字压成一行可扫的胶囊 */
+  .spill{display:inline-flex; align-items:center; gap:6px; padding:2px 9px; border-radius:999px; border:1px solid var(--line); background:var(--panel2); white-space:nowrap;}
   .badge{display:inline-block; padding:2px 8px; border-radius:10px; font-size:calc(11px * var(--fs)); border:1px solid var(--line); background:var(--panel2); color:var(--sub);}
   .badge.ok{color:#7ee787; border-color:#2ea04355; background:#12261c;}
   .badge.warn{color:var(--warn); border-color:#d2992255; background:#241f12;}
@@ -71,13 +77,30 @@
   .chip .v{font-size:calc(16px * var(--fs)); font-weight:700; margin-top:2px;}
   .chip .v small{font-size:calc(11px * var(--fs)); font-weight:normal; opacity:.8;}
   .chip .cnt{font-size:calc(11px * var(--fs)); opacity:.75; margin-top:2px;}
-  .toolbar{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px;}
+  /* ---------- 工具栏三带（2026-11-09 设计师视角改版） ----------
+   * 旧版 34 个控件平铺一行：1920 下 2 行 123px，390 下变成单列 grid 共 1556px（≈1.8 屏）。
+   * 现在：① .tb-main 范围与排序 ② .tb-side 筛选/显示（<details> 收起） ③ .tbpanels 面板横带。 */
+  .toolbar{display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; margin-bottom:8px;}
+  .tb-main{display:flex; flex-wrap:wrap; gap:8px; align-items:center; flex:1 1 auto; min-width:0;}
+  .tb-side{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-left:auto;}
   .toolbar input[type=text]{background:var(--panel); border:1px solid var(--line); color:var(--txt); padding:7px 12px; border-radius:8px; width:220px; outline:none;}
   .toolbar input[type=text]:focus{border-color:var(--accent);}
   .toolbar select{background:var(--panel); border:1px solid var(--line); color:var(--txt); padding:7px 10px; border-radius:8px; outline:none;}
   .toolbar button{background:var(--panel2); border:1px solid var(--line); color:var(--txt); padding:7px 14px; border-radius:8px; cursor:pointer;}
   .toolbar button:hover{border-color:var(--accent);}
   .toolbar .spacer{flex:1;}
+  /* 折叠菜单（<details>，零 JS）：键盘可达，不依赖事件委托 */
+  .tbd{position:relative;}
+  .tbd>summary{list-style:none; display:inline-flex; align-items:center; gap:4px; background:var(--panel2); border:1px solid var(--line); color:var(--txt); padding:7px 12px; border-radius:8px; font-size:calc(12.5px * var(--fs)); cursor:pointer; user-select:none; white-space:nowrap;}
+  .tbd>summary::-webkit-details-marker{display:none;}
+  .tbd>summary:hover{border-color:var(--accent);}
+  .tbd[open]>summary{border-color:var(--accent); color:var(--accent);}
+  .tbd-body{position:absolute; right:0; top:calc(100% + 6px); z-index:20; display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:10px 12px; background:var(--panel); border:1px solid var(--line); border-radius:10px; box-shadow:0 10px 26px #0007; min-width:260px; max-width:min(92vw,560px);}
+  /* 面板横带：13 枚入口一行横向滚动，手机端也不必单列铺开 */
+  .tbpanels{display:flex; gap:6px; align-items:center; overflow-x:auto; padding:2px 0 8px; margin-bottom:6px; scrollbar-width:thin;}
+  .tbpanels button,.tbpanels .tpanel{flex:0 0 auto; display:inline-flex; align-items:center; gap:4px; height:32px; padding:0 11px; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--txt); font-size:calc(12.5px * var(--fs)); cursor:pointer; text-decoration:none; white-space:nowrap; line-height:1;}
+  .tbpanels button:hover,.tbpanels .tpanel:hover{border-color:var(--accent);}
+  .tbpanels .tpsep{flex:0 0 auto; width:1px; height:20px; background:var(--line);}
   .tablebox{overflow:auto; border:1px solid var(--line); border-radius:12px; background:var(--panel);}
   table{border-collapse:collapse; width:100%; min-width:1420px; font-variant-numeric:tabular-nums;}
   /* 紧凑密度（工具栏「▤ 紧凑」切换）：行高与留白减半，同屏多看 30~40% 行 */
@@ -116,7 +139,16 @@
   .down{color:var(--down); font-weight:600;}
   .flat{color:var(--flat);}
   .num{color:#dbe4ee;}
-  .note{font-size:calc(11px * var(--fs)); color:var(--sub); margin-top:10px; line-height:1.9;}
+  /* 说明区：11 段口径原文全部保留，收进 <details>（默认收起）——
+     手机端它原占 1455px（≈1.7 屏）、桌面 416px；收起后首屏直接到表格。 */
+  .note{font-size:calc(11.5px * var(--fs)); color:var(--sub); margin-top:12px; line-height:1.85; border:1px solid var(--line); border-radius:10px; background:var(--panel);}
+  .note>summary{list-style:none; cursor:pointer; display:flex; align-items:center; gap:8px; padding:9px 14px; font-size:calc(12.5px * var(--fs)); color:var(--txt); user-select:none;}
+  .note>summary::-webkit-details-marker{display:none;}
+  .note>summary:hover{color:var(--accent);}
+  .note>summary .cnt{color:var(--sub); font-weight:normal;}
+  .note>summary .chev{margin-left:auto; color:var(--sub); transition:transform .15s;}
+  .note[open]>summary .chev{transform:rotate(180deg);}
+  .note-body{padding:10px 14px 12px; border-top:1px solid var(--line);}
   .err{border:1px solid #f8514955; background:#2d1418; color:#ffa198; padding:12px 16px; border-radius:10px; margin-bottom:10px; display:none;}
   /* 数据健康横幅：把"快照失败/降级/缓存陈旧/存档覆盖不足"从日志里搬到页面上 */
   .hb{border-radius:10px; padding:8px 14px; margin-bottom:10px; font-size:calc(12.5px * var(--fs)); display:none; cursor:pointer; line-height:1.7;}
@@ -392,15 +424,28 @@
     header{flex-direction:column; align-items:stretch; gap:8px; padding:12px 14px;}
     h1{font-size:calc(16px * var(--fs)); letter-spacing:.5px;}
     h1 .sub{display:block; margin-left:0; margin-top:4px; font-size:calc(11px * var(--fs)); line-height:1.6;}
-    .status{margin-left:0; text-align:left;}
+    .h-brand{min-width:0; max-width:100%;}
+    .status{margin-left:0; text-align:left; flex-wrap:nowrap; overflow-x:auto; padding-bottom:2px; -webkit-overflow-scrolling:touch; justify-content:flex-start; min-width:0; max-width:100%; width:100%;}
+    .spill{flex:0 0 auto; padding:1px 8px; font-size:calc(11px * var(--fs));}
+    .status .badge,.status .fresh,.status .userarea{flex:0 0 auto;}
     .status b{font-size:calc(13px * var(--fs));}
     .fresh{max-width:none; text-align:left;}
     .chips{flex-wrap:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch; padding-bottom:4px;}
     .chip{min-width:112px; flex-shrink:0; padding:7px 12px;}
     .chip .v{font-size:calc(15px * var(--fs));}
-    .toolbar{display:grid; grid-template-columns:1fr 1fr; gap:8px;}
-    .toolbar #search{grid-column:1 / -1; width:100%;}
-    .toolbar .spacer{display:none;}
+    .toolbar{display:block;}
+    .tb-main{display:grid; grid-template-columns:1fr 1fr; gap:8px;}
+    .tb-main #search{grid-column:1 / -1; width:100%;}
+    /* 排序说明在手机上只会把一行占成两行（下拉里已有同一句），收掉 */
+    #sortNow{display:none;}
+    .tb-main select,.tb-main input[type=text],.tb-main button{width:100%; min-width:0;}
+    .tb-side{display:flex; gap:8px; margin:8px 0 0;}
+    .tb-side>*{flex:1 1 auto;}
+    .tbd{position:static;}
+    /* 手机端折叠面板贴底展开（不受工具栏横向空间限制） */
+    .tbd-body{position:fixed; left:8px; right:8px; bottom:8px; top:auto; max-width:none; max-height:60vh; overflow:auto; z-index:60;}
+    .tbpanels{padding-bottom:6px;}
+    .tbpanels button,.tbpanels .tpanel{height:34px;}
     .toolbar button{white-space:nowrap; padding:calc(8px * var(--fs)) 10px; font-size:calc(12.5px * var(--fs));}
     .toolbar select{padding:calc(8px * var(--fs)) 8px; font-size:calc(12.5px * var(--fs)); min-width:0; width:100%;}
     .toolbar input[type=text]{width:100%; padding:8px 12px;}
@@ -427,7 +472,6 @@
     input[type=text], select, textarea{font-size:calc(16px * var(--fs));}   /* iOS 聚焦防页面缩放 */
   }
   @media (max-width:520px){
-    .toolbar{grid-template-columns:1fr;}
     h1{font-size:calc(15px * var(--fs));}
     .chip{min-width:104px;}
     .tabs button{padding:5px 8px; font-size:calc(11px * var(--fs));}

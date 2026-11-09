@@ -31,9 +31,28 @@
   };
 
   /* ---------- 状态 ---------- */
-  var state = { kind: "", sentiment: "", impact: "", q: "", page: 1, pageSize: 20 };
+  /* owner / mobile / linkBase：2026-11-09 独立页 /news 复用本模块后加的。
+   * 原先 refreshDetail 与事件处理**写死** `newsBody`/`toolBody`，页面换容器就静默失联；
+   * 现在由渲染方 `setOwner()` 登记，取不到时回退到旧的两处默认值（手机 openNewsM 未改）。 */
+  var state = { kind: "", sentiment: "", impact: "", q: "", page: 1, pageSize: 20, owner: "", mobile: null, linkBase: "" };
   var lastBoard = null;   /* 缓存首次全量 fetch 的 board（台账/调整名单用） */
   var debounceTimer = null;
+
+  /** 登记"本次渲染的宿主"：容器 id / 是否移动口径 / 明细行是否用深链。 */
+  function setOwner(containerId, mobile, linkBase) {
+    state.owner = containerId || "";
+    state.mobile = (mobile == null) ? null : !!mobile;
+    state.linkBase = linkBase || "";
+  }
+  /** 当前宿主：页面用 setOwner 登记的那个，否则退回旧的两处默认（newsBody 桌面 / toolBody 手机）。 */
+  function ownerOf() {
+    if (state.owner) return state.owner;
+    return (typeof document !== "undefined" && document.querySelector(".nfilt-m")) ? "toolBody" : "newsBody";
+  }
+  function isMob() {
+    if (state.owner && state.mobile != null) return !!state.mobile;
+    return typeof document !== "undefined" && !!document.querySelector(".nfilt-m");
+  }
 
   /* ---------- 选项表（唯一实现，桌面/手机共用） ---------- */
   var KINDS = [
@@ -89,27 +108,20 @@
     return h;
   }
 
-  /* ---------- 分页栏 HTML ---------- */
+  /* ---------- 分页栏 HTML（2026-11-09 拆到 news_filter_parts.js：与状态无关，只吃入参） ---------- */
   function paginationBar(pag, total, mobile) {
-    if (!pag) return "";
-    var cls = mobile ? "npag-m" : "npag";
-    var h = '<div class="' + cls + '">';
-    h += '<span>共 ' + total + " 条</span>";
-    h += '<button class="nbtn" data-act="newsPage" data-arg="[&quot;prev&quot;]"' + (pag.page <= 1 ? " disabled" : "") + ">‹ 上一页</button>";
-    h += "<span>第 " + pag.page + " / " + pag.totalPages + " 页</span>";
-    h += '<button class="nbtn" data-act="newsPage" data-arg="[&quot;next&quot;]"' + (pag.page >= pag.totalPages ? " disabled" : "") + ">下一页 ›</button>";
-    /* page size selector */
-    h += '<select class="' + (mobile ? "nsel-m" : "nsel") + '" data-act="newsPageSize" data-arg="[]">';
-    PAGE_SIZES.forEach(function (sz) {
-      h += '<option value="' + sz + '"' + (state.pageSize === sz ? " selected" : "") + ">" + sz + " 条/页</option>";
-    });
-    h += "</select>";
-    h += "</div>";
-    return h;
+    if (window.NewsFilterParts && window.NewsFilterParts.paginationBar) {
+      return window.NewsFilterParts.paginationBar(pag, total, mobile, state.pageSize);
+    }
+    return "";   /* 部件未加载 ⇒ 不画分页栏（明细仍可看；不报错、不假装有） */
   }
 
-  /* ---------- 消息明细表 HTML（纯函数，桌面/手机共用逻辑、不同 class） ---------- */
-  function itemsTable(items, mobile) {
+  /* ---------- 消息明细表 HTML（纯函数，桌面/手机共用逻辑、不同 class） ----------
+   * `opts.linkBase`（2026-11-09 独立页）：给了就用**深链**表示股票（`/storage_dashboard.html?q=`），
+   * 行本身不再是可点委托（避免"页面上又去找 openChart 弹窗"）。不给 = 旧行为（桌面弹窗 / 手机抽屉）。 */
+  function itemsTable(items, mobile, opts) {
+    var o = opts || {};
+    var linkBase = o.linkBase || "";
     var kTxt = function (k) {
       return (window.NewsFeedView && window.NewsFeedView.kindTxt) ? window.NewsFeedView.kindTxt(k) : (k || "news");
     };
@@ -119,7 +131,9 @@
     var tblCls = mobile ? "mtbl" : "postbl";
     var emptyCls = mobile ? "empty" : "fempty";
     var nm = function (x) {
-      return esc(x.name || "") + '<span class="code">' + esc(String(x.code || "")) + "</span>";
+      var code = String(x.code || "");
+      var inner = esc(x.name || "") + '<span class="code">' + esc(code) + "</span>";
+      return (linkBase && code) ? '<a class="nvcode" href="' + linkBase + encodeURIComponent(code) + '">' + inner + "</a>" : inner;
     };
     var clickAct = mobile ? "openDrawer" : "@seq";
     var clickArg = function (code) {
@@ -144,7 +158,8 @@
         + (mobile ? "<th>股票</th><th>方向</th><th>标题</th>" : "<th>股票</th><th>类型</th><th>方向</th><th>标题</th>")
         + "</tr></thead><tbody>";
       byDate[dt].forEach(function (x) {
-        h += '<tr data-act="' + clickAct + '" data-arg="' + clickArg(x.code) + '" style="cursor:pointer"><td>' + nm(x) + "</td>";
+        var attrs = (linkBase && x.code) ? "" : ' data-act="' + clickAct + '" data-arg="' + clickArg(x.code) + '" style="cursor:pointer"';
+        h += "<tr" + attrs + "><td>" + nm(x) + "</td>";
         if (!mobile) h += '<td class="flat">' + esc(kTxt(x.kind)) + "</td>";
         h += '<td class="' + sCls(x.sentiment) + '">' + sTxt(x.sentiment) + "/" + iTxt(x.impact) + "</td>"
           + '<td>' + esc(x.title || "") + (x.note ? '<div style="font-size:11px;color:#8a94a6;margin-top:3px;line-height:1.5;">' + esc(x.note) + "</div>" : "") + "</td></tr>";
@@ -156,21 +171,23 @@
 
   /* ---------- re-fetch 并更新明细区 ---------- */
   function refreshDetail(containerId, mobile) {
-    var box = document.getElementById(containerId);
+    var cid = containerId || ownerOf();
+    var mob = (mobile == null) ? isMob() : !!mobile;
+    var box = document.getElementById(cid);
     if (!box) return;
     var detailWrap = document.getElementById("newsDetailWrap");
     if (!detailWrap) return;
-    detailWrap.innerHTML = '<div class="' + (mobile ? "empty" : "fempty") + '">加载中…</div>';
+    detailWrap.innerHTML = '<div class="' + (mob ? "empty" : "fempty") + '">加载中…</div>';
     fetchJson(buildUrl(), 8000).then(function (d) {
       if (!d || !Array.isArray(d.items)) {
-        detailWrap.innerHTML = '<div class="' + (mobile ? "empty" : "fempty") + '">数据格式异常</div>';
+        detailWrap.innerHTML = '<div class="' + (mob ? "empty" : "fempty") + '">数据格式异常</div>';
         return;
       }
-      var h = itemsTable(d.items, mobile);
-      h += paginationBar(d.pagination, d.count, mobile);
+      var h = itemsTable(d.items, mob, { linkBase: state.linkBase });
+      h += paginationBar(d.pagination, d.count, mob);
       detailWrap.innerHTML = h;
     }).catch(function (e) {
-      detailWrap.innerHTML = '<div class="' + (mobile ? "empty" : "fempty") + '">加载失败：' + esc(String((e && e.message) || e)) + "</div>";
+      detailWrap.innerHTML = '<div class="' + (mob ? "empty" : "fempty") + '">加载失败：' + esc(String((e && e.message) || e)) + "</div>";
     });
   }
 
@@ -180,16 +197,14 @@
     if (!key || !(key in state)) return;
     state[key] = el.value || "";
     state.page = 1;   /* 筛选变更回到第一页 */
-    var mob = !!document.querySelector(".nfilt-m");
-    refreshDetail(mob ? "toolBody" : "newsBody", mob);
+    refreshDetail(ownerOf(), isMob());
   }
   function onFilterInput(ev, el) {
     if (debounceTimer) clearTimeout(debounceTimer);
     debounceTimer = setTimeout(function () {
       state.q = el.value || "";
       state.page = 1;
-      var mob = !!document.querySelector(".nfilt-m");
-      refreshDetail(mob ? "toolBody" : "newsBody", mob);
+      refreshDetail(ownerOf(), isMob());
     }, 300);
   }
   function onPage(ev, el, args) {
@@ -197,39 +212,24 @@
     if (dir === "prev" && state.page > 1) state.page--;
     else if (dir === "next") state.page++;
     else return;
-    var mob = !!document.querySelector(".nfilt-m");
-    refreshDetail(mob ? "toolBody" : "newsBody", mob);
+    refreshDetail(ownerOf(), isMob());
   }
   function onPageSize(ev, el) {
     var sz = parseInt(el.value, 10);
     if (sz && PAGE_SIZES.indexOf(sz) >= 0) {
       state.pageSize = sz;
       state.page = 1;
-      var mob = !!document.querySelector(".nfilt-m");
-      refreshDetail(mob ? "toolBody" : "newsBody", mob);
+      refreshDetail(ownerOf(), isMob());
     }
   }
   function onFilterReset() {
     state.kind = ""; state.sentiment = ""; state.impact = ""; state.q = ""; state.page = 1; state.pageSize = 20;
-    var mob = !!document.querySelector(".nfilt-m");
-    refreshDetail(mob ? "toolBody" : "newsBody", mob);
+    refreshDetail(ownerOf(), isMob());
   }
 
-  /* ---------- 注入样式（只一次） ---------- */
+  /* ---------- 注入样式（只一次；2026-11-09 拆到 news_filter_parts.js，主题化后走 CSS 变量） ---------- */
   function injectStyles() {
-    if (document.getElementById("newsFilterStyles")) return;
-    var s = document.createElement("style");
-    s.id = "newsFilterStyles";
-    s.textContent = ".nfilt{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:8px 0;padding:8px;background:#161b22;border-radius:6px;}"
-      + ".nfilt-m{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0;padding:6px;background:#161b22;border-radius:6px;}"
-      + ".nsel{background:#21262d;color:#c9d1d9;border:1px solid #30363d;border-radius:4px;padding:4px 8px;font-size:13px;}"
-      + ".nsel-m{background:#21262d;color:#c9d1d9;border:1px solid #30363d;border-radius:4px;padding:4px 6px;font-size:12px;flex:1;min-width:0;}"
-      + ".nbtn{background:#21262d;color:#c9d1d9;border:1px solid #30363d;border-radius:4px;padding:4px 10px;font-size:13px;cursor:pointer;}"
-      + ".nbtn:disabled{opacity:.4;cursor:default;}"
-      + ".nbtn:hover:not(:disabled){background:#30363d;}"
-      + ".npag,.npag-m{display:flex;gap:8px;align-items:center;justify-content:center;margin:10px 0;font-size:13px;color:#8a94a6;}"
-      + ".npag-m{font-size:12px;gap:4px;}";
-    document.head.appendChild(s);
+    if (window.NewsFilterParts && window.NewsFilterParts.injectStyles) window.NewsFilterParts.injectStyles();
   }
 
   /* ---------- 公开 API ---------- */
@@ -240,7 +240,10 @@
     itemsTable: itemsTable,
     injectStyles: injectStyles,
     refreshDetail: refreshDetail,
-    buildUrl: buildUrl
+    buildUrl: buildUrl,
+    /* 2026-11-09：独立页登记宿主（容器 id / 移动口径 / 明细行是否走深链） */
+    setOwner: setOwner,
+    ownerOf: ownerOf
   };
   window.NewsFilterView = api;
   window.newsFilterChange = onFilterChange;

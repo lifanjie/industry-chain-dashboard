@@ -1173,9 +1173,9 @@ section("8e. 新增文件四处登记（HTML/SW/白名单）");
   const allowBlock = (allowSrc.match(/const STATIC_ALLOW = new Set\(\[([\s\S]*?)\]\)/) || [])[1] || "";
   const allowList = [...allowBlock.matchAll(/"([^"]+)"/g)].map(m => m[1]);
   const pageTags = {};
-  ["storage_dashboard.html", "mobile.html", "auth.html"].forEach(f => {
+  ["storage_dashboard.html", "mobile.html", "auth.html", "news.html", "picks.html"].forEach(f => {
     const s = fs.readFileSync(PUB(f), "utf8");
-    pageTags[f] = [...s.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
+    pageTags[f] = [...s.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1].replace(/^\/+/, ""));   /* 新页用绝对 URL，与白名单的扁平名同一处置 */
   });
   const missingDisk = [], notAllowed = [], notShelled = [], notYet = [];
   Object.keys(pageTags).forEach(f => pageTags[f].forEach(n => {
@@ -2612,6 +2612,7 @@ section("8m. 审计发现的缺陷回归（数据新鲜度/时区/排序/一致�
     /data-act="revokeOthers"/.test(DASH_SRC) && /data-act="revokeSession"/.test(DASH_SRC));
 }
 require("./_ui_polish_checks.js")({ chk: chk, grab: grab, html: html, htmlMarkup: htmlMarkup, DASH_SRC: DASH_SRC, fs: fs, path: path, DIR: DIR });
+require("./_pages_checks.js")({ chk: chk, fs: fs, path: path, DIR: DIR });   /* 2026-11-09：/news 与 /picks 两页的静态契约 + 看板//us 的设计回归 */
 /* ★ 2026-10-02：8m 里那段**数据新鲜度外审（四十二/四十四轮的裸 require 守卫）**按本仓纪律
  * （热点文件只许拆分、不许加长）整块搬到了 `test/test_freshness_guard.js`，并在那里补上了
  * 「包装函数形态 `require(P("x.js"))`」这一条 —— `alerts_server` 的真漏审正是从那个缝里过去的。

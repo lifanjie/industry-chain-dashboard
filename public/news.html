@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0d1117">
+<title>📰 消息面 · E0 并列层（不进分不改榜）</title>
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="stylesheet" href="/dashboard.css">
+<link rel="stylesheet" href="/workbench.css">
+<link rel="stylesheet" href="/nav.css">
+</head>
+<body class="wb">
+<nav id="siteNav" data-page="news"></nav>
+
+<header class="wb-head">
+  <div class="wb-title">
+    <h1>📰 消息面</h1>
+    <span class="wb-sub">E0 并列层 · 新闻 / 公告 / 政策 · 不进分、不改榜、不参与排序</span>
+  </div>
+  <div class="wb-tools">
+    <span class="wb-sub" id="newsAsOf">最新 —</span>
+    <button id="newsRefresh" class="wbtn" type="button" title="重新拉取 /api/ai/news-board 与 /api/ai/news-feed">↻ 刷新</button>
+    <button id="newsTheme" class="wbtn" type="button" title="切换浅色/深色（仅本设备记住）" aria-label="切换浅色/深色">☀️</button>
+  </div>
+</header>
+
+<main class="wb-main">
+  <div id="newsRoot" class="wb-panel"><div class="fempty">加载消息面…</div></div>
+</main>
+
+<footer class="wb-foot">
+  <div><b>数据</b>：<code>GET /api/ai/news-board</code>（消息面台账 + 调整名单 + 明细分页）与 <code>GET /api/ai/news-feed</code>（自动抓取台账 / 参考选股连榜）；两者都只读，不触发选股上下文。</div>
+  <div><b>存档</b>：逐日冻结在 <code>data/news/YYYYMMDD.json</code>（23:00 后）；攒够 60 个交易日之前「可回放」一栏会是「需 ≥60 天」，任何「消息面导致」的结论都只能是 E0。</div>
+  <div><b>纪律</b>：点股票 → 回产业链看板并筛选该代码（<code>?q=</code> 深链）。本页不提供买入/卖出结论，也不改任何分数与榜单。</div>
+</footer>
+
+<script src="/theme_core.js"></script>
+<script src="/ui_core.js"></script>
+<script src="/event_delegate.js"></script>
+<script src="/news_feed_view.js"></script>
+<script src="/news_filter_parts.js"></script>
+<script src="/news_filter_view.js"></script>
+<script src="/news_view.js"></script>
+<script src="/news_app.js"></script>
+<script src="/site_nav.js"></script>
+</body>
+</html>

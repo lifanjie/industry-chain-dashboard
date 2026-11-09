@@ -374,12 +374,12 @@ const BACKEND = [
 ];
 /* ② 前端页面与壳 */
 const FRONTEND = [
-  "public/storage_dashboard.html", "public/mobile.html", "public/auth.html", "public/lhb.html", "public/limitup.html", "public/us.html",
+  "public/storage_dashboard.html", "public/mobile.html", "public/auth.html", "public/lhb.html", "public/limitup.html", "public/us.html", "public/news.html", "public/picks.html",
   "public/manifest.webmanifest", "public/sw.js",
   /* P2 前端拆分：页面 <style> 外链成的样式表（URL 扁平：/dashboard.css 等，磁盘在 public/css/） */
-  "public/css/dashboard.css", "public/css/mobile.css", "public/css/auth.css", "public/css/lhb.css", "public/css/us.css", "public/css/nav.css",
+  "public/css/dashboard.css", "public/css/mobile.css", "public/css/auth.css", "public/css/lhb.css", "public/css/us.css", "public/css/nav.css", "public/css/workbench.css",
   /* C 阶段拆出的前端脚本（顺序与 HTML 里的 <script src> 一致） */
-  "public/js/ui_core.js", "public/js/news_feed_view.js", "public/js/news_filter_view.js", "public/js/sectors_view.js", "public/js/picks_side_view.js", "public/js/picks_intra_view.js", "public/js/auth_app.js", "public/js/mobile_app.js", "public/js/mobile_boot.js", "public/js/dashboard_app.js", "public/js/push_view.js", "public/js/dashboard_boot.js", "public/js/event_delegate.js", "public/js/pw_policy.js", "public/js/sort_registry.js", "public/js/market_data.js", "public/js/quote_source.js", "public/js/chart_view.js", "public/js/positions.js", "public/js/signals_view.js", "public/js/render_table.js", "public/js/lhb_app.js", "public/js/lhb_detail.js", "public/js/lhb_spark.js", "public/js/lhb_cross.js",
+  "public/js/ui_core.js", "public/js/news_feed_view.js", "public/js/news_filter_parts.js", "public/js/news_filter_view.js", "public/js/news_view.js", "public/js/news_app.js", "public/js/picks_app.js", "public/js/sectors_view.js", "public/js/picks_side_view.js", "public/js/picks_intra_view.js", "public/js/auth_app.js", "public/js/mobile_app.js", "public/js/mobile_boot.js", "public/js/dashboard_app.js", "public/js/push_view.js", "public/js/dashboard_boot.js", "public/js/event_delegate.js", "public/js/pw_policy.js", "public/js/sort_registry.js", "public/js/market_data.js", "public/js/quote_source.js", "public/js/chart_view.js", "public/js/positions.js", "public/js/signals_view.js", "public/js/render_table.js", "public/js/lhb_app.js", "public/js/lhb_detail.js", "public/js/lhb_spark.js", "public/js/lhb_cross.js",
   /* 期货看板渲染（自包含：自带挂载/弹窗/刷新） */
   "public/js/futures_view.js",
   /* 选股连榜面板渲染（同上；并给主表名称列提供连榜徽章） */
@@ -602,11 +602,14 @@ function audit() {
   const allowBlock = (srv.match(/const STATIC_ALLOW = new Set\(\[([\s\S]*?)\]\)/) || [])[1] || "";
   const allow = [...allowBlock.matchAll(/"([^"]+)"/g)].map(m => m[1]);
   const tags = [];
-  ["storage_dashboard.html", "mobile.html", "auth.html"].forEach(h => {
+  ["storage_dashboard.html", "mobile.html", "auth.html", "news.html", "picks.html"].forEach(h => {
     const t = fs.readFileSync(SP.resolveStatic(h), "utf8");
-    [...t.matchAll(/<script src="([^"]+)"/g)].forEach(m => { if (tags.indexOf(m[1]) < 0) tags.push(m[1]); });
+    /* ★ 2026-11-09：新页把脚本写成绝对 URL（`/news_view.js`，与 /us /lhb 同风格），而白名单/壳清单
+     *   登记的是 **扁平 URL 名**（`news_view.js`）⇒ 扫描时先去掉前导 `/`，否则会误报"会 404"。 */
+    const norm = u => String(u || "").replace(/^\/+/, "");
+    [...t.matchAll(/<script src="([^"]+)"/g)].forEach(m => { const u = norm(m[1]); if (tags.indexOf(u) < 0) tags.push(u); });
     [...t.matchAll(/\.src\s*=\s*"([A-Za-z0-9_.-]+\.js)/g)].forEach(m => { if (tags.indexOf(m[1]) < 0) tags.push(m[1]); });
-    [...t.matchAll(/<link[^>]*rel=["']stylesheet["'][^>]*href=["']([^"']+)["']/g)].forEach(m => { if (tags.indexOf(m[1]) < 0) tags.push(m[1]); });
+    [...t.matchAll(/<link[^>]*rel=["']stylesheet["'][^>]*href=["']([^"']+)["']/g)].forEach(m => { const u = norm(m[1]); if (tags.indexOf(u) < 0) tags.push(u); });
   });
   const notAllowed = tags.filter(t => allow.indexOf(t) < 0);
   if (notAllowed.length) problems.push("前端引用了但不在 STATIC_ALLOW（会 404）：" + notAllowed.join(", "));

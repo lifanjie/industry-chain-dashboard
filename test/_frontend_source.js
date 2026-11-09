@@ -24,8 +24,8 @@ const DESKTOP_JS = ["dashboard_boot.js", "ui_core.js", "event_delegate.js", "pw_
    *   ⚠ 顺序：core 在前（analysis 运行时读 `CyqCore.wBand/kBand/shapeText`），两者都必须在 `cyq_view.js` 之前。 */
   "cyq_core.js", "cyq_analysis.js", "chart_view.js",
   "cyq_view.js", "positions.js", "signals_view.js", "picks_side_view.js", "picks_view.js", "render_table.js", "futures_view.js",
-  /* ★ 2026-10-02：「资金纵深」面板渲染抽成**两页共用**的 `sectors_view.js`（用户点名「手机端添加资金纵深入口」，
-   *   不抽的话手机得再写一份渲染 = 口径分叉）。两个清单都要加它。 */
+  /* ★ 2026-11-09：消息面弹窗下线 ⇒ `news_feed_view.js` / `news_filter_view.js` 不再由桌面页加载（只剩手机页与 /news）；
+   *   2026-10-02 起「资金纵深」渲染是两页共用的 `sectors_view.js`（不抽 = 两端口径分叉）。 */
   "sectors_view.js", "dashboard_app.js",
   /* ★ 2026-10-02：推送弹窗整块从 `dashboard_app.js` 拆出（它是长度棘轮热点）——
    *   **只上桌面页**：`mobile.html` 有自己的推送路径，而且没有 `#pushBody`/`fetchJson` 的同一套壳。 */

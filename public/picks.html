@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0d1117">
+<title>📈 选股连榜 · 短线 / 中线（记录，不是买入信号）</title>
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="stylesheet" href="/dashboard.css">
+<link rel="stylesheet" href="/workbench.css">
+<link rel="stylesheet" href="/nav.css">
+</head>
+<body class="wb">
+<nav id="siteNav" data-page="picks"></nav>
+
+<header class="wb-head">
+  <div class="wb-title">
+    <h1>📈 选股连榜</h1>
+    <span class="wb-sub" id="picksMeta">短线 / 中线 · 连榜是入选记录，不是收益预测</span>
+  </div>
+  <div class="wb-tools">
+    <button id="picksReload" class="wbtn" type="button" title="重新加载 picks_data.js（收盘后由 picks_core.js --export 生成）">↻ 重载数据</button>
+    <button id="picksTheme" class="wbtn" type="button" title="切换浅色/深色（仅本设备记住）" aria-label="切换浅色/深色">☀️</button>
+  </div>
+</header>
+
+<main class="wb-main">
+  <div class="wb-panel"><div id="picksView"></div></div>
+</main>
+
+<footer class="wb-foot">
+  <div><b>数据</b>：<code>picks_data.js</code>（收盘链 <code>picks</code> 步 → <code>picks_core.js --export</code>）· 明日作战单 <code>night_data.js</code>（22:00 后）· 盘中重算 <code>GET /api/intraday-marks</code> · 近 10 日留痕 <code>GET /api/side-history</code>。</div>
+  <div><b>口径</b>：两榜<b>排序完全相同</b>，差别只有准入与「看多远 / 怎么退出」；<b>连榜天数只能在自己榜内比</b>，不可跨榜比较。作战单按持仓分桶（持仓按账号隔离，只在浏览器合并）。</div>
+  <div><b>局限（面板内始终显示）</b>：股性/质量为当前快照（前视偏差）· 股票池含幸存者偏差 · 前瞻收益未计交易成本与涨跌停不可成交；「连榜≠会涨」已实测否证，档位×前瞻收益那张表才是对它的验证。</div>
+</footer>
+
+<script src="/theme_core.js"></script>
+<script src="/presets.js"></script>
+<script src="/dashboard_boot.js"></script>
+<script src="/ui_core.js"></script>
+<script src="/event_delegate.js"></script>
+<script src="/positions.js"></script>
+<script src="/picks_side_view.js"></script>
+<script src="/picks_intra_view.js"></script>
+<script src="/picks_view.js"></script>
+<script src="/picks_app.js"></script>
+<script src="/site_nav.js"></script>
+</body>
+</html>

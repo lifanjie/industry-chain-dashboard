@@ -20,7 +20,7 @@
 const { spawn } = require("child_process");
 const http = require("http"), path = require("path"), fs = require("fs"), os = require("os");
 const DIR = path.resolve(__dirname, "..");
-const PAGES = { desk: "storage_dashboard.html", mobile: "mobile.html", auth: "auth.html", lhb: "lhb.html", limitup: "limitup.html", us: "us.html" };
+const PAGES = { desk: "storage_dashboard.html", mobile: "mobile.html", auth: "auth.html", lhb: "lhb.html", limitup: "limitup.html", us: "us.html", news: "news.html", picks: "picks.html" };
 const args = process.argv.slice(2);
 const opt = (n, d) => { const a = args.find(x => x.indexOf("--" + n + "=") === 0); return a ? a.slice(n.length + 3) : d; };
 const PORT = parseInt(opt("port", "8008"), 10);
@@ -96,7 +96,9 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
     await send("Emulation.setUserAgentOverride", { userAgent: UA }, sid);
     await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, sid);
   }
-  await send("Page.navigate", { url: "http://127.0.0.1:" + PORT + "/" + PAGE }, sid);
+  /* `--path=/picks?focus=short`：验证深链（缺省 = 页面本身）。只影响导航 URL，不改任何判据。 */
+  const NAVPATH = opt("path", "/" + PAGE);
+  await send("Page.navigate", { url: "http://127.0.0.1:" + PORT + NAVPATH }, sid);
   let ready = false;
   for (let i = 0; i < 40 && !ready; i++) { await sleep(300); ready = await send("Runtime.evaluate", { expression: "document.readyState === 'complete'", returnByValue: true }, sid).then(r => r.result && r.result.result && r.result.result.value === true); }
   await sleep(3500);   /* 留给首屏数据渲染 */
@@ -114,8 +116,10 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
   const waitSel = PAGE === "lhb.html" ? "#lhbTbl tbody tr"
     : PAGE === "limitup.html" ? "#ztTbl tbody tr"
       : PAGE === "us.html" ? "#usChains .crow[data-chain], #usGroups .row"
-        : PAGE === "storage_dashboard.html" ? "[data-code]"
-          : null;
+        : PAGE === "news.html" ? "#newsRoot .possum .poscard"
+          : PAGE === "picks.html" ? "#picksView .pkwrap"
+            : PAGE === "storage_dashboard.html" ? "[data-code]"
+              : null;
   let waitMs = 0;
   if (waitSel) {
     const t0 = Date.now();
@@ -130,7 +134,7 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
   const evalOut = EVAL ? await ev("(()=>{try{return String(" + EVAL + ");}catch(e){return 'ERR:'+e.message;}})()") : null;
 
   const bad = [];
-  const landRe = PAGE === "auth.html" ? /\/(auth|login)/ : PAGE === "lhb.html" ? /\/lhb(\.html)?$/ : PAGE === "limitup.html" ? /\/limitup(\.html)?$/ : PAGE === "us.html" ? /\/us(\.html)?$/ : /\/(storage_dashboard|mobile)\.html$|\/$/;
+  const landRe = PAGE === "auth.html" ? /\/(auth|login)/ : PAGE === "lhb.html" ? /\/lhb(\.html)?$/ : PAGE === "limitup.html" ? /\/limitup(\.html)?$/ : PAGE === "us.html" ? /\/us(\.html)?$/ : PAGE === "news.html" ? /\/news(\.html)?$/ : PAGE === "picks.html" ? /\/picks(\.html)?$/ : /\/(storage_dashboard|mobile)\.html$|\/$/;
   if (!landRe.test(landed)) bad.push("页面落点不对：期望 " + PAGE + " 一侧，实际 " + landed + (PAGE === "auth.html" ? "（带会话访问会被重定向到看板 ⇒ 登录页请加 --anon）" : "（会话没带进去？）"));
   if (errs.length) bad.push("控制台 error：" + errs.slice(0, 3).join(" ｜ "));
   if (dom.brokenImgs) bad.push("破图 " + dom.brokenImgs + " 张");
