@@ -116,6 +116,11 @@ chains.forEach(k => {
 });
 chk("⑤ 同一链内没有重复代码（跨链复用允许 —— 那是既有设计）",
   dupInChain.length === 0, dupInChain.length ? dupInChain.join("、") : "0 条链内重复");
+/* ⑤b 去嵌套（2026-11-09）：任意两条链包含率 ≤80% —— ai⊃semi⊃storage 会让同一批票被重复计资金/轮动 */
+const _sets = {}; chains.forEach(k => _sets[k] = new Set((P[k].stocks || []).map(x => x.code)));
+const _nest = []; chains.forEach(a => chains.forEach(b => { if (a >= b) return; const n = Math.min(_sets[a].size, _sets[b].size); if (n < 10) return;
+  const i = [..._sets[a]].filter(c => _sets[b].has(c)).length; if (i / n > 0.8) _nest.push(a + " ⊃ " + b + " " + Math.round(i / n * 100) + "%"); }));
+chk("⑤b 任意两条链的包含率 ≤80%（去嵌套：ai⊃semi⊃storage 那种结构不许复发）", _nest.length === 0, _nest.join("、") || "0 对嵌套");
 
 /* ── ⑥ 包不变量：`picks_data.js` 里**不许有逐字节相同的重复块** ─────────────
  * 来历（2026-10-04 实测）：`walkforwardAll` 的**每条**都带一份 `protocol`，而它与顶层

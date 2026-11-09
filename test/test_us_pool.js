@@ -7,7 +7,7 @@
  *   ② 链不编：每条 US_MAP item 的**有效 preset 真的包含该代码**（错链 BUG 的守卫）；
  *   ③ 名称：所有 A 股代码都能从 presets.js 解析出名称（A股名称缺失 BUG 的守卫）；
  *   ④ 因子不漂：strength=1 的 171 条 / 83 个 A 股代码**逐条冻结**（新增映射一律 strength=2）；
- *   ⑤ 代表性：35/37 条 A 股链有美股锚；缺口恰为 diamond/fusion（有原因）；
+ *   ⑤ 代表性：33/35 条 A 股链有美股锚；缺口恰为 diamond/fusion（有原因）；
  *   ⑥ 口径：市值加权只吃 mcap>0、suspect 排除、unique 按代码去重；排序/格式化唯一实现；
  *   ⑦ 接线：us_core/us_chains 在页面、SW、STATIC_ALLOW、pack 四处登记；CACHE v204。
  *
@@ -101,14 +101,14 @@ console.log("\n③ A 股链覆盖：35/37，缺口必须写明原因");
   const members = USCH.membership(U.M, P);
   const rows = USCH.rows(members, P, {}, USB.stats, U.GAPS);
   const zero = rows.filter(r => !r.n).map(r => r.key);
-  chk("③ 37 条链全部输出，且 **≥35 条有美股锚**（代表性提升的硬判据）",
-    rows.length === 37 && rows.filter(r => r.n > 0).length >= 35, rows.filter(r => r.n > 0).length + "/37 有锚");
+  chk("③ 35 条链全部输出，且 **≥33 条有美股锚**（代表性提升的硬判据）",
+    rows.length === 35 && rows.filter(r => r.n > 0).length >= 33, rows.filter(r => r.n > 0).length + "/35 有锚");
   chk("③b 未覆盖链恰为 diamond/fusion，且每条都写了原因（不是空白/0.00%）",
     zero.length === 2 && zero.indexOf("diamond") >= 0 && zero.indexOf("fusion") >= 0 &&
     rows.filter(r => !r.n).every(r => r.gap && r.gap.length >= 10 && r.avg == null),
     zero.join(",") + " · 原因 " + rows.filter(r => !r.n).map(r => r.gap.slice(0, 12)).join(" / "));
-  chk("③c 新补的链确有美股锚（defense/energy/metal/finance/consume/game/telecom/transport/auto/agri/mlcc/ess）",
-    ["defense", "energy", "metal", "finance", "consume", "game", "telecom", "transport", "auto", "agri", "mlcc", "ess"].every(k => {
+  chk("③c 新补的链确有美股锚（defense/energy/metal/finance/consume/game/telecom/transport/auto/agri/chips/ess）",
+    ["defense", "energy", "metal", "finance", "consume", "game", "telecom", "transport", "auto", "agri", "chips", "ess"].every(k => {
       const r = rows.find(x => x.key === k); return r && r.n > 0;
     }), "全有锚");
 })();

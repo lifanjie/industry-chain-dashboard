@@ -118,10 +118,10 @@ console.log("\n② 供应链分层（上游/中游/下游）—— 每段都要�
     badVal.length === 0 && P.L.up === "上游" && P.L.mid === "中游" && P.L.down === "下游",
     badVal.slice(0, 3).join("、") || "取值全合法");
   chk("②d 分层查询是唯一实现且语义正确（未知链/未知段 ⇒ null，不是猜一个中游）",
-    P.tierOf("storage", "封测") === "mid" && P.tierOf("storage", "不存在的段") === null &&
-    P.tierOf("不存在的链", "封测") === null && P.tierOf("broker", "头部券商") === null &&
+    P.tierOf("storage", "封测/接口") === "mid" && P.tierOf("storage", "不存在的段") === null &&
+    P.tierOf("不存在的链", "封测/接口") === null && P.tierOf("broker", "头部券商") === null &&
     P.tierOfStock("storage", "600667") === "mid",
-    "storage/封测=mid · 未知段=null · broker 整链=null · 600667=mid");
+    "storage/封测/接口=mid · 未知段=null · broker 整链=null · 600667=mid");
   /* 三档都要**真的有人**，否则"分层"是空话 */
   const cnt = { up: 0, mid: 0, down: 0 };
   chains.forEach(k => (P.P[k].stocks || []).forEach(s => { const v = P.tierOf(k, s.seg); if (v) cnt[v]++; }));
@@ -253,13 +253,13 @@ console.log("\n④ 消息面数据源：三源 + 多源交叉 + 相关性排序"
   (function () {
     /* 分层：抹掉一个段 ⇒ ② 的"每段都要有登记"必须认出来 */
     const broken = Object.assign({}, P.T, { storage: Object.assign({}, P.T.storage) });
-    delete broken.storage["封测"];
+    delete broken.storage["封测/接口"];
     const miss = [];
     Object.keys(P.P).forEach(k => {
       const m = broken[k]; if (!m) { miss.push(k); return; }
       (P.P[k].segOrder || []).forEach(s => { if (!Object.prototype.hasOwnProperty.call(m, s)) miss.push(k + "/" + s); });
     });
-    chk("⑤a 抹掉 `SEG_TIER.storage.封测` ⇒ 同一判据判负（认得出）", miss.indexOf("storage/封测") >= 0, "抹掉后报 " + miss.length + " 处");
+    chk("⑤a 抹掉 `SEG_TIER.storage.封测/接口` ⇒ 同一判据判负（认得出）", miss.indexOf("storage/封测/接口") >= 0, "抹掉后报 " + miss.length + " 处");
     /* 锚表：抹掉一条**只在 US_MAP 里**的映射 ⇒ ①g 必须认出来
      *   （⚠ 不能拿 usXBI 当靶子 —— 它同时在 US_SELF_ANCHOR 里，抹掉映射仍然有归属，那才叫"两处都没有"的反面） */
     const m2 = Object.assign({}, U.M); delete m2.usTXN;

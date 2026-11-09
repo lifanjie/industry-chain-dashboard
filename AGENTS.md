@@ -86,7 +86,7 @@
      ⓔ **文档清单**：`docs/deploy.md` 的「部署文件清单」**每一行都要能解析到真实文件**
        （扁平 URL 名走 `static_paths.resolveStatic`，与 server.js/打包器同一份真相源）。P1–P7 把文件全搬进
        `src/*`/`public/*`/`data/` 之后，"文档列着、文件早改名/搬走"不会让任何测试变红，只会让照文档部署的人撞墙。
-     ⓕ **deploy.md 的可核数字**（与 AGENTS.md 同一套 claim 机制）：`presets` 的 37 套/1768 条/1544 只、
+     ⓕ **deploy.md 的可核数字**（与 AGENTS.md 同一套 claim 机制）：`presets` 的 35 套/1750 条/1668 只、
        `futures_data` 的 8 分组/45 品种/190 条联动、`engines.node` 下限 —— ⚠ 加这条 claim 时**当场抓到一处真漂移**：
        文档写着"7 分组 / 37 个默认品种 / 179 条"，实测 **8 / 45 / 190**（期货扩到三族后没人回来改部署文档）。
      ⓖ **环路方案的可核数字**（2026-09-27 用户点名追加）：`docs/LoopEngineering方案.md` 里的
@@ -185,11 +185,11 @@
     `ok:null`（休市 0 行/接口不通/样本<20）与 `ok:false` **必须区分**（否则节假日会被误报成数据出错）；
     官方端点**单页硬顶 2000 且 `pageNo` 无效**；**只覆盖上交所**（60/68），深市无第二源。
   - **表格范围 = 自选（`visibleStocks() = preset.stocks ∩ watch`），`presets.js` 的"备选池"默认不可见**：
-    每条产业链都有 20–40% 的条目是 `def:false`（全池 1768 条 / 1544 只代码；备选池 931 条 / **868 个唯一代码**）。
+    每条产业链都有 20–40% 的条目是 `def:false`（全池 1750 条 / 1668 只代码；备选池 960 条 / **947 个唯一代码**）。
     2026-09-26 用户拍板"把备选池放出来" ⇒ 三档机制（都可逆，存储仍是 `dsh_watch_<preset>` 经 `LS` 命名空间）：
     ① **首次加载自动放出来**：`render_table.js` / `mobile_app.js` 的 `releaseBackupPoolOnce()`，
        版本键 `dsh_watch_release` 只跑一次（挂 `window load` —— `watch` 声明在 `dashboard_app.js`，本文件顶层拿不到）；
-    ② 自选编辑弹窗 `＋ 全部加入 N 只`（当前链 `watchAddAll`）/ `🌐 全部链`（37 条链 `watchAddAllChains`）；
+    ② 自选编辑弹窗 `＋ 全部加入 N 只`（当前链 `watchAddAll`）/ `🌐 全部链`（35 条链 `watchAddAllChains`）；
     ③ `恢复默认 M 只` 逐链退回（删版本键即可让自动释放再跑一次）。
     ⚠ 改这些壳文件（页面 / `render_table.js` / `mobile_app.js`）后**必须升 `sw.js` 的 `CACHE` 版本**，
     否则老客户端命中旧壳缓存 ⇒ "代码改了但没生效"（v56 → v57；板块告警那轮 → **v58**）。

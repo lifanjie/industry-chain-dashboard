@@ -116,7 +116,7 @@ function build(quotes, meta, opts) {
       icon: a.icon || "🚨", link: a.link || null, jump: a.jump || null, tip: a.tip || null };
   });
 
-  /* 链：把美股锚聚合到 37 条 A 股产业链（默认视图的数据层）。 */
+  /* 链：把美股锚聚合到全部 A 股产业链（默认视图的数据层）。 */
   const members = USCH.membership(meta && meta.usMap, presetsData);
   const gaps = (meta && meta.chainGaps) || USCH.GAPS;
   const chains = presetsData ? USCH.rows(members, presetsData, q, stats, gaps) : [];

@@ -772,3 +772,33 @@ strength=1 **171 条 / 83 个 A 股代码**。
 **实测**：`#tbPanels` 入口 **10** 枚（今日信号 / 预警 / 持仓 / 推送 / 资金纵深 / 链级轮动 / 筹码 / 多日对比 / 事件 / 信号体检）、
 带高 42px 不变；看板 1920 整页 **4618px**、390 **6703px**、横向溢出 0、console error 0；
 `test_dashboard` **587** · `test_picks --fast` **292** · `lint` 6 条 · `constraints` 全绿。
+
+## §七百一十二 产业链分类重规划：37 → 35 条（拆 3 宽链 / 合 5 窄链）（2026-11-09）
+
+**用户点名**：「对产业链的分类做重新规划，给出符合市场和选股习惯的分类」。追问拍板两件：
+① 粒度 = **拆 3 条宽链 + 合并 5 条窄链 → 35 条**；② `consume/家电·其他消费` 里那批并池遗留的杂票**按行业归位、ST 留 `def:false`**（不剔票）。
+
+**改前的病（实测）**：37 链 / 1892 条 / 1668 只 / `def:true` 837。三个真问题：
+- **三层嵌套**：`semi` 57 只 **100%** 同时出现在 `ai`(166) 与 `storage`(89) 里 —— 源头是 `presets.js` 末尾 2026-08-23 的运行时 IIFE「把 semi 的设备/材料/晶圆制造复制进 ai/storage」；同一批票被三条链重复计资金/轮动。
+- **宽链混装**：`consume` 109 = 家电 70 + 食品 26 + 白酒 13；`drug` 104 = 创新药 37 + CXO 22 + 器械 22 + 疫苗 12 + 中药 11；`power` 91 = 电网 38 + 电力运营 29 + 核电 8 + 风电 7 + 信息化 5 + 储能 4。
+- **窄链/杂票**：`vna` 15 / `mlcc` 16 / `ecom` 6 / `shipping` 11 / `gmo` 24；`家电/其他消费` 70 只里混着 ST三木、漳州发展、中百集团、粤桂股份、ST云网 等。
+
+**做了什么**（新工具 `tools/presets_reclass.js`：默认 dry-run；`--apply` 前备份到 `backups/presets_reclass_<ts>.js`、写后重新 parse 自证）：
+- **去嵌套**：删 `ai`/`storage` 里被 IIFE 复制的 114 条（57 只 × 2；这 57 只已在 `semi` 且段更细）**并删掉那个 IIFE**。
+- **合并**：`vna→semi/测试仪器`；`mlcc→chips/被动元件-*`；`gmo→agri`；`ecom→household/跨境电商`；`shipping→transport`。
+- **拆分**：`consume` → `consume`(白酒/食品饮料 39) + **`household`**(家电/轻工/商贸 75)；`drug` → `drug`(创新药/CXO/疫苗 71) + **`meddev`**(器械/中药 33)；`power` → `power`(电力设备 56) + **`powergen`**(电力运营 31)；`defense/商业航天·无人机` 按业务拆到 `space`/`lowalt`；`lithium/固态电池` 4 只→`solid`。
+- **杂票归位**：按 note 里的东财行业（一般零售→商贸零售、家居→家居/纺服/个护、家电零部件→白电/黑电…），无行业的「综合Ⅱ」落商贸零售；**ST 全部 `def:false`**。
+
+**实测数字（判据命令）**：
+- `node tools/presets_reclass.js`：链 **35** · 记录 **1750** · 唯一 **1668**（丢失 0 / 新增 0）· `def:true` **790** · 未映射 **0** · 空段 **0** · 包含率 >80% 的链对 **0**。
+- `node test/test_presets_integrity.js`：**25 项全过**（新增 ⑤b「任意两条链包含率 ≤80%」= 去嵌套的常驻守卫）。
+- `node test/test_us_pool.js`：链行 **35** / 有锚 **33** / 缺口恰为 `diamond`+`fusion`；`test_us_data.js` **37 项**全过。
+- `ind_map` 自检：**125 条全部解析到存在的链+段**（0 bad）。
+- `node src/server/close_chain.js --only=cyq --refetch`：**118s**，`CYQ_CHAINS` 重算为 35 条链（例：storage n=32/32、ai n=93/93、powergen n=31/31）；`node test/test_cyq.js` **256 项**全过。
+- `node test/test_dashboard.js` **587 项**全过；`npm run constraints` 通过（deploy.md 35 套/1750 条/1668 只、`sw.js` CACHE v206→**v207**）。
+
+**顺带修掉的**：
+- `data/us_data.js`：30 条 `p` 改到新链（`MSFT/GOOG/META/AMZN/PLTR/SNOW/... → software`、`TSM→semi`、`KEYS→semi`、`PDD/BABA→household`、`ZIM→transport`、`CTVA→agri`、`VSH/TEL→chips`、`ISRG→meddev`、`CEG/VST→powergen`）+ 5 条 item 级覆盖链；**0 条死链**。
+- 链数不再写死：`cyq_view.js` / `render_table.js` 现算 `Object.keys(...).length`；页面 tooltip 改「各条产业链」；`docs/deploy.md`、`AGENTS.md` 数字同步。
+
+**剩余**：`data/cyq_data.js` 已重算，`sectors_data.js` 的「链→板块」对照未重算（`close_chain --only=sectors` 需上游；不跑只是该面板对新链 `powergen/household/meddev` 少一行，不报错、不影响选股）。迁移工具用完归档到 `archive/dev-scripts/`（下一轮）。

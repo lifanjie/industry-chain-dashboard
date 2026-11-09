@@ -689,7 +689,7 @@ function cyqHtml() {
     h += '<div class="fnote">分布不可信的标的（窗口累计换手不足）：' + esc(m.lowTurnoverCodes.join("、")) + (m.lowTurnover > m.lowTurnoverCodes.length ? " 等 " + m.lowTurnover + " 只" : "") + "</div>";
   }
   /* ② 链级对比 */
-  h += '<div class="aasec">33 条产业链 · 筹码画像（按中位获利比例排序）</div>';
+  h += '<div class="aasec">' + ((typeof CYQ_CHAINS !== "undefined" && CYQ_CHAINS) ? Object.keys(CYQ_CHAINS).length : '各') + ' 条产业链 · 筹码画像（按中位获利比例排序）</div>';
   h += cyqChainTable(cur);
   /* ★ 2026-10-05：**当前链的筹码描述**（判据在 cyq_core.chainNarrative，前端只显示） */
   {

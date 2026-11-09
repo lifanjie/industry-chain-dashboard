@@ -936,7 +936,7 @@ function resetWatch() {
  *   而 presets.js 里每个产业链有 20–40% 的条目是 `def:false`（注释块写着"—— 备选池 ——"）
  *   ⇒ 不把它们加进自选，它们永远不会出现在表格里（数据早就全都有：实测 332/332 的备选池代码
  *   在 daily_bars(_long) / cyq_data / character_data / market_latest 里都有覆盖）。
- * 两个粒度：当前链（watchAddAll）与 33 条链一起（watchAddAllChains）。
+ * 两个粒度：当前链（watchAddAll）与**全部链**一起（watchAddAllChains，条数按 PRESETS 现算）。
  * 两者都走同一份存储约定 `dsh_watch_<preset>`（localStorage + syncPush 同步到服务端），
  * 所以「恢复默认」逐链可退回，不留任何一次性状态。 */
 function watchAddAll() {
@@ -952,7 +952,7 @@ function watchAddAllChains() {
   });
   watch = loadWatch();                 /* 当前链从刚才写入的存储里重新读，避免两套口径 */
   saveWatch(); renderWatchModal(); render(); loadSparks();
-  console.log("[watch] 33 条产业链的备选池已全部加入自选：" +
+  console.log("[watch] " + Object.keys(PRESETS).length + " 条产业链的备选池已全部加入自选：" +
     Object.keys(n).map(k => k + "=" + n[k]).join(" ") + "（共 " +
     Object.keys(PRESETS).reduce((s, k) => s + PRESETS[k].stocks.length, 0) + " 条）");
 }
@@ -1092,7 +1092,7 @@ window.addEventListener("load", function () {
   try {
     if (!releaseBackupPoolOnce()) return;
     watch = loadWatch();                    /* 从刚写入的存储重新读，避免两套口径 */
-    saveWatch();                            /* 顺带把 33 条链一起推到服务端（syncPush 会带上整份 watch） */
+    saveWatch();                            /* 顺带把全部链一起推到服务端（syncPush 会带上整份 watch） */
     renderWatchModal(); render();
   } catch (e) { console.warn("[watch] 备选池自动放出来失败：" + (e && e.message)); }
 });
