@@ -802,3 +802,22 @@ strength=1 **171 条 / 83 个 A 股代码**。
 - 链数不再写死：`cyq_view.js` / `render_table.js` 现算 `Object.keys(...).length`；页面 tooltip 改「各条产业链」；`docs/deploy.md`、`AGENTS.md` 数字同步。
 
 **剩余**：`data/cyq_data.js` 已重算，`sectors_data.js` 的「链→板块」对照未重算（`close_chain --only=sectors` 需上游；不跑只是该面板对新链 `powergen/household/meddev` 少一行，不报错、不影响选股）。迁移工具用完归档到 `archive/dev-scripts/`（下一轮）。
+
+## §七百一十三 用户点名：涨停板里 001390 古麒绒材 / 301718 通则康威 无产业链分类（2026-11-09）
+
+**用户原话**：「涨停板里的古麒绒材和通则康威没有产业链分类」。实测两只的原因**完全不同**：
+
+| 代码 | 名称 | 实测原因 | 处理 |
+|---|---|---|---|
+| `001390` | 古麒绒材 | 东财行业 **纺织制造**，而 2026-11-06 曾把该行业映射从 `ind_map.js` 里**删掉**（当时 601599 浙文影业东财行业仍标“纺织制造”、被自动补链塞进“白酒/消费”）⇒ `chainfill` 报 **unmapped**，不进链 | **恢复映射**：`纺织制造 → household/家居·纺服·个护`（mid）。风险已消：601599 现已在 `game/影视/动漫`，而 `chainfill` 对「已在任何链里的代码」一律跳过 ⇒ 不会再被误归 |
+| `301718` | 通则康威 | `chainfill` 的硬守卫：**新股日线不足 21 根**（2026-10-22 上市）⇒ **rejected**，不写盘 | **不破例**：该守卫保证 bars/cyq/character 这些产物覆盖得到池子（池子跑到数据前面会让 `test_dashboard` 的覆盖判据红）。按交易日历算，上市第 21 个交易日 = **2026-11-18** ⇒ 那天的 `chainfill` 会自动把它收进 `telecom`（东财行业「通信设备」） |
+
+**顺带补上的**：`chainfill --force` 实测今天收盘那次还漏了 7 只（15:09 那次涨停/炸板池快照早于收盘更新）——
+`000893 亚钾国际`(chem) · `300056 中创环保`(utility) · `301079 邵阳液压`(infra) · `301313 凡拓数创`(game) ·
+`603995 甬金股份`(metal) · `920071 金钛股份`(metal) · `688801 燧原科技`(chips)，一并按行业并入（`def:false`）。
+
+**实测（判据命令）**：
+- `node src/server/chain_fill.js --apply --force`：池 **1668 → 1676 只**（1750 → 1758 条），`001390` 落 `household/家居·纺服·个护`；备份 `backups/presets-20261109141103-pre-chainfill.js`。
+- 补产物（新票必须被覆盖，否则覆盖判据红）：`close_chain --only=bars --refetch` **61.3s**（1676 只 + 001390）→ `character` 0.2s → `events` 89.4s → `history` → `cyq --refetch` **121.9s**；`fetch_fin --apply`（1697 条）· `character_fetch --conc 8`（1699 只）· `snapshot.js`（1676 只）· `night_core.js`（126KB）。
+- `node test/test_dashboard.js` **587 项**全过（覆盖判据从 3 红回到绿）；`test_presets_integrity` **25**、`test_lhb` **170**、`test_cyq` **256**、`test_us_pool` **32**、`test_us_data` **37** 全过；`npm run constraints` 通过（deploy 行由 `chain_fill` 自动回写为 35 套/1758 条/1676 只）。
+- `301718` 仍按设计**未入池**（`rejected` 如实点名），预计 **2026-11-18** 自动进 `telecom`。

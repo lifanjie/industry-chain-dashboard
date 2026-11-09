@@ -303,8 +303,8 @@ console.log("\n=== 7. 自动补链（`src/server/chain_fill.js`）：纯函数 +
     const lowN = Object.keys(IM.IND_MAP).filter(k => IM.IND_MAP[k][2] === "low").length;
     chk("⑤c 置信度分档齐全（hi/mid/low 都有，「low」的条数要被点名而不是藏起来）",
       lowN > 0 && lowN < Object.keys(IM.IND_MAP).length, "low " + lowN + " / 全表 " + Object.keys(IM.IND_MAP).length);
-    chk("⑤d 「纺织制造」不再硬归白酒/消费（601599 浙文影业误归的根因）；服装家纺归 household（2026-11-09 家电/轻工/商贸链）",
-      IM.resolve("纺织制造") === null && IM.resolve("服装家纺").chain === "household");
+    chk("⑤d 「纺织制造」归 household/家居·纺服·个护（2026-11-09 恢复：001390 古麒绒材要归类；601599 已在链内故不会被再次误归），服装家纺同链",
+      IM.resolve("纺织制造").chain === "household" && IM.resolve("服装家纺").chain === "household");
   } else {
     chk("⑤b 行业表的目标链/环节都在 presets.js 里（判不了：`data/presets.js` 不在）", true, "判不了，不判");
     chk("⑤c 置信度分档齐全（判不了：`data/presets.js` 不在）", true, "判不了，不判");
