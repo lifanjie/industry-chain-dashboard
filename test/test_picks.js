@@ -1061,12 +1061,11 @@ if (want("10. 登记一致性（漏一处会让守卫静默失效）")) {
   chk("sw.js 缓存版本已提升（壳文件变了必须 bump）", /dsh-shell-v(\d{3,}|1[8-9]|[2-9][0-9])/.test(sw));
   chk("SW 壳缓存没有把 picks_data.js 也放进去（它是每日数据，必须 network-first）",
     !/"\.\/picks_data\.js"/.test((sw.match(/const SHELL = \[([\s\S]*?)\];/) || [])[1] || ""));
-  /* ★ 2026-11-09：选股连榜从弹窗拆成独立页 `/picks` —— 两个入口断言"跳到哪一榜"，不是"用什么语法接"。 */
-  chk("桌面入口已拆成**两个按钮**，各自带 focus 跳独立页 /picks（弹窗已下线）",
-    /id="pkBtnShort"[^>]*href="\/picks\?focus=short"/.test(html) &&
-    /id="pkBtnMid"[^>]*href="\/picks\?focus=mid"/.test(html) &&
-    !/id="pkBtn"/.test(html) && !/id="pkMask"/.test(html),
-    "short=" + /id="pkBtnShort"/.test(html) + " mid=" + /id="pkBtnMid"/.test(html) + " pkMask=" + /id="pkMask"/.test(html));
+  /* ★ 2026-11-09：拆成独立页 /picks；同日用户再点名"工具栏删掉短线/中线/消息面三项" ⇒ 断言两头 */
+  chk("桌面工具栏已无选股入口（短线/中线/消息面三项按用户要求删除），入口只保留在顶部切换器",
+    !/id="pkBtnShort"/.test(html) && !/id="pkBtnMid"/.test(html) && !/id="newsBtn"/.test(html) &&
+    !/id="pkMask"/.test(html) && fs.readFileSync(PUB("site_nav.js"), "utf8").indexOf('href: "/picks"') >= 0,
+    "pkBtnShort=" + /id="pkBtnShort"/.test(html) + " pkMask=" + /id="pkMask"/.test(html));
   chk("独立页 /picks：容器 #picksView + 共用 picks_view.js + 页壳 picks_app.js + workbench.css",
     /id="picksView"/.test(picksPage) && /src="\/picks_view\.js"/.test(picksPage) &&
     /src="\/picks_app\.js"/.test(picksPage) && /href="\/workbench\.css"/.test(picksPage) &&
@@ -3273,21 +3272,21 @@ const getJSON = u => new Promise((res, rej) => {
           /证据门槛/.test(body) && /期限 × 状态 路由表/.test(body) && /为什么是两套板子/.test(body));
         chk("弹窗含四条局限", /前视偏差/.test(body) && /幸存者偏差/.test(body) && /交易成本/.test(body) && /不构成收益预测/.test(body));
         chk("弹窗不出现 undefined/NaN", !/undefined|NaN/.test(body));
-        /* ★ 两个按钮 + 榜切换条：真实点击（不是只看源码） */
-        /* 两种接线都收（P2 #9 后切换条走委托 `data-act`，DOM 里没有内联 `pkSetTrack('x')`）；与离线 §8 同一判据 */
         chk("★ 面板顶部渲染出榜切换条（两榜对照 / 📈短线 / 🎯中线）", /class="pktabs"/.test(body) && /pkSetTrack\('short'\)|data-act="pkSetTrack"[^>]*short/.test(body) && /pkSetTrack\('mid'\)|data-act="pkSetTrack"[^>]*mid/.test(body));
-        await ev("document.getElementById('pkBtnMid').click()");
-        await sleep(400);
+        /* ★ 2026-11-09：工具栏那三个入口已按用户要求删除 ⇒ 这里改走**页面深链**（?focus=mid / short），
+         *   与 `picks_app.js` 消费的入口同一条路径（不再点 DOM 按钮）。 */
+        await send("Page.navigate", { url: "http://127.0.0.1:" + PORT + "/picks?focus=mid" }, sid);
+        await sleep(2500);
         const bodyMid = await ev("(document.getElementById('picksView')||{}).innerHTML||''");
-        chk("★ 点「🎯 中线选股」→ 只渲染中线榜（今日清单/连榜/验证各一份）",
+        chk("★ 深链 ?focus=mid → 只渲染中线榜（今日清单/连榜/验证各一份）",
           /当前只显示/.test(bodyMid) && /🎯 中线/.test(bodyMid) &&
           (bodyMid.match(/今日入选全部/g) || []).length === 1 &&
           (bodyMid.match(/连榜档位 × 前瞻收益/g) || []).length === 1,
           "长度 " + bodyMid.length);
-        await ev("document.getElementById('pkBtnShort').click()");
-        await sleep(400);
+        await send("Page.navigate", { url: "http://127.0.0.1:" + PORT + "/picks?focus=short" }, sid);
+        await sleep(2500);
         const bodyShort = await ev("(document.getElementById('picksView')||{}).innerHTML||''");
-        chk("★ 点「📈 短线选股」→ 换成只渲染短线榜（且两榜对照表仍在）",
+        chk("★ 深链 ?focus=short → 换成只渲染短线榜（且两榜对照表仍在）",
           /当前只显示/.test(bodyShort) && /📈 短线/.test(bodyShort) && /两榜重叠/.test(bodyShort) &&
           (bodyShort.match(/今日入选全部/g) || []).length === 1 && bodyShort.indexOf("🎯 中线</b> · 今日入选") < 0);
         await ev("document.getElementById('picksView').querySelector('.pktabs button').click()");

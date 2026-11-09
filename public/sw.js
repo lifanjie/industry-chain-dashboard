@@ -1,7 +1,8 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v205";   /* ★ 2026-11-09（v205）工作台拆分 + 设计优化：新增 /news（消息面）与 /picks（选股连榜）两个独立页 + workbench.css；看板工具栏分三带、说明区折叠、/us 结论条与质量分级（news.html/news_view.js/news_app.js/picks.html/picks_app.js/workbench.css 在 SHELL；dashboard.html/dashboard.css/dashboard_app.js/us.css/us_app.js/us_chains.js/picks_view.js/news_filter_view.js 也变了）⇒ 升版本。
+const CACHE = "dsh-shell-v206";   /* ★ 2026-11-09（v206）用户点名「工具栏删掉消息面 / 中线选股 / 短线选股三项」：storage_dashboard.html 的 .tbpanels 去掉三个入口（入口只在顶部切换器）⇒ 壳文件变了必须升版本。
+   * ★ 2026-11-09（v205）工作台拆分 + 设计优化：新增 /news（消息面）与 /picks（选股连榜）两个独立页 + workbench.css；看板工具栏分三带、说明区折叠、/us 结论条与质量分级（news.html/news_view.js/news_app.js/picks.html/picks_app.js/workbench.css 在 SHELL；dashboard.html/dashboard.css/dashboard_app.js/us.css/us_app.js/us_chains.js/picks_view.js/news_filter_view.js 也变了）⇒ 升版本。
    * ★ 2026-11-09（v204）隔夜美股名称/分类 v3：行业卡改 4 列、名称/标签两行（价格移入 title/抽屉）；
    * 分类拆 ai_chip/foundry/semi/eda/optical/ai_server/quantum/ai_sw/security ⇒ 升版本。
    * v203：us_core 的组排序口径（linksN/strength1N）落定。

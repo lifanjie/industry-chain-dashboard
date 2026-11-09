@@ -70,9 +70,9 @@ module.exports = function runPagesChecks(ctx) {
     SRV.indexOf('"news.html"') >= 0 && SRV.indexOf('"picks.html"') >= 0 &&
     SRV.indexOf('fp = "/news.html"') >= 0 && SRV.indexOf('fp = "/picks.html"') >= 0 &&
     /isPage = \([^)]*"\/news"[^)]*"\/picks"/.test(SRV));
-  chk("★ SW 壳：两页 + workbench.css + 三个脚本进 SHELL，且 CACHE 已升到 v205",
+  chk("★ SW 壳：两页 + workbench.css + 三个脚本进 SHELL，且 CACHE 已升到 ≥v205（版本只许升）",
     ["./news.html", "./picks.html", "./workbench.css", "./news_view.js", "./news_app.js", "./picks_app.js"].every(f => SW.indexOf('"' + f + '"') >= 0) &&
-    /const CACHE = "dsh-shell-v205"/.test(SW));
+    parseInt((SW.match(/dsh-shell-v(\d+)/) || [0, 0])[1], 10) >= 205);
   chk("★ 打包：FRONTEND 含两页/样式/脚本，页面前端一致性扫描覆盖新页",
     ["public/news.html", "public/picks.html", "public/css/workbench.css", "public/js/news_view.js", "public/js/news_app.js", "public/js/picks_app.js"]
       .every(f => PACK.indexOf('"' + f + '"') >= 0) &&
@@ -83,16 +83,17 @@ module.exports = function runPagesChecks(ctx) {
     NAV.indexOf("ITEMS.length") >= 0);
 
   /* ---------- ⑤ 看板的设计改动（信息架构） ---------- */
-  chk("★ 看板工具栏分三带（.tb-main / .tb-side / .tbpanels），13 枚面板入口一行可滚",
+  chk("★ 看板工具栏分三带（.tb-main / .tb-side / .tbpanels），10 枚面板入口一行可滚",
     /class="toolbar"/.test(DASH) && DASH.indexOf('class="tb-main"') >= 0 && DASH.indexOf('class="tb-side"') >= 0 &&
-    DASH.indexOf('id="tbPanels"') >= 0 && (DASH.match(/class="tpanel"/g) || []).length === 3);
+    DASH.indexOf('id="tbPanels"') >= 0 &&
+    (DASH.match(/id="(sigBtn|aAlertBtn|posBtn|pushBtn|secBtn|chainBtn|cyqBtn|cmpBtn|evBtn|btBtn)"/g) || []).length === 10);
   chk("★ 说明区折叠成 <details id=\"helpNote\">（11 段原文一字不删，只默认收起）",
     /<details class="note" id="helpNote">/.test(DASH) && DASH.indexOf("口径与操作说明") >= 0 &&
     /11 段/.test(DASH) && /class="note-body"/.test(DASH));
-  chk("★ 两个弹窗已下线：#newsMask / #pkMask 不在桌面页；入口改为跳独立页",
+  chk("★ 两个弹窗已下线，且消息面/短线/中线**不再占工具栏**（2026-11-09 用户点名删；入口只在顶部切换器）",
     DASH.indexOf('id="newsMask"') < 0 && DASH.indexOf('id="pkMask"') < 0 &&
-    /id="newsBtn"[^>]*href="\/news"/.test(DASH) &&
-    /id="pkBtnShort"[^>]*href="\/picks\?focus=short"/.test(DASH) && /id="pkBtnMid"[^>]*href="\/picks\?focus=mid"/.test(DASH));
+    DASH.indexOf('id="newsBtn"') < 0 && DASH.indexOf('id="pkBtnShort"') < 0 && DASH.indexOf('id="pkBtnMid"') < 0 &&
+    NAV.indexOf('href: "/news"') >= 0 && NAV.indexOf('href: "/picks"') >= 0);
   chk("★ 桌面页不再加载消息面两个视图脚本（弹窗已下线，省掉两块解析）",
     DASH.indexOf('src="news_feed_view.js"') < 0 && DASH.indexOf('src="news_filter_view.js"') < 0);
 
