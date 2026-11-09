@@ -31,16 +31,25 @@
  * ==========================================================================*/
 const US_GROUPS = [
   { g: "idx", icon: "📊", l: "指数" },
-  { g: "aihw", icon: "🖥️", l: "AI硬件" },
-  { g: "aisw", icon: "🧠", l: "AI软件/网安" },
-  { g: "mem", icon: "💾", l: "存储" },
-  { g: "ic", icon: "🔩", l: "芯片设计" },
-  { g: "sem", icon: "🔧", l: "设备/材料" },
-  { g: "cons", icon: "🍎", l: "消费电子" },
-  { g: "bot", icon: "🦾", l: "机器人" },
+  /* ★ 2026-11-09（用户点名：分类要精准且有代表性；AI软件与网络安全分开）：
+   *   旧 `aihw`（35 只混装芯片/设备/EDA/光/服务器/电源/量子）拆成 7 个精准子类；
+   *   旧 `aisw` 拆成 `ai_sw`（22 只）与 `security`（11 只）。每组都写清边界，且每组 ≥2 只。 */
+  { g: "ai_chip", icon: "🧩", l: "AI算力芯片" },
+  { g: "foundry", icon: "🏭", l: "晶圆代工/IDM" },
+  { g: "semi", icon: "🔧", l: "半导体设备/材料" },
+  { g: "eda", icon: "📐", l: "EDA/IP" },
+  { g: "optical", icon: "🔗", l: "光互联/交换" },
+  { g: "ai_server", icon: "🖥️", l: "AI服务器/电源/IDC" },
+  { g: "quantum", icon: "⚛️", l: "量子计算" },
+  { g: "ai_sw", icon: "🧠", l: "AI软件/云/数据" },
+  { g: "security", icon: "🛡️", l: "网络安全" },
+  { g: "mem", icon: "💾", l: "存储芯片" },
+  { g: "ic", icon: "🔩", l: "芯片设计（模拟/射频/MCU）" },
+  { g: "cons", icon: "🍎", l: "消费电子（终端/外设）" },
+  { g: "bot", icon: "🦾", l: "机器人/工业自动化" },
   { g: "solar", icon: "☀️", l: "光伏" },
-  { g: "bat", icon: "🔋", l: "电池/锂电" },
-  { g: "drug", icon: "💊", l: "医药" },
+  { g: "bat", icon: "🔋", l: "电池/锂电/储能" },
+  { g: "drug", icon: "💊", l: "医药（创新药/生科）" },
   /* ★ 2026-11-09（用户点名「以评估 A 股为目的重新设计分类」）：补齐 10 个**周期/消费/金融/运输**组。
    *   /us 默认视图是「A股产业链评估表」（链级聚合，见 src/server/us_chains.js），这些组只用于
    *   「美股行业」第二视图 —— 两轴并存：链视图回答"隔夜哪条 A 股链有外盘信号"，行业组回答"美股哪块在动"。 */
@@ -78,33 +87,42 @@ const US_CHAIN_GAPS = {
  *   两个都没有 ⇒ `test_us_data.js` 判负 —— 防"加了一只票却没人知道它该影响谁"。 */
 const US_DEFAULT = [
   {c:"usDJI", l:"道指", g:"idx"}, {c:"usIXIC", l:"纳指", g:"idx"}, {c:"usINX", l:"标普500", g:"idx"}, {c:"usNDX", l:"纳指100", g:"idx"},
-  /* ── AI 硬件 ── */
-  {c:"usNVDA", l:"英伟达", g:"aihw", tag:"GPU", also:["bot"]}, {c:"usAMD", l:"AMD", g:"aihw", tag:"GPU"}, {c:"usAVGO", l:"博通", g:"aihw", tag:"交换/CPO"},
-  {c:"usARM", l:"ARM", g:"aihw", tag:"IP授权"}, {c:"usINTC", l:"英特尔", g:"aihw", tag:"CPU/代工"}, {c:"usTSM", l:"台积电", g:"aihw", tag:"代工"},
-  {c:"usASML", l:"阿斯麦", g:"aihw", tag:"光刻机"}, {c:"usAMAT", l:"应用材料", g:"aihw", tag:"薄膜/沉积"}, {c:"usLRCX", l:"泛林", g:"aihw", tag:"刻蚀/沉积"},
-  {c:"usKLAC", l:"KLA", g:"aihw", tag:"量检测"}, {c:"usTER", l:"泰瑞达", g:"aihw", tag:"测试机"}, {c:"usCDNS", l:"铿腾电子", g:"aihw", tag:"EDA"},
-  {c:"usSNPS", l:"新思科技", g:"aihw", tag:"EDA"}, {c:"usALAB", l:"Astera Labs", g:"aihw", tag:"PCIe/互联"}, {c:"usCRDO", l:"Credo", g:"aihw", tag:"高速铜连接"},
-  {c:"usMRVL", l:"迈威尔", g:"aihw", tag:"光DSP/CPO"}, {c:"usCOHR", l:"相干", g:"aihw", tag:"光器件/CPO"}, {c:"usLITE", l:"Lumentum", g:"aihw", tag:"光器件"},
-  {c:"usFN", l:"Fabrinet", g:"aihw", tag:"光引擎代工"}, {c:"usGLW", l:"康宁", g:"aihw", tag:"光纤/光通信"}, {c:"usANET", l:"Arista", g:"aihw", tag:"AI交换"},
-  {c:"usSMCI", l:"超微", g:"aihw", tag:"AI服务器"}, {c:"usDELL", l:"戴尔", g:"aihw", tag:"AI服务器"}, {c:"usFLEX", l:"伟创力", g:"aihw", tag:"AI服务器代工"},
-  {c:"usCLS", l:"天弘科技", g:"aihw", tag:"AI服务器/交换"}, {c:"usJBL", l:"捷普", g:"aihw", tag:"AI服务器代工"}, {c:"usVRT", l:"Vertiv", g:"aihw", tag:"液冷/电源"},
-  {c:"usETN", l:"伊顿", g:"aihw", tag:"电气/电源", also:["energy"]}, {c:"usPWR", l:"广达服务", g:"aihw", tag:"电网施工", also:["energy"]}, {c:"usGEV", l:"GE Vernova", g:"aihw", tag:"电力设备", also:["energy"]},
-  {c:"usCRWV", l:"CoreWeave", g:"aihw", tag:"AI云/算力租赁"}, {c:"usNBIS", l:"Nebius", g:"aihw", tag:"AI云"}, {c:"usAPLD", l:"Applied Digital", g:"aihw", tag:"AIDC"},
-  {c:"usIONQ", l:"IonQ", g:"aihw", tag:"量子计算"}, {c:"usMPWR", l:"美国芯源", g:"aihw", tag:"电源芯片"},
-  /* ── AI 软件（含网络安全，用户点名） ── */
-  {c:"usMSFT", l:"微软", g:"aisw", tag:"云/AI生态"}, {c:"usGOOG", l:"谷歌", g:"aisw", tag:"云/AI"}, {c:"usMETA", l:"Meta", g:"aisw", tag:"大模型/应用"},
-  {c:"usAMZN", l:"亚马逊", g:"aisw", tag:"云/AI", also:["media"]}, {c:"usORCL", l:"甲骨文", g:"aisw", tag:"AI云"}, {c:"usPLTR", l:"Palantir", g:"aisw", tag:"AI软件"},
-  {c:"usSNOW", l:"Snowflake", g:"aisw", tag:"数据云"}, {c:"usDDOG", l:"Datadog", g:"aisw", tag:"云监控"}, {c:"usMDB", l:"MongoDB", g:"aisw", tag:"数据库"},
-  {c:"usNOW", l:"ServiceNow", g:"aisw", tag:"企业SaaS"}, {c:"usCRM", l:"Salesforce", g:"aisw", tag:"企业SaaS"}, {c:"usADBE", l:"Adobe", g:"aisw", tag:"创意/生成式"},
-  {c:"usINTU", l:"财捷", g:"aisw", tag:"企业SaaS"}, {c:"usWDAY", l:"Workday", g:"aisw", tag:"企业SaaS"}, {c:"usTEAM", l:"Atlassian", g:"aisw", tag:"研发协作"},
-  {c:"usHUBS", l:"HubSpot", g:"aisw", tag:"营销SaaS"}, {c:"usNET", l:"Cloudflare", g:"aisw", tag:"边缘/安全"}, {c:"usAI", l:"C3.ai", g:"aisw", tag:"企业AI"},
-  {c:"usPATH", l:"UiPath", g:"aisw", tag:"流程自动化"}, {c:"usAPP", l:"AppLovin", g:"aisw", tag:"AI广告"}, {c:"usCFLT", l:"Confluent", g:"aisw", tag:"数据流"},
-  /* 网络安全（★ 用户点名：必须包含在 AI 软件里） */
-  {c:"usPANW", l:"Palo Alto", g:"aisw", tag:"网安龙头"}, {c:"usCRWD", l:"CrowdStrike", g:"aisw", tag:"网安/EDR"}, {c:"usFTNT", l:"飞塔", g:"aisw", tag:"网安/防火墙"},
-  {c:"usZS", l:"Zscaler", g:"aisw", tag:"零信任"}, {c:"usS", l:"SentinelOne", g:"aisw", tag:"网安/EDR"}, {c:"usOKTA", l:"Okta", g:"aisw", tag:"身份认证"},
-  {c:"usCYBR", l:"CyberArk", g:"aisw", tag:"特权访问"}, {c:"usCHKP", l:"Check Point", g:"aisw", tag:"网安/防火墙"}, {c:"usTENB", l:"Tenable", g:"aisw", tag:"暴露面管理"},
-  {c:"usQLYS", l:"Qualys", g:"aisw", tag:"漏洞扫描"}, {c:"usROP", l:"儒博实业", g:"aisw", tag:"垂直软件"},
-  {c:"usIBM", l:"IBM", g:"aisw", tag:"企业软件/云"},
+  /* ── AI算力芯片 ── */
+  {c:"usNVDA", l:"英伟达", g:"ai_chip", tag:"GPU", also:["bot"]}, {c:"usAMD", l:"超威半导体（AMD）", g:"ai_chip", tag:"GPU"}, {c:"usAVGO", l:"博通", g:"ai_chip", tag:"交换/CPO"},
+  {c:"usMPWR", l:"美国芯源", g:"ai_chip", tag:"电源芯片"},
+  /* ── 晶圆代工/IDM ── */
+  {c:"usTSM", l:"台积电", g:"foundry", tag:"代工"}, {c:"usINTC", l:"英特尔", g:"foundry", tag:"CPU/代工"},
+  /* ── 半导体设备/材料 ── */
+  {c:"usASML", l:"阿斯麦", g:"semi", tag:"光刻机"}, {c:"usAMAT", l:"应用材料", g:"semi", tag:"薄膜/沉积"}, {c:"usLRCX", l:"泛林", g:"semi", tag:"刻蚀/沉积"},
+  {c:"usKLAC", l:"KLA（科磊）", g:"semi", tag:"量检测"}, {c:"usTER", l:"泰瑞达", g:"semi", tag:"测试机"}, {c:"usKEYS", l:"是德科技", g:"semi", tag:"VNA/射频测试"},
+  /* ── EDA/IP ── */
+  {c:"usCDNS", l:"铿腾电子", g:"eda", tag:"EDA"}, {c:"usSNPS", l:"新思科技", g:"eda", tag:"EDA"}, {c:"usARM", l:"Arm Holdings", g:"eda", tag:"IP授权"},
+  /* ── 光互联/交换 ── */
+  {c:"usALAB", l:"Astera Labs", g:"optical", tag:"PCIe/互联"}, {c:"usCRDO", l:"Credo", g:"optical", tag:"高速铜连接"},
+  {c:"usMRVL", l:"迈威尔", g:"optical", tag:"光DSP/CPO"}, {c:"usCOHR", l:"相干", g:"optical", tag:"光器件/CPO"}, {c:"usLITE", l:"Lumentum", g:"optical", tag:"光器件"},
+  {c:"usFN", l:"Fabrinet", g:"optical", tag:"光引擎代工"}, {c:"usGLW", l:"康宁", g:"optical", tag:"光纤/光通信"}, {c:"usANET", l:"Arista Networks", g:"optical", tag:"AI交换"},
+  /* ── AI服务器/电源/IDC ── */
+  {c:"usSMCI", l:"超微", g:"ai_server", tag:"AI服务器"}, {c:"usDELL", l:"戴尔科技", g:"ai_server", tag:"AI服务器"}, {c:"usFLEX", l:"伟创力", g:"ai_server", tag:"AI服务器代工"},
+  {c:"usCLS", l:"天弘科技", g:"ai_server", tag:"AI服务器/交换"}, {c:"usJBL", l:"捷普", g:"ai_server", tag:"AI服务器代工"}, {c:"usVRT", l:"Vertiv", g:"ai_server", tag:"液冷/电源"},
+  {c:"usETN", l:"伊顿", g:"ai_server", tag:"电气/电源", also:["energy"]}, {c:"usPWR", l:"广达服务", g:"ai_server", tag:"电网施工", also:["energy"]}, {c:"usGEV", l:"GE Vernova", g:"ai_server", tag:"电力设备", also:["energy"]},
+  {c:"usCRWV", l:"CoreWeave", g:"ai_server", tag:"AI云/算力租赁"}, {c:"usNBIS", l:"Nebius", g:"ai_server", tag:"AI云"}, {c:"usAPLD", l:"Applied Digital", g:"ai_server", tag:"AIDC"},
+  /* ── 量子计算（IONQ 原为 aihw；RGTI/QBTS 为 2026-11-09 新增情绪锚） ── */
+  {c:"usIONQ", l:"IonQ", g:"quantum", tag:"离子阱"}, {c:"usRGTI", l:"Rigetti Computing", g:"quantum", tag:"超导量子"},
+  {c:"usQBTS", l:"D-Wave Quantum", g:"quantum", tag:"退火量子"},
+  /* ── AI软件/云/数据（网络安全已拆出，见下） ── */
+  {c:"usMSFT", l:"微软", g:"ai_sw", tag:"云/AI生态"}, {c:"usGOOG", l:"谷歌", g:"ai_sw", tag:"云/AI"}, {c:"usMETA", l:"Meta Platforms", g:"ai_sw", tag:"大模型/应用"},
+  {c:"usAMZN", l:"亚马逊", g:"ai_sw", tag:"云/AI", also:["media"]}, {c:"usORCL", l:"甲骨文", g:"ai_sw", tag:"AI云"}, {c:"usPLTR", l:"Palantir Technologies", g:"ai_sw", tag:"AI软件"},
+  {c:"usSNOW", l:"Snowflake", g:"ai_sw", tag:"数据云"}, {c:"usDDOG", l:"Datadog", g:"ai_sw", tag:"云监控"}, {c:"usMDB", l:"MongoDB", g:"ai_sw", tag:"数据库"},
+  {c:"usNOW", l:"ServiceNow", g:"ai_sw", tag:"企业SaaS"}, {c:"usCRM", l:"Salesforce", g:"ai_sw", tag:"企业SaaS"}, {c:"usADBE", l:"Adobe", g:"ai_sw", tag:"创意/生成式"},
+  {c:"usINTU", l:"财捷", g:"ai_sw", tag:"企业SaaS"}, {c:"usWDAY", l:"Workday", g:"ai_sw", tag:"企业SaaS"}, {c:"usTEAM", l:"Atlassian", g:"ai_sw", tag:"研发协作"},
+  {c:"usHUBS", l:"HubSpot", g:"ai_sw", tag:"营销SaaS"}, {c:"usAI", l:"C3.ai", g:"ai_sw", tag:"企业AI"},
+  {c:"usPATH", l:"UiPath", g:"ai_sw", tag:"流程自动化"}, {c:"usAPP", l:"AppLovin", g:"ai_sw", tag:"AI广告"}, {c:"usCFLT", l:"Confluent", g:"ai_sw", tag:"数据流"},
+  {c:"usROP", l:"儒博实业", g:"ai_sw", tag:"垂直软件"}, {c:"usIBM", l:"IBM", g:"ai_sw", tag:"企业软件/云"},
+  /* ── 网络安全（★ 2026-11-09 用户点名：从 AI软件拆出） ── */
+  {c:"usPANW", l:"Palo Alto Networks", g:"security", tag:"网安龙头"}, {c:"usCRWD", l:"CrowdStrike Holdings", g:"security", tag:"网安/EDR"}, {c:"usFTNT", l:"飞塔", g:"security", tag:"网安/防火墙"},
+  {c:"usZS", l:"Zscaler", g:"security", tag:"零信任"}, {c:"usS", l:"SentinelOne", g:"security", tag:"网安/EDR"}, {c:"usOKTA", l:"Okta", g:"security", tag:"身份认证"},
+  {c:"usCYBR", l:"CyberArk Software", g:"security", tag:"特权访问"}, {c:"usCHKP", l:"Check Point Software", g:"security", tag:"网安/防火墙"}, {c:"usTENB", l:"Tenable Holdings", g:"security", tag:"暴露面管理"},
+  {c:"usQLYS", l:"Qualys", g:"security", tag:"漏洞扫描"}, {c:"usNET", l:"Cloudflare", g:"security", tag:"边缘/安全"},
   /* ── 存储 ── */
   {c:"usMU", l:"美光", g:"mem", tag:"存储芯片"}, {c:"usWDC", l:"西部数据", g:"mem", tag:"存储"}, {c:"usSTX", l:"希捷", g:"mem", tag:"存储"},
   {c:"usSNDK", l:"闪迪", g:"mem", tag:"存储"}, {c:"usNTAP", l:"NetApp", g:"mem", tag:"企业存储"}, {c:"usSIMO", l:"慧荣", g:"mem", tag:"存储主控"},
@@ -114,10 +132,9 @@ const US_DEFAULT = [
   {c:"usNXPI", l:"恩智浦", g:"ic", tag:"车规MCU"}, {c:"usON", l:"安森美", g:"ic", tag:"功率/CIS"},
   {c:"usQCOM", l:"高通", g:"ic", tag:"手机SoC/射频"}, {c:"usMCHP", l:"微芯科技", g:"ic", tag:"MCU"}, {c:"usSWKS", l:"思佳讯", g:"ic", tag:"射频前端"},
   {c:"usQRVO", l:"Qorvo", g:"ic", tag:"射频前端"}, {c:"usWOLF", l:"Wolfspeed", g:"ic", tag:"碳化硅"},
-  /* ── 设备/材料（存储链之外的独立观察位：是德科技 → VNA 链） ── */
-  {c:"usKEYS", l:"是德科技", g:"sem", tag:"VNA/射频测试"},
-  /* ── 消费电子 ── */
+  /* ── 消费电子（终端/外设）：原来只有 AAPL 一只，2026-11-09 补 GRMN/LOGI 让这一组有代表性 ── */
   {c:"usAAPL", l:"苹果", g:"cons", tag:"果链/AI终端"},
+  {c:"usGRMN", l:"Garmin", g:"cons", tag:"可穿戴/导航"}, {c:"usLOGI", l:"罗技", g:"cons", tag:"外设/键鼠"},
   /* ── 机器人 ── */
   {c:"usTSLA", l:"特斯拉", g:"bot", tag:"人形机器人", also:["auto","bat"]},
   {c:"usISRG", l:"直觉外科", g:"bot", tag:"手术机器人"}, {c:"usSYM", l:"Symbotic", g:"bot", tag:"仓储机器人"}, {c:"usROK", l:"洛克威尔", g:"bot", tag:"工业自动化"},
@@ -230,7 +247,9 @@ const US_SELF_ANCHOR = {
   usARKG: "基因革新主题的情绪锚（主动 ETF）——基因编辑/精准医疗的风险偏好代理，没有单一 A 股对标",
   usIHI: "美国医疗器械 ETF——医疗器械是 A 股医药里独立的一档，但成分与 A 股器械公司基本不重叠",
   usPPH: "美国大药企 ETF——大药企（BD 买方）整体的估值/情绪锚，不是任何一家 A 股公司的对手方",
-  usIONQ: "量子计算（美国唯一上市的纯量子标的）——A 股'量子科技'概念与它只是**题材同源**，没有产业链对应",
+  usIONQ: "离子阱量子计算——A 股'量子科技'概念与它只是**题材同源**，没有产业链对应",
+  usRGTI: "超导量子计算（Rigetti）——美股纯量子标的之一；A 股没有可一一对应的产业链，只作前沿科技情绪锚",
+  usQBTS: "量子退火（D-Wave）——美股纯量子标的之一；与 A 股量子概念只是题材同源，不编个股映射",
   usWOLF: "碳化硅（美国本土 IDM）——A 股碳化硅/功率是竞争关系而非供应链关系，映射会造假",
   usAPLD: "AIDC/算力租赁（美国）——A 股 IDC 与它是**同赛道不同市场**，留作趋势锚",
   /* ★ 2026-11-06 新增（光伏/电池两块）：板块 ETF 只作**情绪锚** —— "板块 beta"没有单一 A 股对标，
@@ -298,22 +317,22 @@ const US_MAP = {
   usWDAY: { p: "ai", items: [["600588", "企业软件", 2], ["603039", "协同/OA", 2]] },
   usTEAM: { p: "ai", items: [["603039", "协同/OA（研发协作同环节）", 2], ["300624", "AI 软件", 2]] },
   usHUBS: { p: "ai", items: [["300058", "AI 营销", 1], ["301171", "AI 营销出海", 1]] },
-  usNET:  { p: "ai", items: [["300017", "CDN/边缘计算（同环节）", 1], ["601360", "安全+CDN", 1]] },
+  usNET:  { p: "security", items: [["300017", "CDN/边缘计算（同环节）", 1, "ai"], ["601360", "安全+CDN", 1], ["300454", "网络安全（同环节）", 2], ["688561", "网络安全（同环节）", 2]] },
   usAI:   { p: "ai", items: [["002230", "AI大模型/企业AI", 1], ["300229", "AI大数据", 2]] },
   usPATH: { p: "ai", items: [["300229", "AI 流程自动化（RPA 同环节）", 2], ["002230", "AI应用", 2]] },
   usAPP:  { p: "ai", items: [["300058", "AI 营销龙头", 1], ["301171", "AI 营销出海", 1]] },
   usCFLT: { p: "ai", items: [["300188", "大数据平台", 2], ["300766", "数据智能", 2]] },
   /* 网络安全：A 股对标（三六零/启明星辰等；池内实际有的是 601360 与 300188 系） */
-  usPANW: { p: "security", items: [["601360", "网络安全龙头（A股对标）", 1], ["300188", "安全/AI 取证", 1]] },
-  usCRWD: { p: "security", items: [["601360", "安全（EDR 同环节）", 1], ["300188", "安全大数据", 2]] },
-  usFTNT: { p: "ai", items: [["601360", "安全/防火墙", 1], ["300017", "云安全/边缘", 2]] },
-  usZS:   { p: "ai", items: [["601360", "零信任/云安全", 1], ["300017", "边缘安全", 2]] },
-  usS:    { p: "ai", items: [["601360", "EDR/终端安全", 1], ["300188", "安全大数据", 2]] },
-  usOKTA: { p: "ai", items: [["601360", "身份认证/零信任", 2], ["300188", "安全平台", 2]] },
-  usCYBR: { p: "ai", items: [["601360", "特权访问/堡垒机", 2], ["300188", "安全平台", 2]] },
-  usCHKP: { p: "ai", items: [["601360", "防火墙（同环节）", 2], ["300017", "边界安全", 2]] },
-  usTENB: { p: "ai", items: [["300188", "暴露面/漏洞管理", 1], ["601360", "安全运营", 2]] },
-  usQLYS: { p: "ai", items: [["300188", "漏洞扫描/合规", 2], ["601360", "安全运营", 2]] },
+  usPANW: { p: "security", items: [["601360", "网络安全龙头（A股对标）", 1], ["300188", "安全/AI 取证", 1], ["300454", "网络安全（同环节）", 2], ["688561", "网络安全（同环节）", 2]] },
+  usCRWD: { p: "security", items: [["601360", "安全（EDR 同环节）", 1], ["300188", "安全大数据", 2], ["300454", "网络安全（同环节）", 2], ["688561", "网络安全（同环节）", 2]] },
+  usFTNT: { p: "security", items: [["601360", "安全/防火墙", 1], ["300017", "云安全/边缘", 2, "ai"], ["300454", "网络安全（同环节）", 2], ["688561", "网络安全（同环节）", 2]] },
+  usZS:   { p: "security", items: [["601360", "零信任/云安全", 1], ["300017", "边缘安全", 2, "ai"], ["300454", "网络安全（同环节）", 2], ["688561", "网络安全（同环节）", 2]] },
+  usS:    { p: "security", items: [["601360", "EDR/终端安全", 1], ["300188", "安全大数据", 2], ["300454", "网络安全（同环节）", 2], ["688561", "网络安全（同环节）", 2]] },
+  usOKTA: { p: "security", items: [["601360", "身份认证/零信任", 2], ["300188", "安全平台", 2], ["300454", "网络安全（同环节）", 2], ["688561", "网络安全（同环节）", 2]] },
+  usCYBR: { p: "security", items: [["601360", "特权访问/堡垒机", 2], ["300188", "安全平台", 2], ["300454", "网络安全（同环节）", 2], ["688561", "网络安全（同环节）", 2]] },
+  usCHKP: { p: "security", items: [["601360", "防火墙（同环节）", 2], ["300017", "边界安全", 2, "ai"], ["300454", "网络安全（同环节）", 2], ["688561", "网络安全（同环节）", 2]] },
+  usTENB: { p: "security", items: [["300188", "暴露面/漏洞管理", 1], ["601360", "安全运营", 2], ["300454", "网络安全（同环节）", 2], ["688561", "网络安全（同环节）", 2]] },
+  usQLYS: { p: "security", items: [["300188", "漏洞扫描/合规", 2], ["601360", "安全运营", 2], ["300454", "网络安全（同环节）", 2], ["688561", "网络安全（同环节）", 2]] },
   usROP:  { p: "ai", items: [["600570", "垂直行业软件（医疗/金融 IT）", 2], ["300033", "金融信息软件", 2]] },
   /* ===== 存储 ===== */
   usMU:   { p: "storage", items: [["301308", "存储模组", 1], ["001309", "存储模组", 1], ["300475", "存储分销", 1], ["000021", "存储封测", 2], ["603986", "利基存储", 2], ["002409", "前驱体材料", 2]] },
@@ -335,6 +354,8 @@ const US_MAP = {
   usQRVO: { p: "chips", items: [["300782", "射频前端（同环节）", 1], ["300136", "射频器件", 2]] },
   /* ===== 消费电子 ===== */
   usAAPL: { p: "consumer", items: [["002475", "果链整机组装", 1], ["002241", "果链代工", 1], ["300433", "玻璃/结构件", 1], ["002600", "精密功能件", 2], ["002938", "PCB(苹果链)", 2], ["002384", "软板/果链", 2]] },
+  usGRMN: { p: "consumer", items: [["002241", "可穿戴/声学（同环节）", 2], ["300433", "玻璃/结构件（同环节）", 2]] },
+  usLOGI: { p: "consumer", items: [["002241", "外设/声学（同环节）", 2], ["002475", "精密制造（同环节）", 2]] },
   /* ===== 机器人 ===== */
   usTSLA: { p: "robot", items: [["002050", "执行器总成", 1], ["601689", "执行器总成", 1], ["603728", "空心杯电机", 2], ["003021", "灵巧手", 2], ["002472", "减速器", 2], ["002896", "减速器", 2], ["002920", "智驾域控(英伟达链)", 1, "auto"], ["300496", "智能汽车OS", 2, "auto"], ["603596", "线控制动", 2, "auto"], ["002906", "座舱/HUD", 2, "auto"]] },
   usSYM:  { p: "robot", items: [["002747", "工业机器人", 1], ["300607", "工业机器人", 1]] },

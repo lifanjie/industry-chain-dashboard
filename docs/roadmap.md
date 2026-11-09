@@ -1475,3 +1475,25 @@ top50 命中 **24/50**；mcap 135/147（4 指数 + 8 ETF 无市值）；suspect 
 （只给名称/链/深链），避免新增上游依赖；③ 新映射全部 strength=2，**不改选股/排序/预警**；
 若要升 strength=1 需按“预注册 + 留出”另立一轮；④ 新增 45 只只做了报价/top50 覆盖抽检，
 未补 `cross_us` 历史日线（strength=2 不进因子，暂不需要；将来若升 strength=1 要先跑 `us_daily_backfill`）。
+
+## §七百一十 隔夜美股名称/分类 v3（2026-11-09）
+
+**用户点名**：①美股名称内容展示不全 ②分类按精准且有代表性的名称分 ③AI软件和网络安全分开。
+
+**实测（改前）**：行业卡 **5 列**，名称列 `clientWidth=61px`，1920 宽下 **186/196 行截断**；`US_GROUPS` 20 组
+（`aihw` 35 混装、`aisw` 33 含网安 10、`sem` 1、`cons` 1）；`US_DEFAULT` 192 行；`US_MAP` 177/460；
+strength=1 **171 条 / 83 个 A 股代码**。
+**做了什么**：
+- **名称**：行业卡 5 列→**4 列**（名称/涨跌/市值/占比），价格移入 `title`/抽屉；名称/标签两行、
+  CSS `white-space:normal`（不再 ellipsis）；10+ 个 ticker 全称化（AMD→超威半导体、Meta Platforms、Arm Holdings…）。
+- **分类**：`aihw` 拆成 `ai_chip` 4 / `foundry` 2 / `semi` 6 / `eda` 3 / `optical` 8 / `ai_server` 12 / `quantum` 3；
+  `aisw` 拆成 `ai_sw` 22 / `security` 11；`cons` 补 GRMN/LOGI 到 3；`US_GROUPS` **26 个正文组**，每组 ≥2。
+- **网安**：11 只拆出；11 个节点 `p:"security"`，补 `300454/688561` strength=2；`300017` 加 `[4]="ai"` 保 strength=1。
+- **数据**：`US_DEFAULT` **196 行 / 196 唯一**；`US_MAP` **179 只 / 486 条**；s1 **171/83** 不变；
+  链覆盖 35/37；top50 37/50（覆盖市值 87.3%）；有市值 184/196；`nameMissing=0`。
+
+**判据**：`test_us_pool` **32 项** · `test_us_data` **37** · `test_lhb` **170** · `test_dashboard` **565** ·
+`npm run check` **exit 0** · `pack_deploy --check` ✓ · 页面 probe：1920/390 **名称截断 0**、console 0、横向溢出 0 ·
+`/api/us` rows **196** / groups **26** / security **11** / ai_sw **22** / cons **3** / quantum **3** · CACHE **v204**。
+
+**剩余**：diamond/fusion 无纯美股对标；`quantum` 三只仅情绪锚（无 A 股链）；新映射全 strength=2，不改因子/排序。

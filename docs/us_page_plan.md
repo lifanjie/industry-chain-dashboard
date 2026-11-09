@@ -108,7 +108,7 @@
 > top50 命中 **24/50**、mcap 135/147、`/us` 抽屉**没有 A 股名称**、排序只有 4 项且市值只显示“占比”。
 
 - **主视图改为 A 股产业链评估表**：37 条链 ×（隔夜均值 / 涨跌家数 / 美股锚 / A 股覆盖 / 领涨领跌），点行展开美股成员与
-  该链 A 股名称/代码/理由/强度；`US_GROUPS` 的 20 个美股行业分组保留为第二视图（AI 硬件/软件拆分与医药四层不变）。
+  该链 A 股名称/代码/理由/强度；`US_GROUPS` 的美股行业分组保留为第二视图（v3 起 **26 组**：AI硬件拆芯片/代工/设备/EDA/光互联/服务器/量子，AI软件与网络安全分开；医药四层不变）。
 - **链归属显式化**：`US_MAP.p` = 主链；条目可选第 4 位 `[code, why, strength, preset]` 表示该代码所属链（修复
   AMD→storage、GLW→telecom、TSLA→auto、ISRG→drug 等 16 条错链跳转）。
 - **新增 45 只美股锚 + 映射全部 strength=2**（不改 `usONR` 因子；strength=1 的 171 条/83 个 A 股代码由
@@ -124,3 +124,23 @@
 - **判据**：`node test/test_us_pool.js`（31 项，含 4 条负向）· `test_us_data` 37 项 · `test_lhb` 170 项 ·
   `test_dashboard` 565 项 · `npm run check` · `node test/page_probe.js --page=us` / `--mobile` ·
   `node tools/us_pool_audit.js --live --write` → `docs/us_pool_audit.md`。
+
+## 9. v3（2026-11-09）：名称完整展示 + 精准分类 + AI软件/网安拆分
+
+> 用户点名：①美股名称内容展示不全 ②分类要精准且有代表性 ③AI软件和网络安全分开。
+
+- **名称截断根因（实测）**：行业卡 5 列（名称/涨跌/价格/市值/占比）时名称列只有 **61px**，1920 宽下 **186/196**
+  行 `scrollWidth > clientWidth`。修法：行业卡改 **4 列**（名称/涨跌/市值/占比），价格移入 `title` 与抽屉；
+  名称/标签两行、CSS `white-space:normal`（不再 ellipsis）。修后 1920 与 390 宽 **0 条截断**。
+- **全称化**：`AMD→超威半导体（AMD）`、`Meta→Meta Platforms`、`ARM→Arm Holdings`、`KLA（科磊）`、
+  `Arista Networks`、`Palo Alto Networks`、`Check Point Software`、`CrowdStrike Holdings`、`CyberArk Software`、
+  `Tenable Holdings`、`Palantir Technologies`、`戴尔科技` 等。
+- **分类精准化**：旧 `aihw`（35 只混装）拆成 `ai_chip` 4 / `foundry` 2 / `semi` 6 / `eda` 3 / `optical` 8 /
+  `ai_server` 12 / `quantum` 3；`aisw` 拆成 `ai_sw` 22 / `security` 11；`cons` 补 GRMN/LOGI 到 3 只。
+  `US_GROUPS` 26 个正文组，每组 ≥2 只；`US_DEFAULT` 196 行 / 196 唯一；`US_MAP` 179 只 / 486 条；
+  strength=1 仍 **171 条 / 83 个 A 股代码**（新增全 strength=2；`300017` 只加 `[4]="ai"` 不改强度）。
+- **网安**：11 只从 AI软件拆出；11 个节点 `p:"security"`，补 `300454/688561` 两条 strength=2 映射；
+  `security` 链 A 股覆盖 2→4。
+- **判据**：`test_us_pool` **32 项**（新增 ⑥e 名称列静态守卫）· `test_us_data` 37 项 · `test_lhb` 170 项 ·
+  `test_dashboard` 565 项 · `npm run check` · `/api/us` rows 196 / groups 26 / security 11 / ai_sw 22 / cons 3 / quantum 3 ·
+  页面 probe 名称截断 0（1920/390）。

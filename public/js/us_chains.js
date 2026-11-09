@@ -167,14 +167,17 @@
       " · 上涨 " + (g.up || 0) + " / 下跌 " + (g.dn || 0) + (g.missing ? " · 缺 " + g.missing : "") +
       " · 组市值 " + US_CORE.fmtCap(g.mcapSum) +
       (filtered ? " · <b>列表已筛选</b>（组均值/家数为全组）" : "") + (filtered && shownN ? " · 当前显示 " + shownN + " 只" : "") + "</div>" +
-      "<div class='gcols'><span data-sort='name' role='button' tabindex='0'>名称 ▾</span><span data-sort='pct-' role='button' tabindex='0'>涨跌幅 ▾</span><span>价格</span><span data-sort='mcap-' role='button' tabindex='0'>市值 ▾</span><span title='组内市值占比（按全组算，不随筛选变化）'>占比</span></div>" +
+      /* ★ 2026-11-09：价格列移入 title/抽屉 —— 5 列时名称只剩 61px（实测 186/196 截断）；
+       *   4 列（名称/涨跌/市值/占比）才能把名称完整显示。 */
+      "<div class='gcols'><span data-sort='name' role='button' tabindex='0'>名称 ▾</span><span data-sort='pct-' role='button' tabindex='0'>涨跌幅 ▾</span><span data-sort='mcap-' role='button' tabindex='0'>市值 ▾</span><span title='组内市值占比（按全组算，不随筛选变化）'>占比</span></div>" +
       "<div class='glist'>" + body + "</div></article>";
   }
   function rowHtml(x, groupCap, ctx) {
     var w = (x.mcap != null && x.mcap > 0 && groupCap > 0) ? (x.mcap / groupCap * 100).toFixed(1) + "%" : "—";
-    return "<div class='row' data-code='" + ctx.esc(x.c) + "' role='button' tabindex='0'><span class='n' title='" + ctx.esc(x.l + " " + x.c) + "'>" + ctx.esc(x.l) + (x.tag ? "<span class='tg'>" + ctx.esc(x.tag) + "</span>" : "") + "</span>" +
+    /* 名称/标签两行；价格放进 title（完整名称优先，价格在抽屉里也有）。 */
+    return "<div class='row' data-code='" + ctx.esc(x.c) + "' role='button' tabindex='0' title='" + ctx.esc(x.l + " " + x.c + " · 价格 " + ctx.price(x.price) + (x.tag ? " · " + x.tag : "")) + "'>" +
+      "<span class='n'><span class='rnm'>" + ctx.esc(x.l) + "</span>" + (x.tag ? "<span class='tg'>" + ctx.esc(x.tag) + "</span>" : "") + "</span>" +
       "<span class='num " + US_CORE.cls(x.pct) + "' title='涨跌幅（美股 T-1 收盘）'>" + US_CORE.fmtPct(x.pct) + "</span>" +
-      "<span class='num px' title='最新价'>" + ctx.price(x.price) + "</span>" +
       "<span class='num cap' title='市值（腾讯 f45，单位亿美元；无市值显示 —）'>" + US_CORE.fmtCap(x.mcap) + "</span>" +
       "<span class='num sub' title='组内市值占比（按全组算）'>" + w + "</span></div>";
   }

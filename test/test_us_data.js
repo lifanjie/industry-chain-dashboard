@@ -7,7 +7,7 @@
  *   都贴着**长度棘轮**（各只剩 ≤5 行余量）—— 往那儿塞必然要抬棘轮，那就等于把"热点文件只许拆分"这条规矩关掉。
  *
  * 它守什么（**2026-10-08 用户点名的五项**里与本套件相关的四项）：
- *   ① 美股分类：AI 拆成 `aihw`（硬件）/ `aisw`（软件，**含网络安全**——用户点名）；医药四层子分组；
+ *   ① 美股分类：AI/半导体拆成精准子类（ai_chip/foundry/semi/eda/optical/ai_server/quantum/ai_sw/security）；医药四层子分组；
  *      观察表里每只非指数标的必须在 `US_MAP` 或 `US_SELF_ANCHOR` 里**二选一**（不许两处都没有）；
  *   ② 供应链分层：每条链的**每个 segOrder 段**都要在 `SEG_TIER` 里有条目（null = 有意不分层，与"漏登记"分得开）；
  *   ③ 量比与「个人习惯」复合排序：列的接线、唯一实现、复合键真的按名次合成；
@@ -55,13 +55,14 @@ console.log("① 美股分类：AI 硬件/软件拆分 + 医药四层");
   chk("① `US_GROUPS` 组名唯一、无空标签，观察表每只的 `g` 都在组表里",
     dupG.length === 0 && U.G.every(x => x.g && x.icon && x.l) && U.D.every(x => gs.has(x.g)),
     U.G.length + " 组 / " + U.D.length + " 只（" + U.G.map(x => x.g).join(",") + "）");
-  const aihw = U.D.filter(x => x.g === "aihw"), aisw = U.D.filter(x => x.g === "aisw");
-  chk("①b AI 已**拆成两档**（不是只改标签）：硬件 ≥15 只、软件 ≥15 只，且没有任何一只还挂在旧 `ai` 组",
-    aihw.length >= 15 && aisw.length >= 15 && !U.D.some(x => x.g === "ai") && !gs.has("ai"),
-    "硬件 " + aihw.length + " / 软件 " + aisw.length + " / 旧 ai 组=" + (gs.has("ai") ? "**还在**" : "已去掉"));
-  const SEC = ["usPANW", "usCRWD", "usFTNT", "usZS", "usS", "usOKTA", "usCYBR", "usCHKP", "usTENB", "usQLYS"];
-  const secBad = SEC.filter(c => !aisw.some(x => x.c === c) || !U.M[c]);
-  chk("①c **网络安全 10 只**（用户点名）全在 AI软件 档、且都有 A 股联动映射",
+  const byG = g => U.D.filter(x => x.g === g);
+  const G = { chip: byG("ai_chip"), foundry: byG("foundry"), semi: byG("semi"), eda: byG("eda"), opt: byG("optical"), srv: byG("ai_server"), q: byG("quantum"), sw: byG("ai_sw"), sec: byG("security") };
+  chk("①b AI/半导体已拆成**精准子类**（芯片/代工/设备/EDA/光互联/服务器/量子/软件/网安），每组 ≥2，旧 `aihw`/`ai` 已去掉",
+    Object.keys(G).every(k => G[k].length >= 2) && !gs.has("ai") && !gs.has("aihw") && G.sw.length >= 15 && G.sec.length >= 10,
+    Object.keys(G).map(k => k + ":" + G[k].length).join(" · ") + " / 旧 aihw=" + (gs.has("aihw") ? "**还在**" : "已去掉"));
+  const SEC = ["usPANW", "usCRWD", "usFTNT", "usZS", "usS", "usOKTA", "usCYBR", "usCHKP", "usTENB", "usQLYS", "usNET"];
+  const secBad = SEC.filter(c => !G.sec.some(x => x.c === c) || !U.M[c]);
+  chk("①c **网络安全 11 只**（含 Cloudflare）已从 AI软件拆出、全在 `security` 组且有 A 股联动映射",
     secBad.length === 0, SEC.length + " 只：" + (secBad.join(",") || "全在 + 全有映射 ✓"));
   const sub = (U.SUB && U.SUB.sub || []).filter(x => x.group === "drug")[0];
   const subs = ((sub && sub.items) || []).map(x => x.s);

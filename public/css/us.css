@@ -78,13 +78,16 @@ main{max-width:1280px;margin:0 auto;padding:12px 16px 28px}
 .ghead .meta{font-size:11px;color:var(--sub)}
 .glist{display:flex;flex-direction:column;gap:2px}
 /* 列头：这四列（名称/涨跌幅/价格/权重）此前**没有任何标签**，第四列只是个裸百分数 —— 读不出来是权重。 */
-.gcols{display:grid;grid-template-columns:minmax(0,1fr) 72px 72px 84px 60px;gap:6px;padding:0 3px 2px;font-size:10.5px;color:var(--sub);border-bottom:1px solid var(--line-soft);margin-bottom:2px}
+/* ★ 2026-11-09：5 列（名称/涨跌/价格/市值/占比）时名称只剩 61px（实测 186/196 截断）⇒ 4 列。
+ *   价格移入行 title 与抽屉；名称/标签改两行，名称不再 ellipsis。 */
+.gcols{display:grid;grid-template-columns:minmax(0,1fr) 72px 84px 60px;gap:6px;padding:0 3px 2px;font-size:10.5px;color:var(--sub);border-bottom:1px solid var(--line-soft);margin-bottom:2px}
 .gcols span:not(:first-child){text-align:right}
 .gcols span[data-sort]{cursor:pointer}
-.row{display:grid;grid-template-columns:minmax(0,1fr) 72px 72px 84px 60px;gap:6px;align-items:center;padding:4px 3px;border-radius:5px;cursor:pointer;font-size:12.5px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 72px 84px 60px;gap:6px;align-items:center;padding:5px 3px;border-radius:5px;cursor:pointer;font-size:12.5px}
 .row:hover{background:var(--hover)}
-.row .n{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.row .n .tg{font-size:10px;color:var(--sub);border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-left:4px}
+.row .n{min-width:0;white-space:normal;overflow:visible;text-overflow:clip;line-height:1.25;word-break:break-word}
+.row .n .rnm{display:block}
+.row .n .tg{display:block;font-size:10px;color:var(--sub);border:0;padding:0;margin:1px 0 0}
 .row .num{text-align:right;font-variant-numeric:tabular-nums}
 .row .px{color:var(--sub)}
 .gsub{margin-top:7px;border-top:1px dashed var(--line);padding-top:6px}
@@ -93,10 +96,10 @@ main{max-width:1280px;margin:0 auto;padding:12px 16px 28px}
 .ctable-wrap{overflow-x:auto}
 .crow{display:grid;grid-template-columns:minmax(0,1.5fr) 76px 64px 56px 86px minmax(0,1fr);gap:6px;align-items:center;padding:7px 4px;border-bottom:1px solid var(--line-soft);cursor:pointer;font-size:13px}
 .crow:hover{background:var(--hover)}
-.crow .cn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crow .cn{min-width:0;white-space:normal;overflow:visible;text-overflow:clip;line-height:1.25}
 .crow .cn b{font-weight:600}
 .crow .num{text-align:right;font-variant-numeric:tabular-nums}
-.crow .movers{font-size:11.5px;color:var(--sub);text-align:right;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crow .movers{font-size:11.5px;color:var(--sub);text-align:right;min-width:0;white-space:normal;overflow:visible;text-overflow:clip;line-height:1.25}
 .chead{font-size:10.5px;color:var(--sub);cursor:default;border-bottom:1px solid var(--line);background:var(--panel)}
 .chead:hover{background:var(--panel)}
 .chead [data-sort]{cursor:pointer}
@@ -107,12 +110,12 @@ main{max-width:1280px;margin:0 auto;padding:12px 16px 28px}
 .csec h5{font-size:11.5px;color:var(--sub);margin:0 0 5px;font-weight:500}
 .citem{display:grid;grid-template-columns:minmax(0,1fr) 70px 70px 50px;gap:6px;align-items:center;padding:3px 2px;border-radius:4px;font-size:12px;cursor:pointer}
 .citem:hover{background:var(--hover)}
-.citem .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.citem .n{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.25}
 .citem .num{text-align:right;font-variant-numeric:tabular-nums}
 .clink{display:grid;grid-template-columns:64px minmax(0,1fr) minmax(0,1.2fr) 26px;gap:6px;align-items:center;padding:4px 6px;border:1px solid var(--line);border-radius:6px;margin-bottom:4px;background:var(--panel);font-size:12px}
 .clink:hover{border-color:var(--sub)}
 .clink .code{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;color:var(--warn)}
-.clink .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.clink .n{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.25}
 .clink .why{color:var(--sub);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .clink .st{font-size:10px;border:1px solid var(--line);border-radius:4px;padding:0 4px;color:var(--sub);text-align:center}
 .cgap{color:var(--sub);font-size:11.5px;padding:4px 2px}
@@ -137,10 +140,9 @@ main{max-width:1280px;margin:0 auto;padding:12px 16px 28px}
   .uh{padding:8px 10px}.uh-r{width:100%}#usQ{flex:1;width:auto;max-width:none}
   main{padding:8px 10px 20px}.indices{grid-template-columns:repeat(2,minmax(0,1fr))}
   .groups{columns:1}.row{grid-template-columns:minmax(0,1fr) 62px 76px 54px}
-  .row .px{display:none}.uh-l h1{font-size:16px}.idx .px{font-size:17px}
-  /* 手机窄屏把「价格」列藏了，列头也跟着少一格（不能整块隐藏 —— 不然"占比"又成了没有标签的裸百分数）。 */
+  .uh-l h1{font-size:16px}.idx .px{font-size:17px}
+  /* 4 列：名称/涨跌幅/市值/占比（价格在 title 与抽屉；不再有“隐藏第 3 列”的规则）。 */
   .gcols{grid-template-columns:minmax(0,1fr) 62px 76px 54px}
-  .gcols span:nth-child(3){display:none}
   /* 链视图：手机只留 链/均值/美股锚/A股覆盖 四列（涨跌家数与领涨领跌在详情里看）。 */
   .crow{grid-template-columns:minmax(0,1.3fr) 64px 54px 60px}
   .crow > .num:nth-child(3),.crow > .movers{display:none}

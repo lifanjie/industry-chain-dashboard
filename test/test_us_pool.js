@@ -9,7 +9,7 @@
  *   ④ 因子不漂：strength=1 的 171 条 / 83 个 A 股代码**逐条冻结**（新增映射一律 strength=2）；
  *   ⑤ 代表性：35/37 条 A 股链有美股锚；缺口恰为 diamond/fusion（有原因）；
  *   ⑥ 口径：市值加权只吃 mcap>0、suspect 排除、unique 按代码去重；排序/格式化唯一实现；
- *   ⑦ 接线：us_core/us_chains 在页面、SW、STATIC_ALLOW、pack 四处登记；CACHE v203。
+ *   ⑦ 接线：us_core/us_chains 在页面、SW、STATIC_ALLOW、pack 四处登记；CACHE v204。
  *
  * 判据：`node test/test_us_pool.js`（< 1s，零联网、零生成数据依赖）。
  * ==========================================================================*/
@@ -133,8 +133,8 @@ console.log("\n④ 纯函数：均值口径 / 去重 / 名称 / 链聚合");
     payload.ok && payload.counts.rows === U.D.length && payload.counts.unique === U.D.length &&
     payload.quality.n === U.D.length && payload.quality.nameMissing === 0 && payload.quality.fallbackLinks === 0,
     JSON.stringify({ rows: payload.counts.rows, uniq: payload.counts.unique, nameMissing: payload.quality.nameMissing, fallback: payload.quality.fallbackLinks }));
-  chk("④e `also` 是多组归属而不是重复行：usNVDA 同时出现在 aihw 与 bot，唯一数不变",
-    payload.groups.filter(g => (g.items || []).some(x => x.c === "usNVDA")).map(g => g.g).sort().join(",") === "aihw,bot" &&
+  chk("④e `also` 是多组归属而不是重复行：usNVDA 同时出现在 ai_chip 与 bot，唯一数不变",
+    payload.groups.filter(g => (g.items || []).some(x => x.c === "usNVDA")).map(g => g.g).sort().join(",") === "ai_chip,bot" &&
     payload.counts.unique === payload.counts.rows, "groups=" + payload.groups.filter(g => (g.items || []).some(x => x.c === "usNVDA")).map(g => g.g).join("/"));
   const lk = payload.links.usNVDA.items[0];
   chk("④f A 股名称真的解析出来（601138 → 工业富联），且带 strength/preset/chains",
@@ -187,10 +187,15 @@ console.log("\n⑥ 接线：页面 / SW / STATIC_ALLOW / pack");
     /US_CORE\.fillSort/.test(app) && app.indexOf("function sortItems") < 0, "delegate ok");
   chk("⑥c us_chains 有两个视图的导出，且 A 股名称/强度都从 API 字段读（不写死代码→名称）",
     /renderChains/.test(chains) && /renderGroups/.test(chains) && /it\.name/.test(chains) && /it\.strength/.test(chains), "ok");
-  chk("⑥d SW：CACHE v203 + SHELL 含两个新脚本；server/pack 四处登记",
-    /dsh-shell-v203/.test(sw) && /\.\/us_core\.js/.test(sw) && /\.\/us_chains\.js/.test(sw) &&
+  chk("⑥d SW：CACHE v204 + SHELL 含两个新脚本；server/pack 四处登记",
+    /dsh-shell-v204/.test(sw) && /\.\/us_core\.js/.test(sw) && /\.\/us_chains\.js/.test(sw) &&
     server.indexOf('"us_core.js"') >= 0 && server.indexOf('"us_chains.js"') >= 0 &&
     pack.indexOf('"public/js/us_core.js"') >= 0 && pack.indexOf('"public/js/us_chains.js"') >= 0, "ok");
+  const css = fs.readFileSync(PUB("css/us.css"), "utf8");
+  chk("⑥e 行业卡名称不再截断：4 列（无价格列）+ 名称/标签两行 + CSS 允许换行（价格只在 title/抽屉）",
+    /class='rnm'/.test(chains) && /class='tg'/.test(chains) && chains.indexOf("class='num px'") < 0 &&
+    /\.row \.n\{[^}]*white-space:normal/.test(css) && /\.row \.n \.rnm\{display:block\}/.test(css) &&
+    /\.row\{[^}]*72px 84px 60px/.test(css) && chains.indexOf(">价格<") < 0, "4列/两行/无价格列");
 })();
 
 /* ---------- ⑦ 负向：判据不许空转 ---------- */
@@ -204,7 +209,7 @@ console.log("\n⑦ 负向用例（把靶子改坏 ⇒ 同一条判据必须报�
   const s1 = { usX: { p: "ai", items: [["601138", "x", 1], ["300308", "y", 1]] } };
   let n = 0; Object.keys(s1).forEach(k => (s1[k].items || []).forEach(it => { if (it[2] === 1) n++; }));
   chk("⑦c 新加一条 strength=1 ⇒ 冻结计数会变（171 这个靶子不是装饰）", n === 2 && n !== 171, "n=" + n);
-  const dup = [{ c: "usX", g: "aihw" }, { c: "usX", g: "bot" }];
+  const dup = [{ c: "usX", g: "ai_chip" }, { c: "usX", g: "bot" }];
   const uniq = new Set(dup.map(x => x.c));
   chk("⑦d 行级重复会撑大行数但撑不大唯一数（唯一性判据认得出）", dup.length === 2 && uniq.size === 1, "rows=2/unqi=1");
 })();

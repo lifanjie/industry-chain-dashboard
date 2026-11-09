@@ -1,8 +1,9 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v203";   /* ★ 2026-11-09（v203）隔夜美股 v2 最终：us_core 的组排序口径（linksN/strength1N）落定 ⇒ 升版本。
-   * v202：us_core/us_chains/us_app/us.css 的排序、链视图、名称与市值列落地。
+const CACHE = "dsh-shell-v204";   /* ★ 2026-11-09（v204）隔夜美股名称/分类 v3：行业卡改 4 列、名称/标签两行（价格移入 title/抽屉）；
+   * 分类拆 ai_chip/foundry/semi/eda/optical/ai_server/quantum/ai_sw/security ⇒ 升版本。
+   * v203：us_core 的组排序口径（linksN/strength1N）落定。
    * v201：新增 us_core.js（排序/格式化）与 us_chains.js（A股链评估表 + 行业卡），us_app.js 瘦身。
    * v200：龙虎榜/涨停板「切换模块」下拉被页头遮挡：`.top` z-index 30→20（低于 siteNav 的 30；抽屉 51/遮罩 50 仍在上）⇒ 升版本。
   *   ★ 2026-11-08（v199）手机端表头被粘性页头遮挡：窄屏页头改 static（表头 sticky 恢复可见）⇒ 升版本。

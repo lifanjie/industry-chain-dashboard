@@ -1,7 +1,7 @@
 {
   "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
-  "updatedAt": "2026-11-08T19:09:54",
-  "reason": "隔夜美股 v2：登记 test_us_pool（31 项）与既有 test_lhb_prob_v2（37 项）运行期项数",
+  "updatedAt": "2026-11-09T06:37:45",
+  "reason": "隔夜美股名称/分类 v3：test_us_pool 31→32（新增 ⑥e 名称列静态守卫）",
   "counts": {
     "test/test_dashboard.js": 565,
     "test/test_coverage_ratio.js": 4,
@@ -55,7 +55,7 @@
     "test/test_lhb_prob_v2.js": 37,
     "test/test_youzi_update.js": 8,
     "test/test_us_data.js": 37,
-    "test/test_us_pool.js": 31,
+    "test/test_us_pool.js": 32,
     "test/test_picks_split.js": 88,
     "test/test_picks_bfguard.js": 3,
     "test/test_picks_frozen.js": 10,
