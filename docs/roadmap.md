@@ -892,5 +892,9 @@ strength=1 **171 条 / 83 个 A 股代码**。
 - 本地服务 pid 19812 **WS 84MB**（旧 220MB）；启动链日志 `[12/14]` / `[14/14]`（`CHAIN_SKIP` 生效）；
   `dsh-picks` 任务 next **15:20**、`dsh-loop` next **17:30**、Startup 登录项已安装。
 
+- **`scripts/deploy.js --dry` EXIT=0**：数据新鲜度四值同日（日线 2026-11-09 / picks 头部 2026-11-09 /
+  连榜 20261109 / 快照 2026-11-09）；只打印 pack 参数与远端脚本，不 scp/ssh。
+- **`dsh-loop` 01:59 手动跑 EXIT=0**（`deferred`，只有 `agent.dossier` pending；15:40 那轮的 exit 1 已消）。
+
 **遗留**：生产 picks 自更新在 8GB 上不可行（升配/缩池/本地每日发布三选一，不要直接 enable timer）；
 全量 `test_picks.js`（≈24 分钟）未跑（选股逻辑未改，只改执行位置与任务）；`run_*` 的零点日志文件名待复核。
