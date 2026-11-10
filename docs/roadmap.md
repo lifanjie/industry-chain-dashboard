@@ -975,3 +975,32 @@ strength=1 **171 条 / 83 个 A 股代码**。
 - 判据：`node --max-old-space-size=8192 test/test_picks.js`（15:50 后数据稳定再跑一次全量）·
   `curl -s -o /dev/null -w '%{http_code}' https://lifanjie.cn/` ·
   `systemctl show dashboard.service -p NRestarts --value` · `journalctl -u dashboard | grep '\[14/14\]'`。
+
+## §七百一十八 11-10 数据补发 + 四条「数据态前提」修正（2026-11-10 晚间）
+
+**背景**：15:20 `dsh-picks` 首跑因 `run_picks.cmd` 的 if-block 括号 255（见 §717）；15:47 手动重跑产出 11-10，
+但快照定时器 15:05 已停、chainfill 15:09 把池从 **1677 加到 1727** ⇒ 数据发布前置（`npm run check`）连续暴露四条
+**「前提随数据态变化」**的假红。逐条修（都不是放宽功能判据）：
+
+1. `test_cyq.js` 两条体积上限：池 1600 定 450/540KB，1727 后实测 **450.7 / 544.7KB** ⇒ 按同一「线性随池」
+   ×1727/1600 重定 **486 / 583KB**（用户批准；实测仍远低于新上限）。
+2. `test_loop_ledger_facts.js` N100：真数据分支的 `runDay` 用 `toISOString`（UTC）⇒ 01:59 CST 那轮被算成前一天、
+   把今天当成「漏跑」；改用 `day_key.ymdCompact`（与产品同一实现）。
+3. `test_badge_clock.js` N312/N358：面板 32 vs 看板重算 37 —— 根因是 **picks_data 用的是 15:09 的 1677 快照**、
+   leftside 又在 17:00 被单独重跑（1727）⇒ 两产物不同源。重跑 `--only=picks,leftside --refetch`
+   （**1250.7s + 32.4s**）后同源，N312/N358 全过。
+4. `test_flow_health.js` N365：反空转判据从「包内休市 >0」改成「与存档有重叠日」——包只带最近 20 个交易日，
+   存档里 3 天休市快照已滑出窗口，「包 20 天 / 休市 0 / 不一致 0」仍被判红（前提不成立）。
+
+**数据自愈（全走既有生成器）**：15:09 的 1677 快照 → 16:14 补 `fetchAll/saveResult`（**1727/1727，13s**）→
+`close_chain --only=events`（**1725/1727，90.4s**，缺的 2 只长期停牌/退市）→ `--only=picks,leftside --refetch` 同源重跑。
+
+**发布（实测）**：`node scripts/deploy.js --data-only` 于 **18:41** 成功：随包 **2326 个 / 113.4MB**、backup
+`/opt/dashboard-backup-*`、`pack_deploy --check` ✓、302、`NRestarts=0`、`sw.js=dsh-shell-v207`。
+生产 `picks_data` 头部 **2026-11-10**、`picks_log` 20261110、`leftside asOf 2026-11-10`；生产自己的快照补到
+**1727/1727**；`alerts_server --once` 把 11-10 的 **3 条**侧别信号补推成功（`webhook: ok`），
+`/api/health` 转为 **level=ok（8 项全 ok）**。
+
+**判据**：`node scripts/deploy.js --data-only` · `node test/test_cyq.js`（256）· `node test/test_flow_health.js`（14）·
+`node test/test_badge_clock.js`（111）· `node test/test_loop_ledger_facts.js`（76）· `node test/test_dashboard.js`（600）·
+`node scripts/lint.js` · `node scripts/assert_counts.js`（81 套件无下降）· 生产 `/api/health`。
