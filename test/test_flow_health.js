@@ -75,9 +75,13 @@ else {
   const idxA = (require(path.join(ROOT, "src", "core", "history_index.js")).loadIndex(path.join(ROOT, "data")) || []);
   const byDate = {}; idxA.forEach(d => { byDate[d.date] = d.nonTrade === true; });
   const bad = pack.filter(d => (d.nonTrade === true) !== !!byDate[d.date] && byDate[d.date] !== undefined);
-  chk("★ N365：包与**存档**逐日对拍 `nonTrade` 一致（同一份事实、两条路各拿一份，今天实测对齐）",
-    pack.length > 0 && idxA.length > 0 && bad.length === 0 && pack.filter(d => d.nonTrade === true).length > 0,
-    "包 " + pack.length + " 天（其中休市 " + pack.filter(d => d.nonTrade === true).length + " 天）· 存档 " + idxA.length + " 天 · 不一致 " + bad.length);
+  /* ★ 2026-11-10：反空转判据从「包内休市 >0」改成「与存档**有重叠日**」——包只带最近 20 个交易日，
+   *   存档里那 3 天休市快照（0925/0929/1011）早已滑出窗口 ⇒ 「包 20 天 / 休市 0 / 不一致 0」被判红（前提不成立）。
+   *   收紧方向不变：重叠日 >0，且重叠日上的 nonTrade 逐日一致（若窗口里真有存档休市日，`bad` 会保证包里也标它）。*/
+  const overlap = pack.filter(d => byDate[d.date] !== undefined).length;
+  chk("★ N365：包与**存档**逐日对拍 `nonTrade` 一致（同一份事实、两条路各拿一份；重叠日必须非空）",
+    pack.length > 0 && idxA.length > 0 && overlap > 0 && bad.length === 0,
+    "包 " + pack.length + " 天（重叠 " + overlap + " · 休市 " + pack.filter(d => d.nonTrade === true).length + " 天）· 存档 " + idxA.length + " 天（休市 " + idxA.filter(d => d.nonTrade === true).length + "）· 不一致 " + bad.length);
 }
 console.log("\n4. ★ N362：它要真的进得了 `/api/health`");
 const out = { level: "ok", headline: "数据健康：正常（快照 941 只 · 覆盖 100%）", items: [{ level: "ok", text: "日线缓存" }], flowState: ST({ nulls: 300 }) };
