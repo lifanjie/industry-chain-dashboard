@@ -211,6 +211,45 @@
   .sigtag.up{background:#3d1418; color:#ffa198; border:1px solid #f8514955;}
   .sigtag.down{background:#0f2417; color:#7ee787; border:1px solid #3fb95055;}
   .sigtag.flat{background:#241f12; color:#e3b341; border:1px solid var(--warn);}
+  /* ---- 今日信号面板（2026-11-11 IA/UI 重构；只加类，不动主表样式） ---- */
+  .sigsum{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:0 0 10px; padding:8px 10px; border:1px solid var(--line); border-radius:10px; background:var(--panel2);}
+  .sigkpi{cursor:pointer; border:1px solid var(--line); background:var(--panel); color:var(--soft); border-radius:10px; padding:4px 10px; font-size:calc(12px * var(--fs)); line-height:1.5;}
+  .sigkpi:hover{border-color:var(--accent);}
+  .sigkpi b{color:var(--txt); font-size:calc(15px * var(--fs)); margin-left:4px;}
+  .sigkpi.opp b{color:var(--up);}
+  .sigkpi.risk b{color:var(--warn);}
+  .sigkpi.watch b{color:var(--sub);}
+  .sigkpi.all b{color:var(--accent);}
+  .sigscope{color:var(--sub); font-size:calc(11.5px * var(--fs));}
+  .sigbadge{color:var(--sub); font-size:calc(11.5px * var(--fs)); border:1px solid var(--line); border-radius:10px; padding:3px 9px; background:var(--panel);}
+  .sigbadge.warn{color:var(--warn); border-color:var(--warn); background:var(--warnbg); cursor:pointer;}
+  .sigtabs{display:flex; gap:6px; flex-wrap:wrap; margin:0 0 8px;}
+  .sigtab{cursor:pointer; border:1px solid var(--line); background:var(--panel2); color:var(--soft); border-radius:10px; padding:4px 10px; font-size:calc(12px * var(--fs));}
+  .sigtab:hover{border-color:var(--accent);}
+  .sigtab.active{background:#1f6feb33; border-color:var(--accent); color:var(--accent); font-weight:600;}
+  .sigtab b{color:inherit; margin-left:3px;}
+  .sigfilters{display:flex; gap:8px; flex-wrap:wrap; align-items:center; position:sticky; top:0; z-index:3; background:var(--panel); padding:6px 0; border-bottom:1px solid var(--line); margin-bottom:6px;}
+  .sigq{min-width:160px; padding:4px 8px; background:var(--bg); color:var(--txt); border:1px solid var(--line); border-radius:8px; font-size:calc(12.5px * var(--fs));}
+  .sigsel{padding:4px 8px; background:var(--bg); color:var(--txt); border:1px solid var(--line); border-radius:8px; font-size:calc(12.5px * var(--fs));}
+  .sigbtn{cursor:pointer; padding:4px 10px; border:1px solid var(--line); background:var(--panel2); color:var(--soft); border-radius:8px; font-size:calc(12px * var(--fs));}
+  .sigbtn:hover{border-color:var(--accent); color:var(--accent);}
+  .sigcount{color:var(--sub); font-size:calc(11.5px * var(--fs)); margin:2px 0 4px;}
+  .sigtable{width:100%;}
+  .sigtable th{position:sticky; top:38px; background:var(--panel); z-index:2;}
+  .siglink{background:none; border:0; padding:0; color:var(--accent); cursor:pointer; font:inherit; text-align:left;}
+  .siglink:hover{text-decoration:underline;}
+  .siglink.code{color:var(--sub); font-family:ui-monospace,Consolas,monospace;}
+  .sigtype{display:inline-block; white-space:nowrap; font-size:calc(10.5px * var(--fs)); padding:1px 6px; margin:1px 3px 1px 0; border-radius:8px; border:1px solid var(--line); background:var(--panel2); color:var(--soft);}
+  .sigtype.up{background:#3d1418; color:#ffa198; border-color:#f8514955;}
+  .sigtype.down{background:#0f2417; color:#7ee787; border-color:#3fb95055;}
+  .sigtype.flat{background:#241f12; color:#e3b341; border-color:var(--warn);}
+  .sigmemo{max-width:420px; white-space:normal;}
+  .sigempty{padding:14px 10px; color:var(--sub); font-size:calc(12.5px * var(--fs)); line-height:1.8;}
+  .sigmore{margin:8px 0;}
+  .sighelp{margin-top:12px; font-size:calc(12px * var(--fs));}
+  .sighelp summary{cursor:pointer; color:var(--accent);}
+  .sighelp table{margin-top:6px;}
+  .sighelp .aahint{display:block; margin:6px 0 0;}
   .aahint{color:var(--sub); font-size:calc(11px * var(--fs)); margin-left:6px;}
   .srvdot{font-size:calc(11px * var(--fs)); color:var(--warn); margin-left:4px;}
   /* 持仓决策视图：每只持仓一块 */

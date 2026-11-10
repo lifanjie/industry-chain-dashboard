@@ -304,20 +304,24 @@
     const cfg = mergeCfg(CFG, ctx.cfg);
     const d = (ctx.map || {})[code] || {};
     const out = [];
-    const push = (key, msg, note) => out.push({ key: key, label: TYPES[key].label, level: TYPES[key].level, msg: msg, tip: TYPES[key].tip, note: note || "" });
+    /* ★ 2026-11-11：`withMetrics` 只为**浏览器面板的排序/摘要**附加结构化读数
+     *   （连续天数/放量倍数/区间位…），默认关闭 ⇒ `/api/ai/signals` 的载荷一个字节都不变。
+     *   规则本身仍只看下面的判定，`m` 不参与任何 push 条件。 */
+    const withM = ctx.withMetrics === true;
+    const push = (key, msg, note, m) => out.push({ key: key, label: TYPES[key].label, level: TYPES[key].level, msg: msg, tip: TYPES[key].tip, note: note || "", ...(withM && m ? { m: m } : {}) });
 
     /* ① 连续资金流（要求快照完整：partial 日跳过；回填行参与但在提示里标注） */
     const fs = flowStreak(ctx.hist, code, cfg.flowYi * 1e8);
     if (fs.days >= cfg.streak) {
       const per = Math.abs(fs.amount) / fs.days;
       const bfNote = fs.backfilled > 0 ? "其中 " + fs.backfilled + " 日来自历史回填" : "";
-      if (fs.sign > 0 && per >= cfg.flowYi * 1e8) push("flowIn", "连续 " + fs.days + " 日净流入（合计 " + yi(fs.amount) + "）", bfNote);
-      else if (fs.sign < 0 && per >= cfg.flowYi * 1e8) push("flowOut", "连续 " + fs.days + " 日净流出（合计 " + yi(fs.amount) + "）", bfNote);
+      if (fs.sign > 0 && per >= cfg.flowYi * 1e8) push("flowIn", "连续 " + fs.days + " 日净流入（合计 " + yi(fs.amount) + "）", bfNote, { days: fs.days, amount: fs.amount, per: per });
+      else if (fs.sign < 0 && per >= cfg.flowYi * 1e8) push("flowOut", "连续 " + fs.days + " 日净流出（合计 " + yi(fs.amount) + "）", bfNote, { days: fs.days, amount: fs.amount, per: per });
     }
 
     /* ② 放量新高 */
     const vb = volBreak(ctx.bars, ctx.meta, code, d.f5, d.f2, cfg);
-    if (vb) push("volBreak", "放量 " + vb.x.toFixed(1) + " 倍 · 收盘 " + (d.f2 != null ? d.f2 : "—") + " ≥ 前20日高 " + vb.high20.toFixed(2));
+    if (vb) push("volBreak", "放量 " + vb.x.toFixed(1) + " 倍 · 收盘 " + (d.f2 != null ? d.f2 : "—") + " ≥ 前20日高 " + vb.high20.toFixed(2), "", { x: vb.x, high20: vb.high20 });
 
     /* ③ 质量动量 */
     const tr = ctx.trendOf ? ctx.trendOf(code) : null;
@@ -328,7 +332,7 @@
       ? qMomNoFlow(ctx.grades ? ctx.grades[code] : null, tr, cfg)
       : qMom(ctx.grades ? ctx.grades[code] : null, tr, flow, cfg);
     if (qm) push("qMom", "质量 " + qm.grade + " · 20日 " + (qm.chg20 > 0 ? "+" : "") + qm.chg20.toFixed(2) + "%" +
-      (cfg.qMom.skipFlow ? "（回测口径：未含资金流）" : " · 主力 " + yi(flow)));
+      (cfg.qMom.skipFlow ? "（回测口径：未含资金流）" : " · 主力 " + yi(flow)), "", { grade: qm.grade, chg20: qm.chg20, flow: flow });
 
     /* ④ 左侧：低位转折（今天动了）与低位观察池（含已触发的，所以池子是超集）
      * 顺序有意为之：lsTurn 先 push → 行内徽章优先显示"低位转折"，而不是"低位观察"。 */
@@ -338,12 +342,12 @@
        * 若 msg 再带一次前缀会变成「低位转折：低位转折：…」。 */
       push("lsTurn", "区间位 " + ls.pos.toFixed(0) + "% · 距MA60 " + ls.dev60.toFixed(1) +
         "% · 今涨 " + (ls.chg > 0 ? "+" : "") + ls.chg.toFixed(2) + "% · 量比 " + ls.volRatio.toFixed(2),
-        "左侧入场靠执行：实测转折日开盘价只比前收盘高 0.37%（002281）→ 必须在开盘前挂限价单，等信号收盘再买会贵 ~11%");
+        "左侧入场靠执行：实测转折日开盘价只比前收盘高 0.37%（002281）→ 必须在开盘前挂限价单，等信号收盘再买会贵 ~11%", { pos: ls.pos, dev60: ls.dev60, chg: ls.chg, volRatio: ls.volRatio });
     }
     if (ls && ls.low) {
       push("lsPool", "区间位 " + ls.pos.toFixed(0) + "% · 距MA60 " + ls.dev60.toFixed(1) + "%" +
         (ls.volRatio != null ? " · 量比 " + ls.volRatio.toFixed(2) : ""),
-        "仅观察名单；本类没有已验证的超额（见 左侧交易改造方案.md §六）");
+        "仅观察名单；本类没有已验证的超额（见 左侧交易改造方案.md §六）", { pos: ls.pos, dev60: ls.dev60, volRatio: ls.volRatio });
     }
 
     return out;

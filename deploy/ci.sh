@@ -127,6 +127,7 @@ run "信号可靠体检（自检）" node tools/signal_reliability.js --selftest
 
 if [ "$FAST" = "0" ]; then
   run "看板套件"        node test/test_dashboard.js
+  run "信号面板套件"    node test/test_signals_panel.js
   run "信号体检套件"    node test/test_backtest.js
   run "推送弹窗接线"    node test/test_push_ui.js
   run "看板模块套件"    node test/test_dashboard_modules.js

@@ -37,6 +37,22 @@ function sigSparkFor(code) {
 
 /* 信号上下文（map 直接传引用：refresh 会整体替换 state.map，故用 getter 每次取最新） */
 function sigVisible() { return typeof Signals !== "undefined" && Signals; }
+/* ★ 2026-11-11：全库行情合并（唯一入口）。`state.map` 只覆盖 visibleStocks()（当前链），
+ *   而信号扫描的股票集合是 allStocks() ⇒ 必须叠加 SignalsData 从 /api/snapshot 取的全量快照；
+ *   实时报价优先（当前链更鲜）。拿不到时退回原行为，由面板显示降级。 */
+function sigMap() {
+  const live = (typeof state !== "undefined" && state && state.map) ? state.map : {};
+  if (typeof SignalsData !== "undefined" && SignalsData && SignalsData.mergedMap) {
+    try { return SignalsData.mergedMap(live); } catch (e) { }
+  }
+  return live;
+}
+function sigCoverage() {
+  if (typeof SignalsData !== "undefined" && SignalsData && SignalsData.coverage) {
+    try { return SignalsData.coverage(); } catch (e) { }
+  }
+  return null;
+}
 function refreshSigContext() {
   if (!sigVisible()) return null;
   if (!sigSpark) {
@@ -52,10 +68,10 @@ function refreshSigContext() {
     return sp ? trendInds(sp) : { chg20: null };
   };
   sigCtx = {
-    stocks: allStocks(), map: state.map, bars: (typeof DAILY_BARS !== "undefined" ? DAILY_BARS : null),
+    stocks: allStocks(), map: sigMap(), bars: (typeof DAILY_BARS !== "undefined" ? DAILY_BARS : null),
     meta: (typeof BARS_META !== "undefined" ? Object.assign({}, BARS_META, { today: todayStr() }) : null),
     hist: hist, char: (typeof CHARACTER !== "undefined" ? CHARACTER : null),
-    grades: null, trendOf: trendOf
+    grades: null, trendOf: trendOf, withMetrics: true, coverage: sigCoverage()
   };
   return sigCtx;
 }
@@ -95,7 +111,7 @@ function buildSignalIndex() {
   if (typeof storeVol === "function") storeVol(ctx);
   const r = Signals.evalAll(ctx);
   sigIdx = r;
-  sigCounts = { total: r.count, byType: {} };
+  sigCounts = { total: r.count, byType: {}, coverage: sigCoverage() };
   Signals.ORDER.forEach(k => { sigCounts.byType[k] = (r && r.byType[k]) ? r.byType[k].items.length : 0; });
   return r.byType;
 }
@@ -396,13 +412,25 @@ function setCondFilter(v) {
 
 /* -------- 工具栏按钮 + 信号行 -------- */
 function renderSigBar() {
+  /* 非当前链的报价靠全库快照（60s TTL，单飞）；拿不到就退回当前链，面板会显示降级。 */
+  if (typeof SignalsData !== "undefined" && SignalsData && SignalsData.ensureFull) SignalsData.ensureFull();
   const btn = document.getElementById("sigBtn");
   if (btn) {
-    const n = sigCounts.total || 0;
+    if (!sigIdx && typeof Signals !== "undefined" && typeof buildSignalIndex === "function") buildSignalIndex();
+    const cnt = (typeof SignalsPanel !== "undefined" && SignalsPanel && SignalsPanel.counts && sigIdx) ? SignalsPanel.counts(sigIdx) : null;
+    const n = cnt ? cnt.opp : (sigCounts.total || 0);
+    const cov = sigCounts.coverage || sigCoverage();
+    const covTxt = cov ? ("全库行情 " + cov.n + " 条" + ((typeof allStocks === "function") ? " · 标的池 " + allStocks().length : "") +
+      (cov.err ? "（降级：" + cov.err + "）" : "")) : "";
+    /* ★ 2026-11-11：数字改「候选」。旧数字是**去重后全部信号**，而其中 97% 是「低位观察」
+     *   （实测 1019 里 1018 只）——它自己就写着"不是短名单"，拿它当入口数字等于虚报机会。 */
     btn.innerHTML = "🎯 今日信号" + (n ? ' <b class="' + (n >= 60 ? "up" : "") + '">' + n + "</b>" : "");
-    btn.title = n ? ("全库 " + n + " 只有信号，点击看分类型清单；也可用下方信号行直接筛表")
-      : "今日无信号（数据不足或市场无符合规则的标的）";
+    btn.title = cnt ? ("候选 " + cnt.opp + " · 风险 " + cnt.risk + " · 观察/标签 " + cnt.watch +
+      "（全库去重 " + cnt.all + " 只有信号）" + (covTxt ? "；" + covTxt : "") + "；点击看分组清单")
+      : (covTxt || "今日无信号（数据不足或市场无符合规则的标的）");
   }
+  /* 面板开着时，行情/存档到位后静默更新（不重建搜索框，避免打断输入） */
+  if (typeof SignalsPanel !== "undefined" && SignalsPanel && SignalsPanel.refreshIfOpen) SignalsPanel.refreshIfOpen();
   const row = document.getElementById("sigRow");
   /* 工具栏「条件」下拉与芯片是同一个状态：每次渲染都对一次值（下拉自己选过之后也走同一条路）。
    * 放在 row 的 early-return 之前 —— 信号行不显示时，工具栏那个入口也得是准的。 */
@@ -482,56 +510,4 @@ function sigTagHtml(code) {
   const more = list.length > 1 ? "+" + (list.length - 1) : "";
   return '<span class="sigtag ' + first.level + '" title="' + esc(tip) + '">🎯' + esc(first.label + more) + "</span>";
 }
-/* -------- 弹窗：分类型清单 -------- */
-function renderSignalModal() {
-  const box = document.getElementById("sigBody");
-  if (!box) return;
-  if (typeof Signals === "undefined") { box.innerHTML = '<div class="fempty">signals_core.js 未加载（检查脚本标签与 STATIC_ALLOW 白名单）</div>'; return; }
-  buildSignalIndex();
-  const r = sigIdx || { list: [], byType: {}, days: null };
-  const days = r.days || { hist: 0, complete: 0, flowDays: 0 };
-  const yi = v => (v == null ? "—" : (v / 1e8).toFixed(2) + "亿");
-  const pct = v => (v == null ? "—" : (v > 0 ? "+" : "") + v.toFixed(2) + "%");
-
-  let h = '<div class="note" style="margin-top:0;">全库扫描 <b>' + (r.count || 0) + "</b> 只有信号　·　" +
-    "连续资金流可算天数：<b>" + days.flowDays + "</b>（快照存档 " + days.hist + " 天，其中完整截面 " + days.complete + " 天）";
-  if (days.flowDays < Signals.CFG.streak) h += "　·　⚠ 不足 " + Signals.CFG.streak + " 天，连续资金流信号暂不可用";
-  if (!days.hist) h += "　·　⚠ 多日对比包未加载（点工具栏「📊 多日对比」加载一次即可）";
-  /* 回测结论摘要：只在已加载过体检数据时显示（避免打开弹窗就多发一个请求） */
-  if (typeof BACKTEST !== "undefined" && BACKTEST && BACKTEST.signals) {
-    const hs = (BACKTEST.meta.horizons || []).map(String);
-    const lastH = hs[hs.length - 1];
-    const parts = Signals.ORDER.map(k => {
-      const row = BACKTEST.signals[k];
-      const x = row && row.horizons ? row.horizons[lastH] : null;
-      if (!x || !x.n) return null;
-      return Signals.TYPES[k].label + " " + lastH + "日 " + (x.mean > 0 ? "+" : "") + x.mean.toFixed(2) + "%（胜率 " + x.win.toFixed(0) + "%，n=" + x.n + "，<b>" + x.verdict + "</b>）";
-    }).filter(Boolean);
-    if (parts.length) h += '<br>🧪 <b>回测</b>（窗口 ' + BACKTEST.meta.window + ' 日，相对基准）：' + parts.join("　·　") +
-      '　<a style="cursor:pointer;color:var(--accent);" data-act="@seq" data-arg="[[&quot;closeModal&quot;,[]],[&quot;openModal&quot;,[&quot;btMask&quot;]],[&quot;loadBacktest&quot;,[]]]">看完整体检 →</a>';
-  }
-  h += "</div>";
-
-  Signals.ORDER.forEach(k => {
-    const t = Signals.TYPES[k];
-    const items = (r.byType[k] && r.byType[k].items) || [];
-    h += '<div class="aasec">' + t.label + '（' + items.length + "）<span class=\"aahint\">" + esc(t.tip) + "</span></div>";
-    if (!items.length) { h += '<div class="fempty">今日无符合条件的标的</div>'; return; }
-    h += '<table class="postbl"><thead><tr><th>名称</th><th>代码</th><th>现价</th><th>今日</th><th>主力净流入</th><th>信号详情</th></tr></thead><tbody>';
-    items.slice(0, 30).forEach(x => {
-      const s = x.signals.filter(y => y.key === k)[0] || {};
-      h += '<tr class="cmpRow">' +
-        '<td data-act="@seq" data-arg="[[&quot;@stop&quot;,[]],[&quot;openChart&quot;,[&quot;' + x.code + '&quot;]]]" title="点击查看该股资金流曲线与业绩" style="cursor:pointer;"><b>' + esc(x.name) + "</b></td>" +
-        '<td class="code" data-act="@seq" data-arg="[[&quot;@stop&quot;,[]],[&quot;cmpJump&quot;,[&quot;' + x.code + '&quot;]]]" title="切到该股所在产业链并搜索" style="cursor:pointer;">' + x.code + "</td>" +
-        "<td>" + (x.price == null ? "—" : x.price) + "</td>" +
-        '<td class="' + cls(x.chg) + '">' + pct(x.chg) + "</td>" +
-        "<td>" + yi(x.mainFlow) + "</td>" +
-        "<td>" + esc(s.msg || "") + (s.note ? '<span class="aahint">（' + esc(s.note) + "）</span>" : "") + "</td></tr>";
-    });
-    h += "</tbody></table>";
-    if (items.length > 30) h += '<div class="fempty">另有 ' + (items.length - 30) + " 只未列出</div>";
-  });
-  h += '<div class="note">💡 用法：点<b>信号行</b>上的类型可把表格筛成"只有该类信号"；点<b>名称</b>看该股曲线，点<b>代码</b>切到它所在产业链。' +
-    '信号是<b>候选池生成器</b>（全库扫描），不是买卖指令——每条规则的历史胜率与样本量见工具栏「🧪 信号体检」。</div>';
-  box.innerHTML = h;
-}
+/* 弹窗渲染已迁到 signals_panel.js（本文件只保留筛选/徽章/数据上下文）。 */

@@ -494,7 +494,8 @@ let sigOnlyM = false, sigIdxM = null, sigEpochM = -1, sigSparkM = null, sigCount
 function sigHitM(code) {
   const idx = sigIndexM();
   if (!idx) return true;
-  return Signals.ORDER.some(k => (idx.byType[k] && idx.byType[k].items || []).some(it => it.code === code));
+  return (typeof SignalsPanel !== "undefined" && SignalsPanel.hit) ? SignalsPanel.hit(idx, code, "opp")
+    : Signals.ORDER.some(k => (idx.byType[k] && idx.byType[k].items || []).some(it => it.code === code));
 }
 function sigIndexM() {
   if (typeof Signals === "undefined") return null;
@@ -512,9 +513,9 @@ function sigIndexM() {
   const grades = {};
   all.forEach(st => { grades[st.code] = (typeof QUAL !== "undefined" && QUAL.grade) ? QUAL.grade(FIN[st.code]).grade : null; });
   sigIdxM = Signals.evalAll({
-    stocks: all, map: state.map, bars: (typeof DAILY_BARS !== "undefined" ? DAILY_BARS : null),
+    stocks: all, map: (typeof SignalsData !== "undefined" && SignalsData && SignalsData.mergedMap) ? SignalsData.mergedMap(state.map) : state.map, bars: (typeof DAILY_BARS !== "undefined" ? DAILY_BARS : null),
     meta: (typeof BARS_META !== "undefined" ? Object.assign({}, BARS_META, { today: todayStr() }) : null),
-    hist: [], char: (typeof CHARACTER !== "undefined" ? CHARACTER : null), grades: grades,
+    hist: [], char: (typeof CHARACTER !== "undefined" ? CHARACTER : null), grades: grades, withMetrics: true,
     trendOf: code => {
       const b = (typeof DAILY_BARS !== "undefined" && DAILY_BARS) ? DAILY_BARS[code] : null;
       if (!b || !Array.isArray(b.c) || b.c.length < 21) return { chg20: null };
@@ -532,17 +533,17 @@ function allStocksM() {
 }
 function renderSigBarM() {
   const box = document.getElementById("sigBarM");
-  if (!box) return;
+  if (!box) return; if (typeof SignalsData !== "undefined" && SignalsData && SignalsData.ensureFull) SignalsData.ensureFull();
   if (typeof Signals === "undefined") { box.style.display = "none"; return; }
   const idx = sigIndexM();
-  const n = idx ? idx.count : 0;
-  const days = idx && idx.days ? idx.days : { flowDays: 0, hist: 0 };
-  const byType = idx ? Signals.ORDER.filter(k => (idx.byType[k] && idx.byType[k].items.length)).map(k => Signals.TYPES[k].label + " " + idx.byType[k].items.length).join(" · ") : "";
+  const cnt = (typeof SignalsPanel !== "undefined" && SignalsPanel.counts && idx) ? SignalsPanel.counts(idx) : null, n = cnt ? cnt.opp : (idx ? idx.count : 0);
+  const days = idx && idx.days ? idx.days : { flowDays: 0, hist: 0 }, byType = cnt ? ("候选 " + cnt.opp + " · 风险 " + cnt.risk + " · 观察/标签 " + cnt.watch + "（全库去重 " + cnt.all + "）") : "";
   box.style.display = "";
-  /* ★ 2026-10-04：手机**没有**加载对比包的入口 ⇒ 原措辞让用户做做不到的事；改成说清"只在桌面页"（见 roadmap §六百三十三）。 */
+  /* ★ 2026-10-04：手机**没有**加载对比包的入口 ⇒ 原措辞让用户做做不到的事；改成说清"只在桌面页"（见 roadmap §六百三十三）。★ 2026-11-11：数字改「候选」并加「清单」（同一个 SignalsPanel）。 */
   box.innerHTML = '<span class="sigchip' + (n ? "" : " empty") + (sigOnlyM ? " active" : "") + '" data-act="toggleSigM" data-arg="[]" title="' +
     esc(byType || "今日无信号") + (days.hist ? "" : "（连续资金流两类只在桌面页；手机不加载多日对比包）") + '">🎯 信号 <b>' + n + "</b>" +
     (sigOnlyM ? "（已筛）" : "") + "</span>" +
+    '<span class="sigchip sigopen" data-act="openSignalsM" data-arg="[]" title="按分组看今日信号清单">清单 ›</span>' +
     '<span class="signote">' + (days.hist ? ("资金流可算 " + days.flowDays + " 日") : "连续资金流：仅在桌面页") + "</span>";
 }
 function toggleSigM() { sigOnlyM = !sigOnlyM; rebuildList(); }
@@ -715,9 +716,9 @@ function rebuildList() {
   if (!rows.length) {
     /* 空表说清原因（与桌面 `sigEmptyHint` 同一意图，手机只有一枚布尔筛选：
      * 「全库没有信号」与「自选里没有」是两回事，别让用户以为信号功能坏了） */
-    const nAll = sigCountM || 0;
+    const nAll = (typeof SignalsPanel !== "undefined" && SignalsPanel.counts && sigIdxM) ? SignalsPanel.counts(sigIdxM).opp : (sigCountM || 0);
     let msg = "无匹配标的（可点预设旁 ✎ 添加自选）";
-    if (sigOnlyM) msg = "已按「🎯 只看有信号」筛选：全库 <b>" + nAll + "</b> 只有信号，" +
+    if (sigOnlyM) msg = "已按「🎯 只看候选」筛选：全库 <b>" + nAll + "</b> 只候选，" +
       (state.sigBaseN != null ? "当前预设/搜索下的 " + state.sigBaseN + " 只" : "自选") + "里一只都没有" +
       (nAll ? " —— 换个预设或再点一次芯片取消筛选" : " —— 今日全库无信号（数据不足或市场无符合规则的标的）");
     listItems = null;

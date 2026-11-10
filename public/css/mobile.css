@@ -131,6 +131,21 @@
   .sigchip.empty{opacity:.5;}
   .sigchip b{color:#ff7b72;}
   .signote{color:var(--sub); font-size:calc(11px * var(--fs));}
+  .sigchip.sigopen{border-color:var(--accent); color:var(--accent);}
+  /* 今日信号清单（手机抽屉；与桌面同一个 SignalsPanel 模型） */
+  .msigsum{font-size:calc(13px * var(--fs)); color:var(--soft); padding:2px 0 4px;}
+  .msigsum b{color:var(--txt);}
+  .msigscope{color:var(--sub); font-size:calc(11px * var(--fs)); padding-bottom:6px; border-bottom:1px solid var(--line);}
+  .msigbtns{padding:8px 0;}
+  .msiggroup{margin:10px 0 4px;}
+  .msigh{font-size:calc(12px * var(--fs)); color:var(--sub); border-bottom:1px solid var(--line); padding-bottom:4px; margin-bottom:4px;}
+  .msigh b{color:var(--txt);}
+  .msigrow{display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:6px 2px; border-bottom:1px solid var(--line);}
+  .msignm{font-weight:600; color:var(--txt); font-size:calc(12.5px * var(--fs));}
+  .msigcd{color:var(--sub); font-size:calc(11px * var(--fs)); font-family:ui-monospace,Consolas,monospace;}
+  .msigchg{font-size:calc(11.5px * var(--fs)); margin-left:auto;}
+  .msigchips{flex-basis:100%;}
+  .msiggroup .mnote{padding:4px 2px 8px;}
   /* A股预警条（手机端；§七百一十九：原生 details 摘要，默认折叠） */
   .aabar{background:var(--infobg); border:1px solid var(--line); color:var(--info); padding:0; border-radius:10px; margin-bottom:8px; font-size:calc(12.5px * var(--fs)); line-height:1.7;}
   .aabar>summary{list-style:none; cursor:pointer; position:relative; padding:calc(8px * var(--fs)) 28px calc(8px * var(--fs)) 10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}

@@ -608,11 +608,11 @@ function gzCachePut(file, size, mtime, enc, buf) {
 const STATIC_ALLOW = new Set([  "storage_dashboard.html", "mobile.html", "auth.html", "lhb.html", "limitup.html", "us.html", "news.html", "picks.html",
   "dashboard.css", "mobile.css", "auth.css", "lhb.css", "us.css", "nav.css", "workbench.css",
   "manifest.webmanifest", "sw.js",
-  "ui_core.js", "news_feed_view.js", "news_filter_parts.js", "news_filter_view.js", "news_view.js", "news_app.js", "picks_app.js", "sectors_view.js", "picks_side_view.js", "picks_intra_view.js", "auth_app.js", "mobile_app.js", "mobile_boot.js", "dashboard_app.js", "push_view.js", "focus_trap.js", "dashboard_boot.js", "event_delegate.js", "pw_policy.js", "sort_registry.js", "market_data.js", "quote_source.js", "cyq_core.js", "cyq_analysis.js", "chart_view.js", "positions.js", "signals_view.js", "render_table.js", "lhb_app.js", "lhb_detail.js", "lhb_spark.js", "lhb_cross.js",
+  "ui_core.js", "news_feed_view.js", "news_filter_parts.js", "news_filter_view.js", "news_view.js", "news_app.js", "picks_app.js", "sectors_view.js", "picks_side_view.js", "picks_intra_view.js", "auth_app.js", "mobile_app.js", "mobile_boot.js", "dashboard_app.js", "push_view.js", "focus_trap.js", "dashboard_boot.js", "event_delegate.js", "pw_policy.js", "sort_registry.js", "market_data.js", "quote_source.js", "cyq_core.js", "cyq_analysis.js", "chart_view.js", "positions.js", "signals_view.js", "signals_panel.js", "render_table.js", "lhb_app.js", "lhb_detail.js", "lhb_spark.js", "lhb_cross.js",
   "presets.js", "fin_data.js", "h1_data.js", "quality.js", "us_data.js", "us_app.js", "us_core.js", "us_chains.js", "us_link.js", "site_nav.js", "theme_core.js",
   "futures_core.js", "futures_data.js", "futures_view.js",
   "picks_view.js", "picks_data.js", "night_data.js",
-  "character_data.js", "daily_bars.js", "alerts_core.js", "signals_core.js", "events_data.js",
+  "character_data.js", "daily_bars.js", "alerts_core.js", "signals_core.js", "signals_data.js", "events_data.js",
   "snapshot_health.js", "boards_src_note.js", "history_core.js", "history_recent.js", "backtest_data.js", "sectors_data.js",
   "cyq_view.js", "cyq_data.js", "cyq_trend.js", "cyq_hist.js"
 ]);
@@ -1008,6 +1008,9 @@ function handleRequest(req, res) {
     res.end(JSON.stringify(Object.assign({ ok: true }, IM.read(DATA))));
     return;
   }
+  /* ---------- /api/snapshot：全库行情（今日信号数据源）—— 只转发 market_latest.json 的四列，
+   * 不重算信号；浏览器原来只按 visibleStocks() 取报价 ⇒ volBreak/qMom/lsTurn 实际只判当前链。 */
+  if (p === "/api/snapshot") { require("./src/server/snapshot_api.js").handle(req, res, DATA); return; }
   if (p === "/api/lhb" || p === "/api/lhb/seats") { const LA = require("./src/server/lhb_api.js"); return p === "/api/lhb/seats" ? LA.handleSeats(req, res) : LA.handle(req, res); }
   if (p === "/api/us") { require("./src/server/us_api.js").handle(req, res); return; }     /* 隔夜美股独立页 */
   /* ---------- /api/ai/*：给 AI 助手的只读数据与公式（实现全在 ai_api.js，单一真相源） ----------

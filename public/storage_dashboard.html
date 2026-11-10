@@ -109,7 +109,7 @@
        它们是独立页，入口只在顶部「切换模块」（/news、/picks），工具栏不再重复放一份。 -->
   <div class="tbpanels" id="tbPanels" aria-label="分析面板">
     <span class="tpgroup" aria-hidden="true">盘中</span>
-    <button id="sigBtn" data-act="@open" data-arg="[&quot;sigMask&quot;,&quot;renderSignalModal&quot;]" title="今日信号：连续资金流 / 放量新高 / 股性升温 / 质量动量（全库扫描，点击进入分类型清单）">🎯 今日信号</button>
+    <button id="sigBtn" data-act="@open" data-arg="[&quot;sigMask&quot;,&quot;renderSignalModal&quot;]" title="今日信号：候选（连续净流入/低位转折/放量新高）· 风险（连续净流出）· 观察·标签（低位观察/质量动量）；全库扫描，点击进入分组清单">🎯 今日信号</button>
     <button id="aAlertBtn" data-act="@open" data-arg="[&quot;aAlertMask&quot;,&quot;renderAAlertModal&quot;]" title="A股预警：涨跌幅 / 放量 / 主力资金异动 / MA20 突破跌破 / 持仓盈亏与止损">🔔 预警</button>
     <button id="posBtn" data-act="@open" data-arg="[&quot;posMask&quot;,&quot;renderPosModal&quot;]" title="持仓管理与止损监控（浮盈亏、仓位、距止损）">💼 持仓</button>
     <button id="pushBtn" data-act="@open" data-arg="[&quot;pushMask&quot;,&quot;renderPushModal&quot;]" title="手机/桌面推送：跌破止损、主力异动等风险类告警即使没开页面也会推给你（服务端评估，与页面预警同一套规则）">🔔 推送</button>
@@ -209,7 +209,7 @@
 <div class="modal-mask" id="sigMask" data-act="closeModal" data-arg="[&quot;@event&quot;]">
   <div class="modal wide" role="dialog" aria-modal="true" data-act="@stop">
     <div class="mhead"><span>🎯 今日信号</span>
-      <button style="width:auto;padding:0 10px;" data-act="renderSignalModal" data-arg="[]" title="按当前行情重算">↻ 重算</button>
+      <button style="width:auto;padding:0 10px;" data-act="sigPanelAct" data-arg="[&quot;reload&quot;]" title="按当前行情重算">↻ 重算</button>
       <button style="width:auto;padding:0 10px;" data-act="@seq" data-arg="[[&quot;closeModal&quot;,[]],[&quot;openModal&quot;,[&quot;btMask&quot;]],[&quot;loadBacktest&quot;,[]]]" title="看这些规则在历史上的胜率与样本量">🧪 信号体检</button>
       <button data-act="closeModal" data-arg="[]" aria-label="关闭">✕</button></div>
     <div class="aaBody" id="sigBody"></div>
@@ -364,7 +364,9 @@
 <script src="chart_view.js"></script>
 <script src="cyq_view.js"></script>
 <script src="positions.js"></script>
+<script src="signals_data.js"></script>
 <script src="signals_view.js"></script>
+<script src="signals_panel.js"></script>
 <script src="picks_view.js"></script>
 <script src="render_table.js"></script>
 <script src="futures_view.js"></script>

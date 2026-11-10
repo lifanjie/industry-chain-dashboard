@@ -44,7 +44,8 @@
 | `cross_core.js` | **隔夜跨市场环境**（美股指数等权档位 + 期货异动 + A股联动标签；`node src/core/cross_core.js`）。**不可回放 → 不参与排序**，只改建议仓位 | ✅ |
 | `us_fetch.js` | **美股行情**（新浪 hq.sinajs，含**布局自检**：现价/昨收反算 vs 上游涨跌幅，差 >0.15pp 标 suspect 并剔除） | ✅ |
 | `alerts_core.js` | **A股预警规则引擎**（PC/手机共用：涨跌幅/放量/资金异动/MA20/持仓止损） | ✅ |
-| `signals_core.js` | **今日信号引擎**（连续资金流/放量新高/股性升温/质量动量，全库扫描；PC/手机共用） | ✅ |
+| `signals_core.js` | **今日信号引擎**（连续净流入/净流出 · 低位转折/低位观察 · 放量新高 · 质量动量；全库扫描，PC/手机共用。★ 2026-11-11 起浏览器用 `/api/snapshot` 的全库行情，不再只判当前链） | ✅ |
+| `src/server/snapshot_api.js` | **全库行情接口**（`GET /api/snapshot`）——把已生成的 `market_latest.json` 压成 code→[price,chg,vol,mainFlow]；只转发、不重算信号；按 mtime 缓存、`SNAPSHOT_DIR` 可覆盖；文件缺失回 `{ok:false,why}` | ✅ |
 | `events_data.js` | **事件与催化数据**（解禁/财报披露/业绩预告/龙虎榜/机构调研/大宗交易/融资融券，覆盖 967/968） | ✅ |
 | `events_fetch.js` | 事件数据抓取器（收盘后由 server.js 自动更新，也可手动 `node src/fetch/events_fetch.js`） | ✅ |
 | `bars_fetch.js` | 日线缓存生成器（收盘后由 server.js 自动生成；也可手动 `node src/fetch/bars_fetch.js`） | ✅ |
@@ -245,7 +246,7 @@ node tools/pack_deploy.js --check       → 打包完整性与前后端依赖闭
 > 「服务端专用数据出现在 STATIC_ALLOW」，`test_picks.js --server` 还会真发一次请求
 > 要求它返回 **404**（只读源码是测不出来的）。
 >
-> **已拆出 6 个模块（按加载顺序）**，共约 99KB、占前端 JS 的 52.8%：
+> **已拆出/新增 8 个模块（按加载顺序）**，共约 99KB、占前端 JS 的 52.8%：
 >
 > | 文件 | 内容 |
 > |---|---|
@@ -253,7 +254,9 @@ node tools/pack_deploy.js --check       → 打包完整性与前后端依赖闭
 > | `market_data.js` | 行情数据层：东财→腾讯降级、分时/日K、近30日与美股走势 |
 > | `chart_view.js` | 个股详情弹窗：**四个页签（业绩 → 筹码 → 分时 → 近30日）**、业绩/事件块、筹码容器渲染、Canvas 绘图（含图表状态与缓存）。★ 2026-10-05 用户拍板：**默认业绩页**、**筹码独立一页**（`#cyqStats`）、**分时/日线排最后且只在切到那一页时才发请求**（分时走东财分钟接口、经常限流；撤销了"打开弹窗就 loadChart"） |
 > | `positions.js` | 持仓管理：存储/汇总/决策视图/候选/弹窗 |
-> | `signals_view.js` | 今日信号面板：筛选条、行内徽章、清单弹窗 |
+> | `signals_data.js` | 今日信号的全库行情源：`/api/snapshot`（60s TTL、单飞）+ 实时报价**字段级**合并 + 覆盖度 |
+> | `signals_view.js` | 今日信号：筛选条、行内徽章、数据上下文（弹窗渲染已迁到 `signals_panel.js`） |
+> | `signals_panel.js` | 今日信号面板：三组 IA（候选/风险/观察·标签）、去重/搜索/排序/分页/导出 CSV、存档 CTA、手机清单 |
 > | `render_table.js` | 表格渲染主干（含差量渲染）+ A股预警系统 + 列管理 + CSV + UI 记忆/控件 |
 >
 > **仍在 HTML 内**（约 88KB）：US 雷达、链级/对比/同步/推送/资金纵深/体检/账号等模态弹窗，

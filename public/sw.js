@@ -1,7 +1,8 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v210";   /* ★ 2026-11-11（v210）：focus_trap.js 共用（桌面弹窗 + 手机抽屉）；壳文件（HTML/JS）变了必须升版本。
+const CACHE = "dsh-shell-v211";   /* ★ 2026-11-11（v211）：今日信号全库口径 + signals_data/signals_panel；壳文件（HTML/JS）变了必须升版本。
+                                     ★ 2026-11-11（v210）：focus_trap.js 共用（桌面弹窗 + 手机抽屉）。
    * ★ 2026-11-09（v205）工作台拆分 + 设计优化：新增 /news（消息面）与 /picks（选股连榜）两个独立页 + workbench.css；看板工具栏分三带、说明区折叠、/us 结论条与质量分级（news.html/news_view.js/news_app.js/picks.html/picks_app.js/workbench.css 在 SHELL；dashboard.html/dashboard.css/dashboard_app.js/us.css/us_app.js/us_chains.js/picks_view.js/news_filter_view.js 也变了）⇒ 升版本。
    * ★ 2026-11-09（v204）隔夜美股名称/分类 v3：行业卡改 4 列、名称/标签两行（价格移入 title/抽屉）；
    * 分类拆 ai_chip/foundry/semi/eda/optical/ai_server/quantum/ai_sw/security ⇒ 升版本。
@@ -231,6 +232,7 @@ const SHELL = [
   "./cyq_view.js",
   "./positions.js",
   "./signals_view.js",
+  "./signals_panel.js",
   "./render_table.js",
   "./picks_view.js",
   "./presets.js",
@@ -244,7 +246,7 @@ const SHELL = [
   "./character_data.js",
   "./daily_bars.js",
   "./alerts_core.js",
-  "./signals_core.js",
+  "./signals_core.js", "./signals_data.js",
   "./events_data.js",
   "./snapshot_health.js", "./boards_src_note.js",
   "./history_core.js",

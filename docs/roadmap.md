@@ -1107,3 +1107,44 @@ strength=1 **171 条 / 83 个 A 股代码**。
 `assert_counts` 另提示 `test_push_news.js` 运行期 41→47（基线偏松，**不是**本轮改动，未更新基线）。
 重启后 `loop --dry`：健康 **ok**、`server.stale` 消失、**0 个计划动作**（当时只剩工作区未提交的 4 条 warn/脏标记；
 提交后复查应为 3 条 info/warn 且仍 0 动作）。
+
+## §七百二十一 今日信号：全库口径修复 + IA/UI 重构（2026-11-11 凌晨）
+
+**用户点名**：「对今日信号的功能进行优化和完善；从信息架构、UI 设计、功能实用性角度出发」。
+方案与改前/改后对照见 `docs/今日信号优化方案.md`。**未改任何信号阈值/成员、未手改 `data/`**。
+
+**先观测到的真缺陷（不是 UI 问题）**：`market_data.js` 只按 `visibleStocks()` 取报价（当前链 32 只），
+而 `signals_view` 把 `allStocks()`（1714 只）交给 `signals_core.evalAll` ⇒ 依赖当日价的
+`volBreak / qMom / lsTurn` 实际只判当前链，面板却写「全库扫描」。
+
+**改前实测**（`page_probe` / `buildSignalIndex` / `ai_signals.signalsPayload`）：
+allStocks **1714**、`state.map` **21**、`market_latest` **1727** 行；
+浏览器 flowIn **0** / lsTurn **0** / volBreak **0** / qMom **2** / lsPool **1018** / flowOut **0**（总 1019）；
+服务端全库（37 天存档）flowIn **62** / lsTurn **37** / volBreak **84** / qMom **179** / lsPool **1023** / flowOut **124**；
+弹窗 body **931px** / scroll **2064px**，6 个区块 **5 个空**，lsPool 只列 **30/1018**。
+
+**落地（两个提交，均可 `git revert`）**
+- P0 数据口径：新增 `src/server/snapshot_api.js`（`GET /api/snapshot`，只转发 `market_latest.json` 的四列，
+  mtime 缓存、`SNAPSHOT_DIR` 可覆盖、缺失回 `{ok:false,why}`）；新增 `public/js/signals_data.js`
+  （60s TTL、单飞、8s 超时、失败 5 分钟重试、**字段级**合并实时报价）；`signals_view` 用合并后的 map；
+  `signals_core` 的 `withMetrics` 门（默认关闭 ⇒ `/api/ai/signals` 载荷不变）。
+- P1/P2 呈现：新增 `public/js/signals_panel.js`（三组 IA：候选/风险/观察·标签；按 code 去重、跨类标签、
+  搜索/类型/排序/分页 60/导出 CSV/存档 CTA/证据折叠；手机清单抽屉）；desktop 徽章与手机芯片数字改「候选」；
+  观察池按距 MA60 由深到浅；`CACHE v210 → v211`。
+
+**改后实测**（2026-11-11 02:00–02:25，本机 8008）：
+全库行情 **1723 条**（快照 11-10 16:13；标的池 1714）；未加载存档时
+候选 **117** / 风险 **0** / 观察·标签 **1180** / 全库去重 **1232**；
+byType lsTurn **37** / volBreak **84** / qMom **189** / lsPool **1018**（flowIn/flowOut 0 —— 需加载存档，面板有 CTA）；
+默认候选 30 行/页（top 002432 / 002953 / 300136；弹窗 scroll 1508px）；观察池首行 **688498 距 MA60 −51.2%**；
+手机信号条 `🎯 信号 117` + `清单 ›`，抽屉 **3 组 / 20 行**；桌面/手机控制台 error **0**。
+
+**门禁**：`test_signals_panel` **22** · `test_dashboard` **601** · `test_delegation` **49** · `test_api_routes` **4** ·
+`lint` 6 条 ✓ · `frontend_register --check` ✓ · `pack_deploy --check` ✓ · `npm run check` **exit 0**
+（82 个套件，`assert_counts` 运行期项数全部未下降；新增套件已入基线）。
+`check_requires` **502 文件 / 940 处**；`AGENTS.md` 195→196 模块、16370→16386 文件、495/937→502/940 已同步。
+重启：`schtasks /End` 后旧 node（pid 23772）未退出 ⇒ `taskkill` 再 `/Run`，新 pid **7788**；
+`/signals_panel.js`、`/signals_data.js`、`/api/snapshot` 均为会话 200（匿名 401）。
+
+**剩余**：连续资金流两类要等「加载多日存档（20 天）」；服务端 37 天口径 62/124 与浏览器 20 天包不可直接对拍。
+手机仍不加载存档；「今日 vs 昨日新增」需盘中基线，另立预注册，不在本轮。

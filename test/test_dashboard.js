@@ -1443,7 +1443,7 @@ section("8g. 今日信号引擎（signals_core）");
    *   （这正是"函数搬家了、消费方还在找旧房子"那类错误的又一例）。
    * ★ 2026-10-05：形态芯片那一支（`shapeKeys`/`shapeOf`/`shapeCount` + `SHAPE_KEYS`）同理 ——
    *   忘了 grab 就在**新分支**上抛 "shapeKeys is not defined"（本轮实测踩到）。 */
-  const sigSrc = ["SIDE_KEYS", "SHAPE_KEYS", "shapeKeys", "shapeOf", "shapeCount", "sideCodes", "buildSideSets", "sideSet", "sideCount",
+  const sigSrc = ["sigMap", "sigCoverage", "SIDE_KEYS", "SHAPE_KEYS", "shapeKeys", "shapeOf", "shapeCount", "sideCodes", "buildSideSets", "sideSet", "sideCount",
     "fillCondSelect", "syncCondSel", "resetCondSelect", "setCondFilter", "sigNeedsHist", "sigEnsureHist",
     "sigSparkFor", "refreshSigContext", "sigGrades", "sigHistIndex", "buildSignalIndex", "sigByType", "sigTypesOf", "sigPass", "sigTagHtml"]
     .map(grab).join("\n");
@@ -1562,7 +1562,7 @@ section("8g. 今日信号引擎（signals_core）");
       evalAll: () => ({ count: allC.filter(c => classOf[c].length).length, list: [], byType: mkByType(), days: fakeDays })
     };
     const stubState = { map: {}, lastOk: 1, sigBaseN: 0 };
-    const srcCond = ["SIDE_KEYS", "SHAPE_KEYS", "shapeKeys", "shapeOf", "shapeCount", "sideCodes", "buildSideSets", "sideSet", "sideCount",
+    const srcCond = ["sigMap", "sigCoverage", "SIDE_KEYS", "SHAPE_KEYS", "shapeKeys", "shapeOf", "shapeCount", "sideCodes", "buildSideSets", "sideSet", "sideCount",
       "sigSparkFor", "refreshSigContext", "sigGrades", "sigHistIndex", "buildSignalIndex",
       "sigByType", "sigPass", "sigCondSize", "sigCondLabel", "sigCondWhy", "sigFlowGaps",
       "sigNeedsHist", "sigEnsureHist", "sigEmptyHint"].map(grab).join("\n");
