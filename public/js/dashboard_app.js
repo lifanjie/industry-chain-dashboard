@@ -905,7 +905,7 @@ function syncPush(key) {
    ⇒ 「开启推送 / 发送测试通知 / 关闭本机推送」三个按钮点了没反应）见该文件抬头。 */
 
 /* ==================== 资金纵深（板块资金流 / 两融 / 温度计） ====================
- * 数据：sectors_data.js（fetch_sectors.js 生成；server.js 收盘后自动刷新），按需懒加载（约 90KB）
+ * 数据：sectors_data.js（fetch_sectors.js 生成；server.js 收盘后自动刷新），按需懒加载（约 158KB）
  * 三块内容：
  *   ① 市场温度计：涨跌家数 / 涨跌停（本地日线算出，零请求）
  *   ② 板块资金流：东财行业+概念板块主力净流入排行 + **链→板块对照**（链内涨幅 vs 同名板块涨幅）
@@ -917,7 +917,7 @@ function loadSectors(force) {
   if (force) secData = null;
   if (secData) return renderSectorsModal();
   if (typeof SECTORS !== "undefined" && SECTORS && !force) { secData = SECTORS; return renderSectorsModal(); }
-  if (box) box.innerHTML = '<div class="fempty">正在加载资金纵深数据（sectors_data.js，约 90KB）…</div>';
+  if (box) box.innerHTML = '<div class="fempty">正在加载资金纵深数据（sectors_data.js，约 158KB）…</div>';
   if (secLoading) return;
   secLoading = true; secErr = "";
   const s = document.createElement("script");

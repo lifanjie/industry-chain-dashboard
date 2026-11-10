@@ -94,7 +94,7 @@
 | `backtest_core.js` | **信号回测引擎**（逐日回放 + 基线对比；server.js 收盘后刷 `backtest_data.js`） | ✅ |
 | `backtest_data.js` | 回测汇总（运行时生成，看板「信号体检」按需加载，约 3KB） | 运行时生成 |
 | `fetch_sectors.js` | **板块资金流/两融/温度计抓取器**（server.js 收盘后刷 `sectors_data.js`；`--only boards\|margin\|north\|heat`） | ✅ |
-| `sectors_data.js` | 资金纵深数据（运行时生成，看板「🌐 资金纵深」按需加载，约 90KB） | 运行时生成 |
+| `sectors_data.js` | 资金纵深数据（运行时生成，看板「🌐 资金纵深」按需加载，约 158KB） | 运行时生成 |
 | `alerts_server.js` | **服务端主动告警 + 推送投递**（同 `alerts_core` 规则、30 分钟去重、webhook、alerts_log）；上下文的读盘面在 `alerts_context.js`（日线走**新鲜读取**）、webhook 投递在 `alerts_delivery.js`、侧别信号采集在 `alerts_side.js` | ✅ |
 | `push_core.js` | **Web Push（零依赖）**：RFC 8291 aes128gcm 加密 + VAPID ES256，首次运行自动生成 `vapid_keys.json` | ✅ |
 | `alerts_log.json` | 服务端告警记录（运行时生成，最近 500 条） | 运行时生成 |
@@ -132,7 +132,7 @@
 | **⑦ 数据健康横幅** | `snapshot_health.js` + `/api/health` | 页面顶部横幅显示：快照全失败 / 只走腾讯降级 / 快照超时未更新 / 日线缓存陈旧 / 历史存档覆盖不足。桌面与手机端同一结论，点击收起，每 60 秒自检 |
 | **⑧ 今日信号面板** | `signals_core.js` | 桌面工具栏「🎯 今日信号」+ 表格下方信号行（点类型即把表筛成该类）+ 行内 🎯 徽章；手机端「🎯 信号 N」一键只看有信号。规则与数据依赖见下 |
 | **⑨ 持仓决策视图** | 持仓弹窗内 | 每只持仓：入选理由（presets.js 的 note）· 所属链 1/5/20 日与资金流及象限 · 仓位占比与当日盈亏贡献 · 距止损（%/元）· 距目标（默认 成本×1.1，可自设「目标价」列）· 风险提示 · 换股建议 · 同链候选表（优先"今日有信号"，点行看曲线） |
-| **⑪ 资金纵深（板块/两融/温度计）** | `fetch_sectors.js` → `sectors_data.js` | 工具栏「🌐 资金纵深」：市场温度计（涨跌家数/涨跌停）· 行业板块资金流入流出 Top10 · 概念板块 Top8 · **链→板块对照**（链内 20 日 vs 同板块涨幅）· 两融余额与加仓/减仓/杠杆拥挤度三榜 · 北向按"已停更"标注不可用。手动重跑：`node src/fetch/fetch_sectors.js` |
+| **⑪ 资金纵深（板块/两融/温度计）** | `fetch_sectors.js` → `sectors_data.js`（渲染在 `public/js/sectors_panel.js`，两页共用） | 工具栏「🌐 资金纵深」（2026-11-11 IA/UI 重构）：顶部**数据时点条 + 8 卡基调条**（涨跌/上涨占比/涨停/连板/成交额分位/行业最强/概念最强/资金-价格背离）；3 组 tab —— **板块资金**（行业进出 Top10、概念进出 Top8、每行带**领涨股+内部涨跌**，可点板块切链、点领涨股看图表；「🔍 全部板块」可对 1027 个板块搜索/排序/分页/导出 CSV）· **链 → 板块**（35 条**全量**、可按板块净流入或链内 20 日排序）· **两融 · 外资**（余额三卡 + 上交所官方逐只复核三态 + 加仓/减仓/拥挤度三榜 + 北向成交活跃度）。手动重跑：`node src/server/close_chain.js --only=sectors --refetch`（或 `node src/fetch/fetch_sectors.js`） |
 | **⑫ 多端同步** | `/api/sync` → `memo.json` | 自选/预警阈值/列配置/字号/密度 跨设备同步（**白名单 key + 单账号 64KB 上限 + 按账号隔离**）；本地为空时从服务端恢复，改动后 150ms 防抖推送；服务端不可用时不影响本地使用 |
 | **⑬ 移动端对齐** | `/m` | 「🔗 链级轮动」（35 条链强弱，本地计算零请求，点行切链）与「📅 事件日历」（未来 30 天解禁/披露 + 近 7 天预告/龙虎榜） |
 | **⑮ 服务端主动告警 + 推送** | `alerts_server.js` + `push_core.js` | 工具栏「🔔 推送」：查看推送状态/订阅/发测试通知/看服务端告警记录。快照后自动评估（范围口径 **显式 `ALERT_SCOPE` > 「⚙ 预警设置」里选的 `aacfg.scope` > 内置默认「持仓」**、仅**风险类**、同标的同规则 30 分钟去重），触发即推 Web Push + Webhook。环境变量：`ALERT_WEBHOOK`、`ALERT_WEBHOOK_TPL`、`ALERT_SCOPE=pos\|watch\|all`、`ALERT_MIN_LEVEL=down\|all`、`ALERT_DEDUP_MIN`、`ALERT_OFF=1`。手动验证：`node src/server/alerts_server.js --dry` / `--test-push` |

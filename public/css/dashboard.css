@@ -442,6 +442,30 @@
      左对齐 + 末列折行（数字右对齐 + nowrap 才读得顺：`+14.28亿` 断行就没法一眼比大小）。
      实测：加 `.longtxt` 那一套是错的解法；只解 `min-width` 之后 `#secBody` 横向溢出 126px → 0。 */
   .postbl.fitbl{min-width:0;}
+  /* ===== 资金纵深面板（2026-11-11 IA/UI 重构）：时点条 / 分组 tab / 筛选行 / 可点行 =====
+     只加类，不动上面任何既有规则（`.postbl.fitbl` 与 `.mtbl` 都被断言钉着）。 */
+  .secmeta{font-size:calc(11.5px * var(--fs)); color:var(--sub); margin:0 0 8px; line-height:1.6;}
+  .sectabs{display:flex; gap:6px; flex-wrap:wrap; margin:2px 0 8px; border-bottom:1px solid var(--line); padding-bottom:8px;}
+  .secTab{background:var(--panel2); border:1px solid var(--line); color:var(--sub); padding:5px 12px; border-radius:8px; cursor:pointer;
+    font-size:calc(12.5px * var(--fs)); white-space:nowrap; font-family:inherit;}
+  .secTab.active{background:var(--accent); border-color:var(--accent); color:var(--onaccent); font-weight:600;}
+  .secTab:hover{background:var(--hover);}
+  .secgrp[hidden]{display:none;}
+  .secfilter{display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:8px 0 6px;}
+  .secsel,.secq{background:var(--panel2); border:1px solid var(--line); color:var(--txt); border-radius:8px; padding:5px 8px;
+    font-size:calc(12.5px * var(--fs)); font-family:inherit; outline:none;}
+  .secq{flex:1 1 220px; min-width:150px;}
+  .secbtn{background:var(--panel2); border:1px solid var(--line); color:var(--txt); border-radius:8px; padding:5px 10px; cursor:pointer;
+    font-size:calc(12.5px * var(--fs)); white-space:nowrap; font-family:inherit;}
+  .secbtn:hover{background:var(--hover);}
+  .secmore{font-size:calc(11.5px * var(--fs)); color:var(--sub); margin:6px 0 2px;}
+  .secmore b{color:var(--txt);}
+  .seclink{background:none; border:none; padding:0; color:var(--accent); cursor:pointer; font:inherit; text-align:left;}
+  .seclink:hover{text-decoration:underline;}
+  .rk{display:inline-block; min-width:18px; color:var(--sub); font-variant-numeric:tabular-nums;}
+  .secb{white-space:nowrap; font-variant-numeric:tabular-nums;}
+  .secrow{cursor:pointer;}
+  .secrow:hover td{background:var(--hover);}
   .uscard h4 .avg{cursor:pointer; border-bottom:1px dashed #58a6ff55;}
   .uscard h4 .avg:hover{color:#79c0ff;}
   .fintbl{max-width:640px; margin:0 auto; border:1px solid var(--line); border-radius:10px; overflow:hidden;}

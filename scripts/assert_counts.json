@@ -1,7 +1,7 @@
 {
   "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
-  "updatedAt": "2026-11-10T18:39:57",
-  "reason": "今日信号：新增 test_signals_panel（22 项）首次入基线；顺带记录既有套件当前项数",
+  "updatedAt": "2026-11-10T20:25:23",
+  "reason": "资金纵深 IA/UI 重构：新增 test/test_sectors_panel.js（51 项）入运行期棘轮；未改任何既有套件下限",
   "counts": {
     "test/test_dashboard.js": 601,
     "test/test_coverage_ratio.js": 4,
@@ -81,6 +81,7 @@
     "test/test_phase_windows.js": 101,
     "test/test_table_align.js": 28,
     "test/test_signals_panel.js": 22,
+    "test/test_sectors_panel.js": 51,
     "test/test_push_news.js": 47,
     "test/test_data_state_counts.js": 30,
     "test/test_vol_unit.js": 21,

@@ -1148,3 +1148,51 @@ byType lsTurn **37** / volBreak **84** / qMom **189** / lsPool **1018**（flowIn
 
 **剩余**：连续资金流两类要等「加载多日存档（20 天）」；服务端 37 天口径 62/124 与浏览器 20 天包不可直接对拍。
 手机仍不加载存档；「今日 vs 昨日新增」需盘中基线，另立预注册，不在本轮。
+
+## §七百二十二 资金纵深：两列「数据在、界面空」+ IA/UI 重构（2026-11-11 凌晨）
+
+**用户点名**：「对资金纵深的功能进行优化和完善；从信息架构、UI 设计、功能实用性角度出发」。
+方案与改前/改后对照见 `docs/资金纵深优化方案.md`。**未改任何选股/信号/告警规则、未手改 `data/`**。
+
+**起点观测**：`git status` clean（HEAD 7105830）；`loop --once --dry` 5 条问题 / **0 blocker** / 0 动作（exit 0）；
+`loop:status` 19 轮（最近 6 轮 blocked、2 轮 failed，均非代码面）。
+
+**改前实测（三处真缺陷，不是排版问题）**
+- 「领涨股」**0/1027**（整列 `—`）· 内部涨跌 `upN/dnN` **0/1027**。根因：`fetchBoards()` 字段两轮「先窄后宽」，
+  窄集一成功就 `break`，而 `leader` 只从宽集的 `f128` 取 ⇒ **东财源下从未落盘**。
+- 「链内 20 日等权」**2/35** 有值。根因：它读 `state.spark`，而 `sparksFromBars()` 只装**当前链**的标的
+  （页面实测 `state.spark` **32** 项 vs `DAILY_BARS` **1745** 只）。
+- 链对照 `slice(0,20)` **静默截断**；北向提示写死 **0.81×**（实际 0.78×）；两融「池内 1262 只」（真实 1262/1727）。
+- 面板 **94 行 / 8 表 / 27KB**、弹窗正文 931px（约 3 屏）；1027 个板块只露 **36 个**（3.5%）；
+  `.possum/.poscard` 在 `mobile.css` 里**一条规则都没有**（它们只存在于桌面 `dashboard.css`）。
+
+**落地（一个提交，可 `git revert`）**
+- 生成器：`src/fetch/fetch_sectors.js` 的 `fetchBoards()` 改**宽集优先**（`…f104,f105,f128,f140` → 窄集兜底），
+  新增落盘 `leaderCode`（f140）。重跑走既有链路：`node src/server/close_chain.js --only=sectors --refetch`（**14.8s**）。
+- 新增 `public/js/sectors_panel.js`（564 行）：纯模型（`chainStats`/`filterBoards`/`csvOf`…）+ 渲染 + `secPanelAct` 交互；
+  `sectors_view.js` 247 → **80 行**（只剩 `html`/`load`/`openM` 适配）。
+- IA：**数据时点条 + 8 卡基调条**（涨跌/占比/涨停/连板/成交额分位/行业最强/概念最强/资金-价格背离）+
+  **3 组 tab**（板块资金 / 链 → 板块 / 两融 · 外资）；板块表补「内部涨跌」列、领涨股可点开图表、板块名可切链；
+  「🔍 全部板块」可对 1027 个板块搜索/5 种排序/每页 50/导出 CSV；链对照**全量 35 条** + 3 种排序 + 点行切链。
+- 样式：`dashboard.css` 加 13 个类；`mobile.css` 补一整套紧凑版（含此前缺失的 `.possum/.poscard/.aasec/.aahint`）。
+- 登记：两页 `<script>` + 四处登记（`frontend_register --check` ✓）+ `test/_frontend_source.js`；`CACHE v211 → v212`。
+- 新 `test/test_sectors_panel.js`（**51 项**）+ 入 `check`/`test:all`/`deploy/ci.sh` + 断言站点基线；
+  `test_sectors_verify.js` §6 的两条静态守卫改读实现文件（断言语义不变）。
+
+**改后实测**
+- 数据包：leader/leaderCode/upN/dnN **1027/1027**（行业 496 + 概念 531）；文件 97KB → **158KB**。
+- 浏览器（1920，`page_probe --eval` 走同步 XHR 读数据包后渲染）：`tr.secrow` **35** 条、链内 20 日空值 **0**、
+  领涨股单元格 `—` **0** 个、tab **3**、表 **8**、`.poscard` **11**、`0.81×` **0 处**；
+  默认「板块资金」组 **1899px** / 正文 931px（≈2.0 屏）；「全部板块」每页 **50** 行、搜「华体」命中 **3** 个板块、
+  空表给原因、按内部上涨占比排序首位「广告营销」；控制台 error **0**。
+- 手机（390×844 移动 UA）：`#toolBody` **2099px**、8 张表**横溢 0**、文档横溢 **0**、无 `postbl`、
+  `.poscard` 实测 `background rgb(28,35,48)` / `flex-basis 46%`（此前无规则）、控制台 error **0**。
+
+**门禁**：`npm run check` **exit 0**（`test_dashboard` **601**（8j **一个字没改**）· `test_sectors_panel` **51** ·
+`test_sectors_verify` **60** · `test_constraints` **118** · `assert_counts` 全部未下降 · `acceptance` **16** ·
+`check_requires` **504 文件 / 941 处** ✓ · `pack_deploy --check` ✓ · `lint` 6 条 ✓ · `constraints` 18 条 ✓）。
+重启服务（`schtasks /End` → 旧 node 7788 未退出 ⇒ `Stop-Process` → `/Run`，新 pid **13500**）后
+`/sectors_panel.js` 会话 200、匿名 401。
+
+**剩余**：板块资金流**多日趋势**做不了 —— `data/sectors/` 只有 1 天存档（`sectors_archive.js` 未进收盘链），
+需先接线积累 ≥5 天，另立一轮；服务端 7 个缺失存档日（0928–1016）仍缺（只在当天可抓，不可追溯重建）。

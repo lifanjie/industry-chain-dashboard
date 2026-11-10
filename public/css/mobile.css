@@ -310,6 +310,35 @@
   .sbadge.s2{color:#d29922; border:1px solid #d2992255; background:#241f12;}
   .witem .c{font-size:calc(11.5px * var(--fs)); font-weight:600; flex-shrink:0; min-width:52px; text-align:right;}
   .note{font-size:calc(10.5px * var(--fs)); color:var(--sub); margin-top:12px; line-height:1.8; padding-bottom:20px;}
+  /* ===== 资金纵深抽屉（2026-11-11）：手机页此前**一条规则都没有** —— `.aasec/.possum/.poscard`
+     是桌面 `dashboard.css` 的类，而手机只加载本文件 ⇒ 区块头与基调卡全裸（标题/数字挤成一行）。
+     这里补一套**紧凑版**：基调卡两列自适应、表头小一号、tab 横滚。 */
+  .aasec{margin:12px 0 4px; font-size:calc(11.5px * var(--fs)); color:var(--sub); border-bottom:1px solid var(--line); padding-bottom:4px;}
+  .aahint{display:block; color:var(--sub); font-size:calc(10.5px * var(--fs)); margin:4px 0 0; line-height:1.5;}
+  .possum{display:flex; gap:8px; flex-wrap:wrap; margin:6px 0 10px;}
+  .poscard{flex:1 1 46%; min-width:140px; background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:8px 10px;}
+  .poscard .k{font-size:calc(10.5px * var(--fs)); color:var(--sub);}
+  .poscard .v{font-size:calc(15px * var(--fs)); font-weight:600; margin-top:3px;}
+  .poscard .code{font-size:calc(10px * var(--fs)); color:var(--sub); margin-top:3px; line-height:1.5;}
+  .fnote.warnc{color:var(--warn);}
+  .secmeta{font-size:calc(10.5px * var(--fs)); color:var(--sub); margin:0 0 8px; line-height:1.6;}
+  .sectabs{display:flex; gap:6px; overflow-x:auto; margin:2px 0 8px; padding-bottom:8px; border-bottom:1px solid var(--line); -webkit-overflow-scrolling:touch;}
+  .secTab{flex:0 0 auto; background:var(--panel2); border:1px solid var(--line); color:var(--sub); padding:6px 12px; border-radius:8px;
+    font-size:calc(12.5px * var(--fs)); white-space:nowrap; font-family:inherit;}
+  .secTab.active{background:var(--accent); border-color:var(--accent); color:var(--onaccent); font-weight:600;}
+  .secgrp[hidden]{display:none;}
+  .secfilter{display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:8px 0 6px;}
+  .secsel,.secq{background:var(--panel2); border:1px solid var(--line); color:var(--txt); border-radius:8px;
+    padding:calc(6px * var(--fs)) 8px; font-size:calc(12.5px * var(--fs)); font-family:inherit; outline:none;}
+  .secq{flex:1 1 140px; min-width:120px;}
+  .secbtn{background:var(--panel2); border:1px solid var(--line); color:var(--txt); border-radius:8px;
+    padding:calc(6px * var(--fs)) 10px; font-size:calc(12px * var(--fs)); white-space:nowrap; font-family:inherit;}
+  .secmore{font-size:calc(10.5px * var(--fs)); color:var(--sub); margin:6px 0 2px; line-height:1.6;}
+  .secmore b{color:var(--txt);}
+  .seclink{background:none; border:none; padding:0; color:var(--accent); font:inherit; text-align:left;}
+  .rk{display:inline-block; min-width:16px; color:var(--sub);}
+  .secb{white-space:nowrap;}
+  .secrow:active td{background:var(--hover);}
   /* 手机健康横幅只占一行：完整文案在 title 里（桌面端保留两行）。它常驻在 ctrl 与卡片之间，
      100px 的 5 行告警会把卡片首屏再推下去 —— 摘要一行仍如实说“是什么问题”。 */
   @media (max-width:900px){

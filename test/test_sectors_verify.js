@@ -144,8 +144,10 @@ section("4. 整条链路（注入 fetchJson，零网络）");
     const srv = fs.readFileSync(path.join(DIR, "server.js"), "utf8");
     chk("server.js 把 boardsStale 透出给前端", /boardsStale/.test(srv) && /boardsFrom/.test(srv));
     /* ★ 2026-10-02：面板渲染（表旁的 stale / 降级源说明）已搬进**两页共用**的 `sectors_view.js`
-     *   （用户点名「手机端添加资金纵深入口」，不抽就得写第二份渲染）⇒ 判据跟着代码走，别再读 dashboard_app.js。 */
-    const dash = fs.readFileSync(path.join(DIR, "public", "js", "sectors_view.js"), "utf8");
+     *   （用户点名「手机端添加资金纵深入口」，不抽就得写第二份渲染）⇒ 判据跟着代码走，别再读 dashboard_app.js。
+     * ★ 2026-11-11：IA/UI 重构把渲染与交互**再搬一层**到 `sectors_panel.js`（`sectors_view.js` 只剩入口适配），
+     *   ⇒ 判据继续跟着代码走：读实现文件，断言本身一个字没放宽（仍是"表旁必须有 stale / 降级源说明"）。 */
+    const dash = fs.readFileSync(path.join(DIR, "public", "js", "sectors_panel.js"), "utf8");
     chk("★ 面板表旁边有 stale 说明（不只依赖横幅）", /meta\.boardsStale === true/.test(dash) && /本次未取到/.test(dash));
     const mob = fs.readFileSync(path.join(DIR, "public", "js", "mobile_app.js"), "utf8");
     chk("手机端复用同一健康判定（故 inherit 该告警）", /SnapHealth/.test(mob));
