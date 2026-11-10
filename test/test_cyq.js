@@ -566,7 +566,7 @@ section("7. 数据包完整性（★ N190：缺失也**登记站点**、判不�
   /* ★ 2026-10-15（用户明确许可）：池 **1107 → 1544**（+39%，新增 limitup/space/ecom 等链）后这四条按需加载体积上限重定 ——
  *   cyq_data 320→**420KB**（实测 407KB）· cyq_trend 260→**320KB**（302KB）· cyq_hist 400→**500KB**（483KB）· cyq_bars_long 9→**13MB**（11,885KB）。
  *   ⚠ 这是**放宽**门禁，依据是「体积随池子线性增长」这条实测关系；**只许因池子变大而重定，不许为了让测试变绿而调**。 */
-chk("体积可控（cyq_data.js < 450KB —— 池 1544→1600 后按「线性随池」重定，实测 421KB）", D ? fs.statSync(dp).size < 450 * 1024 : true, D ? Math.round(fs.statSync(dp).size / 1024) + " KB" : ND);
+chk("体积可控（cyq_data.js < 486KB —— 池 1544→1600 定 450KB，2026-11-10 池 1727 按「线性随池」×1727/1600 重定；实测 450.7KB）", D ? fs.statSync(dp).size < 486 * 1024 : true, D ? Math.round(fs.statSync(dp).size / 1024) + " KB" : ND);
   /* ★ 2026-10-05：形态摘要（shape/dense/pks）进快照 ⇒ 阈值从 260KB 放宽到 320KB。
    *   实测 217KB → 260KB（+43KB，约 +44B/只），换来"主表/链级榜/手机卡片都能看形态"。
    *   ⚠ 与 cyq_hist.js 的 `p` 是否逐只一致，在**直方图**那一节判（两包的变量都在那儿）。 */
@@ -697,7 +697,7 @@ chk("体积可控（cyq_data.js < 450KB —— 池 1544→1600 后按「线性�
    *   两包同一次运行生成 ⇒ shape/dense 是同一次判读的两个出口；不一致说明某处又判了一遍。 */
   chk("★ 快照的 shape/dense 与直方图的 p 逐只一致（同一次判读的两个出口）", H_OK ? snapShapeBad.length === 0 : true,
     H_OK ? "比对 " + snapShapeN + " 只，不一致 " + snapShapeBad.length + " 只" : NDH);
-  chk("直方图体积可控（< 540KB，按需加载；P1 的形态字段每只约 +70B）", H_OK ? fs.statSync(hp).size < 540 * 1024 : true, H_OK ? Math.round(fs.statSync(hp).size / 1024) + " KB" : NDH);
+  chk("直方图体积可控（< 583KB，按需加载；池 1600 定 540KB，2026-11-10 池 1727 按 ×1727/1600 重定；实测 544.7KB）", H_OK ? fs.statSync(hp).size < 583 * 1024 : true, H_OK ? Math.round(fs.statSync(hp).size / 1024) + " KB" : NDH);
   /* ★ N190：下面三条查的是 sw/server/pack 的**登记**，与数据在不在无关 ⇒ 移出数据闸门、永远真判 */
   chk("★ 直方图**不进** sw 壳缓存（首屏不预下载）", !/\.\/cyq_hist\.js/.test((sw.match(/const SHELL = \[([\s\S]*?)\];/) || [])[1] || ""));
   chk("cyq_hist.js 在 STATIC_ALLOW 与 DATA_FILES 里（否则运行时 404 或永远陈旧）",
