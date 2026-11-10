@@ -83,6 +83,8 @@
   <!-- ===== 每日选股 + 连榜视图 =====
        面板由 picks_view.js 自包含渲染（容器 id 是挂载点）；数据 picks_data.js 由服务端收盘后生成。 -->
   <div id="viewPICKS" style="display:none;">
+    <!-- §七百二十：选股连榜的独立页入口（与桌面 /picks 同一份 picks_view.js） -->
+    <div class="mchips" style="padding:0 2px 6px;"><a class="mchip" href="/picks" style="text-decoration:none;color:inherit;">↗ 选股连榜独立页</a></div>
     <div id="picksView"></div>
     <div class="note">📈 <b>每日选股与连榜</b>：收盘后按同一套规则选出 top10 并逐日记录，连续被选中的天数只是<b>入选记录</b>——天数多不代表更值得建仓（该假设已实测否证）。<br><b>连榜是入选记录，不是收益预测</b>——面板里的「连榜档位 × 前瞻收益」才是对它的实测验证。局限：股性/质量为当前快照（前视偏差）、股票池含幸存者偏差、前瞻收益未计交易成本。</div>
   </div>

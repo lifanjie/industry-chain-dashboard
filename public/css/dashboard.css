@@ -97,6 +97,11 @@
    * 旧版 34 个控件平铺一行：1920 下 2 行 123px，390 下变成单列 grid 共 1556px（≈1.8 屏）。
    * 现在：① .tb-main 范围与排序 ② .tb-side 筛选/显示（<details> 收起） ③ .tbpanels 面板横带。 */
   .toolbar{display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; margin-bottom:8px;}
+  /* §七百二十：桌面宽屏把工具栏钉在视口顶部（链/搜索/排序/刷新随时可用）。
+   * 表头 sticky 是相对 .tablebox 的，不钉在视口，因此不会与本条重叠；窄屏/手机不启用。 */
+  @media (min-width:901px){
+    .toolbar{position:sticky; top:0; z-index:15; background:var(--bg); padding:4px 0; box-shadow:0 1px 0 var(--line);}
+  }
   .tb-main{display:flex; flex-wrap:wrap; gap:8px; align-items:center; flex:1 1 auto; min-width:0;}
   .tb-side{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-left:auto;}
   .toolbar input[type=text]{background:var(--panel); border:1px solid var(--line); color:var(--txt); padding:7px 12px; border-radius:8px; width:220px; outline:none;}

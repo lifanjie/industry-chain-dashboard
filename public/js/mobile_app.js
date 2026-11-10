@@ -653,7 +653,7 @@ async function openNewsM() {
   const sCls = s => s === "bull" ? "up" : (s === "bear" ? "down" : "flat");
   const sTxt = s => s === "bull" ? "看多" : (s === "bear" ? "看空" : "中性");
   const iTxt = i => i === "high" ? "强" : (i === "mid" ? "中" : "弱");
-  let h = '<div class="mnote">累计 ' + (d.count || 0) + " 条 · 存档 " + (ar.days || 0) + " 天（" + (ar.canReplay ? "已可回放" : "需 ≥" + (ar.gate || 60) + " 天") + "）· 消息面 E0 只并列、不进分不改榜</div>";
+  let h = '<div class="mnote"><a class="mchip" href="/news" style="text-decoration:none;color:inherit;margin-right:8px;">↗ 独立页 /news</a>累计 ' + (d.count || 0) + " 条 · 存档 " + (ar.days || 0) + " 天（" + (ar.canReplay ? "已可回放" : "需 ≥" + (ar.gate || 60) + " 天") + "）· 消息面 E0 只并列、不进分不改榜</div>";
   const adjSec = (label, arr, clsName) => {
     if (!arr.length) return "";
     return '<div class="aasec" style="margin-top:8px;">' + label + "（" + arr.length + "）</div><table class='mtbl'><tbody>" +
