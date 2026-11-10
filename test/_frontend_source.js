@@ -29,9 +29,9 @@ const DESKTOP_JS = ["dashboard_boot.js", "ui_core.js", "event_delegate.js", "pw_
   "sectors_view.js", "dashboard_app.js",
   /* ★ 2026-10-02：推送弹窗整块从 `dashboard_app.js` 拆出（它是长度棘轮热点）——
    *   **只上桌面页**：`mobile.html` 有自己的推送路径，而且没有 `#pushBody`/`fetchJson` 的同一套壳。 */
-  "push_view.js"];
+  "push_view.js", "focus_trap.js"];
 const MOBILE_JS = ["event_delegate.js", "ui_core.js", "cyq_core.js", "cyq_analysis.js", "futures_view.js", "picks_side_view.js", "picks_view.js", "cyq_view.js",
-  "sectors_view.js", "mobile_boot.js", "mobile_app.js"];const AUTH_JS = ["event_delegate.js", "pw_policy.js", "auth_app.js"];
+  "sectors_view.js", "mobile_boot.js", "mobile_app.js", "focus_trap.js"];const AUTH_JS = ["event_delegate.js", "pw_policy.js", "auth_app.js"];
 
 function withScripts(pageFile, list) {
   const head = fs.readFileSync(PUB(pageFile), "utf8");

@@ -1078,26 +1078,32 @@ strength=1 **171 条 / 83 个 A 股代码**。
   页面健康横幅 `h=0`（正常时本就不占位）。
 - 7 个缺失存档日（20260928/29/30、20261008/09/14/16）**仍缺**：快照只能当天抓，`history_backfill --flow-gap`
   只补已存在存档里的 `mainFlow`，无法追溯重建；环路 dry 继续留证，未手改 `data/`。
-- `server.stale` 仍在：服务进程早于 `ai_api.js`；重启有外部副作用（需 `--allow-restart`），本轮未执行。
+- `server.stale`：已用受管计划任务 `dsh-dashboard` 重启（`schtasks /End` → 停旧 pid **19812** → `schtasks /Run`），
+  新 pid **23772**、`/focus_trap.js` **200**；新进程加载 `ai_api.js`，`server.stale` 消失，健康 **ok**。
 
 **C · 浏览器套件（隔离临时数据根，不碰生产）**
 - 复制 `data/` 到 `%TEMP%` 的独立根、写入临时 `admin/admin123`、端口 8123/8124，跑完删除临时目录；
   生产 `data/` 无写入。
-- `test_render_diff.js 8123`：**42/42 通过**（含 CSP、外链样式、差量渲染、空表原因、data-arg、键盘路径）。
-- `test_futures.js --browser 8123`：**161/165**，4 条失败全部围绕阈值状态（`hf_CL` 被同文件 API 小节留在
-  **999/8**，浏览器小节仍期望 3）：`/api/futures` 阈值、999 不命中、输入框默认 3%、`futThr=3`。
-  **默认折叠**与手机端断言通过；不是本轮 UI 改动引入，属浏览器套件的**测试状态隔离问题**（未改测试放水）。
+- `test_render_diff.js 8126`（focus_trap 后复跑）：**42/42 通过**（含 CSP、外链样式、差量渲染、空表原因、data-arg、键盘路径）。
+- `test_futures.js --browser`（8123/8125，`DSH_DATA_DIR` 与服务端同根）：**161/165**，3 条失败：
+  `恢复 memo.json 后命中数 0/1`、`futThr=999`、`原油阈值输入框 999`。根因是同一文件 API 小节把 `hf_CL`
+  覆盖留在服务端 memo，浏览器小节在同进程内仍读到该覆盖（**测试状态隔离**，不是 UI）。
+  **默认折叠**与手机端断言通过；未改测试放水。
 
 **B · UI 收尾**
 - 桌面工具栏 **sticky**（`@media min-width:901px`）：滚动 800px 后 `.toolbar top=0`、高 43；表格首行
   **489 / 529**（健康 ok 时不再有 41px 横幅），首屏约 **13 行**；未与表头重叠（表头 sticky 仍只在 `.tablebox` 内）。
-- 桌面弹窗 **focus trap**：Tab / Shift+Tab 在弹窗内循环（实测 `wrap=true`、`back=true`），关闭后焦点回到触发元素
-  （`restored=true`）；只接管 `.modal-mask`，手机抽屉不在此列。
+- **focus_trap.js 共用**（新文件，桌面 + 手机）：桌面 `.modal-mask` 与手机 `.drawer` 都 Tab/Shift+Tab 循环，
+  关闭焦点回触发元素；实测桌面/手机 `wrap/back/restored=true`。登记：两页 `<script>` / sw SHELL / STATIC_ALLOW /
+  `pack_deploy` / `_frontend_source` + `test_dashboard`；`CACHE v209 → v210`。
 - 手机：`#viewPICKS` 加 `/picks` 独立页入口（`picksLink=true`）；消息面抽屉顶部加 `/news` 独立页链接；
-  卡片首行 **369**、横溢 0；`sw.js` CACHE **v208 → v209**。
-- 仍保留：手机消息面弹窗与 `/news` 两份渲染（独立页入口已给，未删旧实现）；手机抽屉未做 focus trap。
+  卡片首行 **369**、横溢 0。
+- 仍保留：手机消息面弹窗与 `/news` 两份渲染（独立页入口已给，未删旧实现）；手机抽屉 focus trap 已由共用文件覆盖。
 
-**最终门禁**：`npm run check` **exit 0**（`test_dashboard` 601 · `test_data_state_counts` 30 · `test_delegation` 49 ·
-`test_futures` 113 · `test_table_align` 28 · `assert_counts` 81 个套件运行期项数全部未下降 · `acceptance` 16 ·
-`check_requires` 497 文件 / 939 处 ✓ · `pack_deploy --check` ✓ · `lint` 6 条规则 ✓ · `signal_reliability --selftest` 39）。
+**最终门禁**（focus_trap 后重跑）：`npm run check` **exit 0**（`test_dashboard` 601 · `test_data_state_counts` 30 ·
+`test_delegation` 49 · `test_futures` 113 · `test_table_align` 28 · `assert_counts` 81 个套件运行期项数全部未下降 ·
+`acceptance` 16 · `check_requires` **498** 文件 / 939 处 ✓ · `pack_deploy --check` ✓（前端 54 个脚本，含 focus_trap.js）·
+`lint` 6 条规则 ✓ · `signal_reliability --selftest` 39）。
 `assert_counts` 另提示 `test_push_news.js` 运行期 41→47（基线偏松，**不是**本轮改动，未更新基线）。
+重启后 `loop --dry`：健康 **ok**、`server.stale` 消失、**0 个计划动作**（当时只剩工作区未提交的 4 条 warn/脏标记；
+提交后复查应为 3 条 info/warn 且仍 0 动作）。

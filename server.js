@@ -608,7 +608,7 @@ function gzCachePut(file, size, mtime, enc, buf) {
 const STATIC_ALLOW = new Set([  "storage_dashboard.html", "mobile.html", "auth.html", "lhb.html", "limitup.html", "us.html", "news.html", "picks.html",
   "dashboard.css", "mobile.css", "auth.css", "lhb.css", "us.css", "nav.css", "workbench.css",
   "manifest.webmanifest", "sw.js",
-  "ui_core.js", "news_feed_view.js", "news_filter_parts.js", "news_filter_view.js", "news_view.js", "news_app.js", "picks_app.js", "sectors_view.js", "picks_side_view.js", "picks_intra_view.js", "auth_app.js", "mobile_app.js", "mobile_boot.js", "dashboard_app.js", "push_view.js", "dashboard_boot.js", "event_delegate.js", "pw_policy.js", "sort_registry.js", "market_data.js", "quote_source.js", "cyq_core.js", "cyq_analysis.js", "chart_view.js", "positions.js", "signals_view.js", "render_table.js", "lhb_app.js", "lhb_detail.js", "lhb_spark.js", "lhb_cross.js",
+  "ui_core.js", "news_feed_view.js", "news_filter_parts.js", "news_filter_view.js", "news_view.js", "news_app.js", "picks_app.js", "sectors_view.js", "picks_side_view.js", "picks_intra_view.js", "auth_app.js", "mobile_app.js", "mobile_boot.js", "dashboard_app.js", "push_view.js", "focus_trap.js", "dashboard_boot.js", "event_delegate.js", "pw_policy.js", "sort_registry.js", "market_data.js", "quote_source.js", "cyq_core.js", "cyq_analysis.js", "chart_view.js", "positions.js", "signals_view.js", "render_table.js", "lhb_app.js", "lhb_detail.js", "lhb_spark.js", "lhb_cross.js",
   "presets.js", "fin_data.js", "h1_data.js", "quality.js", "us_data.js", "us_app.js", "us_core.js", "us_chains.js", "us_link.js", "site_nav.js", "theme_core.js",
   "futures_core.js", "futures_data.js", "futures_view.js",
   "picks_view.js", "picks_data.js", "night_data.js",

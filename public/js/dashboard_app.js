@@ -122,25 +122,7 @@ document.addEventListener("keydown", e => {
     e.preventDefault(); el.click();
   }
 });
-/* §七百二十：桌面弹窗 focus trap（Tab 循环 + 关闭后焦点回触发元素）。 */
-(function () {
-  if (window.__focusTrap || typeof window.openModal !== "function" || typeof window.closeModal !== "function") return;
-  window.__focusTrap = true;
-  const F = 'button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
-  const oo = window.openModal, oc = window.closeModal; let last = null;
-  window.openModal = function (id) { last = document.activeElement; const out = oo.apply(this, arguments); const m = document.getElementById(id), f = m && m.querySelector(F); if (f) setTimeout(function () { try { f.focus(); } catch (e) { } }, 0); return out; };
-  window.closeModal = function () { const out = oc.apply(this, arguments); if (last && document.contains(last)) { try { last.focus(); } catch (e) { } } last = null; return out; };
-  document.addEventListener("keydown", function (e) {
-    if (e.key !== "Tab") return;
-    const m = [].slice.call(document.querySelectorAll(".modal-mask")).filter(function (x) { return getComputedStyle(x).display !== "none"; })[0];
-    if (!m) return;
-    const f = [].slice.call(m.querySelectorAll(F)).filter(function (x) { return x.offsetParent !== null || x === document.activeElement; });
-    if (!f.length) return;
-    const a = f[0], b = f[f.length - 1], cur = document.activeElement;
-    if (e.shiftKey && (cur === a || !m.contains(cur))) { e.preventDefault(); b.focus(); }
-    else if (!e.shiftKey && (cur === b || !m.contains(cur))) { e.preventDefault(); a.focus(); }
-  });
-})();
+
 
 /* 表格密度：comfortable（默认）/ dense（紧凑），localStorage 记忆 */
 function loadDensity(){ try { return LS.getItem("dsh_density") === "1"; } catch(e){ return false; } }
