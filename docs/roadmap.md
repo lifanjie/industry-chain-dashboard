@@ -960,10 +960,18 @@ strength=1 **171 条 / 83 个 A 股代码**。
   `ExecStart` 生效 **4096** + `CHAIN_SKIP=picks,leftside` · **`NRestarts=0`** · available 6.97GB ·
   启动链 **`[14/14]` 0 失败**、随后 `[快照后]` 再跑一轮 `成功 3 / 跳过 11 / 失败 0` 共 8.0s ·
   `data/` **2336** 文件、mtime 13:45 · **`dsh-picks.timer` 仍 disabled**（8GB 机不跑 1668 池 picks）。
+- ★ **15:20 `dsh-picks` 首跑暴露一个会让链永不执行的缺陷**：守卫按修好的北京时间正确放行
+  （日志 `[picks-guard] 20261110 15:20（北京） => RUN · trading day, after close`），但任务结果 **255**、
+  日志只有 132 字节、没有 `==== start:` 行。根因：`run_picks.cmd` 的 `if errorlevel 1 (...)` 块里
+  `echo ... (see the line above) ...` 的**未转义右括号在解析期就闭合了块** ⇒ cmd 在**判断条件之前**就 255 中止。
+  已去掉括号，并在 `test/_picks_guard_cases.js` 加静态棘轮（四个 `run_*.cmd` 的 if-block 内 echo 不许含括号，
+  带「把 15:20 那版喂进去必须报 1 行」的负向用例）。
 - 全量 `test_picks.js` 结果：**751 通过 / 1 失败**。失败在 `11i5` 的「训练段 vs shortPlan 全样本」对拍：
   `fresh.days=27`（frozenAt 2026-09-16），训练段 0.39% 与全样本 0.32% **本就不该相等**（原断言前提失效）。
   修法是把 `frozenAt` 推到极远（全样本）再对拍：**0.32% vs 0.32% 完全一致**，`--only=11i5` 13 项通过。
   ⚠ **不是**放宽容差（仍是 0.02pp），是把「同一批天」的前提修正。
+  复跑用**冻结的 11-09 数据副本**（`DSH_DATA_DIR=…/dsh-data-frozen`，避开 15:05 收盘链写入）⇒
+  **752/752 全部通过**（`EXIT=0`）。
 - 判据：`node --max-old-space-size=8192 test/test_picks.js`（15:50 后数据稳定再跑一次全量）·
   `curl -s -o /dev/null -w '%{http_code}' https://lifanjie.cn/` ·
   `systemctl show dashboard.service -p NRestarts --value` · `journalctl -u dashboard | grep '\[14/14\]'`。

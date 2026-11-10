@@ -33,4 +33,24 @@ module.exports = function picksGuardCases(ctx) {
   chk("★ 2026-11-10：四个 run_*.cmd 的日志日戳都必须用 epoch+8h（不再依赖进程 TZ）—— run_push 是最后一个还在 spawn PowerShell 的",
     ["run_dashboard.cmd", "run_loop.cmd", "run_picks.cmd", "run_push.cmd"].every(f =>
       /Date\.now\(\)\+8\*3600000/.test(fs.readFileSync(P("deploy", f), "utf8"))));
+  /* ★ 2026-11-10（15:20 实测）：`if (...)` 块里的**未转义右括号**会让 cmd 在**解析期**就中止（255），
+   *   连条件都不判。`dsh-picks` 那一跑打印了守卫 RUN 行后直接死掉 ⇒ 重链一步都没跑。
+   *   判据：if-block 内的 echo 行不许含 `(` `)`。 */
+  function parenInBlockIssues(text) {
+    const lines = String(text).split(/\r?\n/);
+    let depth = 0; const bad = [];
+    lines.forEach((l, i) => {
+      const t = l.trim();
+      if (/^if\b.*\(\s*$/.test(t)) { depth++; return; }
+      if (/^\)\s*$/.test(t) && depth > 0) { depth--; return; }
+      if (depth > 0 && /^echo\b/i.test(t) && /[()]/.test(t)) bad.push(i + 1);
+    });
+    return bad;
+  }
+  const cmdNames = ["run_dashboard.cmd", "run_loop.cmd", "run_picks.cmd", "run_push.cmd"];
+  const cmdBad = cmdNames.filter(f => parenInBlockIssues(fs.readFileSync(P("deploy", f), "utf8")).length);
+  chk("★ 2026-11-10：四个 run_*.cmd 的 if-block 内 echo 不许含未转义括号（实测让 dsh-picks 在守卫后 255 中止、链一步没跑）",
+    cmdBad.length === 0, "违例：" + cmdBad.join("、"));
+  chk("★ 负向（守卫不许空转）：把 15:20 那一版 `echo ... (see the line above) ...` 喂进同一判据必须报 1 行",
+    parenInBlockIssues("@echo off\r\nif errorlevel 1 (\r\n  echo SKIP (see the line above); nothing was run\r\n  exit /b 0\r\n)\r\n").length === 1);
 };

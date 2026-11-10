@@ -36,8 +36,12 @@ if not exist "data\logs" mkdir "data\logs"
 set "LOG=data\logs\picks-%DAY%.log"
 echo [%DATE% %TIME%] ==== picks-guard ==== >> "%LOG%"
 node deploy\picks_guard.js >> "%LOG%" 2>&1
+rem 2026-11-10: keep the SKIP echo free of round brackets. Inside an if-block an unescaped
+rem closing bracket ends the block early and cmd aborts with 255 BEFORE evaluating the
+rem condition -- measured: the 15:20 task printed the guard RUN line and died with 255,
+rem so the heavy chain never started. Guarded by test/_picks_guard_cases.js.
 if errorlevel 1 (
-  echo [%DATE% %TIME%] ==== SKIP: picks-guard refused (see the line above); nothing was run ==== >> "%LOG%"
+  echo [%DATE% %TIME%] ==== SKIP: picks-guard refused -- see the line above; nothing was run ==== >> "%LOG%"
   exit /b 0
 )
 echo [%DATE% %TIME%] ==== start: node --expose-gc --max-old-space-size=8192 src/server/close_chain.js --only=picks,leftside --refetch ==== >> "%LOG%"
