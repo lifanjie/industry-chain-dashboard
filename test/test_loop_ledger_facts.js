@@ -339,7 +339,10 @@ chk("★ N100：**真数据上不许假报** —— 判据走**注入时钟**（
     if (!real || !real.length) return true;                 /* ★ N206：日历取不到也判不了 —— 守卫必须在**索引之前** */
     const bound = L.calBoundary({ dates: real, gen: c && c.gen });
     const lastAt = (realLed.rounds[realLed.rounds.length - 1] || {}).at, lastDay = String(real[real.length - 1]).replace(/\D/g, "");
-    const horizon = (c && c.gen ? String(c.gen).slice(0, 10).replace(/\D/g, "") : ""), runDay = new Date(Date.parse(String(lastAt))).toISOString().slice(0, 10).replace(/\D/g, ""), late = L.staleTradingItem(real, bound, lastAt, Date.parse(bound.slice(0, 4) + "-" + bound.slice(4, 6) + "-" + bound.slice(6, 8) + "T23:59:00+08:00")), anyLater = real.some(d => { const s = String(d).replace(/\D/g, "").slice(0, 8); return s.length === 8 && s > runDay && s <= bound; }), res = L.staleTradingItem(real, bound, lastAt, Date.now());
+    /* ⚠ 2026-11-10：`runDay` 必须与产品 `staleTradingItem` **同一个日键实现**（`day_key.ymdCompact`，本地日）。
+     *   旧写法用 `toISOString()`（UTC）：台账里 01:59 CST 那轮存的是前一天 17:59Z ⇒ 被算成"前一天跑的"，
+     *   于是把今天（日历 gen 已到 11-10）当成"本轮之后还有一个交易日" ⇒ 假报（真数据上 16:21 实测必红）。 */
+    const runDay = require(P("src", "shared", "day_key.js")).ymdCompact(Date.parse(String(lastAt))), horizon = (c && c.gen ? String(c.gen).slice(0, 10).replace(/\D/g, "") : ""), late = L.staleTradingItem(real, bound, lastAt, Date.parse(bound.slice(0, 4) + "-" + bound.slice(4, 6) + "-" + bound.slice(6, 8) + "T23:59:00+08:00")), anyLater = real.some(d => { const s = String(d).replace(/\D/g, "").slice(0, 8); return s.length === 8 && s > runDay && s <= bound; }), res = L.staleTradingItem(real, bound, lastAt, Date.now());
     return /^\d{8}$/.test(bound) && bound === (lastDay > horizon ? lastDay : horizon) &&
       (anyLater ? late !== null : late === null) &&                 /* 边界日结束时：更晚的交易日有则必报、没有则必不报 */
       (res === null || (/交易日/.test(res) && /Mon\.\.Fri 15:40/.test(res)));   /* 真钟只判形态（真报警不许被当成假报） */
