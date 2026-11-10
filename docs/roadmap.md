@@ -898,3 +898,56 @@ strength=1 **171 条 / 83 个 A 股代码**。
 
 **遗留**：生产 picks 自更新在 8GB 上不可行（升配/缩池/本地每日发布三选一，不要直接 enable timer）；
 全量 `test_picks.js`（≈24 分钟）未跑（选股逻辑未改，只改执行位置与任务）；`run_*` 的零点日志文件名待复核。
+
+## §七百一十六 全面体检：picks_guard 时区 / 盘中新鲜度门 / 推送复核上限（2026-11-10）
+
+**触发**：用户要求「全面检测系统BUG并修复 + 发布阿里云生产」。计划批准后先复核起点：`git status --porcelain` 空、HEAD `f5197f2`。
+
+**观测基线（实测）**
+- `npm run check` **EXIT=0**（86 条命令；本机约 18 分钟，其中 `assert_counts` **507.4s** / 81 个套件）。
+- `test_dashboard` **600 项**（原 598，+2 条新鲜度负向/盘中用例）· `test_push_news` **47 项** ·
+  `test_loop_manual_cli` **70 项**（原 67，+3 条 picks_guard 用例，落在 helper 里）·
+  `test_picks.js --fast` **292 项**（跳 16 节）· `lint` 6 条规则全绿 · `constraints` 18 条 claim 全过 ·
+  `check_requires` 497 文件 / 939 处 · `pack_deploy --check` 四项一致。
+- 生产：`dashboard.service` active、`NRestarts=0`、available 6.6–7.0GB、`sw.js=dsh-shell-v207`（与本地同）、盘 28G 空闲、证书到 2027-03-15。
+- 数据：日线 2026-11-09 / picks 头部 11-09 / 连榜 20261109 / 快照 **11-10（盘中）**。
+
+**修掉的三条代码缺陷（每条都有负向或对拍用例）**
+1. **`deploy/picks_guard.js` 用进程本地时间判 15:05–23:30**。实测同一瞬间 `2026-11-10T07:20:00Z`：
+   `TZ=UTC` ⇒ `minutes=440` ⇒ `SKIP before 15:05`；`TZ=Asia/Shanghai` ⇒ `920` ⇒ `RUN`
+   ⇒ 若任务环境是 UTC，15:20 的 `dsh-picks` 会**每天静默不跑**。改成 epoch+8h 的北京时间
+   （与 `run_*.cmd` 日志日戳同口径），并且**问日历的是北京时间那一天**（`Date.UTC(y,m,d,4)`）。
+   用例：`test/_picks_guard_cases.js`（两个真子进程 TZ 对拍 / 边界 / 四个 `run_*.cmd` 的 `+8h` 静态棘轮）。
+2. **新鲜度门校验了不进包的 `market_latest.json`**：它要求快照与日线同日 ⇒ **盘中任何发布都被挡**
+   （实测 11:57：日线 11-09、快照 11-10，`readFreshness` 直接 `ok:false`）。改成**只拒绝更旧**
+   （`mkt < bars`），更新记 `notes`（该文件属 HOLD、不进 zip）。用例：`test/_deploy_data_cases.js`
+   新增「盘中通过 + note」与「更旧仍失败」两条。
+3. **消息面推送的复核与 2000 条上限冲突**：`ai_api.addNews` 只保留末 `NEWS_CAP=2000` 条，而旧复核拿
+   **全部**本地条目去对 GET 返回 ⇒ 被上限挤掉的最旧条目必然判缺。台账实测
+   `2026-11-08 added=84 / verifiedMissing=49`、`2026-11-09 added=114 / verifiedMissing=94`，
+   **每次全量推送都 exit 1**。修法：`ai_api` 公开 `NEWS_CAP` + GET `cap`；`push_news.expectedRetained`
+   按 `addNews` 的真实语义（已存在就地更新、新键追加、保留末 cap）算出**应仍持有**的集合，只校验它，
+   并记 `verifiedScope` / `evictedByCap`；拿不到 `cap` ⇒ 退回校验全部（fail-closed）。
+   用例：`test/_push_news_cap_cases.js`（与真实 `addNews` 对拍 / 满仓 ok / 该在的读不回仍失败 / `--status` 同口径）。
+4. `deploy/run_push.cmd` 的日志日戳仍 spawn PowerShell 且用进程本地钟点（四个包装脚本里最后一个），
+   改成 epoch+8h（静态棘轮已把四个一起钉住）。
+
+**生产恢复缺口（实测 + 已修）**
+- `data/.alert_webhook` **不在** `--restore-user-state` 的种子里 ⇒ 侧别信号台账记了 3 条、**一条都没发出去**
+  （`/api/health` warn：「用户收不到，面板却显示推过了」）。已从本机 scp 到生产并 `chmod 600`；
+  生产 `alerts_server --dry` 现报 `webhookCfg: "configured"`。
+- 生产 admin 仍是默认 `admin/admin`（远程 `users.json` scrypt 比对 `isDefaultAdmin=true`、`mustChange` 未设）。
+  按用户选择改成 `archive/dev-out/dev-json/_push_cred.json` 里那个 9 位口令（`weakReason=null`，过策略；
+  `mustChange=true`），这样本地 08:35/11:35/15:10 的消息面推送不用改凭据就能登录。
+- `docs/上线发布清单.md` 已补：快照门口径、`.alert_webhook` 必须单独 scp、改密与凭据同步。
+
+**未修（数据残留，只披露）**：7 个交易日整日无存档（20260928/29/30、20261008/09/14/16，快照只能当天抓、
+不可追溯）· 3 个早期单票资金流缺口（停牌）· cyq 成功 1662/1668（6 只失败，`cyq_fail` 9 个代码含 301718）·
+`bars_fail` 4 只北交所 · `fetch_fail` 2 只。按既有口径不打上游。
+
+**判据命令**：`npm run check` · `node test/test_picks.js --fast` · `node test/test_loop_manual_cli.js` ·
+`node test/test_push_news.js` · `node scripts/lint.js` · `node scripts/constraints.js --check` ·
+`node tools/pack_deploy.js --check` · `node -e "require('./tools/deploy_data.js').readFreshness(require('./data_root.js').DATA)"`。
+
+**遗留**：`/api/health` 的侧别信号 warn 是**历史台账事实**（11-09 那 3 条投递失败），配置已修；
+要等下一次侧别信号推送（本地 picks 产出 11-10 数据并发布后）才会转 ok。全量 `test_picks.js` 在发布后跑。

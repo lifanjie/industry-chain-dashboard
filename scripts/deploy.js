@@ -113,7 +113,10 @@ function preflight(o, deps) {
   if (o.c && o.c.withData) {
     const fr = DT.readFreshness(DATA);
     if (!fr.ok) problems.push("本地数据不是最新的（发布包里会带旧数据）⇒ 先跑 `" + fr.fix + "`：\n    - " + fr.problems.join("\n    - "));
-    else notes.push("数据新鲜度：日线末日 " + fr.values.barsLast + " / picks 头部 " + fr.values.picksBars + " / 连榜最新 " + fr.values.picksLogLast + " / 快照 " + fr.values.marketDate);
+    else {
+      notes.push("数据新鲜度：日线末日 " + fr.values.barsLast + " / picks 头部 " + fr.values.picksBars + " / 连榜最新 " + fr.values.picksLogLast + " / 快照 " + fr.values.marketDate);
+      (fr.notes || []).forEach(n => notes.push(n));
+    }
   }
   return { ok: problems.length === 0, problems: problems, notes: notes };
 }

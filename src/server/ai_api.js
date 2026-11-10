@@ -470,6 +470,10 @@ function resolveDay(ctx, dateStr) {
 
 /* ---------- 消息面：写入（只做并列层） ---------- */
 const NEWS_KINDS = ["news", "announcement", "policy", "research", "rumor", "industry"];
+/* ★ 2026-11-10：上限的**唯一常量**。落盘截断与 GET 的 `cap` 都用它；推送端的"复核"必须知道
+ *   服务端最多能持有多少条 —— 旧实现拿全部 2000 条去对 GET 的 2000 条，被上限挤掉的最旧条目
+ *   必然判"缺"（实测 11-08 added 84 / missing 49；11-09 added 114 / missing 94）。客户端不许硬编码 2000。 */
+const NEWS_CAP = 2000;
 function addNews(dir, items, meta) {
   if (!Array.isArray(items)) return { error: "items 必须是数组" };
   const cur = loadNews(dir);
@@ -510,7 +514,7 @@ function addNews(dir, items, meta) {
   /* ★ 2026-11-06 修：`count` 旧实现取的是**截断前**的 `cur.items.length` —— 文件满 2000 条时再新增一条，
    *   返回 `total=2001` 而盘上只有 2000（API 在"总数"上说谎，upsert 的 total 断言也因此红）。
    *   现在先截断再取长度：**返回值与落盘内容一致**。 */
-  const kept = cur.items.slice(-2000);
+  const kept = cur.items.slice(-NEWS_CAP);
   const payload = { version: 1, updatedAt: new Date().toISOString(), count: kept.length, items: kept };
   fs.writeFileSync(newsOverlayPath(dir), JSON.stringify(payload, null, 1));
   return { ok: true, added: added, skipped: skipped, updated: updated, total: payload.count, file: NEWS_NAME,
@@ -519,7 +523,7 @@ function addNews(dir, items, meta) {
 function newsPayload(dir) {
   const cur = loadNews(dir);
   return { apiVersion: API_VERSION, count: cur.items.length, updatedAt: cur.updatedAt || null,
-    kinds: NEWS_KINDS, items: cur.items,
+    cap: NEWS_CAP, kinds: NEWS_KINDS, items: cur.items,
     schema: { code: "6 位代码", date: "YYYY-MM-DD（消息对应的交易日）", kind: NEWS_KINDS,
       title: "标题（≤300 字）", source: "来源", url: "链接", sentiment: "bull|bear|neutral",
       impact: "high|mid|low", confidence: "0~1（AI 自评置信度）", note: "你的判断（≤1000 字）" },
@@ -547,7 +551,7 @@ function bundlePayload(dir, opts) {
 }
 
 module.exports = {
-  API_VERSION, NEWS_NAME, NEWS_KINDS,
+  API_VERSION, NEWS_NAME, NEWS_KINDS, NEWS_CAP,
   ctxFor, ctxInfo, dateOf, resolveDay, formulaPayload, stockPayload, picksPayload, factorsPayload,
   bulkPayload, indexPayload, addNews, newsPayload, loadNews, bundlePayload, newsOverlayPath, BULK_COLUMNS,
   snapFreshness,

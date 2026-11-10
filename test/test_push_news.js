@@ -129,6 +129,8 @@ const cred = { base: "https://lifanjie.cn", name: "admin", pass: "x" };
     const r = await PN.push({ dir: tmp, cred: cred, fetch: t.f, local: { ok: true, file: "x", items: many } });
     chk("★ 分批：450 条 ⇒ 3 批（服务端单次硬限 200，>200 直接 413）", r.batches === 3 && r.added === 450, "batches=" + r.batches);
   }
+  /* ★ 2026-11-10：复核口径 vs 服务端 2000 条上限 —— 用例在 helper 里（保持本文件长度棘轮）。 */
+  await require("./_push_news_cap_cases.js")({ chk: chk, PN: PN, AI: AI, mkItem: mkItem, cred: cred, tmp: tmp });
   {
     const t = mkFetch({ cookie: "dsh_sid=abc", remote: [], postFail: true });
     const r = await PN.push({ dir: tmp, cred: cred, fetch: t.f, local: { ok: true, file: "x", items: [mkItem("600000", "2026-10-03", "甲")] } });

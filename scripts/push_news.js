@@ -102,6 +102,22 @@ function missingIn(localItems, remoteItems) {
   (localItems || []).forEach(x => { const k = keyOf(x); if (seen[k]) return; seen[k] = 1; if (!have[k]) missing.push(k); });
   return { missing: missing, have: Object.keys(have).length };
 }
+
+/** ★ 2026-11-10：推送后服务端**应当仍持有**哪些条目（纯函数）。
+ *  `ai_api.addNews` 的真实语义：已存在的键就地更新（不改变顺序）、新键追加到末尾、最后只保留末 `cap` 条；
+ *  `GET /api/ai/news` 回的正是这末 cap 条 ⇒ 被上限挤掉的**最旧**条目不可能读回，
+ *  拿它们判「缺」就是假失败（实测台账：added=84/114 而 verifiedMissing=49/94，每次全量推送 exit 1）。
+ *  `cap` 取自服务端 GET 的 `cap` 字段（唯一实现 `ai_api.NEWS_CAP`）；**拿不到就返回 null**，
+ *  调用方退回「校验全部」—— 判不了时只许更严，不许放宽。 */
+function expectedRetained(beforeItems, pushedItems, cap) {
+  const n = Number(cap);
+  if (!(n > 0)) return null;
+  const seen = {};
+  const merged = (beforeItems || []).slice();
+  merged.forEach(x => { seen[keyOf(x)] = 1; });
+  (pushedItems || []).forEach(x => { const k = keyOf(x); if (seen[k]) return; seen[k] = 1; merged.push(x); });
+  return merged.slice(-n);
+}
 function readLedger(dir) {
   try {
     const j = JSON.parse(fs.readFileSync(path.join(dir || DATA, LEDGER_NAME), "utf8"));
@@ -167,7 +183,8 @@ async function push(o) {
   const dir = opt.dir || DATA;
   const local = opt.local || loadLocal(dir);
   const out = { ok: false, stage: "load", local: (local.items || []).length, file: local.file,
-    added: 0, updated: 0, skipped: 0, prodBefore: null, prodAfter: null, verifiedMissing: null, batches: 0, error: "" };
+    added: 0, updated: 0, skipped: 0, prodBefore: null, prodAfter: null, verifiedMissing: null,
+    verifiedScope: null, evictedByCap: null, batches: 0, error: "" };
   if (!local.ok) { out.error = local.error; return out; }
 
   const items = filterSince(local.items, opt.since);
@@ -215,7 +232,13 @@ async function push(o) {
     return out;
   }
   out.prodAfter = after.json.count;
-  const m = missingIn(items, after.json.items);
+  /* 只校验"服务端还能持有"的那部分：cap 由服务端公开；拿不到 ⇒ scope=null ⇒ 退回校验全部 */
+  const scope = expectedRetained(before.json.items, items, after.json.cap);
+  out.verifiedScope = scope ? scope.length : items.length;
+  const scopeKeys = {};
+  (scope || items).forEach(x => { scopeKeys[keyOf(x)] = 1; });
+  out.evictedByCap = items.filter(x => !scopeKeys[keyOf(x)]).length;
+  const m = missingIn(scope || items, after.json.items);
   out.verifiedMissing = m.missing.length;
   if (m.missing.length) { out.error = "复核不一致：生产端读不回 " + m.missing.length + " 条（例：" + m.missing[0] + "）"; return out; }
   out.ok = true; out.stage = "done";
@@ -240,9 +263,14 @@ async function status(o) {
     return { ok: false, stage: "read", error: "读生产失败（HTTP " + r.status + "）：" + String(r.error || r.text || "").slice(0, 160) };
   }
   const picked = filterSince(local.items, opt.since);
-  const m = missingIn(picked, r.json.items);
+  /* 与 push 同一口径：只问"服务端还能持有"的那部分；被上限挤掉的条数单独报，不混进 missing */
+  const scope = expectedRetained(r.json.items, picked, r.json.cap) || picked;
+  const m = missingIn(scope, r.json.items);
+  const scopeKeys = {};
+  scope.forEach(x => { scopeKeys[keyOf(x)] = 1; });
   const last = (opt.ledger && opt.ledger.rounds && opt.ledger.rounds.length) ? opt.ledger.rounds[opt.ledger.rounds.length - 1] : null;
   return { ok: true, stage: "status", local: local.items.length, picked: picked.length, remote: r.json.count,
+    cap: Number(r.json.cap) || null, verifiedScope: scope.length, evictedByCap: picked.filter(x => !scopeKeys[keyOf(x)]).length,
     missing: m.missing.length, samples: m.missing.slice(0, 3), last: last };
 }
 
@@ -307,20 +335,23 @@ async function main() {
   const round = { at: new Date().toISOString(), base: cred.base, by: cred.name, auth: r.authSrc || null,
     file: path.basename(local.file),
     localAll: local.items.length, picked: r.picked, added: r.added, updated: r.updated, skipped: r.skipped,
-    prodBefore: r.prodBefore, prodAfter: r.prodAfter, verifiedMissing: r.verifiedMissing, batches: r.batches,
+    prodBefore: r.prodBefore, prodAfter: r.prodAfter, verifiedMissing: r.verifiedMissing,
+    verifiedScope: r.verifiedScope, evictedByCap: r.evictedByCap, batches: r.batches,
     ok: r.ok, stage: r.stage, error: r.error || "" };
   let led = null;
   try { led = writeLedger(DATA, round); } catch (e) { round.error = (round.error ? round.error + "；" : "") + "台账写入失败：" + e.message; }
 
   if (asJson) {
     console.log(JSON.stringify({ ok: r.ok, stage: r.stage, picked: r.picked, added: r.added, updated: r.updated, skipped: r.skipped,
-      prodBefore: r.prodBefore, prodAfter: r.prodAfter, verifiedMissing: r.verifiedMissing, batches: r.batches,
+      prodBefore: r.prodBefore, prodAfter: r.prodAfter, verifiedMissing: r.verifiedMissing,
+      verifiedScope: r.verifiedScope, evictedByCap: r.evictedByCap, batches: r.batches,
       error: r.error || null, ledger: led ? led.path : null }));
   } else if (r.ok) {
     console.log("[push] 完成 → " + cred.base + "\n" +
       "  本机 " + local.items.length + " 条（本轮推 " + r.picked + " 条，分 " + r.batches + " 批）\n" +
       "  生产：新增 " + r.added + " · 更新 " + r.updated + " · 幂等跳过 " + r.skipped + "\n" +
-      "  生产条数：" + r.prodBefore + " → " + r.prodAfter + "　复核：全部指纹都能读回 ✓\n" +
+      "  生产条数：" + r.prodBefore + " → " + r.prodAfter + "　复核：可持有的 " + r.verifiedScope + " 条全部指纹都能读回 ✓" +
+      (r.evictedByCap ? "（被 2000 条上限挤掉 " + r.evictedByCap + " 条最旧条目，不算漏推）" : "") + "\n" +
       "  台账：" + (led ? led.path + "（" + led.rounds + " 轮）" : "未写成"));
   } else {
     console.error("[push] 失败（" + r.stage + "）：" + r.error);
@@ -329,7 +360,7 @@ async function main() {
   return r.ok ? 0 : 1;
 }
 
-module.exports = { keyOf, loadLocal, filterSince, missingIn, readLedger, writeLedger, resolveCred, makeHttp, login, push, status,
+module.exports = { keyOf, loadLocal, filterSince, missingIn, expectedRetained, readLedger, writeLedger, resolveCred, makeHttp, login, push, status,
   LEDGER_NAME, LEDGER_CAP, BATCH, CRED_PATH };
 
 /* ★ 用 `process.exitCode` 而不是 `process.exit()`：Node 25 + undici 在**还有 keep-alive 句柄时**硬退会撞

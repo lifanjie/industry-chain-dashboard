@@ -224,7 +224,7 @@ function ymd(v) {
  * @returns {{ok:boolean, problems:string[], fix:string}}
  */
 function compareFreshness(v) {
-  const x = v || {}, problems = [];
+  const x = v || {}, problems = [], notes = [];
   const bars = ymd(x.barsLast);
   const pBars = ymd(x.picksBars);
   const pLog = ymd(x.picksLogLast);
@@ -232,11 +232,16 @@ function compareFreshness(v) {
   if (!bars) problems.push("data/daily_bars.js 读不到 BARS_META.last（日线未生成/文件坏了）");
   if (bars && pBars !== bars) problems.push("picks_data.js 头部「日线截至 " + (pBars || "—") + "」≠ 日线末日 " + bars + "（选股包与日线不是同一交易日）");
   if (bars && pLog !== bars) problems.push("picks_log.json 最新日 " + (pLog || "—") + " ≠ 日线末日 " + bars + "（连榜还没算到今天）");
-  if (bars && mkt && mkt !== bars) problems.push("market_latest.json 的 date " + mkt + " ≠ 日线末日 " + bars + "（快照与日线不同日）");
+  /* ★ 2026-11-10 修：market_latest.json **不进包**（见 HOLD：它是本机运行期快照，生产快照定时器自己写）。
+   *   旧判据要求「与日线同日」⇒ 盘中（09:30–15:05）它必然先变成"今天"而日线还是 T-1，
+   *   于是**任何盘中发布都被挡**（实测 2026-11-10 11:57 就是这个状态）。
+   *   判据改成**只拒绝更旧**：陈旧快照仍判失败；比日线新 = 盘中，属正常，记 note 让人看得见。 */
+  if (bars && mkt && mkt < bars) problems.push("market_latest.json 的 date " + mkt + " 早于日线末日 " + bars + "（快照陈旧；该文件不进包，但会作为 --restore 种子）");
+  else if (bars && mkt && mkt > bars) notes.push("market_latest.json（不进包）的 date " + mkt + " 比日线末日 " + bars + " 新，属盘中快照 —— 允许");
   if (x.picksDataMtime && x.picksLogMtime && x.picksDataMtime < x.picksLogMtime - 5000) {
     problems.push("picks_data.js 比 picks_log.json 旧（可能是「日志写了、包没落盘」的旧状态）");
   }
-  return { ok: problems.length === 0, problems: problems, fix: "npm run picks" };
+  return { ok: problems.length === 0, problems: problems, notes: notes, fix: "npm run picks" };
 }
 
 /** 从磁盘读真值并跑 compareFreshness（部署前置用；不读就返回判不了）。 */

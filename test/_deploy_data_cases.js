@@ -48,7 +48,13 @@ module.exports = function deployDataCases(ctx) {
     const good = DT.compareFreshness({ barsLast: "2026-11-09", picksBars: "2026-11-09", picksLogLast: "20261109", marketDate: "2026-11-09" });
     chk("deploy_data：陈旧 picks（头部 11-06 / 日线 11-09）必须判失败并点名 npm run picks",
       !bad.ok && bad.problems.some(p => /picks_data/.test(p)) && bad.fix === "npm run picks");
-    chk("deploy_data：四项同日才通过", good.ok && good.problems.length === 0);
+    chk("deploy_data：日线 / picks 头部 / 连榜三项同日即通过（快照同日也行）", good.ok && good.problems.length === 0);
+    const intraday = DT.compareFreshness({ barsLast: "2026-11-09", picksBars: "2026-11-09", picksLogLast: "20261109", marketDate: "2026-11-10" });
+    const staleMkt = DT.compareFreshness({ barsLast: "2026-11-09", picksBars: "2026-11-09", picksLogLast: "20261109", marketDate: "2026-11-08" });
+    chk("★ 2026-11-10：快照比日线**新**（盘中）必须通过，并把「不进包」记成 note —— 旧判据要求同日，09:30–15:05 任何发布都会被挡（实测 11-10 11:57 命中）",
+      intraday.ok && intraday.problems.length === 0 && intraday.notes.some(n => /盘中/.test(n)), JSON.stringify(intraday));
+    chk("★ 负向：快照比日线**旧**仍必须判失败（只把方向改对，没有放宽成「不同日都行」）",
+      !staleMkt.ok && staleMkt.problems.some(p => /market_latest/.test(p)));
     const p = DJ.parseArgs(["--code-only", "--restore"]);
     chk("deploy：--code-only 与 --restore 互斥（参数冲突）", p.errors.length === 1);
     const df = DJ.dirtyFindings(" M docs/结构体检报告.md\n M server.js\n");
