@@ -149,8 +149,10 @@ function loadMatchOverrides() {
 /* ---------- ① 板块资金流（东财 push2 板块列表） ---------- */
 async function fetchBoards() {
   const out = { industry: [], concept: [] };
-  /* 字段按"能取到"+逐步加字段两轮尝试：东财对不存在的字段会整包报错，先窄后宽更稳 */
-  const fieldSets = ["f12,f14,f2,f3,f62,f184", "f12,f14,f2,f3,f62,f184,f104,f105,f128"];
+  /* 字段两轮尝试：东财对不存在的字段会整包报错。
+   * ★ 2026-11-11 改**宽集优先**（原先窄集在前，一成功就 break ⇒ `f128/f140/f104/f105` **从未落盘**，
+   *   实测 1027 个板块的 `leader` 覆盖率 0/1027，面板「领涨股」列全是"—"）。宽集失败再退窄集，只少几列、不丢板块。 */
+  const fieldSets = ["f12,f14,f2,f3,f62,f184,f104,f105,f128,f140", "f12,f14,f2,f3,f62,f184"];
   const specs = [{ type: "industry", fs: "m:90+t:2" }, { type: "concept", fs: "m:90+t:3" }];
   for (const sp of specs) {
     let diff = null, usedErr = "";
@@ -182,6 +184,7 @@ async function fetchBoards() {
       if (num(x.f104) != null) b.upN = num(x.f104);
       if (num(x.f105) != null) b.dnN = num(x.f105);
       if (x.f128) b.leader = String(x.f128);
+      if (x.f140) b.leaderCode = String(x.f140);   /* f140 = 领涨股代码 ⇒ 面板点得开它的图表 */
       out[sp.type].push(b);
     });
     console.log("    ✓ " + sp.type + " " + out[sp.type].length + " 个板块");
