@@ -64,9 +64,9 @@ function toggleStarPermM() { setPerm(!PERM.star, PERM.bj); }
 function toggleBjPermM() { setPerm(PERM.star, !PERM.bj); }
 function updatePermLinksM() {
   const s = document.getElementById("starPermM");
-  if (s) { s.textContent = PERM.star ? "科创板·开" : "科创板·关"; s.style.color = PERM.star ? "#3fb950" : "#c9d6e4"; }
+  if (s) { s.textContent = PERM.star ? "科创板·开" : "科创板·关"; s.classList.toggle("on", PERM.star); }
   const b = document.getElementById("bjPermM");
-  if (b) { b.textContent = PERM.bj ? "北证·开" : "北证·关"; b.style.color = PERM.bj ? "#3fb950" : "#c9d6e4"; }
+  if (b) { b.textContent = PERM.bj ? "北证·开" : "北证·关"; b.classList.toggle("on", PERM.bj); }
 }
 let watch = loadWatch();
 function visibleStocks(){ return poolStocks().filter(s => watch.includes(s.code)); }
@@ -273,7 +273,7 @@ function applyHCM(){
   const on = !!state.hc;
   document.documentElement.setAttribute("data-hc", on ? "1" : "0");
   const a = document.getElementById("hcLinkM");
-  if (a) { a.textContent = on ? "高对比·开" : "高对比"; a.style.color = on ? "#ffd75e" : "#c9d6e4"; }
+  if (a) { a.textContent = on ? "高对比·开" : "高对比"; a.classList.toggle("on", on); }
 }
 function toggleHCM(){ state.hc = !state.hc; try { LS.setItem("dsh_hc", state.hc ? "1" : "0"); } catch(e){} applyHCM(); render(); }
 /* 浅色/深色主题：键与读写都走 theme_core.js（与 PC 同一份实现），这里只负责按钮文案 */
@@ -281,7 +281,7 @@ function applyThemeM(){
   const t = state.theme || "dark";
   Theme.apply(t);
   const a = document.getElementById("thLinkM");
-  if (a) { a.textContent = t === "light" ? "深色" : "浅色"; a.style.color = t === "light" ? "#0a66c2" : "#c9d6e4"; }
+  if (a) { a.textContent = t === "light" ? "深色" : "浅色"; a.classList.toggle("on", t === "light"); }
 }
 function toggleThemeM(){ state.theme = Theme.toggle(); applyThemeM(); render(); }
 
@@ -315,9 +315,9 @@ function renderAlertsM() {
     const shown = msgs.slice(0, 2).join(" · ") + (msgs.length > 2 ? " +" + (msgs.length - 2) : "");
     return `<span class="aaitem ${g.level}" data-act="openDrawer" data-arg="[&quot;${g.code}&quot;]">${esc(g.name)} <b>${esc(shown)}</b></span>`;
   }).join("");
-  box.style.display = "";
-  box.innerHTML = `<span class="fold" data-act="@hideParent" data-arg="[]">收起 ✕</span>🔔 <b class="hd">${groups.length} 只标的预警</b>（${scopeTxt}，共 ${list.length} 条信号）` + items +
-    (groups.length > picked.length ? `<span class="aaitem">…另 ${groups.length - picked.length} 只</span>` : "");
+  /* ★ 2026-11-10 §七百一十九：原生 <details> 摘要（一行），展开状态由元素自身保持（原来 217px 把卡片首屏推到 616px）。 */
+  const summary = `<b class="hd">${groups.length} 只标的预警</b>（${scopeTxt}，共 ${list.length} 条信号）` + (groups.length ? " · " + groups.slice(0, 2).map(g => esc(g.name)).join(" · ") : "");
+  box.style.display = ""; box.innerHTML = `<summary>🔔 ${summary}</summary><div class="aaitems">${items}` + (groups.length > picked.length ? `<span class="aaitem">…另 ${groups.length - picked.length} 只</span>` : "") + "</div>";
 }
 
 function render() {
@@ -892,7 +892,7 @@ function closeModal(mask) {
   if (!mask) { document.querySelectorAll(".dmask").forEach(x => x.style.display = "none"); document.querySelectorAll(".drawer").forEach(x => x.style.display = "none"); return; }
   mask.style.display = "none";
   const id = mask.id;
-  const map = { usmapMask: "usmapDrawer", useditMask: "useditDrawer", usalertMask: "usalertDrawer", watchMask: "watchDrawer", moreMask: "moreDrawer", toolMask: "toolDrawer" };
+  const map = { usmapMask: "usmapDrawer", useditMask: "useditDrawer", usalertMask: "usalertDrawer", watchMask: "watchDrawer", moreMask: "moreDrawer", toolMask: "toolDrawer", settingsMask: "settingsDrawer" };
   if (map[id]) document.getElementById(map[id]).style.display = "none";
 }
 /* 抽屉切页（与桌面 `chartTab` 同一套语义：四件套可见性只在这里管；`cyq` 页也不联网） */
@@ -1656,14 +1656,18 @@ timer = setInterval(refresh, freq * 1000);
 function renderHealthM(h) {
   const box = document.getElementById("healthBox");
   if (!box) return;
-  const v = (window.SnapHealth && SnapHealth.assess(h)) || { level: "warn", headline: "健康判定模块未加载", items: [] };
+  /* 与桌面端同一条（§七百一十九）：服务端已 applyTo 合并 sidePush/lag/flow，浏览器不得二次 assess 丢掉它们。 */
+  const v = (h && h.level && Array.isArray(h.items))
+    ? { level: h.level, headline: h.headline || "数据健康：需留意", items: h.items }
+    : ((window.SnapHealth && SnapHealth.assess(h)) || { level: "warn", headline: "健康判定模块未加载", items: [] });
   if (h && h.session) { state.session = h.session; renderMkt(); }   /* ★ 休市态（服务端判定，含节假日）→ 立刻重画徽章 */
   const bad = v.items.filter(x => x.level !== "ok");
   box.className = "hb lv-" + v.level;
   box.title = v.items.map(x => x.text).join("\n");
   box.innerHTML = (v.level === "ok" ? "✅ " : v.level === "error" ? "⛔ " : "⚠️ ") + esc(v.headline) +
     (bad.length > 1 ? `（点开看全部）` : "");
-  box.style.display = (v.level === "ok" && !bad.length) ? "none" : "";
+  /* 同桌面端：CSS `.hb` 默认 display:none，non-ok 时必须显式 block（否则横幅永远看不见）。 */
+  box.style.display = (v.level === "ok" && !bad.length) ? "none" : "block";
 }
 async function loadHealthM() {
   try {

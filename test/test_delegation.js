@@ -393,6 +393,9 @@ section("7. 静态可解析性（页面 data-act ↔ 前端函数定义）");
     chk("页面 " + p + " 用了 data-act ⇒ 必须加载 " + DELEGATE, loads,
       loads ? "已加载" : "缺 <script src=\"" + DELEGATE + "\">（按钮会全部失效）");
   });
+  /* §七百一十九：浅色主题下 #dbe4ee 是近白色，写在 `color:` 上就是白字白底（实测 1.13–1.28:1）。
+   * 只查声明、剥掉注释；token 定义（--num/--soft）不算违例。 */
+  chk("浅色主题：样式表不把近白 #dbe4ee 写死为正文色", !/color\s*:\s*#dbe4ee/i.test([path.join(DIR, "public", "css", "dashboard.css"), path.join(DIR, "public", "css", "mobile.css")].map(f => fs.readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "")).join("")));
 }
 
 /* ★ 2026-10-02：推送弹窗三个按钮的接线契约已单独成文件 `test/test_push_ui.js`

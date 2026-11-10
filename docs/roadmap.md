@@ -1004,3 +1004,63 @@ strength=1 **171 条 / 83 个 A 股代码**。
 **判据**：`node scripts/deploy.js --data-only` · `node test/test_cyq.js`（256）· `node test/test_flow_health.js`（14）·
 `node test/test_badge_clock.js`（111）· `node test/test_loop_ledger_facts.js`（76）· `node test/test_dashboard.js`（600）·
 `node scripts/lint.js` · `node scripts/assert_counts.js`（81 套件无下降）· 生产 `/api/health`。
+
+---
+
+## §七百一十九 看板信息架构与 UI 第二轮（2026-11-10）
+
+**用户点名**：「从信息架构和UI设计的角度，优化和完善产业链每日监控看板界面。」方案/取舍/判据见
+`docs/看板信息架构优化方案.md`。只改前端呈现，不改 `data/`、生成器、选股/信号/预警规则。
+
+**改前实测**（`page_probe`）：
+- 桌面 1920：header 79、期货细条 37、**分组卡 377**、chips 81、工具栏 35、面板带 42；**表格首行 858**
+  （首屏约 4 行）；默认 **35 列**（25 基础 + 10 业绩）、表宽 3220/容器 1886、整页 2287。
+- 手机 390：topbar 71、tabs 40、**A股预警条 217**、信号 33、工具 chips 66、**用户栏 36**、链 rail 42、
+  环节 35、搜索排序 38；**卡片首行 616**；整页 1280。
+- 浅色：`.num` **1.28:1**、手机卡片 `.mi b` **1.13:1**、`.mchip` **1.30:1**、`.fresh .ok` **1.54:1**。
+- 健康横幅：服务端 `warn`（sidePush），浏览器二次 `assess()` 后显示 ok；且 `.hb{display:none}` + `style.display=""`
+  使它**实际不可见**（实测 `h=0`）——「横幅说真话」前先得让它真的显示。
+
+**做了什么**
+- 桌面期货分组**默认折叠**（细条保留 5 个关键品种；手机 FUT tab 仍展开；`dsh_futcollapse` 记忆，`futToggle` 写存储）。
+- 面板横带分 **盘中 / 纵深 / 复盘** 三组；表头加**列组竖线**（趋势/成交/股性/筹码/资金/走势/业绩）。
+- 默认列改 **标准 15 列**（`std.off` 10 项）；只对「旧默认 = 25 列全开且无 `dsh_cols_ver`」一次性迁移，
+  自定义列不动（实测：全开 ⇒ 15 列 + `dsh_cols_ver=2`；`open=false` 的自定义 ⇒ 不迁移、版本键仍空）。
+- 手机：topbar + 主 tab 包进 `.stickyTop`；低频设置收进 **⚙ 抽屉**（移除 `#userBar`，`#userNameM` 放状态行）；
+  预警条改原生 `<details>` 摘要（展开状态跨 15s 重渲染保持）；工具 chips 单行横滚；健康横幅手机单行。
+- 主题 token：`--num/--soft/--ok/--err/--infobg/--info/--hover/--chartbg`（深/浅/高对比三套），
+  修 `.num`、active 态、`.card .mi b`、`.mchip`、`.fresh .ok`、`#chart`/SVG 背景；图表主色从 CSS `--up/--warn` 读。
+- 健康横幅以服务端 `level/headline/items` 为准（不二次 `assess` 丢 sidePush/lag/flow）；服务端 warn 时显式
+  `display:block`；`page_probe` 的 `healthCmp` 改为比较**页面渲染态**与服务端 `level`。
+- 最小可访问性：弹窗 `role=dialog`/`aria-modal`、Esc 关闭、chips `role=button` + Enter/Space；未做 focus trap。
+- `sw.js` CACHE **v207 → v208**；`test_futures` 增加默认折叠断言；`test_dashboard`/`test_delegation` 各加一条静态守卫。
+
+**改后实测**
+- 桌面：`#futTheme` **0**；健康横幅 **41**（`hb lv-warn`，`healthCmp.same=true`）；表格首行 **532 / 572**（含横幅），
+  首屏约 **12 行**；默认 **25 列**（标准 15 + 业绩 10），第 15 列右缘 **1647 < 1900**；`gstart` 可见 6 条；整页 **1961**。
+- 手机：预警条 **217 → 40**（展开 225，内容全在）；用户栏 **36 → 0**；工具 chips **66 → 32**；卡片首行 **616 → 414**；
+  健康横幅 **100 → 36**（单行，完整文案在 title）；滚动 234px 后 topbar 0 / tabs 79 / stickyTop 119；横溢 0。
+- 浅色 token：`.num` **16.56**、`.mchip` **8.20**、`.fresh .ok` **5.08**、active 文字 on accent **5.69**（`.card .mi b`
+  的中性值取 `var(--txt)` ⇒ 16.56；语义涨跌色仍按 up/down）。
+- 抽屉开/关、字号/高对比/主题/权限实测生效；桌面/手机 console 0、破图 0；`/news`、`/picks` 390 冒烟无横溢。
+
+**测试**
+- `test_dashboard` **601** · `test_delegation` **49** · `test_futures` **113** · `test_table_align` **28** ·
+  `test_data_state_counts` **30**（三态全绿）。
+- `test_futures --browser` / `test_render_diff` 需要 `admin/admin123` 登录，本机服务口令不是它（HTTP 401）⇒
+  这两个浏览器套件本轮未跑；桌面默认折叠已由 `page_probe` 的 `#futTheme=0` 实测兜底。
+- 数据自愈（不是代码改动）：21:01 盘后晚补把 `events_data` 覆盖写成 **1675/1727**（上游当轮部分缺），
+  `test_data_state_counts` 因此在本机态红；按既有生成器重跑 `node src/server/close_chain.js --only=events --refetch`
+  （**117.3s**）恢复 **1725/1727**，`test_dashboard` 回到 **601 项全绿**、`test_data_state_counts` **30 项全绿**。
+
+**最终门禁**：`npm run check` **exit 0**（`test_dashboard` 601 · `test_data_state_counts` 30 · `test_delegation` 49 ·
+`test_futures` 113 · `test_table_align` 28 · `assert_counts` 81 个套件运行期项数全部未下降 · `acceptance` 16 ·
+`check_requires` 497 文件 / 939 处 ✓ · `pack_deploy --check` ✓ · `lint` 6 条规则 ✓ · `signal_reliability --selftest` 39）。
+`assert_counts` 另提示 `test_push_news.js` 运行期 41→47（基线偏松，**不是**本轮改动，未更新基线）。
+
+**判据命令**：`node test/page_probe.js --page=desk|mobile` · `node test/test_dashboard.js` · `node test/test_delegation.js` ·
+`node test/test_futures.js` · `node test/test_table_align.js` · `node test/test_data_state_counts.js` · `npm run check` ·
+`node tools/pack_deploy.js --check` · `node scripts/lint.js`。
+
+**剩余**：桌面 sticky 工具栏（会与 sticky 表头重叠并常驻 77px，未做）；完整 focus trap；手机消息面与 `/news`
+仍是两份实现；`sidePush` 数据告警与 7 个缺失存档日属数据/运维问题（本轮只让横幅如实显示，未修）。

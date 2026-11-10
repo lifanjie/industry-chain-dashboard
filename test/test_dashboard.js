@@ -1226,6 +1226,7 @@ section("8e. 新增文件四处登记（HTML/SW/白名单）");
    * P2 把 `<style>` 外链后巧合消失、断言立刻红 —— 正好说明它检错了源。改成合并源（页面 + 脚本）。 */
   const mobSrc = MOB_SRC;
   chk("手机端已接入同一健康判定", mobSrc.indexOf("/api/health") > 0 && mobSrc.indexOf('id="healthBox"') > 0);
+  chk("★ 健康横幅以服务端 level/items 为准（不二次 assess 丢掉 sidePush/lag/flow）", /h\.level/.test(dashSrc) && /h\.items/.test(dashSrc) && /h\.level/.test(mobSrc) && /h\.items/.test(mobSrc));
   /* 浏览器上下文可实例化（新建快照必须自注册 window，且能判定出结论） */
   const SHb = loadVM("snapshot_health.js", "window.SnapHealth");
   chk("snapshot_health 在浏览器上下文可用", !!(SHb && SHb.assess && SHb.fetchHealth));

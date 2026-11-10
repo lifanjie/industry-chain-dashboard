@@ -108,16 +108,16 @@
        ★ 2026-11-09（用户点名删）：消息面 / 短线选股 / 中线选股 三项**已从这里去掉** ——
        它们是独立页，入口只在顶部「切换模块」（/news、/picks），工具栏不再重复放一份。 -->
   <div class="tbpanels" id="tbPanels" aria-label="分析面板">
+    <span class="tpgroup" aria-hidden="true">盘中</span>
     <button id="sigBtn" data-act="@open" data-arg="[&quot;sigMask&quot;,&quot;renderSignalModal&quot;]" title="今日信号：连续资金流 / 放量新高 / 股性升温 / 质量动量（全库扫描，点击进入分类型清单）">🎯 今日信号</button>
-    <span class="tpsep" aria-hidden="true"></span>
     <button id="aAlertBtn" data-act="@open" data-arg="[&quot;aAlertMask&quot;,&quot;renderAAlertModal&quot;]" title="A股预警：涨跌幅 / 放量 / 主力资金异动 / MA20 突破跌破 / 持仓盈亏与止损">🔔 预警</button>
     <button id="posBtn" data-act="@open" data-arg="[&quot;posMask&quot;,&quot;renderPosModal&quot;]" title="持仓管理与止损监控（浮盈亏、仓位、距止损）">💼 持仓</button>
     <button id="pushBtn" data-act="@open" data-arg="[&quot;pushMask&quot;,&quot;renderPushModal&quot;]" title="手机/桌面推送：跌破止损、主力异动等风险类告警即使没开页面也会推给你（服务端评估，与页面预警同一套规则）">🔔 推送</button>
-    <span class="tpsep" aria-hidden="true"></span>
+    <span class="tpgroup" aria-hidden="true">纵深</span>
     <button id="secBtn" data-act="@open" data-arg="[&quot;secMask&quot;,&quot;loadSectors&quot;]" title="板块资金流/两融/温度计：全市场板块主力净流入排行、链→板块对照、两融增减仓与杠杆拥挤度、涨跌家数与涨跌停">🌐 资金纵深</button>
     <button id="chainBtn" data-act="@open" data-arg="[&quot;chainMask&quot;,&quot;renderChainModal&quot;]" title="链级指数与轮动矩阵：各条产业链的 1/5/20/60 日强弱、资金流、轮动象限">🔗 链级轮动</button>
     <button id="cyqBtn" data-act="@open" data-arg="[&quot;cyqMask&quot;,&quot;renderCyqModal&quot;]" title="筹码分布：各条产业链的筹码画像（中位获利盘 / 90% 成本集中度 / 20 日收敛发散）+ 当前链个股筹码榜。数据按需加载；口径为本地按东财 CYQ 同构算法从「前复权日K + 换手率」递推 —— 无公开接口。描述性指标，不参与选股排序">🧱 筹码</button>
-    <span class="tpsep" aria-hidden="true"></span>
+    <span class="tpgroup" aria-hidden="true">复盘</span>
     <button id="cmpBtn" data-act="@open" data-arg="[&quot;cmpMask&quot;,&quot;renderCompareModal&quot;]" title="多日对比：今日 vs 上一交易日——资金由流出转净流入 / 涨幅改善 / 进出榜（数据按需加载，覆盖不足的日期自动跳过）">📊 多日对比</button>
     <button id="evBtn" data-act="@open" data-arg="[&quot;evMask&quot;,&quot;renderEventsModal&quot;]" title="事件日历：解禁、财报披露、业绩预告、龙虎榜、机构调研、大宗交易、融资余额">📅 事件</button>
     <button id="btBtn" data-act="@open" data-arg="[&quot;btMask&quot;,&quot;loadBacktest&quot;]" title="信号体检：把每条规则放回 60 日历史里回放，看样本量、胜率、相对基准的超额收益与结论">🧪 信号体检</button>
@@ -147,8 +147,8 @@
     📊 <b>趋势体系</b>（短线+中线）：<b>5日涨幅</b>/<b>20日涨幅</b>/<b>RSI(14)</b>（>70超买红、<30超卖绿）；<b>趋势列</b>=MA5/MA20 多空判定（↑多头红 / ↓空头绿 / 震荡灰，<b>点击查看 MA 走势图</b>）；<b>背离徽章</b>：🔄反转=YTD负但20日转正、⚠️转弱=YTD强但20日转负；<b>量价信号</b>：📈量价齐升=20日涨幅>3%且当日上涨且主力净流入>0、⚠️资金背离=20日强但当日跌且主力流出；<b>🔥仅看量价齐升</b>独立筛选开关（可和仅看多头/仅看风险组合）。均由前复权日K计算（/api/kline，约10分钟更新；无本地服务时 —）。<br>
     📅 <b>业绩栏位（10 列）</b>：2025营收/2025净利/26Q1净利/26Q1同比/<b>26H1净利/26H1同比</b>/26Q2净利（= 2026H1 − 26Q1，悬停看计算过程）/<b>26H1毛利率</b>/<b>加权ROE</b>（2025年报，悬停看 26H1 ROE 与中报公告日）/质量评级。数据由 `fetch_fin.js` 从东财批量抓取，覆盖 99%+ 标的。<br>
     📡 <b>数据源（多层降级）</b>：① 行情/资金流：东财 push2 → 本机代理（东财失败时自动转<b>腾讯行情+新浪资金流</b>）→ 腾讯直连；② 分时涨跌幅线：东财 K 线 → 本机代理 → <b>腾讯分时 web.ifzq</b>；③ 近30日资金流（日级）：东财 fflow → 本机代理 → <b>新浪日级资金流 /api/sflow</b>；④ 近30日走势：东财日K → <b>腾讯日K fqkline</b>（熔断2分钟）。分时资金流（分钟级）无第三方可替代源（腾讯/新浪已下线），东财限流时自动重试 2 次并降级为<b>当日快照</b>。A 股惯例：<span class="up">红涨</span> / <span class="down">绿跌</span>；资金净流入为红、流出为绿。<br>
-    🖥️ <b>宽屏与密度</b>：页面已<b>铺满浏览器宽度</b>（不再限制 1500px），宽屏可显示更多列；<b>「▤ 紧凑」</b>切换行高密度（同屏多看约 38% 行）；<b>「⚙ 列」</b>内新增一键预设 <b>全列 21 / 标准 16 / 精简 10</b>（精简模式会同时收起右侧业绩列，1440px 笔记本可一屏看完、无需横向滚动）。名称列超长自动省略，悬停看完整名称与备注。<br>
-    📱 <b>手机访问</b>：窄屏自动切换为 <b>8 个核心列</b>（名称/现价/涨跌幅/趋势/20日涨幅/主力净流入/YTD/走势），一屏内少滚动；「⚙ 列」可随时展开更多列（展开后表格可左右滑动，名称列固定）。未手动自定义时，手机/桌面自动各用各的默认列；一旦用「⚙ 列」调整过，该配置全局生效。<br>
+    🖥️ <b>宽屏与密度</b>：页面已<b>铺满浏览器宽度</b>（不再限制 1500px），宽屏可显示更多列；<b>「▤ 紧凑」</b>切换行高密度（同屏多看约 38% 行）；<b>「⚙ 列」</b>内一键预设 <b>全列 / 标准 / 精简</b>（按钮上实时标出列数；标准 15 列把决策信息放在一屏，业绩列在右侧可滚动；精简模式会同时收起业绩列）。名称列超长自动省略，悬停看完整名称与备注。<br>
+    📱 <b>手机访问</b>：窄屏自动切换为 <b>9 个核心列</b>（名称/现价/涨跌幅/量比/趋势/20日涨幅/主力净流入/YTD/走势），一屏内少滚动；「⚙ 列」可随时展开更多列（展开后表格可左右滑动，名称列固定）。未手动自定义时，手机/桌面自动各用各的默认列；一旦用「⚙ 列」调整过，该配置全局生效。<br>
     🇺🇸 <b>隔夜美股雷达</b>：默认 52 只，分指数/AI算力/存储/芯片设计/设备材料/消费电子/机器人/医药八组；行情 = <b>腾讯直连</b>（美股/港股/指数）+ <b>东财美股兜底</b>（OTC 等腾讯不覆盖的代码，如 <code>usSKHY</code>=SK海力士、<code>usSSNLF</code>=三星电子，走 105.USSKHY / 105.SSNLF，腾讯支持则直接用腾讯数据）；"✎ 编辑"添加时填腾讯代码（usNVDA）或东财代码（105.USSKHY）均可。OTC 标的若无市值字段则不参与市值加权。<br>
     🌐 <b>期货看板</b>：默认 37 个品种、分 7 组（先行/股指、能源、贵金属/有色、黑色/建材、化工、新能源材料、农产品）。顶部细条常驻 5 个最关键的——<b>A50（A股最直接的隔夜先行指标）</b>、纽约原油、沪铜、螺纹钢、碳酸锂；分组卡片按 <b>|涨跌|</b> 排序，一眼看出今天哪个品种在动。<b>点任一品种</b>弹出它影响的 A 股：区分 <span class="up">▲ 上涨通常利好</span>（上游/资源/同向景气）与 <span class="down">▼ 上涨反而是成本、承压</span>（如原油→航空、碳酸锂→电池厂），并可一键跳到该股走势。<br>
     　　外盘 <code>hf_</code>（A50/道指·标普·纳指·日经期货、原油、天然气、黄金、白银、美铜、伦锌）+ 国内商品夜盘 <code>nf_</code>（黑色/化工/新能源材料/农产品）。行情走服务端 <code>/api/futures</code> 代理新浪（浏览器直连会被 Referer 防盗链拒绝），60 秒自刷新、服务端 30 秒缓存。"✎ 编辑"可增删品种（填 <code>hf_CL</code> 这类代码）。<b>⛔ 中金所股指/国债期货（IF/IC/IM/IH、T/TF/TS）故意未收录</b>：其字段布局未经独立数据源验证，按商品布局解析会产出 <code>+2991%</code> 这类垃圾涨跌幅——宁可不出数据，也不出错数据。<br>
@@ -159,79 +159,79 @@
 
 <!-- 事件日历弹窗 -->
 <div class="modal-mask" id="evMask" data-act="closeModal" data-arg="[&quot;@event&quot;]">
-  <div class="modal wide" data-act="@stop">
+  <div class="modal wide" role="dialog" aria-modal="true" data-act="@stop">
     <div class="mhead"><span id="evTitle">📅 事件日历</span>
       <button id="evScopeBtn" style="width:auto;padding:0 10px;" data-act="toggleEventScope" data-arg="[]">范围：当前链</button>
-      <button data-act="closeModal" data-arg="[]">✕</button></div>
+      <button data-act="closeModal" data-arg="[]" aria-label="关闭">✕</button></div>
     <div class="aaBody" id="evBody"></div>
   </div>
 </div>
 
 <!-- 链级轮动矩阵弹窗 -->
 <div class="modal-mask" id="chainMask" data-act="closeModal" data-arg="[&quot;@event&quot;]">
-  <div class="modal wide" data-act="@stop">
-    <div class="mhead"><span>🔗 链级指数与轮动矩阵</span><button data-act="closeModal" data-arg="[]">✕</button></div>
+  <div class="modal wide" role="dialog" aria-modal="true" data-act="@stop">
+    <div class="mhead"><span>🔗 链级指数与轮动矩阵</span><button data-act="closeModal" data-arg="[]" aria-label="关闭">✕</button></div>
     <div class="aaBody" id="chainBody"></div>
   </div>
 </div>
 
 <!-- 筹码分布弹窗（懒加载 cyq_data.js / cyq_trend.js，由 cyq_fetch.js 生成） -->
 <div class="modal-mask" id="cyqMask" data-act="closeModal" data-arg="[&quot;@event&quot;]">
-  <div class="modal wide" data-act="@stop">
+  <div class="modal wide" role="dialog" aria-modal="true" data-act="@stop">
     <div class="mhead"><span>🧱 筹码分布</span>
       <button style="width:auto;padding:0 10px;" data-act="actCyqReload" data-arg="[]" title="重新加载数据包（收盘后服务端会自动重生成）">↻ 重载数据</button>
-      <button data-act="closeModal" data-arg="[]">✕</button></div>
+      <button data-act="closeModal" data-arg="[]" aria-label="关闭">✕</button></div>
     <div class="aaBody" id="cyqBody"></div>
   </div>
 </div>
 
 <!-- 资金纵深弹窗（懒加载 sectors_data.js：板块资金流 / 两融 / 温度计） -->
 <div class="modal-mask" id="secMask" data-act="closeModal" data-arg="[&quot;@event&quot;]">
-  <div class="modal wide" data-act="@stop">
+  <div class="modal wide" role="dialog" aria-modal="true" data-act="@stop">
     <div class="mhead"><span>🌐 资金纵深</span>
       <button style="width:auto;padding:0 10px;" data-act="loadSectors" data-arg="[true]" title="重新加载数据包（收盘后服务端自动刷新）">↻ 重载</button>
-      <button data-act="closeModal" data-arg="[]">✕</button></div>
+      <button data-act="closeModal" data-arg="[]" aria-label="关闭">✕</button></div>
     <div class="aaBody" id="secBody"></div>
   </div>
 </div>
 
 <!-- 多日对比弹窗（懒加载 history_recent.js，走 history_core 覆盖守卫） -->
 <div class="modal-mask" id="cmpMask" data-act="closeModal" data-arg="[&quot;@event&quot;]">
-  <div class="modal wide" data-act="@stop">
+  <div class="modal wide" role="dialog" aria-modal="true" data-act="@stop">
     <div class="mhead"><span>📊 多日对比</span>
       <button style="width:auto;padding:0 10px;" data-act="loadCompare" data-arg="[true]" title="重新加载数据包（收盘后服务端会自动重生成）">↻ 重载数据</button>
-      <button data-act="closeModal" data-arg="[]">✕</button></div>
+      <button data-act="closeModal" data-arg="[]" aria-label="关闭">✕</button></div>
     <div class="aaBody" id="cmpBody"></div>
   </div>
 </div>
 
 <!-- 今日信号弹窗（signals_core.js 全库扫描；点类型筛表、点名称看图表） -->
 <div class="modal-mask" id="sigMask" data-act="closeModal" data-arg="[&quot;@event&quot;]">
-  <div class="modal wide" data-act="@stop">
+  <div class="modal wide" role="dialog" aria-modal="true" data-act="@stop">
     <div class="mhead"><span>🎯 今日信号</span>
       <button style="width:auto;padding:0 10px;" data-act="renderSignalModal" data-arg="[]" title="按当前行情重算">↻ 重算</button>
       <button style="width:auto;padding:0 10px;" data-act="@seq" data-arg="[[&quot;closeModal&quot;,[]],[&quot;openModal&quot;,[&quot;btMask&quot;]],[&quot;loadBacktest&quot;,[]]]" title="看这些规则在历史上的胜率与样本量">🧪 信号体检</button>
-      <button data-act="closeModal" data-arg="[]">✕</button></div>
+      <button data-act="closeModal" data-arg="[]" aria-label="关闭">✕</button></div>
     <div class="aaBody" id="sigBody"></div>
   </div>
 </div>
 
 <!-- 推送与服务端告警弹窗（E4-4 / E2-5） -->
 <div class="modal-mask" id="pushMask" data-act="closeModal" data-arg="[&quot;@event&quot;]">
-  <div class="modal wide" data-act="@stop">
+  <div class="modal wide" role="dialog" aria-modal="true" data-act="@stop">
     <div class="mhead"><span>🔔 推送与服务端告警</span>
       <button style="width:auto;padding:0 10px;" data-act="renderPushModal" data-arg="[true]" title="刷新状态与最近告警">↻ 刷新</button>
-      <button data-act="closeModal" data-arg="[]">✕</button></div>
+      <button data-act="closeModal" data-arg="[]" aria-label="关闭">✕</button></div>
     <div class="aaBody" id="pushBody"></div>
   </div>
 </div>
 
 <!-- 信号体检弹窗（懒加载 backtest_data.js，由 backtest_core.js 生成） -->
 <div class="modal-mask" id="btMask" data-act="closeModal" data-arg="[&quot;@event&quot;]">
-  <div class="modal wide" data-act="@stop">
+  <div class="modal wide" role="dialog" aria-modal="true" data-act="@stop">
     <div class="mhead"><span>🧪 信号体检（历史回放）</span>
       <button style="width:auto;padding:0 10px;" data-act="loadBacktest" data-arg="[true]" title="重新加载回测结果包">↻ 重载</button>
-      <button data-act="closeModal" data-arg="[]">✕</button></div>
+      <button data-act="closeModal" data-arg="[]" aria-label="关闭">✕</button></div>
     <div class="aaBody" id="btBody"></div>
   </div>
 </div>
@@ -241,40 +241,40 @@
 
 <!-- 修改密码弹窗 -->
 <div class="modal-mask" id="passMask" data-act="closeModal" data-arg="[&quot;@event&quot;]">
-  <div class="modal" data-act="@stop">
-    <div class="mhead"><span>🔑 账号安全（改密 · 登录设备）</span><button data-act="closeModal" data-arg="[]">✕</button></div>
+  <div class="modal" role="dialog" aria-modal="true" data-act="@stop">
+    <div class="mhead"><span>🔑 账号安全（改密 · 登录设备）</span><button data-act="closeModal" data-arg="[]" aria-label="关闭">✕</button></div>
     <div class="aaBody" id="passBody"></div>
   </div>
 </div>
 
 <!-- 用户管理弹窗（仅管理员） -->
 <div class="modal-mask" id="usersMask" data-act="closeModal" data-arg="[&quot;@event&quot;]">
-  <div class="modal wide" data-act="@stop">
-    <div class="mhead"><span>👤 用户管理</span><button data-act="closeModal" data-arg="[]">✕</button></div>
+  <div class="modal wide" role="dialog" aria-modal="true" data-act="@stop">
+    <div class="mhead"><span>👤 用户管理</span><button data-act="closeModal" data-arg="[]" aria-label="关闭">✕</button></div>
     <div class="aaBody" id="usersBody"></div>
   </div>
 </div>
 
 <!-- 持仓管理弹窗 -->
 <div class="modal-mask" id="posMask" data-act="closeModal" data-arg="[&quot;@event&quot;]">
-  <div class="modal wide" data-act="@stop">
-    <div class="mhead"><span>💼 持仓管理与止损监控</span><button data-act="closeModal" data-arg="[]">✕</button></div>
+  <div class="modal wide" role="dialog" aria-modal="true" data-act="@stop">
+    <div class="mhead"><span>💼 持仓管理与止损监控</span><button data-act="closeModal" data-arg="[]" aria-label="关闭">✕</button></div>
     <div class="aaBody" id="posBody"></div>
   </div>
 </div>
 
 <!-- A股预警设置弹窗 -->
 <div class="modal-mask" id="aAlertMask" data-act="closeModal" data-arg="[&quot;@event&quot;]">
-  <div class="modal" data-act="@stop">
-    <div class="mhead"><span>🔔 A股预警设置</span><button data-act="closeModal" data-arg="[]">✕</button></div>
+  <div class="modal" role="dialog" aria-modal="true" data-act="@stop">
+    <div class="mhead"><span>🔔 A股预警设置</span><button data-act="closeModal" data-arg="[]" aria-label="关闭">✕</button></div>
     <div class="aaBody" id="aaBody"></div>
   </div>
 </div>
 
 <!-- 分时资金流弹窗 -->
 <div class="modal-mask" id="maMask" data-act="closeModal" data-arg="[&quot;@event&quot;]">
-  <div class="modal" data-act="@stop">
-    <div class="mhead"><span id="maTitle">MA 走势</span><button data-act="closeModal" data-arg="[]">✕</button></div>
+  <div class="modal" role="dialog" aria-modal="true" data-act="@stop">
+    <div class="mhead"><span id="maTitle">MA 走势</span><button data-act="closeModal" data-arg="[]" aria-label="关闭">✕</button></div>
     <div id="maInfo" style="margin-bottom:8px; font-size:calc(13px * var(--fs)); color:var(--sub);"></div>
     <div id="maSvg"></div>
   </div>
@@ -282,7 +282,7 @@
 
 <!-- 分时资金流弹窗 -->
 <div class="modal-mask" id="chartMask" data-act="closeModal" data-arg="[&quot;@event&quot;]">
-  <div class="modal" data-act="@stop">
+  <div class="modal" role="dialog" aria-modal="true" data-act="@stop">
     <div class="mhead">
       <span id="chartTitle">…</span>
       <span class="tabs">
@@ -291,7 +291,7 @@
         <button id="tabMin" class="" data-act="chartTab" data-arg="[&quot;min&quot;]" title="分时资金流：数据来自东财分钟接口，**经常限流** ⇒ 排在最后、且只在切到这一页时才请求">分时</button>
         <button id="tabDay" class="" data-act="chartTab" data-arg="[&quot;day&quot;]">近30日</button>
       </span>
-      <button data-act="closeModal" data-arg="[]">✕</button>
+      <button data-act="closeModal" data-arg="[]" aria-label="关闭">✕</button>
     </div>
     <div class="mstats" id="chartStats">加载中…</div>
     <canvas id="chart" width="920" height="340"></canvas>
@@ -303,8 +303,8 @@
 
 <!-- 自选编辑弹窗 -->
 <div class="modal-mask" id="watchMask" data-act="closeModal" data-arg="[&quot;@event&quot;]">
-  <div class="modal wide" data-act="@stop">
-    <div class="mhead"><span>✎ 自选股编辑</span><button data-act="closeModal" data-arg="[]">✕</button></div>
+  <div class="modal wide" role="dialog" aria-modal="true" data-act="@stop">
+    <div class="mhead"><span>✎ 自选股编辑</span><button data-act="closeModal" data-arg="[]" aria-label="关闭">✕</button></div>
     <div class="wsearch">
       <input id="wsearch" placeholder="搜索备选池（名称/代码）…" data-act="renderWatchModal" data-arg="[]">
       <button id="watchAllBtn" data-act="watchAddAll" data-arg="[]" title="把当前产业链里还没进自选的**备选池**标的全部加入自选（表格只显示自选，备选池默认是隐藏的）">＋ 全部加入</button>
@@ -320,8 +320,8 @@
 
 <!-- 列自定义弹窗 -->
 <div class="modal-mask" id="colMask" data-act="closeModal" data-arg="[&quot;@event&quot;]">
-  <div class="modal" data-act="@stop">
-    <div class="mhead"><span>⚙ 列自定义</span><button data-act="closeModal" data-arg="[]">✕</button></div>
+  <div class="modal" role="dialog" aria-modal="true" data-act="@stop">
+    <div class="mhead"><span>⚙ 列自定义</span><button data-act="closeModal" data-arg="[]" aria-label="关闭">✕</button></div>
     <div id="colPresets" class="colpresets"></div>
     <div id="colList" class="collist"></div>
     <div class="mfoot">

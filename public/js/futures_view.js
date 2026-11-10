@@ -19,7 +19,7 @@ var futCtx = {};            // code → 日线上下文（20 日新低/新高、
 var futTs = "";             // 服务端时间戳
 var futErr = "";            // 最近一次错误（面板要显式告诉用户为什么空）
 var futAlerts = null;       // 服务端下发的告警阈值（与推送依据是同一组数）
-var futCollapsed = false;   // 分组区折叠
+var futCollapsed = false;   // 分组区折叠（桌面默认折叠、手机 FUT tab 默认展开；见 futBoot）
 var futTimer = null;
 
 function futGroupLabel(g) {
@@ -168,7 +168,7 @@ function futRender() {
   var hotN = futHotCount();
   var head = '<span class="futlabel">🌐 期货看板</span>' +
     '<button class="futedit" data-act="futOpenEdit" data-arg="[]" title="编辑观察品种">✎</button>' +
-    '<button class="futedit" data-act="futToggle" data-arg="[]" title="折叠/展开分组">' + (futCollapsed ? "▸" : "▾") + "</button>" +
+    '<button class="futedit" data-act="futToggle" data-arg="[]" title="折叠/展开分组">' + (futCollapsed ? "▸ 展开" : "▾ 收起") + "</button>" +
     (hotN ? '<span class="futhot" title="已越过告警阈值，会被服务端推送（面板与推送用同一组阈值）">⚡ 异动 ' + hotN + "</span>" : "");
   var html = "";
   futWatch.filter(function (x) { return x.strip; }).forEach(function (w) { html += futItemHtml(w, futQuote[w.c], false); });
@@ -204,7 +204,7 @@ function futRender() {
   theme.innerHTML = out;
 }
 
-function futToggle() { futCollapsed = !futCollapsed; futRender(); }
+function futToggle() { futCollapsed = !futCollapsed; try { LS.setItem("dsh_futcollapse", futCollapsed ? "1" : "0"); } catch (e) { } futRender(); }
 
 /* ---------- 联动弹窗（自带 DOM，不依赖页面 markup） ---------- */
 function futEnsureCss() {
@@ -383,7 +383,10 @@ function futBoot() {
   var strip = document.getElementById("futStrip");
   if (!strip) return;                                    // 本页没有期货容器 → 不启用
   futEnsureCss();
-  try { futCollapsed = LS.getItem("dsh_futcollapse") === "1"; } catch (e) { }
+  /* §七百一十九：桌面默认折叠、手机 FUT tab 默认展开；手动选择写 dsh_futcollapse 后以存储为准。
+   * 用 querySelector（#viewFUT 只在手机页）—— getElementById 会被静态守卫误报为桌面缺 id。 */
+  try { var lsv = LS.getItem("dsh_futcollapse"); futCollapsed = (lsv != null) ? lsv === "1" : !document.querySelector("#viewFUT"); }
+  catch (e) { futCollapsed = !document.querySelector("#viewFUT"); }
   futLoad();
   if (futTimer) clearInterval(futTimer);
   /* 期货（尤其外盘）盘中变化快，60s 刷新；服务端另有 30s 缓存兜底 */

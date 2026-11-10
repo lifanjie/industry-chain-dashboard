@@ -99,8 +99,9 @@ async function readDom(ev, o) {
         await window[fn]();
         window[ren] = orig;
         if (!cap) return '没抓到载荷';
+        var hb = document.getElementById('healthBox'), shown = hb ? (((hb.className || '').match(/lv-(\\w+)/) || [])[1] || null) : null;
         var mine = SnapHealth.assess(cap).level;
-        return JSON.stringify({ server: cap.level, browser: mine, same: cap.level === mine });
+        return JSON.stringify({ server: cap.level, shown: shown, browser: mine, same: cap.level === shown });
       } catch (e) { return 'ERR:' + e.message; }
     })()`),
   };

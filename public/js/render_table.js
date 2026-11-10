@@ -281,8 +281,8 @@ function cellHtml(r, k) {
 function renderHead() {
   /* tabindex=0：表头是可排序控件，键盘用户必须能聚焦到它（Enter/Space 的接线在 dashboard_app.js 的 tbl keydown）。 */
   const ths = BASE_COLS.filter(c => state.cols[c.k]).map(c =>
-    `<th data-k="${c.k}" tabindex="0" class="${c.trend ? "trendcol" : ""}"${c.tip ? ` title="${esc(c.tip)}"` : ""}>${c.l}</th>`).join("");
-  const fin = `<th class="fin" tabindex="0" data-k="r25" title="2025 年报营业收入（亿元）">2025营收(亿)</th>` +
+    `<th data-k="${c.k}" tabindex="0" class="${c.trend ? "trendcol" : ""}${c.gstart ? " gstart" : ""}"${c.tip ? ` title="${esc(c.tip)}"` : ""}>${c.l}</th>`).join("");
+  const fin = `<th class="fin gstart" tabindex="0" data-k="r25" title="2025 年报营业收入（亿元）">2025营收(亿)</th>` +
     `<th class="fin" tabindex="0" data-k="n25" title="2025 年报归母净利（亿元）">2025净利(亿)</th>` +
     `<th class="fin" tabindex="0" data-k="nq1" title="2026Q1 归母净利（亿元）">26Q1净利(亿)</th>` +
     `<th class="fin" tabindex="0" data-k="yq1" title="2026Q1 归母净利同比（%）">26Q1同比</th>` +
@@ -314,7 +314,8 @@ function renderColModal() {
   }
 }
 const COL_PRESETS = {
-  std: { off: ["chgAmt", "open", "high", "low", "mcap"] },
+  /* §七百一十九：默认标准列 = 决策相关的 15 列；估值/日内高低/量比/筹码/市值等 10 列收进“全列”。 */
+  std: { off: ["chgAmt", "open", "high", "low", "volRatio", "pe", "luYear", "cyq", "cyqShape", "mcap"] },
   slim: { on: ["name", "price", "chg", "chg5", "chg20", "chg60", "trend", "mainFlow", "character", "spark"] }
 };
 function applyColPreset(kind) {
@@ -884,7 +885,7 @@ function renderChips() {
      *   如券商各业务线）就**不标**——空着比编一个"中游"可信。 */
     const lv = (typeof tierOf === "function") ? tierOf(state.preset, seg) : null;
     const mix = (seg === "全部" && fmc.n) ? '<div class="cnt" title="资金流口径混合：降级路径的 mainFlow 来自新浪，与东财不可比">⚠ ' + fmc.n + ' 只资金流为新浪口径</div>' : "";
-    html += `<div class="chip ${act}" data-act="setFilter" data-arg="[&quot;${seg}&quot;]">
+    html += `<div class="chip ${act}" tabindex="0" role="button" aria-pressed="${act ? "true" : "false"}" data-act="setFilter" data-arg="[&quot;${seg}&quot;]">
       <div class="t">${lv ? '<span class="tier tier-' + lv + '" title="供应链分层：' + TIER_LABEL[lv] + '（口径见 data/presets.js 的 SEG_TIER）">' + TIER_LABEL[lv] + '</span>' : ""}${esc(seg)}</div>
       <div class="v ${cls(agg.avgChg)}">${fmt(agg.avgChg)}%<small>　主力 <b>${state.source === "eastmoney" ? fmt(agg.flow) + "亿" + fmc.note : "—"}</b></small></div>
       <div class="cnt">涨 ${agg.upN} / 跌 ${agg.dnN}</div>

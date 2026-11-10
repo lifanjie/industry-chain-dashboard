@@ -303,6 +303,8 @@ function drawChart(data, isMin) {
   const cLine = (cs.getPropertyValue("--line") || "#2a3240").trim();
   const cSub = (cs.getPropertyValue("--sub") || "#8b949e").trim();
   const cTxt = (cs.getPropertyValue("--txt") || "#e6edf3").trim();
+  const cUp = (cs.getPropertyValue("--up") || "#f85149").trim();
+  const cWarn = (cs.getPropertyValue("--warn") || "#d29922").trim();
   const cTipbg = (cs.getPropertyValue("--tipbg") || "rgba(13,17,23,0.94)").trim();
   const iw = W - padL - padR, ih = H - padT - padB;
   const n = data.length;
@@ -332,7 +334,7 @@ function drawChart(data, isMin) {
   }
   // 右轴（涨跌幅%）
   if (pcts && pcts.some(v => v != null)) {
-    ctx.fillStyle = "#e3b341"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    ctx.fillStyle = cWarn; ctx.textAlign = "left"; ctx.textBaseline = "middle";
     for (let i = 0; i <= 3; i++) {
       const v = pmin + (pmax - pmin) * i / 3;
       const yy = yPct(v);
@@ -341,7 +343,7 @@ function drawChart(data, isMin) {
   }
   // 涨跌幅线（琥珀色，缺口处断线）
   if (pcts && pcts.some(v => v != null)) {
-    ctx.strokeStyle = "#e3b341"; ctx.lineWidth = 1.4;
+    ctx.strokeStyle = cWarn; ctx.lineWidth = 1.4;
     ctx.beginPath(); let started = false;
     for (let i = 0; i < n; i++) {
       const v = pcts[i];
@@ -395,7 +397,7 @@ function drawChart(data, isMin) {
     drawArea(true, "rgba(248,81,73,0.32)");
     drawArea(false, "rgba(46,160,67,0.32)");
     // 主曲线
-    ctx.strokeStyle = "#f85149"; ctx.lineWidth = 1.6; ctx.beginPath();
+    ctx.strokeStyle = cUp; ctx.lineWidth = 1.6; ctx.beginPath();
     vals.forEach((v, i) => i ? ctx.lineTo(xF(i), yF(v)) : ctx.moveTo(xF(i), yF(v)));
     ctx.stroke();
   } else {
@@ -410,11 +412,11 @@ function drawChart(data, isMin) {
   }
   // 图例
   ctx.font = "12px sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
-  ctx.fillStyle = "#f85149"; ctx.fillText("■ 主力净流入(亿元)", padL + 8, padT + 12);
+  ctx.fillStyle = cUp; ctx.fillText("■ 主力净流入(亿元)", padL + 8, padT + 12);
   if (pcts && pcts.some(v => v != null)) {
-    ctx.strokeStyle = "#e3b341"; ctx.lineWidth = 1.8;
+    ctx.strokeStyle = cWarn; ctx.lineWidth = 1.8;
     ctx.beginPath(); ctx.moveTo(padL + 8, padT + 28); ctx.lineTo(padL + 24, padT + 28); ctx.stroke();
-    ctx.fillStyle = "#e3b341"; ctx.fillText("涨跌幅(%)", padL + 28, padT + 28);
+    ctx.fillStyle = cWarn; ctx.fillText("涨跌幅(%)", padL + 28, padT + 28);
   }
   // hover 十字线
   if (chartHover >= 0 && chartHover < n) {

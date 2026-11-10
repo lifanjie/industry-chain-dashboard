@@ -577,6 +577,10 @@ const getJSON = u => new Promise((res, rej) => {
         chk("桌面页无脚本加载错误", bad.length === 0, bad.join(" ｜ "));
         chk("futures_view.js 已挂载（window.futLoad 存在）", await ev("typeof window.futLoad==='function'") === true);
         chk("顶部细条已渲染且含“期货看板”", (await ev("(document.getElementById('futStrip')||{}).innerHTML||''")).indexOf("期货看板") >= 0);
+        /* ★ 2026-11-10（§七百一十九）：桌面默认折叠分组（首屏让给主表）——先断默认值，再展开做既有断言。 */
+        const collapsed0 = await ev("futCollapsed === true");
+        chk("桌面默认折叠分组（首屏让给主表）", collapsed0);
+        if (collapsed0) { await ev("futToggle()"); await sleep(150); }
         const cards = await ev("document.querySelectorAll('#futTheme .futcard').length");
         chk("分组卡片已渲染（≥5 组）", cards >= 5, "卡片 " + cards + " 个");
         const items = await ev("Object.keys(window.FUT_MAP||{}).length && (function(){var n=0;document.querySelectorAll('#futTheme .futitem').forEach(function(){});return document.querySelectorAll('#futTheme .futitem').length;})()");

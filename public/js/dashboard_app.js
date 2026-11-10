@@ -10,26 +10,41 @@ function loadPreset(){
 const BASE_COLS = [
   { k: "name", l: "名称/代码", force: true },
   { k: "price", l: "现价" }, { k: "chg", l: "涨跌幅" }, { k: "chgAmt", l: "涨跌额" },
-  { k: "chg5", l: "5日涨幅", trend: true }, { k: "chg20", l: "20日涨幅", trend: true }, { k: "chg60", l: "60日涨幅", trend: true }, { k: "rsi", l: "RSI(14)", trend: true }, { k: "trend", l: "趋势", trend: true },
-  { k: "open", l: "今开" }, { k: "high", l: "最高" }, { k: "low", l: "最低" }, { k: "amount", l: "成交额(亿)" },
+  { k: "chg5", l: "5日涨幅", trend: true, gstart: true }, { k: "chg20", l: "20日涨幅", trend: true }, { k: "chg60", l: "60日涨幅", trend: true }, { k: "rsi", l: "RSI(14)", trend: true }, { k: "trend", l: "趋势", trend: true },
+  { k: "open", l: "今开" }, { k: "high", l: "最高" }, { k: "low", l: "最低" }, { k: "amount", l: "成交额(亿)", gstart: true },
   { k: "turnover", l: "换手率" }, { k: "volRatio", l: "量比", tip: "量比 = 当日成交量 ÷ 前 5 日均量（唯一实现 `ui_core.js` 的 `volRatioOf`）。≥2 放量（红）、<0.7 缩量（灰）。口径 = `daily_bars` 尾部那根；实时报价已是新的一根时用实时量。⚠ **描述性读数**：选股记分卡 ③量比全期限实测 IC 为负（约 −0.03），本列**不进分**；它的用处是配合「股性 + 近一年涨停次数」做**你自己的**排序习惯。tooltip 会给三个分项与合成分。⚠ 与选股面板 ③量比**同公式、窗口样本可能不同**。" }, { k: "pe", l: "PE(TTM)", tip: "**市盈率 TTM**（滚动最近 12 个月）—— 不是「动态市盈率」。\n口径来历（2026-10-08 实测，判据留在 `src/server/snapshot_paid.js` 抬头）：本列的值取自腾讯行情串 `f[39]`，把它与付费 A股数据 API 的 `/v1/snapshot` 三列逐只对拍，**13/13 全部等于 `pe_ttm`**（`pe_dynamic`/`pe_static` 一列都不等）。\n⚠ 原先表头写「PE(动)」是**错的**：`pe_dynamic` 实测相对 `pe_ttm` 最大偏 **2409%**，在个别股票上（如 601212）还会**把正负号颠倒**（本列 −90，dynamic +257）⇒ 两者不可混用，故改名而不是改数据（数字一个没动）。" },
-  { k: "character", l: "股性60日", trend: true, tip: "股性评分（主口径 60 个交易日）= σ×3 + 平均振幅×1.5 + 平均换手×0.8 + 大涨(≥7%)×2 + 涨停×3。右上角标记：● 30/60/120 日三窗口都活跃（弹性持续）；◐ 两个窗口活跃；○ 仅单一窗口活跃（脉冲风险，可能是一波行情尾声）。鼠标悬停查看三窗口数值与明细。" },
+  { k: "character", l: "股性60日", trend: true, gstart: true, tip: "股性评分（主口径 60 个交易日）= σ×3 + 平均振幅×1.5 + 平均换手×0.8 + 大涨(≥7%)×2 + 涨停×3。右上角标记：● 30/60/120 日三窗口都活跃（弹性持续）；◐ 两个窗口活跃；○ 仅单一窗口活跃（脉冲风险，可能是一波行情尾声）。鼠标悬停查看三窗口数值与明细。" },
   { k: "luYear", l: "近一年涨停", tip: "近一年（244 个交易日）**收盘涨停**次数：按该股自己的涨跌停幅度判（创业板/科创板 20%，其余 10%）—— 与选股记分卡第 5 项**同一个判定函数**（src/core/lu_year.js）。⚠ 数据来自 `character_fetch.js`（K 线版），**与「股性60日」同源、同刷新机制**（按需/手工跑；收盘链只补 hs/hd、会原样保留本列）⇒ 若很久没跑，本列停在上次抓取那天（生成时间见健康面板的「股性」项）。⚠ 与「股性60日」里的涨停计数**口径不同**（那是固定 9.5%、60 日）⇒ 不可直接比较。窗口不足（新股/停牌缺口）显示 —。本列是描述性读数：它进排序的权重很小（3/53），实测 IC 为负（见 docs/roadmap.md）。" },
-  { k: "cyq", l: "获利盘%", trend: true, tip: "筹码获利比例 = 成本低于现价的筹码占比（本地按东财 CYQ 同构算法从「前复权日K + 换手率」递推，150 桶三角分布 + 逐日换手衰减）。角标：▲ 90% 成本集中度 <8%（成本高度集中）；▽ >25%（高度分散）。黄色数字 = 获利盘 ≥85%（上方几乎无套牢盘）或 ≤15%（深度套牢）。鼠标悬停看平均成本 / 90% 成本区间 / 筹码峰 / 20 日变化。⚠ 描述性指标，未经回测，不参与选股排序与预警。" },
+  { k: "cyq", l: "获利盘%", trend: true, gstart: true, tip: "筹码获利比例 = 成本低于现价的筹码占比（本地按东财 CYQ 同构算法从「前复权日K + 换手率」递推，150 桶三角分布 + 逐日换手衰减）。角标：▲ 90% 成本集中度 <8%（成本高度集中）；▽ >25%（高度分散）。黄色数字 = 获利盘 ≥85%（上方几乎无套牢盘）或 ≤15%（深度套牢）。鼠标悬停看平均成本 / 90% 成本区间 / 筹码峰 / 20 日变化。⚠ 描述性指标，未经回测，不参与选股排序与预警。" },
   { k: "cyqShape", l: "筹码形态", tip: "筹码峰形态判读（cyq_core.analyzePeaks：局部极大含平台 → 峰高门槛 → 两峰隔 ≥4 桶 → 次峰须 ≥ 主峰 50%）：「单峰」= 筹码集中在一处；「双峰/多峰」= 分布上有两个以上显著密集区；「密/散」= 最窄峰的半高宽是否 ≤ 价格域 6%（0.06 是实测 spread 中位数标定的阈值）。后面小字是**最高峰价位**，悬浮看完整判读与其余峰位。⚠ 描述性判读，不是买卖信号、未进排序与预警（形态类候选仍在预注册待裁决）。" },
-  { k: "mainFlow", l: "主力净流入(亿)" }, { k: "mainPct", l: "主力占比" },
-  { k: "ytd", l: "YTD(年初至今)", trend: true }, { k: "spark", l: "近30日走势", trend: true }, { k: "mcap", l: "总市值(亿)" }
+  { k: "mainFlow", l: "主力净流入(亿)", gstart: true }, { k: "mainPct", l: "主力占比" },
+  { k: "ytd", l: "YTD(年初至今)", trend: true, gstart: true }, { k: "spark", l: "近30日走势", trend: true }, { k: "mcap", l: "总市值(亿)" }
 ];
 function loadCols() {
   try {
     const raw = LS.getItem("dsh_cols");
     if (raw != null) {
-      const v = JSON.parse(raw);
+      let v = JSON.parse(raw);
       if (v && typeof v === "object") {
+        const off = (typeof COL_PRESETS !== "undefined" && COL_PRESETS.std) ? COL_PRESETS.std.off : [];
+        /* §七百一十九：只把“旧默认（25 列全开）”迁到标准 15 列；任何一列被关过都算自定义，原样保留。
+         * 写版本键 ⇒ 只跑一次；要恢复旧视图点「⚙ 列 → 全列」。 */
+        const allOn = BASE_COLS.every(c => v[c.k] !== false);
+        let migrated = false;
+        if (!isMobileView() && allOn && LS.getItem("dsh_cols_ver") !== "2") {
+          v = {};
+          BASE_COLS.forEach(c => v[c.k] = off.indexOf(c.k) < 0);
+          LS.setItem("dsh_cols_ver", "2");
+          migrated = true;
+        }
         userColsCustom = true;   // 用户自定义过列 → 之后视口切换不再自动重置
         const o = {};
-        BASE_COLS.forEach(c => o[c.k] = v[c.k] !== false);   // 默认全部显示
+        BASE_COLS.forEach(c => o[c.k] = v[c.k] !== false);
         o.name = true;                                         // 名称列强制显示
+        if (migrated) {
+          try { LS.setItem("dsh_cols", JSON.stringify(o)); } catch (e) { }
+          console.log("[cols] 旧默认（全列）已迁移到标准 15 列；要恢复请点 ⚙ 列 → 全列");
+        }
         return o;
       }
     }
@@ -42,10 +57,12 @@ const MOBILE_COLS = ["name","price","chg","volRatio","trend","chg20","mainFlow",
 function isMobileView() { try { return window.matchMedia && window.matchMedia("(max-width:900px)").matches; } catch(e){ return false; } }
 function defaultColsForViewport() {
   const o = {};
+  const off = (typeof COL_PRESETS !== "undefined" && COL_PRESETS.std) ? COL_PRESETS.std.off : [];
   if (isMobileView() && !userColsCustom) {
     BASE_COLS.forEach(c => o[c.k] = MOBILE_COLS.includes(c.k));
   } else {
-    BASE_COLS.forEach(c => o[c.k] = true);
+    /* §七百一十九：新桌面配置默认「标准 15 列」；全列 25 / 精简 10 仍在「⚙ 列」里一键切换。 */
+    BASE_COLS.forEach(c => o[c.k] = off.indexOf(c.k) < 0);
   }
   o.name = true;
   return o;
@@ -91,6 +108,19 @@ document.addEventListener("keydown", e => {
   if (e.key === "=" || e.key === "+") { e.preventDefault(); stepFont(1); }
   else if (e.key === "-" || e.key === "_") { e.preventDefault(); stepFont(-1); }
   else if (e.key === "0") { e.preventDefault(); resetFont(); }
+});
+/* §七百一十九：chips 是 div（不是 button），补键盘等价路径；Esc 关闭当前可见弹窗。
+ * — 只接管 role="button" 且有 data-act 的元素，避免把输入框里的空格吃掉。 */
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") {
+    if (document.querySelector('.modal-mask[style*="flex"]')) { closeModal(); e.preventDefault(); }
+    return;
+  }
+  if (e.key !== "Enter" && e.key !== " ") return;
+  const el = e.target;
+  if (el && el.getAttribute && el.getAttribute("role") === "button" && el.hasAttribute("data-act")) {
+    e.preventDefault(); el.click();
+  }
 });
 
 /* 表格密度：comfortable（默认）/ dense（紧凑），localStorage 记忆 */
@@ -254,8 +284,8 @@ function buildMASvg(c, ma5, ma20) {
   let xlabels = ""; [0, Math.floor(n / 4), Math.floor(n / 2), Math.floor(n * 3 / 4), n - 1].forEach(i => {
     xlabels += `<text x="${x(i).toFixed(1)}" y="${H - padB + 14}" fill="#8b949e" font-size="10" text-anchor="middle">${i === n - 1 ? "今" : (n - 1 - i) + "日前"}</text>`;
   });
-  return `<svg width="100%" viewBox="0 0 ${W} ${H}" style="background:#10151d;border:1px solid var(--line);border-radius:8px;">${grid}${xlabels}${line(boll.up, "#6e7681", 1)}${line(boll.dn, "#6e7681", 1)}${line(c, "#58a6ff", 1.2)}${line(ma5, "#d29922", 1.5)}${line(ma20, "#a371f7", 1.5)}` +
-    `<text x="${padL + 8}" y="${padT + 12}" fill="#58a6ff" font-size="11">── 收盘</text><text x="${padL + 78}" y="${padT + 12}" fill="#d29922" font-size="11">── MA5</text><text x="${padL + 148}" y="${padT + 12}" fill="#a371f7" font-size="11">── MA20</text><text x="${padL + 218}" y="${padT + 12}" fill="#6e7681" font-size="11">── 布林上/下轨(20,2)·中轨=MA20</text></svg>`;
+  return `<svg width="100%" viewBox="0 0 ${W} ${H}" style="background:var(--chartbg);border:1px solid var(--line);border-radius:8px;">${grid}${xlabels}${line(boll.up, "#6e7681", 1)}${line(boll.dn, "#6e7681", 1)}${line(c, "var(--accent)", 1.2)}${line(ma5, "var(--warn)", 1.5)}${line(ma20, "#a371f7", 1.5)}` +
+    `<text x="${padL + 8}" y="${padT + 12}" fill="var(--accent)" font-size="11">── 收盘</text><text x="${padL + 78}" y="${padT + 12}" fill="var(--warn)" font-size="11">── MA5</text><text x="${padL + 148}" y="${padT + 12}" fill="#a371f7" font-size="11">── MA20</text><text x="${padL + 218}" y="${padT + 12}" fill="#6e7681" font-size="11">── 布林上/下轨(20,2)·中轨=MA20</text></svg>`;
 }
 function openMATrend(code) {
   const st = allStocks().find(s => s.code === code);
@@ -1427,7 +1457,12 @@ setInterval(loadSparks, 600000);   // 每 10 分钟刷新一次近30日走势（
 function renderHealth(h) {
   const box = document.getElementById("healthBox");
   if (!box) return;
-  const v = (window.SnapHealth && SnapHealth.assess(h)) || { level: "warn", headline: "健康判定模块未加载", items: [] };
+  /* ★ 2026-11-10（§七百一十九）：**服务端已判好** —— `badge_clock.applyTo` 在服务端把 sidePush / lag / flow
+   *   这些附加项并进了 `items` 与 `headline`。浏览器再 `assess()` 一次会把它们整段丢掉（实测服务端 warn、
+   *   横幅却显示“正常”）。⇒ 有 `level + items` 就原样展示，只有旧载荷/失败响应才回退本地判定。 */
+  const v = (h && h.level && Array.isArray(h.items))
+    ? { level: h.level, headline: h.headline || "数据健康：需留意", items: h.items }
+    : ((window.SnapHealth && SnapHealth.assess(h)) || { level: "warn", headline: "健康判定模块未加载", items: [] });
   state.health = v;
   /* ★ 休市态（服务端唯一判定，含法定节假日）→ 立刻重画徽章：它 60 秒才刷新一次，不能等下一次行情轮询 */
   if (h && h.session) { state.session = h.session; renderMkt(); }
@@ -1440,7 +1475,9 @@ function renderHealth(h) {
     (bad.length > 1 ? `<span class="hbd">悬停看全部 ${v.items.length} 项</span>` : "");
   /* ok 且只有 1 条时不打扰；有真问题才占据页面位置 */
   if (v.level === "ok" && bad.length === 0) { box.style.display = "none"; return; }
-  box.style.display = "";
+  /* ★ 2026-11-10：CSS 的 `.hb{display:none}` 是默认隐藏；这里必须显式 block。
+   *   原来写 `""`（清空行内样式）⇒ 回落到 CSS 的 none ⇒ **健康横幅永远不显示**（实测 h=0，但文案早已渲染）。 */
+  box.style.display = "block";
 }
 async function loadHealth() {
   try {
