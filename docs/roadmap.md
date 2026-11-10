@@ -951,3 +951,19 @@ strength=1 **171 条 / 83 个 A 股代码**。
 
 **遗留**：`/api/health` 的侧别信号 warn 是**历史台账事实**（11-09 那 3 条投递失败），配置已修；
 要等下一次侧别信号推送（本地 picks 产出 11-10 数据并发布后）才会转 ok。全量 `test_picks.js` 在发布后跑。
+
+## §七百一十七 发布阿里云生产（2026-11-10 13:46）
+
+- `node scripts/deploy.js`（默认 `--with-data`）：包 **33.13MB** · sha256 `8389130d…` · 上传哈希一致 ·
+  backup `/opt/dashboard-backup-20261110-134605`（129M）· `pack_deploy --check` ✓ · `unzip -O UTF-8` 整包。
+- 发布后实测：本机 302 / 外网 302 / 登录页 200 · 外网 `sw.js` = `dsh-shell-v207`（与本地同）·
+  `ExecStart` 生效 **4096** + `CHAIN_SKIP=picks,leftside` · **`NRestarts=0`** · available 6.97GB ·
+  启动链 **`[14/14]` 0 失败**、随后 `[快照后]` 再跑一轮 `成功 3 / 跳过 11 / 失败 0` 共 8.0s ·
+  `data/` **2336** 文件、mtime 13:45 · **`dsh-picks.timer` 仍 disabled**（8GB 机不跑 1668 池 picks）。
+- 全量 `test_picks.js` 结果：**751 通过 / 1 失败**。失败在 `11i5` 的「训练段 vs shortPlan 全样本」对拍：
+  `fresh.days=27`（frozenAt 2026-09-16），训练段 0.39% 与全样本 0.32% **本就不该相等**（原断言前提失效）。
+  修法是把 `frozenAt` 推到极远（全样本）再对拍：**0.32% vs 0.32% 完全一致**，`--only=11i5` 13 项通过。
+  ⚠ **不是**放宽容差（仍是 0.02pp），是把「同一批天」的前提修正。
+- 判据：`node --max-old-space-size=8192 test/test_picks.js`（15:50 后数据稳定再跑一次全量）·
+  `curl -s -o /dev/null -w '%{http_code}' https://lifanjie.cn/` ·
+  `systemctl show dashboard.service -p NRestarts --value` · `journalctl -u dashboard | grep '\[14/14\]'`。

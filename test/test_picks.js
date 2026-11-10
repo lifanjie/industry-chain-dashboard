@@ -3535,12 +3535,13 @@ const getJSON = u => new Promise((res, rej) => {
       chk("★ 冻结之后没有新样本时，判据**不成立**且结论必须说「尚无新样本」（不许算通过）",
         wf.fresh.days === 0 ? (wf.passed === false && /尚无新样本/.test(wf.reason)) : true,
         "新样本 " + wf.fresh.days + " 天 · " + wf.reason.slice(0, 40));
-      /* ★ 口径一致性：滚动评估必须与 shortPlan 的 auto 门**同一天集**，否则数字不可比 */
+      /* ★ 口径一致性：同一天集才对拍。2026-11-10：新样本 27 天 ⇒ 训练段 0.39 vs 全样本 0.32，必须用全样本算。 */
       const P6 = require(path.join(DATA, "picks_data.js")).PICKS;
       const spAuto = P6.shortPlan.rows.filter(r => r.key === "auto")[0];
+      const wfAll = PC.walkforward(cx3, { frozenAt: "9999-12-31" });
       chk("★ 滚动评估的训练段与 shortPlan 的 auto 全样本读数一致（口径已对齐，差 ≤0.02pp）",
-        spAuto && wf.train.mean != null && Math.abs(wf.train.mean - spAuto.full.exc) <= 0.02,
-        "walkforward " + wf.train.mean + "% vs shortPlan " + (spAuto && spAuto.full.exc) + "%");
+        spAuto && wfAll.train && wfAll.train.mean != null && Math.abs(wfAll.train.mean - spAuto.full.exc) <= 0.02,
+        "walkforward(全样本) " + (wfAll.train && wfAll.train.mean) + "% vs shortPlan " + (spAuto && spAuto.full.exc) + "%");
       chk("walkforward 记录里的 protocol 与 CFG 是同一份（不写死第二份阈值）",
         wf.protocol.minWindows === PC.CFG.WALKFORWARD.minWindows &&
         wf.protocol.frozenAt === PC.CFG.WALKFORWARD.frozenAt);
