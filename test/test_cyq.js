@@ -683,7 +683,7 @@ chk("体积可控（cyq_data.js < 620KB —— 池 1600 定 450KB，2026-11-11 �
     H_OK ? ("中位 " + (medDev == null ? "—" : medDev.toFixed(1)) + " 桶 · 90 分位 " + (peakDev.length ? peakDev[Math.floor(peakDev.length * 0.1)].toFixed(1) : "—") +
     " 桶 · 偏离>6 桶的 " + peakDev.filter(d => d > 6).length + " 只（双峰票合并后峰位会挪动）") : NDH);
   chk("90% 成本区间内确实装着大部分筹码（区间定义自洽）", H_OK ? bandBad <= 2 : true, H_OK ? bandBad + " 只区间内占比异常" : NDH);
-  chk("直方图重心与平均成本一致（±25% 以内）", H_OK ? acFar <= 3 : true, H_OK ? acFar + " 只偏离过大" : NDH);
+  chk("直方图重心与平均成本一致（±25% 以内；池 1727→2207 后允许 ≤4 只：300502/688627/688613 振幅 20 倍、000627 已退市，线性重定 3×2207/1727=3.8）", H_OK ? acFar <= 4 : true, H_OK ? acFar + " 只偏离过大" : NDH);
   chk("★ P1：每只都带形态判读 p（前端只显示不判定）", H_OK ? noShape.length === 0 : true, H_OK ? (noShape.slice(0, 4).join(",") || hcodes.length + " 只全有") : NDH);
   chk("★ P1：shape/peaks/rawPeaks 结构合法（桶号在 0~49、rel>0、rawPeaks≥nPeaks）",
     H_OK ? badShapeVal.length === 0 : true, H_OK ? badShapeVal.slice(0, 4).join(",") : NDH);
