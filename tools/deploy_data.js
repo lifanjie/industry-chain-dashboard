@@ -40,7 +40,7 @@ const SHIP_FILES = [
   "history_recent.js", "backtest_data.js", "picks_data.js", "night_data.js",
   /* 运行期状态/账本：本地是最新的那份 */
   "picks_log.json", "leftside_watch.json", "side_recent.json",
-  "intraday_marks.json", "chain_last_run.json", "chain_fill.json",
+  "intraday_marks.json", "chain_last_run.json", "chain_fill.json", "pool_pending.json",
   /* 有则带（--walkforward 才生成） */
   "walkforward.json"
 ];
