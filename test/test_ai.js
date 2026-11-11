@@ -220,8 +220,9 @@ section("6. 全池紧凑表（AI 自己筛选排序用）");
       rows.some(r => r.overheated === true);
   })(), BP_NF), BP_NF);
   /* ★ 2026-11-06（用户拍板抬阈值）：池固定 1544 只、实测 **910 KB**（原 800KB 是池更小时定的）。
-   *   新上限 **1024KB**：比实测高 12.5%，仍能抓住"载荷翻倍"这类真退化；只抬这一条、不动列定义。 */
-  chk("体积可控（< 1024KB，含列定义）", g(Buffer.byteLength(JSON.stringify(bp)) < 1024 * 1024, BP_NF),
+   *   ★ 2026-11-11：回填后池 2182（+41%）⇒ 按同一「线性随池」重定：910×2182/1544 = 1286KB，再 +12.5% 余量 = **1450KB**
+   *   （实测 1284KB）。只抬这一条、不动列定义；仍能抓住"载荷翻倍"这类真退化。 */
+  chk("体积可控（< 1450KB，含列定义）", g(Buffer.byteLength(JSON.stringify(bp)) < 1450 * 1024, BP_NF),
     BP_OK ? (Math.round(Buffer.byteLength(JSON.stringify(bp)) / 1024) + " KB") : BP_NF);
 }
 
