@@ -1246,4 +1246,9 @@ snapshot **2182/2182** · night universe 2182 · `test_chain_auto` **35** · `te
   `test_cyq` **256**（acFar 3→4：池 2207 时 300502/688627/688613 振幅 20 倍、000627 已退市，线性重定 3×2207/1727=3.8）；
   `constraints` 18 条全过（AGENTS 实测按 `ws_size` 更新为 **16411 文件 / 326 MB**，余 16 字节）；
   **`npm run check` exit 0（84 套件）**。
-- 发布：见下一节的【发布】记录（`node scripts/deploy.js` 整包 + 生产 `snapshot --keep`）。
+- **发布（18:23，`node scripts/deploy.js` 整包）**：预检 `npm run check` exit 0 → 打包 **2334 文件 / 127.5MB** → 远端 prepare=ok →
+  **HTTP=302 / active / NRestarts=0** / `sw` = **dsh-shell-v212**；生产 `snapshot --keep` 后 **2207 只（date 2026-11-11）**、
+  `presets 35/2289/2207`、`pool_pending.json` 1184B、`picks_data` 240KB；启动补算 **5 ok / 9 skip / 0 err（103s）**
+  （`chainfill` 认领「今日已补 +25 / 刷新 108」，bars/index/cyq 等因产物已是当日而 SKIP）；发布后 9 分钟 RSS **149MB**、
+  OOM/FATAL **0**；`https://lifanjie.cn/` 302 → 登录页 200、安全头齐全、页面渲染正常。
+- `test_picks --fast` **292 项**（跳 16 节）通过；全量 8192 另跑（不收进 check，结果不阻塞发布）。
