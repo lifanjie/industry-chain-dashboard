@@ -1333,6 +1333,27 @@ snapshot **2182/2182** · night universe 2182 · `test_chain_auto` **35** · `te
 **门禁**：`npm run check` exit **0**（86 套件；`test_dashboard` **601** · `test_compare_panel` **61** · `test_dashboard_modules` **75** · `test_flow_health` **14** · `test_delegation` **49** · `assert_counts` 86 套件未下降 · `acceptance` **16** · `check_requires` **514 文件 / 959 处** · `pack_deploy --check` ✓ · `lint` 6 条 · `constraints` 18 条）。
 服务重启：旧 pid **27372** → 新 **6420**（`node --expose-gc --max-old-space-size=4096 server.js 8008 --host=127.0.0.1`）；`/compare_panel.js` 会话加载 200（CDP 探针实测）。
 
-**已知限制（本轮不修）**：`history_export.isFreshToday` 只比包头日期 ⇒ 当天盘中生成过包时，收盘后的 `refresh()` 会判「当天文件已是最新」并 SKIP（本轮实例：包 12:55 / 存档 15:53）。本轮用生成器重生成一次消除当前影响；建议后续把「最新存档的 `size:mtime` 签名」写进包头再比对（要动生成器行数棘轮，另开一轮）。其余四个弹窗的「重载」同病也未动。
+**已知限制（已在 §七百二十六 修）**：`history_export.isFreshToday` 原来只比包头日期 ⇒ 当天盘中生成过包时，收盘后的 `refresh()` 会判「当天文件已是最新」并 SKIP（本轮实例：包 12:55 / 存档 15:53）。**下一轮已改为再比源存档签名**。
 
-**剩余**：`loop:status` 点名的 3 项待人工与本轮无关；`isFreshToday` 修复待下一轮；四个弹窗重载同病待各自生成器同批修。
+**剩余**：`loop:status` 点名的 3 项待人工与本轮无关；四个弹窗的「重载」生成器已在 §七百二十六 同批改成 `var`（cyq / 选股数据待下一次收盘链重生成）。
+
+## §七百二十六 多日对比收尾：`isFreshToday` 源存档签名 + 五个浏览器包 `var`（2026-11-12 第二轮）
+
+**用户点名**：「继续完成剩余的任务」。承接 §七百二十五 的两项：① `isFreshToday` 只比日期；② 其余四个弹窗的「↻ 重载」同病。**未改选股/信号/告警规则**；数据只走既有生成器。
+
+**① `isFreshToday` 源签名**（判据：临时目录 + 真包）：
+- `history_export.js` 的包头新增 `源:<最新存档文件名>@<size>:<mtime>`（`srcSig()`）；`isFreshToday` 在"本地日期相同"之后再比它，**没有 `源:` 的旧包退回只看日期**（不误判老包）。
+- 实测（临时目录）：写包后真实存档不动 ⇒ `true`；追加一个字节 ⇒ `false`；生产包重生成后头为 `源:20261111.json@795493:1794383642077`，`isFreshToday(DATA)` = `true`。
+- 行数棘轮：`history_export.js` **128 行**（lint 口径 129；基线 124 + 容差 5 = 129，**未抬基线**）。
+- 常驻断言：`test_dashboard_modules` 新增正负两条（写包 → 认；存档变更 → 不认），运行期 **76 项**（原 75）。
+
+**② 五个浏览器数据包 `var`**（重载再注入才不抛 `already declared`）：
+- `history_export.js`（`var HISTORY_RECENT`，上一轮已改）+ `cyq_fetch.js` 7 个（`CYQ` / `CYQ_META` / `CYQ_CHAINS` / `CYQ_TDATES` / `CYQ_TREND` / `CYQ_HIST_META` / `CYQ_HIST`）+ `fetch_sectors.js` 2 个（`SECTORS` / `SECTORS_META`）+ `backtest_core.js`（`BACKTEST`）+ `picks_tools.js`（`PICKS`）。服务器专用的 `CYQ_BARS_*` 不参与浏览器重载，保持 `const`。
+- 唯一的声明解析器 `sentiment_archive.readSectors` 改成 `/(?:const|var) SECTORS/`（旧包仍可读）。
+- 数据：`history_recent.js`（重生成）、`backtest_data.js`（`close_chain --only=backtest --refetch`，0.5s）已是 `var`；`sectors_data.js` 的 05:00 预生成走**腾讯降级源**、丢了 `upN/dnN`（`test_sectors_panel` 当场判红）⇒ 已从 11-11 部署包**恢复上一份生成物**（仍是 `const`），等下一次收盘链用东财重生成；`cyq_*` / `picks_data.js` 同样等各自下一次收盘链（代码均已改 `var`，`data/` 不入版本）。
+- 浏览器实测（CDP，复用会话）：信号体检「↻ 重载」后 `btErr=""`、面板仍渲染「回放窗口 40 个交易日…」；脚本再注入无 `already declared` 错误。
+- 静态常驻断言：`test_compare_panel` 新增"五个浏览器包都输出 `var`"一条（当前 **62 项**）。
+
+**门禁**：`npm run check` exit **0**（86 套件；`test_dashboard` **601** · `test_compare_panel` **62** · `test_dashboard_modules` **76** · `test_local_day` **13** · `test_sectors_archive` **25** · `test_phase_windows` **101** · `test_cyq` **256** · `test_backtest` **39** · `test_chip_shape` **52** · `test_picks --fast` **292** · `assert_counts` 86 套件未下降 · `acceptance` **16** · `check_requires` **514/959** · `pack_deploy --check` ✓ · `lint` 6 条 · `constraints` 18 条）。基线只增：`constraints` 断言站点、`assert-counts`（62 / 76）；未动 `lint:baseline`、未 push。
+
+**剩余**：`cyq_*` / `picks_data.js` 的 `var` 要等下一次收盘链（生成器已改，数据未重生成）；`loop:status` 点名的 3 项待人工与本轮无关。

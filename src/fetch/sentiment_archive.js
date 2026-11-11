@@ -53,11 +53,11 @@ const coverage = LEDGER.coverage, inputLedger = LEDGER.inputLedger;
 function dstr(d) { return TZ.ymdCompact(d); }   /* ★ 紧凑日走 `tz.js` 的唯一实现（原先此处内联了一遍日期算术） */
 function rd(v, d) { return (v == null || isNaN(v)) ? null : Math.round(v * Math.pow(10, d == null ? 2 : d)) / Math.pow(10, d == null ? 2 : d); }
 
-/* 从 sectors_data.js 读（它是 `const SECTORS = {...}` + window/module 双导出） */
+/* 从 sectors_data.js 读（`var SECTORS = {...}`；旧包是 `const` ⇒ 两种都认） */
 function readSectors(dir) {
   try {
     const t = fs.readFileSync(path.join(dir || DIR, "sectors_data.js"), "utf8");
-    const m = t.match(/const SECTORS\s*=\s*(\{[\s\S]*?\});\s*\n/);
+    const m = t.match(/(?:const|var) SECTORS\s*=\s*(\{[\s\S]*?\});\s*\n/);
     if (!m) return null;
     return JSON.parse(m[1]);
   } catch (e) { return null; }

@@ -170,7 +170,7 @@ function buildText(pack) {
     " *       split 两假设拆分（新进 vs 持续，全池面板口径：mean/exc/resid 三种统计）\n" +
     " *       ledger 证据台账（每条结论的证据等级由实测数字算出）/ regime 大盘量能\n" +
     " * 不要放进 sw.js 壳缓存：它每天变，走 network-first 的 DATA_FILES 名单 */\n" +
-    "const PICKS = " + JSON.stringify(pack) + ";\n" +
+    "var PICKS = " + JSON.stringify(pack) + ";\n" +
     "if (typeof window !== \"undefined\") window.PICKS = PICKS;\n" +
     "if (typeof module !== \"undefined\" && module.exports) module.exports = { PICKS: PICKS };\n";
 }

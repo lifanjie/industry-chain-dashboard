@@ -61,10 +61,15 @@ function section(t) { console.log("\n=== " + t + " ==="); }
     HE.loadIndex === HI.loadIndex);
   const tmpHE = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-he-"));
   try {
+    /* ★ 2026-11-12：先放一份**源存档**，包才会写进 `源:` 签名（否则 isFreshToday 退回只看日期）。 */
+    fs.mkdirSync(path.join(tmpHE, "history"), { recursive: true });
+    fs.writeFileSync(path.join(tmpHE, "history", "20260915.json"), "{}", "utf8");
     const w = HE.write(idx, 20, tmpHE);
     chk("history_export.write 落盘并回报字节与日期", w.saved === true && w.days === 2 && w.bytes > 0 && w.dates.join(",") === "20260915,20260916",
       JSON.stringify(w.dates) + " / " + w.bytes + "B");
     chk("history_export.isFreshToday 认当天的包", HE.isFreshToday(tmpHE) === true);
+    fs.appendFileSync(path.join(tmpHE, "history", "20260915.json"), " ", "utf8");
+    chk("★ isFreshToday 认源存档签名：存档变了 ⇒ 不新鲜（否则盘中包挡住收盘重生成）", HE.isFreshToday(tmpHE) === false);
     const empty = HE.write([], 20, tmpHE);
     chk("history_export.write 空索引不写文件（保护已有包不被冲成空）", empty.saved === false && empty.reason === "no-history", empty.reason);
     chk("history_export.write 未因空索引清空磁盘上的包", fs.readFileSync(path.join(tmpHE, HE.OUT_NAME), "utf8").indexOf("HISTORY_RECENT") >= 0);

@@ -36,9 +36,10 @@ const DEFAULT_DAYS = 20;
 /* 读 history/ 下所有存档 → history_core 索引。
  * 工程化 P8：实现已提到 `src/core/history_index.js`（core 不能反向依赖 server），这里 re-export 保持兼容。 */
 const { loadIndex } = require("../core/history_index.js");
-
+/* 最新存档的签名（文件名@大小:mtime）；拿不到返回 "" ⇒ isFreshToday 退回"只看日期"（判不了不误判）。 */
+const srcSig = dir => { try { const d = path.join(dir || DIR, "history"), f = fs.readdirSync(d).filter(x => /^\d{8}\.json$/.test(x)).sort().pop(), st = f && fs.statSync(path.join(d, f)); return st ? f + "@" + st.size + ":" + Math.round(st.mtimeMs) : ""; } catch (e) { return ""; } };
 /* 把索引压成包文本（rows 用数组而非对象，省 60% 体积） */
-function buildText(index, days) {
+function buildText(index, days, dir) {
   const recent = H.recent(index, days || DEFAULT_DAYS);
   const lines = recent.map(d => {
     const rows = Object.keys(d.byCode).map(c => {
@@ -56,6 +57,7 @@ function buildText(index, days) {
     require("../shared/tz.js").isoLocal() + " 生成）\n" +
     " * 每行数组字段顺序：[name, price, chg, mainFlow(元), mainPct(%), amount(元), bf(=1 表示历史回填行，无 turnover/pe/mcap)]\n" +
     " * 消费方：看板「多日对比」（懒加载）；判定口径在 history_core.js（partial / nonTrade / 无效行 / 覆盖守卫）\n" +
+    " * 源:" + srcSig(dir) + "\n" +
     " * 不要放进 sw.js 壳缓存：它每天变，走 network-first 的 DATA_FILES 名单 */\n" +
     "var HISTORY_RECENT = [\n" + lines.join(",\n") + "\n];\n" +
     "if (typeof window !== \"undefined\") window.HISTORY_RECENT = HISTORY_RECENT;\n" +
@@ -67,17 +69,18 @@ function write(index, days, dir) {
   const recent = H.recent(index, days || DEFAULT_DAYS);
   if (!recent.length) return { saved: false, reason: "no-history" };
   const outPath = path.join(dir || DIR, OUT_NAME);
-  fs.writeFileSync(outPath, buildText(index, days), "utf8");
+  fs.writeFileSync(outPath, buildText(index, days, dir), "utf8");
   return { saved: true, path: outPath, days: recent.length, bytes: fs.statSync(outPath).size, dates: recent.map(d => d.date) };
 }
-
-/* 当天是否已生成（读文件头 gen，避免服务重启后重复生成） */
+/* 当天是否已生成（读文件头 gen + 源存档签名，避免服务重启后重复生成 / 盘中包挡住收盘重生成） */
 function isFreshToday(dir, outName) {
   try {
     const head = fs.readFileSync(path.join(dir || DIR, outName || OUT_NAME), "utf8").slice(0, 400);
     const m = head.match(/于\s*(\d{4}-\d{2}-\d{2})/);
     /* ★ 2026-10-09：比**本地日** —— 用 UTC 日比会在本地 00:00–08:00 判反（当天该重跑的一次被跳过）。 */
-    return !!m && m[1] === require("../shared/tz.js").ymdLocal();
+    if (!m || m[1] !== require("../shared/tz.js").ymdLocal()) return false;
+    /* ★ 2026-11-12：再比**源存档签名**（只比日期时，盘中包会挡住收盘后的重生成：实测 11-11 1722 vs 2203）。 */
+    const sig = (head.match(/源:(\S+)/) || [])[1]; return !(sig && sig !== srcSig(dir));
   } catch (e) { return false; }
 }
 

@@ -456,9 +456,9 @@ function renderData(result, chainsAgg, meta) {
     " *   ④ 本文件是**描述性统计**，不含任何「筹码集中=要涨」式的因果主张，也**尚未进入选股排序/信号/预警**。\n" +
     " * 用途：看板主表「获利盘%」列 / 个股详情「🧱 筹码分布」块 / 工具栏「🧱 筹码」链级面板。\n" +
     " */\n" +
-    "const CYQ_META = " + "{" + M.join(",") + "};\n" +
-    "const CYQ = {\n" + rows.join(",\n") + "\n};\n" +
-    "const CYQ_CHAINS = {\n" + chains.join(",\n") + "\n};\n" +
+    "var CYQ_META = " + "{" + M.join(",") + "};\n" +
+    "var CYQ = {\n" + rows.join(",\n") + "\n};\n" +
+    "var CYQ_CHAINS = {\n" + chains.join(",\n") + "\n};\n" +
     "if (typeof window !== \"undefined\") { window.CYQ_META = CYQ_META; window.CYQ = CYQ; window.CYQ_CHAINS = CYQ_CHAINS; }\n" +
     "if (typeof module !== \"undefined\" && module.exports) module.exports = { CYQ: CYQ, CYQ_META: CYQ_META, CYQ_CHAINS: CYQ_CHAINS };\n";
 }
@@ -478,8 +478,8 @@ function renderTrend(result, cal, meta) {
     " * CYQ_TREND[code].w = 各日获利比例(%)；.k = 各日 90% 集中度(×1000 的整数，131 = 13.1%)；停牌日补 null。\n" +
     " * 与 cyq_data.js 同一次运行生成，字段口径一致（窗口 " + meta.range + " 根 / 桶数 " + meta.buckets + "）。\n" +
     " */\n" +
-    "const CYQ_TDATES = " + JSON.stringify(cal) + ";\n" +
-    "const CYQ_TREND = {\n" + rows.join(",\n") + "\n};\n" +
+    "var CYQ_TDATES = " + JSON.stringify(cal) + ";\n" +
+    "var CYQ_TREND = {\n" + rows.join(",\n") + "\n};\n" +
     "if (typeof window !== \"undefined\") { window.CYQ_TDATES = CYQ_TDATES; window.CYQ_TREND = CYQ_TREND; }\n" +
     "if (typeof module !== \"undefined\" && module.exports) module.exports = { CYQ_TDATES: CYQ_TDATES, CYQ_TREND: CYQ_TREND };\n";
 }
@@ -515,8 +515,8 @@ function renderHist(result, meta, denseMax) {
     " *   ⚠ 只是**形状描述**（峰有几个、在哪、宽窄），不含任何“双峰必涨”式主张，也未进排序。\n" +
     " * 口径与 cyq_data.js 完全一致（同一次运行、同一窗口与桶数）：窗口 " + meta.range + " 根 / 桶数 " + meta.buckets + "。\n" +
     " */\n" +
-    "const CYQ_HIST_META = " + JSON.stringify({ gen: meta.gen, last: meta.last, n: codes.length, pool: meta.pool, buckets: meta.buckets, show: 50, range: meta.range, algo: meta.algo, denseMax: denseMax }) + ";\n" +
-    "const CYQ_HIST = {\n" + rows.join(",\n") + "\n};\n" +
+    "var CYQ_HIST_META = " + JSON.stringify({ gen: meta.gen, last: meta.last, n: codes.length, pool: meta.pool, buckets: meta.buckets, show: 50, range: meta.range, algo: meta.algo, denseMax: denseMax }) + ";\n" +
+    "var CYQ_HIST = {\n" + rows.join(",\n") + "\n};\n" +
     "if (typeof window !== \"undefined\") { window.CYQ_HIST_META = CYQ_HIST_META; window.CYQ_HIST = CYQ_HIST; }\n" +
     "if (typeof module !== \"undefined\" && module.exports) module.exports = { CYQ_HIST: CYQ_HIST, CYQ_HIST_META: CYQ_HIST_META };\n";
 }

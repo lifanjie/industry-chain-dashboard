@@ -604,8 +604,8 @@ async function run() {
     " * north: 北向**成交活跃度**（当日成交额 ÷ 近 20 日均值的**比值**；单位无关所以比值是唯一诚实的量）\n" +
     " *        ★ **不是净流入**：北向净流入字段自 2024-08 起停止披露（NET_DEAL_AMT 恒为 null），本文件不编该数字\n" +
     " * heat: 市场温度计（涨跌家数/涨跌停/量能分位），本地日线算出，零请求 */\n" +
-    "const SECTORS = " + JSON.stringify(out) + ";\n" +
-    "const SECTORS_META = " + JSON.stringify(meta) + ";\n" +
+    "var SECTORS = " + JSON.stringify(out) + ";\n" +
+    "var SECTORS_META = " + JSON.stringify(meta) + ";\n" +
     "if (typeof window !== \"undefined\") { window.SECTORS = SECTORS; window.SECTORS_META = SECTORS_META; }\n" +
     "if (typeof module !== \"undefined\" && module.exports) module.exports = { SECTORS: SECTORS, SECTORS_META: SECTORS_META };\n");
   console.log("[sectors] → " + outPath + "（" + Math.round(fs.statSync(outPath).size / 1024) + " KB）");

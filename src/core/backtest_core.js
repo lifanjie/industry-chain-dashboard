@@ -223,7 +223,7 @@ function buildText(result) {
     " * 回放窗口：" + r.meta.window + " 个交易日 | 前瞻：" + r.meta.horizons.join("/") + " 日 | 样本门槛：" + r.meta.minSample + "\n" +
     " * 局限：① 质量用当前评级 ② 股票池含幸存者偏差 ③ 未计交易成本 ④ 资金流类信号未参与\n" +
     " * 字段：n 样本数 / mean 平均收益% / win 胜率% / excess 相对基准超额% / mae 平均最大浮亏% / verdict 结论 */\n" +
-    "const BACKTEST = " + JSON.stringify({ meta: { gen: r.meta.gen, window: r.meta.window, horizons: r.meta.horizons, minSample: r.meta.minSample, stocks: r.meta.stocks, barsLast: r.meta.bars && r.meta.bars.last, baseline: base }, signals: sig }) + ";\n" +
+    "var BACKTEST = " + JSON.stringify({ meta: { gen: r.meta.gen, window: r.meta.window, horizons: r.meta.horizons, minSample: r.meta.minSample, stocks: r.meta.stocks, barsLast: r.meta.bars && r.meta.bars.last, baseline: base }, signals: sig }) + ";\n" +
     "if (typeof window !== \"undefined\") window.BACKTEST = BACKTEST;\n" +
     "if (typeof module !== \"undefined\" && module.exports) module.exports = { BACKTEST: BACKTEST };\n";
 }

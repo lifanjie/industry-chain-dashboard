@@ -215,6 +215,12 @@ section("8. CSV / 包声明 / 注册");
   const txt = HE.buildText([{ date: "20260914", count: 1, invalid: 0, partial: false, backfilled: false, byCode: { X: row("X股", 1, 1, 1e6, 1, 1e7) } }], 20);
   chk("★ 包用 `var HISTORY_RECENT`（否则「↻ 重载数据」再注入一次会抛 has already been declared）",
     /var HISTORY_RECENT = \[/.test(txt) && !/const HISTORY_RECENT/.test(txt));
+  /* 同一类缺陷的其余四个浏览器包（cyq / 板块 / 回测 / 选股）——生成器都改成 var，重载才真生效。 */
+  const PACK_DECL = [["src/server/history_export.js", "HISTORY_RECENT"], ["src/fetch/cyq_fetch.js", "CYQ"],
+    ["src/fetch/fetch_sectors.js", "SECTORS"], ["src/core/backtest_core.js", "BACKTEST"], ["src/core/picks_tools.js", "PICKS"]];
+  chk("★ 五个浏览器数据包都输出 var（const 会让「↻ 重载」再注入抛 already declared）",
+    PACK_DECL.every(([f, n]) => read(f).indexOf('"var ' + n + " = ") >= 0 && read(f).indexOf('"const ' + n + " = ") < 0),
+    PACK_DECL.map(([f, n]) => n + ":" + (read(f).indexOf('"var ' + n + " = ") >= 0 ? "var" : "?")).join(" "));
   const dash = read("public/storage_dashboard.html"), mob = read("public/mobile.html"), sw = read("public/sw.js");
   const srv = read("server.js"), pack = read("tools/pack_deploy.js"), fr = read("test/_frontend_source.js");
   chk("桌面页加载 compare_panel.js（在 chain_panel.js 之后）", /chain_panel\.js"><\/script>\s*<script src="compare_panel\.js"/.test(dash));
