@@ -539,9 +539,10 @@ function renderSigBarM() {
   const cnt = (typeof SignalsPanel !== "undefined" && SignalsPanel.counts && idx) ? SignalsPanel.counts(idx) : null, n = cnt ? cnt.opp : (idx ? idx.count : 0);
   const days = idx && idx.days ? idx.days : { flowDays: 0, hist: 0 }, byType = cnt ? ("候选 " + cnt.opp + " · 风险 " + cnt.risk + " · 观察/标签 " + cnt.watch + "（全库去重 " + cnt.all + "）") : "";
   box.style.display = "";
-  /* ★ 2026-10-04：手机**没有**加载对比包的入口 ⇒ 原措辞让用户做做不到的事；改成说清"只在桌面页"（见 roadmap §六百三十三）。★ 2026-11-11：数字改「候选」并加「清单」（同一个 SignalsPanel）。 */
+  /* ★ 2026-10-04：手机**没有**加载对比包的入口 ⇒ 原措辞让用户做做不到的事；改成说清"只在桌面页"（见 roadmap §六百三十三）。★ 2026-11-11：数字改「候选」并加「清单」（同一个 SignalsPanel）。
+   * ★ 2026-11-12：手机**多了**「📊 多日对比」按需入口（compare_panel.js）⇒ 措辞改成"资金流两类仍只在桌面页，对比包可在下方按需加载"。 */
   box.innerHTML = '<span class="sigchip' + (n ? "" : " empty") + (sigOnlyM ? " active" : "") + '" data-act="toggleSigM" data-arg="[]" title="' +
-    esc(byType || "今日无信号") + (days.hist ? "" : "（连续资金流两类只在桌面页；手机不加载多日对比包）") + '">🎯 信号 <b>' + n + "</b>" +
+    esc(byType || "今日无信号") + (days.hist ? "" : "（连续资金流两类只在桌面页；多日对比包可在下方「📊 多日对比」按需加载）") + '">🎯 信号 <b>' + n + "</b>" +
     (sigOnlyM ? "（已筛）" : "") + "</span>" +
     '<span class="sigchip sigopen" data-act="openSignalsM" data-arg="[]" title="按分组看今日信号清单">清单 ›</span>' +
     '<span class="signote">' + (days.hist ? ("资金流可算 " + days.flowDays + " 日") : "连续资金流：仅在桌面页") + "</span>";

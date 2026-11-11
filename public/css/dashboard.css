@@ -472,6 +472,24 @@
   .postbl.chainmain tr.curchain td{background:#1b2534;}
   .postbl.chainmain .dbadge{margin-left:4px;}
   .chainkpi .poscard .code{line-height:1.5;}
+  /* ===== 多日对比（2026-11-12 IA/UI 重构；桌面与手机共用 compare_panel.js） ===== */
+  .cmptime{font-size:calc(11.5px * var(--fs)); color:var(--sub); margin:2px 0 8px; line-height:1.6;}
+  .cmptime b{color:var(--txt);}
+  .cmptabs{margin:2px 0 8px;}
+  .cmpkpi{margin:6px 0 10px;}
+  .cmpkpi .poscard{flex:1 1 150px;}
+  .postbl.cmpmin{min-width:0;}
+  .postbl.cmpmin td, .postbl.cmpmin th{white-space:nowrap; font-variant-numeric:tabular-nums;}
+  .cmpcsv{width:auto; padding:1px 8px; font-size:calc(11px * var(--fs)); border:1px solid var(--line); border-radius:6px; background:var(--panel2); color:var(--sub); cursor:pointer;}
+  .cmpcsv:hover{border-color:var(--accent); color:var(--accent);}
+  .cmpsvg{width:100%; height:130px; display:block; background:var(--chartbg); border:1px solid var(--line); border-radius:8px; margin:8px 0 2px;}
+  .cmpsvg .pbase{stroke:var(--line); stroke-width:1; stroke-dasharray:3 3;}
+  .cmpsvg .pline{fill:none; stroke:var(--accent); stroke-width:1.6;}
+  .cmpsvg .upbar{fill:var(--up); opacity:.75;}
+  .cmpsvg .downbar{fill:var(--down); opacity:.75;}
+  .cmplegend{font-size:calc(11px * var(--fs)); color:var(--sub); margin-bottom:8px;}
+  .chips.cmpchips{margin:0 0 8px;}
+  .chips.cmpchips .chip.sig{min-width:0;}
   .uscard h4 .avg{cursor:pointer; border-bottom:1px dashed #58a6ff55;}
   .uscard h4 .avg:hover{color:#79c0ff;}
   .fintbl{max-width:640px; margin:0 auto; border:1px solid var(--line); border-radius:10px; overflow:hidden;}

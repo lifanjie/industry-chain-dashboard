@@ -48,7 +48,7 @@ function section(t) { console.log("\n=== " + t + " ==="); }
       "300058": { name: "蓝色光标", price: 10.8, chg: 2.86, mainFlow: -100, mainPct: -0.1, amount: 1000.4, bf: 0 } } }
   ];
   const txt = HE.buildText(idx, 20);
-  chk("history_export.buildText 产出可加载的包结构", /const HISTORY_RECENT = \[/.test(txt) && /module\.exports = \{ HISTORY_RECENT/.test(txt));
+  chk("history_export.buildText 产出可加载的包结构", /var HISTORY_RECENT = \[/.test(txt) && /module\.exports = \{ HISTORY_RECENT/.test(txt));
   chk("history_export.buildText 逐日一行、字段顺序固定（rows 用数组不是对象；★ N365 起多一个 `nonTrade` —— 浏览器那侧的流规则要它）",
     txt.indexOf('{date:"20260915",count:2,invalid:0,partial:false,nonTrade:false,backfilled:false,rows:{') >= 0 &&
     txt.indexOf('"300058":["蓝色光标",10.5,1.23,12345678,0.5,98765433,0]') >= 0);

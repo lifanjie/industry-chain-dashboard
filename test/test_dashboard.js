@@ -1334,32 +1334,30 @@ section("8e2. nginx 配置校验（nginx_lint + 守卫反向验证）");
 /* ================= 8f. 多日对比视图逻辑 ================= */
 section("8f. 多日对比视图（懒加载包 → 守卫 → 渲染）");
 {
-  const grab2 = grab;   // 统一走跨文件检索（见顶部 grab 的说明）
-  const src = ["cmpNormalize", "cmpReportHtml"].map(grab2).join("\n");
+  /* 2026-11-12：渲染/normalize 已搬到 `public/js/compare_panel.js`（桌面/手机共用）⇒ 直接 require，不再 `new Function` 抽函数。 */
+  const CP = require(path.join(DIR, "public", "js", "compare_panel.js"));
   const HC2 = require(path.join(DIR, "src", "core", "history_core.js"));
-  const api = new Function("HistoryCore", "esc", "cls",
-    src + "; return { cmpNormalize, cmpReportHtml }; ")(HC2, esc, cls);
   const bundle = [
     { date: "20260914", count: 2, invalid: 0, partial: false, backfilled: true, rows: { "300058": ["蓝色光标", 12.5, -1, -50000000, -3, 1234567, 1], "600110": ["诺德股份", 5.1, 2, 30000000, 5, 900000, 0] } },
     { date: "20260915", count: 2, invalid: 0, partial: false, backfilled: false, rows: { "300058": ["蓝色光标", 12.79, -0.7, 30000000, 6, 1500000, 0], "600110": ["诺德股份", 5.2, 1.9, -25000000, -4, 950000, 0] } }
   ];
-  const norm = api.cmpNormalize(bundle);
+  const norm = CP.normalize(bundle);
   chk("懒加载包字段映射 = 导出契约", JSON.stringify(Object.keys(norm[0].stocks["300058"])) === JSON.stringify(["name", "price", "chg", "mainFlow", "mainPct", "amount", "bf"]));
   const nidx = HC2.buildIndex(norm);
   const nview = HC2.compare(nidx, 1, 0, { guard: false });
   chk("映射后可用于对比", nview.ok === true && nview.comparable === 2, "可比 " + nview.comparable + " 只");
   chk("资金反转被正确识别（转正 1 只 / 转负 1 只）", nview.turnIn.length === 1 && nview.turnOut.length === 1);
   chk("量级相当的剖面视为进出榜可信", nview.churnReliable === true);
-  const bad = api.cmpNormalize([
+  const bad = CP.normalize([
     { date: "20260914", count: 1, partial: false, rows: { "300058": ["蓝色光标", 12.5, -1, 0, 0, 100, 0] } },
     { date: "20260915", count: 1, partial: false, rows: { "300058": ["蓝色光标", 12.79, -0.7, 0, 0, 100, 0], "600110": ["诺德股份", 5.2, 1.9, 0, 0, 100, 0] } }
   ]);
   const bview = HC2.compare(HC2.buildIndex(bad), 1, 0, { guard: false });
   chk("覆盖量级悬殊时不判定进出榜", bview.churnReliable === false, "count " + bview.prev.count + " vs " + bview.today.count);
-  const bh = api.cmpReportHtml(bview, false);
-  chk("覆盖悬殊时页面给出提示", bh.indexOf("不代表真实变化") > 0);
+  const bh = CP.reportHtml(bview, false);
+  chk("覆盖悬殊时页面给出提示（并说明池扩张/补回）", bh.indexOf("不代表真实变化") > 0 && bh.indexOf("更像池扩张") > 0);
   chk("报告含三张榜单与用法说明", bh.indexOf("资金由流出转净流入") > 0 && bh.indexOf("涨幅改善") > 0 && bh.indexOf("用法") > 0);
-  chk("空榜单不抛错", api.cmpReportHtml(HC2.compare(HC2.buildIndex(bad), 1, 0, { guard: false, minFlowYi: 999 }), false).length > 0);
+  chk("空榜单不抛错", CP.reportHtml(HC2.compare(HC2.buildIndex(bad), 1, 0, { guard: false, minFlowYi: 999 }), false).length > 0);
 }
 
 /* ================= 8g. 今日信号引擎 ================= */
@@ -1651,11 +1649,12 @@ section("8g. 今日信号引擎（signals_core）");
     {
       const stripC = s => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
       const svC = stripC(fs.readFileSync(PUB("signals_view.js"), "utf8"));
-      const daC = stripC(fs.readFileSync(PUB("dashboard_app.js"), "utf8"));
+      /* 2026-11-12：多日对比整块已搬到 compare_panel.js ⇒ 守卫跟着搬（否则"文件里没有这个词"会假红）。 */
+      const daC = stripC(fs.readFileSync(PUB("compare_panel.js"), "utf8"));
       chk("★ 浏览器侧只认 `HistCore` 这个名字（写成 HistoryCore 会让两类资金流恒为 0 只）",
         /window\.HistCore/.test(svC) && /HistCore\.buildIndex/.test(svC) && /window\.HistCore/.test(daC) &&
         !/\bHistoryCore\b/.test(svC) && !/\bHistoryCore\b/.test(daC),
-        "signals_view/dashboard_app 均无 HistoryCore 残留（导出名唯一实现：history_core.js 的 window.HistCore）");
+        "signals_view/compare_panel 均无 HistoryCore 残留（导出名唯一实现：history_core.js 的 window.HistCore）");
     }
   }
   api2.setSigOnly("off");

@@ -87,10 +87,12 @@ function sigGrades() {
 function sigHistIndex() {
   if (typeof HISTORY_RECENT === "undefined" || !HISTORY_RECENT || !HISTORY_RECENT.length) return [];
   if (!window.HistCore || !HistCore.buildIndex) return [];
-  const maxCount = HISTORY_RECENT.reduce((a, d) => Math.max(a, d.count || 0), 0);
+  /* ★ 2026-11-12：`pool` 用**该日自己的**行数（有效+无效），不再拿窗口最大值 ——
+   *   股票池从 1544 扩到 2203 后，旧日期会被误判 partial（实测 17/20 天，多日对比只剩 3 天可选）。 */
   const snaps = HISTORY_RECENT.map(d => ({
     /* ★ N365：`nonTrade` **必须一并搬** —— `flowStreak` 只跳休市快照（N363），少了它浏览器会把休市日当交易日数（同一天数两遍）⇒ 两端不同解。 */
-    date: d.date, partial: d.partial === true, nonTrade: d.nonTrade === true, coverage: { pool: maxCount },
+    date: d.date, partial: d.partial === true, nonTrade: d.nonTrade === true,
+    coverage: { pool: (d.count || 0) + (d.invalid || 0) },
     stocks: Object.keys(d.rows || {}).reduce((o, c) => {
       const r = d.rows[c];
       o[c] = { name: r[0], price: r[1], chg: r[2], mainFlow: r[3], mainPct: r[4], amount: r[5], bf: r[6] };

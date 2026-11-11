@@ -1297,3 +1297,42 @@ snapshot **2182/2182** · night universe 2182 · `test_chain_auto` **35** · `te
 **代价 / 边界**：链级多日排名历史（需 `history_recent.js` 1.94MB）与 5 日资金累计**未做**；市值覆盖 <80% 时「市值加权」显示「—（市值覆盖不足）」；资金背离是描述性标记、未回测。
 
 **剩余**：`loop:status` 点名的 3 项待人工（2 轮 failed / 5 轮 blocked、`agent.dossier`/`ops.restart-service` 未跑）与本轮无关，未处置。
+
+## §七百二十五 多日对比：20 日全可选 / 区间累计 / 个股轨迹 + 重载真生效（2026-11-12）
+
+**用户点名**：「对多日对比的功能进行优化和完善。1. 从信息架构、UI 设计、功能实用性角度出发，帮我设计方案并执行」。
+方案与改前/改后对照见 `docs/多日对比优化方案.md`。**未改任何选股/信号/告警规则、未手改 `data/`、未新增服务端接口**。
+
+**改前实测（判据）**：
+- 20 天包里浏览器侧**只有 3 天可选** —— `cmpNormalize`/`sigHistIndex` 都把「窗口最大 count」当每天 pool，池 1544→2203 后 17 天被判 partial；判据：复刻 normalize + `HistCore.buildIndex` 打印 `partial`。
+- 三张榜标题都写「（20）」，真实条数 **81 / 234 / 1672**（`compare(...,{top:20})` 把计数一并截断）；判据：`compare(...,{top:1e9})`。
+- 包 11-11 = **1722** 行（12:55 盘中），存档 11-11 = **2203** 有效行；`data/chain_last_run.json` 的 history 步 `skipped / 当天文件已是最新`（14:20）⇒ **盘中包挡住收盘重生成**。
+- 「↻ 重载数据」**实际无效**：包是 `const HISTORY_RECENT`，再注入抛 `already been declared`、`onload` 仍触发（deploy.md L188 记过同族）。
+- `pickPair` 的 `degraded` 提示被丢掉；手动「今日」+ 自动「对比日」会覆盖用户手选的今日；`CMP_DAYS=20` 是死常量；手机端无入口。
+
+**改后实测（本机 8008，2026-11-12 01:4x）**：
+- 可选日期 **3/20 → 20/20**；默认对 11-10→11-11，可比 **1673**（末日 2203）。
+- 榜单真实条数 **131 / 208 / 1673**（阈值 0.2 亿；0.5 亿 75/112；1 亿 44/51）。
+- 进出榜：覆盖比 0.76 ⇒ 不出名字，改报「**530 只新进全部窗口内从未出现（池扩张）**」。
+- 两日 KPI：可比合计 **+174.44 亿 vs 昨 +124.83 亿**；涨跌 **1347/793/63**，中位 **+0.60%**。
+- 区间累计：5 日 eligible **1617**，Top **新易盛 300502 +32.38 亿**；20 日 eligible **1539**，Top **百亚股份 003006 +54.29 亿** / Bottom **宁德时代 300750 −41.23 亿**。
+- 个股轨迹：20 行 + SVG（浏览器实测 `svg=1`、`tbody tr=20`）；面板体量桌面 23/25/7KB、手机 21KB。
+- 「↻ 重载」真生效：重载后 `cmpLoadErr=""`、`HISTORY_RECENT` 20 天、面板仍渲染。
+- 手机：8 芯片 + 抽屉面板 **60 张卡片**，`scrollWidth=390`、溢出 0、console error 0。
+- 包重生成：`node src/server/history_export.js` ⇒ 20 天（20261013~20261111）、11-11 **2203** 行、约 **1.93MB**（`data/` 不入版本）。
+
+**改动**：
+- 新增 `public/js/compare_panel.js`（**796 行**：loader + normalize + 两日/区间/轨迹渲染 + 交互 + 手机入口；桌面与手机同一份）。
+- `public/js/dashboard_app.js` 删 460-667 整块（**1394 → 1191 行**），只留指针；`signals_view.js` 的 `coverage.pool` 同批修成该日自己的行数；`mobile_app.js` 信号条措辞。
+- 两页 script + 手机 chip；`dashboard.css`/`mobile.css` 各加样式；五处登记 + **`CACHE v214 → v215`**。
+- `src/server/history_export.js`：包首行 `const → var`（「重载」真生效；行数不变）；`test_dashboard_modules` 的包结构断言同批。
+- 新增 `test/test_compare_panel.js`（**61 项**）并入 `check`/`test:all`/`deploy/ci.sh`；`test_dashboard` 8f 改走模块（**3217 → 3215 行**，601 项不变）、`HistCore` 守卫改查新文件。
+- 文档：`docs/多日对比优化方案.md`；`docs/deploy.md` ⑥ 与「重载」注；`AGENTS.md` 工作树文件数同步到实测 16426。
+- 基线（只增）：`constraints:update` 登记新套件 + 断言站点；`assert-counts --update` 登记运行期 61 项；**未动** `lint:baseline`。
+
+**门禁**：`npm run check` exit **0**（86 套件；`test_dashboard` **601** · `test_compare_panel` **61** · `test_dashboard_modules` **75** · `test_flow_health` **14** · `test_delegation` **49** · `assert_counts` 86 套件未下降 · `acceptance` **16** · `check_requires` **514 文件 / 959 处** · `pack_deploy --check` ✓ · `lint` 6 条 · `constraints` 18 条）。
+服务重启：旧 pid **27372** → 新 **6420**（`node --expose-gc --max-old-space-size=4096 server.js 8008 --host=127.0.0.1`）；`/compare_panel.js` 会话加载 200（CDP 探针实测）。
+
+**已知限制（本轮不修）**：`history_export.isFreshToday` 只比包头日期 ⇒ 当天盘中生成过包时，收盘后的 `refresh()` 会判「当天文件已是最新」并 SKIP（本轮实例：包 12:55 / 存档 15:53）。本轮用生成器重生成一次消除当前影响；建议后续把「最新存档的 `size:mtime` 签名」写进包头再比对（要动生成器行数棘轮，另开一轮）。其余四个弹窗的「重载」同病也未动。
+
+**剩余**：`loop:status` 点名的 3 项待人工与本轮无关；`isFreshToday` 修复待下一轮；四个弹窗重载同病待各自生成器同批修。

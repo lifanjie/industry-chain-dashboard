@@ -9,7 +9,9 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
  *   server.js 在**收盘后**自动调用 refresh()，保证看板拿到的不是几天前的手工导出。
  *
  * 输出：history_recent.js
- *   const HISTORY_RECENT = [
+ *   var HISTORY_RECENT = [          ← ⚠ 必须是 var：`const` 会让「↻ 重载数据」再注入一次时抛
+ *                                     `Identifier 'HISTORY_RECENT' has already been declared`
+ *                                     （onload 仍触发 ⇒ 静默沿用旧值，deploy.md L188 记过同族缺陷）
  *     {date:"20260915",count:792,invalid:0,partial:false,backfilled:false,rows:{"300058":[name,price,chg,mainFlow,mainPct,amount,bf]}},
  *     ...按日期升序
  *   ];
@@ -55,7 +57,7 @@ function buildText(index, days) {
     " * 每行数组字段顺序：[name, price, chg, mainFlow(元), mainPct(%), amount(元), bf(=1 表示历史回填行，无 turnover/pe/mcap)]\n" +
     " * 消费方：看板「多日对比」（懒加载）；判定口径在 history_core.js（partial / nonTrade / 无效行 / 覆盖守卫）\n" +
     " * 不要放进 sw.js 壳缓存：它每天变，走 network-first 的 DATA_FILES 名单 */\n" +
-    "const HISTORY_RECENT = [\n" + lines.join(",\n") + "\n];\n" +
+    "var HISTORY_RECENT = [\n" + lines.join(",\n") + "\n];\n" +
     "if (typeof window !== \"undefined\") window.HISTORY_RECENT = HISTORY_RECENT;\n" +
     "if (typeof module !== \"undefined\" && module.exports) module.exports = { HISTORY_RECENT: HISTORY_RECENT };\n";
 }
