@@ -723,10 +723,10 @@ section("8b. 字号缩放");
   chk("chip 行只出「🚀 强势回踩」，不再出左池/转折（标签已改名）",
     /chip\("rightSide", "🚀 强势回踩"/.test(sv) && !/左侧·低位池/.test(sv) && !/左侧·转折预告/.test(sv));
   chk("★ 过滤码集只发界面真的会筛的那一类（leftPool/leftTurn 已不再下发）",
-    /filterCodes:\s*\{[\s\S]{0,200}rightSide:\s*\(out\.rightSide \|\| \[\]\)\.map\(r => r\.code\)\.join\(","\)/.test(lc) &&
+    /filterCodes:\s*\{[\s\S]{0,200}rightSide:\s*rAll\.join\(","\)/.test(lc) && /const rAll = Array\.isArray\(out\.rightAll\)/.test(lc) &&
     !/leftPool:/.test(lc.replace(/\/\*[\s\S]*?\*\//g, "")));
   chk("过滤码以**逗号连接的字符串**发（省体积；前端 split 成 Set）",
-    /rightSide:\s*\(out\.rightSide \|\| \[\]\)\.map\(r => r\.code\)\.join\(","\)/.test(lc) &&
+    /rightSide:\s*rAll\.join\(","\)/.test(lc) &&
     /v\.split\(","\)/.test(sv));
 }
 

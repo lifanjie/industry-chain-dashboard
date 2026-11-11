@@ -312,7 +312,7 @@ function compute(ctx) {
     turns: turns, pool: pool, poolSelect: poolSelect, turnsSelect: turnsSelect,
     /* ★ 右侧强势回踩：与左侧池**形态相反**的一栏（趋势已启动、回落到均线）。
      *   它的依据与证据强度写在 rightNote 里，随数据一起进包 —— 界面不需要另写一份解释。 */
-    rightSide: rightRaw.slice(0, RS_CFG.top), rightSelect: rsSelect.slice(0, RS_CFG.top),
+    rightSide: rightRaw.slice(0, RS_CFG.top), rightSelect: rsSelect.slice(0, RS_CFG.top), rightAll: rightRaw.map(r => r.code),
     stateGates: stateGates,
     rightNote: {
       /* ★ 结构化的证据块（界面直接渲染，不写死数字）。口径：_mom_study.js +
@@ -433,6 +433,7 @@ function trim(out, poolN, turnsN) {
     return { rows: b.concat(s.filter(function (r) { return codes.indexOf(r.code) >= 0 && !seen.has(r.code) && seen.add(r.code); })), codes: codes };
   };
   const T = mk(out.turns, out.turnsSelect, tn), P = mk(out.pool, out.poolSelect, n);
+  const rAll = Array.isArray(out.rightAll) ? out.rightAll : (out.rightSide || []).map(r => r.code);
   return { gen: out.gen, asOf: out.asOf, snapTs: out.snapTs, todayUsed: out.todayUsed,
     barLast: out.barLast, n: out.n, rule: out.rule, counts: out.counts, staleness: out.staleness, disclaimer: out.disclaimer,
     turns: T.rows, turnsShown: Math.min(tn, out.turns.length), turnsTotal: out.turns.length,
@@ -456,7 +457,7 @@ function trim(out, poolN, turnsN) {
      *     这是数据包里最大的一处集合适配，省 **≈3.4KB**（489 个 6 位代码 + 逗号）。
      *   ⚠ 只发**界面真的会筛的**；加键之前先问"界面有没有这个 chip"—— 额度是按字节卡的。 */
     filterCodes: {
-      rightSide: (out.rightSide || []).map(r => r.code).join(",")
+      rightSide: rAll.join(",")
     } };
 }
 

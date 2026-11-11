@@ -1251,4 +1251,7 @@ snapshot **2182/2182** · night universe 2182 · `test_chain_auto` **35** · `te
   `presets 35/2289/2207`、`pool_pending.json` 1184B、`picks_data` 240KB；启动补算 **5 ok / 9 skip / 0 err（103s）**
   （`chainfill` 认领「今日已补 +25 / 刷新 108」，bars/index/cyq 等因产物已是当日而 SKIP）；发布后 9 分钟 RSS **149MB**、
   OOM/FATAL **0**；`https://lifanjie.cn/` 302 → 登录页 200、安全头齐全、页面渲染正常。
-- `test_picks --fast` **292 项**（跳 16 节）通过；全量 8192 另跑（不收进 check，结果不阻塞发布）。
+- `test_picks --fast` **292 项**（跳 16 节）通过；**全量 8192（752 项）跑出 1 条真缺陷**：
+  右侧过滤码集只发 `rightSide` 的**展示截断**前 15 码，而 `counts.right` 已 17（池 2207 首次 >top 15）⇒ 筛选芯片漏 2 只。
+  修 `leftside_core`：`compute` 增 `rightAll`（全集码），`trim` 的 `filterCodes.rightSide` 改用它；`picks_data` 重算（**1522.8s**，`--expose-gc`）
+  后 **17 码 = counts.right 17 > 展示 15**；`test_dashboard` 的两条静态正则同步（仍 601 项）。
