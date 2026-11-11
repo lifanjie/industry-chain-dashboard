@@ -1258,3 +1258,7 @@ snapshot **2182/2182** · night universe 2182 · `test_chain_auto` **35** · `te
 - 同一晚又抓到 **events 池快照 bug**：`events_fetch` 在常驻进程里**模块加载时**就把 `presets.js` 的池读死 ⇒ 21:00 盘后晚补仍打「股票池 2182 只」，
   把 15:05 补链后的 2207 池覆盖回 2180 条（覆盖判据红）。修：`refreshPool()` 每次 `run()` 重读（模块加载时也读一次兜底）；
   重跑后 **2205/2207**（缺 601059 停牌 + 000627 退市）。这是 chainfill 与 events 的**同一进程时序**问题，只在新池 > 启动池时可见。
+- **二次发布（21:2x）**：把「右侧过滤码集全集」与「events 池每次重读」一起上线（`ffd16a8` + `c22601e`）。
+  生产实测：presets **35/2289/2207** · `filterCodes` **17 = counts.right 17** · `snapshot --keep` 2207（date 11-11）·
+  启动补算 **5 ok / 9 skip / 0 err（110s）** · NRestarts **0** · RSS **151MB** · `https://lifanjie.cn/` 302。
+  本机服务也重启到新代码（旧 pid 17716 → **23780**；启动补算 6 ok / 8 skip / 0 err，84.2s；events 仍 2205/2207）。
