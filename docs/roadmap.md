@@ -1350,7 +1350,7 @@ snapshot **2182/2182** · night universe 2182 · `test_chain_auto` **35** · `te
 **② 五个浏览器数据包 `var`**（重载再注入才不抛 `already declared`）：
 - `history_export.js`（`var HISTORY_RECENT`，上一轮已改）+ `cyq_fetch.js` 7 个（`CYQ` / `CYQ_META` / `CYQ_CHAINS` / `CYQ_TDATES` / `CYQ_TREND` / `CYQ_HIST_META` / `CYQ_HIST`）+ `fetch_sectors.js` 2 个（`SECTORS` / `SECTORS_META`）+ `backtest_core.js`（`BACKTEST`）+ `picks_tools.js`（`PICKS`）。服务器专用的 `CYQ_BARS_*` 不参与浏览器重载，保持 `const`。
 - 唯一的声明解析器 `sentiment_archive.readSectors` 改成 `/(?:const|var) SECTORS/`（旧包仍可读）。
-- 数据：`history_recent.js`（重生成）、`backtest_data.js`（`close_chain --only=backtest --refetch`，0.5s）已是 `var`；`sectors_data.js` 的 05:00 预生成走**腾讯降级源**、丢了 `upN/dnN`（`test_sectors_panel` 当场判红）⇒ 已从 11-11 部署包**恢复上一份生成物**（仍是 `const`），等下一次收盘链用东财重生成；`cyq_*` / `picks_data.js` 同样等各自下一次收盘链（代码均已改 `var`，`data/` 不入版本）。
+- 数据：`history_recent.js`（重生成）、`backtest_data.js`（`close_chain --only=backtest --refetch`，0.5s）、`cyq_data.js` / `cyq_trend.js` / `cyq_hist.js`（`close_chain --only=cyq --refetch`，151.9s）已是 `var`；`sectors_data.js` 的 05:00 预生成走**腾讯降级源**、丢了 `upN/dnN`（`test_sectors_panel` 当场判红）⇒ 已从 11-11 部署包**恢复上一份生成物**（仍是 `const`），等下一次收盘链用东财重生成；`picks_data.js` 的 05:40 预生成在**导出前超时**（`picks_log.json` 已按 11-11 重写、包未变，仍 `const`）⇒ 等 15:20 的 picks 定时任务（生成器已 `var`；`data/` 不入版本）。
 - 浏览器实测（CDP，复用会话）：信号体检「↻ 重载」后 `btErr=""`、面板仍渲染「回放窗口 40 个交易日…」；脚本再注入无 `already declared` 错误。
 - 静态常驻断言：`test_compare_panel` 新增"五个浏览器包都输出 `var`"一条（当前 **62 项**）。
 
