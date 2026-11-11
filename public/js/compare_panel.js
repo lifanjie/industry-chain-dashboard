@@ -315,7 +315,7 @@ function cmpTable(title, rows, cols, o) {
 /* 两日变化 tab */
 function cmpDeltaHtml(index) {
   const p = cmpResolvePair(index), ti = p.ti, pi = p.pi;
-  if (ti === pi) return '<div class="fempty">只有 1 天可用存档，暂无法对比（可先运行 node src/server/history_backfill.js 补齐历史）</div>';
+  if (ti === pi) return '<div class="fempty">无法对比：所选「今日」已是最早的一天（或与对比日相同）—— 请换一个更晚的「今日」。</div>';
   const HC = cmpCore();
   if (!HC) return '<div class="fempty">history_core.js 未加载（检查脚本标签与 STATIC_ALLOW 白名单）</div>';
   const view = HC.compare(index, ti, pi, { top: 1e9, guard: false, minFlowYi: CMP_UI.minFlowYi });

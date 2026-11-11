@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-11-11T18:18:34",
-  "reason": "多日对比终稿：包体积文案 1.7→1.9MB（壳内容变更后同步指纹）；只增登记",
+  "updatedAt": "2026-11-11T18:37:11",
+  "reason": "多日对比收尾：今日已是最早一天时给出准确提示（壳内容变更，同步指纹）",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -10,7 +10,7 @@
   "shell": {
     "rule": "code-only-v2",
     "cache": "dsh-shell-v215",
-    "digest": "2d1c234be7ad",
+    "digest": "fcb00cf312c1",
     "count": 80,
     "unresolved": [
       "m"
@@ -56,7 +56,7 @@
       "ui_core.js": "3d91799c7a29",
       "sectors_panel.js": "a571f404433a",
       "chain_panel.js": "abd297a5f5d4",
-      "compare_panel.js": "2c1c771bdcc9",
+      "compare_panel.js": "41275d27ff59",
       "news_feed_view.js": "94fe0f5933ec",
       "news_filter_parts.js": "cc3607ea1d89",
       "news_filter_view.js": "1d4aa650a92b",
