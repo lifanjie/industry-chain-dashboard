@@ -1,7 +1,7 @@
 {
   "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
-  "updatedAt": "2026-11-11T14:27:44",
-  "reason": "链级轮动 IA/UI 重构：新增 test/test_chain_panel.js（72 项运行期）入基线；既有套件未下降",
+  "updatedAt": "2026-11-11T16:28:42",
+  "reason": "链级轮动收尾：test/test_chain_panel.js 运行期 73 项（原基线 72，只增不减）；既有套件未下降",
   "counts": {
     "test/test_dashboard.js": 601,
     "test/test_coverage_ratio.js": 4,
@@ -83,7 +83,7 @@
     "test/test_table_align.js": 28,
     "test/test_signals_panel.js": 22,
     "test/test_sectors_panel.js": 51,
-    "test/test_chain_panel.js": 72,
+    "test/test_chain_panel.js": 73,
     "test/test_push_news.js": 47,
     "test/test_data_state_counts.js": 30,
     "test/test_vol_unit.js": 21,
