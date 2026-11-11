@@ -1255,3 +1255,6 @@ snapshot **2182/2182** · night universe 2182 · `test_chain_auto` **35** · `te
   右侧过滤码集只发 `rightSide` 的**展示截断**前 15 码，而 `counts.right` 已 17（池 2207 首次 >top 15）⇒ 筛选芯片漏 2 只。
   修 `leftside_core`：`compute` 增 `rightAll`（全集码），`trim` 的 `filterCodes.rightSide` 改用它；`picks_data` 重算（**1522.8s**，`--expose-gc`）
   后 **17 码 = counts.right 17 > 展示 15**；`test_dashboard` 的两条静态正则同步（仍 601 项）。
+- 同一晚又抓到 **events 池快照 bug**：`events_fetch` 在常驻进程里**模块加载时**就把 `presets.js` 的池读死 ⇒ 21:00 盘后晚补仍打「股票池 2182 只」，
+  把 15:05 补链后的 2207 池覆盖回 2180 条（覆盖判据红）。修：`refreshPool()` 每次 `run()` 重读（模块加载时也读一次兜底）；
+  重跑后 **2205/2207**（缺 601059 停牌 + 000627 退市）。这是 chainfill 与 events 的**同一进程时序**问题，只在新池 > 启动池时可见。

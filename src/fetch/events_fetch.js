@@ -38,14 +38,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const API = "https://datacenter-web.eastmoney.com/api/data/v1/get";
 
 /* ---------- 股票池 ---------- */
-const sb = {}; vm.createContext(sb);
-vm.runInContext(fs.readFileSync(path.join(DATA, "presets.js"), "utf8") + `
-  ; this.__list = [];
-  for (const k of Object.keys(PRESETS)) PRESETS[k].stocks.forEach(s => this.__list.push({ code: s.code, name: s.name }));
-`, sb);
-const nameMap = {};
-(sb.__list || []).forEach(x => { if (!nameMap[x.code]) nameMap[x.code] = x.name; });
-const POOL = new Set(Object.keys(nameMap));
+/* ★ 2026-11-11：股票池每次 run() 重读（常驻进程里 chainfill 每天改池，旧实现用启动快照 → 实测 21:00 用 2182 池覆盖 2207 池） */
+let nameMap = {}, POOL = new Set();
+function refreshPool() {
+  const sb = {}; vm.createContext(sb);
+  vm.runInContext(fs.readFileSync(path.join(DATA, "presets.js"), "utf8") +
+    `; this.__list = []; for (const k of Object.keys(PRESETS)) PRESETS[k].stocks.forEach(s => this.__list.push({ code: s.code, name: s.name }));`, sb);
+  nameMap = {}; (sb.__list || []).forEach(x => { if (!nameMap[x.code]) nameMap[x.code] = x.name; }); POOL = new Set(Object.keys(nameMap));
+}
+refreshPool();
 
 
 /* ---------- 日期工具 ---------- */
@@ -106,6 +107,7 @@ const num = v => { const n = parseFloat(v); return isNaN(n) ? null : n; };
 const r2 = v => v == null ? null : Math.round(v * 100) / 100;
 
 async function run() {
+  refreshPool();          /* 池每天会被 chainfill 改 —— 常驻进程里必须每次重读，不能用启动快照 */
   const { TODAY, D_FROM, D_TO, D_AHEAD } = dateWindow();
   console.log("[events] 股票池 " + POOL.size + " 只 | 近期窗口 " + DAYS + " 天 | 解禁前瞻 " + LIFT_AHEAD + " 天 | " + D_FROM + " ~ " + D_TO);
   const E = {};   // code → 事件对象
