@@ -570,17 +570,17 @@ chk("逗号/引号正确转义", captured.indexOf('"a,b"') >= 0 && captured.inde
 
 /* ================= 8. 链级统计 / 事件 / 跨链 ================= */
 section("8. 链级统计、事件、跨链");
-const srcChain = ["barsCloses", "retN", "groupStats", "uniqStocks", "chainRows", "segRowsOf", "chainReport"].map(grab).join("\n");
+const srcChain = ["chainSeriesOf", "barsCloses", "retN", "groupStats", "uniqStocks", "chainRows", "chainRowsY", "chainBench", "segRowsOf", "chainReport"].map(grab).join("\n");
 const chainApi = new Function("DAILY_BARS", "state", "PRESETS", srcChain + "; return { chainRows, segRowsOf, chainReport }; ")(BARS.DAILY_BARS, state, PRESETS);
-const cr = chainApi.chainReport();
+const cr = chainApi.chainReport().rows;
 chk("链级统计覆盖全部产业链", cr.length === Object.keys(PRESETS).length, cr.length + " 条");
 /* ★ N176：判据的**前提要跟数据走** —— 快照「在」不等于「有资金流」（实测 2026-09-29 09:29 东财熔断时 **929/929 行 mainFlow 全空**）
  *   ⇒ 链级 flow 恒 null，旧写法必然红。三态：有资金流的链 `flow` 非空 / 一行都没有 ⇒ `flow` 必须为 null（**不许填 0**）而 `d5` 仍有值 / 无快照 ⇒ 跳过。详见 §九 N176。 */
 const mkRep = (f62, bars) => { const m = {}; CODES.forEach(c => { m[c] = Object.assign({}, map[c] || {}, { f62: f62 }); }); return new Function("DAILY_BARS", "state", "PRESETS", srcChain + "; return chainReport; ")(bars === undefined ? BARS.DAILY_BARS : bars, Object.assign({}, state, { map: m }), PRESETS)(); };
-chk("链级涨幅/资金流均有值", !(HAVE.snapshot && HAVE.bars) || (cr.every(r => r.d5 != null && (r.flowN ? r.flow != null : r.flow === null)) && mkRep(null).every(r => r.flowN === 0 && r.flow === null && r.d5 != null) && mkRep(1e6).every(r => r.flowN > 0 && r.flow != null)), HAVE.snapshot && HAVE.bars ? "逐链判：有资金流的链 flow 非空、没有的必须为 null（不许填 0）；两个合成快照把这两态各跑一遍" : "快照或日线缓存未生成 ⇒ 判不了（★ N178：登记站点）");
+chk("链级涨幅/资金流均有值", !(HAVE.snapshot && HAVE.bars) || (cr.every(r => r.d5 != null && (r.flowN ? r.flow != null : r.flow === null)) && mkRep(null).rows.every(r => r.flowN === 0 && r.flow === null && r.d5 != null) && mkRep(1e6).rows.every(r => r.flowN > 0 && r.flow != null)), HAVE.snapshot && HAVE.bars ? "逐链判：有资金流的链 flow 非空、没有的必须为 null（不许填 0）；两个合成快照把这两态各跑一遍" : "快照或日线缓存未生成 ⇒ 判不了（★ N178：登记站点）");
 chk("象限判定取值合法", cr.every(r => ["强势", "启动", "退潮", "弱势", "—"].includes(r.quad)));
 chk("链内环节统计可用", chainApi.segRowsOf("storage").length >= 2);
-const noBars = mkRep(null, null); chk("无日线缓存时不抛错", noBars.every(r => r.d5 === null));
+const noBars = mkRep(null, null).rows; chk("无日线缓存时不抛错", noBars.every(r => r.d5 === null));
 const chainOf = {}; Object.keys(PRESETS).forEach(k => PRESETS[k].stocks.forEach(s => (chainOf[s.code] = chainOf[s.code] || []).push(k)));
 chk("跨链索引可构建", Object.keys(chainOf).length === CODES.length);
 const us = US && US.A ? US : null;
@@ -1666,7 +1666,7 @@ section("8h. 持仓决策视图（入选理由 / 链强弱 / 止损目标 / 同�
 {
   const SIG2 = require(path.join(DIR, "src", "core", "signals_core.js"));
   const grab3 = grab;   // 统一走跨文件检索（posPrice/posPct/posDetail… 已拆到 positions.js）
-  const srcPos2 = ["trendInds", "barsCloses", "retN", "groupStats", "posPrice", "posPct", "posDetail", "posSummary",
+  const srcPos2 = ["trendInds", "chainSeriesOf", "barsCloses", "retN", "groupStats", "posPrice", "posPct", "posDetail", "posSummary",
     "posChainOf", "posCandidatesOf", "posAnalyze", "posAnalyzeAll"].map(grab3).join("\n");
   const watchStocksAllStub = () => allStocks();
   /* ★ 筹码风险提示（台账 L26）：posAnalyze 读 CYQ_META.risk 与 cyqOf()。
@@ -1968,7 +1968,7 @@ section("8j. 资金纵深（板块·两融·温度计）+ 多端同步 + 备份"
   /* 移动端对齐 */
   const mob = MOB_SRC;
   chk("手机端已接入链级轮动与事件日历", /openChainM/.test(mob) && /openEventsM/.test(mob) && /id="toolDrawer"/.test(mob));
-  chk("手机端链级聚合用本地日线（零请求）", /function chainRowsM/.test(mob) && /DAILY_BARS\[st\.code\]/.test(mob));
+  chk("手机端链级轮动与桌面共用同一份渲染（零请求、无第二份聚合）", /ChainPanel\.render/.test(mob) && !/function chainRowsM/.test(mob) && /chain_panel\.js/.test(mob));
   /* ★ 2026-10-02：移动端四个浮层（链级轮动 / 事件日历 / 📰 消息面 / 筹码）**曾经一个都看不见** ——
    * `openToolM` 原来加的是 `.show` 类，而 `mobile.css` 里 `.dmask`/`.drawer` 只有 `display:none`、
    * **没有** `.show` 规则（真浏览器实测：`getComputedStyle` 仍 none、`getBoundingClientRect` 0×0）。

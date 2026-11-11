@@ -1,7 +1,11 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v212";   /* ★ 2026-11-11（v212）：资金纵深 IA/UI 重构 —— 新增 sectors_panel.js（渲染/交互/模型），
+const CACHE = "dsh-shell-v214";   /* ★ 2026-11-11（v214）：链级轮动入口改为 openChainPanel（打开时回到「轮动榜」；头部「↻ 重算」保留当前 tab），
+                                     chain_panel.js / storage_dashboard.html 再变 ⇒ 升版本。
+                                     ★ 2026-11-11（v213）：链级轮动 IA/UI 重构 —— 新增 chain_panel.js（模型/渲染/交互，桌面与手机共用），
+                                     dashboard_app.js 与 mobile_app.js 只留入口；两页 script、dashboard.css/mobile.css、storage_dashboard.html 都变了 ⇒ 升版本。
+                                     ★ 2026-11-11（v212）：资金纵深 IA/UI 重构 —— 新增 sectors_panel.js（渲染/交互/模型），
                                      sectors_view.js 退回入口适配层；两页 script、dashboard.css/mobile.css 都变了 ⇒ 升版本。
                                      ★ 2026-11-11（v211）：今日信号全库口径 + signals_data/signals_panel。
                                      ★ 2026-11-11（v210）：focus_trap.js 共用（桌面弹窗 + 手机抽屉）。
@@ -228,7 +232,7 @@ const SHELL = [
   "./news.html", "./picks.html", "./workbench.css", "./news_view.js", "./news_app.js", "./picks_app.js",
   "./lhb.html", "./limitup.html", "./lhb.css", "./lhb_app.js", "./lhb_detail.js", "./lhb_spark.js", "./lhb_cross.js",
   "./dashboard.css", "./mobile.css", "./auth.css", "./nav.css",
-  "./ui_core.js", "./sectors_panel.js", "./news_feed_view.js", "./news_filter_parts.js", "./news_filter_view.js", "./sectors_view.js", "./picks_side_view.js", "./picks_intra_view.js", "./auth_app.js", "./mobile_app.js", "./mobile_boot.js", "./dashboard_app.js", "./push_view.js", "./focus_trap.js", "./dashboard_boot.js", "./event_delegate.js", "./pw_policy.js", "./sort_registry.js",
+  "./ui_core.js", "./sectors_panel.js", "./chain_panel.js", "./news_feed_view.js", "./news_filter_parts.js", "./news_filter_view.js", "./sectors_view.js", "./picks_side_view.js", "./picks_intra_view.js", "./auth_app.js", "./mobile_app.js", "./mobile_boot.js", "./dashboard_app.js", "./push_view.js", "./focus_trap.js", "./dashboard_boot.js", "./event_delegate.js", "./pw_policy.js", "./sort_registry.js",
   "./market_data.js", "./quote_source.js", "./cyq_core.js", "./cyq_analysis.js",
   "./chart_view.js",
   "./cyq_view.js",

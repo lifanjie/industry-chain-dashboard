@@ -1262,3 +1262,38 @@ snapshot **2182/2182** · night universe 2182 · `test_chain_auto` **35** · `te
   生产实测：presets **35/2289/2207** · `filterCodes` **17 = counts.right 17** · `snapshot --keep` 2207（date 11-11）·
   启动补算 **5 ok / 9 skip / 0 err（110s）** · NRestarts **0** · RSS **151MB** · `https://lifanjie.cn/` 302。
   本机服务也重启到新代码（旧 pid 17716 → **23780**；启动补算 6 ok / 8 skip / 0 err，84.2s；events 仍 2205/2207）。
+
+## §七百二十四 链级轮动：相对基准 / 较昨 / 35 链条内拆解 + 桌面手机同源（2026-11-11）
+
+**用户点名**：「对链级轮动的功能进行优化和完善。1. 从信息架构、UI 设计、功能实用性角度出发，帮我设计方案并执行」。
+方案与改前/改后对照见 `docs/链级轮动优化方案.md`。**未改任何选股/信号/告警规则、未手改 `data/`、未新增服务端接口**。
+
+**起点观测**：`git status` clean（HEAD `c7f5c66`）；`node scripts/loop.js --once --dry` 5 条问题 / **0 blocker** / 0 动作（exit 0）；`npm run loop:status` 20 轮（最近 10 轮 2 failed + 5 blocked，均非代码面）。
+
+**改前实测（"判断不了"，不是排版）**
+- 35 链 / 2289 条目 / 2207 唯一标的 / 154 个链×环节（`data/presets.js`；浏览器按交易权限过滤后 **2172**）。
+- 2026-11-11 全池等权 5 日 **+4.64%**；**13/35** 条链跑赢基准；**21 条「启动」里只有 6 条**跑赢；**19/35** 价涨但主力净流出。
+- 较昨排名：公用事业 **+14**、存储 **−13**；象限迁移 3 条 —— 面板**一个都没显示**。
+- 桌面 11 列（无基准/无较昨/无时点）；手机另一份 6 列；链内拆解只算**当前**链（1/35）。
+- 浏览器 `state.map` 只有 **21** 只（当前链自选）⇒ 其余 34 条链主力列恒 `—`；「今日」实际是日线末两根。
+
+**落地（一个提交，可 `git revert`）**
+- 新增 `public/js/chain_panel.js`（**738 行**）：10 个模型函数（`chainSeriesOf`/`barsCloses`/`retN`/`groupStats`/`uniqStocks`/`chainRows`/`chainRowsY`/`chainBench`/`segRowsOf`/`chainReport`）+ 渲染 + `chainPanelAct` + CSV；桌面/手机同一份。
+- `dashboard_app.js` 1524 → **1394** 行；`mobile_app.js` 1695 → **1675** 行（删 `chainRowsM`）。
+- IA：**数据时点条 + 4 象限卡（较昨 ±N / 跑赢基准 N 条）+ 2 tab**；主表补「超额 / 5日红盘 / 较昨」，去掉低价值的「5日(加权)/20日红盘」；手机 6 列（象限/较昨合并）；点行 → 链内拆解（35 条可选），拆解页可「切到该链看板」。
+- 资金/今日**复用 `SignalsData` 的全库快照**（信号条已加载 `/api/snapshot`）⇒ 覆盖 **21/2172 → 2168/2172**，零新增请求。
+- 两页 script + 四处登记 + `CACHE v212 → v214`；`_frontend_source` 两处清单；新增 `test/test_chain_panel.js`（**73 项**）并入 `check`/`test:all`/`deploy/ci.sh`；`constraints`/`assert_counts` 只增不减（新套件入基线）。
+- 文档：`docs/链级轮动优化方案.md`；`docs/deploy.md` ⑤/⑬（顺带把「31 条」改成实测 35）。
+
+**改后实测（本机 8008）**
+- 桌面 `rows=35 / th=11 / cards=10（4+6） / tabs=2`；手机（390×844）`rows=35 / th=6`、横向溢出 **0**；两端 console error **0**。
+- 点行 → `tab=detail`、`detail=auto`、35 个链选项；存储链 **4 环节 + 前 8/后 5**；排序/筛选/重算均可用。
+- 数据时点条：「日线 2026-11-11 15:08（61 根）· 行情刷新 22:19 · 覆盖 日线 2169/2172 · 资金 2168/2172 ｜ 基准 +4.64% / 20日 +0.25% / 5日红盘 74%」。
+- 面板 HTML 桌面 **31.6KB** / 手机 **25.3KB**。
+
+**门禁**：`npm run check` exit **0**（85 套件；`test_dashboard` **601** · `test_chain_panel` **72** · `test_constraints` **118** · `assert_counts` 85 个套件未下降 · `acceptance` **16** · `check_requires` **512 文件 / 959 处** · `pack_deploy --check` ✓ · `lint` 6 条 · `constraints` 18 条）。
+服务重启：旧 pid **23780** → 新 **27372**；`/chain_panel.js` 会话加载 200（`page_probe` 实测）。
+
+**代价 / 边界**：链级多日排名历史（需 `history_recent.js` 1.94MB）与 5 日资金累计**未做**；市值覆盖 <80% 时「市值加权」显示「—（市值覆盖不足）」；资金背离是描述性标记、未回测。
+
+**剩余**：`loop:status` 点名的 3 项待人工（2 轮 failed / 5 轮 blocked、`agent.dossier`/`ops.restart-service` 未跑）与本轮无关，未处置。

@@ -466,6 +466,12 @@
   .secb{white-space:nowrap; font-variant-numeric:tabular-nums;}
   .secrow{cursor:pointer;}
   .secrow:hover td{background:var(--hover);}
+  /* ===== 链级轮动（2026-11-11 IA/UI 重构；桌面与手机共用 chain_panel.js） ===== */
+  .postbl.chainmain td, .postbl.chainmain th{white-space:nowrap;}
+  .postbl.chainmain .xspct{font-variant-numeric:tabular-nums;}
+  .postbl.chainmain tr.curchain td{background:#1b2534;}
+  .postbl.chainmain .dbadge{margin-left:4px;}
+  .chainkpi .poscard .code{line-height:1.5;}
   .uscard h4 .avg{cursor:pointer; border-bottom:1px dashed #58a6ff55;}
   .uscard h4 .avg:hover{color:#79c0ff;}
   .fintbl{max-width:640px; margin:0 auto; border:1px solid var(--line); border-radius:10px; overflow:hidden;}

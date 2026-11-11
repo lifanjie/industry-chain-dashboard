@@ -549,60 +549,41 @@ function renderSigBarM() {
 function toggleSigM() { sigOnlyM = !sigOnlyM; rebuildList(); }
 
 /* ========== 🔗 链级轮动 / 📅 事件日历（移动端） ==========
- * 与桌面端同源：链级聚合用本地日线缓存 + 实时行情算（零请求）；事件用 events_data.js
- * 手机上只做"看得到"，不做全功能（细看回桌面端） */
+ * 链级轮动：**与桌面共用 `public/js/chain_panel.js` 的同一份渲染**（旧实现这里还有第二份
+ * `chainRowsM`，信息量只有桌面一半且注定漂移；2026-11-11 已删）。数据仍是本地日线 + 实时行情（零请求）。
+ * 事件日历：`events_data.js`，手机上只做"看得到"（细看回桌面端）。 */
 function openToolM(title, html) {
   document.getElementById("toolTitle").textContent = title;
   document.getElementById("toolBody").innerHTML = html;
   document.getElementById("toolMask").style.display = "block";     /* ⚠ 不许用 classList.add("show")：mobile.css 里没有 .show 规则，浮层会永远 display:none（判据见 test_dashboard「移动端浮层可见性」） */
   document.getElementById("toolDrawer").style.display = "block";
 }
-function chainRowsM() {
-  const out = [];
-  Object.keys(PRESETS).forEach(k => {
-    const pr = PRESETS[k];
-    const cs = { d1: [], d5: [], d20: [] };
-    let flow = 0, fn = 0, up = 0, cn = 0;
-    pr.stocks.forEach(st => {
-      const d = state.map[st.code] || {};
-      const b = (typeof DAILY_BARS !== "undefined" && DAILY_BARS) ? DAILY_BARS[st.code] : null;
-      if (b && Array.isArray(b.c) && b.c.length >= 21) {
-        const c = b.c, n = c.length;
-        cs.d1.push((c[n - 1] / c[n - 2] - 1) * 100);
-        cs.d5.push((c[n - 1] / c[n - 6] - 1) * 100);
-        cs.d20.push((c[n - 1] / c[n - 21] - 1) * 100);
-        if (c[n - 1] > c[n - 21]) up++;
-        cn++;
-      }
-      if (d.f62 != null) { flow += d.f62; fn++; }
-    });
-    const avg = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : null;
-    const d5 = avg(cs.d5), d20 = avg(cs.d20);
-    let quad = "—", qc = "flat";
-    if (d5 != null && d20 != null) {
-      if (d5 > 0 && d20 > 0) { quad = "强势"; qc = "up"; }
-      else if (d5 > 0) { quad = "启动"; qc = "up"; }
-      else if (d20 > 0) { quad = "退潮"; qc = "down"; }
-      else { quad = "弱势"; qc = "down"; }
-    }
-    out.push({ key: k, label: String(pr.label || k).replace(/[^\u4e00-\u9fa5A-Za-z0-9+]/g, ""), d1: avg(cs.d1), d5: d5, d20: d20, flow: fn ? flow / 1e8 : null, quad: quad, qc: qc, upRatio: cn ? Math.round(up / cn * 100) : null });
-  });
-  return out.sort((a, b) => (b.d5 == null ? -999 : b.d5) - (a.d5 == null ? -999 : a.d5));
-}
 function openChainM() {
-  const rows = chainRowsM();
-  if (!rows.length) return openToolM("🔗 链级轮动", '<div class="empty">无数据</div>');
-  const pct = v => (v == null ? "—" : (v > 0 ? "+" : "") + v.toFixed(2) + "%");
-  let h = '<div class="mnote">按 5 日等权涨幅排序 · 点击切换该产业链 · 数据本地计算（零请求）</div>' +
-    '<table class="mtbl"><thead><tr><th>产业链</th><th>今日</th><th>5日</th><th>20日</th><th>主力</th><th>象限</th></tr></thead><tbody>';
-  rows.forEach(r => {
-    h += '<tr data-act="pickPresetM" data-arg="[&quot;' + r.key + '&quot;]"><td><b>' + esc(r.label) + "</b></td>" +
-      '<td class="' + cls(r.d1) + '">' + pct(r.d1) + '</td><td class="' + cls(r.d5) + '">' + pct(r.d5) + '</td>' +
-      '<td class="' + cls(r.d20) + '">' + pct(r.d20) + '</td><td class="' + cls(r.flow) + '">' + (r.flow == null ? "—" : (r.flow > 0 ? "+" : "") + r.flow.toFixed(2) + "亿") + "</td>" +
-      '<td class="' + r.qc + '">' + r.quad + "</td></tr>";
+  if (typeof window === "undefined" || !window.ChainPanel) {
+    return openToolM("🔗 链级轮动", '<div class="empty">面板未加载（chain_panel.js）</div>');
+  }
+  openToolM("🔗 链级轮动", "");
+  if (typeof window.ChainPanel.resetView === "function") window.ChainPanel.resetView();
+  const rep = window.ChainPanel.render(document.getElementById("toolBody"), {
+    mobile: true,
+    PRESETS: (typeof PRESETS !== "undefined" ? PRESETS : {}),
+    state: state,
+    esc: (typeof esc === "function" ? esc : null),
+    presetKey: (state && state.preset) || "",
+    barsMeta: (typeof BARS_META !== "undefined" ? BARS_META : null),
+    onSwitch: function (k) { pickPresetM(k); },
+    onOpenStock: function (c) {
+      try { closeModal(document.getElementById("toolMask")); } catch (e) { }
+      try { openDrawer(c); } catch (e) { }
+    }
   });
-  h += "</tbody></table>";
-  openToolM("🔗 链级轮动（" + rows.length + " 条）", h);
+  if (rep && rep.rows) document.getElementById("toolTitle").textContent = "🔗 链级轮动（" + rep.rows.length + " 条）";
+  try {
+    if (typeof SignalsData !== "undefined" && SignalsData && typeof SignalsData.ensureFull === "function") {
+      const cov = typeof SignalsData.coverage === "function" ? SignalsData.coverage() : null;
+      if (!cov || cov.n === 0) SignalsData.ensureFull(function () { if (window.ChainPanel) window.ChainPanel._rerender(); });
+    }
+  } catch (e) { }
 }
 function pickPresetM(k) {
   closeModal(document.getElementById("toolMask"));

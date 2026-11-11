@@ -26,12 +26,12 @@ const DESKTOP_JS = ["dashboard_boot.js", "ui_core.js", "event_delegate.js", "pw_
   "cyq_view.js", "positions.js", "signals_data.js", "signals_view.js", "signals_panel.js", "picks_side_view.js", "picks_view.js", "render_table.js", "futures_view.js",
   /* ★ 2026-11-09：消息面弹窗下线 ⇒ `news_feed_view.js` / `news_filter_view.js` 不再由桌面页加载（只剩手机页与 /news）；
    *   2026-10-02 起「资金纵深」渲染是两页共用的 `sectors_view.js`（不抽 = 两端口径分叉）。 */
-  "sectors_panel.js", "sectors_view.js", "dashboard_app.js",
+  "sectors_panel.js", "sectors_view.js", "chain_panel.js", "dashboard_app.js",
   /* ★ 2026-10-02：推送弹窗整块从 `dashboard_app.js` 拆出（它是长度棘轮热点）——
    *   **只上桌面页**：`mobile.html` 有自己的推送路径，而且没有 `#pushBody`/`fetchJson` 的同一套壳。 */
   "push_view.js", "focus_trap.js"];
 const MOBILE_JS = ["event_delegate.js", "ui_core.js", "cyq_core.js", "cyq_analysis.js", "futures_view.js", "picks_side_view.js", "picks_view.js", "cyq_view.js",
-  "sectors_panel.js", "sectors_view.js", "signals_data.js", "signals_panel.js", "mobile_boot.js", "mobile_app.js", "focus_trap.js"];const AUTH_JS = ["event_delegate.js", "pw_policy.js", "auth_app.js"];
+  "sectors_panel.js", "sectors_view.js", "chain_panel.js", "signals_data.js", "signals_panel.js", "mobile_boot.js", "mobile_app.js", "focus_trap.js"];const AUTH_JS = ["event_delegate.js", "pw_policy.js", "auth_app.js"];
 
 function withScripts(pageFile, list) {
   const head = fs.readFileSync(PUB(pageFile), "utf8");

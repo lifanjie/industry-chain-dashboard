@@ -129,6 +129,7 @@ if [ "$FAST" = "0" ]; then
   run "看板套件"        node test/test_dashboard.js
   run "信号面板套件"    node test/test_signals_panel.js
   run "资金纵深套件"    node test/test_sectors_panel.js
+  run "链级轮动套件"    node test/test_chain_panel.js
   run "信号体检套件"    node test/test_backtest.js
   run "推送弹窗接线"    node test/test_push_ui.js
   run "看板模块套件"    node test/test_dashboard_modules.js

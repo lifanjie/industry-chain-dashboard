@@ -339,6 +339,12 @@
   .rk{display:inline-block; min-width:16px; color:var(--sub);}
   .secb{white-space:nowrap;}
   .secrow:active td{background:var(--hover);}
+  /* ===== 链级轮动（2026-11-11；与桌面共用 chain_panel.js 的同一份渲染） ===== */
+  .mtbl.chainmain td, .mtbl.chainmain th{white-space:nowrap;}
+  .mtbl.chainmain tr.curchain td{background:#1b2534;}
+  .mtbl.chainmain .dbadge{margin-left:2px;}
+  .chainkpi .poscard{flex:1 1 46%; min-width:140px;}
+  .chainkpi .poscard .code{line-height:1.5;}
   /* 手机健康横幅只占一行：完整文案在 title 里（桌面端保留两行）。它常驻在 ctrl 与卡片之间，
      100px 的 5 行告警会把卡片首屏再推下去 —— 摘要一行仍如实说“是什么问题”。 */
   @media (max-width:900px){
