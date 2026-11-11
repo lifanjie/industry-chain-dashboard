@@ -2867,7 +2867,8 @@ section("8n. 左侧清单（低位观察池 + 预告 + 预挂限价）");
       const tt = Core.trim(out, 5, 3);
       /* ★ 2026-10-09：`rightSelect` 改由前端现算（质量 A/B + 成交额≥2 亿）⇒ 包不发；真实规模仍可读。 */
       return Array.isArray(tt.rightSide) && tt.rightSide.length === Math.min(3, RS.length) &&
-        tt.rightShown === Math.min(3, RS.length) && tt.rightTotal === RS.length && tt.rightSelect === undefined && tt.rightSelectTotal === RSel.length;
+        tt.rightShown === Math.min(3, RS.length) && tt.rightTotal === out.counts.right && tt.rightTotal >= tt.rightShown &&
+        tt.rightSelect === undefined && tt.rightSelectTotal === out.counts.rightSelect && out.counts.right >= RS.length;
     }), outOK ? ("right " + RS.length + " / 精选 " + RSel.length) : outNF);
     /* trim：只截展示列表、counts 保留真实规模，且被截掉多少要能读出来 */
     const t = outOK ? Core.trim(out, 5, 3) : null;

@@ -1,7 +1,7 @@
 # AGENTS.md — 产业链每日监控看板（给 AI 助手的工作区约定）
 
 > 这份文件由 DSH 自动加载进每一轮上下文。目的只有一个：**别把时间花在噪音文件上**。
-> 工作树（**不含** `.git` / `node_modules`）实测 **16386** 个文件 / **307** MB，其中 **95**% 的体积落在
+> 工作树（**不含** `.git` / `node_modules`）实测 **16408** 个文件 / **323** MB，其中 **95**% 的体积落在
 > `data/`+`archive/`+`backups/`+`history_quarantine/`；真正的源码/配置/测试/文档只有 **15** MB。
 > ⚠ `dist/` 2026-10-09 起**不计入**这组数（用户拍板）：它只有几个可重生成的打包产物，算进来会**每次打包都跳**。
 > ⚠ 这组数**每天都在变**（`data/` 逐日追加、停车区随归档增删）⇒ **唯一实现是 `node scripts/ws_size.js`**，
@@ -346,9 +346,9 @@
 
 | 文件 | 大小 | 说明 |
 |---|---|---|
-| `data/daily_bars_long.js` / `data/daily_bars.js` | **≈17MB / 0.5MB** | 日线长/短历史，`bars_fetch.js` 生成。⚠ **逐日增长**，量级以 `node scripts/ws_size.js` 为准 |
+| `data/daily_bars_long.js` / `data/daily_bars.js` | **≈40MB / 1.1MB** | 日线长/短历史，`bars_fetch.js` 生成。⚠ **逐日增长**，量级以 `node scripts/ws_size.js` 为准 |
 | `data/flows_long.js` | 7.7MB（**12 行**） | 资金流长历史，一行 ~650KB，**读一行就废掉一段上下文** |
-| `data/cyq_bars_long.js` / `data/cyq_data.js` / `data/cyq_trend.js` / `data/cyq_hist.js` | ≈8.3MB（合计） | 筹码长历史与快照，`cyq_fetch.js` 生成（P0 起长历史含逐日峰位 `pk`） |
+| `data/cyq_bars_long.js` / `data/cyq_data.js` / `data/cyq_trend.js` / `data/cyq_hist.js` | ≈18.7MB（合计） | 筹码长历史与快照，`cyq_fetch.js` 生成（P0 起长历史含逐日峰位 `pk`） |
 | `data/index_bars.js`、`data/events_data.js`、`data/character_data.js`、`data/fin_data.js`、`data/h1_data.js`、`data/sectors_data.js`、`data/history_recent.js`、`data/picks_data.js`、`data/night_data.js` | 0.06–0.78MB | 收盘链生成 |
 | `data/picks_log.json`（**单行 0.7MB**）、`data/market_latest.json`、`data/alerts_log.json`、`data/leftside_watch.json`、`data/walkforward.json`、`data/chain_last_run.json` | | 运行期状态/台账（P4 起都在 `data/`）。⚠ 末一件是 ★ N269 收盘链的**最近一次跑的结果**（每步 `ok/skipped/error` + 原因，原子写）—— 服务端与环路是**两个进程**，没有它，链的 SKIP/error 就只活在 stdout 里 |
 | `dist/dashboard-deploy.zip` | **≈12MB**（`--slim` ≈3.3MB） | 部署包产物（`node tools/pack_deploy.js` 可重生成，以它的输出为准） |

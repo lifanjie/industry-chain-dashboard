@@ -566,7 +566,7 @@ section("7. 数据包完整性（★ N190：缺失也**登记站点**、判不�
   /* ★ 2026-10-15（用户明确许可）：池 **1107 → 1544**（+39%，新增 limitup/space/ecom 等链）后这四条按需加载体积上限重定 ——
  *   cyq_data 320→**420KB**（实测 407KB）· cyq_trend 260→**320KB**（302KB）· cyq_hist 400→**500KB**（483KB）· cyq_bars_long 9→**13MB**（11,885KB）。
  *   ⚠ 这是**放宽**门禁，依据是「体积随池子线性增长」这条实测关系；**只许因池子变大而重定，不许为了让测试变绿而调**。 */
-chk("体积可控（cyq_data.js < 486KB —— 池 1544→1600 定 450KB，2026-11-10 池 1727 按「线性随池」×1727/1600 重定；实测 450.7KB）", D ? fs.statSync(dp).size < 486 * 1024 : true, D ? Math.round(fs.statSync(dp).size / 1024) + " KB" : ND);
+chk("体积可控（cyq_data.js < 620KB —— 池 1600 定 450KB，2026-11-11 回填后池 2182 按「线性随池」×2182/1600 重定；实测 561.8KB）", D ? fs.statSync(dp).size < 620 * 1024 : true, D ? Math.round(fs.statSync(dp).size / 1024) + " KB" : ND);
   /* ★ 2026-10-05：形态摘要（shape/dense/pks）进快照 ⇒ 阈值从 260KB 放宽到 320KB。
    *   实测 217KB → 260KB（+43KB，约 +44B/只），换来"主表/链级榜/手机卡片都能看形态"。
    *   ⚠ 与 cyq_hist.js 的 `p` 是否逐只一致，在**直方图**那一节判（两包的变量都在那儿）。 */
@@ -614,8 +614,8 @@ chk("体积可控（cyq_data.js < 486KB —— 池 1544→1600 定 450KB，2026-
   /* ★ 2026-11-09：原来写死「< 320KB」—— 股票池逐日增长（chainfill 1540 → 1662 只后 328KB > 320KB，恒红且与代码无关）。
    *   改量「每只票的载荷」（实测 197 B/只）+ 绝对上限兜跑飞；不是单纯放大数字。 */
   const tSize = T_OK ? fs.statSync(tp).size : 0, tN = T_OK ? Object.keys(T.CYQ_TREND || {}).length : 0;
-  chk("趋势包体积可控（≤215 B/只，且总量 < 380KB，按需加载）",
-    !T_OK || (tN > 0 && tSize / tN <= 215 && tSize < 380 * 1024),
+  chk("趋势包体积可控（≤215 B/只，且总量 < 500KB，按需加载）",
+    !T_OK || (tN > 0 && tSize / tN <= 215 && tSize < 500 * 1024),
     T_OK ? Math.round(tSize / 1024) + " KB / " + tN + " 只 = " + Math.round(tSize / Math.max(1, tN)) + " B/只" : NDT);
   /* ---------- 筹码峰直方图（cyq_hist.js，按需加载） ---------- */
   const hp = path.join(DATA, "cyq_hist.js");
@@ -697,7 +697,7 @@ chk("体积可控（cyq_data.js < 486KB —— 池 1544→1600 定 450KB，2026-
    *   两包同一次运行生成 ⇒ shape/dense 是同一次判读的两个出口；不一致说明某处又判了一遍。 */
   chk("★ 快照的 shape/dense 与直方图的 p 逐只一致（同一次判读的两个出口）", H_OK ? snapShapeBad.length === 0 : true,
     H_OK ? "比对 " + snapShapeN + " 只，不一致 " + snapShapeBad.length + " 只" : NDH);
-  chk("直方图体积可控（< 583KB，按需加载；池 1600 定 540KB，2026-11-10 池 1727 按 ×1727/1600 重定；实测 544.7KB）", H_OK ? fs.statSync(hp).size < 583 * 1024 : true, H_OK ? Math.round(fs.statSync(hp).size / 1024) + " KB" : NDH);
+  chk("直方图体积可控（< 745KB，按需加载；池 1600 定 540KB，2026-11-11 回填后池 2182 按 ×2182/1600 重定；实测 679.9KB）", H_OK ? fs.statSync(hp).size < 745 * 1024 : true, H_OK ? Math.round(fs.statSync(hp).size / 1024) + " KB" : NDH);
   /* ★ N190：下面三条查的是 sw/server/pack 的**登记**，与数据在不在无关 ⇒ 移出数据闸门、永远真判 */
   chk("★ 直方图**不进** sw 壳缓存（首屏不预下载）", !/\.\/cyq_hist\.js/.test((sw.match(/const SHELL = \[([\s\S]*?)\];/) || [])[1] || ""));
   chk("cyq_hist.js 在 STATIC_ALLOW 与 DATA_FILES 里（否则运行时 404 或永远陈旧）",
@@ -790,7 +790,7 @@ chk("体积可控（cyq_data.js < 486KB —— 池 1544→1600 定 450KB，2026-
   });
   chk("★ 长历史末日值 = 趋势包里同一天的值（三个文件同一算法同一次运行）", X_OK ? iCal >= 0 && xN > 700 && xBad === 0 : true,
     X_OK ? "比对 " + xN + " 只，不一致 " + xBad + " 只" : "判不了：cyq_trend.js / cyq_bars_long.js 未同时生成");
-  chk("长历史体积可控（< 13MB；服务端专用、不进壳。P0 加 pk 序列后约 +2.9MB；2026-10-15 池 1107→1544 后实测 11,885KB）", L_OK ? fs.statSync(lp).size < 13 * 1024 * 1024 : true, L_OK ? Math.round(fs.statSync(lp).size / 1024) + " KB" : NDL);
+  chk("长历史体积可控（< 18.5MB；服务端专用、不进壳。2026-10-15 池 1544 定 13MB，2026-11-11 池 2182 按 ×2182/1544 重定；实测 16,594KB）", L_OK ? fs.statSync(lp).size < 18.5 * 1024 * 1024 : true, L_OK ? Math.round(fs.statSync(lp).size / 1024) + " KB" : NDL);
   /* ★ N190：这三条查的同样是登记（sw/server/pack），与数据在不在无关 ⇒ 永远真判 */
   chk("★ 长历史**不进** STATIC_ALLOW（浏览器不该拉到它）", srv.indexOf('"cyq_bars_long.js"') < 0);
   chk("★ 长历史**不进** sw 壳缓存", sw.indexOf("cyq_bars_long") < 0);

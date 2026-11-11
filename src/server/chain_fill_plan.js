@@ -165,7 +165,15 @@ function pendingDecide(x, now, opts) {
 /** 待日线名单的**校验 + 豁免计数**（唯一实现：`test_dashboard` 的覆盖判据与 `pool_guard` 都用它）。
  *  返回 `{n, pending, bad}`：`n` = 扣掉名单后仍缺的只数；`bad` 非空 ⇒ 判负（名单本身可疑）。 */
 function pendingExempt(poolCodes, miss, pendingMap, now) {
-  const map = (pendingMap && typeof pendingMap === "object") ? pendingMap : {};
+  /* 第三个参数可以是**名单对象**、也可以是**数据目录**（读 `<dir>/pool_pending.json`）；都不给就按默认数据根读。
+   * ⚠ 早期版本直接调用（`pendingExempt(CODES, miss)`）时拿到空名单 ⇒ 9 只待日线里只免 0 只 ⇒ 假红；
+   *   现在"不给就自己读"，与 `pool_guard` 走同一份文件。 */
+  let map = {};
+  try {
+    if (typeof pendingMap === "string") map = loadPending(pendingMap).pending || {};
+    else if (pendingMap && typeof pendingMap === "object") map = pendingMap;
+    else map = loadPending(require("../../data_root.js").DATA).pending || {};
+  } catch (e) { map = {}; }
   const pool = new Set(poolCodes || []);
   const at = (now instanceof Date) ? now.getTime() : Date.now();
   const keys = Object.keys(map);
