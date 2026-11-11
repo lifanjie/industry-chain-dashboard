@@ -393,7 +393,6 @@ section("1b. 安全响应头（A2）与后端只绑内网（A1）");
   chk("回滚文档不再只说目录备份", !/cp backup_XXXX_XXXX\/\* \. -r/.test(docA5));
   chk("备份目录示例用变量固定时间戳（避免跨分钟两个目录）", /STAMP=\$\(date/.test(docA5));
 }
-
 /* ================= 2. 数据文件覆盖 ================= */
 section("2. 数据文件覆盖");
 chk("股票池唯一代码数 ≥ 780", CODES.length >= 780, CODES.length + " 只 / " + Object.keys(PRESETS).length + " 条链");
