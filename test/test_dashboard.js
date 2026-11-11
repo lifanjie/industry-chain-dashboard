@@ -403,7 +403,7 @@ chk("股票池唯一代码数 ≥ 780", CODES.length >= 780, CODES.length + " �
 const HAVEF = { character_data: HAVE.character, daily_bars: HAVE.bars, events_data: HAVE.events, fin_data: !!SP.resolveStatic("fin_data.js"), "行情快照": HAVE.snapshot };
 const covNF = n => n + ".js 未生成（跑一次收盘链即可）⇒ 判不了（★ N205：判不了也**登记站点**，理由写进消息）";
 [["character_data", c => CH[c]], ["daily_bars", c => BARS.DAILY_BARS[c]], ["events_data", c => EV[c]], ["fin_data", c => FIN[c]], ["行情快照", c => snap.stocks[c]]]
-  .forEach(([n, f]) => { const miss = CODES.filter(c => !f(c)); const req = HAVEF[n]; chk(n + " 覆盖", !req || miss.length <= 2, req ? ((CODES.length - miss.length) + "/" + CODES.length + (miss.length ? " 缺 " + miss.slice(0, 3).join(",") : "")) : covNF(n)); });
+  .forEach(([n, f]) => { const miss = CODES.filter(c => !f(c)); const req = HAVEF[n]; const pm = require("../src/server/chain_fill_plan.js").pendingExempt(CODES, miss); chk(n + " 覆盖", !req || (pm.n <= 2 && !pm.bad.length), req ? ((CODES.length - miss.length) + "/" + CODES.length + (miss.length ? " 缺 " + miss.slice(0, 3).join(",") + (pm.pending ? "（其中待日线 " + pm.pending + "）" : "") : "") + (pm.bad.length ? " · ⚠ 待日线名单违例：" + pm.bad.slice(0, 2).join("；") : "")) : covNF(n)); });
 chk("每条链无内部重复代码", Object.keys(PRESETS).every(k => { const c = PRESETS[k].stocks.map(s => s.code); return c.length === new Set(c).size; }));
 /* 26H1 净利混了「精确披露值」与「预告中值」：h1note 必须能区分，桌面端必须给预告值加标记（否则把中值当精确值看）。 */
 const h1FC = () => CODES.filter(c => FIN[c] && /预告|预亏/.test(FIN[c].h1note || "")).length;

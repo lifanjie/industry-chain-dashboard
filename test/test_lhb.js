@@ -332,9 +332,9 @@ console.log("\n=== 7. 自动补链（`src/server/chain_fill.js`）：纯函数 +
     stepsSrc.indexOf("const STEPS = [") >= 0 && read("src/server/close_chain.js").indexOf("const STEPS = [") < 0 &&
     CC.STEPS.length === CC.KEYS.length);
   const mergeSrc = read("tools/presets_merge.js");
-  chk("⑦c 行业表**只有一份**：并入工具与补链器都 require `src/core/ind_map.js`（工具里不再自带一张表）",
+  chk("⑦c 行业表**只有一份**：并入工具直接 require `ind_map.js`，补链器经纯函数层 require（工具里不再自带一张表）",
     mergeSrc.indexOf('require("../src/core/ind_map.js")') >= 0 && mergeSrc.indexOf('"半导体": ["chips"') < 0 &&
-    read("src/server/chain_fill.js").indexOf('require("../core/ind_map.js")') >= 0);
+    read("src/server/chain_fill_plan.js").indexOf('require("../core/ind_map.js")') >= 0 && read("src/server/chain_fill.js").indexOf('require("./chain_fill_plan.js")') >= 0);
   chk("⑦d 取数只走 `lhb_live` 的同一份实现（不许在补链器里再抄一遍涨停池/龙虎榜的接口）",
     read("src/server/chain_fill.js").indexOf("LHB._fetch.fetchPool") >= 0 &&
     read("src/server/chain_fill.js").indexOf("push2ex.eastmoney.com") < 0 &&

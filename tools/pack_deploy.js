@@ -257,7 +257,10 @@ const BACKEND = [
   /* 2026-11-06：`chainfill`（每日补链）与 `poolguard`（池产物守卫）两个新步骤的模块本体，
    * 以及它们共享的行业表/文本手术原语。四条都在**生产路径**上（链每 5 分钟跑一次）⇒ 少一条即链报错。 */
   "src/server/chain_fill.js", "src/server/pool_guard.js",
-  "src/core/ind_map.js", "src/shared/presets_edit.js",
+  /* ★ 2026-11-11：补链的纯函数层 / T-1 补漏读存档 / CLI（从 chain_fill.js 拆出）与「链的增删补段」文本手术。
+   *   漏登记 = 部署后补链起不来（`chain_fill_cli` 是 `require.main` 入口，不在 require 闭包里）。 */
+  "src/server/chain_fill_plan.js", "src/server/chain_fill_catchup.js", "src/server/chain_fill_cli.js",
+  "src/core/ind_map.js", "src/shared/presets_edit.js", "src/shared/presets_chain.js",
   /* 2026-10-04：链的「跳过哪几步」由环境变量 `CHAIN_SKIP` 控制（把最重的 `picks` 挪给独立 timer）。
    * 为什么必须随包：`close_chain.js` 顶层 require 它 ⇒ 少了它，服务器上一跑就 MODULE_NOT_FOUND（整条链起不来）。 */
   "src/server/chain_skip.js",
@@ -471,6 +474,9 @@ const RUNTIME_OPTIONAL = ["data/history_recent.js", "data/backtest_data.js", "da
    *   于是这三个文件从来没进过部署包（而注释和文档都以为"有则带"）。同批已改成 `data/…`，
    *   并在 audit() 里加了一条 note（见下）专门盯"清单里写了但磁盘上没有"的路径。 */
   "data/leftside_watch.json",
+  /* ★ 2026-11-11：补链的「待日线」名单（次新股 <21 根、已入池但数据未就绪的证据）。
+   *   有则带、缺则下次收盘自动生成；`test_dashboard` 的覆盖判据与 `pool_guard` 共用这一份。 */
+  "data/pool_pending.json",
   /* ★ N350：侧别信号「近 N 日留痕」（`picks` 步产物，约 22KB）—— 它同时是**侧别推送的唯一输入**
    *   （`alerts_side.collect` 读它的最新一行）与 `/api/side-history`（界面「🕒 近 10 日留痕」）的数据源。
    *   缺了不影响其它链路：服务端首次收盘会重生成。 */

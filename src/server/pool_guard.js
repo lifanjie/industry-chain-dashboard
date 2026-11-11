@@ -21,6 +21,7 @@
 "use strict";
 const fs = require("fs"), path = require("path"), vm = require("vm"), { spawn } = require("child_process");
 const ROOT = path.join(__dirname, "../..");
+const PLAN = require("./chain_fill_plan.js");   /* ★ 2026-11-11：待日线名单的唯一校验/读取实现 */
 
 function poolCodes(dir) {
   const sb = {}; vm.createContext(sb);
@@ -64,15 +65,17 @@ async function refresh(dir, o) {
   try { pool = poolCodes(d); } catch (e) { return { saved: false, reason: "presets.js 读不到 ⇒ 判不了（不做任何事）" }; }
 
   /* ① 财务快照 */
+  const pend = PLAN.loadPending(d);
+  const pendMap = (pend && pend.pending) ? pend.pending : {};
   const fin = finKeys(d);
   if (!fin) return { saved: false, reason: "fin_data.js 不在/解析不到 ⇒ 判不了（不做任何事）" };
   const finHave = new Set(fin);
-  const finMiss = pool.filter(c => !finHave.has(c));
+  const finMiss = pool.filter(c => !finHave.has(c) && !pendMap[c]);
 
   /* ② K 线股性 */
   const ch = charKeys(d);
   const chHave = ch ? new Set(ch) : null;
-  const chMiss = chHave ? pool.filter(c => !chHave.has(c)) : null;
+  const chMiss = chHave ? pool.filter(c => !chHave.has(c) && !pendMap[c]) : null;
 
   /* 每天每件最多跑一次：**常驻缺口**（如已退市的 000627）不会因为每 5 分钟重跑而消失，
    *   不加这道闸门就会把整条链变成"每 5 分钟抓一次全市场财报/全池 K 线"。 */

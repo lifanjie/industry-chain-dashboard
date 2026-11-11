@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-11-10T19:28:08",
-  "reason": "资金纵深 IA/UI 重构：新增 test/test_sectors_panel.js（51 项）并已登记进 check 与 deploy/ci.sh，这里只补「断言站点棘轮」对新套件的覆盖；未改任何既有上限/命令",
+  "updatedAt": "2026-11-11T03:49:10",
+  "reason": "新增 test_chain_auto.js（34 项）与 4 个 src 模块（chain_fill_plan/catchup/cli + presets_chain）；只增不减",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -145,6 +145,7 @@
       "node test/test_snapshot_prev_read.js",
       "node test/test_presets_integrity.js",
       "node test/test_lhb.js",
+      "node test/test_chain_auto.js",
       "node test/test_lhb_seats.js",
       "node test/test_lhb_pager.js",
       "node test/test_lhb_cols.js",
@@ -234,6 +235,7 @@
       "node test/test_snapshot_prev_read.js",
       "node test/test_presets_integrity.js",
       "node test/test_lhb.js",
+      "node test/test_chain_auto.js",
       "node test/test_lhb_seats.js",
       "node test/test_lhb_pager.js",
       "node test/test_lhb_cols.js",
@@ -299,6 +301,7 @@
       "test_backtest.js": 38,
       "test_badge_clock.js": 131,
       "test_boot_timers.js": 32,
+      "test_chain_auto.js": 35,
       "test_chain_skip.js": 9,
       "test_chip_shape.js": 53,
       "test_constraints.js": 112,

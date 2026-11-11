@@ -96,15 +96,21 @@ console.log("\n② 链归属：有效 preset 必须真的包含该代码");
 })();
 
 /* ---------- ③ 链覆盖 / 缺口 ---------- */
-console.log("\n③ A 股链覆盖：35/37，缺口必须写明原因");
+console.log("\n③ A 股链覆盖：全部链 / 缺口必须写明原因");
 (function () {
   const members = USCH.membership(U.M, P);
   const rows = USCH.rows(members, P, {}, USB.stats, U.GAPS);
   const zero = rows.filter(r => !r.n).map(r => r.key);
-  chk("③ 35 条链全部输出，且 **≥33 条有美股锚**（代表性提升的硬判据）",
-    rows.length === 35 && rows.filter(r => r.n > 0).length >= 33, rows.filter(r => r.n > 0).length + "/35 有锚");
-  chk("③b 未覆盖链恰为 diamond/fusion，且每条都写了原因（不是空白/0.00%）",
-    zero.length === 2 && zero.indexOf("diamond") >= 0 && zero.indexOf("fusion") >= 0 &&
+  /* ★ 2026-11-11：链数**不许再写死 35** —— `chainfill` 遇到未映射行业会新建 `auto_*` 链，
+   *   写死会变成"每次新建链就假红"。锚数下限仍钉 33（代表性判据不变）。 */
+  const nChains = Object.keys((P && P.presets) || {}).length;
+  const anchored = rows.filter(r => r.n > 0).length;
+  chk("③ 全部产业链都输出（链数动态），且 **≥33 条有美股锚**（代表性提升的硬判据）",
+    rows.length === nChains && anchored >= 33, anchored + "/" + nChains + " 有锚");
+  chk("③b 未覆盖链 = diamond/fusion + 自动补链新建链（每条都写了原因；不是空白/0.00%）",
+    zero.length === 2 + zero.filter(k => /^auto_/.test(k)).length &&
+    zero.indexOf("diamond") >= 0 && zero.indexOf("fusion") >= 0 &&
+    zero.filter(k => k !== "diamond" && k !== "fusion").every(k => /^auto_/.test(k)) &&
     rows.filter(r => !r.n).every(r => r.gap && r.gap.length >= 10 && r.avg == null),
     zero.join(",") + " · 原因 " + rows.filter(r => !r.n).map(r => r.gap.slice(0, 12)).join(" / "));
   chk("③c 新补的链确有美股锚（defense/energy/metal/finance/consume/game/telecom/transport/auto/agri/chips/ess）",

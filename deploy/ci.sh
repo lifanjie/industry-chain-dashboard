@@ -168,6 +168,7 @@ run "待人工清单形态"  node test/test_loop_manual_cli.js
 run "回填行重跑守卫"  node test/test_picks_bfguard.js
   run "股票池不变量"    node test/test_presets_integrity.js
   run "龙虎榜看板"      node test/test_lhb.js
+  run "补链新能力"      node test/test_chain_auto.js
   run "龙虎榜席位"      node test/test_lhb_seats.js
   run "龙虎榜手机分页"  node test/test_lhb_pager.js
   run "龙虎榜列显隐"    node test/test_lhb_cols.js

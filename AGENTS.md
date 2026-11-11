@@ -41,7 +41,7 @@
   名字被任何代码文件**消费**就不搬（只被写入的输出/日志才允许搬）。
   但它改不了**别人对它的引用**（`path.join(DIR, "x.js")`、`execFileSync(..., ["x.js"])`、文档里的命令）——
   那些按 `--apply` 末尾打印的"引用点清单"逐条同步（P2 的做法见 `tools/dev/_p2_fix_refs.js`）。
-- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 504 个文件 / 941 处；
+- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 510 个文件 / 958 处；
   `archive/` 有意排除在外 —— 那里面是历史脚本，不再随重构维护）：每搬一步都要跑。
 - **拆大文件的验证链（P2，改 `picks_core.js` 前必读）**：`docs/P2_拆分与逐字节验证.md`。三条固定动作：
   ① 用 **`DSH_DATA_DIR`** 指向**冻结的数据副本**再跑 `--reexport`（产物依赖 `data/` 里逐日增长的存档，
@@ -86,7 +86,7 @@
      ⓔ **文档清单**：`docs/deploy.md` 的「部署文件清单」**每一行都要能解析到真实文件**
        （扁平 URL 名走 `static_paths.resolveStatic`，与 server.js/打包器同一份真相源）。P1–P7 把文件全搬进
        `src/*`/`public/*`/`data/` 之后，"文档列着、文件早改名/搬走"不会让任何测试变红，只会让照文档部署的人撞墙。
-     ⓕ **deploy.md 的可核数字**（与 AGENTS.md 同一套 claim 机制）：`presets` 的 35 套/1750 条/1668 只、
+     ⓕ **deploy.md 的可核数字**（与 AGENTS.md 同一套 claim 机制）：`presets` 的链数/条目数/唯一标的数、
        `futures_data` 的 8 分组/45 品种/190 条联动、`engines.node` 下限 —— ⚠ 加这条 claim 时**当场抓到一处真漂移**：
        文档写着"7 分组 / 37 个默认品种 / 179 条"，实测 **8 / 45 / 190**（期货扩到三族后没人回来改部署文档）。
      ⓖ **环路方案的可核数字**（2026-09-27 用户点名追加）：`docs/LoopEngineering方案.md` 里的
@@ -189,7 +189,7 @@
     2026-09-26 用户拍板"把备选池放出来" ⇒ 三档机制（都可逆，存储仍是 `dsh_watch_<preset>` 经 `LS` 命名空间）：
     ① **首次加载自动放出来**：`render_table.js` / `mobile_app.js` 的 `releaseBackupPoolOnce()`，
        版本键 `dsh_watch_release` 只跑一次（挂 `window load` —— `watch` 声明在 `dashboard_app.js`，本文件顶层拿不到）；
-    ② 自选编辑弹窗 `＋ 全部加入 N 只`（当前链 `watchAddAll`）/ `🌐 全部链`（35 条链 `watchAddAllChains`）；
+    ② 自选编辑弹窗 `＋ 全部加入 N 只`（当前链 `watchAddAll`）/ `🌐 全部链`（全部链 `watchAddAllChains`）；
     ③ `恢复默认 M 只` 逐链退回（删版本键即可让自动释放再跑一次）。
     ⚠ 改这些壳文件（页面 / `render_table.js` / `mobile_app.js`）后**必须升 `sw.js` 的 `CACHE` 版本**，
     否则老客户端命中旧壳缓存 ⇒ "代码改了但没生效"（v56 → v57；板块告警那轮 → **v58**）。
@@ -206,7 +206,7 @@
     （页面标记 + 它加载的脚本 + 它 `<link>` 的样式表；**唯一实现** —— `test_dashboard` 以前自己又写了一份
     `srcPlus`，本轮就因为那份没同步而红了 7 条）；**纯标记**断言用 `htmlMarkup`/`mobMarkup`
     —— 混用会误判负向断言与"内联 `on*` 计数"。
-- **源码分层（P5+P7，已完成）**：**196** 个运行模块在 `src/`，按职责分四层 ——
+- **源码分层（P5+P7，已完成）**：**200** 个运行模块在 `src/`，按职责分四层 ——
   `src/core/`（各 `*_core` + `quality`/`snapshot_health`/`badge_clock`/`futures_core` + ★ `gate_candidates`（买法**预注册待裁决项**，无生产路径读它）·★ `exec_eval`（买法留出检验**唯一实现**）·
   报表三件（`text_width`/`backtest_report`/`backtest_stats`）·公式池三件（`formulas_ext`/`cost_formulas`/`combo_formulas`，都表驱动、各带 `selftest()`，判据见 `docs/选股公式借入可行性.md`）·**Loop Engineering 二十二件**（入口 `scripts/loop.js`）·`picks_core` 拆出的 25 个）·
   `src/fetch/`（各 `*_fetch` + 期货日线/character/news/cross/sentiment 存档 + ★ `news_feed` + 付费行情 `ashare_quote`/`ashare_pe`）·

@@ -73,7 +73,10 @@ function fixtureFileLists() {
   const tracked = execFileSync("git", ["ls-files", "data"], { cwd: ROOT, encoding: "utf8" }).trim().split("\n")
     .filter(Boolean).map(s => s.replace(/^data\//, ""));
   const slim = (require(path.join(ROOT, "tools", "pack_deploy.js")).DATA || [])
-    .filter(f => f.indexOf("data/") === 0).map(f => f.slice(5));
+    .filter(f => f.indexOf("data/") === 0).map(f => f.slice(5))
+    /* ★ 2026-11-11：补链的「待日线」名单在 RUNTIME_OPTIONAL（随包有则带、缺则服务器重生成），
+     *   但它**参与 test_dashboard 的覆盖判据**；不放进来，部署口径会把待日线新股算成缺口 ⇒ 三态项数不一致。 */
+    .concat(["pool_pending.json"]);
   return { tracked: tracked, slim: slim };
 }
 /** 普查：返回 {rows:[{suite, full, bare, slim, same}], same:bool} */
