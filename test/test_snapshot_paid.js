@@ -116,6 +116,8 @@ const fakeQuote = (spec) => (csv) => {
     const out3 = { source: "eastmoney", stocks: {} };
     const n3 = await SP.tryFallback(out3, [{ code: "600667" }], { fetchSnapRows: () => Promise.resolve({ rows: {} }) });
     chk("★ 付费没拿到 ⇒ 返回 0、不盖章（老路径继续）", n3 === 0 && out3.source === "eastmoney");
+    const out4 = { source: "eastmoney", stocks: {} }, n4 = await SP.tryFallback(out4, [{ code: "600667" }], { get: () => ({}), env: { ASHAREAPI_KEY: "ct-x" } });
+    chk("★ 注入 get（测试面）⇒ 不联网、返回 0（开发机 .env 有 Key 也不打假代码）", n4 === 0 && out4.source === "eastmoney");
   }
 
   section("4b. ★ 判据是「有没有 Key」而不是「有没有设环境变量」（P4 第 5 轮改的）；无 Key 必须 0ms 且零请求");

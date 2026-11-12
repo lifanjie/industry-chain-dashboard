@@ -166,8 +166,10 @@ function applyRows(out, r, opts) {
  */
 async function tryFallback(out, codes, cfg) {
   const c = cfg || {};
+  /* 注入 `cfg.get`（snapshot_core 的离线注入面）⇒ 测试调用，不碰上游（与 FTShare 那层同一纪律）。 */
+  if (typeof c.fetchSnapRows !== "function" && typeof c.get === "function") return 0;
   const list = (codes || []).map(x => (typeof x === "string" ? { code: x } : x)).filter(x => x && x.code);
-  const fn = c.fetchSnapRows || ((hasKey() || enabled()) ? ((cs, cc) => fetchSnapRows(cs, { fetchQuote: cc.fetchQuote, peMap: cc.peMap, dataDir: cc.dataDir, mcap: cc.mcap, log: cc.log })) : null);
+  const fn = c.fetchSnapRows || ((hasKey(c.env) || enabled(c.env)) ? ((cs, cc) => fetchSnapRows(cs, { fetchQuote: cc.fetchQuote, peMap: cc.peMap, dataDir: cc.dataDir, mcap: cc.mcap, log: cc.log })) : null);
   if (typeof fn !== "function" || !list.length) return 0;
   return applyRows(out, await fn(list, c), { append: true });
 }
