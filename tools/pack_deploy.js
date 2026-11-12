@@ -101,6 +101,9 @@ const BACKEND = [
   "src/server/lhb_analysis.js", "src/server/lhb_history.js", "src/server/lhb_lu244.js",
   /* ★ 2026-11-07：FTShare免费版数据增强（封单+龙虎榜明细+资金流向） */
   "src/server/lhb_backfill.js", "src/fetch/seal_minute.js", "src/fetch/ftshare_enrich.js",
+  /* ★ 2026-11-12：FTShare 补数据源（客户端/整市场资金流/板块资金流 + 快照编排）。漏登记 = 部署后
+   *   资金流补缺与板块降级整段不生效（require 失败），且**不会报错**（只在日志里一条 e.message）。 */
+  "src/fetch/ftshare_source.js", "src/fetch/ftshare_flow.js", "src/fetch/ftshare_boards.js", "src/server/snapshot_ftflow.js",
   /* ★ H7b 前瞻复核（lhb_archive 21:00 懒加载；漏登记 = 部署后不记前瞻） */
   "src/server/lhb_prob_monitor.js",
   /* ★ 2026-11-08：次日概率 v2 —— 事件表（hist+seal_cache，只读）+ L2 逻辑回归模型（buildStats 每日重拟合、

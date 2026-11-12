@@ -260,3 +260,6 @@
 | 模块 | 接口 | 用途 |
 |---|---|---|
 | `src/fetch/seal_minute.js` | `limit_list` (limit_type=up) | 涨停封单金额/炸板次数/首封时间 → enrichIntent |
+| `src/fetch/ftshare_source.js` | 分页客户端（唯一实现） | Key / 超时 / 单页重试 / 到齐断言；`--check` 自检 |
+| `src/fetch/ftshare_flow.js` | `eastmoney-stock-flow` | **全市场当日资金流**（实测与东财 `f62/f184/f66` 60/60 逐字段相等）；只补 `mainFlow` 为空的行 |
+| `src/fetch/ftshare_boards.js` | `eastmoney-sector-flow` | **板块资金流**（1,058 板块，同口径）；⚠ 无 `chg/upN/dnN/leader`，降级时界面披露 |

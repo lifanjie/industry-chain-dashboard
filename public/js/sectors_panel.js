@@ -307,13 +307,16 @@
     if (meta && meta.boardsStale === true && (bi.length || bc.length)) {
       h += '<div class="fnote warnc">⚠ 板块资金流本次未取到（东财接口限流/改版）——下表为沿用 <b>' +
         esc0(String(meta.boardsFrom || "上一份（时间未知）").slice(0, 16)) + "</b> 的旧数据</div>";
+    } else if (meta && meta.boardsSrc && String(meta.boardsSrc).indexOf("ftshare") >= 0 && (bi.length || bc.length)) {
+      h += '<div class="fnote warnc">⚠ 板块资金流本轮来自 <b>FTShare（东财同口径代理' + (meta.boardsDate ? "，数据日 " + esc0(String(meta.boardsDate)) : "") +
+        "）</b>——资金流与东财同源；但本轮的涨跌幅 / 涨跌家数 / 领涨股缺失（那三项只有东财 push2 给）⇒ 对应列显示 —</div>";
     } else if (meta && meta.boardsSrc && String(meta.boardsSrc).indexOf("tencent") >= 0 && (bi.length || bc.length)) {
       h += '<div class="fnote warnc">⚠ 板块资金流本轮来自 <b>腾讯降级源</b>（' + esc0(meta.boardsSrc) +
         "）——覆盖与口径与东财不同（行业 31 vs 约 300），别与平时直接比</div>";
     }
     const cv = secCoverage(S);
     if (cv.total && !cv.ok) {
-      h += '<div class="fnote">⚠ 本轮板块源没有给「领涨股 / 内部涨跌」（东财 f128/f104 缺失）——对应列显示 —，不是没有数据。</div>';
+      h += '<div class="fnote">⚠ 本轮板块源没有给「领涨股 / 内部涨跌」（该源不提供涨跌家数/领涨股）——对应列显示 —，不是没有数据。</div>';
     }
     if (!bi.length && !bc.length) {
       return h + '<div class="aasec">板块资金流</div><div class="' + (d.mobile ? "empty" : "fempty") +

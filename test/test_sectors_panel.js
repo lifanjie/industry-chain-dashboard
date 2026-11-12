@@ -197,6 +197,10 @@ chk("★ 腾讯降级源不许说「全市场 N 个行业板块」", (() => {
   const x = P.html(S, { boardsSrc: "tencent", pool: 1727 }, deps());
   return /降级源 tencent，不是全市场/.test(x) && !/全市场 \d+ 个行业板块/.test(x);
 })(), "tencent 分支已渲染");
+chk("★ FTShare 降级源：横幅点名「同口径代理」+ 缺三列 + 数据日", (() => {
+  const x = P.html(S, { boardsSrc: "ftshare", boardsDate: "20261111", pool: 1727 }, deps());
+  return /FTShare/.test(x) && /东财同口径/.test(x) && /涨跌家数/.test(x) && /20261111/.test(x);
+})(), "ftshare 分支已渲染");
 chk("板块沿用旧份时表旁必须告警（文件新鲜 ≠ 数字是今天抓的）", (() => {
   const x = P.html(S, { boardsStale: true, boardsFrom: "2026-09-25T04:56:48+08:00" }, deps());
   return /本次未取到/.test(x) && /2026-09-25/.test(x);
@@ -247,23 +251,26 @@ chk("★ `fetchBoards()` 的**第一段**字段集含 f128/f140/f104（宽集优
   })(), (() => { const m = /const fieldSets = \[([^\]]+)\]/.exec(FS_SRC); return m ? m[1].slice(0, 60) : "未找到 fieldSets"; })());
 chk("生成器把领涨股代码也落盘（f140 ⇒ leaderCode）", /leaderCode/.test(FS_SRC) && /f140/.test(FS_SRC));
 
-let DATA = null;
+let DATA = null, REAL_META = null;
 try {
   const m = require(path.join(DIR, "data", "sectors_data.js"));
-  DATA = m.SECTORS || null;
+  DATA = m.SECTORS || null; REAL_META = m.SECTORS_META || null;
 } catch (e) { }
 const secDataNF = "sectors_data.js 未生成 ⇒ 判不了（★ 登记站点，部署后首次收盘链即出现）";
-chk("数据包：领涨股覆盖 > 0（零覆盖说明字段顺序又退回去了）", !DATA || (() => {
+const DEGRADED = /ftshare|tencent/.test(String((REAL_META && REAL_META.boardsSrc) || ""));
+chk("数据包：领涨股覆盖 > 0（零覆盖说明字段顺序又退回去了）", !DATA || DEGRADED || (() => {
   const ind = (DATA.boards && DATA.boards.industry) || [], con = (DATA.boards && DATA.boards.concept) || [];
   const tot = ind.length + con.length;
   if (!tot) return true;
   return (ind.filter(b => b.leader).length + con.filter(b => b.leader).length) > 0;
 })(), DATA ? "行业 " + ((DATA.boards.industry || []).filter(b => b.leader).length) + "/" + ((DATA.boards.industry || []).length) +
   " · 概念 " + ((DATA.boards.concept || []).filter(b => b.leader).length) + "/" + ((DATA.boards.concept || []).length) : secDataNF);
-chk("数据包：内部涨跌（upN/dnN）覆盖 > 0", !DATA || (() => {
+chk("数据包：内部涨跌（upN/dnN）覆盖 > 0", !DATA || DEGRADED || (() => {
   const ind = (DATA.boards && DATA.boards.industry) || [];
   return ind.length === 0 || ind.filter(b => b.upN != null).length > 0;
 })(), DATA ? "" : secDataNF);
+chk("★ 降级源必须自报 boardsSrc（不许静默降级）", !DEGRADED || /ftshare|tencent/.test(String((REAL_META && REAL_META.boardsSrc) || "")));
+chk("★ FTShare 降级必须带 boardsDate（数据日可核）", !DATA || String((REAL_META && REAL_META.boardsSrc) || "").indexOf("ftshare") < 0 || !!REAL_META.boardsDate);
 chk("数据包：链匹配条数 == 产业链条数（上限 20 的静默截断已删）", !DATA || (() => {
   const n = Object.keys(DATA.chainMatch || {}).filter(k => k !== "__unmatched").length;
   const pc = Object.keys(PRESETS_FILE || {}).length;

@@ -201,6 +201,7 @@ const BFB = require("./boards_fallback.js");
 const TX_H = Object.assign({ "User-Agent": UA }, BFB.TX_H);
 const { tencentBoardUrl, txBoardRow, mergeBoards } = BFB;
 const fetchBoardsTencent = (opts) => BFB.fetchBoardsTencent(Object.assign({ getJson: u => getJsonRetry(u, TX_H, 2) }, opts || {}));
+const fetchBoardsFtshare = (o) => (String(process.env.SECTORS_FTSHARE || "") === "0" ? Promise.resolve({ industry: [], concept: [], day: null, ok: false, error: "SECTORS_FTSHARE=0" }) : BFB.fetchBoardsFtshare(o));   /* 板块资金流**同口径第二源**：FTShare `eastmoney-sector-flow`（只有资金流列，见 ftshare_boards.js） */
 
 /* ---------- ①c 板块资金流**第三源**：ashareapi `/v1/sector`。解析/单位分档/三源顺序都在 `boards_ashare.js`，
  * 这里只注入取数口：`ashare_source` 是唯一对接实现（**可选依赖**，SDK 没装即 not_configured ⇒ 照走前两源）。 */
@@ -457,18 +458,18 @@ async function run() {
   console.log("[sectors] 池 " + stocks.length + " 只 | 链 " + Object.keys(presets).length + " 条 | 两融回溯 " + DAYS + " 日" + (ONLY ? " | 只抓 " + ONLY : ""));
   const out = { boards: null, chainMatch: null, margin: null, north: null };
   let ok = 0;
-
   if (!ONLY || ONLY === "boards") {
     console.log("[1/4] 板块资金流…");
     let b = await fetchBoards();
     /* ★ 东财没取全 ⇒ 逐列表回退**腾讯第二源**（实测 datacenter-web 没有这个报表，见 ①b 头注释）。
      *   只补空的那一半：东财有的那一半仍用它自己的口径，避免"半东财半腾讯"被当成同一列。 */
-    const emCount = { industry: b.industry.length, concept: b.concept.length };
+    const emCount = { industry: b.industry.length, concept: b.concept.length }; let ftB = null;
     let boardSrcs = { industry: emCount.industry ? "eastmoney" : null, concept: emCount.concept ? "eastmoney" : null };
     /* ★★ 降级**逐列表**：东财 →（空则）腾讯 →（行业仍空则）ashareapi。顺序是**口径**决定，在 `mergeThreeSrc` 里。 */
     if (!boardSrcs.industry || !boardSrcs.concept) {
       console.log("    ⚠ 东财板块列表未取全（行业 " + emCount.industry + " / 概念 " + emCount.concept + "）→ 走降级源…");
-      const m = mergeBoards(b, await fetchBoardsTencent(), await fetchBoardsAshare());
+      ftB = await fetchBoardsFtshare();
+      const m = mergeBoards(b, await fetchBoardsTencent(), await fetchBoardsAshare(), ftB);
       b = { industry: m.industry, concept: m.concept }; boardSrcs = m.srcs; console.log("    ↳ 本次板块来源：" + (m.src || "无"));
     }
     /* ★★ 部分失败**不得抹掉**上一次的好数据（2026-09-25 补，**逐列表**判）。
@@ -499,7 +500,7 @@ async function run() {
     const con = useList(b.concept, "concept", boardSrcs.concept);
     /* 本轮**实际采用**的来源（沿用旧份的那一半不算，它由 boardsStale/boardsFrom 交代） */
     const usedSrcs = [ind.stale ? null : boardSrcs.industry, con.stale ? null : boardSrcs.concept].filter(Boolean);
-    out.boardsSrc = usedSrcs.length ? Array.from(new Set(usedSrcs)).join("+") : undefined;
+    out.boardsSrc = usedSrcs.length ? Array.from(new Set(usedSrcs)).join("+") : undefined; if (out.boardsSrc && out.boardsSrc.indexOf("ftshare") >= 0) out.boardsDate = (ftB && ftB.day) || null;
     if (ind.list.length || con.list.length) {
       out.boards = { industry: ind.list, concept: con.list };
       out.chainMatch = matchChains(presets, { industry: ind.list, concept: con.list }, stocks, loadMatchOverrides());
@@ -592,7 +593,8 @@ async function run() {
     boardsFrom: out.boardsStale ? (out.boardsFrom || null) : undefined,
     /* ★ 本轮板块数字来自哪个源：eastmoney / tencent / eastmoney+tencent。
      *   腾讯是**降级源**（口径与覆盖都不同）⇒ 界面必须说，否则两个尺度混进同一列。 */
-    boardsSrc: out.boardsSrc || undefined
+    boardsSrc: out.boardsSrc || undefined,
+    boardsDate: out.boardsDate || undefined
   };
   if (DRY) { console.log("\n[sectors] DRY：不写文件。统计 " + JSON.stringify(meta)); return { saved: false, dry: true, meta: meta }; }
   const outPath = path.join(DATA, "sectors_data.js");

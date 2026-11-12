@@ -47,21 +47,26 @@ function txBoardRow(x) {
 }
 
 /** 板块列表**逐列表**合并（纯函数）：按 `SRC_ORDER` 依次补空的那一半；返回每半边的实际来源。
+ *  ★ 第二源是 **FTShare（东财同口径代理）**：板块代码/名称/资金流与东财同源，所以排在腾讯**之前**；
+ *    腾讯仍保留（它给 chg/leader，但分类体系不同）。
  *  ★ 第三源（`ash`）只参与**行业**：ashareapi `/v1/sector` 只有行业榜、没有概念表
  *    ⇒ 概念那半**永远**不会因它改变（否则就是拿行业冒充概念）。
  *  ⚠ 混合来源标签按 `SRC_ORDER` 拼，不按"哪一半先取到"（否则同一来源会出现两种串，
  *    界面文案与既有断言都认不过来 —— 实测改三源时正是这么红的）。 */
-const SRC_ORDER = ["eastmoney", "tencent", "ashareapi"];
-function mergeBoards(em, tx, ash) {
-  const e = em || {}, t = tx || {}, a = ash || {};
-  const pick = (a1, b1, c1) => (a1 && a1.length) ? { list: a1, src: "eastmoney" }
-    : ((b1 && b1.length) ? { list: b1, src: "tencent" }
-      : ((c1 && c1.length) ? { list: c1, src: "ashareapi" } : { list: [], src: null }));
-  const ind = pick(e.industry, t.industry, a.industry), con = pick(e.concept, t.concept, null);
+const SRC_ORDER = ["eastmoney", "ftshare", "tencent", "ashareapi"];
+function mergeBoards(em, tx, ash, ft) {
+  const e = em || {}, t = tx || {}, a = ash || {}, f = ft || {};
+  const pick = (e1, f1, t1, a1) => (e1 && e1.length) ? { list: e1, src: "eastmoney" }
+    : ((f1 && f1.length) ? { list: f1, src: "ftshare" }
+      : ((t1 && t1.length) ? { list: t1, src: "tencent" }
+        : ((a1 && a1.length) ? { list: a1, src: "ashareapi" } : { list: [], src: null })));
+  const ind = pick(e.industry, f.industry, t.industry, a.industry), con = pick(e.concept, f.concept, t.concept, null);
   const srcs = [ind.src, con.src].filter(Boolean);
   const src = !srcs.length ? null : (srcs.every(s => s === srcs[0]) ? srcs[0] : SRC_ORDER.filter(s => srcs.indexOf(s) >= 0).join("+"));
   return { industry: ind.list, concept: con.list, src: src, srcs: { industry: ind.src, concept: con.src } };
 }
+
+async function fetchBoardsFtshare(o) { const r = await require("./ftshare_boards.js").fetchBoardFlows(o); return { industry: r.industry || [], concept: r.concept || [], day: r.day || null, ok: !!r.ok, error: r.error || null }; }
 
 /**
  * 抓腾讯板块排行（行业 hy 31 个 / 概念 gn 800 个，满页 100 继续翻）
@@ -90,4 +95,4 @@ async function fetchBoardsTencent(opts) {
   return out;
 }
 
-module.exports = { TX_H, TX_BOARD_API, tencentBoardUrl, txBoardRow, mergeBoards, fetchBoardsTencent };
+module.exports = { TX_H, TX_BOARD_API, tencentBoardUrl, txBoardRow, mergeBoards, fetchBoardsTencent, fetchBoardsFtshare };

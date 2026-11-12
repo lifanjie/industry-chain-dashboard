@@ -92,28 +92,29 @@ const fakeQuote = (spec) => (csv) => {
     const n = SP.applyRows(out, r);
     chk("★ applyRows 盖章：source=ashareapi + paidRows + 行数", n === 2 && out.source === "ashareapi" && out.paidRows === 2, JSON.stringify({ n: n, src: out.source }));
     chk("★ 行落进 out.stocks（键是 6 位代码）", !!out.stocks["600667"] && !!out.stocks["600519"]);
+    const oa = { source: "eastmoney+tencent", stocks: {} }; chk("★ append:true ⇒ 来源叠加（不掩盖前面两个）", SP.applyRows(oa, r, { append: true }) === 2 && oa.source === "eastmoney+tencent+ashareapi");
     chk("空结果不盖章（不许把 source 谎报成付费）", (() => { const o = { source: "eastmoney", stocks: {} }; return SP.applyRows(o, { rows: {} }) === 0 && o.source === "eastmoney"; })());
   }
 
-  section("4. ★ 主源入口 tryPrimary（关着就绝不去取）");
+  section("4. ★ 兜底入口 tryFallback（关着就绝不去取；盖在已有来源后面）");
   {
     /* 关着且没注入 ⇒ 一次都不取 */
     const out = { source: "eastmoney", stocks: {} };
     let calls = 0;
-    const n = await SP.tryPrimary(out, [{ code: "600667" }], { fetchQuote: () => { calls++; return Promise.resolve({ ok: true, data: [] }); }, env: {} });
+    const n = await SP.tryFallback(out, [{ code: "600667" }], { fetchQuote: () => { calls++; return Promise.resolve({ ok: true, data: [] }); }, env: {} });
     chk("★ 未开付费 ⇒ 返回 0 且**不取数**", n === 0 && calls === 0, "calls=" + calls);
     chk("source 保持 eastmoney（不许谎报）", out.source === "eastmoney");
 
     /* 注入 fetchSnapRows（测试/生产接线）⇒ 走注入的那个 */
     const out2 = { source: "eastmoney", stocks: {} };
-    const n2 = await SP.tryPrimary(out2, [{ code: "600667", name: "太极实业" }], {
+    const n2 = await SP.tryFallback(out2, [{ code: "600667", name: "太极实业" }], {
       fetchSnapRows: (cs, cc) => SP.fetchSnapRows(cs, { fetchQuote: fakeQuote({ sh600667: { last: 16.55 } }), log: () => { } })
     });
-    chk("★ 注入了 fetchSnapRows ⇒ 走它并盖章", n2 === 1 && out2.source === "ashareapi" && out2.stocks["600667"].price === 16.55);
+    chk("★ 注入了 fetchSnapRows ⇒ 走它并盖章", n2 === 1 && out2.source === "eastmoney+ashareapi" && out2.stocks["600667"].price === 16.55);
 
     /* 付费失败（上游 ok:false）⇒ 不盖章，交给老路径 */
     const out3 = { source: "eastmoney", stocks: {} };
-    const n3 = await SP.tryPrimary(out3, [{ code: "600667" }], { fetchSnapRows: () => Promise.resolve({ rows: {} }) });
+    const n3 = await SP.tryFallback(out3, [{ code: "600667" }], { fetchSnapRows: () => Promise.resolve({ rows: {} }) });
     chk("★ 付费没拿到 ⇒ 返回 0、不盖章（老路径继续）", n3 === 0 && out3.source === "eastmoney");
   }
 
@@ -126,17 +127,17 @@ const fakeQuote = (spec) => (csv) => {
     /* 无 Key 且不注入 ⇒ 必须**一个网络请求都不发**（否则本仓所有离线套件都会变联网 + 慢 4 秒） */
     const out = { source: "eastmoney", stocks: {} };
     const t0 = Date.now();
-    const n = await SP.tryPrimary(out, Array.from({ length: 200 }, (_, i) => ({ code: String(600000 + i) })), {});
+    const n = await SP.tryFallback(out, Array.from({ length: 200 }, (_, i) => ({ code: String(600000 + i) })), {});
     chk("★ 无 Key ⇒ 返回 0 且 **0ms 级**返回（不联网）", n === 0 && (Date.now() - t0) < 500, "耗时 " + (Date.now() - t0) + "ms");
     chk("★ 无 Key ⇒ 不盖章（source 不许谎报成付费）", out.source === "eastmoney" && Object.keys(out.stocks).length === 0);
     /* 有 Key ⇒ 自动启用（无需再设 ASHARE_QUOTE_PRIMARY）——这里仍注入假取数 ⇒ 零网络 */
     process.env.ASHAREAPI_KEY = "ct-test-key-not-real";
     chk("★ 配了 Key ⇒ hasKey() 为真（部署不用再设第二个变量）", SP.hasKey() === true);
     const out2 = { source: "eastmoney", stocks: {} };
-    const n2 = await SP.tryPrimary(out2, [{ code: "600667", name: "太极实业" }], {
+    const n2 = await SP.tryFallback(out2, [{ code: "600667", name: "太极实业" }], {
       fetchSnapRows: (cs) => SP.fetchSnapRows(cs, { fetchQuote: fakeQuote({ sh600667: { last: 16.55 } }), log: () => { } })
     });
-    chk("★ 有 Key + 注入 ⇒ 走付费并盖章", n2 === 1 && out2.source === "ashareapi");
+    chk("★ 有 Key + 注入 ⇒ 走付费并盖章（来源叠在已有源后面）", n2 === 1 && out2.source === "eastmoney+ashareapi");
     /* 老开关仍然有效（顶层 `enabled()` 没被删，别的调用方还在用） */
     chk("★ 老开关 `enabled()` 保留（只认 '1'）", SP.enabled({}) === false && SP.enabled({ ASHARE_QUOTE_PRIMARY: "1" }) === true);
     restore();
@@ -146,7 +147,9 @@ const fakeQuote = (spec) => (csv) => {
   {
     const sc = fs.readFileSync(P("src", "server", "snapshot_core.js"), "utf8");
     chk("★ snapshot_core require 了 snapshot_paid", /require\("\.\/snapshot_paid\.js"\)/.test(sc));
-    chk("★ 在 fetchAll 里调 tryPrimary，且**用返回的行数**决定剩余池子", /SP\.tryPrimary\(out, codes, cfg\)/.test(sc) && /codes = codes\.filter\(x => !out\.stocks\[x\.code\]\)/.test(sc));
+    chk("★ 在 fetchAll 里调 tryFallback，且**在东财/腾讯降级之后**（付费只补两边都没抓到的行）",
+      /SP\.tryFallback\(out, failed\.map/.test(sc) && sc.indexOf("SP.tryFallback") > sc.indexOf("fetchWithTencentFallback"));
+    chk("★ fetchSnapRows 的 fetchQuote 有生产缺省（否则配了 Key 也静默 0 只）", /opts\.fetchQuote \|\| \(csv => ASH\.api\.quote\(csv\)\)/.test(fs.readFileSync(P("src", "server", "snapshot_paid.js"), "utf8")));
     chk("★ 老路径仍在（东财 → 腾讯降级没被删）", /fetchWithFallback\(codes, out/.test(sc) && /fetchWithTencentFallback/.test(sc));
     const pd = fs.readFileSync(P("tools", "pack_deploy.js"), "utf8");
     chk("★ 打包清单已登记（否则线上少文件、功能静默不生效）", /"src\/server\/snapshot_paid\.js"/.test(pd));

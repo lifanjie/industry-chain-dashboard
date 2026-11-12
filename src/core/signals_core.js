@@ -174,14 +174,13 @@
     const px = num(todayPrice);
     if (!(px > 0)) return { append: false, inclToday: true, sameDay: false, newQuote: false, why: "无有效报价（停牌/缺快照）→ 以日线为准" };
     const lastClose = (b && Array.isArray(b.c) && b.c.length) ? b.c[b.c.length - 1] : null;
-    let lastVol = null;
-    if (b && Array.isArray(b.v)) for (let i = b.v.length - 1; i >= 0; i--) if (b.v[i] > 0) { lastVol = b.v[i]; break; }
-    const tv = num(todayVol);
+    /* ★ 2026-11-12：**只比价**（与 `snapHasNewQuote` 同一口径）。原来还比成交量，
+     *   而成交量在少数标的上有**单位异常**（实测 688348：日线 v=1,783,345 vs 快照 f5=17,833，正好 100×）
+     *   ⇒ 同一份行情下 `meta.today` 取次日会被判成"出现新报价"、重复补一根收盘价，lsPool 因此多/少一只。
+     *   成交量单位是数据态问题，不该让"今天是哪天"的判定跟着漂。 */
     const pxNew = !(lastClose > 0) || Math.abs(px - lastClose) > 1e-9;
-    const volNew = (tv > 0 && lastVol > 0 && Math.abs(tv - lastVol) > 1e-9);
-    const newQuote = pxNew || volNew;
-    return { append: newQuote, inclToday: !newQuote, sameDay: false, newQuote: newQuote,
-      why: newQuote ? "出现新报价 → 用实时价补一根" : "报价与末根相同（休市/隔夜刷新）→ 不补，避免同一根算两遍" };
+    return { append: pxNew, inclToday: !pxNew, sameDay: false, newQuote: pxNew,
+      why: pxNew ? "出现新报价 → 用实时价补一根" : "报价与末根相同（休市/隔夜刷新）→ 不补，避免同一根算两遍" };
   }
 
   /* 整份快照里**是否有任一只**的报价与日线末根不同（= 真的出现了新的一天）。

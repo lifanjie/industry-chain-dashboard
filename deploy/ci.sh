@@ -139,6 +139,7 @@ if [ "$FAST" = "0" ]; then
   run "两融复核套件"    node test/test_sectors_verify.js
   run "新浪资金流契约"  node test/test_sina_flow.js
   run "FTShare封单契约" node test/test_seal_minute.js
+  run "FTShare补数据源契约" node test/test_ftshare_flow.js
   run "持仓台账套件"    node test/test_positions_store.js
   run "持仓接口进程级"  node test/test_positions_http.js
   run "上游限流止损"    node test/test_snapshot_backoff.js

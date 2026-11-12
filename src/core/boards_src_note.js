@@ -18,6 +18,7 @@
 
 /* 每个降级源的文案。键是 `SECTORS_META.boardsSrc` 里可能出现的**片段**。 */
 const NOTES = [
+  { key: "ftshare", text: (src, meta) => "板块资金流本轮来自 **FTShare（东财同口径代理" + (meta && meta.boardsDate ? "，数据日 " + meta.boardsDate : "") + "）**（" + src + "）：资金流与东财同源；但该源**没有涨跌幅 / 涨跌家数 / 领涨股**（那三项只有东财 push2 给）⇒ 本轮的 chg/upN/dnN/leader 为空" },
   {
     key: "tencent",
     text: (src) => "板块资金流本轮来自**腾讯降级源**（" + src + "）：覆盖与口径与东财不同（行业 31 vs 约 300），别与平时直接比"
@@ -33,10 +34,10 @@ const NOTES = [
  * @param {string|undefined|null} boardsSrc
  * @returns {string[]} 空数组 = 无需告警（东财正常源 / 字段缺失）
  */
-function notesFor(boardsSrc) {
+function notesFor(boardsSrc, meta) {
   const s = boardsSrc == null ? "" : String(boardsSrc);
   if (!s) return [];
-  return NOTES.filter(n => s.indexOf(n.key) >= 0).map(n => n.text(s));
+  return NOTES.filter(n => s.indexOf(n.key) >= 0).map(n => n.text(s, meta));
 }
 
 /** 这一轮的板块数字是否**完全**来自正常源（唯一"不需要点名"的态）。 */

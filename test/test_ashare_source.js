@@ -521,8 +521,8 @@ function fakeClient(script) {
     const fsSectors = fs.readFileSync(path.join(DIR, "src", "fetch", "fetch_sectors.js"), "utf8");
     chk("fetch_sectors require 了 boards_ashare 与 ashare_source",
       /require\(["']\.\/boards_ashare\.js["']\)/.test(fsSectors) && /require\(["']\.\/ashare_source\.js["']\)/.test(fsSectors));
-    chk("fetch_sectors 把 ashareapi 传成 mergeBoards 的第三个源（三源顺序就位）",
-      /mergeBoards\(b,\s*await fetchBoardsTencent\(\),\s*await fetchBoardsAshare\(\)\)/.test(fsSectors));
+    chk("fetch_sectors 把 FTShare / ashareapi 传成 mergeBoards 的第三、四源（四源顺序就位）",
+      /mergeBoards\(b,\s*await fetchBoardsTencent\(\),\s*await fetchBoardsAshare\(\),\s*ftB\)/.test(fsSectors) && /fetchBoardsFtshare/.test(fsSectors));
 
     /* 14g. 三源合并：东财 → 腾讯 → ashareapi；**概念永远不用第三源**
      *      （这就是 fetch_sectors 生产路径调的那一处 —— `mergeBoards(b, 腾讯, ashareapi)`） */
@@ -535,6 +535,8 @@ function fakeClient(script) {
     const m2 = BB.mergeBoards({}, { industry: [{ name: "腾讯行业" }], concept: [{ name: "腾讯概念" }] }, { industry: [{ name: "第三源" }] });
     chk("腾讯有行业时**不**越级到第三源（顺序是口径决定，不按条数挑）", m2.industry[0].name === "腾讯行业" && m2.srcs.industry === "tencent");
     chk("旧的二源签名仍然可用（不破坏既有调用）", BB.mergeBoards({ industry: [{ name: "a" }] }, {}).src === "eastmoney");
+    const mf = BB.mergeBoards({}, { industry: [{ name: "腾讯行业" }] }, {}, { industry: [{ name: "FT行业" }], concept: [{ name: "FT概念" }] }), me = BB.mergeBoards({ industry: [{ name: "东财" }] }, {}, {}, { industry: [{ name: "FT" }] });
+    chk("★ FTShare（东财同口径）排在腾讯**之前**、东财仍第一（只补空）", mf.srcs.industry === "ftshare" && mf.srcs.concept === "ftshare" && mf.src === "ftshare" && me.srcs.industry === "eastmoney" && me.src === "eastmoney");
   }
 
   /* ======================================================================
@@ -554,7 +556,10 @@ function fakeClient(script) {
       BSN.notesFor("ashareapi").length === 1 && /没有概念/.test(BSN.notesFor("ashareapi")[0]));
     chk("两半不同源（a+b）⇒ 两条都报", BSN.notesFor("tencent+ashareapi").length === 2);
     chk("文案里带上原始的 boardsSrc（读的人能核）", BSN.notesFor("eastmoney+ashareapi")[0].indexOf("eastmoney+ashareapi") > 0);
-    chk("NOTES 表只有两个降级源（东财不是降级源，不该有条目）", BSN.NOTES.length === 2 && !BSN.NOTES.some(n => n.key === "eastmoney"));
+    chk("NOTES 表只有三个降级源（东财不是降级源，不该有条目）", BSN.NOTES.length === 3 && !BSN.NOTES.some(n => n.key === "eastmoney"));
+    const ftNote = BSN.notesFor("ftshare", { boardsDate: "20261111" }) || [];
+    chk("FTShare 降级源 ⇒ 点名「同口径代理」与缺的三列（含数据日）",
+      ftNote.length === 1 && /东财同口径/.test(ftNote[0]) && /涨跌家数/.test(ftNote[0]) && /20261111/.test(ftNote[0]));
 
     const now = new Date().toISOString();
     const hOf = (src) => ({ snapshot: { ts: now, ageSec: 60, count: 900, pool: 900, source: "eastmoney", blocked: false },

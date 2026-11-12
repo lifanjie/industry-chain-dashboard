@@ -124,7 +124,8 @@ function selftest() {
   }
   {
     const r = lb({ c: [10], v: [5] }, { last: "2026-10-08", today: "2026-10-09" }, 10, 9, false);
-    chk("量变也算「新报价」（价同量不同 ⇒ 补）", r.append === true && r.newQuote === true);
+    chk("量变**不再**算「新报价」（价同量不同 ⇒ 不补：成交量有 100× 单位异常，见 2026-11-12 修）",
+      r.append === false && r.newQuote === false && r.inclToday === true);
   }
 
   console.log("§1f lsState：低位观察 / 低位转折（左侧预注册阈值）");

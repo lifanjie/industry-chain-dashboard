@@ -24,6 +24,7 @@ const backoff = require("../shared/upstream_backoff.js");   /* 上游限流「�
 const sched = require("./snapshot_schedule.js");   /* ★ N287：「该不该自动快照一次」的唯一实现（含**收盘后补一次**） */
 const TD = require("../shared/trading_days.js");   /* ★ 「今天是不是交易日/现在是否该抓行情」的唯一判定（含法定节假日） */
 const SP = require("./snapshot_paid.js");   /* ★ P3b：付费当快照主源（`cfg.fetchSnapRows` 注入才生效，见该文件抬头） */
+const SFT = require("./snapshot_ftflow.js");   /* ★ FTShare 东财同口径资金流：只补 mainFlow 为空的行 */
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36";
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const read = p => fs.readFileSync(path.join(DIR, p), "utf8");
@@ -359,13 +360,8 @@ async function fetchWithTencentFallback(codes, out, cfg) {
  * 把分布算出来，前端/AI 层才能给这一列加注（而不是靠人抽样才发现）。
  * 独立成函数是为了可测：见 test_ai.js §8b。 */
 function flowSourceCounts(stocks) {
-  const c = { eastmoney: 0, sina: 0, none: 0 };
-  Object.keys(stocks || {}).forEach(k => {
-    const s = stocks[k] && stocks[k].mainFlowSrc;
-    if (s === "eastmoney") c.eastmoney++;
-    else if (s === "sina") c.sina++;
-    else c.none++;
-  });
+  const c = { eastmoney: 0, sina: 0, ftshare: 0, none: 0 };
+  Object.keys(stocks || {}).forEach(k => { const s = stocks[k] && stocks[k].mainFlowSrc; if (s && c[s] != null) c[s]++; else c.none++; });
   return c;
 }
 
@@ -383,8 +379,6 @@ async function fetchAll(opts) {
    *   **东财**、腾讯是好的。实测 `冷却中 ⇒ 本轮跳过` 紧接 `快照失败(0只)`（冷却 15→30min 指数增长）⇒ 彻底停摆。
    *   改成东财发 0 个请求、其余照走：降级链照常抓腾讯，纪律一字未动。 */
   const emCold = !cfg.ignoreCooldown && emBackoff.cooling();
-  /* ★ P3b：付费当快照主源（配了 Key 才走，判据见 snapshot_paid.js 抬头的三条实测理由）。 */
-  if (await SP.tryPrimary(out, codes, cfg)) codes = codes.filter(x => !out.stocks[x.code]);
   /* ★ 交易归属日投票（2026-09-25 补）：`ts` 只是**写入时刻**，盘后/凌晨写入时它的北京日会跨到次日，
    *   于是 test_dashboard §9 会出现"快照日 09-25 > 日线末根 09-24"这种假跳过。
    *   这里用行情**自带的更新时间戳**投票定出快照真正归属的交易日：
@@ -419,6 +413,11 @@ async function fetchAll(opts) {
     console.log("  [快照] 腾讯降级补回 " + recovered + " 只" + (still.length ? "，仍失败 " + still.length + " 只" : ""));
     failed = still;
   }
+  /* ★ 2026-11-12：付费改成**最后兜底** —— `/v1/quote` 无 PE/市值/流通市值，当主源会整列变空（见 snapshot_paid.js） */
+  if (failed.length && SP.hasKey()) {
+    const paidN = await SP.tryFallback(out, failed.map(c => (typeof c === "string" ? { code: c } : c)), cfg);
+    if (paidN) failed = failed.filter(c => !out.stocks[typeof c === "string" ? c : c.code]);
+  }
   out.count = Object.keys(out.stocks).length;
   /* 定出交易归属日：得票最多的那个日期；一张票都没有就退回 tradingDayOf()（并标出来源） */
   const votes = Object.keys(out._dateVotes);
@@ -435,6 +434,9 @@ async function fetchAll(opts) {
     out.dateSrc = "tradingDayOf";
   }
   delete out._dateVotes;
+  /* ★ FTShare：东财同口径的全市场资金流，只补 mainFlow 为空的行（见 snapshot_ftflow.js 抬头） */
+  const _ft = await SFT.fill(out, out.date, cfg);
+  if (_ft.filled || _ft.error) { if (_ft.filled) out.ftFlow = { filled: _ft.filled, rows: _ft.rows, pages: _ft.pages, complete: _ft.complete }; console.log("[快照] FTShare 资金流补 " + _ft.filled + "/" + _ft.missing + " 只" + (_ft.error ? "（" + _ft.error + "）" : "")); }
   /* 资金流口径分布：让"这一列混了两种口径"变成可读的数，而不是靠人抽样发现。
    * 前端（/api/health → snapshot.flowSources）与 AI 层都据此加注。 */
   out.flowSources = flowSourceCounts(out.stocks);

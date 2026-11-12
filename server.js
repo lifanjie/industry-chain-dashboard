@@ -908,7 +908,8 @@ function handleRequest(req, res) {
         const t = fs.readFileSync(path.join(DATA, "sectors_data.js"), "utf8").slice(-1600);
         if (out.sectors) {
           out.sectors.boardsStale = /"boardsStale":true/.test(t); out.sectors.boardsFrom = (t.match(/"boardsFrom":"([^"]*)"/) || [])[1] || null;
-          out.sectors.boardsSrc = (t.match(/"boardsSrc":"([^"]*)"/) || [])[1] || null;   /* ★ 数据来源：eastmoney / tencent（腾讯为降级源） */
+          out.sectors.boardsSrc = (t.match(/"boardsSrc":"([^"]*)"/) || [])[1] || null;   /* ★ 数据来源：eastmoney / ftshare（东财同口径代理）/ tencent（降级源） */
+          out.sectors.boardsDate = (t.match(/"boardsDate":"([^"]*)"/) || [])[1] || null;   /* ★ FTShare 降级时的数据日（前端横幅要用） */
           out.sectors.marginVerify = /"marginVerify":true/.test(t) ? true : (/"marginVerify":false/.test(t) ? false : null);
         }
       } catch (e) { }

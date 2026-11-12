@@ -28,6 +28,7 @@ const vm = require("vm"); const path = require("path");
 
 const DIR = DATA;   /* 工程化 P4：DIR 的语义是「数据/台账目录」；代码一律走 require 相对路径 */
 const sinaFlow = require("../shared/sina_flow.js");   /* 新浪资金流 URL 的唯一实现（参数组合见该模块） */
+const FTFlow = require("../fetch/ftshare_flow.js");   /* ★ FTShare 东财同口径全市场资金流（整市场一次补齐空行） */
 const HIST = path.join(DATA, "history");
 const args = process.argv.slice(2);
 const _val = (n) => { const eq = args.filter(a => a.indexOf(n + "=") === 0)[0]; if (eq) return eq.slice(n.length + 1); const i = args.indexOf(n); return i >= 0 ? args[i + 1] : null; };   /* ★ N245：`--days=7` 与 `--days 7` **两种都认** —— 环路传的是等号形式，而旧解析只认空格 ⇒ `--days/--conc/--pace` **全被静默丢掉**（实测 `--flow-gap --dry`：等号形式报「存档 21 个 | 并发 4」，空格形式报「存档 7 个 | 并发 2」）⇒ R6 的"温和档"根本没生效 */
@@ -408,12 +409,16 @@ async function runFlowGap(pool) {
         }
       });
     }
+    /* ★ FTShare（东财同口径）整市场一次补齐空行；剩下的才逐只打东财/新浪。DRY / 无缺口 ⇒ 不发请求。 */
+    const ft = (DRY || !Object.keys(stocks).some(c => readFlow(c) == null)) ? { filled: 0 } : await FTFlow.fillStocks(stocks, date, { legacy: true });
+    if (ft.filled) console.log("\n[flow-gap] " + f + "：FTShare 补 " + ft.filled + " 只（" + (ft.rows || 0) + " 行整市场，口径=东财）");
     /* DRY 下不置空，但缺口计数要一致，故显式把假零也算作缺口 */
     const gap = Object.keys(stocks).filter(c => {
       const v = readFlow(c);
       return v == null || (fakeZero && v === 0);
     });
     if (!gap.length) {
+      totalPatched += ft.filled || 0;   /* FTShare 已补的也要计数（否则汇总行说"补齐 0"而文件里已补上） */
       const miss = countFlowMissing(stocks);
       console.log("\n[flow-gap] " + f + "：无缺口" + (miss ? "（但资金流仍缺 " + miss + " 只）" : ""));
       /* 必须写回覆盖信息：partial 口径本身刚被修正（noData 不再计入），
@@ -427,7 +432,7 @@ async function runFlowGap(pool) {
         (DRY ? "，DRY 不置空" : "，已置空待补") + "）" : "（mainFlow 为空）"));
     if (DRY) { totalPatched += gap.length; continue; }
 
-    let idx = 0, patched = 0;
+    let idx = 0, patched = ft.filled || 0;
     const failed = [];
     async function worker() {
       while (idx < gap.length) {
@@ -484,7 +489,7 @@ async function runFlowGap(pool) {
       at: new Date().toISOString().slice(0, 19),
       flowPatched: (snap._backfill && snap._backfill.flowPatched || 0) + patched,
       flowStillMissing: stillNoFlow,
-      src: "tencent+eastmoney",
+      src: "tencent+eastmoney" + (ft.filled ? "+ftshare" : ""),
       note: "回填行 bf=1，无 turnover/pe/mcap；涨幅、量、额可用" +
         (stillNoFlow === 0 ? "；资金流已补齐" : "；仍有 " + stillNoFlow + " 只无资金流"),
     });

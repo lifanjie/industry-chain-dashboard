@@ -152,7 +152,7 @@
       if (sec.boardsStale === true) push("warn", "板块资金流本次未取到（东财接口限流/改版），排行沿用 " + (sec.boardsFrom ? String(sec.boardsFrom).slice(0, 10) : "上一份") + " 的数据");
       /* ★ 第二/第三源（腾讯 / ashareapi）落地的轮次必须点名（文案与判据在 `boards_src_note.js`）。 */
       var BSN = (typeof module !== "undefined" && module.exports) ? require("./boards_src_note.js") : window.dshBoardsSrcNote;
-      if (BSN) BSN.notesFor(sec.boardsSrc).forEach(t => push("warn", t));
+      if (BSN) BSN.notesFor(sec.boardsSrc, sec).forEach(t => push("warn", t));
       /* ★ 两融官方复核：一致=安静记 ok；不一致必须响亮（东财口径可能已变更）；null=无法判定，不打扰 */
       if (sec.marginVerify === false) push("error", "两融余额与上交所官方明细不一致（东财口径可能已变更，请看 sectors_data.js 的 margin.verify）");
       else if (sec.marginVerify === true) push("ok", "两融余额已用上交所官方明细逐只复核一致");

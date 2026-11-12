@@ -176,7 +176,7 @@ function flowState(dir) {
       out.nulls = rows.filter(c => !j.stocks[c] || j.stocks[c].mainFlow == null).length;
       out.carried = j.carriedFlow != null ? j.carriedFlow : 0;
       const s = j.flowSources || {};
-      out.src = "eastmoney " + (s.eastmoney || 0) + " / sina " + (s.sina || 0) + " / none " + (s.none || 0);
+      out.src = "eastmoney " + (s.eastmoney || 0) + " / sina " + (s.sina || 0) + " / ftshare " + (s.ftshare || 0) + " / none " + (s.none || 0);
       break;
     }
   } catch (e) { out.error = e.message; }

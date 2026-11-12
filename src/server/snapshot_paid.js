@@ -127,7 +127,8 @@ async function fetchSnapRows(codes, d) {
   const need = Object.keys(metas);
   if (!need.length) return { rows: {}, ok: true, calls: 0, lost: [], reason: null };
 
-  const r = await AQ.fetchRows({ codes: need, fetchQuote: opts.fetchQuote, pe: opts.pe, mcap: opts.mcap, log: log });
+  const fq = opts.fetchQuote || (csv => ASH.api.quote(csv));   /* ★ 生产缺省：官方 SDK（此前无人注入 ⇒ 配了 Key 也静默 0 只） */
+  const r = await AQ.fetchRows({ codes: need, fetchQuote: fq, pe: opts.pe, mcap: opts.mcap, log: log });
   /* PE 缓存只读一次（`opts.peMap` 供测试注入；生产走数据根里的 pe_ttm.json） */
   const peMap = opts.peMap || loadPeMap(opts.dataDir);
   const rows = {};
@@ -146,34 +147,29 @@ async function fetchSnapRows(codes, d) {
  * @param {{rows:object, calls:number}} r `fetchSnapRows` 的返回
  * @returns {number} 应用的行数
  */
-function applyRows(out, r) {
+function applyRows(out, r, opts) {
   const keys = Object.keys((r && r.rows) || {});
   keys.forEach(c => { out.stocks[c] = r.rows[c]; });
-  if (keys.length) { out.source = "ashareapi"; out.paidRows = keys.length; out.upstreamCalls = r.calls || 0; }
+  if (keys.length) { out.source = (opts && opts.append && out.source && out.source !== "ashareapi") ? out.source + "+ashareapi" : "ashareapi"; out.paidRows = keys.length; out.upstreamCalls = r.calls || 0; }
   return keys.length;
 }
 
 /**
- * 快照主源入口：**配了 Key 就由付费先取**，否则原样返回（调用方继续走东财/腾讯）。
- * 把"要不要启用 + 怎么换算 + 怎么盖章"三件事都收在这里，调用方只有一行（本仓热点文件卡行数棘轮）。
- *
- * ★ P4（2026-10-08，第 5 轮把开关改了）：**判据从「环境变量」改成「有没有 Key」**，实测理由两条 ——
- *   ① 原开关（`ASHARE_QUOTE_PRIMARY=1`）意味着**另一个没设这个变量的部署里，快照照样被东财掐**；
- *      而"东财限流时整库退回腾讯"正是这条路最难看的故障 ⇒ 主力源不该靠人记得再设一个变量。
- *   ② **不能改用 `available().ok`（SDK 在不在）当判据**：实测 SDK 在**没有 Key**时走免费档、
- *      照样回 3 行真数据（**4238ms**）⇒ 拿它当门，本仓**所有离线套件**都会变成联网 + 慢 4 秒。
- *   ③ Key 是**真·显式配置**（`ASHAREAPI_KEY`/`ASHARE_API_KEY`，只从环境读）⇒ 拿它当判据既自动
- *      又不误伤：**没 Key 的进程 0ms 返回 0**，老路径逐字不变。
+ * 快照**兜底**入口：只在东财与腾讯都没有行时由调用方调用（配了 Key 才走，否则 0ms 返回 0）。
+ * ⚠ 2026-11-12 反转（原 `tryPrimary`）：付费 `/v1/quote` 没有 PE/市值/流通市值，而
+ *   `pe_ttm.json` 与 `fin_data.mcap` 现在都空、`fcap` 还进选股 ⇒ 当主源会把三列整列变空。
+ *   `snapshot_core` 因此把它挪到腾讯降级**之后**，只补"两边都没抓到"的代码。
  * @param {object} out 快照对象
- * @param {Array} codes 元数据（`{code,name,preset,seg}`）
+ * @param {Array} codes 失败代码（字符串或 `{code,name,preset,seg}`）
  * @param {object} cfg `fetchAll` 的注入面（`fetchQuote`/`mcap`/`log`/`fetchSnapRows`）
  * @returns {Promise<number>} 盖上的行数（0 = 没走付费，调用方按老路径继续）
  */
-async function tryPrimary(out, codes, cfg) {
+async function tryFallback(out, codes, cfg) {
   const c = cfg || {};
+  const list = (codes || []).map(x => (typeof x === "string" ? { code: x } : x)).filter(x => x && x.code);
   const fn = c.fetchSnapRows || ((hasKey() || enabled()) ? ((cs, cc) => fetchSnapRows(cs, { fetchQuote: cc.fetchQuote, peMap: cc.peMap, dataDir: cc.dataDir, mcap: cc.mcap, log: cc.log })) : null);
-  if (typeof fn !== "function") return 0;
-  return applyRows(out, await fn(codes, c));
+  if (typeof fn !== "function" || !list.length) return 0;
+  return applyRows(out, await fn(list, c), { append: true });
 }
 
-module.exports = { enabled, hasKey, toSnapRow, fetchSnapRows, applyRows, tryPrimary, loadPeMap, PE_SEMANTICS, PE_FILE, symOf: MO.symbolOf };
+module.exports = { enabled, hasKey, toSnapRow, fetchSnapRows, applyRows, tryFallback, loadPeMap, PE_SEMANTICS, PE_FILE, symOf: MO.symbolOf };

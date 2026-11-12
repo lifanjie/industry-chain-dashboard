@@ -1,7 +1,8 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v216";   /* ★ 2026-11-12（v216）：信号体检 IA/UI 重构 —— 新增 backtest_panel.js（数据时点条/结论条/KPI/期限芯片/可测表/详情/未参与原因，桌面与手机共用），
+const CACHE = "dsh-shell-v217";   /* ★ 2026-11-12（v217）：板块资金流接 FTShare 同口径降级源（sectors_panel.js 横幅 + 三列为空披露）⇒ 升版本。
+                                     ★ 2026-11-12（v216）：信号体检 IA/UI 重构 —— 新增 backtest_panel.js（数据时点条/结论条/KPI/期限芯片/可测表/详情/未参与原因，桌面与手机共用），
                                      dashboard_app.js 只留指针；两页 script、dashboard.css/mobile.css、mobile.html 都变了 ⇒ 升版本。
                                      ★ 2026-11-12（v215）：多日对比 IA/UI 重构 —— 新增 compare_panel.js（loader/normalize/两日变化/区间累计/个股轨迹，桌面与手机共用），
                                      dashboard_app.js 只留指针；两页 script、dashboard.css/mobile.css、history_export.js（包改 var，重载才真生效）都变了 ⇒ 升版本。
