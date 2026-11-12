@@ -131,7 +131,7 @@ const BACKEND = [
    * 量信号（sentiment/impact/confidence）与后续收益的 rankIC / 方向 / 显著性。攒够 60 天后一条命令出结论；
    * 它**只测量**，不改任何分数/名单。随包是为让服务器上也能直接跑 `node news_measure.js`。 */
   "src/server/news_measure.js",
-  "src/fetch/fetch_sectors.js", "src/fetch/sectors_verify.js", "src/core/backtest_core.js", "src/server/history_export.js",
+  "src/fetch/fetch_sectors.js", "src/fetch/sectors_verify.js", "src/core/backtest_core.js", "src/core/backtest_load.js", "src/server/history_export.js",
   /* 市场温度计（**唯一实现**，纯函数）：2026-10-02 从 `fetch_sectors.js` 拆出（那边贴着长度棘轮），
    *   顺手修掉恒等于 100 的 `volPctile` ⇒ 改成真实的"池内成交额（量×收盘价近似）近 N 日分位"。
    *   少它 ⇒ `fetch_sectors.js` 直接 MODULE_NOT_FOUND（收盘链的 sectors 步骤起不来）。 */
@@ -388,7 +388,7 @@ const FRONTEND = [
   /* P2 前端拆分：页面 <style> 外链成的样式表（URL 扁平：/dashboard.css 等，磁盘在 public/css/） */
   "public/css/dashboard.css", "public/css/mobile.css", "public/css/auth.css", "public/css/lhb.css", "public/css/us.css", "public/css/nav.css", "public/css/workbench.css",
   /* C 阶段拆出的前端脚本（顺序与 HTML 里的 <script src> 一致） */
-  "public/js/ui_core.js", "public/js/sectors_panel.js", "public/js/chain_panel.js", "public/js/compare_panel.js", "public/js/news_feed_view.js", "public/js/news_filter_parts.js", "public/js/news_filter_view.js", "public/js/news_view.js", "public/js/news_app.js", "public/js/picks_app.js", "public/js/sectors_view.js", "public/js/picks_side_view.js", "public/js/picks_intra_view.js", "public/js/auth_app.js", "public/js/mobile_app.js", "public/js/mobile_boot.js", "public/js/dashboard_app.js", "public/js/push_view.js", "public/js/focus_trap.js", "public/js/dashboard_boot.js", "public/js/event_delegate.js", "public/js/pw_policy.js", "public/js/sort_registry.js", "public/js/market_data.js", "public/js/quote_source.js", "public/js/chart_view.js", "public/js/positions.js", "public/js/signals_data.js", "public/js/signals_panel.js", "public/js/signals_view.js", "public/js/render_table.js", "public/js/lhb_app.js", "public/js/lhb_detail.js", "public/js/lhb_spark.js", "public/js/lhb_cross.js",
+  "public/js/ui_core.js", "public/js/sectors_panel.js", "public/js/chain_panel.js", "public/js/compare_panel.js", "public/js/backtest_panel.js", "public/js/news_feed_view.js", "public/js/news_filter_parts.js", "public/js/news_filter_view.js", "public/js/news_view.js", "public/js/news_app.js", "public/js/picks_app.js", "public/js/sectors_view.js", "public/js/picks_side_view.js", "public/js/picks_intra_view.js", "public/js/auth_app.js", "public/js/mobile_app.js", "public/js/mobile_boot.js", "public/js/dashboard_app.js", "public/js/push_view.js", "public/js/focus_trap.js", "public/js/dashboard_boot.js", "public/js/event_delegate.js", "public/js/pw_policy.js", "public/js/sort_registry.js", "public/js/market_data.js", "public/js/quote_source.js", "public/js/chart_view.js", "public/js/positions.js", "public/js/signals_data.js", "public/js/signals_panel.js", "public/js/signals_view.js", "public/js/render_table.js", "public/js/lhb_app.js", "public/js/lhb_detail.js", "public/js/lhb_spark.js", "public/js/lhb_cross.js",
   /* 期货看板渲染（自包含：自带挂载/弹窗/刷新） */
   "public/js/futures_view.js",
   /* 选股连榜面板渲染（同上；并给主表名称列提供连榜徽章） */
@@ -525,7 +525,6 @@ const DYNAMIC_REQUIRES = [
   { file: "src/shared/fresh_require.js", expr: "const mod = require(p)", target: null, why: "freshRequire 本体" },
   { file: "src/core/cross_core.js", expr: "require(path.resolve(process.env.CROSS_US_FETCH))", target: null, why: "离线测试注入" },
   { file: "src/core/cross_core.js", expr: "require(path.resolve(process.env.CROSS_FUT_FETCH))", target: null, why: "离线测试注入" },
-  { file: "src/core/backtest_core.js", expr: 'require(path.join(__dirname, "quality.js"))', target: "src/core/quality.js", why: "人工维护的评分代码" },
   /* ★ A股数据 API 官方 SDK 的**可选**装载：`require.resolve(name, {paths:[仓库根]})` 解析的是
    *   `node_modules/ashareapi`（**第三方包，不是本仓文件**）⇒ 这里**必然**没有固定 target。
    *   `try/catch` 兜住"没装"这一正常态（见 `ashare_source.js` 抬头：装了就用、没装就明确降级）。

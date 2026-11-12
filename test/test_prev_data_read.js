@@ -30,8 +30,8 @@ console.log("=== 「读上一份生成数据」：与旧 eval 逐键对拍 + 沙
 function oldEvalRead(outPath, constName) {
   try {
     const txt = fs.readFileSync(outPath, "utf8");
-    const re = new RegExp("const " + constName + "\\s*=\\s*\\{\\s*[\\s\\S]*?\\n\\};".replace("{", "(\\{"));
-    const m = txt.match(new RegExp("const " + constName + "\\s*=\\s*(\\{[\\s\\S]*?\\n\\};)"));
+    /* 与生产实现同一口径：生成器可能写 `const` 或 `var`（326d9f9 起浏览器包统一 var）。 */
+    const m = txt.match(new RegExp("(?:const|var) " + constName + "\\s*=\\s*(\\{[\\s\\S]*?\\n\\};)"));
     if (!m) return {};
     return eval("(" + m[1].replace(/;\s*$/, "") + ")") || {};
   } catch (e) { return {}; }
@@ -91,7 +91,8 @@ const LITERAL_JSON_SAFE = { "futures_bars.js": true, "daily_bars.js": true, "cyq
   if (!fs.existsSync(p)) { chk("④ " + f + " 与旧读法一致", true, "产物未生成 ⇒ 不比较（如实标注）"); return; }
   const oldRead = () => {
     try {
-      const m = fs.readFileSync(p, "utf8").match(new RegExp("const " + c + "\\s*=\\s*(\\{[\\s\\S]*?\\n\\};)"));
+      /* ★ 2026-11-12：生成器可能写 `const` 或 `var`（326d9f9 起四个浏览器包统一 var）——旧读法也必须认。 */
+      const m = fs.readFileSync(p, "utf8").match(new RegExp("(?:const|var) " + c + "\\s*=\\s*(\\{[\\s\\S]*?\\n\\};)"));
       return m ? (JSON.parse(m[1].replace(/;\s*$/, "")) || {}) : {};
     } catch (e) { return {}; }
   };

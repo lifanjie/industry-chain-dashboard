@@ -1,13 +1,14 @@
 {
   "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
-  "updatedAt": "2026-11-11T21:19:29",
-  "reason": "多日对比第二轮：test_compare_panel 62、test_dashboard_modules 76（isFreshToday 签名 + 五包 var）；sectors 预生成已恢复，既有套件未下降",
+  "updatedAt": "2026-11-12T05:48:23",
+  "reason": "信号体检重构：新增 test_backtest_panel（36 项）；test_ai_signals 口径加固（同一 ctx + bulk 外必须不可打分 + 1 分钱舍入容差）；test_prev_data_read/ freshness 同步（只增不减）",
   "counts": {
     "test/test_dashboard.js": 601,
     "test/test_coverage_ratio.js": 4,
     "test/test_chain_skip.js": 8,
     "test/test_api_routes.js": 4,
     "test/test_backtest.js": 39,
+    "test/test_backtest_panel.js": 36,
     "test/test_dashboard_modules.js": 76,
     "test/test_freshness_guard.js": 6,
     "test/test_push_ui.js": 5,

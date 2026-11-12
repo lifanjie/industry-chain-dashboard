@@ -26,9 +26,8 @@ const opt = (n, d) => { const a = args.find(x => x.indexOf("--" + n + "=") === 0
 const PORT = parseInt(opt("port", "8008"), 10);
 const PAGE = PAGES[opt("page", "desk")] || PAGES.desk;
 const JSONOUT = args.indexOf("--json") >= 0;
-/* `--eval='<js>'`：只读求值一格，打印结果 —— 给"到底是没数据还是没渲染"这类归因用
- *   （例：`--page=desk --eval='JSON.stringify({vis:visibleStocks().length,watch:watch.length,map:Object.keys(state.map||{}).length})'`）。
- *   只求值、不点击、不改状态；求值异常会原样打印成 `ERR:`。 */
+/* `--eval='<js>'`：只读求值一格，打印结果（例：`--page=desk --eval='JSON.stringify({vis:visibleStocks().length})'`）；
+ *   ★ 2026-11-12 起支持异步 IIFE（能等弹窗加载完再量）；同步写法逐字不变、不点击、不改状态、异常打印 `ERR:`。 */
 const EVAL = (() => { const a = args.find(x => x.indexOf("--eval=") === 0); return a ? a.slice(7) : null; })();
 /* ★ 2026-10-04：现有浏览器验证**全部在 1920×1080 桌面视口**下跑
  *   （`test_render_diff.js` 写死 `Emulation.setDeviceMetricsOverride 1920x1080`）⇒
@@ -131,7 +130,8 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
   }
   const dom = await require("./_page_probe_dom.js").readDom(ev, { PAGE: PAGE, hwMs: hwMs, waitMs: waitMs });
   const errs = require("./_page_errs.js").browserErrors(logs, PORT);
-  const evalOut = EVAL ? await ev("(()=>{try{return String(" + EVAL + ");}catch(e){return 'ERR:'+e.message;}})()") : null;
+  /* ★ 2026-11-12：`--eval` 支持 await（async IIFE + `await (表达式)`）—— 打开弹窗后等包加载再量几何；同步写法行为不变。 */
+  const evalOut = EVAL ? await ev("(async()=>{try{return String(await (" + EVAL + "));}catch(e){return 'ERR:'+e.message;}})()") : null;
 
   const bad = [];
   const landRe = PAGE === "auth.html" ? /\/(auth|login)/ : PAGE === "lhb.html" ? /\/lhb(\.html)?$/ : PAGE === "limitup.html" ? /\/limitup(\.html)?$/ : PAGE === "us.html" ? /\/us(\.html)?$/ : PAGE === "news.html" ? /\/news(\.html)?$/ : PAGE === "picks.html" ? /\/picks(\.html)?$/ : /\/(storage_dashboard|mobile)\.html$|\/$/;

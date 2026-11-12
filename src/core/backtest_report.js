@@ -48,6 +48,8 @@ function runReport(r, order, log) {
   const fmt = (v, d) => (v == null ? "—" : v.toFixed(d == null ? 2 : d));
   const dispW = TW.dispWidth, padW = TW.padWidth;
   out("\n===== 信号回测（窗口 " + r.meta.window + " 日 / 前瞻 " + r.meta.horizons.join("·") + " 日 / 标的 " + r.meta.stocks + " 只）=====");
+  const bars = r.meta.bars || {};
+  out("数据源：" + (bars.source === "long" ? "长历史" : (bars.source === "short" ? "短历史" : "注入")) + " " + (bars.n || "?") + " 根" + (bars.note ? "（" + bars.note + "）" : "") + "　→ 短历史回退时左侧两类只能触发、测不出前瞻");
   out("基线（全部股票-日）：" + r.meta.horizons.map(h => h + "日 " + fmt(r.meta.baseline[h].mean) + "%（胜率 " +
     fmt(r.meta.baseline[h].win, 1) + "%，n=" + r.meta.baseline[h].n + "）").join("　｜　"));
   out("");
@@ -78,7 +80,7 @@ function runReport(r, order, log) {
   lines.filter(l => l.note).forEach(l => { out(""); out("⚠ " + l.name.replace(/\*$/, "") + " —— " + l.note); });
   out("\n* 需要逐日资金流快照，历史存档不足，未参与回测");
   out("判定阈值：样本 ≥" + r.meta.minSample + " 且 平均收益>0 且 胜率≥55% → 有效；胜率按 >" + r.meta.winThreshold + "% 计（粗口径，未计交易成本）");
-  out("局限：① 质量仍用当前评级 ② 股票池含幸存者偏差 ③ 未计成本与滑点");
+  out("局限：① 质量仍用当前评级 ② 股票池含幸存者偏差 ③ 未计成本与滑点 ④ 资金流两类不参与（回放只读日线）");
 }
 
 module.exports = { runReport, cliArg, numCell, verdictOf };

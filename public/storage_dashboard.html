@@ -120,7 +120,7 @@
     <span class="tpgroup" aria-hidden="true">复盘</span>
     <button id="cmpBtn" data-act="@open" data-arg="[&quot;cmpMask&quot;,&quot;renderCompareModal&quot;]" title="多日对比：两日变化（资金反转/涨幅改善/进出榜）· 区间累计（3/5/10/20 个存档日）· 个股逐日轨迹。数据按需加载（history_recent.js，约 1.9MB），覆盖不足的日期自动跳过">📊 多日对比</button>
     <button id="evBtn" data-act="@open" data-arg="[&quot;evMask&quot;,&quot;renderEventsModal&quot;]" title="事件日历：解禁、财报披露、业绩预告、龙虎榜、机构调研、大宗交易、融资余额">📅 事件</button>
-    <button id="btBtn" data-act="@open" data-arg="[&quot;btMask&quot;,&quot;loadBacktest&quot;]" title="信号体检：把每条规则放回 60 日历史里回放，看样本量、胜率、相对基准的超额收益与结论">🧪 信号体检</button>
+    <button id="btBtn" data-act="@open" data-arg="[&quot;btMask&quot;,&quot;loadBacktest&quot;]" title="信号体检：把每条规则放回历史里逐日回放（窗口 60 个交易日，长历史 640 根日线），看样本量、胜率、相对同期基准的超额与结论；测不了的规则会写明原因">🧪 信号体检</button>
   </div>
 
   <!-- 选股连榜面板已拆成独立页 /picks（public/picks.html）。这里只留一个**隐藏挂载点**：
@@ -375,6 +375,7 @@
 <script src="picks_view.js"></script>
 <script src="render_table.js"></script>
 <script src="futures_view.js"></script>
+<script src="backtest_panel.js"></script>
 <script src="dashboard_app.js"></script>
 <script src="us_link.js"></script>
 <script src="site_nav.js"></script>

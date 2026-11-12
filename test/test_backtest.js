@@ -35,6 +35,7 @@ function section(t) { console.log("\n=== " + t + " ==="); }
 const esc = s => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 const BT = require(path.join(DIR, "src", "core", "backtest_core.js"));
+const BP = require(path.join(DIR, "public", "js", "backtest_panel.js"));   /* ★ 2026-11-12：体检面板（桌面/手机同源） */
 const BST = require(path.join(DIR, "src", "core", "backtest_stats.js"));   /* 统计原语叶子（唯一实现） */
 const BR = require(path.join(DIR, "src", "core", "backtest_report.js"));
 const TW = require(path.join(DIR, "src", "core", "text_width.js"));
@@ -161,12 +162,10 @@ section("3. 数据包与体检面板（真实渲染函数 + 真实数据包）")
     PACK ? ("窗口 " + PACK.meta.window + " 日 / " + Object.keys(PACK.signals).length + " 类信号") :
       "未生成（部署包**不带**它 ⇒ 服务器首次跑回测后才有；登记站点，不是失败）");
   const NF = "回测数据包未生成（部署包**不带** `backtest_data.js`）⇒ 判不了（登记站点）";
-  /* 面板真渲染：从**合并源**里抠出 `backtestHtml`（页面已外链化，只读 page 会找不到函数） */
-  const SRC = FS.DESKTOP_SRC();
-  const mm = SRC.match(/function backtestHtml\([^)]*\)\s*\{[\s\S]*?\n\}/m);
-  if (!mm) throw new Error("看板合并源里找不到 backtestHtml");
-  const btHtml = new Function("Signals", "esc", mm[0] + "; return backtestHtml; ")(SG, esc);
-  const ph = PACK ? btHtml(PACK) : "";
+  /* ★ 2026-11-12：面板整块搬到 `public/js/backtest_panel.js`（桌面/手机同源）⇒ 直接 require 调纯函数。
+   *   旧写法是从合并源里抠 `backtestHtml`，只能证明"某个全局函数还在"，测不到模块契约。 */
+  BP._inject({ Signals: SG, ui: { horizon: 5, open: "", mobile: false } });
+  const ph = PACK ? BP.html(PACK, { mobile: false, horizon: 5 }) : "";
   chk("面板含基线行（没有基准的胜率无意义）", !PACK || (/基准/.test(ph) && /全部股票-日/.test(ph)), PACK ? "" : NF);
   chk("面板含三条局限说明（质量前视 / 幸存者偏差 / 未计成本），且不再有股性口径/heatPit",
     !PACK || (/质量动量仍用当前评级/.test(ph) && /幸存者偏差/.test(ph) && /未计交易成本/.test(ph) && /没有回测/.test(ph) &&
@@ -177,9 +176,9 @@ section("3. 数据包与体检面板（真实渲染函数 + 真实数据包）")
   chk("无样本的类别显示'无样本'", !PACK || ph.indexOf("无样本") > 0, PACK ? "" : NF);
   /* 入口与懒加载：URL 必须**不带** `?_=` 时间戳（带则 ETag/304 永不命中，每开一次弹窗整份重传） */
   const dash = fs.readFileSync(FS.PUB("storage_dashboard.html"), "utf8");
-  const app = fs.readFileSync(FS.PUB("dashboard_app.js"), "utf8");
+  const mod = fs.readFileSync(path.join(DIR, "public", "js", "backtest_panel.js"), "utf8");
   chk("看板已接入体检入口与懒加载（且 URL 不带时间戳）",
-    /id="btBtn"/.test(dash) && /id="btMask"/.test(dash) && /s\.src = "backtest_data\.js"/.test(app) && !/backtest_data\.js\?_=/.test(app));
+    /id="btBtn"/.test(dash) && /id="btMask"/.test(dash) && /s\.src = "backtest_data\.js"/.test(mod) && !/backtest_data\.js\?_=/.test(mod));
   chk("服务端收盘后会刷新回测数据包", chainHas("backtest"));
   chk("回测数据包走 network-first（每日刷新）", /backtest_data\.js/.test(fs.readFileSync(FS.PUB("sw.js"), "utf8")));
 }

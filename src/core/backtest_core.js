@@ -31,23 +31,21 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
 const TZ = require("../shared/tz.js");
 const fs = require("fs");
 const path = require("path");
-const vm = require("vm");
 const Signals = require("./signals_core.js");
+/* ★ 2026-11-12：数据装载（长历史优先 + 短历史回退）与股票池/评级装载搬到 `backtest_load.js`
+ *   —— 长度棘轮（本文件基线 267 行，加"选源"必然超容差），且"读哪份日线"只该有一个实现。 */
+const BL = require("./backtest_load.js");
 /* 报表与 CLI 数值参数闸门（`runReport` / `cliArg`）—— 从本文件拆出，长度棘轮 + 口径不许分叉 */
 const BR = require("./backtest_report.js");
 /* ★ 2026-10-02：`statsOf`/`maeOf`/`verdict` 搬到**零依赖叶子** `backtest_stats.js` ——
  *   8 个 `picks_*.js` 子模块在模块顶层取用它们，留在这里会形成加载期环
  *   （`backtest_core --long` 实测打出 14 条 circular dependency 警告）。这里**只转出、不重写**。 */
 const Stats = require("./backtest_stats.js");
-/* ★ 数据文件走新鲜读取（指纹缓存）：收盘链里 doBars/doCharacter/doFetchFin 先写、
- *   doBacktest 再读，同一个进程里裸 require 会**静默拿到前一天的内容**。
- *   （外审发现的第三处同类隐患，见 fresh_require.js 与 roadmap §四十四。） */
-const FR = require("../shared/fresh_require.js");
 
 const DIR = DATA;   /* 工程化 P4：DIR 的语义是「数据/台账目录」；代码一律走 require 相对路径 */
 const CFG = {
   horizons: [5, 10, 20],     // 前瞻交易日
-  window: 60,                // 最多回放多少个交易日（受限 daily_bars 的 61 日）
+  window: 60,                // 最多回放多少个交易日（长历史 640 根 ⇒ 真要 60 日；短历史回退时按数据夹住）
   minSample: 20,             // 样本量低于此值 → 结论标记"样本不足"
   winThreshold: 0.5          // 胜率判定的"有效上涨"门槛（%）：扣掉手续费/滑点的粗口径
 };
@@ -70,13 +68,17 @@ function run(ctx) {
    * 调用方覆盖 `cfg.winThreshold` 时，报表里的阈值行与统计口径必须是同一个数。 */
   Stats.setWinThreshold(cfg.winThreshold);
   const log = c.log || function () { };
-  const bars = c.bars || FR.freshRequire(path.join(DATA, "daily_bars.js")).DAILY_BARS;
-  const meta = c.meta || FR.freshRequire(path.join(DATA, "daily_bars.js")).BARS_META;
-  const char = c.char || FR.freshRequire(path.join(DATA, "character_data.js"));
-  const stocks = c.stocks || loadStocks();
-  const grades = c.grades || loadGrades();
+  /* 日线来源：调用方注入（测试/诊断）优先；否则走 `backtest_load` 的**长历史优先 + 短历史回退**。
+   * ⚠ 回退会写进 `meta.bars.note`，面板必须显示"只用 61 根 ⇒ 窗口 40 日、左侧两类只能触发测不出前瞻"。 */
+  const src = c.bars
+    ? { bars: c.bars, meta: c.meta || null, source: c.barsSource || "injected", note: "" }
+    : BL.loadBars(DATA, c.barsMode || "auto");
+  const bars = src.bars, meta = src.meta;
+  const char = c.char || BL.freshData("character_data.js");
+  const stocks = c.stocks || BL.loadStocks(DATA);
+  const grades = c.grades || BL.loadGrades(DATA);
 
-  /* 交易日序列：以成交量最长的标的为准（v 只有 21 日，收盘有 61 日 → 用收盘日期数）
+  /* 交易日序列：以收盘序列长度为准（长历史 640 根 / 短历史 61 根）
    * 注意：daily_bars 只存数值不存日期，这里用"最新日 = meta.last，往前逐日回推"的索引口径 */
   const n = Number(meta && meta.n) || 61;
   const maxH = Math.max.apply(null, cfg.horizons);
@@ -84,7 +86,9 @@ function run(ctx) {
    *   ⚠ 2026-10-02 一度改成"用最短前瞻夹"，实测是退步（5 日那格凭空多 15 天）—— 别改回去。 */
   const usable = Math.max(1, Math.min(cfg.window, n - maxH - 1));
   const lastIdx = n - 1;
-  log("[backtest] 标的 " + stocks.length + " 只 | 收盘序列 " + n + " 日 | 可回放 " + usable + " 个交易日 | 前瞻 " + cfg.horizons.join("/") + " 日");
+  const srcTag = src.source === "long" ? "长历史" : (src.source === "short" ? "短历史" : "注入");
+  log("[backtest] 标的 " + stocks.length + " 只 | 收盘序列 " + n + " 日（" + srcTag + "） | 可回放 " + usable + " 个交易日 | 前瞻 " + cfg.horizons.join("/") + " 日");
+  if (src.note) log("  ⚠ " + src.note);
   if (usable < Number(cfg.window)) {
     log("  ⚠ 窗口按数据夹到 " + usable + " 日（要的是 " + cfg.window + " 日）：序列只有 " + n +
       " 根，最长前瞻 " + maxH + " 日必须在窗口里留出来 —— 不然最后那些日子算不出前瞻收益，基线会被算歪");
@@ -113,12 +117,15 @@ function run(ctx) {
   /* 逐日回放：i 从 lastIdx-usable 到 lastIdx（需要 i+h 存在才能算收益）
    * ★ 2026-10-02 修：**基线与信号必须分日对账** —— 原来基线判 `i+h < b.c.length`、信号判 `i+h >= b.c.length → return`，
    *   是两句不同的判据 ⇒ 短序列票（次新/停牌久）上会出现"基线没样本、信号有样本"，超额就不是同一天的差。
-   *   现在两支都只看同一个上界 `i ≤ b.c.length − 1 − h`。 */
+   *   现在两支都只看同一个上界 `i ≤ b.c.length − 1 − h`。
+   * ★ 2026-11-12 修：上界原来是 `b.c.length <= i + 1` ⇒ **最后一根回放日永远被跳过**（61 根、i=60 时 61≤61）。
+   *   对 h≥1 的样本数没有影响（末根留不出前瞻），但它让 `firings` 少一天，也让"左侧两类在短历史下
+   *   连触发都看不到"这件事更难归因。合成判据：61 根、末根由 10 跌到 5 ⇒ 修前 lsPool firings=0，修后=1。 */
   for (let i = lastIdx - usable + 1; i <= lastIdx; i++) {
     for (let s = 0; s < stocks.length; s++) {
       const code = stocks[s].code;
       const b = bars[code];
-      if (!b || !Array.isArray(b.c) || b.c.length <= i + 1) continue;
+      if (!b || !Array.isArray(b.c) || b.c.length <= i) continue;
       const pxOk = b.c[i] > 0;
       /* 基线：所有股票-日的同期收益（每一档各自一个上界） */
       cfg.horizons.forEach(h => {
@@ -152,7 +159,9 @@ function run(ctx) {
 
   const baseline = {};
   cfg.horizons.forEach(h => { baseline[h] = statsOf(baseAcc[h]); });
-  const out = { meta: { gen: TZ.isoLocal(), bars: { n: n, last: meta && meta.last }, window: usable, horizons: cfg.horizons, minSample: cfg.minSample, winThreshold: cfg.winThreshold, stocks: stocks.length, baseline: baseline }, signals: {} };
+  /* ★ 2026-11-12：`meta.bars.source` 必须进包 —— 面板要能说清"这是长历史 640 根还是回退的 61 根短历史"，
+   *   否则短历史回退时那 4 个「无样本」会被读成"规则不行"。 */
+  const out = { meta: { gen: TZ.isoLocal(), bars: { n: n, last: meta && meta.last, source: src.source, note: src.note || "" }, window: usable, horizons: cfg.horizons, minSample: cfg.minSample, winThreshold: cfg.winThreshold, stocks: stocks.length, baseline: baseline }, signals: {} };
   Signals.ORDER.forEach(k => {
     const t = Signals.TYPES[k];
     const row = { key: k, label: t.label, level: t.level, tip: t.tip, firings: firings[k], horizons: {}, backtestable: firings[k] > 0 || (k !== "flowIn" && k !== "flowOut") };
@@ -176,30 +185,6 @@ function run(ctx) {
   return out;
 }
 
-/* ---------- 数据装载 ---------- */
-function loadStocks() {
-  const sb = {}; vm.createContext(sb);
-  vm.runInContext(fs.readFileSync(path.join(DATA, "presets.js"), "utf8") + `
-    ; this.__list = [];
-    for (const k of Object.keys(PRESETS)) PRESETS[k].stocks.forEach(s => this.__list.push({ code: s.code, name: s.name, seg: s.seg }));
-  `, sb);
-  const seen = {}, out = [];
-  (sb.__list || []).forEach(x => { if (!seen[x.code]) { seen[x.code] = 1; out.push(x); } });
-  return out;
-}
-function loadGrades() {
-  const fin = FR.freshRequire(path.join(DATA, "fin_data.js"));
-  const h1 = FR.freshRequire(path.join(DATA, "h1_data.js"));
-  const Q = require(path.join(__dirname, "quality.js"));   /* quality.js 是人工维护的评分代码，不是收盘链产物 */
-  const g = {};
-  Object.keys(fin).forEach(c => {
-    const f = Object.assign({}, fin[c]);
-    if (h1[c]) { f.h1 = h1[c].h1; f.h1yoy = h1[c].h1yoy; }
-    g[c] = Q.grade(f).grade;
-  });
-  return g;
-}
-
 /* ---------- 看板数据包（backtest_data.js，按需加载，只存聚合结果 ~5KB） ---------- */
 function buildText(result) {
   const r = result || run({});
@@ -210,20 +195,23 @@ function buildText(result) {
     const hs = {};
     Object.keys(row.horizons).forEach(h => {
       const x = row.horizons[h];
-      hs[h] = { n: x.n, mean: round(x.mean), win: round(x.win, 1), excess: round(x.excess), mae: round(x.mae), verdict: x.verdict };
+      /* ★ 2026-11-12：补 `median`（引擎早就算了、这里原来丢了）—— 面板的"均值被极端值拉走"判断靠它。 */
+      hs[h] = { n: x.n, mean: round(x.mean), median: round(x.median), win: round(x.win, 1), excess: round(x.excess), mae: round(x.mae), verdict: x.verdict };
     });
     sig[k] = { label: row.label, level: row.level, firings: row.firings, note: row.note || "", horizons: hs };
   });
   const base = {};
   Object.keys(r.meta.baseline).forEach(h => {
     const b = r.meta.baseline[h];
-    base[h] = { n: b.n, mean: round(b.mean), win: round(b.win, 1) };
+    base[h] = { n: b.n, mean: round(b.mean), median: round(b.median), win: round(b.win, 1) };
   });
+  const bars = r.meta.bars || {};
   return "/* backtest_data.js — 信号回测汇总（由 backtest_core.js --export 于 " + r.meta.gen + " 生成）\n" +
     " * 回放窗口：" + r.meta.window + " 个交易日 | 前瞻：" + r.meta.horizons.join("/") + " 日 | 样本门槛：" + r.meta.minSample + "\n" +
+    " * 日线源：" + (bars.source || "?") + " " + (bars.n || "?") + " 根（长历史优先；缺失时回退短历史 61 根）\n" +
     " * 局限：① 质量用当前评级 ② 股票池含幸存者偏差 ③ 未计交易成本 ④ 资金流类信号未参与\n" +
-    " * 字段：n 样本数 / mean 平均收益% / win 胜率% / excess 相对基准超额% / mae 平均最大浮亏% / verdict 结论 */\n" +
-    "var BACKTEST = " + JSON.stringify({ meta: { gen: r.meta.gen, window: r.meta.window, horizons: r.meta.horizons, minSample: r.meta.minSample, stocks: r.meta.stocks, barsLast: r.meta.bars && r.meta.bars.last, baseline: base }, signals: sig }) + ";\n" +
+    " * 字段：n 样本数 / mean 平均收益% / median 中位% / win 胜率% / excess 相对基准超额% / mae 平均最大浮亏% / verdict 结论 */\n" +
+    "var BACKTEST = " + JSON.stringify({ meta: { gen: r.meta.gen, window: r.meta.window, horizons: r.meta.horizons, minSample: r.meta.minSample, winThreshold: r.meta.winThreshold, stocks: r.meta.stocks, barsLast: bars.last || null, bars: { source: bars.source || null, n: bars.n || null, last: bars.last || null, note: bars.note || "" }, baseline: base }, signals: sig }) + ";\n" +
     "if (typeof window !== \"undefined\") window.BACKTEST = BACKTEST;\n" +
     "if (typeof module !== \"undefined\" && module.exports) module.exports = { BACKTEST: BACKTEST };\n";
 }
@@ -240,22 +228,36 @@ function exportData(dir, opts) {
 /* ---------- CLI ---------- */
 if (require.main === module) {
   /* ★ N248：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**跑回测之前**。 */
-  const KNOWN = ["--export", "--horizons", "--json", "--min", "--promote", "--window", "--help", "-h"]; const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/core/backtest_core.js [--horizons a,b] [--window N] [--min N] [--promote] [--export F] [--json]"); if (_g.exit !== null) process.exit(_g.exit);
+  const CL = require("../shared/cli_flags.js");
+  const USAGE = "用法：node src/core/backtest_core.js [--horizons a,b] [--window N] [--min N] [--bars=auto|long|short] [--promote] [--export F] [--json]";
+  const KNOWN = ["--export", "--horizons", "--json", "--min", "--promote", "--window", "--bars", "--help", "-h"];
+  const _g = CL.apply(process.argv.slice(2), KNOWN, USAGE); if (_g.exit !== null) process.exit(_g.exit);
   const args = process.argv.slice(2);
   const HAS = n => args.indexOf(n) >= 0;
   /* ★ 2026-10-02：数值参数闸门搬到 `backtest_report.js` 的 `cliArg`（同一个模块里还有报表）——
    *   缺陷与判据写在那个函数的注释里：`--min abc` 原来静默变 NaN ⇒ 样本门槛整条失效。 */
-  const USAGE = "用法：node src/core/backtest_core.js [--horizons a,b] [--window N] [--min N] [--promote] [--export F] [--json]";
   const hs = (() => { const i = args.indexOf("--horizons"); return i >= 0 ? String(args[i + 1]).split(",").map(x => parseInt(x, 10)).filter(x => x > 0) : CFG.horizons; })();
+  /* ★ 2026-11-12：`--bars` 是**显式**选源（诊断/部署复现用）；默认 auto = 长历史优先。
+   *   给了标志却取不到值、或值不在枚举里，一律退 2 —— 与 `--min abc` 同一族（绝不静默回落默认值）。 */
+  const barsMode = (() => {
+    const i = args.findIndex(a => a === "--bars" || a.indexOf("--bars=") === 0);
+    if (i < 0) return "auto";
+    const v = String(CL.value(args, "--bars", "")).toLowerCase();
+    if (BL.MODES.indexOf(v) < 0) {
+      console.error(USAGE + "\n  ⚠ --bars 需要 long / short / auto，给的是「" + v + "」（绝不静默回落默认值）");
+      process.exit(2);
+    }
+    return v;
+  })();
   const cfg = { horizons: hs, window: BR.cliArg(args, "--window", CFG.window, USAGE), minSample: BR.cliArg(args, "--min", CFG.minSample, USAGE) };
   try {
     const t0 = Date.now();
-    const r = run({ cfg: cfg, log: msg => console.log(msg) });
+    const r = run({ cfg: cfg, barsMode: barsMode, log: msg => console.log(msg) });
     if (HAS("--json")) { console.log(JSON.stringify(r, null, 1)); process.exit(0); }
     /* 表与脚注在 `backtest_report.js`（**唯一实现**：长度棘轮 + 口径不许分叉，见那个文件的抬头） */
     BR.runReport(r, Signals.ORDER, msg => console.log(msg));
     if (HAS("--export")) {
-      const e = exportData(DIR, { cfg: cfg });
+      const e = exportData(DIR, { cfg: cfg, barsMode: barsMode });
       if (e.saved) console.log("\n→ " + e.path + "（约 " + Math.round(e.bytes / 1024) + " KB，看板「信号体检」按需加载）");
       else console.log("\n→ 导出失败：" + e.error);
     }
@@ -263,4 +265,4 @@ if (require.main === module) {
   } catch (e) { console.error("[backtest] 异常:", e.message); process.exit(1); }
 }
 
-module.exports = { run, statsOf, maeOf, verdict, buildText, exportData, CFG, loadStocks, loadGrades };
+module.exports = { run, statsOf, maeOf, verdict, buildText, exportData, CFG, loadStocks: BL.loadStocks, loadGrades: BL.loadGrades, loadBars: BL.loadBars };

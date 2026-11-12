@@ -289,7 +289,22 @@
       if (rule.length > 110) rule = rule.slice(0, 110) + "…";
       h += "<tr><td><b>" + esc(t.label || k) + "</b></td><td>" + esc(rule) + "</td><td>" + esc(evidenceOf(k)) + "</td></tr>";
     });
-    h += "</tbody></table><div class=\"aahint\">⚠ 只有「放量新高 / 质量动量」在体检窗口有样本，结论均为「未见优势」；其余 4 类显示「无样本」是因为体检只读 61 根日线/无逐日资金流，**不是今天没有**。" +
+    /* ★ 2026-11-12：原来这里写死「只有放量新高/质量动量有样本，其余 4 类无样本」——
+     *   体检改用长历史（640 根）后那句话必然失准。改成**从数据包现算**；包没加载就给中性句。 */
+    const BT = (typeof BACKTEST !== "undefined") ? BACKTEST : null;
+    let hint = "⚠ 体检结论只对有样本的那几类成立；「无样本」是**测不了**（回放只读日线、不含逐日主力净流入），不是今天没有。";
+    if (BT && BT.meta && BT.signals) {
+      const keys = ORDER().filter(k => BT.signals[k]);
+      const ok = keys.filter(k => Object.keys(BT.signals[k].horizons || {}).some(hk => (BT.signals[k].horizons[hk].n || 0) > 0));
+      const hs = (BT.meta.horizons || []).map(String);
+      const vds = [];
+      ok.forEach(k => { const c = BT.signals[k].horizons[hs[0]] || {}; if (c.verdict) vds.push(c.verdict); });
+      const uniq = vds.filter((v, i) => vds.indexOf(v) === i);
+      hint = "⚠ 体检窗口 " + (BT.meta.window || "?") + " 日：" + ok.length + "/" + keys.length + " 类有样本" +
+        (uniq.length ? "（" + hs[0] + " 日结论：" + uniq.join(" / ") + "）" : "") +
+        "；其余「无样本」是**测不了**（回放只读日线、缺逐日主力净流入），不是今天没有。";
+    }
+    h += "</tbody></table><div class=\"aahint\">" + hint +
       "候选池生成器不是买入指令；每条规则的完整实测（净超额/中位数/胜率/非重叠 t）见规则悬浮提示与 `docs/methodology.md`。</div></details>";
     return h;
   }
@@ -332,6 +347,16 @@
   }
   function setQ(v) { PS.q = String(v == null ? "" : v); PS.limit = PAGE; renderList(currentIdx()); }
   function setType(v) { PS.type = String(v || ""); PS.limit = PAGE; renderList(currentIdx()); }
+  /* 「信号体检」某一行 → 今日这一类清单：**组映射只留在这里**（别在面板里抄第二份 GROUPS）。
+   * 先切组再设类型 —— `setView` 会把不属于该组的 type 清掉，顺序反了就白设。 */
+  function openTypeOf(k) {
+    const key = String(k || "");
+    const g = GROUPS.filter(x => x.types.indexOf(key) >= 0)[0];
+    PS.view = g ? g.key : ALL;
+    PS.type = ORDER().indexOf(key) >= 0 ? key : "";
+    PS.limit = PAGE;
+    renderModal();
+  }
   function setSort(v) { PS.sort = String(v || "auto"); PS.limit = PAGE; renderList(currentIdx()); }
   function reload() {
     if (typeof buildSignalIndex === "function") buildSignalIndex();
@@ -376,6 +401,7 @@
       case "view": setView(String(val)); break;
       case "q": setQ(val); break;
       case "type": setType(val); break;
+      case "openType": openTypeOf(val); break;   /* ★ 2026-11-12：信号体检 → 今日这类清单 */
       case "sort": setSort(val); break;
       case "more": PS.limit += PAGE; renderList(currentIdx()); break;
       case "csv": exportCsv(); break;

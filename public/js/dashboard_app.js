@@ -617,91 +617,12 @@ function sectorsHtml(S, meta) {
 }
 
 /* ==================== 信号体检（历史回放） ====================
- * 数据：backtest_data.js（backtest_core.js 生成；server.js 收盘后自动刷新），按需懒加载（约 3KB）
- * 口径：逐日回放 daily_bars 61 日序列，用 signals_core 的同一套规则 → 记录之后 5/10/20 日收益，
- *       与"全部股票-日"基线对比。局限在面板里逐条写明，不展示"看起来很美"的数字。 */
-let btData = null, btErr = "", btLoading = false;
-function loadBacktest(force) {
-  const box = document.getElementById("btBody");
-  if (force) btData = null;
-  if (btData) return renderBacktestModal();
-  if (typeof BACKTEST !== "undefined" && BACKTEST && !force) { btData = BACKTEST; return renderBacktestModal(); }
-  if (box) box.innerHTML = '<div class="fempty">正在加载回测结果（backtest_data.js）…</div>';
-  if (btLoading) return;
-  btLoading = true; btErr = "";
-  const s = document.createElement("script");
-  s.src = "backtest_data.js";
-  s.onload = () => {
-    btLoading = false;
-    if (typeof BACKTEST === "undefined" || !BACKTEST) { btErr = "回测数据为空"; return renderBacktestModal(); }
-    btData = BACKTEST; renderBacktestModal();
-  };
-  s.onerror = () => {
-    btLoading = false;
-    btErr = "加载失败：请先在服务器执行 node backtest_core.js --export 生成 backtest_data.js";
-    renderBacktestModal();
-  };
-  document.head.appendChild(s);
-}
-function renderBacktestModal() {
-  const box = document.getElementById("btBody");
-  if (!box) return;
-  if (btErr) { box.innerHTML = '<div class="fempty">' + esc(btErr) + "</div>"; return; }
-  if (!btData) { box.innerHTML = '<div class="fempty">正在加载…</div>'; return; }
-  box.innerHTML = backtestHtml(btData);
-}
-/* 纯渲染（可离线测试）：返回完整 HTML 字符串 */
-function backtestHtml(B) {
-  if (!B || !B.meta || !B.signals) return '<div class="fempty">回测数据格式不正确</div>';
-  const m = B.meta;
-  const pct = v => (v == null ? "—" : (v > 0 ? "+" : "") + v.toFixed(2) + "%");
-  const vCls = v => (v == null ? "flat" : (v > 0 ? "up" : (v < 0 ? "down" : "flat")));
-  const horizonKeys = (m.horizons || []).map(String);
-  const base = m.baseline || {};
-  const minSample = m.minSample || 20;
+ * ★ 2026-11-12：整块（loader + 渲染）搬到 `public/js/backtest_panel.js`（桌面/手机共用同一份）。
+ *   旧实现 86 行的实测问题：6 类里 4 类恒"无样本"且不写原因、每格塞「均值/胜率/超额/样本」四个数、
+ *   结论只取最短前瞻一档、`median`/`mae`/逐档 verdict 包里有界面不显示、手机端没有入口。
+ *   这里不再留实现：`loadBacktest` / `renderBacktestModal` / `backtestHtml` 三个全局名由该模块挂出。
+ *   （首页工具栏与「今日信号」弹窗的 `@open` 都按名字解析，脚本顺序：backtest_panel.js 在本文件之前。） */
 
-  let h = '<div class="note" style="margin-top:0;">回放窗口 <b>' + m.window + "</b> 个交易日 · 标的 <b>" + m.stocks +
-    "</b> 只 · 前瞻 <b>" + horizonKeys.join("/") + " 日</b> · 样本门槛 <b>" + minSample + "</b> · 生成于 " + esc(String(m.gen || "").slice(0, 16).replace("T", " ")) + "</div>";
-  h += '<div class="aasec">基准（窗口内全部股票-日的同期收益）</div><table class="postbl"><thead><tr><th>前瞻</th>';
-  horizonKeys.forEach(k => { h += "<th>" + k + " 日</th>"; });
-  h += "</tr></thead><tbody><tr><td>平均收益 / 胜率 / 样本</td>";
-  horizonKeys.forEach(k => {
-    const b = base[k] || {};
-    h += '<td class="' + vCls(b.mean) + '">' + pct(b.mean) + " / " + (b.win == null ? "—" : b.win.toFixed(1) + "%") + " / n=" + (b.n || 0) + "</td>";
-  });
-  h += "</tr></tbody></table>";
-  h += '<div class="aasec">各信号（看"超额"列 = 相对基准）</div><table class="postbl"><thead><tr><th>信号</th><th>触发</th>';
-  horizonKeys.forEach(k => { h += "<th>" + k + " 日 均值/胜率/超额/样本</th>"; });
-  h += "<th>结论</th></tr></thead><tbody>";
-  Signals.ORDER.forEach(k => {
-    const row = B.signals[k];
-    if (!row) return;
-    const hs = row.horizons || {};
-    const first = hs[horizonKeys[0]] || {};
-    h += '<tr><td><b>' + esc(row.label) + "</b>" +
-      (row.note ? '<div class="aahint">' + esc(row.note) + "</div>" : "") + "</td>" +
-      "<td>" + (row.firings || 0) + "</td>";
-    horizonKeys.forEach(hk => {
-      const x = hs[hk] || {};
-      if (!x.n) { h += '<td class="aahint">无样本</td>'; return; }
-      const cell = pct(x.mean) + " / " + (x.win == null ? "—" : x.win.toFixed(0) + "%") + ' / <b class="' + vCls(x.excess) + '">' +
-        (x.excess == null ? "—" : (x.excess > 0 ? "+" : "") + x.excess.toFixed(2) + "%") + "</b> / " + x.n;
-      h += "<td>" + cell + "</td>";
-    });
-    const vd = first.verdict || "—";
-    const vdCls = (vd === "有效" ? "up" : (vd === "未见优势" ? "down" : "warnc"));
-    h += '<td class="' + vdCls + '">' + esc(vd) + "</td></tr>";
-  });
-  h += "</tbody></table>";
-  h += '<div class="hwarn">⚠ 读这些数字前必须知道的三条局限<br>' +
-    "① <b>质量动量仍用当前评级</b>（同一类前视，尚未做成 point-in-time）<br>" +
-    "② <b>幸存者偏差</b>：股票池是今天筛出来的（已含涨跌结果）<br>" +
-    "③ <b>未计交易成本</b>与滑点，也未处理涨跌停不可成交；<b>连续资金流两条没有回测</b>（无逐日快照存档）</div>";
-  h += '<div class="note">💡 怎么用：<b>结论=有效</b> 才值得放进日常规则；<b>未见优势</b> 的降级成观察项或调参后再验；' +
-    "样本 n 小于门槛的一律不能下结论（数字再漂亮也是噪声）。重跑：<code>node backtest_core.js --export</code>" +
-    "（加 <code>--long</code> 可用长历史把股性做成真 point-in-time；server.js 收盘后自动刷新）。</div>";
-  return h;
-}
 
 /* ==================== 消息面（E0 并列层） ====================
  * ★ 2026-11-09：桌面弹窗下线，整块渲染搬去**独立页** `/news`（`public/js/news_view.js` 是唯一实现）。

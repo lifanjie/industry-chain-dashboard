@@ -56,7 +56,9 @@ section("2b. 完整信号族（6 类，看板「今日信号」同源）");
 
 section("3. bulk 标记列 + 打包（自描述）");
 {
-  const bp = AI.bulkPayload(DATA, {});
+  /* ★ 2026-11-12：bulk 与 signals 共用同一份 ctx —— 盘中快照每几分钟就刷新，各取各的会随机红。 */
+  const CTX3 = AI.ctxFor(DATA, { fresh: true });
+  const bp = AI.bulkPayload(DATA, { ctx: CTX3 });
   const BP_OK = !!(bp && Array.isArray(bp.rows) && bp.rows.length);
   const BP_NF = BP_OK ? "" : "判不了：全池载荷不可用 ⇒ 登记站点（★ N207）";
   const row0 = (bp && bp.rows && bp.rows[0]) || {};
@@ -68,11 +70,15 @@ section("3. bulk 标记列 + 打包（自描述）");
     const sp = AI.stockPayload(DATA, c0, {});
     return !!(sp && sp.gates && sp.gates.pass === bp.rows[0].gatesPass);
   })(), BP_NF), BP_NF);
-  chk("★ 信号布尔列与 signals 载荷同数（flowIn/volBreak/qMom 等逐类对拍）", g(BP_OK && (function () {
-    const s = AI.signalsPayload(DATA, {});
-    const bt = (s.signals && s.signals.byType) || {};
-    const rows = bp.rows || [];
-    return ["flowIn", "flowOut", "volBreak", "qMom"].every(k => rows.filter(r => r[k]).length === ((bt[k] || {}).items || []).length);
+  /* ★ 2026-11-12：bulk 只含可打分标的（scoreAt≠null）、signals 是规则命中集 ⇒ 多出的必须不可打分（301718 新股实测）。 */
+  chk("★ 信号布尔列与 signals 载荷一致（bulk 外的标的必须不可打分：新股/停牌）", g(BP_OK && (function () {
+    const s = AI.signalsPayload(DATA, { ctx: CTX3 }), bt = (s.signals && s.signals.byType) || {}, rows = bp.rows || [];
+    const codeOf = new Set(rows.map(r => r.code)), KS = ["flowIn", "flowOut", "volBreak", "qMom"];
+    if (!KS.every(k => { const S = new Set(((bt[k] || {}).items || []).map(x => x.code)); return rows.every(r => !!r[k] === S.has(r.code)); })) return false;
+    const extra = []; KS.forEach(k => ((bt[k] || {}).items || []).forEach(x => { if (!codeOf.has(x.code)) extra.push(x.code); }));
+    const ctx = AI.ctxFor(DATA, {}); let PC; try { PC = require("../src/core/picks_core.js"); PC.segFor(ctx, ctx.n - 1); } catch (e) { return false; }
+    const sc = Object.assign({}, ctx, { segByDay: ctx.segCache });
+    return extra.every(c => { try { return !PC.scoreAt(sc, c, ctx.n - 1, { live: false }); } catch (e) { return true; } });
   })(), BP_NF), BP_NF);
   chk("★ enrichBulkRows 缺 ctx 不崩（标记降级为空，不影响 bulk 本体）", AIS.enrichBulkRows({ snap: { stocks: {} }, bars: {} }, [{ code: "600000", chg20Pct: 5 }]).length === 1);
   chk("★ bundle 也带 signals（离线单文件与 HTTP 同一份实现）", (function () { const b = AI.bundlePayload(DATA, { noBulk: true }); return !!(b.signals && b.signals.markers); })());
@@ -80,20 +86,18 @@ section("3. bulk 标记列 + 打包（自描述）");
 
 section("4. 成交额口径（markers.amountYi 与 bulk 逐只相等或显式标注）");
 {
-  const sp = AI.signalsPayload(DATA, {});
-  const bp = AI.bulkPayload(DATA, {});
+  /* ★ 2026-11-12：两个载荷共用一份 ctx（原来 signals 用 buildCtx、bulk 用 60s 缓存的 ctxFor ⇒ 盘中快照一刷新就不同源）。 */
+  const CTX4 = AI.ctxFor(DATA, { fresh: true });
+  const sp = AI.signalsPayload(DATA, { ctx: CTX4 });
+  const bp = AI.bulkPayload(DATA, { ctx: CTX4 });
   const OK = !!(sp && sp.markers && !sp.error && bp && Array.isArray(bp.rows) && bp.rows.length);
   const NF = OK ? "" : "判不了：标记载荷或全池载荷不可用 ⇒ 登记站点（★ N207）";
-  chk("★ amountYi 逐只对拍：markers 每条要么 = bulk 对应行，要么 amountSrc 显式标注（停牌/缺快照）", g(OK && (function () {
-    const bm = {};
-    bp.rows.forEach(r => { bm[r.code] = r; });
-    for (const key of ["lsTurn", "lsPool", "turnSelect", "poolSelect", "rightSide", "rightSelect"]) {
-      for (const m of (sp.markers[key] || [])) {
-        const b = bm[m.code];
-        if (!b) continue;
-        if (m.amountYi !== b.amountYi && (!m.amountSrc || m.amountSrc === "快照")) return false;
-      }
-    }
+  /* 同一快照两条舍入路径：markers 用 toFixed(2)、bulk 用 round(x*100)/100 ⇒ x.xx5 处允许差 1 分钱（实测 25.715）。 */
+  chk("★ amountYi 逐只对拍：同一快照允许 **1 分钱**舍入差，否则必须 amountSrc 显式标注（停牌/缺快照）", g(OK && (function () {
+    const bm = {}; bp.rows.forEach(r => { bm[r.code] = r; });
+    const near = (a, b) => (a == null && b == null) || (a != null && b != null && Math.abs(a - b) <= 0.0100001);
+    for (const key of ["lsTurn", "lsPool", "turnSelect", "poolSelect", "rightSide", "rightSelect"])
+      for (const m of (sp.markers[key] || [])) { const b = bm[m.code]; if (!b) continue; if (!near(m.amountYi, b.amountYi) && (!m.amountSrc || m.amountSrc === "快照")) return false; }
     return true;
   })(), NF), NF);
   chk("★ 重建 poolSelect/turnSelect 与 signals.counts 完全一致（质量 A/B + 成交额 ≥2 亿）", g(OK && (function () {

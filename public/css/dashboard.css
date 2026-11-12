@@ -595,3 +595,27 @@
     .fresh{font-size:calc(10px * var(--fs));}
     .ustime{display:none;}
   }
+  /* ===== 信号体检（2026-11-12 IA/UI 重构；桌面与手机共用 backtest_panel.js） ===== */
+  .bttime{font-size:calc(11.5px * var(--fs)); color:var(--sub); margin:2px 0 8px; line-height:1.6;}
+  .bttime b{color:var(--txt);}
+  .btwarn{border:1px solid var(--warn); background:#241f12; color:#e3b341; border-radius:8px; padding:6px 10px; margin:0 0 8px; font-size:calc(11.5px * var(--fs)); line-height:1.7;}
+  .btlead{background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:9px 12px; margin:0 0 10px;}
+  .btlead-main{font-size:calc(13.5px * var(--fs));}
+  .btlead-sub{font-size:calc(12px * var(--fs)); color:var(--sub); margin-top:4px; line-height:1.6;}
+  .btlead-note{font-size:calc(11px * var(--fs)); color:var(--warn); margin-top:5px;}
+  .btkpi .poscard{flex:1 1 150px;}
+  .btbar{display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:4px 0 8px;}
+  .btlab{font-size:calc(11.5px * var(--fs)); color:var(--sub);}
+  .btspacer{flex:1 1 auto;}
+  .btchip{width:auto; padding:3px 11px; font-size:calc(11.5px * var(--fs)); border:1px solid var(--line); border-radius:999px; background:var(--panel2); color:var(--sub); cursor:pointer;}
+  .btchip.active{border-color:var(--accent); color:var(--accent); background:#16283f;}
+  .btbtn{width:auto; padding:2px 9px; font-size:calc(11px * var(--fs)); border:1px solid var(--line); border-radius:6px; background:var(--panel2); color:var(--sub); cursor:pointer;}
+  .btbtn:hover{border-color:var(--accent); color:var(--accent);}
+  .postbl.bttbl td, .postbl.bttbl th{white-space:nowrap; font-variant-numeric:tabular-nums;}
+  .postbl.bttbl th.on, .postbl.bttbl td.on{background:#16283f66; color:var(--txt);}
+  .btdetail{border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin:10px 0; background:var(--panel2);}
+  .btdetail .postbl{margin:4px 0;}
+  .btdetail .btrule{margin:6px 0 0; line-height:1.7; color:var(--sub); font-size:calc(11px * var(--fs));}
+  .btsec{border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin:10px 0;}
+  .btsec>summary{cursor:pointer; font-size:calc(12px * var(--fs)); color:var(--sub);}
+  .btsec .postbl{margin-top:8px;}

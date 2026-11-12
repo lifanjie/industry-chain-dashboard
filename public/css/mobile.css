@@ -358,3 +358,30 @@
   @media (max-width:900px){
     .hb{max-height:calc(1.7em + 16px); overflow:hidden;}
   }
+  /* ===== 信号体检（2026-11-12；与桌面共用 backtest_panel.js 的同一份模型） ===== */
+  .bttime{font-size:calc(11px * var(--fs)); color:var(--sub); margin:2px 0 8px; line-height:1.6;}
+  .bttime b{color:var(--txt);}
+  .btwarn{border:1px solid var(--warn); background:#241f12; color:#e3b341; border-radius:8px; padding:6px 10px; margin:0 0 8px; font-size:calc(11px * var(--fs)); line-height:1.7;}
+  .btlead{background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin:0 0 10px;}
+  .btlead-main{font-size:calc(13px * var(--fs));}
+  .btlead-sub{font-size:calc(11.5px * var(--fs)); color:var(--sub); margin-top:4px; line-height:1.6;}
+  .btlead-note{font-size:calc(10.5px * var(--fs)); color:var(--warn); margin-top:5px;}
+  .btkpi .poscard{flex:1 1 46%; min-width:140px;}
+  .btbar{display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:4px 0 8px;}
+  .btlab{font-size:calc(11px * var(--fs)); color:var(--sub);}
+  .btchip{width:auto; padding:3px 11px; font-size:calc(11px * var(--fs)); border:1px solid var(--line); border-radius:999px; background:var(--panel2); color:var(--sub);}
+  .btchip.active{border-color:var(--accent); color:var(--accent); background:#16283f;}
+  .btbtn{width:auto; padding:2px 9px; font-size:calc(11px * var(--fs)); border:1px solid var(--line); border-radius:6px; background:var(--panel2); color:var(--sub);}
+  .btcard{border:1px solid var(--line); border-radius:9px; padding:8px 10px; margin:6px 0; background:var(--panel2);}
+  .btcard-h{display:flex; justify-content:space-between; align-items:center; font-size:calc(13px * var(--fs));}
+  .btcard-r{display:flex; gap:8px; align-items:baseline; font-size:calc(11.5px * var(--fs)); margin-top:4px; flex-wrap:wrap;}
+  .btcard-k{color:var(--sub); min-width:42px;}
+  .btcard-f{display:flex; justify-content:space-between; align-items:center; gap:6px; margin-top:6px;}
+  .btvd{font-size:calc(10.5px * var(--fs)); padding:1px 6px; border-radius:999px; border:1px solid var(--line);}
+  .btvd.up{color:var(--up); border-color:var(--up);}
+  .btvd.down{color:var(--down); border-color:var(--down);}
+  .btdetail{border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin:10px 0; background:var(--panel2);}
+  .btdetail .btrule{margin:6px 0 0; line-height:1.7; color:var(--sub); font-size:calc(10.5px * var(--fs));}
+  .btsec{border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin:10px 0;}
+  .btsec>summary{cursor:pointer; font-size:calc(12px * var(--fs)); color:var(--sub);}
+  .btsec .postbl{margin-top:8px;}

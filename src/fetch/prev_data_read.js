@@ -25,7 +25,9 @@ const vm = require("vm");
  *   `match(/const FUTURES_BARS\s*=\s*(\{[\s\S]*?\n\};)/)`；两处正则只要有一处漂了，"读上一份"
  *   就会一边成功一边静默返回空（合并保护随之失效）。现在两边都走这里。 */
 function literalOf(src, constName) {
-  const re = new RegExp("const " + constName + "\\s*=\\s*(\\{[\\s\\S]*?\\n\\};)");
+  /* ★ 2026-11-12：生成器自 326d9f9 起把浏览器包声明成 `var`（重载再注入不抛 already declared）⇒
+   *   读上一份的实现必须同时认 `const` 与 `var`，否则 cyq_data.js 这类新产物会被读成 `{}`（实测 0 键）。 */
+  const re = new RegExp("(?:const|var) " + constName + "\\s*=\\s*(\\{[\\s\\S]*?\\n\\};)");
   const m = String(src == null ? "" : src).match(re);
   return m ? m[1] : null;
 }

@@ -127,8 +127,12 @@ section("F1. 数据新鲜度外审：不许裸 require 收盘链会重新生成�
       "；新判据把它归进 `srcLike` 那一档（" + ctl.srcLike.length + " 处，应为 2）");
     chk("★ 四个曾漏审的模块都改走 FR.freshRequire（picks/backtest/sectors/cyq）",
       /* P5：模块进了 src/，路径前缀要容许（判据仍是"这个文件里有没有新鲜读取"）；
-       * P2 第 10 步：装载族搬到了 `picks_load.js` ⇒ 新鲜读取的**归属**跟着走（否则这条会假红）。 */
-      (fresh.some(x => /(^|\/)(picks_core|picks_load)\.js/.test(x))) && fresh.some(x => /(^|\/)backtest_core\.js/.test(x)) &&
+       * P2 第 10 步：装载族搬到了 `picks_load.js` ⇒ 新鲜读取的**归属**跟着走（否则这条会假红）。
+       * ★ 2026-11-12：回测的装载族搬到了 `backtest_load.js`（长历史优先/短历史回退）⇒ 归属同样跟着走；
+       *   同时钉住 `backtest_core` 只经它装载（`require("./backtest_load.js")`），不许自己裸 require 日线。 */
+      (fresh.some(x => /(^|\/)(picks_core|picks_load)\.js/.test(x))) &&
+      (fresh.some(x => /(^|\/)(backtest_core|backtest_load)\.js/.test(x)) &&
+        /require\("\.\/backtest_load\.js"\)/.test(fs.readFileSync(path.join(DIR, "src", "core", "backtest_core.js"), "utf8"))) &&
       fresh.some(x => /(^|\/)fetch_sectors\.js/.test(x)) && fresh.some(x => /(^|\/)cyq_fetch\.js/.test(x)),
       fresh.length + " 处新鲜读取");
     chk("★ 指纹缓存真的在命中（改文件必重读，未改文件必复用）", (function () {
