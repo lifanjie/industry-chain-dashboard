@@ -97,7 +97,7 @@
        *   横幅挂成 `error`「已熔断」，那既不是故障也不是用户能处理的事）⇒ 只在**交易时段内**才算问题，休市不提。 */
       var sess = h.session || null;
       var mktOpen = !!(sess && sess.open === true);
-      if (mktOpen && remainMin > 0) push("warn", "东财限流：实时行情已熔断（约 " + remainMin + " 分钟后重试；冷却期内走腾讯+新浪兜底，资金流为新浪口径）");
+      if (mktOpen && remainMin > 0) push("warn", "东财限流：实时行情已熔断（约 " + remainMin + " 分钟后重试；冷却期内行情走腾讯，资金流由 FTShare（东财同口径）/新浪补，**只有新浪补的那几行是新浪口径**，逐行 mainFlowSrc 可核）");
       else if (mktOpen && s.blocked === true && snapMin > 0) push("warn", "东财限流：本轮快照已止损（未再连打上游，约 " + snapMin + " 分钟后重试）");    } else if (h.serverOk !== false) {
       push("warn", "未读到行情快照元数据（market_latest.json 缺失）");
     }
