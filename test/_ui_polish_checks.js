@@ -52,10 +52,13 @@ module.exports = function runUiPolishChecks(ctx) {
   chk("★ 龙虎榜/涨停板表头可键盘排序：tabindex=0 + aria-sort + Enter/Space 与 click 同一条路径",
     lhbApp.indexOf("tabindex='0' aria-sort=") >= 0 && lhbDetail.indexOf("function wireSortKeys") >= 0 &&
     lhbDetail.indexOf("el.click()") >= 0 && lhbApp.indexOf("wireSortKeys(tbl)") >= 0);
-  chk("★ 可点元素键盘等价：龙头候选行与连板梯队名称都能 Enter/Space（此前只认鼠标）",
-    lhbApp.indexOf("tabindex='0' title='点击或按 Enter 在涨停池定位'") >= 0 && lhbApp.indexOf("role='button'") >= 0 &&
-    lhbDetail.indexOf("function keyAct") >= 0 && (lhbApp.match(/LhbDetail\.keyAct\(/g) || []).length >= 2,
-    "keyAct 接线 " + (lhbApp.match(/LhbDetail\.keyAct\(/g) || []).length + " 处");
+  /* ★ 2026-11-13：龙头候选改成**卡片**（14 列表格装 1–2 行会横溢出），判据改成看事实而不是属性顺序：
+   *   "可点元素带 tabindex + role=button，且两条渲染路径都接了 keyAct"。 */
+  chk("★ 可点元素键盘等价：龙头候选卡片与连板梯队名称都能 Enter/Space（此前只认鼠标）",
+    /\.lcard\[data-code\]/.test(lhbApp) && (lhbApp.match(/role='button'/g) || []).length >= 2 &&
+    lhbApp.indexOf("在涨停池定位") >= 0 && lhbDetail.indexOf("function keyAct") >= 0 &&
+    (lhbApp.match(/LhbDetail\.keyAct\(/g) || []).length >= 2,
+    "role=button " + (lhbApp.match(/role='button'/g) || []).length + " 处 · keyAct 接线 " + (lhbApp.match(/LhbDetail\.keyAct\(/g) || []).length + " 处");
 
   /* ---- 隔夜美股：组序跟随排序 + 筛选时标明组均值口径 ----
    * ★ 2026-11-09：排序与渲染搬进 us_core.js / us_chains.js（us_app.js 贴长度棘轮，只许拆分）。

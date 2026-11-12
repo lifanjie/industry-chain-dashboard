@@ -165,27 +165,18 @@ th[data-k="sealRate"],td[data-k="sealRate"],th[data-k="baseN"],td[data-k="baseN"
 th[data-k="promN"],td[data-k="promN"],th[data-k="promRate"],td[data-k="promRate"]{text-align:right}
 #lhbSeriesTbl th:not(:first-child),#lhbSeriesTbl td:not(:first-child),
 #seriesTbl th:not(:first-child),#seriesTbl td:not(:first-child){text-align:right}
-@media (min-width:701px){
-  #leaderTbl th:nth-child(4),#leaderTbl td:nth-child(4),
-  #leaderTbl th:nth-child(7),#leaderTbl td:nth-child(7),
-  #leaderTbl th:nth-child(8),#leaderTbl td:nth-child(8),
-  #leaderTbl th:nth-child(11),#leaderTbl td:nth-child(11),
-  #leaderTbl th:nth-child(12),#leaderTbl td:nth-child(12),
-  #leaderTbl th:nth-child(13),#leaderTbl td:nth-child(13){text-align:right}
-}
 /* 桌面首列固定：横向滚动时名称/代码不丢。⚠ 首列必须不透明（斑马纹/hover 同步），否则会透出滚动内容。 */
 @media (min-width:701px){
   #lhbTbl th:first-child,#lhbTbl td:first-child,
   #ztTbl th:first-child,#ztTbl td:first-child,
-  #zbTbl th:first-child,#zbTbl td:first-child,
-  #leaderTbl th:first-child,#leaderTbl td:first-child{
+  #zbTbl th:first-child,#zbTbl td:first-child{
     position:sticky;left:0;z-index:2;background:var(--panel);box-shadow:1px 0 0 var(--line);
   }
-  #lhbTbl thead th:first-child,#ztTbl thead th:first-child,#zbTbl thead th:first-child,#leaderTbl thead th:first-child{
+  #lhbTbl thead th:first-child,#ztTbl thead th:first-child,#zbTbl thead th:first-child{
     z-index:4;background:var(--panel3);
   }
   #lhbTbl tbody tr:hover td:first-child,#ztTbl tbody tr:hover td:first-child,
-  #zbTbl tbody tr:hover td:first-child,#leaderTbl tbody tr:hover td:first-child{background:var(--panel2)}
+  #zbTbl tbody tr:hover td:first-child{background:var(--panel2)}
 }
 td .r{margin-left:4px;font-size:11px}
 /* 涨停原因：名称下方一行（不新增列，手机端也不会被 nth-child 隐藏规则错位） */
@@ -223,7 +214,6 @@ td .rsn{display:block;max-width:260px;overflow:hidden;text-overflow:ellipsis;col
 .mcard .tag{font-size:10px;padding:0 5px;height:17px;line-height:15px}
 @media (max-width:1100px){.moodbox{grid-template-columns:repeat(3,minmax(0,1fr))}.mcard.wide{grid-column:span 3}}
 @media (max-width:700px){.moodbox{grid-template-columns:repeat(2,minmax(0,1fr))}.mcard.wide{grid-column:span 2}.mcard b{font-size:16px}}
-#leaderTbl td .tag{margin-right:2px}
 .foot{max-width:1600px;margin:0 auto;padding:10px 18px;color:var(--sub);font-size:11.5px;display:flex;flex-direction:column;gap:4px}
 .hl{background:var(--warnSoft)}
 /* ---------------- 个股详情抽屉 ---------------- */
@@ -313,22 +303,13 @@ body.drawerOpen{overflow:hidden}
   .rung .h{flex:0 0 52px;font-size:11.5px}
   .promrow{grid-template-columns:74px 1fr 96px}
   thead th,tbody td{padding:6px 5px}
-  /* 涨停池：手机只留「打板当场要看的列」，其余在这块屏上不显示（桌面端不受影响；不是删数据） */
-  #ztTbl th:nth-child(3), #ztTbl td:nth-child(3),
-  #ztTbl th:nth-child(4), #ztTbl td:nth-child(4),
-  #ztTbl th:nth-child(7), #ztTbl td:nth-child(7),
-  #ztTbl th:nth-child(10), #ztTbl td:nth-child(10),
-  #ztTbl th:nth-child(11), #ztTbl td:nth-child(11),
-  #ztTbl th:nth-child(12), #ztTbl td:nth-child(12),
-  #ztTbl th:nth-child(13), #ztTbl td:nth-child(13){display:none}
-  /* 封板质量列（第 16 列）手机端折叠进详情抽屉（「同日涨停/炸板」块已展示它）；不是删数据 */
-  #ztTbl th:nth-child(16), #ztTbl td:nth-child(16){display:none}
-  #zbTbl th:nth-child(3), #zbTbl td:nth-child(3),
-  #zbTbl th:nth-child(5), #zbTbl td:nth-child(5),
-  #zbTbl th:nth-child(6), #zbTbl td:nth-child(6),
-  #zbTbl th:nth-child(8), #zbTbl td:nth-child(8),
-  #zbTbl th:nth-child(10), #zbTbl td:nth-child(10),
-  #zbTbl th:nth-child(11), #zbTbl td:nth-child(11){display:none}
+  /* 涨停池：手机只留「打板当场要看的列」，其余在这块屏上不显示（桌面端不受影响；不是删数据）。
+   * ★ 2026-11-13 改用**列类名**（renderTable 已给 th/td 加 `c-<k>`）：旧写法按 nth-child 藏列，
+   *   一旦列顺序变化（⚙ 列拖动 / 密度预设）隐藏规则就整体错位 —— lhb 表早就踩过这个坑并改掉了。 */
+  #ztTbl .c-ind, #ztTbl .c-chain, #ztTbl .c-price, #ztTbl .c-prob,
+  #ztTbl .c-amount, #ztTbl .c-turnover, #ztTbl .c-firstSeal, #ztTbl .c-sealQ{display:none}
+  #zbTbl .c-ind, #zbTbl .c-chain, #zbTbl .c-price, #zbTbl .c-amount,
+  #zbTbl .c-amplitude, #zbTbl .c-firstSeal{display:none}
   /* 龙虎榜表：手机上只留「名称 · 净买 · 涨跌幅」三列，其余压进名称格（见 lhbNameCell）。
    * 用**列类名**而不是 nth-child：以后加/删列不会让隐藏规则错位（旧写法就踩过这个）。 */
   #lhbTbl .c-code, #lhbTbl .c-buy, #lhbTbl .c-sell, #lhbTbl .c-dealAmt,
@@ -348,4 +329,82 @@ body.drawerOpen{overflow:hidden}
 }
 @media (prefers-reduced-motion:reduce){
   .kpi,.chip,.btn,.stk,.mcard,.dcell,.drawer,.tag,thead th,tbody td{transition:none!important;animation:none!important}
+}
+
+/* =============================================================================
+ * 2026-11-13 · 涨停板页 信息架构 / UI 完善
+ * 原则：控制贴着受控对象（.tgroup/.tlabel）、研究结论默认折叠（details.evi）、
+ *       表格列宽由「信息/徽章」让位给「数据」（.tag.more 折叠）、龙头用卡片而不是 14 列表格。
+ * ==========================================================================*/
+/* ---- 工具栏分组：标签 + 竖线，解决"12 个控件平铺不知道谁管谁" ---- */
+.tgroup{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;padding-left:10px;border-left:1px solid var(--line)}
+.tgroup:first-of-type{border-left:0;padding-left:0}
+.tlabel{font-style:normal;font-size:11px;color:var(--sub);letter-spacing:.06em;white-space:nowrap}
+/* ---- 页内锚点（8 个面板 1900px 长，没有定位就没有 IA） ---- */
+.anchors{position:sticky;top:0;z-index:19;display:flex;gap:6px;flex-wrap:wrap;
+  padding:7px 18px;background:var(--topBg);border-bottom:1px solid var(--line);
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.anchors a{font-size:12px;color:var(--sub);padding:3px 9px;border:1px solid var(--line);
+  border-radius:999px;background:var(--panel);white-space:nowrap}
+.anchors a:hover{color:var(--accent);border-color:var(--accent);background:var(--panel2)}
+main section[id],main .grid2[id]{scroll-margin-top:96px}
+/* ---- 徽章折叠：+N 不抢宽度，悬停给全集 ---- */
+.tag.more{color:var(--sub);border-style:dashed;cursor:help}
+/* ---- 情绪面板：今日 6 卡 + 折叠的「口径与证据」 ---- */
+details.evi{grid-column:1/-1;border:1px dashed var(--line);border-radius:var(--radius);background:var(--panel2)}
+details.evi>summary{cursor:pointer;list-style:none;padding:8px 12px;font-size:12px;color:var(--sub);
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;user-select:none}
+details.evi>summary::-webkit-details-marker{display:none}
+details.evi>summary::before{content:"▸";color:var(--accent);transition:transform .15s ease}
+details.evi[open]>summary::before{transform:rotate(90deg)}
+details.evi>summary:hover{color:var(--txt)}
+.evigrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px;padding:0 12px 12px}
+.evigrid .mcard.wide{grid-column:auto}
+/* ---- 封板结构：换手 / T字 / 一字 堆叠条（颜色只能表达，不许成为唯一信息来源） ---- */
+.sealbar{display:flex;height:7px;margin-top:7px;border-radius:999px;overflow:hidden;background:var(--panel3);border:1px solid var(--line)}
+.sealbar>i{display:block;height:100%}
+.sealbar>i.s-h{background:var(--accent)}
+.sealbar>i.s-t{background:var(--warn)}
+.sealbar>i.s-o{background:var(--up)}
+/* ---- 晋级主线：漏斗窄、概念宽（改前 1:1 ⇒ 漏斗 136px 与概念 460px 高度差刺眼，且 6 列的概念表被压窄） ---- */
+#sec-main{grid-template-columns:1fr 2fr}
+@media (max-width:1000px){#sec-main{grid-template-columns:1fr}}
+/* ---- 涨停池 / 炸板池：单层滚动，可视行数 8 → ≥20（1080 屏）；横向滚动仍由容器负责 ---- */
+#ztTblWrap,#zbTblWrap{max-height:calc(100vh - 240px)}
+/* ---- 龙头候选：卡片（替掉 1–2 行 × 14 列的表格，1440 下原本横向溢出 1496 > 1357） ---- */
+.lcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:10px}
+.lcard{border:1px solid var(--line);border-radius:var(--radius);background:var(--panel2);padding:10px 12px;
+  cursor:pointer;transition:border-color .15s ease,background .15s ease;min-width:0}
+.lcard:hover{border-color:var(--accent);background:var(--panel3)}
+.lcard:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.lcard .lhead{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap;min-width:0}
+.lcard .lhead b{font-size:15.5px;font-weight:700}
+.lcard .lhead .code{color:var(--sub);font-size:11.5px;font-variant-numeric:tabular-nums}
+.lcard .lstreak{margin-left:auto;font-size:15px;font-weight:750;color:var(--warn);font-variant-numeric:tabular-nums;white-space:nowrap}
+.lcard .lconcept{font-size:12px;color:var(--sub);margin:4px 0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lcard .dgrid{grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:6px;margin:0}
+.lcard .dcell{padding:5px 7px}
+.lcard .dcell b{font-size:12.5px}
+.lcard .ltags{margin-top:7px;min-height:0}
+/* ---- 列弹层里的密度预设 ---- */
+.colpreset{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:6px;padding-top:6px;
+  border-top:1px solid var(--line);white-space:nowrap}
+.colpreset>span{font-size:11px;color:var(--sub)}
+.colpreset .btn{height:22px;padding:0 7px;font-size:11px}
+/* ---- 数字列右对齐补全（板数 / 封板质量已在 data-k 表里，这里补漏的） ---- */
+th[data-k="lbc"],td[data-k="lbc"],th[data-k="price"],td[data-k="price"],
+th[data-k="intent"],td[data-k="intent"],th[data-k="promoted"],td[data-k="promoted"],
+th[data-k="lastSeal"],td[data-k="lastSeal"]{text-align:right}
+/* ---- 窄屏：新控件让位（搜索/筛选/下钻保留） ---- */
+@media (max-width:700px){
+  .anchors{position:static;padding:6px 10px;overflow-x:auto;flex-wrap:nowrap}
+  .anchors a{font-size:11.5px}
+  .tgroup{border-left:0;padding-left:0;flex:1 1 100%}
+  .tlabel{display:none}
+  .lcards{grid-template-columns:1fr}
+  .lcard .lconcept{white-space:normal}
+  #ztTblWrap,#zbTblWrap{max-height:none}
+  .phead .colwrap,.phead #btnCopyZt,.phead #btnCsvZt,.phead #btnCopyZb,.phead #btnCsvZb,.phead #sortZt,.phead #sortZb{display:none}
+  details.evi>summary{font-size:11.5px}
+  .evigrid{grid-template-columns:1fr;padding:0 8px 8px}
 }

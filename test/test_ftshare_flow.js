@@ -123,7 +123,10 @@ const flowRec = (code, d8, main) => ({ code: code, trade_date: d8.slice(0, 4) + 
     chk("history_backfill 用 FTShare 整市场补缺口（DRY / 无缺口都不发请求）", /FTFlow\.fillStocks\(stocks, date/.test(hb) && /\(DRY \|\| !Object\.keys\(stocks\)\.some\(c => readFlow\(c\) == null\)\) \? \{ filled: 0 \}/.test(hb));
     const fs2 = fs.readFileSync(P("src", "fetch", "fetch_sectors.js"), "utf8");
     chk("fetch_sectors 把 FTShare 作为 mergeBoards 的第 4 参", /mergeBoards\(b, await fetchBoardsTencent\(\), await fetchBoardsAshare\(\), ftB\)/.test(fs2));
-    chk("SW 版本已升（壳内容变了）", /dsh-shell-v217/.test(fs.readFileSync(P("public", "sw.js"), "utf8")));
+    /* ★ 2026-11-13：原先写死 `dsh-shell-v217`（那一次 bump 的值）⇒ 下一次升版本必然红，只能靠人肉跟着改。
+     *   判据改成**下限**：CACHE ≥ v217（本轮换 FS 口径时的版本）。它此后对每次 bump 都成立，
+     *   且仍能抓住"壳内容变了却没升版本"（版本会掉回旧值）。 */
+    chk("SW 版本已升（壳内容变了）", parseInt((fs.readFileSync(P("public", "sw.js"), "utf8").match(/dsh-shell-v(\d+)/) || [0, "0"])[1], 10) >= 217);
   }
 
   console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项）"));

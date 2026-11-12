@@ -1445,3 +1445,31 @@ snapshot **2182/2182** · night universe 2182 · `test_chain_auto` **35** · `te
 现在**只比价**（与 `snapHasNewQuote` 的"只比价"同口径），三时钟同解；`test_badge_clock` 111 项、
 `test_dashboard` 601 项、`test_alerts_side` 64 项均通过；`tools/signal_reliability --selftest` 的对应自检项
 同步改成「量变**不**算新报价」（仍 39 项，不删项）。
+
+## §七百二十八 涨停板页 IA/UI 完善：表格去噪 + 研究结论折叠 + 列/下钻/导出（2026-11-13）
+
+用户点名「对涨停板的功能进行优化和完善，从信息架构、UI 设计、功能实用性出发」。方案与逐条实测见
+`docs/lhb_limitup_optimization.md` §七；本轮**不动口径、不动数据源、不手改 `data/`**。
+
+- **观测到的真问题（真浏览器 CDP，数据日 2026-11-12）**：名称列 **627px** 宽、每行 **6–7** 枚徽章（而这些徽章
+  在表里都有专属列）、次日概率列 **260px** 每格重复「样本=17053 · 至11-11」⇒ 表宽 1846 在 1440 下横滚 499px；
+  表容器 440px 装 1994px 内容 ⇒ 37 行只露 **8** 行且与页面滚动套娃；龙头候选是「1–2 行 × 14 列」；
+  情绪面板把 H8 `|t|=1.75`、H9a `p=0.074` 与「涨停家数」同权重放首屏；晋级率/封板率各重复 3 处；
+  zt/zb 行不可点（抽屉早已支持 zt 行，只是没接线）；列显隐只对 lhb 表生效。
+- **改了**：徽章折叠（直出 3 枚 + `+N`）/ 概率口径入 tooltip / 表格上限 `calc(100vh-240px)` / 情绪拆「今日 + ▸口径与证据」
+  / 控制分组 + 概念口径搬进概念面板 / 页内锚点 / `1fr:2fr` / 龙头卡片化 / 新增 `public/js/limitup_ui.js`
+  （zt·zb 独立列管理 + 密度预设 + 排序下拉 + 行下钻 + 复制 TSV/CSV + 清空筛选 + 空表原因 + 梯队展开）
+  / 窄屏列隐藏由 `nth-child` 改列类名。`lhb_app.js` 净减（去噪）后再加 4 行接线，**896 行 = 棘轮上限**。
+- **实测（改前 → 改后）**：涨停池表宽 1440 下 1846→**1347（横滚 0）**；名称列 627→**376**；徽章 6–7→**≤3+`+N`**；
+  行高 52→**49**（炸板 52→**34**）；容器 440→**840**；可见行 **7→16**（`floor((clientH−theadH)/rowH)`，DOM 实数一致）；概率列 260→**约 90**；龙头 1496→**0 横滚**；
+  首屏研究型 p 值 3→**0 处**；可下钻表 1/3→**3/3**。⚠ **两项没到原计划**：可见行 16（计划 ≥22，差额是保留的
+  涨停原因行）、名称列 376（计划 ≤240，原因文本撑着），如实记在 §7.3。
+- **判据**：`node test/test_limitup_ui.js`（**40 项**，新增）/ `test_lhb` 170 / `test_lhb_cols` 18 / `test_lhb_pager` 13 /
+  `test_lhb_prob_v2` 37 / `test_dashboard` 601 / `page_probe --page=limitup`（1920·1440·390 全 ✓、console error 0）/
+  `npm run check`。登记：`pages/sw/server/pack` 四处（`frontend_register --check` 一致）+ CACHE **v217→v218**。
+- **顺带修的两处"跟版本跑"的断言**（都只**变强**、不删项）：`test_lhb` ⑫d 的窄屏封板质量列判据由 `nth-child(16)`
+  改 `#ztTbl .c-sealQ`（列序可变，按列位藏列会错位）；`test_ftshare_flow` 的「SW 版本已升」由写死 `v217` 改 **下限 ≥217**。
+  `_ui_polish_checks` 的「键盘等价」由属性顺序改看**事实**（`role=button` 两处 + `keyAct` 两处）。
+- **门禁**：`constraints --update` **一次**（只增不减：登记新套件 41 个断言站点；`weakening()` 无放松项）。
+- **服务**：改 `STATIC_ALLOW` 后必须重启进程（新文件否则 401）—— 已 `taskkill` + `schtasks /Run dsh-dashboard`，
+  `curl /limitup_ui.js` = **200**。

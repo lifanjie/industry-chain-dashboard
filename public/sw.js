@@ -1,7 +1,10 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v217";   /* ★ 2026-11-12（v217）：板块资金流接 FTShare 同口径降级源（sectors_panel.js 横幅 + 三列为空披露）⇒ 升版本。
+const CACHE = "dsh-shell-v218";   /* ★ 2026-11-13（v218）：涨停板页 IA/UI 完善 —— 新增 limitup_ui.js（zt/zb 列管理·排序下拉·行下钻·复制/CSV·密度预设·清空筛选·梯队展开），
+                                      limitup.html 结构重排（控制分组/锚点/研究结论折叠/抽屉挂点）、lhb_app.js 表格去噪（徽章折叠/概率列口径入 tooltip/龙头卡片化）、
+                                     lhb.css 同步 ⇒ 升版本。
+                                     ★ 2026-11-12（v217）：板块资金流接 FTShare 同口径降级源（sectors_panel.js 横幅 + 三列为空披露）⇒ 升版本。
                                      ★ 2026-11-12（v216）：信号体检 IA/UI 重构 —— 新增 backtest_panel.js（数据时点条/结论条/KPI/期限芯片/可测表/详情/未参与原因，桌面与手机共用），
                                      dashboard_app.js 只留指针；两页 script、dashboard.css/mobile.css、mobile.html 都变了 ⇒ 升版本。
                                      ★ 2026-11-12（v215）：多日对比 IA/UI 重构 —— 新增 compare_panel.js（loader/normalize/两日变化/区间累计/个股轨迹，桌面与手机共用），
@@ -235,7 +238,7 @@ const SHELL = [
   "./us.html", "./us.css", "./us_app.js", "./us_core.js", "./us_chains.js", "./us_link.js", "./site_nav.js", "./theme_core.js",
   /* ★ 2026-11-09（v205）：消息面 / 选股连榜两个独立工作台 */
   "./news.html", "./picks.html", "./workbench.css", "./news_view.js", "./news_app.js", "./picks_app.js",
-  "./lhb.html", "./limitup.html", "./lhb.css", "./lhb_app.js", "./lhb_detail.js", "./lhb_spark.js", "./lhb_cross.js",
+  "./lhb.html", "./limitup.html", "./lhb.css", "./lhb_app.js", "./lhb_detail.js", "./limitup_ui.js", "./lhb_spark.js", "./lhb_cross.js",
   "./dashboard.css", "./mobile.css", "./auth.css", "./nav.css",
   "./ui_core.js", "./sectors_panel.js", "./chain_panel.js", "./compare_panel.js", "./backtest_panel.js", "./news_feed_view.js", "./news_filter_parts.js", "./news_filter_view.js", "./sectors_view.js", "./picks_side_view.js", "./picks_intra_view.js", "./auth_app.js", "./mobile_app.js", "./mobile_boot.js", "./dashboard_app.js", "./push_view.js", "./focus_trap.js", "./dashboard_boot.js", "./event_delegate.js", "./pw_policy.js", "./sort_registry.js",
   "./market_data.js", "./quote_source.js", "./cyq_core.js", "./cyq_analysis.js",

@@ -22,90 +22,141 @@
     <div class="kpi"><b id="kSeal">—</b><span>封板率</span><i class="dl" id="dSeal"></i></div>
     <div class="kpi"><b id="kProm">—</b><span>昨日晋级率</span><i class="dl" id="dProm"></i></div>
     <div class="kpi"><b id="kMax">—</b><span>最高连板</span></div>
-    <div class="kpi"><b id="kLhb">—</b><span>龙虎榜</span></div>
+    <div class="kpi"><b id="kLhb">—</b><span title="当日龙虎榜上榜家数（收盘后 18:00 左右发布）">龙虎榜家数</span></div>
   </div>
   <div class="tools">
     <input id="q" type="search" placeholder="搜索 代码 / 名称 / 行业 / 产业链…" autocomplete="off">
-    <button id="onlyProm" class="chip" type="button" title="只留下昨日涨停、今天晋级（N板→N+1板）的票">仅看晋级</button>
-    <button id="onlyHigh" class="chip" type="button" title="只看 2 板及以上">2 板以上</button>
-    <button id="sealQ70" class="chip" type="button" title="只看封板质量 ≥70（FTShare 评分；不筛次日概率；无数据时为空）">封板质量≥70</button>
-    <button id="mainIn" class="chip" type="button" title="只看主力净流入 >0 的票">主力流入</button>
-    <button id="earlyThick" class="chip" type="button" title="首封 ≤09:35 且 封单/流通 ≥3%">早封+厚封单</button>
-    <select id="sealFlt" class="chip" title="按封板类型筛选"><option value="">全部类型</option><option value="一字板">一字板</option><option value="T字板">T字板</option><option value="换手板">换手板</option></select>
-    <select id="intentFlt" class="chip" title="按开板意图筛选（仅T字板）"><option value="">全部意图</option><option value="被动">✓洗盘</option><option value="主动">⚠出货</option><option value="中性">不明</option></select>
-    <button id="modeChain" class="chip on" type="button" title="概念聚合口径：按本仓产业链">按产业链</button>
-    <button id="modeInd" class="chip" type="button" title="概念聚合口径：按东财行业">按行业</button>
-    <button id="modeReason" class="chip" type="button" title="概念聚合口径：按涨停原因的第一个标签">按涨停原因</button>
-    <button id="btnRefresh" class="btn" type="button">↻ 刷新</button>
-    <button id="btnTheme" class="btn" type="button" title="切换浅色/深色">☀️</button>
-    <span class="sub" id="asOf">加载中…</span>
+    <span class="tgroup"><i class="tlabel" title="这些条件只作用于下方「涨停池」，生效情况在表头上方实时显示">筛选</i>
+      <button id="onlyProm" class="chip" type="button" title="只留下昨日涨停、今天晋级（N板→N+1板）的票">仅看晋级</button>
+      <button id="onlyHigh" class="chip" type="button" title="只看 2 板及以上">2 板以上</button>
+      <button id="sealQ70" class="chip" type="button" title="只看封板质量 ≥70（FTShare 评分；不筛次日概率；无数据时为空）">封板质量≥70</button>
+      <button id="mainIn" class="chip" type="button" title="只看主力净流入 >0 的票">主力流入</button>
+      <button id="earlyThick" class="chip" type="button" title="首封 ≤09:35 且 封单/流通 ≥3%">早封+厚封单</button>
+      <select id="sealFlt" class="chip" title="按封板类型筛选"><option value="">全部类型</option><option value="一字板">一字板</option><option value="T字板">T字板</option><option value="换手板">换手板</option></select>
+      <select id="intentFlt" class="chip" title="按开板意图筛选（仅T字板）"><option value="">全部意图</option><option value="被动">✓洗盘</option><option value="主动">⚠出货</option><option value="中性">不明</option></select>
+    </span>
+    <span class="tgroup"><i class="tlabel">操作</i>
+      <button id="btnRefresh" class="btn" type="button">↻ 刷新</button>
+      <button id="btnTheme" class="btn" type="button" title="切换浅色/深色">☀️</button>
+      <span class="sub" id="asOf">加载中…</span>
+    </span>
   </div>
   <div class="err" id="errBox" hidden></div>
 </header>
 
+<nav class="anchors" aria-label="页内定位">
+  <a href="#sec-today">🌡 今日情绪</a>
+  <a href="#sec-ladder">🪜 连板梯队</a>
+  <a href="#sec-main">📈 晋级主线</a>
+  <a href="#sec-leaders">👑 龙头候选</a>
+  <a href="#sec-zt">🔥 涨停池</a>
+  <a href="#sec-zb">💥 炸板池</a>
+  <a href="#sec-series">🌗 近 5 日</a>
+</nav>
+
 <main>
-  <section class="panel">
-    <div class="phead"><h2>🌡 情绪与推演</h2><span class="sub" id="moodNote"></span></div>
+  <section class="panel" id="sec-today">
+    <div class="phead"><h2>🌡 今日情绪</h2><span class="sub" id="moodNote"></span></div>
     <div id="moodBox" class="moodbox"><div class="empty">加载中…</div></div>
   </section>
 
-  <section class="panel">
-    <div class="phead"><h2>🪜 连板梯队</h2><span class="sub" id="ladderNote"></span></div>
+  <section class="panel" id="sec-ladder">
+    <div class="phead"><h2>🪜 连板梯队</h2><span class="sub" id="ladderNote"></span>
+      <button id="ladderAll" class="chip sm" type="button" title="1 板常有 60+ 只：默认每档只铺 20 只（按封单降序）">展开全部</button>
+    </div>
     <div id="ladder" class="ladder"><div class="empty">加载中…</div></div>
   </section>
 
-  <div class="grid2">
+  <div class="grid2" id="sec-main">
     <section class="panel">
       <div class="phead"><h2>📈 晋级漏斗</h2><span class="sub">昨日第 N 板 → 今日第 N+1 板</span></div>
       <div id="promBox" class="prombox"><div class="empty">加载中…</div></div>
     </section>
     <section class="panel">
-      <div class="phead"><h2>🌡 晋级概念</h2><span class="sub" id="conceptNote">按今日涨停家数排序</span></div>
+      <div class="phead"><h2>📊 晋级概念</h2><span class="sub" id="conceptNote">按今日涨停家数排序</span>
+        <button id="modeChain" class="chip sm on" type="button" title="概念聚合口径：按本仓产业链">按产业链</button>
+        <button id="modeInd" class="chip sm" type="button" title="概念聚合口径：按东财行业">按行业</button>
+        <button id="modeReason" class="chip sm" type="button" title="概念聚合口径：按涨停原因的第一个标签">按涨停原因</button>
+      </div>
       <div id="conceptBox" class="conceptbox"><div class="empty">加载中…</div></div>
     </section>
   </div>
 
-  <section class="panel">
+  <section class="panel" id="sec-leaders">
     <div class="phead"><h2>👑 龙头候选</h2><span class="sub" id="leaderNote"></span>
       <button id="ldMarket" class="chip sm on" type="button" title="全市场连板最高">市场龙头</button>
       <button id="ldConcept" class="chip sm" type="button" title="按题材（≥3只共享的非通用事件标签；名称梗也算）分组">题材龙头</button>
       <button id="ldBuy" class="chip sm" type="button" title="排除一字板后的第一板">可买龙头</button>
     </div>
-    <div class="tblwrap"><table id="leaderTbl"><thead></thead><tbody></tbody></table></div>
+    <div id="leaderTbl" class="lcards"></div>
   </section>
 
-  <section class="panel">
-    <div class="phead"><h2>🔥 涨停池</h2><span class="sub" id="ztNote"></span></div>
-    <div class="tblwrap"><table id="ztTbl"><thead></thead><tbody></tbody></table></div>
+  <section class="panel" id="sec-zt">
+    <div class="phead"><h2>🔥 涨停池</h2><span class="sub" id="ztFilterInfo"></span>
+      <button id="ztClear" class="chip sm" type="button" hidden>清空筛选</button>
+      <span class="tgroup">
+        <select id="sortZt" class="chip sm" title="排序字段（与点表头等价）"></select>
+        <span class="colwrap">
+          <button id="btnColsZt" class="btn sm" type="button" aria-expanded="false" aria-controls="colPopZt" title="列显隐 / 拖动调顺序 / 拖右边缘调列宽 / 密度预设">⚙ 列</button>
+          <div class="colpop" id="colPopZt" hidden></div>
+        </span>
+        <button id="btnCopyZt" class="btn sm" type="button" title="把当前视图（含表头与生效筛选）复制为 TSV">⧉ 复制</button>
+        <button id="btnCsvZt" class="btn sm" type="button" title="导出当前视图为 CSV（UTF-8 BOM，Excel 直开不乱码）">⬇ CSV</button>
+      </span>
+      <span class="sub" id="ztNote"></span>
+    </div>
+    <div class="tblwrap" id="ztTblWrap"><table id="ztTbl"><thead></thead><tbody></tbody></table></div>
   </section>
 
-  <section class="panel">
-    <div class="phead"><h2>💥 炸板池</h2><span class="sub" id="zbNote">封板率 = 涨停 ÷（涨停 + 炸板）</span></div>
-    <div class="tblwrap"><table id="zbTbl"><thead></thead><tbody></tbody></table></div>
+  <section class="panel" id="sec-zb">
+    <div class="phead"><h2>💥 炸板池</h2><span class="sub" id="zbFilterInfo"></span>
+      <button id="zbClear" class="chip sm" type="button" hidden>清空筛选</button>
+      <span class="tgroup">
+        <select id="sortZb" class="chip sm" title="排序字段（与点表头等价）"></select>
+        <span class="colwrap">
+          <button id="btnColsZb" class="btn sm" type="button" aria-expanded="false" aria-controls="colPopZb" title="列显隐 / 拖动调顺序 / 拖右边缘调列宽 / 密度预设">⚙ 列</button>
+          <div class="colpop" id="colPopZb" hidden></div>
+        </span>
+        <button id="btnCopyZb" class="btn sm" type="button" title="把当前视图复制为 TSV">⧉ 复制</button>
+        <button id="btnCsvZb" class="btn sm" type="button" title="导出当前视图为 CSV">⬇ CSV</button>
+      </span>
+      <span class="sub" id="zbNote">封板率 = 涨停 ÷（涨停 + 炸板）</span>
+    </div>
+    <div class="tblwrap" id="zbTblWrap"><table id="zbTbl"><thead></thead><tbody></tbody></table></div>
   </section>
 
-  <section class="panel">
+  <section class="panel" id="sec-series">
     <div class="phead"><h2>🌗 近 5 日情绪</h2><span class="sub">晋级率与封板率是「昨日基数」口径，缺一天就留空</span></div>
-    <div class="tblwrap"><table id="seriesTbl"><thead></thead><tbody></tbody></table></div>
+    <div class="tblwrap" id="seriesTblWrap"><table id="seriesTbl"><thead></thead><tbody></tbody></table></div>
   </section>
 </main>
+
+<div class="drawerMask" id="lhbMask" hidden></div>
+<aside class="drawer" id="lhbDrawer" role="dialog" aria-modal="true" aria-label="个股详情" aria-hidden="true" hidden>
+  <div class="dhead">
+    <div class="dtitle"><b id="dName">—</b><span id="dCode" class="code"></span></div>
+    <button id="dClose" class="btn dclose" type="button" aria-label="关闭详情" title="关闭（Esc）">×</button>
+  </div>
+  <div class="dbody" id="dBody"></div>
+</aside>
 
 <footer class="foot">
   <span>数据：东方财富 · 涨停池 / 炸板池 / 龙虎榜（60 秒缓存）。涨停池与炸板池为<b>盘中实时</b>；龙虎榜<b>收盘后 18:00 左右发布</b>，未发布时显示最近一个已发布交易日并点名「滞后」。上游偶发空响应会重试一次，仍失败则标「取数失败」——<b>不会把取不到当成 0 家涨停</b>。</span>
   <span>口径：晋级 = 昨日第 N 板今天走到 N+1 板（断板后重新涨停不算晋级）；封板率 = 涨停 ÷（涨停 + 炸板）；新首板 = 今日首板且昨日不在涨停池；断板 = 昨日涨停今日未晋级。</span>
   <span>封板类型：一字板 = 09:25 竞价直接封死、全天未开（买方极强，次日追入难）；T字板 = 09:25 封后盘中被砸开又回封（有可成交窗口，打板族主要目标）；换手板 = 盘中充分换手后封板（分歧转一致）。上游同花顺口径；缺失时按首封/末封/开板次数兜底，不猜。</span>
   <span>T字板开板意图：基于开板次数、封板成功率、换手率、末封时间、封单/流通比 5 个维度分档（≥2 项同向即归类）。被动≈洗盘、主动≈出货。<b>意图分档只作参考徽章，不进概率模型</b>（P1.2 留出检验：含意图的模型 Brier 反而差 0.23%，未落地）。</span>
-  <span><b>次日概率</b>：逻辑回归（近 246 个交易日 · 12 列特征）预测「该股<b>次日仍在涨停池</b>」的概率；每格都标「样本=训练条数 · 至=训练截止日」。它<b>不是收益率、不是买入信号</b>。</span>
-  <span><b>徽章 ≠ 概率方向</b>：🏔最高板 / 高位 / 一字 / 尾盘封 / 开板多 / 封单弱 / 联动 描述的是<b>可买性 · 封板质量 · 题材联动</b>。实测「高位（≥5 板）」次日晋级 48.1%、「一字」60.3%，都<b>高于</b>全样本 19.1% —— 它们提示的是回撤风险与「买不到」，不是「会跌」。每个徽章的同类历史晋级率见悬停提示。</span>
+  <span><b>次日概率</b>：逻辑回归（近 246 个交易日 · 12 列特征）预测「该股<b>次日仍在涨停池</b>」的概率；格内只显示百分比，<b>悬停看样本数、训练截止日与驱动因子</b>。它<b>不是收益率、不是买入信号</b>。</span>
+  <span><b>徽章 ≠ 概率方向</b>：🏔最高板 / 高位 / 一字 / 尾盘封 / 开板多 / 封单弱 / 联动 描述的是<b>可买性 · 封板质量 · 题材联动</b>。名称列只直出前 3 枚（封板类型 / 多板 / 龙头优先），其余折进「+N」——列里已有的信息（首封、封单/流通、炸板、成交、封板质量）不再重复占用名称宽度。实测「高位（≥5 板）」次日晋级 48.1%、「一字」60.3%，都<b>高于</b>全样本 19.1% —— 它们提示的是回撤风险与「买不到」，不是「会跌」。</span>
   <span><b>数据源</b>：涨停池 / 首封 / 封单 / 换手 / 流通市值 = 同花顺（缺失回退东财，表头 tooltip 写明）；龙虎榜 = 东财；封板质量与封单时刻序列 = FTShare。同一列只用一份来源，混用的地方在 tooltip 里点名。</span>
   <span>涨停原因：同花顺（<code>data.10jqka.com.cn</code>，按代码匹配；北交所/匹配不到的留空，表头显示覆盖率，<b>不编原因</b>）。涨停池/炸板池/龙虎榜在收盘后落盘 <code>data/lhb/YYYYMMDD.json</code>，已冻结的交易日只读存档。</span>
-  <span>交叉标记只在<b>龙虎榜与涨停池同一天</b>时出现；榜单滞后时不做交叉标记（不拿昨天的榜单去标今天的涨停）。</span>
+  <span>交叉标记只在<b>龙虎榜与涨停池同一天</b>时出现；榜单滞后时不做交叉标记（不拿昨天的榜单去标今天的涨停）。<b>点任意一行可下钻</b>（近 30 日走势 / 封板时刻轴 / 近一年涨停次数 / 同日上榜席位）。</span>
 </footer>
 
 <script src="/theme_core.js"></script>
 <script src="/lhb_spark.js"></script>
 <script src="/presets.js"></script>
 <script src="/lhb_detail.js"></script>
+<script src="/limitup_ui.js"></script>
 <script src="/lhb_app.js"></script>
 <script src="/site_nav.js"></script>
 </body>

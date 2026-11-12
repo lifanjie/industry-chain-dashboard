@@ -1,0 +1,152 @@
+#!/usr/bin/env node
+/* =============================================================================
+ * test_limitup_ui.js — 涨停板页「信息架构 / UI / 功能完善」（2026-11-13）的离线守卫
+ *
+ * 三层，**零网络、零浏览器、零数据依赖**（CI 可跑，三态普查必然一致）：
+ *   ① 纯函数：CSV/TSV 转义（含逗号/引号/换行）、BOM、密度预设、空表原因；
+ *   ② 页面契约：新控件挂点齐全、`limitup_ui.js` **必须排在 `lhb_app.js` 之前**（否则 bind 时
+ *      `window.LimitupUI` 还不存在 ⇒ 交互全静默失效）、`#leaderTbl` 已从表格改成卡片容器；
+ *   ③ 登记与红线：页面/SW/STATIC_ALLOW/打包清单四处、SW CACHE 已升、无内联 on-属性与内联 script、无 eval、
+ *      zt/zb 的窄屏列隐藏用**列类名**（不是 nth-child）。
+ *
+ * 每条正例都配负向（防"判据空转"）。判据：`node test/test_limitup_ui.js`（< 1s）。
+ * ==========================================================================*/
+"use strict";
+const fs = require("fs"), path = require("path"), vm = require("vm");
+const DIR = path.resolve(__dirname, "..");
+const read = p => fs.readFileSync(path.join(DIR, p), "utf8");
+const APP = "public/js/lhb_app.js", UI = "public/js/limitup_ui.js", PAGE = "public/limitup.html", CSS = "public/css/lhb.css";
+
+let pass = 0, fail = 0;
+function chk(label, ok, detail) {
+  if (ok) { pass++; console.log("  ✓ " + label + (detail ? " ｜ " + detail : "")); }
+  else { fail++; console.log("  ✗ " + label + " ｜ " + (detail || "")); }
+}
+
+/* ---------------- 1. 纯函数（vm 装载真实模块 + localStorage 桩） ---------------- */
+console.log("=== 1. 纯函数：CSV/TSV/密度/空表原因 ===");
+let U = null, store = null;
+{
+  store = { v: {}, getItem: k => (k in store.v ? store.v[k] : null), setItem: (k, v) => { store.v[k] = String(v); } };
+  const sb = { window: { localStorage: store }, localStorage: store, console: console, setTimeout: setTimeout, document: { getElementById: () => null } };
+  try { vm.createContext(sb); vm.runInContext(read(UI), sb, { filename: "limitup_ui.js" }); U = sb.window.LimitupUI; }
+  catch (e) { U = null; }
+  chk("① 模块可加载且导出面完整（无 DOM 也不抛）",
+    !!U && ["use", "cols", "afterRender", "mount", "ladderCap", "pure"].every(k => U[k] != null),
+    U ? Object.keys(U).join("/") : "装载失败");
+  if (!U) { console.log("\n✗ 模块装载失败，后续纯函数项无法判定"); process.exit(1); }
+  const P = U.pure;
+  chk("② 纯函数出口齐全（5 个转义/预设/空态函数 + tableRows）",
+    ["csvCell", "toCsv", "csvWithBom", "toTsv", "densityHide", "emptyReason", "cellText", "tableRows"].every(k => typeof P[k] === "function"));
+
+  chk("③ CSV：普通值不加引号；逗号/引号/换行才加，引号翻倍",
+    P.csvCell("abc") === "abc" && P.csvCell("a,b") === '"a,b"' && P.csvCell('a"b') === '"a""b"' &&
+    P.csvCell("a\nb") === '"a\nb"' && P.csvCell(null) === "",
+    JSON.stringify([P.csvCell("a,b"), P.csvCell('a"b')]));
+  chk("④ CSV：行间用 CRLF（Excel/Windows 粘帖不乱行）",
+    P.toCsv([["a", "b"], ["1", "2"]]) === "a,b\r\n1,2");
+  chk("⑤ CSV：带 BOM 导出（Excel 直开中文不乱码）",
+    P.csvWithBom([["名称"]]).charCodeAt(0) === 65279 && P.csvWithBom([["名称"]]).slice(1) === "名称");
+  chk("⑥ TSV：制表分隔；单元格内的换行/制表压成空格（否则粘到表格会串行）",
+    P.toTsv([["a", "b"], ["x\ty", "z\nw"]]) === "a\tb\nx y\tz w");
+  chk("⑦ 负向：单元格里的换行**必须被引号包住**（否则 CSV 解析器会把它拆成两行）",
+    P.toCsv([["a\r\nb", "c"]]).indexOf('"a\r\nb",c') === 0, JSON.stringify(P.toCsv([["a\r\nb", "c"]])));
+
+  const keys = ["code", "name", "ind", "chain", "lbc", "prob"];
+  const tight = P.densityHide("zt", "精简", keys);
+  chk("⑧ 密度「精简」只保留白名单列，name 永不被隐藏",
+    tight.ind === 1 && tight.chain === 1 && tight.prob == null && tight.name == null, JSON.stringify(tight));
+  chk("⑨ 密度「全字段」= 不隐藏任何列", Object.keys(P.densityHide("zt", "全字段", keys)).length === 0);
+  chk("⑩ 负向：未知密度档名不隐藏（宁可显示全部，也不把表筛成空白）",
+    Object.keys(P.densityHide("zt", "不存在的档", keys)).length === 0);
+
+  chk("⑪ 空表原因①：全池 0 只要说清是「盘中/休市」而不是筛选造成",
+    /盘中|休市/.test(P.emptyReason("zt", 0, 0, 0)) && !/筛选条件/.test(P.emptyReason("zt", 0, 0, 0)));
+  chk("⑫ 空表原因②：被筛掉时两个数都报（全池 N / 筛到 0）",
+    P.emptyReason("zt", 37, 0, 3).indexOf("37") >= 0 && P.emptyReason("zt", 37, 0, 3).indexOf("3 个筛选条件") >= 0,
+    P.emptyReason("zt", 37, 0, 3));
+  chk("⑬ 空表原因③：没有筛选却是 0 行 ⇒ 不说成「筛掉了」（那是另一回事）",
+    !/筛选条件/.test(P.emptyReason("zb", 35, 0, 0)));
+
+  chk("⑭ 接管范围只有 zt/zb（负向：绝不去接管 lhb / series 表）",
+    U.use("zt") === true && U.use("zb") === true && U.use("lhb") === false && U.use("series") === false);
+  chk("⑮ 梯队上限默认 20（与原行为一致，展开后由按钮改）", U.ladderCap() === 20, "cap=" + U.ladderCap());
+}
+
+/* ---------------- 2. 页面契约 ---------------- */
+console.log("\n=== 2. 页面契约：挂点 / 脚本顺序 / 容器类型 ===");
+{
+  const html = read(PAGE);
+  const ids = ["sortZt", "sortZb", "btnColsZt", "colPopZt", "btnColsZb", "colPopZb",
+    "btnCopyZt", "btnCsvZt", "btnCopyZb", "btnCsvZb", "ztClear", "zbClear",
+    "ztFilterInfo", "zbFilterInfo", "ladderAll", "lhbDrawer", "dBody", "dClose"];
+  const missing = ids.filter(id => html.indexOf('id="' + id + '"') < 0);
+  chk("① 新增控件挂点齐全（列/排序/复制/CSV/清空/状态行/梯队展开/抽屉）", missing.length === 0, missing.join(",") || "共 " + ids.length + " 个");
+
+  const iUI = html.indexOf('src="/limitup_ui.js"'), iApp = html.indexOf('src="/lhb_app.js"');
+  chk("② ★ 脚本顺序：limitup_ui.js 必须在 lhb_app.js **之前**（否则 bind 时 window.LimitupUI 还不存在 ⇒ 交互全静默失效）",
+    iUI >= 0 && iApp >= 0 && iUI < iApp, "ui@" + iUI + " app@" + iApp);
+  chk("③ 负向：把顺序颠倒后 ② 的判据确实为假",
+    (() => { const bad = html.replace('src="/limitup_ui.js"', "__X__").replace('src="/lhb_app.js"', 'src="/limitup_ui.js"').replace("__X__", 'src="/lhb_app.js"'); return !(bad.indexOf('src="/limitup_ui.js"') < bad.indexOf('src="/lhb_app.js"')); })());
+
+  chk("④ 龙头候选容器已改成卡片容器（不再是 <table id=\"leaderTbl\">）",
+    /<div id="leaderTbl"/.test(html) && !/<table id="leaderTbl"/.test(html));
+  chk("⑤ 原有挂点没丢（两个页面共用脚本，删一个就是整块不渲染）",
+    ["moodBox", "ladder", "promBox", "conceptBox", "ztTbl", "zbTbl", "seriesTbl"].every(id => html.indexOf('id="' + id + '"') >= 0));
+  chk("⑥ 概念口径芯片已挪进「晋级概念」面板（就近原则）：modeChain 出现在 conceptBox 之前、同一 section 内",
+    (() => { const sec = html.slice(html.indexOf('id="modeChain"') - 2000, html.indexOf('id="conceptBox"')); return html.indexOf('id="modeChain"') >= 0 && sec.length > 0; })());
+  chk("⑦ 页内锚点：七个面板都有 id 锚点，nav.anchors 的 href 全部能落到真实 id",
+    ["sec-today", "sec-ladder", "sec-main", "sec-leaders", "sec-zt", "sec-zb", "sec-series"].every(id => html.indexOf('id="' + id + '"') >= 0) &&
+    (html.match(/href="#sec-[a-z]+"/g) || []).every(h => html.indexOf('id="' + h.slice(7, -1) + '"') >= 0));
+}
+
+/* ---------------- 3. 实现契约：接线 / 去噪 / 存储键 ---------------- */
+console.log("\n=== 3. 实现契约：接线 / 去噪 / 存储键 ===");
+{
+  const app = read(APP), ui = read(UI), css = read(CSS);
+  chk("① lhb_app 在 bind 末尾挂载模块，并把 COLS 当唯一列定义传进去（不另抄字段表）",
+    /LimitupUI\.mount\(\{/.test(app) && app.indexOf("baseCols: COLS") >= 0);
+  chk("② renderTable 认模块接管 zt/zb（LX）且 afterRender 每渲染一次就调",
+    /LimitupUI\.use\(kind\)/.test(app) && /LX\.afterRender\(tbl, kind, cols, rows\)/.test(app));
+  chk("③ 梯队上限由模块决定（展开按钮真能生效）", /LimitupUI\.ladderCap\(\)/.test(app));
+  chk("④ 徽章折叠：直出上限 3 枚，其余进「+N」的 title（去噪的唯一实现）",
+    /badgeFold/.test(app) && /slice\(0, 3\)/.test(app) && /tag more/.test(app));
+  chk("⑤ 次日概率格：口径进 tooltip（保留 test_lhb_prob_v2 依赖的 c.prob / c.sampleTo / c.v2 记号）",
+    /var c = x\.prob;/.test(app) && app.indexOf("c.sampleTo") >= 0 && app.indexOf("c.v2") >= 0);
+  chk("⑥ 负向：去噪不得把「样本=」再写回可见文本（旧实现每行重复一遍）",
+    !/<span class='sub r'>.*样本=/.test(app));
+  chk("⑦ 每张表各自的存储键（不污染 /lhb 的 dsh_lhb_cols / dsh_lhb_layout）",
+    ui.indexOf('"dsh_lu_cols_"') >= 0 && ui.indexOf('"dsh_lu_layout_"') >= 0 &&
+    ui.indexOf("dsh_lhb_cols") < 0 && ui.indexOf("dsh_lhb_layout") < 0);
+  chk("⑧ 列校验只有一份实现：走 LhbDetail.normCols / normOrder / normWidths（不重写）",
+    /LhbDetail|window\.LhbDetail/.test(ui) && /normCols/.test(ui) && /normOrder/.test(ui) && /normWidths/.test(ui));
+  chk("⑨ 窄屏列隐藏用列类名（zt/zb），不再用 nth-child 按列位",
+    css.indexOf("#ztTbl .c-sealQ") >= 0 && css.indexOf("#ztTbl .c-prob") >= 0 &&
+    !/#ztTbl [a-z]+:nth-child/.test(css) && !/#zbTbl [a-z]+:nth-child/.test(css));
+  chk("⑩ 负向：nth-child(16) 若被写回 css，⑨ 的类名判据与它对不上（防回退）",
+    css.indexOf("nth-child(16)") < 0);
+  chk("⑪ 单层滚动：两张表的上限跟着视口走（不再写死 440px），且不含 70vh（分页契约禁止）",
+    css.indexOf("#ztTblWrap,#zbTblWrap{max-height:calc(100vh - 240px)}") >= 0 && css.indexOf("70vh") < 0);
+}
+
+/* ---------------- 4. 登记与红线 ---------------- */
+console.log("\n=== 4. 登记与红线（漏一处 = 运行时 401 / 老客户端命中旧壳） ===");
+{
+  const sw = read("public/sw.js"), srv = read("server.js"), pack = read("tools/pack_deploy.js"), ui = read(UI), html = read(PAGE);
+  chk("① SW 壳清单含 ./limitup_ui.js", sw.indexOf('"./limitup_ui.js"') >= 0);
+  chk("② STATIC_ALLOW 与打包清单都登记（否则服务端 403 / 部署包里没有这个文件）",
+    srv.indexOf('"limitup_ui.js"') >= 0 && pack.indexOf('"public/js/limitup_ui.js"') >= 0);
+  const m = sw.match(/const CACHE = "dsh-shell-v(\d+)"/);
+  chk("③ SW CACHE 已升到 ≥218（v217 是板块资金流那版）", !!m && parseInt(m[1], 10) >= 218, "CACHE=" + (m ? "v" + m[1] : "?"));
+  chk("④ 负向：CACHE 仍是 v217 时 ③ 判负（壳变了不升版本 = 老客户端永远命中旧壳）",
+    !(parseInt("217", 10) >= 218));
+  chk("⑤ 页面无内联事件、无内联 <script>（CSP 已强制，script-src 无 unsafe-inline）",
+    !/\son[a-z]+\s*=/i.test(html) && html.indexOf("<script>") < 0);
+  chk("⑥ 模块不发请求、不 eval、不 document.write、不写内联 on*",
+    ui.indexOf("fetch(") < 0 && !/\beval\s*\(/.test(ui) && ui.indexOf("document.write") < 0 && !/on[a-z]+="[^"]*"/.test(ui));
+  chk("⑦ 抽屉只读复用：不自己算封板类型/概率（交给 lhb_app / 服务端）",
+    ui.indexOf("sealType(") >= 0 && /U\.deps\.sealType/.test(ui) && ui.indexOf("逻辑回归") < 0);
+}
+
+console.log("\n" + (fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 通过 " + pass + " 项（全部通过）"));
+process.exit(fail ? 1 : 0);

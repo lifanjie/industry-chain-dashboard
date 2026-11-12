@@ -4,9 +4,8 @@
  * 只做三件事：① 取 `/api/lhb`（服务端 60s 缓存，取数与聚合在 src/fetch/lhb_live.js）；
  * ② 渲染（连板梯队 / 晋级漏斗 / 晋级概念 / 涨停池 / 炸板池 / 龙虎榜 / 近 5 日情绪）；
  * ③ 交互（搜索、筛选、点列排序、概念下钻、60s 自动刷新、深浅色）。
- *
- * 口径不在本文件里发明：晋级 = 昨日第 N 板今天走到 N+1 板（`promoted` 由服务端算好并下传），
- * 封板率 = 涨停 ÷（涨停 + 炸板）。本文件只负责显示，避免"前端又算一遍"的漂移。
+ * 口径不在本文件里发明：晋级/封板率由服务端算好下传，本文件只显示（避免"前端又算一遍"的漂移）。
+ * 涨停板页专有的交互（列管理 / 排序下拉 / 下钻 / 导出）在 limitup_ui.js，本文件只在 bind 时挂一次。
  * ==========================================================================*/
 (function () {
   "use strict";
@@ -102,58 +101,57 @@
     if (out.sameDay) ((d.lhb.rows) || []).forEach(function (r) { out.lhb[r.code] = r; });
     return out;
   }
-  /* 涨停池行：N天M板（上游 `zttj.days/ct`，不是前端自己数的）+ 今日同时上榜 + 封板类型 + 未入候选原因 */
+  /* 徽章对象：`html` 直接进名称列，`text/tip` 供「+N」折叠后仍能读全（不丢信息，只不占版面）。
+   * ★ 2026-11-13 去噪：实测每行 6–7 枚徽章把名称列撑到 627px、行高 52px（37 行只露 8 行），
+   * 且**它们与列重复**：早/晚封=「首封」、厚/薄封单=「封单/流通」、多炸板=「炸板」、放量/缩量=「成交(亿)」、
+   * 质量档=「封板质量」⇒ 这些值已可读。折叠规则：前 3 枚直出，其余进「+N」的 title。 */
+  function bd(kind, text, tip) { return { html: tag(kind, text, tip), text: text, tip: tip || "" }; }
+  function badgeFold(B) {
+    if (!B.length) return "";
+    var head = B.slice(0, 3).map(function (x) { return x.html; }).join("");
+    if (B.length <= 3) return head;
+    var rest = B.slice(3).map(function (x) { return x.text + (x.tip ? "：" + x.tip : ""); }).join("\n");
+    return head + "<span class='tag more' title='" + esc(rest) + "'>+" + (B.length - 3) + "</span>";
+  }
+  /* 涨停池行徽章：**列里没有的信息**才直出（封板类型 / N天M板 / 上榜 / 龙头 / 未入候选 / 最高板 / 主力 / 联动）。
+   * 与列重复的派生标记折进「+N」。口径不变，只是不再重复占版面。 */
   function ztBadges(r) {
-    var out = "", z = r.ztStat;
-    if (z && z.days > z.ct && z.ct >= 2) {
-      out += tag("multi", z.days + "天" + z.ct + "板",
-        "近 " + z.days + " 个交易日涨停 " + z.ct + " 次（当前 " + r.lbc + " 连板；不是连续 " + z.ct + " 天）");
-    }
-    if (S.cross.sameDay && S.cross.lhb[r.code]) out += tag("lhb", "上榜", "今日同时上龙虎榜");
+    var B = [], z = r.ztStat, st = sealType(r), ti = r.tOpenIntent, mf = num(r.mainFlow);
+    if (st) B.push(bd(st === "一字板" ? "risk" : (st === "T字板" ? "multi" : "seal"), st, SEAL_DEF[st]));
+    if (z && z.days > z.ct && z.ct >= 2) B.push(bd("multi", z.days + "天" + z.ct + "板",
+      "近 " + z.days + " 个交易日涨停 " + z.ct + " 次（当前 " + r.lbc + " 连板；不是连续 " + z.ct + " 天）"));
+    if (S.cross.sameDay && S.cross.lhb[r.code]) B.push(bd("lhb", "上榜", "今日同时上龙虎榜"));
     var L = leadOf(r.code);
-    if (L) { var _rr = (L.roles || []).map(function (r) { return r === "market" ? "市场" : (r === "buyable" ? "可买" : "题材"); }); out += tag("lead", "👑", "龙头候选：" + _rr.join("/") +
-      ((L.concepts && L.concepts.length) ? " · " + L.concepts.join("/") : (L.concept ? " · " + L.concept : ""))); }
-    var st = sealType(r);
-    if (st) out += tag(st==="一字板"?"risk":(st==="T字板"?"multi":"seal"),st,SEAL_DEF[st]);
-    var ti=r.tOpenIntent; if(ti&&TI_D_BASE[ti]) out+=tag(ti==="主动"?"risk":(ti==="被动"?"seal":"multi"),ti==="主动"?"⚠T字·出货":(ti==="被动"?"✓T字·洗盘":"T字·不明"),tiTip(ti,r));
-    if(r.ftSealValue!=null) out+=tag("seal","💰"+(r.ftSealValue/1e8).toFixed(2)+"亿","同花顺封单"+(r.ftBreakCount!=null?"·炸板"+r.ftBreakCount:"")+(r.ftFirstSeal?"·首封"+r.ftFirstSeal:""));
-    /* ★ FTShare 封板质量评分（0-100） */
-    if(r.ftSealQuality&&r.ftSealQuality.score!=null) {
-      var sq=r.ftSealQuality, sqCls=sq.score>=70?"lead":(sq.score<40?"risk":"multi");
-      var sqLbl=sq.score>=70?"🟢强封":(sq.score<40?"🔴弱封":"🟡一般");
-      out+=tag(sqCls,sqLbl+"("+sq.score+")","封板质量评分：持续"+sq.sealPct+"%·平均开板"+sq.avgBreakSec+"s·封"+sq.enterCount+"次·炸"+sq.breakCount+"次");
-    }
-    if(r.ftTopBuyers&&r.ftTopBuyers.length) out+=tag("lhb","🏛同花顺榜","同花顺龙虎榜买1 "+(r.ftTopBuyers[0].net/1e4).toFixed(0)+"万");
-    if(r.ladderPos==="最高板") out+=tag("lead","🏔最高板","当日连板高度最高"); else if(r.ladderPos==="第二梯队") out+=tag("multi","📈第二梯队","仅次于最高板");
-    if(r.themeWidth!=null&&r.themeWidth>=3) out+=tag(r.themeWidth>=5?"lead":"multi",r.themeWidth>=5?"🔥强联动"+r.themeWidth:"🔗联动"+r.themeWidth,"所属题材当日涨停家数");
+    if (L) { var _rr = (L.roles || []).map(function (x) { return x === "market" ? "市场" : (x === "buyable" ? "可买" : "题材"); });
+      B.push(bd("lead", "👑", "龙头候选：" + _rr.join("/") + ((L.concepts && L.concepts.length) ? " · " + L.concepts.join("/") : (L.concept ? " · " + L.concept : "")))); }
+    if (r.ladderPos === "最高板") B.push(bd("lead", "🏔最高板", "当日连板高度最高"));
+    else if (r.ladderPos === "第二梯队") B.push(bd("multi", "📈第二梯队", "仅次于最高板"));
     var W = whyOf(r.code);
-    if (W && !W.in && (r.lbc || 0) >= 2) out += tag("risk", "未入候选", (W.why || []).join("；"));
-    /* ★ 晋级因子标签（多维度辅助判断，所有板数通用） */
+    if (W && !W.in && (r.lbc || 0) >= 2) B.push(bd("risk", "未入候选", (W.why || []).join("；")));
+    if (ti && TI_D_BASE[ti]) B.push(bd(ti === "主动" ? "risk" : (ti === "被动" ? "seal" : "multi"),
+      ti === "主动" ? "⚠T字·出货" : (ti === "被动" ? "✓T字·洗盘" : "T字·不明"), tiTip(ti, r)));
+    if (mf != null) B.push(bd(mf > 0 ? "lead" : "risk", mf > 0 ? "🟢主力流入" : "🔴主力流出",
+      "主力" + (mf > 0 ? "净流入 " : "净流出 ") + (Math.abs(mf) / 1e8).toFixed(2) + " 亿（同「今日快照」口径）"));
+    if (r.themeWidth != null && r.themeWidth >= 3) B.push(bd(r.themeWidth >= 5 ? "lead" : "multi",
+      r.themeWidth >= 5 ? "🔥强联动" + r.themeWidth : "🔗联动" + r.themeWidth, "所属题材当日涨停家数"));
+    /* ↓ 以下与表格列重复（首封 / 封单流通 / 炸板 / 成交 / 质量），只进「+N」 */
     if (st !== "一字板") {
       var fm = hhmmMin(r.qFirstSeal || r.firstSeal);
-      if (fm != null && fm <= 9*60+35) out += tag("lead", "🟢早封", "首封≤09:35，历史晋级率显著高于晚封");
-      else if (fm != null && fm > 14*60) out += tag("risk", "🔴晚封", "首封>14:00，历史晋级率偏低");
+      if (fm != null && (fm <= 9 * 60 + 35 || fm > 14 * 60)) B.push(bd(fm <= 9 * 60 + 35 ? "lead" : "risk", fm <= 9 * 60 + 35 ? "🟢早封" : "🔴晚封", "见「首封」列"));
       var sr = LhbDetail.sealRatio(r);
-      if (sr != null && sr >= 3) out += tag("lead", "🟢厚封单", "封单/流通≥3%，主力控盘强");
-      else if (sr != null && sr < 1) out += tag("risk", "🔴薄封单", "封单/流通<1%，回封后抛压大");
+      if (sr != null && (sr >= 3 || sr < 1)) B.push(bd(sr >= 3 ? "lead" : "risk", sr >= 3 ? "🟢厚封单" : "🔴薄封单", "见「封单/流通」列"));
       var bn = r.qOpenNum != null ? r.qOpenNum : (r.openNum != null ? r.openNum : null);
-      if (bn != null && bn >= 2) out += tag("risk", "🔴多炸板", "炸板≥2次，控盘弱");
-      /* 流通市值分档 */
-      var fc = num(r.qFloatCap || r.floatCap);
-      if (fc != null) {
-        if (fc < 3e9) out += tag("multi", "小盘", "流通<30亿，弹性大但流动性差");
-        else if (fc > 1e11) out += tag("seal", "大盘", "流通>100亿，封板需更多资金");
-      }
-      /* 成交额/换手 */
-      var amt = num(r.amount), to = num(r.qTurnover || r.turnover);
-      if (amt != null && amt > 5e8) out += tag("lead", "放量", "成交>5亿，资金参与度高");
-      else if (amt != null && amt < 1e8) out += tag("risk", "缩量", "成交<1亿，关注度低");
-      /* 主力净流入 */
-      var mf = num(r.mainFlow);
-      if (mf != null && mf > 0) out += tag("lead", "🟢主力流入", "主力净流入 " + (mf/1e8).toFixed(2) + "亿");
-      else if (mf != null && mf < 0) out += tag("risk", "🔴主力流出", "主力净流出 " + Math.abs(mf/1e8).toFixed(2) + "亿");
+      if (bn != null && bn >= 2) B.push(bd("risk", "🔴多炸板", "开板 " + bn + " 次，见「炸板」列"));
+      var fc = num(r.qFloatCap || r.floatCap), amt = num(r.amount);
+      if (fc != null && (fc < 3e9 || fc > 1e11)) B.push(bd(fc < 3e9 ? "multi" : "seal", fc < 3e9 ? "小盘" : "大盘", fc < 3e9 ? "流通<30亿" : "流通>100亿"));
+      if (amt != null && (amt > 5e8 || amt < 1e8)) B.push(bd(amt > 5e8 ? "lead" : "risk", amt > 5e8 ? "放量" : "缩量", "见「成交(亿)」列"));
     }
-    return out;
+    if (r.ftSealQuality && r.ftSealQuality.score != null) { var sq = r.ftSealQuality;
+      B.push(bd(sq.score >= 70 ? "lead" : (sq.score < 40 ? "risk" : "multi"),
+        (sq.score >= 70 ? "🟢强封" : (sq.score < 40 ? "🔴弱封" : "🟡一般")) + "(" + sq.score + ")",
+        "见「封板质量」列：持续" + sq.sealPct + "%·平均开板" + sq.avgBreakSec + "s·封" + sq.enterCount + "次")); }
+    if (r.ftTopBuyers && r.ftTopBuyers.length) B.push(bd("lhb", "🏛同花顺榜", "同花顺龙虎榜买1 " + (r.ftTopBuyers[0].net / 1e4).toFixed(0) + "万"));
+    return badgeFold(B);
   }
   function zbBadges(r) {
     return (S.cross.sameDay && S.cross.lhb[r.code]) ? tag("lhb", "上榜", "今日同时上龙虎榜") : "";
@@ -305,7 +303,8 @@
   }
   function renderTable(tbl, kind, rows, emptyText) {
     if (!tbl) return;
-    var cols = kind === "lhb" && window.LhbDetail ? window.LhbDetail.orderCols(COLS[kind], S.colOrder) : COLS[kind], st = S.sort[kind];
+    var LX = window.LimitupUI && window.LimitupUI.use(kind) ? window.LimitupUI : null;
+    var cols = LX ? LX.cols(kind, COLS[kind]) : (kind === "lhb" && window.LhbDetail ? window.LhbDetail.orderCols(COLS[kind], S.colOrder) : COLS[kind]), st = S.sort[kind];
     var th = "<tr>" + cols.map(function (c) {
       var on = c.k === st.k;
       var ar = on ? (st.d < 0 ? "▼" : "▲") : "";
@@ -313,8 +312,7 @@
       return "<th class='c-" + c.k + "' data-k='" + c.k + "' tabindex='0' aria-sort='" + as + "' title='" + (c.tip ? esc(c.tip) + "｜" : "") + "点击或按 Enter 按 " + esc(c.t) + " 排序'>" + esc(c.t) + "<span class='ar'>" + ar + "</span></th>";
     }).join("") + "</tr>";
     var tb = rows.length ? rows.map(function (r) {
-      /* 龙虎榜行可点开详情：`data-code` 给事件绑定用，键盘 Enter/Space 同效（见 bindLhbRows） */
-      var trAttr = kind === "lhb" ? " data-code='" + esc(r.code) + "' tabindex='0' title='点击查看详情'" : "";
+      var trAttr = kind === "lhb" ? " data-code='" + esc(r.code) + "' tabindex='0' title='点击查看详情'" : (LX ? " data-code='" + esc(r.code) + "' tabindex='0' title='点击查看详情 · 下钻'" : "");
       return "<tr" + trAttr + ">" + cols.map(function (c) { return "<td class='c-" + c.k + "' data-k='" + c.k + "'>" + c.fmt(r) + "</td>"; }).join("") + "</tr>";
     }).join("") : "<tr><td colspan='" + cols.length + "' class='empty'>" + esc(emptyText || "没有符合条件的标的") + "</td></tr>";
     tbl.querySelector("thead").innerHTML = th;
@@ -327,7 +325,8 @@
       });
     });
     if (window.LhbDetail) window.LhbDetail.wireSortKeys(tbl);
-    if (kind === "lhb" && window.LhbDetail) {
+    if (LX) LX.afterRender(tbl, kind, cols, rows);
+    else if (kind === "lhb" && window.LhbDetail) {
       window.LhbDetail.applyColVis(tbl, cols, S.hideCols);
       window.LhbDetail.wireColLayout(tbl, cols, S.colOrder, S.colW, function (rerender) {
         window.LhbDetail.saveLayout(S.colOrder, S.colW);
@@ -392,7 +391,7 @@
       g.sort(function (a, b) { return (b.fund || 0) - (a.fund || 0); });
       /* 每档最多铺 20 只（按封单降序）：1 板常有 60+ 只，全铺出来会把整页拉得很长（用户点名的「别太密集」）。
        * 剩下的靠档位标题的「N 只」+ 下方涨停池表（可搜索/排序）查看 —— 不是把它们丢掉。 */
-      var shown = g.slice(0, 20);
+      var shown = g.slice(0, window.LimitupUI ? window.LimitupUI.ladderCap() : 20);
       groups.push("<div class='rung'><div class='h h" + (h >= 4 ? 4 : h) + "'>" + h + " 板<br><span class='sub'>" + g.length + " 只</span></div><div class='names'>" +
         shown.map(function (r) {
           return "<span class='stk" + (r.promoted ? " prom" : "") + "' data-code='" + esc(r.code) + "' tabindex='0' role='button' title='" + esc(r.ind || "") + " · 封单 " + yi(r.fund) + " 亿 · 首封 " + esc(r.firstSeal || "—") + (r.promoted ? " · 晋级" : "") + "（点击或按 Enter 在涨停池定位）" + "'>" +
@@ -487,7 +486,6 @@
   }
 
   /* ---------------- 渲染：情绪/推演 + 龙头候选 ---------------- */
-  function pct1(v) { var n = num(v); return n == null ? "—" : (n * 100).toFixed(1) + "%"; }
   function rankText(p) { var n = num(p); return n == null ? "—" : "近史分位 " + Math.round(n * 100) + "%"; }
   function statusTag(st) {
     if (st === "passed") return tag("verified", "已验证", "留出段通过预注册判据");
@@ -521,11 +519,16 @@
     } else {
       cards.push("<div class='mcard wide'><b>—</b><span class='ml'>同状态次日分布</span><span class='mp'>样本不足（n<10）</span></div>");
     }
+    /* ★ 2026-11-13：今日该看的放首屏；H4/H8/H9a 的留出与 p 值折进 <details>（改前与「涨停家数」同权重占首屏）。 */
+    var evi = [], st = a.sealTypes || {}, nH = st["换手板"] || 0, nT = st["T字板"] || 0, nO = st["一字板"] || 0, nAll = nH + nT + nO;
+    cards.push("<div class='mcard wide'><b>换手 " + nH + " / T字 " + nT + " / 一字 " + nO + "</b><span class='ml'>封板结构</span>" +
+      "<span class='mp'>一字=竞价封死未开；T字=开板后回封；换手=盘中换手后封板</span>" +
+      (nAll ? "<div class='sealbar' role='img' aria-label='" + ("换手 " + nH + " / T字 " + nT + " / 一字 " + nO) + "'>" +
+        "<i class='s-h' style='width:" + (nH / nAll * 100).toFixed(1) + "%'></i><i class='s-t' style='width:" + (nT / nAll * 100).toFixed(1) + "%'></i>" +
+        "<i class='s-o' style='width:" + (nO / nAll * 100).toFixed(1) + "%'></i></div>" : "") + "</div>");
     var lv=a.eval&&a.eval.leader, tv=a.eval&&a.eval.theme, th=tv&&tv.holdout;
     var tvD = th?"留出 n="+th.nLead+" · "+(th.uplift*100).toFixed(1)+"pp · |t|="+(th.tUplift&&th.tUplift.t!=null?Math.abs(th.tUplift.t).toFixed(2):"—"):"留出段未产出";
-    cards.push("<div class='mcard wide'><b>题材龙头（H8 口径）"+statusTag(tv?tv.status:null)+"</b><span class='ml'>题材=≥3只共享的非通用事件标签（名称梗也算）；龙头须 2 板以上</span><span class='mp'>"+esc(tvD)+(tv?"":"（旧口径 H1 "+(lv?statusTag(lv.status):"—")+"）")+"</span></div>");
-    var st=a.sealTypes||{}, stTxt="换手 "+(st["换手板"]||0)+" / T字 "+(st["T字板"]||0)+" / 一字 "+(st["一字板"]||0);
-    cards.push("<div class='mcard wide'><b>"+stTxt+"</b><span class='ml'>封板结构</span><span class='mp'>一字=竞价封死未开；T字=开板后回封；换手=盘中换手后封板</span></div>");
+    evi.push("<div class='mcard wide'><b>题材龙头（H8 口径）"+statusTag(tv?tv.status:null)+"</b><span class='ml'>题材=≥3只共享的非通用事件标签（名称梗也算）；龙头须 2 板以上</span><span class='mp'>"+esc(tvD)+(tv?"":"（旧口径 H1 "+(lv?statusTag(lv.status):"—")+"）")+"</span></div>");
     /* T字板开板意图分布 + H9a 差异检验 */
     var ti = a.tIntents || {}, tiN = (ti["主动"]||0)+(ti["被动"]||0)+(ti["中性"]||0);
     if (tiN > 0) {
@@ -533,7 +536,7 @@
       var irAvg = function(t) { var h=0,n=0; irA.forEach(function(x){if(x.intent===t&&x.sufficient){h+=x.hit;n+=x.n;}}); return n?{rate:h/n,n:n}:null; };
       var pR=irAvg("被动"), aR=irAvg("主动"), nR=irAvg("中性");
       var tiTxt = "被动 "+(ti["被动"]||0)+(pR?"("+(pR.rate*100).toFixed(0)+"%)":"")+" / 主动 "+(ti["主动"]||0)+(aR?"("+(aR.rate*100).toFixed(0)+"%)":"")+" / 中性 "+(ti["中性"]||0)+(nR?"("+(nR.rate*100).toFixed(0)+"%)":"");
-      cards.push("<div class='mcard wide'><b>"+tiTxt+"</b><span class='ml'>T字板开板意图（今日）</span><span class='mp'>括号内为历史次日涨停率·被动≈洗盘·主动≈出货·仅供参考</span></div>");
+      evi.push("<div class='mcard wide'><b>"+tiTxt+"</b><span class='ml'>T字板开板意图（今日）</span><span class='mp'>括号内为历史次日涨停率·被动≈洗盘·主动≈出货·仅供参考</span></div>");
     }
     var ie = a.intentEval;
     if (ie && ie.status !== "insufficient") {
@@ -541,15 +544,17 @@
       var ieV = ie.pval!=null?(ie.pval<0.001?"<0.001":ie.pval.toFixed(3)):"—", ieH = ie.halves||{};
       var h1d = ieH.first&&ieH.first.diff!=null?(ieH.first.diff*100).toFixed(1)+"pp":"—";
       var h2d = ieH.second&&ieH.second.diff!=null?(ieH.second.diff*100).toFixed(1)+"pp":"—";
-      cards.push("<div class='mcard wide'><b>被动 "+(ie.pRate!=null?(ie.pRate*100).toFixed(1):"—")+"% vs 主动 "+(ie.aRate!=null?(ie.aRate*100).toFixed(1):"—")+"%</b><span class='ml'>T字板意图差异检验（H9a）"+(ieP?" "+statusTag("passed"):" "+statusTag("failed"))+"</span><span class='mp'>差值 "+ieD+" · p="+ieV+" · 两半 "+h1d+"/"+h2d+" · 被动n="+(ie.pN||"—")+" 主动n="+(ie.aN||"—")+"</span></div>");
+      evi.push("<div class='mcard wide'><b>被动 "+(ie.pRate!=null?(ie.pRate*100).toFixed(1):"—")+"% vs 主动 "+(ie.aRate!=null?(ie.aRate*100).toFixed(1):"—")+"%</b><span class='ml'>T字板意图差异检验（H9a）"+(ieP?" "+statusTag("passed"):" "+statusTag("failed"))+"</span><span class='mp'>差值 "+ieD+" · p="+ieV+" · 两半 "+h1d+"/"+h2d+" · 被动n="+(ie.pN||"—")+" 主动n="+(ie.aN||"—")+"</span></div>");
     }
     var ml = a.eval && a.eval.marketLeader;
     if (ml) {
       var mp = ml.uplift==null?"—":"提升 "+(ml.uplift*100).toFixed(1)+"pp（"+(ml.leaderRate*100).toFixed(1)+"% vs "+(ml.baseRate*100).toFixed(1)+"%）"+(ml.ci?" · 90%CI "+(ml.ci[0]*100).toFixed(0)+"~"+(ml.ci[1]*100).toFixed(0)+"%":"");
       mp += " · 含一字 "+(ml.oneWordRate==null?"—":(ml.oneWordRate*100).toFixed(0)+"%")+" · 可买 "+(ml.buyUplift==null?"—":(ml.buyUplift*100).toFixed(1)+"pp");
-      cards.push("<div class='mcard wide'><b>市场龙头（H4 口径）"+statusTag(ml.status)+"</b><span class='ml'>连板→成交额；"+(ml.holdoutDays||"—")+" 天留出</span><span class='mp'>"+mp+"</span></div>");
+      evi.push("<div class='mcard wide'><b>市场龙头（H4 口径）"+statusTag(ml.status)+"</b><span class='ml'>连板→成交额；"+(ml.holdoutDays||"—")+" 天留出</span><span class='mp'>"+mp+"</span></div>");
     }
-    box.innerHTML = cards.join("");
+    box.innerHTML = cards.join("") + (evi.length
+      ? "<details class='evi'><summary>📐 口径与证据（H4 / H8 / H9a · 留出检验与 p 值）<span class='sub'>历史 " + (a.windowDays || "—") + " 天，不是预测</span></summary><div class='evigrid'>" + evi.join("") + "</div></details>"
+      : "");
     $("moodNote").textContent = "历史 " + (a.windowDays || "—") + " 天 · 截至 " + dashDay(a.asOf) +
       (a.stale ? " · ⚠ 统计已过期" : "") + " · 不是预测";
   }
@@ -578,117 +583,110 @@
     }
     return null;
   }
+  /* 次日概率格（2026-11-13 去噪）：格内只留数字，样本/训练至/CI/驱动因子/意图率/影响因子全部进 tooltip
+   * （实测该列曾占 260px、37 行各重复一遍「样本=17053 · 至11-11」）。⚠ 保留 `var c = x.prob;` / `c.sampleTo` /
+   * `c.v2` / `c.kind === "logit"`：`test_lhb_prob_v2.js` ⑥ 靠它们证明「只读 v2、冻表回退已删」。 */
   function probCell(x) {
     var c = x.prob;
-    if (!c || c.p == null) return "<span class='sub' title='服务端未给出概率（stats.probV2 缺失或该行无特征）'>样本不可用</span>";
-    if (!(c.n >= 20)) return "<span class='sub'>样本不足</span>";
-    var FB_TIP = { fine: "四维精细格（首封·开板·封单比·板数）", streak: "同板数档汇总" };
-    var fbLabel = c.fallback ? "<span class='sub' title='" + (FB_TIP[c.fallback]||"") + "'>≈</span>" : "";
-    /* ★ v2（stats.probV2）：tooltip 必须写明模型 / 训练至哪天 / 前 3 个驱动因子（docs/lhb_prob_v2_prereg.md） */
-    var vtip = c.v2 ? "模型 " + (c.kind === "logit" ? "逻辑回归" : "分格基准率") + " · 训练至 " + (c.sampleTo || "—") + ((c.drivers && c.drivers.length) ? "\n" + c.drivers.map(function (d) { return d.label + " " + (d.pp > 0 ? "+" : "") + d.pp.toFixed(1) + "pp"; }).join(" · ") : "") : "";
-    var html = fbLabel + "<b class='up'" + (vtip ? " title='" + esc(vtip) + "'" : "") + ">" + (c.p * 100).toFixed(1) + "%</b><span class='sub r'>" + (c.kind === "logit" ? "样本" : "n") + "=" + c.n + (c.sampleTo ? " · 至" + String(c.sampleTo).slice(5) : "") + (c.ci ? " · " + (c.ci[0] * 100).toFixed(0) + "~" + (c.ci[1] * 100).toFixed(0) + "%" : "") + "</span>";
-    /* ★ 2026-11-08：该子组**样本外**偏差 >8pp 时给个 ⚠（模型改不动就把它写在脸上，别让用户以为算错） */
-    if (c.calib) html += "<span class='sub' title='该子组样本外偏差 " + (c.calib.bias > 0 ? "+" : "") + (c.calib.bias * 100).toFixed(1) + "pp（n=" + c.calib.n + "，实际 " + (c.calib.rate * 100).toFixed(1) + "%）'> ⚠</span>";
-    /* T字板：追加意图分档的次日涨停率 */
+    if (!c || c.p == null) return "<span class='sub' title='服务端未给出概率（stats.probV2 缺失或该行无特征）'>—</span>";
+    if (!(c.n >= 20)) return "<span class='sub' title='该格样本不足 20 条，不给概率（不拿 0 冒充）'>样本不足</span>";
+    var FB_TIP = { fine: "四维精细格（首封·开板·封单比·板数）", streak: "同板数档汇总" }, tip = [];
+    tip.push((c.kind === "logit" ? "逻辑回归" : "分格基准率") + " · " + (c.kind === "logit" ? "样本" : "n") + "=" + c.n + " · 训练至 " + (c.sampleTo || "—"));
+    if (c.fallback) tip.push("回退档：" + (FB_TIP[c.fallback] || "同板数档"));
+    if (c.ci) tip.push("CI " + (c.ci[0] * 100).toFixed(0) + "~" + (c.ci[1] * 100).toFixed(0) + "%");
+    if (c.v2 && c.drivers && c.drivers.length) tip.push("驱动因子：" + c.drivers.map(function (d) { return d.label + " " + (d.pp > 0 ? "+" : "") + d.pp.toFixed(1) + "pp"; }).join(" · "));
+    if (c.calib) tip.push("⚠ 该子组样本外偏差 " + (c.calib.bias > 0 ? "+" : "") + (c.calib.bias * 100).toFixed(1) + "pp（n=" + c.calib.n + "，实际 " + (c.calib.rate * 100).toFixed(1) + "%）");
     var ir = intentRateFor(x);
-    if (ir) {
-      var diff = ir.rate - c.p;
-      var arrow = diff > 0.02 ? "↑" : (diff < -0.02 ? "↓" : "");
-      var cls = diff > 0.02 ? "up" : (diff < -0.02 ? "down" : "");
-      html += "<br><span class='sub " + cls + "'>" + esc(ir.intent) + " " + (ir.rate * 100).toFixed(1) + "%" +
-        (arrow ? " " + arrow : "") + " n=" + ir.n + "</span>";
-    }
-    /* ★ 影响因子摘要（帮助用户理解概率背后的逻辑） */
-    var factors = [];
-    var fm = hhmmMin(x.qFirstSeal || x.firstSeal);
-    if (fm != null) { if (fm <= 9*60+35) factors.push("早封"); else if (fm > 14*60) factors.push("晚封"); }
+    if (ir) tip.push("T字" + ir.intent + "：历史次日涨停 " + (ir.rate * 100).toFixed(1) + "%（n=" + ir.n + "）");
+    var fs = probFactors(x);
+    if (fs.length) tip.push("影响因子：" + fs.join("·"));
+    return (c.fallback ? "<span class='sub'>≈</span>" : "") + "<b class='up'" + (c.calib ? " style='border-bottom:1px dotted #d29922'" : "") +
+      " title='" + esc(tip.join("\n")) + "'>" + (c.p * 100).toFixed(1) + "%</b>" + (c.calib ? "<span class='sub'>⚠</span>" : "");
+  }
+  /* 影响因子摘要（原内联在 probCell 里；2026-11-13 提成纯函数以便折叠与单测）。口径不变。 */
+  function probFactors(x) {
+    var f = [], fm = hhmmMin(x.qFirstSeal || x.firstSeal);
+    if (fm != null) { if (fm <= 9 * 60 + 35) f.push("早封"); else if (fm > 14 * 60) f.push("晚封"); }
     var sr = LhbDetail.sealRatio(x);
-    if (sr != null) { if (sr >= 3) factors.push("厚封单"); else if (sr < 1) factors.push("薄封单"); }
+    if (sr != null) { if (sr >= 3) f.push("厚封单"); else if (sr < 1) f.push("薄封单"); }
     var fc = num(x.qFloatCap || x.floatCap);
-    if (fc != null) { if (fc < 3e9) factors.push("小盘"); else if (fc > 1e11) factors.push("大盘"); }
+    if (fc != null) { if (fc < 3e9) f.push("小盘"); else if (fc > 1e11) f.push("大盘"); }
     var amt = num(x.amount);
-    if (amt != null) { if (amt > 5e8) factors.push("放量"); else if (amt < 1e8) factors.push("缩量"); }
+    if (amt != null) { if (amt > 5e8) f.push("放量"); else if (amt < 1e8) f.push("缩量"); }
     var bn = x.qOpenNum != null ? x.qOpenNum : (x.openNum != null ? x.openNum : null);
-    if (bn != null && bn >= 2) factors.push("多炸板");
+    if (bn != null && bn >= 2) f.push("多炸板");
     var mf = num(x.mainFlow);
-    if (mf != null) { if (mf > 0) factors.push("主力流入"); else if (mf < 0) factors.push("主力流出"); }
-    if (x.ftSealQuality && x.ftSealQuality.score != null) { var sqs=x.ftSealQuality.score; if(sqs>=70)factors.push("强封("+sqs+")"); else if(sqs<40)factors.push("弱封("+sqs+")"); }
-    /* ★ 第3期：消息面情绪（展示层辅助，不参与概率计算） */
+    if (mf != null) { if (mf > 0) f.push("主力流入"); else if (mf < 0) f.push("主力流出"); }
+    if (x.ftSealQuality && x.ftSealQuality.score != null) { var s = x.ftSealQuality.score; if (s >= 70) f.push("强封(" + s + ")"); else if (s < 40) f.push("弱封(" + s + ")"); }
     var a2 = analysis();
     if (a2 && a2.sentCells && a2.sentCells.length) {
-      var lk2 = x.lbc != null ? x.lbc : x.streak, sk2 = lk2 >= 5 ? ">=5" : String(lk2);
-      var SENT_LABEL = { bull: "🟢利好", neutral: "⚪中性", bear: "🔴利空" };
-      for (var si = 0; si < a2.sentCells.length; si++) {
-        var sc = a2.sentCells[si];
-        if (sc.streak === sk2 && sc.sentiment !== "none" && sc.sufficient) {
-          factors.push(SENT_LABEL[sc.sentiment] || sc.sentiment);
-          break;
-        }
+      var LAB = { bull: "🟢利好", neutral: "⚪中性", bear: "🔴利空" }, lk = x.lbc != null ? x.lbc : x.streak, sk = lk >= 5 ? ">=5" : String(lk);
+      for (var i = 0; i < a2.sentCells.length; i++) {
+        var sc = a2.sentCells[i];
+        if (sc.streak === sk && sc.sentiment !== "none" && sc.sufficient) { f.push(LAB[sc.sentiment] || sc.sentiment); break; }
       }
     }
-    if (factors.length) html += "<br><span class='sub' title='影响晋级的关键因子'>" + factors.join("·") + "</span>";
-    return html;
+    return f;
   }
   function renderLeaders() {
     var tbl = $("leaderTbl"), a = analysis();
-    var head = ["代码", "名称", "题材", "连板", "首封", "封板", "封板质量", "封单/流通", "开板", "龙虎榜参考", "主力净流入", "次日概率", "历史次日晋级", "风险"];
-    /* ★ 龙头表列说明（#1 口径）：这些列以前只有列名，来源与含义靠猜 */
-    var LEAD_TIP = {
-      "封板质量": "FTShare 封板质量 0–100（持续封板占比 40% + 平均开板时长 30% + 封板次数 20% + 炸板次数 10%）。⚠ 只描述当日封板过程：实测（2025-11~2026-11）次日涨停率强封 22.6% > 一般 16.1% > 弱封 13.0%，但次日开盘溢价也更高、开盘买收益更低 ⇒ 质量高 ≠ 概率低，也不等于开盘买更赚；未进入概率模型（见 docs/lhb_prob_v4_prereg.md）",
+    /* ★ 2026-11-13：14 列表格装 1–2 行龙头 ⇒ 1440 下横溢（实测 1496 > 1357）。改为卡片，复用抽屉的 .dgrid/.dcell。 */
+    var TIP = {
+      "封板质量": "FTShare 封板质量 0–100（持续封板 40% + 开板时长 30% + 封板次数 20% + 炸板 10%）。⚠ 只描述当日封板过程：强封次日涨停率更高，但开盘溢价也更高 ⇒ 质量高 ≠ 开盘买更赚；未进入概率模型（见 docs/lhb_prob_v4_prereg.md）",
       "封单/流通": "同花顺封单额 ÷ 同花顺流通市值（与概率模型同一源）",
-      "次日概率": "逻辑回归（246 天 · 12 列）预测「次日仍在涨停池」的概率，不是收益率；训练至见单元格",
+      "次日概率": "逻辑回归（246 天 · 12 列）预测「次日仍在涨停池」的概率，不是收益率；悬停看样本与训练至",
       "历史次日晋级": "4 维精细格的同类历史晋级率（首封·开板·封单比·板数），与「次日概率」是两套口径",
       "主力净流入": "东财当日主力净流入（元），仅展示",
-      "开板": "当日开板次数（同花顺优先，缺失用 FTShare 炸板次数）"
+      "开板": "当日开板次数（同花顺优先，缺失用 FTShare 炸板次数）",
+      "连板": "连板数 = 连续在涨停池的天数"
     };
-    if (!a) {
-      tbl.querySelector("thead").innerHTML = "";
-      tbl.querySelector("tbody").innerHTML = "<tr><td class='empty'>历史统计未生成（见上方说明）</td></tr>";
-      $("leaderNote").textContent = ""; return;
-    }
+    if (!a) { tbl.innerHTML = "<div class='empty'>历史统计未生成（见上方说明）</div>"; $("leaderNote").textContent = ""; return; }
     var want = S.ldTab === "buy" ? "buyable" : S.ldTab;
     var rows = (a.leaders || []).filter(function (x) { return (x.roles || [x.role]).indexOf(want) >= 0; });
-    tbl.querySelector("thead").innerHTML = "<tr>" + head.map(function (h) { return "<th class='no-sort'" + (LEAD_TIP[h] ? " title='" + esc(LEAD_TIP[h]) + "'" : "") + ">" + h + "</th>"; }).join("") + "</tr>";
     if (!rows.length) {
-      tbl.querySelector("tbody").innerHTML = "<tr><td colspan='" + head.length + "' class='empty'>" +
-        (S.ldTab === "buy" ? "没有 2 板以上的可买龙头（一字板不计入）"
-          : (S.ldTab === "concept" ? "没有 ≥3 只共享题材、且含 2 板以上龙头的组" : "没有符合条件的龙头候选")) + "</td></tr>";
+      tbl.innerHTML = "<div class='empty'>" + (S.ldTab === "buy" ? "没有 2 板以上的可买龙头（一字板不计入）"
+        : (S.ldTab === "concept" ? "没有 ≥3 只共享题材、且含 2 板以上龙头的组" : "没有符合条件的龙头候选")) + "</div>";
     } else {
-      tbl.querySelector("tbody").innerHTML = rows.map(function (x) {
+      tbl.innerHTML = "<div class='lcards'>" + rows.map(function (x) {
+        var st = sealType(x), sq = x.ftSealQuality, mf = num(x.mainFlow);
         var base = x.base ? "<b class='" + (x.base.rate >= 0.2 ? "up" : "") + "'>" + (x.base.rate * 100).toFixed(1) + "%</b>" +
-          "<span class='sub r'>n=" + x.base.n + " · " + (x.base.ci ? (x.base.ci[0] * 100).toFixed(0) + "~" + (x.base.ci[1] * 100).toFixed(0) + "%" : "—") +
-          (x.base.fallback === "streak" ? " · 同板数档" : "") + "</span>"
-          : "<span class='sub'>样本不足</span>";
-        var flags = (x.flags || []).map(function (f) { return tag("risk", f, badgeTip(f)); }).join("") || "<span class='sub'>—</span>";
+          "<span class='sub r'>n=" + x.base.n + (x.base.ci ? " · " + (x.base.ci[0] * 100).toFixed(0) + "~" + (x.base.ci[1] * 100).toFixed(0) + "%" : "") +
+          (x.base.fallback === "streak" ? " · 同板数档" : "") + "</span>" : "<span class='sub'>样本不足</span>";
         var roles = (x.roles || [x.role]).map(function (r) { return r === "market" ? "市场" : (r === "buyable" ? "可买" : "题材"); }).join("/");
         var cs = x.concepts && x.concepts.length ? x.concepts : (x.concept ? [x.concept] : []);
-        var concept = cs.length ? esc(cs[0]) + (cs.length > 1 ? "<span class='sub r'>+" + (cs.length - 1) + "</span>" : "") : "<span class='sub'>—</span>";
-        var st = sealType(x), sq = x.ftSealQuality, mf = num(x.mainFlow);
-        return "<tr data-code='" + esc(x.code) + "' tabindex='0' title='点击或按 Enter 在涨停池定位' style='cursor:pointer'>" +
-          "<td><span class='code'>" + esc(x.code) + "</span></td>" +
-          "<td><b>" + esc(x.name) + "</b> " + tag("lead", roles) + "</td>" +
-          "<td title='" + esc(cs.join(" / ")) + "'>" + concept + (x.themeWidthLabel ? " <span class='sub'>" + esc(x.themeWidthLabel) + "</span>" : "") + "</td>" +
-          "<td>" + (x.streak != null ? x.streak + " 板" : "—") + (x.days ? "<span class='sub r'>" + x.days + "天" + (x.boards || "") + "板</span>" : "") + (x.ladderPos ? " <span class='sub'>" + esc(x.ladderPos) + "</span>" : "") + "</td>" +
-          "<td>" + esc(x.firstSeal || "—") + "</td>" +
-          "<td>" + (st ? tag(st==="一字板"?"risk":(st==="T字板"?"multi":"seal"),st,SEAL_DEF[st]) : "—") + (x.tOpenIntent&&TI_D_BASE[x.tOpenIntent] ? " "+tag(x.tOpenIntent==="主动"?"risk":(x.tOpenIntent==="被动"?"seal":"multi"),x.tOpenIntent==="主动"?"⚠T字·出货":(x.tOpenIntent==="被动"?"✓T字·洗盘":"T字·不明"),tiTip(x.tOpenIntent,x)) : "") + "</td>" +
-          "<td>" + (sq && sq.score != null ? "<span class='" + (sq.score >= 70 ? "up" : (sq.score < 40 ? "down" : "")) + "' title='持续" + sq.sealPct + "%·开板" + sq.avgBreakSec + "s·封" + sq.enterCount + "次·炸" + sq.breakCount + "次'>" + sq.score + "</span>" : "<span class='sub'>—</span>") + "</td>" +
-          "<td>" + (x.sealRatio != null ? (x.sealRatio * 100).toFixed(2) + "%" : "—") + "</td>" +
-          "<td>" + (x.openNum != null ? x.openNum : "—") + "</td>" +
-          "<td>" + lhbCell(x) + "</td>" +
-          "<td>" + (mf == null ? "<span class='sub'>—</span>" : "<span class='" + (mf > 0 ? "up" : "down") + "'>" + (mf > 0 ? "+" : "") + (mf / 1e8).toFixed(2) + "亿</span>") + "</td>" +
-          "<td>" + probCell(x) + "</td>" +
-          "<td>" + base + "</td>" +
-          "<td>" + flags + "</td></tr>";
-      }).join("");
+        var cells = [
+          ["连板", (x.streak != null ? x.streak + " 板" : "—") + (x.days ? " · " + x.days + "天" + (x.boards || "") + "板" : "")],
+          ["首封", esc(x.firstSeal || "—")],
+          ["封板", st ? tag(st === "一字板" ? "risk" : (st === "T字板" ? "multi" : "seal"), st, SEAL_DEF[st]) : "—"],
+          ["封板质量", sq && sq.score != null ? "<b class='" + (sq.score >= 70 ? "up" : (sq.score < 40 ? "down" : "")) + "' title='持续" + sq.sealPct + "%·开板" + sq.avgBreakSec + "s·封" + sq.enterCount + "次·炸" + sq.breakCount + "次'>" + sq.score + "</b>" : "—"],
+          ["封单/流通", x.sealRatio != null ? (x.sealRatio * 100).toFixed(2) + "%" : "—"],
+          ["开板", x.openNum != null ? x.openNum + " 次" : "—"],
+          ["次日概率", probCell(x)],
+          ["历史次日晋级", base],
+          ["主力净流入", mf == null ? "—" : "<b class='" + (mf > 0 ? "up" : "down") + "'>" + (mf > 0 ? "+" : "") + (mf / 1e8).toFixed(2) + " 亿</b>"],
+          ["龙虎榜参考", lhbCell(x)]
+        ];
+        return "<div class='lcard' data-code='" + esc(x.code) + "' tabindex='0' role='button' title='点击或按 Enter 在涨停池定位'>" +
+          "<div class='lhead'><b>" + esc(x.name) + "</b><span class='code'>" + esc(x.code) + "</span><span class='tag lead'>" + esc(roles) + "</span>" +
+          (x.tOpenIntent && TI_D_BASE[x.tOpenIntent] ? tag(x.tOpenIntent === "主动" ? "risk" : (x.tOpenIntent === "被动" ? "seal" : "multi"), "T字·" + x.tOpenIntent, tiTip(x.tOpenIntent, x)) : "") +
+          "<span class='lstreak'>" + (x.streak != null ? x.streak : "—") + " 板</span></div>" +
+          "<div class='lconcept' title='" + esc(cs.join(" / ")) + "'>" + (cs.length ? esc(cs.join(" / ")) : "<span class='sub'>无 ≥3 只共享的题材</span>") +
+          (x.themeWidthLabel ? " <span class='sub'>" + esc(x.themeWidthLabel) + "</span>" : "") +
+          (x.ladderPos ? " " + tag("multi", x.ladderPos, "当日连板高度位置") : "") + "</div>" +
+          "<div class='dgrid'>" + cells.map(function (c) {
+            return "<div class='dcell'><span" + (TIP[c[0]] ? " title='" + esc(TIP[c[0]]) + "'" : "") + ">" + c[0] + "</span><b>" + c[1] + "</b></div>";
+          }).join("") + "</div>" +
+          "<div class='ltags'>" + ((x.flags || []).map(function (f) { return tag("risk", f, badgeTip(f)); }).join("") || "<span class='sub'>无风险标记</span>") + "</div></div>";
+      }).join("") + "</div>";
     }
-    Array.prototype.forEach.call(tbl.querySelectorAll("tbody tr[data-code]"), function (tr) {
+    Array.prototype.forEach.call(tbl.querySelectorAll(".lcard[data-code]"), function (el) {
       var go = function () {
-        S.q = tr.getAttribute("data-code"); $("q").value = S.q; renderAll();
+        S.q = el.getAttribute("data-code"); $("q").value = S.q; renderAll();
         var zt = $("ztTbl"); if (zt && zt.scrollIntoView) zt.scrollIntoView({ behavior: "smooth", block: "center" });
       };
-      tr.addEventListener("click", go);
-      /* 这一页其它可点元素（龙虎榜行、美股行）都支持 Enter/Space，龙头候选此前只认鼠标 —— 补齐同一口径。 */
-      if (window.LhbDetail) window.LhbDetail.keyAct(tr, go);
+      el.addEventListener("click", go);
+      /* 这一页其它可点元素（龙虎榜行、梯队名称）都支持 Enter/Space —— 龙头卡片同口径。 */
+      if (window.LhbDetail) window.LhbDetail.keyAct(el, go);
     });
     var tv = a.eval && a.eval.theme;
     var ml = a.eval && a.eval.marketLeader;
@@ -885,6 +883,8 @@
      * 旧键 `dsh_lhb_theme` 的迁移与删除在 theme_core.read() 里完成（读一次就搬走）。 */
     applyTheme(Theme.read());
     var bt = $("btnTheme"); if (bt) bt.addEventListener("click", function () { applyTheme(Theme.toggle()); });
+    /* 涨停板页专有交互（列管理 / 排序下拉 / 行下钻 / 复制导出）：模块只在 /limitup 加载，别处不存在 ⇒ 此处判空。 */
+    if (window.LimitupUI) window.LimitupUI.mount({ state: S, renderAll: renderAll, baseCols: COLS, analysis: analysis, sealType: sealType, chainsOf: chainsOf, leadOf: leadOf });
     setInterval(function () { if (!document.hidden) load(false); }, 60000);
     document.addEventListener("visibilitychange", function () { if (!document.hidden) load(false); });
   }
