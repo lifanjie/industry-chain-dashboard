@@ -242,6 +242,13 @@ chk("缺 name 用代码兜底", /900003/.test(P.html({ positions: [{ code: "9000
 chk("stop=0 / 负数按未设止损处理", P.bucket({ code: "X", stop: 0 }, { price: 10, stopGap: null }) === 2 && P.bucket({ code: "X", stop: -3 }, { price: 10, stopGap: null }) === 2);
 chk("★ 「接近」阈值只有一处定义（3%）", P.NEAR_PCT === 3 && (SRC.match(/^const POS_NEAR_PCT = /gm) || []).length === 1);
 chk("★ 3% 没有被散落成字面量（文件里不出现 `stopGap < 3` 这类写法）", !/stopGap\s*<\s*3\b/.test(SRC));
+/* 决策数据（链强弱/同链候选）必须吃**合并后的报价**，否则持仓在别的链时「主力净流入」恒为 —、
+ * 候选的今日/20 日也全是 —（2026-11-14 修）。这条钉住调用点，防止以后有人改回只读 state.map。 */
+const POSJS = fs.readFileSync(path.join(DIR, "public", "js", "positions.js"), "utf8");
+chk("★ 决策数据用合并报价：链强弱 groupStats 收 map、候选收 qmap、20 日回退本地日线",
+  /groupStats\(rows, \{ state: \{ map: qmap \|\| state\.map \} \}\)/.test(POSJS) &&
+  /posChainOf\(p\.code, qmap\)/.test(POSJS) && /posCandidatesOf\(p\.code, 6, qmap\)/.test(POSJS) &&
+  /barsCloses\(s\.code\)/.test(POSJS) && /retN\(cl, 20\)/.test(POSJS));
 
 console.log("\n========================================================");
 if (fail) { console.log("✗ 失败 " + fail + " 项 / 通过 " + pass + " 项"); process.exit(1); }

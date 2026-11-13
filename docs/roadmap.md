@@ -21,7 +21,7 @@
 > · [docs/roadmap/2026-Q4-2.md](2026-Q4-2.md) —— 49 节（§五百七十八 → §§六百二十六 转向看板本身：**首次真跑浏览器套件**，40 过 1 败（2026-10-04）），2492 行
 > · [docs/roadmap/2026-Q4-3.md](2026-Q4-3.md) —— 51 节（§§六百二十七 那条浏览器失败的定性：**判据的假设太窄**，修正后 41/41 全过（2026-10-04） → §§六百五十三 发布：两处显示缺陷修复上线生产（壳 v108 → v114）（2026-10-06）），2497 行
 > · [docs/roadmap/2026-Q4-4.md](2026-Q4-4.md) —— 47 节（§§六百五十四 可行性核查：用 `ashare_kline_full` 扩长历史面板（只读，未改任何数据）（2026-10-08） → §§六百五十七 给「第 5 项」补上**接线守卫**：删掉那句接线之前，全仓**没有任何断言会红**（2026-10-08）），2471 行
-> · [docs/roadmap/2026-Q4-5.md](2026-Q4-5.md) —— 52 节（§§六百五十六 收尾全套抓到 9 项失败 ⇒ 5 项是我上轮的流程漏检 → §§七百〇七 龙虎榜 / 涨停板界面 BUG 修复（2026-11-08）），1853 行
+> · [docs/roadmap/2026-Q4-5.md](2026-Q4-5.md) —— 53 节（§§六百五十六 收尾全套抓到 9 项失败 ⇒ 5 项是我上轮的流程漏检 → §§七百〇六 龙虎榜 / 涨停板界面视觉改版（设计师视角，2026-11-08）），1884 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -507,38 +507,6 @@ B2b 差 0.4% 没过（0.1451 > 0.98×0.1477），B3 相对"已落地者"B1 改�
 
 **剩余**：H10 failed（关联入模无证据）；`lhb_hist` 2025-03 起机构字段缺失（数据边界，需数据侧补抓才能扩样本）；
 `intentLhbCross` 仍只有 14/246 天；H6/H7 未过。
-
----
-
-## §七百〇六 龙虎榜 / 涨停板界面视觉改版（设计师视角，2026-11-08）
-
-**用户点名**：「从设计师的角度美化龙虎榜、涨停板界面」。
-
-**改动前实测**（page_probe + computed style）：
-- 桌面 `/lhb`：KPI 5 张 **92–114px × 69px**、数字 18px；表头 33px/12.5px、行高 32px；面板圆角 12。
-- 手机：KPI 3 列 × 118px、高度 **49 / 62 不等高**（带 `dl` 的卡更高）。
-- **真缺陷**：`#lhbTbl thead th` 的 `position:relative` 覆盖全局 `thead th` 的 `sticky` ⇒ 龙虎榜表头滚动时不吸附（`#ztTbl` 正常）。
-
-**设计改动**（只改 `public/css/lhb.css`，不动 DOM/JS）：
-1. **设计 token**：`--panel3/--lineStrong/--zebra/--topBg/--shadow1/--radius*` + `--upSoft/--downSoft/--accentSoft/--warnSoft/--okSoft`；深/浅两套；**`--up/--down` 原值不动**（与全站同源）。
-2. **页头/KPI**：半透明 sticky 页头 + 细分隔；KPI 卡片化（渐变、左侧 3px 强调条、数字 22px/700、hover 抬升、`grid auto-fit minmax(118,170)`）；手机 3 列 + `grid-auto-rows:1fr` **等高**。
-3. **表格**：修复 `#lhbTbl` 表头 `position:sticky`；表头 `--panel3` + 11.5px/600；行高 34；斑马纹 + hover；桌面首列固定（`th/td:first-child` sticky，`z-index` 分层）；数字列按 `data-k` 右对齐；表头/首列/滚动条暗色适配。
-4. **徽章/情绪卡/关联面板**：`.tag` 统一高度 18/圆角 6/soft 色；`.moodbox` 改 `auto-fit`；`.mcard` 渐变卡片 + hover。
-5. **抽屉**：宽 470、遮罩 blur、`drawerIn .18s` 入场、`h3` 左侧色条、`.dcell` hover；`prefers-reduced-motion` 关闭。
-6. **响应式**：手机 KPI 3 列等高、控件高 30（触控）、表头/行高 30、抽屉全宽；无横滚。
-
-**实测（改后）**：
-- `test_lhb` **170** 项、`test_dashboard` **565** 项、`lhb_audit` 0 违例；`npm run lint` 全绿。
-- `page_probe --page=lhb`：63 行 / console **0** / 无横滚；`#lhbTbl thead th` `position=**sticky**`、首列 `td:first-child` `position=**sticky**`、`pct` 列 `textAlign=**right**`；KPI **全部 79px 等高**；`doc 1905 / inner 1920`。
-- `--mobile`：KPI **全部 70px 等高**（原 49/62）、3 列 118px、`doc 390 / inner 390`。
-- `/limitup`：32 行、console 0。
-- `sw.js` CACHE **v196 → v197**。
-
-**判据命令**：
-`node test/test_lhb.js` · `node test/test_dashboard.js` · `node test/page_probe.js --page=lhb` / `--mobile` / `--page=limitup` ·
-`node tools/lhb_audit.js` · `npm run lint` · `npm run check`（**停服务跑**：服务写 `data/` 会让 `test_data_state_counts` 的 `ws-size` 三态抖动，上一轮已实测）。
-
-**剩余**：只做了视觉层（不改数据/交互/列顺序）；如需更激进的布局重构（改 DOM/信息架构），另开一轮并同步测试断言。
 
 ---
 
@@ -1480,3 +1448,35 @@ snapshot **2182/2182** · night universe 2182 · `test_chain_auto` **35** · `te
 
 **剩余**：决策视图里的「链强弱」仍读 `state.map`（当前链），持仓在别的链时链统计可能稀疏（既有口径，未改链聚合）；
 持仓历史/成交流水/分批建仓需要新数据模型，未做；手机仍不提供编辑（有意）。
+
+## §七百三十一 持仓决策数据接入合并报价：外部链持仓的「主力/候选」不再全是 —（2026-11-14）
+
+**起点**：§七百三十的「剩余」里点名「决策视图里的链强弱仍读 `state.map`（当前链）」。复核后把它收窄成
+**两处真缺口**（不是整个链聚合，`groupStats` 的 1/5/20 日与象限本来就来自 `DAILY_BARS`）：
+① `posChainOf` 把 `groupStats(rows)` 按默认 `state.map` 取 `f62` ⇒ 链「主力净流入」只覆盖与当前链重叠的几只；
+② `posCandidatesOf` 的候选「今日 / 主力」同样只读 `state.map`（20 日由 `trendInds(state.spark)` 给）。
+**未改**任何规则 / 阈值 / 数据 / 接口。
+
+**改动（`positions.js` +4 行，仍在长度棘轮内：385 基线 → 389）**
+- `posChainOf(code, qmap)`：`d` 与 `groupStats(rows, { state: { map: qmap || state.map } })` 都吃**合并报价**；
+- `posCandidatesOf(code, limit, qmap)`：候选的 `chg / flow` 吃合并报价；`chg20` 在 `state.spark` 缺该股时
+  回退 `barsCloses(s.code)` + `retN(cl, 20)`（两者都是既有唯一实现，也已在 `test_dashboard` 的 `grab` 列表里）；
+- `posAnalyze(p, sum, qmap)` 把 qmap 透传给两者（弹窗本来就传了合并报价）。
+
+**实测**（`page_probe --page=desk`，注入一只**不在当前链**的持仓 `688256`，链 `ai`）：
+
+| 读数 | 只读 `state.map`（改前口径） | 合并报价（改后） |
+|---|---|---|
+| 链「主力净流入」 | −7.25 亿（只覆盖与当前链重叠的几只） | **−80.10 亿**（2,220 只全库覆盖） |
+| 候选「今日」有值 | 0/6 | **6/6** |
+| 候选「主力」有值 | 0/6 | **6/6** |
+| 候选「20 日」有值 | 6/6 | 6/6（回退链路兜底仍在） |
+| 详情块该段「—」个数 | — | **0** |
+| console error | 0 | 0 |
+
+详情块实测片段：`1日 -4.08% · 5日 +3.67% · 20日 -10.93% · 主力 -80.10亿 · 启动`。
+
+**测试/门禁**：`test_positions_panel` **87**（新增一条静态锁：`groupStats` 收 map、候选收 qmap、
+20 日回退 `barsCloses/retN`）· `test_dashboard` 601 · `test_delegation` 49 · `lint` 6 条 ✓ ·
+`node scripts/constraints.js --check` ✓（断言站点只增）· `assert-counts` 基线 86 → **87**（只增）。
+**未 push**，一个提交可 `git revert`。

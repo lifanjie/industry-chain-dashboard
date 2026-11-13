@@ -136,7 +136,7 @@ function posAsOf() {
  *   风险距离：距止损（%/元）、距目标（%/元，目标默认 成本×1.1，可用 target 覆盖）
  *   对总资产影响：当日盈亏贡献（占比按当日盈亏绝对值归一）
  *   同链候选对比：同链中"今日有正向信号"的最强几只 + 换股建议 */
-function posChainOf(code) {
+function posChainOf(code, qmap) {
   let hit = null;
   Object.keys(PRESETS).forEach(k => {
     if (hit) return;
@@ -146,13 +146,14 @@ function posChainOf(code) {
   const key = hit;
   const preset = PRESETS[key];
   const st = preset.stocks.filter(s => s.code === code)[0] || null;
+  /* 全库快照（合并后）优先：否则非当前链的「主力净流入」恒为 — */
   const rows = preset.stocks.map(s => Object.assign({}, s, {
-    d: state.map[s.code] || {},
+    d: (qmap || state.map)[s.code] || {},
     tr: trendInds(state.spark[s.code] || null)
   }));
-  const agg = groupStats(rows);
+  const agg = groupStats(rows, { state: { map: qmap || state.map } });
   const seg = rows.filter(r => r.seg === (st && st.seg));
-  const segAgg = seg.length ? groupStats(seg) : null;
+  const segAgg = seg.length ? groupStats(seg, { state: { map: qmap || state.map } }) : null;
   return {
     key: key, label: preset.label, stock: st, note: st ? (st.note || "") : "",
     d1: agg.d1, d5: agg.d5, d20: agg.d20, flow: agg.flow, quad: agg.quad, quadCls: agg.quadCls,
@@ -161,8 +162,8 @@ function posChainOf(code) {
   };
 }
 /* 同链候选：排除自身与已持仓，优先"今日有正向信号"的，再按当日涨幅/20日涨幅 */
-function posCandidatesOf(code, limit) {
-  const ch = posChainOf(code);
+function posCandidatesOf(code, limit, qmap) {
+  const ch = posChainOf(code, qmap);
   if (!ch) return { chain: null, items: [] };
   const held = {};
   positions.forEach(p => { held[p.code] = 1; });
@@ -176,11 +177,13 @@ function posCandidatesOf(code, limit) {
   };
   const items = PRESETS[ch.key].stocks.filter(s => s.code !== code && !held[s.code])
     .map(s => {
-      const d = state.map[s.code] || {};
+      const d = (qmap || state.map)[s.code] || {};
       const tr = trendInds(state.spark[s.code] || null);
+      /* 20 日涨幅：`state.spark` 只有当前链 ⇒ 其余标的回退本地日线（barsCloses 是唯一实现） */
+      const cl = (tr.chg20 == null && typeof barsCloses === "function") ? barsCloses(s.code) : null;
       return {
         code: s.code, name: s.name, seg: s.seg, note: s.note || "", sameSeg: s.seg === ch.segName,
-        chg: d.f3 != null ? d.f3 : null, chg20: tr.chg20, flow: d.f62 != null ? d.f62 : null,
+        chg: d.f3 != null ? d.f3 : null, chg20: tr.chg20 != null ? tr.chg20 : (cl ? retN(cl, 20) : null), flow: d.f62 != null ? d.f62 : null,
         signals: sigOf(s.code)
       };
     });
@@ -192,8 +195,8 @@ function posCandidatesOf(code, limit) {
 /* 单只持仓的决策视图数据 */
 function posAnalyze(p, sum, qmap) {
   const d = posDetail(p, qmap);
-  const ch = posChainOf(p.code);
-  const cand = posCandidatesOf(p.code, 6);
+  const ch = posChainOf(p.code, qmap);
+  const cand = posCandidatesOf(p.code, 6, qmap);
   const mySig = (typeof sigTypesOf === "function") ? sigTypesOf(p.code) : [];
   const posPct2 = (sum && sum.mv && d.mv != null) ? d.mv / sum.mv * 100 : null;
   const dayShare = (sum && sum.dayPnl && d.dayPnl != null && Math.abs(sum.dayPnl) > 0) ? d.dayPnl / Math.abs(sum.dayPnl) * 100 : null;
