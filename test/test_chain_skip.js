@@ -113,6 +113,10 @@ const toSec = parseInt(((svc.match(/^TimeoutStartSec=(\d+)/m) || [])[1] || "0"),
 chk("⑧ ★ 单元必须与 ⑥⑦ 一致：ExecStart 带 `--only=picks,leftside` **和** `--refetch`，且定时器早于 15:05",
   /--only=picks,leftside/.test(exec) && /--refetch/.test(exec) && calH < 15 && toSec >= 1800,
   "OnCalendar 时=" + calH + "（<15 才是低峰窗口）· TimeoutStartSec=" + toSec + " · exec 尾=" + exec.slice(-60));
+chk("⑨ ★ 内存档位必须与 8GB 定档一致：cache=0 / heap 5120 / GC_AT=0.45 / 峰值探针 / Timeout≥3600",
+  /PICKS_PANEL_CACHE=0/.test(svc) && /PICKS_MEMPEAK=1/.test(svc) && /PICKS_GC_AT=0\.45/.test(svc) &&
+  /--expose-gc/.test(exec) && /--max-old-space-size=5120/.test(exec) && toSec >= 3600,
+  "cache0=" + /PICKS_PANEL_CACHE=0/.test(svc) + " · heap5120=" + /--max-old-space-size=5120/.test(exec) + " · Timeout=" + toSec);
 
 console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项：前提 1 · 默认 1 · 跳过 1 · 反例 1 · 防回归 1 · 守卫 2 · 单元 1）"));
 process.exit(fail ? 1 : 0);

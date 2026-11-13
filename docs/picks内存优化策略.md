@@ -356,3 +356,58 @@ npm run check && node test/test_picks.js --fast
   判据：`grep -rn "horizons" src/core/picks_*.js` 看有没有新期限。
 - 面板随存档逐日增长（575 天 → 还在涨），**"4096 够用"这句话有保质期**。§四 的账要定期重算
   （重算命令就是 §七 第 6 条；⚠ 它要占满 2 核约 35 分钟，别在盘中跑）。
+
+---
+
+## 九、2026-11-14：2220 池的第二次定标（cache 2 → 0；4096 + 默认 GC 会 OOM）
+
+### 9.1 背景
+池从 1668 涨到 **2220**（2026-11-11 回填 +455），面板 **575 天 × 约 1170 行 = 672,543 行**，
+单份面板 serialize **734–756MB**。生产 8GB（7.46GB 可用），`dsh-picks.timer` 自 2026-11-10 起禁用。
+
+### 9.2 实测（`--reexport`，冻结副本，node v25.2.1 / 12 核）
+
+| 配置 | 退出码 | 峰值 RSS（maxRSS） | 墙钟 | 产物 |
+|---|---|---|---|---|
+| cache 2 / 8192 / 默认 GC | 0 | **8069MB** | ~37 min | 基线 |
+| cache 0 / 4096 / 默认 GC | **134** | @4080MB（V8 堆溢出） | 22.7 min | — |
+| cache 0 / 5632 / 默认 GC | 0 | 5789MB | ~25 min | 与基线逐字节一致 |
+| **cache 0 / 5120 / GC_AT 0.45** | **0** | **5437MB** | ~24 min | ✅ 与基线逐字节一致 |
+
+判据命令：
+```bash
+DSH_DATA_DIR=D:/dsh_memtest/data PICKS_PANEL_CACHE=2 PICKS_MEMPEAK=1 \
+  node --expose-gc --max-old-space-size=8192 src/core/picks_core.js --reexport   # R1
+DSH_DATA_DIR=D:/dsh_memtest/data PICKS_PANEL_CACHE=0 PICKS_GC_AT=0.45 PICKS_MEMPEAK=1 \
+  node --expose-gc --max-old-space-size=5120 src/core/picks_core.js --reexport   # R2d
+node tools/byte_diff.js R1.js R2d.js --mask-time
+```
+**4096 为什么 OOM**：`--expose-gc` 之后 `panelReport` 的活对象仍有约 **2.8GB**（当前面板 + 聚合数组），
+4096 档的活对象 + churn 顶破；这不是"GC_AT 没调好"，是**活对象**装不下。5632 能跑，但 5120 + GC_AT 0.45 更省。
+
+### 9.3 为什么 cache 0 是主攻
+cache 2 时算新面板 = **2 份缓存 + 1 份正在算**（3 份面板）；cache 0 只留当前 1 份。
+`_mem_probe`（cache 0）实测每份面板后 heap **1.3–2.0GB** / RSS **3.1–3.4GB**；
+整条 `--reexport` 峰值 **5437MB**。`PICKS_PANEL_CACHE=0` 是纯缓存开关，**不改任何数值**（`byte_diff` 已证）。
+
+### 9.4 生产定档（2026-11-14）
+- `dsh-picks.service`：`PICKS_PANEL_CACHE=0` · `PICKS_GC_AT=0.45` · `PICKS_MEMPEAK=1` ·
+  `--max-old-space-size=5120` · `TimeoutStartSec=5400`。
+- `ExecStartPre=-/bin/systemctl restart dashboard.service`：dashboard 常驻实测 ~980MB（V8 晚回收），
+  跑批前重启压回 ~300MB，给 8GB 机器留 ≥1GB available；启动时不跑收盘链（链的守卫在 15:05）。
+- 代码改动只有两处：`picks_build.js` 的 `PICKS_MEMPEAK` 峰值打印（仅日志）、`picks_cfg.js` 的
+  `PICKS_GC_AT` / `PICKS_GC_EVERY` 旋钮（**默认值不变**）。
+
+### 9.5 重新定标（换机 / 扩池必跑）
+```bash
+cp -a data/. /tmp/mt_data/      # 绝不拿生产 data 跑 --reexport
+DSH_DATA_DIR=/tmp/mt_data PICKS_PANEL_CACHE=0 PICKS_GC_AT=0.45 PICKS_MEMPEAK=1 \
+  node --expose-gc --max-old-space-size=5120 src/core/picks_core.js --reexport
+# 生产上另用 /usr/bin/time -v 看 Maximum resident set size；与本地比只能比方向，不能外推
+```
+
+### 9.6 局限
+- 这是 **2220 池**的读数；池子每涨约 10% 要重跑 9.5。
+- 生产 node22 的 `heap_size_limit` 与本地 node25 不同（§4b），**生产必须在隔离副本上重量**。
+- 这次 cache 0 的墙钟（24 min）反而比 cache 2（37 min）短：8192 堆下 GC 抖动更大；
+  不要把"降内存一定变慢"当结论，墙钟以实测为准。

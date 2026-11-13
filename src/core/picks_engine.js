@@ -486,7 +486,7 @@ function panelDays(ctx, opts) {
   for (let i = start; i <= end; i++) {
     /* ★ L1 段内回收点：段内垃圾能堆到 GB 级而 gcPoint 原先只在阶段之间 ⇒ 每 32 个交易日给一次机会
      *   （是否真回收仍由 CFG.GC_AT 决定；池 1544 实测活对象峰值 3344MB vs 采样 RSS 峰值 6889MB）。 */
-    if (((i - start) % 32) === 0) Tools.gcPoint("panelDays:d" + i);
+    if (((i - start) % (CFG.GC_EVERY == null ? 32 : CFG.GC_EVERY)) === 0) Tools.gcPoint("panelDays:d" + i);
     /* ★ 最近一年（240 日）的实测 —— **只看全样本会掩盖"最近一年是不是已经失效"**。
    *   用户诉求"验证实际是否有效"，所以面板必须同时给"近期"这一列。
    *   口径与 panelReport 的 new 组**逐字一致**：连榜 ≤1 天（首日 warmup 剔除）、池内超额（行里的 e{h}）。

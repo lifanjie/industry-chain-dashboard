@@ -463,6 +463,8 @@ function buildPack(log, ctx, opts) {
     (MC.levelLabel[tg.grade] || "—") + "）；要到「有超额」需过 G3：独立交易日 ≥ " + MC.gates.indepDays +
     " 且日级配对占优 → 不构成买卖依据");
   if (_MT) { try { const v8 = require("v8"); console.log("[mt] pack 本体≈" + Math.round(v8.serialize(pack).length / 1048576) + "MB"); } catch (e) { } }
+  /* 峰值 RSS：只打印、不改数值；比 PICKS_MEMTRACE 便宜（不 serialize 面板），可常驻生产 unit。 */
+  if (process.env.PICKS_MEMPEAK === "1") console.log("[mt] peak RSS " + Math.round(process.resourceUsage().maxRSS / 1024) + "MB（maxRSS）");
   return pack;
 }
 function exportData(dir, opts) {

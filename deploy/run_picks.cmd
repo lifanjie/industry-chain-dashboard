@@ -10,7 +10,7 @@ rem     "FATAL ERROR: Ineffective mark-compacts near heap limit" at ~4.07GB / a
 rem     4288MB heap. The event killed the whole dashboard process.
 rem   * picks/leftside are now skipped by the service (CHAIN_SKIP=picks,leftside
 rem     in run_dashboard.cmd) and run here, in a separate process, with
-rem     --max-old-space-size=8192. The process exits when done, so the board's
+rem     --max-old-space-size=5120 with PICKS_PANEL_CACHE=0. The process exits when done, so the board's
 rem     long-running service stays in the few-hundred-MB range.
 rem
 rem Why the guard: the task uses StartWhenAvailable, so a missed 15:20 window
@@ -44,8 +44,12 @@ if errorlevel 1 (
   echo [%DATE% %TIME%] ==== SKIP: picks-guard refused -- see the line above; nothing was run ==== >> "%LOG%"
   exit /b 0
 )
-echo [%DATE% %TIME%] ==== start: node --expose-gc --max-old-space-size=8192 src/server/close_chain.js --only=picks,leftside --refetch ==== >> "%LOG%"
-node --expose-gc --max-old-space-size=8192 src/server/close_chain.js --only=picks,leftside --refetch >> "%LOG%" 2>&1
+rem 2026-11-14: same 8GB memory profile as the Linux unit (cache 0 + GC_AT 0.45 + 5120 heap).
+set "PICKS_PANEL_CACHE=0"
+set "PICKS_MEMPEAK=1"
+set "PICKS_GC_AT=0.45"
+echo [%DATE% %TIME%] ==== start: node --expose-gc --max-old-space-size=5120 src/server/close_chain.js --only=picks,leftside --refetch ==== >> "%LOG%"
+node --expose-gc --max-old-space-size=5120 src/server/close_chain.js --only=picks,leftside --refetch >> "%LOG%" 2>&1
 set "RC=%errorlevel%"
 echo [%DATE% %TIME%] ==== exited with code %RC% ==== >> "%LOG%"
 exit /b %RC%

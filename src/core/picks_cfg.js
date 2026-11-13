@@ -107,7 +107,9 @@ const CFG = {
    * 堆占用超过「上限 × GC_AT」时才在 gcPoint() 里主动 global.gc()（需 --expose-gc）。
    * 0.5 是**约定值**不是拟合参数：它只决定"什么时候回收"，不影响任何数值结果
    * （回收只释放垃圾，不改变活对象）。调大 = 少回收、峰值高；调小 = 多回收、耗时多。 */
-  GC_AT: 0.5,
+  GC_AT: (function () { const v = parseFloat(process.env.PICKS_GC_AT || "0.5"); return (v > 0.05 && v < 0.95) ? v : 0.5; })(),
+  /* 段内回收间隔（交易日）：默认 32；可用 PICKS_GC_EVERY 调小（只影响何时回收，不影响数值）。 */
+  GC_EVERY: (function () { const n = parseInt(process.env.PICKS_GC_EVERY || "32", 10); return (n > 0 && isFinite(n)) ? n : 32; })(),
   /* ── 面板缓存容量上限（2026-09-25）───────────────────────────────────────
    * 一份面板**常驻 234–273MB**；一次 buildPack 要十来份 ⇒ 无上限时**同时驻留 ~2.5GB**，
    * 这是收盘链默认堆（4.3GB）OOM 的**主因**（不是垃圾，是活对象，GC 收不掉）。

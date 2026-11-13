@@ -19,23 +19,20 @@ WorkingDirectory=/opt/dashboard
 Environment=NODE_ENV=production
 # 与常驻服务同一份数据根（默认即 /opt/dashboard/data；此处显式写出，便于将来换根）
 Environment=DSH_DATA_DIR=/opt/dashboard/data
-# 堆上限 4096（★ 2026-10-05 生产隔离实测定的档，不是猜的）：
-#   3072 → **134 OOM@3.9GB / 769s**；4096 → **退出码 0 / 峰值 5.22GB（VmHWM）/ 2099s**。
-#   为什么本机 3072 能跑完、生产 3072 不行：同一个 flag 两边**不是同一个上限** ——
-#   `heap_size_limit` 生产 **3120MB**（node v22.13.1） vs 开发机 **3264MB**（node v25.2.1），且只有 2 个核。
-# ★★ 2026-10-15 抬到 **5632**（池 1107 → **1544**，+39%）—— 上面那个 4096 档**不够用了**，有实测：
-#   · 4096 档：19:26 起跑的补跑在 **21 分钟**处 `status=6/ABRT`（`Result=core-dump`）；swap 几乎没动
-#     ⇒ 是 **V8 堆上限 abort**，不是内核 OOM（内核 OOM 给 SIGKILL/9）。
-#   · 5632 档：同一份 1544 池跑通 `[1/2] picks OK **3341.9s**` + `[2/2] leftside OK 84.5s` = **3426.5s**，
-#     `Result=success ExecMainStatus=0`；采样 RSS 峰值 **6441MB**（整机 7.5GB、swap 只用到 59MB、
-#     dashboard 全程 active / NRestarts=0）。对 `TimeoutStartSec=4500` 还剩 **1073s** 余量。
-#   ⚠ 池子每涨约 10% 就复核一次这两个数（判据：`journalctl -u dsh-picks | grep picks` 的墙钟 + `ps` 采样的 RSS 峰值）。
-ExecStart=/usr/local/bin/node --expose-gc --max-old-space-size=5632 src/server/close_chain.js --only=picks,leftside --refetch
-
-# ★★ 2026-11-10：本地 1668 池实测 picks 峰值 WS **7258MB**（8192 堆 / 32GB 开发机）。
-#   7.46GB 的 8GB 生产机**不能**安全跑这一档 ⇒ 恢复后 `dsh-picks.timer` 已 **禁用**，
-#   生产 picks 数据由本地整包发布；在没有升配 / 缩池 / 重新定标之前**不要 enable**。
-#   下面 5632/4500 是 1544 池最后校准过的一对，保留作"未来升配后重新定标"的起点。
+# ★★ 2026-11-14：2220 池重新定档 —— **cache 0 + 5120 堆 + GC_AT 0.45**
+#   旧 5632 档是 1544 池的定档；2026-11-10 的 1668 池在 8192 堆下峰值 7258MB，
+#   2026-11-14 的 2220 池在 `--reexport` 下实测：cache 2 / 8192 ⇒ **8069MB（37 分钟）**；
+#   cache 0 / 4096 / 默认 GC ⇒ **134 OOM @4080MB**；cache 0 / 5632 / 默认 GC ⇒ 5789MB / 25 分钟；
+#   **cache 0 / 5120 / GC_AT 0.45 ⇒ 5437MB / 24 分钟**（产物与 cache 2 逐字节一致）。
+#   所以这里用最后一档，并且 `PICKS_PANEL_CACHE=0` 把"算新面板时同时驻留 3 份"压到 1 份。
+#   `PICKS_MEMPEAK=1` 只在结束时打印 maxRSS（几百微秒），用于每晚留证与将来重新定标。
+Environment=PICKS_PANEL_CACHE=0
+Environment=PICKS_MEMPEAK=1
+Environment=PICKS_GC_AT=0.45
+# 2026-11-14：dashboard 常驻会涨到 ~980MB（V8 晚回收）；跑批前重启一次把它压回 ~300MB，
+#   给 8GB 机器留出 ≥1GB available。失败不阻塞 picks（`-` 前缀）；启动时不跑收盘链（链的守卫在 15:05）。
+ExecStartPre=-/bin/systemctl restart dashboard.service
+ExecStart=/usr/local/bin/node --expose-gc --max-old-space-size=5120 src/server/close_chain.js --only=picks,leftside --refetch
 
 # ★★ `--refetch` 不是可选的（2026-10-05 抓到的真缺陷，判据在 test/test_chain_skip.js ⑥⑦⑧）：
 #   `picks`/`leftside` 两个 refresh 的守卫都是 `if (!o.force) { if (本地时 < 15:05) return "未到收盘时间" }`，
@@ -47,13 +44,15 @@ ExecStart=/usr/local/bin/node --expose-gc --max-old-space-size=5632 src/server/c
 
 # 失败要让日志里看得见，但不要拖着重试（下一步会重新算；重试只会叠加内存压力）
 Restart=no
-# 单次上限 75 分钟 = **2026-10-13 实测触发的抬升**（2026-10-05 定档时是 3000s / 50 分钟）：
+# 单次上限 90 分钟 = **2026-11-14 实测重定**（2026-10-13 是 4500s / 75 分钟，2026-10-05 是 3000s / 50 分钟）：
 #   2026-10-13 01:04–01:47 手动补跑实测 `picks OK 2501.0s` + `leftside OK 63.1s = 2564.2s`
 #   —— 已越过本文件原先写下的阈值（"journalctl 里某天 >2500s 就该再抬这个数"），
 #   而 3000s 只剩 ~436s 余量（池 1075 只）；再扩池（1107 只）会直接撞上限 ⇒ 每晚超时 ⇒ **推荐股票永不更新**（实测症状）。
 #   ⇒ 2026-10-13 抬到 **4500s（75 分钟）**；2026-11-10 本地实测 1668 池峰值 7258MB ⇒ **保持 4500s，
 #   timer 禁用**（生产 8GB 不跑这一档；等升配/缩池后重新定标再改）。3000s 已不够用，别再往下调。
-TimeoutStartSec=4500
+#   ★ 2026-11-14：2220 池 + cache 0 的墙钟按实测重定，抬到 **5400s**（多留 1.4× 余量；判据见
+#     docs/picks内存优化策略.md 的"重新定标"命令，不按外推值改这个数）。
+TimeoutStartSec=5400
 # 让 journald 能定位是哪一档跑出来的（配合下方的 Environment 覆写单元）
 SyslogIdentifier=dsh-picks
 
