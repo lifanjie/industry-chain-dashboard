@@ -1,7 +1,7 @@
 {
   "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
-  "updatedAt": "2026-11-13T16:44:55",
-  "reason": "2026-11-14 持仓决策数据接入合并报价（链强弱/同链候选不再只看当前链）：test_positions_panel 86→87 项，其余套件未下降",
+  "updatedAt": "2026-11-13T17:26:35",
+  "reason": "2026-11-14 修首屏不加载持仓（loadPositions 只在切链时调用）：test_positions_panel 87→88 项，其余套件未下降",
   "counts": {
     "test/test_dashboard.js": 601,
     "test/test_coverage_ratio.js": 4,
@@ -18,7 +18,7 @@
     "test/test_ftshare_flow.js": 23,
     "test/test_positions_store.js": 83,
     "test/test_positions_http.js": 22,
-    "test/test_positions_panel.js": 87,
+    "test/test_positions_panel.js": 88,
     "test/test_snapshot_backoff.js": 45,
     "test/test_constraints.js": 118,
     "test/test_archive_park.js": 60,

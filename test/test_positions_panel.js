@@ -245,6 +245,10 @@ chk("★ 3% 没有被散落成字面量（文件里不出现 `stopGap < 3` 这�
 /* 决策数据（链强弱/同链候选）必须吃**合并后的报价**，否则持仓在别的链时「主力净流入」恒为 —、
  * 候选的今日/20 日也全是 —（2026-11-14 修）。这条钉住调用点，防止以后有人改回只读 state.map。 */
 const POSJS = fs.readFileSync(path.join(DIR, "public", "js", "positions.js"), "utf8");
+/* 桌面**首屏**必须取持仓：旧实现只在 `setPreset`（切链）时调用 `loadPositions()` ⇒
+ * 全新浏览器打开看板时「💼 持仓」是空的（2026-11-14 临时数据根 e2e 实测：服务端 3 条、页面 0 条）。 */
+const DASHJS = fs.readFileSync(path.join(DIR, "public", "js", "dashboard_app.js"), "utf8");
+chk("★ 桌面首屏就加载持仓（不是只在切链时取）", /\nloadPositions\(\);/.test(DASHJS));
 chk("★ 决策数据用合并报价：链强弱 groupStats 收 map、候选收 qmap、20 日回退本地日线",
   /groupStats\(rows, \{ state: \{ map: qmap \|\| state\.map \} \}\)/.test(POSJS) &&
   /posChainOf\(p\.code, qmap\)/.test(POSJS) && /posCandidatesOf\(p\.code, 6, qmap\)/.test(POSJS) &&

@@ -1480,3 +1480,20 @@ snapshot **2182/2182** · night universe 2182 · `test_chain_auto` **35** · `te
 20 日回退 `barsCloses/retN`）· `test_dashboard` 601 · `test_delegation` 49 · `lint` 6 条 ✓ ·
 `node scripts/constraints.js --check` ✓（断言站点只增）· `assert-counts` 基线 86 → **87**（只增）。
 **未 push**，一个提交可 `git revert`。
+
+### §七百三十一 · 补记：首屏不加载持仓（2026-11-14）
+
+**怎么发现的**：用**临时数据根**（`three_state_survey.buildFixture(slim)` + 只读复制 `market_latest.json` /
+`users.json` / `sessions.json` + 手写 3 条 `positions.json`，真 `server.js` + 真 Chrome）做端到端验收时，
+服务端 `GET /api/positions` 回 3 条，页面里 `positions` 却是 **0**。
+
+**根因**：桌面页 `loadPositions()` **只在 `setPreset`（切产业链）时调用**（`render_table.js:1061`），
+首屏启动链路从不调用 ⇒ 全新浏览器（无 `localStorage`）打开看板时「💼 持仓」永远是空的；老用户靠本地缓存掩盖。
+
+**修法**：`dashboard_app.js` 启动段（`loadSync()` 之后）加一行 `loadPositions();`；`test_positions_panel`
+加一条静态锁「桌面首屏就加载持仓」。
+
+**修后实测**（同一临时数据根，真服务 + 真浏览器）：`serverPositions` **0 → 3**；3 条全部有报价
+（实时 21 / 全库 2,220 / 无报价 0）；按钮角标 `💼 持仓 3 只 +25.7% ⚠1`；弹窗 **1 张表 / 1 个输入 / 3 行**；
+外部链 `688256` 链主力 **−80.10 亿**、候选今日 **6/6**；console error **0**。
+测试 `test_positions_panel` **88**（+1）；`assert-counts` 基线 87 → **88**（只增）。

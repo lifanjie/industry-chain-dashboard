@@ -1079,6 +1079,9 @@ loadHealth();
 setInterval(loadHealth, 60000);
 loadMe();     // 登录态：显示用户名/管理员入口/默认口令提示（配置隔离的用户名在更早的同步 XHR 里已就位）
 loadSync();   // 多端同步：本地为空时从服务端恢复自选/配置（无服务端则静默跳过）
+/* ★ 2026-11-14：**首屏就要取持仓** —— `loadPositions()` 此前只在 `setPreset`（切产业链）时调用，
+ *   全新浏览器（无本地缓存）打开看板时「💼 持仓」是空的，服务端有持仓也不显示（临时数据根 e2e 实测）。 */
+loadPositions();
 /* ★ 2026-10-02：`initPushSub()`（注册 SW + 记住本机订阅）**跟着 push_view.js 走** —— 它在本脚本
  *   **之后**加载，在这里调用会 `ReferenceError: initPushSub is not defined`（实测），而且整段顶层
  *   执行会就此中断（后面 `pollServerAlerts` 的接线都不再注册）。该文件自己挂 load 钩子自举。 */
