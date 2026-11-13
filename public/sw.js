@@ -1,7 +1,10 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v220";   /* ★ 2026-11-13（v220）：龙虎榜页 IA/UI + 多日痕迹 —— 新增 lhb_ops.js（多日面板/清空/导出/KPI 可点）
+const CACHE = "dsh-shell-v221";   /* ★ 2026-11-13（v221）：持仓管理与止损监控 IA/UI 重构 —— 新增 positions_panel.js
+                                     （模型/渲染/交互，桌面与手机共用），positions.js / dashboard.css / mobile.css /
+                                     storage_dashboard.html / mobile.html 同步 ⇒ 升版本。
+                                     ★ 2026-11-13（v220）：龙虎榜页 IA/UI + 多日痕迹 —— 新增 lhb_ops.js（多日面板/清空/导出/KPI 可点）
                                      + table_export.js（CSV/TSV 唯一实现，limitup_ui 改委托），lhb.html 重排（锚点/工具栏分组/交叉与证据拆开/页尾折叠），
                                      lhb.css / lhb_cross.js / lhb_app.js（净 0 行接线）同步 ⇒ 升版本。
                                      ★ 2026-11-13（v219）：涨停板页「精简」密度 —— 收起名称下的涨停原因行（1080 屏 16→22 行），
@@ -249,6 +252,7 @@ const SHELL = [
   "./market_data.js", "./quote_source.js", "./cyq_core.js", "./cyq_analysis.js",
   "./chart_view.js",
   "./cyq_view.js",
+  "./positions_panel.js",
   "./positions.js",
   "./signals_view.js",
   "./signals_panel.js",

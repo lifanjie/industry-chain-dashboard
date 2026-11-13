@@ -238,6 +238,18 @@ async function doLogoutM() {
 }
 async function loadPositionsM() {
   try { const j = await fetchJson("/api/positions", 8000); if (j && Array.isArray(j.positions)) positionsM = j.positions; } catch (e) { }
+  /* 有持仓才显示「💼 持仓风险」芯片（没有就不占一行，也不做"无数据也报风险"的假入口） */
+  if (typeof PosPanel !== "undefined" && PosPanel.paintChip) PosPanel.paintChip(document.getElementById("posChipM"), positionsM.length);
+}
+/* 持仓风险（只读）抽屉：模型/渲染在 positions_panel.js（与桌面同一份）；这里只注入手机侧的依赖。
+ * ⚠ 不把面板写成"自己找 #toolBody"——那个 id 只在 mobile.html 里，桌面页的静态门会报缺失。 */
+function posOpenM() {
+  if (typeof PosPanel === "undefined" || !PosPanel.openMobile) return;
+  PosPanel.openMobile({
+    open: openToolM, load: loadPositionsM,
+    positions: function () { return positionsM; },
+    state: state, signals: (typeof SignalsData !== "undefined") ? SignalsData : null
+  });
 }
 function aaPoolM() {
   if (aaCfgM.scope === "all") return allStocks();

@@ -21,7 +21,7 @@
 > · [docs/roadmap/2026-Q4-2.md](2026-Q4-2.md) —— 49 节（§五百七十八 → §§六百二十六 转向看板本身：**首次真跑浏览器套件**，40 过 1 败（2026-10-04）），2492 行
 > · [docs/roadmap/2026-Q4-3.md](2026-Q4-3.md) —— 51 节（§§六百二十七 那条浏览器失败的定性：**判据的假设太窄**，修正后 41/41 全过（2026-10-04） → §§六百五十三 发布：两处显示缺陷修复上线生产（壳 v108 → v114）（2026-10-06）），2497 行
 > · [docs/roadmap/2026-Q4-4.md](2026-Q4-4.md) —— 47 节（§§六百五十四 可行性核查：用 `ashare_kline_full` 扩长历史面板（只读，未改任何数据）（2026-10-08） → §§六百五十七 给「第 5 项」补上**接线守卫**：删掉那句接线之前，全仓**没有任何断言会红**（2026-10-08）），2471 行
-> · [docs/roadmap/2026-Q4-5.md](2026-Q4-5.md) —— 49 节（§§六百五十六 收尾全套抓到 9 项失败 ⇒ 5 项是我上轮的流程漏检 → §§六百八十八 龙头候选表格 BUG 修复：次日概率回退 + 风险列 tooltip + 联动题材名（2026-11-07）），1793 行
+> · [docs/roadmap/2026-Q4-5.md](2026-Q4-5.md) —— 52 节（§§六百五十六 收尾全套抓到 9 项失败 ⇒ 5 项是我上轮的流程漏检 → §§七百〇七 龙虎榜 / 涨停板界面 BUG 修复（2026-11-08）），1853 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -35,31 +35,6 @@
 
 ---
 
-## §六百七十九 顶部项目 tab：产业链看板 / 隔夜美股 / 龙虎榜（2026-11-07）
-**用户要求**：顶部加 tab 选择项目；独立页改名「隔夜美股」；龙虎榜也入 tab。
-**实施**：
-- 新 `public/css/tabs.css`（`.siteTabs/.siteTab`，active 橙线；三页共用，移动端可横向滚动）。
-- `storage_dashboard.html` / `us.html` / `lhb.html` 顶部各加三项 tab：`产业链看板` / `隔夜美股` / `龙虎榜`，各自 active；去掉 us/lhb 页原来的「← 主看板」返回链接（tab 已承担导航）。
-- 主看板 strip 的「独立页 →」改名 **「隔夜美股 →」**；tooltip 同步。
-- 登记：`STATIC_ALLOW` / `pack_deploy FRONTEND` / `sw.js SHELL`，CACHE **v152**。
-**判据**：`node test/test_lhb.js` **132 项**（⑲ 三页 tab + active + 三处登记）· 主看板/龙虎榜 `page_probe` ✓（控制台 0、无横向溢出）· `/us` probe ✓（4 sparkline、手机 390 溢出 0）· `npm run check` **exit 0** · `node tools/pack_deploy.js --check` ✓。
-**还剩**：① 移动端页面保留自己的「A股/美股雷达/期货/选股」tab，未强行叠加项目 tab（避免两排 tab 争空间）；② tab 是静态链接，不做前端路由/无刷新切换。
-
----
-## §六百八十 龙虎榜 / 涨停板拆成两个独立页面（2026-11-07）
-**用户目标**：现在的 `/lhb` 实际是「龙虎榜 · 涨停板」，拆成 **龙虎榜** 与 **涨停板** 两个页面。
-**方案**：`docs/lhb_split_plan.md` —— 共享 `GET /api/lhb` 与 `public/js/lhb_app.js`，用 `<body data-lhb-page="lhb|limitup">` 只渲染本页挂载点；不复制业务逻辑、不拆端点。
-**实施**：
-- `/lhb`：只留 龙虎榜表（`lhbTbl`，机构净买过滤）+ 近 5 日情绪（`seriesTbl`）；KPI `kLhb` + `kZt`（背景）。
-- `/limitup`：情绪与推演 / 连板梯队 / 晋级漏斗 / 晋级概念 / 龙头候选 / 涨停池 / 炸板池 / 近 5 日情绪。
-- `lhb_app.js`：`renderKpis`/`renderAll`/`bind`/`load` 全部按挂载点守卫；`renderTable(null)` 直接返回；旧单页仍可全渲染（向后兼容）。
-- 路由 `/limitup` → `/limitup.html`；`STATIC_ALLOW` / `pack_deploy FRONTEND` / `sw.js SHELL`（CACHE **v153**）；顶部 tab 变四项（产业链看板 / 隔夜美股 / 龙虎榜 / 涨停板）。
-- 主看板 LHB 按钮标题去掉「· 涨停板」；`page_probe` 支持 `--page=limitup`。
-**实测**：`/lhb` 龙虎榜 **63** 行 / 近 5 日 **5** 行 / `kLhb=63`；`/limitup` 涨停 **32** / 炸板 **14** / 近 5 日 **5** 行 / `kZt=32`；两页控制台 error **0**、无横向溢出。
-**判据**：`node test/test_lhb.js` **134 项**（⑪/⑪b 两页切分、⑫b 登记、⑲ 四页 tab）· `node test/test_dashboard.js` · `page_probe --page=lhb/--page=limitup` ✓ · `npm run check` **exit 0** · `node tools/pack_deploy.js --check` ✓。
-**还剩**：① 两页共用 60s 轮询各自拉一次 `/api/lhb`，暂未做跨页共享缓存；② 移动端仍是原入口，未加「涨停板」独立入口；③ API 未改名（仍叫 `/api/lhb`），避免影响旧链接/脚本。
-
----
 ## §六百八十九 修 probForRow 只认 lbc 不认 streak 导致龙头候选次日概率恒为样本不足（2026-11-08）
 
 **问题**：v177 的 byStreak 回退逻辑没生效，永臻股份仍显示"样本不足"。
@@ -564,42 +539,6 @@ B2b 差 0.4% 没过（0.1451 > 0.98×0.1477），B3 相对"已落地者"B1 改�
 `node tools/lhb_audit.js` · `npm run lint` · `npm run check`（**停服务跑**：服务写 `data/` 会让 `test_data_state_counts` 的 `ws-size` 三态抖动，上一轮已实测）。
 
 **剩余**：只做了视觉层（不改数据/交互/列顺序）；如需更激进的布局重构（改 DOM/信息架构），另开一轮并同步测试断言。
-
----
-
-## §七百〇七 龙虎榜 / 涨停板界面 BUG 修复（2026-11-08）
-
-**用户点名**：「全面检查和修复龙虎榜和涨停板的界面BUG」。
-
-**修掉的 8 个真 BUG（都有实测/负向验证）**：
-1. **搜索/筛选后空表原因缺失**：`#lhbNote` 只报全量 63、不看命中数；`lhbEmpty` 也不点名搜索/交叉。
-   修后：「搜索「…」· 命中 0 只」；空态「没有匹配「…」的龙虎榜（全表 63）」。
-2. **涨停池原因覆盖率被写成 0/32**：`lhb_live` 在「只有炸板池需要补原因」时把涨停池 `filled.hit` 写成 0；
-   存档 `reasons.meta` 实为 **32/32**。修后 `#ztNote`「原因 32/32」。
-3. **同日涨停/炸板筛选按钮没有 `.on`**：表格变了但按钮没高亮，用户不知道当前筛选。
-   修后 `crossZt/crossZb` 切换高亮（**21 / 2** 行；再点取消回 **63**）。
-4. **`#zbNote` 搜索后不说原因**：修后「搜索「…」· 命中 0 只」。
-5. **龙头表「次日概率」说明引用旧 H7b 冻表**（2023-06~2024-03、5223 条、ECE 3.7pp），
-   与当前 v2 列口径不一致；修后显示「**v2 已验证（3722 条 · ECE 1.6pp · 2025-11~2026-11）**」。
-6. **列显隐后空态跨列数错**：隐藏「代码」列后 `td.empty.colSpan` 仍 **10**，而可见列 **9**；
-   修后 `applyColVis` 同步（**9/9**，空态宽 1836 vs 表 1837）。
-7. `lhb_detail.applyColVis` 的空态 colspan 修复（同 6）。
-8. **手机端表头被粘性页头遮挡**：窄屏 `.top` sticky 高 **383 / 413px**，表头 `position:sticky;top:0`（z-index 3/2 < `.top` 的 30）⇒ 滚到表格时表头**完全在页头后面**（实测 `thTop=0`、`topBottom=383`）。修：`@media (max-width:700px){.top{position:static}}`；实测滚动 700 后 `thTop=0`、`topBottom=-272`（lhb）/ `-2840`（limitup），表头可见。
-
-**验证**：
-- `test_lhb` **170**、`test_lhb_cols` **18**、`test_dashboard` **565**；page_probe 桌面/手机/limitup **console 0**、无横滚。
-- 交互实测：搜索 0 → note「命中 0」/空态原因；筛选净买 **29**、机构净买 **13**；同日涨停 **21**、炸板 **2**；
-  组合（净买+搜索+同日涨停）**5**；手机第 7 页 **3 行**；列显隐 code 后 colspan **9**；
-  列宽拖拽保持 **7.9%**；列顺序拖拽/`#colReset`；键盘排序/Enter/Space/遮罩/Esc/焦点归还；
-  `#ztTbl` 排序、`#zbTbl` 排序、概念下钻 **6 行**、梯队点击 **1 行**。
-- 手机表头：`.top{position:static}` 后滚动 700px，`thTop=0`、`topBottom=-272`（lhb）/ `-2840`（limitup），不再被页头遮挡。
-- `sw.js` **v197 → v199**（v198 修 BUG、v199 修手机表头遮挡）。
-
-**判据命令**：`node test/test_lhb.js` · `node test/test_lhb_cols.js` · `node test/test_dashboard.js` ·
-`node test/page_probe.js --page=lhb` / `--mobile` / `--page=limitup` · `npm run check`（停服务跑）。
-
-**剩余**：`intentFlt=主动` 当前 **0 只**（池内无主动意图票，非 bug）；`fillPager` 在 pager 隐藏时不更新
-`#lhbPageInfo`（不可见，未修）。
 
 ---
 
@@ -1491,3 +1430,53 @@ snapshot **2182/2182** · night universe 2182 · `test_chain_auto` **35** · `te
   手机工具栏 145 → **158px**（只在本页放开组内联换行）、`docW 390 = scrollW`；控制台 error 0。
 - **判据**：`test_lhb_ops`（新增 **51 项**，含假 DOM 的 KPI/清空/抽屉接线）/ `test_lhb` 170 / `test_limitup_ui` 44 /
   `test_dashboard` 601 / `page_probe --page=lhb`（1920 与 390 全 ✓）/ `npm run check`。登记：sw/server/pack + CACHE v220。
+
+## §七百三十 持仓管理与止损监控：IA/UI 重构（风险优先 / 只读-编辑分离 / 止损监控 tab / 手机只读）（2026-11-13）
+
+**用户点名**：「对持仓管理与止损监控的信息架构和 UI 设计做优化」。方案与改前/改后对照见
+`docs/持仓与止损优化方案.md`。**未改**选股/信号/预警的规则与阈值，**未改** `data/`，**未改**
+`positions.json` 结构与 `/api/positions`，**未改**服务端。
+
+**起点观测**：`git status` clean（HEAD 13981d0）；`loop --once --dry` 6 条诊断 / 0 blocker / 0 动作（exit 0）；
+`loop:status` 22 轮（最近 10 轮 2 failed / 4 blocked / 2 deferred / 1 noop）。
+本机数据根 **admin 持仓 0 条**（`data/positions.json` 不存在）⇒ UI 实测用浏览器内存夹具（**不落盘**）。
+
+**改前实测**（`page_probe` + 夹具）：
+- 8 只：`#posBody` 可视 931px / 内容 **5,124px**、**9** 张表、**49** 个 input、6,950 字符；主表 1,420px vs 正文 1,314px ⇒ 横溢 **135px**（@1280 为 **263px**）。
+- 20 只：内容 **12,084px**，决策视图 **10,517px（87%）**、21 张表、121 个 input。
+- `state.map` 只有 **21** 只（visibleStocks 32 只仍有 11 只无报价）⇒ 持仓不在当前链时浮盈亏/距止损算不出，而 `posSummary().miss` **从不显示**。
+- 页面预警条默认 `scope=watch` ⇒ 预警条只扫当前链，别的链的持仓跌破止损**页面上看不到**。
+- 「已跌破」与「距止损<3%」都用 `.down`（绿），没有等级差。
+
+**落地（一个提交，可 `git revert`）**
+- 新增 `public/js/positions_panel.js`（689 行）：模型（报价/汇总/风险分桶/风险优先排序/KPI/筛选）+ 桌面渲染
+  + 止损监控 tab + 手机只读 + 交互；`window.PosPanel` + `module.exports`（可离线单测）。`POS_NEAR_PCT=3`
+  只此一处定义（沿用既有阈值，不是新数字）。
+- `positions.js`：汇总/明细搬到面板（单一实现）；`posAnalyze(pos,sum,qmap)` 透传报价；新增
+  `posQuotes/posCoverage/posEnsureFull`（接 `/api/snapshot` 全库报价，72KB/2220 只）、`posSaveState/posRetrySave`、
+  `posStopTriggers`；`renderPosChip` 加风险角标。
+- IA：风险卡（跌破/接近/未设，可点击筛选）→ 只读 11 列台账（默认 **0 个行内输入**）→「✎ 编辑」才出现 6 个输入
+  → 单只决策视图按需展开（原内容一字不减）；止损监控 tab（规则现状只读 + 今日触发 + 与预警条/推送的关系 + 去设置）。
+- 手机：A股 chips 新增「💼 持仓风险」（有持仓才显示）→ 既有 `openToolM` 抽屉，与桌面**同一份模型**，只读。
+- 登记：两页 `<script>` + 五处登记 + `CACHE v220 → v221`；`docs/deploy.md` 清单/功能行同步。
+
+**改后实测**（服务重启：旧 pid 16836 → 新 **27960**；`/positions_panel.js` 会话 200 / 匿名 401）
+- 8 只默认视图：**734px**（−85.7%）· 表 **1** · 行内 input **0** · 横溢 **0**（1,322/1,322）。
+- 20 只默认视图：**1,360px**（−88.7%）；展开一只详情 1,928px；编辑态 121 个 input；止损 tab 1,143px / 2 表。
+- @1280：正文 1,194 / 表 1,194 ⇒ 横溢 **0**（改前 263）。
+- 交互实测：止损 tab 3 只夹具（1 跌破 / 1 接近 / 1 未设）→ 规则现状 6 行 + 1 条触发 + 两个跳转；
+  `posDirty` 时元信息条显示「仅存本地（服务器未确认）· 重试」；预警设置里出现「打开持仓止损监控」入口。
+- 手机（390×844）：芯片可见、抽屉 709px、横溢 0、行内 input 0、表 0、console error 0。
+- 桌面/手机 console error 0。
+
+**测试**：新增 `test_positions_panel.js` **86** 项；`test_dashboard` **601**（`posSummary/posDetail` 搬家后
+把依赖名补进 `grab` 列表，断言一条未改）；`test_delegation` **49**（行内输入改用模板字面量，避开 `['` 字面量）；
+`test_positions_store` **83**（N299 的三连同句守卫要求 `posDirty = true; return;` 紧邻 —— 已按其判据保留）。
+登记：`package.json` 的 `check`/`test:all`/`test:positions` + `deploy/ci.sh`；`constraints --update`（只增）、
+`assert-counts --update`（新套件）。**未动 `lint:baseline`**、未 push。
+
+**判据命令**：`node test/test_positions_panel.js` · `node test/test_dashboard.js` · `node test/test_delegation.js` ·
+`node test/test_positions_store.js` · `node test/page_probe.js --page=desk --eval=…`（方案 §7）· `npm run check`。
+
+**剩余**：决策视图里的「链强弱」仍读 `state.map`（当前链），持仓在别的链时链统计可能稀疏（既有口径，未改链聚合）；
+持仓历史/成交流水/分批建仓需要新数据模型，未做；手机仍不提供编辑（有意）。

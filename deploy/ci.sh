@@ -142,6 +142,7 @@ if [ "$FAST" = "0" ]; then
   run "FTShare补数据源契约" node test/test_ftshare_flow.js
   run "持仓台账套件"    node test/test_positions_store.js
   run "持仓接口进程级"  node test/test_positions_http.js
+  run "持仓面板套件"    node test/test_positions_panel.js
   run "上游限流止损"    node test/test_snapshot_backoff.js
   run "约束门套件"      node test/test_constraints.js
   run "清理器停车区"    node test/test_archive_park.js

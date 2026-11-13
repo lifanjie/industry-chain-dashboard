@@ -614,6 +614,9 @@ function renderAAlertModal() {
     `<div class="aasec">技术形态</div>` + chk("ma20", "MA20 突破 / 跌破", "用本地日线缓存的 20 日均线判定") +
     chk("surge", "涨跌停异动", "当日涨跌幅绝对值 ≥ 9.5%") +
     `<div class="aasec">持仓风控（需先录入持仓）</div>` + num("cost", "盈亏 ≥ ±", 1, "%") + chk("stop", "跌破止损位", "现价 ≤ 持仓里设置的止损价") +
+    /* 2026-11-13：这里只放**规则开关**；"哪几只已经跌破/接近止损"在持仓弹窗的「止损监控」tab 里看
+     *（同一份规则，不在两处各算一遍）——此前改完阈值，没有任何入口能知道现状。 */
+    `<div class="aarow"><span class="aalab">持仓止损监控</span><button data-act="@seq" data-arg="[[&quot;closeModal&quot;,[]],[&quot;openModal&quot;,[&quot;posMask&quot;]],[&quot;renderPosModal&quot;,[]]]">💼 打开持仓止损监控</button><span class="aatip">跌破/接近止损、距止损与「未设止损」都在那边</span></div>` +
     `<div class="aasec">通知</div>` +
     `<label class="aarow"><input type="checkbox" ${aaCfg.notify ? "checked" : ""} data-act="setAACfg" data-arg="[&quot;notify&quot;,&quot;@checked&quot;]"> 浏览器通知<span class="aatip">同一标的同一规则 30 分钟内只提醒一次</span></label>` +
     `<div class="aafoot"><button data-act="askNotify" data-arg="[]">申请通知权限</button><button data-act="resetAACfg" data-arg="[]">恢复默认</button>

@@ -1,7 +1,7 @@
 {
   "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
-  "updatedAt": "2026-11-13T00:31:18",
-  "reason": "龙虎榜页 IA/UI + 多日痕迹：登记 test_lhb_ops（51 项）与上一轮 test_limitup_ui（44 项）入运行期基线（只增不减）",
+  "updatedAt": "2026-11-13T14:53:03",
+  "reason": "2026-11-13 持仓管理与止损监控 IA/UI 重构：新增 test_positions_panel 登记入运行期项数基线；既有套件项数未下降",
   "counts": {
     "test/test_dashboard.js": 601,
     "test/test_coverage_ratio.js": 4,
@@ -18,6 +18,7 @@
     "test/test_ftshare_flow.js": 23,
     "test/test_positions_store.js": 83,
     "test/test_positions_http.js": 22,
+    "test/test_positions_panel.js": 86,
     "test/test_snapshot_backoff.js": 45,
     "test/test_constraints.js": 118,
     "test/test_archive_park.js": 60,

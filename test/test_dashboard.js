@@ -513,7 +513,8 @@ const mapForPos = Object.assign({}, map, POS_STUB);
 chk("★ N282：这段算式校验的**输入必须是桩价**（`300058`=12.79 / `600667`=14.0）—— 实测有真快照时活行情会漏进来（13:44 的新快照让 `stopRisk` 1→2、整门红）；判据不是「结果恰好等于 1」，而是「输入不随行情变」",
   mapForPos["300058"].f2 === 12.79 && mapForPos["600667"].f2 === 14.0, "现价 " + mapForPos["300058"].f2 + " / " + mapForPos["600667"].f2);
 const stateForPos = Object.assign({}, state, { map: mapForPos });
-const srcPos = ["posPrice", "watchStocksAll", "posPct", "posSummary", "posDetail"].map(grab).join("\n");
+/* ★ 2026-11-13：`posSummary`/`posDetail` 及其依赖（报价取值/阈值常量）搬进 `positions_panel.js` ⇒ 跨文件取源码要带上依赖名。 */
+const srcPos = ["POS_NEAR_PCT", "posQuoteOf", "posPctOf", "posQMapOf", "posPrice", "watchStocksAll", "posPct", "posSummary", "posDetail"].map(grab).join("\n");
 const posApi = new Function("state", "positions", "allStocks", "fmt", srcPos + "; return { posSummary, posDetail }; ")(stateForPos, positions, allStocks, fmt);
 const ps = posApi.posSummary();
 const price = mapForPos["300058"].f2;
@@ -1666,7 +1667,7 @@ section("8h. 持仓决策视图（入选理由 / 链强弱 / 止损目标 / 同�
   const SIG2 = require(path.join(DIR, "src", "core", "signals_core.js"));
   const grab3 = grab;   // 统一走跨文件检索（posPrice/posPct/posDetail… 已拆到 positions.js）
   const srcPos2 = ["trendInds", "chainSeriesOf", "barsCloses", "retN", "groupStats", "posPrice", "posPct", "posDetail", "posSummary",
-    "posChainOf", "posCandidatesOf", "posAnalyze", "posAnalyzeAll"].map(grab3).join("\n");
+    "POS_NEAR_PCT", "posQuoteOf", "posPctOf", "posQMapOf", "posChainOf", "posCandidatesOf", "posAnalyze", "posAnalyzeAll"].map(grab3).join("\n");
   const watchStocksAllStub = () => allStocks();
   /* ★ 筹码风险提示（台账 L26）：posAnalyze 读 CYQ_META.risk 与 cyqOf()。
    * 测试把这两个名字当**参数注入**（与 PRESETS/state 等同一套路），不依赖真实数据文件。 */

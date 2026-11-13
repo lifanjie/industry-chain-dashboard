@@ -385,3 +385,22 @@
   .btsec{border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin:10px 0;}
   .btsec>summary{cursor:pointer; font-size:calc(12px * var(--fs)); color:var(--sub);}
   .btsec .postbl{margin-top:8px;}
+  /* ===== 持仓风险（2026-11-13 只读抽屉）：与桌面同一份模型（positions_panel.js），
+     这里只做"手机上读得顺"的紧凑版；编辑仍只在桌面端。 ===== */
+  .posm .posmeta{font-size:calc(10.5px * var(--fs)); color:var(--sub); margin:0 0 8px; line-height:1.6;}
+  .posm .posmini{font-size:calc(10px * var(--fs)); color:var(--sub); margin-top:3px; line-height:1.5;}
+  .posm .possum{margin:4px 0 8px;}
+  .posm .poscard .v{font-size:calc(15px * var(--fs));}
+  .posm-row{border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin:8px 0; background:var(--panel2);}
+  .posm-row.b0{border-left:4px solid var(--err);}
+  .posm-row.b1{border-left:4px solid var(--warn);}
+  .posm-row.b2{border-left:4px dashed var(--line);}
+  .posm-row.b4{opacity:.62;}
+  .posm-l1{display:flex; align-items:center; gap:6px; font-size:calc(13px * var(--fs)); flex-wrap:wrap;}
+  .posm-l1 .code{color:var(--sub); font-size:calc(10.5px * var(--fs));}
+  .posm-px{margin-left:auto; font-weight:600; font-variant-numeric:tabular-nums;}
+  .posm-l2{display:flex; flex-wrap:wrap; gap:4px 12px; margin-top:5px; color:var(--sub); font-size:calc(10.5px * var(--fs));}
+  .posm .posbadge{display:inline-block; font-size:calc(10px * var(--fs)); padding:0 5px; border-radius:8px; border:1px solid transparent;}
+  .posm .posbadge.bad{color:var(--err); background:var(--errbg); border-color:var(--err);}
+  .posm .posbadge.warn{color:var(--warn); background:var(--warnbg); border-color:var(--warn);}
+  .posm .posbadge.none,.posm .posbadge.na{color:var(--sub); border-color:var(--line);}

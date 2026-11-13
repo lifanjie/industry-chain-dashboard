@@ -43,6 +43,7 @@
     <details id="aaBar" class="aabar" style="display:none;"></details>
     <div id="sigBarM" class="sigbar" style="display:none;"></div>
     <div class="mchips">
+      <button class="mchip" id="posChipM" data-act="posOpenM" data-arg="[]" style="display:none;" title="持仓风险（只读）：跌破/接近止损、浮盈亏、距止损；编辑请到桌面端「💼 持仓」">💼 持仓风险</button>
       <button class="mchip" data-act="openChainM" data-arg="[]" title="各条产业链的今日/5日/20日强弱与资金流（本地计算，零请求）">🔗 链级轮动</button>
       <button class="mchip" data-act="openEventsM" data-arg="[]" title="近 30 天事件：解禁/披露/业绩预告/龙虎榜">📅 事件日历</button>
       <button class="mchip" data-act="openNewsM" data-arg="[]" title="消息面：AI 写的新闻/公告/政策判断（E0 并列层，不进分不改榜）">📰 消息面</button>
@@ -230,6 +231,7 @@
 <script src="alerts_core.js"></script>
 <script src="signals_core.js"></script>
 <script src="signals_data.js"></script>
+<script src="positions_panel.js"></script>
 <script src="signals_panel.js"></script>
 <script src="events_data.js"></script>
 <script src="snapshot_health.js"></script>
