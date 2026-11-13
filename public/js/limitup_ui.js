@@ -28,6 +28,9 @@
   var U = {
     deps: null, mounted: false,
     hide: { zt: {}, zb: {} }, order: { zt: [], zb: {} }, width: { zt: {}, zb: {} },
+    /* ★ 2026-11-13：`dense` = 「精简」档同时收起名称下那行涨停原因（否则行高 49px，37 行只能看 16 行）。
+     *   与列显隐分开存：它不是一个"列"，而是一行版式。 */
+    dense: { zt: false, zb: false },
     cap: 20, expanded: false, kind: ["zt", "zb"]
   };
   var K = function (kind) { return kind === "zb" ? "zb" : "zt"; };
@@ -45,13 +48,20 @@
       var j = JSON.parse(LS.getItem(keyLayout(kind)) || "{}");
       U.order[kind] = L ? L.normOrder(j.order, keys) : (j.order || []);
       U.width[kind] = L ? L.normWidths(j.widths, keys) : {};
-    } catch (e) { U.order[kind] = []; U.width[kind] = {}; }
+      U.dense[kind] = !!j.dense;
+    } catch (e) { U.order[kind] = []; U.width[kind] = {}; U.dense[kind] = false; }
+  }
+  /** 「精简」版式：收起名称下的原因行（CSS `#ztTbl.dense td .rsn{display:none}`）。
+   *  信息不丢：原因全文同时挂在名称的 `title` 上（见 lhb_app.js 的 COLS.zt.name）。 */
+  function syncDense(kind) {
+    var tbl = $(kind === "zb" ? "zbTbl" : "ztTbl");
+    if (tbl && tbl.classList) tbl.classList.toggle("dense", !!U.dense[kind]);
   }
   function saveCols(kind) {
     try { LS.setItem(keyCols(kind), JSON.stringify(Object.keys(U.hide[kind]).filter(function (k) { return k !== "name"; }))); } catch (e) { /* 隐私模式 */ }
   }
   function saveLayout(kind) {
-    try { LS.setItem(keyLayout(kind), JSON.stringify({ order: U.order[kind] || [], widths: U.width[kind] || {} })); } catch (e) { /* 隐私模式 */ }
+    try { LS.setItem(keyLayout(kind), JSON.stringify({ order: U.order[kind] || [], widths: U.width[kind] || {}, dense: U.dense[kind] ? 1 : 0 })); } catch (e) { /* 隐私模式 */ }
   }
 
   /* ---------------- 密度预设（只给「看多少列」，不预设隐藏任何信息） ----------------
@@ -69,21 +79,15 @@
     }
   };
 
-  /* ---------------- 纯函数（可离线单测：不碰 DOM / 网络） ---------------- */
-  /** CSV 单元格：含逗号 / 引号 / 换行才加引号，引号翻倍。 */
-  function csvCell(v) {
-    var s = String(v == null ? "" : v);
-    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
-  }
-  /** 二维数组 → CSV 文本（**无 BOM**；BOM 在下载时加，见 `csvWithBom`）。 */
-  function toCsv(rows) { return (rows || []).map(function (r) { return (r || []).map(csvCell).join(","); }).join("\r\n"); }
-  function csvWithBom(rows) { return "\ufeff" + toCsv(rows); }
-  /** 二维数组 → TSV（把单元格里的制表/换行压成空格，否则粘到表格里会串行）。 */
-  function toTsv(rows) {
-    return (rows || []).map(function (r) {
-      return (r || []).map(function (v) { return String(v == null ? "" : v).replace(/[\t\r\n]+/g, " ").trim(); }).join("\t");
-    }).join("\n");
-  }
+  /* ---------------- 导出/复制：**唯一实现**在 table_export.js（本页只做薄委托） ----------------
+   * 为什么要委托：/lhb 也要同一套 CSV/TSV/剪贴板；两页各写一份必然漂（本仓在 sort_registry /
+   *   pw_policy 上已经吃过这个亏）。取值全部**惰性**读 `window.TableExport` —— 即使脚本顺序被换过，
+   *   也不会在装载期就拿到 undefined。 */
+  function TE() { var t = window.TableExport; if (!t) throw new Error("table_export.js 未加载"); return t; }
+  function csvCell(v) { return TE().csvCell(v); }
+  function toCsv(rows) { return TE().toCsv(rows); }
+  function csvWithBom(rows) { return TE().csvWithBom(rows); }
+  function toTsv(rows) { return TE().toTsv(rows); }
   /** 密度档 → 应隐藏的列键集合（`null` 档 = 全字段 = 不隐藏）。 */
   function densityHide(kind, name, allKeys) {
     var keep = (DENSITY[kind] || {})[name];
@@ -100,60 +104,12 @@
     return "全池 " + total + " 只" + what + "，当前视图 0 只（数据可能刚刷新，试试 ↻）";
   }
 
-  /* ---------------- DOM 取数：把**当前视图**读成二维数组（导出/复制共用） ---------------- */
-  /** 单元格文本：先摘掉徽章（`.tag`）——名称列 6–7 枚徽章会让导出变成"日出东方👑换手板💰1.83亿…"。 */
-  function cellText(td) {
-    if (!td) return "";
-    var c = td.cloneNode(true);
-    Array.prototype.forEach.call(c.querySelectorAll(".tag"), function (t) { if (t.parentNode) t.parentNode.removeChild(t); });
-    /* 名称格里「涨停原因」是块级：直接 textContent 会与名称粘成「日出东方“东方系”+光伏」⇒ 补一个空格 */
-    Array.prototype.forEach.call(c.querySelectorAll(".rsn"), function (n) { n.textContent = " " + (n.textContent || ""); });
-    return String(c.textContent || "").replace(/\s+/g, " ").trim();
-  }
-  function visibleIdx(tbl) {
-    var ths = tbl.querySelectorAll("thead th"), out = [];
-    Array.prototype.forEach.call(ths, function (th, i) { if (th.style.display !== "none") out.push(i); });
-    return out;
-  }
-  function tableRows(tbl) {
-    if (!tbl) return [];
-    var idx = visibleIdx(tbl), ths = tbl.querySelectorAll("thead th"), rows = [];
-    /* 表头会带排序箭头（▼▲）与拖序手柄（⋮）⇒ 导出前摘掉，别让 CSV 表头变成「板数▼⋮」 */
-    rows.push(idx.map(function (i) { return String(ths[i].textContent || "").replace(/[▼▲⋮]/g, "").trim(); }));
-    Array.prototype.forEach.call(tbl.querySelectorAll("tbody tr"), function (tr) {
-      var tds = tr.querySelectorAll("td");
-      if (tds.length === 1 && tds[0].classList.contains("empty")) return;   /* 空态行不进导出 */
-      rows.push(idx.map(function (i) { return cellText(tds[i]); }));
-    });
-    return rows;
-  }
-  function stamp() {
-    var d = new Date(), p = function (n) { return (n < 10 ? "0" : "") + n; };
-    return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + "-" + p(d.getHours()) + p(d.getMinutes());
-  }
-  function download(name, text, mime) {
-    try {
-      var blob = new Blob([text], { type: mime || "text/csv;charset=utf-8" });
-      var a = document.createElement("a"), url = URL.createObjectURL(blob);
-      a.href = url; a.download = name; document.body.appendChild(a); a.click();
-      setTimeout(function () { URL.revokeObjectURL(url); if (a.parentNode) a.parentNode.removeChild(a); }, 0);
-      return true;
-    } catch (e) { return false; }
-  }
-  function copyText(text) {
-    if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return legacyCopy(text); });
-    return Promise.resolve(legacyCopy(text));
-  }
-  function legacyCopy(text) {
-    try {
-      var t = document.createElement("textarea");
-      t.value = text; t.setAttribute("readonly", ""); t.style.position = "fixed"; t.style.opacity = "0";
-      document.body.appendChild(t); t.select();
-      var ok = document.execCommand("copy");
-      document.body.removeChild(t);
-      return !!ok;
-    } catch (e) { return false; }
-  }
+  /* ---------------- DOM 取数：把**当前视图**读成二维数组（导出/复制共用，实现见 table_export.js） ---------------- */
+  function cellText(td) { return TE().cellText(td); }
+  function tableRows(tbl) { return TE().tableRows(tbl); }
+  function stamp() { return TE().stamp(); }
+  function download(name, text, mime) { return TE().download(name, text, mime); }
+  function copyText(text) { return TE().copyText(text); }
 
   /* ---------------- 生效的筛选（只用于「筛掉几只」的口径与清空） ---------------- */
   function activeFilters() {
@@ -238,8 +194,10 @@
     pre.addEventListener("click", function (e) {
       var b = e.target.closest ? e.target.closest("button[data-d]") : null;
       if (!b) return;
-      U.hide[kind] = densityHide(kind, b.getAttribute("data-d"), base.map(function (c) { return c.k; }));
-      saveCols(kind); syncChecks();
+      var dn = b.getAttribute("data-d");
+      U.hide[kind] = densityHide(kind, dn, base.map(function (c) { return c.k; }));
+      U.dense[kind] = dn === "精简";
+      saveCols(kind); saveLayout(kind); syncDense(kind); syncChecks();
       var tbl = $(kind === "zb" ? "zbTbl" : "ztTbl");
       if (tbl) L.applyColVis(tbl, L.orderCols(base, U.order[kind]), U.hide[kind]);
     });
@@ -302,6 +260,7 @@
       if (rerender && U.deps.renderAll) U.deps.renderAll();
     });
     bindRowClick(tbl, kind);
+    syncDense(kind);
     syncSort(kind);
     updateInfo(kind, (rows || []).length);
     updateEmpty(tbl, kind, (rows || []).length);

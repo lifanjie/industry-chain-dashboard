@@ -102,9 +102,8 @@
     return out;
   }
   /* 徽章对象：`html` 直接进名称列，`text/tip` 供「+N」折叠后仍能读全（不丢信息，只不占版面）。
-   * ★ 2026-11-13 去噪：实测每行 6–7 枚徽章把名称列撑到 627px、行高 52px（37 行只露 8 行），
-   * 且**它们与列重复**：早/晚封=「首封」、厚/薄封单=「封单/流通」、多炸板=「炸板」、放量/缩量=「成交(亿)」、
-   * 质量档=「封板质量」⇒ 这些值已可读。折叠规则：前 3 枚直出，其余进「+N」的 title。 */
+   * ★ 2026-11-13 去噪：实测每行 6–7 枚徽章把名称列撑到 627px、行高 52px（37 行只露 7 行），且**与列重复**：
+   * 早/晚封=「首封」、厚/薄封单=「封单/流通」、多炸板=「炸板」、放量/缩量=「成交(亿)」、质量档=「封板质量」⇒ 折叠：前 3 枚直出，其余进「+N」。 */
   function bd(kind, text, tip) { return { html: tag(kind, text, tip), text: text, tip: tip || "" }; }
   function badgeFold(B) {
     if (!B.length) return "";
@@ -192,7 +191,8 @@
   var COLS = {
     zt: [
       { k: "code", t: "代码", w: "name", fmt: function (r) { return "<span class='code'>" + esc(r.code) + "</span>"; } },
-      { k: "name", t: "名称", fmt: function (r) { return "<b>" + esc(r.name) + "</b>" + ztBadges(r) + reasonHtml(r); } },
+      /* ★ 2026-11-13：原因也挂名称的 title —— 精简档收起原因行（37 行一屏看 23 行）时，悬停名称仍读得到全句 */
+      { k: "name", t: "名称", fmt: function (r) { return "<b" + (r.reason ? " title='" + esc("涨停原因：" + r.reason) + "'" : "") + ">" + esc(r.name) + "</b>" + ztBadges(r) + reasonHtml(r); } },
       { k: "ind", t: "行业", fmt: function (r) { return esc(r.ind || "—"); } },
       { k: "chain", t: "产业链", fmt: function (r) { var c = chainsOf(r.code); return c.length ? c.map(function (x) { return "<span class='tag chain'>" + esc(x) + "</span>"; }).join("") : "<span class='sub'>—</span>"; } },
       { k: "lbc", t: "板数", tip: "连板数 = 该股连续在涨停池的天数（同花顺 high_days 只用于展示，不参与判定）", fmt: function (r) { return "<span class='lbc l" + (r.lbc >= 4 ? 4 : r.lbc) + "'>" + r.lbc + "板</span>"; } },
@@ -740,10 +740,10 @@
     if (!r) return;
     var z = S.cross.zt[code] || null;
     window.LhbDetail.open(r, { zt: z, zb: S.cross.zb[code], sameDay: S.cross.sameDay, sealType: z ? sealType(z) : null,
-      leader: leadOf(code), prob: z ? (z.prob || null) : null, chains: chainsOf(code), day: (S.data.lhb || {}).day, ind: indOf(r) });
+      leader: leadOf(code), prob: z ? (z.prob || null) : null, chains: chainsOf(code), day: (S.data.lhb || {}).day, ind: indOf(r) }); if (window.LhbOps) window.LhbOps.onDrawer(r);   /* 抽屉「多日上榜」块 */
   }
   function renderAll() {
-    var d = S.data;
+    var d = S.data; if (window.LhbOps) window.LhbOps.render(S);   /* 多日痕迹面板（放最前：下面失败分支会提前 return） */
     if (!d||!d.ok) {
       S.cross={zt:{},zb:{},lhb:{},sameDay:false}; S.lead={}; S.leadWhy={};
       [["ztTbl","zt","没有涨停数据"],["zbTbl","zb","没有炸板数据"],["lhbTbl","lhb","没有龙虎榜数据"],["seriesTbl","series","没有历史数据"]].forEach(function(a){renderTable($(a[0]),a[1],[],a[2]);});
@@ -844,7 +844,7 @@
         syncFlt(); renderAll();
       });
     });
-    syncFlt();
+    syncFlt(); if (window.LhbOps) window.LhbOps.mount({ state: S, rerender: renderAll });   /* 多日面板 + 工具条 */
     if (window.LhbCross) window.LhbCross.mount(function (k) { S.crossFlt = (S.crossFlt === k ? "" : k); S.page = 1; renderAll(); });
     /* 手机分页：上一页/下一页 + 屏幕尺寸变化后重画（桌面切换回手机时按当前页夹取） */
     [["lhbPrev", -1], ["lhbNext", 1]].forEach(function (p) {

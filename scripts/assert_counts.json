@@ -1,7 +1,7 @@
 {
   "note": "scripts/assert_counts.js 的基线（每个套件的**运行期**项数；只许不降）。解释见该文件头部。",
-  "updatedAt": "2026-11-12T11:51:33",
-  "reason": "FTShare 补数据源：新增 test_ftshare_flow（23 项）入运行期基线；既有套件未下降",
+  "updatedAt": "2026-11-13T00:31:18",
+  "reason": "龙虎榜页 IA/UI + 多日痕迹：登记 test_lhb_ops（51 项）与上一轮 test_limitup_ui（44 项）入运行期基线（只增不减）",
   "counts": {
     "test/test_dashboard.js": 601,
     "test/test_coverage_ratio.js": 4,
@@ -55,6 +55,8 @@
     "test/test_lhb_seats.js": 17,
     "test/test_lhb_pager.js": 13,
     "test/test_lhb_cols.js": 18,
+    "test/test_limitup_ui.js": 44,
+    "test/test_lhb_ops.js": 51,
     "test/test_lhb_prob_v2.js": 37,
     "test/test_youzi_update.js": 8,
     "test/test_us_data.js": 37,
@@ -74,7 +76,7 @@
     "test/test_ashare_pe.js": 43,
     "test/test_ulist_fallback.js": 39,
     "test/test_ulist_paid.js": 50,
-    "test/test_snapshot_paid.js": 39,
+    "test/test_snapshot_paid.js": 40,
     "test/test_alerts_side.js": 64,
     "test/test_news_feed.js": 123,
     "test/test_news_agent.js": 57,

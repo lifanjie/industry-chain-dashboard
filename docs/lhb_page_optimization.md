@@ -243,3 +243,59 @@ node tools/class_audit.js                    # exit 0（新 class 都有规则�
 npm run check                                # 见 roadmap 本轮补记
 ```
 
+## 八、2026-11-13：信息架构 / UI / 多日痕迹
+
+> 用户点名「对龙虎榜的功能进行优化和完善：从信息架构、UI 设计、功能实用性角度出发」。本轮**不改口径、不改数据源**，
+> 只把「今天能用的」和「研究证据」分开，并补上页面完全没有的**多日维度**。执行记录见 `docs/roadmap.md` §七百二十九。
+
+### 8.1 先观测（真浏览器 1920×1080 / 390×844，数据 2026-11-12，59 只上榜）
+
+| # | 问题 | 实测证据 |
+|---|---|---|
+| P1 | 交叉面板把「今天能用的读数」和「研究状态」混在一起 | 7 张卡里 **4 张**是 H6/H7、intent 覆盖、H10；可操作读数只有 3 张 |
+| P2 | 页面最重要的复合面板在首屏之外 | 「龙虎榜 × 涨停板」section top **1053** > 1080 视口底部 |
+| P3 | 工具栏 8 个控件平铺、无分组、无「清空」 | 搜索 + 5 枚互斥筛选 + 2 枚交叉 + 列/刷新/主题；清一个状态要点好几次 |
+| P4 | 只有"今天"一维 | `data/lhb/` 已积累 **19 个交易日**同日榜单（591 个代码、128 个 ≥3 次）；今日累计机构第一 5.54 亿，而窗口累计第一 **9.54 亿的宇树科技今日不在榜** —— 页面完全看不见 |
+
+### 8.2 方案与执行
+
+- **服务端 `src/server/lhb_hist.js`（新增，唯一统计实现）**
+  - 读 `<数据根>/lhb/YYYYMMDD.json`，只认 `lhb.day === 文件日` 的**同日**榜单（滞后榜单不入统计）；
+  - `histOf(entries,{day,codes,cal})` 纯函数：`n / net / org / orgN / first / last / streak / gap`，
+    另有窗口 `topOrg`（累计机构 Top 12）与 `topN`（上榜次数 Top 12），带 `onToday` 标记；
+  - **缺失不补 0**（全缺保持 null）、**缺档只给「≥N」**（`gap:true`）、坏档 `bad` 如实回报；
+  - 窗口终点 = **页面显示的榜单日**（不是"今天"）；当日未归档时用实时行当最后一天（同源、不重复计数）；
+  - 存档解析结果按「目录 + 文件数 + 最新日 + mtime」缓存 10 分钟；
+  - `lhb_api.js` 只加一行：`require("./lhb_hist.js").apply(payload)`。
+- **前端 `public/js/lhb_ops.js`（新增）**：📆 多日面板（今日上榜股 × 窗口痕迹 + 累计机构 Top12）、KPI 点击=点对应芯片、
+  「清空筛选」、复制 TSV / 导出 CSV、抽屉里的「多日上榜」块。**不重算口径**，只消费 `lhb.hist`。
+- **`public/js/table_export.js`（新增，导出/复制唯一实现）**：从 `limitup_ui.js` 抽出（两页共用），
+  `limitup_ui` 改薄委托；`cellText` 顺带摘掉手机端行内副本（`.mob-*`），导出不重复。
+- **`public/lhb.html`（重排）**：5 锚点；工具栏四组（筛选 · 交叉 · 视图 · 系统）；交叉面板只留可操作卡；
+  研究证据搬到页尾 `details.evi`；KPI 4 张可点（`data-kpi` + `role=button` + `tabindex`）。
+- **`public/js/lhb_app.js`（净 0 行）**：在 896 行棘轮上限下，用三处**原位替换**接线（`LhbOps.render/mount/onDrawer`），
+  并在注释里写明"为什么放 renderAll 顶部"（失败分支会提前 return）。
+
+### 8.3 实测（改前 → 改后）
+
+| 读数 | 改前 | 改后 |
+|---|---|---|
+| 交叉面板卡片 | 7 | **4**（3 可操作 + 原因芯片） |
+| 交叉区 top（1920×1080） | 1053（首屏外） | **810**（首屏内） |
+| 多日面板 | 无 | 59 行 + Top 12（窗口 19 天 / 2026-10-19 ~ 11-12） |
+| 手机工具栏高 | 145px | **158px**（只在本页放开组内联换行） |
+| 手机横滚 | 无（346=346） | 无（`docW 390 = scrollW`；多日表 4 列，346=346） |
+| 控制台 error | 0 | 0 |
+
+### 8.4 判据
+
+```bash
+node test/test_lhb_ops.js                    # 51 项（histOf / apply / 纯函数 / 假 DOM 交互 / 页面契约 / 负向）
+node test/test_lhb.js                        # 170 项（不增不减）
+node test/test_limitup_ui.js                 # 44 项（委托 table_export 后仍全绿）
+node test/test_lhb_cols.js test_lhb_pager.js test_lhb_seats.js test_lhb_prob_v2.js
+node test/test_dashboard.js                  # 601 项
+node test/page_probe.js --page=lhb           # 1920 ✓ · console error 0
+node test/page_probe.js --page=lhb --mobile  # 390 ✓ · 无横滚
+node tools/class_audit.js && npm run lint && node tools/pack_deploy.js --check && npm run check
+```

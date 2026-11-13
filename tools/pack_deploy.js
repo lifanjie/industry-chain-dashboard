@@ -109,7 +109,7 @@ const BACKEND = [
   /* ★ 2026-11-08：次日概率 v2 —— 事件表（hist+seal_cache，只读）+ L2 逻辑回归模型（buildStats 每日重拟合、
    *   lhb_api 每行 annotate）。两者都是**动态 require**（写在函数体里）⇒ 漏登记 = 部署后 stats 没有 probV2、
    *   页面静默退回旧的两年前冻表。 */
-  "src/server/lhb_events.js", "src/server/lhb_prob_model.js", "src/server/lhb_enrich.js",
+  "src/server/lhb_events.js", "src/server/lhb_prob_model.js", "src/server/lhb_enrich.js", "src/server/lhb_hist.js",
   /* ★ 2026-10-06：「现在该不该做一次盘中标记」的**唯一实现**（纯判定，不 require 任何东西 ⇒ 不成环），
    * 八槽表 + 防假新鲜判据；与 snapshot_schedule.js 同一种东西。 */
   "src/server/intraday_schedule.js",
@@ -391,7 +391,7 @@ const FRONTEND = [
   /* P2 前端拆分：页面 <style> 外链成的样式表（URL 扁平：/dashboard.css 等，磁盘在 public/css/） */
   "public/css/dashboard.css", "public/css/mobile.css", "public/css/auth.css", "public/css/lhb.css", "public/css/us.css", "public/css/nav.css", "public/css/workbench.css",
   /* C 阶段拆出的前端脚本（顺序与 HTML 里的 <script src> 一致） */
-  "public/js/ui_core.js", "public/js/sectors_panel.js", "public/js/chain_panel.js", "public/js/compare_panel.js", "public/js/backtest_panel.js", "public/js/news_feed_view.js", "public/js/news_filter_parts.js", "public/js/news_filter_view.js", "public/js/news_view.js", "public/js/news_app.js", "public/js/picks_app.js", "public/js/sectors_view.js", "public/js/picks_side_view.js", "public/js/picks_intra_view.js", "public/js/auth_app.js", "public/js/mobile_app.js", "public/js/mobile_boot.js", "public/js/dashboard_app.js", "public/js/push_view.js", "public/js/focus_trap.js", "public/js/dashboard_boot.js", "public/js/event_delegate.js", "public/js/pw_policy.js", "public/js/sort_registry.js", "public/js/market_data.js", "public/js/quote_source.js", "public/js/chart_view.js", "public/js/positions.js", "public/js/signals_data.js", "public/js/signals_panel.js", "public/js/signals_view.js", "public/js/render_table.js", "public/js/lhb_app.js", "public/js/lhb_detail.js", "public/js/limitup_ui.js", "public/js/lhb_spark.js", "public/js/lhb_cross.js",
+  "public/js/ui_core.js", "public/js/sectors_panel.js", "public/js/chain_panel.js", "public/js/compare_panel.js", "public/js/backtest_panel.js", "public/js/news_feed_view.js", "public/js/news_filter_parts.js", "public/js/news_filter_view.js", "public/js/news_view.js", "public/js/news_app.js", "public/js/picks_app.js", "public/js/sectors_view.js", "public/js/picks_side_view.js", "public/js/picks_intra_view.js", "public/js/auth_app.js", "public/js/mobile_app.js", "public/js/mobile_boot.js", "public/js/dashboard_app.js", "public/js/push_view.js", "public/js/focus_trap.js", "public/js/dashboard_boot.js", "public/js/event_delegate.js", "public/js/pw_policy.js", "public/js/sort_registry.js", "public/js/market_data.js", "public/js/quote_source.js", "public/js/chart_view.js", "public/js/positions.js", "public/js/signals_data.js", "public/js/signals_panel.js", "public/js/signals_view.js", "public/js/render_table.js", "public/js/lhb_app.js", "public/js/lhb_detail.js", "public/js/limitup_ui.js", "public/js/lhb_spark.js", "public/js/lhb_cross.js", "public/js/lhb_ops.js", "public/js/table_export.js",
   /* 期货看板渲染（自包含：自带挂载/弹窗/刷新） */
   "public/js/futures_view.js",
   /* 选股连榜面板渲染（同上；并给主表名称列提供连榜徽章） */

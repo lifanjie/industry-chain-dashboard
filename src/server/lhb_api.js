@@ -70,6 +70,8 @@ function handle(req, res) {
     try { payload = Analysis.attach(j, st); }
     catch (e) { payload = Object.assign({}, j, { analysis: null, analysisError: "analysis 失败：" + (e && e.message || e) }); }
     try { require("./lhb_prob_model.js").annotate(payload, st); } catch (e) { /* v2 不可用 ⇒ 保持旧链 */ }
+    /* ★ 2026-11-13：多日痕迹（读 data/lhb/ 逐日存档；不可用时面板显示原因，不影响出数） */
+    try { require("./lhb_hist.js").apply(payload); } catch (e) { /* 面板显示"多日存档不可用"即可 */ }
     send(res, 200, payload);
   }).catch(e => {
     send(res, 502, { ok: false, asOf: asOf, error: String(e && e.message || e), source: "eastmoney" });

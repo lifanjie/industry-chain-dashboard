@@ -17,36 +17,55 @@
     <span class="badge src" id="srcBadge" title="取数源">—</span>
   </div>
   <div class="kpis" id="kpis">
-    <div class="kpi"><b id="kLhb">—</b><span>上榜家数</span></div>
-    <div class="kpi"><b id="kLhbNet">—</b><span>净买合计(亿)</span></div>
+    <div class="kpi" data-kpi="count" role="button" tabindex="0" title="点击：取消方向筛选，回到全部上榜股"><b id="kLhb">—</b><span>上榜家数</span></div>
+    <div class="kpi" data-kpi="net" role="button" tabindex="0" title="点击：只看净买（买入−卖出 &gt; 0，含游资/其他席位）"><b id="kLhbNet">—</b><span>净买合计(亿)</span></div>
     <div class="kpi"><b id="kLhbSide">—</b><span>净买 / 净卖家数</span></div>
-    <div class="kpi"><b id="kLhbOrg">—</b><span>机构净买(亿)</span></div>
-    <div class="kpi"><b id="kZt">—</b><span>涨停家数（背景）</span><i class="dl" id="dZt"></i></div>
+    <div class="kpi" data-kpi="org" role="button" tabindex="0" title="点击：只看机构席位净买 &gt; 0（orgNet；只有它是机构口径）"><b id="kLhbOrg">—</b><span>机构净买(亿)</span></div>
+    <div class="kpi" data-kpi="zt" role="button" tabindex="0" title="当日涨停家数（背景读数，不在本页筛）；点击进入涨停板页"><b id="kZt">—</b><span>涨停家数（背景）</span><i class="dl" id="dZt"></i></div>
   </div>
   <div class="tools">
     <input id="q" type="search" placeholder="搜索 代码 / 名称 / 行业 / 产业链 / 上榜原因…" autocomplete="off">
-    <div class="seg" id="lhbFilters" role="group" aria-label="龙虎榜筛选">
-      <button id="fltAll" class="chip on" type="button" title="不筛选">全部</button>
-      <button id="onlyNetBuy" class="chip" type="button" title="净买额 &gt; 0（含游资/其他席位）">净买</button>
-      <button id="onlyNetSell" class="chip" type="button" title="净买额 &lt; 0">净卖</button>
-      <button id="onlyOrg" class="chip" type="button" title="机构席位净买 &gt; 0（orgNet；只有它是机构口径）">机构净买</button>
-      <button id="onlyOrgSell" class="chip" type="button" title="机构席位净卖 &lt; 0">机构净卖</button>
-    </div>
-    <button id="crossZt" class="chip" type="button" title="只看同时涨停的上榜股">同日涨停</button>
-    <button id="crossZb" class="chip" type="button" title="只看同时炸板的上榜股">同日炸板</button>
-    <div class="colwrap">
-      <button id="btnCols" class="btn" type="button" aria-expanded="false" aria-controls="colPop" title="列显隐 / 拖动调顺序 / 拖右边缘调列宽">⚙ 列</button>
-      <div class="colpop" id="colPop" hidden></div>
-    </div>
-    <button id="btnRefresh" class="btn" type="button">↻ 刷新</button>
-    <button id="btnTheme" class="btn" type="button" title="切换浅色/深色">☀️</button>
-    <span class="sub" id="asOf">加载中…</span>
+    <span class="tgroup"><i class="tlabel" title="这些条件只作用于下方「龙虎榜」表">筛选</i>
+      <div class="seg" id="lhbFilters" role="group" aria-label="龙虎榜筛选">
+        <button id="fltAll" class="chip on" type="button" title="不筛选">全部</button>
+        <button id="onlyNetBuy" class="chip" type="button" title="净买额 &gt; 0（含游资/其他席位）">净买</button>
+        <button id="onlyNetSell" class="chip" type="button" title="净买额 &lt; 0">净卖</button>
+        <button id="onlyOrg" class="chip" type="button" title="机构席位净买 &gt; 0（orgNet；只有它是机构口径）">机构净买</button>
+        <button id="onlyOrgSell" class="chip" type="button" title="机构席位净卖 &lt; 0">机构净卖</button>
+      </div>
+      <button id="btnClearFlt" class="chip" type="button" title="清空搜索 / 方向 / 同日交叉（一键回到全部）" hidden>清空筛选</button>
+    </span>
+    <span class="tgroup"><i class="tlabel" title="龙虎榜与当日涨停池的交叉身份；榜单滞后时禁用（不拿昨天的榜单标今天的涨停）">交叉</i>
+      <button id="crossZt" class="chip" type="button" title="只看同时涨停的上榜股">同日涨停</button>
+      <button id="crossZb" class="chip" type="button" title="只看同时炸板的上榜股">同日炸板</button>
+    </span>
+    <span class="tgroup"><i class="tlabel">视图</i>
+      <span class="colwrap">
+        <button id="btnCols" class="btn" type="button" aria-expanded="false" aria-controls="colPop" title="列显隐 / 拖动调顺序 / 拖右边缘调列宽">⚙ 列</button>
+        <div class="colpop" id="colPop" hidden></div>
+      </span>
+      <button id="btnCopy" class="btn" type="button" title="把当前视图（含表头与生效筛选）复制为 TSV">⧉ 复制</button>
+      <button id="btnCsv" class="btn" type="button" title="导出当前视图为 CSV（UTF-8 BOM，Excel 直开不乱码）">⬇ CSV</button>
+    </span>
+    <span class="tgroup"><i class="tlabel">系统</i>
+      <button id="btnRefresh" class="btn" type="button">↻ 刷新</button>
+      <button id="btnTheme" class="btn" type="button" title="切换浅色/深色">☀️</button>
+      <span class="sub" id="asOf">加载中…</span>
+    </span>
   </div>
   <div class="err" id="errBox" hidden></div>
 </header>
 
+<nav class="anchors" aria-label="页内定位">
+  <a href="#sec-lhb">🐲 榜单</a>
+  <a href="#sec-cross">🔗 今日交叉</a>
+  <a href="#sec-hist">📆 多日痕迹</a>
+  <a href="#sec-series">📈 近 5 日</a>
+  <a href="#sec-facts">📐 口径与证据</a>
+</nav>
+
 <main>
-  <section class="panel">
+  <section class="panel" id="sec-lhb">
     <div class="phead"><h2>🐲 龙虎榜</h2><span class="sub" id="lhbNote"></span></div>
     <div class="tblwrap" id="lhbTblWrap"><table id="lhbTbl"><thead></thead><tbody></tbody></table></div>
     <div class="pager" id="lhbPager" hidden>
@@ -56,7 +75,17 @@
     </div>
   </section>
 
-  <div class="grid2">
+  <section class="panel" id="sec-cross">
+    <div class="phead"><h2>🔗 今日交叉（龙虎榜 × 涨停板）</h2><span class="sub" id="crossNote"></span></div>
+    <div id="crossBox" class="moodbox"><div class="empty">加载中…</div></div>
+  </section>
+
+  <section class="panel" id="sec-hist">
+    <div class="phead"><h2>📆 多日上榜痕迹</h2><span class="sub" id="histNote"></span></div>
+    <div id="histBox" class="histbox"><div class="empty">加载中…</div></div>
+  </section>
+
+  <div class="grid2" id="sec-series">
     <section class="panel">
       <div class="phead"><h2>📈 近 5 日龙虎榜</h2><span class="sub" id="lhbSeriesNote"></span></div>
       <div class="tblwrap"><table id="lhbSeriesTbl"><thead></thead><tbody></tbody></table></div>
@@ -67,18 +96,20 @@
     </section>
   </div>
 
-  <section class="panel">
-    <div class="phead"><h2>🔗 龙虎榜 × 涨停板</h2><span class="sub" id="crossNote"></span></div>
-    <div id="crossBox" class="moodbox"><div class="empty">加载中…</div></div>
+  <section class="panel" id="sec-facts">
+    <details class="evi">
+      <summary>📐 口径与证据（H6 / H7 / H10 · 覆盖与未验证项）<span class="sub" id="factsNote"></span></summary>
+      <div id="factsBox" class="evigrid"><div class="empty">加载中…</div></div>
+    </details>
   </section>
 </main>
 
 <footer class="foot">
   <span>数据：东方财富 · 龙虎榜（60 秒缓存；收盘后 18:00 左右发布，未发布时显示最近一个已发布交易日并点名「滞后」）。上游偶发空响应会重试一次，仍失败则标「取数失败」——<b>不会把取不到当成 0 家</b>。</span>
   <span>口径：龙虎榜净买含游资/其他席位；<b>机构净买</b>单列（<code>orgNet</code>），只有它是机构口径，不要把总净买说成游资净买。强度/原因以原文为准，不在本页推断。</span>
-  <span><b>次日概率</b>（龙头候选表）：逻辑回归（近 246 个交易日 · 12 列）预测「次日仍在涨停池」，每格标「样本 · 至训练截止日」；<b>徽章 ≠ 概率方向</b>（高位/一字 在统计上反而更容易连板，见涨停板页脚注）。</span>
   <span>近 5 日龙虎榜来自逐日存档 <code>data/lhb/</code>（缺日显示「无存档」，不当 0）；交叉标记只在<b>龙虎榜与涨停池同一天</b>时出现，榜单滞后时不做交叉标记（<b>不拿昨天的榜单去标今天的涨停</b>）。涨停板明细见独立的「涨停板」页。</span>
-  <span><b>关联证据</b>：H6/H7（<code>docs/lhb_lhb_prereg.md</code>）与 H10（<code>docs/lhb_cross_prereg.md</code>）均未通过预注册 ⇒ 页面的分组率只作描述，<b>不是次日概率</b>；H10 的窗口与当前 246 天池不同源。</span>
+  <span><b>多日上榜</b>：窗口 = 存档内最近 N 个交易日（起止见面板说明，<b>不是固定 20 日</b>）；某交易日无存档时连续数只给「≥N」，累计金额只对有数据的交易日求和（缺金额不补 0）。它只描述资金痕迹，<b>不是推荐、不是预测</b>。</span>
+  <span><b>关联证据</b>：H6/H7（<code>docs/lhb_lhb_prereg.md</code>）与 H10（<code>docs/lhb_cross_prereg.md</code>）均未通过预注册 ⇒ 页尾「口径与证据」里的分组率只作描述，<b>不是次日概率</b>；H10 的窗口与当前 246 天池不同源。</span>
 </footer>
 
 <div class="drawerMask" id="lhbMask" hidden></div>
@@ -92,9 +123,11 @@
 
 <script src="/theme_core.js"></script>
 <script src="/lhb_spark.js"></script>
+<script src="/table_export.js"></script>
 <script src="/presets.js"></script>
 <script src="/lhb_detail.js"></script>
 <script src="/lhb_cross.js"></script>
+<script src="/lhb_ops.js"></script>
 <script src="/lhb_app.js"></script>
 <script src="/site_nav.js"></script>
 </body>

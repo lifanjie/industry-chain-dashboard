@@ -369,6 +369,13 @@ details.evi>summary:hover{color:var(--txt)}
 /* ---- 晋级主线：漏斗窄、概念宽（改前 1:1 ⇒ 漏斗 136px 与概念 460px 高度差刺眼，且 6 列的概念表被压窄） ---- */
 #sec-main{grid-template-columns:1fr 2fr}
 @media (max-width:1000px){#sec-main{grid-template-columns:1fr}}
+/* ---- 「精简」密度：收起名称下的涨停原因行（行高 49 → 34，1080 屏 16 → 23 行）。
+ *      信息不丢：原因全文在名称的 title 上，也可在抽屉里读。 */
+/* 只作用于涨停池：炸板池的「原因」列内容也是 .rsn，若把该列手动重开而 .rsn 被藏，
+ * 会得到一排空白且没有 title 兜底（炸板行的名称没有原因 title）⇒ 不碰它。 */
+#ztTbl.dense td .rsn{display:none}
+/* 少列之后富余宽度会全被名称列吞掉（实测 662px）⇒ 给它一个宽度提示，让空出来的地方还给数字列 */
+#ztTbl.dense th.c-name{width:26%}
 /* ---- 涨停池 / 炸板池：单层滚动，可视行数 8 → ≥20（1080 屏）；横向滚动仍由容器负责 ---- */
 #ztTblWrap,#zbTblWrap{max-height:calc(100vh - 240px)}
 /* ---- 龙头候选：卡片（替掉 1–2 行 × 14 列的表格，1440 下原本横向溢出 1496 > 1357） ---- */
@@ -407,4 +414,48 @@ th[data-k="lastSeal"],td[data-k="lastSeal"]{text-align:right}
   .phead .colwrap,.phead #btnCopyZt,.phead #btnCsvZt,.phead #btnCopyZb,.phead #btnCsvZb,.phead #sortZt,.phead #sortZb{display:none}
   details.evi>summary{font-size:11.5px}
   .evigrid{grid-template-columns:1fr;padding:0 8px 8px}
+}
+
+/* =============================================================================
+ * 2026-11-13 · 龙虎榜页 信息架构 / UI / 多日痕迹
+ * 原则：KPI 可点即筛选（点芯片、不复制筛选逻辑）；多日痕迹单独成面板（不挤主表宽度）；
+ *       缺档 / 没存档 / 窗口内 0 条三种空态各给理由；窄屏按**列类名**收列。
+ * ==========================================================================*/
+/* ---- KPI 可点（等价于点对应筛选芯片；键盘 Enter/Space 同效） ---- */
+.kpi[data-kpi]{cursor:pointer}
+.kpi[data-kpi]:hover{border-color:var(--accent)}
+.kpi[data-kpi]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.kpi.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accentSoft)}
+.kpi.on::before{background:var(--accent);opacity:1}
+/* ---- 「清空筛选」：hidden 必须真的不占位（.chip 的 display 会盖掉 UA 的 [hidden]） ---- */
+.chip[hidden],.btn[hidden]{display:none}
+/* ---- 多日痕迹面板：两张表（今日上榜股 · 窗口累计机构 Top） ---- */
+.histbox{min-width:0}
+.hgrid{display:grid;grid-template-columns:1.35fr 1fr;gap:12px;align-items:start}
+@media (max-width:1100px){.hgrid{grid-template-columns:1fr}}
+.hblock{min-width:0}
+.hsub{font-size:12px;color:var(--txt);font-weight:600;margin:0 0 6px;display:flex;gap:8px;flex-wrap:wrap;align-items:baseline}
+.hsub .sub{font-weight:400}
+.histwrap{max-height:320px}
+.histtbl td,.histtbl th{white-space:nowrap}
+.histtbl .c-name{max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.histtbl .c-name .tag{margin-right:5px}
+.hcode{color:var(--sub);font-size:11px;margin-left:5px;font-variant-numeric:tabular-nums}
+.histtbl th.c-n,.histtbl td.c-n,.histtbl th.c-streak,.histtbl td.c-streak,
+.histtbl th.c-net,.histtbl td.c-net,.histtbl th.c-org,.histtbl td.c-org,
+.histtbl th.c-today,.histtbl td.c-today{text-align:right}
+.histtbl thead th{cursor:default}
+.histtbl tbody tr[data-code]{cursor:pointer}
+.histtbl tbody tr[data-code]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#sec-facts .evi{margin:0}
+/* ---- 窄屏：多日痕迹只留「名称 · 次数 · 累计净买 · 累计机构」；按列类名，不按列位 ---- */
+@media (max-width:700px){
+  .histwrap{max-height:none}
+  .histtbl .c-streak,.histtbl .c-last,.histtbl .c-today{display:none}
+  .histtbl .c-name{max-width:none}
+  .hsub{font-size:11.5px}
+  /* 龙虎榜页的控制分组更碎（筛选/交叉/视图/系统）⇒ 只在**本页**允许组内联换行：
+   * 每组分一整行的话工具栏高 196px（实测），内联后回到 ~160px；涨停板页仍按原来的整行分组。 */
+  body[data-lhb-page="lhb"] .tgroup{flex:0 1 auto}
+  body[data-lhb-page="lhb"] .tgroup .seg{flex:1 1 auto}
 }

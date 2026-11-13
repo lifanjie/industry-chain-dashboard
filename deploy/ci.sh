@@ -178,6 +178,7 @@ run "回填行重跑守卫"  node test/test_picks_bfguard.js
   run "龙虎榜列显隐"    node test/test_lhb_cols.js
   run "涨停板页交互"    node test/test_limitup_ui.js
   run "次日概率v2"      node test/test_lhb_prob_v2.js
+  run "龙虎榜多日痕迹"  node test/test_lhb_ops.js
   run "游资名单更新"    node test/test_youzi_update.js
   run "美股/分层/量比"  node test/test_us_data.js
   run "美股池/链/名称"  node test/test_us_pool.js

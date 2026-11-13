@@ -29,7 +29,13 @@ let U = null, store = null;
 {
   store = { v: {}, getItem: k => (k in store.v ? store.v[k] : null), setItem: (k, v) => { store.v[k] = String(v); } };
   const sb = { window: { localStorage: store }, localStorage: store, console: console, setTimeout: setTimeout, document: { getElementById: () => null } };
-  try { vm.createContext(sb); vm.runInContext(read(UI), sb, { filename: "limitup_ui.js" }); U = sb.window.LimitupUI; }
+  try {
+    vm.createContext(sb);
+    /* ★ 2026-11-13：导出/复制已抽成唯一实现 `table_export.js`（/lhb 与 /limitup 共用），
+     *   本套件必须先把它装进同一个沙箱，`limitup_ui` 的 `pure.*` 才是活委托。 */
+    vm.runInContext(read("public/js/table_export.js"), sb, { filename: "table_export.js" });
+    vm.runInContext(read(UI), sb, { filename: "limitup_ui.js" }); U = sb.window.LimitupUI;
+  }
   catch (e) { U = null; }
   chk("① 模块可加载且导出面完整（无 DOM 也不抛）",
     !!U && ["use", "cols", "afterRender", "mount", "ladderCap", "pure"].every(k => U[k] != null),
@@ -127,6 +133,16 @@ console.log("\n=== 3. 实现契约：接线 / 去噪 / 存储键 ===");
     css.indexOf("nth-child(16)") < 0);
   chk("⑪ 单层滚动：两张表的上限跟着视口走（不再写死 440px），且不含 70vh（分页契约禁止）",
     css.indexOf("#ztTblWrap,#zbTblWrap{max-height:calc(100vh - 240px)}") >= 0 && css.indexOf("70vh") < 0);
+  /* ★ 2026-11-13 补充：「精简」密度必须真的压掉名称下那行涨停原因（否则 37 行只能看 16 行，
+   *   而"少列"本身不改变行高 —— 行高是 49px 里那行 11px×1.35 撑出来的）。 */
+  chk("⑫ 精简档真的收起原因行（CSS 命中 #ztTbl.dense 下的 .rsn），且不误伤炸板池（它的原因列也用 .rsn）",
+    /#ztTbl\.dense td \.rsn\{display:none\}/.test(css) && !/#zbTbl\.dense td \.rsn\{display:none\}/.test(css));
+  chk("⑬ 精简档由版式开关驱动、并随布局一起持久化（dense 不是「列」，不能塞进 hide）",
+    /function syncDense/.test(ui) && /U\.dense\[kind\]/.test(ui) && /dense: U\.dense\[kind\] \? 1 : 0/.test(ui));
+  chk("⑭ 负向：dense 不得写进 hide 的列键里（normCols 会把它当非法列键丢掉，切档就失效）",
+    !/U\.hide\[kind\]\.dense/.test(ui) && !/hide\[kind\]\["dense"\]/.test(ui));
+  chk("⑮ 原因行收起后信息仍可达：名称的 title 带全句（否则精简档把涨停原因彻底藏没了）",
+    /title='" \+ esc\("涨停原因：" \+ r\.reason\)/.test(app) || (app.indexOf("涨停原因：") >= 0 && app.indexOf("r.reason ?") >= 0));
 }
 
 /* ---------------- 4. 登记与红线 ---------------- */
