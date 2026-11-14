@@ -1061,3 +1061,59 @@ snapshot **2182/2182** · night universe 2182 · `test_chain_auto` **35** · `te
   说明 2220 池的 78 分钟 `--reexport` 与 2 小时 timeout 是同一量级、不是异常。
 
 **未 push**，一个提交可 `git revert`。
+
+## §七百三十三 ashareapi 接口台账：批量族整族要专业版（4/4 实测 min_tier=pro），本仓接 0 个（2026-11-14）
+
+**缘起**：用户给出付费 API 的新端点清单（批量行情/K线/画像/财报/简况/股东/资金流/技术指标/筹码 + `market-kline` +
+`index-list` + `fund-flow|short|south` + `auction`），要求"更新接口说明"。原端点面散在
+`docs/付费源替换方案.md` / `docs/deploy.md` / 各模块抬头里，且 **4 处结论已被新端点面推翻**（见下表）。
+
+**做了什么（纯文档，0 行运行代码）**
+- **新建 `docs/ashareapi接口说明.md`**（接口面唯一台账）：4 级证据标（实测·本机 / 实测·2026-10-08 / 厂商文档 / 算术）·
+  5 组端点表（单次上限 · 日额度 · 档位 · 本仓实现）· 额度算术 · 与既有文档的 6 处冲突逐条对照 · 6 条**未核事项**。
+- `docs/付费源替换方案.md`：顶部加复核块；§2 能力矩阵 · §3.2 · §3.4 · §3.6 **四处加日期标注**（旧数字原样保留，只标"何时被什么部分推翻"）。
+- `docs/deploy.md` §三：抬头加台账指针 + 两条额度提醒。
+
+**实测数字（判据命令随附）**
+
+| 读数 | 值 | 判据 |
+|---|---|---|
+| 账号档位 | `tier=standard` | `ashare_usage` / `GET /v1/usage` |
+| 买断总量 | `total_calls 1352 / 100000`、`total_left 98648` | 同上 |
+| 节流 | `per_min=120`；`daily_quota=null`（总次数无单日上限） | 同上 |
+| 可见的逐端点额度 | 只有 `kline-full` 0/**200**、`backtest` 0/**30**（`heavy_quotas`） | 同上 |
+| 批量族探测 | **4/4 `min_tier:"pro"`**：`snapshot-batch` · `quote-batch` · `index-list` · `fund-flow` | 传 2 只代码 / `limit=5` |
+| 探测是否计费 | **否**：探测前后 `calls_today` 均 **0**、`total_calls` 均 **1352** | 探测前后各读一次 `ashare_usage` |
+| 本仓接线 | `ashare_source.js` `ENDPOINTS` **8 个实端点**（health/usage/changedist/sector/quote/fund/chip/kline）+ 通用 `request`（`/v1/kline-full` 走它） | 读 `ENDPOINTS` 表 |
+| 批量族接入数 | **0** | 同上 |
+
+**池子口径修正（本轮顺带抓到的真漂移）**：文档里一律写"全库 **975** 只"，实测现池是 **2220** 只
+（`data/presets.js` 35 条链去重 **2220** · `data/history/20261113.json` `count=2220` · `data/market_latest.json` **2220 行 / pe 非空 2220**）。
+⇒ `docs/deploy.md` §三 的「跑一次给全库 975 只」「975 次调用（**日预算 2000 够**）」已**改**成 2220 并加警告：
+**2220 > `DEFAULT_MAX_PER_DAY 2000` ⇒ 逐只补 PE 一轮会被本仓自己判 `over_budget` 截断，末尾约 220 只补不到**
+（"厂商额度够、本仓闸不够"，不是厂商侧拦）。要跑全池只有两条路：调 `ASHARE_MAX_CALLS_PER_DAY`（**先问人**）或升专业版走 `snapshot-batch`。
+
+**额度算术（【算术】，输入见上；按 2220 只）**：全池行情 —— `/v1/quote` 块 300 ⇒ **8 次** / 专业版 `quote-batch` 200 ⇒ **12 次**；
+PE —— 逐只 **2220 次 ≈43 分钟**（1.176s/只）/ `snapshot-batch` **12 次**；`technical-batch` 500 ⇒ **5 次**；
+`chip-batch`·`shareholder-batch` 各 **12 次**；`profile-batch` **23 次**；`finance-batch` 10 只×4 期 ⇒ **222 批**，
+日额度 **100** ⇒ **3 天**一轮；`market-kline` **1 次扣 500 额度 ⇒ 回填 200 个交易日 = 100,000 = 买断总量清零**。
+
+**三条容易踩的额度纪律**：① 逐端点 100–200 次/日 **与"总次数无单日上限"并不矛盾**，且 `/v1/usage` **看不到**它们（只暴露两项 heavy）；
+② 本仓 2000/日 预算闸（`DEFAULT_MAX_PER_DAY`）按**总次数**记在 `<数据根>/ashare_usage.json`，**看不到逐端点额度** ⇒
+把 200/日 的端点接进循环时本闸不拦，到顶由厂商侧拒（表现为 `limited`，不是 `over_budget`）；
+③ **反过来也会咬人**：本仓的闸（2000）比池子（2220）小 ⇒ 逐只补 PE 一轮就超闸、末尾约 220 只补不到（见上）。
+
+**门禁**：⚠ **本轮起点就是红的，且三处都不是本轮造成**（全部来自工作区里未提交的另一件事：`?? src/core/picks_agg.js` +
+`M src/core/picks_panel.js` + `M test/test_backtest.js` + `M AGENTS.md`）——
+`node test/test_dashboard.js` 1 项失败（打包器闭包计数「只认 ./」58 < 下界 62）；
+`npm run lint` 2 处（`test/test_backtest.js` 239→245 行超容差 5、`AGENTS.md` 写 27 实测 **28**）；
+`node scripts/constraints.js --check` 1 处（同上那条文档数字）；`node scripts/acceptance.js` **2/16 未过**，
+两项都是「⚠ lint 退出码 1（未跑通）⇒ 本项无法判定」⇒ **lint 的下游**，不是独立失败。按"**起点不干净就不改代码**"没有动它们；
+本轮只加文档，`npm run check` 改动前后的失败集合**逐条一致**（`/tmp/check-baseline.txt` vs `/tmp/check-after.txt`，均 `CHECK_EXIT=1`、同一失败项）。
+另外 `constraints` 的 `deploy-filelist` ✓ **53 行全部指向真实文件**（新加的表头块没破坏清单）· `AGENTS.md` **65184/65200 字节**（余 16，故本轮**一个字都没往那加**）。
+
+**留给下一轮**
+- 那三处红灯要么由做 `picks_agg` 的人收口（`AGENTS.md` 27→28、`test_backtest.js` 拆或压回 244 行内、打包器闭包下界），
+  要么等它提交后我再来跑门；**本轮不去替别人的 WIP 收口**（会把他的活卷进我的提交）。
+- 批量族仍不可用：要**专业版（¥99）**，需用户拍板；本轮只登记"存在与门槛"，**没改任何调用路径**。
+- 未核事项 6 条已写进台账 §7（`index-list` 1223 个 · `fund-flow` 历史区间 · 各端点日额度 · 厂商吞吐读数 · `market-kline` · `auction` 档位），**不许当结论用**。
