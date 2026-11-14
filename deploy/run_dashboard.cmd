@@ -72,6 +72,10 @@ rem 2026-11-14 (P2, measured): fetch concurrency for the daily chain steps.
 rem   bars_fetch: conc 5 -> 8 = 83.2s -> 52.2s, output byte-identical (byte_diff --mask-time).
 rem   cyq_fetch : conc 5 -> 8 = 158.9s -> 125.2s, output identical except the elapsedMs metric.
 rem   (defaults stay 5 when these vars are absent; see src/shared/fetch_conc.js)
+rem 2026-11-14 (P4): only append today's bar instead of refetching 2220 x 640 everyday.
+rem   Any doubt (no day bar / row date mismatch / ex-dividend in pool / calendar drift) falls back to a full
+rem   refetch -- see src/fetch/bars_append.js. Delete this line to restore the old always-full behaviour.
+set "BARS_APPEND=1"
 set "BARS_CONC=8"
 set "CYQ_CONC=8"
 set "CHAIN_SKIP=picks,leftside"

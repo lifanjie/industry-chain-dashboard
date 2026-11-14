@@ -65,6 +65,10 @@ async function prepare(o) {
   const r = await ASH.restGet("/v1/market-kline", { date: day, codes: want.map(MO.symbolOf).join(",") });
   const rows = (r.body && r.body.data) || [];
   if (rows.length < want.length * 0.9) { log("[bars-append] 当日行情只回 " + rows.length + "/" + want.length + " 只 ⇒ 回退全量"); return null; }
+  /* ★ 日期必须逐行核对：`market-kline` 传了 date 但**没有那天**时可能回别的一天（上游静默回退），
+   *   那种行一旦被追加就是把旧 K 线盖到新日期上 —— 行数够也不许用。 */
+  const onDay = rows.filter(x => String(x.time || "").slice(0, 10) === day).length;
+  if (onDay < rows.length * 0.9) { log("[bars-append] 返回行里只有 " + onDay + "/" + rows.length + " 行是 " + day + "（上游可能回退到别的日期）⇒ 回退全量"); return null; }
   const div = await exDivCodes(day);
   if (!div) { log("[bars-append] 除权清单取不到 ⇒ 保守回退全量"); return null; }
   const inPool = want.filter(c => div.has(c));
