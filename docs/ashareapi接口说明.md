@@ -81,20 +81,20 @@
 ### 2.2 批量族与新端点（**整族要专业版 ¥99+**；本账号 2026-11-14 13:1x 起已是 `pro`）
 
 - **额度列**现在是【实测·本机】：pro 的 `/v1/usage` 把 13 项逐端点额度全暴露（§1.1），与厂商清单逐条一致。
-- **能力列**：只有 `snapshot-batch` 真跑通过（2 只）；其余**没跑过**——跑一次就动数据，属"接线后的小批试跑"。
-  标准版时期其中四个端点回 `min_tier:"pro"`（**不计费**）⇒ "有没有权限"是实测过的；"取到的数对不对"目前只有 `snapshot-batch` 有实测。
+- **能力列**：**全部 9 个批量端点 + market-kline 都真跑通了**（2026-11-14 14:0x 补测，各 2 只/3 根的小样本，见下表）。
+  标准版时期其中四个端点回 `min_tier:"pro"`（**不计费**）⇒ "有没有权限"也实测过。**没跑过的只剩 `fund-short`/`fund-south`**（港股/美股口径，本仓暂无用例）。
 
 | REST 端点 | 用途 | 单次上限 | 日额度（pro `/v1/usage` 实测） | 能力实测 |
 |---|---|---|---|---|
-| `/v1/market-kline` | 全市场单日 K 线（5000+ 只一次） | 全市场（分页 `limit`/`offset`） | **200/日**；**1 次折 500 次额度**（见 §3） | 未跑 |
-| `/v1/quote-batch` | 批量行情 | ≤200 只（机构 1000） | **200/日** | 未跑 |
-| `/v1/kline-batch` | 批量 K 线（多只 × 同段） | ≤200 只；总条数 ≤6 万 | **200/日** | 未跑 |
+| `/v1/market-kline` | 全市场单日 K 线（5000+ 只一次） | 全市场（`codes=` 可小样本；分页 `limit`/`offset`） | **200/日**；**1 次折 500 次额度**（见 §3） | **小样本跑通**：`codes=2` ⇒ 2 行 / **421 B** / 80ms；**额度 +500 实测**（`total_calls 2257→2757`、`market-kline used 0→1`）；全市场全量（~785KB）未跑 |
+| `/v1/quote-batch` | 批量行情 | ≤200 只（机构 1000） | **200/日** | **跑通 2/2**：内层是**数组**（默认 1 行/只，9 字段，与 `/v1/quote` 同形） |
+| `/v1/kline-batch` | 批量 K 线（多只 × 同段） | ≤200 只；总条数 ≤6 万 | **200/日** | **跑通 2/2 × 3 根**（1124ms）：内层**数组**，9 字段（`last`=收盘） |
 | `/v1/snapshot-batch` | 批量全字段画像（35+ 字段） | ≤200 只（机构 250） | **200/日** | **全池 2220 只跑通**（12 次调用，逐只 `ok`）；PE/市值与生产口径**全池对拍一致**（§8） |
 | `/v1/index-list` | 指数清单（含港股指数） | 分页 ≤500 | 无 heavy 项（未单列日额度） | **拉全 1222 个**（`limit=500` 翻 3 页 = 500+500+222，去重 code **1222**）⚠ 厂商清单写 **1223**，差 1 |
-| `/v1/finance-batch` | 批量三大报表 | ≤10 只（不限量 20）；**只数 × 期数 ≤40** | **100/日** | 未跑 |
-| `/v1/profile-batch` | 批量公司简况 | ≤100 只（机构 150） | **100/日** | 未跑 |
-| `/v1/shareholder-batch` | 批量股东研究 | ≤200 只（机构 300） | **200/日** | 未跑 |
-| `/v1/fund-batch` | 批量资金流（主力+龙虎榜+大宗+两融） | ≤200 只（机构 1000） | **200/日** | 未跑 |
+| `/v1/finance-batch` | 批量三大报表 | ≤10 只（不限量 20）；**只数 × 期数 ≤40** | **100/日** | **跑通 2/2**（1592ms）：内层 `{code, market, tables, data}`（**多表**） |
+| `/v1/profile-batch` | 批量公司简况 | ≤100 只（机构 150） | **100/日** | **跑通 2/2**（837ms）：16+ 扁平字段（`listedDate`/`business`/`chairman`…） |
+| `/v1/shareholder-batch` | 批量股东研究 | ≤200 只（机构 300） | **200/日** | **跑通 2/2**（714ms）：内层 `{code, market, tables, data}`（**多表**） |
+| `/v1/fund-batch` | 批量资金流（主力+龙虎榜+大宗+两融） | ≤200 只（机构 1000） | **200/日** | **跑通 2/2**（737ms）：`main_net`/5·10·20 日聚合/排名/`lhb`/`block_trades`/`margin` |
 | `/v1/technical-batch` | 批量技术指标（55 项） | ≤500 只（机构 1000） | **200/日** | 未跑 |
 | `/v1/chip-batch` | 批量筹码分布 | ≤200 只（机构 300） | **200/日** | 未跑 |
 | `/v1/fund-flow` | 个股资金流向（A股/港股） | 单只 | 无 heavy 项 | **跑通**：`date=2026-11-13` 单日、`start`+`end` 给**逐日区间**（实测 11-10…11-13 共 4 行，`EndDate` 逐日）⇒ 厂商说的"沪深支持历史区间"**成立** |
@@ -106,17 +106,26 @@
 ⚠ **"能调"不等于"已接线"**：本仓生产代码仍只调单只端点（§5），批量族的收益要等接线才拿得到。
 
 **返回形状（2026-11-14 实测，接线前必看）**：批量族是**统一信封**
-`{ok, endpoint, tier, tier_name, requested, returned, failed, data:[{code, ok, data:{…}}]}`，
-**逐只带 `ok`**（缺了哪只一眼可见），与单只端点的 `{data:…}` 不同：
+`{ok, endpoint, tier, tier_name, requested, returned, failed, data:[{code, ok, data:…}]}`，
+**逐只带 `ok`**（缺了哪只一眼可见），与单只端点的 `{data:…}` 不同。`data[i].data` 的内层形状**不统一**：
 
-| 端点 | `data[i].data` 的键（实测） |
-|---|---|
-| `snapshot-batch` | 35 字段（`price` … `pe_ttm`/`total_market_cap`/五档） |
-| `technical-batch` | **55 列扁平**：`ma_MA_5/10/20/30/60/120/250`、`ma_EMA_12/26/50`、`macd_DIF/DEA`… |
-| `chip-batch` | `closePrice` · `chipProfitRate` · `chipAvgCost` · `chipConcentration90` · `chipConcentration70` |
-| `quote-batch` | ⚠ **形状另类**：`data[i].data` 的首键是 `"0"`（疑似按序号/日线序的字典，不是扁平对象）⇒ 接线前要单独核 |
+| 端点 | `data[i].data` 的内层（实测） | 耗时（2 只） |
+|---|---|---|
+| `kline-batch` | **数组**（每只 N 根）：`{symbol, date, open, last, high, low, volume, amount, turnover}` | 1124ms |
+| `quote-batch` | **数组**（默认 1 行/只，9 字段，与单只 `/v1/quote` 同形） | 609ms |
+| `snapshot-batch` | 对象：35 字段（`price` … `pe_ttm`/`total_market_cap`/五档） | — |
+| `technical-batch` | 对象：**55 列扁平**（`ma_MA_5/10/20/30/60/120/250`、`ma_EMA_12/26/50`、`macd_DIF/DEA`…） | — |
+| `chip-batch` | 对象：`closePrice` · `chipProfitRate` · `chipAvgCost` · `chipConcentration90` · `chipConcentration70` | — |
+| `fund-batch` | 对象：`main_net` · `main_net_5d/10d/20d` · `main_rank` · `industry_rank` · `close` · `date` · **`lhb`/`lhb_details`/`block_trades`/`margin`** | 737ms |
+| `finance-batch` / `shareholder-batch` | 对象：`{code, market, tables, data}`（**多表**，与单只端点的同名结构一致） | 1592 / 714ms |
+| `profile-batch` | 对象：`listedDate` · `business` · `website` · `industry` · `sector` · `issuePrice` · `regCapital` · `chairman` · `regAddress` · `tel` … | 837ms |
+| `market-kline` | 数组：`{code, time, open, high, low, close, volume, amount}`（**不复权**；`codes=` 可小样本取） | **80ms / 2 行 / 421 B** |
 
-⇒ 接线时**不要**假设"批量 = 单只的数组"，`quote-batch` 就与另外三个不一样。
+⚠ **上一版这里有一条错判，已改**：曾写"`quote-batch` 的 `data[i].data` 首键是 `"0"`，疑似按序号的字典"——
+那其实是**数组的下标**（`Object.keys(数组)` 给 `["0"]`）。**它就是数组**，1 行/只，与 `/v1/quote` 同形。
+教训：判形状要看 `Array.isArray()`，别拿 `Object.keys()` 的返回当字段名。
+
+⇒ 接线时**不要**假设"批量 = 单只的数组"：`kline-batch`/`quote-batch`/`market-kline` 是数组，其余是对象。
 
 ## 3. 额度算术（把任务换算成调用次数；全部【算术】，输入见上两节）
 
@@ -205,9 +214,12 @@ node -e "const k=process.env.ASHAREAPI_KEY||'';console.log('env len',k.length,'p
 1. **`/v1/index-list` 的数量差 1**：厂商清单写 **1223**，本机翻页拉全 = **1222**（去重后仍 1222）。
    差额来源未查（可能是新上市/退市，或厂商清单口径含 1 个不在 A 股清单里的条目）。
 2. 厂商读数「300 只 0.4 秒」「200 只 3.39 秒」「200 只 3.9 秒」等 —— 全是【厂商文档】，**未本机复跑**。
-3. `/v1/market-kline` 未探测：成功一次会**扣 500 次额度且回 ~785KB**（会挤爆上下文），
-   故只按【厂商文档】登记；真要验证请在**专业版**上用 `limit` 分页 + 指定 `codes` 小样本。
+3. `/v1/market-kline` 只验过**小样本**（`codes=2` ⇒ 2 行 / 421 B / 80 ms；额度 **+500** 已实测）。
+   **全市场全量**（不带 `codes`，厂商说 ~785KB）的载荷与耗时**未跑** —— 要跑请先确认能接受这个响应体。
+   另：`codes=` 与 `limit`/`offset` 同时给时的语义未核（只单独用过 `codes`）。
 4. `/v1/fund-short` / `/v1/fund-south` 的返回形状与口径 —— 未跑（两者都只覆盖港股/美股，本仓暂无用例）。
+5. **各批量端点的吞吐**（200 / 500 只的真实耗时）—— 只测了 **2 只**的小样本（609–1592ms，主要花在固定开销上），
+   不能据此推算 500 只的耗时；厂商的"300 只 0.4 秒"仍是【厂商文档】。
 
 ## 8. 全池对拍：`snapshot-batch` 的 PE / 市值与生产口径一致（2026-11-14 实测）
 

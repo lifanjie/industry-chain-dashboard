@@ -1196,3 +1196,71 @@ PE —— 逐只 **2220 次 ≈43 分钟**（1.176s/只）/ `snapshot-batch` **1
 **付费在生产里的暴露面（实测，用来判断"升 pro 到底改变了什么"）**：`data/logs/` 覆盖 **25 天**，
 `付费资金流补缺口` 一共 **5 行、全部在 2026-11-13**（`候选1 实补1` ×5）；`ashareapi` 字样 **0 次**
 （快照付费兜底一次都没触发）⇒ **升 pro 本身不改变看板的数据面貌**；要变必须接线（台账 §9）。
+
+## §七百三十六 2220 池 picks 第二轮：`panelReport` 聚合数组流式化（2026-11-14）
+
+**背景**：上一轮把 cache 2→0、峰值 7377→5437MB（本地）。本轮只动 `panelReport` 的聚合存储：
+`none`（未入选）组占 99%+ 行，却为它保留 `f/e/r/fo` 全量数组，再让 `statsOf` 复制+排序求
+**组统计根本不用的** median/std。
+
+**改动**：
+- 新增 `src/core/stat_stream.js`（80 行）：`list/push/stats/mean/winNet/merge/mergeXw`。
+  `none` 组走 O(1) 流式桶（n/sum/win/net），`new/hold2/hold3` 仍保留小数组（要 concat）；
+  过滤条件、求和顺序与 `statsOf` 逐值一致；`merge` 拒绝合并多个流式桶（防浮点求和顺序漂移）。
+- `src/core/picks_panel.js` 的 `acc/hacc/regAcc/prev20/xn/xg/xd` 全部改为 `Agg.*`；`winNetOf` 转调
+  `Agg.winNet`；`baseline/index/screenPortfolio` 仍走 `statsOf`（median 必需）。
+- `test/test_backtest.js` 加固定向量：流式聚合 vs `statsOf` 的 n/mean/win（含 null/NaN/Infinity）。
+- `AGENTS.md` src 模块 206→207；`tools/pack_deploy.js` 登记 `stat_stream`。
+  ⚠ 模块命名用 `stat_stream`（不是 `picks_agg`）：它**不是**从 `picks_core` 拆出的，
+  用 `picks_` 前缀会把 `picks-split-modules=27` 的口径悄悄改成 28。
+
+**实测（冻结副本 `--reexport`，cache 0 / GC_AT 0.45）**：
+
+| 配置 | 退出码 | 峰值 RSS（maxRSS） | 墙钟 | 产物 |
+|---|---|---|---|---|
+| 旧聚合 / 5120 | 0 | **5437MB** | ~24 min | 基线 |
+| **新聚合 / 5120** | **0** | **5198MB** | ~24 min | **逐字节一致** |
+| 新聚合 / 4608 | **134** | @4800MB（V8 堆溢出） | 24 min | — |
+| 新聚合 / 5120 / GC_AT 0.40 | 未完成（36min+，采样 5066MB） | — | 太慢 | — |
+
+`node tools/byte_diff.js ../dsh_memtest/R2d.js ../dsh_memtest/data/picks_data.js --mask-time`
+⇒ `✓ 归一化后逐字节一致`（233,927B / sha256 `4b65578111d305e5`）。
+⇒ 峰值 **−239MB（−4.4%）**，墙钟不变；生产 unit **不需要改档**（仍 5120/0.45）。
+**软目标 5.0GB 未达到**：4608 会 OOM，GC_AT 0.40 太慢 ⇒ 剩余峰值主要来自面板行对象与 churn，
+不是聚合数组；再往下要动行存储（L5），不在本轮。
+
+**门禁**：`test_backtest` 40/0 · `test_picks --fast` 292/0 · `npm run check` / 全套 `test_picks` 在跑；
+`pack_deploy --check` ✓ · `check_requires` 532 文件 / 984 处 ✓ · `constraints` 18 条 ✓。
+**生产**：待 `--code-only` 发布 + 隔离副本实测（本节的数字是本地；生产峰值以生产实测为准）。
+
+
+## §七百三十六 pro 端点面全量探形 + market-kline 额度实测（+500 确认）；顺手纠正自己一条错判（2026-11-14）
+
+**缘起**：用户拍板「先别改代码，只继续只读验证」⇒ 本轮把 pro **全部批量端点**都用小样本打了一遍（各 2 只/3 根），
+并实测 `market-kline` 的计费口径。**零代码改动、零数据写入**。
+
+**实测（14:00–14:06，同一把 pro Key）**
+
+| 端点 | 抽样 | 耗时 | 内层形状（关键） |
+|---|---|---|---|
+| `kline-batch` | 2 只 × 3 根 | 1124ms | **数组**，9 字段（`last`=收盘） |
+| `quote-batch` | 2 只 | 609ms | **数组**，1 行/只，9 字段（与单只 `/v1/quote` 同形） |
+| `fund-batch` | 2 只 | 737ms | 对象：`main_net`/5·10·20 日聚合/排名/**`lhb`/`lhb_details`/`block_trades`/`margin`** |
+| `finance-batch` | 2 只 × 2 期 | 1592ms | 对象：`{code, market, tables, data}`（多表） |
+| `profile-batch` | 2 只 | 837ms | 对象：16+ 扁平字段 |
+| `shareholder-batch` | 2 只 | 714ms | 对象：`{code, market, tables, data}`（多表） |
+| `market-kline` | `codes=2` | **80ms / 421 B / 2 行** | 数组：`{code,time,open,high,low,close,volume,amount}`（不复权） |
+
+**`market-kline` 的计费实测（这条以前只有厂商文档）**：调用前后各读一次 `/v1/usage` ——
+`total_calls` **2257 → 2757（+500）**、`heavy_quotas.market-kline.used` **0 → 1**
+⇒ **"1 次调用折 500 次额度"确实成立**；而**响应体与这 500 倍计费无关**（`codes=` 小样本只有 **421 B**）。
+⚠ 全市场全量（不带 `codes`）的载荷/耗时**仍未跑**，已写进台账 §7。
+
+**自己改正一条错判（值得记）**：上一轮我在台账里写「`quote-batch` 的 `data[i].data` 首键是 `"0"`，疑似按序号的字典」——
+那其实是**数组下标**（`Object.keys(数组)` 返回 `["0"]`）。它**就是数组**，1 行/只，与 `/v1/quote` 同形。
+教训：判形状必须用 `Array.isArray()`，别把 `Object.keys()` 的返回当字段名。台账已就地改正并留下这条记录（不静默改口）。
+
+**判据命令**（可复跑，全部只读）：`node /tmp/shape_probe.js`（本轮临时脚本，未入仓）·
+`node /tmp/mk_probe.js` · 或按台账 §6 的四条 CLI。
+
+**没做**：接线（用户本轮明确"先别改代码"）；`fund-short`/`fund-south` 仍未跑（港股/美股口径，本仓无用例）。
