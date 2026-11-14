@@ -200,7 +200,7 @@ baostock 的画像（来源：<https://pypi.org/project/baostock/>；API 细节*
 
 > ⚠️ **本节已更正（2026-09-25）**：原文第 3 行写「**板块级资金流 / 两融趋势「无数据源接入」**」并引 `docs/roadmap.md` 总览表第 31 行 ——
 > 那是 **2026-09-15 的早期表项**，当时 `fetch_sectors.js` 尚不存在。该文件后来已实现板块资金流（东财 `push2 ulist` 行业/概念）
-> 与两融逐日（`RPTA_WEB_RZRQ_GGMX`），是**收盘链第 9 步**，产物 `sectors_data.js`。
+> 与两融逐日（`RPTA_WEB_RZRQ_GGMX`），是**收盘链第 6 步**，产物 `sectors_data.js`。
 > ⇒ **本项目真实缺口只有 3 个**（上表），我先前把缺口写多了。完整方案见 `docs/免费数据源方案.md` §2。
 
 **成本核算（改成"免费硬约束"后重算）**：
@@ -380,7 +380,7 @@ baostock 的画像（来源：<https://pypi.org/project/baostock/>；API 细节*
 
 | §3 说 AkShare "带来" | 本仓现状（登记册 §0 + 源码） | 还缺吗 |
 |---|---|---|
-| 板块/行业资金流 | `src/fetch/fetch_sectors.js` ①（收盘链第 9 步，产物 `sectors_data.js`：**300 行业 + 504 概念**） | ❌ 已有 |
+| 板块/行业资金流 | `src/fetch/fetch_sectors.js` ①（收盘链第 6 步，产物 `sectors_data.js`：**300 行业 + 504 概念**） | ❌ 已有 |
 | 两融 | `RPTA_WEB_RZRQ_GGMX`（`fetch_sectors.js` ② + `events_fetch.js`） | ❌ 已有 |
 | 龙虎榜 | `RPT_DAILYBILLBOARD_DETAILSNEW`（`events_fetch.js`，7 张报表之一） | ❌ 已有 |
 | 财报多字段 | `RPT_LICO_FN_CPD`（`fetch_fin.js`，覆盖 **791/792**） | ❌ 已有 |

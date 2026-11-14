@@ -54,10 +54,21 @@ const STEPS = [
     products: ["index_bars.js"], window: "close",
     why: "★ 必须早于 picks：picks 的 vsIndex / theme 直接读它；末根与日线不同日时面板会**如实降级为不可用**" },
 
-  { key: "events", label: "事件与催化（解禁/龙虎榜/大宗/调研/预告/两融/披露）", module: "../fetch/events_fetch.js", async: true, retry: true,
+  { key: "events", label: "事件与催化（解禁/龙虎榜/大宗/调研/预告/两融/披露）", module: "../fetch/events_fetch.js", async: true, retry: true, par: "fetch",
     run: (m, dir, o) => m.refresh(dir, o),
     products: ["events_data.js"], window: "close",
     why: "早于 picks/leftside：夜间作战单的「规避提示」与左侧预告都读它" },
+
+  { key: "sectors", label: "板块/两融/北向/温度计（sectors_data.js）", module: "../fetch/fetch_sectors.js", async: true, retry: true, par: "fetch",
+    run: (m, dir, o) => m.refresh(dir, o),
+    products: ["sectors_data.js", "north_long.js"], window: "close",
+    why: "★ 必须早于 sentiment（后者读它冻当天截面）；限流时板块列表会**逐列表沿用上一份**而不是抹掉" },
+
+  { key: "cyq", label: "筹码分布（cyq_data/trend/hist + 长历史）", module: "../fetch/cyq_fetch.js", async: true, retry: true, par: "fetch",
+    run: (m, dir, o) => m.refresh(dir, o),
+    products: ["cyq_data.js", "cyq_trend.js", "cyq_hist.js", "cyq_bars_long.js"], window: "close",
+    why: "自带「≥15:05 且当天未生成」守卫：盘中那根 K 线换手率没走完，当日筹码增量会偏小" },
+
 
   /* ★ 2026-11-06：`fin_data` / `character_data` 的 **K 线股性** 都是**按池**生成的，且都不由本链产出；
    *   而 `test_dashboard` §2 对它们有「池内每只都要有（缺 ≤2）」的同一条判据。
@@ -97,20 +108,10 @@ const STEPS = [
     products: ["backtest_data.js"],
     why: "与 history 同批；只因它跑得慢而排在 picks 之后，无依赖关系" },
 
-  { key: "sectors", label: "板块/两融/北向/温度计（sectors_data.js）", module: "../fetch/fetch_sectors.js", async: true, retry: true,
-    run: (m, dir, o) => m.refresh(dir, o),
-    products: ["sectors_data.js", "north_long.js"], window: "close",
-    why: "★ 必须早于 sentiment（后者读它冻当天截面）；限流时板块列表会**逐列表沿用上一份**而不是抹掉" },
-
   { key: "sentiment", label: "情绪/资金面逐日存档（sentiment/YYYYMMDD.json）", module: "../fetch/sentiment_archive.js", async: false, retry: false,
     run: (m, dir, o) => m.refresh(dir, Object.assign({}, o)),
     products: ["sentiment"], window: "close",
     why: "冻结「只有当前截面」的输入；自带一天一写守卫，重复跑是幂等的" },
-
-  { key: "cyq", label: "筹码分布（cyq_data/trend/hist + 长历史）", module: "../fetch/cyq_fetch.js", async: true, retry: true,
-    run: (m, dir, o) => m.refresh(dir, o),
-    products: ["cyq_data.js", "cyq_trend.js", "cyq_hist.js", "cyq_bars_long.js"], window: "close",
-    why: "自带「≥15:05 且当天未生成」守卫：盘中那根 K 线换手率没走完，当日筹码增量会偏小" },
 
   { key: "futuresBars", label: "期货日线归档（futures_bars.js）", module: "../fetch/futures_bars_fetch.js", async: true, retry: true,
     run: (m, dir, o) => m.run({ days: o.futDays || 250 }),

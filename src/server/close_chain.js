@@ -44,6 +44,7 @@ const VAL = n => {
 /* 步骤表（顺序/依赖/产物/窗口）已搬到 `./chain_steps.js`（本文件贴死长度棘轮，只许拆分不许加长；
  * 本轮给链加了 `chainfill` / `night` 两步 ⇒ 按同一条纪律把表原样搬出去，语义一字未改）。 */
 const { STEPS, KEYS, resolveStepModule } = require("./chain_steps.js");
+const PAR = require("./chain_parallel.js");   /* ★ 2026-11-14：只并发标了同一个 `par` 的连续步（默认上限 2，内存 <1GB 降串行） */
 const ChainSkip = require("./chain_skip.js");   /* 服务侧按 CHAIN_SKIP 跳过步骤（如把 picks 挪给独立 timer）；详见其抬头 */
 function selectKeys(o) {
   const only = (o.only || "").split(",").map(s => s.trim()).filter(Boolean);
@@ -114,11 +115,10 @@ async function run(dir, opts) {
 async function runSteps(d, o, log, label) {
   const ks = selectKeys(o);
   const steps = STEPS.filter(s => ks.indexOf(s.key) >= 0);
-  const results = [];
-
   const t0 = Date.now();
-  for (let i = 0; i < steps.length; i++) {
-    const st = steps[i];
+  /* ★ 2026-11-14：单步执行抽成 runOne()，由 chain_parallel 决定"串行还是并发"。
+   *   没标 `par` 的步骤仍一个接一个跑；标了的（events/sectors/cyq）才并发。 */
+  async function runOne(st, i) {
     const before = {};
     (st.products || []).forEach(p => { before[p] = mtimeOf(d, p); });
     let mod = null;
@@ -129,8 +129,8 @@ async function runSteps(d, o, log, label) {
      *   步骤表里的相对路径的语义是**相对 close_chain.js 自己**（见文件头 45 行的说明）⇒ 用 __dirname。
      *   数据目录 `d` 仍然只用于产物 mtime 与传给 runner 的参数。 */
     try { mod = require(resolveStepModule(st.module)); }
-    catch (e) { results.push({ key: st.key, status: "error", error: "模块未找到：" + e.message }); log(label + "[skip] " + st.label + " —— 模块未找到：" + e.message); continue; }
-    if (!mod || typeof st.run !== "function") { results.push({ key: st.key, status: "error", error: "无 runner" }); continue; }
+    catch (e) { log(label + "[skip] " + st.label + " —— 模块未找到：" + e.message); return { key: st.key, label: st.label, status: "error", ms: 0, detail: "模块未找到：" + e.message, changed: [] }; }
+    if (!mod || typeof st.run !== "function") return { key: st.key, label: st.label, status: "error", ms: 0, detail: "无 runner", changed: [] };
 
     const t = Date.now();
     let r = null, err = null;
@@ -156,11 +156,13 @@ async function runSteps(d, o, log, label) {
       const now = mtimeOf(d, p);
       if (now && (!before[p] || now.getTime() !== before[p].getTime())) changed.push(p);
     });
-    results.push({ key: st.key, label: st.label, status: status, ms: ms, detail: detail, changed: changed });
+    const rec = { key: st.key, label: st.label, status: status, ms: ms, detail: detail, changed: changed };
     log(label + "[" + (i + 1) + "/" + steps.length + "] " + st.key.padEnd(10) + " " + status.toUpperCase().padEnd(8) +
       (ms / 1000).toFixed(1).padStart(6) + "s" + (detail ? "  " + detail : "") +
       (changed.length ? "  → " + changed.join(", ") : ""));
+    return rec;
   }
+  const results = await PAR.run(steps, runOne, { maxParallel: o.maxParallel, log: log, label: label });
 
   const okN = results.filter(r => r.status === "ok").length, skN = results.filter(r => r.status === "skipped").length, erN = results.filter(r => r.status === "error").length;
   log(label + "收盘链完成：成功 " + okN + " / 跳过 " + skN + " / 失败 " + erN + "，共 " + ((Date.now() - t0) / 1000).toFixed(1) + "s");

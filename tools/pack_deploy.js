@@ -259,6 +259,9 @@ const BACKEND = [
   /* 2026-11-06：收盘链的**步骤表**搬到 `chain_steps.js`（`close_chain.js` 贴死长度棘轮，本轮加两步 ⇒
    * 按纪律原样搬出去）。它随包的**唯一理由**：`close_chain.js` 顶层 require 它 —— 少了它整条链起不来。 */
   "src/server/chain_steps.js",
+  /* ★ 2026-11-14：链的**并发执行器**（`close_chain.js` 顶层 require）——
+   *   events/sectors/cyq 三步并发跑，实测把 446.6s 的链压到理论 322.5s。少了它整条链起不来。 */
+  "src/server/chain_parallel.js",
   /* 2026-11-06：`chainfill`（每日补链）与 `poolguard`（池产物守卫）两个新步骤的模块本体，
    * 以及它们共享的行业表/文本手术原语。四条都在**生产路径**上（链每 5 分钟跑一次）⇒ 少一条即链报错。 */
   "src/server/chain_fill.js", "src/server/pool_guard.js",

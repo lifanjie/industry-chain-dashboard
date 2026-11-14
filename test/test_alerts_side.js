@@ -244,6 +244,10 @@ section("4. 接线：主流程真的采了它、CLI 有验收入口、webhook �
     !orderOk(swapped) && !orderOk(CC.STEPS.filter(s => s !== a)) && !orderOk(CC.STEPS.filter(s => s !== b)),
     "调换后=" + orderOk(swapped) + " · 缺留痕步=" + orderOk(CC.STEPS.filter(s => s !== a)) +
     " · 缺告警步=" + orderOk(CC.STEPS.filter(s => s !== b)));
+  /* ★ 2026-11-14：`events/sectors/cyq` 现在**并发**跑（`par:"fetch"`）⇒ 依赖顺序只能靠这条判据守：
+   *   并发组必须正好是这三步（连续），且 DAG 关键边不许被顺序调整打乱（否则 picks 会读到昨天的筹码）。 */
+  const at = k => CC.KEYS.indexOf(k), dagOk = ["bars<index", "index<picks", "bars<cyq", "cyq<picks", "bars<history", "history<picks", "sectors<sentiment", "events<picks"].every(x => at(x.split("<")[0]) >= 0 && at(x.split("<")[0]) < at(x.split("<")[1]));
+  chk("★ 并发组只含 events/sectors/cyq（连续同 par）、且 DAG 关键边未被打乱", dagOk && (function () { const g = require(path.join(ROOT, "src", "server", "chain_parallel.js")).plan(CC.STEPS).map(x => x.map(y => y.st.key)); return JSON.stringify(g.filter(x => x.length > 1)) === '[["events","sectors","cyq"]]'; })(), JSON.stringify(CC.STEPS.filter(s => s.par).map(s => s.key)));
 }
 
 /* ── §4c ★ N369：**「这一天到底会不会自动跑一次」** —— 推送的最后一道前置条件 ────────

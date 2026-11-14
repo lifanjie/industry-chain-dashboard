@@ -1383,3 +1383,53 @@ HTTP 302 / NRestarts=0）；隔离副本实测与下一夜 03:10 结果在本节
 
 **没做（仍留在 §9）**：第 2 步（`quote` 主线切 `quote-batch`）与第 3 步（付费当主源）**未动**；
 后者是"要用户拍板"的决策项（`/v1/quote` 无 PE/市值，且切主源会改口径）。
+
+## §七百四十一 收盘链并发化（P1）：events/sectors/cyq 并行 —— 446.6s 的理论下限 322.5s（2026-11-14）
+
+**缘起**：用户批准「专业版接口 × 数据更新效率」方案。先做 **P0（测量工具）+ P1（并发化）**：零付费额度、可回滚。
+（付费批量在**历史抓取**上实测更慢 —— `kline-batch` 640 根/90 只 31.5s ⇒ 全池 ≈13 分钟，而 `bars` 全量 83.2s；
+这条**明确不做**，见计划里的"不做清单"。）
+
+**实测基线**（`node tools/pipeline_profile.js --log=data/logs/dashboard-20261113.log`，2026-11-13 15:xx 全链 **446.6s**）
+
+| 步骤 | 耗时 | 占比 | 备注 |
+|---|---|---|---|
+| cyq | **160.9s** | 36.0% | 腾讯前复权日K 2193 只（conc 5） |
+| events | **90.1s** | 20.2% | 东财 datacenter 7 类报表 |
+| bars | **83.2s** | 18.6% | 腾讯前复权 2220 只 × 640 根 |
+| chainfill | **68.2s（ERROR）** | 15.3% | ⚠ 这一步当天**失败**了（另案，见下） |
+| sectors | 33.9s | 7.6% | 板块/两融/北向 |
+| futuresBars / backtest / index / alerts / character / history | 6.2 / 2.0 / 1.2 / 0.4 / 0.2 / 0.2s | — | 本地为主 |
+
+**为什么这三步能并发**：`events`/`sectors`/`cyq` 都只等 `bars`+`index`，彼此无依赖
+⇒ 串行 **284.9s** → 并发 **160.9s**（取最慢的 cyq）⇒ 整链理论 **446.5s → 322.5s（−124s，−27.8%）**。
+
+**改了什么（4 个源文件 + 1 个工具 + 1 条测试）**
+- **新模块 `src/server/chain_parallel.js`**（98 行）：`plan/run/capOf/effectiveCap`。组间串行、组内并发
+  （默认上限 **2**；`CHAIN_MAX_PARALLEL` 或 `o.maxParallel` 可调，夹在 1–4）；**可用内存 <1GB 自动降为串行**；
+  结果**按步骤表顺序**返回（`chain_last_run.json` 的 results 与日志编号不乱）；**单步抛错只记该步 error、不打断同组**。
+- `src/server/close_chain.js`（208→**209** 行）：循环体抽成 `runOne(st, i)`，交给 `PAR.run()` 调度；串行语义不变。
+- `src/server/chain_steps.js`（行数几乎不变，+1）：`sectors`/`cyq` **前移**到 `events` 之后，三步标 `par: "fetch"`
+  ⇒ 连续三步成一组。**依赖边一条没动**：bars→index→picks、bars→cyq→picks、bars→history→picks、sectors→sentiment、events→picks。
+- **新工具 `tools/pipeline_profile.js`**（只读）：单步耗时画像 + 并发理论下限；`--last`/`--json`/`--log=<file>`；
+  取"非 skipped 耗时之和最大"的那次链跑（启动补算/周末跑大多 skip，会误导画像）。
+- `test/test_alerts_side.js`（**583** 行，+4）：§4b 加一条常驻断言 —— **并发组必须正好是 events/sectors/cyq**，
+  且 8 条 DAG 关键边不许被顺序调整打乱（套件 **65 项**）。
+- `tools/pack_deploy.js` BACKEND 登记 `chain_parallel.js`；`AGENTS.md` 数字 **209 模块 / 535 文件 / 988 处**。
+
+**判据（全部实跑）**
+- `node tools/pipeline_profile.js --log=data/logs/dashboard-20261113.log`
+  ⇒ `events ‖ sectors ‖ cyq：串行 284.9s → 并发 160.9s（省 124.0s）` · `理论下限：446.5s → 322.5s`。
+- 调度器行为（注入假步实测）：`cap=2` 真的并发（3×150–200ms 的步 → 625ms，串行应 ≈550+）、
+  结果仍按步骤表顺序、`freeBytes<1GB` 自动串行（248ms ≈ 串行）、单步抛错 → 该步 error 且同组另一步照常 ok。
+- `npm run check` **exit 0**（`test_dashboard` **601** · lint 6 条 · constraints 18 条 claim · assert-counts · acceptance · pack_deploy --check）。
+
+⚠ **真链墙钟未实测**：2026-11-14 是周末，真跑链会大面积 skip（量不出差别，也不该为量数去动数据）。
+**首次真跑要等下一个交易日收盘链**，判据三条：① 日志出现 `[并发] events ‖ sectors ‖ cyq（上限 2）`；
+② `node tools/pipeline_profile.js` 新记录 ≤330s；③ 产物 `node tools/byte_diff.js <基线> <现值> --mask-time` 一致。
+
+**另案（本轮只留证、不修）**：基线里 `chainfill` 是 **ERROR 68.2s**（2026-11-13 那次链的唯一失败步），
+与本轮改动无关；要修它得单独看 `chain_fill.js` 的上游返回。
+
+**没做（后续档，按方案顺序）**：P2 抓取并发度可配（免费）；P3 静态列 mcap/fcap（`snapshot-batch` 12 次/日）；
+P4 增量 bars/cyq（需 `tools/bar_equiv.js` + 除权检测，预注册后才动）；B events 三段换 `fund-batch`。
