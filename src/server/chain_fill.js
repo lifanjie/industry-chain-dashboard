@@ -44,6 +44,7 @@ const PC = require("../shared/presets_chain.js");
 const PLAN = require("./chain_fill_plan.js");
 const CATCH = require("./chain_fill_catchup.js");
 const TD = require("../shared/trading_days.js");
+const CIND = require("../fetch/chain_ind.js");   /* ★ 东财行业取数唯一实现（带上游止损） */
 const LHB = require("../fetch/lhb_live.js");
 const BARSF = require("../fetch/bars_fetch.js");
 
@@ -104,22 +105,6 @@ async function findLhbDay(day, back) {
   }
   return { day: null, rows: [], tried: back || 6 };
 }
-/** 批量取东财行业 `f100` + 上市日 `f26`（`ulist.np`，一次 200 只实测可通；取不到的 code 不进返回） */
-async function fetchInd(codes) {
-  const out = {};
-  for (let i = 0; i < codes.length; i += 200) {
-    const chunk = codes.slice(i, i + 200);
-    const ids = chunk.map(c => (/^6/.test(c) ? "1." : "0.") + c).join(",");
-    const j = await getJson("https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&invt=2&fields=f12,f14,f100,f20,f26&secids=" + ids);
-    ((j.data || {}).diff || []).forEach(x => {
-      const d = String(x.f26 || "");
-      out[String(x.f12)] = { ind: String(x.f100 || ""), name: String(x.f14 || ""), mc: num(x.f20),
-        list: /^\d{8}$/.test(d) ? (d.slice(0, 4) + "-" + d.slice(4, 6) + "-" + d.slice(6, 8)) : null };
-    });
-  }
-  return out;
-}
-
 /* ---------------- 日线可见性 ---------------- */
 /** `daily_bars.js` 里已有的代码（判「这只票的日线取不取得到」的本地快照）。
  *  读不到 ⇒ `null`（**判不了**：这时不拿"不在名单里"当成"没数据"）。 */
@@ -252,7 +237,7 @@ async function refresh(dir, opts) {
   let inds = {};
   const needInd = cands.map(c => c.code).concat(Object.keys(againCodes)).filter((v, i, a) => a.indexOf(v) === i);
   if (needInd.length) {
-    try { inds = await fetchInd(needInd); }
+    try { inds = await CIND.fetchInd(needInd, getJson); }
     catch (e) { return Object.assign(out, { ok: false, error: "行业取数失败：" + e.message + " ⇒ 本轮不写盘（不改名单，等下一次）" }); }
   }
 

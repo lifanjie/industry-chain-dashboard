@@ -1159,3 +1159,19 @@ FTShare **没有** `chg`/`upN`/`dnN`/`leader`，降级时**留空**并由横幅�
 `chain_last_run.json` 里这一步的 `ms` 应从 **64.6s 降到 ~10s 以内**，且 `error` 文案里出现"冷却中（还剩 Ns）"。
 另：真正让这一步**有产出**还需要一个不依赖东财的"股票→行业"来源（本地 `presets.js` 是产业链口径、`sectors_data.js`
 是板块口径，两者都不等于东财 `f100`）—— 那是口径变更，要单独立项。
+
+## §七百五十二 ④ chainfill 止损：把东财行业取数抽成 `chain_ind.js` 并接 `upstream_backoff`（2026-11-15）
+
+**问题**（§七百五十一 留证）：`chainfill` 每天 **error 64.6s** —— 它要东财 `ulist.np` 的 `f100`/`f26`，
+本机 `push2` 全族 `ECONNRESET` ⇒ 必失败；`chain_steps.js` 又给它 `retry: true` ⇒ 3 次尝试 + 2×30s 等待。
+
+**改法（一次只动一处）**：
+1. 把 `fetchInd`（14 行）从 `src/server/chain_fill.js` **抽成 `src/fetch/chain_ind.js`** —— 该文件原本已顶到长度棘轮上限（478→483），
+   抽走后 `chain_fill.js` **483 → 468 行**，腾出了额度；顺带让"链里唯一直接打东财"的这段只剩一处。
+2. 新模块里接 `shared/upstream_backoff.js`：失败即 `fail()` 记冷却，**冷却期内再调用直接抛**
+   `东财行业接口冷却中（还剩 Ns），本轮不重试` ⇒ close_chain 的 2/3 次重试**不再各等 30s**。
+3. 失败语义**一个字没变**：仍然 `error`、仍然"本轮不写盘"，只是不再白烧一分钟。
+
+**判据**：`chain_last_run.json` 里 `chainfill` 的 `ms` 应从 **64.6s 降到 ~10s 内**，`detail` 文案出现"冷却中（还剩 Ns）"。
+（下个交易日的链会自然产生这条读数；周末手跑 `--only=chainfill` 同样可验。）
+门禁：`npm run check` exit 0（`test_chain_panel` 77 项 · pack_deploy --check ✓ · requires 542 文件/1005 处）。

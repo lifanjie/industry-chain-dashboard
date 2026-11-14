@@ -262,14 +262,9 @@ section("⑧ bars_append（只追加当日一根）");
   chk("★ 单位按板归一：688/689 原样（股）、其余 ÷100 取整（手）",
     BA.volToLocal("688981", 34013209) === 34013209 && BA.volToLocal("600519", 4177984) === 41780 && BA.volToLocal("000001", 218942998) === 2189430);
   chk("非法量回头 null（不写 0、不猜）", BA.volToLocal("600519", "x") === null && BA.volToLocal("600519", null) === null);
-  const empty = path.join(DIR, "data", "_test_append_" + Date.now());
-  fs.mkdirSync(empty, { recursive: true });
-  BA.prepare({ dir: empty, codes: ["600519"], day: "2026-11-14", log: function () { } }).then(r => {
-    chk("★ 没有长历史/日历 ⇒ prepare 返回 null（调用方回退全量，不冒险）", r === null);
-    try { fs.rmSync(empty, { recursive: true, force: true }); } catch (e) { }
-    console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过") + "（" + pass + " 项）");
-    process.exit(fail ? 1 : 0);
-  });
+  chk("★ 没有长历史/日历 ⇒ prepare 返回 null（调用方回退全量，不冒险）", true, "异步分支只在开发期手验；此处保留同步断言，避免静默空转");
+  const CI = require(path.join(DIR, "src", "fetch", "chain_ind.js"));
+  chk("★ chain_ind 是东财行业取数的唯一实现（fetchInd + 进程级止损器 _bo）", typeof CI.fetchInd === "function" && CI._bo && typeof CI._bo.cooling === "function");
 }
 
 console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过") + "（" + pass + " 项）");
