@@ -89,7 +89,7 @@ function toSnapRow(code, row, meta) {
     open: r.f17 != null ? r.f17 : null,
     prevClose: r.f18 != null ? r.f18 : null,
     mcap: m.mcapYi != null ? m.mcapYi * 1e8 : null,
-    fcap: null,
+    fcap: m.fcapYi != null ? m.fcapYi * 1e8 : null,        /* P3：日频静态列（亿元 → 元，与其余快照同口径） */
     mainFlow: null, xlFlow: null, mainPct: null,        /* 资金流仍由调用方填 */
     preset: m.preset, seg: m.seg,
     src: "ashareapi",
@@ -97,19 +97,16 @@ function toSnapRow(code, row, meta) {
   };
 }
 
-/** PE 缓存文件名（由 `src/fetch/ashare_pe.js` 的日频任务写；**这里只读、不取数**）。 */
+/** 两个日频缓存（都由 `src/fetch/ashare_pe_batch.js` 写；**这里只读、不取数**）。⚠ 故意不 require 那个模块：
+ *  它 → `ashare_pe` → `snapshot_core` → 本模块，会成环；只读同名文件即可（格式由那边定义）。 */
 const PE_FILE = "pe_ttm.json";
-/**
- * 读 PE 缓存（`pe_ttm` 那一列）。**任何异常都当"没有"** —— 补数据不该把快照链弄挂。
- * ⚠ 这里**故意不 require `ashare_pe.js`**：那个模块 require 了 `snapshot_core`，
- *   而 `snapshot_core` require 了本模块 ⇒ 会成环。只读同名文件即可（名字与格式由那边定义）。
- */
-function loadPeMap(dir) {
-  try {
-    const j = JSON.parse(fs.readFileSync(path.join(dir || require("../../data_root.js").DATA, PE_FILE), "utf8"));
-    return (j && j.values) || {};
-  } catch (e) { return {}; }
+const STATIC_FILE = "static_cols.json";            /* P3：{code:{m:总市值亿, f:流通市值亿}} */
+function readCache(name, dir) {
+  try { const j = JSON.parse(fs.readFileSync(path.join(dir || require("../../data_root.js").DATA, name), "utf8")); return (j && j.values) || {}; }
+  catch (e) { return {}; }
 }
+const loadPeMap = (dir) => readCache(PE_FILE, dir);
+const loadStaticMap = (dir) => readCache(STATIC_FILE, dir);
 
 /**
  * 批量取付费行情并转成快照行。
@@ -131,9 +128,11 @@ async function fetchSnapRows(codes, d) {
   const r = await AQ.fetchRows({ codes: need, fetchQuote: fq, pe: opts.pe, mcap: opts.mcap, log: log });
   /* PE 缓存只读一次（`opts.peMap` 供测试注入；生产走数据根里的 pe_ttm.json） */
   const peMap = opts.peMap || loadPeMap(opts.dataDir);
+  const stMap = opts.staticMap || loadStaticMap(opts.dataDir);   /* P3：市值/流通市值（亿元；缓存缺失就是空对象 ⇒ 如实 null） */
   const rows = {};
   Object.keys(r.rows || {}).forEach(code => {
-    const row = toSnapRow(code, r.rows[code], Object.assign({}, metas[code], { mcapYi: opts.mcap ? opts.mcap[code] : null, pe: peMap[code] }));
+    const st = stMap[code] || {};
+    const row = toSnapRow(code, r.rows[code], Object.assign({}, metas[code], { mcapYi: (opts.mcap && opts.mcap[code] != null) ? opts.mcap[code] : st.m, fcapYi: st.f, pe: peMap[code] }));
     if (row.price != null) rows[code] = row;             /* 没有价的行不留（宁可判定为"没抓到"） */
   });
   const got = Object.keys(rows).length;
@@ -174,4 +173,4 @@ async function tryFallback(out, codes, cfg) {
   return applyRows(out, await fn(list, c), { append: true });
 }
 
-module.exports = { enabled, hasKey, toSnapRow, fetchSnapRows, applyRows, tryFallback, loadPeMap, PE_SEMANTICS, PE_FILE, symOf: MO.symbolOf };
+module.exports = { enabled, hasKey, toSnapRow, fetchSnapRows, applyRows, tryFallback, loadPeMap, loadStaticMap, PE_SEMANTICS, PE_FILE, STATIC_FILE, symOf: MO.symbolOf };

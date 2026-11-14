@@ -156,6 +156,7 @@ async function refresh(o) {
     log("[ashare-pe] ✗ 一只都没取到 ⇒ **不写文件**（保留上一版）");
     return { ok: false, day: day, got: 0, need: need.length, pool: pool.length, fail: r.fail, dynDiff: 0 };
   }
+  try { const st = PB.saveStatic(c.dir, day, fx.staticOf()); if (st.n) log("[ashare-pe] 静态列写入 " + st.file + "：" + st.n + " 只"); } catch (e) { log("[ashare-pe] 静态列未写：" + e.message); }
   const values = Object.assign({}, prev.values, r.values);
   const file = save({ date: day, values: values }, c.dir);
   log("[ashare-pe] ✓ 写入 " + file + "：" + r.ok + "/" + need.length + " 只（累计 " + Object.keys(values).length +

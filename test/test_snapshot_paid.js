@@ -2,13 +2,11 @@
  * test_snapshot_paid.js — 付费行情 → **快照行** 的离线契约（P3b）
  *
  * 钉死四件事（都是会静默错数的地方）：
- *   ① **单位**：付费 `volume` 是**股** ⇒ 快照 `vol` 是**手**（/100）；`amount` 是**元**（直接用）；
- *      `mcap` 用 `total_market_cap`（**已是亿元** ⇒ ×1e8 得元，与快照其余地方同口径）
+ *   ① **单位**：`volume` 股 ⇒ `vol` 手（/100）；`amount` 元；`mcap/fcap` **亿** ⇒ ×1e8 得元（P3 起 fcap 也从日频静态列来）
  *   ② **默认关**（`ASHARE_QUOTE_PRIMARY=1` 才开）—— 与 `/api/ulist` 的付费主源**同一个开关**，
  *      不许出现两个真相（否则"关了一个还有一个在跑"）
  *   ③ **没有价的行不留**（宁可判"没抓到"，也不写一行 price=null 的假数据）
- *   ④ **不补 PE、不碰资金流**（付费 quote 没有 PE；`mainFlow` 由调用方填）
- * 全程注入假 `fetchQuote`，零网络。
+ *   ④ 不补 PE、不碰资金流（quote 无 PE；`mainFlow` 由调用方填）· 全程注入假 `fetchQuote`，零网络。
  * ==========================================================================*/
 "use strict";
 
@@ -86,6 +84,8 @@ const fakeQuote = (spec) => (csv) => {
     chk("★ 两只都到了", r.ok === true && Object.keys(r.rows).length === 2, "got=" + Object.keys(r.rows).length);
     chk("价对上号（不是张冠李戴）", r.rows["600667"].price === 16.55 && r.rows["600519"].price === 1255.79);
     chk("名字用调用方给的元数据", r.rows["600667"].name === "太极实业" && r.rows["600519"].name === "贵州茅台");
+    const r3 = await SP.fetchSnapRows([{ code: "600667" }], { fetchQuote: fakeQuote({ sh600667: { last: 16.55 } }), staticMap: { "600667": { m: 18000, f: 17000 } }, peMap: {}, log: () => { } });
+    chk("★ P3 静态列：mcap/fcap 由缓存填（亿→元），缓存缺失则如实 null", r3.rows["600667"].mcap === 18000 * 1e8 && r3.rows["600667"].fcap === 17000 * 1e8 && SP.toSnapRow("x", { f2: 1 }, {}).fcap === null);
 
     /* 应用到一个快照对象上 */
     const out = { source: "eastmoney", stocks: {} };

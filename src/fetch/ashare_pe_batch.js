@@ -18,6 +18,7 @@
  * ==========================================================================*/
 "use strict";
 const MO = require("../shared/market_of.js");
+const fs = require("fs"), path = require("path");
 
 /** 厂商硬上限（201 只 ⇒ HTTP 422，实测）。 */
 const BATCH_MAX = 200;
@@ -49,13 +50,43 @@ async function fetchBatch(codes, o) {
     const got = {};
     rows.forEach(it => {
       const code = String((it && it.code) || "").replace(/^(sh|sz|bj)/, "");
-      if (it && it.ok && it.data) got[code] = { pe_ttm: it.data.pe_ttm, pe_dynamic: it.data.pe_dynamic };
+      if (it && it.ok && it.data) got[code] = { pe_ttm: it.data.pe_ttm, pe_dynamic: it.data.pe_dynamic, mcap: it.data.total_market_cap, fcap: it.data.float_market_cap };
     });
     part.forEach(c => { if (got[c]) map[c] = got[c]; else fail.push(c); });
   }
   const log = typeof opt.log === "function" ? opt.log : function () { };
   log("[ashare-pe] 批取 " + Object.keys(map).length + "/" + codes.length + " 只 · " + calls + " 次调用（失败 " + fail.length + "）");
   return { map: map, fail: fail, calls: calls };
+}
+
+/* ---------------------------------------------------------------------------
+ * P3（2026-11-14）：**日频静态列**缓存 —— 同一次 `snapshot-batch` 顺带把
+ *   `total_market_cap` / `float_market_cap`（亿元）落成 `static_cols.json`。
+ * 为什么：付费 `/v1/quote` 只有 9 字段（无 PE/市值/流通市值），而 `snapshot_paid.toSnapRow`
+ *   的 `fcap` 一直是 `null`、`mcap` 只能靠 `fin_data`（实测 **0/2237 非空**）⇒ "付费当主源会整列变空"
+ *   这句话对 **fcap** 是成立的。全池对拍过：付费市值与生产口径 **2218/2220 完全相等**（台账 §8）。
+ * 纪律：**只写缓存、不改任何取数路径**；缓存缺失时消费方必须如实 `null`（宁可空着，不许拿别的字段顶）。
+ * ------------------------------------------------------------------------- */
+const STATIC_FILE = "static_cols.json";
+
+/** 原子写静态列（临时文件同目录 + rename）。@returns {{file:string,n:number}} */
+function saveStatic(dir, date, map) {
+  const f = path.join(dir || require("../../data_root.js").DATA, STATIC_FILE);
+  const values = {};
+  Object.keys(map || {}).forEach(c => {
+    const v = map[c] || {};
+    if (v.mcap != null || v.fcap != null) values[c] = { m: v.mcap == null ? null : v.mcap, f: v.fcap == null ? null : v.fcap };
+  });
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f + ".tmp", JSON.stringify({ at: new Date().toISOString(), date: date || null, values: values }), "utf8");
+  fs.renameSync(f + ".tmp", f);
+  return { file: f, n: Object.keys(values).length };
+}
+
+/** 读静态列（任何异常都当"没有"，不抛）。 */
+function loadStatic(dir) {
+  try { const j = JSON.parse(fs.readFileSync(path.join(dir || require("../../data_root.js").DATA, STATIC_FILE), "utf8")); return (j && j.values) || {}; }
+  catch (e) { return {}; }
 }
 
 /**
@@ -83,6 +114,7 @@ function makeFetcher(o) {
   return {
     ready: ready,
     callsOf: () => calls,
+    staticOf: () => (pre && pre.map) || {},
     async fetchSnapshot(code) {
       await ready;
       if (!useBatch) return single(code);
@@ -160,7 +192,16 @@ async function selftest() {
   for (const c of need50) await f3.fetchSnapshot(c);
   T("批取整块失败 ⇒ 单只补齐封顶 " + PATCH_MAX + "（不退化成 50 次）", singles === PATCH_MAX, "singles=" + singles);
 
+  /* ⑦ P3 静态列：批取同时带出市值/流通市值；写读往返（原子写、无 .tmp 残骸） */
+  const b7 = await fetchBatch(["600519"], { call: async (syms) => ({ ok: true, data: syms.map(s2 => ({ code: s2, ok: true, data: { pe_ttm: 19.28, total_market_cap: 18000.5, float_market_cap: 17900.25 } })) }) });
+  T("批取同时带出市值/流通市值（亿元）", !!b7.map["600519"] && b7.map["600519"].mcap === 18000.5 && b7.map["600519"].fcap === 17900.25, JSON.stringify(b7.map["600519"]));
+  const td = fs.mkdtempSync(path.join(require("os").tmpdir(), "pe-static-"));
+  const w = saveStatic(td, "20261114", b7.map);
+  const back = loadStatic(td);
+  T("static_cols.json 往返一致（原子写、无 .tmp 残骸）", !!back["600519"] && back["600519"].m === 18000.5 && back["600519"].f === 17900.25 && !fs.existsSync(w.file + ".tmp"), JSON.stringify(back["600519"]));
+  try { fs.rmSync(td, { recursive: true, force: true }); } catch (e) { }
+
   return { ok: fails.length === 0, done: done, fails: fails };
 }
 
-module.exports = { BATCH_MAX, PATCH_MAX, fetchBatch, makeFetcher, selftest };
+module.exports = { BATCH_MAX, PATCH_MAX, STATIC_FILE, fetchBatch, makeFetcher, saveStatic, loadStatic, selftest };
