@@ -1039,4 +1039,25 @@ snapshot **2182/2182** · night universe 2182 · `test_chain_auto` **35** · `te
 「①位置与设计方向一致但强度弱（|IC| < 0.05）」：2220 池下 ① 1 日 IC = **-0.0505**（越线 0.0005）。
 这是**数据驱动**的既有读数，与本轮 GC/缓存改动无关（本轮不改任何因子的数值），
 **没有改这条断言/阈值**，如实留在这里等下一轮按方法学决定处理 · `node tools/pack_deploy.js --check` ✓。
-**生产**：发布与两晚留证在下一节/本节后续补记；**未 push**，一个提交可 `git revert`。
+**生产发布（2026-11-14）**：
+- `node scripts/deploy.js`（with-data）⇒ backup `/opt/dashboard-backup-20261114-071401`（154MB）、
+  本机 HTTP 302 / NRestarts=0 / available 7042MB；生产数据同步为 **25 日（最后 2026-11-13）**，
+  `daily_bars_long` 2026-11-13 / 640 根、`cyq` 640 天且日历对齐。
+- `dsh-picks.service` 换成新档并 `daemon-reload`：`PICKS_PANEL_CACHE=0` + `PICKS_GC_AT=0.45` +
+  `PICKS_MEMPEAK=1` + `--max-old-space-size=5120` + `TimeoutStartSec=7200` +
+  `ExecStartPre=-/bin/systemctl restart dashboard.service`。
+- 生产隔离副本 `--reexport`（`/tmp/mt_data`，node v22.13.1 / 2 核）：
+  **exit 0 · 峰值 RSS 5708MB（maxRSS 5,844,584KB）· 墙钟 1:17:42**；跑批期间 available 1.75GB。
+  峰值比 5.5GB 目标高 0.208GB（3.8%），但 available 仍 ≥1GB；没有再压 GC 频率（会把 78min 继续拉长）。
+- 首次真跑（`systemctl start dsh-picks.service`，2026-11-14 08:35:28–09:58:15）：
+  **`[mt] peak RSS 5639MB` · `[1/2] picks OK 4825.4s` · `[2/2] leftside OK 141.7s` ·
+  共 4967.2s · `Succeeded`**；`picks_data.js` 234047B mtime 09:55:53、`leftside_watch.json` 822360B
+  mtime 09:58:15、`picks_log` 仍 25 日（最后 2026-11-13）；跑批期间 available **1.45GB**；dashboard `NRestarts=0`。
+- `dsh-picks.timer` 已 `enable`，下一次 **2026-11-15 03:10**（`list-timers` 17h left）。
+  ⚠ enable 时 `Persistent=true` 立刻补跑了错过的 03:10，我 `systemctl stop` 掉并 `reset-failed`
+  （避免同一晚重复 80 分钟；`picks_data` 仍是首次真跑那份，未被第二次覆盖）。这不是 picks 失败。
+- **两晚留证**：第一晚（本次手动）已验证；第二晚由 timer 明晨自动跑，本会话未等待 17h。
+- 历史对照：生产 journal 里 2026-11-07/08/09 的 1544 池夜跑是 `picks OK ~3950s + leftside ~91s`（约 67 分钟），
+  说明 2220 池的 78 分钟 `--reexport` 与 2 小时 timeout 是同一量级、不是异常。
+
+**未 push**，一个提交可 `git revert`。

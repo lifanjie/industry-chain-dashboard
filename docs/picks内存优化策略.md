@@ -392,7 +392,10 @@ cache 2 时算新面板 = **2 份缓存 + 1 份正在算**（3 份面板）；ca
 
 ### 9.4 生产定档（2026-11-14）
 - `dsh-picks.service`：`PICKS_PANEL_CACHE=0` · `PICKS_GC_AT=0.45` · `PICKS_MEMPEAK=1` ·
-  `--max-old-space-size=5120` · `TimeoutStartSec=5400`。
+  `--max-old-space-size=5120` · `TimeoutStartSec=7200`（2 小时）。
+- 生产隔离副本实测（node v22.13.1 / 2 核）：**峰值 RSS 5708MB / 墙钟 1:17:42 / exit 0**（`/usr/bin/time -v`
+  的 maxRSS 5,844,584KB；跑批期间 available 1.75GB）。本地同配置 5437MB / 24min ⇒ 生产约 **3.2×** 墙钟。
+  峰值比 5.5GB 的目标高 0.208GB（3.8%），但 available 仍 ≥1GB；**没有再压 GC 频率**（那会把 78min 继续拉长）。
 - `ExecStartPre=-/bin/systemctl restart dashboard.service`：dashboard 常驻实测 ~980MB（V8 晚回收），
   跑批前重启压回 ~300MB，给 8GB 机器留 ≥1GB available；启动时不跑收盘链（链的守卫在 15:05）。
 - 代码改动只有两处：`picks_build.js` 的 `PICKS_MEMPEAK` 峰值打印（仅日志）、`picks_cfg.js` 的
