@@ -215,10 +215,13 @@ node -e "const k=process.env.ASHAREAPI_KEY||'';console.log('env len',k.length,'p
 
 1. **`/v1/index-list` 的数量差 1**：厂商清单写 **1223**，本机翻页拉全 = **1222**（去重后仍 1222）。
    差额来源未查（可能是新上市/退市，或厂商清单口径含 1 个不在 A 股清单里的条目）。
-2. `/v1/market-kline` 的 **`codes=` 与 `limit`/`offset` 同时给**时的语义未核（两者都只单独用过）。
-   全量已测（5571 行 / 695 KB / 3905 ms）；⚠ 把 695 KB 直接塞进 agent 上下文会挤爆窗口，取数要走 `codes`/`limit`。
-3. `fund-short`/`fund-south` 只验了**港股**（`hk00700`）：`fund-short` 的 `data` 是 Markdown 表格字符串、
-   `fund-south` 的键是中文；**美股分支（`us…`）未跑**，`structured`/`tables` 与 Markdown 是否等价**未核**。
+2. `/v1/market-kline` 的 `codes`+`limit`/`offset` 组合**只测了一例**：`codes=2 + limit=1 + offset=1`
+   ⇒ 回 **1 行（`sh600519`，即第 1 只）**、`requested 2 / returned 1 / missing []`
+   ⇒ **`limit` 生效、`offset` 看起来没生效**（否则应回第 2 只）。接线时**别依赖 `offset`**，要哪只就写哪只。
+   全量已测（5571 行 / 695 KB / 3905 ms）；⚠ 695 KB 别直接塞进 agent 上下文，取数用 `codes`。
+3. `fund-short` 的**美股分支可用**（`usAAPL` 回 Markdown 表格：`date=2026-10-15` · `ShortRatio 0.9055` ·
+   `ShortShares 131,591,865`），但**返回日期不等于请求日期**（请求 11-13、回 10-15）⇒ 美股口径有自己的 T+N，接线要读行里的 `date`。
+   `structured`/`tables` 与 Markdown `data` 三者是否等价**仍未核**；`fund-south` 只有港股口径。
 4. 厂商的「300 只 0.4 秒」仍是【厂商文档】：本机实测 **snapshot-batch 200 只 768–1609ms**、
    **technical-batch 500 只 4986ms**（均含 500ms 串行节流），达不到厂商那个数。
 

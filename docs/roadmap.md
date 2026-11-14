@@ -1307,3 +1307,8 @@ PE —— 逐只 **2220 次 ≈43 分钟**（1.176s/只）/ `snapshot-batch` **1
 剩下三件都属"接线时才需要"的口径问题（`codes` 与 `limit` 同给、`fund-short/south` 美股分支、厂商吞吐读数）。
 
 **仍未做**：接线（用户明确"先别改代码"）。台账 §9 的三步方案（`ashare_pe`→`snapshot-batch` 打头）原样待执行。
+
+**收尾补测（同日 14:2x，2 次调用）**：① `fund-short` **美股分支可用**（`usAAPL` ⇒ Markdown 表格：`date=2026-10-15`、
+`ShortRatio 0.9055`、`ShortShares 131,591,865`；⚠ **返回日期 ≠ 请求日期**，美股有自己 T+N）；
+② `market-kline` 的 `codes`+`limit`+`offset` 组合：`limit` 生效、**`offset` 看起来没生效**
+（`codes=2, limit=1, offset=1` 回的是第 1 只）⇒ 接线别依赖 `offset`。两条都写进台账 §7。
