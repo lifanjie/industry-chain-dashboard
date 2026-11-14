@@ -157,6 +157,11 @@ const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pe-test-"));
     chk("★ **不许** require `../server/*`（src/fetch 是低层，反向依赖会被结构门禁判违例）", !/require\(["']\.\.\/server\//.test(code), code.match(/require\(["']\.\.\/server\/[^"']+/g) || "");
   }
 
+  { /* 6c 批取路径（/v1/snapshot-batch）：细节在模块 selftest()（纯函数零网络；不另开套件＝不动门禁基线） */
+    const st = await require(P("src", "fetch", "ashare_pe_batch.js")).selftest();
+    chk("★ 6c 批取自检全过（" + st.done + " 条：200 分块 / bj 前缀 / ok:false / 补漏封顶）", st.ok === true, (st.fails || []).join(" | "));
+  }
+
   section("7b. ★ 定时任务（systemd 单元）—— 照 `dsh-picks` 的范式，且**不许自带 --force**");
   {
     const svc = fs.readFileSync(P("deploy", "dsh-pe.service"), "utf8");

@@ -370,6 +370,7 @@ const ENDPOINTS = {
   fund: { path: "/v1/fund", params: (a) => ({ code: a[0] }) },
   chip: { path: "/v1/chip", params: (a) => ({ code: a[0] }) },
   kline: { path: "/v1/kline", params: (a) => ({ code: a[0], period: a[1] || "day", count: a[2] || 30 }) },
+  /* ★ 2026-11-14：`/v1/snapshot-batch` 走下面的 `request` 直连（SDK 无此方法）；分块/判读见 ashare_pe_batch.js */
   request: { path: null, params: (a) => a[1] || {} }          /* path 由首个参数给 */
 };
 
@@ -592,6 +593,8 @@ const api = {
   fund: (code, opts) => call("fund", [code], opts),
   /* ★ 批量行情：`codes` 可以是逗号分隔的多只（返回 每只×30 行）。分块与到齐断言见 ashare_quote.js */
   quote: (codes, opts) => call("quote", [codes], opts),
+  /* ★ 批量画像（pro，≤200 只/次）：走 `request` 直连（SDK 没有这个方法）；判读见 ashare_pe_batch.js */
+  snapshotBatch: (codes, opts) => call("request", ["/v1/snapshot-batch", { codes: Array.isArray(codes) ? codes.join(",") : String(codes || "") }], opts),
   /* 单只：筹码分布（获利盘/平均成本/集中度） */
   chip: (code, opts) => call("chip", [code], opts),
   /* 单只：日线（免费；**单次上限 250 根**，实测如此） */

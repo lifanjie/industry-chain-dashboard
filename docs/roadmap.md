@@ -1344,3 +1344,42 @@ HTTP 302 / NRestarts=0）；隔离副本实测与下一夜 03:10 结果在本节
 **边界补测（同日，3 次调用，全部返回 422 不扣"成功"）**：`snapshot-batch` / `quote-batch` 传 **201 只**、
 `technical-batch` 传 **501 只** ⇒ 一律 **HTTP 422** + 文案"单次最多 200/500 支（当前 专业版）"，
 **不是静默截断**。⇒ 接线时把块大小写错会**立刻炸**（比 `/v1/quote` 整池一次静默丢 9 只好），已写进台账 §2.2。
+
+## §七百四十 接线第一处：补 PE 改走 `snapshot-batch`（2220 次调用/≈43 分钟 → 12 次/**14.6 秒**）（2026-11-14）
+
+**缘起**：用户拍板 A（"等那笔 WIP 提交、`npm run check` 回绿后再接线"）。本轮开工前核对：WIP 已由对方提交
+（`cb270eb` perf(picks) + `c603678`/`e603678` docs）、`git status` 干净、`npm run lint` **6 条全过** ⇒ 起点满足条件。
+
+**做了什么（按台账 §9 的"一次只改一处"：只改补 PE 这一条链路）**
+- `src/fetch/ashare_source.js`：新增 `api.snapshotBatch(codes)`，**走 `request` 直连**。
+  ⚠ 第一版写成 `call("snapshotBatch", …)`，被小批自检抓到：**SDK 没有这个方法**
+  （`SDK 没有方法 snapshotBatch`）⇒ 批取整块失败、全池**静默退化成逐只**（日志会出现"批取 0/5 只却仍写 5/5"）。
+  改用 `request` 后真机 2220 只 **12 次调用**跑通。
+- **新模块 `src/fetch/ashare_pe_batch.js`**：`BATCH_MAX=200` · `PATCH_MAX=30` · `fetchBatch()` · `makeFetcher()` · `selftest()`。
+  拆出去的原因是**文长棘轮**：`ashare_pe.js` 231 行只许 +5（直接加会 +69 ⇒ lint 红）。
+- `src/fetch/ashare_pe.js`（231 → **234** 行）：批取优先 + "批取漏掉/整块失败的那几只"单只补齐（**封顶 30**，防退化）；
+  注入面向后兼容 —— 只注入 `fetchSnapshot` 的老测试**完全按注入跑**（不偷偷联网）。
+- `test/test_ashare_pe.js`（43 → **44** 项）：6c 一条 `chk` 调模块的 `selftest()`（6 条自检：200 分块 / **bj 前缀** /
+  `ok:false` 进 fail / 补漏封顶 30 / 批取全覆盖零单只 / 整块失败仍写盘）。
+  ⚠ **不另开套件**：新测试文件要动 `assert-counts`/`constraints` 基线（属"改门禁基线"，得先问人）。
+- `tools/pack_deploy.js`：BACKEND 登记新模块（否则 `test_dashboard` 的"后端依赖无未登记项"会红）；
+  `AGENTS.md` 运行模块 **207 → 208**（文档数字 claim）。
+
+**实测（真机 pro 账号，判据可复跑）**
+
+| 项 | 改前 | 改后 |
+|---|---|---|
+| 全池补 PE | 2220 次调用 · ≈43 分钟（逐只 1.176s） | **12 次调用 · 14.6 秒**（`time` 实测） |
+| 结果 | — | `data/pe_ttm.json` **2220 只**、`fail 0`、`dynDiff 2218` |
+| 与腾讯 `pe` 对拍 | 13/13（旧小样本） | **2218 完全相等 + 1 只 ≤1% + 1 只偏 2.7%**（`301660`：−42.92 vs −41.80） |
+| 额度 | 2220 只 | **2220 只（不变）**——厂商按"只数"扣，省的是**调用数与墙钟**（台账 §3 纪律 3） |
+
+**幂等仍然有效**：同日再跑 `node src/fetch/ashare_pe.js` ⇒ 打印"不是交易日 ⇒ 跳过"（周末）；
+`--dry-run` 的 `need` 语义未变（缓存日期不符才补）。
+
+**门禁**：`npm run check` **exit 0**（全套件 + `assert_counts` + `acceptance` + `pack_deploy --check` 全绿，约 30 分钟；
+`lint` 6 条 · `test_ashare_pe` **44** · `test_ashare_source` **162** · `test_dashboard` **601**）。
+⚠ 期间 `docs/结构体检报告.md` 被 check 里的 structure_audit 重写（`src/fetch/` 39→40 个文件）——**同批提交**，否则它永远脏。
+
+**没做（仍留在 §9）**：第 2 步（`quote` 主线切 `quote-batch`）与第 3 步（付费当主源）**未动**；
+后者是"要用户拍板"的决策项（`/v1/quote` 无 PE/市值，且切主源会改口径）。

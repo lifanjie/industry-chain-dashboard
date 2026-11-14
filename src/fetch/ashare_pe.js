@@ -13,8 +13,9 @@
  *   ⇒ 取错字段 = 把整列**静默换成另一个指标**。判据与反例同时留在 `src/server/snapshot_paid.js` 抬头。
  *
  * 为什么是**日频离线**而不是塞进 5 分钟快照：
- *   `/v1/snapshot` **不接受批量**（实测传逗号多只只回 1 条），逐只 0.6–1.5s ⇒
- *   975 只约 **20–40 分钟**、975 次调用。放进 5 分钟快照会把快照回路拖垮，也白烧额度。
+ *   **单只** `/v1/snapshot` **不接受批量**（实测传逗号多只只回 1 条），逐只 0.6–1.5s ⇒
+ *   2220 池要 **2220 次调用 / ≈43 分钟**（旧读数：975 池 20–40 分钟）。放进 5 分钟快照会把快照回路拖垮，也白烧额度。
+ * ★ 2026-11-14（pro）：改走 **`/v1/snapshot-batch`**（≤200 只/次）⇒ **12 次调用 / 秒级**；⚠ **额度不变**（按"只数"扣），省的是调用数与墙钟。
  *   PE 本身是低频指标（一天变一次足够）⇒ 一天跑一次、缓存起来给快照读，是唯一合理的位置。
  *
  * 纪律：
@@ -34,6 +35,7 @@ const CF = require("../shared/cli_flags.js");
 const DATA = require("../../data_root.js").DATA;
 const ASH = require("./ashare_source.js");
 const MO = require("../shared/market_of.js");
+const PB = require("./ashare_pe_batch.js");   /* ★ 批取路径（拆出去，避免本文件超长度棘轮） */
 
 const FILE = "pe_ttm.json";
 /** 缓存文件路径（可注入，便于测试） */
@@ -88,7 +90,7 @@ async function collect(codes, d) {
   return { values: values, ok: Object.keys(values).length, fail: fail, dynDiff: dynDiff };
 }
 
-/** 真取数（生产用）：走适配层的 `/v1/snapshot`，**只认 `pe_ttm`**。 */
+/** 真取数（单只；**兜底/补齐用**）：走适配层的 `/v1/snapshot`，**只认 `pe_ttm`**。 */
 async function fetchOne(code) {
   const j = await ASH.call("request", ["/v1/snapshot", { code: MO.symbolOf(code) }]);
   const d = j && j.data;
@@ -147,7 +149,9 @@ async function refresh(o) {
   log("[ashare-pe] " + day + " 需要补 " + need.length + "/" + pool.length + " 只（缓存 date=" + (prev.date || "无") + "）");
   if (!need.length) return { ok: true, skipped: "no-stale", day: day, got: 0, need: 0, pool: pool.length, fail: [], dynDiff: 0 };
 
-  const r = await collect(need, { fetchSnapshot: c.fetchSnapshot || fetchOne, log: log, onEach: c.onEach });
+  /* ★ 2026-11-14：批取优先（≤200 只/次 ⇒ 12 次调用）；注入 `fetchSnapshot` 的老行为不变（见 ashare_pe_batch.js） */
+  const fx = PB.makeFetcher({ need: need, batch: c.fetchBatch, single: c.fetchSnapshot || fetchOne, useBatch: typeof c.fetchBatch === "function" || c.fetchSnapshot == null, log: log });
+  const r = await collect(need, { fetchSnapshot: fx.fetchSnapshot, log: log, onEach: c.onEach });
   if (!r.ok) {
     log("[ashare-pe] ✗ 一只都没取到 ⇒ **不写文件**（保留上一版）");
     return { ok: false, day: day, got: 0, need: need.length, pool: pool.length, fail: r.fail, dynDiff: 0 };

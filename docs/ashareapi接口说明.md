@@ -183,8 +183,9 @@
 - `src/fetch/ashare_source.js` 的 `ENDPOINTS` 表登记 **8 个实端点**：`health` / `usage` / `changedist` / `sector` /
   `quote` / `fund` / `chip` / `kline`，另有一个通用 `request`（`path:null`，由调用方给路径）——
   `/v1/kline-full` 就走它（`api.klineFull`）。
-  ⇒ **批量族接入数 = 0**。⚠ 上一版这里写的原因（"卡在档位"）**已经过期**：档位 2026-11-14 13:1x 已是 pro，
-  现在卡的是**没写接线代码**（且当时工作区脏，按纪律不动代码）。
+  ⇒ **批量族接入数 = 1**（2026-11-14：`/v1/snapshot-batch`，被 `ashare_pe_batch.js` 使用；其余仍为 0）。
+  ⚠ 它**不走 ENDPOINTS 表**：SDK 没有 `snapshotBatch` 方法（实测 `call("snapshotBatch")` ⇒ 报错），
+  必须走 `request` 直连 —— 接线时踩过这个坑，已写进 `api.snapshotBatch` 的注释与 §9。
 - 调用方：`ashare_quote.js`（快照兜底 / 付费主源，默认关）· `ashare_pe.js`（日频 PE）·
   `boards_ashare.js`（板块第三源）· `ashare_flow.js`（资金流第二兜底）· `ulist_paid.js` / `snapshot_paid.js`。
 - **生产路径上真正用到付费的那一处**（2026-11-13 日志实测）：`/api/ulist` 降级时
@@ -278,9 +279,10 @@ node -e "const k=process.env.ASHAREAPI_KEY||'';console.log('env len',k.length,'p
 
 **建议的落地顺序**（按收益/风险排，一次只改一处、各自过门）：
 
-1. `src/fetch/ashare_pe.js`：`snapshot` 逐只 → `snapshot-batch`（**12 次调用 / 扣 2220 只额度**）。
-   收益是**墙钟与调用数**：2220 次调用 ≈43 分钟 → **12 次调用、秒级**，且**不再撞本仓 2000/日 的调用闸**（§3 纪律 3）；
-   ⚠ **买断额度不会变**（仍 2220/轮）；判据：`node src/fetch/ashare_pe.js --dry-run` 的 `need` 不变、小批 `--limit` 对拍全等。
+1. ✅ **已完成（2026-11-14）**：`src/fetch/ashare_pe.js` 改走 `snapshot-batch`（新模块 `src/fetch/ashare_pe_batch.js`，
+   因为本文件的文长棘轮只许拆不许长）。真机实测：**2220 只 / 12 次调用 / 14.6 秒**（旧路径 2220 次 ≈43 分钟）；
+   写出的 `data/pe_ttm.json` **2220 只**，与腾讯 `pe` 对拍 **2218 完全相等 + 1 只 ≤1% + 1 只（301660）偏 2.7%**；
+   ⚠ **额度不变**（仍 2220/轮）；判据：`node test/test_ashare_pe.js`（44 项，含批取自检 6 条）。
 2. `src/fetch/ashare_source.js`：`ENDPOINTS` 加 `snapshotBatch` + `api.snapshotBatch`（照文件里"新增端点在这里加一行"的约定）。
 3. （可选，需用户拍板）`/api/ulist` 的付费主源：`ASHARE_QUOTE_PRIMARY=1` 仍会丢 PE/市值（那条路合并的是 `f62/f184/f66`）⇒
    要么让 `quote` 主源**只当价、PE/市值从本地 `fin_data`/`pe_ttm` 补**，要么维持现状。

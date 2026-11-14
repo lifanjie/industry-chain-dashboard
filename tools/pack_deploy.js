@@ -341,8 +341,9 @@ const BACKEND = [
   "src/shared/vol_unit.js",
   /* ★ 2026-10-08（P1）：付费 `/v1/quote` 批量取数（分块 + 到齐断言 + 单位换算）。 */
   "src/fetch/ashare_quote.js",
-  /* ★ 2026-10-08（P5）：付费**补 PE（TTM）**的日频任务（`node src/fetch/ashare_pe.js`）。 */
-  "src/fetch/ashare_pe.js",
+  /* ★ 2026-10-08（P5）：付费**补 PE（TTM）**的日频任务（`node src/fetch/ashare_pe.js`）。
+   *  ★ 2026-11-14：批取路径拆到 ashare_pe_batch.js（ashare_pe 的文长棘轮），**两件都要进包**。 */
+  "src/fetch/ashare_pe.js", "src/fetch/ashare_pe_batch.js",
   /* ★ 2026-10-08（P2）：`/api/ulist` 的付费行情主源（付费打底 + 东财补资金流，默认关）。 */
   "src/server/ulist_paid.js",
   /* ★ 2026-10-08（P3b）：付费行情 → **快照行**（快照那条路仍建在东财上，这是它的付费主源）。 */
