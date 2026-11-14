@@ -42,6 +42,7 @@ const gi = (n, d) => { const i = args.indexOf(n); return i >= 0 ? parseInt(args[
 const gs = (n, d) => { const i = args.indexOf(n); const v = i >= 0 ? args[i + 1] : null; return (v && !String(v).startsWith("--")) ? String(v) : d; };
 const LIMIT = gi("--limit", 0);
 const CONC = gi("--conc", 5);
+const FC = require("../shared/fetch_conc.js");   /* ★ P2：并发度可配（链里传 o.conc / 环境变量 BARS_CONC），默认仍是 5 */
 /* ★ 抓取行数与长历史长度（520/400 → 1300/640，源端上限约 641 根）：
  *   中线的"不可判"不是统计结论而是**算术**——面板日 = bars − 最长前瞻 − 60，
  *   640 根 → 560 天 ÷ 20 日 = **28 个非重叠窗口**，20 日档留出段 12 窗口。
@@ -237,6 +238,7 @@ const LONG_NAME = gs("--out-long", "daily_bars_long.js");
 
 async function run(opts) {
   const o = opts || {};
+  const C = FC.resolve({ conc: o.conc, envName: "BARS_CONC", cli: CONC });   /* ★ P2：链可调并发，默认 5 */
   /* ★ 不相等就停：见 LONG_C/LONG_V 声明处的说明 —— 错位数组会让量能因子静默失效 */
   if (LONG_C !== LONG_V) {
     console.log("[bars] ⚠️ --long-c(" + LONG_C + ") 与 --long-v(" + LONG_V + ") 必须相等，" +
@@ -247,7 +249,7 @@ async function run(opts) {
   const list = LIMIT ? targets.slice(0, LIMIT) : targets;
   const outPath = path.join(DIR, OUT_NAME);
   console.log("[bars] 标的 " + list.length + " 只 | 每只抓 " + NEED + " 行 | 浏览器保留 " + KEEP_C + " 收盘 + " + KEEP_V +
-    " 成交量 | 服务端长历史 " + LONG_C + " + " + LONG_V + " | 并发 " + CONC);
+    " 成交量 | 服务端长历史 " + LONG_C + " + " + LONG_V + " | 并发 " + C);
   const result = {};
   const srcStat = { tencent: 0, sina: 0 };
   const lenStat = { tencent: Lens.stat(), sina: Lens.stat() };   /* 每源返回行数统计（成功返回才计入） */
@@ -266,7 +268,7 @@ async function run(opts) {
       if (idx % 100 === 0 || idx === list.length) console.log("  进度 " + idx + "/" + list.length + " 成功 " + ok + " 失败 " + fail.length);
     }
   }
-  await Promise.all(Array.from({ length: CONC }, worker));
+  await Promise.all(Array.from({ length: C }, worker));
 
   /* 源端返回行数：提示先打、真告警后打（`--days ≤ 641` 却少给才是异常 —— 见 bars_len.js）；摘要交回调用方 */
   const barsLen = Lens.print(lenStat, NEED, { tencent: Lens.TX_CAP });
@@ -403,7 +405,7 @@ async function refresh(dir, opts) {
     if (existingFresh(OUT_NAME) && existingFresh(LONG_NAME)) { doneDay = day; return { skipped: true, reason: "当天文件已是最新" }; }
   }
   try {
-    const r = await run();
+    const r = await run(o);
     if (r.saved) doneDay = day;
     return r;
   } catch (e) { return { saved: false, error: e.message }; }

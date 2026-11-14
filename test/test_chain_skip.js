@@ -6,16 +6,14 @@
  *   从常驻服务进程挪给**独立 systemd timer 在低峰时段跑**。为此给链加了
  *   `CHAIN_SKIP`（实现唯一在 `src/server/chain_skip.js`，`close_chain` 只接线）。
  *   这条改动**直接决定生产服务会不会把那一步跑起来** ⇒ 必须有常驻判据；
- *   尤其**反例**：key 写错时必须**报错**，绝不许静默忽略（静默忽略 = 等于没跳 =
- *   服务照常跑重内存步骤，正是要避免的那件事）。
+ *   尤其**反例**：key 写错时必须**报错**，绝不许静默忽略（= 等于没跳 = 服务照常跑重内存步骤）。
  *
  * 判据（八条，③⑦ 是反例、④ 防回归、⑥⑦⑧ 钉"挪出去之后那一步真能跑起来"）：
  *   ① 不设 `CHAIN_SKIP` ⇒ 13 步全在（含 picks/leftside）；
  *   ② `CHAIN_SKIP=picks,leftside` ⇒ 11 步，且这两步确实被剔除；
  *   ③ ★ **反例**：`CHAIN_SKIP=nope` ⇒ **抛错**（消息里点名未知步骤与可用步骤）；
  *   ④ 防回归：原有的 `--skip=alerts`（CLI 参数）仍然生效 ⇒ 12 步、无 alerts；
- *   ⑤⑥ ★ **2026-10-05 补的真缺陷**：timer 定在 03:10，而两个 refresh 都有"本地 <15:05 ⇒ 未到收盘时间"
- *      的守卫、单元 ExecStart 又没带 `--refetch` ⇒ 那一跑每晚"跳过 2 步 / 退出 0"、产物永不更新；
+ *   ⑤⑥ ★ **2026-10-05 真缺陷**：timer 定在 03:10，而两个 refresh 都有"未到收盘时间"守卫、单元又没带 `--refetch` ⇒ 每晚"跳过 2 步/退出 0"；
  *   ⑦ ★ **反例**：带 `--refetch`(force) 必须**不再**是那句原因（证明守卫能按掉）；
  *   ⑧ 单元/定时器文件必须与 ⑥⑦ 一致（ExecStart 两者都有、OnCalendar 早于 15:05、TimeoutStartSec ≥1800）。
  * 零数据依赖（require 模块 + `selectKeys` + 用**空临时目录**跑守卫）⇒ 三态一致。
@@ -49,6 +47,9 @@ const a = withEnv(null, () => CC.selectKeys({}));
 chk("② 不设 " + CS.ENV + " ⇒ 16 步全在（默认行为一个字没变）",
   a.length === 16 && a.indexOf("picks") >= 0,
   a.length + " 步");
+
+const FC = require(path.join(DIR, "src", "shared", "fetch_conc.js"));
+chk("★ P2 抓取并发度：链注入 > 环境变量 > CLI 默认，非法值回落、超 12 夹取（默认不变 = 5）", FC.resolve({ cli: 5 }) === 5 && FC.resolve({ conc: 8, cli: 5 }) === 8 && FC.resolve({ env: "9", cli: 5 }) === 9 && FC.resolve({ env: "abc", cli: 5 }) === 5 && FC.resolve({ conc: 99 }) === FC.HARD_MAX);
 
 const b = withEnv("picks,leftside", () => CC.selectKeys({}));
 chk("③ ★ " + CS.ENV + "=picks,leftside ⇒ 14 步，且这两步被剔除（服务不再跑重内存步骤）",
@@ -118,5 +119,5 @@ chk("⑨ ★ 内存档位必须与 8GB 定档一致：cache=0 / heap 5120 / GC_A
   /--expose-gc/.test(exec) && /--max-old-space-size=5120/.test(exec) && toSec >= 3600,
   "cache0=" + /PICKS_PANEL_CACHE=0/.test(svc) + " · heap5120=" + /--max-old-space-size=5120/.test(exec) + " · Timeout=" + toSec);
 
-console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项：前提 1 · 默认 1 · 跳过 1 · 反例 1 · 防回归 1 · 守卫 2 · 单元 1）"));
+console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项：前提 1 · 默认 1 · 跳过 1 · 反例 1 · 防回归 1 · 守卫 2 · 单元 1 · 并发 1）"));
 process.exit(fail ? 1 : 0);

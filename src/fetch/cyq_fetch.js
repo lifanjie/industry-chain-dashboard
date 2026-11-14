@@ -49,6 +49,7 @@ const gs = (n, d) => { const i = args.indexOf(n); const v = i >= 0 ? args[i + 1]
 const has = n => args.indexOf(n) >= 0;
 const LIMIT = gi("--limit", 0);
 const CONC = gi("--conc", 5);
+const FC = require("../shared/fetch_conc.js");   /* ★ P2：并发度可配（链里传 o.conc / 环境变量 CYQ_CONC），默认仍是 5 */
 /* 抓取行数：源端对多数标的**硬顶在 641 根**（2024-01-25 起，实测请求 900/1100/1300 都只回 641），
  * 个别标的能给更多。所以这里就按 1300 要，拿到多少算多少。 */
 const NEED = gi("--days", 1300);
@@ -545,7 +546,8 @@ async function run(opts) {
   const targets = loadCodes();
   const list = LIMIT ? targets.slice(0, LIMIT) : targets;
   const started = Date.now();
-  console.log("[cyq] 标的 " + list.length + " 只 | 每只抓 " + NEED + " 行 | 筹码窗口 " + range + " 根 | 趋势 " + tail + " 天 | 并发 " + CONC);
+  const C = FC.resolve({ conc: o.conc, envName: "CYQ_CONC", cli: CONC });   /* ★ P2：链可调并发，默认 5 */
+  console.log("[cyq] 标的 " + list.length + " 只 | 每只抓 " + NEED + " 行 | 筹码窗口 " + range + " 根 | 趋势 " + tail + " 天 | 并发 " + C);
   const raw = {}, srcStat = { tencent: 0, em: 0 }, patchStat = { "snap-field": 0, "snap-calc": 0 };
   const fail = [];
   let idx = 0, ok = 0;
@@ -567,7 +569,7 @@ async function run(opts) {
       if (idx % 100 === 0 || idx === list.length) console.log("  进度 " + idx + "/" + list.length + " 成功 " + ok + " 失败 " + fail.length);
     }
   }
-  await Promise.all(Array.from({ length: CONC }, worker));
+  await Promise.all(Array.from({ length: C }, worker));
 
   if (!Object.keys(raw).length) {
     console.log("[cyq] ⚠️ 无数据，未覆盖 " + OUT + "（保护已有文件）");
@@ -800,7 +802,7 @@ async function refresh(dir, opts) {
     if (existingFresh(OUT) && (NO_TREND || existingFresh(OUT_TREND))) { doneDay = day; return { skipped: true, reason: "当天文件已是最新" }; }
   }
   try {
-    const r = await run();
+    const r = await run(o);
     if (r.saved) doneDay = day;
     return r;
   } catch (e) { return { saved: false, error: e.message }; }
