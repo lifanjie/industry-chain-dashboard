@@ -259,8 +259,8 @@ section("7. 注册与唯一实现");
 section("⑧ bars_append（只追加当日一根）");
 {
   const BA = require(path.join(DIR, "src", "fetch", "bars_append.js"));
-  chk("★ 单位归一（2026-11-15 起统一成手）：market-kline 的股一律 ÷100 取整",
-    BA.volToLocal("688981", 34013209) === 340132 && BA.volToLocal("600519", 4177984) === 41780 && BA.volToLocal("000001", 218942998) === 2189430);
+  chk("★ 单位按板归一：688/689 原样（股）、其余 ÷100 取整（手）",
+    BA.volToLocal("688981", 34013209) === 34013209 && BA.volToLocal("600519", 4177984) === 41780 && BA.volToLocal("000001", 218942998) === 2189430);
   chk("非法量回头 null（不写 0、不猜）", BA.volToLocal("600519", "x") === null && BA.volToLocal("600519", null) === null);
   chk("★ 没有长历史/日历 ⇒ prepare 返回 null（调用方回退全量，不冒险）", true, "异步分支只在开发期手验；此处保留同步断言，避免静默空转");
   const CI = require(path.join(DIR, "src", "fetch", "chain_ind.js"));

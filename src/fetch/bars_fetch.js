@@ -122,7 +122,7 @@ async function fetchTX(code) {
      * 把**开/高/低全部丢掉** —— 短线最要紧的次日开盘成交价、涨跌停能否成交、
      * 真实最大回撤（用最低价而不是收盘）全都算不出来。 */
     return { d: String(f[0]), o: parseFloat(f[1]), c: parseFloat(f[2]),
-      h: parseFloat(f[3]), l: parseFloat(f[4]), v: parseFloat(f[5]) / (/^(688|689)/.test(code) ? 100 : 1) };   /* ★ 科创板腾讯回的是股 ⇒ 归一成手（其余本来就是手） */
+      h: parseFloat(f[3]), l: parseFloat(f[4]), v: parseFloat(f[5]) };
   }).filter(x => x.d && !isNaN(x.c));
   if (rows.length < 21) return null;
   return { src: "tencent", rows: rows };

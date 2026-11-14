@@ -31,7 +31,7 @@ function volToLocal(code, v) {
   if (v == null || v === "") return null;
   const n = Number(v);
   if (!isFinite(n)) return null;
-  return Math.round(n / 100);   /* ★ 2026-11-15 起本地**统一是手**（科创板的历史已归一）⇒ market-kline 的股一律 ÷100 */
+  return isStar(code) ? Math.round(n) : Math.round(n / 100);
 }
 
 /** 当日除权票（失败返回 `null` —— 调用方据此**不许**追加）。 */
