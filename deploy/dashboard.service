@@ -17,6 +17,11 @@ Environment=NODE_ENV=production
 # （实测：本机 8008 会出现在 0.0.0.0，局域网可直接访问），
 # 一旦云安全组放宽就绕过了 HTTPS 与证书。
 Environment=HOST=127.0.0.1
+# 2026-11-14 (P2, measured on Windows box): fetch concurrency for the daily chain steps.
+#   bars_fetch 83.2s -> 52.2s (byte-identical output); cyq_fetch 158.9s -> 125.2s (only elapsedMs differs).
+#   Remove these two lines to fall back to the old default of 5 (src/shared/fetch_conc.js).
+Environment=BARS_CONC=8
+Environment=CYQ_CONC=8
 
 [Install]
 WantedBy=multi-user.target

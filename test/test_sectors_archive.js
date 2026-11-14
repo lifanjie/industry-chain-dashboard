@@ -35,7 +35,8 @@ section("1. snapshotFromCurrent：从 sectors_data.js 拍快照");
     chk("有 boardsSrc", !!snap.boardsSrc, snap.boardsSrc);
     if (snap.industry.length > 0) {
       var b = snap.industry[0];
-      chk("industry 项有 name/code/chg/mainFlow", !!b.name && !!b.code && b.chg !== undefined && b.mainFlow !== undefined);
+      /* ⚠ FTShare 那个降级源按设计没有 chg（见 ftshare_boards.js 抬头）⇒ 那轮只要求 name/code/mainFlow */
+      chk("industry 项有 name/code/mainFlow（chg 在非 FTShare 源还必须）", !!b.name && !!b.code && b.mainFlow !== undefined && (/ftshare/.test(String(snap.boardsSrc || "")) || b.chg !== undefined));
     }
   }
 })();

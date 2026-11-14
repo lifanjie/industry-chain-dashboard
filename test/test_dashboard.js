@@ -1792,7 +1792,7 @@ section("8j. 资金纵深（板块·两融·温度计）+ 多端同步 + 备份"
   const hasSec = !!(SEC && SEC.boards);
   const secNF = "板块数据包未生成/板块为空（`node fetch_sectors.js`；东财限流时 boards 为空）⇒ 判不了（★ N184：登记站点）";
   chk("板块数据包可解析", !hasSec || !!(SEC.boards && (SEC.boards.industry || SEC.boards.concept)), hasSec ? ("行业 " + ((SEC.boards.industry || []).length) + " / 概念 " + ((SEC.boards.concept || []).length)) : secNF);
-  chk("板块字段含主力净流入（亿）与涨跌", !hasSec || (SEC.boards.industry || []).slice(0, 5).every(b => typeof b.mainFlow === "number" && typeof b.chg === "number"), hasSec ? "" : secNF);
+  chk("板块字段含主力净流入（亿）与涨跌", !hasSec || /ftshare/.test(String((META || {}).boardsSrc || "")) || (SEC.boards.industry || []).slice(0, 5).every(b => typeof b.mainFlow === "number" && typeof b.chg === "number"), hasSec ? (/ftshare/.test(String((META || {}).boardsSrc || "")) ? "本轮板块来自 FTShare（无 chg，按设计留空 + 横幅披露）⇒ 判不了（N184 登记）" : "") : secNF);
   chk("链→板块匹配已生成且未硬凑", !hasSec || (!!SEC.chainMatch && Object.keys(SEC.chainMatch).filter(k => k !== "__unmatched").length >= 20), hasSec ? ("匹配 " + Object.keys(SEC.chainMatch || {}).filter(k => k !== "__unmatched").length + " / 31 条链") : secNF);
   /* ★ 字段级"别抹掉好数据"（2026-09-25 补）：板块列表接口限流时会**整体返空**或**非空但少很多**
    *   （实测概念 504→0、行业 496→300）。fetch_sectors 现在逐列表继承上一份并标 boardsStale/boardsFrom；

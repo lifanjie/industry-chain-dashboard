@@ -68,6 +68,12 @@ rem 2026-11-10: picks/leftside are NOT run inside the service any more. Running 
 rem what produced the 2026-11-09 15:19 V8 heap OOM (exit 134 at 4.07GB / 4288MB limit).
 rem They are now a separate scheduled task (dsh-picks, weekdays 15:20, 8192 heap):
 rem   deploy\run_picks.cmd  ->  close_chain.js --only=picks,leftside --refetch
+rem 2026-11-14 (P2, measured): fetch concurrency for the daily chain steps.
+rem   bars_fetch: conc 5 -> 8 = 83.2s -> 52.2s, output byte-identical (byte_diff --mask-time).
+rem   cyq_fetch : conc 5 -> 8 = 158.9s -> 125.2s, output identical except the elapsedMs metric.
+rem   (defaults stay 5 when these vars are absent; see src/shared/fetch_conc.js)
+set "BARS_CONC=8"
+set "CYQ_CONC=8"
 set "CHAIN_SKIP=picks,leftside"
 echo [%DATE% %TIME%] ==== start: node --expose-gc --max-old-space-size=4096 server.js 8008 --host=127.0.0.1 ==== >> "%LOG%"
 node --expose-gc --max-old-space-size=4096 server.js 8008 --host=127.0.0.1 >> "%LOG%" 2>&1
