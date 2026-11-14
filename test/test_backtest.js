@@ -37,6 +37,7 @@ const esc = s => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g,
 const BT = require(path.join(DIR, "src", "core", "backtest_core.js"));
 const BP = require(path.join(DIR, "public", "js", "backtest_panel.js"));   /* ★ 2026-11-12：体检面板（桌面/手机同源） */
 const BST = require(path.join(DIR, "src", "core", "backtest_stats.js"));   /* 统计原语叶子（唯一实现） */
+const AGG = require(path.join(DIR, "src", "core", "stat_stream.js"));      /* panelReport 聚合的流式累加器 */
 const BR = require(path.join(DIR, "src", "core", "backtest_report.js"));
 const TW = require(path.join(DIR, "src", "core", "text_width.js"));
 const SG = require(path.join(DIR, "src", "core", "signals_core.js"));
@@ -51,6 +52,11 @@ section("1. 统计与结论判定（纯函数）");
     JSON.stringify({ mean: st.mean, median: st.median, win: st.win }));
   chk("统计：空数组返回 n=0（不抛错）", BT.statsOf([]).n === 0 && BT.statsOf([null, undefined, NaN]).n === 0);
   chk("胜率口径：>0.5% 才算有效上涨", Math.abs(BT.statsOf([0.4, 0.6]).win - 50) < 1e-9, BT.statsOf([0.4, 0.6]).win + "%");
+  chk("流式聚合 = statsOf（n/mean/win；含 null/NaN/Infinity）", (() => {
+    const xs = [0.4, 0.6, -1, 2, null, NaN, Infinity, 3], a = AGG.acc(), o = { win: BST.getWinThreshold(), rtc: 0.3, net: 0 };
+    xs.forEach(v => AGG.push(a, v, o)); const s = BST.statsOf(xs), t = AGG.stats(a, o);
+    return a.n === s.n && Math.abs(AGG.mean(a) - s.mean) < 1e-12 && Math.abs(t.mean - s.mean) < 1e-12 && Math.abs(t.win - s.win) < 1e-9 && Math.abs(AGG.stats(xs, o).mean - s.mean) < 1e-12;
+  })());
   const mae = BT.maeOf([10, 11, 9, 12, 10], 0, 4);
   chk("最大不利偏移(MAE)：取区间最深浮亏", Math.abs(mae - (-10)) < 1e-9, mae + "%");
   chk("结论判定：样本不足优先于收益", BT.verdict({ n: 5, mean: 99, win: 99 }, 20) === "样本不足");

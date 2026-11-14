@@ -177,6 +177,8 @@ const BACKEND = [
   "src/fetch/futures_bars_fetch.js",
   /* 每日选股 + 连榜：server.js 的 doPicks 在收盘链里 require 它 */
   "src/core/picks_core.js",
+  /* 2026-11-14：panelReport 的流式统计适配器（none 组聚合数组 → O(1) 累加） */
+  "src/core/stat_stream.js",
   /* ★ P1/P2 从大模块里**拆出来**的 core 小模块（登记在此只为让 `--check` 不再提示；
    *   打包器本来就会按 require 闭包自动并入 —— 但"自动带上"不等于"有人知道它为什么在包里"）：
    *   `history_index`（读 history/ 存档 → 索引，原在 server/history_export，core 不该反向依赖 server）

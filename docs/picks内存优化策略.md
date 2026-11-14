@@ -414,3 +414,37 @@ DSH_DATA_DIR=/tmp/mt_data PICKS_PANEL_CACHE=0 PICKS_GC_AT=0.45 PICKS_MEMPEAK=1 \
 - 生产 node22 的 `heap_size_limit` 与本地 node25 不同（§4b），**生产必须在隔离副本上重量**。
 - 这次 cache 0 的墙钟（24 min）反而比 cache 2（37 min）短：8192 堆下 GC 抖动更大；
   不要把"降内存一定变慢"当结论，墙钟以实测为准。
+
+---
+
+## 十、2026-11-14 第二轮：聚合数组流式化（`none` 组）
+
+### 10.1 改了什么
+`panelReport` 原先给每个组/期限/族保留 `f/e/r/fo` 全量数组，`none`（未入选）占 99%+ 行；
+组统计只消费 `n/mean/win/winNet`，**不用 median/std**。新增 `src/core/stat_stream.js`：
+`none` 组走 O(1) 流式桶（`n/sum/win/net`），`new/hold2/hold3` 仍保留小数组（要 concat）；
+`statsOf` 本身不动（`baseline/index/screen` 仍用它，median 必需）。
+浮点口径：过滤条件、求和顺序与 `statsOf` 逐值一致；`merge` 拒绝合并多个流式桶（防求和顺序漂移）。
+
+### 10.2 实测（`--reexport`，冻结副本，cache 0 / GC_AT 0.45）
+| 配置 | 退出码 | 峰值 RSS（maxRSS） | 墙钟 | 产物 |
+|---|---|---|---|---|
+| 旧聚合 / 5120 | 0 | **5437MB** | ~24 min | 基线 |
+| **新聚合 / 5120** | **0** | **5198MB** | ~24 min | **逐字节一致** |
+| 新聚合 / 4608 | **134** | @4800MB（V8 堆溢出） | 24 min | — |
+| 新聚合 / 5120 / GC_AT 0.40 | 未完成（36 min+，采样 5066MB） | — | 太慢 | — |
+
+判据：
+```bash
+DSH_DATA_DIR=D:/dsh_memtest/data PICKS_PANEL_CACHE=0 PICKS_GC_AT=0.45 PICKS_MEMPEAK=1 \
+  node --expose-gc --max-old-space-size=5120 src/core/picks_core.js --reexport
+node tools/byte_diff.js ../dsh_memtest/R2d.js ../dsh_memtest/data/picks_data.js --mask-time
+# ⇒ ✓ 归一化后逐字节一致（233,927B / sha256 4b65578111d305e5）
+```
+
+### 10.3 结论与边界
+- 峰值 **5437 → 5198MB（−239MB / −4.4%）**，产物逐字节一致，墙钟不变；生产 unit **不需要改档**
+  （仍是 5120 / GC_AT 0.45）。软目标 5.0GB 未达到：**4608 会 OOM，GC_AT 0.40 又太慢**。
+- 剩下的峰值**不是聚合数组**了：主要是面板行对象（575 天 × 约 1170 行）与 `panelDays` 的 churn；
+  再往下要动行存储（列式/typed array），那是 L5 级改动，不在本轮。
+- `PICKS_MEMPEAK=1` 的 `[mt] peak RSS` 仍是唯一判据；换池/换机按 §9.5 重跑。

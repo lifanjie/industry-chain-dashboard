@@ -964,7 +964,8 @@ leftside → backtest → sectors → sentiment → cyq → alerts`。
 - `SKIPPED` 多是**守卫命中**（未到收盘 / 当天已生成）—— 这是幂等设计，不是失败。
 - 内存（**2026-11-14，2220 池**）：旧的"2.5–2.9GB / 4096 够用"是 975 池的读数，**已过时**。
   现在 `dsh-picks.service` 用 `PICKS_PANEL_CACHE=0` + `PICKS_GC_AT=0.45` + `--max-old-space-size=5120`：
-  冻结副本 `--reexport` 实测峰值 **5437MB / 24min**；cache2/8192 是 **8069MB / 37min**，cache0/4096 会
+  冻结副本 `--reexport` 实测峰值 **5437MB / 24min**；**2026-11-14 第二轮把 `panelReport` 的 `none` 组聚合
+  数组流式化后降到 5198MB / 24min（产物逐字节一致）**；cache2/8192 是 **8069MB / 37min**，cache0/4096 会
   `134 OOM @4080MB`。`--expose-gc` 与 `gcPoint` 仍是前提；细节、逐档对照与重定标命令见
   `docs/picks内存优化策略.md` §九。
 - ⚠ 堆上限本身会影响**读到的**峰值：堆给得越大 V8 越晚回收。2220 池下已验证的档位只有

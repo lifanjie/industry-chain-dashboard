@@ -18,6 +18,7 @@
  * ==========================================================================*/
 "use strict";
 const BTStats = require("./backtest_stats.js");   /* ★ 统计原语是零依赖叶子：不再反向 require backtest_core（那会成加载期环） */
+const Agg = require("./stat_stream.js");           /* ★ 2026-11-14：none 组的聚合数组改为流式累加（见模块抬头） */
 const Stats = require("./picks_stats.js");
 const Engine = require("./picks_engine.js");
 const Factors = require("./picks_factors.js");
@@ -72,9 +73,7 @@ const SPLIT_H = [5, 20];                      // 面板只报这两个期限：�
 const SPLIT_DEFS = [{ key: "top10", top: 10 }, { key: "top30", top: 30 }, { key: "top100", top: 100 }];
 const SPLIT_GROUPS = ["new", "hold2", "hold3", "none"];   // hold = hold2 ∪ hold3，打包时合并
 function winNetOf(arr, rtc) {
-  const a = arr.filter(x => x != null && isFinite(x));
-  if (!a.length) return null;
-  return a.filter(x => x - rtc > CFG.winThresholdNet).length / a.length * 100;
+  return Agg.winNet(arr, { rtc: rtc, net: CFG.winThresholdNet });
 }
 /* 两假设拆分报告（进 picks_data.js 的 split 字段） */
 function panelReport(ctx, opts) {
@@ -86,6 +85,8 @@ function panelReport(ctx, opts) {
   const defs = o.defs || SPLIT_DEFS;
   const prof = profileOf(o);
   const H = hs.indexOf(prof.mainH) >= 0 ? prof.mainH : hs[hs.length - 1];   // 主口径 = profile 定的那档
+  /* 聚合口径：win 阈值在入口捕获一次，与 statsOf 的全局值同源；rtc/net 与 winNetOf 同源。 */
+  const OPT = { win: BTStats.getWinThreshold(), rtc: CFG.roundTripCostPct, net: CFG.winThresholdNet };
 
   /* ★ 最近一年（240 个面板日）的实测 —— **只看全样本会掩盖"最近一年是不是已经失效"**。
    *   用户诉求"验证实际是否有效"，所以面板必须同时给"近期"这一列。
@@ -217,12 +218,13 @@ function panelReport(ctx, opts) {
     const MID = Math.floor(days.length / 2);
     const hacc = [{}, {}];
     SPLIT_GROUPS.forEach(k => {
-      prev20[k] = [];
-      acc[k] = { xn: [], xg: [], xd: [], xw: {}, blocked: 0, openN: 0, defer: 0 };
-      hs.forEach(h => { acc[k][h] = { f: [], e: [], r: [], fo: [] }; });
+      const none = k === "none";
+      prev20[k] = Agg.list(none);
+      acc[k] = { xn: Agg.list(none), xg: Agg.list(none), xd: Agg.list(none), xw: {}, blocked: 0, openN: 0, defer: 0 };
+      hs.forEach(h => { acc[k][h] = { f: Agg.list(none), e: Agg.list(none), r: Agg.list(none), fo: Agg.list(none) }; });
       [0, 1].forEach(hi => {
         hacc[hi][k] = { f: {}, e: {} };
-        hs.forEach(h => { hacc[hi][k].f[h] = []; hacc[hi][k].e[h] = []; });
+        hs.forEach(h => { hacc[hi][k].f[h] = Agg.list(none); hacc[hi][k].e[h] = Agg.list(none); });
       });
     });
     const streakAt = {};
@@ -250,7 +252,7 @@ function panelReport(ctx, opts) {
           const s = streakAt[r.code];
           k = s <= 1 ? "new" : (s === 2 ? "hold2" : "hold3");
         }
-        if (r.prev20 != null) prev20[k].push(r.prev20);
+        if (r.prev20 != null) Agg.push(prev20[k], r.prev20, OPT);
         /* 持有天数分布：入选组 vs 对照组。`xd` 是按退出规则模拟出来的实际天数 */
         if (def.top === 10 && r.xd != null) bumpXd(k === "none" ? xdCtl : xdSel, r.xd);
         if (def.top === 10) {
@@ -259,27 +261,27 @@ function panelReport(ctx, opts) {
             const byG = (regAcc[st] = regAcc[st] || {});
             const cell = (byG[k] = byG[k] || { f: {}, e: {} });
             hs.forEach(h => {
-              if (r["f" + h] != null) (cell.f[h] = cell.f[h] || []).push(r["f" + h]);
-              if (r["e" + h] != null) (cell.e[h] = cell.e[h] || []).push(r["e" + h]);
+              if (r["f" + h] != null) Agg.push((cell.f[h] = cell.f[h] || Agg.list(k === "none")), r["f" + h], OPT);
+              if (r["e" + h] != null) Agg.push((cell.e[h] = cell.e[h] || Agg.list(k === "none")), r["e" + h], OPT);
             });
           }
         }
-        if (r.xn != null) { acc[k].xn.push(r.xn); acc[k].xg.push(r.xg); acc[k].xd.push(r.xd);
+        if (r.xn != null) { Agg.push(acc[k].xn, r.xn, OPT); Agg.push(acc[k].xg, r.xg, OPT); Agg.push(acc[k].xd, r.xd, OPT);
           acc[k].xw[r.xw] = (acc[k].xw[r.xw] || 0) + 1; }
         if (r.entryBlocked === true) acc[k].blocked++;
         if (r.xdef) acc[k].defer += r.xdef;
         const hi = di < MID ? 0 : 1;
         hs.forEach(h => {
           if (r["f" + h] != null) {
-            acc[k][h].f.push(r["f" + h]);
-            hacc[hi][k].f[h].push(r["f" + h]);
+            Agg.push(acc[k][h].f, r["f" + h], OPT);
+            Agg.push(hacc[hi][k].f[h], r["f" + h], OPT);
           }
-          if (r["fo" + h] != null) { acc[k][h].fo.push(r["fo" + h]); acc[k].openN++; }
+          if (r["fo" + h] != null) { Agg.push(acc[k][h].fo, r["fo" + h], OPT); acc[k].openN++; }
           if (r["e" + h] != null) {
-            acc[k][h].e.push(r["e" + h]);
-            hacc[hi][k].e[h].push(r["e" + h]);
+            Agg.push(acc[k][h].e, r["e" + h], OPT);
+            Agg.push(hacc[hi][k].e[h], r["e" + h], OPT);
           }
-          if (r["r" + h] != null) acc[k][h].r.push(r["r" + h]);
+          if (r["r" + h] != null) Agg.push(acc[k][h].r, r["r" + h], OPT);
           if (r["e" + h] != null) {
             const cell = ((da[k] = da[k] || {})[h] = da[k][h] || { n: 0, sum: 0 });
             cell.n++; cell.sum += r["e" + h];
@@ -292,33 +294,31 @@ function panelReport(ctx, opts) {
       const src = g === "hold" ? ["hold2", "hold3"] : [g];
       groups[g] = {};
       hs.forEach(h => {
-        let f = [], e = [], r = [], fo = [];
-        src.forEach(s => { f = f.concat(acc[s][h].f); e = e.concat(acc[s][h].e); r = r.concat(acc[s][h].r);
-          fo = fo.concat(acc[s][h].fo); });
-        const sf = statsOf(f), se = statsOf(e), sr = statsOf(r), so = statsOf(fo);
+        const f = Agg.merge(src.map(s => acc[s][h].f)), e = Agg.merge(src.map(s => acc[s][h].e)),
+          r = Agg.merge(src.map(s => acc[s][h].r)), fo = Agg.merge(src.map(s => acc[s][h].fo));
+        const sf = Agg.stats(f, OPT), se = Agg.stats(e, OPT), sr = Agg.stats(r, OPT), so = Agg.stats(fo, OPT);
         groups[g][h] = { n: sf.n, mean: round1(sf.mean), win: round(sf.win, 1),
           /* winNet＝**净收益 > 0** 的比例。旧的 win 用"毛 > 0.5%"，在 0.30% 成本下
            * 会把"净只剩 0.3%"的交易也算成赢 —— 短线口径下那个指标没有意义。 */
-          winNet: round(winNetOf(f, CFG.roundTripCostPct), 1),
+          winNet: round(Agg.winNet(f, OPT), 1),
           /* netAt＝固定期限的**净**收益（扣往返成本）—— 跨组可比的那一列 */
           netAt: sf.mean == null ? null : round1(sf.mean - CFG.roundTripCostPct),
           /* netAtOpen＝次日开盘入场、同样扣成本的净收益（短线真正拿得到的价格） */
           nOpen: so.n, netAtOpen: so.mean == null ? null : round1(so.mean - CFG.roundTripCostPct),
           exc: round1(se.mean), resid: round1(sr.mean), verdict: verdict(se, CFG.minSample) };
       });
-      const pv = g === "hold" ? prev20.hold2.concat(prev20.hold3) : prev20[g];
-      groups[g].prev20 = round1(statsOf(pv).mean);
+      const pv = Agg.merge(src.map(s => prev20[s]));
+      groups[g].prev20 = round1(Agg.mean(pv));
       groups[g].entryBlocked = (g === "hold" ? ["hold2", "hold3"] : [g]).reduce((a, s) => a + acc[s].blocked, 0);
       /* 退出规则口径：净收益（已扣往返成本）+ 平均持有天数 + 离场原因分布 */
       const xsrc = g === "hold" ? ["hold2", "hold3"] : [g];
-      let xn = [], xg = [], xd = [], xw = {};
-      xsrc.forEach(s => { xn = xn.concat(acc[s].xn); xg = xg.concat(acc[s].xg); xd = xd.concat(acc[s].xd);
-        Object.keys(acc[s].xw).forEach(w => { xw[w] = (xw[w] || 0) + acc[s].xw[w]; }); });
-      const sx = statsOf(xn);
-      const stDays = statsOf(xd).mean;
-      groups[g].exit = { n: sx.n, gross: round1(statsOf(xg).mean), net: round1(sx.mean),
+      const xn = Agg.merge(xsrc.map(s => acc[s].xn)), xg = Agg.merge(xsrc.map(s => acc[s].xg)),
+        xd = Agg.merge(xsrc.map(s => acc[s].xd)), xw = Agg.mergeXw(xsrc.map(s => acc[s].xw));
+      const sx = Agg.stats(xn, OPT);
+      const stDays = Agg.mean(xd);
+      groups[g].exit = { n: sx.n, gross: round1(Agg.mean(xg)), net: round1(sx.mean),
         win: round(sx.win, 1),
-        winNet: round(winNetOf(xg, CFG.roundTripCostPct), 1),
+        winNet: round(Agg.winNet(xg, OPT), 1),
         days: round1(stDays),
         /* netPerDay＝净收益 ÷ 平均持有天数；requiredGrossPerDay＝成本 ÷ 平均持有天数。
          * 这两个量才是短线的核心：持有期越短，成本被重复计费得越频繁。 */
@@ -357,9 +357,8 @@ function panelReport(ctx, opts) {
           const src = g === "hold" ? ["hold2", "hold3"] : [g];
           hg[g] = {};
           hs.forEach(h => {
-            let f = [], e = [];
-            src.forEach(s => { f = f.concat(hacc[hi][s].f[h]); e = e.concat(hacc[hi][s].e[h]); });
-            const sf = statsOf(f), se = statsOf(e);
+            const f = Agg.merge(src.map(s => hacc[hi][s].f[h])), e = Agg.merge(src.map(s => hacc[hi][s].e[h]));
+            const sf = Agg.stats(f, OPT), se = Agg.stats(e, OPT);
             hg[g][h] = { n: sf.n, mean: round1(sf.mean), exc: round1(se.mean),
               netAt: sf.mean == null ? null : round1(sf.mean - CFG.roundTripCostPct) };
           });
@@ -376,16 +375,12 @@ function panelReport(ctx, opts) {
           const src = g === "hold" ? ["hold2", "hold3"] : [g];
           out.byRegime[st][g] = {};
           hs.forEach(h => {
-            let f = [], e = [];
-            src.forEach(s2 => {
-              const c2 = regAcc[st][s2];
-              if (c2 && c2.f[h]) f = f.concat(c2.f[h]);
-              if (c2 && c2.e[h]) e = e.concat(c2.e[h]);
-            });
-            const sf = statsOf(f), se = statsOf(e);
+            const f = Agg.merge(src.map(s2 => (regAcc[st][s2] && regAcc[st][s2].f[h]) || []));
+            const e = Agg.merge(src.map(s2 => (regAcc[st][s2] && regAcc[st][s2].e[h]) || []));
+            const sf = Agg.stats(f, OPT), se = Agg.stats(e, OPT);
             out.byRegime[st][g][h] = { n: sf.n, mean: round1(sf.mean),
               netAt: sf.mean == null ? null : round1(sf.mean - CFG.roundTripCostPct),
-              exc: round1(se.mean), winNet: round(winNetOf(f, CFG.roundTripCostPct), 1),
+              exc: round1(se.mean), winNet: round(Agg.winNet(f, OPT), 1),
               verdict: verdict(se, CFG.minSample) };
           });
         });
