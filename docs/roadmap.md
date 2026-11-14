@@ -1117,3 +1117,48 @@ PE —— 逐只 **2220 次 ≈43 分钟**（1.176s/只）/ `snapshot-batch` **1
   要么等它提交后我再来跑门；**本轮不去替别人的 WIP 收口**（会把他的活卷进我的提交）。
 - 批量族仍不可用：要**专业版（¥99）**，需用户拍板；本轮只登记"存在与门槛"，**没改任何调用路径**。
 - 未核事项 6 条已写进台账 §7（`index-list` 1223 个 · `fund-flow` 历史区间 · 各端点日额度 · 厂商吞吐读数 · `market-kline` · `auction` 档位），**不许当结论用**。
+
+## §七百三十四 换专业版 Key 并落到生产：pro 实测 500k / per_min 300 / 13 项逐端点额度；批量族仍未接线（2026-11-14）
+
+**缘起**：用户购买专业版 Key，要求"帮我用上"。
+
+**做了什么（0 行运行代码改动，只换凭据 + 重启 + 改文档）**
+- **Key 落到两处**（值不进文档、不进日志）：① **用户级环境变量**（Windows `setx`）—— 这是常驻服务真正读的地方；
+  ② `.env`（gitignored，`server.js` 第 2 行的兜底加载器读它）。
+  ⚠ 关键机制本轮实测确认：**环境变量优先** —— `server.js` 的加载器写的是 `if (m && !process.env[m[1]])`，
+  ⇒ 环境里已有旧值时**只改 `.env` 不生效**（这正是"改了配置文件没反应"的成因）。
+- **重启常驻服务**让新 Key 生效：旧 pid **27960**（11-13 22:28 起）→ 终止 → `Start-ScheduledTask dsh-dashboard`
+  → 新 **pid 21512（13:14:08）**；`GET /` **302**、`/auth` **401**（守卫正常）、启动补算 **成功 4 / 跳过 10 / 失败 0（9.7s）**。
+  这天是**周末**（`trading_days.dayStateOf` = `weekend`）⇒ 挑的是最低风险窗口。
+- 台账 `docs/ashareapi接口说明.md` 全页按 pro 重算（§1.1 两档对照 · §1.2 换 Key 落地位置 · §2.2 额度/能力两列 · §3 纪律 1 纠正）；
+  `docs/deploy.md` §三 补「Key 生效顺序」与换档说明。
+
+**实测数字（同一台机、同一个 `/v1/usage`）**
+
+| 读数 | standard（旧 Key，12:5x） | **pro（新 Key，13:2x）** |
+|---|---|---|
+| `tier` | `standard` | **`pro`** |
+| 买断总量 | 100,000（left **98,648**） | **500,000**（left **499,991**） |
+| `per_min` | 120 | **300** |
+| `heavy_quotas` 项数 | **2**（`kline-full` 200 · `backtest` 30） | **13**（`market-kline`/`quote-batch`/`kline-batch`/`snapshot-batch`/`fund-batch`/`chip-batch`/`shareholder-batch`/`technical-batch` 各 **200** · `finance-batch`/`profile-batch` 各 **100** · `kline-full` **500** · `backtest` **300** · `backtest-batch` **20**） |
+| 本仓日预算闸 | 2000/日 | **2000/日（不随档位变）** |
+
+**pro 能力实测（换 Key 后，各 1 次调用）**：`snapshot-batch` **2/2**（`sh600519` 1435.26 / `pe_ttm` 21.84；`sz000001` 12.07 / 5.39）·
+`index-list` 翻页拉全 **1222**（500+500+222，去重仍 1222；⚠ 厂商清单写 1223，**差 1**，已入台账 §7 未核）·
+`fund-flow` 单日 + **区间**（`start`/`end` ⇒ 11-10…11-13 共 4 行，厂商说的"沪深支持历史区间"**成立**）·
+`auction` **84 行**（09:15–09:25 分钟级）。
+
+**"Key 确实在用"的证据面**：`data/logs/dashboard-20261113.log` 里
+`[ulist-fallback] 付费资金流补缺口：候选 1，实补 1，成功 1` ×**5**，与 `data/ashare_usage.json` 的 `used:8`（11-13）对得上
+⇒ 生产路径**确实在调付费端点**（走 `/v1/fund` 补资金流缺口），不是"配了却没被调用"。
+11-14 是周末、快照不动（`market_latest.ts` 仍是 `2026-11-13T07:06:51Z`）⇒ 当天没有新的付费调用可观察（如实记，不假装验证过）。
+
+**没做（及原因）**
+- **批量族接线**（`ashare_pe` 走 `snapshot-batch`、`ashare_quote` 走 `quote-batch`）：要写代码，而起点**工作区不干净**
+  （`?? src/core/picks_agg.js` + `M picks_panel.js` + `M test_backtest.js` + `M AGENTS.md`，且 `picks_core --reexport` 正在跑）
+  ⇒ 按"起点不干净不改代码"**没动**；接线后 `ashare_pe` 全池可从 **2220 次 ≈43 分钟** 降到 **12 次**，同时绕开 2000/日 预算闸。
+- **付费当主源**（`ASHARE_QUOTE_PRIMARY=1`）：**仍不建议** —— `/v1/quote` 无 PE/市值，切主源会让那两列整列变空（台账 §5）。
+- `data/pe_ttm.json` 未生成：当前付费只是**最后兜底**，不缺 PE；将来要切主源才需要（且届时应走 `snapshot-batch`，不是逐只）。
+
+**门禁**：本轮只改文档 + 换凭据，`npm run check` 应与上一轮**同一失败集合**（起点红，来自外来 picks_agg WIP）——
+判据 `diff <(grep -E "✗ 失败|^  - " /tmp/check-final.txt) <(grep -E "✗ 失败|^  - " /tmp/check-pro.txt)`。

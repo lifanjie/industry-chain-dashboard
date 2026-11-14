@@ -563,9 +563,11 @@ firewall-cmd --permanent --add-port=8008/tcp && firewall-cmd --reload
 ### A股数据 API（ashareapi）—— 快照**最后兜底** + 板块第三源（可选，缺了明确降级）
 
 > **接口台账**：端点 / 单次上限 / 日额度 / 档位门槛的唯一登记处是
-> [`docs/ashareapi接口说明.md`](ashareapi接口说明.md)（2026-11-14 建）。本节只讲**本仓怎么接线与怎么自检**。
-> ⚠ 新增的批量族（`/v1/*-batch`、`/v1/market-kline` 等）**整族要专业版**，本机账号是标准版 ⇒ 现在调不通；
-> 且每个端点另有 100–200 次/日的硬额度，**本仓的 2000/日 预算闸看不到它**。
+> [`docs/ashareapi接口说明.md`](ashareapi接口说明.md)（2026-11-14 建；同日 13:1x 起按 **pro** 账号更新）。本节只讲**本仓怎么接线与怎么自检**。
+> ⚠ 批量族（`/v1/*-batch`、`/v1/market-kline`）**整族要专业版**——本机账号 **2026-11-14 13:1x 已换成 pro**
+> （实测 `tier:"pro"` · 500k 额度 · `per_min 300` · 13 项 `heavy_quotas`）；但**生产代码仍只调单只端点**，
+> 批量族的收益要等接线（见台账 §5）。
+> ⚠ 逐端点日额度 100–200 次/日**不因升档消失**，且本仓 2000/日 预算闸按**总次数**记、**看不到它**。
 
 `src/fetch/ashare_source.js` 是本仓对 [ashareapi](https://ashareapi.com) 的**唯一对接实现**：官方 Node SDK
 （`ashareapi`，**零运行时依赖**、Node ≥18）做成**可选依赖** —— 装了就用真数据，**没装就明确降级**
@@ -581,6 +583,12 @@ PE/市值/流通市值，**不当主源** —— 否则那三列会整列变空�
 `node tools/pack_deploy.js --check` + 真包解压后 `require(...).available().ok === true`。
 
 **要用它，两步（Key + 自检）**：
+
+> ⚠ **Key 的生效顺序（2026-11-14 实测）**：**进程环境变量优先**——`server.js` 第 2 行会读 `.env`，
+> 但**只填环境里还没有的键**（`if (m && !process.env[m[1]])`）⇒ 环境里另有旧值时，**只改 `.env` 不生效**。
+> Windows 本机：`setx ASHAREAPI_KEY "ct-…"`（用户级；**值不进文档与日志**）＋ **重启 `dsh-dashboard`**；
+> Linux 用 unit 的 `Environment=`（同样要 `daemon-reload` + `restart`）。换 Key 后确认：只打印长度与前缀，
+> `node -e "const k=process.env.ASHAREAPI_KEY||'';console.log(k.length,k.slice(0,6))"`。
 
 ```bash
 # ① 给 Key —— 只从环境变量读，**绝不写进任何文件、不进日志**
