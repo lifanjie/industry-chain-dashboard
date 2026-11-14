@@ -51,4 +51,7 @@ function readConst(outPath, constName) {
   catch (e) { return {}; }
 }
 
-module.exports = { readConst, literalOf, parseLiteral };
+/** 读**数组**常量（`const DATES_LONG = […]`）：对象以 `\n};` 收尾、数组以 `];` 收尾，两种要分开匹配。 */
+function readArray(outPath, c) { try { const m = fs.readFileSync(outPath, "utf8").match(new RegExp("(?:const|var) " + c + "\\s*=\\s*(\\[[\\s\\S]*?\\]);")); return m ? JSON.parse(m[1]) : []; } catch (e) { return []; } }
+
+module.exports = { readConst, readArray, literalOf, parseLiteral };

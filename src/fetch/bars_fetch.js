@@ -100,6 +100,7 @@ const SINA_H = { "User-Agent": UA, Referer: "https://finance.sina.com.cn/" };
 const mktOf = require("../shared/market_of.js").prefixOf;
 /* ★ 成交量单位校正（股 → 手）：口径与三路互证见 `src/shared/vol_unit.js`；基准取同日快照。 */
 const VolUnit = require("../shared/vol_unit.js");
+const AppBar = require("./bars_append.js");   /* ★ P4 只追加当日一根（BARS_APPEND=1；默认关，见该文件抬头） */
 function snapVolOf() {
   try {
     const j = JSON.parse(fs.readFileSync(path.join(DATA, "market_latest.json"), "utf8"));
@@ -250,6 +251,7 @@ async function run(opts) {
   const outPath = path.join(DIR, OUT_NAME);
   console.log("[bars] 标的 " + list.length + " 只 | 每只抓 " + NEED + " 行 | 浏览器保留 " + KEEP_C + " 收盘 + " + KEEP_V +
     " 成交量 | 服务端长历史 " + LONG_C + " + " + LONG_V + " | 并发 " + C);
+  const appDay = (process.env.BARS_APPEND === "1" && !o.force) ? await AppBar.prepare({ dir: DIR, codes: list.map(t => t.code), day: require("../shared/tz.js").ymdLocal(), log: console.log, longC: LONG_C, longV: LONG_V }) : null;
   const result = {};
   const srcStat = { tencent: 0, sina: 0 };
   const lenStat = { tencent: Lens.stat(), sina: Lens.stat() };   /* 每源返回行数统计（成功返回才计入） */
@@ -258,6 +260,7 @@ async function run(opts) {
   async function worker() {
     while (idx < list.length) {
       const t = list[idx++];
+      if (appDay && appDay.map[t.code]) { result[t.code] = appDay.map[t.code]; ok++; continue; }
       const got = await fetchOne(t.code);
       await sleep(70 + Math.floor(Math.random() * 60));
       if (!got) { fail.push(t.code + " " + t.name); continue; }
