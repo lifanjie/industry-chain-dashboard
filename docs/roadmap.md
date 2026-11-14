@@ -1231,9 +1231,11 @@ PE —— 逐只 **2220 次 ≈43 分钟**（1.176s/只）/ `snapshot-batch` **1
 **软目标 5.0GB 未达到**：4608 会 OOM，GC_AT 0.40 太慢 ⇒ 剩余峰值主要来自面板行对象与 churn，
 不是聚合数组；再往下要动行存储（L5），不在本轮。
 
-**门禁**：`test_backtest` 40/0 · `test_picks --fast` 292/0 · `npm run check` / 全套 `test_picks` 在跑；
-`pack_deploy --check` ✓ · `check_requires` 532 文件 / 984 处 ✓ · `constraints` 18 条 ✓。
-**生产**：待 `--code-only` 发布 + 隔离副本实测（本节的数字是本地；生产峰值以生产实测为准）。
+**门禁（本地）**：`test_backtest` **40/0** · `test_picks --fast` **292/0** · `npm run check` **exit 0** ·
+全套 `test_picks` **751/752**（唯一失败仍是 11b ①位置 |IC|=0.0505 的数据观测，未改断言） ·
+`pack_deploy --check` **两种模式都 ✓** · `check_requires` 532 文件 / 984 处 ✓ · `constraints` 18 条 ✓。
+**生产**：`--code-only` 已发布（backup `/opt/dashboard-backup-20261114-155214`、425 文件 / 29MB、
+HTTP 302 / NRestarts=0）；隔离副本实测与下一夜 03:10 结果在本节后续补记。
 
 
 ## §七百三十六 pro 端点面全量探形 + market-kline 额度实测（+500 确认）；顺手纠正自己一条错判（2026-11-14）
