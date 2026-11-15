@@ -475,3 +475,25 @@ node tools/byte_diff.js ../dsh_memtest/R2d.js ../dsh_memtest/data/picks_data.js 
 
 **判据命令**：`DSH_DATA_DIR=<冻结副本> PICKS_PANEL_CACHE=0 PICKS_GC_AT=0.45 PICKS_MEMPEAK=1 node --expose-gc --max-old-space-size=5120 src/core/picks_core.js --reexport`；
 `node tools/byte_diff.js B.js 产物 --mask-time` 必须一致；全套 `test_picks` 与 `npm run check` 见 roadmap §七百五十七。
+
+## 十二、L5-B2 预注册方案（只立项，不改代码；2026-11-15）
+
+**前提**：L5 已把单面板行对象降到 **heap 446MB + external 425MB**；整包峰值仍 5.86GB，
+**≤5.0GB 未达**。本方案**只预注册路线与判据**，不调 `GC_AT`/堆上限/阈值，不删断言。
+
+**路线 A（优先）：跨面板列存复用 + 一次性遍历**
+- `panelReport` 的 baseline 按 `hs` 外层三遍、分组按 `def` 三遍 → 合并成**单遍**；
+  `factorIC` 的 6 因子 × 5 期限（30 遍）改成**日外层单遍**；`screenPortfolio`/`picks_promote` 共用同一份日迭代。
+- 目标：同一面板只解码一次/少量次，typed columns 不再被多份消费方重复持有；
+  预期把整包外存高水位从“多份 425MB”压到“一份 425MB + 单日副本”。
+- 风险：浮点求和顺序/过滤顺序必须逐值保持；用冻结 B 产物逐字节对拍。
+- 预期：本地峰值 **≤5.0GB**；墙钟不高于当前 5617/5624MB 版本；生产隔离 ≤5.0GB。
+
+**路线 B（兜底）：把列存搬出 V8 堆**
+- 按日写紧凑列文件（或独立 worker 进程持有列存），消费方按日 `read` + 解码一批、用完丢弃；
+  不引入原生依赖，优先 `fs` 顺序读。
+- 代价：磁盘 I/O 与解码复杂度；只 A 不达标时做。
+
+**统一验收**：新冻结副本跑基线 B 与候选 C；`byte_diff` 必须一致；峰值 **≤5.0GB**（本地+生产隔离）；
+墙钟 ≤ 当前版本；全套 `test_picks` 751/752（11b 不变）· `npm run check` exit 0。
+**不做**：调 `GC_AT`/`--max-old-space-size` 换数字、删断言、抬基线、把 5.0 改成 5.2 之类“达标”。
