@@ -467,6 +467,7 @@ node tools/byte_diff.js ../dsh_memtest/R2d.js ../dsh_memtest/data/picks_data.js 
 | 列式 + 消费方释放（K/L） | **5617 / 5624MB** |
 | 列式不释放（N） | 5312MB |
 | 4608 堆（M/O） | 5053（未跑完） / 5497MB |
+| **生产隔离副本（5120，已发布代码）** | **5857MB / maxRSS 约 5.72GB，exit 0** |
 
 **结论**：行对象确实降了，但整包 RSS 被 V8 堆高水位、多份 typed columns 与释放时点吃掉；
 **5.0GB 硬目标未达**，4036/4436 不能当稳定读数。继续只能做 L5-B2（跨面板列存复用/一次性遍历或把列存搬出 V8 堆），

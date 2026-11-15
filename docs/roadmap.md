@@ -1284,5 +1284,7 @@ number → `Float64Array` + `Uint8Array`（有值/null/undefined）；string →
 
 **生产**：用户明确要求「先提交、发布生产」后，`--code-only` 已发布
 （backup `/opt/dashboard-backup-20261115-191511`，HTTP 302 / NRestarts=0，425 文件 / 29MB）；
-unit 仍是 **5120 / cache0 / GC_AT 0.45 / 7200**。隔离副本生产实测与下一夜 03:10 的结果待补。
-**未 push**；提交 `f2bd1fc`（只 add 本轮文件）。
+unit 仍是 **5120 / cache0 / GC_AT 0.45 / 7200**。隔离副本生产实测：**exit 0 / peak RSS 5857MB /
+maxRSS 5,997,976KB（约 5.72GB）**；产物 233,978B 对 R0 234,237B 有差异（隔离副本数据时点与
+11-15 其他提交不同，**L5 自身的逐字节证明是本地 B/J/K/L = 233,926B / `4fc02b7b2d74b8a6`**）。
+下一夜 03:10 真跑与生产峰值待观察。**未 push**；提交 `f2bd1fc`（代码）+ `08ebcdb`（负结果文档）。
