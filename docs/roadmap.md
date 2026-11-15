@@ -1240,3 +1240,49 @@ FTShare **没有** `chg`/`upN`/`dnN`/`leader`，降级时**留空**并由横幅�
 
 **判据命令**：`CYQ_CONC=8 node src/fetch/cyq_fetch.js`（实测 125.2s；产物与 conc 5 只有 `elapsedMs` 不同）。
 **遗留**：`cyq_bars_long` 的桶 schema 方案（§七百五十四）作废，不再实施。
+
+---
+
+## §七百五十七 2220 池 picks L5：列式行存储（typed array + 生成式行工厂）与生产发布（2026-11-15）
+
+**目标**：用户明确要求 picks 峰值 **≤5.0GB**。上一轮流式聚合后本地 5198MB / 生产 5402MB（11-15 03:10），
+剩余大头是 `panelDays` 的 **575 天 × 约 1227 行 × 77 字段活对象**（约 1.3–1.4GB）。
+
+**先否掉 L5-A（按日 v8 blob）**：逐日 `v8.serialize(rows)` 丢掉跨日字符串/结构去重，单面板 blob 合计
+**1.4GB**（整份 panel 序列化才 734MB）⇒ 实测峰值 **5320MB**，比不改还差；已放弃。
+（顺带修到 `gcPoint` 的一个真盲区：`v8.serialize` 的 Buffer 计入 `external`、**不计入 `arrayBuffers`**，
+原压力线看不到它 ⇒ 多面板 blob 不回收。已改为 `heapUsed + external`。）
+
+**L5-B（已落地）**：新增 `src/core/rowstore.js`，按首日行自动推断 schema：
+number → `Float64Array` + `Uint8Array`（有值/null/undefined）；string → `Int32Array` 字典；boolean → `Uint8Array`。
+`day.rows` 是非枚举 getter，**只保留最近一天**解码副本；用一个**生成式行工厂**（77 字段一次对象字面量）替代
+逐字段 `Object.assign` —— 手写解码把 30 遍 factorIC 拖到几十分钟，工厂后 **30 遍全 panel 解码 11.1s**。
+接线：`picks_engine.panelDays` 末尾 `RowStore.attach`；`AGENTS` src **213**；`pack_deploy` 登记 `rowstore.js`。
+**单面板本体**（只有 panelDays）：heap **446MB + external 425MB**（改造前活对象约 1.3–1.4GB）。
+
+**但整包峰值没有达到 5.0GB（这是本轮最重要的负结果）**：
+
+| 运行 | 配置 | peak RSS | 说明 |
+|---|---|---|---|
+| B（基线） | 5120 / cache0 / 0.45 | **5238MB** | 旧行对象 |
+| J | 5120 / cache0 / 0.45 | **4436MB** | 一次低水位，**后续未复现** |
+| K / L（最终代码，释放版） | 5120 / cache0 / 0.45 | **5617 / 5624MB** | 两次一致 |
+| M（释放版） | 4608 / cache0 / 0.45 | 5053MB 时被杀，未完成 | 仍 >5.0 |
+| N（不释放） | 5120 / cache0 / 0.45 | **5312MB** | 上一面板 typed columns 常驻 |
+| O（不释放） | 4608 / cache0 / 0.45 | **5497MB** | external 832MB（两份面板） |
+
+**结论：L5 把面板行对象降下来了，但整包 RSS 被 V8 堆高水位/多份 typed columns 与释放时点吃掉；
+≤5.0GB 目标未达，且 4436MB 不可复现。** 不再用调阈值/删断言"变绿"；下一轮若继续，只能动
+「跨面板列存复用 + 消费方一次性遍历」或把行工厂/列存搬出 V8 堆（真正的 L5-B2），不在本轮。
+
+**门禁**：全套 `test_picks` **751/752**（唯一失败仍是 11b ①位置 IC=-0.0505 的数据观测）·
+`npm run check` **exit 0** · `--fast` 292/0 · `test_picks_split` 89/0 · `--only=12` 58/58 ·
+`byte_diff B/J/K/L` **逐字节一致**（233,926B / sha256 `4fc02b7b2d74b8a6`）。
+**本轮修掉的真 bug**：① 合成/短样本的空日 `attach` 抛错；② `gcPoint` 看不到 v8 Buffer 的 external 内存；
+③ 缓存开启时消费方释放面板导致 L1/L7 降级（`--only=12` 56/58）⇒ 缓存开着时释放权归缓存所有者；
+④ `rows.length = 0` 断开原数组引用（单面板 heap 1406→446MB 的直接原因）。
+
+**生产**：用户明确要求「先提交、发布生产」后，`--code-only` 已发布
+（backup `/opt/dashboard-backup-20261115-191511`，HTTP 302 / NRestarts=0，425 文件 / 29MB）；
+unit 仍是 **5120 / cache0 / GC_AT 0.45 / 7200**。隔离副本生产实测与下一夜 03:10 的结果待补。
+**未 push**；提交 `f2bd1fc`（只 add 本轮文件）。

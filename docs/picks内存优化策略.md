@@ -448,3 +448,29 @@ node tools/byte_diff.js ../dsh_memtest/R2d.js ../dsh_memtest/data/picks_data.js 
 - 剩下的峰值**不是聚合数组**了：主要是面板行对象（575 天 × 约 1170 行）与 `panelDays` 的 churn；
   再往下要动行存储（列式/typed array），那是 L5 级改动，不在本轮。
 - `PICKS_MEMPEAK=1` 的 `[mt] peak RSS` 仍是唯一判据；换池/换机按 §9.5 重跑。
+
+## 十一、L5 列式行存储（2026-11-15）：单面板降了，整包 ≤5.0GB 未达
+
+**做了什么**：新增 `src/core/rowstore.js`，`panelDays` 的每天行数组按字段存成 typed array
+（number → Float64 + null/undefined 状态位；string → Int32 字典；boolean → Uint8），`day.rows` 是
+**非枚举 getter**、只缓存最近一天；行工厂（77 字段一次对象字面量）把 30 遍全 panel 解码压到 **11.1s**。
+`gcPoint` 压力线改为 `heapUsed + external`（v8 Buffer 不计入 `arrayBuffers`，这是原盲区）。
+
+**单面板本体**（只 `panelDays`）：**heap 446MB + external 425MB**，改造前活对象约 1.3–1.4GB。
+
+**整包峰值（cache0 / GC_AT 0.45）**：
+
+| 配置 | peak RSS |
+|---|---|
+| 旧行对象基线 | 5238MB |
+| 列式，一次低水位（J） | 4436MB（**后续未复现**） |
+| 列式 + 消费方释放（K/L） | **5617 / 5624MB** |
+| 列式不释放（N） | 5312MB |
+| 4608 堆（M/O） | 5053（未跑完） / 5497MB |
+
+**结论**：行对象确实降了，但整包 RSS 被 V8 堆高水位、多份 typed columns 与释放时点吃掉；
+**5.0GB 硬目标未达**，4036/4436 不能当稳定读数。继续只能做 L5-B2（跨面板列存复用/一次性遍历或把列存搬出 V8 堆），
+本轮不做；**没有改任何阈值/断言来"变绿"**。
+
+**判据命令**：`DSH_DATA_DIR=<冻结副本> PICKS_PANEL_CACHE=0 PICKS_GC_AT=0.45 PICKS_MEMPEAK=1 node --expose-gc --max-old-space-size=5120 src/core/picks_core.js --reexport`；
+`node tools/byte_diff.js B.js 产物 --mask-time` 必须一致；全套 `test_picks` 与 `npm run check` 见 roadmap §七百五十七。
