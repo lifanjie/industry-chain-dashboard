@@ -27,6 +27,7 @@
 "use strict";
 const BTStats = require("./backtest_stats.js");   /* ★ 统计原语是零依赖叶子：不再反向 require backtest_core（那会成加载期环） */
 const Stats = require("./picks_stats.js");
+const RowStore = require("./rowstore.js");         /* ★ L5：计划算完即释放列存 */
 
 const statsOf = BTStats.statsOf;
 const round = Stats.round, round1 = Stats.round1;
@@ -147,6 +148,7 @@ function costPlan(ctx, opts) {
     catch (e) { return null; }
   })();
   const costHold = (ex && ex.days > 0) ? round1(cost / ex.days) : null;
+  if (!o.days) RowStore.release(days, ctx);          /* L5：计划只留标量/名单，列存到此释放 */
   return {
     topN: topN, cost: round1(cost), days: D.length, horizons: HS,
     turnover: { avgChanged: round1(avgChanged), noChangeDays: noChange, fullChangeDays: fullChange,
@@ -359,6 +361,7 @@ function stickyPlan(ctx, opts) {
   const bite = sweep.filter(s => s.cutPct != null && s.cutPct >= CFG.STICKY.minCut * 100)
     .sort((a, b) => a.band - b.band)[0] || null;
 
+  if (!o.days) RowStore.release(built.days, ctx);    /* L5：粘性报告只留统计量 */
   return {
     topN: topN, mainH: H, band: band, cost: round1(cost), panelDays: D.length,
     params: CFG.STICKY, base: base, sticky: stk,
@@ -512,6 +515,7 @@ function capPlan(ctx, opts) {
   const sigWorse = worse && pairT != null && pairT <= -2;
   const pass = concDrop > 0 && B.concMax <= A.concMax && !sigWorse;
 
+  if (!o.days) RowStore.release(built.days, ctx);    /* L5：A/B 报告只留标量 */
   return {
     topN: topN, mainH: H, track: track, cost: round1(cost), panelDays: D.length,
     cfgNow: CFG.FILTER.capByFamily === true, cap: CFG.FILTER.maxPerSeg, concThreshold: CONC,

@@ -37,6 +37,7 @@
 const fs = require("fs"), path = require("path");
 const TZ = require("../shared/tz.js");
 const Signals = require("./signals_core.js");
+const RowStore = require("./rowstore.js");         /* ★ L5：verify 算完即释放列存 */
 
 const WF_NAME = "leftside_watch.json";
 
@@ -563,6 +564,7 @@ function verify(ctx, opts, panelDaysFn) {
       tIndep: ti.t == null ? null : +ti.t.toFixed(2), nIndep: ti.n
     };
   });
+  RowStore.release(built.days, ctx);                 /* L5：verify 只留统计量 */
   return { horizons: hs, days: built.days.length,
     rule: { posMax: cfg.posMax, chgMin: cfg.chgMin, volX: cfg.volX }, byH };
 }

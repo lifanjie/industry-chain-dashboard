@@ -56,18 +56,23 @@ function init(deps) {
  *   ② **未到压力线就不回收**（`CFG.GC_AT` × 堆上限，默认 0.5）：内存宽裕时不付 GC 的代价，
  *      只在真的攒起来时才收。自检：`gcStats()` 报触发次数与最后一次的堆占用。
  * ══════════════════════════════════════════════════════════════════════════ */
-const GC_STAT = { fired: 0, skipped: 0, lastHeapMB: null, lastLimitMB: null };
+const GC_STAT = { fired: 0, skipped: 0, lastHeapMB: null, lastExtMB: null, lastLimitMB: null };
 function gcPoint(tag) {
   if (typeof global.gc !== "function") return false;
   const limit = require("v8").getHeapStatistics().heap_size_limit;
-  const used = process.memoryUsage().heapUsed;
+  /* ★ L5（2026-11-15）：行存储改成 v8 blob（Buffer 在 `external`，**不在 arrayBuffers**）后，只看 heapUsed 会让
+   *   多个面板的 blob 无人回收（V8 不把外部内存算进堆压力）；压力线改为 heapUsed + external，没有 blob 时与旧口径一致。 */
+  const mu = process.memoryUsage();
+  const used = mu.heapUsed + (mu.external || 0);
   if (used < limit * (CFG.GC_AT == null ? 0.5 : CFG.GC_AT)) { GC_STAT.skipped++; return false; }
   try { global.gc(); } catch (e) { return false; }
   GC_STAT.fired++;
-  GC_STAT.lastHeapMB = Math.round(process.memoryUsage().heapUsed / 1048576);
+  const mu2 = process.memoryUsage();
+  GC_STAT.lastHeapMB = Math.round(mu2.heapUsed / 1048576);
+  GC_STAT.lastExtMB = Math.round((mu2.external || 0) / 1048576);
   GC_STAT.lastLimitMB = Math.round(limit / 1048576);
   if (process.env.PICKS_GC_VERBOSE) {
-    console.log("[gc] " + tag + " → heapUsed " + GC_STAT.lastHeapMB + "MB / 上限 " + GC_STAT.lastLimitMB + "MB");
+    console.log("[gc] " + tag + " → heapUsed " + GC_STAT.lastHeapMB + "MB + external " + GC_STAT.lastExtMB + "MB / 上限 " + GC_STAT.lastLimitMB + "MB");
   }
   return true;
 }

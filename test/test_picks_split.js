@@ -10,6 +10,7 @@
 const path = require("path"), fs = require("fs");
 const DIR = path.resolve(__dirname, "..");
 const PC = require(path.join(DIR, "src", "core", "picks_core.js"));
+const RS = require(path.join(DIR, "src", "core", "rowstore.js"));   /* L5：panelDays 的按日行存储 */
 
 let pass = 0, fail = 0;
 const chk = (l, c, x) => { if (c) pass++; else fail++; console.log((c ? "  ✓ " : "  ✗ ") + l + (x ? " ｜ " + x : "")); };
@@ -100,6 +101,10 @@ Object.keys(SPLIT).forEach(f => {
   if (typeof M.selftest === "function") { const cs = M.selftest(), bad = cs.filter(x => !x[1]); chk("  模块自证 selftest（" + cs.length + " 项）", bad.length === 0, bad.map(x => x[0]).join("；") || "ok"); }
 });
 
+  chk("rowstore：v8 往返保真 + rows 非枚举 + 单日缓存", (() => {
+    const d = {}; RS.attach(d, [{ a: 1, b: null, c: undefined, d: NaN, e: "x", f: true }]); const r = d.rows[0];
+    return r.a === 1 && r.b === null && r.c === undefined && Number.isNaN(r.d) && r.e === "x" && r.f === true && Object.keys(d).indexOf("rows") < 0 && d.rows === d.rows;
+  })());
 console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项："
   + Object.keys(SPLIT).length + " 个模块 / " + aliased + " 处别名同源 / " + guarded + " 个 init 守卫）"));
 process.exit(fail ? 1 : 0);

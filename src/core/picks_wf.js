@@ -18,6 +18,7 @@ const TZ = require("../shared/tz.js");
 const Engine = require("./picks_engine.js");
 const Tools = require("./picks_tools.js");
 const Boards = require("./picks_boards.js");
+const RowStore = require("./rowstore.js");         /* ★ L5：滚动评估算完即释放列存 */
 const panelDays = Engine.panelDays, profileOf = Engine.profileOf, selectTop = Engine.selectTop;
 const wfStats = Tools.wfStats, fmtPctAny = Boards.fmtPctAny;
 
@@ -111,6 +112,7 @@ function walkforward(ctx, opts) {
   }
   const passed = miss.length === 0;
   const lastDate = String((ctx.meta && ctx.meta.last) || "").slice(0, 10);
+  RowStore.release(built.days, ctx);                 /* L5：记录只留统计量/日期 */
   return {
     date: lastDate, variant: variant, mainH: H,
     /* ★ 每个候选**自带的**冻结日必须随记录一起落盘：顶层 protocol.frozenAt 是主候选的日期，

@@ -28,6 +28,7 @@ const Factors = require("./picks_factors.js");
 const LuYear = require("./lu_year.js");
 const Track = require("./picks_track.js");
 const Tools = require("./picks_tools.js");   /* ★ L1：段内 GC 点复用同一份 gcPoint（判据见 panelDays 内注释） */
+const RowStore = require("./rowstore.js");   /* ★ L5：按日 v8 blob + 单日懒解码（见模块抬头） */
 const statsOf = BTStats.statsOf;
 const lerpScore = Stats.lerpScore, round1 = Stats.round1, round2 = Stats.round2, maAt = Stats.maAt;
 const autoRoute = Admit.autoRoute, segFor = Admit.segFor, midAdmission = Admit.midAdmission,
@@ -428,6 +429,7 @@ function exitOutcome(ctx, code, i, opts) {
  * opts.profile 决定期限与退出规则（默认 CFG.profile）。 */
 function panelDays(ctx, opts) {
   const o = opts || {};
+  RowStore.reset();                                  /* L5：每个面板重建列式 schema（跨面板旧 day 自带 fields） */
   const prof = profileOf(o);
   const hs = (o.horizons || prof.horizons).slice().sort((a, b) => a - b);
   const maxH = Math.max.apply(null, hs);
@@ -560,7 +562,9 @@ function panelDays(ctx, opts) {
       const rz = residualize(rows, "f" + h, "r" + h);
       corrDiag[h] = rz ? round1(rz.corr) : null;
     });
-    days.push({ i: i, rows: rows, mkt: mkt, corr: corrDiag });
+    const dayObj = { i: i, rows: rows, mkt: mkt, corr: corrDiag };
+    RowStore.attach(dayObj, rows);               // ★ L5：行对象到此为止，之后只留 blob + 单日解码
+    days.push(dayObj);
   }
   return done({ days: days, horizons: hs, start: days.length ? days[0].i : start, end: end, maxH: maxH,
     volCoverageByDay: volCov, skippedShortWin: skippedShortWin });

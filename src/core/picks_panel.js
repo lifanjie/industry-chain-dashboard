@@ -19,6 +19,7 @@
 "use strict";
 const BTStats = require("./backtest_stats.js");   /* ★ 统计原语是零依赖叶子：不再反向 require backtest_core（那会成加载期环） */
 const Agg = require("./stat_stream.js");           /* ★ 2026-11-14：none 组的聚合数组改为流式累加（见模块抬头） */
+const RowStore = require("./rowstore.js");         /* ★ L5：消费完面板后确定性释放列存 */
 const Stats = require("./picks_stats.js");
 const Engine = require("./picks_engine.js");
 const Factors = require("./picks_factors.js");
@@ -489,6 +490,7 @@ function panelReport(ctx, opts) {
     codes: d.rows.slice(0, 10).map(r => r.code),
     sel: selectTop(d.rows, SPLIT_DEFS[0].top).map(r => r.code),
     top30: d.rows.slice(0, 30).map(r => r.code) }));
+  RowStore.release(days, ctx);                       /* L5：报告只留标量/码表，列存到此释放（缓存开着时由缓存所有者释放） */
   return out;
 }
 /* ============================================================================
@@ -576,6 +578,7 @@ function screenPortfolio(ctx, opts) {
     bothPositive: (h1[h].mean != null && h2[h].mean != null && h1[h].mean > 0 && h2[h].mean > 0),
     sameSign: (h1[h].mean != null && h2[h].mean != null &&
       Math.sign(h1[h].mean) === Math.sign(h2[h].mean)) }));
+  if (!o.days) RowStore.release(built.days, ctx);    /* L5：本次自建面板，返回前释放列存 */
   return { keys: comps.map(f => f.key), labels: comps.map(f => f.label), minK: minK, topN: topN, weighted: !!WT,
     days: built.days.length, rows: rows,
     /* ★ 判据 ③（非重叠 |t|）只能由**逐日序列**抽稀算出来 —— 见 `dailyRaw` 的注释。

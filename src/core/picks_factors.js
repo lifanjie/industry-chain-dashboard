@@ -32,6 +32,7 @@ const BTStats = require("./backtest_stats.js");   /* ★ 统计原语是零依�
 const Screen = require("./picks_screen.js");
 const ExtFormulas = require("./formulas_ext.js");   /* ★ 阶段 B：外部先验公式池（12 条，表驱动） */
 const LuYear = require("./lu_year.js");            /* ★ 近一年涨停次数：判定/窗口的唯一实现（复用 limitOf） */
+const RowStore = require("./rowstore.js");         /* ★ L5：IC 算完即释放列存 */
 
 const fitOLS = Stats.fitOLS, round = Stats.round, round1 = Stats.round1, rankIC = Stats.rankIC, avgRanks = Stats.avgRanks;
 const statsOf = BTStats.statsOf;
@@ -452,6 +453,7 @@ function factorIC(ctx, opts) {
       noComposite: !!out.factors[k].noComposite };
     delete out.factors[k];
   });
+  RowStore.release(built.days, ctx);                 /* L5：IC 报告只留统计量，列存到此释放 */
   return out;
 }
 
