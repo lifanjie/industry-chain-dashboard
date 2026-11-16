@@ -1295,3 +1295,26 @@ peak RSS **6044MB** / `picks OK 4540.5s` / `leftside OK 137.7s` / 总 4678.3s / 
 **用户决定（2026-11-15 21:12）**：接受约 **0.4GB 的内存回归**（生产 5.86GB vs 旧版 5.40GB），
 **保留本版生产**，换取 11-15 的其他修复与 L5 工程基础；备份 `/opt/dashboard-backup-20261115-191511`
 继续保留，03:10 真跑若 OOM/失败再回滚。≤5.0GB 目标本轮**明确未达**，不作为保留条件。
+
+---
+
+## §七百五十八 L5-B2 路线 B：列存按日落盘（peak 4611→4392MB，≤5.0 达成）（2026-11-16）
+
+**做法**：`rowstore.attach` 在 `PICKS_ROWSTORE_DISK=1` 时把每天的列 `v8.serialize` 到
+`os.tmpdir()/dsh-rowstore-*`，V8 只留 `_storeFile` + 单日解码副本；`rowsOf/colOf` 按日读回；
+`release` 删文件、`buildPack` 结束/进程退出再清目录。factorIC 仍按现有行/列读取路径（30 遍），
+所以**墙钟增加约 5min**，换来 external 内存归零。
+
+| 环境 | peak | maxRSS | 墙钟 | 产物 |
+|---|---|---|---|---|
+| 本地冻结副本（5120 / cache0 / 0.45） | **4611MB** | — | **29min** | 233,926B，**逐字节一致** |
+| 生产隔离副本（同配置 + 冻结的 `/tmp/mt_data`） | **4392MB** | 4,499,096KB（约 4.29GB） | **约 73min** | exit 0；产物 230,178B vs R0 234,237B |
+| 生产 unit | 5120 / cache0 / `PICKS_ROWSTORE_DISK=1` | | `TimeoutStartSec=7200` | |
+
+- **≤5.0GB 达成**（生产隔离 4392MB；旧版 5402 / L5 6044）。
+- 生产产物与 R0 的差异来自 **R0 是 04:25 生成、隔离副本数据是 12:37 冻结**（数据时点不同），
+  **不能据此判 L5 改数**；本地同数据 B2B1 **逐字节一致** 233,926B / `4fc02b7b2d74b8a6`。
+- 冻结数据：`/tmp/mt_data` + `/tmp/R0.js`；临时列目录已清理（`ls /tmp/dsh-rowstore-*` = 0）。
+- 门禁：冻结数据全套 **751/752**（唯一 11b 数据观测）· `npm run check` **exit 0** · `test_picks_split` 89/0。
+- 提交 **`6d32794`**；生产发布 backup `/opt/dashboard-backup-20261116-125618`；unit 已 scp + `daemon-reload`。
+- 下一夜 **2026-11-17 03:10** 真跑待观察（生产峰值/墙钟以 journal 的 `[mt]` 为准）。

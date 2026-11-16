@@ -484,6 +484,12 @@ node tools/byte_diff.js ../dsh_memtest/R2d.js ../dsh_memtest/data/picks_data.js 
 - 结论：A 的“减少解码遍数”本身不解决 V8 RSS 高水位；两条实验已 revert，下一步走 B（列存落盘/worker），
   或先定位多面板 retained heap。**不靠调阈值。**
 
+**路线 B 已落地（2026-11-16）**：`PICKS_ROWSTORE_DISK=1` 把每天列存写到
+`os.tmpdir()/dsh-rowstore-*`，V8 只留文件路径 + 单日副本；`release`/`buildPack` finally/进程退出清理。
+实测：本地冻结副本 **peak 4611MB / 29min / 字节一致**；生产隔离副本 **peak 4392MB / maxRSS 4.29GB /
+约 73min / exit 0**。**≤5.0GB 达成**；生产 unit 已加 `PICKS_ROWSTORE_DISK=1`，下一夜 03:10 真跑待观察。
+生产产物与 R0 的差异来自数据时点（R0 04:25 vs 隔离数据 12:37），本地同数据逐字节证明不受影响。
+
 **前提**：L5 已把单面板行对象降到 **heap 446MB + external 425MB**；整包峰值仍 5.86GB，
 **≤5.0GB 未达**。本方案**只预注册路线与判据**，不调 `GC_AT`/堆上限/阈值，不删断言。
 
