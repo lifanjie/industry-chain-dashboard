@@ -2308,11 +2308,11 @@ section("8l. 服务端主动告警（E2-5）+ Web Push 推送（E4-4）");
    * ★ 2026-10-02：这一条此前拿**两套不同池子**对拍（前端只喂持仓、服务端喂全套解析出来的池）——
    *   在 `scope` 恒为 pos 时两者恰好相等，所以它一直"绿"；范围口径一改（watch ⇒ 池 834 只）它就红。
    *   现在改成**引擎级同池**：同一个 ctx、同一份 cfg、同一个 pool 喂两边 —— 这才是"规则没漂移"的真正判据，
-   *   且与 scope/池子大小无关。它与「服务端 evaluate 用的是 buildContext 的池」由上面那条断言守着。 */
+   *   且与 scope/池子大小无关。它与「服务端 evaluate 用的是 buildContext 的池」由上面那条断言守着。★ 2026-11-17：删错误子句「有持仓⇒≥1 条告警」（0 条告警是合法结果；实测 01:22 加持仓触发假红），改**多重集逐条对拍**（code/rule/level/label），净变强；chk 站点数不变。 */
   const held = (ctx.positions || [])[0];
   const engine = (!ctx.error && held) ? A.eval({ map: ctx.map, bars: ctx.bars, meta: ctx.meta, positions: ctx.positions, cfg: ctx.cfg, today: ctx.today, pool: ctx.pool }) : null;
-  chk("服务端与前端规则一致（同池同规则同结果）", !held || !!ctx.error || (engine.length === ev.items.length && !!ev.items.length),
-    (held && !ctx.error) ? ("同一池 " + ctx.pool.length + " 只上：前端 " + engine.length + " 条 vs 服务端 " + ev.items.length + " 条") : (ctx.error ? "无快照 ⇒ 判不了（★ N181：登记站点）" : "无持仓 ⇒ 判不了（★ N181：登记站点）"));
+  chk("服务端与前端规则一致（同池同规则同结果）", !held || !!ctx.error || ((a, b) => a.length === b.length && a.map(x => [x.code, x.rule, x.level, x.label].join("|")).sort().join("\n") === b.map(x => [x.code, x.rule, x.level, x.label].join("|")).sort().join("\n"))(engine, ev.items),
+    (held && !ctx.error) ? ("同一池 " + ctx.pool.length + " 只上：前端 " + engine.length + " 条 vs 服务端 " + ev.items.length + " 条" + (engine.length ? "（逐条 code/rule/level/label 多重集对拍）" : "（0 条告警是合法结果，计数一致即一致）")) : (ctx.error ? "无快照 ⇒ 判不了（★ N181：登记站点）" : "无持仓 ⇒ 判不了（★ N181：登记站点）"));
 
   /* ---- 接口与 SW 接线 ---- */
   const srvNow = fs.readFileSync(path.join(DIR, "server.js"), "utf8");

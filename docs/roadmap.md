@@ -1345,3 +1345,44 @@ peak RSS **6044MB** / `picks OK 4540.5s` / `leftside OK 137.7s` / 总 4678.3s / 
 
 **还剩**：`--agent-cmd` 默认关（人的决定）；7 个交易日整天缺存档不可重建；健康面缺凭据。
 门禁：`npm run check` 全绿（见本轮提交）。
+
+## §七百六十 运维 Agent 优化三连：WS2 知识注入 / WS1 每日上限 / WS3 chainfill 盘后抑制 ＋ G5 接电（2026-11-17）
+
+**结论先行**：agent 交接路从"修好没接电"变成"真跑过、留证齐全、持久开"；23 轮 0 提交的根因
+（`agent.dossier` 恒 pending）已消除；第 23 轮"补池 ⇒ L3 红 ⇒ 回滚数据产物"的循环已修。
+
+**观测基线（2026-11-16 夜实测）**：台账 23 轮 = blocked 12 / deferred 5 / failed 4 / noop 2、**committed 0**；
+`agent.dossier` 累计 pending 31 次；`loop_agent_runs` 0 次。判据：`node -e` 汇总 `data/loop_log.json`、
+`npm run loop:status`、`node tools/loop_agent_run.js --state`。
+
+**WS2（21ac35d）**：新增 `docs/运维Agent手册.md`（固定工作顺序 / 退出码 1·4 语义 / 五个实测失败模式与判据命令 / G5 护栏）；
+`promptFor` 增补必读指针（红线.md＋手册）、改了代码要 roadmap 追加一节、选股链先预注册＋加跑 `--fast`
+（旧红线逐条保留，有回归断言）；新套件 `test/test_loop_agent_run.js` 登记 check/test:all/test:loop/ci.sh；
+守卫 15→16 套（AGENTS/方案 claim 同步、N210 清单补齐）；constraints 基线经用户批准登记，diff 验过无放宽项。
+
+**WS1（5669fd5）**：每日上限默认 2 次/天（本地日走 `day_key` 唯一实现；只数 `mode:"headless"`，cap-refused 不占配额）；
+到上限在 spawn **之前**拒绝并留 `cap-refused` 证据（ok:false / code:null / changed:0）；`--max-per-day` 坏值
+（0/负/小数/非数字/显式空）exit 2；`--state` 印今日 n/2。套件 6→13 项（含跨日归零、假 exe 判"起没起"、CLI 真 spawn）。
+
+**WS3（4bbf056）**：归因（代码判据＋台账实测）＝盘后补抓快照只在交易日 15:05–15:59 一天一次
+（`snapshot_schedule` 的 CLOSE_MIN/CLOSE_TAIL）⇒ 19:05 单跑 chainfill 补 +33 后 `market_latest.json` 停旧池 2220/2253
+⇒ `test_dashboard` §2「行情快照覆盖」缺 33 > 豁免 2 ⇒ L3 红 ⇒ R3 连 presets.js 一起回滚 ⇒ 次日再补再红。
+"伴随下游覆盖步"修不了快照那条（归因否定原方向 ⇒ 升级问人 ⇒ 用户批准方向 A）。修法（N296 同款：结构上清不掉的动作不映射）：
+新模块 `src/core/loop_chainfill_window.js`（`blocked`：窗口外/非交易日抑制 chainfill；日历判不了 ⇒ 不抑制；deps 可注入），
+接进四条链规则的动作面与降档（stale/lag 降 info、ancient/missing 保持 blocker），evidence 点名理由。
+新套件 `test/test_loop_chainfill.js` 12 项（注入日历/时钟 ⇒ 三态稳定；含"混着别的步骤仍 warn 且照发"的过度抑制负向）；
+守卫 16→17 套、src 213→214；`loop_diag_rules.js` 行数守 331 基线（改动全折进已有行）。
+
+**G5 接电（人工确认①②）**：rehearsal = `node scripts/loop.js --once --auto-commit --health-session=auto --agent-cmd="node tools/loop_agent_run.js --run {brief} --timeout-min=45"`
+（第 24 轮）：headless 真会话 `keyFrom=credentials`、exit 0；agent 自跑 `loop:dry` 与 `npm run check`（exit 0 全绿）、
+还原 acceptance 自动重写的体检报告、**未提交未推送**；回报「本轮不改」并逐条归因（archive-missing 不可重建 /
+health.warn 属上游限流＋FTShare 源缺字段按 R6 不重打 / carried 同日继承有效 / missing-old 停牌 / picks.dossier 信息项）；
+环路侧 `agent.dossier[picks]` **ok（不再 pending）**、phase=nochange、工作区干净。真轮同时验证 WS3：00:51 盘后那轮计划里已无
+`chain-step[chainfill]`。随后 `--enable` 持久开闸（开关文件 `data/loop_agent_cmd.txt`；撤销 = `--disable`）。
+
+**验证**：WS2/WS1/WS3 各一次 `npm run check` 全绿（CHECK_EXIT=0）；定向套件 13/12/31/59/16 项全过；lint 六条全绿；
+三次基线登记均经用户批准且 diff 无放宽。回滚：`git revert 21ac35d` / `5669fd5` / `4bbf056`（逐个可逆）。
+
+**还剩**：明日 17:30 定时轮是开闸后首个无人值守轮 —— 读台账确认 `agent.dossier` 真执行、上限计数正确（今日已用 1/2）；
+`health.warn`（东财限流 / FTShare 缺字段）属上游问题，按 R6 不重打，等上游恢复或人工裁；7 个交易日整天缺存档仍不可重建。
+门禁：`npm run check` 全绿（见本轮提交）。
