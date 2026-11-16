@@ -129,6 +129,10 @@ OBSERVE ──▶ DIAGNOSE ──▶ ACT ──▶ VERIFY ──▶ RECORD ─�
 如果给了 `--agent-cmd`，就用这条命令把该文件喂给外部 agent（DSH 或任何 agent CLI），
 再由循环把它改出来的东西**原样送进 VERIFY**。
 
+交给 agent 的任务文本（`tools/loop_agent_run.js` 的 `promptFor`）要求它改之前**必读**
+`docs/LoopEngineering红线.md` 与 `docs/运维Agent手册.md`（持久知识库：固定工作顺序 / 退出码语义 /
+五个已实测的失败模式与判据命令 / G5 护栏）—— 任务文本是摘要、手册是全文，红线表以 `红线.md` 为唯一权威。
+
 > ⚠ 诚实说明：**确定性修复器库覆盖不了的改进，纯 Node 脚本发明不出来**。
 > 所以"选股质量迭代"这一路的能力上限 = `--agent-cmd` 那一端的能力。
 > 循环在这条路上提供的是**可信的执行外壳**：干净起点 → 证据包 → 门外验证 → 绿了提交/红了回滚。
@@ -448,12 +452,13 @@ node scripts/loop.js --once --agent-cmd="node tools/news_agent.js --brief"
 
 ## 九、测试与门禁（本方案自己不例外）
 
-- 守卫在**十五套**里（共用 `test/_loop_fixtures.js` 的夹具与脚手架，**不各抄一份**；
+- 守卫在**十六套**里（共用 `test/_loop_fixtures.js` 的夹具与脚手架，**不各抄一份**；
   ⚠ **这个数进 claim 了**（`loop-guards-plan` / `loop-guards-agents` ↔ `test/test_loop*.js` 的个数）——
   它此前**没人核**，实测已经漂过两次：本节写着"十套"而仓库里是 **12 套**（漏的正是 N103 的 `test_loop_round.js`
   与 N113 的 `test_loop_manual_cli.js`，两份文档的枚举都没跟上）；★ G5 加 `test_loop_agent_cmd.js` 后为 **13 套**；
   ★ 2026-10-04 加 `test_loop_ledger_daykey.js`（`staleTradingItem` 的日键必须按**本地日** —— 凌晨跑那次的 UTC 日
   少一天 ⇒ 当天 16:40 后查会把自己那天算成"漏跑"⇒ 假警报）后为 **14 套**；
+  ★ 2026-11-16 加 `test_loop_agent_run.js`（交接工具增强面：任务文本必读指针/记账/预注册 ＋ 每日次数上限护栏）后实测 **16 套**；
   ⚠ **项数不写死** —— 本仓纪律是"项数由套件自己打印"（它在这一节里漂过两次：103 → 111 → 128），
   离线注入、不跑真 git / 真 npm / 真网络、< 1s；**最后四套真 spawn CLI / 真 spawn 清理器 / 真读文档**）：
   `test/test_loop.js` 管四层单元，`test/test_loop_safety.js` 管跨层安全不变量，

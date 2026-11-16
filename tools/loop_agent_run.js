@@ -93,6 +93,10 @@ function promptFor(briefPath, opts) {
   L.push("  **宁可不改**：写一句「本轮不改，理由…」比留下一个说不清动机的改动有价值。");
   L.push("第三步（要改才做）：在 `" + root + "` 下改，**改动尽量小且自成一体**（一次只解决一件写得清的事）。");
   L.push("");
+  L.push("改之前**必读**（任务文本只是摘要，完整规矩在这两份里）：");
+  L.push("  - `" + root + "/docs/LoopEngineering红线.md`（§二 红线表 / §六 验证阶梯 / §十 不做什么）");
+  L.push("  - `" + root + "/docs/运维Agent手册.md`（固定工作顺序、退出码语义、五个已实测的失败模式与判据命令）");
+  L.push("");
   L.push("红线（违反等于事故，这些是本仓的硬规则）：");
   L.push("- **不提交、不推送**：`git commit` / `git push` / `git reset --hard` / `git clean` **一个都不许**——");
   L.push("  提交是环路的事（它会按 `git status` 推改动清单、过全门、绿了才提交、红了就回滚并留证）。");
@@ -103,6 +107,11 @@ function promptFor(briefPath, opts) {
   L.push("");
   L.push("自验（**必须**）：改完在 `" + root + "` 下跑 `npm run check`，一直跑到**全绿**为止（这是唯一判据）。");
   L.push("  跑不绿就别留半成品：把你自己的改动还原（`git checkout -- <你改的文件>`），并在回报里说清楚卡在哪一条。");
+  L.push("");
+  L.push("记账（改了代码才做）：在 `docs/roadmap.md` **追加一节**（只追加、不改旧节）：改了什么、实测数字、判据命令。");
+  L.push("  若 `roadmap-bloat` 门红，照门禁打印的 `node scripts/archive_roadmap.js --keep=N --apply` 跑（N 用它给的数）。");
+  L.push("改**选股链**（picks_core 及其 require 闭包）还要先**预注册**（假设+通过线，只用冻结日之后的新样本判）、");
+  L.push("  一次只改一处，并加跑 `node test/test_picks.js --fast`（AGENTS.md §0d/§4）；没有预注册就不改选股逻辑。");
   L.push("");
   L.push("最后用**一行中文**回报：改了哪几个文件、为什么；或「本轮不改」+ 理由；并附上 `npm run check` 的结论。");
   return L.join("\n");
