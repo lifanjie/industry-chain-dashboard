@@ -478,6 +478,12 @@ node tools/byte_diff.js ../dsh_memtest/R2d.js ../dsh_memtest/data/picks_data.js 
 
 ## 十二、L5-B2 预注册方案（只立项，不改代码；2026-11-15）
 
+**本轮实测否掉的 A 子路线（2026-11-16）**：
+- `factorIC` 直接读列、不物化行（B2A2c）：**byte 一致**，峰值 **5614MB**（对照 L 5624MB），**无增益**。
+- `panelReport` baseline + `screenPortfolio` 单遍（B2A1）：**byte 一致**，峰值 **6043MB**，**更差**。
+- 结论：A 的“减少解码遍数”本身不解决 V8 RSS 高水位；两条实验已 revert，下一步走 B（列存落盘/worker），
+  或先定位多面板 retained heap。**不靠调阈值。**
+
 **前提**：L5 已把单面板行对象降到 **heap 446MB + external 425MB**；整包峰值仍 5.86GB，
 **≤5.0GB 未达**。本方案**只预注册路线与判据**，不调 `GC_AT`/堆上限/阈值，不删断言。
 
