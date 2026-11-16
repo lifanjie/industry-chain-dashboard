@@ -44,9 +44,22 @@ const DATA = require(path.join(ROOT, "data_root.js")).DATA;
 const NA = require(path.join(__dirname, "news_agent_run.js"));
 /* ★ G5：开关的唯一实现（读/写/优先级）。 */
 const AC = require(path.join(ROOT, "src", "core", "loop_agent_cmd.js"));
+/* ★ WS1：每日上限的日期键走**唯一实现**（本地日；UTC 日跨日会判反，与 test_loop_ledger_daykey 同一课）。 */
+const DK = require("../src/shared/day_key.js");
 
 const RUNS_NAME = "loop_agent_runs.json";
 const DEFAULT_TIMEOUT_MIN = 45;
+/* ★ WS1：每日次数上限（护栏，不是门禁）——默认 2 次/天。一次 agent.dossier 会起一个完整 headless 会话
+ *   （实测 4s 到几十分钟、花 token），无人值守里必须有"今天最多烧几次"的闸。只数**真 headless 跑**
+ *   （mode:"headless"）；cap-refused / 读不到证据包的留证**不占配额**。超限在 spawn **之前**拒绝并留证。 */
+const DEFAULT_MAX_PER_DAY = 2;
+/** 本地日 `now` 当天真跑过几次（runs 来自 readRuns().runs；now 可注入 ⇒ 跨日边界可单测）。 */
+function countToday(runs, now) {
+  const key = DK.ymdLocal(now == null ? new Date() : now);
+  return (runs || []).filter(r => r && r.mode === "headless" && DK.ymdLocal(r.at) === key).length;
+}
+/** 到上限了吗（cap 缺省 = DEFAULT_MAX_PER_DAY；CLI 侧负责坏值 exit 2，这里不做静默回落）。 */
+function capReached(runs, now, cap) { return countToday(runs, now) >= (cap == null ? DEFAULT_MAX_PER_DAY : cap); }
 
 /* ---------- 入参闸门（唯一实现）：--help 退 0、未知标志退 2 ----------
  * ⚠ 这一行必须写成**字面量相对路径**（与 `news_agent_run.js` 同一形状）：`test_dashboard.js` §N293 的
@@ -54,8 +67,8 @@ const DEFAULT_TIMEOUT_MIN = 45;
  *   ⇒ 会被判成"未接闸门的研发入口"（这一轮实测被它当场拦下）。 */
 const CF = require("../src/shared/cli_flags.js");
 const _g = CF.apply(process.argv.slice(2),
-  ["--prompt", "--run", "--enable", "--disable", "--state", "--cmd", "--timeout-min", "--dsh-exe", "--dsh-cli", "--json", "--help", "-h"],
-  "用法：node tools/loop_agent_run.js [--prompt <brief> | --run <brief> [--timeout-min=N] [--dsh-exe=路径] | --enable [--cmd=\"…{brief}…\"] | --disable | --state] [--json]");
+  ["--prompt", "--run", "--enable", "--disable", "--state", "--cmd", "--timeout-min", "--max-per-day", "--dsh-exe", "--dsh-cli", "--json", "--help", "-h"],
+  "用法：node tools/loop_agent_run.js [--prompt <brief> | --run <brief> [--timeout-min=N] [--max-per-day=N] [--dsh-exe=路径] | --enable [--cmd=\"…{brief}…\"] | --disable | --state] [--json]");
 if (_g.exit !== null) process.exit(_g.exit);
 const args = process.argv.slice(2);
 /* ★ N381：`HAS`/`val` 走**共用实现**（`cli_flags.value/has`）—— 本文件原来自己那份只认 `--x v`、
@@ -64,8 +77,14 @@ const HAS = n => CF.has(args, n);
 const val = (n, d) => CF.value(args, n, d);
 /* ★ N381：**显式空值不是"没给"** —— `--dsh-exe=` 若被当成"没给"，就会回落默认 exe（= 真起 DSH 会话）。
  *   与 R12/N232 同一课：拒绝，而不是照跑一件别的事。 */
-const _empty = CF.emptyValued(args, ["--run", "--prompt", "--cmd", "--timeout-min", "--dsh-exe", "--dsh-cli"]);
+const _empty = CF.emptyValued(args, ["--run", "--prompt", "--cmd", "--timeout-min", "--max-per-day", "--dsh-exe", "--dsh-cli"]);
 if (_empty.length) { console.error("[loop-agent] 这些标志给了**空值**：" + _empty.join("、") + "（显式空值不是「没给」—— 静默回落等于照跑另一件事；要么给值、要么去掉这个标志）"); process.exit(2); }
+/* ★ WS1（R12 同一课）：上限必须是正整数 —— 0/负数/小数/非数字一律 exit 2，**不许静默回落默认值**
+ *   （`--max-per-day=0` 若回落成 2 等于"以为关了闸其实还开着"；`--max-per-day=abc` 同理）。 */
+if (CF.has(args, "--max-per-day")) {
+  const v = String(CF.value(args, "--max-per-day", ""));
+  if (!/^\d+$/.test(v) || parseInt(v, 10) < 1) { console.error("[loop-agent] --max-per-day 必须是正整数（收到 " + JSON.stringify(v) + "）—— 坏值 exit 2，不静默回落"); process.exit(2); }
+}
 /** `--run <brief>` 的位置参数（`--run=路径` 也认） */
 const briefArg = () => val("--run", null) || val("--prompt", null);
 
@@ -157,6 +176,17 @@ function run(dir, opts) {
     appendRun(d, rec);
     return rec;
   }
+  /* ★ WS1：每日上限 —— 在 spawn **之前**拒绝（护栏）：留 cap-refused 证据、不占配额、不起会话。
+   *   `changed:0` 是确定的（起都没起）；git 读不到时仍按"判不了"给 null（与下面同一纪律）。 */
+  const cap = o.maxPerDay == null || o.maxPerDay === "" ? DEFAULT_MAX_PER_DAY : Number(o.maxPerDay);
+  const ranToday = countToday(readRuns(d).runs, new Date());
+  if (ranToday >= cap) {
+    rec.mode = "cap-refused";
+    rec.dirtyAfter = before; rec.changed = before == null ? null : 0;
+    rec.err = "今日 agent 运行已达上限 " + cap + " 次（本地日 " + DK.ymdLocal() + "，已跑 " + ranToday + " 次）—— 拒绝再起会话（护栏，不是故障；明天再试或 --max-per-day=N）";
+    appendRun(d, rec);
+    return rec;
+  }
   const sp = NA.spawnHeadless(promptFor(brief), { exe: o.exe, cli: o.cli, timeoutMs: timeoutMin * 60000 });
   rec.exe = sp.exe; rec.patch = sp.patch; rec.keyFrom = sp.keyFrom; rec.code = sp.code; rec.ok = !sp.preErr && sp.code === 0;
   if (sp.stdout) rec.out = NA.decode(sp.stdout).slice(-8000);
@@ -177,6 +207,7 @@ function state(dir) {
   const ok = runs.filter(x => x.ok);
   const last = runs.length ? runs[runs.length - 1] : null;
   return { updatedAt: led.updatedAt || null, runs: runs.length, ok: ok.length,
+    today: countToday(runs, new Date()), maxPerDay: DEFAULT_MAX_PER_DAY,
     last: last ? Object.assign({}, last, { out: undefined, err: undefined }) : null,
     totalChanged: runs.reduce((s, x) => s + (x.changed || 0), 0), ledger: path.join(dir || DATA, RUNS_NAME) };
 }
@@ -186,7 +217,7 @@ if (require.main === module) {
   try {
     if (HAS("--state")) {
       const s = state(DATA);
-      console.log(HAS("--json") ? JSON.stringify(s, null, 1) : ("跑过 " + s.runs + " 次（成功 " + s.ok + "）｜累计改动 " + s.totalChanged +
+      console.log(HAS("--json") ? JSON.stringify(s, null, 1) : ("跑过 " + s.runs + " 次（成功 " + s.ok + "）｜今日 " + s.today + "/" + s.maxPerDay + " 次｜累计改动 " + s.totalChanged +
         " 个文件｜台账 " + s.ledger + (s.last ? "｜最近一次 " + s.last.at + " exit=" + s.last.code + " 改动 " + s.last.changed +
         " 个：" + String(s.last.answer || "").slice(0, 80) : "")));
       process.exit(0);
@@ -213,7 +244,7 @@ if (require.main === module) {
     if (HAS("--run")) {
       const b = briefArg();
       if (!b) { console.error("[loop-agent] `--run` 需要证据包路径"); process.exit(2); }
-      const r = run(DATA, { brief: b, exe: val("--dsh-exe", ""), cli: val("--dsh-cli", ""), timeoutMin: val("--timeout-min", "") });
+      const r = run(DATA, { brief: b, exe: val("--dsh-exe", ""), cli: val("--dsh-cli", ""), timeoutMin: val("--timeout-min", ""), maxPerDay: val("--max-per-day", "") });
       if (HAS("--json")) console.log(JSON.stringify(r, null, 1));
       else {
         console.log("[loop-agent] exit=" + r.code + (r.ok ? " ✓" : " ✗") + "｜证据包 " + r.brief +
@@ -223,10 +254,11 @@ if (require.main === module) {
       }
       process.exit(r.ok ? 0 : 1);
     }
-    console.log("用法：node tools/loop_agent_run.js [--prompt <brief> | --run <brief> [--timeout-min=N] [--dsh-exe=路径] | --enable [--cmd=\"…{brief}…\"] | --disable | --state] [--json]");
+    console.log("用法：node tools/loop_agent_run.js [--prompt <brief> | --run <brief> [--timeout-min=N] [--max-per-day=N] [--dsh-exe=路径] | --enable [--cmd=\"…{brief}…\"] | --disable | --state] [--json]");
     process.exit(0);
   } catch (e) { console.error("[loop-agent] 异常：" + e.message); process.exit(1); }
 }
 
 module.exports = { promptFor: promptFor, run: run, state: state, readRuns: readRuns, appendRun: appendRun,
-  dirtyCount: dirtyCount, briefAbs: briefAbs, roundOf: roundOf, RUNS_NAME: RUNS_NAME, DEFAULT_TIMEOUT_MIN: DEFAULT_TIMEOUT_MIN };
+  dirtyCount: dirtyCount, briefAbs: briefAbs, roundOf: roundOf, RUNS_NAME: RUNS_NAME, DEFAULT_TIMEOUT_MIN: DEFAULT_TIMEOUT_MIN,
+  countToday: countToday, capReached: capReached, DEFAULT_MAX_PER_DAY: DEFAULT_MAX_PER_DAY };
