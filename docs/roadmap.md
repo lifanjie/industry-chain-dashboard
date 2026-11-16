@@ -1318,3 +1318,30 @@ peak RSS **6044MB** / `picks OK 4540.5s` / `leftside OK 137.7s` / 总 4678.3s / 
 - 门禁：冻结数据全套 **751/752**（唯一 11b 数据观测）· `npm run check` **exit 0** · `test_picks_split` 89/0。
 - 提交 **`6d32794`**；生产发布 backup `/opt/dashboard-backup-20261116-125618`；unit 已 scp + `daemon-reload`。
 - 下一夜 **2026-11-17 03:10** 真跑待观察（生产峰值/墙钟以 journal 的 `[mt]` 为准）。
+
+## §七百五十九 Graph Engineering 必要性评估：不改图运行时（结论 + 实测，2026-11-16）
+
+**问题**：是否有必要把看板运维 Agent（Loop Engineering 环路）改造成 Graph Engineering。
+**结论**：现在没有必要；瓶颈是三类结构性供给缺口（外加一个本轮修掉的文档漂移），不是拓扑。
+判据与触发条件见 `docs/GraphEngineering必要性评估.md`。
+
+**实测（当前台账 23 轮，`2026-10-11` → `2026-11-16`）**：
+- 结局 `blocked` 12 / `deferred` 5 / `failed` 4 / `noop` 2；`converged` 2/23。
+- 动作执行 38 次：`data.chain-step:ok` 5 · `agent.dossier:pending` **31（81.6%）** · `ops.restart-service:deferred` 2。
+- 计划条数 0:2 / 1:8 / 2:9 / 3:4（均值 1.65，最大 3）；**0 轮出现“B 依赖 A”的边**。
+- 有验证工作的轮次 4/23（data 3 + code 1）；单轮墙钟中位数 **3,970ms**。
+- 失败判据：`issue 消失：health.warn` 3 · `产物前进：picks` 2 · `L3 npm run check` 1 —— **0 条归因于顺序/拓扑**。
+- 供给缺口：`health.warn` 20/23 · `gate.red` 14/23 · `flow.archive-missing` 21/23 · `picks.dossier` 22/23。
+- 成本面：24 个 `loop_*.js` + `scripts/loop.js` = 5,884 行；15 套件 / 954 处 `chk(`；18 条审计缺陷各带负向用例；
+  `dependencies` 只有 `ashareapi`（无图运行时）。
+
+**本轮做了**：`AGENTS.md` 工作树数字对齐 `node scripts/ws_size.js` 实测（16,485/330 → **16,507/333**）。
+判据：`node scripts/lint.js` exit 1 → **0**；`node scripts/loop.js --once --dry` 的 **blocker 1 → 0**（`gate.red` 消失）。
+**没有**改 `loop_*.js`、**没有**加依赖、**没有**开任何闸。
+
+**预注册触发条件**（20 轮窗口，≥2 条成立才立项）：T1 单轮计划 ≥4 条且有依赖边 · T2 failed 中 ≥30% 归因
+顺序/拓扑 · T3 需要轮内断点续跑 · T4 需要同轮并行（且不违反 R6/R7）· T5 需要比 4 个开关更细的中断。
+当前 T1–T5 全部不满足。即使成立，第一步也只做**表达层**（转移表 + 每条边一个测试），不引入图运行时。
+
+**还剩**：`--agent-cmd` 默认关（人的决定）；7 个交易日整天缺存档不可重建；健康面缺凭据。
+门禁：`npm run check` 全绿（见本轮提交）。
