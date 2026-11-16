@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-11-16T16:23:34",
-  "reason": "WS3：新增 test_loop_chainfill.js 入断言站点棘轮；check/test:all 命令集合新增；claim 同步（守卫 17 套 / src 214 模块）",
+  "updatedAt": "2026-11-16T19:00:37",
+  "reason": "v222 壳指纹同步：持仓第二轮操作BUG修复（positions.js/positions_panel.js/dashboard.css）；断言站点只增（test_positions_panel 88→137）",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v221",
-    "digest": "564b0c55a839",
+    "cache": "dsh-shell-v222",
+    "digest": "922caeab6d52",
     "count": 85,
     "unresolved": [
       "m"
@@ -52,7 +52,7 @@
       "lhb_cross.js": "3fab4328f8f5",
       "lhb_ops.js": "787dfb6e99c5",
       "table_export.js": "13a90981f552",
-      "dashboard.css": "f282b8f695ab",
+      "dashboard.css": "cf0aa83a81d4",
       "mobile.css": "8f47fd136758",
       "auth.css": "6ff8a5918fa9",
       "nav.css": "4bbbc54997c5",
@@ -83,8 +83,8 @@
       "cyq_analysis.js": "30285ba6a0f2",
       "chart_view.js": "f09dda246236",
       "cyq_view.js": "918dbec3901a",
-      "positions_panel.js": "2ad6173a5b47",
-      "positions.js": "d544eb862429",
+      "positions_panel.js": "634b5f9ccfd5",
+      "positions.js": "a5c0909e4edb",
       "signals_view.js": "8ab9937023e2",
       "signals_panel.js": "1411a6bee7de",
       "render_table.js": "f1455e98d7f2",
@@ -382,7 +382,7 @@
       "test_picks_promote_frozen.js": 14,
       "test_picks_split.js": 7,
       "test_positions_http.js": 22,
-      "test_positions_panel.js": 89,
+      "test_positions_panel.js": 138,
       "test_positions_store.js": 75,
       "test_presets_integrity.js": 41,
       "test_prev_data_read.js": 11,

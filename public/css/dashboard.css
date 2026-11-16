@@ -460,6 +460,8 @@
   .poslink{background:none; border:none; color:var(--accent); cursor:pointer; padding:0 2px; font-size:inherit; font-family:inherit; text-decoration:underline;}
   .postbl.posmain{min-width:0;}
   .postbl.posmain td{white-space:nowrap;}
+  /* 2026-11-17：台账表头在 #posBody 滚动容器内 sticky（长列表滚动时列含义常驻）；只加不改既有规则 */
+  #posBody .posmain thead th{position:sticky; top:0; background:var(--panel); z-index:2;}
   .postbl.posmain td:first-child{position:relative; padding-left:11px;}
   .postbl.posmain tr.posrow.sel td{background:var(--hover);}
   .posrow.b0 td:first-child{box-shadow:inset 3px 0 0 var(--err);}

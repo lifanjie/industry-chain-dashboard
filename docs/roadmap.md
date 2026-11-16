@@ -1386,3 +1386,61 @@ health.warn 属上游限流＋FTShare 源缺字段按 R6 不重打 / carried 同
 **还剩**：明日 17:30 定时轮是开闸后首个无人值守轮 —— 读台账确认 `agent.dossier` 真执行、上限计数正确（今日已用 1/2）；
 `health.warn`（东财限流 / FTShare 缺字段）属上游问题，按 R6 不重打，等上游恢复或人工裁；7 个交易日整天缺存档仍不可重建。
 门禁：`npm run check` 全绿（见本轮提交）。
+
+## §七百六十一 持仓管理与止损监控第二轮：操作 BUG 修复（每键重建 / 首字符 alert / 删行串位 / 下拉被关）＋交互细节（2026-11-17）
+
+**用户点名**：「对持仓管理与止损监控的信息架构和UI进行优化，修复操作BUG」。承接 §七百三十～七百三十一 的 IA
+（架构不变：风险优先 / 只读-编辑分离 / 止损监控 tab / 手机只读）。**未改**选股/信号/预警规则与阈值、
+`data/`、positions.json 结构、`/api/positions`、服务端。方案补记见 `docs/持仓与止损优化方案.md`。
+
+**起点观测**：git clean（HEAD b752251）；`loop --once --dry` 7 条诊断 / 0 blocker（exit 0）；`loop:status` 24 轮。
+admin 持仓 1 条（603893 cost=214.875 —— 恰为添加时现价预填值，B3 陷阱的真实痕迹）。
+
+**根因（一条）**：`event_delegate.js` 的 `EVENTS=["click","change","input"]` 对任何带 `data-act` 的元素统一派发；
+`posSaveField`/`posAdd` 无事件类型守卫，且每次调用都 `renderPosModal()` 全量重建 `#posBody.innerHTML`。
+
+**改前实测**（page_probe 内存夹具，persistPositions 打桩，**不落盘**；positions.json mtime 验证未变）：
+- 编辑框：1 个 input 事件 → `sameNode:false`、`activeAfter:"BUTTON"`、值已提交（costNow:13.9）
+  ⇒ 多位数字无法连续输入；focus_trap 还会把失焦后的 Tab 拉回弹窗首个按钮。
+- 添加框：value="3" 派发 input → `alerts:["请输入 6 位股票代码"]`；value="300058" → 未点按钮即添加（n:1→2）。
+- 静态确证：posDel splice 后 `POS_UI.sel` 不修正（详情串位）；posSetSort 无条件 repaint（select 的 click 把下拉关掉）；
+  cost/shares 0≠未填（与页脚不符）；负数照收；note 超 60 字被服务端静默截断；buyDate 接受 2026-13-45；
+  手机 cov.live 把空壳报价计入；posPrice 死代码。
+
+**落地（一个提交，可 git revert）**
+- `positions_panel.js`（691→**794** 行，新文件 HARD_CAP 800 内）：`posCleanField`（0=未填/负数拒绝/3 位小数与服务端
+  cleanOne 同口径/buyDate 走唯一 normDate+日历校验）；`posAdjustSel`；`posCaptureFocus/posRestoreFocus`（text 类连
+  未提交文本+光标一起恢复，number 类只恢焦点防 sanitize 吃字）；KPI/行单元格/tab 内部/详情 top 拆成**单一来源片段**
+  （data-kpi/data-cell/data-tab/data-filter/data-pd 钩子）；`posRefreshDerived` **原位刷新**（只换值片段，绝不替换带
+  data-act 的节点；编辑期间不重排序/不重筛选）；posSetSort/posSetTab/posSetFilter「值未变不重绘」+ 风险卡 toggle；
+  清空移入编辑态；手机 liveN 与桌面同口径；止损 tab 桥接句（风险卡不受预警开关影响）；页脚冻结说明。
+- `positions.js`（389→**386** 行，基线 385+容差 5 内）：posSaveField 只认 change/Enter（@event 槽位）+ cleanField +
+  refreshDerived（不再全量重建）+ renderPosChip（角标不再滞后）；posAdd 只认按钮点击/Enter，添加后 edit=true、
+  filter=all、聚焦新行成本框；renderPosModal 焦点保护；posDel/posClearAll 修正 sel；posPrice 死代码清除
+  （watchStocksAll 别名保留 —— test_dashboard grab 列表点名它）；posCoverage 走 PosPanel.liveN。
+- 输入框：稳定 id `posf_<行>_<字段>` + aria-label（股票名+字段）+ data-key=Enter + note maxlength=60 / buyDate maxlength=10。
+- `dashboard.css`：`#posBody .posmain thead th` sticky（只加不改既有规则）；`sw.js` CACHE **v221→v222**。
+- `constraints:update` 同步壳指纹（**922caeab6d52**；断言站点只增 88→137）—— 红线「先问人」：计划逐项列明并获批准。
+
+**改后实测**（同一探针口径，夹具直接给全局 let 绑定赋值 —— `window.positions=` 对 top-level let 无效，本轮实测纠正）：
+- 连敲 5 个 input 事件：调用 5 次但**提交 0 / 重建 0**，sameNode:true、active:true、值累积 "13.95"、cost 不动（13.875）。
+- change 提交：cost=13.95、重建 0、节点同一、焦点保持，KPI mvV 原位更新（6.92 万）；随后 .click() 详情按钮 →
+  sel=0、data-pd=top 出现（**点击不被吞**）。Tab 连填：cost→shares 两字段依次提交、焦点逐格保持。
+- sel=0 时删第 0 行 → sel=-1、详情消失；添加框连敲 5 字符 alerts=[]、不自动添加；Enter 添加 → edit=true、filter=all、
+  焦点 posf_<新行>_cost。负数 stop → alert 拒绝且旧值保持；cost "0" → null；输入中途全量重绘 → 焦点/文本/光标全恢复。
+- 排序下拉 click（值未变）→ sameNode:true（不再被关）；change 换 pnl → 重排生效；风险卡点一下 risk、再点回 all；
+  止损 tab 桥接句在、规则表 2 张。布局（2 只夹具只读态）：**421px / 1 表 / 1 输入（添加框）/ 横溢 0**。
+- 手机（390×844）：liveN=1（空壳不计）、卡片行、无宽表、「编辑请到桌面」提示在。桌面/手机 console error **0**。
+
+**测试/门禁**：`test_positions_panel` **88→137**（+49，只增不删）· `test_dashboard` **601** · `test_delegation` **49** ·
+`positions_store` 83 · `positions_http` 22 · **`npm run check` 全绿**（CHECK_EXIT=0；lint 6 规则 ✓ / 约束门 ✓ /
+93 套件运行期断言未下降 / 结构门 ✓）· `test_picks --fast` **292**（选股链未改，按 AGENTS §4 条件规则未跑 24 分钟全套）。
+assert-counts 基线留 88（偏松提示如实披露，收紧另需批准）。
+
+**判据命令**：`node test/test_positions_panel.js` · `node test/test_dashboard.js` · `node test/test_delegation.js` ·
+`npm run check` · `node test/page_probe.js --page=desk --eval=…`（本节夹具）· `--page=mobile --mobile`。
+
+**剩余/披露**：① 预警设置弹窗的**期货阈值输入**（aaFutSet/aaFutSetPct）同族病症（input 派发+全量重建），属期货功能
+且 render_table.js 在长度容差边缘（1103/1100+5），另立一轮；② positions_panel.js 794 行逼近 HARD_CAP 800，
+下一轮应把刷新层拆独立文件（五处登记）；③ 编辑期间行序/筛选冻结是有意取舍（页脚已说明）；
+④ assert-counts 基线偏松（88 vs 137）；⑤ 结构体检报告随本轮门禁自动刷新（test/public 行数、data 逐日增长）。

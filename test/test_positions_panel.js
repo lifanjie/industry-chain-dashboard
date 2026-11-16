@@ -254,6 +254,103 @@ chk("★ 决策数据用合并报价：链强弱 groupStats 收 map、候选收 
   /posChainOf\(p\.code, qmap\)/.test(POSJS) && /posCandidatesOf\(p\.code, 6, qmap\)/.test(POSJS) &&
   /barsCloses\(s\.code\)/.test(POSJS) && /retN\(cl, 20\)/.test(POSJS));
 
+/* ================= 12. 字段清洗（0=未填 / 负数拒绝 / 日期校验） ================= */
+section("12. 字段清洗 posCleanField（提交前唯一收口）");
+const CF = P.cleanField;
+chk("cost 0 → null（与页脚「0 或留空表示未填」一致）", CF("cost", "0", {}).v === null);
+chk("shares 空串 → null", CF("shares", "", {}).v === null);
+chk("cost 负数 → err 且保持旧值", (() => { const r = CF("cost", "-5", { cost: 13.8 }); return !!r.err && r.v === 13.8; })());
+chk("stop 负数 → err", !!CF("stop", "-1", {}).err);
+chk("target 负数 → err", !!CF("target", "-0.5", {}).err);
+chk("shares 负数 → err", !!CF("shares", "-100", {}).err);
+chk("有效值按 3 位小数取整（与服务端 cleanOne 同口径）", CF("cost", "12.3456", {}).v === 12.346);
+chk("stop 0 → null（未设）", CF("stop", "0", {}).v === null);
+chk("非数字 → null（不报错）", CF("cost", "abc", {}).v === null);
+chk("note 透传字符串", CF("note", "x<y", {}).v === "x<y");
+chk("buyDate 走页面 normDate：20260915 → 2026-09-15", (() => {
+  global.normDate = v => { const s = String(v).replace(/[^\d]/g, ""); return s.length === 8 ? s.slice(0, 4) + "-" + s.slice(4, 6) + "-" + s.slice(6, 8) : s; };
+  const r = CF("buyDate", "20260915", {}); delete global.normDate; return r.v === "2026-09-15" && !r.err;
+})());
+chk("buyDate 无 normDate 时也认标准格式（兜底路径）", CF("buyDate", "2026-09-15", {}).v === "2026-09-15");
+chk("buyDate 非法月：2026-13-45 → err", !!CF("buyDate", "2026-13-45", {}).err);
+chk("buyDate 非法日：2026-02-30 → err", !!CF("buyDate", "2026-02-30", {}).err);
+chk("buyDate 空 → 空串（允许清空）", CF("buyDate", "", {}).v === "");
+
+/* ================= 13. 删行后的详情选中修正 ================= */
+section("13. 删行后详情选中修正（原始下标，不串位）");
+chk("删选中行 → 收起", (() => { P.resetUi(); P.act.sel(1); P.act.adjustSel(1); return P.ui().sel === -1; })());
+chk("删选中行之前 → 前移一位", (() => { P.resetUi(); P.act.sel(2); P.act.adjustSel(0); return P.ui().sel === 1; })());
+chk("删选中行之后 → 不动", (() => { P.resetUi(); P.act.sel(1); P.act.adjustSel(2); return P.ui().sel === 1; })());
+chk("无选中 → 不动", (() => { P.resetUi(); P.act.adjustSel(0); return P.ui().sel === -1; })());
+
+/* ================= 14. 原位刷新的片段与全量渲染单一来源 ================= */
+section("14. KPI/行单元格/详情拆分：刷新片段与全量渲染同源");
+const MM = P.rows(MIX, MIXQ);
+const KK = P.kpis(MM.rows);
+const PP = P.kpiParts(KK, MM.sum);
+chk("kpiParts 10 个键齐全", ["riskV", "riskM", "mvV", "mvM", "pnlV", "pnlM", "dayV", "dayM", "roomV", "roomM"].every(k => PP[k] != null));
+const HH = P.html(Object.assign({}, V, { positions: MIX, qmap: MIXQ }));
+chk("全量渲染包含全部 KPI 片段（单一来源，刷新不会漂）", Object.keys(PP).every(k => HH.indexOf(PP[k]) >= 0));
+chk("风险卡带 toggle 参数（再点一次回全部）", /data-arg="\[&quot;risk&quot;,1\]"/.test(HH));
+chk("派生列带 data-cell 钩子（id/mv/pnl/gap/stop）", ["id", "mv", "pnl", "gap", "stop"].every(c => HH.indexOf('data-cell="' + c + '"') >= 0));
+chk("tab 带 data-tab、芯片带 data-filter（刷新只换内部）", /data-tab="hold"/.test(HH) && /data-tab="stop"/.test(HH) && /data-filter="risk"/.test(HH));
+chk("行单元格构建器与 posRowHtml 输出一致", (() => {
+  const R1 = P.rows([MIX[0]], MIXQ).rows[0];
+  const h = P.html(Object.assign({}, V, { positions: [MIX[0]], qmap: MIXQ }));
+  return h.indexOf(P.cellMv(R1)) >= 0 && h.indexOf(P.cellPnl(R1)) >= 0 && h.indexOf(P.cellGap(R1)) >= 0 && h.indexOf(P.cellId(R1, String)) >= 0;
+})());
+chk("详情拆分：top 无候选表、cand 有候选表（刷新只换 top，不碰可点击行）", (() => {
+  const top = P.detailTop(AN[0], String), cand = P.detailCand(AN[0], String);
+  return top.indexOf("<table") < 0 && cand.indexOf("<table") >= 0 && /入选理由/.test(top) && /同链候选/.test(cand);
+})());
+chk("posDetailBlock 拆分后仍含 top 全文与 data-pd 钩子", (() => {
+  const h = P.detailBlock(AN[0]);
+  return h.indexOf(P.detailTop(AN[0], String)) >= 0 && /data-pd="top"/.test(h);
+})());
+
+/* ================= 15. 编辑输入接线（事件守卫 / 稳定 id / Enter / 长度上限） ================= */
+section("15. 编辑输入接线：委托层四事件派发下的守卫与焦点锚点");
+P.resetUi(); P.act.toggleEdit();
+const HE2 = P.html(V);
+chk("每个保存输入带 @event 槽位（处理函数据此分清 change/input）", (HE2.match(/&quot;@event&quot;/g) || []).length >= 12);
+chk("每个保存输入带 data-key=Enter（键盘提交）", (HE2.match(/data-key="Enter"/g) || []).length >= 12);
+chk("稳定 id posf_<行>_<字段>（重绘后焦点恢复的锚点）", /id="posf_0_cost"/.test(HE2) && /id="posf_1_note"/.test(HE2));
+chk("note maxlength=60（与服务端截断同口径，不再静默丢字）", /maxlength="60"/.test(HE2));
+chk("buyDate maxlength=10", /maxlength="10"/.test(HE2));
+chk("aria-label 带股票名+字段", /aria-label="蓝色光标 成本价"/.test(HE2));
+chk("添加框也带 @event（posAdd 守卫的输入）", /id="posAddCode"[^>]*@event/.test(HE2));
+chk("★ posSaveField 只认 change/Enter（静态守卫，防回退到每键重建）", /ev\.type !== "change" && !\(ev\.type === "keydown" && ev\.key === "Enter"\)/.test(POSJS));
+chk("★ posAdd 只认按钮点击/Enter（静态守卫，防首字符弹 alert）", /ev\.target\.tagName === "BUTTON"/.test(POSJS));
+chk("posDel 修正详情选中", /PosPanel\.act\.adjustSel\(idx\)/.test(POSJS));
+chk("posClearAll 重置选中", /PosPanel\.ui\(\)\.sel = -1/.test(POSJS));
+chk("renderPosModal 带焦点保护", /PosPanel\.captureFocus\(box\)/.test(POSJS) && /PosPanel\.restoreFocus\(box, fc\)/.test(POSJS));
+chk("添加后进入编辑态且筛选回全部（新行可见可填）", /U\.edit = true; U\.filter = "all"/.test(POSJS));
+chk("提交走原位刷新而非全量重建", /PosPanel\.refreshDerived\(/.test(POSJS) && !/renderPosModal\(\);\s*\n\s*posPersistWithState/.test(POSJS.split("function posSaveField")[1].split("function ")[0]));
+P.act.toggleEdit();
+
+/* ================= 16. 危险操作闸门 / 交互守卫 / 手机口径 / 刷新边界 ================= */
+section("16. 清空闸门 / 值未变不重绘 / 手机报价口径 / 刷新边界");
+chk("清空只在编辑态出现（危险操作有闸门）", (() => {
+  P.resetUi();
+  const ro = P.html(V); P.act.toggleEdit(); const ed = P.html(V); P.act.toggleEdit();
+  return ro.indexOf("posClearAll") < 0 && ed.indexOf("posClearAll") >= 0;
+})());
+chk("风险卡 toggle：再点一次回全部（芯片仍是绝对赋值）", (() => {
+  P.resetUi(); P.act.setFilter("risk"); P.act.setFilter("risk", 1);
+  const a = P.ui().filter === "all"; P.act.setFilter("risk"); P.act.setFilter("risk");
+  return a && P.ui().filter === "risk";
+})());
+chk("排序/切 tab 值未变不重绘（静态守卫：下拉不再被 click 关掉）", /POS_UI\.sort === s\) return/.test(SRC) && /POS_UI\.tab === v\) return/.test(SRC));
+chk("refreshDerived 无 DOM（Node 离线）返回 false", P.refreshDerived({ positions: TWO, qmap: QMAP }) === false);
+chk("liveN 只数有效报价（空壳 f2:null 不算实时）", P.liveN({ A: { f2: 12 }, B: { f2: null }, C: {} }) === 1);
+chk("手机抽屉实时计数走 liveN（与桌面同口径）", /live: posLiveN\(/.test(SRC));
+chk("止损 tab 桥接句：风险卡不受预警开关影响", (() => {
+  P.resetUi(); P.act.setTab("stop");
+  const h = P.html(Object.assign({}, V, { cfg: CFG, triggers: { items: [], all: 0 } }));
+  P.resetUi(); return /不受预警开关影响/.test(h);
+})());
+chk("页脚写明编辑期间行序/筛选冻结", /编辑期间行序与筛选成员暂不重算/.test(P.html(V)));
+
 console.log("\n========================================================");
 if (fail) { console.log("✗ 失败 " + fail + " 项 / 通过 " + pass + " 项"); process.exit(1); }
 console.log("✓ 全部通过（" + pass + " 项）");

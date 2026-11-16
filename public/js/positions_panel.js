@@ -11,6 +11,10 @@
  *   ② 哪只、差多少、要不要动手？ —— 「持仓台账」只读表（止损/距止损/浮盈亏/仓位一个屏内）+ 行内详情；
  *   ③ 止损监控到底在跑吗？ —— 「止损监控」tab：规则现状（只读，值来自 aaCfg）+ 今日触发 + 去设置。
  *
+ * ★ 2026-11-17 第二轮（操作 BUG 修复）：委托层对 click/change/input 一视同仁派发，旧接线每敲一键就全量重建
+ *   弹窗。本轮：提交只认 change/Enter（守卫在 positions.js）+ posRefreshDerived 原位刷新 + 重绘焦点保护
+ *   + 删行修正详情选中 + posCleanField 字段清洗收口 + 清空移入编辑态。
+ *
  * 口径与边界（**一条都不许悄悄改**）：
  *   · 「接近止损」= 距止损 < 3% —— 这是 `posAnalyze` 与旧表格里**既有**的阈值，本文件只把它
  *     收敛成 `POS_NEAR_PCT` 一处定义，不是新定的数字；
@@ -139,6 +143,41 @@ function posRiskBucket(p, d) {
 }
 var POS_BUCKET_TXT = { 0: "已跌破", 1: "接近止损", 2: "未设止损", 3: "正常", 4: "无报价" };
 
+/* 有效报价只数（桌面 posCoverage 与手机抽屉共用 —— 空壳 {f2:null} 不算"实时"） */
+function posLiveN(map) { var n = 0; Object.keys(map || {}).forEach(function (c) { if (posQuoteOf(map, c) != null) n++; }); return n; }
+/* 字段清洗（提交前唯一收口）：0=未填、负数拒绝、3 位小数（服务端同口径）、buyDate 走唯一 normDate+日历校验。err ⇒ 拒绝并保持旧值。 */
+function posCleanField(field, val, p) {
+  if (field === "name" || field === "note") return { v: String(val == null ? "" : val) };
+  if (field === "buyDate") {
+    var s = (typeof normDate === "function") ? normDate(val) : String(val == null ? "" : val).trim();
+    if (!s) return { v: "" };
+    var m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/), ok = false;
+    if (m) { var mo = +m[2], dy = +m[3], dt = new Date(+m[1], mo - 1, dy); ok = mo >= 1 && mo <= 12 && dy >= 1 && dt.getMonth() === mo - 1 && dt.getDate() === dy; }
+    return ok ? { v: s } : { v: (p && p.buyDate) || "", err: "买入日须为有效的 YYYY-MM-DD 日期（如 2026-09-15），收到：" + s };
+  }
+  var n = parseFloat(val);
+  if (val == null || String(val).trim() === "" || isNaN(n)) return { v: null };
+  if (n < 0) return { v: p ? p[field] : null, err: "成本 / 股数 / 止损 / 目标不能为负数" };
+  return { v: n === 0 ? null : Math.round(n * 1000) / 1000 };
+}
+/* 删行后修正详情选中（原始下标）：删选中行 → 收起；删选中行之前 → 前移一位（否则详情串到别的股票） */
+function posAdjustSel(deletedIdx) {
+  if (POS_UI.sel < 0) return;
+  if (POS_UI.sel === deletedIdx) POS_UI.sel = -1; else if (POS_UI.sel > deletedIdx) POS_UI.sel--;
+}
+/* 重绘焦点保护：只认带稳定 id（posf_<行>_<字段>）的输入框；text 类连未提交文本一起记，number 类只恢焦点（半截值会被 sanitize 吃字）。 */
+function posCaptureFocus(box) {
+  var a = (typeof document !== "undefined") ? document.activeElement : null;
+  if (!a || !box || !box.contains(a) || a.tagName !== "INPUT" || !a.id) return null;
+  return { id: a.id, s: a.selectionStart, e: a.selectionEnd, v: a.value, text: a.type === "text" };
+}
+function posRestoreFocus(box, fc) {
+  if (!fc || !fc.id || typeof document === "undefined") return;
+  var n = document.getElementById(fc.id);
+  if (!n || !box.contains(n)) return;
+  try { if (fc.text && n.value !== fc.v) n.value = fc.v; n.focus(); if (fc.text && n.setSelectionRange) n.setSelectionRange(fc.s, fc.e); } catch (e) { }
+}
+
 /* 行集合：每行带 **原始下标 `i`** —— 排序/筛选后 `posSaveField(i,…)`/`posDel(i)` 必须仍指向同一行。
  * 这是本轮最容易埋的 bug（用显示下标就会"删错一只、改错一只"），测试专门钉住。 */
 function posRowsOf(list, qmap) {
@@ -263,63 +302,69 @@ function posMetaHtml(view, esc) {
     ' · <span class="posstate" id="posState">' + posSaveText(view.save) + "</span></div>";
 }
 
+/* KPI 值片段（唯一实现）：全量渲染与原位刷新共用；刷新只换 [data-kpi] 内部，绝不换带 data-act 的卡片壳（会吞点击）。 */
+function posKpiParts(k, sum) {
+  return {
+    riskV: k.risk ? ('<span class="posrisk-num">' + k.broken + '</span> 跌破 · <span class="posrisk-num">' + k.near + "</span> 接近") : "未发现",
+    riskM: '未设止损 <b class="' + (k.noStop ? "warnc" : "") + '">' + k.noStop + "</b> 只 · 无报价 " + k.noQuote + " 只",
+    mvV: posWan(sum.mv), mvM: "总成本 " + posWan(sum.cost) + (k.maxWeight != null ? " · 最大单票 <b>" + k.maxWeight.toFixed(1) + "%</b>" : ""),
+    pnlV: posYuan(sum.pnl) + ' <span class="possubv">' + posFmt0(sum.pnlPct, 2, true) + "%</span>", pnlM: "成本口径（含无报价按成本计的部分）",
+    dayV: posYuan(sum.dayPnl), dayM: "按实时涨跌幅反算",
+    roomV: posYuan(k.roomAmt), roomM: '加权还可跌 <b>' + (k.roomPct == null ? "—" : k.roomPct.toFixed(2) + "%") + "</b>（仅已设止损且未跌破）"
+  };
+}
 function posKpiHtml(view, k, sum, esc) {
-  var risk = k.risk;
-  var riskCls = k.broken ? " poskpi-bad" : (risk ? " poskpi-warn" : "");
-  var h = '<div class="possum">';
-  h += '<div class="poscard poskpiclick' + riskCls + '" data-act="posSetFilter" data-arg="[&quot;risk&quot;]" title="点击只看跌破/接近止损的持仓">' +
-    '<div class="k">风险（点击筛选）</div>' +
-    '<div class="v">' + (risk ? ('<span class="posrisk-num">' + k.broken + "</span> 跌破 · <span class=\"posrisk-num\">" + k.near + "</span> 接近") : "未发现") + "</div>" +
-    '<div class="posmini">未设止损 <b class="' + (k.noStop ? "warnc" : "") + '">' + k.noStop + "</b> 只 · 无报价 " + k.noQuote + " 只</div></div>";
-  h += '<div class="poscard"><div class="k">持仓市值</div><div class="v">' + posWan(sum.mv) + "</div>" +
-    '<div class="posmini">总成本 ' + posWan(sum.cost) + (k.maxWeight != null ? " · 最大单票 <b>" + k.maxWeight.toFixed(1) + "%</b>" : "") + "</div></div>";
-  h += '<div class="poscard"><div class="k">总盈亏</div><div class="v ' + posCls0(sum.pnl) + '">' + posYuan(sum.pnl) +
-    ' <span class="possubv">' + posFmt0(sum.pnlPct, 2, true) + "%</span></div>" +
-    '<div class="posmini">成本口径（含无报价按成本计的部分）</div></div>';
-  h += '<div class="poscard"><div class="k">当日盈亏</div><div class="v ' + posCls0(sum.dayPnl) + '">' + posYuan(sum.dayPnl) + "</div>" +
-    '<div class="posmini">按实时涨跌幅反算</div></div>';
-  h += '<div class="poscard"><div class="k">距止损空间</div><div class="v">' + posYuan(k.roomAmt) + "</div>" +
-    '<div class="posmini">加权还可跌 <b>' + (k.roomPct == null ? "—" : k.roomPct.toFixed(2) + "%") + "</b>（仅已设止损且未跌破）</div></div>";
-  return h + "</div>";
+  var P = posKpiParts(k, sum);
+  var card = function (cls, act, title, label, vk, mk, vcls) {
+    return '<div class="poscard' + cls + '"' + (act ? ' data-act="' + act + '" data-arg="[&quot;risk&quot;,1]" title="' + title + '"' : "") +
+      '><div class="k">' + label + '</div><div class="v' + (vcls ? " " + vcls : "") + '" data-kpi="' + vk + '">' + P[vk] +
+      '</div><div class="posmini" data-kpi="' + mk + '">' + P[mk] + "</div></div>";
+  };
+  return '<div class="possum">' +
+    card(" poskpiclick" + (k.broken ? " poskpi-bad" : (k.risk ? " poskpi-warn" : "")), "posSetFilter", "点击只看跌破/接近止损的持仓，再点一次回全部", "风险（点击筛选）", "riskV", "riskM") +
+    card("", "", "", "持仓市值", "mvV", "mvM") +
+    card("", "", "", "总盈亏", "pnlV", "pnlM", posCls0(sum.pnl)) +
+    card("", "", "", "当日盈亏", "dayV", "dayM", posCls0(sum.dayPnl)) +
+    card("", "", "", "距止损空间", "roomV", "roomM") + "</div>";
 }
 
+/* tab 按钮内部文案（唯一实现）：原位刷新只换 innerHTML，按钮壳（带 data-act）不动 */
+function posTabInner(t, n, risk) {
+  return t === "hold" ? '持仓台账 <b>' + n + "</b>" : '止损监控' + (risk ? ' <b class="warnc">' + risk + "</b>" : "");
+}
 function posTabsHtml(view, k, esc) {
   var t = POS_UI.tab === "stop" ? "stop" : "hold";
   var n = (view.positions || []).length;
   return '<div class="postabs">' +
-    '<button class="posTab' + (t === "hold" ? " active" : "") + '" data-act="posSetTab" data-arg="[&quot;hold&quot;]">持仓台账 <b>' + n + "</b></button>" +
-    '<button class="posTab' + (t === "stop" ? " active" : "") + '" data-act="posSetTab" data-arg="[&quot;stop&quot;]">止损监控' +
-    (k.risk ? ' <b class="warnc">' + k.risk + "</b>" : "") + "</button></div>";
+    '<button class="posTab' + (t === "hold" ? " active" : "") + '" data-tab="hold" data-act="posSetTab" data-arg="[&quot;hold&quot;]">' + posTabInner("hold", n, k.risk) + "</button>" +
+    '<button class="posTab' + (t === "stop" ? " active" : "") + '" data-tab="stop" data-act="posSetTab" data-arg="[&quot;stop&quot;]">' + posTabInner("stop", n, k.risk) + "</button></div>";
 }
 
 /* 「＋ 添加」这一条独立成函数：空态也要有它 —— 否则第一次打开的人**没有入口录第一条持仓**
  * （改前一版正是这样：空态只写了说明，添加框在台账 tab 里，而台账 tab 在 0 条时根本没渲染）。 */
 function posAddBarHtml() {
   return '<div class="postools"><span class="postoolsin posadd">' +
-    '<input id="posAddCode" placeholder="输入代码如 300058，或粘贴 蓝色光标300058" data-act="posAdd" data-key="Enter" data-arg="[]">' +
-    '<button data-act="posAdd" data-arg="[]">＋ 添加</button></span></div>';
+    '<input id="posAddCode" placeholder="输入代码如 300058，或粘贴 蓝色光标300058" data-act="posAdd" data-key="Enter" data-arg="[&quot;@event&quot;]">' +
+    '<button data-act="posAdd" data-arg="[&quot;@event&quot;]">＋ 添加</button></span></div>';
 }
 function posToolsHtml(view, shown, counts, esc) {
   var h = '<div class="postools">';
   h += '<span class="postoolsin">';
   Object.keys(POS_FILTERS).forEach(function (f) {
     var on = POS_UI.filter === f;
-    h += '<button class="poschip' + (on ? " on" : "") + '" data-act="posSetFilter" data-arg="[&quot;' + f + '&quot;]">' +
-      POS_FILTER_LABEL[f] + ' <span class="poscn">' + (counts[f] || 0) + "</span></button>";
+    h += '<button class="poschip' + (on ? " on" : "") + '" data-filter="' + f + '" data-act="posSetFilter" data-arg="[&quot;' + f + '&quot;]">' + POS_FILTER_LABEL[f] + ' <span class="poscn">' + (counts[f] || 0) + "</span></button>";
   });
   h += "</span>";
   h += '<span class="postoolsin">' +
     '<select class="possort" data-act="posSetSort" data-arg="[&quot;@value&quot;]" title="排序（风险优先 = 跌破 → 接近 → 未设止损 → 正常 → 无报价）">' +
-    Object.keys(POS_SORTS).map(function (s) {
-      return '<option value="' + s + '"' + (POS_UI.sort === s ? " selected" : "") + ">" + POS_SORT_LABEL[s] + "</option>";
-    }).join("") + "</select>" +
+    Object.keys(POS_SORTS).map(function (s) { return '<option value="' + s + '"' + (POS_UI.sort === s ? " selected" : "") + ">" + POS_SORT_LABEL[s] + "</option>"; }).join("") + "</select>" +
     '<button class="poschip' + (POS_UI.edit ? " on" : "") + '" data-act="posToggleEdit" data-arg="[]" title="只读 / 编辑切换：编辑态才会出现成本/股数/止损/目标/买入日/备注输入框">' +
     (POS_UI.edit ? "✓ 完成编辑" : "✎ 编辑") + "</button>" +
     "</span>";
   h += '<span class="postoolsin posadd">' +
-    '<input id="posAddCode" placeholder="输入代码如 300058，或粘贴 蓝色光标300058" data-act="posAdd" data-key="Enter" data-arg="[]">' +
-    '<button data-act="posAdd" data-arg="[]">＋ 添加</button>' +
-    '<button class="posdelall" data-act="posClearAll" data-arg="[]" title="清空全部持仓（不可恢复）">清空</button>' +
+    '<input id="posAddCode" placeholder="输入代码如 300058，或粘贴 蓝色光标300058" data-act="posAdd" data-key="Enter" data-arg="[&quot;@event&quot;]">' +
+    '<button data-act="posAdd" data-arg="[&quot;@event&quot;]">＋ 添加</button>' +
+    (POS_UI.edit ? '<button class="posdelall" data-act="posClearAll" data-arg="[]" title="清空全部持仓（不可恢复）">清空</button>' : "") +   /* 危险操作只在编辑态出现 */
     "</span>";
   h += "</div>";
   if (!shown.length && view.positions && view.positions.length) {
@@ -345,73 +390,71 @@ function posBadgeHtml(r) {
   return "";
 }
 
+/* 行单元格构建器（唯一实现）：posRowHtml 与原位刷新共用；刷新只换 [data-cell] 纯读数格，不碰输入框与操作列（带 data-act，换壳吞点击）。 */
+function posRowCls(r) {
+  return "posrow" + (r.bucket === 0 ? " b0" : r.bucket === 1 ? " b1" : r.bucket === 2 ? " b2" : r.bucket === 4 ? " b4" : "") + (POS_UI.sel === r.i ? " sel" : "");
+}
+function posCellId(r, esc) { return posBadgeHtml(r) + "<b>" + esc(r.p.name || r.p.code) + '</b><div class="code">' + esc(r.p.code) + "</div>"; }
+function posCellMv(r) { return (r.d.mv != null ? posWan(r.d.mv) : "—") + (r.posPct != null ? '<div class="possub">仓位 ' + r.posPct.toFixed(1) + "%</div>" : ""); }
+function posCellPnl(r) { return (r.d.pnl != null ? posYuan(r.d.pnl) : "—") + (r.d.pnlPct != null ? '<div class="possub">' + posFmt0(r.d.pnlPct, 2, true) + "%</div>" : ""); }
+function posCellStop(p) { return p.stop > 0 ? posFmt0(p.stop, 2) : "未设"; }
+function posCellGap(r) {
+  return (r.d.stopGap != null ? posFmt0(r.d.stopGap, 1) + "%" : "—") + posBarHtml(r.d) +
+    (r.stopAmt != null && r.stopAmt >= 0 ? '<div class="possub">至止损 ' + Math.abs(r.stopAmt).toFixed(0) + " 元</div>" : "");
+}
 function posRowHtml(r, view, esc) {
-  var p = r.p, d = r.d, i = r.i;
-  var edit = !!POS_UI.edit;
-  var sel = POS_UI.sel === i;
-  var cls = "posrow" + (r.bucket === 0 ? " b0" : r.bucket === 1 ? " b1" : r.bucket === 2 ? " b2" : r.bucket === 4 ? " b4" : "");
-  var h = '<tr class="' + cls + (sel ? " sel" : "") + '" data-code="' + esc(p.code) + '">';
-  h += "<td>" + posBadgeHtml(r) + "<b>" + esc(p.name || p.code) + '</b><div class="code">' + esc(p.code) + "</div></td>";
+  var p = r.p, d = r.d, i = r.i, edit = !!POS_UI.edit;
+  var h = '<tr class="' + posRowCls(r) + '" data-code="' + esc(p.code) + '">';
+  h += '<td data-cell="id">' + posCellId(r, esc) + "</td>";
   h += "<td>" + (d.price != null ? posFmt0(d.price, 3) : "—") + "</td>";
   h += '<td class="' + posCls0(d.chg) + '">' + (d.chg != null ? posFmt0(d.chg, 2, true) + "%" : "—") + "</td>";
+  /* 输入框：data-act 紧跟 data-arg（静态断言钉着顺序）；@event 分清 change/Enter 与 click/input；稳定 id 供焦点恢复；maxlength 与服务端截断同口径。 */
   if (edit) {
-    h += `<td><input type="number" step="0.001" value="${p.cost == null ? "" : p.cost}" data-act="posSaveField" data-arg="[${i},&quot;cost&quot;,&quot;@value&quot;]"></td>`;
-    h += `<td><input type="number" step="100" value="${p.shares == null ? "" : p.shares}" data-act="posSaveField" data-arg="[${i},&quot;shares&quot;,&quot;@value&quot;]"></td>`;
+    h += `<td><input id="posf_${i}_cost" type="number" step="0.001" aria-label="${esc(p.name || p.code)} 成本价" value="${p.cost == null ? "" : p.cost}" data-act="posSaveField" data-arg="[${i},&quot;cost&quot;,&quot;@value&quot;,&quot;@event&quot;]" data-key="Enter"></td>`;
+    h += `<td><input id="posf_${i}_shares" type="number" step="100" aria-label="${esc(p.name || p.code)} 股数" value="${p.shares == null ? "" : p.shares}" data-act="posSaveField" data-arg="[${i},&quot;shares&quot;,&quot;@value&quot;,&quot;@event&quot;]" data-key="Enter"></td>`;
   } else {
     h += "<td>" + (p.cost == null ? '<span class="aahint">未填</span>' : posFmt0(p.cost, 3)) + "</td>";
     h += "<td>" + (p.shares == null ? '<span class="aahint">未填</span>' : String(p.shares)) + "</td>";
   }
-  h += "<td>" + (d.mv != null ? posWan(d.mv) : "—") + (r.posPct != null ? '<div class="possub">仓位 ' + r.posPct.toFixed(1) + "%</div>" : "") + "</td>";
-  h += '<td class="' + posCls0(d.pnl) + '">' + (d.pnl != null ? posYuan(d.pnl) : "—") +
-    (d.pnlPct != null ? '<div class="possub">' + posFmt0(d.pnlPct, 2, true) + "%</div>" : "") + "</td>";
+  h += '<td data-cell="mv">' + posCellMv(r) + "</td>";
+  h += '<td data-cell="pnl" class="' + posCls0(d.pnl) + '">' + posCellPnl(r) + "</td>";
   if (edit) {
-    h += `<td><input type="number" step="0.01" value="${p.stop == null ? "" : p.stop}" data-act="posSaveField" data-arg="[${i},&quot;stop&quot;,&quot;@value&quot;]" title="现价跌破该价 → 进入「跌破止损」预警"></td>`;
+    h += `<td><input id="posf_${i}_stop" type="number" step="0.01" aria-label="${esc(p.name || p.code)} 止损价" value="${p.stop == null ? "" : p.stop}" data-act="posSaveField" data-arg="[${i},&quot;stop&quot;,&quot;@value&quot;,&quot;@event&quot;]" data-key="Enter" title="现价跌破该价 → 进入「跌破止损」预警"></td>`;
   } else {
-    h += '<td class="' + (p.stop > 0 ? "" : "warnc") + '">' + (p.stop > 0 ? posFmt0(p.stop, 2) : "未设") + "</td>";
+    h += '<td data-cell="stop" class="' + (p.stop > 0 ? "" : "warnc") + '">' + posCellStop(p) + "</td>";
   }
-  h += '<td class="' + (d.stopGap != null && d.stopGap < POS_NEAR_PCT ? "down" : "flat") + '">' +
-    (d.stopGap != null ? posFmt0(d.stopGap, 1) + "%" : "—") + posBarHtml(d) +
-    (r.stopAmt != null && r.stopAmt >= 0 ? '<div class="possub">至止损 ' + Math.abs(r.stopAmt).toFixed(0) + " 元</div>" : "") + "</td>";
+  h += '<td data-cell="gap" class="' + (d.stopGap != null && d.stopGap < POS_NEAR_PCT ? "down" : "flat") + '">' + posCellGap(r) + "</td>";
   if (edit) {
-    h += `<td><input type="number" step="0.01" value="${p.target == null ? "" : p.target}" data-act="posSaveField" data-arg="[${i},&quot;target&quot;,&quot;@value&quot;]" title="目标价（留空则详情按 成本×1.1 显示）"></td>`;
-    h += `<td><input type="text" value="${esc(p.buyDate || "")}" data-act="posSaveField" data-arg="[${i},&quot;buyDate&quot;,&quot;@value&quot;]" style="width:88px;"></td>`;
-    h += `<td><input type="text" value="${esc(p.note || "")}" data-act="posSaveField" data-arg="[${i},&quot;note&quot;,&quot;@value&quot;]" style="width:110px;"></td>`;
+    h += `<td><input id="posf_${i}_target" type="number" step="0.01" aria-label="${esc(p.name || p.code)} 目标价" value="${p.target == null ? "" : p.target}" data-act="posSaveField" data-arg="[${i},&quot;target&quot;,&quot;@value&quot;,&quot;@event&quot;]" data-key="Enter" title="目标价（留空则详情按 成本×1.1 显示）"></td>`;
+    h += `<td><input id="posf_${i}_buyDate" type="text" maxlength="10" aria-label="${esc(p.name || p.code)} 买入日" value="${esc(p.buyDate || "")}" data-act="posSaveField" data-arg="[${i},&quot;buyDate&quot;,&quot;@value&quot;,&quot;@event&quot;]" data-key="Enter" style="width:88px;"></td>`;
+    h += `<td><input id="posf_${i}_note" type="text" maxlength="60" aria-label="${esc(p.name || p.code)} 备注" value="${esc(p.note || "")}" data-act="posSaveField" data-arg="[${i},&quot;note&quot;,&quot;@value&quot;,&quot;@event&quot;]" data-key="Enter" style="width:110px;"></td>`;
   }
   var sigs = posSigOf(p.code, view.sigOf);
   h += "<td>" + (sigs.length
     ? sigs.map(function (s) { return '<span class="sigtag ' + esc(s.level) + '" title="' + esc(s.msg || "") + '">' + esc(s.label) + "</span>"; }).join("")
     : '<span class="aahint">—</span>') + "</td>";
-  h += `<td class="posops"><button class="poslink" data-act="posSelect" data-arg="[${i}]" title="展开/收起该只的决策视图">${sel ? "收起" : "详情"}</button>` +
+  h += `<td class="posops"><button class="poslink" data-act="posSelect" data-arg="[${i}]" title="展开/收起该只的决策视图">${POS_UI.sel === i ? "收起" : "详情"}</button>` +
     (edit ? `<span class="del" data-act="posDel" data-arg="[${i}]" title="移除该持仓">✕</span>` : "") + "</td>";
   h += "</tr>";
   return h;
 }
 
-/* 原「决策视图」整块（内容一字不减，只是从"每只一份、常驻"改成"选中一只才画一份"） */
-function posDetailBlock(x, esc) {
-  esc = (typeof esc === "function") ? esc : posEsc0;   /* 单独调用（测试/预览）时用兜底转义 */
-  if (!x) {
-    return '<div class="aasec">决策视图<span class="aahint">入选理由 · 所属链强弱 · 距止损/目标 · 同链候选对比</span></div>' +
-      '<div class="aahint">这只持仓的详情需要页面数据（离线渲染不可用）。</div>';
-  }
+/* 决策视图拆 top/cand（内容一字不减）：原位刷新只换 top（纯读数）；cand 候选行带 data-act 不可换壳，且只依赖报价。 */
+function posDetailTop(x, esc) {
+  esc = (typeof esc === "function") ? esc : posEsc0; if (!x) return "";
   var p = x.p, d = x.d, ch = x.chain;
-  var cl2 = function (v) { return posCls0(v); };
-  var pct2 = function (v) { return v == null ? "—" : (v > 0 ? "+" : "") + v.toFixed(2) + "%"; };
-  var yuan = function (v) { return v == null ? "—" : (v >= 0 ? "+" : "-") + Math.abs(v).toFixed(0) + " 元"; };
-  var h = '<div class="aasec">决策视图<span class="aahint">入选理由 · 所属链强弱 · 距止损/目标 · 同链候选对比</span></div>';
-  h += '<div class="posdec">';
-  h += '<div class="pdhead"><b>' + esc(p.name || p.code) + '</b><span class="code">' + esc(p.code) + "</span> " +
+  var h = '<div class="pdhead"><b>' + esc(p.name || p.code) + '</b><span class="code">' + esc(p.code) + "</span> " +
     posBadgeHtml({ bucket: posRiskBucket(p, d) }) +
-    '<span class="pdtag ' + cl2(d.pnlPct) + '">浮盈亏 ' + pct2(d.pnlPct) + "（" + yuan(d.pnl) + "）</span>" +
+    '<span class="pdtag ' + posCls0(d.pnlPct) + '">浮盈亏 ' + posFmt0(d.pnlPct, 2, true) + "（" + posYuan(d.pnl) + "）</span>" +
     (x.mySignals && x.mySignals.length
       ? x.mySignals.map(function (s) { return '<span class="sigtag ' + esc(s.level) + '" title="' + esc(s.msg || "") + '">🎯' + esc(s.label) + "</span>"; }).join("")
       : '<span class="pdtag warn">今日无信号</span>') + "</div>";
   h += '<div class="pdgrid">';
   h += '<div class="pdc"><span class="k">入选理由（该股在本链的逻辑）</span><span class="v">' + (x.chain && x.chain.note ? esc(x.chain.note) : "（presets.js 里该股没有 note，建议补上）") + "</span></div>";
   h += '<div class="pdc"><span class="k">所属产业链</span><span class="v">' + (ch ? esc(ch.label) + "　·　" + esc(ch.segName || "—") : "（不在任何产业链预设里）") +
-    (ch ? '<br>1日 <b class="' + cl2(ch.d1) + '">' + pct2(ch.d1) + '</b> · 5日 <b class="' + cl2(ch.d5) + '">' + pct2(ch.d5) + '</b> · 20日 <b class="' + cl2(ch.d20) + '">' + pct2(ch.d20) +
-      '</b> · 主力 <b class="' + cl2(ch.flow) + '">' + (ch.flow == null ? "—" : (ch.flow > 0 ? "+" : "") + ch.flow.toFixed(2) + "亿") + '</b> · <b class="' + ch.quadCls + '">' + esc(ch.quad) + "</b>" : "") + "</span></div>";
-  h += '<div class="pdc"><span class="k">仓位与当日影响</span><span class="v">占持仓市值 <b>' + (x.posPct == null ? "—" : x.posPct.toFixed(1) + "%") + "</b><br>当日盈亏 <b class=\"" + cl2(d.dayPnl) + "\">" + yuan(d.dayPnl) + "</b>" +
+    (ch ? '<br>1日 <b class="' + posCls0(ch.d1) + '">' + posFmt0(ch.d1, 2, true) + '</b> · 5日 <b class="' + posCls0(ch.d5) + '">' + posFmt0(ch.d5, 2, true) + '</b> · 20日 <b class="' + posCls0(ch.d20) + '">' + posFmt0(ch.d20, 2, true) +
+      '</b> · 主力 <b class="' + posCls0(ch.flow) + '">' + (ch.flow == null ? "—" : (ch.flow > 0 ? "+" : "") + ch.flow.toFixed(2) + "亿") + '</b> · <b class="' + ch.quadCls + '">' + esc(ch.quad) + "</b>" : "") + "</span></div>";
+  h += '<div class="pdc"><span class="k">仓位与当日影响</span><span class="v">占持仓市值 <b>' + (x.posPct == null ? "—" : x.posPct.toFixed(1) + "%") + "</b><br>当日盈亏 <b class=\"" + posCls0(d.dayPnl) + "\">" + posYuan(d.dayPnl) + "</b>" +
     (x.dayShareAbs != null ? "（贡献 " + (x.dayShareAbs > 0 ? "+" : "") + x.dayShareAbs.toFixed(0) + "%）" : "") + "</span></div>";
   h += '<div class="pdc"><span class="k">距止损</span><span class="v">' + (p.stop
     ? "止损 <b>" + p.stop + "</b>　·　还可跌 <b class=\"" + (d.stopGap != null && d.stopGap < POS_NEAR_PCT ? "down" : "") + "\">" + (d.stopGap == null ? "—" : d.stopGap.toFixed(2) + "%") + "</b>" +
@@ -428,24 +471,35 @@ function posDetailBlock(x, esc) {
     }).join("<br>") + "</div>";
   }
   if (x.suggestion) h += '<div class="pdsug">💡 ' + esc(x.suggestion) + "</div>";
+  return h;
+}
+function posDetailCand(x, esc) {
+  esc = (typeof esc === "function") ? esc : posEsc0; if (!x) return "";
   var items = (x.cand && x.cand.items) || [];
-  h += '<div class="pdsub">同链候选（按"今日有信号 + 当日涨幅"排序，点击查看）</div>';
+  var h = '<div class="pdsub">同链候选（按"今日有信号 + 当日涨幅"排序，点击查看）</div>';
   h += '<table class="postbl fitbl"><thead><tr><th>名称</th><th>代码</th><th>环节</th><th>今日</th><th>20日</th><th>主力净流入</th><th>信号</th><th>入选理由</th></tr></thead><tbody>';
   h += items.length ? items.map(function (c) {
     var S = (typeof Signals !== "undefined" && Signals && Signals.TYPES) ? Signals.TYPES : {};
     return '<tr class="cmpRow" data-act="openChart" data-arg="[&quot;' + esc(c.code) + '&quot;]" title="点击查看该股资金流曲线">' +
       "<td><b>" + esc(c.name) + "</b>" + (c.sameSeg ? "" : ' <span class="aahint">跨环节</span>') + "</td>" +
       '<td class="code">' + esc(c.code) + "</td><td>" + esc(c.seg || "") + "</td>" +
-      '<td class="' + cl2(c.chg) + '">' + pct2(c.chg) + "</td>" +
-      '<td class="' + cl2(c.chg20) + '">' + pct2(c.chg20) + "</td>" +
-      '<td class="' + cl2(c.flow) + '">' + (c.flow == null ? "—" : (c.flow / 1e8).toFixed(2) + "亿") + "</td>" +
+      '<td class="' + posCls0(c.chg) + '">' + posFmt0(c.chg, 2, true) + "</td>" +
+      '<td class="' + posCls0(c.chg20) + '">' + posFmt0(c.chg20, 2, true) + "</td>" +
+      '<td class="' + posCls0(c.flow) + '">' + (c.flow == null ? "—" : (c.flow / 1e8).toFixed(2) + "亿") + "</td>" +
       "<td>" + ((c.signals || []).length ? c.signals.map(function (k) {
         return '<span class="sigtag ' + esc((S[k] || {}).level || "flat") + '">' + esc((S[k] || {}).label || k) + "</span>";
       }).join("") : "—") + "</td>" +
       '<td class="aahint">' + esc((c.note || "").slice(0, 40)) + "</td></tr>";
   }).join("") : '<tr><td colspan="8" class="aahint">该股所在链暂无其它候选（或全部已在持仓中）</td></tr>';
-  h += "</tbody></table></div>";
+  h += "</tbody></table>";
   return h;
+}
+function posDetailBlock(x, esc) {
+  esc = (typeof esc === "function") ? esc : posEsc0;   /* 单独调用（测试/预览）时用兜底转义 */
+  if (!x) return '<div class="aasec">决策视图<span class="aahint">入选理由 · 所属链强弱 · 距止损/目标 · 同链候选对比</span></div>' +
+    '<div class="aahint">这只持仓的详情需要页面数据（离线渲染不可用）。</div>';
+  return '<div class="aasec">决策视图<span class="aahint">入选理由 · 所属链强弱 · 距止损/目标 · 同链候选对比</span></div>' +
+    '<div class="posdec"><div data-pd="top">' + posDetailTop(x, esc) + "</div>" + posDetailCand(x, esc) + "</div>";
 }
 
 function posFootHtml(esc) {
@@ -457,6 +511,7 @@ function posFootHtml(esc) {
     "· <b>距止损</b> = 现价 / 止损价 − 1，小于 " + POS_NEAR_PCT + "% 标红；现价 ≤ 止损价时进入预警条<br>" +
     "· <b>报价来源</b>：当前链用实时行情；其余持仓用服务端全库快照（<code>/api/snapshot</code>，60 秒 TTL）。两处都没有 ⇒ 记「无报价」，<b>不发明价格</b>；无报价的行仍按成本计入市值（旧口径，元信息条会点名只数）<br>" +
     "· <b>同链候选</b> 由 presets.js 产业链成员 + 今日信号清单算出，只用于横向对比，不代表建议买入<br>" +
+    "· <b>编辑期间行序与筛选成员暂不重算</b>（避免输入框跳动）：改完止损/成本后徽章与数字即时更新，退出编辑或切换视图后按当前排序/筛选重排<br>" +
     "· <b>筹码获利盘提示</b> 来自证据台账 <b>" + (RH && RH.ledger ? esc(RH.ledger) : "L26") + "</b>（风控结论）：获利盘 ≥" + (RH && RH.wHigh != null ? RH.wHigh : 90) +
     "% 时历史上 10 日内双向波动同时放大" +
     (RH && RH.mae != null ? "（平均最深回撤 " + RH.mae + "% vs 全池 " + RH.maePool + "%）" : "") +
@@ -536,6 +591,7 @@ function posStopHtml(view, model, k, esc) {
   }
   /* ③ 与页面预警条的关系（这是最容易被误解的一条：预警条按 scope 扫当前链，持仓在别的链就看不见） */
   h += '<div class="fnote" style="border:1px solid var(--line); border-radius:8px; margin-top:10px;">' +
+    "· 上方「风险」卡按报价直接统计，<b>不受预警开关影响</b>；「今日触发」跟随预警规则（总开关/跌破止损开关关闭时为空，那不是漏算）。<br>" +
     "· 顶部 <b>🔔 预警</b>条按「扫描范围」评估（默认 <b>当前产业链自选</b>）—— <b>持仓不在当前链时，它的跌破止损不会出现在预警条上</b>；本页的持仓风险统计不受该范围限制。<br>" +
     "· 关掉页面也能收到：走「🔔 推送」（服务端每轮快照后评估，同一标的同一规则 30 分钟内只推一次）。<br>" +
     "· 本页不展示服务端历史告警——那是全局台账、没有账号字段，并入会扩大暴露面；请到「🔔 推送」里看。</div>";
@@ -605,15 +661,69 @@ function posMobileHtml(view) {
 function posRepaint() {
   if (typeof renderPosModal === "function") renderPosModal();
 }
-function posSetTab(t) { POS_UI.tab = (t === "stop" ? "stop" : "hold"); posRepaint(); }
-function posSetSort(s) { if (POS_SORTS[s]) POS_UI.sort = s; posRepaint(); }
-function posSetFilter(f) { if (POS_FILTERS[f]) POS_UI.filter = f; posRepaint(); }
+/* 值未变 ⇒ 不重绘：委托层对 click 也派发，排序下拉 mousedown 打开原生列表后，落下的 click
+ * 若触发重建会把 select 连壳换掉、下拉当场被关掉。toggle 只给风险卡用（再点回「全部」），芯片仍绝对赋值。 */
+function posSetTab(t) { var v = (t === "stop" ? "stop" : "hold"); if (POS_UI.tab === v) return; POS_UI.tab = v; posRepaint(); }
+function posSetSort(s) { if (!POS_SORTS[s] || POS_UI.sort === s) return; POS_UI.sort = s; posRepaint(); }
+function posSetFilter(f, toggle) {
+  if (!POS_FILTERS[f]) return;
+  var v = (toggle && POS_UI.filter === f) ? "all" : f;
+  if (POS_UI.filter === v) return;
+  POS_UI.filter = v; posRepaint();
+}
 function posToggleEdit() { POS_UI.edit = !POS_UI.edit; POS_UI.sel = -1; posRepaint(); }
 function posSelect(i) {
   var n = parseInt(i, 10);
   if (isNaN(n)) return;
   POS_UI.sel = (POS_UI.sel === n) ? -1 : n;
   posRepaint();
+}
+/* 字段提交后的原位刷新（修「每敲一键重建全弹窗」）：只换值片段，绝不替换带 data-act 的节点（会吞 blur 后的点击）。
+ * 不重排序/不重筛选：编辑期间行序与筛选成员冻结（避免输入框跳动），全量重建时再应用。无 DOM（Node）返回 false。 */
+function posRefreshDerived(view) {
+  if (typeof document === "undefined") return false;
+  var box = document.getElementById("posBody");
+  if (!box) return false;
+  view = view || {};
+  var list = view.positions || ((typeof positions !== "undefined" && Array.isArray(positions)) ? positions : []);
+  var qmap = view.qmap || ((typeof posQuotes === "function") ? posQuotes() : posQMapOf(null));
+  var model = posRowsOf(list, qmap), k = posKpis(model.rows), esc = posEscOf(view.deps);
+  var P = posKpiParts(k, model.sum), vc = { pnlV: posCls0(model.sum.pnl), dayV: posCls0(model.sum.dayPnl) };
+  box.querySelectorAll("[data-kpi]").forEach(function (n) {
+    var key = n.getAttribute("data-kpi");
+    if (P[key] == null) return;
+    n.innerHTML = P[key];
+    if (vc[key]) n.className = "v " + vc[key];
+  });
+  var rc = box.querySelector(".poskpiclick");
+  if (rc) rc.className = "poscard poskpiclick" + (k.broken ? " poskpi-bad" : (k.risk ? " poskpi-warn" : ""));
+  box.querySelectorAll("[data-tab]").forEach(function (b) { b.innerHTML = posTabInner(b.getAttribute("data-tab"), list.length, k.risk); });
+  var counts = posFilterCounts(model.rows, view.sigOf || ((typeof sigTypesOf === "function") ? sigTypesOf : null));
+  box.querySelectorAll("[data-filter]").forEach(function (b) {
+    var c = b.querySelector(".poscn");
+    if (c) c.textContent = String(counts[b.getAttribute("data-filter")] || 0);
+  });
+  model.rows.forEach(function (r) {
+    var tr = box.querySelector('tr[data-code="' + r.p.code + '"]');
+    if (!tr) return;
+    tr.className = posRowCls(r);
+    var cells = { id: posCellId(r, esc), mv: posCellMv(r), pnl: posCellPnl(r), gap: posCellGap(r), stop: posCellStop(r.p) };
+    var tcls = { pnl: posCls0(r.d.pnl), gap: (r.d.stopGap != null && r.d.stopGap < POS_NEAR_PCT ? "down" : "flat"), stop: (r.p.stop > 0 ? "" : "warnc") };
+    tr.querySelectorAll("[data-cell]").forEach(function (td) {
+      var key = td.getAttribute("data-cell");
+      if (cells[key] == null) return;
+      td.innerHTML = cells[key];
+      if (tcls[key] != null) td.className = tcls[key];
+    });
+  });
+  if (POS_UI.sel >= 0) {
+    var A = view.analyze || ((typeof posAnalyzeAll === "function") ? posAnalyzeAll(qmap).list : null);
+    var x = A && A[POS_UI.sel], top = box.querySelector("[data-pd='top']");
+    if (top && x) top.innerHTML = posDetailTop(x, esc);
+  }
+  var st = document.getElementById("posState");
+  if (st && view.save) st.innerHTML = posSaveText(view.save);
+  return true;
 }
 /* 手机入口：读一次持仓 + 全库报价，再画只读抽屉。
  * ⚠ 本文件**两页共用**，所以不直接摸手机页的 DOM id（`toolBody`/`posChipM` 只存在于 mobile.html）；
@@ -631,7 +741,7 @@ function posOpenMobile(deps) {
     try { if (S && S.mergedMap) qmap = S.mergedMap(qmap); } catch (e) { }
     var noQuote = 0;
     list.forEach(function (p) { if (posQuoteOf(qmap, p.code) == null) noQuote++; });
-    var cov = { live: Object.keys(deps.state && deps.state.map || {}).length, full: 0, noQuote: noQuote, err: "" };
+    var cov = { live: posLiveN(deps.state && deps.state.map), full: 0, noQuote: noQuote, err: "" };
     try {
       if (S && S.coverage) {
         var c = S.coverage();
@@ -661,24 +771,17 @@ var PosPanel = {
   NEAR_PCT: POS_NEAR_PCT,
   ui: function () { return POS_UI; },
   resetUi: function () { POS_UI = { tab: "hold", sort: "risk", filter: "all", edit: false, sel: -1 }; },
-  quoteOf: posQuoteOf,
-  pctOf: posPctOf,
-  detail: posDetail,
-  summary: posSummary,
-  bucket: posRiskBucket,
-  rows: posRowsOf,
-  sort: posSortRows,
-  filter: posFilterRows,
-  filterCounts: posFilterCounts,
-  kpis: posKpis,
-  html: posHtml,
-  mobileHtml: posMobileHtml,
-  detailBlock: posDetailBlock,
-  saveText: posSaveText,
-  metaText: posMetaText,
-  paintChip: posPaintChip,
-  openMobile: posOpenMobile,
-  act: { setTab: posSetTab, setSort: posSetSort, setFilter: posSetFilter, toggleEdit: posToggleEdit, sel: posSelect }
+  quoteOf: posQuoteOf, pctOf: posPctOf, liveN: posLiveN, cleanField: posCleanField,
+  captureFocus: posCaptureFocus, restoreFocus: posRestoreFocus,
+  detail: posDetail, summary: posSummary, bucket: posRiskBucket,
+  rows: posRowsOf, sort: posSortRows, filter: posFilterRows, filterCounts: posFilterCounts,
+  kpis: posKpis, kpiParts: posKpiParts, tabInner: posTabInner, rowCls: posRowCls,
+  cellId: posCellId, cellMv: posCellMv, cellPnl: posCellPnl, cellStop: posCellStop, cellGap: posCellGap,
+  html: posHtml, mobileHtml: posMobileHtml,
+  detailBlock: posDetailBlock, detailTop: posDetailTop, detailCand: posDetailCand,
+  refreshDerived: posRefreshDerived, saveText: posSaveText, metaText: posMetaText,
+  paintChip: posPaintChip, openMobile: posOpenMobile,
+  act: { setTab: posSetTab, setSort: posSetSort, setFilter: posSetFilter, toggleEdit: posToggleEdit, sel: posSelect, adjustSel: posAdjustSel }
 };
 if (typeof window !== "undefined") {
   window.PosPanel = PosPanel;

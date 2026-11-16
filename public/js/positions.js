@@ -71,12 +71,8 @@ async function persistPositions() {
   } catch (e) { posDirty = true; return false; }   // 仅本地保存
 }
 function posRowOf(code) { return positions.filter(p => p.code === code)[0] || null; }
-function posPrice(code) {
-  const d = state.map[code];
-  if (d && d.f2 != null) return d.f2;
-  const w = watchStocksAll().filter(s => s.code === code)[0];
-  return null;
-}
+function posPrice(code) { const d = state.map[code]; return d && d.f2 != null ? d.f2 : null; }
+/* 运行时已无消费方（posPrice 的死代码已清）；保留别名因 test_dashboard 的 grab 依赖列表与沙箱注入仍点名它 */
 function watchStocksAll() { return allStocks(); }
 function posPct(code) { const d = state.map[code]; return d && d.f3 != null ? d.f3 : null; }
 
@@ -94,8 +90,7 @@ function posQuotes() {
 function posCoverage(qmap) {
   const M = qmap || posQuotes();
   const base = (typeof state !== "undefined" && state && state.map) ? state.map : {};
-  let live = 0;
-  Object.keys(base).forEach(c => { if (posQuoteOf(base, c) != null) live++; });
+  const live = PosPanel.liveN(base);
   const cov = { live: live, full: 0, fullTs: null, err: "", noQuote: 0 };
   try {
     if (typeof SignalsData !== "undefined" && SignalsData && SignalsData.coverage) {
@@ -264,19 +259,17 @@ function posPersistWithState() {
   });
 }
 function posRetrySave() { posPersistWithState(); }
-function posSaveField(idx, field, val) {
+function posSaveField(idx, field, val, ev) {
+  /* 只认 change（blur 提交）与 Enter：委托层对 click/input 也派发，不守卫就会每敲一键重建全弹窗、抢走焦点（2026-11-17 实测）。 */
+  if (ev && ev.type !== "change" && !(ev.type === "keydown" && ev.key === "Enter")) return;
   const p = positions[idx];
   if (!p) return;
-  if (field === "name" || field === "note" || field === "buyDate") {
-    p[field] = field === "buyDate" ? normDate(val) : val;
-  } else {
-    const n = parseFloat(val);
-    const v = isNaN(n) ? null : n;
-    if (field === "cost" && !posCheckCost(p, v)) return renderPosModal();   // 用户取消 → 还原输入框
-    p[field] = v;
-  }
-  renderAAlerts();
-  renderPosModal();
+  const r = PosPanel.cleanField(field, val, p);
+  if (r.err) { alert(r.err); return renderPosModal(); }
+  if (field === "cost" && !posCheckCost(p, r.v)) return renderPosModal();   // 用户取消 → 还原输入框
+  p[field] = r.v;
+  renderAAlerts(); renderPosChip();
+  PosPanel.refreshDerived({ positions: positions, qmap: posQuotes(), save: posSaveState() });
   posPersistWithState();
 }
 /* 日期归一：20260915 / 2026.09.15 / 2026/9/15 / 2026-9-5 → 2026-09-15（服务端只按字符串截断，不补连字符） */
@@ -298,7 +291,9 @@ function posCheckCost(p, nextCost) {
   }
   return true;
 }
-function posAdd() {
+function posAdd(ev) {
+  /* 只认按钮点击或输入框 Enter：委托层对输入框自身的 click/input 也派发，不守卫第一个字符就弹 alert（实测）。 */
+  if (ev && ev.type !== "keydown" && !(ev.type === "click" && ev.target && ev.target.tagName === "BUTTON")) return;
   const ci = document.getElementById("posAddCode");
   const raw = (ci.value || "").trim();
   const code = (raw.match(/\d{6}/) || [])[0];
@@ -309,19 +304,21 @@ function posAdd() {
   const price = posPrice(code) || posQuoteOf(posQuotes(), code);
   positions.push({ code: code, name: st ? st.name : code, cost: price || null, shares: null, stop: null, target: null, buyDate: normDate(todayStr()), note: "" });
   ci.value = "";
+  const U = PosPanel.ui(); U.edit = true; U.filter = "all";   // 新行必须可见且可立即填（「只看风险」筛选下新行会看不见）
   renderPosModal(); renderAAlerts(); posPersistWithState();
+  const ni = document.getElementById("posf_" + (positions.length - 1) + "_cost"); if (ni) { ni.focus(); ni.select(); }
 }
 function posDel(idx) {
   const p = positions[idx];
   if (!p) return;
   if (!confirm("确认移除持仓 " + (p.name || p.code) + "？")) return;
-  positions.splice(idx, 1);
+  positions.splice(idx, 1); PosPanel.act.adjustSel(idx);
   renderPosModal(); renderAAlerts(); posPersistWithState();
 }
 function posClearAll() {
   if (!positions.length) return;
   if (!confirm("确认清空全部 " + positions.length + " 条持仓记录？（不可恢复）")) return;
-  positions = [];
+  positions = []; PosPanel.ui().sel = -1;
   renderPosModal(); renderAAlerts(); posPersistWithState();
 }
 function togglePosOnly(on) { state.posOnly = !!on; try { LS.setItem("dsh_posOnly", on ? "1" : "0"); } catch (e) { } render(); }
@@ -369,9 +366,9 @@ function renderPosModal() {
     triggers: posStopTriggers(qmap),
     sigOf: function (code) { return (typeof sigTypesOf === "function") ? sigTypesOf(code) : []; }
   };
-  const st = box.scrollTop;
+  const st = box.scrollTop, fc = PosPanel.captureFocus(box);
   box.innerHTML = PosPanel.html(view);
-  box.scrollTop = st;
+  box.scrollTop = st; PosPanel.restoreFocus(box, fc);
 }
 function renderPosChip() {
   const btn = document.getElementById("posBtn");

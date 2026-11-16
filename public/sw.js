@@ -1,7 +1,10 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v221";   /* ★ 2026-11-13（v221）：持仓管理与止损监控 IA/UI 重构 —— 新增 positions_panel.js
+const CACHE = "dsh-shell-v222";   /* ★ 2026-11-17（v222）：持仓管理与止损监控第二轮（操作 BUG 修复）—— positions.js / positions_panel.js
+                                     （change/Enter 提交守卫 + 原位刷新 + 焦点保护 + 字段清洗 + 删行选中修正 + 清空入编辑态）、
+                                     dashboard.css（台账表头 sticky）同步 ⇒ 升版本。
+                                     ★ 2026-11-13（v221）：持仓管理与止损监控 IA/UI 重构 —— 新增 positions_panel.js
                                      （模型/渲染/交互，桌面与手机共用），positions.js / dashboard.css / mobile.css /
                                      storage_dashboard.html / mobile.html 同步 ⇒ 升版本。
                                      ★ 2026-11-13（v220）：龙虎榜页 IA/UI + 多日痕迹 —— 新增 lhb_ops.js（多日面板/清空/导出/KPI 可点）
