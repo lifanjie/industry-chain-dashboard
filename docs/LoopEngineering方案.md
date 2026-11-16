@@ -452,13 +452,13 @@ node scripts/loop.js --once --agent-cmd="node tools/news_agent.js --brief"
 
 ## 九、测试与门禁（本方案自己不例外）
 
-- 守卫在**十六套**里（共用 `test/_loop_fixtures.js` 的夹具与脚手架，**不各抄一份**；
+- 守卫在**十七套**里（共用 `test/_loop_fixtures.js` 的夹具与脚手架，**不各抄一份**；
   ⚠ **这个数进 claim 了**（`loop-guards-plan` / `loop-guards-agents` ↔ `test/test_loop*.js` 的个数）——
   它此前**没人核**，实测已经漂过两次：本节写着"十套"而仓库里是 **12 套**（漏的正是 N103 的 `test_loop_round.js`
   与 N113 的 `test_loop_manual_cli.js`，两份文档的枚举都没跟上）；★ G5 加 `test_loop_agent_cmd.js` 后为 **13 套**；
   ★ 2026-10-04 加 `test_loop_ledger_daykey.js`（`staleTradingItem` 的日键必须按**本地日** —— 凌晨跑那次的 UTC 日
   少一天 ⇒ 当天 16:40 后查会把自己那天算成"漏跑"⇒ 假警报）后为 **14 套**；
-  ★ 2026-11-16 加 `test_loop_agent_run.js`（交接工具增强面：任务文本必读指针/记账/预注册 ＋ 每日次数上限护栏）后实测 **16 套**；
+  ★ 2026-11-16 加 `test_loop_agent_run.js`（交接工具增强面：任务文本必读指针/记账/预注册 ＋ 每日次数上限护栏）后实测 **16 套**；★ 2026-11-17 加 `test_loop_chainfill.js`（WS3：chainfill 盘后抑制，第 23 轮回滚循环的修法）后实测 **17 套**；
   ⚠ **项数不写死** —— 本仓纪律是"项数由套件自己打印"（它在这一节里漂过两次：103 → 111 → 128），
   离线注入、不跑真 git / 真 npm / 真网络、< 1s；**最后四套真 spawn CLI / 真 spawn 清理器 / 真读文档**）：
   `test/test_loop.js` 管四层单元，`test/test_loop_safety.js` 管跨层安全不变量，

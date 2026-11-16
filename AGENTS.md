@@ -206,7 +206,7 @@
     （页面标记 + 它加载的脚本 + 它 `<link>` 的样式表；**唯一实现** —— `test_dashboard` 以前自己又写了一份
     `srcPlus`，本轮就因为那份没同步而红了 7 条）；**纯标记**断言用 `htmlMarkup`/`mobMarkup`
     —— 混用会误判负向断言与"内联 `on*` 计数"。
-- **源码分层（P5+P7，已完成）**：**213** 个运行模块在 `src/`，按职责分四层 ——
+- **源码分层（P5+P7，已完成）**：**214** 个运行模块在 `src/`，按职责分四层 ——
   `src/core/`（各 `*_core` + `quality`/`snapshot_health`/`badge_clock`/`futures_core` + ★ `gate_candidates`（买法**预注册待裁决项**，无生产路径读它）·★ `exec_eval`（买法留出检验**唯一实现**）·
   报表三件（`text_width`/`backtest_report`/`backtest_stats`）·公式池三件（`formulas_ext`/`cost_formulas`/`combo_formulas`，都表驱动、各带 `selftest()`，判据见 `docs/选股公式借入可行性.md`）·**Loop Engineering 二十二件**（入口 `scripts/loop.js`）·`picks_core` 拆出的 25 个）·
   `src/fetch/`（各 `*_fetch` + 期货日线/character/news/cross/sentiment 存档 + ★ `news_feed` + 付费行情 `ashare_quote`/`ashare_pe`）·
@@ -251,7 +251,7 @@
 ## 0c. Loop Engineering（自主环路：自己观测 / 自愈 / 验证 / 记账）
 
 `node scripts/loop.js` 是**唯一的自主入口**，一轮 = 观测 → 诊断 → 行动 → 验证 → 记账。
-方案与"不建议做"清单在 `docs/LoopEngineering方案.md`；守卫在**十六套**（共用 `test/_loop_fixtures.js` 的夹具）：
+方案与"不建议做"清单在 `docs/LoopEngineering方案.md`；守卫在**十七套**（共用 `test/_loop_fixtures.js` 的夹具）：
 `test/test_loop.js`（§1–§8 观测/诊断/计划/白名单）+ `test/test_loop_safety.js`（§9–§12 git/验证/编排/CLI）
 + `test/test_loop_regressions.js`（实跑回归：数值参数必须 exit 2 / 数据根"被忽略"的判据是**写入物**）
 + `test/test_loop_calendar.js`（**交易日历与逐日存档口径**：缺口分级只留证 / 非交易日搬移正常 / 日历是唯一真相源 / 写存档的人也用它 / 盘中抓取与本地 K 线修复）

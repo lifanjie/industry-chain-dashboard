@@ -29,8 +29,8 @@ const DOC_PLAN = "docs/LoopEngineering方案.md";
  *   现在下面那条 `chk` 把"清单 = 全部 `test_loop*.js` 减去本文档"钉死。
  *   ★ G5：`test_loop_agent_cmd.js`（外部 agent 开关）是第 13 套 ⇒ 加进来后清单 12 个（它同样**不读**本文档，
  *   按上面那条闭合判据必须列）。
- *   ★ 2026-10-08：`test_loop_cal_fresh.js`（产物新鲜度的交易日历口径）是第 15 套 ⇒ 清单补成 14 个。★ 2026-11-16：`test_loop_agent_run.js`（交接工具增强面）是第 16 套 ⇒ 清单 15 个（N210 闭合判据）。 */
-const SUITES = ["test_loop.js", "test_loop_safety.js", "test_loop_round.js", "test_loop_regressions.js", "test_loop_calendar.js", "test_loop_cal_fresh.js", "test_loop_report.js", "test_loop_ledger_view.js", "test_loop_cli.js", "test_loop_ledger_facts.js", "test_loop_manual_cli.js", "test_loop_cleanup.js", "test_loop_agent_cmd.js", "test_loop_ledger_daykey.js", "test_loop_agent_run.js"];
+ *   ★ 2026-10-08：`test_loop_cal_fresh.js`（产物新鲜度的交易日历口径）是第 15 套 ⇒ 清单补成 14 个。★ 2026-11-16：`test_loop_agent_run.js`（交接工具增强面）是第 16 套 ⇒ 清单 15 个。★ 2026-11-17：`test_loop_chainfill.js`（WS3 盘后抑制）是第 17 套 ⇒ 清单 16 个（N210 闭合判据）。 */
+const SUITES = ["test_loop.js", "test_loop_safety.js", "test_loop_round.js", "test_loop_regressions.js", "test_loop_calendar.js", "test_loop_cal_fresh.js", "test_loop_report.js", "test_loop_ledger_view.js", "test_loop_cli.js", "test_loop_ledger_facts.js", "test_loop_manual_cli.js", "test_loop_cleanup.js", "test_loop_agent_cmd.js", "test_loop_ledger_daykey.js", "test_loop_agent_run.js", "test_loop_chainfill.js"];
 {
   const ALL_LOOP = fs.readdirSync(P("test")).filter(f => /^test_loop.*\.js$/.test(f));
   const missLoop = ALL_LOOP.filter(f => f !== "test_loop_docs.js" && SUITES.indexOf(f) < 0);
