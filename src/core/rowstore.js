@@ -23,16 +23,34 @@
  *   · schema 按面板重置：每个 `panelDays` 开头调 `reset()`；跨面板的旧 day 自带 fields/template，解码不受影响。
  * ==========================================================================*/
 "use strict";
+const fs = require("fs"), os = require("os"), path = require("path"), v8 = require("v8");
 
 const NUM = 0, STR = 1, BOOL = 2;
 const STR_KEYS = { code: 1, name: 1, seg: 1, grade: 1, xw: 1 };
 const BOOL_KEYS = { entryBlocked: 1 };
+const DISK = process.env.PICKS_ROWSTORE_DISK === "1";
 
 let SCHEMA = null;                 /* 当前面板的 { keys, fields, template, rowsig } */
-let lastDay = null, lastRows = null;
+let lastDay = null, lastRows = null, lastColDay = null, lastCols = null;
+let DIR = null, SEQ = 0;
+const FACTORY = new Map();
 
-function reset() { SCHEMA = null; lastDay = null; lastRows = null; }
-function clearCache() { lastDay = null; lastRows = null; }
+function ensureDir() {
+  if (!DIR) {
+    DIR = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-rowstore-"));
+    process.once("exit", cleanup);
+  }
+  return DIR;
+}
+/* 清掉本进程所有落盘列（buildPack 结束/进程退出）；release 只删自己那批。 */
+function cleanup() {
+  if (!DIR) return;
+  try { fs.rmSync(DIR, { recursive: true, force: true }); } catch (e) { /* 忽略退出清理失败 */ }
+  DIR = null;
+}
+
+function reset() { SCHEMA = null; lastDay = null; lastRows = null; lastColDay = null; lastCols = null; }
+function clearCache() { lastDay = null; lastRows = null; lastColDay = null; lastCols = null; }
 
 /** 消费方用完面板后**确定释放**列存（typed array 是 external，V8 的堆压力看不到它）。 */
 function release(days, ctx) {
@@ -45,10 +63,23 @@ function release(days, ctx) {
     ctx._panelCache.forEach(v => { if (v === days) cached = true; });
     if (cached) return;                         /* 缓存着的面板由缓存所有者释放 */
   }
-  for (let i = 0; i < days.length; i++) if (days[i]) { days[i]._cols = null; days[i]._rowBlob = null; }
+  for (let i = 0; i < days.length; i++) if (days[i]) {
+    const d = days[i];
+    if (d._storeFile) { try { fs.unlinkSync(d._storeFile); } catch (e) { /* 已删/清理失败不致命 */ } }
+    d._storeFile = null; d._cols = null; d._rowBlob = null;
+  }
   clearCache();
 }
 function sigOf(o) { return Object.keys(o).join("\u0001"); }
+function factoryOf(fields) {
+  const sig = fields.map(f => f.k + ":" + f.kind).join("|");
+  if (!FACTORY.has(sig)) FACTORY.set(sig, makeFactory(fields));
+  return FACTORY.get(sig);
+}
+function loadDisk(day) {
+  const o = v8.deserialize(fs.readFileSync(day._storeFile));
+  return { n: day._rowN, fields: o.fields, template: o.template, factory: factoryOf(o.fields), data: o.data };
+}
 
 function infer(rows) {
   if (!Array.isArray(rows) || !rows.length) throw new Error("rowstore: 首日行数组为空，无法推断 schema");
@@ -68,7 +99,7 @@ function infer(rows) {
   });
   const template = {};
   keys.forEach(k => { template[k] = null; });
-  return { keys: keys, fields: fields, template: template, rowsig: sigOf(rows[0]), factory: makeFactory(fields) };
+  return { keys: keys, fields: fields, template: template, rowsig: sigOf(rows[0]), factory: factoryOf(fields) };
 }
 
 /* 为 77 字段生成"一次对象字面量"的行工厂。
@@ -105,8 +136,7 @@ function attach(day, rows) {
     throw new Error("rowstore.attach: 行字段与首日 schema 不一致（新增/改名/缺字段都要显式迁移，不许静默）");
   }
   const n = rows.length;
-  const data = {};
-  SCHEMA.fields.forEach(f => {
+  const data = {};  SCHEMA.fields.forEach(f => {
     const k = f.k;
     if (f.kind === NUM) {
       const val = new Float64Array(n), st = new Uint8Array(n);
@@ -140,7 +170,14 @@ function attach(day, rows) {
       data[k] = { kind: BOOL, st: st };
     }
   });
-  day._cols = { n: n, fields: SCHEMA.fields, template: SCHEMA.template, factory: SCHEMA.factory, data: data };
+  if (DISK) {
+    /* 路线 B：列存按日落盘，V8 只留文件路径；行/列解码只保留最近一天。 */
+    const file = path.join(ensureDir(), "p" + (++SEQ) + ".bin");
+    fs.writeFileSync(file, v8.serialize({ fields: SCHEMA.fields, template: SCHEMA.template, data: data }));
+    day._storeFile = file;
+  } else {
+    day._cols = { n: n, fields: SCHEMA.fields, template: SCHEMA.template, factory: SCHEMA.factory, data: data };
+  }
   day._rowN = n;
   delete day.rows;
   rows.length = 0;              /* ★ 防御：若调用方/优化器还握着原数组，也立刻断开对全部行对象的引用 */
@@ -155,8 +192,12 @@ function attach(day, rows) {
 /** 取某天的行数组；只缓存最近一天。 */
 function rowsOf(day) {
   if (lastDay === day && lastRows) return lastRows;
-  const c = day && day._cols;
-  if (!c) throw new Error("rowstore.rowsOf: 该 day 没有 _cols（不是 panelDays 产出的行存储）");
+  let c = day && day._cols;
+  if (!c && day && day._storeFile) {
+    c = (lastColDay === day && lastCols) ? lastCols : loadDisk(day);
+    lastCols = c; lastColDay = day;
+  }
+  if (!c) throw new Error("rowstore.rowsOf: 该 day 没有 _cols/_storeFile（不是 panelDays 产出的行存储）");
   const out = new Array(c.n);
   if (c.factory) {
     for (let i = 0; i < c.n; i++) out[i] = c.factory(c.data, i);
@@ -183,4 +224,17 @@ function rowsOf(day) {
   return out;
 }
 
-module.exports = { reset, attach, rowsOf, clearCache, release };
+function colOf(day, key) {
+  if (day && day._storeFile) {
+    if (lastColDay !== day) { lastCols = loadDisk(day); lastColDay = day; }
+    return lastCols.data[key] || null;
+  }
+  const c = day && day._cols;
+  return c && c.data ? (c.data[key] || null) : null;
+}
+function numAt(col, i) {
+  if (!col) return null;
+  return col.st[i] === 0 ? col.val[i] : null;
+}
+
+module.exports = { reset, attach, rowsOf, colOf, numAt, clearCache, release, cleanup };

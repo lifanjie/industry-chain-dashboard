@@ -27,6 +27,9 @@ Environment=DSH_DATA_DIR=/opt/dashboard/data
 #   所以这里用最后一档，并且 `PICKS_PANEL_CACHE=0` 把"算新面板时同时驻留 3 份"压到 1 份。
 #   `PICKS_MEMPEAK=1` 只在结束时打印 maxRSS（几百微秒），用于每晚留证与将来重新定标。
 Environment=PICKS_PANEL_CACHE=0
+# 2026-11-16：L5-B2 路线 B —— 列存按日落盘（/tmp/dsh-rowstore-*，每 panel ~425MB，
+#   消费完即删；V8 只留文件路径 + 单日解码副本）。本地冻结副本实测 peak 4611MB / 29min / 字节一致。
+Environment=PICKS_ROWSTORE_DISK=1
 Environment=PICKS_MEMPEAK=1
 Environment=PICKS_GC_AT=0.45
 # 2026-11-14：dashboard 常驻会涨到 ~980MB（V8 晚回收）；跑批前重启一次把它压回 ~300MB，

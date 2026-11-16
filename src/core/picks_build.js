@@ -62,6 +62,7 @@ const Track = require("./picks_track.js");
 const streaks = Track.streaks, trackMetaOf = Track.trackMetaOf, trackPack = Track.trackPack;
 const Wf = require("./picks_wf.js");
 const walkforwardAll = Wf.walkforwardAll;
+const RowStore = require("./rowstore.js");   /* L5-B2：列存落盘/内存的清理入口 */
 
 /* 注入项（由宿主 picks_core.js 提供；名字与原地一致 ⇒ 搬过来的代码一行都不用改）。 */
 let CFG = null, panelReport = null, factorIC = null, screenPortfolio = null, shortPlan = null;
@@ -278,7 +279,7 @@ function buildPack(log, ctx, opts) {
   catch (e) { pack.split = { error: "面板计算失败：" + e.message }; }
   /* ★ 面板缓存必须在离开这段后立刻释放：400 根下一份面板约 80MB，
    *   留在 ctx 上会让每个 ctx 都拖着几百 MB（实测测试进程因此 OOM）。 */
-  finally { if (ctx) ctx._panelCache = null; }
+  finally { if (ctx) ctx._panelCache = null; RowStore.cleanup(); }
   /* 面板缓存刚被丢掉 —— 这是本函数里最大的一块垃圾，正好卡在安全点上收一次 */
   gcPoint("panelCache:released");
   _mt("面板缓存已释放", ctx);
