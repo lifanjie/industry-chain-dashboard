@@ -16,7 +16,7 @@
 >   **前端 → `public/`（脚本在 `public/js/`、图标在 `public/icons/`）**、数据 → `data/`、源码 → `src/{core,fetch,server,shared}`。
 >   **根目录 297 → 12 个文件**（只剩入口 `server.js`、两个根常量、`.env` 凭据与工程配置）。
 >   P1 优化（评估方案第一批）已完成：**反向依赖 6 → 0、循环依赖 2 → 0、根目录 14 → 11、
->   `tools/dev` 79 → 25**（判据 = **有没有活的下游**：逐文件清单与依据见 `archive/dev-scripts/INDEX.md`；`scripts/acceptance.js` 按**实测**钉在 ≤25，不再用 P1 当天的 15），并补 `.editorconfig` / `.nvmrc` / `deploy/ci.sh` 与 `npm run audit|check`。
+>   `tools/dev` 79 → 26**（判据 = **有没有活的下游**：逐文件清单与依据见 `archive/dev-scripts/INDEX.md`；`scripts/acceptance.js` 按**实测**钉在 ≤25，不再用 P1 当天的 15），并补 `.editorconfig` / `.nvmrc` / `deploy/ci.sh` 与 `npm run audit|check`。
 >   P2 进行中：**内联 `on*` 207 → 0**（页面标记与合并源口径都是 0）、内联 `<script>` 0（3568 行外链化）、
 >   **页面 `<style>` 0（656 行外链成 `public/css/*.css`，URL 仍扁平）**、
 >   **CSP 已从 Report-Only 收紧为强制**（`script-src` 去掉 `unsafe-inline`/`unsafe-eval`）；
@@ -367,7 +367,7 @@
 - 找代码：**永远**带上 `include`（如 `include: "*.js"`）或收窄 `path`（如 `path: "picks_core.js"`）。
 - 找定义/调用：优先 `path` 指向具体文件；需要跨文件再放宽。
 - `archive/dev-scripts/*.js`（P1#6 归档的 64 个一次性脚本，**旧路径 `tools/dev/<名>` 见其 `INDEX.md` 对照表**）、
-  `tools/dev/*.js`（现只剩 **25** 个，判据 = **有没有活的下游**：打包器 `--with-test`／本文件命令表／`docs/deploy.md` 命令／
+  `tools/dev/*.js`（现只剩 **26** 个，判据 = **有没有活的下游**：打包器 `--with-test`／本文件命令表／`docs/deploy.md` 命令／
   `src/core/gate_*` 里逐条写着的 `verify:` 复核入口；逐文件依据见 `archive/dev-scripts/INDEX.md`）、
   `archive/dev-out/_*.txt`（历史输出）都是**开发期一次性产物**（不进部署包），阅读价值低。
   找代码先看这三处：`test/`（套件）、`tools/`（研发工具）、`scripts/`（CLI）—— 根目录只剩运行链本身（server/核心/抓取/前端/数据）。

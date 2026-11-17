@@ -60,7 +60,7 @@ const audit = run(["scripts/structure_audit.js", "--write"]);
    *   `node archive/dev-scripts/_scan_archived_refs.js --keep=<保留清单>`，实测这三个 HARD 0 / soft 0）；
    *   ② 剩下的按**实测**重钉（25 个 —— 每一个都至少有代码/命令表引用，判据写在 `archive/dev-scripts/INDEX.md`）。
    *   ⚠ 这是"记录既成事实"，不是放宽：数字仍是**紧的**（≤ 实测值），新增一个没活下游的脚本照样红。 */
-  add("P1", "tools/dev 79 → ≤25（P1 目标 ≤15；2026-10-12 按实测重钉）", toolsDev <= 25, toolsDev + " 个（判据见 archive/dev-scripts/INDEX.md）");
+  add("P1", "tools/dev 79 → ≤26（P1 目标 ≤15；2026-10-12 按实测重钉 25；2026-11-17 H1 检验脚本 +1）", toolsDev <= 26, toolsDev + " 个（判据见 archive/dev-scripts/INDEX.md）");
   add("P1", ".editorconfig / .nvmrc / CI", exists(".editorconfig") && exists(".nvmrc") && exists("deploy/ci.sh"),
     [".editorconfig", ".nvmrc", "deploy/ci.sh"].map(f => f + "=" + exists(f)).join(" "));
   const pkg = JSON.parse(read("package.json")).scripts;
