@@ -106,9 +106,12 @@ function scan(opts) {
   try { market = require(path.join(DATA, "market_latest.json")).stocks; } catch (e) { log("[h1h2] market_latest.json 不可读：" + e.message); return { ok: false, error: e.message }; }
   try { charData = require(path.join(DATA, "character_data.js")); } catch (e) { /* 可选 */ }
   try { dailyBars = require(path.join(DATA, "daily_bars.js")).DAILY_BARS; } catch (e) { log("[h1h2] daily_bars.js 不可读：" + e.message); return { ok: false, error: e.message }; }
+  // ★ H2 需要 OHLC：从 daily_bars_long.js 读取（640根含 o/h/l）
+  let dailyBarsLong = null;
+  try { dailyBarsLong = require(path.join(DATA, "daily_bars_long.js")).DAILY_BARS_LONG; } catch (e) { log("[h1h2] daily_bars_long.js 不可读（H2 将跳过）：" + e.message); }
 
   const results = [];
-  let scanned = 0;
+  let scanned = 0, h2Skipped = 0;
   for (const r of pool) {
     if (r.stale || /ST|退/.test(r.name)) continue;
     scanned++;
@@ -121,10 +124,23 @@ function scan(opts) {
     // H1
     const h1 = h1Check(r, m, bars, ma60);
     if (h1) results.push(h1);
-    // H2 需要多日OHLC（daily_bars只有c/v，用market_latest的单日OHLC不够）
-    // H2 暂跳过——需要 ashare_kline 或 cyq_bars_long 提供OHLC序列
-    // TODO: 接入 cyq_bars_long.js 的 OHLC 数据后启用 H2
+    // H2：需要 OHLC 序列
+    if (dailyBarsLong) {
+      const lb = dailyBarsLong[r.code];
+      if (lb && lb.o && lb.h && lb.l && lb.c && lb.v && lb.c.length >= H2.accumN + 2) {
+        const n = lb.c.length;
+        // 构造 klines 数组供 h2Check 使用
+        const klines = [];
+        for (let i = Math.max(0, n - 30); i < n; i++) {
+          klines.push({ open: lb.o[i], high: lb.h[i], low: lb.l[i], close: lb.c[i], volume: lb.v[i] });
+        }
+        const h2 = h2Check(r, m, klines, m.mainFlow);
+        if (h2) results.push(h2);
+      } else { h2Skipped++; }
+    }
   }
+  if (dailyBarsLong) log("[h1h2] H2 扫描完成（" + h2Skipped + " 只缺OHLC跳过）");
+  else log("[h1h2] H2 跳过（daily_bars_long.js 不可用）");
 
   // 按 model + s30 降序
   results.sort((a, b) => {
