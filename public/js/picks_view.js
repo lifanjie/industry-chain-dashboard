@@ -2172,9 +2172,67 @@ if (typeof window !== "undefined") {
   window.MC_LEVELS = MC_LEVELS; window.MC_BANNED = MC_BANNED;
 }
 
-/* ========== 🔍 H1/H2 购买提示（★ 2026-11-18）========== */
+/* ========== 🔍 H1/H2 购买提示（★ 2026-11-18 · UI v2 卡片式）========== */
 (function () {
+  /* ── 内联样式（与 dashboard.css 变量体系一致）── */
+  var STYLE_ID = "h1h2-style";
+  function ensureStyle() {
+    if (document.getElementById(STYLE_ID)) return;
+    var s = document.createElement("style"); s.id = STYLE_ID;
+    s.textContent = [
+      ".h1h2-wrap{display:grid;grid-template-columns:repeat(auto-fill,minmax(calc(320px * var(--fs)),1fr));gap:calc(10px * var(--fs));margin:calc(8px * var(--fs)) 0;}",
+      ".h1h2-card{border:1px solid var(--line);border-radius:calc(6px * var(--fs));padding:calc(10px * var(--fs)) calc(12px * var(--fs));background:var(--panel);position:relative;overflow:hidden;transition:border-color .15s;}",
+      ".h1h2-card:hover{border-color:var(--accent);}",
+      ".h1h2-card.h2{border-left:3px solid #10b981;}",
+      ".h1h2-card.h1{border-left:3px solid #3b82f6;}",
+      ".h1h2-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:calc(6px * var(--fs));}",
+      ".h1h2-name{font-weight:700;font-size:calc(14px * var(--fs));}",
+      ".h1h2-code{color:var(--sub);font-size:calc(11px * var(--fs));margin-left:calc(4px * var(--fs));}",
+      ".h1h2-badge{display:inline-block;padding:calc(1px * var(--fs)) calc(6px * var(--fs));border-radius:calc(3px * var(--fs));font-size:calc(11px * var(--fs));font-weight:700;color:#fff;}",
+      ".h1h2-badge.h1{background:#3b82f6;} .h1h2-badge.h2{background:#10b981;}",
+      ".h1h2-chg{font-size:calc(13px * var(--fs));font-weight:700;}",
+      ".h1h2-grid{display:grid;grid-template-columns:1fr 1fr;gap:calc(3px * var(--fs)) calc(8px * var(--fs));font-size:calc(12px * var(--fs));}",
+      ".h1h2-grid dt{color:var(--sub);margin:0;} .h1h2-grid dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;}",
+      ".h1h2-plan{margin-top:calc(6px * var(--fs));padding-top:calc(6px * var(--fs));border-top:1px dashed var(--line);display:flex;justify-content:space-between;font-size:calc(12px * var(--fs));}",
+      ".h1h2-plan span{font-variant-numeric:tabular-nums;}",
+      ".h1h2-warn{margin-top:calc(4px * var(--fs));font-size:calc(11px * var(--fs));color:var(--warn);}",
+      ".h1h2-meta{color:var(--sub);font-size:calc(11px * var(--fs));margin-bottom:calc(6px * var(--fs));line-height:1.6;}",
+      ".h1h2-limitup{position:absolute;top:0;right:0;background:#ef4444;color:#fff;font-size:calc(10px * var(--fs));padding:calc(1px * var(--fs)) calc(6px * var(--fs));border-radius:0 0 0 calc(4px * var(--fs));font-weight:700;}"
+    ].join("\n");
+    document.head.appendChild(s);
+  }
+
+  function cardHtml(r) {
+    var isH2 = r.model === "H2";
+    var limitUp = r.chg >= 9.8;
+    var chgCls = r.chg >= 0 ? "up" : "dn";
+    var flowCls = r.flow > 0 ? "up" : r.flow < 0 ? "dn" : "";
+    var h = '<div class="h1h2-card ' + (isH2 ? "h2" : "h1") + '">';
+    if (limitUp) h += '<div class="h1h2-limitup">涨停</div>';
+    h += '<div class="h1h2-head">';
+    h += '<div><span class="h1h2-name">' + esc(r.name) + '</span><span class="h1h2-code">' + esc(r.code) + '</span></div>';
+    h += '<span class="h1h2-badge ' + (isH2 ? "h2" : "h1") + '">' + esc(r.model) + '</span>';
+    h += '</div>';
+    h += '<div class="h1h2-head" style="margin-bottom:calc(4px * var(--fs))"><span class="h1h2-chg ' + chgCls + '">' + (r.chg >= 0 ? "+" : "") + r.chg + '%</span></div>';
+    h += '<dl class="h1h2-grid">';
+    h += '<dt>量比</dt><dd>' + r.vr + '</dd>';
+    h += '<dt>上影</dt><dd>' + r.sh + '%</dd>';
+    h += '<dt>大单</dt><dd class="' + flowCls + '">' + (r.flow > 0 ? "+" : "") + r.flow + '亿</dd>';
+    h += '<dt>成交额</dt><dd>' + r.amt + '亿</dd>';
+    h += '<dt>质量</dt><dd>' + esc(r.grade) + '</dd>';
+    if (r.pos != null) { h += '<dt>区间位</dt><dd>' + r.pos + '%</dd>'; }
+    if (r.r20 != null) { h += '<dt>20日</dt><dd class="' + (r.r20 >= 0 ? "up" : "dn") + '">' + (r.r20 >= 0 ? "+" : "") + r.r20 + '%</dd>'; }
+    if (r.accLowVr != null) { h += '<dt>蓄势缩量</dt><dd>' + r.accLowVr + '天</dd>'; }
+    if (r.accAmp != null) { h += '<dt>蓄势振幅</dt><dd>' + r.accAmp + '%</dd>'; }
+    h += '</dl>';
+    h += '<div class="h1h2-plan"><span>预挂 <b>' + (r.limit || "—") + '</b></span><span>止损 <b>' + (r.stop || "—") + '</b></span></div>';
+    if (limitUp) h += '<div class="h1h2-warn">⚠ 涨停次日缺口风险（L36：隔夜均值−0.30%，60%低开）</div>';
+    h += '</div>';
+    return h;
+  }
+
   function renderH1H2(data) {
+    ensureStyle();
     var box = document.getElementById("pkH1H2Box");
     if (!box) return;
     if (!data || !data.ok || !data.results || !data.results.length) {
@@ -2183,27 +2241,18 @@ if (typeof window !== "undefined") {
         '<div class="pkhd">⚠ 纯观察提示，非买入信号；H1/H2 均无已验证超额。</div>';
       return;
     }
+    var h1 = data.results.filter(function (r) { return r.model === "H1"; });
+    var h2 = data.results.filter(function (r) { return r.model === "H2"; });
+    var genStr = esc(data.gen || "").replace("T", " ").slice(0, 19);
     var h = '<div class="sec pkBig">🔍 H1/H2 购买提示</div>';
-    h += '<div class="pkhd">生成时间 ' + esc(data.gen || "").replace("T", " ").slice(0, 19) +
-      ' · 扫描 ' + data.scanned + ' 只 · 命中 ' + data.count + ' 只 · tag=' + esc(data.tag || "") +
-      '<br>⚠ <b>纯观察提示，非买入信号</b>；H1/H2 均为预注册草案，无已验证超额。</div>';
-    h += '<table><tr><th>模型</th><th>名称</th><th>涨跌</th><th>量比</th><th>上影</th><th>大单(亿)</th><th>质量</th><th>成交额(亿)</th><th>预挂/止损</th></tr>';
-    data.results.forEach(function (r) {
-      var cls = r.model === "H2" ? ' style="background:rgba(0,180,120,0.08)"' : "";
-      h += '<tr' + cls + '><td><b>' + esc(r.model) + '</b></td>' +
-        '<td>' + esc(r.name) + '<span class="code">' + esc(r.code) + '</span></td>' +
-        '<td class="num ' + (r.chg >= 0 ? "up" : "dn") + '">' + (r.chg >= 0 ? "+" : "") + r.chg + '%</td>' +
-        '<td class="num">' + r.vr + '</td>' +
-        '<td class="num">' + r.sh + '%</td>' +
-        '<td class="num ' + (r.flow > 0 ? "up" : "dn") + '">' + r.flow + '</td>' +
-        '<td>' + esc(r.grade) + '</td>' +
-        '<td class="num">' + r.amt + '</td>' +
-        '<td class="num">' + (r.limit || "—") + ' / ' + (r.stop || "—") + '</td></tr>';
-    });
-    h += '</table>';
+    h += '<div class="h1h2-meta">生成 ' + genStr + ' · 扫描 ' + data.scanned + ' 只 · 命中 <b>' + data.count + '</b> 只（H1×' + h1.length + ' H2×' + h2.length + '）' +
+      ' · ⚠ <b>纯观察提示，非买入信号</b>；H1/H2 均为预注册草案，无已验证超额。</div>';
+    h += '<div class="h1h2-wrap">';
+    data.results.forEach(function (r) { h += cardHtml(r); });
+    h += '</div>';
     box.innerHTML = h;
   }
-  // 异步加载
+
   fetch("/api/h1h2-alerts").then(function (r) { return r.json(); }).then(renderH1H2).catch(function (e) {
     var box = document.getElementById("pkH1H2Box");
     if (box) box.innerHTML = '<div class="sec pkBig">🔍 H1/H2 购买提示</div><div class="fempty">加载失败：' + esc(e.message) + '</div>';
