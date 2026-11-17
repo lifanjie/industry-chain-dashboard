@@ -25,6 +25,7 @@ const freshRequire = require("../shared/fresh_require.js").freshRequire;   /* �
  *   `backtest_core --long`（它注入 picks_core）形成加载期环，Node 打出十几条 circular dependency 警告。 */
 let _BT = null;
 const backtestCore = () => (_BT || (_BT = require("./backtest_core.js")));
+const DK = require("../shared/day_key.js");   /* ★ C5：日历平移唯一实现 */
 const Stats = require("./picks_stats.js");                                 /* buildCtx 的 volumeStates */
 const Gates = require("./picks_gates.js");                                 /* buildCtx 的 hasOHLC */
 const volumeStates = Stats.volumeStates, hasOHLC = Gates.hasOHLC;
@@ -197,6 +198,10 @@ function buildCtx(dir, opts) {
   ctx.ymdOf = function (dayIdx) {
     if (cal && dayIdx >= 0 && dayIdx < cal.length) return cal[dayIdx];
     if (isNaN(t0)) return lastYmd || null;
+    /* ★ C5：自然日回推走 day_key.addDays（UTC 锚，与旧写法同语义）；真实日历分支不动 */
+    const c = DK.compactOf(lastYmd);
+    const s = c ? DK.addDays(c, -((ctx.n - 1) - dayIdx)) : "";
+    if (s) return s.slice(0, 4) + "-" + s.slice(4, 6) + "-" + s.slice(6, 8);
     return new Date(t0 - ((ctx.n - 1) - dayIdx) * 86400000).toISOString().slice(0, 10);
   };
   /* ★ 逐股日期：日线数组是**前向补齐**的（新股补 null），且个别股票末根日期与全池不同

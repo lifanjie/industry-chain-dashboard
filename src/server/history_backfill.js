@@ -28,6 +28,8 @@ const vm = require("vm"); const path = require("path");
 
 const DIR = DATA;   /* 工程化 P4：DIR 的语义是「数据/台账目录」；代码一律走 require 相对路径 */
 const sinaFlow = require("../shared/sina_flow.js");   /* 新浪资金流 URL 的唯一实现（参数组合见该模块） */
+const ROW = require("../shared/ulist_row.js");   /* ★ C1：新浪三字段解析的唯一实现（parseSinaFlow） */
+const EM = require("../shared/em_urls.js");   /* ★ C3：东财 URL/参数唯一实现 */
 const FTFlow = require("../fetch/ftshare_flow.js");   /* ★ FTShare 东财同口径全市场资金流（整市场一次补齐空行） */
 const HIST = path.join(DATA, "history");
 const args = process.argv.slice(2);
@@ -121,7 +123,7 @@ async function waitThrottle() {
 /* 市场前缀（含北证）的唯一实现：`src/shared/market_of.js`。⚠ 2026-10-08 修：这里原先两处都只按
  *   「首位是不是 6」判沪深、**漏了北交所**（`4/8` 开头与 `920`）⇒ 北交所被当深市取数（腾讯日K 与
  *   新浪资金流都支持 `bj`，实测 `bj920961` 正常）⇒ 这两条回填路径对北交所**静默取空**。 */
-const mktOf = require("../shared/market_of.js").prefixOf;
+const MO = require("../shared/market_of.js"); const mktOf = MO.prefixOf;   /* ★ C2：secid 也走唯一实现 */
 
 /* 腾讯不复权日K：返回 [{d,o,c,h,l,v,amt}]（v=手, amt=元） */
 async function fetchTencentRows(code) {
@@ -166,20 +168,19 @@ async function fetchFlowRowsSina(code) {
   const out = {};
   j.forEach(x => {
     if (!x || !x.opendate) return;
-    const main = parseFloat(x.netamount);
-    if (isNaN(main)) return;
-    /* 与 snapshot_core.fillFlowFromSina 完全同口径：
-     *   mainFlow = netamount、mainPct = ratioamount*100、xlFlow = r0_net
-     * 早先把 xl/mainPct 写成 null 属于过度保守：当时是误用 turnover（那是成交量、
-     * 不是成交额）去算占比，才得到 4117236% 这种荒谬值。接口直接给了 ratioamount，
-     * 不存在这个问题。保持与实时管线同口径很重要——否则同一天里
-     * 存档的 mainFlow 与 market_latest 的 f62 会对不上（实测 6.06亿 vs 16.50亿）。 */
-    const xl = parseFloat(x.r0_net);
-    const ra = parseFloat(x.ratioamount);
+    /* ★ C1（2026-11-17）：解析走唯一实现 ulist_row.parseSinaFlow（保 0 / NaN→null / ratio×100），
+     *   与 snapshot_core.fillFlowFromSina / ulist_fallback / ulist_paid 同一条解析路。
+     *   **舍入留在调用层**：存档 mainPct 保留 r2（两位小数）的历史口径，解析器不做舍入。
+     * 与实时管线同口径很重要——否则同一天里存档的 mainFlow 与 market_latest 的 f62 会对不上
+     * （实测 6.06亿 vs 16.50亿）。早先把 xl/mainPct 写成 null 属于过度保守：当时是误用
+     * turnover（那是成交量、不是成交额）去算占比，才得到 4117236% 这种荒谬值；接口直接给了
+     * ratioamount，不存在这个问题。 */
+    const f = ROW.parseSinaFlow(x);
+    if (f.f62 == null) return;
     out[x.opendate] = {
-      main: main,
-      xl: isNaN(xl) ? null : xl,
-      mainPct: isNaN(ra) ? null : r2(ra * 100)
+      main: f.f62,
+      xl: f.f66,
+      mainPct: f.f184 == null ? null : r2(f.f184)
     };
   });
   if (!Object.keys(out).length) throw new Error("新浪资金流字段不可用");
@@ -192,14 +193,13 @@ async function fetchFlowRowsSina(code) {
 let emDownStreak = 0;
 const EM_SKIP_AFTER = 6;
 async function fetchFlowRows(code) {
-  const secid = (code.startsWith("6") ? "1." : "0.") + code;
-  const qs = "lmt=110&klt=101&secid=" + secid +
-    "&fields1=f1,f2,f3,f7&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61,f62,f63,f64,f65";
-  const hosts = ["push2his.eastmoney.com", "push2.eastmoney.com"];
+  const secid = MO.secidOf(code);
+  const qs = EM.fflowKlineQs(secid, { lmt: 110 });   /* ★ C3：URL/参数唯一实现 */
+  const hosts = EM.EM_FFLOW_HOSTS;
   if (emDownStreak < EM_SKIP_AFTER) {
     for (const h of hosts) {
       try {
-        const j = await fetchJson("https://" + h + "/api/qt/stock/fflow/kline/get?" + qs, EM_H);
+        const j = await fetchJson("https://" + h + EM.FFLOW_KLINE_PATH + "?" + qs, EM_H);
         const kl = j && j.data && j.data.klines;
         if (!Array.isArray(kl) || !kl.length) throw new Error("无资金流");
         const out = {};

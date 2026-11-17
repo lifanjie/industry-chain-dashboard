@@ -19,6 +19,8 @@ const path = require("path");
 
 const DIR = DATA;   /* 工程化 P4：DIR 的语义是「数据/台账目录」；代码一律走 require 相对路径 */
 const sinaFlow = require("../shared/sina_flow.js");   /* 新浪日级资金流的唯一实现（URL 参数/取数/缓存） */
+const ROW = require("../shared/ulist_row.js");   /* ★ C1：新浪三字段解析的唯一实现（parseSinaFlow） */
+const MO = require("../shared/market_of.js");   /* ★ C2：secid/前缀唯一实现 */
 const PrevRead = require("./snapshot_prev_read.js");   /* ★ 读「上一份快照」的唯一实现（三态 + 损坏时存证） */
 const backoff = require("../shared/upstream_backoff.js");   /* 上游限流「止损 + 指数退避」的唯一实现 */
 const sched = require("./snapshot_schedule.js");   /* ★ N287：「该不该自动快照一次」的唯一实现（含**收盘后补一次**） */
@@ -53,7 +55,7 @@ function loadCodes() {
   return Object.values(codeMap);
 }
 
-const market = code => (code.startsWith("6") ? "1" : "0") + "." + code; // 沪1/深0
+const market = code => MO.secidOf(code); // 沪1/深0（★ C2：唯一实现 market_of.secidOf）
 
 /* ---------- 2. 东财批量抓取（增强健壮性：多域名轮询 + 自适应批量 + 二次重试） ---------- */
 /* 东财 push2 有多个等价节点，单节点限流时轮换可显著降低整库失败率 */
@@ -301,9 +303,8 @@ async function fillFlowFromSina(code, row) {
      *   这里最多逐只补 FLOW_MAX=150 只 ⇒ 漏参数就是 160MB / 轮）。 */
     const a = await sinaFlow.rows(mktOf(code) + code, 1);
     if (a[0]) {
-      row.mainFlow = num(a[0].netamount);
-      row.mainPct = a[0].ratioamount != null ? num(a[0].ratioamount) * 100 : null;
-      row.xlFlow = num(a[0].r0_net);
+      const f = ROW.parseSinaFlow(a[0]);   /* ★ C1：解析唯一实现（保 0 / NaN→null / ratio×100），不内联抄 */
+      row.mainFlow = f.f62; row.mainPct = f.f184; row.xlFlow = f.f66;
       /* 只有真的拿到 mainFlow 才算"新浪口径"；拿不到就保持 null（= 无资金流，不是"东财"） */
       if (row.mainFlow != null) row.mainFlowSrc = "sina";
     }

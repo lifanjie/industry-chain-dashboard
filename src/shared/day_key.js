@@ -41,4 +41,14 @@ function compactOf(s) {
   return /^\d{8}$/.test(t) ? t : null;
 }
 
-module.exports = { ymdLocal, ymdCompact, compactOf };
+/* ★ C5（2026-11-17）：紧凑日的**日历平移**唯一实现（UTC 锚：纯日历算术，不受本地时区影响）。
+ *   收敛前 news_scan / backtest_core / picks_load 各抄一份同语义算术。入参坏 → ""（不抛）。 */
+function addDays(ymd, n) {
+  const c = compactOf(ymd);
+  if (!c || !isFinite(Number(n))) return "";
+  const t = new Date(Date.UTC(+c.slice(0, 4), +c.slice(4, 6) - 1, +c.slice(6, 8)) + Number(n) * 86400000);
+  if (isNaN(t.getTime())) return "";
+  return t.toISOString().slice(0, 10).replace(/-/g, "");
+}
+
+module.exports = { ymdLocal, ymdCompact, compactOf, addDays };

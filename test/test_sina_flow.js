@@ -23,6 +23,8 @@
 const path = require("path"), fs = require("fs");
 const DIR = path.resolve(__dirname, "..");
 const SF = require(path.join(DIR, "src", "shared", "sina_flow.js"));
+const ROW = require(path.join(DIR, "src", "shared", "ulist_row.js"));   /* ★ C1：解析唯一实现 */
+const STRIP = require(path.join(DIR, "test", "_frontend_source.js")).stripComments;   /* 剥注释唯一实现 */
 
 let pass = 0, fail = 0;
 const chk = (l, c, x) => { if (c) pass++; else fail++; console.log((c ? "  ✓ " : "  ✗ ") + l + (x ? " ｜ " + x : "")); };
@@ -155,6 +157,35 @@ function injector(plan) {
   chk("消费方合计 ≥ 3（靶子数守卫：守卫不许空转）", serverRows + snapRows + histUrl >= 3,
     "合计 " + (serverRows + snapRows + histUrl) + " 处");
 
-  console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项：URL 8 / 缓存 8 / 回退 4 / 边界 2 / 静态守卫 6）"));
+  /* ---------------- 6. ★ C1（2026-11-17）：解析垄断 + 保 0 语义 ----------------
+   * 来历：parseSinaFlow 自称唯一实现，但 snapshot_core / ulist_fallback / history_backfill
+   *   三处仍内联抄解析（且旧 `||null` 把 0 折叠成 null，与保 0 的两处不一致）。收口后守卫钉两件事：
+   *   ① 剥注释后 `.netamount/.ratioamount/.r0_net` 的**属性访问**只许住在 ulist_row.js
+   *     （用"点访问"做 needle：字典/核查工具里的字段名清单是文档字符串，不带点，不该命中）；
+   *   ② 四个消费方都必须真的调 parseSinaFlow（靶子数 < 4 判失败，防空转）。 */
+  sec("6. ★ C1：新浪三字段解析垄断 + 保 0 / NaN→null 语义");
+  const z = ROW.parseSinaFlow({ netamount: "0", ratioamount: "0", r0_net: "0" });
+  chk("0 保留（0 是真的是 0，不折叠成 null）", z.f62 === 0 && z.f184 === 0 && z.f66 === 0, JSON.stringify(z));
+  const nn = ROW.parseSinaFlow({ netamount: "abc", r0_net: "" });
+  chk("解析不出/缺字段 → null（不写 0、不漏 NaN）", nn.f62 === null && nn.f66 === null && nn.f184 === null, JSON.stringify(nn));
+  chk("空行 → 三 null", JSON.stringify(ROW.parseSinaFlow(null)) === JSON.stringify({ f62: null, f184: null, f66: null }));
+  const rr = ROW.parseSinaFlow({ ratioamount: "0.051" });
+  chk("ratioamount 比率×100 → 百分数", rr.f184 != null && Math.abs(rr.f184 - 5.1) < 1e-9, String(rr.f184));
+  const fr = ROW.parseSinaFlow(SAMPLE[1]);
+  chk("冻结样本对拍（负值/超大单逐字段）", fr.f62 === -8456332.19 && fr.f66 === -12345678.9 && Math.abs(fr.f184 - -1.9) < 1e-9, JSON.stringify(fr));
+  const scan6 = [];
+  const walk6 = d => { for (const n of fs.readdirSync(d)) { const p = path.join(d, n), st = fs.statSync(p); if (st.isDirectory()) walk6(p); else if (n.endsWith(".js")) scan6.push(p); } };
+  ["src", "tools", "scripts"].forEach(d => { const p = path.join(DIR, d); if (fs.existsSync(p)) walk6(p); });
+  ["server.js", "data_root.js", "static_paths.js"].forEach(f => scan6.push(path.join(DIR, f)));
+  const NEED6 = /\.\s*(netamount|ratioamount|r0_net)\b/;
+  const holders6 = scan6.filter(f => NEED6.test(STRIP(fs.readFileSync(f, "utf8"))))
+    .map(f => path.relative(DIR, f).split(path.sep).join("/"));
+  chk("扫描面够大（防空转：≥ 100 个文件）", scan6.length >= 100, scan6.length + " 个文件");
+  chk("★ 解析字面量只出现在 src/shared/ulist_row.js", holders6.length === 1 && holders6[0] === "src/shared/ulist_row.js", holders6.join(", ") || "（一处都没有？）");
+  const consumers6 = ["src/server/snapshot_core.js", "src/server/ulist_fallback.js", "src/server/history_backfill.js", "src/server/ulist_paid.js", "server.js"];
+  const hits6 = consumers6.map(f => (STRIP(fs.readFileSync(path.join(DIR, f), "utf8")).match(/parseSinaFlow\(/g) || []).length);
+  chk("★ 五个消费方都走 parseSinaFlow（靶子数守卫；server.js /api/sflow 是守卫当天抓出的第 4 处内联）", hits6.every(n => n >= 1), consumers6.map((f, i) => f.split("/").pop() + "×" + hits6[i]).join(" "));
+
+  console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项：URL 8 / 缓存 8 / 回退 4 / 边界 2 / 静态守卫 6 / C1 解析垄断 8）"));
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error("套件自身抛错：" + e.stack); process.exit(1); });

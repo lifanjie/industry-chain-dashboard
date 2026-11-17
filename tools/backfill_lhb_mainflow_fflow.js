@@ -14,6 +14,8 @@ const fs = require("fs");
 const path = require("path");
 const https = require("https");
 const { DATA } = require("../data_root.js");
+const MO = require("../src/shared/market_of.js");   /* ★ C2：secid 唯一实现 */
+const EM = require("../src/shared/em_urls.js");   /* ★ C3：东财 URL/参数唯一实现 */
 
 const DRY = process.argv.includes("--dry");
 const PACE = parseInt((process.argv.find(a => a.startsWith("--pace=")) || "=400").split("=")[1], 10);
@@ -40,13 +42,12 @@ function fetchJson(url, headers) {
 
 /** 获取单只股票的日级资金流（最近110天），返回 { "YYYY-MM-DD": mainFlow(元) } */
 async function fetchFlowMap(code) {
-  const secid = (code.startsWith("6") ? "1." : "0.") + code;
-  const qs = "lmt=110&klt=101&secid=" + secid +
-    "&fields1=f1,f2,f3,f7&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61,f62,f63,f64,f65";
-  const hosts = ["push2his.eastmoney.com", "push2.eastmoney.com"];
+  const secid = MO.secidOf(code);   /* ★ C2：secid 唯一实现 */
+  const qs = EM.fflowKlineQs(secid, { lmt: 110 });   /* ★ C3：URL/参数唯一实现 */
+  const hosts = EM.EM_FFLOW_HOSTS;
   for (const h of hosts) {
     try {
-      const j = await fetchJson("https://" + h + "/api/qt/stock/fflow/kline/get?" + qs, EM_H);
+      const j = await fetchJson("https://" + h + EM.FFLOW_KLINE_PATH + "?" + qs, EM_H);
       const kl = j && j.data && j.data.klines;
       if (!Array.isArray(kl) || !kl.length) continue;
       const out = {};

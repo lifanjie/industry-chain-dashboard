@@ -109,6 +109,57 @@ function snapVolOf() {
   } catch (e) { return { date: "", vol: {} }; }
 }
 
+/* ★ C6（2026-11-17）：基准快照可能是**盘中**的（ts 早于收盘）⇒ 收盘末根量÷盘中量 既非1也非100
+ *   ⇒ vol_unit「判不了」⇒ 688/689 上游给"股"的那几只漏校（实测 20261117 五只，长/短文件都中）。
+ *   根因修：对「存疑」的那几只改用**腾讯实时报价的量（手）**做第二基准复判；报价日期≠末根日期不判、
+ *   仍判不了的原样保留（不猜）。纯函数 parseQuoteVol / rejudgeOdd 导出供 test_vol_unit 向量。 */
+function parseQuoteVol(text) {
+  const out = {};
+  const re = /v_(\w{2})(\d{6})="([^"]*)"/g;
+  let m;
+  while ((m = re.exec(String(text || "")))) {
+    const f = m[3].split("~");
+    const v = parseFloat(f[36]);
+    const d8 = String(f[30] || "").slice(0, 8);
+    if (isFinite(v)) out[m[2]] = { v: v, d8: /^\d{8}$/.test(d8) ? d8 : "" };
+  }
+  return out;
+}
+/** 用报价量复判「存疑」 subset（就地改 result 里同一些 bar 对象）；报价日≠快照日的不进基准。 */
+function rejudgeOdd(result, odd, quote, snapDate) {
+  const DK = require("../shared/day_key.js");
+  const want = DK.compactOf(snapDate);
+  const subset = {}, vol = {};
+  (odd || []).forEach(x => {
+    const q = quote && quote[x.code];
+    if (!q || !q.d8 || q.d8 !== want || !result[x.code]) return;
+    subset[x.code] = result[x.code];
+    vol[x.code] = q.v;
+  });
+  return VolUnit.fixAll(subset, { date: String(snapDate || ""), vol: vol });
+}
+async function fetchQuoteVol(codes) {
+  const out = {};
+  for (let i = 0; i < codes.length; i += 60) {
+    const part = codes.slice(i, i + 60);
+    try {
+      const txt = await new Promise((resolve, reject) => {
+        const req = https.get("https://qt.gtimg.cn/q=" + part.map(c => mktOf(c) + c).join(","), { headers: TX_H, timeout: 15000 }, r => {
+          if (r.statusCode !== 200) { r.resume(); return reject(new Error("HTTP " + r.statusCode)); }
+          let d = ""; r.setEncoding("latin1");   /* 报价串含 GBK 中文名；数值字段是 ASCII，latin1 保字节不乱码 */
+          r.on("data", c => d += c);
+          r.on("end", () => resolve(d));
+        });
+        req.on("error", reject);
+        req.on("timeout", () => req.destroy(new Error("超时")));
+      });
+      Object.assign(out, parseQuoteVol(txt));
+    } catch (e) { /* 单批失败不猜：这些只留给下次收盘后重跑 */ }
+    if (i + 60 < codes.length) await sleep(200);
+  }
+  return out;
+}
+
 /* 源①：腾讯（前复权，量单位=手） */
 async function fetchTX(code) {
   const sym = mktOf(code) + code;
@@ -308,7 +359,14 @@ async function run(opts) {
   console.log("[bars] 量单位校正（基准=同日快照 " + (snap.date || "?") + "）：股→手 " + vu.fixed.length + " 只（" +
     vu.fixed.slice(0, 8).join(",") + (vu.fixed.length > 8 ? " …" : "") + "）· 已是手 " + vu.same + " · **存疑 " +
     vu.odd.length + "**（原样保留、不猜）· 判不了 " + vu.skipped + "（缺快照量/日期不等/停牌）");
-  if (vu.odd.length) console.log("[bars] ⚠️ 单位存疑留证：" + vu.odd.slice(0, 12).map(x => x.code + "（" + x.why + "）").join(" / "));
+  if (vu.odd.length) {
+    console.log("[bars] ⚠️ 单位存疑留证：" + vu.odd.slice(0, 12).map(x => x.code + "（" + x.why + "）").join(" / "));
+    /* ★ C6：盘中基准判不了的，用同日腾讯报价量（手）复判一次（根因修，见 parseQuoteVol 抬头） */
+    const vu2 = rejudgeOdd(result, vu.odd, await fetchQuoteVol(vu.odd.map(x => x.code)), snap.date);
+    console.log("[bars] ★ C6 报价基准复判（存疑 " + vu.odd.length + " 只）：股→手 " + vu2.fixed.length +
+      " · 已是手 " + vu2.same + " · 仍判不了 " + (vu2.skipped + vu2.odd.length) +
+      (vu2.fixed.length ? " ｜ 修正：" + vu2.fixed.join(",") : ""));
+  }
   const codes = Object.keys(result).sort();
   /* ★ 源端异常可见化（2026-09-25）：长历史里被 padTo **补成 null** 的股票有多少只。
    *   为什么要这一条：长度守卫只校验 `c.length === LONG_C`，而 padTo 恰好会把不足的行**补满**，
@@ -414,7 +472,7 @@ async function refresh(dir, opts) {
   } catch (e) { return { saved: false, error: e.message }; }
 }
 
-module.exports = { run, refresh, loadCodes, pack, renderBars, existingFresh, LONG_NAME, KEEP_C, KEEP_V, LONG_C, LONG_V,
+module.exports = { run, refresh, loadCodes, pack, renderBars, existingFresh, parseQuoteVol, rejudgeOdd, LONG_NAME, KEEP_C, KEEP_V, LONG_C, LONG_V,
   /* ★ 2026-11-06：单只抓取也导出给 `src/server/chain_fill.js`（补链要判「新股历史够不够 21 根」）。
    *   同一条取数、同一条 ≥21 根判据 —— 补链不许再抄一份，否则「能不能进池」与「bars 抓不抓得到」会分叉。 */
   fetchOne };

@@ -205,6 +205,24 @@ chk("⑤b 任意两条链的包含率 ≤80%（去嵌套：ai⊃semi⊃storage �
     bad.length === 0, bad.length ? bad.map(c => c[0]).join("；") : "全过");
 })();
 
+/* ── c 口径核查工具自证：`tools/field_audit.js`（2026-11-17 数据源口径统一轮）─────────────
+ * 为什么接在这里：与 ⑧ 同属"工具自证接线"（test_selftest_wiring ② 要求每个 selftest 导出者
+ *   在 test/ 里有真调用点 —— 本轮新增工具当天就被那条守卫抓出"没人跑"，接线即修）。
+ * 顺带钉住 require 无副作用：探针只在 main() 里读数据/联网，require 不许碰大数据文件。 */
+(function () {
+  const t0 = Date.now();
+  let T = null, err = null;
+  try { T = require(path.join(DIR, "tools", "field_audit.js")); } catch (e) { err = e; }
+  const ms = Date.now() - t0;
+  if (err) { chk("⑧c `tools/field_audit.js` 可 require", false, "抛异常：" + err.message.slice(0, 90)); return; }
+  chk("⑧c `tools/field_audit.js` 可 require 且**无副作用**（require 不许读大数据/联网）",
+    ms < 500 && typeof T.selftest === "function", "耗时 " + ms + "ms");
+  const cs = T.selftest();
+  const bad = cs.filter(c => !c[1]);
+  chk("⑧d 口径核查工具自证（" + cs.length + " 项：vol_unit 三态 / flowEq 容差 / unitRatio 手元自证 / day_key）",
+    bad.length === 0, bad.length ? bad.map(c => c[0]).join("；") : "全过");
+})();
+
 /* ── ⑨ 健康面的「快照覆盖」判据**必须真的被喂到** `pool`（同步，只读产物）────────────────
  * 来历（2026-10-04 实测抓到的真缺陷）：`snapshot_health.js` 第 88 行有
  *   `if (num(s.pool) && num(s.count) != null && s.count < s.pool) push(...)`，

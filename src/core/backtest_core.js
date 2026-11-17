@@ -29,6 +29,7 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
  * ==========================================================================*/
 "use strict";
 const TZ = require("../shared/tz.js");
+const DK = require("../shared/day_key.js");   /* ★ C5：日历平移唯一实现 */
 const fs = require("fs");
 const path = require("path");
 const Signals = require("./signals_core.js");
@@ -103,6 +104,10 @@ function run(ctx) {
   })();
   const dateOf = function (idx) {
     if (idx === lastIdx && meta && meta.last) return String(meta.last).slice(0, 10);
+    /* ★ C5：日历平移走 day_key.addDays（UTC 锚，与旧写法同语义）；拿不到末根日才回退毫秒算术 */
+    const c = DK.compactOf(meta && meta.last);
+    const s = c ? DK.addDays(c, -(lastIdx - idx)) : "";
+    if (s) return s.slice(0, 4) + "-" + s.slice(4, 6) + "-" + s.slice(6, 8);
     const back = (lastIdx - idx) * 86400000;
     return new Date(lastDateMs - back).toISOString().slice(0, 10);
   };

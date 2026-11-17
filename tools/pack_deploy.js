@@ -347,6 +347,7 @@ const BACKEND = [
   "src/shared/ashare_flow.js",
   /* ★ 2026-10-08：`mktOf`（代码→市场前缀）的**唯一实现**（原 6 处拷贝已漂移，见该文件抬头）。 */
   "src/shared/market_of.js",
+  "src/shared/em_urls.js",   /* ★ C3：东财 URL/参数唯一实现 */
   /* ★ 2026-10-08：`/api/ulist` 一行的**唯一**组装实现（腾讯那条路与付费那条路共用）。 */
   "src/shared/ulist_row.js",
   /* ★ 2026-10-08：日线成交量**单位**（股↔手）判定与换算的唯一实现 —— `bars_fetch.js` 顶层 require 它。 */

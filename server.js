@@ -20,6 +20,8 @@ const SP = require("./static_paths.js");
 const reqBody = require("./src/shared/req_body.js");
 /* 新浪日级资金流的**唯一实现**（URL 参数 / 取数 / 5 分钟缓存）—— 见该文件头部的"静默坑" */
 const sinaFlow = require("./src/shared/sina_flow.js");
+const ROW = require("./src/shared/ulist_row.js");   /* ★ C1：新浪三字段解析的唯一实现（parseSinaFlow） */
+const EM = require("./src/shared/em_urls.js");   /* ★ C3：东财 URL/参数唯一实现 */
 /* 上游限流「止损 + 指数退避」的**唯一实现**（与 snapshot_core 共用同一套纪律与错误分类） */
 const upstreamBackoff = require("./src/shared/upstream_backoff.js");
 const PORT = parseInt(process.argv[2] || process.env.PORT || "8008", 10);
@@ -369,7 +371,7 @@ function ulistFallback(res, secids) {
 function serveSflow(res, code) {
   sinaFlow.rows(mktOf(code) + code, 30)
     .then(a => {
-      const list = a.map(o => ({ t: o.opendate, main: parseFloat(o.netamount) || null, super: parseFloat(o.r0_net) || null }));
+      const list = a.map(o => { const f = ROW.parseSinaFlow(o); return { t: o.opendate, main: f.f62, super: f.f66 }; });   /* ★ C1：解析唯一实现，保 0 */
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" });
       res.end(JSON.stringify({ list, src: "sina" }));
     })
@@ -1180,11 +1182,8 @@ function handleRequest(req, res) {
     const lmt = u.searchParams.get("lmt") || "0";
     if (!/^[01]\.[0-9]{6}$/.test(secid) || !/^\d{1,3}$/.test(klt) || !/^\d{1,6}$/.test(lmt)) { res.writeHead(400, {"Content-Type":"application/json"}); res.end('{"error":"bad params"}'); return; }
     // 分钟级(klt=1)走 push2，日级(klt=101)走 push2his（数据源不同，用错主机拿不到数据）
-    const host = klt === "101"
-      ? "https://push2his.eastmoney.com/api/qt/stock/fflow/kline/get"
-      : "https://push2.eastmoney.com/api/qt/stock/fflow/kline/get";
-    proxyEastmoney(res, host + "?lmt=" + lmt + "&secid=" + secid + "&klt=" + klt +
-      "&fields1=f1,f2,f3,f7&fields2=f51,f52,f53,f54,f55,f56,f57", 5);
+    const host = "https://" + (klt === "101" ? EM.EM_FFLOW_HOSTS[0] : EM.EM_FFLOW_HOSTS[1]) + EM.FFLOW_KLINE_PATH;   /* ★ C3 */
+    proxyEastmoney(res, host + "?" + EM.fflowKlineQs(secid, { lmt: lmt, klt: klt, fields2: "f51,f52,f53,f54,f55,f56,f57" }), 5);
     return;
   }
 

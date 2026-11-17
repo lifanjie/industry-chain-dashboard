@@ -13,6 +13,7 @@
  * ==========================================================================*/
 "use strict";
 const path = require("path");
+const fs = require("fs");   /* ★ C5 守卫节要扫源码 */
 
 const DIR = path.resolve(__dirname, "..");
 const TZ = require(path.join(DIR, "src", "shared", "tz.js"));
@@ -67,5 +68,27 @@ chk("⑤ 非法/空输入不抛：`ymdCompact('abc') === \"\"`、`compactOf('abc
   TZ.ymdCompact("abc") === "" && DK.compactOf("abc") === null && DK.ymdCompact(undefined).length === 8,
   "ymdCompact('abc')=" + JSON.stringify(TZ.ymdCompact("abc")) + " · compactOf('abc')=" + JSON.stringify(DK.compactOf("abc")));
 
-console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项：对拍 2 · 本地口径 1 · 失败分支 2）"));
+/* ⑥ ★ C5（2026-11-17）：addDays 日历平移（UTC 锚）向量 + 垄断/接线守卫 */
+chk("⑥ addDays 跨月/跨年/闰年逐值", DK.addDays("20261117", -17) === "20261031" && DK.addDays("20260101", -1) === "20251231" &&
+  DK.addDays("20240228", 1) === "20240229" && DK.addDays("20260228", 1) === "20260301",
+  [DK.addDays("20261117", -17), DK.addDays("20260101", -1), DK.addDays("20240228", 1), DK.addDays("20260228", 1)].join(" "));
+chk("⑥ addDays 坏输入返回空串不抛", DK.addDays("abc", 1) === "" && DK.addDays("20261117", "x") === "" && DK.addDays(null, 1) === "");
+{
+  const STRIP6 = require(path.join(__dirname, "_frontend_source.js")).stripComments;
+  const files6 = [];
+  const walk6 = d => fs.readdirSync(path.join(DIR, d), { withFileTypes: true }).forEach(e => {
+    if (e.isDirectory()) walk6(path.join(d, e.name)); else if (/\.js$/.test(e.name)) files6.push(path.join(d, e.name));
+  });
+  ["src", "scripts", "tools"].forEach(walk6);
+  files6.push("server.js");
+  /* 按行判（`Date.UTC(…slice(0,4)…)` 内层括号会截断 [^)]* 那种写法 ⇒ 恒空=空转守卫） */
+  const h6 = files6.filter(f => STRIP6(fs.readFileSync(path.join(DIR, f), "utf8")).split("\n").some(l => /Date\.UTC\(.*\*\s*86400000/.test(l)))
+    .map(f => f.split(path.sep).join("/"));
+  chk("⑥ ★ UTC 锚日历平移只许住在 day_key.js（news_scan 旧拷贝已除）", h6.length === 1 && h6[0] === "src/shared/day_key.js", h6.join(",") || "（无？）");
+  const cons6 = ["src/fetch/news_scan.js", "src/core/backtest_core.js", "src/core/picks_load.js"];
+  const n6 = cons6.map(f => (STRIP6(fs.readFileSync(path.join(DIR, f), "utf8")).match(/addDays\(/g) || []).length);
+  chk("⑥ ★ 三个消费方都走 addDays（靶子数守卫）", n6.every(n => n >= 1), cons6.map((f, i) => f.split("/").pop() + "×" + n6[i]).join(" "));
+}
+
+console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项：对拍 2 · 本地口径 1 · 失败分支 2 · C5 平移 4）"));
 process.exit(fail ? 1 : 0);

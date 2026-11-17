@@ -162,6 +162,19 @@ function nextOpen(date, root) {
   }
   return null;
 }
+/** 上一个**交易日**：逐日往前找，碰到判不了的日子就返回 `null`（**不许瞎猜**）。
+ *  ★ C4（2026-11-17）：两融"上一交易日"原先是周末启发式（长假里会落在休市日）⇒ 收口到日历。 */
+function prevOf(date, root) {
+  const d = new Date(date instanceof Date ? date.getTime() : Date.parse(iso(date) + "T12:00:00"));
+  if (isNaN(d.getTime())) return null;
+  for (let i = 0; i < 40; i++) {
+    d.setDate(d.getDate() - 1);
+    const st = dayStateOf(d, root).state;
+    if (st === "trading") return iso(d);
+    if (st === "unknown") return null;
+  }
+  return null;
+}
 /** 当前（或给定时刻）的**开市态** —— `/api/health` 下发、界面徽章与健康面都读这一份。
  *  `open` = 「现在该不该抓行情」：早上 **09:25–11:30** + 下午 **13:00–15:05**（含 15:05 那一分钟），且当天不是
  *  周末/节假日；另给 `midday`（是否午休）供界面说清"为什么现在不抓"。`unknown` 一律**退回旧口径**（按星期+钟点）。
@@ -264,7 +277,7 @@ function stampNonTrade(snap, date, knownNonTrade, root) {
 
 module.exports = {
   load: load, isTradingDay: isTradingDay, last: last, dates: dates, nonTradeOf: nonTradeOf, isBeforeClose: isBeforeClose,
-  coverage: coverage, dayStateOf: dayStateOf, holidayOf: holidayOf, nextOpen: nextOpen, sessionOf: sessionOf,
+  coverage: coverage, dayStateOf: dayStateOf, holidayOf: holidayOf, nextOpen: nextOpen, prevOf: prevOf, sessionOf: sessionOf,
   stampNonTrade: stampNonTrade,
   HOLIDAY_BLOCKS: HOLIDAY_BLOCKS, HOLIDAY_SRC: HOLIDAY_SRC,
   ymd: ymd, iso: iso, FILE: FILE, HEAD_BYTES: HEAD_BYTES

@@ -2725,6 +2725,44 @@ section("8n. 左侧清单（低位观察池 + 预告 + 预挂限价）");
           chk("★ 「快照交易日」优先取 snap.date（行情自带），不许只用 snap.ts（文件写入时间）",
             /sm\.date/.test(lsSrc) && /snap\.date\s*\|\|\s*snap\.ts/.test(acSrc2),
             "leftside_core 有 sm.date；alerts_context 有 snap.date || snap.ts");
+          /* ── ★ C2（2026-11-17）：secid / 市场前缀垄断守卫（静态、不要数据）──
+           *   收敛前 secid 三元有 4 份拷贝、前缀正则有第 7 份（ashare_flow）；现唯一实现 market_of。 */
+          (function () {
+            const STRIP2 = require(path.join(DIR, "test", "_frontend_source.js")).stripComments;
+            const MO = require(path.join(DIR, "src", "shared", "market_of.js"));
+            const files2 = [];
+            const walk2 = d => fs.readdirSync(path.join(DIR, d), { withFileTypes: true }).forEach(e => {
+              if (e.isDirectory()) walk2(path.join(d, e.name)); else if (/\.js$/.test(e.name)) files2.push(path.join(d, e.name));
+            });
+            walk2("src"); walk2("tools"); walk2("scripts");
+            files2.push("server.js");
+            const hold = re => files2.filter(f => re.test(STRIP2(fs.readFileSync(path.join(DIR, f), "utf8"))))
+              .map(f => f.split(path.sep).join("/"));
+            const hSec = hold(/startsWith\("6"\)\s*\?\s*"1/);
+            const hPre = hold(/\[48\]\\d\{5\}\|920/);
+            chk("★ C2 secid 三元只许住在 market_of.js", hSec.length === 1 && hSec[0] === "src/shared/market_of.js", hSec.join(",") || "（无？）");
+            chk("★ C2 前缀正则只许住在 market_of.js", hPre.length === 1 && hPre[0] === "src/shared/market_of.js", hPre.join(",") || "（无？）");
+            const cons2 = ["src/server/snapshot_core.js", "src/fetch/character_fetch.js", "src/fetch/cyq_fetch.js", "src/server/history_backfill.js"];
+            const n2 = cons2.map(f => (STRIP2(fs.readFileSync(path.join(DIR, f), "utf8")).match(/secidOf\(/g) || []).length);
+            chk("★ C2 四个 secid 消费方都走 secidOf（靶子数守卫）", n2.every(n => n >= 1), cons2.map((f, i) => f.split("/").pop() + "×" + n2[i]).join(" "));
+            chk("★ C2 ashare_flow 前缀委托 market_of（第 7 份拷贝已除）", /market_of\.js"\)\.prefixOf/.test(STRIP2(fs.readFileSync(path.join(DIR, "src", "shared", "ashare_flow.js"), "utf8"))));
+            chk("★ C2 secidOf 向量（沪1/深0/北交所现状0，与收敛前逐字同行为）",
+              MO.secidOf("600667") === "1.600667" && MO.secidOf("000001") === "0.000001" && MO.secidOf("920047") === "0.920047" && MO.secidOf("430047") === "0.430047",
+              [MO.secidOf("600667"), MO.secidOf("000001"), MO.secidOf("920047"), MO.secidOf("430047")].join(" "));
+            /* ★ C3：东财三个字面 URL 只许住在 em_urls.js（服务端生产路径；浏览器侧/数据常量不在本轮范围，见字典） */
+            const EMU = require(path.join(DIR, "src", "shared", "em_urls.js"));
+            const hUrl = hold(/\/api\/qt\/(clist\/get|stock\/fflow\/(kline|daykline)\/get)/);
+            chk("★ C3 东财 clist/fflow 字面 URL 只许住在 em_urls.js", hUrl.length === 1 && hUrl[0] === "src/shared/em_urls.js", hUrl.join(",") || "（无？）");
+            const cons3 = ["src/fetch/fetch_sectors.js", "src/fetch/sectors_flow_backfill.js", "src/server/history_backfill.js", "server.js", "tools/backfill_lhb_mainflow_fflow.js", "tools/presets_merge.js"];
+            const n3 = cons3.map(f => (STRIP2(fs.readFileSync(path.join(DIR, f), "utf8")).match(/EM\.(clistUrl|fflowKlineQs|fflowDayklineQs|FFLOW_KLINE_PATH|FFLOW_DAYKLINE_PATH|EM_FFLOW_HOSTS)/g) || []).length);
+            chk("★ C3 六个消费方都走 em_urls（靶子数守卫）", n3.every(n => n >= 1), cons3.map((f, i) => f.split("/").pop() + "×" + n3[i]).join(" "));
+            chk("★ C3 clistUrl 参数向量（单页100/fid 默认 f62/fs 编码）",
+              EMU.clistUrl({ page: 2, fs: "m:90+t:2", fields: "f12,f14" }) === "/api/qt/clist/get?pn=2&pz=100&po=1&np=1&fltt=2&invt=2&fid=f62&fs=m%3A90%2Bt%3A2&fields=f12,f14",
+              EMU.clistUrl({ page: 2, fs: "m:90+t:2", fields: "f12,f14" }));
+            chk("★ C3 fflow query 向量（默认 lmt110/klt101/15 列；daykline 只到 f55）",
+              EMU.fflowKlineQs("1.600667", {}) === "lmt=110&klt=101&secid=1.600667&fields1=f1,f2,f3,f7&fields2=" + EMU.FLOW_FULL &&
+              EMU.fflowDayklineQs("90.BK0475", 0) === "lmt=0&klt=101&secid=90.BK0475&fields1=f1,f2,f3,f7&fields2=f51,f52,f53,f54,f55");
+          })();
           /* ── 以下要真日线上下文（★ N205：算不动就登记判不了，不再整段消失）── */
           const b0 = ctxOK ? ctx.bars[ctx.stocks[0].code] : null;
           const lastClose = b0 ? b0.c[b0.c.length - 1] : null;

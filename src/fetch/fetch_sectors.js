@@ -42,6 +42,19 @@ const Signals = require("../core/signals_core.js");
 /* ★ 日线缓存走新鲜读取：收盘链里 doBars 先写、doSectors 再读，同进程裸 require 会拿到前一天的内容 */
 const FR = require("../shared/fresh_require.js");
 const SV = require("./sectors_verify.js");   /* 两融独立复核：上交所官方第二源（见 docs/roadmap.md §一百八十五） */
+const EM = require("../shared/em_urls.js");   /* ★ C3：东财 URL/参数唯一实现 */
+const TD = require("../shared/trading_days.js");   /* ★ C4：上一交易日走日历（周末启发式只做回退） */
+/* ★ C4（2026-11-17）：两融"上一交易日"唯一入口。日历判不了（年份没公告/早于日历起点）才回退
+ *   旧的周末启发式（UTC 锚日历平移，语义正确但不跳节假日）——回退时如实 note，不装作日历判的。 */
+function prevTradeDayOf(latest) {
+  const cal = TD.prevOf(latest);
+  if (cal) return cal;
+  const t = Date.parse(latest + "T00:00:00Z") - 86400000;
+  const d = new Date(t);
+  if (d.getUTCDay() === 0) return new Date(t - 2 * 86400000).toISOString().slice(0, 10);
+  if (d.getUTCDay() === 6) return new Date(t - 86400000).toISOString().slice(0, 10);
+  return d.toISOString().slice(0, 10);
+}
 
 const DIR = DATA;   /* 工程化 P4：DIR 的语义是「数据/台账目录」；代码一律走 require 相对路径 */
 const args = process.argv.slice(2);
@@ -160,8 +173,7 @@ async function fetchBoards() {
     for (let page = 1; page <= 6; page++) {
       let got = null;
       for (const fields of fieldSets) {
-        const path = "/api/qt/clist/get?pn=" + page + "&pz=100&po=1&np=1&fltt=2&invt=2&fid=f62&fs=" +
-          encodeURIComponent(sp.fs) + "&fields=" + fields;
+        const path = EM.clistUrl({ page: page, fs: sp.fs, fields: fields });   /* ★ C3：URL 唯一实现 */
         const j = await getJsonHosts(path, EM_H, 2);
         if (j && j.data) {
           const d = Array.isArray(j.data.diff) ? j.data.diff : Object.keys(j.data.diff || {}).map(k => j.data.diff[k]);
@@ -226,13 +238,7 @@ async function fetchMargin(pool, days) {
   const latestRows = await q("DATE", "", { pageSize: 1 });
   const latest = latestRows.data.length ? day(latestRows.data[0].DATE) : null;
   if (!latest) { console.log("    ⚠ 两融日期未取到"); return null; }
-  const prevDate = (() => {
-    const t = Date.parse(latest + "T00:00:00Z") - 86400000;
-    const d = new Date(t);
-    if (d.getUTCDay() === 0) return new Date(t - 2 * 86400000).toISOString().slice(0, 10);
-    if (d.getUTCDay() === 6) return new Date(t - 86400000).toISOString().slice(0, 10);
-    return d.toISOString().slice(0, 10);
-  })();
+  const prevDate = prevTradeDayOf(latest);   /* ★ C4：日历优先，判不了才回退周末启发式 */
 
   const poolCodes = pool.list.map(s => s.code);
   const poolSet = {}; poolCodes.forEach(c => { poolSet[c] = 1; });
@@ -646,7 +652,7 @@ module.exports = { run, refresh, fetchBoards, fetchMargin, fetchNorth, buildHeat
   /* ①b 板块第二源（纯函数 + 可注入 getJson，便于离线断言） */
   fetchBoardsTencent, tencentBoardUrl, txBoardRow, mergeBoards,
   /* ③b 北向日频归档（纯函数 + 可注入 fetchPage，便于离线断言） */
-  northPageUrl, foldNorthRows, northByDateToSeries, mergeNorth, readNorthLong, updateNorthLong, NORTH_LONG_NAME };
+  northPageUrl, foldNorthRows, northByDateToSeries, mergeNorth, readNorthLong, updateNorthLong, NORTH_LONG_NAME, prevTradeDayOf };
 
 if (require.main === module) {
   /* ★ N247：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**抓取之前**。 */

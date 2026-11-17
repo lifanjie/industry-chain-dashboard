@@ -131,6 +131,30 @@ section("6. 静态守卫：判定只许有一份实现（不许别处再抄「�
     "真写法命中 · 箭头格式化放过 · 手→股估算放过");
 }
 
+section("7. ★ C6（2026-11-17）：盘中基准判不了时，用同日腾讯报价量（手）复判");
+{
+  const BF = require(path.join(DIR, "src", "fetch", "bars_fetch.js"));
+  const qt = (sym, vol, ts) => {
+    const f = new Array(40).fill("0");
+    f[1] = "名"; f[2] = sym.slice(2); f[30] = ts; f[36] = String(vol);
+    return "v_" + sym + "=\"" + f.join("~") + "\";";
+  };
+  const txt = qt("sh600667", 1108248, "20261117150000") + qt("sh688025", 60580, "20261117150000") + qt("sh688141", 296016, "20261116150000");
+  const q = BF.parseQuoteVol(txt);
+  chk("parseQuoteVol 取 f[36] 量与 f[30] 日期（逐只）", q["600667"] && q["600667"].v === 1108248 && q["600667"].d8 === "20261117" && q["688141"].d8 === "20261116", JSON.stringify(q));
+  const res = { "688025": bar([6058042], "2026-11-17"), "688141": bar([29601636], "2026-11-17"), "600667": bar([1108248], "2026-11-17") };
+  const odd = [{ code: "688025" }, { code: "688141" }, { code: "600667" }];
+  const r = BF.rejudgeOdd(res, odd, q, "2026-11-17");
+  chk("★ 股→手：报价基准复判修正 688025（整条÷100）", r.fixed.length === 1 && r.fixed[0] === "688025" && res["688025"].v[0] === 60580, JSON.stringify(r.fixed));
+  chk("已是手的不许动（600667）", res["600667"].v[0] === 1108248 && r.same === 1);
+  chk("★ 报价日≠末根日 ⇒ 不进基准、原样保留（688141 不猜；排除者不计入 skipped）", res["688141"].v[0] === 29601636 && r.fixed.join() === "688025" && r.same === 1);
+  const keep = bar([6058042], "2026-11-17");
+  const r2 = BF.rejudgeOdd({ "688025": keep }, [{ code: "688025" }], {}, "2026-11-17");
+  chk("报价缺失 ⇒ 不判（留给下次收盘后重跑；v 逐字不变）", r2.fixed.length === 0 && r2.same === 0 && keep.v[0] === 6058042);
+  const src = fs.readFileSync(path.join(DIR, "src", "fetch", "bars_fetch.js"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  chk("★ 接线守卫：bars_fetch 真的对 vu.odd 调 rejudgeOdd（防空转）", /rejudgeOdd\(result,\s*vu\.odd/.test(src) && /parseQuoteVol/.test(src));
+}
+
 console.log("\n" + "=".repeat(56));
 console.log((fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过") + " / 通过 " + pass + " 项");
 if (fail) process.exit(1);

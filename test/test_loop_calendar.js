@@ -806,6 +806,18 @@ chk("★ N275 负向（守卫不许空转）：**老形状**的 obs（没有这�
     return p.newestKey === null && JSON.stringify(p.laggingPending) === "[]" && !((p.lagging || []).length ? p.newestKey != null : true); })(),
   "老形状 ⇒ newestKey=null / laggingPending=[]（判不了 ≠ 有参照）");
 
+/* ── ★ C4（2026-11-17）：上一交易日走日历（两融 prevDate 原为周末启发式，长假里落在休市日）── */
+{
+  const TDc = require(path.join(__dirname, "..", "src", "shared", "trading_days.js"));
+  const FSc = require(path.join(__dirname, "..", "src", "fetch", "fetch_sectors.js"));
+  chk("★ C4 prevOf 跳国庆长假（2026-10-08 的上一交易日 = 09-30）", TDc.prevOf("2026-10-08") === "2026-09-30", String(TDc.prevOf("2026-10-08")));
+  chk("★ C4 prevOf 跳中秋（2026-09-28 → 09-24）", TDc.prevOf("2026-09-28") === "2026-09-24", String(TDc.prevOf("2026-09-28")));
+  chk("★ C4 prevOf 跳周末（2026-11-16 周一 → 11-13 周五）", TDc.prevOf("2026-11-16") === "2026-11-13", String(TDc.prevOf("2026-11-16")));
+  chk("★ C4 日历判不了返回 null（不瞎猜：早于日历起点且年份没公告）", TDc.prevOf("2015-01-05") === null, String(TDc.prevOf("2015-01-05")));
+  chk("★ C4 两融 prevTradeDayOf 走日历（国庆向量）", FSc.prevTradeDayOf("2026-10-08") === "2026-09-30", String(FSc.prevTradeDayOf("2026-10-08")));
+  chk("★ C4 日历判不了时回退周末启发式（2015-01-05 周一 → 01-02 周五）", FSc.prevTradeDayOf("2015-01-05") === "2015-01-02", String(FSc.prevTradeDayOf("2015-01-05")));
+}
+
 /* ⚠ `H.done()` 会 `process.exit` ⇒ **它必须在本文件最后一句**。本轮实测踩过：N260 那一节被写在它后面 ⇒
  *   三条新守卫**一条都没跑**（套件照样印「✓ 全部通过（58 项）」、exit 0）—— 判它的是 `test_loop_docs.js` §11。 */
 H.done();

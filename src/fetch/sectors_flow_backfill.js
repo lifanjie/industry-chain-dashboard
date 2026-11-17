@@ -31,6 +31,7 @@
 "use strict";
 var DATA = require("../../data_root.js").DATA;
 var TZ = require("../shared/tz.js");
+var EM = require("../shared/em_urls.js");   /* ★ C3：东财 URL/参数唯一实现 */
 var fs = require("fs");
 var path = require("path");
 var https = require("https");
@@ -75,8 +76,7 @@ async function fetchBoardList(type) {
   var fsParam = type === "concept" ? "m:90+t:3" : "m:90+t:2";
   var all = [];
   for (var page = 1; page <= 6; page++) {
-    var urlPath = "/api/qt/clist/get?pn=" + page + "&pz=100&po=1&np=1&fltt=2&invt=2&fid=f62&fs=" +
-      encodeURIComponent(fsParam) + "&fields=f12,f14";
+    var urlPath = EM.clistUrl({ page: page, fs: fsParam, fields: "f12,f14" });   /* ★ C3：URL 唯一实现 */
     var j = await fetchJson(urlPath, EM_H);
     if (!j || !j.data) break;
     var diff = Array.isArray(j.data.diff) ? j.data.diff :
@@ -95,8 +95,7 @@ async function fetchBoardList(type) {
 async function fetchBoardFlow(bkCode, lmt) {
   /* secid = 90.BK0475 */
   var secid = "90." + bkCode;
-  var urlPath = "/api/qt/stock/fflow/daykline/get?lmt=" + (lmt || 0) +
-    "&klt=101&secid=" + secid + "&fields1=f1,f2,f3,f7&fields2=f51,f52,f53,f54,f55";
+  var urlPath = EM.FFLOW_DAYKLINE_PATH + "?" + EM.fflowDayklineQs(secid, lmt);   /* ★ C3：URL 唯一实现 */
   var j = await fetchJson(urlPath, EM_H);
   if (!j || !j.data || !j.data.klines) return null;
   /* klines: ["2024-02-19,主力净流入,小单,中单,大单,超大单", ...] */

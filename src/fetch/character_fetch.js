@@ -98,7 +98,7 @@ const num = v => { const n = parseFloat(v); return isNaN(n) ? null : n; };
 const EM_HOSTS = ["push2his.eastmoney.com", "1.push2his.eastmoney.com", "82.push2his.eastmoney.com", "7.push2his.eastmoney.com"];
 let emHostIdx = 0, emFailStreak = 0, emDisabled = FORCE_SRC === "tx" || FORCE_SRC === "sina";
 function emUrl(code, beg) {
-  const secid = (code.startsWith("6") ? "1." : "0.") + code;
+  const secid = MO.secidOf(code);
   return "/api/qt/stock/kline/get?secid=" + secid + "&klt=101&fqt=1&beg=" + beg + "&end=20500101" +
     "&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61";
 }
@@ -124,7 +124,7 @@ function fetchKlineEM(code, beg) {
 
 /* 市场前缀（含北证）的唯一实现：`src/shared/market_of.js`（原 6 处拷贝已漂移，2026-10-08 收敛）。
  * 北证实测：920961 用 sz 前缀空、bj 前缀正常返回。 */
-const mktOf = require("../shared/market_of.js").prefixOf;
+const MO = require("../shared/market_of.js"); const mktOf = MO.prefixOf;   /* ★ C2：secid 也走唯一实现 */
 
 /* ---------- 4. 源② 腾讯日K（前复权，含换手率/成交额） ---------- */
 // 返回数组元素: [日期, 开, 收, 高, 低, 量(手), {}, 换手率%, 成交额(万), ...]  —— 顺序与旧 fqkline 一致

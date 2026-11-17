@@ -43,11 +43,7 @@ function loadPool() {
 }
 
 /* ---------- 日期工具 ---------- */
-const addDays = (ymd, n) => {
-  const y = +ymd.slice(0, 4), m = +ymd.slice(4, 6) - 1, d = +ymd.slice(6, 8);
-  const t = new Date(Date.UTC(y, m, d) + n * 86400000);
-  return t.toISOString().slice(0, 10).replace(/-/g, "");
-};
+const addDays = require("../shared/day_key.js").addDays;   /* ★ C5：日历平移唯一实现 */
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 /* ---------- 当日异动（快照） ---------- */

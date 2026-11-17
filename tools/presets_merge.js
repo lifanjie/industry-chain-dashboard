@@ -34,6 +34,7 @@ const PRESETS = path.join(DATA, "presets.js");
 const SRC_KEYS = ["limitup", "monitor"];
 
 const CF = require("../src/shared/cli_flags.js");
+const EM = require("../src/shared/em_urls.js");   /* ★ C3：东财 URL/参数唯一实现 */
 const _g = CF.apply(process.argv.slice(2), ["--apply", "--json", "--verbose", "--ind", "--remap", "--map"],
   "用法：node tools/presets_merge.js [--apply] [--json] [--verbose] [--ind=<file>] | [--remap [--map=<file>] [--apply]]");
 if (_g.exit !== null) process.exit(_g.exit);
@@ -62,8 +63,7 @@ async function fetchInd() {
   try { const j = JSON.parse(fs.readFileSync(cache, "utf8")); if (Object.keys(j).length > 5000) return j; } catch (e) { /* 重新抓 */ }
   const map = {}; let total = null, pn = 1;
   while (true) {
-    const u = "https://push2.eastmoney.com/api/qt/clist/get?pn=" + pn + "&pz=100&po=1&np=1&fltt=2&invt=2&fid=f12" +
-      "&fs=m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048&fields=f12,f14,f100,f20";
+    const u = "https://push2.eastmoney.com" + EM.clistUrl({ page: pn, fid: "f12", fs: "m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048", fields: "f12,f14,f100,f20" });   /* ★ C3 */
     const j = JSON.parse(await get(u));
     const arr = (j.data && j.data.diff) || []; total = (j.data && j.data.total) || total;
     arr.forEach(x => { map[String(x.f12)] = { ind: x.f100, name: x.f14, mc: x.f20 }; });

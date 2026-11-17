@@ -27,4 +27,11 @@ function symbolOf(c) {
   return prefixOf(c) + String(c == null ? "" : c);
 }
 
-module.exports = { prefixOf, symbolOf };
+/** 6 位代码 → 东财 secid（沪 `1.` / 其余 `0.`；北交所现状=`0.`，与收敛前 4 份拷贝逐字同行为）。
+ *  ★ C2（2026-11-17）：原先 snapshot_core / character_fetch / cyq_fetch / history_backfill 各抄一份。 */
+function secidOf(c) {
+  const s = String(c == null ? "" : c);
+  return (s.startsWith("6") ? "1." : "0.") + s;
+}
+
+module.exports = { prefixOf, symbolOf, secidOf };

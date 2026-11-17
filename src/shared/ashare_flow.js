@@ -86,12 +86,9 @@ async function fillGaps(o) {
   return { filled: filled, calls: calls, remaining: rest, ok: true, reason: null };
 }
 
-/** 6 位代码 → 带市场前缀。⚠ 必须与全仓那 6 处拷贝**逐字一致**（含**北交所** `4/8` 开头与 `920`）——
- *  漏了 `bj` 就会把北交所代码当深市去取数（`history_backfill.js` 那两处就没写 `bj`，属既有缺陷）。
- *  这里按多数实现（`snapshot_core`/`bars_fetch`/`cyq_fetch`/`character_fetch`）抄，避免反向依赖 server.js。 */
+/** 6 位代码 → 带市场前缀。★ C2（2026-11-17）：委托唯一实现 market_of.prefixOf（原先这里是第 7 份拷贝）。 */
 function mktPrefix(c) {
-  const s = String(c == null ? "" : c);
-  return s.startsWith("6") ? "sh" : /^([48]\d{5}|920)/.test(s) ? "bj" : "sz";
+  return require("./market_of.js").prefixOf(c);
 }
 
 module.exports = { fillGaps, toFlow, maxPerRound, mktPrefix, MAX_PER_ROUND, MAX_CAP };

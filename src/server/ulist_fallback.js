@@ -119,14 +119,11 @@ function serve(res, secids, dep) {
        *   这条路径每 15 秒被手机页轮询、且逐只调用 ⇒ 漏参数 = 每次刷新白下 52–93MB。 */
       d.sinaRows(MO.symbolOf(code), 1)
         .then(a => {
-          let f62 = null, f184 = null, f66 = null;
-          if (a[0]) {
-            f62 = parseFloat(a[0].netamount) || null;
-            f184 = a[0].ratioamount != null ? parseFloat(a[0].ratioamount) * 100 : null;
-            f66 = parseFloat(a[0].r0_net) || null;
-          }
-          if (f62 == null) gaps.push(code);            /* ★ 缺口登记（新浪空 or 失败都算） */
-          diff[idx] = mergeRow(code, f62, f184, f66);
+          /* ★ C1（2026-11-17）：解析走唯一实现（保 0 / NaN→null / ratio×100），不再内联抄一份。
+           *   口径变化如实记：netamount=0 现在保留 0 ⇒ 标 sina 且不算缺口（0 不是"没取到"）。 */
+          const f = ROW.parseSinaFlow(a[0]);
+          if (f.f62 == null) gaps.push(code);            /* ★ 缺口登记（新浪空 or 失败都算） */
+          diff[idx] = mergeRow(code, f.f62, f.f184, f.f66);
         })
         .catch(() => { gaps.push(code); diff[idx] = mergeRow(code, null, null, null); })
         .finally(() => { completed++; if (completed >= n) fillThenFinish(); else worker(); });

@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-11-17T01:31:28",
-  "reason": "2026-11-17 竞价链：test_auction.js 新套件入断言站点基线（61 站点）+ check/test:all 命令集 +1（只增不删）+ sw v223 壳指纹（auction_view.js 进 SHELL）+ AGENTS 数字 217/551/1031/16526 同步实测；门禁只变强",
+  "updatedAt": "2026-11-17T06:31:45",
+  "reason": "口径统一轮C1+分析交付：断言站点只升不降（用户批准全轮）；ws-size 同步实测 16540/338（逐日增长+本轮新增2文件）",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -388,7 +388,7 @@
       "test_positions_http.js": 22,
       "test_positions_panel.js": 138,
       "test_positions_store.js": 75,
-      "test_presets_integrity.js": 41,
+      "test_presets_integrity.js": 44,
       "test_prev_data_read.js": 11,
       "test_push_news.js": 48,
       "test_push_ui.js": 5,
@@ -399,7 +399,7 @@
       "test_sectors_verify.js": 60,
       "test_selftest_wiring.js": 7,
       "test_signals_panel.js": 23,
-      "test_sina_flow.js": 29,
+      "test_sina_flow.js": 37,
       "test_snapshot_backoff.js": 45,
       "test_snapshot_paid.js": 42,
       "test_snapshot_prev_read.js": 7,

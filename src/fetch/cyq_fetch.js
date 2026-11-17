@@ -120,7 +120,7 @@ function fetchText(url, headers) {
 
 /* 市场前缀（含北证）的唯一实现：`src/shared/market_of.js`（原 6 处拷贝已漂移，2026-10-08 收敛）。
  * 北证实测：920961 用 sz 前缀空、bj 前缀 640 根（腾讯与新浪两个源均如此）。 */
-const mktOf = require("../shared/market_of.js").prefixOf;
+const MO = require("../shared/market_of.js"); const mktOf = MO.prefixOf;   /* ★ C2：secid 也走唯一实现 */
 
 /* 源①：腾讯前复权日K（行 = [日期, 开, 收, 高, 低, 量(手), {}, 换手率(%), 成交额(万), ...]）
  * 换手率字段位置是本脚本的关键前提，实测校验：sh600519 2026-09-16 量 26235 手 ÷ 换手 0.21%
@@ -143,7 +143,7 @@ async function fetchTX(code, need) {
 
 /* 源②：东财日K（fields2 第 11 项 f61 = 换手率；fqt=1 前复权，与腾讯口径一致） */
 async function fetchEM(code, need) {
-  const secid = (code.startsWith("6") ? "1." : "0.") + code;
+  const secid = MO.secidOf(code);
   const url = "https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=" + secid +
     "&klt=101&fqt=1&beg=0&end=20500101&lmt=" + need +
     "&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61";

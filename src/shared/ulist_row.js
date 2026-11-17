@@ -61,15 +61,19 @@ function rowOf(o) {
  * 新浪日级资金流那一行 → 本仓的三个字段（**唯一实现**）。
  * ⚠ `ratioamount` 是**比率**（0.051）⇒ ×100 成百分数后才能与东财 `f184` 比；
  *   实测这条口径在"东财 fflow → 新浪兜底"与"付费主源 → 新浪兜底"两条路上必须一致，故收归一处。
+ * ⚠ **0 与 NaN 口径（2026-11-17 C1）**：0 保留（"真的是 0"）、NaN/缺字段才 null；旧 `||null` 折叠 0
+ *   与保 0 的两处不一致。统一后 ulist 路零流行标 sina 且不算缺口。消费方五处见 test_sina_flow §6 守卫。
  * @param {object|null} r 新浪返回的首行
  * @returns {{f62:number|null, f184:number|null, f66:number|null}}
  */
 function parseSinaFlow(r) {
   if (!r) return { f62: null, f184: null, f66: null };
+  const n = v => { const x = parseFloat(v); return isNaN(x) ? null : x; };
+  const ra = n(r.ratioamount);
   return {
-    f62: parseFloat(r.netamount) || null,
-    f184: r.ratioamount != null ? parseFloat(r.ratioamount) * 100 : null,
-    f66: parseFloat(r.r0_net) || null
+    f62: n(r.netamount),
+    f184: ra == null ? null : ra * 100,
+    f66: n(r.r0_net)
   };
 }
 
