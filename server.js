@@ -1011,6 +1011,14 @@ function handleRequest(req, res) {
     res.end(JSON.stringify(Object.assign({ ok: true }, IM.read(DATA))));
     return;
   }
+  /* ---------- /api/h1h2-alerts：H1/H2 购买提示（★ 2026-11-18）----------
+   * 动态小产物走 API，同 intraday-marks 模式。数据由 h1h2_scan.js 定时生成。 */
+  if (p === "/api/h1h2-alerts") {
+    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+    try { const d = JSON.parse(require("fs").readFileSync(require("path").join(DATA, "h1h2_alerts.json"), "utf8")); res.end(JSON.stringify(Object.assign({ ok: true }, d))); }
+    catch (e) { res.end(JSON.stringify({ ok: false, missing: true, why: e.message })); }
+    return;
+  }
   /* ---------- /api/snapshot：全库行情（今日信号数据源）—— 只转发 market_latest.json 的四列，
    * 不重算信号；浏览器原来只按 visibleStocks() 取报价 ⇒ volBreak/qMom/lsTurn 实际只判当前链。 */
   if (p === "/api/snapshot") { require("./src/server/snapshot_api.js").handle(req, res, DATA); return; }

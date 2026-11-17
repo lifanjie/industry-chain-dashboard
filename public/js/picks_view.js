@@ -349,6 +349,9 @@ function picksHtml(P, focus) {
   });
   /* 旧数据包（无 tracks）取不到 short/mid 两键 ⇒ 作战板要补一次：降级渲染不等于少掉两块 */
   if (!(P.tracks && (P.tracks.short || P.tracks.mid))) h += pkShortBlock(P.shortPlan, P) + pkWfBlock(P.walkforward, P.walkforwardAll) + pkMidBlock(P.midPlan);
+  /* 🔍 H1/H2 购买提示（★ 2026-11-18）：异步加载，独立区块 */
+  if (pick("all") || pick("short")) h += '<div id="pkH1H2Box"><div class="sec pkBig">🔍 H1/H2 购买提示</div><div class="pkhd">加载中…</div></div>';
+
   /* 🌙 明日作战单：包一层 #pkNightBox —— 独立数据文件，异步到位后只重绘这一块 */
   if (pick("night")) h += '<div id="pkNightBox">' + pkNightBlock() + "</div>";
   /* 🌅 左侧交易方案 与 🚀 右侧「强势回踩」：**两个**出手区（此前黏在同一个函数里 ⇒ 看不出是两件事） */
@@ -2168,3 +2171,41 @@ if (typeof window !== "undefined") {
   window.mcGradeHtml = mcGradeHtml; window.mcMethodHtml = mcMethodHtml;
   window.MC_LEVELS = MC_LEVELS; window.MC_BANNED = MC_BANNED;
 }
+
+/* ========== 🔍 H1/H2 购买提示（★ 2026-11-18）========== */
+(function () {
+  function renderH1H2(data) {
+    var box = document.getElementById("pkH1H2Box");
+    if (!box) return;
+    if (!data || !data.ok || !data.results || !data.results.length) {
+      box.innerHTML = '<div class="sec pkBig">🔍 H1/H2 购买提示</div>' +
+        '<div class="fempty">' + (data && data.ok ? "今日无 H1/H2 命中" : "数据尚未生成") + '</div>' +
+        '<div class="pkhd">⚠ 纯观察提示，非买入信号；H1/H2 均无已验证超额。</div>';
+      return;
+    }
+    var h = '<div class="sec pkBig">🔍 H1/H2 购买提示</div>';
+    h += '<div class="pkhd">生成时间 ' + esc(data.gen || "").replace("T", " ").slice(0, 19) +
+      ' · 扫描 ' + data.scanned + ' 只 · 命中 ' + data.count + ' 只 · tag=' + esc(data.tag || "") +
+      '<br>⚠ <b>纯观察提示，非买入信号</b>；H1/H2 均为预注册草案，无已验证超额。</div>';
+    h += '<table><tr><th>模型</th><th>名称</th><th>涨跌</th><th>量比</th><th>上影</th><th>大单(亿)</th><th>质量</th><th>成交额(亿)</th><th>预挂/止损</th></tr>';
+    data.results.forEach(function (r) {
+      var cls = r.model === "H2" ? ' style="background:rgba(0,180,120,0.08)"' : "";
+      h += '<tr' + cls + '><td><b>' + esc(r.model) + '</b></td>' +
+        '<td>' + esc(r.name) + '<span class="code">' + esc(r.code) + '</span></td>' +
+        '<td class="num ' + (r.chg >= 0 ? "up" : "dn") + '">' + (r.chg >= 0 ? "+" : "") + r.chg + '%</td>' +
+        '<td class="num">' + r.vr + '</td>' +
+        '<td class="num">' + r.sh + '%</td>' +
+        '<td class="num ' + (r.flow > 0 ? "up" : "dn") + '">' + r.flow + '</td>' +
+        '<td>' + esc(r.grade) + '</td>' +
+        '<td class="num">' + r.amt + '</td>' +
+        '<td class="num">' + (r.limit || "—") + ' / ' + (r.stop || "—") + '</td></tr>';
+    });
+    h += '</table>';
+    box.innerHTML = h;
+  }
+  // 异步加载
+  fetch("/api/h1h2-alerts").then(function (r) { return r.json(); }).then(renderH1H2).catch(function (e) {
+    var box = document.getElementById("pkH1H2Box");
+    if (box) box.innerHTML = '<div class="sec pkBig">🔍 H1/H2 购买提示</div><div class="fempty">加载失败：' + esc(e.message) + '</div>';
+  });
+})();
