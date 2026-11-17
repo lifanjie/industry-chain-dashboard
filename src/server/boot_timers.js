@@ -297,3 +297,32 @@ require(ROOT + "/src/server/news_push_day.js").start(DATA);
  *   而收盘链 15:05 那一次拿到的就是这一天的"最终值"（实测 `sentiment/` 12 份存档的 `margin.date` 全部早于归档日）
  *   ⇒ 只补 events/sectors/sentiment 三步，**不重算** picks/leftside（会改当日留痕）；⚠ 必须早于 22:00 的作战单。 */
 require(ROOT + "/src/server/chain_late.js").start(DATA);
+
+/* ★ 2026-11-18 H1/H2 购买提示扫描（14:50 盘中 + 22:00 盘后）
+ *   逻辑在 src/server/h1h2_scan.js；不受闸门约束（纯观察提示）；
+ *   输出 data/h1h2_alerts.json + alerts_delivery webhook。
+ *   H1H2_OFF=1 关闭。 */
+try {
+  if (process.env.H1H2_OFF !== "1") {
+    const h1h2 = require(ROOT + "/src/server/h1h2_scan.js");
+    let lastH1H2Key = "";
+    function tickH1H2() {
+      const now = new Date();
+      const hhmm = String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
+      const dayKey = now.toISOString().slice(0, 10);
+      // 14:50 盘中扫描（窗口 14:48–14:55）
+      if (hhmm >= "14:48" && hhmm <= "14:55" && lastH1H2Key !== dayKey + "_pm") {
+        lastH1H2Key = dayKey + "_pm";
+        h1h2.scan({ log: console.log, tag: "14:50" });
+      }
+      // 22:00 盘后扫描（窗口 21:58–22:10）
+      if (hhmm >= "21:58" && hhmm <= "22:10" && lastH1H2Key !== dayKey + "_night") {
+        lastH1H2Key = dayKey + "_night";
+        h1h2.scan({ log: console.log, tag: "22:00" });
+      }
+    }
+    setInterval(tickH1H2, 5 * 60000);
+    setTimeout(tickH1H2, 20000);
+    console.log("[h1h2] H1/H2 购买提示已启用：14:50 盘中 + 22:00 盘后（H1H2_OFF=1 关）");
+  }
+} catch (e) { console.error("[h1h2] 启动失败：" + e.message); }

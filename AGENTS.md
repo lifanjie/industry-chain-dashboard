@@ -16,7 +16,7 @@
 >   **前端 → `public/`（脚本在 `public/js/`、图标在 `public/icons/`）**、数据 → `data/`、源码 → `src/{core,fetch,server,shared}`。
 >   **根目录 297 → 12 个文件**（只剩入口 `server.js`、两个根常量、`.env` 凭据与工程配置）。
 >   P1 优化（评估方案第一批）已完成：**反向依赖 6 → 0、循环依赖 2 → 0、根目录 14 → 11、
->   `tools/dev` 79 → 26**（判据 = **有没有活的下游**：逐文件清单与依据见 `archive/dev-scripts/INDEX.md`；`scripts/acceptance.js` 按**实测**钉在 ≤25，不再用 P1 当天的 15），并补 `.editorconfig` / `.nvmrc` / `deploy/ci.sh` 与 `npm run audit|check`。
+>   `tools/dev` 79 → 27**（判据 = **有没有活的下游**：逐文件清单与依据见 `archive/dev-scripts/INDEX.md`；`scripts/acceptance.js` 按**实测**钉在 ≤25，不再用 P1 当天的 15），并补 `.editorconfig` / `.nvmrc` / `deploy/ci.sh` 与 `npm run audit|check`。
 >   P2 进行中：**内联 `on*` 207 → 0**（页面标记与合并源口径都是 0）、内联 `<script>` 0（3568 行外链化）、
 >   **页面 `<style>` 0（656 行外链成 `public/css/*.css`，URL 仍扁平）**、
 >   **CSP 已从 Report-Only 收紧为强制**（`script-src` 去掉 `unsafe-inline`/`unsafe-eval`）；
@@ -41,7 +41,7 @@
   名字被任何代码文件**消费**就不搬（只被写入的输出/日志才允许搬）。
   但它改不了**别人对它的引用**（`path.join(DIR, "x.js")`、`execFileSync(..., ["x.js"])`、文档里的命令）——
   那些按 `--apply` 末尾打印的"引用点清单"逐条同步（P2 的做法见 `tools/dev/_p2_fix_refs.js`）。
-- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 552 个文件 / 1048 处；
+- `node scripts/check_requires.js` —— 全仓静态 `require("./…")` 路径完整性（**处数以脚本输出为准**，当前 556 个文件 / 1058 处；
   `archive/` 有意排除在外 —— 那里面是历史脚本，不再随重构维护）：每搬一步都要跑。
 - **拆大文件的验证链（P2，改 `picks_core.js` 前必读）**：`docs/P2_拆分与逐字节验证.md`。三条固定动作：
   ① 用 **`DSH_DATA_DIR`** 指向**冻结的数据副本**再跑 `--reexport`（产物依赖 `data/` 里逐日增长的存档，
@@ -206,7 +206,7 @@
     （页面标记 + 它加载的脚本 + 它 `<link>` 的样式表；**唯一实现** —— `test_dashboard` 以前自己又写了一份
     `srcPlus`，本轮就因为那份没同步而红了 7 条）；**纯标记**断言用 `htmlMarkup`/`mobMarkup`
     —— 混用会误判负向断言与"内联 `on*` 计数"。
-- **源码分层（P5+P7，已完成）**：**218** 个运行模块在 `src/`，按职责分四层 ——
+- **源码分层（P5+P7，已完成）**：**219** 个运行模块在 `src/`，按职责分四层 ——
   `src/core/`（各 `*_core` + `quality`/`snapshot_health`/`badge_clock`/`futures_core` + ★ `gate_candidates`（买法**预注册待裁决项**，无生产路径读它）·★ `exec_eval`（买法留出检验**唯一实现**）·
   报表三件（`text_width`/`backtest_report`/`backtest_stats`）·公式池三件（`formulas_ext`/`cost_formulas`/`combo_formulas`，都表驱动、各带 `selftest()`，判据见 `docs/选股公式借入可行性.md`）·**Loop Engineering 二十二件**（入口 `scripts/loop.js`）·`picks_core` 拆出的 25 个）·
   `src/fetch/`（各 `*_fetch` + 期货日线/character/news/cross/sentiment 存档 + ★ `news_feed` + 付费行情 `ashare_quote`/`ashare_pe`）·
