@@ -445,6 +445,7 @@ async function fetchAll(opts) {
   return out;
 }
 
+const AA = require("./auction_archive.js");   /* ★ 2026-11-17 竞价快照单独存档（早/晚两点 → auction_history/，不碰 history/） */
 /* ---------- 4. 落盘（零成功保护 + 同日合并补全 + prev 备份） ---------- */
 function saveResult(snap, dir, keep, opts) {
   const o = opts || {};
@@ -579,8 +580,8 @@ function startServerSnapshot(opts) {
   const log = (...a) => { if (!silent) console.log(...a); };
 
   let running = false;
-  let snapshotting = false, lastPostCloseDay = null, lastAuctionDay = null;   /* ★ N287 收盘后补一次 / ★ 2026-10-06 ③ 竞价窗口（判定都在 snapshot_schedule.js） */
-  async function doSnapshot(reason) {
+  let snapshotting = false, lastPostCloseDay = null, lastAuctionDay = null, lastAuctionLateDay = null;   /* ★ N287 收盘后补一次 / ★ ③ 竞价早窗 / ★ 2026-11-17 晚窗（判定都在 snapshot_schedule.js） */
+  async function doSnapshot(reason, kind) {
     if (snapshotting) return;
     snapshotting = true;
     try {
@@ -589,6 +590,7 @@ function startServerSnapshot(opts) {
       const r = saveResult(snap, dir, keep);
       if (r.saved) {
         log("[" + new Date().toLocaleTimeString() + "] 快照完成 " + snap.count + " 只 → " + r.path + (snap.failed.length ? "，失败 " + snap.failed.length : ""));
+        if (kind === "auction" || kind === "auction-late") { try { AA.append(dir, kind, snap); } catch (e) { log("[竞价存档] 异常:", e.message); } }
         if (typeof cfg.onAfterSave === "function") { try { cfg.onAfterSave(r, snap); } catch (e) { log("[快照] onAfterSave 异常:", e.message); } }
       } else {
         log("[" + new Date().toLocaleTimeString() + "] ⚠️ 快照失败(0只，已保留上次有效文件) → " + r.path +
@@ -611,12 +613,12 @@ function startServerSnapshot(opts) {
   // ★ N287：交易时段外**收盘后还补一次**（15:05–15:59，一天一次）—— 否则 9 个收盘步骤当天一次都不跑：tick 相位跟着启动时刻走，只有启动分钟 ≡0 (mod 5) 才恰好命中 15:05（实测起于 15:04:29 ⇒ 68 次 tick 全落在 :0x:30、8 次链跑全是「成功 3 / 跳过 10」）
   setInterval(() => {
     /* ★ closedDay：长假里"收盘后补一次"也不补 —— 否则每个假日 15:05 都白跑一遍收盘链 */
-    const due = sched.dueSnapshot(new Date(), { inWindow: inTradingWindow, lastPostCloseDay: lastPostCloseDay, lastAuctionDay: lastAuctionDay, closedDay: (d) => ["holiday", "weekend"].indexOf(TD.dayStateOf(d, DIR).state) >= 0 });
-    /* ★ ③ 竞价窗口（09:15–09:25，一天一次）：只更新 market_latest.json（saveResult 的 preOpen 不写 history/） */
-    if (due) { if (due.kind === "auction") lastAuctionDay = due.day; else if (due.day) lastPostCloseDay = due.day;
-      doSnapshot(due.kind === "in-session" ? "定时" : (due.kind === "auction" ? "竞价窗口" : "收盘后补一次")); }
+    const due = sched.dueSnapshot(new Date(), { inWindow: inTradingWindow, lastPostCloseDay: lastPostCloseDay, lastAuctionDay: lastAuctionDay, lastAuctionLateDay: lastAuctionLateDay, closedDay: (d) => ["holiday", "weekend"].indexOf(TD.dayStateOf(d, DIR).state) >= 0 });
+    /* ★ ③ 竞价窗口（早 09:15 / 晚 09:23–09:25，各一天一次）：只更新 market_latest.json + 单独存档（saveResult 的 preOpen 不写 history/） */
+    if (due) { if (due.kind === "auction") lastAuctionDay = due.day; else if (due.kind === "auction-late") lastAuctionLateDay = due.day; else if (due.day) lastPostCloseDay = due.day;
+      doSnapshot(due.kind === "in-session" ? "定时" : (due.kind === "auction" ? "竞价窗口(早)" : (due.kind === "auction-late" ? "竞价窗口(晚)" : "收盘后补一次")), due.kind); }
   }, intervalMin * 60 * 1000);
-  log("[snapshot] 已启动：交易时段每 " + intervalMin + " 分钟自动快照，**竞价窗口 09:15–09:25 补一次**（③）、收盘后（15:05–15:59）补一次 → " + dir);
+  log("[snapshot] 已启动：交易时段每 " + intervalMin + " 分钟自动快照，**竞价窗口 09:15–09:25 补一次**（③ 早）+ 晚点 09:23–09:25 再补一次（两点存档 auction_history/）、收盘后（15:05–15:59）补一次 → " + dir);
   return { doSnapshot };
 }
 

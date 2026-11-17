@@ -284,6 +284,8 @@ require(ROOT + "/src/server/news_agent_night.js").start(DATA);
  *     由 `GET /api/intraday-marks` 下发（与 `/api/side-history` 同一条路：动态小产物走 API）。
  *     收盘链跑完后界面自动回到「收 X 口径」；盘中名单与收盘名单**必然不同**，这不是故障。 */
 require(ROOT + "/src/server/intraday_marks.js").start(DATA);
+/* ★ 2026-11-17 竞价轨迹（候选级 pro /v1/auction）：交易日 ≥09:26 一次；逻辑在 src/server/auction_marks.js */
+require(ROOT + "/src/server/auction_marks.js").start(DATA);
 
 /* ★ 白天把「已分析好的消息面」推到生产（11:35 / 15:10 各一次）：逻辑与接线都在
  *   src/server/news_push_day.js。为什么要有它：语义分析只在 22:00 后当天一次跑 ⇒ 那批要到

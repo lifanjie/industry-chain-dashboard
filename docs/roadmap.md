@@ -1444,3 +1444,25 @@ assert-counts 基线留 88（偏松提示如实披露，收紧另需批准）。
 且 render_table.js 在长度容差边缘（1103/1100+5），另立一轮；② positions_panel.js 794 行逼近 HARD_CAP 800，
 下一轮应把刷新层拆独立文件（五处登记）；③ 编辑期间行序/筛选冻结是有意取舍（页脚已说明）；
 ④ assert-counts 基线偏松（88 vs 137）；⑤ 结构体检报告随本轮门禁自动刷新（test/public 行数、data 逐日增长）。
+
+## §七百六十二 竞价链接入：MCP pro 同步 + 候选级 /v1/auction + 晚点存档 + 前端块（2026-11-17）
+
+**缘起**：用户问「当前数据源能否满足集合竞价买入和卖出判定」→ 评估「部分满足」→ 用户拍板五项：用 pro Key / 候选级接线+双点验收 / 预算闸 2000 不动 / 因子不接线 / 节拍增强+前端区块一起做。
+
+**WS0 MCP Key 同步 pro**：`~/.dsh/profiles/desktop/cordis.patch.yml` 仅 L194/200 两行（旧值备份 `.bak-20261117`；Key 值不进日志/文档，sha256 对拍 `.env` 一致）。cordis 热加载生效。判据：`ashare_usage` ⇒ **tier=pro / 500000 / left 480378 / per_min 300 / 13 项 heavy**；`ashare_auction sh600519` ⇒ **83 行 + 完整 meta**。
+
+**形状与保留期实测**：SDK `cli.request` 回**完整信封**（meta 在 data 兄弟位）⇒ `call()` 加 **keepMeta opt-in**（+2 行，norm 默认契约不变）；`volume` 累计匹配量（取末行不求和）；`stage` 语义未核 ⇒ 相位按钟点分；历史模式无 `open_px` ⇒ `openIsLast`。`stock-history` 秒级，可用下界 **2024-06-03（148 行，≥29 个月）**，覆盖 >500 天样本深度；2025-06-02 一次上游失败（不扣次数）≠ 边界。
+
+**接线（候选级）**：新模块 `auction_archive.js`（竞价快照单独存档）/ `auction_fetch.js`（pro 端点唯一消费，summarize 纯描述+selftest 11 向量）/ `auction_marks.js`（交易日 ≥09:26 一天一次；候选=盘中名单四块∪持仓；`--all` 手动全池超闸余量**拒执行**）；`/api/auction-marks` 与 intraday-marks 共用路由；boot_timers 挂钩；前端 `auction_view.js` 块进桌面盘前/盘中口径区（四处登记，**sw v223**）。**纯描述性，非买卖信号；因子进选股仍不接线（须预注册+留出）**。
+
+**节拍增强**：`snapshot_schedule` 晚窗 **09:23–09:25**（必须排在早分支之前——早分支 `return …?null:…` 会短路）；`snapshot_core` 存档钩子（早/晚都存）；`auction_history/YYYYMMDD.json` 永久样本（默认不进 zip；零成功不存/坏档拒覆盖/幂等；字段缩减无资金流列）。
+
+**双点验收（证据 `archive/dev-out/_auction_acceptance_20261117.log`）**：早点 09:18:46 `date=2026-11-17 · dateSrc=quote · 2220/2220`（东财 0→腾讯降级补回）⇒ **③「当日数据」成立**；晚点交付被长命令阻塞到 09:31（已开盘）⇒ 「窗口内变化」子判据**本日证据不足**（30/30 含开盘跳变），如实记录；明日用早/晚两点**存档对拍**补强。
+
+**门禁与纪律**：`test_auction.js` **61 项**（零上游、注入面、CLI 真 spawn）；`test_phase_windows` **101 项**（09:24 语义改 auction-late、早晚 reason 双钉——断言变强不减弱）；constraints:update 登记新套件+v223 指纹+AGENTS 数字（**217/551/1031/16526**，字节中性 65185）；lint 6 规则 ✓；pack --check ✓（动态 require 登记 +1、BACKEND +3）。行数实测全在容差：ashare_source 619(+5)/snapshot_core 626(+4)/schedule 54(+5)/boot_timers 300(+2)/server 1290(+4)/picks_intra_view 118(+1)/test_phase_windows 566(+1)，**未抬基线**。
+
+**红线留痕**：起点脏（positions WIP 5 文件，含 sw.js）⇒ 停下问人 ⇒ 用户拍板等提交（25ab909，CACHE v222）再动代码 ⇒ 本轮壳版本顺延 **v223** 避撞车；一个提交可 revert，**未 push**。
+
+**收尾实测（09:50）**：服务重启 pid **22036**（旧 13376），就绪行含「竞价窗口补两次（早/晚）」+「[auction-marks] 已启用」；启动 +20s 即生成当日产物 **候选 25/26（失败 1：601059 上游 502，如实列不冒充）**，keepMeta 端到端成立（汉威科技 300007：gapPct −1.06% / chgPct −0.79% / volCancel 54 / volNoCancel 761 / upPx 46.27 / openIsLast=false）；`GET /api/auction-marks` 带会话 **HTTP 200 · ok=true · n=25/26**；`auction_history/20261117.json` pro=25（今日早/晚自由快照错过窗口——重启在 09:47，明日起两点齐全）。`test_render_diff` **42/42**：修一条**既有**脆弱断言（「对比区间」判据原测弹窗 body 的 70 字切片，存档 20 天 + 2220 只把表头推过 70 字 ⇒ 假红；改测全文 bodyFull，意图不变、净 0 行，与本轮功能改动无关）。**另修一条门禁既有假红**（HEAD worktree 对照证明非本轮引入）：03:04 强化的「服务端与前端规则一致」断言有两个潜坑——① `AS.evaluate({})` 内部再读一次快照，盘中 5 分钟快照落在两次读之间 ⇒ 给 evaluate 加 `o.ctx` 注入、对拍喂同一份 ctx（alerts_server 净 0 行）；② eval 本身不发 label，前端显示走 `AAlerts.LABEL[rule]||rule`（render_table.js）、服务端 evaluate 同款映射，而断言拿「裸 eval（空 label）」对「映射后 items」⇒ **只要有告警触发必假红**（实测 603893 ma20dn/cost 两条：前端空 label vs 服务端「跌破MA20/持仓亏损」）；engine 改按显示同款映射后再对拍（净 0 行）。修后 test_dashboard **601/601 ×2**（真告警在触发，对拍不再空转）、三态 **30/30**。**自查抓到自己造的垃圾**：bash `2>nul` 在 MSYS 下落成根目录 `nul` 文件 ⇒ root-files claim 13≠12、三态门 2 红（test_dashboard 本机 600/exit1、N209 三态 exit1）——删后 constraints ✓、`test_data_state_counts` **30/30** ✓。教训：MSYS bash 里丢弃输出用 `2>/dev/null`，不用 `2>nul`。
+
+**还剩**：① 明日（11-18）生产首跑新节拍：早/晚两快照 + auction_history 两点 + auction_marks ≥09:26 + 前端块；② 窗口内变化子判据存档对拍；③ 全池 pro 监控须另批闸（2000→≥2220）；④ 竞价因子进选股须预注册+留出（本轮只攒样本）。

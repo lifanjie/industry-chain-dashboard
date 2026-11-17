@@ -45,6 +45,7 @@
 | `us_fetch.js` | **美股行情**（新浪 hq.sinajs，含**布局自检**：现价/昨收反算 vs 上游涨跌幅，差 >0.15pp 标 suspect 并剔除） | ✅ |
 | `alerts_core.js` | **A股预警规则引擎**（PC/手机共用：涨跌幅/放量/资金异动/MA20/持仓止损） | ✅ |
 | `signals_core.js` | **今日信号引擎**（连续净流入/净流出 · 低位转折/低位观察 · 放量新高 · 质量动量；全库扫描，PC/手机共用。★ 2026-11-11 起浏览器用 `/api/snapshot` 的全库行情，不再只判当前链） | ✅ |
+| `auction_view.js` + `src/server/auction_marks.js` + `src/fetch/auction_fetch.js` + `src/server/auction_archive.js` | **竞价链（★ 2026-11-17，候选级 pro `/v1/auction`）**：交易日 ≥09:26 一天一次取候选（盘中名单四块 ∪ 持仓）竞价轨迹 → `auction_marks.json`（`GET /api/auction-marks`，与 intraday-marks 共用路由）；前端块在桌面盘前/盘中口径区（sw v223，四处登记）。竞价快照早 09:15 / 晚 09:23–09:25 单独存档 `auction_history/YYYYMMDD.json`（永久样本，**默认不进 zip**；零成功不存档 / 坏档拒覆盖 / 同 kind+ts 幂等）。`--all` 手动全池，超预算闸余量**拒执行**（闸 2000/日不动，调闸先问人）。纯描述性（价/量/触及涨跌停），**非买卖信号**；因子进选股须预注册+留出。手动：`node src/server/auction_marks.js [--show [--date=…] \| --fetch \| --all]`；开关 `AUCTION_MARKS_OFF=1` | ✅ |
 | `src/server/snapshot_api.js` | **全库行情接口**（`GET /api/snapshot`）——把已生成的 `market_latest.json` 压成 code→[price,chg,vol,mainFlow]；只转发、不重算信号；按 mtime 缓存、`SNAPSHOT_DIR` 可覆盖；文件缺失回 `{ok:false,why}` | ✅ |
 | `events_data.js` | **事件与催化数据**（解禁/财报披露/业绩预告/龙虎榜/机构调研/大宗交易/融资融券，覆盖 967/968） | ✅ |
 | `events_fetch.js` | 事件数据抓取器（收盘后由 server.js 自动更新，也可手动 `node src/fetch/events_fetch.js`） | ✅ |

@@ -608,7 +608,7 @@ function gzCachePut(file, size, mtime, enc, buf) {
 const STATIC_ALLOW = new Set([  "storage_dashboard.html", "mobile.html", "auth.html", "lhb.html", "limitup.html", "us.html", "news.html", "picks.html",
   "dashboard.css", "mobile.css", "auth.css", "lhb.css", "us.css", "nav.css", "workbench.css",
   "manifest.webmanifest", "sw.js",
-  "ui_core.js", "sectors_panel.js", "chain_panel.js", "compare_panel.js", "backtest_panel.js", "news_feed_view.js", "news_filter_parts.js", "news_filter_view.js", "news_view.js", "news_app.js", "picks_app.js", "sectors_view.js", "picks_side_view.js", "picks_intra_view.js", "auth_app.js", "mobile_app.js", "mobile_boot.js", "dashboard_app.js", "push_view.js", "focus_trap.js", "dashboard_boot.js", "event_delegate.js", "pw_policy.js", "sort_registry.js", "market_data.js", "quote_source.js", "cyq_core.js", "cyq_analysis.js", "chart_view.js", "positions_panel.js", "positions.js", "signals_view.js", "signals_panel.js", "render_table.js", "lhb_app.js", "lhb_detail.js", "limitup_ui.js", "lhb_spark.js", "lhb_cross.js", "lhb_ops.js", "table_export.js",
+  "ui_core.js", "sectors_panel.js", "chain_panel.js", "compare_panel.js", "backtest_panel.js", "news_feed_view.js", "news_filter_parts.js", "news_filter_view.js", "news_view.js", "news_app.js", "picks_app.js", "sectors_view.js", "picks_side_view.js", "picks_intra_view.js", "auction_view.js", "auth_app.js", "mobile_app.js", "mobile_boot.js", "dashboard_app.js", "push_view.js", "focus_trap.js", "dashboard_boot.js", "event_delegate.js", "pw_policy.js", "sort_registry.js", "market_data.js", "quote_source.js", "cyq_core.js", "cyq_analysis.js", "chart_view.js", "positions_panel.js", "positions.js", "signals_view.js", "signals_panel.js", "render_table.js", "lhb_app.js", "lhb_detail.js", "limitup_ui.js", "lhb_spark.js", "lhb_cross.js", "lhb_ops.js", "table_export.js",
   "presets.js", "fin_data.js", "h1_data.js", "quality.js", "us_data.js", "us_app.js", "us_core.js", "us_chains.js", "us_link.js", "site_nav.js", "theme_core.js",
   "futures_core.js", "futures_data.js", "futures_view.js",
   "picks_view.js", "picks_data.js", "night_data.js",
@@ -1003,8 +1003,8 @@ function handleRequest(req, res) {
    * `leftside_core.compute`）；这里只读、只转发。
    * ⚠ 还没生成（新部署 / 当天还没到 11:30 / 休市 / 收盘链已覆盖）时是 `{missing:true, why}` ——
    *   那是「还没有」，不是错误：界面按空态显示，收盘链跑完后自动回到「收 X 口径」。 */
-  if (p === "/api/intraday-marks") {
-    const IM = require("./src/server/intraday_marks.js");
+  if (p === "/api/intraday-marks" || p === "/api/auction-marks") {   /* ★ 2026-11-17 竞价轨迹（候选级）同走这条路：动态小产物走 API */
+    const IM = p === "/api/auction-marks" ? require("./src/server/auction_marks.js") : require("./src/server/intraday_marks.js");
     res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
     res.end(JSON.stringify(Object.assign({ ok: true }, IM.read(DATA))));
     return;

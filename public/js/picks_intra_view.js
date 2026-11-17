@@ -32,8 +32,9 @@ function loadIntradayMarks(cb) {
   }).then(function (j) {
     pkIntraLoading = false;
     pkIntra = (j && j.plans) ? j : null;      /* 还没生成（新部署/没到窗口/休市）⇒ null，不是错误 */
+    if (typeof loadAuctionMarks === "function") loadAuctionMarks(cb);   /* ★ 2026-11-17 竞价轨迹随盘中名单一起拉（单飞） */
     if (cb) cb();
-  }).catch(function () { pkIntraLoading = false; pkIntra = null; if (cb) cb(); });
+  }).catch(function () { pkIntraLoading = false; pkIntra = null; if (typeof loadAuctionMarks === "function") loadAuctionMarks(cb); if (cb) cb(); });
 }
 
 /** 生效判据（**唯一**）：产物的数据日比收盘包的数据日**新** —— 只比两个数据日，前端不做钟点判断。
@@ -112,5 +113,5 @@ function pkIntraListHtml() {
     '<div class="pkhd"><b>这四份与上方各块名单必然不同</b>：用的是当日快照价，而日线还没有当日那根 —— ' +
     "这不是故障。收盘链（≥15:05）跑完后本节自动消失，各块回到收盘口径。</div>" + body;
   if (pkIntra.note) h += '<div class="pkhd why">' + esc(pkIntra.note) + "</div>";
-  return h;
+  return h + (typeof auctionBlockHtml === "function" ? auctionBlockHtml() : "");   /* ★ 2026-11-17 竞价轨迹块（auction_view.js；缺脚本⇒不显示，不报错） */
 }

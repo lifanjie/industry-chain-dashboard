@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-11-16T19:00:37",
-  "reason": "v222 壳指纹同步：持仓第二轮操作BUG修复（positions.js/positions_panel.js/dashboard.css）；断言站点只增（test_positions_panel 88→137）",
+  "updatedAt": "2026-11-17T01:31:28",
+  "reason": "2026-11-17 竞价链：test_auction.js 新套件入断言站点基线（61 站点）+ check/test:all 命令集 +1（只增不删）+ sw v223 壳指纹（auction_view.js 进 SHELL）+ AGENTS 数字 217/551/1031/16526 同步实测；门禁只变强",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,9 +9,9 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v222",
-    "digest": "922caeab6d52",
-    "count": 85,
+    "cache": "dsh-shell-v223",
+    "digest": "36cf6cfe8f86",
+    "count": 86,
     "unresolved": [
       "m"
     ],
@@ -27,7 +27,7 @@
     ],
     "files": {
       "mobile.html": "f23cb2e57232",
-      "storage_dashboard.html": "894dee61340f",
+      "storage_dashboard.html": "76ed91a05fe8",
       "us.html": "62fdfbb823ea",
       "us.css": "4422cf659330",
       "us_app.js": "74e884f3ff3c",
@@ -66,7 +66,8 @@
       "news_filter_view.js": "1d4aa650a92b",
       "sectors_view.js": "65cfdd4df856",
       "picks_side_view.js": "7d43ce54ae2d",
-      "picks_intra_view.js": "84a1b1f65530",
+      "picks_intra_view.js": "63592e58c0d6",
+      "auction_view.js": "8ae523c3a312",
       "auth_app.js": "bc2769c4961d",
       "mobile_app.js": "726e96f1c50d",
       "mobile_boot.js": "ccbac203999e",
@@ -190,6 +191,7 @@
       "node test/test_news_board_query.js",
       "node test/test_boot_timers.js",
       "node test/test_phase_windows.js",
+      "node test/test_auction.js",
       "node test/test_table_align.js",
       "node test/test_signals_panel.js",
       "node test/test_sectors_panel.js",
@@ -289,6 +291,7 @@
       "node test/test_news_board_query.js",
       "node test/test_boot_timers.js",
       "node test/test_phase_windows.js",
+      "node test/test_auction.js",
       "node test/test_table_align.js",
       "node test/test_signals_panel.js",
       "node test/test_sectors_panel.js",
@@ -322,6 +325,7 @@
       "test_ashare_pe.js": 45,
       "test_ashare_quote.js": 39,
       "test_ashare_source.js": 162,
+      "test_auction.js": 61,
       "test_auth.js": 126,
       "test_backtest.js": 39,
       "test_backtest_panel.js": 38,

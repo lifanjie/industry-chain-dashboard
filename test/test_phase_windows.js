@@ -347,9 +347,9 @@ const rm = p => { try { fs.rmSync(p, { recursive: true, force: true }); } catch 
     chk("★ 窗口常量：09:15–09:25（集合竞价），右开 ⇒ 09:25 那一分钟已属交易时段",
       SS.AUCTION_FROM === 9 * 60 + 15 && SS.AUCTION_TO === 9 * 60 + 25);
     const h = SS.dueSnapshot(at(9, 20), O);
-    chk("★ 09:20 命中且 kind=auction（09:15 / 09:24 也命中；09:14 / 09:25 一律 null）",
+    chk("★ 09:20 命中且 kind=auction（09:15 也命中；★ 2026-11-17 起 09:24 属晚竞价 auction-late；09:14 / 09:25 一律 null）",
       h && h.kind === "auction" && h.day === "2026-10-7" &&
-      (SS.dueSnapshot(at(9, 15), O) || {}).kind === "auction" && (SS.dueSnapshot(at(9, 24), O) || {}).kind === "auction" &&
+      (SS.dueSnapshot(at(9, 15), O) || {}).kind === "auction" && (SS.dueSnapshot(at(9, 24), O) || {}).kind === "auction-late" &&
       SS.dueSnapshot(at(9, 14), O) === null && SS.dueSnapshot(at(9, 25), O) === null, JSON.stringify(h));
     chk("★ 竞价一天一次（lastAuctionDay 已置位 ⇒ null），但**收盘后补一次仍可用**（两槽互不吞）",
       SS.dueSnapshot(at(9, 20), Object.assign({}, O, { lastAuctionDay: h.day })) === null &&
@@ -362,8 +362,9 @@ const rm = p => { try { fs.rmSync(p, { recursive: true, force: true }); } catch 
     const preOpen = /const preOpen = \(_now\.getHours\(\) \* 60 \+ _now\.getMinutes\(\)\) < 9 \* 60 \+ 25;/.test(SCSRC);
     chk("★ 写入侧的 `preOpen` 守卫在（<09:25 只写 market_latest.json、不写 history/）—— 「9 个收盘步骤的产物被一次竞价快照覆盖」这类事故的前提就是它没了",
       preOpen && /store\.count >= MIN_HIST && !preOpen/.test(SCSRC));
-    chk("★ 宿主接线：把 `lastAuctionDay` 传下去、并给这次快照一个能认出来的 reason（`竞价窗口`）",
-      /lastAuctionDay: lastAuctionDay/.test(SCSRC) && /"竞价窗口"/.test(SCSRC) &&
+    chk("★ 宿主接线：把 `lastAuctionDay`/`lastAuctionLateDay` 传下去、早晚各有可认的 reason（`竞价窗口(早)`/`竞价窗口(晚)`）",
+      /lastAuctionDay: lastAuctionDay/.test(SCSRC) && /lastAuctionLateDay: lastAuctionLateDay/.test(SCSRC) &&
+      /"竞价窗口\(早\)"/.test(SCSRC) && /"竞价窗口\(晚\)"/.test(SCSRC) &&
       /due\.kind === "auction" \?/.test(SCSRC));
     const BT = fs.readFileSync(path.join(ROOT, "src", "server", "boot_timers.js"), "utf8");
     chk("★ 就绪日志说得出这条节拍（没有它，排查时分不清「没挂上」和「还没到 09:15」）",

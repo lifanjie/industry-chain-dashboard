@@ -109,7 +109,7 @@ function readFuturesData(dir) { return Ctx.readFuturesData(dir || DIR); }
 /* ---------- 评估 ---------- */
 function evaluate(opts) {
   const o = opts || {};
-  const ctx = buildContext();
+  const ctx = o.ctx || buildContext();   /* ★ 2026-11-17 可注入同一份 ctx：对拍类判据必须两边喂**同一份**快照上下文，否则盘中 5 分钟快照落在两次读之间 ⇒ 假红（实测 10:12 命中） */
   if (ctx.error) return { error: ctx.error };
   const cfg = Object.assign({}, ctx.cfg, o.cfg || {});
   const list = ctx.AAlerts.eval({ map: ctx.map, bars: ctx.bars, meta: ctx.meta, positions: ctx.positions, cfg: cfg, today: ctx.today, pool: ctx.pool });

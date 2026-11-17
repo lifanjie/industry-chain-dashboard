@@ -216,6 +216,7 @@ run "回填行重跑守卫"  node test/test_picks_bfguard.js
   run "消息面板筛选分页" node test/test_news_board_query.js
   run "启动装配搬家守卫" node test/test_boot_timers.js
   run "两条相位窗口（盘中八槽 / 盘后晚补）" node test/test_phase_windows.js
+  run "竞价链接入（晚点窗口/存档/候选轨迹）" node test/test_auction.js
   run "前端表格列对齐（表头格数 = 每行格数）" node test/test_table_align.js
   run "消息面推送（本机→生产）" node test/test_push_news.js
   run "成交量单位（股↔手）唯一判定" node test/test_vol_unit.js

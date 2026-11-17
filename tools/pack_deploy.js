@@ -92,6 +92,9 @@ const BACKEND = [
    * 盘中口径标记（短线/中线/左侧/右侧四块名单在**八槽**各重算一次，另写 intraday_marks.json；
    *   窗口判据在 intraday_schedule.js，本模块只编排 —— 它自己贴长度棘轮的说法是「不碰收盘链的两份产物」）。 */
   "src/server/intraday_marks.js",
+  /* ★ 2026-11-17 竞价链：候选轨迹编排 + pro /v1/auction 消费 + 竞价快照单独存档。
+   *   auction_history/ 是永久样本存档，**默认不进 zip**（deploy_data 未分类目录默认不带，与 market_latest 同类）。 */
+  "src/server/auction_marks.js", "src/fetch/auction_fetch.js", "src/server/auction_archive.js",
   /* ★ 2026-11-06：龙虎榜/涨停板晋级看板的取数（src/fetch/lhb_live.js，60s 缓存 + 晋级率聚合）与
    *   `/api/lhb` 路由（src/server/lhb_api.js）。页面是 public/lhb.html（FRONTEND 三件套之一）。 */
   "src/fetch/lhb_live.js", "src/fetch/lhb_seats.js", "src/server/lhb_api.js",
@@ -403,7 +406,7 @@ const FRONTEND = [
   /* P2 前端拆分：页面 <style> 外链成的样式表（URL 扁平：/dashboard.css 等，磁盘在 public/css/） */
   "public/css/dashboard.css", "public/css/mobile.css", "public/css/auth.css", "public/css/lhb.css", "public/css/us.css", "public/css/nav.css", "public/css/workbench.css",
   /* C 阶段拆出的前端脚本（顺序与 HTML 里的 <script src> 一致） */
-  "public/js/ui_core.js", "public/js/sectors_panel.js", "public/js/chain_panel.js", "public/js/compare_panel.js", "public/js/backtest_panel.js", "public/js/news_feed_view.js", "public/js/news_filter_parts.js", "public/js/news_filter_view.js", "public/js/news_view.js", "public/js/news_app.js", "public/js/picks_app.js", "public/js/sectors_view.js", "public/js/picks_side_view.js", "public/js/picks_intra_view.js", "public/js/auth_app.js", "public/js/mobile_app.js", "public/js/mobile_boot.js", "public/js/dashboard_app.js", "public/js/push_view.js", "public/js/focus_trap.js", "public/js/dashboard_boot.js", "public/js/event_delegate.js", "public/js/pw_policy.js", "public/js/sort_registry.js", "public/js/market_data.js", "public/js/quote_source.js", "public/js/chart_view.js", "public/js/positions_panel.js", "public/js/positions.js", "public/js/signals_data.js", "public/js/signals_panel.js", "public/js/signals_view.js", "public/js/render_table.js", "public/js/lhb_app.js", "public/js/lhb_detail.js", "public/js/limitup_ui.js", "public/js/lhb_spark.js", "public/js/lhb_cross.js", "public/js/lhb_ops.js", "public/js/table_export.js",
+  "public/js/ui_core.js", "public/js/sectors_panel.js", "public/js/chain_panel.js", "public/js/compare_panel.js", "public/js/backtest_panel.js", "public/js/news_feed_view.js", "public/js/news_filter_parts.js", "public/js/news_filter_view.js", "public/js/news_view.js", "public/js/news_app.js", "public/js/picks_app.js", "public/js/sectors_view.js", "public/js/picks_side_view.js", "public/js/picks_intra_view.js", "public/js/auction_view.js", "public/js/auth_app.js", "public/js/mobile_app.js", "public/js/mobile_boot.js", "public/js/dashboard_app.js", "public/js/push_view.js", "public/js/focus_trap.js", "public/js/dashboard_boot.js", "public/js/event_delegate.js", "public/js/pw_policy.js", "public/js/sort_registry.js", "public/js/market_data.js", "public/js/quote_source.js", "public/js/chart_view.js", "public/js/positions_panel.js", "public/js/positions.js", "public/js/signals_data.js", "public/js/signals_panel.js", "public/js/signals_view.js", "public/js/render_table.js", "public/js/lhb_app.js", "public/js/lhb_detail.js", "public/js/limitup_ui.js", "public/js/lhb_spark.js", "public/js/lhb_cross.js", "public/js/lhb_ops.js", "public/js/table_export.js",
   /* 期货看板渲染（自包含：自带挂载/弹窗/刷新） */
   "public/js/futures_view.js",
   /* 选股连榜面板渲染（同上；并给主表名称列提供连榜徽章） */
@@ -574,6 +577,7 @@ const DYNAMIC_REQUIRES = [
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/alerts_server.js")', target: "src/server/alerts_server.js", why: "期货/夜盘告警节拍（startFuturesAlerts）—— 与上一条**逐字相同**，但文件里确实是两处，按处数登记" },
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/news_agent_night.js")', target: "src/server/news_agent_night.js", why: "22:00 后的消息面待分析队列" },
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/intraday_marks.js")', target: "src/server/intraday_marks.js", why: "交易日盘中八槽的口径标记（四块：短线/中线/左侧/右侧）" },
+  { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/auction_marks.js")', target: "src/server/auction_marks.js", why: "候选级竞价轨迹（交易日 ≥09:26 一次，pro /v1/auction；★ 2026-11-17）" },
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/chain_late.js")', target: "src/server/chain_late.js", why: "交易日 21:00–21:40 的盘后晚窗补跑（events/sectors/sentiment）" },
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/news_push_day.js")', target: "src/server/news_push_day.js", why: "白天 11:35 / 15:10 把已分析的消息面推到生产" }
 ];

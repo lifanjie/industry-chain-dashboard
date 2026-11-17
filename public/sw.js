@@ -1,7 +1,8 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v222";   /* ★ 2026-11-17（v222）：持仓管理与止损监控第二轮（操作 BUG 修复）—— positions.js / positions_panel.js
+const CACHE = "dsh-shell-v223";   /* ★ 2026-11-17（v223）：竞价轨迹块 auction_view.js 进 SHELL（候选级 pro /v1/auction，盘前口径区）⇒ 升版本。
+                                     ★ 2026-11-17（v222）：持仓管理与止损监控第二轮（操作 BUG 修复）—— positions.js / positions_panel.js
                                      （change/Enter 提交守卫 + 原位刷新 + 焦点保护 + 字段清洗 + 删行选中修正 + 清空入编辑态）、
                                      dashboard.css（台账表头 sticky）同步 ⇒ 升版本。
                                      ★ 2026-11-13（v221）：持仓管理与止损监控 IA/UI 重构 —— 新增 positions_panel.js
@@ -251,7 +252,7 @@ const SHELL = [
   "./news.html", "./picks.html", "./workbench.css", "./news_view.js", "./news_app.js", "./picks_app.js",
   "./lhb.html", "./limitup.html", "./lhb.css", "./lhb_app.js", "./lhb_detail.js", "./limitup_ui.js", "./lhb_spark.js", "./lhb_cross.js", "./lhb_ops.js", "./table_export.js",
   "./dashboard.css", "./mobile.css", "./auth.css", "./nav.css",
-  "./ui_core.js", "./sectors_panel.js", "./chain_panel.js", "./compare_panel.js", "./backtest_panel.js", "./news_feed_view.js", "./news_filter_parts.js", "./news_filter_view.js", "./sectors_view.js", "./picks_side_view.js", "./picks_intra_view.js", "./auth_app.js", "./mobile_app.js", "./mobile_boot.js", "./dashboard_app.js", "./push_view.js", "./focus_trap.js", "./dashboard_boot.js", "./event_delegate.js", "./pw_policy.js", "./sort_registry.js",
+  "./ui_core.js", "./sectors_panel.js", "./chain_panel.js", "./compare_panel.js", "./backtest_panel.js", "./news_feed_view.js", "./news_filter_parts.js", "./news_filter_view.js", "./sectors_view.js", "./picks_side_view.js", "./picks_intra_view.js", "./auction_view.js", "./auth_app.js", "./mobile_app.js", "./mobile_boot.js", "./dashboard_app.js", "./push_view.js", "./focus_trap.js", "./dashboard_boot.js", "./event_delegate.js", "./pw_policy.js", "./sort_registry.js",
   "./market_data.js", "./quote_source.js", "./cyq_core.js", "./cyq_analysis.js",
   "./chart_view.js",
   "./cyq_view.js",

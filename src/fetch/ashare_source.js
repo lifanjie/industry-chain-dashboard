@@ -464,7 +464,9 @@ async function call(method, args, opts) {
     let v = await queued(() => doIt(false));
     state.level = "normal"; state.reason = null;
     if (used != null) writeUsage(fp, used + 1);
-    return fin(Object.assign({ ok: true, state: "ok" }, norm(v)));
+    const n = norm(v);
+    if (o.keepMeta && v && typeof v === "object" && !Array.isArray(v) && v.ok && v.data) { n.meta = {}; ["preclose_px", "open_px", "up_px", "down_px", "hprice", "lprice", "is_limit_up", "is_limit_down", "date", "code", "count"].forEach(k => { if (v[k] !== undefined) n.meta[k] = v[k]; }); }   /* ★ 2026-11-17 opt-in 带出信封 meta（竞价判定用）；norm 默认契约不变，429+PoW 路仍只回 rows */
+    return fin(Object.assign({ ok: true, state: "ok" }, n));
   } catch (e) {
     const st = statusOf(e);
     const esc = escalationOf(e);

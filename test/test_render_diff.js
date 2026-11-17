@@ -325,13 +325,13 @@ const chk = (label, cond, extra) => {
         flowN: ((bt.flowIn || {}).items || []).length,
         chip: chip ? chip.textContent.replace(/\\s+/g, ' ').trim() : '',
         err: (typeof cmpLoadErr === 'string') ? cmpLoadErr : '',
-        body: body().replace(/\\s+/g, ' ').slice(0, 70) };
+        body: body().replace(/\\s+/g, ' ').slice(0, 70), bodyFull: body().replace(/\\s+/g, ' ') };
       closeModal();
       return JSON.stringify(out);
     })()`);
     const d = JSON.parse(r);
     chk("★ 点「📊 多日对比」一次就把存档拉下来并渲染（不必再点弹窗里的「↻ 重载数据」）",
-      d.pack > 0 && d.pack >= d.before && /对比区间/.test(d.body) && d.err === "",
+      d.pack > 0 && d.pack >= d.before && /对比区间/.test(d.bodyFull) && d.err === "",
       "存档 " + d.pack + " 天 ｜ 弹窗：" + d.body);
     chk("★ 从弹窗路径加载也要让信号索引重算（否则两类资金流恒为 0 只）",
       d.histIdx > 0 && d.histDays > 0 && d.flowN >= 0 && d.chip.indexOf("连续净流入 " + d.flowN) >= 0,

@@ -2297,7 +2297,7 @@ section("8l. 服务端主动告警（E2-5）+ Web Push 推送（E4-4）");
         "env=pos ⇒ " + cEnv.cfg.scope + " · env=all ⇒ " + cAll.cfg.scope +
         " · 无 env ⇒ " + cMemo.cfg.scope + "（memo 里 " + memoScope + "）");
   }
-  const ev = ctx.error ? null : AS.evaluate({});
+  const ev = ctx.error ? null : AS.evaluate({ ctx: ctx });   /* ★ 2026-11-17 与下面 engine 喂**同一份** ctx（evaluate 原来内部再读一次快照 ⇒ 盘中快照落在两次读之间时多重集假红；注入后对拍确定化，判据意图不变） */
   chk("评估可产出告警（与前端同一套 alerts_core 规则）", !!ctx.error || (!ev.error && Array.isArray(ev.items)),
     ctx.error ? ("无快照（" + ctx.error + "）⇒ 判不了（★ N181：登记站点）") : (ev.error || (ev.items.length + " 条 / 池 " + ev.pool + " 只")));
   chk("告警项含 code/name/rule/label/level/msg/ts", !!ctx.error || !(ev.items && ev.items.length) || ["code", "name", "rule", "label", "level", "msg", "ts"].every(k => k in ev.items[0]),
@@ -2310,7 +2310,7 @@ section("8l. 服务端主动告警（E2-5）+ Web Push 推送（E4-4）");
    *   现在改成**引擎级同池**：同一个 ctx、同一份 cfg、同一个 pool 喂两边 —— 这才是"规则没漂移"的真正判据，
    *   且与 scope/池子大小无关。它与「服务端 evaluate 用的是 buildContext 的池」由上面那条断言守着。★ 2026-11-17：删错误子句「有持仓⇒≥1 条告警」（0 条告警是合法结果；实测 01:22 加持仓触发假红），改**多重集逐条对拍**（code/rule/level/label），净变强；chk 站点数不变。 */
   const held = (ctx.positions || [])[0];
-  const engine = (!ctx.error && held) ? A.eval({ map: ctx.map, bars: ctx.bars, meta: ctx.meta, positions: ctx.positions, cfg: ctx.cfg, today: ctx.today, pool: ctx.pool }) : null;
+  const engine = (!ctx.error && held) ? A.eval({ map: ctx.map, bars: ctx.bars, meta: ctx.meta, positions: ctx.positions, cfg: ctx.cfg, today: ctx.today, pool: ctx.pool }).map(x => ({ code: x.code, rule: x.rule, level: x.level, label: A.LABEL[x.rule] || x.rule })) : null;   /* ★ 2026-11-17 label 按**前端显示同款**映射（render_table.js 用 AAlerts.LABEL[rule]||rule；eval 本身不发 label）⇒ 多重集对拍才是同口径（修 03:04 强化时漏的映射差：有告警触发时必假红） */
   chk("服务端与前端规则一致（同池同规则同结果）", !held || !!ctx.error || ((a, b) => a.length === b.length && a.map(x => [x.code, x.rule, x.level, x.label].join("|")).sort().join("\n") === b.map(x => [x.code, x.rule, x.level, x.label].join("|")).sort().join("\n"))(engine, ev.items),
     (held && !ctx.error) ? ("同一池 " + ctx.pool.length + " 只上：前端 " + engine.length + " 条 vs 服务端 " + ev.items.length + " 条" + (engine.length ? "（逐条 code/rule/level/label 多重集对拍）" : "（0 条告警是合法结果，计数一致即一致）")) : (ctx.error ? "无快照 ⇒ 判不了（★ N181：登记站点）" : "无持仓 ⇒ 判不了（★ N181：登记站点）"));
 

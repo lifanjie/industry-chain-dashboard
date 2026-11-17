@@ -107,7 +107,7 @@
 | `/v1/chip-batch` | 批量筹码分布 | ≤200 只（机构 300） | **200/日** | **跑通 2/2**：`closePrice`/`chipProfitRate`/`chipAvgCost`/`chipConcentration90`/`70` |
 | `/v1/fund-flow` | 个股资金流向（A股/港股） | 单只 | 无 heavy 项 | **跑通**：`date=2026-11-13` 单日、`start`+`end` 给**逐日区间**（实测 11-10…11-13 共 4 行，`EndDate` 逐日）⇒ 厂商说的"沪深支持历史区间"**成立** |
 | `/v1/fund-short` / `/v1/fund-south` | 卖空数据 / 南下资金持仓 | 单只 / 多只逗号 | 无 heavy 项 | **都跑通（港股）**：`fund-short` 的 `data` 是 **Markdown 表格字符串**（另有 `structured`/`tables`，与 `/v1/sector` 同型）；`fund-south` 的 `data` 是数组但**键为中文**（`持有比例(%)`/`持股数量`/`日变动市值`…） |
-| `/v1/auction` | 集合竞价（分时/逐笔/量额） | 单只 | 无 heavy 项 | **跑通 84 行**（09:15–09:25 分钟级：`time/price/stage/volume`） |
+| `/v1/auction` | 集合竞价（分时/逐笔/量额） | 单只 | 无 heavy 项 | **跑通 84 行**（09:15–09:25 分钟级：`time/price/stage/volume`）★ **2026-11-17 已接线（候选级 `auction_marks.js`，走 `call("request")` + keepMeta）**；`stock-history` **秒级**逐笔、实测可用下界 **2024-06-03**（≥29 个月；2025-06-02 一次上游失败自动换源不扣次数 ≠ 保留边界）；历史模式**无 `open_px`**（用末笔并标 `openIsLast`）；`volume` 是**累计匹配量（手）**取末行不求和；`stage` 0/1 语义未核 ⇒ 相位按钟点分（<09:20 可撤 / ≥09:20 不可撤） |
 
 **一句话**：**批量族把"逐只循环"换成了"按批取"**——单次 200/500 只、日额度 100–200 次；
 **门槛整族在专业版**（本账号现已是 pro），标准版拿到的只有 §2.1 那一列（其中 `/v1/quote` 用逗号批量、`/v1/chip` 等仍是单只）。
