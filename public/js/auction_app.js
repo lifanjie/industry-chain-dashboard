@@ -307,11 +307,19 @@ function renderKPIs() {
   /* 统计 A/B 级数量 */
   var abN = 0;
   awCodes.forEach(function (code) { var g = poolMap[code] && poolMap[code].grade; if (g === "A" || g === "B") abN++; });
+  /* ★ P2：放量/缩量统计（纯前端，复用 effVR） */
+  var hotN = 0, coldN = 0;
+  awCodes.forEach(function (code) {
+    var p = poolMap[code]; if (!p) return;
+    var vr = p.volRatio;
+    if (vr != null) { if (vr > 2) hotN++; else if (vr < 0.5) coldN++; }
+  });
   var cards = [
     { val: n, label: "关注只数", cls: "" },
     { val: dateStr, label: "竞价日期", cls: "" },
     { val: gapAvg == null ? "—" : pctFmt(gapAvg), label: "涨跌均值", cls: aucCls(gapAvg) },
     { val: limitUpN + "/" + limitDownN, label: "触涨停/跌停", cls: limitUpN > 0 ? "up" : "" },
+    { val: hotN + "/" + coldN, label: "放量/缩量", cls: hotN > 0 ? "up" : (coldN > 0 ? "dn" : "") },
     { val: abN + "/" + n, label: "A·B级占比", cls: abN > 0 ? "accent" : "" },
     { val: h1h2N, label: "H1/H2", cls: h1h2N > 0 ? "accent" : "" }
   ];
