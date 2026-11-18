@@ -608,16 +608,12 @@ function gzCachePut(file, size, mtime, enc, buf) {
  *   页面/sw/manifest → public/　脚本 → public/js/　**样式 → public/css/**　图标 → public/icons/　生成数据 → 项目根（P4 进 data/）。
  * 这样 URL 空间不变（PWA 壳缓存/书签/nginx 缓存键都不受影响），分层只发生在磁盘上。 */
 const STATIC_ALLOW = new Set([  "storage_dashboard.html", "mobile.html", "auth.html", "lhb.html", "limitup.html", "us.html", "news.html", "picks.html", "auction.html",
-  "dashboard.css", "mobile.css", "auth.css", "lhb.css", "us.css", "nav.css", "workbench.css", "auction.css",
-  "manifest.webmanifest", "sw.js",
+  "dashboard.css", "mobile.css", "auth.css", "lhb.css", "us.css", "nav.css", "workbench.css", "auction.css", "manifest.webmanifest", "sw.js",
   "ui_core.js", "sectors_panel.js", "chain_panel.js", "compare_panel.js", "backtest_panel.js", "news_feed_view.js", "news_filter_parts.js", "news_filter_view.js", "news_view.js", "news_app.js", "picks_app.js", "sectors_view.js", "picks_side_view.js", "picks_intra_view.js", "auction_view.js", "auction_app.js", "auction_watch_api.js", "auth_app.js", "mobile_app.js", "mobile_boot.js", "dashboard_app.js", "push_view.js", "focus_trap.js", "dashboard_boot.js", "event_delegate.js", "pw_policy.js", "sort_registry.js", "market_data.js", "quote_source.js", "cyq_core.js", "cyq_analysis.js", "chart_view.js", "positions_panel.js", "positions.js", "signals_view.js", "signals_panel.js", "render_table.js", "lhb_app.js", "lhb_detail.js", "limitup_ui.js", "lhb_spark.js", "lhb_cross.js", "lhb_ops.js", "table_export.js",
   "presets.js", "fin_data.js", "h1_data.js", "quality.js", "us_data.js", "us_app.js", "us_core.js", "us_chains.js", "us_link.js", "site_nav.js", "theme_core.js",
-  "futures_core.js", "futures_data.js", "futures_view.js",
-  "picks_view.js", "picks_data.js", "night_data.js",
-  "character_data.js", "daily_bars.js", "alerts_core.js", "signals_core.js", "signals_data.js", "events_data.js",
+  "futures_core.js", "futures_data.js", "futures_view.js", "picks_view.js", "picks_data.js", "night_data.js", "character_data.js", "daily_bars.js", "alerts_core.js", "signals_core.js", "signals_data.js", "events_data.js",
   "snapshot_health.js", "boards_src_note.js", "history_core.js", "history_recent.js", "backtest_data.js", "sectors_data.js",
-  "cyq_view.js", "cyq_data.js", "cyq_trend.js", "cyq_hist.js",
-  "leftside_watch.json"
+  "cyq_view.js", "cyq_data.js", "cyq_trend.js", "cyq_hist.js", "leftside_watch.json"
 ]);
 
 /* ---------- 账号鉴权（AUTH_OFF=1 可关闭，单机自用模式） ---------- */
