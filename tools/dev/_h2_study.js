@@ -10,15 +10,17 @@
 'use strict';
 
 const fs = require('fs');
-const args = process.argv.slice(2);
+// ── CLI 闸门（N293：研发入口必须有闸门）──────────────────────────────
+const CF = require("../../src/shared/cli_flags.js");
+const KNOWN = ["--selftest", "--from=", "--help"];
+const g = CF.apply(process.argv.slice(2), KNOWN, "用法：node tools/dev/_h2_study.js [--selftest] [--from=YYYYMMDD]");
+if (g.exit !== null) { process.exit(g.exit); }
+const args = g.rest;
 const SELFTEST = args.includes('--selftest');
 const FROM_ARG = args.find(a => a.startsWith('--from='));
 const FROZEN_AT = FROM_ARG ? FROM_ARG.split('=')[1] : '20261117';
 
-if (args.includes('--help') || args.includes('-h')) {
-  console.log('用法：node tools/dev/_h2_study.js [--selftest] [--from=YYYYMMDD]');
-  process.exit(0);
-}
+/* --help 已由 cli_flags 闸门处理 */
 if (FROM_ARG && FROZEN_AT !== '20261117') {
   console.error('⚠ --from=' + FROZEN_AT + ' 覆盖默认冻结日 —— 仅作自检，不作裁决依据');
 }

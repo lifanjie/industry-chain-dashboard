@@ -9,6 +9,7 @@
 const fs = require("fs");
 const path = require("path");
 const DATA = require("../../data_root.js").DATA;
+const FR = require("../shared/fresh_require.js");
 
 // ── H1 参数（docs/启动前导段预注册.md §1）────────────────────────────
 const H1 = {
@@ -104,11 +105,11 @@ function scan(opts) {
   let pool, market, charData, dailyBars;
   try { pool = require(path.join(DATA, "leftside_watch.json")).pool; } catch (e) { log("[h1h2] leftside_watch.json 不可读：" + e.message); return { ok: false, error: e.message }; }
   try { market = require(path.join(DATA, "market_latest.json")).stocks; } catch (e) { log("[h1h2] market_latest.json 不可读：" + e.message); return { ok: false, error: e.message }; }
-  try { charData = require(path.join(DATA, "character_data.js")); } catch (e) { /* 可选 */ }
-  try { dailyBars = require(path.join(DATA, "daily_bars.js")).DAILY_BARS; } catch (e) { log("[h1h2] daily_bars.js 不可读：" + e.message); return { ok: false, error: e.message }; }
+  try { charData = FR.freshRequire(path.join(DATA, "character_data.js")); } catch (e) { /* 可选 */ }
+  try { dailyBars = FR.freshRequire(path.join(DATA, "daily_bars.js")).DAILY_BARS; } catch (e) { log("[h1h2] daily_bars.js 不可读：" + e.message); return { ok: false, error: e.message }; }
   // ★ H2 需要 OHLC：从 daily_bars_long.js 读取（640根含 o/h/l）
   let dailyBarsLong = null;
-  try { dailyBarsLong = require(path.join(DATA, "daily_bars_long.js")).DAILY_BARS_LONG; } catch (e) { log("[h1h2] daily_bars_long.js 不可读（H2 将跳过）：" + e.message); }
+  try { dailyBarsLong = FR.freshRequire(path.join(DATA, "daily_bars_long.js")).DAILY_BARS_LONG; } catch (e) { log("[h1h2] daily_bars_long.js 不可读（H2 将跳过）：" + e.message); }
 
   const results = [];
   let scanned = 0, h2Skipped = 0;

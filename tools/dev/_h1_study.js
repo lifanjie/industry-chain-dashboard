@@ -12,8 +12,12 @@
 const fs = require('fs');
 const path = require('path');
 
-// ── CLI ──────────────────────────────────────────────────────────────
-const args = process.argv.slice(2);
+// ── CLI 闸门（N293：研发入口必须有闸门）──────────────────────────────
+const CF = require("../../src/shared/cli_flags.js");
+const KNOWN = ["--selftest", "--from=", "--help"];
+const g = CF.apply(process.argv.slice(2), KNOWN, "用法：node tools/dev/_h1_study.js [--selftest] [--from=YYYYMMDD]");
+if (g.exit !== null) { process.exit(g.exit); }
+const args = g.rest;
 const SELFTEST = args.includes('--selftest');
 const FROM_ARG = args.find(a => a.startsWith('--from='));
 const FROZEN_AT = FROM_ARG ? FROM_ARG.split('=')[1] : '20261117';
