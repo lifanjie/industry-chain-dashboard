@@ -130,7 +130,14 @@ var SORT_KEYS = {
   volRatio: { label: "量比", fn: function (a, b) { return numCmp(effVR(a), effVR(b)); } },
   grade: { label: "评级", fn: function (a, b) { return gradeOrd(effGrade(a)) - gradeOrd(effGrade(b)); } },
   pos: { label: "获利盘", fn: function (a, b) { return numCmp(effPos(a), effPos(b)); } },
-  signal: { label: "信号", fn: function () { return 0; } }
+  signal: { label: "信号", fn: function () { return 0; } },
+  /* ★ 新增分析字段排序 */
+  ma5: { label: "MA5", fn: function (a, b) { return numCmp(effMA5(a), effMA5(b)); } },
+  ma10: { label: "MA10", fn: function (a, b) { return numCmp(effMA10(a), effMA10(b)); } },
+  ma20: { label: "MA20", fn: function (a, b) { return numCmp(effMA20(a), effMA20(b)); } },
+  r20: { label: "r20%", fn: function (a, b) { return numCmp(effR20(a), effR20(b)); } },
+  devMA60: { label: "距MA60", fn: function (a, b) { return numCmp(effDevMA60(a), effDevMA60(b)); } },
+  turnover: { label: "换手%", fn: function (a, b) { return numCmp(effTurnover(a), effTurnover(b)); } }
 };
 function gradeOrd(g) { return g === "A" ? 0 : g === "B" ? 1 : g === "C" ? 2 : g === "D" ? 3 : 9; }
 function sa(c) { return c.summary || {}; }
@@ -146,6 +153,13 @@ function effPrice(c) { var s = sa(c); return s.openPx != null ? s.openPx : (mk(c
 function effFlow(c) { var m = mk(c); return m.mainFlow != null ? m.mainFlow / 1e8 : null; }
 function effVR(c) { var p = pk(c); return p.volRatio != null ? p.volRatio : (br(c).vr != null ? br(c).vr : null); }
 function effGrade(c) { return pk(c).grade || null; }
+/* ★ 新增分析字段的有效值提取 */
+function effMA5(c) { return br(c).ma5 != null ? br(c).ma5 : null; }
+function effMA10(c) { return br(c).ma10 != null ? br(c).ma10 : null; }
+function effMA20(c) { return br(c).ma20 != null ? br(c).ma20 : null; }
+function effR20(c) { return br(c).r20 != null ? br(c).r20 : null; }
+function effDevMA60(c) { var b = br(c), p = effPrice(c); return (b.ma60 != null && p != null && b.ma60 !== 0) ? ((p - b.ma60) / b.ma60 * 100) : null; }
+function effTurnover(c) { var m = mk(c); return m.turnover != null ? m.turnover : null; }
 function effPos(c) { var p = pk(c); return p.pos != null ? Math.round(p.pos) : null; }
 
 function aucSetSort(key) {
@@ -389,7 +403,7 @@ function renderTable() {
 
   /* 双行表头 */
   var h = '<table class="auc-table"><thead>';
-  h += '<tr><th colspan="6" class="auc-th-group">竞价实时</th><th colspan="6" class="auc-th-group">决策参考</th></tr>';
+  h += '<tr><th colspan="6" class="auc-th-group">竞价实时</th><th colspan="10" class="auc-th-group">决策参考</th></tr>';
   h += '<tr>';
   var cols = [
     { key: "name", label: "名称", group: "rt" },
@@ -402,6 +416,12 @@ function renderTable() {
     { key: "pos", label: "获利盘", group: "ref" },
     { key: "volRatio", label: "量比", group: "ref" },
     { key: "amount", label: "额(亿)", group: "ref" },
+    { key: "turnover", label: "换手%", group: "ref" },
+    { key: "r20", label: "r20%", group: "ref" },
+    { key: "devMA60", label: "距MA60", group: "ref" },
+    { key: "ma5", label: "MA5", group: "ref" },
+    { key: "ma10", label: "MA10", group: "ref" },
+    { key: "ma20", label: "MA20", group: "ref" },
     { key: "signal", label: "信号", group: "ref" },
     { key: "limitStop", label: "预挂/止损", group: "ref" }
   ];
@@ -444,6 +464,17 @@ function renderTable() {
     h += '<td>' + posHtml(pos) + '</td>';
     h += '<td>' + vrHtml(vr) + '</td>';
     h += '<td>' + (amt != null ? amt.toFixed(1) : "—") + '</td>';
+    /* ★ 新增分析字段 */
+    var turnover = effTurnover(c);
+    var r20 = effR20(c);
+    var devMA60 = effDevMA60(c);
+    var ma5 = effMA5(c), ma10 = effMA10(c), ma20 = effMA20(c);
+    h += '<td>' + (turnover != null ? turnover.toFixed(2) : "—") + '</td>';
+    h += '<td class="' + aucCls(r20) + '">' + (r20 != null ? r20.toFixed(1) + "%" : "—") + '</td>';
+    h += '<td class="' + aucCls(devMA60) + '">' + (devMA60 != null ? devMA60.toFixed(1) + "%" : "—") + '</td>';
+    h += '<td>' + (ma5 != null ? ma5.toFixed(2) : "—") + '</td>';
+    h += '<td>' + (ma10 != null ? ma10.toFixed(2) : "—") + '</td>';
+    h += '<td>' + (ma20 != null ? ma20.toFixed(2) : "—") + '</td>';
     /* ★ P1：leftside/rightside 交叉标记 */
     var crossBadges = "";
     if (lsTurnsSet[c.code]) crossBadges += '<span class="auc-cross auc-cross-turn" title="左侧预告（预挂限价已生成）">🎯</span>';

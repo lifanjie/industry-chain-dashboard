@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-11-18T13:01:05",
-  "reason": "AGENTS.md ws-size 数字同步 16576/344 + sw CACHE v236",
+  "updatedAt": "2026-11-18T13:54:24",
+  "reason": "sw CACHE v237 + auction_app.js 基线同步",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v236",
-    "digest": "d38b292e8775",
+    "cache": "dsh-shell-v237",
+    "digest": "75fdfab13d5a",
     "count": 90,
     "unresolved": [
       "m"
@@ -39,12 +39,12 @@
       "news.html": "bb2cdf01a6c2",
       "picks.html": "0deeed0b066d",
       "auction.html": "eb8dc7e95e87",
-      "workbench.css": "429bcafc30b4",
+      "workbench.css": "464086a424c8",
       "auction.css": "85c7359d2ea7",
       "news_view.js": "9a17087db13e",
       "news_app.js": "f71d9599bf1d",
       "picks_app.js": "752c0c1dce56",
-      "auction_app.js": "7d9bbea61b44",
+      "auction_app.js": "4b9da5c82870",
       "auction_watch_api.js": "b76e30d37989",
       "lhb.html": "47669c234807",
       "limitup.html": "810139bd6d4d",
