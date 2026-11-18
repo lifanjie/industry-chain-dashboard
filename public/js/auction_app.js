@@ -137,7 +137,12 @@ var SORT_KEYS = {
   ma20: { label: "MA20", fn: function (a, b) { return numCmp(effMA20(a), effMA20(b)); } },
   r20: { label: "r20%", fn: function (a, b) { return numCmp(effR20(a), effR20(b)); } },
   devMA60: { label: "距MA60", fn: function (a, b) { return numCmp(effDevMA60(a), effDevMA60(b)); } },
-  turnover: { label: "换手%", fn: function (a, b) { return numCmp(effTurnover(a), effTurnover(b)); } }
+  turnover: { label: "换手%", fn: function (a, b) { return numCmp(effTurnover(a), effTurnover(b)); } },
+  preclose: { label: "昨收", fn: function (a, b) { return numCmp(effPreclose(a), effPreclose(b)); } },
+  openPx: { label: "开盘", fn: function (a, b) { return numCmp(effOpen(a), effOpen(b)); } },
+  high: { label: "最高", fn: function (a, b) { return numCmp(effHigh(a), effHigh(b)); } },
+  low: { label: "最低", fn: function (a, b) { return numCmp(effLow(a), effLow(b)); } },
+  amplitude: { label: "振幅", fn: function (a, b) { return numCmp(effAmplitude(a), effAmplitude(b)); } }
 };
 function gradeOrd(g) { return g === "A" ? 0 : g === "B" ? 1 : g === "C" ? 2 : g === "D" ? 3 : 9; }
 function sa(c) { return c.summary || {}; }
@@ -160,6 +165,12 @@ function effMA20(c) { return br(c).ma20 != null ? br(c).ma20 : null; }
 function effR20(c) { return br(c).r20 != null ? br(c).r20 : null; }
 function effDevMA60(c) { var b = br(c), p = effPrice(c); return (b.ma60 != null && p != null && b.ma60 !== 0) ? ((p - b.ma60) / b.ma60 * 100) : null; }
 function effTurnover(c) { var m = mk(c); return m.turnover != null ? m.turnover : null; }
+/* ★ 尾盘选股价格字段 */
+function effPreclose(c) { var s = sa(c); return s.preclosePx != null ? s.preclosePx : (mk(c).prevClose != null ? mk(c).prevClose : null); }
+function effOpen(c) { var s = sa(c); return s.openPx != null ? s.openPx : null; }
+function effHigh(c) { var m = mk(c); return m.high != null ? m.high : null; }
+function effLow(c) { var m = mk(c); return m.low != null ? m.low : null; }
+function effAmplitude(c) { var h = effHigh(c), l = effLow(c), pc = effPreclose(c); return (h != null && l != null && pc != null && pc !== 0) ? ((h - l) / pc * 100) : null; }
 function effPos(c) { var p = pk(c); return p.pos != null ? Math.round(p.pos) : null; }
 
 function aucSetSort(key) {
@@ -403,13 +414,17 @@ function renderTable() {
 
   /* 双行表头 */
   var h = '<table class="auc-table"><thead>';
-  h += '<tr><th colspan="6" class="auc-th-group">竞价实时</th><th colspan="10" class="auc-th-group">决策参考</th></tr>';
+  h += '<tr><th colspan="10" class="auc-th-group">竞价实时</th><th colspan="13" class="auc-th-group">决策参考</th></tr>';
   h += '<tr>';
   var cols = [
     { key: "name", label: "名称", group: "rt" },
+    { key: "preclose", label: "昨收", group: "rt" },
+    { key: "openPx", label: "开盘", group: "rt" },
+    { key: "price", label: "现价", group: "rt" },
+    { key: "high", label: "最高", group: "rt" },
+    { key: "low", label: "最低", group: "rt" },
     { key: "gapPct", label: "跳空%", group: "rt" },
     { key: "chgPct", label: "涨跌%", group: "rt" },
-    { key: "price", label: "现价", group: "rt" },
     { key: "mainFlow", label: "主力(亿)", group: "rt" },
     { key: "spark", label: "轨迹", group: "rt" },
     { key: "grade", label: "评级", group: "ref" },
@@ -417,6 +432,7 @@ function renderTable() {
     { key: "volRatio", label: "量比", group: "ref" },
     { key: "amount", label: "额(亿)", group: "ref" },
     { key: "turnover", label: "换手%", group: "ref" },
+    { key: "amplitude", label: "振幅%", group: "ref" },
     { key: "r20", label: "r20%", group: "ref" },
     { key: "devMA60", label: "距MA60", group: "ref" },
     { key: "ma5", label: "MA5", group: "ref" },
@@ -450,16 +466,21 @@ function renderTable() {
     var isLink = chain && chainCount[chain] >= 2;
 
     h += '<tr' + (rowCls.length ? ' class="' + rowCls.join(" ") + '"' : '') + ' title="' + esc(sig.tip || "") + '">';
-    /* 竞价实时组 */
+    /* 竞价实时组（10列） */
+    var preclose = effPreclose(c), openPx = effOpen(c), high = effHigh(c), low = effLow(c);
     h += '<td><span class="auc-name">' + esc(getName(c) || "—") + '</span>' +
       (chain ? '<span class="auc-chain-tag">' + esc(chain) + (isLink ? ' 🔗' + chainCount[chain] : '') + '</span>' : '') +
       '<span class="auc-code">' + esc(c.code) + '</span></td>';
+    h += '<td>' + numFmt(preclose) + '</td>';
+    h += '<td>' + numFmt(openPx) + '</td>';
+    h += '<td>' + numFmt(price) + '</td>';
+    h += '<td>' + numFmt(high) + '</td>';
+    h += '<td>' + numFmt(low) + '</td>';
     h += '<td class="' + aucCls(gap) + '">' + pctFmt(gap) + '</td>';
     h += '<td class="' + aucCls(chg) + '">' + pctFmt(chg) + '</td>';
-    h += '<td>' + numFmt(price) + '</td>';
     h += '<td class="' + aucCls(flow) + '">' + flowFmt(flow) + '</td>';
     h += '<td class="auc-spark-cell">' + sparkSvg(c.rows, 140, 32, c.summary) + '</td>';
-    /* 决策参考组 */
+    /* 决策参考组（13列） */
     h += '<td>' + gradeBadge(grade) + '</td>';
     h += '<td>' + posHtml(pos) + '</td>';
     h += '<td>' + vrHtml(vr) + '</td>';
@@ -470,6 +491,8 @@ function renderTable() {
     var devMA60 = effDevMA60(c);
     var ma5 = effMA5(c), ma10 = effMA10(c), ma20 = effMA20(c);
     h += '<td>' + (turnover != null ? turnover.toFixed(2) : "—") + '</td>';
+    var amplitude = effAmplitude(c);
+    h += '<td>' + (amplitude != null ? amplitude.toFixed(2) + "%" : "—") + '</td>';
     h += '<td class="' + aucCls(r20) + '">' + (r20 != null ? r20.toFixed(1) + "%" : "—") + '</td>';
     h += '<td class="' + aucCls(devMA60) + '">' + (devMA60 != null ? devMA60.toFixed(1) + "%" : "—") + '</td>';
     h += '<td>' + (ma5 != null ? ma5.toFixed(2) : "—") + '</td>';

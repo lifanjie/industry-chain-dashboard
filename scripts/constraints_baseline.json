@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-11-18T13:54:24",
-  "reason": "sw CACHE v237 + auction_app.js 基线同步",
+  "updatedAt": "2026-11-18T14:17:50",
+  "reason": "sw CACHE v238 + auction_app.js 基线同步",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v237",
-    "digest": "75fdfab13d5a",
+    "cache": "dsh-shell-v238",
+    "digest": "d500d38f2278",
     "count": 90,
     "unresolved": [
       "m"
@@ -44,7 +44,7 @@
       "news_view.js": "9a17087db13e",
       "news_app.js": "f71d9599bf1d",
       "picks_app.js": "752c0c1dce56",
-      "auction_app.js": "4b9da5c82870",
+      "auction_app.js": "57fd85a490a1",
       "auction_watch_api.js": "b76e30d37989",
       "lhb.html": "47669c234807",
       "limitup.html": "810139bd6d4d",
