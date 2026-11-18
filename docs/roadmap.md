@@ -22,7 +22,7 @@
 > · [docs/roadmap/2026-Q4-3.md](2026-Q4-3.md) —— 51 节（§§六百二十七 那条浏览器失败的定性：**判据的假设太窄**，修正后 41/41 全过（2026-10-04） → §§六百五十三 发布：两处显示缺陷修复上线生产（壳 v108 → v114）（2026-10-06）），2497 行
 > · [docs/roadmap/2026-Q4-4.md](2026-Q4-4.md) —— 47 节（§§六百五十四 可行性核查：用 `ashare_kline_full` 扩长历史面板（只读，未改任何数据）（2026-10-08） → §§六百五十七 给「第 5 项」补上**接线守卫**：删掉那句接线之前，全仓**没有任何断言会红**（2026-10-08）），2471 行
 > · [docs/roadmap/2026-Q4-5.md](2026-Q4-5.md) —— 74 节（§§六百五十六 收尾全套抓到 9 项失败 ⇒ 5 项是我上轮的流程漏检 → §§七百一十 隔夜美股名称/分类 v3（2026-11-09）），2465 行
-> · [docs/roadmap/2026-Q4-6.md](2026-Q4-6.md) —— 13 节（§§七百一十一 看板设计优化 + 消息面 / 选股连榜拆成独立页（2026-11-09） → §§七百二十 剩余任务收尾：A 数据 / C 浏览器套件 / B UI（2026-11-11 凌晨）），560 行
+> · [docs/roadmap/2026-Q4-6.md](2026-Q4-6.md) —— 14 节（§§七百一十一 看板设计优化 + 消息面 / 选股连榜拆成独立页（2026-11-09） → §§七百二十 FTShare 东财同口径补数据源 + 付费源改为最后兜底（2026-11-12）），615 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -127,62 +127,6 @@
 **门禁**：`npm run check` **exit 0**（87 套件）；`test_dashboard` **601** · `test_backtest` **39** · `test_backtest_panel` **36** · `test_dashboard_modules` **76** · `test_freshness_guard` **6** · `test_prev_data_read` **13** · `test_ai_signals` **35** · `assert_counts` 87 套件未下降 · `acceptance` **16** · `check_requires` **517 文件 / 963 处** · `pack_deploy --check` ✓ · `lint` 6 条 · `constraints` 18 条。基线只增：`constraints`（新套件 + 断言站点 + CACHE 指纹）、`assert-counts`（新套件 36 / 既有未下降）；**未动 `lint:baseline`**、未 push。
 
 **已知限制**：短历史回退（slim 部署）时 4 类 → 2 类（面板黄条说明，不假装可测）；「快照后」链每 5 分钟重跑 `backtest` 并重写包（既有时序）；**改生成器后必须重启 8008**（上一轮 §七百二十六 与本轮 13:00 各踩一次）。
-
-## §七百二十 FTShare 东财同口径补数据源 + 付费源改为最后兜底（2026-11-12）
-
-**现场**（18:45）：`market_latest.json` `blocked=true`、`upstreamCalls=0`、`fallbackCount=2207`（全库行情退回腾讯）、
-`carriedFlow=2207`；健康面 `warn · 东财限流，已降级腾讯行情（2207 只）`。另有 7 个交易日整天没有存档（无法追溯重建）。
-
-**实测（决定怎么接）**
-- `eastmoney-stock-flow?trade_date=YYYYMMDD`：整市场 **5,295 行 / 11 页 / 10.4–11.6s**；
-  `main_net/main_pct/super_large_net` 与东财 push2 `f62/f184/f66` **60/60 逐字段相等**（`tools/ftshare_vs_em.js --n=60`）；
-  历史日 2026-09-23 同样可用（5,675 行 / 12 页）。池覆盖 **2,166/2,207**（缺 41 只，多为北交所 920xxx）。
-- `eastmoney-sector-flow`：**1,058 板块**（行业 496 / 概念 531 / 地域 31）/ 3 页；
-  当前 `sectors_data.js` 的 1,027 个板块代码 **0 缺失**；`main_net` 与东财板块 `mainFlow` 同值（BK1036 23.5256 vs 23.53）。
-- `stock-realtime-list`（批量行情）**免费版不可用**（v2=403 套餐无权、v1=404）⇒ 行情仍靠东财/腾讯/付费。
-- 反例：`stock-capital-flows`（另一个资金流接口）与东财**不是**同一口径（四只样本三只差 2–9 倍）⇒ 不许拿它顶。
-
-**改了什么**
-1. 新增 `src/fetch/ftshare_source.js`（唯一客户端：Key/超时/单页重试/到齐断言）、`ftshare_flow.js`（整市场资金流，
-   逐条核对 `trade_date`，只补 `mainFlow==null`）、`ftshare_boards.js`（板块资金流，今天没有则回退最近工作日）、
-   `src/server/snapshot_ftflow.js`（无 Key / 缺口 < 20 只 ⇒ 0 请求；逐行 `mainFlowSrc="ftshare"`）。
-2. `snapshot_core`：日期定出后补缺口；`flowSourceCounts` 增加 `ftshare`（否则会被算进 `none`）。
-3. `history_backfill --flow-gap`：每个有缺口的日期先整市场补一次（DRY 不发请求），剩余仍走东财→新浪。
-4. **付费源反转**：`snapshot_paid.tryPrimary` → `tryFallback`，挪到「东财 + 腾讯都没有行」之后；
-   并补上 `fetchQuote` 的生产缺省（此前没人注入 ⇒ 配了 Key 也静默 0 只）。原因：`/v1/quote` 没有 PE/市值/流通市值，
-   而 `pe_ttm.json` 不存在、`fin_data.mcap` 为 null、`fcap` 还进选股 ⇒ 当主源会把三列整列变空。
-5. 板块降级：`mergeBoards` 顺序 **东财 → FTShare → 腾讯 → ashareapi**；`SECTORS_META.boardsDate`；
-   `boards_src_note` 一条文案 + 健康面；`sectors_panel` 表旁横幅（缺涨跌幅/涨跌家数/领涨股）。
-6. 开关：`SNAPSHOT_FTSHARE_FLOW=0` / `SECTORS_FTSHARE=0`（默认开）；`sw.js` CACHE **v216 → v217**。
-
-**门禁 / 判据**
-- `npm run check`（88 套件）· `node scripts/lint.js` 6 条 · `node scripts/constraints.js --check` 18 条 ·
-  `node scripts/check_requires.js` **522 文件 / 974 处** · `node tools/pack_deploy.js --check`。
-- 新套件 `test/test_ftshare_flow.js`（23 项）；`test_snapshot_paid` 39 项；`test_ashare_source` 163 项；`test_sectors_panel` 54 项。
-- 真机：`node src/fetch/ftshare_flow.js --check --date=20261112`（5,295 行 / 11 页 / 到齐）·
-  `node src/fetch/ftshare_boards.js --check`（496/531）· `node tools/ftshare_vs_em.js --n=60`（60/60/60）。
-- **真机端到端**（强制东财冷却、200 只）：`flowSources={"eastmoney":0,"sina":0,"ftshare":200,"none":0}`、
-  `ftFlow={"filled":200,"rows":5295,"pages":11,"complete":true}`；抽样 `300002 mainFlow=-34446578 / mainPct=-7.6`
-  与东财 `f62/f184` 逐字段相同。
-- **生产生成器同一条路**（重启后 20:20 用 `src/server/snapshot.js --keep` 真跑 2,220 只）：东财 2,000 → 腾讯补 220
-  → **FTShare 补 220/220 资金流**；落盘 `flowSources={"eastmoney":2000,"sina":0,"ftshare":220,"none":0}`、
-  `ftFlow={"filled":220,"rows":5295,"pages":11,"complete":true}`。⚠ 这次重启触发了 `chainfill`（池 2,207 → **2,220**），
-  而 15:20 的链只跑了 picks/leftside ⇒ bars/events/fin/snapshot 落后；已按既有生成器补齐：
-  `close_chain --only=bars --refetch`（82.6s / 2,213 成功）、`--only=bars,events,poolguard`（157.5s，fin 仍缺 1 只=000627 退市）、
-  `--only=cyq --refetch`（186.2s，筹码包覆盖新池；`test_cyq` 256 项通过）、
-  `src/server/leftside_watch.js --write --force`（观察池 1267 / 预告 29；`test_ai_signals` 35 项通过）再跑一次快照；
-  `test_dashboard` 覆盖项恢复全绿（**601 项**）。
-- 基线只增：`constraints`（新套件入断言站点 + CACHE v217 指纹）、`assert-counts`（新套件 22 项）；**未动 `lint:baseline`**。
-
-**还没做**：用 FTShare 日线重建 7 个缺失整日存档（端点可用，但涉及存档口径，单独一轮）；付费兜底行的
-`pe/mcap/fcap` 仍为 null（只在东财+腾讯都失败时出现）；板块降级时三列为空是**已披露**的已知取舍。
-
-**附带修的一个真缺陷**（数据对齐时被 `test_badge_clock` N312 抓到）：`signals_core.liveBarState` 原来把
-「成交量变了」也算新报价，而 688348 的日线 `v=1,783,345` 与快照 `f5=17,833` 正好差 **100×**（成交量单位异常）
-⇒ 同一份行情下 `meta.today` 取次日会被判成"出现新报价"、重复补一根收盘价，`lsPool` 1267 vs 1266。
-现在**只比价**（与 `snapHasNewQuote` 的"只比价"同口径），三时钟同解；`test_badge_clock` 111 项、
-`test_dashboard` 601 项、`test_alerts_side` 64 项均通过；`tools/signal_reliability --selftest` 的对应自检项
-同步改成「量变**不**算新报价」（仍 39 项，不删项）。
 
 ## §七百二十八 涨停板页 IA/UI 完善：表格去噪 + 研究结论折叠 + 列/下钻/导出（2026-11-13）
 
@@ -1493,3 +1437,53 @@ assert-counts 基线留 88（偏松提示如实披露，收紧另需批准）。
 **SW CACHE** v228 → v230
 
 **门禁实测**：`npm run check` 608 通过 / 2 失败（预存）；`constraints --check` 全绿；snapshot API 向后兼容验证通过（[0..3] 不变，[4..7] 新增）；浏览器端到端验证通过（截图确认 12 列全部有数据 + 评级徽章 + 综合信号 + 预挂止损）。
+
+## §七百六十九 竞价选股页 v6：字段口径修复 + 轮询性能收敛（2026-11-19）
+
+**核对结论（对照真实产物，4 处字段名与内容不一致 + 1 处表头列错位）**：
+- 「涨跌%」列取 `summary.chgPct` = 竞价首笔→末笔轨迹（实测 600519 chgPct −0.71），非当日涨跌幅（`snapshot.chg`）→ `effChg` 改 mk.chg 优先、chgPct 兜底
+- 「现价」列取 `summary.openPx` = 09:25 撮合价（实测 2.85），与「开盘」恒相等、15 秒轮询不生效 → `effPrice` 改 mk.price 优先、openPx 兜底
+- H1/H2「涨停」徽章判 `r.limit === "涨停"`，但 r.limit 是预挂限价数字（实测 206.81）恒 false → 改为 `chg >= (30/68 开头 20 其余 10) − 0.6`（与 leftside nearLimit 同口径）
+- KPI「涨跌均值」求和 `gapPct`（跳空）→ 改为求和 `marketMap.chg`（当日涨跌）
+- 表头 `colspan="10"+"13"`=23 列 vs 明细 24 列 → 操作列并入 `rowspan="2"`
+
+**性能**：15 秒轮询由 `/api/snapshot`（全市场 2283 行、全量遍历）改为 `/api/ulist?secids=<关注池>`（f2/f3/f62/f18/f15/f16/f8 与旧映射同口径：f62 元 / f8 换手%）；关注池空则不发请求
+
+**测试**：`test_auction.js` 新增 §12（静态源守卫：涨跌%/现价/涨停/KPI/表头/轮询，正 6 反 5 为省行合并成 2 条），61 → 63 项
+
+**附带修复（预存门禁红）**：`picks_view.js` 顶层 H1/H2 会 `fetch`，而三个 vm 沙箱都没给 `fetch` ⇒ `test_presets_integrity.js` §⑦、`test_badge_clock.js` §10/§14、`test_picks.js` loadPicksView 各补 `sb.fetch = () => Promise.reject(...)`（仅测试侧，不动生产）
+
+**SW CACHE** v239 → v240
+
+**门禁实测**：`node test/test_auction.js` 63 通过；`node test/test_dashboard.js` 610 通过；`node test/test_presets_integrity.js` 27 通过；`node tools/pack_deploy.js --check` 完整性通过；`npm run lint` 全绿（6 条规则）。
+
+## §七百七十 竞价选股页 v7：涨红跌绿统一 + 信号规则/颜色修正（2026-11-19）
+
+**价格颜色（涨红跌绿，客观）**：`auction.css` 的 `--dn`（10 处，未定义 ⇒ 永远命中暗绿回退 `#2ea043`、浅色主题不切 `#1a7f37`）与 `.dn`（4 处）收口为 `--down`/`.down`；`auction_app.js` 的 `aucCls()`、H1/H2 `chgCls`、KPI 放量/缩量、轨迹线/跌停参考线由 `"dn"`/`--dn` 统一为 `"down"`/`--down` ⇒ 与全仓 `.up`/`.down` 一致、跌色随主题切换。
+
+**信号颜色（买入/看涨=红、回避/看跌=绿，用户拍板）**：`.sig-buy`→`var(--up,#f85149)`（红）、`.sig-sell`→`var(--down,#2ea043)`（绿），顺带把硬编码色主题化；买入 emoji 🟢→🔴、回避 🔴→🟢；筛选芯片「🔴 买入」「🟢 回避」；KPI 卡片与 footer 图例同步翻转。
+
+**信号规则修正**：
+- 删 `buyVol` 死代码（算出来从不引用）。
+- `parts[].c` 的 `"up"/"dn"` → `"bull"/"bear"`、`hasUp/hasDn` → `hasBull/hasBear`（语义澄清为看涨/看跌，与价格方向脱钩）。
+- 触涨停/触跌停语义反转（配合涨红跌绿）：`触涨停`→`dir:"buy"`（看涨，tip 保留追高风险）、`触跌停`→`dir:"sell"`（看跌，tip 保留低吸提示）；D 级不变。
+
+**测试**：`test_auction.js` §12 增补断言（aucCls=down、触涨停 buy/触跌停 sell、sig-buy 红/sig-sell 绿、无 buyVol、无 --dn/.dn），仍 63 项。
+
+**SW CACHE** v240 → v241
+
+**门禁实测**：`node test/test_auction.js` 63 通过；`node test/test_dashboard.js` 610 通过；`npm run lint` 全绿（文件长度棘轮 auction_app.js 727≤729、test_auction.js 214≤214）。
+
+## §七百七十一 竞价选股页 v8：筛选芯片「点击失效」三连修复（处理器撞名 + 正则 + 表头排序）（2026-11-19）
+
+**BUG-0（主，致命，「查询条件点击失效」的真正根因）**：顶层 `var aucFilter = "all"`（状态变量）与 `window.aucFilter = aucSetFilter`（`data-act` 处理器）是**同一个全局绑定**（浏览器经典脚本里顶层 `var` 挂到 `window`）。第一次点芯片：`window.aucFilter` 还是函数 ⇒ 正常；但 `aucSetFilter` 内部 `aucFilter = f` 把 `window.aucFilter` 覆盖成字符串 ⇒ **之后每次点芯片都报 `[delegate] data-act="aucFilter" 找不到处理函数`，全部失效**。node vm 复现：第一次点击后 `typeof window.aucFilter === "string"`；浏览器复现：点「买入」生效、紧接着点「回避」控制台报找不到处理函数。修复：状态变量改名 `aucFilterKey`（10 处引用），处理器名 `window.aucFilter` 不动（`data-act` 契约不变）。
+
+**BUG-1（次）**：`aucSetFilter` 提取 chip `data-arg` 用了坏正则 `/[\[\]&quot;"]/g` —— 字符类里的 `&quot;` 是 6 个字面字符 `& q u o t ;`，把 key 里的 `q/u/o/t` 也剥掉。4 个键被剥坏：`gapDown→gapDwn`、`limitUp→limiUp`、`limitDown→limiDwn`、`buy→by` ⇒ 点「低开/触涨停/触跌停/买入」时表格照常筛选、**但芯片不高亮**（`active` 判等失败）。修复：正则收口 `/[\[\]"]/g`。
+
+**BUG-2（次）**：表头排序 `cols`（23 列）比 `SORT_KEYS`（20 键）多 `spark/amount/limitStop`，`aucSetSort` 只拦 `signal` ⇒ 点「轨迹/额(亿)/预挂·止损」**出现排序箭头但行不变序**。修复：补 `amount` 键（按 `pk(c).amountYi`）、`aucSetSort` 拦 `signal || spark || limitStop`。
+
+**测试**：`test_auction.js` §12 原地扩断言（正：`window.aucFilter = aucSetFilter` 在、`var aucFilterKey` 在、`replace(/[\[\]"]/g` 在、`amount` 键在、`spark` 拦截在；反：`var aucFilter =` 禁、`&quot;"]/g` 坏正则禁），仍 63 项（只加条件、不加 `chk(` 站点）。
+
+**SW CACHE** v241 → v243
+
+**门禁实测**：`node test/test_auction.js` 63 通过；`node test/test_dashboard.js` 610 通过；`node test/test_delegation.js` 49 通过；`node test/test_table_align.js` 28 通过；`npm run lint` 全绿（文件长度棘轮 auction_app.js 728≤729、test_auction.js 214≤214）；浏览器端到端：连点「买入」→「回避」两个芯片，控制台无「找不到处理函数」、芯片各正确高亮；`npm run check` 全量门跑通（EXIT=0）。

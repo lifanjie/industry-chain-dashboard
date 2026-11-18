@@ -17,7 +17,7 @@ var awCodes = [], awNames = {}, awChains = {};
 var aucData = null, h1h2Data = null, marketMap = {};
 var poolMap = {}, barsMap = {};
 var lsTurnsSet = {}, lsRightSet = {}; /* ★ P1：leftside turns / rightSide 代码集 */
-var aucFilter = "all", aucSearchQ = "";
+var aucFilterKey = "all", aucSearchQ = "";
 var aucSortKey = "gapPct", aucSortAsc = false;
 
 /* ---------- LS ---------- */
@@ -127,6 +127,7 @@ var SORT_KEYS = {
   chgPct: { label: "涨跌%", fn: function (a, b) { return numCmp(effChg(a), effChg(b)); } },
   price: { label: "现价", fn: function (a, b) { return numCmp(effPrice(a), effPrice(b)); } },
   mainFlow: { label: "主力", fn: function (a, b) { return numCmp(effFlow(a), effFlow(b)); } },
+  amount: { label: "额(亿)", fn: function (a, b) { return numCmp(pk(a).amountYi, pk(b).amountYi); } },
   volRatio: { label: "量比", fn: function (a, b) { return numCmp(effVR(a), effVR(b)); } },
   grade: { label: "评级", fn: function (a, b) { return gradeOrd(effGrade(a)) - gradeOrd(effGrade(b)); } },
   pos: { label: "获利盘", fn: function (a, b) { return numCmp(effPos(a), effPos(b)); } },
@@ -153,8 +154,8 @@ function pk(c) { return poolMap[c.code] || {}; }
 function br(c) { return barsMap[c.code] || {}; }
 /* 有效值 */
 function effGap(c) { var s = sa(c); return s.gapPct != null ? s.gapPct : (mk(c).chg != null ? mk(c).chg : null); }
-function effChg(c) { var s = sa(c); return s.chgPct != null ? s.chgPct : (mk(c).chg != null ? mk(c).chg : null); }
-function effPrice(c) { var s = sa(c); return s.openPx != null ? s.openPx : (mk(c).price != null ? mk(c).price : null); }
+function effChg(c) { var m = mk(c); return m.chg != null ? m.chg : (sa(c).chgPct != null ? sa(c).chgPct : null); }
+function effPrice(c) { var m = mk(c); return m.price != null ? m.price : (sa(c).openPx != null ? sa(c).openPx : null); }
 function effFlow(c) { var m = mk(c); return m.mainFlow != null ? m.mainFlow / 1e8 : null; }
 function effVR(c) { var p = pk(c); return p.volRatio != null ? p.volRatio : (br(c).vr != null ? br(c).vr : null); }
 function effGrade(c) { return pk(c).grade || null; }
@@ -174,7 +175,7 @@ function effAmplitude(c) { var h = effHigh(c), l = effLow(c), pc = effPreclose(c
 function effPos(c) { var p = pk(c); return p.pos != null ? Math.round(p.pos) : null; }
 
 function aucSetSort(key) {
-  if (key === "signal") return;
+  if (key === "signal" || key === "spark" || key === "limitStop") return;
   if (aucSortKey === key) aucSortAsc = !aucSortAsc;
   else { aucSortKey = key; aucSortAsc = false; }
   renderTable();
@@ -182,11 +183,11 @@ function aucSetSort(key) {
 
 /* ---------- 筛选 ---------- */
 function aucSetFilter(f) {
-  aucFilter = f || "all";
+  aucFilterKey = f || "all";
   var chips = document.querySelectorAll("#aucFilters .auc-chip");
   for (var i = 0; i < chips.length; i++) {
-    var arg = (chips[i].getAttribute("data-arg") || "").replace(/[\[\]&quot;"]/g, "").replace(/"/g, "");
-    var active = arg === aucFilter;
+    var arg = (chips[i].getAttribute("data-arg") || "").replace(/[\[\]"]/g, "");
+    var active = arg === aucFilterKey;
     var extraCls = active && arg === "buy" ? " buy-on" : active && arg === "sell" ? " sell-on" : active ? " on" : "";
     chips[i].className = "auc-chip" + extraCls;
   }
@@ -194,13 +195,13 @@ function aucSetFilter(f) {
 }
 function passFilter(c) {
   var s = c.summary || {};
-  if (aucFilter === "all") return true;
-  if (aucFilter === "gapUp") return s.gapPct != null && s.gapPct > 0;
-  if (aucFilter === "gapDown") return s.gapPct != null && s.gapPct < 0;
-  if (aucFilter === "limitUp") return !!s.isLimitUp;
-  if (aucFilter === "limitDown") return !!s.isLimitDown;
-  if (aucFilter === "buy") return signalOf(c).dir === "buy";
-  if (aucFilter === "sell") return signalOf(c).dir === "sell";
+  if (aucFilterKey === "all") return true;
+  if (aucFilterKey === "gapUp") return s.gapPct != null && s.gapPct > 0;
+  if (aucFilterKey === "gapDown") return s.gapPct != null && s.gapPct < 0;
+  if (aucFilterKey === "limitUp") return !!s.isLimitUp;
+  if (aucFilterKey === "limitDown") return !!s.isLimitDown;
+  if (aucFilterKey === "buy") return signalOf(c).dir === "buy";
+  if (aucFilterKey === "sell") return signalOf(c).dir === "sell";
   return true;
 }
 function passSearch(c) {
@@ -220,39 +221,39 @@ function signalOf(c) {
   var isAB = grade === "A" || grade === "B";
 
   /* 硬规则（最高优先级） */
-  if (s.isLimitUp) return { txt: "🔴 触涨停", cls: "sig-sell", dir: "sell", tip: "竞价触及涨停价 · 追高风险极大 · 不建议开盘买入" };
-  if (s.isLimitDown) return { txt: "🟢 触跌停", cls: "sig-buy", dir: "buy", tip: "竞价触及跌停价 · 恐慌抛售 · 关注企稳后的低吸机会" };
+  if (s.isLimitUp) return { txt: "🔴 触涨停", cls: "sig-buy", dir: "buy", tip: "竞价触及涨停价 · 强势看涨 · 但追高风险大，开盘追高需谨慎" };
+  if (s.isLimitDown) return { txt: "🟢 触跌停", cls: "sig-sell", dir: "sell", tip: "竞价触及跌停价 · 弱势看跌 · 恐慌抛售，企稳后或有低吸机会" };
   if (grade === "D") return { txt: "⛔ D级回避", cls: "sig-sell", dir: "sell", tip: "评级D · 质量最差档 · 不建议任何操作" };
 
   var parts = [];
   /* 竞价方向 */
   if (gap != null) {
-    if (gap > 3) parts.push({ t: "大幅高开", c: "up" });
-    else if (gap > 1) parts.push({ t: "高开", c: "up" });
-    else if (gap < -3) parts.push({ t: "大幅低开", c: "dn" });
-    else if (gap < -1) parts.push({ t: "低开", c: "dn" });
+    if (gap > 3) parts.push({ t: "大幅高开", c: "bull" });
+    else if (gap > 1) parts.push({ t: "高开", c: "bull" });
+    else if (gap < -3) parts.push({ t: "大幅低开", c: "bear" });
+    else if (gap < -1) parts.push({ t: "低开", c: "bear" });
   } else if (chg != null) {
-    if (chg > 5) parts.push({ t: "大涨", c: "up" });
-    else if (chg > 0) parts.push({ t: "上涨", c: "up" });
-    else if (chg < -5) parts.push({ t: "大跌", c: "dn" });
-    else if (chg < 0) parts.push({ t: "下跌", c: "dn" });
+    if (chg > 5) parts.push({ t: "大涨", c: "bull" });
+    else if (chg > 0) parts.push({ t: "上涨", c: "bull" });
+    else if (chg < -5) parts.push({ t: "大跌", c: "bear" });
+    else if (chg < 0) parts.push({ t: "下跌", c: "bear" });
   }
   /* 量能 */
   if (vr != null) {
-    if (vr > 2) parts.push({ t: "显著放量", c: "up" });
+    if (vr > 2) parts.push({ t: "显著放量", c: "bull" });
     else if (vr > 1.5) parts.push({ t: "放量", c: "" });
-    else if (vr < 0.5) parts.push({ t: "显著缩量", c: "dn" });
+    else if (vr < 0.5) parts.push({ t: "显著缩量", c: "bear" });
     else if (vr < 0.7) parts.push({ t: "缩量", c: "" });
   }
   /* 均线位置 */
   if (devMA20 != null) {
-    if (devMA20 > 15) parts.push({ t: "远离MA20", c: "dn" });
-    else if (devMA20 < -10) parts.push({ t: "超跌MA20", c: "up" });
+    if (devMA20 > 15) parts.push({ t: "远离MA20", c: "bear" });
+    else if (devMA20 < -10) parts.push({ t: "超跌MA20", c: "bull" });
   }
   /* 20日涨幅 */
   if (r20 != null) {
-    if (r20 > 30) parts.push({ t: "20日+" + Math.round(r20) + "%追高", c: "dn" });
-    else if (r20 < -15) parts.push({ t: "20日" + Math.round(r20) + "%超跌", c: "up" });
+    if (r20 > 30) parts.push({ t: "20日+" + Math.round(r20) + "%追高", c: "bear" });
+    else if (r20 < -15) parts.push({ t: "20日" + Math.round(r20) + "%超跌", c: "bull" });
   }
   /* 预挂价接近 */
   var nearLimit = limitHint && price && Math.abs(price - limitHint) / limitHint < 0.01;
@@ -260,23 +261,22 @@ function signalOf(c) {
 
   if (!parts.length) return { txt: "⚪ 观望", cls: "", dir: "neutral", tip: "无显著信号 · 等待更明确的方向" };
 
-  /* ★ 方向判定 */
-  var hasUp = parts.some(function (x) { return x.c === "up"; });
-  var hasDn = parts.some(function (x) { return x.c === "dn"; });
+  /* ★ 方向判定（bull=看涨 / bear=看跌，与价格方向脱钩） */
+  var hasBull = parts.some(function (x) { return x.c === "bull"; });
+  var hasBear = parts.some(function (x) { return x.c === "bear"; });
   var dir = "neutral", emoji = "📊", cls = "";
 
-  /* 买入信号：低位+量能配合+质量达标 */
+  /* 买入/看涨信号：低位+量能配合+质量达标 */
   var buyLow = (gap != null && gap < -1) || (devMA20 != null && devMA20 < -10) || (r20 != null && r20 < -15);
-  var buyVol = vr != null && vr < 0.7; /* 缩量回调 */
   var buyStrong = (gap != null && gap > 1) && (vr != null && vr > 1.5) && isAB && (r20 == null || r20 < 10);
-  if (buyLow && isAB && !hasDn) { dir = "buy"; emoji = "🟢"; cls = "sig-buy"; }
-  else if (buyStrong) { dir = "buy"; emoji = "🟢"; cls = "sig-buy"; }
-  else if (nearLimit && isAB) { dir = "buy"; emoji = "🟢"; cls = "sig-buy"; }
-  /* 卖出/回避信号 */
-  else if ((gap != null && gap > 3) && (r20 != null && r20 > 30)) { dir = "sell"; emoji = "🔴"; cls = "sig-sell"; }
-  else if ((devMA20 != null && devMA20 > 15) && (vr != null && vr > 2)) { dir = "sell"; emoji = "🔴"; cls = "sig-sell"; }
-  else if (hasDn && !hasUp) { dir = "sell"; emoji = "⚠"; cls = "sig-sell"; }
-  else if (hasUp && !hasDn) { emoji = "🔥"; cls = "up"; }
+  if (buyLow && isAB && !hasBear) { dir = "buy"; emoji = "🔴"; cls = "sig-buy"; }
+  else if (buyStrong) { dir = "buy"; emoji = "🔴"; cls = "sig-buy"; }
+  else if (nearLimit && isAB) { dir = "buy"; emoji = "🔴"; cls = "sig-buy"; }
+  /* 回避/看跌信号 */
+  else if ((gap != null && gap > 3) && (r20 != null && r20 > 30)) { dir = "sell"; emoji = "🟢"; cls = "sig-sell"; }
+  else if ((devMA20 != null && devMA20 > 15) && (vr != null && vr > 2)) { dir = "sell"; emoji = "🟢"; cls = "sig-sell"; }
+  else if (hasBear && !hasBull) { dir = "sell"; emoji = "🟢"; cls = "sig-sell"; }
+  else if (hasBull && !hasBear) { emoji = "🔥"; cls = "up"; }
 
   /* 操作建议 */
   var advice = "";
@@ -299,7 +299,7 @@ function signalOf(c) {
 }
 
 /* ---------- 工具函数 ---------- */
-function aucCls(v) { return v == null ? "" : (v > 0 ? "up" : (v < 0 ? "dn" : "")); }
+function aucCls(v) { return v == null ? "" : (v > 0 ? "up" : (v < 0 ? "down" : "")); }
 function pctFmt(v) { return v == null ? "—" : (v > 0 ? "+" : "") + (Math.round(v * 100) / 100).toFixed(2) + "%"; }
 function numFmt(v) { return v == null ? "—" : String(Math.round(v * 100) / 100); }
 function flowFmt(v) { return v == null ? "—" : (v >= 0 ? "+" : "") + v.toFixed(2); }
@@ -351,12 +351,12 @@ function sparkSvg(rows, w, h, summary) {
   /* 轨迹线 */
   var pts = [];
   for (var j = 0; j < pts_data.length; j++) pts.push(xOf(j).toFixed(1) + "," + yOf(pts_data[j].price).toFixed(1));
-  var color = prices[prices.length - 1] >= prices[0] ? "var(--up,#f85149)" : "var(--dn,#2ea043)";
+  var color = prices[prices.length - 1] >= prices[0] ? "var(--up,#f85149)" : "var(--down,#2ea043)";
   var svg = '<svg width="' + w + '" height="' + h + '" class="auc-spark">';
   /* 参考线：涨停（红虚线） */
   if (s.upPx != null) svg += '<line x1="0" y1="' + yOf(s.upPx).toFixed(1) + '" x2="' + w + '" y2="' + yOf(s.upPx).toFixed(1) + '" stroke="var(--up,#f85149)" stroke-width="0.5" stroke-dasharray="2,2" opacity="0.5"/>';
   /* 参考线：跌停（绿虚线） */
-  if (s.downPx != null) svg += '<line x1="0" y1="' + yOf(s.downPx).toFixed(1) + '" x2="' + w + '" y2="' + yOf(s.downPx).toFixed(1) + '" stroke="var(--dn,#2ea043)" stroke-width="0.5" stroke-dasharray="2,2" opacity="0.5"/>';
+  if (s.downPx != null) svg += '<line x1="0" y1="' + yOf(s.downPx).toFixed(1) + '" x2="' + w + '" y2="' + yOf(s.downPx).toFixed(1) + '" stroke="var(--down,#2ea043)" stroke-width="0.5" stroke-dasharray="2,2" opacity="0.5"/>';
   /* 参考线：昨收（灰虚线） */
   if (s.preclosePx != null) svg += '<line x1="0" y1="' + yOf(s.preclosePx).toFixed(1) + '" x2="' + w + '" y2="' + yOf(s.preclosePx).toFixed(1) + '" stroke="var(--sub,#8b949e)" stroke-width="0.5" stroke-dasharray="3,2" opacity="0.4"/>';
   /* 可撤单/不可撤单分界线（09:20 垂直虚线） */
@@ -373,21 +373,20 @@ function sparkSvg(rows, w, h, summary) {
 function renderKPIs() {
   var box = document.getElementById("aucKPIs"); if (!box) return;
   var n = awCodes.length, dateStr = aucData && aucData.date ? aucData.date : "尚未生成";
-  var gapSum = 0, gapN = 0, limitUpN = 0, limitDownN = 0;
+  var chgSum = 0, chgN = 0, limitUpN = 0, limitDownN = 0;
   if (aucData && aucData.candidates) {
     var map = {}; aucData.candidates.forEach(function (c) { map[c.code] = c; });
     awCodes.forEach(function (code) {
       var c = map[code], s = c && c.summary;
-      if (s && s.gapPct != null) { gapSum += s.gapPct; gapN++; }
       if (s && s.isLimitUp) limitUpN++;
       if (s && s.isLimitDown) limitDownN++;
     });
   }
-  if (gapN < n) awCodes.forEach(function (code) {
+  awCodes.forEach(function (code) {
     var m = marketMap[code];
-    if (m && m.chg != null && !(aucData && aucData.candidates && aucData.candidates.some(function (c) { return c.code === code; }))) { gapSum += m.chg; gapN++; }
+    if (m && m.chg != null) { chgSum += m.chg; chgN++; }
   });
-  var gapAvg = gapN > 0 ? (gapSum / gapN) : null;
+  var chgAvg = chgN > 0 ? (chgSum / chgN) : null;
   var h1h2N = h1h2Data && h1h2Data.ok ? (h1h2Data.count || 0) : 0;
   /* 统计 A/B 级数量 */
   var abN = 0;
@@ -411,11 +410,11 @@ function renderKPIs() {
   var cards = [
     { val: n, label: "关注只数", cls: "" },
     { val: dateStr, label: "竞价日期", cls: "" },
-    { val: gapAvg == null ? "—" : pctFmt(gapAvg), label: "涨跌均值", cls: aucCls(gapAvg) },
+    { val: chgAvg == null ? "—" : pctFmt(chgAvg), label: "涨跌均值", cls: aucCls(chgAvg) },
     { val: limitUpN + "/" + limitDownN, label: "触涨停/跌停", cls: limitUpN > 0 ? "up" : "" },
-    { val: hotN + "/" + coldN, label: "放量/缩量", cls: hotN > 0 ? "up" : (coldN > 0 ? "dn" : "") },
-    { val: buyN, label: "🟢 买入信号", cls: buyN > 0 ? "sig-buy-text" : "" },
-    { val: sellN, label: "🔴 回避信号", cls: sellN > 0 ? "sig-sell-text" : "" },
+    { val: hotN + "/" + coldN, label: "放量/缩量", cls: hotN > 0 ? "up" : (coldN > 0 ? "down" : "") },
+    { val: buyN, label: "🔴 买入信号", cls: buyN > 0 ? "sig-buy-text" : "" },
+    { val: sellN, label: "🟢 回避信号", cls: sellN > 0 ? "sig-sell-text" : "" },
     { val: abN + "/" + n, label: "A·B级占比", cls: abN > 0 ? "accent" : "" },
     { val: h1h2N, label: "H1/H2", cls: h1h2N > 0 ? "accent" : "" }
   ];
@@ -456,7 +455,7 @@ function renderTable() {
 
   /* 双行表头 */
   var h = '<table class="auc-table"><thead>';
-  h += '<tr><th colspan="10" class="auc-th-group">竞价实时</th><th colspan="13" class="auc-th-group">决策参考</th></tr>';
+  h += '<tr><th colspan="10" class="auc-th-group">竞价实时</th><th colspan="13" class="auc-th-group">决策参考</th><th rowspan="2"></th></tr>';
   h += '<tr>';
   var cols = [
     { key: "name", label: "名称", group: "rt" },
@@ -488,7 +487,7 @@ function renderTable() {
     h += '<th' + (sorted ? ' class="sorted"' : '') + ' data-act="aucSort" data-arg="[&quot;' + col.key + '&quot;]">' + col.label +
       (sorted ? (aucSortAsc ? " ↑" : " ↓") : "") + '</th>';
   });
-  h += '<th></th></tr></thead><tbody>';
+  h += '</tr></thead><tbody>';
 
   /* ★ P0：板块联动统计 —— 同链 ≥2 只 = 板块级信号 */
   var chainCount = {};
@@ -576,7 +575,10 @@ function renderH1H2(data) {
   var h = '<div class="h1h2-meta">' + genStr + ' · 扫描 ' + data.scanned + ' · 命中 <b>' + data.count + '</b>（H1×' + h1.length + ' H2×' + h2.length + '）</div>';
   h += '<div class="h1h2-wrap">';
   results.forEach(function (r) {
-    var isH2 = r.model === "H2", limitUp = r.limit === "涨停", chgCls = r.chg >= 0 ? "up" : "dn";
+    var isH2 = r.model === "H2";
+    var limPct = /^(30|68)/.test(String(r.code)) ? 20 : 10;
+    var limitUp = r.chg != null && r.chg >= limPct - 0.6;
+    var chgCls = r.chg >= 0 ? "up" : "down";
     var watched = awCodes.indexOf(r.code) >= 0;
     var pg = poolMap[r.code] || {};
     h += '<div class="h1h2-card ' + (isH2 ? "h2" : "h1") + '">';
@@ -621,12 +623,14 @@ function loadAuctionMarks(cb) {
   }).catch(function () { aucData = null; renderTable(); renderKPIs(); updateMeta(); if (cb) cb(); });
 }
 function loadMarketLatest(cb) {
-  fetch("/api/snapshot", { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
-    if (j && j.rows) {
+  /* 只取关注池行情（/api/ulist 按 secids 给价，与主看板同源），不再全市场拉 /api/snapshot 再遍历；字段与旧映射同口径：f2 现价/f3 涨跌%/f62 主力(元)/f18 昨收/f15 高/f16 低/f8 换手% */
+  if (!awCodes.length) { if (cb) cb(); return; }
+  var secids = awCodes.map(function (c) { return emSecid(c); }).join(",");
+  fetch("/api/ulist?secids=" + secids, { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+    if (j && j.data && Array.isArray(j.data.diff)) {
       marketMap = {};
-      Object.keys(j.rows).forEach(function (code) {
-        var r = j.rows[code];
-        if (Array.isArray(r)) marketMap[code] = { price: r[0], chg: r[1], volume: r[2], mainFlow: r[3], prevClose: r[4], high: r[5], low: r[6], turnover: r[7] };
+      j.data.diff.forEach(function (d) {
+        if (d && d.f12) marketMap[d.f12] = { price: d.f2, chg: d.f3, mainFlow: d.f62, prevClose: d.f18, high: d.f15, low: d.f16, turnover: d.f8 };
       });
     }
     _lastMarketTs = Date.now();

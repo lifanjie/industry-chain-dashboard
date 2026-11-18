@@ -202,6 +202,11 @@ const envOf = extra => Object.assign({ ASHARE_USAGE_FILE: path.join(tmp, "usage.
     chk("ashare_source keepMeta 分支在 call 层", src("src/fetch/ashare_source.js").indexOf("o.keepMeta") >= 0);
   }
 
+  section("12. 竞价页字段口径 + 信号涨红跌绿 + 筛选芯片高亮/表头排序/处理器撞名（涨跌%/现价/涨停/KPI/轮询/颜色/语义/芯片正则/排序键）");
+  { const aa = src("public/js/auction_app.js"), css = src("public/css/auction.css"), has = s => aa.indexOf(s) >= 0, lacks = s => aa.indexOf(s) < 0;
+    chk("正：涨跌%mk.chg·现价mk.price·涨停chg·KPI chgSum·ulist·rowspan·aucCls=down·触涨停buy·触跌停sell·sig-buy红/sig-sell绿·芯片正则修复·amount排序·spark拦截", has("m.chg != null ? m.chg : (sa(c).chgPct") && has("m.price != null ? m.price : (sa(c).openPx") && has("r.chg >= limPct - 0.6") && has("chgSum += m.chg") && has("/api/ulist?secids=") && has('rowspan="2"') && has('v < 0 ? "down"') && has('cls: "sig-buy", dir: "buy"') && has('cls: "sig-sell", dir: "sell"') && /\.sig-buy\s*\{[^}]*var\(--up/.test(css) && /\.sig-sell\s*\{[^}]*var\(--down/.test(css) && has('replace(/[\\[\\]"]/g') && has('amount: { label: "额(亿)"') && has('key === "spark"') && has('var aucFilterKey =') && has('window.aucFilter = aucSetFilter'));
+    chk("反：轨迹当涨跌/撮合价当现价/limit==涨停/gapPct冒充/snapshot/buyVol/--dn/.dn/坏正则全禁", lacks("s.chgPct != null ? s.chgPct") && lacks("s.openPx != null ? s.openPx : (mk(c).price") && lacks('r.limit === "涨停"') && lacks("gapSum += s.gapPct") && lacks('fetch("/api/snapshot"') && lacks("buyVol") && !/--dn/.test(css) && !/\.dn\b/.test(css) && lacks('&quot;"]/g') && lacks('var aucFilter ='));
+  }
   rm(tmp);
   console.log("\n" + (fail ? "✗ " : "✓ ") + pass + " 项通过" + (fail ? "，" + fail + " 项失败" : ""));
   process.exit(fail ? 1 : 0);

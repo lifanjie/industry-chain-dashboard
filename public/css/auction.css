@@ -16,7 +16,7 @@
   font-variant-numeric: tabular-nums; line-height: 1.2;
 }
 .auc-kpi b.up { color: var(--up, #f85149); }
-.auc-kpi b.dn { color: var(--dn, #2ea043); }
+.auc-kpi b.down { color: var(--down, #2ea043); }
 .auc-kpi b.accent { color: var(--accent, #58a6ff); }
 .auc-kpi span { color: var(--sub); font-size: calc(11px * var(--fs)); }
 .auc-kpi.clickable { cursor: pointer; }
@@ -116,7 +116,7 @@ details[open] > .auc-chips-summary::before { content: "▾ "; }
 .auc-table tbody tr:hover td { background: var(--hover, rgba(88,166,255,.06)); }
 /* 触涨停/跌停行左边框 */
 .auc-table tr.row-limitup td:first-child { border-left: 3px solid var(--up, #f85149); }
-.auc-table tr.row-limitdown td:first-child { border-left: 3px solid var(--dn, #2ea043); }
+.auc-table tr.row-limitdown td:first-child { border-left: 3px solid var(--down, #2ea043); }
 /* 未取到行 */
 .auc-table tr.auc-missing td { opacity: .45; }
 /* 名称列 */
@@ -130,14 +130,14 @@ details[open] > .auc-chips-summary::before { content: "▾ "; }
 /* 信号列 */
 .auc-signal { font-size: calc(11px * var(--fs)); white-space: nowrap; text-align: left !important; max-width: calc(180px * var(--fs)); overflow: hidden; text-overflow: ellipsis; }
 .auc-signal.up { color: var(--up, #f85149); }
-.auc-signal.dn { color: var(--dn, #2ea043); }
+.auc-signal.down { color: var(--down, #2ea043); }
 /* 迷你图 */
 .auc-spark-cell { padding: calc(2px * var(--fs)) calc(4px * var(--fs)) !important; }
 .auc-spark-cell svg { display: block; }
 
 /* ---------- 评级徽章 ---------- */
 .auc-grade { display: inline-block; width: calc(18px * var(--fs)); text-align: center; font-size: calc(11px * var(--fs)); font-weight: 700; border-radius: calc(3px * var(--fs)); padding: calc(1px * var(--fs)) 0; }
-.auc-grade.gA { background: var(--dn, #2ea043); color: #fff; }
+.auc-grade.gA { background: var(--down, #2ea043); color: #fff; }
 .auc-grade.gB { background: var(--accent, #58a6ff); color: #fff; }
 .auc-grade.gC { background: var(--sub); color: #fff; }
 .auc-grade.gD { background: var(--up, #f85149); color: #fff; }
@@ -146,7 +146,7 @@ details[open] > .auc-chips-summary::before { content: "▾ "; }
 
 /* ---------- 获利盘条件色 ---------- */
 .pos-high { color: var(--up, #f85149); font-weight: 600; }
-.pos-low { color: var(--dn, #2ea043); }
+.pos-low { color: var(--down, #2ea043); }
 
 /* ---------- 量比条件色 ---------- */
 .vr-hot { color: var(--up, #f85149); font-weight: 700; }
@@ -163,10 +163,10 @@ details[open] > .auc-chips-summary::before { content: "▾ "; }
 .auc-th-group { text-align: center !important; font-size: calc(11px * var(--fs)); color: var(--accent); border-bottom: 2px solid var(--accent, #58a6ff) !important; letter-spacing: 1px; }
 /* 涨跌色 */
 .auc-table .up { color: var(--up, #f85149); }
-.auc-table .dn { color: var(--dn, #2ea043); }
+.auc-table .down { color: var(--down, #2ea043); }
 /* 标记徽章 */
 .auc-limitup { color: var(--up, #f85149); font-weight: 700; font-size: calc(11px * var(--fs)); }
-.auc-limitdown { color: var(--dn, #2ea043); font-weight: 700; font-size: calc(11px * var(--fs)); }
+.auc-limitdown { color: var(--down, #2ea043); font-weight: 700; font-size: calc(11px * var(--fs)); }
 /* 迷你图 */
 .auc-spark { display: inline-block; vertical-align: middle; }
 .auc-spark svg { display: block; }
@@ -209,7 +209,7 @@ details:not([open]) > .auc-h1h2-summary::before { content: "▸ "; }
   transition: border-color .15s;
 }
 .h1h2-card:hover { border-color: var(--accent); }
-.h1h2-card.h2 { border-left: 3px solid var(--dn, #2ea043); }
+.h1h2-card.h2 { border-left: 3px solid var(--down, #2ea043); }
 .h1h2-card.h1 { border-left: 3px solid var(--accent, #58a6ff); }
 .h1h2-card .watched-badge {
   position: absolute; top: calc(4px * var(--fs)); right: calc(4px * var(--fs));
@@ -225,10 +225,10 @@ details:not([open]) > .auc-h1h2-summary::before { content: "▸ "; }
   font-weight: 700; color: #fff;
 }
 .h1h2-badge.h1 { background: var(--accent, #58a6ff); }
-.h1h2-badge.h2 { background: var(--dn, #2ea043); }
+.h1h2-badge.h2 { background: var(--down, #2ea043); }
 .h1h2-chg { font-size: calc(14px * var(--fs)); font-weight: 700; }
 .h1h2-chg.up { color: var(--up, #f85149); }
-.h1h2-chg.dn { color: var(--dn, #2ea043); }
+.h1h2-chg.down { color: var(--down, #2ea043); }
 .h1h2-grid {
   display: grid; grid-template-columns: 1fr 1fr;
   gap: calc(3px * var(--fs)) calc(8px * var(--fs)); font-size: calc(12px * var(--fs));
@@ -250,13 +250,13 @@ details:not([open]) > .auc-h1h2-summary::before { content: "▸ "; }
   border-radius: 0 0 calc(4px * var(--fs)) 0; font-weight: 700;
 }
 
-/* ---------- 买入/卖出信号样式 ---------- */
-.sig-buy { color: #2ea043 !important; }
-.sig-sell { color: #f85149 !important; }
-.sig-buy-text { color: #2ea043 !important; font-weight: 700; }
-.sig-sell-text { color: #f85149 !important; font-weight: 700; }
-.auc-chip.buy-on { background: #2ea043; color: #fff; border-color: #2ea043; }
-.auc-chip.sell-on { background: #f85149; color: #fff; border-color: #f85149; }
+/* ---------- 买入/卖出信号样式（★ 红涨绿跌：买入/看涨=红，回避/看跌=绿，随主题变量） ---------- */
+.sig-buy { color: var(--up, #f85149) !important; }
+.sig-sell { color: var(--down, #2ea043) !important; }
+.sig-buy-text { color: var(--up, #f85149) !important; font-weight: 700; }
+.sig-sell-text { color: var(--down, #2ea043) !important; font-weight: 700; }
+.auc-chip.buy-on { background: var(--up, #f85149); color: #fff; border-color: var(--up, #f85149); }
+.auc-chip.sell-on { background: var(--down, #2ea043); color: #fff; border-color: var(--down, #2ea043); }
 
 /* ---------- P1：leftside/rightside 交叉标记 ---------- */
 .auc-cross {

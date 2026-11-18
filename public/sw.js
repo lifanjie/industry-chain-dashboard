@@ -1,7 +1,11 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v239";   /* ★ 2026-11-18（v239）：竞价页买入/卖出信号+筛选芯片+KPI统计+H1H2定时刷新+footer说明 ⇒ 升版本。
+const CACHE = "dsh-shell-v243";   /* ★ 2026-11-19（v243）：竞价页筛选芯片「处理器撞名」修复——顶层 `var aucFilter`（状态）与 `window.aucFilter`（data-act 处理器）是同一全局绑定，第一次点芯片后 `aucFilter=f` 把 window.aucFilter 覆盖成字符串 ⇒ 之后所有芯片点击「找不到处理函数」；状态改名 `aucFilterKey`，处理器名不变 ⇒ 升版本。
+                                     ★ 2026-11-19（v242）：竞价页筛选芯片高亮正则修复（坏正则把 q/u/o/t 当字面量剥离 ⇒ 低开/触涨停/触跌停/买入 4 芯片点击只筛不高亮）+ 表头排序补 amount 键/拦截 spark·limitStop（3 列点击假箭头）⇒ 升版本。
+                                     ★ 2026-11-19（v241）：竞价页涨红跌绿统一——价格色 --dn→--down(主题化)、信号色买入=红/回避=绿、触涨停=看涨/触跌停=看跌、删 buyVol 死代码 ⇒ 升版本。
+                                     ★ 2026-11-19（v240）：竞价页字段口径修复（涨跌%=当日涨跌、现价=实时价、H1/H2涨停判定、KPI涨跌均值、表头列对齐）+ 15秒轮询改 /api/ulist 关注池 ⇒ 升版本。
+                                     ★ 2026-11-18（v239）：竞价页买入/卖出信号+筛选芯片+KPI统计+H1H2定时刷新+footer说明 ⇒ 升版本。
                                      ★ 2026-11-17（v222）：持仓管理与止损监控第二轮（操作 BUG 修复）—— positions.js / positions_panel.js
                                      （change/Enter 提交守卫 + 原位刷新 + 焦点保护 + 字段清洗 + 删行选中修正 + 清空入编辑态）、
                                      dashboard.css（台账表头 sticky）同步 ⇒ 升版本。

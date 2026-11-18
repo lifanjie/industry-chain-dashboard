@@ -463,6 +463,7 @@ section("10. 界面标注（★ N323）：徽章要说清「数据日 + 时钟�
     sb.esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     sb.fmt = (v, d, sg) => (v == null || isNaN(v)) ? "\u2014" : (sg && v > 0 ? "+" : "") + Number(v).toFixed(d == null ? 2 : d);
     sb.cls = v => v > 0.0001 ? "up" : (v < -0.0001 ? "down" : "flat");
+    sb.fetch = () => Promise.reject(new Error("vm sandbox: no fetch"));
     vm.createContext(sb);
     ["picks_side_view.js", "picks_view.js"].forEach(f => vm.runInContext(fs.readFileSync(path.join(ROOT, "public", "js", f), "utf8"), sb));
     return sb;
@@ -674,6 +675,7 @@ section("14. 侧别通道「近 N 日留痕」（★ N342）：产物、去重�
   sb.esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   sb.fmt = (v, d, sg) => (v == null || isNaN(v)) ? "\u2014" : (sg && v > 0 ? "+" : "") + Number(v).toFixed(d == null ? 2 : d);
   sb.cls = v => v > 0.0001 ? "up" : (v < -0.0001 ? "down" : "flat");
+  sb.fetch = () => Promise.reject(new Error("vm sandbox: no fetch"));
   vm.createContext(sb);
   ["picks_side_view.js", "picks_view.js"].forEach(f => vm.runInContext(fs.readFileSync(path.join(ROOT, "public", "js", f), "utf8"), sb));
   const blk = sb.pkRecentBlock;

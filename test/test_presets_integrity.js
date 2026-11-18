@@ -158,6 +158,7 @@ chk("⑤b 任意两条链的包含率 ≤80%（去嵌套：ai⊃semi⊃storage �
   (function () {
     const vm2 = require("vm");
     const sandbox = { console: console, setTimeout, clearTimeout, Date, Math, JSON,
+      fetch: () => Promise.reject(new Error("vm sandbox: no fetch")), /* picks_view 顶层 H1/H2 会 fetch，沙箱给个拒掉的占位 */
       document: { getElementById: () => null, createElement: () => ({ style: {}, classList: { add() {} }, appendChild() {} }),
         querySelector: () => null, querySelectorAll: () => [], addEventListener() {} },
       window: {}, localStorage: { getItem: () => null, setItem() {} } };

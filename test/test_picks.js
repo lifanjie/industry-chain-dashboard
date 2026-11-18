@@ -134,6 +134,7 @@ function loadPicksView() {
   sb.esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   sb.fmt = (v, d, sign) => (v == null || isNaN(v)) ? "—" : (sign && v > 0 ? "+" : "") + Number(v).toFixed(d == null ? 2 : d);
   sb.cls = v => v > 0.0001 ? "up" : (v < -0.0001 ? "down" : "flat");
+  sb.fetch = () => Promise.reject(new Error("vm sandbox: no fetch"));
   vm.createContext(sb);
   ["picks_side_view.js", "picks_intra_view.js", "picks_view.js"].forEach(f => vm.runInContext(fs.readFileSync(PUB(f), "utf8"), sb));
   return sb;
