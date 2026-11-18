@@ -370,6 +370,10 @@ function renderTable() {
   });
   h += '<th></th></tr></thead><tbody>';
 
+  /* ★ P0：板块联动统计 —— 同链 ≥2 只 = 板块级信号 */
+  var chainCount = {};
+  rows.forEach(function (c) { var ch = awChains[c.code]; if (ch) chainCount[ch] = (chainCount[ch] || 0) + 1; });
+
   rows.forEach(function (c) {
     var s = c.summary || {}, m = mk(c), p = pk(c), b = br(c);
     var sig = signalOf(c);
@@ -381,11 +385,12 @@ function renderTable() {
     if (s.isLimitDown) rowCls.push("row-limitdown");
     if (grade === "D") rowCls.push("row-grade-d");
     var chain = awChains[c.code] || "";
+    var isLink = chain && chainCount[chain] >= 2;
 
     h += '<tr' + (rowCls.length ? ' class="' + rowCls.join(" ") + '"' : '') + ' title="' + esc(sig.tip || "") + '">';
     /* 竞价实时组 */
     h += '<td><span class="auc-name">' + esc(getName(c) || "—") + '</span>' +
-      (chain ? '<span class="auc-chain-tag">' + esc(chain) + '</span>' : '') +
+      (chain ? '<span class="auc-chain-tag">' + esc(chain) + (isLink ? ' 🔗' + chainCount[chain] : '') + '</span>' : '') +
       '<span class="auc-code">' + esc(c.code) + '</span></td>';
     h += '<td class="' + aucCls(gap) + '">' + pctFmt(gap) + '</td>';
     h += '<td class="' + aucCls(chg) + '">' + pctFmt(chg) + '</td>';
@@ -399,7 +404,10 @@ function renderTable() {
     h += '<td>' + (amt != null ? amt.toFixed(1) : "—") + '</td>';
     h += '<td class="auc-signal ' + sig.cls + '">' + sig.txt + '</td>';
     h += '<td class="auc-ls">' + limitStopHtml(limitHint, stopPrice, price) + '</td>';
-    h += '<td><button class="auc-del" data-act="aucRemove" data-arg="[&quot;' + c.code + '&quot;]">✕</button></td>';
+    h += '<td class="auc-actions">' +
+      '<button class="auc-copy" data-act="aucCopyCode" data-arg="[&quot;' + c.code + '&quot;]" title="复制代码">📋</button>' +
+      '<button class="auc-del" data-act="aucRemove" data-arg="[&quot;' + c.code + '&quot;]" title="移出关注池">✕</button>' +
+      '</td>';
     h += '</tr>';
   });
   h += '</tbody></table>';
@@ -512,6 +520,20 @@ window.aucAdd = aucAdd;
 window.aucImportFromWatch = aucImportFromWatch;
 window.aucClearAll = aucClearAll;
 window.aucFilter = aucSetFilter;
+/* ★ P3：复制代码到剪贴板（零后端依赖的"加入自选"替代方案） */
+window.aucCopyCode = function (code) {
+  code = String(code || "").trim();
+  if (!code) return;
+  try {
+    navigator.clipboard.writeText(code).then(function () {
+      var toast = document.createElement("div");
+      toast.className = "auc-toast";
+      toast.textContent = "✓ 已复制 " + code;
+      document.body.appendChild(toast);
+      setTimeout(function () { toast.remove(); }, 1500);
+    }).catch(function () {});
+  } catch (e) {}
+};
 
 /* ---------- 主题 ---------- */
 function applyTheme(t) {
