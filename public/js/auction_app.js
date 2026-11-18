@@ -186,16 +186,21 @@ function aucSetFilter(f) {
   var chips = document.querySelectorAll("#aucFilters .auc-chip");
   for (var i = 0; i < chips.length; i++) {
     var arg = (chips[i].getAttribute("data-arg") || "").replace(/[\[\]&quot;"]/g, "").replace(/"/g, "");
-    chips[i].className = "auc-chip" + (arg === aucFilter ? " on" : "");
+    var active = arg === aucFilter;
+    var extraCls = active && arg === "buy" ? " buy-on" : active && arg === "sell" ? " sell-on" : active ? " on" : "";
+    chips[i].className = "auc-chip" + extraCls;
   }
   renderTable();
 }
 function passFilter(c) {
-  var s = c.summary || {}, m = mk(c);
-  if (aucFilter === "gapUp") return (s.gapPct != null && s.gapPct > 0) || (s.gapPct == null && m.chg != null && m.chg > 0);
-  if (aucFilter === "gapDown") return (s.gapPct != null && s.gapPct < 0) || (s.gapPct == null && m.chg != null && m.chg < 0);
+  var s = c.summary || {};
+  if (aucFilter === "all") return true;
+  if (aucFilter === "gapUp") return s.gapPct != null && s.gapPct > 0;
+  if (aucFilter === "gapDown") return s.gapPct != null && s.gapPct < 0;
   if (aucFilter === "limitUp") return !!s.isLimitUp;
   if (aucFilter === "limitDown") return !!s.isLimitDown;
+  if (aucFilter === "buy") return signalOf(c).dir === "buy";
+  if (aucFilter === "sell") return signalOf(c).dir === "sell";
   return true;
 }
 function passSearch(c) {
@@ -212,11 +217,12 @@ function signalOf(c) {
   var ma20 = b.ma20, r20 = b.r20;
   var devMA20 = (price != null && ma20 != null && ma20 > 0) ? ((price / ma20 - 1) * 100) : null;
   var limitHint = p.limitHint, stopPrice = p.stopPrice;
+  var isAB = grade === "A" || grade === "B";
 
-  /* 优先级规则 */
-  if (s.isLimitUp) return { txt: "🔴 触涨停", cls: "up", tip: "竞价触及涨停价，追高风险极大" };
-  if (s.isLimitDown) return { txt: "🟢 触跌停", cls: "dn", tip: "竞价触及跌停价" };
-  if (grade === "D") return { txt: "⛔ D级回避", cls: "dn", tip: "评级D，质量最差档，不建议操作" };
+  /* 硬规则（最高优先级） */
+  if (s.isLimitUp) return { txt: "🔴 触涨停", cls: "sig-sell", dir: "sell", tip: "竞价触及涨停价 · 追高风险极大 · 不建议开盘买入" };
+  if (s.isLimitDown) return { txt: "🟢 触跌停", cls: "sig-buy", dir: "buy", tip: "竞价触及跌停价 · 恐慌抛售 · 关注企稳后的低吸机会" };
+  if (grade === "D") return { txt: "⛔ D级回避", cls: "sig-sell", dir: "sell", tip: "评级D · 质量最差档 · 不建议任何操作" };
 
   var parts = [];
   /* 竞价方向 */
@@ -249,22 +255,47 @@ function signalOf(c) {
     else if (r20 < -15) parts.push({ t: "20日" + Math.round(r20) + "%超跌", c: "up" });
   }
   /* 预挂价接近 */
-  if (limitHint && price && Math.abs(price - limitHint) / limitHint < 0.01) {
-    parts.push({ t: "🎯近预挂价", c: "" });
-  }
+  var nearLimit = limitHint && price && Math.abs(price - limitHint) / limitHint < 0.01;
+  if (nearLimit) parts.push({ t: "🎯近预挂价", c: "" });
 
-  if (!parts.length) return { txt: "➖ 观望", cls: "", tip: "无显著信号" };
+  if (!parts.length) return { txt: "⚪ 观望", cls: "", dir: "neutral", tip: "无显著信号 · 等待更明确的方向" };
 
-  /* 组合判断 */
+  /* ★ 方向判定 */
   var hasUp = parts.some(function (x) { return x.c === "up"; });
   var hasDn = parts.some(function (x) { return x.c === "dn"; });
-  var emoji = hasUp && !hasDn ? "🔥" : hasDn && !hasUp ? "⚠" : "📊";
-  var cls = hasUp && !hasDn ? "up" : hasDn && !hasUp ? "dn" : "";
+  var dir = "neutral", emoji = "📊", cls = "";
+
+  /* 买入信号：低位+量能配合+质量达标 */
+  var buyLow = (gap != null && gap < -1) || (devMA20 != null && devMA20 < -10) || (r20 != null && r20 < -15);
+  var buyVol = vr != null && vr < 0.7; /* 缩量回调 */
+  var buyStrong = (gap != null && gap > 1) && (vr != null && vr > 1.5) && isAB && (r20 == null || r20 < 10);
+  if (buyLow && isAB && !hasDn) { dir = "buy"; emoji = "🟢"; cls = "sig-buy"; }
+  else if (buyStrong) { dir = "buy"; emoji = "🟢"; cls = "sig-buy"; }
+  else if (nearLimit && isAB) { dir = "buy"; emoji = "🟢"; cls = "sig-buy"; }
+  /* 卖出/回避信号 */
+  else if ((gap != null && gap > 3) && (r20 != null && r20 > 30)) { dir = "sell"; emoji = "🔴"; cls = "sig-sell"; }
+  else if ((devMA20 != null && devMA20 > 15) && (vr != null && vr > 2)) { dir = "sell"; emoji = "🔴"; cls = "sig-sell"; }
+  else if (hasDn && !hasUp) { dir = "sell"; emoji = "⚠"; cls = "sig-sell"; }
+  else if (hasUp && !hasDn) { emoji = "🔥"; cls = "up"; }
+
+  /* 操作建议 */
+  var advice = "";
+  if (dir === "buy") {
+    if (buyLow) advice = "低吸机会：关注开盘后企稳确认再介入";
+    else if (buyStrong) advice = "强势启动：竞价放量高开，关注回踩不破均价线";
+    else if (nearLimit) advice = "预挂价附近：可挂限价单等待成交";
+  } else if (dir === "sell") {
+    if (gap != null && gap > 3 && r20 != null && r20 > 30) advice = "高位追涨风险：短期涨幅过大，谨慎追入";
+    else if (devMA20 != null && devMA20 > 15) advice = "过热警惕：远离均线，回调概率大";
+    else advice = "偏空信号：暂不介入，等待企稳";
+  }
+
   var txt = emoji + " " + parts.map(function (x) { return x.t; }).join("·");
   var tip = parts.map(function (x) { return x.t; }).join(" + ");
   if (grade) tip += " | 评级" + grade;
   if (pos != null) tip += " | 获利盘" + pos + "%";
-  return { txt: txt, cls: cls, tip: tip };
+  if (advice) tip += "\n→ " + advice;
+  return { txt: txt, cls: cls, dir: dir, tip: tip };
 }
 
 /* ---------- 工具函数 ---------- */
@@ -368,12 +399,23 @@ function renderKPIs() {
     var vr = p.volRatio;
     if (vr != null) { if (vr > 2) hotN++; else if (vr < 0.5) coldN++; }
   });
+  /* ★ 买入/回避信号统计 */
+  var buyN = 0, sellN = 0;
+  awCodes.forEach(function (code) {
+    var c = aucData && aucData.candidates ? aucData.candidates.find(function (x) { return x.code === code; }) : null;
+    if (!c) c = { code: code, name: awNames[code] || "", summary: null, rows: null, _noAuc: true };
+    var sig = signalOf(c);
+    if (sig.dir === "buy") buyN++;
+    else if (sig.dir === "sell") sellN++;
+  });
   var cards = [
     { val: n, label: "关注只数", cls: "" },
     { val: dateStr, label: "竞价日期", cls: "" },
     { val: gapAvg == null ? "—" : pctFmt(gapAvg), label: "涨跌均值", cls: aucCls(gapAvg) },
     { val: limitUpN + "/" + limitDownN, label: "触涨停/跌停", cls: limitUpN > 0 ? "up" : "" },
     { val: hotN + "/" + coldN, label: "放量/缩量", cls: hotN > 0 ? "up" : (coldN > 0 ? "dn" : "") },
+    { val: buyN, label: "🟢 买入信号", cls: buyN > 0 ? "sig-buy-text" : "" },
+    { val: sellN, label: "🔴 回避信号", cls: sellN > 0 ? "sig-sell-text" : "" },
     { val: abN + "/" + n, label: "A·B级占比", cls: abN > 0 ? "accent" : "" },
     { val: h1h2N, label: "H1/H2", cls: h1h2N > 0 ? "accent" : "" }
   ];
@@ -587,7 +629,8 @@ function loadMarketLatest(cb) {
         if (Array.isArray(r)) marketMap[code] = { price: r[0], chg: r[1], volume: r[2], mainFlow: r[3], prevClose: r[4], high: r[5], low: r[6], turnover: r[7] };
       });
     }
-    renderTable(); renderKPIs(); if (cb) cb();
+    _lastMarketTs = Date.now();
+    renderTable(); renderKPIs(); updateMeta(); if (cb) cb();
   }).catch(function () { if (cb) cb(); });
 }
 function loadH1H2() {
@@ -599,11 +642,13 @@ function loadH1H2() {
 }
 
 /* ---------- 页头 ---------- */
+var _lastMarketTs = 0;
 function updateMeta() {
   var el = document.getElementById("aucMeta"); if (!el) return;
   var bits = ["关注池 " + awCodes.length + " 只"];
   if (aucData && aucData.date) bits.push("竞价 " + aucData.date); else bits.push("竞价 尚未生成");
   if (h1h2Data && h1h2Data.ok && h1h2Data.count > 0) bits.push("H1/H2 " + h1h2Data.count + " 只"); else bits.push("H1/H2 暂无");
+  if (_lastMarketTs) { var ago = Math.round((Date.now() - _lastMarketTs) / 1000); bits.push("行情 " + ago + "秒前"); }
   el.textContent = bits.join(" · ");
 }
 
@@ -667,7 +712,9 @@ function aucBoot() {
     }
     if (metaEl) metaEl.textContent = "就绪 · 关注池 " + awCodes.length + " 只";
     /* ★ 15秒自动刷新：只轮询 /api/snapshot（实时行情），不重复拉 auction-marks（一天只变一次） */
+    /* ★ 15秒刷新行情 + 60秒刷新H1/H2 */
     setInterval(function () { loadMarketLatest(); }, 15000);
+    setInterval(function () { loadH1H2(); }, 60000);
   } catch (e) {
     if (metaEl) metaEl.textContent = "⚠ 初始化异常：" + (e && e.message || e);
     console.error("[auction] boot error:", e);

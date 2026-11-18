@@ -250,6 +250,14 @@ details:not([open]) > .auc-h1h2-summary::before { content: "▸ "; }
   border-radius: 0 0 calc(4px * var(--fs)) 0; font-weight: 700;
 }
 
+/* ---------- 买入/卖出信号样式 ---------- */
+.sig-buy { color: #2ea043 !important; }
+.sig-sell { color: #f85149 !important; }
+.sig-buy-text { color: #2ea043 !important; font-weight: 700; }
+.sig-sell-text { color: #f85149 !important; font-weight: 700; }
+.auc-chip.buy-on { background: #2ea043; color: #fff; border-color: #2ea043; }
+.auc-chip.sell-on { background: #f85149; color: #fff; border-color: #f85149; }
+
 /* ---------- P1：leftside/rightside 交叉标记 ---------- */
 .auc-cross {
   display: inline-block; margin-left: calc(3px * var(--fs)); font-size: calc(11px * var(--fs));

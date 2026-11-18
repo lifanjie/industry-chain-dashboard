@@ -1,7 +1,7 @@
 {
   "note": "scripts/lint.js 的基线（文件行数棘轮 + 前端内联 on* 棘轮；两者都只许变短）",
-  "updatedAt": "2026-11-18T14:17:25",
-  "reason": "竞价页尾盘选股增强：昨收/开盘/最高/最低/振幅5列（+23行合规功能代码）",
+  "updatedAt": "2026-11-18T15:19:20",
+  "reason": "竞价页买入/卖出信号系统+筛选芯片+KPI统计+H1H2刷新+footer说明（+47行合规功能代码）",
   "sizes": {
     "src/core/alerts_core.js": 262,
     "src/core/backtest_core.js": 274,
@@ -332,7 +332,7 @@
     "test/_picks_guard_cases.js": 57,
     "test/_push_news_cap_cases.js": 99,
     "test/_ui_polish_checks.js": 73,
-    "public/js/auction_app.js": 677,
+    "public/js/auction_app.js": 724,
     "public/js/auction_view.js": 59,
     "public/js/auction_watch_api.js": 74,
     "public/js/auth_app.js": 191,
