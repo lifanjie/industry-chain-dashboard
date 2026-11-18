@@ -250,6 +250,14 @@ details:not([open]) > .auc-h1h2-summary::before { content: "▸ "; }
   border-radius: 0 0 calc(4px * var(--fs)) 0; font-weight: 700;
 }
 
+/* ---------- P1：leftside/rightside 交叉标记 ---------- */
+.auc-cross {
+  display: inline-block; margin-left: calc(3px * var(--fs)); font-size: calc(11px * var(--fs));
+  vertical-align: middle; cursor: help;
+}
+.auc-cross-turn { opacity: 0.85; }
+.auc-cross-right { opacity: 0.85; }
+
 /* ---------- P0/P3：板块联动 + 操作按钮 ---------- */
 .auc-actions { white-space: nowrap; display: flex; gap: calc(2px * var(--fs)); }
 .auc-copy, .auc-del {

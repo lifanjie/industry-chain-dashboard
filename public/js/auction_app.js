@@ -16,6 +16,7 @@ var AW_KEY = "dsh_auction_watch";
 var awCodes = [], awNames = {}, awChains = {};
 var aucData = null, h1h2Data = null, marketMap = {};
 var poolMap = {}, barsMap = {};
+var lsTurnsSet = {}, lsRightSet = {}; /* ★ P1：leftside turns / rightSide 代码集 */
 var aucFilter = "all", aucSearchQ = "";
 var aucSortKey = "gapPct", aucSortAsc = false;
 
@@ -68,13 +69,17 @@ function loadPoolData() {
       barsMap[code] = { ma5: ma5, ma10: ma10, ma20: ma20, ma60: ma60, r20: r20, vr: vr, lastClose: c[n - 1], n: n };
     });
   } catch (e) {}
-  /* 从 leftside_watch.json 加载全量池（异步 fetch） */
+  /* 从 leftside_watch.json 加载全量池 + turns + rightSide（异步 fetch） */
   fetch("/leftside_watch.json", { credentials: "same-origin" }).then(function (r) {
     return r.ok ? r.json() : null;
   }).then(function (j) {
     if (j && Array.isArray(j.pool)) {
       j.pool.forEach(function (r) { if (r.code) poolMap[r.code] = r; });
     }
+    /* ★ P1：缓存 turns / rightSide 代码集，供 renderTable 交叉标记 */
+    lsTurnsSet = {}; lsRightSet = {};
+    if (j && Array.isArray(j.turns)) j.turns.forEach(function (r) { if (r.code) lsTurnsSet[r.code] = true; });
+    if (j && Array.isArray(j.rightSide)) j.rightSide.forEach(function (r) { if (r.code) lsRightSet[r.code] = true; });
     renderTable(); renderKPIs(); renderChips();
   }).catch(function () {});
 }
@@ -402,7 +407,11 @@ function renderTable() {
     h += '<td>' + posHtml(pos) + '</td>';
     h += '<td>' + vrHtml(vr) + '</td>';
     h += '<td>' + (amt != null ? amt.toFixed(1) : "—") + '</td>';
-    h += '<td class="auc-signal ' + sig.cls + '">' + sig.txt + '</td>';
+    /* ★ P1：leftside/rightside 交叉标记 */
+    var crossBadges = "";
+    if (lsTurnsSet[c.code]) crossBadges += '<span class="auc-cross auc-cross-turn" title="左侧预告（预挂限价已生成）">🎯</span>';
+    if (lsRightSet[c.code]) crossBadges += '<span class="auc-cross auc-cross-right" title="右侧强势回踩">🚀</span>';
+    h += '<td class="auc-signal ' + sig.cls + '">' + sig.txt + crossBadges + '</td>';
     h += '<td class="auc-ls">' + limitStopHtml(limitHint, stopPrice, price) + '</td>';
     h += '<td class="auc-actions">' +
       '<button class="auc-copy" data-act="aucCopyCode" data-arg="[&quot;' + c.code + '&quot;]" title="复制代码">📋</button>' +
