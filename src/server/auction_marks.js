@@ -19,6 +19,7 @@ const DK = require("../shared/day_key.js");
 const AF = require("../fetch/auction_fetch.js");
 const AA = require("./auction_archive.js");
 const IM = require("./intraday_marks.js");
+const AVR = require("./auction_vol_ratio.js");
 const OUT_NAME = "auction_marks.json";
 const FETCH_MIN = 9 * 60 + 26;
 
@@ -115,17 +116,19 @@ async function refresh(dir, opts) {
   const res = await fetcher(codes, { mode: o.mode || "stock", date: o.date });
   const okList = res.filter(r => r.ok);
   const failed = res.filter(r => !r.ok).map(r => ({ code: r.code, reason: r.reason, state: r.state }));
+  const rawEntries = okList.map(r => ({ code: r.code, name: names[r.code] || null, summary: r.summary, rows: r.rows }));
+  const enriched = AVR.enrich(rawEntries, dir, due.day);
   const out = {
     gen: TZ.isoLocal(), date: due.day, source: "ashareapi /v1/auction", mode: o.mode || "stock",
     n: okList.length, requested: codes.length,
-    candidates: okList.map(r => ({ code: r.code, name: names[r.code] || null, summary: r.summary, rows: r.rows })),
+    candidates: enriched,
     failed: failed,
     disclaimer: "纯描述性竞价轨迹（价/量/触及涨跌停），非买卖信号；规则改动须预注册+留出检验。"
   };
   const p = path.join(dir, OUT_NAME), tmp = p + ".tmp";
   fs.writeFileSync(tmp, JSON.stringify(out));
   fs.renameSync(tmp, p);
-  try { AA.appendPro(dir, due.day, out.candidates); } catch (e) { out.archiveError = String(e && e.message || e); }
+  try { AA.appendPro(dir, due.day, rawEntries); } catch (e) { out.archiveError = String(e && e.message || e); }
   if (!o.force) lastDay = due.day;
   return { saved: true, path: p, n: out.n, requested: out.requested, failed: failed.length, date: due.day };
 }

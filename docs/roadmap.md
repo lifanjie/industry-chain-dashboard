@@ -1487,3 +1487,12 @@ assert-counts 基线留 88（偏松提示如实披露，收紧另需批准）。
 **SW CACHE** v241 → v243
 
 **门禁实测**：`node test/test_auction.js` 63 通过；`node test/test_dashboard.js` 610 通过；`node test/test_delegation.js` 49 通过；`node test/test_table_align.js` 28 通过；`npm run lint` 全绿（文件长度棘轮 auction_app.js 728≤729、test_auction.js 214≤214）；浏览器端到端：连点「买入」→「回避」两个芯片，控制台无「找不到处理函数」、芯片各正确高亮；`npm run check` 全量门跑通（EXIT=0）。
+
+## §七百七十二 竞价选股页 v9：竞价量能异常度 + 空表/轮询优化 + 拆分（2026-11-19）
+
+**竞价量能异常度**：新增 `src/server/auction_vol_ratio.js`（`histVolMap` 读近3交易日 pro.entries 竞价量 + `enrich` 补 `summary.auctionVolRatio`=今日/近3日均值，历史<2天或均值0 ⇒ null；存档仍写 raw）；前端加「竞价量比」列（可排序）+ KPI「竞价放量/缩量」。
+**空表/轮询**：筛选 0 行显式「关注池 N 只命中 0 只」（不再空白）；15s 轮询 `marketSig` 比对、行情没变跳过 renderTable（不再抖掉排序/悬停）。
+**拆分（文件长度棘轮逼的）**：auction_app.js 724→708（sparkSvg 拆出 `public/js/auction_spark.js`，四处登记）；auction_marks.js 185→188（竞价量能拆出）。AGENTS.md 数字 219→220、556→561/1058→1067。
+**形态识别（待办）**：rows→拉升/砸盘/平稳，属信号，预注册+留出检验后再落地，本轮不编规则。
+**测试**：test_auction §12 扩断言（auctionVolRatio/marketSig/筛选后0只/av 两函数在；function sparkSvg 禁），仍 63 项。SW CACHE v243→v244。
+**门禁实测**：test_auction 63 / test_dashboard 610 / lint 全绿 / pack_deploy 通过；npm run check 后台跑通（EXIT=0）。

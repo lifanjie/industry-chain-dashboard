@@ -129,6 +129,7 @@ var SORT_KEYS = {
   mainFlow: { label: "主力", fn: function (a, b) { return numCmp(effFlow(a), effFlow(b)); } },
   amount: { label: "额(亿)", fn: function (a, b) { return numCmp(pk(a).amountYi, pk(b).amountYi); } },
   volRatio: { label: "量比", fn: function (a, b) { return numCmp(effVR(a), effVR(b)); } },
+  auctionVolRatio: { label: "竞价量比", fn: function (a, b) { return numCmp(effAuctionVolRatio(a), effAuctionVolRatio(b)); } },
   grade: { label: "评级", fn: function (a, b) { return gradeOrd(effGrade(a)) - gradeOrd(effGrade(b)); } },
   pos: { label: "获利盘", fn: function (a, b) { return numCmp(effPos(a), effPos(b)); } },
   signal: { label: "信号", fn: function () { return 0; } },
@@ -166,6 +167,7 @@ function effMA20(c) { return br(c).ma20 != null ? br(c).ma20 : null; }
 function effR20(c) { return br(c).r20 != null ? br(c).r20 : null; }
 function effDevMA60(c) { var b = br(c), p = effPrice(c); return (b.ma60 != null && p != null && b.ma60 !== 0) ? ((p - b.ma60) / b.ma60 * 100) : null; }
 function effTurnover(c) { var m = mk(c); return m.turnover != null ? m.turnover : null; }
+function effAuctionVolRatio(c) { var s = sa(c); return s.auctionVolRatio != null ? s.auctionVolRatio : null; }
 /* ★ 尾盘选股价格字段 */
 function effPreclose(c) { var s = sa(c); return s.preclosePx != null ? s.preclosePx : (mk(c).prevClose != null ? mk(c).prevClose : null); }
 function effOpen(c) { var s = sa(c); return s.openPx != null ? s.openPx : null; }
@@ -325,50 +327,6 @@ function limitStopHtml(limit, stop, price) {
   return h;
 }
 
-/* ---------- 迷你图（★ 增强版：涨跌停/昨收参考线 + 时间轴 + 可撤单分界） ---------- */
-function sparkSvg(rows, w, h, summary) {
-  if (!rows || rows.length < 2) return "";
-  /* 提取价格+时间序列 */
-  var pts_data = [];
-  for (var i = 0; i < rows.length; i++) {
-    var p = parseFloat(rows[i].price);
-    if (!isFinite(p)) continue;
-    pts_data.push({ price: p, time: rows[i].time || "" });
-  }
-  if (pts_data.length < 2) return "";
-  var s = summary || {};
-  /* Y轴范围：包含涨跌停价（如果有），确保参考线可见 */
-  var prices = pts_data.map(function (d) { return d.price; });
-  var minP = Math.min.apply(null, prices), maxP = Math.max.apply(null, prices);
-  if (s.upPx != null && s.upPx > maxP) maxP = s.upPx;
-  if (s.downPx != null && s.downPx < minP) minP = s.downPx;
-  if (s.preclosePx != null) { if (s.preclosePx > maxP) maxP = s.preclosePx; if (s.preclosePx < minP) minP = s.preclosePx; }
-  var pad = (maxP - minP) * 0.05 || 0.01; minP -= pad; maxP += pad;
-  var range = maxP - minP || 1;
-  /* 坐标映射 */
-  var xOf = function (idx) { return 1 + (idx / (pts_data.length - 1)) * (w - 2); };
-  var yOf = function (p) { return 1 + (1 - (p - minP) / range) * (h - 2); };
-  /* 轨迹线 */
-  var pts = [];
-  for (var j = 0; j < pts_data.length; j++) pts.push(xOf(j).toFixed(1) + "," + yOf(pts_data[j].price).toFixed(1));
-  var color = prices[prices.length - 1] >= prices[0] ? "var(--up,#f85149)" : "var(--down,#2ea043)";
-  var svg = '<svg width="' + w + '" height="' + h + '" class="auc-spark">';
-  /* 参考线：涨停（红虚线） */
-  if (s.upPx != null) svg += '<line x1="0" y1="' + yOf(s.upPx).toFixed(1) + '" x2="' + w + '" y2="' + yOf(s.upPx).toFixed(1) + '" stroke="var(--up,#f85149)" stroke-width="0.5" stroke-dasharray="2,2" opacity="0.5"/>';
-  /* 参考线：跌停（绿虚线） */
-  if (s.downPx != null) svg += '<line x1="0" y1="' + yOf(s.downPx).toFixed(1) + '" x2="' + w + '" y2="' + yOf(s.downPx).toFixed(1) + '" stroke="var(--down,#2ea043)" stroke-width="0.5" stroke-dasharray="2,2" opacity="0.5"/>';
-  /* 参考线：昨收（灰虚线） */
-  if (s.preclosePx != null) svg += '<line x1="0" y1="' + yOf(s.preclosePx).toFixed(1) + '" x2="' + w + '" y2="' + yOf(s.preclosePx).toFixed(1) + '" stroke="var(--sub,#8b949e)" stroke-width="0.5" stroke-dasharray="3,2" opacity="0.4"/>';
-  /* 可撤单/不可撤单分界线（09:20 垂直虚线） */
-  var idx0920 = -1;
-  for (var k = 0; k < pts_data.length; k++) { if (pts_data[k].time >= "09:20") { idx0920 = k; break; } }
-  if (idx0920 > 0) svg += '<line x1="' + xOf(idx0920).toFixed(1) + '" y1="0" x2="' + xOf(idx0920).toFixed(1) + '" y2="' + h + '" stroke="var(--sub,#8b949e)" stroke-width="0.5" stroke-dasharray="2,2" opacity="0.3"/>';
-  /* 轨迹线 */
-  svg += '<polyline points="' + pts.join(" ") + '" fill="none" stroke="' + color + '" stroke-width="1.5" stroke-linejoin="round"/>';
-  svg += '</svg>';
-  return svg;
-}
-
 /* ---------- KPI ---------- */
 function renderKPIs() {
   var box = document.getElementById("aucKPIs"); if (!box) return;
@@ -407,12 +365,20 @@ function renderKPIs() {
     if (sig.dir === "buy") buyN++;
     else if (sig.dir === "sell") sellN++;
   });
+  /* ★ 竞价量能异常度统计（今日 volTotal / 近3日竞价量均值；≥1.5 放量 / ≤0.5 缩量） */
+  var aucVolUpN = 0, aucVolDnN = 0;
+  awCodes.forEach(function (code) {
+    var c = aucData && aucData.candidates ? aucData.candidates.find(function (x) { return x.code === code; }) : null;
+    var r = c && c.summary ? c.summary.auctionVolRatio : null;
+    if (r != null) { if (r >= 1.5) aucVolUpN++; else if (r <= 0.5) aucVolDnN++; }
+  });
   var cards = [
     { val: n, label: "关注只数", cls: "" },
     { val: dateStr, label: "竞价日期", cls: "" },
     { val: chgAvg == null ? "—" : pctFmt(chgAvg), label: "涨跌均值", cls: aucCls(chgAvg) },
     { val: limitUpN + "/" + limitDownN, label: "触涨停/跌停", cls: limitUpN > 0 ? "up" : "" },
     { val: hotN + "/" + coldN, label: "放量/缩量", cls: hotN > 0 ? "up" : (coldN > 0 ? "down" : "") },
+    { val: aucVolUpN + "/" + aucVolDnN, label: "竞价放量/缩量", cls: aucVolUpN > 0 ? "up" : (aucVolDnN > 0 ? "down" : "") },
     { val: buyN, label: "🔴 买入信号", cls: buyN > 0 ? "sig-buy-text" : "" },
     { val: sellN, label: "🟢 回避信号", cls: sellN > 0 ? "sig-sell-text" : "" },
     { val: abN + "/" + n, label: "A·B级占比", cls: abN > 0 ? "accent" : "" },
@@ -450,12 +416,16 @@ function renderTable() {
     return c || { code: code, name: awNames[code] || "", summary: null, rows: null, _noAuc: true };
   });
   rows = rows.filter(function (c) { return passFilter(c) && passSearch(c); });
+  if (!rows.length) {
+    box.innerHTML = '<div class="auc-empty">筛选后 0 只<br><span class="why">关注池 ' + awCodes.length + ' 只，当前筛选/搜索条件命中 0 只</span></div>';
+    return;
+  }
   var sk = SORT_KEYS[aucSortKey];
   if (sk) rows.sort(function (a, b) { var r = sk.fn(a, b); return aucSortAsc ? r : -r; });
 
   /* 双行表头 */
   var h = '<table class="auc-table"><thead>';
-  h += '<tr><th colspan="10" class="auc-th-group">竞价实时</th><th colspan="13" class="auc-th-group">决策参考</th><th rowspan="2"></th></tr>';
+  h += '<tr><th colspan="10" class="auc-th-group">竞价实时</th><th colspan="14" class="auc-th-group">决策参考</th><th rowspan="2"></th></tr>';
   h += '<tr>';
   var cols = [
     { key: "name", label: "名称", group: "rt" },
@@ -471,6 +441,7 @@ function renderTable() {
     { key: "grade", label: "评级", group: "ref" },
     { key: "pos", label: "获利盘", group: "ref" },
     { key: "volRatio", label: "量比", group: "ref" },
+    { key: "auctionVolRatio", label: "竞价量比", group: "ref" },
     { key: "amount", label: "额(亿)", group: "ref" },
     { key: "turnover", label: "换手%", group: "ref" },
     { key: "amplitude", label: "振幅%", group: "ref" },
@@ -497,7 +468,7 @@ function renderTable() {
     var s = c.summary || {}, m = mk(c), p = pk(c), b = br(c);
     var sig = signalOf(c);
     var price = effPrice(c), gap = effGap(c), chg = effChg(c), flow = effFlow(c);
-    var grade = p.grade, pos = effPos(c), vr = effVR(c), amt = p.amountYi;
+    var grade = p.grade, pos = effPos(c), vr = effVR(c), avr = effAuctionVolRatio(c), amt = p.amountYi;
     var limitHint = p.limitHint, stopPrice = p.stopPrice;
     var rowCls = [];
     if (s.isLimitUp) rowCls.push("row-limitup");
@@ -521,10 +492,11 @@ function renderTable() {
     h += '<td class="' + aucCls(chg) + '">' + pctFmt(chg) + '</td>';
     h += '<td class="' + aucCls(flow) + '">' + flowFmt(flow) + '</td>';
     h += '<td class="auc-spark-cell">' + sparkSvg(c.rows, 140, 32, c.summary) + '</td>';
-    /* 决策参考组（13列） */
+    /* 决策参考组（14列） */
     h += '<td>' + gradeBadge(grade) + '</td>';
     h += '<td>' + posHtml(pos) + '</td>';
     h += '<td>' + vrHtml(vr) + '</td>';
+    h += '<td class="' + aucCls(avr != null ? avr - 1 : null) + '">' + (avr != null ? avr.toFixed(2) + "×" : "—") + '</td>';
     h += '<td>' + (amt != null ? amt.toFixed(1) : "—") + '</td>';
     /* ★ 新增分析字段 */
     var turnover = effTurnover(c);
@@ -622,19 +594,27 @@ function loadAuctionMarks(cb) {
     renderTable(); renderKPIs(); updateMeta(); if (cb) cb();
   }).catch(function () { aucData = null; renderTable(); renderKPIs(); updateMeta(); if (cb) cb(); });
 }
+function marketSig(m) {
+  var ks = Object.keys(m).sort(), out = [];
+  for (var i = 0; i < ks.length; i++) { var v = m[ks[i]] || {}; out.push(ks[i] + ":" + [v.price, v.chg, v.mainFlow, v.prevClose, v.high, v.low, v.turnover].join(",")); }
+  return out.join("|");
+}
 function loadMarketLatest(cb) {
   /* 只取关注池行情（/api/ulist 按 secids 给价，与主看板同源），不再全市场拉 /api/snapshot 再遍历；字段与旧映射同口径：f2 现价/f3 涨跌%/f62 主力(元)/f18 昨收/f15 高/f16 低/f8 换手% */
   if (!awCodes.length) { if (cb) cb(); return; }
   var secids = awCodes.map(function (c) { return emSecid(c); }).join(",");
   fetch("/api/ulist?secids=" + secids, { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+    var next = {};
     if (j && j.data && Array.isArray(j.data.diff)) {
-      marketMap = {};
       j.data.diff.forEach(function (d) {
-        if (d && d.f12) marketMap[d.f12] = { price: d.f2, chg: d.f3, mainFlow: d.f62, prevClose: d.f18, high: d.f15, low: d.f16, turnover: d.f8 };
+        if (d && d.f12) next[d.f12] = { price: d.f2, chg: d.f3, mainFlow: d.f62, prevClose: d.f18, high: d.f15, low: d.f16, turnover: d.f8 };
       });
     }
+    var changed = marketSig(next) !== marketSig(marketMap);
+    marketMap = next;
     _lastMarketTs = Date.now();
-    renderTable(); renderKPIs(); updateMeta(); if (cb) cb();
+    if (changed) { renderTable(); renderKPIs(); }
+    updateMeta(); if (cb) cb();
   }).catch(function () { if (cb) cb(); });
 }
 function loadH1H2() {
