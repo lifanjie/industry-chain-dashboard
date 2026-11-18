@@ -1,7 +1,7 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v234";   /* ★ 2026-11-18（v234）：竞价页 P2 KPI放量/缩量统计卡片 ⇒ 升版本。
+const CACHE = "dsh-shell-v235";   /* ★ 2026-11-18（v235）：竞价页 15秒自动刷新（轮询 /api/snapshot）⇒ 升版本。
                                      ★ 2026-11-17（v222）：持仓管理与止损监控第二轮（操作 BUG 修复）—— positions.js / positions_panel.js
                                      （change/Enter 提交守卫 + 原位刷新 + 焦点保护 + 字段清洗 + 删行选中修正 + 清空入编辑态）、
                                      dashboard.css（台账表头 sticky）同步 ⇒ 升版本。

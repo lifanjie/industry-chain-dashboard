@@ -583,6 +583,8 @@ function aucBoot() {
       }).catch(function () {});
     }
     if (metaEl) metaEl.textContent = "就绪 · 关注池 " + awCodes.length + " 只";
+    /* ★ 15秒自动刷新：只轮询 /api/snapshot（实时行情），不重复拉 auction-marks（一天只变一次） */
+    setInterval(function () { loadMarketLatest(); }, 15000);
   } catch (e) {
     if (metaEl) metaEl.textContent = "⚠ 初始化异常：" + (e && e.message || e);
     console.error("[auction] boot error:", e);
