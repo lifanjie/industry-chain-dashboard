@@ -1092,23 +1092,8 @@ function tick() {
 
 /* 一次性「备选池放出来」的执行点：必须等 dashboard_app.js 初始化完（`watch` 在那里声明、
  * 本文件的顶层代码执行时它还不存在），所以挂 `load`。版本键已设时是个空操作。 */
-/* ★ 2026-11-18：从看板主表「加入竞价关注池」（自选编辑弹窗里 🔔 图标） */
-function aucAddFromDash(code) {
-  code = String(code || "").replace(/[^0-9a-zA-Z]/g, "");
-  code = code.replace(/^(sh|sz|bj)/i, "");
-  if (!code || code.length < 6) return;
-  while (code.length < 6) code = "0" + code;
-  if (code.length !== 6) return;
-  var AW_KEY = "dsh_auction_watch";
-  var aw = [];
-  try { var v = LS.getItem(AW_KEY); if (v) aw = JSON.parse(v); } catch (e) {}
-  if (!Array.isArray(aw)) aw = [];
-  if (aw.indexOf(code) >= 0) return;   /* 已在池里 */
-  aw.push(code);
-  try { LS.setItem(AW_KEY, JSON.stringify(aw)); } catch (e) {}
-  if (typeof syncPush === "function") syncPush("auctionWatch");
-}
-window.aucAddFromDash = aucAddFromDash;
+/* ★ 2026-11-18：从看板主表「加入竞价关注池」的逻辑已拆到 auction_watch_api.js，
+ * 本文件只保留 data-act="aucAddFromDash" 调用点（由 event_delegate 派发）。 */
 
 window.addEventListener("load", function () {
   try {
