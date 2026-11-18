@@ -402,12 +402,12 @@ const BACKEND = [
 ];
 /* ② 前端页面与壳 */
 const FRONTEND = [
-  "public/storage_dashboard.html", "public/mobile.html", "public/auth.html", "public/lhb.html", "public/limitup.html", "public/us.html", "public/news.html", "public/picks.html",
+  "public/storage_dashboard.html", "public/mobile.html", "public/auth.html", "public/lhb.html", "public/limitup.html", "public/us.html", "public/news.html", "public/picks.html", "public/auction.html",
   "public/manifest.webmanifest", "public/sw.js",
   /* P2 前端拆分：页面 <style> 外链成的样式表（URL 扁平：/dashboard.css 等，磁盘在 public/css/） */
-  "public/css/dashboard.css", "public/css/mobile.css", "public/css/auth.css", "public/css/lhb.css", "public/css/us.css", "public/css/nav.css", "public/css/workbench.css",
+  "public/css/dashboard.css", "public/css/mobile.css", "public/css/auth.css", "public/css/lhb.css", "public/css/us.css", "public/css/nav.css", "public/css/workbench.css", "public/css/auction.css",
   /* C 阶段拆出的前端脚本（顺序与 HTML 里的 <script src> 一致） */
-  "public/js/ui_core.js", "public/js/sectors_panel.js", "public/js/chain_panel.js", "public/js/compare_panel.js", "public/js/backtest_panel.js", "public/js/news_feed_view.js", "public/js/news_filter_parts.js", "public/js/news_filter_view.js", "public/js/news_view.js", "public/js/news_app.js", "public/js/picks_app.js", "public/js/sectors_view.js", "public/js/picks_side_view.js", "public/js/picks_intra_view.js", "public/js/auction_view.js", "public/js/auth_app.js", "public/js/mobile_app.js", "public/js/mobile_boot.js", "public/js/dashboard_app.js", "public/js/push_view.js", "public/js/focus_trap.js", "public/js/dashboard_boot.js", "public/js/event_delegate.js", "public/js/pw_policy.js", "public/js/sort_registry.js", "public/js/market_data.js", "public/js/quote_source.js", "public/js/chart_view.js", "public/js/positions_panel.js", "public/js/positions.js", "public/js/signals_data.js", "public/js/signals_panel.js", "public/js/signals_view.js", "public/js/render_table.js", "public/js/lhb_app.js", "public/js/lhb_detail.js", "public/js/limitup_ui.js", "public/js/lhb_spark.js", "public/js/lhb_cross.js", "public/js/lhb_ops.js", "public/js/table_export.js",
+  "public/js/ui_core.js", "public/js/sectors_panel.js", "public/js/chain_panel.js", "public/js/compare_panel.js", "public/js/backtest_panel.js", "public/js/news_feed_view.js", "public/js/news_filter_parts.js", "public/js/news_filter_view.js", "public/js/news_view.js", "public/js/news_app.js", "public/js/picks_app.js", "public/js/sectors_view.js", "public/js/picks_side_view.js", "public/js/picks_intra_view.js", "public/js/auction_view.js", "public/js/auction_app.js", "public/js/auth_app.js", "public/js/mobile_app.js", "public/js/mobile_boot.js", "public/js/dashboard_app.js", "public/js/push_view.js", "public/js/focus_trap.js", "public/js/dashboard_boot.js", "public/js/event_delegate.js", "public/js/pw_policy.js", "public/js/sort_registry.js", "public/js/market_data.js", "public/js/quote_source.js", "public/js/chart_view.js", "public/js/positions_panel.js", "public/js/positions.js", "public/js/signals_data.js", "public/js/signals_panel.js", "public/js/signals_view.js", "public/js/render_table.js", "public/js/lhb_app.js", "public/js/lhb_detail.js", "public/js/limitup_ui.js", "public/js/lhb_spark.js", "public/js/lhb_cross.js", "public/js/lhb_ops.js", "public/js/table_export.js",
   /* 期货看板渲染（自包含：自带挂载/弹窗/刷新） */
   "public/js/futures_view.js",
   /* 选股连榜面板渲染（同上；并给主表名称列提供连榜徽章） */
@@ -516,7 +516,7 @@ const BACKEND_DATA = ["data/daily_bars_long.js", "data/index_bars.js", "data/cyq
    *   同一类静默缺口（漏登记 = 包里没有它、北向序列在部署机上从零开始且不报错）。
    *   ⚠ 归这里（**服务端专用**）而不是 `DATA`：不该被浏览器拉到（`test_dashboard` 有"北向归档是服务端专用"的断言），
    *   且服务器可自行重生成 ⇒ `--slim` 不带。audit() 另有一条通用门盯"**每个步骤的产物都要在某个清单里**"（见 2c）。 */
-  "data/futures_bars.js", "data/north_long.js"];
+  "data/futures_bars.js", "data/north_long.js", "data/leftside_watch.json"];
 /* ④·C **动态** require（`require(path.join(…))`）—— 静态闭包**看不见**参数不是字符串字面量的调用，
  * 所以"看不见 ⇒ 没人管 ⇒ 静默漏包"。规矩（2026-09-27 起机器守）：每一处都要登记在这里 ——
  *   · `expr` 必须**逐字**出现在该文件里（登记过期 ⇒ 报错，防"文件改了、这里没改"）；

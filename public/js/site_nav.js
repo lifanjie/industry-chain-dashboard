@@ -12,7 +12,8 @@
     { id: "news", href: "/news", icon: "📰", label: "消息面", desc: "快讯 / 公告 / 参考连榜", k: "3" },
     { id: "picks", href: "/picks", icon: "📈", label: "选股连榜", desc: "短线 / 中线 / 作战单", k: "4" },
     { id: "lhb", href: "/lhb", icon: "🐲", label: "龙虎榜", desc: "机构净买 / 上榜明细", k: "5" },
-    { id: "limitup", href: "/limitup", icon: "🔥", label: "涨停板", desc: "梯队 / 晋级 / 炸板", k: "6" }
+    { id: "limitup", href: "/limitup", icon: "🔥", label: "涨停板", desc: "梯队 / 晋级 / 炸板", k: "6" },
+    { id: "auction", href: "/auction", icon: "🔔", label: "竞价选股", desc: "自选竞价对比 / 尾盘H1H2", k: "7" }
   ];
   var mount = document.getElementById("siteNav");
   if (!mount) return;

@@ -43,7 +43,8 @@ function dueReason(now, closedDay, lastDay) {
   return "不在取数条件内";
 }
 
-/** 候选 = 盘中名单四块 ∪ 持仓，去重。持仓台账读不出来 ⇒ 只用名单并如实注记（不阻断）。 */
+/** 候选 = 盘中名单四块 ∪ 持仓 ∪ 竞价关注池（所有账号），去重。
+ * 持仓/竞价关注池台账读不出来 ⇒ 只用名单并如实注记（不阻断）。 */
 function candidates(dir) {
   const set = {}, names = {};
   const add = (c, n) => { const k = String(typeof c === "string" ? c : (c && c.code) || ""); if (!k) return; set[k] = 1; if (n) names[k] = n; };
@@ -64,7 +65,23 @@ function candidates(dir) {
     });
     if (!r.ok) posNote = "持仓台账读不出来（" + r.error + "）⇒ 候选只来自盘中名单";
   } catch (e) { posNote = "持仓读取异常：" + (e && e.message || e); }
-  return { codes: Object.keys(set), names: names, posNote: posNote };
+  /* ★ 2026-11-18：竞价关注池（auctionWatch）合并进候选 —— 用户加的票即使不在盘中名单里也能取到竞价轨迹。
+   *   memo.json 读不出来不阻断（与 positions 同纪律），只追加注记。 */
+  let aucNote = null;
+  try {
+    const mp = path.join(dir, "memo.json");
+    const mj = JSON.parse(fs.readFileSync(mp, "utf8"));
+    if (mj && mj.accounts) {
+      let aucN = 0;
+      Object.keys(mj.accounts).forEach(a => {
+        const aw = mj.accounts[a] && mj.accounts[a].auctionWatch;
+        if (Array.isArray(aw)) aw.forEach(c => { add(c); aucN++; });
+      });
+      if (aucN > 0) aucNote = "竞价关注池 " + aucN + " 只已合并";
+    }
+  } catch (e) { aucNote = "竞价关注池读不出来：" + (e && e.message || e); }
+  const note = [posNote, aucNote].filter(Boolean).join("；") || null;
+  return { codes: Object.keys(set), names: names, posNote: note };
 }
 
 /** 全池手动入口的预算闸守卫（纯函数，可单测）：超余量/台账读不出 ⇒ 拒；闸关（max<=0）⇒ 放行。 */

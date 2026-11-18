@@ -22,7 +22,7 @@
 > · [docs/roadmap/2026-Q4-3.md](2026-Q4-3.md) —— 51 节（§§六百二十七 那条浏览器失败的定性：**判据的假设太窄**，修正后 41/41 全过（2026-10-04） → §§六百五十三 发布：两处显示缺陷修复上线生产（壳 v108 → v114）（2026-10-06）），2497 行
 > · [docs/roadmap/2026-Q4-4.md](2026-Q4-4.md) —— 47 节（§§六百五十四 可行性核查：用 `ashare_kline_full` 扩长历史面板（只读，未改任何数据）（2026-10-08） → §§六百五十七 给「第 5 项」补上**接线守卫**：删掉那句接线之前，全仓**没有任何断言会红**（2026-10-08）），2471 行
 > · [docs/roadmap/2026-Q4-5.md](2026-Q4-5.md) —— 74 节（§§六百五十六 收尾全套抓到 9 项失败 ⇒ 5 项是我上轮的流程漏检 → §§七百一十 隔夜美股名称/分类 v3（2026-11-09）），2465 行
-> · [docs/roadmap/2026-Q4-6.md](2026-Q4-6.md) —— 10 节（§§七百一十一 看板设计优化 + 消息面 / 选股连榜拆成独立页（2026-11-09） → §§七百二十四 链级轮动：相对基准 / 较昨 / 35 链条内拆解 + 桌面手机同源（2026-11-11）），433 行
+> · [docs/roadmap/2026-Q4-6.md](2026-Q4-6.md) —— 13 节（§§七百一十一 看板设计优化 + 消息面 / 选股连榜拆成独立页（2026-11-09） → §§七百二十 剩余任务收尾：A 数据 / C 浏览器套件 / B UI（2026-11-11 凌晨）），560 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -35,136 +35,6 @@
 本轮目标：把看板从"信息齐全的盘面"推进到**"可回溯、可验证、会主动提醒"的决策台"**。
 
 ---
-
-## §七百二十 剩余任务收尾：A 数据 / C 浏览器套件 / B UI（2026-11-11 凌晨）
-
-**起点**：`git status` clean（HEAD 09abbdc）；`loop --dry` 6 条问题 / 0 blocker；健康 `warn`（sidePush）；
-7 个缺失存档日；服务旧代码（`ai_api.js`，需 `--allow-restart`，本轮未重启）。
-
-**A · 数据/运维（走既有生成器）**
-- `node src/server/close_chain.js --only=alerts`（**0.6s**）：`alerts_log.json` 写入 2026-11-10 的
-  `sideSelect / sideRight / sideTurn` 三条，`wh` 全部 **ok**；`/api/health` 转为 **level=ok**（`sidePush.sentForPanel=3`），
-  页面健康横幅 `h=0`（正常时本就不占位）。
-- 7 个缺失存档日（20260928/29/30、20261008/09/14/16）**仍缺**：快照只能当天抓，`history_backfill --flow-gap`
-  只补已存在存档里的 `mainFlow`，无法追溯重建；环路 dry 继续留证，未手改 `data/`。
-- `server.stale`：已用受管计划任务 `dsh-dashboard` 重启（`schtasks /End` → 停旧 pid **19812** → `schtasks /Run`），
-  新 pid **23772**、`/focus_trap.js` **200**；新进程加载 `ai_api.js`，`server.stale` 消失，健康 **ok**。
-
-**C · 浏览器套件（隔离临时数据根，不碰生产）**
-- 复制 `data/` 到 `%TEMP%` 的独立根、写入临时 `admin/admin123`、端口 8123/8124，跑完删除临时目录；
-  生产 `data/` 无写入。
-- `test_render_diff.js 8126`（focus_trap 后复跑）：**42/42 通过**（含 CSP、外链样式、差量渲染、空表原因、data-arg、键盘路径）。
-- `test_futures.js --browser`（8123/8125，`DSH_DATA_DIR` 与服务端同根）：**161/165**，3 条失败：
-  `恢复 memo.json 后命中数 0/1`、`futThr=999`、`原油阈值输入框 999`。根因是同一文件 API 小节把 `hf_CL`
-  覆盖留在服务端 memo，浏览器小节在同进程内仍读到该覆盖（**测试状态隔离**，不是 UI）。
-  **默认折叠**与手机端断言通过；未改测试放水。
-
-**B · UI 收尾**
-- 桌面工具栏 **sticky**（`@media min-width:901px`）：滚动 800px 后 `.toolbar top=0`、高 43；表格首行
-  **489 / 529**（健康 ok 时不再有 41px 横幅），首屏约 **13 行**；未与表头重叠（表头 sticky 仍只在 `.tablebox` 内）。
-- **focus_trap.js 共用**（新文件，桌面 + 手机）：桌面 `.modal-mask` 与手机 `.drawer` 都 Tab/Shift+Tab 循环，
-  关闭焦点回触发元素；实测桌面/手机 `wrap/back/restored=true`。登记：两页 `<script>` / sw SHELL / STATIC_ALLOW /
-  `pack_deploy` / `_frontend_source` + `test_dashboard`；`CACHE v209 → v210`。
-- 手机：`#viewPICKS` 加 `/picks` 独立页入口（`picksLink=true`）；消息面抽屉顶部加 `/news` 独立页链接；
-  卡片首行 **369**、横溢 0。
-- 仍保留：手机消息面弹窗与 `/news` 两份渲染（独立页入口已给，未删旧实现）；手机抽屉 focus trap 已由共用文件覆盖。
-
-**最终门禁**（focus_trap 后重跑）：`npm run check` **exit 0**（`test_dashboard` 601 · `test_data_state_counts` 30 ·
-`test_delegation` 49 · `test_futures` 113 · `test_table_align` 28 · `assert_counts` 81 个套件运行期项数全部未下降 ·
-`acceptance` 16 · `check_requires` **498** 文件 / 939 处 ✓ · `pack_deploy --check` ✓（前端 54 个脚本，含 focus_trap.js）·
-`lint` 6 条规则 ✓ · `signal_reliability --selftest` 39）。
-`assert_counts` 另提示 `test_push_news.js` 运行期 41→47（基线偏松，**不是**本轮改动，未更新基线）。
-重启后 `loop --dry`：健康 **ok**、`server.stale` 消失、**0 个计划动作**（当时只剩工作区未提交的 4 条 warn/脏标记；
-提交后复查应为 3 条 info/warn 且仍 0 动作）。
-
-## §七百二十一 今日信号：全库口径修复 + IA/UI 重构（2026-11-11 凌晨）
-
-**用户点名**：「对今日信号的功能进行优化和完善；从信息架构、UI 设计、功能实用性角度出发」。
-方案与改前/改后对照见 `docs/今日信号优化方案.md`。**未改任何信号阈值/成员、未手改 `data/`**。
-
-**先观测到的真缺陷（不是 UI 问题）**：`market_data.js` 只按 `visibleStocks()` 取报价（当前链 32 只），
-而 `signals_view` 把 `allStocks()`（1714 只）交给 `signals_core.evalAll` ⇒ 依赖当日价的
-`volBreak / qMom / lsTurn` 实际只判当前链，面板却写「全库扫描」。
-
-**改前实测**（`page_probe` / `buildSignalIndex` / `ai_signals.signalsPayload`）：
-allStocks **1714**、`state.map` **21**、`market_latest` **1727** 行；
-浏览器 flowIn **0** / lsTurn **0** / volBreak **0** / qMom **2** / lsPool **1018** / flowOut **0**（总 1019）；
-服务端全库（37 天存档）flowIn **62** / lsTurn **37** / volBreak **84** / qMom **179** / lsPool **1023** / flowOut **124**；
-弹窗 body **931px** / scroll **2064px**，6 个区块 **5 个空**，lsPool 只列 **30/1018**。
-
-**落地（两个提交，均可 `git revert`）**
-- P0 数据口径：新增 `src/server/snapshot_api.js`（`GET /api/snapshot`，只转发 `market_latest.json` 的四列，
-  mtime 缓存、`SNAPSHOT_DIR` 可覆盖、缺失回 `{ok:false,why}`）；新增 `public/js/signals_data.js`
-  （60s TTL、单飞、8s 超时、失败 5 分钟重试、**字段级**合并实时报价）；`signals_view` 用合并后的 map；
-  `signals_core` 的 `withMetrics` 门（默认关闭 ⇒ `/api/ai/signals` 载荷不变）。
-- P1/P2 呈现：新增 `public/js/signals_panel.js`（三组 IA：候选/风险/观察·标签；按 code 去重、跨类标签、
-  搜索/类型/排序/分页 60/导出 CSV/存档 CTA/证据折叠；手机清单抽屉）；desktop 徽章与手机芯片数字改「候选」；
-  观察池按距 MA60 由深到浅；`CACHE v210 → v211`。
-
-**改后实测**（2026-11-11 02:00–02:25，本机 8008）：
-全库行情 **1723 条**（快照 11-10 16:13；标的池 1714）；未加载存档时
-候选 **117** / 风险 **0** / 观察·标签 **1180** / 全库去重 **1232**；
-byType lsTurn **37** / volBreak **84** / qMom **189** / lsPool **1018**（flowIn/flowOut 0 —— 需加载存档，面板有 CTA）；
-默认候选 30 行/页（top 002432 / 002953 / 300136；弹窗 scroll 1508px）；观察池首行 **688498 距 MA60 −51.2%**；
-手机信号条 `🎯 信号 117` + `清单 ›`，抽屉 **3 组 / 20 行**；桌面/手机控制台 error **0**。
-
-**门禁**：`test_signals_panel` **22** · `test_dashboard` **601** · `test_delegation` **49** · `test_api_routes` **4** ·
-`lint` 6 条 ✓ · `frontend_register --check` ✓ · `pack_deploy --check` ✓ · `npm run check` **exit 0**
-（82 个套件，`assert_counts` 运行期项数全部未下降；新增套件已入基线）。
-`check_requires` **502 文件 / 940 处**；`AGENTS.md` 195→196 模块、16370→16386 文件、495/937→502/940 已同步。
-重启：`schtasks /End` 后旧 node（pid 23772）未退出 ⇒ `taskkill` 再 `/Run`，新 pid **7788**；
-`/signals_panel.js`、`/signals_data.js`、`/api/snapshot` 均为会话 200（匿名 401）。
-
-**剩余**：连续资金流两类要等「加载多日存档（20 天）」；服务端 37 天口径 62/124 与浏览器 20 天包不可直接对拍。
-手机仍不加载存档；「今日 vs 昨日新增」需盘中基线，另立预注册，不在本轮。
-
-## §七百二十二 资金纵深：两列「数据在、界面空」+ IA/UI 重构（2026-11-11 凌晨）
-
-**用户点名**：「对资金纵深的功能进行优化和完善；从信息架构、UI 设计、功能实用性角度出发」。
-方案与改前/改后对照见 `docs/资金纵深优化方案.md`。**未改任何选股/信号/告警规则、未手改 `data/`**。
-
-**起点观测**：`git status` clean（HEAD 7105830）；`loop --once --dry` 5 条问题 / **0 blocker** / 0 动作（exit 0）；
-`loop:status` 19 轮（最近 6 轮 blocked、2 轮 failed，均非代码面）。
-
-**改前实测（三处真缺陷，不是排版问题）**
-- 「领涨股」**0/1027**（整列 `—`）· 内部涨跌 `upN/dnN` **0/1027**。根因：`fetchBoards()` 字段两轮「先窄后宽」，
-  窄集一成功就 `break`，而 `leader` 只从宽集的 `f128` 取 ⇒ **东财源下从未落盘**。
-- 「链内 20 日等权」**2/35** 有值。根因：它读 `state.spark`，而 `sparksFromBars()` 只装**当前链**的标的
-  （页面实测 `state.spark` **32** 项 vs `DAILY_BARS` **1745** 只）。
-- 链对照 `slice(0,20)` **静默截断**；北向提示写死 **0.81×**（实际 0.78×）；两融「池内 1262 只」（真实 1262/1727）。
-- 面板 **94 行 / 8 表 / 27KB**、弹窗正文 931px（约 3 屏）；1027 个板块只露 **36 个**（3.5%）；
-  `.possum/.poscard` 在 `mobile.css` 里**一条规则都没有**（它们只存在于桌面 `dashboard.css`）。
-
-**落地（一个提交，可 `git revert`）**
-- 生成器：`src/fetch/fetch_sectors.js` 的 `fetchBoards()` 改**宽集优先**（`…f104,f105,f128,f140` → 窄集兜底），
-  新增落盘 `leaderCode`（f140）。重跑走既有链路：`node src/server/close_chain.js --only=sectors --refetch`（**14.8s**）。
-- 新增 `public/js/sectors_panel.js`（564 行）：纯模型（`chainStats`/`filterBoards`/`csvOf`…）+ 渲染 + `secPanelAct` 交互；
-  `sectors_view.js` 247 → **80 行**（只剩 `html`/`load`/`openM` 适配）。
-- IA：**数据时点条 + 8 卡基调条**（涨跌/占比/涨停/连板/成交额分位/行业最强/概念最强/资金-价格背离）+
-  **3 组 tab**（板块资金 / 链 → 板块 / 两融 · 外资）；板块表补「内部涨跌」列、领涨股可点开图表、板块名可切链；
-  「🔍 全部板块」可对 1027 个板块搜索/5 种排序/每页 50/导出 CSV；链对照**全量 35 条** + 3 种排序 + 点行切链。
-- 样式：`dashboard.css` 加 13 个类；`mobile.css` 补一整套紧凑版（含此前缺失的 `.possum/.poscard/.aasec/.aahint`）。
-- 登记：两页 `<script>` + 四处登记（`frontend_register --check` ✓）+ `test/_frontend_source.js`；`CACHE v211 → v212`。
-- 新 `test/test_sectors_panel.js`（**51 项**）+ 入 `check`/`test:all`/`deploy/ci.sh` + 断言站点基线；
-  `test_sectors_verify.js` §6 的两条静态守卫改读实现文件（断言语义不变）。
-
-**改后实测**
-- 数据包：leader/leaderCode/upN/dnN **1027/1027**（行业 496 + 概念 531）；文件 97KB → **158KB**。
-- 浏览器（1920，`page_probe --eval` 走同步 XHR 读数据包后渲染）：`tr.secrow` **35** 条、链内 20 日空值 **0**、
-  领涨股单元格 `—` **0** 个、tab **3**、表 **8**、`.poscard` **11**、`0.81×` **0 处**；
-  默认「板块资金」组 **1899px** / 正文 931px（≈2.0 屏）；「全部板块」每页 **50** 行、搜「华体」命中 **3** 个板块、
-  空表给原因、按内部上涨占比排序首位「广告营销」；控制台 error **0**。
-- 手机（390×844 移动 UA）：`#toolBody` **2099px**、8 张表**横溢 0**、文档横溢 **0**、无 `postbl`、
-  `.poscard` 实测 `background rgb(28,35,48)` / `flex-basis 46%`（此前无规则）、控制台 error **0**。
-
-**门禁**：`npm run check` **exit 0**（`test_dashboard` **601**（8j **一个字没改**）· `test_sectors_panel` **51** ·
-`test_sectors_verify` **60** · `test_constraints` **118** · `assert_counts` 全部未下降 · `acceptance` **16** ·
-`check_requires` **504 文件 / 941 处** ✓ · `pack_deploy --check` ✓ · `lint` 6 条 ✓ · `constraints` 18 条 ✓）。
-重启服务（`schtasks /End` → 旧 node 7788 未退出 ⇒ `Stop-Process` → `/Run`，新 pid **13500**）后
-`/sectors_panel.js` 会话 200、匿名 401。
-
-**剩余**：板块资金流**多日趋势**做不了 —— `data/sectors/` 只有 1 天存档（`sectors_archive.js` 未进收盘链），
-需先接线积累 ≥5 天，另立一轮；服务端 7 个缺失存档日（0928–1016）仍缺（只在当天可抓，不可追溯重建）。
 
 ## §七百二十五 多日对比：20 日全可选 / 区间累计 / 个股轨迹 + 重载真生效（2026-11-12）
 
@@ -1494,3 +1364,132 @@ assert-counts 基线留 88（偏松提示如实披露，收紧另需批准）。
 **门禁假红归因与修复（证明非本轮引入）**：① `test_loop_report` N150/N153/**N156** 把期望条数写死成「STEPS 有产物的步数=16」，而 **WS3 在 15:59 后抑制 chainfill 重跑动作**（第 23 轮教训的设计）⇒ 该断言 15:59 前绿、之后红（时间依赖假红，HEAD 即有）；修：期望值改跟**生产唯一判据** `loop_chainfill_window.blocked` 走（N177 纪律：不写第二份判据），三面一致本身的判据一字不松。② `test_badge_clock` N358/N312：15:40 的链产物（leftside_watch / picks_data.pack.leftside）是用**旧"股"单位 bars** 算的 ⇒ C6 自愈后与现算不一致（40 vs 36）⇒ 按链顺序用生成器 force 重算 **picks→leftside**（`picks_core.refresh{force}` → `leftside_core.refresh{force}`；链 `--only=` 会被"当天已生成"守卫 skip，force 是设计内入参，非手改数据）。③ `test_data_state_counts` 随上述两项复跑确认 **30/30**。
 
 **还剩**：① 浏览器侧东财 URL 收口（需壳登记+CACHE bump，另轮）；② 7 个交易日存档缺失不可追溯重建（只留证）；③ server.stale 重启需 `--allow-restart`（未擅自开闸）；④ P4 付费单位交叉待限流恢复复测；⑤ AGENTS §1 flows_long 行与退役事实不符（留证待同步）；⑥ 明日生产首跑验证 C6 复判路径在链内生效（bars 步 window=close）。
+
+## §七百六十四 竞价选股独立页：自选竞价对比 + 尾盘 H1/H2 + 账号级竞价关注池（2026-11-18）
+
+**新增三个功能**：① 账号级「竞价关注池」（与产业链自选解耦）；② `/auction` 独立页面展示竞价轨迹对比表；③ 同页集成 H1/H2 尾盘购买提示。
+
+**服务端改动**：
+- `src/server/api_ledgers.js`：SKEY 白名单加 `"auctionWatch"`（sync 支持跨设备同步竞价关注池）
+- `src/server/auction_marks.js`：`candidates()` 合并 memo.json 中所有账号的 `auctionWatch` 进候选池（用户加的票即使不在盘中名单里也能取到竞价轨迹）；memo.json 读不出来不阻断（与 positions 同纪律）
+
+**前端新增**：
+- `public/auction.html`：独立工作台页（workbench 布局 + siteNav data-page="auction"）
+- `public/css/auction.css`：竞价对比表 + H1/H2 卡片样式
+- `public/js/auction_app.js`：竞价关注池管理（LS + syncPush）+ 竞价对比表渲染 + H1/H2 卡片渲染 + 排序 + 手动刷新
+
+**四处登记**：
+- `server.js` STATIC_ALLOW：加 `auction.html` / `auction.css` / `auction_app.js`
+- `public/sw.js` SHELL：加三文件 + CACHE v223 → **v224**
+- `tools/pack_deploy.js` FRONTEND：加三文件
+- `public/js/site_nav.js` ITEMS：加第 7 项 `{ id: "auction", icon: "🔔", label: "竞价选股", k: "7" }`
+
+**看板主表入口**：`render_table.js` 自选编辑弹窗的 pool 项加 🔔 图标（data-act="aucAddFromDash"），一键将股票加入竞价关注池
+
+**门禁实测**：`npm run check` 608 通过 / 2 失败（均为预存失败：闭包跨目录 + N293 研发入口闸门，与本轮无关）；`constraints --check` 全绿（ws-size 16547→16563 已同步 AGENTS.md）
+
+**数据流**：竞价关注池 → LS `dsh_auction_watch` + `/api/sync` auctionWatch → memo.json → auction_marks.candidates() → pro /v1/auction → `/api/auction-marks` → 前端渲染。H1/H2 走既有 `/api/h1h2-alerts`。
+
+## §七百六十五 竞价选股页 v2：BUG 修复 + UI/IA 优化（2026-11-18）
+
+**修复 6 个 BUG**：
+- **BUG-1（致命）**：`DOMContentLoaded` 竞态 —— 脚本在 body 底部同步加载时事件可能已触发，改为直接调用 `aucBoot()`（与 picks_view.js 同模式但更简洁）
+- **BUG-2**：LS 命名空间缺失 —— `localStorage.getItem` 改为 `LS.getItem`（按用户隔离），auction_app.js + render_table.js 两处
+- **BUG-3**：syncPush 不可用 —— 自实现轻量 syncPushAW()（防抖 600ms，只推 auctionWatch），不依赖 dashboard_app.js
+- **BUG-4**：主题切换无效 —— `toggleTheme()` 改为 `Theme.toggle()`（theme_core.js API）+ applyTheme 更新按钮文案
+- **BUG-5**：sync 恢复 IIFE 时序错乱 —— 合并进 aucBoot()，在 loadAW() 之后执行
+- **BUG-6**：代码格式不一致 —— normCode() 剥离 sh/sz/bj 前缀 + 补全 6 位；render_table.js 的 aucAddFromDash 同步修复
+
+**UI/IA 优化**：
+- 页头 KPI 条：动态显示「关注池 N 只 · 竞价日期 · H1/H2 命中数」
+- 芯片式关注池展示：每个股票一个 chip（名称+代码+✕），空池显示引导文案
+- 「从自选导入」按钮：一键从产业链自选批量导入
+- 表格新增「昨收」列 + 涨跌色 CSS 变量 + 未取到行灰色 + tabular-nums
+- H1/H2 卡片加「🔔 加入竞价」按钮 + 无数据时显示最近一次时间戳
+- H1/H2 支持逗号/空格分隔批量添加
+- SW CACHE v224 → v225
+
+**门禁实测**：`npm run check` 608 通过 / 2 失败（预存）；API 验证：auction-marks 25 候选 / h1h2-alerts 6 命中 / sync 正常。
+
+## §七百六十六 竞价选股页 v3：全面重设计 —— 盘前决策台（2026-11-18）
+
+**设计定位**：「盘前决策台」—— 09:15–09:25 看竞价轨迹做挂单决策，09:26 后看汇总对比，14:50+ 看 H1/H2 尾盘提示。
+
+**信息架构重组（五层）**：
+1. **KPI 条**（5 卡片）：关注只数 · 竞价日期 · 跳空均值 · 触涨停/跌停 · H1/H2 命中数
+2. **工具栏**：搜索框（实时过滤）+ 筛选芯片（全部/高开/低开/触涨停/触跌停）+ 操作（从自选导入/清空）
+3. **关注池芯片**（折叠 `<details>`）：输入框 + 批量添加 + 芯片列表（名称+代码+✕）
+4. **竞价对比表**（主体）：12 列含序号/名称/跳空%/轨迹%/开盘/昨收/高低/总量/可撤/不可撤/**SVG 迷你轨迹图**/标记 + 斑马纹 + 行 hover + 触涨停跌停行左边框 + 响应式窄屏隐藏次要列
+5. **H1/H2 尾盘提示**（折叠 `<details open>`）：卡片网格 + **交叉标记**（已关注的票显示「📊 已关注」徽章）+ 无数据时显示下次扫描时间
+
+**新增功能**：
+- SVG 竞价轨迹迷你图（80×24px，用逐笔 rows 数据画 09:15→09:25 价格曲线，涨红跌绿）
+- 搜索框实时过滤（input 事件，不防抖 —— 数据量小）
+- 筛选芯片（data-act="aucFilter"，5 种条件）
+- KPI 动态计算（跳空均值 = 关注池内 gapPct 平均）
+- H1/H2 ↔ 竞价关注池交叉标记
+- 错误可见化（aucBoot try/catch，异常写到 aucMeta）
+- 清空关注池按钮
+
+**CSS 全面升级**：
+- KPI 卡片样式（参照 lhb.css .kpi）
+- 筛选芯片样式（参照 lhb.css .chip，`.on` 高亮）
+- 斑马纹 + 行 hover + 触涨停跌停行左边框
+- 折叠面板样式（`<details>/<summary>`）
+- 响应式（≤900px 隐藏昨收/可撤/不可撤/迷你图列）
+- 涨跌色用 CSS 变量（`var(--up)` / `var(--dn)`）
+
+**SW CACHE** v225 → v226
+
+**门禁实测**：`npm run check` 608 通过 / 2 失败（预存）；`constraints --check` 全绿；API 三端点正常。
+
+## §七百六十七 竞价选股页 v4：分析师视角优化 + esc/cls 冲突修复（2026-11-18）
+
+**致命 BUG 修复**：`esc`/`cls` 与 `ui_core.js` 的 `const esc`/`const cls` 全局声明冲突 → `"use strict"` 下 SyntaxError。删除重复定义，`cls` 重命名为 `aucCls`（语义不同：ui_core 返回 up/down/flat，竞价页需要 up/dn/空串）。
+
+**分析师视角优化**：
+- **market_latest 兜底**：fetch `/api/snapshot`（rows 格式 `{code:[price,chg,vol,flow]}`），无竞价数据时用现价/涨跌/主力填充 → **10/10 行全部有数据**（之前 9/10 行 "—"）
+- **表格列重组 12→8 列**：删昨收/可撤/不可撤/高低价/序号，加涨跌%/现价/主力(亿)/信号摘要
+- **信号摘要列**：根据数据自动生成判断 —— 🔥涨停+10% / 📈+2.4% / 📉低开 / ⚠大幅低开 等
+- **产业链标签**：名称后显示所属链（semi/chem/infra/household/fusion/storage/ess）
+- **H1/H2 交叉标记竞态修复**：sync 恢复完成后重渲染 H1/H2（`renderAll()` 里 `if(h1h2Data) renderH1H2(h1h2Data)`）
+- **KPI 涨跌色**：跳空均值红/绿、H1/H2 命中数蓝色高亮
+- **迷你图加大**：80×24 → 100×28，线宽 1.2→1.5px
+
+**SW CACHE** v227 → v228
+
+**门禁实测**：`npm run check` 608 通过 / 2 失败（预存）；浏览器端到端验证通过（截图确认 10/10 行有数据 + 信号摘要 + 产业链标签 + H1/H2 交叉标记）。
+
+## §七百六十八 竞价选股页 v5：买卖信号增强 —— 评级/获利盘/量比/预挂止损/综合信号（2026-11-18）
+
+**新增数据源**：
+- `leftside_watch.json`（全量左侧池 1648 只）→ 评级(grade) / 获利盘(pos) / 量比(volRatio) / 成交额(amountYi) / 预挂限价(limitHint) / 止损价(stopPrice)
+- `daily_bars.js`（日线 K 线）→ MA5/MA10/MA20/MA60 / 20日涨幅(r20) / 量比(vr)
+- `/api/snapshot` 扩展 4 字段 → prevClose / high / low / turnover（向后兼容，索引 4-7）
+
+**服务端改动**：
+- `src/server/snapshot_api.js`：compact() 数组从 4 元素扩展到 8 元素（[price,chg,vol,flow,prevClose,high,low,turnover]），现有消费者只读 [0..3] 不受影响
+- `server.js` STATIC_ALLOW：加 `leftside_watch.json`
+- `tools/pack_deploy.js` BACKEND_DATA：加 `data/leftside_watch.json`
+
+**表格列重组（8→12 列 + 双行表头）**：
+- 竞价实时组（6 列）：名称+链 / 跳空% / 涨跌% / 现价 / 主力(亿) / 轨迹图
+- 决策参考组（6 列）：评级 / 获利盘 / 量比 / 额(亿) / 信号 / 预挂/止损
+
+**信号摘要增强（综合判断）**：
+- 10 条优先级规则：触涨停→D级回避→高开+放量+AB级→高开缩量→低开放量→远离MA20→超跌MA20→20日追高→20日超跌→近预挂价
+- 多因子组合显示（如 "🔥 高开·放量"、"📊 放量·🎯近预挂价"）
+- hover tooltip 显示完整判断依据
+
+**条件着色**：
+- 评级徽章：A=绿 / B=蓝 / C=灰 / D=红
+- 获利盘：>80% 红色（抛压大）/ <30% 绿色
+- 量比：>2.0 红色加粗 / >1.5 橙色 / <0.7 灰色
+- 预挂价接近现价（±1%）时高亮下划线
+- D 级行整行半透明
+
+**KPI 新增**：A·B 级占比（如 9/10）
+
+**SW CACHE** v228 → v230
+
+**门禁实测**：`npm run check` 608 通过 / 2 失败（预存）；`constraints --check` 全绿；snapshot API 向后兼容验证通过（[0..3] 不变，[4..7] 新增）；浏览器端到端验证通过（截图确认 12 列全部有数据 + 评级徽章 + 综合信号 + 预挂止损）。

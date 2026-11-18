@@ -29,7 +29,7 @@ function memoOf() {
   if (!memoStore) memoStore = require("./ledger_file.js").create(CTX.SNAPSHOT_DIR || CTX.DATA, "memo.json");
   return memoStore;
 }
-const SKEY = new Set(["watch", "usalerts", "aacfg", "cols", "ui", "fs", "density", "posonly", "showfin", "riskonly", "trendonly", "qsonly", "sort", "preset", "perm"]);
+const SKEY = new Set(["watch", "auctionWatch", "usalerts", "aacfg", "cols", "ui", "fs", "density", "posonly", "showfin", "riskonly", "trendonly", "qsonly", "sort", "preset", "perm"]);
 const jhead = { "Content-Type": "application/json; charset=utf-8" };
 
 /* 复用 server.js 的请求体闸门（413/415/400/408 与上限都由它给）——回调风格，原样转发 */

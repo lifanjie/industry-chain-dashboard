@@ -607,16 +607,17 @@ function gzCachePut(file, size, mtime, enc, buf) {
 /* 静态白名单：**URL 名（扁平）**，不是磁盘路径 —— 磁盘位置由 static_paths.js 决定：
  *   页面/sw/manifest → public/　脚本 → public/js/　**样式 → public/css/**　图标 → public/icons/　生成数据 → 项目根（P4 进 data/）。
  * 这样 URL 空间不变（PWA 壳缓存/书签/nginx 缓存键都不受影响），分层只发生在磁盘上。 */
-const STATIC_ALLOW = new Set([  "storage_dashboard.html", "mobile.html", "auth.html", "lhb.html", "limitup.html", "us.html", "news.html", "picks.html",
-  "dashboard.css", "mobile.css", "auth.css", "lhb.css", "us.css", "nav.css", "workbench.css",
+const STATIC_ALLOW = new Set([  "storage_dashboard.html", "mobile.html", "auth.html", "lhb.html", "limitup.html", "us.html", "news.html", "picks.html", "auction.html",
+  "dashboard.css", "mobile.css", "auth.css", "lhb.css", "us.css", "nav.css", "workbench.css", "auction.css",
   "manifest.webmanifest", "sw.js",
-  "ui_core.js", "sectors_panel.js", "chain_panel.js", "compare_panel.js", "backtest_panel.js", "news_feed_view.js", "news_filter_parts.js", "news_filter_view.js", "news_view.js", "news_app.js", "picks_app.js", "sectors_view.js", "picks_side_view.js", "picks_intra_view.js", "auction_view.js", "auth_app.js", "mobile_app.js", "mobile_boot.js", "dashboard_app.js", "push_view.js", "focus_trap.js", "dashboard_boot.js", "event_delegate.js", "pw_policy.js", "sort_registry.js", "market_data.js", "quote_source.js", "cyq_core.js", "cyq_analysis.js", "chart_view.js", "positions_panel.js", "positions.js", "signals_view.js", "signals_panel.js", "render_table.js", "lhb_app.js", "lhb_detail.js", "limitup_ui.js", "lhb_spark.js", "lhb_cross.js", "lhb_ops.js", "table_export.js",
+  "ui_core.js", "sectors_panel.js", "chain_panel.js", "compare_panel.js", "backtest_panel.js", "news_feed_view.js", "news_filter_parts.js", "news_filter_view.js", "news_view.js", "news_app.js", "picks_app.js", "sectors_view.js", "picks_side_view.js", "picks_intra_view.js", "auction_view.js", "auction_app.js", "auth_app.js", "mobile_app.js", "mobile_boot.js", "dashboard_app.js", "push_view.js", "focus_trap.js", "dashboard_boot.js", "event_delegate.js", "pw_policy.js", "sort_registry.js", "market_data.js", "quote_source.js", "cyq_core.js", "cyq_analysis.js", "chart_view.js", "positions_panel.js", "positions.js", "signals_view.js", "signals_panel.js", "render_table.js", "lhb_app.js", "lhb_detail.js", "limitup_ui.js", "lhb_spark.js", "lhb_cross.js", "lhb_ops.js", "table_export.js",
   "presets.js", "fin_data.js", "h1_data.js", "quality.js", "us_data.js", "us_app.js", "us_core.js", "us_chains.js", "us_link.js", "site_nav.js", "theme_core.js",
   "futures_core.js", "futures_data.js", "futures_view.js",
   "picks_view.js", "picks_data.js", "night_data.js",
   "character_data.js", "daily_bars.js", "alerts_core.js", "signals_core.js", "signals_data.js", "events_data.js",
   "snapshot_health.js", "boards_src_note.js", "history_core.js", "history_recent.js", "backtest_data.js", "sectors_data.js",
-  "cyq_view.js", "cyq_data.js", "cyq_trend.js", "cyq_hist.js"
+  "cyq_view.js", "cyq_data.js", "cyq_trend.js", "cyq_hist.js",
+  "leftside_watch.json"
 ]);
 
 /* ---------- 账号鉴权（AUTH_OFF=1 可关闭，单机自用模式） ---------- */
@@ -722,7 +723,7 @@ function handleRequest(req, res) {
   /* ---------- 鉴权：登录注册路由 + 全局守卫 ---------- */
   if (auth.handle(req, res, u)) return;
   if (AUTH_ON && !auth.isPublic(p)) {
-    const isPage = (p === "/" || p === "/m" || p === "/m/" || p === "/lhb" || p === "/lhb/" || p === "/limitup" || p === "/limitup/" || p === "/us" || p === "/us/" || p === "/news" || p === "/news/" || p === "/picks" || p === "/picks/" || /\.html?$/.test(p));
+    const isPage = (p === "/" || p === "/m" || p === "/m/" || p === "/lhb" || p === "/lhb/" || p === "/limitup" || p === "/limitup/" || p === "/us" || p === "/us/" || p === "/news" || p === "/news/" || p === "/picks" || p === "/picks/" || p === "/auction" || p === "/auction/" || /\.html?$/.test(p));
     const me = auth.requireAuth(req, res, u, isPage);
     if (!me) return;
     req.__user = me;
@@ -1203,7 +1204,7 @@ function handleRequest(req, res) {
   catch (e) { res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" }); res.end("400 bad request"); return; }
   if (fp === "/") fp = "/storage_dashboard.html";
   if (fp === "/m" || fp === "/m/") fp = "/mobile.html";   // 移动端看板
-  if (fp === "/lhb" || fp === "/lhb/") fp = "/lhb.html"; else if (fp === "/limitup" || fp === "/limitup/") fp = "/limitup.html"; else if (fp === "/us" || fp === "/us/") fp = "/us.html"; else if (fp === "/news" || fp === "/news/") fp = "/news.html"; else if (fp === "/picks" || fp === "/picks/") fp = "/picks.html";   // 龙虎榜 / 涨停板 / 隔夜美股 / 消息面 / 选股连榜
+  if (fp === "/lhb" || fp === "/lhb/") fp = "/lhb.html"; else if (fp === "/limitup" || fp === "/limitup/") fp = "/limitup.html"; else if (fp === "/us" || fp === "/us/") fp = "/us.html"; else if (fp === "/news" || fp === "/news/") fp = "/news.html"; else if (fp === "/picks" || fp === "/picks/") fp = "/picks.html"; else if (fp === "/auction" || fp === "/auction/") fp = "/auction.html";   // 龙虎榜 / 涨停板 / 隔夜美股 / 消息面 / 选股连榜 / 竞价选股
   const rel = path.normalize(fp).replace(/^[\\/]+/, "").replace(/\\/g, "/");
   const allowed = STATIC_ALLOW.has(rel) || rel.indexOf("icons/") === 0;
   if (!allowed) {

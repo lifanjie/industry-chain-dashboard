@@ -35,7 +35,7 @@ function compact(j) {
     if (!s) return;
     const price = num(s.price);
     if (!(price > 0)) return;              /* 停牌/无价：不发明报价 */
-    rows[code] = [price, num(s.chg), num(s.vol), num(s.mainFlow)];
+    rows[code] = [price, num(s.chg), num(s.vol), num(s.mainFlow), num(s.prevClose), num(s.high), num(s.low), num(s.turnover)];
     count++;
   });
   return {
