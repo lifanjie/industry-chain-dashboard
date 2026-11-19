@@ -619,7 +619,7 @@ function loadMarketLatest(cb) {
   }).catch(function () { if (cb) cb(); });
 }
 function loadH1H2() {
-  fetch("/api/h1h2-alerts", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(renderH1H2).catch(function (e) {
+  fetch("/api/h1h2-alerts", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (d) { _lastH1H2Ts = Date.now(); renderH1H2(d); }).catch(function (e) {
     var box = document.getElementById("aucH1H2View");
     if (box) box.innerHTML = '<div class="pkhd why">H1/H2 加载失败</div>';
     updateMeta();
@@ -627,13 +627,15 @@ function loadH1H2() {
 }
 
 /* ---------- 页头 ---------- */
-var _lastMarketTs = 0;
+var _lastMarketTs = 0, _lastH1H2Ts = 0;
 function updateMeta() {
   var el = document.getElementById("aucMeta"); if (!el) return;
+  var ago = function (ts) { return Math.round((Date.now() - ts) / 1000); };
   var bits = ["关注池 " + awCodes.length + " 只"];
   if (aucData && aucData.date) bits.push("竞价 " + aucData.date); else bits.push("竞价 尚未生成");
   if (h1h2Data && h1h2Data.ok && h1h2Data.count > 0) bits.push("H1/H2 " + h1h2Data.count + " 只"); else bits.push("H1/H2 暂无");
-  if (_lastMarketTs) { var ago = Math.round((Date.now() - _lastMarketTs) / 1000); bits.push("行情 " + ago + "秒前"); }
+  if (_lastMarketTs) { bits.push("行情 " + ago(_lastMarketTs) + "秒前"); bits.push("信号 " + ago(_lastMarketTs) + "秒前"); }
+  if (_lastH1H2Ts) bits.push("H1/H2 " + ago(_lastH1H2Ts) + "秒前");
   el.textContent = bits.join(" · ");
 }
 
@@ -696,10 +698,9 @@ function aucBoot() {
       }).catch(function () {});
     }
     if (metaEl) metaEl.textContent = "就绪 · 关注池 " + awCodes.length + " 只";
-    /* ★ 15秒自动刷新：只轮询 /api/snapshot（实时行情），不重复拉 auction-marks（一天只变一次） */
-    /* ★ 15秒刷新行情 + 60秒刷新H1/H2 */
+    /* ★ 15秒刷新行情 + 15秒刷新H1/H2（信号徽章随行情同源 15 秒刷新） */
     setInterval(function () { loadMarketLatest(); }, 15000);
-    setInterval(function () { loadH1H2(); }, 60000);
+    setInterval(function () { loadH1H2(); }, 15000);
   } catch (e) {
     if (metaEl) metaEl.textContent = "⚠ 初始化异常：" + (e && e.message || e);
     console.error("[auction] boot error:", e);

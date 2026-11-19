@@ -22,7 +22,7 @@
 > · [docs/roadmap/2026-Q4-3.md](2026-Q4-3.md) —— 51 节（§§六百二十七 那条浏览器失败的定性：**判据的假设太窄**，修正后 41/41 全过（2026-10-04） → §§六百五十三 发布：两处显示缺陷修复上线生产（壳 v108 → v114）（2026-10-06）），2497 行
 > · [docs/roadmap/2026-Q4-4.md](2026-Q4-4.md) —— 47 节（§§六百五十四 可行性核查：用 `ashare_kline_full` 扩长历史面板（只读，未改任何数据）（2026-10-08） → §§六百五十七 给「第 5 项」补上**接线守卫**：删掉那句接线之前，全仓**没有任何断言会红**（2026-10-08）），2471 行
 > · [docs/roadmap/2026-Q4-5.md](2026-Q4-5.md) —— 74 节（§§六百五十六 收尾全套抓到 9 项失败 ⇒ 5 项是我上轮的流程漏检 → §§七百一十 隔夜美股名称/分类 v3（2026-11-09）），2465 行
-> · [docs/roadmap/2026-Q4-6.md](2026-Q4-6.md) —— 14 节（§§七百一十一 看板设计优化 + 消息面 / 选股连榜拆成独立页（2026-11-09） → §§七百二十 FTShare 东财同口径补数据源 + 付费源改为最后兜底（2026-11-12）），615 行
+> · [docs/roadmap/2026-Q4-6.md](2026-Q4-6.md) —— 15 节（§§七百一十一 看板设计优化 + 消息面 / 选股连榜拆成独立页（2026-11-09） → §§七百二十七 信号体检 IA/UI 重构：长历史回放（4/6 可测）+ 面板重建 + 手机同源（2026-11-12 第三轮）），645 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -96,37 +96,6 @@
 **门禁**：`npm run check` exit **0**（86 套件；`test_dashboard` **601** · `test_compare_panel` **62** · `test_dashboard_modules` **76** · `test_local_day` **13** · `test_sectors_archive` **25** · `test_phase_windows` **101** · `test_cyq` **256** · `test_backtest` **39** · `test_chip_shape` **52** · `test_picks --fast` **292** · `assert_counts` 86 套件未下降 · `acceptance` **16** · `check_requires` **514/959** · `pack_deploy --check` ✓ · `lint` 6 条 · `constraints` 18 条）。基线只增：`constraints` 断言站点、`assert-counts`（62 / 76）；未动 `lint:baseline`、未 push。
 
 **剩余**：`picks_data.js` 等 15:20 定时任务（该步实测 1900s；本机预生成已终止、包未变）；`sectors_data.js` 等一次**含 `upN/dnN` 的东财抓取**（腾讯降级源缺这两列，`test_sectors_panel` 会判红；当前用 11-11 生成物）；`loop:status` 点名的 3 项待人工与本轮无关。
-
-## §七百二十七 信号体检 IA/UI 重构：长历史回放（4/6 可测）+ 面板重建 + 手机同源（2026-11-12 第三轮）
-
-**用户点名**：「对信号体检（历史回放）的功能进行优化和完善；从信息架构、UI 设计、功能实用性角度出发」。
-**未改任何信号规则 / 阈值 / verdict 判据，不新增接口**；数据只走 `node src/core/backtest_core.js --export`。
-用户拍板：① 起点那 2 个未提交文件先单独提交（实为 326d9f9 已提交，开工前 `git status` 已空）；② **允许改数据源**。
-
-**改前实测**（判据 `node -e "require('./data/backtest_data.js').BACKTEST"` + 复刻渲染）：
-- 窗口 **40** 日、**2/6** 类有样本：`lsPool`/`lsTurn` 恒 0（规则要 61 根回看、序列只有 61 根）；`volBreak` 20 日档 0（量能只覆盖 21 天）。
-- 最后一根回放日被 `b.c.length <= i + 1` 跳过（合成判据：61 根、末根 10→5 ⇒ `lsPool.firings=0`，应 1）。
-- 面板 **3226 B** / 9 个 `<tr>` / **17 处「无样本」**；每格塞「均值/胜率/超额/样本」；`median`/`mae`/逐档 verdict **不显示**；结论只取最短前瞻；手机无入口；按钮 title 写死「60 日」而实际 40。
-
-**改动**：
-- 新增 `src/core/backtest_load.js`（105 行）：`loadBars` **长历史优先**（`daily_bars_long.js` 640 根）/ **短历史回退**（61 根，写 `note`），显式要 long 却缺 ⇒ 抛错（不静默换源）；`--bars=auto|long|short` 非枚举值/没给值 ⇒ 退 2；`loadStocks`/`loadGrades` 从 `backtest_core` 搬出。
-- `backtest_core.js`：`meta.bars={source,n,last,note}` 进包；修最后一日；`buildText` 补 `median`/`meta.winThreshold`；`var BACKTEST` 保持（326d9f9 已改）。
-- 新增 `public/js/backtest_panel.js`（405 行）：数据时点条 → 结论条 → 4 KPI → 期限芯片 → 可测规则表（按该期超额排序）→ 详情原位展开 → 未参与（逐类原因）→ 口径（折叠）；手机同一份压成卡片；`dashboard_app.js` 旧块 86 行删掉（1191→1112）。
-- `signals_panel.js`：新增 `openType`（体检行 → 今日这类清单）；写死的体检提示改成由 `BACKTEST` 现算。`signals_core.js`：`lsTurn`/`lsPool` 的 tip 去掉「体检只读 61 根」旧陈述（数字部分未动）。
-- **顺带修上一轮的回落缺口**：`prev_data_read.js` 读字面量同时认 `const|var`（326d9f9 把 cyq 包改成 `var` 后，`cyq_data.js` 被读成 `{}`，`test_prev_data_read` 当场红）。
-- 测试：新增 `test/test_backtest_panel.js`（36 项）；`test/test_backtest.js` §3 改调模块（238→237）；`test_ai_signals` 两处口径（bulk 只含可打分标的 ⇒ 多出的必须 `scoreAt=null`；同一快照两种舍入允许 1 分钱）；`page_probe --eval` 支持 await。
-
-**改后实测**（本机 8008，13:0x 重启服务后；判据见 `docs/信号体检优化方案.md` §10）：
-- 包：窗口 **60** 日 · 标的 2207 · `bars {source:"long", n:640, last:"2026-11-11"}` · **3746 B**。
-- **4/6 类可测**：5 日样本 lsPool **57781** / qMom **32621** / volBreak **4125** / lsTurn **3624**；5 日超额 **+0.35 / −0.51 / −1.02 / +0.02%**，结论**全为「未见优势」**；基线 5 日 n=120489 / −0.54% / 胜率 39.7% / 中位 −0.98%。
-- 面板：主表 **4 行**、3 枚期限芯片、4 张 KPI、未参与区 2 行（逐类原因）；桌面弹窗 **620px** 高 / scroll 612；手机 **4 张卡片**、横向溢出 **0**；两页 console error **0**。
-- 交互实测：切 10 日 ⇒ 结论条与列头「▸ 10 日」同步；「↻ 重载」后 `window.BACKTEST.meta.window=60`、仍 4 行；「看今日这类」⇒ `sigMask` 打开、`view=watch` / `type=lsPool`、清单 30 行。
-- 长历史成本：加载 **0.6s**、`window=60` 全跑 **1.5s**、RSS **421MB**（picks 链同进程已加载 ⇒ 不重复）。
-- 服务重启：旧 pid **17824**（旧内存模块，13:00 用旧代码把包写回 40 日）→ 新 **3956**（计划任务 13:05 拉起，`[启动补算]` 链用新模块写出 60 日包）。
-
-**门禁**：`npm run check` **exit 0**（87 套件）；`test_dashboard` **601** · `test_backtest` **39** · `test_backtest_panel` **36** · `test_dashboard_modules` **76** · `test_freshness_guard` **6** · `test_prev_data_read` **13** · `test_ai_signals` **35** · `assert_counts` 87 套件未下降 · `acceptance` **16** · `check_requires` **517 文件 / 963 处** · `pack_deploy --check` ✓ · `lint` 6 条 · `constraints` 18 条。基线只增：`constraints`（新套件 + 断言站点 + CACHE 指纹）、`assert-counts`（新套件 36 / 既有未下降）；**未动 `lint:baseline`**、未 push。
-
-**已知限制**：短历史回退（slim 部署）时 4 类 → 2 类（面板黄条说明，不假装可测）；「快照后」链每 5 分钟重跑 `backtest` 并重写包（既有时序）；**改生成器后必须重启 8008**（上一轮 §七百二十六 与本轮 13:00 各踩一次）。
 
 ## §七百二十八 涨停板页 IA/UI 完善：表格去噪 + 研究结论折叠 + 列/下钻/导出（2026-11-13）
 
@@ -1493,6 +1462,20 @@ assert-counts 基线留 88（偏松提示如实披露，收紧另需批准）。
 **竞价量能异常度**：新增 `src/server/auction_vol_ratio.js`（`histVolMap` 读近3交易日 pro.entries 竞价量 + `enrich` 补 `summary.auctionVolRatio`=今日/近3日均值，历史<2天或均值0 ⇒ null；存档仍写 raw）；前端加「竞价量比」列（可排序）+ KPI「竞价放量/缩量」。
 **空表/轮询**：筛选 0 行显式「关注池 N 只命中 0 只」（不再空白）；15s 轮询 `marketSig` 比对、行情没变跳过 renderTable（不再抖掉排序/悬停）。
 **拆分（文件长度棘轮逼的）**：auction_app.js 724→708（sparkSvg 拆出 `public/js/auction_spark.js`，四处登记）；auction_marks.js 185→188（竞价量能拆出）。AGENTS.md 数字 219→220、556→561/1058→1067。
-**形态识别（已落地，纯描述性）**：`auction_spark.js` 加 `trendOf(rows,summary)`（尾盘抢筹=09:22后量占比≥40%且价升 / 竞价拉升=chgPct>0.5 / 竞价砸盘=chgPct<-0.5 / 平稳），轨迹列 SVG 下挂形态徽章（`.auc-trend`），**不接 signalOf、不产生买卖信号**。**信号方向走查已预注册**：`src/server/auction_trend_candidate.js`（假设「尾盘抢筹→次日净超额>0 且 |t|≥2」+ 通过线 + 冻结日 2026-11-19 + 收益口径冻结；`--verify` 实报「待样本，还差 12 交易日」），通过前不改 signalOf。
+**形态识别（已落地，纯描述性）**：`auction_spark.js` 加 `trendOf(rows,summary)`（尾盘抢筹=09:22后量占比≥40%且价升 / 竞价拉升=chgPct>0.5 / 竞价砸盘=chgPct<-0.5 / 平稳），轨迹列 SVG 下挂形态徽章（`.auc-trend`），**不接 signalOf、不产生买卖信号**。**信号方向走查已预注册**：`src/server/auction_trend_candidate.js`（4 形态各独立假设：尾盘抢筹/竞价拉升→买入、竞价砸盘→回避、平稳→观望；通过线 + 冻结日 2026-11-19 + 收益口径冻结；`--verify` 实报 4 条「待样本，还差 12 交易日」），通过前不改 signalOf。
 **测试**：test_auction §12 扩断言（auctionVolRatio/marketSig/筛选后0只/av 两函数在/trendOf·sparkSvg 在 auction_spark；function sparkSvg/trendOf 禁），仍 63 项。SW CACHE v243→v245。
 **门禁实测**：test_auction 63 / test_dashboard 610 / lint 全绿 / pack_deploy 通过；npm run check 后台跑通（EXIT=0）。
+
+## §七百七十三 竞价选股页 v10：H1/H2 15 秒刷新 + 「X秒前」刷新提示（2026-11-19）
+
+**需求**：竞价页 H1/H2 尾盘购买提示与信号徽章要 15 秒刷新提示（与行情一致；用户选定「H1/H2 改 15 秒 + 都显示 X秒前」）。
+
+**改动**（`public/js/auction_app.js` 708→709 行、`public/auction.html`、`public/sw.js`）：
+- H1/H2 轮询 60 秒→15 秒（`setInterval(loadH1H2, 60000)`→`15000`）；信号徽章本就随行情 15 秒刷新（同一路 `/api/ulist`），本次补可见提示。
+- 新增 `_lastH1H2Ts` 时间戳（`loadH1H2` 成功后记，失败不记 ⇒ 「H1/H2 X秒前」如实变旧）。
+- `updateMeta` 加 `ago(ts)` 辅助 + 页头三枚刷新时间提示：`行情 X秒前 · 信号 X秒前 · H1/H2 X秒前`（信号复用 `_lastMarketTs`，与行情同源同值）。
+- footer：`行情/信号/H1-H2 每 15 秒刷新`（删「H1/H2 每 60 秒刷新」）。
+
+**测试**：test_auction §12 原地扩断言（正：`loadH1H2(); }, 15000` / `_lastH1H2Ts` / `"信号 " + ago` / `"H1/H2 " + ago` / `行情/信号/H1-H2 每 15 秒刷新` 在；反：`loadH1H2(); }, 60000` / `每 60 秒刷新` 禁），仍 63 项（只加条件、不加 `chk(` 站点）。SW CACHE v245→v246。
+
+**门禁实测**：`node test/test_auction.js` 63 通过；`npm run constraints:update` 同步壳指纹（auction_app.js/auction.html 在 SHELL）；`npm run check` EXIT=0。
