@@ -1,7 +1,8 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v246";   /* ★ 2026-11-19（v246）：竞价页 H1/H2 尾盘购买提示 15 秒刷新（60秒→15秒）+ 信号徽章/H1-H2「X秒前」刷新时间提示 + footer 更新 ⇒ 升版本。
+const CACHE = "dsh-shell-v247";   /* ★ 2026-11-19（v247）：竞价页自动刷新改时间感知节拍（防限流）——竞价窗口 09:15-09:25 快 15s、交易时段 60s、午休/收盘后/周末停（不发请求）；footer 同步 ⇒ 升版本。
+                                     ★ 2026-11-19（v246）：竞价页 H1/H2 尾盘购买提示 15 秒刷新（60秒→15秒）+ 信号徽章/H1-H2「X秒前」刷新时间提示 + footer 更新 ⇒ 升版本。
                                      ★ 2026-11-19（v245）：竞价页轨迹形态识别——trendOf（尾盘抢筹/竞价拉升/竞价砸盘/平稳，纯描述性不接买卖信号）拆进 auction_spark.js，轨迹列 SVG 下挂形态徽章 + auction.css .auc-trend ⇒ 升版本。
                                      ★ 2026-11-19（v244）：竞价页「优化与升级」——竞价量能异常度（后端 auctionVolRatio=今日竞价量/近3日均值，前端竞价量比列+KPI）、空表原因、15s 轮询去抖；sparkSvg 拆出 auction_spark.js（新前端文件四处登记）⇒ 升版本。
                                      ★ 2026-11-19（v243）：竞价页筛选芯片「处理器撞名」修复——顶层 `var aucFilter`（状态）与 `window.aucFilter`（data-act 处理器）是同一全局绑定，第一次点芯片后 `aucFilter=f` 把 window.aucFilter 覆盖成字符串 ⇒ 之后所有芯片点击「找不到处理函数」；状态改名 `aucFilterKey`，处理器名不变 ⇒ 升版本。

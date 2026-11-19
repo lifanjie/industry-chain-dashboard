@@ -674,6 +674,17 @@ function applyTheme(t) {
   if (b) { b.textContent = t === "light" ? "🌙" : "☀️"; b.title = t === "light" ? "切到深色" : "切到浅色"; }
 }
 
+/* 竞价页自动刷新节拍（时间感知，防限流）：竞价窗口 09:15-09:25 快 15s、交易时段 09:25-11:30/13:00-15:00 慢 60s、午休/收盘后/周末/开盘前停（不发请求）。 */
+function aucRefreshIv() {
+  var d = new Date();
+  if (d.getDay() === 0 || d.getDay() === 6) return 0;      // 周末
+  var hm = d.getHours() * 60 + d.getMinutes();
+  if (hm < 9 * 60 + 15 || hm >= 15 * 60) return 0;          // 开盘前 / 收盘后
+  if (hm < 9 * 60 + 25) return 15000;                        // 竞价窗口快
+  if (hm >= 11 * 60 + 30 && hm < 13 * 60) return 0;          // 午休
+  return 60000;                                              // 交易时段慢
+}
+
 /* ---------- 初始化 ---------- */
 function aucBoot() {
   var metaEl = document.getElementById("aucMeta");
@@ -698,9 +709,16 @@ function aucBoot() {
       }).catch(function () {});
     }
     if (metaEl) metaEl.textContent = "就绪 · 关注池 " + awCodes.length + " 只";
-    /* ★ 15秒刷新行情 + 15秒刷新H1/H2（信号徽章随行情同源 15 秒刷新） */
-    setInterval(function () { loadMarketLatest(); }, 15000);
-    setInterval(function () { loadH1H2(); }, 15000);
+    /* ★ 时间感知刷新节拍（防限流）：竞价窗口 15s、交易时段 60s、午休/收盘后/周末停；停时 60s 复查自动恢复。 */
+    var _aucRefreshTimer = null;
+    function aucTick() {
+      var iv = aucRefreshIv();
+      if (iv === 0) { _aucRefreshTimer = setTimeout(aucTick, 60000); return; }
+      loadMarketLatest();
+      loadH1H2();
+      _aucRefreshTimer = setTimeout(aucTick, iv);
+    }
+    _aucRefreshTimer = setTimeout(aucTick, 15000);
   } catch (e) {
     if (metaEl) metaEl.textContent = "⚠ 初始化异常：" + (e && e.message || e);
     console.error("[auction] boot error:", e);
