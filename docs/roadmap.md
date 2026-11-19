@@ -1479,3 +1479,15 @@ assert-counts 基线留 88（偏松提示如实披露，收紧另需批准）。
 **测试**：test_auction §12 原地扩断言（正：`loadH1H2(); }, 15000` / `_lastH1H2Ts` / `"信号 " + ago` / `"H1/H2 " + ago` / `行情/信号/H1-H2 每 15 秒刷新` 在；反：`loadH1H2(); }, 60000` / `每 60 秒刷新` 禁），仍 63 项（只加条件、不加 `chk(` 站点）。SW CACHE v245→v246。
 
 **门禁实测**：`node test/test_auction.js` 63 通过；`npm run constraints:update` 同步壳指纹（auction_app.js/auction.html 在 SHELL）；`npm run check` EXIT=0。
+
+## §七百七十四 竞价页 H1/H2 盘后扫描 22:00 → 16:00（2026-11-19）
+
+**需求**：用户点名「22:00 跑改成 15:05」，实测 15:05 抢跑（收盘链才刚起步、H1/H2 的数据还没生成）⇒ 折中定 16:00。
+
+**实测（2026-11-19，北京，收盘链各步完成时刻）**：bars 15:08 / character 15:43 / picks 15:47 / **leftside 15:48**。H1/H2 只依赖 bars/character/leftside 三步 + market_latest，**不依赖 21:00 晚窗补跑** ⇒ 16:00 留 12 分钟余量、又早于 22:00 夜窗作战单。
+
+**改动**：boot_timers.js 盘后窗口 21:58–22:10 → 15:58–16:10、tag 22:00→16:00、dedup 键 `_night`→`_close`（抬头补 16:00 理由）；h1h2_scan.js 注释；auction.html 两处「22:00 盘后」→「16:00 盘后」；auction_app.js「下次 14:50」→「下次 14:50 / 16:00」；pack_deploy.js 注释 14:50+22:00→14:50+16:00。
+
+**测试**：test_boot_timers §1 加静态断言（tag 14:50/16:00 在、窗口 15:58–16:10 在、旧窗口 21:58–22:10 不在）；test_auction §12 扩断言（`hasH('16:00 盘后')` / `lacksH('22:00 盘后')`），仍 63 项（只加条件、不加 `chk(` 站点）。
+
+**门禁实测**：test_boot_timers 39 / test_auction 63 / test_h1h2_scan 24 通过；npm run check EXIT=0。

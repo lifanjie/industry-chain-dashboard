@@ -298,7 +298,9 @@ require(ROOT + "/src/server/news_push_day.js").start(DATA);
  *   ⇒ 只补 events/sectors/sentiment 三步，**不重算** picks/leftside（会改当日留痕）；⚠ 必须早于 22:00 的作战单。 */
 require(ROOT + "/src/server/chain_late.js").start(DATA);
 
-/* ★ 2026-11-18 H1/H2 购买提示扫描（14:50 盘中 + 22:00 盘后）
+/* ★ 2026-11-18 H1/H2 购买提示扫描（14:50 盘中 + 16:00 盘后）
+ *   ★ 2026-11-19 盘后从 22:00 提前到 16:00：H1/H2 只依赖收盘链 bars/character/leftside（实测 15:08–15:48 就绪），
+ *     不依赖 21:00 晚窗补跑；16:00 留足余量、又早于 22:00 的夜窗作战单。
  *   逻辑在 src/server/h1h2_scan.js；不受闸门约束（纯观察提示）；
  *   输出 data/h1h2_alerts.json + alerts_delivery webhook。
  *   H1H2_OFF=1 关闭。 */
@@ -315,14 +317,14 @@ try {
         lastH1H2Key = dayKey + "_pm";
         h1h2.scan({ log: console.log, tag: "14:50" });
       }
-      // 22:00 盘后扫描（窗口 21:58–22:10）
-      if (hhmm >= "21:58" && hhmm <= "22:10" && lastH1H2Key !== dayKey + "_night") {
-        lastH1H2Key = dayKey + "_night";
-        h1h2.scan({ log: console.log, tag: "22:00" });
+      // 16:00 盘后扫描（窗口 15:58–16:10）
+      if (hhmm >= "15:58" && hhmm <= "16:10" && lastH1H2Key !== dayKey + "_close") {
+        lastH1H2Key = dayKey + "_close";
+        h1h2.scan({ log: console.log, tag: "16:00" });
       }
     }
     setInterval(tickH1H2, 5 * 60000);
     setTimeout(tickH1H2, 20000);
-    console.log("[h1h2] H1/H2 购买提示已启用：14:50 盘中 + 22:00 盘后（H1H2_OFF=1 关）");
+    console.log("[h1h2] H1/H2 购买提示已启用：14:50 盘中 + 16:00 盘后（H1H2_OFF=1 关）");
   }
 } catch (e) { console.error("[h1h2] 启动失败：" + e.message); }

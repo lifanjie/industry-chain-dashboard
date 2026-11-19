@@ -537,7 +537,7 @@ function renderH1H2(data) {
   h1h2Data = data;
   if (!data || !data.ok || !Array.isArray(data.results) || !data.results.length) {
     var why = data && data.missing ? ("数据尚未生成（" + (data.why || "未知原因") + "）") : "今日暂无 H1/H2 命中";
-    var lastGen = data && data.gen ? (' <span class="why">最近：' + esc((data.gen || "").replace("T", " ").slice(0, 16)) + ' · 下次 14:50</span>') : "";
+    var lastGen = data && data.gen ? (' <span class="why">最近：' + esc((data.gen || "").replace("T", " ").slice(0, 16)) + ' · 下次 14:50 / 16:00</span>') : "";
     box.innerHTML = '<div class="pkhd why">' + why + lastGen + '</div>';
     renderKPIs(); updateMeta(); return;
   }

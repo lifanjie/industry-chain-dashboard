@@ -1,7 +1,7 @@
 /* h1h2_scan.js — H1/H2 购买提示扫描（定时触发，不受闸门约束）
  * ★ 2026-11-18 新增 · 参照 docs/启动前导段预注册.md + docs/底部蓄势突破预注册.md
  * 输出：data/h1h2_alerts.json + alerts_delivery webhook
- * 触发：boot_timers.js 注册 14:50（盘中）+ 22:00（盘后）
+ * 触发：boot_timers.js 注册 14:50（盘中）+ 16:00（盘后）
  * ⚠ 纯观察提示，非买入信号；H1/H2 均无已验证超额
  */
 "use strict";
