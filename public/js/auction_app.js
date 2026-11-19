@@ -469,6 +469,7 @@ function renderTable() {
     var sig = signalOf(c);
     var price = effPrice(c), gap = effGap(c), chg = effChg(c), flow = effFlow(c);
     var grade = p.grade, pos = effPos(c), vr = effVR(c), avr = effAuctionVolRatio(c), amt = p.amountYi;
+    var trd = trendOf(c.rows, c.summary);
     var limitHint = p.limitHint, stopPrice = p.stopPrice;
     var rowCls = [];
     if (s.isLimitUp) rowCls.push("row-limitup");
@@ -491,7 +492,7 @@ function renderTable() {
     h += '<td class="' + aucCls(gap) + '">' + pctFmt(gap) + '</td>';
     h += '<td class="' + aucCls(chg) + '">' + pctFmt(chg) + '</td>';
     h += '<td class="' + aucCls(flow) + '">' + flowFmt(flow) + '</td>';
-    h += '<td class="auc-spark-cell">' + sparkSvg(c.rows, 140, 32, c.summary) + '</td>';
+    h += '<td class="auc-spark-cell">' + sparkSvg(c.rows, 140, 32, c.summary) + (trd.txt ? '<div class="auc-trend ' + trd.cls + '">' + esc(trd.txt) + '</div>' : '') + '</td>';
     /* 决策参考组（14列） */
     h += '<td>' + gradeBadge(grade) + '</td>';
     h += '<td>' + posHtml(pos) + '</td>';

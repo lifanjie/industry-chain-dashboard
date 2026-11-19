@@ -1,9 +1,9 @@
 /* =============================================================================
- * auction_spark.js — 竞价轨迹 SVG 迷你图的唯一实现（★ 2026-11-19 从 auction_app.js 拆出）
+ * auction_spark.js — 竞价轨迹（SVG 迷你图 + 形态识别）的唯一实现（★ 2026-11-19 从 auction_app.js 拆出）
  *
- * 纯函数：rows(逐笔 time/price/stage/volume) + summary(涨跌停价/昨收) → SVG 字符串。
- * 无共享状态、不引用 auction_app.js 的任何全局（renderTable 里 sparkSvg(...) 直接调本全局函数）。
- * 画：轨迹 polyline（涨红跌绿）+ 涨停/跌停/昨收三条参考虚线 + 09:20 可撤单分界竖线。
+ * sparkSvg：纯函数 rows(逐笔 time/price/stage/volume) + summary(涨跌停价/昨收) → SVG 字符串。
+ * trendOf：纯描述性形态分类（尾盘抢筹/竞价拉升/竞价砸盘/平稳），只按客观价量分档，不接买卖信号。
+ * 无共享状态、不引用 auction_app.js 的任何全局（renderTable 里 sparkSvg(...)/trendOf(...) 直接调本全局函数）。
  * ==========================================================================*/
 "use strict";
 function sparkSvg(rows, w, h, summary) {
@@ -47,4 +47,28 @@ function sparkSvg(rows, w, h, summary) {
   svg += '<polyline points="' + pts.join(" ") + '" fill="none" stroke="' + color + '" stroke-width="1.5" stroke-linejoin="round"/>';
   svg += '</svg>';
   return svg;
+}
+
+/* 竞价轨迹形态（★ 纯描述性：只按 rows 的客观价量分类，不接 signalOf、不产生买卖信号）。 */
+function trendOf(rows, summary) {
+  var s = summary || {};
+  if (s.chgPct == null) return { txt: "", cls: "" };
+  var chg = s.chgPct;
+  /* 尾盘抢筹：09:22 后量增量占全天 ≥40% 且该段价升（最后一程集中放量推价） */
+  if (rows && rows.length) {
+    var v0922 = null, vLast = null, p0922 = null, pLast = null;
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      var p = parseFloat(r.price), v = parseFloat(r.volume);
+      if (!isFinite(p) || !isFinite(v)) continue;
+      vLast = v; pLast = p;
+      if (r.time >= "09:22" && v0922 == null) { v0922 = v; p0922 = p; }
+    }
+    if (v0922 != null && vLast > 0 && p0922 != null && pLast != null && p0922 > 0 && (vLast - v0922) / vLast >= 0.4 && pLast > p0922) {
+      return { txt: "尾盘抢筹", cls: "auc-trend-up" };
+    }
+  }
+  if (chg > 0.5) return { txt: "竞价拉升", cls: "auc-trend-up" };
+  if (chg < -0.5) return { txt: "竞价砸盘", cls: "auc-trend-down" };
+  return { txt: "平稳", cls: "" };
 }

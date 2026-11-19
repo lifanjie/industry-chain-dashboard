@@ -134,6 +134,9 @@ details[open] > .auc-chips-summary::before { content: "▾ "; }
 /* 迷你图 */
 .auc-spark-cell { padding: calc(2px * var(--fs)) calc(4px * var(--fs)) !important; }
 .auc-spark-cell svg { display: block; }
+.auc-trend { font-size: calc(9px * var(--fs)); white-space: nowrap; margin-top: calc(2px * var(--fs)); color: var(--sub); }
+.auc-trend.auc-trend-up { color: var(--up, #f85149); }
+.auc-trend.auc-trend-down { color: var(--down, #2ea043); }
 
 /* ---------- 评级徽章 ---------- */
 .auc-grade { display: inline-block; width: calc(18px * var(--fs)); text-align: center; font-size: calc(11px * var(--fs)); font-weight: 700; border-radius: calc(3px * var(--fs)); padding: calc(1px * var(--fs)) 0; }
