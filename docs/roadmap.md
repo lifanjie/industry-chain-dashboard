@@ -1495,3 +1495,19 @@ assert-counts 基线留 88（偏松提示如实披露，收紧另需批准）。
 **检验脚本**：`_h1_study.js`/`_h2_study.js` 的 `g.rest`（cli_flags 无此字段）改 `process.argv.slice(2)`（原一跑 TypeError）；跑通后实盘模式仍是 **stub**（只印「待样本 0 天」，未真读 history 算触发+前瞻收益）——留出检验待实现。
 **规则差异（只报告不改）**：代码 `H1.shadowPct=1.5` 会「上影>1.5% 一律剔除」，而 `docs/启动前导段预注册.md` §1 写「非放量上影（vr<1.3）标记不剔、放量长上影才剔」——代码比文档严，待你拍板是否对齐。
 **门禁实测**：test_h1h2_scan 28 / test_auction 63 / test_dashboard 610；`npm run check` EXIT=0。
+
+## §七百七十七 股票池补 300893 松原安全（汽车被动安全 · def:false 备选池）（2026-11-20）
+
+**需求**：用户「把 300893 添加到股票池」。def:true 已 1000 只压线（门禁 ④ 上限 1000），用户拍板加为 **def:false 备选池**（不超门禁）。
+
+**标的核实**（ashareapi 专业版）：300893 松原安全（sz300893），创业板（2020-09-24 上市），主营汽车被动安全（安全带总成/安全气囊/方向盘）；流通市值 40.54 亿 / 总市值 76.31 亿 / PE-TTM 24.07；产业链「燃油车」→ 汽车电子电气系统(关联9)/汽车底盘系统(关联8)。
+
+**落链**：`auto`（🚗 汽车/智驾）→ 段 `线控底盘/零部件`（board:main，def:false）。
+
+**写入**（`presets_edit.entryLine` + `appendStocks`，写前备份 `backups/presets-20261120012636-pre-300893.js`、写后自证四验）：36/2593/2511/1000 → **36/2594/2512/1000**（def:true 不变仍 1000）；`docs/deploy.md` presets 行 36/2593/2511 → 36/2594/2512 同步。
+
+**数据重生成**（补覆盖 + 门禁 ⑨b/events/cyq 链级中位数）：`snapshot.js`（2512 只 / 0 失败 / 16.7s）· `events_fetch.js`（覆盖 2510/2512，300893 进，1m30s）· `bars_fetch.js`（2508 成功 / DATES_LONG→11-20）· `cyq_fetch.js`（2484/2512，CHAINS.auto.pool 127→128，178s）。
+
+**⚠ 盘中重跑收盘链产物的固有代价（如实记录）**：本次重跑发生在盘中（10:00 前），`bars`/`cyq` 末根取到**当天 11-20 的半根 K 线**（`d=2026-11-20`）而长历史日历曾停在 11-19 ⇒ 触发两处连环：① `test_cyq`「长历史末日 pk = 快照 pk」161 只不一致 → 已通过把 `daily_bars_long.js` 一并重生成到 11-20、再重跑 cyq 对齐归零；② `test_badge_clock` N312「三时钟同解」因 `sameDay=true`（快照日=日线末日=11-20）但 11-20 是半根 ⇒ 「次日」合成补一根必然分叉（lsPool 2146 vs 2163）——这条是**盘中固有**，收盘链 15:05 用完整 11-20 根重生成后自然转绿。
+
+**门禁实测**：`npm run check` EXIT=1（仅 test_badge_clock N312 三处，盘中半根 K 线所致；test_cyq 256 全过、test_presets_integrity 27 全过）。**剩余**：15:05 收盘链自动重生成后复跑 `npm run check`；cyq 因 `gen=11-20` 会被收盘链判「当天已最新」跳过 ⇒ 收盘后建议 `node --max-old-space-size=8192 src/server/close_chain.js --only=cyq --refetch` 强制重算一次。
