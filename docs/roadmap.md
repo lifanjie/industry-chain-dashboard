@@ -22,7 +22,7 @@
 > · [docs/roadmap/2026-Q4-3.md](2026-Q4-3.md) —— 51 节（§§六百二十七 那条浏览器失败的定性：**判据的假设太窄**，修正后 41/41 全过（2026-10-04） → §§六百五十三 发布：两处显示缺陷修复上线生产（壳 v108 → v114）（2026-10-06）），2497 行
 > · [docs/roadmap/2026-Q4-4.md](2026-Q4-4.md) —— 47 节（§§六百五十四 可行性核查：用 `ashare_kline_full` 扩长历史面板（只读，未改任何数据）（2026-10-08） → §§六百五十七 给「第 5 项」补上**接线守卫**：删掉那句接线之前，全仓**没有任何断言会红**（2026-10-08）），2471 行
 > · [docs/roadmap/2026-Q4-5.md](2026-Q4-5.md) —— 74 节（§§六百五十六 收尾全套抓到 9 项失败 ⇒ 5 项是我上轮的流程漏检 → §§七百一十 隔夜美股名称/分类 v3（2026-11-09）），2465 行
-> · [docs/roadmap/2026-Q4-6.md](2026-Q4-6.md) —— 15 节（§§七百一十一 看板设计优化 + 消息面 / 选股连榜拆成独立页（2026-11-09） → §§七百二十七 信号体检 IA/UI 重构：长历史回放（4/6 可测）+ 面板重建 + 手机同源（2026-11-12 第三轮）），645 行
+> · [docs/roadmap/2026-Q4-6.md](2026-Q4-6.md) —— 16 节（§§七百一十一 看板设计优化 + 消息面 / 选股连榜拆成独立页（2026-11-09） → §§七百二十六 多日对比收尾：`isFreshToday` 源存档签名 + 五个浏览器包 `var`（2026-11-12 第二轮）），666 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -74,28 +74,6 @@
 **已知限制（已在 §七百二十六 修）**：`history_export.isFreshToday` 原来只比包头日期 ⇒ 当天盘中生成过包时，收盘后的 `refresh()` 会判「当天文件已是最新」并 SKIP（本轮实例：包 12:55 / 存档 15:53）。**下一轮已改为再比源存档签名**。
 
 **剩余**：`loop:status` 点名的 3 项待人工与本轮无关；四个弹窗的「重载」生成器已在 §七百二十六 同批改成 `var`（cyq / 选股数据待下一次收盘链重生成）。
-
-## §七百二十六 多日对比收尾：`isFreshToday` 源存档签名 + 五个浏览器包 `var`（2026-11-12 第二轮）
-
-**用户点名**：「继续完成剩余的任务」。承接 §七百二十五 的两项：① `isFreshToday` 只比日期；② 其余四个弹窗的「↻ 重载」同病。**未改选股/信号/告警规则**；数据只走既有生成器。
-
-**① `isFreshToday` 源签名**（判据：临时目录 + 真包）：
-- `history_export.js` 的包头新增 `源:<最新存档文件名>@<size>:<mtime>`（`srcSig()`）；`isFreshToday` 在"本地日期相同"之后再比它，**没有 `源:` 的旧包退回只看日期**（不误判老包）。
-- 实测（临时目录）：写包后真实存档不动 ⇒ `true`；追加一个字节 ⇒ `false`；生产包重生成后头为 `源:20261111.json@795493:1794383642077`，`isFreshToday(DATA)` = `true`。
-- 行数棘轮：`history_export.js` **128 行**（lint 口径 129；基线 124 + 容差 5 = 129，**未抬基线**）。
-- 常驻断言：`test_dashboard_modules` 新增正负两条（写包 → 认；存档变更 → 不认），运行期 **76 项**（原 75）。
-
-**② 五个浏览器数据包 `var`**（重载再注入才不抛 `already declared`）：
-- `history_export.js`（`var HISTORY_RECENT`，上一轮已改）+ `cyq_fetch.js` 7 个（`CYQ` / `CYQ_META` / `CYQ_CHAINS` / `CYQ_TDATES` / `CYQ_TREND` / `CYQ_HIST_META` / `CYQ_HIST`）+ `fetch_sectors.js` 2 个（`SECTORS` / `SECTORS_META`）+ `backtest_core.js`（`BACKTEST`）+ `picks_tools.js`（`PICKS`）。服务器专用的 `CYQ_BARS_*` 不参与浏览器重载，保持 `const`。
-- 唯一的声明解析器 `sentiment_archive.readSectors` 改成 `/(?:const|var) SECTORS/`（旧包仍可读）。
-- 数据：`history_recent.js`（重生成）、`backtest_data.js`（`close_chain --only=backtest --refetch`，0.5s）、`cyq_data.js` / `cyq_trend.js` / `cyq_hist.js`（`close_chain --only=cyq --refetch`，151.9s）已是 `var`；`sectors_data.js` 的 05:00 预生成走**腾讯降级源**、丢了 `upN/dnN`（`test_sectors_panel` 当场判红）⇒ 已从 11-11 部署包**恢复上一份生成物**（仍是 `const`），等下一次收盘链用东财重生成；`picks_data.js` 的 05:40 预生成在**导出前超时**（`picks_log.json` 已按 11-11 重写、包未变，仍 `const`）⇒ 等 15:20 的 picks 定时任务（★ 该步骤实测 **1900s**，见 `data/logs/picks-20261111.log`；本机预生成已终止；生成器已 `var`；`data/` 不入版本）。
-- 浏览器实测（CDP，复用会话）：信号体检「↻ 重载」后 `btErr=""`、面板仍渲染「回放窗口 40 个交易日…」；脚本再注入无 `already declared` 错误。
-- ★ **运行期重启缺口（2026-11-12 11:28 实测）**：服务进程 pid 6420 是 01:43 启动的，第二轮的生成器在 05:xx 改完但**没重启** ⇒ 11:28 的 `[快照后]` 链用**旧的内存模块**把 `backtest_data.js` 重写回 `const`（`chain_last_run.json`：`at 2026-11-12T03:28:54Z` / `label [快照后]` / `backtest ok 343ms`）。已重启 **6420 → 16596**（新模块）并 `node src/server/close_chain.js --only=backtest --refetch` 恢复 `var`；之后快照链/收盘链用的都是新模块。**改任何生成器后必须重启 8008 进程**（与改 `STATIC_ALLOW` 同一条纪律）。
-- 静态常驻断言：`test_compare_panel` 新增"五个浏览器包都输出 `var`"一条（当前 **62 项**）。
-
-**门禁**：`npm run check` exit **0**（86 套件；`test_dashboard` **601** · `test_compare_panel` **62** · `test_dashboard_modules` **76** · `test_local_day` **13** · `test_sectors_archive` **25** · `test_phase_windows` **101** · `test_cyq` **256** · `test_backtest` **39** · `test_chip_shape` **52** · `test_picks --fast` **292** · `assert_counts` 86 套件未下降 · `acceptance` **16** · `check_requires` **514/959** · `pack_deploy --check` ✓ · `lint` 6 条 · `constraints` 18 条）。基线只增：`constraints` 断言站点、`assert-counts`（62 / 76）；未动 `lint:baseline`、未 push。
-
-**剩余**：`picks_data.js` 等 15:20 定时任务（该步实测 1900s；本机预生成已终止、包未变）；`sectors_data.js` 等一次**含 `upN/dnN` 的东财抓取**（腾讯降级源缺这两列，`test_sectors_panel` 会判红；当前用 11-11 生成物）；`loop:status` 点名的 3 项待人工与本轮无关。
 
 ## §七百二十八 涨停板页 IA/UI 完善：表格去噪 + 研究结论折叠 + 列/下钻/导出（2026-11-13）
 
@@ -1491,3 +1469,29 @@ assert-counts 基线留 88（偏松提示如实披露，收紧另需批准）。
 **测试**：test_boot_timers §1 加静态断言（tag 14:50/16:00 在、窗口 15:58–16:10 在、旧窗口 21:58–22:10 不在）；test_auction §12 扩断言（`hasH('16:00 盘后')` / `lacksH('22:00 盘后')`），仍 63 项（只加条件、不加 `chk(` 站点）。
 
 **门禁实测**：test_boot_timers 39 / test_auction 63 / test_h1h2_scan 24 通过；npm run check EXIT=0。
+
+## §七百七十五 股票池补 210 只中小盘（流通 30–150 亿 · def:true）（2026-11-19）
+
+**需求**：用户「为股票池补充更多小盘股」→ 口径定为流通 30–150 亿、池外、非 ST/退、def:true 默认自选、≤210 只。映射三步：ashareapi 产业链（方案 B，177 只）+ 东财二级行业（datacenter-web，33 只待定全映射）。
+
+**关键突破**：东财 `push2` 全族本机被掐（`socket hang up`），但 `datacenter-web.eastmoney.com` 的 F10 接口 `RPT_F10_BASIC_ORGINFO` 可达，其 `BOARD_NAME_LEVEL` 第二级就是东财二级行业（f100），能直接喂 `ind_map`。实测 601616 广电电气 → `电网设备` → power/电网·特高压，与 chainfill 当日写的「东财行业 电网设备」一致。
+
+**写入实测**：def:true 790→**1000**（恰好到门禁上限）、唯一 2301→**2511**、条目 2383→**2593**；seg 全在 segOrder、无重复；写前备份 `backups/presets-20261119121258-pre-midcap.js`。
+
+**级联实测**（补池后收盘链 `--only=character,bars,cyq,history,picks,leftside,night --refetch`）：character 0.3s / bars 92.7s（2506 成功 / 5 失败）/ cyq 178.4s（2483/2511）/ history 0.2s / picks 1766s / leftside 51.2s / night 1.5s，共 **2090.3s**。池扩后 4 个产物缺 209 只，手动补：`character_fetch --conc 8`（2532 只）+ `fetch_fin --apply`（2510 只）+ `snapshot.js --keep`（2511 只）。
+
+**改动**：
+- `tools/pool_scan.js`：加 `--max-mv`（默认 0=不限）+ `--no-gain`（跳过 20 日涨幅逐只取数）。
+- `tools/pool_add_midcap.js`（新）：读候选 → 剔池内 → 流通升序取前 N → 行业（datacenter-web 二级）→ ind_map → `presets_edit` 写 def:true；`--map=<file>` 走预映射表、`--apply` 才写、写后自证（+N/唯一/def:true/seg 四验）。
+- `test/test_cyq.js`：三条「体积可控」阈值按「线性随池」×2511/2182 重定（cyq_data 620→**713KB** / 直方图 745→**857KB** / 长历史 18.5→**21.3MB**），同 2026-11-11 先例。
+- `AGENTS.md` 头条：16593→**16599** 文件 / 347→**354** MB / 15→**16** MB；`scripts/constraints_baseline.json` 同步（原因：210 只补池 +7MB）。
+
+**判据命令**：`node tools/pool_add_midcap.js /tmp/pool_scan_midcap.json --limit=210 --map=/tmp/midcap_map_final.txt --apply`；级联 `node --expose-gc --max-old-space-size=8192 src/server/close_chain.js --only=character,bars,cyq,history,picks,leftside,night --refetch`；`npm run check` 全绿（test_dashboard 610 / test_cyq 256 / test_presets_integrity 27 / lint 6 规则）。
+
+## §七百七十六 H1/H2 信息优化（获利盘→区间位 + 距MA60 + 试盘标记 + webhook 文案）（2026-11-19）
+
+**需求**：用户「对 H1/H2 的信息和规则进行优化」→ 信息层 4 项落地、规则层先跑留出检验（结果：检验脚本是 stub，见下）。
+**信息改动**（改话不改名单，命中名单不变）：`h1h2_scan.js` h1Check 加 `dev60`（距MA60）+ `shadowNote`（非放量上影=试盘）、webhook 文案改可读；`auction_app.js`「获利盘」→「区间位」+ 补「距MA60」列 + 上影加「试盘」标记；`auction.css` 加 `.h1h2-tag`；`sw.js` CACHE v248→**v249**。
+**检验脚本**：`_h1_study.js`/`_h2_study.js` 的 `g.rest`（cli_flags 无此字段）改 `process.argv.slice(2)`（原一跑 TypeError）；跑通后实盘模式仍是 **stub**（只印「待样本 0 天」，未真读 history 算触发+前瞻收益）——留出检验待实现。
+**规则差异（只报告不改）**：代码 `H1.shadowPct=1.5` 会「上影>1.5% 一律剔除」，而 `docs/启动前导段预注册.md` §1 写「非放量上影（vr<1.3）标记不剔、放量长上影才剔」——代码比文档严，待你拍板是否对齐。
+**门禁实测**：test_h1h2_scan 28 / test_auction 63 / test_dashboard 610；`npm run check` EXIT=0。

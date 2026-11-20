@@ -73,6 +73,11 @@ section("H1 基础命中");
   if (result) {
     chk("H1 model=H1", result.model === "H1");
     chk("H1 code=600000", result.code === "600000");
+    chk("H1 dev60=null（ma60 未给）", result.dev60 === null);
+    chk("H1 shadowNote=空（vr≥1.3 非试盘）", result.shadowNote === "");
+    const r2 = h1Check(makePoolRow({ volRatio: 1.2 }), makeMarket({ prevClose: last - 0.02, high: last + 0.06, open: last - 0.05, price: last }), bars, 11.0);
+    chk("H1 dev60 为负（price<ma60）", !!r2 && r2.dev60 < 0);
+    chk("H1 shadowNote=试盘（vr<1.3 且上影>0）", !!r2 && r2.shadowNote === "试盘");
   }
 }
 

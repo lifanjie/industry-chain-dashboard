@@ -566,9 +566,10 @@ function renderH1H2(data) {
       h += '<dt>主力</dt><dd>' + r.flow + '亿</dd><dt>蓄势</dt><dd>' + r.accLowVr + '天</dd>';
       h += '<dt>振幅</dt><dd>' + r.accAmp + '%</dd><dt>评级</dt><dd>' + esc(r.grade) + '</dd>';
     } else {
-      h += '<dt>量比</dt><dd>' + r.vr + '</dd><dt>上影</dt><dd>' + r.sh + '%</dd>';
-      h += '<dt>主力</dt><dd>' + r.flow + '亿</dd><dt>获利盘</dt><dd>' + r.pos + '%</dd>';
-      h += '<dt>20日</dt><dd>' + r.r20 + '%</dd><dt>评级</dt><dd>' + esc(r.grade) + '</dd>';
+      h += '<dt>量比</dt><dd>' + r.vr + '</dd><dt>上影</dt><dd>' + r.sh + '%' + (r.shadowNote ? ' <span class="h1h2-tag">' + esc(r.shadowNote) + '</span>' : '') + '</dd>';
+      h += '<dt>主力</dt><dd>' + r.flow + '亿</dd><dt>区间位</dt><dd>' + r.pos + '%</dd>';
+      h += '<dt>距MA60</dt><dd>' + (r.dev60 == null ? '—' : r.dev60 + '%') + '</dd><dt>20日</dt><dd>' + r.r20 + '%</dd>';
+      h += '<dt>评级</dt><dd>' + esc(r.grade) + '</dd>';
     }
     h += '</dl>';
     /* v5: 补充 leftside pool 的预挂/止损 */

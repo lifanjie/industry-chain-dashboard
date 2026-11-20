@@ -37,18 +37,19 @@ const CF = require("../src/shared/cli_flags.js");
 const BO = require(path.join(DIR, "src", "shared", "upstream_backoff.js"));
 
 const args = process.argv.slice(2);
-const USAGE = "用法：node tools/pool_scan.js [--min-gain=35] [--min-mv=30] [--top=60] [--json] [--pool-check]\n" +
-  "  [--use-cache] [--save-cache]\n" +
+const USAGE = "用法：node tools/pool_scan.js [--min-gain=35] [--min-mv=30] [--max-mv=0] [--top=60] [--json] [--pool-check]\n" +
+  "  [--use-cache] [--save-cache] [--no-gain]\n" +
   "  --min-gain  20 日涨幅门槛（默认 35，%）；--min-mv 流通市值门槛（默认 30，亿）\n" +
+  "  --max-mv    流通市值上限（默认 0=不限，亿）；--no-gain 跳过 20 日涨幅逐只取数（只按市值过滤，用于补中小盘池）\n" +
   "  --top       只打印前 N 只（默认 60）；--pool-check 只对拍池内/池外，不全市场扫\n" +
   "  --use-cache/--save-cache  复用/写当日报价缓存（$TEMP/pool_scan_quotes.json，**不写仓库**）\n" +
   "  ⚠ 只读：不写文件、不改 presets.js、不跑生成器。";
-const g = CF.apply(args, ["--min-gain", "--min-mv", "--top", "--json", "--pool-check",
-  "--use-cache", "--save-cache"], USAGE);
+const g = CF.apply(args, ["--min-gain", "--min-mv", "--max-mv", "--top", "--json", "--pool-check",
+  "--use-cache", "--save-cache", "--no-gain"], USAGE);
 if (g.exit !== null) process.exit(g.exit);
 const num = (k, d) => { const a = args.find(x => x.indexOf("--" + k + "=") === 0); return a ? Number(a.slice(k.length + 3)) : d; };
-const MIN_GAIN = num("min-gain", 35), MIN_MV = num("min-mv", 30), TOP = num("top", 60);
-const AS_JSON = args.includes("--json"), POOL_CHECK = args.includes("--pool-check");
+const MIN_GAIN = num("min-gain", 35), MIN_MV = num("min-mv", 30), MAX_MV = num("max-mv", 0), TOP = num("top", 60);
+const AS_JSON = args.includes("--json"), POOL_CHECK = args.includes("--pool-check"), NO_GAIN = args.includes("--no-gain");
 /* 报价缓存（`$env:TEMP/pool_scan_quotes.json`）：报价是**当日快照**，同一交易日内可复用。
  * 默认仍每次真取；`--use-cache` 才读缓存、`--save-cache` 才写（**都不写仓库**）—— 目的是让"改进汇总口径"
  * 这种只想重算的迭代不必再花 5 分钟打 280 批请求。**过期判据**：缓存的 asOf 日期 ≠ 今天就不用。 */
@@ -315,37 +316,54 @@ if (require.main === module) {
   log("实得上市股票：" + listed.length + " 只" + (unanswered.length ? "（未答 " + unanswered.length + " 个代码位，空号属正常）" : ""));
   if (listed.length < 3000) { console.log("✗ 只拿到 " + listed.length + " 只（< 3000）⇒ 宇宙不完整，不发言"); process.exit(1); }
 
-  /* 收窄：流通 ≥ 门槛、剔 ST/退、**剔已经不在用的代码**、剔池内（判据见模块层 `isAlive` / `isStaleName`） */
+  /* 收窄：流通在 [MIN_MV, MAX_MV] 区间、剔 ST/退、**剔已经不在用的代码**、剔池内（判据见模块层 `isAlive` / `isStaleName`） */
+  const mvOk = v => isFinite(v) && v >= MIN_MV && (!MAX_MV || v <= MAX_MV);
   const narrowed = listed.map(c => {
     const f = quotes[c];
     const nm = String(f[1] || "");
     return { code: c, name: nm, floatMv: Number(f[44]), totalMv: Number(f[45]), pct: Number(f[32]),
       _alive: isAlive(f), _stale: isStaleName(nm) };
-  }).filter(x => isFinite(x.floatMv) && x.floatMv >= MIN_MV && !x._stale && x._alive && !poolCodes.has(x.code));
+  }).filter(x => mvOk(x.floatMv) && !x._stale && x._alive && !poolCodes.has(x.code));
   const stale = listed.filter(c => {
     const f = quotes[c]; const nm = String(f[1] || "");
-    return isFinite(Number(f[44])) && Number(f[44]) >= MIN_MV && !poolCodes.has(c) &&
+    return mvOk(Number(f[44])) && !poolCodes.has(c) &&
       (isStaleName(nm) || !isAlive(f));
   });
-  log("池外 · 非ST · 流通≥" + MIN_MV + "亿：" + narrowed.length + " 只 ⇒ 逐只取日线算 20 日涨幅" +
+  const mvLabel = "流通 " + MIN_MV + (MAX_MV ? "–" + MAX_MV : "+") + " 亿";
+  log("池外 · 非ST · " + mvLabel + "：" + narrowed.length + " 只" +
+    (NO_GAIN ? "" : " ⇒ 逐只取日线算 20 日涨幅") +
     "（另剔除 ST/退/S/残留代码 " + stale.length + " 只）");
 
   const out = [], noData = [], failed = [];
-  for (let i = 0; i < narrowed.length; i++) {
-    const x = narrowed[i];
-    const r = await txReturns(x.code, log);
-    if (!r.ok) { (r.why === "fail" ? failed : noData).push(x.code); }
-    else if (r.ret20 >= MIN_GAIN) out.push(Object.assign({}, x, r));
-    if ((i + 1) % 200 === 0) log("  …" + (i + 1) + "/" + narrowed.length + "（命中 " + out.length +
-      " · 未答失败 " + failed.length + " · 日线不足 " + noData.length + "）");
-    await new Promise(r2 => setTimeout(r2, 30));
+  if (NO_GAIN) {
+    /* --no-gain：不做 20 日涨幅逐只取数，直接按市值过滤输出（补中小盘池用） */
+    narrowed.forEach(x => out.push(Object.assign({}, x, { ret20: null, ret60: null })));
+    out.sort((a, b) => a.floatMv - b.floatMv);   /* 先小后大，贴合「小盘」 */
+  } else {
+    for (let i = 0; i < narrowed.length; i++) {
+      const x = narrowed[i];
+      const r = await txReturns(x.code, log);
+      if (!r.ok) { (r.why === "fail" ? failed : noData).push(x.code); }
+      else if (r.ret20 >= MIN_GAIN) out.push(Object.assign({}, x, r));
+      if ((i + 1) % 200 === 0) log("  …" + (i + 1) + "/" + narrowed.length + "（命中 " + out.length +
+        " · 未答失败 " + failed.length + " · 日线不足 " + noData.length + "）");
+      await new Promise(r2 => setTimeout(r2, 30));
+    }
+    out.sort((a, b) => b.ret20 - a.ret20);
   }
-  out.sort((a, b) => b.ret20 - a.ret20);
   const failRate = narrowed.length ? failed.length / narrowed.length : 0;
   const res = { asOf: new Date().toISOString().slice(0, 19), universe: listed.length, narrowed: narrowed.length,
-    minGain: MIN_GAIN, minMv: MIN_MV, hits: out.length, noData: noData.length, failed: failed.length,
+    minGain: MIN_GAIN, minMv: MIN_MV, maxMv: MAX_MV || null, noGain: NO_GAIN, hits: out.length, noData: noData.length, failed: failed.length,
     failRate: Math.round(failRate * 1000) / 10, candidates: out };
   if (AS_JSON) { console.log(JSON.stringify(res, null, 1)); }
+  else if (NO_GAIN) {
+    console.log("\n=== 候选（池外 · 非ST · 流通 " + MIN_MV + (MAX_MV ? "–" + MAX_MV : "+") + " 亿 · 只看市值）：" + out.length + " 只 ===");
+    console.log("代码     简称        流通(亿)  总市值(亿)");
+    out.slice(0, TOP).forEach(x => console.log(x.code + "  " + x.name.padEnd(9) + " " +
+      x.floatMv.toFixed(1).padStart(8) + " " + x.totalMv.toFixed(1).padStart(9)));
+    if (out.length > TOP) console.log("  …另有 " + (out.length - TOP) + " 只（--top 调大）");
+    console.log("⚠ 本工具**只给市值/非ST/池外判定**；「挂哪条链/哪个环节」必须人裁 —— 不许编环节。");
+  }
   else {
     console.log("\n=== 候选（池外 · 非ST · 流通≥" + MIN_MV + "亿 · 20日涨幅≥" + MIN_GAIN + "%）：" + out.length + " 只 ===");
     console.log("代码     简称        20日%    60日%    流通(亿)  总市值(亿)");

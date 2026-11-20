@@ -45,7 +45,9 @@ function h1Check(r, m, bars, ma60) {
   if (!H1.gradeOk.includes(r.grade)) return null;
   if (r.amountYi < H1.amtMin) return null;
   if (m.mcap / 1e8 >= BLUE_CAP_YI) return null;
-  return { model: "H1", code: r.code, name: m.name, chg: m.chg, vr: +r.volRatio.toFixed(2), sh: +sh.toFixed(2), flow: +(m.mainFlow / 1e8).toFixed(2), grade: r.grade, amt: r.amountYi, pos: +pos.toFixed(1), r20: +r20.toFixed(1), limit: r.limitHint, stop: r.stopPrice };
+  const dev60 = ma60 > 0 ? ((m.price / ma60) - 1) * 100 : null;
+  const shadowNote = (sh > 0 && r.volRatio < H1.shadowVrThreshold) ? "试盘" : "";
+  return { model: "H1", code: r.code, name: m.name, chg: m.chg, vr: +r.volRatio.toFixed(2), sh: +sh.toFixed(2), flow: +(m.mainFlow / 1e8).toFixed(2), grade: r.grade, amt: r.amountYi, pos: +pos.toFixed(1), r20: +r20.toFixed(1), dev60: dev60 == null ? null : +dev60.toFixed(1), shadowNote: shadowNote, limit: r.limitHint, stop: r.stopPrice };
 }
 
 /** H2 单只判定（需要多日K线，由调用方传入） */
@@ -166,8 +168,8 @@ function scan(opts) {
         code: r.code, name: r.name,
         label: r.model + " " + (r.model === "H1" ? "启动前导段" : "蓄势突破"),
         msg: r.model === "H1"
-          ? "涨" + r.chg + "% vr" + r.vr + " 影" + r.sh + "% 单" + r.flow + "亿 pos" + r.pos + "% r20" + r.r20 + "% " + r.grade + " " + r.amt + "亿"
-          : "涨" + r.chg + "% vr" + r.vr + " 影" + r.sh + "% 单" + r.flow + "亿 蓄势" + r.accLowVr + "天缩量 振幅" + r.accAmp + "% " + r.grade + " " + r.amt + "亿",
+          ? "涨" + r.chg + "% · 区间位" + r.pos + "% · 距MA60" + (r.dev60 == null ? "—" : r.dev60 + "%") + " · 量比" + r.vr + " · 主力+" + r.flow + "亿 · 上影" + r.sh + "%" + (r.shadowNote ? "(" + r.shadowNote + ")" : "") + " · " + r.grade + " " + r.amt + "亿"
+          : "涨" + r.chg + "% · 量比" + r.vr + " · 主力+" + r.flow + "亿 · 蓄势" + r.accLowVr + "天缩量 · 振幅" + r.accAmp + "% · " + r.grade + " " + r.amt + "亿",
       }));
       delivery.postWebhook(items, DATA).then(res => {
         log("[h1h2] webhook " + (res.ok ? "✓" : "✗ " + (res.error || res.skipped || JSON.stringify(res))));

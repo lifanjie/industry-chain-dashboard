@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-11-19T08:08:40",
-  "reason": "竞价页 H1/H2 盘后扫描 22:00→16:00：auction.html/auction_app.js SHELL 内容变更 + CACHE v247→v248 壳指纹同步",
+  "updatedAt": "2026-11-19T15:34:06",
+  "reason": "H1/H2 信息优化：auction_app.js/auction.css/sw.js 升 v249",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v248",
-    "digest": "3861ae632537",
+    "cache": "dsh-shell-v249",
+    "digest": "5787b8315f18",
     "count": 91,
     "unresolved": [
       "m"
@@ -40,11 +40,11 @@
       "picks.html": "0deeed0b066d",
       "auction.html": "9f19f261c2cf",
       "workbench.css": "464086a424c8",
-      "auction.css": "395c09645ed8",
+      "auction.css": "902d324010b7",
       "news_view.js": "9a17087db13e",
       "news_app.js": "f71d9599bf1d",
       "picks_app.js": "752c0c1dce56",
-      "auction_app.js": "9363f569ac5d",
+      "auction_app.js": "117b482ac061",
       "auction_watch_api.js": "b76e30d37989",
       "lhb.html": "47669c234807",
       "limitup.html": "810139bd6d4d",
@@ -356,7 +356,7 @@
       "test_freshness_guard.js": 7,
       "test_ftshare_flow.js": 23,
       "test_futures.js": 156,
-      "test_h1h2_scan.js": 24,
+      "test_h1h2_scan.js": 28,
       "test_lhb.js": 173,
       "test_lhb_cols.js": 19,
       "test_lhb_ops.js": 52,
