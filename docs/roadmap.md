@@ -22,7 +22,7 @@
 > · [docs/roadmap/2026-Q4-3.md](2026-Q4-3.md) —— 51 节（§§六百二十七 那条浏览器失败的定性：**判据的假设太窄**，修正后 41/41 全过（2026-10-04） → §§六百五十三 发布：两处显示缺陷修复上线生产（壳 v108 → v114）（2026-10-06）），2497 行
 > · [docs/roadmap/2026-Q4-4.md](2026-Q4-4.md) —— 47 节（§§六百五十四 可行性核查：用 `ashare_kline_full` 扩长历史面板（只读，未改任何数据）（2026-10-08） → §§六百五十七 给「第 5 项」补上**接线守卫**：删掉那句接线之前，全仓**没有任何断言会红**（2026-10-08）），2471 行
 > · [docs/roadmap/2026-Q4-5.md](2026-Q4-5.md) —— 74 节（§§六百五十六 收尾全套抓到 9 项失败 ⇒ 5 项是我上轮的流程漏检 → §§七百一十 隔夜美股名称/分类 v3（2026-11-09）），2465 行
-> · [docs/roadmap/2026-Q4-6.md](2026-Q4-6.md) —— 16 节（§§七百一十一 看板设计优化 + 消息面 / 选股连榜拆成独立页（2026-11-09） → §§七百二十六 多日对比收尾：`isFreshToday` 源存档签名 + 五个浏览器包 `var`（2026-11-12 第二轮）），666 行
+> · [docs/roadmap/2026-Q4-6.md](2026-Q4-6.md) —— 17 节（§§七百一十一 看板设计优化 + 消息面 / 选股连榜拆成独立页（2026-11-09） → §§七百二十五 多日对比：20 日全可选 / 区间累计 / 个股轨迹 + 重载真生效（2026-11-12）），704 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -35,45 +35,6 @@
 本轮目标：把看板从"信息齐全的盘面"推进到**"可回溯、可验证、会主动提醒"的决策台"**。
 
 ---
-
-## §七百二十五 多日对比：20 日全可选 / 区间累计 / 个股轨迹 + 重载真生效（2026-11-12）
-
-**用户点名**：「对多日对比的功能进行优化和完善。1. 从信息架构、UI 设计、功能实用性角度出发，帮我设计方案并执行」。
-方案与改前/改后对照见 `docs/多日对比优化方案.md`。**未改任何选股/信号/告警规则、未手改 `data/`、未新增服务端接口**。
-
-**改前实测（判据）**：
-- 20 天包里浏览器侧**只有 3 天可选** —— `cmpNormalize`/`sigHistIndex` 都把「窗口最大 count」当每天 pool，池 1544→2203 后 17 天被判 partial；判据：复刻 normalize + `HistCore.buildIndex` 打印 `partial`。
-- 三张榜标题都写「（20）」，真实条数 **81 / 234 / 1672**（`compare(...,{top:20})` 把计数一并截断）；判据：`compare(...,{top:1e9})`。
-- 包 11-11 = **1722** 行（12:55 盘中），存档 11-11 = **2203** 有效行；`data/chain_last_run.json` 的 history 步 `skipped / 当天文件已是最新`（14:20）⇒ **盘中包挡住收盘重生成**。
-- 「↻ 重载数据」**实际无效**：包是 `const HISTORY_RECENT`，再注入抛 `already been declared`、`onload` 仍触发（deploy.md L188 记过同族）。
-- `pickPair` 的 `degraded` 提示被丢掉；手动「今日」+ 自动「对比日」会覆盖用户手选的今日；`CMP_DAYS=20` 是死常量；手机端无入口。
-
-**改后实测（本机 8008，2026-11-12 01:4x）**：
-- 可选日期 **3/20 → 20/20**；默认对 11-10→11-11，可比 **1673**（末日 2203）。
-- 榜单真实条数 **131 / 208 / 1673**（阈值 0.2 亿；0.5 亿 75/112；1 亿 44/51）。
-- 进出榜：覆盖比 0.76 ⇒ 不出名字，改报「**530 只新进全部窗口内从未出现（池扩张）**」。
-- 两日 KPI：可比合计 **+174.44 亿 vs 昨 +124.83 亿**；涨跌 **1347/793/63**，中位 **+0.60%**。
-- 区间累计：5 日 eligible **1617**，Top **新易盛 300502 +32.38 亿**；20 日 eligible **1539**，Top **百亚股份 003006 +54.29 亿** / Bottom **宁德时代 300750 −41.23 亿**。
-- 个股轨迹：20 行 + SVG（浏览器实测 `svg=1`、`tbody tr=20`）；面板体量桌面 23/25/7KB、手机 21KB。
-- 「↻ 重载」真生效：重载后 `cmpLoadErr=""`、`HISTORY_RECENT` 20 天、面板仍渲染。
-- 手机：8 芯片 + 抽屉面板 **60 张卡片**，`scrollWidth=390`、溢出 0、console error 0。
-- 包重生成：`node src/server/history_export.js` ⇒ 20 天（20261013~20261111）、11-11 **2203** 行、约 **1.93MB**（`data/` 不入版本）。
-
-**改动**：
-- 新增 `public/js/compare_panel.js`（**796 行**：loader + normalize + 两日/区间/轨迹渲染 + 交互 + 手机入口；桌面与手机同一份）。
-- `public/js/dashboard_app.js` 删 460-667 整块（**1394 → 1191 行**），只留指针；`signals_view.js` 的 `coverage.pool` 同批修成该日自己的行数；`mobile_app.js` 信号条措辞。
-- 两页 script + 手机 chip；`dashboard.css`/`mobile.css` 各加样式；五处登记 + **`CACHE v214 → v215`**。
-- `src/server/history_export.js`：包首行 `const → var`（「重载」真生效；行数不变）；`test_dashboard_modules` 的包结构断言同批。
-- 新增 `test/test_compare_panel.js`（**61 项**）并入 `check`/`test:all`/`deploy/ci.sh`；`test_dashboard` 8f 改走模块（**3217 → 3215 行**，601 项不变）、`HistCore` 守卫改查新文件。
-- 文档：`docs/多日对比优化方案.md`；`docs/deploy.md` ⑥ 与「重载」注；`AGENTS.md` 工作树文件数同步到实测 16426。
-- 基线（只增）：`constraints:update` 登记新套件 + 断言站点；`assert-counts --update` 登记运行期 61 项；**未动** `lint:baseline`。
-
-**门禁**：`npm run check` exit **0**（86 套件；`test_dashboard` **601** · `test_compare_panel` **61** · `test_dashboard_modules` **75** · `test_flow_health` **14** · `test_delegation` **49** · `assert_counts` 86 套件未下降 · `acceptance` **16** · `check_requires` **514 文件 / 959 处** · `pack_deploy --check` ✓ · `lint` 6 条 · `constraints` 18 条）。
-服务重启：旧 pid **27372** → 新 **6420**（`node --expose-gc --max-old-space-size=4096 server.js 8008 --host=127.0.0.1`）；`/compare_panel.js` 会话加载 200（CDP 探针实测）。
-
-**已知限制（已在 §七百二十六 修）**：`history_export.isFreshToday` 原来只比包头日期 ⇒ 当天盘中生成过包时，收盘后的 `refresh()` 会判「当天文件已是最新」并 SKIP（本轮实例：包 12:55 / 存档 15:53）。**下一轮已改为再比源存档签名**。
-
-**剩余**：`loop:status` 点名的 3 项待人工与本轮无关；四个弹窗的「重载」生成器已在 §七百二十六 同批改成 `var`（cyq / 选股数据待下一次收盘链重生成）。
 
 ## §七百二十八 涨停板页 IA/UI 完善：表格去噪 + 研究结论折叠 + 列/下钻/导出（2026-11-13）
 
@@ -1511,3 +1472,15 @@ assert-counts 基线留 88（偏松提示如实披露，收紧另需批准）。
 **⚠ 盘中重跑收盘链产物的固有代价（如实记录）**：本次重跑发生在盘中（10:00 前），`bars`/`cyq` 末根取到**当天 11-20 的半根 K 线**（`d=2026-11-20`）而长历史日历曾停在 11-19 ⇒ 触发两处连环：① `test_cyq`「长历史末日 pk = 快照 pk」161 只不一致 → 已通过把 `daily_bars_long.js` 一并重生成到 11-20、再重跑 cyq 对齐归零；② `test_badge_clock` N312「三时钟同解」因 `sameDay=true`（快照日=日线末日=11-20）但 11-20 是半根 ⇒ 「次日」合成补一根必然分叉（lsPool 2146 vs 2163）——这条是**盘中固有**，收盘链 15:05 用完整 11-20 根重生成后自然转绿。
 
 **门禁实测**：`npm run check` EXIT=1（仅 test_badge_clock N312 三处，盘中半根 K 线所致；test_cyq 256 全过、test_presets_integrity 27 全过）。**剩余**：15:05 收盘链自动重生成后复跑 `npm run check`；cyq 因 `gen=11-20` 会被收盘链判「当天已最新」跳过 ⇒ 收盘后建议 `node --max-old-space-size=8192 src/server/close_chain.js --only=cyq --refetch` 强制重算一次。
+
+## §七百七十八 chainfill 补 14 只（11-20 涨停/龙虎榜）+ 门禁基线对齐（2026-11-22）
+
+**需求**：用户「把 14 只 chainfill 补票提交掉」。11-20 收盘链 chainfill 自动补进 14 只不在任何链的涨停/龙虎榜票（全 def:false），池 2512→2526 / 2594→2608（唯一 +14）。
+
+**14 只落点**（def:false）：software 4（300469 信息发展 / 301178 天亿马 / 688078 龙软科技 / 002642 荣联科技）· meddev 2（301096 百诚医药 / 301097 天益医疗）· household 2（603099 长白山 / 603818 曲美家居）· chem 2（603004 鼎龙科技 / 603948 建业股份）· auto 1（605018 长华集团）· consumer 1（300812 易天股份）· drug 1（920575 *ST康乐）· ai 1（002199 东晶电子）。
+
+**快照补覆盖**：`snapshot.js --keep` → pool/count 2526/2526（东财连续 6 批连接层失败止损 → 腾讯降级补回 276 只，18.5s）；「行情快照 覆盖」2526/2526 转绿。
+
+**门禁基线对齐**（两条累积漂移，先问人后动）：① roadmap 体量 1514→**1475** 行（§七百二十五 迁入 2026-Q4-6.md，`archive_roadmap.js --keep=51 --apply`）；② ws-size AGENTS.md 头条 16599/354/95 → **16620/357/96**（`constraints --update` + 改头条）。
+
+**门禁实测**：`npm run check` EXIT=1 —— 仅 `test_loop_report` N156 三处（**周末时间依赖**：`loop_chainfill_window.blocked()` 周末返回 true ⇒ 期望 `droppedBySkip=NCHAIN150−SUPP150=15`，而环路仍计划 chainfill ⇒ 实测 16；周五交易日 SUPP=0 时 16==16 绿）。与本次 chainfill 提交无关，交易日（周一）自愈；「环路周末不抑制 chainfill」是独立待修项。

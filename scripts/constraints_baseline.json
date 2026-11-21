@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-11-19T15:34:06",
-  "reason": "H1/H2 信息优化：auction_app.js/auction.css/sw.js 升 v249",
+  "updatedAt": "2026-11-21T17:35:55",
+  "reason": "补池210只+300893松原安全+chainfill14只后工作树自然增长：16599/354→16620/357（data/逐日追加+backups新增），npm run check 全绿",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
