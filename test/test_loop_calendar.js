@@ -130,7 +130,10 @@ chk("★ N12：判不了时**退回存档自标**，并如实写明来源（不�
   TD.nonTradeOf("20991231", {}).nonTrade === false) : true,
   CAL_OK ? JSON.stringify(TD.nonTradeOf("20991231", { nonTrade: true })) : NOCAL);
 /* 观测层真的接上了：每条存档日的 nonTrade 都带**来源** */
-const obsCal = OB.observe({ dir: DATA, days: 30, recentDays: 7, now: Date.now() }, {});
+/* ★ 2026-11-23：`days` 不能再写死 30 —— 0925 是第 17 个存档日，存档涨到 47 天后被 `slice(-30)` 挤出窗口
+ *   ⇒ 观测层这一格会因**数据增长**假红（实测 `0925 ⇒ {}`，与本轮改动无关）。扫全段存档：判据原样不变，
+ *   且「每条存档日都带 calSrc」从最近 30 天**加强到全部**。 */
+const obsCal = OB.observe({ dir: DATA, days: 100000, recentDays: 7, now: Date.now() }, {});
 chk("★ N12：观测层每条存档日都带 `calSrc`，且 0925 中秋被日历判为非交易日",
   CAL_OK ? (obsCal.flow.days.length > 0 && obsCal.flow.days.every(d => typeof d.calSrc === "string" && d.calSrc.length > 0) &&
   (obsCal.flow.days.filter(d => d.date === "20260925")[0] || {}).nonTrade === true) : true,

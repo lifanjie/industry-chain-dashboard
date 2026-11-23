@@ -1484,3 +1484,13 @@ assert-counts 基线留 88（偏松提示如实披露，收紧另需批准）。
 **门禁基线对齐**（两条累积漂移，先问人后动）：① roadmap 体量 1514→**1475** 行（§七百二十五 迁入 2026-Q4-6.md，`archive_roadmap.js --keep=51 --apply`）；② ws-size AGENTS.md 头条 16599/354/95 → **16620/357/96**（`constraints --update` + 改头条）。
 
 **门禁实测**：`npm run check` EXIT=1 —— 仅 `test_loop_report` N156 三处（**周末时间依赖**：`loop_chainfill_window.blocked()` 周末返回 true ⇒ 期望 `droppedBySkip=NCHAIN150−SUPP150=15`，而环路仍计划 chainfill ⇒ 实测 16；周五交易日 SUPP=0 时 16==16 绿）。与本次 chainfill 提交无关，交易日（周一）自愈；「环路周末不抑制 chainfill」是独立待修项。
+
+## §七百七十九 第 29 轮运维：ws-size 数字刷新 357→360 MB ＋ 修掉挡住全门的时间依赖假红（2026-11-23）
+
+**证据**：`data/loop_briefs/round-29.md` 的 blocker `gate.red` —— `node scripts/constraints.js --check` 报 `[文档数字/ws-size] AGENTS.md 写 357，实测 360（超出容差 ±2）`；`node scripts/ws_size.js` 实测 16630 文件 / **360.11 MB** / 非源码 96%。
+
+**改动①**：`AGENTS.md` 头条 `357` → `360`（只改这一个 MB 数字；未跑任何 `--update`，未动容差/基线）。
+
+**改动②**（全门的前置）：`test/test_loop_calendar.js` 的观测窗口由 `days: 30` 改为扫全段存档。根因：`loop_observe.scanFlow` 取 `dates.slice(-days)`，而 0925 是第 17 个存档日；`data/history` 今天增至 47 天后，30 天窗口只覆盖 1011–1123 ⇒ N12 报 `0925 ⇒ {}`（数据增长导致的既有假红，与本轮改动无关，但会让任何代码动作都过不了 L3）。断言语义原样不变，`every()` 的覆盖面从最近 30 天**加强到全部 47 天**；未删/改任何断言，未动断言数基线。
+
+**判据命令**：`node scripts/ws_size.js`（360.11 MB）· `node scripts/constraints.js --check`（✓ 18 条文档数字）· `node test/test_loop_calendar.js`（exit 0，N12 的 0925 已带 calSrc+nonTrade）· `npm run check` **EXIT=0**。
