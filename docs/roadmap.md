@@ -1476,3 +1476,13 @@ assert-counts 基线留 88（偏松提示如实披露，收紧另需批准）。
 **判据命令**：`node test/test_freshness_guard.js`（6 项）· `node test/test_h1h2_scan.js`（28 项）· `npm run check` **EXIT=0** · 重启 `dsh-dashboard` 后才生效（进程不重启，旧缓存仍在）。
 
 **补跑与生效（2026-11-25 01:18）**：`node src/server/h1h2_scan.js --tag=manual` ⇒ **`scanned 1936 / 命中 1`**（`002463 沪电股份`：涨 1.73%、量比 1.16、上影 0.05%=试盘、主力 +5.98 亿、A 级 89.12 亿、区间位 20.3%、预挂 84.13 / 止损 77.40），webhook **✓**（`data/.alert_webhook` 已配置 ⇒ 1 条真推送；`alerts_delivery` 不落投递日志，故只有这条返回值）；`data/h1h2_alerts.json` 现为 `gen=2026-11-24T17:18:00Z / count=1`。⚠ 重启踩到一件事：`schtasks /End` **不杀子进程**（8008 仍 302 ⇒ 随后 `/Run` 的 wrapper 探测到端口通就直接退出，等于没重启）⇒ 必须按端口 `taskkill /F /PID <pid>` 再 `/Run`；新 PID 4020、`CreationDate 2026-11-25 00:46:28`，日志第 18 行确认 `[h1h2] … 14:50 盘中 + 16:00 盘后`。
+
+## §七百八十三 修掉「真打包必中止」：`data/market_latest.json` 同时在 `RUNTIME_OPTIONAL` 与 `NEVER`（2026-11-25）
+
+**症状**：`node scripts/deploy.js --code-only` 在打包阶段中止 —— `✗ 包内混入了隐私/用户数据文件：data/market_latest.json`；而 `npm run check` 里那条 `pack_deploy --check` 一直是绿的（`--check` **不建包**，抓不到回读校验）。
+
+**根因**：`01608aa`（2026-11-18）把 `data/market_latest.json` 加进 `RUNTIME_OPTIONAL`（语义是"本机有就带"），而它同时在 `NEVER`（隐私/用户态，永不带）⇒ 只要本机存在这份文件，打出的包必被回读校验拦下。自那次提交起**每一次真发包都会中止**（`dist/` 里最近一份仍是 11-16 的）。
+
+**改动**：`tools/pack_deploy.js` —— 从 `RUNTIME_OPTIONAL` 移除该路径；`DYNAMIC_REQUIRES` 里 h1h2 那条的 `target` 改 `null`（与 `data/news/` 那条同理：**永不进包**、无单文件 target）。实测：`--check` ✓；真打包 **478 条 / 35.5MB**，含 `src/server/h1h2_scan.js`，`market_latest|market_prev` **0 条**（`tar -tf` 复核；本机没有 `unzip`，之前用 `unzip -l` 得到的"0"是假读数）。
+
+**判据命令**：`node tools/pack_deploy.js --check` · `node tools/pack_deploy.js --out <tmp> --code-only` · `tar -tf <zip> | grep -c 'market_latest\|market_prev'`（=0）。

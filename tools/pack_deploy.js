@@ -500,8 +500,10 @@ const RUNTIME_OPTIONAL = ["data/history_recent.js", "data/backtest_data.js", "da
    *   （`alerts_side.collect` 读它的最新一行）与 `/api/side-history`（界面「🕒 近 10 日留痕」）的数据源。
    *   缺了不影响其它链路：服务端首次收盘会重生成。 */
   "data/side_recent.json",
-  /* ★ h1h2_scan.js 的运行期数据依赖（服务器启动后自动生成，不需进部署包） */
-  "data/market_latest.json"];
+  /* ⚠ `data/market_latest.json` **故意不在这里**（它是 h1h2_scan.js 的运行期依赖，服务端自己生成）：
+   *   它在 NEVER 里 = 永不带。★ 2026-11-25 修正 01608aa 的误加 —— 那条注释写着"不需进部署包"，
+   *   却真把路径加进了 DATA ⇒ 每次真打包都被「包内混入隐私文件」拦下（`--check` 不建包，故一直没暴露）。 */
+];
 /* ④·B 服务端专用日线长历史（picks/backtest 的回放基础，长度见 bars_fetch.js 的 LONG_C/LONG_V，当前 600+600）。
  * **故意不进 STATIC_ALLOW**：它不该被浏览器拉到 —— 浏览器只用 61/21 的 daily_bars.js。
  * cyq_bars_long.js 同理：筹码逐日长历史（600 天、与 DATES_LONG 按位对齐），只给 picks/backtest 回放用；
@@ -589,7 +591,7 @@ const DYNAMIC_REQUIRES = [
   /* ★ h1h2_scan.js 内部的 5 处数据装载（2026-11-25 起**全部**走 FR.freshRequire）：打包器正则 /require\(/
    *   不匹配 freshRequire（大小写不同），下面两条只为**留痕**（target 必须仍进包：见 DATA / RUNTIME_OPTIONAL）。 */
   { file: "src/server/h1h2_scan.js", expr: 'FR.freshRequire(path.join(DATA, "leftside_watch.json"))', target: "data/leftside_watch.json", why: "左侧观察池（候选集来源）" },
-  { file: "src/server/h1h2_scan.js", expr: 'FR.freshRequire(path.join(DATA, "market_latest.json"))', target: "data/market_latest.json", why: "实时行情快照" },
+  { file: "src/server/h1h2_scan.js", expr: 'FR.freshRequire(path.join(DATA, "market_latest.json"))', target: null, why: "实时行情快照 —— ⚠ **永不进包**（它在 NEVER/隐私名单里，服务端每次快照自己生成）⇒ target 故意为 null，与 data/news/ 那条同理" },
   /* ★ h1h2_scan.js 的 daily_bars / daily_bars_long 已改走 FR.freshRequire（防长驻服务缓存旧数据），
    *   打包器正则 /require\(/ 不匹配 freshRequire（大小写不同），不需在 DYNAMIC_REQUIRES 登记。
    *   fresh_require.js 本体已在 BACKEND（第310行）；目标数据文件在 DATA/BACKEND_DATA/RUNTIME_OPTIONAL。 */
