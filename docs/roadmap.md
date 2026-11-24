@@ -22,7 +22,7 @@
 > · [docs/roadmap/2026-Q4-3.md](2026-Q4-3.md) —— 51 节（§§六百二十七 那条浏览器失败的定性：**判据的假设太窄**，修正后 41/41 全过（2026-10-04） → §§六百五十三 发布：两处显示缺陷修复上线生产（壳 v108 → v114）（2026-10-06）），2497 行
 > · [docs/roadmap/2026-Q4-4.md](2026-Q4-4.md) —— 47 节（§§六百五十四 可行性核查：用 `ashare_kline_full` 扩长历史面板（只读，未改任何数据）（2026-10-08） → §§六百五十七 给「第 5 项」补上**接线守卫**：删掉那句接线之前，全仓**没有任何断言会红**（2026-10-08）），2471 行
 > · [docs/roadmap/2026-Q4-5.md](2026-Q4-5.md) —— 74 节（§§六百五十六 收尾全套抓到 9 项失败 ⇒ 5 项是我上轮的流程漏检 → §§七百一十 隔夜美股名称/分类 v3（2026-11-09）），2465 行
-> · [docs/roadmap/2026-Q4-6.md](2026-Q4-6.md) —— 17 节（§§七百一十一 看板设计优化 + 消息面 / 选股连榜拆成独立页（2026-11-09） → §§七百二十五 多日对比：20 日全可选 / 区间累计 / 个股轨迹 + 重载真生效（2026-11-12）），704 行
+> · [docs/roadmap/2026-Q4-6.md](2026-Q4-6.md) —— 18 节（§§七百一十一 看板设计优化 + 消息面 / 选股连榜拆成独立页（2026-11-09） → §§七百三十 持仓管理与止损监控：IA/UI 重构（风险优先 / 只读-编辑分离 / 止损监控 tab / 手机只读）（2026-11-13）），753 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -81,56 +81,6 @@
   手机工具栏 145 → **158px**（只在本页放开组内联换行）、`docW 390 = scrollW`；控制台 error 0。
 - **判据**：`test_lhb_ops`（新增 **51 项**，含假 DOM 的 KPI/清空/抽屉接线）/ `test_lhb` 170 / `test_limitup_ui` 44 /
   `test_dashboard` 601 / `page_probe --page=lhb`（1920 与 390 全 ✓）/ `npm run check`。登记：sw/server/pack + CACHE v220。
-
-## §七百三十 持仓管理与止损监控：IA/UI 重构（风险优先 / 只读-编辑分离 / 止损监控 tab / 手机只读）（2026-11-13）
-
-**用户点名**：「对持仓管理与止损监控的信息架构和 UI 设计做优化」。方案与改前/改后对照见
-`docs/持仓与止损优化方案.md`。**未改**选股/信号/预警的规则与阈值，**未改** `data/`，**未改**
-`positions.json` 结构与 `/api/positions`，**未改**服务端。
-
-**起点观测**：`git status` clean（HEAD 13981d0）；`loop --once --dry` 6 条诊断 / 0 blocker / 0 动作（exit 0）；
-`loop:status` 22 轮（最近 10 轮 2 failed / 4 blocked / 2 deferred / 1 noop）。
-本机数据根 **admin 持仓 0 条**（`data/positions.json` 不存在）⇒ UI 实测用浏览器内存夹具（**不落盘**）。
-
-**改前实测**（`page_probe` + 夹具）：
-- 8 只：`#posBody` 可视 931px / 内容 **5,124px**、**9** 张表、**49** 个 input、6,950 字符；主表 1,420px vs 正文 1,314px ⇒ 横溢 **135px**（@1280 为 **263px**）。
-- 20 只：内容 **12,084px**，决策视图 **10,517px（87%）**、21 张表、121 个 input。
-- `state.map` 只有 **21** 只（visibleStocks 32 只仍有 11 只无报价）⇒ 持仓不在当前链时浮盈亏/距止损算不出，而 `posSummary().miss` **从不显示**。
-- 页面预警条默认 `scope=watch` ⇒ 预警条只扫当前链，别的链的持仓跌破止损**页面上看不到**。
-- 「已跌破」与「距止损<3%」都用 `.down`（绿），没有等级差。
-
-**落地（一个提交，可 `git revert`）**
-- 新增 `public/js/positions_panel.js`（689 行）：模型（报价/汇总/风险分桶/风险优先排序/KPI/筛选）+ 桌面渲染
-  + 止损监控 tab + 手机只读 + 交互；`window.PosPanel` + `module.exports`（可离线单测）。`POS_NEAR_PCT=3`
-  只此一处定义（沿用既有阈值，不是新数字）。
-- `positions.js`：汇总/明细搬到面板（单一实现）；`posAnalyze(pos,sum,qmap)` 透传报价；新增
-  `posQuotes/posCoverage/posEnsureFull`（接 `/api/snapshot` 全库报价，72KB/2220 只）、`posSaveState/posRetrySave`、
-  `posStopTriggers`；`renderPosChip` 加风险角标。
-- IA：风险卡（跌破/接近/未设，可点击筛选）→ 只读 11 列台账（默认 **0 个行内输入**）→「✎ 编辑」才出现 6 个输入
-  → 单只决策视图按需展开（原内容一字不减）；止损监控 tab（规则现状只读 + 今日触发 + 与预警条/推送的关系 + 去设置）。
-- 手机：A股 chips 新增「💼 持仓风险」（有持仓才显示）→ 既有 `openToolM` 抽屉，与桌面**同一份模型**，只读。
-- 登记：两页 `<script>` + 五处登记 + `CACHE v220 → v221`；`docs/deploy.md` 清单/功能行同步。
-
-**改后实测**（服务重启：旧 pid 16836 → 新 **27960**；`/positions_panel.js` 会话 200 / 匿名 401）
-- 8 只默认视图：**734px**（−85.7%）· 表 **1** · 行内 input **0** · 横溢 **0**（1,322/1,322）。
-- 20 只默认视图：**1,360px**（−88.7%）；展开一只详情 1,928px；编辑态 121 个 input；止损 tab 1,143px / 2 表。
-- @1280：正文 1,194 / 表 1,194 ⇒ 横溢 **0**（改前 263）。
-- 交互实测：止损 tab 3 只夹具（1 跌破 / 1 接近 / 1 未设）→ 规则现状 6 行 + 1 条触发 + 两个跳转；
-  `posDirty` 时元信息条显示「仅存本地（服务器未确认）· 重试」；预警设置里出现「打开持仓止损监控」入口。
-- 手机（390×844）：芯片可见、抽屉 709px、横溢 0、行内 input 0、表 0、console error 0。
-- 桌面/手机 console error 0。
-
-**测试**：新增 `test_positions_panel.js` **86** 项；`test_dashboard` **601**（`posSummary/posDetail` 搬家后
-把依赖名补进 `grab` 列表，断言一条未改）；`test_delegation` **49**（行内输入改用模板字面量，避开 `['` 字面量）；
-`test_positions_store` **83**（N299 的三连同句守卫要求 `posDirty = true; return;` 紧邻 —— 已按其判据保留）。
-登记：`package.json` 的 `check`/`test:all`/`test:positions` + `deploy/ci.sh`；`constraints --update`（只增）、
-`assert-counts --update`（新套件）。**未动 `lint:baseline`**、未 push。
-
-**判据命令**：`node test/test_positions_panel.js` · `node test/test_dashboard.js` · `node test/test_delegation.js` ·
-`node test/test_positions_store.js` · `node test/page_probe.js --page=desk --eval=…`（方案 §7）· `npm run check`。
-
-**剩余**：决策视图里的「链强弱」仍读 `state.map`（当前链），持仓在别的链时链统计可能稀疏（既有口径，未改链聚合）；
-持仓历史/成交流水/分批建仓需要新数据模型，未做；手机仍不提供编辑（有意）。
 
 ## §七百三十一 持仓决策数据接入合并报价：外部链持仓的「主力/候选」不再全是 —（2026-11-14）
 
@@ -1494,3 +1444,11 @@ assert-counts 基线留 88（偏松提示如实披露，收紧另需批准）。
 **改动②**（全门的前置）：`test/test_loop_calendar.js` 的观测窗口由 `days: 30` 改为扫全段存档。根因：`loop_observe.scanFlow` 取 `dates.slice(-days)`，而 0925 是第 17 个存档日；`data/history` 今天增至 47 天后，30 天窗口只覆盖 1011–1123 ⇒ N12 报 `0925 ⇒ {}`（数据增长导致的既有假红，与本轮改动无关，但会让任何代码动作都过不了 L3）。断言语义原样不变，`every()` 的覆盖面从最近 30 天**加强到全部 47 天**；未删/改任何断言，未动断言数基线。
 
 **判据命令**：`node scripts/ws_size.js`（360.11 MB）· `node scripts/constraints.js --check`（✓ 18 条文档数字）· `node test/test_loop_calendar.js`（exit 0，N12 的 0925 已带 calSrc+nonTrade）· `npm run check` **EXIT=0**。
+
+## §七百八十 收盘后补跑 cyq ＋ ws-size 文件数刷新 ＋ N171 真台账断言改为数据无关（2026-11-24）
+
+**观测**：`node scripts/ws_size.js` = **16635 文件 / 360.11 MB / 非源码 96%**；`BARS_META.last` = `snap.date` = 2026-11-23（⇒ 徽章守卫走「日线已含当日」同日分支，N312 不再盘中假红）；`data/loop_log.json` 29 轮、末轮 `committed`（其验证未过：`data/loop_botched/round-23.patch` 仍在）。
+**数据自愈**：`node --max-old-space-size=8192 src/server/close_chain.js --only=cyq --refetch` ⇒ 成功 **2498/2526**、失败 **28**、**181s**（长历史 640 天到 2026-11-23；`cyq_data.js` 651KB / `cyq_trend.js` 480KB / `cyq_hist.js` 793KB / `cyq_bars_long.js` 19202KB）。数据产物不入版本（`git ls-files data/` 只有 3 个）。
+**改动①**：`AGENTS.md` 头条文件数 `16620` → `16635`（只改实测值；**未**跑 `constraints --update`，未动容差/基线/断言）。
+**改动②**：`test/test_loop_regressions.js` 的「N171 真台账」断言由「生产台账**此刻**不含 `flow.missing-*`」改为**数据无关**的反向构造：窗口内 `issueDetail.actions` 全清零 ⇒ 凡**有记录**的 id 都不得再进 `repeats`（窗口取 `loop_observe.DEFAULT_RECENT`，不抄数字）。根因：台账第 27/28/29 轮把 `flow.missing-recent` 记成 blocker 且 `actions:1`（第 28 轮 255/2511 行、第 29 轮 2526/2526 行**当时是真缺口**）⇒ 旧断言必红，且它违反同文件第 646 行自己写的 N174 纪律（真台账不要求生产数据处于特定状态）。行数 798 → **800**（基线 799 + 容差 5），断言站点数不变。
+**判据命令**：`node test/test_loop_regressions.js`（97 项，N171 详情「真台账 repeats=[flow.missing-recent:3] · 清零后=[]」）· `node scripts/assert_counts.js`（95 套件、94 个未入基线套件项数全部未下降）· `npm run check` **EXIT=0**。
