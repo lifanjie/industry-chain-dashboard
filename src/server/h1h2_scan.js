@@ -105,8 +105,11 @@ function scan(opts) {
   log("[h1h2] 开始扫描 tag=" + tag);
 
   let pool, market, charData, dailyBars;
-  try { pool = require(path.join(DATA, "leftside_watch.json")).pool; } catch (e) { log("[h1h2] leftside_watch.json 不可读：" + e.message); return { ok: false, error: e.message }; }
-  try { market = require(path.join(DATA, "market_latest.json")).stocks; } catch (e) { log("[h1h2] market_latest.json 不可读：" + e.message); return { ok: false, error: e.message }; }
+  /* ★ 2026-11-25：这两件都是**会被重写的产物**（leftside_watch 每次收盘链重算、market_latest 每次快照刷新），
+   *   必须走 `FR.freshRequire` —— 裸 require 会被进程缓存住（实测：16:00 那次扫描读的是 11-23 的缓存池子，
+   *   恒「扫描 2082 只 / 命中 0」，而按当日数据复算有 1 只 H1）。 */
+  try { pool = FR.freshRequire(path.join(DATA, "leftside_watch.json")).pool; } catch (e) { log("[h1h2] leftside_watch.json 不可读：" + e.message); return { ok: false, error: e.message }; }
+  try { market = FR.freshRequire(path.join(DATA, "market_latest.json")).stocks; } catch (e) { log("[h1h2] market_latest.json 不可读：" + e.message); return { ok: false, error: e.message }; }
   try { charData = FR.freshRequire(path.join(DATA, "character_data.js")); } catch (e) { /* 可选 */ }
   try { dailyBars = FR.freshRequire(path.join(DATA, "daily_bars.js")).DAILY_BARS; } catch (e) { log("[h1h2] daily_bars.js 不可读：" + e.message); return { ok: false, error: e.message }; }
   // ★ H2 需要 OHLC：从 daily_bars_long.js 读取（640根含 o/h/l）

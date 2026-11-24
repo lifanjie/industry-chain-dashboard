@@ -586,9 +586,10 @@ const DYNAMIC_REQUIRES = [
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/chain_late.js")', target: "src/server/chain_late.js", why: "交易日 21:00–21:40 的盘后晚窗补跑（events/sectors/sentiment）" },
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/news_push_day.js")', target: "src/server/news_push_day.js", why: "白天 11:35 / 15:10 把已分析的消息面推到生产" },
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/h1h2_scan.js")', target: "src/server/h1h2_scan.js", why: "H1/H2 购买提示定时扫描（14:50+16:00；★ aa7ff21 新增，漏登记）" },
-  /* ★ h1h2_scan.js 内部的 5 处动态 require（aa7ff21 新增文件，全部漏登记） */
-  { file: "src/server/h1h2_scan.js", expr: 'require(path.join(DATA, "leftside_watch.json"))', target: "data/leftside_watch.json", why: "左侧观察池（候选集来源）" },
-  { file: "src/server/h1h2_scan.js", expr: 'require(path.join(DATA, "market_latest.json"))', target: "data/market_latest.json", why: "实时行情快照" },
+  /* ★ h1h2_scan.js 内部的 5 处数据装载（2026-11-25 起**全部**走 FR.freshRequire）：打包器正则 /require\(/
+   *   不匹配 freshRequire（大小写不同），下面两条只为**留痕**（target 必须仍进包：见 DATA / RUNTIME_OPTIONAL）。 */
+  { file: "src/server/h1h2_scan.js", expr: 'FR.freshRequire(path.join(DATA, "leftside_watch.json"))', target: "data/leftside_watch.json", why: "左侧观察池（候选集来源）" },
+  { file: "src/server/h1h2_scan.js", expr: 'FR.freshRequire(path.join(DATA, "market_latest.json"))', target: "data/market_latest.json", why: "实时行情快照" },
   /* ★ h1h2_scan.js 的 daily_bars / daily_bars_long 已改走 FR.freshRequire（防长驻服务缓存旧数据），
    *   打包器正则 /require\(/ 不匹配 freshRequire（大小写不同），不需在 DYNAMIC_REQUIRES 登记。
    *   fresh_require.js 本体已在 BACKEND（第310行）；目标数据文件在 DATA/BACKEND_DATA/RUNTIME_OPTIONAL。 */

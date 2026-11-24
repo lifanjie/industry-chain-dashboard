@@ -36,7 +36,7 @@ section("F1. 数据新鲜度外审：不许裸 require 收盘链会重新生成�
   {
     const FR = require(path.join(DIR, "src", "shared", "fresh_require.js"));
     const OKSTATIC = new Set(FR.STATIC_OK);
-    const DATAISH = /(_data\.js|_bars\.js|_bars_long\.js|daily_bars_long\.js|index_bars\.js|picks_log\.json|history_recent\.js|backtest_data\.js|night_data\.js|sectors_data\.js|events_data\.js|snapshot_health\.js|alerts_core\.js|signals_core\.js|quality\.js|presets\.js|tz\.js|us_data\.js|cyq_data\.js|cyq_trend\.js|cyq_hist\.js|character_data\.js|fin_data\.js|h1_data\.js|futures_data\.js|futures_core\.js)$/;
+    const DATAISH = /(_data\.js|_bars\.js|_bars_long\.js|daily_bars_long\.js|index_bars\.js|picks_log\.json|leftside_watch\.json|market_latest\.json|history_recent\.js|backtest_data\.js|night_data\.js|sectors_data\.js|events_data\.js|snapshot_health\.js|alerts_core\.js|signals_core\.js|quality\.js|presets\.js|tz\.js|us_data\.js|cyq_data\.js|cyq_trend\.js|cyq_hist\.js|character_data\.js|fin_data\.js|h1_data\.js|futures_data\.js|futures_core\.js)$/;
     /* ★ 2026-10-02：补上第三种写法 `require(<fn>("x.js"))`（本地包装函数，如 `P = f => path.join(DIR, f)`）。
      *   实测（`archive/dev-scripts/_fresh_regex_probe.js`）：旧正则只认 `require("x")` / `require(path.join(…))`，
      *   于是 `alerts_server` 里那条 `require(P("daily_bars.js"))` **从来不在扫描面上** —— 而它是真漏审

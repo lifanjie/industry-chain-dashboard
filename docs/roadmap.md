@@ -1462,3 +1462,15 @@ assert-counts 基线留 88（偏松提示如实披露，收紧另需批准）。
 **本轮不改代码的其余问题（逐条理由）**：`chain.step-lag`（chainfill / poolguard 落后 2.7 天）—— 健康面是「东财限流，已降级腾讯」，链挂在快照成功后触发，上游恢复前不会自愈；且 chainfill 当日补抓窗口已关，单跑会重演第 23 轮「补池 → 覆盖判据红 → 整棵树回滚」；`flow.archive-missing` 7 个交易日是**不可追溯重建**的历史空缺（快照只能当天抓）；`health.warn` 为上游限流 + 侧别推送/ALERT_SIDE/webhook 环境问题；`ledger.stale-trading` 在本轮正常跑完即消除；`flow.carried` / `flow.missing-old` / `flow.missing-recent` / `picks.dossier` 均为 info（同日继承、停牌个别票缺列、外部 agent 面），按 R6 不打上游、只留证。
 
 **判据命令**：`node scripts/ws_size.js`（16642 / 362.89MB）· `node scripts/constraints.js --check`（✓ 18 条文档数字）· `npm run check` **EXIT=0**（95 套件）。
+
+## §七百八十二 H1/H2 购买提示恒为假 0：`h1h2_scan` 两处裸 require 改 `freshRequire` ＋ 守卫补两个 JSON（2026-11-25）
+
+**症状**：`data/h1h2_alerts.json` 每次都有写（11-24 16:00:19、`tag=16:00`），但内容恒 `count=0`；服务日志 11-23 与 11-24 的 14:50/16:00 四次全是「扫描 **2082** 只，命中 0 只」。
+
+**根因**：`src/server/h1h2_scan.js` 对 `leftside_watch.json` / `market_latest.json` 用**裸 require**（同文件的 `character_data` / `daily_bars` / `daily_bars_long` 都走 `FR.freshRequire`）⇒ 长驻进程把**首次扫描那一刻**的池子/快照缓存到进程结束。证据：四次日志 `scanned` 恒 2082，而当日池子只有 **2029** 条（非 stale **1936**）⇒ 读的不是当天的文件。
+
+**实测（按 11-24 收盘数据，用模块自己导出的 `h1Check`/`h2Check` 复算）**：`scanned=1936`、**H1=1**（`002463 沪电股份`：涨 1.73%、量比 1.16、上影 0.05%=试盘、主力 +5.98 亿、A 级 89.12 亿、区间位 20.3%、20 日 −15.2%、距 MA60 −21.1%、预挂 84.13 / 止损 77.40）、H2=0；缺字段统计 `posNull=0 vrNull=0 flowNull=0`（不是整批 null 造成的假 0）。
+
+**改动**：① 两处改 `FR.freshRequire(...)`；② `test/test_freshness_guard.js` 的 `DATAISH` 补 `leftside_watch\.json` / `market_latest\.json`（此前后缀正则只认 `_data.js` / `picks_log.json` 那类 ⇒ 这条漏审过不了门；补后全仓只命中这 1 个文件，不误伤）。验证：临时数据根跑 `DSH_DATA_DIR=<tmp> node src/server/h1h2_scan.js --tag=verify` ⇒ `scanned 1936 / 命中 1`（修前 2082/0），webhook 因临时根未配置而跳过（**未推送**）。
+
+**判据命令**：`node test/test_freshness_guard.js`（6 项）· `node test/test_h1h2_scan.js`（28 项）· `npm run check` **EXIT=0** · 重启 `dsh-dashboard` 后才生效（进程不重启，旧缓存仍在）。
