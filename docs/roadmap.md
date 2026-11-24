@@ -1474,3 +1474,5 @@ assert-counts 基线留 88（偏松提示如实披露，收紧另需批准）。
 **改动**：① 两处改 `FR.freshRequire(...)`；② `test/test_freshness_guard.js` 的 `DATAISH` 补 `leftside_watch\.json` / `market_latest\.json`（此前后缀正则只认 `_data.js` / `picks_log.json` 那类 ⇒ 这条漏审过不了门；补后全仓只命中这 1 个文件，不误伤）。验证：临时数据根跑 `DSH_DATA_DIR=<tmp> node src/server/h1h2_scan.js --tag=verify` ⇒ `scanned 1936 / 命中 1`（修前 2082/0），webhook 因临时根未配置而跳过（**未推送**）。
 
 **判据命令**：`node test/test_freshness_guard.js`（6 项）· `node test/test_h1h2_scan.js`（28 项）· `npm run check` **EXIT=0** · 重启 `dsh-dashboard` 后才生效（进程不重启，旧缓存仍在）。
+
+**补跑与生效（2026-11-25 01:18）**：`node src/server/h1h2_scan.js --tag=manual` ⇒ **`scanned 1936 / 命中 1`**（`002463 沪电股份`：涨 1.73%、量比 1.16、上影 0.05%=试盘、主力 +5.98 亿、A 级 89.12 亿、区间位 20.3%、预挂 84.13 / 止损 77.40），webhook **✓**（`data/.alert_webhook` 已配置 ⇒ 1 条真推送；`alerts_delivery` 不落投递日志，故只有这条返回值）；`data/h1h2_alerts.json` 现为 `gen=2026-11-24T17:18:00Z / count=1`。⚠ 重启踩到一件事：`schtasks /End` **不杀子进程**（8008 仍 302 ⇒ 随后 `/Run` 的 wrapper 探测到端口通就直接退出，等于没重启）⇒ 必须按端口 `taskkill /F /PID <pid>` 再 `/Run`；新 PID 4020、`CreationDate 2026-11-25 00:46:28`，日志第 18 行确认 `[h1h2] … 14:50 盘中 + 16:00 盘后`。
