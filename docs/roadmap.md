@@ -1452,3 +1452,13 @@ assert-counts 基线留 88（偏松提示如实披露，收紧另需批准）。
 **改动①**：`AGENTS.md` 头条文件数 `16620` → `16635`（只改实测值；**未**跑 `constraints --update`，未动容差/基线/断言）。
 **改动②**：`test/test_loop_regressions.js` 的「N171 真台账」断言由「生产台账**此刻**不含 `flow.missing-*`」改为**数据无关**的反向构造：窗口内 `issueDetail.actions` 全清零 ⇒ 凡**有记录**的 id 都不得再进 `repeats`（窗口取 `loop_observe.DEFAULT_RECENT`，不抄数字）。根因：台账第 27/28/29 轮把 `flow.missing-recent` 记成 blocker 且 `actions:1`（第 28 轮 255/2511 行、第 29 轮 2526/2526 行**当时是真缺口**）⇒ 旧断言必红，且它违反同文件第 646 行自己写的 N174 纪律（真台账不要求生产数据处于特定状态）。行数 798 → **800**（基线 799 + 容差 5），断言站点数不变。
 **判据命令**：`node test/test_loop_regressions.js`（97 项，N171 详情「真台账 repeats=[flow.missing-recent:3] · 清零后=[]」）· `node scripts/assert_counts.js`（95 套件、94 个未入基线套件项数全部未下降）· `npm run check` **EXIT=0**。
+
+## §七百八十一 第 30 轮运维：ws-size 数字刷新 360→363 MB ＋ 其余问题判为上游/数据侧不改码（2026-11-24）
+
+**证据**：`data/loop_briefs/round-30.md` 的唯一 blocker `gate.red` —— `node scripts/constraints.js --check` 报 `[文档数字/ws-size] AGENTS.md 写 360，实测 363（超出容差 ±2）`；`node scripts/ws_size.js` 实测 **16642 文件 / 362.89 MB** / 非源码 96%（data/ 15097 个 / 207.09MB、backups/ 202 个 / 108.44MB）。属手册 §5①「AGENTS.md 数字漂移」，修法是改文档数字而不是 `--update`。
+
+**改动**：`AGENTS.md` 头条 `16635 文件 / 360 MB` → `16642 文件 / 363 MB`（只写实测值；未跑任何 `--update`，未动容差/基线/断言；字节数仍 65185 ≤ 65200）。`npm run check` 里的 `acceptance` 顺带把生成物 `docs/结构体检报告.md` 的 `data/` 行刷新为 15097 / 212138（门禁自身写盘，非手改）。
+
+**本轮不改代码的其余问题（逐条理由）**：`chain.step-lag`（chainfill / poolguard 落后 2.7 天）—— 健康面是「东财限流，已降级腾讯」，链挂在快照成功后触发，上游恢复前不会自愈；且 chainfill 当日补抓窗口已关，单跑会重演第 23 轮「补池 → 覆盖判据红 → 整棵树回滚」；`flow.archive-missing` 7 个交易日是**不可追溯重建**的历史空缺（快照只能当天抓）；`health.warn` 为上游限流 + 侧别推送/ALERT_SIDE/webhook 环境问题；`ledger.stale-trading` 在本轮正常跑完即消除；`flow.carried` / `flow.missing-old` / `flow.missing-recent` / `picks.dossier` 均为 info（同日继承、停牌个别票缺列、外部 agent 面），按 R6 不打上游、只留证。
+
+**判据命令**：`node scripts/ws_size.js`（16642 / 362.89MB）· `node scripts/constraints.js --check`（✓ 18 条文档数字）· `npm run check` **EXIT=0**（95 套件）。
