@@ -16,9 +16,11 @@
 
 const FTFlow = require("../fetch/ftshare_flow.js");
 const FTS = require("../fetch/ftshare_source.js");
-
+const BO = require("../shared/upstream_backoff.js");   /* ★ 2026-11-27：上游止损的唯一实现 */
 /** 缺行门槛：低于它不拉整市场（默认 20）。 */
 const MIN_MISSING = 20;
+/* ★ 2026-11-27（实测 2026-11-25 一天 **104 次**「整市场资金流取数失败」）：同一天成功补过一次后 10 分钟内不再拉整市场（这期间 `saveResult` 的**同日继承**仍在维持这一列）；失败按 10→60 分钟指数冷却。否则每个快照 tick 都整市场 11 页。 */
+const st = { d8: null, at: 0, bo: BO.createBackoff({ baseMs: 10 * 60000, maxMs: 60 * 60000 }) };
 
 /** 开关：默认开；显式 `SNAPSHOT_FTSHARE_FLOW=0` 关（回滚用）。 */
 function enabled(env) {
@@ -72,19 +74,22 @@ async function fill(out, date, cfg) {
 
   const d8 = day8Of(date);
   if (!d8) { res.error = "日期判不了：" + String(date); return res; }
+  if (st.bo.cooling()) { res.skipped = "上游冷却中（剩 " + Math.ceil(st.bo.remainingMs() / 60000) + " 分钟）"; return res; }
+  if (st.d8 === d8 && Date.now() - st.at < 10 * 60000) { res.skipped = "同日已补过（" + Math.round((Date.now() - st.at) / 60000) + " 分钟前；本轮由同日继承覆盖）"; return res; }
 
   let map = null;
   if (typeof c.ftFlow === "function") {
     const r = await c.ftFlow(d8);                 /* 测试注入：零网络 */
-    if (!r || !r.ok) { res.error = (r && r.error) || "注入的 ftFlow 失败"; return res; }
+    if (!r || !r.ok) { st.bo.fail(); res.error = (r && r.error) || "注入的 ftFlow 失败"; return res; }
     map = r.map; res.rows = r.rows || Object.keys(r.map || {}).length;
     res.pages = r.pages == null ? null : r.pages; res.complete = !!r.complete;
   } else {
     const r = await FTFlow.flowMap(d8, { env: c.env });
-    if (!r.ok) { res.error = r.error; return res; }
+    if (!r.ok) { st.bo.fail(); res.error = r.error; return res; }
     map = r.map; res.rows = r.rows; res.pages = r.pages; res.complete = r.complete;
     log("[快照] FTShare 整市场资金流 " + r.rows + " 行 / " + (r.pages == null ? "?" : r.pages) + " 页" + (r.complete ? "" : "（未到齐）"));
   }
+  st.bo.ok(); st.d8 = d8; st.at = Date.now();   /* 成功一次即归零，并记住"今天已经补过" */
 
   const f = await FTFlow.fillStocks(stocks, d8, { map: map });
   res.filled = f.filled;
@@ -92,4 +97,4 @@ async function fill(out, date, cfg) {
   return res;
 }
 
-module.exports = { MIN_MISSING, enabled, day8Of, missingOf, fill };
+module.exports = { MIN_MISSING, enabled, day8Of, missingOf, fill, _reset: () => { st.d8 = null; st.at = 0; st.bo.reset(); } };

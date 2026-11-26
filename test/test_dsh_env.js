@@ -27,6 +27,11 @@ const NA = require(P("tools", "news_agent_run.js"));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dshenv-"));
 
 H.begin();
+const EF = require(P("src", "shared", "env_file.js"));
+const efDir = path.join(tmp, "ef"); fs.mkdirSync(efDir); fs.writeFileSync(path.join(efDir, ".env"), "# c\nFTSHARE_API_KEY=k1\nASHAREAPI_KEY = k2\n");
+const efEnv = { FTSHARE_API_KEY: "keep" }; const efR = EF.load(path.join(efDir, ".env"), efEnv);
+chk("★ 2026-11-27：`.env` 加载器（唯一实现）—— 注释/空格/裸值可解析、已有环境变量**不覆盖**、返回值不含任何值",
+  efR.loaded && efR.keys === 2 && efR.added === 1 && efEnv.FTSHARE_API_KEY === "keep" && efEnv.ASHAREAPI_KEY === "k2" && JSON.stringify(efR).indexOf("k1") < 0);
 
 /* ============================ 1. 三档来源 ============================ */
 sec("1. 三档来源：环境变量 > 凭据文件 > 都没有（不塞空值、不假装有）");

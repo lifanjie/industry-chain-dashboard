@@ -437,7 +437,9 @@ async function fetchAll(opts) {
   delete out._dateVotes;
   /* ★ FTShare：东财同口径的全市场资金流，只补 mainFlow 为空的行（见 snapshot_ftflow.js 抬头） */
   const _ft = await SFT.fill(out, out.date, cfg);
-  if (_ft.filled || _ft.error) { if (_ft.filled) out.ftFlow = { filled: _ft.filled, rows: _ft.rows, pages: _ft.pages, complete: _ft.complete }; console.log("[快照] FTShare 资金流补 " + _ft.filled + "/" + _ft.missing + " 只" + (_ft.error ? "（" + _ft.error + "）" : "")); }
+  /* ★ 2026-11-27：无论成功/失败/跳过都落盘原因 —— 旧实现只在 filled 时写，11-25 那 104 次失败连原因都没留下 */
+  out.ftFlow = { filled: _ft.filled, missing: _ft.missing, rows: _ft.rows, pages: _ft.pages, complete: _ft.complete, error: _ft.error || null, skipped: _ft.skipped || null };
+  if (_ft.filled || _ft.error) console.log("[快照] FTShare 资金流补 " + _ft.filled + "/" + _ft.missing + " 只" + (_ft.error ? "（" + _ft.error + "）" : ""));
   /* 资金流口径分布：让"这一列混了两种口径"变成可读的数，而不是靠人抽样发现。
    * 前端（/api/health → snapshot.flowSources）与 AI 层都据此加注。 */
   out.flowSources = flowSourceCounts(out.stocks);

@@ -25,12 +25,15 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
 "use strict";
 const fs = require("fs"); const https = require("https");
 const vm = require("vm"); const path = require("path");
+/* ★ 2026-11-27：作为主程序时加载仓库根 `.env`（环路把本文件当子进程拉起；测试 require 时不加载 ⇒ 不碰网络）。 */
+if (require.main === module) { try { require("../shared/env_file.js").load(path.join(__dirname, "../../.env")); } catch (e) {} }
 
 const DIR = DATA;   /* 工程化 P4：DIR 的语义是「数据/台账目录」；代码一律走 require 相对路径 */
 const sinaFlow = require("../shared/sina_flow.js");   /* 新浪资金流 URL 的唯一实现（参数组合见该模块） */
 const ROW = require("../shared/ulist_row.js");   /* ★ C1：新浪三字段解析的唯一实现（parseSinaFlow） */
 const EM = require("../shared/em_urls.js");   /* ★ C3：东财 URL/参数唯一实现 */
 const FTFlow = require("../fetch/ftshare_flow.js");   /* ★ FTShare 东财同口径全市场资金流（整市场一次补齐空行） */
+const HLS = require("./history_latest_sync.js");   /* ★ 2026-11-27：把当天存档的资金流同步回 market_latest（看板/信号读的是它） */
 const HIST = path.join(DATA, "history");
 const args = process.argv.slice(2);
 const _val = (n) => { const eq = args.filter(a => a.indexOf(n + "=") === 0)[0]; if (eq) return eq.slice(n.length + 1); const i = args.indexOf(n); return i >= 0 ? args[i + 1] : null; };   /* ★ N245：`--days=7` 与 `--days 7` **两种都认** —— 环路传的是等号形式，而旧解析只认空格 ⇒ `--days/--conc/--pace` **全被静默丢掉**（实测 `--flow-gap --dry`：等号形式报「存档 21 个 | 并发 4」，空格形式报「存档 7 个 | 并发 2」）⇒ R6 的"温和档"根本没生效 */
@@ -41,7 +44,7 @@ const KNOWN = ["--dry", "--no-flow", "--conc", "--days", "--file", "--pace", "--
 const DRY = HAS("--dry"); const NO_FLOW = HAS("--no-flow");
 const CONC = Math.max(1, Math.min(8, gi("--conc", 4)));
 const DAYS = gi("--days", 0);
-const FILE = (() => { const i = args.indexOf("--file"); return i >= 0 ? args[i + 1] : null; })();
+const FILE = (() => { const v = _val("--file"); if (v && !/^\d{8}\.json$/.test(v)) { console.error("✗ --file 需要 YYYYMMDD.json（收到 " + v + "）"); process.exit(2); } return v; })();   /* ★ 2026-11-27 修：旧写法只认 `--file x`，`--file=x` 被静默忽略 ⇒ 退化成扫全部存档 */
 /* 步频与限流冷却：--pace 400 --conc 2 是实测不易触发 456 的稳健档；
  * 默认值偏保守，因为"失败后重试"比"一开始就慢"更贵。 */
 const PACE = Math.max(0, gi("--pace", 120)); const THROTTLE_MS = Math.max(1000, gi("--throttle", 8000));
@@ -496,6 +499,7 @@ async function runFlowGap(pool) {
     totalPatched += patched;
     totalFail += failed.length;
     failed.forEach(x => failLines.push(f + "  " + x));
+    HLS.retag(snap);   /* ★ 2026-11-27：逐行写 mainFlowSrc 并重算 flowSources（旧实现只有 fsrc，文件级 flowSources 却说 none） */
     writeCoverage(fp, snap, pool, {
       nonTrade: nonTradeDay,
       stillFailed: rowShort,
@@ -505,6 +509,7 @@ async function runFlowGap(pool) {
     console.log("  ✓ 补资金流 " + patched + " 只 → " + f + "（仍缺 " + stillNoFlow + " 只）");
   }
 
+  if (!DRY) { try { const s = HLS.sync(DATA); console.log("[flow-gap] market_latest 同步：" + s.reason); } catch (e) { console.log("[flow-gap] ⚠ market_latest 同步失败：" + e.message); } }
   if (failLines.length) fs.writeFileSync(path.join(DATA, "history_flowgap_fail.txt"), failLines.join("\n"), "utf8");
   /* ★ 2026-10-03 修（实测：`--flow-gap --dry` 报「补齐 43 条，失败 0 条」，紧接着真跑报「补齐 0 条，失败 43 条」）：DRY 分支没发过请求却把"缺口数"记成"补齐数" ⇒ 读那行的人会以为补得上（环路自己不带来 --dry，只坑读 dry 的人）。 */
   console.log("\n[flow-gap] 完成：" + (DRY ? "**DRY 只数缺口、没发请求**（候选 " + totalPatched + " 条）" : "补齐 " + totalPatched + " 条") + "，失败 " + totalFail + " 条");

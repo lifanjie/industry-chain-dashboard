@@ -95,6 +95,10 @@ const flowRec = (code, d8, main) => ({ code: code, trade_date: d8.slice(0, 4) + 
     chk("★ 缺口 ≥ 门槛 ⇒ 注入的 map 补满 25 只", r2.filled === 25 && many["600024"].mainFlowSrc === "ftshare", "filled=" + r2.filled);
     const rSkip = await SFT.fill({ stocks: many }, "2026-11-12", { env: { FTSHARE_API_KEY: "k" }, get: () => ({}) });
     chk("★ 注入 get（测试面）⇒ 不联网（开发机 .env 有 Key 也不会拿假代码打整市场）", rSkip.filled === 0 && /不联网/.test(rSkip.skipped || ""));
+    SFT._reset(); const mk = () => ({ stocks: Object.fromEntries(Array.from({ length: 25 }, (_, i) => [String(610000 + i), { mainFlow: null }])) });
+    let c2 = 0; const ok2 = () => { c2++; return { ok: true, map: Object.fromEntries(Array.from({ length: 25 }, (_, i) => [String(610000 + i), { main: 1, mainPct: null, xl: null }])), rows: 25, pages: 1, complete: true }; };
+    const s1 = await SFT.fill(mk(), "2026-11-13", { ftFlow: ok2 }); const s2 = await SFT.fill(mk(), "2026-11-13", { ftFlow: ok2 });
+    chk("★ 2026-11-27：同日成功补过一次 ⇒ 10 分钟内第二次**不再拉整市场**（防每 tick 11 页）", c2 === 1 && s1.filled === 25 && s2.filled === 0 && /同日已补过/.test(s2.skipped || ""), "calls=" + c2 + " skipped=" + s2.skipped);
   }
 
   sec("5. 板块降级：拆行业/概念、跳过地域、今天没数据回退最近工作日");

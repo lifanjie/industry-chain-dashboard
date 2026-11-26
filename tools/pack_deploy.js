@@ -109,6 +109,8 @@ const BACKEND = [
   /* ★ 2026-11-12：FTShare 补数据源（客户端/整市场资金流/板块资金流 + 快照编排）。漏登记 = 部署后
    *   资金流补缺与板块降级整段不生效（require 失败），且**不会报错**（只在日志里一条 e.message）。 */
   "src/fetch/ftshare_source.js", "src/fetch/ftshare_flow.js", "src/fetch/ftshare_boards.js", "src/server/snapshot_ftflow.js",
+  /* ★ 2026-11-27：`history_backfill --flow-gap` 把当天存档的资金流同步回 market_latest（看板/信号读的是它）。 */
+  "src/server/history_latest_sync.js",
   /* ★ H7b 前瞻复核（lhb_archive 21:00 懒加载；漏登记 = 部署后不记前瞻） */
   "src/server/lhb_prob_monitor.js",
   /* ★ 2026-11-08：次日概率 v2 —— 事件表（hist+seal_cache，只读）+ L2 逻辑回归模型（buildStats 每日重拟合、
@@ -333,6 +335,9 @@ const BACKEND = [
    * `DEEPSEEK_API_KEY`）。必须随包：`tools/news_agent_run.js` 顶层 require 它 ⇒ 少它消息面 agent
    * 在服务器上一跑就 `MODULE_NOT_FOUND`（而它是**无人值守**那条链，没人会当场看见）。 */
   "src/shared/dsh_env.js",
+  /* ★ 2026-11-27：仓库根 `.env` 的唯一加载实现。`server.js` / `close_chain.js` / `history_backfill.js` 都 require 它
+   *   ⇒ 漏登记 = 服务器上服务起不来（`server.js` 顶层 require 失败）。 */
+  "src/shared/env_file.js",
   /* 板块资金流的**第二源**（腾讯板块排行；东财 push2 被限流时兜底）。
    * 少它 ⇒ fetch_sectors 直接 MODULE_NOT_FOUND（收盘链的 sectors 步骤起不来）。 */
   "src/fetch/boards_fallback.js",

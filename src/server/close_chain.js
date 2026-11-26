@@ -25,6 +25,9 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
 "use strict";
 const path = require("path");
 const fs = require("fs");
+/* ★ 2026-11-27：作为**主程序**运行时加载仓库根 `.env`（定时链/手动补跑都走这条；被 boot_timers require 时不重复加载）。
+ *   缺它的实测后果：`run_picks.cmd` / 生产 `dsh-picks.service` 拉起的链进程里没有 FTSHARE/ASHARE 凭据 ⇒ 板块与资金流降级。 */
+if (require.main === module) { try { require("../shared/env_file.js").load(path.join(__dirname, "../../.env")); } catch (e) {} }
 
 const DIR = DATA;   /* 工程化 P4：DIR 的语义是「数据/台账目录」；代码一律走 require 相对路径 */
 /* ★ 步骤模块的解析基准：**本文件所在目录**（src/server）—— 步骤表里的 `../fetch/x.js` 是相对 close_chain.js

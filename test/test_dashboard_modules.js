@@ -104,6 +104,10 @@ function section(t) { console.log("\n=== " + t + " ==="); }
     HB.countFlowSina({ a: { fsrc: "sina", mainFlow: 1 }, b: { fsrc: "em", mainFlow: 1 }, c: { fsrc: "sina", mainFlow: null } }) === 1);
   chk("history_backfill.isWeekend 周末/工作日判定（与 snapshot_health 同一实现）",
     HB.isWeekend("2026-09-19") === true && HB.isWeekend("2026-09-21") === false);
+  const HLS = require(path.join(DIR, "src", "server", "history_latest_sync.js")), hs = { date: "2026-11-26", stocks: { "600001": { mainFlow: 9, fsrc: "eastmoney" }, "600002": { mainFlow: 0 }, "600003": { mainFlow: 7, fsrc: "eastmoney" } } }, hl = { date: "2026-11-26", stocks: { "600001": { mainFlow: null }, "600002": { mainFlow: 5, mainFlowSrc: "sina" }, "600003": { mainFlow: 7 } } };
+  const hm = HLS.mergeFlow(hl, hs); HLS.retag(hs);
+  chk("★ 2026-11-27：history_latest_sync 只补 null（0/已有值不覆盖），retag 把 fsrc 变 mainFlowSrc 并重算 flowSources", hm.patched === 1 && hl.stocks["600001"].mainFlow === 9 && hl.stocks["600001"].mainFlowSrc === "eastmoney" && hl.stocks["600002"].mainFlow === 5 && hl.stocks["600003"].mainFlow === 7 && hs.flowSources.eastmoney === 2 && hs.flowSources.none === 1);
+  chk("★ 2026-11-27：history_backfill 的 `--file` 同时认 `--file x` 与 `--file=x`（旧写法后者被静默忽略、退化成扫全部存档）", /_val\("--file"\)/.test(fs.readFileSync(path.join(DIR, "src", "server", "history_backfill.js"), "utf8")));
   /* ★ N13：写存档的人也必须用**日历**判非交易日（只认周末会漏节假日：中秋 09-25 是周五）；无日线数据则退回周末 */
   const calOn = !!(require("../src/shared/trading_days.js").load());
   chk("★ N13：history_backfill.isNonTradeDay 日历优先（中秋 09-25 非交易日、09-24 交易日；无日历则退回周末）",

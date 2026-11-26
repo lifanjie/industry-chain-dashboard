@@ -164,6 +164,11 @@ const FAST = { gap: 0, backoff: () => 0 };
   chk("★ N289：没加 `--keep` 时 CLI 必须**明说**「只写 market_latest.json、不写当天存档」并指向 `--keep`；而 `keep` 必须**真的**传进 `saveResult`（否则这句是空话）",
     /没加 --keep/.test(snap289) && /不写当天存档/.test(snap289) && /--keep/.test(snap289) && /saveResult\(snap,[^)]*\bkeep\b/.test(snap289));
 
+  const SFT = require(path.join(path.resolve(__dirname, ".."), "src", "server", "snapshot_ftflow.js")); SFT._reset();
+  const big2 = {}; for (let i = 0; i < 30; i++) big2[String(620000 + i)] = { mainFlow: null };
+  let fc = 0; const ftBad = () => { fc++; return { ok: false, error: "boom" }; };
+  await SFT.fill({ stocks: big2 }, "2026-11-13", { ftFlow: ftBad }); const b2 = await SFT.fill({ stocks: big2 }, "2026-11-13", { ftFlow: ftBad });
+  chk("★ 2026-11-27：FTShare 取数失败后进冷却，冷却期内**不再打上游**（实测 11-25 一天 104 次整市场失败）", fc === 1 && /冷却/.test(b2.skipped || ""), "calls=" + fc + " skipped=" + b2.skipped);
   console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项）"));
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error("套件自身抛错：" + e.stack); process.exit(1); });

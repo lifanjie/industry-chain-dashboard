@@ -1,5 +1,5 @@
 /* ★ .env 加载（FTSHARE_API_KEY 等凭据；不依赖 dotenv 包） */
-try { const fs0 = require("fs"), p0 = require("path"); const ef = p0.join(__dirname, ".env"); if (fs0.existsSync(ef)) { fs0.readFileSync(ef, "utf8").split("\n").forEach(l => { const m = l.match(/^\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*?)\s*$/); if (m && !process.env[m[1]]) process.env[m[1]] = m[2]; }); } } catch (e) {}
+try { require("./src/shared/env_file.js").load(require("path").join(__dirname, ".env")); } catch (e) {}
 const DATA = require("./data_root.js").DATA;   /* 工程化 P4：生成数据在 data/（URL 名不变，磁盘位置变了） */
 /**
  * 存储产业链监控看板 · 本地静态服务器 + 数据代理
@@ -850,6 +850,7 @@ function handleRequest(req, res) {
           /* 资金流口径分布：{eastmoney, sina, none}。降级行的 mainFlow 来自新浪，
            * 与东财不可比 —— 前端据此给"主力净流入"列加注（资金流口径核查.md §二）。 */
           flowSources: j.flowSources || null,
+          ftFlow: j.ftFlow || null,   /* ★ 2026-11-27：FTShare 补缺的**结果与原因**（成功/失败/跳过都写），否则"资金流整列为空"只能靠猜 */
           /* ★ 上游限流止损（2026-09-27）：本轮东财连续连接层失败 ⇒ 提前退出并进冷却。
            *   写进 meta 是为了让界面能说清"为什么现在是降级数据、什么时候会再试"。 */
           blocked: j.blocked === true,
