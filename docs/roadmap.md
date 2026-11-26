@@ -1405,3 +1405,17 @@ assert-counts 基线留 88（偏松提示如实披露，收紧另需批准）。
 **凭据加载**：新增 `src/shared/env_file.js`（解析与 `server.js` 原内联版逐字一致、已有环境变量不覆盖、返回值不含值），`server.js` 改用它；`close_chain.js` / `history_backfill.js` **只在作为主程序时**加载 `<仓库>/.env`（定时链/环路数据动作能拿到 FTSHARE/ASHARE，测试进程不受影响；`scripts/loop.js` 不加载，避免 key 随 `process.env` 进外部 agent 进程树）。**生产侧实测**：`/opt/dashboard/.env` **不存在**、服务进程 environ 里 FTSHARE/ASHARE 各 **0** 条 ⇒ 板块源降级成腾讯（31 行业，本地 FTShare 496+554）、生产 11-25 存档 **150/2574**（本地 2524）。发布时单独 `scp .env`（不进 zip、chmod 600），见 `docs/上线发布清单.md`。
 
 **判据命令**：`node src/server/history_backfill.js --flow-gap --file=20261126.json`（打印 `market_latest 同步：补 N 只`）· `curl /api/snapshot` 的 `f62` 非空数 · `node -e "…market_latest.flowSources"` · `grep -c "FTShare 资金流补" data/logs/dashboard-*.log` · `node test/test_ftshare_flow.js` / `test_snapshot_backoff.js` / `test_dashboard_modules.js` / `test_dsh_env.js` / `test_ai.js` · `npm run check`（exit 0；本机实测约 13 分钟，95 套件 + `assert_counts` 再跑一遍）。
+
+## §七百八十五 发布到生产：代码 283/283 逐字节一致、`/api/snapshot` 资金流 1350→2573、板块源归位 FTShare（2026-11-27）
+
+**发布**：本地 `npm run check` exit 0 → `node scripts/deploy.js --dry` exit 0（数据新鲜度门：日线/picks/连榜/快照同为 2026-11-26）→ `scp .env`（`/opt/dashboard/.env` **600 / 121B / 2 keys**，不进 zip）→ `node scripts/deploy.js`。包 `dist/dashboard-deploy-20261126205912.zip` **45.13MB**（sha256 `55bc8785…`），上传哈希一致；远端备份 `/opt/dashboard-backup-20261127-045932`；`prepare=ok` / `HTTP=302` / `dsh-shell-v249` / `NRestarts=0`。发布前等生产 `dsh-picks` 跑完（成功 2/2，**5340.9s**、峰值 4890MB）再动生产 —— 第一次链式发布把「SSH 返回空串」误判成"picks 已结束"，在**检查阶段**就中止了（生产未动，无新备份）；改为「必须显式读到 `inactive|failed`」后才重跑，见 N 级教训：**空值不是状态**。
+
+**一致性（逐项实测）**：
+- **版本**：远端 `find server.js data_root.js static_paths.js package.json src public scripts tools deploy -type f | sort | xargs md5sum` ⇒ **283 个文件 / 283 same / 0 diff / 0 missing**；两边 `sw` 都是 `dsh-shell-v249`；服务 `active`、HTTP 302、`NRestarts=0`、近 12 分钟 journal 无 `MODULE_NOT_FOUND` / OOM / ReferenceError。
+- **数据**：生产 `market_latest` 的 `mainFlow` **1350/2574 → 2573/2574**（`flowSources={eastmoney:1350, sina:1223, none:1}`；新浪那 1223 只是**同日存档回填**，混口径已由 `flowSources`/健康面披露）；`/api/snapshot` 的 `f62` **1350 → 2573**；`history/20261126.json` **2572/2574**；`presets` **36 套 / 2656 条 / 2574 只**（与本地同）；`picks_data` / `picks_log` 数据日 **2026-11-26**（发布前健康面那三条「picks 落后 / leftside 落后 / 侧别信号没有生成」已消失）。
+- **功能**：`sectors_data` 随包换成 FTShare（**行业 496 + 概念 554**；发布前生产是腾讯 **31** 行业）—— 生产健康面现在只剩「东财限流」与「FTShare 缺涨跌幅/涨跌家数/领涨股」两条**上游** warn，与本地同形。
+- **凭据**：服务器上 `env_file.load('.env')` 实测 `{loaded:true, keys:2, added:2}`，`ftshare_source.ready()` = `{ok:true, key:"ftshar…54"}`。⚠ `/proc/<pid>/environ` 是**exec 时刻**的环境块，进程运行时 `process.env` 的变更**不会**出现在那里 ⇒ 不能拿它判「服务有没有 key」（上一节据此写的"0 条"只在**当时**成立：那时既没有 `.env`、旧 server.js 也不加载）。服务的正面证据是「同一份 env_file + 同一行启动代码 + `.env` 实存」；下一步由 **09:15 竞价快照**的 `ftFlow`/`flowSources` 实证。
+
+**口径说明**：生产仍按既定 **03:10** 自跑 `picks/leftside`（发布后几小时内 `picks_data` 会被它重算）⇒ 数据一致性指**同一时点**的日期/覆盖一致，不是逐字节永久相等。发布后在生产补跑 `history_backfill --flow-gap --file=20261126.json`（同步 **1223** 只）才把 `market_latest` 从 1350 补到 2573。
+
+**判据命令**：`node scripts/deploy.js --dry` · 远端 `find … | xargs md5sum` 与本地对拍 · 远端 `node -e` 读 `market_latest/history/presets/picks_data` · `curl -b <cookie> https://lifanjie.cn/api/snapshot` 数 `f62` · `curl … /api/health` · `ssh … journalctl -u dashboard --since -12min`。
