@@ -1419,3 +1419,13 @@ assert-counts 基线留 88（偏松提示如实披露，收紧另需批准）。
 **口径说明**：生产仍按既定 **03:10** 自跑 `picks/leftside`（发布后几小时内 `picks_data` 会被它重算）⇒ 数据一致性指**同一时点**的日期/覆盖一致，不是逐字节永久相等。发布后在生产补跑 `history_backfill --flow-gap --file=20261126.json`（同步 **1223** 只）才把 `market_latest` 从 1350 补到 2573。
 
 **判据命令**：`node scripts/deploy.js --dry` · 远端 `find … | xargs md5sum` 与本地对拍 · 远端 `node -e` 读 `market_latest/history/presets/picks_data` · `curl -b <cookie> https://lifanjie.cn/api/snapshot` 数 `f62` · `curl … /api/health` · `ssh … journalctl -u dashboard --since -12min`。
+
+## §七百八十六 第 33 轮运维：ws-size 数字刷新 369→372 MB ＋ 其余问题判为上游/数据侧不改码（2026-11-27）
+
+**证据**：`data/loop_briefs/round-33.md` 的唯一 blocker `gate.red` —— `node scripts/constraints.js --check` 报 `[文档数字/ws-size] AGENTS.md 写 369，实测 372（超出容差 ±2）`；`node scripts/ws_size.js` 实测 **16687 文件 / 371.99 MB** / 非源码 96%（data/ 15139 个 / 215.65MB、archive/ 596 个 / 30.82MB、backups/ 203 个 / 108.96MB、history_quarantine/ 2 个 / 0.49MB）。属手册 §5①「AGENTS.md 数字漂移」，修法是改文档数字而不是 `--update`。
+
+**改动**：`AGENTS.md` 头条 `16677 文件 / 369 MB` → `16687 文件 / 372 MB`（只写实测值；未跑任何 `--update`，未动容差/基线/断言；字节数仍 65185 ≤ 65200）。`npm run check` 里的 `acceptance` 顺带把生成物 `docs/结构体检报告.md` 的 `data/` 行刷新为 15139 / 220886（门禁自身写盘，非手改）。
+
+**本轮不改代码的其余问题（逐条理由）**：`chain.step-lag`（chainfill / poolguard 落后 2 天）—— 健康面是「东财限流，已降级腾讯（2574 只）」，链挂在快照成功后触发，上游恢复前不会自愈；且 chainfill 当日补抓窗口已关（15:05–15:59），单跑会重演第 23 轮「补池 → 覆盖判据红 → 整棵树回滚」；`flow.archive-missing` 7 个交易日（20260928/29/30、20261008/09/14/16）是**不可追溯重建**的历史空缺（快照只能当天抓、`--flow-gap` 只补已存在存档）；`health.warn` 为上游限流 + 板块沿用 11-26 旧份 + 侧别推送环境（`ALERT_SIDE`/webhook）问题；`ledger.stale-trading` 在本轮正常跑完即消除；`flow.carried`（100% 同日继承，规则有效）/ `flow.missing-old` / `flow.missing-recent`（停牌个别票、占比 <5% 且 <20 只）/ `picks.dossier` 均为 info，按 R6 不打上游、只留证。
+
+**判据命令**：`node scripts/ws_size.js`（16687 / 371.99MB）· `node scripts/constraints.js --check`（✓ 文档数字 18 条）· `npm run check` **EXIT=0**（95 套件，含 `assert_counts` / `acceptance` / `lint`）。
