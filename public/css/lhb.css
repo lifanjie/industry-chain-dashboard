@@ -459,3 +459,13 @@ th[data-k="lastSeal"],td[data-k="lastSeal"]{text-align:right}
   body[data-lhb-page="lhb"] .tgroup{flex:0 1 auto}
   body[data-lhb-page="lhb"] .tgroup .seg{flex:1 1 auto}
 }
+
+/* ★ 2026-11-28 手机端名称列（B5，**实测修正**）：390 视口 #ztTbl 表宽 756 / 容器 346、页高 26054px。
+ *   原假设「.rsn 的 max-width:190px 把名称列撑到 280px」被实测否掉：把 .rsn 收到 96px 后名称列仍是
+ *   **376px** —— 撑宽的是名称格里的**徽章**（换手板/龙头/… 一行 nowrap），不是原因。
+ *   保留 .rsn 收窄（原因全文仍在 name 的 title 里）+ 收起「末封 / 开板意图」两列（抽屉里仍可查）：
+ *   实测表宽 756→**748**（几乎不变）、页高 26054→**20773**（-20%）、行高 47→**34**。 */
+@media (max-width:700px){
+  #ztTbl td.c-name .rsn{max-width:96px;display:inline-block;vertical-align:bottom;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #ztTbl .c-lastSeal,#ztTbl .c-intent{display:none}
+}

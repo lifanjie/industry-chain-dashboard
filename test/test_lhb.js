@@ -767,8 +767,10 @@ console.log("\n=== 12. 打板预测（预注册 P1/P2）：龙头排序 / 基准
     app3.indexOf("leadWhy") >= 0 && /题材龙头.*H8/.test(app3) && app3.indexOf('"封板"') >= 0 &&
     htmlZt.indexOf("封板类型：") >= 0 && css3.indexOf(".tag.seal") >= 0);
   /* ★ P2.1-P2.3 界面增强（2026-11-08）；2026-11-13：窄屏「封板质量」列的判据从 nth-child(16) 改成列类名 .c-sealQ（列序可变，按列位藏列会错位） */
-  chk("⑫d P2.1-P2.3：3 筛选 chip + 龙头表 2 列 + spark 模块 + lu244 注入 + leaderRow 带字段",
+  chk("⑫d P2.1-P2.3：3 筛选 chip + 龙头表 2 列 + spark 模块 + lu244 注入 + leaderRow 带字段；★ 2026-11-28 仅首板 + MarketClock 轮询",
     ["sealQ70", "mainIn", "earlyThick"].every(id => htmlZt.indexOf('id="' + id + '"') >= 0) && app3.indexOf("ftSealQuality.score >= 70") >= 0 &&
+    htmlZt.indexOf('id="onlyFirst"') >= 0 && app3.indexOf("onlyFirst") >= 0 && app3.indexOf("MarketClock.start") >= 0 &&
+    read("public/js/market_clock.js").indexOf("function mcStatusText") >= 0 &&
     app3.indexOf("主力净流入") >= 0 && read("public/js/lhb_spark.js").indexOf("sparkSvg") >= 0 &&
     read("public/js/lhb_detail.js").indexOf("近一年涨停") >= 0 && read("src/server/lhb_lu244.js").indexOf("lu244") >= 0 && read("src/server/lhb_analysis.js").indexOf("ftSealQuality: r.ftSealQuality") >= 0 && css3.indexOf("#ztTbl .c-sealQ") >= 0, css3.indexOf("nth-child(16)") < 0 ? "窄屏封板质量列按类名折叠（不再按列位）" : "");
   chk("⑬ 预注册文档存在，且写死了 120 天留出/5pp/60 条/|t|≥2",

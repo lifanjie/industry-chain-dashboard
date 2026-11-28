@@ -93,7 +93,7 @@ details[open] > .auc-chips-summary::before { content: "▾ "; }
 
 /* ---------- 竞价对比表 ---------- */
 .auc-table-wrap { overflow-x: auto; margin-bottom: calc(16px * var(--fs)); }
-.auc-table { width: 100%; border-collapse: collapse; font-size: calc(12px * var(--fs)); }
+.auc-table { width: 100%; min-width: 0; border-collapse: collapse; font-size: calc(12px * var(--fs)); }   /* ★ min-width:0 覆盖 dashboard.css 的全局 `table{min-width:1420px}`（那是给主表的；竞价表 24 列，窄屏收列后应随内容收缩） */
 .auc-table th, .auc-table td {
   padding: calc(5px * var(--fs)) calc(6px * var(--fs));
   border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap;
@@ -295,4 +295,37 @@ details:not([open]) > .auc-h1h2-summary::before { content: "▸ "; }
   .auc-search { width: 100%; max-width: 100%; }
   .auc-ops { margin-left: 0; width: 100%; justify-content: flex-end; }
   .auc-chain-tag { display: none; }
+}
+
+/* ---------- 未取到竞价轨迹的行（★ 2026-11-28） ----------
+ * 关注池里「产物没覆盖到」的票此前与「值本来就是空」长得一样（`.auc-missing` 早就写好却从没被挂上）。
+ * 现在整行淡化 + 名称旁一枚「无轨迹」，旁边再给一句人话说明。 */
+.auc-missing-tag {
+  display: inline-block; margin-left: calc(4px * var(--fs));
+  padding: 0 calc(4px * var(--fs)); border: 1px solid var(--warn, #d29922);
+  border-radius: calc(3px * var(--fs)); color: var(--warn, #d29922);
+  font-size: calc(9px * var(--fs)); vertical-align: 1px;
+}
+.auc-meta-bar.why { color: var(--warn, #d29922); }
+
+/* ---------- 窄屏收列（★ 2026-11-28） ----------
+ * 实测改前（24 列）：1366 视口 表宽 1505 / 容器 1326，横滚外的正是「信号 / 预挂·止损」；
+ * 1440 下也要滚 105px；390 表宽 1407 / 视口 370（1037px 横滚）。
+ * 判据是**列类名** `c-<key>`（renderTable 的 td() 统一出口），不按 nth-child —— 列序一变就整体错位。 */
+@media (max-width: 1500px) {
+  .auc-table .c-preclose, .auc-table .c-openPx, .auc-table .c-high, .auc-table .c-low,
+  .auc-table .c-amplitude, .auc-table .c-turnover, .auc-table .c-ma5, .auc-table .c-ma10,
+  .auc-table .c-ma20, .auc-table .c-r20, .auc-table .c-devMA60 { display: none; }
+  /* 双行表头的分组行（colspan 10/14）与隐藏列一起收掉，避免分组标题与可见列错位 */
+  .auc-table thead tr:first-child { display: none; }
+  /* 收列后仍差一点（实测 1440：表 1420 / 容器 1400）⇒ 压行距与字号，并把产业链标签收进 title */
+  .auc-table th, .auc-table td { padding: calc(4px * var(--fs)) calc(5px * var(--fs)); font-size: calc(11px * var(--fs)); }
+  .auc-table .auc-chain-tag { display: none; }
+}
+@media (max-width: 1300px) {
+  .auc-table .c-pos { display: none; }   /* 1280 视口再收一列（获利盘），保证信号/预挂止损不用横滚 */
+}
+@media (max-width: 700px) {
+  .auc-table .c-grade, .auc-table .c-pos, .auc-table .c-volRatio,
+  .auc-table .c-auctionVolRatio, .auc-table .c-amount { display: none; }
 }

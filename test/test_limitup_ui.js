@@ -34,6 +34,7 @@ let U = null, store = null;
     /* ★ 2026-11-13：导出/复制已抽成唯一实现 `table_export.js`（/lhb 与 /limitup 共用），
      *   本套件必须先把它装进同一个沙箱，`limitup_ui` 的 `pure.*` 才是活委托。 */
     vm.runInContext(read("public/js/table_export.js"), sb, { filename: "table_export.js" });
+    vm.runInContext(read("public/js/market_clock.js"), sb, { filename: "market_clock.js" });
     vm.runInContext(read(UI), sb, { filename: "limitup_ui.js" }); U = sb.window.LimitupUI;
   }
   catch (e) { U = null; }
@@ -77,13 +78,16 @@ let U = null, store = null;
   chk("⑭ 接管范围只有 zt/zb（负向：绝不去接管 lhb / series 表）",
     U.use("zt") === true && U.use("zb") === true && U.use("lhb") === false && U.use("series") === false);
   chk("⑮ 梯队上限默认 20（与原行为一致，展开后由按钮改）", U.ladderCap() === 20, "cap=" + U.ladderCap());
+  const MC = sb.window.MarketClock || {};
+  chk("⑪b MarketClock（唯一节拍实现）：竞价 9:16=15s / 9:30=60s；涨停板 9:30=60s / 16:00=300s / 19:00=0；周末 0；休市文案",
+    ["pollMs", "phase", "statusText", "start"].every(k => typeof MC[k] === "function") && MC.pollMs("auction", new Date(2026, 10, 25, 9, 16)) === 15000 && MC.pollMs("auction", new Date(2026, 10, 25, 9, 30)) === 60000 && MC.pollMs("auction", new Date(2026, 10, 25, 8, 0)) === 0 && MC.pollMs("limitup", new Date(2026, 10, 25, 9, 30)) === 60000 && MC.pollMs("limitup", new Date(2026, 10, 25, 16, 0)) === 300000 && MC.pollMs("limitup", new Date(2026, 10, 25, 19, 0)) === 0 && MC.pollMs("limitup", new Date(2026, 10, 28, 19, 0)) === 0 && /休市/.test(MC.statusText(new Date(2026, 10, 28, 19, 13), "2026-11-27")));
 }
 
 /* ---------------- 2. 页面契约 ---------------- */
 console.log("\n=== 2. 页面契约：挂点 / 脚本顺序 / 容器类型 ===");
 {
   const html = read(PAGE);
-  const ids = ["sortZt", "sortZb", "btnColsZt", "colPopZt", "btnColsZb", "colPopZb",
+  const ids = ["sortZt", "sortZb", "btnColsZt", "colPopZt", "btnColsZb", "colPopZb", "onlyFirst",
     "btnCopyZt", "btnCsvZt", "btnCopyZb", "btnCsvZb", "ztClear", "zbClear",
     "ztFilterInfo", "zbFilterInfo", "ladderAll", "lhbDrawer", "dBody", "dClose"];
   const missing = ids.filter(id => html.indexOf('id="' + id + '"') < 0);
@@ -110,8 +114,8 @@ console.log("\n=== 2. 页面契约：挂点 / 脚本顺序 / 容器类型 ===");
 console.log("\n=== 3. 实现契约：接线 / 去噪 / 存储键 ===");
 {
   const app = read(APP), ui = read(UI), css = read(CSS);
-  chk("① lhb_app 在 bind 末尾挂载模块，并把 COLS 当唯一列定义传进去（不另抄字段表）",
-    /LimitupUI\.mount\(\{/.test(app) && app.indexOf("baseCols: COLS") >= 0);
+  chk("① lhb_app 在 bind 末尾挂载模块，并把 COLS 当唯一列定义传进去（不另抄字段表）；★ 仅首板筛选已接线",
+    /LimitupUI\.mount\(\{/.test(app) && app.indexOf("baseCols: COLS") >= 0 && app.indexOf("onlyFirst") >= 0 && ui.indexOf("仅首板") >= 0);
   chk("② renderTable 认模块接管 zt/zb（LX）且 afterRender 每渲染一次就调",
     /LimitupUI\.use\(kind\)/.test(app) && /LX\.afterRender\(tbl, kind, cols, rows\)/.test(app));
   chk("③ 梯队上限由模块决定（展开按钮真能生效）", /LimitupUI\.ladderCap\(\)/.test(app));

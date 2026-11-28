@@ -20,7 +20,7 @@
 const { spawn } = require("child_process");
 const http = require("http"), path = require("path"), fs = require("fs"), os = require("os");
 const DIR = path.resolve(__dirname, "..");
-const PAGES = { desk: "storage_dashboard.html", mobile: "mobile.html", auth: "auth.html", lhb: "lhb.html", limitup: "limitup.html", us: "us.html", news: "news.html", picks: "picks.html" };
+const PAGES = { desk: "storage_dashboard.html", mobile: "mobile.html", auth: "auth.html", lhb: "lhb.html", limitup: "limitup.html", auction: "auction.html", us: "us.html", news: "news.html", picks: "picks.html" };
 const args = process.argv.slice(2);
 const opt = (n, d) => { const a = args.find(x => x.indexOf("--" + n + "=") === 0); return a ? a.slice(n.length + 3) : d; };
 const PORT = parseInt(opt("port", "8008"), 10);
@@ -134,7 +134,7 @@ const postJSON = (o, b) => new Promise((res, rej) => { const rq = http.request(o
   const evalOut = EVAL ? await ev("(async()=>{try{return String(await (" + EVAL + "));}catch(e){return 'ERR:'+e.message;}})()") : null;
 
   const bad = [];
-  const landRe = PAGE === "auth.html" ? /\/(auth|login)/ : PAGE === "lhb.html" ? /\/lhb(\.html)?$/ : PAGE === "limitup.html" ? /\/limitup(\.html)?$/ : PAGE === "us.html" ? /\/us(\.html)?$/ : PAGE === "news.html" ? /\/news(\.html)?$/ : PAGE === "picks.html" ? /\/picks(\.html)?$/ : /\/(storage_dashboard|mobile)\.html$|\/$/;
+  const landRe = PAGE === "auth.html" ? /\/(auth|login)/ : PAGE === "lhb.html" ? /\/lhb(\.html)?$/ : PAGE === "limitup.html" ? /\/limitup(\.html)?$/ : PAGE === "auction.html" ? /\/auction(\.html)?$/ : PAGE === "us.html" ? /\/us(\.html)?$/ : PAGE === "news.html" ? /\/news(\.html)?$/ : PAGE === "picks.html" ? /\/picks(\.html)?$/ : /\/(storage_dashboard|mobile)\.html$|\/$/;
   if (!landRe.test(landed)) bad.push("页面落点不对：期望 " + PAGE + " 一侧，实际 " + landed + (PAGE === "auth.html" ? "（带会话访问会被重定向到看板 ⇒ 登录页请加 --anon）" : "（会话没带进去？）"));
   if (errs.length) bad.push("控制台 error：" + errs.slice(0, 3).join(" ｜ "));
   if (dom.brokenImgs) bad.push("破图 " + dom.brokenImgs + " 张");

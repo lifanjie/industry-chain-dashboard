@@ -19,6 +19,11 @@ var poolMap = {}, barsMap = {};
 var lsTurnsSet = {}, lsRightSet = {}; /* ★ P1：leftside turns / rightSide 代码集 */
 var aucFilterKey = "all", aucSearchQ = "";
 var aucSortKey = "gapPct", aucSortAsc = false;
+/* ★ 2026-11-28：关注池硬上限。实测「从自选导入」会一次导入 2060 只（memo watch 去重），
+ *   而 /api/ulist 1000/1500 只 ⇒ 502（腾讯 414）、2060 只 ⇒ 431（Node 头 16KB 上限）、
+ *   500 只单次就要 10.3s（15s 轮询跟不上）⇒ 竞价页定位为**焦点池**，上限 100。
+ *   aucErr / _lastAucTs 分别用于「产物加载失败」与「竞价产物 X秒前」的如实展示。 */
+var AUC_MAX = 100, aucErr = null, _lastAucTs = 0;
 
 /* ---------- LS ---------- */
 function lsGet(k) { try { return LS.getItem(k); } catch (e) { return null; } }
@@ -99,7 +104,19 @@ function loadAW() {
   } catch (e) {}
 }
 function saveAW() { lsSet(AW_KEY, JSON.stringify(awCodes)); syncPushAW(); renderChips(); renderCount(); }
-function aucAdd(code) { code = normCode(code); if (!code || awCodes.indexOf(code) >= 0) return; awCodes.push(code); saveAW(); renderAll(); }
+/** 轻量提示条（`.auc-toast` 已在 auction.css）：用于「关注池已满」「导入截断」这类**必须说出来**的事，
+ *  不静默截断用户的操作。 */
+function aucToast(msg) {
+  try {
+    var t = document.createElement("div"); t.className = "auc-toast"; t.textContent = msg;
+    document.body.appendChild(t); setTimeout(function () { t.remove(); }, 2600);
+  } catch (e) {}
+}
+function aucAdd(code) {
+  code = normCode(code); if (!code || awCodes.indexOf(code) >= 0) return;
+  if (awCodes.length >= AUC_MAX) { aucToast("关注池已满 " + AUC_MAX + " 只（竞价页是焦点池，自选不受影响）"); return; }
+  awCodes.push(code); saveAW(); renderAll();
+}
 function aucRemove(code) { var i = awCodes.indexOf(code); if (i >= 0) awCodes.splice(i, 1); saveAW(); renderAll(); }
 function aucClearAll() { if (!awCodes.length) return; awCodes = []; saveAW(); renderAll(); }
 function aucAddFromInput() {
@@ -111,12 +128,20 @@ function aucAddFromInput() {
 function aucImportFromWatch() {
   fetch("/api/sync", { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
     if (!j || !j.data || !j.data.watch) return;
-    var added = 0;
+    /* ★ 2026-11-28：先去重成一份清单再按上限加入 —— 旧实现会把 36 条链里所有自选（实测 2060 只）全塞进来，
+     *   随后 /api/ulist 直接 431/502。上限是硬约束，截断必须**说出来**（aucToast），不静默。 */
+    var all = [], seen = {};
     Object.keys(j.data.watch).forEach(function (p) {
       var codes = j.data.watch[p]; if (!Array.isArray(codes)) return;
-      codes.forEach(function (c) { var nc = normCode(c); if (nc && awCodes.indexOf(nc) < 0) { awCodes.push(nc); added++; } });
+      codes.forEach(function (c) { var nc = normCode(c); if (nc && !seen[nc]) { seen[nc] = 1; all.push(nc); } });
+    });
+    var added = 0;
+    all.forEach(function (nc) {
+      if (awCodes.length >= AUC_MAX) return;
+      if (awCodes.indexOf(nc) < 0) { awCodes.push(nc); added++; }
     });
     if (added > 0) { saveAW(); renderAll(); }
+    if (all.length > added) aucToast("自选共 " + all.length + " 只 → 本次加入 " + added + " 只（上限 " + AUC_MAX + "，竞价页是焦点池）");
   }).catch(function () {});
 }
 
@@ -154,7 +179,10 @@ function mk(c) { return marketMap[c.code] || {}; }
 function pk(c) { return poolMap[c.code] || {}; }
 function br(c) { return barsMap[c.code] || {}; }
 /* 有效值 */
-function effGap(c) { var s = sa(c); return s.gapPct != null ? s.gapPct : (mk(c).chg != null ? mk(c).chg : null); }
+/* ★ 2026-11-28：跳空 = 09:25 撮合价 vs 昨收，**只在有竞价 summary 时存在**。
+ *   旧实现无 summary 时回落当日涨跌幅 ⇒ 「跳空%」列显示的是涨跌、与「高开/低开」筛选（只看 s.gapPct）不一致，
+ *   signalOf 还会据此打出「高开」标签。现在如实留空（—），不拿另一个口径冒充。 */
+function effGap(c) { var s = sa(c); return s.gapPct != null ? s.gapPct : null; }
 function effChg(c) { var m = mk(c); return m.chg != null ? m.chg : (sa(c).chgPct != null ? sa(c).chgPct : null); }
 function effPrice(c) { var m = mk(c); return m.price != null ? m.price : (sa(c).openPx != null ? sa(c).openPx : null); }
 function effFlow(c) { var m = mk(c); return m.mainFlow != null ? m.mainFlow / 1e8 : null; }
@@ -406,6 +434,9 @@ function renderChips() {
 }
 
 /* ---------- 竞价对比表（v5：12 列 + 双行表头） ---------- */
+/** 单元格统一出口：列类名 `c-<key>` 是窄屏收列的**唯一依据**（不用 nth-child —— 列序一变就整体错位，
+ *  这是 limitup 表 2026-11-13 踩过的坑）。 */
+function td(v, key, cls) { return '<td class="c-' + key + (cls ? " " + cls : "") + '">' + v + '</td>'; }
 function renderTable() {
   var box = document.getElementById("aucTableView"); if (!box) return;
   if (!awCodes.length) { box.innerHTML = '<div class="auc-empty">竞价关注池为空<br><span class="why">展开上方「竞价关注池」添加股票</span></div>'; return; }
@@ -455,7 +486,7 @@ function renderTable() {
   ];
   cols.forEach(function (col) {
     var sorted = aucSortKey === col.key;
-    h += '<th' + (sorted ? ' class="sorted"' : '') + ' data-act="aucSort" data-arg="[&quot;' + col.key + '&quot;]">' + col.label +
+    h += '<th class="c-' + col.key + (sorted ? ' sorted' : '') + '" data-act="aucSort" data-arg="[&quot;' + col.key + '&quot;]">' + col.label +
       (sorted ? (aucSortAsc ? " ↑" : " ↓") : "") + '</th>';
   });
   h += '</tr></thead><tbody>';
@@ -475,126 +506,78 @@ function renderTable() {
     if (s.isLimitUp) rowCls.push("row-limitup");
     if (s.isLimitDown) rowCls.push("row-limitdown");
     if (grade === "D") rowCls.push("row-grade-d");
+    if (c._noAuc) rowCls.push("auc-missing");   /* ★ 2026-11-28：无竞价轨迹的行必须与「值为空」区分开 */
     var chain = awChains[c.code] || "";
     var isLink = chain && chainCount[chain] >= 2;
 
-    h += '<tr' + (rowCls.length ? ' class="' + rowCls.join(" ") + '"' : '') + ' title="' + esc(sig.tip || "") + '">';
+    h += '<tr' + (rowCls.length ? ' class="' + rowCls.join(" ") + '"' : '') + ' title="' + esc(c._noAuc ? "竞价产物里没有这只（产物生成时不在候选，下一交易日 09:26 起纳入）" : (sig.tip || "")) + '">';
     /* 竞价实时组（10列） */
     var preclose = effPreclose(c), openPx = effOpen(c), high = effHigh(c), low = effLow(c);
-    h += '<td><span class="auc-name">' + esc(getName(c) || "—") + '</span>' +
+    h += td('<span class="auc-name">' + esc(getName(c) || "—") + '</span>' +
+      (c._noAuc ? '<span class="auc-missing-tag" title="竞价产物只覆盖生成时刻的候选；这只不在其中 ⇒ 下一交易日 09:26 起自动纳入">无轨迹</span>' : '') +
       (chain ? '<span class="auc-chain-tag">' + esc(chain) + (isLink ? ' 🔗' + chainCount[chain] : '') + '</span>' : '') +
-      '<span class="auc-code">' + esc(c.code) + '</span></td>';
-    h += '<td>' + numFmt(preclose) + '</td>';
-    h += '<td>' + numFmt(openPx) + '</td>';
-    h += '<td>' + numFmt(price) + '</td>';
-    h += '<td>' + numFmt(high) + '</td>';
-    h += '<td>' + numFmt(low) + '</td>';
-    h += '<td class="' + aucCls(gap) + '">' + pctFmt(gap) + '</td>';
-    h += '<td class="' + aucCls(chg) + '">' + pctFmt(chg) + '</td>';
-    h += '<td class="' + aucCls(flow) + '">' + flowFmt(flow) + '</td>';
-    h += '<td class="auc-spark-cell">' + sparkSvg(c.rows, 140, 32, c.summary) + (trd.txt ? '<div class="auc-trend ' + trd.cls + '">' + esc(trd.txt) + '</div>' : '') + '</td>';
+      '<span class="auc-code">' + esc(c.code) + '</span>', "name");
+    h += td(numFmt(preclose), "preclose");
+    h += td(numFmt(openPx), "openPx");
+    h += td(numFmt(price), "price");
+    h += td(numFmt(high), "high");
+    h += td(numFmt(low), "low");
+    h += td(pctFmt(gap), "gapPct", aucCls(gap));
+    h += td(pctFmt(chg), "chgPct", aucCls(chg));
+    h += td(flowFmt(flow), "mainFlow", aucCls(flow));
+    h += td(sparkSvg(c.rows, 140, 32, c.summary) + (trd.txt ? '<div class="auc-trend ' + trd.cls + '">' + esc(trd.txt) + '</div>' : ''), "spark", "auc-spark-cell");
     /* 决策参考组（14列） */
-    h += '<td>' + gradeBadge(grade) + '</td>';
-    h += '<td>' + posHtml(pos) + '</td>';
-    h += '<td>' + vrHtml(vr) + '</td>';
-    h += '<td class="' + aucCls(avr != null ? avr - 1 : null) + '">' + (avr != null ? avr.toFixed(2) + "×" : "—") + '</td>';
-    h += '<td>' + (amt != null ? amt.toFixed(1) : "—") + '</td>';
+    h += td(gradeBadge(grade), "grade");
+    h += td(posHtml(pos), "pos");
+    h += td(vrHtml(vr), "volRatio");
+    h += td(avr != null ? avr.toFixed(2) + "×" : "—", "auctionVolRatio", aucCls(avr != null ? avr - 1 : null));
+    h += td(amt != null ? amt.toFixed(1) : "—", "amount");
     /* ★ 新增分析字段 */
     var turnover = effTurnover(c);
     var r20 = effR20(c);
     var devMA60 = effDevMA60(c);
     var ma5 = effMA5(c), ma10 = effMA10(c), ma20 = effMA20(c);
-    h += '<td>' + (turnover != null ? turnover.toFixed(2) : "—") + '</td>';
+    h += td(turnover != null ? turnover.toFixed(2) : "—", "turnover");
     var amplitude = effAmplitude(c);
-    h += '<td>' + (amplitude != null ? amplitude.toFixed(2) + "%" : "—") + '</td>';
-    h += '<td class="' + aucCls(r20) + '">' + (r20 != null ? r20.toFixed(1) + "%" : "—") + '</td>';
-    h += '<td class="' + aucCls(devMA60) + '">' + (devMA60 != null ? devMA60.toFixed(1) + "%" : "—") + '</td>';
-    h += '<td>' + (ma5 != null ? ma5.toFixed(2) : "—") + '</td>';
-    h += '<td>' + (ma10 != null ? ma10.toFixed(2) : "—") + '</td>';
-    h += '<td>' + (ma20 != null ? ma20.toFixed(2) : "—") + '</td>';
+    h += td(amplitude != null ? amplitude.toFixed(2) + "%" : "—", "amplitude");
+    h += td(r20 != null ? r20.toFixed(1) + "%" : "—", "r20", aucCls(r20));
+    h += td(devMA60 != null ? devMA60.toFixed(1) + "%" : "—", "devMA60", aucCls(devMA60));
+    h += td(ma5 != null ? ma5.toFixed(2) : "—", "ma5");
+    h += td(ma10 != null ? ma10.toFixed(2) : "—", "ma10");
+    h += td(ma20 != null ? ma20.toFixed(2) : "—", "ma20");
     /* ★ P1：leftside/rightside 交叉标记 */
     var crossBadges = "";
     if (lsTurnsSet[c.code]) crossBadges += '<span class="auc-cross auc-cross-turn" title="左侧预告（预挂限价已生成）">🎯</span>';
     if (lsRightSet[c.code]) crossBadges += '<span class="auc-cross auc-cross-right" title="右侧强势回踩">🚀</span>';
-    h += '<td class="auc-signal ' + sig.cls + '">' + sig.txt + crossBadges + '</td>';
-    h += '<td class="auc-ls">' + limitStopHtml(limitHint, stopPrice, price) + '</td>';
-    h += '<td class="auc-actions">' +
-      '<button class="auc-copy" data-act="aucCopyCode" data-arg="[&quot;' + c.code + '&quot;]" title="复制代码">📋</button>' +
-      '<button class="auc-del" data-act="aucRemove" data-arg="[&quot;' + c.code + '&quot;]" title="移出关注池">✕</button>' +
-      '</td>';
+    h += td(sig.txt + crossBadges, "signal", "auc-signal " + sig.cls);
+    h += td(limitStopHtml(limitHint, stopPrice, price), "limitStop", "auc-ls");
+    h += td('<button class="auc-copy" data-act="aucCopyCode" data-arg="[&quot;' + c.code + '&quot;]" title="复制代码">📋</button>' +
+      '<button class="auc-del" data-act="aucRemove" data-arg="[&quot;' + c.code + '&quot;]" title="移出关注池">✕</button>', "actions", "auc-actions");
     h += '</tr>';
   });
   h += '</tbody></table>';
-  var meta = '<div class="auc-meta-bar">' + esc(aucData && aucData.date || "—") + ' · 候选 ' + (aucData ? aucData.n + '/' + aucData.requested : "—") +
+  /* ★ 2026-11-28：产物覆盖度必须显性 —— 关注池里 11/12 只没有轨迹时，界面不能装成「值就是空」。
+   *   gen 形如 `2026-11-27T09:31:18+08:00`，切片成 `11-27 09:31`；缺的票下一交易日 09:26 自动纳入。 */
+  var covN = 0;
+  awCodes.forEach(function (code) { var c = aucMap[code]; if (c && c.summary) covN++; });
+  var genStr = aucData && aucData.gen ? String(aucData.gen).replace("T", " ").slice(5, 16) : "—";
+  var meta = '<div class="auc-meta-bar">' + (aucErr ? '<b class="down">⚠ ' + esc(aucErr) + ' · </b>' : '') +
+    esc(aucData && aucData.date || "—") + ' · 候选 ' + (aucData ? aucData.n + '/' + aucData.requested : "—") +
+    ' · 竞价产物 ' + esc(genStr) + ' · 覆盖 ' + covN + '/' + awCodes.length + ' 只' + (covN < awCodes.length ? '（缺 ' + (awCodes.length - covN) + '）' : '') +
     (rows.length < awCodes.length ? ' · 筛选后 ' + rows.length + '/' + awCodes.length : '') +
     ' · 描述性数据，非买卖信号</div>';
+  if (aucData && covN < awCodes.length) meta += '<div class="auc-meta-bar why">缺失的票不在 ' + esc(aucData.date || "—") + ' 09:26 生成的候选里（产物只覆盖当时的盘中名单/持仓/关注池）⇒ 下一交易日 09:26 自动纳入</div>';
   box.innerHTML = meta + h;
-}
-
-/* ---------- H1/H2 ---------- */
-function renderH1H2(data) {
-  var box = document.getElementById("aucH1H2View"); if (!box) return;
-  h1h2Data = data;
-  if (!data || !data.ok || !Array.isArray(data.results) || !data.results.length) {
-    var why = data && data.missing ? ("数据尚未生成（" + (data.why || "未知原因") + "）") : "今日暂无 H1/H2 命中";
-    var lastGen = data && data.gen ? (' <span class="why">最近：' + esc((data.gen || "").replace("T", " ").slice(0, 16)) + ' · 下次 14:50 / 16:00</span>') : "";
-    box.innerHTML = '<div class="pkhd why">' + why + lastGen + '</div>';
-    renderKPIs(); updateMeta(); return;
-  }
-  var genStr = (data.gen || "").replace("T", " ").slice(0, 19);
-  var results = data.results;
-  var h1 = results.filter(function (r) { return r.model === "H1"; });
-  var h2 = results.filter(function (r) { return r.model === "H2"; });
-  var h = '<div class="h1h2-meta">' + genStr + ' · 扫描 ' + data.scanned + ' · 命中 <b>' + data.count + '</b>（H1×' + h1.length + ' H2×' + h2.length + '）</div>';
-  h += '<div class="h1h2-wrap">';
-  results.forEach(function (r) {
-    var isH2 = r.model === "H2";
-    var limPct = /^(30|68)/.test(String(r.code)) ? 20 : 10;
-    var limitUp = r.chg != null && r.chg >= limPct - 0.6;
-    var chgCls = r.chg >= 0 ? "up" : "down";
-    var watched = awCodes.indexOf(r.code) >= 0;
-    var pg = poolMap[r.code] || {};
-    h += '<div class="h1h2-card ' + (isH2 ? "h2" : "h1") + '">';
-    if (watched) h += '<span class="watched-badge">📊 已关注</span>';
-    if (limitUp) h += '<div class="h1h2-limitup">涨停</div>';
-    h += '<div class="h1h2-head"><div><span class="h1h2-name">' + esc(r.name) + '</span><span class="h1h2-code">' + esc(r.code) + '</span></div>';
-    h += '<span class="h1h2-badge ' + (isH2 ? "h2" : "h1") + '">' + esc(r.model) + '</span></div>';
-    h += '<div class="h1h2-head"><span class="h1h2-chg ' + chgCls + '">' + (r.chg >= 0 ? "+" : "") + r.chg + '%</span></div>';
-    h += '<dl class="h1h2-grid">';
-    if (isH2) {
-      h += '<dt>量比</dt><dd>' + r.vr + '</dd><dt>上影</dt><dd>' + r.sh + '%</dd>';
-      h += '<dt>主力</dt><dd>' + r.flow + '亿</dd><dt>蓄势</dt><dd>' + r.accLowVr + '天</dd>';
-      h += '<dt>振幅</dt><dd>' + r.accAmp + '%</dd><dt>评级</dt><dd>' + esc(r.grade) + '</dd>';
-    } else {
-      h += '<dt>量比</dt><dd>' + r.vr + '</dd><dt>上影</dt><dd>' + r.sh + '%' + (r.shadowNote ? ' <span class="h1h2-tag">' + esc(r.shadowNote) + '</span>' : '') + '</dd>';
-      h += '<dt>主力</dt><dd>' + r.flow + '亿</dd><dt>区间位</dt><dd>' + r.pos + '%</dd>';
-      h += '<dt>距MA60</dt><dd>' + (r.dev60 == null ? '—' : r.dev60 + '%') + '</dd><dt>20日</dt><dd>' + r.r20 + '%</dd>';
-      h += '<dt>评级</dt><dd>' + esc(r.grade) + '</dd>';
-    }
-    h += '</dl>';
-    /* v5: 补充 leftside pool 的预挂/止损 */
-    if (pg.limitHint || pg.stopPrice) {
-      h += '<div class="h1h2-plan"><span>预挂 <b>' + (pg.limitHint || r.limit || "—") + '</b></span><span>止损 <b>' + (pg.stopPrice || r.stop || "—") + '</b></span></div>';
-    } else {
-      h += '<div class="h1h2-plan"><span>预挂 <b>' + (r.limit || "—") + '</b></span><span>止损 <b>' + (r.stop || "—") + '</b></span></div>';
-    }
-    h += '<div class="h1h2-actions">';
-    if (!watched) h += '<button class="wbtn wbtn-sm" data-act="aucAdd" data-arg="[&quot;' + r.code + '&quot;]">🔔 加入竞价</button>';
-    h += '</div>';
-    if (limitUp) h += '<div class="h1h2-warn">⚠ 涨停次日缺口风险</div>';
-    h += '</div>';
-  });
-  h += '</div>';
-  box.innerHTML = h;
-  renderKPIs(); updateMeta();
 }
 
 /* ---------- 数据加载 ---------- */
 function loadAuctionMarks(cb) {
   fetch("/api/auction-marks", { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
     aucData = (j && j.ok && Array.isArray(j.candidates)) ? j : null;
+    aucErr = aucData ? null : ((j && j.error) || "竞价产物加载失败");
+    _lastAucTs = Date.now();
     renderTable(); renderKPIs(); updateMeta(); if (cb) cb();
-  }).catch(function () { aucData = null; renderTable(); renderKPIs(); updateMeta(); if (cb) cb(); });
+  }).catch(function () { aucData = null; aucErr = "竞价产物加载失败"; renderTable(); renderKPIs(); updateMeta(); if (cb) cb(); });
 }
 function marketSig(m) {
   var ks = Object.keys(m).sort(), out = [];
@@ -604,7 +587,7 @@ function marketSig(m) {
 function loadMarketLatest(cb) {
   /* 只取关注池行情（/api/ulist 按 secids 给价，与主看板同源），不再全市场拉 /api/snapshot 再遍历；字段与旧映射同口径：f2 现价/f3 涨跌%/f62 主力(元)/f18 昨收/f15 高/f16 低/f8 换手% */
   if (!awCodes.length) { if (cb) cb(); return; }
-  var secids = awCodes.map(function (c) { return emSecid(c); }).join(",");
+  var secids = awCodes.slice(0, AUC_MAX).map(function (c) { return emSecid(c); }).join(",");
   fetch("/api/ulist?secids=" + secids, { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
     var next = {};
     if (j && j.data && Array.isArray(j.data.diff)) {
@@ -637,6 +620,7 @@ function updateMeta() {
   if (h1h2Data && h1h2Data.ok && h1h2Data.count > 0) bits.push("H1/H2 " + h1h2Data.count + " 只"); else bits.push("H1/H2 暂无");
   if (_lastMarketTs) { bits.push("行情 " + ago(_lastMarketTs) + "秒前"); bits.push("信号 " + ago(_lastMarketTs) + "秒前"); }
   if (_lastH1H2Ts) bits.push("H1/H2 " + ago(_lastH1H2Ts) + "秒前");
+  if (_lastAucTs) bits.push("竞价产物 " + ago(_lastAucTs) + "秒前");
   el.textContent = bits.join(" · ");
 }
 
@@ -675,22 +659,26 @@ function applyTheme(t) {
   if (b) { b.textContent = t === "light" ? "🌙" : "☀️"; b.title = t === "light" ? "切到深色" : "切到浅色"; }
 }
 
-/* 竞价页自动刷新节拍（时间感知，防限流）：竞价窗口 09:15-09:25 快 15s、交易时段 09:25-11:30/13:00-15:00 慢 60s、午休/收盘后/周末/开盘前停（不发请求）。 */
+/* 竞价页刷新节拍 = `MarketClock.pollMs("auction", …)`（**唯一实现**在 market_clock.js；三页共用一份相位判定）。
+ * 模块缺失时退回 60s —— 宁可多取一次，也不自作聪明地停掉刷新。 */
 function aucRefreshIv() {
-  var d = new Date();
-  if (d.getDay() === 0 || d.getDay() === 6) return 0;      // 周末
-  var hm = d.getHours() * 60 + d.getMinutes();
-  if (hm < 9 * 60 + 15 || hm >= 15 * 60) return 0;          // 开盘前 / 收盘后
-  if (hm < 9 * 60 + 25) return 15000;                        // 竞价窗口快
-  if (hm >= 11 * 60 + 30 && hm < 13 * 60) return 0;          // 午休
-  return 60000;                                              // 交易时段慢
+  return (typeof MarketClock !== "undefined" && MarketClock.pollMs) ? MarketClock.pollMs("auction", new Date()) : 60000;
 }
 
 /* ---------- 初始化 ---------- */
+/** 历史遗留的大关注池（例如旧版「从自选导入」塞进 2060 只）收窄到上限 —— **明说**，不静默丢。 */
+function aucTrimPool() {
+  if (awCodes.length <= AUC_MAX) return;
+  var was = awCodes.length;
+  awCodes = awCodes.slice(0, AUC_MAX);
+  saveAW();
+  aucToast("关注池从 " + was + " 只收窄为 " + AUC_MAX + " 只（竞价页是焦点池；自选不受影响）");
+}
 function aucBoot() {
   var metaEl = document.getElementById("aucMeta");
   try {
     loadAW();
+    aucTrimPool();
     loadPoolData();
     renderCount(); renderChips(); renderKPIs();
     reloadAll(); updateMeta();
@@ -706,17 +694,20 @@ function aucBoot() {
     if (!awCodes.length) {
       fetch("/api/sync", { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
         if (!j || !j.data || !Array.isArray(j.data.auctionWatch)) return;
-        awCodes = j.data.auctionWatch; lsSet(AW_KEY, JSON.stringify(awCodes)); renderAll();
+        awCodes = j.data.auctionWatch; aucTrimPool(); lsSet(AW_KEY, JSON.stringify(awCodes)); renderAll();
       }).catch(function () {});
     }
     if (metaEl) metaEl.textContent = "就绪 · 关注池 " + awCodes.length + " 只";
-    /* ★ 时间感知刷新节拍（防限流）：竞价窗口 15s、交易时段 60s、午休/收盘后/周末停；停时 60s 复查自动恢复。 */
+    /* ★ 时间感知刷新节拍（MarketClock 是唯一实现）：竞价窗口 15s、交易时段 60s、午休/收盘后/周末停（不发请求）。
+     *   ★ 2026-11-28：产物（/api/auction-marks）每天 09:26 后生成一次 —— 页面若在 09:20 打开，
+     *   此前只能手点 ↻；现在 09:26–10:00 之间发现产物不是今天的就自动重取一次（aucMarksStale）。 */
     var _aucRefreshTimer = null;
     function aucTick() {
       var iv = aucRefreshIv();
       if (iv === 0) { _aucRefreshTimer = setTimeout(aucTick, 60000); return; }
       loadMarketLatest();
       loadH1H2();
+      if (typeof aucMarksStale === "function" && aucMarksStale(new Date(), aucData && aucData.date)) loadAuctionMarks();
       _aucRefreshTimer = setTimeout(aucTick, iv);
     }
     _aucRefreshTimer = setTimeout(aucTick, 15000);

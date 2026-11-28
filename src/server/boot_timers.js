@@ -310,6 +310,8 @@ try {
     let lastH1H2Key = "";
     function tickH1H2() {
       const now = new Date();
+      /* ★ 2026-11-28：休市日不扫（实测周六 16:01 用周五快照扫出 11 条、并把 gen 写成当日 ⇒ 页面与 webhook 当新数据）；日历判不了（null）仍扫。 */
+      if (require(ROOT + "/src/shared/trading_days.js").isTradingDay(now, DATA) === false) return;
       const hhmm = String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
       const dayKey = now.toISOString().slice(0, 10);
       // 14:50 盘中扫描（窗口 14:48–14:55）

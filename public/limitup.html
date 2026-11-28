@@ -29,6 +29,7 @@
     <span class="tgroup"><i class="tlabel" title="这些条件只作用于下方「涨停池」，生效情况在表头上方实时显示">筛选</i>
       <button id="onlyProm" class="chip" type="button" title="只留下昨日涨停、今天晋级（N板→N+1板）的票">仅看晋级</button>
       <button id="onlyHigh" class="chip" type="button" title="只看 2 板及以上">2 板以上</button>
+      <button id="onlyFirst" class="chip" type="button" title="只看今日首板（连板 1）——「2 板以上」的另一端；417 只里通常 9 成是首板">仅首板</button>
       <button id="sealQ70" class="chip" type="button" title="只看封板质量 ≥70（FTShare 评分；不筛次日概率；无数据时为空）">封板质量≥70</button>
       <button id="mainIn" class="chip" type="button" title="只看主力净流入 >0 的票">主力流入</button>
       <button id="earlyThick" class="chip" type="button" title="首封 ≤09:35 且 封单/流通 ≥3%">早封+厚封单</button>
@@ -141,6 +142,7 @@
 </aside>
 
 <footer class="foot">
+  <span><b>刷新</b>：交易时段每 60 秒 · 收盘后每 5 分钟（等 18:00 左右发布龙虎榜）· 休市/盘前不轮询（手动 ↻ 或切回页面即取）。筛选「仅首板」与「2 板以上」是连板数的两端；同时选中必然是 0 只，状态行会点名。</span>
   <span>数据：东方财富 · 涨停池 / 炸板池 / 龙虎榜（60 秒缓存）。涨停池与炸板池为<b>盘中实时</b>；龙虎榜<b>收盘后 18:00 左右发布</b>，未发布时显示最近一个已发布交易日并点名「滞后」。上游偶发空响应会重试一次，仍失败则标「取数失败」——<b>不会把取不到当成 0 家涨停</b>。</span>
   <span>口径：晋级 = 昨日第 N 板今天走到 N+1 板（断板后重新涨停不算晋级）；封板率 = 涨停 ÷（涨停 + 炸板）；新首板 = 今日首板且昨日不在涨停池；断板 = 昨日涨停今日未晋级。</span>
   <span>封板类型：一字板 = 09:25 竞价直接封死、全天未开（买方极强，次日追入难）；T字板 = 09:25 封后盘中被砸开又回封（有可成交窗口，打板族主要目标）；换手板 = 盘中充分换手后封板（分歧转一致）。上游同花顺口径；缺失时按首封/末封/开板次数兜底，不猜。</span>
@@ -153,6 +155,7 @@
 </footer>
 
 <script src="/theme_core.js"></script>
+<script src="market_clock.js"></script>
 <script src="/lhb_spark.js"></script>
 <script src="/table_export.js"></script>
 <script src="/presets.js"></script>

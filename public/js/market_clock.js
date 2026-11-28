@@ -1,0 +1,80 @@
+/* =============================================================================
+ * market_clock.js — 轮询节拍 / 相位 / 页头时间文案的**唯一实现**（★ 2026-11-28）
+ *
+ * 为什么单列一份（实测）：竞价页早就有「时间感知刷新」，而 /limitup 与 /lhb 共用的
+ *   `lhb_app.js` 只有一句 `setInterval(…, 60000)` ⇒ **周六 19:12 仍每 60 秒拉一次 `/api/lhb`**
+ *   （单次响应 475–530KB，服务端 60s 缓存几乎每次都要重建），页头还写着「更新 19:13:08 · 60s 自动刷新」，
+ *   看起来像实时数据（数据日其实是 11-27）。这里把相位判定收成一份纯函数，三页共用。
+ *
+ * 口径（**本机钟点**，不猜节假日）：
+ *   · 周末：0（不轮询；页面首屏仍会取一次）
+ *   · auction：09:15–09:25 快 15s；09:25–11:30 / 13:00–15:00 慢 60s；盘前 / 午休 / 收盘后 0
+ *   · limitup / lhb：09:15–15:05 每 60s；15:05–18:30 每 5 分钟（**等 18:00 龙虎榜发布**）；其余 0
+ *   ⚠ 法定节假日按工作日处理（客户端没有权威日历）：届时服务端走 `data/lhb/` 存档，成本小，
+ *     且页头显示「数据日 YYYY-MM-DD」以免误读 —— 这条已知边界写进 roadmap。
+ *
+ * 本文件不发请求、不写存储、不产生任何买卖信号。
+ * ==========================================================================*/
+"use strict";
+
+function mc2(n) { return n < 10 ? "0" + n : String(n); }
+function mcHM(d) { return d.getHours() * 60 + d.getMinutes(); }
+function mcWeekend(d) { return d.getDay() === 0 || d.getDay() === 6; }
+
+/** 轮询间隔（毫秒；0 = 不该自己轮询，只在首屏 / 手动刷新 / 切回标签页时取）。纯函数，now 可注入。 */
+function mcPollMs(kind, now) {
+  var d = now || new Date();
+  if (mcWeekend(d)) return 0;
+  var hm = mcHM(d);
+  if (kind === "auction") {
+    if (hm < 9 * 60 + 15 || hm >= 15 * 60) return 0;
+    if (hm < 9 * 60 + 25) return 15000;
+    if (hm >= 11 * 60 + 30 && hm < 13 * 60) return 0;
+    return 60000;
+  }
+  if (hm >= 9 * 60 + 15 && hm < 15 * 60 + 5) return 60000;
+  if (hm >= 15 * 60 + 5 && hm < 18 * 60 + 30) return 300000;
+  return 0;
+}
+
+/** 相位：session（盘中/竞价）/ after（已收盘、等龙虎榜）/ pre（未开盘）/ closed（休市或深夜）。 */
+function mcPhase(kind, now) {
+  var d = now || new Date();
+  if (mcWeekend(d)) return "closed";
+  var hm = mcHM(d);
+  if (kind === "auction") {
+    if (hm < 9 * 60 + 15) return "pre";
+    return hm < 15 * 60 ? "session" : "after";
+  }
+  if (hm < 9 * 60 + 15) return "pre";
+  if (hm < 15 * 60 + 5) return "session";
+  return hm < 18 * 60 + 30 ? "after" : "closed";
+}
+
+/** 页头时间文案：会话内写「更新」，其余写「上次刷新」+ 当前节拍（不把休市写成"实时"）。 */
+function mcStatusText(now, day, cached) {
+  var d = now || new Date(), p = mcPhase("limitup", d);
+  var t = mc2(d.getHours()) + ":" + mc2(d.getMinutes()) + ":" + mc2(d.getSeconds());
+  var head = "数据日 " + (day || "—");
+  if (p === "session") return head + " · 更新 " + t + " · 60s 自动刷新" + (cached ? "（缓存）" : "");
+  if (p === "after") return head + " · 上次刷新 " + t + " · 已收盘，5 分钟慢刷（等龙虎榜发布）" + (cached ? "（缓存）" : "");
+  if (p === "pre") return head + " · 上次刷新 " + t + " · 未开盘（手动刷新）";
+  return head + " · 上次刷新 " + t + " · 休市（手动刷新）";
+}
+
+/** 自调度：按 mcPollMs 决定是否调用 fn；间隔为 0 时每 60s 只复查相位（不发请求）。返回 stop()。 */
+function mcStart(kind, fn) {
+  var t = null, stopped = false;
+  function tick() {
+    t = null;
+    if (stopped) return;
+    var iv = mcPollMs(kind, new Date());
+    if (iv > 0) { try { fn(); } catch (e) { /* 单次失败不打断节拍 */ } }
+    t = setTimeout(tick, iv > 0 ? iv : 60000);
+  }
+  var first = mcPollMs(kind, new Date());
+  t = setTimeout(tick, first > 0 ? first : 60000);
+  return function stop() { stopped = true; if (t) clearTimeout(t); };
+}
+
+window.MarketClock = { pollMs: mcPollMs, phase: mcPhase, statusText: mcStatusText, start: mcStart };

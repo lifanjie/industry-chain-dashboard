@@ -412,7 +412,7 @@ const FRONTEND = [
   /* P2 前端拆分：页面 <style> 外链成的样式表（URL 扁平：/dashboard.css 等，磁盘在 public/css/） */
   "public/css/dashboard.css", "public/css/mobile.css", "public/css/auth.css", "public/css/lhb.css", "public/css/us.css", "public/css/nav.css", "public/css/workbench.css", "public/css/auction.css",
   /* C 阶段拆出的前端脚本（顺序与 HTML 里的 <script src> 一致） */
-  "public/js/ui_core.js", "public/js/sectors_panel.js", "public/js/chain_panel.js", "public/js/compare_panel.js", "public/js/backtest_panel.js", "public/js/news_feed_view.js", "public/js/news_filter_parts.js", "public/js/news_filter_view.js", "public/js/news_view.js", "public/js/news_app.js", "public/js/picks_app.js", "public/js/sectors_view.js", "public/js/picks_side_view.js", "public/js/picks_intra_view.js", "public/js/auction_view.js", "public/js/auction_app.js", "public/js/auction_watch_api.js", "public/js/auth_app.js", "public/js/mobile_app.js", "public/js/mobile_boot.js", "public/js/dashboard_app.js", "public/js/push_view.js", "public/js/focus_trap.js", "public/js/dashboard_boot.js", "public/js/event_delegate.js", "public/js/auction_spark.js", "public/js/pw_policy.js", "public/js/sort_registry.js", "public/js/market_data.js", "public/js/quote_source.js", "public/js/chart_view.js", "public/js/positions_panel.js", "public/js/positions.js", "public/js/signals_data.js", "public/js/signals_panel.js", "public/js/signals_view.js", "public/js/render_table.js", "public/js/lhb_app.js", "public/js/lhb_detail.js", "public/js/limitup_ui.js", "public/js/lhb_spark.js", "public/js/lhb_cross.js", "public/js/lhb_ops.js", "public/js/table_export.js",
+  "public/js/ui_core.js", "public/js/sectors_panel.js", "public/js/chain_panel.js", "public/js/compare_panel.js", "public/js/backtest_panel.js", "public/js/news_feed_view.js", "public/js/news_filter_parts.js", "public/js/news_filter_view.js", "public/js/news_view.js", "public/js/news_app.js", "public/js/picks_app.js", "public/js/sectors_view.js", "public/js/picks_side_view.js", "public/js/picks_intra_view.js", "public/js/auction_view.js", "public/js/auction_app.js", "public/js/auction_watch_api.js", "public/js/auth_app.js", "public/js/mobile_app.js", "public/js/mobile_boot.js", "public/js/dashboard_app.js", "public/js/push_view.js", "public/js/focus_trap.js", "public/js/dashboard_boot.js", "public/js/event_delegate.js", "public/js/auction_spark.js", "public/js/auction_h1h2.js", "public/js/pw_policy.js", "public/js/sort_registry.js", "public/js/market_data.js", "public/js/quote_source.js", "public/js/chart_view.js", "public/js/positions_panel.js", "public/js/positions.js", "public/js/signals_data.js", "public/js/signals_panel.js", "public/js/signals_view.js", "public/js/render_table.js", "public/js/lhb_app.js", "public/js/lhb_detail.js", "public/js/limitup_ui.js", "public/js/lhb_spark.js", "public/js/lhb_cross.js", "public/js/lhb_ops.js", "public/js/table_export.js",
   /* 期货看板渲染（自包含：自带挂载/弹窗/刷新） */
   "public/js/futures_view.js",
   /* 选股连榜面板渲染（同上；并给主表名称列提供连榜徽章） */
@@ -421,7 +421,7 @@ const FRONTEND = [
   "public/js/cyq_view.js",
   /* 隔夜美股独立页（自包含：只消费 /api/us + /api/fx + /api/uskline）
    * ★ 2026-11-09 v2：us_core（排序/格式化）、us_chains（A股链评估表 + 行业卡）必须在 us_app 之前加载。 */
-  "public/js/us_core.js", "public/js/us_chains.js", "public/js/us_app.js", "public/js/theme_core.js",
+  "public/js/us_core.js", "public/js/us_chains.js", "public/js/us_app.js", "public/js/theme_core.js", "public/js/market_clock.js",
   /* 主看板 → 独立页的深链（?preset=&q=）；单独一份，避免主脚本继续变长 */
   "public/js/us_link.js",
   /* 顶部工作台切换器（四页共用；2026-11-07 替代常驻 tabs） */
@@ -593,6 +593,7 @@ const DYNAMIC_REQUIRES = [
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/chain_late.js")', target: "src/server/chain_late.js", why: "交易日 21:00–21:40 的盘后晚窗补跑（events/sectors/sentiment）" },
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/news_push_day.js")', target: "src/server/news_push_day.js", why: "白天 11:35 / 15:10 把已分析的消息面推到生产" },
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/h1h2_scan.js")', target: "src/server/h1h2_scan.js", why: "H1/H2 购买提示定时扫描（14:50+16:00；★ aa7ff21 新增，漏登记）" },
+  { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/shared/trading_days.js")', target: "src/shared/trading_days.js", why: "H1/H2 定时扫描的交易日闸（★ 2026-11-28：休市日不扫，避免用上一交易日快照重写 gen / 重复推 webhook）" },
   /* ★ h1h2_scan.js 内部的 5 处数据装载（2026-11-25 起**全部**走 FR.freshRequire）：打包器正则 /require\(/
    *   不匹配 freshRequire（大小写不同），下面两条只为**留痕**（target 必须仍进包：见 DATA / RUNTIME_OPTIONAL）。 */
   { file: "src/server/h1h2_scan.js", expr: 'FR.freshRequire(path.join(DATA, "leftside_watch.json"))', target: "data/leftside_watch.json", why: "左侧观察池（候选集来源）" },

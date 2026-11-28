@@ -67,9 +67,11 @@ section("1. 8 条节拍都在（少一条就是「永远不跑、也看不出来
     /NIGHT_OFF/.test(SRC) && /NEWS_SCAN_OFF/.test(SRC) && /NEWS_FEED_OFF/.test(SRC) && /SNAPSHOT_OFF/.test(SRC));
   chk("★ 就绪日志仍在（没有它，排查时分不清「模块没挂上」和「还没到点」）",
     /\[chain\] 收盘链已接入/.test(SRC) && /\[fut-alerts\] 已启用/.test(SRC) && /\[news-agent\]|夜间消息面/.test(SRC));
-  chk("★ H1/H2 购买提示节拍已接线且盘后改 16:00（14:50 盘中 + 16:00 盘后；旧窗口 21:58–22:10 不在）",
-    /tag: "14:50"/.test(SRC) && /tag: "16:00"/.test(SRC) &&
-    /"15:58"/.test(SRC) && /"16:10"/.test(SRC) && !/"21:58"/.test(SRC) && !/"22:10"/.test(SRC));
+  chk("★ H1/H2 购买提示节拍已接线且盘后改 16:00（14:50 盘中 + 16:00 盘后；旧窗口 21:58–22:10 不在）；★ 2026-11-28 起带交易日闸，且 2026-11-28（周六）判 false、2026-11-25（周三）不判 false",
+    /tag: "14:50"/.test(SRC) && /tag: "16:00"/.test(SRC) && /isTradingDay\(now, DATA\) === false/.test(SRC) &&
+    /"15:58"/.test(SRC) && /"16:10"/.test(SRC) && !/"21:58"/.test(SRC) && !/"22:10"/.test(SRC) &&
+    require(path.join(ROOT, "src", "shared", "trading_days.js")).isTradingDay(new Date(2026, 10, 28, 16, 0), path.join(ROOT, "data")) === false &&
+    require(path.join(ROOT, "src", "shared", "trading_days.js")).isTradingDay(new Date(2026, 10, 25, 16, 0), path.join(ROOT, "data")) !== false);
 }
 
 /* ============================ 2. 模块真能加载（真 require，不抛） ============================ */

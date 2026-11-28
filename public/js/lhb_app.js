@@ -15,7 +15,7 @@
   var LS = (function () { try { return window.localStorage; } catch (e) { return null; } })();
 
   var S = {
-    data: null, loading: false, q: "", onlyProm: false, onlyHigh: false, sealQ70: false, mainIn: false, earlyThick: false, sealFlt: "", intentFlt: "", flt: "", crossFlt: "", page: 1, pageSize: 10, hideCols: {}, colOrder: [], colW: {},
+    data: null, loading: false, q: "", onlyProm: false, onlyHigh: false, onlyFirst: false, sealQ70: false, mainIn: false, earlyThick: false, sealFlt: "", intentFlt: "", flt: "", crossFlt: "", page: 1, pageSize: 10, hideCols: {}, colOrder: [], colW: {},
     mode: "chain", concept: null, ldTab: "market", lead: {}, leadWhy: {},
     cross: { zt: {}, zb: {}, lhb: {}, sameDay: false },
     sort: {
@@ -361,8 +361,7 @@
   }
   function ztRows() {
     var rows = ((S.data && S.data.zt && S.data.zt.rows) || []).filter(matchQ);
-    if (S.onlyProm) rows = rows.filter(function (r) { return r.promoted; });
-    if (S.onlyHigh) rows = rows.filter(function (r) { return r.lbc >= 2; });
+    if (S.onlyProm) rows = rows.filter(function (r) { return r.promoted; }); if (S.onlyHigh) rows = rows.filter(function (r) { return r.lbc >= 2; }); if (S.onlyFirst) rows = rows.filter(function (r) { return r.lbc === 1; });   /* ★ 2026-11-28：「仅首板」=「2 板以上」的另一端（417 只里 388 只首板） */
     if (S.sealQ70) rows = rows.filter(function (r) { return r.ftSealQuality && r.ftSealQuality.score != null && r.ftSealQuality.score >= 70; });
     if (S.mainIn) rows = rows.filter(function (r) { return num(r.mainFlow) > 0; });
     if (S.earlyThick) rows = rows.filter(function (r) { var m = hhmmMin(r.firstSeal); return m != null && m <= 9 * 60 + 35 && LhbDetail.sealRatio(r) >= 3; });
@@ -773,7 +772,7 @@
     var rs = (d.zt && d.zt.reasons) || null;
     var rsnNote = rs ? (rs.ok ? " · 原因 " + rs.matched + "/" + rs.total : " · 原因取不到") : "";
     if ($("ztNote")) $("ztNote").textContent = "共 " + zt.length + " 只" + (onLhb == null ? "" : " · 其中 " + onLhb + " 只同时上龙虎榜") + rsnNote +
-      (S.onlyProm ? " · 仅晋级" : "") + (S.onlyHigh ? " · 2 板以上" : "") + (S.sealQ70 ? " · 封板质量≥70" : "") + (S.mainIn ? " · 主力流入" : "") + (S.earlyThick ? " · 早封+厚封单" : "") + (S.sealFlt ? " · " + S.sealFlt : "") + (S.intentFlt ? " · 意图:" + S.intentFlt : "") + (S.concept ? " · 已按概念筛选" : "") + (S.q ? " · 搜索「" + S.q + "」" : "");
+      (S.onlyProm ? " · 仅晋级" : "") + (S.onlyHigh ? " · 2 板以上" : "") + (S.onlyFirst ? " · 仅首板" : "") + (S.sealQ70 ? " · 封板质量≥70" : "") + (S.mainIn ? " · 主力流入" : "") + (S.earlyThick ? " · 早封+厚封单" : "") + (S.sealFlt ? " · " + S.sealFlt : "") + (S.intentFlt ? " · 意图:" + S.intentFlt : "") + (S.concept ? " · 已按概念筛选" : "") + (S.q ? " · 搜索「" + S.q + "」" : "");
     if ($("zbNote")) $("zbNote").textContent = "共 " + zb.length + " 只 · 封板率 = 涨停 ÷（涨停 + 炸板）" + (S.q ? " · 搜索「" + S.q + "」· 命中 " + zb.length + " 只" : "");
     var lb = d.lhb || {};
     /* 净买合计/买卖家数：服务端 `lhb.summary` 是唯一实现；旧缓存缺它时才用展示层兜底求和 */
@@ -803,7 +802,7 @@
       .then(function(j) {
         if(!j||!j.ok){setErr((j&&j.error)||"取数失败");if(!S.data)S.data={ok:false};}else{setErr("");S.data=j;}
         S.loading=false; if(rb){rb.disabled=false;rb.textContent="↻ 刷新";}
-        var ao=$("asOf"); if(ao)ao.textContent="更新 "+new Date().toLocaleTimeString("zh-CN",{hour12:false})+(j&&j.cached?"（缓存）":"")+" · 60s 自动刷新";
+        var ao=$("asOf"); if(ao)ao.textContent=window.MarketClock?MarketClock.statusText(new Date(),(j&&j.day)||(S.data&&S.data.day)||"",!!(j&&j.cached)):("更新 "+new Date().toLocaleTimeString("zh-CN",{hour12:false})+(j&&j.cached?"（缓存）":"")+" · 60s 自动刷新");   /* ★ 2026-11-28：时间文案由 MarketClock 统一（数据日 + 上次刷新 + 节拍），不再把休市写成「实时」 */
         renderKpis(); renderAll();
       })
       .catch(function (e) {
@@ -820,7 +819,7 @@
       var el = $(id);
       if (el) el.addEventListener("input", function (e) { S.q = e.target.value.trim(); S.page = 1; renderAll(); });
     });
-    [["onlyProm", "onlyProm"], ["onlyHigh", "onlyHigh"], ["sealQ70", "sealQ70"], ["mainIn", "mainIn"], ["earlyThick", "earlyThick"]].forEach(function (p) {
+    [["onlyProm", "onlyProm"], ["onlyHigh", "onlyHigh"], ["onlyFirst", "onlyFirst"], ["sealQ70", "sealQ70"], ["mainIn", "mainIn"], ["earlyThick", "earlyThick"]].forEach(function (p) {
       var el = $(p[0]);
       if (!el) return;
       el.addEventListener("click", function () { S[p[1]] = !S[p[1]]; this.classList.toggle("on", S[p[1]]); renderAll(); });
@@ -885,7 +884,7 @@
     var bt = $("btnTheme"); if (bt) bt.addEventListener("click", function () { applyTheme(Theme.toggle()); });
     /* 涨停板页专有交互（列管理 / 排序下拉 / 行下钻 / 复制导出）：模块只在 /limitup 加载，别处不存在 ⇒ 此处判空。 */
     if (window.LimitupUI) window.LimitupUI.mount({ state: S, renderAll: renderAll, baseCols: COLS, analysis: analysis, sealType: sealType, chainsOf: chainsOf, leadOf: leadOf });
-    setInterval(function () { if (!document.hidden) load(false); }, 60000);
+    if (window.MarketClock) window.MarketClock.start("limitup", function () { if (!document.hidden) load(false); }); else setInterval(function () { if (!document.hidden) load(false); }, 60000);   /* ★ 2026-11-28：旧实现是无条件 setInterval(60s) —— 实测周六 19:12 仍每 60 秒拉一次 /api/lhb（475–530KB） */
     document.addEventListener("visibilitychange", function () { if (!document.hidden) load(false); });
   }
   /* 主题落地走 theme_core 的 `Theme.apply`（唯一实现；此前本页自己又拼了一遍 data-theme）。 */

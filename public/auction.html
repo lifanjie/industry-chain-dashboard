@@ -70,12 +70,15 @@
 
 <footer class="wb-foot">
   <div><b>竞价数据</b>：交易日 09:26 后自动生成 · 自动刷新：竞价窗口 15 秒 / 交易时段 60 秒 / 收盘后停。</div>
+  <div><b>关注池</b>：上限 <b>100 只</b>（焦点池；自选不受影响）。「无轨迹」= 该票不在当日 09:26 生成的候选里 ⇒ 下一交易日 09:26 自动纳入；元信息条会写「覆盖 M/N 只」。</div>
   <div><b>信号图例</b>：🔴 买入信号 = 低位+量能配合+质量达标 · 🟢 回避信号 = 追高/质量差/过热 · ⚪ 观望 = 无明确方向。</div>
   <div><b>H1/H2</b>：14:50 盘中 + 16:00 盘后自动扫描 leftside_watch.pool · 纯观察提示，非买入信号。</div>
   <div><b>免责声明</b>：所有信号均为描述性数据（价/量/均线/评级），不构成买卖建议；H1/H2 均无已验证超额收益。</div>
 </footer>
 
 <script src="/theme_core.js"></script>
+<script src="auction_h1h2.js"></script>
+<script src="market_clock.js"></script>
 <script src="/presets.js"></script>
 <script src="/daily_bars.js"></script>
 <script src="/dashboard_boot.js"></script>

@@ -119,6 +119,7 @@
     if (S.q) out.push("搜索「" + S.q + "」");
     if (S.onlyProm) out.push("仅晋级");
     if (S.onlyHigh) out.push("2 板以上");
+    if (S.onlyFirst) out.push("仅首板");
     if (S.sealQ70) out.push("封板质量≥70");
     if (S.mainIn) out.push("主力流入");
     if (S.earlyThick) out.push("早封+厚封单");
@@ -130,10 +131,10 @@
   function clearFilters() {
     var S = U.deps && U.deps.state;
     if (!S) return;
-    S.q = ""; S.page = 1; S.onlyProm = false; S.onlyHigh = false; S.sealQ70 = false;
+    S.q = ""; S.page = 1; S.onlyProm = false; S.onlyHigh = false; S.onlyFirst = false; S.sealQ70 = false;
     S.mainIn = false; S.earlyThick = false; S.sealFlt = ""; S.intentFlt = ""; S.concept = null;
     var q = $("q"); if (q) q.value = "";
-    ["onlyProm", "onlyHigh", "sealQ70", "mainIn", "earlyThick"].forEach(function (id) {
+    ["onlyProm", "onlyHigh", "onlyFirst", "sealQ70", "mainIn", "earlyThick"].forEach(function (id) {
       var b = $(id); if (b) b.classList.remove("on");
     });
     ["sealFlt", "intentFlt"].forEach(function (id) { var s = $(id); if (s) s.value = ""; });
