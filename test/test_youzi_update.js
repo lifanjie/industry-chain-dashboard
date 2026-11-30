@@ -54,12 +54,14 @@ console.log("\n=== 2. 生成的模块 / diff / 当前名单 ===");
     d.added.join() === "D" && d.removed.join() === "B" && d.changed.join() === "A",
     JSON.stringify(d));
   const cur = U.loadCurrent();
-  chk("⑦ 当前名单：191 个营业部、v2026-06-24、至少一个「章盟主」别名",
-    Object.keys(cur.seats).length === 191 && cur.version === "2026-06-24" &&
-    Object.keys(cur.seats).some(k => cur.seats[k].alias === "章盟主"),
-    "n=" + Object.keys(cur.seats).length + " v=" + cur.version);
+  const cc = U.confCounts(cur.seats);
+  chk("⑦ 当前名单：317 个营业部（A/B 191 + C-only 126）、v2026-11-30、至少一个「章盟主」、C 层无名号",
+    Object.keys(cur.seats).length === 317 && cc.A + cc.B === 191 && cc.C === 126 && cur.version === "2026-11-30" &&
+    Object.keys(cur.seats).some(k => cur.seats[k].alias === "章盟主") &&
+    Object.keys(cur.seats).filter(k => cur.seats[k].conf === "C").every(k => !cur.seats[k].alias),
+    "n=" + Object.keys(cur.seats).length + " v=" + cur.version + " " + JSON.stringify(cc));
   const out = execFileSync(process.execPath, [path.join(ROOT, "tools", "youzi_seats_update.js"), "--check"], { encoding: "utf8" });
-  chk("⑧ `--check` 真跑：退出 0 且打印 191 / 异常 0", /191 个营业部/.test(out) && /异常 0/.test(out), out.trim().split(/\r?\n/)[0]);
+  chk("⑧ `--check` 真跑：退出 0 且打印 317 / 异常 0 / 分层", /317 个营业部/.test(out) && /异常 0/.test(out) && /"C":126/.test(out), out.trim().split(/\r?\n/)[0]);
 }
 
 console.log("\n" + (fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 通过 " + pass + " 项（全部通过）"));

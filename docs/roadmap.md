@@ -1461,3 +1461,15 @@ assert-counts 基线留 88（偏松提示如实披露，收紧另需批准）。
 
 **剩余**：`688827` 这类次新要 `f100` 的 `f26`（上市日）才能进"待日线"名单，本机拿不到 ⇒ 拒收并点名；龙虎榜那 14 只（可转债/ST）本就不该进股票池。
 ⚠ 首轮重算**漏了 `picks`/`leftside`**，被 `test_badge_clock` 的 N358（现算 839/1997 vs 面板 785/1916）当场抓到 ⇒ 补跑 `--only=picks,leftside --refetch`（**picks 1805.9s** 冷启动全量重算 + leftside 55.6s）后面板 n=2687 / turns=839 / pool=1997，与现算逐只一致。
+
+## §七百九十一 涨停板/龙虎榜：主表进首屏 + 游资 A/B/C 分层 + 席位按日批量（2026-11-30）
+
+**用户三件事**：① 涨停板与龙虎榜的信息架构/UI 优化；② 核对并更新龙虎榜游资名称；③ 优化数据来源查询效率。
+
+**观测（全部实测）**：`/api/lhb` **488 KB 未压缩**（zt 300 / lhb 40 / zb 18）⇒ 交易时段每 60 秒 = 单标签页 ~29 MB/h；`gzip(6)` **98 KB / 8 ms**（Live.build 那一层 181 KB → 41 KB）。涨停池 `mainFlow` **0/226**（`lhb_live.js` 里 `require("fresh_require")(path.join(DATA,…))` 是裸 require + 未声明 path/DATA ⇒ 每次 ReferenceError 被 catch 吞掉，「主力流入」筛选与「主力」徽章从未生效）；修后同日 **223/226**、炸板 34/34，`day=2026-11-27` 回放 **0 行**。席位：逐股 2 请求/只（实测 2 只 158 ms ⇒ 85 只需 170 个请求），按日批量 **BUY/SELL 430+430 行 / 74 只 / 2 个请求**（11-30：85 只 / 1008 行）。游资覆盖（近 10 交易日：6,240 营业部行 / 1,216 家 / 2,881 亿）：A/B **44.2% 行 · 44.4% 金额**（84 家出现），收 C-低后 **54.6% / 68.9%**；「华宝证券上海东大名路」10 日 54 次 / **327.6 亿** 之前被整段丢弃，现在进 C 层。IA：涨停板 `docH 4265 → 1907`、`#sec-zt` 顶部 **1851 → 276**（主表进首屏）；龙虎榜 `docH 1982 → 1785`，**同时新增 549 px 游资面板**（多日/近5日/交叉折进 `<details>`）；390 视口两页仍无横向溢出。
+
+**落地**：`http_json.js`（gzip 唯一实现，`lhb_api` 委托）、`lhb_seats_day.js`（按日批量 + 落盘 + `day_cache` 判据 + 翻页 + partial）、`lhb_youzi.js`（同日聚合，超时 1.5s 只写原因）、`lhb_live` 同日守卫 + 龙虎榜/原因并行、`youzi_seats.js`（A/B）+ `youzi_seats_c.js`（C，**拆分而不抬长度棘轮**）、`lhb_detail` C 暗色标签与席位汇总、`public/js/lhb_youzi.js`（面板，A/B Top12 + C 折叠）、两页 `<details>` 重排、`tools/youzi_seats_audit.js`（只读审计，样本不足 exit 2）、`tools/lhb_perf.js`（基准）。新增 7 个套件并登记 `check` + `ci.sh`；`sw CACHE v252 → v253`；`constraints:update` 记录壳指纹与新套件。
+
+**判据**：`node tools/lhb_perf.js`（体积/耗时）· `node tools/youzi_seats_audit.js --days=10`（覆盖率）· `node test/page_probe.js --page=lhb|limitup [--mobile] --eval=…`（docH/首屏）· `npm run check`。
+
+**遗留（如实报）**：`test_lhb_prob_v2` 的「真数据验收」红 —— 活样本重算的 holdout `status=failed`（Brier 0.1693 / ECE **6.3% > 5%**），而冻结文件 `prob_eval.json` 记的是旧窗口 passed。这不是本轮改动（未碰 `lhb_prob_model/history/hist`），但它意味着**预注册的生产模型在当前样本上不再达标** ⇒ 需按 0d 纪律人工决定（换模型/重冻结），本轮**没有**改模型、也没有改这条断言。

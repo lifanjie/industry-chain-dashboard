@@ -1,0 +1,96 @@
+/* =============================================================================
+ * lhb_youzi.js — 龙虎榜页「今日游资席位」面板（2026-11-30 新增）
+ *
+ * 数据来源：`/api/lhb` 的 `lhb.youzi`（服务端 `src/server/lhb_youzi.js` 的唯一聚合）。
+ *   本文件**不取数、不重算口径、不猜标签**：只把服务端给的 A/B 席位与 C-低分开展示。
+ *
+ * 展示纪律：
+ *   · 主列表**只有 A/B 层**（有公开名单命中）；C-低单独折叠在「低置信」里，写明"单项观测、不进排序"；
+ *   · 每行给「名号 / 营业部 / 买入 / 卖出 / 净额 / 涉及个股」，个股点击 = 写入搜索框（复用既有筛选）；
+ *   · 空/滞后/失败/统计中**各给不同理由**，不画 0（`lhb.youzi.ok === false` 时直接显示 why）；
+ *   · 金额单位亿元；缺字段显示「—」，不补 0。
+ * ==========================================================================*/
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]; }); }
+  function num(v) { return typeof v === "number" && isFinite(v) ? v : null; }
+  function yi(v) { var n = num(v); if (n == null) return "—"; var s = (n / 1e8).toFixed(2); return s === "-0.00" ? "0.00" : s; }
+  function cls(v) { var n = num(v); return n == null ? "" : (n > 0 ? "up" : (n < 0 ? "down" : "flat")); }
+  function tag(kind, text, title) { return "<span class='tag " + kind + "'" + (title ? " title='" + esc(title) + "'" : "") + ">" + esc(text) + "</span>"; }
+
+  /** 一行：名号 + 营业部（单行省略，全文在 title）+ 金额 + 涉及个股（点击定位，不新开页）。 */
+  function rowHtml(x) {
+    var label = x.alias ? esc(x.alias) : (x.cats && x.cats.indexOf("youzi") >= 0 ? "游资" : "量化");
+    var codes = (x.codes || []).slice(0, 6).map(function (c) {
+      return "<button class='yzcode' type='button' data-yz-code='" + esc(c) + "' title='在下方榜单定位 " + esc(c) + "'>" + esc(c) + "</button>";
+    }).join("");
+    var more = (x.codes || []).length > 6 ? "<span class='sub'> +" + ((x.codes || []).length - 6) + "</span>" : "";
+    return "<tr><td class='yzname'><b>" + label + "</b>" +
+      " <span class='sub yzfull' title='" + esc(x.name) + "'>" + esc(x.name) + "</span></td>" +
+      "<td class='up'>" + yi(x.buy) + "</td><td class='down'>" + yi(x.sell) + "</td>" +
+      "<td class='" + cls(x.net) + "'>" + (x.net == null ? "—" : (x.net > 0 ? "+" : "") + yi(x.net)) + "</td>" +
+      "<td class='yzcodes'>" + (codes || "<span class='sub'>—</span>") + more + "</td></tr>";
+  }
+  function tableHtml(id, rows, emptyText) {
+    return "<div class='tblwrap yzwrap'><table id='" + id + "' class='yztbl'><thead><tr><th>名号 / 营业部</th><th>买入(亿)</th><th>卖出(亿)</th><th>净额(亿)</th><th>涉及个股</th></tr></thead><tbody>" +
+      (rows.length ? rows.map(rowHtml).join("") : "<tr><td colspan='5' class='empty'>" + esc(emptyText) + "</td></tr>") + "</tbody></table></div>";
+  }
+
+  /** 面板 HTML（纯函数；套件直接喂 payload 测）。 */
+  function panelHtml(S) {
+    var d = S && S.data;
+    if (!d) return "<div class='empty'>加载中…</div>";
+    if (!d.ok) return "<div class='empty'>没有数据（取数失败或未到发布日）</div>";
+    var y = (d.lhb || {}).youzi;
+    if (!y) return "<div class='empty'>服务端未返回游资统计（旧版本接口或缓存）</div>";
+    if (!y.ok) return "<div class='empty'>" + esc(y.why || "游资统计不可用") + "</div>";
+    var seats = y.seats || [], low = y.lowConf || [];
+    var dayTxt = String(y.day || "—").replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
+    var head = "<div class='yzsum'>榜单日 " + esc(dayTxt) + " · A/B 席位 <b>" + (y.aN || 0) + "</b> 席（覆盖 " + (Object.keys(y.byCode || {}).length) + " 只票）" +
+      " · 低置信 " + (y.cN || 0) + " 席" + (y.cached ? " · 缓存" : " · 刚取") + (y.partial ? " · <b>部分取数失败</b>" : "") + "</div>";
+    /* 首屏只铺 Top 12（42 席全铺实测高 2131px，把整页拉到 3536px）；其余折叠。 */
+    var TOPN = 12, top = seats.slice(0, TOPN), rest = seats.slice(TOPN);
+    var main = tableHtml("youziTbl", top, "今日没有 A/B 名单命中的席位（行业/名单未覆盖 ≠ 没有游资）");
+    var more = rest.length ? "<details class='yzmore'><summary>其余 " + rest.length + " 席（按买入额降序）</summary>" +
+      tableHtml("youziTblMore", rest, "") + "</details>" : "";
+    var lowHtml = low.length
+      ? "<details class='yzlow'><summary>低置信席位 " + low.length + " 席（C-低：单项观测，<b>不进排序/统计</b>）</summary>" +
+        tableHtml("youziLowTbl", low, "") + "</details>"
+      : "";
+    return head + main + more + lowHtml;
+  }
+
+  function render(S) {
+    var box = $("youziBox");
+    if (!box) return;
+    box.innerHTML = panelHtml(S);
+    var note = $("youziNote"), d = S && S.data, y = d && d.lhb && d.lhb.youzi;
+    if (note) {
+      if (!y) note.textContent = "";
+      else if (!y.ok) note.textContent = y.why || "不可用";
+      else note.textContent = "A/B 只统计公开名单命中；C-低只作提示，不指认 · 每只票只取金额量级最大的那条上榜原因";
+    }
+  }
+
+  /* 个股点击 = 写入搜索框（复用既有筛选，不新开页面/不发请求） */
+  function onClick(e) {
+    var t = e.target;
+    if (!t || !t.closest) return;
+    var btn = t.closest("[data-yz-code]");
+    if (!btn) return;
+    var q = $("q"), code = btn.getAttribute("data-yz-code");
+    if (!q || !code) return;
+    q.value = code;
+    q.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  var mounted = false;
+  function mount() {
+    if (mounted) return;
+    document.addEventListener("click", onClick);
+    mounted = true;
+  }
+
+  window.LhbYouzi = { render: render, mount: mount, panelHtml: panelHtml, rowHtml: rowHtml,
+    _pure: { panelHtml: panelHtml, rowHtml: rowHtml, yi: yi } };
+})();

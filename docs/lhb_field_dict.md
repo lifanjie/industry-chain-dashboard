@@ -94,3 +94,16 @@
 - **复现**：`node tools/lhb_quality_study.js --json`（只读；`--no-ret` 跳过收益口径）。
 - **边界**：收益口径只用有次日日线的 **9,831 / 16,790** 条（日线池 1,649 只），与非日线全样本的涨停率**不可混用**；
   日线口径、非交易建议。模型/评分要改必须另写预注册（`docs/lhb_dim_prereg.md` §七）。
+
+## 七、游资 / 席位字段（2026-11-30 新增）
+
+| 字段 | 来源 | 口径 / 坑 |
+|---|---|---|
+| `lhb.youzi.aN` / `.cN` | `src/server/lhb_youzi.js` | A/B 层命中席位数 / C-低层席位数（**按席位去重**，不是上榜家数） |
+| `lhb.youzi.seats[]` | 同上 | 只含 **A/B**：`name/alias/cats/buy/sell/net/n/codes`；**C 不进这里** |
+| `lhb.youzi.lowConf[]` | 同上 | 只有 **C-低**（单项观测）：`alias` 恒为 null（**不指认**），页面暗色显示、不进排序 |
+| `lhb.youzi.byCode{code}` | 同上 | 单只票的 `aN/cN/topAlias/buyAB/sellAB`；只给**有标签**的票 |
+| 金额口径 | `lhb_seats_day` | 每只票**只取第一组**（金额量级最大的上榜原因）——不同原因的金额**不可相加**（连续三日 vs 单日会重叠） |
+| 席位批量 | `src/fetch/lhb_seats_day.js` | 按 `TRADE_DATE` 一次取全天（2 个请求/天），落盘 `<数据根>/lhb/seats/YYYYMMDD.json`；可用性判据复用 `day_cache`（18:05 后终版） |
+| 置信度 | `src/shared/youzi_seats.js` + `youzi_seats_c.js` | A-高/B-中 在主文件，C-低 拆到 `_c.js`；**C 永不生成 alias**、不覆盖同名 A/B |
+| `mainFlow`（涨停池行） | `market_latest.json` | **只注入同日快照**（`snapDay === day`）；历史回放必须为 null（实测 11-27 回放 0 行） |

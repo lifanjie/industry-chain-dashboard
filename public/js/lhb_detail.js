@@ -286,11 +286,12 @@
   function seatTag(r) {
     if (!r || !r.youzi || !r.youzi.cats || !r.youzi.cats.length) return "";
     var cats = r.youzi.cats.slice().sort(function (a, b) { return a === "youzi" ? -1 : (b === "youzi" ? 1 : 0); });
+    var low = r.youzi.conf === "C";   /* ★ 2026-11-30：C-低只作暗色提示，不生成人名、不进主表统计 */
     return cats.map(function (c) {
-      var label = c === "quant" ? "量化" : (r.youzi.alias || "游资");
+      var label = low ? ((c === "quant" ? "量化" : "游资") + "·低") : (c === "quant" ? "量化" : (r.youzi.alias || "游资"));
       var title = (c === "quant" ? "公开名单：量化" : ("公开名单：游资" + (r.youzi.alias ? " · " + r.youzi.alias : ""))) +
-        "（" + r.youzi.version + "）；仅标签，不指认";
-      return tag(c === "quant" ? "quant" : "youzi", label, title);
+        "（" + r.youzi.version + "）" + (low ? " · 置信度 C-低（单项观测），只作提示" : "") + "；仅标签，不指认";
+      return tag(low ? "lowconf" : (c === "quant" ? "quant" : "youzi"), label, title);
     }).join("");
   }
   function seatTable(title, rows, side) {
@@ -324,7 +325,8 @@
           return "<option value='" + i + "'>" + esc(g.reason) + "（买 " + g.buy.length + " / 卖 " + g.sell.length + "）</option>";
         }).join("") + "</select>"
       : "";
-    box.innerHTML = "<div class='dseatNote'>东财营业部明细 · 同一上榜原因下买/卖各 Top5 · 单位亿元 · 游资/量化标签及名号来自公开复盘名单（仅标签，不指认；未命中不标）" +
+    var yz = data.youzi || {}, ysum = (yz.aN || yz.cN) ? (" · 知名游资 <b>" + yz.aN + "</b> 席" + (yz.buyAB ? "（A/B 净买 " + yi(yz.buyAB) + " 亿）" : "") + (yz.cN ? " · 低置信 " + yz.cN : "")) : "";
+    box.innerHTML = "<div class='dseatNote'>东财营业部明细 · 同一上榜原因下买/卖各 Top5 · 单位亿元 · 游资/量化标签及名号来自公开复盘名单（仅标签，不指认；未命中不标）" + ysum +
       (data.partial ? " · <b>部分取数失败</b>：" + esc((data.errors || []).join("；")) : "") + "</div>" +
       sel + "<div id='dSeatBody'></div>";
     renderSeatGroup(data, 0);

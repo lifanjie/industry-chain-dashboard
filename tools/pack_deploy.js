@@ -97,10 +97,11 @@ const BACKEND = [
   "src/server/auction_marks.js", "src/server/auction_vol_ratio.js", "src/server/h1h2_scan.js", "src/fetch/auction_fetch.js", "src/server/auction_archive.js",
   /* ★ 2026-11-06：龙虎榜/涨停板晋级看板的取数（src/fetch/lhb_live.js，60s 缓存 + 晋级率聚合）与
    *   `/api/lhb` 路由（src/server/lhb_api.js）。页面是 public/lhb.html（FRONTEND 三件套之一）。 */
-  "src/fetch/lhb_live.js", "src/fetch/lhb_seats.js", "src/server/lhb_api.js",
+  "src/fetch/lhb_live.js", "src/fetch/lhb_seats.js", "src/shared/http_json.js", "src/fetch/lhb_seats_day.js",
+  "src/server/lhb_api.js", "src/server/lhb_youzi.js",
   /* ★ 2026-11-06：每日池落盘（shared/lhb_store 是本日快照的唯一读写；server/lhb_archive 是回填/回放 CLI）
    *   与涨停原因取数（fetch/zt_reason，同花顺）。三者都被 lhb_live / lhb_api 消费，漏登记 = 部署后 502。 */
-  "src/fetch/zt_reason.js", "src/shared/lhb_store.js", "src/server/lhb_archive.js", "src/shared/youzi_seats.js",
+  "src/fetch/zt_reason.js", "src/shared/lhb_store.js", "src/server/lhb_archive.js", "src/shared/youzi_seats.js", "src/shared/youzi_seats_c.js",
   /* ★ 2026-11-06：打板预测的分析层（纯函数）与 246 天历史池（取数/派生/stats）。页面只读 stats，
    *   两者都必须进包；漏登记 = 部署后 analysis:null / 历史池生成命令不可用。 */
   "src/server/lhb_analysis.js", "src/server/lhb_history.js", "src/server/lhb_lu244.js",
@@ -415,7 +416,7 @@ const FRONTEND = [
   /* P2 前端拆分：页面 <style> 外链成的样式表（URL 扁平：/dashboard.css 等，磁盘在 public/css/） */
   "public/css/dashboard.css", "public/css/mobile.css", "public/css/auth.css", "public/css/lhb.css", "public/css/us.css", "public/css/nav.css", "public/css/workbench.css", "public/css/auction.css",
   /* C 阶段拆出的前端脚本（顺序与 HTML 里的 <script src> 一致） */
-  "public/js/ui_core.js", "public/js/sectors_panel.js", "public/js/chain_panel.js", "public/js/compare_panel.js", "public/js/backtest_panel.js", "public/js/news_feed_view.js", "public/js/news_filter_parts.js", "public/js/news_filter_view.js", "public/js/news_view.js", "public/js/news_app.js", "public/js/picks_app.js", "public/js/sectors_view.js", "public/js/picks_side_view.js", "public/js/picks_intra_view.js", "public/js/auction_view.js", "public/js/auction_app.js", "public/js/auction_watch_api.js", "public/js/auth_app.js", "public/js/mobile_app.js", "public/js/mobile_boot.js", "public/js/dashboard_app.js", "public/js/push_view.js", "public/js/focus_trap.js", "public/js/dashboard_boot.js", "public/js/event_delegate.js", "public/js/auction_spark.js", "public/js/auction_h1h2.js", "public/js/pw_policy.js", "public/js/sort_registry.js", "public/js/market_data.js", "public/js/quote_source.js", "public/js/chart_view.js", "public/js/positions_panel.js", "public/js/positions.js", "public/js/signals_data.js", "public/js/signals_panel.js", "public/js/signals_view.js", "public/js/render_table.js", "public/js/lhb_app.js", "public/js/lhb_detail.js", "public/js/limitup_ui.js", "public/js/lhb_spark.js", "public/js/lhb_cross.js", "public/js/lhb_ops.js", "public/js/table_export.js",
+  "public/js/ui_core.js", "public/js/sectors_panel.js", "public/js/chain_panel.js", "public/js/compare_panel.js", "public/js/backtest_panel.js", "public/js/news_feed_view.js", "public/js/news_filter_parts.js", "public/js/news_filter_view.js", "public/js/news_view.js", "public/js/news_app.js", "public/js/picks_app.js", "public/js/sectors_view.js", "public/js/picks_side_view.js", "public/js/picks_intra_view.js", "public/js/auction_view.js", "public/js/auction_app.js", "public/js/auction_watch_api.js", "public/js/auth_app.js", "public/js/mobile_app.js", "public/js/mobile_boot.js", "public/js/dashboard_app.js", "public/js/push_view.js", "public/js/focus_trap.js", "public/js/dashboard_boot.js", "public/js/event_delegate.js", "public/js/auction_spark.js", "public/js/auction_h1h2.js", "public/js/pw_policy.js", "public/js/sort_registry.js", "public/js/market_data.js", "public/js/quote_source.js", "public/js/chart_view.js", "public/js/positions_panel.js", "public/js/positions.js", "public/js/signals_data.js", "public/js/signals_panel.js", "public/js/signals_view.js", "public/js/render_table.js", "public/js/lhb_app.js", "public/js/lhb_detail.js", "public/js/limitup_ui.js", "public/js/lhb_spark.js", "public/js/lhb_cross.js", "public/js/lhb_ops.js", "public/js/lhb_youzi.js", "public/js/table_export.js",
   /* 期货看板渲染（自包含：自带挂载/弹窗/刷新） */
   "public/js/futures_view.js",
   /* 选股连榜面板渲染（同上；并给主表名称列提供连榜徽章） */

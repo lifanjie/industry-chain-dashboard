@@ -9,6 +9,7 @@
 const fs = require("fs");
 const path = require("path");
 const { DATA } = require("../../data_root.js");
+const { sendJson } = require("../shared/http_json.js");   /* ★ 2026-11-30：gzip 的唯一实现在这里 */
 const Live = require("../fetch/lhb_live.js");
 const Seats = require("../fetch/lhb_seats.js");
 const Analysis = require("./lhb_analysis.js");
@@ -45,20 +46,16 @@ function statsOf() {
   return s;
 }
 
-function send(res, code, obj) {
-  const body = JSON.stringify(obj);
-  res.writeHead(code, {
-    "Content-Type": "application/json; charset=utf-8",
-    "Cache-Control": "no-store",
-    "Content-Length": Buffer.byteLength(body)
-  });
-  res.end(body);
+/** 写 JSON。`req` 可选：带了且客户端声明 gzip 时压缩（实测 488 KB → 98 KB，见 http_json.js 抬头）。
+ *  ⚠ 保持 `(res, code, obj)` 这个**三参**兼容形态 —— 既有契约测试与调用方都按它写。 */
+function send(res, code, obj, req) {
+  return sendJson(req, res, code, obj);
 }
 
 function handle(req, res) {
   const asOf = new Date().toISOString();
   Live.build().then(async j => {
-    if (!j || !j.ok) return send(res, 502, Object.assign({ ok: false, asOf: asOf }, j || { error: "取数失败" }));
+    if (!j || !j.ok) return send(res, 502, Object.assign({ ok: false, asOf: asOf }, j || { error: "取数失败" }), req);
     const st = statsOf();
     const ztRows = (j.zt && j.zt.rows) || [], zbRows = (j.zb && j.zb.rows) || [];
     /* ★ P2.3：注入近一年涨停次数（lu244，读不到就跳过） */
@@ -69,12 +66,14 @@ function handle(req, res) {
     let payload = j;
     try { payload = Analysis.attach(j, st); }
     catch (e) { payload = Object.assign({}, j, { analysis: null, analysisError: "analysis 失败：" + (e && e.message || e) }); }
+    /* ★ 2026-11-30：同日游资席位（按日批量缓存，2 请求/天）。超时/未发布/滞后都只写原因，不影响出数。 */
+    try { await require("./lhb_youzi.js").attach(payload); } catch (e) { /* 面板显示原因即可 */ }
     try { require("./lhb_prob_model.js").annotate(payload, st); } catch (e) { /* v2 不可用 ⇒ 保持旧链 */ }
     /* ★ 2026-11-13：多日痕迹（读 data/lhb/ 逐日存档；不可用时面板显示原因，不影响出数） */
     try { require("./lhb_hist.js").apply(payload); } catch (e) { /* 面板显示"多日存档不可用"即可 */ }
-    send(res, 200, payload);
+    send(res, 200, payload, req);
   }).catch(e => {
-    send(res, 502, { ok: false, asOf: asOf, error: String(e && e.message || e), source: "eastmoney" });
+    send(res, 502, { ok: false, asOf: asOf, error: String(e && e.message || e), source: "eastmoney" }, req);
   });
 }
 
@@ -87,13 +86,17 @@ function handleSeats(req, res) {
   const day = u ? String(u.searchParams.get("day") || "") : "";
   const code = u ? String(u.searchParams.get("code") || "") : "";
   if (!Seats._pure.validDay(day) || !Seats._pure.validCode(code)) {
-    return send(res, 400, { ok: false, asOf: asOf, error: "参数非法：需要 day=YYYY-MM-DD 且 code=6 位代码" });
+    return send(res, 400, { ok: false, asOf: asOf, error: "参数非法：需要 day=YYYY-MM-DD 且 code=6 位代码" }, req);
   }
-  Seats.fetchSeats(day, code).then(j => {
-    if (!j || !j.ok) return send(res, 502, Object.assign({ ok: false, asOf: asOf }, j || { error: "席位取数失败" }));
-    send(res, 200, Object.assign({ asOf: asOf }, j));
+  /* ★ 2026-11-30：先走**按日批量**（一天 2 个请求、全市场共用一份缓存）；批量不可用才回落逐股。 */
+  require("../fetch/lhb_seats_day.js").groupFor(day, code).then(j => {
+    if (j && j.ok) return send(res, 200, Object.assign({ asOf: asOf }, j), req);
+    return Seats.fetchSeats(day, code).then(k => {
+      if (!k || !k.ok) return send(res, 502, Object.assign({ ok: false, asOf: asOf }, k || { error: "席位取数失败" }), req);
+      send(res, 200, Object.assign({ asOf: asOf }, k, { fallbackFrom: "bulk" }), req);
+    });
   }).catch(e => {
-    send(res, 502, { ok: false, asOf: asOf, error: String(e && e.message || e) });
+    send(res, 502, { ok: false, asOf: asOf, error: String(e && e.message || e) }, req);
   });
 }
 

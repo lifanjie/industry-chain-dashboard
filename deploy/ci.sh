@@ -186,7 +186,14 @@ run "回填行重跑守卫"  node test/test_picks_bfguard.js
   run "涨停板抽屉龙虎榜" node test/test_limitup_drawer.js
   run "次日概率v2"      node test/test_lhb_prob_v2.js
   run "龙虎榜多日痕迹"  node test/test_lhb_ops.js
+  run "龙虎榜游资面板"  node test/test_lhb_youzi.js
+  run "游资面板UI"      node test/test_lhb_youzi_ui.js
+  run "游资覆盖率审计"  node test/test_youzi_audit.js
+  run "席位按日批量"    node test/test_lhb_seats_day.js
+  run "主力净流入注入"  node test/test_lhb_mainflow.js
+  run "JSON gzip响应"   node test/test_json_send.js
   run "游资名单更新"    node test/test_youzi_update.js
+  run "游资C低层"      node test/test_youzi_c.js
   run "美股/分层/量比"  node test/test_us_data.js
   run "美股池/链/名称"  node test/test_us_pool.js
   run "读上一份快照"    node test/test_snapshot_prev_read.js

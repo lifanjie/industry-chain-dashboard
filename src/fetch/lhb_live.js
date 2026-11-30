@@ -19,6 +19,7 @@
  * ==========================================================================*/
 "use strict";
 const https = require("https");
+const path = require("path"), { DATA } = require("../../data_root.js"), FR = require("../shared/fresh_require.js");
 const T = require("../shared/trading_days.js");
 const store = require("../shared/lhb_store.js");
 const REASON = require("./zt_reason.js");
@@ -52,6 +53,13 @@ function getJson(url, timeout) {
 /* ⚠ `Number(null) === 0`：旧版写成 `isFinite(Number(v))` 会把**缺失字段读成 0**（缺价 ⇒ 0 元、缺净买 ⇒ 0 净买），
  *   与「缺失就是 null」的全局口径相反。这里显式挡掉 null / undefined / 空串。 */
 const num = v => { if (v == null || v === "") return null; const n = Number(v); return isFinite(n) ? n : null; };
+/* 主力净流入注入（唯一实现 + **同日守卫**）：历史回放不许拿今天的资金流去标旧日期。 */
+function injectMainFlow(rows, stocks, sameDay) {
+  if (!sameDay || !stocks) return 0;
+  let n = 0;
+  (rows || []).forEach(r => { const ms = stocks[r.code]; if (ms && ms.mainFlow != null) { r.mainFlow = ms.mainFlow; n++; } });
+  return n;
+}
 const pad2 = n => String(n).padStart(2, "0");
 function hhmm(v) {
   const s = String(v == null ? "" : v).replace(/\D/g, "");
@@ -382,6 +390,18 @@ async function doBuild(opts) {
 
   /* 涨停原因：只给数据日；存档已有全部原因就不再打同花顺（按日期+代码集合缓存 10 分钟） */
   const snapCur = snaps[snaps.length - 1];
+  /* 龙虎榜与「涨停原因」是**两条独立上游** ⇒ 并行发起（实测冷启省约 0.2–0.4 s）。
+   * 口径不变：存档里有同日榜单就直接用；否则回溯最近已发布（当天/快照指定日精确）。 */
+  const lhbP = (async () => {
+    let lhb = { day: null, rows: [] }, tried = [], lhbSource = "live";
+    if (snapCur && snapCur.lhb && snapCur.lhb.day === day && !o.forceLiveTarget) { lhb = snapCur.lhb; lhbSource = "archive"; tried = lhb.tried || []; }
+    else {
+      const ds = T.dates() || [], back = ds.filter(x => x <= day).slice(-6).reverse();
+      const tryDays = o.exactLhb ? [day] : (back.indexOf(day) >= 0 ? back : [day].concat(back));
+      for (const d of tryDays) { tried.push(d); const r = await fetchLhbSafe(d); if (r.rows.length) { lhb = r; break; } }
+    }
+    return { lhb: lhb, tried: tried, lhbSource: lhbSource };
+  })();
   let reasonMeta = (snapCur && snapCur.reasons) || null;
   /* ★ 2026-11-08 修：把原因取数从"涨停池缺原因才进"改成"只要有需要就取"，
    *   否则涨停池全有原因时炸板池永远不被补（实测 11-06 炸板14只与涨停0重叠）。 */
@@ -407,36 +427,21 @@ async function doBuild(opts) {
   const pr = promote(prev.zt.rows, cur.zt.rows);
   const ztRows = markPromoted(cur.zt.rows, prev.zt.rows).sort((a, b) => (b.lbc - a.lbc) || (a.firstSeal || "99:99").localeCompare(b.firstSeal || "99:99"));
   const zbRows = cur.zb.rows.slice().sort((a, b) => (b.breakCnt - a.breakCnt) || (b.pct - a.pct));
-  /* ★ 2026-11-08：从 market_latest.json 注入主力净流入到涨停池/炸板池行（收盘链落盘时自动带入存档） */
+  /* ★ 2026-11-30 修：旧写法 `require("fresh_require")(path.join(DATA, …))` 是**裸 require 且未声明 path/DATA**
+   *   ⇒ 每天/每次都在这里 ReferenceError 被 catch 吞掉（实测 /api/lhb 226 行 **0 行**有 mainFlow，
+   *   「主力流入」筛选与「主力」徽章从未生效）。现在补 require，并**只注入同日快照** ——
+   *   历史回放（`day` 早于快照日）绝不能拿今天的资金流去标 11-27 的行。 */
   try {
-    const ML = require("fresh_require")(path.join(DATA, "market_latest.json"));
-    const mstocks = ML && ML.stocks;
-    if (mstocks) {
-      [ztRows, zbRows].forEach(rows => rows.forEach(r => {
-        const ms = mstocks[r.code];
-        if (ms && ms.mainFlow != null) r.mainFlow = ms.mainFlow;
-      }));
-    }
+    const ML = FR.freshRequire(path.join(DATA, "market_latest.json"));
+    const snapDay = ML && ML.ts ? dash(ymdLocal(new Date(ML.ts))) : null;
+    if (snapDay === day) injectMainFlow(ztRows, ML.stocks, true) + injectMainFlow(zbRows, ML.stocks, true);
   } catch (e) { /* market_latest 不可用时静默跳过 */ }
   const sealRate = (cur.zt.rows.length + cur.zb.rows.length) ? cur.zt.rows.length / (cur.zt.rows.length + cur.zb.rows.length) : null;
   const series = seriesOf(pools);
   const sCur = series[series.length - 1] || null;
   const sPrev = series.length >= 2 ? series[series.length - 2] : null;
 
-  /* 龙虎榜：存档里有**同日**榜单就直接用；否则实时（当天回溯最近已发布 / snapshot 指定日精确） */
-  let lhb = { day: null, rows: [] }, tried = [], lhbSource = "live";
-  if (snapCur && snapCur.lhb && snapCur.lhb.day === day && !o.forceLiveTarget) {
-    lhb = snapCur.lhb; lhbSource = "archive"; tried = lhb.tried || [];
-  } else {
-    const ds = T.dates() || [];
-    const back = ds.filter(x => x <= day).slice(-6).reverse();
-    const tryDays = o.exactLhb ? [day] : (back.indexOf(day) >= 0 ? back : [day].concat(back));
-    for (const d of tryDays) {
-      tried.push(d);
-      const r = await fetchLhbSafe(d);
-      if (r.rows.length) { lhb = r; break; }
-    }
-  }
+  const lhbRes = await lhbP, lhb = lhbRes.lhb, tried = lhbRes.tried, lhbSource = lhbRes.lhbSource;
   let lhbRows = lhb.rows;
   if (lhbSource === "live" && lhb.day) {
     let org = {};
@@ -525,7 +530,7 @@ module.exports = { build: build, snapshot: snapshot,
   _pure: { hhmm: hhmm, num: num, normZt: normZt, normZb: normZb,
     parsePool: parsePool, dedupeByCode: dedupeByCode, parseLhb: parseLhb, parseOrg: parseOrg, promote: promote, markPromoted: markPromoted,
     seriesOf: seriesOf, deltaOf: deltaOf, sumLhb: sumLhb, lhbSeriesOf: lhbSeriesOf, badPool: badPool, pickDay: pickDay, boardOf: boardOf,
-    frozenDay: frozenDay, prevTradingDay: prevTradingDay, snapFor: snapFor, dash: dash },
+    frozenDay: frozenDay, prevTradingDay: prevTradingDay, snapFor: snapFor, dash: dash, injectMainFlow: injectMainFlow },
 /* ★ 2026-11-06：取数函数也导出给 `src/server/chain_fill.js`（补链要的是**同一份** URL/解析，
  *   不许在第二个地方再抄一遍涨停池/龙虎榜的接口 —— 抄了就一定会漂）。 */
   _fetch: { fetchPool: fetchPool, fetchPoolSafe: fetchPoolSafe, fetchLhb: fetchLhb, fetchLhbSafe: fetchLhbSafe,

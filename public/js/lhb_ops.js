@@ -237,6 +237,7 @@
     syncControls(state);
     var box = $("histBox");
     if (box) box.innerHTML = panelHtml(state);
+    if (window.LhbYouzi) window.LhbYouzi.render(state);   /* 今日游资席位（只读消费 lhb.youzi） */
     var note = $("histNote");
     if (note) {
       var dd = state.data;

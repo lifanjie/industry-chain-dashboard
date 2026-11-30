@@ -428,3 +428,20 @@ rg --no-ignore --hidden --count-matches -e scoreAt
    数据继续变长后请按每次运行结尾的实测表复核。
 5. 没做"跨进程"缓存（例如把 `buildPack` 的结果落盘复用）：那会引入"文件何时过期"的新问题，
    且与项目已有的 `picks_data.js`（收盘链落盘的那一份）职责重叠 —— 需要先设计再动手。
+
+---
+
+## 4b. 结果级 memo（改 `picks_core.js` 前必读）
+
+`picks_core.js` 顶部有一个结果级缓存 `memoWrap`，包了 `panelReport` / `factorIC` / `screenPortfolio` /
+`shortPlan` 四个函数（**缓存"整次调用的返回值"，不是面板**）：
+
+- **不要在派生 ctx 上期待命中**：只有 `buildCtx()` 返回的 ctx 带（不可枚举的）`__fileBacked` 标记，
+  `Object.assign({}, ctx, …)` 的副本一律绕过缓存 —— 这是防"两个不同 ctx 撞键 → 静默错数"的闸门；
+- **数据/配置一变就自动失效**：键含 `fresh_require.fingerprintDigest()`（sha1：size+mtime+ctime+头尾 64B）
+  与 `JSON.stringify(CFG)`，不需要手工清理；
+- **调用方拿到的是深拷副本**，可以就地改（`buildPack` 就 `delete A.raw`）—— 但别指望"我改了返回值能传给下一个调用方"；
+- **怀疑数字不对时**：`PICKS_MEMO=0 node test/test_picks.js` 跑一遍对照，或 `PC.memoStats()` 看命中；
+  要加新目标函数，先答三问（只依赖 数据/ctx/opts/CFG？有没有别处就地改返回值？能否 `structuredClone`？）；
+- **别再打"把 `panelDays` 面板缓存搬到进程级"的主意**：一份面板常驻 **234–273MB**（旧注释写 80MB 已过时），
+  一次调用要 5–10 份，收益上限 18% —— 实测结论写在 `docs/AI改码效率核查.md` §2.4。

@@ -58,6 +58,7 @@
 
 <nav class="anchors" aria-label="页内定位">
   <a href="#sec-lhb">🐲 榜单</a>
+  <a href="#sec-youzi">💰 游资</a>
   <a href="#sec-cross">🔗 今日交叉</a>
   <a href="#sec-hist">📆 多日痕迹</a>
   <a href="#sec-series">📈 近 5 日</a>
@@ -75,26 +76,34 @@
     </div>
   </section>
 
-  <section class="panel" id="sec-cross">
-    <div class="phead"><h2>🔗 今日交叉（龙虎榜 × 涨停板）</h2><span class="sub" id="crossNote"></span></div>
-    <div id="crossBox" class="moodbox"><div class="empty">加载中…</div></div>
+  <section class="panel" id="sec-youzi">
+    <div class="phead"><h2>💰 今日游资席位</h2><span class="sub" id="youziNote"></span></div>
+    <div id="youziBox" class="yzbox"><div class="empty">加载中…</div></div>
   </section>
 
-  <section class="panel" id="sec-hist">
-    <div class="phead"><h2>📆 多日上榜痕迹</h2><span class="sub" id="histNote"></span></div>
-    <div id="histBox" class="histbox"><div class="empty">加载中…</div></div>
-  </section>
+  <details class="panelfold" id="sec-cross">
+    <summary class="panelsum">🔗 今日交叉（龙虎榜 × 涨停板）<span class="sub" id="crossNote"></span></summary>
+    <section class="panel"><div id="crossBox" class="moodbox"><div class="empty">加载中…</div></div></section>
+  </details>
 
-  <div class="grid2" id="sec-series">
-    <section class="panel">
-      <div class="phead"><h2>📈 近 5 日龙虎榜</h2><span class="sub" id="lhbSeriesNote"></span></div>
-      <div class="tblwrap"><table id="lhbSeriesTbl"><thead></thead><tbody></tbody></table></div>
-    </section>
-    <section class="panel">
-      <div class="phead"><h2>🌗 近 5 日涨停背景</h2><span class="sub">涨停/炸板为当日读数；晋级率与封板率按「昨日基数」；与龙虎榜不是同一口径</span></div>
-      <div class="tblwrap"><table id="seriesTbl"><thead></thead><tbody></tbody></table></div>
-    </section>
-  </div>
+  <details class="panelfold" id="sec-hist">
+    <summary class="panelsum">📆 多日上榜痕迹 <span class="sub" id="histNote"></span></summary>
+    <section class="panel"><div id="histBox" class="histbox"><div class="empty">加载中…</div></div></section>
+  </details>
+
+  <details class="panelfold" id="sec-series">
+    <summary class="panelsum">📈 近 5 日龙虎榜 / 涨停背景</summary>
+    <div class="grid2">
+      <section class="panel">
+        <div class="phead"><h2>📈 近 5 日龙虎榜</h2><span class="sub" id="lhbSeriesNote"></span></div>
+        <div class="tblwrap"><table id="lhbSeriesTbl"><thead></thead><tbody></tbody></table></div>
+      </section>
+      <section class="panel">
+        <div class="phead"><h2>🌗 近 5 日涨停背景</h2><span class="sub">涨停/炸板为当日读数；晋级率与封板率按「昨日基数」；与龙虎榜不是同一口径</span></div>
+        <div class="tblwrap"><table id="seriesTbl"><thead></thead><tbody></tbody></table></div>
+      </section>
+    </div>
+  </details>
 
   <section class="panel" id="sec-facts">
     <details class="evi">
@@ -129,6 +138,7 @@
 <script src="/lhb_detail.js"></script>
 <script src="/lhb_cross.js"></script>
 <script src="/lhb_ops.js"></script>
+<script src="/lhb_youzi.js"></script>
 <script src="/lhb_app.js"></script>
 <script src="/site_nav.js"></script>
 </body>

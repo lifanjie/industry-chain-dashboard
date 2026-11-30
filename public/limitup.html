@@ -46,52 +46,16 @@
 </header>
 
 <nav class="anchors" aria-label="页内定位">
-  <a href="#sec-today">🌡 今日情绪</a>
-  <a href="#sec-ladder">🪜 连板梯队</a>
-  <a href="#sec-main">📈 晋级主线</a>
-  <a href="#sec-leaders">👑 龙头候选</a>
   <a href="#sec-zt">🔥 涨停池</a>
   <a href="#sec-zb">💥 炸板池</a>
+  <a href="#sec-ladder">🪜 连板梯队</a>
+  <a href="#sec-today">🌡 今日情绪</a>
+  <a href="#sec-main">📈 晋级主线</a>
+  <a href="#sec-leaders">👑 龙头候选</a>
   <a href="#sec-series">🌗 近 5 日</a>
 </nav>
 
 <main>
-  <section class="panel" id="sec-today">
-    <div class="phead"><h2>🌡 今日情绪</h2><span class="sub" id="moodNote"></span></div>
-    <div id="moodBox" class="moodbox"><div class="empty">加载中…</div></div>
-  </section>
-
-  <section class="panel" id="sec-ladder">
-    <div class="phead"><h2>🪜 连板梯队</h2><span class="sub" id="ladderNote"></span>
-      <button id="ladderAll" class="chip sm" type="button" title="1 板常有 60+ 只：默认每档只铺 20 只（按封单降序）">展开全部</button>
-    </div>
-    <div id="ladder" class="ladder"><div class="empty">加载中…</div></div>
-  </section>
-
-  <div class="grid2" id="sec-main">
-    <section class="panel">
-      <div class="phead"><h2>📈 晋级漏斗</h2><span class="sub">昨日第 N 板 → 今日第 N+1 板</span></div>
-      <div id="promBox" class="prombox"><div class="empty">加载中…</div></div>
-    </section>
-    <section class="panel">
-      <div class="phead"><h2>📊 晋级概念</h2><span class="sub" id="conceptNote">按今日涨停家数排序</span>
-        <button id="modeChain" class="chip sm on" type="button" title="概念聚合口径：按本仓产业链">按产业链</button>
-        <button id="modeInd" class="chip sm" type="button" title="概念聚合口径：按东财行业">按行业</button>
-        <button id="modeReason" class="chip sm" type="button" title="概念聚合口径：按涨停原因的第一个标签">按涨停原因</button>
-      </div>
-      <div id="conceptBox" class="conceptbox"><div class="empty">加载中…</div></div>
-    </section>
-  </div>
-
-  <section class="panel" id="sec-leaders">
-    <div class="phead"><h2>👑 龙头候选</h2><span class="sub" id="leaderNote"></span>
-      <button id="ldMarket" class="chip sm on" type="button" title="全市场连板最高">市场龙头</button>
-      <button id="ldConcept" class="chip sm" type="button" title="按题材（≥3只共享的非通用事件标签；名称梗也算）分组">题材龙头</button>
-      <button id="ldBuy" class="chip sm" type="button" title="排除一字板后的第一板">可买龙头</button>
-    </div>
-    <div id="leaderTbl" class="lcards"></div>
-  </section>
-
   <section class="panel" id="sec-zt">
     <div class="phead"><h2>🔥 涨停池</h2><span class="sub" id="ztFilterInfo"></span>
       <button id="ztClear" class="chip sm" type="button" hidden>清空筛选</button>
@@ -123,13 +87,67 @@
       </span>
       <span class="sub" id="zbNote">封板率 = 涨停 ÷（涨停 + 炸板）</span>
     </div>
-    <div class="tblwrap" id="zbTblWrap"><table id="zbTbl"><thead></thead><tbody></tbody></table></div>
+    <details class="tblfold">
+      <summary>展开炸板明细（默认折叠：它只解释「封板率」的分母，看盘时先看涨停池）</summary>
+      <div class="tblwrap" id="zbTblWrap"><table id="zbTbl"><thead></thead><tbody></tbody></table></div>
+    </details>
   </section>
 
-  <section class="panel" id="sec-series">
-    <div class="phead"><h2>🌗 近 5 日情绪</h2><span class="sub">晋级率与封板率是「昨日基数」口径，缺一天就留空</span></div>
-    <div class="tblwrap" id="seriesTblWrap"><table id="seriesTbl"><thead></thead><tbody></tbody></table></div>
-  </section>
+  <details class="panelfold" id="sec-ladder">
+    <summary class="panelsum">🪜 连板梯队 <span class="sub" id="ladderNote"></span></summary>
+    <section class="panel">
+      <div class="phead"><span class="sub">每档默认铺 20 只（按封单降序），点「展开全部」看全量</span>
+        <button id="ladderAll" class="chip sm" type="button" title="1 板常有 60+ 只：默认每档只铺 20 只（按封单降序）">展开全部</button>
+      </div>
+      <div id="ladder" class="ladder"><div class="empty">加载中…</div></div>
+    </section>
+  </details>
+
+  <details class="panelfold" id="sec-today">
+    <summary class="panelsum">🌡 今日情绪（历史分位 / 封板结构 / 同状态统计）</summary>
+    <section class="panel">
+      <div class="phead"><h2>🌡 今日情绪</h2><span class="sub" id="moodNote"></span></div>
+      <div id="moodBox" class="moodbox"><div class="empty">加载中…</div></div>
+    </section>
+  </details>
+
+  <details class="panelfold" id="sec-main">
+    <summary class="panelsum">📈 晋级主线（昨日第 N 板 → 今日第 N+1 板 / 概念聚合）</summary>
+    <div class="grid2">
+      <section class="panel">
+        <div class="phead"><h2>📈 晋级漏斗</h2><span class="sub">昨日第 N 板 → 今日第 N+1 板</span></div>
+        <div id="promBox" class="prombox"><div class="empty">加载中…</div></div>
+      </section>
+      <section class="panel">
+        <div class="phead"><h2>📊 晋级概念</h2><span class="sub" id="conceptNote">按今日涨停家数排序</span>
+          <button id="modeChain" class="chip sm on" type="button" title="概念聚合口径：按本仓产业链">按产业链</button>
+          <button id="modeInd" class="chip sm" type="button" title="概念聚合口径：按东财行业">按行业</button>
+          <button id="modeReason" class="chip sm" type="button" title="概念聚合口径：按涨停原因的第一个标签">按涨停原因</button>
+        </div>
+        <div id="conceptBox" class="conceptbox"><div class="empty">加载中…</div></div>
+      </section>
+    </div>
+  </details>
+
+  <details class="panelfold" id="sec-leaders">
+    <summary class="panelsum">👑 龙头候选（市场 / 题材 / 可买）</summary>
+    <section class="panel">
+      <div class="phead"><h2>👑 龙头候选</h2><span class="sub" id="leaderNote"></span>
+        <button id="ldMarket" class="chip sm on" type="button" title="全市场连板最高">市场龙头</button>
+        <button id="ldConcept" class="chip sm" type="button" title="按题材（≥3只共享的非通用事件标签；名称梗也算）分组">题材龙头</button>
+        <button id="ldBuy" class="chip sm" type="button" title="排除一字板后的第一板">可买龙头</button>
+      </div>
+      <div id="leaderTbl" class="lcards"></div>
+    </section>
+  </details>
+
+  <details class="panelfold" id="sec-series">
+    <summary class="panelsum">🌗 近 5 日情绪（晋级率与封板率是「昨日基数」口径）</summary>
+    <section class="panel">
+      <div class="phead"><span class="sub">缺一天就留空，不当 0</span></div>
+      <div class="tblwrap" id="seriesTblWrap"><table id="seriesTbl"><thead></thead><tbody></tbody></table></div>
+    </section>
+  </details>
 </main>
 
 <div class="drawerMask" id="lhbMask" hidden></div>

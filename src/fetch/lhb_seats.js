@@ -22,7 +22,8 @@ const YOuzi = require("../shared/youzi_seats.js");
 
 const TTL = 10 * 60 * 1000;
 const TTL_EMPTY = 60 * 1000;
-
+/* 两份报表的名字只在**这一处**（`lhb_seats_day.js` 的按日批量取数也从这里读，见其抬头）。 */
+const REPORTS = { buy: "RPT_BILLBOARD_DAILYDETAILSBUY", sell: "RPT_BILLBOARD_DAILYDETAILSSELL" };
 const cache = new Map();      /* day|code -> { at, ttl, res } */
 const inflight = new Map();   /* day|code -> Promise */
 
@@ -39,22 +40,25 @@ const BRANCH_CITY_RE = new RegExp("(证券股份有限公司|证券有限责任�
 const normName = s => String(s == null ? "" : s).replace(/[\s\u3000]/g, "")
   .replace(BRANCH_CITY_RE, (m, head, city, tail) => (tail === "分公司" || tail === "总部") ? m : head + tail);
 
-/* 名单按归一化名建索引（同名不同写法合并 cats / alias；不改变原始 seats 供审计） */
+/* 名单按归一化名建索引（合并 cats/alias/conf；★ 2026-11-30：同名有 A/B 与 C 记录时取最高层，C 不许覆盖 A/B） */
+const CONF_RANK = { A: 3, B: 2, C: 1 };
 const SEAT_MAP = (() => {
   const map = {};
   Object.keys(YOuzi.seats).forEach(k => {
     const n = normName(k), v = YOuzi.seats[k];
     const cats = Array.isArray(v) ? v : (v.cats || []);
-    map[n] = map[n] || { cats: [], alias: null };
-    cats.forEach(c => { if (map[n].cats.indexOf(c) < 0) map[n].cats.push(c); });
-    if (v && v.alias && !map[n].alias) map[n].alias = v.alias;
+    const e = map[n] || (map[n] = { cats: [], alias: null, conf: null, tag: null });
+    cats.forEach(c => { if (e.cats.indexOf(c) < 0) e.cats.push(c); });
+    const conf = (v && v.conf) || "A";
+    if ((CONF_RANK[conf] || 0) > (CONF_RANK[e.conf] || 0)) { e.conf = conf; if (v && v.tag) e.tag = v.tag; }
+    if (v && v.alias && !e.alias) e.alias = v.alias;
   });
   return map;
 })();
-/** 公开复盘名单的精确标签：返回 {cats, alias, version} 或 null（未命中不猜）。 */
+/** 公开复盘名单的精确标签：返回 {cats, alias, conf, tag, version} 或 null（未命中不猜）。 */
 function tagOf(name) {
   const hit = SEAT_MAP[normName(name)];
-  return hit ? { cats: hit.cats.slice(), alias: hit.alias || null, version: YOuzi.version } : null;
+  return hit ? { cats: hit.cats.slice(), alias: hit.alias || null, conf: hit.conf || "A", tag: hit.tag || null, version: YOuzi.version } : null;
 }
 
 /** 一行席位（买/卖两份报表的字段同名）。`tradeId` 是本次上榜记录 id，用于按原因分组。 */
@@ -62,6 +66,7 @@ function normSeat(x) {
   return {
     name: String((x && x.OPERATEDEPT_NAME) || ""),
     code: String((x && x.OPERATEDEPT_CODE) || ""),
+    stock: String((x && x.SECURITY_CODE) || ""),   /* ★ 按日批量要用它分组（逐股取数时由参数给定，可缺） */
     buy: num(x && x.BUY),
     sell: num(x && x.SELL),
     net: num(x && x.NET),
@@ -106,7 +111,7 @@ function groupSeats(buyRows, sellRows) {
 }
 
 function urlOf(day, code, side) {
-  const report = side === "sell" ? "RPT_BILLBOARD_DAILYDETAILSSELL" : "RPT_BILLBOARD_DAILYDETAILSBUY";
+  const report = side === "sell" ? REPORTS.sell : REPORTS.buy;
   const col = side === "sell" ? "SELL" : "BUY";
   const filter = "(TRADE_DATE='" + day + "')(SECURITY_CODE=\"" + code + "\")";
   return "https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=" + report +
@@ -150,6 +155,6 @@ function fetchSeats(day, code) {
   return p;
 }
 
-module.exports = { fetchSeats: fetchSeats, TTL: TTL, TTL_EMPTY: TTL_EMPTY,
+module.exports = { fetchSeats: fetchSeats, TTL: TTL, TTL_EMPTY: TTL_EMPTY, REPORTS: REPORTS,
   _pure: { num: num, validDay: validDay, validCode: validCode, normSeat: normSeat, normName: normName, tagOf: tagOf,
-    parseSeats: parseSeats, dedupeSeats: dedupeSeats, groupSeats: groupSeats, urlOf: urlOf } };
+    parseSeats: parseSeats, dedupeSeats: dedupeSeats, groupSeats: groupSeats, urlOf: urlOf, REPORTS: REPORTS } };

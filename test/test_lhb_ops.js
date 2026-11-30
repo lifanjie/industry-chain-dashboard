@@ -184,7 +184,7 @@ console.log("=== 4. 页面契约：锚点 / 工具分组 / 登记 / 折叠 ===")
   const cross = read("public/js/lhb_cross.js"), ops = read("public/js/lhb_ops.js"), ztPage = read("public/limitup.html");
   const server = read("server.js"), sw = read("public/sw.js"), pack = read("tools/pack_deploy.js");
   const anchors = [...html.matchAll(/<a href="#([\w-]+)">/g)].map(m => m[1]);
-  chk("① 页内锚点 5 个，且每个都能落到真实 id", anchors.length === 5 && anchors.every(id => new RegExp("id=[\"']" + id + "[\"']").test(html)), anchors.join(","));
+  chk("① 页内锚点 6 个（2026-11-30 新增「💰 游资」），且每个都能落到真实 id", anchors.length === 6 && anchors.indexOf("sec-youzi") >= 0 && anchors.every(id => new RegExp("id=[\"']" + id + "[\"']").test(html)), anchors.join(","));
   const broken = html.replace('id="sec-facts"', 'id="sec-facts-x"');
   chk("② 负向：锚点指向不存在的 id ⇒ ① 的判据为假",
     ![...broken.matchAll(/<a href="#([\w-]+)">/g)].map(m => m[1]).every(id => new RegExp("id=[\"']" + id + "[\"']").test(broken)));
