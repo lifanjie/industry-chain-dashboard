@@ -1472,4 +1472,6 @@ assert-counts 基线留 88（偏松提示如实披露，收紧另需批准）。
 
 **判据**：`node tools/lhb_perf.js`（体积/耗时）· `node tools/youzi_seats_audit.js --days=10`（覆盖率）· `node test/page_probe.js --page=lhb|limitup [--mobile] --eval=…`（docH/首屏）· `npm run check`。
 
-**遗留（如实报）**：`test_lhb_prob_v2` 的「真数据验收」红 —— 活样本重算的 holdout `status=failed`（Brier 0.1693 / ECE **6.3% > 5%**），而冻结文件 `prob_eval.json` 记的是旧窗口 passed。这不是本轮改动（未碰 `lhb_prob_model/history/hist`），但它意味着**预注册的生产模型在当前样本上不再达标** ⇒ 需按 0d 纪律人工决定（换模型/重冻结），本轮**没有**改模型、也没有改这条断言。
+**收尾时的两项数据自愈（不是代码改动）**：`test_badge_clock` 红（看板重算 🎯低位转折 **431** vs 面板 **122**，留痕停在 11-27）⇒ `node --expose-gc --max-old-space-size=4096 src/server/close_chain.js --only=leftside --refetch`（**62.1s**）后 **111/111**；连带 `test_data_state_counts` **30/30**。快照那项用 `node src/server/snapshot.js --keep` 补到 **2708/2708**（原先 2687/2708 缺 3 只当日补链股）。
+
+**遗留（如实报，需人裁）**：`test_lhb_prob_v2` 的「真数据验收」红 —— 活样本重算的 holdout `status=failed`（Brier 0.1693 · 改善 +5.5% · **ECE 6.34% > 5%** · 两半都为正），而冻结文件 `prob_eval.json` 记的是**旧窗口**（2023-06 ~ 2024-03）passed。⚠ 去掉 `20261130` 后指标**逐位相同** ⇒ 与今天新抓的 hist 无关，是本轮之前就存在的状态；它意味着**预注册的生产模型在当前样本上不再达标** ⇒ 需按 0d 纪律人工决定（换模型/重冻结）。本轮**没有**改模型、没有改这条断言，也没有把它从 `check` 摘掉。
