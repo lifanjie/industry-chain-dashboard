@@ -293,6 +293,10 @@ node tools/pack_deploy.js --check       → 打包完整性与前后端依赖闭
 > 2026-12-01 起：`flowSources.missing` 是**按 `mainFlow == null` 逐行数**的真数（老产物没有这个键时才退回 `none`，
 > 而 `none` 数的是「没有来源标签」—— 实测 `20261129` 两数差 17 倍：113 vs 1914）；`upstream.env` 只给**布尔**
 > （进程里有没有凭据），`upstream.paidToday` 读 `ashare_usage.json`。看板页头「数据源」徽章与手机健康横幅点开就是这张表。
+>
+> **付费行情主源（2026-12-01 启用）**：`.env` 需 `ASHARE_QUOTE_PRIMARY=1`（`/api/ulist` 走付费行情 + 东财/新浪资金流，
+> 5 分钟 TTL；`upstream.quotePrimary` 会报 `ashareapi`）与 `ASHARE_MAX_CALLS_PER_DAY=6000`（日预算闸，按**调用数**；
+> 买断总量 50 万）。**换机/重装时这两行不在版本库里，必须手工带上**；不写则退回东财主源（行为与 2026-11-30 之前一致）。
 
 
 ## 一·B、本轮新增的六大功能（2026-09-15）
