@@ -87,7 +87,8 @@
         : "行情快照 " + (mins < 1 ? "刚刚" : mins + " 分钟前") + "更新");
       if (num(s.pool) && num(s.count) != null && s.count < s.pool) push(s.count < s.pool * 0.9 ? "error" : "warn", "快照覆盖 " + s.count + "/" + s.pool + " 只");
       if (num(s.mergedFromPrev) > 0) push("warn", "有 " + s.mergedFromPrev + " 只用上一份快照补齐（stale 标记）");
-      var nf = (s.flowSources && num(s.flowSources.none)) || 0;
+      /* ★ 2026-12-01：先读 `missing`（按 **null 值** 数出来的真数），老产物没有这个键才退回 `none`（按标签数） */
+      var fs0 = s.flowSources || {}, nf = num(fs0.missing) != null ? num(fs0.missing) : (num(fs0.none) || 0);
       if (s.source && String(s.source).indexOf("tencent") >= 0) push("warn", "东财限流，已降级腾讯行情" + (num(s.fallbackCount) ? "（" + s.fallbackCount + " 只）" : "") + (nf > 0 && num(s.count) ? "；资金流空 " + nf + "/" + s.count + " 行（FTShare 未补：" + ((s.ftFlow && (s.ftFlow.error || s.ftFlow.skipped)) || "未观测") + "）" : ""));
       /* ★ 上游限流止损（2026-09-27）：说清"为什么现在是降级数据"与"多久后再试"；只报**相对剩余分钟**，不报绝对钟点。 */
       var up = h.upstream || null, bt = s.blockedUntil ? parseTs(s.blockedUntil) : null;

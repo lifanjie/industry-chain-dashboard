@@ -1,7 +1,7 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v253";   /* ★ 2026-11-30（v253）：龙虎榜新增「今日游资席位」面板（lhb_youzi.js 进 SHELL）＋ 抽屉 C-低标签；两张页面 IA 重排（HTML/CSS）与 lhb.css 的新 class 都在壳里 ⇒ 升版本。
+const CACHE = "dsh-shell-v254";   /* ★ 2026-12-01（v254）：数据源与限流面板 `src_panel.js`（新文件进 SHELL）＋ 看板/手机轮询改由 `MarketClock` 驱动（`market_clock.js` 进两页）＋ chips 去噪 / 预警条改 `<details>` / site_nav 分组（HTML/CSS 都在壳里）⇒ 升版本。
                                      ★ 2026-11-29（v251）：涨停板页侧栏抽屉的龙虎榜数据修复 —— 同日上榜时净买/买卖/榜内成交/机构席位/上榜原因改由 S.cross.lhb 那一行供给（涨停池行本来没有这些键，此前 18/417 只同日上榜股全被画成「—」）+ 未上榜就说「今日未上榜」不再画占位、也不再打注定空的席位请求 + /limitup 加载 lhb_ops.js（抽屉「多日上榜」块）；lhb_detail.js / limitup_ui.js / lhb_app.js / limitup.html 在 SHELL ⇒ 升版本。
                                      ★ 2026-11-28（v250）：新增两个前端脚本 —— market_clock.js（竞价/涨停板/龙虎榜共用的轮询节拍与时间文案，唯一实现）+ auction_h1h2.js（竞价页 H1/H2 渲染从 auction_app.js 拆出，行数棘轮所致）⇒ SHELL 变化，升版本。
                                      ★ 2026-11-19（v249）：竞价页 H1 卡片「获利盘」→「区间位」+ 补「距MA60」+ 上影加「试盘」标记（auction_app.js + auction.css .h1h2-tag）⇒ 升版本。
@@ -260,7 +260,7 @@ const SHELL = [
   "./m",
   "./mobile.html",
   "./storage_dashboard.html",
-  "./us.html", "./us.css", "./us_app.js", "./us_core.js", "./us_chains.js", "./us_link.js", "./site_nav.js", "./theme_core.js", "./market_clock.js",
+  "./us.html", "./us.css", "./us_app.js", "./us_core.js", "./us_chains.js", "./us_link.js", "./site_nav.js", "./theme_core.js", "./market_clock.js", "./src_panel.js",
   /* ★ 2026-11-09（v205）：消息面 / 选股连榜两个独立工作台 */
   "./news.html", "./picks.html", "./auction.html", "./workbench.css", "./auction.css", "./news_view.js", "./news_app.js", "./picks_app.js", "./auction_app.js", "./auction_watch_api.js",
   "./lhb.html", "./limitup.html", "./lhb.css", "./lhb_app.js", "./lhb_detail.js", "./limitup_ui.js", "./lhb_spark.js", "./lhb_cross.js", "./lhb_ops.js", "./lhb_youzi.js", "./table_export.js",

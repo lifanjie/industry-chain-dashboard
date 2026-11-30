@@ -378,10 +378,13 @@ section("8c. 资金流口径（逐行标记 / 分布 / 展示加注）");
   });
   chk("分布按 mainFlowSrc 正确归类（东财/新浪/无）",
     cnt.eastmoney === 2 && cnt.sina === 1 && cnt.none === 2, JSON.stringify(cnt));
+  chk("★ 2026-12-01：`missing` 按**值**数（A–E 都没给 mainFlow ⇒ 5），`total` = 行数 —— 旧实现按标签数，把「标了东财但值是空」算成东财（实测 20261129：none=113 而 null=1914）",
+    cnt.missing === 5 && cnt.total === 5 && SC.flowSourceCounts({ x: { mainFlow: 1, mainFlowSrc: "eastmoney" }, y: { mainFlow: null, mainFlowSrc: "eastmoney" } }).missing === 1, JSON.stringify(cnt));
   chk("空输入不崩", (function () { const z = SC.flowSourceCounts(null); return z.eastmoney === 0 && z.sina === 0 && z.none === 0; })());
 
   const sc2 = fs.readFileSync(path.join(DIR, "src", "server", "snapshot_core.js"), "utf8");
-  chk("★ 东财路径标 mainFlowSrc='eastmoney'", /mainPct:\s*num\(F\(r\.f184\)\)[\s\S]{0,2000}?mainFlowSrc:\s*"eastmoney"/.test(sc2));
+  chk("★ 东财路径标 mainFlowSrc='eastmoney'，但**只在 f62 有值**时（空值不许带口径）",
+    /mainFlow:\s*_mf[\s\S]{0,2000}?mainFlowSrc:\s*_mf != null \? "eastmoney" : null/.test(sc2));
   chk("★ 降级路径 txRow 的 mainFlowSrc 初值为 null（补抓成功才置 sina）",
     /mainFlow:\s*null,\s*xlFlow:\s*null,\s*mainPct:\s*null[\s\S]{0,400}?mainFlowSrc:\s*null/.test(sc2));
   chk("★ 新浪补抓成功后置 mainFlowSrc='sina'（拿不到就保持 null，不冒充东财）",

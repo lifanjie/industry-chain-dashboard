@@ -35,7 +35,7 @@ const connErr = () => { const e = new Error("网络:read ECONNRESET"); e.code = 
 const okRows = url => {
   const m = /secids=([^&]+)/.exec(String(url));
   const secids = decodeURIComponent((m && m[1]) || "").split(",").filter(Boolean);
-  return { data: { diff: secids.map(s => ({ f12: String(s).split(".")[1], f2: 10, f3: 1, f14: "假", f124: 1780000000 })) } };
+  return { data: { diff: secids.map(s => ({ f12: String(s).split(".")[1], f2: 10, f3: 1, f14: "假", f124: 1780000000, f62: 12340000, f66: 100000, f184: 3.2 })) } };
 };
 /* 注入的限速：0 等待（生产默认 280ms/批 + 300+400a 退避，离线测试不必真等） */
 const FAST = { gap: 0, backoff: () => 0 };
@@ -131,7 +131,7 @@ const FAST = { gap: 0, backoff: () => 0 };
   SC._resetUpstreamState();
   const snap7 = await SC.fetchAll({ loadCodes: () => mkCodes(120), get: good, gap: 0, backoff: () => 0 });
   chk("120 只全部入库", snap7.count === 120, "count=" + snap7.count);
-  chk("口径记为东财（mainFlowSrc=eastmoney）", snap7.flowSources.eastmoney === 120 && snap7.flowSources.sina === 0);
+  chk("口径记为东财（mainFlowSrc=eastmoney，且**只在 f62 有值**时 —— 空值不许带口径；missing=0）", snap7.flowSources.eastmoney === 120 && snap7.flowSources.sina === 0 && snap7.stocks["600000"].mainFlowSrc === "eastmoney" && snap7.flowSources.missing === 0);
   chk("请求数：120 只 / 批 50 = 3 批", snap7.upstreamCalls === 3, "calls=" + snap7.upstreamCalls);
   chk("未止损且无冷却", SC.upstreamState().blocked === false && snap7.blocked !== true);
   SC._resetUpstreamState();

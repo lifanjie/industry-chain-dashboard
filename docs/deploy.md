@@ -280,12 +280,19 @@ node tools/pack_deploy.js --check       → 打包完整性与前后端依赖闭
 **`/api/health` 返回结构**（需登录；前端只读元信息，不回传 792 只明细）：
 ```json
 { "serverOk": true, "tradeTime": true, "level": "warn", "headline": "东财限流，已降级腾讯行情（75 只） 等 5 项",
-  "snapshot": { "ts": "...", "count": 792, "source": "eastmoney+tencent", "fallbackCount": 75, "ageSec": 720 },
+  "snapshot": { "ts": "...", "count": 792, "source": "eastmoney+tencent", "fallbackCount": 75, "ageSec": 720,
+    "flowSources": { "eastmoney": 790, "sina": 0, "ftshare": 0, "none": 2, "missing": 2, "total": 792 },
+    "ftFlow": { "filled": 0, "skipped": "未配置 FTSHARE_API_KEY" }, "blocked": false, "blockedUntil": null },
+  "upstream": { "quoteCooldownMs": 0, "quoteFailAgoSec": null, "quotePrimary": "eastmoney",
+    "env": { "ftshare": true, "ashare": true }, "paidToday": { "day": "20261201", "used": 12 } },
   "lastError": null, "failList": null,
   "bars": { "gen": "2026-09-15T05:46:10", "last": "2026-09-15", "codes": 792 },
   "character": { "gen": "..." }, "events": { "gen": "..." },
   "history": [ { "date": "20260914", "count": 791, "pool": 792, "partial": true } ] }
 ```
+> 2026-12-01 起：`flowSources.missing` 是**按 `mainFlow == null` 逐行数**的真数（老产物没有这个键时才退回 `none`，
+> 而 `none` 数的是「没有来源标签」—— 实测 `20261129` 两数差 17 倍：113 vs 1914）；`upstream.env` 只给**布尔**
+> （进程里有没有凭据），`upstream.paidToday` 读 `ashare_usage.json`。看板页头「数据源」徽章与手机健康横幅点开就是这张表。
 
 
 ## 一·B、本轮新增的六大功能（2026-09-15）

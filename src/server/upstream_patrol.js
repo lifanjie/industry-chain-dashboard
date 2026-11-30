@@ -67,7 +67,8 @@ function u1FlowNull(h) {
   if (!fs) return [];
   var total = (fs.eastmoney || 0) + (fs.sina || 0) + (fs.none || 0);
   if (total <= 0) return [];
-  var nullN = fs.none || 0;
+  /* ★ 2026-12-01：优先 `missing`（按 null 值数），老产物没有它才退回 `none`（按标签数） */
+  var nullN = (fs.missing != null) ? fs.missing : (fs.none || 0);
   if (nullN <= 0) return [];
   var pct = nullN / total;
   if (pct < THRESHOLDS.FLOW_NULL_WARN_PCT) return [];

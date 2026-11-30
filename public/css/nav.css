@@ -57,3 +57,9 @@ html[data-theme="light"] .navItem:hover{background:#f6f8fa}
 html[data-theme="light"] .navItem.active{background:#fff8e6}
 html[data-theme="light"] .navItemBody small,html[data-theme="light"] .navCurrentKicker,html[data-theme="light"] .navKbd,html[data-theme="light"] .navFoot{color:#57606a}
 html[data-theme="light"] .navItemIcon{background:#f6f8fa;border-color:#d0d7de}
+
+/* ★ 2026-12-01：7 个模块分「看板 / 专题」两组，菜单里加组标题（`site_nav.js` 的 navGroup）。
+ *   没有这一条时 `class_audit` 会判「JS 挂出去的 class 没有规则」——它上线后正是这样抓到的。 */
+.navGroup{padding:8px 10px 3px;color:#8b949e;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase}
+.navGroup:first-child{padding-top:2px}
+html[data-theme="light"] .navGroup{color:#59636e}

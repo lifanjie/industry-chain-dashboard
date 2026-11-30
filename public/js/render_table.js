@@ -666,10 +666,13 @@ function renderAAlerts() {
   const distTxt = Object.keys(ruleCnt).sort((a, b) => ruleCnt[b] - ruleCnt[a])
     .map(r => (AAlerts.LABEL[r] || r) + " " + ruleCnt[r]).join(" · ");
   box.style.display = "";
-  box.innerHTML = `<button class="aaClose" data-act="@hideById" data-arg="[&quot;aAlert&quot;]" title="收起（下次刷新重新评估）">✕</button>` +
-    `🔔 <b>${groups.length} 只标的预警</b><span class="aascope">（${scopeTxt}，共 ${list.length} 条信号）</span>` + items +
+  /* ★ 2026-12-01：改成原生 `<details>` 折叠（与手机端 `#aaBar` 同款）—— 展开条 115px 换来的是
+   *   "每 15 秒重新评估一次"的同类信息；默认收起后首屏多出 ~75px。有 error 级时**默认展开**（别把警报藏起来）。 */
+  const hasErr = groups.some(g => g.level === "error");
+  box.innerHTML = `<details class="aabar"${hasErr ? " open" : ""}><summary>🔔 <b>${groups.length} 只标的预警</b><span class="aascope">（${scopeTxt}，共 ${list.length} 条信号）</span></summary>` +
+    `<div class="aaitems">` + items +
     (groups.length > picked.length ? `<span class="aitem more" title="${esc(distTxt)}">…另 ${groups.length - picked.length} 只（同类限流，悬停看分布）</span>` : "") +
-    `<button class="aaCfg" data-act="@open" data-arg="[&quot;aAlertMask&quot;,&quot;renderAAlertModal&quot;]">⚙ 预警设置</button>`;
+    `<button class="aaCfg" data-act="@open" data-arg="[&quot;aAlertMask&quot;,&quot;renderAAlertModal&quot;]">⚙ 预警设置</button></div></details>`;
   aaMaybeNotify(list);
 }
 
@@ -877,8 +880,13 @@ function render() {
 /* ★ 2026-10-09：段筛选的合法性判据在 `ui_core.js` 的 `filterOK`（两个前端脚本共享同一顶层作用域） */
 function renderChips() {
   const segs = ["全部"].concat(curPreset().segOrder.filter(s => visibleStocks().some(x => x.seg === s)));
-  /* 口径提示只挂一次（挂"全部"那张），避免每个产业链卡片都重复一遍 */
+  /* ★ 2026-12-01：口径注释**只出现一次**（旧实现把 `fmc.note` 拼进**每枚**芯片 —— 5 枚 × 同一长句 ⇒
+   *   `#chips` 275px / 3 行，把主表推到 y=806；而且那句里的 `**…**` 是 Markdown，页面上原样显示星号）。
+   *   现在改成 chips 下方**一行图例**，芯片本身只留决策信息。 */
   const fmc = flowMixNote();
+  const mixNote = fmc.n ? '<div class="chipnote">⚠ 其中 <b>' + fmc.n + '</b> 只资金流为<b>非东财</b>口径（' +
+    (fmc.sina ? "新浪 " + fmc.sina : "") + (fmc.sina && fmc.ashareapi ? " · " : "") + (fmc.ashareapi ? "付费 API " + fmc.ashareapi : "") +
+    '）：与东财口径不可比，跨股票横比需谨慎</div>' : "";
   let html = "";
   segs.forEach(seg => {
     const agg = seg === "全部" ? allAgg() : segAgg(seg);
@@ -887,15 +895,13 @@ function renderChips() {
      *   取数只有一份实现：`data/presets.js` 的 `tierOf(chain, seg)`；判不了（或该段刻意不分层，
      *   如券商各业务线）就**不标**——空着比编一个"中游"可信。 */
     const lv = (typeof tierOf === "function") ? tierOf(state.preset, seg) : null;
-    const mix = (seg === "全部" && fmc.n) ? '<div class="cnt" title="资金流口径混合：降级路径的 mainFlow 来自新浪，与东财不可比">⚠ ' + fmc.n + ' 只资金流为新浪口径</div>' : "";
     html += `<div class="chip ${act}" tabindex="0" role="button" aria-pressed="${act ? "true" : "false"}" data-act="setFilter" data-arg="[&quot;${seg}&quot;]">
       <div class="t">${lv ? '<span class="tier tier-' + lv + '" title="供应链分层：' + TIER_LABEL[lv] + '（口径见 data/presets.js 的 SEG_TIER）">' + TIER_LABEL[lv] + '</span>' : ""}${esc(seg)}</div>
-      <div class="v ${cls(agg.avgChg)}">${fmt(agg.avgChg)}%<small>　主力 <b>${state.source === "eastmoney" ? fmt(agg.flow) + "亿" + fmc.note : "—"}</b></small></div>
+      <div class="v ${cls(agg.avgChg)}">${fmt(agg.avgChg)}%<small>　主力 <b>${state.source === "eastmoney" ? fmt(agg.flow) + "亿" : "—"}</b></small></div>
       <div class="cnt">涨 ${agg.upN} / 跌 ${agg.dnN}</div>
-      ${mix}
     </div>`;
   });
-  document.getElementById("chips").innerHTML = html;
+  document.getElementById("chips").innerHTML = html + mixNote;
 }
 
 /* ========== 自选编辑 ========== */
@@ -1061,33 +1067,27 @@ function setPreset(p) {
   render(); loadSparks(); refresh(); loadPositions();
 }
 function setFilter(f) { state.filter = f; saveUI(); render(); }
-function setFreq(f) {
-  freq = parseInt(f, 10);
-  clearInterval(timer); timer = null;
-  if (freq > 0) timer = setInterval(refresh, freq * 1000);
+let stopPoll = null;
+function startPoll() {
+  if (stopPoll) { stopPoll(); stopPoll = null; }
+  if (freq > 0 && typeof MarketClock !== "undefined") stopPoll = MarketClock.start("dashboard", refresh, freq * 1000);
   tick();
 }
-/* 页面隐藏时暂停自动刷新（省资源、降低被数据源限流概率），回到页面自动恢复 */
-let hiddenPaused = false;
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden) {
-    if (timer) { clearInterval(timer); timer = null; hiddenPaused = true; }
-  } else if (hiddenPaused) {
-    hiddenPaused = false;
-    if (freq > 0) timer = setInterval(refresh, freq * 1000);
-  }
-});
+function setFreq(f) { freq = parseInt(f, 10); startPoll(); }
+/* ★ 2026-12-01：节拍交给 `MarketClock`（唯一实现）—— 隐藏/休市不发请求、盘中用用户选的 freq。
+ *   旧实现是裸 `setInterval(freq)`：桌面**从未启动过**（实测打开 20 秒只发了 1 次 `/api/ulist`、倒计时却在跳），
+ *   而手机端一进页面就 24 小时照打。两端现在同一接法（见 `mobile_app.js`）。 */
 function tick() {
   const el = document.getElementById("countdown");
   clearInterval(window.__cd);
   if (!freq) { el.textContent = "已暂停"; return; }
-  el.textContent = freq;
-  let remain = freq;
-  window.__cd = setInterval(() => {
-    remain--;
-    if (remain < 0) remain = freq;
-    el.textContent = remain;
-  }, 1000);
+  const lim = (typeof MarketClock !== "undefined") ? MarketClock.pollMs("dashboard", new Date(), freq * 1000) : freq * 1000;
+  if (!lim) { el.textContent = "休市"; el.title = "休市中不轮询（开市自动恢复，也可手动刷新）"; return; }
+  el.title = "";
+  const step = Math.max(1, Math.round(lim / 1000));
+  el.textContent = step;
+  let remain = step;
+  window.__cd = setInterval(() => { remain--; if (remain < 0) remain = step; el.textContent = remain; }, 1000);
 }
 
 /* 一次性「备选池放出来」的执行点：必须等 dashboard_app.js 初始化完（`watch` 在那里声明、

@@ -34,6 +34,8 @@ const BROAD = [{ date: "20260925", rows: 929, missing: 779, carried: 0 }];
 const narrow = gapIssue(mkObs(NARROW));
 chk("★ N10：1/929（0.1%）⇒ **不是 blocker**（旧判据在这里报 blocker，循环因此每轮 failed）",
   narrow && narrow.level !== "blocker" && narrow.actions.length === 0, narrow && narrow.level + " / 动作 " + narrow.actions.length);
+const NT = [{ date: "20260925", rows: 929, missing: 500, nonTrade: true }, { date: "20260924", rows: 929, missing: 500, partial: true }];
+chk("★ 2026-12-01：**非交易日 / 搬运副本的缺口不算**（实测 20261129 是周六副本、1914 个空值、backfill 补不到）；交易日缺口照旧判 blocker", gapIssue(mkObs(NT)) === undefined && gapPlan(mkObs(NT)).indexOf("data.flow-gap") < 0 && !!(gapIssue(mkObs(BROAD)) && gapIssue(mkObs(BROAD)).level === "blocker" && gapPlan(mkObs(BROAD)).indexOf("data.flow-gap") >= 0), "只认交易日");
 chk("★ N10：而且**不进计划**（`data.flow-gap` 一次都不许发 ⇒ 不打上游）",
   gapPlan(mkObs(NARROW)).indexOf("data.flow-gap") < 0, JSON.stringify(gapPlan(mkObs(NARROW))));
 chk("★ N10：标题要点名原因（「个别票 / 停牌…无数据可补」），不能含糊成「主力净流入为空」",

@@ -399,6 +399,28 @@
   .aascope{color:var(--sub); font-size:calc(11px * var(--fs)); margin-right:8px;}
   .aaClose, .aaCfg{float:right; background:var(--panel2); color:var(--soft); border:1px solid var(--line); border-radius:8px; padding:1px 9px; font-size:calc(12px * var(--fs)); cursor:pointer; margin-left:6px;}
   .aaClose:hover, .aaCfg:hover{background:#2c3d51;}
+  /* ★ 2026-12-01：A股预警条改用原生 `<details>` 折叠（展开态 115px → 收起 ~36px；有 error 级时默认展开） */
+  .usalert.aa{padding:6px 12px;}
+  .aabar>summary{cursor:pointer; list-style:none; display:flex; align-items:center; gap:6px; font-size:calc(13px * var(--fs));}
+  .aabar>summary::-webkit-details-marker{display:none;}
+  .aabar>summary::before{content:"▸"; color:var(--sub); font-size:calc(11px * var(--fs));}
+  .aabar[open]>summary::before{content:"▾";}
+  .aabar .aaitems{margin-top:4px; max-height:38vh; overflow:auto;}
+  /* 资金流口径图例：只在 chips 下方出现**一次**（旧实现每枚芯片重复一遍，把 #chips 撑到 275px） */
+  .chipnote{margin:-4px 0 8px; color:var(--sub); font-size:calc(11.5px * var(--fs)); line-height:1.5;}
+  /* ★ 2026-12-01：数据源与限流面板（`src_panel.js` 自建遮罩；桌面与手机共用同一套类名） */
+  .srcmask{position:fixed; inset:0; background:#0009; z-index:80; display:flex; align-items:center; justify-content:center; padding:16px;}
+  .srcmask[hidden]{display:none;}
+  .srcpanel{background:var(--panel); border:1px solid var(--line); border-radius:14px; width:min(580px,100%); max-height:82vh; overflow:auto; padding:14px 16px; box-shadow:0 14px 40px #0008;}
+  .srchead{display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; gap:8px;}
+  .srchead button{background:var(--panel2); color:var(--soft); border:1px solid var(--line); border-radius:8px; padding:1px 9px; cursor:pointer;}
+  .srctab{width:100%; border-collapse:collapse; font-size:calc(12.5px * var(--fs));}
+  .srctab th{text-align:left; color:var(--sub); font-weight:500; padding:5px 8px 5px 0; white-space:nowrap; vertical-align:top; width:104px;}
+  .srctab td{padding:5px 0; line-height:1.5; color:var(--txt);}
+  .srctab tr+tr{border-top:1px solid var(--line);}
+  .srctab .warn{color:var(--warn);}
+  .srctab .ok{color:var(--ok);}
+  .srcnote{margin-top:10px; color:var(--sub); font-size:calc(11.5px * var(--fs)); line-height:1.55;}
   /* 预警 / 持仓 设置弹窗 */
   .aaBody{padding:14px 16px; max-height:66vh; overflow:auto;}
   .aasec{margin:14px 0 4px; font-size:calc(12px * var(--fs)); color:var(--sub); border-bottom:1px solid var(--line); padding-bottom:4px;}
@@ -689,3 +711,11 @@
   .btsec{border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin:10px 0;}
   .btsec>summary{cursor:pointer; font-size:calc(12px * var(--fs)); color:var(--sub);}
   .btsec .postbl{margin-top:8px;}
+  /* 数据源面板里的健康项清单（替代"点一下横幅就永远关掉"的旧交互） */
+  .srclist{margin-top:10px; border-top:1px solid var(--line); padding-top:8px; display:flex; flex-direction:column; gap:4px;}
+  .srcline{font-size:calc(12px * var(--fs)); line-height:1.5; color:var(--soft);}
+  .srcline.lv-warn{color:var(--warn);}
+  .srcline.lv-error{color:var(--err);}
+  /* 页头「数据源」徽章现在可点（打开数据源面板） */
+  .badge[data-act]{cursor:pointer;}
+  .badge[data-act]:hover{border-color:var(--accent); color:var(--accent);}

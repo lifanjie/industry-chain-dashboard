@@ -1475,3 +1475,22 @@ assert-counts 基线留 88（偏松提示如实披露，收紧另需批准）。
 **收尾时的两项数据自愈（不是代码改动）**：`test_badge_clock` 红（看板重算 🎯低位转折 **431** vs 面板 **122**，留痕停在 11-27）⇒ `node --expose-gc --max-old-space-size=4096 src/server/close_chain.js --only=leftside --refetch`（**62.1s**）后 **111/111**；连带 `test_data_state_counts` **30/30**。快照那项用 `node src/server/snapshot.js --keep` 补到 **2708/2708**（原先 2687/2708 缺 3 只当日补链股）。
 
 **遗留（如实报，需人裁）**：`test_lhb_prob_v2` 的「真数据验收」红 —— 活样本重算的 holdout `status=failed`（Brier 0.1693 · 改善 +5.5% · **ECE 6.34% > 5%** · 两半都为正），而冻结文件 `prob_eval.json` 记的是**旧窗口**（2023-06 ~ 2024-03）passed。⚠ 去掉 `20261130` 后指标**逐位相同** ⇒ 与今天新抓的 hist 无关，是本轮之前就存在的状态；它意味着**预注册的生产模型在当前样本上不再达标** ⇒ 需按 0d 纪律人工决定（换模型/重冻结）。本轮**没有**改模型、没有改这条断言，也没有把它从 `check` 摘掉。
+
+## §七百九十二 看板信息架构/UI 与「数据来源·限流」整改（2026-12-01）
+
+**用户两件事**：① 产业链看板的信息架构与 UI 优化；② 重点解决数据来源与限流问题。
+
+**观测（04:33–04:55，判据 `node test/page_probe.js … --eval=…`）**：桌面 1920 首行数据 **806px**（`#chips` **275**：口径注释被拼进**每枚**芯片、还带字面 `**`）；A股预警条 **115px**；手机 390 首张卡片 **448px**。数据面：快照 2708 只 **458 只降级腾讯**、`diag.lastErrors` 5 个 push2 节点 `socket hang up` +「连续 6 批止损」；归档 `20261129`（周六搬运档）实际 `mainFlow` 空 **1914/2687**，文件级 `flowSources.none` 只有 **113** —— 因为东财行**不管有没有 f62 都写 `mainFlowSrc="eastmoney"`**，标签分布把空值算成东财（低估 17 倍）；环路 blocker `flow.missing-recent` 正是被这一天顶起来的（它 `nonTrade=true`、`date=2026-11-27`，backfill 补不到）。另：桌面**根本没在轮询**（打开 20 秒只发 1 次 `/api/ulist`、倒计时却在跳），手机则一进页面 24 小时照打。
+
+**落地**：
+- 口径真话：`snapshot_core` 东财行只在 `f62 != null` 时写 `mainFlowSrc`；`flowSourceCounts` 增 `missing`/`total`（按 null 值数）；`snapshot_health`/`upstream_patrol` 优先读 `missing`。
+- 凭据可见：新 `src/server/upstream_status.js`（只回 `{ftshare,ashare}` 布尔 + 今日付费次数），并入 `/api/health` 的 `upstream.env/paidToday`。重启后实测 `env {ftshare:true, ashare:true}` —— 那条「未配置 FTSHARE_API_KEY」是**上一个进程**留下的陈旧快照。
+- 限流（免费档；按用户拍板**不切**付费主源）：`market_clock.js` 增 `dashboard` 档 + 隐藏守卫，看板/手机轮询统一由它驱动（休市 0 / 盘中=用户节拍 / 收盘后 5 分钟），并补上桌面**从未启动**的轮询。
+- 环路判据：`loop_diag_conds` 的 `recentGaps/oldGaps` 排除 `nonTrade`/`partial` 存档日（交易日缺口判据一字不动）。
+- IA/UI：chips 口径注释收成**一行图例**、预警条改原生 `<details>`；新 `public/js/src_panel.js`（点`#srcBadge` / 手机点健康横幅）一张表说清「源 · 降级只数 · 冷却 · 凭据 · 额度」；`site_nav` 7 模块分「看板/专题」两组。
+
+**实测改后**：桌面首行 **806 → 535**、`#chips` **275 → 81**（`**` 0 处）、预警条 **115 → 39**；手机首卡 **448 → 448**（未达 ≤400，见遗留）；面板两入口均 825 字、控制台 0 error；`MarketClock.pollMs` 向量 10:00→15000 / 午休 0 / 16:00→300000 / 凌晨 0 / 周末 0；`loop --dry` blocker **1 → 0**（`flow.missing-recent` 降为 info，4 个「个别票」）。
+
+**判据**：`node scripts/lint.js`（6 条）· `npm run check`（⚠ 在**已知数据态红** `test_lhb_prob_v2`「brier 0.1693 / ece 6.3%」处停下 —— §七百九十一 已记「需人裁」；该套件退出码非 0 会连带 `assert_counts` 报「项数 37→36」）· 其**前**全部套件与**其后 13 条尾部**（signals/sectors/chain/compare/push_news/data_state_counts/acceptance/check_requires/pack/vol_unit/local_day/lint/selftest）逐条单独跑均绿 · `node test/page_probe.js --page=desk --eval=…` · `npm run loop:dry` · `curl /api/health` 的 `upstream.env`。
+
+**遗留**：① 手机首卡 448 未达 400 —— 预置 chrome 8 块合计 256px（预警 40/信号 33/mchips 32/链 42/环节 35/搜索 38/健康 36），再降需合并信号条与 chips，改动面大，留待下一轮；② 正文仍有历史遗留 `**`（`cyqsum`、picks 的 `why` 约 20 处），非本轮引入；③ `20261129` 那 1914 个空值**补不到**（该日 `flowPatched=0`），已按非交易日不计入缺口；④ `navGroup` 第一版忘了写 CSS，被 `class_audit`（`test_table_align` ④）**当场抓到** ⇒ 补 `.navGroup` 规则，`srcbody` 同理改成只留 id；⑤ `test_lhb_prob_v2` 的红与本轮无关（该文件未改动、数据/模型未碰），是否换模型/重冻结仍需按 0d 纪律人工裁定。

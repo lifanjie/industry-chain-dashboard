@@ -174,6 +174,8 @@ async function fetchWithFallback(codes, out, failed, slow, opts) {
           if (!meta) return;
           const _p = num(F(r.f2));
           voteDate(out, ymdOfSec(num(F(r.f124))));
+          /* ★ 2026-12-01：f62 空 ⇒ 没有资金流，**不许**标口径（实测 20261129：1801 行标东财却是 null ⇒ 空值率被低估 17 倍） */
+          const _mf = num(F(r.f62));
           out.stocks[c] = {
             name: r.f14 || meta.name,
             /* 停牌股东财会返回 f2=0：0 不是价格，是"没有价格"。
@@ -184,7 +186,7 @@ async function fetchWithFallback(codes, out, failed, slow, opts) {
             vol: num(F(r.f5)), amount: num(F(r.f6)), turnover: num(F(r.f8)), pe: num(F(r.f9)),
             high: num(F(r.f15)), low: num(F(r.f16)), open: num(F(r.f17)), prevClose: num(F(r.f18)),
             mcap: num(F(r.f20)), fcap: num(F(r.f21)),
-            mainFlow: num(F(r.f62)), xlFlow: num(F(r.f66)), mainPct: num(F(r.f184)),
+            mainFlow: _mf, xlFlow: num(F(r.f66)), mainPct: num(F(r.f184)),
             preset: meta.preset, seg: meta.seg,
             /* ★ 每行都标数据来源。此前只有**降级路径**（txRow）写 src，东财路径不写 ⇒
              *   702 行是"无标记"，读的人无法区分"东财原生"与"旧快照/来路不明"，
@@ -197,7 +199,7 @@ async function fetchWithFallback(codes, out, failed, slow, opts) {
              *   东财 f62 → "eastmoney"；降级走新浪 netamount → "sina"；补抓失败 → null。
              *   两个口径尺度不同（|mainPct| 中位 5.23 vs 8.34）⇒ 同一列不可跨股票比较。
              *   详见 资金流口径核查.md §二。 */
-            mainFlowSrc: "eastmoney"
+            mainFlowSrc: _mf != null ? "eastmoney" : null
           };
           diag.ok++;
         });
@@ -359,10 +361,11 @@ async function fetchWithTencentFallback(codes, out, cfg) {
  * 一份快照里的 mainFlow 可能来自两个厂商：东财 f62（主）与新浪 netamount（降级补抓）。
  * 两者尺度不同（|主力占比| 中位 5.23% vs 8.34%）⇒ **同一列不可跨股票比较**。
  * 把分布算出来，前端/AI 层才能给这一列加注（而不是靠人抽样才发现）。
- * 独立成函数是为了可测：见 test_ai.js §8b。 */
+ * 独立成函数是为了可测：见 test_ai.js §8b。
+ * ★ 2026-12-01：加 `missing`/`total` —— 旧实现按标签数，把"标了东财但值是 null"算成东财（实测 20261129：none=113，实际 null 1914）；四个旧键语义不变。 */
 function flowSourceCounts(stocks) {
-  const c = { eastmoney: 0, sina: 0, ftshare: 0, none: 0 };
-  Object.keys(stocks || {}).forEach(k => { const s = stocks[k] && stocks[k].mainFlowSrc; if (s && c[s] != null) c[s]++; else c.none++; });
+  const c = { eastmoney: 0, sina: 0, ftshare: 0, none: 0, missing: 0, total: 0 }, LABELS = { eastmoney: 1, sina: 1, ftshare: 1 };
+  Object.keys(stocks || {}).forEach(k => { const r = stocks[k] || {}, v = Array.isArray(r) ? r[3] : r.mainFlow; c.total++; if (v == null) c.missing++; if (LABELS[r.mainFlowSrc]) c[r.mainFlowSrc]++; else c.none++; });
   return c;
 }
 

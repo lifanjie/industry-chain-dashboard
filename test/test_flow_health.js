@@ -95,6 +95,11 @@ chk("★ N362 静态：服务端在 `applyTo` 之前填 `out.flowState`（没填
   const BN = require(path.join(ROOT, "tools", "board_nextday.js")).selftest();
   chk("★ 5. board_nextday（tools/board_nextday.js）固定向量自证：含「待样本不印百分号」负向", BN.ok && BN.n >= 10, BN.fails.join("；") || BN.n + " 项");
 }
+console.log("\n6. ★ 2026-12-01：数据源凭据 / 付费额度进健康面（upstream_status；只回布尔与计数，永不回值）");
+const US = require(path.join(ROOT, "src", "server", "upstream_status.js")), fl = US.itemsOf({ ftshare: false, ashare: false }, null), both = US.itemsOf({ ftshare: true, ashare: true }, { day: "20261201", used: 12 });
+chk("★ 缺 FTShare ⇒ warn（说清后果与补法）；缺付费 ⇒ info；两把都在 ⇒ 一条 ok 且带今日用量",
+  fl.length === 2 && fl[0].level === "warn" && /15 分钟/.test(fl[0].text) && fl[1].level === "info" && both.length === 1 && both[0].level === "ok" && /12 次/.test(both[0].text), fl.map(x => x.level).join(","));
+chk("★ 只回布尔：只有 ftshare/ashare 两个键、值是 boolean，且任何形式都不回传 key 的值", JSON.stringify(Object.keys(US.envOf({ FTSHARE_API_KEY: "secret-value" }))) === '["ftshare","ashare"]' && US.envOf({ FTSHARE_API_KEY: "secret-value" }).ftshare === true && !/secret-value/.test(JSON.stringify(US.envOf({ FTSHARE_API_KEY: "secret-value" }))), "无泄漏");
 fs.rmSync(t, { recursive: true, force: true });
 console.log("\n" + "=".repeat(56));
 console.log(fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 全部通过（" + pass + " 项）");

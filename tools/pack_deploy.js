@@ -47,7 +47,7 @@ const DT = require("./deploy_data.js");
 /* ---------- 包内容分类（改代码时同步改这里） ---------- */
 /* ① 后端运行必需 */
 const BACKEND = [
-  "server.js", "src/server/auth_core.js", "src/server/auth_sessions.js", "src/server/alerts_server.js", "src/server/push_core.js", "src/server/upstream_patrol.js", "src/fetch/us_daily_backfill.js", "src/fetch/sectors_archive.js",
+  "server.js", "src/server/auth_core.js", "src/server/auth_sessions.js", "src/server/alerts_server.js", "src/server/push_core.js", "src/server/upstream_patrol.js", "src/server/upstream_status.js", "src/fetch/us_daily_backfill.js", "src/fetch/sectors_archive.js",
   "src/server/snapshot_core.js", "src/server/snapshot_api.js", "src/server/snapshot_prev_read.js", "src/server/snapshot_schedule.js", "src/server/snapshot.js", "src/fetch/prev_data_read.js", "src/fetch/character.js", "src/fetch/character_fetch.js",
   "src/fetch/chain_ind.js",    /* ★ chainfill 的东财行业取数（唯一实现，带上游止损） */
   "src/fetch/bars_append.js",   /* ★ P4 只追加当日一根（bars_fetch 顶层 require；BARS_APPEND=1 才走） */
@@ -425,7 +425,7 @@ const FRONTEND = [
   "public/js/cyq_view.js",
   /* 隔夜美股独立页（自包含：只消费 /api/us + /api/fx + /api/uskline）
    * ★ 2026-11-09 v2：us_core（排序/格式化）、us_chains（A股链评估表 + 行业卡）必须在 us_app 之前加载。 */
-  "public/js/us_core.js", "public/js/us_chains.js", "public/js/us_app.js", "public/js/theme_core.js", "public/js/market_clock.js",
+  "public/js/us_core.js", "public/js/us_chains.js", "public/js/us_app.js", "public/js/theme_core.js", "public/js/market_clock.js", "public/js/src_panel.js",
   /* 主看板 → 独立页的深链（?preset=&q=）；单独一份，避免主脚本继续变长 */
   "public/js/us_link.js",
   /* 顶部工作台切换器（四页共用；2026-11-07 替代常驻 tabs） */

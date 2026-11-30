@@ -22,7 +22,11 @@ const fmtList = (a, n) => (a.length <= (n || 4) ? a.join("、") : a.slice(0, n |
 /** 「某存档日是否落在最近 N 天内」—— 唯一实现在 `loop_observe.withinRecent`。 */
 function recently(obs, date) { return OB.withinRecent(date, obs.now, obs.recentDays); }
 /* "缺口"看**规模**：个别票（停牌、amount=0）本来就没有资金流数据（实测真故障 916/917、778/929，残留 1/792）。 */
-const recentGaps = (obs) => obs.flow.gaps.filter(g => recently(obs, g.date));
+/** ★ 2026-12-01：**非交易日 / 搬运副本不算缺口** —— 实测 `20261129` 是周六（`nonTrade=true`、`date=2026-11-27`），
+ *  它的 1914 个空值只是周五那份的翻版，`history_backfill` 补不到（该日 `_backfill.flowPatched=0`）；把它算成缺口
+ *  会让 blocker 与 `data.flow-gap` 动作指向一个**修不了**的日子。交易日缺口的判据一字不动。 */
+const gapDay = (g) => !(g.nonTrade === true || g.partial === true);
+const recentGaps = (obs) => obs.flow.gaps.filter(g => gapDay(g) && recently(obs, g.date));
 function broadGap(g) { const rows = (g.coverage && g.coverage.have) || g.rows || 1; return g.missing >= 20 || g.missing / rows >= 0.05; }
 const recentBroad = (obs) => recentGaps(obs).filter(broadGap);
 /** ★ N249：**搬移要看来源日** —— `snapshot_core` 的"同日资金流继承"规则**只在同一交易日内**继承
@@ -173,7 +177,7 @@ function stepLabel(obs, key) { return stepOf(obs, key).label || key; }
  * 而同一个现象（**一只停牌票**没有资金流，实测 `20260915（1/792）`）在**最近缺口**那条里是 info +
  * "占比 <5% 且 <20 只 ⇒ 循环不为它打上游（R6）、无数据可补" ⇒ 两条规则对同一事实给出**相反的分档与建议**，
  * 而"老的"那一档恰恰更不可行动（停牌票 backfill 也补不到）。现在两边共用 `broadGap`（唯一实现）。 */
-const oldGaps = (obs) => obs.flow.gaps.filter(g => !recently(obs, g.date));
+const oldGaps = (obs) => obs.flow.gaps.filter(g => gapDay(g) && !recently(obs, g.date));
 const oldBroad = (obs) => oldGaps(obs).filter(broadGap);
 function missingOldTitle(obs) {
   const all = oldGaps(obs), b = oldBroad(obs);

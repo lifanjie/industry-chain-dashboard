@@ -7,13 +7,13 @@
 (function () {
   "use strict";
   var ITEMS = [
-    { id: "dashboard", href: "/storage_dashboard.html", icon: "▦", label: "产业链看板", desc: "A股 / 产业链 / 信号", k: "1" },
-    { id: "us", href: "/us", icon: "🇺🇸", label: "隔夜美股", desc: "指数 / 链评估 / 映射", k: "2" },
-    { id: "news", href: "/news", icon: "📰", label: "消息面", desc: "快讯 / 公告 / 参考连榜", k: "3" },
-    { id: "picks", href: "/picks", icon: "📈", label: "选股连榜", desc: "短线 / 中线 / 作战单", k: "4" },
-    { id: "lhb", href: "/lhb", icon: "🐲", label: "龙虎榜", desc: "机构净买 / 上榜明细", k: "5" },
-    { id: "limitup", href: "/limitup", icon: "🔥", label: "涨停板", desc: "梯队 / 晋级 / 炸板", k: "6" },
-    { id: "auction", href: "/auction", icon: "🔔", label: "竞价选股", desc: "自选竞价对比 / 尾盘H1H2", k: "7" }
+    { id: "dashboard", href: "/storage_dashboard.html", icon: "▦", label: "产业链看板", desc: "A股 / 产业链 / 信号", k: "1", g: "看板" },
+    { id: "picks", href: "/picks", icon: "📈", label: "选股连榜", desc: "短线 / 中线 / 作战单", k: "4", g: "看板" },
+    { id: "us", href: "/us", icon: "🇺🇸", label: "隔夜美股", desc: "指数 / 链评估 / 映射", k: "2", g: "专题" },
+    { id: "news", href: "/news", icon: "📰", label: "消息面", desc: "快讯 / 公告 / 参考连榜", k: "3", g: "专题" },
+    { id: "lhb", href: "/lhb", icon: "🐲", label: "龙虎榜", desc: "机构净买 / 上榜明细", k: "5", g: "专题" },
+    { id: "limitup", href: "/limitup", icon: "🔥", label: "涨停板", desc: "梯队 / 晋级 / 炸板", k: "6", g: "专题" },
+    { id: "auction", href: "/auction", icon: "🔔", label: "竞价选股", desc: "自选竞价对比 / 尾盘H1H2", k: "7", g: "专题" }
   ];
   var mount = document.getElementById("siteNav");
   if (!mount) return;
@@ -23,14 +23,18 @@
   if (!active) active = ITEMS[0];
   var isMac = /Mac|iPhone|iPad/.test(navigator.platform || "");
   var kbd = isMac ? "⌘K" : "Ctrl K";
-  var itemsHtml = ITEMS.map(function (it) {
+  /* ★ 2026-12-01：7 个模块分两组建模（看板 = 每天开工的两页；专题 = 需要时跳过去的面板），
+   *   菜单里加组标题 —— 此前 7 项平铺，"先看什么"只能靠读每行说明。id / URL / data-page 一律不变。 */
+  var itemsHtml = "", lastG = "";
+  ITEMS.forEach(function (it) {
     var on = it.id === active.id;
-    return '<a class="navItem' + (on ? " active" : "") + '" role="menuitem" tabindex="-1" href="' + it.href +
+    if (it.g !== lastG) { lastG = it.g; itemsHtml += '<div class="navGroup" role="presentation">' + it.g + '</div>'; }
+    itemsHtml += '<a class="navItem' + (on ? " active" : "") + '" role="menuitem" tabindex="-1" href="' + it.href +
       '" data-nav-id="' + it.id + '"' + (on ? ' aria-current="page"' : "") + '>' +
       '<span class="navItemIcon" aria-hidden="true">' + it.icon + '</span>' +
       '<span class="navItemBody"><b>' + it.label + '</b><small>' + it.desc + '</small></span>' +
       '<span class="navItemArrow" aria-hidden="true">→</span></a>';
-  }).join("");
+  });
   mount.className = "siteNav";
   mount.innerHTML =
     '<div class="navInner">' +

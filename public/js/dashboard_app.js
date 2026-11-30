@@ -1036,6 +1036,7 @@ if (po) {
 }
 syncPermUI();
 refresh();
+startPoll();   /* ★ 2026-12-01：轮询节拍由 MarketClock 驱动（休市不轮询；盘中=用户选的 freq） */
 loadSparks();
 setInterval(loadSparks, 600000);   // 每 10 分钟刷新一次近30日走势（服务端另有 5 分钟缓存）
 

@@ -21,11 +21,19 @@ function mc2(n) { return n < 10 ? "0" + n : String(n); }
 function mcHM(d) { return d.getHours() * 60 + d.getMinutes(); }
 function mcWeekend(d) { return d.getDay() === 0 || d.getDay() === 6; }
 
-/** 轮询间隔（毫秒；0 = 不该自己轮询，只在首屏 / 手动刷新 / 切回标签页时取）。纯函数，now 可注入。 */
-function mcPollMs(kind, now) {
+/** 轮询间隔（毫秒；0 = 不该自己轮询，只在首屏 / 手动刷新 / 切回标签页时取）。纯函数，now 可注入。
+ *  ★ 2026-12-01 新增 `dashboard` 档（第三个参数 = 用户在工具栏选的节拍）：产业链看板此前是裸
+ *  `setInterval(refresh, freq)`，**休市也不停**（实测 04:35 仍每 15 秒打一次 `/api/ulist`）⇒ 上线前
+ *  一个自开标签页一天就打 5,760 次上游请求，正是东财限流要止损的那类。盘中仍用用户选的节拍。 */
+function mcPollMs(kind, now, freqMs) {
   var d = now || new Date();
   if (mcWeekend(d)) return 0;
   var hm = mcHM(d);
+  if (kind === "dashboard") {
+    if (hm < 9 * 60 + 15 || (hm >= 11 * 60 + 30 && hm < 13 * 60) || hm >= 18 * 60 + 30) return 0;
+    if (hm < 15 * 60 + 5) return (freqMs > 0 ? freqMs : 15000);
+    return 300000;   /* 收盘后 15:05–18:30：5 分钟慢刷（收盘链产物陆续落地） */
+  }
   if (kind === "auction") {
     if (hm < 9 * 60 + 15 || hm >= 15 * 60) return 0;
     if (hm < 9 * 60 + 25) return 15000;
@@ -62,19 +70,22 @@ function mcStatusText(now, day, cached) {
   return head + " · 上次刷新 " + t + " · 休市（手动刷新）";
 }
 
-/** 自调度：按 mcPollMs 决定是否调用 fn；间隔为 0 时每 60s 只复查相位（不发请求）。返回 stop()。 */
-function mcStart(kind, fn) {
-  var t = null, stopped = false;
+/** 自调度：按 mcPollMs 决定是否调用 fn；间隔为 0 时每 60s 只复查相位（不发请求）。返回 stop()。
+ *  ★ 2026-12-01：页面隐藏时**不调用 fn**（但保持相位复查）；回到前台**立刻补一次**，不必等下一个节拍。 */
+function mcStart(kind, fn, freqMs) {
+  var t = null, stopped = false, hidden = function () { return !!(typeof document !== "undefined" && document.hidden); };
   function tick() {
     t = null;
     if (stopped) return;
-    var iv = mcPollMs(kind, new Date());
-    if (iv > 0) { try { fn(); } catch (e) { /* 单次失败不打断节拍 */ } }
+    var iv = mcPollMs(kind, new Date(), freqMs);
+    if (iv > 0 && !hidden()) { try { fn(); } catch (e) { /* 单次失败不打断节拍 */ } }
     t = setTimeout(tick, iv > 0 ? iv : 60000);
   }
-  var first = mcPollMs(kind, new Date());
+  function onVis() { if (stopped || hidden()) return; if (t) { clearTimeout(t); t = null; } tick(); }
+  if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("visibilitychange", onVis);
+  var first = mcPollMs(kind, new Date(), freqMs);
   t = setTimeout(tick, first > 0 ? first : 60000);
-  return function stop() { stopped = true; if (t) clearTimeout(t); };
+  return function stop() { stopped = true; if (t) clearTimeout(t); if (typeof document !== "undefined" && document.removeEventListener) document.removeEventListener("visibilitychange", onVis); };
 }
 
 window.MarketClock = { pollMs: mcPollMs, phase: mcPhase, statusText: mcStatusText, start: mcStart };

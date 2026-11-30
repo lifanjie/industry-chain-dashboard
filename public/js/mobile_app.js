@@ -1631,11 +1631,10 @@ if (document.getElementById("sortSel").value !== state.sort) {
   state.sort = "seg";
   document.getElementById("sortSel").value = "seg";
 }
-let timer = null, freq = 15, hiddenPaused = false;
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden) { if (timer) { clearInterval(timer); timer = null; hiddenPaused = true; } }
-  else if (hiddenPaused) { hiddenPaused = false; if (freq > 0) timer = setInterval(refresh, freq * 1000); }
-});
+let timer = null, freq = 15;
+/* ★ 2026-12-01：与桌面共用同一份节拍实现（`MarketClock.dashboard`）—— 休市/隐藏不发请求；
+ *   旧实现 `setInterval(refresh)` 一进页面就 24 小时照打（实测非交易时段仍在轮询上游）。 */
+function startPollM() { if (timer) { timer(); timer = null; } if (freq > 0 && typeof MarketClock !== "undefined") timer = MarketClock.start("dashboard", refresh, freq * 1000); }
 render();
 refresh();
 loadSparks();
@@ -1645,7 +1644,7 @@ applyThemeM();
 updatePermLinksM();
 loadMeM().then(loadPositionsM).then(renderAlertsM);
 setInterval(loadSparks, 600000);
-timer = setInterval(refresh, freq * 1000);
+startPollM();
 
 /* ========== 数据健康横幅（与桌面端共用 /api/health + snapshot_health.js） ========== */
 function renderHealthM(h) {
@@ -1670,7 +1669,8 @@ async function loadHealthM() {
     if (j) { const up = j.upstream || (j.snapshot && j.snapshot.upstream); if (up) setQuotePrimary(up.quotePrimary); renderHealthM(j); }
   } catch (e) { /* 健康检查失败不影响主流程 */ }
 }
-document.getElementById("healthBox").addEventListener("click", function () { this.style.display = "none"; });
+/* ★ 2026-12-01：点横幅不再"关掉"（关掉就再也看不到），改为打开「数据源与限流」面板 —— 面板里含全部健康项 */
+document.getElementById("healthBox").addEventListener("click", function () { if (window.SrcPanel) window.SrcPanel.open(); else this.style.display = "none"; });
 loadHealthM();
 setInterval(loadHealthM, 60000);
 /* PWA：Service Worker 已禁用（2026-10-11，用户要求去掉本地缓存保护，确保每次拉最新代码） */

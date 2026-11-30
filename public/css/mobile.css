@@ -404,3 +404,22 @@
   .posm .posbadge.bad{color:var(--err); background:var(--errbg); border-color:var(--err);}
   .posm .posbadge.warn{color:var(--warn); background:var(--warnbg); border-color:var(--warn);}
   .posm .posbadge.none,.posm .posbadge.na{color:var(--sub); border-color:var(--line);}
+
+/* ★ 2026-12-01：数据源与限流面板（src_panel.js 自建遮罩；与桌面同一套类名，手机上改为底部抽屉观感） */
+.srcmask{position:fixed; inset:0; background:#0009; z-index:80; display:flex; align-items:flex-end; justify-content:center;}
+.srcmask[hidden]{display:none;}
+.srcpanel{background:var(--panel); border:1px solid var(--line); border-radius:16px 16px 0 0; width:100%; max-height:82vh; overflow:auto; padding:14px 14px calc(14px + env(safe-area-inset-bottom)); box-shadow:0 -10px 30px #0008;}
+.srchead{display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; gap:8px; font-size:calc(15px * var(--fs));}
+.srchead button{background:var(--panel2); color:var(--soft); border:1px solid var(--line); border-radius:8px; padding:2px 10px; cursor:pointer;}
+.srctab{width:100%; border-collapse:collapse; font-size:calc(12.5px * var(--fs));}
+.srctab th{text-align:left; color:var(--sub); font-weight:500; padding:6px 8px 6px 0; white-space:nowrap; vertical-align:top; width:96px;}
+.srctab td{padding:6px 0; line-height:1.5; color:var(--txt);}
+.srctab tr+tr{border-top:1px solid var(--line);}
+.srctab .warn{color:var(--warn);}
+.srctab .ok{color:var(--ok);}
+.srcnote{margin-top:10px; color:var(--sub); font-size:calc(11.5px * var(--fs)); line-height:1.55;}
+.srclist{margin-top:10px; border-top:1px solid var(--line); padding-top:8px; display:flex; flex-direction:column; gap:4px;}
+.srcline{font-size:calc(12px * var(--fs)); line-height:1.5; color:var(--soft);}
+.srcline.lv-warn{color:var(--warn);}
+.srcline.lv-error{color:var(--err);}
+.hb{cursor:pointer;}
