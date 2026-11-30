@@ -102,6 +102,11 @@ const fakePaid = (opt) => {
     chk("★ 响应标了两种口径（priceSrc=ashareapi / flowSrc=eastmoney）", j.data.priceSrc === "ashareapi" && j.data.flowSrc === "eastmoney");
     chk("行数与请求一致（2 只）", j.data.diff.length === 2 && j.data.total === 2);
     chk("契约与东财那条路同形（rc/data/diff + f12/f2/f62）", j.rc === 0 && Array.isArray(j.data.diff) && j.data.diff[0].f12 === "600000");
+    /* ★ 2026-12-01：缓存按**代码集**判命中（旧实现只看时间 ⇒ 请求 B 组会拿 A 组冒充；真机实测 2 只请求回 3 行） */
+    UP._resetCache(); const fp2 = fakePaid({ price: 16.55 }), flow2 = (s, cb) => cb([]);
+    await UP.serve(fakeRes(), "1.600000", { fetchPaidQuote: fp2.fn, fetchFlow: flow2, log: () => { } });
+    const r2 = fakeRes(); await UP.serve(r2, "1.600001", { fetchPaidQuote: fp2.fn, fetchFlow: flow2, log: () => { } }); const j2 = r2.json();
+    chk("★ 换一组代码 ⇒ 必须重取（cache.price=false）、只回请求的那只、付费被调 2 次", j2.data.cache.price === false && j2.data.diff.length === 1 && j2.data.diff[0].f12 === "600001" && fp2.calls() === 2, "diff=" + j2.data.diff.map(d => d.f12).join(",") + " calls=" + fp2.calls());
   }
 
   /* ==================================================================== */

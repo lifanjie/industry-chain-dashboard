@@ -54,8 +54,10 @@ let _cache = { at: 0, rows: null, flow: null, flowAt: 0 };
 async function getPaid(o) {
   const opts = o || {};
   const log = typeof opts.log === "function" ? opts.log : function () { };
-  const ttl = ttlOf(opts.env);
-  const fresh = _cache.rows && (Date.now() - _cache.at) < ttl;
+  const ttl = ttlOf(opts.env), need = (opts.codes || []).map(String);
+  /* ★ 2026-12-01：缓存命中要**按代码集**判 —— 旧实现只看时间：缓存了 A 组后请求 B 组会拿 A 组冒充
+   *   （真机实测：请求 2 只却回了上一轮的 3 行，请求的那只反而没有）。覆盖不全就重取。 */
+  const fresh = _cache.rows && (Date.now() - _cache.at) < ttl && need.every(c => _cache.rows[c]);
   if (fresh && !opts.force) return { rows: _cache.rows, at: _cache.at, calls: 0, lost: [], cached: true };
   if (typeof opts.fetchQuote !== "function") { log("[ulist-paid] 未注入 fetchQuote ⇒ 主源不可用"); return null; }
 
@@ -181,7 +183,9 @@ async function serve(res, secids, d) {
     log("[ulist-paid] 新浪补回 " + got + "/" + needFlow.length + " 只" + (got ? "（逐行标 sina）" : "（仍为空，如实标 null）"));
   }
 
-  const merged = mergePrices(paid.rows, flowRows);
+  const mergedAll = mergePrices(paid.rows, flowRows), merged = {};
+  /* ★ 2026-12-01：只回**请求的那几只**（付费缓存可能覆盖更大集合 ⇒ 多出来的码会让前端拿到没请求的行） */
+  codes.forEach(c => { if (mergedAll[c]) merged[c] = mergedAll[c]; });
   const body = toBody(merged, n);
   body.data.priceSrc = "ashareapi";
   /* 响应级口径：全到=东财；有新浪补的=sina 混合；一只都没拿到=null（**如实**） */

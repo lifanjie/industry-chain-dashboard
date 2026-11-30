@@ -22,7 +22,7 @@
 > · [docs/roadmap/2026-Q4-3.md](2026-Q4-3.md) —— 51 节（§§六百二十七 那条浏览器失败的定性：**判据的假设太窄**，修正后 41/41 全过（2026-10-04） → §§六百五十三 发布：两处显示缺陷修复上线生产（壳 v108 → v114）（2026-10-06）），2497 行
 > · [docs/roadmap/2026-Q4-4.md](2026-Q4-4.md) —— 47 节（§§六百五十四 可行性核查：用 `ashare_kline_full` 扩长历史面板（只读，未改任何数据）（2026-10-08） → §§六百五十七 给「第 5 项」补上**接线守卫**：删掉那句接线之前，全仓**没有任何断言会红**（2026-10-08）），2471 行
 > · [docs/roadmap/2026-Q4-5.md](2026-Q4-5.md) —— 74 节（§§六百五十六 收尾全套抓到 9 项失败 ⇒ 5 项是我上轮的流程漏检 → §§七百一十 隔夜美股名称/分类 v3（2026-11-09）），2465 行
-> · [docs/roadmap/2026-Q4-6.md](2026-Q4-6.md) —— 25 节（§§七百一十一 看板设计优化 + 消息面 / 选股连榜拆成独立页（2026-11-09） → §§七百四十八 P4 生产路径落地（`BARS_APPEND`，默认关）：追加+生产渲染 **2203/2203 正文逐字节一致**（2026-11-14）），914 行
+> · [docs/roadmap/2026-Q4-6.md](2026-Q4-6.md) —— 26 节（§§七百一十一 看板设计优化 + 消息面 / 选股连榜拆成独立页（2026-11-09） → §§七百四十六 P2 真正生效：并发 8 实测（bars −31s / cyq −34s，产物不变）+ 生产日志首次看到 `[并发]`（2026-11-14）），935 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -641,28 +641,6 @@ P4 增量 bars/cyq（需 `tools/bar_equiv.js` + 除权检测）与 B events 三�
 跳过 **13**（停牌/无行）⇒ **2203/2203 逐项一致，0 不一致**。⇒ 追加数学在**全池**上成立。
 
 **额度**：4 次 `market-kline`（各固定 500）+ 除权清单 ⇒ 约 **2000 单位**。
-
-## §七百四十六 P2 真正生效：并发 8 实测（bars −31s / cyq −34s，产物不变）+ 生产日志首次看到 `[并发]`（2026-11-14）
-
-**背景**：§七百四十二 只把并发度做成"可配"，默认仍是 5 ⇒ 不配上就还是老速度。本轮把它**开到 8 并实测**。
-
-**实测（同一天、同一份数据，`BARS_CONC`/`CYQ_CONC` 控制）**
-
-| 步骤 | conc 5 | conc 8 | 产物对比 |
-|---|---|---|---|
-| `bars_fetch`（2220 只 × 640 根） | 83.2s（2026-11-13 链日志） | **52.2s**（`time` 实测） | **`byte_diff --mask-time` ✓ 归一化后逐字节一致** |
-| `cyq_fetch`（2193 只筹码） | **158.9s**（今天 conc5 实跑） | **125.2s**（今天 conc8 实跑） | 只有 `elapsedMs` 不同（123774 vs 157524），数据逐字节相同 |
-
-⇒ bars **−37%**、cyq **−21%**；两者相加每天省约 **65s**（链 447s 的 14.5%）。
-
-**落地**：`deploy/run_dashboard.cmd`（Windows）与 `deploy/dashboard.service`（Linux）各加两项
-`BARS_CONC=8` / `CYQ_CONC=8`（带实测注释）；**没配这两个变量时仍是 5**（`src/shared/fetch_conc.js` 的默认）。
-
-**顺带把 P1 的并发调度在**生产日志**里看到了第一次**：重启服务后启动补算打印
-`[并发] events ‖ sectors ‖ cyq（上限 2）`（其余步骤照旧串行；今天 bars/cyq 都因"当天已生成/未到窗口"跳过，
-所以这轮仍**没有得到**链的墙钟数字 —— 那要等周一的完整链）。
-
-**服务**：`dsh-dashboard` 已重启（旧 pid 21512 → 新 **24552**，`GET /` **302**），新 env 从本次启动生效。
 
 ## §七百五十二 ④ chainfill 止损：把东财行业取数抽成 `chain_ind.js` 并接 `upstream_backoff`（2026-11-15）
 
@@ -1494,3 +1472,15 @@ assert-counts 基线留 88（偏松提示如实披露，收紧另需批准）。
 **判据**：`node scripts/lint.js`（6 条）· `npm run check`（⚠ 在**已知数据态红** `test_lhb_prob_v2`「brier 0.1693 / ece 6.3%」处停下 —— §七百九十一 已记「需人裁」；该套件退出码非 0 会连带 `assert_counts` 报「项数 37→36」）· 其**前**全部套件与**其后 13 条尾部**（signals/sectors/chain/compare/push_news/data_state_counts/acceptance/check_requires/pack/vol_unit/local_day/lint/selftest）逐条单独跑均绿 · `node test/page_probe.js --page=desk --eval=…` · `npm run loop:dry` · `curl /api/health` 的 `upstream.env`。
 
 **遗留**：① 手机首卡 448 未达 400 —— 预置 chrome 8 块合计 256px（预警 40/信号 33/mchips 32/链 42/环节 35/搜索 38/健康 36），再降需合并信号条与 chips，改动面大，留待下一轮；② 正文仍有历史遗留 `**`（`cyqsum`、picks 的 `why` 约 20 处），非本轮引入；③ `20261129` 那 1914 个空值**补不到**（该日 `flowPatched=0`），已按非交易日不计入缺口；④ `navGroup` 第一版忘了写 CSS，被 `class_audit`（`test_table_align` ④）**当场抓到** ⇒ 补 `.navGroup` 规则，`srcbody` 同理改成只留 id；⑤ `test_lhb_prob_v2` 的红与本轮无关（该文件未改动、数据/模型未碰），是否换模型/重冻结仍需按 0d 纪律人工裁定。
+
+## §七百九十三 ashareapi 专业版核验 + 付费主源仍不切（2026-12-01 07:3x）
+
+**用户**：ashareapi 已切换专业版（Key 未写入任何文件/日志；`.env` 里的 `ASHAREAPI_KEY` 与之逐字相同）。
+
+**实测（真机 `/v1/usage` + `snapshotBatch`）**：`tier=pro` · `per_min=300` · `daily_quota=null` · `total_calls=22621/100000`（本仓日预算闸 2000/日 仍按**调用数**计）；13 项逐端点余量全暴露（`snapshot-batch 200` / `quote-batch 200` / `finance-batch 100`…，当日全 0 已用）。`snapshotBatch(['sh600519','sz000001','bj920961'])` **3/3** 回 `pe_ttm`/`total_market_cap`（含北证 `bj` 前缀）⇒ 批取路径可用，`ashare_pe_batch.js` 早已接线（2026-11-14）。
+
+**结论：`/api/ulist` 付费主源仍不切**（实测而非沿用旧结论）。临时开 `ASHARE_QUOTE_PRIMARY=1` 后：`/api/ulist` 返回 `priceSrc=ashareapi`，但**每行 `f9`（PE）/`f20`/`f21`（市值）全是 null** —— `/v1/quote` 本来就没有这三列（与 `docs/付费源替换方案.md` §3.2 一致）；同时抓到付费缓存**不按代码集**判命中：先请求 3 只、再请求 2 只，第二次直接回了上一轮的 3 行（请求的那只反而没有）。⇒ 已把开关**撤掉并重启**（`quotePrimary=eastmoney` 复验）。
+
+**落地（只修缺陷，不切主源）**：`ulist_paid.getPaid` 缓存改为**按请求代码集**判命中（覆盖不全就重取）、`serve` 只回**请求的那几只**；`test_ulist_paid` 增 1 条（**51 项**）。另记：PE/市值日频缓存 `data/pe_ttm.json` / `data/static_cols.json` 停在 **20261114**（17 天）—— 只喂 snapshot 的付费兜底列（主表 PE 走腾讯实时），按只数扣额度（全池 2220/日）⇒ 未排进收盘链，按需再定。
+
+**判据**：`node scripts/ashare_check.js --live`（零 Key 时只会说"未配置"，要看真档位需先 `env_file.load`）· `node test/test_ulist_paid.js` · `curl /api/health` 的 `upstream.quotePrimary`。
