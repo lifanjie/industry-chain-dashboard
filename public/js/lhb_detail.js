@@ -160,7 +160,7 @@
       return "<div class='dcell'><span>" + esc(x[0]) + "</span><b" + (x[2] ? " class='" + x[2] + "'" : "") + ">" + x[1] + "</b></div>";
     }).join("") + "</div>";
   }
-  /** 详情抽屉正文。`opt` = {zt, sameDay, sealType, leader, prob, chains, day, ind}。 */
+  /** 详情抽屉正文。`opt` = {zt, sameDay, sealType, leader, prob, chains, day, ind, lhb（同日榜单行）, lhbNote（缺榜原因文案）}。 */
   function drawerHtml(row, opt) {
     var o = opt || {}, z = o.zt || null, out = [];
     var board = BOARD[row.board] || "";
@@ -176,19 +176,21 @@
 
     /* ★ P2.3：近30日 K线缩略图（占位；open() 里异步取 /api/kline 填充） */
     out.push("<h3>近30日走势</h3><div id='dSpark' class='dspark'><div class='dnote'>加载中…</div></div>");
-    var ratio = (num(row.net) != null && num(row.dealAmt)) ? row.net / row.dealAmt * 100 : null;
-    out.push("<h3>龙虎榜</h3>" + sheet([
-      ["净买", (row.net == null ? "—" : (row.net > 0 ? "+" : "") + yi(row.net) + " 亿"), cls(row.net)],
-      ["买入", yi(row.buy) + " 亿", ""],
-      ["卖出", yi(row.sell) + " 亿", ""],
-      ["榜内成交", yi(row.dealAmt) + " 亿", ""],
+    /* ★ 2026-11-29：龙虎榜块只认「同日榜单行」（/lhb 的 row 就是它；/limitup 由 limitup_ui 传 S.cross.lhb）——
+     *   涨停池行没有 net/reasons 这些键，旧写法把 18/417 只同日上榜股的 5 格与上榜原因全画成「—」。 */
+    var LB = ("lhb" in o) ? o.lhb : ((num(row.net) != null || (row.reasons || []).length) ? row : null);
+    var ratio = (LB && num(LB.net) != null && num(LB.dealAmt)) ? LB.net / LB.dealAmt * 100 : null;
+    out.push("<h3>龙虎榜</h3>" + (LB ? sheet([
+      ["净买", (LB.net == null ? "—" : (LB.net > 0 ? "+" : "") + yi(LB.net) + " 亿"), cls(LB.net)],
+      ["买入", yi(LB.buy) + " 亿", ""],
+      ["卖出", yi(LB.sell) + " 亿", ""],
+      ["榜内成交", yi(LB.dealAmt) + " 亿", ""],
       ["净买/榜内", ratio == null ? "—" : (ratio > 0 ? "+" : "") + ratio.toFixed(1) + "%", cls(ratio)]
-    ]));
-
-    out.push("<h3>机构席位</h3>" + (row.orgNet == null
-      ? "<div class='dnote'>无机构席位明细（该股未出现在机构明细里；这不等于没有机构买入）。</div>"
-      : sheet([["机构净买", (row.orgNet > 0 ? "+" : "") + yi(row.orgNet) + " 亿", cls(row.orgNet)],
-        ["买卖席位", row.orgSeats == null ? "—" : row.orgSeats + " 席", ""]])));
+    ]) : "<div class='dnote'>" + (o.lhbNote || "今日未上榜（不在同日龙虎榜）。") + "</div>"));
+    if (LB) out.push("<h3>机构席位</h3>" + (LB.orgNet == null
+      ? "<div class='dnote'>该股在同日龙虎榜上，但机构明细里没有它（这不等于没有机构买入）。</div>"
+      : sheet([["机构净买", (LB.orgNet > 0 ? "+" : "") + yi(LB.orgNet) + " 亿", cls(LB.orgNet)],
+        ["买卖席位", LB.orgSeats == null ? "—" : LB.orgSeats + " 席", ""]])));
 
     /* 营业部席位是**另一份报表**（RPT_BILLBOARD_DAILYDETAILSBUY/SELL），按需加载；先占位。 */
     out.push("<h3>买卖席位</h3><div id='dSeats' class='dseats'><div class='dnote'>加载中…</div></div>");
@@ -206,7 +208,7 @@
         ["封板", o.sealType ? tag(o.sealType === "一字板" ? "risk" : (o.sealType === "T字板" ? "multi" : "seal"), o.sealType, SEAL_DEF[o.sealType]) : "—", ""],
         ["开板意图", z.tOpenIntent ? tag(z.tOpenIntent==="主动"?"risk":(z.tOpenIntent==="被动"?"seal":"multi"), z.tOpenIntent==="主动"?"⚠T字·出货":(z.tOpenIntent==="被动"?"✓T字·洗盘":"T字·不明"), tiTipD(z.tOpenIntent, z)) : "—", ""],
         sqRow,
-        ["近一年涨停", z.lu244 != null ? z.lu244 + " 次" : "—", ""],
+        ["近一年涨停", z.lu244 != null ? z.lu244 + " 次" : "—<span class='sub'>（不在股性数据覆盖的股票池里）</span>", ""],
         ["次日概率（次日仍涨停）", p, ""]
       ].filter(Boolean)) + (o.leader ? "<div class='dnote'>龙头候选：" + esc((o.leader.roles || [o.leader.role]).join("/")) +
         (o.leader.concepts && o.leader.concepts.length ? " · " + esc(o.leader.concepts.join("/")) : "") + "</div>" : "");
@@ -227,10 +229,10 @@
     }
     out.push("<h3>同日涨停/炸板</h3>" + ztHtml);
 
-    var rs = row.reasons || [];
+    var rs = LB ? (LB.reasons || []) : [];
     out.push("<h3>上榜原因</h3><ul class='drsn'>" + (rs.length
       ? rs.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("")
-      : "<li class='sub'>—</li>") + "</ul>");
+      : "<li class='sub'>" + (LB ? "—" : "今日未上榜，无上榜原因") + "</li>") + "</ul>");
 
     var cs = o.chains || [];
     out.push("<h3>所属产业链</h3><div class='dchains'>" + (cs.length
@@ -333,6 +335,7 @@
     var seq = ++seatSeq;
     var day = (opt && opt.day) || "";
     function show(msg) { var b = $("dSeats"); if (b) b.innerHTML = "<div class='dnote'>" + esc(msg) + "</div>"; }
+    if (opt && "lhb" in opt && !opt.lhb) return show((opt.lhbNote || "今日未上榜（不在同日龙虎榜）。") + "无席位明细。");   /* 不打注定空的上游请求（涨停池 96% 属这类） */
     if (!day) return show("缺少榜单日，无法取席位明细。");
     var key = day + "|" + row.code;
     var hit = seatCache.get(key);

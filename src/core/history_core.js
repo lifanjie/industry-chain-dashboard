@@ -104,7 +104,8 @@
        *   直接打挂 `test_dashboard` 的「导出日期升序」断言；下游（对比/换手）按索引取"前一天"时
        *   也会取到**同一天的另一个快照** —— 那是静默错数，比断言失败更糟。
        *   取"后读到的"= 文件名更晚的那份 = 更新的快照（loadIndex 按文件名升序喂进来）。 */
-      if (byDate[day.date] !== undefined) { out[byDate[day.date]] = day; continue; }
+      /* ★ 2026-11-29：同日两份时**交易日那份优先** —— 周末 `snapshot --keep` 会写一份 `date=上一交易日` 且 `nonTrade:true` 的快照（文件名是今天 ⇒ 排在后头），按"后读优先"会把真存档顶掉 ⇒ 浏览器索引/`flowStreak` 把上一个真交易日当休市跳过（静默少一天） */
+      if (byDate[day.date] !== undefined) { if (!(day.nonTrade === true && out[byDate[day.date]].nonTrade !== true)) out[byDate[day.date]] = day; continue; }
       byDate[day.date] = out.length;
       out.push(day);
     }

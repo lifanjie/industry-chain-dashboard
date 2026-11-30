@@ -773,6 +773,9 @@ console.log("\n=== 12. 打板预测（预注册 P1/P2）：龙头排序 / 基准
     read("public/js/market_clock.js").indexOf("function mcStatusText") >= 0 &&
     app3.indexOf("主力净流入") >= 0 && read("public/js/lhb_spark.js").indexOf("sparkSvg") >= 0 &&
     read("public/js/lhb_detail.js").indexOf("近一年涨停") >= 0 && read("src/server/lhb_lu244.js").indexOf("lu244") >= 0 && read("src/server/lhb_analysis.js").indexOf("ftSealQuality: r.ftSealQuality") >= 0 && css3.indexOf("#ztTbl .c-sealQ") >= 0, css3.indexOf("nth-child(16)") < 0 ? "窄屏封板质量列按类名折叠（不再按列位）" : "");
+  /* ★ 2026-11-29：缺数据必须说清「为什么是 —」（实测：炸板原因 42/42 上游无、池外产业链 22%、lu244 23% 只覆盖股票池） */
+  chk("⑫e 诚实标注：炸板原因 / 池外产业链 / 未晋级 / 抽屉 lu244 都写明原因（不画「—」了事）｜4 处",
+    app3.indexOf("同花顺只列收盘涨停") >= 0 && app3.indexOf("不在 36 条产业链预设池里") >= 0 && app3.indexOf("今日没晋级（不是缺数据）") >= 0 && read("public/js/lhb_detail.js").indexOf("不在股性数据覆盖的股票池里") >= 0);
   chk("⑬ 预注册文档存在，且写死了 120 天留出/5pp/60 条/|t|≥2",
     (() => { const d = read("docs/lhb_prediction_prereg.md"); return d.indexOf("120 天") >= 0 && d.indexOf("5pp") >= 0 && d.indexOf("60 条") >= 0 && d.indexOf("|t| ≥ 2") >= 0; })());
 }

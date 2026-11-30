@@ -23,7 +23,6 @@
       return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
     });
   }
-  function num(v) { return typeof v === "number" && isFinite(v) ? v : null; }
 
   var U = {
     deps: null, mounted: false,
@@ -33,7 +32,6 @@
     dense: { zt: false, zb: false },
     cap: 20, expanded: false, kind: ["zt", "zb"]
   };
-  var K = function (kind) { return kind === "zb" ? "zb" : "zt"; };
 
   /* ---------------- 存储：只碰这三把键（/lhb 的 dsh_lhb_* 一概不碰） ---------------- */
   function keyCols(kind) { return "dsh_lu_cols_" + kind; }
@@ -219,6 +217,9 @@
     /* 抽屉要的是「行情 + 龙虎榜 + 涨停」三块字段：涨停行的价叫 price、流通市值叫 qFloatCap，
      * 这里做一层**只读**适配（不改原对象，避免回写渲染态）。 */
     var row = Object.assign({}, r, { close: r.close != null ? r.close : r.price, floatCap: r.floatCap != null ? r.floatCap : r.qFloatCap });
+    /* ★ 2026-11-29：涨停池行**没有**龙虎榜字段（net/buy/sell/orgNet/reasons）⇒ 同日上榜时把榜单行交给抽屉，
+     *   否则抽屉只能画 5 个「—」（实测 2026-11-27：18/417 只同日上榜，这 18 只全被画成占位）。 */
+    var lhbRow = (S.cross && S.cross.sameDay && S.cross.lhb) ? (S.cross.lhb[code] || null) : null;
     L.open(row, {
       zt: kind === "zt" ? r : null,
       zb: kind === "zb" ? r : null,
@@ -229,8 +230,11 @@
       chains: U.deps.chainsOf ? U.deps.chainsOf(code) : [],
       /* 席位只在**同日上榜**时取；不同日传空 ⇒ 抽屉显示「缺少榜单日」，不拿昨天的榜单标今天 */
       day: S.cross && S.cross.sameDay ? ((d.lhb && d.lhb.day) || "") : "",
+      lhb: lhbRow,
+      lhbNote: lhbRow ? "" : ((S.cross && S.cross.sameDay) ? "今日未上榜（不在同日龙虎榜）。" : ((d.lhb && d.lhb.day) ? "榜单日 " + L.dashDay(d.lhb.day) + " 与数据日不同（滞后），不做交叉标记。" : "当日龙虎榜未发布或取不到。")),   /* 三态说清，不画「—」也不拿旧榜凑数 */
       ind: r.ind
     });
+    if (lhbRow && window.LhbOps) window.LhbOps.onDrawer(lhbRow);   /* hist.byCode 只覆盖今日在榜股 ⇒ 未上榜时不调，免得说不准的话 */
   }
 
   /* ---------------- 状态回流：筛掉几只 / 空表原因 ---------------- */

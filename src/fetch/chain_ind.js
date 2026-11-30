@@ -15,11 +15,15 @@ const BO = BK.createBackoff({ baseMs: 60000, maxMs: 600000 });
  * @param {string[]} codes 6 位代码
  * @param {(url:string)=>Promise<any>} getJson 注入的 HTTP（唯一发请求的地方仍在调用方）
  */
-async function fetchInd(codes, getJson) {
+async function fetchInd(codes, getJson, known) {
+  /* ★ 2026-11-29：榜单自带的行业（push2ex `hybk`）先用 —— push2 被掐时旧实现整轮中止（实测 11-26/11-27 两天全丢）。
+   *   `known[code]` 有值就**一个请求都不发**（`list` 无从得知 ⇒ null，调用方按「取不到上市日」如实拒收）。 */
+  const out = {}, kn = known || {}, need = [];
+  (codes || []).forEach(c => { if (kn[c]) out[c] = { ind: String(kn[c]), name: "", mc: null, list: null }; else need.push(c); });
+  if (!need.length) return out;
   if (BO.cooling()) throw new Error("东财行业接口冷却中（还剩 " + Math.round(BO.remainingMs() / 1000) + "s），本轮不重试");
-  const out = {};
-  for (let i = 0; i < codes.length; i += 200) {
-    const chunk = codes.slice(i, i + 200);
+  for (let i = 0; i < need.length; i += 200) {
+    const chunk = need.slice(i, i + 200);
     const ids = chunk.map(c => (/^6/.test(c) ? "1." : "0.") + c).join(",");
     let j = null;
     try { j = await getJson("https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&invt=2&fields=f12,f14,f100,f20,f26&secids=" + ids); BO.ok(); }

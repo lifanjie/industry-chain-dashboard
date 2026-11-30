@@ -141,6 +141,7 @@ if [ "$FAST" = "0" ]; then
   run "两融复核套件"    node test/test_sectors_verify.js
   run "新浪资金流契约"  node test/test_sina_flow.js
   run "FTShare封单契约" node test/test_seal_minute.js
+  run "按日缓存判据"   node test/test_day_cache.js
   run "FTShare补数据源契约" node test/test_ftshare_flow.js
   run "持仓台账套件"    node test/test_positions_store.js
   run "持仓接口进程级"  node test/test_positions_http.js
@@ -182,6 +183,7 @@ run "回填行重跑守卫"  node test/test_picks_bfguard.js
   run "龙虎榜手机分页"  node test/test_lhb_pager.js
   run "龙虎榜列显隐"    node test/test_lhb_cols.js
   run "涨停板页交互"    node test/test_limitup_ui.js
+  run "涨停板抽屉龙虎榜" node test/test_limitup_drawer.js
   run "次日概率v2"      node test/test_lhb_prob_v2.js
   run "龙虎榜多日痕迹"  node test/test_lhb_ops.js
   run "游资名单更新"    node test/test_youzi_update.js

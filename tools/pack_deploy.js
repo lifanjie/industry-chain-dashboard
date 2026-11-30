@@ -315,6 +315,9 @@ const BACKEND = [
    * ⚠ 它曾经**一直在包外**：`--check` 的 require 闭包只认 `./`、看不见跨目录的 `../shared/…`，
    * 而打包器"自动并入闭包"用的是同一个闭包 ⇒ 连提示都不会出。**修正则的那一轮才看见它**（2026-09-27）。 */
   "src/shared/trading_days.js",
+  /* ★ 2026-11-29：按日缓存「还能不能用」的**唯一判据**（seal_minute / ftshare_enrich 共用；见 src/shared/day_cache.js 抬头）。
+   * 少它 ⇒ 那两个 fetch 顶层 `require` 直接 MODULE_NOT_FOUND ⇒ /api/lhb 502、涨停板页整页取数失败。 */
+  "src/shared/day_cache.js",
   /* ★ 2026-11-14（P2）：抓取并发度的唯一解析实现 —— bars_fetch/cyq_fetch 顶层 require 它。 */
   "src/shared/fetch_conc.js",
   /* 请求体 JSON 读取的**唯一实现**（server.js 与 auth_core.js 共用；415/413/400/408 与上限都由 opts 给）。

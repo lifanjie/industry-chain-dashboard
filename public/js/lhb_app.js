@@ -194,7 +194,7 @@
       /* ★ 2026-11-13：原因也挂名称的 title —— 精简档收起原因行（37 行一屏看 23 行）时，悬停名称仍读得到全句 */
       { k: "name", t: "名称", fmt: function (r) { return "<b" + (r.reason ? " title='" + esc("涨停原因：" + r.reason) + "'" : "") + ">" + esc(r.name) + "</b>" + ztBadges(r) + reasonHtml(r); } },
       { k: "ind", t: "行业", fmt: function (r) { return esc(r.ind || "—"); } },
-      { k: "chain", t: "产业链", fmt: function (r) { var c = chainsOf(r.code); return c.length ? c.map(function (x) { return "<span class='tag chain'>" + esc(x) + "</span>"; }).join("") : "<span class='sub'>—</span>"; } },
+      { k: "chain", t: "产业链", fmt: function (r) { var c = chainsOf(r.code); return c.length ? c.map(function (x) { return "<span class='tag chain'>" + esc(x) + "</span>"; }).join("") : "<span class='sub' title='不在 36 条产业链预设池里（池外）'>—</span>"; } },
       { k: "lbc", t: "板数", tip: "连板数 = 该股连续在涨停池的天数（同花顺 high_days 只用于展示，不参与判定）", fmt: function (r) { return "<span class='lbc l" + (r.lbc >= 4 ? 4 : r.lbc) + "'>" + r.lbc + "板</span>"; } },
       { k: "pct", t: "涨幅", fmt: function (r) { return "<span class='" + cls(r.pct) + "'>" + pct(r.pct) + "</span>"; } },
       { k: "price", t: "现价", fmt: function (r) { return nf(r.price); } },
@@ -208,13 +208,13 @@
       { k: "breakCnt", t: "炸板", tip: "炸板次数（东财 breakCnt）；「开板」列用的是同花顺 openNum，两者口径不同，不可直接比较", fmt: function (r) { return r.breakCnt ? "<span class='down'>" + r.breakCnt + "</span>" : "0"; } },
       { k: "sealQ", t: "封板质量", tip: "FTShare 封板质量 0–100（持续封板 40% + 开板时长 30% + 封板次数 20% + 炸板 10%）。⚠ 只描述当日封板过程：实测（2025-11~2026-11）次日涨停率强封 22.6% > 一般 16.1% > 弱封 13.0%，但次日开盘溢价也随质量升高（强封 +2.8% / 一字 +6.5%）⇒「开盘买」的次日收益反而更低（强封 −0.1% / 弱封 +0.9%）。未进入概率模型", fmt: function (r) { var sq=r.ftSealQuality; if(!sq||sq.score==null)return "<span class='sub'>—</span>"; var cls=sq.score>=70?"up":(sq.score<40?"down":""); return "<span class='"+cls+"' title='持续"+sq.sealPct+"%·开板"+sq.avgBreakSec+"s·封"+sq.enterCount+"次·炸"+sq.breakCount+"次'>"+sq.score+"</span>"; } },
       { k: "intent", t: "开板意图", tip: "T字板开板意图：被动≈洗盘 / 主动≈出货 / 中性；5 维规则判定，仅 T字板有值", fmt: fmtIntent },
-      { k: "promoted", t: "晋级", fmt: function (r) { return r.promoted ? "<span class='tag prom'>晋级</span>" : "<span class='sub'>—</span>"; } }
+      { k: "promoted", t: "晋级", tip: "只有今日晋级（昨日第 N 板 → 今日第 N+1 板）的票才有标记；「—」= 今日没晋级，不是缺数据", fmt: function (r) { return r.promoted ? "<span class='tag prom'>晋级</span>" : "<span class='sub' title='今日没晋级（不是缺数据）'>—</span>"; } }
     ],
     zb: [
       { k: "code", t: "代码", fmt: function (r) { return "<span class='code'>" + esc(r.code) + "</span>"; } },
       { k: "name", t: "名称", fmt: function (r) { return "<b>" + esc(r.name) + "</b>" + zbBadges(r); } },
       { k: "ind", t: "行业", fmt: function (r) { return esc(r.ind || "—"); } },
-      { k: "chain", t: "产业链", fmt: function (r) { var c = chainsOf(r.code); return c.length ? c.map(function (x) { return "<span class='tag chain'>" + esc(x) + "</span>"; }).join("") : "<span class='sub'>—</span>"; } },
+      { k: "chain", t: "产业链", fmt: function (r) { var c = chainsOf(r.code); return c.length ? c.map(function (x) { return "<span class='tag chain'>" + esc(x) + "</span>"; }).join("") : "<span class='sub' title='不在 36 条产业链预设池里（池外）'>—</span>"; } },
       { k: "pct", t: "涨幅", fmt: function (r) { return "<span class='" + cls(r.pct) + "'>" + pct(r.pct) + "</span>"; } },
       { k: "price", t: "现价", fmt: function (r) { return nf(r.price); } },
       { k: "toLimit", t: "距涨停", fmt: function (r) {
@@ -226,7 +226,7 @@
       { k: "turnover", t: "换手", fmt: function (r) { return nf(r.turnover) + "%"; } },
       { k: "amplitude", t: "振幅", fmt: function (r) { return nf(r.amplitude) + "%"; } },
       { k: "firstSeal", t: "首封", fmt: function (r) { return esc(r.firstSeal || "—"); } },
-      { k: "reason", t: "原因", fmt: function (r) { return r.reason ? reasonHtml(r) : "<span class='sub'>—</span>"; } }
+      { k: "reason", t: "原因", tip: "同花顺涨停池只列「收盘涨停」的票 ⇒ 炸板股在上游本来就没有原因字段（不是取数失败）", fmt: function (r) { return r.reason ? reasonHtml(r) : "<span class='sub' title='上游无此字段：同花顺涨停池只列收盘涨停的票'>—</span>"; } }
     ],
     lhb: [
       { k: "code", t: "代码", fmt: function (r) { return "<span class='code'>" + esc(r.code) + "</span>"; } },
@@ -738,7 +738,7 @@
     var r = rows.filter(function (x) { return x.code === code; })[0];
     if (!r) return;
     var z = S.cross.zt[code] || null;
-    window.LhbDetail.open(r, { zt: z, zb: S.cross.zb[code], sameDay: S.cross.sameDay, sealType: z ? sealType(z) : null,
+    window.LhbDetail.open(r, { lhb: r, zt: z, zb: S.cross.zb[code], sameDay: S.cross.sameDay, sealType: z ? sealType(z) : null,
       leader: leadOf(code), prob: z ? (z.prob || null) : null, chains: chainsOf(code), day: (S.data.lhb || {}).day, ind: indOf(r) }); if (window.LhbOps) window.LhbOps.onDrawer(r);   /* 抽屉「多日上榜」块 */
   }
   function renderAll() {
@@ -773,7 +773,7 @@
     var rsnNote = rs ? (rs.ok ? " · 原因 " + rs.matched + "/" + rs.total : " · 原因取不到") : "";
     if ($("ztNote")) $("ztNote").textContent = "共 " + zt.length + " 只" + (onLhb == null ? "" : " · 其中 " + onLhb + " 只同时上龙虎榜") + rsnNote +
       (S.onlyProm ? " · 仅晋级" : "") + (S.onlyHigh ? " · 2 板以上" : "") + (S.onlyFirst ? " · 仅首板" : "") + (S.sealQ70 ? " · 封板质量≥70" : "") + (S.mainIn ? " · 主力流入" : "") + (S.earlyThick ? " · 早封+厚封单" : "") + (S.sealFlt ? " · " + S.sealFlt : "") + (S.intentFlt ? " · 意图:" + S.intentFlt : "") + (S.concept ? " · 已按概念筛选" : "") + (S.q ? " · 搜索「" + S.q + "」" : "");
-    if ($("zbNote")) $("zbNote").textContent = "共 " + zb.length + " 只 · 封板率 = 涨停 ÷（涨停 + 炸板）" + (S.q ? " · 搜索「" + S.q + "」· 命中 " + zb.length + " 只" : "");
+    if ($("zbNote")) $("zbNote").textContent = "共 " + zb.length + " 只 · 封板率 = 涨停 ÷（涨停 + 炸板）" + (S.q ? " · 搜索「" + S.q + "」· 命中 " + zb.length + " 只" : "") + " · 原因上游无（同花顺只列收盘涨停的票，不编）";
     var lb = d.lhb || {};
     /* 净买合计/买卖家数：服务端 `lhb.summary` 是唯一实现；旧缓存缺它时才用展示层兜底求和 */
     var sm = lb.summary || (window.LhbDetail ? window.LhbDetail.summary(lhbAll) : null);

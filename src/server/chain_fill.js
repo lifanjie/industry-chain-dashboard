@@ -233,12 +233,17 @@ async function refresh(dir, opts) {
   const cands = o.dropOnly ? [] : todayRows.filter(c => !drop.has(c.code) && !(inChain[c.code] && inChain[c.code].length));
   const barsKeys = readBarsKeys(root);
 
-  /* ⑤ 行业（东财 f100）先取：判「是否次新」要用上市日 f26 */
+  /* ⑤ 行业（东财 f100）先取：判「是否次新」要用上市日 f26。
+   *   ★ 2026-11-29：**榜单自带的行业（push2ex `hybk`）先用** —— 否则 push2 被掐时整轮中止（实测 11-26/11-27 一条没补，`chain_fill.json` 停在 11-25）；取不到 f100 的只记 warnings 并落入既有 `unmapped` 点名跳过，**不编行业**。 */
   let inds = {};
   const needInd = cands.map(c => c.code).concat(Object.keys(againCodes)).filter((v, i, a) => a.indexOf(v) === i);
+  const knownInd = {};
+  todayRows.forEach(c => { const s = (c.zt && c.zt.ind) || (c.zb && c.zb.ind) || (c.lhb && c.lhb.ind); if (s) knownInd[c.code] = s; });
   if (needInd.length) {
-    try { inds = await CIND.fetchInd(needInd, getJson); }
-    catch (e) { return Object.assign(out, { ok: false, error: "行业取数失败：" + e.message + " ⇒ 本轮不写盘（不改名单，等下一次）" }); }
+    const local = needInd.filter(c => knownInd[c]), rest = needInd.filter(c => !knownInd[c]);
+    Object.assign(inds, await CIND.fetchInd(local, getJson, knownInd));   /* 纯本地：一个请求都不发 */
+    if (rest.length) try { Object.assign(inds, await CIND.fetchInd(rest, getJson)); }
+    catch (e) { out.warnings.push("东财行业 f100 取不到（" + e.message + "）⇒ 这 " + rest.length + " 只记入未映射；已用榜单行业补 " + local.length + " 只"); }
   }
 
   /* ⑥ 准入 + 次新判定：日线 <21 根的老股仍拒收；**上市 ≤60 天的次新**收进池并记入待日线名单 */

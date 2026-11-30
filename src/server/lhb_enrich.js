@@ -73,7 +73,7 @@ async function enrich(payload, opts) {
   if (memo.day === day && now - memo.at < TTL) { seal = memo.seal; lhb = memo.lhb; cached = true; }
   else {
     const [sm, det] = await Promise.all([
-      withTimeout(SealMin.getSealMap(day).catch(() => null), o.timeout || TIMEOUT),
+      withTimeout(SealMin.getSealMap(day, { expect: ((payload.zt && payload.zt.rows) || []).length }).catch(() => null), o.timeout || TIMEOUT),   /* ★ expect = 当前涨停家数：缓存只覆盖一小撮时要重取（见 day_cache.js） */
       withTimeout(FtEnrich.fetchLhbDetails(day).then(r => (r && r.ok ? r.rows : [])).catch(() => []), o.timeout || TIMEOUT),
     ]);
     seal = sm || null; lhb = det || [];

@@ -26,7 +26,7 @@ const read = rel => { try { return fs.readFileSync(path.join(ROOT, rel), "utf8")
 const PE = require(path.join(ROOT, "src", "shared", "presets_edit.js"));
 const PC = require(PCDIR);
 const PLAN = require(PFDIR);
-const CATCH = require(CATCHDIR);
+const CATCH = require(CATCHDIR); const IND = require(path.join(ROOT, "src", "core", "ind_map.js")); const CIND = require(path.join(ROOT, "src", "fetch", "chain_ind.js"));
 
 console.log("=== 补链新能力（自动建链 / T-1 补漏 / 次新待日线）· 纯夹具 ===\n");
 
@@ -98,6 +98,11 @@ console.log("\n3. 行业落点（已映射 / 段缺失 / 自动建链）");
     !plan.error && Object.keys(plan.newChains).length === 1 && plan.items.length === 1 && plan.items[0].kind === "newChain");
   const unm = PLAN.planPlacements([{ code: "600002", name: "乙" }], {}, P);
   chk("③d 取不到行业 ⇒ unmapped（不猜、不建「未知」链）", unm.unmapped.length === 1 && unm.items.length === 0);
+  /* ★ 2026-11-29：hybk 是 f100 的 **8 字节截断** ⇒ 唯一前缀归一；f100 被掐时用榜单行业（不发请求）——事故：push2 全族 ECONNRESET ⇒ 补链器整轮中止、11-26/27 一条没补（`chain_fill.json` 停在 11-25） */
+  chk("③g 行业归一：唯一前缀视为同一行业；对不齐/不存在 ⇒ null（不猜）", IND.resolve("光学光电").chain === "consumer" && IND.resolve("汽车零部").chain === "auto" && IND.resolve("ZZ不存在行业") === null);
+  let calls = 0, urls = []; const gi = u => { calls++; urls.push(u); return new Promise(() => {}); };
+  CIND.fetchInd(["600001"], gi, { "600001": "半导体" }); const callsKnown = calls; CIND.fetchInd(["600001", "600002"], gi, { "600001": "半导体" });
+  chk("③h 已知行业**一个请求都不发**；混合时只对未知代码发 1 次，URL 里不含已知代码", callsKnown === 0 && calls === 1 && urls[0].indexOf("600002") >= 0 && urls[0].indexOf("600001") < 0);
   const many = []; for (let i = 0; i < PLAN.MAX_NEW_CHAINS + 1; i++) many.push({ code: "6000" + String(10 + i).padStart(2, "0"), name: "x" });
   const inds = {}; many.forEach((c, i) => { inds[c.code] = { ind: "行业" + i }; });
   chk("③e 新链 > 上限 ⇒ 返回 error（拒绝写盘，不静默灌池）", !!PLAN.planPlacements(many, inds, P).error);

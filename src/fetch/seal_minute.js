@@ -21,6 +21,7 @@ const https = require("https");
 const fs = require("fs");
 const path = require("path");
 const { DATA } = require("../../data_root.js");
+const DC = require("../shared/day_cache.js");   /* ★ 2026-11-29：按日缓存「还能不能用」的唯一判据（见其抬头：09:25 的 10 行曾被冻一整天） */
 
 const API_BASE = "https://market.ft.tech/gateway/api/v1/market/data/limit-list";
 const CACHE_DIR = path.join(DATA, "lhb", "seal_cache");
@@ -53,15 +54,16 @@ function httpGet(url, key) {
  * @returns {Promise<{ok:boolean, day:string, rows:Array, error?:string, cached?:boolean}>}
  *   rows[]: {symbol, firstSeal, breakCount, sealValue, enterTimes[], breakTimes[]}
  */
-async function fetchLimitSeal(day) {
+async function fetchLimitSeal(day, opts) {
   const d8 = ymd8(day);
   const key = apiKey();
   if (!key) return { ok: false, day: d8, rows: [], error: "FTSHARE_API_KEY 未设置" };
 
   const cacheFile = path.join(CACHE_DIR, d8 + "_limit.json");
+  let cached = null;
   try {
-    const cached = JSON.parse(fs.readFileSync(cacheFile, "utf8"));
-    if (cached && cached.day === d8 && Array.isArray(cached.rows)) return { ok: true, day: d8, rows: cached.rows, cached: true };
+    cached = JSON.parse(fs.readFileSync(cacheFile, "utf8"));
+    if (DC.usable(cached, d8, Date.now(), { finalMin: DC.CLOSE_FINAL_MIN, expect: opts && opts.expect })) return { ok: true, day: d8, rows: cached.rows, cached: true };
   } catch (e) { /* no cache */ }
 
   const url = API_BASE + "?trade_date=" + d8 + "&limit_type=up";
@@ -81,7 +83,7 @@ async function fetchLimitSeal(day) {
       limitUpPrice: r.limit_up_price != null ? parseFloat(r.limit_up_price) : null,
       ready: r.ready != null ? !!r.ready : null
     }));
-    try {
+    if (rows.length) try {
       fs.mkdirSync(CACHE_DIR, { recursive: true });
       const tmp = cacheFile + "." + process.pid + ".tmp";
       fs.writeFileSync(tmp, JSON.stringify({ day: d8, rows: rows, fetchedAt: new Date().toISOString() }), "utf8");
@@ -89,6 +91,8 @@ async function fetchLimitSeal(day) {
     } catch (e) { /* cache write failed, non-fatal */ }
     return { ok: true, day: d8, rows: rows, cached: false };
   } catch (e) {
+    /* ★ 2026-11-29：重取失败时回退旧缓存（真实但可能不全）—— 宁可显示部分值，也不要把整列变空 */
+    if (cached && Array.isArray(cached.rows) && cached.rows.length) return { ok: true, day: d8, rows: cached.rows, cached: true, stale: true, error: e.message };
     return { ok: false, day: d8, rows: [], error: e.message };
   }
 }
@@ -96,8 +100,8 @@ async function fetchLimitSeal(day) {
 /**
  * 返回 code → sealInfo 映射（code 为 6 位裸码）。
  */
-async function getSealMap(day) {
-  const r = await fetchLimitSeal(day);
+async function getSealMap(day, opts) {
+  const r = await fetchLimitSeal(day, opts);
   if (!r.ok) return {};
   const map = {};
   r.rows.forEach(row => {

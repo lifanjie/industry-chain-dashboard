@@ -40,6 +40,11 @@ chk("⑩ enrichIntent(0次开板+大封单, '中性') ⇒ '被动'",
 // fetchLimitSeal 无 Key ⇒ ok:false
 chk("⑪ fetchLimitSeal 无 Key ⇒ ok:false",
   S.fetchLimitSeal("20261106").then(r => r.ok === false));
+/* ★ 2026-11-29：按日缓存判据见 src/shared/day_cache.js（`test_day_cache.js` 钉死）。
+ *   这里只钉**签名兼容**：新增的 opts 不能让老调用方抛错，也不能在无 Key 时悄悄返回缓存。 */
+chk("⑫ fetchLimitSeal(day, {expect}) / getSealMap(day, {expect}) 带 opts 不抛错，且无 Key 时仍如实 ok:false / {}",
+  Promise.all([S.fetchLimitSeal("20261127", { expect: 417 }), S.getSealMap("20261127", { expect: 417 })])
+    .then(([r, m]) => r.ok === false && typeof m === "object" && Object.keys(m).length === 0));
 
 console.log("\n✓ 通过 " + pass + " 项" + (fail ? " · ✗ 失败 " + fail + " 项" : "（全部通过）"));
 process.exit(fail ? 1 : 0);

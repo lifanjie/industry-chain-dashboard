@@ -12,6 +12,7 @@ const https = require("https");
 const fs = require("fs");
 const path = require("path");
 const { DATA } = require("../../data_root.js");
+const DC = require("../shared/day_cache.js");   /* ★ 2026-11-29：按日缓存「还能不能用」的唯一判据（龙虎榜 18:05 才发布） */
 
 const BASE = "https://market.ft.tech/gateway/api/v1/market/data";
 const CACHE_DIR = path.join(DATA, "lhb", "seal_cache");
@@ -54,7 +55,9 @@ async function fetchLhbDetails(day) {
   if (!key) return { ok: false, rows: [], error: "no key" };
   const cacheFile = d8 + "_lhb_detail.json";
   const cached = readCache(cacheFile);
-  if (cached && cached.day === d8) return { ok: true, rows: cached.rows, cached: true };
+  if (DC.usable(cached, d8, Date.now(), { finalMin: DC.LHB_FINAL_MIN })) return { ok: true, rows: cached.rows, cached: true };
+  /* ★ 2026-11-29：未到发布时点就不打上游（09:25 写过的 0 行缓存曾把一整天冻成空，见 day_cache.js 抬头） */
+  if (!DC.published(d8, Date.now(), DC.LHB_FINAL_MIN)) return { ok: true, rows: (cached && cached.rows) || [], cached: true, pending: true };
   try {
     const r = await httpGet(BASE + "/abnormal-trading-details?date=" + d8 + "&page_size=200", key);
     const records = (r && r.data && Array.isArray(r.data.records)) ? r.data.records : [];

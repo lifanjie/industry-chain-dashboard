@@ -166,10 +166,15 @@ const IND_MAP = {
   "专业服务": ["infra", "建筑央国企/工程", "low"]
 };
 
-/** 行业 → `{chain, seg, conf}`；表里没有 ⇒ `null`（**不许猜**：调用方要如实报「未映射」并跳过） */
-function resolve(ind) {
-  const t = IND_MAP[String(ind == null ? "" : ind)];
-  return t ? { chain: t[0], seg: t[1], conf: t[2] } : null;
+/** ★ 2026-11-29：东财 push2ex 的 `hybk` 是 **8 字节截断**（「光学光电子」→「光学光电」、「汽车零部件」→「汽车零部」、
+ *  「电子化学品」→「电子化学」、「IT服务Ⅱ」→「IT服务Ⅱ」）。**唯一前缀** ⇒ 视为同一行业；0 个或 ≥2 个 ⇒ 原样返回（不猜）。 */
+function normInd(ind) {
+  const s = String(ind == null ? "" : ind).trim();
+  if (!s || IND_MAP[s]) return s;
+  const hit = Object.keys(IND_MAP).filter(k => k.startsWith(s));
+  return hit.length === 1 ? hit[0] : s;
 }
+/** 行业 → `{chain, seg, conf}`；表里没有（含截断名对不齐）⇒ `null`（**不许猜**：调用方要如实报「未映射」并跳过） */
+function resolve(ind) { const t = IND_MAP[normInd(ind)]; return t ? { chain: t[0], seg: t[1], conf: t[2] } : null; }
 
-module.exports = { IND_MAP: IND_MAP, resolve: resolve };
+module.exports = { IND_MAP: IND_MAP, resolve: resolve, normInd: normInd };
