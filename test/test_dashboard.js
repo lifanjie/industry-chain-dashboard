@@ -3239,6 +3239,10 @@ if (si >= 0) {
   })();
 } else finish();
 
+/* ★ 2026-12-01：付费主源上线后的两条静态不变量（徽章不许漏 ashareapi；资金流闸门只认 hasFlow） */
+{ const rt = fs.readFileSync(PUB("render_table.js"), "utf8"), qs = fs.readFileSync(PUB("quote_source.js"), "utf8"), mb = fs.readFileSync(PUB("mobile_app.js"), "utf8");
+  chk("★ 2026-12-01：付费主源 —— 徽章有 ashareapi 分支；资金流闸门统一走 hasFlow（唯一实现），桌面/手机都不再各判 state.source==='eastmoney' 的二元式", /state\.source === "ashareapi"/.test(rt) && /function hasFlow\(/.test(qs) && !/state\.source === "eastmoney" \?/.test(rt) && /hasFlow\(state\.source\)/.test(rt) && /hasFlow\(state\.source\)/.test(mb)); }
+
 function finish() {
   if (SKIPPED.length) {
     console.log("\n跳过（运行时文件未生成，部署后首次快照/收盘链跑完即消失）：");

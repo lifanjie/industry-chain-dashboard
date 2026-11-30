@@ -24,10 +24,14 @@ let quotePrimary = null;
 /** 由健康面回填（`loadHealth` / `loadHealthM` 都调它）。只认非空值，别用 `undefined` 把已知状态抹掉。 */
 function setQuotePrimary(v) { if (v) quotePrimary = v; }
 
-/** 服务端行情主源（`/api/ulist` 的付费档）。 */
+/** ★ 2026-12-01：这一轮行情**带不带主力资金流**（`tencent` 那档是 JSONP 报价、没有 f62）。桌面/手机共用一份判据。 */
+function hasFlow(src) { return !!src && src !== "tencent"; }
+
+/** 服务端行情主源（`/api/ulist` 的付费档）。★ 源标签取响应里的 `priceSrc`：付费路径内部会回落到腾讯，那时**不许**冒充付费。 */
 async function loadServerQuotes() {
   const secids = visibleStocks().map(s => emSecid(s.code)).join(",");
-  return parseDiff(await fetchJson("/api/ulist?secids=" + secids));
+  const j = await fetchJson("/api/ulist?secids=" + secids);
+  return { map: parseDiff(j), source: (j && j.data && j.data.priceSrc) || "eastmoney+tencent" };
 }
 
 /**
@@ -39,7 +43,7 @@ async function loadServerQuotes() {
  */
 async function loadQuotesBestEffort() {
   if (quotePrimary === "ashareapi") {
-    try { return { map: await loadServerQuotes(), source: "ashareapi" }; }
+    try { return await loadServerQuotes(); }
     catch (e) { /* 落到原路 */ }
   }
   try { return { map: await loadEastmoney(), source: "eastmoney" }; }

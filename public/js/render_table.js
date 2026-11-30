@@ -742,7 +742,7 @@ function reorderRows(tb, rows, stockEl, segEl) {
 function segInnerFor(seg, span) {
   const agg = segAgg(seg);
   return `<td colspan="${span}">${esc(seg)}　·　平均涨幅 <b class="${cls(agg.avgChg)}">${fmt(agg.avgChg)}%</b>` +
-    (state.source === "eastmoney" ? `　·　主力净流入合计 <b class="${cls(agg.flow)}">${fmt(agg.flow)}亿</b>` : "") +
+    (hasFlow(state.source) ? `　·　主力净流入合计 <b class="${cls(agg.flow)}">${fmt(agg.flow)}亿</b>` : "") +
     `　·　涨 ${agg.upN} / 跌 ${agg.dnN}</td>`;
 }
 
@@ -760,6 +760,7 @@ function render() {
   /* 降级那一支按**实际是哪几种口径**分开报 —— 只说"新浪"会漏报付费补进来的那些（2026-10-08）。 */
   const fmText = (fm.ashareapi ? fm.ashareapi + " 只付费 API 口径" : "") + (fm.ashareapi && fm.sina ? " + " : "") + (fm.sina ? fm.sina + " 只新浪口径" : "");
   if (state.source === "eastmoney" && !fm.n) { src.textContent = "数据源：东方财富（行情+资金流）"; src.className = "badge ok"; }
+  else if (state.source === "ashareapi") { src.textContent = "数据源：付费行情 + 东财资金流" + (fmText ? "（" + fmText + "）" : ""); src.className = "badge ok"; }
   else if (state.source === "eastmoney") { src.textContent = "数据源：东方财富 + 降级（" + fmText + "）"; src.className = "badge warn"; }
   else if (state.source === "eastmoney+tencent") { src.textContent = "数据源：东财为主 + 腾讯降级 " + (state.fallbackCount || 0) + " 只" + (fmText ? "（" + fmText + "）" : "（资金流口径混合）"); src.className = "badge warn"; }
   else if (state.source === "tencent") { src.textContent = "数据源：腾讯行情（无资金流数据）"; src.className = "badge warn"; }
@@ -897,7 +898,7 @@ function renderChips() {
     const lv = (typeof tierOf === "function") ? tierOf(state.preset, seg) : null;
     html += `<div class="chip ${act}" tabindex="0" role="button" aria-pressed="${act ? "true" : "false"}" data-act="setFilter" data-arg="[&quot;${seg}&quot;]">
       <div class="t">${lv ? '<span class="tier tier-' + lv + '" title="供应链分层：' + TIER_LABEL[lv] + '（口径见 data/presets.js 的 SEG_TIER）">' + TIER_LABEL[lv] + '</span>' : ""}${esc(seg)}</div>
-      <div class="v ${cls(agg.avgChg)}">${fmt(agg.avgChg)}%<small>　主力 <b>${state.source === "eastmoney" ? fmt(agg.flow) + "亿" : "—"}</b></small></div>
+      <div class="v ${cls(agg.avgChg)}">${fmt(agg.avgChg)}%<small>　主力 <b>${hasFlow(state.source) ? fmt(agg.flow) + "亿" : "—"}</b></small></div>
       <div class="cnt">涨 ${agg.upN} / 跌 ${agg.dnN}</div>
     </div>`;
   });

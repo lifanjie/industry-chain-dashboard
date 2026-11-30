@@ -480,7 +480,7 @@ const SHAPE_TXT_M = { single_dense: "单峰密", single_loose: "单峰散", doub
 function shapeTxtM(key) { return (key && SHAPE_TXT_M[key]) || "—"; }
 function cardHtml(r) {
   const d = r.d, c = cls(d.f3), cf = cls(r.flow);
-  const em = state.source === "eastmoney";
+  const em = hasFlow(state.source);
   /* ⚠ 只算一次：`cyqCardTxt` 每次都跑一遍 `CyqCore.analyze`（一屏几十张卡 ⇒ 第二次调用等于白算一遍） */
   const cyqSum = cyqCardTxt(r);
   const badges = (r.diver === "rev" ? '<span class="dbadge drev">🔄反转</span>' : "") + (r.diver === "weak" ? '<span class="dbadge dweak">⚠️转弱</span>' : "") +
@@ -1666,7 +1666,7 @@ function renderHealthM(h) {
 async function loadHealthM() {
   try {
     const j = (window.SnapHealth && SnapHealth.fetchHealth) ? await SnapHealth.fetchHealth("/api/health", 8000) : null;
-    if (j) { const up = j.upstream || (j.snapshot && j.snapshot.upstream); if (up) setQuotePrimary(up.quotePrimary); renderHealthM(j); }
+    if (j) { const up = j.upstream || (j.snapshot && j.snapshot.upstream); if (up) setQuotePrimary(up.quotePrimary); renderHealthM(j); if (up && up.quotePrimary === "ashareapi" && !state.paidWarm) { state.paidWarm = true; setTimeout(function () { refresh(); }, 1200); } }
   } catch (e) { /* 健康检查失败不影响主流程 */ }
 }
 /* ★ 2026-12-01：点横幅不再"关掉"（关掉就再也看不到），改为打开「数据源与限流」面板 —— 面板里含全部健康项 */

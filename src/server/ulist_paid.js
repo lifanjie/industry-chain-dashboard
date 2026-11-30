@@ -20,6 +20,7 @@
 
 const AQ = require("../fetch/ashare_quote.js");
 const ROW = require("../shared/ulist_row.js");
+const QMETA = require("./quote_meta.js");   /* ★ 2026-12-01：付费缺 f9/f20/f21 ⇒ 东财同响应 / 快照补（唯一实现） */
 /** 6 位代码 → `sh/sz/bj` + 代码（唯一实现在 `market_of`；新浪接口按 symbol 取）。 */
 const symOf = require("../shared/market_of.js").symbolOf;
 
@@ -168,12 +169,10 @@ async function serve(res, secids, d) {
    *     用一个整体标志会把东财的资金流谎报成新浪口径。 */
   const flowRes = await getFlow({ secids: secids, fetchFlow: opts.fetchFlow, force: opts.force, env: opts.env, log: log });
   let flowRows = flowRes.rows || {};
-  const needFlow = codes.filter(c => !(flowRows[c] && flowRows[c].f62 != null));
-  if (needFlow.length) log("[ulist-paid] ⚠ 东财资金流缺 " + needFlow.length + "/" + codes.length + " 只（限流常见）⇒ 试新浪补齐");
+  const missAll = codes.filter(c => !(flowRows[c] && flowRows[c].f62 != null)), needFlow = missAll.slice(0, 150);
+  if (needFlow.length) log("[ulist-paid] ⚠ 东财资金流缺 " + missAll.length + "/" + codes.length + " 只（限流常见）⇒ 试新浪补齐" + (missAll.length > needFlow.length ? "（**超上限，只补前 150 只**，其余如实留空）" : ""));
 
-  /* ★ 第三层：东财缺的那些问新浪 —— 与既有降级链路**同一口径**（`ulist_row.parseSinaFlow` 唯一实现）。
-   *   实测（2026-10-08 本机）东财 push2 正在限流（`socket hang up`，快照连续 6 批连接层失败）
-   *   ⇒ 这一层不是"锦上添花"，是主源真正可用所必需的。 */
+  /* ★ 第三层：东财缺的那些问新浪 —— 与既有降级链路**同一口径**（`ulist_row.parseSinaFlow` 唯一实现）；实测（2026-10-08）东财 push2 正在限流（`socket hang up`，快照连续 6 批连接层失败）⇒ 这是主源可用所必需的。★ 2026-12-01：**上限 150 只**（与 `snapshot_core.FLOW_MAX` 同一种止损）—— 竞价页会传上千只，旧实现 `Promise.all` 会一次并发上千个新浪请求。 */
   if (needFlow.length && typeof opts.sinaRows === "function") {
     let got = 0;
     await Promise.all(needFlow.map(c => Promise.resolve()
@@ -188,6 +187,8 @@ async function serve(res, secids, d) {
   codes.forEach(c => { if (mergedAll[c]) merged[c] = mergedAll[c]; });
   const body = toBody(merged, n);
   body.data.priceSrc = "ashareapi";
+  /* ★ 2026-12-01：付费没有 f9/f20/f21 ⇒ 从东财同响应 / 最近快照补（`metaSrc` 说清用的是哪一口） */
+  body.data.metaSrc = QMETA.apply(merged, codes, flowRows, opts);
   /* 响应级口径：全到=东财；有新浪补的=sina 混合；一只都没拿到=null（**如实**） */
   body.data.flowSrc = needFlow.length === 0 ? "eastmoney" : (needFlow.some(c => flowRows[c] && flowRows[c].f62 != null) ? "sina" : null);
   /* ★ P3：把**缓存命中**如实报出去 —— 运维据此判断"这一列是刚取的还是 5 分钟前的"，

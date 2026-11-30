@@ -188,6 +188,11 @@ const ok = (extra) => Object.assign({ status: 200, buf: Buffer.from(extra || "",
     chk("server.js 的市场前缀也走唯一实现", /require\("\.\/src\/shared\/market_of\.js"\)\.prefixOf/.test(srv));
   }
 
+  section("7. ★ 2026-12-01：付费缺的 f9/f20/f21 —— 东财同响应优先、快照兜底、不覆盖已有值");
+  { const QM = require(P("src", "server", "quote_meta.js")), rows = { a: { f9: null, f20: null, f21: null }, b: { f9: 7, f20: null, f21: null } }, meta = { pe: { a: 11, b: 99 }, mcap: { a: 1e9, b: 2e9 }, fcap: { a: 9e8 } }; const r1 = QM.blend(rows, ["a", "b"], { a: { f9: 22, f20: 3e9, f21: 2e9 } }, null), r2 = QM.blend(rows, ["a", "b"], {}, meta);
+    chk("东财优先 + 已有值不覆盖", r1.src === "eastmoney" && rows.a.f9 === 22 && rows.b.f9 === 7 && r1.pe === 2 && r1.mcap === 1);
+    chk("快照兜底（东财没给 ⇒ meta，src=snapshot）；两源都无 ⇒ null 且留空", r2.src === "snapshot" && rows.b.f20 === 2e9 && rows.a.f21 === 2e9 && QM.blend({ z: { f9: null } }, ["z"], {}, { pe: {} }).src === null); }
+
   console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项）"));
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error("FATAL", e); process.exit(1); });

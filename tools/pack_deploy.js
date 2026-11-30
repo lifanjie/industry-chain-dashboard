@@ -47,7 +47,7 @@ const DT = require("./deploy_data.js");
 /* ---------- 包内容分类（改代码时同步改这里） ---------- */
 /* ① 后端运行必需 */
 const BACKEND = [
-  "server.js", "src/server/auth_core.js", "src/server/auth_sessions.js", "src/server/alerts_server.js", "src/server/push_core.js", "src/server/upstream_patrol.js", "src/server/upstream_status.js", "src/fetch/us_daily_backfill.js", "src/fetch/sectors_archive.js",
+  "server.js", "src/server/auth_core.js", "src/server/auth_sessions.js", "src/server/alerts_server.js", "src/server/push_core.js", "src/server/upstream_patrol.js", "src/server/upstream_status.js", "src/server/quote_meta.js", "src/fetch/us_daily_backfill.js", "src/fetch/sectors_archive.js",
   "src/server/snapshot_core.js", "src/server/snapshot_api.js", "src/server/snapshot_prev_read.js", "src/server/snapshot_schedule.js", "src/server/snapshot.js", "src/fetch/prev_data_read.js", "src/fetch/character.js", "src/fetch/character_fetch.js",
   "src/fetch/chain_ind.js",    /* ★ chainfill 的东财行业取数（唯一实现，带上游止损） */
   "src/fetch/bars_append.js",   /* ★ P4 只追加当日一根（bars_fetch 顶层 require；BARS_APPEND=1 才走） */

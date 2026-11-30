@@ -1484,3 +1484,15 @@ assert-counts 基线留 88（偏松提示如实披露，收紧另需批准）。
 **落地（只修缺陷，不切主源）**：`ulist_paid.getPaid` 缓存改为**按请求代码集**判命中（覆盖不全就重取）、`serve` 只回**请求的那几只**；`test_ulist_paid` 增 1 条（**51 项**）。另记：PE/市值日频缓存 `data/pe_ttm.json` / `data/static_cols.json` 停在 **20261114**（17 天）—— 只喂 snapshot 的付费兜底列（主表 PE 走腾讯实时），按只数扣额度（全池 2220/日）⇒ 未排进收盘链，按需再定。
 
 **判据**：`node scripts/ashare_check.js --live`（零 Key 时只会说"未配置"，要看真档位需先 `env_file.load`）· `node test/test_ulist_paid.js` · `curl /api/health` 的 `upstream.quotePrimary`。
+
+## §七百九十四 切付费主源（ashareapi pro · 50 万次额度）（2026-12-01 07:4x）
+
+**用户**：「专业版额度 50 万次，够就切」。实测 `/v1/usage`：`tier=pro` · `per_min=300` · `total_calls 22,633` / **`total_left 477,367`**（总量 50 万，不是旧文档的 10 万）；本仓日预算闸 2,000 → **6,000**；日耗预估 1,400（快照兜底）+ 70–300（主源）⇒ 约 **238 天**。
+
+**切前必须补的（否则是真回归）**：付费 `/v1/quote` 无 `f9/f20/f21`，而腾讯降级路径**有**（实测 600519 f9=22.3、f20=1.83e12）；且前端只认 `eastmoney` 才显资金流。⇒ 新模块 `src/server/quote_meta.js`（东财同响应优先 → 最近快照兜底，标 `metaSrc`）+ `ulist_paid` 接线 + 新浪补抓**封顶 150**（日志点名"超上限只补前 150"）+ 前端 `hasFlow()` 唯一判据 / `ashareapi` 徽章 / 源标签取响应 `priceSrc`（付费内部回落腾讯时不再冒充）。
+
+**改后实测**：10 只 × 6 次/2s → **付费调用 1 次**（`cache.price` 后 5 次 true；切前是 6 次东财）；`priceSrc=ashareapi`、`metaSrc=snapshot`、`f9/f20` 空 **0/10**；页面 `state.source=ashareapi`、徽章「付费行情 + 东财资金流」、22 行三维空 0；手机同；200 只 → rows 200、日志「缺 200/200 ⇒ 超上限只补前 150」。门禁：lint 6 · test_dashboard 610 · test_ulist_paid 51 · test_ulist_fallback 41 · pack/check_requires/constraints/acceptance 绿（`npm run check` 仍在**预存** `test_lhb_prob_v2` 处停）。
+
+**判据**：`node test/page_probe.js --page=desk --eval=…`（`state.source` 与 f9/f20/f62 空率）· 上面 6 次采样 · `data/ashare_usage.json` · `/api/health` 的 `upstream.quotePrimary`。
+
+**遗留**：① PE 口径本来就混用（东财 f9 动态 vs 腾讯 f39 TTM，600519 实测 21.31 vs 22.3），本轮**没改**；② 快照兜底最多滞后一个快照周期（≤5 分钟），`metaSrc` 可核；③ 新浪补抓 150 封顶、超出留空；④ 回滚 = 删 `.env` 两行 + 重启。

@@ -1072,7 +1072,7 @@ function renderHealth(h) {
 async function loadHealth() {
   try {
     const j = (window.SnapHealth && SnapHealth.fetchHealth) ? await SnapHealth.fetchHealth("/api/health", 8000) : null;
-    if (j) { const up = j.upstream || (j.snapshot && j.snapshot.upstream); if (up) setQuotePrimary(up.quotePrimary); renderHealth(j); }
+    if (j) { const up = j.upstream || (j.snapshot && j.snapshot.upstream); if (up) setQuotePrimary(up.quotePrimary); renderHealth(j); if (up && up.quotePrimary === "ashareapi" && !state.paidWarm) { state.paidWarm = true; setTimeout(function () { refresh(); }, 1200); } }
     else if (window.SnapHealth) renderHealth({ serverOk: false });
   } catch (e) { /* 健康检查失败不影响看板主流程 */ }
 }
