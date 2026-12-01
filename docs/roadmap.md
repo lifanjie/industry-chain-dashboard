@@ -22,7 +22,7 @@
 > · [docs/roadmap/2026-Q4-3.md](2026-Q4-3.md) —— 51 节（§§六百二十七 那条浏览器失败的定性：**判据的假设太窄**，修正后 41/41 全过（2026-10-04） → §§六百五十三 发布：两处显示缺陷修复上线生产（壳 v108 → v114）（2026-10-06）），2497 行
 > · [docs/roadmap/2026-Q4-4.md](2026-Q4-4.md) —— 47 节（§§六百五十四 可行性核查：用 `ashare_kline_full` 扩长历史面板（只读，未改任何数据）（2026-10-08） → §§六百五十七 给「第 5 项」补上**接线守卫**：删掉那句接线之前，全仓**没有任何断言会红**（2026-10-08）），2471 行
 > · [docs/roadmap/2026-Q4-5.md](2026-Q4-5.md) —— 74 节（§§六百五十六 收尾全套抓到 9 项失败 ⇒ 5 项是我上轮的流程漏检 → §§七百一十 隔夜美股名称/分类 v3（2026-11-09）），2465 行
-> · [docs/roadmap/2026-Q4-6.md](2026-Q4-6.md) —— 27 节（§§七百一十一 看板设计优化 + 消息面 / 选股连榜拆成独立页（2026-11-09） → §§七百四十五 P4 的"只追加当日一根"：离线回放 **996/996 逐项一致**，并抓到一个既有的**单位混用**（2026-11-14）），974 行
+> · [docs/roadmap/2026-Q4-6.md](2026-Q4-6.md) —— 28 节（§§七百一十一 看板设计优化 + 消息面 / 选股连榜拆成独立页（2026-11-09） → §§七百四十四 B（events 三段换 fund-batch）：**按证据否决** —— fund-batch 只给"最新一天"，而 events 要 30 天历史（2026-11-14）），995 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -579,28 +579,6 @@ P4 增量 bars/cyq（需 `tools/bar_equiv.js` + 除权检测）与 B events 三�
   ② 除权清单触发全量重抓；③ `turnover` 来源定死（`snapshot-batch` 有该字段，但要按板校 `volume`）。
   **本轮只把证据与判据落档，没有改任何取数路径。**
 - 额度：本轮只读探测共约 **500 单位**（100 只 ×2 批 + 200 只 snapshot + 除权 1 次），未动生产。
-
-## §七百四十四 B（events 三段换 fund-batch）：**按证据否决** —— fund-batch 只给"最新一天"，而 events 要 30 天历史（2026-11-14）
-
-**缘起**：方案里的 B 档想用 `fund-batch`（12 次/日）替掉 `events_fetch` 的 ②龙虎榜/③大宗/⑥两融 三段，把 90.1s 压下来。
-先做**字段级对拍**（只读，2 次调用），结论是**不能替**。
-
-**对拍结果（与 `data/events_data.js` 同日对照）**
-
-| 段 | fund-batch 给的 | events 里存的 | 能否替 |
-|---|---|---|---|
-| 大宗 | `block_trades[]`：`TradingType`/买卖营业部/`TurnoverPrice`/**`TurnoverValue`（元）**/`CloseDiscountRate` | `dz[{d,p,pm,amt}]`（**30 天窗口**） | ⚠ 值能对上（600519：1410.27 元、23,830,700 元 = 0.24 亿，与 `events` 的 `p/pm/amt` 一致），但 **fund-batch 没有日期**、只有最新一批 ⇒ **丢历史** |
-| 两融 | `margin.FinanceValue`（元）/`FinanceBuyValue`… | `rz{d,ye,mre,zb,mre3d}` | ⚠ `ye`(152.15 亿)/`mre`(3.72 亿) 完全对上；`zb`（占流通市值%）**要自己用 fcap 算**；且 events 只存最新一天 ⇒ 这条**可替**，但它本来只是东财一次批量调用，省不下多少 |
-| 龙虎榜 | `lhb[]`：`Reason`/`TotalBuy`/`TotalSell`/`NetBuy` + `lhb_details[]`（营业部、`HotMoneyTags`） | `lh[{d,chg,amt,exp}]`（30 天） | ❌ **替不了**：fund-batch 无 `date`、无当日涨跌幅，而 `exp` 是**合成文案**（"2家机构卖出，成功率21.14%" —— 成功率来自另一份席位胜率数据），fund-batch 给不出 |
-
-**为什么这不只是"字段少一点"**：`events` 的 90.1s 主要花在**7 类报表的 30 天窗口分页**上；
-`fund-batch` 是"最新一天"的快照（12 次/日、2220 额度）。拿它替 events 等于**把 30 天历史换成 1 天**，
-而左侧预告/夜间作战单读的正是"最近 30 天上过什么榜"。
-
-**结论**：B 档**不做**（不是"以后再说"，是按对拍结果否决）。真正能省 events 的路只有"少抓几类报表"，
-那属于产品口径变更，不在本轮。
-
-**额度**：本轮 B 对拍 2 次调用（4 只），约 4 单位。
 
 ## §七百五十二 ④ chainfill 止损：把东财行业取数抽成 `chain_ind.js` 并接 `upstream_backoff`（2026-11-15）
 
@@ -1474,3 +1452,30 @@ v8（`docs/lhb_prob_v8_prereg.md`）：逐日 `shift = logit(r_recent) − logit
 
 **判据**：`node test/test_lhb_prob_v2.js` · `node test/test_dashboard.js`（610）· `node scripts/lint.js`（6 条）· `node tools/pack_deploy.js --check` · `npm run check`。
 **遗留**：① 全表 PE 若要同口径，需单独一轮（东财 TTM 字段待实测 / 或回测 DCEF 口径成本）；② v8 只修**整体基准率**，v6 指出的子组偏差（一字×薄封 +15pp）**未修**，页面仍按 `calib` 披露；③ `docs/lhb_prob_v6/.v7` 的旧结论保留不改（历史）。
+
+## §七百九十六 切链提速（付费源换 snapshot-batch + 快照首帧）+ 龙虎榜并排（2026-12-01 20:0x–21:0x）
+
+**用户**：① 切换产业链时涨跌幅刷新很慢，要更优的数据源查询方式；② 龙虎榜/涨停板/竞价的信息架构优化；③ 以设计师身份优化 UI/布局。
+
+### ① 数据源：三处实测 + 三处改动
+
+| 观测 | 数字 |
+|---|---|
+| 切链（storage→ai，108 只）到新行渲染完 | **3,555 ms** |
+| `/v1/quote` 25 只 / 120 只 | **5,102 / 4,470 ms**（每只回 30 行 = 750/3,600 行） |
+| **`/v1/snapshot-batch`** 25 只 / 120 只 / 108 只（单次） | **778 / 1,543 / 711 ms**（1 对象/只，含 `pe_ttm`/市值/昨收） |
+| `/api/snapshot?codes=4`（服务端 mtime 缓存） | **19 ms / 547 B** |
+
+- **A1** 新 `src/server/paid_quote_src.js`：付费取数改 `snapshot-batch` 优先（每批 ≤200、整批掉票就**整批再补一次**而不是逐只重试 —— 逐只重试会把 108 只拖成 7 s），失败/额度耗尽回退 `/v1/quote`；`ashare_quote.toRow` 支持行内 `pe/mcap`（⇒ 付费路径 PE 口径统一为 **TTM**）。
+- **A2** `ulist_paid.serve`：取价与东财资金流**并行**（旧实现串行）；再用 **`flowSeed`**（快照里同口径主力净额，跳过 `mainFlowCarriedFrom` 非空的行）当种子，新浪只补种子之外缺的。
+- **A3** 新前端 `snapshot_first.js`（四处登记 + CACHE v256→v257）：`setPreset` 先拉 `/api/snapshot?codes=` 画**快照首帧**（徽章写「快照 HH:MM · 实时更新中」），实时价随后覆盖；`?codes=` 由 `snapshot_api.handle` 支持，行尾追加 `amount/pe/mcap/fcap/carried`。
+
+**效果（同一台机、冷缓存）**：首帧 **51–215 ms**（25/108/190 只）；实时到位 **2,293 ms（108 只）/ 3,082 ms（190 只）/ 2,686 ms（25 只，其中东财资金流仍在超时）**；同链 5 分钟内再切 = 缓存命中（实测 22 ms）。
+
+### ② 信息架构：龙虎榜榜单与游资席位并排
+
+`lhb.html` 把 `#sec-lhb` 与 `#sec-youzi` 包进 `.lhb-split`，≥1500px 两栏（1.4fr / 1fr），表体 `max-height:min(62vh,560px)`。实测 **docH 1785 → 1343（−25%）**，两栏 1083/774 px，无横向溢出（−15），锚点与键盘顺序不变。
+
+**判据**：`node test/page_probe.js --page=desk --eval=…`（切链首帧/实时）、`--page=lhb`（docH/列宽）、`node test/test_lhb.js`（171）、`test_limitup_ui`（45）、`test_auction`（63）、`lint` 6 条。
+
+**遗留（下一轮）**：① 涨停板把「炸板池」并进涨停池 tab、并给四个 `<details>` 摘要补一行结论数字（现在全折叠但摘要无信息量）；② `tokens.css` 统一四页的间距/字号/圆角刻度（本轮只做了布局，没动 token）；③ 竞价页页头与另两页同构；④ 小链的实时到位仍受东财资金流超时拖累（种子覆盖不全时会多等 2–3 s）；⑤ `snapshot-batch` 日额度 200 次，需在数据源面板显示已用次数。

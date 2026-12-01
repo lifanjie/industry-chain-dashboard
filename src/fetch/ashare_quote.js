@@ -73,8 +73,8 @@ function toRow(code6, bars, extra) {
     /* amount 是**元** ⇒ 与 f6 同口径，直接给 */
     amountYuan: cur.amount,
     turnover: cur.turnover,
-    pe: x.pe,
-    mcapYi: x.mcapYi,
+    pe: x.pe != null ? x.pe : (cur.pe != null ? cur.pe : null),
+    mcapYi: x.mcapYi != null ? x.mcapYi : (cur.mcap != null ? cur.mcap : null),
     prevClose: prevClose,
     open: cur.open, high: cur.high, low: cur.low,
     flowSrc: x.flowSrc, f62: x.f62, f184: x.f184, f66: x.f66

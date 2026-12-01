@@ -175,6 +175,10 @@ function barsOf(sym, last, prev, o) {
     chk("ulist_row 的两个入口都在（makeDiffEntry 给腾讯那条路、rowOf 给付费这条路）",
       typeof ROW.makeDiffEntry === "function" && typeof ROW.rowOf === "function");
   }
+  /* ★ 2026-12-01：`paid_quote_src`（snapshot-batch 主源）的形状转换 —— 每只 2 行（现价+昨收）与单位换算 */
+  const PQS = require(P("src", "server", "paid_quote_src.js"));
+  const sq = PQS.toQuoteRows({ data: [{ code: "sh600000", ok: true, data: { code: "sh600000", time: "2026-12-01 15:00:00", price: "7.6", prev_close: "7.5", volume: "1000", amount: "7600", pe_ttm: "22.5", total_market_cap: "100" } }] });
+  chk("paid_quote_src：每只 2 行、手→股、万元→元、pe_ttm 带出", sq.length === 2 && sq[0].volume === 100000 && sq[0].amount === 76000000 && sq[1].last === "7.5" && sq[0].pe === "22.5");
 
   console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项）"));
   process.exit(fail ? 1 : 0);

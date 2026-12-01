@@ -157,18 +157,18 @@ async function serve(res, secids, d) {
     res.end(JSON.stringify(obj));
   };
 
+  /* ★ 2026-12-01：取价与取资金流**并行**（旧实现串行 ⇒ 冷缓存切链多等一次东财往返）；`flowP` 先起、`paid` 先等，付费失败就挂 `.catch` 丢掉它 */
+  const flowP = getFlow({ secids: secids, fetchFlow: opts.fetchFlow, force: opts.force, env: opts.env, log: log });
   const paid = await getPaid({ codes: codes, fetchQuote: opts.fetchPaidQuote, pe: opts.pe, mcap: opts.mcap, force: opts.force, log: log });
-  if (!paid || !paid.rows || !Object.keys(paid.rows).length) return false;     /* 交给既有链路 */
+  if (!paid || !paid.rows || !Object.keys(paid.rows).length) { flowP.catch(function () { }); return false; }     /* 交给既有链路 */
 
-  /* 资金流：东财那一份（**带自己的 TTL 缓存**，见 `getFlow` 的注释 —— 客户端 15 秒轮询时
-   *   这一层必须挡住，否则每 15 秒问一次东财，恰好把"少打东财"的初衷做反）。
-   * ⚠ 判据是「**每只都有**」而不是「东财回了非空」——
-   *   实测东财限流时会回一部分（本机快照：连续 6 批连接层失败后才止损）⇒ 只看"非空"会让
-   *   缺的那些**静默留空**（页面只显示"—"，没人知道是东财没给还是本来就没有）。
+  /* 资金流判据是「**每只都有**」而不是「东财回了非空」—— 实测东财限流时会回一部分（本机快照：连续 6 批连接层失败后才止损）
+   *   ⇒ 只看"非空"会让缺的那些**静默留空**（页面只显示"—"，没人知道是东财没给还是本来就没有）。
    *   ⚠ 来源必须**逐只**记（`流.flowSrc`）：东财给了的那几只标 null（= 东财）、新浪补的标 "sina"；
    *     用一个整体标志会把东财的资金流谎报成新浪口径。 */
-  const flowRes = await getFlow({ secids: secids, fetchFlow: opts.fetchFlow, force: opts.force, env: opts.env, log: log });
-  let flowRows = flowRes.rows || {};
+  const flowRes = await flowP;
+  /* ★ 2026-12-01：先用**快照**里同口径的主力净额做种子（≤5 分钟，`flowSeed`）—— 东财限流时新浪补 100+ 只要 2–3s；种子之后仍缺的才走新浪 */
+  let flowRows = Object.assign({}, (typeof opts.flowSeed === "function" ? opts.flowSeed(codes) : null) || {}, flowRes.rows || {});
   const missAll = codes.filter(c => !(flowRows[c] && flowRows[c].f62 != null)), needFlow = missAll.slice(0, 150);
   if (needFlow.length) log("[ulist-paid] ⚠ 东财资金流缺 " + missAll.length + "/" + codes.length + " 只（限流常见）⇒ 试新浪补齐" + (missAll.length > needFlow.length ? "（**超上限，只补前 150 只**，其余如实留空）" : ""));
 

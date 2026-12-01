@@ -761,6 +761,7 @@ function render() {
   const fmText = (fm.ashareapi ? fm.ashareapi + " 只付费 API 口径" : "") + (fm.ashareapi && fm.sina ? " + " : "") + (fm.sina ? fm.sina + " 只新浪口径" : "");
   if (state.source === "eastmoney" && !fm.n) { src.textContent = "数据源：东方财富（行情+资金流）"; src.className = "badge ok"; }
   else if (state.source === "ashareapi") { src.textContent = "数据源：付费行情 + 东财资金流" + (fmText ? "（" + fmText + "）" : ""); src.className = "badge ok"; }
+  else if (state.source === "snapshot") { src.textContent = "数据源：" + (state.snapLabel || "最近快照") + " · 实时更新中…"; src.className = "badge warn"; }
   else if (state.source === "eastmoney") { src.textContent = "数据源：东方财富 + 降级（" + fmText + "）"; src.className = "badge warn"; }
   else if (state.source === "eastmoney+tencent") { src.textContent = "数据源：东财为主 + 腾讯降级 " + (state.fallbackCount || 0) + " 只" + (fmText ? "（" + fmText + "）" : "（资金流口径混合）"); src.className = "badge warn"; }
   else if (state.source === "tencent") { src.textContent = "数据源：腾讯行情（无资金流数据）"; src.className = "badge warn"; }
@@ -1065,6 +1066,8 @@ function setPreset(p) {
   if (si) si.value = "";
   watch = loadWatch();
   applyUI();
+  /* ★ 2026-12-01：先画**快照首帧**（≤200ms，标「快照 HH:MM」），实时价由 refresh() 随后覆盖 —— 切链不再空白等 3.5s */
+  if (window.SnapshotFirst) SnapshotFirst.paint();
   render(); loadSparks(); refresh(); loadPositions();
 }
 function setFilter(f) { state.filter = f; saveUI(); render(); }

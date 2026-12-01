@@ -35,7 +35,7 @@ function compact(j) {
     if (!s) return;
     const price = num(s.price);
     if (!(price > 0)) return;              /* 停牌/无价：不发明报价 */
-    rows[code] = [price, num(s.chg), num(s.vol), num(s.mainFlow), num(s.prevClose), num(s.high), num(s.low), num(s.turnover)];
+    rows[code] = [price, num(s.chg), num(s.vol), num(s.mainFlow), num(s.prevClose), num(s.high), num(s.low), num(s.turnover), num(s.amount), num(s.pe), num(s.mcap), num(s.fcap), s.mainFlowCarriedFrom || null];
     count++;
   });
   return {
@@ -66,6 +66,9 @@ function handle(req, res, dataDir) {
   const dir = process.env.SNAPSHOT_DIR || dataDir;
   let body;
   try { body = read(dir); } catch (e) { body = { ok: false, why: "读取快照失败：" + e.message }; }
+  /* ★ 2026-12-01：`?codes=a,b,c` 只回这几只 —— 切链"快照首帧"用，载荷 ~10KB 而不是 ~300KB */
+  const m = /[?&]codes=([^&]+)/.exec(String((req && req.url) || ""));
+  if (m && body && body.rows) { const want = decodeURIComponent(m[1]).split(",").map(x => String(x).trim().replace(/^[a-z]{2}/i, "")).filter(c => /^\d{6}$/.test(c)), rows = {}; want.forEach(c => { if (body.rows[c]) rows[c] = body.rows[c]; }); body = Object.assign({}, body, { rows: rows, count: Object.keys(rows).length, filtered: want.length }); }
   const s = JSON.stringify(body);
   res.writeHead(200, {
     "Content-Type": "application/json; charset=utf-8",
@@ -75,4 +78,5 @@ function handle(req, res, dataDir) {
   res.end(s);
 }
 
-module.exports = { compact: compact, read: read, handle: handle };
+module.exports = { compact: compact, read: read, handle: handle, flowOf: flowOf };
+function flowOf(dir, codes) { const body = read(dir); const out = {}; (codes || []).forEach(c => { const r = body && body.rows && body.rows[c]; if (r && r[3] != null && !r[12]) out[c] = { f62: r[3] }; }); return out; }   /* ★ 资金流种子；跳过 mainFlowCarriedFrom 非空的行 */

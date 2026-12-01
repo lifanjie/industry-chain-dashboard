@@ -509,3 +509,12 @@ th[data-k="lastSeal"],td[data-k="lastSeal"]{text-align:right}
 .kpis .kpi b{font-size:20px}
 .kpis .kpi span{font-size:10.5px}
 .kpis .kpi .dl{font-size:10px}
+
+/* ★ 2026-12-01：龙虎榜「榜单 + 游资席位」并排（≥1500px）—— 同一件事的两个视角，上下排首屏只剩榜单。
+ *   窄屏自动回落上下（不改 DOM 顺序，锚点/键盘顺序都不变）。 */
+.lhb-split{display:grid;grid-template-columns:1fr;gap:var(--radius);align-items:start}
+@media (min-width:1500px){
+  .lhb-split{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}
+  .lhb-split>#sec-lhb .tblwrap{max-height:min(62vh,560px)}
+  .lhb-split>#sec-youzi .yzbox{max-height:min(62vh,560px);overflow:auto}
+}
