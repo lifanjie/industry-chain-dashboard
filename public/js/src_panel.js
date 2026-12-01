@@ -52,6 +52,9 @@
       "东财 f62 与新浪 netamount 尺度不同（|主力占比| 中位 5.23% vs 8.34%），跨股票横比需谨慎");
     if (ft.skipped || ft.error) out += row("FTShare 补缺", esc(ft.error || ft.skipped), "资金流为空的行优先用 FTShare 整市场补（与东财同口径）");
     else if (num(ft.filled)) out += row("FTShare 补缺", "已补 <b>" + ft.filled + "</b> 只", null);
+    /* ★ 2026-12-01：付费 /v1/quote 没有 PE/市值 ⇒ 那两列由东财同响应或最近快照补，**哪一口要让人看见** */
+    var ms = (typeof window !== "undefined" && window.__metaSrc) || null;
+    if (ms) out += row("PE/市值来源", ms === "snapshot" ? "最近快照（≤5 分钟，非实时）" : "东财同响应（实时）", "付费 /v1/quote 没有 f9/f20/f21；这一批是用哪一口补的（`metaSrc`）");
     out += row("凭据", "FTShare " + (env.ftshare ? "<b class='ok'>✓</b>" : "<b class='warn'>✗</b>") +
       " · 付费行情 " + (env.ashare ? "<b class='ok'>✓</b>" : "<b class='warn'>✗</b>"), "只显示有无；值永不显示，也不进日志");
     if (pt) out += row("付费额度", "今日已用 <b>" + pt.used + "</b> 次（" + esc(pt.day) + "）", "ashare_usage.json；买断总量 10 万次");

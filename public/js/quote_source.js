@@ -31,6 +31,7 @@ function hasFlow(src) { return !!src && src !== "tencent"; }
 async function loadServerQuotes() {
   const secids = visibleStocks().map(s => emSecid(s.code)).join(",");
   const j = await fetchJson("/api/ulist?secids=" + secids);
+  window.__metaSrc = (j && j.data && j.data.metaSrc) || null;   /* ★ 2026-12-01：这一批的 PE/市值取自哪一口（数据源面板要说清） */
   return { map: parseDiff(j), source: (j && j.data && j.data.priceSrc) || "eastmoney+tencent" };
 }
 
