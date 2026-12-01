@@ -15,14 +15,20 @@
 "use strict";
 const A = require("./lhb_analysis.js");
 const EV = require("./lhb_events.js");
+const CAL = require("./lhb_prob_calib.js");   /* ★ v7：输出层全局 Platt 校准（唯一实现） */
+const EVAL = require("./lhb_prob_eval.js");   /* ★ v8：指标口径 + 逐日基准率先验修正（唯一实现） */
 
 /* 生产口径：研究（docs/lhb_prob_v2_prereg.md §四）判出来的赢家。
  * 2026-11-08 实测结论：B3（L2 逻辑回归）以 hold Brier 0.1434 胜出（B0 冻表 0.1502 / B1 0.1477 /
  * B2b EB 0.1451），ECE 1.60%，两半 10.66%/10.40%，`>=5` 桶 p10~p90 = 26.5%~80.1%，walk 3 折 lseal 折折为正。
+ * ★ 2026-12-01（v8，docs/lhb_prob_v8_prereg.md）：输出层加**逐日基准率先验修正**（`recal`，K=10 由训练段内层 ECE 选出）——
+ *   滑动窗口到今天时原始模型 ECE 6.34% > 5%；修正后 4.57%、Brier 0.16658（+7.07%）、两半 +9.82%/+4.58% ⇒ passed。
  * ⚠ 改这里等于改生产展示口径，必须同时改 docs/roadmap.md 的实测数字。 */
 const DEFAULT_KIND = "logit";
 const K_EB = 20;
 const HOLDOUT_DAYS = 60;
+/* ★ v8 预注册：基准率修正的回看天数 K —— 由**训练段内层**按 ECE 选出（K=5/10/20/40 里 10 最小：1.44%），不是拿留出段调的 */
+const BASE_RATE_K = 10;
 
 /* 特征表：v2 = 12 列（已落地）；v3 = v2 + `lflow`（主力净流入/成交额，预注册 docs/lhb_prob_v3_prereg.md）。
  * ★ 2026-11-08 执行记录（v2 预注册 §四-5 的"只许删列"分支）：`open1/open2p` 两列在 3 折 walk-forward 里
@@ -287,43 +293,9 @@ function predictOne(m, e) {
   return null;
 }
 
-function brierOf(preds, events) {
-  if (!preds.length) return null;
-  let s = 0;
-  for (let i = 0; i < preds.length; i++) s += (preds[i] - (events[i].hit ? 1 : 0)) ** 2;
-  return s / preds.length;
-}
-function eceOf(preds, events) {
-  if (!preds.length) return null;
-  const bins = Array.from({ length: 10 }, () => ({ n: 0, p: 0, y: 0 }));
-  for (let i = 0; i < preds.length; i++) {
-    const b = Math.min(9, Math.max(0, Math.floor(preds[i] * 10)));
-    bins[b].n++; bins[b].p += preds[i]; bins[b].y += events[i].hit ? 1 : 0;
-  }
-  return bins.reduce((s, b) => s + (b.n ? Math.abs(b.p / b.n - b.y / b.n) * b.n / preds.length : 0), 0);
-}
-/** 相对"训练段全局常数"的 Brier 改善；两半各算一次（与 H7b 同一判据口径） */
-function improvementOf(preds, events, base) {
-  const b = brierOf(preds, events);
-  if (b == null) return null;
-  const baseBrier = events.reduce((s, e) => s + (base - (e.hit ? 1 : 0)) ** 2, 0) / events.length;
-  return baseBrier > 0 ? (baseBrier - b) / baseBrier : null;
-}
-function halvesOf(preds, events, base) {
-  const mid = Math.floor(preds.length / 2);
-  const a = { p: preds.slice(0, mid), e: events.slice(0, mid) };
-  const b = { p: preds.slice(mid), e: events.slice(mid) };
-  return [improvementOf(a.p, a.e, base), improvementOf(b.p, b.e, base)];
-}
-function evaluate(model, events, base) {
-  const preds = events.map(e => predictOne(model, e).p);
-  const b = brierOf(preds, events);
-  const baseRate = base == null ? ((events.reduce((s, e) => s + (e.hit ? 1 : 0), 0) + 1) / (events.length + 2)) : base;
-  const baseBrier = events.reduce((s, e) => s + (baseRate - (e.hit ? 1 : 0)) ** 2, 0) / events.length;
-  return { n: events.length, brier: b, baseBrier: baseBrier == null ? null : baseBrier,
-    improvement: baseBrier > 0 ? (baseBrier - b) / baseBrier : null,
-    ece: eceOf(preds, events), halves: halvesOf(preds, events, baseRate),
-    preds: preds };
+/* 指标口径（Brier / ECE / 两半）的唯一实现搬到了 `lhb_prob_eval.js`（v8：那里还管逐日基准率修正） */
+function evaluate(model, events, base, rec) {
+  return EVAL.metricsOf(events.map(e => CAL.apply(predictOne(model, e).p, rec)), events, base);
 }
 
 /** 内层取 λ：train 段最后 30 天做验证，不许看 hold（预注册 §一） */
@@ -425,8 +397,14 @@ function buildProbV2(days, opts) {
 
   const holdModel = kind === "logit" ? fitLogit(train, { l2: lam, feats: feats }) : (kind === "table2" ? fitTable2(train) : fitCells(train, K_EB));
   const base = (train.reduce((s, e) => s + e.hit, 0) + 1) / (train.length + 2);
-  const evl = holdModel ? evaluate(holdModel, holdEv, base) : null;
-  /* 分组 Platt：只用 train 拟合；hold 上算校准后的指标（判据见 v6 预注册） */
+  /* ★ v8（docs/lhb_prob_v8_prereg.md）：**逐日基准率先验修正** —— `shift = logit(r_recent) − logit(r_train)`，
+   *   `r_recent` = 该日**之前** K 个交易日的实际晋级率；K 由训练段内层 ECE 选出（不是拿留出段调的），留出段只评一次。 */
+  const K = BASE_RATE_K, byDay = EVAL.byDayOf(ev), rTrain = base;
+  const wfPreds = holdModel ? EVAL.walkForward({ events: holdEv, predict: e => predictOne(holdModel, e).p, byDay: byDay, dayList: dayList, K: K, rTrain: rTrain }) : null;
+  const evl = wfPreds ? EVAL.metricsOf(wfPreds, holdEv, base) : null;
+  /* 生产用：最近 K 个交易日（含最新一天，标签已知）的实际晋级率 → 下一天的概率修正量 */
+  let rn = 0, rh = 0; dayList.slice(-K).forEach(d => { const o = byDay[d]; if (o) { rn += o.n; rh += o.h; } });
+  const recal = { kind: "base-rate", a: 1, b: rn ? CAL.logit((rh + 1) / (rn + 2)) - CAL.logit(rTrain) : 0, K: K, n: rn, rTrain: rTrain };
 
   /* ★ 2026-11-08：样本外**分桶偏差**（train 拟合 → hold 预测），随 stats 下发。
    *   页面用它给"模型在该子组历史上偏高/偏低"的提示 —— 模型改不动时，至少把不确定性写在脸上。 */
@@ -434,13 +412,13 @@ function buildProbV2(days, opts) {
   if (holdModel) {
     holdEv.forEach(e => { const pr = predictOne(holdModel, e); if (!pr || pr.p == null) return;
       const k = calKey(e); const o = calib[k] = calib[k] || { n: 0, p: 0, hit: 0 };
-      o.n++; o.p += pr.p; o.hit += e.hit; });
+      o.n++; o.p += CAL.apply(pr.p, { a: 1, b: EVAL.shiftAt(byDay, dayList, e.day, K, rTrain) }); o.hit += e.hit; });
     Object.keys(calib).forEach(k => { const o = calib[k]; o.meanP = o.p / o.n; o.rate = o.hit / o.n; o.bias = o.meanP - o.rate; delete o.p; });
   }
   return {
     schema: 2, asOf: new Date().toISOString(), from: dayList[0], to: dayList[dayList.length - 1],
     holdoutDays: holdDays, n: { all: ev.length, train: train.length, hold: holdEv.length },
-    kind: kind, feats: feats, model: evFit,   /* v6 分组 Platt **未过线**（见 docs/lhb_prob_v6_prereg.md）⇒ 不存 recal，展示不应用 */
+    kind: kind, feats: feats, model: evFit, recal: recal || null,   /* ★ v8：逐日基准率先验修正（`kind:"base-rate"`；v6 分组 Platt 已作废） */
     eval: evl ? { n: evl.n, brier: evl.brier, baseBrier: evl.baseBrier, improvement: evl.improvement,
       ece: evl.ece, halves: evl.halves,
       status: (evl.improvement != null && evl.improvement > 0 && evl.ece != null && evl.ece <= 0.05 && evl.halves[0] > 0 && evl.halves[1] > 0) ? "passed" : "failed" } : null,
@@ -509,7 +487,7 @@ function annotate(payload, stats) {
     if (!e) return;
     const pr = predictOne(m.model, e);
     if (!pr || pr.p == null || !isFinite(pr.p)) return;
-    const pCal = pr.p;
+    const pCal = m.recal ? CAL.apply(pr.p, m.recal) : pr.p;
     const cal = (m.calib && m.calib[calKey(e)]) || null;
     r.prob = { v2: true, p: pCal, pRaw: pr.p, level: pr.level, n: pr.n, ci: (m.model.kind !== "logit" && pr.n) ? A.wilson(Math.round(pr.p * pr.n), pr.n) : null,
       sampleTo: m.to, kind: m.kind, drivers: driversOf(m.model, e, pCal),

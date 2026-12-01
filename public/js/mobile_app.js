@@ -161,7 +161,7 @@ function loadTencent() {
           f18: parseFloat(f[4]), f20: parseFloat(f[45]) * 1e8, f21: parseFloat(f[44]) * 1e8,
           /* ⚠ `f9` 这个**键名沿用的是东财字段名**，但本路径的值来自腾讯行情串 `f[39]` ——
            *   实测（2026-10-08，13/13）`f[39]` = **市盈率 TTM**，**不是**「动态市盈率」。
-           *   键名不改（全仓多处按 f9 取值），但**显示标签必须诚实** ⇒ 见下面 `PE(TTM)` 那行。 */
+           *   键名不改（全仓多处按 f9 取值），但**显示标签必须诚实** ⇒ 见下面「PE」那行（口径随数据源变，标签不再冒充 TTM）。 */
           f9: parseFloat(f[39]), f62: null, f184: null
         };
       });
@@ -818,7 +818,7 @@ function openMore(code) {
   document.getElementById("moreBody").innerHTML = `<div class="finbox">
     ${row("现价", fmt(q.f2))}${row("涨跌幅", fmt(q.f3, 2, true) + "%")}${row("涨跌额", fmt(q.f4, 2, true))}
     ${row("今开 / 最高 / 最低", fmt(q.f17) + " / " + fmt(q.f15) + " / " + fmt(q.f16))}
-    ${row("PE(TTM)", fmt(q.f9, 1))}${row("总市值", fmt(q.f20 != null ? q.f20 / 1e8 : null, 0) + "亿")}${row("流通市值", fmt(q.f21 != null ? q.f21 / 1e8 : null, 0) + "亿")}
+    ${row("PE", fmt(q.f9, 1))}${row("总市值", fmt(q.f20 != null ? q.f20 / 1e8 : null, 0) + "亿")}${row("流通市值", fmt(q.f21 != null ? q.f21 / 1e8 : null, 0) + "亿")}
     ${row("成交额", fmt(q.f6 != null ? q.f6 / 1e8 : null, 1) + "亿")}${row("换手率", fmt(q.f8, 1) + "%")}
     ${row("主力净流入", fmt(q.f62 != null ? q.f62 / 1e8 : null, 2, true) + "亿")}${row("主力占比", fmt(q.f184, 1, true) + "%")}
     ${row("5日 / 20日涨幅", fmt(tr.chg5, 1, true) + "% / " + fmt(tr.chg20, 1, true) + "%")}

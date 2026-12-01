@@ -121,6 +121,7 @@ console.log("\n=== 6. 指标口径（Brier / ECE） ===");
   chk("① 全 0.5 预测 ⇒ Brier = 0.25、ECE = 0", Math.abs(r.brier - 0.25) < 1e-12 && Math.abs(r.ece) < 1e-12, "brier=" + r.brier);
   const r2 = P.evaluate({ kind: "table2", table: [], global: 1, n: 4 }, es);
   chk("② 全 1 预测 ⇒ Brier = 0.5（不会因「看起来自信」变好）", Math.abs(r2.brier - 0.5) < 1e-12, "brier=" + r2.brier);
+  chk("③ v7/v8 模块自证：calib 恒等边界 + eval.shiftAt 空样本为 0 / 常量预测 ECE=0", (function () { const C = require(path.join(DIR, "src/server/lhb_prob_calib.js")), E2 = require(path.join(DIR, "src/server/lhb_prob_eval.js")); return C.apply(0.37, { a: 1, b: 0 }) === 0.37 && C.apply(0.37, null) === 0.37 && C.fitPlatt([], {}).a === 1 && E2.shiftAt({}, ["2026-01-01"], "2026-01-01", 10, 0.2) === 0 && Math.abs(E2.metricsOf([0.5, 0.5, 0.5, 0.5], es, null).ece) < 1e-12; })());
 }
 
 console.log("\n=== 7. 生产接线：annotate + 降级 ===");
@@ -181,6 +182,10 @@ console.log("\n=== 8. 真数据验收（002578 vs 601599 必须不同） ===");
     chk("② 两只 5 板票的 p 不再相同（|Δp| ≥ 3pp）", Math.abs(a - b) >= 0.03,
       (a * 100).toFixed(1) + "% vs " + (b * 100).toFixed(1) + "%");
     chk("③ 训练至 = 最近有标签日（不是两年前的 2024-03-31）", pv.to >= "2026-06-01", "to=" + pv.to);
+    chk("④ v8 基准率修正已落地（recal.kind=base-rate / a=1 / K=10 / b 有限）且状态 passed", !!pv.recal && pv.recal.kind === "base-rate" && pv.recal.a === 1 && isFinite(pv.recal.b) && pv.recal.K === 10 && pv.eval.status === "passed",
+      JSON.stringify({ kind: pv.recal && pv.recal.kind, b: pv.recal && +pv.recal.b.toFixed(3), K: pv.recal && pv.recal.K }));
+    chk("⑤ annotate 真的应用了修正（p ≠ pRaw，pRaw 保留原始概率）",
+      !!pv.recal ? Math.abs(a - payload.zt.rows[0].prob.pRaw) > 1e-9 : true, pv.recal ? ((a * 100).toFixed(1) + "% vs raw " + (payload.zt.rows[0].prob.pRaw * 100).toFixed(1) + "%") : "无 recal（登记）");
   }
 }
 

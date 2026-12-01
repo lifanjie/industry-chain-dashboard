@@ -3241,7 +3241,8 @@ if (si >= 0) {
 
 /* ★ 2026-12-01：付费主源上线后的两条静态不变量（徽章不许漏 ashareapi；资金流闸门只认 hasFlow） */
 { const rt = fs.readFileSync(PUB("render_table.js"), "utf8"), qs = fs.readFileSync(PUB("quote_source.js"), "utf8"), mb = fs.readFileSync(PUB("mobile_app.js"), "utf8");
-  chk("★ 2026-12-01：付费主源 —— 徽章有 ashareapi 分支；资金流闸门统一走 hasFlow（唯一实现），桌面/手机都不再各判 state.source==='eastmoney' 的二元式；`__metaSrc` 把 PE/市值来源带到界面", /state\.source === "ashareapi"/.test(rt) && /function hasFlow\(/.test(qs) && !/state\.source === "eastmoney" \?/.test(rt) && /hasFlow\(state\.source\)/.test(rt) && /hasFlow\(state\.source\)/.test(mb) && /__metaSrc/.test(qs)); }
+  chk("★ 2026-12-01：付费主源 —— 徽章有 ashareapi 分支；资金流闸门统一走 hasFlow（唯一实现），桌面/手机都不再各判 state.source==='eastmoney' 的二元式；`__metaSrc` 把 PE/市值来源带到界面", /state\.source === "ashareapi"/.test(rt) && /function hasFlow\(/.test(qs) && !/state\.source === "eastmoney" \?/.test(rt) && /hasFlow\(state\.source\)/.test(rt) && /hasFlow\(state\.source\)/.test(mb) && /__metaSrc/.test(qs));
+  chk("★ 2026-12-01：PE 列不再冒充 TTM —— 标签是「PE」，tip 点名东财（动态）与腾讯（TTM）两档口径与实测差", /l: "PE"/.test(fs.readFileSync(PUB("dashboard_app.js"), "utf8")) && !/l: "PE\(TTM\)"/.test(fs.readFileSync(PUB("dashboard_app.js"), "utf8")) && /21\.31/.test(fs.readFileSync(PUB("dashboard_app.js"), "utf8")) && /22\.3/.test(fs.readFileSync(PUB("dashboard_app.js"), "utf8"))); }
 
 function finish() {
   if (SKIPPED.length) {
