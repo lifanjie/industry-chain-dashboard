@@ -31,6 +31,8 @@
   var SECTORS_WARN_DAYS = 2;         // 板块资金流 2 个自然日未更新 = 偏旧
 
   function num(v) { return (typeof v === "number" && isFinite(v)) ? v : null; }
+  /** ★ 2026-12-01：快照的 FTShare 跳过原因是**那一刻**的事实；进程里已有 key ⇒ 点名"下次快照应消失"（否则读的人以为现在还缺） */
+  function ftWhy(snap, h) { var why = (snap && snap.ftFlow && (snap.ftFlow.error || snap.ftFlow.skipped)) || "未观测", env = h && h.upstream && h.upstream.env; return (why === "未配置 FTSHARE_API_KEY" && env && env.ftshare) ? why + "（⚠ 进程已读到 key，是快照生成时没读到 ⇒ 下次快照应消失）" : why; }
   /* 时间解析：兼容三种写法，避免把"刚刚生成"误判成"8 小时前"
    *   ① "…T09:49:59.123Z" UTC（market_latest.json 的 ts）；② "…T17:49:59" 无时区后缀 → 按北京时间
    *   (UTC+8) 解释（character_fetch / events_fetch 用本地时间拼的 gen）；③ "… 17:49:59" 同上、空格分隔 */
@@ -89,7 +91,7 @@
       if (num(s.mergedFromPrev) > 0) push("warn", "有 " + s.mergedFromPrev + " 只用上一份快照补齐（stale 标记）");
       /* ★ 2026-12-01：先读 `missing`（按 **null 值** 数出来的真数），老产物没有这个键才退回 `none`（按标签数） */
       var fs0 = s.flowSources || {}, nf = num(fs0.missing) != null ? num(fs0.missing) : (num(fs0.none) || 0);
-      if (s.source && String(s.source).indexOf("tencent") >= 0) push("warn", "东财限流，已降级腾讯行情" + (num(s.fallbackCount) ? "（" + s.fallbackCount + " 只）" : "") + (nf > 0 && num(s.count) ? "；资金流空 " + nf + "/" + s.count + " 行（FTShare 未补：" + ((s.ftFlow && (s.ftFlow.error || s.ftFlow.skipped)) || "未观测") + "）" : ""));
+      if (s.source && String(s.source).indexOf("tencent") >= 0) push("warn", "东财限流，已降级腾讯行情" + (num(s.fallbackCount) ? "（" + s.fallbackCount + " 只）" : "") + (nf > 0 && num(s.count) ? "；资金流空 " + nf + "/" + s.count + " 行（FTShare 未补：" + ftWhy(s, h) + "）" : ""));
       /* ★ 上游限流止损（2026-09-27）：说清"为什么现在是降级数据"与"多久后再试"；只报**相对剩余分钟**，不报绝对钟点。 */
       var up = h.upstream || null, bt = s.blockedUntil ? parseTs(s.blockedUntil) : null;
       var remainMin = (up && num(up.quoteCooldownMs)) ? Math.ceil(up.quoteCooldownMs / 60000) : 0;

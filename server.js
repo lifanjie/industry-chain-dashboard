@@ -860,7 +860,7 @@ function handleRequest(req, res) {
       } catch (e) { out.snapshot = null; }
       /* ★ 实时行情那条路的**当前**熔断状态（不是快照的历史值）：/api/ulist 用指数退避冷却，
        *   冷却期内直接走腾讯+新浪。★ `quotePrimary`=行情主源（`ashareapi`=付费，前端据此排优先级）。 */
-      out.upstream = { quoteCooldownMs: ulistBackoff.remainingMs(), quoteFailAgoSec: ulistBackoff.sinceFailSec(), quotePrimary: ULIST_PAID.enabled() ? "ashareapi" : "eastmoney" };
+      out.upstream = { quoteCooldownMs: ulistBackoff.remainingMs(), quoteFailAgoSec: ulistBackoff.sinceFailSec(), quotePrimary: ULIST_PAID.enabled() ? "ashareapi" : "eastmoney", env: require("./src/server/upstream_status.js").envOf(process.env) };
       /* 最近一次全失败记录 + 未归档失败清单 */
       try {
         const e1 = JSON.parse(fs.readFileSync(path.join(DATA, "market_snapshot_error.json"), "utf8"));

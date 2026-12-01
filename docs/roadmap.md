@@ -1495,4 +1495,4 @@ assert-counts 基线留 88（偏松提示如实披露，收紧另需批准）。
 
 **判据**：`node test/page_probe.js --page=desk --eval=…`（`state.source` 与 f9/f20/f62 空率）· 上面 6 次采样 · `data/ashare_usage.json` · `/api/health` 的 `upstream.quotePrimary`。
 
-**遗留**：① PE 口径本来就混用（东财 f9 动态 vs 腾讯 f39 TTM，600519 实测 21.31 vs 22.3），本轮**没改**；② 快照兜底最多滞后一个快照周期（≤5 分钟），`metaSrc` 可核；③ 新浪补抓 150 封顶、超出留空；④ 回滚 = 删 `.env` 两行 + 重启；⑤ 收尾（08:0x）：`metaSrc` 已带到界面 —— 数据源面板多一行「PE/市值来源：最近快照（≤5 分钟，非实时）/ 东财同响应（实时）」，快照兜底不再是**隐形**口径；实测点开面板该行文案正确、`window.__metaSrc="snapshot"`、控制台 0 error。
+**遗留**：① PE 口径本来就混用（东财 f9 动态 vs 腾讯 f39 TTM，600519 实测 21.31 vs 22.3），本轮**没改**；② 快照兜底最多滞后一个快照周期（≤5 分钟），`metaSrc` 可核；③ 新浪补抓 150 封顶、超出留空；④ 回滚 = 删 `.env` 两行 + 重启；⑤ 收尾（08:0x）：`metaSrc` 已带到界面 —— 数据源面板多一行「PE/市值来源：最近快照（≤5 分钟，非实时）/ 东财同响应（实时）」，快照兜底不再是**隐形**口径；实测点开面板该行文案正确、`window.__metaSrc="snapshot"`、控制台 0 error；⑥ 收尾（08:2x）：健康面不再让旧快照的「FTShare 未配置」冒充现状 —— `server.js` 在 `assess` **之前**就填 `upstream.env`，`snapshot_health.ftWhy()` 在"快照说没配而进程有 key"时补「⚠ 进程已读到 key，是快照生成时没读到 ⇒ 下次快照应消失」；实测 headline 已带该注，重启后 `quotePrimary` 仍 `ashareapi`（`.env` 开关跨重启生效）。
