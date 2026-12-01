@@ -23,12 +23,16 @@ const EVAL = require("./lhb_prob_eval.js");   /* ★ v8：指标口径 + 逐日�
  * B2b EB 0.1451），ECE 1.60%，两半 10.66%/10.40%，`>=5` 桶 p10~p90 = 26.5%~80.1%，walk 3 折 lseal 折折为正。
  * ★ 2026-12-01（v8，docs/lhb_prob_v8_prereg.md）：输出层加**逐日基准率先验修正**（`recal`，K=10 由训练段内层 ECE 选出）——
  *   滑动窗口到今天时原始模型 ECE 6.34% > 5%；修正后 4.57%、Brier 0.16658（+7.07%）、两半 +9.82%/+4.58% ⇒ passed。
+ * ★ 2026-12-01（v9，docs/lhb_prob_v9_prereg.md）：基准率修正加 **|b|≤1.2 上限**；再把「一字×薄封」的**组偏移**
+ *   （`gShift`，只作用于该组）加上 —— Y|thin 偏差 **+19.1 → +8.7pp**、ECE 4.57→**4.20%**、改善 7.07→**7.46%**。
  * ⚠ 改这里等于改生产展示口径，必须同时改 docs/roadmap.md 的实测数字。 */
 const DEFAULT_KIND = "logit";
 const K_EB = 20;
 const HOLDOUT_DAYS = 60;
 /* ★ v8 预注册：基准率修正的回看天数 K —— 由**训练段内层**按 ECE 选出（K=5/10/20/40 里 10 最小：1.44%），不是拿留出段调的 */
 const BASE_RATE_K = 10;
+/* ★ v9（docs/lhb_prob_v9_prereg.md）：基准率修正的**上限护栏**（logit，≈赔率 ×3.3；今日 b=+0.639 用不到）+ **「一字×薄封」组偏移**（v6/v8 实测该组高估 +15~19pp；只改该组）。 */
+const SHIFT_CAP = 1.2, GROUP_KEY = "Y|thin", GROUP_K = 50, GROUP_MIN_N = 50;
 
 /* 特征表：v2 = 12 列（已落地）；v3 = v2 + `lflow`（主力净流入/成交额，预注册 docs/lhb_prob_v3_prereg.md）。
  * ★ 2026-11-08 执行记录（v2 预注册 §四-5 的"只许删列"分支）：`open1/open2p` 两列在 3 折 walk-forward 里
@@ -284,6 +288,13 @@ function predictCells(m, e) {
   return { p: p, level: level, n: n, parts: parts };
 }
 
+/* ★ v9：`「一字×薄封」组偏移 δ` —— logit(实际晋级率) − logit(该组平均预测)，按 n/(n+50) 向 0 收缩；n<50 不动 */
+function groupDeltaOf(n, sp, h) {
+  if (n < GROUP_MIN_N) return 0;
+  const rate = (h + 1) / (n + 2), mp = Math.min(0.999, Math.max(0.001, sp / n));
+  return (CAL.logit(rate) - CAL.logit(mp)) * (n / (n + GROUP_K));
+}
+
 /* ---------------- 统一预测 / 评估 ---------------- */
 function predictOne(m, e) {
   if (!m || !e) return null;
@@ -400,11 +411,24 @@ function buildProbV2(days, opts) {
   /* ★ v8（docs/lhb_prob_v8_prereg.md）：**逐日基准率先验修正** —— `shift = logit(r_recent) − logit(r_train)`，
    *   `r_recent` = 该日**之前** K 个交易日的实际晋级率；K 由训练段内层 ECE 选出（不是拿留出段调的），留出段只评一次。 */
   const K = BASE_RATE_K, byDay = EVAL.byDayOf(ev), rTrain = base;
-  const wfPreds = holdModel ? EVAL.walkForward({ events: holdEv, predict: e => predictOne(holdModel, e).p, byDay: byDay, dayList: dayList, K: K, rTrain: rTrain }) : null;
+  /* ★ v9：逐日算「一字×薄封」的组偏移 δ（**只用该日之前**的样本；n<50 不动，δ 按 n/(n+50) 收缩）——
+   *   先把每条事件按「基准率修正后」的预测算一遍（一次遍历），再按天累计，避免每天重算 1.4 万次预测。 */
+  let gMap = null;
+  if (holdModel) {
+    const calP = ev.map(e => { const pr = predictOne(holdModel, e); return (pr && pr.p != null && isFinite(pr.p)) ? { key: calKey(e), p: CAL.sig(CAL.logit(pr.p) + EVAL.shiftAt(byDay, dayList, e.day, K, rTrain)), hit: e.hit ? 1 : 0 } : null; });
+    const acc = {}; ev.forEach((e, i) => { (acc[e.day] = acc[e.day] || []).push(calP[i]); });
+    let gn = 0, gp = 0, gh = 0; gMap = {};
+    dayList.forEach(d => {
+      gMap[d] = groupDeltaOf(gn, gp, gh);
+      (acc[d] || []).forEach(r => { if (!r || r.key !== GROUP_KEY) return; gn++; gp += r.p; gh += r.hit; });
+    });
+  }
+  const wfPreds = holdModel ? EVAL.walkForward({ events: holdEv, predict: e => predictOne(holdModel, e).p, byDay: byDay, dayList: dayList, K: K, rTrain: rTrain, extra: e => (gMap && calKey(e) === GROUP_KEY) ? (gMap[e.day] || 0) : 0 }) : null;
   const evl = wfPreds ? EVAL.metricsOf(wfPreds, holdEv, base) : null;
-  /* 生产用：最近 K 个交易日（含最新一天，标签已知）的实际晋级率 → 下一天的概率修正量 */
+  /* 生产用：最近 K 个交易日（含最新一天，标签已知）的实际晋级率 → 下一天的概率修正量；组偏移用最后一天的 δ */
   let rn = 0, rh = 0; dayList.slice(-K).forEach(d => { const o = byDay[d]; if (o) { rn += o.n; rh += o.h; } });
-  const recal = { kind: "base-rate", a: 1, b: rn ? CAL.logit((rh + 1) / (rn + 2)) - CAL.logit(rTrain) : 0, K: K, n: rn, rTrain: rTrain };
+  const bRaw = rn ? CAL.logit((rh + 1) / (rn + 2)) - CAL.logit(rTrain) : 0;
+  const recal = { kind: "base-rate", a: 1, b: Math.max(-EVAL.SHIFT_CAP, Math.min(EVAL.SHIFT_CAP, bRaw)), K: K, n: rn, rTrain: rTrain, rRecent: rn ? (rh + 1) / (rn + 2) : null, gShift: (gMap && gMap[dayList[dayList.length - 1]]) || 0, gKey: GROUP_KEY };
 
   /* ★ 2026-11-08：样本外**分桶偏差**（train 拟合 → hold 预测），随 stats 下发。
    *   页面用它给"模型在该子组历史上偏高/偏低"的提示 —— 模型改不动时，至少把不确定性写在脸上。 */
@@ -412,7 +436,7 @@ function buildProbV2(days, opts) {
   if (holdModel) {
     holdEv.forEach(e => { const pr = predictOne(holdModel, e); if (!pr || pr.p == null) return;
       const k = calKey(e); const o = calib[k] = calib[k] || { n: 0, p: 0, hit: 0 };
-      o.n++; o.p += CAL.apply(pr.p, { a: 1, b: EVAL.shiftAt(byDay, dayList, e.day, K, rTrain) }); o.hit += e.hit; });
+      o.n++; o.p += CAL.apply(pr.p, { a: 1, b: EVAL.shiftAt(byDay, dayList, e.day, K, rTrain) + ((gMap && calKey(e) === GROUP_KEY) ? (gMap[e.day] || 0) : 0) }); o.hit += e.hit; });
     Object.keys(calib).forEach(k => { const o = calib[k]; o.meanP = o.p / o.n; o.rate = o.hit / o.n; o.bias = o.meanP - o.rate; delete o.p; });
   }
   return {
@@ -487,10 +511,13 @@ function annotate(payload, stats) {
     if (!e) return;
     const pr = predictOne(m.model, e);
     if (!pr || pr.p == null || !isFinite(pr.p)) return;
-    const pCal = m.recal ? CAL.apply(pr.p, m.recal) : pr.p;
+    /* ★ v9：基准率修正 + **只对「一字×薄封」**的组偏移（`gShift`）；别的组一律不动 */
+    const gEx = (m.recal && m.recal.gShift && calKey(e) === (m.recal.gKey || GROUP_KEY)) ? m.recal.gShift : 0;
+    const pCal = m.recal ? CAL.apply(pr.p, { a: 1, b: m.recal.b + gEx }) : pr.p;
     const cal = (m.calib && m.calib[calKey(e)]) || null;
     r.prob = { v2: true, p: pCal, pRaw: pr.p, level: pr.level, n: pr.n, ci: (m.model.kind !== "logit" && pr.n) ? A.wilson(Math.round(pr.p * pr.n), pr.n) : null,
-      sampleTo: m.to, kind: m.kind, drivers: driversOf(m.model, e, pCal),
+      sampleTo: m.to, kind: m.kind, drivers: driversOf(m.model, e, pCal),   /* ★ v9：把「为什么 p 会变」带出去（悬停可解释） */
+      shift: (m.recal && m.recal.b != null) ? +m.recal.b.toFixed(3) : null, rRecent: m.recal ? m.recal.rRecent : null, rTrain: m.recal ? m.recal.rTrain : null, gShift: (m.recal && calKey(e) === (m.recal.gKey || GROUP_KEY)) ? +m.recal.gShift.toFixed(3) : null,
       /* 只有"本行 p 与组均值接近"时才挂 ⚠ —— 组偏差是组均值的偏差，离均值远的个股不该继承这个提示 */
       calib: (cal && cal.n >= 30 && Math.abs(cal.bias) > 0.08 && Math.abs(pCal - cal.meanP) <= 0.10) ? { rate: cal.rate, n: cal.n, bias: cal.bias } : null };
   };

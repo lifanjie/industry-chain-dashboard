@@ -184,8 +184,8 @@ console.log("\n=== 8. 真数据验收（002578 vs 601599 必须不同） ===");
     chk("③ 训练至 = 最近有标签日（不是两年前的 2024-03-31）", pv.to >= "2026-06-01", "to=" + pv.to);
     chk("④ v8 基准率修正已落地（recal.kind=base-rate / a=1 / K=10 / b 有限）且状态 passed", !!pv.recal && pv.recal.kind === "base-rate" && pv.recal.a === 1 && isFinite(pv.recal.b) && pv.recal.K === 10 && pv.eval.status === "passed",
       JSON.stringify({ kind: pv.recal && pv.recal.kind, b: pv.recal && +pv.recal.b.toFixed(3), K: pv.recal && pv.recal.K }));
-    chk("⑤ annotate 真的应用了修正（p ≠ pRaw，pRaw 保留原始概率）",
-      !!pv.recal ? Math.abs(a - payload.zt.rows[0].prob.pRaw) > 1e-9 : true, pv.recal ? ((a * 100).toFixed(1) + "% vs raw " + (payload.zt.rows[0].prob.pRaw * 100).toFixed(1) + "%") : "无 recal（登记）");
+    chk("⑥ v9 组偏移落地：recal.gKey=Y|thin 且 gShift<0（该组系统性高估 ⇒ 下调），整体仍 passed", !!pv.recal && pv.recal.gKey === "Y|thin" && isFinite(pv.recal.gShift) && pv.recal.gShift < 0 && pv.eval.status === "passed", pv.recal ? ("gShift=" + pv.recal.gShift.toFixed(3) + " ece=" + (pv.eval.ece * 100).toFixed(2) + "%") : "无 recal");
+    chk("⑤ annotate 真的应用了修正（p ≠ pRaw，pRaw 保留原始概率）", !!pv.recal ? Math.abs(a - payload.zt.rows[0].prob.pRaw) > 1e-9 : true, pv.recal ? ((a * 100).toFixed(1) + "% vs raw " + (payload.zt.rows[0].prob.pRaw * 100).toFixed(1) + "%") : "无 recal（登记）");
   }
 }
 

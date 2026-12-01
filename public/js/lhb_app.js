@@ -593,6 +593,8 @@
     tip.push((c.kind === "logit" ? "逻辑回归" : "分格基准率") + " · " + (c.kind === "logit" ? "样本" : "n") + "=" + c.n + " · 训练至 " + (c.sampleTo || "—"));
     if (c.fallback) tip.push("回退档：" + (FB_TIP[c.fallback] || "同板数档"));
     if (c.ci) tip.push("CI " + (c.ci[0] * 100).toFixed(0) + "~" + (c.ci[1] * 100).toFixed(0) + "%");
+    /* ★ v9：把「p 为什么会变」说清楚（用户点名：基准率修正会让单只票的 p 明显跳动） */
+    if (c.shift != null && Math.abs(c.shift) >= 0.05) tip.push("基准率修正 " + (c.shift > 0 ? "+" : "") + c.shift + "（近 10 日晋级率 " + (c.rRecent * 100).toFixed(1) + "% vs 训练段 " + (c.rTrain * 100).toFixed(1) + "%）" + (c.gShift ? " · 一字×薄封组偏移 " + c.gShift : ""));
     if (c.v2 && c.drivers && c.drivers.length) tip.push("驱动因子：" + c.drivers.map(function (d) { return d.label + " " + (d.pp > 0 ? "+" : "") + d.pp.toFixed(1) + "pp"; }).join(" · "));
     if (c.calib) tip.push("⚠ 该子组样本外偏差 " + (c.calib.bias > 0 ? "+" : "") + (c.calib.bias * 100).toFixed(1) + "pp（n=" + c.calib.n + "，实际 " + (c.calib.rate * 100).toFixed(1) + "%）");
     var ir = intentRateFor(x);

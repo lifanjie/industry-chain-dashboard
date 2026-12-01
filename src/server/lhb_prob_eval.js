@@ -75,6 +75,8 @@ function byDayOf(evs) {
  * @param {string[]} dayList 全部交易日（升序）
  * @param {string} day 当前评测日
  */
+/** 基准率修正的 logit 上限（≈赔率 ×3.3）：极端 regime 也不许把单只票推到荒谬区间 */
+const SHIFT_CAP = 1.2;
 function shiftAt(byDay, dayList, day, K, rTrain) {
   const idx = dayList.indexOf(day);
   if (idx <= 0 || rTrain == null) return 0;
@@ -82,7 +84,8 @@ function shiftAt(byDay, dayList, day, K, rTrain) {
   let n = 0, h = 0;
   past.forEach(d => { const o = byDay[d]; if (o) { n += o.n; h += o.h; } });
   if (!n) return 0;
-  return CAL.logit((h + 1) / (n + 2)) - CAL.logit(rTrain);
+  const raw = CAL.logit((h + 1) / (n + 2)) - CAL.logit(rTrain);
+  return Math.max(-SHIFT_CAP, Math.min(SHIFT_CAP, raw));
 }
 /**
  * 逐日 walk-forward 预测：每个评测日单独算 `shift`，套到该日每条预测上。
@@ -94,9 +97,11 @@ function walkForward(o) {
   (c.events || []).forEach(e => {
     const p = c.predict(e);
     if (p == null || !isFinite(p)) { preds.push(null); return; }
-    preds.push(CAL.apply(p, { a: 1, b: shiftAt(c.byDay, c.dayList, e.day, c.K, c.rTrain) }));
+    /* `extra(e)`：**额外的 logit 偏移**（目前只有「一字×薄封」的组偏移，见 v9 预注册） */
+    const ex = typeof c.extra === "function" ? (+c.extra(e) || 0) : 0;
+    preds.push(CAL.apply(p, { a: 1, b: shiftAt(c.byDay, c.dayList, e.day, c.K, c.rTrain) + ex }));
   });
   return preds;
 }
 
-module.exports = { rateOf, byDayOf, shiftAt, walkForward, brierOf, eceOf, improvementOf, halvesOf, metricsOf };
+module.exports = { rateOf, byDayOf, shiftAt, walkForward, brierOf, eceOf, improvementOf, halvesOf, metricsOf, SHIFT_CAP };
