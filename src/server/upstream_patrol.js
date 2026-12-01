@@ -67,8 +67,8 @@ function u1FlowNull(h) {
   if (!fs) return [];
   var total = (fs.eastmoney || 0) + (fs.sina || 0) + (fs.none || 0);
   if (total <= 0) return [];
-  /* ★ 2026-12-01：优先 `missing`（按 null 值数），老产物没有它才退回 `none`（按标签数） */
-  var nullN = (fs.missing != null) ? fs.missing : (fs.none || 0);
+  /* ★ 2026-12-01：优先 `missing`（按 null 值数），老产物没有它才退回 `none`（按标签数）；**停牌**（缺流且无成交量）不算缺口 */
+  var nullN = Math.max(0, ((fs.missing != null) ? fs.missing : (fs.none || 0)) - (fs.suspended || 0));
   if (nullN <= 0) return [];
   var pct = nullN / total;
   if (pct < THRESHOLDS.FLOW_NULL_WARN_PCT) return [];

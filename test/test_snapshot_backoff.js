@@ -150,7 +150,7 @@ const FAST = { gap: 0, backoff: () => 0 };
   chk("★ 只报相对分钟、不报绝对钟点（避免给用户看过期钟点）", !snapCase.items.some(x => /冷却至 \d/.test(x.text)));
   const past = SH.assess(mkH({ snapshot: { blocked: true, blockedUntil: new Date(Date.now() - 5 * 60000).toISOString() } }));
   chk("冷却已过期 ⇒ 不再报这条（不把历史状态当现状）", !past.items.some(x => /已止损|已熔断/.test(x.text)));
-  chk("未熔断/未止损 ⇒ 不误报", !SH.assess(mkH({})).items.some(x => /已熔断|已止损/.test(x.text)));
+  chk("未熔断/未止损 ⇒ 不误报；且「停牌不算缺口、过期倒计时必须标注、快照时刻必须写明」", !SH.assess(mkH({})).items.some(x => /已熔断|已止损/.test(x.text)) && (function () { const t = o => SH.assess(mkH({ snapshot: o })).items.map(x => x.text).join(" | "); const a = t({ flowSources: { missing: 3, suspended: 3 }, ftFlow: { skipped: "上游冷却中（剩 1 分钟）" } }), b = t({ flowSources: { missing: 5, suspended: 0 } }), c = t({ flowSources: { missing: 5, suspended: 0 }, ftFlow: { skipped: "上游冷却中（剩 1 分钟）" } }); return /另有 3 只停牌（无数据可补）/.test(a) && !/资金流空/.test(a) && /本快照（[0-9][0-9]:[0-9][0-9]）已降级腾讯行情/.test(a) && /资金流空 5.929/.test(b) && /剩 1 分钟）（快照时点状态，非当前）/.test(c); })());
   chk("★ 休市时不报「熔断/已止损」（盘前页面轮询开的冷却不上升为故障）",
     !SH.assess(mkH({ session: { open: false, state: "trading" }, upstream: { quoteCooldownMs: 960000 } })).items.some(x => /已熔断|已止损/.test(x.text)),
     "休市 ⇒ 不出这两条");

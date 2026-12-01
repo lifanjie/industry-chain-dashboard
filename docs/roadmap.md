@@ -1464,3 +1464,22 @@ v8（`docs/lhb_prob_v8_prereg.md`）：逐日 `shift = logit(r_recent) − logit
 
 **判据**：`node test/test_lhb_prob_v2.js` · `node test/test_lhb.js`（171）· `npm run lint` · `pack_deploy --check` · `constraints --check`。
 **遗留**：`Y│3-6%`（+11.2）与 `N│3-6%`（−11.6）仍未修；δ 的历史预测用训练段模型（样本内）⇒ 修正被**低估**（不会过度修正）。
+
+## §七百九十八 健康横幅说人话：停牌不算缺口 / 过期倒计时标注 / 降级句带快照时刻（2026-12-01 20:5x）
+
+**用户贴的那句**（改前）：`东财限流，已降级腾讯行情（2708 只）；资金流空 3/2708 行（FTShare 未补：上游冷却中（剩 1 分钟））`
+
+**实测三件事**（判据：`market_latest.json` + 逐行 `mainFlowSrc`）：
+① 那 3 只（**601059 / 688121 / 000627**）快照里 `vol=0, amount=0`、腾讯报价时间 `09:00`/`16:14`、涨跌幅恒 0 ⇒ **停牌/退市整理，没有数据可补**，不该算"缺口"；
+② 资金流实际很齐：FTShare **2402** + 东财 250（沿用旧值）+ 新浪 53 + 空 3；
+③ `ftFlow.skipped = "上游冷却中（剩 1 分钟）"` 是 **15:08** 那一刻最后一次补缺尝试的状态，被 20:45 的横幅原样重放 ⇒ 读起来像"此刻正在限流、再等 1 分钟"。
+
+**改动（全部净零行，四个文件都顶到棘轮）**：
+- `snapshot_core.flowSourceCounts` 增 `suspended`（缺流且**当日无成交量**），`missing` 语义不变；
+- `snapshot_health`：缺流拆「真缺 = missing − suspended」与「停牌」；删掉「FTShare 未补：…」这种把**尝试失败**当结论的写法；`ftWhy()` 对 `冷却中（剩 N 分钟）` 追加「（快照时点状态，非当前）」；降级句改为「本快照（HH:MM）已降级…」；
+- `upstream_patrol` 的 `nullN` 同口径减 `suspended`（避免"巡检说空值、健康说停牌"两套话）；
+- `server.js` 的 `flowSources` 改为**按当前文件重算**（同一实现）⇒ 新键对**老快照文件**也立即生效，不用等下一轮快照。
+
+**改后实测**（重启后 `/api/health`）：`东财限流，本快照（15:08）已降级腾讯行情（2708 只）；另有 3 只停牌（无数据可补）`；`flowSources={...missing:3, suspended:3}`，"资金流空"与"剩 1 分钟"双双消失。
+**门禁**：`test_snapshot_backoff` **46** · `test_upstream_patrol` **50** · `test_dashboard` 609/610（仅剩**数据态**的「快照覆盖 2690/2712」，与本改动无关）· `lint` 6 条 · `pack --check` · `constraints`。
+**不做**：不把快照价格主源改付费 `snapshot-batch`（5 分钟 × 12 次 = 576 次/日 > 200 次/日硬额度）；不给停牌票编资金流。

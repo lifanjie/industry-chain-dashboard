@@ -364,8 +364,8 @@ async function fetchWithTencentFallback(codes, out, cfg) {
  * 独立成函数是为了可测：见 test_ai.js §8b。
  * ★ 2026-12-01：加 `missing`/`total` —— 旧实现按标签数，把"标了东财但值是 null"算成东财（实测 20261129：none=113，实际 null 1914）；四个旧键语义不变。 */
 function flowSourceCounts(stocks) {
-  const c = { eastmoney: 0, sina: 0, ftshare: 0, none: 0, missing: 0, total: 0 }, LABELS = { eastmoney: 1, sina: 1, ftshare: 1 };
-  Object.keys(stocks || {}).forEach(k => { const r = stocks[k] || {}, v = Array.isArray(r) ? r[3] : r.mainFlow; c.total++; if (v == null) c.missing++; if (LABELS[r.mainFlowSrc]) c[r.mainFlowSrc]++; else c.none++; });
+  const c = { eastmoney: 0, sina: 0, ftshare: 0, none: 0, missing: 0, suspended: 0, total: 0 }, LABELS = { eastmoney: 1, sina: 1, ftshare: 1 };
+    Object.keys(stocks || {}).forEach(k => { const r = stocks[k] || {}, v = Array.isArray(r) ? r[3] : r.mainFlow, vv = Array.isArray(r) ? r[2] : r.vol; c.total++; if (v == null) { c.missing++; if (!(Number(vv) > 0)) c.suspended++; } if (LABELS[r.mainFlowSrc]) c[r.mainFlowSrc]++; else c.none++; });
   return c;
 }
 
