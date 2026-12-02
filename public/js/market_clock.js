@@ -36,7 +36,7 @@ function mcPollMs(kind, now, freqMs) {
   }
   if (kind === "auction") {
     if (hm < 9 * 60 + 15 || hm >= 15 * 60) return 0;
-    if (hm < 9 * 60 + 25) return 15000;
+    if (hm <= 9 * 60 + 30) return 15000;   /* ★ 2026-12-03：09:25 定盘 → 09:30 开盘这 5 分钟也是打板决策窗口，60s 太慢 */
     if (hm >= 11 * 60 + 30 && hm < 13 * 60) return 0;
     return 60000;
   }

@@ -218,6 +218,7 @@ function aucSetFilter(f) {
   }
   renderTable();
 }
+function todayYmd() { var d = new Date(); return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
 function dabanX(c) { var s = c.summary || {}, p = pk(c), b = br(c), price = effPrice(c), cv = (s.volCancel || 0) + (s.volNoCancel || 0); return { noAuc: !!c._noAuc, isLimitUp: !!s.isLimitUp, isLimitDown: !!s.isLimitDown, gapPct: effGap(c), price: price, upPx: s.upPx, cancelRate: cv > 0 ? (s.volCancel || 0) / cv : null, avr: s.auctionVolRatio != null ? s.auctionVolRatio : null, vr: p.volRatio != null ? p.volRatio : (b.vr != null ? b.vr : null), prevAmtYi: p.amountYi != null ? p.amountYi : null, aucAmtYi: (s.volNoCancel != null && price) ? s.volNoCancel * 100 * price / 1e8 : null, trendTxt: (window.AuctionSpark && AuctionSpark.trendOf) ? AuctionSpark.trendOf(c.rows, c.summary).txt : "", r20: b.r20 != null ? b.r20 : null, devMA20: (price != null && b.ma20 > 0) ? (price / b.ma20 - 1) * 100 : null }; }
 function passFilter(c) {
   var s = c.summary || {};
@@ -568,7 +569,7 @@ function renderTable() {
   awCodes.forEach(function (code) { var c = aucMap[code]; if (c && c.summary) covN++; });
   var genStr = aucData && aucData.gen ? String(aucData.gen).replace("T", " ").slice(5, 16) : "—";
   var meta = '<div class="auc-meta-bar">' + (aucErr ? '<b class="down">⚠ ' + esc(aucErr) + ' · </b>' : '') +
-    esc(aucData && aucData.date || "—") + ' · 候选 ' + (aucData ? aucData.n + '/' + aucData.requested : "—") +
+    esc(aucData && aucData.date ? (aucData.date === todayYmd() ? aucData.date : aucData.date + "（上一交易日轨迹，今日 09:26 后更新）") : "—") + ' · 候选 ' + (aucData ? aucData.n + '/' + aucData.requested : "—") +
     ' · 竞价产物 ' + esc(genStr) + ' · 覆盖 ' + covN + '/' + awCodes.length + ' 只 · 行情 ' + awCodes.filter(function (c) { return marketMap[c]; }).length + '/' + awCodes.length + ' · 均线 ' + awCodes.filter(function (c) { return barsMap[c] && barsMap[c].ma20 != null; }).length + '/' + awCodes.length + (covN < awCodes.length ? '（缺 ' + (awCodes.length - covN) + '）' : '') +
     (rows.length < awCodes.length ? ' · 筛选后 ' + rows.length + '/' + awCodes.length : '') +
     ' · 描述性数据，非买卖信号</div>';

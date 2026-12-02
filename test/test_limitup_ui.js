@@ -79,8 +79,8 @@ let U = null, store = null;
     U.use("zt") === true && U.use("zb") === true && U.use("lhb") === false && U.use("series") === false);
   chk("⑮ 梯队上限默认 20（与原行为一致，展开后由按钮改）", U.ladderCap() === 20, "cap=" + U.ladderCap());
   const MC = sb.window.MarketClock || {};
-  chk("⑪b MarketClock（唯一节拍实现）：竞价 9:16=15s / 9:30=60s；涨停板 9:30=60s / 16:00=300s / 19:00=0；周末 0；休市文案",
-    ["pollMs", "phase", "statusText", "start"].every(k => typeof MC[k] === "function") && MC.pollMs("auction", new Date(2026, 10, 25, 9, 16)) === 15000 && MC.pollMs("auction", new Date(2026, 10, 25, 9, 30)) === 60000 && MC.pollMs("auction", new Date(2026, 10, 25, 8, 0)) === 0 && MC.pollMs("limitup", new Date(2026, 10, 25, 9, 30)) === 60000 && MC.pollMs("limitup", new Date(2026, 10, 25, 16, 0)) === 300000 && MC.pollMs("limitup", new Date(2026, 10, 25, 19, 0)) === 0 && MC.pollMs("limitup", new Date(2026, 10, 28, 19, 0)) === 0 && /休市/.test(MC.statusText(new Date(2026, 10, 28, 19, 13), "2026-11-27")));
+  chk("⑪b MarketClock（唯一节拍实现）：竞价 9:16=15s / 9:30=15s / 9:31=60s；涨停板 9:30=60s / 16:00=300s / 19:00=0；周末 0；休市文案",
+    ["pollMs", "phase", "statusText", "start"].every(k => typeof MC[k] === "function") && MC.pollMs("auction", new Date(2026, 10, 25, 9, 16)) === 15000 && MC.pollMs("auction", new Date(2026, 10, 25, 9, 30)) === 15000 && MC.pollMs("auction", new Date(2026, 10, 25, 9, 31)) === 60000 && MC.pollMs("auction", new Date(2026, 10, 25, 8, 0)) === 0 && MC.pollMs("limitup", new Date(2026, 10, 25, 9, 30)) === 60000 && MC.pollMs("limitup", new Date(2026, 10, 25, 16, 0)) === 300000 && MC.pollMs("limitup", new Date(2026, 10, 25, 19, 0)) === 0 && MC.pollMs("limitup", new Date(2026, 10, 28, 19, 0)) === 0 && /休市/.test(MC.statusText(new Date(2026, 10, 28, 19, 13), "2026-11-27")));
 }
 
 /* ---------------- 2. 页面契约 ---------------- */

@@ -140,7 +140,9 @@ function read(dir) {
   catch (e) { return { missing: true, why: e.message }; }
 }
 
-/** server.js 挂钩：每 5 分钟看一眼，交易日 ≥09:26 当天一次（AUCTION_MARKS_OFF=1 可关）。 */
+/** server.js 挂钩：每 **1 分钟**看一眼，交易日 ≥09:26 当天一次（AUCTION_MARKS_OFF=1 可关）。
+ *  ★ 2026-12-03：原为 5 分钟 —— 竞价数据 09:25 结束、09:26 可完整取，挂在 5 分钟网格上会拖到 ≈09:30 才落盘；
+ *    改成 1 分钟后 09:26:xx 即生成，且捕获失败可更快重试（refresh 先判 dueFetch，未到点/已取过不碰网络）。 */
 function start(dir, log) {
   const lg = log || console.log;
   if (process.env.AUCTION_MARKS_OFF === "1") { lg("[auction-marks] AUCTION_MARKS_OFF=1，候选竞价轨迹关闭"); return null; }
@@ -150,7 +152,7 @@ function start(dir, log) {
     if (r.saved) lg("[auction-marks] 竞价轨迹已生成：" + r.path + "（候选 " + r.n + "/" + r.requested + " 只，失败 " + r.failed + "）· " + r.date);
     else if (r.error) lg("[auction-marks] 失败：" + r.error);
   };
-  const iv = setInterval(tick, 5 * 60000);
+  const iv = setInterval(tick, 60000);
   setTimeout(tick, 20000);
   lg("[auction-marks] 已启用：交易日 ≥09:26 取候选竞价轨迹一次（pro /v1/auction，候选级；AUCTION_MARKS_OFF=1 可关）");
   return iv;
