@@ -351,3 +351,11 @@ details:not([open]) > .auc-h1h2-summary::before { content: "▸ "; }
   padding:8px; background:var(--panel, #161b22); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px #0008; }
 .auc-cols-body .wbtn{ width:100%; text-align:left; }
 .auc-cols-body .wbtn.on{ color:var(--accent); border-color:var(--accent); }
+
+/* ★ 2026-12-03 打板提示（auction_daban.js）：五档语义色，复用现有 up/down 语义 */
+.auc-table .daban{ display:inline-block; padding:0 6px; border-radius:6px; font-size:calc(11px * var(--fs)); line-height:18px; white-space:nowrap; border:1px solid transparent; }
+.auc-table .daban-buy{ color:var(--up, #f85149); border-color:var(--up, #f85149); background:rgba(248,81,73,.12); font-weight:700; }
+.auc-table .daban-watch{ color:var(--warn, #d29922); border-color:var(--warn, #d29922); background:rgba(210,153,34,.12); font-weight:600; }
+.auc-table .daban-mid{ color:var(--sub); border-color:var(--line); background:var(--panel2); }
+.auc-table .daban-sell{ color:var(--down, #2ea043); border-color:var(--down, #2ea043); background:rgba(46,160,67,.12); }
+.auc-table .daban-limit{ color:#d29922; border-color:#d29922; background:rgba(210,153,34,.18); font-weight:700; }

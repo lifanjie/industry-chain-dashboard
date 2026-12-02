@@ -11,8 +11,8 @@
   "use strict";
   var KEY = "dsh_auc_colset";
   var PRESETS = {
-    "精简": ["name", "price", "gapPct", "chgPct", "mainFlow", "grade", "signal", "limitStop", "cancelRate"],
-    "标准": ["name", "openPx", "price", "gapPct", "chgPct", "mainFlow", "spark", "grade", "pos", "volRatio", "amount", "turnover", "signal", "limitStop", "cancelRate", "distLimit"],
+    "精简": ["name", "price", "gapPct", "chgPct", "mainFlow", "grade", "daban", "signal", "limitStop", "cancelRate"],
+    "标准": ["name", "openPx", "price", "gapPct", "chgPct", "mainFlow", "spark", "grade", "pos", "volRatio", "amount", "turnover", "daban", "signal", "limitStop", "cancelRate", "distLimit"],
     "全列": null
   };
   var cur = null, listeners = [];

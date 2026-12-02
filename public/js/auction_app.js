@@ -1,13 +1,8 @@
 /* =============================================================================
  * auction_app.js — 竞价选股页（★ 2026-11-18 v5：买卖信号增强）
  *
- * v5 新增数据源：
- *   · PICKS.leftside.pool → grade/pos/volRatio/amountYi/limitHint/stopPrice
- *   · DAILY_BARS → MA5/MA10/MA20/MA60/r20/devMA20
- *   · snapshot API 扩展 → prevClose/high/low/turnover
- *
- * v5 新增列：评级 / 获利盘 / 量比 / 额(亿) / 预挂/止损
- * v5 信号增强：综合竞价+基本面+均线位置判断
+ * 数据源：PICKS.leftside.pool（grade/pos/volRatio/amountYi/limitHint/stopPrice）· DAILY_BARS（MA/r20）· snapshot（prevClose/high/low/turnover）。
+ * 列：评级/获利盘/量比/额/预挂止损；信号 = 综合竞价+基本面+均线位置；打板提示见 auction_daban.js。
  * ==========================================================================*/
 "use strict";
 
@@ -205,7 +200,7 @@ function effAmplitude(c) { var h = effHigh(c), l = effLow(c), pc = effPreclose(c
 function effPos(c) { var p = pk(c); return p.pos != null ? Math.round(p.pos) : null; }
 
 function aucSetSort(key) {
-  if (key === "signal" || key === "spark" || key === "limitStop") return;
+  if (key === "signal" || key === "spark" || key === "limitStop" || key === "daban") return;
   if (aucSortKey === key) aucSortAsc = !aucSortAsc;
   else { aucSortKey = key; aucSortAsc = false; }
   renderTable();
@@ -223,6 +218,7 @@ function aucSetFilter(f) {
   }
   renderTable();
 }
+function dabanX(c) { var s = c.summary || {}, p = pk(c), b = br(c), price = effPrice(c), cv = (s.volCancel || 0) + (s.volNoCancel || 0); return { noAuc: !!c._noAuc, isLimitUp: !!s.isLimitUp, isLimitDown: !!s.isLimitDown, gapPct: effGap(c), price: price, upPx: s.upPx, cancelRate: cv > 0 ? (s.volCancel || 0) / cv : null, avr: s.auctionVolRatio != null ? s.auctionVolRatio : null, vr: p.volRatio != null ? p.volRatio : (b.vr != null ? b.vr : null), prevAmtYi: p.amountYi != null ? p.amountYi : null, aucAmtYi: (s.volNoCancel != null && price) ? s.volNoCancel * 100 * price / 1e8 : null, trendTxt: (window.AuctionSpark && AuctionSpark.trendOf) ? AuctionSpark.trendOf(c.rows, c.summary).txt : "", r20: b.r20 != null ? b.r20 : null, devMA20: (price != null && b.ma20 > 0) ? (price / b.ma20 - 1) * 100 : null }; }
 function passFilter(c) {
   var s = c.summary || {};
   if (aucFilterKey === "all") return true;
@@ -232,6 +228,7 @@ function passFilter(c) {
   if (aucFilterKey === "limitDown") return !!s.isLimitDown;
   if (aucFilterKey === "buy") return signalOf(c).dir === "buy";
   if (aucFilterKey === "sell") return signalOf(c).dir === "sell";
+  if (aucFilterKey === "daban") return !!(window.AuctionDaban && AuctionDaban.pass(dabanX(c)));
   return true;
 }
 function passSearch(c) {
@@ -484,6 +481,7 @@ function renderTable() {
     { key: "ma5", label: "MA5", group: "ref" },
     { key: "ma10", label: "MA10", group: "ref" },
     { key: "ma20", label: "MA20", group: "ref" },
+    { key: "daban", label: "打板", group: "ref", tip: "板相（距涨停）+ 打板质量（量能/撤单/形态）：可打 / 盯板 / 观察 / 无板相 / 回避；描述性提示，非收益承诺" },
     { key: "signal", label: "信号", group: "ref", tip: "综合竞价 + 评级 + 均线的描述性提示；不是买卖建议" },
     { key: "limitStop", label: "预挂/止损", group: "ref", tip: "预挂限价 / 止损价（左侧池口径）" }
   ];
@@ -556,6 +554,7 @@ function renderTable() {
     var crossBadges = "";
     if (lsTurnsSet[c.code]) crossBadges += '<span class="auc-cross auc-cross-turn" title="左侧预告（预挂限价已生成）">🎯</span>';
     if (lsRightSet[c.code]) crossBadges += '<span class="auc-cross auc-cross-right" title="右侧强势回踩">🚀</span>';
+    h += td(window.AuctionDaban ? AuctionDaban.html(dabanX(c)) : "—", "daban", "auc-daban");
     h += td(sig.txt + crossBadges, "signal", "auc-signal " + sig.cls);
     h += td(limitStopHtml(limitHint, stopPrice, price), "limitStop", "auc-ls");
     h += td('<button class="auc-copy" data-act="aucCopyCode" data-arg="[&quot;' + c.code + '&quot;]" title="复制代码">📋</button>' +

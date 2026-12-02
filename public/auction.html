@@ -41,6 +41,7 @@
       <button class="auc-chip" data-act="aucFilter" data-arg="[&quot;limitDown&quot;]" type="button">触跌停</button>
       <button class="auc-chip" data-act="aucFilter" data-arg="[&quot;buy&quot;]" type="button">🔴 买入</button>
       <button class="auc-chip" data-act="aucFilter" data-arg="[&quot;sell&quot;]" type="button">🟢 回避</button>
+      <button class="auc-chip" data-act="aucFilter" data-arg="[&quot;daban&quot;]" type="button" title="只看打板提示 = 可打 / 盯板（距涨停 ≤7% 且量能/撤单过关）">🎯 可打/盯板</button>
     </div>
     <span class="auc-ops">
       <details class="auc-cols" id="aucCols"><summary class="wbtn wbtn-sm" title="列显示：27 列在 1920 下要横拖，切到「标准」即可一屏看完">列 ▾</summary>
@@ -93,6 +94,7 @@
 <script src="/event_delegate.js"></script>
 <script src="/auction_spark.js"></script>
 <script src="/auction_colview.js"></script>
+<script src="/auction_daban.js"></script>
 <script src="/auction_app.js"></script>
 <script src="/site_nav.js"></script>
 </body>
