@@ -395,7 +395,7 @@ section("8c. 资金流口径（逐行标记 / 分布 / 展示加注）");
   const svSrc = fs.readFileSync(path.join(DIR, "server.js"), "utf8");
   const rowSrc = fs.readFileSync(path.join(DIR, "src", "shared", "ulist_row.js"), "utf8");
   chk("★ makeDiffEntry 默认 sina、可覆盖成 ashareapi；server.js 已改为薄调用", /flowSrc:\s*f62 != null \? \(src \|\| "sina"\) : null/.test(rowSrc) && /ULIST_FALLBACK\.serve\(res,\s*secids/.test(svSrc));
-  chk("/api/health 的 snapshot 透出 flowSources", /flowSources:\s*j\.flowSources/.test(svSrc));
+  chk("/api/health 的 snapshot 透出 flowSources（2026-12-01 起按当前文件重算 ⇒ 新键对老快照也生效；旧字段仍兼容）", /flowSources:\s*\(j\.stocks[\s\S]{0,240}?flowSourceCounts\(j\.stocks\)/.test(svSrc) || /flowSources:\s*j\.flowSources/.test(svSrc));
   chk("★ 2026-11-27：/api/health 的 snapshot 透出 ftFlow（补缺结果/失败原因，整列为空时不用猜）", /ftFlow:\s*j\.ftFlow/.test(svSrc));
   /* 展示层：口径提示函数 + 逐行标记 + 徽章三态。
    * ★ 2026-11-07：改成**桌面合并源**（页面 + 它加载的脚本）—— `flowMixNote` 因 render_table.js 的
