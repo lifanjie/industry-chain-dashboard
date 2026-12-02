@@ -1,7 +1,7 @@
 /* 每日监控看板 · Service Worker（壳缓存 + 实时 API 不缓存） */
 /* 注意：改动 storage_dashboard.html / character_data.js 等壳文件后，务必提升版本号，
  *       否则老客户端会继续命中旧缓存（activate 时才会清掉 v2） */
-const CACHE = "dsh-shell-v261";   /* ★ 2026-12-01（v256）：`/api/ulist` 付费主源上线 + PE 列标签改「PE」（口径披露） —— `quote_source.js` 增 `hasFlow` 与诚实的源标签，`render_table`/`mobile_app` 的资金流闸门改用它（都在壳里）⇒ 升版本。
+const CACHE = "dsh-shell-v262";   /* ★ 2026-12-01（v256）：`/api/ulist` 付费主源上线 + PE 列标签改「PE」（口径披露） —— `quote_source.js` 增 `hasFlow` 与诚实的源标签，`render_table`/`mobile_app` 的资金流闸门改用它（都在壳里）⇒ 升版本。
                                      ★ 2026-11-29（v251）：涨停板页侧栏抽屉的龙虎榜数据修复 —— 同日上榜时净买/买卖/榜内成交/机构席位/上榜原因改由 S.cross.lhb 那一行供给（涨停池行本来没有这些键，此前 18/417 只同日上榜股全被画成「—」）+ 未上榜就说「今日未上榜」不再画占位、也不再打注定空的席位请求 + /limitup 加载 lhb_ops.js（抽屉「多日上榜」块）；lhb_detail.js / limitup_ui.js / lhb_app.js / limitup.html 在 SHELL ⇒ 升版本。
                                      ★ 2026-11-28（v250）：新增两个前端脚本 —— market_clock.js（竞价/涨停板/龙虎榜共用的轮询节拍与时间文案，唯一实现）+ auction_h1h2.js（竞价页 H1/H2 渲染从 auction_app.js 拆出，行数棘轮所致）⇒ SHELL 变化，升版本。
                                      ★ 2026-11-19（v249）：竞价页 H1 卡片「获利盘」→「区间位」+ 补「距MA60」+ 上影加「试盘」标记（auction_app.js + auction.css .h1h2-tag）⇒ 升版本。
@@ -262,7 +262,7 @@ const SHELL = [
   "./storage_dashboard.html",
   "./us.html", "./us.css", "./us_app.js", "./us_core.js", "./us_chains.js", "./us_link.js", "./site_nav.js", "./theme_core.js", "./market_clock.js", "./src_panel.js",
   /* ★ 2026-11-09（v205）：消息面 / 选股连榜两个独立工作台 */
-  "./news.html", "./picks.html", "./auction.html", "./workbench.css", "./auction.css", "./news_view.js", "./news_app.js", "./picks_app.js", "./auction_app.js", "./auction_watch_api.js",
+  "./news.html", "./picks.html", "./auction.html", "./workbench.css", "./auction.css", "./news_view.js", "./news_app.js", "./picks_app.js", "./auction_app.js", "./auction_colview.js", "./auction_watch_api.js",
   "./lhb.html", "./limitup.html", "./lhb.css", "./lhb_app.js", "./lhb_detail.js", "./limitup_ui.js", "./lhb_spark.js", "./lhb_cross.js", "./lhb_ops.js", "./lhb_youzi.js", "./table_export.js",
   "./dashboard.css", "./mobile.css", "./auth.css", "./nav.css",
   "./ui_core.js", "./sectors_panel.js", "./chain_panel.js", "./compare_panel.js", "./backtest_panel.js", "./news_feed_view.js", "./news_filter_parts.js", "./news_filter_view.js", "./sectors_view.js", "./picks_side_view.js", "./picks_intra_view.js", "./auction_view.js", "./auth_app.js", "./mobile_app.js", "./mobile_boot.js", "./dashboard_app.js", "./push_view.js", "./focus_trap.js", "./dashboard_boot.js", "./event_delegate.js", "./auction_spark.js", "./auction_h1h2.js", "./pw_policy.js", "./sort_registry.js",

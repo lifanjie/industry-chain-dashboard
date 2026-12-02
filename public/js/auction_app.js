@@ -467,29 +467,29 @@ function renderTable() {
     { key: "low", label: "最低", group: "rt" },
     { key: "gapPct", label: "跳空%", group: "rt" },
     { key: "chgPct", label: "涨跌%", group: "rt" },
-    { key: "mainFlow", label: "主力(亿)", group: "rt" },
-    { key: "spark", label: "轨迹", group: "rt" },
-    { key: "grade", label: "评级", group: "ref" },
-    { key: "pos", label: "获利盘", group: "ref" },
-    { key: "volRatio", label: "量比", group: "ref" },
-    { key: "auctionVolRatio", label: "竞价量比", group: "ref" },
-    { key: "cancelRate", label: "撤单率", group: "ref" },
-    { key: "distLimit", label: "距涨停", group: "ref" },
-    { key: "aucAmt", label: "竞价额(亿)", group: "ref" },
-    { key: "amount", label: "额(亿)", group: "ref" },
-    { key: "turnover", label: "换手%", group: "ref" },
-    { key: "amplitude", label: "振幅%", group: "ref" },
-    { key: "r20", label: "r20%", group: "ref" },
-    { key: "devMA60", label: "距MA60", group: "ref" },
+    { key: "mainFlow", label: "主力(亿)", group: "rt", tip: "当日主力净流入（东财 f62，约 5 分钟刷新）；空值 = 这一行没抓到，不是 0" },
+    { key: "spark", label: "轨迹", group: "rt", tip: "09:15–09:25 竞价分时（每分钟价 + 累计量），不是整日走势" },
+    { key: "grade", label: "评级", group: "ref", tip: "产业链左侧池的买入评级 A/B/C/D（D = 不碰）" },
+    { key: "pos", label: "获利盘", group: "ref", tip: "筹码获利比例（日线收盘口径）" },
+    { key: "volRatio", label: "量比", group: "ref", tip: "当日量比（与昨日同期均量比）" },
+    { key: "auctionVolRatio", label: "竞价量比", group: "ref", tip: "竞价段成交量 ÷ 昨日同期均量" },
+    { key: "cancelRate", label: "撤单率", group: "ref", tip: "09:15–09:25 撤单量 ÷（撤单 + 未撤）；>30% 常是假单/试盘" },
+    { key: "distLimit", label: "距涨停", group: "ref", tip: "现价距涨停价还有多少（服务端 upPx 口径，不按板幅重算）" },
+    { key: "aucAmt", label: "竞价额(亿)", group: "ref", tip: "只算竞价段未撤单成交额，与「额」（全天）不同" },
+    { key: "amount", label: "额(亿)", group: "ref", tip: "当日成交额（全天），与「竞价额」不是一回事" },
+    { key: "turnover", label: "换手%", group: "ref", tip: "当日换手率" },
+    { key: "amplitude", label: "振幅%", group: "ref", tip: "当日振幅（高−低）/昨收" },
+    { key: "r20", label: "r20%", group: "ref", tip: "近 20 日涨幅" },
+    { key: "devMA60", label: "距MA60", group: "ref", tip: "现价相对 MA60 的偏离（负数 = 在均线下方）" },
     { key: "ma5", label: "MA5", group: "ref" },
     { key: "ma10", label: "MA10", group: "ref" },
     { key: "ma20", label: "MA20", group: "ref" },
-    { key: "signal", label: "信号", group: "ref" },
-    { key: "limitStop", label: "预挂/止损", group: "ref" }
+    { key: "signal", label: "信号", group: "ref", tip: "综合竞价 + 评级 + 均线的描述性提示；不是买卖建议" },
+    { key: "limitStop", label: "预挂/止损", group: "ref", tip: "预挂限价 / 止损价（左侧池口径）" }
   ];
   cols.forEach(function (col) {
     var sorted = aucSortKey === col.key;
-    h += '<th class="c-' + col.key + (sorted ? ' sorted' : '') + '" data-act="aucSort" data-arg="[&quot;' + col.key + '&quot;]">' + col.label +
+    h += '<th class="c-' + col.key + (sorted ? ' sorted' : '') + (col.tip ? '" title="' + col.tip + '' : '') + '" data-act="aucSort" data-arg="[&quot;' + col.key + '&quot;]">' + col.label +
       (sorted ? (aucSortAsc ? " ↑" : " ↓") : "") + '</th>';
   });
   h += '</tr></thead><tbody>';
@@ -570,11 +570,12 @@ function renderTable() {
   var genStr = aucData && aucData.gen ? String(aucData.gen).replace("T", " ").slice(5, 16) : "—";
   var meta = '<div class="auc-meta-bar">' + (aucErr ? '<b class="down">⚠ ' + esc(aucErr) + ' · </b>' : '') +
     esc(aucData && aucData.date || "—") + ' · 候选 ' + (aucData ? aucData.n + '/' + aucData.requested : "—") +
-    ' · 竞价产物 ' + esc(genStr) + ' · 覆盖 ' + covN + '/' + awCodes.length + ' 只' + (covN < awCodes.length ? '（缺 ' + (awCodes.length - covN) + '）' : '') +
+    ' · 竞价产物 ' + esc(genStr) + ' · 覆盖 ' + covN + '/' + awCodes.length + ' 只 · 行情 ' + awCodes.filter(function (c) { return marketMap[c]; }).length + '/' + awCodes.length + ' · 均线 ' + awCodes.filter(function (c) { return barsMap[c] && barsMap[c].ma20 != null; }).length + '/' + awCodes.length + (covN < awCodes.length ? '（缺 ' + (awCodes.length - covN) + '）' : '') +
     (rows.length < awCodes.length ? ' · 筛选后 ' + rows.length + '/' + awCodes.length : '') +
     ' · 描述性数据，非买卖信号</div>';
   if (aucData && covN < awCodes.length) meta += '<div class="auc-meta-bar why">缺失的票不在 ' + esc(aucData.date || "—") + ' 09:26 生成的候选里（产物只覆盖当时的盘中名单/持仓/关注池）⇒ 下一交易日 09:26 自动纳入</div>';
   box.innerHTML = meta + h;
+  if (window.AuctionColView) window.AuctionColView.apply(box.querySelector(".auc-table"));
 }
 
 /* ---------- 数据加载 ---------- */

@@ -43,6 +43,13 @@
       <button class="auc-chip" data-act="aucFilter" data-arg="[&quot;sell&quot;]" type="button">🟢 回避</button>
     </div>
     <span class="auc-ops">
+      <details class="auc-cols" id="aucCols"><summary class="wbtn wbtn-sm" title="列显示：27 列在 1920 下要横拖，切到「标准」即可一屏看完">列 ▾</summary>
+        <div class="auc-cols-body">
+          <button class="wbtn wbtn-sm" type="button" data-colset="精简" data-act="aucColSet" data-arg="[&quot;精简&quot;]" title="9 列：名称/现价/跳空/涨跌/主力/评级/信号/预挂止损/撤单率">精简</button>
+          <button class="wbtn wbtn-sm" type="button" data-colset="标准" data-act="aucColSet" data-arg="[&quot;标准&quot;]" title="16 列：竞价实时 8 + 判断数据 8">标准</button>
+          <button class="wbtn wbtn-sm" type="button" data-colset="全列" data-act="aucColSet" data-arg="[&quot;全列&quot;]" title="27 列全部显示（保留按任意列排序）">全列</button>
+        </div>
+      </details>
       <button class="wbtn wbtn-sm" type="button" data-act="aucImportFromWatch" title="从产业链自选一键导入">从自选导入</button>
       <button class="wbtn wbtn-sm" type="button" data-act="aucClearAll" title="清空竞价关注池">清空</button>
     </span>
@@ -85,6 +92,7 @@
 <script src="/ui_core.js"></script>
 <script src="/event_delegate.js"></script>
 <script src="/auction_spark.js"></script>
+<script src="/auction_colview.js"></script>
 <script src="/auction_app.js"></script>
 <script src="/site_nav.js"></script>
 </body>

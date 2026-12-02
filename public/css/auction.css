@@ -329,3 +329,25 @@ details:not([open]) > .auc-h1h2-summary::before { content: "▸ "; }
   .auc-table .c-grade, .auc-table .c-pos, .auc-table .c-volRatio,
   .auc-table .c-auctionVolRatio, .auc-table .c-amount { display: none; }
 }
+
+/* =============================================================================
+ * ★ 2026-12-02 竞价页宽度与双行表头 —— 三件事：
+ *   ① 单元格 padding 5/6 → 4/5（27 列 ≈ 省 54px）；
+ *   ② 轨迹列限宽 148 → 110（省 38px）⇒ 1920 下「全列」不再需要横拖；
+ *   ③ 双行表头的**第二行原本也 top:0**，纵向滚动时会压住第一行 ⇒ 第二行钉在 26px。
+ * ==========================================================================*/
+.auc-table th, .auc-table td{ padding: calc(4px * var(--fs)) calc(5px * var(--fs)); }
+.auc-table td.c-spark, .auc-table th.c-spark{ width: calc(110px * var(--fs)); max-width: calc(110px * var(--fs)); }
+.auc-table td.c-spark .auc-spark{ display:block; width:100%; height:auto; }
+.auc-table thead tr:nth-child(1) th{ top:0; z-index:4; }
+.auc-table thead tr:nth-child(2) th{ top:calc(26px * var(--fs)); z-index:3; }
+.auc-table thead tr:nth-child(1) th:first-child{ z-index:6; }
+.auc-table thead tr:nth-child(2) th:first-child{ z-index:5; }
+/* 「列 ▾」：三档预设（只切换显示，不动数据与排序） */
+.auc-cols{ position:relative; display:inline-block; }
+.auc-cols>summary{ list-style:none; cursor:pointer; }
+.auc-cols>summary::-webkit-details-marker{ display:none; }
+.auc-cols-body{ position:absolute; right:0; top:calc(28px * var(--fs)); z-index:30; display:flex; flex-direction:column; gap:4px;
+  padding:8px; background:var(--panel, #161b22); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px #0008; }
+.auc-cols-body .wbtn{ width:100%; text-align:left; }
+.auc-cols-body .wbtn.on{ color:var(--accent); border-color:var(--accent); }
