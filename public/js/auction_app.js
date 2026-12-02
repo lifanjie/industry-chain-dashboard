@@ -218,7 +218,7 @@ function aucSetFilter(f) {
   }
   renderTable();
 }
-function aucTtl() { var d = new Date(), h = d.getHours() * 60 + d.getMinutes(); return (h >= 9 * 60 + 15 && h <= 10 * 60) ? "&ttl=15000" : ""; }
+function aucTtl() { return (typeof MarketClock !== "undefined" && MarketClock.ttlParam) ? MarketClock.ttlParam("auction", new Date()) : ""; }
 function todayYmd() { var d = new Date(); return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
 function dabanX(c) { var s = c.summary || {}, p = pk(c), b = br(c), price = effPrice(c), cv = (s.volCancel || 0) + (s.volNoCancel || 0); return { noAuc: !!c._noAuc, isLimitUp: !!s.isLimitUp, isLimitDown: !!s.isLimitDown, gapPct: effGap(c), price: price, upPx: s.upPx, cancelRate: cv > 0 ? (s.volCancel || 0) / cv : null, avr: s.auctionVolRatio != null ? s.auctionVolRatio : null, vr: p.volRatio != null ? p.volRatio : (b.vr != null ? b.vr : null), prevAmtYi: p.amountYi != null ? p.amountYi : null, aucAmtYi: (s.volNoCancel != null && price) ? s.volNoCancel * 100 * price / 1e8 : null, trendTxt: (window.AuctionSpark && AuctionSpark.trendOf) ? AuctionSpark.trendOf(c.rows, c.summary).txt : "", r20: b.r20 != null ? b.r20 : null, devMA20: (price != null && b.ma20 > 0) ? (price / b.ma20 - 1) * 100 : null }; }
 function passFilter(c) {
@@ -707,13 +707,13 @@ function aucBoot() {
       }).catch(function () {});
     }
     if (metaEl) metaEl.textContent = "就绪 · 关注池 " + awCodes.length + " 只";
-    /* ★ 时间感知刷新节拍（MarketClock 是唯一实现）：竞价窗口 15s、交易时段 60s、午休/收盘后/周末停（不发请求）。
-     *   ★ 2026-11-28：产物（/api/auction-marks）每天 09:26 后生成一次 —— 页面若在 09:20 打开，
-     *   此前只能手点 ↻；现在 09:26–10:00 之间发现产物不是今天的就自动重取一次（aucMarksStale）。 */
+    /* ★ 节拍 = MarketClock.pollMs（唯一实现）：09:15–10:00 与 14:30–15:00 为 15s、其余交易时段 60s、休市 0；
+     *   ★ 2026-11-28：产物每天 09:26 后生成一次，页面发现不是今天的就自动重取（aucMarksStale）。 */
     var _aucRefreshTimer = null;
     function aucTick() {
       var iv = aucRefreshIv();
       if (iv === 0) { _aucRefreshTimer = setTimeout(aucTick, 60000); return; }
+      if (document.hidden) { _aucRefreshTimer = setTimeout(aucTick, iv); return; }   /* ★ 2026-12-03：后台标签页不取数（不白烧付费额度），回前台后下一次 tick 自动补 */
       loadMarketLatest();
       loadH1H2();
       if (typeof aucMarksStale === "function" && aucMarksStale(new Date(), aucData && aucData.date, aucData && aucData.partial, aucData && aucData.captureAt)) loadAuctionMarks();

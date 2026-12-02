@@ -37,6 +37,7 @@ function mcPollMs(kind, now, freqMs) {
   if (kind === "auction") {
     if (hm < 9 * 60 + 15 || hm >= 15 * 60) return 0;
     if (hm <= 10 * 60) return 15000;   /* ★ 2026-12-03：09:15–10:00 全程 15s（定盘 + 开盘半小时的打板/接力窗口）；10:01 起回 60s */
+    if (hm >= 14 * 60 + 30) return 15000;   /* ★ 2026-12-03：尾盘 14:30–15:00 也是打板/炸板决策窗口，60s 太慢 */
     if (hm >= 11 * 60 + 30 && hm < 13 * 60) return 0;
     return 60000;
   }
@@ -88,4 +89,7 @@ function mcStart(kind, fn, freqMs) {
   return function stop() { stopped = true; if (t) clearTimeout(t); if (typeof document !== "undefined" && document.removeEventListener) document.removeEventListener("visibilitychange", onVis); };
 }
 
-window.MarketClock = { pollMs: mcPollMs, phase: mcPhase, statusText: mcStatusText, start: mcStart };
+window.MarketClock = { pollMs: mcPollMs, phase: mcPhase, statusText: mcStatusText, start: mcStart, ttlParam: mcTtlParam };
+/** 缓存 TTL 查询串（唯一实现）：与 pollMs **同源** —— 节拍 15s 就带 ttl=15000、60s 就带 60000；0（休市）不带。
+ *  为什么要有它：2026-12-03 前页面只在 09:15–10:00 带 ttl，10:00 后 60s 轮询却吃 5 分钟缓存 ⇒ 界面"N 秒前"是假的。 */
+function mcTtlParam(kind, now) { var iv = mcPollMs(kind, now); return iv > 0 ? ("&ttl=" + iv) : ""; }
