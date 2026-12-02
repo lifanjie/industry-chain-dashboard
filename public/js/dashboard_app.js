@@ -1058,11 +1058,15 @@ function renderHealth(h) {
   if (h && h.session) { state.session = h.session; renderMkt(); }
   const detail = v.items.map(x => x.text).join("\n");
   const bad = v.items.filter(x => x.level !== "ok");
+  /* ★ 2026-12-02：服务端 headline 尾巴「等 N 项」与浏览器第二个计数打架 ⇒ 只留一个口径；
+   *   详情从"原生悬停"改成**可点入口**（打开既有「数据源与限流」面板，那里本来就逐条列了全部健康项）。 */
+  const t = String(v.headline).replace(/\s*等\s*\d+\s*项\s*$/, "");
   box.className = "hb lv-" + v.level;
   box.title = detail || "数据健康：正常";
   box.innerHTML = `<button class="hbx" data-act="@seq" data-arg="[[&quot;@stop&quot;,[]],[&quot;@hideParent&quot;,[]]]" title="收起（刷新后重新检查）">✕</button>` +
-    `<span class="hbt">${v.level === "ok" ? "✅" : v.level === "error" ? "⛔" : "⚠️"} ${esc(v.headline)}</span>` +
-    (bad.length > 1 ? `<span class="hbd">悬停看全部 ${v.items.length} 项</span>` : "");
+    `<span class="hbt">${v.level === "ok" ? "✅" : v.level === "error" ? "⛔" : "⚠️"} ${esc(t)}</span>` +
+    (bad.length > 1 ? `<span class="hbd">${bad.length} 项待看</span>` : "") +
+    `<button class="hbb" data-act="openSrcPanel" data-arg="[]" title="打开「数据源与限流」：逐条健康项 + 行情源 / 资金流口径 / 冷却 / 凭据 / 今日额度">详情 ▾</button>`;
   /* ok 且只有 1 条时不打扰；有真问题才占据页面位置 */
   if (v.level === "ok" && bad.length === 0) { box.style.display = "none"; return; }
   /* ★ 2026-11-10：CSS 的 `.hb{display:none}` 是默认隐藏；这里必须显式 block。

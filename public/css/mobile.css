@@ -423,3 +423,5 @@
 .srcline.lv-warn{color:var(--warn);}
 .srcline.lv-error{color:var(--err);}
 .hb{cursor:pointer;}
+/* ★ 2026-12-02：手机健康横幅 —— 单行摘要 + 「N 项待看 · 点开详情」，整条可点 */
+.hb{padding:6px 10px;}

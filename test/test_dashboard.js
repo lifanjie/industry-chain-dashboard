@@ -1207,7 +1207,7 @@ section("8e. 新增文件四处登记（HTML/SW/白名单）");
   chk("SW 缓存版本号已随本轮升级", /const CACHE = "dsh-shell-v(\d+)"/.test(swSrc), (swSrc.match(/dsh-shell-v\d+/) || [""])[0]);
   chk("数据文件走 network-first（避免首屏陈旧）", /DATA_FILES[\s\S]{0,400}?network-first/.test(swSrc) || /if \(isDataFile\(url\.pathname\)\)/.test(swSrc));
   const dashSrc = DASH_SRC;
-  chk("看板已接入 /api/health 横幅", dashSrc.indexOf("/api/health") > 0 && dashSrc.indexOf('id="healthBox"') > 0);
+  chk("看板已接入 /api/health 横幅，且详情是**可点入口**（不再靠原生悬停）+ 只留一个计数口径", dashSrc.indexOf("/api/health") > 0 && dashSrc.indexOf('id="healthBox"') > 0 && dashSrc.indexOf("openSrcPanel") > 0 && dashSrc.indexOf("悬停看全部") < 0 && /项待看/.test(dashSrc));
   /* 名称列不能写 max-width：浏览器对 table-cell 的 max-width 只计算不生效，
    * 但表格自动布局又因此不去加宽首列 → 名称+代码+徽章横向溢出压到「现价」列
    * （实测 100% 字号溢出 183px、150% 字号 290px）。这是回归锁定：
@@ -1225,7 +1225,7 @@ section("8e. 新增文件四处登记（HTML/SW/白名单）");
    * `mobile_app.js` 里；它能过**纯属巧合**：那条字符串当时出现在页面 `<style>` 的一段注释里。
    * P2 把 `<style>` 外链后巧合消失、断言立刻红 —— 正好说明它检错了源。改成合并源（页面 + 脚本）。 */
   const mobSrc = MOB_SRC;
-  chk("手机端已接入同一健康判定", mobSrc.indexOf("/api/health") > 0 && mobSrc.indexOf('id="healthBox"') > 0);
+  chk("手机端已接入同一健康判定，且横幅同样只留一个计数、写明「点开详情」", mobSrc.indexOf("/api/health") > 0 && mobSrc.indexOf('id="healthBox"') > 0 && /项待看/.test(mobSrc) && /点开详情/.test(mobSrc));
   chk("★ 健康横幅以服务端 level/items 为准（不二次 assess 丢掉 sidePush/lag/flow）", /h\.level/.test(dashSrc) && /h\.items/.test(dashSrc) && /h\.level/.test(mobSrc) && /h\.items/.test(mobSrc));
   /* 浏览器上下文可实例化（新建快照必须自注册 window，且能判定出结论） */
   const SHb = loadVM("snapshot_health.js", "window.SnapHealth");

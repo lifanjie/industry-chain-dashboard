@@ -1658,8 +1658,11 @@ function renderHealthM(h) {
   const bad = v.items.filter(x => x.level !== "ok");
   box.className = "hb lv-" + v.level;
   box.title = v.items.map(x => x.text).join("\n");
-  box.innerHTML = (v.level === "ok" ? "✅ " : v.level === "error" ? "⛔ " : "⚠️ ") + esc(v.headline) +
-    (bad.length > 1 ? `（点开看全部）` : "");
+  /* ★ 2026-12-02：与桌面同口径 —— 去掉服务端「等 N 项」尾巴，只留一个「N 项待看 · 点开详情」 */
+  const t = String(v.headline).replace(/\s*等\s*\d+\s*项\s*$/, "");
+  box.innerHTML = (v.level === "ok" ? "✅ " : v.level === "error" ? "⛔ " : "⚠️ ") + esc(t) +
+    (bad.length > 1 ? ` · ${bad.length} 项待看 · 点开详情` : "");
+  box.setAttribute("role", "button");
   /* 同桌面端：CSS `.hb` 默认 display:none，non-ok 时必须显式 block（否则横幅永远看不见）。 */
   box.style.display = (v.level === "ok" && !bad.length) ? "none" : "block";
 }
