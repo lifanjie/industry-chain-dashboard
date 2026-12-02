@@ -1,7 +1,7 @@
 /* 顶部工作台切换器（2026-11-07；替代四枚常驻 tab）
  * 只做导航：每个页面一个 #siteNav 挂载点，site_nav.js 渲染品牌/当前页/菜单。 */
 .siteNav{position:relative;z-index:30;background:#0d1117f2;border-bottom:1px solid #30363d;backdrop-filter:blur(10px)}
-.navInner{max-width:1600px;margin:0 auto;min-height:46px;display:flex;align-items:center;gap:10px;padding:0 18px}
+.navInner{max-width:none;margin:0;min-height:46px;display:flex;align-items:center;gap:10px;padding:0 18px}
 .navBrand{display:inline-flex;align-items:center;gap:8px;color:#e6edf3;text-decoration:none;flex-shrink:0}
 .navMark{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px;background:#d2992222;border:1px solid #d2992255;color:#d29922;font-size:13px;line-height:1}
 .navBrandText{font-size:13px;font-weight:700;letter-spacing:.2px}

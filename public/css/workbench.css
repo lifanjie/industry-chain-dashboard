@@ -22,9 +22,9 @@ body.wb{padding:0;background:var(--bg);color:var(--txt);}
   padding:6px 11px;font-size:calc(12.5px * var(--fs));cursor:pointer;white-space:nowrap;}
 .wbtn:hover{border-color:var(--accent);}
 .wbtn[disabled]{opacity:.5;cursor:default;}
-.wb-main{max-width:1800px;margin:0 auto;padding:12px 16px 26px;}
+.wb-main{max-width:none;margin:0;padding:12px 16px 26px;}   /* ★ 2026-12-02：不再居中限宽（1920 下只用到 1768/1920）——占满整屏，保留 16px 边距 */
 .wb-panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;}
-.wb-foot{max-width:1800px;margin:0 auto;padding:0 16px 26px;color:var(--sub);font-size:calc(11.5px * var(--fs));line-height:1.75;}
+.wb-foot{max-width:none;margin:0;padding:0 16px 26px;color:var(--sub);font-size:calc(11.5px * var(--fs));line-height:1.75;}
 .wb-foot div{margin-top:3px;}
 .wb-foot b{color:var(--txt);font-weight:600;}
 

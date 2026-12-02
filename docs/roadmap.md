@@ -1467,3 +1467,23 @@ v8（`docs/lhb_prob_v8_prereg.md`）：逐日 `shift = logit(r_recent) − logit
 
 **门禁**：`test_auction` **63**（正断言加列预设/新文件登记/双行表头 CSS）· `test_dashboard` 仅剩数据态「快照覆盖」· `lint` 6 条 · `pack --check` · `constraints` · `sw CACHE v261 → v262`；两端 console 0 error。新脚本四处登记（页面/SW/白名单/打包），**未**塞进 mobile/dashboard 页（只有竞价页用）。
 **判据**：`node test/page_probe.js --page=auction --eval='…scrollWidth-clientWidth…'`（1920/125% 各一次）· 表头两行 top · `aucColSet("精简"/"全列")` 后可见列数。
+
+## §八百〇三 占满屏：去掉 1800/1600/1280 三处居中限宽（2026-12-02 23:3x）
+
+**用户**：「宽度占满屏更好」。**实测根因**：1920 屏上各页被三处 `max-width` 居中限宽 ——
+`workbench.css` 的 `.wb-main/.wb-foot`（1800）→ 竞价页内容只有 **1768/1920**；`nav.css` 的 `.navInner`（1600）→ 导航比内容窄一截；`us.css` 的 `main/.uf`（1280）→ 隔夜美股页只用了 **2/3** 屏；`lhb.css` 的 `.foot`（1600）。
+
+**改法**：四处 `max-width` 一律 `none`、`margin:0`（保留 16–18px 边距与既有 padding），`sw CACHE v262 → v263`。
+
+**实测（1920×1080）**：
+
+| 页面 | 改前内容宽 | 改后 |
+|---|---|---|
+| 竞价（表） | 1768 | **1888**（+120px） |
+| 竞价 main / 导航 | 1800 / 1600 | **1920 / 1920** |
+| 隔夜美股 | 1280 | **1905** |
+| 龙虎榜/涨停板 | 1905（本就满） | 1905 |
+| 主看板 / 选股 / 消息面 | 1888–1912（本就满） | 不变 |
+
+竞价页附带收益：`全列@125% 字号` 的横向滚动从 **278px → 158px**，`标准@125%` 仍为 **0**；各页 `documentElement` 横向溢出仍为 0（无新滚动条）。
+**门禁**：`test_auction` 63 · `test_lhb` 171 · `lint` 6 条 · `pack --check` · `constraints`；`test_dashboard` 只剩数据态「快照覆盖」。
