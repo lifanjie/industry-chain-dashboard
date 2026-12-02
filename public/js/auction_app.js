@@ -218,6 +218,7 @@ function aucSetFilter(f) {
   }
   renderTable();
 }
+function aucTtl() { var d = new Date(), h = d.getHours() * 60 + d.getMinutes(); return (h >= 9 * 60 + 15 && h <= 10 * 60) ? "&ttl=15000" : ""; }
 function todayYmd() { var d = new Date(); return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
 function dabanX(c) { var s = c.summary || {}, p = pk(c), b = br(c), price = effPrice(c), cv = (s.volCancel || 0) + (s.volNoCancel || 0); return { noAuc: !!c._noAuc, isLimitUp: !!s.isLimitUp, isLimitDown: !!s.isLimitDown, gapPct: effGap(c), price: price, upPx: s.upPx, cancelRate: cv > 0 ? (s.volCancel || 0) / cv : null, avr: s.auctionVolRatio != null ? s.auctionVolRatio : null, vr: p.volRatio != null ? p.volRatio : (b.vr != null ? b.vr : null), prevAmtYi: p.amountYi != null ? p.amountYi : null, aucAmtYi: (s.volNoCancel != null && price) ? s.volNoCancel * 100 * price / 1e8 : null, trendTxt: (window.AuctionSpark && AuctionSpark.trendOf) ? AuctionSpark.trendOf(c.rows, c.summary).txt : "", r20: b.r20 != null ? b.r20 : null, devMA20: (price != null && b.ma20 > 0) ? (price / b.ma20 - 1) * 100 : null }; }
 function passFilter(c) {
@@ -569,7 +570,7 @@ function renderTable() {
   awCodes.forEach(function (code) { var c = aucMap[code]; if (c && c.summary) covN++; });
   var genStr = aucData && aucData.gen ? String(aucData.gen).replace("T", " ").slice(5, 16) : "—";
   var meta = '<div class="auc-meta-bar">' + (aucErr ? '<b class="down">⚠ ' + esc(aucErr) + ' · </b>' : '') +
-    esc(aucData && aucData.date ? (aucData.date === todayYmd() ? aucData.date : aucData.date + "（上一交易日轨迹，今日 09:26 后更新）") : "—") + ' · 候选 ' + (aucData ? aucData.n + '/' + aucData.requested : "—") +
+    esc(aucData && aucData.partial ? ("进行中 " + (aucData.captureAt || "") + " 快照（竞价未结束，非完整轨迹）") : (aucData && aucData.date ? (aucData.date === todayYmd() ? aucData.date : aucData.date + "（上一交易日轨迹，今日 09:26 后更新）") : "—")) + ' · 候选 ' + (aucData ? aucData.n + '/' + aucData.requested : "—") +
     ' · 竞价产物 ' + esc(genStr) + ' · 覆盖 ' + covN + '/' + awCodes.length + ' 只 · 行情 ' + awCodes.filter(function (c) { return marketMap[c]; }).length + '/' + awCodes.length + ' · 均线 ' + awCodes.filter(function (c) { return barsMap[c] && barsMap[c].ma20 != null; }).length + '/' + awCodes.length + (covN < awCodes.length ? '（缺 ' + (awCodes.length - covN) + '）' : '') +
     (rows.length < awCodes.length ? ' · 筛选后 ' + rows.length + '/' + awCodes.length : '') +
     ' · 描述性数据，非买卖信号</div>';
@@ -596,7 +597,7 @@ function loadMarketLatest(cb) {
   /* 只取关注池行情（/api/ulist 按 secids 给价，与主看板同源），不再全市场拉 /api/snapshot 再遍历；字段与旧映射同口径：f2 现价/f3 涨跌%/f62 主力(元)/f18 昨收/f15 高/f16 低/f8 换手% */
   if (!awCodes.length) { if (cb) cb(); return; }
   var secids = awCodes.slice(0, AUC_MAX).map(function (c) { return emSecid(c); }).join(",");
-  fetch("/api/ulist?secids=" + secids, { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+  fetch("/api/ulist?secids=" + secids + (typeof aucTtl === "function" ? aucTtl() : ""), { credentials: "same-origin" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
     var next = {};
     if (j && j.data && Array.isArray(j.data.diff)) {
       j.data.diff.forEach(function (d) {
@@ -715,7 +716,7 @@ function aucBoot() {
       if (iv === 0) { _aucRefreshTimer = setTimeout(aucTick, 60000); return; }
       loadMarketLatest();
       loadH1H2();
-      if (typeof aucMarksStale === "function" && aucMarksStale(new Date(), aucData && aucData.date)) loadAuctionMarks();
+      if (typeof aucMarksStale === "function" && aucMarksStale(new Date(), aucData && aucData.date, aucData && aucData.partial, aucData && aucData.captureAt)) loadAuctionMarks();
       _aucRefreshTimer = setTimeout(aucTick, iv);
     }
     _aucRefreshTimer = setTimeout(aucTick, 15000);

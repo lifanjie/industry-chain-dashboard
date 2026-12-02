@@ -327,10 +327,10 @@ function ashareQuoteFetch() {
     return (codes) => require("./src/server/paid_quote_src.js").fetchQuote(A, codes);   /* ★ snapshot-batch 优先（120 只 1.7s vs quote 4.5s），失败自动回退 */
   } catch (e) { return null; }
 }
-function ulistPaid(res, secids) {
+function ulistPaid(res, secids, ttl) {
   ULIST_PAID.serve(res, secids, {
     fetchPaidQuote: ashareQuoteFetch(),
-    codes: ULIST_FALLBACK.codesOf(secids),
+    codes: ULIST_FALLBACK.codesOf(secids), env: ttl ? Object.assign({}, process.env, { ASHARE_QUOTE_TTL_MS: String(Math.min(600000, Math.max(5000, parseInt(ttl, 10) || 15000))) }) : process.env,   /* ★ 2026-12-03：竞价页 09:15–10:00 传 ttl=15000，否则付费行情按 5 分钟缓存 ⇒ 15s 轮询拿到旧价 */
     flowSeed: (cs) => require("./src/server/snapshot_api.js").flowOf(process.env.SNAPSHOT_DIR || DATA, cs),   /* ★ 资金流先用快照顶上（省新浪 3s 尾巴） */
     /* ★ 资金流第三层：东财挂了（本机实测常见）就问新浪 —— 与既有降级链同一口径与同一个取数口。 */
     sinaRows: sinaFlow.rows,
@@ -1134,7 +1134,7 @@ function handleRequest(req, res) {
     const forceFallback = u.searchParams.get("fallback") === "1";
     /* ★ P2（2026-10-08）：付费行情**主源**（默认关）。付费 `/v1/quote` 可批量、不受东财限流影响；
      *   失败就落到原来的东财/腾讯链路 ⇒ **不放大故障**。带 TTL 缓存（默认 5 分钟，用户拍板）。 */
-    if (!isGlobal && !forceFallback && ULIST_PAID.enabled()) { ulistPaid(res, secids); return; }
+    if (!isGlobal && !forceFallback && ULIST_PAID.enabled()) { ulistPaid(res, secids, u.searchParams.get("ttl")); return; }
     if (!isGlobal && (forceFallback || ulistCooling())) { ulistFallback(res, secids); return; }
     const fields = ULIST_EM_FIELDS;   /* 唯一一份，见文件上部常量 */
     proxyEastmoney(res, "https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&secids=" + encodeURIComponent(secids) + "&fields=" + fields, 5,

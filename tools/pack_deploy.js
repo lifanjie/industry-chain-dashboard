@@ -94,7 +94,7 @@ const BACKEND = [
   "src/server/intraday_marks.js",
   /* ★ 2026-11-17 竞价链：候选轨迹编排 + pro /v1/auction 消费 + 竞价快照单独存档。
    *   auction_history/ 是永久样本存档，**默认不进 zip**（deploy_data 未分类目录默认不带，与 market_latest 同类）。 */
-  "src/server/auction_marks.js", "src/server/auction_vol_ratio.js", "src/server/h1h2_scan.js", "src/fetch/auction_fetch.js", "src/server/auction_archive.js",
+  "src/server/auction_marks.js", "src/server/auction_marks_sched.js", "src/server/auction_vol_ratio.js", "src/server/h1h2_scan.js", "src/fetch/auction_fetch.js", "src/server/auction_archive.js",
   /* ★ 2026-11-06：龙虎榜/涨停板晋级看板的取数（src/fetch/lhb_live.js，60s 缓存 + 晋级率聚合）与
    *   `/api/lhb` 路由（src/server/lhb_api.js）。页面是 public/lhb.html（FRONTEND 三件套之一）。 */
   "src/fetch/lhb_live.js", "src/fetch/lhb_seats.js", "src/shared/http_json.js", "src/fetch/lhb_seats_day.js",

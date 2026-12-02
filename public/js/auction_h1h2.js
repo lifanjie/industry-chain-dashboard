@@ -31,13 +31,16 @@ function aucLocalTime(iso) {
 }
 
 /** 产物是否该重取：交易日 + 09:26–10:00 + 产物日期不是今天（判不了/周末 ⇒ false，不猜）。 */
-function aucMarksStale(now, dateStr) {
+function aucMarksStale(now, dateStr, partial, captureAt) {
   var d = now || new Date();
   if (d.getDay() === 0 || d.getDay() === 6) return false;
   var hm = d.getHours() * 60 + d.getMinutes();
-  if (hm < 9 * 60 + 26 || hm > 10 * 60) return false;
+  if (hm < 9 * 60 + 15 || hm > 10 * 60) return false;          /* ★ 2026-12-03：竞价窗口内也要能刷到「进行中」快照 */
   var y = d.getFullYear(), m = ("0" + (d.getMonth() + 1)).slice(-2), dd = ("0" + d.getDate()).slice(-2);
-  return String(dateStr || "") !== y + "-" + m + "-" + dd;
+  if (String(dateStr || "") !== y + "-" + m + "-" + dd) return true;
+  /* 同一天但只是「进行中」快照：超过 2 分钟就该换一张（否则窗口内永远停在 09:16 那张） */
+  if (partial && hm < 9 * 60 + 26 && captureAt) { var p2 = String(captureAt).split(":"), c2 = parseInt(p2[0], 10) * 60 + parseInt(p2[1], 10); if (isFinite(c2) && hm - c2 >= 2) return true; }
+  return false;
 }
 
 /* ---------- H1/H2 卡片（原 auction_app.js 搬出，逐字保留） ---------- */

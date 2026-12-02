@@ -107,7 +107,7 @@ async function refresh(dir, opts) {
   const now = o.now || new Date();
   const closedDay = d => { const st = TD.dayStateOf(d, dir).state; return st === "holiday" || st === "weekend" ? true : (st === "trading" ? false : null); };
   const day = o.date || DK.ymdLocal(now);
-  const due = o.force ? { day: day } : dueFetch(now, { closedDay: closedDay, lastDay: lastDay });
+  const due = (o.force || o.partial) ? { day: day } : dueFetch(now, { closedDay: closedDay, lastDay: lastDay });
   if (!due) return { saved: false, reason: dueReason(now, closedDay, lastDay) };
   let codes = o.codes, names = {};
   if (!codes) { const c = candidates(dir); codes = c.codes; names = c.names; }
@@ -119,7 +119,7 @@ async function refresh(dir, opts) {
   const rawEntries = okList.map(r => ({ code: r.code, name: names[r.code] || null, summary: r.summary, rows: r.rows }));
   const enriched = AVR.enrich(rawEntries, dir, due.day);
   const out = {
-    gen: TZ.isoLocal(), date: due.day, source: "ashareapi /v1/auction", mode: o.mode || "stock",
+    gen: TZ.isoLocal(), date: due.day, source: "ashareapi /v1/auction", mode: o.mode || "stock", partial: !!o.partial, captureAt: o.captureAt || null,
     n: okList.length, requested: codes.length,
     candidates: enriched,
     failed: failed,
@@ -128,8 +128,8 @@ async function refresh(dir, opts) {
   const p = path.join(dir, OUT_NAME), tmp = p + ".tmp";
   fs.writeFileSync(tmp, JSON.stringify(out));
   fs.renameSync(tmp, p);
-  try { AA.appendPro(dir, due.day, rawEntries); } catch (e) { out.archiveError = String(e && e.message || e); }
-  if (!o.force) lastDay = due.day;
+  if (!o.partial) { try { AA.appendPro(dir, due.day, rawEntries); } catch (e) { out.archiveError = String(e && e.message || e); } }   /* 进行中快照不写归档（只有最终快照才是当日依据） */
+  if (!o.force && !o.partial) lastDay = due.day;   /* 进行中快照不许占掉「今天已取过」 */
   return { saved: true, path: p, n: out.n, requested: out.requested, failed: failed.length, date: due.day };
 }
 
@@ -140,23 +140,9 @@ function read(dir) {
   catch (e) { return { missing: true, why: e.message }; }
 }
 
-/** server.js 挂钩：每 **1 分钟**看一眼，交易日 ≥09:26 当天一次（AUCTION_MARKS_OFF=1 可关）。
- *  ★ 2026-12-03：原为 5 分钟 —— 竞价数据 09:25 结束、09:26 可完整取，挂在 5 分钟网格上会拖到 ≈09:30 才落盘；
- *    改成 1 分钟后 09:26:xx 即生成，且捕获失败可更快重试（refresh 先判 dueFetch，未到点/已取过不碰网络）。 */
-function start(dir, log) {
-  const lg = log || console.log;
-  if (process.env.AUCTION_MARKS_OFF === "1") { lg("[auction-marks] AUCTION_MARKS_OFF=1，候选竞价轨迹关闭"); return null; }
-  const tick = async function () {
-    let r = null;
-    try { r = await refresh(dir, {}); } catch (e) { lg("[auction-marks] 异常：" + (e && e.message || e)); return; }
-    if (r.saved) lg("[auction-marks] 竞价轨迹已生成：" + r.path + "（候选 " + r.n + "/" + r.requested + " 只，失败 " + r.failed + "）· " + r.date);
-    else if (r.error) lg("[auction-marks] 失败：" + r.error);
-  };
-  const iv = setInterval(tick, 60000);
-  setTimeout(tick, 20000);
-  lg("[auction-marks] 已启用：交易日 ≥09:26 取候选竞价轨迹一次（pro /v1/auction，候选级；AUCTION_MARKS_OFF=1 可关）");
-  return iv;
-}
+/** server.js 挂钩：调度全在 `auction_marks_sched.js`（1 分钟 tick；交易日 09:16–09:24 进行中快照 + ≥09:26 最终快照）。
+ *  AUCTION_MARKS_OFF=1 / AUCTION_INTRADAY_OFF=1 / AUCTION_INTRADAY_MINUTES 三个开关都在那边。 */
+function start(dir, log) { return require("./auction_marks_sched.js").start(dir, log, { refresh: refresh, candidates: candidates }); }
 
 /* ---------- CLI：--show / --fetch / --all / --date=（入参闸门唯一实现 cli_flags） ---------- */
 if (require.main === module) {
