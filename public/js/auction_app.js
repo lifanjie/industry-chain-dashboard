@@ -19,10 +19,7 @@ var poolMap = {}, barsMap = {};
 var lsTurnsSet = {}, lsRightSet = {}; /* ★ P1：leftside turns / rightSide 代码集 */
 var aucFilterKey = "all", aucSearchQ = "";
 var aucSortKey = "gapPct", aucSortAsc = false;
-/* ★ 2026-11-28：关注池硬上限。实测「从自选导入」会一次导入 2060 只（memo watch 去重），
- *   而 /api/ulist 1000/1500 只 ⇒ 502（腾讯 414）、2060 只 ⇒ 431（Node 头 16KB 上限）、
- *   500 只单次就要 10.3s（15s 轮询跟不上）⇒ 竞价页定位为**焦点池**，上限 100。
- *   aucErr / _lastAucTs 分别用于「产物加载失败」与「竞价产物 X秒前」的如实展示。 */
+/* ★ 2026-11-28：关注池硬上限 100 —— 实测从自选一次导入 2060 只会把 /api/ulist 打爆（1000/1500 只 502、2060 只 431、500 只 10.3s）⇒ 竞价页定位为焦点池；aucErr/_lastAucTs 用于如实展示产物时间。 */
 var AUC_MAX = 100, aucErr = null, _lastAucTs = 0;
 
 /* ---------- LS ---------- */
@@ -155,6 +152,9 @@ var SORT_KEYS = {
   amount: { label: "额(亿)", fn: function (a, b) { return numCmp(pk(a).amountYi, pk(b).amountYi); } },
   volRatio: { label: "量比", fn: function (a, b) { return numCmp(effVR(a), effVR(b)); } },
   auctionVolRatio: { label: "竞价量比", fn: function (a, b) { return numCmp(effAuctionVolRatio(a), effAuctionVolRatio(b)); } },
+  cancelRate: { label: "撤单率", fn: function (a, b) { var f = function (c) { var s = (c && c.summary) || {}, t = (s.volCancel || 0) + (s.volNoCancel || 0); return t > 0 ? (s.volCancel || 0) / t : null; }; return numCmp(f(a), f(b)); } },
+  distLimit: { label: "距涨停", fn: function (a, b) { var f = function (c) { var s = (c && c.summary) || {}, px = effPrice(c); return (s.upPx != null && px) ? (s.upPx - px) / px : null; }; return numCmp(f(a), f(b)); } },
+  aucAmt: { label: "竞价额", fn: function (a, b) { var f = function (c) { var s = (c && c.summary) || {}, px = effPrice(c); return (s.volNoCancel != null && px) ? s.volNoCancel * 100 * px : null; }; return numCmp(f(a), f(b)); } },
   grade: { label: "评级", fn: function (a, b) { return gradeOrd(effGrade(a)) - gradeOrd(effGrade(b)); } },
   pos: { label: "获利盘", fn: function (a, b) { return numCmp(effPos(a), effPos(b)); } },
   signal: { label: "信号", fn: function () { return 0; } },
@@ -456,7 +456,7 @@ function renderTable() {
 
   /* 双行表头 */
   var h = '<table class="auc-table"><thead>';
-  h += '<tr><th colspan="10" class="auc-th-group">竞价实时</th><th colspan="14" class="auc-th-group">决策参考</th><th rowspan="2"></th></tr>';
+  h += '<tr><th colspan="10" class="auc-th-group">竞价实时</th><th colspan="17" class="auc-th-group">决策参考</th><th rowspan="2"></th></tr>';
   h += '<tr>';
   var cols = [
     { key: "name", label: "名称", group: "rt" },
@@ -473,6 +473,9 @@ function renderTable() {
     { key: "pos", label: "获利盘", group: "ref" },
     { key: "volRatio", label: "量比", group: "ref" },
     { key: "auctionVolRatio", label: "竞价量比", group: "ref" },
+    { key: "cancelRate", label: "撤单率", group: "ref" },
+    { key: "distLimit", label: "距涨停", group: "ref" },
+    { key: "aucAmt", label: "竞价额(亿)", group: "ref" },
     { key: "amount", label: "额(亿)", group: "ref" },
     { key: "turnover", label: "换手%", group: "ref" },
     { key: "amplitude", label: "振幅%", group: "ref" },
@@ -531,6 +534,10 @@ function renderTable() {
     h += td(posHtml(pos), "pos");
     h += td(vrHtml(vr), "volRatio");
     h += td(avr != null ? avr.toFixed(2) + "×" : "—", "auctionVolRatio", aucCls(avr != null ? avr - 1 : null));
+    var _cv = (s.volCancel || 0) + (s.volNoCancel || 0), _cr = _cv > 0 ? (s.volCancel || 0) / _cv : null, _dl = (s.upPx != null && price) ? (s.upPx - price) / price * 100 : null, _aa = (s.volNoCancel != null && price) ? s.volNoCancel * 100 * price / 1e8 : null;
+    h += td(_cr == null ? "—" : Math.round(_cr * 100) + "%", "cancelRate", _cr == null ? "" : (_cr >= 0.3 ? "down" : (_cr >= 0.1 ? "warn" : "")));
+    h += td(_dl == null ? "—" : (Math.round(_dl * 10) / 10) + "%", "distLimit", _dl == null ? "" : (_dl < 3 ? "down" : (_dl < 8 ? "warn" : "")));
+    h += td(_aa == null ? "—" : _aa.toFixed(2), "aucAmt");
     h += td(amt != null ? amt.toFixed(1) : "—", "amount");
     /* ★ 新增分析字段 */
     var turnover = effTurnover(c);

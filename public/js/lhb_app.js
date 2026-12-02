@@ -26,9 +26,7 @@
 
   /* ---------------- 小工具 ---------------- */
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]; }); }
-  /* ★ 2026-11-08：徽章文案的**唯一**来源。描述部分在这里，数字部分从 `analysis().badges` 读
-   *   （stats.json 每次重建都会更新）—— 不再手写死"高位显著下降"这种与数据相反的话。
-   *   口径见 docs/lhb_field_dict.md §徽章。 */
+  /* ★ 2026-11-08：徽章文案**唯一**来源：描述在这里、数字从 `analysis().badges` 读（stats.json 每次重建都更新）；口径见 docs/lhb_field_dict.md §徽章 */
   var BADGE_TEXT = {
     "一字(不可买)": "一字板：09:25 封死、全天未开 —— 当日买不到，不等于「次日会跌」",
     "高位": "连板 ≥5：次日晋级率其实高于全样本，但已连涨多日，回撤风险是另一回事",
@@ -198,8 +196,9 @@
       { k: "lbc", t: "板数", tip: "连板数 = 该股连续在涨停池的天数（同花顺 high_days 只用于展示，不参与判定）", fmt: function (r) { return "<span class='lbc l" + (r.lbc >= 4 ? 4 : r.lbc) + "'>" + r.lbc + "板</span>"; } },
       { k: "pct", t: "涨幅", fmt: function (r) { return "<span class='" + cls(r.pct) + "'>" + pct(r.pct) + "</span>"; } },
       { k: "price", t: "现价", fmt: function (r) { return nf(r.price); } },
-      { k: "fund", t: "封单(亿)", tip: "同花顺封单额 qSealAmount；缺失时回退东财 fund。与右侧「封单/流通」同一份口径", fmt: function (r) { return "<span class='up'>" + yi(r.fund) + "</span>"; } },
+      { k: "fund", t: "封单(亿)", tip: "同花顺封单额 qSealAmount；缺失时回退东财 fund。与右侧「封单/流通」同一份口径。悬停时同时给出流通市值，便于判断封单的绝对量级", fmt: function (r) { return "<span class='up' title='流通 " + (r.floatCap ? (Math.round(r.floatCap / 1e6) / 100) + " 亿" : "—") + "'>" + yi(r.fund) + "</span>"; } },
       { k: "seal", t: "封单/流通", tip: "封单额 ÷ 流通市值（同花顺口径），与概率模型的特征同一来源", fmt: function (r) { var v = LhbDetail.sealRatio(r); if (v == null) return "—"; var c = v >= 3 ? "up" : (v < 1 ? "down" : ""); return "<span class='" + c + "' title='" + (v >= 3 ? "封单厚（≥3%，主力控盘强）" : (v < 1 ? "封单薄（<1%，回封后抛压大）" : "中间值")) + "'>" + nf(v, 2) + "%</span>"; } },
+      { k: "mflow", t: "主力(亿)", tip: "当日主力净流入（东财 f62，元→亿）。涨停 + 主力净流出 = 拉高出货风险；空值 = 这一行东财没给（限流/停牌），不画 0", fmt: function (r) { return r.mainFlow == null ? "<span class='sub' title='这一行没有资金流数据：东财限流或停牌，不是 0'>—</span>" : "<span class='" + (r.mainFlow > 0 ? "up" : (r.mainFlow < 0 ? "down" : "")) + "'>" + yi(r.mainFlow) + "</span>"; } },
       { k: "prob", t: "次日概率", tip: "逻辑回归（246 天 · 12 列）预测「次日仍在涨停池」的概率；不是收益率、不是买卖建议。⚠ 不含封板质量：同质量档内概率由板数/一字/封单/首封决定 ⇒ 个例「质量 90 但概率 12%」不矛盾", fmt: function (r) { return probCell(r); } },
       { k: "amount", t: "成交(亿)", tip: "东财成交额；训练特征用的是 amountEst（流通市值×换手），两者接近但不同源", fmt: function (r) { return yi(r.amount); } },
       { k: "turnover", t: "换手", tip: "换手率（同花顺 qTurnover 优先）", fmt: function (r) { return nf(r.turnover) + "%"; } },
@@ -207,6 +206,8 @@
       { k: "lastSeal", t: "末封", fmt: fmtLastSeal },
       { k: "breakCnt", t: "炸板", tip: "炸板次数（东财 breakCnt）；「开板」列用的是同花顺 openNum，两者口径不同，不可直接比较", fmt: function (r) { return r.breakCnt ? "<span class='down'>" + r.breakCnt + "</span>" : "0"; } },
       { k: "sealQ", t: "封板质量", tip: "FTShare 封板质量 0–100（持续封板 40% + 开板时长 30% + 封板次数 20% + 炸板 10%）。⚠ 只描述当日封板过程：实测（2025-11~2026-11）次日涨停率强封 22.6% > 一般 16.1% > 弱封 13.0%，但次日开盘溢价也随质量升高（强封 +2.8% / 一字 +6.5%）⇒「开盘买」的次日收益反而更低（强封 −0.1% / 弱封 +0.9%）。未进入概率模型", fmt: function (r) { var sq=r.ftSealQuality; if(!sq||sq.score==null)return "<span class='sub'>—</span>"; var cls=sq.score>=70?"up":(sq.score<40?"down":""); return "<span class='"+cls+"' title='持续"+sq.sealPct+"%·开板"+sq.avgBreakSec+"s·封"+sq.enterCount+"次·炸"+sq.breakCount+"次'>"+sq.score+"</span>"; } },
+      { k: "lu", t: "近一年涨停", tip: "近 244 个交易日收盘涨停次数（同花顺口径，只在股票池内统计）—— 0–2 次是冷票、≥10 次是常客；空值 = 池外/上游没给", fmt: function (r) { return r.lu244 == null ? "<span class='sub' title='这只不在股票池内或上游没给（实测覆盖 84/85）'>—</span>" : "<b>" + r.lu244 + "</b>"; } },
+      { k: "sealSuccess", t: "封板成功率", tip: "同花顺历史封板成功率（该股在涨停池里的封板成功比例，0–100%）—— ≥80% 说明封得稳、<50% 容易开板；空值 = 上游没给", fmt: function (r) { var v = r.qSuccessRate; if (v == null) return "<span class='sub' title='上游没给这一只的历史封板成功率'>—</span>"; var p2 = v <= 1 ? v * 100 : v; return "<span class='" + (p2 >= 80 ? "up" : (p2 < 50 ? "down" : "")) + "'>" + Math.round(p2) + "%</span>"; } },
       { k: "intent", t: "开板意图", tip: "T字板开板意图：被动≈洗盘 / 主动≈出货 / 中性；5 维规则判定，仅 T字板有值", fmt: fmtIntent },
       { k: "promoted", t: "晋级", tip: "只有今日晋级（昨日第 N 板 → 今日第 N+1 板）的票才有标记；「—」= 今日没晋级，不是缺数据", fmt: function (r) { return r.promoted ? "<span class='tag prom'>晋级</span>" : "<span class='sub' title='今日没晋级（不是缺数据）'>—</span>"; } }
     ],
@@ -223,6 +224,7 @@
       } },
       { k: "breakCnt", t: "炸板次数", fmt: function (r) { return "<b class='down'>" + (r.breakCnt || 0) + "</b>"; } },
       { k: "amount", t: "成交(亿)", fmt: function (r) { return yi(r.amount); } },
+      { k: "mflow", t: "主力(亿)", tip: "当日主力净流入（东财 f62）——炸板最常见的解释就是主力在出；空值 = 这一行没有资金流", fmt: function (r) { return r.mainFlow == null ? "<span class='sub'>—</span>" : "<span class='" + (r.mainFlow > 0 ? "up" : (r.mainFlow < 0 ? "down" : "")) + "'>" + yi(r.mainFlow) + "</span>"; } },
       { k: "turnover", t: "换手", fmt: function (r) { return nf(r.turnover) + "%"; } },
       { k: "amplitude", t: "振幅", fmt: function (r) { return nf(r.amplitude) + "%"; } },
       { k: "firstSeal", t: "首封", fmt: function (r) { return esc(r.firstSeal || "—"); } },

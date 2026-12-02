@@ -307,7 +307,7 @@ body.drawerOpen{overflow:hidden}
    * ★ 2026-11-13 改用**列类名**（renderTable 已给 th/td 加 `c-<k>`）：旧写法按 nth-child 藏列，
    *   一旦列顺序变化（⚙ 列拖动 / 密度预设）隐藏规则就整体错位 —— lhb 表早就踩过这个坑并改掉了。 */
   #ztTbl .c-ind, #ztTbl .c-chain, #ztTbl .c-price, #ztTbl .c-prob,
-  #ztTbl .c-amount, #ztTbl .c-turnover, #ztTbl .c-firstSeal, #ztTbl .c-sealQ{display:none}
+  #ztTbl .c-amount, #ztTbl .c-turnover, #ztTbl .c-firstSeal, #ztTbl .c-sealQ, #ztTbl .c-mflow, #ztTbl .c-lu, #ztTbl .c-sealSuccess{display:none}
   #zbTbl .c-ind, #zbTbl .c-chain, #zbTbl .c-price, #zbTbl .c-amount,
   #zbTbl .c-amplitude, #zbTbl .c-firstSeal{display:none}
   /* 龙虎榜表：手机上只留「名称 · 净买 · 涨跌幅」三列，其余压进名称格（见 lhbNameCell）。
@@ -467,7 +467,7 @@ th[data-k="lastSeal"],td[data-k="lastSeal"]{text-align:right}
  *   实测表宽 756→**748**（几乎不变）、页高 26054→**20773**（-20%）、行高 47→**34**。 */
 @media (max-width:700px){
   #ztTbl td.c-name .rsn{max-width:96px;display:inline-block;vertical-align:bottom;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  #ztTbl .c-lastSeal,#ztTbl .c-intent{display:none}
+  #ztTbl .c-lastSeal,#ztTbl .c-intent,#ztTbl .c-mflow,#ztTbl .c-lu,#ztTbl .c-sealSuccess{display:none}
 }
 
 /* ★ 2026-11-30：龙虎榜「今日游资席位」面板 + C-低标签 */

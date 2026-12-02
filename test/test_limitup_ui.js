@@ -59,11 +59,11 @@ let U = null, store = null;
   chk("⑦ 负向：单元格里的换行**必须被引号包住**（否则 CSV 解析器会把它拆成两行）",
     P.toCsv([["a\r\nb", "c"]]).indexOf('"a\r\nb",c') === 0, JSON.stringify(P.toCsv([["a\r\nb", "c"]])));
 
-  const keys = ["code", "name", "ind", "chain", "lbc", "prob"];
+  const keys = ["code", "name", "ind", "chain", "lbc", "prob", "mflow", "lu", "sealSuccess"];
   const tight = P.densityHide("zt", "精简", keys);
   chk("⑧ 密度「精简」只保留白名单列，name 永不被隐藏",
-    tight.ind === 1 && tight.chain === 1 && tight.prob == null && tight.name == null, JSON.stringify(tight));
-  chk("⑨ 密度「全字段」= 不隐藏任何列", Object.keys(P.densityHide("zt", "全字段", keys)).length === 0);
+    tight.ind === 1 && tight.chain === 1 && tight.prob == null && tight.name == null && tight.mflow === 1 && tight.lu === 1 && tight.sealSuccess === 1, JSON.stringify(tight));
+  chk("⑨ 密度「全字段」= 不隐藏任何列；「标准」保留 2026-12-02 新增的三列", Object.keys(P.densityHide("zt", "全字段", keys)).length === 0 && P.densityHide("zt", "标准", keys).mflow == null && P.densityHide("zt", "标准", keys).lu == null && P.densityHide("zt", "标准", keys).sealSuccess == null);
   chk("⑩ 负向：未知密度档名不隐藏（宁可显示全部，也不把表筛成空白）",
     Object.keys(P.densityHide("zt", "不存在的档", keys)).length === 0);
 

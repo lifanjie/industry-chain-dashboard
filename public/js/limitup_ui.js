@@ -67,7 +67,7 @@
   var DENSITY = {
     zt: {
       "精简": ["code", "name", "lbc", "fund", "seal", "prob", "firstSeal", "breakCnt", "sealQ"],
-      "标准": ["code", "name", "ind", "chain", "lbc", "pct", "fund", "seal", "prob", "amount", "turnover", "firstSeal", "breakCnt", "sealQ"],
+      "标准": ["code", "name", "ind", "chain", "lbc", "pct", "fund", "seal", "mflow", "prob", "lu", "sealSuccess", "amount", "turnover", "firstSeal", "breakCnt", "sealQ"],
       "全字段": null
     },
     zb: {
