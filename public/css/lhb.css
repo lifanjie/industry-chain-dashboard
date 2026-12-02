@@ -518,3 +518,71 @@ th[data-k="lastSeal"],td[data-k="lastSeal"]{text-align:right}
   .lhb-split>#sec-lhb .tblwrap{max-height:min(62vh,560px)}
   .lhb-split>#sec-youzi .yzbox{max-height:min(62vh,560px);overflow:auto}
 }
+
+/* =============================================================================
+ * ★ 2026-12-02 涨停板页（/limitup）专用版式 —— 全部作用域 `body[data-lhb-page="limitup"]`，
+ *   /lhb 一行都不受影响。四件事：涨停/炸板 Tab（纯 CSS radio）、行高 49→38、首列全宽度 sticky、
+ *   筛选弹层 / 页脚折叠 / 移动端只留 9 列。
+ * ==========================================================================*/
+body[data-lhb-page="limitup"] .lu-radio{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+body[data-lhb-page="limitup"] .lu-tabbar{display:flex;gap:2px;align-items:center;padding:8px 12px 0;border-bottom:1px solid var(--line)}
+body[data-lhb-page="limitup"] .lu-tab{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 14px;cursor:pointer;
+  border:1px solid transparent;border-bottom:2px solid transparent;border-radius:var(--radius) var(--radius) 0 0;color:var(--sub);font-size:13px;font-weight:600}
+body[data-lhb-page="limitup"] .lu-tab b{font-variant-numeric:tabular-nums;color:var(--txt);font-weight:700}
+body[data-lhb-page="limitup"] .lu-tab:hover{background:var(--panel2);color:var(--txt)}
+#luTabZt:checked ~ .lu-tabbar label[for="luTabZt"],
+#luTabZb:checked ~ .lu-tabbar label[for="luTabZb"]{color:var(--txt);background:var(--panel2);border-color:var(--line);border-bottom-color:var(--accent)}
+#luTabZt:focus-visible ~ .lu-tabbar label[for="luTabZt"],
+#luTabZb:focus-visible ~ .lu-tabbar label[for="luTabZb"]{outline:2px solid var(--accent);outline-offset:2px}
+#luTabZt:checked ~ .lu-pane-zb{display:none}
+#luTabZb:checked ~ .lu-pane-zt{display:none}
+/* 行高：涨停原因单行省略（title 里仍是全文）—— 实测 49 → 38px，一屏多 4 行 */
+body[data-lhb-page="limitup"] #ztTbl td .rsn{white-space:nowrap;max-width:420px;margin-top:0}
+/* 首列 sticky 覆盖所有宽度（原规则只 ≥701px：390px 下横向滚动会丢股票名） */
+body[data-lhb-page="limitup"] #ztTbl th:first-child,body[data-lhb-page="limitup"] #ztTbl td:first-child,
+body[data-lhb-page="limitup"] #zbTbl th:first-child,body[data-lhb-page="limitup"] #zbTbl td:first-child{
+  position:sticky;left:0;z-index:2;background:var(--panel);box-shadow:1px 0 0 var(--line)}
+body[data-lhb-page="limitup"] #ztTbl thead th:first-child,body[data-lhb-page="limitup"] #zbTbl thead th:first-child{z-index:4;background:var(--panel3)}
+body[data-lhb-page="limitup"] #ztTbl tbody tr:hover td:first-child,body[data-lhb-page="limitup"] #zbTbl tbody tr:hover td:first-child{background:var(--panel2)}
+/* 筛选弹层：把 5 个低频条件从工具条挪进一个 chip */
+body[data-lhb-page="limitup"] .fltpop{position:relative;display:inline-block}
+body[data-lhb-page="limitup"] .fltpop>summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;height:26px;
+  border:1px solid var(--line);border-radius:999px;padding:0 10px;font-size:12px;color:var(--sub);background:var(--panel2)}
+body[data-lhb-page="limitup"] .fltpop>summary::-webkit-details-marker{display:none}
+body[data-lhb-page="limitup"] .fltpop[open]>summary{color:var(--txt);border-color:var(--chipLine)}
+body[data-lhb-page="limitup"] .fltpop-body{position:absolute;z-index:30;top:32px;left:0;display:flex;flex-wrap:wrap;gap:6px;padding:10px;min-width:340px;
+  background:var(--panel2);border:1px solid var(--lineStrong);border-radius:var(--radius);box-shadow:0 8px 24px #0008}
+/* 页脚：10 段口径折成一条（文字一个字都不删） */
+body[data-lhb-page="limitup"] footer.foot{padding:0}
+body[data-lhb-page="limitup"] .footfold>summary{cursor:pointer;list-style:none;padding:10px 16px;color:var(--sub);font-size:12px}
+body[data-lhb-page="limitup"] .footfold>summary::-webkit-details-marker{display:none}
+body[data-lhb-page="limitup"] .footfold[open]>summary{color:var(--txt)}
+body[data-lhb-page="limitup"] .footbody{display:grid;gap:8px;padding:0 16px 14px}
+/* 锚点：落点高亮 + 粘性表头不挡 */
+body[data-lhb-page="limitup"] details:target>summary{outline:2px solid var(--accent);outline-offset:-2px;border-radius:6px}
+body[data-lhb-page="limitup"] details{scroll-margin-top:64px}
+/* 移动端（≤700px）：只留 9 列（代码/名称/板数/涨幅/封单/封单比/概率/首封/炸板），其余 CSS 层隐藏 */
+@media (max-width:700px){
+  body[data-lhb-page="limitup"] #ztTbl [data-k="ind"],body[data-lhb-page="limitup"] #ztTbl [data-k="chain"],
+  body[data-lhb-page="limitup"] #ztTbl [data-k="price"],body[data-lhb-page="limitup"] #ztTbl [data-k="lastSeal"],
+  body[data-lhb-page="limitup"] #ztTbl [data-k="amount"],body[data-lhb-page="limitup"] #ztTbl [data-k="turnover"],
+  body[data-lhb-page="limitup"] #ztTbl [data-k="sealQ"],body[data-lhb-page="limitup"] #ztTbl [data-k="intent"],
+  body[data-lhb-page="limitup"] #ztTbl [data-k="promoted"],
+  body[data-lhb-page="limitup"] #zbTbl [data-k="ind"],body[data-lhb-page="limitup"] #zbTbl [data-k="chain"],
+  body[data-lhb-page="limitup"] #zbTbl [data-k="turnover"]{display:none!important}
+  body[data-lhb-page="limitup"] .lu-tab{height:30px;padding:0 10px;font-size:12px}
+  body[data-lhb-page="limitup"] .lu-tabbar{padding:6px 8px 0}
+}
+
+/* ★ 2026-12-02：跳转链接并进工具条（省掉 40px 的锚点条，让首屏多 1 行）；Tab 与面板头收紧 */
+body[data-lhb-page="limitup"] .lu-jump a{color:var(--sub);text-decoration:none;font-size:12px;padding:0 4px;border-radius:4px}
+body[data-lhb-page="limitup"] .lu-jump a:hover{color:var(--accent);background:var(--chip)}
+body[data-lhb-page="limitup"] .lu-tabbar{padding:4px 12px 0}
+body[data-lhb-page="limitup"] .lu-tab{height:30px}
+body[data-lhb-page="limitup"] .lu-pane>.phead{padding:6px 12px 4px;margin-bottom:4px}
+/* ★ 2026-12-02：首屏再挤 2px（Tab 28 / 面板头 5px）＋ 表体 72vh（页面总高从 1582 降到 ~1500） */
+body[data-lhb-page="limitup"] .lu-tab{height:28px}
+body[data-lhb-page="limitup"] .lu-pane>.phead{padding:5px 12px 3px;margin-bottom:3px}
+body[data-lhb-page="limitup"] #ztTblWrap,body[data-lhb-page="limitup"] #zbTblWrap{max-height:min(calc(100vh - 300px),72vh)}
+body[data-lhb-page="limitup"] #ztTbl thead th,body[data-lhb-page="limitup"] #zbTbl thead th{padding:5px 8px}
+body[data-lhb-page="limitup"] .footfold>summary{padding:8px 16px}

@@ -9,10 +9,8 @@
  *   ⑤ 筛选状态回流（「全池 N 只 · 筛掉 M 只」+ 清空筛选）与空表原因；
  *   ⑥ 连板梯队「展开全部」。
  *
- * 口径与校验**不在这里重写**：
- *   · 列的合法性/顺序/宽度一律走 `LhbDetail.normCols / normOrder / normWidths / orderCols`（唯一实现）；
- *   · 封板类型、概率、抽屉内容全由 `LhbDetail` 与服务端下传决定；
- *   · 本文件不发请求、不 eval、不写内联 on*（CSP 已强制）。
+ * 口径与校验**不在这里重写**：列的合法性/顺序/宽度一律走 `LhbDetail.normCols/normOrder/normWidths/orderCols`；
+ * 封板类型、概率、抽屉内容全由 `LhbDetail` 与服务端下传决定；本文件不发请求、不 eval、不写内联 on*。
  * ==========================================================================*/
 (function () {
   "use strict";
@@ -48,6 +46,8 @@
       U.width[kind] = L ? L.normWidths(j.widths, keys) : {};
       U.dense[kind] = !!j.dense;
     } catch (e) { U.order[kind] = []; U.width[kind] = {}; U.dense[kind] = false; }
+    /* ★ 2026-12-02：**首次访问**（无存量布局）套默认密度：桌面「标准」14 列 / ≤700px「精简」8 列；涨停池再默认收起原因行（悬停仍可读） */
+    if (!LS.getItem(keyCols(kind)) && !LS.getItem(keyLayout(kind))) { var dn = (window.innerWidth <= 700) ? "精简" : "标准"; U.hide[kind] = densityHide(kind, dn, keys); U.dense[kind] = dn === "精简" || kind === "zt"; }
   }
   /** 「精简」版式：收起名称下的原因行（CSS `#ztTbl.dense td .rsn{display:none}`）。
    *  信息不丢：原因全文同时挂在名称的 `title` 上（见 lhb_app.js 的 COLS.zt.name）。 */

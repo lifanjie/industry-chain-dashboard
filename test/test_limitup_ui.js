@@ -105,9 +105,10 @@ console.log("\n=== 2. 页面契约：挂点 / 脚本顺序 / 容器类型 ===");
     ["moodBox", "ladder", "promBox", "conceptBox", "ztTbl", "zbTbl", "seriesTbl"].every(id => html.indexOf('id="' + id + '"') >= 0));
   chk("⑥ 概念口径芯片已挪进「晋级概念」面板（就近原则）：modeChain 出现在 conceptBox 之前、同一 section 内",
     (() => { const sec = html.slice(html.indexOf('id="modeChain"') - 2000, html.indexOf('id="conceptBox"')); return html.indexOf('id="modeChain"') >= 0 && sec.length > 0; })());
-  chk("⑦ 页内锚点：七个面板都有 id 锚点，nav.anchors 的 href 全部能落到真实 id",
+  chk("⑦ 页内锚点：七个面板都有 id 锚点、跳转全部能落到真实 id；★ 涨停/炸板是同面板的两个 Tab、口径折进 details",
     ["sec-today", "sec-ladder", "sec-main", "sec-leaders", "sec-zt", "sec-zb", "sec-series"].every(id => html.indexOf('id="' + id + '"') >= 0) &&
-    (html.match(/href="#sec-[a-z]+"/g) || []).every(h => html.indexOf('id="' + h.slice(7, -1) + '"') >= 0));
+    (html.match(/href="#sec-[a-z]+"/g) || []).every(h => html.indexOf('id="' + h.slice(7, -1) + '"') >= 0) &&
+    /id="luTabZt"/.test(html) && /id="luTabZb"/.test(html) && html.indexOf('id="sec-zb"') > html.indexOf('id="sec-zt"') && /footfold/.test(html) && !/nav class="anchors"/.test(html));
 }
 
 /* ---------------- 3. 实现契约：接线 / 去噪 / 存储键 ---------------- */

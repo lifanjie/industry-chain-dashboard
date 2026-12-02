@@ -752,6 +752,8 @@
       [["ladder","加载失败或没有数据"],["promBox","没有晋级数据"],["conceptBox","没有涨停数据"]].forEach(function(a){var el=$(a[0]);if(el)el.innerHTML="<div class='empty'>"+a[1]+"</div>";});
       if($("moodBox"))renderMood(); if($("leaderTbl"))renderLeaders(); return;
     }
+    /* ★ 2026-12-02：Tab 上的两只计数（涨停 / 炸板） */
+    if($("ztCount"))$("ztCount").textContent="("+((d.zt&&d.zt.rows)||[]).length+")"; if($("zbCount"))$("zbCount").textContent="("+((d.zb&&d.zb.rows)||[]).length+")";
     S.cross=crossMaps(); if (!S.cross.sameDay && S.crossFlt) S.crossFlt=""; S.lead={}; var an=analysis();
     S.leadWhy=(an&&an.leadWhy)||{};
     if(an)(an.leaders||[]).forEach(function(x){S.lead[x.code]=x;});
