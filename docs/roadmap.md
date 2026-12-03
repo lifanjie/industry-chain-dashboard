@@ -1401,3 +1401,32 @@ npm run check
 
 **实测（浏览器，真服务）**：`node test/page_probe.js --page=lhb --eval=…` 点第一个 `.yzcode` → `{"clicked":"600156","open":true,"cls":true,"title":"华升股份"}`（`#lhbDrawer` 打开、`body.drawerOpen`、标题正确）。
 **判据**：`node test/test_lhb_youzi_ui.js`（**25 项**，新增 ⑮–⑲：导出+render 调 mount / 直通点行 / 需先筛选 / 两次都空还原 / 三块都有 data-yz-code）· `node test/test_lhb.js`（171 项）· `npm run check` 全绿；`sw.js` CACHE v270 → **v271**。
+
+## §八百一十二 「主力占比」看不到：种子层丢 f184（2026-12-03 夜）
+
+**现象**：桌面主表「主力净流入」有数（+2.08），「主力占比」整列 `—%`，而且占比单元格的 tooltip 写的还是「主力净流入」。
+
+**定位（实测）**：
+- 快照本身没问题：`market_latest.json` 的 `mainFlow` **2732/2734**、`mainPct` **2732/2734**（缺的 2 只是停牌、`amount=0`）。
+- 真凶在**付费行情链路**：`/api/ulist` 采 10 只（`priceSrc:"ashareapi"`）→ `f62` **10/10**、`f184` **1/10** ⇒ 9 行没有占比。
+- 再往下：`src/server/snapshot_api.js` 的 `flowOf()`（东财限流时给付费链路用的**快照种子**）只回 `{f62}`，而 `compact()` 的行数组**根本没带 mainPct**（13 列，index 12 是 carriedFrom）。
+
+**修复**：
+1. `snapshot_api.compact()`：行数组**末尾追加** `mainPct`（index 13，append-only，注释写死"不许重排"）；
+2. `snapshot_api.flowOf()`：返回 `{f62, f184}`；`f184` 缺失且成交额>0 ⇒ 按「净额 ÷ 成交额 ×100」**派生**（与东财 f184、`boards_fallback` 同定义）；仍缺只回 f62（不编）；carriedFrom 行照旧跳过；
+3. `render_table.js`：占比单元格用自己的 tooltip（公式 + 口径提示），显隐判据从 `em`（看 net）改成**本行 `mainPct != null`**；
+4. `mobile_app.js`：占比不再按来源闸门（`em && d.f184 != null`），只看本行 `d.f184`。
+
+**实测（重启服务后，真浏览器）**：
+- `/api/ulist` 10 只：`f184` **1/10 → 10/10**；
+- 桌面表：主力占比 **6/6 行有数**（+6.28% / +14.37% / +3.24% …），tooltip 已是「主力占比 = 主力净额 ÷ 成交额 × 100」；
+- 手机卡片：**5/6** 张有「占比 x%」（1 张无资金流）；
+- 单测：`test_signals_panel` **25 项**（新增 3 条：compact 第 13 位是 mainPct / flowOf 带 f184 且会派生 / carriedFrom 跳过）。
+
+**同轮巡检（loop --dry，8 条诊断，逐条处置）**：
+- `server.stale`（11 个源文件比进程新）⇒ **已重启**（pid 19104），新代码生效；
+- `flow.archive-missing`：**7 个交易日整天无存档**（0928/0929/0930/1008/1009/1014/1016）⇒ 只能记录，`history_backfill --flow-gap` 补不出整天（不伪造）；
+- `flow.missing-old/recent`：个别票缺资金流（停牌 `amount=0`）⇒ 正常，非 bug；
+- `/api/health`：`warn`（东财限流降级 + 2 只停牌），与修复前一致，未新增告警。
+
+**判据**：`node test/test_signals_panel.js` · `node test/test_ulist_paid.js` · `node test/test_dashboard.js` · `npm run check` · `page_probe` 两页取样。

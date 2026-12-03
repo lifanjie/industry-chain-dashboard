@@ -270,7 +270,7 @@ function cellHtml(r, k) {
     case "cyq": return (typeof cyqCell === "function") ? cyqCell(r) : `<td class="num flat" title="筹码视图模块未加载（cyq_view.js）">—</td>`;
     case "cyqShape": return (typeof cyqShapeCell === "function") ? cyqShapeCell(r) : `<td class="flat" title="筹码视图模块未加载（cyq_view.js）">—</td>`;
     case "mainFlow": return `<td class="${cf}" title="${flowTip}">${em ? fmt(r.mainFlow, 2, true) + (sinaFlow ? '<sup style="color:var(--warn);cursor:help" title="新浪口径，与东财不可比">*</sup>' : paidFlow ? '<sup style="color:var(--warn);cursor:help" title="付费 A股数据 API 口径，与东财差约 2%">†</sup>' : "") : "—"}</td>`;
-    case "mainPct": return `<td class="${cf}" title="${flowTip}">${em ? fmt(r.mainPct, 2, true) + "%" : "—"}</td>`;
+    case "mainPct": return `<td class="${cls(r.mainPct)}" title="主力占比 = 主力净额 ÷ 成交额 × 100（口径随该行资金流：东财 f184 / 新浪 netamount 不可横比）">${r.mainPct != null ? fmt(r.mainPct, 2, true) + "%" : "—"}</td>`;
     case "ytd": return `<td class="${cls(r.ytd)}">${fmt(r.ytd, 1, true)}%</td>`;
     case "spark": return `<td style="text-align:left;">${sparkSvg(r)}</td>`;
     case "mcap": return `<td class="num">${fmt(r.mcap)}</td>`;

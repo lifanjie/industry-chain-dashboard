@@ -117,6 +117,11 @@ const cp = SA.compact({ date: "2026-11-10", ts: "T", pool: 3, stocks: {
 chk("只收 price>0 的行，四列顺序固定", cp.ok === true && cp.count === 1 && cp.rows["300002"][0] === 8.32 && cp.rows["300002"][3] === -22102355 && !cp.rows.SUSP && !cp.rows.NULLP,
   JSON.stringify(cp.rows));
 chk("空/坏数据不抛（ok:false 由 read 负责）", (() => { const x = SA.compact(null); return x.ok === true && x.count === 0; })());
+chk("紧凑行**末尾**带 mainPct（index 13，append-only：前 13 位顺序不变）", cp.rows["300002"].length === 14 && cp.rows["300002"][13] === null);
+const _f = require("fs"), _o = require("os"), _t = _f.mkdtempSync(_o.tmpdir() + "/sapi-"); _f.writeFileSync(_t + "/market_latest.json", JSON.stringify({ stocks: { "000001": { price: 10, mainFlow: -5e6, mainPct: -2.5, amount: 2e8 }, "000002": { price: 9, mainFlow: 1e7, mainPct: null, amount: 5e8 }, "000003": { price: 8, mainFlow: 1e7, mainPct: 3, amount: 5e8, mainFlowCarriedFrom: "20261202" } } }));
+const _fo = SA.flowOf(_t, ["000001", "000002", "000003"]); _f.rmSync(_t, { recursive: true, force: true });
+chk("flowOf **必须带 f184**（原实现只回 f62 ⇒ 付费链路主力占比整列空白）；pct 缺失且成交额>0 ⇒ 派生 净额÷成交额", _fo["000001"].f184 === -2.5 && _fo["000002"].f184 === 2, JSON.stringify(_fo));
+chk("flowOf 跳过 carriedFrom 行（旧值不许当今日）", !_fo["000003"]);
 
 section("6. withMetrics 门：默认关闭 ⇒ API 载荷不变");
 const bars = { c: [], v: [] };

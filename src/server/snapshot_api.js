@@ -35,7 +35,7 @@ function compact(j) {
     if (!s) return;
     const price = num(s.price);
     if (!(price > 0)) return;              /* 停牌/无价：不发明报价 */
-    rows[code] = [price, num(s.chg), num(s.vol), num(s.mainFlow), num(s.prevClose), num(s.high), num(s.low), num(s.turnover), num(s.amount), num(s.pe), num(s.mcap), num(s.fcap), s.mainFlowCarriedFrom || null];
+    rows[code] = [price, num(s.chg), num(s.vol), num(s.mainFlow), num(s.prevClose), num(s.high), num(s.low), num(s.turnover), num(s.amount), num(s.pe), num(s.mcap), num(s.fcap), s.mainFlowCarriedFrom || null, num(s.mainPct)];   /* ★ 2026-12-03：末尾**追加** mainPct（index 13）—— append-only，任何重排都会让 flowOf/signals_data 静默错位 */
     count++;
   });
   return {
@@ -79,4 +79,4 @@ function handle(req, res, dataDir) {
 }
 
 module.exports = { compact: compact, read: read, handle: handle, flowOf: flowOf };
-function flowOf(dir, codes) { const body = read(dir); const out = {}; (codes || []).forEach(c => { const r = body && body.rows && body.rows[c]; if (r && r[3] != null && !r[12]) out[c] = { f62: r[3] }; }); return out; }   /* ★ 资金流种子；跳过 mainFlowCarriedFrom 非空的行 */
+function flowOf(dir, codes) { const body = read(dir); const out = {}; (codes || []).forEach(c => { const r = body && body.rows && body.rows[c]; if (!r || r[3] == null || r[12]) return; const pct = r[13] != null ? r[13] : (r[8] > 0 ? Math.round(r[3] / r[8] * 10000) / 100 : null); out[c] = pct == null ? { f62: r[3] } : { f62: r[3], f184: pct }; }); return out; }   /* ★ 2026-12-03：**必须带 f184**（原实现只回 f62 ⇒ 付费链路主力占比整列空白，实测 9/10 行缺失）；pct 缺失且成交额>0 时按「净额÷成交额」派生（同一定义）；跳过 mainFlowCarriedFrom 非空的行 */
