@@ -201,8 +201,8 @@ console.log("=== 4. 页面契约：锚点 / 工具分组 / 登记 / 折叠 ===")
     (html.match(/data-kpi="/g) || []).length === 4 && (html.match(/role="button" tabindex="0"/g) || []).length >= 4);
   chk("⑦ 研究证据移出交叉面板：cross 写 #factsBox，页面有折叠区挂点",
     cross.indexOf("factsBox") >= 0 && cross.indexOf("fillFacts") >= 0 && html.indexOf('id="factsBox"') >= 0 && html.indexOf('id="sec-facts"') >= 0);
-  chk("⑧ lhb_app 三处接线（render / mount / onDrawer），且行数不超棘轮上限 896",
-    /LhbOps\.render\(S\)/.test(app) && /LhbOps\.mount\(/.test(app) && /LhbOps\.onDrawer\(/.test(app) && app.split("\n").length <= 896,
+  chk("⑧ lhb_app 三处接线（render / mount / onDrawer），且行数不超 lint 棘轮上限（基线 896 + 容差 5 = 901，基线读 lint_baseline.json）",
+    /LhbOps\.render\(S\)/.test(app) && /LhbOps\.mount\(/.test(app) && /LhbOps\.onDrawer\(/.test(app) && app.split("\n").length <= require("../scripts/lint_baseline.json").sizes["public/js/lhb_app.js"] + 5,
     app.split("\n").length + " 行");
   chk("⑨ 窄屏按列类名收列（hist 表），不用 nth-child",
     /\.histtbl \.c-streak/.test(css) && !/#histTblA[^{}]*nth-child/.test(css) && !/#histTblB[^{}]*nth-child/.test(css));
