@@ -160,6 +160,13 @@ npm run youzi:update -- --check
 - 只收 A-高 / B-中；`策略/量化集群` → 量化，其余 → 游资；游资别名取置信度最高的一条；
 - 输出 `新增 / 删除 / 变更` 三档计数；`--apply` 用 `.tmp + rename` 原子写，失败不会留下半个模块；
 - 写完后重启服务进程（`youzi_seats.js` 是服务端 `require` 的模块），旧进程不会自动重载。
+- **2026-12-03 复核上游（结论：无需更新）**：`chore/pandadata-1.0.6`（`7f8cad2`，2026-11-05）与
+  `main`（`21b47bb`，2026-09-07）里的 `youzi-seat-label-collection-2026-06-24.csv` 是**同一个 blob**
+  （`673dee52`），`seat_yyb_map.json` 也是同一个（`d6986940`）；该分支的差异只有 Pandadata 1.0.6 兼容元数据
+  （`requirements.txt` / `skill.yml` / `references/pandadata-compatibility.*`），**名单一个字没变**。
+  拿该 CSV 跑 `--from=<csv> --include-c` 实测 **新增 0 / 删除 0 / 标签变更 0 / 置信度变更 0**
+  （317 个营业部 = A/B 191 + C-only 126，与本地 `v2026-11-30` 逐条相同）⇒ **没有 `--apply`**
+  （只改 version/source 属伪更新）。复现：`node tools/youzi_seats_update.js --from=<csv> --include-c`。
 
 ### API
 
