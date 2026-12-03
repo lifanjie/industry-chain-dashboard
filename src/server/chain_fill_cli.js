@@ -43,6 +43,11 @@ function printHuman(r, APPLY) {
 function run(refresh, argv) {
   if (typeof refresh !== "function") { console.error("chain_fill_cli.run(refresh, argv)：必须传入 chain_fill.refresh"); process.exit(2); }
   const args = (argv || []).slice();
+  if (args.indexOf("--repair") >= 0) {   /* ★ 2026-12-03：折掉 presets.js 孤立逗号行（相邻两条一起删留下空数组元素），走同一序列化器并自证 */
+    const PE = require("../shared/presets_edit.js"), fs2 = require("fs"), pf = require("path").join(DATA, "presets.js"), raw = fs2.readFileSync(pf, "utf8"), out = PE.collapseOrphanCommas(raw);
+    if (out !== raw) { const b = PE.counts(PE.readPresets(raw).P), a = PE.counts(PE.readPresets(out).P); fs2.writeFileSync(pf + ".tmp", out, "utf8"); fs2.renameSync(pf + ".tmp", pf); console.log("✓ 已修复：条目 " + b.entries + " → " + a.entries + " · 唯一标的 " + b.unique + " → " + a.unique); } else console.log("✓ 没有孤立逗号（未改动）");
+    process.exit(0);
+  }
   const opt = (n, d) => { const a = args.find(x => x.indexOf("--" + n + "=") === 0); return a ? a.slice(n.length + 3) : d; };
   const APPLY = args.indexOf("--apply") >= 0, JSONOUT = args.indexOf("--json") >= 0;
   refresh(DATA, { apply: APPLY, force: args.indexOf("--force") >= 0, day: opt("day", ""),

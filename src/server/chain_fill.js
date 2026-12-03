@@ -466,7 +466,7 @@ async function refresh(dir, opts) {
 
 /* ---------------- CLI ---------------- */
 /* 入口在 chain_fill_cli.js（--drop / --drop-only / --archive / --no-catchup 在那边解析） */
-if (require.main === module) { const CF = require("../shared/cli_flags.js"), KNOWN = ["--apply","--json","--day","--archive","--force","--drop","--drop-only","--no-catchup"]; const g = CF.apply(process.argv.slice(2), KNOWN, "用法：node src/server/chain_fill.js [--apply] [--json] [--day=YYYY-MM-DD] [--archive=d1,d2] [--force] [--no-catchup] [--drop=CODE[,CODE]] [--drop-only]"); if (g.exit !== null) process.exit(g.exit); require("./chain_fill_cli.js").run(refresh, process.argv.slice(2)); }
+if (require.main === module) { const CF = require("../shared/cli_flags.js"), KNOWN = ["--apply","--json","--day","--archive","--force","--drop","--drop-only","--no-catchup","--repair"]; const g = CF.apply(process.argv.slice(2), KNOWN, "用法：node src/server/chain_fill.js [--apply] [--json] [--day=YYYY-MM-DD] [--archive=d1,d2] [--force] [--no-catchup] [--drop=CODE[,CODE]] [--drop-only]"); if (g.exit !== null) process.exit(g.exit); require("./chain_fill_cli.js").run(refresh, process.argv.slice(2)); }
 
 module.exports = { refresh: refresh, _pure: PLAN._pure,
   KEEP_DAYS: KEEP_DAYS, MAX_ADD: MAX_ADD, MARK: MARK };

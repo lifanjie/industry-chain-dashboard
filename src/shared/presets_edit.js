@@ -125,6 +125,8 @@ function appendStocks(text, chain, lines, indent) {
   return text.slice(0, arr.e) + block + text.slice(arr.e);
 }
 
+/* 折掉孤立逗号：`[a,,\n,]` 合法 JS 但产生空数组元素（实测 chips 因此 2 洞；只处理数组开头与逗号行） */
+function collapseOrphanCommas(text) { let out = String(text || "").replace(/(\[\s*),\s*/g, "$1"); for (let i = 0; i < 50 && /,\s*\n\s*,\s*\n/.test(out); i++) out = out.replace(/,\s*\n\s*,\s*\n/g, ",\n"); return out; }
 /** 删掉若干**整行**（spans 是 [start, end) 且必须按 start 升序；返回新文本）。
  *  删除后若在数组末尾留下悬空逗号也没关系（`[a, b,]` 是合法 JS）——闸门仍会解析一遍。 */
 function dropLines(text, spans) {
@@ -135,7 +137,7 @@ function dropLines(text, spans) {
     if (out[e] === "\n") e++;
     out = out.slice(0, sp.s) + out.slice(e);
   });
-  return out;
+  return collapseOrphanCommas(out);
 }
 
 /** 在 `data/presets.js` 的源码里跑一遍 vm，取回 `PRESETS` / `SEG_TIER`（与各生成器同一手法） */
@@ -157,5 +159,5 @@ function counts(P) {
 
 module.exports = { matchBrace: matchBrace, container: container, keyBlock: keyBlock,
   stripPrecedingComments: stripPrecedingComments, jsonStr: jsonStr, stocksArray: stocksArray,
-  entryLine: entryLine, appendStocks: appendStocks, dropLines: dropLines,
+  entryLine: entryLine, appendStocks: appendStocks, dropLines: dropLines, collapseOrphanCommas: collapseOrphanCommas,
   readPresets: readPresets, counts: counts };

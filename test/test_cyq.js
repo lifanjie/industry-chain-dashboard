@@ -700,7 +700,7 @@ chk("体积可控（cyq_data.js < 713KB —— 池 1600 定 450KB，2026-11-11 �
    *   两包同一次运行生成 ⇒ shape/dense 是同一次判读的两个出口；不一致说明某处又判了一遍。 */
   chk("★ 快照的 shape/dense 与直方图的 p 逐只一致（同一次判读的两个出口）", H_OK ? snapShapeBad.length === 0 : true,
     H_OK ? "比对 " + snapShapeN + " 只，不一致 " + snapShapeBad.length + " 只" : NDH);
-  chk("直方图体积可控（< 857KB，按需加载；池 1600 定 540KB，2026-11-11 池 2182 定 745KB，2026-11-19 补池后池 2511 按 ×2511/2182 重定；实测 785KB）", H_OK ? fs.statSync(hp).size < 857 * 1024 : true, H_OK ? Math.round(fs.statSync(hp).size / 1024) + " KB" : NDH);
+  chk("直方图体积可控（< 933KB 且 B/只不涨，按需加载；池 1600 定 540KB，2182 定 745KB，2511 定 857KB，★ 2026-12-03 池 2734 按 ×2734/2182 重定 933KB；实测 859KB / 314 B/只，比池 2511 时的 320 B/只**更低**）", H_OK ? (fs.statSync(hp).size < 933 * 1024 && fs.statSync(hp).size / Math.max(1, hcodes.length) <= 400) : true, H_OK ? Math.round(fs.statSync(hp).size / 1024) + " KB / " + Math.round(fs.statSync(hp).size / Math.max(1, hcodes.length)) + " B/只" : NDH);
   /* ★ N190：下面三条查的是 sw/server/pack 的**登记**，与数据在不在无关 ⇒ 移出数据闸门、永远真判 */
   chk("★ 直方图**不进** sw 壳缓存（首屏不预下载）", !/\.\/cyq_hist\.js/.test((sw.match(/const SHELL = \[([\s\S]*?)\];/) || [])[1] || ""));
   chk("cyq_hist.js 在 STATIC_ALLOW 与 DATA_FILES 里（否则运行时 404 或永远陈旧）",

@@ -147,7 +147,6 @@ const PRESETS = {
     ,
       {name:"天津普林", code:"002134", seg:"PCB/载板", note:"龙虎榜净买-0.70亿（买3.41亿/卖4.11亿） · 当日-9.30% · 东财行业 元件（自动补链 2026-10-27）", def:false, board:"main", auto:"chainfill", added:"2026-10-27"},
       {name:"骏亚科技", code:"603386", seg:"PCB/载板", note:"涨停 · 封单0.50亿 · 成交10.00亿 · +10.01% · 东财行业 元件（自动补链 2026-12-02 · 前一日补漏）", def:false, board:"main", auto:"chainfill", added:"2026-12-02"},
-    ,
       {name:"方正科技", code:"600601", seg:"PCB/载板", note:"涨停 · 封单0.80亿 · 成交39.88亿 · +10.06% · 龙虎榜净买3.06亿（买5.59亿/卖2.53亿） · 当日+10.06% · 东财行业 元件（自动补链 2026-12-03 龙虎榜2026-12-02）", def:false, board:"main", auto:"chainfill", added:"2026-12-03"}
     ,
       {name:"恒为科技", code:"603496", seg:"服务器/整机", note:"涨停 · 封单0.36亿 · 成交4.86亿 · +9.99% · 东财行业 计算机设（自动补链 2026-12-03 炸板池）", def:false, board:"main", auto:"chainfill", added:"2026-12-03"},
@@ -240,7 +239,6 @@ const PRESETS = {
       {name:"西测测试", code:"301306", seg:"军工电子/元器件", note:"炸板 · 成交8.89亿 · +11.78% · 炸板1次 · 东财行业 军工电子Ⅱ（自动补链 2026-11-09 炸板池）", def:false, board:"main", auto:"chainfill", added:"2026-11-09"}
     ,
       {name:"甘化科工", code:"000576", seg:"船舶/兵器", note:"龙虎榜净买0.43亿（买2.01亿/卖1.58亿） · 当日-10.01% · 东财行业 地面兵装Ⅱ（自动补链 2026-10-27）", def:false, board:"main", auto:"chainfill", added:"2026-10-27"},
-    ,
       {name:"宏明电子", code:"301682", seg:"军工电子/元器件", note:"龙虎榜净买1.41亿（买3.19亿/卖1.78亿） · 当日+15.55% · 东财行业 军工电子Ⅱ（自动补链 2026-10-28）", def:false, board:"main", auto:"chainfill", added:"2026-10-28"}
     ,
       {name:"中海达", code:"300177", seg:"军工电子/元器件", note:"炸板 · 成交8.90亿 · +14.19% · 炸板1次 · 东财行业 军工电子Ⅱ（自动补链 2026-10-29 炸板池）", def:false, board:"gem", auto:"chainfill", added:"2026-10-29"}
@@ -299,7 +297,6 @@ const PRESETS = {
       {name:"东方新能", code:"002310", seg:"新能源运营", note:"炸板 · 成交9.74亿 · +5.99% · 炸板1次 · 东财行业 电力（自动补链 2026-11-26 炸板池）", def:false, board:"main", auto:"chainfill", added:"2026-11-26"},
       {name:"顺发恒能", code:"000631", seg:"火电/水电", note:"涨停 · 封单0.60亿 · 成交1.27亿 · +10.18% · 东财行业 电力（自动补链 2026-11-11 · 前一日补漏）", def:false, board:"main", auto:"chainfill", added:"2026-11-11"},
       {name:"乐山电力", code:"600644", seg:"火电/水电", note:"炸板 · 成交5.57亿 · +8.25% · 炸板2次 · 东财行业 电力（自动补链 2026-11-06 炸板池）", def:false, board:"main", auto:"chainfill", added:"2026-11-06"}
-    ,
     ,
       {name:"华能蒙电", code:"600863", seg:"火电/水电", note:"炸板 · 成交19.31亿 · +4.81% · 炸板1次 · 东财行业 电力（自动补链 2026-11-19 炸板池 · 前一日补漏）", def:false, board:"main", auto:"chainfill", added:"2026-11-19"}
     ,
@@ -875,7 +872,6 @@ const PRESETS = {
       {name:"百奥赛图", code:"688796", seg:"CXO", note:"原「龙虎榜·涨停板（监控池）」池 · 行业 医疗服务 · 机构1席 · 净买 -1.84亿（买 0.26亿 / 卖 2.10亿）· 当日 -17.76%（2026-10-12）", def:false, board:"star"},
       {name:"万邦医药", code:"301520", seg:"CXO", note:"龙虎榜净买-0.34亿（买0.73亿/卖1.07亿） · 当日+7.45% · 东财行业 医疗服务（自动补链 2026-11-12）", def:false, board:"main", auto:"chainfill", added:"2026-11-12"}
     ,
-    ,
       {name:"四环生物", code:"000518", seg:"疫苗/生物制品", note:"涨停 · 封单0.07亿 · 成交0.99亿 · +10.07% · 东财行业 生物制品（自动补链 2026-12-01 · 前一日补漏）", def:false, board:"main", auto:"chainfill", added:"2026-12-01"},
       {name:"北大医药", code:"000788", seg:"创新药", note:"涨停 · 封单0.08亿 · 成交1.72亿 · +10.09% · 东财行业 化学制药（自动补链 2026-12-03）", def:false, board:"main", auto:"chainfill", added:"2026-12-03"},
       {name:"联亚药业", code:"301569", seg:"创新药", note:"龙虎榜净买0.01亿（买0.71亿/卖0.70亿） · 当日+1.66% · 东财行业 化学制药（自动补链 2026-11-03）", def:false, board:"main", auto:"chainfill", added:"2026-11-03"}
@@ -988,7 +984,6 @@ const PRESETS = {
       {name:"武汉蓝电", code:"920779", seg:"电池", note:"原「龙虎榜·涨停板（监控池）」池 · 行业 电池 · 机构1席 · 净买 0.02亿（买 0.08亿 / 卖 0.06亿）· 当日 -10.51%（2026-10-12）", def:false, board:"bj"}
     ,
       {name:"豪鹏科技", code:"001283", seg:"电池", note:"涨停 · 封单0.04亿 · 成交9.56亿 · +10.01% · 东财行业 电池（自动补链 2026-10-23）", def:false, board:"main", auto:"chainfill", added:"2026-10-23"},
-    ,
       {name:"尚太科技", code:"001301", seg:"电池", note:"涨停 · 封单1.33亿 · 成交4.37亿 · +10.01% · 东财行业 电池（自动补链 2026-10-23）", def:false, board:"main", auto:"chainfill", added:"2026-10-23"}
     ,
       {name:"寒锐钴业", code:"300618", seg:"锂矿/锂盐", note:"龙虎榜净买-0.59亿（买0.91亿/卖1.50亿） · 当日-16.33% · 东财行业 能源金属（自动补链 2026-10-27）", def:false, board:"gem", auto:"chainfill", added:"2026-10-27"}
@@ -1647,7 +1642,6 @@ const PRESETS = {
       {name:"视涯科技", code:"688781", seg:"光学/面板", note:"涨停 · 封单0.55亿 · 成交3.83亿 · +20.00% · 龙虎榜净买0.20亿（买0.90亿/卖0.70亿） · 当日+20.00% · 东财行业 光学光电子（自动补链 2026-11-11 龙虎榜2026-11-10）", def:false, board:"star", auto:"chainfill", added:"2026-11-11"}
     ,
       {name:"龙旗科技", code:"603341", seg:"果链/整机组装", note:"炸板 · 成交8.53亿 · +7.91% · 炸板2次 · 东财行业 消费电子（自动补链 2026-11-24 炸板池 · 前一日补漏）", def:false, board:"main", auto:"chainfill", added:"2026-11-24"},
-    ,
       {name:"利亚德", code:"300296", seg:"光学/面板", note:"涨停 · 封单2.22亿 · 成交42.23亿 · +20.00% · 龙虎榜净买1.76亿（买5.77亿/卖4.02亿） · 当日+20.00% · 东财行业 光学光电子（自动补链 2026-10-23）", def:false, board:"main", auto:"chainfill", added:"2026-10-23"},
       {name:"致尚科技", code:"301486", seg:"果链/整机组装", note:"涨停 · 封单0.57亿 · 成交18.98亿 · +20.00% · 龙虎榜净买0.99亿（买3.94亿/卖2.96亿） · 当日+20.00% · 东财行业 消费电子（自动补链 2026-11-11 · 前一日补漏）", def:false, board:"main", auto:"chainfill", added:"2026-11-11"},
       {name:"芯瑞达", code:"002983", seg:"光学/面板", note:"涨停 · 封单0.29亿 · 成交1.52亿 · +10.01% · 东财行业 光学光电子（自动补链 2026-11-17 · 前一日补漏）", def:false, board:"main", auto:"chainfill", added:"2026-11-17"},
@@ -1916,7 +1910,6 @@ const PRESETS = {
       {name:"天创股份", code:"603608", seg:"家居/纺服/个护", note:"4连板 · 封单1.43亿 · 成交1.39亿 · +9.99% · 东财行业 服装家纺（自动补链 2026-12-03 炸板池）", def:false, board:"main", auto:"chainfill", added:"2026-12-03"},
       {name:"星光股份", code:"002076", seg:"小家电/厨电", note:"涨停 · 封单0.24亿 · 成交6.87亿 · +9.86% · 东财行业 照明设备（自动补链 2026-12-03）", def:false, board:"main", auto:"chainfill", added:"2026-12-03"},
       {name:"昂立教育", code:"600661", seg:"商贸零售", note:"龙虎榜净买-0.33亿（买0.16亿/卖0.49亿） · 当日-10.04% · 东财行业 教育（自动补链 2026-10-22）", def:false, board:"main", auto:"chainfill", added:"2026-10-22"},
-    ,
       {name:"毅昌科技", code:"002420", seg:"商贸零售", note:"龙虎榜净买-0.22亿（买0.32亿/卖0.54亿） · 当日-9.81% · 东财行业 综合Ⅱ（自动补链 2026-11-20）", def:false, board:"main", auto:"chainfill", added:"2026-11-20"},
       {name:"奇精机械", code:"603677", seg:"白电/黑电", note:"龙虎榜净买-0.02亿（买0.11亿/卖0.14亿） · 当日-10.01% · 炸板 · 成交3.16亿 · +2.39% · 炸板2次 · 东财行业 家电零部件Ⅱ（自动补链 2026-10-26 炸板池）", def:false, board:"main", auto:"chainfill", added:"2026-10-26"},
       {name:"森鹰窗业", code:"301227", seg:"家居/纺服/个护", note:"龙虎榜净买-0.16亿（买0.71亿/卖0.87亿） · 当日-20.00% · 东财行业 家居用品（自动补链 2026-10-22）", def:false, board:"gem", auto:"chainfill", added:"2026-10-22"}
@@ -2197,8 +2190,6 @@ const PRESETS = {
       {name:"富瀚微", code:"300613", seg:"SoC/MCU", note:"涨停 · 封单1.72亿 · 成交22.17亿 · +20.01% · 龙虎榜净买2.68亿（买5.05亿/卖2.37亿） · 当日+20.01% · 东财行业 半导体（自动补链 2026-11-11 龙虎榜2026-11-10）", def:false, board:"main", auto:"chainfill", added:"2026-11-11"}
     ,
       {name:"粤芯半导-U", code:"301660", seg:"SoC/MCU", note:"涨停 · 封单0.07亿 · 成交28.29亿 · +20.01% · 东财行业 半导体（自动补链 2026-11-27 · 前一日补漏）", def:false, board:"main", auto:"chainfill", added:"2026-11-27"},
-    ,
-    ,
       {name:"大港股份", code:"002077", seg:"SoC/MCU", note:"2连板 · 封单0.28亿 · 成交16.23亿 · +10.01% · 东财行业 半导体（自动补链 2026-11-27 · 前一日补漏）", def:false, board:"main", auto:"chainfill", added:"2026-11-27"},
       {name:"汇顶科技", code:"603160", seg:"SoC/MCU", note:"涨停 · 封单0.52亿 · 成交7.37亿 · +10.01% · 东财行业 半导体（自动补链 2026-10-23）", def:false, board:"main", auto:"chainfill", added:"2026-10-23"},
       {name:"晶丰明源", code:"688368", seg:"SoC/MCU", note:"涨停 · 封单0.31亿 · 成交10.44亿 · +20.00% · 龙虎榜净买-0.41亿（买1.76亿/卖2.17亿） · 当日+20.00% · 东财行业 半导体（自动补链 2026-10-23）", def:false, board:"star", auto:"chainfill", added:"2026-10-23"}
@@ -2429,7 +2420,6 @@ const PRESETS = {
       {name:"纵横通信", code:"603602", seg:"广告/营销/媒体", note:"炸板 · 成交1.09亿 · +2.59% · 炸板1次 · 东财行业 广告营销（自动补链 2026-11-24 炸板池 · 前一日补漏）", def:false, board:"main", auto:"chainfill", added:"2026-11-24"}
     ,
       {name:"遥望科技", code:"002291", seg:"广告/营销/媒体", note:"炸板 · 成交4.41亿 · +4.51% · 炸板1次 · 东财行业 广告营销（自动补链 2026-11-24 炸板池 · 前一日补漏）", def:false, board:"main", auto:"chainfill", added:"2026-11-24"},
-    ,
       {name:"出版传媒", code:"601999", seg:"数字阅读/出版", note:"涨停 · 封单0.02亿 · 成交2.71亿 · +10.08% · 龙虎榜净买0.43亿（买0.69亿/卖0.26亿） · 当日+10.08% · 东财行业 出版（自动补链 2026-11-02）", def:false, board:"main", auto:"chainfill", added:"2026-11-02"},
       {name:"中广天择", code:"603721", seg:"影视/动漫", note:"炸板 · 成交2.63亿 · +6.11% · 炸板2次 · 东财行业 影视院线（自动补链 2026-11-24 炸板池 · 前一日补漏）", def:false, board:"main", auto:"chainfill", added:"2026-11-24"}
     ,
@@ -2801,7 +2791,6 @@ const PRESETS = {
       {name:"节能铁汉", code:"300197", seg:"种植/农产品", note:"生态修复/环境治理（板块关联未核实）", def:false, board:"main"},
       {name:"科前生物", code:"688526", seg:"种植/农产品", note:"兽用生物制品/动物疫苗（板块关联未核实）", def:false, board:"star"},
       {name:"金城医药", code:"300233", seg:"种植/农产品", note:"医药中间体/原料药（板块关联未核实）", def:false, board:"main"}
-    ,
     ,
       {name:"天马科技", code:"603668", seg:"饲料/动保", note:"炸板 · 成交4.66亿 · +1.79% · 炸板2次 · 东财行业 饲料（自动补链 2026-10-22 炸板池）", def:false, board:"main", auto:"chainfill", added:"2026-10-22"}
     ,
@@ -3204,7 +3193,6 @@ const PRESETS = {
       {name:"沃特股份", code:"002886", seg:"新材料", note:"涨停 · 封单0.49亿 · 成交4.82亿 · +10.01% · 东财行业 塑料（自动补链 2026-11-11 · 前一日补漏）", def:false, board:"main", auto:"chainfill", added:"2026-11-11"},
       {name:"金奥博", code:"002917", seg:"化工龙头", note:"炸板 · 成交4.09亿 · +7.17% · 炸板1次 · 东财行业 化学制品（自动补链 2026-10-28 炸板池）", def:false, board:"main", auto:"chainfill", added:"2026-10-28"},
       {name:"东方材料", code:"603110", seg:"化工龙头", note:"龙虎榜净买-1.01亿（买0.92亿/卖1.93亿） · 当日-10.01% · 东财行业 化学制品（自动补链 2026-11-18 龙虎榜2026-11-17）", def:false, board:"main", auto:"chainfill", added:"2026-11-18"},
-    ,
       {name:"中塑股份", code:"301686", seg:"新材料", note:"龙虎榜净买-0.19亿（买0.35亿/卖0.54亿） · 当日-3.36% · 东财行业 塑料（自动补链 2026-10-29）", def:false, board:"main", auto:"chainfill", added:"2026-10-29"}
     ,
       {name:"平安电工", code:"001359", seg:"新材料", note:"涨停 · 封单0.34亿 · 成交2.65亿 · +10.00% · 东财行业 塑料（自动补链 2026-11-04）", def:false, board:"main", auto:"chainfill", added:"2026-11-04"},

@@ -476,6 +476,8 @@ th[data-k="lastSeal"],td[data-k="lastSeal"]{text-align:right}
 .yzsum{font-size:12px;color:var(--sub);margin:0 0 8px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
 .yzsum b{color:var(--text)}
 .yzwrap{max-height:none}
+.yzrank{margin-top:10px;border-color:var(--line)}
+.yzwin{color:var(--sub);font-variant-numeric:tabular-nums;white-space:nowrap}
 .yztbl{width:100%}
 .yztbl th{position:sticky;top:0;z-index:1}
 .yztbl td{padding:3px 6px;border-top:1px solid var(--line);vertical-align:middle}

@@ -97,8 +97,8 @@ const BACKEND = [
   "src/server/auction_marks.js", "src/server/auction_marks_sched.js", "src/server/auction_vol_ratio.js", "src/server/h1h2_scan.js", "src/fetch/auction_fetch.js", "src/server/auction_archive.js",
   /* ★ 2026-11-06：龙虎榜/涨停板晋级看板的取数（src/fetch/lhb_live.js，60s 缓存 + 晋级率聚合）与
    *   `/api/lhb` 路由（src/server/lhb_api.js）。页面是 public/lhb.html（FRONTEND 三件套之一）。 */
-  "src/fetch/lhb_live.js", "src/fetch/lhb_seats.js", "src/shared/http_json.js", "src/fetch/lhb_seats_day.js",
-  "src/server/lhb_api.js", "src/server/lhb_youzi.js",
+  "src/fetch/lhb_live.js", "src/fetch/lhb_seats.js", "src/shared/http_json.js", "src/fetch/lhb_seats_day.js", "src/fetch/lhb_rank.js",
+  "src/server/lhb_api.js", "src/server/lhb_youzi.js", "src/server/youzi_rank.js", "src/server/youzi_active.js",
   /* ★ 2026-11-06：每日池落盘（shared/lhb_store 是本日快照的唯一读写；server/lhb_archive 是回填/回放 CLI）
    *   与涨停原因取数（fetch/zt_reason，同花顺）。三者都被 lhb_live / lhb_api 消费，漏登记 = 部署后 502。 */
   "src/fetch/zt_reason.js", "src/shared/lhb_store.js", "src/server/lhb_archive.js", "src/shared/youzi_seats.js", "src/shared/youzi_seats_c.js",

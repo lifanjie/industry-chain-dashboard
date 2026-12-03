@@ -17,8 +17,11 @@
  * ==========================================================================*/
 "use strict";
 const SeatsDay = require("../fetch/lhb_seats_day.js");
+const LhbRank = require("../fetch/lhb_rank.js");
+const YouziRank = require("./youzi_rank.js");
 
 const TIMEOUT = 1500;
+const RANK_TIMEOUT = 4000;   /* 三份榜单串行取，单次 8s 超时 ⇒ 这里给 4s；超时则 rank.ok=false，下一次刷新命中缓存 */
 
 function raceTimeout(p, ms) {
   return Promise.race([p, new Promise(r => setTimeout(() => r(null), ms))]);
@@ -30,6 +33,19 @@ function seatRow(x) {
     buy: x.buy, sell: x.sell, net: x.net, n: x.n, codes: x.codes };
 }
 
+/** 截断：三块都控体积（面板只显示前 N 行；完整存档在 data/youzi/YYYYMMDD.json）。 */
+const CAP = { active: 15, winSeats: 20, winBuys: 15 };
+/** 把 rank 压成 payload 形状（纯函数）：只留面板要的字段 + 截断；`ok` 与 `errors` 原样保留。 */
+function rankOf(rank) {
+  if (!rank) return { ok: false, why: "未取数" };
+  return { ok: !!rank.ok, day: rank.day || null, fetchedAt: rank.fetchedAt || null, errors: (rank.errors || []).slice(0, 4),
+    active: (rank.active || []).slice(0, CAP.active), winSeats: (rank.winSeats || []).slice(0, CAP.winSeats), winBuys: (rank.winBuys || []).slice(0, CAP.winBuys) };
+}
+/** 把胜率 join 到东财席位上（纯函数）：只按**归一化名**匹配，未命中不加字段。 */
+function joinWinRate(seats, idx) {
+  (seats || []).forEach(x => { const h = x && idx && idx[LhbRank.seatKey(x.name)]; if (h && h.winRate != null) { x.winRate = h.winRate; x.winRef = { net: h.net == null ? null : h.net, name: h.name }; } });
+  return seats || [];
+}
 /** 把 summary 压成 payload 形状（纯函数，便于夹具）。 */
 function build(sum) {
   const byCode = {};
@@ -59,14 +75,29 @@ async function attach(payload, opts) {
     return lhb.youzi;
   }
   const o = opts || {};
+  /* ★ 2026-12-03：活跃档过期就挖一次（走本地席位档；失败吞掉，不影响本次响应） */
+  try { if (o.active !== false) require("./youzi_active.js").ensureFresh(require("../../data_root.js").DATA); } catch (e) { /* 挖掘失败不阻断 */ }
   const run = o.summary || SeatsDay.summary;      /* 注入点：夹具直接喂 summary，零网络 */
   const p = run(lhb.day, { expect: lhb.count });
   p.catch(() => null);          /* 超时后底层继续跑：吞掉它的 rejection，避免 unhandledRejection */
   const sum = await raceTimeout(p, o.timeoutMs == null ? TIMEOUT : o.timeoutMs);
   if (!sum) { lhb.youzi = { ok: false, day: lhb.day, why: "席位批量统计中（首次约 0.4 s，下一次刷新可见）" }; return lhb.youzi; }
   if (!sum.ok) { lhb.youzi = { ok: false, day: lhb.day, why: sum.error || "席位批量不可用" }; return lhb.youzi; }
+  /* ★ 2026-12-03：未命中公开名单的席位 ⇒ 打「高频活跃」标（C-低），再用**同一** bySeatOf 重算 ab/low（不复制聚合逻辑） */
+  try {
+    const ACT = require("./youzi_active.js"); let hit = 0;
+    Object.keys(sum.byCode || {}).forEach(code => ((sum.byCode[code] || {}).groups || []).forEach(g => [g.buy, g.sell].forEach(side => (side || []).forEach(r => { if (r && !r.youzi) { const t = ACT.tagOf(r.name); if (t) { r.youzi = t; hit++; } } }))));
+    if (hit) { const by = SeatsDay._pure.bySeatOf(sum.byCode); sum.ab = by.ab; sum.low = by.low; lhb.youzi_active = hit; }
+  } catch (e) { /* 活跃档不可用不影响名单本身 */ }
   lhb.youzi = build(sum);
+  /* ★ 2026-12-03：胜率/活跃席位/高胜率买入 —— 与东财席位**并行**取，超时各自兜底（不互相拖累） */
+  const rf = o.fetchRank || (() => LhbRank.fetchDay(lhb.day, { call: o.call, callOpts: o.callOpts }));
+  let rank = o.rank || null;
+  if (!rank) { const rp = Promise.resolve().then(rf); rp.catch(() => null); rank = await raceTimeout(rp, o.rankTimeoutMs == null ? RANK_TIMEOUT : o.rankTimeoutMs); }
+  lhb.youzi.rank = rankOf(rank);
+  joinWinRate(lhb.youzi.seats, LhbRank.winRateIndex(rank));
+  if (rank && rank.ok && o.save !== false) { try { YouziRank.saveIfMissing(require("../../data_root.js").DATA, lhb.day, rank); } catch (e) { /* 存档失败不影响响应 */ } }
   return lhb.youzi;
 }
 
-module.exports = { attach: attach, build: build, seatRow: seatRow, TIMEOUT: TIMEOUT };
+module.exports = { attach: attach, build: build, seatRow: seatRow, rankOf: rankOf, joinWinRate: joinWinRate, TIMEOUT: TIMEOUT, RANK_TIMEOUT: RANK_TIMEOUT };

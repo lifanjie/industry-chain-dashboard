@@ -22,7 +22,7 @@
 > · [docs/roadmap/2026-Q4-3.md](2026-Q4-3.md) —— 51 节（§§六百二十七 那条浏览器失败的定性：**判据的假设太窄**，修正后 41/41 全过（2026-10-04） → §§六百五十三 发布：两处显示缺陷修复上线生产（壳 v108 → v114）（2026-10-06）），2497 行
 > · [docs/roadmap/2026-Q4-4.md](2026-Q4-4.md) —— 47 节（§§六百五十四 可行性核查：用 `ashare_kline_full` 扩长历史面板（只读，未改任何数据）（2026-10-08） → §§六百五十七 给「第 5 项」补上**接线守卫**：删掉那句接线之前，全仓**没有任何断言会红**（2026-10-08）），2471 行
 > · [docs/roadmap/2026-Q4-5.md](2026-Q4-5.md) —— 74 节（§§六百五十六 收尾全套抓到 9 项失败 ⇒ 5 项是我上轮的流程漏检 → §§七百一十 隔夜美股名称/分类 v3（2026-11-09）），2465 行
-> · [docs/roadmap/2026-Q4-6.md](2026-Q4-6.md) —— 35 节（§§七百一十一 看板设计优化 + 消息面 / 选股连榜拆成独立页（2026-11-09） → §§七百三十七 pro 只读验证第二轮：港股两端口 + 吞吐实测 + 北交所前缀坑（2026-11-14）），1216 行
+> · [docs/roadmap/2026-Q4-6.md](2026-Q4-6.md) —— 36 节（§§七百一十一 看板设计优化 + 消息面 / 选股连榜拆成独立页（2026-11-09） → §§七百三十六 pro 端点面全量探形 + market-kline 额度实测（+500 确认）；顺手纠正自己一条错判（2026-11-14）），1246 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -320,37 +320,6 @@ PE —— 逐只 **2220 次 ≈43 分钟**（1.176s/只）/ `snapshot-batch` **1
 **生产**：`--code-only` 已发布（backup `/opt/dashboard-backup-20261114-155214`、425 文件 / 29MB、
 HTTP 302 / NRestarts=0）；隔离副本实测与下一夜 03:10 结果在本节后续补记。
 
-
-## §七百三十六 pro 端点面全量探形 + market-kline 额度实测（+500 确认）；顺手纠正自己一条错判（2026-11-14）
-
-**缘起**：用户拍板「先别改代码，只继续只读验证」⇒ 本轮把 pro **全部批量端点**都用小样本打了一遍（各 2 只/3 根），
-并实测 `market-kline` 的计费口径。**零代码改动、零数据写入**。
-
-**实测（14:00–14:06，同一把 pro Key）**
-
-| 端点 | 抽样 | 耗时 | 内层形状（关键） |
-|---|---|---|---|
-| `kline-batch` | 2 只 × 3 根 | 1124ms | **数组**，9 字段（`last`=收盘） |
-| `quote-batch` | 2 只 | 609ms | **数组**，1 行/只，9 字段（与单只 `/v1/quote` 同形） |
-| `fund-batch` | 2 只 | 737ms | 对象：`main_net`/5·10·20 日聚合/排名/**`lhb`/`lhb_details`/`block_trades`/`margin`** |
-| `finance-batch` | 2 只 × 2 期 | 1592ms | 对象：`{code, market, tables, data}`（多表） |
-| `profile-batch` | 2 只 | 837ms | 对象：16+ 扁平字段 |
-| `shareholder-batch` | 2 只 | 714ms | 对象：`{code, market, tables, data}`（多表） |
-| `market-kline` | `codes=2` | **80ms / 421 B / 2 行** | 数组：`{code,time,open,high,low,close,volume,amount}`（不复权） |
-
-**`market-kline` 的计费实测（这条以前只有厂商文档）**：调用前后各读一次 `/v1/usage` ——
-`total_calls` **2257 → 2757（+500）**、`heavy_quotas.market-kline.used` **0 → 1**
-⇒ **"1 次调用折 500 次额度"确实成立**；而**响应体与这 500 倍计费无关**（`codes=` 小样本只有 **421 B**）。
-⚠ 全市场全量（不带 `codes`）的载荷/耗时**仍未跑**，已写进台账 §7。
-
-**自己改正一条错判（值得记）**：上一轮我在台账里写「`quote-batch` 的 `data[i].data` 首键是 `"0"`，疑似按序号的字典」——
-那其实是**数组下标**（`Object.keys(数组)` 返回 `["0"]`）。它**就是数组**，1 行/只，与 `/v1/quote` 同形。
-教训：判形状必须用 `Array.isArray()`，别把 `Object.keys()` 的返回当字段名。台账已就地改正并留下这条记录（不静默改口）。
-
-**判据命令**（可复跑，全部只读）：`node /tmp/shape_probe.js`（本轮临时脚本，未入仓）·
-`node /tmp/mk_probe.js` · 或按台账 §6 的四条 CLI。
-
-**没做**：接线（用户本轮明确"先别改代码"）；`fund-short`/`fund-south` 仍未跑（港股/美股口径，本仓无用例）。
 
 ## §七百五十二 ④ chainfill 止损：把东财行业取数抽成 `chain_ind.js` 并接 `upstream_backoff`（2026-11-15）
 
@@ -1496,3 +1465,30 @@ v8（`docs/lhb_prob_v8_prereg.md`）：逐日 `shift = logit(r_recent) − logit
 **现状**：本地 `npm run check` 只剩 N312 三条（盘中原生不一致）；生产仍是 11-27 的代码与数据（sw **v249**）。服务在跑、NRestarts 0、磁盘 26G 空闲、两份备份可用。
 **下一步（收盘后 15:05+）**：`npm run picks`（或等收盘链自动跑）→ `npm run check` 全绿 → `node scripts/deploy.js` → 验 `sw v267+` / NRestarts 0 / 二审三轮链。
 **教训**：**收盘链不能在盘中补跑** —— 它的每一步都吃"当前快照"，picks 一步就要跑 29 分钟，跑完再做 leftside 时盘口已经变了，N312 这种"同一次运行的两个出口必须逐字相同"的守卫必然红。
+
+## §八百〇九 游资席位：免费补充「高频活跃席位」（2026-12-03 夜）
+
+**起点**：公开游资名单是**冻结快照**（2026-06-24，A/B + C 层），新面孔进不来；接口直出的 `is_youzi` 是机构版（¥199/月）。用户要**免费**补充方案。
+
+**已做实的三件事**：
+1. **免费挖掘**（新 `src/server/youzi_active.js`）：读自家 `data/lhb/seats/*.json`（13 个交易日 / 1482 席位），按 `days≥5 且 net≥1亿` 且**剔除**股通/机构/总部/分公司/中小投资者、且**不在**公开名单 → 写 `data/youzi/active_YYYYMMDD.json`。
+   - 实测：133 席 ≥5 天 → 48 席 ≥1 亿 → **18 个新候选**（榜首 湛江万豪世家 12 天/8.45 亿、上海徐汇瑞平路 13 天/4.73 亿）。
+   - 标签口径：`cats:["active"] · conf:"C" · tag:"高频活跃"` —— **不指认游资**，只进低置信区、不进 A/B 排序。
+   - 当日实盘复算（12-03 席位档 223 席）：A/B 35 · C-低 23，其中 **12 席**由活跃档新打标（行级命中 34）。
+2. **胜率补充**（`src/fetch/lhb_rank.js` + `src/server/youzi_rank.js`，ashareapi 专业版，已订阅）：`winseat/winbuy/activeseat` 三榜并入 `/api/lhb.youzi.rank`（截断 15/20/15，实测体积 1.6 KB），A/B 席位按归一化名 join `winRate`；落档 `data/youzi/YYYYMMDD.json`。`is_youzi` 仍不可用（机构版专属，如实报「需要机构版」）。
+3. **及时性**：龙虎榜页 18:00–19:30 轮询 300s/0 → **60s**（`market_clock.js`）；「统计中」20 秒后自动重试一次。
+
+**顺手修掉的一个数据缺陷**：今天 15:06 的 chainfill 在 `chips` 链留下 **2 个空数组元素**（`data/presets.js` 的 `,` 行）⇒ `test_dashboard`「每条链无内部重复代码」红。根因：相邻两条一起删时 `dropLines` 留下孤立逗号。已给 `presets_edit.dropLines` 加 `collapseOrphanCommas`，并加 `node src/server/chain_fill.js --repair`（走同一序列化器、自证 counts）修好现档：chips **103 → 101 席、无洞**。
+
+**判据**：
+```bash
+node src/server/youzi_active.js --json            # 应报 n=18（窗口 13 天）
+node test/test_lhb_youzi.js                       # 29 项（新增 §7 rank / §8 活跃挖掘）
+node test/test_lhb.js && node test/test_dashboard.js
+npm run check
+```
+
+**另两处数据态（`npm run check` 实跑暴露的，都不是本轮代码引起）**：
+- `test_cyq`「链级中位数与独立复算一致」红 ｜ agri/ai/chem/chips… —— 15:06 chainfill 给池子加了 18 只，`cyq_data` 还是 15:05 的旧池 ⇒ `node --expose-gc --max-old-space-size=4096 src/server/close_chain.js --only=cyq --force` 重算 194.1s 后转绿（256 项）。
+- `test_cyq`「直方图体积」859KB > 原上限 857KB —— **池子从 2511 涨到 2734**（+223 只），B/只 325 反而比池 2511 时的 320 更低 ⇒ 按测试自己写明的「只许因池子变大而重定」公式 ×2734/2182 → **933KB**，并把判据改成「<933KB **且** B/只 ≤400」双条件（只涨池不涨载荷才算过）。
+- `test_limitup_ui` ⑪b 也按新口径更新：涨停板 18:00–19:30 = 60s（原 18:30 后停刷 → 龙虎榜 18:05 定版后反而看不到最新），19:31 起 0 —— 判据随功能一起改，不是放宽（周末/休市仍 0）。

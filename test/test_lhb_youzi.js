@@ -14,6 +14,9 @@
 "use strict";
 const path = require("path");
 const Y = require(path.resolve(__dirname, "..", "src", "server", "lhb_youzi.js"));
+const LR = require(path.resolve(__dirname, "..", "src", "fetch", "lhb_rank.js"));
+const YS = require(path.resolve(__dirname, "..", "src", "server", "youzi_rank.js"));
+const YA = require(path.resolve(__dirname, "..", "src", "server", "youzi_active.js"));
 
 let pass = 0, fail = 0;
 function chk(label, ok, detail) {
@@ -83,6 +86,70 @@ function summaryFixture(nStocks) {
     chk("⑤ 超时 ⇒ ok:false「统计中」且**不抛**（底层还在跑，下一次刷新可见）",
       r4 && r4.ok === false && /统计中/.test(r4.why));
     chk("⑥ 没有 lhb 字段 ⇒ 返回 null（不抛）", (await Y.attach({}, {})) === null && (await Y.attach(null, {})) === null);
+  }
+
+  /* ==================== 7. 胜率/活跃席位（2026-12-03）：归一化 + join + 截断 + 存档 ==================== */
+  console.log("\n=== 7. rank 归一化 / join / 截断 / 存档 ===");
+  {
+    const name = "某某证券股份有限公司上海长宁区江苏路证券营业部";
+    const a = LR.normActive({ id: "1", name: name, code: "sz000158;sh600410", stockName: "常山北明;华胜天成", buyAmt: "305545223" });
+    chk("⑦a activeseat 归一：金额转数字、代码去市场前缀、名字归一键", a.buy === 305545223 && a.codes.join(",") === "000158,600410" && a.key === LR.seatKey(name), JSON.stringify(a));
+    const w = LR.normWinSeat({ id: "2", name: name, netAmt: "-30401", winRate: "0.5833", stockList: "[{\"code\":\"sz002872\",\"name\":\"天圣制药\"}]" });
+    chk("⑦b winseat 归一：胜率 0–1、净额可为负、stockList 解析", w.winRate === 0.5833 && w.net === -30401 && w.stocks[0].code === "002872");
+    const b = LR.normWinBuy({ code: "sz000034", name: "神州数码", netAmt: "87508743.1", upRate: "8.25", bAmt: "1", sAmt: "0", winNum: "1", branchList: "[{\"id\":\"X\",\"name\":\"某营业部\",\"netAmt\":1,\"winRate\":0.625}]" });
+    chk("⑦c winbuy 归一：branchList 带胜率、代码去前缀", b.code === "000034" && b.branches[0].winRate === 0.625 && b.upPct === 8.25);
+    chk("⑦d 空/坏行返回 null（不造行）", LR.normActive({}) === null && LR.normWinSeat(null) === null && LR.normWinBuy({ name: "x" }) === null);
+    const idx = LR.winRateIndex({ winSeats: [ { key: LR.seatKey(name), winRate: 0.5, name: name }, { key: LR.seatKey(name), winRate: 0.8, name: name } ] });
+    chk("⑦e 胜率索引：同名取更高那条（不求和）", idx[LR.seatKey(name)].winRate === 0.8);
+    const seats = [{ name: name, buy: 1, sell: 0, net: 1 }, { name: "未命中营业部", buy: 1, sell: 0, net: 1 }];
+    Y.joinWinRate(seats, idx);
+    chk("⑦f join：命中的席位带 winRate，未命中的不加字段（也不补 0）", seats[0].winRate === 0.8 && seats[1].winRate === undefined);
+    const many = { ok: true, day: "2026-12-03", fetchedAt: 1, active: Array.from({ length: 30 }, (_, i) => ({ name: "S" + i })), winSeats: Array.from({ length: 40 }, (_, i) => ({ name: "W" + i, winRate: 0.5 })), winBuys: Array.from({ length: 30 }, (_, i) => ({ code: String(i) })), errors: [] };
+    const rk = Y.rankOf(many);
+    chk("⑦g rankOf 截断：active ≤15 / winSeats ≤20 / winBuys ≤15", rk.active.length === 15 && rk.winSeats.length === 20 && rk.winBuys.length === 15);
+    const p5 = { lhb: { day: "2026-12-03", sameDay: true, rows: [], count: 1 } };
+    const y5 = await Y.attach(p5, { summary: () => Promise.resolve(summaryFixture(3)), rank: many, save: false });
+    chk("⑦h attach 带 rank 后体积仍 < 40 KB（三块都截断）", y5.ok === true && JSON.stringify(y5).length < 40 * 1024, JSON.stringify(y5).length + " B");
+    const tmp2 = require("fs").mkdtempSync(require("os").tmpdir() + "/yz-");
+    const w1 = YS.saveIfMissing(tmp2, "2026-12-03", many);
+    const w2 = YS.saveIfMissing(tmp2, "2026-12-03", many);
+    const back = YS.read(tmp2, "2026-12-03");
+    chk("⑦i 存档：首次写、第二次跳过（幂等）、读回 day 一致", w1.saved === true && w2.saved === false && back.day === "2026-12-03" && (back.active || []).length === 30);
+    chk("⑦j 存档：失败不抛（rank 不可用 ⇒ saved:false）", YS.saveIfMissing(tmp2, "2026-12-03", { ok: false }).saved === false);
+    require("fs").rmSync(tmp2, { recursive: true, force: true });
+  }
+
+  /* ==================== 8. 高频活跃席位（2026-12-03，免费挖掘）：过滤/阈值/标签/落盘 ==================== */
+  console.log("\n=== 8. 高频活跃席位（免费挖掘） ===");
+  {
+    const fs2 = require("fs"), os2 = require("os"), path2 = require("path");
+    const tmp3 = fs2.mkdtempSync(path2.join(os2.tmpdir(), "yzact-"));
+    const sdir = path2.join(tmp3, "lhb", "seats"); fs2.mkdirSync(sdir, { recursive: true });
+    const knownName = Object.keys(require(path2.resolve(__dirname, "..", "src", "shared", "youzi_seats.js")).seats)[0];
+    const mk = (day, rows) => fs2.writeFileSync(path2.join(sdir, day + ".json"), JSON.stringify({ day: day, buy: rows, sell: [] }));
+    const A = { name: "某某证券股份有限公司测试路证券营业部", code: "1", stock: "600000", buy: 2e8, sell: 0 };
+    const B = { name: "中小投资者", code: "2", stock: "600000", buy: 9e8, sell: 0 };
+    const C = { name: "深股通专用", code: "3", stock: "600000", buy: 9e8, sell: 0 };
+    const D = { name: "机构专用", code: "4", stock: "600000", buy: 9e8, sell: 0 };
+    const E = { name: knownName, code: "5", stock: "600000", buy: 9e8, sell: 0 };
+    const F = { name: "少上榜营业部", code: "6", stock: "600000", buy: 5e8, sell: 0 };
+    for (let i = 1; i <= 5; i++) mk("2026120" + i, [A, B, C, D, E].concat(i <= 2 ? [F] : []));
+    const m = YA.mine(tmp3, {});
+    chk("⑧a 挖掘：只剩「新面孔且达标」的 1 席（股通/机构/中小投资者/名单已覆盖全部剔除）", m.ok && m.n === 1 && Object.keys(m.seats).length === 1, JSON.stringify(Object.keys(m.seats)));
+    const only = Object.values(m.seats)[0];
+    chk("⑧b 达标条件：days=5 / net=10 亿（5 天各 2 亿）", only.days === 5 && Math.round(only.net / 1e8) === 10);
+    chk("⑧c 阈值可调：minDays=6 时 0 条（5 天不够）", YA.mine(tmp3, { minDays: 6 }).n === 0);
+    chk("⑧d 阈值可调：minNet=20 亿时 0 条", YA.mine(tmp3, { minNet: 2e9 }).n === 0);
+    const emptyDir = fs2.mkdtempSync(path2.join(os2.tmpdir(), "yzact0-"));
+    chk("⑧e 无席位档/不足 3 天 ⇒ ok:false + 原因（不挖、不猜）", (() => { const r = YA.mine(emptyDir, {}); return r.ok === false && /席位档/.test(String(r.why || "")); })());
+    const w = YA.write(tmp3, m); YA._reset();
+    chk("⑧f 落盘：data/youzi/active_YYYYMMDD.json 写成功，load 读回同一条", fs2.existsSync(w) && Object.keys(YA.load(tmp3)).length === 1);
+    const tag = YA.tagOf(only.name, tmp3);
+    chk("⑧g 标签诚实：cats=[active] / conf=C / tag=高频活跃（**不叫游资**）", tag && tag.cats[0] === "active" && tag.conf === "C" && tag.tag === "高频活跃" && tag.days === 5);
+    chk("⑧h 未命中的席位 ⇒ null（不补标）", YA.tagOf("不存在的营业部", tmp3) === null);
+    const f1 = YA.ensureFresh(tmp3, {}), f2 = YA.ensureFresh(tmp3, {});
+    chk("⑧i ensureFresh 幂等：第一次写/命中、第二次 cached", (f1.ok && f1.cached) || (f1.ok && f1.wrote) ? f2.ok === true && f2.cached === true : false);
+    fs2.rmSync(tmp3, { recursive: true, force: true }); fs2.rmSync(emptyDir, { recursive: true, force: true });
   }
 
   console.log("\n" + (fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 通过 " + pass + " 项（全部通过）"));

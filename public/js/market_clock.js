@@ -42,7 +42,8 @@ function mcPollMs(kind, now, freqMs) {
     return 60000;
   }
   if (hm >= 9 * 60 + 15 && hm < 15 * 60 + 5) return 60000;
-  if (hm >= 15 * 60 + 5 && hm < 18 * 60 + 30) return 300000;
+  if (hm >= 15 * 60 + 5 && hm < 18 * 60) return 300000;
+  if (hm >= 18 * 60 && hm < 19 * 60 + 30) return 60000;   /* ★ 2026-12-03：龙虎榜 18:05 定版 —— 18:00–19:30 每 60s，让游资/胜率榜尽快落地 */
   return 0;
 }
 
