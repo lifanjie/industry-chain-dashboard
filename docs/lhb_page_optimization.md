@@ -299,3 +299,35 @@ node test/page_probe.js --page=lhb           # 1920 ✓ · console error 0
 node test/page_probe.js --page=lhb --mobile  # 390 ✓ · 无横滚
 node tools/class_audit.js && npm run lint && node tools/pack_deploy.js --check && npm run check
 ```
+
+## 游资名单的「免费更新」两条通道（2026-12-03）
+
+背景：游资身份**没有免费接口字段**（ashareapi 的 `lhb-seats.is_youzi` 是机构版 ¥199/月）。所以分两条：
+
+### 通道 A：换一份公开名单（半自动，需要你在有网的机器上取文件）
+上游是公开项目 `quantskills/skill-b7-lhb-monitor`（GPL-3.0，README 见 `archive/dev-out/_youzi_readme.md`）；
+**本机访问 GitHub 会失败**（实测 `fetch failed`），所以由人下载、机器校验：
+```bash
+# 1) 下载上游 seat_yyb_map.json（或它导出的 CSV）到本地任意目录
+# 2) 转成更新器要的 CSV（表头固定：营业部全称/游资标签/标签类型/置信度）
+node tools/youzi_seats_import.js --from=seat_yyb_map.json --out=data/youzi/incoming/seats.csv
+# 3) 先看 diff（不写盘）
+node tools/youzi_seats_update.js --from=data/youzi/incoming/seats.csv
+# 4) 确认后写入（会同时写 A/B 主文件与 C 层文件，原子替换）
+node tools/youzi_seats_update.js --from=data/youzi/incoming/seats.csv --version=2026-12-03 --apply
+# 5) 自检 + 重启服务（名单是 STATIC_OK 模块，进程内 require，不重启不生效）
+node tools/youzi_seats_update.js --check
+```
+口径：只收 A-高/B-中（C 只补 A/B 未覆盖的席位）；量化类与 C 层**永不取名号**；名称全等匹配，不做模糊。
+
+### 通道 B：自有席位档挖「高频活跃」（全自动、零外部依赖）
+我们自己的 `data/lhb/seats/*.json`（每个交易日一份，含营业部/买卖/净额/个股）就是免费样本：
+```bash
+node src/server/youzi_active.js --json            # 看候选（默认：近 20 天 · 上榜≥5 天 · 净买≥1亿）
+node src/server/youzi_active.js --write           # 落档 data/youzi/active_YYYYMMDD.json
+node src/server/youzi_active.js --days=10 --min-days=3 --min-net=5e7 --list   # 换窗口看更宽的候选
+```
+- 自动刷新：`/api/lhb` 命中当日定版数据时会顺手 `ensureFresh`（一天一次；失败不影响响应）；
+- 标签口径：`cats:["active"] · conf:"C" · tag:"高频活跃"` —— **只证明"反复大额上榜"，不指认游资**，
+  页面放在**低置信区**（不进 A/B 排序）；
+- 剔除项（实测会霸榜）：`股通专用 / 机构专用 / 总部 / 分公司 / 中小投资者 / 证券自营 / 资产管理`。
