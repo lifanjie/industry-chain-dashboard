@@ -254,7 +254,7 @@ const fakePaid = (opt) => {
     const sv = fs.readFileSync(P("server.js"), "utf8");
     const upSrc = fs.readFileSync(P("src", "server", "ulist_paid.js"), "utf8");
     chk("★ server.js 有付费主源分支（且判在既有降级分支**之前**）",
-      /ULIST_PAID\.enabled\(\)\)\s*\{\s*ulistPaid\(res, secids\); return; \}/.test(sv) &&
+      /ULIST_PAID\.enabled\(\)\)\s*\{\s*ulistPaid\(res, secids[^;]*\); return; \}/.test(sv) &&   /* ★ 2026-12-03：允许第三个参数（竞价页 ttl 透传） */
       sv.indexOf("ULIST_PAID.enabled()") < sv.indexOf("ulistCooling()"));
     chk("★ 主源失败会落回既有链路（ulistFallback）", /ULIST_PAID\.serve\([\s\S]{0,1400}?if \(!served && !res\.headersSent\) ulistFallback\(res, secids\)/.test(sv));
     chk("★ 惰性取数口（顶层不许 require 可选 SDK，否则成硬依赖）",
