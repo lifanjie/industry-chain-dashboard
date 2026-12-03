@@ -23,7 +23,7 @@
   function rowHtml(x) {
     var label = x.alias ? esc(x.alias) : (x.cats && x.cats.indexOf("active") >= 0 ? "活跃" : (x.cats && x.cats.indexOf("youzi") >= 0 ? "游资" : "量化"));
     var codes = (x.codes || []).slice(0, 6).map(function (c) {
-      return "<button class='yzcode' type='button' data-yz-code='" + esc(c) + "' title='在下方榜单定位 " + esc(c) + "'>" + esc(c) + "</button>";
+      return "<button class='yzcode' type='button' data-yz-code='" + esc(c) + "' title='打开右侧详情 " + esc(c) + "（不在当前页时先筛出）'>" + esc(c) + "</button>";
     }).join("");
     var more = (x.codes || []).length > 6 ? "<span class='sub'> +" + ((x.codes || []).length - 6) + "</span>" : "";
     return "<tr><td class='yzname'><b>" + label + "</b>" +
@@ -93,6 +93,7 @@
 
   var retried = false;
   function render(S) {
+    mount();   /* ★ 2026-12-03：此前 mount 没有调用点 ⇒ 点击监听从未挂上（死点击） */
     var box = $("youziBox");
     if (!box) return;
     box.innerHTML = panelHtml(S);
@@ -106,16 +107,37 @@
     }
   }
 
-  /* 个股点击 = 写入搜索框（复用既有筛选，不新开页面/不发请求） */
+  /** 点「涉及个股」= 打开本页既有的右侧个股详情抽屉：
+   *  ① 该行在当前页 ⇒ 直接点它（复用 lhb_app.openLhb 的完整上下文：zt/同榜/产业链/席位）；
+   *  ② 不在当前页（主表分页）⇒ 先用搜索框筛出这一行再点；
+   *  ③ 仍找不到 ⇒ 还原搜索框并返回 false（调用方退化为「只筛选」，不静默、不留空筛选）。
+   *  `doc` / `q` 可注入（套件零 DOM 测）。 */
+  function openCode(code, doc, q) {
+    doc = doc || document; q = q || $("q");
+    if (!code) return false;
+    var sel = "#lhbTbl tbody tr[data-code=\"" + code + "\"]";
+    var tr = doc.querySelector(sel);
+    if (tr) { tr.click(); return true; }
+    if (!q) return false;
+    var prev = q.value;
+    q.value = code; q.dispatchEvent(new Event("input", { bubbles: true }));
+    tr = doc.querySelector(sel);
+    if (tr) { tr.click(); return true; }
+    q.value = prev; q.dispatchEvent(new Event("input", { bubbles: true }));
+    return false;
+  }
+  /* 点击入口：优先开详情；实在找不到才退回旧行为（只筛选）。 */
   function onClick(e) {
     var t = e.target;
     if (!t || !t.closest) return;
     var btn = t.closest("[data-yz-code]");
     if (!btn) return;
-    var q = $("q"), code = btn.getAttribute("data-yz-code");
-    if (!q || !code) return;
-    q.value = code;
-    q.dispatchEvent(new Event("input", { bubbles: true }));
+    var code = btn.getAttribute("data-yz-code");
+    if (!code) return;
+    e.preventDefault();
+    if (openCode(code)) return;
+    var q = $("q");
+    if (q) { q.value = code; q.dispatchEvent(new Event("input", { bubbles: true })); }
   }
   var mounted = false;
   function mount() {
@@ -125,5 +147,5 @@
   }
 
   window.LhbYouzi = { render: render, mount: mount, panelHtml: panelHtml, rowHtml: rowHtml,
-    _pure: { panelHtml: panelHtml, rowHtml: rowHtml, yi: yi } };
+    _pure: { panelHtml: panelHtml, rowHtml: rowHtml, yi: yi, openCode: openCode } };
 })();

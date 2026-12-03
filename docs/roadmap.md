@@ -1389,3 +1389,15 @@ npm run check
 **实测**：`--once` 首跑 → 下载 + 转换 **317 席**（A/B 191 + C-only 126），写入覆盖档；**再跑 → `noop`（sha 未变）**；旧版本覆盖档（2026-06-24）对模块（2026-11-30）**不生效**（版本门槛按预期拦住）；`test_lhb_youzi` 新增 §9（9 条：旧版不生效 / 新版生效 / 未命中 null / 坏 JSON / 首跑 / noop 不重调 / 变化写档 / 403 不动旧档 / 更新器失败记 lastError）→ **38 项全绿**。
 
 **判据**：`node src/server/youzi_sync.js --once --dry` · `node test/test_lhb_youzi.js` · `npm run check`
+
+## §八百一十一 游资席位「涉及个股」点击 → 右侧详情（2026-12-03 夜）
+
+**发现**：面板的点击**从来没生效过** —— `lhb_youzi.js` 里 `onClick` 写好了（写 `#q` 筛选），但 `mount()` **全仓没有调用点**（只有定义与导出）⇒ 事件监听从未挂上；同时用户要的不是"定位"，是**右侧个股详情**。
+
+**改法（只动 `public/js/lhb_youzi.js`，130 → 151 行；`lhb_app.js` 901/901 与 `lhb_detail.js` 602/602 一行没动）**：
+- `render()` 首行补 `mount()`（幂等，修死绑定）；
+- 新增 `openCode(code, doc, q)`：① 当前页有 `tr[data-code]` ⇒ 直接 `tr.click()`（复用 `lhb_app.openLhb` 的完整上下文：zt/同榜/产业链/席位）；② 主表分页导致不在当前页 ⇒ 先写 `#q` 筛出再点；③ 两次都空 ⇒ **还原搜索框**并返回 false，调用方退化为"只筛选"（不静默、不留空筛选）；
+- 高胜率买入 / 活跃席位两个块的股票代码也改成 `data-yz-code` 按钮（三处统一入口）；tooltip 改「打开右侧详情（不在当前页时先筛出）」。
+
+**实测（浏览器，真服务）**：`node test/page_probe.js --page=lhb --eval=…` 点第一个 `.yzcode` → `{"clicked":"600156","open":true,"cls":true,"title":"华升股份"}`（`#lhbDrawer` 打开、`body.drawerOpen`、标题正确）。
+**判据**：`node test/test_lhb_youzi_ui.js`（**25 项**，新增 ⑮–⑲：导出+render 调 mount / 直通点行 / 需先筛选 / 两次都空还原 / 三块都有 data-yz-code）· `node test/test_lhb.js`（171 项）· `npm run check` 全绿；`sw.js` CACHE v270 → **v271**。

@@ -97,5 +97,27 @@ console.log("\n=== 2. 页面契约 / 四处登记 / 红线 ===");
     !/<script(?![^>]*\bsrc=)[^>]*>/i.test(html) && !/\son[a-z]+\s*=/i.test(html));
 }
 
+/* ---------------- 1c. 点「涉及个股」= 打开右侧详情（2026-12-03） ---------------- */
+console.log("\n=== 1c. 点击涉及个股 → 右侧详情 ===");
+{
+  chk("⑮ 导出 openCode + render 里真的调了 mount（此前 mount 无调用点 ⇒ 点击是死的）",
+    !!U && typeof U._pure.openCode === "function" && /function render\(S\) \{\s*\n\s*mount\(\);/.test(read("public/js/lhb_youzi.js")));
+  const mkRow = () => { const r = { clicks: 0 }; r.click = () => { r.clicks++; }; return r; };
+  const row1 = mkRow();
+  const q1 = { value: "", dispatchEvent: () => { q1.ev = (q1.ev || 0) + 1; } };
+  const ok1 = U._pure.openCode("600000", { querySelector: () => row1 }, q1);
+  chk("⑯ 当前页有行 ⇒ 直接点行（1 次），搜索框不动", ok1 === true && row1.clicks === 1 && q1.value === "" && !q1.ev);
+  const row2 = mkRow(); let n2 = 0;
+  const q2 = { value: "旧值", dispatchEvent: () => { q2.ev = (q2.ev || 0) + 1; } };
+  const doc2 = { querySelector: () => (++n2 === 1 ? null : row2) };
+  const ok2 = U._pure.openCode("300001", doc2, q2);
+  chk("⑰ 不在当前页 ⇒ 写搜索框筛出后点开，筛选中保留", ok2 === true && row2.clicks === 1 && q2.value === "300001" && q2.ev >= 1);
+  const q3 = { value: "原值", dispatchEvent: () => { q3.ev = (q3.ev || 0) + 1; } };
+  const ok3 = U._pure.openCode("999999", { querySelector: () => null }, q3);
+  chk("⑱ 两次都空 ⇒ 返回 false + 搜索框还原（负向：不静默留空筛选）", ok3 === false && q3.value === "原值" && q3.ev === 2);
+  chk("⑲ 三个块都挂了 data-yz-code（A/B 表 + 高胜率买入 + 活跃席位）",
+    (read("public/js/lhb_youzi.js").match(/data-yz-code/g) || []).length >= 3);
+}
+
 console.log("\n" + (fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 通过 " + pass + " 项（全部通过）"));
 process.exit(fail ? 1 : 0);
