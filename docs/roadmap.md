@@ -1480,3 +1480,19 @@ v8（`docs/lhb_prob_v8_prereg.md`）：逐日 `shift = logit(r_recent) − logit
 **实测**：`pollMs(auction,10:30)=60000`、`14:45=15000`、`19:00=0`；`ttlParam(09:26)="&ttl=15000"`、`(10:30)="&ttl=60000"`、`(19:00)=""`；页面探针 00:40 → `pollM=0`、`ttl=""`、无 console error。**调用量**：390 → **≈480 次/日**（+90，一次 `snapshot-batch` 批量 ≤200 只 ⇒ 每次请求 1 次付费调用，与池子 2 只/100 只无关）。
 **门禁**：`test_limitup_ui` 45（⑪b 加 10:30/14:45/ttlParam 向量）· `test_auction` 63（加 `MarketClock.ttlParam` / `document.hidden`）· `test_dashboard` 只剩数据态「快照覆盖」· `lint` · `pack --check` · `constraints`。
 **不做**：热/冷分组拆请求 —— batch 一次 1 次调用，拆成两组 = 每 tick 2 次，反而更贵；付费缓存整份替换，分组会互相打穿。
+
+## §八百〇八 部署阿里云：连过三道门（其中两道是「测试自己漂了」）+ 卡在收盘链的时间窗（2026-12-03 10:2x）
+
+**目标**：把本地改动发到阿里云生产。deploy.js 按设计**不允许**跳过 `npm run check`，所以先把门清干净：
+
+| # | 红灯 | 性质 | 处理 |
+|---|---|---|---|
+| 1 | `test_dashboard` 行情快照覆盖 2712/2716 | **数据态**（19:40 chainfill 加了 4 只，快照停在 09:19） | 用生成器 `node src/server/snapshot.js` 重抓：东财仍限流、腾讯降级补回 **2716/2716** ⇒ 覆盖转绿 |
+| 2 | `test_cyq` 直方图重心 6 只 >25% | 判据本身对高振幅票失真（50 桶量化） | **用户拍板**：振幅 >10x 的票不计入 → 剩 3 只 ≤4（提交 `757a0b1`） |
+| 3 | `test_lhb_ops` ⑧ 行数硬编码 896 | 测试自带的副本比 lint（896+5）更严，lhb_app 900 行就假红 | 改读 `lint_baseline.json` 基线 + 5（提交 `f859848`） |
+| 4 | `test_ulist_paid` 付费主源分支正则 | 我的 ttl 直通让调用多了一个参数 ⇒ 正则写死两参 | 允许可选第三参（提交 `f2b2c2f` 级） |
+| 5 | `test_badge_clock` N312 三连红 | **我自己造成的**：10:09 在**盘中**跑了 `npm run picks` ⇒ 选股/预告/作战单是不同时刻的产物（picks_data.turns 0 vs watch 8、短线/中线名单与 night 不一致） | **必须等收盘后**重跑链才有意义（盘中快照一直在动，两个步骤必然对不上） |
+
+**现状**：本地 `npm run check` 只剩 N312 三条（盘中原生不一致）；生产仍是 11-27 的代码与数据（sw **v249**）。服务在跑、NRestarts 0、磁盘 26G 空闲、两份备份可用。
+**下一步（收盘后 15:05+）**：`npm run picks`（或等收盘链自动跑）→ `npm run check` 全绿 → `node scripts/deploy.js` → 验 `sw v267+` / NRestarts 0 / 二审三轮链。
+**教训**：**收盘链不能在盘中补跑** —— 它的每一步都吃"当前快照"，picks 一步就要跑 29 分钟，跑完再做 leftside 时盘口已经变了，N312 这种"同一次运行的两个出口必须逐字相同"的守卫必然红。
