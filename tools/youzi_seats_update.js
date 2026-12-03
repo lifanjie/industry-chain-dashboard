@@ -201,9 +201,9 @@ const confCounts = seats => {
 };
 
 function main() {
-  const KNOWN = ["--from", "--version", "--source", "--apply", "--check", "--help", "-h", "--include-c", "--min-conf"];
+  const KNOWN = ["--from", "--version", "--source", "--apply", "--check", "--out", "--help", "-h", "--include-c", "--min-conf"];
   const _g = require("../src/shared/cli_flags.js").apply(process.argv.slice(2), KNOWN,
-    "用法：node tools/youzi_seats_update.js --from=<csv|json> [--version=YYYY-MM-DD] [--source=…] [--include-c|--min-conf=B] [--apply] | --check");
+    "用法：node tools/youzi_seats_update.js --from=<csv|json> [--version=YYYY-MM-DD] [--source=…] [--include-c|--min-conf=B] [--apply] [--out=<runtime-json>] | --check");
   if (_g.exit !== null) process.exit(_g.exit);
   const args = process.argv.slice(2);
   const opt = n => { const a = args.find(x => x.indexOf("--" + n + "=") === 0); return a ? a.slice(n.length + 3) : ""; };
@@ -258,9 +258,16 @@ function main() {
   [d.added, d.removed, d.changed].forEach((arr, i) => {
     if (arr.length) console.log((["  新增：", "  删除：", "  变更："][i]) + arr.slice(0, 8).join("、") + (arr.length > 8 ? " …" : ""));
   });
-  if (!APPLY) { console.log("（dry-run）确认后加 --apply 写入 " + path.relative(ROOT, OUT)); process.exit(0); }
-  /* 两个文件一起写：先临时再 rename（各自原子）；C 层先写，主文件后写（主文件 require 它）。 */
   const writeAtomic = (file, text) => { const tmp = file + "." + process.pid + ".tmp"; fs.writeFileSync(tmp, text, "utf8"); fs.renameSync(tmp, file); };
+  /* ★ 2026-12-03：`--out=<json>` = 写**运行时覆盖档**（data/youzi/seats.json），与 `--apply` 互不依赖。
+   *   定时器只用它：仓库文件不动（不脏工作区），进程内经 mtime 缓存即时生效。 */
+  const OUTJ = opt("out");
+  if (OUTJ) {
+    writeAtomic(path.resolve(ROOT, OUTJ), JSON.stringify({ version: version, source: source, builtAt: new Date().toISOString(), seats: next.seats }, null, 0));
+    console.log("✓ 覆盖档 " + OUTJ + "（v" + version + " / " + names + " 个营业部）");
+  }
+  if (!APPLY) { console.log("（dry-run）确认后加 --apply 写入 " + path.relative(ROOT, OUT) + (OUTJ ? "（覆盖档已写）" : "")); process.exit(0); }
+  /* 两个文件一起写：先临时再 rename（各自原子）；C 层先写，主文件后写（主文件 require 它）。 */
   writeAtomic(OUT_C, buildCText(next.seats, version, source));
   writeAtomic(OUT, buildModuleText(next.seats, version, source));
   console.log("✓ 已写入 " + path.relative(ROOT, OUT) + "（A/B 层） 与 " + path.relative(ROOT, OUT_C) + "（C-低层）" +

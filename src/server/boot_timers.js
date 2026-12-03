@@ -330,3 +330,4 @@ try {
     console.log("[h1h2] H1/H2 购买提示已启用：14:50 盘中 + 16:00 盘后（H1H2_OFF=1 关）");
   }
 } catch (e) { console.error("[h1h2] 启动失败：" + e.message); }
+try { require(ROOT + "/src/server/youzi_sync.js").start(); } catch (e) { console.log("[youzi-sync] 启动失败：" + e.message); }   /* ★ 2026-12-03 游资名单定时同步（GitHub API → 覆盖档，不写 src、不重启） */

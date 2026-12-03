@@ -17,6 +17,8 @@ const Y = require(path.resolve(__dirname, "..", "src", "server", "lhb_youzi.js")
 const LR = require(path.resolve(__dirname, "..", "src", "fetch", "lhb_rank.js"));
 const YS = require(path.resolve(__dirname, "..", "src", "server", "youzi_rank.js"));
 const YA = require(path.resolve(__dirname, "..", "src", "server", "youzi_active.js"));
+const YL = require(path.resolve(__dirname, "..", "src", "fetch", "youzi_seats_live.js"));
+const YSY = require(path.resolve(__dirname, "..", "src", "server", "youzi_sync.js"));
 
 let pass = 0, fail = 0;
 function chk(label, ok, detail) {
@@ -150,6 +152,42 @@ function summaryFixture(nStocks) {
     const f1 = YA.ensureFresh(tmp3, {}), f2 = YA.ensureFresh(tmp3, {});
     chk("⑧i ensureFresh 幂等：第一次写/命中、第二次 cached", (f1.ok && f1.cached) || (f1.ok && f1.wrote) ? f2.ok === true && f2.cached === true : false);
     fs2.rmSync(tmp3, { recursive: true, force: true }); fs2.rmSync(emptyDir, { recursive: true, force: true });
+  }
+
+  /* ==================== 9. 定时同步：覆盖档读取 + 版本门槛 + sync 注入 ==================== */
+  console.log("\n=== 9. 定时同步（覆盖档 / 版本门槛 / GitHub API 注入） ===");
+  {
+    const fs3 = require("fs"), os3 = require("os"), path3 = require("path");
+    const t9 = fs3.mkdtempSync(path3.join(os3.tmpdir(), "yzsync-"));
+    const ov = path3.join(t9, "youzi", "seats.json");
+    const put = (ver, seats) => { fs3.mkdirSync(path3.dirname(ov), { recursive: true }); fs3.writeFileSync(ov, JSON.stringify({ version: ver, source: "t", seats: seats })); YL._reset(); };
+    put("2026-06-24", { "测试营业部A": { cats: ["youzi"], alias: "X", conf: "A" } });
+    chk("⑨a 覆盖档版本旧于模块 ⇒ 不生效（返回 null，不抛）", YL.tagOf("测试营业部A", t9) === null);
+    put("2099-01-01", { "测试营业部A": { cats: ["youzi"], alias: "X", conf: "A" } });
+    const hit = YL.tagOf("测试营业部A", t9);
+    chk("⑨b 覆盖档版本新 ⇒ 生效，形状与模块一致（cats/alias/conf + from=live）", !!hit && hit.cats[0] === "youzi" && hit.alias === "X" && hit.conf === "A" && hit.from === "live");
+    chk("⑨c 未命中 ⇒ null（不补标）", YL.tagOf("不存在的营业部", t9) === null);
+    fs3.writeFileSync(ov, "{坏 JSON"); YL._reset();
+    chk("⑨d 坏 JSON ⇒ null（不抛、不装死）", YL.tagOf("测试营业部A", t9) === null);
+    /* --- syncOnce：注入 fetch/run，零网络 --- */
+    const shaA = "a".repeat(40), shaB = "b".repeat(40);
+    const commits = (sha) => Promise.resolve([{ sha: sha, commit: { committer: { date: "2026-12-04T00:00:00Z" } } }]);
+    const contents = (csv) => Promise.resolve({ content: Buffer.from(csv).toString("base64") });
+    const stub = (sha, csv) => (url) => (url.indexOf("/commits") >= 0 ? commits(sha) : contents(csv));   /* 按 URL 分派：提交 vs 内容 */
+    const csv0 = "营业部全称,游资标签,标签类型,置信度\n某营业部,某游资,游资,A-高\n";
+    const mk = (f, runImpl) => YSY.syncOnce({ dir: t9, fetch: f, run: runImpl, dry: false });
+    const r1 = await mk(stub(shaA, csv0), () => "");
+    chk("⑨e 首次（无记录）⇒ 下载 + 调更新器 + 写 upstream.json", r1.ok === true && !!YSY.readMeta(t9).sha && fs3.existsSync(YSY.incomingOf(t9, shaA)));
+    const r2 = await mk(stub(shaA, csv0), () => { throw new Error("不该再跑更新器"); });
+    chk("⑨f 提交未变 ⇒ noop，且**不再调更新器**", r2.ok === true && r2.noop === true);
+    const r3 = await mk(stub(shaB, csv0), (args) => { const out = args.find(x => x.indexOf("--out=") === 0).slice(6); fs3.mkdirSync(path3.dirname(out), { recursive: true }); fs3.writeFileSync(out, JSON.stringify({ version: "2026-12-04", seats: { "新面孔营业部": { cats: ["youzi"], alias: null, conf: "C" } } })); return "ok"; });
+    chk("⑨g 提交变化 ⇒ 写覆盖档 + upstream.sha 前进", r3.ok === true && YSY.readMeta(t9).sha === shaB && JSON.parse(fs3.readFileSync(ov, "utf8")).seats["新面孔营业部"].conf === "C");
+    const before = fs3.readFileSync(ov, "utf8");
+    const r4 = await mk(() => Promise.reject(new Error("GitHub 403")), () => "");
+    chk("⑨h 取提交失败 ⇒ ok:false + 旧覆盖档一个字节不动", r4.ok === false && /403/.test(r4.why) && fs3.readFileSync(ov, "utf8") === before);
+    const r5 = await mk(stub("c".repeat(40), csv0), () => { throw new Error("更新器炸了"); });
+    chk("⑨i 更新器失败 ⇒ ok:false + lastError 记录，覆盖档不动", r5.ok === false && /更新器/.test(r5.why) && /更新器炸了/.test(String(YSY.readMeta(t9).lastError || "")));
+    fs3.rmSync(t9, { recursive: true, force: true });
   }
 
   console.log("\n" + (fail ? "✗ 失败 " + fail + " 项 / 通过 " + pass + " 项" : "✓ 通过 " + pass + " 项（全部通过）"));

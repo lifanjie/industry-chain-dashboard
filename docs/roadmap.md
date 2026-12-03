@@ -22,7 +22,7 @@
 > · [docs/roadmap/2026-Q4-3.md](2026-Q4-3.md) —— 51 节（§§六百二十七 那条浏览器失败的定性：**判据的假设太窄**，修正后 41/41 全过（2026-10-04） → §§六百五十三 发布：两处显示缺陷修复上线生产（壳 v108 → v114）（2026-10-06）），2497 行
 > · [docs/roadmap/2026-Q4-4.md](2026-Q4-4.md) —— 47 节（§§六百五十四 可行性核查：用 `ashare_kline_full` 扩长历史面板（只读，未改任何数据）（2026-10-08） → §§六百五十七 给「第 5 项」补上**接线守卫**：删掉那句接线之前，全仓**没有任何断言会红**（2026-10-08）），2471 行
 > · [docs/roadmap/2026-Q4-5.md](2026-Q4-5.md) —— 74 节（§§六百五十六 收尾全套抓到 9 项失败 ⇒ 5 项是我上轮的流程漏检 → §§七百一十 隔夜美股名称/分类 v3（2026-11-09）），2465 行
-> · [docs/roadmap/2026-Q4-6.md](2026-Q4-6.md) —— 36 节（§§七百一十一 看板设计优化 + 消息面 / 选股连榜拆成独立页（2026-11-09） → §§七百三十六 pro 端点面全量探形 + market-kline 额度实测（+500 确认）；顺手纠正自己一条错判（2026-11-14）），1246 行
+> · [docs/roadmap/2026-Q4-6.md](2026-Q4-6.md) —— 39 节（§§七百一十一 看板设计优化 + 消息面 / 选股连榜拆成独立页（2026-11-09） → §§七百四十 2220 池 picks 第二轮：`panelReport` 聚合数组流式化（2026-11-14）），1362 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -200,126 +200,6 @@ PE —— 逐只 **2220 次 ≈43 分钟**（1.176s/只）/ `snapshot-batch` **1
   要么等它提交后我再来跑门；**本轮不去替别人的 WIP 收口**（会把他的活卷进我的提交）。
 - 批量族仍不可用：要**专业版（¥99）**，需用户拍板；本轮只登记"存在与门槛"，**没改任何调用路径**。
 - 未核事项 6 条已写进台账 §7（`index-list` 1223 个 · `fund-flow` 历史区间 · 各端点日额度 · 厂商吞吐读数 · `market-kline` · `auction` 档位），**不许当结论用**。
-
-## §七百三十四 换专业版 Key 并落到生产：pro 实测 500k / per_min 300 / 13 项逐端点额度；批量族仍未接线（2026-11-14）
-
-**缘起**：用户购买专业版 Key，要求"帮我用上"。
-
-**做了什么（0 行运行代码改动，只换凭据 + 重启 + 改文档）**
-- **Key 落到两处**（值不进文档、不进日志）：① **用户级环境变量**（Windows `setx`）—— 这是常驻服务真正读的地方；
-  ② `.env`（gitignored，`server.js` 第 2 行的兜底加载器读它）。
-  ⚠ 关键机制本轮实测确认：**环境变量优先** —— `server.js` 的加载器写的是 `if (m && !process.env[m[1]])`，
-  ⇒ 环境里已有旧值时**只改 `.env` 不生效**（这正是"改了配置文件没反应"的成因）。
-- **重启常驻服务**让新 Key 生效：旧 pid **27960**（11-13 22:28 起）→ 终止 → `Start-ScheduledTask dsh-dashboard`
-  → 新 **pid 21512（13:14:08）**；`GET /` **302**、`/auth` **401**（守卫正常）、启动补算 **成功 4 / 跳过 10 / 失败 0（9.7s）**。
-  这天是**周末**（`trading_days.dayStateOf` = `weekend`）⇒ 挑的是最低风险窗口。
-- 台账 `docs/ashareapi接口说明.md` 全页按 pro 重算（§1.1 两档对照 · §1.2 换 Key 落地位置 · §2.2 额度/能力两列 · §3 纪律 1 纠正）；
-  `docs/deploy.md` §三 补「Key 生效顺序」与换档说明。
-
-**实测数字（同一台机、同一个 `/v1/usage`）**
-
-| 读数 | standard（旧 Key，12:5x） | **pro（新 Key，13:2x）** |
-|---|---|---|
-| `tier` | `standard` | **`pro`** |
-| 买断总量 | 100,000（left **98,648**） | **500,000**（left **499,991**） |
-| `per_min` | 120 | **300** |
-| `heavy_quotas` 项数 | **2**（`kline-full` 200 · `backtest` 30） | **13**（`market-kline`/`quote-batch`/`kline-batch`/`snapshot-batch`/`fund-batch`/`chip-batch`/`shareholder-batch`/`technical-batch` 各 **200** · `finance-batch`/`profile-batch` 各 **100** · `kline-full` **500** · `backtest` **300** · `backtest-batch` **20**） |
-| 本仓日预算闸 | 2000/日 | **2000/日（不随档位变）** |
-
-**pro 能力实测（换 Key 后，各 1 次调用）**：`snapshot-batch` **2/2**（`sh600519` 1435.26 / `pe_ttm` 21.84；`sz000001` 12.07 / 5.39）·
-`index-list` 翻页拉全 **1222**（500+500+222，去重仍 1222；⚠ 厂商清单写 1223，**差 1**，已入台账 §7 未核）·
-`fund-flow` 单日 + **区间**（`start`/`end` ⇒ 11-10…11-13 共 4 行，厂商说的"沪深支持历史区间"**成立**）·
-`auction` **84 行**（09:15–09:25 分钟级）。
-
-**"Key 确实在用"的证据面**：`data/logs/dashboard-20261113.log` 里
-`[ulist-fallback] 付费资金流补缺口：候选 1，实补 1，成功 1` ×**5**，与 `data/ashare_usage.json` 的 `used:8`（11-13）对得上
-⇒ 生产路径**确实在调付费端点**（走 `/v1/fund` 补资金流缺口），不是"配了却没被调用"。
-11-14 是周末、快照不动（`market_latest.ts` 仍是 `2026-11-13T07:06:51Z`）⇒ 当天没有新的付费调用可观察（如实记，不假装验证过）。
-
-**没做（及原因）**
-- **批量族接线**（`ashare_pe` 走 `snapshot-batch`、`ashare_quote` 走 `quote-batch`）：要写代码，而起点**工作区不干净**
-  （`?? src/core/picks_agg.js` + `M picks_panel.js` + `M test_backtest.js` + `M AGENTS.md`，且 `picks_core --reexport` 正在跑）
-  ⇒ 按"起点不干净不改代码"**没动**；接线后 `ashare_pe` 全池可从 **2220 次 ≈43 分钟** 降到 **12 次**，同时绕开 2000/日 预算闸。
-- **付费当主源**（`ASHARE_QUOTE_PRIMARY=1`）：**仍不建议** —— `/v1/quote` 无 PE/市值，切主源会让那两列整列变空（台账 §5）。
-- `data/pe_ttm.json` 未生成：当前付费只是**最后兜底**，不缺 PE；将来要切主源才需要（且届时应走 `snapshot-batch`，不是逐只）。
-
-**门禁**：本轮只改文档 + 换凭据，`npm run check` 应与上一轮**同一失败集合**（起点红，来自外来 picks_agg WIP）——
-判据 `diff <(grep -E "✗ 失败|^  - " /tmp/check-final.txt) <(grep -E "✗ 失败|^  - " /tmp/check-pro.txt)`。
-
-## §七百三十五 pro 能力全池对拍：snapshot-batch 的 PE/市值与生产口径一致（2220 只，12 次调用）（2026-11-14）
-
-**缘起**：上一轮换 pro 后停在"能调但没接线"。本轮先用 pro **量清楚"接了能拿到什么"**，再决定接线顺序——
-全程只读（12 次调用），不改任何代码与数据。
-
-**怎么测**：现池 **2220 只**按 200 只/批打 `/v1/snapshot-batch`（**12 次调用**），逐只与生产快照
-`data/market_latest.json`（`date=2026-11-13`；`pe` 来自腾讯 `f[39]`、`mcap` 以元记）对拍。
-
-| 指标 | 结果 |
-|---|---|
-| PE：付费 `pe_ttm` vs 生产 `pe` | **2220/2220 配对** · **2218 完全相等** · 1 只 ≤1% · 1 只 ≤5% · **>5% 零只** · 两边 `null` 均 0 |
-| 市值：付费 `total_market_cap`（亿）vs 生产 `mcap/1e8` | **2220/2220 配对** · **2218 完全相等** · 1 只 ≤1% · 1 只偏 **2.7%**（`301660` 884.47 亿 vs 861.46 亿） |
-
-**两个结论（都改变了原来的判断）**
-1. `pe_ttm` 的口径在**全池**成立（此前只有 13/13 小样本）⇒ `snapshot_paid.PE_SEMANTICS = "pe_ttm"` 得到加强证据。
-2. **"付费当主源会整列变空"只对 `/v1/quote` 成立**（9 字段）；`/v1/snapshot-batch` **同时给 PE 与市值**且全池对得上
-   ⇒ 那句话**不该推广成"付费源没法当主源"**。真要说，只能说"**quote 这条**当主源会缺列"。
-
-**接线约束（【算术】，输入见台账 §1.1/§8）**
-- 5 分钟快照回路 = 2220 ÷ 8 轮 ≈ **2304 次/日**（`/v1/quote` 块 300）：pro 500k 买断 ⇒ **≈217 天**（标准版 100k ⇒ ≈43 天）。
-- `snapshot-batch`：200 次/日 ÷ 12 次/轮 = **16 轮/日（≈30 分钟一轮）** ⇒ **喂不了 5 分钟回路**，只适合日频。
-- `ashare_pe` 日频补 PE：今天 **2220 次**（> 本仓 2000/日 闸，补不完）→ 改 batch **12 次**，顺带刷新市值。
-
-**没做（及原因）**：接线要改 `ashare_pe.js` / `ashare_source.js` / 对应测试，而**起点工作区仍不干净**
-（`?? src/core/picks_agg.js` + `M picks_panel.js` + `M test_backtest.js` + `M AGENTS.md`，13:18 还起了一次 picks 运行进程）
-⇒ 按"起点不干净不改代码"停手；且 `npm run check` 在这种起点上本来就红，改完**也无法用门禁证明**。
-方案已写进台账 §9（三步、各自判据、一次只改一处），等起点干净或用户明确授权即可执行。
-
-**文档**：`docs/ashareapi接口说明.md` 新增 §8（全池对拍）与 §9（接线方案），§2.2 的 `snapshot-batch` 行改为"全池跑通"。
-
-**付费在生产里的暴露面（实测，用来判断"升 pro 到底改变了什么"）**：`data/logs/` 覆盖 **25 天**，
-`付费资金流补缺口` 一共 **5 行、全部在 2026-11-13**（`候选1 实补1` ×5）；`ashareapi` 字样 **0 次**
-（快照付费兜底一次都没触发）⇒ **升 pro 本身不改变看板的数据面貌**；要变必须接线（台账 §9）。
-
-## §七百四十 2220 池 picks 第二轮：`panelReport` 聚合数组流式化（2026-11-14）
-
-> 并发提交说明：本轮原定 §七百三十六，与同日的 pro 端点面一节撞号；按后续节号顺延为 §七百四十（内容与提交时间不变）。
-
-**背景**：上一轮把 cache 2→0、峰值 7377→5437MB（本地）。本轮只动 `panelReport` 的聚合存储：
-`none`（未入选）组占 99%+ 行，却为它保留 `f/e/r/fo` 全量数组，再让 `statsOf` 复制+排序求
-**组统计根本不用的** median/std。
-
-**改动**：
-- 新增 `src/core/stat_stream.js`（80 行）：`list/push/stats/mean/winNet/merge/mergeXw`。
-  `none` 组走 O(1) 流式桶（n/sum/win/net），`new/hold2/hold3` 仍保留小数组（要 concat）；
-  过滤条件、求和顺序与 `statsOf` 逐值一致；`merge` 拒绝合并多个流式桶（防浮点求和顺序漂移）。
-- `src/core/picks_panel.js` 的 `acc/hacc/regAcc/prev20/xn/xg/xd` 全部改为 `Agg.*`；`winNetOf` 转调
-  `Agg.winNet`；`baseline/index/screenPortfolio` 仍走 `statsOf`（median 必需）。
-- `test/test_backtest.js` 加固定向量：流式聚合 vs `statsOf` 的 n/mean/win（含 null/NaN/Infinity）。
-- `AGENTS.md` src 模块 206→207；`tools/pack_deploy.js` 登记 `stat_stream`。
-  ⚠ 模块命名用 `stat_stream`（不是 `picks_agg`）：它**不是**从 `picks_core` 拆出的，
-  用 `picks_` 前缀会把 `picks-split-modules=27` 的口径悄悄改成 28。
-
-**实测（冻结副本 `--reexport`，cache 0 / GC_AT 0.45）**：
-
-| 配置 | 退出码 | 峰值 RSS（maxRSS） | 墙钟 | 产物 |
-|---|---|---|---|---|
-| 旧聚合 / 5120 | 0 | **5437MB** | ~24 min | 基线 |
-| **新聚合 / 5120** | **0** | **5198MB** | ~24 min | **逐字节一致** |
-| 新聚合 / 4608 | **134** | @4800MB（V8 堆溢出） | 24 min | — |
-| 新聚合 / 5120 / GC_AT 0.40 | 未完成（36min+，采样 5066MB） | — | 太慢 | — |
-
-`node tools/byte_diff.js ../dsh_memtest/R2d.js ../dsh_memtest/data/picks_data.js --mask-time`
-⇒ `✓ 归一化后逐字节一致`（233,927B / sha256 `4b65578111d305e5`）。
-⇒ 峰值 **−239MB（−4.4%）**，墙钟不变；生产 unit **不需要改档**（仍 5120/0.45）。
-**软目标 5.0GB 未达到**：4608 会 OOM，GC_AT 0.40 太慢 ⇒ 剩余峰值主要来自面板行对象与 churn，
-不是聚合数组；再往下要动行存储（L5），不在本轮。
-
-**门禁（本地）**：`test_backtest` **40/0** · `test_picks --fast` **292/0** · `npm run check` **exit 0** ·
-全套 `test_picks` **751/752**（唯一失败仍是 11b ①位置 |IC|=0.0505 的数据观测，未改断言） ·
-`pack_deploy --check` **两种模式都 ✓** · `check_requires` 532 文件 / 984 处 ✓ · `constraints` 18 条 ✓。
-**生产**：`--code-only` 已发布（backup `/opt/dashboard-backup-20261114-155214`、425 文件 / 29MB、
-HTTP 302 / NRestarts=0）；隔离副本实测与下一夜 03:10 结果在本节后续补记。
-
 
 ## §七百五十二 ④ chainfill 止损：把东财行业取数抽成 `chain_ind.js` 并接 `upstream_backoff`（2026-11-15）
 
@@ -1492,3 +1372,20 @@ npm run check
 - `test_cyq`「链级中位数与独立复算一致」红 ｜ agri/ai/chem/chips… —— 15:06 chainfill 给池子加了 18 只，`cyq_data` 还是 15:05 的旧池 ⇒ `node --expose-gc --max-old-space-size=4096 src/server/close_chain.js --only=cyq --force` 重算 194.1s 后转绿（256 项）。
 - `test_cyq`「直方图体积」859KB > 原上限 857KB —— **池子从 2511 涨到 2734**（+223 只），B/只 325 反而比池 2511 时的 320 更低 ⇒ 按测试自己写明的「只许因池子变大而重定」公式 ×2734/2182 → **933KB**，并把判据改成「<933KB **且** B/只 ≤400」双条件（只涨池不涨载荷才算过）。
 - `test_limitup_ui` ⑪b 也按新口径更新：涨停板 18:00–19:30 = 60s（原 18:30 后停刷 → 龙虎榜 18:05 定版后反而看不到最新），19:31 起 0 —— 判据随功能一起改，不是放宽（周末/休市仍 0）。
+
+## §八百一十 游资名单定时同步：GitHub API → 运行时覆盖档（2026-12-03 夜）
+
+**需求**：上游 `quantskills/skill-b7-lhb-monitor` 的 `chore/pandadata-1.0.6` 分支会更新席位标签，要求**定时自动**把新名单吃进龙虎榜。
+
+**实测（决定形态）**：本机 `raw.githubusercontent.com` / `github.com` **不通**（12s 超时），但 **`api.github.com` 通（200）**；分支最新提交 `7f8cad2` / 2026-11-05，名单 CSV 117,694 B / 388 行；该 CSV 与本地 `v2026-11-30` **同源**（`--from` 实测 0 新增/0 删除/0 变更）⇒ 第一次同步**必须**是 no-op（不许伪更新）。
+
+**实现**（3 个新文件 + 2 处接线）：
+- `src/server/youzi_sync.js`：每天 **07:10 / 12:10 / 18:40** 各查一次 `commits?sha=<branch>`（1 次调用），sha 变了才拉 `contents`（≤1MB 直出 base64）→ 调**唯一实现** `tools/youzi_seats_update.js --from=<csv> --version=<提交日> --include-c --out=data/youzi/seats.json`；失败保留旧档 + `lastError`，不写半成品；`--once [--dry] [--json]`。
+- `src/fetch/youzi_seats_live.js`：读覆盖档（mtime 缓存 60s），**版本门槛**（覆盖档 `version >= 模块 version` 才生效）+ **模块优先**（只在名单未命中时补）。
+- `src/fetch/lhb_seats_day.js`：`P.tagOf(r.name) || LiveSeats.tagOf(r.name)`（+2 行）。
+- `src/server/boot_timers.js`：+1 行启动（333→334 行，正好用满余量）。
+- `tools/youzi_seats_update.js`：加 `--out=<json>`（覆盖档），**不写 src/** ⇒ 定时器不脏工作区、不用重启。
+
+**实测**：`--once` 首跑 → 下载 + 转换 **317 席**（A/B 191 + C-only 126），写入覆盖档；**再跑 → `noop`（sha 未变）**；旧版本覆盖档（2026-06-24）对模块（2026-11-30）**不生效**（版本门槛按预期拦住）；`test_lhb_youzi` 新增 §9（9 条：旧版不生效 / 新版生效 / 未命中 null / 坏 JSON / 首跑 / noop 不重调 / 变化写档 / 403 不动旧档 / 更新器失败记 lastError）→ **38 项全绿**。
+
+**判据**：`node src/server/youzi_sync.js --once --dry` · `node test/test_lhb_youzi.js` · `npm run check`

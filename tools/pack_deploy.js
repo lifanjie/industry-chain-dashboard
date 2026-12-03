@@ -97,8 +97,8 @@ const BACKEND = [
   "src/server/auction_marks.js", "src/server/auction_marks_sched.js", "src/server/auction_vol_ratio.js", "src/server/h1h2_scan.js", "src/fetch/auction_fetch.js", "src/server/auction_archive.js",
   /* ★ 2026-11-06：龙虎榜/涨停板晋级看板的取数（src/fetch/lhb_live.js，60s 缓存 + 晋级率聚合）与
    *   `/api/lhb` 路由（src/server/lhb_api.js）。页面是 public/lhb.html（FRONTEND 三件套之一）。 */
-  "src/fetch/lhb_live.js", "src/fetch/lhb_seats.js", "src/shared/http_json.js", "src/fetch/lhb_seats_day.js", "src/fetch/lhb_rank.js",
-  "src/server/lhb_api.js", "src/server/lhb_youzi.js", "src/server/youzi_rank.js", "src/server/youzi_active.js",
+  "src/fetch/lhb_live.js", "src/fetch/lhb_seats.js", "src/shared/http_json.js", "src/fetch/lhb_seats_day.js", "src/fetch/lhb_rank.js", "src/fetch/youzi_seats_live.js",
+  "src/server/lhb_api.js", "src/server/lhb_youzi.js", "src/server/youzi_rank.js", "src/server/youzi_active.js", "src/server/youzi_sync.js",
   /* ★ 2026-11-06：每日池落盘（shared/lhb_store 是本日快照的唯一读写；server/lhb_archive 是回填/回放 CLI）
    *   与涨停原因取数（fetch/zt_reason，同花顺）。三者都被 lhb_live / lhb_api 消费，漏登记 = 部署后 502。 */
   "src/fetch/zt_reason.js", "src/shared/lhb_store.js", "src/server/lhb_archive.js", "src/shared/youzi_seats.js", "src/shared/youzi_seats_c.js",
@@ -597,6 +597,7 @@ const DYNAMIC_REQUIRES = [
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/chain_late.js")', target: "src/server/chain_late.js", why: "交易日 21:00–21:40 的盘后晚窗补跑（events/sectors/sentiment）" },
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/news_push_day.js")', target: "src/server/news_push_day.js", why: "白天 11:35 / 15:10 把已分析的消息面推到生产" },
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/h1h2_scan.js")', target: "src/server/h1h2_scan.js", why: "H1/H2 购买提示定时扫描（14:50+16:00；★ aa7ff21 新增，漏登记）" },
+  { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/server/youzi_sync.js")', target: "src/server/youzi_sync.js", why: "游资名单定时同步（GitHub API → data/youzi/seats.json 覆盖档；★ 2026-12-03）" },
   { file: "src/server/boot_timers.js", expr: 'require(ROOT + "/src/shared/trading_days.js")', target: "src/shared/trading_days.js", why: "H1/H2 定时扫描的交易日闸（★ 2026-11-28：休市日不扫，避免用上一交易日快照重写 gen / 重复推 webhook）" },
   /* ★ h1h2_scan.js 内部的 5 处数据装载（2026-11-25 起**全部**走 FR.freshRequire）：打包器正则 /require\(/
    *   不匹配 freshRequire（大小写不同），下面两条只为**留痕**（target 必须仍进包：见 DATA / RUNTIME_OPTIONAL）。 */

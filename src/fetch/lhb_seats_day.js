@@ -26,6 +26,7 @@ const fs = require("fs");
 const path = require("path");
 const { DATA } = require("../../data_root.js");
 const DC = require("../shared/day_cache.js");
+const LiveSeats = require("./youzi_seats_live.js");   /* ★ 2026-12-03：运行时覆盖档（定时同步只写 data/，模块优先、覆盖档补新面孔） */
 const Seats = require("./lhb_seats.js");
 const Live = require("./lhb_live.js");
 
@@ -211,8 +212,8 @@ async function fetchSide(d8, side, getJson) {
 
 /** 组装成对外的 loaded（youzi 标签在这里现打，缓存里没有）。`buy/sell` 是**行数**，行本身在 buyRows/sellRows。 */
 function finish(meta, cached) {
-  const buy = (meta.buy || []).map(r => Object.assign({}, r, { youzi: P.tagOf(r.name) }));
-  const sell = (meta.sell || []).map(r => Object.assign({}, r, { youzi: P.tagOf(r.name) }));
+  const buy = (meta.buy || []).map(r => Object.assign({}, r, { youzi: P.tagOf(r.name) || LiveSeats.tagOf(r.name) }));
+  const sell = (meta.sell || []).map(r => Object.assign({}, r, { youzi: P.tagOf(r.name) || LiveSeats.tagOf(r.name) }));
   const byCode = groupsByCode(buy, sell);
   return { ok: true, day: meta.day, fetchedAt: meta.fetchedAt, cached: !!cached, partial: !!meta.partial,
     errors: null, buy: buy.length, sell: sell.length, rows: buy.length + sell.length,
