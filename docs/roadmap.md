@@ -1430,3 +1430,28 @@ npm run check
 - `/api/health`：`warn`（东财限流降级 + 2 只停牌），与修复前一致，未新增告警。
 
 **判据**：`node test/test_signals_panel.js` · `node test/test_ulist_paid.js` · `node test/test_dashboard.js` · `npm run check` · `page_probe` 两页取样。
+
+## §八百一十三 300963（中洲特材）入池：defense / 军工材料（2026-12-07 深夜）
+
+**指令**：「添加 300963 到股票池」。**用户拍板**：默认自选（def:true），并授权把测试 ④ 的 `def:true` 上限 1000 → **1001**（原池正好顶到 1000）。
+
+**落点依据（不编环节）**：
+- 东财画像（ashareapi `profile`）：中洲特材 · 上市 2021-04-09 · **行业 有色金属** · 主营「高温耐蚀合金材料（铸造/变形、特种合金焊材）」，下游航空/核电/石化。
+- `ind_map.resolve("有色金属")` = **null**（未映射；chainfill 遇它会自动建链）⇒ 不用自动链，改按**同段已有标的**落点：`defense / 军工材料` 现有 **钢研高纳、抚顺特钢、图南股份、宝钛股份、光威复材、中简科技**（高温合金/钛合金/碳纤维同类）。
+- 备注写清来源与理由（note 里带日期），不是"猜"。
+
+**执行（走既有生成器，不手改 presets.js）**：
+```bash
+node tools/pool_add_midcap.js <cand.json> --limit=1 --map=<map.tsv>          # dry-run 打映射
+node tools/pool_add_midcap.js <cand.json> --limit=1 --map=<map.tsv> --apply  # 备份 + 写 + 自证 + 同步 deploy.md
+```
+- 顺手修了工具的一个**假日期**：note 里 `（2026-11-19）` 是硬编码，改成写盘当天（`new Date()`）——否则新条目会带上错的日期。
+- 实测：池 **37 链 / 2798→2799 条目 / 2716→2717 唯一** / `def:true` **1000→1001**；备份 `backups/presets-20261207160229-pre-midcap.js`；`docs/deploy.md` 数字自动同步为 2799/2717。
+
+**数据级联（新标的要能被看板用）**：
+- 快照重抓：`node src/server/snapshot.js` → **2717/2717**，300963 有价（9.81 / -6.48% / 成交 3.64 亿），资金流仍空（东财限流、腾讯降级，属既有环境问题）；
+- `events`：`close_chain --only=events --force`（41.6s）→ events_data **含 300963**（此前覆盖测试就红在它）；
+- `bars` / `cyq`：`--only=bars,character,cyq --force`（191s）→ daily_bars / cyq_data **均含 300963**；
+- ⚠ `character_data` 仍缺 300963：股性是从**历史快照存档**逐日累计的，新入池标的没有历史在池记录 ⇒ 只能从明天起累积（测试按覆盖阈值放行，已在 § 里记录）。
+
+**判据**：`node test/test_presets_integrity.js`（27 项全过，含 ④ 新上限）· `node test/test_dashboard.js` · `npm run check`。

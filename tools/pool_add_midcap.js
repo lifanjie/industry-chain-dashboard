@@ -153,7 +153,7 @@ function getJson(url) {
   Object.keys(add).sort().forEach(k => {
     const lines = add[k].map(e => PE.entryLine({
       name: e.name, code: e.code, seg: e.seg,
-      note: "中小盘补池 · 流通 " + e.floatMv + " 亿 · " + e.ind + "（2026-11-19）",
+      note: "中小盘补池 · 流通 " + e.floatMv + " 亿 · " + e.ind + "（" + new Date().toISOString().slice(0, 10) + "）",
       def: true, board: boardOf(e.code)
     }));
     next = PE.appendStocks(next, k, lines);
