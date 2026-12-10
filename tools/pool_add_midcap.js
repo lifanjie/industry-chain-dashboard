@@ -23,6 +23,9 @@ const fs = require("fs"), path = require("path"), https = require("https");
 const ROOT = path.join(__dirname, "..");
 const { DATA } = require(path.join(ROOT, "data_root.js"));
 const PE = require(path.join(ROOT, "src", "shared", "presets_edit.js"));
+/* 写盘日期取**本地日**：`toISOString()` 是 UTC —— 本地 01:02 写盘会记成前一天（与 §八百一十三 修的"假日期"同族）。
+ * `tz.ymdLocal` 是本仓唯一实现，别再自己拼年月日。 */
+const TZ = require("../src/shared/tz.js");
 const IM = require(path.join(ROOT, "src", "core", "ind_map.js"));
 const PLAN = require(path.join(ROOT, "src", "server", "chain_fill_plan.js"));
 const MO = require("../src/shared/market_of.js");
@@ -34,16 +37,25 @@ const USAGE = "用法：node tools/pool_add_midcap.js <候选.json> [--limit=210
   "  候选.json = tools/pool_scan.js --min-mv=30 --max-mv=150 --no-gain --json 的输出\n" +
   "  --limit  取前 N 只（默认 210，按流通市值升序=先小后大）\n" +
   "  --map=<file>  用预映射表（code\\tchain\\tseg\\tnote，chain=? 跳过）代替东财行业+ind_map\n" +
+  "  --def=0   写 def:false（备选池，默认不自选）；默认 def:true。⚠ def:true 有上限（test_presets_integrity ④），\n" +
+  "            顶到上限时只能用 --def=0 或由用户批准抬上限（本仓纪律：抬基线先问人）\n" +
   "  --apply  真写 data/presets.js（写前备份到 backups/）；默认 dry-run 只打映射表";
-const g = CF.apply(args, ["--limit", "--apply", "--map"], USAGE);
+const g = CF.apply(args, ["--limit", "--apply", "--map", "--def"], USAGE);
 if (g.exit !== null) process.exit(g.exit);
 const numArg = (k, d) => { const a = args.find(x => x.indexOf("--" + k + "=") === 0); return a ? Number(a.slice(k.length + 3)) : d; };
 const LIMIT = numArg("limit", 210), APPLY = args.includes("--apply");
+/* --def=0 ⇒ 写 def:false（备选池）。默认 true 保持既有行为不变；自证就按实际写入的那个值算增量。 */
+const DEF = (() => { const a = args.find(x => x.indexOf("--def=") === 0); return a ? !/^(0|false|no)$/i.test(a.slice(6)) : true; })();
 const MAPFILE = (() => { const a = args.find(x => x.indexOf("--map=") === 0); return a ? a.slice(6) : null; })();
 const INPUT = args.find(a => !a.startsWith("--") && /\.json$/i.test(a));
 if (!INPUT) { console.log("✗ 缺候选.json 参数\n" + USAGE); process.exit(2); }
 
-/* 交易权限标注（与 presets.js 的 boardOf 同一口径：star=科创 688/689 · bj=北交所 · 其余 main） */
+/* 交易权限标注（与 presets.js 的 boardOf 同一口径：star=科创 688/689 · bj=北交所 · 其余 main）
+ * ⚠ 2026-12-11 实测：`data/presets.js` 末尾有一段**载入时归一化**
+ *   `for (…) PRESETS[k].stocks.forEach(s => { s.board = boardOf(s.code); })`，而那里的 `BOARD_RE` 只认
+ *   star/bj ⇒ 条目里的 `board:"gem"`（`chain_fill`/`lhb_live` 对 300/301 会写这个值，池内现有 38 条）
+ *   **一载入就被改回 main**。所以这里写 gem 是"写了个会被立刻抹掉的字面量"，只会让源码与运行期说法不一；
+ *   两处 boardOf 的口径差异属既有元数据问题（权限判定只看 star/bj，无行为影响），不在本工具里单方面改。 */
 const boardOf = code => { const c = String(code || ""); return /^(688|689)/.test(c) ? "star" : MO.prefixOf(c) === "bj" ? "bj" : "main"; };
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36";
 function getJson(url) {
@@ -139,7 +151,7 @@ function getJson(url) {
   const addN = Object.keys(add).reduce((s, k) => s + add[k].length, 0);
 
   /* 6. 映射表 */
-  console.log("\n=== 映射结果：入池 " + addN + " 只 / 跳过 " + skipped.length + " ===");
+  console.log("\n=== 映射结果：入池 " + addN + " 只 / 跳过 " + skipped.length + "（写入 def:" + (DEF ? "true" : "false（备选池）") + "）===");
   Object.keys(add).sort().forEach(k => {
     add[k].forEach(e => console.log("  " + k.padEnd(12) + e.seg.padEnd(16) + e.code + " " + String(e.name).padEnd(9) + " 流通 " + e.floatMv + " 亿 · " + e.ind));
   });
@@ -153,8 +165,8 @@ function getJson(url) {
   Object.keys(add).sort().forEach(k => {
     const lines = add[k].map(e => PE.entryLine({
       name: e.name, code: e.code, seg: e.seg,
-      note: "中小盘补池 · 流通 " + e.floatMv + " 亿 · " + e.ind + "（" + new Date().toISOString().slice(0, 10) + "）",
-      def: true, board: boardOf(e.code)
+      note: "中小盘补池 · 流通 " + e.floatMv + " 亿 · " + e.ind + "（" + TZ.ymdLocal(new Date()) + "）",
+      def: DEF, board: boardOf(e.code)
     }));
     next = PE.appendStocks(next, k, lines);
   });
@@ -165,7 +177,7 @@ function getJson(url) {
   const problems = [];
   if (afterC.entries !== beforeC.entries + addN) problems.push("条目 " + beforeC.entries + "→" + afterC.entries + " ≠ +" + addN);
   if (afterC.unique !== beforeC.unique + addN) problems.push("唯一 " + beforeC.unique + "→" + afterC.unique + " ≠ +" + addN);
-  if (afterC.defTrue !== beforeC.defTrue + addN) problems.push("def:true " + beforeC.defTrue + "→" + afterC.defTrue + " ≠ +" + addN);
+  if (afterC.defTrue !== beforeC.defTrue + (DEF ? addN : 0)) problems.push("def:true " + beforeC.defTrue + "→" + afterC.defTrue + " ≠ +" + (DEF ? addN : 0));
   Object.keys(add).forEach(k => {
     (NP[k].stocks || []).forEach(s => {
       if (add[k].some(e => e.code === s.code) && (NP[k].segOrder || []).indexOf(s.seg) < 0) problems.push("seg 不在 segOrder " + k + "/" + s.code);
@@ -185,7 +197,7 @@ function getJson(url) {
     if (s.ok) fs.writeFileSync(path.join(ROOT, "docs", "deploy.md"), s.text, "utf8");
     else console.log("⚠ deploy.md 未同步：" + s.why);
   }
-  console.log("\n✓ 已写 presets.js（+" + addN + " 只 def:true）· 备份 " + path.relative(ROOT, bk) +
+  console.log("\n✓ 已写 presets.js（+" + addN + " 只 " + (DEF ? "def:true" : "def:false（备选池）") + "）· 备份 " + path.relative(ROOT, bk) +
     " · 唯一 " + afterC.unique + " · def:true " + afterC.defTrue);
   console.log("⚠ 记得跑收盘链级联重算（character/bars/cyq/picks/leftside/night）覆盖新代码，再 npm run check。");
 })().catch(e => { console.log("✗ 工具异常：" + e.stack || e.message); process.exit(1); });

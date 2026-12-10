@@ -1471,3 +1471,23 @@ node tools/pool_add_midcap.js <cand.json> --limit=1 --map=<map.tsv> --apply  # �
 **判据**：`node src/server/history_backfill.js --flow-gap --flow-final --days=1` · `node test/test_ftshare_final.js`（21 项）· `node test/test_loop_calendar.js`（88 项）· `node test/test_ftshare_flow.js`（24 项）· `npm run lint`（6 条）· `node tools/pack_deploy.js --check` · `npm run check`。
 
 **遗留**：① `npm run check` 仍有 **6 条预存数据态红**（`301661 缺 until` ×5 与 `ld 2687/2858`），文件生成时间（15:05/15:06）早于本次会话、与本轮改动无关；301661 的 `until:null` 是 `TD.nextOpen` 到 2026-12-31 就判不了（诚实），而 `pendingExempt` 把它当违例 ⇒ **要不要把"判不了"从违例改成留证，需人裁**；② `pe_ttm/static_cols` 停在 11-14（P3）本轮未跑（跨零点且文件在行数棘轮上限），下轮另开；③ 服务需重启后 P2 才在线上生效（用户手动重启）。
+
+## §八百一十五 300795（米奥会展）入池：game / 广告·营销·媒体（def:false）（2026-12-11 凌晨）
+
+**指令**：「添加米奥会展到股票池」。**用户拍板**：落点 `game › 广告/营销/媒体` · `def:false`（备选池，**不动** ④ 的 1001 上限）· **确认豁免补池口径**。
+
+**落点依据（不编环节）**：`ashareapi profile` → 行业 **社会服务** · 主营「会展项目策划发起/组织承办/推广及运营」。`ind_map` 对「社会服务」**无映射**、对「专业服务」→ `infra/建筑央国企/工程(low)` 与会展不匹配 ⇒ 落点交人裁；同段已有 `风语筑 603466`（展览展示，def:false）作参照。
+
+**口径实测**（`node tools/pool_scan.js --pool-check 300795`）：`流通 20.01 亿 · 池外`；20 日涨幅 **−3.3%**（11-12 收 11.88 → 12-10 收 11.49）⇒ **两项不达**（流通≥30 亿 / 20 日≥+35%），note 里如实写「点名入池 + 不达口径」。现价 11.49（+6.19%）· 总市值 34.34 亿 · PE_TTM 34.84。
+
+**工具改造（`tools/pool_add_midcap.js` 两处）**：① 新增 `--def=0`（默认 true 不变；自证按**实际写入值**算 `defTrue` 增量）——原先硬编码 `def:true`，def 顶到上限时只能抬基线；② note 日期改 `tz.ymdLocal()`（原先 `toISOString()` 是 UTC：本地 01:03 写盘会记成前一天，与 §八百一十三 修的"假日期"同族）。⚠ 一度还把 `boardOf` 改成 `300/301 → gem`，**随后撤回**：`data/presets.js` 末尾有一段**载入时归一化**（`PRESETS[k].stocks.forEach(s => s.board = boardOf(s.code))`，那里的 `BOARD_RE` 只认 star/bj）⇒ 条目里写 `gem` 一载入就被抹成 `main`，改了等于"写个立刻被抹掉的字面量、还让源码与运行期说法不一"。两处 boardOf 的口径差异列为遗留（不单方面改）。
+
+**写盘（走生成器，未手改 presets.js）**：`node tools/pool_add_midcap.js <cand.json> --limit=1 --map=<map.tsv> --def=0 --apply` ⇒ **37 链 / 2772→2773 条目 / 2690→2691 唯一 / def:true 1001 不变**；备份 `backups/presets-20261210171030-pre-midcap.js`（= 写前状态，sha256 前 16 位 `ac81c278695b1b92`，与写前 `data/presets.js` 逐字节相同）；`docs/deploy.md` 自动同步 2773/2691。⚠ 共回滚重放 **3 次**（改 note 的 20 日涨幅符号、改 note 日期取本地日、撤 board=gem），每次都从备份还原 + 工具自证（+1 条目/唯一、def+0）再写；`cand.json` / `map.tsv` 是**临时输入**（1 只候选 + 一行 `300795⇥game⇥广告/营销/媒体⇥<note>`），随脚手架一起删掉，note 全文见 presets 条目。
+
+**数据级联**：`snapshot.js` **2691/2691**（东财连续 6 批连接层失败 → 腾讯降级，环境既有）· `--only=events --force` 40.1s（events 含 300795）· `--only=bars,character,cyq --force` 286s（daily_bars / cyq 含之）· `node src/fetch/fetch_fin.js --apply` ⇒ fin_data/h1_data **2862 → 2690 只（新增 1 = 300795）**，fin 覆盖 **2689→2690/2691**（只余 000627 退市）· ⚠ `character_data` 仍缺 300795（character 排在 bars 之前，与 §八百一十三 的 300963 同因；单跑 `--only=character --force` 0.4s 也未补上 ⇒ 明日收盘链自然累积）· picks/night 未重算（⑪ 允许 −1 存量缺口）。
+
+**顺手抓到的一个真缺陷（未修，留给下一轮）**：`node src/fetch/fetch_fin.js --apply` 打印 `⚠ 业绩预告兜底失败：Cannot access 'num' before initialization`（h1 兜底只补进 0 只）——TDZ 引用错误，属该抓取器自身 bug，与入池无关。
+
+**判据**：`node test/test_presets_integrity.js` **27/27**（37 链 / 2773 条 / 156 段）· `node test/test_dashboard.js` **6 红，与改前基线同一批同一因**（`301661 缺 until`：改前 2689/2690 缺 301661 → 改后 2689/2691 缺 301661+300795，`bad` 仍是那一条；fin 那一行从 2689→**2690**）⇒ 本改动**未新增红项**。`npm run check` 因 `&&` 链在首个失败套件处停（后续套件未跑），故另跑：`npm run lint`（6 条 ✓）· `node tools/pack_deploy.js --check` ✓ · `node scripts/check_requires.js`（602 文件 / 1138 处 ✓）· `node scripts/acceptance.js`（16 项 ✓）· `node test/test_picks.js --fast` **291/292**（唯一红 `pack_deploy：FRONTEND 含 picks_view.js` —— 拿 `HEAD` 版 pack_deploy 复核**同样失败**：`FRONTEND` 与 `"public/js/picks_view.js"` 相距 **22,693** 字符 > 断言窗口 2,000 ⇒ 是上一轮 `eab77d6` 引入的，不是本次改动）。
+
+**遗留（需人裁）**：① `301661 until=null` 的根因是 **2027 年休市表未覆盖** —— `TD.nextOpen('2026-12-31')` 返回 null、`TD.dayStateOf('2027-01-04')=unknown`，而 `pendingExempt` 把"判不了"当**违例** ⇒ 这 6 条红在 2027 公告入表前不会消失（§八百一十四 已点名同一件事，本轮独立复核了一次）；② `pack_deploy` 那条断言与 `fetch_fin` 的 TDZ bug 都属上一轮留下的红，见上；③ **两处 `boardOf` 口径不一致**：`chain_fill`/`lhb_live` 对 300/301 写 `gem`（池内现有 38 条带这个字面量），而 `data/presets.js` 载入时的归一化只认 main/star/bj ⇒ 运行期全是 `main`。权限判定只看 star/bj 故无行为影响，但"源码一种说法、运行期另一种"迟早误导人；要统一得同时改生成器尾段与 chainfill（本轮不单方面改）。
