@@ -1453,3 +1453,15 @@ node tools/pool_add_midcap.js <cand.json> --limit=1 --map=<map.tsv> --apply  # �
 **判据**：`node test/test_coverage_ratio.js` **6/6**（新增 2 条常驻守：坏参数判 error · 实现层**不许**出现 `snap.partial=/snap.coverage=`）· `npm run lint` **6 条 ✓**（`src-modules` 240→**241**、AGENTS 同步）· `pack_deploy --check` ✓ · `check_requires` **603 文件/1139 处** ✓ · `acceptance` **16 项** ✓ · `test_loop_calendar` 88 项 ✓ · `test_dashboard` 6 红（同 §八百一十五：301661 未变）· `test_badge_clock` **3 红** = 跨零点（快照 12-10 / 本机 12-11 ⇒ lsPool 1714 vs 1715、lsTurn 101 vs 102）＋面板 `leftside_watch.json`（12-10 00:28）早于本次池变更；差异股是 **002879**，不是 300795 ⇒ 与本轮改动无关，要对齐需收盘后跑 `--only=picks,leftside`（picks 是全链最重一步，**未擅自跑**）。`npm run assert-counts` **EXIT=1**：6 处违例全部由上两条既有红派生（dashboard 610→603 / badge_clock 111→108 / data_state_counts 30→28）。
 
 **遗留**：回填行 `bf:1` 无 turnover/pe/mcap ⇒ `character` 里换手项按 0 计（`s` 偏低，口径不同不可与 K 线版直接比）；要 `s30/s60/lu244` 得另跑 `character_fetch.js`（全池重抓，本轮未跑）。
+
+## §八百一十七 发布阿里云生产：被门禁拦下（本轮不发布）（2026-12-11 凌晨）
+
+**指令**：「发布阿里云生产环境」⇒ 先读 `docs/上线发布清单.md`，照步骤 0 走前置：`git status` 干净 ✓ · `node scripts/deploy.js --dry` ⇒ **停在「npm run check 未过（exit 1）—— 门禁不绿不发布」**（`deploy.js` 刻意不提供 `--skip-check`，这是设计不是障碍）。
+
+**两条红的根因（都实测到源头，不是"大概"）**：① `301661 until=null` —— 日历只覆盖 2026 ⇒ `TD.nextOpen('2026-12-31')=null`；**已补 2027 休市表**（国办发明电〔2026〕10 号，2026-11-05 发布：元旦 1/1–3、春节 2/5–13、清明 4/3–5、劳动节 5/1–5、端午 6/9、中秋 9/15、国庆 10/1–7；调休上班的 1/31、2/14、5/8、9/26、10/9 全在周末 ⇒ 天然非交易日），实测 `dayStateOf('2027-01-04')=trading`、301661 的 until 可算成 **2027-01-07**。⚠ 但 `data/pool_pending.json` 里存的仍是旧值 `null`，取值方 `pendingExempt` **读文件** ⇒ 必须等今晚收盘链 step1 `chainfill` 的第 ⑨ 步重算（代码里 `pendingDecide` 会覆盖 `until`），**不手改数据文件**。② `test_badge_clock` 3 红 —— 根因是 **34 只今天（12-11）除权**：`daily_bars`（前复权）末根 ≠ `market_latest`（原价）⇒ `signals_core.liveBarState` 判成"出现新报价"⇒ lsPool 1714 vs 1715、lsTurn 101 vs 102（N358 的面板差异同源）。实测 2723 只逐只比价 **34 只不一致**，点例 300291 百纳千成 快照 **5.16** / 日线 **5.09**，外部源核实 12-10 收盘确为 5.16 ⇒ **快照是对的，日线是被 12-11 除权折过的 qfq**；今日 15:05 收盘链重算 bars（末根变 12-11、不再被折）后自然转绿。
+
+**顺带修掉一处我上一轮引入的真回归**：新模块 `src/server/history_code_fill.js` 没登记进 `pack_deploy` 的 `BACKEND` ⇒ `test_dashboard` 多红 1 条（"后端依赖但未登记进 BACKEND"）**且打包会漏这个文件**（生产上 `history_backfill --code` 会 MODULE_NOT_FOUND）。已补登记：`pack_deploy --check` 闭包 **183 个模块 · 无未登记项**。
+
+**生产侧只读复核（未做任何改动）**：`dashboard.service` active / `NRestarts=0` · 根分区 26G 可用（32% used）· `/opt/dashboard/.env` 存在（`-rw-------` 121B）· 现网壳 **`dsh-shell-v271`** · 遗留旧包 `/opt/dashboard-deploy-new.zip`（12-04，51MB）待发布时按步骤 6 收尾 · 备份目录最近三份 `/opt/dashboard-backup-20261125/1127/1204`。
+
+**结论/下一步**：**本轮不发布**（门禁与 deploy.js 双重硬拦）。最早窗口 = **今天收盘链跑完之后**：本机 `dsh-dashboard` 进程在 **15:05** 自跑全 16 步（本机 `.env` 没有 `CHAIN_SKIP` ⇒ picks 也在链里）+ 计划任务 **`dsh-picks` 15:20**（`run_picks.cmd` → `--refetch`，本地实测约 30 分钟）⇒ 约 **16:00 之后** 三个新鲜度口径（daily_bars / picks_data / picks_log）才同日。届时：① chainfill 第 ⑨ 步重算 `until`、② bars/快照同日而消；再跑 `node scripts/deploy.js`（默认 `--with-data`）一条命令走完，按清单**盯满 ≥2 轮链**、`NRestarts` 必须仍为 0。
