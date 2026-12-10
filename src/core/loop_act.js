@@ -93,7 +93,7 @@ const ACTIONS = {
      * 循环是无人值守的，宁可慢，也不要为了快把上游封得更久（同一教训在 upstream_backoff.js 里）。 */
     run: (a, ctx) => {
       const days = Math.max(1, (a.args && a.args.days) || 7);
-      const args = ["--max-old-space-size=4096", "src/server/history_backfill.js", "--flow-gap", "--days=" + days, "--conc=2", "--pace=400"];
+      const args = ["--max-old-space-size=4096", "src/server/history_backfill.js", "--flow-gap", "--flow-final", "--days=" + days, "--conc=2", "--pace=400"];
       const r = ctx.run(NODE, args, { cwd: ctx.root, timeoutMs: 20 * 60 * 1000 });
       return { ok: r.code === 0, detail: "exit " + r.code + "；" + tail(r.out, 3), cmds: ["node " + args.slice(1).join(" ")] };
     }

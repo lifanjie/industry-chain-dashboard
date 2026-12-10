@@ -65,7 +65,7 @@ chk("★ N10（真数据）：生产存档 3 天各缺 1 只（000627 停牌）�
  *   即"光打标没人读等于没有"的又一例：**唯一真相源在存档里**，规则不该自己猜。
  * ======================================================================= */
 sec("N11 · 非交易日快照的搬移是正常的（存档自标 `nonTrade` / 自报 date 早于文件名）");
-const carriedObs = (over) => F.dayObs({
+const carriedObs = (over) => F.dayObs({ now: Date.parse("2026-09-27T16:00:00+08:00"),
   flow: Object.assign(F.dayObs().flow, {
     latest: Object.assign({ date: "20260927", rows: 929, missing: 0, carried: 929, flowSources: { none: 929 } }, over || {})
   })
@@ -92,7 +92,7 @@ chk("★ N11：周末快照自标 `nonTrade` ⇒ true；真交易日（两个信
   d26.nonTrade === true && d24.nonTrade === false);
 /* 真数据兜底：最新存档日若自标非交易日，就不许再报 warn / 带动作 */
 const realObs2 = OB.observe({ dir: DATA, days: 30, recentDays: 7, now: Date.now() }, {});
-const realCarried = DG.diagnose(realObs2, Object.assign({}, F.CTX_OK, { withPicks: false })).issues.filter(i => i.id === "flow.carried")[0];
+const realCarried = DG.diagnose(Object.assign({}, realObs2, { now: Date.parse("2026-12-10T17:30:00+08:00") }), Object.assign({}, F.CTX_OK, { withPicks: false })).issues.filter(i => i.id === "flow.carried")[0];
 chk("★ N11（真数据）：**若**最新存档日自标非交易日 ⇒ `flow.carried` 不许是 warn、不许带动作（自标为否时本条**无从判** —— 实际状态见消息）",
   !(realObs2.flowLatest && realObs2.flowLatest.nonTrade) || !realCarried || (realCarried.level !== "warn" && realCarried.actions.length === 0),
   "最新存档日 " + (realObs2.flowLatest || {}).date + " · nonTrade=" + !!((realObs2.flowLatest || {}).nonTrade) +
@@ -320,8 +320,8 @@ chk("★ N249：`carriedFrom` **只有当天**一个键且跨日为 0 ⇒ 判「
   sd249({ carriedFrom: { "20260926": 929 }, carriedCrossDay: 929 }).only === false && sd249({ carriedFrom: { "20260927": 500, "20260926": 429 }, carriedCrossDay: 429 }).only === false &&
   sd249({}).only === false,
   "同日=" + JSON.stringify(sd249({ carriedFrom: { "20260927": 929 }, carriedCrossDay: 0 })) + " · 无标记=" + JSON.stringify(sd249({})));
-chk("★ N249：同日继承 ⇒ **info + 零动作**，标题与证据都点名来源日 20260927，且**不许**再断言「来自更早的日期」/「确实没取到真资金流」（旧文案原话；证据里只许出现在**否定句**中）",
-  same249 && same249.level === "info" && same249.actions.length === 0 && /同日继承/.test(same249.title) && /20260927/.test(same249.title) &&
+chk("★ N249 + 2026-12-10 实测纠正：同日继承**收盘后不再算终稿** ⇒ warn + `data.flow-gap`（同日继承是盘中累计值，实测与 FTShare 终稿中位差 44.7%、316 行符号相反）；标题与证据仍点名来源日 20260927，且**不许**再断言「来自更早的日期」/「确实没取到真资金流」",
+  same249 && same249.level === "warn" && same249.actions.length === 1 && same249.actions[0].action === "data.flow-gap" && /同日继承/.test(same249.title) && /20260927/.test(same249.title) &&
   /20260927/.test(same249.evidence) && !/来自更早的日期/.test(same249.title) && !/确实没取到真资金流/.test(same249.evidence) && /不是.*「没取到真资金流」/.test(same249.evidence),
   same249 && same249.level + " / 动作 " + same249.actions.length + " · " + String(same249.title).slice(0, 70));
 chk("★ N249 反面（守卫不许空转）：**跨日**搬移仍是 warn + `agent.dossier`，证据点名来源日 20260926 与跨日行数（真问题不许被这次放宽放过）",
@@ -350,8 +350,8 @@ chk("★ N249：跨日 `--fix` **合并补进来**的那一行也计入 `flowSou
   JSON.stringify(saved249b.flowSources) + " / count=" + saved249b.count + " / merged=" + saved249b.mergedFromPrev);
 try { fs.rmSync(dir249, { recursive: true, force: true }); fs.rmSync(dir249b, { recursive: true, force: true }); } catch (e) { /* 清理失败不算失败 */ }
 const sdReal249 = realObs2.flowLatest ? CC249.flowCarriedSameDayOnly(realObs2) : null;
-chk("★ N249（真数据）：**若**最新存档日的搬移全是同日来源 ⇒ 分档不许是 warn、不许带动作（实测今天正是这一档：929/929 同日）—— 若哪天变成跨日搬移，本行自动放宽，改由上面构造夹具那两条判",
-  !(sdReal249 && sdReal249.only) || !realCarried || (realCarried.level !== "warn" && realCarried.actions.length === 0),
+chk("★ N249（真数据）+ 2026-12-10 纠正：**若**最新存档日收盘后仍带搬移（同日或跨日）⇒ 分档**必须是 warn 且带 `data.flow-gap`**（终稿化之前的正常档）；搬移已归零（终稿化跑过）⇒ 本行自动放宽",
+  !realCarried || (realCarried.level === "warn" && realCarried.actions.length === 1 && realCarried.actions[0].action === "data.flow-gap"),
   "最新存档日 " + ((realObs2.flowLatest || {}).date) + " · 来源日=" + JSON.stringify((realObs2.flowLatest || {}).carriedFrom) +
   " · 跨日=" + ((realObs2.flowLatest || {}).carriedCrossDay) + " · 分档=" + (realCarried ? realCarried.level : "无这条"));
 
@@ -386,8 +386,8 @@ chk("★ N250：证据包第一行的口径格子印**逐行源**（老存档那
   /口径（文件级）\{"none":929\}/.test(br250({ flowSources: { none: 929 } })) && /口径（文件级）（未标）/.test(br250({ flowSources: null })),
   br250({ src: { eastmoney: 929 }, flowSources: { none: 929 } }) + " ｜ 回退：" + br250({ flowSources: { none: 929 } }));
 const ttReal250 = realObs2.flowLatest ? CC249.flowSourceTruth(realObs2) : null;
-chk("★ N250（真数据）：**若**最新存档日两侧口径不一致 ⇒ 分档仍是 info 且证据里必须出现「以逐行源为准」（实测今天正是这一档：逐行 eastmoney:929 vs 文件级 none:929）—— 一致时不报，本行自动放宽",
-  !(ttReal250 && ttReal250.mismatch) || !realCarried || (/以逐行源为准/.test(String(realCarried.evidence)) && realCarried.level === "info"),
+chk("★ N250（真数据）：**若**最新存档日两侧口径不一致 ⇒ 证据里必须出现「以逐行源为准」，且分档与 N249 同档（warn，收盘后）—— 一致或搬移已归零时不报，本行自动放宽",
+  !(ttReal250 && ttReal250.mismatch) || !realCarried || (/以逐行源为准/.test(String(realCarried.evidence)) && realCarried.level === "warn"),
   "最新存档日 " + ((realObs2.flowLatest || {}).date) + " · 逐行源=" + JSON.stringify((realObs2.flowLatest || {}).src) +
   " · 文件级=" + JSON.stringify((realObs2.flowLatest || {}).flowSources) + " · 不一致=" + !!(ttReal250 && ttReal250.mismatch));
 

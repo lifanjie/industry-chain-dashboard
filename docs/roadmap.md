@@ -1455,3 +1455,19 @@ node tools/pool_add_midcap.js <cand.json> --limit=1 --map=<map.tsv> --apply  # �
 - ⚠ `character_data` 仍缺 300963：股性是从**历史快照存档**逐日累计的，新入池标的没有历史在池记录 ⇒ 只能从明天起累积（测试按覆盖阈值放行，已在 § 里记录）。
 
 **判据**：`node test/test_presets_integrity.js`（27 项全过，含 ④ 新上限）· `node test/test_dashboard.js` · `npm run check`。
+
+## §八百一十四 数据源稳定性：把「同日继承」从"当时有效"改成"收盘终稿"（2026-12-10 夜）
+
+**用户**：优化产业链每日监控看板的数据源稳定性。
+
+**观测（判据见本节末）**：① 近 **40 个存档日**里东财 push2 被限流 **24 天（60%）**，被限流日**全池**走腾讯（fallbackCount = pool）；② 12-10 收盘快照（15:10）`blocked:true`（streak 7 → 冷却 2h）、`fallbackCount 2690/2690`、`ftFlow.error="整市场资金流取数失败"`；③ 门禁红 1 处（`AGENTS.md` 写 ws-size 16852/402，实测 **16890/412**）；④ 工作区脏 2 个文件（今日 15:05 chainfill 产物 + `deploy.md` 数字行），它让环路**连续 9 轮**做不了代码活。
+
+**核心实测（本轮新发现，推翻了既有结论）**：12-10 存档 **1925/2725 行**是「同日继承」(`mainFlowCarriedFrom=当天`)。与 FTShare 收盘后同口径终稿逐只对拍（可比 **1912** 行）：**中位相对偏差 44.7%**、70% 向零低估、**316 行符号相反**；只在终稿 |额|≥0.2 亿的 446 行上仍 **中位 26.5% / 72.9% 低估 / 20 行符号相反**。根因：`mainFlow` 是当日累计量，同日继承拿到的是**盘中值**；旧规则把它写成"有效、无确定性修复器"，而后半句被本轮推翻——FTShare 按 `trade_date` 就能给终稿（实测 5,299 行 / 11 页）。
+
+**落地**：① 新模块 `src/fetch/ftshare_final.js`（只改**继承来的**行，覆盖后摘掉 `mainFlowCarriedFrom`，终稿里没有的跳过不写 0）；② `ftshare_flow.fillStocks` 加 `final` 选项；③ `history_backfill --flow-gap` 加 `--flow-final`（**只对最新存档日**，`--days=1` 时 1 次整市场拉取）；④ `history_latest_sync` 终稿模式（只覆盖**同日**继承；存档仍继承的行只对齐标记，实测 13 只北交所不被洗成"终稿"）；⑤ 环路 `flow.carried` 口径纠正（收盘后 warn + `data.flow-gap`；**跨日**继承仍交人 `agent.dossier`；盘中仍 info）；⑥ L1 判据并列「空 mainFlow 或同日继承行数下降」（仍需**严格下降**，不是放宽）；⑦ FTShare「上游正常但当日 0 行」= `empty`，不再当故障吃满 10→60 分钟冷却；⑧ 新套件 `test_ftshare_final.js`（21 项）+ 打包器登记 + `AGENTS.md` 三处数字同步。
+
+**实测改后**：存档 carried **1925 → 13**（13 只全是 920xxx 与停牌票，FTShare 整市场里没有）、`ftshare` 行 **761 → 2673**、抽检 **51/51** 与终稿逐只相等；点例 300003 **+2187.6 万 → −291.2 万**（符号纠正）、300002 −745.7 万 → −3694.1 万。`market_latest` 同步后 carried 13（只保留真补不到的）、`flowFinalAt` 落盘。
+
+**判据**：`node src/server/history_backfill.js --flow-gap --flow-final --days=1` · `node test/test_ftshare_final.js`（21 项）· `node test/test_loop_calendar.js`（88 项）· `node test/test_ftshare_flow.js`（24 项）· `npm run lint`（6 条）· `node tools/pack_deploy.js --check` · `npm run check`。
+
+**遗留**：① `npm run check` 仍有 **6 条预存数据态红**（`301661 缺 until` ×5 与 `ld 2687/2858`），文件生成时间（15:05/15:06）早于本次会话、与本轮改动无关；301661 的 `until:null` 是 `TD.nextOpen` 到 2026-12-31 就判不了（诚实），而 `pendingExempt` 把它当违例 ⇒ **要不要把"判不了"从违例改成留证，需人裁**；② `pe_ttm/static_cols` 停在 11-14（P3）本轮未跑（跨零点且文件在行数棘轮上限），下轮另开；③ 服务需重启后 P2 才在线上生效（用户手动重启）。

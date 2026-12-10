@@ -124,7 +124,7 @@ const flowRec = (code, d8, main) => ({ code: code, trade_date: d8.slice(0, 4) + 
     chk("snapshot_core require 了 snapshot_ftflow 并调用 fill", /require\("\.\/snapshot_ftflow\.js"\)/.test(sc) && /SFT\.fill\(out, out\.date, cfg\)/.test(sc));
     chk("flowSourceCounts 认识 ftshare（否则会被算进 none）", /ftshare: 0/.test(sc));
     const hb = fs.readFileSync(P("src", "server", "history_backfill.js"), "utf8");
-    chk("history_backfill 用 FTShare 整市场补缺口（DRY / 无缺口都不发请求）", /FTFlow\.fillStocks\(stocks, date/.test(hb) && /\(DRY \|\| !Object\.keys\(stocks\)\.some\(c => readFlow\(c\) == null\)\) \? \{ filled: 0 \}/.test(hb));
+    chk("history_backfill 用 FTShare 整市场补缺口（DRY / 无缺口都不发请求）+ `--flow-final` 只对最新存档日走终稿覆盖", /FTFlow\.fillStocks\(stocks, date/.test(hb) && /\(DRY \|\| \(!fin && !Object\.keys\(stocks\)\.some\(c => readFlow\(c\) == null\)\)\) \? \{ filled: 0 \}/.test(hb) && /const fin = HAS\("--flow-final"\) && f === files\[files\.length - 1\]/.test(hb) && /final: fin/.test(hb));
     const fs2 = fs.readFileSync(P("src", "fetch", "fetch_sectors.js"), "utf8");
     chk("fetch_sectors 把 FTShare 作为 mergeBoards 的第 4 参", /mergeBoards\(b, await fetchBoardsTencent\(\), await fetchBoardsAshare\(\), ftB\)/.test(fs2));
     /* ★ 2026-11-13：原先写死 `dsh-shell-v217`（那一次 bump 的值）⇒ 下一次升版本必然红，只能靠人肉跟着改。

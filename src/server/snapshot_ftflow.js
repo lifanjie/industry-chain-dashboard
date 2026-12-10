@@ -80,12 +80,12 @@ async function fill(out, date, cfg) {
   let map = null;
   if (typeof c.ftFlow === "function") {
     const r = await c.ftFlow(d8);                 /* 测试注入：零网络 */
-    if (!r || !r.ok) { st.bo.fail(); res.error = (r && r.error) || "注入的 ftFlow 失败"; return res; }
+    if (!r || !r.ok) { if (r && r.empty) { res.skipped = "当日整市场资金流未就绪（收盘后才出终稿）"; return res; } st.bo.fail(); res.error = (r && r.error) || "注入的 ftFlow 失败"; return res; }
     map = r.map; res.rows = r.rows || Object.keys(r.map || {}).length;
     res.pages = r.pages == null ? null : r.pages; res.complete = !!r.complete;
   } else {
     const r = await FTFlow.flowMap(d8, { env: c.env });
-    if (!r.ok) { st.bo.fail(); res.error = r.error; return res; }
+    if (!r.ok) { if (r.empty) { res.skipped = "当日整市场资金流未就绪（收盘后才出终稿）"; return res; } st.bo.fail(); res.error = r.error; return res; }
     map = r.map; res.rows = r.rows; res.pages = r.pages; res.complete = r.complete;
     log("[快照] FTShare 整市场资金流 " + r.rows + " 行 / " + (r.pages == null ? "?" : r.pages) + " 页" + (r.complete ? "" : "（未到齐）"));
   }

@@ -72,7 +72,7 @@ const chk = H.chk, sec = H.sec;
   const RULE_CASES = [
     ["flow.missing-recent", dayObs({ flow: Object.assign(dayObs().flow, { gaps: gapRecent }) })],
     ["flow.missing-old", dayObs({ flow: Object.assign(dayObs().flow, { gaps: [{ date: "20260101", rows: 4, missing: 3, carried: 0 }] }) })],
-    ["flow.carried", dayObs({ flow: Object.assign(dayObs().flow, { latest: { date: "20260925", rows: 4, missing: 0, carried: 3, flowSources: { none: 3 } } }) })],
+    ["flow.carried", dayObs({ flow: Object.assign(dayObs().flow, { latest: { date: "20260925", rows: 100, missing: 0, carried: 60, flowSources: { none: 60 } } }) })],
     ["flow.coverage", dayObs({ flow: Object.assign(dayObs().flow, { maxRows: 100, latest: { date: "20260925", rows: 10, missing: 0, carried: 0 } }) })],
     ["flow.unreadable", dayObs({ flow: Object.assign(dayObs().flow, { errors: [{ date: "20260924", error: "boom" }] }) })],
     /* ★ N34：整天没有存档（判据来自 N33 的 `trading_days.coverage`） */

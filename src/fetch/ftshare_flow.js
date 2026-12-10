@@ -20,6 +20,7 @@
 "use strict";
 
 const FTS = require("./ftshare_source.js");
+const FIN = require("./ftshare_final.js");   /* ★ 2026-12-10：同日继承 → 当日终稿（`final:true` 才动，见该文件抬头） */
 
 /** 路径（唯一字面量；测试有静态守卫） */
 const PATH = "eastmoney-stock-flow";
@@ -44,18 +45,19 @@ function recDayOf(x) {
  * @param {{get?:Function, env?:object, gapMs?:number, deadlineMs?:number, pageSize?:number}} [opts]
  *        `get` 供离线测试注入；`env` 供测试塞 Key
  * @returns {Promise<{ok:boolean, map:object, rows:number, pages:number|null, total:number|null,
- *                    complete:boolean, badDate:number, error:string|null}>}
- *          `map[code6] = {main, mainPct, xl}`（元 / % / 元）
+ *                    complete:boolean, badDate:number, empty:boolean, error:string|null}>}
+ *          `empty:true` = 上游正常但当日一行都没有（收盘瞬间未聚合好，≠ 故障）；`map[code6] = {main, mainPct, xl}`
  */
 async function flowMap(day, opts) {
   const o = opts || {};
   const d8 = day8Of(day);
-  const empty = (error, extra) => Object.assign({ ok: false, map: {}, rows: 0, pages: null, total: null, complete: false, badDate: 0, error: error }, extra || {});
+  const empty = (error, extra) => Object.assign({ ok: false, map: {}, rows: 0, pages: null, total: null, complete: false, badDate: 0, empty: false, error: error }, extra || {});
   if (!d8) return empty("日期判不了：" + String(day));
   if (!FTS.apiKey(o.env) && typeof o.get !== "function") return empty("未配置 FTSHARE_API_KEY");
 
   const r = await FTS.pagedAll(PATH, { trade_date: d8 }, Object.assign({ keyOf: x => String((x && x.code) || "") }, o));
-  if (!r.ok) return empty(r.error || "整市场资金流取数失败", { pages: r.pages, total: r.total });
+  /* ★ 2026-12-10：把"上游正常但当日没数据"（`pagedAll` 对第 1 页 0 行给 `ok:false,error:null`）与真故障分开 —— 旧写法兜成"取数失败"，快照层据此吃满 10→60 分钟冷却；实测 12-07/08/10 收盘后都是"未就绪"，而 17:30 同一天有 5,299 行。 */
+  if (!r.ok) return empty(r.error || "整市场资金流取数失败", { pages: r.pages, total: r.total, empty: !r.error && !((r.records || []).length) });
 
   const map = {};
   let badDate = 0, badVal = 0;
@@ -77,11 +79,12 @@ async function flowMap(day, opts) {
  * 把整市场资金流**补进空行**（纯数据变换；可同步用注入的 `map`）。
  * @param {object} stocks 6 位代码 → 快照行（或数组行 `[code,name,?,mainFlow,mainPct,…]`）
  * @param {string|Date} day
- * @param {{map?:object, get?:Function, env?:object, legacy?:boolean,
+ * @param {{map?:object, get?:Function, env?:object, legacy?:boolean, final?:boolean,
  *          pageSize?:number, gapMs?:number, deadlineMs?:number}} [opts]
- *        `legacy:true` 额外写 `fsrc`（历史存档的旧字段；快照不写，省字节）
- * @returns {Promise<{filled:number, considered:number, rows:number, pages:number|null,
- *                    complete:boolean, error:string|null}>}
+ *        `legacy:true` 额外写 `fsrc`（历史存档的旧字段；快照不写，省字节）；
+ *        `final:true` 额外把**继承来的**行覆盖成当日终稿（只用于收盘后的存档，见 `ftshare_final.js`）
+ * @returns {Promise<{filled:number, considered:number, refreshed:number, refreshedCrossDay:number,
+ *                    rows:number, pages:number|null, complete:boolean, error:string|null}>}
  */
 async function fillStocks(stocks, day, opts) {
   const o = opts || {};
@@ -89,7 +92,7 @@ async function fillStocks(stocks, day, opts) {
   if (!map) {
     const r = await flowMap(day, o);
     meta = { rows: r.rows, pages: r.pages, complete: r.complete, error: r.error };
-    if (!r.ok) return { filled: 0, considered: 0, rows: r.rows, pages: r.pages, complete: false, error: r.error };
+    if (!r.ok) return { filled: 0, considered: 0, refreshed: 0, rows: r.rows, pages: r.pages, complete: false, error: r.error };
     map = r.map;
   }
   let filled = 0, considered = 0;
@@ -113,7 +116,9 @@ async function fillStocks(stocks, day, opts) {
     }
     filled++;
   });
-  return { filled: filled, considered: considered, rows: meta.rows, pages: meta.pages, complete: meta.complete, error: null };
+  /* ★ 2026-12-10：`final:true` ⇒ 把"继承来的"行换成当日终稿（同日继承是盘中累计值，实测中位差 44.7%） */
+  const rf = o.final ? FIN.refresh(stocks, day, map) : { n: 0, cross: 0, skipped: 0 };
+  return { filled: filled, considered: considered, refreshed: rf.n, refreshedCrossDay: rf.cross, rows: meta.rows, pages: meta.pages, complete: meta.complete, error: null };
 }
 
 /** 人可读摘要（日志用） */

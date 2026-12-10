@@ -143,6 +143,7 @@ if [ "$FAST" = "0" ]; then
   run "FTShare封单契约" node test/test_seal_minute.js
   run "按日缓存判据"   node test/test_day_cache.js
   run "FTShare补数据源契约" node test/test_ftshare_flow.js
+  run "当日终稿覆盖契约" node test/test_ftshare_final.js
   run "持仓台账套件"    node test/test_positions_store.js
   run "持仓接口进程级"  node test/test_positions_http.js
   run "持仓面板套件"    node test/test_positions_panel.js

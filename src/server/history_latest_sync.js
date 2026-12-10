@@ -31,17 +31,35 @@ function flowOf(r) {
 function srcOf(r) { return (r && (r.fsrc || r.mainFlowSrc)) || null; }
 
 /**
- * 纯函数：把存档 `snap` 的资金流补进 `latest`（原地改 `latest.stocks`，只补 null）。
- * @returns {{patched:number, unknownSrc:number}}
+ * 纯函数：把存档 `snap` 的资金流补进 `latest`（原地改 `latest.stocks`，默认只补 null）。
+ * @param {object} latest `market_latest.json` 的内容
+ * @param {object} snap   同日存档
+ * @param {{overwriteCarried?:boolean}} [opts]
+ *        `overwriteCarried:true`（★ 2026-12-10 终稿模式）额外覆盖 `mainFlowCarriedFrom=当日` 的行 ——
+ *        那些行是**盘中累计值的继承**，而存档里现在是收盘终稿（实测中位差 44.7%、316 行符号相反，
+ *        见 `src/fetch/ftshare_final.js` 抬头）。只覆盖**同日**继承：跨日继承是另一种缺陷，不在这里洗掉。
+ * @returns {{patched:number, unknownSrc:number, overwrote:number}}
  */
-function mergeFlow(latest, snap) {
+function mergeFlow(latest, snap, opts) {
+  const o = opts || {};
   const dst = (latest && latest.stocks) || {};
   const src = (snap && snap.stocks) || {};
-  let patched = 0, unknownSrc = 0;
+  const sd8 = String((snap && snap.date) || "").replace(/\D/g, "").slice(0, 8);
+  let patched = 0, unknownSrc = 0, overwrote = 0;
   Object.keys(dst).forEach(code => {
     const n = dst[code], p = src[code];
     if (!n || !p) return;
-    if (flowOf(n) != null) return;                 /* 已有值（含 0 = 停牌）绝不覆盖 */
+    /* ★ 2026-12-10 终稿模式的第一道闸：**存档那一行仍是继承**（终稿里没有这只，例如北交所不在 FTShare 的整市场里）
+     *   ⇒ 值保持原样，只把"继承自哪天"这个标记**对齐回存档**。否则上一轮会把它洗成"终稿"（实测 13 只：920xxx 与 601059）。 */
+    const pc = String(p.mainFlowCarriedFrom == null ? "" : p.mainFlowCarriedFrom).replace(/\D/g, "").slice(0, 8);
+    if (o.overwriteCarried && sd8 && pc === sd8) { if (n.mainFlowCarriedFrom == null) { n.mainFlowCarriedFrom = p.mainFlowCarriedFrom; patched++; } return; }
+    /* 已有值（含 0 = 停牌）默认绝不覆盖；终稿模式只放行"同日继承"那一批 */
+    let isCarried = false;
+    if (flowOf(n) != null) {
+      const cd = String(n.mainFlowCarriedFrom == null ? "" : n.mainFlowCarriedFrom).replace(/\D/g, "").slice(0, 8);
+      if (!o.overwriteCarried || !cd || !sd8 || cd !== sd8) return;
+      isCarried = true;
+    }
     const main = flowOf(p);
     if (main == null) return;
     const pct = (p.mainPct == null || isNaN(p.mainPct)) ? null : Number(p.mainPct);
@@ -57,10 +75,11 @@ function mergeFlow(latest, snap) {
       n.xlFlow = xl;
       n.mainFlowSrc = source || "history";         /* 没有来源标记时如实写「来自存档同步」 */
       n.flowPatchedFrom = String(snap.date || "").slice(0, 10) || null;
+      if (isCarried) { delete n.mainFlowCarriedFrom; overwrote++; }   /* 已是终稿 ⇒ 摘掉继承标记（幂等） */
     }
     patched++;
   });
-  return { patched: patched, unknownSrc: unknownSrc };
+  return { patched: patched, unknownSrc: unknownSrc, overwrote: overwrote };
 }
 
 /**
@@ -82,32 +101,34 @@ function retag(snap) {
 /**
  * 把 `market_latest.json` 当天缺失的资金流从同一天存档补进去（幂等、不抛）。
  * @param {string} [dir] 数据根（默认 `data_root.DATA`）
- * @returns {{ok:boolean, patched:number, reason:string}}
+ * @param {{overwriteCarried?:boolean}} [opts] 见 `mergeFlow`（终稿模式）
+ * @returns {{ok:boolean, patched:number, overwrote:number, reason:string}}
  */
-function sync(dir) {
+function sync(dir, opts) {
   const root = dir || DATA;
   const lp = path.join(root, "market_latest.json");
   let latest;
   try { latest = JSON.parse(fs.readFileSync(lp, "utf8")); }
-  catch (e) { return { ok: false, patched: 0, reason: "读不到 market_latest.json（" + (e.code || e.message) + "）" }; }
+  catch (e) { return { ok: false, patched: 0, overwrote: 0, reason: "读不到 market_latest.json（" + (e.code || e.message) + "）" }; }
   const d8 = String(latest.date || "").replace(/\D/g, "");
-  if (d8.length < 8) return { ok: false, patched: 0, reason: "market_latest 的 date 判不了（" + String(latest.date) + "）" };
+  if (d8.length < 8) return { ok: false, patched: 0, overwrote: 0, reason: "market_latest 的 date 判不了（" + String(latest.date) + "）" };
   const hp = path.join(root, "history", d8.slice(0, 8) + ".json");
   let snap;
   try { snap = JSON.parse(fs.readFileSync(hp, "utf8")); }
-  catch (e) { return { ok: false, patched: 0, reason: "没有 " + d8.slice(0, 8) + " 的同日存档（" + (e.code || e.message) + "）" }; }
+  catch (e) { return { ok: false, patched: 0, overwrote: 0, reason: "没有 " + d8.slice(0, 8) + " 的同日存档（" + (e.code || e.message) + "）" }; }
   /* 日期必须严格同一天：跨日补资金流就是把别的交易日的累计值当今天（`snapshot_core` 明令禁止） */
   const sd8 = String(snap.date || "").replace(/\D/g, "").slice(0, 8);
-  if (sd8 && sd8 !== d8.slice(0, 8)) return { ok: false, patched: 0, reason: "存档日期 " + sd8 + " ≠ 快照日期 " + d8.slice(0, 8) + " ⇒ 不跨日补" };
+  if (sd8 && sd8 !== d8.slice(0, 8)) return { ok: false, patched: 0, overwrote: 0, reason: "存档日期 " + sd8 + " ≠ 快照日期 " + d8.slice(0, 8) + " ⇒ 不跨日补" };
 
-  const m = mergeFlow(latest, snap);
-  if (!m.patched) return { ok: true, patched: 0, reason: "无需补（快照已有资金流，或存档也没有）" };
+  const m = mergeFlow(latest, snap, opts);
+  if (!m.patched) return { ok: true, patched: 0, overwrote: 0, reason: "无需补（快照已有资金流，或存档也没有）" };
   latest.flowSources = SC.flowSourceCounts(latest.stocks);
   latest.flowPatchedAt = new Date().toISOString().slice(0, 19);
+  if (m.overwrote) latest.flowFinalAt = latest.flowPatchedAt;   /* 终稿模式留一个可核时刻（与"补空"区分开） */
   const tmp = lp + ".tmp-" + process.pid;
   fs.writeFileSync(tmp, JSON.stringify(latest, null, 1));
   fs.renameSync(tmp, lp);
-  return { ok: true, patched: m.patched, reason: "补 " + m.patched + " 只（" + d8.slice(0, 8) + " 存档 → market_latest）" + (m.unknownSrc ? "，其中 " + m.unknownSrc + " 只来源未知（标 history）" : "") };
+  return { ok: true, patched: m.patched, overwrote: m.overwrote, reason: "补 " + m.patched + " 只" + (m.overwrote ? "（其中终稿覆盖 " + m.overwrote + " 只）" : "") + "（" + d8.slice(0, 8) + " 存档 → market_latest）" + (m.unknownSrc ? "，其中 " + m.unknownSrc + " 只来源未知（标 history）" : "") };
 }
 
 module.exports = { flowOf, srcOf, mergeFlow, retag, sync };

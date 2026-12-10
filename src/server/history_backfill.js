@@ -40,7 +40,7 @@ const _val = (n) => { const eq = args.filter(a => a.indexOf(n + "=") === 0)[0]; 
 const gi = (n, d) => { const v = _val(n); return v == null ? d : parseInt(v, 10); };
 const HAS = n => args.indexOf(n) >= 0 || args.some(a => a.indexOf(n + "=") === 0);
 /* ★ N246：入参白名单（**宁松勿严**）—— 判定走共享闸门 `src/shared/cli_flags.js`（`--help` 退 0、未知标志退 2）。 */
-const KNOWN = ["--dry", "--no-flow", "--conc", "--days", "--file", "--pace", "--throttle", "--flow-days", "--flow-gap", "--keepalive", "--help", "-h"];
+const KNOWN = ["--dry", "--no-flow", "--conc", "--days", "--file", "--pace", "--throttle", "--flow-days", "--flow-gap", "--flow-final", "--keepalive", "--help", "-h"];
 const DRY = HAS("--dry"); const NO_FLOW = HAS("--no-flow");
 const CONC = Math.max(1, Math.min(8, gi("--conc", 4)));
 const DAYS = gi("--days", 0);
@@ -363,7 +363,6 @@ async function runFlowGap(pool) {
   pool.forEach(x => { poolByCode[x.code] = x; });
   console.log("[flow-gap] 股票池 " + pool.length + " 只 | 存档 " + files.length + " 个 | 并发 " + CONC +
     (DRY ? " | DRY-RUN" : ""));
-
   let totalPatched = 0, totalFail = 0;
   const failLines = [];
   /* 逐只抓取结果跨存档复用：新浪一次返回 40 日序列，同一只股票在 6 个存档里
@@ -412,9 +411,10 @@ async function runFlowGap(pool) {
         }
       });
     }
-    /* ★ FTShare（东财同口径）整市场一次补齐空行；剩下的才逐只打东财/新浪。DRY / 无缺口 ⇒ 不发请求。 */
-    const ft = (DRY || !Object.keys(stocks).some(c => readFlow(c) == null)) ? { filled: 0 } : await FTFlow.fillStocks(stocks, date, { legacy: true });
-    if (ft.filled) console.log("\n[flow-gap] " + f + "：FTShare 补 " + ft.filled + " 只（" + (ft.rows || 0) + " 行整市场，口径=东财）");
+    /* ★ FTShare（东财同口径）整市场一次补齐空行；剩下的才逐只打东财/新浪。DRY / 无缺口 ⇒ 不发请求。★ 2026-12-10：`--flow-final` ⇒ **最新那个存档日**再走一次终稿覆盖（`final`），把"同日继承"换成当日终稿。 */
+    const fin = HAS("--flow-final") && f === files[files.length - 1];
+    const ft = (DRY || (!fin && !Object.keys(stocks).some(c => readFlow(c) == null))) ? { filled: 0 } : await FTFlow.fillStocks(stocks, date, { legacy: true, final: fin });
+    if (ft.filled || ft.refreshed) console.log("\n[flow-gap] " + f + "：FTShare 补 " + (ft.filled || 0) + " 只（" + (ft.rows || 0) + " 行整市场，口径=东财）" + (ft.refreshed ? "；终稿覆盖 " + ft.refreshed + " 只" + (ft.refreshedCrossDay ? "（跨日继承 " + ft.refreshedCrossDay + " 只）" : "") : ""));
     /* DRY 下不置空，但缺口计数要一致，故显式把假零也算作缺口 */
     const gap = Object.keys(stocks).filter(c => {
       const v = readFlow(c);
@@ -423,7 +423,7 @@ async function runFlowGap(pool) {
     if (!gap.length) {
       totalPatched += ft.filled || 0;   /* FTShare 已补的也要计数（否则汇总行说"补齐 0"而文件里已补上） */
       const miss = countFlowMissing(stocks);
-      console.log("\n[flow-gap] " + f + "：无缺口" + (miss ? "（但资金流仍缺 " + miss + " 只）" : ""));
+      console.log("\n[flow-gap] " + f + "：无缺口" + (miss ? "（但资金流仍缺 " + miss + " 只）" : "") + (ft.refreshed ? "；终稿覆盖 " + ft.refreshed + " 只" : ""));
       /* 必须写回覆盖信息：partial 口径本身刚被修正（noData 不再计入），
        * 而"无缺口"的日期（如 0914 只差停牌的 000627）恰恰最需要被重新判定——
        * 之前直接 continue，导致修好的口径对这些天完全无效。 */
@@ -509,7 +509,7 @@ async function runFlowGap(pool) {
     console.log("  ✓ 补资金流 " + patched + " 只 → " + f + "（仍缺 " + stillNoFlow + " 只）");
   }
 
-  if (!DRY) { try { const s = HLS.sync(DATA); console.log("[flow-gap] market_latest 同步：" + s.reason); } catch (e) { console.log("[flow-gap] ⚠ market_latest 同步失败：" + e.message); } }
+  if (!DRY) { try { const s = HLS.sync(DATA, { overwriteCarried: HAS("--flow-final") }); console.log("[flow-gap] market_latest 同步：" + s.reason); } catch (e) { console.log("[flow-gap] ⚠ market_latest 同步失败：" + e.message); } }
   if (failLines.length) fs.writeFileSync(path.join(DATA, "history_flowgap_fail.txt"), failLines.join("\n"), "utf8");
   /* ★ 2026-10-03 修（实测：`--flow-gap --dry` 报「补齐 43 条，失败 0 条」，紧接着真跑报「补齐 0 条，失败 43 条」）：DRY 分支没发过请求却把"缺口数"记成"补齐数" ⇒ 读那行的人会以为补得上（环路自己不带来 --dry，只坑读 dry 的人）。 */
   console.log("\n[flow-gap] 完成：" + (DRY ? "**DRY 只数缺口、没发请求**（候选 " + totalPatched + " 条）" : "补齐 " + totalPatched + " 条") + "，失败 " + totalFail + " 条");
@@ -518,7 +518,7 @@ async function runFlowGap(pool) {
 
 async function run() {
   const pool = loadPool();
-  if (HAS("--flow-gap")) return runFlowGap(pool);
+  if (HAS("--flow-gap") || HAS("--flow-final")) return runFlowGap(pool);   /* `--flow-final` 必须与 `--flow-gap` 同一条路（单独给它会掉进"全量回填"那条重路） */
   const files = listDates();
   if (!files.length) { console.log("[backfill] history/ 下没有 YYYYMMDD.json 存档"); return { files: 0 }; }
   console.log("[backfill] 股票池 " + pool.length + " 只 | 待检查存档 " + files.length + " 个 | 并发 " + CONC +
@@ -607,6 +607,6 @@ module.exports = { run, loadPool, fetchOne, buildRow, isWeekend, isNonTradeDay, 
 
 if (require.main === module) {
   /* ★ N245/N246：**`--help` 与未知标志必须在抓取之前停住**（共享闸门 `src/shared/cli_flags.js`）—— 实测 2026-09-30（第 200 轮）我敲了 `--help`，旧实现静默忽略它、直接跑了整套上游回填（3 个存档日 / ~270 次请求写进 `data/history/`）；与 N232 的 `close_chain --only=` 同一族。 */
-  { const g = require("../shared/cli_flags.js").apply(args, KNOWN, "用法：node src/server/history_backfill.js [--dry] [--days N] [--file F] [--flow-gap] [--no-flow] [--conc N] [--pace MS] [--throttle MS] [--flow-days N]（`--help` 退 0、**未知标志退 2**；两者都在抓取之前停住：不抓取、不写盘）"); if (g.exit !== null) process.exit(g.exit); }
+  { const g = require("../shared/cli_flags.js").apply(args, KNOWN, "用法：node src/server/history_backfill.js [--dry] [--days N] [--file F] [--flow-gap] [--flow-final] [--no-flow] [--conc N] [--pace MS] [--throttle MS] [--flow-days N]（`--help` 退 0、**未知标志退 2**；两者都在抓取之前停住：不抓取、不写盘）"); if (g.exit !== null) process.exit(g.exit); }
   run().catch(e => { console.error("[backfill] 异常:", e); process.exit(1); });
 }

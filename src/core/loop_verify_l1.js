@@ -77,7 +77,10 @@ function verifyData(ctx) {
   if (bFlow && aFlow && done.some(x => x.action === "data.flow-gap")) {
     const before = bFlow.gaps.reduce((s, g) => s + g.missing, 0);
     const after = aFlow.gaps.reduce((s, g) => s + g.missing, 0);
-    checks.push(check("资金流缺口行数下降", after < before, before + " 行 → " + after + " 行（空 mainFlow 的总行数）", true));
+    /* ★ 2026-12-10：同日继承**不是终稿**（实测与 FTShare 终稿中位差 44.7%）⇒ 判据与"空 mainFlow"并列：
+     *   两个数**必须有一个严格下降**（不是放宽 —— 什么都不动仍然判红）。 */
+    const bc = (bFlow.latest && bFlow.latest.carried) || 0, ac = (aFlow.latest && aFlow.latest.carried) || 0;
+    checks.push(check("资金流终稿化（空 mainFlow 或同日继承行数下降）", after < before || ac < bc, "空 " + before + "→" + after + " 行 · 同日继承 " + bc + "→" + ac + " 行", true));
   }
 
   /* ★ A9：存档**读不出来**的天数不许增加。

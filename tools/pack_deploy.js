@@ -109,7 +109,7 @@ const BACKEND = [
   "src/server/lhb_backfill.js", "src/fetch/seal_minute.js", "src/fetch/ftshare_enrich.js",
   /* ★ 2026-11-12：FTShare 补数据源（客户端/整市场资金流/板块资金流 + 快照编排）。漏登记 = 部署后
    *   资金流补缺与板块降级整段不生效（require 失败），且**不会报错**（只在日志里一条 e.message）。 */
-  "src/fetch/ftshare_source.js", "src/fetch/ftshare_flow.js", "src/fetch/ftshare_boards.js", "src/server/snapshot_ftflow.js",
+  "src/fetch/ftshare_source.js", "src/fetch/ftshare_flow.js", "src/fetch/ftshare_final.js", "src/fetch/ftshare_boards.js", "src/server/snapshot_ftflow.js",
   /* ★ 2026-11-27：`history_backfill --flow-gap` 把当天存档的资金流同步回 market_latest（看板/信号读的是它）。 */
   "src/server/history_latest_sync.js",
   /* ★ H7b 前瞻复核（lhb_archive 21:00 懒加载；漏登记 = 部署后不记前瞻） */

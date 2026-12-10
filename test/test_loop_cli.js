@@ -629,11 +629,11 @@ chk("★ N242 负向（守卫不许空转）：拿不到清单（旧观测没有
  * 为什么加：证据的两种 warn 分档都写「当天确实没取到真资金流（与是否交易日无关）」，而动作 `why` 写的是
  *   「**口径问题**需要判断」——那是"判不了"时代的说法 ⇒ 读计划的人会去查口径，而不是查上游/降级链。 */
 sec("41. ★ N242 · `flow.carried` 的动作 `why` 与证据结论同框（数据问题、不是口径问题），非交易日仍**不发**动作");
-const flowCarriedObs = (o) => F.dayObs({ flow: { dates: ["20260929"], first: "20260929", last: "20260929", scanned: 1, maxRows: 929, days: [], gaps: [], errors: [],
+const flowCarriedObs = (o) => F.dayObs({ now: Date.parse("2026-09-29T17:30:00+08:00"), flow: { dates: ["20260929"], first: "20260929", last: "20260929", scanned: 1, maxRows: 929, days: [], gaps: [], errors: [],
   latest: Object.assign({ date: "20260929", rows: 929, missing: 0, carried: 929, src: {}, flowSources: { eastmoney: 0, sina: 0, none: 929 }, calSrc: "日历不可用 ⇒ 无标记" }, o || {}) } });   /* ⚠ 必须改 `flow.latest`（`dayObs` 末尾会用 `flow.latest` **覆盖** `flowLatest` —— 那份夹具的注释点过这个坑） */
 const why242 = (obs) => (((DG240.diagnose(obs, F.CTX_OK).issues.filter(i => i.id === "flow.carried")[0] || {}).actions || [])[0] || {}).why || "";
-chk("★ N242：`flow.carried`（warn 分档）的动作 `why` 说「**没取到真资金流** ⇒ 上游/降级链」且**不许**再说「口径问题」（判据看的是它自己证据里的结论句）",
-  (() => { const w = why242(flowCarriedObs()); return /没取到真资金流/.test(w) && /上游/.test(w) && !/口径问题/.test(w); })(),
+chk("★ N242 + 2026-12-10：`flow.carried`（收盘后 warn 分档）的动作 `why` 与证据结论同框 —— 说「盘中累计值 / 继承 ⇒ 用 FTShare 终稿覆盖」，且**不许**再说「口径问题」",
+  (() => { const w = why242(flowCarriedObs()); return /盘中累计值|继承/.test(w) && /FTShare/.test(w) && !/口径问题/.test(w); })(),
   "why = " + why242(flowCarriedObs()).slice(0, 120));
 chk("★ N242 负向：**非交易日**快照（`nonTrade:true`）⇒ `flow.carried` 照旧**一个动作都不发**（N11 不变：周末不该请人）",
   (((DG240.diagnose(flowCarriedObs({ nonTrade: true, calSrc: "日历：非交易日" }), F.CTX_OK).issues.filter(i => i.id === "flow.carried")[0] || {}).actions || []).length === 0),
