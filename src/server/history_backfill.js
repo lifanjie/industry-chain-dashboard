@@ -16,6 +16,7 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
  * 用法（★ N245：`--x=v` 与 `--x v` **两种写法都认**；`--help` 退 0、**未知标志退 2**，两者都在**抓取之前**停住）：
  *   node history_backfill.js [--dry] [--days N] [--file 20260914.json]   # 全量 / 只统计不写盘 / 只处理最近 N 日 / 单日
  *   node history_backfill.js --flow-gap [--conc 2 --pace 400] [--no-flow]  # 只补"行在但 mainFlow 空"的缺口（并发/步频/跳过东财）
+ *   node history_backfill.js --code=300795 [--no-flow]   # ★ 2026-12-11：只补**指定代码**（实现层 `history_code_fill.js`）
  *
  * 特性：
  *   - 幂等：某日某只已有记录就跳过；重复执行不会改变结果
@@ -40,11 +41,15 @@ const _val = (n) => { const eq = args.filter(a => a.indexOf(n + "=") === 0)[0]; 
 const gi = (n, d) => { const v = _val(n); return v == null ? d : parseInt(v, 10); };
 const HAS = n => args.indexOf(n) >= 0 || args.some(a => a.indexOf(n + "=") === 0);
 /* ★ N246：入参白名单（**宁松勿严**）—— 判定走共享闸门 `src/shared/cli_flags.js`（`--help` 退 0、未知标志退 2）。 */
-const KNOWN = ["--dry", "--no-flow", "--conc", "--days", "--file", "--pace", "--throttle", "--flow-days", "--flow-gap", "--flow-final", "--keepalive", "--help", "-h"];
+const KNOWN = ["--dry", "--no-flow", "--conc", "--days", "--file", "--pace", "--throttle", "--flow-days", "--flow-gap", "--flow-final", "--keepalive", "--code", "--help", "-h"];
 const DRY = HAS("--dry"); const NO_FLOW = HAS("--no-flow");
 const CONC = Math.max(1, Math.min(8, gi("--conc", 4)));
 const DAYS = gi("--days", 0);
 const FILE = (() => { const v = _val("--file"); if (v && !/^\d{8}\.json$/.test(v)) { console.error("✗ --file 需要 YYYYMMDD.json（收到 " + v + "）"); process.exit(2); } return v; })();   /* ★ 2026-11-27 修：旧写法只认 `--file x`，`--file=x` 被静默忽略 ⇒ 退化成扫全部存档 */
+/* ★ 2026-12-11：`--code` 只补指定标的（实现层 `history_code_fill.js`，本文件贴死长度棘轮）；解析不出 ⇒ 退 2 —— 静默当"没给"会掉进全量回填那条重路 */
+const HCF = require("./history_code_fill.js");
+const CODEQ = HCF.parse(HAS("--code") ? _val("--code") : null);
+if (CODEQ.error) { console.error("✗ " + CODEQ.error); process.exit(2); }
 /* 步频与限流冷却：--pace 400 --conc 2 是实测不易触发 456 的稳健档；
  * 默认值偏保守，因为"失败后重试"比"一开始就慢"更贵。 */
 const PACE = Math.max(0, gi("--pace", 120)); const THROTTLE_MS = Math.max(1000, gi("--throttle", 8000));
@@ -299,7 +304,7 @@ function countFlowSina(stocks) {
   });
   return n;
 }
-/* 统一写入覆盖元信息：即便本次没有新增回填，也要让前端知道这一天能不能参与对比 */
+/* 统一写入覆盖元信息（原子落盘用 `history_code_fill.writeAtomic`——唯一实现：先 .tmp 再 rename） */
 function writeCoverage(fp, snap, pool, opts) {
   const o = opts || {};
   const stocks = snap.stocks || {};
@@ -329,14 +334,8 @@ function writeCoverage(fp, snap, pool, opts) {
     snap.partial = snap.count < pool.length * 0.95;
     if (snap.partial) snap.partialReason = "覆盖不足股票池 95%，不适合参与排行对比";
   }
-  /* ★ 原子落盘（2026-09-27 审计 A9）：这里写的是**逐日存档的正本**，而 `--flow-gap` 一步
-   *   可能被环路以 20 分钟超时杀掉。非原子写 + 中途被杀 = 半截 JSON ⇒ 该日解析失败
-   *   ⇒ 该日从"资金流缺口"里消失（看起来像修好了）而存档其实是坏的。
-   *   先写同目录 `.tmp` 再 rename：同目录 rename 是原子的，读方永远看不到半截文件；
-   *   残留的 `.tmp` 不会被 `listDates()` 的 `^\d{8}\.json$` 当成存档日。 */
-  const tmp = fp + ".tmp";
-  fs.writeFileSync(tmp, JSON.stringify(snap), "utf8");
-  fs.renameSync(tmp, fp);
+  /* ★ 原子落盘（2026-09-27 审计 A9）：见 `writeAtomic` —— 正本写入的唯一实现 */
+  HCF.writeAtomic(fp, snap);
 }
 
 function listDates() {
@@ -519,6 +518,7 @@ async function runFlowGap(pool) {
 async function run() {
   const pool = loadPool();
   if (HAS("--flow-gap") || HAS("--flow-final")) return runFlowGap(pool);   /* `--flow-final` 必须与 `--flow-gap` 同一条路（单独给它会掉进"全量回填"那条重路） */
+  if (CODEQ.codes) return HCF.run({ codes: CODEQ.codes, hist: HIST, files: listDates(), pool: pool, dry: DRY, noFlow: NO_FLOW, pace: PACE, fetchOne: fetchOne, buildRow: buildRow, sleep: sleep });   /* ★ 2026-12-11：只补指定标的（实现层见 history_code_fill.js） */
   const files = listDates();
   if (!files.length) { console.log("[backfill] history/ 下没有 YYYYMMDD.json 存档"); return { files: 0 }; }
   console.log("[backfill] 股票池 " + pool.length + " 只 | 待检查存档 " + files.length + " 个 | 并发 " + CONC +
@@ -603,10 +603,10 @@ async function run() {
   return { files: files.length, filled: totalFilled, fail: totalFail, report: report };
 }
 
-module.exports = { run, loadPool, fetchOne, buildRow, isWeekend, isNonTradeDay, writeCoverage, countFlowMissing, countFlowSina };
+module.exports = { run, loadPool, fetchOne, buildRow, isWeekend, isNonTradeDay, writeCoverage, writeAtomic: HCF.writeAtomic, countFlowMissing, countFlowSina };
 
 if (require.main === module) {
   /* ★ N245/N246：**`--help` 与未知标志必须在抓取之前停住**（共享闸门 `src/shared/cli_flags.js`）—— 实测 2026-09-30（第 200 轮）我敲了 `--help`，旧实现静默忽略它、直接跑了整套上游回填（3 个存档日 / ~270 次请求写进 `data/history/`）；与 N232 的 `close_chain --only=` 同一族。 */
-  { const g = require("../shared/cli_flags.js").apply(args, KNOWN, "用法：node src/server/history_backfill.js [--dry] [--days N] [--file F] [--flow-gap] [--flow-final] [--no-flow] [--conc N] [--pace MS] [--throttle MS] [--flow-days N]（`--help` 退 0、**未知标志退 2**；两者都在抓取之前停住：不抓取、不写盘）"); if (g.exit !== null) process.exit(g.exit); }
+  { const g = require("../shared/cli_flags.js").apply(args, KNOWN, "用法：node src/server/history_backfill.js [--dry] [--days N] [--file F] [--code 300795] [--flow-gap] [--flow-final] [--no-flow] [--conc N] [--pace MS] [--throttle MS] [--flow-days N]（`--help` 退 0、**未知标志退 2**；两者都在抓取之前停住：不抓取、不写盘）"); if (g.exit !== null) process.exit(g.exit); }
   run().catch(e => { console.error("[backfill] 异常:", e); process.exit(1); });
 }

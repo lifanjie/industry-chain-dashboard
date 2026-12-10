@@ -52,5 +52,10 @@ const SH = require(path.join(DIR, "src", "core", "snapshot_health.js"));
 const hl = nt => (SH.assess({ serverOk: true, tradeTime: false, history: [{ date: "20261005", count: 900, pool: 1000, partial: true, nonTrade: nt }] }, "2026-10-06T12:00:00+08:00").lines.filter(x => /历史存档/.test(x))[0] || "(none)");
 chk("★ 非交易日快照不计入「覆盖不足」，且**如实并报**（只改 nonTrade 一格 ⇒ 结论必须跟着变）", /0 个交易日覆盖完整/.test(hl(true)) && /1\/1 个\*\*交易日\*\*覆盖不足/.test(hl(false)), hl(true) + " ｜ " + hl(false));
 
-console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项：读到 1 · 逐个相等 1 · 反空转 1 · 非交易日 1）"));
+/* ★ 2026-12-11：`--code` 只补指定代码的实现层（history_backfill 贴死长度棘轮，故拆出去） */
+const HCF = require(path.join(DIR, "src", "server", "history_code_fill.js"));
+chk("--code 实现层：坏参数判 error、合法给码、没给是 null（静默当「没给」= 掉进全量回填重路）", !!HCF.parse("abc").error && HCF.parse("300795").codes.join() === "300795" && HCF.parse(null).codes === null);
+chk("★ `--code` 模式**不许**重判 coverage/partial（按今天的池重判会把历史可对比日标成 partial）", !/snap\.(partial|coverage)\s*=/.test(require("fs").readFileSync(path.join(DIR, "src", "server", "history_code_fill.js"), "utf8")));
+
+console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项：读到 1 · 逐个相等 1 · 反空转 1 · 非交易日 1 · --code 2）"));
 process.exit(fail ? 1 : 0);
