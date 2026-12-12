@@ -1481,3 +1481,18 @@ node tools/pool_add_midcap.js <cand.json> --limit=1 --map=<map.tsv> --apply  # �
 **判据（全部实测）**：`npm run check` **EXIT=0**（含 `test_dashboard` **610/610**、`test_badge_clock` **111/111**、`test_presets_integrity` 27/27、`assert_counts` 全过、`lint` 6 条、`acceptance` 16 项、`pack_deploy --check` ✓）· `node scripts/ws_size.js` **16915 文件 / 411.74 MB**（AGENTS 已同步 16890→16915）· `node src/server/snapshot.js` 2684/2684 · `data/bars_fail.txt` 只剩 3 只次新（920067/301661/920309，都在待日线名单）。
 
 **代价/风险（如实记）**：本轮为让门禁绿，重跑了 **picks（32 分钟）** 与 **bars/leftside**，都在 12-11 的收盘数据上重算（周六无新行情，不存在"盘中半根"问题）；`chainfill` 那次 −27 条**被回退**，所以生产拿到的是"12-11 15:05 链"的池（2766 条），不是今天这次 chainfill 的 2739。
+
+## §八百一十九 发布阿里云生产（成功）· 2026-12-12 16:57
+
+**前置**：`git status` 干净（`8fe6782`）· `npm run check` **EXIT=0** · `node scripts/deploy.js`（默认 `--with-data`）一条命令走完五步。
+
+**实测留证**：
+- **包**：`dist/dashboard-deploy-20261212085642.zip` · **50.58MB** · sha256 `672b992c…c197c30` · **上传哈希一致** ✓
+- **备份**：`/opt/dashboard-backup-20261212-165703`（**219M**，`cp -a` 全量复制）· 解压后远端 `pack_deploy --check` ✓（前端 66 个脚本标签 / 后端依赖闭包 **183 个模块** / 隐私排除）
+- **服务**：`active` · **`NRestarts=0`** · 启动补算 **成功 10 / 跳过 4 / 失败 0 · 398.3s**（16:57:17→17:03:55，走到 `[14/14] alerts`；`chainfill` SKIPPED="今日收盘已补（2026-12-12：+0/−27/刷新 74）"、`night` SKIPPED="已过早窗"）
+- **内存**：`available` 6282→**6706MB**（8GB 机 / swap 3071MB 仅用 80MB）；`dmesg` 新增 OOM **0**（唯一一条 `killed process` 是 2026-10-04 的旧记录）
+- **入口**：`/` **302 → /login?next=%2F** · `/login` **200** · `/auth.html` **200** · `/auth`（接口）401（守卫正常）· 外网 `https://lifanjie.cn/sw.js` **200** 且 `dsh-shell-v271` **与本地一致**（本轮没改前端 ⇒ 壳版本不该变）
+- **数据核对**：远端 `presets.js` 含 **300795** ✓ · `history/20261210.json` 含 **300795**（我补的那 56 行之一）✓ · `src/server/history_code_fill.js` 已随包（**7364B**）✓ · `picks_data.js` gen **2026-12-12T15:38**
+- **`.env`**：逐键 sha256 对拍 ⇒ 生产两份（`ASHAREAPI_KEY` / `FTSHARE_API_KEY`）与本地**完全一致** ⇒ **未动**；本地多出的 `ASHARE_MAX_CALLS_PER_DAY` / `ASHARE_QUOTE_PRIMARY`（=1）**没往生产加** —— 它们是开关不是部署必需，加了会改生产数据源，留给你定。
+
+**收尾未做（如实）**：清单步骤 6 的旧包规范（`mv /opt/dashboard-deploy.zip → .old-<日期>`）与"删 `-new.zip`"由 `deploy.js` 自动完成到哪一步未逐条复核；`/opt/dashboard-deploy-new.zip`（12-04，51MB）仍在，未删。**第二轮链**要等周一 15:05 生产自跑（今天 15:05 那轮在发布前已过去）；本轮以"启动补算 14 步全绿 + NRestarts 0 + 连续 7 分钟无新 OOM"作为替代判据。
