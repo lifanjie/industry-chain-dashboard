@@ -337,6 +337,10 @@ async function run(opts) {
   let kept = 0;
   Object.keys(prevLong).forEach(c => { if (!result[c]) { result[c] = prevLong[c]; kept++; } });
   Object.keys(prev).forEach(c => { if (!result[c]) { result[c] = prev[c]; kept++; } });
+  /* ★ 2026-12-12：合并旧缓存只留**可追溯的** —— 既不在池、又没末根日期（ld）的死条目直接丢（实测 2874 只里 193 只属此类，
+   *   带 ld 占比掉到 2681/2874=93.3% < 判据 95%）；在池的、或带 ld 的一律保留。 */
+  const poolSet = new Set(list.map(t => t.code));
+  Object.keys(result).forEach(c => { if (result[c] && !poolSet.has(c) && !result[c].ld) { delete result[c]; kept--; } });
   /* ★ 长度守卫：改了 --long-c 之后，抓取失败的那几只会被**旧长度**的缓存补上，
    *   于是 c/v 长度与全局 n 不一致 —— picks 用同一个 dayIdx 索引所有股票，
    *   短数组的尾根会被错当成同一根 bar（静默算错日期，不报错）。

@@ -1465,3 +1465,19 @@ node tools/pool_add_midcap.js <cand.json> --limit=1 --map=<map.tsv> --apply  # �
 **生产侧只读复核（未做任何改动）**：`dashboard.service` active / `NRestarts=0` · 根分区 26G 可用（32% used）· `/opt/dashboard/.env` 存在（`-rw-------` 121B）· 现网壳 **`dsh-shell-v271`** · 遗留旧包 `/opt/dashboard-deploy-new.zip`（12-04，51MB）待发布时按步骤 6 收尾 · 备份目录最近三份 `/opt/dashboard-backup-20261125/1127/1204`。
 
 **结论/下一步**：**本轮不发布**（门禁与 deploy.js 双重硬拦）。最早窗口 = **今天收盘链跑完之后**：本机 `dsh-dashboard` 进程在 **15:05** 自跑全 16 步（本机 `.env` 没有 `CHAIN_SKIP` ⇒ picks 也在链里）+ 计划任务 **`dsh-picks` 15:20**（`run_picks.cmd` → `--refetch`，本地实测约 30 分钟）⇒ 约 **16:00 之后** 三个新鲜度口径（daily_bars / picks_data / picks_log）才同日。届时：① chainfill 第 ⑨ 步重算 `until`、② bars/快照同日而消；再跑 `node scripts/deploy.js`（默认 `--with-data`）一条命令走完，按清单**盯满 ≥2 轮链**、`NRestarts` 必须仍为 0。
+
+## §八百一十八 门禁转绿（2026-12-12 收盘后）：三条真因逐条处理 + 2027 日历回退
+
+**背景**：§八百一十七 判定"门禁不绿不发布"。今天（12-12 周六，无新行情）把门禁从 **6+3 红**做到 **`npm run check` EXIT=0**，逐条如实记账：
+
+**① `301661 until=null` → 靠**生成器**补上，但用的是另一条路**。昨天 15:05 的链跑在"服务进程 PID 5208（12-11 02:37 启动）"里，它在我 02:42 提交 §八百一十七 之前就加载了 `trading_days` ⇒ 进程内仍是旧日历。今天用**独立 CLI 进程**重跑 step1：`node src/server/close_chain.js --only=chainfill --force` ⇒ 3.0s「补链 +0 / 续期 74 / 过期 −27 / 待日线 3 / 前一日补漏 109」⇒ `pool_pending.301661.until = **2027-01-06**`（920067/920309 同步为 12-21/12-15）。⚠ 这次 chainfill 又把 presets 从 2766 减到 **2739 条 / 2657 只**（27 条 auto 过期）—— 但下游产物（picks/night/market_latest）都还是 2766 池算的，混着用会撞 `test_presets_integrity ⑪`。**处理**：`git checkout -- data/presets.js docs/deploy.md` 把池退回 2766/2684（`pool_pending.json` 不在版本里、`until` 保留）⇒ 池与产物重新一致，只要那个日期。**不手改任何数据文件**。
+
+**② `test_badge_clock` 3 红（34 只 12-11 除权）→ 靠收盘链重算 bars 自然消**。今天重跑 `--only=bars --force`（102.7s）后：逐只比价从 34 只不一致降到 **22 只**（它们的末根仍停在 12-10，属"当日没抓到"而非除权）；再跑 `--only=leftside --force`（62.7s）与 `--only=picks,leftside --refetch`（**picks 1936.4s + leftside 61.1s**）把 `picks_data.pack.leftside` 与 `leftside_watch.json` 对齐 ⇒ N312/N316/N358 全过。
+
+**③ `日线缓存 ld 覆盖 2681/2874 = 93.3% < 95%` → 生成器加一条"只留可追溯的旧缓存"**（`src/fetch/bars_fetch.js`，+3 行）：合并 prev 缓存时，**既不在池、又没有末根日期 `ld`** 的死条目直接丢（在池的、或带 `ld` 的一律保留）⇒ 重跑 bars 后文件从 **2874 → 2681 只**、`ld` 覆盖 **2681/2681 = 100%**；同时 `snapshot.js` 重抓 **2684/2684** 消掉"行情快照覆盖 2668/2684 缺 3 只"。⚠ 这条是**数据卫生**修复：那 193 只全是历史池留下的非池残留，对"末根 vs 快照日对齐"毫无用处，却把判据的分母越撑越大。
+
+**④ 2027 休市表：已回退**。§八百一十七 里我按 `国办发明电〔2026〕10号`（2026-11-05，元旦 1/1–3、春节 2/5–13、清明 4/3–5、劳动节 5/1–5、端午 6/9、中秋 9/15、国庆 10/1–7）补了 2027 表，**撞上仓库既有守卫**：`test_badge_clock` 的 N325/N326 **五条**把"2027=未公告 ⇒ `state=unknown`、`nextOpen` 必须返回 null"钉死（还有一条数"2026 年 7 段"）。改测试让我的改动过 = 改门禁，**未经人裁不做** ⇒ 本轮把 `HOLIDAY_SRC`/`HOLIDAY_BLOCKS` 退回 **2026 单年表**（`git diff` 净 −7/+2 行），**数据侧保留 `pool_pending.until=2027-01-06`**（那是按官方公告算出来的、格式合法，`pendingExempt` 只校验它可读）。**要正式支持 2027，需同时改那 5 条断言与"7 段"计数 —— 列为待你裁**。
+
+**判据（全部实测）**：`npm run check` **EXIT=0**（含 `test_dashboard` **610/610**、`test_badge_clock` **111/111**、`test_presets_integrity` 27/27、`assert_counts` 全过、`lint` 6 条、`acceptance` 16 项、`pack_deploy --check` ✓）· `node scripts/ws_size.js` **16915 文件 / 411.74 MB**（AGENTS 已同步 16890→16915）· `node src/server/snapshot.js` 2684/2684 · `data/bars_fail.txt` 只剩 3 只次新（920067/301661/920309，都在待日线名单）。
+
+**代价/风险（如实记）**：本轮为让门禁绿，重跑了 **picks（32 分钟）** 与 **bars/leftside**，都在 12-11 的收盘数据上重算（周六无新行情，不存在"盘中半根"问题）；`chainfill` 那次 −27 条**被回退**，所以生产拿到的是"12-11 15:05 链"的池（2766 条），不是今天这次 chainfill 的 2739。
