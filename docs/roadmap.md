@@ -22,7 +22,7 @@
 > · [docs/roadmap/2026-Q4-3.md](2026-Q4-3.md) —— 51 节（§§六百二十七 那条浏览器失败的定性：**判据的假设太窄**，修正后 41/41 全过（2026-10-04） → §§六百五十三 发布：两处显示缺陷修复上线生产（壳 v108 → v114）（2026-10-06）），2497 行
 > · [docs/roadmap/2026-Q4-4.md](2026-Q4-4.md) —— 47 节（§§六百五十四 可行性核查：用 `ashare_kline_full` 扩长历史面板（只读，未改任何数据）（2026-10-08） → §§六百五十七 给「第 5 项」补上**接线守卫**：删掉那句接线之前，全仓**没有任何断言会红**（2026-10-08）），2471 行
 > · [docs/roadmap/2026-Q4-5.md](2026-Q4-5.md) —— 74 节（§§六百五十六 收尾全套抓到 9 项失败 ⇒ 5 项是我上轮的流程漏检 → §§七百一十 隔夜美股名称/分类 v3（2026-11-09）），2465 行
-> · [docs/roadmap/2026-Q4-6.md](2026-Q4-6.md) —— 40 节（§§七百一十一 看板设计优化 + 消息面 / 选股连榜拆成独立页（2026-11-09） → §§七百三十三 ashareapi 接口台账：批量族整族要专业版（4/4 实测 min_tier=pro），本仓接 0 个（2026-11-14）），1417 行
+> · [docs/roadmap/2026-Q4-6.md](2026-Q4-6.md) —— 41 节（§§七百一十一 看板设计优化 + 消息面 / 选股连榜拆成独立页（2026-11-09） → §§七百三十二 2220 池 picks 内存定档：cache 0 + 5120 堆（2026-11-14）），1476 行
 > **保留期 4 季**：更早的季度已移出仓库 → `backups/roadmap-archive/`（**未删除**；`--keep-quarters=0` 可关闭清理）
 > 查旧结论：`grep -n "关键字" docs/roadmap/*.md`（归档文件同样可用 grep 定位）
 
@@ -84,66 +84,6 @@
 （实时 21 / 全库 2,220 / 无报价 0）；按钮角标 `💼 持仓 3 只 +25.7% ⚠1`；弹窗 **1 张表 / 1 个输入 / 3 行**；
 外部链 `688256` 链主力 **−80.10 亿**、候选今日 **6/6**；console error **0**。
 测试 `test_positions_panel` **88**（+1）；`assert-counts` 基线 87 → **88**（只增）。
-
-## §七百三十二 2220 池 picks 内存定档：cache 0 + 5120 堆（2026-11-14）
-
-**背景**：池从 1668 涨到 **2220**（11-11 回填 +455）；旧的 5632/4500 档是 1544 池的读数，
-生产 8GB（7.46GB 可用）从 2026-11-10 起一直禁用 `dsh-picks.timer`。本轮目标：
-不改池、不改口径，把 `picks` 峰值压到 8GB 机器可跑，并恢复生产自跑。
-
-**实测（冻结副本 `--reexport`，node v25.2.1 / 12 核）**：
-
-| 配置 | 退出码 | 峰值 RSS（maxRSS） | 墙钟 | 产物 |
-|---|---|---|---|---|
-| cache 2 / 8192 / 默认 GC | 0 | **8069MB** | ~37 min | 基线 |
-| cache 0 / 4096 / 默认 GC | **134** | @4080MB（V8 堆溢出） | 22.7 min | — |
-| cache 0 / 5632 / 默认 GC | 0 | 5789MB | ~25 min | 逐字节一致 |
-| **cache 0 / 5120 / GC_AT 0.45** | **0** | **5437MB** | ~24 min | **逐字节一致** |
-
-根因：`PANEL_CACHE_MAX=2` ⇒ 算新面板期间同时驻留 **2 份缓存 + 1 份在算 = 3 份面板**；
-8192 堆让 V8 很晚回收，垃圾把 RSS 抬到 8GB。cache 0 只留当前 1 份；4096 档仍 OOM 是因为
-`panelReport` 的活对象（当前面板 + 聚合数组）约 **2.8GB**，不是 GC 时机问题。
-判据：`node tools/byte_diff.js R1.js R2d.js --mask-time` ⇒ `✓ 归一化后逐字节一致`
-（233,927B / sha256 `4b65578111d305e5`）。
-
-**改动**：
-- `src/core/picks_build.js`：`PICKS_MEMPEAK=1` 时打印 `[mt] peak RSS …MB`（只日志，不改变数值）。
-- `src/core/picks_cfg.js`：`GC_AT` 可由 `PICKS_GC_AT` 覆盖（默认仍 0.5）；新增 `GC_EVERY`（默认 32，
-  由 `PICKS_GC_EVERY` 覆盖）；`picks_engine.js` 的段内回收点改读它。
-- `deploy/dsh-picks.service`：`PICKS_PANEL_CACHE=0` + `PICKS_GC_AT=0.45` + `PICKS_MEMPEAK=1` +
-  `--max-old-space-size=5120` + `TimeoutStartSec=5400`；`ExecStartPre` 先重启 dashboard
-  （常驻实测 ~980MB → ~300MB，给 8GB 留 ≥1GB available）。
-- `deploy/run_picks.cmd` / `deploy/_force_picks.sh`：本地同一档位。
-- `test/test_chain_skip.js` ⑨：静态锁住 cache0 / heap5120 / GC_AT0.45 / 峰值探针 / Timeout≥3600。
-- 文档：`docs/picks内存优化策略.md` §九、`docs/上线发布清单.md` §1/§4.4、`docs/deploy.md`。
-
-**门禁（本地）**：`npm run check` **exit 0**（含 `assert-counts` 全未下降）· `node test/test_picks.js --fast` **292/0** ·
-全套 `node --max-old-space-size=8192 test/test_picks.js` **751/752**——唯一失败是 `11b` 的数据观测
-「①位置与设计方向一致但强度弱（|IC| < 0.05）」：2220 池下 ① 1 日 IC = **-0.0505**（越线 0.0005）。
-这是**数据驱动**的既有读数，与本轮 GC/缓存改动无关（本轮不改任何因子的数值），
-**没有改这条断言/阈值**，如实留在这里等下一轮按方法学决定处理 · `node tools/pack_deploy.js --check` ✓。
-**生产发布（2026-11-14）**：
-- `node scripts/deploy.js`（with-data）⇒ backup `/opt/dashboard-backup-20261114-071401`（154MB）、
-  本机 HTTP 302 / NRestarts=0 / available 7042MB；生产数据同步为 **25 日（最后 2026-11-13）**，
-  `daily_bars_long` 2026-11-13 / 640 根、`cyq` 640 天且日历对齐。
-- `dsh-picks.service` 换成新档并 `daemon-reload`：`PICKS_PANEL_CACHE=0` + `PICKS_GC_AT=0.45` +
-  `PICKS_MEMPEAK=1` + `--max-old-space-size=5120` + `TimeoutStartSec=7200` +
-  `ExecStartPre=-/bin/systemctl restart dashboard.service`。
-- 生产隔离副本 `--reexport`（`/tmp/mt_data`，node v22.13.1 / 2 核）：
-  **exit 0 · 峰值 RSS 5708MB（maxRSS 5,844,584KB）· 墙钟 1:17:42**；跑批期间 available 1.75GB。
-  峰值比 5.5GB 目标高 0.208GB（3.8%），但 available 仍 ≥1GB；没有再压 GC 频率（会把 78min 继续拉长）。
-- 首次真跑（`systemctl start dsh-picks.service`，2026-11-14 08:35:28–09:58:15）：
-  **`[mt] peak RSS 5639MB` · `[1/2] picks OK 4825.4s` · `[2/2] leftside OK 141.7s` ·
-  共 4967.2s · `Succeeded`**；`picks_data.js` 234047B mtime 09:55:53、`leftside_watch.json` 822360B
-  mtime 09:58:15、`picks_log` 仍 25 日（最后 2026-11-13）；跑批期间 available **1.45GB**；dashboard `NRestarts=0`。
-- `dsh-picks.timer` 已 `enable`，下一次 **2026-11-15 03:10**（`list-timers` 17h left）。
-  ⚠ enable 时 `Persistent=true` 立刻补跑了错过的 03:10，我 `systemctl stop` 掉并 `reset-failed`
-  （避免同一晚重复 80 分钟；`picks_data` 仍是首次真跑那份，未被第二次覆盖）。这不是 picks 失败。
-- **两晚留证**：第一晚（本次手动）已验证；第二晚由 timer 明晨自动跑，本会话未等待 17h。
-- 历史对照：生产 journal 里 2026-11-07/08/09 的 1544 池夜跑是 `picks OK ~3950s + leftside ~91s`（约 67 分钟），
-  说明 2220 池的 78 分钟 `--reexport` 与 2 小时 timeout 是同一量级、不是异常。
-
-**未 push**，一个提交可 `git revert`。
 
 ## §七百五十二 ④ chainfill 止损：把东财行业取数抽成 `chain_ind.js` 并接 `upstream_backoff`（2026-11-15）
 
@@ -1496,3 +1436,19 @@ node tools/pool_add_midcap.js <cand.json> --limit=1 --map=<map.tsv> --apply  # �
 - **`.env`**：逐键 sha256 对拍 ⇒ 生产两份（`ASHAREAPI_KEY` / `FTSHARE_API_KEY`）与本地**完全一致** ⇒ **未动**；本地多出的 `ASHARE_MAX_CALLS_PER_DAY` / `ASHARE_QUOTE_PRIMARY`（=1）**没往生产加** —— 它们是开关不是部署必需，加了会改生产数据源，留给你定。
 
 **收尾未做（如实）**：清单步骤 6 的旧包规范（`mv /opt/dashboard-deploy.zip → .old-<日期>`）与"删 `-new.zip`"由 `deploy.js` 自动完成到哪一步未逐条复核；`/opt/dashboard-deploy-new.zip`（12-04，51MB）仍在，未删。**第二轮链**要等周一 15:05 生产自跑（今天 15:05 那轮在发布前已过去）；本轮以"启动补算 14 步全绿 + NRestarts 0 + 连续 7 分钟无新 OOM"作为替代判据。
+
+## §八百二十 「未配置 FTSHARE_API_KEY」不是 Key 的问题：5 个 CLI 入口没载 `.env`（2026-12-13 夜）
+
+**现象**：健康面与快照报 `ftFlow.skipped="未配置 FTSHARE_API_KEY"`（本地 `market_latest` 那份 ts=12-12 15:27 正是）。
+
+**先定性（不猜）**：Key **本身可用** —— `ftshare_source.getJson('eastmoney-stock-flow',{trade_date:'20261211',page:1,page_size:5})` ⇒ **HTTP 200 · 5 行 · total 5297**；`ready()` = `ftshar…54`（脱敏）；生产 `/opt/dashboard/.env` 与本地**逐键 sha256 完全一致**，且 12-12 16:57 生产日志写着 `↳ 本次板块来源：ftshare` ⇒ 生产**早就在用**这个 Key。
+
+**真因**：`env_file.js` 的设计是"由**取数进程的入口**显式调用"（顶层不许载，否则 key 随 `process.env` 漏给被 require 的下游/测试），而 5 个入口漏了这行：`src/server/snapshot.js`（CLI 快照 —— 12-12 15:27 那次手工快照就是这样把 `skipped` 写成"未配置"的）、`src/fetch/fetch_sectors.js`（手工跑时板块源静默降级成腾讯 31 行业，FTShare 是 496+567）、以及三个诊断命令 `ftshare_source.js --check` / `ftshare_flow.js --check` / `ftshare_boards.js --check`（诊断自己报"未配置"，最容易误导人）。
+
+**落地**：5 个入口各加 1 行 `env_file.load(...)`，**全部放进 `require.main === module`**（`fetch_sectors` 被 `chain_steps` 与测试 require、`ftshare_*` 被服务/测试 require ⇒ 顶层载会泄漏 key）。实测 `require()` 之后 `process.env.FTSHARE_API_KEY` 仍为 `false` ✓。顺手修一个真 bug：`ftshare_source.js --check` 的默认日期用 `ymdLocal()`（ISO `2026-12-13`）发给要 `YYYYMMDD` 的接口 ⇒ **必 400**，改 `ymdCompact()`。
+
+**改后实测（全部真跑）**：`snapshot.js` ⇒ `[快照] FTShare 资金流补 **2634/2684** 只`、`ftFlow={filled:2634,rows:5297,pages:11,complete:true,skipped:null}`、`flowSources.missing` **17→1**，健康面那句"未配置 FTSHARE_API_KEY"消失（改说"另有 1 只停牌"）；`fetch_sectors.js --only boards --dry` ⇒ **板块来源 ftshare / 行业 496 · 概念 567 / 链匹配 37/37**；`ftshare_boards.js --check` ⇒ `Key=ftshar…54 · 496/567 · 1292ms`；`ftshare_flow.js --check --date=20261211` ⇒ **5297 行 / 11 页（到齐）· 13831ms**；`ftshare_source.js --check` ⇒ `HTTP 200 · 672ms`（样本为空是因为默认日期是周日 12-13，非交易日）。
+
+**判据**：`npm run check` **EXIT=0**（lint 6 条 · test_ftshare_flow 24 · test_ftshare_final 21 · test_ashare_source 162 · test_snapshot_backoff 46 · 其余全套）· 文件长度都在棘轮内（snapshot 95/92+5 · fetch_sectors 665/663+5 · ftshare_source 193/192+5 · ftshare_boards 118/117+5 · ftshare_flow 153/149+5）。
+
+**生产还差一步（如实）**：生产跑的是 **12-12 的包**，这 5 处 CLI 载入在线上还没有（服务与收盘链**不受影响**：`server.js`/`close_chain.js` 本来就载 `.env`，且日志已证板块源是 ftshare）。要让生产上的手工 CLI 也自洽，需再发一次包。

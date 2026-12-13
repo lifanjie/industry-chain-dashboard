@@ -1,11 +1,9 @@
 /* =============================================================================
  * ftshare_flow.js — FTShare「东财同口径」全市场资金流（补快照/存档的 mainFlow 缺口）
- *
  * 数据源：`GET /api/v1/market/data/eastmoney-stock-flow?trade_date=YYYYMMDD&page=N&page_size=500`
  *   实测（2026-11-12）：5,295 行 / 11 页 / 10.4s；字段 `main_net` / `main_pct` / `super_large_net`
  *   与东财 push2 的 **`f62` / `f184` / `f66` 逐字段相等（60/60 全等）** ⇒ 这是**同口径代理**，
  *   不是"另一种资金流"（对比 `stock-capital-flows`：那是另一个口径，四只样本里三只差 2~9 倍）。
- *
  * 为什么值得单开一个模块：
  *   东财 push2 被限流时，快照的 `mainFlow` 整列只能靠"同日更早那份"继承；跨日就全空，
  *   而 `Signals.flowStreak` 遇 null **就停**（实测 2026-09-23 917/917 空 ⇒ 两类资金流全 0）。
@@ -135,6 +133,7 @@ module.exports = { PATH, day8Of, recDayOf, flowMap, fillStocks, describe };
  * 退出码：0=到齐 / 3=取到但未到齐 / 2=没 Key / 1=失败
  * -------------------------------------------------------------------------*/
 if (require.main === module) {
+  try { require("../shared/env_file.js").load(require("path").join(__dirname, "../../.env")); } catch (e) {}   /* CLI-only：顶层不载（服务/测试会 require 本模块） */
   const CF = require("../shared/cli_flags.js");
   const KNOWN = ["--check", "--date", "--help", "-h"];
   const g = CF.apply(process.argv.slice(2), KNOWN, "用法：node src/fetch/ftshare_flow.js --check [--date=YYYYMMDD]");

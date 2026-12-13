@@ -99,6 +99,8 @@ module.exports = { PATH, DEFAULT_LOOKBACK, ymd8, recentWorkdays, recDayOf, toBoa
  * 只读自检：node src/fetch/ftshare_boards.js --check [--date=YYYYMMDD]
  * -------------------------------------------------------------------------*/
 if (require.main === module) {
+  /* ★ 2026-12-13：**CLI-only** 载入 .env（顶层不能载：本模块被服务/收盘链/测试 require，载了就泄漏 key） */
+  try { require("../shared/env_file.js").load(require("path").join(__dirname, "../../.env")); } catch (e) {}
   const CF = require("../shared/cli_flags.js");
   const KNOWN = ["--check", "--date", "--help", "-h"];
   const g = CF.apply(process.argv.slice(2), KNOWN, "用法：node src/fetch/ftshare_boards.js --check [--date=YYYYMMDD]");

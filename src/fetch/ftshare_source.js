@@ -174,6 +174,8 @@ module.exports = { BASE, DEFAULT_PAGE_SIZE, DEFAULT_TIMEOUT_MS, DEFAULT_GAP_MS, 
  * 默认**只打一页**（不翻全市场）；退出码：0=通 / 2=没 Key / 1=失败。
  * -------------------------------------------------------------------------*/
 if (require.main === module) {
+  /* ★ 2026-12-13：**CLI-only** 载入 .env（顶层不能载：本模块被服务/收盘链/测试 require，载了就泄漏 key） */
+  try { require("../shared/env_file.js").load(require("path").join(__dirname, "../../.env")); } catch (e) {}
   const CF = require("../shared/cli_flags.js");
   const KNOWN = ["--check", "--date", "--help", "-h"];
   const g = CF.apply(process.argv.slice(2), KNOWN, "用法：node src/fetch/ftshare_source.js --check [--date=YYYYMMDD]");
@@ -183,7 +185,7 @@ if (require.main === module) {
     const rd = ready();
     console.log("[ftshare] Key=" + rd.key + " · " + (rd.ok ? "可联网" : rd.reason));
     if (!rd.ok) process.exit(2);
-    const r = await getJson("eastmoney-stock-flow", Object.assign({ trade_date: date || require("../shared/tz.js").ymdLocal() }, { page: 1, page_size: 5 }));
+    const r = await getJson("eastmoney-stock-flow", Object.assign({ trade_date: date || require("../shared/tz.js").ymdCompact()   /* ★ 2026-12-13：接口要 YYYYMMDD，ymdLocal 是 ISO（发过去必 400） */ }, { page: 1, page_size: 5 }));
     console.log("[ftshare] " + (r.ok ? "✓ HTTP " + r.status : "✗ " + r.error) + " · " + (r.ms || 0) + "ms");
     if (r.ok) console.log("  样本：" + JSON.stringify((r.data && r.data.records || []).slice(0, 2)));
     process.exit(r.ok ? 0 : 1);

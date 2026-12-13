@@ -20,6 +20,10 @@ const core = require("./snapshot_core.js");
 const DATA = require("../../data_root.js").DATA;
 /* ★ N291：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**抓取之前**停住（不抓取、不写盘）。实测 2026-09-30：`node src/server/snapshot.js --help` 被静默忽略 ⇒ **真跑了一次 929 只的上游抓取**；N247/N248 扫"入口"时它因没有 `require.main` 守卫而根本不算入口 ⇒ 整批同类脚本漏在闸门之外。 */
 const KNOWN = ["--keep", "--loop", "--fix", "--out", "--help", "-h"]; const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/server/snapshot.js [--keep] [--loop N] [--fix] [--out DIR]"); if (_g.exit !== null) process.exit(_g.exit);
+/* ★ 2026-12-13：CLI 入口也要载入 `.env`（与 server.js / close_chain.js / history_backfill.js 同一实现）——
+ *   否则本进程没有 FTSHARE_API_KEY，`snapshot_ftflow` 会把 `ftFlow.skipped` 写成「未配置 FTSHARE_API_KEY」，
+ *   健康面就照着这句话报"未配置"（实测 2026-12-12 15:27 那次手工快照正是如此）。 */
+try { require("../shared/env_file.js").load(require("path").join(__dirname, "../../.env")); } catch (e) {}
 
 async function main() {
   const args = process.argv.slice(2);

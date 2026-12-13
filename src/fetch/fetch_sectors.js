@@ -655,6 +655,9 @@ module.exports = { run, refresh, fetchBoards, fetchMargin, fetchNorth, buildHeat
   northPageUrl, foldNorthRows, northByDateToSeries, mergeNorth, readNorthLong, updateNorthLong, NORTH_LONG_NAME, prevTradeDayOf };
 
 if (require.main === module) {
+  /* ★ 2026-12-13：**只有 CLI 才载入 `.env`** —— 顶层不能载：收盘链（`chain_steps`）与测试都会 `require` 本模块，
+   *   载了就把 FTSHARE_API_KEY 泄漏给它们（env_file.js 抬头明确禁止）。不载的后果是手工跑时板块源静默降级成腾讯。 */
+  try { require("../shared/env_file.js").load(require("path").join(__dirname, "../../.env")); } catch (e) {}
   /* ★ N247：入参闸门（唯一实现 `src/shared/cli_flags.js`）—— `--help` 退 0、未知标志退 2，都在**抓取之前**。 */
   const KNOWN = ["--days", "--dry", "--only", "--help", "-h"]; const _g = require("../shared/cli_flags.js").apply(process.argv.slice(2), KNOWN, "用法：node src/fetch/fetch_sectors.js [--days N] [--dry] [--only=…]"); if (_g.exit !== null) process.exit(_g.exit);
   run().then(r => { if (r && r.saved) console.log("[sectors] 完成"); process.exit(0); })
