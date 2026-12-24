@@ -333,13 +333,13 @@ function freshLineHtml() {
  * ★ 2026-10-08 从「只认新浪」扩成**三态**：新浪（`netamount`，|主力占比| 8.34 vs 5.23）与付费 A股数据
  *   API（`main_net`，与东财差约 2%，只补新浪没回来的）**可比性不同**，不能合成一句。n 优先数 map，其次用元数据。 */
 function flowMixNote() {
-  const cnt = { sina: 0, ashareapi: 0 };
-  try { Object.keys(state.map || {}).forEach(k => { const s = (state.map[k] || {}).flowSrc; if (s === "sina" || s === "ashareapi") cnt[s]++; }); } catch (e) { }
+  const cnt = { sina: 0, ashareapi: 0, tencent: 0 };
+  try { Object.keys(state.map || {}).forEach(k => { const s = (state.map[k] || {}).flowSrc; if (s === "sina" || s === "ashareapi" || s === "tencent") cnt[s]++; }); } catch (e) { }
   /* 兜底走快照元数据；⚠ 它**历史上只有 sina 那一档**（付费源 2026-10-08 才接）⇒ 拿不到就当 0，绝不猜。 */
   const fs0 = state.flowSources || {};
-  if (!cnt.sina && !cnt.ashareapi) { cnt.sina = fs0.sina || 0; cnt.ashareapi = fs0.ashareapi || 0; }
-  const n = cnt.sina + cnt.ashareapi;             /* `fm.n` 仍 = 非东财总数（兼容既有消费方） */
-  return { n: n, sina: cnt.sina, ashareapi: cnt.ashareapi, note: n
+  if (!cnt.sina && !cnt.ashareapi && !cnt.tencent && state.source !== "academic-research") { cnt.tencent = fs0.tencent || 0; cnt.sina = fs0.sina || 0; cnt.ashareapi = fs0.ashareapi || 0; }
+  const n = cnt.sina + cnt.ashareapi + cnt.tencent;             /* `fm.n` 仍 = 非东财总数（兼容既有消费方） */
+  return { n: n, sina: cnt.sina, ashareapi: cnt.ashareapi, tencent: cnt.tencent, note: cnt.tencent ? "（含腾讯资金流，跨源不可比）" : n
     ? "（其中 " + n + " 只为**非东财**口径，与东财不可比：新浪 8.34% vs 5.23%；付费 API 差约 2%）" : "" };
 }
 
@@ -1035,7 +1035,7 @@ if (po) {
   po.addEventListener("change", e => togglePosOnly(e.target.checked));
 }
 syncPermUI();
-refresh();
+loadHealth().then(function () { refresh(); });   /* ★ 2026-12-20：先取 /api/health（quotePrimary）再首刷，避免首屏直连东财 */
 startPoll();   /* ★ 2026-12-01：轮询节拍由 MarketClock 驱动（休市不轮询；盘中=用户选的 freq） */
 loadSparks();
 setInterval(loadSparks, 600000);   // 每 10 分钟刷新一次近30日走势（服务端另有 5 分钟缓存）
@@ -1080,7 +1080,6 @@ async function loadHealth() {
     else if (window.SnapHealth) renderHealth({ serverOk: false });
   } catch (e) { /* 健康检查失败不影响看板主流程 */ }
 }
-loadHealth();
 setInterval(loadHealth, 60000);
 loadMe();     // 登录态：显示用户名/管理员入口/默认口令提示（配置隔离的用户名在更早的同步 XHR 里已就位）
 loadSync();   // 多端同步：本地为空时从服务端恢复自选/配置（无服务端则静默跳过）

@@ -49,6 +49,11 @@ const STEPS = [
     products: ["daily_bars.js", "daily_bars_long.js"], window: "close",
     why: "链的地基：index/events/history/picks/backtest/cyq 全都要它，且必须是**当天**的" },
 
+  /* ★ acadlong（2026-12-20 第 56 轮用户确认的方案 a）：bars 之后、index/cyq 之前（不挂 par ⇒ 串行）；bars_fetch 仍写短/长，本步用 academic 8787 日K 以 --dates-from rows 重写 daily_bars_long.js；cyq 的 loadDailyCalendar() 随后 freshRequire 读新 DATES_LONG 并按它对齐。详见 src/fetch/academic_long_bars_fetch.js 头注。 */
+  { key: "acadlong", label: "长历史底座（academic 8787 日K 重写 daily_bars_long.js；--dates-from rows）", module: "../fetch/academic_long_bars_fetch.js", async: true, retry: true, run: (m, dir, o) => m.refresh(dir, o), products: ["daily_bars_long.js"], window: "close",
+    why: "★ 必须紧跟 bars、早于 index/cyq/picks：bars_fetch 仍写短 daily_bars.js 与长 daily_bars_long.js；本步随后用 academic 8787 日K（位置对齐口径，2628/2628 全量验证与旧底座逐位一致）以 --dates-from rows（当天新日历）重写 daily_bars_long.js；" +
+      "cyq_fetch 的 loadDailyCalendar() 用 freshRequire 读 DATES_LONG 并按它对齐 cyq_bars_long.js，picks/backtest 共用同一 dayIdx；不挂 par ⇒ 串行；构建失败时报 error，bars_fetch 写出的 long 保留（降级为旧口径，不阻断后续步骤）" },
+
   { key: "index", label: "指数基准（index_bars.js）", module: "../fetch/index_fetch.js", async: true, retry: true,
     run: (m, dir, o) => m.refresh(dir, o),
     products: ["index_bars.js"], window: "close",

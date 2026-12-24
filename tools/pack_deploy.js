@@ -51,7 +51,7 @@ const BACKEND = [
   "src/server/snapshot_core.js", "src/server/snapshot_api.js", "src/server/snapshot_prev_read.js", "src/server/snapshot_schedule.js", "src/server/snapshot.js", "src/fetch/prev_data_read.js", "src/fetch/character.js", "src/fetch/character_fetch.js",
   "src/fetch/chain_ind.js",    /* ★ chainfill 的东财行业取数（唯一实现，带上游止损） */
   "src/fetch/bars_append.js",   /* ★ P4 只追加当日一根（bars_fetch 顶层 require；BARS_APPEND=1 才走） */
-  "src/fetch/bars_fetch.js", "src/fetch/bars_len.js", "src/fetch/events_fetch.js", "src/fetch/fetch_fin.js",
+  "src/fetch/bars_fetch.js", "src/fetch/bars_align.js", "src/fetch/academic_data.js", "src/fetch/academic_feeds.js", "src/fetch/academic_long_bars_fetch.js", "tools/academic_long_bars_build.js", "src/fetch/bars_len.js", "src/fetch/events_fetch.js", "src/fetch/fetch_fin.js",   /* ★ 2026-12-20：acadlong 步骤（academic 8787 日K 重写 daily_bars_long.js）及其子进程工具（随包，否则部署环境 spawn 不到） */
   /* 指数日线抓取：选股面板的**大盘基准**（此前全项目一个指数都没有，只有"池内相对"超额） */
   "src/fetch/index_fetch.js",
   /* 情绪/资金面**逐日存档**：把这些"只有当前截面"的输入冻结下来，为将来积累可回放样本。
@@ -178,7 +178,7 @@ const BACKEND = [
   /* 期货解析：server.js 的 /api/futures 直接 require 它（同 history_core.js 的双用模式） */
   "src/core/futures_core.js",
   /* 期货抓取：server.js 与 alerts_server.js 共用同一份行情与缓存（面板/告警不能各抓一份） */
-  "src/fetch/futures_fetch.js",
+  "src/fetch/futures_fetch.js", "src/fetch/academic_futures.js",
   /* 期货**日线归档**（收盘链第 12 步 `futuresBars` 的产物 = data/futures_bars.js 的生成器）：
    * server.js 的期货日线上下文读它，`close_chain.js` 的步骤表也调它。
    * 少它 ⇒ 收盘链第 12 步直接 error（期货异动只剩当日涨跌、没有日线上下文）。 */
@@ -368,6 +368,19 @@ const BACKEND = [
   "src/fetch/ashare_pe.js", "src/fetch/ashare_pe_batch.js",
   /* ★ 2026-10-08（P2）：`/api/ulist` 的付费行情主源（付费打底 + 东财补资金流，默认关）。 */
   "src/server/ulist_paid.js",
+  /* ★ 2026-12-20：`/api/ulist` 的 academic-research 统一数据服务主源（ACADEMIC_QUOTE_PRIMARY=1 才开；失败退回既有链路）。 */
+  "src/server/academic_quote.js", "src/server/academic_quote_flow.js", "src/server/job_guard.js",
+  /* ★ 2026-12-20（第 2 阶段）：`/api/txmin` 的分时主源（academic-research `minute` → 腾讯分时形状；ACADEMIC_MINUTE_PRIMARY=1 才开）。 */
+  "src/server/academic_minute.js",
+  /* ★ 2026-12-20（第 3 阶段）：`/api/px` 的单股价格K线主源（分钟→minute、日K→quote；ACADEMIC_PX_PRIMARY=1 才开）。 */
+  "src/server/academic_px.js",
+  /* ★ 2026-12-20（第 4 阶段）：日级资金流 `/api/fflow?klt=101` 与 `/api/sflow` 的 academic-research 主源（ACADEMIC_FLOW_PRIMARY=1 才开）。 */
+  "src/server/academic_flow.js", "src/server/academic_flow_minute.js",
+  /* ★ 2026-12-20（第 5 阶段）：`/api/kline` 的 academic 主源（日K先落盘本地缓存再计算首收/近30收/close60；ACADEMIC_KLINE_PRIMARY=1 才开）。 */
+  "src/server/academic_kline.js",
+    "src/server/academic_uskline.js",
+    "src/server/academic_futures.js",
+    "src/server/academic_fx.js", "src/server/academic_us.js",
   /* ★ 2026-10-08（P3b）：付费行情 → **快照行**（快照那条路仍建在东财上，这是它的付费主源）。 */
   "src/server/snapshot_paid.js",
   /* ★ 2026-10-08：`/api/ulist` 降级实现整块从 `server.js` 搬出（那边卡行数棘轮）。 */

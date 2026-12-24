@@ -118,14 +118,7 @@ function readBarsKeys(dir) {
 /** 日线管道看得到吗：在 daily_bars 里 ⇒ `{usable:true}`；否则实取一次（<21 根 ⇒ `{usable:false}`）。
  *  ⚠ 判据与 `bars_fetch.fetchOne` 完全同一份 —— 新股只有十几根时产物里就没有它，
  *  覆盖率判据必红 ⇒ 只能收进「待日线」名单，**不能假装它有数据**。 */
-async function barsProbe(code, barsKeys) {
-  if (!barsKeys) return { usable: null };
-  if (barsKeys.has(code)) return { usable: true };
-  try {
-    const got = await BARSF.fetchOne(code);
-    return { usable: !!(got && got.rows && got.rows.length >= PLAN.MIN_BARS) };
-  } catch (e) { return { usable: null }; }
-}
+const barsProbe = (code, keys) => require("../fetch/academic_data.js").probeBars(code, keys, BARSF, PLAN);
 
 /* ---------------- 状态 / 文档 ---------------- */
 function statePath(dir) { return path.join(dir, STATE_FILE); }
@@ -248,13 +241,14 @@ async function refresh(dir, opts) {
 
   /* ⑥ 准入 + 次新判定：日线 <21 根的老股仍拒收；**上市 ≤60 天的次新**收进池并记入待日线名单 */
   const elig = [], rejected = [], pendingAdd = {};
+  const pendingFor = require("../fetch/academic_data.js").pendingCheck(PLAN, TD, now, root, out);
   for (const c of cands) {
     const v = PLAN.codeVerdict(c.code, c.name);
     if (!v.ok) { rejected.push(c.code + " " + c.name + "（" + v.why + "）"); continue; }
     const probe = await barsProbe(c.code, barsKeys);
     if (probe.usable === false) {
       const meta = inds[c.code] || {};
-      const pd = PLAN.pendingDecide({ list: meta.list }, now, { root: root, dates: o.dates || TD.dates(root) });
+      const pd = await pendingFor(meta.list, o.dates || TD.dates(root));
       if (!pd.pending) { rejected.push(c.code + " " + c.name + "（新股历史不足 21 根：" + pd.why + "）"); continue; }
       c._pending = pd;
       pendingAdd[c.code] = { name: c.name || meta.name || "", list: meta.list, days: pd.days, until: pd.until, added: c.srcDay };
@@ -303,7 +297,7 @@ async function refresh(dir, opts) {
     if (pendingAdd[code]) continue;                                       /* 本轮刚判过（上面已实取过一次，不重复打上游） */
     const probe = await barsProbe(code, barsKeys);
     if (probe.usable === true) { delete pendingNext[code]; continue; }    /* 已够 21 根 ⇒ 不再是"待日线" */
-    const pd = PLAN.pendingDecide({ list: pendingNext[code].list }, now, { root: root, dates: dates });
+    const pd = await pendingFor(pendingNext[code].list, dates);
     if (pd.pending) pendingNext[code] = Object.assign(pendingNext[code], { days: pd.days, until: pd.until || pendingNext[code].until });
   }
   /* ⑩ 日线复查：本工具加的旧条目若**日线管道根本看不到**（新股/数据源没有）⇒ 移出；
@@ -466,7 +460,7 @@ async function refresh(dir, opts) {
 
 /* ---------------- CLI ---------------- */
 /* 入口在 chain_fill_cli.js（--drop / --drop-only / --archive / --no-catchup 在那边解析） */
-if (require.main === module) { const CF = require("../shared/cli_flags.js"), KNOWN = ["--apply","--json","--day","--archive","--force","--drop","--drop-only","--no-catchup","--repair"]; const g = CF.apply(process.argv.slice(2), KNOWN, "用法：node src/server/chain_fill.js [--apply] [--json] [--day=YYYY-MM-DD] [--archive=d1,d2] [--force] [--no-catchup] [--drop=CODE[,CODE]] [--drop-only]"); if (g.exit !== null) process.exit(g.exit); require("./chain_fill_cli.js").run(refresh, process.argv.slice(2)); }
+if (require.main === module) { const CF = require("../shared/cli_flags.js"), KNOWN = ["--apply","--json","--day","--archive","--force","--drop","--drop-only","--no-catchup","--repair"]; const g = CF.apply(process.argv.slice(2), KNOWN, "用法：node src/server/chain_fill.js [--apply] [--json] [--day=YYYY-MM-DD] [--archive=d1,d2] [--force] [--no-catchup] [--drop=CODE[,CODE]] [--drop-only]"); if (g.exit !== null) process.exit(g.exit); require("../shared/env_file.js").load(path.join(ROOT, ".env")); require("./chain_fill_cli.js").run(refresh, process.argv.slice(2)); }
 
 module.exports = { refresh: refresh, _pure: PLAN._pure,
   KEEP_DAYS: KEEP_DAYS, MAX_ADD: MAX_ADD, MARK: MARK };

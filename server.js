@@ -385,13 +385,13 @@ function serveSflow(res, code) {
 /* ---------- /api/fx：人民币汇率（新浪 hq.sinajs，需Referer防盗链，服务端代理） ---------- */
 const fxCache = { ts: 0, data: null };
 
-function serveFx(res, fresh) {
+function serveFx(res, fresh, __fxBypass) {
   const now = Date.now();
   const send = (data, code) => {
     res.writeHead(code || 200, { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" });
     res.end(JSON.stringify(data));
   };
-  if (!fresh && fxCache.data && now - fxCache.ts < 300000) { send(fxCache.data); return; }
+  if (!fresh && fxCache.data && now - fxCache.ts < 300000) { send(fxCache.data); return; } if (!__fxBypass && require("./src/server/academic_fx.js").tryServe(fresh, { send, store: (d) => { fxCache.ts = Date.now(); fxCache.data = d; }, fallback: () => serveFx(res, fresh, true) })) return; /* R73: ACADEMIC_FX_PRIMARY=1 → academic fxSpot；失败回退原链路 */
   fetchUrl("https://hq.sinajs.cn/list=fx_susdcnh,fx_susdcny", { "Referer": "https://finance.sina.com.cn/" })
     .then(r => {
       if (r.status !== 200) throw new Error("fx upstream " + r.status);
@@ -861,7 +861,7 @@ function handleRequest(req, res) {
       } catch (e) { out.snapshot = null; }
       /* ★ 实时行情那条路的**当前**熔断状态（不是快照的历史值）：/api/ulist 用指数退避冷却，
        *   冷却期内直接走腾讯+新浪。★ `quotePrimary`=行情主源（`ashareapi`=付费，前端据此排优先级）。 */
-      out.upstream = { quoteCooldownMs: ulistBackoff.remainingMs(), quoteFailAgoSec: ulistBackoff.sinceFailSec(), quotePrimary: ULIST_PAID.enabled() ? "ashareapi" : "eastmoney", env: require("./src/server/upstream_status.js").envOf(process.env) };
+      out.upstream = { quoteCooldownMs: ulistBackoff.remainingMs(), quoteFailAgoSec: ulistBackoff.sinceFailSec(), quotePrimary: require("./src/server/academic_quote.js").enabled() ? "academic-research" : (ULIST_PAID.enabled() ? "ashareapi" : "eastmoney"), minutePrimary: require("./src/server/academic_minute.js").enabled() ? "academic-research" : "tencent", pxPrimary: require("./src/server/academic_px.js").enabled() ? "academic-research" : "eastmoney", flowPrimary: require("./src/server/academic_flow.js").enabled() ? "academic-research" : "eastmoney/sina", klinePrimary: require("./src/server/academic_kline.js").enabled() ? "academic-research" : "eastmoney/tencent", env: require("./src/server/upstream_status.js").envOf(process.env) };
       /* 最近一次全失败记录 + 未归档失败清单 */
       try {
         const e1 = JSON.parse(fs.readFileSync(path.join(DATA, "market_snapshot_error.json"), "utf8"));
@@ -1134,7 +1134,7 @@ function handleRequest(req, res) {
     const forceFallback = u.searchParams.get("fallback") === "1";
     /* ★ P2（2026-10-08）：付费行情**主源**（默认关）。付费 `/v1/quote` 可批量、不受东财限流影响；
      *   失败就落到原来的东财/腾讯链路 ⇒ **不放大故障**。带 TTL 缓存（默认 5 分钟，用户拍板）。 */
-    if (!isGlobal && !forceFallback && ULIST_PAID.enabled()) { ulistPaid(res, secids, u.searchParams.get("ttl")); return; }
+    if (!isGlobal && !forceFallback && require("./src/server/academic_quote.js").tryServe(res, secids, () => ulistFallback(res, secids))) { return; } else if (!isGlobal && !forceFallback && ULIST_PAID.enabled()) { ulistPaid(res, secids, u.searchParams.get("ttl")); return; }
     if (!isGlobal && (forceFallback || ulistCooling())) { ulistFallback(res, secids); return; }
     const fields = ULIST_EM_FIELDS;   /* 唯一一份，见文件上部常量 */
     proxyEastmoney(res, "https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&secids=" + encodeURIComponent(secids) + "&fields=" + fields, 5,
@@ -1145,13 +1145,13 @@ function handleRequest(req, res) {
   if (p === "/api/txmin") {
     const code = u.searchParams.get("code") || "";
     if (!/^\d{6}$/.test(code)) { res.writeHead(400, {"Content-Type":"application/json"}); res.end('{"error":"bad code"}'); return; }
-    proxyTencent(res, "https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=" + mktOf(code) + code);
+    require("./src/server/academic_minute.js").tryServe(res, code, () => proxyTencent(res, "https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=" + mktOf(code) + code));
     return;
   }
   if (p === "/api/sflow") {
     const code = u.searchParams.get("code") || "";
     if (!/^\d{6}$/.test(code)) { res.writeHead(400, {"Content-Type":"application/json"}); res.end('{"error":"bad code"}'); return; }
-    serveSflow(res, code);
+    require("./src/server/academic_flow.js").trySflow(res, code, () => serveSflow(res, code));
     return;
   }
   if (p === "/api/fx") {
@@ -1165,7 +1165,7 @@ function handleRequest(req, res) {
   if (p === "/api/uskline") {
     const symbols = u.searchParams.get("symbols") || "";
     if (!/^[A-Za-z0-9.,]+$/.test(symbols) || !symbols) { res.writeHead(400, {"Content-Type":"application/json"}); res.end('{"error":"bad symbols"}'); return; }
-    serveUSKlines(res, symbols.split(",").filter(Boolean), u.searchParams.get("fresh") === "1");
+    const __uskList = symbols.split(",").filter(Boolean); if (require("./src/server/academic_uskline.js").tryServe(res, __uskList, () => serveUSKlines(res, __uskList, u.searchParams.get("fresh") === "1"))) return;   /* R68：ACADEMIC_USKLINE_PRIMARY=1 时先走 academic 8787 usKline；未启用 / 不支持的代码 / 失败 → 原链路 */
     return;
   }
   if (p === "/api/px") {
@@ -1174,7 +1174,7 @@ function handleRequest(req, res) {
     const beg = u.searchParams.get("beg") || "";
     const end = u.searchParams.get("end") || "";
     if (!/^[01]\.[0-9]{6}$/.test(secid) || !/^\d{8}$/.test(beg) || !/^\d{8}$/.test(end)) { res.writeHead(400, {"Content-Type":"application/json"}); res.end('{"error":"bad params"}'); return; }
-    servePx(res, secid, klt, beg, end);
+    require("./src/server/academic_px.js").tryServe(res, secid, klt, () => servePx(res, secid, klt, beg, end));
     return;
   }
   if (p === "/api/kline") {
@@ -1183,7 +1183,7 @@ function handleRequest(req, res) {
      * 上千个 secid 会发起上千个上游请求（每轮最多 10 次重试）→ 一个请求能耗掉几小时配额 */
     if (!secids.length) { res.writeHead(400, { "Content-Type": "application/json" }); res.end('{"error":"bad secids"}'); return; }
     if (secids.length > 300) { res.writeHead(413, { "Content-Type": "application/json" }); res.end('{"error":"too many secids","max":300}'); return; }
-    serveKlines(res, secids, u.searchParams.get("src") === "tx");
+    require("./src/server/academic_kline.js").tryServe(res, secids, () => serveKlines(res, secids, u.searchParams.get("src") === "tx"));
     return;
   }
   if (p === "/api/fflow") {
@@ -1193,7 +1193,7 @@ function handleRequest(req, res) {
     if (!/^[01]\.[0-9]{6}$/.test(secid) || !/^\d{1,3}$/.test(klt) || !/^\d{1,6}$/.test(lmt)) { res.writeHead(400, {"Content-Type":"application/json"}); res.end('{"error":"bad params"}'); return; }
     // 分钟级(klt=1)走 push2，日级(klt=101)走 push2his（数据源不同，用错主机拿不到数据）
     const host = "https://" + (klt === "101" ? EM.EM_FFLOW_HOSTS[0] : EM.EM_FFLOW_HOSTS[1]) + EM.FFLOW_KLINE_PATH;   /* ★ C3 */
-    proxyEastmoney(res, host + "?" + EM.fflowKlineQs(secid, { lmt: lmt, klt: klt, fields2: "f51,f52,f53,f54,f55,f56,f57" }), 5);
+    require("./src/server/academic_flow.js").tryFflow(res, secid, klt, () => proxyEastmoney(res, host + "?" + EM.fflowKlineQs(secid, { lmt: lmt, klt: klt, fields2: "f51,f52,f53,f54,f55,f56,f57" }), 5));
     return;
   }
 

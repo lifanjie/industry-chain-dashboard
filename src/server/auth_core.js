@@ -390,6 +390,8 @@ function handle(req, res, url) {
 
   /* 当前用户 */
   if (p === "/api/auth/me") {
+    /* AUTH_OFF=1 单机模式：服务端已整体跳过登录校验 ⇒ 给页面一个本机 admin 身份，避免看板 JS 因 401 被重定向 /login */
+    if (process.env.AUTH_OFF === "1") { sendJson(res, 200, { user: { name: "admin", role: "admin" }, admin: true, auth_off: true }); return true; }
     const me = currentUser(req);
     if (!me) return sendJson(res, 401, { error: "unauthorized", login: "/login" }), true;
     sendJson(res, 200, { user: me, admin: isAdmin(me), users: isAdmin(me) ? users.length : undefined });

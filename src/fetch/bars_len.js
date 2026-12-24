@@ -30,7 +30,7 @@ function note(s, code, len, need) {
 /* 统计 → { lines 提示, warnings 真告警, summary 机器可读 } */
 function report(statMap, need, capOf) {
   const lines = [], warnings = [], summary = {};
-  [["tencent", "腾讯"], ["sina", "新浪"]].forEach(pair => {
+  [["academic", "academic"], ["tencent", "腾讯"], ["sina", "新浪"]].forEach(pair => {
     const src = pair[0], label = pair[1];
     const s = statMap && statMap[src];
     if (!s || !s.n) return;

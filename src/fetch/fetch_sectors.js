@@ -46,15 +46,7 @@ const EM = require("../shared/em_urls.js");   /* ★ C3：东财 URL/参数唯�
 const TD = require("../shared/trading_days.js");   /* ★ C4：上一交易日走日历（周末启发式只做回退） */
 /* ★ C4（2026-11-17）：两融"上一交易日"唯一入口。日历判不了（年份没公告/早于日历起点）才回退
  *   旧的周末启发式（UTC 锚日历平移，语义正确但不跳节假日）——回退时如实 note，不装作日历判的。 */
-function prevTradeDayOf(latest) {
-  const cal = TD.prevOf(latest);
-  if (cal) return cal;
-  const t = Date.parse(latest + "T00:00:00Z") - 86400000;
-  const d = new Date(t);
-  if (d.getUTCDay() === 0) return new Date(t - 2 * 86400000).toISOString().slice(0, 10);
-  if (d.getUTCDay() === 6) return new Date(t - 86400000).toISOString().slice(0, 10);
-  return d.toISOString().slice(0, 10);
-}
+const prevTradeDayOf = latest => require("./academic_feeds.js").prevTradeDayOf(latest, TD);
 
 const DIR = DATA;   /* 工程化 P4：DIR 的语义是「数据/台账目录」；代码一律走 require 相对路径 */
 const args = process.argv.slice(2);
@@ -168,6 +160,8 @@ async function fetchBoards() {
   const fieldSets = ["f12,f14,f2,f3,f62,f184,f104,f105,f128,f140", "f12,f14,f2,f3,f62,f184"];
   const specs = [{ type: "industry", fs: "m:90+t:2" }, { type: "concept", fs: "m:90+t:3" }];
   for (const sp of specs) {
+    const primary = await require("./academic_feeds.js").sector(sp, r2);
+    if (primary) { out[sp.type] = primary; out[sp.type + "Source"] = "academic-research"; continue; }
     let diff = null, usedErr = "";
     /* 分页取全：单页 100 会漏掉一半板块（行业/概念各约 500 个），漏了就会有链匹配不到 */
     for (let page = 1; page <= 6; page++) {
@@ -470,7 +464,9 @@ async function run() {
     /* ★ 东财没取全 ⇒ 逐列表回退**腾讯第二源**（实测 datacenter-web 没有这个报表，见 ①b 头注释）。
      *   只补空的那一半：东财有的那一半仍用它自己的口径，避免"半东财半腾讯"被当成同一列。 */
     const emCount = { industry: b.industry.length, concept: b.concept.length }; let ftB = null;
-    let boardSrcs = { industry: emCount.industry ? "eastmoney" : null, concept: emCount.concept ? "eastmoney" : null };
+    const academicSrcs = { industry: b.industrySource, concept: b.conceptSource };
+    let boardSrcs = { industry: b.industrySource || (emCount.industry ? "eastmoney" : null),
+      concept: b.conceptSource || (emCount.concept ? "eastmoney" : null) };
     /* ★★ 降级**逐列表**：东财 →（空则）腾讯 →（行业仍空则）ashareapi。顺序是**口径**决定，在 `mergeThreeSrc` 里。 */
     if (!boardSrcs.industry || !boardSrcs.concept) {
       console.log("    ⚠ 东财板块列表未取全（行业 " + emCount.industry + " / 概念 " + emCount.concept + "）→ 走降级源…");
@@ -502,6 +498,7 @@ async function run() {
       }
       return { list: fresh, stale: false, why: "" };
     };
+    for (const type of ["industry", "concept"]) if (academicSrcs[type]) boardSrcs[type] = academicSrcs[type];
     const ind = useList(b.industry, "industry", boardSrcs.industry);
     const con = useList(b.concept, "concept", boardSrcs.concept);
     /* 本轮**实际采用**的来源（沿用旧份的那一半不算，它由 boardsStale/boardsFrom 交代） */

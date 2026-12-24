@@ -112,7 +112,7 @@
         const c = st && secCloses(st.code, d);
         if (!c || c.length < 21) return;
         const r = d.trendInds({ closes: c });
-        if (r && r.chg20 != null) vals.push(r.chg20);
+        if (r && Number.isFinite(r.chg20)) vals.push(r.chg20);
       });
       return {
         key: k,

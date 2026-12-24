@@ -363,11 +363,7 @@ async function fetchWithTencentFallback(codes, out, cfg) {
  * 把分布算出来，前端/AI 层才能给这一列加注（而不是靠人抽样才发现）。
  * 独立成函数是为了可测：见 test_ai.js §8b。
  * ★ 2026-12-01：加 `missing`/`total` —— 旧实现按标签数，把"标了东财但值是 null"算成东财（实测 20261129：none=113，实际 null 1914）；四个旧键语义不变。 */
-function flowSourceCounts(stocks) {
-  const c = { eastmoney: 0, sina: 0, ftshare: 0, none: 0, missing: 0, suspended: 0, total: 0 }, LABELS = { eastmoney: 1, sina: 1, ftshare: 1 };
-    Object.keys(stocks || {}).forEach(k => { const r = stocks[k] || {}, v = Array.isArray(r) ? r[3] : r.mainFlow, vv = Array.isArray(r) ? r[2] : r.vol; c.total++; if (v == null) { c.missing++; if (!(Number(vv) > 0)) c.suspended++; } if (LABELS[r.mainFlowSrc]) c[r.mainFlowSrc]++; else c.none++; });
-  return c;
-}
+const {flowSourceCounts} = require("./academic_quote.js");
 
 async function fetchAll(opts) {
   const cfg = opts || {};
@@ -391,7 +387,9 @@ async function fetchAll(opts) {
   out._dateVotes = {};
   diag.ok = 0; diag.lastErrors = [];
   const emFailed = [];
-  const emRun = await fetchWithFallback(emCold ? [] : codes, out, emFailed, !!cfg.slow, cfg);
+  const remaining = cfg.get ? codes : await require("./academic_quote.js").fillSnapshot(codes, out, voteDate,
+    () => stamp(tradingDayOf(new Date())).slice(0, 8));
+  const emRun = await fetchWithFallback(emCold ? [] : remaining, out, emFailed, !!cfg.slow, cfg);
   /* 冷却期里东财一个请求都没发 ⇒ 如实把 `blocked` 透给健康面/界面（原因仍是"东财限流"）。 */
   if (emCold) {
     out.blocked = true;
@@ -422,12 +420,13 @@ async function fetchAll(opts) {
     const paidN = await SP.tryFallback(out, failed.map(c => (typeof c === "string" ? { code: c } : c)), cfg);
     if (paidN) failed = failed.filter(c => !out.stocks[typeof c === "string" ? c : c.code]);
   }
+  if (out.academicCount) out.source = remaining.length ? "academic-research+fallback" : "academic-research";
   out.count = Object.keys(out.stocks).length;
   /* 定出交易归属日：得票最多的那个日期；一张票都没有就退回 tradingDayOf()（并标出来源） */
   const votes = Object.keys(out._dateVotes);
   let best = null;
   votes.forEach(d => { if (!best || out._dateVotes[d] > out._dateVotes[best]) best = d; });
-  if (best) { out.date = best.slice(0, 4) + "-" + best.slice(4, 6) + "-" + best.slice(6, 8); out.dateSrc = "quote"; }
+  if (best) { out.date = best.slice(0, 4) + "-" + best.slice(4, 6) + "-" + best.slice(6, 8); out.dateSrc = out.date === out.academicTradeDate ? "minute-confirmed" : "quote"; }
   else {
     const t = tradingDayOf();
     /* ★ 2026-10-09：`tradingDayOf()` 给的是**本地** Date ⇒ 必须按**本地日历**取年月日。

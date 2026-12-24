@@ -21,6 +21,8 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
  * 保护：0 条有效数据时不覆盖已有文件
  * ==========================================================================*/
 "use strict";
+if (require.main === module) require("../shared/env_file.js").load(require("path").join(__dirname, "../../.env"));
+
 const TZ = require("../shared/tz.js");
 const fs = require("fs");
 const https = require("https");
@@ -106,6 +108,7 @@ async function query(reportName, columns, filter, opts) {
 const num = v => { const n = parseFloat(v); return isNaN(n) ? null : n; };
 const r2 = v => v == null ? null : Math.round(v * 100) / 100;
 
+const adapters = require("./academic_feeds.js");
 async function run() {
   refreshPool();          /* 池每天会被 chainfill 改 —— 常驻进程里必须每次重读，不能用启动快照 */
   const { TODAY, D_FROM, D_TO, D_AHEAD } = dateWindow();
@@ -118,7 +121,7 @@ async function run() {
    * ★ 历史段（D_FROM ~ D_TO）供「解禁 → 收益」回测；未来段（D_TO ~ D_AHEAD）供前瞻规避。
    * 此前只抓未来（D_TO ~ D_AHEAD），历史解禁样本缺失 → 解禁永远无法回测。 */
   console.log("[1/7] 解禁（" + D_FROM + " ~ " + D_AHEAD + "）…");
-  const lift = await query("RPT_LIFT_STAGE",
+  const lift = await adapters.eventRows("RELEASE", "releases", D_FROM, D_AHEAD) || await query("RPT_LIFT_STAGE",
     "SECURITY_CODE,SECURITY_NAME_ABBR,FREE_DATE,CURRENT_FREE_SHARES,LIFT_MARKET_CAP,FREE_RATIO,FREE_SHARES_TYPE",
     `(FREE_DATE>='${D_FROM}')(FREE_DATE<='${D_AHEAD}')`, { sort: "FREE_DATE", desc: false });
   stat.lift = 0;
@@ -133,7 +136,7 @@ async function run() {
 
   /* ---------- ② 龙虎榜（近期） ---------- */
   console.log("[2/7] 龙虎榜（" + D_FROM + " ~ " + D_TO + "）…");
-  const lhb = await query("RPT_DAILYBILLBOARD_DETAILSNEW",
+  const lhb = await adapters.eventRows("LHB", "eventLhb", D_FROM, D_TO) || await query("RPT_DAILYBILLBOARD_DETAILSNEW",
     "TRADE_DATE,SECURITY_CODE,SECURITY_NAME_ABBR,EXPLAIN,CHANGE_RATE,BILLBOARD_DEAL_AMT,ACCUM_AMOUNT,TURNOVERRATE",
     `(TRADE_DATE>='${D_FROM}')(TRADE_DATE<='${D_TO}')`, { sort: "TRADE_DATE" });
   stat.lhb = 0;
@@ -149,7 +152,7 @@ async function run() {
 
   /* ---------- ③ 大宗交易（近期） ---------- */
   console.log("[3/7] 大宗交易…");
-  const dz = await query("RPT_DATA_BLOCKTRADE",
+  const dz = await adapters.eventRows("BLOCK", "blockTrades", D_FROM, D_TO) || await query("RPT_DATA_BLOCKTRADE",
     "TRADE_DATE,SECURITY_CODE,SECURITY_NAME_ABBR,DEAL_PRICE,PREMIUM_RATIO,DEAL_VOLUME,DEAL_AMT",
     `(TRADE_DATE>='${D_FROM}')(TRADE_DATE<='${D_TO}')`, { sort: "TRADE_DATE" });
   stat.dz = 0;
@@ -167,7 +170,7 @@ async function run() {
    * ★ 之前按 RECEIVE_START_DATE（接待开始日）过滤，东财该接口只回近 ~21 天；
    * 改按 NOTICE_DATE（公告日）回溯，公告日通常有更长历史，且「市场何时得知调研」也更适合回测。 */
   console.log("[4/7] 机构调研…");
-  const dy = await query("RPT_ORG_SURVEYNEW",
+  const dy = await adapters.surveyRows(D_FROM, D_TO) || await query("RPT_ORG_SURVEYNEW",
     "SECURITY_CODE,SECURITY_NAME_ABBR,NOTICE_DATE,RECEIVE_START_DATE,RECEIVE_OBJECT,RECEIVE_PLACE",
     `(NOTICE_DATE>='${D_FROM}')(NOTICE_DATE<='${D_TO}')`, { sort: "NOTICE_DATE", maxPages: 600 });
   stat.dy = 0;
@@ -228,10 +231,10 @@ async function run() {
   /* ---------- ⑦ 财报预约披露 ---------- */
   console.log("[7/7] 财报预约披露…");
   const codes = [...POOL];
-  const cbRows = [];
-  for (let i = 0; i < codes.length; i += 100) {
+  const {cbRows, missingFrom} = await adapters.appointments(codes, TODAY);
+  if (!cbRows.length || missingFrom) for (let i = 0; i < codes.length; i += 100) {
     const chunk = codes.slice(i, i + 100);
-    const f = `(REPORT_DATE>='2025-12-31')(SECURITY_CODE in ("${chunk.join('","')}"))`;
+    const f = `(REPORT_DATE>='${missingFrom || '2025-12-31'}')(SECURITY_CODE in ("${chunk.join('","')}"))`;
     const rows = await query("RPT_PUBLIC_BS_APPOIN",
       "SECURITY_CODE,SECURITY_NAME_ABBR,REPORT_TYPE,REPORT_YEAR,REPORT_DATE,FIRST_APPOINT_DATE,ACTUAL_PUBLISH_DATE", f,
       { pageSize: 500, maxPages: 3, sort: "REPORT_DATE" });

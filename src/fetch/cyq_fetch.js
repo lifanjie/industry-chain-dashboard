@@ -29,6 +29,8 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
  * 保护：0 只成功 → 不覆盖已有文件；部分成功 → 与已有缓存合并（失败的那几只沿用旧值）
  * ==========================================================================*/
 "use strict";
+if (require.main === module) require("../shared/env_file.js").load(require("path").join(__dirname, "../../.env"));
+
 const TZ = require("../shared/tz.js");
 const PrevRead = require("./prev_data_read.js");   /* ★ 读上一份生成数据的唯一实现（受限沙箱，不用 eval） */
 const fs = require("fs");
@@ -181,6 +183,8 @@ async function fetchTXSnap(code) {
 }
 
 async function fetchOne(code) {
+  const bars = await require("./academic_data.js").bars(code, 60, true);
+  if (bars) return { src: "academic", bars };
   for (let t = 0; t < 2; t++) {
     try { const a = await fetchTX(code, NEED); if (a) return a; } catch (e) { /* 降级 */ }
     await sleep(250);
@@ -435,7 +439,7 @@ function renderData(result, chainsAgg, meta) {
     return '"' + k + '":' + (v === null || v === undefined ? "null" : JSON.stringify(v));
   });
   return "/* " + OUT + " — 筹码分布快照（由 cyq_fetch.js 于 " + TZ.isoLocal() + " 生成）\n" +
-    " * 数据源：腾讯前复权日K(含换手率) " + meta.src.tencent + " 只 / 东财兜底 " + meta.src.em + " 只 | 股票数 " + codes.length + "\n" +
+    " * 数据源：academic " + (meta.src.academic || 0) + " 只 / 腾讯前复权日K(含换手率) " + meta.src.tencent + " 只 / 东财兜底 " + meta.src.em + " 只 | 股票数 " + codes.length + "\n" +
     " * 算法：" + meta.algo + "；累积窗口 " + meta.range + " 根日K（0=从抓到的第一根起）；桶数 " + meta.buckets + "\n" +
     " * 字段：d=末根K线日期 w=获利比例(%) ac=平均成本 dev=现价对平均成本乖离(%) \n" +
     " *      l90/h90/k90=90%成本区间与集中度(%) pk=筹码峰价格 l70/h70/k70=70%区间与集中度(%)\n" +
@@ -548,7 +552,7 @@ async function run(opts) {
   const started = Date.now();
   const C = FC.resolve({ conc: o.conc, envName: "CYQ_CONC", cli: CONC });   /* ★ P2：链可调并发，默认 5 */
   console.log("[cyq] 标的 " + list.length + " 只 | 每只抓 " + NEED + " 行 | 筹码窗口 " + range + " 根 | 趋势 " + tail + " 天 | 并发 " + C);
-  const raw = {}, srcStat = { tencent: 0, em: 0 }, patchStat = { "snap-field": 0, "snap-calc": 0 };
+  const raw = {}, srcStat = { academic: 0, tencent: 0, em: 0 }, patchStat = { "snap-field": 0, "snap-calc": 0 };
   const fail = [];
   let idx = 0, ok = 0;
   async function worker() {
@@ -757,7 +761,7 @@ async function run(opts) {
   if (fail.length) fs.writeFileSync(failPath, fail.join("\n"));
   else if (fs.existsSync(failPath)) fs.unlinkSync(failPath);
 
-  console.log("\n[cyq] 完成：成功 " + ok + " 只（腾讯 " + srcStat.tencent + " / 东财 " + srcStat.em + "）/ 失败 " + fail.length +
+  console.log("\n[cyq] 完成：成功 " + ok + " 只（academic " + srcStat.academic + " / 腾讯 " + srcStat.tencent + " / 东财 " + srcStat.em + "）/ 失败 " + fail.length +
     (kept ? "，沿用旧快照 " + kept + " 只" : "") + " | 耗时 " + Math.round((Date.now() - started) / 1000) + "s");
   const patched = patchStat["snap-field"] + patchStat["snap-calc"];
   if (patched) console.log("[cyq] ⚠ 末根换手率由第二来源（腾讯快照）补过 " + patched + " 只" +

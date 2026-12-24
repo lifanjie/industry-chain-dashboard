@@ -209,6 +209,8 @@ function buildCtx(dir, opts) {
    *   真实行数换算，不能只用一个全局数组 —— 否则停牌股会被算到别人的日期上。 */
   ctx.ymdOfCode = function (code, dayIdx) {
     if (!cal) return ctx.ymdOf(dayIdx);
+    /* R75：日历对齐底座（BARS_META_LONG.align==="calendar"，R74/R75 新生产者）→ 下标 i 直接 ↔ cal[i]，停牌日值为 null。 */
+    if (meta && meta.align === "calendar") return (dayIdx >= 0 && dayIdx < cal.length) ? cal[dayIdx] : ctx.ymdOf(dayIdx);
     const b = ctx.bars[code];
     if (!b || !Array.isArray(b.c) || !b.ld) return ctx.ymdOf(dayIdx);
     let first = 0;

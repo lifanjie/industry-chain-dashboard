@@ -21,6 +21,8 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
  *   - 新代码整体新增，note 自动生成（含 26H1 同比/ROE/毛利率）
  * ==========================================================================*/
 "use strict";
+if (require.main === module) require("../shared/env_file.js").load(require("path").join(__dirname, "../../.env"));
+
 const fs = require("fs");
 const https = require("https");
 const vm = require("vm");
@@ -72,6 +74,8 @@ function fetchJson(url) {
   });
 }
 async function fetchPeriod(rd) {
+  const primary = await require("./academic_feeds.js").earnings(rd);
+  if (primary) return primary;
   const rows = [];
   const filter = encodeURIComponent(`(REPORTDATE='${rd}')(SECURITY_TYPE_CODE="058001001")`);
   for (let page = 1; page <= 30; page++) {

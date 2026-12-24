@@ -480,7 +480,7 @@ const SHAPE_TXT_M = { single_dense: "单峰密", single_loose: "单峰散", doub
 function shapeTxtM(key) { return (key && SHAPE_TXT_M[key]) || "—"; }
 function cardHtml(r) {
   const d = r.d, c = cls(d.f3), cf = cls(r.flow);
-  const em = hasFlow(state.source);
+  const em = state.source === "academic-research" ? hasFlow(state.source, r.flow) : hasFlow(state.source);
   /* ⚠ 只算一次：`cyqCardTxt` 每次都跑一遍 `CyqCore.analyze`（一屏几十张卡 ⇒ 第二次调用等于白算一遍） */
   const cyqSum = cyqCardTxt(r);
   const badges = (r.diver === "rev" ? '<span class="dbadge drev">🔄反转</span>' : "") + (r.diver === "weak" ? '<span class="dbadge dweak">⚠️转弱</span>' : "") +
@@ -493,7 +493,7 @@ function cardHtml(r) {
     <div class="r2"><span class="price ${c}">${fmt(d.f2)}</span><span class="chg ${c}">${fmt(d.f3, 2, true)}%</span><span class="chga ${c}">${fmt(d.f4, 2, true)}</span>
       <span class="amt">成交 ${fmt(r.amt, 1)}亿<br>换手 ${fmt(d.f8, 1)}%</span></div>
     <div class="r3">${mi("5日", fmt(tr.chg5, 1, true) + "%", cls(tr.chg5))}${mi("20日", fmt(tr.chg20, 1, true) + "%", cls(tr.chg20))}${mi("RSI", fmt(tr.rsi, 0), tr.rsi >= 70 ? "up" : tr.rsi <= 30 ? "down" : "")}${mi("趋势", trendTxt, tr.trend === "多" ? "up" : tr.trend === "空" ? "down" : "")}${mi("YTD", fmt(r.ytd, 1, true) + "%", cls(r.ytd))}${mi("股性", r.charMain == null ? "—" : fmt(r.charMain, 0), r.charMain == null ? "" : (r.charMain >= 45 ? "up" : ""))}${mi("获利盘", r.cyqW == null ? "—" : fmt(r.cyqW, 0) + "%", r.cyqW == null ? "" : (r.cyqW >= 85 || r.cyqW <= 15 ? "warnc" : ""))}${mi("集中", r.cyqK == null ? "—" : fmt(r.cyqK, 0) + "%", "")}${mi("形态", shapeTxtM(r.cyqShape), r.cyqShape == null ? "" : (/double|multi/.test(r.cyqShape) ? "up" : ""))}</div>
-    <div class="r4"><span class="flow ${cf}" title="主力净流入${r.flowSrc === "sina" ? "　⚠ 本只来自新浪口径（腾讯降级路径），与东财口径不可比" : r.flowSrc === "ashareapi" ? "　⚠ 本只来自付费 A股数据 API（新浪未覆盖、由付费源补），与东财口径差约 2%" : "　口径：东方财富 f62"}">主力 ${em ? fmt(r.flow, 2, true) + "亿" + (r.flowSrc === "sina" ? '<sup style="color:var(--warn);cursor:help" title="新浪口径，与东财不可比">*</sup>' : r.flowSrc === "ashareapi" ? '<sup style="color:var(--warn);cursor:help" title="付费 A股数据 API 口径，与东财差约 2%">†</sup>' : "") : "—"}</span>
+    <div class="r4"><span class="flow ${cf}" title="主力净流入${r.flowSrc === "tencent" ? "　腾讯口径，与东财不可比" : r.flowSrc === "sina" ? "　⚠ 本只来自新浪口径（腾讯降级路径），与东财口径不可比" : r.flowSrc === "ashareapi" ? "　⚠ 本只来自付费 A股数据 API（新浪未覆盖、由付费源补），与东财口径差约 2%" : "　口径：东方财富 f62"}">主力 ${em ? fmt(r.flow, 2, true) + "亿" + (r.flowSrc === "tencent" ? "<sup>腾</sup>" : r.flowSrc === "sina" ? '<sup style="color:var(--warn);cursor:help" title="新浪口径，与东财不可比">*</sup>' : r.flowSrc === "ashareapi" ? '<sup style="color:var(--warn);cursor:help" title="付费 A股数据 API 口径，与东财差约 2%">†</sup>' : "") : "—"}</span>
       <span style="color:var(--sub);">${d.f184 != null ? "占比 " + fmt(d.f184, 1, true) + "%" : ""}</span>
       <span style="color:var(--sub);">市值 ${fmt(r.mcap, 0)}亿</span>      <span style="color:var(--sub);" title="量比 = 当日量 ÷ 前5日均量（与桌面端同一个 volRatioOf；描述性读数，独立用它选股实测 IC 为负）">量比 <b class="${r.volRatio == null ? "" : (r.volRatio >= 2 ? "up" : (r.volRatio < 0.7 ? "" : "num"))}">${r.volRatio == null ? "—" : fmt(r.volRatio, 2)}</b></span> <span class="spark">${sparkSvg(r.spark)}</span></div>
     ${cyqSum ? '<div class="cyqsum">🧱 ' + esc(cyqSum) + "</div>" : ""}
@@ -948,17 +948,18 @@ function parseTencentMin(j, code) {
   return out;
 }
 async function fetchPxKline(code, klt) {
+  /* ★ 2026-12-20：本机 /api/px、/api/txmin 优先（academic 启用后服务端走 academic-research），失败回退东财/腾讯直连。 */
   if (klt === 1) {
     const params = "secid=" + emSecid(code) + "&klt=1&fqt=1&beg=" + todayStr() + "&end=" + todayStr();
-    try { return parseEmPx(await fetchJson("https://push2his.eastmoney.com/api/qt/stock/kline/get?" + params + "&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61")); } catch (e) {}
     try { return parseEmPx(await fetchJson("/api/px?" + params)); } catch (e) {}
-    try { return parseTencentMin(await fetchJson("https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=" + (code.startsWith("6") ? "sh" : "sz") + code), code); } catch (e) {}
-    return parseTencentMin(await fetchJson("/api/txmin?code=" + code), code);
+    try { return parseTencentMin(await fetchJson("/api/txmin?code=" + code), code); } catch (e) {}
+    try { return parseEmPx(await fetchJson("https://push2his.eastmoney.com/api/qt/stock/kline/get?" + params + "&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61")); } catch (e) {}
+    return parseTencentMin(await fetchJson("https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=" + (code.startsWith("6") ? "sh" : "sz") + code), code);
   }
   const params = "secid=" + emSecid(code) + "&klt=101&fqt=1&beg=" + new Date().getFullYear() + "0101&end=20500101";
   let j;
-  try { j = await fetchJson("https://push2his.eastmoney.com/api/qt/stock/kline/get?" + params + "&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61"); }
-  catch (e) { j = await fetchJson("/api/px?" + params); }
+  try { j = await fetchJson("/api/px?" + params); }
+  catch (e) { j = await fetchJson("https://push2his.eastmoney.com/api/qt/stock/kline/get?" + params + "&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61"); }
   return parseEmPx(j);
 }
 async function fetchFFlowKline(code, klt) {
@@ -966,8 +967,9 @@ async function fetchFFlowKline(code, klt) {
   let j = null;
   if (klt === 101) {
     const host101 = "https://push2his.eastmoney.com/api/qt/stock/fflow/kline/get";
-    try { j = await fetchJson(host101 + "?" + params); }
-    catch (e) { try { j = await fetchJson("/api/fflow?" + params); } catch (e2) { j = null; } }
+    /* ★ 2026-12-20：/api/fflow 本机优先（academic 日级资金流），失败才回退东财直连，再失败走 /api/sflow。 */
+    try { j = await fetchJson("/api/fflow?" + params); }
+    catch (e) { try { j = await fetchJson(host101 + "?" + params); } catch (e2) { j = null; } }
     if (!j) {
       const s = await fetchJson("/api/sflow?code=" + code);
       const list = s && s.list;
@@ -975,8 +977,8 @@ async function fetchFFlowKline(code, klt) {
       return list.slice(0, 30).reverse().map(o => ({ t: o.t, main: o.main, small: null, mid: null, large: null, super: o.super }));
     }
   } else {
-    try { j = await fetchJson(EM_FLOW_KL + "?" + params); }
-    catch (e) { j = await fetchJson("/api/fflow?" + params); }
+    try { j = await fetchJson("/api/fflow?" + params); }
+    catch (e) { j = await fetchJson(EM_FLOW_KL + "?" + params); }
   }
   const k = j && j.data && j.data.klines;
   if (!Array.isArray(k) || !k.length) throw new Error("无资金流数据");
@@ -1636,7 +1638,7 @@ let timer = null, freq = 15;
  *   旧实现 `setInterval(refresh)` 一进页面就 24 小时照打（实测非交易时段仍在轮询上游）。 */
 function startPollM() { if (timer) { timer(); timer = null; } if (freq > 0 && typeof MarketClock !== "undefined") timer = MarketClock.start("dashboard", refresh, freq * 1000); }
 render();
-refresh();
+loadHealthM().then(function () { refresh(); });   /* ★ 2026-12-20：先取 /api/health（quotePrimary）再首刷，避免首屏直连东财 */
 loadSparks();
 applyFontM();
 applyHCM();
@@ -1674,7 +1676,6 @@ async function loadHealthM() {
 }
 /* ★ 2026-12-01：点横幅不再"关掉"（关掉就再也看不到），改为打开「数据源与限流」面板 —— 面板里含全部健康项 */
 document.getElementById("healthBox").addEventListener("click", function () { if (window.SrcPanel) window.SrcPanel.open(); else this.style.display = "none"; });
-loadHealthM();
 setInterval(loadHealthM, 60000);
 /* PWA：Service Worker 已禁用（2026-10-11，用户要求去掉本地缓存保护，确保每次拉最新代码） */
 /* if ("serviceWorker" in navigator) {

@@ -35,6 +35,8 @@
  * CLI：`node src/fetch/news_feed.js [--dry] [--pages=N] [--json] [--offline] [--help]`
  * ==========================================================================*/
 "use strict";
+if (require.main === module) require("../shared/env_file.js").load(require("path").join(__dirname, "../../.env"));
+
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
@@ -278,6 +280,8 @@ async function fetchClsPages(opts) {
 function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 /* 多页抓取：按时间**倒序**合并 + 按来源 id 去重；某页出错**不丢弃已取到的页**（如实带 error）。 */
 async function fetchSources(opts) {
+  const batch = await require("./academic_feeds.js").news(parseJin10Time);
+  if (batch) return batch;
   const o = opts || {};
   const pages = Math.max(1, Math.min(5, parseInt(o.pages == null ? (process.env.NEWS_FEED_MAX_PAGES || "2") : o.pages, 10) || 2));
   const sources = [];

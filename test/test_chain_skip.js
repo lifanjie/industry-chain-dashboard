@@ -39,21 +39,21 @@ const withEnv = (v, fn) => {
   try { return fn(); } finally { if (had) process.env[CS.ENV] = old; else delete process.env[CS.ENV]; }
 };
 
-chk("① 步骤表本身是 16 步（2026-11-06 加 chainfill/fin/night 三步）、且含 picks 与 leftside（判据的前提）",
-  CC.STEPS.length === 16 && CC.KEYS.indexOf("picks") >= 0 && CC.KEYS.indexOf("leftside") >= 0,
+chk("① 步骤表本身是 17 步（2026-11-06 加 chainfill/fin/night 三步；2026-12-20 加 acadlong）、且含 picks 与 leftside（判据的前提）",
+  CC.STEPS.length === 17 && CC.KEYS.indexOf("picks") >= 0 && CC.KEYS.indexOf("leftside") >= 0,
   CC.STEPS.length + " 步：" + CC.KEYS.join(","));
 
 const a = withEnv(null, () => CC.selectKeys({}));
-chk("② 不设 " + CS.ENV + " ⇒ 16 步全在（默认行为一个字没变）",
-  a.length === 16 && a.indexOf("picks") >= 0,
+chk("② 不设 " + CS.ENV + " ⇒ 17 步全在（默认行为一个字没变）",
+  a.length === 17 && a.indexOf("picks") >= 0,
   a.length + " 步");
 
 const FC = require(path.join(DIR, "src", "shared", "fetch_conc.js"));
 chk("★ P2 抓取并发度：链注入 > 环境变量 > CLI 默认，非法值回落、超 12 夹取（默认不变 = 5）", FC.resolve({ cli: 5 }) === 5 && FC.resolve({ conc: 8, cli: 5 }) === 8 && FC.resolve({ env: "9", cli: 5 }) === 9 && FC.resolve({ env: "abc", cli: 5 }) === 5 && FC.resolve({ conc: 99 }) === FC.HARD_MAX);
 
 const b = withEnv("picks,leftside", () => CC.selectKeys({}));
-chk("③ ★ " + CS.ENV + "=picks,leftside ⇒ 14 步，且这两步被剔除（服务不再跑重内存步骤）",
-  b.length === 14 && b.indexOf("picks") < 0 && b.indexOf("leftside") < 0,
+chk("③ ★ " + CS.ENV + "=picks,leftside ⇒ 15 步，且这两步被剔除（服务不再跑重内存步骤）",
+  b.length === 15 && b.indexOf("picks") < 0 && b.indexOf("leftside") < 0,
   b.length + " 步：" + b.join(","));
 
 let threw = "";
@@ -63,8 +63,8 @@ chk("④ ★ 反例：" + CS.ENV + " 写了未知步骤必须**抛错**（不许
   threw ? threw.slice(0, 80) : "**居然没抛错**");
 
 const e2 = withEnv("", () => CC.selectKeys({ skip: "alerts" }));
-chk("⑤ 防回归：原有的 `--skip=alerts` 仍然生效 ⇒ 15 步、无 alerts",
-  e2.length === 15 && e2.indexOf("alerts") < 0,
+chk("⑤ 防回归：原有的 `--skip=alerts` 仍然生效 ⇒ 16 步、无 alerts",
+  e2.length === 16 && e2.indexOf("alerts") < 0,
   e2.length + " 步（含 alerts=" + (e2.indexOf("alerts") >= 0) + "）");
 
 /* ── ⑥⑦⑧ ★ 2026-10-05 补：**"跳过"挪出去之后，那一步到底能不能真的跑起来** ─────────────

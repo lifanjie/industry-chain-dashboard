@@ -1,0 +1,77 @@
+/* test_academic_quote_flow.js — `/api/ulist` 的按请求代码批量资金流补齐（离线本地 mock，无外网） */
+"use strict";
+const http = require("http");
+const assert = require("assert");
+const AQ = require("../src/server/academic_quote.js");
+
+const aShareRows = [
+  { code: "sh600519", name: "贵州茅台", price: 1535.84, change: 5.84, change_pct: 0.38, prev_close: 1530, open: 1530, high: 1540, low: 1525,
+    volume: 3046100, amount: 4667530000, ticktime: "15:00:00", turnover_rate: 0.24, pe_ttm: 23.37, total_market_cap: 19199.25,
+    float_market_cap: 19199.25, amplitude: 1.05, main_net: 261704000, main_pct: 5.61, super_large_net: null, flow_source: "tencent" },
+  { code: "sz000001", name: "平安银行", price: 12.1, change: 0.18, change_pct: 1.51, prev_close: 11.92, open: 11.95, high: 12.15, low: 11.9,
+    volume: 100000000, amount: 120000000, ticktime: "15:00:00", turnover_rate: 1.2, pe_ttm: 6.5, total_market_cap: 2340,
+    float_market_cap: 2000, amplitude: 2.1, main_net: -33281264, main_pct: -1.8, super_large_net: null, flow_source: "tencent" },
+];
+const flowRows = {
+  sh600519: { code: "sh600519", name: "贵州茅台", main_net: 263015744, main_pct: 5.64, super_large_net: -2191728, flow_source: "eastmoney" },
+  sz000001: { code: "sz000001", name: "平安银行", main_net: -33281264, main_pct: -1.8, super_large_net: -57822768, flow_source: "eastmoney" },
+};
+
+(async () => {
+  let flowOk = true;
+  let flowSource = "eastmoney_fundflow";
+  let flowLabel = "eastmoney";
+  const server = http.createServer((req, res) => {
+    const u = new URL(req.url, "http://127.0.0.1");
+    res.setHeader("content-type", "application/json");
+    if (u.pathname === "/api/v1/realtime/aShareSpot") {
+      res.end(JSON.stringify({ ok: true, source: "akshare", meta: { fetched_at: "2026-12-23T16:00:00Z", authorization: "open-licensed" }, data: { rows: aShareRows } }));
+    } else if (u.pathname === "/api/v1/realtime/fundFlowBatch") {
+      if (!flowOk) { res.statusCode = 502; res.end(JSON.stringify({ ok: false, error: { code: "REALTIME_UPSTREAM_FAILED", message: "rate limited" } })); return; }
+      const codes = String(u.searchParams.get("codes") || "").split(",");
+      res.end(JSON.stringify({ ok: true, source: flowSource, meta: { authorization: "open-licensed", stale: false },
+        data: { rows: codes.map((c) => flowRows[c]).filter(Boolean).map((r) => ({ ...r, flow_source: flowLabel })) } }));
+    } else { res.statusCode = 404; res.end("{}"); }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const env = { ACADEMIC_QUOTE_PRIMARY: "1", ACADEMIC_QUOTE_ENRICH: "1", ACADEMIC_API_BASE: "http://127.0.0.1:" + server.address().port, ACADEMIC_API_KEY: "test-key", ACADEMIC_QUOTE_TIMEOUT_MS: "5000" };
+    const call = async () => {
+      AQ.resetCache();
+      const res = { headersSent: false, writableEnded: false, writeHead(s, h) { this.status = s; this.headers = h; this.headersSent = true; }, end(b) { this.body = b; this.writableEnded = true; } };
+      const ok = await AQ.serve(res, "1.600519,0.000001", { env, force: true });
+      return { ok, res, body: JSON.parse(res.body) };
+    };
+    let r = await call();
+    assert.equal(r.ok, true);
+    assert.equal(r.res.status, 200);
+    assert.equal(r.body.data.flowSrc, "academic-research");
+    const rows = Object.fromEntries(r.body.data.diff.map((x) => [x.f12, x]));
+    assert.deepEqual([rows["600519"].f62, rows["600519"].f184, rows["600519"].f66, rows["600519"].flowSrc], [263015744, 5.64, -2191728, "eastmoney"]);
+    assert.deepEqual([rows["000001"].f62, rows["000001"].f184, rows["000001"].f66, rows["000001"].flowSrc], [-33281264, -1.8, -57822768, "eastmoney"]);
+    console.log("  ✓ funding batch overrides f62/f184/f66 and flowSrc=eastmoney (2 rows)");
+
+    flowSource = "tencent_fundflow";
+    flowLabel = "tencent";
+    r = await call();
+    assert.equal(r.ok, true);
+    assert.equal(r.body.data.diff[0].flowSrc, "tencent");
+    console.log("  ✓ tencent fallback is labeled flowSrc=tencent");
+    flowSource = "eastmoney_fundflow";
+    flowLabel = "eastmoney";
+
+    flowOk = false;
+    r = await call();
+    assert.equal(r.ok, true);
+    assert.equal(r.res.status, 200);
+    const kept = Object.fromEntries(r.body.data.diff.map((x) => [x.f12, x]));
+    assert.deepEqual([kept["600519"].f62, kept["600519"].f184, kept["600519"].f66, kept["600519"].flowSrc], [261704000, 5.61, null, "tencent"]);
+    console.log("  ✓ batch failure keeps snapshot flow and still serves 200");
+    console.log("✓ academic_quote_flow 全部通过（3 项）");
+  } catch (e) {
+    console.error("✗", e.stack || e.message);
+    process.exitCode = 1;
+  } finally {
+    server.close();
+  }
+})();

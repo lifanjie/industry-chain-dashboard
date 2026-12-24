@@ -218,7 +218,7 @@ function cellHtml(r, k) {
   const sinaFlow = r.flowSrc === "sina", paidFlow = r.flowSrc === "ashareapi";
   const flowTip = "主力净流入（亿元）" + (r.mainFlow == null
     ? "　⚠ **本行没有资金流数据**（该票在降级/限流窗口里没抓到）—— 显示 — 是缺数据，不是 0"
-    : sinaFlow
+    : r.flowSrc === "tencent" ? "　腾讯主力净流入，与东财不可比" : sinaFlow
       ? "　⚠ 本行来自**新浪**口径（腾讯降级路径），与东财口径不可比：同日 |主力占比| 中位 8.34% vs 5.23%"
       : paidFlow
         ? "　⚠ 本行来自**付费 A股数据 API**（新浪未覆盖、由付费源补），与东财口径差约 2%（实测 sh600667）"
@@ -269,7 +269,7 @@ function cellHtml(r, k) {
     case "pe": return `<td class="num" title="市盈率 TTM（滚动 12 个月）。⚠ 不是动态市盈率：本列取自腾讯行情串 f[39]，与付费 A股数据 API 的 /v1/snapshot 逐只对拍 13/13 等于 pe_ttm；pe_dynamic 最大偏 2409% 且在个别股票上正负号相反，两者不可混用。来历见 src/server/snapshot_paid.js 抬头。">${fmt(r.pe, 1)}</td>`;
     case "cyq": return (typeof cyqCell === "function") ? cyqCell(r) : `<td class="num flat" title="筹码视图模块未加载（cyq_view.js）">—</td>`;
     case "cyqShape": return (typeof cyqShapeCell === "function") ? cyqShapeCell(r) : `<td class="flat" title="筹码视图模块未加载（cyq_view.js）">—</td>`;
-    case "mainFlow": return `<td class="${cf}" title="${flowTip}">${em ? fmt(r.mainFlow, 2, true) + (sinaFlow ? '<sup style="color:var(--warn);cursor:help" title="新浪口径，与东财不可比">*</sup>' : paidFlow ? '<sup style="color:var(--warn);cursor:help" title="付费 A股数据 API 口径，与东财差约 2%">†</sup>' : "") : "—"}</td>`;
+    case "mainFlow": return `<td class="${cf}" title="${flowTip}">${em ? fmt(r.mainFlow, 2, true) + (r.flowSrc === "tencent" ? "<sup>腾</sup>" : sinaFlow ? '<sup style="color:var(--warn);cursor:help" title="新浪口径，与东财不可比">*</sup>' : paidFlow ? '<sup style="color:var(--warn);cursor:help" title="付费 A股数据 API 口径，与东财差约 2%">†</sup>' : "") : "—"}</td>`;
     case "mainPct": return `<td class="${cls(r.mainPct)}" title="主力占比 = 主力净额 ÷ 成交额 × 100（口径随该行资金流：东财 f184 / 新浪 netamount 不可横比）">${r.mainPct != null ? fmt(r.mainPct, 2, true) + "%" : "—"}</td>`;
     case "ytd": return `<td class="${cls(r.ytd)}">${fmt(r.ytd, 1, true)}%</td>`;
     case "spark": return `<td style="text-align:left;">${sparkSvg(r)}</td>`;
@@ -761,6 +761,7 @@ function render() {
   const fmText = (fm.ashareapi ? fm.ashareapi + " 只付费 API 口径" : "") + (fm.ashareapi && fm.sina ? " + " : "") + (fm.sina ? fm.sina + " 只新浪口径" : "");
   if (state.source === "eastmoney" && !fm.n) { src.textContent = "数据源：东方财富（行情+资金流）"; src.className = "badge ok"; }
   else if (state.source === "ashareapi") { src.textContent = "数据源：付费行情 + 东财资金流" + (fmText ? "（" + fmText + "）" : ""); src.className = "badge ok"; }
+  else if (state.source === "academic-research") { src.textContent = "数据源：academic-research 统一数据服务 · 滚动 PE · 主力净额覆盖 " + Object.values(state.map || {}).filter(x => x && Number.isFinite(x.f62)).length + " 只"; src.className = "badge ok"; }
   else if (state.source === "snapshot") { src.textContent = "数据源：" + (state.snapLabel || "最近快照") + " · 实时更新中…"; src.className = "badge warn"; }
   else if (state.source === "eastmoney") { src.textContent = "数据源：东方财富 + 降级（" + fmText + "）"; src.className = "badge warn"; }
   else if (state.source === "eastmoney+tencent") { src.textContent = "数据源：东财为主 + 腾讯降级 " + (state.fallbackCount || 0) + " 只" + (fmText ? "（" + fmText + "）" : "（资金流口径混合）"); src.className = "badge warn"; }
@@ -887,7 +888,7 @@ function renderChips() {
    *   现在改成 chips 下方**一行图例**，芯片本身只留决策信息。 */
   const fmc = flowMixNote();
   const mixNote = fmc.n ? '<div class="chipnote">⚠ 其中 <b>' + fmc.n + '</b> 只资金流为<b>非东财</b>口径（' +
-    (fmc.sina ? "新浪 " + fmc.sina : "") + (fmc.sina && fmc.ashareapi ? " · " : "") + (fmc.ashareapi ? "付费 API " + fmc.ashareapi : "") +
+    (fmc.tencent ? "腾讯 " + fmc.tencent + (fmc.sina || fmc.ashareapi ? " · " : "") : "") + (fmc.sina ? "新浪 " + fmc.sina : "") + (fmc.sina && fmc.ashareapi ? " · " : "") + (fmc.ashareapi ? "付费 API " + fmc.ashareapi : "") +
     '）：与东财口径不可比，跨股票横比需谨慎</div>' : "";
   let html = "";
   segs.forEach(seg => {

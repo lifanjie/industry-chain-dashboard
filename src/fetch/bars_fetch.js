@@ -27,6 +27,8 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
  * 保护：本轮 0 只成功 → 不覆盖已有文件；部分成功 → 与已有缓存合并
  * ==========================================================================*/
 "use strict";
+if (require.main === module) require("../shared/env_file.js").load(require("path").join(__dirname, "../../.env"));
+ const alignToCalendar = require("./bars_align.js").alignToCalendar; // R75
 const TZ = require("../shared/tz.js");
 const fs = require("fs");
 const PrevRead = require("./prev_data_read.js");   /* ★ 读上一份生成数据的唯一实现（受限沙箱，不用 eval） */
@@ -193,13 +195,8 @@ async function fetchSina(code) {
 }
 
 /* ---------- 单只抓取 ---------- */
-async function fetchOne(code) {
-  for (let t = 0; t < 2; t++) {
-    try { const a = await fetchTX(code); if (a) return a; } catch (e) { /* 降级 */ }
-    await sleep(250);
-  }
-  try { const b = await fetchSina(code); if (b) return b; } catch (e) { /* 放弃 */ }
-  return null;
+function fetchOne(code) {
+  return require("./academic_feeds.js").stockBars(code, fetchTX, fetchSina, sleep);
 }
 
 /* ---------- 打包 ---------- */
@@ -253,7 +250,7 @@ function renderBars(result, codes, nc, nv, o) {
    * （不跳周末/假期），实测与真实交易日整体偏移约 40 个交易日 —— 用它去 join 任何外部日频序列
    * 都会读到**未来**的数据（本会话实测因此得到过"20 日 IC 0.36"这种前视结论）。 */
   const calLine = o.dates ? "const DATES_LONG = " + JSON.stringify(o.dates) + ";\n" : "";
-  const calMeta = o.dates ? (",calendarN:" + o.dates.length +
+  const calMeta = o.dates ? (",align:\"calendar\",calendarN:" + o.dates.length +
     ",calendarFirst:\"" + o.dates[0] + "\",calendarLast:\"" + o.dates[o.dates.length - 1] + "\"") : "";
   const calWin = o.dates ? " window.DATES_LONG = DATES_LONG;" : "";
   const calExp = o.dates ? ", DATES_LONG: DATES_LONG" : "";
@@ -261,15 +258,15 @@ function renderBars(result, codes, nc, nv, o) {
    *   而 `existingFresh` 现在两处都能读（跨分钟会让"≥15:05"在边界上判成另一个答案）。 */
   const genIso = TZ.isoLocal();
   return "/* " + o.file + " — 日线缓存（由 bars_fetch.js 于 " + genIso + " 生成）\n" +
-    " * 数据源：腾讯前复权日K " + o.tencent + " 只 / 新浪 " + o.sina + " 只 | 股票数 " + codes.length + "\n" +
+    " * 数据源：academic " + (o.academic || 0) + " 只 / 腾讯前复权日K " + o.tencent + " 只 / 新浪 " + o.sina + " 只 | 股票数 " + codes.length + "\n" +
     " * c=最近 " + nc + " 个交易日收盘价(升序)  v=最近 " + nv + " 个交易日成交量(手)  y0=年初首个交易日收盘价  ld=该股末根 K 线的日期\n" +
     (o.withOHLC ? " * o/h/l=开/高/低（与 c 同长）—— 短线用的次日开盘成交、涨跌停能否成交、真实最大回撤都靠它们\n" : "") +
-    (o.dates ? " * DATES_LONG=最近 " + o.dates.length + " 个**真实交易日**（升序，与 c 按位对齐）—— 精确日期映射与外部数据 join 的唯一依据\n" : "") +
+    (o.dates ? " * DATES_LONG=最近 " + o.dates.length + " 个**真实交易日**（升序，R75 起为日历对齐：下标 i ↔ DATES_LONG[i]；停牌/缺失日 c/o/h/l=null、v=0）—— 精确日期映射与外部数据 join 的唯一依据\n" : "") +
     " * 不足 " + nc + " 根的股票**前向补 null/0**，保证下标与日历按位对齐\n" +
     " * " + o.purpose + " */\n" +
     calLine +
     "const " + MH + " = {gen:\"" + genIso + "\",last:\"" + o.lastDate + "\",n:" + nc + ",vn:" + nv +
-    ",codes:" + codes.length + ",src:{tencent:" + o.tencent + ",sina:" + o.sina + "}" + calMeta + "};\n" +
+    ",codes:" + codes.length + ",src:{academic:" + (o.academic || 0) + ",tencent:" + o.tencent + ",sina:" + o.sina + "}" + calMeta + "};\n" +
     "const " + CH + " = {\n" + lines.join(",\n") + "\n};\n" +
     "if (typeof window !== \"undefined\") { window." + CH + " = " + CH + "; window." + MH + " = " + MH + ";" + calWin + " }\n" +
     "if (typeof module !== \"undefined\" && module.exports) module.exports = { " + CH + ": " + CH + ", " + MH + ": " + MH + calExp + " };\n";
@@ -304,8 +301,8 @@ async function run(opts) {
     " 成交量 | 服务端长历史 " + LONG_C + " + " + LONG_V + " | 并发 " + C);
   const appDay = (process.env.BARS_APPEND === "1" && !o.force) ? await AppBar.prepare({ dir: DIR, codes: list.map(t => t.code), day: require("../shared/tz.js").ymdLocal(), log: console.log, longC: LONG_C, longV: LONG_V }) : null;
   const result = {};
-  const srcStat = { tencent: 0, sina: 0 };
-  const lenStat = { tencent: Lens.stat(), sina: Lens.stat() };   /* 每源返回行数统计（成功返回才计入） */
+  const srcStat = { academic: 0, tencent: 0, sina: 0 };
+  const lenStat = { academic: Lens.stat(), tencent: Lens.stat(), sina: Lens.stat() };   /* 每源返回行数统计（成功返回才计入） */
   const fail = [];
   let idx = 0, ok = 0;
   async function worker() {
@@ -325,7 +322,7 @@ async function run(opts) {
   await Promise.all(Array.from({ length: C }, worker));
 
   /* 源端返回行数：提示先打、真告警后打（`--days ≤ 641` 却少给才是异常 —— 见 bars_len.js）；摘要交回调用方 */
-  const barsLen = Lens.print(lenStat, NEED, { tencent: Lens.TX_CAP });
+  const barsLen = Lens.print(lenStat, NEED, { academic: 640, tencent: Lens.TX_CAP });
   if (!Object.keys(result).length) {
     console.log("[bars] ⚠️ 无数据，未覆盖 " + OUT_NAME + "（保护已有文件）");
     return { count: 0, saved: false, reason: "zero-success-protected" };
@@ -401,6 +398,7 @@ async function run(opts) {
       "picks 会回退到自然日近似并显性降级。");
     DATES_LONG = null;
   }
+  if (DATES_LONG) { const __ar = alignToCalendar(result, codes, DATES_LONG); console.log("[bars] 日历对齐重排：对齐 " + __ar.aligned + " 只" + (__ar.unaligned ? "，旧缓存合并条目(无日期序列)保持原样 " + __ar.unaligned + " 只" : "") + "（下标 ↔ DATES_LONG）"); }
   /* meta.last = 全部标的里**最晚那根 K 线的日期**（不是抓取当天的日期） */
   let lastDate = null;
   codes.forEach(c => { const d = result[c].last; if (d && (!lastDate || d > lastDate)) lastDate = d; });
@@ -408,7 +406,10 @@ async function run(opts) {
    *   原来写 `toISOString().slice(0,10)`（UTC）⇒ 本地 00:00–08:00 会标成**再前一天** ⇒ 选股日期与快照错位一整天。
    *   触发面很窄（一只票都没抓到"末根日期"时才走到这里），但代价是整条选股链的日期基准。 */
   if (!lastDate) lastDate = require("../shared/tz.js").ymdLocal();
-  const common = { lastDate: lastDate, tencent: srcStat.tencent, sina: srcStat.sina };
+  if (srcStat.academic && snap.date && (!DATES_LONG || DATES_LONG.at(-1) < snap.date)) {
+    return { saved: false, error: "academic 多数标的的日线末日落后于行情快照 " + snap.date + "，保留既有文件" };
+  }
+  const common = { lastDate: lastDate, academic: srcStat.academic, tencent: srcStat.tencent, sina: srcStat.sina };
   /* ① 浏览器用短历史（体积不变：仍 61/21） */
   fs.writeFileSync(outPath, renderBars(result, codes, KEEP_C, KEEP_V, Object.assign({}, common, {
     file: OUT_NAME, constC: "DAILY_BARS", constM: "BARS_META",
@@ -424,7 +425,7 @@ async function run(opts) {
     })));
   }
   if (fail.length) fs.writeFileSync(path.join(DATA, "bars_fail.txt"), fail.join("\n"));
-  console.log("\n[bars] 完成：成功 " + ok + " 只（腾讯 " + srcStat.tencent + " / 新浪 " + srcStat.sina + "）/ 失败 " + fail.length +
+  console.log("\n[bars] 完成：成功 " + ok + " 只（academic " + srcStat.academic + " / 腾讯 " + srcStat.tencent + " / 新浪 " + srcStat.sina + "）/ 失败 " + fail.length +
     (kept ? "，合并保留旧缓存 " + kept + " 只" : ""));
   console.log("[bars] → " + outPath + "（" + codes.length + " 只，约 " + Math.round(fs.statSync(outPath).size / 1024) + " KB）");
   if (longPath) console.log("[bars] → " + longPath + "（长历史 " + LONG_C + " 收盘 + " + LONG_V + " 量，约 " +
@@ -476,7 +477,7 @@ async function refresh(dir, opts) {
   } catch (e) { return { saved: false, error: e.message }; }
 }
 
-module.exports = { run, refresh, loadCodes, pack, renderBars, existingFresh, parseQuoteVol, rejudgeOdd, LONG_NAME, KEEP_C, KEEP_V, LONG_C, LONG_V,
+module.exports = { run, refresh, loadCodes, pack, renderBars, existingFresh, parseQuoteVol, rejudgeOdd, alignToCalendar, LONG_NAME, KEEP_C, KEEP_V, LONG_C, LONG_V,
   /* ★ 2026-11-06：单只抓取也导出给 `src/server/chain_fill.js`（补链要判「新股历史够不够 21 根」）。
    *   同一条取数、同一条 ≥21 根判据 —— 补链不许再抄一份，否则「能不能进池」与「bars 抓不抓得到」会分叉。 */
   fetchOne };

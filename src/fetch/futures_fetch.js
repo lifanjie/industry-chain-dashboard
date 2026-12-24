@@ -56,6 +56,11 @@ const cache = new Map();   // key = 规范化代码串 → { ts, data }
  * opts.fetchText : 注入的抓取函数 (url) => Promise<string>，离线测试用
  * opts.ttl       : 覆盖缓存时长（测试用） */
 async function fetchQuotes(codes, opts) {
+  if (!opts?.fetchText && process.env.ACADEMIC_FUTURES_PRIMARY === "1")
+    return require("./academic_futures.js").fetchQuotes(normalizeCodes(codes), {...opts, fallback:fetchLegacy});
+  return fetchLegacy(codes, opts);
+}
+async function fetchLegacy(codes, opts) {
   const o = opts || {};
   const list = normalizeCodes(codes);
   if (!list.length) return { ok: false, error: "no valid codes", items: [], ask: "" };
@@ -89,4 +94,4 @@ async function fetchQuotes(codes, opts) {
   }
 }
 
-module.exports = { fetchQuotes, normalizeCodes, decode, getBuf, TTL, MAX_CODES };
+module.exports = { fetchQuotes, fetchLegacy, normalizeCodes, decode, getBuf, TTL, MAX_CODES };

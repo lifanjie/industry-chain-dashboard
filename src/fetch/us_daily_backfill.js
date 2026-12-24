@@ -71,7 +71,9 @@ function readUsCodes(dir) {
 }
 
 /* ---------- HTTP 抓取（单只） ---------- */
-function fetchOne(sinaCode, num, timeoutMs) {
+async function fetchOne(sinaCode, num, timeoutMs) {
+  const primary = await require("./academic_feeds.js").usDaily(sinaCode, num);
+  if (primary) return primary;
   return new Promise(function (resolve) {
     var url = SINA_URL + "?symbol=" + encodeURIComponent(sinaCode) + "&num=" + (num || 9999);
     var opts = { headers: { "Referer": REFERER }, timeout: timeoutMs || 15000 };
@@ -263,6 +265,7 @@ module.exports = { run, coverage, readUsCodes, fetchOne, organizeByDate, subDir,
 
 /* ---------- CLI ---------- */
 if (require.main === module) {
+  require("../shared/env_file.js").load(require("path").join(__dirname,"../../.env"));
   /* ★ 2026-10-12：闸门提到块首（`test_loop_cli` §44 N247 要求「`require.main === module` 之后 500 字内
    *   出现 `cli_flags`」+「可提取的 `const KNOWN`」；旧写法把闸门排在 `gi` 之后 ⇒ 第一格不满足）。 */
   const KNOWN = ["--days", "--list", "--force", "--conc", "--pace", "--help", "-h"];

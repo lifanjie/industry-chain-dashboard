@@ -74,8 +74,9 @@ async function fetchFFlowKline(code, klt) {
   let j = null;
   if (klt === 101) {
     const host101 = "https://push2his.eastmoney.com/api/qt/stock/fflow/kline/get";
-    try { j = await fetchJson(host101 + "?" + params); }
-    catch (e) { try { j = await fetchJson("/api/fflow?" + params); } catch (e2) { j = null; } }
+    /* ★ 2026-12-20：/api/fflow 本机优先（academic 日级资金流），失败才回退东财直连，再失败走 /api/sflow。 */
+    try { j = await fetchJson("/api/fflow?" + params); }
+    catch (e) { try { j = await fetchJson(host101 + "?" + params); } catch (e2) { j = null; } }
     if (!j) {
       // 东财限流时的新浪日级资金流兜底（新→旧，取近30天并反转为旧→新）
       const s = await fetchJson("/api/sflow?code=" + code);
@@ -84,8 +85,8 @@ async function fetchFFlowKline(code, klt) {
       return list.slice(0, 30).reverse().map(o => ({ t: o.t, main: o.main, small: null, mid: null, large: null, super: o.super }));
     }
   } else {
-    try { j = await fetchJson(EM_FLOW_KL + "?" + params); }
-    catch (e) { j = await fetchJson("/api/fflow?" + params); }
+    try { j = await fetchJson("/api/fflow?" + params); }
+    catch (e) { j = await fetchJson(EM_FLOW_KL + "?" + params); }
   }
   const k = j && j.data && j.data.klines;
   if (!Array.isArray(k) || !k.length) throw new Error("无资金流数据");
@@ -127,23 +128,25 @@ function parseTencentMin(j, code) {
 }
 async function fetchPxKline(code, klt) {
   if (klt === 1) {
-    // 分时价格：东财直连 → 本机 /api/px → 腾讯分时直连(CORS开放) → 本机 /api/txmin
+    /* ★ 2026-12-20：本机 /api/txmin（分时→academic minute 或腾讯代理）与 /api/px（academic minute / 东财代理）优先；
+     *   失败才回退东财/腾讯直连（原顺序保留为兜底；academic 启用后浏览器不再直连东财取图线）。 */
     const params = "secid=" + emSecid(code) + "&klt=1&fqt=1&beg=" + todayStr() + "&end=" + todayStr();
+    try { return parseEmPx(await fetchJson("/api/px?" + params)); } catch (e) {}
+    try { return parseTencentMin(await fetchJson("/api/txmin?code=" + code), code); } catch (e) {}
     try {
       return parseEmPx(await fetchJson("https://push2his.eastmoney.com/api/qt/stock/kline/get?" + params +
         "&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61"));
     } catch (e) {}
-    try { return parseEmPx(await fetchJson("/api/px?" + params)); } catch (e) {}
-    try { return parseTencentMin(await fetchJson("https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=" + pxPrefix(code) + code), code); } catch (e) {}
-    return parseTencentMin(await fetchJson("/api/txmin?code=" + code), code);
+    return parseTencentMin(await fetchJson("https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=" + pxPrefix(code) + code), code);
   }
-  // 日级价格：东财直连 → 本机 /api/px
+  /* 日级价格：本机 /api/px 优先（academic 启用时只有最近 30 个交易日，正好对应日级资金流图 30 日叠加窗口），失败回退东财直连。 */
   const params = "secid=" + emSecid(code) + "&klt=101&fqt=1&beg=" + new Date().getFullYear() + "0101&end=20500101";
   let j;
-  try {
+  try { j = await fetchJson("/api/px?" + params); }
+  catch (e) {
     j = await fetchJson("https://push2his.eastmoney.com/api/qt/stock/kline/get?" + params +
       "&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61");
-  } catch (e) { j = await fetchJson("/api/px?" + params); }
+  }
   return parseEmPx(j);
 }
 function buildPctMap(data, px, klt, isMin) {

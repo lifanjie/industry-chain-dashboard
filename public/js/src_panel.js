@@ -47,7 +47,7 @@
       "eastmoney=东财 push2；+tencent=部分标的已降级腾讯；ashareapi=付费行情");
     if (s.blocked) out += row("东财冷却", cool > 0 ? ("<b class='warn'>还剩 " + cool + " 分钟</b>") : "已恢复", "连续连接层失败触发止损，冷却期内不发请求");
     if (q != null) out += row("实时行情熔断", q > 0 ? "<b class='warn'>" + Math.ceil(q / 60000) + " 分钟</b>" : "未熔断", "只影响 /api/ulist 这条实时行情路");
-    out += row("资金流口径", "东财 <b>" + (fs.eastmoney || 0) + "</b> · 新浪 " + (fs.sina || 0) + " · FTShare " + (fs.ftshare || 0) +
+    out += row("资金流口径", "东财 <b>" + (fs.eastmoney || 0) + "</b> · 腾讯 " + (fs.tencent || 0) + " · 新浪 " + (fs.sina || 0) + " · FTShare " + (fs.ftshare || 0) +
       " · <b class='warn'>空 " + (miss == null ? "—" : miss) + "</b>" + (total ? " / " + total : ""),
       "东财 f62 与新浪 netamount 尺度不同（|主力占比| 中位 5.23% vs 8.34%），跨股票横比需谨慎");
     if (ft.skipped || ft.error) out += row("FTShare 补缺", esc(ft.error || ft.skipped), "资金流为空的行优先用 FTShare 整市场补（与东财同口径）");

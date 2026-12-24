@@ -82,6 +82,9 @@ function run(dir, opts) {
 }
 
 /** server.js / boot_timers.js 的挂钩：每 5 分钟看一眼，命中窗口当天只做一次（`CHAIN_LATE_OFF=1` 可关）。 */
+const guard = require("./job_guard.js");
+const completedLateDay = record => guard.completedLateDay(record, KEYS, LATE_START, dayKey);
+
 function start(dir, log) {
   const lg = log || console.log;
   if (process.env.CHAIN_LATE_OFF === "1") { lg("[chain-late] CHAIN_LATE_OFF=1，盘后晚补关闭"); return null; }
@@ -90,7 +93,7 @@ function start(dir, log) {
     const st = TD.dayStateOf(d, dir).state;
     return st === "holiday" || st === "weekend" ? true : (st === "trading" ? false : null);
   };
-  let lastDay = null, busy = false;
+  let lastDay = guard.lastCompleted(dir, completedLateDay), busy = false;
   const tick = function () {
     if (busy) return;
     const due = dueLate(new Date(), { closedDay: closedDay, lastDay: lastDay });
@@ -109,4 +112,4 @@ function start(dir, log) {
   setTimeout(() => { require("./lhb_backfill.js").backfill(lg).catch(e => lg("[lhb-backfill] " + e.message)); }, 60000); /* ★ 启动1min后回填龙虎榜缺口 */
   return iv;
 }
-module.exports = { dueLate, dueReason, run, start, KEYS, LATE_START, LATE_END };
+module.exports = { completedLateDay, dueLate, dueReason, run, start, KEYS, LATE_START, LATE_END };

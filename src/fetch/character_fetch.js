@@ -32,6 +32,8 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
  * 保护：若本轮 0 只成功，不覆盖已有 character_data.js；部分成功则与已有文件合并
  * ==========================================================================*/
 "use strict";
+if (require.main === module) require("../shared/env_file.js").load(require("path").join(__dirname, "../../.env"));
+
 const TZ = require("../shared/tz.js");
 const fs = require("fs");
 const https = require("https");
@@ -177,6 +179,8 @@ const LONGEST = Math.max.apply(null, WINDOWS.concat([DAYS, LuYear.WIN]));
 const BEG = fmtDate(new Date(Date.now() - Math.ceil(LONGEST * 1.8) * 86400000));
 
 async function fetchOne(code) {
+  const acad = !FORCE_SRC && await require("./academic_data.js").bars(code, 6, true);
+  if (acad) return { src: "academic", rows: acad.map(r => ({ date: r.d, open: r.o, close: r.c, high: r.h, low: r.l, to: r.tr })) };
   const only = FORCE_SRC;
   if (only) {
     if (only === "em") return await fetchKlineEM(code, BEG);
@@ -236,7 +240,7 @@ function scoreWindow(rows, want) {
 
 /* ---------- 8. 并发抓取 + 计算（一次请求算三窗口） ---------- */
 const result = {};
-const srcStat = { eastmoney: 0, tencent: 0, sina: 0 };
+const srcStat = { academic: 0, eastmoney: 0, tencent: 0, sina: 0 };
 let ok = 0, fail = [];
 let idx = 0;
 async function worker() {

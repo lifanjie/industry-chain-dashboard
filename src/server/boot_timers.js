@@ -92,7 +92,7 @@ try {
     });
 
     // 服务启动补算：若当天已过收盘但尚未算收盘版（如盘中未运行），这里补齐
-    setTimeout(function () { runChain("启动补算"); }, 8000);
+    if (process.env.DSH_SKIP_STARTUP_CHAIN !== "1") setTimeout(function () { runChain("启动补算"); }, 8000);
   } else {
     console.log("[snapshot] SNAPSHOT_OFF=1，行情快照已关闭");
   }

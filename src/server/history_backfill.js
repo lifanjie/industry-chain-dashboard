@@ -229,19 +229,9 @@ async function fetchFlowRows(code) {
   return await fetchFlowRowsSina(code);
 }
 /* 带重试的单只抓取：返回 { rows, flow } */
-async function fetchOne(code, needFlow) {
-  let rows = null;
-  for (let t = 0; t < 3 && !rows; t++) {
-    try { rows = await fetchTencentRows(code); } catch (e) { await sleep(400 + t * 500); }
-  }
-  if (!rows) return null;
-  let flow = null;
-  if (needFlow) {
-    for (let t = 0; t < 2 && !flow; t++) {
-      try { flow = await fetchFlowRows(code); } catch (e) { await sleep(600); }
-    }
-  }
-  return { rows: rows, flow: flow };
+const academic = require("../fetch/academic_data.js");
+function fetchOne(code, needFlow, date) {
+  return academic.backfill(code, needFlow, date, NEED_ROWS, fetchTencentRows, fetchFlowRows, sleep);
 }
 
 /* ---------- 由日K与资金流构造某一天的快照行 ---------- */
@@ -261,9 +251,10 @@ function buildRow(code, meta, rows, flow, date) {
     pe: null,                                     // 历史 PE 不可得
     high: r2(cur.h), low: r2(cur.l), open: r2(cur.o), prevClose: prev ? r2(prev.c) : null,
     mcap: null, fcap: null,
-    mainFlow: fl && !isNaN(fl.main) ? Math.round(fl.main) : null,
-    xlFlow: fl && !isNaN(fl.xl) ? Math.round(fl.xl) : null,
-    mainPct: fl && !isNaN(fl.mainPct) ? r2(fl.mainPct) : null,
+    qsrc: cur.src || "tencent", fsrc: fl ? (flow.__src || "unknown") : null,
+    mainFlow: fl && Number.isFinite(fl.main) ? Math.round(fl.main) : null,
+    xlFlow: fl && Number.isFinite(fl.xl) ? Math.round(fl.xl) : null,
+    mainPct: fl && Number.isFinite(fl.mainPct) ? r2(fl.mainPct) : null,
     preset: meta.preset, seg: meta.seg,
     bf: 1                                          // 标记：回填行（字段不完整，前端可据此降级）
   };
@@ -434,6 +425,7 @@ async function runFlowGap(pool) {
         (DRY ? "，DRY 不置空" : "，已置空待补") + "）" : "（mainFlow 为空）"));
     if (DRY) { totalPatched += gap.length; continue; }
 
+    const patchedSources = new Set(ft.filled ? ["ftshare"] : []);
     let idx = 0, patched = ft.filled || 0;
     const failed = [];
     async function worker() {
@@ -441,16 +433,14 @@ async function runFlowGap(pool) {
         const code = gap[idx++];
         /* 同一只股票在多个存档里只抓一次：命中缓存则跳过抓取与节流等待 */
         let flow = flowCache.get(code) || null;
+        if (flow && !flow[date]) flow = null;
+        if (!flow && process.env.ACADEMIC_FLOW_PRIMARY === "1") {
+          try { flow = await academic.historyFlow(code, date); flowCache.set(code, flow); } catch { /* 保留原有兜底 */ }
+        }
         if (!flow) {
           for (let t = 0; t < 3 && !flow; t++) {
             await waitThrottle();
             try {
-              /* ★ 2026-10-09 修：这里原来**只**调 `fetchFlowRowsSina`，注释理由是"东财两个节点已确认
-               *   不可达，去撞只是白等"。实测推翻：对 `20261009` 那 28 只缺流标的逐只对拍两条源 ——
-               *   **新浪 24/24 全无当日数据**（HTTP 200 但那天没有），而**东财 7/24 有**。
-               *   ⇒ 「只用新浪」等于把"能补的"也判成失败（下面 `failed.push`），缺口永远清不掉。
-               *   改回 `fetchFlowRows`（它自己就是"东财优先 + 新浪兜底"，并在结果里带 `__src`）。
-               *   代价：东财真挂时每只多等两跳（`EM_SKIP_AFTER` 仍会在连续 6 败后整轮跳过东财）。 */
               flow = await fetchFlowRows(code);
             } catch (e) {
               if (isThrottleErr(e)) throttleUntil = Date.now() + THROTTLE_MS * (t + 1);
@@ -463,6 +453,7 @@ async function runFlowGap(pool) {
         const fl = flow && flow[date] ? flow[date] : null;
         if (!fl || isNaN(fl.main)) { failed.push(code + " " + (poolByCode[code] ? poolByCode[code].name : "")); continue; }
         const r = stocks[code];
+        patchedSources.add(fl.__src || flow.__src || "unknown");
         const main = Math.round(fl.main);
         const xl = (fl.xl != null && !isNaN(fl.xl)) ? Math.round(fl.xl) : null;
         const pct = (fl.mainPct != null && !isNaN(fl.mainPct)) ? r2(fl.mainPct) : null;
@@ -491,7 +482,7 @@ async function runFlowGap(pool) {
       at: new Date().toISOString().slice(0, 19),
       flowPatched: (snap._backfill && snap._backfill.flowPatched || 0) + patched,
       flowStillMissing: stillNoFlow,
-      src: "tencent+eastmoney" + (ft.filled ? "+ftshare" : ""),
+      src: [...new Set([...(snap._backfill?.src || "").split("+"), ...patchedSources].filter(Boolean))].sort().join("+"),
       note: "回填行 bf=1，无 turnover/pe/mcap；涨幅、量、额可用" +
         (stillNoFlow === 0 ? "；资金流已补齐" : "；仍有 " + stillNoFlow + " 只无资金流"),
     });
@@ -556,7 +547,7 @@ async function run() {
       while (idx < missing.length) {
         const code = missing[idx++];
         const meta = poolByCode[code];
-        const got = await fetchOne(code, !NO_FLOW);
+        const got = await fetchOne(code, !NO_FLOW, date);
         await sleep(80 + Math.floor(Math.random() * 80));
         if (!got) { stillFailed.push(code + " " + meta.name); if (idx % 50 === 0) console.log("  进度 " + idx + "/" + missing.length); continue; }
         const row = buildRow(code, meta, got.rows, got.flow, date);
@@ -587,8 +578,8 @@ async function run() {
       filled: n,
       stillMissing: stillFailed.length,
       noData: noData.length,
-      src: NO_FLOW ? "tencent" : "tencent+eastmoney",
-      note: "回填行 bf=1，无 turnover/pe/mcap；涨幅、量、额、资金流可用"
+      src: [...new Set(Object.values(filled).flatMap(r => [r.qsrc, r.fsrc]).filter(Boolean))].sort().join("+"),
+      note: "回填行 bf=1，无 turnover/pe/mcap；资金流以各行实际返回为准"
     };
     writeCoverage(fp, snap, pool, { nonTrade: nonTrade, stillFailed: stillFailed.length, noData: noData.length });
     console.log("  ✓ 回填 " + n + " 只 → " + f + "（现有 " + snap.count + " / " + pool.length +

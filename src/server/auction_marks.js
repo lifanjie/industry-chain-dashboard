@@ -101,7 +101,8 @@ let lastDay = null;
 function reset() { lastDay = null; }   /* 手工/测试复位（生产路径不调） */
 
 /** 一轮：判窗口 + 取候选 + 逐只取轨迹 + 写产物 + 并存档。opts._fetch 仅测试注入（省网络）。 */
-async function refresh(dir, opts) {
+const refresh = require("./job_guard.js").guardFinal(refreshOnce);
+async function refreshOnce(dir, opts) {
   const o = opts || {};
   const TD = require("../shared/trading_days.js");
   const now = o.now || new Date();
@@ -112,6 +113,17 @@ async function refresh(dir, opts) {
   let codes = o.codes, names = {};
   if (!codes) { const c = candidates(dir); codes = c.codes; names = c.names; }
   if (!codes.length) return { saved: false, reason: "候选 0 只（盘中名单未生成且无持仓）" };
+  if (!o.force && !o.partial) {
+    const prev = read(dir);
+    if (prev.date === due.day && prev.partial === false && prev.mode === (o.mode || "stock") &&
+        prev.n === codes.length && prev.requested === prev.n && Array.isArray(prev.candidates)) {
+      const done = new Set(prev.candidates.filter(c => c && Array.isArray(c.rows) && c.rows.length).map(c => c.code));
+      if (codes.every(c => done.has(c))) {
+        lastDay = due.day;
+        return {saved:false, reason:"当日同一候选池已有完整竞价轨迹"};
+      }
+    }
+  }
   const fetcher = o._fetch || AF.fetchMany;
   const res = await fetcher(codes, { mode: o.mode || "stock", date: o.date });
   const okList = res.filter(r => r.ok);

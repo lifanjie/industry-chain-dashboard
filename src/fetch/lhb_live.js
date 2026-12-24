@@ -18,6 +18,8 @@
  * 缓存：整包 60 秒（与页面刷新节奏一致）；并发请求共享同一个 in-flight promise。
  * ==========================================================================*/
 "use strict";
+if (require.main === module) require("../shared/env_file.js").load(require("path").join(__dirname, "../../.env"));
+
 const https = require("https");
 const path = require("path"), { DATA } = require("../../data_root.js"), FR = require("../shared/fresh_require.js");
 const T = require("../shared/trading_days.js");
@@ -258,7 +260,12 @@ const emYmd = day => String(day).replace(/\D/g, "");
 const dash = day => { const s = String(day).replace(/\D/g, ""); return s.slice(0, 4) + "-" + s.slice(4, 6) + "-" + s.slice(6, 8); };
 const ymdLocal = d => d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate());
 
+const { academicRows, fromAcademicPool, fromAcademicLhb, fromAcademicOrg } =
+  require("./academic_feeds.js").lhbAdapter({dash, emYmd, parsePool, parseLhb, parseOrg});
+
 async function fetchPool(day, kind) {
+  const rows = await academicRows(kind === "zb" ? "brokenBoard" : "limitUp", day);
+  if (rows) return fromAcademicPool(rows, kind, day);
   const u = "https://push2ex.eastmoney.com/getTopic" + (kind === "zb" ? "ZB" : "ZT") + "Pool" +
     "?ut=7eea3edcaed734bea9cbfc24409ed989&dpt=wz.ztzt&Pageindex=0&pagesize=500&sort=fbt%3Aasc&date=" + emYmd(day);
   return parsePool(await getJson(u), kind);
@@ -282,26 +289,17 @@ async function fetchPoolSafe(day, kind) {
   return Object.assign({}, last, { day: day, missing: true });
 }
 async function fetchLhb(day) {
+  const rows = await academicRows("lhb", day);
+  if (rows && rows.some(r => r.net_buy != null)) return { day, rows: fromAcademicLhb(rows), source: "academic-research" };
   const u = "https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPT_DAILYBILLBOARD_DETAILSNEW" +
     "&columns=ALL&pageSize=500&pageNumber=1&filter=" + encodeURIComponent("(TRADE_DATE='" + dash(day) + "')");
   const j = await getJson(u);
   return { day: day, rows: parseLhb(j) };
 }
-/* 龙虎榜同样会**偶发空响应**（实测 2026-11-06 17:27 当天榜返回 0 行，30 秒后再查 63 行）。
- *   旧版一次空就退回上一交易日并打「滞后」标记 —— 读者会以为今天没发布。先重试一次再回退。 */
-async function fetchLhbSafe(day) {
-  let last = { day: day, rows: [] };
-  for (let i = 0; i < 2; i++) {
-    try {
-      const r = await fetchLhb(day);
-      if (r.rows.length) return r;
-      last = r;
-    } catch (e) { last = { day: day, rows: [], error: e.message }; }
-    if (i === 0) await new Promise(res => setTimeout(res, 250));
-  }
-  return last;
-}
+const fetchLhbSafe = day => require("./academic_feeds.js").fetchLhbSafe(day, fetchLhb);
 async function fetchOrg(day) {
+  const rows = await academicRows("lhbAgency", day);
+  if (rows) return fromAcademicOrg(rows);
   const u = "https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPT_ORGANIZATION_TRADE_DETAILS" +
     "&columns=ALL&pageSize=500&pageNumber=1&filter=" + encodeURIComponent("(TRADE_DATE='" + dash(day) + "')");
   return parseOrg(await getJson(u));
@@ -527,7 +525,7 @@ function snapshot(day, opts) {
 }
 
 module.exports = { build: build, snapshot: snapshot,
-  _pure: { hhmm: hhmm, num: num, normZt: normZt, normZb: normZb,
+  _pure: { fromAcademicPool, fromAcademicLhb, hhmm: hhmm, num: num, normZt: normZt, normZb: normZb,
     parsePool: parsePool, dedupeByCode: dedupeByCode, parseLhb: parseLhb, parseOrg: parseOrg, promote: promote, markPromoted: markPromoted,
     seriesOf: seriesOf, deltaOf: deltaOf, sumLhb: sumLhb, lhbSeriesOf: lhbSeriesOf, badPool: badPool, pickDay: pickDay, boardOf: boardOf,
     frozenDay: frozenDay, prevTradingDay: prevTradingDay, snapFor: snapFor, dash: dash, injectMainFlow: injectMainFlow },

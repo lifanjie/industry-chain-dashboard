@@ -24,7 +24,7 @@ function handle(req, res) {
   try { presets = PM.readPresets(DATA); } catch (e) { presets = { error: e.message, presets: null, order: [], codeMap: {} }; }
   if (!meta || !meta.usDef) return send(res, 502, { ok: false, error: "us_data.js 读取失败：" + ((meta && meta.error) || "无 US_DEFAULT") });
   const fresh = /(?:^|[?&])fresh=1(?:&|$)/.test(String(req.url || ""));
-  Q.fetchQuotes(meta.usDef, { fresh: fresh }).then(r => {
+  require("./academic_us.js").fetchQuotes(meta, Q, { fresh: fresh }).then(r => {
     const payload = B.build(r.quotes, meta, { now: new Date(), cache: r.cached ? "hit" : "miss", presets: presets });
     if (r.errors && r.errors.length) payload.upstreamErrors = r.errors;
     if (presets && presets.error) payload.presetsError = presets.error;

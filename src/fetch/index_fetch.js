@@ -33,6 +33,8 @@ const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数�
  * 保护：本轮 0 个成功 → 不覆盖已有文件
  * ==========================================================================*/
 "use strict";
+if (require.main === module) require("../shared/env_file.js").load(require("path").join(__dirname, "../../.env"));
+
 const TZ = require("../shared/tz.js");
 const fs = require("fs");
 const https = require("https");
@@ -74,6 +76,8 @@ function fetchJson(url) {
   });
 }
 async function fetchOne(code) {
+  const rowsAcademic = await require("./academic_data.js").bars(code, 21, false);
+  if (rowsAcademic) return { src: "academic", rows: rowsAcademic };
   const j = await fetchJson("https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get?param=" +
     code + ",day,,," + NEED + ",qfq");
   const node = j && j.data && j.data[code];
@@ -103,7 +107,7 @@ function render(result, meta, o) {
     return `"${c}":{"c":[${b.c.join(",")}],"v":[${b.v.join(",")}],"ld":${b.ld ? '"' + b.ld + '"' : "null"}}`;
   });
   const head = "/* " + NAME + " — 指数日线缓存（由 index_fetch.js 于 " + TZ.isoLocal() + " 生成）\n" +
-    " * 数据源：腾讯前复权日K（指数无复权，qfqday 与 day 同）| " + codes.length + " 个指数\n" +
+    " * 数据源：" + meta.src + " 日K| " + codes.length + " 个指数\n" +
     " * c=收盘价（升序，最后一个是最新，全部抓取行）  v=成交量  ld=该指数末根 K 线日期\n" +
     " * ★ 服务端专用：不在 sw.js 壳缓存、不在 server.js 的 STATIC_ALLOW 里。\n" +
     " * 用途：" + o.purpose + " */\n";
@@ -117,7 +121,7 @@ function render(result, meta, o) {
 /* ---------- 主流程 ---------- */
 async function run() {
   console.log("[index] 抓取 " + INDICES.length + " 个指数 × " + NEED + " 行");
-  const result = {}, fail = [];
+  const result = {}, fail = [], sources = {};
   for (const it of INDICES) {
     let got = null;
     for (let t = 0; t < 2 && !got; t++) {
@@ -126,6 +130,7 @@ async function run() {
     }
     await sleep(80);
     if (!got) { fail.push(it.code + " " + it.name); console.log("  ✗ " + it.code + " " + it.name); continue; }
+    sources[it.code] = got.src || "tencent";
     result[it.code] = pack(got.rows);
     console.log("  ✓ " + it.code + " " + it.name + "  " + got.rows.length + " 行 → " +
       got.rows[got.rows.length - 1].d);
@@ -135,16 +140,12 @@ async function run() {
     return { count: 0, saved: false, reason: "zero-success-protected" };
   }
   /* 部分失败时与已有缓存合并（同 bars_fetch 的保护策略） */
-  let kept = 0;
   const outPath = path.join(DIR, NAME);
-  try {
-    const prev = require(outPath);
-    Object.keys(prev.INDEX_BARS || {}).forEach(c => { if (!result[c]) { result[c] = prev.INDEX_BARS[c]; kept++; } });
-  } catch (e) { /* 首次生成 */ }
+  const kept = require("./academic_feeds.js").keepIndices(() => require(outPath), result, sources);
   const codes = Object.keys(result).sort();
   let last = null;
   codes.forEach(c => { const d = result[c].ld; if (d && (!last || d > last)) last = d; });
-  const meta = { gen: TZ.isoLocal(), last: last, codes: codes.length, src: "tencent",
+  const meta = { gen: TZ.isoLocal(), last: last, codes: codes.length, src: Array.from(new Set(Object.values(sources))).join("+"), sources,
     names: (function () { const m = {}; INDICES.forEach(x => { m[x.code] = x.name; }); return m; })(),
     kinds: (function () { const m = {}; INDICES.forEach(x => { m[x.code] = x.kind; }); return m; })() };
   fs.writeFileSync(outPath, render(result, meta, {

@@ -113,7 +113,7 @@ const ACTIONS = {
       const step = (a.args && a.args.step) || "";
       if (!step) return { ok: false, detail: "缺少 args.step" };
       const heavy = /^(picks|leftside)$/.test(step), args = ["--expose-gc", "--max-old-space-size=" + (heavy ? "8192" : "4096"), "src/server/close_chain.js", "--only=" + step].concat(a.args && a.args.force ? ["--refetch"] : []);
-      const t0 = Date.now(), r = ctx.run(NODE, args, { cwd: ctx.root, timeoutMs: (a.args && a.args.timeoutMs) || (heavy ? 120 : 30) * 60 * 1000 });
+      const t0 = Date.now(), r = ctx.run(NODE, args, { cwd: ctx.root, timeoutMs: (a.args && a.args.timeoutMs) || (heavy ? 120 : step === "acadlong" ? 200 : 30) * 60 * 1000 });   /* ★ 2026-12-20 R62：acadlong（academic 长历史重写 daily_bars_long.js）全量 2628 只 / 网关并发 4 实测约 145 分钟 ⇒ 单独给 200 分钟；沿用 30 分钟会在跑到一半时被杀并误记失败（它不在 heavy=8192 堆名单里：4096 堆够用） */
       /* ★ N272：先问链自己的**结构化记录**（`probeStep`：只认这一次跑写出来的那份），stdout 只当兜底 —— 旧实现全靠中文散文判定，措辞一改 SKIP 就会被记成"执行成功"（细节见 chain_run_log.js）。 */
       const CR = require("./chain_run_log.js"), PR = CR.probeStep(ctx.dir || "", step, t0), st = PR.st;
       const skipped = st ? st.status === "skipped" : /skipped/.test(r.out), waiting = r.code === 0 && (st ? (st.status === "skipped" && /未到收盘/.test(st.detail)) : (/成功 0 \/ 跳过 [1-9]/.test(r.out) && !/失败 [1-9]/.test(r.out) && /未到收盘时间/.test(r.out)));

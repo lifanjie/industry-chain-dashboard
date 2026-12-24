@@ -38,6 +38,8 @@
  * 保护：本轮 0 个成功 → 不覆盖已有文件；部分成功 → 与已有缓存合并（失败的不抹掉）。
  * ==========================================================================*/
 "use strict";
+if (require.main === module) require("../shared/env_file.js").load(require("path").join(__dirname, "../../.env"));
+
 const DATA = require("../../data_root.js").DATA;   /* 工程化 P4：生成数据在 data/ */
 const TZ = require("../shared/tz.js");
 const PrevRead = require("./prev_data_read.js");   /* ★ 「从生成物里读上一份常量」的唯一实现 */
@@ -177,16 +179,21 @@ async function run(o) {
   const list = only ? codes.filter(x => only.indexOf(x.c) >= 0) : codes;
   const outPath = path.join(DATA, o.out || OUT);
   const fail = [], result = {};
-  let src = "sina";
+  const sources = new Set();
   console.log("[futures_bars] 归档 " + list.length + " 个品种（中金所/国内商品/外盘）× 最近 " + (o.days || DAYS) + " 个交易日");
   for (const it of list) {
     let rows = null;
+    let origin = "sina";
+    rows = await require("./academic_feeds.js").futureRows(it, o, DAYS);
+    if (rows) origin = "academic";
+    if (o.academicOnly && !rows) { fail.push(it.c); continue; }
     for (let t = 0; t < 2 && !rows; t++) {
       try { rows = parseKline(await fetchText(endpointOf(it.c))); } catch (e) { rows = null; }
       if (!rows) await new Promise(r => setTimeout(r, 300));
     }
     if (!rows) { fail.push(it.c + " " + it.l); console.log("  ✗ " + it.c + " " + it.l); continue; }
     const n = o.days || DAYS;
+    sources.add(origin);
     const tail = rows.slice(-n);
     result[it.c] = { d: tail.map(x => x.d), c: tail.map(x => x.c), v: tail.map(x => (isFinite(x.v) ? x.v : 0)) };
     console.log("  ✓ " + it.c.padEnd(8) + it.l.padEnd(12) + rows.length + " 行 → " + tail.length + " 根，末根 " + tail[tail.length - 1].d);
@@ -195,16 +202,12 @@ async function run(o) {
     console.log("[futures_bars] ⚠️ 无数据，未覆盖 " + OUT + "（保护已有文件）");
     return { count: 0, saved: false, reason: "zero-success-protected" };
   }
-  let kept = 0;
-  if (fail.length && !o.noMerge) {
-    const prev = o.prev || readExisting(outPath);
-    Object.keys(prev).forEach(c => { if (!result[c]) { result[c] = prev[c]; kept++; } });
-  }
+  const kept = require("./academic_feeds.js").keepFutures(result, fail, sources, o, DRY, () => readExisting(outPath));
   const codesOut = Object.keys(result).sort();
   let last = null;
   codesOut.forEach(c => { const d = result[c].d[result[c].d.length - 1]; if (d && (!last || d > last)) last = d; });
   const n = codesOut.reduce((m, c) => Math.max(m, result[c].c.length), 0);
-  const meta = { gen: TZ.isoLocal(), last: last, codes: codesOut.length, n: n, src: src, days: o.days || DAYS };
+  const meta = { gen: TZ.isoLocal(), last: last, codes: codesOut.length, n: n, src: [...sources].join("+"), days: o.days || DAYS };
   if (o.dry || DRY) { console.log("[futures_bars] DRY：不写文件 meta=" + JSON.stringify(meta)); return { saved: false, dry: true, meta: meta, result: result }; }
   fs.writeFileSync(outPath, render(result, meta));
   console.log("\n[futures_bars] → " + outPath + "（" + codesOut.length + " 个品种 × 最多 " + n + " 根，末根 " + last +

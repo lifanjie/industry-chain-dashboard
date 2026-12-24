@@ -511,7 +511,7 @@ fs.mkdirSync(path.join(D259, "snapshot_fail.txt"));                           /*
 const obs259 = OB.observe({ dir: D259, steps: STEPS255 }, { steps: STEPS255 });
 const nf259 = obs259.products.notFile || [], iss259 = DG.diagnose(obs259, Object.assign({}, F.CTX_OK, { withPicks: false })).issues;
 chk("★ N259：产物名全是**目录** ⇒ ①**仍按「存在」算**（`ageDays` 不是 null —— 真根 `data/sentiment/` 就是合法目录产物，第一版把非文件当「没有产物」⇒ **当场在真根误报一个 blocker**）；②`products.notFile` 与每步 `notFile` **逐个点名**（登记事实，不改判据）",
-  obs259.products.items.every(x => x.ageDays != null) && nf259.length === PROD259.length &&
+  obs259.products.items.every(x => x.ageDays != null) && new Set(nf259).size === PROD259.length && nf259.length === STEPS255.reduce((a, s) => a + ((s.products || []).length), 0) &&   /* ★ acadlong 与 bars 共享产物 daily_bars_long.js ⇒ 唯一名数 = |PROD|、per-step 条目数 = 各步 products 之和 */
   obs259.products.items.every(x => (x.notFile || []).length === (x.products || []).length) &&
   obs259.products.missing.indexOf("sentiment") < 0,
   "产物 " + PROD259.length + " 个全建目录 ⇒ notFile=" + nf259.length + "、ageDays 非 null=" + obs259.products.items.every(x => x.ageDays != null) +
@@ -677,7 +677,7 @@ chk("★ N267（声明与守卫**不许漂**）：声明的每一步的模块**�
     const ownG = CC267.STEPS.filter(s => scan(modOf(s), 0, true, {})).map(s => s.key);
     /* ★ 2026-11-06：`chainfill`（补链）也带收盘窗口守卫 ⇒ 声明集 9 → **10**。数字仍是"反空转"的下限：
      *   真有步骤被删/窗口标记被摘掉时会立刻不满足（不是放宽成 ≥）。 */
-    return declared.length === 10 && declared.every(k => anyG.indexOf(k) >= 0) && ownG.every(k => declared.indexOf(k) >= 0);
+    return declared.length === 11 /* ★ 2026-12-20 acadlong（academic 长历史重写 daily_bars_long.js，带收盘窗口守卫）⇒ 声明集 10 → 11 */ && declared.every(k => anyG.indexOf(k) >= 0) && ownG.every(k => declared.indexOf(k) >= 0);
   })(),
   "声明 " + CC267.STEPS.filter(s => s.window === "close").length + " 步：" + CC267.STEPS.filter(s => s.window === "close").map(s => s.key).join(","));
 chk("★ N267 负向（真数据根 / 三态都要成立）：`laggingPending` 必须是 `lagging` 的**子集**，且每个 `pendingWindow` 的步骤 `window` 都真是 `close`（缺产物时同样成立 —— 不许把无关步骤也算成「在等窗口」）",
