@@ -78,7 +78,7 @@ const SFLOW = { list: [{ t: "2026-12-18", main: 3, super: 4 }, { t: "2026-12-17"
     const f1 = fn(md), f2 = fn(mb);
     chk("market_data.fetchFFlowKline 内 /api/fflow 在 host101 直连之前", f1.indexOf("fetchJson(\"/api/fflow?\"") >= 0 && f1.indexOf("fetchJson(\"/api/fflow?\"") < f1.indexOf("host101 + \"?\""));
     chk("mobile_app.fetchFFlowKline 同样本机优先", f2.indexOf("fetchJson(\"/api/fflow?\"") >= 0 && f2.indexOf("fetchJson(\"/api/fflow?\"") < f2.indexOf("host101 + \"?\""));
-    chk("sw.js CACHE 已升到 v281", /const CACHE = "dsh-shell-v281"/.test(sw));
+    chk("sw.js CACHE 已升到 v281 及以上", (function () { const m = sw.match(/const CACHE = "dsh-shell-v(\d+)"/); return !!m && Number(m[1]) >= 281; })());
   }
 
   console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项）"));

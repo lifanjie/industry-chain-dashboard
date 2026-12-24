@@ -86,7 +86,7 @@ const TX_MIN = { data: { sh600519: { data: { date: "20261220", data: ["0931 1493
     const fm = fn(md), fb = fn(mb);
     chk("market_data.fetchPxKline 内 /api/px 在 push2his 之前、/api/txmin 在 tencent 分时之前", fm.indexOf("/api/px?") >= 0 && fm.indexOf("/api/px?") < fm.indexOf("push2his.eastmoney.com") && fm.indexOf("/api/txmin?code=") < fm.indexOf("web.ifzq.gtimg.cn"));
     chk("mobile_app.fetchPxKline 同样本机优先", fb.indexOf("/api/px?") >= 0 && fb.indexOf("/api/px?") < fb.indexOf("push2his.eastmoney.com") && fb.indexOf("/api/txmin?code=") < fb.indexOf("web.ifzq.gtimg.cn"));
-    chk("sw.js CACHE 已升到 v281", /const CACHE = "dsh-shell-v281"/.test(sw));
+    chk("sw.js CACHE 已升到 v281 及以上", (function () { const m = sw.match(/const CACHE = "dsh-shell-v(\d+)"/); return !!m && Number(m[1]) >= 281; })());
   }
 
   console.log("\n" + (fail ? "✗ 失败 " + fail + " 项" : "✓ 全部通过（" + pass + " 项）"));

@@ -1,7 +1,7 @@
 {
   "note": "scripts/constraints.js 的基线（壳指纹 + 门禁清单 + 断言站点数 + roadmap 上限；解释见该文件头部）",
-  "updatedAt": "2026-12-24T12:50:28",
-  "reason": "接入 academic 回归套件（test_academic_quote_flow 新增可计数断言）",
+  "updatedAt": "2026-12-24T17:39:56",
+  "reason": "2026-12-25 rename to industry-chain-dashboard: desktop title drops old storage prefix; sw CACHE v281->v282, sync shell digest",
   "roadmap": {
     "maxLines": 1500,
     "maxShardLines": 2500,
@@ -9,8 +9,8 @@
   },
   "shell": {
     "rule": "code-only-v2",
-    "cache": "dsh-shell-v281",
-    "digest": "8587f89e5ed7",
+    "cache": "dsh-shell-v282",
+    "digest": "a73f1279e2bb",
     "count": 98,
     "unresolved": [
       "m"
@@ -27,7 +27,7 @@
     ],
     "files": {
       "mobile.html": "dfde5c1871af",
-      "storage_dashboard.html": "a0a2ac1f9ab7",
+      "storage_dashboard.html": "b1ee389f7dc2",
       "us.html": "62fdfbb823ea",
       "us.css": "dc76dc5566c0",
       "us_app.js": "74e884f3ff3c",

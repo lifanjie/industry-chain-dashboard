@@ -1,4 +1,4 @@
-# dsh · 产业链每日监控看板
+# 产业链每日监控看板 · Industry Chain Dashboard
 
 零 npm 依赖的 Node 单进程看板：**收盘链**抓取并冻结行情/业绩/事件/筹码/资金流，**选股核心**每天算出
 短线榜与中线榜，浏览器端（桌面 + 手机）实时展示，可选推送与 AI 助手接口。
@@ -10,7 +10,7 @@
 ## 目录结构
 
 ```
-dsh/
+industry-chain-dashboard/
 ├─ server.js              # 入口：HTTP + 静态 + 代理 + 收盘链编排（部署契约：systemd/setup.sh 都按它启动）
 ├─ data_root.js           # ROOT（项目根）/ DATA（data/，可用 DSH_DATA_DIR 重定向）
 ├─ static_paths.js        # URL→文件 映射（浏览器 URL 保持扁平，文件已分层）

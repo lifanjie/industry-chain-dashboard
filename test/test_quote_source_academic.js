@@ -77,7 +77,7 @@ function loadQuoteSource(stubs) {
     const sw = fs.readFileSync(path.join(ROOT, "public", "sw.js"), "utf8");
     const qs = fs.readFileSync(path.join(ROOT, "public", "js", "quote_source.js"), "utf8");
     chk("render_table.js 有 academic-research 来源徽章分支（不冒充东财/付费）", /state\.source === "academic-research"/.test(rt) && /academic-research 统一数据服务/.test(rt));
-    chk("sw.js CACHE 已升到 v281（壳更新后客户端不命中旧缓存）", /const CACHE = "dsh-shell-v281"/.test(sw));
+    chk("sw.js CACHE 已升到 v281 及以上（壳更新后客户端不命中旧缓存）", (function () { const m = sw.match(/const CACHE = "dsh-shell-v(\d+)"/); return !!m && Number(m[1]) >= 281; })());
     chk("quote_source.js：/api/ulist 请求超时 25000ms（冷取全市场约 12–14s，不能被默认 8s 提前中止）", /fetchJson\("\/api\/ulist\?secids=" \+ secids, 25000\)/.test(qs));
     const dash = fs.readFileSync(path.join(ROOT, "public", "js", "dashboard_app.js"), "utf8");
     chk("dashboard_app.js：首屏 refresh 等 loadHealth（先拿到 quotePrimary 再取行情，首屏不直连东财）", /loadHealth\(\)\.then\(function \(\) \{ refresh\(\); \}\)/.test(dash));

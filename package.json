@@ -4,6 +4,10 @@
   "private": true,
   "type": "commonjs",
   "description": "产业链每日监控看板 —— 零 npm 依赖的 Node 单进程看板（HTTP + 静态 + 代理 + 收盘链）",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lifanjie/industry-chain-dashboard.git"
+  },
   "keywords": [
     "dashboard",
     "a-share",
