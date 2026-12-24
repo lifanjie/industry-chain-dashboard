@@ -403,6 +403,8 @@ section("8. 「拿日期当判据」的全局棘轮（★ N320）：新出现的
     "src/core/picks_cli.js": "走查评估按 (date, variant) 去重 —— 与日线口径无关",
     "src/fetch/futures_bars_fetch.js": "期货侧「末根是否已是目标日」—— 与 A 股日线**不是同一条口径**（期货含夜盘，理由在它自己那段注释里）",
     "src/fetch/news_archive.js": "按日期筛消息面存档 —— 与日线口径无关",
+    "src/fetch/academic_data.js": "academic 原始行缓存/历史回填按返回行日期校验是否就是目标交易日；不猜「当日是否已进日线」",
+    "src/server/academic_uskline.js": "美股日线响应只保留 date 为字符串的行并稳定排序 —— 数据契约校验，与 A 股当日判定无关",
     "src/shared/trading_days.js": "**交易日历的唯一实现**（有权判「快照日 ≠ 目标日」）"
   };
   const hits = {};
