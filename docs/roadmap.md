@@ -1452,3 +1452,25 @@ node tools/pool_add_midcap.js <cand.json> --limit=1 --map=<map.tsv> --apply  # �
 **判据**：`npm run check` **EXIT=0**（lint 6 条 · test_ftshare_flow 24 · test_ftshare_final 21 · test_ashare_source 162 · test_snapshot_backoff 46 · 其余全套）· 文件长度都在棘轮内（snapshot 95/92+5 · fetch_sectors 665/663+5 · ftshare_source 193/192+5 · ftshare_boards 118/117+5 · ftshare_flow 153/149+5）。
 
 **生产还差一步（如实）**：生产跑的是 **12-12 的包**，这 5 处 CLI 载入在线上还没有（服务与收盘链**不受影响**：`server.js`/`close_chain.js` 本来就载 `.env`，且日志已证板块源是 ftshare）。要让生产上的手工 CLI 也自洽，需再发一次包。
+
+## §八百二十一 8787 字段可达性：全池 f66 补齐与批量上限（2026-12-24 晚）
+
+**观测**：`node tools/academic_coverage.js` 旧口径：池 **2633** / 命中 **2631**，缺的 601059、000627 经 baostock 均 `delisted`；`f66=0`，`f62/f184/f124=2624`，`f2=2629`。该工具原先只走 `getMarket/buildDiff`，没有走 `/api/ulist` 的按需补齐，不能代表页面路径。直取 `aShareSpot?limit=6000&enrich=dsh`：**5583** 行，`main_net=5572`、`super_large_net=0`，`supplements.fund_flow_batch={error:"BATCH_SIZE_LIMIT",max_codes:1800}`。academic 报告也已记「DSH 全市场主表 f66 尚未补齐」。
+
+**定位**：不是字段缺失，也不是源缺失。academic 的东财资金流一次最多 1800 只；DSH `academic_quote_flow.enrichDiff` 原先把全池拼成一次请求，且 1800 只的编码 URL 已超过 Node 16KB 请求头，实际连 mock 服务都打不到。另一个断点是 `fillSnapshot` 没走资金流补齐，存档里 `xlFlow` 仍是基础快照的空值。
+
+**落地**：
+- `src/server/academic_quote_flow.js`：按 **1200** 只/批（给 URL 编码留余量）请求；大批判失败才降为 **60** 只小批，让 academic 网关的腾讯备援可触发；结果逐行保留 `flowSrc`，失败保留原口径，东财/腾讯不混标。
+- `src/server/academic_quote.js`：`fillSnapshot` 在写存档前调用同一分批补齐，存档 `xlFlow` 不再永远是空；按需 `/api/ulist` 的补齐继续保留。
+- `src/fetch/academic_feeds.js`：资讯只有 `summary`（同花顺源实返）时把它带入 `content`；academic `catalog.js`/`synthetic_provider.js` 正式把 `summary` 纳入 `news` 字段契约并重生成数据字典。
+- `tools/academic_coverage.js`：先把退市缺码单列，按真实补齐路径计数，给出 `empty` 代码与 `pending` 日期；不再把已退市或源端尚未收口误报成字段故障。
+
+**实测（本机）**：
+- `node test/test_academic_quote_flow.js` **5/5**：含 1805 只拆 `1200+605`、大批判失败后 `60` 小批共 **33** 次、腾讯结果逐行标 `tencent`。
+- `node test/test_academic_data.js` **17/17**；academic `npm test` **512/512**；`api:docs:check` / `data:docs:check` 均通过。
+- 真网 130 只（东财冷却中）：**130/130** 补齐、`withF66=130`，源全为 `tencent`，耗时 **3.29s**。全池 2633 只直接走新分批：**2587/2633** 有 `main_net` 与 `f66`（全为 `tencent` 备援），耗时 **38.75s**。现货恢复后复跑 `academic_coverage.js`：行情 **2631/2631**、日线末根 **2026-12-24**、`f62/f184` 均 **2631**、`f66` **2585**；缺的 **46 只全部是 920xxx 北交所**（腾讯 Provider 明确跳过 `bj`，东财当时仍在冷却），不是普通随机漏码。
+- `npm run check`：**605 通过 / 5 失败**，失败均为既有数据覆盖（`character_data`、`daily_bars`、`events_data`、`fin_data`、行情快照；点名的 `920113` 缺 `until`、`601059/000627` 等），本轮未改这些数据与生成器；因此未把本轮报成「全门绿」，也未在红门后重启 8008。
+
+**判据命令**：`node tools/academic_coverage.js` · `node test/test_academic_quote_flow.js` · `node test/test_academic_data.js` · `cd ../academic-research && npm test && npm run api:docs:check && npm run data:docs:check` · `npm run check`。
+
+**剩余**：① 46 只北交所的 f66 在腾讯备援里拿不到（东财主源可用时应补齐；备援要全字段还需新的已授权北交所资金流源，未私自扩源）；② 东财冷却结束后的全池实跑（目标是 2633 只全有、北交所不落空）；③ `npm run check` 的 5 项数据覆盖失败由既有生成器/data 链处理后再重启 8008 做页面端到端；④ 龙虎榜 Sina 备援天然只有 5 个核心字段，DSH 需要净买/买卖额等时仍回退旧链，当前没有可替代的已授权富字段备援源，未私自扩源。

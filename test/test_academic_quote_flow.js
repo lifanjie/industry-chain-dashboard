@@ -3,6 +3,7 @@
 const http = require("http");
 const assert = require("assert");
 const AQ = require("../src/server/academic_quote.js");
+const AF = require("../src/server/academic_quote_flow.js");
 
 const aShareRows = [
   { code: "sh600519", name: "贵州茅台", price: 1535.84, change: 5.84, change_pct: 0.38, prev_close: 1530, open: 1530, high: 1540, low: 1525,
@@ -21,16 +22,20 @@ const flowRows = {
   let flowOk = true;
   let flowSource = "eastmoney_fundflow";
   let flowLabel = "eastmoney";
+  let rejectLarge = false;
+  let requestSizes = [];
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, "http://127.0.0.1");
     res.setHeader("content-type", "application/json");
     if (u.pathname === "/api/v1/realtime/aShareSpot") {
       res.end(JSON.stringify({ ok: true, source: "akshare", meta: { fetched_at: "2026-12-23T16:00:00Z", authorization: "open-licensed" }, data: { rows: aShareRows } }));
     } else if (u.pathname === "/api/v1/realtime/fundFlowBatch") {
-      if (!flowOk) { res.statusCode = 502; res.end(JSON.stringify({ ok: false, error: { code: "REALTIME_UPSTREAM_FAILED", message: "rate limited" } })); return; }
       const codes = String(u.searchParams.get("codes") || "").split(",");
+      requestSizes.push(codes.length);
+      if (!flowOk || (rejectLarge && codes.length > 60)) { res.statusCode = 502; res.end(JSON.stringify({ ok: false, error: { code: "REALTIME_UPSTREAM_FAILED", message: "rate limited" } })); return; }
+      const rows = codes.map((c) => flowRows[c] || (/^sh6\d{5}$/.test(c) ? { code: c, name: "样例", main_net: 100, main_pct: 1, super_large_net: 10 } : null));
       res.end(JSON.stringify({ ok: true, source: flowSource, meta: { authorization: "open-licensed", stale: false },
-        data: { rows: codes.map((c) => flowRows[c]).filter(Boolean).map((r) => ({ ...r, flow_source: flowLabel })) } }));
+        data: { rows: rows.filter(Boolean).map((r) => ({ ...r, flow_source: flowLabel })) } }));
     } else { res.statusCode = 404; res.end("{}"); }
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -67,7 +72,30 @@ const flowRows = {
     const kept = Object.fromEntries(r.body.data.diff.map((x) => [x.f12, x]));
     assert.deepEqual([kept["600519"].f62, kept["600519"].f184, kept["600519"].f66, kept["600519"].flowSrc], [261704000, 5.61, null, "tencent"]);
     console.log("  ✓ batch failure keeps snapshot flow and still serves 200");
-    console.log("✓ academic_quote_flow 全部通过（3 项）");
+
+    flowOk = true; flowSource = "eastmoney_fundflow"; flowLabel = "eastmoney"; rejectLarge = false;
+    const big = Array.from({ length: 1805 }, (_, i) => String(600000 + i));
+    const bigDiff = big.map((code) => ({ f12: code }));
+    const bigBy = Object.fromEntries(big.map((code) => [code, { symbol: "sh" + code }]));
+    requestSizes = [];
+    let enriched = await AF.enrichDiff(bigDiff, bigBy, { env });
+    assert.equal(enriched, 1805);
+    assert.deepEqual(requestSizes, [1200, 605]);
+    assert.equal(bigDiff.every((r) => Number.isFinite(r.f66) && r.flowSrc === "eastmoney"), true);
+    console.log("  ✓ 1805 只拆成 1200+605，f66 全部补齐且单批 URL 不撞 16KB 上限");
+
+    rejectLarge = true; flowSource = "tencent_fundflow"; flowLabel = "tencent"; requestSizes = [];
+    const retryDiff = big.map((code) => ({ f12: code }));
+    enriched = await AF.enrichDiff(retryDiff, bigBy, { env });
+    assert.equal(enriched, 1805);
+    assert.equal(requestSizes[0], 1200);
+    assert.equal(requestSizes[1], 60);
+    assert.equal(requestSizes.filter((n) => n === 60).length, 30);
+    assert.equal(requestSizes.length, 1 + 20 + 1 + 10 + 1);
+    assert.equal(requestSizes.at(-1), 5);
+    assert.equal(retryDiff.every((r) => Number.isFinite(r.f66) && r.flowSrc === "tencent"), true);
+    console.log("  ✓ 大批判失败改 60 只小批（共 33 次），腾讯备援结果逐行标 tencent");
+    console.log("✓ academic_quote_flow 全部通过（5 项）");
   } catch (e) {
     console.error("✗", e.stack || e.message);
     process.exitCode = 1;

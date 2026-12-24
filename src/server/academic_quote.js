@@ -300,6 +300,8 @@ module.exports.fillSnapshot = async function (codes, out, voteDate, expectedDay)
         hit.market.tradeDate.replace(/-/g, "") === expectedDay()) {
       const meta = new Map(codes.map(x => [x.code, x]));
       const rows = buildDiff(codes.map(x => x.code).join(","), hit.market).diff;
+      /* 基础快照只带腾讯/新浪主力；同源 f66 要按代码批量补齐后才能写进存档。 */
+      await require("./academic_quote_flow.js").enrichDiff(rows, hit.market.byCode, { log: console.log });
       for (const r of rows) {
         const x = meta.get(r.f12);
         if (!x || !r.f14 || !(r.f2 > 0)) continue;

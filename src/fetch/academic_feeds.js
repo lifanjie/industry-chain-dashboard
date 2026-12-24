@@ -36,7 +36,7 @@ async function news(parseJin10Time) {
         if (!t || !(r.title || r.content)) continue;
         const source = "academic/" + (r.source || j.source);
         items.push({ ...t, id: String(r.id || r.url || t.ts + "|" + r.title), source, label: source,
-          title: r.title || "", content: r.content || "", link: r.url || "", url: r.url || "", important: false });
+          title: r.title || "", content: r.content || r.summary || "", link: r.url || "", url: r.url || "", important: false });
       }
       if (items.length) return { items, pages: 1, bySource: items[0].source + ":" + items.length };
     } catch (err) { console.warn("[academic] " + capability + " " + err.message); }

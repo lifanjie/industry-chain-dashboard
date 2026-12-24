@@ -40,6 +40,15 @@ function getJson(urlStr, headers, timeoutMs, httpMod) {
   });
 }
 
+const MAX_CODES = 1200;       /* academic 东财契约上限 1800；留出 URL 编码余量，1200 只约 13KB，不撞 Node 16KB 请求头上限 */
+const FALLBACK_CODES = 60;    /* academic 腾讯备援的单次上限；失败后切到这小批才能触发备援 */
+
+function batchesOf(list, size) {
+  const out = [];
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  return out;
+}
+
 async function enrichDiff(diff, byCode, opts) {
   const o = opts || {}, env = o.env || process.env;
   const log = typeof o.log === "function" ? o.log : function () { };
@@ -49,11 +58,12 @@ async function enrichDiff(diff, byCode, opts) {
   const unique = Array.from(new Set(symbols));
   if (!unique.length) return 0;
   const requestJson = o.getJson || getJson;
-  const url = (o.baseOf || baseOf)(env) + "/api/v1/realtime/fundFlowBatch?codes=" + encodeURIComponent(unique.join(","));
   const headers = { accept: "application/json" };
   const key = (o.keyOf || keyOf)(env);
   if (key) headers["x-api-key"] = key;
-  try {
+
+  async function ask(codes) {
+    const url = (o.baseOf || baseOf)(env) + "/api/v1/realtime/fundFlowBatch?codes=" + encodeURIComponent(codes.join(","));
     const j = await requestJson(url, headers, (o.timeoutOf || timeoutOf)(env), o.http);
     if (!j || j.ok !== true || !["eastmoney_fundflow", "tencent_fundflow"].includes(j.source) || j.meta?.stale ||
         j.meta?.authorization !== "open-licensed" || !Array.isArray(j.data?.rows))
@@ -72,10 +82,29 @@ async function enrichDiff(diff, byCode, opts) {
       n++;
     }
     return n;
-  } catch (e) {
-    log("[ulist-academic] 资金流批量补齐失败（保留快照口径）：" + String(e && e.message ? e.message : e).slice(0, 160));
-    return 0;
   }
+
+  let done = 0;
+  for (const part of batchesOf(unique, MAX_CODES)) {
+    try {
+      done += await ask(part);
+    } catch (e) {
+      if (part.length <= FALLBACK_CODES) {
+        log("[ulist-academic] 资金流补齐失败（保留快照口径）：" + String(e && e.message ? e.message : e).slice(0, 160));
+        continue;
+      }
+      log("[ulist-academic] " + part.length + " 只批量补齐失败，改按 " + FALLBACK_CODES + " 只小批重试以启用备援");
+      /* 大请求失败后先探一个小批；若小批也失败，不把其余代码继续打向上游。 */
+      for (const tiny of batchesOf(part, FALLBACK_CODES)) {
+        try { done += await ask(tiny); }
+        catch (e2) {
+          log("[ulist-academic] 小批重试仍失败，本段保留快照口径：" + String(e2 && e2.message ? e2.message : e2).slice(0, 160));
+          break;
+        }
+      }
+    }
+  }
+  return done;
 }
 
-module.exports = { enrichDiff, baseOf, timeoutOf, keyOf, getJson };
+module.exports = { enrichDiff, baseOf, timeoutOf, keyOf, getJson, MAX_CODES, FALLBACK_CODES, batchesOf };

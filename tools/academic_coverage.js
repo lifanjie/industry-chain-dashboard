@@ -9,7 +9,8 @@ const snapshot = require("../src/server/snapshot_core");
 const feed = require("../src/fetch/academic_data");
 
 async function main() {
-  const result = { missing: [], incomplete: [] };
+  const ACADEMIC_FLOW = require("../src/server/academic_quote_flow.js");
+const result = { missing: [], excluded: [], incomplete: [], pending: [] };
   const policy = await feed.request("kline", {code:"sh600519",period:"day",count:640,prefer:"akshare_sina"});
   result.kline = {source:policy.source, count:policy.data.rows.length, last:policy.data.rows.at(-1).date};
   if (!feed.validBars(policy.data.rows) || policy.data.units?.volume !== "手(100股)" ||
@@ -23,10 +24,11 @@ async function main() {
   result.tradeDate = h.market.tradeDate || null;
   result.pool = codes.length;
   result.found = found;
-  result.missing = codes.filter(c=>!h.market.byCode[c]);
+  const absent = codes.filter(c=>!h.market.byCode[c]);
+  result.missing = absent.slice();
   result.listing = {};
   // 只复核少量缺码，防止全市场源故障时向单股接口放大请求量。
-  for (const code of result.missing.slice(0, 5)) {
+  for (const code of absent.slice(0, 5)) {
     const symbol = require("../src/shared/market_of").symbolOf(code);
     try {
       const j = await feed.request("companyProfile", {code:symbol, prefer:"baostock"});
@@ -34,15 +36,33 @@ async function main() {
       result.listing[code] = {source:j.source, status:r?.listing_status ?? null, outDate:r?.delisted_date ?? null};
     } catch { result.listing[code] = {status:null}; }
   }
-  if (!result.tradeDate || result.kline.last < result.tradeDate) result.incomplete.push("tradeDate");
+  result.excluded = absent.filter(code=>result.listing[code]?.status==="delisted");
+  result.missing = absent.filter(code=>!result.excluded.includes(code));
+  if (!result.tradeDate) result.incomplete.push("tradeDate");
+  else if (result.kline.last < result.tradeDate) result.pending.push("tradeDate");
+
+  // /api/ulist 的 f66 不在基础快照里：必须走真实补齐路径后再判字段，不能只数 buildDiff。
+  await ACADEMIC_FLOW.enrichDiff(diff, h.market.byCode, { log: () => {} });
+  result.enriched = diff.filter(row=>h.market.byCode[row.f12] && (row.flowSrc==="eastmoney" || row.flowSrc==="tencent")).length;
   result.fields = {};
+  result.empty = {};
+  const TRADE_REQUIRED = new Set(["f2","f62","f66","f184","f124"]);
   for (const key of snapshot.FIELDS.split(",")) {
-    result.fields[key] = diff.filter(row=>h.market.byCode[row.f12] && row[key]!=null &&
-      (typeof row[key] !== "number" || Number.isFinite(row[key]))).length;
-    if (result.fields[key] < codes.length) result.incomplete.push(key);
+    const rows = diff.filter(row=>h.market.byCode[row.f12] && row[key]!=null &&
+      (typeof row[key] !== "number" || Number.isFinite(row[key])));
+    result.fields[key] = rows.length;
+    const missing = diff.filter(row=>{
+      const raw=h.market.byCode[row.f12];
+      if (!raw || row[key]!=null) return false;
+      if (TRADE_REQUIRED.has(key) && !(Number(raw.volume)>0)) return false;
+      if (key==="f124" && !raw.ticktime) return false;
+      return true;
+    });
+    if (missing.length) result.empty[key]=missing.map(row=>row.f12);
+    if (missing.length) result.incomplete.push(key);
   }
-  result.scope = "行情股票池和单只日线抽样，不含事件或分钟资金流";
+  result.scope = "当前股票池行情与资金流补齐 + 单只日线；事件/分钟/期货/外汇等另见 reports 与 test_academic_*";
   console.log(JSON.stringify(result, null, 2));
-  if (result.missing.length || result.incomplete.length) process.exitCode=2;
+  if (result.missing.length || result.incomplete.length || result.pending.length) process.exitCode=2;
 }
 main().catch(e=>{console.error(e.message);process.exitCode=1;});

@@ -6,9 +6,13 @@ const { symbolOf } = require("../shared/market_of.js");
 const long = require("./academic_long_bars_fetch.js");
 
 async function request(capability, params, env = process.env) {
-  const base = env.ACADEMIC_API_BASE || "http://127.0.0.1:8787";
-  const url = new URL("/api/v1/realtime/" + capability, base);
-  if (!["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) throw new Error("数据服务必须为本机地址");
+  const base = String(env.ACADEMIC_API_BASE || "http://127.0.0.1:8787").replace(/\/+$/, "");
+  const root = new URL(base);
+  const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(root.hostname);
+  if (!loopback && (root.protocol !== "https:" || root.username || root.password || root.search || root.hash))
+    throw new Error("数据服务必须为本机地址或 HTTPS 根地址");
+  // 生产走子路径（/academic-api），不能用绝对路径 new URL 把基础路径丢掉。
+  const url = new URL(base + "/api/v1/realtime/" + encodeURIComponent(capability));
   url.search = new URLSearchParams(params);
   const key = env.ACADEMIC_API_KEY || fs.readFileSync(env.ACADEMIC_API_KEY_FILE, "utf8").trim();
   const res = await fetch(url, { headers: { "X-API-Key": key }, redirect: "error", signal: AbortSignal.timeout(120000) });

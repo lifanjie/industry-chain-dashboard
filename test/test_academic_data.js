@@ -237,3 +237,29 @@ test("ulist 请求按代码批量补齐 f62/f184/f66，失败保留原快照", a
   assert.equal(zero, 0);
   assert.equal(failed[0].f62, null);
 });
+
+test("academic 资讯只有 summary 时仍把摘要带为正文", async () => {
+  const feeds=require("../src/fetch/academic_feeds.js");
+  const feed=require("../src/fetch/academic_data.js");
+  const old=feed.request, oldFlag=process.env.ACADEMIC_NEWS_PRIMARY;
+  process.env.ACADEMIC_NEWS_PRIMARY="1";
+  feed.request=async()=>({source:"akshare_news_ths",data:{rows:[{time:"2026-12-24T19:00:00+08:00",title:"标题",summary:"摘要正文",url:"https://example.test/n"}]}});
+  try {
+    const got=await feeds.news(()=>({ts:1}));
+    assert.equal(got.items.length,1);
+    assert.equal(got.items[0].content,"摘要正文");
+  } finally { feed.request=old; if (oldFlag===undefined) delete process.env.ACADEMIC_NEWS_PRIMARY; else process.env.ACADEMIC_NEWS_PRIMARY=oldFlag; }
+});
+
+test("academic request 保留生产子路径并只允许回环或 HTTPS", async () => {
+  const feed=require("../src/fetch/academic_data.js");
+  const oldFetch=global.fetch; let seen="", key="";
+  global.fetch=async(u,o)=>{seen=String(u);key=o.headers["X-API-Key"];return {ok:true,json:async()=>({ok:true,capability:"kline",meta:{authorization:"open-licensed",stale:false},data:{rows:[{date:"2026-12-24"}]}})}};
+  try {
+    const env={ACADEMIC_API_BASE:"https://lifanjie.cn/academic-api/",ACADEMIC_API_KEY:"test-key"};
+    await feed.request("kline",{code:"sh600519"},env);
+    assert.equal(seen,"https://lifanjie.cn/academic-api/api/v1/realtime/kline?code=sh600519");
+    assert.equal(key,"test-key");
+    await assert.rejects(()=>feed.request("kline",{}, {ACADEMIC_API_BASE:"http://example.test/academic-api",ACADEMIC_API_KEY:"x"}),/本机地址或 HTTPS/);
+  } finally { global.fetch=oldFetch; }
+});
