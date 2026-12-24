@@ -42,6 +42,7 @@ function getJson(urlStr, headers, timeoutMs, httpMod) {
 
 const MAX_CODES = 1200;       /* academic 东财契约上限 1800；留出 URL 编码余量，1200 只约 13KB，不撞 Node 16KB 请求头上限 */
 const FALLBACK_CODES = 60;    /* academic 腾讯备援的单次上限；失败后切到这小批才能触发备援 */
+const BSE_CONCURRENCY = 4;    /* 北交所备援逐只 fundFlow，公开学术源，限并发避免扇出 */
 
 function batchesOf(list, size) {
   const out = [];
@@ -104,7 +105,46 @@ async function enrichDiff(diff, byCode, opts) {
       }
     }
   }
+  /* 腾讯备援明确跳过北交所；对缺失 f66 的 bj 代码用 academic 已有的公开 fundFlow（东财单股，无需新授权）逐只补。 */
+  const bse = diff.filter(row => {
+    const m = byCode && byCode[row.f12];
+    return m && /^bj/i.test(String(m.symbol || "")) && row.f66 == null;
+  });
+  async function fillBse(row) {
+    const m = byCode[row.f12];
+    const url = (o.baseOf || baseOf)(env) + "/api/v1/realtime/fundFlow?code=" + encodeURIComponent(m.symbol) + "&limit=1";
+    const j = await requestJson(url, headers, (o.timeoutOf || timeoutOf)(env), o.http);
+    if (!j || j.ok !== true || j.meta?.stale || j.meta?.authorization !== "open-licensed" || !Array.isArray(j.data?.rows))
+      throw new Error("academic fundFlow(BSE) 来源、授权或结构不符");
+    const f = j.data.rows[0];
+    if (!f || f.main_net == null || f.super_large_net == null || !isFinite(Number(f.main_net)) || !isFinite(Number(f.super_large_net)))
+      throw new Error("academic fundFlow(BSE) 缺 main_net/super_large_net");
+    row.f62 = Number(f.main_net);
+    row.f184 = f.main_net_ratio == null ? null : Number(f.main_net_ratio);
+    row.f66 = Number(f.super_large_net);
+    row.flowSrc = "eastmoney";
+    return 1;
+  }
+  if (bse.length) {
+    let bseDone = 0, bseFail = 0;
+    /* 先只探 1 只：东财冷却时不要对 46 只逐一放大失败请求。 */
+    try { bseDone += await fillBse(bse[0]); done++; }
+    catch (e) { bseFail = bse.length; }
+    if (bseDone) {
+      let bi = 1;
+      const worker = async () => {
+        while (bi < bse.length) {
+          const row = bse[bi++];
+          try { bseDone += await fillBse(row); done++; }
+          catch (e) { bseFail++; }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(BSE_CONCURRENCY, bse.length - 1) }, () => worker()));
+    }
+    if (bseDone) log("[ulist-academic] 北交所资金流逐只补齐 " + bseDone + "/" + bse.length + "（fundFlow）");
+    if (bseFail) log("[ulist-academic] 北交所资金流补齐失败 " + bseFail + "/" + bse.length + "（保留原口径）");
+  }
   return done;
 }
 
-module.exports = { enrichDiff, baseOf, timeoutOf, keyOf, getJson, MAX_CODES, FALLBACK_CODES, batchesOf };
+module.exports = { enrichDiff, baseOf, timeoutOf, keyOf, getJson, MAX_CODES, FALLBACK_CODES, BSE_CONCURRENCY, batchesOf };

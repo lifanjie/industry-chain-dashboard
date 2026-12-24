@@ -26,7 +26,7 @@ function chk(name, ok) { assert.equal(!!ok, true, name); }
   let flowSource = "eastmoney_fundflow";
   let flowLabel = "eastmoney";
   let rejectLarge = false;
-  let requestSizes = [];
+  let requestSizes = [], bseCalls = [];
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, "http://127.0.0.1");
     res.setHeader("content-type", "application/json");
@@ -39,6 +39,10 @@ function chk(name, ok) { assert.equal(!!ok, true, name); }
       const rows = codes.map((c) => flowRows[c] || (/^sh6\d{5}$/.test(c) ? { code: c, name: "样例", main_net: 100, main_pct: 1, super_large_net: 10 } : null));
       res.end(JSON.stringify({ ok: true, source: flowSource, meta: { authorization: "open-licensed", stale: false },
         data: { rows: rows.filter(Boolean).map((r) => ({ ...r, flow_source: flowLabel })) } }));
+    } else if (u.pathname === "/api/v1/realtime/fundFlow") {
+      const code = u.searchParams.get("code"); bseCalls.push(code);
+      res.end(JSON.stringify({ ok: true, source: "akshare", meta: { authorization: "open-licensed", stale: false },
+        data: { rows: [{ date: "2026-12-24", main_net: 3035156, main_net_ratio: 4.82, super_large_net: 1130010 }] } }));
     } else { res.statusCode = 404; res.end("{}"); }
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -98,7 +102,16 @@ function chk(name, ok) { assert.equal(!!ok, true, name); }
     assert.equal(requestSizes.at(-1), 5);
     assert.equal(retryDiff.every((r) => Number.isFinite(r.f66) && r.flowSrc === "tencent"), true);
     console.log("  ✓ 大批判失败改 60 只小批（共 33 次），腾讯备援结果逐行标 tencent");
-    console.log("✓ academic_quote_flow 全部通过（5 项）");
+
+    rejectLarge = false; flowSource = "tencent_fundflow"; flowLabel = "tencent"; requestSizes = []; bseCalls = [];
+    const bse = [{ f12: "920021", f66: null }, { f12: "920113", f66: null }];
+    const bseBy = { "920021": { symbol: "bj920021" }, "920113": { symbol: "bj920113" } };
+    const gotBse = await AF.enrichDiff(bse, bseBy, { env, log: () => {} });
+    assert.equal(gotBse, 2);
+    assert.deepEqual(bseCalls.slice().sort(), ["bj920021", "bj920113"]);
+    assert.deepEqual(bse.map((r) => [r.f66, r.flowSrc]), [[1130010, "eastmoney"], [1130010, "eastmoney"]]);
+    console.log("  ✓ 腾讯备援后北交所逐只走公开 fundFlow，f66 补齐并标 eastmoney");
+    console.log("✓ academic_quote_flow 全部通过（6 项）");
   } catch (e) {
     console.error("✗", e.stack || e.message);
     process.exitCode = 1;
