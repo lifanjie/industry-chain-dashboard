@@ -426,7 +426,7 @@ async function fetchAll(opts) {
   const votes = Object.keys(out._dateVotes);
   let best = null;
   votes.forEach(d => { if (!best || out._dateVotes[d] > out._dateVotes[best]) best = d; });
-  if (best) { out.date = best.slice(0, 4) + "-" + best.slice(4, 6) + "-" + best.slice(6, 8); out.dateSrc = out.date === out.academicTradeDate ? "minute-confirmed" : "quote"; }
+  if (best) { out.date = best.slice(0, 4) + "-" + best.slice(4, 6) + "-" + best.slice(6, 8); out.dateSrc = "quote"; }
   else {
     const t = tradingDayOf();
     /* ★ 2026-10-09：`tradingDayOf()` 给的是**本地** Date ⇒ 必须按**本地日历**取年月日。

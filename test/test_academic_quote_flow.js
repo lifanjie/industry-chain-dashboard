@@ -18,7 +18,10 @@ const flowRows = {
   sz000001: { code: "sz000001", name: "平安银行", main_net: -33281264, main_pct: -1.8, super_large_net: -57822768, flow_source: "eastmoney" },
 };
 
+function chk(name, ok) { assert.equal(!!ok, true, name); }
+
 (async () => {
+  chk("分批上限与备援小批上限为正", AF.MAX_CODES > 60 && AF.FALLBACK_CODES === 60);
   let flowOk = true;
   let flowSource = "eastmoney_fundflow";
   let flowLabel = "eastmoney";

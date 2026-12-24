@@ -121,8 +121,9 @@ const flowRec = (code, d8, main) => ({ code: code, trade_date: d8.slice(0, 4) + 
   sec("6. 接线：三个消费方真的挂了模块");
   {
     const sc = fs.readFileSync(P("src", "server", "snapshot_core.js"), "utf8");
+    const aq = fs.readFileSync(P("src", "server", "academic_quote.js"), "utf8");
     chk("snapshot_core require 了 snapshot_ftflow 并调用 fill", /require\("\.\/snapshot_ftflow\.js"\)/.test(sc) && /SFT\.fill\(out, out\.date, cfg\)/.test(sc));
-    chk("flowSourceCounts 认识 ftshare（否则会被算进 none）", /ftshare: 0/.test(sc));
+    chk("flowSourceCounts 认识 ftshare（否则会被算进 none）", /ftshare: 0/.test(aq));
     const hb = fs.readFileSync(P("src", "server", "history_backfill.js"), "utf8");
     chk("history_backfill 用 FTShare 整市场补缺口（DRY / 无缺口都不发请求）+ `--flow-final` 只对最新存档日走终稿覆盖", /FTFlow\.fillStocks\(stocks, date/.test(hb) && /\(DRY \|\| \(!fin && !Object\.keys\(stocks\)\.some\(c => readFlow\(c\) == null\)\)\) \? \{ filled: 0 \}/.test(hb) && /const fin = HAS\("--flow-final"\) && f === files\[files\.length - 1\]/.test(hb) && /final: fin/.test(hb));
     const fs2 = fs.readFileSync(P("src", "fetch", "fetch_sectors.js"), "utf8");

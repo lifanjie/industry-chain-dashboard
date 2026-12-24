@@ -377,7 +377,7 @@ console.log("\n=== 10. 页面内容优化（2026-11-06）：交叉标记 / N天M
   const html = read("public/lhb.html"), app = read("public/js/lhb_app.js"), css = read("public/css/lhb.css");
   const liveSrc = read("src/fetch/lhb_live.js");
   chk("① 池取数抗抖动：空池重试一次、仍空才标 missing（不把上游空响应当 0 家涨停）",
-    liveSrc.indexOf("fetchPoolSafe") >= 0 && /if \(r\.rows\.length\) return r;/.test(liveSrc) &&
+    liveSrc.indexOf("fetchPoolSafe") >= 0 && /if \(r\.rows\.length && !short\) return r;/.test(liveSrc) &&
     /missing: true/.test(liveSrc) && typeof LIVE._fetch.fetchPoolSafe === "function");
   chk("①b 重复行按代码去重、重复条数进 payload（上游偶发同票多行，会放大晋级率）",
     liveSrc.indexOf("dedupeByCode") >= 0 && /dups: cur\.zt\.dups/.test(liveSrc) && /dups: cur\.zb\.dups/.test(liveSrc));

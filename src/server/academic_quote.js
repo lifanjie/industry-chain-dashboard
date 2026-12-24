@@ -326,7 +326,7 @@ module.exports.fillSnapshot = async function (codes, out, voteDate, expectedDay)
 };
 
 module.exports.flowSourceCounts = function (stocks) {
-  const c = {eastmoney:0, sina:0, ftshare:0, none:0, missing:0, suspended:0, total:0};
+  const c = {eastmoney:0, sina:0, ftshare: 0, none:0, missing:0, suspended:0, total:0};
   for (const row of Object.values(stocks || {})) {
     const r = row || {};
     c.total++;

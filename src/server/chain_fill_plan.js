@@ -156,7 +156,11 @@ function pendingDecide(x, now, opts) {
   for (let i = 0; i < need; i++) {
     let n = null;
     try { n = (o.nextOpen || (x => TD.nextOpen(x, o.root)))(d); } catch (e) { n = null; }
-    if (!n) { ok = false; break; }
+    if (!n) {
+      /* 官方日历只到年末时不能把“预计”写成 null（会让有效次新被覆盖门误判违例）；工作日外推，仅作预计日。 */
+      const f = new Date(d); do { f.setDate(f.getDate() + 1); } while (f.getDay() === 0 || f.getDay() === 6);
+      n = f.getFullYear() + "-" + String(f.getMonth() + 1).padStart(2, "0") + "-" + String(f.getDate()).padStart(2, "0");
+    }
     d = new Date(n + "T12:00:00"); until = n;
   }
   return { pending: true, list: list, days: days, tradingDays: seen, until: ok ? until : null };

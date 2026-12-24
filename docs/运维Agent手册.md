@@ -5,6 +5,13 @@
 > `docs/LoopEngineering红线.md` 才是完整规矩**；改任何东西之前先读这两份。
 > 本文数字均为实测（附测量日与判据命令）；漂了以命令输出为准，不要照抄旧数。
 
+## 0. 生产数据源（2026-12-24 切换）
+
+- 生产看板 `https://lifanjie.cn`（`/opt/dashboard`，`dashboard.service` 8008）已改走**公共 academic-research**：`ACADEMIC_API_BASE=https://lifanjie.cn/academic-api`；证照在 `/opt/dashboard/.academic_api_key`（600，仅 env 的 `ACADEMIC_API_KEY_FILE` 引用，**运维输出/日志不得打印**）。不要再把生产切回 `http://127.0.0.1:8787`（那是本机/学术机调试端口）。
+- 生产 `/opt/dashboard/.env` 已开启各 `ACADEMIC_*_PRIMARY=1`、`ACADEMIC_QUOTE_PRIMARY=1`、`ACADEMIC_QUOTE_ENRICH=1`、`ACADEMIC_DOMESTIC_FUTURES=1`、`ACADEMIC_FUTURES_TIMEOUT_MS=90000`、`ACADEMIC_QUOTE_TIMEOUT_MS=120000`。排障先核这些键与公共 API 的 `/api/v1/health`（健康面匿名可达，业务端点需 Key），不要把「生产没开开关」误判成字段缺失。
+- 字段核对用 DSH 自己的适配器：本机把 `ACADEMIC_API_BASE` 临时指到公共地址后跑 `node tools/academic_coverage.js`，再按 `node test/test_academic_*.js` 对拍；别直接拿 curl 的 200 当看板字段成功。已知边界：东财冷却时腾讯资金流备援跳过北交所（920xxx 的 `f66` 缺），祥见 roadmap §八百二十一后续记录。
+- 发布：工作区必须干净且 `npm run check` 绿；打包/发布脚本会因红门拒绝。生产 `/opt/dashboard` 不是 git 仓库，回滚用 `/opt/dashboard-backup-*`，不要在生产 `git reset`。本轮发布前状态：代码含 academic 模块、服务 active、8008 匿名返回 302。
+
 ## 1. 固定工作顺序（不跳步）
 
 1. **先观测**：`node scripts/loop.js --once --dry`（诊断与计划，不写任何文件）＋ `npm run loop:status`（台账）。

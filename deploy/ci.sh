@@ -126,6 +126,23 @@ run "约束门"            node scripts/constraints.js --check
 run "结构不变量"        node scripts/acceptance.js
 run "结构体检"          node scripts/structure_audit.js --check
 run "信号可靠体检（自检）" node tools/signal_reliability.js --selftest
+run "academic test_academic_data.js" node test/test_academic_data.js
+run "academic test_academic_flow.js" node test/test_academic_flow.js
+run "academic test_academic_futures.js" node test/test_academic_futures.js
+run "academic test_academic_fx.js" node test/test_academic_fx.js
+run "academic test_academic_kline.js" node test/test_academic_kline.js
+run "academic test_academic_long_bars_build.js" node test/test_academic_long_bars_build.js
+run "academic test_academic_long_bars_fetch.js" node test/test_academic_long_bars_fetch.js
+run "academic test_academic_minute.js" node test/test_academic_minute.js
+run "academic test_academic_px.js" node test/test_academic_px.js
+run "academic test_academic_quote.js" node test/test_academic_quote.js
+run "academic test_academic_quote_flow.js" node test/test_academic_quote_flow.js
+run "academic test_academic_uskline.js" node test/test_academic_uskline.js
+run "academic test_auth_off_me.js" node test/test_auth_off_me.js
+run "academic test_bars_align.js" node test/test_bars_align.js
+run "academic test_flow_order_academic.js" node test/test_flow_order_academic.js
+run "academic test_px_order_academic.js" node test/test_px_order_academic.js
+run "academic test_quote_source_academic.js" node test/test_quote_source_academic.js
 
 if [ "$FAST" = "0" ]; then
   run "看板套件"        node test/test_dashboard.js
